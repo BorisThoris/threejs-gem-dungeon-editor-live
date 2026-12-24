@@ -98,7 +98,7 @@ pub struct Grains {
 }
 
 fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
-/// 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. Even along any row of slots.
+/// Of loose grains, 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. For bodies see `gem_matter::thin`.
 fn rank(i: usize) -> u32 { (i as u32).wrapping_mul(0x9e37_79b1) >> 30 }
 fn gloss(s: Stuff) -> u8 { s.row().gloss }
 /// The half of a doorway's stones that stands inside the passage, a tile from its middle, lies in the plane of the walls
@@ -205,12 +205,13 @@ impl Grains {
         if self.figs.len() <= k { self.figs.resize_with(Figure::ALL.len().max(k + 1), || None); }
         let of = std::ptr::from_ref(plan(f)) as usize;
         if self.figs[k].as_ref().is_none_or(|g| g.of != of) {
-            let slots = &plan(f).slots;
-            let mut order: Vec<u32> = (0..slots.len() as u32).collect();
-            // Past the last of them is what is never drawn.
-            let rank = |i: u32| if buried(f, &slots[i as usize]) { 5 } else if slots[i as usize].core { 4 } else { rank(i as usize) };
-            // Of the first of them, the first sixteenth again stands for all.
-            order.sort_by_key(|&i| (rank(i) as u32) << 2 | (whim(i as usize) * 4096.) as u32 & 3);
+            let (slots, thin) = (&plan(f).slots, &plan(f).thin);
+            // What is inside comes last, and past the last of them is what is never drawn.
+            let (mut order, never): (Vec<u32>, Vec<u32>) = thin.order.iter().map(|i| *i as u32).partition(|i| !buried(f, &slots[*i as usize]));
+            let all = order.len() as u32;
+            let face = order.iter().filter(|i| !slots[**i as usize].core).count() as u32;
+            let few = thin.order[..thin.few].iter().filter(|i| !buried(f, &slots[**i as usize])).count() as u32;
+            order.extend(never);
             // In its old place if it goes in there, else after the rest.
             let old = self.figs[k].as_ref().filter(|g| g.room as usize >= slots.len()).map(|g| (g.at, g.room));
             let (at, room) = old.unwrap_or((self.slots.len() as u32, slots.len() as u32));
@@ -222,8 +223,7 @@ impl Grains {
                 let n = s.normal;
                 self.slots[at as usize + j] = [q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (s.glow as u32) << 24];
             }
-            let n = [0, 1, 3].map(|r| order.iter().filter(|&&i| rank(i) <= r).count() as u32);
-            let all = order.iter().filter(|&&i| rank(i) <= 4).count() as u32;
+            let n = [few, few.max(face / 2), face];
             self.figs[k] = Some(Fig { of, room, at, n, all, to });
         }
         self.figs[k].as_ref().expect("made above")
@@ -421,7 +421,7 @@ impl Grains {
             let few = far > BIG_FEW;
             let level = if open && !few { 3 } else { level };
             let (at, n) = (fig.at, if few { fig.n[0] / 4 } else if open { fig.all } else { fig.n[level.min(2) as usize] });
-            let side = plan(f).grain * gem_matter::COVER * match level { _ if few => 3.7, 0 => 2., 1 => 1.42, _ => 1. };
+            let side = plan(f).grain * gem_matter::COVER * if few { 3.7 } else { gem_matter::thin::WIDER[level.min(2) as usize] };
             let b = |v: f32| v.to_bits();
             self.heads.extend([
                 [total, at, it.parts.0, it.skin],
