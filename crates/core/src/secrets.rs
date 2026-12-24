@@ -301,6 +301,7 @@ impl World {
     }
     /// Which way the air goes here, and how much of it, 0 to 1: into the nearest crack that has a hole behind it.
     pub fn draught(&self, x: f32, y: f32) -> (f32, f32) {
+        if let Some(way) = self.haven_leaks(x, y) { return way; }
         self.secrets.hollows.iter().filter(|h| !h.open).filter_map(|h| {
             let c = h.crack();
             let (dx, dy) = (c.0 - x, c.1 - y);

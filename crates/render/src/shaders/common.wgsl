@@ -358,6 +358,8 @@ fn hearth(p: vec2f) -> f32 { return g.warmth.w * (1.0 - smoothstep(0.7, 1.0, dis
 /// How wrong things are, 0 to 1: at a point of the land, and in the sky that way out from the eye.
 fn blight_at(p: vec2f) -> f32 { return 0.0; }
 fn blight_toward(way: vec3f) -> f32 { return 0.0; }
+/// How much greener a meadow is on the deepest soil, in the measure of `broad`.
+const DEEP: f32 = 0.22;
 /// What a meadow is coloured like at a point, for the ground and for the blades on it: lush in the hollows, yellower where it is
 /// dry. `broad` is `noise(at * 0.17 + 5.0)`, `fine` is a throw for the pixel or the blade, `k` from its dark tone to its light one.
 fn meadow(at: vec2f, broad_: f32, fine: f32, k: f32, b: f32) -> vec3f {

@@ -106,9 +106,11 @@ mod tests {
                 let (ox, oy) = (x + s.0, y + s.1);
                 if f.tiles[(y * f.w + x) as usize].open() || !form.bite(ox, oy, k).is_some_and(|b| b.torn) { continue; }
                 let low = form.knots(ox, oy)[0];
-                for (n, h) in [(0, 1.7), (1, 0.7)] {
+                let shows = |h: f32| [-0.12, 0., 0.12].iter().all(|d| form.earth(ox, oy, k, h + d));
+                let Some(h) = (0..40).map(|n| low + 1.2 + n as f32 * 0.05).find(|h| shows(*h)) else { continue };
+                for (n, h) in [(0, h), (1, low + 0.7)] {
                     let mut all = vec![];
-                    out_of(&Marked { x, y, chips: vec![Chip { side: k as u8, along: 0.5, h: low + h, r: 0.06 }] }, &[], &f, Some(&form), &mut all);
+                    out_of(&Marked { x, y, chips: vec![Chip { side: k as u8, along: 0.5, h, r: 0.06 }] }, &[], &f, Some(&form), &mut all);
                     assert_eq!(all.is_empty(), n == 0, "{x},{y} side {k} at {h}");
                     seen[n] += 1;
                 }

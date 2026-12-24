@@ -103,7 +103,7 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Seen {
 
 /// A cave has a program of its own, made when somebody first comes into one: it would not fit into that of what is built.
 @fragment fn fs_cave(m: Mid) -> Surface {
-    let kind = m.meta_.x; let by = m.meta_.z; let time = g.eye.w;
+    let kind = m.meta_.x & 15u; let by = m.meta_.z; let time = g.eye.w;
     let wall = kind >= 2u && kind <= 5u; let water = kind == 6u;
     let w = way_of(kind); let out_ = w.out_; let side = w.side;
     let facet = faces(m.at);
