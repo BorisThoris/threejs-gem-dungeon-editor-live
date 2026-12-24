@@ -60,7 +60,7 @@ pub fn build(m: &mut Model, act: Act, t: f32) {
     m.join(0.05, LEAF, ball(0.13, 0.12, 0.05), v(0.10, 0.20, 0.42)).join(0.04, LEAF.up(-0.5), ball(0.11, 0.14, 0.05), v(-0.17, -0.12, 0.44));
     m.within(v(0., 0., 0.30), pitch(lean).then(roll(side)), |m| {
         // Three stems grown round each other, and the split between them.
-        for (k, a) in [0.95f32, 3.14, 5.33].into_iter().enumerate() {
+        for (k, a) in [0.95f32, 3.1, 5.33].into_iter().enumerate() {
             let at = |u: f32| { let b = a + 1.1 * u; v(b.cos() * (0.17 - 0.05 * u) - 0.02, b.sin() * (0.19 - 0.04 * u), 0.02 + 0.62 * u) };
             m.limb(BARK.up([0.2, -0.3, 0.][k]), at(0.), at(0.5), 0.135, 0.115).join_limb(0.03, BARK.up([0.4, -0.1, 0.2][k]), at(0.5), at(1.), 0.115, 0.095);
         }
