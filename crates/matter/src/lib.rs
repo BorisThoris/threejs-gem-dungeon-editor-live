@@ -189,6 +189,8 @@ figures! {
     Smith Lamplighter Watcher
     /// What is in their houses.
     Ledge Bed
+    /// A lantern on a post.
+    Lamppost
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -251,7 +253,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Lodestone => works::lodestone(m),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
-        Sluice | Post | Lamp | Cleat | Boards | Slab => holds::build(m, f, act, t),
+        Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost => holds::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
         Oak | Pine | Birch | Bush | Stump | Log => green::build(m, f),

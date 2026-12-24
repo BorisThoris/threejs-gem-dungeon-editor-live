@@ -261,3 +261,17 @@ fn the_window_of_the_lamplighter_is_lit_by_his_fire() {
     }
     assert!(seen.iter().all(|s| s.1 == s.2), "{seen:?}");
 }
+
+/// Nobody else lights the road. Who sits hurt by the wayside lights nothing either.
+#[test]
+fn the_road_is_dark_when_the_lamplighter_is_hurt() {
+    for hurt in [false, true] {
+        let mut w = above();
+        let posts = |w: &World| w.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost && t.on).count();
+        assert_eq!(posts(&w), 0, "lit by day");
+        if hurt { w.mobs.iter_mut().find(|m| m.kind == MobKind::Lamplighter).unwrap().set(Mode::Down); }
+        w.sky.fix(Some(gem_core::sky::Weather { hour: 19., warm: 12., ..Default::default() }));
+        idle(&mut w, 60 * 90);
+        assert_eq!(posts(&w), if hurt { 0 } else { 2 }, "hurt: {hurt}");
+    }
+}

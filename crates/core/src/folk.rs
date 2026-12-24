@@ -10,6 +10,7 @@
 use crate::home::Fate;
 use crate::house::HEARTH;
 use crate::map::*;
+use crate::nights::Night;
 use crate::nav::{FAR, Field, clear};
 use crate::sim::angle_gap;
 use crate::state::*;
@@ -64,6 +65,8 @@ pub(crate) fn folk_idle(w: &World, who: usize) -> String { let i = PEOPLE[who].i
 pub fn person(kind: MobKind) -> Option<&'static Person> { which(kind).map(|i| &PEOPLE[i]) }
 /// Whether it is one of these.
 pub fn is(kind: MobKind) -> bool { which(kind).is_some() }
+/// Whether a lantern by the road ought to burn.
+fn burns_at(hour: f32) -> bool { hour >= LANTERNS_FROM || hour < LANTERNS_TO }
 fn which(kind: MobKind) -> Option<usize> { PEOPLE.iter().position(|p| p.kind == kind) }
 impl Person {
     /// What they do at an hour of the day. Whoever has not begun yet is still at what they did last night.
@@ -93,6 +96,20 @@ impl World {
             m.face = (t.faces.1 - y).atan2(t.faces.0 - x);
         }
         self.sim.rng = dice;
+        // What he did before anybody came.
+        let lit = burns_at(hour);
+        for t in &mut self.floor.things { if t.kind == ThingKind::Lamppost && !t.gone { t.on = lit; } }
+    }
+    /// What the lamplighter does before anything else while he is up: the next lantern that burns by day or is dark by night. And on
+    /// a night of lanterns he stands and looks.
+    fn folk_lamp(&self, m: &Mob, now: &Turn) -> Option<(Turn, Option<usize>)> {
+        if m.kind != MobKind::Lamplighter || now.does == Does::Sleeps { return None; }
+        let lit = burns_at(self.hour());
+        let far = |t: &Thing| (t.x - m.x).hypot(t.y - m.y);
+        let next = self.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost && !t.gone && t.on != lit).min_by(|a, b| far(a).total_cmp(&far(b)));
+        // From under it, on the road.
+        if let Some(t) = next { let o = t.out(); return Some((Turn { from: 0., at: (t.x + o.0, t.y + o.1), faces: (t.x, t.y), does: Does::Works }, Some(t.id))); }
+        (self.sky.night_is() == Night::Lanterns && self.sky.night()).then_some((Turn { from: 0., at: (86.5, 75.5), faces: (86.5, 84.), does: Does::Stands }, None))
     }
     /// One step of somebody's day.
     pub(crate) fn folk_step(&mut self, m: &mut Mob) {
@@ -105,7 +122,9 @@ impl World {
             _ => {}
         }
         if m.legs() < SITS { return self.folk_falls(m); }
-        let t = PEOPLE[who].at(self.hour());
+        let day = PEOPLE[who].at(self.hour());
+        let lamp = self.folk_lamp(m, day);
+        let t = lamp.as_ref().map_or(day, |l| &l.0);
         let sees = d < LOOKS && self.sees_player(m, false);
         let sore = self.home.folk[who].sore > 0;
         // Somebody who stands and looks at them is looked at, by whoever is up.
@@ -122,6 +141,13 @@ impl World {
             if d > 1.5 { m.timer = 0.; }
             if !self.folk_walks(m, who, t.at) { m.face = eased(m.face, (t.faces.1 - m.y).atan2(t.faces.0 - m.x)); }
             return;
+        }
+        if let Some((_, Some(i))) = lamp && m.mode == Mode::Kneel && m.t > LIGHTS_IN {
+            let to = &mut self.floor.things[i];
+            to.on = !to.on;
+            let (x, y, up) = (to.x, to.y, to.on);
+            m.set(Mode::Idle);
+            return self.emit(if up { Ev::LampUp } else { Ev::LampDown }, x, y, 1.);
         }
         self.folk_hearth(m, t);
         m.set(match t.does { Does::Works => Mode::Kneel, Does::Stands => Mode::Idle, Does::Sleeps => Mode::Sleep });

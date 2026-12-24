@@ -232,3 +232,27 @@ fn no_noise_rouses_anything_above_ground() {
     assert!(w.player.items.is_empty() && w.alarm == 0., "{}", w.alarm);
     assert!(!w.notice.contains("Warden has your scent"), "{}", w.notice);
 }
+
+/// Lanterns stand beside the road, throw their light on it, and burn at night only: somebody comes and sees to them.
+#[test]
+fn a_lantern_stands_by_the_road_and_burns_at_night() {
+    let mut w = World::lab_land(5);
+    let posts: Vec<usize> = (0..w.floor.things.len()).filter(|&i| w.floor.things[i].kind == ThingKind::Lamppost).collect();
+    assert_eq!(posts.len(), 2);
+    for &i in &posts { let t = &w.floor.things[i]; assert!(w.floor.soil_at(t.x, t.y) != Soil::Path && w.floor.soil_at(t.x + t.face.cos(), t.y + t.face.sin()) == Soil::Path); }
+    // South of the walled garden (y 59 to 67), so that whoever lights them can reach them.
+    for &i in &posts { let t = &w.floor.things[i]; assert!(t.y >= 68., "{} {}", t.x, t.y); }
+    let at = |hour: f32| gem_core::sky::Weather { hour, cloud: 0., rain: 0., snow: 0., mist: 0., wind: 0., warm: 10. };
+    let (x, y) = (w.floor.things[posts[0]].x, w.floor.things[posts[0]].y);
+    (w.player.x, w.player.y) = (x + 3., y);
+    let shines = |w: &World| w.lights.iter().any(|l| l.kind == LightKind::Glass);
+    w.sky.fix(Some(at(19.)));
+    let until = |w: &mut World, on: bool| for _ in 0..60 * 90 { if posts.iter().all(|&i| w.floor.things[i].on == on) { break; } w.step(&Input::default()); };
+    until(&mut w, true);
+    w.step(&Input::default());
+    assert!(posts.iter().all(|&i| w.floor.things[i].on) && shines(&w));
+    w.sky.fix(Some(at(12.)));
+    until(&mut w, false);
+    w.step(&Input::default());
+    assert!(posts.iter().all(|&i| !w.floor.things[i].on) && !shines(&w));
+}

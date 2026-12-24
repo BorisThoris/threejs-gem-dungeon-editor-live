@@ -95,7 +95,7 @@ fn gap(a: f32, b: f32) -> f32 { let d = fract((a - b) / TAU + 0.5) - 0.5; return
                     if (off < 1.0 && drop < 1.0) {
                         let dust = 0.45 + 0.9 * noise(w.xy * 2.6 + vec2f(time * 0.3, w.z * 5.0 - time * 0.2));
                         let body = (1.0 - off * off) * (1.0 - drop * drop) * (1.0 - r / p.z) * dust;
-                        if (body > 0.02) { a += body * reach(from_ + w, from_ + vec3f(cos(p.x), sin(p.x), 0.0) * 0.1); }
+                        if (body > 0.02) { a += body * reach(from_ + w, from_ + vec3f(cos(p.x), sin(p.x), 0.0) * 0.1, 9.0); }
                     }
                 }
                 a *= max(s1 - s0, 0.0) / f32(n) * 0.9;
@@ -140,6 +140,8 @@ fn gap(a: f32, b: f32) -> f32 { let d = fract((a - b) / TAU + 0.5) - 0.5; return
         }
     }
     a *= f32(m.meta_.w) / 255.0;
+    // In the air, not in front of it.
+    if ((m.meta_.y & 2u) == 0u) { a *= gets_here(g.eye.xyz + ray(m.clip.xy) * m.z); }
     if (a <= 0.004) { discard; }
     var c = to_linear(m.color.rgb) * f32(m.meta_.z) / 16.0;
     if ((m.meta_.y & 1u) != 0u) {

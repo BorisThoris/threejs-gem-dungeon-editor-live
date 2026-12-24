@@ -32,6 +32,7 @@ pub mod country;
 pub mod land;
 pub mod learn;
 pub mod life;
+pub mod lightway;
 pub mod lost;
 pub mod folk;
 pub mod home;
