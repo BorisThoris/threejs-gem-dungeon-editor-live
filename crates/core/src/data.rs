@@ -128,7 +128,7 @@ impl Pair {
     pub fn of(self) -> [Relic; 2] { match self { Pair::ColdIron => [Relic::Glove, Relic::Flint], Pair::FullCount => [Relic::Chit, Relic::Hook], Pair::BooksBalance => [Relic::Cant, Relic::Cut] } }
     pub fn name(self) -> &'static str { ["Cold Iron", "The Full Count", "The Books Balance"][self as usize] }
     pub fn blurb(self) -> &'static str {
-        ["What the cold has hold of, your spark splits.", "Every chest also holds an edge of what you have least of.", "Once a run, the shop takes your iron key instead of gems."][self as usize]
+        ["What is brittle with cold flies apart under your spark.", "Every chest also holds an edge of what you have least of.", "Once a run, the shop takes your iron key instead of gems."][self as usize]
     }
     pub fn held(self, relics: &[Relic]) -> bool { self.of().iter().all(|r| relics.contains(r)) }
 }

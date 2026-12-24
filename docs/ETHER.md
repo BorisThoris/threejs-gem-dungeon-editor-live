@@ -297,6 +297,12 @@ Bats go through walls, but not off the map: at the rim they turn back.
 - The floors themselves are drawn exactly as before; armour is put on after (`World::enter`).
 - `tests/playthrough.rs` finishes whole runs by bot after every change.
 
+**Playing at random.** `examples/fuzz.rs` plays the rules with random input, odd habits, lab deeds, and saves that
+somebody has been at, until something breaks. After every step `play/check.rs` asks what must always hold: every
+number is a number, everybody is on the map, nobody has more lives than there is room for, and no list grows past its
+bound. The same seed must play the same way twice. A failure is shrunk to a short list of deeds that anybody can play
+again. A save that says what cannot be is refused.
+
 ## 5. What it may cost
 
 A step of the rules has 16.7 ms, and on the web shares it with the picture on one thread. `cargo run -p gem_core --release
@@ -360,6 +366,14 @@ the same harm as before, to the grain, and the older tests were not changed to p
   is written only in the lab. The Bank page changes a row for the lab alone (`matter/src/trial.rs`) and prints it to paste. A set-up
   is one line of text (`scene.rs`): keep it on a shelf, or start with `--lab-scene "lab1 .."`. A new stuff is on every page by itself;
   a new creature needs a place in `tries::MOBS`, and the compiler asks for it. `capture lab` draws all of it.
+
+**Creatures and rooms from sheets.** A creature can be a text file in `crates/matter/sheets`: which body it is like,
+then strokes in order (`paint`, `wear`, `bare`, `belong`, `cut`, `bear`), what its parts can do, what it bleeds and
+runs on, and its numbers. A room can be a text file in `crates/core/rooms`: `put`, `lie` and `clad` lines with where
+and near what. `sheet.rs`, `kept.rs` and `plans.rs` read them, and a wrong line is refused by its number. The first of
+each, the draft, belongs to the lab: its pages write that text, so what is tried and what is kept are one thing, and
+scenes carry it. `KEPT` lists who comes into runs. A sheet's room brings its own die, so a new one changes only the
+floors that get it. `examples/make` puts a new name everywhere the compiler and the tests ask for it.
 
 ## 9. What lasts, what resets, what is saved
 
