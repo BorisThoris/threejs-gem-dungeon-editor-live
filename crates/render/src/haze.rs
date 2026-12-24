@@ -1,6 +1,6 @@
 //! Smoke as the card sees it: how thick it hangs, in the red of every open tile of the level's own picture, where the shaders
 //! that draw air and light find it (`smoke_at` in `common.wgsl`). A solid tile has over half its red there; smoke stays under.
-//! Whatever else hangs in the air has a picture of its own under that one, a colour of it to each kind (`gas_at`).
+//! Whatever else hangs in the air has a picture of its own under that one and the heights, a colour of it to each kind (`gas_at`).
 
 use crate::level::{Level, MAP};
 use gem_core::World;

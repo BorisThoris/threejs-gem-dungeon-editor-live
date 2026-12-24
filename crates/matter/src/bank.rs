@@ -224,6 +224,36 @@ pub enum Meet {
     /// The first goes through all of the second: that is still there, and is as bad as the first.
     Foul,
 }
+impl Meet {
+    /// What comes of it, as a sentence about any two stuffs: a new row needs no words of its own, and a new way of meeting
+    /// has to bring its sentence here. The handbook, the lessons and the lab's page of reasons all say this one.
+    pub fn says(self, a: Stuff, b: Stuff) -> String {
+        let (a, b) = (name(a), name(b));
+        let mut s = match self {
+            Meet::Quench => format!("{a} puts out {b}."),
+            Meet::Light => format!("{a} takes {b}."),
+            Meet::Set(into) => format!("{a} sets hard in {b}, as {}.", name(into)),
+            Meet::Eat => format!("{a} eats {b}."),
+            Meet::Temper => format!("{a}, hot, goes cold and brittle in {b}."),
+            Meet::Melt => format!("{a} melts by {b}."),
+            Meet::Feed => format!("{a} grows on {b}."),
+            Meet::Sicken => format!("{a} gets into {b} and keeps on hurting it."),
+            Meet::Mend => format!("{a} closes wounds in {b}."),
+            Meet::Cure => format!("{a} undoes {b}, and both are used up."),
+            Meet::Flash => format!("{a} goes off in {b}, all of it at once."),
+            Meet::Wake => format!("{a}, warmed by {b}, goes back to the shape it was made in."),
+            Meet::Draw => format!("{a} pulls {b} to itself from afar."),
+            Meet::Float => format!("{a} floats on {b}, and what burns still burns there."),
+            Meet::Foul => format!("{a} spreads through {b} and fouls all of it."),
+        };
+        if let Some(c) = s.get_mut(..1) { c.make_ascii_uppercase(); }
+        s
+    }
+}
+/// What people call a stuff. Open fire goes by `Ember` in the tables, and by its own name everywhere else.
+pub fn name(s: Stuff) -> &'static str { if s == Stuff::Ember { "fire" } else { s.row().name } }
+/// A row of `MEETINGS`, as a sentence.
+pub fn fact(i: usize) -> String { let (a, b, how) = MEETINGS[i]; how.says(a, b) }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
 pub const MEETINGS: [(Stuff, Stuff, Meet); 31] = {
     use Stuff::*;
@@ -263,7 +293,7 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 31] = {
 };
 /// What happens where `a` and `b` touch, and whether `a` is the one the row is about.
 pub fn meet(a: Stuff, b: Stuff) -> Option<(Meet, bool)> {
-    MEETINGS.iter().find_map(|&(p, q, m)| if (p, q) == (a, b) { Some((m, true)) } else if (p, q) == (b, a) { Some((m, false)) } else { None })
+    crate::trial::meetings().iter().find_map(|&(p, q, m)| if (p, q) == (a, b) { Some((m, true)) } else if (p, q) == (b, a) { Some((m, false)) } else { None })
 }
 /// Whether a charge runs through it.
 pub fn carries(s: Stuff) -> bool { matches!(s, Stuff::Water | Stuff::Blood | Stuff::Bile

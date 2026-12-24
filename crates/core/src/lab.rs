@@ -54,12 +54,14 @@ impl World {
     /// tried from this one on until there is one.
     pub fn lab_room(seed: u32, what: crate::made::Made) -> World {
         let of = |f: &Floor| f.made.iter().find(|m| m.what == what).map(|m| m.room);
-        let (f, r) = (0..600).find_map(|k: u32| { let f = Floor::generate(seed.wrapping_add(k / 3), k % 3 + 1, Options::default()); let r = of(&f)?; Some((f, r)) }).unwrap_or_else(|| panic!("no floor has {what:?}: does its room ever get filled?"));
+        let (f, r) = if what == crate::made::Made::Draft { let f = crate::plans::lab_floor(seed); let r = of(&f).expect("it was drawn for that"); (f, r) } else { (0..600).find_map(|k: u32| { let f = Floor::generate(seed.wrapping_add(k / 3), k % 3 + 1, Options::default()); let r = of(&f)?; Some((f, r)) }).unwrap_or_else(|| panic!("no floor has {what:?}: does its room ever get filled?")) };
         let mut w = World::lab_on(f);
         w.mobs.retain(|m| m.room == r as i32 && m.kind != MobKind::Warden && !crate::beings::made(m.kind));
         // Just inside a door, looking at what it is made of: the door from which that is in sight, and nearest.
         let f = &w.floor;
         let wet: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Water).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).collect();
+        // A room with nothing wet or lying in it is looked at in its middle.
+        let wet = if wet.is_empty() { (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).collect() } else { wet };
         let mid = f.made.iter().find(|m| m.what == what).and_then(|m| m.lies.first()).map_or_else(|| (wet.iter().map(|p| p.0).sum::<f32>() / wet.len() as f32, wet.iter().map(|p| p.1).sum::<f32>() / wet.len() as f32), |l| (l.x, l.y));
         let inside = |p: &(f32, f32)| { let i = f.idx(p.0, p.1); f.room_at[i] == r as i16 && f.flags[i] & SOLID == 0 };
         let ways = f.doors.iter().filter(|d| d.kind != DoorKind::Crack).flat_map(|d| { let (x, y) = d.center(); [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].map(|(a, b)| (x + a, y + b)) }).filter(inside);
@@ -148,7 +150,7 @@ impl World {
     pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) {
         if stuff.row().grows.is_some() { self.growth_sow(stuff, x, y, 14.); }
         else if crate::smoke::only_air(stuff) { self.gas_pour(stuff, x, y, 6., 0.9); }
-        else if stuff.row().flow.is_none() { for k in 0..12 { let a = k as f32 * 2.4; self.free(crate::ether::Grain::new(x + a.cos() * 0.15, y + a.sin() * 0.15, 0.1, (0., 0., 0.), [187, 166, 127], stuff, crate::ether::Mind::Fly).worthy(0.01)); } }
+        else if stuff.row().flow.is_none() { for k in 0..12 { let a = k as f32 * 2.4; let to = (x + a.cos() * 0.15, y + a.sin() * 0.15); let (x, y) = if self.floor.tile(to.0, to.1).open() { to } else { (x, y) }; self.free(crate::ether::Grain::new(x, y, 0.1, (0., 0., 0.), [187, 166, 127], stuff, crate::ether::Mind::Fly).worthy(0.01)); } }
         else { self.pour(stuff, x, y, 6.); }
     }
     /// Lets so many tilefuls of what hangs in the air out there, `each` to a tile at most.
@@ -163,6 +165,17 @@ impl World {
     pub fn lab_light(&mut self, x: f32, y: f32) { self.ignite(x, y, 4.); }
     /// Holds a flame to a tile: it burns only if there is something there to burn.
     pub fn lab_light_only(&mut self, x: f32, y: f32) { self.ignite(x, y, 0.); }
+    /// Puts out every light there is, the lantern too, and takes away what grows and shines.
+    pub fn lab_dark(&mut self) {
+        for t in &mut self.floor.things { match t.kind { ThingKind::Torch | ThingKind::Ward | ThingKind::Sac => t.gone = true, ThingKind::Brazier | ThingKind::Forge | ThingKind::Cauldron | ThingKind::Lamp => t.on = false, ThingKind::Font => t.on = true, _ => {} } }
+        self.fires.clear();
+        for y in 0..self.floor.h { for x in 0..self.floor.w {
+            self.pools.drain(x, y, f32::MAX, |s| s.row().glow > 0);
+            self.growth.drain(x, y, f32::MAX, |s| s.row().grows.is_some_and(|g| g.light > 0));
+        } }
+        self.sim.glows.clear();
+        (self.player.lamp_up, self.player.raise) = (false, 0.);
+    }
     /// Lays a bomb that is about to go off.
     pub fn lab_bomb(&mut self, x: f32, y: f32) { let t = self.floor.add_thing(ThingKind::Bomb, x, y, 0); (t.on, t.t) = (true, 0.3); }
     /// Sets a spore cap down.
@@ -184,7 +197,7 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y) = (x, y);
         w.player.face = if d.across { 0f32.atan2(d.center().0 - x) } else { (d.center().1 - y).atan2(0.) };
-        (w.player.lives, w.player.charges) = (9, 12);
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.sim.checkpoint.clear();
         w
     }
@@ -197,7 +210,7 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y) = (k.x as f32 + 0.5 + s.0 as f32 * n, k.y as f32 + 0.5 + s.1 as f32 * n);
         w.player.face = (-s.1 as f32).atan2(-s.0 as f32);
-        (w.player.lives, w.player.charges) = (9, 12);
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.sim.checkpoint.clear();
         w
     }
@@ -223,7 +236,7 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y, w.player.face) = (best.1, best.2, best.3);
         (w.player.px, w.player.py) = (best.1, best.2);
-        (w.player.lives, w.player.charges) = (9, 12);
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.sim.checkpoint.clear();
         w
     }
@@ -240,7 +253,7 @@ impl World {
     /// A real floor with nobody on it but who is wanted, in front of one of its secrets: `hollow`, `iron`, `crystal`, `gold`,
     /// `Statue`, `Pillar`, `Crate` or `Barrel` with something in it, or a room that tells `Charred`, `Bled`, ...,
     /// or somebody's coffer: `Pedlar`, `Thief`, `Watch`, `Smith`, `Dead`; or a wonder: `Bell`,
-    /// `Giant`, `Stars`. Says where to look.
+    /// `Giant`, `Stars`; or what shows of one next door: `Stray`, `Glint`. Says where to look.
     pub fn lab_secret(seed: u32, what: &str) -> (World, (f32, f32)) {
         let floors = (seed..seed + 400).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |d| (s.wrapping_mul(0x9e37_79b1), d)));
         let (mut w, at, room) = floors.into_iter().find_map(|(s, d)| {
@@ -256,6 +269,9 @@ impl World {
                 "ice" => { let z = w.secrets.frozen.first()?; (z.at, z.room) }
                 "iron" | "crystal" | "gold" => thing(w.secrets.seams.iter().find(|s| format!("{:?}", crate::secrets::Ore::of(&f.things[s.thing])).to_lowercase() == what)?.thing),
                 "Statue" | "Pillar" | "Crate" | "Barrel" => thing(w.secrets.stowed.iter().find(|s| format!("{:?}", f.things[s.thing].kind) == what && !matches!(s.what, crate::secrets::What::Slip(_)))?.thing),
+                // What leads to one from next door: a giant's rib through the wall, a light of the dark roof.
+                "Stray" => { let m = w.wonder.as_ref()?; thing(f.things.iter().find(|t| t.kind == ThingKind::Wonder && t.room != m.room)?.id) }
+                "Glint" => { let m = w.wonder.as_ref()?; let p = *m.lights.iter().find(|p| f.room_of(p.0, p.1) != m.room as i32)?; (p, f.room_of(p.0, p.1) as usize) }
                 _ if w.wonder.as_ref().is_some_and(|m| format!("{:?}", m.what) == what) => { let m = w.wonder.as_ref()?; (m.at, m.room) }
                 _ => match w.hoard.iter().find(|c| format!("{:?}", c.whose) == what) {
                     Some(c) => thing(c.thing),
@@ -266,16 +282,33 @@ impl World {
         }).expect("some floor has one");
         let who: Vec<u32> = w.secrets.scenes.iter().filter(|s| s.room == room).filter_map(|s| s.who).collect();
         w.mobs.retain(|m| who.contains(&m.id));
+        w.lab_faces(at, room, 2.6);
+        (w, at)
+    }
+    /// Puts the player into a room, as near to `off` tiles from a point as there is a clear view of it, looking at that.
+    fn lab_faces(&mut self, at: (f32, f32), room: usize, off: f32) {
         // As far off as there is a clear view of it, up to a few steps.
-        let f = &w.floor;
+        let f = &self.floor;
         let good = |x: f32, y: f32| { let i = f.idx(x, y); f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0 };
         let spot = (0..f.tiles.len()).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).filter(|p| good(p.0, p.1) && f.room_of(p.0, p.1) == room as i32 && crate::nav::clear(f, p.0, p.1, at.0, at.1, true))
-            .min_by(|a, b| { let k = |p: &(f32, f32)| ((p.0 - at.0).hypot(p.1 - at.1) - 2.6).abs(); k(a).total_cmp(&k(b)) }).unwrap_or(f.start);
-        (w.player.x, w.player.y, w.player.px, w.player.py) = (spot.0, spot.1, spot.0, spot.1);
-        w.player.face = (at.1 - spot.1).atan2(at.0 - spot.0);
-        (w.player.lives, w.player.charges) = (9, 12);
-        w.sim.checkpoint.clear();
-        (w, at)
+            .min_by(|a, b| { let k = |p: &(f32, f32)| ((p.0 - at.0).hypot(p.1 - at.1) - off).abs(); k(a).total_cmp(&k(b)) }).unwrap_or(f.start);
+        (self.player.x, self.player.y, self.player.px, self.player.py) = (spot.0, spot.1, spot.0, spot.1);
+        self.player.face = (at.1 - spot.1).atan2(at.0 - spot.0);
+        (self.player.lives, self.player.max_lives, self.player.charges) = (9, 9, 12);
+        self.sim.checkpoint.clear();
+    }
+    /// A real floor with an odd place on it, finished or not, and nobody about but who belongs to it. Says where to look, or why
+    /// there is none.
+    pub fn lab_odd(seed: u32, what: crate::odd::Odd) -> Result<(World, (f32, f32)), String> {
+        let row = what.row();
+        let from = row.by.map_or(row, |o| o.row());
+        if from.lay.is_none() { return Err(format!("nothing lays the {} yet", from.name)); }
+        let floors = (seed..seed + 40).flat_map(|s| (from.floors.0..=from.floors.1).map(move |d| (s, d)));
+        let (mut w, here) = floors.into_iter().find_map(|(s, d)| { let w = World::odd_forced(s, d, what); let h = w.odds.here.clone()?; Some((w, h)) }).ok_or_else(|| format!("no floor of forty seeds has room for the {}", from.name))?;
+        w.mobs.retain(|m| here.rooms.iter().any(|r| *r as i32 == m.room));
+        w.lab_faces(here.at, here.rooms[0], 4.5);
+        w.sim.lab = true;
+        Ok((w, here.at))
     }
     /// One grain of a stuff, in the air, to put wherever it is wanted.
     pub fn grain_for_tools(&self, stuff: gem_matter::Stuff) -> crate::ether::Grain { crate::ether::Grain::dust(0., 0., 1., (0., 0., 0.), stuff, [200, 190, 170]) }

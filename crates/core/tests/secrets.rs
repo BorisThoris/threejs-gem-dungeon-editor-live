@@ -466,3 +466,19 @@ fn starting_again_gives_it_all_back() {
     assert_eq!((format!("{:?}", b.secrets), ice(&b)), (was, cold));
     assert_eq!((b.player.ether, b.player.gems, b.player.items.len()), had);
 }
+
+/// A blade aimed at the floor in front of a wall comes to the floor.
+#[test]
+fn ice_by_a_wall_can_be_struck() {
+    let mut w = World::lab(1);
+    w.watch(None);
+    let wall = (0..40).map(|k| 9.5 - k as f32).find(|x| !w.floor.tile(*x, 9.5).open()).unwrap();
+    let at = (wall + 1., 9.5);
+    for t in w.floor.things.iter_mut().filter(|t| (t.x - at.0).hypot(t.y - at.1) < 3.) { t.gone = true; }
+    for _ in 0..3 { w.lab_pour(gem_matter::Stuff::Ice, at.0, at.1); }
+    wait(&mut w, 0.5);
+    put(&mut w, at.0 + 1., at.1, at);
+    w.events.clear();
+    for k in 0..50 { let face = w.player.face; w.step(&Input { attack: k == 0, aim: Some(face), pitch: -0.85, ..Default::default() }); }
+    assert!(w.events.iter().any(|e| e.kind == Ev::IceBreaks) && !w.events.iter().any(|e| e.kind == Ev::Chip));
+}

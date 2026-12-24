@@ -85,12 +85,12 @@ fn paint_does_what_the_bank_says_it_does() {
     let at = onto(&w, 1.);
     w.lab_do(|w| w.lab_paint(Some(Stuff::Bile), 0.25, false, &at)).unwrap();
     assert!(w.mobs[0].armour() < 1.);
-    assert!(said(&w, "bile ate iron: MEETINGS row 6"), "{:?}", w.why().unwrap().lines);
+    assert!(said(&w, "Bile eats iron."), "{:?}", w.why().unwrap().lines);
     let at = onto(&w, 0.7);
     w.lab_do(|w| w.lab_harm(Harm::Heat, 12, 0., None, &at)).unwrap();
     assert!(w.mobs[0].body.skin.iter().any(|s| s.heat > 100));
     w.lab_do(|w| w.lab_paint(Some(Stuff::Water), 0.25, false, &at)).unwrap();
-    assert!(w.mobs[0].body.skin.iter().any(|s| s.held && s.frail > 0) && said(&w, "brittle: MEETINGS row 7"));
+    assert!(w.mobs[0].body.skin.iter().any(|s| s.held && s.frail > 0) && said(&w, "goes cold and brittle in water."));
     w.audit().unwrap();
 }
 
@@ -270,12 +270,28 @@ fn every_kind_of_room_can_be_the_lab() {
         assert_eq!(Place::named(&at.name()), Some(at));
         let mut w = World::lab_at(5, at);
         let (x, y) = (w.player.x, w.player.y);
+        assert!(w.player.face.is_finite(), "{at:?}: looks nowhere");
         let r = w.floor.room_of(x, y);
         assert!(w.floor.tile(x, y).open() && w.floor.flags[w.floor.idx(x, y)] & map::SOLID == 0, "{at:?}");
         if let Place::Kind(k) = at { assert_eq!(w.floor.rooms[r as usize].kind, k); }
         run(&mut w, 120);
         assert!(World::lab_read(&w.lab_text(5, at)).is_some(), "{at:?}");
     }
+}
+
+/// The mind page says what the rules know: who is blind and who is not, and that what lost its arms strikes with what is left.
+#[test]
+fn the_mind_page_answers_for_the_rules() {
+    let mut w = bare();
+    w.lab_guard(9.5, 7.5, false);
+    let mut b = Bench::on(Page::Mind);
+    let said = |b: &Bench, w: &World, t: &str| b.sheet(w).text.iter().any(|l| l == t);
+    assert!(said(&b, &w, "would blow"), "{:?}", b.sheet(&w).text);
+    assert!(b.set(&mut w, Page::Mind, "show", "what it senses") && said(&b, &w, "blind: no") && said(&b, &w, "could see you: yes"));
+    w.mobs[0].strip(&[Zone::Head, Zone::Held]);
+    assert!(said(&b, &w, "blind: yes"));
+    assert!(b.set(&mut w, Page::Mind, "show", "its body") && said(&b, &w, "see 0%, walk 100%"), "{:?}", b.sheet(&w).text);
+    assert!(b.set(&mut w, Page::Mind, "show", "what it is about") && said(&b, &w, "would rake"), "{:?}", b.sheet(&w).text);
 }
 
 /// Whatever is in the lists can be turned to and done without a hitch.
@@ -294,7 +310,7 @@ fn every_page_can_be_turned_and_done() {
                 assert!(s.at == row && s.rows.iter().all(|r| !r.1.is_empty()));
                 if k % 7 == 0 { let at = aim(&w, 9.5 + (k % 3) as f32, 5.5, 0.3); b.act(&mut w, &at); if k % 21 == 0 { for _ in 0..3 { w.player.lives = 9; w.step(&Input::default()); } } let _r = trial::read(w.trial()); w.audit().unwrap(); }
             }
-            b.next_row();
+            b.next_row(&w);
         }
     }
 }

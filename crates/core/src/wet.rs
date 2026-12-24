@@ -196,24 +196,26 @@ impl World {
     }
     /// The one way anything on the floor grows warmer or colder. Says whether it has frozen.
     fn turns(&mut self, i: usize, to: f32, k: f32) -> bool {
+        let was = self.pools.cells[i].stuff;
         let Some(into) = self.pools.drift(i, to, k) else { return false };
         let ice = into.row().warmth.melts.is_some();
         // A skin over standing water is that water again.
         let (x, y) = self.pools.spot(self.pools.cells[i].at);
+        self.codex_saw(was, if ice { crate::codex::Trait::Freezes } else { crate::codex::Trait::Melts }, x, y);
         if !ice && self.floor.tile(x, y) == Tile::Water { let c = self.pools.take(i); self.pools.run.went(c.stuff, c.deep, Why::Sunk); }
         ice
     }
     pub(crate) fn chill(&mut self, x: f32, y: f32, to: f32, k: f32) -> bool { self.pools.place(self.pools.cell(x, y)).is_some_and(|i| self.turns(i, to, k)) }
-    /// A charge comes down here. It runs through every pool that touches this one and will carry it, and through whoever is in
-    /// them, whoever that is.
-    pub(crate) fn arc(&mut self, x: f32, y: f32) {
-        if self.pools.w == 0 { return; }
+    /// Where a charge that comes down here would run: through every pool that touches this one and will carry it. The first cell
+    /// of them, and all.
+    pub(crate) fn charged(&self, x: f32, y: f32) -> Option<(u32, std::collections::BTreeSet<u32>)> {
+        if self.pools.w == 0 { return None; }
         let (w, h) = (self.pools.w, self.pools.h);
         let wet = |c: u32| match self.pools.place(c) { Some(i) => self.pools.cells[i].carries(), None => { let p = self.pools.spot(c); self.floor.tile(p.0, p.1) == Tile::Water } };
         let from = self.pools.cell(x, y);
         // It does not have to come down on the very cell.
         let near = (-1..=1).flat_map(|b| (-1..=1).map(move |a| (a, b))).map(|(a, b)| ((from as i32 % w + a).clamp(0, w - 1) + (from as i32 / w + b).clamp(0, h - 1) * w) as u32).find(|c| wet(*c));
-        let Some(first) = near else { return };
+        let first = near?;
         let mut lit = std::collections::BTreeSet::from([first]);
         let mut edge = vec![first];
         while let Some(at) = edge.pop() {
@@ -225,6 +227,12 @@ impl World {
                 if !lit.contains(&n) && wet(n) { lit.insert(n); edge.push(n); }
             }
         }
+        Some((first, lit))
+    }
+    /// A charge comes down here, and goes through whoever is where it runs, whoever that is.
+    pub(crate) fn arc(&mut self, x: f32, y: f32) {
+        let Some((first, lit)) = self.charged(x, y) else { return };
+        self.codex_ran(&lit);
         let (ax, ay) = self.pools.spot(first);
         self.emit(Ev::Arc, ax, ay, lit.len() as f32);
         let stands = |x: f32, y: f32| lit.contains(&self.pools.cell(x, y));
