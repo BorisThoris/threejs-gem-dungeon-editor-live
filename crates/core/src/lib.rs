@@ -104,6 +104,7 @@ pub mod stress;
 pub mod traps;
 pub mod sum;
 pub mod darts;
+pub mod machines;
 pub mod support;
 pub mod takes;
 pub mod tape;

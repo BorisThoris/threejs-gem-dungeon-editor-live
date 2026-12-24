@@ -123,6 +123,7 @@ mod tests {
             for x in if piece { &[6.5, 8.5][..] } else { &[] } { w.block_falls(Figure::Pillar, V(*x, 7.5, 0.), 0., Stuff::Stone, |_| true, V::default(), V::default()).expect("a piece"); }
             for l in &mut w.lost { l.rests = true; }
             let i = w.floor.add_thing(ThingKind::Dart, 7.5, 7.5, 0).id;
+            assert!(w.machine_for(i));
             let (lives, mut flew) = (w.player.lives, false);
             // Nobody can be hurt who has only just come in.
             w.player.safe_until = 0.;

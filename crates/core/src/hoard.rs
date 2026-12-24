@@ -139,7 +139,7 @@ impl World {
                 let wall = |k: f32| { let i = f.idx(x - dx + dy * k, y - dy + dx * k); f.tiles[i] == Tile::Wall && f.door_at[i] < 0 };
                 if !(-1..=1).all(|k| wall(k as f32)) || self.building.weak_at((x - dx) as i32, (y - dy) as i32).is_some() { continue; }
                 // Two steps clear in front, and one to each side of the first.
-                let clear = |a: f32, b: f32| { let i = f.idx(a, b); f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.room_at[i] == room as i16 && !f.things.iter().any(|t| !t.gone && is_trap(t.kind) && f.idx(t.x, t.y) == i) };
+                let clear = |a: f32, b: f32| { let i = f.idx(a, b); f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.room_at[i] == room as i16 && !f.things.iter().any(|t| !t.gone && in_floor(t.kind) && f.idx(t.x, t.y) == i) };
                 if (1..=2).all(|k| clear(x + dx * k as f32, y + dy * k as f32)) && clear(x + dx + dy, y + dy + dx) && clear(x + dx - dy, y + dy - dx) { all.push((x, y, dy.atan2(dx))); }
             }
         }
