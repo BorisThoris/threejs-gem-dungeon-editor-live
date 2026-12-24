@@ -264,7 +264,7 @@ fn clay_beside_a_long_fire_is_brick_for_good() {
     assert_eq!(lie(&w), was, "neither water nor time makes clay of it");
 }
 
-/// While water stands about it, it only bursts.
+/// While water stands about it on every side but the fire's, it only bursts.
 #[test]
 fn wet_clay_in_a_fire_bursts() {
     let mut w = bare();
@@ -273,10 +273,11 @@ fn wet_clay_in_a_fire_bursts() {
     let mut flew = 0;
     for k in 0..90 {
         if w.fires.is_empty() { w.lab_pour(Stuff::Oil, 9.5, 5.); w.lab_light(9.5, 5.); }
-        if k % 10 == 0 { w.lab_pour(Stuff::Water, 9.5, 8.2); }
+        if k % 10 == 0 { for (x, y) in [(9.5, 8.2), (8.1, 6.3), (10.9, 6.3)] { w.lab_pour(Stuff::Water, x, y); } }
         wait(&mut w, 1.);
         flew += w.grains.iter().filter(|g| g.stuff == Stuff::Clay).count();
     }
+    println!("{flew} grains flew, {} is brick", w.pools.all_of(Stuff::Brick));
     assert!(flew > 0, "none of it came off");
     assert!(w.pools.all_of(Stuff::Brick) < 0.5, "{}", w.pools.all_of(Stuff::Brick));
     balanced(&w, Stuff::Clay);
