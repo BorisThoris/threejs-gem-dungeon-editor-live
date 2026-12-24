@@ -14,7 +14,7 @@ fn planks(w: &World) -> usize { w.floor.decks.iter().filter(|d| d.span == 2).cou
 fn out_on(w: &mut World, x: f32) { let p = at(x); w.lab_stand(p.0, p.1); (w.player.z, w.player.pz) = (STOREY, STOREY); }
 /// Sets them down side by side about the middle of it.
 fn guards(w: &mut World, n: usize) -> Vec<u32> {
-    (0..n).map(|k| { let (x, y) = at(9.5 + 0.8 * ((k + 1) / 2) as f32 * if k % 2 == 0 { 1. } else { -1. }); let id = w.lab_guard(x, y, false); let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap(); m.z = STOREY; m.set(Mode::Sleep); id }).collect()
+    (0..n).map(|k| { let (x, y) = at(9.5 + 0.8 * k.div_ceil(2) as f32 * if k % 2 == 0 { 1. } else { -1. }); let id = w.lab_guard(x, y, false); let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap(); m.z = STOREY; m.set(Mode::Sleep); id }).collect()
 }
 
 #[test]
