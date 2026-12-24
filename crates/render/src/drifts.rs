@@ -125,6 +125,7 @@ mod tests {
         let (mut laid, mut pieces) = (0, 0);
         for seed in 1..25 { for depth in 1..4 {
             let mut f = Floor::generate(seed, depth, Default::default());
+            f.walls.plots = gem_core::bond::plots(&f);
             f.crumbs = Crumbs::of(&f);
             let (form, biomes) = (Form::of(&f), vec![0; f.tiles.len()]);
             let mut d = Drifts::default();

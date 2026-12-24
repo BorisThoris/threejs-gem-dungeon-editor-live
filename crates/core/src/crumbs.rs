@@ -91,7 +91,7 @@ impl Crumbs {
         let open = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w * CELLS && y < f.h * CELLS && !clear[id(x / CELLS, y / CELLS)];
         let steep = rests(Stuff::Gravel).expect("it lies in heaps") * DRAWN;
         let (mut lies, mut keep) = (Lies::new(f.w, f.h, steep), Lies::new(f.w, f.h, 1.));
-        let mut shed = std::collections::BTreeMap::new();
+        let (mut shed, mut yard) = (std::collections::BTreeMap::new(), crate::bond::Yard::new(f));
         let mut of = vec![Stuff::Gravel; f.tiles.len()];
 
         for y in 0..f.h { for x in 0..f.w {
@@ -106,7 +106,7 @@ impl Crumbs {
                     continue;
                 }
                 // Houses in the open are not built of pieces yet: there it goes by their years.
-                let known = if f.is_land() { Some((Stuff::Gravel, YARD)) } else { shed.entry((a, b)).or_insert_with(|| f.shed(a, b))[k] };
+                let known = if f.is_land() { Some((Stuff::Gravel, YARD)) } else { shed.entry((a, b)).or_insert_with(|| f.shed(&mut yard, a, b))[k] };
                 let Some((stuff, much)) = known else { continue };
                 if much > most { (most, of[id(x, y)]) = (much, stuff); }
                 for s in 0..=CELLS {

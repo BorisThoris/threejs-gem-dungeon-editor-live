@@ -159,7 +159,7 @@ fn weigh() {
     let say = |what: &str, w: &World| {
         let start = World::new(5, Delver::ALL[0]).checkpoint().to_string();
         let packed = w.save_pack();
-        println!("{what:<34}{:>9.0}{:>9.0}{:>9.0}{:>9.0}{:>9.2}{:>9.2}", held(&w.floor) as f32 / 1e3, held(w) as f32 / 1e3, packed.len() as f32 / 1e3, World::save_seal(&packed, &start).len() as f32 / 1e3, best(9, || w.clone()), best(5, || World::save_seal(&w.save_pack(), &start)));
+        println!("{what:<34}{:>9.0}{:>9.0}{:>9.0}{:>9.0}{:>9.2}{:>9.2}", held(&w.floor) as f32 / 1e3, held(w) as f32 / 1e3, packed.len() as f32 / 1e3, World::save_seal(&packed, &start).chars().count() as f32 / 1e3, best(9, || w.clone()), best(5, || World::save_seal(&w.save_pack(), &start)));
         println!("    {}", w.save_sizes().into_iter().take(6).map(|(n, b)| format!("{n} {}", b / 1000)).collect::<Vec<_>>().join(", "));
     };
     println!("World itself {} bytes, Floor {}", size_of::<World>(), size_of::<Floor>());
@@ -281,12 +281,18 @@ fn sleeps() {
         let (mut bot, mut said, mut last) = (gem_core::bot::Bot::new(true), String::new(), w.floor.place);
         for _ in 0..60 * 60 * 8 {
             let i = bot.play(&w);
+            // How long it is as text, squeezed little, more and most, on the last step before somebody goes.
+            let packed = matches!(w.phase, gem_core::Phase::Play).then(|| w.clone());
             w.step(&i);
             w.events.clear();
+            if let Some(p) = packed.filter(|p| p.floor.place != w.floor.place) {
+                let p = p.save_pack();
+                for l in [1, 6, 9] { let t = Instant::now(); let n = miniz_oxide::deflate::compress_to_vec(&p, l).len(); println!("  {:?}: {} bytes, squeezed at {l} {} letters in {:.0} ms", last, p.len(), n * 8 / 15, t.elapsed().as_secs_f64() * 1e3); }
+            }
             if w.floor.place != last { last = w.floor.place; said += &format!(" {:.1}", (HELD.load(Relaxed) - start) as f64 / 1e6); }
             if w.asleep.places().count() == 4 || matches!(w.phase, gem_core::Phase::Won | gem_core::Phase::Lost) { break; }
         }
-        println!("sleeps: seed {seed}, {} places asleep and floor {} awake; MB held at each arrival:{said}", w.asleep.places().count(), w.depth);
+        println!("sleeps: seed {seed}, {} places asleep and floor {} awake; MB held at each arrival:{said}; saved it is {} letters", w.asleep.places().count(), w.depth, w.save_exact().chars().count());
     }
 }
 fn main() {

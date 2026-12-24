@@ -213,6 +213,7 @@ impl World {
         if depth > 0 { crate::support::rig(&mut self.floor); }
         self.building = crate::building::Building::of(&self.floor, self.building.rev);
         self.floor.walls.may = crate::masonry::may_open(&self.floor);
+        self.floor.walls.plots = crate::bond::plots(&self.floor);
         for d in &self.floor.doors { if d.kind == DoorKind::Crack || d.kind == DoorKind::Vault || d.kind == DoorKind::Door {
             let solid = if d.kind == DoorKind::Crack { SOLID } else { 0 };
             for (x, y) in d.tiles() { self.floor.flags[(y * self.floor.w + x) as usize] |= OPAQUE | solid; }
@@ -689,7 +690,7 @@ impl World {
             let to = ws[(at + if input.next { 1 } else { n - 1 }) % n];
             self.equip(to);
         }
-        if input.slot > 0 { let e = self.use_item(input.slot as usize - 1); if !e.is_empty() { self.say(e); self.emit(Ev::Deny, x, y, 0.); } }
+        if input.slot > 0 { let place = input.slot as usize - 1; let e = if input.toss { self.toss(place) } else { self.use_item(place) }; if !e.is_empty() { self.say(e); self.emit(Ev::Deny, x, y, 0.); } }
         if input.mark && self.player.room >= 0 { let r = &mut self.floor.rooms[self.player.room as usize]; r.marked = !r.marked; }
         if input.drop_key && self.player.keys == 0 && !(self.player.weapon == Weapon::Found && self.lays_found(None)) && !self.lay_shield() { self.lay_down(); }
         if input.drop_key && self.player.keys > 0 {
@@ -1456,7 +1457,7 @@ impl World {
     }
     /// What can be taken up and set down for ever goes where one of its kind was that has been taken up since: those have a `state`
     /// of 1. The list of things would grow by one each time else, and every step goes through it.
-    fn set_down(&mut self, kind: ThingKind, x: f32, y: f32, room: usize) -> usize {
+    pub(crate) fn set_down(&mut self, kind: ThingKind, x: f32, y: f32, room: usize) -> usize {
         if let Some(t) = self.floor.things.iter_mut().find(|t| t.gone && t.kind == kind && t.state == 1) { (t.x, t.y, t.room, t.gone) = (x, y, room, false); return t.id; }
         let t = self.floor.add_thing(kind, x, y, room);
         t.state = 1;
