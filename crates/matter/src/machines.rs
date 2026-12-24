@@ -3,7 +3,7 @@
 
 use crate::palette::*;
 use crate::sdf::*;
-use crate::{Act, Figure, Stuff, Zone};
+use crate::{Act, Figure, Zone};
 
 /// How long an arm of the bow is, and the string from its tip to the middle. Neither ever gets longer: the arms bend as far as the
 /// string asks them to.
@@ -29,9 +29,9 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         // far it is drawn.
         Figure::Wallbow => {
             let (oak, z) = (mt(WOOD, -0.5), BOLT_H - 0.03);
-            m.put(PLATE.up(-0.2), block(0.12, 0.025, 0.26, 0.01), v(0., 0.02, z + 0.06));
+            m.put(PLATE.up(-0.2), block(0.12, 0.025, 0.26, 0.01), v(0., 0.02, z + 0.08));
             m.put(oak, block(0.045, 0.17, 0.035, 0.01), v(0., 0.20, z - 0.055)).put(PLATE.up(0.4), block(0.06, 0.035, 0.05, 0.01), v(0., AT, z - 0.045));
-            for x in [-0.06, 0.06] { m.put(oak.up(0.4), block(0.014, 0.10, 0.13, 0.), v(x, 0.17, z + 0.17)); }
+            for x in [-0.06, 0.06] { m.put(oak.up(0.4), block(0.014, 0.10, 0.16, 0.), v(x, 0.17, z + 0.20)); }
             // The latch, and the rod the chain in the floor pulls it down by.
             m.put(STEEL, block(0.022, 0.03, 0.045, 0.005), v(0., 0.06, z - 0.11)).limb(PLATE.up(0.8), v(0., 0.05, z - 0.14), v(0., 0.05, 0.13), 0.022, 0.022).put(STEEL, Shape::Ring(0.035, 0.018), v(0., 0.06, 0.13));
             let back = SLACK + (DRAWN - SLACK) * open;
@@ -41,20 +41,21 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             m.on(Zone::Held);
             for s in [-1., 1.] { m.limb(mt(LINEN, 0.6).thin(), v(0., AT - back, z), v(s * dx, AT + dy, z), 0.018, 0.018); }
         }
-        // A stone on a chain that goes over a wheel; the wheel's axle ends over the bow beside it. `Open` is how far the stone is down.
+        // A lump of iron on a chain that goes over a wheel; the wheel's axle ends over the bow beside it. `Open` is how far it is down.
         Figure::Sinker => {
             let top = WOUND + 0.26;
             m.put(PLATE.up(-0.2), block(0.075, 0.025, 0.12, 0.01), v(0., 0.02, top)).limb(PLATE.up(0.3), v(0., 0.03, top), v(0., 0.16, top), 0.028, 0.022);
             m.turn(BRASS.up(-0.4), Shape::Ring(0.062, 0.022), v(0., 0.11, top), roll(std::f32::consts::FRAC_PI_2));
             m.limb(PLATE.up(0.8), v(-0.02, 0.11, top), v(-0.34, 0.11, top), 0.02, 0.02).limb(PLATE.up(0.8), v(-0.34, 0.11, top), v(-0.40, 0.09, BOLT_H + 0.2), 0.02, 0.02);
-            // The two sides of the loop. The stone hangs on the outer one.
-            for y in [0.05, 0.17] { m.limb(STEEL.pat(|p| if (p.2 * 12.).fract().abs() < 0.5 { 0.5 } else { -0.9 }), v(0., y, top), v(0., y, 0.24), 0.02, 0.02); }
-            m.on(Zone::Heart).put(mt(STONE, 0.2), block(0.062, 0.055, 0.10, 0.015), v(0., 0.18, WOUND - GOES * open)).put(PLATE.up(0.4), block(0.066, 0.06, 0.016, 0.), v(0., 0.18, WOUND - GOES * open));
+            // The two sides of the loop. The weight hangs on the outer one.
+            for y in [0.05, 0.17] { m.limb(PLATE.up(0.4).pat(|p| if (p.2 * 12.).fract().abs() < 0.5 { 0.6 } else { -0.8 }).thin(), v(0., y, top), v(0., y, 0.24), 0.018, 0.018); }
+            let z = WOUND - GOES * open;
+            m.on(Zone::Heart).put(PLATE.up(-0.7), block(0.095, 0.075, 0.12, 0.02), v(0., 0.17, z)).put(PLATE.up(0.9), block(0.10, 0.08, 0.018, 0.), v(0., 0.17, z + 0.06)).put(PLATE.up(0.9), block(0.10, 0.08, 0.018, 0.), v(0., 0.17, z - 0.06));
         }
         // One tile of the chain that goes from a plate to what it lets go, in its groove.
         Figure::Line => {
             m.put(PLATE.up(-1.6), block(0.055, 0.50, 0.008, 0.), v(0., 0., 0.008));
-            for i in 0..LINKS { let y = -0.417 + 0.1667 * i as f32; m.put(STEEL.up(0.2).of(Stuff::Iron), if i % 2 == 0 { block(0.035, 0.07, 0.012, 0.01) } else { block(0.014, 0.07, 0.024, 0.01) }, v(0., y, 0.024)); }
+            for i in 0..LINKS { let y = -0.417 + 0.1667 * i as f32; m.put(STEEL.up(-0.8), if i % 2 == 0 { block(0.035, 0.07, 0.012, 0.01) } else { block(0.014, 0.07, 0.024, 0.01) }, v(0., y, 0.024)); }
         }
         // The same where it turns: in from behind, round a pin, and out to the right.
         Figure::LineBend => {
@@ -62,7 +63,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             for i in 0..LINKS {
                 let far = -0.417 + 0.1667 * i as f32;
                 let (long, wide) = if i % 2 == 0 { (block(0.035, 0.07, 0.012, 0.01), block(0.07, 0.035, 0.012, 0.01)) } else { (block(0.014, 0.07, 0.024, 0.01), block(0.07, 0.014, 0.024, 0.01)) };
-                if far < 0. { m.put(STEEL.up(0.2), long, v(0., far, 0.024)); } else { m.put(STEEL.up(0.2), wide, v(far, 0., 0.024)); }
+                if far < 0. { m.put(STEEL.up(-0.8), long, v(0., far, 0.024)); } else { m.put(STEEL.up(-0.8), wide, v(far, 0., 0.024)); }
             }
             m.put(BRASS.up(-0.4), Shape::Cyl(0.05, 0.03, 0.01), v(0.05, -0.05, 0.03));
         }
