@@ -418,6 +418,8 @@ pub mod tossing {
     pub const EVERY: usize = 2;
     pub const LONGEST: usize = 120;
     pub const SHOWN: [u8; 3] = [214, 204, 184];
+    /// Nearer than this to who throws, in tiles, none is shown.
+    pub const CLEAR: f32 = 0.9;
     pub const RING: usize = 12;
     pub const ROUND: f32 = 0.2;
 }

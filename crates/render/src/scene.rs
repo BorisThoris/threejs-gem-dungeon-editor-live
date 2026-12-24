@@ -113,7 +113,7 @@ impl Scene {
             self.broken(s, w, m);
             self.prints(s, w);
             m.free(&w.grains, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
-            m.free(&self.shown, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
+            m.shown(&self.shown, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
         }
         self.furniture(s, atlas, m);
         self.standing(s, m);

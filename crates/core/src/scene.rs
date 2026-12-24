@@ -310,3 +310,19 @@ impl World {
         Some((w, seed, at))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// What burns is warm before it is alight, and the line says so.
+    #[test]
+    fn what_is_warm_comes_back_warm() {
+        for f in [Figure::Crate, Figure::Bomb, Figure::Banner] {
+            let mut b = Body::of(f, true, 0);
+            for i in 0..b.skin.len() { b.warms(i, (i % (ALIGHT as usize / 8 + 1)) as u8 * 8, 0); }
+            let again = body_from(f, &body_text(f, &b)).unwrap();
+            let heats = |b: &Body| b.skin.iter().map(|s| s.heat).collect::<Vec<_>>();
+            assert_eq!(heats(&again), heats(&b), "{f:?}");
+        }
+    }
+}

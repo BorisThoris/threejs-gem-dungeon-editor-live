@@ -2,7 +2,7 @@
 //! there; past that it is thrown, and comes down where the eyes are as far as an arm sends that much weight. From then on it is
 //! what lies about loose, with its own body and its own weight, and anybody's to take: see `lying`.
 
-use crate::ether::{Grain, Mind};
+use crate::ether::Grain;
 use crate::lying::{figure, heft_of, look, side};
 use crate::map::{SOLID, ThingKind};
 use crate::nav::clear;
@@ -70,7 +70,7 @@ impl World {
         let Some(item) = self.player.at(place) else { return vec![] };
         let f = look(item as usize, &self.lore.tint);
         let (l, low) = (self.sends(f), side(f).h);
-        let dust = |at: V| { let mut g = Grain::dust(at.0, at.1, at.2, (0., 0., 0.), Stuff::Ash, SHOWN); g.mind = Mind::Lie; g };
+        let dust = |at: V| Grain::dust(at.0, at.1, at.2, (0., 0., 0.), Stuff::Ash, SHOWN);
         let ring = |at: V| (0..RING).map(move |k| { let (s, c) = (k as f32 * std::f32::consts::TAU / RING as f32).sin_cos(); V(at.0 + c * ROUND, at.1 + s * ROUND, GRAIN * 0.5) });
         let mut at = V(l.at.0, l.at.1, l.h.max(low));
         let mut all = vec![];
@@ -86,7 +86,8 @@ impl World {
             at.2 += g - now;
             g = now;
             if at.2 <= low { all.extend(ring(was + (at - was) * ((was.2 - low) / (was.2 - at.2).max(1e-4)).clamp(0., 1.)).map(dust)); return all; }
-            if k % EVERY == 0 { all.push(dust(at)); }
+            // Right before the eyes a grain would hide what is thrown at.
+            if k % EVERY == 0 && (at.0 - self.player.x).hypot(at.1 - self.player.y) > CLEAR { all.push(dust(at)); }
         }
         all
     }
