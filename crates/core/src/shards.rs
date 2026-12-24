@@ -207,6 +207,11 @@ impl Block {
         };
         (0..6).filter(|k| !blocked(*k)).map(|k| ways[k]).min_by(|a, b| a.0.total_cmp(&b.0))
     }
+    /// Whether any of the points `hull` of `o` is in this one and gets out of it upwards.
+    fn lifts(&self, o: &Block, hull: &[V]) -> bool { hull.iter().any(|q| self.holds(o.at + o.turn.go(*q) + V(0., 0., o.g - self.g)).is_some_and(|(_, n)| n.2 > 0.3)) }
+    /// Of two that got into each other so that each would lift the other, the lower one lies under it and is not lifted: or both
+    /// would go up together with nothing under them.
+    fn bears(&self, hull: &[V], o: &Block, its: &[V]) -> bool { (self.at.2 + self.g, self.id) < (o.at.2 + o.g, o.id) && o.lifts(self, hull) && self.lifts(o, its) }
 }
 impl Lost {
     /// Its place in `floor.things`, if it is one of those that lie about to be taken.
@@ -756,7 +761,7 @@ impl World {
         if self.sim.beat.is_multiple_of(ASKS_EVERY) { self.shards_drop(lost); }
         if lost.iter().any(|l| l.shard.as_ref().is_some_and(|s| !l.rests || s.due.is_some())) {
             let g = |w: &World, x: f32, y: f32| w.floor.ground_at(x, y);
-            let mut blocks: Vec<Block> = lost.iter().filter_map(|l| l.shard.as_ref().filter(|s| s.hinge.is_none() && s.tie.is_none()).map(|s| s.block(l.id, l.at, l.v, g(self, l.at.0, l.at.1)))).collect();
+            let (mut blocks, hulls) = self.shard_blocks(lost);
             let near = |x: f32, y: f32| lost.iter().any(|l| l.shard.is_some() && !l.rests && (l.at.0 - x).abs().max((l.at.1 - y).abs()) < 2.5);
             for t in self.floor.things.iter().filter(|t| t.solid && !t.gone && near(t.x, t.y)) {
                 let (r, h) = crate::props::stance(t).map_or((0.36, 0.8), |(f, _)| { let s = plan(f).size; ((s.0 * 0.45).min(0.4), s.1) });
@@ -774,7 +779,7 @@ impl World {
             for (k, l) in lost.iter_mut().enumerate().filter(|(_, l)| l.shard.is_some()) {
                 l.t += DT;
                 if l.rests { continue; }
-                if let Some((at, speed)) = self.shard_moves(l, &blocks, &mut woken) { hard.push((k, at, speed)); }
+                if let Some((at, speed)) = self.shard_moves(l, (&blocks, &hulls), &mut woken) { hard.push((k, at, speed)); }
                 self.shard_strikes(l);
             }
             // Of all that touched something at rest, only the hardest knock moves it.
@@ -805,9 +810,14 @@ impl World {
             self.shard_crumbles(l);
         }
     }
+    /// All that others can lie on, and the outermost points of each in the same order: of two that are in each other it is asked
+    /// which is the lower. What rises has none here: it does push up what is over it.
+    fn shard_blocks(&self, lost: &[Lost]) -> (Vec<Block>, Vec<Vec<V>>) {
+        lost.iter().filter_map(|l| l.shard.as_ref().filter(|s| s.hinge.is_none() && s.tie.is_none()).map(|s| (s.block(l.id, l.at, l.v, self.floor.ground_at(l.at.0, l.at.1)), if s.falls > 0. { s.hull.clone() } else { vec![] }))).unzip()
+    }
     /// What lay on something that is gone, whatever took it, is on the move again. What pulls upwards is not held from below, `gets_up`
     /// asks that, and what hangs in chains needs nothing under it.
-    fn shards_drop(&self, lost: &mut [Lost]) {
+    fn shards_drop(&mut self, lost: &mut [Lost]) {
         let g = |l: &Lost| self.floor.ground_at(l.at.0, l.at.1);
         let lies = |l: &Lost, s: &Shard| {
             let g0 = g(l);
@@ -828,7 +838,21 @@ impl World {
             }))
         };
         let off: Vec<usize> = lost.iter().enumerate().filter(|(_, l)| l.rests && l.shard.as_ref().is_some_and(|s| !s.rooted && s.hinge.is_none() && s.tie.is_none() && s.moored == 0 && s.pull() > HANGS && !lies(l, s))).map(|(k, _)| k).collect();
-        for k in off { lost[k].rests = false; if let Some(s) = &mut lost[k].shard { s.woken(); } }
+        if off.is_empty() { return; }
+        // That was a look at what is right under it. One can also be wedged against the rock or hang over a trunk that
+        // leans: whether it moves is for the rule to say by which it came to lie, or it would be woken for ever. What rises has been
+        // asked for above, and nothing hangs from it.
+        let (blocks, hulls) = self.shard_blocks(lost);
+        let (blocks, hulls): (Vec<_>, Vec<_>) = blocks.into_iter().zip(hulls).filter(|b| !b.1.is_empty()).unzip();
+        for k in off {
+            let l = &mut lost[k];
+            let body = std::mem::take(&mut l.body);
+            let mut tried = l.clone();
+            l.body = body;
+            for _ in 0..TRIES { self.shard_moves(&mut tried, (&blocks, &hulls), &mut vec![]); }
+            let pull = l.shard.as_ref().map_or(1., |s| s.pull());
+            if tried.v.len() > FALLS_AT * pull.clamp(0.1, 1.) { l.rests = false; if let Some(s) = &mut l.shard { s.woken(); } }
+        }
     }
     /// Never more than there is room for: whatever is smallest of those that lie there is crumbs, or else of all.
     pub(crate) fn shards_trim(&mut self) {
@@ -916,7 +940,7 @@ impl World {
     fn shard_crumbles(&mut self, mut l: Lost) { let all: Vec<usize> = held(&l.body).collect(); let f = l.figure; self.crumbs(&mut l.body, plan(f), &l.parts, &all, V::default(), CRUMBS * 0.5); }
 
     /// One of them for one step. Says where it hit something hard, and how fast it was going there.
-    fn shard_moves(&mut self, l: &mut Lost, blocks: &[Block], woken: &mut Vec<(u32, V, bool)>) -> Option<(V, f32)> {
+    fn shard_moves(&mut self, l: &mut Lost, (blocks, hulls): (&[Block], &[Vec<V>]), woken: &mut Vec<(u32, V, bool)>) -> Option<(V, f32)> {
         let g = self.floor.ground_at(l.at.0, l.at.1);
         let id = l.id;
         let mut s = l.shard.take()?;
@@ -938,7 +962,9 @@ impl World {
         }
         let mut hard: Option<(V, f32)> = None;
         // Only what it could reach in this step.
-        let blocks: Vec<&Block> = blocks.iter().filter(|b| b.id != id && !s.laden.iter().any(|q| q.0 == b.id) && (b.kin == 0 || b.kin != s.kin || l.t > PARTS_IN) && { let d = b.at + V(0., 0., b.g - g) - l.at; d.len() < b.reach + s.reach + 0.2 }).collect();
+        let own = s.block(id, l.at, l.v, g);
+        let blocks: Vec<&Block> = blocks.iter().enumerate().filter(|(_, b)| b.id != id && !s.laden.iter().any(|q| q.0 == b.id) && (b.kin == 0 || b.kin != s.kin || l.t > PARTS_IN) && { let d = b.at + V(0., 0., b.g - g) - l.at; d.len() < b.reach + s.reach + 0.2 })
+            .filter(|(k, b)| s.falls <= 0. || hulls.get(*k).is_none_or(|h| !own.bears(&s.hull, b, h))).map(|(_, b)| b).collect();
         const PARTS: usize = 2;
         let dt = DT / PARTS as f32;
         let mut touching = false;
