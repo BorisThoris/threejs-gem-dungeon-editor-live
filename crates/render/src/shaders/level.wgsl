@@ -5,7 +5,7 @@ struct In {
     @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 512ths; the odd ones are of corners that may slip
     @location(4) east: vec4f, @location(5) south: vec4f, // how steeply the ground falls that way at each corner, in one and a halves
     @location(6) north: vec4f, @location(7) under: vec4f, // how far each corner is moved east and south, in halves: of a wall, first its top
-    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, 253 what fs_cave draws, else over 127 what fs_land draws, 127 on a wall earth that has come through it, or of a ceiling: 120 broken open, 100 to 103 a crack that opens, 110 one that has closed, or 1 to 96 how much is asked of it
+    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, 253 what fs_cave draws, else over 127 what fs_land draws, 127 earth that has come through a wall, or of a ceiling: 120 broken open, 100 to 103 a crack that opens, 110 one that has closed, or 1 to 96 how much is asked of it
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
@@ -145,16 +145,20 @@ fn foam(color: vec3f, near: f32, q: vec2f) -> vec3f { return select(color, color
     if (!wall && kind != 1u && any(m.lean != vec2f(0.0))) { n = normalize(n + vec3f(m.lean, 0.0)); }
     var glow = aux.a; var gloss = 0.06;
     color *= worn(m, wall, side);
-    let raw = wall && m.meta_.w == 127u;
-    if (raw) {
-        // Earth that has come through the wall, in the same grains as any other.
-        let p = floor(vec2f(dot(m.at, side), m.at.z) * 16.0); let b = blight_at(m.at.xy);
-        let sharp = 1.0 - smoothstep(9.0, 26.0, distance(m.at, g.eye.xyz));
-        let k = floor(clamp(noise(p * 0.12) * 0.6 + mix(0.5, hash(p), sharp) * 0.45 - 0.02, 0.0, 1.0) * 5.0) / 4.0;
-        color = mix(tint(PATH_DARK, b), tint(PATH_LIGHT, b), k).rgb;
-        n = facet; glow = 0.0; gloss = 0.0;
-    }
     let e = edges(m);
+    // Earth that has come through a wall, or lies at the foot of it, in the same grains as any other. Round the hole the ends of
+    // what is broken still stick out, here further and there less.
+    var raw = m.meta_.w == 127u && kind != 1u;
+    if (raw) {
+        let p = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * 16.0);
+        if (wall && lap(by, e) < 0.02 + 0.17 * noise(p * 0.45 + 13.0)) { raw = false; color *= 0.6; }
+        else {
+            let b = blight_at(m.at.xy); let sharp = 1.0 - smoothstep(9.0, 26.0, distance(m.at, g.eye.xyz));
+            let k = floor(clamp(noise(p * 0.12) * 0.6 + mix(0.5, hash(p), sharp) * 0.45 - 0.02, 0.0, 1.0) * 5.0) / 4.0;
+            color = mix(tint(PATH_DARK, b), tint(PATH_LIGHT, b), k).rgb;
+            n = facet; glow = 0.0; gloss = 0.0;
+        }
+    }
     let ao = dark(by, wall, e);
     if (wall) {
         // Damp climbs from the floor.
