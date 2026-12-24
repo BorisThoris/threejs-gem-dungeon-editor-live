@@ -241,6 +241,7 @@ fn talkers(seed: u32) -> World {
 ///     dark (every light there is goes out, the lantern too)
 ///     pair SEED (on a real first floor from here on, beside the two who talk) | line N (until somebody is in the middle of the Nth line from now, for 90 s at most)
 ///     goods gem|key|charges|NUMBER X Y H (a loose thing let go that high over the floor; a number is that item)
+///     raise X Y H (that tile of ground is so high: to look down from) | rots X Y SHARE (the roof there bears that share of what it did) | leans X Y BY (it falls to the east, so much a tile)
 ///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there) | hour H (so late, and it goes on)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
@@ -431,6 +432,9 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "hour" => world.sky.wait_till(n(1)),
             "night" => world.sky.night_fixed = Some(*gem_core::nights::Night::ALL.iter().find(|k| format!("{k:?}") == w[1]).expect("Quiet, Falling, Red, Lights or Lanterns")),
             "lies" => world.lab_snow(n(1), n(2), n(2)),
+            "heave" => { let i = world.floor.idx(n(1), n(2)); world.floor.ground[i] = n(3); world.floor.opened.push(i); }
+            "rots" => world.lab_rots(n(1), n(2), n(3)),
+            "leans" => world.lab_leans(n(1), n(2), n(3)),
             "thaw" => world.lab_snow(n(1), n(2), n(3)),
             "year" => world.lab_year(n(1)),
             "bolt" => world.lab_bolt(n(1), n(2)),

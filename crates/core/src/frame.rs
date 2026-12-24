@@ -37,6 +37,9 @@ crate::pack::pack!(Bay { tile, near, joins, bends, bears, shaken, over, gone, he
 pub enum Lies { Snow, Ground, Other }
 impl Lies { pub const KINDS: usize = 3; }
 impl Bay {
+    /// What lies on it.
+    pub(crate) fn laden(&self) -> i32 { self.heft - BAY }
+    pub(crate) fn rots(&mut self, share: f32) { self.bears = (self.bears as f32 * share).max(1.) as i32; }
     /// Something heavy came down on it.
     pub(crate) fn struck(&mut self, by: f32) { self.shaken = (self.shaken + by / grains(self.bears)).min(SHAKEN_MOST); }
     /// How much of what it bears is asked of it. Over 1 it is going.
@@ -390,6 +393,8 @@ impl World {
         // One crash for all that come down together.
         if self.time - self.building.crashed > CRASH_EVERY { self.building.crashed = self.time; self.emit(Ev::RoofFall, x, y, 1.); self.noise(x, y, ROOF_HEARD, true); }
         self.crushes(x, y, BAY_R, ROOF_HURTS, "a roof you brought down");
+        // What lay on it comes after it.
+        self.roof_opens(tile);
         // A deck takes the blow for what is under it, and is gone with it.
         if self.floor.deck_over(tile).is_some() { self.deck_breaks(tile); return; }
         for i in 0..self.floor.things.len() { let t = &self.floor.things[i]; if !t.gone && is_breakable(t.kind) && !is_hung(t.kind) && self.floor.idx(t.x, t.y) == tile { self.smash(i); } }

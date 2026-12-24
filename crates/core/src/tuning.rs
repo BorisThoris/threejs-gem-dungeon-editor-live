@@ -2726,6 +2726,8 @@ pub mod snow {
     pub const TRODDEN: f32 = 170.;
     /// Depth of a cell that a crumb of it in the air stands for, how many fly at once at the most, and what they look like.
     pub const CRUMB: f32 = 24.;
+    /// How many cells away what finds no room may roll.
+    pub const ROLLS: i32 = 10;
     pub const FLUNG: u32 = 240;
     pub const WHITE: [u8; 3] = [232, 238, 246];
     /// A foot that goes through this much of it, loose, throws some up: so far round, so much, and so fast.
@@ -2737,6 +2739,17 @@ pub mod snow {
     pub const JOLTED: f32 = 0.6;
     /// Where it is so much over freezing no snow was ever left on a thing.
     pub const KEEPS_OFF: f32 = 20.;
+    /// How much of the warmth under a roof gets through it, and from how much over freezing none was ever left on one.
+    pub const THROUGH: f32 = 0.1;
+    pub const THAWS_ROOF: f32 = 3.;
+    /// How much of loose snow is ice, and what share of a bay's weight has to come or go before the frame is told.
+    pub const LOOSE: f32 = 0.3;
+    pub const FEELS: f32 = 0.02;
+    /// So steep a roof lets it go, once it is so deep there and dry.
+    pub const STEEP: f32 = 0.6;
+    pub const SLIDES: f32 = 70.;
+    /// So many tiles from the eaves at the most.
+    pub const REACHES: usize = 8;
     pub const SHAKEN: f32 = 0.9;
     pub const BOUGHS: f32 = 0.3;
     /// What is left on a way that people have gone all day.
