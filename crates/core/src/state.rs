@@ -177,6 +177,11 @@ pub struct World {
     pub smoke: crate::smoke::Smoke,
     /// The hour and the weather: see `crate::sky`.
     pub sky: crate::sky::Sky,
+    /// What of it lies on the ground.
+    pub snow: crate::snow::Snow,
+    /// How the leaves are on what is rooted here.
+    pub leaves: crate::season::Leaves, /// And how those lie that they have let go.
+    pub litter: crate::litter::Litter,
     /// Grass, and what is rooted in the open.
     pub green: crate::green::Green,
     /// How safe it is where the player is: see `crate::haven`.

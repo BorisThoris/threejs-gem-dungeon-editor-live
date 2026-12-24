@@ -267,6 +267,13 @@ the blades also lightens them and the ground under them, so its front is seen to
 night rime lies on what is under the open sky. `World::sky_warms` names ground that is warm from below: neither snow
 nor rime lies there.
 
+**The year.** Four seasons of six days each; a run begins towards the end of spring (`core/src/season.rs`). The year is a number that
+follows from the clock, and only warmth, the length of the days and how wet the weather is may read it: grass goes to straw because it was cold,
+and stays green on ground that is warm from below. Snow (`snow.rs`) lies by the cell, sixteen to a tile, each with its depth, the water in it and how
+packed it is: feet press it, warmth melts it from the thin places on, frost sets what is wet to a slick glaze, and a bomb or a fall throws
+it up. Leaves (`litter.rs`) lie in the same cells: the wind carries them while they are dry, they rot, they burn, and a foot in them is
+heard. Snow is kept in a save; leaves follow from the days there have been. Below ground there is none of it.
+
 **Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one
 must be added to `Lesson::all()`, which is what the layout test reads. Urgent ones go first and lapse after 4 seconds; the rest wait up to
 25. Every `self.say("...")` in `core/src` is read by `ui/src/tests/words.rs` and must fit the smallest window. A thing has one name everywhere.

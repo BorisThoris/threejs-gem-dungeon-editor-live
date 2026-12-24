@@ -127,6 +127,7 @@ fn foam(color: vec3f, near: f32, q: vec2f) -> vec3f { return select(color, color
     if (!wall && kind != 1u && any(m.lean != vec2f(0.0))) { n = normalize(n + vec3f(m.lean, 0.0)); }
     var glow = aux.a; var gloss = 0.06;
     color *= worn(m, wall, side);
+    if (g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at, select(1.0, 0.4, wall)); color = on.rgb; gloss = max(gloss, on.gloss); }
     let e = edges(m);
     let ao = dark(by, wall, e);
     if (wall) {
