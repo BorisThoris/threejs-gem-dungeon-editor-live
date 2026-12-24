@@ -12,7 +12,7 @@ use crate::map::*;
 use crate::pieces::{DOWN, Joint, UP, back};
 use crate::state::*;
 use crate::tuning::{DT, masonry::*};
-use crate::sum::{JOINT, Piece, UNIT, grains, rounds_with, units};
+use crate::sum::{JOINT, NONE, Piece, UNIT, grains, rounds_with, units};
 use gem_matter::{GRAIN, Stuff, V};
 
 /// Between which heights there may be blocks.
@@ -29,8 +29,12 @@ const RESTS: i32 = (DEEP * DEEP * DEEP) as i32 * UNIT / 500;
 #[derive(Clone, Copy, Debug)]
 pub struct Tie { pub side: u8, /// Of `CUT`, which is all of it: then it is cracked through. And whether it is so by what was done to it, and not by its years alone.
     open: u16, done: bool, /// Whose the other is, counted from the tile it is in itself, and its number. `FIRM`: no other's.
-    to: (i8, i8, u16), pub area: u16 }
+    to: (i8, i8, u16), pub area: u16, /// Where that is among the walls that are kept: which of them, and which of its blocks. See `Walls::finds`.
+    at: (u16, u16) }
 const FIRM: (i8, i8, u16) = (0, 0, u16::MAX);
+/// It is the ground, or wall that nobody has touched; and there is no such stone.
+const IS_FIRM: (u16, u16) = (u16::MAX, 0);
+const IS_NONE: (u16, u16) = (u16::MAX, 1);
 const CUT: u16 = u16::MAX;
 impl Tie {
     fn cut(&self) -> bool { self.open == CUT }
@@ -68,14 +72,16 @@ pub struct Walls {
     loose: bool, /// For how long some joint has had too much.
     over: f32, /// Where one of them groaned last, and when.
     said: (f32, f32, f32), /// Where a hand struck one last, and when.
-    hand: (f32, f32, f32),
+    hand: (f32, f32, f32), /// Every joint knows where the other one is: until another tile is kept, or one is laid anew.
+    found: bool,
 }
-crate::pack::pack!(Tie { side, open, done, to, area });
+// Where the other one is they find out for themselves.
+crate::pack::pack!(Tie { side, open, done, to, area } anew { at: IS_NONE });
 crate::pack::pack!(Block { key, from, to, of, there, sound, shove, bends, hang, torn, ties });
 crate::pack::pack!(Into { x, y, key, from, to });
 crate::pack::pack!(Wall { x, y, lo, hi, of, blocks, into, bare, roofed, laden, busy, asks });
 // `rev` and `wears` are for whoever draws them: see `past::takes_over`.
-crate::pack::pack!(Walls { of, may, plots, nth, wide, loose, over, said, hand } anew { rev: 0, wears: 0 });
+crate::pack::pack!(Walls { of, may, plots, nth, wide, loose, over, said, hand } anew { rev: 0, wears: 0, found: false });
 /// What is on the other side of a joint.
 enum Next { Block(usize, usize), /// The ground, or wall that nobody has touched.
     Firm, Nothing }
@@ -157,7 +163,34 @@ impl Walls {
             && [self.over, self.said.0, self.said.1, self.said.2, self.hand.0, self.hand.1, self.hand.2].iter().all(|v| v.is_finite())
     }
     fn nth(&self, x: i32, y: i32) -> Option<usize> { if self.of.is_empty() || x < 0 || y < 0 || x >= self.wide { return None; } self.nth.get((y * self.wide + x) as usize).and_then(|n| (*n as usize).checked_sub(1)) }
+    /// The same by the number of the tile.
+    pub(crate) fn kept(&self, tile: usize) -> Option<usize> { self.nth.get(tile).and_then(|n| (*n as usize).checked_sub(1)) }
     pub fn at(&self, x: i32, y: i32) -> Option<&Wall> { self.nth(x, y).map(|n| &self.of[n]) }
+    /// What is across a joint, whether it still stands or not, looked up.
+    fn across(&self, x: i32, y: i32, to: (i8, i8, u16)) -> (u16, u16) {
+        if to == FIRM { return IS_FIRM; }
+        let Some(m) = self.nth(x + to.0 as i32, y + to.1 as i32) else { return IS_FIRM };
+        self.of[m].blocks.binary_search_by_key(&to.2, |b| b.key).map_or(IS_NONE, |k| (m as u16, k as u16))
+    }
+    /// Lets every joint know where the other one is, if that has changed. Who lies beside whom stays as it is while stones come out
+    /// and joints open, and is asked for all of them several times a step.
+    fn finds(&mut self) {
+        if std::mem::replace(&mut self.found, true) { return; }
+        let mut at = vec![];
+        for w in &self.of { for b in &w.blocks { at.extend(b.ties.iter().map(|t| self.across(w.x, w.y, t.to))); } }
+        for (t, at) in self.of.iter_mut().flat_map(|w| &mut w.blocks).flat_map(|b| &mut b.ties).zip(at) { t.at = at; }
+    }
+    /// What is on the other side of a joint now. `finds` comes first.
+    fn next(&self, t: &Tie) -> Next {
+        debug_assert!(self.found);
+        self.stood(t, t.at)
+    }
+    fn stood(&self, t: &Tie, at: (u16, u16)) -> Next {
+        if t.cut() { return Next::Nothing; }
+        match at { IS_FIRM => Next::Firm, IS_NONE => Next::Nothing, (m, k) => { let (m, k) = (m as usize, k as usize); if self.of[m].blocks[k].there { Next::Block(m, k) } else { Next::Nothing } } }
+    }
+    /// The number of the first block of each tile, counted through all of them, and how many there are.
+    fn firsts(&self) -> (Vec<usize>, usize) { let mut n = 0; (self.of.iter().map(|w| { n += w.blocks.len(); n - w.blocks.len() }).collect(), n) }
     /// That tile and those about it, as far as a stone of it reaches, have something to work out again.
     fn stir(&mut self, x: i32, y: i32) { for (a, b) in [(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1), (2, 0), (0, 2), (-2, 0), (0, -2)] { if let Some(n) = self.nth(x + a, y + b) { self.of[n].busy = true; } } }
     /// Whose and which one a block is that reaches into a tile. None if nobody has touched where it belongs: then it is whole.
@@ -303,7 +336,7 @@ fn fresh(f: &Floor, yard: &mut Yard, x: i32, y: i32) -> Wall {
                 if !on { at[k] -= 1; }
                 plot(at[0].div_euclid(TILE), at[1].div_euclid(TILE)).is != Is::Rock
             }) { return None; }
-            Some(Tie { side: m.side, to: m.to.map_or(FIRM, |o| ((o.0 - x) as i8, (o.1 - y) as i8, o.2)), area: m.area().min(u16::MAX as i32) as u16, open: (open * CUT as f32) as u16, done: false })
+            Some(Tie { side: m.side, to: m.to.map_or(FIRM, |o| ((o.0 - x) as i8, (o.1 - y) as i8, o.2)), area: m.area().min(u16::MAX as i32) as u16, open: (open * CUT as f32) as u16, done: false, at: IS_NONE })
         }).collect();
         Block { key: s.key, from: s.from.map(|v| v as i16), to: s.to.map(|v| v as i16), of, there: true, sound: 1., shove: (0., 0.), bends: 0, hang: 0., torn: 0., ties }
     }).collect();
@@ -339,6 +372,7 @@ impl World {
         let (x, y, wide, tiles) = (w.x, w.y, self.floor.w, self.floor.tiles.len());
         let walls = &mut self.floor.walls;
         walls.of.push(w);
+        walls.found = false;
         walls.rev += 1;
         walls.wide = wide;
         walls.nth.resize(tiles, 0);
@@ -365,6 +399,7 @@ impl World {
     pub(crate) fn wall_forget(&mut self, x: i32, y: i32) {
         let walls = &mut self.floor.walls;
         walls.of.retain(|w| (w.x, w.y) != (x, y));
+        walls.found = false;
         walls.nth.fill(0);
         for (n, w) in walls.of.iter().enumerate() { walls.nth[(w.y * walls.wide + w.x) as usize] = n as u16 + 1; }
         walls.rev += 1;
@@ -379,6 +414,7 @@ impl World {
             if self.floor.tiles[i] != Tile::Wall || !self.floor.walls.plots.get(i).is_some_and(|p| p.is == Is::Rock) { continue; }
             self.floor.walls.plots[i] = Plot { is: Is::Wall, way: ROCK + (x + y).rem_euclid(2) as u8, lo: grains(ground), hi: grains(ground + DOOR_H) };
             // What was joined to rock there is joined to one stone or another of it.
+            self.floor.walls.found = false;
             for n in SIDES.into_iter().filter_map(|s| self.floor.walls.nth(x + s.0, y + s.1)).collect::<Vec<_>>() {
                 let now = fresh(&self.floor, &mut Yard::new(&self.floor), self.floor.walls.of[n].x, self.floor.walls.of[n].y);
                 for b in self.floor.walls.of[n].blocks.iter_mut().filter(|b| b.there) {
@@ -427,8 +463,10 @@ impl World {
     /// `edge`. The smaller it is and the less holds it, the less that is. Says what it
     /// had left to give.
     pub(crate) fn wall_harm(&mut self, n: usize, k: usize, force: f32, edge: f32, to: (f32, f32)) -> f32 {
-        let b = &self.floor.walls.of[n].blocks[k];
-        let joined: f32 = b.ties.iter().filter(|t| !matches!(self.wall_next(n, t), Next::Nothing)).map(|t| t.bears()).sum();
+        let (walls, w) = (&self.floor.walls, &self.floor.walls.of[n]);
+        let b = &w.blocks[k];
+        // More tiles may be kept with every blow of a blast: only this one looks.
+        let joined: f32 = b.ties.iter().filter(|t| !matches!(walls.stood(t, walls.across(w.x, w.y, t.to)), Next::Nothing)).map(|t| t.bears()).sum();
         let d = [0, 1, 2].map(|k| (b.to[k] - b.from[k]) as f32);
         let all = 2. * (d[0] * d[1] + d[1] * d[2] + d[2] * d[0]);
         let w = &mut self.floor.walls.of[n];
@@ -478,16 +516,6 @@ impl World {
         self.wall_roofs(n);
     }
 
-    fn wall_next(&self, n: usize, t: &Tie) -> Next {
-        if t.cut() { return Next::Nothing; }
-        if t.to == FIRM { return Next::Firm; }
-        let walls = &self.floor.walls;
-        let (x, y, key) = (walls.of[n].x + t.to.0 as i32, walls.of[n].y + t.to.1 as i32, t.to.2);
-        match walls.nth(x, y) {
-            Some(m) => match walls.of[m].blocks.binary_search_by_key(&key, |b| b.key) { Ok(k) if walls.of[m].blocks[k].there => Next::Block(m, k), _ => Next::Nothing },
-            None => Next::Firm,
-        }
-    }
     /// What went down through a joint when it was laid: all that was over it, and its share of the roof.
     fn wall_bore(&self, n: usize, b: &Block, t: &Tie) -> f32 {
         let (f, w) = (&self.floor, &self.floor.walls.of[n]);
@@ -497,7 +525,7 @@ impl World {
     }
     /// What goes down through a joint of a block to what is under it, or out through one at its side, over what it bears.
     fn wall_asked(&self, n: usize, k: usize, t: &Tie) -> f32 {
-        let next = self.wall_next(n, t);
+        let next = self.floor.walls.next(t);
         let other = match next { Next::Block(m, j) => self.floor.walls.of[m].blocks[j].bends, Next::Firm => 0, Next::Nothing => return 0. };
         // No more of it is good than of the weaker of its two sides.
         let one = |b: &Block, presses: f32, slides: f32| b.of.asked(0, 0, (b.sound * (1. - b.torn)).max(0.05) * t.bears() * MORTAR, DEEP as f32, presses, 0., slides);
@@ -512,9 +540,12 @@ impl World {
     /// neighbours would have it. Counted from how it was laid, so that what nobody touched is at rest. `rests`: what
     /// does not move any more is left alone from now on; nothing may be before somebody has asked whether it can bear that.
     fn wall_rounds(&mut self, rounds: usize, rests: bool) {
+        self.floor.walls.finds();
         let blocks: Vec<(usize, usize)> = self.floor.walls.of.iter().enumerate().filter(|w| w.1.busy).flat_map(|(n, w)| w.stand().map(move |(k, _)| (n, k))).collect();
         // Which piece of the sum a block is. Those beside them that lie still come after them: nothing pulls at one, so it stays as it is.
-        let mut at: std::collections::HashMap<(usize, usize), u32> = blocks.iter().enumerate().map(|(i, b)| (*b, i as u32)).collect();
+        let (first, n) = self.floor.walls.firsts();
+        let mut at = vec![NONE; n];
+        for (i, (n, k)) in blocks.iter().enumerate() { at[first[*n] + k] = i as u32; }
         let mut all: Vec<Piece> = blocks.iter().map(|&(n, k)| Piece::new(0, self.floor.walls.of[n].blocks[k].bends)).collect();
         let mut near: Vec<(u32, i32)> = vec![];
         for (i, &(n, k)) in blocks.iter().enumerate() {
@@ -523,13 +554,17 @@ impl World {
             let mut much = if b.span().1 >= w.hi - 0.01 { grains(w.laden) * b.lies_on() / FACE } else { 0. };
             let from = near.len() as u32;
             for t in &b.ties {
-                let next = self.wall_next(n, t);
+                let next = self.floor.walls.next(t);
                 // What came down on it from there does not any more; and what it leant on there it leans on elsewhere.
                 if let Next::Nothing = next { match t.side as usize { UP => much -= self.wall_bore(n, b, t), DOWN => much += self.wall_bore(n, b, t), _ => {} } continue; }
                 // However small, it is there.
                 let s = ((stiff(t) * JOINT as f32).round() as i32).max(1);
                 match next {
-                    Next::Block(m, j) => near.push((*at.entry((m, j)).or_insert_with(|| { all.push(Piece::new(0, self.floor.walls.of[m].blocks[j].bends)); all.len() as u32 - 1 }), s)),
+                    Next::Block(m, j) => {
+                        let o = &mut at[first[m] + j];
+                        if *o == NONE { *o = all.len() as u32; all.push(Piece::new(0, self.floor.walls.of[m].blocks[j].bends)); }
+                        near.push((*o, s));
+                    }
                     _ => all[i].firm += s,
                 }
             }
@@ -546,29 +581,29 @@ impl World {
     }
     /// The blocks that nothing holds: no way through joints that are whole to the ground, or to wall that nobody has touched.
     fn wall_adrift(&self) -> Vec<(usize, usize)> {
-        let walls = &self.floor.walls.of;
-        let mut firm: Vec<Vec<bool>> = walls.iter().map(|w| vec![false; w.blocks.len()]).collect();
+        let walls = &self.floor.walls;
+        let (first, n) = walls.firsts();
+        let mut firm = vec![false; n];
         let mut q: Vec<(usize, usize)> = vec![];
-        for (n, w) in walls.iter().enumerate() { for (k, b) in w.stand() { if b.ties.iter().any(|t| matches!(self.wall_next(n, t), Next::Firm)) { firm[n][k] = true; q.push((n, k)); } } }
-        while let Some((n, k)) = q.pop() { for t in &walls[n].blocks[k].ties { if let Next::Block(m, j) = self.wall_next(n, t) && !std::mem::replace(&mut firm[m][j], true) { q.push((m, j)); } } }
-        walls.iter().enumerate().flat_map(|(n, w)| w.stand().map(move |(k, _)| (n, k))).filter(|(n, k)| !firm[*n][*k]).collect()
+        for (n, w) in walls.of.iter().enumerate() { for (k, b) in w.stand() { if b.ties.iter().any(|t| matches!(walls.next(t), Next::Firm)) { firm[first[n] + k] = true; q.push((n, k)); } } }
+        while let Some((n, k)) = q.pop() { for t in &walls.of[n].blocks[k].ties { if let Next::Block(m, j) = walls.next(t) && !std::mem::replace(&mut firm[first[m] + j], true) { q.push((m, j)); } } }
+        walls.of.iter().enumerate().flat_map(|(n, w)| w.stand().map(move |(k, _)| (n, k))).filter(|(n, k)| !firm[first[*n] + *k]).collect()
     }
 
     /// Where anything has changed: the weight goes on its way, what has too much to bear cracks, and what is loose comes down.
     pub(crate) fn walls_step(&mut self) {
         // A roof that shifts shifts what it lies on.
         if self.floor.walls.of.is_empty() || self.floor.walls.quiet() && self.building.frames.iter().all(|f| f.still) { return; }
-        for n in 0..self.floor.walls.of.len() {
-            let w = &self.floor.walls.of[n];
-            if w.bare { continue; }
-            let Some(on) = self.frame_on_wall((w.y * self.floor.w + w.x) as usize) else { continue };
+        for (n, on) in self.frames_on_walls().into_iter().enumerate() {
             let w = &mut self.floor.walls.of[n];
+            let Some(on) = on.filter(|_| !w.bare) else { continue };
             let laden = (on - *w.roofed.get_or_insert(on)) / 4;
             if (laden - w.laden).abs() > 20 * UNIT { (w.laden, w.busy) = (laden, true); }
         }
         if self.floor.walls.loose {
             // The lowest first, or what is over them would lie on them in the air.
             let mut out: Vec<(usize, usize)> = self.floor.walls.of.iter().enumerate().flat_map(|(n, w)| w.stand().filter(|b| b.1.sound <= 0.).map(move |(k, _)| (n, k))).collect();
+            self.floor.walls.finds();
             let mut adrift = self.wall_adrift();
             adrift.retain(|a| !out.contains(a));
             let mut told = vec![];
