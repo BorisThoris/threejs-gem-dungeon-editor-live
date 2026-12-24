@@ -131,6 +131,7 @@ impl World {
         let p = &self.player;
         // Their eyes, and the player's face: over an edge that is what shows.
         !self.green_veils(m.x, m.y) && (!m.blind() || (m.x - p.x).hypot(m.y - p.y) < crate::tuning::minds::FEELS) && nav::sees(&self.floor, (m.x, m.y, m.z + m.h + 1.2), (p.x, p.y, p.z + EYE_H - 0.1), props)
+            && (!props || self.seen_over(V(m.x, m.y, m.z + m.h + 1.2)))
     }
 
     pub(crate) fn amble(&mut self, m: &mut Mob, speed: f32, r: f32) {
