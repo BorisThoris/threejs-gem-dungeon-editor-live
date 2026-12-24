@@ -2899,18 +2899,23 @@ pub mod banks {
     pub const OUT: f32 = 2.5;
 }
 
-/// What lies along the feet of walls: as much as has come off them (`render/drifts.rs`).
+/// What lies along the feet of walls: as much as has come off them (`crumbs.rs`).
 pub mod drifts {
-    /// Dust off a tile of the oldest wall, in cubic tiles, and how much more for each tile its head or belly is out of line with its foot.
-    pub const DUST: f32 = 0.035;
-    pub const WORKS: f32 = 0.06;
+    /// What came off a tile of wall in the open, in cubic tiles: three hundred years of it.
+    pub const YARD: f32 = 0.028;
+    /// How much of a joint between two planks what lies behind them has come through, and how deep a joint is, in tiles.
+    pub const SIFTS: f32 = 0.5;
+    pub const PLANK: f32 = 0.25;
     /// How steeply it still lies, of how it would rest: draughts and feet have drawn it out.
     pub const DRAWN: f32 = 0.55;
-    /// How many tiles of the oldest wall have shed a stone since they were last swept, and how big those are, in cubic tiles.
-    pub const SHED: f32 = 1.;
-    pub const STONE: [f32; 2] = [0.005, 0.12];
     /// No higher than a hand, in tiles: feet, shots and whoever hides know nothing of it.
     pub const HAND: f32 = 0.25;
+    /// The share of what is loose that a blast throws, and that a foot does at a run; how far a foot reaches, in tiles; and how many
+    /// grains fly at the most, each a drop.
+    pub const BLOWN: f32 = 0.7;
+    pub const KICKED: f32 = 0.5;
+    pub const KICK: f32 = 0.6;
+    pub const FLUNG: usize = 40;
 }
 
 /// What ails walls and roofs, and what time has taken off them. The bounds are in `form.rs`.

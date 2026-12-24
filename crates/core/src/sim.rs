@@ -580,7 +580,7 @@ impl World {
 
         // Feet.
         self.sim.stride += gone;
-        let (x, y, run) = (p.x, p.y, p.sprinting);
+        let (x, y, run, way) = (p.x, p.y, p.sprinting, p.vy.atan2(p.vx));
         let hush = if mired { 0.2 } else { 1. };
         // Who weighs little steps further, and hardly to be heard.
         let step = self.step_weighs();
@@ -588,6 +588,7 @@ impl World {
             self.sim.stride = 0.;
             self.emit(if wet { Ev::Splash } else { Ev::Step }, x, y, run as u8 as f32);
             self.tread_mine();
+            if run { use crate::tuning::drifts::*; self.heaps_flung(x, y, KICK, KICKED, 1.6, Some(way)); }
             let r = if run { noise::SPRINT } else if wet { noise::SPLASH * 0.6 } else { noise::WALK };
             let soft = self.growth_hush(x, y) * self.green_hush(x, y);
             let gear = &self.player.gear;
@@ -1660,6 +1661,7 @@ impl World {
         }
         self.blast(x, y, BOMB_RADIUS);
         self.snow_flung(x, y, BOMB_RADIUS, 1., 6.);
+        self.heaps_flung(x, y, BOMB_RADIUS, crate::tuning::drifts::BLOWN, 6., None);
         self.litter_flung(x, y, BOMB_RADIUS, 5.);
         self.traps_blown(x, y, BOMB_RADIUS);
         self.sim.dirty = true;

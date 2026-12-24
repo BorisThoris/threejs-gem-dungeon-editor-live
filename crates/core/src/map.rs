@@ -215,6 +215,8 @@ pub struct Floor {
     pub decks: Vec<crate::decks::Deck>, pub deck_at: Vec<u16>, pub rafts: Vec<crate::decks::Raft>,
     /// How high what is heaped on the ground lies over it: see `crate::mounds`.
     pub heaps: crate::mounds::Mounds,
+    /// What has come off its walls and lies at their feet, wherever nobody has touched it: see `crate::crumbs`.
+    pub crumbs: crate::crumbs::Crumbs,
     /// Which place of the world it is, and how often it has been made anew: see `crate::places`.
     pub place: crate::places::PlaceId, pub anew: u32,
 }
@@ -222,7 +224,7 @@ pub struct Floor {
 pack!(Floor {
     seed, depth, w, h, tiles, flags, room_at, door_at, ceil, ground, rooms, doors, things, spawns, opened, start, exit, exit_room, toll, free_gems,
     made,
-    nature, plan, over, soil, tall, treads, walls, decks, deck_at, rafts, springs, heaps,
+    nature, plan, over, soil, tall, treads, walls, decks, deck_at, rafts, springs, heaps, crumbs,
 } anew { place: Default::default(), anew: 0 });
 
 pub fn is_solid(k: ThingKind) -> bool {
@@ -497,7 +499,7 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
         plan: Default::default(),
         walls: Default::default(),
         springs: vec![],
-        heaps: Default::default(), tall: false, treads: vec![],
+        heaps: Default::default(), crumbs: Default::default(), tall: false, treads: vec![],
         decks: vec![], deck_at: vec![], rafts: vec![],
         place: crate::places::PlaceId::of(depth, 0), anew: 0,
     }
