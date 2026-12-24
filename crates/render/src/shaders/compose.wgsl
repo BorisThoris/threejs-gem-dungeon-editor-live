@@ -29,7 +29,7 @@ fn shown(lamps: vec3f, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3
         if (white > 0.0) {
             lamp = mix(lamp, vec3f(max(lamp.r, max(lamp.g, lamp.b))) * vec3f(1.0, 0.86, 0.66), 0.5 * white);
             // Snow gives back four times what stone does, so an eye that is used to the snow sees a fire on it by how it falls off.
-            lamp = mix(lamp, rolled(lamp * 0.42, 0.45, 0.45), white); open = mix(open, rolled(open, 0.8, 0.5), white);
+            lamp = mix(lamp, rolled(lamp * 0.17, 0.3, 0.5), white); open = mix(open, rolled(open, 0.8, 0.5), white);
         }
     }
     return vec4f(color.rgb * (band(lamp, dots) + open) + color.rgb * glow_of(color.a) * 2.6, day.sky);
