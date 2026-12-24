@@ -67,7 +67,7 @@ impl World {
     pub(crate) fn mob_place(&self, m: &Mob) -> usize { self.floor.place(m.x, m.y, m.z) }
     pub(crate) fn player_place(&self) -> usize { self.floor.place(self.player.x, self.player.y, self.player.z) }
     /// A tile of a deck gives way: it is gone, and whoever stood on it has nothing under them.
-    pub fn deck_goes(&mut self, tile: usize) -> Option<crate::decks::Deck> { let d = self.floor.lift_deck(tile)?; self.sim.dirty = true; self.sim.spans_ask = true; Some(d) }
+    pub fn deck_goes(&mut self, tile: usize) -> Option<crate::decks::Deck> { let d = self.floor.lift_deck(tile)?; self.deck_drops(&d); self.sim.dirty = true; self.sim.spans_ask = true; Some(d) }
     /// What a deck that went had held up goes too, a tile at a time from where it broke, and comes apart on the way.
     pub(crate) fn decks_step(&mut self) {
         if !self.sim.spans_ask || !self.sim.beat.is_multiple_of(DECKS_EVERY) { return; }

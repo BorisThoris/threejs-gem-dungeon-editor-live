@@ -18,7 +18,9 @@ impl World {
         let on = |tile: usize| {
             let k = f.tiles.len() + f.deck_over(tile).unwrap_or(0);
             let me = if self.player_place() == k && self.player.vz == 0. { DELVER_WEIGHS } else { 0. };
-            me + self.mobs.iter().filter(|m| !m.gone && !m.flies() && m.vz == 0. && self.mob_place(m) == k).map(Mob::weighs).sum::<f32>()
+            // A piece that has come down on it, by where its middle is.
+            let lies: f32 = self.lost.iter().filter_map(|l| l.shard.as_ref().filter(|s| s.hinge_free() && l.v.len() < 1. && f.place(l.at.0, l.at.1, l.at.2 + f.ground_at(l.at.0, l.at.1)) == k).map(|s| s.mass)).sum();
+            me + lies + self.mobs.iter().filter(|m| !m.gone && !m.flies() && m.vz == 0. && self.mob_place(m) == k).map(Mob::weighs).sum::<f32>()
         };
         f.decks.iter().enumerate().filter(|(_, d)| d.span == span && d.raft == 0).map(|(k, d)| {
             let tile = d.tile as usize;
@@ -40,6 +42,13 @@ impl World {
         if place < self.floor.tiles.len() { return; }
         let tile = self.floor.tile_of(place);
         for b in self.building.spans.iter_mut().flat_map(|f| &mut f.bays).filter(|b| b.tile == tile) { b.struck(weight * speed * LANDING); }
+    }
+    /// A deck is gone from under what lay on it.
+    pub(crate) fn deck_drops(&mut self, d: &crate::decks::Deck) {
+        let (x, y) = self.middle(d.tile as usize);
+        for l in self.lost.iter_mut().filter(|l| l.rests && l.at.2 + self.floor.ground_at(l.at.0, l.at.1) > d.under) {
+            if let Some(s) = &mut l.shard && (l.at.0 - x).hypot(l.at.1 - y) < s.far() + 0.7 { l.rests = false; s.woken(); }
+        }
     }
     pub(crate) fn spans_step(&mut self) {
         if self.floor.decks.is_empty() { self.building.spans.clear(); return; }
