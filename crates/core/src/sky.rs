@@ -111,7 +111,7 @@ impl Sky {
     pub fn rime(&self) -> f32 {
         if !self.on { return 0.; }
         let early = over(1., 4., self.hour) * (1. - over(8., 10., self.hour));
-        early * (1. - over(0.5, 4., self.warm)) * (1. - 0.6 * self.cloud) * (1. - over(2.5, 5., self.wind)) * (1. - self.rain.max(self.snow))
+        early * (1. - over(0.5, 4., self.warm)) * (1. - 0.6 * self.cloud) * (1. - over(2.5, 5., self.wind)) * (1. - self.front.0.max(self.front.1))
     }
     /// How warm the ground is from below at a point, 0 to 1, by all the warm places there are.
     pub fn hearth(&self, x: f32, y: f32) -> f32 { self.hearths.iter().map(|h| 1. - over(0.7, 1., (h.0 - x).hypot(h.1 - y) / h.2.max(0.01))).fold(0., f32::max) }

@@ -1563,10 +1563,11 @@ pub mod clouds {
     pub const SUMS: u32 = 30;
     pub const EASES: f32 = 1.2;
     /// What a tile that burns adds to the warmth of the air over it at each of those sums; how warm a column has to be for its cloud to
-    /// go, half of it at a look; and what it loses at a look.
+    /// go, half of it at a look; and what it loses at a look,
+    /// which is more than one tile gives it in that time: a camp fire never parts a cloud, in still air either.
     pub const WARMS: f32 = 6.;
     pub const PARTS: u8 = 160;
-    pub const COOLS: u8 = 12;
+    pub const COOLS: u8 = 55;
     /// Less than this is none.
     pub const DROP: f32 = 0.004;
     /// Columns looked at in a step. All of them take four seconds.

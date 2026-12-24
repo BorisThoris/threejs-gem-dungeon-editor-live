@@ -347,17 +347,20 @@ mod tests {
     #[test]
     fn a_great_fire_parts_the_cloud_over_it_and_a_small_one_does_not() {
         // The wind carries them over it, so what it parted lies to the lee.
-        let grains = |tiles: usize| {
-            let mut c = sky(Asks { cover: 1., ..FINE });
+        let grains = |tiles: usize, wind: f32, from: i32| {
+            let asks = Asks { cover: 1., wind: (wind, 0.), ..FINE };
+            let mut c = sky(asks);
             for k in 0..60 * 40 {
                 if k % SUMS == 0 { for t in 0..tiles { c.heats(30.5 + (t % 3) as f32, 50.5 + (t / 3) as f32, 1.); } }
-                c.step(Asks { cover: 1., ..FINE });
+                c.step(asks);
             }
             c.audit().unwrap();
-            (6..14).map(|k| c.grains[c.over(30.5 + k as f32 * PUFF, 50.5)].count_ones()).sum::<u32>()
+            (from..from + 8).map(|k| c.grains[c.over(30.5 + k as f32 * PUFF, 50.5)].count_ones()).sum::<u32>()
         };
-        let (none, small, great) = (grains(0), grains(1), grains(9));
-        assert!(none > 20 && small == none && great * 3 < none, "{none} without a fire, {small} over a small one, {great} over a great one");
+        let (none, small, great) = (grains(0, 1.5, 5), grains(1, 1.5, 5), grains(9, 1.5, 5));
+        assert!(none > 20 && small == none && great * 2 < none, "{none} without a fire, {small} over a small one, {great} over a great one");
+        // Still air stays over a fire for as long as it burns.
+        assert_eq!(grains(1, 0., -4), grains(0, 0., -4));
     }
     /// A sky without a cloud over it leaves a spot dry, however hard it rains elsewhere.
     #[test]
