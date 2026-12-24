@@ -90,7 +90,7 @@ impl Stuff {
             // It lives on light: water only wets it.
             Stuff::Glimmer => const { &film(1., 1.) },
             // What runs is wet already, and foul air is no grain.
-            Stuff::Water | Stuff::Blood | Stuff::Oil | Stuff::Tallow | Stuff::Slag | Stuff::Bile | Stuff::Venom | Stuff::Balm | Stuff::Void | Stuff::Damp | Stuff::Sap => const { &film(1., 1.) },
+            Stuff::Water | Stuff::Quicksilver | Stuff::Blood | Stuff::Oil | Stuff::Tallow | Stuff::Slag | Stuff::Bile | Stuff::Venom | Stuff::Balm | Stuff::Void | Stuff::Damp | Stuff::Sap => const { &film(1., 1.) },
         }
     }
 }

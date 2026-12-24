@@ -15,7 +15,7 @@ use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::traps::*;
 use crate::tuning::{DT, building::ROOF_HURTS, ether::CRUMBS, noise, wet::PROP_BURNS};
-use gem_matter::{Act, Figure, Meet, Part, Stuff, V, Zone, bank::MEETINGS, meet, plan, pose};
+use gem_matter::{Act, Figure, Meet, Part, Stuff, V, Zone, meet, plan, pose};
 
 /// Too little is left of it to do anything. It lies there.
 pub const DEAD: u8 = 3;
@@ -43,7 +43,7 @@ pub fn works(f: Figure, b: &Body) -> bool {
 }
 /// The same for a place every time.
 fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
-fn eats(s: Stuff) -> bool { MEETINGS.iter().any(|m| m.0 == s && m.2 == Meet::Eat) }
+pub(crate) fn eats(s: Stuff) -> bool { Stuff::ALL.into_iter().any(|o| meet(s, o) == Some((Meet::Eat, true))) }
 
 impl World {
     // ------------------------------------------------------------ the clock of it
