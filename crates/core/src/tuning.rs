@@ -1928,6 +1928,8 @@ pub mod masonry {
     /// Seconds a joint stands being asked too much, and between one that goes and the next.
     pub const HOLDS_ON: f32 = 1.;
     pub const CRACKS_EVERY: f32 = 0.05;
+    /// A joint is drawn anew when it is open by one more of these, of 65535: a thirty-second of it.
+    pub const SEEN_OPEN: u16 = 2048;
     /// How much of what a stone's joints bear is gone when another tears loose from it, by one of half a tile each way; and what is
     /// always left of it. A blow has no easier work with it.
     pub const JOLT: f32 = 1.0;
@@ -1965,6 +1967,24 @@ pub mod masonry {
     pub const LOOKS: i32 = 6;
     /// However small one is, it stands as much as so large a part of half a tile each way.
     pub const SMALLEST: f32 = 0.2;
+}
+/// What the years before anybody came did to what was built: see `crate::age`.
+pub mod age {
+    /// How old what is built is on the first floor; the third is a third as old. In so many steps.
+    pub const YEARS: f32 = 450.;
+    pub const STEPS: u32 = 12;
+    /// How many of those years count for a joint that was well made, and for the worst there is.
+    pub const WELL: f32 = 0.3;
+    pub const BADLY: f32 = 4.;
+    /// Wetter ground than this makes a wall damp; and how damp moss keeps the foot of one anywhere.
+    pub const DAMP_FROM: f32 = 0.12;
+    pub const MOSS_DAMP: f32 = 0.75;
+    /// Water runs down a wall so much further than it climbs in it: a tile down is as this much up.
+    pub const RUNS_DOWN: f32 = 0.35;
+    /// How far from the way in a winter gets.
+    pub const FROST_REACH: f32 = 12.;
+    /// No joint is further open than this by itself: whatever stands has stood until now.
+    pub const MOST: f32 = 0.6;
 }
 /// How whoever built a place cut and set its stones: see `crate::bond`. In grains, but for `out`, which is in quarters of one.
 pub mod bond {

@@ -626,7 +626,7 @@ impl World {
         let of: Vec<usize> = held(&b).filter(|i| keep(spot(p, &parts, *i))).collect();
         for q in &mut parts { *q = Part { at: yaw(face).go(q.at) + at, turn: yaw(face).then(q.turn) }; }
         // The blueprint is drawn in stone. Of anything else it has that colour, and its own light and dark.
-        if stuff != Stuff::Stone { for &i in &of { let s = &mut b.skin[i]; let k = s.rgb[0] as f32 / 118.; (s.stuff, s.rgb) = (stuff, stuff.hone().map_or(s.rgb, |h| h.rgb.map(|c| (c as f32 * k * 0.8) as u8))); } }
+        if stuff != Stuff::Stone { for &i in &of { let s = &mut b.skin[i]; let k = s.rgb[0] as f32 / 118.; (s.stuff, s.rgb) = (stuff, stuff.rgb().map_or(s.rgb, |c| c.map(|c| (c as f32 * k * 0.8) as u8))); } }
         let k = self.cast(f, &mut b, &parts, yaw(face), &of, V::default(), V::default(), 0)?;
         (self.lost[k].v, self.lost[k].spin) = (v, spin);
         Some(k)
