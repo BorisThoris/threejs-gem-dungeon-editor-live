@@ -20,6 +20,8 @@ mod grains;
 mod grass;
 mod flies;
 mod hands;
+mod drifts;
+mod heaps;
 mod lens;
 mod level;
 mod look;
@@ -280,6 +282,7 @@ impl Renderer {
         self.level.tall(!self.gpu.low());
         let (new, changed) = self.level.build(floor);
         if changed { self.gpu.send_slabs(&self.level.slabs); }
+        if self.level.heaps.follow(world, &self.level.biomes, dt) { self.gpu.send_heaps(&self.level.heaps.slabs); }
         if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.under_sky { self.under_sky = floor.is_land(); self.dazzled = (self.under_sky && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.under_sky { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
         let fresh = self.level.update(floor);
         if fresh { self.gpu.send_highs(&self.level.highs); self.grass.ground(); }
@@ -310,7 +313,7 @@ impl Renderer {
         }
         self.cam.calm = settings.calm;
         match (world, &title) {
-            (Some(w), _) => self.cam.follow(w, view, alpha, dt, settings.bob),
+            (Some(w), _) => self.cam.follow(w, self.level.drifted(w.player.x, w.player.y), view, alpha, dt, settings.bob),
             (None, Some((f, path))) => self.cam.stroll(f, path, self.time, dt),
             _ => {}
         }
@@ -530,6 +533,7 @@ impl Renderer {
             }
             if n[0] > 0 { p.set_pipeline(&g.pipes.sprite); p.set_vertex_buffer(0, g.instances.slice(..at[0])); p.draw(0..6, 0..n[0]); draws += 1; }
             if g.blades.1 > 0 { p.set_pipeline(&g.pipes.grass); p.set_vertex_buffer(0, g.blades.0.slice(..)); p.draw(0..12, 0..g.blades.1); draws += 1; }
+            if g.heaps.1 > 0 && !self.bare { p.set_pipeline(g.slabs_by(level::Program::Built)); p.set_vertex_buffer(0, g.heaps.0.slice(..)); p.draw(0..6, 0..g.heaps.1); draws += 1; }
             for k in level::Program::ALL.into_iter().filter(|_| !self.bare) { let own = &g.slabs.1[k as usize]; if !own.is_empty() { p.set_pipeline(g.slabs_by(k)); p.set_vertex_buffer(0, g.slabs.0.slice(..)); p.draw(0..6, own.clone()); draws += 1; } }
             if !self.bare { draws += self.streams.draw(&mut p, g); }
         }

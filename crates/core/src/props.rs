@@ -70,12 +70,15 @@ pub fn askew(t: &Thing) -> f32 { t.face + ((t.id * 37 % 11) as f32 - 5.) * 0.05 
 pub fn jar(t: &Thing) -> Figure { match holds(t) { Some(Stuff::Balm) => Figure::JarBalm, Some(Stuff::Void) => Figure::JarVoid, _ => Figure::JarVenom } }
 /// How much there is in a thing that has not been touched.
 pub fn full(t: &Thing) -> f32 { if t.kind == ThingKind::Jar { JAR_HOLDS } else { BARREL_HOLDS } }
-/// What is in a barrel: `n` says (1 water, 2 lamp oil, 3 nothing), or else a third of them are each. It cannot be seen.
+/// What a barrel's `n` is for it to hold this.
+pub const fn barrel_of(s: Stuff) -> i32 { 4 + s as i32 }
+/// What is in a barrel: `n` says (1 water, 2 lamp oil, 3 nothing, and `barrel_of` any other), or else a third of them are each. It cannot be seen.
 pub fn holds(t: &Thing) -> Option<Stuff> {
     // These say for themselves what is in them.
     match t.kind { ThingKind::Tub => return Some(Stuff::Water), ThingKind::Cask => return Some(Stuff::Oil), ThingKind::Sac => return Some(Stuff::Bile), ThingKind::Barrel => {}
         ThingKind::Jar => return Stuff::ALL.get(t.n as usize).copied().filter(|s| s.row().flow.is_some()),
         _ => return None }
+    if t.n >= barrel_of(Stuff::ALL[0]) { return Stuff::ALL.get((t.n - barrel_of(Stuff::ALL[0])) as usize).copied().filter(|s| s.row().flow.is_some()); }
     let n = if t.n > 0 { t.n as usize - 1 } else { t.id * 7 + t.x as usize * 3 + t.y as usize };
     [Some(Stuff::Water), Some(Stuff::Oil), None][n % 3]
 }

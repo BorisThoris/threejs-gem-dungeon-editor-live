@@ -58,6 +58,12 @@ pub(crate) fn leans(f: &Floor, x: i32, y: i32) -> [[i8; 4]; 2] {
     let fall = |dx: i32, dy: i32| std::array::from_fn(|k| byte((near(k, at[k].0 - dx, at[k].1 - dy) - near(k, at[k].0 + dx, at[k].1 + dy)) / 2.));
     [fall(1, 0), fall(0, 1)]
 }
+/// A piece of a heap, `wide` each way: how high its corners are, and how steeply each falls east and south.
+pub fn on_heap(at: [f32; 2], wide: f32, ground: f32, tops: [f32; 4], falls: [[f32; 4]; 2], biome: u8) -> Slab {
+    let byte = |v: f32| (v / 1.5 * 127.).round().clamp(-127., 127.) as i8;
+    Slab { pos: [at[0], at[1], ground, ground], size: [wide; 2], meta: [FLOOR, biome, 0, 0], // Never all level, or it would not be drawn from underneath.
+        lift: lifts(ground, tops).map(|l| l * 2 + if l == 0 { 2 } else { 0 }), lean: falls.map(|f| f.map(byte)), ..Default::default() }
+}
 /// Whether the corner north-west of a tile is one of wild rock, with nothing built or roofed at it.
 fn slips(f: &Floor, x: i32, y: i32) -> bool {
     let at = [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)];
@@ -190,7 +196,6 @@ pub(crate) fn bent(form: &Form, slabs: &mut Vec<Slab>, (x, y): (i32, i32), k: us
             shelf(slabs, now, inside == (deep > 0));
         }
     }
-    if bite.is_some_and(|b| b.torn) && deep != 0 && low[0] == low[1] { heap(slabs, [0, 1].map(|n| form.bite(beside[n].0, beside[n].1, k).is_some_and(|b| b.torn)), ends, [0, 1].map(|n| put(n, low[n])), k, low[0], meta[1]); }
 }
 /// How far a wall has gone down, and in the 14s of it, a bit for each end, whether it has cracked away from the next tile of it there.
 fn settled(form: &Form, f: &Floor, x: i32, y: i32, k: usize) -> u8 {
@@ -317,26 +322,6 @@ fn filled(form: &Form, slabs: &mut Vec<Slab>, (x, y): (i32, i32), c: usize, wide
         slabs.push(Slab { pos: [p as f32, from, a, base], size: [size, b - a], meta: [side, biome, 12, sunk], lean: [[far(top - b); 4], [far(a - foot); 4]], nudge: [up[0], up[1], down[0], down[1]], ends: [turn; 4], ..Default::default() });
     }
 }
-/// What came through a torn wall lies at the foot of it: highest between two tiles of the hole, `more`, and running out at its ends.
-fn heap(slabs: &mut Vec<Slab>, more: [bool; 2], ends: [(i32, i32); 2], feet: [[i8; 2]; 2], k: usize, z: f32, biome: u8) {
-    const HIGH: f32 = 0.26;
-    let along = k % 2;
-    let out = if k < 2 { 1. } else { -1. };
-    let any = |e: (i32, i32)| ((e.0 as u32).wrapping_mul(0x9e37_79b1) ^ (e.1 as u32).wrapping_mul(0x85eb_ca6b)).wrapping_mul(0xc2b2_ae35) >> 24;
-    let (up, wide) = ([0, 1].map(|n| if more[n] { HIGH * (0.7 + 0.3 * any(ends[n]) as f32 / 255.) } else { 0. }), [0, 1].map(|n| if more[n] { 0.36 + 0.3 * any((ends[n].1, ends[n].0)) as f32 / 255. } else { 0.04 }));
-    let mut s = Slab { pos: [ends[0].0 as f32, ends[0].1 as f32, z, z], size: [1.; 2], meta: [FLOOR, biome, 0, EARTH], ..Default::default() };
-    s.size[along] = 0.5;
-    if out < 0. { s.pos[along] -= 0.5; }
-    let mut high = [z; 4];
-    for (c, high) in high.iter_mut().enumerate() {
-        let at = [c & 1, c >> 1];
-        let n = at[1 - along];
-        s.nudge[c] = feet[n];
-        if (at[along] == 0) == (out > 0.) { *high += up[n]; } else { s.nudge[c][along] = (feet[n][along] as f32 + (wide[n] - 0.5) * out * UNIT).clamp(-127., 127.) as i8; }
-    }
-    s.lift = lifts(z, high);
-    slabs.push(s);
-}
 /// A face as it is, but for what is knocked off the edges at its ends: there it stops short, and a piece no wider than that turns
 /// inwards to where the other face's piece comes to meet it. `lo` and `hi`: from where to where it goes at each end.
 fn nicked(slabs: &mut Vec<Slab>, whole: Slab, k: usize, ends: [(i32, i32); 2], nicks: [Option<Nick>; 2], lo: [f32; 2], hi: [f32; 2], less: [f32; 2]) {
@@ -418,6 +403,9 @@ pub struct Level {
     /// What is to be seen of the roof, by tile: `BROKEN` where it has come down, `SCAR` where it cracked and held,
     /// `CRACKS` and up to 3 more where it is on its way, or how much is asked of it, 1 to `MOST`.
     pub over: Vec<u8>,
+    /// What is heaped on the floor. Send its slabs when it says so.
+    pub heaps: crate::heaps::Heaps,
+    drifts: crate::drifts::Drifts,
     flags: Vec<u8>, open: u32, /// How far on the run was when last seen.
     time: f32,
 }
@@ -447,7 +435,11 @@ pub fn solid(f: &Floor, x: i32, y: i32) -> bool {
 pub const BROKEN: u8 = 120;
 pub const MOST: u8 = 96;
 /// Earth, where it has come through a wall. It is drawn with what is built, and says nothing of the soil.
-const EARTH: u8 = 127;
+pub(crate) const EARTH: u8 = 127;
+/// And what crumbled off a wall.
+pub(crate) const CRUMBS: u8 = 125;
+/// Earth on earth, outdoors.
+pub(crate) const TURNED: u8 = 124;
 /// A crack that opens, in four steps, and one that has closed.
 pub const CRACKS: u8 = 100;
 pub const SCAR: u8 = 110;
@@ -526,8 +518,9 @@ impl Level {
         self.biomes.extend((0..f.tiles.len()).map(|i| f.built_at(i) as u8));
 
         self.slabs.clear();
+        self.drifts = Default::default();
         self.lids.clear();
-        if f.is_land() { self.build_land(f); self.build_rubble_top(f); self.stone_decks(f); self.loosen(f); self.slabs.sort_by_key(Slab::program); return (new, true); }
+        if f.is_land() { self.build_land(f); self.build_rubble_top(f); self.stone_decks(f); if let Some(form) = &self.form { self.drifts.build(f, form, &self.biomes, &mut self.slabs); } self.loosen(f); self.slabs.sort_by_key(Slab::program); return (new, true); }
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         // Where the ground, or the water, can be seen to be.
         let ground = |x: i32, y: i32| snap(f.ground[id(x, y)] - if f.tiles[id(x, y)] == Tile::Water { SUNK } else { 0. });
@@ -603,6 +596,7 @@ impl Level {
                 }
             }
         } }
+        self.drifts.build(f, form, &self.biomes, &mut self.slabs);
         self.stone_decks(f);
         // What the roof stands on its pillars with.
         for t in &f.things { if let Some((from, to)) = gem_core::shards::pier(f, t) {
@@ -855,7 +849,11 @@ impl Level {
         for (t, h) in self.texels.iter_mut().zip(&all) { if t[0] < 128 && t[2] & 64 != 0 { t[2] = t[2] & 0xc0 | ((h + CONE * 1.42 + 2.) * 2.).ceil().clamp(0., 63.) as u8; } }
     }
 
-    pub fn ground_at(&self, x: f32, y: f32) -> f32 {
+    /// Where whatever stands there is drawn: on the ground, or on what is heaped there.
+    pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.floor_at(x, y) + self.heaps.over(x, y).max(self.drifts.over(x, y)) }
+    /// How much higher what came off the wall lies there than where the rules have feet.
+    pub fn drifted(&self, x: f32, y: f32) -> f32 { (self.drifts.over(x, y) - self.heaps.over(x, y)).max(0.) }
+    fn floor_at(&self, x: f32, y: f32) -> f32 {
         let (u, v) = (x - x.floor(), y - y.floor());
         let (x, y) = (x.floor() as i32, y.floor() as i32);
         if x < 0 || y < 0 || x >= self.w || y >= self.h { return 0. }

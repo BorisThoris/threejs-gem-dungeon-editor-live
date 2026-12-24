@@ -34,6 +34,7 @@ pub fn says(s: Stuff) -> Vec<(Trait, String)> {
         if g.light > 0 { t.push((Trait::Shines, "Shines, on you as well.")); }
         if g.holds { t.push((Trait::Stills, "What lies in it lies still.")); }
     }
+    if Trait::Heaps.of(s) { t.push((Trait::Heaps, "Lies in a heap, and slides where that is too steep.")); }
     if Trait::Runs.of(s) { t.push((Trait::Runs, "Runs, and lies in pools.")); }
     let mut t: Vec<(Trait, String)> = t.into_iter().map(|(k, w)| (k, w.into())).collect();
     if let Some((_, into)) = k.warmth.melts { t.push((Trait::Melts, format!("Warm, it is {}.", name(into)))); }

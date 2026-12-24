@@ -179,9 +179,15 @@ impl World {
             self.pools.wake(c.at);
             if sears(c.stuff) { let (x, y) = self.pools.spot(c.at); self.ignite_by(x, y, 0., crate::blame::Spark::Slag); }
         }
-        // Water puts out what burns beside it.
+        // Water puts out what burns beside it, and what lies in heaps what it lies on.
         for i in 0..self.fires.len() {
             let f = self.fires[i];
+            if f.fuel > 0. && self.pools.on(f.x, f.y, smothers) >= SMOTHERS {
+                self.came_to_fire(Meet::Smother, f.x, f.y);
+                (self.fires[i].fuel, self.fires[i].heat) = (0., 0.);
+                self.sim.doused.push((f.x, f.y));
+                continue;
+            }
             if f.fuel <= 0. || self.pools.on(f.x, f.y, douses) < QUENCHES { continue; }
             self.came_to_fire(Meet::Quench, f.x, f.y);
             let went = self.pools.drain(f.x, f.y, QUENCHES, douses);
@@ -270,6 +276,8 @@ impl World {
     /// Ankle deep in something that puts fires out.
     pub(crate) fn doused_at(&self, x: f32, y: f32) -> bool { self.wades(x, y) || self.pools.place(self.pools.cell(x, y)).and_then(|i| self.pools.cells[i].bare(&douses)).is_some_and(|b| b.1 > 0.15) }
 }
+/// Whether fire goes out under it.
+pub fn smothers(s: Stuff) -> bool { matches!(meet(s, Stuff::Ember), Some((Meet::Smother, true))) }
 /// Whether fire goes out in it.
 pub fn douses(s: Stuff) -> bool { matches!(meet(s, Stuff::Ember), Some((Meet::Quench, _))) }
 

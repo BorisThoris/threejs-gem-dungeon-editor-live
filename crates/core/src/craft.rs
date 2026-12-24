@@ -19,6 +19,13 @@ use gem_matter::{Meet, Stuff, Zone, meet, plan};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Store([u16; Stuff::ALL.len()]);
 crate::pack::pack_tuple!(Store 0 a);
+/// So many grains of each stuff.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Owed([u32; Stuff::ALL.len()]);
+crate::pack::pack_tuple!(Owed 0 a);
+impl Default for Owed { fn default() -> Owed { Owed(Store::count()) } }
+impl std::ops::Deref for Owed { type Target = [u32]; fn deref(&self) -> &[u32] { &self.0 } }
+impl std::ops::DerefMut for Owed { fn deref_mut(&mut self) -> &mut [u32] { &mut self.0 } }
 impl Default for Store { fn default() -> Store { Store([0; Stuff::ALL.len()]) } }
 impl Store {
     pub fn of(&self, s: Stuff) -> u16 { self.0[s as usize] }

@@ -265,6 +265,8 @@ pub mod wet {
     pub const DROP: f32 = 0.10;
     /// Cells' worth of water that puts out a burning tile, and is gone in doing it.
     pub const QUENCHES: f32 = 0.8;
+    /// Cells' worth of what heaps that puts out a burning tile. It stays there.
+    pub const SMOTHERS: f32 = 3.;
     /// Cells' worth in a barrel, and how much runs out of a hole in a second.
     pub const BARREL_HOLDS: f32 = 34.;
     pub const BARREL_RUNS: f32 = 6.;
@@ -2736,6 +2738,52 @@ pub mod odd {
     /// How many of the last found are not drawn again yet.
     pub const LAST: usize = 3;
 }
+
+/// What pours and heaps (`heaps.rs`).
+pub mod heaps {
+    /// How high a full cell of it stands, in tiles.
+    pub const HIGH: f32 = 1.;
+    /// The least that slides, in full cells: less than that stays, or a heap would never come to rest.
+    pub const LEAST: f32 = 0.004;
+    /// How far water creeps into a heap from its foot, in cells.
+    pub const CREEPS: usize = 6;
+    /// What has come through a tile of torn wall, in full cells: in the middle of the hole, and on either side of it.
+    pub const COMES: [f32; 2] = [6., 3.];
+    /// None of it is let lie so near to a door, a trap or steps, in tiles, nor under a roof that is lower than this over the floor.
+    pub const CLEAR: f32 = 2.2;
+    pub const ROOF: f32 = 2.4;
+}
+
+/// Earth against old walls outdoors, and roads worn hollow (`banks.rs`).
+pub mod banks {
+    /// How high it lies against a wall on level ground, in tiles, and how much higher for a tile that the ground above climbs.
+    pub const BANK: f32 = 0.95;
+    pub const HILL: f32 = 0.6;
+    /// How much higher it may be for each tile further from where people go.
+    pub const FREE: f32 = 0.45;
+    /// How deep the middle of a road is worn, and ground so low over the lake is too wet to wear, in tiles.
+    pub const WORN: f32 = 0.45;
+    pub const DRY: f32 = 0.5;
+    /// So far round the yard's ways out nothing changes, in tiles.
+    pub const OUT: f32 = 2.5;
+}
+
+/// What lies along the feet of walls: as much as has come off them (`render/drifts.rs`).
+pub mod drifts {
+    /// Dust off a tile of the oldest wall, in cubic tiles, and how much more for each tile its head or belly is out of line with its foot.
+    pub const DUST: f32 = 0.035;
+    pub const WORKS: f32 = 0.06;
+    /// How steeply it still lies, of how it would rest: draughts and feet have drawn it out.
+    pub const DRAWN: f32 = 0.55;
+    /// How many tiles of the oldest wall have shed a stone since they were last swept, and how big those are, in cubic tiles.
+    pub const SHED: f32 = 1.;
+    pub const STONE: [f32; 2] = [0.005, 0.12];
+    /// How much of the earth that came through a hole in a wall still lies there, by how big the hole is.
+    pub const COMES: f32 = 0.3;
+    /// No higher than a hand, in tiles: feet, shots and whoever hides know nothing of it.
+    pub const HAND: f32 = 0.25;
+}
+
 /// What ails walls and roofs, and what time has taken off them. The bounds are in `form.rs`.
 pub mod form {
     /// How much younger than the oldest room the youngest is, and how old one that is looked after has to be to have any faults.

@@ -27,7 +27,8 @@ pub enum Trait { /// What it does to an edge, and whether a ball does better.
     Hushes, Shines, Stills, /// It gives way at once to a blow that is heavy enough, and makes an edge of its own.
     Cracks, Hones, /// It lies in pools, and that is all there is to say of it.
     Runs, /// What it is when it hangs in the air.
-    Airs }
+    Airs, /// It lies in heaps, and slides where one is too steep.
+    Heaps }
 /// Whether anything there is has some of it in its blueprint.
 fn built(s: Stuff) -> bool {
     static OF: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
@@ -40,7 +41,7 @@ pub fn there(s: Stuff) -> bool { built(s) || s.row().flow.is_some() || s.row().g
 /// The rows of `MEETINGS` a page has something to say about: what the stuff is in, and what leaves it behind.
 pub fn concerns(s: Stuff, row: &(Stuff, Stuff, Meet)) -> bool { row.0 == s || row.1 == s || matches!(row.2, Meet::Set(_)) && s == crate::tuning::flow::CRUST }
 impl Trait {
-    pub const ALL: [Trait; 15] = { use Trait::*; [Blade, Ball, Fire, Sears, Carries, Slick, Melts, Freezes, Hushes, Shines, Stills, Cracks, Hones, Runs, Airs] };
+    pub const ALL: [Trait; 16] = { use Trait::*; [Blade, Ball, Fire, Sears, Carries, Slick, Melts, Freezes, Hushes, Shines, Stills, Cracks, Hones, Runs, Airs, Heaps] };
     /// Whether there is anything of the kind to say of a stuff.
     pub fn of(self, s: Stuff) -> bool {
         let k = s.row();
@@ -52,6 +53,7 @@ impl Trait {
             Trait::Cracks => k.cracks > 0, Trait::Hones => s.hone().is_some(),
             Trait::Runs => k.flow.is_some() && !Trait::ALL.into_iter().any(|t| !matches!(t, Trait::Runs | Trait::Airs) && t.of(s)),
             Trait::Airs => k.airs.is_some(),
+            Trait::Heaps => bank::rests(s).is_some(),
         }
     }
     /// Whether anybody could ever find it out. Only a body cracks, and none is made of some that would; and what runs cannot be
@@ -190,7 +192,7 @@ impl Learnt {
                 if c.stuff.row().tinder > 0. && unseen(c.stuff, Trait::Fire) && burns(x, y) { mark(c.stuff, Trait::Fire, x, y); }
                 if unseen(c.stuff, Trait::Sears) && burns(x, y) { mark(c.stuff, Trait::Sears, x, y); }
                 if !wet && c.deep > 0.4 { mark(c.stuff, Trait::Shines, x, y); }
-                if wet { mark(c.stuff, Trait::Runs, x, y); }
+                if wet { mark(c.stuff, Trait::Runs, x, y); mark(c.stuff, Trait::Heaps, x, y); }
             }
             for i in w.smoke.tiles().iter().skip(turn).step_by(LOOKS).map(|i| *i as usize) { for (k, s) in crate::smoke::HANGS.into_iter().enumerate() {
                 if w.smoke.of_kind(k, i) > 0.05 { mark(s, Trait::Airs, (i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5); }

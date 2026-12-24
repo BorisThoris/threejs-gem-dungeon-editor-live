@@ -118,6 +118,7 @@ pub fn may(a: Stuff, b: Stuff, how: Meet) -> bool {
         Meet::Sicken | Meet::Mend => runs && b == Stuff::Flesh,
         Meet::Cure => runs && o.flow.is_some(),
         Meet::Flash => b == Stuff::Ember && r.airs.is_some_and(|a| a.fuel > 0.),
+        Meet::Smother => crate::bank::rests(a).is_some() && b == Stuff::Ember,
         // No rule asks for these yet: whoever writes one says here what it takes.
         Meet::Wake | Meet::Draw => false,
     }
@@ -147,7 +148,7 @@ pub fn word(how: Option<Meet>) -> String { match how { None => "nothing".into(),
 pub fn said(w: &str) -> Option<Option<Meet>> {
     if let Some(s) = w.strip_prefix("set:") { return crate::sheet::stuff(s).map(|s| Some(Meet::Set(s))); }
     [None, Some(Meet::Quench), Some(Meet::Light), Some(Meet::Eat), Some(Meet::Temper), Some(Meet::Melt), Some(Meet::Feed), Some(Meet::Float), Some(Meet::Foul),
-        Some(Meet::Sicken), Some(Meet::Mend), Some(Meet::Cure), Some(Meet::Flash)].into_iter().find(|h| word(*h) == w)
+        Some(Meet::Sicken), Some(Meet::Mend), Some(Meet::Cure), Some(Meet::Flash), Some(Meet::Smother)].into_iter().find(|h| word(*h) == w)
 }
 /// The row of `MEETINGS`, to paste.
 pub fn row_of(a: Stuff, b: Stuff, how: Meet) -> String { format!("({a:?}, {b:?}, Meet::{how:?}),") }

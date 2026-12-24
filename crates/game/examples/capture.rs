@@ -50,6 +50,7 @@ fn told(w: &World) {
 fn opened(a: &Args) -> Game {
     let mut game = Game::new(&look::atlas(a.get("--from").map(std::path::Path::new)), a.get("--data").map_or(Store::Nowhere, |d| { std::fs::create_dir_all(d).unwrap(); Store::Folder(d.into()) }));
     game.settings.shake = !a.has("--steady");
+    game.settings.quality = a.num("--quality", 0.) as u32;
     if a.0.first().is_some_and(|c| c == "lab") {
         let seed = a.num("--seed", 5.) as u32;
         match a.get("--lab-room") {

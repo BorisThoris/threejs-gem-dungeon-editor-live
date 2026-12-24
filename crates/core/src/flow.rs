@@ -12,7 +12,7 @@ use crate::state::*;
 use crate::tuning::flow::*;
 use crate::tuning::wet::{CELLS, REACHES};
 use crate::wet::{Cell, Pools, kin};
-use gem_matter::{Meet, Stuff, bank::{carries, rides, runs}, meet};
+use gem_matter::{Meet, Stuff, bank::{carries, rests, rides, runs}, meet};
 use std::collections::VecDeque;
 
 /// Where what is gone went.
@@ -31,10 +31,10 @@ pub struct Run {
     /// What it was worked out from: walls that are down, doors that are shut, tiles where things lie still.
     key: Option<(usize, usize, usize)>,
     /// For every tile, which of `SIDES` is down; `LIES` where nothing runs.
-    to: Vec<u8>, shut: Vec<bool>,
+    to: Vec<u8>, pub(crate) shut: Vec<bool>,
     /// Tiles where what lies there was laid to stay.
     pub(crate) still: Vec<usize>,
-    awake: VecDeque<u32>, up: Vec<bool>, beat: u32, turn: u32,
+    awake: VecDeque<u32>, up: Vec<bool>, pub(crate) beat: u32, turn: u32,
     /// Cells that gave something away this turn, and to which.
     swept: Vec<(u32, u32)>, seen: Vec<u32>, stamp: u32,
     /// How much of every stuff there has been, and what became of it.
@@ -86,8 +86,8 @@ impl Pools {
         if r.up.len() != n { r.up = vec![false; n]; }
         if !r.up[at as usize] { r.up[at as usize] = true; r.awake.push_back(at); }
     }
-    fn tile_of(&self, at: u32) -> usize { (at as i32 / self.w / CELLS * (self.w / CELLS) + at as i32 % self.w / CELLS) as usize }
-    fn beside(&self, at: u32, d: usize) -> Option<u32> {
+    pub(crate) fn tile_of(&self, at: u32) -> usize { (at as i32 / self.w / CELLS * (self.w / CELLS) + at as i32 % self.w / CELLS) as usize }
+    pub(crate) fn beside(&self, at: u32, d: usize) -> Option<u32> {
         let (x, y) = (at as i32 % self.w + SIDES[d].0, at as i32 / self.w + SIDES[d].1);
         (x >= 0 && y >= 0 && x < self.w && y < self.h).then(|| (y * self.w + x) as u32)
     }
@@ -258,6 +258,8 @@ impl World {
     pub(crate) fn flow_step(&mut self) {
         let r = &mut self.pools.run;
         r.beat = r.beat.wrapping_add(1);
+        self.mounds_step();
+        let r = &mut self.pools.run;
         if !r.beat.is_multiple_of(EVERY) || r.awake.is_empty() { return; }
         r.turn = r.turn.wrapping_add(1);
         r.swept.clear();
@@ -275,9 +277,10 @@ impl World {
     fn flow_one(&mut self, at: u32, full: &mut bool) -> bool {
         let Some(i) = self.pools.place(at) else { return false };
         let c = self.pools.cells[i];
-        if hard(c.stuff) { return false; }
+        if hard(c.stuff) && rests(c.stuff).is_none() { return false; }
         let (x, y) = self.pools.spot(at);
         if (!self.floor.made.is_empty() || !self.secrets.scenes.is_empty()) && self.kept(x, y) { return false; }
+        if let Some(steep) = rests(c.stuff) { return self.heap_slides(at, steep); }
         let mut more = false;
         // It spreads over what it lies on, and over that of its neighbours, until it is thin.
         for d in 0..4 {

@@ -44,12 +44,14 @@ fn the_way_on_is_always_open_and_the_door_is_fair() {
         let at = format!("seed {} depth {} {:?}", f.seed, f.depth, f.made.iter().map(|m| (m.what, m.room)).collect::<Vec<_>>());
         // The one it was meant for wears it, whoever else does.
         for m in &f.made { if let Some(i) = m.smith { assert!(w.mobs[i].kind == MobKind::Bonehand && w.mobs[i].clad && f.room_of(w.mobs[i].x, w.mobs[i].y) == m.room as i32, "{at}"); } }
-        let own = w.pools.cells.iter().filter(|c| { let (x, y) = w.pools.spot(c.at); usize::try_from(f.room_of(x, y)).is_ok_and(|r| f.made_of(r).is_some()) }).count();
+        let own = w.pools.cells.iter().filter(|c| c.stuff != Stuff::Earth && { let (x, y) = w.pools.spot(c.at); usize::try_from(f.room_of(x, y)).is_ok_and(|r| f.made_of(r).is_some()) }).count();
         assert!(own < 400, "{own} cells; {at}");
         let mut bad = vec![false; f.tiles.len()];
         for c in &w.pools.cells {
             let (x, y) = w.pools.spot(c.at);
             let r = f.room_of(x, y);
+            // What came through a torn wall lies in any room, and on no doorstep either.
+            if c.stuff == Stuff::Earth { for d in &f.doors { let (a, b) = d.center(); assert!((a - x).hypot(b - y) > 1., "earth on the doorstep; {at}"); } continue; }
             // Blood that tells of something is not theirs, nor is old ice.
             if w.secrets.frozen.iter().any(|z| z.room as i32 == r) && c.stuff == Stuff::Ice { continue; }
             if w.secrets.scenes.iter().any(|s| s.room as i32 == r) && f.made_of(r as usize).is_none() { continue; }

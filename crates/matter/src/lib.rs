@@ -97,7 +97,13 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Lightstone,
     /// The skin of a root, and what runs under it.
     Bark,
-    Sap }
+    Sap,
+    /// What pours and heaps, from here on: see `rests` in `bank`. Stone worn to dust.
+    Sand,
+    /// Stone broken small.
+    Gravel,
+    /// What everything that grew has left behind.
+    Earth }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]

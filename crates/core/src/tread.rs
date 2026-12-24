@@ -6,7 +6,7 @@ use crate::land::Soil;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::{DT, senses::*, snow::{KICKS, PRESSES, WADED}};
-use gem_matter::{Act, Can, Figure, Stuff, Zone, anatomy, plan, pose};
+use gem_matter::{Act, Can, Figure, Stuff, Zone, anatomy, bank::rests, plan, pose};
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 
@@ -107,7 +107,7 @@ impl World {
         let dry = Ground { stuff, hollow, cracked, wet: None };
         match self.pools.at(x, y) {
             // Hard enough to stand on is ground of its own.
-            Some((s, _)) if s.row().warmth.melts.is_some() => Ground { stuff: s, hollow: self.watery(x, y), ..dry },
+            Some((s, _)) if s.row().warmth.melts.is_some() || rests(s).is_some() => Ground { stuff: s, hollow: self.watery(x, y), ..dry },
             Some((s, deep)) if deep > 0.03 => Ground { wet: Some(s), ..dry },
             _ if self.watery(x, y) => Ground { wet: Some(Stuff::Water), ..dry },
             // What grows thick is what the foot comes down on.
