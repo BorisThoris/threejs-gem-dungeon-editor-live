@@ -110,6 +110,8 @@ pub mod odd;
 pub mod why;
 pub mod watch;
 pub mod shards;
+pub mod masonry;
+pub mod soundway;
 pub mod poison;
 pub mod wilful;
 pub mod lode;

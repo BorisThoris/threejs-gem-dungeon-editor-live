@@ -92,8 +92,9 @@ pub const T: Tone = Tone {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place { pub gain: f32, pub pan: f32, /// Low-pass corner in Hz: what walls leave of it.
     pub cut: f32, /// How much of the room comes with it.
-    pub wet: f32 }
-pub const HERE: Place = Place { gain: 1., pan: 0., cut: 20000., wet: 0.25 };
+    pub wet: f32, /// Seconds it is on its way.
+    pub late: f32 }
+pub const HERE: Place = Place { gain: 1., pan: 0., cut: 20000., wet: 0.25, late: 0. };
 
 /// The last few samples of a mono source, round in a ring: what the far ear has not heard yet.
 pub type Past = [f32; RING];
@@ -443,6 +444,7 @@ impl Pool {
         t.d *= self.dice.jit(l * 3.);
         t.amp *= self.dice.jit(l * 3.);
         if t.at > 0. { t.at *= self.dice.jit(l * 2.); }
+        t.at += at.late;
         // The least important, quietest voice makes way: one that has not begun is simply replaced, one that has fades out.
         if self.voices.iter().filter(|v| v.on && v.dying == 0.).count() >= self.cap {
             let worth = |v: &Voice| (v.prio, if v.age <= 0. { v.t.amp * v.at.gain } else { v.env * v.t.amp * v.at.gain });

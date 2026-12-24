@@ -23,6 +23,7 @@ pub mod guns;
 pub mod hands;
 pub mod husk;
 pub mod looks;
+pub mod thin;
 pub mod palette;
 pub mod parcel;
 pub mod props;
@@ -32,6 +33,7 @@ pub mod sdf;
 pub mod shields;
 pub mod sheet;
 pub mod swallows;
+pub mod muffles;
 pub mod slow;
 pub mod ores;
 mod space;
@@ -122,6 +124,8 @@ pub struct Plan {
     /// Neighbours on the surface and under it, for heat and for holding together: both name each other, `NONE` fills up the rest.
     /// Following them gets from any slot to any other.
     pub near: Vec<[u16; 6]>,
+    /// In what order they are given up from afar.
+    pub thin: thin::Thin,
 }
 pub const NONE: u16 = u16::MAX;
 
@@ -212,6 +216,8 @@ figures! {
     Bench
     /// Whose bodies change: slag that sets, crystal that grows, what has roots, and what is not a crate. See `changers`.
     Cinder Prism Briar Mimic
+    /// Two stones of a wall side by side, along x, their middle at the origin's height and half: see `gem_core::masonry`.
+    Block
     /// From here on they are sheets, and the first is the lab's: see `sheet`.
     Draft
     Wick
@@ -285,6 +291,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         JarVenom | JarBalm | JarVoid => works::jar(m, f),
         Lodestone => works::lodestone(m),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
+        Block => holds::stones(m),
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
         Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost => holds::build(m, f, act, t),
         CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
@@ -464,7 +471,7 @@ mod tests {
     /// However often the work is put down, and whoever takes it up again, the figure is the one that is made in one go.
     #[test]
     fn made_in_pieces_it_is_the_same_figure() {
-        let told = |b: &grain::Blueprint| (format!("{:?}", b.plan.slots), b.plan.near.clone(), format!("{:?} {:?} {:?} {:?}", b.plan.parts, b.plan.size, b.plan.flame, b.rest));
+        let told = |b: &grain::Blueprint| (format!("{:?}", b.plan.slots), b.plan.near.clone(), b.plan.thin.order.clone(), b.plan.thin.few, format!("{:?} {:?} {:?} {:?}", b.plan.parts, b.plan.size, b.plan.flame, b.rest));
         // Enough goes at it to put down every one of them, and now and then somebody cannot wait.
         let mut goes = 0;
         loop {
