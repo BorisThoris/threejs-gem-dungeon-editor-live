@@ -19,7 +19,7 @@ use std::fmt::{Debug, Write};
 /// Steps between two marks: how finely a tape can say where it parts.
 pub const EVERY: u32 = 60;
 /// Goes up when `sums` counts anything otherwise: marks made by another count say nothing about this one's.
-const COUNT: u32 = 3;
+const COUNT: u32 = 4;
 
 /// How a run began. These are not the same thing: a floor that is come back to is not quite one that was walked down to.
 #[derive(Clone, PartialEq, Debug)]
@@ -408,7 +408,7 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 /// A number for every part of the world that decides how it goes on, by name. Field by field, so that a build in which
 /// something has got a new field can still be held to a tape from before it.
 ///
-/// Not in it, because nothing follows from them: words (`notice`, `prompt`, `lore.unknown`), `events`, `lights`, `tread` and `traces`, what was seen to happen (`codex`), colours, `rev`s,
+/// Not in it, because nothing follows from them: words (`notice`, `prompt`, `lore.unknown`), `events`, `lights` and `tread`, what was seen to happen (`codex`), colours, `rev`s,
 /// the places that sleep, for all of them was counted while somebody was there, and `Ways::stays`, which the tape itself says,
 /// what is worked out afresh from the rest (the fields that lead somewhere, `Below`) and room to work in. Not in it, because
 /// they are private to their modules: which body a grain is climbing onto, how pieces and lost weapons tumble (a piece is only counted), how
@@ -421,7 +421,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
         clouds,
         hems,
         streams,
-        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke, codex: _, ways, flies, sim: s, slab, asleep: _ } = w;
+        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces, smoke, codex: _, ways, flies, sim: s, slab, asleep: _ } = w;
     vec![
         part("run", &|h| {
             h.i(&[w.seed as i32, w.cycle as i32, w.depth as i32, w.delver as i32, w.phase as i32, w.toll, w.stats.taken, w.stats.spent, w.stats.lives_lost, w.stats.kills, w.stats.rooms]);
@@ -556,9 +556,11 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
         part("roots", &|h| for r in &roots.runs {
             h.i(&[r.f as i32, r.room as i32, r.grips as i32]); h.b(&[r.gone]);
             for b in &r.way { h.f(&[b.at.0, b.at.1, b.at.2, b.thick]); }
-            h.f(&r.sap); h.f(&r.bad); h.f(&r.cold); h.f(&[r.sway.0, r.sway.1]);
+            h.f(&r.sap); h.f(&r.bad); h.f(&r.cold); h.f(&[r.sway.0, r.sway.1]); h.n(r.swollen() as u64);
             h.body(&r.body);
         }),
+        // A wall is as damp as the floor before it, and what has frozen or burnt there gets at its joints.
+        part("traces", &|h| traces.told(|n| h.n(n))),
         part("trials", &|h| {
             if let Some(a) = &w.arena { h.f(&[a.x, a.y, a.from, a.until, a.angle, a.inner, a.outer]); h.i(&[a.arms as i32, a.room]); }
             if let Some(m) = &w.memory { h.i(&[m.room, m.show, m.expect as i32]); h.i(&m.order); h.f(&[m.t]); h.b(&[m.playing]); }

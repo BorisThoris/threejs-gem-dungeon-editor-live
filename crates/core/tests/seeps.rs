@@ -67,14 +67,18 @@ fn frost_opens_a_wall_that_was_wet() {
 /// What frost has opened holds its stones less: whoever strikes there is through with fewer blows.
 #[test]
 fn a_wall_that_froze_gives_sooner() {
-    let blows = |frosts: usize| {
-        let mut w = wall(Biome::Stone);
+    let blows = |frosts: usize, thick: i32| {
+        let mut w = World::lab_walls(5, Biome::Stone, thick);
+        w.fires.clear();
+        (w.player.x, w.player.y) = (3.5, 4.5);
+        let was = open(&w);
         for _ in 0..frosts {
             for y in [9., 9.5, 10.] { w.lab_pour(Stuff::Water, 6.6, y); }
             wait(&mut w, 2.);
             for y in [9.2, 9.8] { w.lab_pour(Stuff::Ice, 6.4, y); }
             wait(&mut w, 180.);
         }
+        let most = opened(&w, &was).iter().fold(0f32, |m, j| m.max(j.2));
         w.player.weapon = Weapon::Sword;
         let mut n = 0;
         while !w.floor.tile(7.5, 9.5).open() && n < 200 {
@@ -82,13 +86,15 @@ fn a_wall_that_froze_gives_sooner() {
             (w.player.x, w.player.y) = (6.3, if n % 4 < 2 { 9.25 } else { 9.75 });
             let i = Input { aim: Some(0.), pitch: [0f32, -0.35, -0.7, -0.95][n % 7 % 4], attack: true, ..Default::default() };
             w.step(&i);
-            for _ in 0..36 { w.player.lives = 9; w.step(&Input { attack: false, ..i }); }
+            for _ in 0..((Weapon::Sword.info().recovery + 0.1) * 60.) as u32 { w.player.lives = 9; w.step(&Input { attack: false, ..i }); }
         }
+        println!("{thick} thick, frozen {frosts} times: {most:.2} open, {n} blows, {:?} stones left", w.floor.walls.at(7, 9).map(|t| t.stand().count()));
         n
     };
-    let (dry, froze) = (blows(0), blows(6));
-    println!("a way through: dry {dry} blows, frozen six times {froze}");
-    assert!(froze < dry && froze > dry / 3, "dry {dry}, frozen {froze}");
+    blows(0, 2);
+    let (dry, froze) = (blows(0, 1), [1, 2, 4, 6].map(|n| blows(n, 1)));
+    println!("a way through: dry {dry} blows, frozen {froze:?}");
+    assert!(dry < 200 && froze[3] < dry && froze[3] > dry / 3, "dry {dry}, frozen {froze:?}");
 }
 
 /// A root that drinks its fill swells, and the joint it lies over gives way. At rest it does nothing.
@@ -137,4 +143,15 @@ fn a_floor_left_alone_keeps_its_walls() {
         println!("seed {seed}: {} kept, {} cells with traces", kept(&w), w.traces.cells.len());
         assert_eq!(kept(&w), 0, "{seed}");
     }
+}
+
+/// A run on tape is held to what is damp and what has frozen: a wall opens by it later, and by then nobody would know why.
+#[test]
+fn two_worlds_with_other_damp_are_not_the_same() {
+    let of = |w: &World| gem_core::tape::sums(w).into_iter().find(|s| s.0 == "traces").expect("a part of its own").1;
+    let (mut a, mut b) = (wall(Biome::Stone), wall(Biome::Stone));
+    assert_eq!(of(&a), of(&b));
+    b.lab_pour(Stuff::Water, 6.6, 9.5);
+    for w in [&mut a, &mut b] { wait(w, 2.); }
+    assert_ne!(of(&a), of(&b));
 }

@@ -64,6 +64,11 @@ impl Traces {
     /// How much of a trace there is in a cell, 0 to 255.
     pub fn level(&self, k: Trace, cell: u32) -> u8 { self.much[k as usize].get(cell as usize).copied().unwrap_or(0) }
     pub fn at(&self, k: Trace, x: f32, y: f32) -> u8 { self.cell(x, y).map_or(0, |c| self.level(k, c as u32)) }
+    /// All that a wall is told by it, as numbers for the tape: how much of each lies where, and what is still to be looked at.
+    pub(crate) fn told(&self, mut to: impl FnMut(u64)) {
+        for c in &self.cells { to(self.much.iter().fold(*c as u64, |n, m| n << 8 | m[*c as usize] as u64)); }
+        for of in [&self.froze, &self.seared] { to(of.len() as u64); for c in of { to(*c as u64); } }
+    }
     fn set(&mut self, k: Trace, c: usize, to: u8) {
         let m = &mut self.much[k as usize][c];
         if *m / SHADES != to / SHADES { self.rev += 1; }

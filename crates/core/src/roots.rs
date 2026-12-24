@@ -41,6 +41,8 @@ impl Run {
     fn new(f: Figure, way: [Bead; LENGTHS + 1], up: Option<(u32, u8)>, room: i16, ground: f32, grips: u8) -> Run {
         Run { f, way, ground, room, up, grips, body: Body::default(), sap: [DAMP; LENGTHS], bad: [0.; LENGTHS], cold: [0.; LENGTHS], joined: 0xff, severed: false, shown: [0; LENGTHS], stood: (0, 0), swollen: 0, gone: false, awake: false, sway: (0., 0.), pull: (0., 0.) }
     }
+    /// The lengths that press on the stone they are grown to.
+    pub(crate) fn swollen(&self) -> u8 { self.swollen }
     pub fn mid(&self) -> V { self.way[LENGTHS / 2].at }
     /// It is held only at its foot.
     fn hangs(&self) -> bool { self.grips == 0 && self.f == Figure::Vine }
