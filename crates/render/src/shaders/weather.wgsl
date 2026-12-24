@@ -83,7 +83,7 @@ fn snowy(s: vec3f) -> vec3f {
 fn lies_built(rgb: vec3f, p: vec3f, out_: vec3f, under: f32) -> Lies {
     // Under a roof there is none, whatever lies on the wall: that goes by what is before the face.
     let to = p + out_ * 0.02; var c = cell_at(vec2i(floor(to.xy)));
-    if (!c.solid && c.ceil < 90.0 && to.z < c.ceil) { return Lies(rgb, 0.0, vec2f(0.0)); }
+    if (!c.solid && c.ceil < 90.0 && to.z < c.over) { return Lies(rgb, 0.0, vec2f(0.0)); }
     // What hangs over an edge lies on the wall, a little way in.
     let up = select(0.4, 1.0, out_.z > 0.5); let hung = under < 0.4;
     let by = select(to.xy, p.xy - out_.xy * 0.2, hung);

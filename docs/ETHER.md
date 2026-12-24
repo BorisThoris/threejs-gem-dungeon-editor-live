@@ -299,7 +299,10 @@ packed it is: feet press it, warmth melts it from the thin places on, frost sets
 it up. The tops of walls and rock have cells like the ground. On a thing or a tree it lies by the same law (`World::snow_on`): one nobody touched has
 what the open sky laid all over, and nothing is kept for it. Only one that a fire warms, that was struck, or that came later has a `Cap` of its own, until
 it has come to the same as the rest again. `snow_shaken` is for whoever knocks a thing: what lay loose on it comes down as crumbs of ice and is snow on the
-ground. It is drawn on the grains that face up, so it goes with them. On roofs it is still only drawn. Leaves (`litter.rs`) lie in the same cells: the wind carries them while they are dry, they rot, they burn, and a foot in them is
+ground. It is drawn on the grains that face up, so it goes with them. On a roof (`roofs.rs`) it has sixteen cells to a tile too,
+kept only while any lies there: a fire in the room thaws it from below, off a steep one it goes in one and takes along what is in its way, and
+`World::roof_laden` tells the frame what the bay bears, so a rotten shed that stood till then comes down in a deep winter. Where a bay of a built roof
+has come down there is sky from then on, and its snow lies on the floor. Leaves (`litter.rs`) lie in the same cells: the wind carries them while they are dry, they rot, they burn, and a foot in them is
 heard. A save keeps only how much snow there was, so it is laid afresh, without the feet that went through it; leaves follow from the days there have been. Below ground there is none of it.
 
 **Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one

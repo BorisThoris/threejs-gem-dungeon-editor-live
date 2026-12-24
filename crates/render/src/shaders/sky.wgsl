@@ -44,7 +44,11 @@ fn past_stone(at: vec3f, to: vec3f) -> f32 {
     // Under a roof, light only comes in at the side: how high the roof is, or far up where there is none.
     var roof = 1000.0;
     let here = tile_at(t);
-    if (here.r < 0.5 && !skyward(here)) { roof = high(t, 0).y; if (p.z >= roof) { roof = 1000.0; } }
+    if (here.r < 0.5 && !skyward(here)) {
+        roof = high(t, 0).y;
+        // The end of a wall runs up into the roof, where it is dark. Over that is the open.
+        if (p.z >= roof) { if (p.z <= high(t, 1).x) { return 0.0; } roof = 1000.0; }
+    }
     let inv = 1.0 / max(abs(to.xy), vec2f(1e-4));
     let st = select(vec2i(-1), vec2i(1), to.xy > vec2f(0.0));
     let f = p.xy - vec2f(t);
@@ -58,8 +62,8 @@ fn past_stone(at: vec3f, to: vec3f) -> f32 {
         }
         there = false;
         let z = p.z + to.z * u;
-        if (z > g.moon.w) { return 1.0; }
-        roof = 1000.0;
+        let left = roof; roof = 1000.0;
+        if (z > g.moon.w && left > 999.0) { return 1.0; }
         let o = tile_at(t); let sky = skyward(o);
         if (sky && clear_of(o, z)) {
             let over = z + 2.0 - f32(u32(round(o.b * 255.0)) & 63u) * 0.5;
@@ -73,8 +77,8 @@ fn past_stone(at: vec3f, to: vec3f) -> f32 {
             }
             continue;
         }
-        if (o.r > 0.5 && clear_of(o, z)) { continue; }
-        if (o.r > 0.5) { if (z < top_of(t, o)) { return 0.0; } continue; }
+        // Between a roof and the wall that holds it nothing gets through, though rain has worn that down outside: so far, says `crown` in level.rs.
+        if (o.r > 0.5) { if ((!clear_of(o, z) && z < top_of(t, o)) || left <= high(t, 1).x + 1.1) { return 0.0; } continue; }
         let h = high(t, 0);
         if (z < h.x - 0.45) { return 0.0; }
         if (!sky) { if (z < h.y) { roof = h.y; } else if (z < high(t, 1).x) { return 0.0; } }
@@ -95,7 +99,7 @@ fn sunlit(at: vec3f, to: vec3f) -> f32 {
 fn opened(at: vec3f) -> f32 {
     let p = outside(at);
     let t = vec2i(floor(p.xy)); let o = tile_at(t);
-    let roofed = o.r < 0.5 && !skyward(o) && p.z <= high(t, 0).y + 0.1;
+    let roofed = o.r < 0.5 && !skyward(o) && p.z <= high(t, 1).x;
     var much = 0.0;
     for (var k = 0; k < 9; k++) {
         // Under a roof each looks further out than the last, so that they do not all lose the sky at one line.
