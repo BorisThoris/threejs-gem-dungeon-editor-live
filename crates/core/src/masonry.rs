@@ -135,7 +135,7 @@ pub fn may_open(f: &Floor) -> Vec<f32> {
         // No higher than a step from anything beside it that is open, or may be.
         // From somewhere one can stand, and not only from behind what stands there.
         let (mut low, mut high, mut way) = (f32::MIN, f32::MAX, false);
-        for d in [1, -1, w, -w] { let j = (i as i32 + d) as usize; let g = if f.tiles[j].open() { f.ground[j] } else { out[j] }; way |= !g.is_nan() && f.flags[j] & (SOLID | OPAQUE) != SOLID; if !g.is_nan() { (low, high) = (low.max(g - STEP), high.min(g + STEP)); } }
+        for d in [1, -1, w, -w] { let j = (i as i32 + d) as usize; let g = if f.tiles[j].open() { f.ground[j] } else { out[j] }; way |= f.tiles[j].open() && !g.is_nan() && f.flags[j] & (SOLID | OPAQUE) != SOLID; if !g.is_nan() { (low, high) = (low.max(g - STEP), high.min(g + STEP)); } }
         if low > high || !way { continue; }
         out[i] = 0f32.clamp(low, high);
     } }

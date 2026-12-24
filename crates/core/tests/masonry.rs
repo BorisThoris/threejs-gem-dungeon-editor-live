@@ -28,6 +28,7 @@ fn no_wall_that_opens_is_a_way_past_anything() {
         let (was, may) = (f.clone(), may_open(&f));
         for i in (0..may.len()).filter(|i| !may[*i].is_nan()) {
             assert_eq!(was.tiles[i], Tile::Wall, "{at}");
+            assert!([1, -1, was.w, -was.w].iter().any(|d| was.tiles[(i as i32 + d) as usize].open()), "{i} is a second tile into the rock; {at}");
             gem_core::masonry::walled_about(&mut f, i as i32 % was.w, i as i32 / was.w);
             (f.tiles[i], f.ground[i], f.ceil[i], f.flags[i]) = (Tile::Floor, may[i], may[i] + DOOR_H, 0);
             some += 1;
