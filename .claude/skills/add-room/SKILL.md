@@ -4,6 +4,9 @@ description: Put a new kind of made room in Gem Dungeon, one with a trick in it 
 ---
 # Add a made room
 
+Begin with `cargo run -p gem_core --example make -- room wash_house` (`--dry` only says what it would write): it sets the new
+one up in every place it has to be named in. What follows is what to decide then, and what it leaves out.
+
 A made room is a `Made` (`crates/core/src/made.rs`): an ordinary room that the generator then fills
 (`crates/core/src/delve/dress/stock.rs`). It adds nobody; it uses who sleeps there. The trick is what lies and stands in it,
 doing what the bank has it do; a rule for this room alone is the wrong way. See first, in
