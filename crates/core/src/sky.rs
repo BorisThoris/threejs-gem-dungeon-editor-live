@@ -322,12 +322,12 @@ impl World {
         if !self.clouds.charged() { return; }
         self.sky.flash = 1.;
         // Out of a cloud that has enough, into whatever stands highest under it.
-        let Some((x, y)) = (roll <= 0.3).then(|| self.struck()).flatten() else { self.emit(Ev::Thunder, self.player.x + 40., self.player.y, 0.); return; };
+        let Some((x, y)) = (roll <= 0.3).then(|| self.draws_bolt()).flatten() else { self.emit(Ev::Thunder, self.player.x + 40., self.player.y, 0.); return; };
         self.clouds.spend(x, y);
         self.sky_bolt(x, y);
     }
     /// What the next stroke goes to: the highest thing in the open under a cloud that is charged enough, iron before wood. Never by the player.
-    fn struck(&self) -> Option<(f32, f32)> {
+    fn draws_bolt(&self) -> Option<(f32, f32)> {
         self.floor.things.iter().filter(|t| !t.gone && self.sky.over(self.floor.idx(t.x, t.y)) && (t.x - self.player.x).hypot(t.y - self.player.y) > SPARED && self.clouds.charge_at(t.x, t.y) >= SPARKS)
             .filter_map(|t| {
                 let p = gem_matter::plan(crate::props::stance(t)?.0);

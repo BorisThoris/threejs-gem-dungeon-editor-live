@@ -71,11 +71,11 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     let n = normalize(vec3f(-lean * 0.35, 1.0) - g.fwd.xyz * vec3f(0.35, 0.35, 0.0));
     var c = to_linear(v.look.rgb);
     if (!head) {
-        // The colours of the ground it stands on (`earth` in land.wgsl), so that a meadow goes on where its blades end.
+        // The colours of the ground it stands on (`earth` in land.wgsl), so that a meadow goes on where its blades end. A 0 stands on deep soil.
         let k = v.look.r * 0.85 + 0.15;
         let b = blight_at(foot.xy);
         // As the ground under it, and deeper and bluer where that is damp.
-        c = mix(meadow(foot.xy, noise(foot.xy * 0.17 + 5.0), v.look.g, k, b), mix(tint(LUSH_DARK, b), tint(LUSH_LIGHT, b), k).rgb, smoothstep(0.5, 0.9, v.look.b) * 0.8);
+        c = mix(meadow(foot.xy, noise(foot.xy * 0.17 + 5.0) - select(0.0, DEEP, v.look.g == 0.0), v.look.g, k, b), mix(tint(LUSH_DARK, b), tint(LUSH_LIGHT, b), k).rgb, smoothstep(0.5, 0.9, v.look.b) * 0.8);
         if (sort == 1u) { c = mix(tint(WOOD_DARK, b), tint(WOOD_LIGHT, b), k).rgb; }
         if (sort == 2u) { c = mix(tint(MARSH_DARK, b), tint(MARSH_LIGHT, b), k).rgb; }
         c *= mix(1.0, gleam(foot.xy), select(1.0, 0.5, sort == 1u));
