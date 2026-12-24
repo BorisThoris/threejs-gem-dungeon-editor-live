@@ -90,7 +90,7 @@ impl Ui {
             let busy = match what { Touch::Attack => hud::recovering(w, false), Touch::Shove => hud::recovering(w, true), _ => 0. };
             let face = r(x - 19., y - 19., 38., 38.);
             let c = fade(WHITE, if live && busy <= 0. { 0.95 } else { 0.4 });
-            if what == Touch::Attack { pen.sprite_in(self.art.weapon(w.player.gear.like(w.player.weapon)), face.inset(5.), c); } else { pen.icon_mid(icon, face, c); }
+            if what == Touch::Attack { pen.sprite_in(self.art.held(&w.player.gear, w.player.weapon), face.inset(5.), c); } else { pen.icon_mid(icon, face, c); }
             if what == Touch::Power {
                 let k = crate::power::pays(w);
                 pen.line(r(x - 19., y - 14., 38., 8.), Al::Mid, w.player.craft.power.name(), if live { PALE } else { DIM }, On::Strip);
