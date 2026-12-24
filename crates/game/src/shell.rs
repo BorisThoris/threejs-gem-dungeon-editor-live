@@ -138,7 +138,7 @@ impl App {
             gfx.work = now.elapsed().as_secs_f32();
             if self.shown == 0 { uncover(); }
             // What could wait, one a frame. Then the figures, if nobody else is building them: a little of one in every frame.
-            let more = self.shown < 2 || gfx.prepare();
+            let more = self.shown < 2 || !g.ui.taken && gfx.prepare();
             self.stood += dt.min(0.1);
             // The land's longest programs are made while somebody only looks at the title, for each keeps the page a while: never while
             // something is chosen, and none for who goes on below.
@@ -352,6 +352,8 @@ pub fn run() {
     if flag("inspect").is_some() { game.inspect(true); }
     // Runs begin in the yard above. `--dungeon`: on the first floor, as a run that plays by itself does unless `--yard` is asked for.
     game.hub = if auto.is_some() { flag("yard").is_some() } else { flag("dungeon").is_none() };
+    #[cfg(target_arch = "wasm32")]
+    { game.signs = 2; }
     let room = flag("lab-room").and_then(|s| gem_core::scene::Place::named(&s));
     if flag("lab-scene").is_some_and(|t| game.lab_scene(&t)) { game.inspect(true); }
     else if let Some(what) = room {
