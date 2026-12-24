@@ -125,6 +125,7 @@ impl World {
             Ev::Freeze => format!("{:.0} cells went to ice", e.n),
             Ev::IceBreaks => format!("ice broke: {:.0} grains", e.n),
             Ev::PieceDown => format!("{} came down: {} grains' weight at {:.1} a second", gem_matter::Stuff::ALL.get(e.n as usize).map_or("something", |s| s.row().name), e.cells, e.n.fract() * 10.),
+            Ev::ComesApart => format!("{} of {} grains' weight came apart", gem_matter::Stuff::ALL.get(e.n as usize).map_or("something", |s| s.row().name), e.cells),
             Ev::PillarGives => "a pillar gives: more is asked of what is left than that bears".into(),
             Ev::Holds => "a cracked roof holds: what fell beside it hangs on it no more".into(),
             Ev::RoofFall => "the roof came down where it hung lowest".into(),
