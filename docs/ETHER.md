@@ -152,8 +152,8 @@ See `crown.rs`.
 **The place above.** `land.rs` draws the country over the dungeon as an ordinary `Floor` at depth 0, with a sky for a ceiling and a `Soil` for
 each tile. `ways.rs` owns the ways between above and below: which stair leads where, what a dive takes along (`go_under`), and which walls
 of the yard have been opened (`Records.open`). A stair leads up only in a run that has a place above. The first dive keeps the run's seed;
-every later one is a new dungeon with starting gear. Runs begin in the yard only when `Game.hub` is set, which it is not yet. `?yard` on the page
-and `--yard` on the desktop set it for whoever wants to walk there now.
+every later one is a new dungeon with starting gear. Runs begin in the yard (`Game.hub`, set by the shell). `?dungeon` on the page and
+`--dungeon` on the desktop begin on the first floor instead, as a run that plays by itself does unless `yard` is asked for.
 
 **What stands about is solid,** and comes down by what it is made of. After a cut the sim floods from where a thing touches the floor, a wall
 or the roof; what is no longer joined to that falls as one stiff piece with its own weight and spin, and so does whatever stands over a
