@@ -166,6 +166,8 @@ fn stubs(to: &mut Vec<Slab>, f: &Floor, x: i32, y: i32, holds: impl Fn(i32, i32)
 }
 
 impl Level {
+    /// Whether a floor has heights that eight bits have no room for: see `highs`.
+    pub fn wide(f: &Floor) -> bool { !f.soil.is_empty() || (0..f.tiles.len()).any(|i| f.tiles[i].open() && (f.ground[i] < -2. || f.ceil[i] > 8.)) }
     /// "Same seed" goes from one run into the next on the very same floor. Its clock starts again, and only that tells them
     /// apart: whatever was drawn on the floor or on what stands there was the last run's. Before `build`.
     pub fn at(&mut self, time: f32) {
@@ -190,7 +192,7 @@ impl Level {
         self.corners.clear();
         if !f.soil.is_empty() { self.corners.extend((0..f.tiles.len() as i32).map(|i| if f.slopes(i as usize) { f.corners(i % f.w, i / f.w).map(snap) } else { [f.ground[i as usize]; 4] })); }
         // Eight bits have room for so much, and most floors need no more.
-        let wide = !f.soil.is_empty() || (0..f.tiles.len()).any(|i| f.tiles[i].open() && (f.ground[i] < -2. || f.ceil[i] > 8.));
+        let wide = Level::wide(f);
         self.highs.clear();
         self.highs.resize(if wide { 2 * MAP * MAP } else { 0 }, [0; 4]);
         self.top = (0..f.tiles.len()).fold(0f32, |t, i| t.max(if !f.tiles[i].open() { f.ceil[i] } else { f.ground[i].max(f.over.get(i).copied().unwrap_or(0.)) }));
@@ -516,7 +518,7 @@ mod tests {
         assert!(land.iter().all(|s| s.1 != WATER || s.0 == Program::Land), "its water has a shore");
         assert!(of(&gem_core::World::lab(5).floor).iter().all(|s| s.0 == Program::Built));
     }
-    /// Rays go through a tile on one look when `passes` in common.wgsl says so, so that may never let them through anything.
+    /// Rays go through a tile on one look when `free_of` in common.wgsl says so, so that may never let them through anything.
     #[test]
     fn one_look_never_misses_what_is_in_the_way() {
         for f in [Floor::land(gem_core::land::LAND), gem_core::World::lab(5).floor] {

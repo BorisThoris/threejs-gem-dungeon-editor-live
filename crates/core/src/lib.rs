@@ -43,6 +43,7 @@ pub mod earth;
 pub mod learn;
 pub mod looks;
 pub mod life;
+pub mod lightway;
 pub mod lost;
 pub mod folk;
 pub mod home;

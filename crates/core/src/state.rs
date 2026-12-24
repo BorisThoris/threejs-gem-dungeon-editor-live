@@ -125,7 +125,8 @@ pub struct Light { pub x: f32, pub y: f32, pub h: f32, pub radius: f32, pub kind
 pub enum LightKind { Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Shop, Font, Boss, Bomb, Fire, /// Bile, through the skin of what holds it.
     Sac, /// What grows and shines, or what has eaten it.
     Glow, /// What falls down a stair from outside.
-    Day }
+    Day, /// Oil behind glass, out of the wind.
+    Glass }
 
 #[derive(Clone)]
 pub struct World {
