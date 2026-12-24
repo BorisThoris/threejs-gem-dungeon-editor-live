@@ -16,20 +16,26 @@ macro_rules! ids {
 }
 
 // ---------------------------------------------------------------- weapons
-ids!(#[derive(Default)] Weapon { #[default] Sword, Spear, Axe, Pistol, Blunderbuss });
+ids!(#[derive(Default)] Weapon { #[default] Sword, Spear, Axe, Pistol, Blunderbuss,
+    /// Whatever was taken up off the floor. What it is good for comes out of its grains: see `crate::takes`.
+    Found });
+#[derive(Clone, Copy, Debug)]
 pub struct WeaponInfo { pub name: &'static str, pub damage: i32, pub reach: f32, /// Half-angle in degrees.
     pub arc: f32, pub windup: f32, pub recovery: f32, pub price: i32, pub blurb: &'static str,
     /// 0 for a blade. Otherwise lead balls per pull, `damage` each, spread over `arc`, out to `reach`; each pull burns one charge.
     pub balls: u32, /// How far the use of it is heard.
     pub noise: f32 }
 impl Weapon {
+    /// Those somebody made for this: all but what was found.
+    pub const MADE: &'static [Weapon] = &[Weapon::Sword, Weapon::Spear, Weapon::Axe, Weapon::Pistol, Weapon::Blunderbuss];
     pub fn info(self) -> &'static WeaponInfo {
-        const T: [WeaponInfo; 5] = [
+        const T: [WeaponInfo; 6] = [
             WeaponInfo { name: "Iron sword", damage: 2, reach: 1.9, arc: 60., windup: 0.14, recovery: 0.5, price: 3, blurb: "A balanced blade.", balls: 0, noise: 5. },
             WeaponInfo { name: "Watchman's spear", damage: 2, reach: 2.9, arc: 26., windup: 0.2, recovery: 0.62, price: 4, blurb: "Long reach, narrow thrust.", balls: 0, noise: 5. },
             WeaponInfo { name: "Executioner's axe", damage: 4, reach: 1.8, arc: 80., windup: 0.32, recovery: 0.95, price: 5, blurb: "A broad swing, slow to recover.", balls: 0, noise: 6. },
             WeaponInfo { name: "Flintlock", damage: 4, reach: 16., arc: 0.6, windup: 0.05, recovery: 1.1, price: 3, blurb: "One ball, straight. Everything hears it.", balls: 1, noise: 26. },
             WeaponInfo { name: "Blunderbuss", damage: 2, reach: 8., arc: 9., windup: 0.07, recovery: 1.7, price: 5, blurb: "Seven balls and no manners.", balls: 7, noise: 34. },
+            WeaponInfo { name: "Something found", damage: 1, reach: 1.3, arc: 60., windup: 0.14, recovery: 0.5, price: 0, blurb: "It lay about.", balls: 0, noise: 5. },
         ];
         &T[self as usize]
     }

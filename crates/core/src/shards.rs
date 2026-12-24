@@ -310,7 +310,7 @@ impl World {
         self.sim.next_id += 1;
         // What is a big thing hardly minds a blow that sends a small one flying.
         let k = (LIGHT / s.mass).clamp(0.12, 1.);
-        self.lost.push(Lost { id, figure: f, body, parts: parts.to_vec(), at: mid, v: V(v.0 * k, v.1 * k, v.2 * k), spin: spin * k, rests: false, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)) });
+        self.lost.push(Lost { id, figure: f, body, parts: parts.to_vec(), at: mid, v: V(v.0 * k, v.1 * k, v.2 * k), spin: spin * k, rests: false, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)), wear: None });
         Some(self.lost.len() - 1)
     }
 
@@ -1010,7 +1010,7 @@ impl World {
         (s.rooted, s.worn) = (rooted > 0., worn as u8);
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        self.lost.push(Lost { id, figure: f, body: b_, parts, at, v: V::default(), spin: V::default(), rests: true, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)) });
+        self.lost.push(Lost { id, figure: f, body: b_, parts, at, v: V::default(), spin: V::default(), rests: true, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)), wear: None });
         Some(())
     }
 }

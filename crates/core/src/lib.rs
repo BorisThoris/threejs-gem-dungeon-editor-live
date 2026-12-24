@@ -62,6 +62,7 @@ pub mod store;
 pub mod stress;
 pub mod traps;
 pub mod support;
+pub mod takes;
 pub mod tape;
 pub mod tries;
 pub mod tuning;

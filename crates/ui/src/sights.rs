@@ -55,7 +55,7 @@ impl Ui {
     /// seven, brackets when Use would work, and a tick when a blow lands.
     pub(crate) fn sights(&self, ctx: &Ctx, w: &World, s: &Settings, pen: &mut Pen) {
         let (cx, cy) = ((ctx.w / 2.).round(), (ctx.h / 2.).round());
-        let k = w.player.weapon.info();
+        let k = w.player.holds();
         let c = fade([255, 246, 226, 255], if pen.contrast { 1. } else { 0.88 });
         let mark = |pen: &mut Pen, b: R| { pen.rect(b.inset(-1.), fade(INK, 0.62)); pen.rect(b, c); };
         if k.balls > 0 && w.player.charges <= 0 && w.player.ether < ETHER_SHOT {

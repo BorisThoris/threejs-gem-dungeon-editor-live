@@ -21,6 +21,8 @@ pub struct Lost {
     pub owner: u32, /// Plates with nobody in them: which way he fell. See `gear`.
     pub suit: Option<f32>, /// A piece of a thing that was broken, and how it moves. See `shards`.
     pub shard: Option<Box<crate::shards::Shard>>,
+    /// What use had done to it, if it has been in the player's hand or is off something that was. See `takes`.
+    pub wear: Option<Box<crate::takes::Wear>>,
 }
 /// How far its lowest grain is above the floor.
 fn lowest(l: &Lost) -> f32 { let p = plan(l.figure); l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held).map(|(_, s)| l.parts[s.part as usize].put(s.at).2).fold(f32::MAX, f32::min) }
@@ -76,6 +78,7 @@ impl World {
             let mine = self.mobs.iter().any(|m| m.id == lost[k].owner && m.mode != Mode::Dead && !m.gone);
             // A dead one's is the player's as its grains are, for a look; or it lies there for whoever wants a weapon.
             let l = &lost[k];
+            if l.t < crate::tuning::gear::SUIT_LASTS && self.waits(l) { k += 1; continue; }
             // A shield, or the end of the player's own blade: there is nothing in it for the purse, and it is left for whoever has a use for it.
             if l.t < crate::tuning::gear::SUIT_LASTS && l.owner == u32::MAX && (l.figure == Figure::Shield || l.suit.is_none()) && crate::ether::worth(l.figure) == 0. { k += 1; continue; }
             if l.t < if l.suit.is_some() { if l.rests && self.husk_wants(l) { 0. } else { crate::tuning::gear::SUIT_LASTS } } else if mine { LOST_LASTS } else if l.t > 1.5 && self.gathers(l.at.0, l.at.1) { 0. } else { crate::tuning::minds::LOOT_LASTS } { k += 1; continue; }
@@ -129,7 +132,7 @@ mod tests {
         let (figure, at) = (m.figure(), V(m.x, m.y, 0.5));
         m.body = Body::of(figure, true, 0);
         let parts = plan(figure).slots.iter().map(|s| s.part as usize + 1).max().unwrap_or(0);
-        w.lost.push(Lost { id: 99, figure, body: m.body.clone(), parts: vec![Part { at, turn: gem_matter::R::ID }; parts], at, v: V(0., 0., 0.), spin: V(0., 0., 0.), rests: true, t: 0., owner: m.id, suit: None, shard: None });
+        w.lost.push(Lost { id: 99, figure, body: m.body.clone(), parts: vec![Part { at, turn: gem_matter::R::ID }; parts], at, v: V(0., 0., 0.), spin: V(0., 0., 0.), rests: true, t: 0., owner: m.id, suit: None, shard: None, wear: None });
         let worth = |b: &Body| b.skin.iter().filter(|s| s.held).map(|s| s.worth).sum::<f32>();
         let had = 2. * worth(&m.body);
         w.rearm(&mut m, 0);

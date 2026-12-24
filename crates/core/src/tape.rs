@@ -394,7 +394,9 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.u(&p.weapons.iter().map(|k| *k as usize).collect::<Vec<_>>());
             for of in [&p.items, &p.known] { h.u(&of.iter().map(|k| *k as usize).collect::<Vec<_>>()); } h.n(p.gaps as u64);
             h.u(&p.relics.iter().map(|k| *k as usize).collect::<Vec<_>>());
-            h.f(&p.gear.dull);
+            h.f(&p.gear.dull[..Weapon::MADE.len()]);
+            // Only of whoever has taken something up, so that a tape from before anybody could still holds.
+            if let Some(k) = &p.gear.piece { h.n(k.figure as u64); h.f(&p.gear.dull[Weapon::MADE.len()..]); h.body(&k.body); }
             if let Some((of, b)) = &p.gear.plates { h.n(*of as u64); h.body(b); }
             for (k, e) in p.gear.bound.edges.iter().enumerate() { if let Some(e) = e { h.i(&[k as i32, e.stuff as i32, e.left as i32]); } }
             for (k, c) in p.gear.bound.coats.iter().enumerate() { if let Some(c) = c { h.i(&[k as i32, c.stuff as i32, c.left as i32]); } }
@@ -456,7 +458,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             if odds.draw.what.is_some() || odds.known.is_some() { h.t(odds); }
         }),
         part("furniture", &|h| for k in &w.props { h.n(k.thing as u64); h.n(k.holds.map_or(0, |s| s as u64 + 1)); h.f(&[k.left, k.hole.0, k.hole.1, k.sunk]); h.body(&k.body); }),
-        part("lost", &|h| for l in &w.lost { h.i(&[l.id as i32, l.owner as i32, l.figure as i32]); h.b(&[l.rests, l.suit.is_some()]); h.f(&[l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.spin.0, l.spin.1, l.spin.2, l.t, l.suit.unwrap_or(0.)]); for q in &l.parts { h.f(&[q.at.0, q.at.1, q.at.2]); } if let Some(k) = &l.shard { h.f(&[k.mass]); h.b(&[k.rooted]); h.n(k.of as u64); } h.body(&l.body); }),
+        part("lost", &|h| for l in &w.lost { h.i(&[l.id as i32, l.owner as i32, l.figure as i32]); h.b(&[l.rests, l.suit.is_some()]); h.f(&[l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.spin.0, l.spin.1, l.spin.2, l.t, l.suit.unwrap_or(0.)]); for q in &l.parts { h.f(&[q.at.0, q.at.1, q.at.2]); } if let Some(k) = &l.shard { h.f(&[k.mass]); h.b(&[k.rooted]); h.n(k.of as u64); } if let Some(k) = &l.wear { h.t(k); } h.body(&l.body); }),
         part("grains", &|h| { for g in &w.grains { h.grain(g); } h.n(s.pieces.len() as u64); for (i, k) in s.heaps.iter().enumerate().filter(|k| *k.1 > 0) { h.n((i as u64) << 16 | *k as u64); } }),
         part("fires", &|h| { for k in &w.fires { h.i(&[k.x, k.y]); h.f(&[k.heat, k.fuel]); } for (at, by) in &s.sparks { h.i(&[at.0, at.1, *by as i32]); } for at in &s.doused { h.i(&[at.0, at.1]); } }),
         part("pools", &|h| for c in &w.pools.cells { h.n((c.at as u64) << 8 | c.stuff as u64); h.f(&[c.deep, c.warm]); }),

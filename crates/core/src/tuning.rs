@@ -1006,6 +1006,45 @@ pub mod snaps {
     pub const LIVE: f32 = 2.5;
 }
 
+/// Weapons taken up off the floor: see `crate::takes`. Lengths are in tiles.
+pub mod takes {
+    /// Grains there have to be of it for a hand to hold.
+    pub const LEAST: usize = 40;
+    /// The share of its length that is an end of it; from which share of iron it is nothing but a blade; and below which place
+    /// along it iron is a knob and not a head.
+    pub const END: f32 = 0.15;
+    pub const BARE: f32 = 0.95;
+    pub const KNOB: f32 = 0.25;
+    /// How far up a haft and a hilt the fist is, of the way to the iron; and how much of a bare blade it takes.
+    pub const HAFT_AT: f32 = 0.35;
+    pub const HILT_AT: f32 = 0.5;
+    pub const PALM: f32 = 0.1;
+    /// How far the arm reaches, and how far behind the fist a swing turns.
+    pub const ARM: f32 = 1.04;
+    pub const WRIST: f32 = 0.35;
+    /// How hard a whole sword of the floor's is to swing: grains of iron, a tile off, twice as much for twice the grains and
+    /// four times for twice as far. Nothing is quicker than the share of that; and how much of it is felt, as a power.
+    pub const SWORD_SWINGS: f32 = 200.;
+    pub const LIGHTEST: f32 = 0.2;
+    pub const PACE: f32 = 0.5;
+    /// The harm a sword's weight does, and how much of it is lost to whoever is not cut.
+    pub const HARM: f32 = 1.6;
+    pub const BLUNTER: f32 = 0.3;
+    /// Shares of a blow from which it is a hammer's, and from which a thing is thrust; the weight of a head that is a maul's.
+    pub const HAMMERS: f32 = 0.5;
+    pub const POINTED: f32 = 0.5;
+    pub const HEAVY: f32 = 1.;
+    /// From what length it is a pole, and up to what length it is short.
+    pub const POLE: f32 = 1.2;
+    pub const SHORT: f32 = 0.6;
+    /// How far before the feet a thing is laid, and from how high it is let go.
+    pub const LAYS: f32 = 0.6;
+    pub const LAYS_FROM: f32 = 0.4;
+    /// How far down one looks to look at the floor, and how near the middle of the view a thing is that is looked at. Radians.
+    pub const LOOKS_DOWN: f32 = -0.2;
+    pub const LOOKS_AT: f32 = 0.45;
+}
+
 /// What the ground is like: see `crate::nature`.
 pub mod nature {
     /// Tiles to a square of the map, and squares between two rolls.

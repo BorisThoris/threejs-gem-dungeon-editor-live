@@ -143,7 +143,7 @@ pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f3
 /// How much of a swing or a shove is still to recover, 1 to 0.
 pub fn recovering(w: &World, shove: bool) -> f32 {
     let p = &w.player;
-    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY * p.wounds.soreness()) } else { (p.ready_at - w.time, p.gear.bound.takes(p.weapon, p.wounds.slowness())) };
+    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY * p.wounds.soreness()) } else { (p.ready_at - w.time, p.gear.bound.takes(p.weapon, p.holds(), p.wounds.slowness())) };
     (left / full).clamp(0., 1.)
 }
 /// Where the corner map sits.

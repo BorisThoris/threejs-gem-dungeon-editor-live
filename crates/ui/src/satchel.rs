@@ -177,15 +177,15 @@ impl Ui {
         // Five to a rack at most; past three they stand closer.
         let rack = if p.weapons.len() > 3 { if ctx.h < 300. { 17. } else { 20. } } else { 24. };
         // For a finger as tall as leaves room for the relics.
-        let rack = if ctx.device == Device::Touch { ((arms.h - 87.) / p.weapons.len().clamp(1, 5) as f32).floor().clamp(rack, rack.max(self.thumb(ctx, 0.) + 2.)) } else { rack };
-        for (i, &a) in p.weapons.iter().enumerate().take(5) {
+        let rack = if ctx.device == Device::Touch { ((arms.h - 87.) / p.weapons.len().clamp(1, 6) as f32).floor().clamp(rack, rack.max(self.thumb(ctx, 0.) + 2.)) } else { rack };
+        for (i, &a) in p.weapons.iter().enumerate().take(6) {
             let at = arms.top(rack);
             let at = r(at.x, at.y, at.w, rack - 2.);
             let hit = self.nav.item(ARMS + i as Id, at, None);
             let held = p.weapon == a;
-            let k = a.info();
+            let k = p.gear.info(a);
             pen.nine(Nine::Slot, at, WHITE);
-            pen.sprite_in(self.art.weapon(a), r(at.x + 2., at.y + 1., 34., at.h - 2.), if held { WHITE } else { [170, 162, 174, 255] });
+            pen.sprite_in(self.art.weapon(p.gear.like(a)), r(at.x + 2., at.y + 1., 34., at.h - 2.), if held { WHITE } else { [170, 162, 174, 255] });
             // A long name in a narrow rack leaves room for the tick, and not for the words after it.
             let wide = pen.width(k.name) <= at.w - 87.;
             pen.line(r(at.x + 38., at.y, at.w - if wide { 87. } else { 52. }, at.h), Al::Left, k.name, if held { PALE } else { TEXT }, On::Shade);
@@ -261,7 +261,7 @@ impl Ui {
         } else if let Some((name, line, text, c)) = seen {
             if let Some(a) = shown {
                 // At twice the size where there is a hand's breadth to spare.
-                let s = self.art.weapon(a);
+                let s = self.art.weapon(p.gear.like(a));
                 let k = if mid.h > 220. && s.w as f32 * 2. <= mid.w { 2. } else { 1. };
                 let show = mid.top(s.h as f32 * k + 10.);
                 pen.cut_to(pen.sheet.glow, show.center(100., show.h + 8.), [255, 180, 100, 50]);
@@ -431,11 +431,11 @@ fn bound(w: &World, a: Weapon) -> String {
 }
 /// A weapon in words and numbers, one to a line: as it is with what is bound to it.
 fn stats(w: &World, a: Weapon) -> String {
-    let (k, g) = (a.info(), &w.player.gear);
-    let (dull, takes, harm) = (g.dull[a as usize], g.bound.takes(a, 1.), k.damage + g.bound.hone(a).map_or(0, |h| h.cuts));
+    let (k, g) = (w.player.gear.info(a), &w.player.gear);
+    let (dull, takes, harm) = (g.dull[a as usize], g.bound.takes(a, k, 1.), k.damage + g.bound.hone(a).map_or(0, |h| h.cuts));
     let pace = match takes { t if t < 0.7 => "quick", t if t < 1. => "steady", _ => "slow" };
     let heard = format!("Heard {:.0} paces away", k.noise);
     if k.balls > 0 { return format!("Damage {}{}\nCarries {:.0} paces\nTakes powder, or {:.0} ether\nPace {pace}, {:.1}s\n{heard}", k.damage, if k.balls > 1 { format!(", {} balls", k.balls) } else { String::new() }, k.reach, gem_core::tuning::ether::ETHER_SHOT, takes); }
-    let edge = match dull { d if d <= 0. => "keen", d if d < gem_core::tuning::gear::MENDS_AT => "nicked", d if d < 1. => "going", _ => "blunt" };
+    let edge = match dull { _ if a == Weapon::Found && g.piece.as_ref().is_some_and(|p| !p.edged()) => "none", d if d <= 0. => "keen", d if d < gem_core::tuning::gear::MENDS_AT => "nicked", d if d < 1. => "going", _ => "blunt" };
     format!("Damage {}, edge {edge}\nReach {:.1} paces\nSweep {:.0} degrees\nPace {pace}, {:.1}s\n{heard}", harm, k.reach, k.arc * 2., takes)
 }

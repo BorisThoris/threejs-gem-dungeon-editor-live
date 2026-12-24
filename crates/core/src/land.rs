@@ -390,7 +390,7 @@ impl World {
     pub fn lab_land(seed: u32) -> World {
         let mut w = World::above(seed, crate::data::Delver::ALL[0]);
         (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
-        w.player.weapons = crate::data::Weapon::ALL.to_vec();
+        w.player.weapons = crate::data::Weapon::MADE.to_vec();
         w.sim.checkpoint.clear();
         w
     }

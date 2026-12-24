@@ -53,7 +53,7 @@ fn list(all: impl Iterator<Item = String>) -> String { let v: Vec<String> = all.
 
 impl Bound {
     /// Seconds from one swing of it to the next, for an arm so many times as slow as a whole one.
-    pub fn takes(&self, w: Weapon, slow: f32) -> f32 { w.info().windup + w.info().recovery * self.hone(w).map_or(1., |h| h.heft) * slow }
+    pub fn takes(&self, w: Weapon, i: &crate::data::WeaponInfo, slow: f32) -> f32 { i.windup + i.recovery * self.hone(w).map_or(1., |h| h.heft) * slow }
     pub fn hone(&self, w: Weapon) -> Option<&'static Hone> { self.edges[w as usize].and_then(|e| e.stuff.hone()) }
     /// Changes whenever what a blade looks like does, and fits in 18 bits.
     pub(crate) fn look(&self, w: Weapon) -> u32 {
@@ -125,6 +125,7 @@ impl World {
     /// Whether a stuff would go on the blade in hand, and what is wrong if not.
     fn binds(&self, s: Stuff) -> Result<(), String> {
         if self.player.weapon.info().balls > 0 { return Err("Take a blade in hand: this has no edge.".into()); }
+        if !self.player.edged() { return Err("There is no iron on this to bind anything to.".into()); }
         if s.hone().is_none() { return Err("It would make no edge.".into()); }
         if self.on_edge(s) >= EDGE_TAKES { return Err("It is on the edge already, and none of it is gone.".into()); }
         let had = self.to_hand(s);
@@ -279,7 +280,7 @@ impl World {
         off.len()
     }
     /// What the blade in hand meets things with.
-    pub(crate) fn blade_is(&self) -> Stuff { self.player.gear.bound.edges[self.player.weapon as usize].map_or(Stuff::Iron, |e| e.stuff) }
+    pub(crate) fn blade_is(&self) -> Stuff { self.player.gear.bound.edges[self.player.weapon as usize].map_or_else(|| self.player.found().map_or(Stuff::Iron, |p| p.stuff), |e| e.stuff) }
     /// Water takes off a blade whatever mixes with it, and has it from then on; and what undoes it is spent on it. Says whether either came about.
     pub(crate) fn rinse(&mut self, x: f32, y: f32) -> bool {
         let w = self.player.weapon as usize;

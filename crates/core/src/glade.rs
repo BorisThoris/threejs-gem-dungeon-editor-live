@@ -58,7 +58,7 @@ impl World {
         g.sky.fix(Some(w));
         g.mobs.clear();
         (g.player.lives, g.player.max_lives, g.player.charges) = (9, 9, 12);
-        g.player.weapons = crate::data::Weapon::ALL.to_vec();
+        g.player.weapons = crate::data::Weapon::MADE.to_vec();
         g.player.face = -std::f32::consts::FRAC_PI_2;
         g.sim.checkpoint.clear();
         g

@@ -193,7 +193,7 @@ impl World {
         for p in &mut parts { p.at = p.at + mid; }
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        self.lost.push(Lost { id, figure: f, body, parts, at: mid, v: V::default(), spin: V::default(), rests: true, t: 0., owner: owner.unwrap_or(u32::MAX), suit: None, shard: None });
+        self.lost.push(Lost { id, figure: f, body, parts, at: mid, v: V::default(), spin: V::default(), rests: true, t: 0., owner: owner.unwrap_or(u32::MAX), suit: None, shard: None, wear: None });
         id
     }
 

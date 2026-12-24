@@ -7,6 +7,7 @@ use crate::grains::Grains;
 use gem_matter::{Act as Do, Figure, V, plan, pose, span};
 use gem_core::ether::Body;
 use gem_core::gear::{self, Gear};
+use gem_core::takes::{in_grip, in_hand};
 use gem_core::wounds::Ail;
 use gem_core::{Act, Ev, Event, Weapon, World, tuning::*};
 use std::f32::consts::TAU;
@@ -23,11 +24,13 @@ pub struct Hands {
     up: f32, lamp: f32, still: f32, /// The lantern's flame, in scene pixels, while it is up.
     pub flame: Option<(f32, f32)>, /// The arms as worn as they are, and what there was to go by when they were last made.
     arms: Vec<(Figure, Worn, Body)>, revs: u32,
+    /// What was taken up, as worn as it is.
+    found: Option<(Worn, Figure, Body)>,
     /// How far up the shield is, and how hard it has just been struck.
     shield: f32, jolt: f32,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., up: 0., lamp: 0., still: 0., flame: None, arms: vec![], revs: 0, shield: 0., jolt: 0. } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., up: 0., lamp: 0., still: 0., flame: None, arms: vec![], revs: 0, found: None, shield: 0., jolt: 0. } } }
 
 /// Skin and sleeve with this many eighths of them red: in runs along the arm, not a speckle.
 fn bloody(b: &mut Body, eighths: u32) {
@@ -43,6 +46,8 @@ fn smooth(k: f32) -> f32 { let k = k.clamp(0., 1.); k * k * (3. - 2. * k) }
 const LENS: f32 = 430.;
 /// Half of the view they were framed in, in those pixels.
 const VIEW: (f32, f32) = (320., 180.);
+/// How much larger a thing off the floor is in the fist, where the five are drawn as large.
+const NEARER: f32 = 1.2;
 
 /// How a figure in the hand is fitted into a view of another shape: as large both ways as the view is on the whole, its middle
 /// as far across as it was framed, and its foot on the lower edge, which is where an arm comes in.
@@ -82,10 +87,19 @@ impl Hands {
 
     /// The body of an arm, made again when what it holds or has on has changed.
     fn arm(&mut self, f: Figure, w: Option<Weapon>, g: &Gear, bled: u32) -> &Body {
-        let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |p| p.1.worn), g.cracked && f == Figure::ArmLantern, (w.map_or(0, |w| g.look_of(w)), g.shield.as_ref().filter(|_| f == Figure::ArmShield).map_or(0, |b| b.rev)), bled);
+        let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |p| p.1.worn), g.cracked && f == Figure::ArmLantern || w == Some(Weapon::Found), (w.map_or(0, |w| g.look_of(w)), g.shield.as_ref().filter(|_| f == Figure::ArmShield).map_or(0, |b| b.rev)), bled);
         let k = self.arms.iter().position(|a| a.0 == f).unwrap_or_else(|| { self.arms.push((f, (u32::MAX, 0, false, (0, 0), 0), Body::default())); self.arms.len() - 1 });
         if self.arms[k].1 != now { let mut b = if f == Figure::ArmShield { gem_core::shields::hand(g, self.revs) } else { gear::hand(f, w, g, self.revs) }; bloody(&mut b, bled); self.revs = b.rev; self.arms[k] = (f, now, b); }
         &self.arms[k].2
+    }
+
+    /// The body of what was taken up, made again when it has changed.
+    fn piece(&mut self, g: &Gear) -> Option<(Figure, &Body)> {
+        let k = g.piece.as_ref()?;
+        let left = k.body.skin.iter().enumerate().filter(|(_, s)| s.held).fold(0u32, |h, (i, _)| h.wrapping_mul(31).wrapping_add(i as u32));
+        let now = (g.nicked(Weapon::Found), left, false, (g.look_of(Weapon::Found), (g.blades[Weapon::Found as usize].char * 20.) as u32), 0);
+        if self.found.as_ref().is_none_or(|f| (f.0, f.1) != (now, k.figure)) { let (f, b) = in_hand(g, self.revs)?; self.revs = b.rev; self.found = Some((now, f, b)); }
+        self.found.as_ref().map(|f| (f.1, &f.2))
     }
 
     /// `size`: the scene in pixels. `time`: between steps, like the camera.
@@ -116,11 +130,11 @@ impl Hands {
         let sag = shaken * (0.10 + if bob && !cam.calm { (self.still * 21.).sin() * (self.still * 13.).sin() * 0.004 } else { 0. });
         let bled = (p.wounds.of(Ail::Bleed) * 8.).ceil() as u32;
 
-        let info = weapon.info();
+        let (info, like) = (p.gear.info(weapon), p.gear.like(weapon));
         let t = time - self.since;
         let gun = info.balls > 0;
         let whole = info.windup + info.recovery;
-        let f = match weapon { Weapon::Sword => Figure::ArmSword, Weapon::Spear => Figure::ArmSpear, Weapon::Axe => Figure::ArmAxe, Weapon::Pistol => Figure::ArmPistol, Weapon::Blunderbuss => Figure::ArmBlunderbuss };
+        let f = match like { Weapon::Sword => Figure::ArmSword, Weapon::Spear => Figure::ArmSpear, Weapon::Axe => Figure::ArmAxe, Weapon::Pistol => Figure::ArmPistol, Weapon::Blunderbuss => Figure::ArmBlunderbuss, Weapon::Found => Figure::ArmSword };
         // The figure's own blow lands at 3/7 of its swing and a gun's shot at its start: the weapon's timing is stretched onto them.
         let (act, u) = if t >= whole { (Do::Idle, 0.) }
             else if gun {
@@ -131,7 +145,14 @@ impl Hands {
         let shoving = p.act == Act::Shove;
         let low = (1. - smooth(self.up)) * 0.45 + if shoving { smooth(p.act_t / SHOVE_WINDUP) * 0.05 } else { 0. };
         let lit = p.blade_lit_until > time && !gun;
-        out.held(f, self.arm(f, (!gun).then_some(weapon), &p.gear, bled), act, u, V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low - sag), cam, if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_heat(time) });
+        let shift = V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low - sag);
+        let (glow, hot) = (if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_heat(time) });
+        out.held(f, self.arm(f, (!gun).then_some(weapon), &p.gear, bled), act, u, shift, cam, glow, hot);
+        if let (Weapon::Found, Some(k)) = (weapon, &p.gear.piece) {
+            let (at, to) = gem_matter::hands::grip(f, act, u);
+            let parts = in_grip(k.figure, k.grip, at, to, NEARER);
+            if let Some((of, b)) = self.piece(&p.gear) { out.held_as(f, of, b, &parts, shift, cam, glow, hot); }
+        }
 
         // The lantern hangs from the other hand and swings a little behind it. A shove needs that hand, and so does loading a gun.
         let busy = shoving || gun && act == Do::Open;

@@ -33,7 +33,7 @@ fn nums(s: &str) -> Option<Vec<f32>> { s.split(',').map(|n| n.parse::<f32>().ok(
 
 /// What is different about a body from one of its kind that nothing has happened to: runs of places that are empty, or of
 /// another stuff, or hot, or brittle, or with something on them: `stuff*heat!frail~stains`.
-fn body_text(f: Figure, b: &Body) -> String {
+pub(crate) fn body_text(f: Figure, b: &Body) -> String {
     let new = &lean(f).skin;
     let mut out: Vec<(usize, usize, String)> = vec![];
     for (i, (s, n)) in b.skin.iter().zip(new).enumerate() {
@@ -46,7 +46,7 @@ fn body_text(f: Figure, b: &Body) -> String {
     }
     if out.is_empty() { "whole".into() } else { out.iter().map(|(at, n, is)| format!("{at}+{n}:{is}")).collect::<Vec<_>>().join("/") }
 }
-fn body_from(f: Figure, t: &str) -> Option<Body> {
+pub(crate) fn body_from(f: Figure, t: &str) -> Option<Body> {
     let mut b = Body::of(f, true, 0);
     let p = plan(f);
     for run in t.split('/').filter(|_| t != "whole") {
@@ -89,7 +89,7 @@ impl World {
         let p = &mut w.player;
         (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1);
         (p.lives, p.max_lives, p.charges, p.face) = (9, 9, 12, (mid.1 - at.1).atan2(mid.0 - at.0));
-        p.weapons = crate::data::Weapon::ALL.to_vec();
+        p.weapons = crate::data::Weapon::MADE.to_vec();
         w.sim.checkpoint.clear();
         w
     }
@@ -122,6 +122,7 @@ impl World {
         }
         if p.ill > 0. || p.mends > 0. { let _ = write!(o, " ails={:.2},{:.2}", p.ill, p.mends); }
         if p.gear.bound != Default::default() { let _ = write!(o, " {}", p.gear.bound.to_text()); }
+        o += &p.gear.piece_text();
         for f in &w.fires { let _ = write!(o, " fire={},{},{:.2},{:.2}", f.x, f.y, f.heat, f.fuel); }
         for (name, of) in [("pool", &w.pools), ("grow", &w.growth)] {
             let mut cells = of.cells.clone();
@@ -217,6 +218,7 @@ impl World {
                 "ails" => { let [ill, mends] = nums(v)?[..] else { return None }; (w.player.ill, w.player.mends) = (ill.clamp(0., 1.), mends.clamp(0., 9.)); }
                 "edges" => w.player.gear.bound.edges = crate::craft::Bound::from_text(Some(v), None).edges,
                 "coats" => w.player.gear.bound.coats = crate::craft::Bound::from_text(None, Some(v)).coats,
+                "piece" => { w.player.weapons_with(Some(v))?; if w.player.gear.piece.is_some() { w.player.weapon = crate::data::Weapon::Found; } }
                 "fire" => { let [x, y, heat, fuel] = nums(v)?[..] else { return None }; w.fires.push(Fire { x: x as i32, y: y as i32, heat, fuel }); }
                 "pool" | "grow" => {
                     let v: Vec<&str> = v.split(',').collect();

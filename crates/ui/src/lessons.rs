@@ -30,7 +30,8 @@ pub enum Lesson { Pieces, Lying, Light, Husk, /// Something was stopped by what 
     Ether, /// There is more than one of them.
     Turns, /// There is enough of something for an edge, and somewhere to bind it.
     Edge, /// Plates lie there, with nobody in them.
-    Plates }
+    Plates, /// Somebody's weapon lies there.
+    Takes }
 
 /// Seconds a line stands; the rest between two of them; and how long one may wait for its turn before the moment is gone.
 /// One that has waited too long is not used up: it comes round again the next time it matters.
@@ -77,6 +78,7 @@ impl Lesson {
             Turns => "turns",
             Edge => "edge",
             Plates => "plates",
+            Takes => "takes",
             Aim(_) => "aim",
             Press(Bind::Slot1) => "press_belt",
             Press(b) => return format!("press_{b:?}").to_lowercase(),
@@ -99,6 +101,7 @@ impl Lesson {
             Works(p) => return p.line().into(),
             Edge => "What breaks loose is kept. A forge, an anvil or a lit brazier will bind it to your blade.",
             Plates => "Plates with nobody in them. Worn, they turn a blow, until they are off you too.",
+            Takes => "What fell from a hand can go into yours. Look down at it and it stays.",
             Turns => "Hold the same button down, and another power comes to hand.",
             Aim(n) => return format!("Find {n} gems on this floor. The door down opens for them."),
             Press(b) => match b {
@@ -123,7 +126,7 @@ impl Lesson {
         use Lesson::*;
         const PRESSES: [Bind; 6] = [Bind::Lamp, Bind::Sprint, Bind::Bar, Bind::Shove, Bind::Slot1, Bind::NextWeapon];
         [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain(Ail::ALL.map(Hurt)).chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).chain([Turns]).chain(PRESSES.map(Press)).chain([Aim(3), Sentry, Spikes, Harrier, Crack, Bomb, Ether])
-            .chain([Edge, Plates]).collect()
+            .chain([Edge, Plates, Takes]).collect()
     }
     /// The button it speaks of, to be shown with it.
     fn button(self) -> Option<Bind> { match self { Lesson::Press(b) => Some(b), Lesson::Works(_) | Lesson::Turns => Some(Bind::Power), _ => None } }
@@ -188,6 +191,7 @@ impl Hints {
             if p.ether >= p.craft.power.cost() && !self.said.contains(&works) && !known.told(&works.id()) && w.foresee().is_ok() { self.raise(works); }
             if w.bindable().is_some() && w.floor.things.iter().any(|t| (t.kind == ThingKind::Anvil || t.on && matches!(t.kind, ThingKind::Forge | ThingKind::Brazier)) && (t.x - p.x).hypot(t.y - p.y) < FORGE_NEAR) { self.raise(Lesson::Edge); }
             if p.gear.plates.is_none() && w.lost.iter().any(|l| l.suit.is_some() && l.rests && (l.at.0 - p.x).hypot(l.at.1 - p.y) < PLATES_NEAR) { self.raise(Lesson::Plates); }
+            if p.gear.piece.is_none() && w.lost.iter().any(|l| l.rests && w.would_do(l) && (l.at.0 - p.x).hypot(l.at.1 - p.y) < PLATES_NEAR) { self.raise(Lesson::Takes); }
         }
         if (p.x - p.px).hypot(p.y - p.py) > 0.005 && w.pools.at(p.x, p.y).is_some_and(|(s, _)| bank::slick(s)) { self.raise(Lesson::Slick); }
         self.due.retain(|(l, _)| !known.told(&l.id()) && (runs < NEW_HERE || !l.basic()));
@@ -354,6 +358,19 @@ mod tests {
         (w.player.x, w.player.y) = (at.0 + 1., at.1);
         h.say(&w, &known, 9, false, 0.3);
         assert!(h.waiting().contains(&Lesson::Plates));
+    }
+
+    #[test]
+    fn a_weapon_on_the_floor_is_spoken_of_beside_it() {
+        let mut w = World::lab(5);
+        w.lost.clear();
+        let mut h = Hints::default();
+        h.say(&w, &Learnt::default(), 9, false, 0.3);
+        assert!(!h.waiting().contains(&Lesson::Takes));
+        w.lab_piece(gem_matter::Figure::WAxe, (0., 1.), w.player.x + 1., w.player.y);
+        for _ in 0..90 { w.step(&Input::default()); }
+        h.say(&w, &Learnt::default(), 9, false, 0.3);
+        assert!(h.waiting().contains(&Lesson::Takes));
     }
 
     /// "Run" stood under the bar of a turning blade, and both were in the way of the other.

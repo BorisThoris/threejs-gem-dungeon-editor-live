@@ -71,10 +71,14 @@ pub fn leads(s: Stuff) -> bool { gem_matter::bank::carries(s) || matches!(s, Stu
 /// is in a place.
 pub fn climbs(f: Figure, held: impl Fn(usize) -> Option<Stuff>) -> bool {
     let l = length(f);
-    let top = (0..l.at.len()).filter(|i| l.at[*i] >= 0. && held(*i).is_some()).map(|i| l.at[i]).fold(0., f32::max);
-    if top <= l.fist + 0.05 { return false; }
+    runs_up(&l.at, l.fist, held)
+}
+/// The same of anything held at `fist`, whose places are `at` along it.
+pub(crate) fn runs_up(at: &[f32], fist: f32, held: impl Fn(usize) -> Option<Stuff>) -> bool {
+    let top = (0..at.len()).filter(|i| at[*i] >= 0. && held(*i).is_some()).map(|i| at[i]).fold(0., f32::max);
+    if top <= fist + 0.05 { return false; }
     let mut way = [false; 10];
-    for (i, h) in l.at.iter().enumerate().filter(|(_, h)| **h >= l.fist) { if held(i).is_some_and(leads) { way[(((h - l.fist) / (top - l.fist) * 10.) as usize).min(9)] = true; } }
+    for (i, h) in at.iter().enumerate().filter(|(_, h)| **h >= fist) { if held(i).is_some_and(leads) { way[(((h - fist) / (top - fist) * 10.) as usize).min(9)] = true; } }
     way.iter().filter(|w| !**w).count() <= 1
 }
 
@@ -95,8 +99,15 @@ impl Gear {
             *b = Blade { broke, char, brittle: f.next() == Some("1") };
         }
         // A gun does not break, and only wood burns through.
-        for &w in Weapon::ALL { let b = &mut self.blades[w as usize]; if w.info().balls > 0 { *b = Blade::default(); } else if !length(arm(w)).haft && (b.broke == Broke::Headless || b.char > 0.) { *b = Blade { brittle: b.brittle, ..Default::default() }; } else if length(arm(w)).haft && b.broke == Broke::Snapped { *b = Blade::default(); } }
+        for &w in Weapon::MADE { let b = &mut self.blades[w as usize]; if w.info().balls > 0 { *b = Blade::default(); } else if !length(arm(w)).haft && (b.broke == Broke::Headless || b.char > 0.) { *b = Blade { brittle: b.brittle, ..Default::default() }; } else if length(arm(w)).haft && b.broke == Broke::Snapped { *b = Blade::default(); } }
+        self.blades[Weapon::Found as usize].broke = Broke::No;
     }
+}
+impl Player {
+    /// Whether a head on wood is in hand, or only the wood: that burns, and does not snap.
+    pub(crate) fn hafted(&self) -> bool { self.found().map_or_else(|| length(arm(self.weapon)).haft, |p| p.hafted()) }
+    /// Whether there is iron on it to be notched or bound to.
+    pub(crate) fn edged(&self) -> bool { self.found().is_none_or(|p| p.edged()) }
 }
 /// The same weapon, seen in the hand.
 pub(crate) fn mar(b: &mut Body, f: Figure, w: Weapon, g: &Gear) {
@@ -126,9 +137,9 @@ impl World {
     pub(crate) fn blade_gives(&mut self, w: Weapon, had: u32, met: f32, far: f32) -> bool {
         let g = &self.player.gear;
         let (b, full) = (g.blades[w as usize], had >= NICKS && g.dull[w as usize] >= 1.);
-        if b.broke != Broke::No || w.info().balls > 0 || length(arm(w)).haft { return false; }
+        if b.broke != Broke::No || w.info().balls > 0 || self.player.hafted() || !self.player.edged() { return false; }
         if met >= HARD && (full || b.brittle) {
-            self.breaks_off(w, Broke::Snapped, far);
+            if w == Weapon::Found { self.found_snaps(far); } else { self.breaks_off(w, Broke::Snapped, far); }
             self.say(if b.brittle { "The cold had got into the iron. It snaps." } else { "The blade snaps. What is left of it will still cut." });
             return true;
         }
@@ -137,6 +148,9 @@ impl World {
     }
     /// The far end of a weapon comes off, and lies there.
     fn breaks_off(&mut self, w: Weapon, broke: Broke, far: f32) {
+        // Its notches are all along it, and those of the end that goes go with it.
+        let (was, dull) = (self.player.gear.blades[w as usize], self.player.gear.dull[w as usize]);
+        let wear = crate::takes::Wear { dull: if broke == Broke::Snapped { dull * (1. - STUMP) } else { dull }, blade: Blade { brittle: was.brittle, ..Default::default() }, ..Default::default() };
         self.player.gear.blades[w as usize] = Blade { broke, ..Default::default() };
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
         let (x, y) = self.home(x + a.cos() * far, y + a.sin() * far, 1., (x, y));
@@ -146,19 +160,19 @@ impl World {
         for (i, s) in p.slots.iter().enumerate() { if l.keeps(broke, i) || l.at[i] < 0. { body.drop(s, i); } }
         let mut parts = vec![];
         pose(f, Act::Idle, 0., &mut parts);
-        self.throws_piece(f, body, parts, V(x, y, 1.), (a.cos() * 0.8 - a.sin(), a.sin() * 0.8 + a.cos()));
+        self.throws_piece(f, body, parts, V(x, y, 1.), (a.cos() * 0.8 - a.sin(), a.sin() * 0.8 + a.cos()), Some(wear));
         self.events.push(Event { kind: Ev::Snaps, x, y, h: 1., n: l.ends(broke).clamp(0., 1.), ..Default::default() });
         self.noise(x, y, crate::tuning::noise::HIT, true);
     }
     /// Something that has broken off, from where its parts are to `to`.
-    fn throws_piece(&mut self, figure: Figure, body: Body, mut parts: Vec<Part>, to: V, v: (f32, f32)) {
+    pub(crate) fn throws_piece(&mut self, figure: Figure, body: Body, mut parts: Vec<Part>, to: V, v: (f32, f32), wear: Option<crate::takes::Wear>) {
         let (sum, n) = body.skin.iter().zip(&plan(figure).slots).filter(|(s, _)| s.held).fold((V::default(), 0.), |a, (_, s)| (a.0 + parts[s.part as usize].put(s.at), a.1 + 1.));
         if n == 0. { return; }
         let shift = to - sum * (1. / n);
         for q in &mut parts { q.at = q.at + shift; }
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        self.lost.push(Lost { id, figure, body, parts, at: to, v: V(v.0, v.1, 2.2), spin: V(3., 4., 2.), rests: false, t: 0., owner: u32::MAX, suit: None, shard: None });
+        self.lost.push(Lost { id, figure, body, parts, at: to, v: V(v.0, v.1, 2.2), spin: V(3., 4., 2.), rests: false, t: 0., owner: u32::MAX, suit: None, shard: None, wear: wear.map(Box::new) });
     }
 
     /// A creature's weapon has just struck something, `sim.rung` of it as hard as itself. What was brittle breaks there.
@@ -179,14 +193,14 @@ impl World {
         for i in &off { let s = m.body.drop(&p.slots[*i], *i); body.put(p, *i, s); }
         let sum = off.iter().fold(V::default(), |a, i| a + parts[p.slots[*i].part as usize].put(p.slots[*i].at)) * (1. / off.len() as f32);
         let (x, y) = self.home(sum.0, sum.1, sum.2, (m.x, m.y));
-        self.throws_piece(f, body, parts, V(x, y, sum.2.max(0.2)), (0.6, 0.4));
+        self.throws_piece(f, body, parts, V(x, y, sum.2.max(0.2)), (0.6, 0.4), None);
         self.events.push(Event { kind: Ev::Snaps, x, y, h: sum.2, n: l.ends(Broke::Snapped).clamp(0., 1.), mob: Some(m.kind), ..Default::default() });
     }
 
     /// The player's blade has gone into water hot.
     pub(crate) fn blade_quenched(&mut self) {
         let w = self.player.weapon;
-        if w.info().balls > 0 || length(arm(w)).haft { return; }
+        if w.info().balls > 0 || self.player.hafted() || !self.player.edged() { return; }
         self.player.gear.blades[w as usize].brittle = true;
         self.say("The iron has gone brittle in the cold. It may snap on iron, until it has been hot again.");
     }
@@ -201,13 +215,14 @@ impl World {
             self.sim.live.0 = self.time;
         }
         let w = self.player.weapon;
-        if self.player.blade_lit_until <= self.time || w.info().balls > 0 || !length(arm(w)).haft { return; }
+        if self.player.blade_lit_until <= self.time || w.info().balls > 0 || !self.player.hafted() { return; }
         let b = &mut self.player.gear.blades[w as usize];
         if b.broke == Broke::Headless { self.player.blade_lit_until = 0.; return; }
         let was = b.char;
         b.char = (was + DT / HAFT_BURNS).min(1.);
         if b.char >= 1. {
             self.player.blade_lit_until = 0.;
+            if w == Weapon::Found { let head = self.player.edged(); self.found_burns(); return self.say(if head { "The haft has burnt through. The head of it is on the floor." } else { "It has burnt through." }); }
             self.breaks_off(w, Broke::Headless, 0.6);
             self.say("The haft has burnt through. The head of it is on the floor.");
         } else if was < 0.5 && b.char >= 0.5 { self.say("The haft is charring under the head. Put it out in water, or take another blade."); }
@@ -217,6 +232,7 @@ impl World {
     /// Whether what the player has in their hand would bring a charge to it.
     pub fn hand_leads(&self) -> bool {
         let (w, g) = (self.player.weapon, &self.player.gear);
+        if let Some(p) = self.player.found() { return p.leads(); }
         let p = plan(arm(w));
         climbs(arm(w), |i| (p.slots[i].zone == Zone::Held && g.there(w, i)).then(|| p.slots[i].stuff))
     }

@@ -43,7 +43,7 @@ impl World {
         w.sim.lab = true;
         for m in &mut w.mobs { m.clad = true; m.face = std::f32::consts::FRAC_PI_2; }
         (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
-        w.player.weapons = crate::data::Weapon::ALL.to_vec();
+        w.player.weapons = crate::data::Weapon::MADE.to_vec();
         w.player.face = -std::f32::consts::FRAC_PI_2;
         w.sim.checkpoint.clear();
         w
@@ -69,7 +69,7 @@ impl World {
         let p = &mut w.player;
         (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1);
         (p.lives, p.max_lives, p.charges, p.face) = (9, 9, 12, (mid.1 - at.1).atan2(mid.0 - at.0));
-        p.weapons = crate::data::Weapon::ALL.to_vec();
+        p.weapons = crate::data::Weapon::MADE.to_vec();
         w.sim.checkpoint.clear();
         w
     }
