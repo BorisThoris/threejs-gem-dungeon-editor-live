@@ -4,6 +4,8 @@ use gem_core::map::{Floor, holds_roof, is_hung};
 
 fn floors(seeds: u32) -> impl Iterator<Item = Floor> { (1..=seeds).flat_map(|s| (1..=gem_core::tuning::FLOORS).map(move |d| Floor::generate(s, d, Default::default()))) }
 fn open(f: &Floor, x: i32, y: i32) -> bool { x >= 0 && y >= 0 && x < f.w && y < f.h && f.tiles[(y * f.w + x) as usize].open() }
+/// In 254ths of a tile: under a third of one.
+const LIP_OUT: i8 = 76;
 const ROUND: [(i32, i32); 4] = [(-1, -1), (0, -1), (-1, 0), (0, 0)];
 
 /// How far a corner stands out over open ground at most, below heads and above them, and how far back.
@@ -11,6 +13,11 @@ fn wrong(f: &Floor, form: &Form) -> Option<String> {
     for y in 0..=f.h { for x in 0..=f.w {
         let c = form.corner(x, y);
         let shut = ROUND.map(|d| { let (a, b) = (x + d.0, y + d.1); !open(f, a, b) || { let i = (b * f.w + a) as usize; f.door_at[i] >= 0 && f.doors[f.door_at[i] as usize].kind == gem_core::map::DoorKind::Crack } });
+        // No wall, but the lip where the ground of a cave breaks off: feet go by the tile, so it is never far from the grid.
+        if c.why == Cause::Dug && !shut.contains(&true) {
+            if c.foot.iter().any(|v| v.abs() > LIP_OUT) || c.belly != [0; 2] || c.head != [0; 2] { return Some(format!("the lip at {x},{y} is off: {c:?}")); }
+            continue;
+        }
         let [low, _, high] = form.knots(x, y);
         for (axis, rock) in [(0, shut[0] as i32 + shut[2] as i32 - shut[1] as i32 - shut[3] as i32), (1, shut[0] as i32 + shut[1] as i32 - shut[2] as i32 - shut[3] as i32)] {
             for step in 0..=20 {
