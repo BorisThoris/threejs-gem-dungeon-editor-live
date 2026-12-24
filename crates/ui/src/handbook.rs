@@ -158,7 +158,7 @@ mod tests {
     /// A row that stays "Not met yet" for ever would be a promise nobody keeps.
     #[test]
     fn whoever_only_the_lab_has_is_not_in_the_book() {
-        let all = topics(true);
+        let all = topics(1);
         assert!(!all.contains(&Topic::Beast(gem_core::map::MobKind::Draft)) && all.contains(&Topic::Beast(gem_core::map::MobKind::Wick)));
     }
 
