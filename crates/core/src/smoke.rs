@@ -229,7 +229,8 @@ impl World {
         if much <= 0. || first >= self.smoke.n() || !self.airy(first) { return; }
         let far = |i: usize| ((i % w) as f32 + 0.5 - x).powi(2) + ((i / w) as f32 + 0.5 - y).powi(2);
         let (mut left, mut edge, mut been) = (much, vec![first], vec![first]);
-        while left > 1e-4 && been.len() < POURS_OVER && !edge.is_empty() {
+        // Much may be let out at once, and nothing thins it before it moves next.
+        while left > 1e-4 && been.len() < POURS_OVER && self.smoke.on.len() < TILES_MAX + POURS_OVER && !edge.is_empty() {
             let next = (0..edge.len()).min_by(|a, b| far(edge[*a]).total_cmp(&far(edge[*b])).then(edge[*a].cmp(&edge[*b]))).expect("not empty");
             let i = edge.swap_remove(next);
             let room = (each - self.smoke.of_kind(k, i)).max(0.);

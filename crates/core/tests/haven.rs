@@ -9,7 +9,6 @@ fn step(w: &mut World, i: Input) { w.player.safe_until = f32::MAX; w.step(&i); w
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { step(w, Input::default()); } }
 fn put(w: &mut World, x: f32, y: f32) { let p = &mut w.player; (p.x, p.y, p.px, p.py, p.vx, p.vy) = (x, y, x, y, 0., 0.); }
 fn wakes(w: &mut World, kind: MobKind, x: f32, y: f32, mode: Mode) -> usize { let id = w.lab_beast(kind, x, y); let i = w.mobs.iter().position(|m| m.id == id).unwrap(); let m = &mut w.mobs[i]; (m.gone, m.timer) = (false, 6.); m.set(mode); i }
-fn fire(w: &World, room: usize) -> usize { w.floor.things.iter().position(|t| t.room == room && t.kind == ThingKind::Brazier && t.on).expect("it was chosen for that") }
 fn door(w: &World, room: usize) -> usize { w.floor.doors.iter().position(|d| d.room == room && d.kind == DoorKind::Door).unwrap() }
 /// Outside a door, so many tiles from it.
 fn outside(w: &World, d: usize, far: f32) -> (f32, f32) {
@@ -89,17 +88,19 @@ fn whatever_is_wrong_it_wavers_first() {
     for (what, spoil) in ways { for (mut w, r) in held(3) {
         w.events.clear();
         spoil(&mut w, r);
-        let (mut warned, mut over) = (None, None);
+        let (mut warned, mut over, mut said) = (None, None, false);
         for k in 0..60 * 8 {
             if what == "somebody is at the door" { for m in &mut w.mobs { (m.mode, m.timer) = (Mode::Chase, 6.); } }
             step(&mut w, Input::default());
             if w.haven.wavers() { warned.get_or_insert(k); }
+            // Smoke may have the last word, but not the first.
+            said |= w.notice.contains("for long");
             if !w.haven.holds { over = Some(k); break; }
             assert!(!w.mobs.iter().any(|m| m.kind == MobKind::Bonehand && w.in_haven(m.x, m.y)), "{what}: somebody came in while it held");
         }
         let (a, b) = (warned.unwrap_or_else(|| panic!("{what}: seed {} never wavered", w.seed)), over.unwrap_or_else(|| panic!("{what}: seed {} never ended, {:?}", w.seed, w.haven)));
         assert!(b - a > (FAILS * 60. * 0.8) as i32, "{what}: over {} steps after the warning", b - a);
-        assert!(w.events.iter().any(|e| e.kind == Ev::HavenWavers) && w.notice.contains("for long"), "{what}: {}", w.notice);
+        assert!(w.events.iter().any(|e| e.kind == Ev::HavenWavers) && said, "{what}: {}", w.notice);
     } }
 }
 
@@ -178,8 +179,7 @@ fn what_comes_in_the_end_comes_in() {
 #[test]
 fn a_ward_stone_answers_for_three_of_four() {
     let (mut w, r) = havens(1).remove(0);
-    let i = fire(&w, r);
-    w.floor.things[i].on = false;
+    for t in &mut w.floor.things { if t.room == r && is_hearth(t) { t.on = false; } }
     let d = door(&w, r);
     w.floor.doors[d].broken = true;
     wait(&mut w, 1.);
