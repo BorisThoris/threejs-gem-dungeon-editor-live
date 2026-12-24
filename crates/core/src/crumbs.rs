@@ -116,14 +116,16 @@ impl Lies {
         let mut first: Vec<_> = self.todo.drain(..).collect();
         first.sort_by(|a, b| self.at(*b).total_cmp(&self.at(*a)).then(a.cmp(b)));
         self.todo.extend(first);
+        // One corner of a cell is as far from the next as any other two.
+        let falls = [1f32, 1f32.hypot(1.)].map(|far| far / CELLS as f32 * self.steep);
         while let Some((x, y)) = self.todo.pop_front() {
             let h = self.at((x, y));
             for (a, b) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
                 if !open(x + a, y + b) { continue; }
                 for (c, d) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                     let to = (x + a + c, y + b + d);
-                    let far = ((to.0 - x) as f32).hypot((to.1 - y) as f32) / CELLS as f32;
-                    if far > 0. { self.put(to, h - far * self.steep); }
+                    let far = (to.0 - x).abs() + (to.1 - y).abs();
+                    if far > 0 { self.put(to, h - falls[far as usize - 1]); }
                 }
             }
         }
@@ -141,7 +143,7 @@ impl Crumbs {
         let open = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w * CELLS && y < f.h * CELLS && !clear[id(x / CELLS, y / CELLS)];
         let steep = rests(Stuff::Gravel).expect("it lies in heaps") * DRAWN;
         let (mut lies, mut keep) = (Lies::new(f.w, f.h, steep), Lies::new(f.w, f.h, 1.));
-        let (mut shed, mut yard) = (std::collections::BTreeMap::new(), crate::bond::Yard::new(f));
+        let (mut shed, mut yard) = (std::collections::BTreeMap::new(), crate::bond::Yard::whole(f));
         let mut of = vec![(Stuff::Gravel, NONE); f.tiles.len()];
 
         for y in 0..f.h { for x in 0..f.w {

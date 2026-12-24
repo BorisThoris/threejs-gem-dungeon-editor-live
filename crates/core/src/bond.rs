@@ -11,6 +11,8 @@ use crate::building::SIDES;
 use crate::map::{Biome, Floor, Tile};
 use crate::tuning::bond::*;
 use gem_matter::Stuff;
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 /// Grains in a tile, and in what is one stone deep.
 pub const TILE: i32 = 24;
@@ -96,7 +98,19 @@ pub fn plots(f: &Floor) -> Vec<Plot> {
 #[derive(Clone, Copy)]
 struct Bed { lift: i32, nth: i32, of: i32, from: i32, tall: i32, odd: bool }
 /// Whoever built one kind of wall on one floor.
-struct Mason<'a> { plots: &'a [Plot], wide: i32, seed: u32, n: u8, way: &'static Way, beds: Vec<Bed> }
+struct Mason<'a> { plots: &'a [Plot], wide: i32, seed: u32, n: u8, way: &'static Way, beds: Vec<Bed>, /// `lies` of every half tile each way, if whoever asks wants most of them.
+    known: Vec<Lies>, had: RefCell<Had> }
+/// What has been worked out of the rows of a floor, by which way, row and course: from where to where, and what there is.
+#[derive(Default)]
+struct Had { /// How far each row goes that anybody will ask about: it is worked out all along at the first question.
+    rows: HashMap<(usize, i32), (i32, i32)>, ends: HashMap<(usize, i32, usize), Known<(i32, i32)>>, joints: HashMap<(usize, i32, usize), Known<i32>> }
+type Known<T> = (i32, i32, Vec<T>);
+/// Which way courses run in a quarter of a tile.
+#[derive(Clone, Copy, PartialEq)]
+enum Lies { /// No wall of ours.
+    Not, Along(u8), /// Round a corner, by turns.
+    Turns, /// There is a way through beside it, and it goes by the height.
+    Asks }
 /// Stones laid one after the other: along x if `a` is 0, and how many stones' depth from the edge of the map.
 #[derive(Clone, Copy)]
 struct Line { a: usize, row: i32, seed: u32 }
@@ -111,7 +125,7 @@ impl Mason<'_> {
             let mut from = lift * TILE;
             for (nth, tall) in s.iter().enumerate() { beds.push(Bed { lift, nth: nth as i32, of: s.len() as i32, from, tall: *tall, odd }); from += tall; odd = !odd; }
         }
-        Mason { plots, wide, seed: seed ^ way.seed, n, way, beds }
+        Mason { plots, wide, seed: seed ^ way.seed, n, way, beds, known: vec![], had: Default::default() }
     }
     fn plot(&self, x: i32, y: i32) -> Plot { if x < 0 || y < 0 || x >= self.wide { return Plot::default(); } self.plots.get((y * self.wide + x) as usize).copied().unwrap_or_default() }
     /// What is there at the height of a course.
@@ -119,8 +133,25 @@ impl Mason<'_> {
         let p = self.plot(x, y);
         if p.is == Is::Under { if b.from + b.tall > p.lo as i32 { Is::Wall } else { Is::Room } } else { p.is }
     }
+    /// Asks everywhere once.
+    fn knows(mut self) -> Self {
+        let high = self.plots.len() as i32 / self.wide;
+        self.known = (0..high * 2).flat_map(|qy| (0..self.wide * 2).map(move |qx| (qx, qy))).map(|(qx, qy)| self.lies(qx, qy)).collect();
+        self
+    }
+    /// How courses run there, as far as that is the same for all of them.
+    fn lies(&self, qx: i32, qy: i32) -> Lies {
+        let (x, y) = (qx >> 1, qy >> 1);
+        if self.plot(x, y).way != self.n || !matches!(self.plot(x, y).is, Is::Wall | Is::Under) { return Lies::Not; }
+        if [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| self.plot(x + d.0, y + d.1).is == Is::Under) { return Lies::Asks; }
+        match [false, true].map(|odd| self.runs(qx, qy, &Bed { lift: 0, nth: 0, of: 1, from: 0, tall: 1, odd })) { [Some(a), Some(b)] if a == b => Lies::Along(a as u8), _ => Lies::Turns }
+    }
     /// Which way a course runs in a quarter of a tile: along the face there is, and round a corner by turns. None: no wall of ours.
     fn runs(&self, qx: i32, qy: i32, b: &Bed) -> Option<usize> {
+        if !self.known.is_empty() {
+            if qx < 0 || qy < 0 || qx >= self.wide * 2 { return None; }
+            match self.known.get((qy * self.wide * 2 + qx) as usize) { None | Some(Lies::Not) => return None, Some(Lies::Along(a)) => return Some(*a as usize), Some(Lies::Turns) => return Some(b.odd as usize), Some(Lies::Asks) => {} }
+        }
         let (x, y) = (qx >> 1, qy >> 1);
         if self.plot(x, y).way != self.n || self.is(x, y, b) != Is::Wall { return None; }
         let room = |d: (i32, i32)| self.is(x + d.0, y + d.1, b) == Is::Room;
@@ -129,6 +160,7 @@ impl Mason<'_> {
         if !ew && !ns { (ew, ns) = (room((-dx, 0)), room((0, -dy))); }
         Some(if ew == ns { b.odd as usize } else { ew as usize })
     }
+    #[inline]
     fn on(&self, l: Line, p: i32, b: &Bed) -> bool { self.runs(if l.a == 0 { p } else { l.row }, if l.a == 0 { l.row } else { p }, b) == Some(l.a) }
     /// The tile that so many stones' depths along a line is in.
     fn tile(l: Line, p: i32) -> (i32, i32) { if l.a == 0 { (p >> 1, l.row >> 1) } else { (l.row >> 1, p >> 1) } }
@@ -155,6 +187,20 @@ impl Mason<'_> {
     /// What is settled before a course is laid: where it ends, its corner stones, lintels, and what is two courses high. No joint
     /// comes between the two ends of any.
     fn settled(&self, l: Line, c: usize, from: i32, to: i32) -> Vec<(i32, i32)> {
+        if self.known.is_empty() { return self.settles(l, c, from, to); }
+        let key = (l.a, l.row, c);
+        if self.had.borrow().ends.get(&key).is_none_or(|h| h.0 > from || h.1 < to) {
+            let (from, to) = self.all_along(l, from, to, NEAR * self.beds[c].of);
+            let own = (from, to, self.settles(l, c, from, to));
+            self.had.borrow_mut().ends.insert(key, own);
+        }
+        self.had.borrow().ends[&key].2.iter().copied().filter(|e| e.1 >= from - FAR && e.0 <= to + FAR).collect()
+    }
+    fn all_along(&self, l: Line, from: i32, to: i32, more: i32) -> (i32, i32) {
+        let row = self.had.borrow().rows.get(&(l.a, l.row)).copied().unwrap_or((from, to));
+        (from.min(row.0 - more), to.max(row.1 + more))
+    }
+    fn settles(&self, l: Line, c: usize, from: i32, to: i32) -> Vec<(i32, i32)> {
         let b = &self.beds[c];
         let mut all: Vec<(i32, i32)> = self.jumpers(l, c, from - FAR, to + FAR).map(|j| (j.0, j.1)).collect();
         let (first, last) = ((from - FAR).div_euclid(DEEP), (to + FAR).div_euclid(DEEP));
@@ -173,9 +219,10 @@ impl Mason<'_> {
                 }
             }
             // The first course over a door.
+            if !is { continue; }
             let t = Self::tile(l, p);
             let q = self.plot(t.0, t.1);
-            if is && q.is == Is::Under && c > 0 && self.is(t.0, t.1, &self.beds[c - 1]) != Is::Wall {
+            if q.is == Is::Under && c > 0 && self.is(t.0, t.1, &self.beds[c - 1]) != Is::Wall {
                 let over = |p: i32| { let t = Self::tile(l, p); self.plot(t.0, t.1).is == Is::Under };
                 let (mut a, mut z) = (p, p);
                 while over(a - 1) && p - a < 6 { a -= 1; }
@@ -191,6 +238,19 @@ impl Mason<'_> {
     }
     /// Where the stones of a course end, one after the other, at least from `from` to `to`.
     fn joints(&self, l: Line, c: usize, from: i32, to: i32) -> Vec<i32> {
+        if self.known.is_empty() { return self.joins(l, c, from, to); }
+        let key = (l.a, l.row, c);
+        if self.had.borrow().joints.get(&key).is_none_or(|h| h.0 > from || h.1 < to) {
+            // Whoever lays the courses over it asks further along, one after the other.
+            let (from, to) = self.all_along(l, from, to, NEAR * (self.beds[c].of - 1 - self.beds[c].nth));
+            let own = (from, to, self.joins(l, c, from, to));
+            self.had.borrow_mut().joints.insert(key, own);
+        }
+        let had = self.had.borrow();
+        let all = &had.joints[&key].2;
+        all[all.partition_point(|x| *x < from - PAST)..all.partition_point(|x| *x <= to + PAST)].to_vec()
+    }
+    fn joins(&self, l: Line, c: usize, from: i32, to: i32) -> Vec<i32> {
         let (w, b) = (self.way, self.beds[c]);
         let pitch = match b.tall * w.long { ..120 => 12, ..200 => 16, ..290 => 24, _ => 32 };
         let set = self.settled(l, c, from, to);
@@ -202,13 +262,14 @@ impl Mason<'_> {
             if b.nth > 0 { near = self.joints(l, c - 1, from - NEAR, to + NEAR); } else if c > 0 { ends(&mut near, c - 1); }
             if b.nth + 1 < b.of { ends(&mut near, c + 1); } else if b.nth > 0 && c + 1 < self.beds.len() { near.extend(self.joints(l, c + 1, from - NEAR, to + NEAR)); }
         }
+        near.sort_unstable();
         let half = pitch * w.stray / 200;
         let mut plain: Vec<i32> = vec![];
         for k in (from - PAST).div_euclid(pitch)..=(to + PAST).div_euclid(pitch) {
             let mut best = (-1, 0);
             for t in 0..9 {
                 let x = k * pitch + if bonded { b.odd as i32 * pitch / 2 } else { pitch / 2 } + within(hash(k, b.lift, t, l.seed ^ (b.nth as u32 + 1) << 8), 2 * half + 1) - half;
-                let far = near.iter().map(|n| (n - x).abs()).min().unwrap_or(99).min(w.lap);
+                let far = { let k = near.partition_point(|n| *n < x); near[k.max(1) - 1..].iter().take(2).map(|n| (n - x).abs()).min().unwrap_or(99).min(w.lap) };
                 if far > best.0 { best = (far, x); }
                 if far == w.lap { break; }
             }
@@ -250,6 +311,25 @@ impl Mason<'_> {
     }
 }
 
+/// The builder of each kind of wall there is on a floor. None: nobody has said yet what stands where.
+fn mason(f: &Floor, way: u8) -> Mason<'_> { Mason::of(&f.walls.plots, f.w, f.seed ^ f.depth.wrapping_mul(0xc2b2_ae35), way) }
+/// Which rows of which courses have stones in a tile, and from where to where each goes there.
+fn rows(m: &Mason, x: i32, y: i32, mut to: impl FnMut(usize, Line, i32, i32)) {
+    let p = m.plot(x, y);
+    let (lo, hi) = (p.lo as i32, p.hi as i32);
+    // What lies over the edge into it from a higher or a lower neighbour is there too.
+    let (lo, hi) = SIDES.iter().flat_map(|s| [1, 2, 3].map(|k| m.plot(x + k * s.0, y + k * s.1))).filter(|q| matches!(q.is, Is::Wall | Is::Under) && q.way == p.way).fold((lo, hi), |a, q| (if p.is == Is::Under { a.0 } else { a.0.min(q.lo as i32) }, a.1.max(q.hi as i32)));
+    for (c, b) in m.beds.iter().enumerate() {
+        if b.from >= hi || b.from + b.tall <= lo { continue; }
+        for a in 0..2 { for r in 0..2 {
+            let (row, at) = if a == 0 { (y * 2 + r, x) } else { (x * 2 + r, y) };
+            let l = Line { a, row, seed: hash(a as i32, row, 7, m.seed) };
+            let (one, two) = (m.on(l, at * 2, b), m.on(l, at * 2 + 1, b));
+            if one || two { to(c, l, at * TILE + if one { 0 } else { DEEP }, at * TILE + if two { TILE } else { DEEP }); }
+        } }
+    }
+}
+fn in_order(out: &mut Vec<Stone>) { out.sort_by_key(|s| (s.key, s.y, s.x)); out.dedup(); }
 /// Every stone that reaches into a tile, the lowest first, whosever it is.
 pub fn stones(f: &Floor, x: i32, y: i32) -> Vec<Stone> {
     let plots = &f.walls.plots;
@@ -257,23 +337,42 @@ pub fn stones(f: &Floor, x: i32, y: i32) -> Vec<Stone> {
     if plots.len() != f.tiles.len() || x < 0 || y < 0 || x >= f.w || y >= f.h { return out; }
     let p = plots[(y * f.w + x) as usize];
     if !matches!(p.is, Is::Wall | Is::Under) { return out; }
-    let m = Mason::of(plots, f.w, f.seed ^ f.depth.wrapping_mul(0xc2b2_ae35), p.way);
-    let (lo, hi) = (p.lo as i32, p.hi as i32);
-    // What lies over the edge into it from a higher or a lower neighbour is there too.
-    let (lo, hi) = SIDES.iter().flat_map(|s| [1, 2, 3].map(|k| m.plot(x + k * s.0, y + k * s.1))).filter(|q| matches!(q.is, Is::Wall | Is::Under) && q.way == p.way).fold((lo, hi), |a, q| (if p.is == Is::Under { a.0 } else { a.0.min(q.lo as i32) }, a.1.max(q.hi as i32)));
-    for c in 0..m.beds.len() {
-        let b = m.beds[c];
-        if b.from >= hi || b.from + b.tall <= lo { continue; }
-        for a in 0..2 { for r in 0..2 {
-            let (row, at) = if a == 0 { (y * 2 + r, x) } else { (x * 2 + r, y) };
-            let l = Line { a, row, seed: hash(a as i32, row, 7, m.seed) };
-            let (one, two) = (m.on(l, at * 2, &b), m.on(l, at * 2 + 1, &b));
-            if one || two { m.course(l, c, at * TILE + if one { 0 } else { DEEP }, at * TILE + if two { TILE } else { DEEP }, &mut out); }
-        } }
-    }
-    out.sort_by_key(|s| (s.key, s.y, s.x));
-    out.dedup();
+    let m = mason(f, p.way);
+    rows(&m, x, y, |c, l, from, to| m.course(l, c, from, to, &mut out));
+    in_order(&mut out);
     out
+}
+/// `stones` of every tile that has any. A row is laid once for all the tiles it goes through, and not once for each.
+fn whole(f: &Floor) -> HashMap<(i32, i32), Vec<Stone>> {
+    let plots = &f.walls.plots;
+    if plots.len() != f.tiles.len() { return HashMap::new(); }
+    let mut laid = vec![vec![]; plots.len()];
+    for way in 0..WAYS.len() as u8 {
+        if !plots.iter().any(|p| p.way == way && matches!(p.is, Is::Wall | Is::Under)) { continue; }
+        let m = mason(f, way).knows();
+        // By course and row, where it goes in one tile after the other.
+        let mut all = std::collections::BTreeMap::<(usize, usize, i32), (Line, Vec<(i32, i32)>)>::new();
+        for (i, p) in plots.iter().enumerate().filter(|(_, p)| p.way == way && matches!(p.is, Is::Wall | Is::Under)) {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            rows(&m, x, y, |c, l, from, to| all.entry((c, l.a, l.row)).or_insert((l, vec![])).1.push((from, to)));
+        }
+        for ((_, a, row), (_, parts)) in &all {
+            let (from, to) = (parts[0].0, parts[parts.len() - 1].1);
+            m.had.borrow_mut().rows.entry((*a, *row)).and_modify(|r| *r = (r.0.min(from), r.1.max(to))).or_insert((from, to));
+        }
+        for ((c, ..), (l, parts)) in all {
+            // They come one after the other, and so do the tiles.
+            let mut row = vec![];
+            m.course(l, c, parts[0].0, parts[parts.len() - 1].1, &mut row);
+            for (from, to) in parts {
+                let at = from.div_euclid(TILE);
+                let tile = if l.a == 0 { (at, l.row >> 1) } else { (l.row >> 1, at) };
+                let first = row.partition_point(|s| s.to[l.a] <= from);
+                laid[(tile.1 * f.w + tile.0) as usize].extend(row[first..].iter().take_while(|s| s.from[l.a] < to));
+            }
+        }
+    }
+    laid.into_iter().enumerate().filter(|l| !l.1.is_empty()).map(|(i, mut own)| { in_order(&mut own); ((i as i32 % f.w, i as i32 / f.w), own) }).collect()
 }
 
 /// Which way a side looks: 0 along east and west, 1 along south and north, 2 up and down; and whether to more, or to less.
@@ -286,9 +385,11 @@ pub struct Meet { pub side: u8, pub to: Option<(i32, i32, u16)>, pub from: [i32;
 impl Meet { pub fn area(&self) -> i32 { let k = axis(self.side as usize).0; (0..3).filter(|i| *i != k).map(|i| self.upto[i] - self.from[i]).product() } }
 
 /// The stones of a floor for whoever asks about many tiles at once: each is laid out once.
-pub struct Yard<'a> { pub f: &'a Floor, laid: std::collections::HashMap<(i32, i32), Vec<Stone>> }
+pub struct Yard<'a> { pub f: &'a Floor, laid: HashMap<(i32, i32), Vec<Stone>> }
 impl<'a> Yard<'a> {
     pub fn new(f: &'a Floor) -> Yard<'a> { Yard { f, laid: Default::default() } }
+    /// The same with every wall of the floor laid at once, each row from end to end: for whoever asks about most of them.
+    pub fn whole(f: &'a Floor) -> Yard<'a> { Yard { f, laid: whole(f) } }
     /// Every stone that reaches into a tile.
     pub fn reach(&mut self, x: i32, y: i32) -> &[Stone] { let f = self.f; self.laid.entry((x, y)).or_insert_with(|| stones(f, x, y)) }
     /// All that a stone meets, side by side: together as large as its six sides.

@@ -127,6 +127,24 @@ fn every_place_has_an_answer() {
     assert!(all.pieces.iter().any(|p| p.to[2] <= f.ground[i]) && all.pieces.iter().any(|p| p.from[2] >= f.ceil[i]));
 }
 
+/// Whoever wants them all at once has them laid row by row, and they are the same ones in the same order.
+#[test]
+fn a_floor_laid_at_once_has_the_stones_of_every_tile() {
+    let (mut one, mut all) = (std::time::Duration::ZERO, std::time::Duration::MAX);
+    for s in 0..12 { for depth in 1..=6 {
+        let w = World::lab_on(map::Floor::generate(seed(s), depth, map::Options::default()));
+        let f = &w.floor;
+        let clock = std::time::Instant::now();
+        let laid: Vec<Vec<bond::Stone>> = (0..f.tiles.len()).map(|i| bond::stones(f, i as i32 % f.w, i as i32 / f.w)).collect();
+        one += clock.elapsed();
+        let clock = std::time::Instant::now();
+        let mut yard = bond::Yard::whole(f);
+        all = all.min(clock.elapsed());
+        for (i, own) in laid.iter().enumerate() { assert_eq!(yard.reach(i as i32 % f.w, i as i32 / f.w), &own[..], "seed {s} depth {depth} tile {i}"); }
+    } }
+    println!("{:?} a floor tile by tile, {all:?} at once at best", one / 72);
+}
+
 /// Stones fill the whole wall and none lies in another, whichever tile one asks; no upright joint goes on through the course above
 /// but now and then; and it is so quick that a floor can be laid while it is made.
 #[test]

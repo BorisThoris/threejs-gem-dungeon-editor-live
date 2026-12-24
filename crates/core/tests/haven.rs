@@ -90,17 +90,19 @@ fn whatever_is_wrong_it_wavers_first() {
     for (what, spoil) in ways { for (mut w, r) in held(3) {
         w.events.clear();
         spoil(&mut w, r);
-        let (mut warned, mut over) = (None, None);
+        let (mut warned, mut over, mut said) = (None, None, false);
         for k in 0..60 * 8 {
             if what == "somebody is at the door" { for m in &mut w.mobs { (m.mode, m.timer) = (Mode::Chase, 6.); } }
             step(&mut w, Input::default());
             if w.haven.wavers() { warned.get_or_insert(k); }
+            // Smoke may have the last word, but not the first.
+            said |= w.notice.contains("for long");
             if !w.haven.holds { over = Some(k); break; }
             assert!(!w.mobs.iter().any(|m| m.kind == MobKind::Bonehand && w.in_haven(m.x, m.y)), "{what}: somebody came in while it held");
         }
         let (a, b) = (warned.unwrap_or_else(|| panic!("{what}: seed {} never wavered", w.seed)), over.unwrap_or_else(|| panic!("{what}: seed {} never ended, {:?}", w.seed, w.haven)));
         assert!(b - a > (FAILS * 60. * 0.8) as i32, "{what}: over {} steps after the warning", b - a);
-        assert!(w.events.iter().any(|e| e.kind == Ev::HavenWavers) && w.notice.contains("for long"), "{what}: {}", w.notice);
+        assert!(w.events.iter().any(|e| e.kind == Ev::HavenWavers) && said, "{what}: {}", w.notice);
     } }
 }
 
