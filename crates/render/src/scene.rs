@@ -611,8 +611,7 @@ impl Scene {
             let far = (t.x - eye[0]).hypot(t.y - eye[1]);
             if far > 26. { continue; }
             let at = [t.x, t.y, foot(t, s.level)];
-            let (f, turn) = stance(t).map_or((Figure::Font, yaw(0.)), |(f, face)| (f, yaw(face)));
-            let bed = light::bed(f);
+            let (bed, turn) = (fuel.on.map_or(&[][..], light::bed), yaw(t.face));
             // What has been struck out of the bed burns no more.
             if let Some(p) = s.world.and_then(|w| w.prop(t.id)).filter(|_| !bed.is_empty()) { fuel.much *= bed.iter().filter(|b| p.body.skin.get(b.0).is_some_and(|s| s.held)).count() as f32 / bed.len() as f32; }
             let mid = bed.iter().fold(V::default(), |a, b| a + b.1) * (1. / bed.len().max(1) as f32);
@@ -626,7 +625,7 @@ impl Scene {
     }
     /// The same for one whose flame is behind glass, or drawn by something else: how bright it is now, and where its middle is.
     fn unseen(&mut self, s: &Shot, key: u64, at: V3, wide: f32, restless: f32) -> (f32, (f32, f32)) {
-        self.flames.burn(&Source { key, fuel: burning::Fuel { of: gem_matter::Stuff::Oil, much: 1., wide }, air: 1., at, bed: &[], draught: (0., 0.), restless, fine: 0.25 }, s.flames());
+        self.flames.burn(&Source { key, fuel: burning::Fuel { of: gem_matter::Stuff::Oil, much: 1., wide, on: None }, air: 1., at, bed: &[], draught: (0., 0.), restless, fine: 0.25 }, s.flames());
         self.flames.light(key).unwrap_or((1., (0., 0.)))
     }
 

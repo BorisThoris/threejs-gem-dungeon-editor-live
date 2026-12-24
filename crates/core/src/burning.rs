@@ -6,20 +6,21 @@ use crate::map::{Thing, ThingKind, is_hearth, is_kept_fire};
 use crate::state::*;
 use gem_matter::{Figure, Stuff, light};
 
-/// A fire that stands somewhere: what burns, how much of its bed is alight, 0 to 1, and how far from its middle that goes.
+/// A fire that stands somewhere: what burns, how much of its bed is alight, 0 to 1, how far from its middle that goes, and whose
+/// embers it stands on, if they are anybody's.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Fuel { pub of: Stuff, pub much: f32, pub wide: f32 }
+pub struct Fuel { pub of: Stuff, pub much: f32, pub wide: f32, pub on: Option<Figure> }
 /// What burns in a thing as it stands. None where nothing has a flame. One nobody has seen to burns low.
 pub fn fuel(t: &Thing) -> Option<Fuel> {
     let low = |k: f32| if is_kept_fire(t) { 1. } else { k };
-    let f = |of, much, wide| Some(Fuel { of, much, wide });
+    let f = |of, much, wide, on| Some(Fuel { of, much, wide, on });
     match t.kind {
         _ if t.gone => None,
         // A rag steeped in fat, on a stick.
-        ThingKind::Torch => f(Stuff::Tallow, 1., 0.1),
-        ThingKind::Brazier if t.on => f(Stuff::Wood, low(0.21), 0.24),
+        ThingKind::Torch => f(Stuff::Tallow, 1., 0.1, Some(Figure::Torch)),
+        ThingKind::Brazier if t.on => f(Stuff::Wood, low(0.21), 0.24, Some(Figure::Brazier)),
         // Round the foot of it.
-        ThingKind::Font if is_hearth(t) => f(Stuff::Wood, 0.08, 0.36),
+        ThingKind::Font if is_hearth(t) => f(Stuff::Wood, 0.08, 0.36, None),
         _ => None,
     }
 }
@@ -77,7 +78,6 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::props::stance;
 
     /// What it was when it stood in a table: no place may be darker for being lit by what burns there.
     #[test]
@@ -98,7 +98,7 @@ mod tests {
     #[test]
     fn whatever_has_a_flame_has_a_stuff_that_burns() {
         let mut t = World::lab(5).floor.things[0].clone();
-        for k in [ThingKind::Torch, ThingKind::Brazier] { (t.kind, t.on, t.gone) = (k, true, false); let f = fuel(&t).unwrap(); assert!(light::flame(f.of).is_some() && stance(&t).is_none_or(|s| !light::bed(s.0).is_empty()), "{k:?}"); }
+        for k in [ThingKind::Torch, ThingKind::Brazier] { (t.kind, t.on, t.gone) = (k, true, false); let f = fuel(&t).unwrap(); assert!(light::flame(f.of).is_some() && !light::bed(f.on.unwrap()).is_empty(), "{k:?}"); }
         (t.kind, t.on) = (ThingKind::Brazier, false);
         assert_eq!(fuel(&t), None);
     }

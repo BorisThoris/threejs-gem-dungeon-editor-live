@@ -132,7 +132,7 @@ mod tests {
     use super::*;
     use gem_matter::Stuff;
 
-    fn torch() -> Source<'static> { Source { key: 5, fuel: Fuel { of: Stuff::Tallow, much: 1., wide: 0.1 }, air: 1., at: [3., 3., 1.5], bed: &[], draught: (0., 0.), restless: 1., fine: 1. } }
+    fn torch() -> Source<'static> { Source { key: 5, fuel: Fuel { of: Stuff::Tallow, much: 1., wide: 0.1, on: None }, air: 1., at: [3., 3., 1.5], bed: &[], draught: (0., 0.), restless: 1., fine: 1. } }
     /// Height that nine in ten of its grains are below, how many there are, and how far its light goes from the lowest to the highest.
     fn see(s: &Source) -> (f32, usize, f32) {
         let mut f = Flames::default();
@@ -151,7 +151,7 @@ mod tests {
         let (tall, n, wavers) = see(&torch());
         println!("a torch: {tall} high, {n} grains, wavers {wavers}");
         assert!((0.25..0.6).contains(&tall) && (50..150).contains(&n) && (0.08..0.45).contains(&wavers));
-        let pan = |much| Source { fuel: Fuel { of: Stuff::Wood, much, wide: 0.24 }, ..torch() };
+        let pan = |much| Source { fuel: Fuel { of: Stuff::Wood, much, wide: 0.24, on: None }, ..torch() };
         let (low, high) = (see(&pan(0.21)), see(&pan(1.)));
         println!("a brazier: {low:?}, and seen to {high:?}");
         assert!(high.0 > low.0 * 1.4 && low.0 > tall * 0.8 && high.1 <= 300);
