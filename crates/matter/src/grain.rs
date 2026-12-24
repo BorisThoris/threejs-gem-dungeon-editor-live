@@ -90,7 +90,7 @@ pub async fn blueprint(f: Figure) -> Blueprint {
     figure(&mut m, f, act, t);
     m.seal();
     let k = scale(f);
-    let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmShove);
+    let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmShove | Figure::ArmShield);
     // Whoever is talked to is looked in the face: as fine as the marks painted on it.
     let faced = matches!(f, Figure::Smith | Figure::Lamplighter | Figure::Watcher);
     let grain = if near_eye { GRAIN * 0.3 } else if faced { GRAIN * 0.6 } else { GRAIN * crate::green::coarse(f) };
