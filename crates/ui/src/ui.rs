@@ -37,6 +37,8 @@ pub struct Ui {
     pub(crate) forge: crate::forge::Forge, pub(crate) power: crate::power::Foresight,
     /// Which binding is waiting for a key; and a line about the last one bound.
     pub(crate) listen: Option<usize>, pub(crate) swapped: String,
+    /// Where the run that is kept stands, for whoever thinks of going on with it.
+    pub kept: String,
     /// The records as they stood while this run was being played, to tell what it changed.
     pub(crate) before: Records,
     /// The first press of a button that asks twice.
@@ -60,7 +62,7 @@ impl Ui {
             knowhow: Default::default(), codex: Default::default(),
             chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(),
             forge: Default::default(), power: Default::default(),
-            listen: None, swapped: String::new(), before: Records::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., wait: false, #[cfg(test)] log: Default::default(),
+            listen: None, swapped: String::new(), kept: String::new(), before: Records::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., wait: false, #[cfg(test)] log: Default::default(),
         }
     }
     /// The interface's texture: width, height, RGBA. Texel (0,0) is solid white. Sample with nearest; alpha is straight.
@@ -73,6 +75,8 @@ impl Ui {
         if self.toasts.len() > 3 { self.toasts.remove(0); }
         self.toasts.push((text.to_string(), 0.));
     }
+    /// Whether something with this in it is being said, for tests.
+    pub fn says(&self, part: &str) -> bool { self.toasts.iter().any(|t| t.0.contains(part)) }
     /// The options screen is waiting for a key: send the next one as `Press::raw_key`, and Escape as `back` to give up.
     pub fn listening(&self) -> bool { self.listen.is_some() }
 

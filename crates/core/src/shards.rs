@@ -37,13 +37,16 @@ pub struct Shard {
     hard: f32, pub of: Stuff, /// It is a thing that lies about to be taken: its place in `floor.things`. See `lying`.
     pub goods: Option<usize>,
 }
+crate::pack::pack!(Shard { mass, base, turn, ease, hull, lo, hi, cuts, reach, hinge, rooted, still, worn, leant, struck, yours, kin, due, hard, of, goods });
 /// A tree with the last of its trunk under it: it turns about that, slowly at first.
 #[derive(Clone, Copy)]
 struct Hinge { at: V, axis: V, far: f32, lean: f32, v: f32, /// Seconds until its foot is ground away. Till then only as much of its weight tips it as that has let go of.
     foot: f32 }
+crate::pack::pack!(Hinge { at, axis, far, lean, v, foot });
 /// So many boxes one behind the other are near enough to the shape of anything here: a pillar has a foot, a shaft and a head.
 #[derive(Clone, Copy)]
 pub(crate) struct Slices { along: usize, of: [(V, V); SLICES] }
+crate::pack::pack!(Slices { along, of });
 const SLICES: usize = 5;
 fn part(v: V, k: usize) -> f32 { [v.0, v.1, v.2][k] }
 /// Something for a piece to knock into, its foot on the ground `g` high.
@@ -127,6 +130,16 @@ impl Shard {
     }
     /// Whatever happens to it, it stays whole and is there.
     fn keeps(&self) -> bool { self.goods.is_some() }
+    /// Where it is on its way down: going over, about to break, or one of several that broke off together.
+    pub fn stage(&self) -> [bool; 3] { [self.hinge.is_some(), self.due.is_some(), self.kin != 0] }
+    /// Whether a save may say this of what `l` is.
+    pub(crate) fn sane(&self, l: &Lost) -> bool {
+        let small = |v: &V| v.0.abs().max(v.1.abs()).max(v.2.abs()) < 100.;
+        let R(a, b, c) = self.turn;
+        self.mass > 0. && self.base.len() == l.parts.len() && self.cuts.along < 3 && !self.hull.is_empty() && self.hull.len() <= WAYS && self.hull.iter().all(small)
+            && [a, b, c].iter().all(|v| (v.len() - 1.).abs() < 0.1) && self.hinge.as_ref().is_none_or(|h| small(&(h.at - l.at)) && (h.axis.len() - 1.).abs() < 0.1 && h.far < 100. && h.v.abs() < 1e4 && h.lean.abs() < 100.) && self.due.is_none_or(|d| small(&(d - l.at)))
+            && self.reach < 100. && l.at.2.abs() < 1e4 && l.v.len() < 1e4 && l.spin.len() < 1e4
+    }
     /// What a push of `j` at its edge does to how it turns.
     /// It hangs by nothing any more, so all of it is where it is.
     pub(crate) fn hinge_free(&self) -> bool { self.hinge.is_none() }

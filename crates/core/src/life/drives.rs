@@ -14,3 +14,4 @@ pub enum Aim { #[default] Wander, Rest, Eat, Hunt, Flee, /// Out of sight, and s
     Guard, /// To carry something home.
     Gather }
 impl Aim { pub const ALL: [Aim; 13] = { use Aim::*; [Wander, Rest, Eat, Hunt, Flee, Hide, Look, Follow, Home, Ease, Help, Guard, Gather] }; }
+crate::pack::pack_all!(Aim);

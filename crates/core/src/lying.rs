@@ -20,6 +20,11 @@ use std::sync::OnceLock;
 /// ground. `perched`: on something that may go from under it.
 #[derive(Clone, Copy, Debug)]
 pub struct Lies { pub thing: usize, pub turn: R, pub h: f32, pub perched: bool }
+crate::pack::pack!(Lies { thing, turn, h, perched });
+impl Lies {
+    /// Whether a save may say this where there are so many things.
+    pub(crate) fn sane(&self, things: usize) -> bool { let R(a, b, c) = self.turn; self.thing < things && self.h.abs() < 1e4 && [a, b, c].iter().all(|v| (v.len() - 1.).abs() < 0.1) }
+}
 
 /// What an item looks like. `tint` is the colour of each kind of flask on this run.
 pub fn look(n: usize, tint: &[u8]) -> Figure {
