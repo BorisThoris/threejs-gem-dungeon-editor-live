@@ -296,7 +296,9 @@ fn what_lies_on_a_roof_goes_down_by_what_holds_it() {
     let (mut w, v) = hall();
     w.lab_frame(v[0]);
     let bears = |w: &World| v.map(|i| w.roof_on(i));
-    let laid = |w: &mut World, tiles: f32| for y in 4..7 { for x in 5..8 { w.roof_laden((y * w.floor.w + x) as usize, gem_core::sum::units(tiles * 13824.)); } };
+    use gem_core::frame::Lies;
+    // Of two kinds, half each: neither takes the other's place.
+    let laid = |w: &mut World, tiles: f32| for y in 4..7 { for x in 5..8 { let i = (y * w.floor.w + x) as usize; let half = gem_core::sum::units(tiles * 6912.); w.roof_laden(i, Lies::Snow, half); w.roof_laden(i, Lies::Ground, half); } };
     let was = bears(&w);
     laid(&mut w, 0.25);
     wait(&mut w, 3.);

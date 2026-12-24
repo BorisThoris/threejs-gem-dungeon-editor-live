@@ -42,7 +42,7 @@ impl Store {
             #[cfg(target_arch = "wasm32")]
             Store::Browser(s) => s.set_item(&format!("gem-dungeon.{key}"), text).is_ok(),
             #[cfg(test)]
-            Store::Small(all, most) => { let fits = text.len() <= *most; if fits { all.borrow_mut().insert(key.into(), text.into()); } fits }
+            Store::Small(all, most) => { let fits = text.encode_utf16().count() <= *most; if fits { all.borrow_mut().insert(key.into(), text.into()); } fits }
         }
     }
 }

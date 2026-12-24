@@ -131,20 +131,24 @@ impl World {
     }
     /// One that has just come out of something, or out of a hand, `h` over the ground: it falls from there.
     pub(crate) fn goods_fall(&mut self, i: usize, h: f32, v: V) {
-        let Some((f, _, turn)) = self.goods_lie(i) else { return };
         let mut d = Rng::named(self.floor.seed ^ (i as u32).wrapping_mul(0x9e37_79b1), "goods");
         let a = d.between(0., std::f32::consts::TAU);
         let out = d.between(OUT.0, OUT.1);
+        self.goods_sent(i, h, v + V(a.cos() * out, a.sin() * out, 0.), V(d.between(-SPINS, SPINS), d.between(-SPINS, SPINS), d.between(-SPINS, SPINS)));
+    }
+    /// The same of one that is sent just there, turning just so.
+    pub(crate) fn goods_sent(&mut self, i: usize, h: f32, v: V, spin: V) {
+        let Some((f, _, turn)) = self.goods_lie(i) else { return };
         self.lying.retain(|l| l.thing != i);
         self.lying.push(Lies { thing: i, turn, h: h.max(side(f).h), perched: true });
-        self.goods_go(i, v + V(a.cos() * out, a.sin() * out, 0.), V(d.between(-SPINS, SPINS), d.between(-SPINS, SPINS), d.between(-SPINS, SPINS)));
+        self.goods_go(i, v, spin);
     }
     /// The loose ones that lie still within `r`, and how far off each is.
     fn goods_near(&self, x: f32, y: f32, r: f32) -> Vec<(usize, f32)> {
         self.floor.things.iter().filter(|t| !t.gone && (t.x - x).abs() < r && (t.y - y).abs() < r && figure(t, &[]).is_some()).map(|t| (t.id, (t.x - x).hypot(t.y - y))).filter(|(i, d)| *d < r && !self.goes(*i)).collect()
     }
     /// So much the less far for what is heavy.
-    fn goods_heft(&self, i: usize) -> f32 {
+    pub(crate) fn goods_heft(&self, i: usize) -> f32 {
         let Some(f) = figure(&self.floor.things[i], &self.lore.tint) else { return 1. };
         let w: f32 = plan(f).slots.iter().map(|s| s.stuff.weighs()).sum();
         (LIGHT / w.max(1.)).sqrt().clamp(HEFTS.0, HEFTS.1)
