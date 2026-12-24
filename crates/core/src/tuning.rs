@@ -3358,7 +3358,7 @@ pub mod tumble {
     /// The living. How fast a push is gone over: this share of what is left of it, a second.
     pub const SLIDES: f32 = 10.;
     /// And no faster than feet go backwards, tiles a second.
-    pub const BACKS: f32 = 6.;
+    pub const BACKS: f32 = 4.5;
     /// How fast a blow sends the bone it meets, as if it were all of them, tiles a second; and how much of its strength a cut costs
     /// somebody whom a shove costs all of it.
     pub const KNOCKS: f32 = 1.3;

@@ -150,6 +150,8 @@ fn twelve_of_them_go_down_at_once_and_it_costs_little() {
     };
     let (with, none) = (lying(true), lying(false));
     println!("{} bodies at rest: {:.1} us a step, and {:.1} without them", with.0, with.1, none.1);
+    // A twentieth of what they cost on their way down, however busy the machine is.
+    assert!(with.0 >= 8 && with.1 - none.1 < 50., "{} bodies that lie still cost {:.1} us a step", with.0, with.1 - none.1);
     println!("the same with the bodies at rest: {:.3} ms", run(true, true, false).1);
     println!("what came off them, without the bodies: {:.3} ms", run(true, false, true).1);
     println!("twelve standing: {:.3} ms a step, at worst {:.3}; {} going down: {:.3}, at worst {:.3}", up.1, up.2, down.0, down.1, down.2);
