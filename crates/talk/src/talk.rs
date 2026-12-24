@@ -26,7 +26,7 @@ const TIES: f32 = 0.25;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Said(pub BTreeMap<u32, u32>);
 /// As many as are kept: the oldest go first.
-pub const KEPT: usize = 400;
+pub const KEPT: usize = 300;
 impl Said {
     pub fn ran(&self, id: u32) -> Option<u32> { self.0.get(&id).copied() }
     pub fn text(&self) -> String {

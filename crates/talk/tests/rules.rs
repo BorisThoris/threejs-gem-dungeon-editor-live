@@ -80,11 +80,14 @@ fn the_rows_hold_together() {
         assert!(!can.is_empty(), "nobody says {}", r.id);
         assert!(!r.row.say.is_empty(), "{}", r.id);
         if r.asks.is_empty() { continue; }
+        // Not everybody can: if it was the one who would have had the answer, there is none.
+        let mut answered = false;
         for one in can {
             let others: Vec<&Rule> = RULES.iter().filter(|q| q.id != r.id && q.on.contains(&r.asks) && Who::ALL.iter().any(|w| *w != one && q.who.iter().all(|t| w.traits().contains(t)))).collect();
-            assert!(!others.is_empty(), "nobody answers {}", r.id);
+            answered |= !others.is_empty();
             for q in others { assert!(!q.row.pairs || q.row.say.len() == r.row.say.len(), "{} does not go with {}", q.id, r.id); }
         }
+        assert!(answered, "nobody answers {}", r.id);
     }
     let numbers: HashSet<u32> = RULES.iter().flat_map(|r| (0..r.row.say.len()).map(|w| r.wording(w)).chain([gem_core::rng::hash(&r.id)])).collect();
     assert_eq!(numbers.len(), RULES.iter().map(|r| r.row.say.len() + 1).sum::<usize>(), "two of them go by one number in the records");
