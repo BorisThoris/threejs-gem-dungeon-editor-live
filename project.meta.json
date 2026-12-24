@@ -1,7 +1,7 @@
 {
   "$schema": "./scripts/project.meta.schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-12-24T00:38:21.040Z",
+  "generatedAt": "2026-12-24T15:16:02.652Z",
   "generatedBy": "scripts/generate-project-meta.mjs",
   "identity": {
     "slug": "threejs-gem-dungeon-editor",
@@ -179,7 +179,7 @@
   "metrics": {
     "sourceFiles": 32,
     "testFiles": 8,
-    "sourceLines": 5914,
+    "sourceLines": 5916,
     "largestDirectories": [
       {
         "directory": "scripts",
@@ -206,10 +206,10 @@
   "analysisNotes": "A ground-up Rust rewrite as a Doom-style 2.5D pixel FPS: creatures and props posed from code and drawn pixel by pixel on the GPU, screens that pour into one another, generated floors, synthesised sound; native and WebAssembly from one codebase, deployed from main.",
   "git": {
     "branch": "ether-engine",
-    "head": "e02e85e9e",
-    "lastCommitDate": "2026-12-24T03:46:37+02:00",
-    "lastCommitSubject": "Drops that fall into standing water are not lost, and two tests know of cages and thin ground",
-    "commitCount": 1781,
+    "head": "204f7ae4a",
+    "lastCommitDate": "2026-12-24T16:57:04+02:00",
+    "lastCommitSubject": "The floors' sum of this version, and where ore lies",
+    "commitCount": 2770,
     "remote": "https://github.com/BorisThoris/threejs-gem-dungeon-editor-live.git"
   },
   "readme": {

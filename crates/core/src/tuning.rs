@@ -2774,6 +2774,36 @@ pub mod odd {
     pub const LAST: usize = 3;
 }
 
+/// Who sings out of doors: see `song`. Hours of the day, seconds, tiles.
+pub mod song {
+    /// When the first and the last begin, when the first and the last go to roost, and between which hours the morning's zeal goes.
+    pub const DAWN: (f32, f32) = (4.6, 6.2);
+    pub const DUSK: (f32, f32) = (18.5, 20.4);
+    pub const LULL: (f32, f32) = (7.5, 10.);
+    /// How much of the morning's zeal there is in the evening, and at noon.
+    pub const EVENING: f32 = 0.75;
+    pub const NOON: f32 = 0.35;
+    /// Degrees at which the last one is silent and the first is quite at ease; and how fast it blows when it is no longer worth it.
+    pub const COLD: (f32, f32) = (2., 8.);
+    pub const GALE: (f32, f32) = (3.5, 7.);
+    /// The share of trees with a bird in them, and with an owl.
+    pub const BIRDS: f32 = 0.35;
+    pub const OWLS: f32 = 0.03;
+    /// How far off one is heard at all.
+    pub const FAR: f32 = 30.;
+    /// Seconds between two times that one may sing.
+    pub const EVERY: (f32, f32) = (6., 17.);
+    /// Whoever moves this near its trunk silences it, and for so many seconds; so does a noise that goes this far, all the way it goes.
+    pub const UNDER: f32 = 3.5;
+    pub const QUIET: (f32, f32) = (9., 22.);
+    pub const FRIGHTS: f32 = 7.;
+    /// How high it sits, and the steps between two looks.
+    pub const PERCH: f32 = 3.2;
+    pub const TICK: u32 = 12;
+    /// The song that is an owl's: those before it are for the day.
+    pub const OWL: u8 = 5;
+}
+
 /// What pours and heaps (`heaps.rs`).
 pub mod heaps {
     /// How high a full cell of it stands, in tiles.
@@ -2824,35 +2854,19 @@ pub mod form {
     /// How much younger than the oldest room the youngest is, and how old one that is looked after has to be to have any faults.
     pub const YOUNG: f32 = 0.35;
     pub const NEW: f32 = 0.75;
-    /// How far a roof of timber hangs when it has all it stands, as `frame` reckons.
-    pub const HANGS: f32 = 8.;
     /// Ground is so many tiles deep, and a wall so many long, that no more of either pushes any harder.
     pub const DEEP: i32 = 5;
-    pub const LONG: i32 = 10;
-    /// Less strain than this does nothing; more than that, and the walls give as well as the roof.
-    pub const QUIET: f32 = 0.35;
-    pub const GIVES: f32 = 0.8;
-    /// So much of what it may hang any roof does by now, however little it bears.
-    pub const TIRED: f32 = 0.6;
-    /// So much ground behind a wall for its age pushes it in. Nearly every wall has some, and most stand it.
-    pub const PUSHED: f32 = 0.85;
-    /// How far the end of a beam has settled at most, in 254ths.
-    pub const SETTLED: f32 = 60.;
+    pub const LONG: i32 = 14;
+    /// So much ground behind a wall for its age pushes it in. Nearly every wall has some, and hardly any gives way to it.
+    pub const PUSHED: f32 = 0.95;
     /// How many of the edges that stick out are knocked about where all is old, and how deep, in 254ths.
     pub const NICKED: f32 = 0.75;
     pub const NICK: [f32; 2] = [22., 46.];
     /// How many tiles of wall have a course that has shifted, how high a course is, and how far it went.
     pub const SHIFTED: f32 = 0.08;
-    /// How many pieces of the cornice are gone though nothing lies there, how many corners are filled, and how far a stretch of wall may have gone down, in 64ths.
+    /// How many pieces of the cornice are gone though nothing lies there, and how many tiles come down at once.
     pub const FALLEN: f32 = 0.38;
     pub const LENGTH: i32 = 3;
-    pub const FILLED: f32 = 0.7;
-    pub const SUNK: i32 = 14;
-    /// Pieces of a roof are about so many tiles long, turned by so much at most, and so far beside their place; timber bows by so much.
-    pub const PIECE: i32 = 3;
-    pub const TURNED: f32 = 0.09;
-    pub const BESIDE: f32 = 0.2;
-    pub const BOW: f32 = 0.45;
     pub const COURSE: f32 = 0.25;
     pub const COURSE_IN: f32 = 0.15;
     pub const COURSE_OUT: f32 = 0.05;

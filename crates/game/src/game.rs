@@ -31,6 +31,9 @@ pub struct Game {
     pub alpha: f32, pub view: View, /// Plays by itself when set.
     pub bot: Option<Bot>,
     store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, over: bool, /// Something has happened that has to be written down, how much play since that was last done, and that there was no room.
+    /// For so many pictures a menu says that a run was begun before it is. In a browser the floor's first picture may take seconds, and
+    /// what was drawn just before that would not be seen. And what is begun then, with how many pictures are left.
+    pub signs: u8, begins: Option<(Action, u8)>,
     due: bool, since: f32, no_room: bool, /// Only tests: the run is kept as it stands, whatever `tuning::save::EXACT` says.
     exact: bool, /// A run begins in the yard above and not on the first floor. The shell sets it.
     pub hub: bool, home: gem_core::home::Home, dives: u32, /// Gems of this run, as of the last frame.
@@ -65,7 +68,7 @@ impl Game {
         let step = store.get("step").split_once(' ').and_then(|(s, p)| Some((s.parse().ok()?, p.parse().ok()?)));
         Game {
             world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
-            home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, exact: false, hub: false, dives: 0, taken: 0, lab: false, tools: Tools::default(),
+            home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, exact: false, hub: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
             taping: false, tape: None, step, below,
         }
     }
@@ -190,7 +193,17 @@ impl Game {
             can_resume: !self.saved.is_empty(), version: env!("CARGO_PKG_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")), panel: panel.as_ref(), tools: self.may_look(),
         };
         let was = self.paused;
-        for a in self.ui.frame(&ctx, &mut self.settings, &mut self.out) { self.act(a); }
+        let begins = self.begins.take();
+        for a in self.ui.frame(&ctx, &mut self.settings, &mut self.out) {
+            if self.signs > 0 && self.world.is_none() && matches!(a, Action::Start { .. } | Action::Resume) { (self.begins, self.ui.taken) = (Some((a, self.signs)), true); } else { self.act(a); }
+        }
+        // Only now, as without the sign: the menu's last picture has the floor behind it, and that is what tells the ether that they
+        // belong together. A floor that came with a picture of its own would be poured into for over a second.
+        match begins {
+            Some((a, 0)) => { self.ui.taken = false; self.act(a); }
+            Some((a, left)) => self.begins = Some((a, left - 1)),
+            None => {}
+        }
         self.due |= self.paused && !was;
         self.save_due();
         if let Some(t) = since { self.tools.work += (t.elapsed().as_secs_f32() * 1000. - self.tools.work) * 0.05; }
@@ -849,6 +862,38 @@ mod tests {
         g.start(Delver::ALL[0], Some(7));
         for _ in 0..30 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); assert!(g.out.screen == gem_ui::Screen::Play); }
         assert!(g.world.as_ref().unwrap().time > 0.4);
+    }
+
+    /// Where that takes long, two pictures say first that the press was taken, and a second press does nothing.
+    #[test]
+    fn a_press_is_answered_before_the_floor_comes() {
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        g.signs = 2;
+        let mut frame = |accept| { let mut h = hands(Input::default(), (0., 0.)); h.press.accept = accept; g.frame(1. / 30., &h); (g.ui.taken, g.world.is_some()) };
+        assert_eq!([false, true, false].map(&mut frame), [(false, false); 3]);
+        assert_eq!([true, false, true, false, false].map(&mut frame), [(true, false), (true, false), (true, false), (false, true), (false, true)]);
+    }
+
+    /// With the sign or without it, the yard is come into the same way: what the ether is told of the picture before, of the one in which
+    /// the floor is there, and of the one after it.
+    #[test]
+    fn the_sign_does_not_change_the_way_in() {
+        let way = |signs| {
+            let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+            (g.hub, g.signs) = (true, signs);
+            let mut seen = vec![];
+            for k in 0..12 {
+                let mut h = hands(Input::default(), (0., 0.));
+                h.press.accept = k == 1 || k == 3;
+                g.frame(1. / 30., &h);
+                seen.push((g.out.screen, g.world.is_some()));
+            }
+            seen.dedup();
+            seen
+        };
+        use gem_ui::Screen::{Choose, Play};
+        assert_eq!(way(0)[way(0).len() - 3..], [(Choose, false), (Choose, true), (Play, true)]);
+        assert_eq!(way(2), way(0));
     }
 
     /// The lab with nobody in it, so nothing but the test holds the clock.
