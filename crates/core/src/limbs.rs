@@ -226,7 +226,7 @@ impl World {
     }
     pub(crate) fn fist_sears(&self) -> bool { self.player.limbs.of(Place::Hands).is_some_and(|l| l.sears()) }
     /// It lands along a line, and not as an edge does.
-    pub(crate) fn punches(&self, angle: f32) -> Cut { self.aimed(angle, true) }
+    pub(crate) fn punches(&self, angle: f32, ground: f32) -> Cut { self.aimed_at(angle, true, ground) }
     /// It went into somebody: what runs in them is on it now.
     pub(crate) fn fist_wets(&mut self, m: &Mob) {
         let (Some(sap), Some(l)) = (m.sap(), self.player.limbs.of(Place::Hands)) else { return };

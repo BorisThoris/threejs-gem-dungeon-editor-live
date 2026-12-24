@@ -8,8 +8,11 @@ pub mod anatomy;
 pub mod arms;
 pub mod bank;
 pub mod breaks;
+pub mod damp;
+pub mod bars;
 pub mod beings;
 pub mod deep;
+mod changers;
 pub mod bosses;
 pub mod delvers;
 pub mod doors;
@@ -26,6 +29,8 @@ pub mod props;
 pub mod rig;
 pub mod ring;
 pub mod sdf;
+pub mod sheet;
+pub mod swallows;
 pub mod slow;
 pub mod ores;
 mod space;
@@ -33,6 +38,7 @@ pub mod trial;
 pub mod vermin;
 pub mod green;
 mod holds;
+pub mod lay;
 mod cases;
 mod wonders;
 pub mod works;
@@ -170,9 +176,10 @@ figures! {
     Sporecap
     // Stone about an ether core; plates over clockwork; what has eaten everything in reach, and half of that: see `beings`.
     Golem Clockwork Slime Gob
-
     /// What grows in the walls: see `gem_core::secrets`.
     OreIron OreGold OreCrystal
+    /// What an alcove is shut with; a pan that goes down with `Open`; and one unit of the chain from it, away along its face.
+    CageIron CageWood CageIce Pan Chain
 
     /// What somebody shut something up in, of oak, iron and stone. The lid is up with `Open`.
     Coffer Strongbox Tomb
@@ -192,6 +199,11 @@ figures! {
     Ledge Bed
     /// A slab at a rest, with three stuffs lying open on it.
     Bench
+    /// Whose bodies change: slag that sets, crystal that grows, what has roots, and what is not a crate. See `changers`.
+    Cinder Prism Briar Mimic
+    /// From here on they are sheets, and the first is the lab's: see `sheet`.
+    Draft
+    Wick
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -212,12 +224,14 @@ pub enum Act { #[default] Idle, Walk, Attack, Stagger, Dead, /// A heap that has
 /// Puts a figure together as it is at one moment. The same shapes in the same order, whatever it is doing.
 pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     use Figure::*;
+    let f = sheet::like(f);
     let t = if span(f, act).1 { t.rem_euclid(1.) } else { t.clamp(0., 1.) };
     m.clear(match f {
         Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Louse | Stoat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => R::ID,
         Golem | Clockwork | Slime | Gob => R::ID,
         Smith | Lamplighter | Watcher => R::ID,
         Olm | Chiton => R::ID,
+        Cinder | Prism | Briar | Mimic => R::ID,
         // Built facing y.
         _ => yaw(-std::f32::consts::FRAC_PI_2),
     });
@@ -237,6 +251,10 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Gob => beings::gob(m, act, t),
         Olm => deep::olm(m, act, t),
         Chiton => deep::chiton(m, act, t),
+        Cinder => changers::cinder::build(m, act, t),
+        Prism => changers::prism::build(m, act, t),
+        Briar => changers::briar::build(m, act, t),
+        Mimic => changers::mimic::build(m, act, t),
         Harrier => vermin::harrier(m, act, t),
         Rat => vermin::rat(m, act, t),
         Louse => vermin::louse(m, act, t),
@@ -255,6 +273,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
         Sluice | Post | Lamp | Cleat | Boards | Slab => holds::build(m, f, act, t),
+        CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
         Oak | Pine | Birch | Bush | Stump | Log => green::build(m, f),
@@ -262,14 +281,20 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     }
 }
 /// The models were drawn to one scale and are worn at another.
-pub fn scale(f: Figure) -> f32 { match f { Figure::Warden => 1.19, Figure::Keeper => 1.16, Figure::Crown => 1.28, Figure::Reaper => 1.36, Figure::Cutpurse => 1.44, Figure::Bonehand | Figure::Ironhand => 1.06, Figure::Husk => 1.16, Figure::Harrier => 1.3, _ => 1. } }
+pub fn scale(f: Figure) -> f32 { match sheet::like(f) { Figure::Warden => 1.19, Figure::Keeper => 1.16, Figure::Crown => 1.28, Figure::Reaper => 1.36, Figure::Cutpurse => 1.44, Figure::Bonehand | Figure::Ironhand => 1.06, Figure::Husk => 1.16, Figure::Harrier => 1.3, _ => 1. } }
 
 static PLANS: [OnceLock<grain::Blueprint>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
 /// The one that `warm_while` has put down half made. Whoever needs it first makes the rest of it.
 static BEGUN: Mutex<Option<(Figure, slow::Slow<grain::Blueprint>)>> = Mutex::new(None);
 fn begun() -> MutexGuard<'static, Option<(Figure, slow::Slow<grain::Blueprint>)>> { BEGUN.lock().unwrap_or_else(|e| e.into_inner()) }
 
-fn made(f: Figure) -> &'static grain::Blueprint {
+pub(crate) fn made(f: Figure) -> &'static grain::Blueprint {
+    // The lab's own is whatever its world says it is.
+    if let Some(s) = sheet::shown().filter(|_| f == Figure::Draft) { return s.blueprint(); }
+    kept(f)
+}
+/// Any but that one, from the shelf.
+fn kept(f: Figure) -> &'static grain::Blueprint {
     PLANS[f as usize].get_or_init(|| {
         let half = begun().take_if(|b| b.0 == f);
         half.map_or_else(|| slow::now(grain::blueprint(f)), |b| b.1.finish())
@@ -316,13 +341,14 @@ pub fn warm(budget: Duration) -> bool {
 }
 const BREATH: Duration = Duration::from_micros(100);
 /// Any moment: `t` runs 0..1 through what happens once and stays at the end, and wraps in what goes round.
-pub fn pose(f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { grain::pose(made(f), f, act, t, out); }
+pub fn pose(f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { if let Some(s) = sheet::of(f) { return s.pose(act, t, out); } grain::pose(made(f), f, act, t, out); }
 /// Whether it is the same all through, and no shell.
 pub fn solid(f: Figure) -> bool { grain::solid(f) }
 /// How long `act` takes from t = 0 to 1, in seconds, and whether it goes round.
 pub fn span(f: Figure, act: Act) -> (f32, bool) {
     use Act::*;
     use Figure::*;
+    let f = sheet::like(f);
     match (act, f) {
         (Attack, Warden) => (0.58, false),
         (Attack | Rise, Golem) => (0.7, false),
@@ -334,6 +360,8 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
         (Walk, Smith | Lamplighter | Watcher) => (0.95, true),
         (Kneel, Smith) => (1.3, true),
         (Kneel, Lamplighter | Watcher) => (3., true),
+        (Sleep, Mimic) => (5., true),
+        (Rise, Mimic) => (0.9, false),
         (Attack, ArmPistol | ArmBlunderbuss) => (0.35, false),
         (Open, ArmPistol | ArmBlunderbuss) => (1.2, false),
         (Cast, ArmLantern) => (0.3, false),
@@ -360,7 +388,7 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
 /// The `t` of Act::Attack at which the blow lands: the pose is snapped to exactly then.
 pub fn strike(f: Figure) -> f32 {
     use Figure::*;
-    match f { Warden | Crown => 4. / 7., ArmSword | ArmSpear | ArmAxe => 3. / 7., ArmPistol | ArmBlunderbuss => 0., _ => 0.5 }
+    match sheet::like(f) { Warden | Crown => 4. / 7., ArmSword | ArmSpear | ArmAxe => 3. / 7., ArmPistol | ArmBlunderbuss => 0., _ => 0.5 }
 }
 /// From one set of parts to another: k = 0 is `a`, 1 is `b`.
 pub fn mix(a: &[Part], b: &[Part], k: f32, out: &mut Vec<Part>) {

@@ -30,7 +30,7 @@ pub struct Game {
     pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
     pub alpha: f32, pub view: View, /// Plays by itself when set.
     pub bot: Option<Bot>,
-    store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, /// A run begins in the yard above and not on the first floor. Off until the place above is worth finding.
+    store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, /// A run begins in the yard above and not on the first floor. The shell sets it.
     pub hub: bool, home: gem_core::home::Home, dives: u32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
     pub tools: Tools,
     /// Whether runs are put on tape, and the one that is, or was last.
@@ -93,7 +93,7 @@ impl Game {
     pub fn lab(&mut self, seed: u32) {
         let mut w = World::lab_at(seed, self.tools.place);
         // What somebody has made of the bank they keep.
-        if self.lab { w.lab_rows(self.world.as_ref().and_then(|w| w.trial())); }
+        if self.lab && let Some(old) = &self.world { w.lab_rows(old.trial()); w.lab_drafts(old); }
         self.tools.seed = seed;
         self.lab_with(w);
     }

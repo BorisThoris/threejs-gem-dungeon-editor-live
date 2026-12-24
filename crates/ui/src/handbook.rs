@@ -155,6 +155,13 @@ fn dab(pen: &mut Pen, x: f32, y: f32, s: Stuff) { let c = figures::colour(s); le
 mod tests {
     use super::*;
 
+    /// A row that stays "Not met yet" for ever would be a promise nobody keeps.
+    #[test]
+    fn whoever_only_the_lab_has_is_not_in_the_book() {
+        let all = topics(1);
+        assert!(!all.contains(&Topic::Beast(gem_core::map::MobKind::Draft)) && all.contains(&Topic::Beast(gem_core::map::MobKind::Wick)));
+    }
+
     /// With everything there is to know on it, the longest page still ends inside its frame, wherever it is drawn.
     #[test]
     fn a_full_page_fits() {

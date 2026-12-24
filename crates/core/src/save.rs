@@ -10,6 +10,8 @@ fn list<T: Copy>(v: &[T], id: impl Fn(T) -> usize) -> String { v.iter().map(|t| 
 fn get<'a>(s: &'a str, key: &str) -> Option<&'a str> { s.trim().split(' ').find_map(|p| p.split_once('=').filter(|p| p.0 == key).map(|p| p.1)) }
 fn num<T: std::str::FromStr>(s: &str, key: &str) -> Option<T> { get(s, key)?.parse().ok() }
 fn ids<T>(s: &str, key: &str, of: impl Fn(usize) -> Option<T>) -> Vec<T> { get(s, key).unwrap_or("").split(',').filter_map(|n| of(n.parse().ok()?)).collect() }
+/// Nobody has the same of these twice.
+fn once<T: PartialEq + Copy>(v: &mut Vec<T>) { let mut had = vec![]; v.retain(|t| { let new = !had.contains(t); had.push(*t); new }); }
 
 impl World {
     pub(crate) fn write_checkpoint(&mut self) {
@@ -25,6 +27,7 @@ impl World {
         let _ = write!(o, " paid={}", self.sim.commission.is_some_and(|c| c.paid) as u8);
         let _ = write!(o, " {}", self.fate.to_text());
         let _ = write!(o, " owed={}", self.player.owed);
+        if !self.sim.fell.is_empty() { let _ = write!(o, " fell={}", self.sim.fell); }
         let _ = write!(o, " {}", self.sky.to_text());
         o += &self.ways.to_text();
         o += &self.odds.to_text();
@@ -46,7 +49,7 @@ impl World {
         (w.seed, w.cycle) = (num(s, "seed")?, num(s, "cycle")?);
         let p = &mut w.player;
         (p.lives, p.max_lives, p.gems, p.slots) = (num(s, "lives")?, num(s, "max")?, num(s, "gems")?, num(s, "slots")?);
-        if p.lives < 1 || p.slots > 16 { return None; }
+        if !(1..=p.max_lives).contains(&p.lives) || p.gems < 0 || p.slots > 16 || w.cycle > 9999 || !num::<f32>(s, "seconds")?.is_finite() { return None; }
         p.owed = num::<i32>(s, "owed").unwrap_or(0).clamp(0, 9999);
         p.charges = num::<i32>(s, "charges")?.clamp(0, CHARGES_MAX);
         p.ether = num::<f32>(s, "ether").filter(|n| n.is_finite())?.clamp(0., 100.);
@@ -71,6 +74,7 @@ impl World {
         let charge = ids(s, "charge", |n| [Charge::Blessed, Charge::Plain, Charge::Cursed].into_iter().find(|c| *c as usize == n));
         if charge.len() == w.lore.charge.len() { w.lore.charge = charge; }
         w.deeds = ids(s, "deeds", Deed::from_index);
+        once(&mut p.weapons); once(&mut p.known); once(&mut p.relics); once(&mut w.deeds);
         w.stats = Stats { taken: num(s, "taken")?, spent: num(s, "spent")?, lives_lost: num(s, "lost")?, kills: num(s, "kills")?, rooms: num(s, "rooms")?, seconds: num(s, "seconds")?, floor_lamp: false };
         w.sim.books_used = num::<u8>(s, "books")? == 1;
         w.sim.stolen = num::<f32>(s, "stolen").filter(|n| n.is_finite()).unwrap_or(0.).clamp(0., 100.);
@@ -81,6 +85,7 @@ impl World {
         (w.home, w.shown) = (home, shown);
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
         w.events.clear();
+        w.fallen = get(s, "fell").map_or(vec![], |t| crate::ground::from_text(t, depth));
         w.enter(depth);
         if num::<u8>(s, "paid") == Some(1) { if let Some(c) = &mut w.sim.commission { c.paid = true; } w.write_checkpoint(); }
         Some(w)

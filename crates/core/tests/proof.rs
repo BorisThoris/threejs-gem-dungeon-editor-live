@@ -301,3 +301,25 @@ fn nobody_is_told_of_what_happens_far_off() {
     } }
     assert!(lines[0] == 0 && lines[1] > 0, "{lines:?}");
 }
+
+/// What a bomb makes of a thing is that thing, once: not a grain more lies there than it was made of.
+#[test]
+fn a_bomb_makes_nothing_out_of_nothing() {
+    use gem_matter::Figure;
+    // The lab has things of its own that the bomb reaches, so it is asked with and without one more.
+    let pieces = |thing: Option<ThingKind>| {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        w.step(&Input::default());
+        // A barrel has nothing in it, or what ran out would be asked about too.
+        if let Some(k) = thing { w.floor.add_thing(k, 8.5, 7.5, 0).n = 3; }
+        (w.player.x, w.player.y) = (3.5, 10.5);
+        w.lab_bomb(7.5, 7.5);
+        (0..60).map(|_| { w.player.lives = 9; w.step(&Input::default()); w.lost.iter().filter(|l| l.shard.is_some()).map(|l| l.body.left).sum::<u32>() }).max().unwrap()
+    };
+    let alone = pieces(None);
+    for (kind, of) in [(ThingKind::Barrel, Figure::Barrel), (ThingKind::Crate, Figure::Crate), (ThingKind::Table, Figure::Table), (ThingKind::Urn, Figure::Urn)] {
+        let (more, made) = (pieces(Some(kind)) - alone, gem_matter::plan(of).slots.len() as u32);
+        assert!(more > 0 && more <= made, "{kind:?}: {more} grains in pieces of a thing of {made}");
+    }
+}

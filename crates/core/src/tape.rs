@@ -386,6 +386,7 @@ impl Sum {
         for s in &b.skin { self.n(s.stuff as u64 | (s.held as u64) << 8 | (s.heat as u64) << 16 | (s.frail as u64) << 24 | (s.worth.to_bits() as u64) << 32); }
         self.f(&[b.leak, b.spent, b.roast]);
         self.i(&[b.left as i32, b.worn as i32, b.hot as i32, b.warm as i32]);
+        for d in b.damps() { self.f(&[d.wet, d.cold, d.share]); self.n(d.of as u64 | (d.with as u64) << 8); }
         // Only what there is of it, as below.
         if b.ill > 0. || b.sick != 0. || b.drawn { self.f(&[b.ill, b.sick]); self.b(&[b.drawn]); }
     }
@@ -519,7 +520,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
         part("the Warden's mind", &|h| { let m = &s.warden; h.f(&[m.lured_until, m.scent_at, m.back_at, m.beat_at, m.search, m.braced_until, m.bit_until, s.stolen, s.pulled]); h.b(&[m.learned, m.kept_out]); h.i(&[m.wounds]); }),
         part("the rest", &|h| {
             for v in [&s.walk, &s.thru, &s.shun, &s.deaf] { h.b(v); }
-            for n in &s.noises { h.f(&[n.x, n.y, n.r]); h.b(&[n.mine]); }
+            for n in &s.noises { h.f(&[n.x, n.y, n.r]); h.b(&[n.mine, n.alarm]); }
             for (room, until) in &s.wards { h.n(*room as u64); h.f(&[*until]); }
             h.f(&[s.stride, s.loud_at, s.still, s.lamp_for, s.draft_at, s.beat_t, s.pitch, s.swing_tilt, s.coming, s.hiss_at, s.frost_at]);
             h.b(&[s.dirty, s.struck, s.books_used, s.told_husk, s.told_dull]); h.b(&s.bought);
