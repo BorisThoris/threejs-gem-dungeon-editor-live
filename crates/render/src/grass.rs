@@ -192,7 +192,7 @@ mod tests {
     #[test]
     fn a_tile_is_laid_anew_by_itself_and_one_out_of_reach_not_at_all() {
         let mut w = World::lab_land(7);
-        w.floor.things.clear();
+        (w.floor.things, w.floor.made) = Default::default();
         let mut l = Level::default();
         l.build(&w.floor);
         let mut eye = [w.player.x, w.player.y, 1.5];

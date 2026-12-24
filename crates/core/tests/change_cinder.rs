@@ -272,7 +272,7 @@ fn stiff_it_goes_to_a_fire_unless_you_are_at_its_throat() {
 #[test]
 fn it_shuns_water_and_can_be_drawn_through_it() {
     let mut w = cinder();
-    w.floor.things.clear();
+    (w.floor.things, w.floor.made) = Default::default();
     for x in 2..17 { let i = w.floor.idx(x as f32 + 0.5, 8.5); w.floor.tiles[i] = Tile::Water; }
     (w.player.x, w.player.y) = (9.5, 11.);
     assert!(w.dreads(&w.mobs[0], 9.5, 8.5) && !w.dreads(&w.mobs[0], 9.5, 7.5));
