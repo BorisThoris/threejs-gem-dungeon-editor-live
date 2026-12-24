@@ -15,7 +15,7 @@ use gem_core::ether::{Body, Grain, Mind};
 use gem_core::inspect::Lens;
 use gem_core::map::DOOR_H;
 use gem_core::{Ev, Event, tuning::DT};
-use gem_matter::{Act, Figure, GRAIN, Part, Slot, Stuff, V, bank, plan, pose, yaw};
+use gem_matter::{Act, Figure, GRAIN, Part, R, Slot, Stuff, V, bank, plan, pose, yaw};
 
 /// One grain for `grain.wgsl`.
 #[derive(Clone, Copy, Pod, Zeroable, Default)]
@@ -33,8 +33,9 @@ const NEAR_EYE: f32 = 1.4;
 pub struct Pose { pub f: Figure, pub act: Act, pub t: f32, pub at: V3, pub face: f32, /// Towards white, and more light of its own than it has.
     pub flash: f32, pub glow: f32, /// Its fire is out.
     pub dead: bool, /// A lifted door is gone above the lintel.
-    pub cut: f32 }
-pub fn still(f: Figure, at: V3, face: f32) -> Pose { Pose { f, act: Act::Idle, t: 0., at, face, flash: 0., glow: 0., dead: false, cut: 99. } }
+    pub cut: f32, /// How big it is drawn, beside what it was made as.
+    pub size: f32 }
+pub fn still(f: Figure, at: V3, face: f32) -> Pose { Pose { f, act: Act::Idle, t: 0., at, face, flash: 0., glow: 0., dead: false, cut: 99., size: 1. } }
 
 /// Rows for figures nobody has touched, coloured for a lens; one does for all of a kind.
 const WHOLE: u32 = 1 << 31;
@@ -42,7 +43,8 @@ const WHOLE: u32 = 1 << 31;
 const HELD: u32 = 1 << 28;
 
 /// One figure's slots on the card: where they start, and how many are drawn from afar, from the middle distance and near.
-struct Fig { at: u32, n: [u32; 3], /// All of them, with what is inside: for one that has been broken open.
+struct Fig { /// Whose slots these are: the lab's draft has others as soon as it is changed.
+    of: usize, room: u32, at: u32, n: [u32; 3], /// All of them, with what is inside: for one that has been broken open.
     all: u32, /// Where each slot went, by its place in the plan.
     to: Vec<u32> }
 /// A thing to draw this frame, if it is in sight.
@@ -119,6 +121,7 @@ fn keep(far: f32) -> u32 { let (half, quarter) = if cfg!(target_arch = "wasm32")
 fn stand(p: &Pose, one: &mut Vec<Part>, out: &mut Vec<Part>) {
     pose(p.f, p.act, p.t, one);
     let turn = yaw(p.face);
+    let turn = R(turn.0 * p.size, turn.1 * p.size, turn.2 * p.size);
     out.extend(one.iter().map(|q| Part { at: turn.go(q.at) + V(p.at[0], p.at[1], p.at[2]), turn: turn.then(q.turn) }));
 }
 fn item(p: &Pose, parts: (u32, u32)) -> Item {
@@ -185,24 +188,28 @@ impl Grains {
     fn fig(&mut self, f: Figure) -> &Fig {
         let k = f as usize;
         if self.figs.len() <= k { self.figs.resize_with(Figure::ALL.len().max(k + 1), || None); }
-        if self.figs[k].is_none() {
+        let of = std::ptr::from_ref(plan(f)) as usize;
+        if self.figs[k].as_ref().is_none_or(|g| g.of != of) {
             let slots = &plan(f).slots;
             let mut order: Vec<u32> = (0..slots.len() as u32).collect();
             // Past the last of them is what is never drawn.
             let rank = |i: u32| if buried(f, &slots[i as usize]) { 5 } else if slots[i as usize].core { 4 } else { rank(i as usize) };
             // Of the first of them, the first sixteenth again stands for all.
             order.sort_by_key(|&i| (rank(i) as u32) << 2 | (whim(i as usize) * 4096.) as u32 & 3);
-            let at = self.slots.len() as u32;
+            // In its old place if it goes in there, else after the rest.
+            let old = self.figs[k].as_ref().filter(|g| g.room as usize >= slots.len()).map(|g| (g.at, g.room));
+            let (at, room) = old.unwrap_or((self.slots.len() as u32, slots.len() as u32));
+            if old.is_some() { self.sent = self.sent.min(at as usize); } else { self.slots.resize((at + room) as usize, [0; 4]); }
             let mut to = vec![0; slots.len()];
             for (j, &i) in order.iter().enumerate() {
                 let s = &slots[i as usize];
                 to[i as usize] = j as u32;
                 let n = s.normal;
-                self.slots.push([q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (s.glow as u32) << 24]);
+                self.slots[at as usize + j] = [q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (s.glow as u32) << 24];
             }
             let n = [0, 1, 3].map(|r| order.iter().filter(|&&i| rank(i) <= r).count() as u32);
             let all = order.iter().filter(|&&i| rank(i) <= 4).count() as u32;
-            self.figs[k] = Some(Fig { at, n, all, to });
+            self.figs[k] = Some(Fig { of, room, at, n, all, to });
         }
         self.figs[k].as_ref().expect("made above")
     }
@@ -447,7 +454,7 @@ impl Grains {
             let to = (self.slots.len() as u32).div_ceil(WIDE);
             self.slots.resize((to * WIDE) as usize, [0; 4]);
             put_rows(q, &c.slots, from, bytemuck::cast_slice(&self.slots[(from * WIDE) as usize..(to * WIDE) as usize]), 16);
-            let used = self.figs.iter().flatten().map(|f| f.at as usize + f.to.len()).max().unwrap_or(0);
+            let used = self.figs.iter().flatten().map(|f| (f.at + f.room) as usize).max().unwrap_or(0);
             self.slots.truncate(used);
             self.sent = used;
         }

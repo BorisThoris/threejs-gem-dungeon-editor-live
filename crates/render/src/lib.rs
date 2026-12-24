@@ -133,7 +133,17 @@ impl Renderer {
             step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0.,
         };
         r.offscreen();
+        // In a browser what the title does not show is made while it is shown.
+        #[cfg(not(target_arch = "wasm32"))]
+        while r.prepare() {}
         r
+    }
+
+    /// Makes one more of the pipelines that were left for later, which may take as long as a frame. Says whether there was one.
+    pub fn prepare(&mut self) -> bool {
+        let more = self.ether.prepare();
+        if !more { self.gpu.late(Late::Hand); }
+        more
     }
 
     fn offscreen(&mut self) {
@@ -297,7 +307,7 @@ impl Renderer {
         let omens = world.filter(|_| up.is_some()).map_or([0.; 4], |w| sky::omens(&w.sky));
         day.redden(omens[0]);
         // It is over in a second and a half; without flashes, and by less motion, there is none of it.
-        if !self.bare { self.dazzled = (self.dazzled - dt / 1.5).max(0.); }
+        if !self.bare { self.dazzled = sky::blink(self.dazzled, dt, self.ether.pouring()); }
         let dazzle = if up.is_some() && settings.flashes && !settings.calm { self.dazzled * self.dazzled * 1.8 * world.map_or(0., |w| w.sky.light()) } else { 0. };
         let gloom = world.map_or(0., |w| ((w.player.gloom_until - w.time) * 0.5).clamp(0., 1.));
         let last = world.map_or(0., |w| if w.player.lives == 1 { 0.32 + 0.16 * (time * 4.2).sin() } else { 0. });
@@ -427,7 +437,7 @@ impl Renderer {
             if much != air::Much::Off { draws += air::lay(&mut p, g, t, much); }
             if n[2] > 0 { p.set_pipeline(if high { g.late(Late::FxHigh) } else { &g.pipes.fx }); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
             draws += self.ether.in_world(&mut p);
-            if n[3] > 0 { p.set_pipeline(&g.pipes.hand); p.set_vertex_buffer(0, g.instances.slice(at[2]..at[3])); p.draw(0..6, 0..n[3]); draws += 1; }
+            if n[3] > 0 { p.set_pipeline(g.late(Late::Hand)); p.set_vertex_buffer(0, g.instances.slice(at[2]..at[3])); p.draw(0..6, 0..n[3]); draws += 1; }
         }
         let steps = [(&g.pipes.pick, 0, 0), (&g.pipes.down, 1, 1)];
         for (pipe, from, to) in steps {
@@ -588,9 +598,9 @@ mod tests {
     /// What is made late is found by its place at the end of the list.
     #[test]
     fn what_is_made_late_is_last_in_the_list() {
-        assert_eq!(Late::ALL.map(|k| k.shader().0), ["compose above", "light high", "fx high", "air high", "level"]);
-        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4]);
-        assert_eq!(Late::ALL.map(|k| k.wanted(true, false)), [true, false, false, false, true]);
+        assert_eq!(Late::ALL.map(|k| k.shader().0), ["compose above", "light high", "fx high", "air high", "level", "hand"]);
+        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5]);
+        assert_eq!(Late::ALL.map(|k| k.wanted(true, false)), [true, false, false, false, true, true]);
     }
 
     /// In the browser on Windows a program takes Direct3D the longer to make the more there is of it written out; how long its text is
