@@ -6,7 +6,6 @@
 //! What a joint bears is the bank's row for the stuff and nothing else: pressed from above, pulled at its sides and from below.
 //! Untouched walls are not kept, and a touched one costs nothing once it lies still.
 
-use crate::pack::{In, Out, Pack, Shape};
 use crate::building::{Chip, Meets, SIDES, Weak};
 use crate::map::*;
 use crate::state::*;
@@ -52,20 +51,8 @@ pub struct Walls {
     said: (f32, f32, f32),
 }
 crate::pack::pack!(Wall { x, y, lo, hi, of, stuffs, held, cut, sound, shove, more, bare, roof, extra, busy, hang, asks });
-// By hand, for a save has no room for what is not a number: where no wall may be opened it says so.
-impl Pack for Walls {
-    fn put(&self, o: &mut Out) {
-        let Walls { of, rev: _, may, nth, wide, went, loose, over, said } = self;
-        of.put(o);
-        may.iter().map(|g| (!g.is_nan()).then_some(*g)).collect::<Vec<Option<f32>>>().put(o);
-        nth.put(o); wide.put(o); went.put(o); loose.put(o); over.put(o); said.put(o);
-    }
-    fn get(i: &mut In) -> Option<Walls> {
-        // `rev` is for whoever draws them: see `past::takes_over`.
-        Some(Walls { of: Pack::get(i)?, rev: 0, may: Vec::<Option<f32>>::get(i)?.into_iter().map(|g| g.unwrap_or(f32::NAN)).collect(), nth: Pack::get(i)?, wide: Pack::get(i)?, went: Pack::get(i)?, loose: Pack::get(i)?, over: Pack::get(i)?, said: Pack::get(i)? })
-    }
-    fn shape(s: &mut Shape) { s.named("masonry::Walls of may nth wide went loose over said", |s| { Wall::shape(s); s.field(|w: &Wall| &w.of); }); }
-}
+// `rev` and `wears` are for whoever draws them: see `past::takes_over`.
+crate::pack::pack!(Walls { of, may, nth, wide, went, loose, over, said } anew { rev: 0, wears: 0 });
 /// What is on the other side of a joint.
 enum Next { Block(usize, usize), /// The ground, or wall that nobody has touched.
     Firm, Nothing }
