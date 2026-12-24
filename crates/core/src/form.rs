@@ -132,7 +132,7 @@ impl Form {
             if why == Cause::Load { why = Cause::Hand; }
             // Only the side with the hill behind it is pushed in.
             if why == Cause::Earth && runs.iter().filter(|o| o.room == run.room).any(|o| (depth(o) * (o.to - o.from), -o.line, o.down) > (depth(run) * (run.to - run.from), -run.line, run.down)) { why = Cause::Hand; }
-            if why == Cause::True { continue; }
+            if matches!(why, Cause::True | Cause::Dug) { continue; }
             let long = run.to - run.from;
             let line = wander(&mut dice, long);
             // Earth pushes in at one place, and the wall on either side of it stands: nobody takes a wall that slants whole for one
@@ -175,7 +175,7 @@ impl Form {
         let lips: Vec<(usize, [i8; 2])> = (0..n).filter(|&i| fixed[i] && form.at[i].foot != [0; 2] && form.at[i].why == Cause::True).map(|i| (i, form.at[i].foot)).collect();
         for y in 0..=h { for x in 0..=w { form.keep(x, y, &shut, fixed[corner(x, y)]); } }
         for (i, foot) in lips { form.at[i] = Corner { foot, why: Cause::Dug, ..Default::default() }; }
-        let kept: Vec<f32> = ages.iter().zip(&form.rooms).map(|(a, why)| if *why == Cause::True { 0. } else { *a }).collect();
+        let kept: Vec<f32> = ages.iter().zip(&form.rooms).map(|(a, why)| if matches!(why, Cause::True | Cause::Dug) { 0. } else { *a }).collect();
         form.wear(f, &shut, &fixed, &kept, &torn);
         form
     }
@@ -272,7 +272,7 @@ impl Form {
             let round = [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)].map(|t| (shut(t.0, t.1), (t.1 * f.w + t.0) as usize));
             let open: Vec<usize> = round.iter().filter(|t| !t.0).map(|t| t.1).collect();
             let Some(Ok(r)) = open.first().map(|i| usize::try_from(f.room_at[*i])) else { continue };
-            if self.rooms[r] == Cause::True || open.iter().any(|i| f.room_at[*i] != r as i16) { continue; }
+            if matches!(self.rooms[r], Cause::True | Cause::Dug) || open.iter().any(|i| f.room_at[*i] != r as i16) { continue; }
             let sag = if open.len() < 4 { let mut d = Rng::new((i as u32).wrapping_mul(0x9e37_79b1) ^ f.seed); d.next(); SETTLED * ages[r] * d.unit() }
                 else { SAG as f32 * (strain[r] * ages[r] / GIVES).min(1.) * open.iter().map(|i| hangs[*i]).sum::<f32>() / 4. / most[r].max(1e-3) };
             let free = open.iter().map(|&i| f.ceil[i] - f.ground[i] - ROOM).fold(f32::MAX, f32::min);
@@ -342,6 +342,7 @@ fn proud(f: &Floor, r: usize) -> bool {
 /// What ails a room. `push`: how much ground leans on it, `strain`: how much its roof has to bear, both for its age.
 fn ails(f: &Floor, r: usize, push: f32, strain: f32) -> Cause {
     let m = &f.rooms[r];
+    if f.site(r).shape == Shape::Cave { return Cause::Dug; }
     if proud(f, r) { return Cause::True; }
     let wet = (m.y..m.y + m.h).flat_map(|y| (m.x..m.x + m.w).map(move |x| (y * f.w + x) as usize)).filter(|&i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Water).count();
     if wet > 3 { return Cause::Water; }

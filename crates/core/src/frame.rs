@@ -311,7 +311,7 @@ impl World {
                 let first = !self.building.falls.iter().any(|q| matches!(q.load, Load::Bay(_)));
                 let (x, y) = ((b.tile % w) as f32 + 0.5, (b.tile / w) as f32 + 0.5);
                 self.building.falls.push(Fall { thing: usize::MAX, x, y, at, load: Load::Bay(b.tile), loose: false });
-                if first { let of = crate::tread::faced(self.floor.built_at(b.tile)); self.events.push(Event { kind: Ev::Creak, x, y, n: ROOF_WARNS, cells: of as u64 + 1, ..Default::default() }); self.noise(x, y, crate::tuning::noise::HIT, true); if self.beside(x, y) { self.say("The roof shifts. Get out from under it."); } }
+                if first { let of = self.floor.faced(b.tile); self.events.push(Event { kind: Ev::Creak, x, y, n: ROOF_WARNS, cells: of as u64 + 1, ..Default::default() }); self.noise(x, y, crate::tuning::noise::HIT, true); if self.beside(x, y) { self.say("The roof shifts. Get out from under it."); } }
             }
             for k in 0..f.posts.len() {
                 let over = f.asked(&f.posts[k]) - 1.;
@@ -337,7 +337,7 @@ impl World {
         // Several that settle together are one sound.
         if self.time - self.building.eased < CRASH_EVERY { return; }
         self.building.eased = self.time;
-        let of = crate::tread::faced(self.floor.built_at(tile));
+        let of = self.floor.faced(tile);
         self.events.push(Event { kind: Ev::Holds, x: f.x, y: f.y, h: top, n: of as usize as f32, ..Default::default() });
     }
     /// It lets go: there is a hole where it was, and it is on its way.

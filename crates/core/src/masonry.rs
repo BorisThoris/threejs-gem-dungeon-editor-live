@@ -241,7 +241,7 @@ impl World {
         } }
         if lo > hi { (lo, hi) = (0., DOOR_H); }
         let hi = hi.min(LOWEST + COURSES as f32 * BLOCK);
-        let of = crate::tread::faced(f.built_at((y * f.w + x) as usize));
+        let of = f.faced((y * f.w + x) as usize);
         let mut w = Wall { x, y, lo: lo.max(LOWEST), hi, of, stuffs: vec![of; ALL], held: 0, cut: [0; 6], sound: vec![1.; ALL], shove: vec![(0., 0.); ALL], more: vec![0.; ALL], bare: false, roof: None, extra: 0., hang: vec![0.; ALL], asks: 0., busy: true };
         for c in w.courses() { w.held |= 15 << (c * 4); }
         let (wide, tiles) = (f.w, f.tiles.len());
@@ -525,7 +525,7 @@ impl World {
         for (x, y) in self.fires.iter().map(|f| (f.x, f.y)).collect::<Vec<_>>() { for s in SIDES {
             let (bx, by) = (x + s.0, y + s.1);
             if !self.wall_gives(bx, by) || self.building.weak_at(bx, by).is_some() { continue; }
-            let of = crate::tread::faced(self.floor.built_at((by * self.floor.w + bx) as usize));
+            let of = self.floor.faced((by * self.floor.w + bx) as usize);
             if of.row().tinder <= 0. { continue; }
             let n = self.wall_laid(bx, by);
             let top = self.floor.ground_at(x as f32 + 0.5, y as f32 + 0.5) + FLAME;

@@ -137,7 +137,8 @@ impl World {
         let Floor { w, h, .. } = *f;
         yes((3..=512).contains(&w) && (3..=512).contains(&h))?;
         let n = (w * h) as usize;
-        yes(f.over.len() == f.soil.len() && [0, n].contains(&f.over.len()))?;
+        // A cave has soil and no sky, and so nothing over its roof.
+        yes([0, n].contains(&f.soil.len()) && (f.over.len() == f.soil.len() || f.over.is_empty() && !f.is_land()))?;
         yes([f.tiles.len(), f.flags.len(), f.room_at.len(), f.door_at.len(), f.ceil.len(), f.ground.len(), s.walk.len(), s.thru.len(), s.shun.len(), s.deaf.len()].iter().all(|l| *l == n))?;
         // Nobody looks where he goes on the outermost ring: it is wall.
         yes((0..n).filter(|i| { let (x, y) = (*i as i32 % w, *i as i32 / w); x == 0 || y == 0 || x == w - 1 || y == h - 1 }).all(|i| !f.tiles[i].open() && s.walk[i] && s.thru[i] && s.shun[i]))?;

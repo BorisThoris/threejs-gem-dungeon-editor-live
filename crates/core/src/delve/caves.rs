@@ -76,7 +76,9 @@ pub fn shape(f: &mut Floor, r: usize, bounds: Bounds, salt: u32) {
     // The first of the best, so that nothing hangs on the order of anything.
     let best = |of: &dyn Fn(usize) -> i32| hall.all.iter().copied().max_by_key(|&i| (of(i), std::cmp::Reverse(i))).unwrap();
 
-    let sink = if wet.is_empty() { best(&|i| rim[i].min(4) * 3 + gate[i].min(6) * 2 + lumps(salt, at(i).0, at(i).1, 5, 8)) } else { wet[0] };
+    // What was let into the floor on purpose, a sluice's water or slag, has its hollow where it comes in.
+    let let_in = f.made_of(r).filter(|m| m.sinks()).and_then(|_| f.made.iter().find(|m| m.room == r)?.lies.first().map(|l| f.idx(l.x, l.y))).filter(|&i| hall.on[i]);
+    let sink = if let Some(i) = let_in { i } else if wet.is_empty() { best(&|i| rim[i].min(4) * 3 + gate[i].min(6) * 2 + lumps(salt, at(i).0, at(i).1, 5, 8)) } else { wet[0] };
     let down = hall.far(if wet.is_empty() { vec![sink] } else { wet.clone() });
     // Up where there is something worth going up for, if that is not at the door; else as far from it all as one can get.
     let prize = |i: usize| f.things.iter().any(|t| matches!(t.kind, ThingKind::Gem | ThingKind::Chest | ThingKind::Nest) && f.idx(t.x, t.y) == i);
@@ -97,6 +99,13 @@ pub fn shape(f: &mut Floor, r: usize, bounds: Bounds, salt: u32) {
         let floor = level.map_or(deep, |l| l + down[i].min(4) * 2);
         want[i] = if f.tiles[i] == Tile::Water { floor } else { h.max(floor).clamp(-slope * gate[i], high.min(slope * gate[i])) };
         if down[i] < NEVER && level.is_some() { want[i] = want[i].min(level.unwrap_or(deep) + slope * down[i]); }
+    }
+    let lie = hall.eased(&want, slope);
+    // Easing takes the small things out with the great ones. Trodden by nobody, it is nowhere even: a few sixteenths, everywhere.
+    for &i in &hall.all {
+        let ((x, y), least) = (at(i), level.map_or(deep, |l| l + 1));
+        if f.tiles[i] != Tile::Water { want[i] = (lie[i].max(least + 4) - lumps(salt ^ 13, x, y, 1, 4)).clamp(-slope * gate[i], slope * gate[i]); }
+        else { want[i] = lie[i]; }
     }
     let lie = hall.eased(&want, slope);
 
@@ -167,7 +176,16 @@ pub fn cavern(rng: &mut Rng, name: &'static str, w: i32, h: i32, wet: bool) -> O
         if rng.chance(0.5) { let (a, b) = *rng.pick(&[(0, 0), (1, 0), (0, 1), (1, 1)]); g.put(x + a, y + b, b'.'); }
         left -= 1;
     }
-    let g = g.trimmed();
+    let mut g = g.trimmed();
+    // A cave comes to its edge in few places. On each side it is let out where it is nearest, wide enough for a way in.
+    for side in 0..4 {
+        const WIDE: i32 = 4;
+        let len = if side % 2 == 0 { g.h } else { g.w };
+        let tile = |g: &Grid, k: i32, d: i32| match side { 0 => (g.w - 1 - d, k), 1 => (k, g.h - 1 - d), 2 => (d, k), _ => (k, d) };
+        let deep = |g: &Grid, k: i32| (1..len).find(|&d| { let (x, y) = tile(g, k, d); g.at(x, y) != b'#' }).unwrap_or(99);
+        let Some(from) = (1..len - WIDE).min_by_key(|&k| ((k..k + WIDE).map(|k| deep(&g, k)).sum::<i32>(), (2 * k + WIDE - len).abs(), k)) else { continue };
+        for k in from..from + WIDE { for d in 1..deep(&g, k).min(8) { let (x, y) = tile(&g, k, d); g.put(x, y, b'.'); } }
+    }
     g.whole().then_some(g)
 }
 

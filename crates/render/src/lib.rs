@@ -418,7 +418,7 @@ impl Renderer {
 
     /// Whether something long is still to be made before this floor can be drawn. Whoever shows it for the first time shows the dark card
     /// until it is not (`gem_ui::Ui::wait`).
-    pub fn lacks(&self, f: &Floor) -> bool { self.gpu.to_make(|_| true).is_some() && { let (sky, high) = (f.is_land(), Level::wide(f)); self.gpu.to_make(|k| k.holds_up(sky, high)).is_some() } }
+    pub fn lacks(&self, f: &Floor) -> bool { self.gpu.to_make(|_| true).is_some() && { let (sky, high, dug) = (f.is_land(), Level::wide(f), Level::dug(f)); self.gpu.to_make(|k| k.holds_up(sky, high, dug)).is_some() } }
 
     /// Makes the programs that not every floor is drawn with (`gpu::Late`) while nothing moves that could stumble: behind the dark card
     /// that names a floor, and the longest at the title while it is `idle`. One at a time, with a breath between them and never in a
@@ -430,8 +430,8 @@ impl Renderer {
         self.breath += dt;
         let title = screen == Screen::Title && self.idle;
         if screen != Screen::Floor && !title { return false; }
-        let high = self.level.deep;
-        let these = |k: Late| if title { k.on_title() } else { k.wanted(sky, high) };
+        let (high, dug) = (self.level.deep, self.level.has_cave());
+        let these = |k: Late| if title { k.on_title() } else { k.wanted(sky, high, dug) };
         let Some(next) = self.gpu.to_make(these) else { return false };
         if !self.ether.pouring() && self.breath > if title { BREATH.1 } else { BREATH.0 } {
             self.gpu.late(next);
@@ -662,12 +662,13 @@ mod tests {
     fn what_is_made_late_is_last_in_the_list() {
         assert_eq!(Late::ALL.map(|k| k.shader().0), ["compose above", "light low", "fx low", "air low", "level", "hand", "level"]);
         assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5, 6]);
-        assert_eq!(Late::ALL.map(|k| k.wanted(true, true)), [true, false, false, false, true, true, false]);
+        assert_eq!(Late::ALL.map(|k| k.wanted(true, true, false)), [true, false, false, false, true, true, false]);
         assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false, false]);
         // The yard waits for the two long ones and for nothing else, a high hall for none.
-        assert_eq!(Late::ALL.map(|k| k.holds_up(true, true)), [true, false, false, false, true, false, false]);
-        assert_eq!(Late::ALL.map(|k| k.holds_up(false, true)), [false; 7]);
-        assert_eq!(Late::ALL.map(Late::low), Late::ALL.map(|k| k.wanted(false, false) && k != Late::Hand));
+        assert_eq!(Late::ALL.map(|k| k.holds_up(true, true, false)), [true, false, false, false, true, false, false]);
+        assert_eq!(Late::ALL.map(|k| k.holds_up(false, true, false)), [false; 7]);
+        assert_eq!(Late::ALL.map(Late::low), Late::ALL.map(|k| k.wanted(false, false, false) && k != Late::Hand));
+        assert_eq!(Late::ALL.map(|k| k.holds_up(false, true, true)), [false, false, false, false, false, false, true], "a floor with a cave is shown once that can be drawn");
     }
 
     /// In the browser on Windows a program takes Direct3D the longer to make the more there is of it written out; how long its text is

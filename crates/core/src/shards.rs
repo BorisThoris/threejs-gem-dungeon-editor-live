@@ -583,7 +583,7 @@ impl World {
         let spin = V(d.between(-1.4, 1.4), d.between(-1.4, 1.4), d.between(-0.5, 0.5));
         let fall = (top - self.floor.ground[tile] - 0.3) / crate::tuning::frame::LOOSENS;
         let v = V(d.between(-0.3, 0.3), d.between(-0.3, 0.3), -(fall - 2.).clamp(0., FASTEST * 0.7));
-        let stuff = crate::tread::faced(self.floor.built_at(tile));
+        let stuff = self.floor.faced(tile);
         if let Some(k) = self.block_falls(Figure::Slab, V(x, y, top), 0., stuff, |_| true, v, spin) && let Some(s) = &mut self.lost[k].shard { s.struck = true; }
     }
     /// The stone between the roof and what held it comes down in blocks, with nothing under it any more. Whoever is there the

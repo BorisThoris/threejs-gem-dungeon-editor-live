@@ -54,14 +54,13 @@ const ABOVE: usize = SHADERS.len() - 4;
 pub enum Late { ComposeAbove, LightLow, FxLow, AirLow, Land, Hand, Cave }
 impl Late {
     pub const ALL: [Late; 7] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand, Late::Cave];
-    /// Whether a floor with a sky over it, or with great heights, is drawn with this one once it is there. Neither says whether it has caves, so theirs
-    /// is made when the first of them is drawn.
-    pub fn wanted(self, sky: bool, high: bool) -> bool { match self { Late::Hand => true, Late::ComposeAbove | Late::Land => sky, Late::Cave => false, _ => !high } }
+    /// Whether a floor with a sky over it, with great heights, or with a cave, is drawn with this one once it is there.
+    pub fn wanted(self, sky: bool, high: bool, dug: bool) -> bool { match self { Late::Hand => true, Late::ComposeAbove | Late::Land => sky, Late::Cave => dug, _ => !high } }
     /// Whether it is made while the title stands, if the yard comes next: what is long enough to be worth standing still for there.
     pub fn on_title(self) -> bool { matches!(self, Late::ComposeAbove | Late::Land) }
     /// Whether such a floor is not shown before this one is there. The card and the two pours around it take longer than to make
     /// what is short, which whoever sees the floor first waits for.
-    pub fn holds_up(self, sky: bool, high: bool) -> bool { self.on_title() && self.wanted(sky, high) }
+    pub fn holds_up(self, sky: bool, high: bool, dug: bool) -> bool { (self.on_title() || self == Late::Cave) && self.wanted(sky, high, dug) }
     /// What walks to a lamp on floors without great heights only. Nobody waits for it: see `Gpu::low`.
     pub fn low(self) -> bool { matches!(self, Late::LightLow | Late::FxLow | Late::AirLow) }
     pub fn shader(self) -> (&'static str, &'static str) { SHADERS[match self { Late::Land | Late::Cave => 0, Late::Hand => HAND, _ => ABOVE + self as usize }] }

@@ -29,6 +29,9 @@ impl<'a> Caves<'a> {
         snap(if level < f32::MAX { level } else { sum / f32::max(n, 1.) })
     }
 
+    /// The highest the roof comes over a tile. By the middle of it alone its own slope would throw a shadow on itself.
+    pub fn top(&self, x: i32, y: i32) -> f32 { AT.iter().map(|(p, q)| self.roof(x + p, y + q)).fold(f32::MIN, f32::max) + 0.06 }
+
     /// Everything seen from one tile. `lie`: the corners of the ground.
     pub fn build(&self, x: i32, y: i32, biome: u8, lie: &dyn Fn(i32, i32) -> [f32; 4], slabs: &mut Vec<Slab>) {
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
