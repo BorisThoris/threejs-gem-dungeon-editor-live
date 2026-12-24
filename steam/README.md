@@ -75,7 +75,19 @@ the list, with the Steam API name of each. Create these in **Steamworks > Stats 
 
 Each also wants a 64x64 icon, earned and unearned.
 
-They are sent by `crates/game/src/steam.rs`, which is compiled in only with `--features steam` and does nothing when the
+And these statistics, on the same page, each with the default 0 and set by the client. `Count::info` in
+`crates/game/src/platform/mod.rs` is the list; a test holds both tables to the program.
+
+| Stat | Type | What it counts |
+| --- | --- | --- |
+| `RUNS` | INT | Runs begun |
+| `ESCAPES` | INT | Escapes |
+| `GEMS` | INT | Gems carried off, in all |
+| `BEST_HAUL` | INT | Most gems in one escape |
+| `DEEPEST` | INT | Deepest floor |
+| `FASTEST` | INT | Fastest escape, in seconds |
+
+They are sent by `crates/game/src/platform/steam.rs`, which is compiled in only with `--features steam` and does nothing when the
 Steam client is not running. For testing outside Steam, put the app ID in a `steam_appid.txt` beside the executable.
 
 ## 6. Store page checklist

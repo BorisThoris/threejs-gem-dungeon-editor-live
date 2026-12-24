@@ -14,6 +14,7 @@ pub struct Choose { pub who: usize, pub seed: String, pub pad: bool, looked: boo
 
 const SEED: Id = 20;
 const GO: Id = 21;
+const TODAY: Id = 22;
 const PAD: Id = 40;
 /// Behind menus that have no dungeon behind them.
 pub const NIGHT: Color = [13, 11, 16, 255];
@@ -118,7 +119,7 @@ impl Ui {
             if col == 0 { y += step; }
             if !self.accept(hit, true) { continue; }
             match i {
-                0 => acts.push(Action::Resume), 1 => self.open(Screen::Choose), 2 => self.open(Screen::Deeds), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Records),
+                0 if self.two.is_some() => self.open(Screen::Which), 0 => acts.push(Action::Resume), 1 => self.open(Screen::Choose), 2 => self.open(Screen::Deeds), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Records),
                 5 => self.open(Screen::Options), _ => acts.push(Action::Exit),
             }
         }
@@ -200,10 +201,11 @@ impl Ui {
         }
         if self.nav.focus < 5 { self.glow_frame(pen, ctx.dt); }
         let label = if self.choose.seed.is_empty() { "Seed: any".to_string() } else { format!("Seed: {}", self.choose.seed) };
-        let (sw, gw) = (124., 110.);
-        let x = (foot.x + (foot.w - sw - gw - 8.) / 2.).round();
+        let (sw, gw, tw) = (124., 110., 60.);
+        let x = (foot.x + (foot.w - sw - gw - tw - 16.) / 2.).round();
         if self.button(pen, SEED, r(x, foot.y + 3., sw, bh), &label, true) { self.choose.pad = true; self.nav.enter(PAD); }
         if self.button(pen, GO, r(x + sw + 8., foot.y + 3., gw, bh), "Go down", true) { go = true; }
+        if self.button(pen, TODAY, r(x + sw + gw + 16., foot.y + 3., tw, bh), "Today", true) { return self.open(Screen::Today); }
         if go {
             self.nav.sounds.push(1);
             acts.push(Action::Start { delver: Delver::ALL[self.choose.who], seed: self.choose.seed.parse().ok() });

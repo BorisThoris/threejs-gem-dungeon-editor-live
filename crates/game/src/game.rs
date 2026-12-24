@@ -21,7 +21,10 @@ pub struct Hands<'a> {
 }
 /// What only the shell can do.
 #[derive(Clone, PartialEq, Debug)]
-pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed), /// Something for whoever is at the keyboard to copy.
+pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed), /// Of the runs of two machines this one's goes on, or the other's.
+    Which { here: bool }, /// The dungeon of the day has been got out of.
+    Score { day: u32, gems: i32, tape: String }, /// Go down into it: only the shell knows what day it is.
+    Today, /// Something for whoever is at the keyboard to copy.
     Print(String) }
 
 pub struct Game {
@@ -34,7 +37,8 @@ pub struct Game {
     pub hub: bool, home: gem_core::home::Home, dives: u32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
     pub tools: Tools,
     /// Whether runs are put on tape, and the one that is, or was last.
-    taping: bool, tape: Option<Recorder>,
+    taping: bool, tape: Option<Recorder>, /// The day whose dungeon this is, as long as the run counts.
+    day: Option<u32>,
 }
 
 impl Game {
@@ -50,7 +54,7 @@ impl Game {
         Game {
             world: None, ui: Ui::new(atlas), out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, hub: false, dives: 0, lab: false, tools: Tools::default(),
-            taping: false, tape: None,
+            taping: false, tape: None, day: None,
         }
     }
 
@@ -70,6 +74,23 @@ impl Game {
         self.enter(start.world_as(self.home.clone(), Shown::of(&self.records)).expect("a run that is begun has nothing to misread"));
         self.roll(start);
     }
+    /// The dungeon of the day: the same for everybody, whatever they have found. The first try counts, and only from the one end to the
+    /// other: a run that is left and come back to has no whole tape.
+    pub fn today(&mut self, day: u32) {
+        let first = !self.played(day);
+        let (seed, delver) = crate::daily::of(day);
+        let start = Start::New { seed, delver };
+        self.lab = false;
+        self.records.runs += 1;
+        self.store.put("records", &self.records.to_text());
+        self.store.put("today", &day.to_string());
+        self.enter(start.world().expect("a run that is begun has nothing to misread"));
+        let was = std::mem::replace(&mut self.taping, true);
+        self.roll(start);
+        self.taping = was;
+        self.day = first.then_some(day);
+    }
+    pub fn played(&self, day: u32) -> bool { self.store.get("today").trim().parse() == Ok(day) }
     /// Puts every run on tape, from the next one that is begun or come back to: a tape has to begin where its run does. Never the
     /// lab, which writes the world in too many ways to follow. Costs nothing when off.
     pub fn record(&mut self, on: bool) { self.taping = on; }
@@ -83,7 +104,7 @@ impl Game {
     pub fn watch(&mut self, w: World) { self.enter(w); self.tools.still = true; }
     fn enter(&mut self, w: World) {
         self.tools.rest();
-        self.tape = None;
+        (self.tape, self.day) = (None, None);
         (self.counted, self.dives) = (w.stats.taken, w.ways.dives);
         self.view = View { yaw: w.player.face, pitch: 0. };
         (self.world, self.paused, self.owed, self.held, self.over, self.pending) = (Some(w), false, 0., 0., false, Input::default());
@@ -206,6 +227,8 @@ impl Game {
         if ended && !self.over {
             for d in self.records.finish(w, self.counted) { self.asks.push(Ask::Deed(d)); self.ui.say(&format!("Deed done: {}", d.info().0)); }
             self.counted = w.stats.taken;
+            let out = (w.phase == Phase::Won).then_some(w.player.gems);
+            if let (Some(day), Some(gems)) = (self.day, out) && let Some(t) = self.tape().map(|t| t.to_text()) { self.asks.push(Ask::Score { day, gems, tape: t }); }
             self.store.put("records", &self.records.to_text());
         }
         self.over = ended;
@@ -236,6 +259,8 @@ impl Game {
             // The lab leaves no trace, not even of having been told.
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
+            (Action::Today, _) => self.asks.push(Ask::Today),
+            (Action::Which { here }, _) => self.asks.push(Ask::Which { here }),
             (Action::UseItem(i), Some(w)) => { let e = w.use_item(i); if !e.is_empty() { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
@@ -249,6 +274,9 @@ impl Game {
         if let (Some(b), Some(r), Some(w)) = (does, &mut self.tape, &self.world) { r.between(b, w); }
     }
 
+    /// Somebody else has written in the store: the run that can be gone on with is the one that lies there now.
+    pub fn read_again(&mut self) { let saved = self.store.get("run"); self.saved = if World::resume(&saved).is_some() { saved } else { String::new() }; }
+    pub fn store(&self) -> &Store { &self.store }
     /// Leaving the program mid-run keeps the floor you were on.
     pub fn leave(&mut self) { self.save(); }
 }
@@ -266,7 +294,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Mend { .. }) => Between::Mend,
         Action::Work(Work::Bind(s)) => Between::Bind(*s),
         Action::Work(Work::Snuff) => Between::Snuff,
-        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) => return None,
+        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today => return None,
     })
 }
 

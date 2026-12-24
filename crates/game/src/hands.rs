@@ -3,7 +3,7 @@
 use crate::keys;
 use gem_core::Input;
 use gem_ui::Touch;
-use gem_ui::{Bind, Device, Press, Settings, Ui};
+use gem_ui::{Bind, Device, PadKind, Press, Settings, Ui};
 use gilrs::{Axis, Button, EventType, Gilrs};
 use winit::keyboard::KeyCode;
 
@@ -29,7 +29,8 @@ pub struct Hands {
     pub mouse: Option<(f32, f32)>, mouse_held: [bool; 2],
     pub fingers: Vec<Finger>, pub touch: Input, /// The inspector's buttons that were pressed, until the shell hands them on.
     pub tools: Vec<gem_ui::Tool>,
-    pub device: Device, running: bool,
+    pub device: Device, /// The make of the pad that was last pressed, and that it has gone while it was the one in hand.
+    pub pad_kind: PadKind, pub pad_lost: bool, running: bool,
     pad: Option<Gilrs>, pad_stick: (f32, f32), pad_aim: (f32, f32), pad_run: bool, pad_power: bool, pad_repeat: f32, /// How long the right stick has been pressed in, until that has meant something.
     pad_map: Option<f32>,
 }
@@ -38,7 +39,7 @@ impl Hands {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Hands {
         Hands {
-            held: vec![], press: Press::default(), shot: Input::default(), look: (0., 0.), wheel: 0., mouse: None, mouse_held: [false; 2], fingers: vec![], touch: Input::default(), tools: vec![], device: Device::Keyboard, running: false,
+            held: vec![], press: Press::default(), shot: Input::default(), look: (0., 0.), wheel: 0., mouse: None, mouse_held: [false; 2], fingers: vec![], touch: Input::default(), tools: vec![], device: Device::Keyboard, pad_kind: PadKind::Xbox, pad_lost: false, running: false,
             pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_power: false, pad_repeat: 0., pad_map: None,
         }
     }
@@ -190,7 +191,8 @@ impl Hands {
     fn poll_pad(&mut self, dt: f32) {
         let Some(mut g) = self.pad.take() else { return };
         while let Some(e) = g.next_event() {
-            match e.event { EventType::ButtonPressed(b, _) => self.pad_press(b), EventType::AxisChanged(_, v, _) if v.abs() > 0.5 => self.device = Device::Pad, _ => {} }
+            if matches!(e.event, EventType::ButtonPressed(..)) { let p = g.gamepad(e.id); self.pad_kind = PadKind::of(p.vendor_id(), p.name()); }
+            match e.event { EventType::Disconnected if self.device == Device::Pad => self.pad_lost = true, EventType::ButtonPressed(b, _) => self.pad_press(b), EventType::AxisChanged(_, v, _) if v.abs() > 0.5 => self.device = Device::Pad, _ => {} }
         }
         // The pad in use is whichever is pushed hardest.
         (self.pad_stick, self.pad_aim) = ((0., 0.), (0., 0.));

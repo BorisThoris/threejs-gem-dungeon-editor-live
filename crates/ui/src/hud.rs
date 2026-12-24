@@ -97,31 +97,7 @@ pub fn keycap(pen: &mut Pen, x: f32, y: f32, name: &str) -> f32 {
     pen.text(x + ((w - pen.width(name)) / 2.).ceil(), y + 2., name, [34, 27, 38, 255], On::Bare);
     w
 }
-/// A round face button, 11 across, its letter in the colour pads use.
-pub fn face_button(pen: &mut Pen, x: f32, y: f32, l: &str) {
-    pen.icon(Icon::PadFace, x, y);
-    let c = match l { "A" => [140, 214, 104, 255], "B" => [244, 112, 98, 255], "X" => [120, 184, 250, 255], "Y" => [250, 212, 96, 255], _ => WHITE };
-    pen.text(x + 3., y + 2., l, c, On::Bare);
-}
-pub fn pad_glyph(pen: &mut Pen, x: f32, y: f32, b: PadButton) -> f32 {
-    use PadButton::*;
-    let mut word = |n: Nine, s: &str| { pen.nine(n, r(x, y, 17., 12.), WHITE); let w = pen.width(s); pen.text(x + ((17. - w) / 2.).ceil(), y + 2., s, WHITE, On::Bare); 17. };
-    match b {
-        A => { face_button(pen, x, y, "A"); 11. } B => { face_button(pen, x, y, "B"); 11. } X => { face_button(pen, x, y, "X"); 11. } Y => { face_button(pen, x, y, "Y"); 11. }
-        Lb => word(Nine::Pad, "LB"), Rb => word(Nine::Pad, "RB"), Lt => word(Nine::Trigger, "LT"), Rt => word(Nine::Trigger, "RT"),
-        LeftStick => { face_button(pen, x, y, "L"); 11. } RightStick => { face_button(pen, x, y, "R"); 11. } LeftClick => word(Nine::Pad, "L3"), RightHold => { word(Nine::Pad, "R3"); pen.text(x + 20., y + 2., "hold", TEXT, On::Shade); 20. + pen.width("hold") }
-        Start => { pen.icon(Icon::PadStart, x, y + 2.); 13. } Back => { pen.icon(Icon::PadBack, x, y + 2.); 13. }
-        Up | Right | Down | Left => {
-            pen.icon(Icon::PadDpad, x, y + 1.);
-            // The arm in question is lit and stands proud, so it reads without colour.
-            let (dx, dy, w, h) = match b { Up => (4., -1., 3., 4.), Down => (4., 6., 3., 4.), Left => (-1., 3., 5., 3.), _ => (7., 3., 5., 3.) };
-            pen.rect(r(x + dx - 1., y + dy, w + 2., h + 2.), INK);
-            pen.rect(r(x + dx, y + 1. + dy, w, h), GOLD);
-            11.
-        }
-    }
-}
-pub fn pad_width(b: PadButton) -> f32 { use PadButton::*; match b { Lb | Rb | Lt | Rt | LeftClick => 17., RightHold => 38., Start | Back => 13., _ => 11. } }
+pub use crate::glyphs::{pad_glyph, pad_width};
 /// Mouse buttons are drawn, not named: the shell calls them "Left mouse" and "Right mouse".
 fn mouse(name: &str) -> Option<Icon> { match name { "Left mouse" => Some(Icon::MouseL), "Right mouse" => Some(Icon::MouseR), _ => None } }
 

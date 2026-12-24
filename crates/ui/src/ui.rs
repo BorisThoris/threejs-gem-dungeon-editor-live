@@ -17,7 +17,7 @@ use crate::*;
 use gem_core::Phase;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Naming, Chart, Abandon, Floor, Cross, End }
+pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Naming, Chart, Abandon, Floor, Cross, End, Which, Today }
 
 pub struct Ui {
     pub(crate) art: Art, pub(crate) nav: Nav,
@@ -39,6 +39,10 @@ pub struct Ui {
     pub(crate) listen: Option<usize>, pub(crate) swapped: String,
     /// The records as they stood while this run was being played, to tell what it changed.
     pub(crate) before: Records,
+    /// What there is to choose between, and that the player would rather say later.
+    pub(crate) two: Option<[String; 2]>, pub(crate) later: bool, /// The dungeon of the day.
+    pub today: crate::Today, /// What kind of pad the prompts are drawn for.
+    pub pad: crate::PadKind,
     /// The first press of a button that asks twice.
     pub(crate) sure: bool,
     /// Pointer height last frame, for dragging a list with a finger.
@@ -59,7 +63,7 @@ impl Ui {
             knowhow: Default::default(), codex: Default::default(),
             chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(),
             forge: Default::default(), power: Default::default(),
-            listen: None, swapped: String::new(), before: Records::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., #[cfg(test)] log: Default::default(),
+            listen: None, swapped: String::new(), before: Records::default(), two: None, later: false, today: Default::default(), pad: Default::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., #[cfg(test)] log: Default::default(),
         }
     }
     /// The interface's texture: width, height, RGBA. Texel (0,0) is solid white. Sample with nearest; alpha is straight.
@@ -75,6 +79,9 @@ impl Ui {
     /// The options screen is waiting for a key: send the next one as `Press::raw_key`, and Escape as `back` to give up.
     pub fn listening(&self) -> bool { self.listen.is_some() }
 
+    pub fn show_today(&mut self) { self.open(Screen::Today); }
+    /// The page of the day is up: its board is wanted.
+    pub fn today_open(&self) -> bool { self.top() == Screen::Today }
     pub(crate) fn top(&self) -> Screen { *self.stack.last().unwrap_or(&self.base) }
     pub(crate) fn open(&mut self, s: Screen) { self.stack.push(s); self.arrive(); }
     pub(crate) fn close(&mut self) { self.stack.pop(); self.nav.sounds.push(2); self.arrive(); }
@@ -122,6 +129,7 @@ impl Ui {
             if base == Screen::Pause { if let Some(s) = self.direct { self.stack.push(s); } } else { self.direct = None; }
             self.arrive();
         }
+        if self.two.is_some() && !self.later && self.top() == Screen::Title { self.open(Screen::Which); }
         self.t += ctx.dt;
         self.black = (self.black - ctx.dt * 1.6).max(0.);
         if let Some(w) = ctx.world {
@@ -129,6 +137,7 @@ impl Ui {
             self.satchel.watch(w);
         }
         let mut pen = Pen::new(&mut out.quads, settings.high_contrast);
+        pen.pad = self.pad;
         #[cfg(test)] { pen.log = std::mem::take(&mut self.log); }
         let mut press = ctx.press;
         if self.listen.is_some() { press = Press { raw_key: press.raw_key, back: press.back, ..Press::default() }; }
@@ -153,6 +162,8 @@ impl Ui {
             Screen::Floor => self.floor_card(ctx, settings, &mut pen),
             Screen::Cross => self.crossroads(ctx, &mut pen, &mut acts),
             Screen::End => self.ending(ctx, &mut pen, &mut acts),
+            Screen::Today => self.today_page(ctx, &mut pen, &mut acts),
+            Screen::Which => self.which(ctx, &mut pen, &mut acts),
         }
         if self.black > 0. { pen.rect(r(0., 0., ctx.w, ctx.h), fade(INK, smooth(self.black))); }
         pen.layer();
@@ -161,7 +172,7 @@ impl Ui {
         if let Some(at) = self.nav.pressed { self.chosen = Some(at); }
         out.focus = self.chosen.unwrap_or((ctx.w / 2., ctx.h / 2.));
         out.screen = match self.top() {
-            Screen::Title => crate::Screen::Title, Screen::Choose => crate::Screen::Choose, Screen::Deeds | Screen::Handbook => crate::Screen::Deeds, Screen::Records => crate::Screen::Records, Screen::Options => crate::Screen::Options,
+            Screen::Title | Screen::Which => crate::Screen::Title, Screen::Choose | Screen::Today => crate::Screen::Choose, Screen::Deeds | Screen::Handbook => crate::Screen::Deeds, Screen::Records => crate::Screen::Records, Screen::Options => crate::Screen::Options,
             Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming | Screen::Forge => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon => crate::Screen::Pause,
             Screen::Floor => crate::Screen::Floor, Screen::Cross => crate::Screen::Crossroads,
             Screen::End => if ctx.world.is_some_and(|w| w.phase == Phase::Won) { crate::Screen::Won } else { crate::Screen::Lost },
@@ -299,7 +310,7 @@ fn hint_width(pen: &Pen, ctx: &Ctx, accept: bool) -> f32 {
 }
 fn hint(pen: &mut Pen, ctx: &Ctx, accept: bool, x: f32, y: f32) {
     match ctx.device {
-        Device::Pad => crate::hud::face_button(pen, x, y + 1., if accept { "A" } else { "B" }),
+        Device::Pad => { crate::hud::pad_glyph(pen, x, y + 1., if accept { crate::PadButton::A } else { crate::PadButton::B }); },
         Device::Touch => pen.icon(Icon::ArrowL, x, y + 3.),
         Device::Keyboard => { crate::hud::keycap(pen, x, y, if accept { "Enter" } else { "Esc" }); }
     }

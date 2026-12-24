@@ -144,7 +144,7 @@ impl Ui {
                     let hit = begin(self, pen, KEYS + i as Id, b.name(), false);
                     if self.accept(hit, true) { self.listen = Some(i); self.swapped.clear(); }
                     let waiting = self.listen == Some(i);
-                    if hit.on { about.push_str(if waiting { "Press the key you want. Esc keeps the old one." } else { "Pick this, then press a key. A key already in use trades places." }); }
+                    if hit.on { about.push_str(if waiting { if ctx.device == Device::Pad { "Press the key you want. Your way back keeps the old one." } else { "Press the key you want. Esc keeps the old one." } } else { "Pick this, then press a key. A key already in use trades places." }); }
                     if !shown { continue; }
                     let p = pad_button(b);
                     let px = right.right() - pad_width(p);

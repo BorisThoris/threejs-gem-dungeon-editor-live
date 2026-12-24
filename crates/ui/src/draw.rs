@@ -58,7 +58,8 @@ pub const LINE: f32 = 11.;
 
 pub struct Pen<'a> {
     pub out: &'a mut Vec<Quad>, pub sheet: &'static Sheet, pub clip: Option<R>, pub alpha: f32, pub dx: f32, pub dy: f32,
-    pub contrast: bool,
+    pub contrast: bool, /// Whose buttons are drawn: with two at one screen it may change between them.
+    pub pad: crate::PadKind,
     #[cfg(test)] pub log: Log,
 }
 /// What the layout test looks at: every line of text, where it was drawn, on which layer, and anything that did not fit.
@@ -68,7 +69,7 @@ pub struct Log { pub faults: Vec<String>, pub lines: Vec<(R, u32, String)>, pub 
 
 impl<'a> Pen<'a> {
     pub fn new(out: &'a mut Vec<Quad>, contrast: bool) -> Pen<'a> {
-        Pen { out, sheet: Sheet::get(), clip: None, alpha: 1., dx: 0., dy: 0., contrast, #[cfg(test)] log: Log::default() }
+        Pen { out, sheet: Sheet::get(), clip: None, alpha: 1., dx: 0., dy: 0., contrast, pad: Default::default(), #[cfg(test)] log: Log::default() }
     }
     /// From here on, text may cover what was drawn before.
     pub fn layer(&mut self) { #[cfg(test)] { self.log.layer += 1; } }
