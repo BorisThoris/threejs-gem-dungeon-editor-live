@@ -1128,6 +1128,31 @@ pub mod beings {
     pub const SPLITS_APART: f32 = 0.45;
 }
 
+/// Relics that do something to matter, what delvers bring of it, and what the shopkeeper is short of.
+pub mod wares {
+    /// How many times as far a stuff goes with the hook.
+    pub const HOOK_GOES: u16 = 2;
+    /// A shove with the glove: how far ahead the cold is, how far about that place it goes, and how many seconds of cold it is.
+    pub const GLOVE_REACH: f32 = 1.3;
+    pub const GLOVE_WIDE: f32 = 1.1;
+    pub const GLOVE_SECS: f32 = 20.;
+    /// How far off a blow with the pommel puts its spark, and how far about it what is brittle splits.
+    pub const FLINT_REACH: f32 = 1.1;
+    pub const SPLIT_REACH: f32 = 1.1;
+    /// A commission: grains of one stuff, the gems for it, and how many times that much has to be on the floor before he asks. How
+    /// far down one looks to hand it over, when he could do something else.
+    pub const ASKS: u16 = 150;
+    pub const PAYS: i32 = 2;
+    pub const PLENTY: f32 = 2.;
+    pub const LOOKS_DOWN: f32 = -0.45;
+    /// The share of a thing that comes to hand when it is broken, by how its stuff breaks (measured on thirty runs, and the low
+    /// side of it); and of a body, but for its plate.
+    pub const BLOCKS: f32 = 0.04;
+    pub const RINGS: f32 = 0.07;
+    pub const SPLINTERS: f32 = 0.2;
+    pub const BODIES: f32 = 0.33;
+}
+
 /// Light out of matter, and what stands in its way. See `shine.rs`.
 pub mod shine {
     /// How far a whole Warden and a full sac shine. What is left of either shines less far.
@@ -1334,12 +1359,23 @@ pub mod wonders {
     pub const STRAYS: usize = 6;
 }
 
+/// How often a night is one of these. The rest are quiet; so is any after one that was not. See `nights.rs`.
+pub mod nights {
+    pub const FALLING: f32 = 0.16;
+    pub const RED: f32 = 0.11;
+    pub const LIGHTS: f32 = 0.16;
+}
 /// The open sky and its weather. See `crate::sky`.
 pub mod sky {
     /// Seconds in a day, the hour the first one begins at, and for how long it stays fair.
     pub const DAY: f64 = 1200.;
     pub const FIRST_HOUR: f32 = 10.;
     pub const FAIR: f32 = 700.;
+    /// How the hours are spread over those seconds, from the first: day and evening go slowly, and a night is soon over.
+    pub const HOURS: [(f32, f32); 7] = [(0., FIRST_HOUR), (0.33, 16.5), (0.47, 18.), (0.6, 20.5), (0.8, 28.9), (0.9, 32.), (1., 24. + FIRST_HOUR)];
+    /// What share of a day a dive costs, besides the time it takes; the hour, just after sunrise, one comes up at who would come up at night twice running.
+    pub const DIVE: f64 = 0.12;
+    pub const EARLY: f32 = 6.1;
     /// Seconds from one weather to the next.
     pub const FRONT: f64 = 420.;
     /// Degrees: over a whole day, between noon and midnight each way, and between a warm week and a cold one.

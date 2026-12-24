@@ -28,6 +28,8 @@ pub struct Gear {
     pub bound: crate::craft::Bound,
 }
 impl Gear {
+    /// What a delver comes down with.
+    pub(crate) fn brought(k: &crate::data::Kit) -> Gear { Gear { cracked: k.cracked, bound: crate::craft::Bound::brought(k), ..Default::default() } }
     /// For the lab and for pictures: every edge as far gone as `dull`, a whole suit or none.
     pub(crate) fn worn_to(dull: f32, plates: bool, cracked: bool) -> Gear {
         let whole = format!("{:?}:{}", Figure::Ironhand, u32::MAX);
@@ -156,6 +158,7 @@ impl World {
         let (x, y, a, w) = (self.player.x, self.player.y, self.player.face, self.player.weapon);
         if !any { return; }
         let far = (crate::nav::ray(&self.floor, x, y, a, 1.) - 0.08).clamp(0.1, 0.9);
+        self.flint(met);
         if self.edge_wears(met, far) || met <= 0. { return; }
         let had = self.player.gear.nicks(w);
         let dull = (self.player.gear.dull[w as usize] + WEAR * met).min(1.);
