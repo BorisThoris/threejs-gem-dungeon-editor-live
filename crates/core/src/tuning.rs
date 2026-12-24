@@ -2027,6 +2027,23 @@ pub mod masonry {
     pub const SEEN: (f32, f32) = (0.25, 2.5);
 }
 /// How whoever built a place cut and set its stones: see `crate::pieces`. In units.
+pub mod age {
+    /// How old what is built is on the first floor; the third is a third as old. In so many steps.
+    pub const YEARS: f32 = 450.;
+    pub const STEPS: u32 = 12;
+    /// How many of those years count for a joint that was well made, and for the worst there is.
+    pub const WELL: f32 = 0.3;
+    pub const BADLY: f32 = 4.;
+    /// Wetter ground than this makes a wall damp; and how damp moss keeps the foot of one anywhere.
+    pub const DAMP_FROM: f32 = 0.12;
+    pub const MOSS_DAMP: f32 = 0.75;
+    /// Water runs down a wall so much further than it climbs in it: a tile down is as this much up.
+    pub const RUNS_DOWN: f32 = 0.35;
+    /// How far from the way in a winter gets.
+    pub const FROST_REACH: f32 = 12.;
+    /// No joint is further open than this by itself: whatever stands has stood until now.
+    pub const MOST: f32 = 0.6;
+}
 pub mod pieces {
     pub struct Hand { /// The furthest a face stands out, and sits back. Most do far less.
         pub out: f32, pub back: f32, /// How wide a joint is, from and to; how far round the edges are worn, and how much of a corner may be off.
