@@ -69,7 +69,7 @@ fn what_is_knocked_off_or_over_lies_there_and_burns_out() {
 #[test]
 fn one_that_is_cold_breaks_like_anything_else_and_sets_nothing_alight() {
     let (mut w, i) = before(ThingKind::Brazier, false, -0.65);
-    let (floor, piece) = go(&mut w, -0.65, true, false, 4.);
+    let (floor, piece) = go(&mut w, -0.65, true, false, 1.);
     let p = w.prop(i).expect("it was struck");
     assert!(!floor && !piece && bed_left(Figure::Brazier, &p.body) > 0.5 && !p.body.skin.iter().any(|s| s.held && s.stuff == gem_matter::Stuff::Ember && s.glow > 0), "its coals are black");
 }

@@ -1228,7 +1228,7 @@ impl World {
         if t.kind == ThingKind::Cauldron { t.face = angle; let to = self.within(x, y); self.pour(Stuff::Tallow, to.0, to.1, crate::tuning::made::CAULDRON_HOLDS); self.events.push(Event { kind: Ev::Pour, x, y, h: 0.4, n: Stuff::Tallow as usize as f32, cells: crate::tuning::made::CAULDRON_HOLDS as u64, mob: None }); }
         if crate::perches::is_perch(self.floor.things[i].kind) { self.floor.things[i].on = true; self.perch_goes(i, angle); }
         self.emit(Ev::Smash, x, y, 1.);
-        if !self.ignite_by(x, y, SPILL_BURNS, Spark::You) { let (x, y) = (self.floor.things[i].x, self.floor.things[i].y); self.ignite_by(x, y, SPILL_BURNS, Spark::You); }
+        self.coals_fall(i, x, y);
     }
 
     fn flames(&mut self) {
