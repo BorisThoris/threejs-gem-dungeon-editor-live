@@ -276,7 +276,17 @@ fn what_is_left_of_the_statue_is_not_in_the_way() {
     }
 }
 
-/// Lanterns stand beside the road, throw their light on it, and burn at night only.
+/// A lit bomb, a scream of iron: down there the Warden would have the scent. Up here there is no Warden to have it.
+#[test]
+fn no_noise_rouses_anything_above_ground() {
+    let mut w = above();
+    w.player.items = vec![Item::Dread, Item::Rattle];
+    for place in 0..2 { w.use_item(place); }
+    assert!(w.player.items.is_empty() && w.alarm == 0., "{}", w.alarm);
+    assert!(!w.notice.contains("Warden has your scent"), "{}", w.notice);
+}
+
+/// Lanterns stand beside the road, throw their light on it, and burn at night only: somebody comes and sees to them.
 #[test]
 fn a_lantern_stands_by_the_road_and_burns_at_night() {
     let mut w = World::lab_land(5);
@@ -289,20 +299,13 @@ fn a_lantern_stands_by_the_road_and_burns_at_night() {
     let (x, y) = (w.floor.things[posts[0]].x, w.floor.things[posts[0]].y);
     (w.player.x, w.player.y) = (x + 3., y);
     let shines = |w: &World| w.lights.iter().any(|l| l.kind == LightKind::Glass);
-    w.sky.fix(Some(at(0.)));
-    for _ in 0..60 { w.step(&Input::default()); }
+    w.sky.fix(Some(at(19.)));
+    let until = |w: &mut World, on: bool| for _ in 0..60 * 90 { if posts.iter().all(|&i| w.floor.things[i].on == on) { break; } w.step(&Input::default()); };
+    until(&mut w, true);
+    w.step(&Input::default());
     assert!(posts.iter().all(|&i| w.floor.things[i].on) && shines(&w));
     w.sky.fix(Some(at(12.)));
-    for _ in 0..60 { w.step(&Input::default()); }
+    until(&mut w, false);
+    w.step(&Input::default());
     assert!(posts.iter().all(|&i| !w.floor.things[i].on) && !shines(&w));
-}
-
-/// A lit bomb, a scream of iron: down there the Warden would have the scent. Up here there is no Warden to have it.
-#[test]
-fn no_noise_rouses_anything_above_ground() {
-    let mut w = above();
-    w.player.items = vec![Item::Dread, Item::Rattle];
-    for place in 0..2 { w.use_item(place); }
-    assert!(w.player.items.is_empty() && w.alarm == 0., "{}", w.alarm);
-    assert!(!w.notice.contains("Warden has your scent"), "{}", w.notice);
 }

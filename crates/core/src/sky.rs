@@ -262,7 +262,6 @@ impl World {
         s.seen();
         self.rain_stands();
         self.rain_quenches();
-        self.lanterns();
         self.shores_freeze();
         self.sky_strikes();
     }
@@ -311,12 +310,6 @@ impl World {
         let wet = |w: &World, x: f32, y: f32| falls(w, x, y) > 0.1;
         for i in 0..self.mobs.len() { let m = &self.mobs[i]; if m.body.hot > 0 && wet(self, m.x, m.y) { self.sim.rained += falls(self, self.mobs[i].x, self.mobs[i].y); if self.sim.rained >= 2. { self.sim.rained = 0.; self.mobs[i].body.douse(); } } }
         for i in 0..self.props.len() { let t = &self.floor.things[self.props[i].thing]; let (x, y) = (t.x, t.y); if self.props[i].body.hot > 0 && wet(self, x, y) && !self.hot(x, y) { self.props[i].body.douse(); } }
-    }
-    /// They burn from dusk to dawn. Whoever comes to light them by hand comes here instead.
-    fn lanterns(&mut self) {
-        if !self.sim.beat.is_multiple_of(RAIN_LOOKS) { return; }
-        let night = self.sky.night();
-        for t in &mut self.floor.things { if t.kind == ThingKind::Lamppost && !t.gone { t.on = night; } }
     }
     /// Still water by the land goes over with ice when it is cold enough for long enough. What thaws it is what thaws any.
     fn shores_freeze(&mut self) {
