@@ -6,7 +6,7 @@ use crate::map::*;
 use crate::nav::clear;
 use crate::pack::Pack;
 use crate::state::*;
-use crate::tuning::{DT, seeps::RIMED, senses::*, wet::CELLS};
+use crate::tuning::{DT, seeps::{BLACK, RIMED}, senses::*, wet::CELLS};
 use gem_matter::chills;
 
 /// The kinds of trace, as `Traces::level` takes them.
@@ -24,27 +24,28 @@ pub struct Traces {
     /// grows no faster for that.
     had: Vec<(u8, u8)>,
     /// Cells that were damp and have rime on them since somebody last asked.
-    pub(crate) froze: Vec<u32>,
+    pub(crate) froze: Vec<u32>, /// And those a fire has blackened since then.
+    pub(crate) seared: Vec<u32>,
 }
 /// What is written of them: the cells with anything on them and how much of each kind, and those that had frost lately. All
 /// others are clean.
-struct Marks { w: i32, h: i32, turn: usize, cells: Vec<u32>, levels: Vec<[u8; 3]>, frost: Vec<(u32, (u8, u8))>, froze: Vec<u32> }
-crate::pack::pack!(Marks { w, h, turn, cells, levels, frost, froze });
+struct Marks { w: i32, h: i32, turn: usize, cells: Vec<u32>, levels: Vec<[u8; 3]>, frost: Vec<(u32, (u8, u8))>, froze: Vec<u32>, seared: Vec<u32> }
+crate::pack::pack!(Marks { w, h, turn, cells, levels, frost, froze, seared });
 impl Pack for Traces {
     fn put(&self, o: &mut crate::pack::Out) {
         // `of` says where each is in `cells`, and `rev` is for whoever draws them.
-        let Traces { w, h, rev: _, cells, much, of: _, turn, had, froze } = self;
+        let Traces { w, h, rev: _, cells, much, of: _, turn, had, froze, seared } = self;
         Marks {
             w: *w, h: *h, turn: *turn, cells: cells.clone(), levels: cells.iter().map(|c| much.each_ref().map(|m| m[*c as usize])).collect(),
-            froze: froze.clone(), frost: had.iter().enumerate().filter(|h| *h.1 != (0, 0)).map(|(i, h)| (i as u32, *h)).collect(),
+            froze: froze.clone(), seared: seared.clone(), frost: had.iter().enumerate().filter(|h| *h.1 != (0, 0)).map(|(i, h)| (i as u32, *h)).collect(),
         }.put(o);
     }
     fn get(i: &mut crate::pack::In) -> Option<Traces> {
-        let Marks { w, h, turn, cells, levels, frost, froze } = Marks::get(i)?;
+        let Marks { w, h, turn, cells, levels, frost, froze, seared } = Marks::get(i)?;
         if !(0..=512 * CELLS).contains(&w) || !(0..=512 * CELLS).contains(&h) || levels.len() != cells.len() { return None; }
         let n = (w * h) as usize;
-        if froze.iter().any(|c| *c as usize >= n) { return None; }
-        let mut t = Traces { w, h, rev: 0, much: std::array::from_fn(|_| vec![0; n]), of: vec![0; n], turn, had: vec![(0, 0); n], cells, froze };
+        if froze.iter().chain(&seared).any(|c| *c as usize >= n) { return None; }
+        let mut t = Traces { w, h, rev: 0, much: std::array::from_fn(|_| vec![0; n]), of: vec![0; n], turn, had: vec![(0, 0); n], cells, froze, seared };
         for (k, c) in t.cells.iter().enumerate() {
             let to = t.of.get_mut(*c as usize).filter(|o| **o == 0)?;
             *to = k as u32 + 1;
@@ -58,7 +59,7 @@ impl Pack for Traces {
 /// Steps of a trace that can be told apart.
 const SHADES: u8 = 32;
 impl Traces {
-    fn of(f: &Floor, rev: u32) -> Traces { let (w, h) = (f.w * CELLS, f.h * CELLS); let n = (w * h) as usize; Traces { w, h, rev: rev + 1, cells: vec![], much: std::array::from_fn(|_| vec![0; n]), of: vec![0; n], turn: 0, had: vec![(0, 0); n], froze: vec![] } }
+    fn of(f: &Floor, rev: u32) -> Traces { let (w, h) = (f.w * CELLS, f.h * CELLS); let n = (w * h) as usize; Traces { w, h, rev: rev + 1, cells: vec![], much: std::array::from_fn(|_| vec![0; n]), of: vec![0; n], turn: 0, had: vec![(0, 0); n], froze: vec![], seared: vec![] } }
     fn cell(&self, x: f32, y: f32) -> Option<usize> { let c = |v: f32| (v * CELLS as f32).floor() as i32; let (x, y) = (c(x), c(y)); (x >= 0 && y >= 0 && x < self.w && y < self.h).then_some((y * self.w + x) as usize) }
     /// How much of a trace there is in a cell, 0 to 255.
     pub fn level(&self, k: Trace, cell: u32) -> u8 { self.much[k as usize].get(cell as usize).copied().unwrap_or(0) }
@@ -96,7 +97,11 @@ impl World {
     pub(crate) fn chars(&mut self, x: f32, y: f32, r: f32, by: f32) {
         for (c, d, p) in round(&self.traces, x, y, r) {
             let to = 300. * (1. - d / r) + 90. * (whim(c) - 0.5);
-            if to > self.traces.much[Trace::Char as usize][c] as f32 && self.floor.tile(p.0, p.1).open() && clear(&self.floor, x, y, p.0, p.1, false) { self.traces.grow(Trace::Char, c, to, by); self.traces.much[Trace::Damp as usize][c] = 0; }
+            if to > self.traces.much[Trace::Char as usize][c] as f32 && self.floor.tile(p.0, p.1).open() && clear(&self.floor, x, y, p.0, p.1, false) {
+                let was = self.traces.much[Trace::Char as usize][c];
+                self.traces.grow(Trace::Char, c, to, by);
+                if was < BLACK && self.traces.much[Trace::Char as usize][c] >= BLACK { self.traces.seared.push(c as u32); }
+                self.traces.much[Trace::Damp as usize][c] = 0; }
         }
     }
 

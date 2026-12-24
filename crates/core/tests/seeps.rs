@@ -79,6 +79,27 @@ fn a_root_that_swells_widens_the_joint_it_lies_over() {
     assert!(!on.is_empty() && !now.is_empty() && now.iter().all(|j| (0.004..0.4).contains(&j.2) && on.iter().any(|p| (p.1 - j.0).abs() < 1.5)));
 }
 
+/// Moss holds the bed of a joint until fire or bile has been there. Then the water takes it.
+#[test]
+fn what_holds_the_bed_can_be_killed() {
+    let goes = |by: Option<Stuff>| {
+        let mut w = wall(Biome::Moss);
+        match by {
+            Some(Stuff::Oil) => for _ in 0..3 { for y in [9.2, 9.8] { w.lab_pour(Stuff::Oil, 6.5, y); w.lab_light(6.5, y); } wait(&mut w, 15.); },
+            Some(s) => for _ in 0..12 { for y in [9.2, 9.8] { w.lab_pour(s, 6.6, y); } wait(&mut w, 10.); },
+            None => {}
+        }
+        wait(&mut w, 60.);
+        let was = open(&w);
+        for _ in 0..24 { for y in [9.2, 9.8] { w.lab_pour(Stuff::Water, 6.6, y); } wait(&mut w, 10.); }
+        let now = opened(&w, &was);
+        (now.len(), now.iter().fold(0f32, |m, j| m.max(j.2)))
+    };
+    let (alive, burnt, soured) = (goes(None), goes(Some(Stuff::Oil)), goes(Some(Stuff::Bile)));
+    println!("alive {alive:?}, burnt {burnt:?}, soured {soured:?}");
+    assert!(alive.0 == 0 && burnt.0 > 1 && soured.0 > 1);
+}
+
 /// Where nobody does anything no wall is any other after some minutes, and nothing of one is written down.
 #[test]
 fn a_floor_left_alone_keeps_its_walls() {

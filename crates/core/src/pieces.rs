@@ -56,7 +56,8 @@ pub struct Joint { pub of: Id, pub side: u8, /// What is there. None: air, and t
     pub to: Option<Id>, pub from: [f32; 3], pub upto: [f32; 3], /// How wide it is.
     pub wide: f32, /// 0 is as good as it was laid, 1 cracked through: then it bears nothing.
     pub open: f32, /// Somebody has touched one of the two, and `open` is all there is to say. Otherwise its years are still to be asked: see `Floor::aged`.
-    pub kept: bool }
+    pub kept: bool, /// And nothing grows there any more, whatever its years would say.
+    pub dead: bool }
 impl Joint {
     pub fn area(&self) -> f32 { (0..3).filter(|k| *k != axis(self.side as usize)).map(|k| self.upto[k] - self.from[k]).product() }
 }
@@ -169,7 +170,7 @@ impl Floor {
             if let Some(o) = next && self.walls.at(o.0, o.1).is_none_or(|w| w.block(o.2).is_some_and(|b| b.there)) {
                 // As wide as whoever of the two worked the rougher made it.
                 let wide = own.max(WAYS[self.walls.plots[(o.1 * self.w + o.0) as usize].way as usize].joint) as f32 * GRAIN;
-                to.push(Joint { of: id, side, to: Some(Id::new(o.0, o.1, 0, o.2 as u32)), from, upto, wide, open: open.unwrap_or(0.), kept: open.is_some() });
+                to.push(Joint { of: id, side, to: Some(Id::new(o.0, o.1, 0, o.2 as u32)), from, upto, wide, open: open.map_or(0., |o| o.0), kept: open.is_some(), dead: open.is_some_and(|o| o.1) });
                 continue;
             }
             // Just over there, whatever that is: where another was is nothing.
@@ -179,7 +180,7 @@ impl Floor {
             let there = if next.is_some() { None } else { self.mass(m).map(|q| q.id) };
             // Beside its foot is the floor's edge, and beside its top the roof's.
             let there = there.map(|id| if matches!(id.layer(), BELOW | ABOVE) { paver.get_or_insert_with(|| Paver::new(self)).near(m).iter().map(|b| b.piece()).find(|b| b.holds(m)).map_or(id, |b| b.id) } else { id });
-            to.push(Joint { of: id, side, to: there, from, upto, wide: if there.is_some() { own as f32 * GRAIN } else { 0. }, open: if there.is_some() { open.unwrap_or(0.) } else { 0. }, kept: open.is_some() });
+            to.push(Joint { of: id, side, to: there, from, upto, wide: if there.is_some() { own as f32 * GRAIN } else { 0. }, open: if there.is_some() { open.map_or(0., |o| o.0) } else { 0. }, kept: open.is_some(), dead: open.is_some_and(|o| o.1) });
         }
     }
     /// All that each of some stones meets, and how far open every such joint is by now.
@@ -277,7 +278,7 @@ impl Floor {
                 (a[k], b[k]) = (at, at);
                 for l in &left {
                     let (from, upto) = ([0, 1, 2].map(|i| l.0[i].max(a[i])), [0, 1, 2].map(|i| l.1[i].min(b[i])));
-                    if (0..3).all(|i| i == k || from[i] < upto[i]) { to.push(Joint { of: me.id, side: side as u8, to: Some(o.id), from: me.place(from), upto: me.place(upto), wide: GRAIN, open: 0., kept: false }); }
+                    if (0..3).all(|i| i == k || from[i] < upto[i]) { to.push(Joint { of: me.id, side: side as u8, to: Some(o.id), from: me.place(from), upto: me.place(upto), wide: GRAIN, open: 0., kept: false, dead: false }); }
                 }
                 left = left.into_iter().flat_map(|l| without(l, (a, b), k)).collect();
             }
@@ -286,7 +287,7 @@ impl Floor {
                 let mut m = [0, 1, 2].map(|i| (a[i] + b[i]) / 2.);
                 m[k] += if on { 0.01 } else { -0.01 };
                 let there = self.piece_at(yard, m, &[]).map(|q| q.0.id);
-                to.push(Joint { of: me.id, side: side as u8, to: there, from: a, upto: b, wide: if there.is_some() { GRAIN } else { 0. }, open: 0., kept: false });
+                to.push(Joint { of: me.id, side: side as u8, to: there, from: a, upto: b, wide: if there.is_some() { GRAIN } else { 0. }, open: 0., kept: false, dead: false });
             }
         }
     }

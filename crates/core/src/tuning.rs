@@ -2072,6 +2072,9 @@ pub mod seeps {
     /// From here on a cell of the floor counts as damp, and as frozen over.
     pub const DAMP_IS: u8 = 96;
     pub const RIMED: u8 = 128;
+    pub const BLACK: u8 = 128;
+    /// So high over a fire at its foot nothing is left alive in the joints of a wall.
+    pub const SEARS: f32 = 1.;
     /// No joint is touched for less than this much of it.
     pub const LEAST: f32 = 0.004;
     /// In tiles: the highest that damp climbs in anything.

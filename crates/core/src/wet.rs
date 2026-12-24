@@ -29,6 +29,8 @@ pub struct Pools { /// Cells across and down.
 // `rev` is for whoever draws them, and begins again; `of` says the same as `cells`, and `lie_again` writes it.
 crate::pack::pack!(Pools { w, h, cells, next, run } anew { rev: 0, of: vec![] });
 impl Pools {
+    /// What lies in a cell.
+    pub(crate) fn stuff_in(&self, at: u32) -> Option<Stuff> { self.place(at).map(|i| self.cells[i].stuff) }
     pub(crate) fn dry(f: &Floor, rev: u32) -> Pools { let (w, h) = (f.w * CELLS, f.h * CELLS); Pools { w, h, cells: vec![], rev: rev + 1, of: vec![0; (w * h) as usize], next: 0, run: Default::default() } }
     pub(crate) fn cell(&self, x: f32, y: f32) -> u32 { let c = |v: f32, n: i32| ((v * CELLS as f32) as i32).clamp(0, n - 1); (c(y, self.h) * self.w + c(x, self.w)) as u32 }
     /// The middle of a cell, in the world.

@@ -11,7 +11,7 @@ use crate::state::*;
 use crate::traces::Trace;
 use crate::tuning::{heaps::HIGH, seeps::*, wet::{CELLS, DROP}};
 use gem_matter::Stuff;
-use gem_matter::damp::Damp;
+use gem_matter::damp::{Damp, sickens};
 use gem_matter::joint::{Joint, Side};
 use std::collections::BTreeMap;
 
@@ -37,10 +37,14 @@ impl World {
         let mut feet: BTreeMap<Foot, Along> = BTreeMap::new();
         for c in froze { for (f, k) in self.feet_at(c) { feet.entry(f).or_default()[k] = 1.; } }
         for (f, cold) in std::mem::take(&mut feet) { self.wall_freezes(f, cold); }
+        for c in std::mem::take(&mut self.traces.seared) { for (f, k) in self.feet_at(c) { feet.entry(f).or_default()[k] = 1.; } }
+        for (f, black) in std::mem::take(&mut feet) { self.wall_dies(f, black, |s, high| s.row().tinder > 0. && high < SEARS); }
         // Water needs longer. Every wall has its turn, and what is damp then counts as having been so since the last.
         let turn = self.sim.beat / SEEPS_EVERY % TURNS;
         for &c in &self.traces.cells {
             if self.traces.level(Trace::Damp, c) < DAMP_IS { continue; }
+            // Oil leaves it as it is.
+            if self.pools.stuff_in(c).is_some_and(|s| Damp::of(s).of != Stuff::Water) { continue; }
             for (f, k) in self.feet_at(c) { if (f.0.0 * 7 + f.0.1 * 13) as u32 % TURNS == turn { feet.entry(f).or_default()[k] = 1.; } }
         }
         for (f, wet) in feet { self.wall_washes(f, wet); }
@@ -48,12 +52,25 @@ impl World {
 
     /// How damp each cell is at the foot of a wall.
     fn damp_along(&self, ((x, y), side): Foot) -> Along {
+        self.foot_cells(((x, y), side)).map(|c| { let much = self.traces.level(Trace::Damp, c); if much < DAMP_IS { 0. } else { much as f32 / 255. } })
+    }
+    /// The cells of the floor that lie along it.
+    fn foot_cells(&self, ((x, y), side): Foot) -> [u32; CELLS as usize] {
         let d = SIDES[side];
         std::array::from_fn(|k| {
             let at = |c: i32, d: i32| if d == 0 { c * CELLS + k as i32 } else { c * CELLS + if d > 0 { CELLS } else { -1 } };
-            let much = self.traces.level(Trace::Damp, (at(y, d.1) * self.traces.w + at(x, d.0)) as u32);
-            if much < DAMP_IS { 0. } else { much as f32 / 255. }
+            (at(y, d.1) * self.traces.w + at(x, d.0)) as u32
         })
+    }
+    /// What grows in the joints there dies, if `kills` says so of it and of how high it is over the foot of the wall.
+    fn wall_dies(&mut self, f: Foot, at: Along, kills: impl Fn(Stuff, f32) -> bool) {
+        // Where nothing ever grew there is nothing to look for.
+        if self.floor.greens((f.0.1 * self.floor.w + f.0.0) as usize).is_none() { return; }
+        let ((x, y), side) = f;
+        let foot = self.floor.ground_at(x as f32 + 0.5 + SIDES[side].0 as f32, y as f32 + 0.5 + SIDES[side].1 as f32);
+        for (j, k, _, _, share) in self.joints_over(f, &at) {
+            if share > 0. && k.grown.is_some_and(|g| kills(g.0, j.from[2] - foot)) { self.joint_dies(&j); }
+        }
     }
     /// Every joint of a wall whose damp comes from that side of it, with what its years have made of it, how damp both its sides are
     /// where the wall is wettest under it, and the share of its length that `at` says anything of.
@@ -93,6 +110,9 @@ impl World {
         // Most are laid in what no water takes in a day.
         let i = (y * self.floor.w + x) as usize;
         if self.floor.bed_at(i, self.floor.faced(i)).is_none_or(|b| b.soaks().washes * secs < LEAST) { return; }
+        // What is in the water may be the death of what holds the bed.
+        let bad: Vec<Stuff> = self.foot_cells(f).into_iter().filter_map(|c| self.pools.stuff_in(c)).collect();
+        if !bad.is_empty() { self.wall_dies(f, wet, |s, _| bad.iter().any(|b| sickens(*b, s))); }
         let mut went: Option<(Stuff, f32)> = None;
         for (j, mut k, a, b, share) in self.joints_over(f, &wet) {
             let Some((s, by)) = k.washes(a, b, secs).map(|w| (w.0, w.1 * share)).filter(|w| w.1 >= LEAST) else { continue };
