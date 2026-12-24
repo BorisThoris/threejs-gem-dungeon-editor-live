@@ -733,6 +733,21 @@ pub mod events {
     pub const AGAIN: f32 = 12.;
 }
 
+/// How hard a blow is for the ear: see `blow`. Weights are in grains of stone, speeds in tiles a second.
+pub mod blow {
+    /// How much louder twice the energy is, and how much is taken off for what is next to nothing.
+    pub const LOUDER: f32 = 0.075;
+    pub const FAINT: f32 = 0.2;
+    /// And no blow is fainter than this.
+    pub const LEAST: f32 = 0.05;
+    /// A ball of lead: its weight and its speed.
+    pub const BALL: (f32, f32) = (2., 60.);
+    /// Seconds a blade is on its way after it was drawn back.
+    pub const COMES: f32 = 0.1;
+    /// How hard a hand strikes, and what stands for a point of harm where nobody says what did it: its weight and its speed.
+    pub const HAND: f32 = 0.3;
+    pub const HARM: (f32, f32) = (60., 6.);
+}
 /// What the world shows and tells of itself: see `tread`, `traces`, `smoke` and `groan`.
 pub mod senses {
     /// A step is this much of how tall somebody is; one onto a foot that is gone is this much of that.
@@ -1012,6 +1027,31 @@ pub mod beings {
     pub const SPLITS_APART: f32 = 0.45;
 }
 
+/// Relics that do something to matter, what delvers bring of it, and what the shopkeeper is short of.
+pub mod wares {
+    /// How many times as far a stuff goes with the hook.
+    pub const HOOK_GOES: u16 = 2;
+    /// A shove with the glove: how far ahead the cold is, how far about that place it goes, and how many seconds of cold it is.
+    pub const GLOVE_REACH: f32 = 1.3;
+    pub const GLOVE_WIDE: f32 = 1.1;
+    pub const GLOVE_SECS: f32 = 20.;
+    /// How far off a blow with the pommel puts its spark, and how far about it what is brittle splits.
+    pub const FLINT_REACH: f32 = 1.1;
+    pub const SPLIT_REACH: f32 = 1.1;
+    /// A commission: grains of one stuff, the gems for it, and how many times that much has to be on the floor before he asks. How
+    /// far down one looks to hand it over, when he could do something else.
+    pub const ASKS: u16 = 150;
+    pub const PAYS: i32 = 2;
+    pub const PLENTY: f32 = 2.;
+    pub const LOOKS_DOWN: f32 = -0.45;
+    /// The share of a thing that comes to hand when it is broken, by how its stuff breaks (measured on thirty runs, and the low
+    /// side of it); and of a body, but for its plate.
+    pub const BLOCKS: f32 = 0.04;
+    pub const RINGS: f32 = 0.07;
+    pub const SPLINTERS: f32 = 0.2;
+    pub const BODIES: f32 = 0.33;
+}
+
 /// Light out of matter, and what stands in its way. See `shine.rs`.
 pub mod shine {
     /// How far a whole Warden and a full sac shine. What is left of either shines less far.
@@ -1193,6 +1233,33 @@ pub mod secrets {
     /// Whoever a room tells of stays in it, though they wake, while the player is further off than this and has not been in.
     pub const STAYS: f32 = 9.;
 }
+/// The few who live above: see `crate::folk`.
+pub mod folk {
+    /// Tiles in a second, going about their day and running; for how long they run, and how far off is enough.
+    pub const PACE: f32 = 1.5;
+    pub const RUNS: f32 = 3.;
+    pub const RUNS_FOR: f32 = 6.;
+    pub const RUNS_TO: f32 = 12.;
+    /// So near is there; so near they notice being looked at; and how long they wait for somebody in their way.
+    pub const THERE: f32 = 0.25;
+    pub const LOOKS: f32 = 3.;
+    pub const WAITS: f32 = 3.;
+    /// How far off they can be spoken to: from where a whole head is in sight, with room under it.
+    pub const TALKS: f32 = 2.4;
+    /// With less than this of their legs they sit down.
+    pub const SITS: f32 = 0.4;
+    /// What it takes to put one down.
+    pub const HP: i32 = 5;
+    /// Dives before a blow is forgotten, and from how far it is seen.
+    pub const SORE_MOST: u8 = 3;
+    pub const SEES_IT: f32 = 14.;
+    /// How far through its swing the hammer meets the anvil.
+    pub const STRIKES: f32 = 0.7;
+    /// Grains: of iron for a whole edge, of what burns for a measure of oil, and for a lantern's glass.
+    pub const EDGE_IRON: f32 = 120.;
+    pub const OIL_WOOD: u16 = 80;
+    pub const GLASS_TAKES: u16 = 40;
+}
 /// Poison and balm in the blood: see `poison`.
 pub mod poison {
     /// Everything here is counted in full cells of it. The most that goes into one body, and how much of it can be seen on them.
@@ -1291,12 +1358,23 @@ pub mod wonders {
     pub const STRAYS: usize = 6;
 }
 
+/// How often a night is one of these. The rest are quiet; so is any after one that was not. See `nights.rs`.
+pub mod nights {
+    pub const FALLING: f32 = 0.16;
+    pub const RED: f32 = 0.11;
+    pub const LIGHTS: f32 = 0.16;
+}
 /// The open sky and its weather. See `crate::sky`.
 pub mod sky {
     /// Seconds in a day, the hour the first one begins at, and for how long it stays fair.
     pub const DAY: f64 = 1200.;
     pub const FIRST_HOUR: f32 = 10.;
     pub const FAIR: f32 = 700.;
+    /// How the hours are spread over those seconds, from the first: day and evening go slowly, and a night is soon over.
+    pub const HOURS: [(f32, f32); 7] = [(0., FIRST_HOUR), (0.33, 16.5), (0.47, 18.), (0.6, 20.5), (0.8, 28.9), (0.9, 32.), (1., 24. + FIRST_HOUR)];
+    /// What share of a day a dive costs, besides the time it takes; the hour, just after sunrise, one comes up at who would come up at night twice running.
+    pub const DIVE: f64 = 0.12;
+    pub const EARLY: f32 = 6.1;
     /// Seconds from one weather to the next.
     pub const FRONT: f64 = 420.;
     /// Degrees: over a whole day, between noon and midnight each way, and between a warm week and a cold one.

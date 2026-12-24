@@ -208,5 +208,22 @@ fn the_same_seed_is_the_same_floor_everywhere() {
         for m in &f.spawns { eat(m.kind as u32); eat((m.x * 100.) as u32); eat((m.y * 100.) as u32); }
         for m in &f.made { eat(m.what as u32); eat(m.room as u32); eat(m.smith.map_or(0, |i| i as u32 + 1)); for l in &m.lies { eat(l.stuff as u32); eat((l.x * 100.) as u32); eat((l.y * 100.) as u32); eat((l.much * 100.) as u32); } }
     } }
-    assert_eq!(h, 0xc979ad10, "{h:#010x}");
+    assert_eq!(h, 0xb753a16d, "{h:#010x}");
+}
+
+/// Where there is one thread, a floor is drawn between other things, and whoever comes for it early finishes it.
+#[test]
+fn a_floor_drawn_in_pieces_is_the_same_floor() {
+    use gem_core::delve::draw;
+    use gem_matter::slow::Slow;
+    for s in 0..8 { for d in 1..=FLOORS {
+        let whole = format!("{:?}", floor(seed(s), d, options(s)));
+        let mut slow = Slow::new(draw(seed(s), d, options(s)));
+        let (mut n, mut early) = (0, Slow::new(draw(seed(s), d, options(s))));
+        let made = loop { n += 1; if let Some(f) = slow.step() { break f; } };
+        assert!(n > 12, "drawn in only {n} pieces");
+        assert!(format!("{made:?}") == whole, "seed {s} depth {d} is another floor in pieces");
+        for _ in 0..n / 2 { assert!(early.step().is_none()); }
+        assert!(format!("{:?}", early.finish()) == whole, "seed {s} depth {d} is another floor when it is wanted early");
+    } }
 }

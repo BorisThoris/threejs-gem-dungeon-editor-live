@@ -1,4 +1,4 @@
-//! Three small text records: settings, the run in progress, and what this machine remembers. A folder on the desktop,
+//! Four small text records: settings, the run in progress, what this machine remembers, and what the place above does. A folder on the desktop,
 //! localStorage on the web, and nowhere at all for tests and captures.
 
 pub enum Store { Nowhere, #[cfg(not(target_arch = "wasm32"))] Folder(std::path::PathBuf), #[cfg(target_arch = "wasm32")] Browser(web_sys::Storage) }

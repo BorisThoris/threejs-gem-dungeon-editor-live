@@ -22,6 +22,8 @@ pub struct Gear {
     pub bound: crate::craft::Bound,
 }
 impl Gear {
+    /// What a delver comes down with.
+    pub(crate) fn brought(k: &crate::data::Kit) -> Gear { Gear { cracked: k.cracked, bound: crate::craft::Bound::brought(k), ..Default::default() } }
     /// For the lab and for pictures: every edge as far gone as `dull`, a whole suit or none.
     pub(crate) fn worn_to(dull: f32, plates: bool, cracked: bool) -> Gear {
         let whole = format!("{:?}:{}", Figure::Ironhand, u32::MAX);
@@ -148,6 +150,7 @@ impl World {
         let (x, y, a, w) = (self.player.x, self.player.y, self.player.face, self.player.weapon);
         if !any { return; }
         let far = (crate::nav::ray(&self.floor, x, y, a, 1.) - 0.08).clamp(0.1, 0.9);
+        self.flint(met);
         if self.edge_wears(met, far) || met <= 0. { return; }
         let had = self.player.gear.nicks(w);
         let dull = (self.player.gear.dull[w as usize] + WEAR * met).min(1.);
@@ -203,6 +206,13 @@ impl World {
         let mut l = crate::lost::Lost { id, figure, body, parts: vec![], at: V(at.0, at.1, 0.2), v: V::default(), spin: V::default(), rests: false, t, owner: u32::MAX, suit: Some(face), shard: None };
         slump(&mut l);
         self.lost.push(l);
+    }
+    /// For the lab: that share of a figure's plates lies there. False if it wears none.
+    pub fn lab_suit(&mut self, f: Figure, share: f32, x: f32, y: f32) -> bool {
+        let n = (plan(f).slots.iter().filter(|s| s.worn).count() as f32 * share) as u32;
+        let Some((f, b)) = Gear::from_text(None, Some(&format!("{f:?}:{n}")), None).plates else { return false };
+        self.lay_suit(f, b, (x, y), 0., 9.);
+        true
     }
     /// They come down as whoever was in them does.
     pub(crate) fn suit_falls(&mut self, l: &mut crate::lost::Lost) {
