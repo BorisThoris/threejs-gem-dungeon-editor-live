@@ -331,6 +331,6 @@ impl Src {
 }
 fn no_turning(row: &str) -> String {
     let mut t = row.to_string();
-    for k in ["melts: Some(", "freezes: Some("] { if let Some(i) = t.find(k) { let a = i + k.len() - 1; if let Some(e) = closes(&t, a) { t.replace_range(i + k.len() - 5..=e, "None"); } } }
+    for k in ["melts: Some(", "freezes: Some(", "bakes: Some("] { if let Some(i) = t.find(k) { let a = i + k.len() - 1; if let Some(e) = closes(&t, a) { t.replace_range(i + k.len() - 5..=e, "None"); } } }
     t
 }

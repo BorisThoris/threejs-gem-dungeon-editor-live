@@ -622,6 +622,11 @@ pub mod heat {
     /// How far ice feels a flame, and how hot it is at the heart of it.
     pub const THAWS: f32 = 2.5;
     pub const HEARTH: f32 = 500.;
+    /// What an open fire has lost a tile from its edge, for what bakes beside it.
+    pub const FIRE_FADES: f32 = 420.;
+    /// Grains that fly when a cell of wet clay bursts, and the water that goes up with them, in full cells.
+    pub const BURSTS: u32 = 5;
+    pub const BURST_STEAMS: f32 = 0.05;
     /// Degrees that something as hot as fire gives the ice it touches, each time.
     pub const TOUCH_WARMS: f32 = 12.;
     /// How far round it a ball breaks ice, and an edge.
