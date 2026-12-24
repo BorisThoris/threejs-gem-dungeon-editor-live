@@ -39,7 +39,7 @@ impl World {
         if let Some((i, far)) = self.mislaid(m).filter(|(_, far)| *far < feels) {
             let to = (self.lost[i].at.0, self.lost[i].at.1);
             if far < PICKS_UP { m.face = (to.1 - m.y).atan2(to.0 - m.x); m.wits.wants = None; m.set(Mode::Kneel); return true; }
-            if crate::mobs::open_line(&self.floor, (m.x, m.y), to, 0.3, &self.sim.walk) { self.go(m, to, speed, 0.3); return true; }
+            if crate::mobs::open_line(&self.floor, (m.x, m.y, m.z), to, 0.3, &self.sim.walk) { self.go(m, to, speed, 0.3); return true; }
         }
         if m.blind() { return false; }
         // It looks round for furniture now and then, not all the time, and does not go on for ever about any of it.

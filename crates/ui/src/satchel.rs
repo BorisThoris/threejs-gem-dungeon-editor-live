@@ -195,9 +195,12 @@ impl Ui {
             if hit.go { if held { self.nav.sounds.push(3); } else { self.nav.sounds.push(1); acts.push(Action::Equip(a)); } }
         }
         arms.top(3.);
-        pen.line(arms.top(12.), Al::Left, "Relics", GOLD, On::Shade);
+        // A pair of which one has neither half is not told: that there is one is for the finding.
+        let some = |pair: Pair| pair.of().iter().any(|r| p.relics.contains(r));
+        let head = arms.top(12.);
+        if Pair::ALL.iter().any(|&q| some(q)) { pen.line(head, Al::Left, "Relics", GOLD, On::Shade); }
         let ph = ((arms.h + 2.) / 3.).clamp(24., 36.).floor();
-        for (i, &pair) in Pair::ALL.iter().enumerate() {
+        for (i, &pair) in Pair::ALL.iter().enumerate().filter(|(_, q)| some(**q)) {
             let at = arms.top(ph);
             let at = r(at.x, at.y, at.w, ph - 2.);
             let hit = self.nav.item(PAIRS + i as Id, at, None);
@@ -211,8 +214,7 @@ impl Ui {
             }
             let words = r(at.x + 58., at.y + ((at.h - 20.) / 2.).floor(), at.w - 62., 20.);
             pen.line(r(words.x, words.y, words.w, 9.), Al::Left, pair.name(), if whole { GOLD } else { DIM }, On::Shade);
-            let n = pair.of().iter().filter(|r| p.relics.contains(r)).count();
-            pen.line(r(words.x, words.y + 11., words.w, 9.), Al::Left, ["neither half", "one half of two", "whole"][n], if whole { TEAL } else { FAINT }, On::Shade);
+            pen.line(r(words.x, words.y + 11., words.w, 9.), Al::Left, if whole { "whole" } else { "one half of two" }, if whole { TEAL } else { FAINT }, On::Shade);
             if hit.on {
                 let of = pair.of();
                 let mut text = String::new();

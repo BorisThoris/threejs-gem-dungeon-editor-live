@@ -29,6 +29,7 @@ pub struct Gear {
     /// What is bound to each weapon's edge, over the iron, and what it is wet with.
     pub bound: crate::craft::Bound,
 }
+crate::pack::pack!(Gear { dull, plates, cracked, drip, blades, shield, raise, loads_until, bound, piece });
 impl Gear {
     /// What a delver comes down with.
     pub(crate) fn brought(k: &crate::data::Kit) -> Gear { Gear { cracked: k.cracked, bound: crate::craft::Bound::brought(k), ..Default::default() } }
@@ -209,6 +210,7 @@ impl World {
     pub(crate) fn mend_at(&mut self, takes: i32) {
         self.player.ether -= takes as f32;
         self.mend_gear();
+        self.sees_to_fire();
         self.say("The ether runs into it and sets. As good as new.");
     }
     pub(crate) fn mend_gear(&mut self) {

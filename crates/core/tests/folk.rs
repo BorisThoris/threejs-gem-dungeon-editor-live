@@ -219,3 +219,59 @@ fn a_ruin_becomes_a_house() {
     dive(&mut w);
     assert_eq!((w.player.items.clone(), w.player.gems), had);
 }
+
+/// The ledges are a fuse: from the bed it goes round the walls, and what stood on them lies on the floor. Who comes up again finds
+/// the house as it was.
+#[test]
+fn a_fire_in_the_bed_goes_round_the_house() {
+    let shown = house::Shown { stuffs: 20, deeds: Deed::ALL.to_vec() };
+    let mut w = World::above_as(7, Delver::ALL[0], 7, Home::default(), shown);
+    let up = |w: &World, k| w.floor.things.iter().filter(|t| t.kind == k && !t.gone).count();
+    let bed = w.floor.things.iter().find(|t| t.kind == ThingKind::Bed && (t.x as i32) > house::HOUSE.0).unwrap().clone();
+    let (ledges, kept) = (up(&w, ThingKind::Ledge), up(&w, ThingKind::Keepsake));
+    (w.player.x, w.player.y, w.player.px, w.player.py) = (93.5, 84.5, 93.5, 84.5);
+    w.lab_light(bed.x, bed.y);
+    idle(&mut w, 60 * 25);
+    assert!(w.floor.things[bed.id].gone && ledges == 8, "{ledges}");
+    assert_eq!((up(&w, ThingKind::Ledge), up(&w, ThingKind::Keepsake)), (0, kept));
+    assert!(w.floor.things.iter().filter(|t| t.kind == ThingKind::Keepsake).all(|t| w.floor.keepsake_lies(t) < 0.1));
+    let again = World::above_as(7, Delver::ALL[0], 7, w.home, w.shown.clone());
+    assert_eq!(up(&again, ThingKind::Ledge), 8);
+}
+
+/// It is warm in there while he is up, and what is seen from outside is that fire and no other.
+#[test]
+fn the_window_of_the_lamplighter_is_lit_by_his_fire() {
+    let mut w = World::above_as(7, Delver::ALL[0], 7, Home::default(), Default::default());
+    let f = &w.floor;
+    let (hearth, sill) = (house::HEARTH, house::WINDOW);
+    let sees = |w: &World| gem_core::nav::clear(&w.floor, 75.5, sill.1 as f32 + 0.5, hearth.0, hearth.1, false);
+    assert!(sees(&w), "the fire is not to be seen from outside");
+    assert!(!f.under_sky(82.5, 73.5), "no roof");
+    assert!(f.steps(land::START)[f.idx(82.5, 73.5)] < u16::MAX, "no way in");
+    // Not by the window.
+    let past = f.steps((sill.0 as f32 - 0.5, sill.1 as f32 + 0.5))[f.idx(sill.0 as f32 + 1.5, sill.1 as f32 + 0.5)];
+    assert!(past > 6, "in by the window in {past} steps");
+    let lit = |w: &World| w.floor.things.iter().find(|t| t.kind == ThingKind::Brazier && (t.x, t.y) == hearth).expect("he has a fire").on;
+    let mut seen = vec![];
+    for (hour, on) in [(18., false), (21., true), (1., false), (21., true)] {
+        w.sky.fix(Some(gem_core::sky::Weather { hour, warm: 12., ..Default::default() }));
+        for _ in 0..240 { idle(&mut w, 60); if lit(&w) == on && of(&w, MobKind::Lamplighter).mode != Mode::Idle || lit(&w) && on { break; } }
+        seen.push((hour, lit(&w), on));
+    }
+    assert!(seen.iter().all(|s| s.1 == s.2), "{seen:?}");
+}
+
+/// Nobody else lights the road. Who sits hurt by the wayside lights nothing either.
+#[test]
+fn the_road_is_dark_when_the_lamplighter_is_hurt() {
+    for hurt in [false, true] {
+        let mut w = above();
+        let posts = |w: &World| w.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost && t.on).count();
+        assert_eq!(posts(&w), 0, "lit by day");
+        if hurt { w.mobs.iter_mut().find(|m| m.kind == MobKind::Lamplighter).unwrap().set(Mode::Down); }
+        w.sky.fix(Some(gem_core::sky::Weather { hour: 19., warm: 12., ..Default::default() }));
+        idle(&mut w, 60 * 90);
+        assert_eq!(posts(&w), if hurt { 0 } else { 2 }, "hurt: {hurt}");
+    }
+}

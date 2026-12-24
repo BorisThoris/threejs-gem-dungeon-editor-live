@@ -90,7 +90,7 @@ impl World {
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
         let mut lost = std::mem::take(&mut self.lost);
-        for l in lost.iter_mut().filter(|l| beat.wrapping_add(l.id * 7) % EVERY == 0) {
+        for l in lost.iter_mut().filter(|l| l.goods().is_none() && beat.wrapping_add(l.id * 7) % EVERY == 0) {
             let (x, y) = (l.at.0, l.at.1);
             let by = if l.rests { self.fierce(x, y) } else { None };
             if by.is_none() && l.body.warm == 0 || l.rests && self.doused_at(x, y) && self.quench(&mut l.body, x, y, 0.1) { continue; }
@@ -159,7 +159,8 @@ impl World {
             if sharp { what = Some(s.stuff); }
         }
         let Some(what) = what else { return false };
-        self.pools.drain(x as i32, y as i32, n as f32 / 1000. * STEAMS, crate::wet::douses);
+        let went = self.pools.drain(x as i32, y as i32, n as f32 / 1000. * STEAMS, crate::wet::douses);
+        self.gas_steam(x, y, went);
         self.came(what, Stuff::Water, x, y);
         self.hiss(x, y, h);
         true
@@ -244,6 +245,7 @@ impl World {
             froze += self.chill(cx, cy, FROST, (FREEZES * secs).min(1.)) as u32;
         } }
         self.growth_chill(x, y, r, secs);
+        self.snow_chill(x, y, r, secs);
         if froze > 0 && self.time >= self.sim.frost_at { self.sim.frost_at = self.time + 0.5; self.emit(Ev::Freeze, x, y, froze as f32); }
         froze > 0
     }

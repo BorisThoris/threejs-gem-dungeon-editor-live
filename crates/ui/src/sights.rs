@@ -24,6 +24,11 @@ pub(crate) fn arc(pen: &mut Pen, (cx, cy): (f32, f32), radius: f32, mid: f32, ha
         if p != last { pen.rect(r(p.0, p.1, dot, dot), c); last = p; }
     }
 }
+/// The teeth of `underfoot`, in pixels: how many, how far apart, how high, and how far over the strip, clear of the face.
+const TEETH: f32 = 5.;
+const GAP: f32 = 10.;
+const TOOTH: f32 = 12.;
+const OVER_FACE: f32 = 26.;
 const DIAGONALS: [(f32, f32); 4] = [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)];
 
 impl Ui {
@@ -41,6 +46,11 @@ impl Ui {
             pen.cut_to(sh.fade_h, r(0., 0., wide, foot), red(-a.sin()));
             pen.cut_to(sh.fade_h_back, r(ctx.w - wide, 0., wide, foot), red(a.sin()));
         }
+        // A blow on its way from where nobody looks: a pale arc on its side, wider as it comes.
+        for m in w.mobs.iter().filter(|m| m.mode == gem_core::Mode::Windup && w.looms(m)) {
+            let k = (m.t / 0.25).min(1.);
+            for (dot, c) in [(7., fade(INK, 0.55 * k)), (3., fade([255, 214, 120, 255], k))] { arc(pen, ((ctx.w / 2.).round(), (ctx.h / 2.).round()), 56., bearing(ctx, w, m.x, m.y), 0.15 + 0.35 * k, dot, c); }
+        }
         // A blow: a red arc on the side it came from, or all round when it came from everywhere.
         if h.hurt < 1.1 {
             let k = 1. - smooth((h.hurt - 0.35) / 0.75);
@@ -48,6 +58,24 @@ impl Ui {
             let far = (h.hurt_at.0 - w.player.x).hypot(h.hurt_at.1 - w.player.y);
             let (mid, half) = if far < 0.05 { (0., PI) } else { (bearing(ctx, w, h.hurt_at.0, h.hurt_at.1), 0.5) };
             for (rad, dot, col) in [(44., 6., fade(INK, 0.4 * k)), (43., 2., fade([255, 74, 58, 255], k)), (45., 2., fade([214, 40, 38, 255], k))] { arc(pen, c, rad, mid, half, dot, col); }
+        }
+    }
+
+    /// Teeth at the foot of the picture, over the face: something under your feet is about to go off, or has. They grow until then,
+    /// so that it reads without colour, and stand for as long as you do.
+    pub(crate) fn underfoot(&self, ctx: &Ctx, w: &World, pen: &mut Pen) {
+        let Some(t) = w.trap_underfoot() else { return };
+        let out = t.state == 2;
+        let high = if out { TOOTH } else { (TOOTH * (0.35 + t.t)).min(TOOTH * 0.7).round() };
+        let (mid, foot) = ((ctx.w / 2.).round(), (ctx.h - strip(ctx.w) - OVER_FACE).round());
+        let wide = (TEETH * GAP) / 2.;
+        pen.rect(r(mid - wide - 2., foot - 1., wide * 2. + 4., 4.), INK);
+        pen.rect(r(mid - wide - 1., foot, wide * 2. + 2., 2.), if out { RED } else { ORANGE });
+        for (grow, c) in [(1., INK), (0., if out { RED } else { ORANGE })] {
+            for k in 0..TEETH as i32 {
+                let x = mid - wide + GAP * (k as f32 + 0.5);
+                for j in 0..high as i32 { let half = ((high - j as f32) * 0.3).ceil() + grow; pen.rect(r(x - half, foot - 1. - j as f32 - grow, half * 2., 1. + grow), c); }
+            }
         }
     }
 

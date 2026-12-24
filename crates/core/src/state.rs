@@ -6,9 +6,11 @@
 
 use crate::data::*;
 use crate::map::{Floor, MobKind};
+use crate::pack::{pack, pack_enum};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Act { #[default] Idle, Walk, Run, Attack, Shove, Hurt, Dead }
+pack_enum!(Act { Idle, Walk, Run, Attack, Shove, Hurt, Dead });
 
 #[derive(Clone, Debug, Default)]
 pub struct Player {
@@ -36,6 +38,8 @@ pub struct Player {
     pub gear: crate::gear::Gear,
     /// What is the matter with them, besides the hearts that are gone.
     pub wounds: crate::wounds::Wounds,
+    /// What they are made of, where it is not flesh.
+    pub limbs: crate::limbs::Limbs,
     /// What has been gathered to work with, and the power to hand.
     pub craft: crate::craft::Craft,
     /// The satchel. The first four are the belt.
@@ -50,9 +54,14 @@ pub struct Player {
     pub exposure: f32, /// Gems a door let them by without: the next one asks for them. See `crate::passage`.
     pub owed: i32,
 }
+pack!(Player {
+    x, y, px, py, vx, vy, z, pz, vz, stood, face, moving, sprinting, act, act_t, ready_at, shove_at, weapon, weapons, lives, max_lives, safe_until, gems, keys, kits, charges, ether,
+    blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, craft, wounds, limbs,
+});
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Mode { #[default] Idle, Wander, Seek, Chase, Windup, Attack, Stagger, Flee, Sleep, Rise, Away, Down, Kneel, Dead, Carry }
+pack_enum!(Mode { Idle, Wander, Seek, Chase, Windup, Attack, Stagger, Flee, Sleep, Rise, Away, Down, Kneel, Dead, Carry });
 
 #[derive(Clone, Debug)]
 pub struct Mob {
@@ -79,19 +88,28 @@ pub struct Mob {
     pub shield: Option<crate::shields::Held>,
     /// What it is like, what it wants and what it has noticed. See `life`.
     pub soul: crate::life::Soul,
+    /// What bad air has done to it.
+    pub lungs: crate::smoke::Lungs,
 }
+pack!(Mob {
+    id, kind, x, y, px, py, h, z, pz, vz, stood, face, mode, t, hp, max_hp, moving, hurt_until, room, gone, v, clad, was, since, tx, ty, timer, wounds, flag, wits,
+    maw, fed, soul, shield, lungs,
+} body { body: Some(if *clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(*kind) }) });
 
 /// One burning tile. Heat 0..1 is how tall the flame stands.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Fire { pub x: i32, pub y: i32, pub heat: f32, pub fuel: f32 }
+pack!(Fire { x, y, heat, fuel });
 
 #[derive(Clone, Debug, Default)]
 pub struct Prompt { pub text: String, pub x: f32, pub y: f32, /// False when it can be read but not done.
     pub ok: bool }
+pack!(Prompt { text, x, y, ok });
 
 /// The spinning arms that wake when the arena's gem is lifted. World times.
 #[derive(Clone, Debug)]
 pub struct Arena { pub x: f32, pub y: f32, pub from: f32, pub until: f32, pub angle: f32, pub arms: u32, pub inner: f32, pub outer: f32, pub room: i32 }
+pack!(Arena { x, y, from, until, angle, arms, inner, outer, room });
 
 /// What there is to know of the Crown Warden. `hp`, `max`, `x` and `y` are the creature's, as of the last step: see `crown`.
 #[derive(Clone, Debug)]
@@ -100,32 +118,44 @@ pub struct Boss { pub hp: i32, pub max: i32, pub x: f32, pub y: f32, pub beat: i
     pub progress: f32, /// Outside `radius` is struck, rather than inside.
     pub outer: bool, pub radius: f32,
     pub crown: crate::crown::Crown }
+pack!(Boss { hp, max, x, y, beat, warning, progress, outer, radius, crown });
 
 #[derive(Clone, Debug)]
 pub struct Memory { pub room: i32, /// Plate now flashing (its `n`), or -1.
     pub show: i32, pub playing: bool, pub expect: usize, pub order: Vec<i32>, pub t: f32 }
+pack!(Memory { room, show, playing, expect, order, t });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Phase { #[default] Play, /// Between floors: the screen is dark and names the next floor.
     Descend, /// At the last stair, toll paid: the player chooses the Crown Chamber or another cycle.
     Crossroads, Won, Lost }
+pack_enum!(Phase { Play, Descend, Crossroads, Won, Lost });
 
 #[derive(Clone, Debug, Default)]
 pub struct Stats { pub taken: i32, pub spent: i32, pub lives_lost: i32, pub kills: i32, pub rooms: i32, pub seconds: f32, pub floor_lamp: bool }
+pack!(Stats { taken, spent, lives_lost, kills, rooms, seconds, floor_lamp });
 
 #[derive(Clone, Debug, Default)]
 pub struct Lore { /// What an unknown kind looks like, by `Item as usize`.
     pub unknown: Vec<String>, /// Which potion colour (0 cloudy, 1 amber, 2 inky, 3 green).
     pub tint: Vec<u8>, pub charge: Vec<Charge> }
+pack!(Lore { unknown, tint, charge });
 
 /// A light the simulation knows about, so what you see and what sees you agree.
 #[derive(Clone, Copy, Debug)]
 pub struct Light { pub x: f32, pub y: f32, pub h: f32, pub radius: f32, pub kind: LightKind }
+pack!(Light { x, y, h, radius, kind });
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LightKind { Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Shop, Font, Boss, Bomb, Fire, /// Bile, through the skin of what holds it.
     Sac, /// What grows and shines, or what has eaten it.
     Glow, /// What falls down a stair from outside.
-    Day }
+    Day, /// Oil behind glass, out of the wind.
+    Glass }
+pack_enum!(LightKind {
+    Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Shop, Font, Boss, Bomb, Fire,
+    Sac,
+    Glow, Day, Glass,
+});
 
 #[derive(Clone)]
 pub struct World {
@@ -137,7 +167,8 @@ pub struct World {
     /// Pieces of creatures that belong to nobody yet, and what is burning.
     /// Every grain nobody holds.
     pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
-    pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// What is held back behind gates.
+    pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// Loose things that have been moved, and how they lie.
+    pub lying: Vec<crate::lying::Lies>, /// What is held back behind gates.
     pub stores: Vec<crate::store::Store>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
     pub met: u64, /// What stuffs and creatures have done in front of the player.
     pub codex: crate::codex::Seen, /// What went down before the player did, and lies on the floor below.
@@ -174,11 +205,24 @@ pub struct World {
     pub tread: crate::tread::Treads,
     pub traces: crate::traces::Traces,
     pub smoke: crate::smoke::Smoke,
+    /// What hangs over the land: see `crate::clouds`.
+    pub clouds: crate::clouds::Clouds,
     /// The hour and the weather: see `crate::sky`.
     pub sky: crate::sky::Sky,
+    /// What of it lies on the ground.
+    pub snow: crate::snow::Snow,
+    /// How the leaves are on what is rooted here.
+    pub leaves: crate::season::Leaves, /// And how those lie that they have let go.
+    pub litter: crate::litter::Litter,
     /// Grass, and what is rooted in the open.
     pub green: crate::green::Green,
+    /// How safe it is where the player is: see `crate::haven`.
+    pub haven: crate::haven::Haven,
+    /// Who shines there at dusk.
+    pub flies: crate::flies::Flies,
     /// How this run goes between the place above and what is under it.
+    /// What lies open at a rest.
+    pub slab: crate::slab::Slab,
     pub ways: crate::ways::Ways,
     /// What those above remember.
     pub home: crate::home::Home,
@@ -186,6 +230,12 @@ pub struct World {
     pub shown: crate::house::Shown,
     pub(crate) sim: crate::sim::Hidden,
 }
+// What happened is told once, and whoever was to hear it has.
+pack!(World {
+    seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pools, lost, lying, stores, met, codex, home, shown,
+    growth, secrets, tread, traces, smoke, ways, fallen, life, hoard, wonder, odds, fate, sky, clouds, green, snow, leaves, litter, haven, slab, flies,
+    player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
+} on floor { building, props } anew { events: vec![] });
 
 /// Something that happened, somewhere. `n` is a size, count or index where one makes sense.
 #[derive(Clone, Copy, Debug, Default)]
@@ -331,6 +381,16 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// A bubble of what lies low comes up through it and bursts. n: how thick it lies there, 0 to 1.
+    Bubble,
+    /// A crack hums like what it wants. n: that, as a `Stuff`.
+    Hum,
+    /// It has been given something. n: 1 if it kept any of it, 0 if it had it back out.
+    Gulp,
+    /// A room has become safe; is about to be so no longer; and is not.
+    HavenHolds,
+    HavenWavers,
+    HavenGoes,
     /// The Warden knocks on its own iron, once for each gem the player has. n: which knock this is, from 1. cells: of how many.
     Knock,
     /// The player has tried two stuffs on each other, and they leave each other alone. n and cells: which.
@@ -343,6 +403,14 @@ pub enum Ev {
     Land,
     /// Something that runs has fallen a long way and landed. n: on which Stuff. cells: which Stuff it is. h: how high, if on somebody.
     Drip,
+    /// A stuff takes a place in the player. n: how much of a whole one. cells: the `Place`, and the stuff above it. For the next two as well.
+    LimbSets,
+    /// Some of it comes off again. n: the share that is left.
+    LimbChips,
+    /// And the last of it. n: 1 if it broke off whole.
+    LimbGoes,
+    /// A blow is drawn back for where the player does not look. cells: whose.
+    Looms,
     Notice,
 }
 
@@ -379,7 +447,8 @@ pub struct View { pub yaw: f32, pub pitch: f32 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Records {
     pub runs: u32, pub escapes: u32, pub best_haul: i32, pub deepest: u32, /// Seconds; 0 when nobody has escaped.
-    pub fastest: f32, pub gems_ever: u32, pub escaped_as: Vec<Delver>, pub deeds: Vec<Deed>, pub last_delver: Option<Delver>, /// What has been found out, for the handbook, and what need not be said again.
+    pub fastest: f32, pub gems_ever: u32, pub escaped_as: Vec<Delver>, pub deeds: Vec<Deed>, pub last_delver: Option<Delver>, /// Gems of the run in progress that are in `gems_ever` already: those of the times round before this one.
+    pub counted: i32, /// What has been found out, for the handbook, and what need not be said again.
     pub learnt: crate::learn::Learnt, /// The ways out of the yard that were ever opened: `Ways::open`.
     pub open: u8,
     /// Which odd places were found, and how long ago: a new run asks, so that it does not have the same again.

@@ -111,3 +111,28 @@ fn what_has_become_something_else_breaks_as_that() {
     assert_eq!(breaks(None), Stuff::Wood);
     for s in [Stuff::Ice, Stuff::Gem, Stuff::Stone, Stuff::Bone] { assert_eq!(breaks(Some(s)), s); }
 }
+
+/// How far apart two sounds have to be, in decibels over all pitches.
+const APART: f32 = 4.;
+/// How loud each stretch of pitch is, by half octaves from 60 Hz, in the first tenth of a second and after it, as decibels round their middle.
+fn face(b: &[f32]) -> Vec<f32> {
+    let one: Vec<f32> = b.iter().step_by(2).copied().collect();
+    let mut out = vec![];
+    for part in [&one[..4800], &one[4800..14400]] {
+        for i in 0..15 {
+            let near = |j: f32| { let w = std::f32::consts::TAU * 60. * (i as f32 / 2. + j / 12.).exp2() / SR; let (a, c) = part.iter().enumerate().fold((0., 0.), |s, (n, x)| (s.0 + x * (w * n as f32).cos(), s.1 + x * (w * n as f32).sin())); (a * a + c * c) / part.len() as f32 };
+            out.push(10. * ((0..6).map(|j| near(j as f32)).sum::<f32>() + 1e-7).log10());
+        }
+    }
+    let mid = out.iter().sum::<f32>() / out.len() as f32;
+    out.iter().map(|x| x - mid).collect()
+}
+#[test]
+fn no_two_stuffs_sound_alike_under_a_sword() {
+    let all = [Stuff::Flesh, Stuff::Bone, Stuff::Wood, Stuff::Stone, Stuff::Iron, Stuff::Ice].map(|on| (on, face(&play(Ev::Hit, Touch { on, by: Stuff::Iron, size: 0.4, force: 0.6, ..Touch::default() }, 0.4))));
+    for (i, a) in all.iter().enumerate() { for b in &all[..i] {
+        let apart = a.1.iter().zip(&b.1).map(|(x, y)| (x - y).abs()).sum::<f32>() / a.1.len() as f32;
+        println!("{:?} and {:?}: {apart:.1} dB", a.0, b.0);
+        assert!(apart > APART, "{:?} and {:?}: {apart:.1} dB", a.0, b.0);
+    } }
+}

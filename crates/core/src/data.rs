@@ -14,6 +14,7 @@ macro_rules! ids {
             pub const ALL: &'static [$name] = &[$($name::$v),+];
             pub fn from_index(i: usize) -> Option<$name> { Self::ALL.get(i).copied() }
         }
+        crate::pack::pack_all!($name);
     };
 }
 
@@ -73,6 +74,7 @@ impl Item {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Charge { Blessed, #[default] Plain, Cursed }
+crate::pack::pack_enum!(Charge { Blessed, Plain, Cursed });
 impl Charge {
     pub fn word(self) -> &'static str { match self { Charge::Blessed => "blessed", Charge::Plain => "", Charge::Cursed => "cursed" } }
     pub fn lifted(self) -> Charge { if self == Charge::Cursed { Charge::Plain } else { Charge::Blessed } }
@@ -177,6 +179,14 @@ impl Delver {
 ids!(Deed { Escape, Haul, Routed, Wirework, NotToday, Reclaimed, ShutOut, DarkRunner, Unspent, EveryDelver, ThroughWall, Bombed, LastBreath, Spiked, Slipped, EveryDraught, Crowned,
     Unscathed, ThreeWays, Conductor, Doused, Assayer });
 impl Deed {
+    /// Whoever it cannot be told without. Until the player has met them it is not told.
+    pub fn about(self) -> Option<crate::map::MobKind> {
+        use crate::map::MobKind::*;
+        match self {
+            Deed::Routed | Deed::Wirework | Deed::ShutOut | Deed::Bombed => Some(Warden), Deed::NotToday | Deed::Reclaimed => Some(Cutpurse),
+            Deed::Spiked => Some(Harrier), Deed::Slipped => Some(Keeper), Deed::Crowned => Some(Crown), _ => None,
+        }
+    }
     /// Name, what it is for, and the Steam achievement it reports as.
     pub fn info(self) -> (&'static str, &'static str, &'static str) {
         [

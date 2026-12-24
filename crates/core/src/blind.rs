@@ -12,6 +12,7 @@ use crate::tuning::minds::*;
 /// stands in water has none.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Scent { at: (f32, f32), stayed: f32 }
+crate::pack::pack!(Scent { at, stayed });
 impl Scent {
     /// How far off it can be smelt.
     pub fn reach(&self) -> f32 { (self.stayed * SCENT_GROWS).min(SCENT_FAR) }
@@ -29,7 +30,14 @@ pub struct Gropes {
     /// Rounds it has made; tiles more until it lets go of the wall; for how long something has been in its way.
     rounds: u32, leaves: Option<u32>, balked: f32,
 }
+crate::pack::pack!(Gropes { knew, on, sniffs_at, to, way, walls, began, rounds, leaves, balked });
 const WAYS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+
+impl Gropes {
+    pub(crate) fn sane(&self, near: impl Fn(f32, f32) -> bool) -> bool {
+        self.way < 4 && self.began.is_none_or(|b| b.2 < 4) && self.knew.is_none_or(|k| near(k.0, k.1)) && self.to.into_iter().chain(self.began.map(|b| (b.0, b.1))).all(|t| near(t.0 as f32, t.1 as f32))
+    }
+}
 
 impl World {
     /// Once in a step.
@@ -58,7 +66,7 @@ impl World {
         // There, or as near as it can come: a blow at that, whoever it may be.
         let wide = r > 0.35;
         let there = (at.0 - m.x).hypot(at.1 - m.y) < if wide { m.girth() + 0.6 } else { m.reaches(m.best()).near * 0.9 };
-        let goes = !there && if !wide { self.errand(m, at, speed) } else if crate::mobs::open_line(&self.floor, (m.x, m.y), at, r, &self.sim.walk) { self.go(m, at, speed, r); true } else { false };
+        let goes = !there && if !wide { self.errand(m, at, speed) } else if crate::mobs::open_line(&self.floor, m.feet_at(), at, r, &self.sim.walk) { self.go(m, at, speed, r); true } else { false };
         if !goes { m.wits.gropes.knew = None; if there || wide { m.wits.heard = Some(at); } }
     }
     /// What it had to go by is used up. If there is nothing more, it searches again from here.

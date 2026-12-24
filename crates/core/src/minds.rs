@@ -17,6 +17,7 @@ pub enum Move { /// With what is in its hand.
     Rake, /// Head down, with all of it.
     Ram, /// From the ground, at the ankles.
     Lunge }
+crate::pack::pack_enum!(Move { Blow, Rake, Ram, Lunge });
 /// How near it begins, how long it is drawn back for, how far it carries whoever does it, and how long they are open after.
 #[derive(Clone, Copy, Debug)]
 pub struct Reach { pub near: f32, pub tell: f32, pub dash: f32, pub spent: f32 }
@@ -40,23 +41,27 @@ pub struct Wits {
     pub heard: Option<(f32, f32)>, /// And what else it does about that: see `blind`.
     pub gropes: crate::blind::Gropes,
     /// The most armour it ever had on, 0 to 1.
-    pub(crate) wore: f32,
+    pub(crate) wore: f32, /// How much longer than it needs it draws back, so that it is heard: see `fair`.
+    pub(crate) grace: f32,
     /// It has run to the others once, and to where; from when it dares to come in again.
     pub(crate) ran: bool, pub(crate) dares_at: f32,
     /// Which way round it goes, how long it has been kept from where it wants to be, and until when it does not care.
     side: f32, balked: f32, driven_until: f32,
     /// Water it is running to, and balm. The furniture it means to have a piece of, and when it may look for another.
-    water: Option<(f32, f32)>, pub(crate) balm: Option<(f32, f32)>, /// Its works stand still until then; how long it has been cold. See `crate::beings`.
+    pub(crate) water: Option<(f32, f32)>, pub(crate) balm: Option<(f32, f32)>, /// Its works stand still until then; how long it has been cold. See `crate::beings`.
     pub(crate) still_until: f32, pub(crate) chill: f32,
     /// What it is made of, for one that is made of what it drinks; whether any of that is ice, and whether most is.
     pub(crate) sap: Option<Stuff>, pub(crate) icy: bool, pub(crate) stiff: bool, /// Something else is in it still.
     pub(crate) mixed: bool, /// What has become of a body that changes. See `crate::changes`.
-    pub(crate) turn: crate::changes::Turn,
+    pub turn: crate::changes::Turn,
     pub(crate) wants: Option<usize>, pub(crate) looks_at: f32,
     /// What it has an appetite for just now; when it looks about again, bites again and cries out again; and until when it
     /// keeps what it has eaten. See `appetite`.
     pub want: Option<crate::appetite::Want>, pub(crate) hungry_at: f32, pub(crate) bites_at: f32, pub(crate) squeals_at: f32, pub(crate) full_until: f32,
 }
+crate::pack::pack!(Wits {
+    by, landed, heard, gropes, wore, ran, dares_at, side, balked, driven_until, water, balm, still_until, chill, sap, icy, stiff, mixed, wants, looks_at,
+    want, hungry_at, bites_at, squeals_at, full_until, turn, grace });
 /// What everybody may know of everybody while they act.
 #[derive(Clone, Copy)]
 pub struct Folk { pub(crate) id: u32, pub(crate) kind: MobKind, pub(crate) x: f32, pub(crate) y: f32 }
@@ -74,8 +79,7 @@ impl Mob {
     /// How long the blow it is at is drawn back for, and how long it is open afterwards.
     pub fn tell(&self) -> f32 {
         let r = self.reaches(self.wits.by);
-        if self.wits.by != Move::Blow { return r.tell; }
-        r.tell * self.arms() * if self.one_armed() { ONE_ARM_SLOWER } else { 1. }
+        self.wits.grace + if self.wits.by != Move::Blow { r.tell } else { r.tell * self.arms() * if self.one_armed() { ONE_ARM_SLOWER } else { 1. } }
     }
     pub(crate) fn spent(&self) -> f32 { let r = self.reaches(self.wits.by); if self.wits.by == Move::Blow && self.one_armed() { ONE_ARM_SPENT } else { r.spent } }
     /// Over what the pose says: how far it tips forward and to the side, and how high it is off the ground.
@@ -129,6 +133,7 @@ impl World {
         let burns = m.fears_fire();
         if self.overhung(x, y) { return true; }
         if burns && self.hot(x, y) { return true; }
+        if self.gas_dreads(m, x, y) { return true; }
         if self.change_shuns(m, x, y) { return true; }
         let shock = self.shows_ether() && (self.player.x - x).hypot(self.player.y - y) < SHOCK_FEARED;
         if shock && self.floor.tile(x, y) == Tile::Water { return true; }
@@ -148,8 +153,9 @@ impl World {
         let safe = |a: f32, far: f32| { let p = (m.x + a.cos() * far, m.y + a.sin() * far); !self.dreads(m, p.0, p.1) && !nav::bumps(&self.floor, p.0, p.1, r, &self.sim.walk) };
         if self.dreads(m, m.x, m.y) {
             // In it already: out by the shortest way, and of two the one that is nearer to where it was going.
-            for far in [0.4, 0.8, 1.3] { for k in [0., 1., -1., 2., -2., 3., -3., 4.] { let a = way + k * PI / 4.; if safe(a, far) { return Some((m.x + a.cos() * far, m.y + a.sin() * far)); } } }
-            return Some(to);
+            for far in [0.4, 0.8, 1.3] { for k in [0., 1., -1., 2., -2., 3., -3., 4.] { let a = way + k * PI / 4.; let p = (m.x + a.cos() * far, m.y + a.sin() * far); if safe(a, far) && crate::mobs::open_line(&self.floor, m.feet_at(), p, r, &self.sim.walk) { return Some(p); } } }
+            // No better air so near. With nothing else on its mind it goes to the nearest there is, through more of this.
+            return if matches!(m.mode, Mode::Idle | Mode::Wander) { self.gas_out(m, r).or(Some(to)) } else { Some(to) };
         }
         let far = dx.hypot(dy).min(LOOKS_AHEAD);
         let ahead = |a: f32| [0.15, 0.3, 0.6, 1.].iter().all(|k| !self.dreads(m, m.x + a.cos() * far * k, m.y + a.sin() * far * k));
@@ -166,6 +172,7 @@ impl World {
 
     /// Alight, with water near, there is nothing else on its mind.
     pub(crate) fn quenches(&mut self, m: &mut Mob) -> bool {
+        if m.rooted() { return false; }
         if !m.burning() || !m.walks() || m.h > 0.4 || !matches!(m.mode, Mode::Wander | Mode::Seek | Mode::Chase | Mode::Idle | Mode::Flee) { m.wits.water = None; return false; }
         if (self.sim.beat.wrapping_add(m.id * 7)) % 15 == 0 { m.wits.water = self.water_near(m); }
         let Some(to) = m.wits.water else { return false };
@@ -174,12 +181,20 @@ impl World {
     }
     /// Nothing else has its mind, and the roof over it is cracking: out from under it, to the nearest place where it is not.
     pub(crate) fn steps_out(&mut self, m: &mut Mob) -> bool {
+        if m.rooted() { return false; }
         if self.building.falls.is_empty() || !m.walks() || m.blind() || m.h > 0.4 || !m.fightable() || !matches!(m.mode, Mode::Idle | Mode::Wander) || !self.overhung(m.x, m.y) { return false; }
         let (x, y, first) = (m.x, m.y, m.id % 8);
         let to = (1..=8).flat_map(|k| (0..8).map(move |a| (k as f32 * 0.5, (a + first) as f32 * PI / 4.))).map(|(d, a)| (x + a.cos() * d, y + a.sin() * d))
             .find(|p| !self.dreads(m, p.0, p.1) && nav::clear(&self.floor, m.x, m.y, p.0, p.1, true) && !nav::bumps(&self.floor, p.0, p.1, 0.3, &self.sim.walk));
         let Some(to) = to else { return false };
         self.go(m, to, STEPS_OUT * m.legs(), 0.2);
+        true
+    }
+    /// It cannot breathe where it is, and nothing keeps it there.
+    pub(crate) fn airs_out(&mut self, m: &mut Mob) -> bool {
+        if !matches!(m.mode, Mode::Idle | Mode::Wander) || !m.walks() || m.h > 0.4 || !m.fightable() || self.kept(m.x, m.y) || !self.gas_dreads(m, m.x, m.y) { return false; }
+        let here = (m.x, m.y);
+        self.go(m, here, STEPS_OUT * m.legs(), 0.2);
         true
     }
     fn water_near(&self, m: &Mob) -> Option<(f32, f32)> {
@@ -190,17 +205,17 @@ impl World {
         let mut all: Vec<(f32, f32)> = tiles.chain(pools).filter(|p| far(p) < WATER_SEEN).collect();
         all.sort_by(|a, b| far(a).total_cmp(&far(b)));
         // The first it can run straight at.
-        all.into_iter().step_by(3).take(24).find(|p| crate::mobs::open_line(&self.floor, (m.x, m.y), *p, 0.3, &self.sim.walk))
+        all.into_iter().step_by(3).take(24).find(|p| crate::mobs::open_line(&self.floor, (m.x, m.y, m.z), *p, 0.3, &self.sim.walk))
     }
 
     // ------------------------------------------------------------ errands of its own
     /// Towards a place that is not the player: straight if it can, or round by the doors. Says whether there is a way.
     pub(crate) fn errand(&mut self, m: &mut Mob, to: (f32, f32), speed: f32) -> bool {
-        if crate::mobs::open_line(&self.floor, (m.x, m.y), to, 0.3, &self.sim.walk) { self.go(m, to, speed, 0.3); return true; }
+        if crate::mobs::open_line(&self.floor, (m.x, m.y, m.z), to, 0.3, &self.sim.walk) { self.go(m, to, speed, 0.3); return true; }
         let key = (self.floor.idx(to.0, to.1), self.sim.rev);
         let s = &mut self.sim;
         if s.errand_key != key { s.errand_key = key; s.to_errand.flood(to.0, to.1, &s.walk, FAR - 1); }
-        match self.sim.to_errand.step(m.x, m.y, false) { Some(p) => { self.go(m, p, speed, 0.3); true } None => false }
+        match self.sim.to_errand.step_from(self.mob_place(m), false).map(|s| s.0) { Some(p) => { self.go(m, p, speed, 0.3); true } None => false }
     }
 
     /// A noise reaches it. One that cannot see has nothing else to go by.
@@ -265,6 +280,7 @@ impl World {
         (m.wits.by, m.wits.landed) = (m.best(), false);
         m.set(Mode::Windup);
         if m.wits.by.reach().dash > 0. { self.emit(Ev::Gather, m.x, m.y, (m.wits.by == Move::Ram) as u8 as f32); }
+        self.drawn_back(m);
     }
     /// The blow comes, or whoever deals it does.
     pub(crate) fn lands(&mut self, m: &mut Mob, who: &'static str) {
@@ -274,7 +290,7 @@ impl World {
         if r.dash == 0. {
             if d < r.near + 0.2 && crate::sim::angle_gap(dir, m.face) < 1. && clear(self, m) {
                 self.sim.rung = 0.;
-                self.struck(who, m.x, m.y, m.strikes());
+                if self.struck(who, m.x, m.y, m.strikes()) { self.struck_home(); }
                 self.weapon_gives(m);
                 self.charge_climbs_to(m);
             }
@@ -282,7 +298,7 @@ impl World {
             let step = r.dash * DT / DASH_S;
             self.mob_slides(m, m.face.cos() * step, m.face.sin() * step, 0.3, false);
             let (d, dir) = self.to_player(m);
-            if !m.wits.landed && d < DASH_TOUCH && (d < 0.3 || crate::sim::angle_gap(dir, m.face) < 1.2) && clear(self, m) { m.wits.landed = true; self.struck(who, m.x, m.y, m.strikes()); }
+            if !m.wits.landed && d < DASH_TOUCH && (d < 0.3 || crate::sim::angle_gap(dir, m.face) < 1.2) && clear(self, m) { m.wits.landed = true; if self.struck(who, m.x, m.y, m.strikes()) { self.struck_home(); } }
         }
     }
 }

@@ -72,6 +72,8 @@ pub fn build(seed: u32, depth: u32, m: Mission, rng: &mut Rng) -> Option<Plot> {
 const TRIES: usize = 14;
 /// How many of the plain rooms are cut to measure rather than taken from the library.
 const CUT: f32 = 0.62;
+/// How often a floor has a cave whatever the dice say about its rooms.
+const CAVE: f32 = 0.85;
 /// How often two rooms that face each other stand open to each other.
 const OPEN: f32 = 0.9;
 /// Letters in the drawing of a hall.
@@ -92,6 +94,8 @@ fn choose(depth: u32, m: &Mission, rng: &mut Rng) -> Option<Vec<Grid>> {
     let mut halls = match depth { 1 => rng.chance(0.4), 2 => rng.chance(0.75), _ => true } as usize + (depth > 2 && rng.chance(0.35)) as usize;
     // One room built for watching, sometimes two; any other sentry is posted in a room that was built for something else.
     let mut eyes = if depth < 2 { 0 } else { 1 + rng.chance(0.3) as usize };
+    // A house stands on something, and on every third floor or so it has broken through to it.
+    let mut cave = rng.chance(CAVE);
     for i in order {
         let n = &m.nodes[i];
         let mut sides = [0; 4];
@@ -112,6 +116,12 @@ fn choose(depth: u32, m: &Mission, rng: &mut Rng) -> Option<Vec<Grid>> {
                 out[i] = Some(g);
                 continue;
             }
+        }
+        if cave && n.kind == RoomKind::Normal && !watched && let Some(g) = (0..4).find_map(|_| halls::hollow(rng, n.biome, most, &used).filter(&fits)) {
+            cave = false;
+            used.push(g.name);
+            out[i] = Some(g);
+            continue;
         }
         // Most other plain rooms are cut to the room there is for them.
         if n.kind == RoomKind::Normal && rng.chance(CUT) {

@@ -110,6 +110,7 @@ impl Mission {
         m.measure();
         m.settle(depth, rng);
         super::house::raise(&mut m, rng);
+        super::trades::appoint(&mut m, depth, rng);
         super::house::undermine(&mut m, rng);
         Some(m)
     }

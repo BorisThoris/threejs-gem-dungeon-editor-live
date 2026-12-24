@@ -24,6 +24,7 @@ pub struct Lost {
     /// What use had done to it, if it has been in the player's hand or is off something that was. See `takes`.
     pub wear: Option<Box<crate::takes::Wear>>,
 }
+crate::pack::pack!(Lost { id, figure, parts, at, v, spin, rests, t, owner, suit, shard, wear } body { body: Some(*figure) });
 /// How far its lowest grain is above the floor.
 fn lowest(l: &Lost) -> f32 { let p = plan(l.figure); l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held).map(|(_, s)| l.parts[s.part as usize].put(s.at).2).fold(f32::MAX, f32::min) }
 /// Which way something heavy goes over, if what it stands on is not under its middle.
@@ -41,6 +42,7 @@ fn topples(l: &Lost) -> Option<V> {
 
 impl World {
     pub(crate) fn lost_step(&mut self) {
+        self.lay_trail();
         let mut lost = std::mem::take(&mut self.lost);
         self.shards_step(&mut lost);
         for l in lost.iter_mut().filter(|l| l.shard.is_none()) {

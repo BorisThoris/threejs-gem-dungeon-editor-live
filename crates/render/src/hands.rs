@@ -29,13 +29,13 @@ pub struct Hands {
     /// How far up the shield is, and how hard it has just been struck.
     shield: f32, jolt: f32,
 }
-type Worn = (u32, u32, bool, (u32, u32), u32);
+type Worn = (u32, u32, bool, (u32, u32), u32, u64);
 impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., up: 0., lamp: 0., still: 0., flame: None, arms: vec![], revs: 0, found: None, shield: 0., jolt: 0. } } }
 
-/// Skin and sleeve with this many eighths of them red: in runs along the arm, not a speckle.
-fn bloody(b: &mut Body, eighths: u32) {
+/// Skin and sleeve with this many eighths of them wet with what runs in the player: in runs along the arm, not a speckle.
+fn bloody(b: &mut Body, eighths: u32, of: gem_matter::Stuff) {
     if eighths == 0 { return; }
-    let rgb = gem_matter::Stuff::Blood.row().flow.map_or([92, 14, 20], |f| f.rgb);
+    let rgb = of.row().flow.map_or([92, 14, 20], |f| f.rgb);
     for (i, s) in b.skin.iter_mut().enumerate().filter(|(_, s)| matches!(s.stuff, gem_matter::Stuff::Flesh | gem_matter::Stuff::Cloth)) {
         let h = |n: usize| (n as u32).wrapping_mul(0x9e37_79b1) >> 24;
         if (h(i / 9) * 3 + h(i)) / 4 < eighths * 18 { s.rgb = [0, 1, 2].map(|k| ((rgb[k] as u32 * 4 + s.rgb[k] as u32) / 5) as u8); }
@@ -86,10 +86,11 @@ impl Hands {
     pub fn forget(&mut self) { self.held = None; self.since = -99.; self.up = 0.; }
 
     /// The body of an arm, made again when what it holds or has on has changed.
-    fn arm(&mut self, f: Figure, w: Option<Weapon>, g: &Gear, bled: u32) -> &Body {
-        let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |p| p.1.worn), g.cracked && f == Figure::ArmLantern || w == Some(Weapon::Found), (w.map_or(0, |w| g.look_of(w)), g.shield.as_ref().filter(|_| f == Figure::ArmShield).map_or(0, |b| b.rev)), bled);
-        let k = self.arms.iter().position(|a| a.0 == f).unwrap_or_else(|| { self.arms.push((f, (u32::MAX, 0, false, (0, 0), 0), Body::default())); self.arms.len() - 1 });
-        if self.arms[k].1 != now { let mut b = if f == Figure::ArmShield { gem_core::shields::hand(g, self.revs) } else { gear::hand(f, w, g, self.revs) }; bloody(&mut b, bled); self.revs = b.rev; self.arms[k] = (f, now, b); }
+    fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
+        let g = &p.gear;
+        let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |p| p.1.worn), g.cracked && f == Figure::ArmLantern || w == Some(Weapon::Found), (w.map_or(0, |w| g.look_of(w)), g.shield.as_ref().filter(|_| f == Figure::ArmShield).map_or(0, |b| b.rev)), bled, p.limbs.look());
+        let k = self.arms.iter().position(|a| a.0 == f).unwrap_or_else(|| { self.arms.push((f, (u32::MAX, 0, false, (0, 0), 0, 0), Body::default())); self.arms.len() - 1 });
+        if self.arms[k].1 != now { let mut b = if f == Figure::ArmShield { gem_core::shields::hand(g, self.revs) } else { gear::hand(f, w, g, self.revs) }; gem_core::limbs::dress(&mut b, f, &p.limbs); bloody(&mut b, bled, p.limbs.bleeds()); self.revs = b.rev; self.arms[k] = (f, now, b); }
         &self.arms[k].2
     }
 
@@ -97,7 +98,7 @@ impl Hands {
     fn piece(&mut self, g: &Gear) -> Option<(Figure, &Body)> {
         let k = g.piece.as_ref()?;
         let left = k.body.skin.iter().enumerate().filter(|(_, s)| s.held).fold(0u32, |h, (i, _)| h.wrapping_mul(31).wrapping_add(i as u32));
-        let now = (g.nicked(Weapon::Found), left, false, (g.look_of(Weapon::Found), (g.blades[Weapon::Found as usize].char * 20.) as u32), 0);
+        let now = (g.nicked(Weapon::Found), left, false, (g.look_of(Weapon::Found), (g.blades[Weapon::Found as usize].char * 20.) as u32), 0, 0);
         if self.found.as_ref().is_none_or(|f| (f.0, f.1) != (now, k.figure)) { let (f, b) = in_hand(g, self.revs)?; self.revs = b.rev; self.found = Some((now, f, b)); }
         self.found.as_ref().map(|f| (f.1, &f.2))
     }
@@ -147,7 +148,7 @@ impl Hands {
         let lit = p.blade_lit_until > time && !gun;
         let shift = V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low - sag);
         let (glow, hot) = (if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_heat(time) });
-        out.held(f, self.arm(f, (!gun).then_some(weapon), &p.gear, bled), act, u, shift, cam, glow, hot);
+        out.held(f, self.arm(f, (!gun).then_some(weapon), p, bled), act, u, shift, cam, glow, hot);
         if let (Weapon::Found, Some(k)) = (weapon, &p.gear.piece) {
             let (at, to) = gem_matter::hands::grip(f, act, u);
             let parts = in_grip(k.figure, k.grip, at, to, NEARER);
@@ -160,7 +161,7 @@ impl Hands {
         if self.lamp > 0. {
             let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, (self.still / span(Figure::ArmLantern, Do::Idle).0.max(0.1)).fract()) };
             let shift = V(0., (-bx * 0.7 + sway.0 * 1.25) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.2 + sink) * k);
-            if let Some(at) = out.held(Figure::ArmLantern, self.arm(Figure::ArmLantern, None, &p.gear, bled), act, u, shift, cam, 0., 0.) {
+            if let Some(at) = out.held(Figure::ArmLantern, self.arm(Figure::ArmLantern, None, p, bled), act, u, shift, cam, 0., 0.) {
                 // Where its fire is on the screen, for the light it throws and the glass it shines through.
                 self.flame = Some((size.0 * (0.5 + at.0 * 0.5), size.1 * (0.5 - at.1 * 0.5)));
             }
@@ -174,8 +175,8 @@ impl Hands {
         if self.shield > 0. {
             let (act, u) = if shoving { (Do::Attack, (p.act_t / span(Figure::ArmShield, Do::Attack).0.max(0.1)).min(1.)) } else if self.shield < 1. { (Do::Cast, self.shield) } else { (Do::Idle, 0.) };
             let shift = V(-0.12 * self.jolt * self.jolt, (-bx * 0.7 + sway.0 * 1.1) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.1 + sink) * k - 0.03 * self.jolt);
-            out.held(Figure::ArmShield, self.arm(Figure::ArmShield, None, &p.gear, bled), act, u, shift, cam, 0., 0.);
-        } else if shoving { out.held(Figure::ArmShove, self.arm(Figure::ArmShove, None, &p.gear, bled), Do::Attack, (p.act_t / span(Figure::ArmShove, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0., 0.); }
+            out.held(Figure::ArmShield, self.arm(Figure::ArmShield, None, p, bled), act, u, shift, cam, 0., 0.);
+        } else if shoving { out.held(Figure::ArmShove, self.arm(Figure::ArmShove, None, p, bled), Do::Attack, (p.act_t / span(Figure::ArmShove, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0., 0.); }
     }
 }
 
@@ -185,14 +186,14 @@ mod tests {
     /// The card is only sent what is newer than what it has.
     #[test]
     fn an_arm_made_again_is_newer_than_the_one_before() {
-        let (mut h, mut g) = (Hands::default(), Gear::default());
-        let seen = h.arm(Figure::ArmSword, Some(Weapon::Sword), &g, 0).rev;
-        g.dull[Weapon::Sword as usize] = 1.;
-        let b = h.arm(Figure::ArmSword, Some(Weapon::Sword), &g, 0);
+        let (mut h, mut p) = (Hands::default(), gem_core::Player::default());
+        let seen = h.arm(Figure::ArmSword, Some(Weapon::Sword), &p, 0).rev;
+        p.gear.dull[Weapon::Sword as usize] = 1.;
+        let b = h.arm(Figure::ArmSword, Some(Weapon::Sword), &p, 0);
         assert_eq!(b.changed(seen).map(|r| r.len()).sum::<usize>(), b.skin.len());
-        let seen = h.arm(Figure::ArmLantern, None, &g, 0).rev;
-        g.cracked = true;
-        assert!(h.arm(Figure::ArmLantern, None, &g, 0).changed(seen).count() > 0);
+        let seen = h.arm(Figure::ArmLantern, None, &p, 0).rev;
+        p.gear.cracked = true;
+        assert!(h.arm(Figure::ArmLantern, None, &p, 0).changed(seen).count() > 0);
     }
 
     /// Upright, wide or as it was framed: a hand is as tall for its width as ever, and comes up from the lower edge.

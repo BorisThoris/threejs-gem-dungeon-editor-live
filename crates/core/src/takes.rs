@@ -25,6 +25,7 @@ const FOUND: usize = Weapon::Found as usize;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Wear { pub dull: f32, pub blade: Blade, pub edge: Option<Edge>, pub coat: Option<Coat>, /// Whether it was laid there, and did not fall or break off.
     pub laid: bool }
+crate::pack::pack!(Wear { dull, blade, edge, coat, laid });
 
 /// A thing in the hand, and what that makes of it.
 #[derive(Clone, Debug)]
@@ -33,6 +34,13 @@ pub struct Piece { pub figure: Figure, pub body: Body, pub is: WeaponInfo, /// T
     pub stuff: Stuff, /// Where the hand is in the figure as it stands, and which way the thing goes from there: its flat, its thickness, its length.
     pub grip: (V, R), force: Force, /// Where each place is, from the butt at 0 to the tip at 1; below 0 it is not there.
     at: Vec<f32>, iron: (f32, f32), fist: f32, haft: bool }
+
+/// What it is follows from its body, so that is all there is to write.
+impl crate::pack::Pack for Piece {
+    fn put(&self, o: &mut crate::pack::Out) { (self.figure, self.body.clone()).put(o); }
+    fn get(i: &mut crate::pack::In) -> Option<Piece> { let (f, b) = <(Figure, Body)>::get(i)?; Piece::of(f, b) }
+    fn shape(s: &mut crate::pack::Shape) { s.named("takes::Piece", <(Figure, Body)>::shape); }
+}
 
 /// How far from the middle of its length whatever is near one end of it stands out.
 fn broad(spots: &[V], from: V, to: V) -> f32 {
