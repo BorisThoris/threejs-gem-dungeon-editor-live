@@ -6,6 +6,7 @@ use crate::Bind;
 use crate::handbook::{fact, name};
 use gem_core::ether::Mind;
 use gem_core::learn::Learnt;
+use gem_core::wounds::Ail;
 use gem_core::map::ThingKind;
 use gem_core::map::{DoorKind, MobKind};
 use gem_core::powers::Power;
@@ -15,7 +16,8 @@ use gem_matter::{Stuff, bank::{self, MEETINGS}};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lesson { Pieces, Lying, Light, Husk, /// Something was stopped by what a creature wears.
     Armour, /// What it held was struck out of its hand.
-    Dropped, Legs, Eyes, Leaks, Charge, Slick, /// Something is hard all through; something runs on what is in it; something is made of what it crosses.
+    Dropped, Legs, Eyes, Leaks, Charge, Slick, /// Something is the matter with the player.
+    Hurt(Ail), /// Something is hard all through; something runs on what is in it; something is made of what it crosses.
     Hard, Runs, Drinks, /// Two stuffs met: a row of `MEETINGS`.
     Met(usize), /// A power over matter, the first time it is to hand and can be paid for.
     Works(Power),
@@ -54,12 +56,23 @@ fn those(is: fn(Stuff) -> bool) -> String {
     let s = match all.split_last() { Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")), Some((last, _)) => last.to_string(), None => String::new() };
     crate::satchel::heading(&s)
 }
+/// What each does and what helps, for whoever has it. The handbook says the same.
+pub fn wound(a: Ail) -> &'static str {
+    match a {
+        Ail::Bleed => "You bleed, and it leaves a trail. Bind it with a banner or a dead man's rags, or sear it shut at the brazier.",
+        Ail::Chill => "The cold is in your hands and feet, and slows both. A fire drives it out, or a run.",
+        Ail::Burn => "Burnt skin takes the next fire worse, and is slow to shove. Water cools it, or ice.",
+        Ail::Arm => "Your arm is shaken: it swings late, and wide. Stand still a while, or bind it with cloth.",
+        Ail::Leg => "A bad leg does not run so fast. Stand still a while, or bind it with cloth.",
+    }
+}
 impl Lesson {
     /// Its name in the records. Never change one: it would be said again.
     pub fn id(self) -> String {
         use Lesson::*;
         match self {
             Pieces => "pieces", Lying => "lying", Light => "light", Husk => "husk", Armour => "armour", Dropped => "dropped", Legs => "legs", Eyes => "eyes", Leaks => "leaks", Charge => "charge", Slick => "slick",
+            Hurt(a) => ["wound_bleed", "wound_chill", "wound_burn", "wound_arm", "wound_leg"][a as usize],
             Works(p) => return format!("works_{}", p.name().to_lowercase()),
             Turns => "turns",
             Edge => "edge",
@@ -81,6 +94,7 @@ impl Lesson {
             Hard => "It is stone all through, and turns an edge. A ball cracks it, or an axe. It mends itself with rubble.", Runs => "It runs on oil. Hole it and it runs down; a charge or the cold stops it.", Drinks => "It is made of whatever it crossed last. Give it something worse to cross.",
             Charge => return format!("{} carry a charge. An ether shot sends one to whoever stands there, you as well.", those(bank::carries)),
             Slick => return format!("{} are slick underfoot, theirs and yours.", those(bank::slick)),
+            Hurt(a) => wound(a),
             Met(i) => return fact(i),
             Works(p) => return p.line().into(),
             Edge => "What breaks loose is kept. A forge, an anvil or a lit brazier will bind it to your blade.",
@@ -108,7 +122,7 @@ impl Lesson {
     pub fn all() -> Vec<Lesson> {
         use Lesson::*;
         const PRESSES: [Bind; 6] = [Bind::Lamp, Bind::Sprint, Bind::Bar, Bind::Shove, Bind::Slot1, Bind::NextWeapon];
-        [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).chain([Turns]).chain(PRESSES.map(Press)).chain([Aim(3), Sentry, Spikes, Harrier, Crack, Bomb, Ether])
+        [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain(Ail::ALL.map(Hurt)).chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).chain([Turns]).chain(PRESSES.map(Press)).chain([Aim(3), Sentry, Spikes, Harrier, Crack, Bomb, Ether])
             .chain([Edge, Plates]).collect()
     }
     /// The button it speaks of, to be shown with it.
@@ -144,6 +158,7 @@ impl Hints {
                 Ev::Shed => self.raise(Lesson::Pieces), Ev::HuskRise => self.raise(Lesson::Husk),
                 Ev::Clang if e.mob.is_some() && !like.is_some_and(|a| a.hard) => self.raise(Lesson::Armour), Ev::Disarm => self.raise(Lesson::Dropped), Ev::Arc => self.raise(Lesson::Charge),
                 Ev::Pour => self.raise(Lesson::Leaks),
+                Ev::Wound => if let Some(a) = Ail::ALL.get(e.cells as usize).filter(|a| w.player.wounds.shows(**a)) { self.raise(Lesson::Hurt(*a)); },
                 Ev::Worked => self.raise(Lesson::Turns),
                 Ev::WardenStep if w.player.lamp_up => self.raise(Lesson::Press(Bind::Lamp)),
                 Ev::Hit if w.player.weapons.len() > 1 => self.raise(Lesson::Press(Bind::NextWeapon)),
@@ -307,6 +322,24 @@ mod tests {
         (w.player.x, w.player.y) = (9.5, 9.0);
         let got = raised(&mut w, 30, Input { my: -1., aim: up, ..Default::default() });
         assert!(got.contains(&Lesson::Slick), "{got:?}");
+
+        let mut w = lab();
+        w.set_bites(gem_core::wounds::Bites::Light);
+        (w.player.x, w.player.y, w.player.safe_until) = (9.5, 7., 0.);
+        w.lab_light(9.5, 7.);
+        let got = raised(&mut w, 30, Input { aim: up, ..Default::default() });
+        assert!(got.contains(&Lesson::Hurt(Ail::Burn)), "{got:?}");
+
+        // A bomb leaves three at once. They take turns, and none is lost for having had to wait.
+        let mut w = lab();
+        w.set_bites(gem_core::wounds::Bites::Full);
+        let mut h = Hints::default();
+        for a in [Ail::Bleed, Ail::Leg, Ail::Burn] { w.lab_wound(a, 1.); }
+        let dealt: Vec<Event> = std::mem::take(&mut w.events);
+        h.events(&w, &dealt);
+        let mut told = vec![];
+        for _ in 0..60 * 60 { if let Some(id) = h.say(&w, &Learnt::default(), 99, true, 1. / 60.).1 { told.push(id); } }
+        for a in [Ail::Bleed, Ail::Leg, Ail::Burn] { assert!(told.contains(&Lesson::Hurt(a).id()), "{told:?}"); }
     }
 
     /// The first floor of all has plates near the way in, and the line comes when they can be reached, not before.

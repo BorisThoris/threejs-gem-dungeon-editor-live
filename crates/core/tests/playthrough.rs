@@ -7,6 +7,8 @@ use gem_core::*;
 /// Plays until the run ends, `minutes` of game time pass, or the crossroads are reached and `then` has had its say.
 fn run(seed: u32, delver: Delver, greedy: bool, minutes: f32, crown: bool) -> World {
     let mut w = World::new(seed, delver);
+    // `BITES=off|full` plays all of these with wounds as that setting has them, and not the light one.
+    if let Ok(b) = std::env::var("BITES") { w.set_bites(*gem_core::wounds::Bites::ALL.iter().find(|k| k.word().eq_ignore_ascii_case(&b)).expect("off, light or full")); }
     let mut bot = Bot::new(greedy);
     let most = (minutes * 60. / DT) as u32;
     for _ in 0..most {

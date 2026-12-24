@@ -6,8 +6,7 @@ use crate::state::Player;
 
 impl Player {
     fn gap(&self, place: usize) -> bool { place < 32 && self.gaps >> place & 1 == 1 }
-    /// A place may be any number somebody has sent: past the last thing and all the gaps there is nothing, and nothing to count.
-    fn index(&self, place: usize) -> Option<usize> { if self.gap(place) || place >= self.items.len() + 32 { return None; } let k = (0..place).filter(|p| !self.gap(*p)).count(); (k < self.items.len()).then_some(k) }
+    fn index(&self, place: usize) -> Option<usize> { if self.gap(place) || place >= 32 + self.items.len() { return None; } let k = (0..place).filter(|p| !self.gap(*p)).count(); (k < self.items.len()).then_some(k) }
     /// The place of the `k`th thing carried.
     pub fn place(&self, k: usize) -> usize { (0..).filter(|p| !self.gap(*p)).nth(k).unwrap() }
     /// What lies in a place. The first four are the belt.
