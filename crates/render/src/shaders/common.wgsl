@@ -37,6 +37,7 @@ struct Globals {
     fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
     soak: vec4f,     // how wet the ground is; lightning; rime on what is out in the open; how much of the day it is
     warmth: vec4f,   // the nearest place whose ground is warm from below: where, how far round (0: none); how green grass is elsewhere
+    gas: vec4f,      // 1 when something else than smoke hangs in the air too; -
     clouds: vec4f,   // how far the wind has carried the clouds, in tiles; how hard it comes down on the land
     // The crowns of the trees next to the eye, two for each: its middle; one over how far it reaches, which is 0 for none. Then the way to the
     // sun from it, were it a ball; one over half its height.

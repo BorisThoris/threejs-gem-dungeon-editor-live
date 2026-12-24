@@ -1221,7 +1221,6 @@ impl World {
             if f.fuel > 0. { return true; }
             // Put out is not burnt out.
             if self.sim.doused.contains(&(f.x, f.y)) { return false; }
-            self.poison_fumes(f.x, f.y, self.poison_at(f.x as f32, f.y as f32, true));
             self.pools.drain(f.x, f.y, f32::MAX, |s| meet(s, Stuff::Ember) == Some((Meet::Light, true)));
             self.growth_burnt(f.x, f.y);
             self.green_burnt(f.x, f.y);
@@ -1465,6 +1464,7 @@ impl World {
         }
         self.pools.audit()?;
         self.growth.audit()?;
+        self.smoke.audit(&self.floor)?;
         self.player.gear.audit()?;
         self.audit_shields()?;
         self.player.wounds.audit()?;

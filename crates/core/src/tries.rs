@@ -150,6 +150,7 @@ impl World {
             for (at, deep) in cells { self.pools.lift(at, deep); if let Some(i) = self.pools.place(at) { let d = self.pools.cells[i].deep; self.pools.lift(at, d); } }
             let grown: Vec<(u32, f32)> = self.growth.cells.iter().filter(|c| { let p = self.growth.spot(c.at); near(p.0, p.1) }).map(|c| (c.at, c.deep)).collect();
             for (at, deep) in grown { self.growth.lift(at, deep); }
+            self.gas_wipe(near);
             self.fires.retain(|f| (f.x, f.y) != (x.floor() as i32, y.floor() as i32) && !near(f.x as f32 + 0.5, f.y as f32 + 0.5));
             return Ok(());
         };
@@ -166,6 +167,7 @@ impl World {
             self.pour(s, x, y, cells.max(1.) * f.stands);
             return Ok(());
         }
+        if crate::smoke::only_air(s) { self.gas_pour(s, x, y, (std::f32::consts::PI * r * r).max(1.), 1.); return Ok(()); }
         let n = ((r * r * FLOOR_GRAINS) as usize).clamp(3, DAB_MOST);
         for k in 0..n { let p = spread(k, n); self.lab_grain(s, k, (x + p.0 * r, y + p.1 * r, 0.05 + (k % 5) as f32 * 0.03), V(x, y, 0.)); }
         Ok(())

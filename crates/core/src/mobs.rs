@@ -43,7 +43,7 @@ impl World {
             m.t += DT;
             m.since += DT;
             m.wits.wore = m.wits.wore.max(m.armour());
-            if self.quenches(m) || self.steps_out(m) || self.poison_rules(m) {
+            if self.quenches(m) || self.steps_out(m) || self.airs_out(m) || self.poison_rules(m) {
             } else if m.mode != Mode::Dead {
                 match m.kind {
                     MobKind::Warden => { self.warden(m); self.knock_step(m); }
@@ -105,7 +105,7 @@ impl World {
         let (dx, dy) = (to.0 - m.x, to.1 - m.y);
         let d = dx.hypot(dy);
         if d < 0.05 { return false; }
-        let step = (speed * m.pace() * DT).min(d);
+        let step = (speed * m.pace() * self.gas_slows(m) * DT).min(d);
         let hit = self.mob_slides(m, dx / d * step, dy / d * step, r, true);
         // Turn, rather than snap.
         let want = dy.atan2(dx);
@@ -130,8 +130,9 @@ impl World {
     pub(crate) fn sees_player(&self, m: &Mob, props: bool) -> bool {
         let p = &self.player;
         // Their eyes, and the player's face: over an edge that is what shows.
-        !self.green_veils(m.x, m.y) && (!m.blind() || (m.x - p.x).hypot(m.y - p.y) < crate::tuning::minds::FEELS) && nav::sees(&self.floor, (m.x, m.y, m.z + m.h + 1.2), (p.x, p.y, p.z + EYE_H - 0.1), props)
-            && (!props || self.seen_over(V(m.x, m.y, m.z + m.h + 1.2)))
+        let (eyes, face) = ((m.x, m.y, m.z + m.h + 1.2), (p.x, p.y, p.z + EYE_H - 0.1));
+        !self.green_veils(m.x, m.y) && (!m.blind() || (m.x - p.x).hypot(m.y - p.y) < crate::tuning::minds::FEELS) && nav::sees(&self.floor, eyes, face, props) && !self.air_hides(face, eyes)
+            && (!props || self.seen_over(V(eyes.0, eyes.1, eyes.2)))
     }
 
     pub(crate) fn amble(&mut self, m: &mut Mob, speed: f32, r: f32) {

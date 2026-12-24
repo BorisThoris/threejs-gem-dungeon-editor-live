@@ -88,10 +88,12 @@ pub struct Mob {
     pub shield: Option<crate::shields::Held>,
     /// What it is like, what it wants and what it has noticed. See `life`.
     pub soul: crate::life::Soul,
+    /// What bad air has done to it.
+    pub lungs: crate::smoke::Lungs,
 }
 pack!(Mob {
     id, kind, x, y, px, py, h, z, pz, vz, stood, face, mode, t, hp, max_hp, moving, hurt_until, room, gone, v, clad, was, since, tx, ty, timer, wounds, flag, wits,
-    maw, fed, soul, shield,
+    maw, fed, soul, shield, lungs,
 } body { body: Some(if *clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(*kind) }) });
 
 /// One burning tile. Heat 0..1 is how tall the flame stands.
@@ -379,6 +381,8 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// A bubble of what lies low comes up through it and bursts. n: how thick it lies there, 0 to 1.
+    Bubble,
     /// A room has become safe; is about to be so no longer; and is not.
     HavenHolds,
     HavenWavers,

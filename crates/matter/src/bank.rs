@@ -148,9 +148,9 @@ impl Stuff {
             Stuff::Ice => const { &Row { edge: 1.5, warmth: Warmth { comes: -30., melts: Some((0., Stuff::Water)), ..holds(0.03, 0.) }, ..wet("ice", 0., 12, 0, Flow { lasts: f32::INFINITY, stands: 0.35, fuel: 0., rgb: [138, 176, 194] }) } },
             Stuff::Creeper => const { &Row { grows: Some(Grows { fuel: 2.6, hush: 0.6, light: 0, holds: false, rgb: [58, 92, 38] }), ..dry("creeper", 1., 1., 1., 0) } },
             Stuff::Fungus => const { &Row { airs: Some(Airs { name: "spores", rises: 0.4, lasts: 6., spreads: 0.8, hides: 0.3, chokes: 1., scalds: 0., fuel: 1.2, rgb: [196, 150, 110] }), grows: Some(Grows { fuel: 2., hush: 0., light: 120, holds: true, rgb: [96, 190, 168] }), ..dry("fungus", 1., 1., 0.7, 0) } },
-            Stuff::Venom => const { &Row { airs: Some(Airs { name: "poison fumes", rises: 0.4, lasts: 7., spreads: 1., hides: 0.2, chokes: 0.3, scalds: 0., fuel: 0., rgb: [128, 64, 160] }), ..wet("poison", 0.4, 12, 40, Flow { lasts: 70., stands: 0.4, fuel: 2.5, rgb: [116, 52, 150] }) } },
+            Stuff::Venom => const { &Row { airs: Some(Airs { name: "poison fumes", rises: 0.4, lasts: 7., spreads: 1., hides: 0.4, chokes: 0.3, scalds: 0., fuel: 0., rgb: [128, 64, 160] }), ..wet("poison", 0.4, 12, 40, Flow { lasts: 70., stands: 0.4, fuel: 2.5, rgb: [116, 52, 150] }) } },
             Stuff::Balm => const { &wet("balm", 0., 10, 90, Flow { lasts: 90., stands: 0.6, fuel: 0., rgb: [236, 150, 170] }) },
-            Stuff::Damp => const { &dry("foul air", 1., 1., 1., 0) },
+            Stuff::Damp => const { &Row { airs: Some(Airs { name: "foul air", rises: 0., lasts: 90., spreads: 0.5, hides: 0.3, chokes: 0.5, scalds: 0., fuel: 1.6, rgb: [122, 128, 84] }), ..dry("foul air", 1., 1., 1., 0) } },
             Stuff::Wilful => const { &Row { warmth: holds(0.5, 3.), ..dry("wilful iron", 4., 2.2, 0., 8) } },
             Stuff::Lode => const { &Row { glow: 30, warmth: holds(0.05, 0.3), ..dry("lodestone", 9., 6., 0., 3) } },
             Stuff::Void => const { &wet("void", 0., 0, 0, Flow { lasts: 20., stands: 1., fuel: 0., rgb: [10, 5, 18] }) },
@@ -259,7 +259,7 @@ pub fn name(s: Stuff) -> &'static str { if s == Stuff::Ember { "fire" } else { s
 /// A row of `MEETINGS`, as a sentence.
 pub fn fact(i: usize) -> String { let (a, b, how) = MEETINGS[i]; how.says(a, b) }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 30] = {
+pub const MEETINGS: [(Stuff, Stuff, Meet); 31] = {
     use Stuff::*;
     [
         (Water, Ember, Meet::Quench),
@@ -292,6 +292,7 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 30] = {
         (Blood, Water, Meet::Foul),
         (Venom, Water, Meet::Foul),
         (Venom, Blood, Meet::Foul),
+        (Damp, Ember, Meet::Flash),
     ]
 };
 /// What happens where `a` and `b` touch, and whether `a` is the one the row is about.

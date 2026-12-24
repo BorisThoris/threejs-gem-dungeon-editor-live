@@ -195,7 +195,7 @@ impl World {
         yes(hid.hollows.iter().all(|h| cell(&h.seam) && h.out.0.abs() + h.out.1.abs() == 1 && h.room < rooms && !h.cells.is_empty() && h.cells.iter().all(cell)))?;
         yes(hid.stowed.iter().all(|s| s.thing < things) && hid.seams.iter().all(|s| s.thing < things) && hid.frozen.iter().all(|z| on(z.at.0, z.at.1) && z.room < rooms))?;
         yes(hid.scenes.iter().all(|s| s.room < rooms && on(s.at.0, s.at.1) && on(s.from.0, s.from.1) && s.char.iter().all(cell) && s.stumps.iter().all(|t| on(t.0, t.1))))?;
-        yes(self.stores.iter().all(|t| t.gate < things) && self.tread.prints.iter().all(|t| on(t.x, t.y)) && self.smoke.thick.len() == n)?;
+        yes(self.stores.iter().all(|t| t.gate < things) && self.tread.prints.iter().all(|t| on(t.x, t.y)))?;
         yes((self.traces.w, self.traces.h) == (w * CELLS, h * CELLS))?;
         let doors = f.doors.len();
         yes(self.hoard.iter().all(|c| c.thing < things && f.things[c.thing].kind == crate::map::ThingKind::Coffer) && s.sprung.iter().all(|t| *t < things) && self.fate.sane(doors))?;
@@ -217,7 +217,7 @@ impl World {
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
         crate::past::takes_over(self, [0; 11]);
-        self.smoke.next_again();
+        self.smoke.lie_again(self.floor.tiles.len(), self.floor.w as usize)?;
         let (f, s) = (&self.floor, &mut self.sim);
         // Sound goes over edges.
         s.ear = crate::nav::Field::new(f);

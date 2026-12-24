@@ -193,6 +193,8 @@ fn caged(seed: u32, of: gem_matter::Stuff) -> World {
 ///     limb Hands|Legs|Skin|Blood STUFF HOW (0 to 1) [HEAT (to 200) [SECONDS BRITTLE]]
 ///     edge Bone|Stone|Gem|Oil|Bile|.. (bound to the blade in hand, or what it is wet with) | store Bone N (to bind) | power Set|Draw|Mend (worked; wait a moment after)
 ///     walk X Y S (on foot, that way over the floor, for S seconds)
+///     quality N (0: it chooses for itself; 1 the finest .. 3 the coarsest step)
+///     gas Damp X Y MUCH [EACH] (tilefuls let out into the air, so much to a tile)
 ///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | asleep (all of them) | rubble X Y | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | jar Venom X Y (Balm, Void) | made SEED still (on a real floor from here on, in the first such room) | coat (poison on the blade) | ill N [me] (so much poison in everybody who can have it, 0 to 1, or in you) | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
 ///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | give X Y (that pillar goes) | gives N (so many ahead, the nearest first) | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall) | hall SEED Library|Court|.. (a real floor from here on, just inside its first room of that purpose or shape)
 ///     walls Stone 1 (the lab's room from here on, with a wall of that biome so many tiles thick across it, at x 7) | blocks X Y FROM TO (out of that tile of it, between two heights)
@@ -287,6 +289,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "snap" => world.lab_worn_out(),
             "strip" => { let of: Vec<_> = gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))).collect(); for m in &mut world.mobs { m.strip(&of); } }
             "pour" => world.lab_pour(stuff(1), n(2), n(3)),
+            "gas" => world.lab_gas(stuff(1), n(2), n(3), n(4), if w.len() > 5 { n(5) } else { 1. }),
             "light" => world.lab_light(n(1), n(2)),
             "made" => { *world = gem_core::World::lab_room(n(1) as u32, gem_core::made::Made::named(w[2]).expect("a room made of something")); s.game.view.yaw = world.player.face; }
             "jar" => { world.lab_jar(stuff(1), n(2), n(3)); }
@@ -391,6 +394,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "panel" => s.game.inspect(w.get(1) != Some(&"off")),
             "lens" => { s.game.inspect(true); s.game.set_lens(*gem_core::inspect::Lens::ALL.iter().find(|l| format!("{l:?}") == w[1]).unwrap_or_else(|| panic!("no lens called {}", w[1]))); }
             "set" => { let (on, k) = (w.get(2) != Some(&"off"), &mut s.game.settings); *match w[1] { "calm" => &mut k.calm, "flashes" => &mut k.flashes, "contrast" => &mut k.high_contrast, "captions" => &mut k.captions, "marks" => &mut k.marks, "touch" => &mut k.touch_controls, o => panic!("no setting called {o}") } = on; }
+            "quality" => s.game.settings.quality = n(1) as u32,
             "gems" => world.player.gems = n(1) as i32,
             "lamp" => world.player.lamp_up = w.get(1) != Some(&"off"),
             "page" => {
@@ -529,6 +533,8 @@ fn main() {
                 let (all, game) = s.frame(1. / 60., Press::default());
                 t.push([all, game, all - game, i as f32 / 60., worked() - was]);
                 if let Some(w) = &mut s.game.world { w.player.lives = 3; }
+                // `--gas 1`: every kind of gas all round, topped up every second.
+                if a.num("--gas", 0.) > 0. && i % 60 == 0 && let Some(w) = &mut s.game.world { let (x, y) = (w.player.x, w.player.y); for k in gem_core::smoke::HANGS { w.lab_gas(k, x, y, 40., 0.6); } }
             }
             for (k, name) in ["frame", "rules and interface", "renderer"].into_iter().enumerate() {
                 t.sort_by(|a, b| a[k].total_cmp(&b[k]));

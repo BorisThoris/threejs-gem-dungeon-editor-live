@@ -184,7 +184,8 @@ impl World {
             let f = self.fires[i];
             if f.fuel <= 0. || self.pools.on(f.x, f.y, douses) < QUENCHES { continue; }
             self.came_to_fire(Meet::Quench, f.x, f.y);
-            self.pools.drain(f.x, f.y, QUENCHES, douses);
+            let went = self.pools.drain(f.x, f.y, QUENCHES, douses);
+            self.gas_steam(f.x as f32 + 0.5, f.y as f32 + 0.5, went);
             (self.fires[i].fuel, self.fires[i].heat) = (0., 0.);
             self.sim.doused.push((f.x, f.y));
             self.steam(f.x as f32 + 0.5, f.y as f32 + 0.5);

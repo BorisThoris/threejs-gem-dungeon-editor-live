@@ -886,12 +886,9 @@ pub mod senses {
     /// How far past the ice the frost creeps, in tiles, and seconds it takes to get there.
     pub const RIME_REACH: f32 = 0.8;
     pub const RIME_TAKES: f32 = 3.;
-    /// Smoke moves so many steps apart. What a burning tile gives in a second, how much of a difference to the next tile is
-    /// made up in one move, and seconds until half of it has gone through the cracks.
+    /// What hangs in the air moves so many steps apart. What a burning tile gives of smoke in a second. How it goes on is the bank's.
     pub const SMOKE_EVERY: u32 = 6;
     pub const SMOKES: f32 = 0.9;
-    pub const SMOKE_SPREADS: f32 = 0.16;
-    pub const SMOKE_HALF: f32 = 9.;
     /// How often the weak are asked, in steps; from how near they are heard; how worn a thing is before it says so; and seconds
     /// between one creak and the next, at first and at the last.
     pub const GROAN_EVERY: u32 = 12;
@@ -1782,6 +1779,98 @@ pub mod poison {
 }
 /// What hangs in the air: see `smoke`.
 pub mod gas {
+    /// The most tiles that may have any of it. Past that the thinnest go.
+    pub const TILES_MAX: usize = 600;
+    /// The largest share of what a tile holds that goes to one neighbour in one move, and what is too little to count.
+    pub const SHARE_MOST: f32 = 0.24;
+    pub const LEAST: f32 = 0.004;
+    /// What does not rise runs down: a step of so much in the ground counts as this much more of it.
+    pub const RUNS_DOWN: f32 = 2.4;
+    /// A room with a door open or a wall down loses it so many times faster over again for each, up to so many of them.
+    pub const AIRS_OUT: f32 = 1.5;
+    pub const AIRED_MOST: f32 = 2.;
+    /// What a burning tile of something that hangs in the air gives of that in a second, and what is over a pour may go on
+    /// into so many tiles.
+    pub const FUMES: f32 = 0.7;
+    pub const POURS_OVER: usize = 90;
+    /// Over how many tiles somebody who cannot breathe looks for air they can.
+    pub const OUT_OVER: usize = 160;
+    /// Tilefuls of steam that a cell's worth of water makes.
+    pub const STEAM: f32 = 1.5;
+    /// What a cap lets out, in tilefuls, how much of that to a tile, and how much there has to be for the puff to be felt.
+    pub const CAP_HOLDS: f32 = 3.2;
+    pub const CAP_EACH: f32 = 0.6;
+    pub const PUFF: f32 = 0.3;
+
+    /// How far up and down a little of it reaches from where it hangs, in heights of a room, how much further a tileful does, and
+    /// over how much it thins out there.
+    pub const DEEP: (f32, f32) = (0.22, 0.75);
+    pub const EDGE: f32 = 0.25;
+    /// How high a room is for this, in tiles; how high eyes, flames and a hung torch are, in rooms.
+    pub const ROOM: f32 = 2.6;
+    pub const EYES: f32 = 0.6;
+    pub const FLAME: f32 = 0.38;
+    pub const TORCH: f32 = 0.6;
+
+    /// Lungs are asked so often, in steps. Air this bad does something to them; seconds of the worst until the first cough; and
+    /// seconds between one and the next, however bad it is.
+    pub const BREATH: u32 = 10;
+    pub const BAD: f32 = 0.15;
+    pub const GASPS: f32 = 0.3;
+    pub const COUGH_APART: f32 = 2.8;
+    /// How long a cough takes the stroke from whoever has begun one, how long it slows, how much, and how far it is heard.
+    pub const COUGH_REELS: f32 = 0.4;
+    pub const COUGH_SLOWS: f32 = 1.;
+    pub const SLOWED: f32 = 0.6;
+    pub const COUGH_HEARD: f32 = 5.;
+    /// How much air goes through a pair of lungs in a second, in tilefuls.
+    pub const BREATHES: f32 = 0.12;
+    /// Cells' worth of poison in a tileful of its fumes, both ways: off the floor into the air, and out of the air into a body.
+    pub const HOLDS: f32 = 1.;
+    /// Steam that scalds, counted as the bank does, and seconds in the thickest of it until it has.
+    pub const SCALDS_FROM: f32 = 0.3;
+    pub const SCALDS_IN: f32 = 1.2;
+    /// Under plates it takes longer to come in.
+    pub const PLATES_KEEP: f32 = 0.55;
+
+    /// Whoever looks for the player loses them where the air on the way takes this share of the light; nearer than that they never do.
+    pub const VEIL: f32 = 0.67;
+    pub const VEIL_NEAR: f32 = 3.;
+
+    /// What takes fire takes it from so much on; and it is damped by as much steam as there is.
+    pub const LIGHTS: f32 = 0.12;
+    /// Tiles that go off at once, and then so many rounds a second; how many burn, and the rest only goes.
+    pub const FLASH_FIRST: u32 = 2;
+    pub const FLASH_RUNS: f32 = 7.;
+    pub const FLASH_MOST: usize = 90;
+    /// What it does to whoever stands in it, and how far it throws them.
+    pub const FLASH_HURTS: i32 = 2;
+    pub const FLASH_THROWS: f32 = 0.45;
+    /// How far before the muzzle a shot still burns, in tiles.
+    pub const MUZZLE: f32 = 3.5;
+    /// A cracked lantern in air that burns: how near that is said, and how long after it, at the least, it can go off.
+    pub const WARNS: f32 = 1.6;
+    pub const WARNED: f32 = 2.;
+    /// What tells of air that burns. What lies low sends up a bubble so often, in seconds, from where it is this thick, to whoever
+    /// is as near as that; and a lantern's flame changes for a breath of it that is so far off, in tiles, and fully for so much.
+    pub const BUBBLES: f32 = 0.55;
+    pub const BUBBLES_FROM: f32 = 0.2;
+    pub const BUBBLES_FAR: f32 = 15.;
+    pub const TELLS_FAR: f32 = 5.;
+    pub const TELLS_ALL: f32 = 0.3;
+    pub const TELLS_SAID: f32 = 0.05;
+    pub const READS: f32 = 3.;
+    /// The room full of bad air: how much of it, in tilefuls, how much to a tile, and how far from it the flame is.
+    pub const SUMP: f32 = 13.;
+    pub const SUMP_EACH: f32 = 0.85;
+    pub const SUMP_FLAME: (f32, f32) = (4.6, 7.5);
+    /// How long, and in what steps, it is followed in the head before the flame is stood there, in seconds; and so many times as
+    /// much as comes there still has to be too little.
+    pub const TRIED_FOR: f32 = 60.;
+    pub const TRIED_STEP: f32 = 0.4;
+    pub const SUMP_SAFE: f32 = 1.15;
+    /// Floor there has to be for it to thin out over before it is at the flame, in tiles.
+    pub const SUMP_ROOM: usize = 64;
 }
 /// Iron that knows its shape: see `wilful`.
 pub mod wilful {

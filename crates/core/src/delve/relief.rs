@@ -67,8 +67,11 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
         let lie = if f.made_of(r).is_some_and(|m| m.sinks()) { Lie::Well } else { lie };
         // One that goes round something is too narrow for a well with a brim that wide, and what is let into it needs one.
         let brim = if f.made_of(r).is_some_and(|m| m.sinks()) && all.iter().all(|&i| rim[i] < 3) { 1 } else { 2 };
+        // What lies low has to have somewhere low to lie, and what must not come to it stands on the level.
+        let bed = f.made.iter().find(|m| m.room == r && m.what.hollows()).and_then(|m| Some((m.what, m.lies.first()?))).map(|(m, l)| (m, l.x as i32, l.y as i32));
         for &i in &all {
             let (rim, deep) = (rim[i], deep[i]);
+            if let Some(b) = bed { q[i] = -b.0.hollow(i as i32 % wide - b.1, i as i32 / wide - b.2); continue; }
             q[i] = match kind {
                 Normal | Treasure => match lie {
                     Lie::Level => 0,

@@ -139,8 +139,7 @@ puts all of it back.
 **What the world tells of itself.** Every stuff has a ring (`Stuff::ring`: timbre, pitch, decay, grit, hardness), and a sound is two
 rings, a size and a state (whole, cracked, hollow, dragged), packed into the event's one number by `audio/touch.rs`. Feet are events
 (`tread.rs`): the stride goes by height, a missing foot makes a limp, and soles carry what they stood in. `traces.rs` keeps char, damp
-and frost in the pools' cells; char stays as long as the floor does, and a room that burnt long ago has it from the start. `smoke.rs`
-holds smoke by tile and changes no rule. `groan.rs` lists whatever is under strain; anything new that can wear out belongs in
+and frost in the pools' cells; char stays as long as the floor does, and a room that burnt long ago has it from the start. `groan.rs` lists whatever is under strain; anything new that can wear out belongs in
 `strains()`. The renderer only reads: traces share the blue byte of the ground picture with the charge, growth has alpha, and smoke is
 the red of open tiles.
 
@@ -225,6 +224,20 @@ goes on into whoever eats there, and fouls water and blood. A blade drawn throug
 Balm closes flesh and is used up by it, and balm and poison are spent on each other; it is a little slick underfoot. A jar of balm is worth one
 heart, and nothing to whoever is whole. You are warned before poison costs a heart, and it never takes the last one. The Still is a room of
 sleepers, sealed jars, a leak and a flame.
+
+**What hangs in the air** is one field by tile (`smoke.rs`), and what each kind is stands in the bank (`Row::airs`): smoke is ash, steam water, spores
+fungus, fumes poison, and foul air a stuff of its own. How far each rises, spreads, hides, chokes, scalds or burns, and how long it lasts, is a number
+in its row; a new gas is a row and a place at the end of `HANGS`, and no rule names one. It goes where there is less of it, down steps if it does not
+rise, round corners, through open doors and out by the cracks. Whoever puts some in or takes some out does it through `air_add`, `air_take`, `air_of`,
+`air_of_at` and `air_spent`. Poison is never made here either: what goes up as fumes is gone from the floor, and what is breathed in from the air. Lungs
+are asked by figure, so bones breathe nothing, and a creature shut in with foul air clears it. Whoever stands in bad air with nothing else to do walks
+out by the shortest way, through more of it if they must. Air that burns goes off as far as it hangs together, and steam damps it. It gives itself away
+first: it bubbles where it lies low, and a lantern's flame turns blue up to five tiles off, round corners and under a shut door, but never through a
+cracked wall, for that would give a hidden way away. The Sump is a room with foul air in a hollow (`Made::hollow`) and a flame on the level beside it;
+the dresser follows the air in its head (`comes_to`) and leaves the room out if it would reach the flame by itself. `relief` shapes the ground after the
+rooms are filled, so whoever fills one may not ask how high a tile lies.
+Whoever looks for the player looks through the same air: `air_hides` in `lightway.rs` adds up what `air_takes` says on the way and loses them once two
+thirds of the light are gone (`tuning::gas::VEIL`), never within three tiles. How much each gas takes is its row's `hides`; `air.wgsl` has the same numbers.
 
 **Hands.** A place to work an edge lists its jobs (`World::bench`), and `work_bench` is the only way to do one of them by name; the table in the ui
 and the tape both go through it. Use does the job itself when there is only one, and asks when there is a choice. Every row of `Hone` is plainly
@@ -375,6 +388,8 @@ of a wall that leans back, as the eye does. Built walls, open country and caves 
 lie square: once one is out of a wall, that wall and the ends of what meets it stand upright (`Form::upright`).
 
 **Clouds are matter.** `core/src/clouds.rs` keeps a grid of 128 by 128 columns with 14 grains of water in each. A grain is three tiles across, the lowest hang 44 tiles up, and the whole grid drifts with the wind and joins up at its edges. Clouds gather more readily over water and hills. A thick one drinks from the unseen water in the air, grows dark, and lets go when it is full. What it loses falls on the land under it as rain, or as snow in the cold, and nowhere else. Every part of water is counted. A high cloud that pours gathers charge, and the bolt goes to the highest thing in the open under it, with iron counting as higher than it is, but never beside the player. Warm air over a great fire parts the cloud. `Sky::front` is what the weather is for, `Sky::rain` and `Sky::snow` are what falls round the player, and `World::falls_on` answers for any place. While the exact save is off, only the drift is kept and the rest gathers again from the weather; the exact save keeps the clouds whole. The card gets a tone for each grain, a few rows a frame, and `clouds.wgsl` walks through them; the same grains throw the shadows on the land. By hand: cloud shapes come from noise; iron is named in the lightning rule; cloud grains are no `Stuff` of the bank.
+
+**Nothing hangs.** What comes out of a wall that is open on one side only comes out one piece after the other, never two into one place; where there is no room it is dust. Every few steps, each piece that lies is asked whether the ground, a deck, a thing that stands or a lower piece is still under it. If nothing is, it falls.
 
 **From afar** a figure is drawn with fewer and wider grains. Which ones is worked out once from where its grains lie (`matter/src/thin.rs`): first those that cover its surface evenly, part by part, then the rest. A plate never stands for what is under it, and a part of under 60 grains gets no more than its share. Rust starts in patches and leaves bare iron between them; it is darker than anything that glows. Still by hand: the distances and widths in `thin.rs` and the three rust colours.
 

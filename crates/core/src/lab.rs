@@ -182,9 +182,14 @@ impl World {
     /// Pours something out where the inspector points.
     pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) {
         if stuff.row().grows.is_some() { self.growth_sow(stuff, x, y, 14.); }
+        else if crate::smoke::only_air(stuff) { self.gas_pour(stuff, x, y, 6., 0.9); }
         else if stuff.row().flow.is_none() { for k in 0..12 { let a = k as f32 * 2.4; let to = (x + a.cos() * 0.15, y + a.sin() * 0.15); let (x, y) = if self.floor.tile(to.0, to.1).open() { to } else { (x, y) }; self.free(crate::ether::Grain::new(x, y, 0.1, (0., 0., 0.), [187, 166, 127], stuff, crate::ether::Mind::Fly).worthy(0.01)); } }
         else { self.pour(stuff, x, y, 6.); }
     }
+    /// Lets so many tilefuls of what hangs in the air out there, `each` to a tile at most.
+    pub fn lab_gas(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32, much: f32, each: f32) { self.gas_pour(stuff, x, y, much, each); }
+    /// Takes a door off its hinges.
+    pub fn lab_off_hinges(&mut self, door: usize) { self.burst(door, 0.); }
     /// A light over the floor there that chills what is under it.
     pub fn lab_wisp(&mut self, x: f32, y: f32) -> u32 { self.spawn(MobKind::Wisp, x, y).id }
     /// Fire on the player's blade.

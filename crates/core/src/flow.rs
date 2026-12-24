@@ -235,6 +235,7 @@ impl World {
         let (x, y) = self.pools.spot(at);
         self.pools.draw(at, below, n);
         self.set_hard(at, into);
+        self.gas_steam(x, y, n);
         self.came(s, o.0, x, y);
         self.pools.run.went(s, n, Why::Set);
         self.pools.run.went(o.0, n, Why::Set);
@@ -341,6 +342,7 @@ impl World {
         self.pools.put(at, CRUST, c.deep);
         self.set_hard(at, into);
         let (x, y) = self.pools.spot(at);
+        self.gas_steam(x, y, c.deep);
         self.came(s, Stuff::Water, x, y);
         0.
     }

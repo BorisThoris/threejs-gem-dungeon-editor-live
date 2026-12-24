@@ -133,6 +133,7 @@ impl World {
         let burns = m.fears_fire();
         if self.overhung(x, y) { return true; }
         if burns && self.hot(x, y) { return true; }
+        if self.gas_dreads(m, x, y) { return true; }
         if self.change_shuns(m, x, y) { return true; }
         let shock = self.shows_ether() && (self.player.x - x).hypot(self.player.y - y) < SHOCK_FEARED;
         if shock && self.floor.tile(x, y) == Tile::Water { return true; }
@@ -152,8 +153,9 @@ impl World {
         let safe = |a: f32, far: f32| { let p = (m.x + a.cos() * far, m.y + a.sin() * far); !self.dreads(m, p.0, p.1) && !nav::bumps(&self.floor, p.0, p.1, r, &self.sim.walk) };
         if self.dreads(m, m.x, m.y) {
             // In it already: out by the shortest way, and of two the one that is nearer to where it was going.
-            for far in [0.4, 0.8, 1.3] { for k in [0., 1., -1., 2., -2., 3., -3., 4.] { let a = way + k * PI / 4.; if safe(a, far) { return Some((m.x + a.cos() * far, m.y + a.sin() * far)); } } }
-            return Some(to);
+            for far in [0.4, 0.8, 1.3] { for k in [0., 1., -1., 2., -2., 3., -3., 4.] { let a = way + k * PI / 4.; let p = (m.x + a.cos() * far, m.y + a.sin() * far); if safe(a, far) && crate::mobs::open_line(&self.floor, m.feet_at(), p, r, &self.sim.walk) { return Some(p); } } }
+            // No better air so near. With nothing else on its mind it goes to the nearest there is, through more of this.
+            return if matches!(m.mode, Mode::Idle | Mode::Wander) { self.gas_out(m, r).or(Some(to)) } else { Some(to) };
         }
         let far = dx.hypot(dy).min(LOOKS_AHEAD);
         let ahead = |a: f32| [0.15, 0.3, 0.6, 1.].iter().all(|k| !self.dreads(m, m.x + a.cos() * far * k, m.y + a.sin() * far * k));
@@ -186,6 +188,13 @@ impl World {
             .find(|p| !self.dreads(m, p.0, p.1) && nav::clear(&self.floor, m.x, m.y, p.0, p.1, true) && !nav::bumps(&self.floor, p.0, p.1, 0.3, &self.sim.walk));
         let Some(to) = to else { return false };
         self.go(m, to, STEPS_OUT * m.legs(), 0.2);
+        true
+    }
+    /// It cannot breathe where it is, and nothing keeps it there.
+    pub(crate) fn airs_out(&mut self, m: &mut Mob) -> bool {
+        if !matches!(m.mode, Mode::Idle | Mode::Wander) || !m.walks() || m.h > 0.4 || !m.fightable() || self.kept(m.x, m.y) || !self.gas_dreads(m, m.x, m.y) { return false; }
+        let here = (m.x, m.y);
+        self.go(m, here, STEPS_OUT * m.legs(), 0.2);
         true
     }
     fn water_near(&self, m: &Mob) -> Option<(f32, f32)> {

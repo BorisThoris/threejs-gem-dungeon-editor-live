@@ -732,6 +732,26 @@ fn a_run(seed: u32, seconds: f32) -> World {
     w
 }
 
+/// Every kind of it, in throats and on its way through the room, and then half of a room gone off and the other half about to.
+#[test]
+fn what_hangs_in_the_air_is_kept() {
+    let mut w = World::lab(5);
+    for t in &mut w.floor.things { if matches!(t.kind, ThingKind::Brazier | ThingKind::Torch) { t.on = false; t.gone = true; } }
+    w.lab_guard(9.5, 5.5, true);
+    w.lab_beast(MobKind::Rat, 11.5, 6.5);
+    let (x, y) = (w.player.x, w.player.y);
+    for (k, s) in gem_core::smoke::HANGS.into_iter().enumerate() { assert!(w.air_add(s, [x, x, 11.5, 11.5, 9.5][k], [y, y, 6.5, 6.5, 8.5][k], 6.) > 5., "{s:?}"); }
+    for k in 0..90 { w.player.lives = 90; for m in w.mobs.iter_mut().filter(|m| m.kind == MobKind::Rat) { (m.x, m.y, m.hp) = (11.5, 6.5, m.max_hp); } w.step(&about(k)); }
+    assert!(w.smoke.others && w.mobs.iter().any(|m| m.lungs.slow_until > 0.), "nobody has coughed");
+    let mut w = plays_on(w, 4., "gases and throats", |_, k| about(k));
+    w.air_add(Stuff::Damp, 9.5, 8.5, 30.);
+    w.events.clear();
+    w.lab_light(9.5, 8.5);
+    for _ in 0..90 { if w.events.iter().any(|e| e.kind == Ev::Flash) { break; } w.step(&Input::default()); }
+    assert!(w.events.iter().any(|e| e.kind == Ev::Flash && e.n > 9.), "it did not go off");
+    plays_on(w, 6., "air on its way up", |_, k| about(k));
+}
+
 #[test]
 fn a_damaged_save_is_no_save() {
     let w = a_run(5, 60.);
