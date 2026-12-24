@@ -3105,7 +3105,7 @@ pub mod drifts {
     /// What came off a tile of wall in the open, in cubic tiles: three hundred years of it.
     pub const YARD: f32 = 0.028;
     /// How much of a joint between two planks what lies behind them has come through, and how deep a joint is, in tiles.
-    pub const SIFTS: f32 = 0.5;
+    pub const SIFTS: f32 = 0.3;
     pub const PLANK: f32 = 0.25;
     /// How steeply it still lies, of how it would rest: draughts and feet have drawn it out.
     pub const DRAWN: f32 = 0.55;
