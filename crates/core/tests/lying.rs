@@ -71,6 +71,25 @@ fn a_blade_brought_down_on_one_knocks_it_away_and_one_swung_over_it_does_not() {
 }
 
 #[test]
+fn a_ball_that_hits_one_sends_it_off_and_one_shot_over_it_does_not() {
+    for (pitch, goes) in [(-0.38, true), (0., false)] {
+        let mut w = lab();
+        w.equip(gem_core::data::Weapon::Pistol);
+        (w.player.x, w.player.y, w.player.charges) = (9.5, 9., 3);
+        let up = -std::f32::consts::FRAC_PI_2;
+        let look = Input { aim: Some(up), pitch, ..Default::default() };
+        for _ in 0..60 { w.step(&look); }
+        // Where the line from the eye meets the floor.
+        let i = w.lab_goods(ThingKind::Gem, 9.5, 9. - (gem_core::tuning::EYE_H - 0.1) / 0.38f32.tan(), 0., V(0., 0., 0.));
+        let from = at(&w, i);
+        w.step(&Input { attack: true, ..look });
+        for _ in 0..300 { w.step(&look); }
+        assert_eq!(w.player.charges, 2, "it was fired");
+        assert_eq!(from.1 - at(&w, i).1 > 0.3, goes, "aimed {pitch} it went {}", from.1 - at(&w, i).1);
+    }
+}
+
+#[test]
 fn what_is_drawn_comes_through_the_air_and_lies_at_the_feet() {
     let mut w = lab();
     let i = w.lab_goods(ThingKind::Gem, 9.5, 4.5, 0., V(0., 0., 0.));
@@ -168,11 +187,12 @@ fn what_falls_into_a_hole_is_found_once_on_the_floor_below() {
     let (i, x, y) = w.floor.things.iter().find(|t| t.kind == ThingKind::Slab).map(|t| (t.id, t.x, t.y)).unwrap();
     // One lies there, and one is still coming down when the ground goes from under it.
     let (gem, key) = (w.lab_goods(ThingKind::Gem, x, y, 0., V(0., 0., 0.)), w.lab_goods(ThingKind::Key, x, y, 1.4, V(0., 0., 0.)));
+    let slip = w.lab_goods(ThingKind::Slip, x + 0.2, y, 0., V(0., 0., 0.));
     (w.floor.things[i].state, w.floor.things[i].t) = (GOING, 5.);
     run(&mut w, 4.);
-    assert!(w.floor.things[gem].gone && w.floor.things[key].gone && !w.goes(gem) && !w.goes(key));
+    assert!(w.floor.things[gem].gone && w.floor.things[key].gone && w.floor.things[slip].gone && !w.goes(gem) && !w.goes(key));
     let down = |k: ThingKind| w.fallen.iter().filter(|f| matches!(f.what, What::Thing(o, _) if o == k)).count();
-    assert_eq!((down(ThingKind::Gem), down(ThingKind::Key)), (1, 1));
+    assert_eq!((down(ThingKind::Gem), down(ThingKind::Key), down(ThingKind::Slip)), (1, 1, 1));
     assert!(!w.fallen.iter().any(|f| matches!(&f.what, What::Piece(l) if l.goods().is_some())), "and neither is a splinter as well");
     let count = |w: &World, k: ThingKind| w.floor.things.iter().filter(|t| !t.gone && t.kind == k).count();
     let depth = w.depth;
@@ -181,7 +201,7 @@ fn what_falls_into_a_hole_is_found_once_on_the_floor_below() {
     bare.fallen.clear();
     for w in [&mut w, &mut bare] { (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y); }
     for w in [&mut w, &mut bare] { for _ in 0..600 { w.player.lives = 9; w.step(&Input::default()); if w.depth > depth { break; } } assert_eq!(w.depth, depth + 1); }
-    for k in [ThingKind::Gem, ThingKind::Key] { assert_eq!(count(&w, k), count(&bare, k) + 1, "{k:?}"); }
+    for k in [ThingKind::Gem, ThingKind::Key, ThingKind::Slip] { assert_eq!(count(&w, k), count(&bare, k) + 1, "{k:?}"); }
     let reach = w.floor.reachable(false);
     assert!(w.floor.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key)).any(|t| reach[w.floor.idx(t.x, t.y)]));
 }

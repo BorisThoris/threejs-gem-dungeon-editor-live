@@ -352,6 +352,8 @@ pub mod lying {
     pub const KNOCKED: (f32, f32) = (2.6, 1.5);
     pub const SHOVES_WIDE: f32 = 0.6;
     pub const STRUCK_WITHIN: f32 = 0.3;
+    /// The same of a ball that hits it.
+    pub const SHOT: (f32, f32) = (4., 2.);
     /// The same of a blast beside it.
     pub const BLOWN: (f32, f32) = (5., 4.);
     /// Feet kick it from this speed on, this near, with this much of their speed, off to the side by so much, and up.

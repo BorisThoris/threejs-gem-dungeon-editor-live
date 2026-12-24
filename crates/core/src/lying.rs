@@ -176,6 +176,11 @@ impl World {
         self.goods_ring(i, KNOCKED.0);
         true
     }
+    /// A ball that met nobody comes down there, going that way. What lies there jumps.
+    pub(crate) fn goods_shot(&mut self, x: f32, y: f32, a: f32) {
+        let Some((i, _)) = self.goods_near(x, y, STRUCK_WITHIN).into_iter().min_by(|a, b| a.1.total_cmp(&b.1)) else { return };
+        if self.goods_knocked(i, a, SHOT.0, SHOT.1) { self.goods_ring(i, SHOT.0); }
+    }
     /// It says what it is made of.
     fn goods_ring(&mut self, i: usize, speed: f32) {
         let t = &self.floor.things[i];

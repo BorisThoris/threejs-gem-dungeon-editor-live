@@ -63,7 +63,7 @@ pub(crate) fn holes(f: &Floor, walk: &mut [bool], thru: &mut [bool]) {
     for t in f.things.iter().filter(|t| open(t)) { let i = f.idx(t.x, t.y); (walk[i], thru[i]) = (true, true); }
 }
 /// What can be picked up, and so is worth finding again.
-fn portable(k: ThingKind) -> bool { matches!(k, ThingKind::Gem | ThingKind::Drop | ThingKind::Charges | ThingKind::Key) }
+fn portable(k: ThingKind) -> bool { matches!(k, ThingKind::Gem | ThingKind::Drop | ThingKind::Charges | ThingKind::Key | ThingKind::Slip) }
 
 /// Puts thin ground on a floor that is drawn: small patches out of the way, one after another, each only where everything can
 /// still be walked to with all of it gone.
@@ -231,7 +231,9 @@ impl World {
             if (t.x - x).abs() >= 0.5 || (t.y - y).abs() >= 0.5 { continue; }
             if t.solid { continue; }
             t.gone = true;
-            if portable(t.kind) { down.push(Fallen { depth: depth + 1, x: t.x, y: t.y, what: What::Thing(t.kind, t.n) }); }
+            // What is written on a slip is about the floor it was on.
+            let n = if t.kind == ThingKind::Slip { crate::secrets::FROM_ABOVE } else { t.n };
+            if portable(t.kind) { down.push(Fallen { depth: depth + 1, x: t.x, y: t.y, what: What::Thing(t.kind, n) }); }
         }
         // What stands on it stands on nothing.
         for k in 0..self.floor.things.len() { let t = &self.floor.things[k]; if t.solid && !t.gone && (t.x - x).abs() < 0.5 && (t.y - y).abs() < 0.5 { if is_breakable(t.kind) { self.smash(k); } else { self.floor.things[k].gone = true; self.unblock(x, y); } } }
@@ -382,7 +384,7 @@ trait Mid { fn into_mid(self) -> (f32, f32); }
 impl Mid for (i32, i32) { fn into_mid(self) -> (f32, f32) { (self.0 as f32 + 0.5, self.1 as f32 + 0.5) } }
 
 // ------------------------------------------------------------ in a save
-const KEPT: [ThingKind; 4] = [ThingKind::Gem, ThingKind::Drop, ThingKind::Charges, ThingKind::Key];
+const KEPT: [ThingKind; 5] = [ThingKind::Gem, ThingKind::Drop, ThingKind::Charges, ThingKind::Key, ThingKind::Slip];
 const FALLS: [MobKind; 14] = { use MobKind::*; [Harrier, Bonehand, Rat, Toad, Cutpurse, Sentry, Wisp, Husk, Louse, Stoat, Golem, Clockwork, Slime, Gob] };
 /// `you;x;y`, `mob;x;y;which;hp;clad;body` and `thing;x;y;which;n`, with commas between. Pieces are left out.
 fn text(all: &[Fallen]) -> String {
