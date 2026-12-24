@@ -2752,7 +2752,7 @@ pub mod form {
     /// How far the end of a beam has settled at most, in 254ths.
     pub const SETTLED: f32 = 60.;
     /// How many of the edges that stick out are knocked about where all is old, and how deep, in 254ths.
-    pub const NICKED: f32 = 0.95;
+    pub const NICKED: f32 = 0.75;
     pub const NICK: [f32; 2] = [22., 46.];
     /// How many tiles of wall have a course that has shifted, how high a course is, and how far it went.
     pub const SHIFTED: f32 = 0.08;

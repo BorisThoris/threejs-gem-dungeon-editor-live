@@ -190,7 +190,7 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
         let on = select(vec4u(1u, 4u, 2u, 8u), vec4u(1u, 2u, 0u, 0u), wall);
         let near = select(vec4f(9.0), e, (vec4u(c) & on) != vec4u(0u)) - 0.13 * noise(p * 0.11 + 5.0) + 0.04;
         let d = min(min(near.x, near.y), min(near.z, near.w));
-        if (d < 0.025 + 0.03 * noise(p * 0.3)) { color *= 0.1; gloss = 0.0; glow = 0.0; } else if (d < 0.1) { color *= 0.8; }
+        if (d < 0.012 + 0.03 * noise(p * 0.3)) { color *= 0.14; gloss = 0.0; glow = 0.0; } else if (d < 0.1) { color *= 0.8; }
     }
     let ao = dark(by, wall, e);
     if (wall) {
