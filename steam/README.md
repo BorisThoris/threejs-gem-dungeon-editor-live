@@ -79,7 +79,7 @@ The game has twenty-two deeds. `Deed::info` in `crates/core/src/data.rs` is the 
 | `THIEF_CAUGHT` | Not Today | Catch the Cutpurse with your gem still on it |
 | `NEST_EMPTIED` | Reclaimed | Walk to the nest and take back what was stolen |
 | `BAR_BROKEN` | Shut Out | Leave the Warden beating on a door you barred |
-| `FLOOR_UNLIT` | Dark Runner | Take a whole floor without raising the lantern |
+| `FLOOR_UNLIT` | Dark Runner | Take a whole floor without ever raising the lantern |
 | `NO_LIVES_LOST` | Unspent | Escape without losing a single life |
 | `ALL_DELVERS` | All Five | Escape the dungeon as every delver |
 | `WALL_OPENED` | Behind the Wall | Open a room the map does not show |

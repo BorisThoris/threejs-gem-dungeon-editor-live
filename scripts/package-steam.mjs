@@ -29,7 +29,7 @@ const run = (cmd, args, more = {}) => execFileSync(cmd, args, { cwd: root, encod
 const env = { ...process.env };
 if (name === 'windows') {
     // With its own C library in it, the game asks nobody to install Microsoft's.
-    const flags = ['-C', 'target-feature=+crt-static'];
+    const flags = ['-C', 'target-feature=+crt-static', '-C', 'link-arg=/IGNORE:4099'];
     if (here !== 'windows') {
         const libs = process.env.MSVC64 ?? path.join(os.homedir(), 'msvc64');
         for (const d of ['vc', 'ucrt', 'um']) { if (!fs.existsSync(path.join(libs, d))) throw new Error(`no ${d} in ${libs}: the 64-bit libraries of MSVC and the Windows SDK belong there`); flags.push('-L', `native=${path.join(libs, d)}`); }
@@ -105,7 +105,8 @@ if (name === 'linux') {
     if (!plain && !run('ldd', [exe], { cwd: '/', env: { PATH: process.env.PATH } }).includes(`libsteam_api.so => ${lib}`)) wrong.push('it does not find the library that lies beside it');
     const known = /^(libsteam_api|libasound|libudev|libgcc_s|libm|libc|ld-linux-x86-64|libpthread|libdl|librt)\.so/;
     for (const n of needs) if (!known.test(n)) wrong.push(`it wants ${n}, which a player may not have`);
-    const glibc = [...run('objdump', ['-T', exe]).matchAll(/GLIBC_(\d+)\.(\d+)/g)].map((m) => m[1] * 100 + +m[2]).reduce((a, b) => Math.max(a, b), 0);
+    // What is marked weak it can do without.
+    const glibc = [...run('readelf', ['-VW', exe]).matchAll(/Name: GLIBC_(\d+)\.(\d+)\S*\s+Flags: none/g)].map((m) => m[1] * 100 + +m[2]).reduce((a, b) => Math.max(a, b), 0);
     console.log(`[steam] needs glibc ${Math.floor(glibc / 100)}.${glibc % 100}${glibc > 231 ? ': too new for the runtime 3.0 (sniper, 2.31), so choose 4.0 in Steamworks' : ''}`);
 }
 if (name === 'windows') {

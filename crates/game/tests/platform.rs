@@ -145,3 +145,17 @@ fn friends_can_read_what_one_is_doing() {
         assert!(!said.contains('%'), "nobody fills in {said}");
     }
 }
+
+/// The shop's words say how many there are of what the program has a list of.
+#[test]
+fn the_shop_counts_as_the_program_does() {
+    use gem_core::data::{Item, Pair, Relic};
+    let shop = include_str!("../../../steam/STORE.md");
+    for (n, word, want) in [(Deed::ALL.len(), 22, "Twenty-two deeds"), (Item::ALL.len(), 13, "Thirteen items"), (Item::ALL.len(), 13, "Thirteen kinds of thing"), (gem_core::Delver::ALL.len(), 5, "Five delvers"), (Relic::ALL.len(), 6, "Six relics"), (Pair::ALL.len(), 3, "three pairs of them"), (gem_core::tuning::FLOORS as usize, 3, "Three floors")] {
+        assert!(n == word && shop.contains(want), "{want}: the program has {n}");
+    }
+    let page = &shop[..shop.find("## Content survey").unwrap()];
+    assert!(!page.contains("Verified"), "that is Valve's word to give");
+    let short: String = page.lines().filter_map(|l| l.strip_prefix("> ")).collect::<Vec<_>>().join(" ");
+    assert!(short.len() <= 300, "{} letters", short.len());
+}

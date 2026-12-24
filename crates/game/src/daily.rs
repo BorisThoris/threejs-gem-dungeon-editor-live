@@ -68,9 +68,9 @@ pub fn answer(day: &str, gems: &str, tape: &str) -> &'static str {
     match judge(day, gems, tape) { Verdict::Right => "right", Verdict::Unsure => "unsure", Verdict::Wrong(_) => "wrong" }
 }
 
-/// Seconds a tape may take. A long run is a minute's work.
+/// Seconds a tape may take. An hour of play is one minute's work here, and more on a small machine.
 #[cfg(not(target_arch = "wasm32"))]
-const PATIENCE: f32 = 180.;
+const PATIENCE: f32 = 600.;
 /// Has one tape after another played, each by a program of its own. If one falls over or never ends, the tape is a wrong one.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct Referee { by: std::path::PathBuf, wait: std::collections::VecDeque<(u64, u32, i32, String)>, at: Option<(u64, Aside)> }

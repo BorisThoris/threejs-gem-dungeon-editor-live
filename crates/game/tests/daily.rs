@@ -7,7 +7,7 @@ use gem_dungeon::daily::*;
 use gem_dungeon::game::{Ask, Game, Hands};
 use gem_dungeon::platform::{Desk, Platform, alone::Town};
 use gem_dungeon::store::Store;
-use gem_ui::{Device, Press, Proof};
+use gem_ui::{Action, Device, Press, Proof};
 
 /// A run of that day by the bot, to its end or for so many steps.
 fn played(day: u32, most: u32) -> (Tape, Phase, i32) {
@@ -15,7 +15,7 @@ fn played(day: u32, most: u32) -> (Tape, Phase, i32) {
     let start = Start::New { seed, delver };
     let mut w = start.world().unwrap();
     let mut r = Recorder::new(start, &w).unwrap();
-    let mut b = Bot::new(false);
+    let mut b = Bot::new(true);
     for _ in 0..most {
         if w.phase == Phase::Crossroads { w.climb_out(); r.between(gem_core::tape::Between::ClimbOut, &w); }
         if matches!(w.phase, Phase::Won | Phase::Lost) { break; }
@@ -27,9 +27,9 @@ fn played(day: u32, most: u32) -> (Tape, Phase, i32) {
     r.close(&w);
     (r.tape().clone(), w.phase, w.player.gems)
 }
-/// The first day from which the bot comes back.
+/// The first day from which the bot comes back with something.
 fn won() -> (u32, String, i32) {
-    (20_800..20_830).find_map(|d| { let (t, p, g) = played(d, 60 * 60 * 25); (p == Phase::Won).then(|| (d, t.to_text(), g)) }).expect("a day the bot gets out of")
+    (20_800..20_830).find_map(|d| { let (t, p, g) = played(d, 60 * 60 * 25); (p == Phase::Won && g > 0).then(|| (d, t.to_text(), g)) }).expect("a day the bot gets out of")
 }
 
 #[test]
@@ -101,11 +101,11 @@ fn the_board_shows_who_has_told_the_truth() {
     let (day, tape, gems) = won();
     g.today(day);
     assert!(g.played(day) && !g.played(day + 1));
-    g.bot = Some(Bot::new(false));
+    g.bot = Some(Bot::new(true));
     let mut sent = None;
     for _ in 0..60 * 60 * 40 {
         frame(&mut g);
-        if g.world.as_ref().unwrap().phase == Phase::Crossroads { g.bot = None; g.world.as_mut().unwrap().climb_out(); }
+        if g.world.as_ref().unwrap().phase == Phase::Crossroads { g.act(Action::ClimbOut); }
         if let Some(a) = g.asks.iter().find(|a| matches!(a, Ask::Score { .. })) { sent = Some(a.clone()); break; }
         if g.world.as_ref().unwrap().phase == Phase::Lost { break; }
     }
