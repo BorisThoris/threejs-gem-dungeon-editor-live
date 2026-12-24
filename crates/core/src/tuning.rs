@@ -3002,7 +3002,12 @@ pub mod odd {
     pub const LAST: usize = 3;
 }
 
-/// What flies off what is struck: see `crate::flakes`.
+/// The push of a blast: see `crate::shove`.
+pub mod shove {
+    /// What is left of it past a corner.
+    pub const CORNER: f32 = 0.6;
+}
+/// Smoke that has just come out: see `crate::billows`.
 pub mod billows {
     /// Tilefuls to a tileful's room as it comes out, and what share of its width it has in the first moment.
     pub const DENSE: f32 = 0.9;
@@ -3030,6 +3035,7 @@ pub mod billows {
     /// How far ahead of the player the smoke of a shot comes out.
     pub const MOUTH: f32 = 1.4;
 }
+/// What flies off what is struck: see `crate::flakes`.
 pub mod flakes {
     /// Further from the player than this nobody says it.
     pub const SEEN: f32 = 16.;

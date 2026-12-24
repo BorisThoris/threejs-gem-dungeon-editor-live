@@ -9,7 +9,6 @@
 use crate::ether::Body;
 use crate::lost::Lost;
 use crate::map::*;
-use crate::nav;
 use crate::pack::{In, Out, Pack, Shape};
 use crate::rng::Rng;
 use crate::state::*;
@@ -173,11 +172,10 @@ impl World {
     /// Something of so much weight came down on it, as fast as that.
     pub(crate) fn ground_landed(&mut self, x: f32, y: f32, weight: f32, speed: f32) { self.ground_struck(x, y, weight * (1. + speed) / bears(THICK, false) / AT_ONCE); }
     /// The same all round a place, and less further off.
-    pub(crate) fn ground_blown(&mut self, x: f32, y: f32, r: f32) {
+    pub(crate) fn ground_blown(&mut self, push: &crate::shove::Shove) {
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
-            let d = (t.x - x).hypot(t.y - y);
-            if t.kind == ThingKind::Slab && !t.gone && d < r && nav::clear(&self.floor, x, y, t.x, t.y, true) { self.ground_worn(i, BLAST * (1. - d / r)); }
+            if t.kind == ThingKind::Slab && !t.gone && let Some(p) = push.on(t.x, t.y) { self.ground_worn(i, BLAST * p.hard); }
         }
     }
     /// A blow aimed at the floor. Says whether it met thin ground.

@@ -199,15 +199,15 @@ impl World {
         self.trap_sags(i);
     }
     /// A bomb goes off: what it does to a trap is less the further off that is.
-    pub(crate) fn traps_blown(&mut self, x: f32, y: f32, r: f32) {
+    pub(crate) fn traps_blown(&mut self, push: &crate::shove::Shove) {
+        let (x, y) = push.at;
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
-            let (dx, dy) = (t.x - x, t.y - y);
-            let d = dx.hypot(dy);
-            if t.gone || !in_floor(t.kind) || d > r || !clear(&self.floor, x, y, t.x, t.y, true) { continue; }
-            let dir = V(dx, dy, -0.3).norm();
+            if t.gone || !in_floor(t.kind) { continue; }
+            let Some(p) = push.on(t.x, t.y) else { continue };
+            let dir = V(p.way.0, p.way.1, -0.3).norm();
             if figure(t).is_none() { self.flag_falls(i); }
-            self.trap_chip(i, BLOWN * (1. - (1. - EDGE_OF_IT) * d / r), dy.atan2(dx), Cut::Ball { eye: V(x, y, 0.3), dir });
+            self.trap_chip(i, BLOWN * (EDGE_OF_IT + (1. - EDGE_OF_IT) * p.hard), p.way.1.atan2(p.way.0), Cut::Ball { eye: V(x, y, 0.3), dir });
         }
     }
     /// So much of a roof has come down here.
