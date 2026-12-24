@@ -12,7 +12,7 @@ use crate::building::SIDES;
 pub fn rises(f: &mut Floor, rng: &mut Rng) {
     if !rng.chance(OFTEN) { return; }
     let n = f.tiles.len();
-    let has: Vec<usize> = (0..f.rooms.len()).filter(|&r| f.rooms[r].kind == RoomKind::Normal && (0..n).any(|i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Water)).collect();
+    let has: Vec<usize> = (0..f.rooms.len()).filter(|&r| f.rooms[r].kind == RoomKind::Normal && !f.made_of(r).is_some_and(|m| m.hollows()) && (0..n).any(|i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Water)).collect();
     if has.is_empty() { return; }
     let from = rng.int(0, has.len() as i32 - 1) as usize;
     for k in 0..has.len() {
