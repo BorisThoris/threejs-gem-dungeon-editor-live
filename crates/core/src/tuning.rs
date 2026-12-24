@@ -1448,12 +1448,13 @@ pub mod traps {
     /// down, and neither does a skin of ice.
     pub const WEIGHT: f32 = 30.;
     pub const HEAVY: f32 = 1150.;
-    /// Seconds from the step to what comes of it: spikes, a false flag, a dart. How long spikes stay up, a flag's take between
-    /// two bites, and a dart plate until it is set again.
+    /// Seconds from the step to what comes of it: spikes, a false flag, a dart. How long spikes stay up, how long whoever they
+    /// have gone into holds them there by standing still, and a dart plate until it is set again.
     pub const SPIKES_ARM: f32 = 0.35;
     pub const FLAG_ARMS: f32 = 0.5;
     pub const DART_ARMS: f32 = 0.45;
     pub const STAYS_UP: f32 = 1.;
+    pub const HOLDS: f32 = 3.;
     pub const DART_SETS: f32 = 4.;
     /// Beats from one bite of what eats it to the next, and grains to a bite.
     pub const EATEN_EVERY: u32 = 12;

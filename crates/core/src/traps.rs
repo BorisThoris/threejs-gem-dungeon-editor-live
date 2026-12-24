@@ -3,7 +3,8 @@
 //! iron eats it, and a dart is a thing that flies and stops in whatever is in its way. One that nobody has touched does what it
 //! always did.
 //!
-//! `state` of the thing: `DEAD` for any of them once too little is left. `on`: it has been trodden on and something holds it.
+//! `state` of the thing: `DEAD` for any of them once too little is left. `on`: it has been trodden on and something holds it,
+//! or its teeth are out and in somebody.
 //! `n` of a dart plate: 1 once the wire is out of it, and no mending puts it back.
 
 use crate::blame::Spark;
@@ -54,8 +55,7 @@ impl World {
         let (x, y, kind, state) = (t.x, t.y, t.kind, t.state);
         if state == DEAD { return self.trap_mended(i); }
         let on = |bx: f32, by: f32| (bx - x).abs() < 0.55 && (by - y).abs() < 0.55;
-        // Whoever is on another level, or in the air over it, does not tread on it.
-        let me = self.level_with(x, y) && self.player.vz == 0. && on(self.player.x, self.player.y);
+        let me = self.treads(t);
         let trod = me || self.mobs.iter().any(|m| m.grounded() && on(m.x, m.y) && self.mob_treads(m, x, y));
         let t = &mut self.floor.things[i];
         t.t += DT;
@@ -63,10 +63,17 @@ impl World {
             (_, 0) if trod => { (t.state, t.t) = (1, 0.); if kind == Dart { self.sim.sprung.retain(|k| *k != i); if !me { self.sim.sprung.push(i); } } self.trap_arms(i); }
             (_, 1) if t.t > match kind { Dart => DART_ARMS, Flag => FLAG_ARMS, _ => SPIKES_ARM } => self.trap_springs(i),
             (Dart, 2) if t.t > DART_SETS => t.state = 0,
-            (Spikes, 2) if t.t > STAYS_UP => (t.state, t.t) = (0, 0.),
-            (Spikes, 2) => self.trap_bites(i),
+            // Teeth that have gone into somebody are held there: they do no more until they are out of them. Whoever steps off is
+            // rid of them, and from under whoever stands still the spring works them loose in the end.
+            (Spikes, 2) => {
+                t.on &= trod;
+                if t.t > if t.on { HOLDS } else { STAYS_UP } { (t.state, t.t, t.on) = (0, 0., false); }
+                else if !t.on { let bit = self.trap_bites(i); self.floor.things[i].on = bit; }
+            }
+            // Nothing pushes these: they are there for the next to step in.
+            (Flag, 2) if !trod && t.t > STAYS_UP => t.t = HOLDS,
             // Filled in, it is a rough bit of floor.
-            (Flag, 2) if trod && t.t > 1. => {
+            (Flag, 2) if trod && t.t > HOLDS => {
                 t.t = 0.;
                 let told = t.n > 0;
                 let held = self.trap_held(x, y);
@@ -100,7 +107,7 @@ impl World {
         match kind {
             ThingKind::Dart => { t.state = 2; self.loose_dart(i); }
             ThingKind::Flag => self.flag_falls(i),
-            _ => { (t.state, t.t) = (2, 0.); self.emit(Ev::SpikesUp, x, y, 0.); self.noise(x, y, noise::DART, false); self.trap_bites(i); }
+            _ => { (t.state, t.t) = (2, 0.); self.emit(Ev::SpikesUp, x, y, 0.); self.noise(x, y, noise::DART, false); let bit = self.trap_bites(i); self.floor.things[i].on = bit; }
         }
     }
     fn flag_falls(&mut self, i: usize) {
@@ -116,8 +123,14 @@ impl World {
     fn trap_held(&self, x: f32, y: f32) -> bool { self.weight_lying(x.floor() as i32, y.floor() as i32, HEAVY, true) >= WEIGHT }
 
     // ------------------------------------------------------------ what it does
-    /// Its teeth find anything with feet, if there are any left where the feet are.
-    fn trap_bites(&mut self, i: usize) {
+    /// Whether the player's feet are on it. Whoever is on another level, or in the air over it, does not tread on it.
+    fn treads(&self, t: &Thing) -> bool { self.level_with(t.x, t.y) && self.player.vz == 0. && (self.player.x - t.x).abs() < 0.55 && (self.player.y - t.y).abs() < 0.55 }
+    /// The trap under the player's feet that is about to go off, or has. They cannot see it from there.
+    pub fn trap_underfoot(&self) -> Option<&Thing> {
+        self.floor.things.iter().find(|t| !t.gone && is_trap(t.kind) && (t.state == 1 && !t.on || t.state == 2 && t.kind != ThingKind::Dart) && self.treads(t))
+    }
+    /// Its teeth find anything with feet, if there are any left where the feet are. Says whether they are in somebody.
+    fn trap_bites(&mut self, i: usize) -> bool {
         let (x, y) = { let t = &self.floor.things[i]; (t.x, t.y) };
         let mut teeth: Option<Vec<(f32, f32, bool)>> = None;
         if let Some(p) = self.props.iter().find(|p| p.thing == i && (p.body.left as usize) < p.body.skin.len()) {
@@ -133,11 +146,17 @@ impl World {
             n > all * FINDS
         });
         let (px, py) = (self.player.x, self.player.y);
-        if (px - x).abs() < 0.55 && (py - y).abs() < 0.55 && self.level_with(x, y) && find(px, py) { self.struck("the floor's own spikes", x, y, crate::wounds::Strike::of(gem_matter::arms::Force::POINT, gem_matter::Stuff::Iron, 0.1)); }
+        let mut bit = false;
+        if (px - x).abs() < 0.55 && (py - y).abs() < 0.55 && self.level_with(x, y) && find(px, py) {
+            bit = true;
+            let hurt = self.struck("the floor's own spikes", x, y, crate::wounds::Strike::of(gem_matter::arms::Force::POINT, gem_matter::Stuff::Iron, 0.1));
+            if hurt && self.phase == Phase::Play && self.floor.things[i].kind == ThingKind::Spikes { self.say("Keep moving. They need a moment to come up."); }
+        }
         let mut mobs = std::mem::take(&mut self.mobs);
-        for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).abs() < 0.6 && (m.y - y).abs() < 0.6 && find(m.x, m.y)) { if self.mob_treads(m, x, y) { self.trap(m, true); } }
+        for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).abs() < 0.6 && (m.y - y).abs() < 0.6 && find(m.x, m.y)) { if self.mob_treads(m, x, y) { bit |= m.grounded(); self.trap(m, true); } }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
+        bit
     }
 
     /// Where a dart for the plate at (x, y) starts, and which way it goes: out of the wall that is further, of those with nothing
