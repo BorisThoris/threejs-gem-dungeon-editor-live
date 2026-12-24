@@ -53,7 +53,7 @@ pub struct Pools {
     thaw: f32, flakes: u32, snows: bool, /// Whether snow or its melt may be in any cell of the card.
     pub lies: bool, /// What has to be sent.
     new: Vec<Patch>,
-    /// What came off the walls, where nothing else lies; which cells have some, those that have to be looked at again for it, and which tiles it is on.
+    /// What came off the walls, where nothing else lies, and how wet the feet of walls are; which cells have some, those that have to be looked at again for it, and which tiles it is on.
     base: Vec<[u8; 4]>, under: Vec<u32>, gone: Vec<u32>, on: Vec<u32>, crumbs: Option<(Which, u32, usize)>,
     rev: u32, floor: Option<Which>, wait: f32, lens: Option<Lens>,
     /// Cells a charge is in, where they are, and for how long it has been.
@@ -86,7 +86,12 @@ impl Pools {
         // The card has the last of it a moment longer than the world.
         self.lies = world.is_some_and(|w| w.snow.lies()) || self.lies && !self.snows;
         if same && !over && !self.snows && (self.wait > 0. || self.wet.is_empty() && world.is_none_or(|w| w.traces.cells.is_empty())) { return None; }
-        if floor != self.floor { self.feet = world.map_or(vec![], |w| feet(&w.floor)); }
+        if floor != self.floor {
+            self.base.resize(WIDE * WIDE, [0; 4]);
+            let new = world.map_or(vec![], |w| feet(&w.floor));
+            for (i, _) in std::mem::replace(&mut self.feet, new) { self.base[i as usize][2] = 0; self.gone.push(i); }
+            for (i, k) in &self.feet { let own = &mut self.base[*i as usize][2]; *own = (*own).max(*k); self.gone.push(*i); }
+        }
         (self.rev, self.floor, self.wait) = (rev, floor, LOOK);
         self.write(world);
         (!self.new.is_empty()).then_some(&self.new)
@@ -107,12 +112,12 @@ impl Pools {
                 let own = (x.div_euclid(CELLS), y.div_euclid(CELLS));
                 if x < 0 || y < 0 || x >= WIDE as i32 || y >= WIDE as i32 || own != (tx, ty) && !solid(f, own.0, own.1) { continue; }
                 let i = y as usize * WIDE + x as usize;
-                self.base[i] = [0; 4];
+                self.base[i][..2].fill(0);
                 self.gone.push(i as u32);
             } } }
             return;
         }
-        for i in &self.under { self.base[*i as usize] = [0; 4]; }
+        for i in &self.under { self.base[*i as usize][..2].fill(0); }
         self.gone.append(&mut self.under);
         let across = f.w * CELLS;
         let cells: Vec<Cell> = f.crumbs.lie.iter().flat_map(|s| s.cells(f)).collect();
@@ -124,7 +129,7 @@ impl Pools {
                 let (x, y) = (x + dx, y + dy);
                 if x < 0 || y < 0 || x >= WIDE as i32 || y >= WIDE as i32 || walls && !solid(f, x.div_euclid(CELLS), y.div_euclid(CELLS)) { continue; }
                 let i = y as usize * WIDE + x as usize;
-                self.base[i] = [stuff, deep, 0, 0];
+                (self.base[i][0], self.base[i][1]) = (stuff, deep);
                 self.under.push(i as u32);
             }
         } }
@@ -138,7 +143,6 @@ impl Pools {
         self.wet.clear();
         for i in &self.was { self.now[*i as usize] = self.base[*i as usize]; }
         self.lights.clear();
-        for (i, k) in &self.feet { self.now[*i as usize][2] = *k; self.wet.push(*i); }
         if let Some(w) = world {
             let across = w.pools.w.max(1);
             let place = |x: i32, y: i32| (x >= 0 && y >= 0 && x < WIDE as i32 && y < WIDE as i32).then_some(y as usize * WIDE + x as usize);
@@ -440,6 +444,12 @@ mod tests {
         p.crumbs(&w.floor);
         p.follow(Some(&w), 1.);
         assert!(p.wet.is_empty() && !p.under.is_empty());
+        // The feet of its walls are as wet as they were for all that, and those of another floor are gone.
+        let damp = feet(&w.floor);
+        assert!(!damp.is_empty() && damp.iter().all(|(i, k)| p.card[*i as usize][2] >= *k));
+        p.crumbs(&Floor::generate(5, 1, Default::default()));
+        p.follow(None, 1.);
+        assert!(damp.iter().all(|(i, _)| p.card[*i as usize][2] == 0));
     }
 
     #[test]
