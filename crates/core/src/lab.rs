@@ -49,7 +49,7 @@ impl World {
         w
     }
     /// A floor as it is when somebody first comes down to it.
-    pub fn lab_on(f: Floor) -> World { let mut w = World::new(f.seed, crate::data::Delver::ALL[0]); w.depth = f.depth; w.open(f); w.sim.lab = true; w }
+    pub fn lab_on(f: Floor) -> World { let mut w = World::new(f.seed, crate::data::Delver::ALL[0]); w.depth = f.depth; w.sim.lab = true; w.open(f); w }
     /// A room made of something, off a floor the dungeon would really have, with nobody on it but who belongs there. Seeds are
     /// tried from this one on until there is one.
     pub fn lab_room(seed: u32, what: crate::made::Made) -> World {
@@ -201,6 +201,15 @@ impl World {
     pub fn lab_bar(&mut self, door: usize, planks: bool, grate: f32) { let until = if grate > 0. { self.time + grate } else { 0. }; let d = &mut self.floor.doors[door]; (d.barred, d.grate_until) = (planks, until); self.sim.dirty = true; }
     /// Stands a pillar somewhere.
     pub fn lab_pillar(&mut self, x: f32, y: f32) -> usize { self.lab_rest(ThingKind::Pillar, x, y) }
+    /// A door of planks that stands by itself, seen from the west or the east.
+    pub fn lab_leaf(&mut self, x: f32, y: f32) {
+        let (x, y) = (x as i32, y as i32);
+        let made = Door { kind: DoorKind::Door, x, y, across: true, room: 0, other: 0, open: 0., locked: false, barred: true, grate_until: 0., jammed: false, seen: true, hits: 0, broken: false, wide: 2 };
+        for k in 0..2 { let i = self.floor.idx(x as f32 + 0.5, (y + k) as f32 + 0.5); self.floor.door_at[i] = self.floor.doors.len() as _; self.floor.flags[i] |= crate::map::OPAQUE; }
+        self.floor.doors.push(made);
+        self.floor.seed ^= 1;
+        self.sim.dirty = true;
+    }
     /// A real floor with nobody on it, two steps in front of a door of this biome (seeds without one are passed over).
     pub fn lab_door(seed: u32, biome: Biome) -> World {
         let (mut w, x, y, d) = (seed..seed + 40).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |k| (s, k))).find_map(|(s, depth)| {

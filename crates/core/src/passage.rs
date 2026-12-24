@@ -93,7 +93,8 @@ impl World {
     pub fn way_on(&self) -> Result<(), String> {
         if self.phase != Phase::Play || self.depth == 0 || self.depth > FLOORS || self.sim.lab { return Ok(()); }
         let reach = self.passage_reach();
-        // GROUND: an open hole within reach is a way on too: `if self.ways_down().iter().any(..) { return Ok(()); }`
+        // So is a hole that somebody can get to the edge of.
+        if self.ways_down().any(|(x, y)| [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().any(|d| reach[self.floor.idx(x + d.0, y + d.1)])) { return Ok(()); }
         let near = |k: ThingKind| self.floor.things.iter().any(|t| !t.gone && t.kind == k && self.passage_near(&reach, t));
         let at = format!("seed {} cycle {} floor {}, from {:.1},{:.1}", self.seed, self.cycle, self.depth, self.player.x, self.player.y);
         // A stair that goes up is not the way on.
@@ -126,6 +127,7 @@ impl World {
     }
     /// On a new floor: its door asks for what is owed as well, and somebody has been told.
     pub(crate) fn slate_follows(&mut self) {
+        self.ground_forgives();
         let owed = self.player.owed;
         if owed == 0 || self.floor.toll == 0 { return; }
         self.toll += owed;

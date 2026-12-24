@@ -63,8 +63,12 @@ pub fn manner(ev: Ev) -> Manner {
         Grind | Ratchet | Slosh => (5, 7., 0.1),
         GroundGives | Lands => (7, 7., 0.25),
         GroundCracks | TrapBreaks | TrapJams | BarsGive | PanMoves => (6, 6., 0.1),
+        Seethe | Shiver | Rustle | Clatter => (5, 7., 0.1),
         CrownLoses | CrownReels => (8, 9., 0.4),
         Cry | Click | Clamp => (4, 6., 0.),
+        // It is meant for whoever is at the other end of the floor.
+        // The longest way round is over a hundred steps, and at five times this nothing is left.
+        Knock => (7, 34., 0.),
         Thunder => (6, 30., 0.2),
         ReaperComes | ReaperStrikes => (8, 9., 0.4),
         SentryAlarm | HarrierCome | HarrierDive | SentrySees | BoneRise => (7, 7., 0.25),
@@ -73,11 +77,13 @@ pub fn manner(ev: Ev) -> Manner {
         Hit | Kill | HarrierDown | BoneDown | BoneSwing | Gather | ThiefCome | ThiefTakes | ThiefCaught | ThiefAway | SnareSprung | SpikesUp | Dart | Puff => (6, 6., 0.1),
         Step => (2, 4., 0.),
         Tread => (3, 4.5, 0.),
+        Land => (5, 6., 0.),
         Groan | Holds => (5, 6., 0.),
         // Never the voices of a blow, and the fall itself has the music's place already.
         PieceDown | ComesApart => (4, 7., 0.),
         RatSqueak | ToadCroak | ToadPlop | BatsStir | WispCalls | Splash => (4, 5., 0.),
         EnterRoom | Notice | MothSettles | Draft => (1, 4., 0.),
+        Drip => (1, 5., 0.),
         _ => (5, 5.5, 0.),
     };
     Manner { prio, reach, duck }
@@ -171,14 +177,16 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
     let cloud = |from, to, thin, thick| Cloud { chord: m.chord, from, to, thin, thick, ring: 0.14, warp: 0. };
     match ev {
         // The ground and whatever comes down on it: `touch`.
-        Step => touch::foot(k, Touch::of(m.n)),
+        Step | Land => touch::foot(k, Touch::of(m.n)),
         Tread => touch::foot(k, Touch::of(m.n)),
         WardenStep => touch::foot(k, Touch::of(m.n)),
+        Knock => { let t = Touch::of(m.n); touch::strike(k, t, 0.5 + 0.4 * t.force, 0.); }
         Groan => touch::groan(k, Touch::of(m.n)),
         Holds => touch::settles(k, Touch::of(m.n)),
         PieceDown => touch::lands(k, Touch::of(m.n), m.run),
         ComesApart => crate::shower::apart(k, Touch::of(m.n), m.run),
         Splash => touch::foot(k, Touch::of(m.n)),
+        Drip => crate::drop::play(k, m.n),
 
         // --- the player's own hands ---
         Swing => match m.n as i32 {
@@ -708,6 +716,26 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Cry => { let p = match m.n as i32 { 0 => 1.25, 1 => 1., 2 => 0.8, 3 => 0.9, _ => 1.1 }; squeak(k, 1900. * p, 0.14, 0.); squeak(k, 2300. * p, 0.1, 0.12); }
         Click => { let (n, f) = match m.n as i32 { 0 => (3, 1700.), 1 => (6, 2300.), _ => (2, 700.) }; for i in 0..n { k.hit(Bone, f + 60. * i as f32, 0.4, 0.03, 0.3, 0.055 * i as f32); } }
         Clamp => { k.hit(Stone, if m.n > 0.5 { 380. } else { 560. }, 0.6, 0.07, 0.4, 0.); k.grit(70., 1100., 0.2, 0.18, 0.3, 0.); }
+        // --- those that change: each a line of its own ---
+        Seethe => match m.n as i32 {
+            // A foot that sticks, and spits.
+            4 => { k.thump(64., 36., 0.2, 0.4); k.hiss(Band, 1500., 500., 1.2, 0.02, 0.22, 0.18); }
+            1 => { k.whoosh(120., 520., 0.28, 0.8); k.hiss(Band, 1900., 420., 0.9, 0.05, 0.6, 0.5); k.thump(92., 34., 0.35, 0.8); }
+            2 => { k.hiss(Band, 1400., 180., 0.8, 0.05, 1.4, 0.6); k.thump(80., 28., 0.7, 0.8); for i in 0..6 { let f = 190. + 160. * k.roll(); k.t(Tone { f, to: f * 1.7, slide: 0.05, a: 0.004, d: 0.1, amp: 0.2, at: 0.15 + 0.14 * i as f32, ..T }); } }
+            // It has set, or broken where it had: stone that ticks as it cools.
+            3 => { for i in 0..6 { let f = 900. - 90. * i as f32 + 120. * k.roll(); k.hit(Stone, f, 0.5, 0.08, 0.34, 0.05 * i as f32 * (1. + 0.2 * i as f32)); } k.grit(80., 1200., 0.05, 0.3, 0.45, 0.); k.thump(120., 50., 0.2, 0.5); }
+            _ => { k.hiss(Band, 380., 1500., 1.1, 0.25, 0.7, 0.45); k.creak(34., 60., 420., 0.5, 0.2, 0.05); for i in 0..4 { let f = 150. + 130. * k.roll(); k.t(Tone { f, to: f * 1.8, slide: 0.05, a: 0.004, d: 0.1, amp: 0.2, at: 0.1 + 0.13 * i as f32, ..T }); } }
+        },
+        Shiver => { k.hit(Crystal, midi(79.), 0.5, 0.6, 0.2, 0.); }
+        Rustle => { k.grit(70., 1900., 0.2, 0.3, 0.4, 0.); }
+        Clatter => match m.n as i32 {
+            // One corner after the other.
+            4 => { k.hit(Bone, 190., 0.5, 0.07, 0.3, 0.); k.hit(Bone, 230., 0.5, 0.06, 0.2, 0.09); k.grit(50., 700., 0.1, 0.1, 0.2, 0.); }
+            1 => { k.whoosh(260., 900., 0.12, 0.7); k.hit(Bone, 340., 0.6, 0.12, 0.7, 0.05); k.thump(130., 55., 0.15, 0.7); }
+            2 => { for i in 0..6 { let f = 420. - 45. * i as f32; k.hit(Bone, f, 0.5, 0.1, 0.4, i as f32 * 0.06); } k.thump(100., 40., 0.3, 0.6); }
+            3 => { for i in 0..4 { k.hit(Bone, 260. + 30. * i as f32, 0.5, 0.06, 0.35, 0.045 * i as f32); } }
+            _ => { k.creak(60., 130., 1200., 0.5, 0.4, 0.); for i in 0..3 { k.hit(Bone, 280. + 50. * i as f32, 0.5, 0.08, 0.4, 0.25 + 0.07 * i as f32); } }
+        },
         // --- everything else that lives down here ---
         BoneRise => { for i in 0..7 { let f = 420. + 95. * i as f32; k.hit(Bone, f, 0.6, 0.08, 0.3, i as f32 * 0.07); } k.grit(80., 1300., 0.3, 0.3, 0.6, 0.); k.creak(38., 66., 900., 0.4, 0.2, 0.1); }
         // Bone dragged back over stone, and a breath held.

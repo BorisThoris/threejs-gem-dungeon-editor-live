@@ -27,6 +27,7 @@ impl World {
         let _ = write!(o, " paid={}", self.sim.commission.is_some_and(|c| c.paid) as u8);
         let _ = write!(o, " {}", self.fate.to_text());
         let _ = write!(o, " owed={}", self.player.owed);
+        if !self.sim.fell.is_empty() { let _ = write!(o, " fell={}", self.sim.fell); }
         let _ = write!(o, " {}", self.sky.to_text());
         o += &self.ways.to_text();
         o += &self.odds.to_text();
@@ -85,6 +86,7 @@ impl World {
         (w.home, w.shown) = (home, shown);
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
         w.events.clear();
+        w.fallen = get(s, "fell").map_or(vec![], |t| crate::ground::from_text(t, depth));
         w.enter(depth);
         if num::<u8>(s, "paid") == Some(1) { if let Some(c) = &mut w.sim.commission { c.paid = true; } w.write_checkpoint(); }
         Some(w)
