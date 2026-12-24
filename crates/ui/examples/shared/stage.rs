@@ -116,7 +116,7 @@ pub fn scenes() -> Vec<Scene> {
         s("handbook_new", Some(base()), true, vec![down(), down(), down(), ok()]),
         s("records", None, false, vec![up(), up(), up(), ok()]),
         s("options", None, false, vec![up(), up(), ok(), down()]),
-        s("options_wounds", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 18]); k }),
+        s("options_wounds", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 19]); k }),
         Scene { device: Device::Pad, ..s("handbook_wounds", None, false, vec![down(), down(), down(), ok(), up(), right(), right(), down()]) },
         s("options_keys", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 20]); k.push(ok()); k }),
     ];
