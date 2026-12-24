@@ -42,13 +42,14 @@ pub struct Building {
     pub leaf_rev: u32, /// What rests on what: see `support`.
     pub rests: Vec<Rest>, /// The roofs somebody has touched, and the tiles that have none any more: see `frame`.
     pub frames: Vec<crate::frame::Frame>, /// The same for the decks somebody can stand on.
-    pub spans: Vec<crate::frame::Frame>, pub fallen: Vec<usize>, /// Tiles whose roof has cracked and held after all, and when one last did.
+    pub spans: Vec<crate::frame::Frame>, /// The joists, beams and ribs under the roofs somebody has touched: see `beams`.
+    pub beams: Vec<crate::beams::Beams>, pub fallen: Vec<usize>, /// Tiles whose roof has cracked and held after all, and when one last did.
     pub held: Vec<usize>, pub eased: f32, pub crashed: f32,
 }
 // Both are for whoever draws them, and begin again, as the `rev` of every body does.
-crate::pack::pack_on!(Building on floor { marked, weak, falls, next, rests, frames, spans, fallen, held, eased, crashed } with { leaves } anew { rev: 0, leaf_rev: 0 });
+crate::pack::pack_on!(Building on floor { marked, weak, falls, next, rests, frames, beams, spans, fallen, held, eased, crashed } with { leaves } anew { rev: 0, leaf_rev: 0 });
 impl Building {
-    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], spans: vec![], fallen: vec![], held: vec![], eased: -9., crashed: 0. } }
+    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], beams: vec![], spans: vec![], fallen: vec![], held: vec![], eased: -9., crashed: 0. } }
     pub(crate) fn sane(&self) -> bool { self.next < MARKED_MAX }
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
 
@@ -168,7 +169,13 @@ impl World {
     pub(crate) fn mar(&mut self, m: Meets, h: f32, force: f32) {
         let s = SIDES[m.side as usize];
         let g = self.floor.ground_at((m.x + s.0) as f32 + 0.5, (m.y + s.1) as f32 + 0.5);
-        self.building.mark(m.x, m.y, Chip { side: m.side, along: m.along, h: g + h, r: (CHIP * force.cbrt()).min(CHIP_MOST) });
+        let r = (CHIP * force.cbrt()).min(CHIP_MOST);
+        self.building.mark(m.x, m.y, Chip { side: m.side, along: m.along, h: g + h, r });
+        // Half a ball of it is out of there, back towards whoever struck.
+        let at = if s.0 != 0 { (m.x as f32 + 0.5 + s.0 as f32 * 0.53, m.y as f32 + m.along) } else { (m.x as f32 + m.along, m.y as f32 + 0.5 + s.1 as f32 * 0.53) };
+        let ((of, rgb), way) = (self.wall_of(at.0, at.1, h, s), (s.1 as f32).atan2(s.0 as f32));
+        self.flies_off(of, rgb, (2.1 * (r / gem_matter::GRAIN).powi(3)) as u32, (at.0, at.1, h), Some(way), 1. + 0.3 * force, 0.9);
+        self.strikes_fire(of, (at.0, at.1, h), Some(way), (0.05 * force).max(crate::tuning::flakes::DULL_RING));
         self.strain(m.x, m.y, (-s.0, -s.1), force);
         if self.building.weak_at(m.x, m.y).is_none() && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force); }
     }
@@ -177,7 +184,7 @@ impl World {
     pub(crate) fn hew(&mut self, damage: i32, reach: f32, thrust: bool) -> bool {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let far = nav::ray(&self.floor, x, y, face, reach + PILLAR_R);
-        let along = |t: &Thing| { let (dx, dy) = (t.x - x, t.y - y); let k = dx * face.cos() + dy * face.sin(); (k > 0. && k < far + if t.kind == ThingKind::Ore { 0.1 } else { 0. } && (dx * face.sin() - dy * face.cos()).abs() < PILLAR_R).then_some(k) };
+        let along = |t: &Thing| { let (dx, dy) = (t.x - x, t.y - y); let k = dx * face.cos() + dy * face.sin(); (k > 0. && k < far + if crate::map::is_set(t.kind) { 0.1 } else { 0. } && (dx * face.sin() - dy * face.cos()).abs() < PILLAR_R).then_some(k) };
         if let Some((i, _)) = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && (in_stone(t.kind) || holds_roof(t.kind))).filter_map(|(i, t)| Some((i, along(t)?))).min_by(|a, b| a.1.total_cmp(&b.1)) {
             let cut = self.aimed(face, thrust);
             self.chip(i, damage, face, cut);
@@ -185,7 +192,7 @@ impl World {
         }
         // Who looks down strikes the floor, if that comes before the wall or the door.
         let hole = crate::masonry::ahead(&self.floor, x, y, face, reach);
-        if let Some((tx, ty)) = self.floor_ahead(reach) && hole.is_none_or(|m| (tx - x).hypot(ty - y) < m.far) { self.floor_rung(tx, ty, damage); return false; }
+        if let Some((tx, ty)) = self.floor_ahead(reach) && hole.is_none_or(|m| (tx - x).hypot(ty - y) < m.far) { return self.floor_dug(tx, ty, damage); }
         if self.roof_hewn(damage, reach) { return true; }
         if let Some(i) = self.meets_door(x, y, face, reach) {
             if self.player.blade_lit_until > self.time { let far = nav::ray(&self.floor, x, y, face, reach) + 0.1; self.ignite_by(x + face.cos() * far, y + face.sin() * far, 0., crate::blame::Spark::You); }
@@ -265,6 +272,7 @@ impl World {
         let t = &self.floor.things[i];
         if t.gone { return; }
         let (x, y) = (t.x, t.y);
+        self.snow_drops(i);
         self.frame_at(self.floor.idx(x, y));
         self.pier_falls(i);
         self.leaves_stump(i);

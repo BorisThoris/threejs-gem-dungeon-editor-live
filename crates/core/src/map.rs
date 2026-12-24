@@ -126,6 +126,12 @@ pub enum ThingKind {
     Elder,
     /// What people planted, and what they built to grow it by (`crate::garden`).
     Cabbage, Herbs, Sunflower, Beans, Trellis, Well, Wicket,
+    /// A light in a wall, set there by those who built the place: crystal over a vein, with a crumb of ether behind it. No seam, and nobody's ore.
+    Glim,
+    /// For the lamp of somebody who went down. `on`: it is back. `n`: which of `Home::gone` (`crate::hooks`).
+    Hook,
+    /// Parts of a machine: see `crate::machines`. A bow in a wall, `v` its darts; the weight that draws it; a tile of chain in the floor.
+    Wallbow, Sinker, Line,
 }
 pack_enum!(ThingKind {
     Gem, Chest, Key, Brazier, Torch, Pillar, Barrel, Crate, Urn, Statue, Table, Shelf, Bones, Rubble, Web, Mushroom, Banner, Spikes, Dart, Flag,
@@ -137,6 +143,9 @@ pack_enum!(ThingKind {
     Keepsake, Ledge, Bed, Lamppost, Bench, Scuttle,
     Elder,
     Cabbage, Herbs, Sunflower, Beans, Trellis, Well, Wicket,
+    Glim,
+    Hook,
+    Wallbow, Sinker, Line,
 });
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -156,7 +165,8 @@ pub struct Thing {
     /// The way a wall-hung thing faces, out of its wall: 0 east, PI/2 south.
     pub face: f32,
 }
-pack!(Thing { id, kind, x, y, room, solid, on, state, t, n, v, goods, puzzle, gone, face });
+// Its number is its place among them: whoever reads a floor counts them (`Floor::count_things`).
+pack!(Thing { kind, x, y, room, solid, on, state, t, n, v, goods, puzzle, gone, face } anew { id: 0 });
 impl Thing {
     /// One step out of the wall it hangs on.
     pub fn out(&self) -> (f32, f32) { match (self.face / std::f32::consts::FRAC_PI_2).round() as i32 & 3 { 0 => (1., 0.), 1 => (0., 1.), 2 => (-1., 0.), _ => (0., -1.) } }
@@ -215,6 +225,8 @@ pub struct Floor {
     pub decks: Vec<crate::decks::Deck>, pub deck_at: Vec<u16>, pub rafts: Vec<crate::decks::Raft>,
     /// How high what is heaped on the ground lies over it: see `crate::mounds`.
     pub heaps: crate::mounds::Mounds,
+    /// What has come off its walls and lies at their feet, wherever nobody has touched it: see `crate::crumbs`.
+    pub crumbs: crate::crumbs::Crumbs,
     /// Which place of the world it is, and how often it has been made anew: see `crate::places`.
     pub place: crate::places::PlaceId, pub anew: u32,
 }
@@ -222,7 +234,7 @@ pub struct Floor {
 pack!(Floor {
     seed, depth, w, h, tiles, flags, room_at, door_at, ceil, ground, rooms, doors, things, spawns, opened, start, exit, exit_room, toll, free_gems,
     made,
-    nature, plan, over, soil, tall, treads, walls, decks, deck_at, rafts, springs, heaps,
+    nature, plan, over, soil, tall, treads, walls, decks, deck_at, rafts, springs, heaps, crumbs,
 } anew { place: Default::default(), anew: 0 });
 
 pub fn is_solid(k: ThingKind) -> bool {
@@ -240,16 +252,21 @@ pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, 
     | ThingKind::Wonder
     | ThingKind::Elder | ThingKind::Well) }
 /// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
-pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore
+pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore | ThingKind::Glim
     | ThingKind::Sluice | ThingKind::Cleat
-    | ThingKind::Ledge) }
+    | ThingKind::Wallbow | ThingKind::Sinker
+    | ThingKind::Ledge | ThingKind::Hook) }
+/// Let into the floor: it neither stands nor lies there, and is struck by who looks down at it.
+pub fn in_floor(k: ThingKind) -> bool { is_trap(k) || k == ThingKind::Line }
 pub fn is_trap(k: ThingKind) -> bool { matches!(k, ThingKind::Spikes | ThingKind::Dart | ThingKind::Flag) }
 /// Somebody will want to lay a hand on it, so there must be somewhere to stand.
 fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | Key | Stand | Shopkeeper | Font | Lectern | Plate | Plinth | Stairs | Nest | Vein | Writing) }
 /// Comes apart under a blade or a ball, a little at a time.
 pub fn takes_blows(k: ThingKind) -> bool { is_breakable(k) || in_stone(k) || k == ThingKind::Elder }
 /// Stone, or in it: a blade has to be aimed at it, and only what breaks walls breaks it at once.
-pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Ore) }
+pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue) || is_set(k) }
+/// Set in a wall and not standing before it: it is worked out of there, and what it is worth comes out with it.
+pub fn is_set(k: ThingKind) -> bool { matches!(k, ThingKind::Ore | ThingKind::Glim) }
 /// Has the roof on it, and brings it down.
 pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Post) }
 pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || crate::garden::is_garden(k) || matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
@@ -258,6 +275,7 @@ pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || crate::g
     | ThingKind::Coffer
     | ThingKind::Wonder
     | ThingKind::Ledge | ThingKind::Bed
+    | ThingKind::Wallbow | ThingKind::Sinker
     | ThingKind::Elder) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
@@ -325,6 +343,8 @@ impl Floor {
         } }
     }
 
+    /// After it has been read: no save tells the number of a thing.
+    pub(crate) fn count_things(&mut self) { for (i, t) in self.things.iter_mut().enumerate() { t.id = i; } }
     pub fn add_thing(&mut self, kind: ThingKind, x: f32, y: f32, room: usize) -> &mut Thing {
         let id = self.things.len();
         let solid = is_solid(kind);
@@ -497,7 +517,7 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
         plan: Default::default(),
         walls: Default::default(),
         springs: vec![],
-        heaps: Default::default(), tall: false, treads: vec![],
+        heaps: Default::default(), crumbs: Default::default(), tall: false, treads: vec![],
         decks: vec![], deck_at: vec![], rafts: vec![],
         place: crate::places::PlaceId::of(depth, 0), anew: 0,
     }

@@ -39,10 +39,12 @@ macro_rules! sorted {
     (place { $($(#[$d:meta])* $p:ident: $t:ty),* $(,)? } run { $($r:ident),* $(,)? }) => {
         /// A place that nobody is in: all there is of it, as they left it.
         #[derive(Clone)]
-        pub struct Lifted { pub(crate) floor: Floor, $($(#[$d])* pub(crate) $p: $t,)* pub(crate) own: Own, pub(crate) sim: Box<Hidden> }
+        pub struct Lifted { pub(crate) floor: Floor, $($(#[$d])* pub(crate) $p: $t,)* pub(crate) own: Own, pub(crate) sim: Box<Hidden>,
+            /// It as text, once somebody has asked: nothing in it changes until it is laid again.
+            pub(crate) text: std::sync::OnceLock<String> }
         impl Lifted {
             /// Nowhere: what the world holds while its place is elsewhere.
-            fn bare() -> Lifted { Lifted { floor: blank(0, 0, 1, 1, vec![]), $($p: Default::default(),)* own: Own::default(), sim: Default::default() } }
+            fn bare() -> Lifted { Lifted { floor: blank(0, 0, 1, 1, vec![]), $($p: Default::default(),)* own: Own::default(), sim: Default::default(), text: Default::default() } }
         }
         impl World {
             /// Puts the place that is here where that one is, and that one here.
@@ -60,7 +62,7 @@ macro_rules! sorted {
 sorted! {
     place {
         depth: u32, dwell: f32, alarm: f32, heat: f32, toll: i32, warden_says: &'static str, prompt: Option<Prompt>, mapped: bool,
-        grains: Vec<crate::ether::Grain>, fires: Vec<Fire>, building: crate::building::Building, pools: crate::wet::Pools, props: Vec<crate::props::Prop>,
+        grains: Vec<crate::ether::Grain>, fires: Vec<Fire>, pair: Option<[u32; 2]>, building: crate::building::Building, pools: crate::wet::Pools, props: Vec<crate::props::Prop>,
         lost: Vec<crate::lost::Lost>, lying: Vec<crate::lying::Lies>, stores: Vec<crate::store::Store>, growth: crate::wet::Pools,
         roots: crate::roots::Roots, life: crate::life::Life, mobs: Vec<Mob>, lights: Vec<Light>, secrets: crate::secrets::Secrets,
         hoard: Vec<crate::hoard::Coffer>, wonder: Option<crate::wonders::Marvel>, arena: Option<Arena>, boss: Option<Boss>, memory: Option<Memory>,
@@ -72,14 +74,21 @@ sorted! {
     }
     run {
         seed, cycle, delver, phase, phase_t, time, player, met, codex, fallen, odds, notice, notice_at, lore, stats, ended_by, fate, deeds, events,
-        ways, home, shown,
+        ways, home, shown, asleep,
     }
 }
+
+crate::pack::pack!(Lifted {
+    floor, depth, dwell, alarm, heat, toll, warden_says, prompt, mapped, grains, fires, pair, pools, lost, lying, stores, growth, roots, life, mobs, lights,
+    secrets, hoard, wonder, arena, boss, memory, tread, traces, hems, smoke, green, haven, landing, flies, slab, streams, sky, clouds, snow, leaves, litter,
+    stars, gathered, own, sim,
+} on floor { building, props } anew { text: Default::default() });
 
 /// What is a place's of things that are otherwise the run's: the keys to its doors, what it had for
 /// barring them, whether the lamp was kept up in it, and the odd place that lies on it.
 #[derive(Clone, Default)]
 pub(crate) struct Own { pub keys: i32, pub kits: i32, pub floor_lamp: bool, pub here: Option<crate::odd::Here> }
+crate::pack::pack!(Own { keys, kits, floor_lamp, here });
 impl Own {
     fn trades(&mut self, p: &mut Player, s: &mut Stats, o: &mut crate::odd::Odds) {
         swap(&mut p.keys, &mut self.keys);
@@ -107,7 +116,7 @@ sorted_hidden! {
         walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, ear, to_errand, player_key, target_key, lure_key, nest_rev, errand_key, rounds,
         drips, songs, scent, noises, used, spans_ask, lamp_for, wards, warden, told_pull, told_husk, bought, heat_band, commission, rife, turn_at,
         draft_at, plate_under, door_shut_at, beat_t, same_side, live, heaps, crowd, spot, view, coming, salvaging, owing, pieces, feet, doused, sparks,
-        hiss_at, frost_at, felled, buried, stumps, trail, folk, caps, rot, glows, bitten, wild, bursts, gaps, iced, jolts, sprung, rained,
+        hiss_at, frost_at, felled, buried, stumps, trail, folk, caps, rot, glows, bitten, wild, bursts, gaps, iced, jolts, sprung, rained, darts,
     }
     run {
         books_used, lore_seed, stolen, why, trial, lab, draft, room, falls_free, closes, below, answers,

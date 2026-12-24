@@ -65,6 +65,7 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         Seethe => ("slag, spitting", 11.), Shiver => ("glass, singing under its breath", 12.), Rustle => ("dry stems, moving", 9.), Clatter => ("boards, knocking together", 9.),
         Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Crunch => ("something breaking under iron", 10.), Skids => ("a point, sliding off iron", 10.), Blocked => ("a shield, taking a blow", 10.), Splits => ("boards, splitting", 12.), Snaps => ("a blade, snapping", 12.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.),
         Looms => ("a blow drawn back", 8.),
+        BowDraws => ("a bow, drawn in the wall", 10.),
         Toll => ("a great bell", 99.),
         Hum => ("a crack in the wall, humming", 5.), Gulp => ("the wall, swallowing", 9.),
         Flood => ("a gate gives, and something is coming", 30.), Creak => ("wood, straining", 12.),
@@ -315,6 +316,7 @@ impl Ui {
         if s.captions { self.captions(ctx, w, pen, if tall { y.max(top.y) } else { y }, dt); }
 
         self.status(ctx, w, s, pen, touch);
+        if s.subtitles && let Some(l) = &ctx.speech { subtitle(ctx, pen, l, touch); }
         if touch { self.touch_overlay(ctx, w, pen); }
         pen.layer();
         if let Some(q) = &w.prompt {
@@ -390,6 +392,16 @@ impl Ui {
         }
         self.hud.captions.retain(|c| c.t < 2.5);
     }
+}
+
+/// So high over the strip that it is clear of the face and of the crouch and what is set, which stand up from it.
+const ABOVE: f32 = 26.;
+/// What somebody says, low in the middle, over the strip.
+fn subtitle(ctx: &Ctx, pen: &mut Pen, l: &crate::Speech, touch: bool) {
+    let text = format!("{}: {}", l.who, l.text);
+    let most = if touch { 210f32 } else { 300. }.min(ctx.w - 24.);
+    let h = pen.height(&text, most);
+    pen.para(r(((ctx.w - most) / 2.).round(), ctx.h - crate::strip(ctx.w) - ABOVE - h, most, h), Al::Mid, &text, if l.near { PALE } else { TEXT }, On::Strip);
 }
 
 /// The arrow for something that lies that way, by `bearing`, and so far off.

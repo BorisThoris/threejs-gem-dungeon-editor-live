@@ -150,6 +150,27 @@ impl World {
     /// What holds up a roof is cut through at the foot.
     pub fn lab_give(&mut self, i: usize) { self.undermined(i, None); self.give_way(i); }
     pub fn lab_break(&mut self, i: usize) { self.smash(i); }
+    /// The roof over the room there has rotted: it bears that share of what it was built to.
+    pub fn lab_rots(&mut self, x: f32, y: f32, share: f32) {
+        let Some(k) = self.frame_at(self.floor.idx(x, y)) else { return };
+        for b in &mut self.building.frames[k].bays { b.rots(share); }
+        self.building.frames[k].still = false;
+    }
+    /// The roof over the room there leans to the east, by so much a tile.
+    pub fn lab_leans(&mut self, x: f32, y: f32, by: f32) {
+        let f = &mut self.floor;
+        let room = f.room_at[f.idx(x, y)];
+        let all: Vec<usize> = (0..f.tiles.len()).filter(|i| f.room_at[*i] == room && f.tiles[*i].open() && f.ceil[*i] < crate::land::SKY).collect();
+        let last = all.iter().map(|i| *i as i32 % f.w).max().unwrap_or(0);
+        for i in all { f.over[i] = f.ceil[i] + 0.4 + by * (last - i as i32 % f.w) as f32; f.opened.push(i); }
+    }
+    /// A blow on it from the west, as with a sword.
+    pub fn lab_chip(&mut self, i: usize) {
+        let t = &self.floor.things[i];
+        use gem_matter::V;
+        let cut = crate::ether::Cut::Blade { eye: V(t.x - 1., t.y, 0.8), normal: V(0.4, 0., 1.).norm() };
+        self.chip(i, 1, 0., cut);
+    }
     /// Sets another one down, awake or not, for as often as somebody wants to try.
     pub fn lab_guard(&mut self, x: f32, y: f32, clad: bool) -> u32 { let m = self.spawn(MobKind::Bonehand, x, y); m.clad = clad; m.id }
     /// Puts a whole shield in somebody's hand, up: the player's own, or that of the creature with this id.
@@ -169,7 +190,7 @@ impl World {
     /// A charge comes down there, from nobody.
     pub fn lab_arc(&mut self, x: f32, y: f32) { self.arc(x, y); }
     /// What the player carries, in whatever state it is wanted.
-    pub fn lab_gear(&mut self, dull: f32, plates: bool, cracked: bool) { self.player.gear = crate::gear::Gear::worn_to(dull, plates, cracked); }
+    pub fn lab_gear(&mut self, dull: f32, plates: bool, cracked: bool) { self.lays_found(None); self.player.gear = crate::gear::Gear::worn_to(dull, plates, cracked); }
     /// What is the matter with the player, just so bad, whatever the setting would make of it.
     pub fn lab_wound(&mut self, a: crate::wounds::Ail, much: f32) { self.wound_is(a, much); }
     /// And nothing at all.
@@ -219,7 +240,7 @@ impl World {
     /// A light over the floor there that chills what is under it.
     pub fn lab_wisp(&mut self, x: f32, y: f32) -> u32 { self.spawn(MobKind::Wisp, x, y).id }
     /// Fire on the player's blade.
-    pub fn lab_blade(&mut self) { self.light_blade(); }
+    pub fn lab_blade(&mut self) { self.light_blade(1.); }
     /// The iron in hand so hot, in the steps of a grain, and as it was forged.
     pub fn lab_heat(&mut self, heat: f32) { let w = self.player.weapon as usize; (self.player.gear.irons.heat[w], self.player.gear.irons.temper[w]) = (heat, Default::default()); }
     /// Sets fire to a tile.
@@ -228,7 +249,7 @@ impl World {
     pub fn lab_light_only(&mut self, x: f32, y: f32) { self.ignite(x, y, 0.); }
     /// Puts out every light there is, the lantern too, and takes away what grows and shines.
     pub fn lab_dark(&mut self) {
-        for t in &mut self.floor.things { match t.kind { ThingKind::Torch | ThingKind::Ward | ThingKind::Sac => t.gone = true, ThingKind::Ore if crate::secrets::Ore::of(t) == crate::secrets::Ore::Glim => t.gone = true, ThingKind::Brazier | ThingKind::Forge | ThingKind::Cauldron | ThingKind::Lamp => t.on = false, ThingKind::Font => t.on = true, _ => {} } }
+        for t in &mut self.floor.things { match t.kind { ThingKind::Torch | ThingKind::Ward | ThingKind::Sac | ThingKind::Glim => t.gone = true, ThingKind::Brazier | ThingKind::Forge | ThingKind::Cauldron | ThingKind::Lamp => t.on = false, ThingKind::Font => t.on = true, _ => {} } }
         self.fires.clear();
         for y in 0..self.floor.h { for x in 0..self.floor.w {
             self.pools.drain(x, y, f32::MAX, |s| s.row().glow > 0);

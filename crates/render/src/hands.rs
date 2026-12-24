@@ -10,10 +10,12 @@ use gem_core::gear::{self, Gear};
 use gem_core::takes::{in_grip, in_hand};
 use gem_core::wounds::Ail;
 use gem_core::{Act, Ev, Event, Weapon, World, tuning::*};
+use crate::flame::{Flames, Source};
+use gem_core::burning::Fuel;
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
-/// One picture for `hand.wgsl`: x, y, w, h in scene pixels; its place on the atlas; on fire, flash, glow gain / 2.
+/// One picture for `hand.wgsl`: x, y, w, h in scene pixels; its place on the atlas; nothing, flash, glow gain / 2.
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 pub struct Grip { pub at: [f32; 4], pub rect: [u16; 4], pub extra: [f32; 4] }
@@ -27,10 +29,11 @@ pub struct Hands {
     /// What was taken up, as worn as it is.
     found: Option<(Worn, Figure, Body)>,
     /// How far up the shield is, and how hard it has just been struck.
-    shield: f32, jolt: f32,
+    shield: f32, jolt: f32, /// The fire on the blade, and where it stands.
+    blaze: Flames, bed: Vec<V>,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32, u64);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., up: 0., lamp: 0., still: 0., flame: None, arms: vec![], revs: 0, found: None, shield: 0., jolt: 0. } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., up: 0., lamp: 0., still: 0., flame: None, arms: vec![], revs: 0, found: None, shield: 0., jolt: 0., blaze: Flames::default(), bed: vec![] } } }
 
 /// Skin and sleeve with this many eighths of them wet with what runs in the player: in runs along the arm, not a speckle.
 fn bloody(b: &mut Body, eighths: u32, of: gem_matter::Stuff) {
@@ -88,17 +91,33 @@ impl Hands {
     /// The body of an arm, made again when what it holds or has on has changed.
     fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
         let g = &p.gear;
-        let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |p| p.1.worn), g.cracked && f == Figure::ArmLantern || w == Some(Weapon::Found), (w.map_or(0, |w| g.look_of(w)), g.shield.as_ref().filter(|_| f == Figure::ArmShield).map_or(0, |b| b.rev)), bled, p.limbs.look());
+        let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |p| p.1.worn), g.cracked && f == Figure::ArmLantern || w == Some(Weapon::Found), (w.map_or(0, |w| g.look_of(w) ^ (g.blaze.bare(w) as u32) << 16), g.shield.as_ref().filter(|_| f == Figure::ArmShield).map_or(0, |b| b.rev)), bled, p.limbs.look());
         let k = self.arms.iter().position(|a| a.0 == f).unwrap_or_else(|| { self.arms.push((f, (u32::MAX, 0, false, (0, 0), 0, 0), Body::default())); self.arms.len() - 1 });
         if self.arms[k].1 != now { let mut b = if f == Figure::ArmShield { gem_core::shields::hand(g, self.revs) } else { gear::hand(f, w, g, self.revs) }; gem_core::limbs::dress(&mut b, f, &p.limbs); bloody(&mut b, bled, p.limbs.bleeds()); self.revs = b.rev; self.arms[k] = (f, now, b); }
         &self.arms[k].2
+    }
+
+    /// Flames from every place on the blade that is alight, and none from where it has burnt off.
+    fn burns(&mut self, f: Figure, p: &gem_core::Player, cam: &Camera, out: &mut Grains, dt: f32) {
+        let lit = p.gear.blaze.lit;
+        // What was taken up burns itself, and the fist around it does not.
+        let of = p.gear.piece.as_ref().filter(|_| self.held == Some(Weapon::Found)).map_or(f, |k| k.figure);
+        self.bed.clear();
+        self.bed.extend(plan(of).slots.iter().zip(p.gear.along(of, p.weapon).iter()).filter(|(_, a)| **a != gem_core::blaze::NONE && lit >> **a & 1 == 1).step_by(3).map(|(s, _)| out.in_hand(s.part, s.at)));
+        if self.bed.is_empty() { return; }
+        let mid = self.bed.iter().fold(V::default(), |a, b| a + *b) * (1. / self.bed.len() as f32);
+        for b in &mut self.bed { *b = *b - mid; }
+        let much = lit.count_ones() as f32 / gem_core::blaze::LONG as f32;
+        let fuel = Fuel { of: p.blade_film(), much, wide: 0.085, on: None };
+        self.blaze.burn(&Source { key: 1, fuel, air: 1., at: [mid.0, mid.1, mid.2], bed: &self.bed, draught: (0., 0.), restless: if cam.calm { 0.3 } else { 1. }, fine: 1.6, gathers: 0. }, dt);
+        self.blaze.draw(1, cam.fwd, 0.5, &mut out.live);
     }
 
     /// The body of what was taken up, made again when it has changed.
     fn piece(&mut self, g: &Gear) -> Option<(Figure, &Body)> {
         let k = g.piece.as_ref()?;
         let left = k.body.skin.iter().enumerate().filter(|(_, s)| s.held).fold(0u32, |h, (i, _)| h.wrapping_mul(31).wrapping_add(i as u32));
-        let now = (g.nicked(Weapon::Found), left, false, (g.look_of(Weapon::Found), (g.blades[Weapon::Found as usize].char * 20.) as u32), 0, 0);
+        let now = (g.nicked(Weapon::Found), left, false, (g.look_of(Weapon::Found), (g.blades[Weapon::Found as usize].char * 20.) as u32), g.blaze.bare(Weapon::Found) as u32, 0);
         if self.found.as_ref().is_none_or(|f| (f.0, f.1) != (now, k.figure)) { let (f, b) = in_hand(g, self.revs)?; self.revs = b.rev; self.found = Some((now, f, b)); }
         self.found.as_ref().map(|f| (f.1, &f.2))
     }
@@ -154,6 +173,9 @@ impl Hands {
             let parts = in_grip(k.figure, k.grip, at, to, NEARER);
             if let Some((of, b)) = self.piece(&p.gear) { out.held_as(f, of, b, &parts, shift, cam, glow, hot); }
         }
+        // On whatever was drawn last, which is what the hand holds.
+        self.blaze.begin();
+        if p.gear.blaze.lit != 0 && !gun { self.burns(f, p, cam, out, dt); }
 
         // The lantern hangs from the other hand and swings a little behind it. A shove needs that hand, and so does loading a gun.
         let busy = shoving || gun && act == Do::Open;

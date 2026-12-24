@@ -40,7 +40,7 @@ pub const fn listed(k: MobKind) -> usize { use MobKind::*; match k { Bonehand =>
     Wick => 30,
 } }
 /// Furniture and traps that stand by themselves. Whatever belongs to a puzzle, a shop or a stair does not.
-pub const THINGS: [(ThingKind, i32); 57] = { use ThingKind::*; [
+pub const THINGS: [(ThingKind, i32); 60] = { use ThingKind::*; [
     (Barrel, 1), (Barrel, 2), (Barrel, 3), (Crate, 0), (Urn, 0), (Table, 0), (Shelf, 0), (Tub, 0), (Cask, 0), (Cauldron, 0), (Sac, 0), (Forge, 0), (Anvil, 0), (Brazier, 0),
     (Torch, 0), (Statue, 0), (Chest, 0), (Font, 0), (Bones, 0), (Rubble, 0), (Web, 0), (Mushroom, 0), (Banner, 0), (Spikes, 0), (Flag, 0), (Snare, 0), (Bomb, 0), (Charges, 6), (Sporecap, 0),
     (Bars, 0), (Bars, 1), (Bars, 2), (Scale, 0), (Dart, 0), (Slab, 0),
@@ -52,6 +52,7 @@ pub const THINGS: [(ThingKind, i32); 57] = { use ThingKind::*; [
     (Jar, Stuff::Quicksilver as i32),
     (Scuttle, 1),
     (Cabbage, 0), (Herbs, 0), (Sunflower, 0), (Beans, 0), (Trellis, 0), (Well, 0), (Wicket, 0),
+    (Wallbow, 0), (Sinker, 0), (Line, 0),
 ] };
 impl Put {
     pub fn name(self) -> String {
@@ -202,9 +203,9 @@ impl World {
                 let p = plan(f);
                 let spots: Vec<V> = p.slots.iter().map(|s| pose[s.part as usize].put(s.at)).collect();
                 go(self, p, &mut q.body, &spots);
-                if kind != ThingKind::Ore { self.sim.pose = pose; let face = gem_matter::yaw(crate::props::stance(&self.floor.things[i]).map_or(0., |s| s.1)); let roof = self.frame_on(i).unwrap_or(0.); let weak = self.comes_apart(f, &mut q.body, face, V(0., 0., 0.), roof, 0.); q.strain = weak.share; self.weakened(i, &weak); } else { self.sim.pose = pose; }
+                if !is_set(kind) { self.sim.pose = pose; let face = gem_matter::yaw(crate::props::stance(&self.floor.things[i]).map_or(0., |s| s.1)); let roof = self.frame_on(i).unwrap_or(0.); let weak = self.comes_apart(f, &mut q.body, face, V(0., 0., 0.), roof, 0.); q.strain = weak.share; self.weakened(i, &weak); } else { self.sim.pose = pose; }
                 if q.body.left as usize * 10 < q.body.skin.len() * 9 && q.hole == (0., 0.) { q.hole = (x, y); }
-                let falls = kind != ThingKind::Ore && !self.stands_up(f, &q.body);
+                let falls = !is_set(kind) && !self.stands_up(f, &q.body);
                 self.props.push(q);
                 if falls { if holds_roof(kind) { self.give_way(i) } else { self.smash(i) } }
             }
@@ -281,6 +282,8 @@ impl World {
                 let t = self.floor.add_thing(kind, cx, cy, room);
                 (t.n, t.on) = (n, matches!(kind, ThingKind::Brazier | ThingKind::Forge | ThingKind::Cauldron | ThingKind::Bomb));
                 if kind == ThingKind::Bomb { t.t = BOMB_FUSE; }
+                let id = t.id;
+                if kind == ThingKind::Dart { self.machine_for(id); }
                 self.sim.dirty = true;
                 if holds_roof(kind) { self.building.rests = crate::support::rests(&self.floor); self.building.frames.clear(); }
             }

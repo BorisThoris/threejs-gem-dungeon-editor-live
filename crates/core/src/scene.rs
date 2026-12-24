@@ -76,7 +76,7 @@ pub(crate) fn body_from(f: Figure, t: &str) -> Option<Body> {
             let (is, frail) = match is.split_once('!') { Some((is, n)) => (is, n.parse::<u8>().ok()?), None => (is, 0) };
             let (s, heat) = match is.split_once('*') { Some((s, h)) => (stuff(s)?, h.parse::<u8>().ok()?), None => (stuff(is)?, 0) };
             if b.skin[i].stuff != s { let was = b.drop(&p.slots[i], i); b.put(p, i, crate::ether::Skin { rgb: tint(s, i), stuff: s, glow: s.row().glow, ..was }); }
-            if heat > ALIGHT && s.row().tinder > 0. { b.light(i); } else if heat > 0 && heat <= ALIGHT && s.row().warmth.takes > 0. { b.warms(i, heat, 0); }
+            if heat > ALIGHT && s.row().tinder > 0. { b.light(i); if b.skin[i].heat > 0 { b.skin[i].heat = heat; } } else if heat > 0 && heat <= ALIGHT && s.row().warmth.takes > 0. { b.warms(i, heat, 0); }
             if frail > 0 && heat <= ALIGHT && s.looks().snaps { b.warms(i, b.skin[i].heat, frail); }
             b.stain_with(i, on);
         }
@@ -192,6 +192,8 @@ impl World {
         w.shown();
         w.mobs.clear();
         w.grains.clear();
+        // Whatever lies in pieces is in the line, what the room came with too.
+        w.lost.retain(|l| World::shard_text(l).is_none());
         w.pools = crate::wet::Pools::dry(&w.floor, w.pools.rev);
         w.growth = crate::wet::Pools::dry(&w.floor, w.growth.rev);
         w.smoke = crate::smoke::Smoke::of(&w.floor, w.smoke.rev);
@@ -211,7 +213,9 @@ impl World {
                     (w.floor.tiles[i], w.floor.flags[i]) = (Tile::Wall, SOLID | OPAQUE);
                     w.floor.made_anew();
                 }
-                "blocks" => w.walls_from(v)?,
+                "stones" => w.walls_from(v)?,
+                "joint" => w.joint_from(v)?,
+                "blocks" => w.walls_from_halves(v)?,
                 "gone" => { let i: usize = v.parse().ok()?; let t = w.floor.things.get_mut(i)?; t.gone = true; let (x, y, solid) = (t.x, t.y, t.solid); if solid { w.unblock(x, y); } }
                 "now" => { let n = nums(v)?; let [i, on, k, state] = n[..] else { return None }; let t = w.floor.things.get_mut(i as usize)?; (t.on, t.n, t.state) = (on > 0., k as i32, state as u8); }
                 "thing" => {

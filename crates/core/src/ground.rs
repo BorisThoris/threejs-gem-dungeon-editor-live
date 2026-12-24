@@ -54,8 +54,14 @@ impl std::fmt::Debug for What {
     }
 }
 
+/// `n` from here on: no patch, but a floor that somebody digs through, and `t` is how far they are. See `picks`.
+pub const DUG: i32 = 1 << 20;
+pub fn dug(t: &Thing) -> bool { t.kind == ThingKind::Slab && t.n >= DUG }
+/// How thick it still is.
+fn thick(t: &Thing) -> f32 { if dug(t) { (WHOLE * (1. - t.t)).max(THICK) } else { THICK } }
+
 /// How much a slab carries for as long as one likes, in grains of stone, as `World::weight_on` counts: less where it burns.
-fn bears(hot: bool) -> f32 { Stuff::Stone.slab(THICK, 1., if hot { ALIGHT } else { 0 }, 0) }
+fn bears(thick: f32, hot: bool) -> f32 { Stuff::Stone.slab(thick, 1., if hot { ALIGHT } else { 0 }, 0) }
 
 pub fn open(t: &Thing) -> bool { t.kind == ThingKind::Slab && t.state == HOLE }
 /// Nobody sets foot in a hole by walking. Sight goes over it, and so does what flies.
@@ -111,7 +117,7 @@ impl World {
     pub(crate) fn ground_lay(&mut self) {
         if self.depth == 0 || self.depth >= FLOORS || self.floor.depth != self.depth || self.sim.lab { return; }
         let mut rng = Rng::named(self.seed, &format!("ground{}", self.depth));
-        for (n, p) in patches(&self.floor, self.pools.cells.iter().map(|c| self.pools.tile_of(c.at)), &mut rng).into_iter().enumerate() {
+        for (n, p) in patches(&self.floor, self.pools.cells.iter().map(|c| self.pools.tile_of(c.at)).chain(self.lost.iter().map(|l| self.floor.idx(l.at.0, l.at.1))), &mut rng).into_iter().enumerate() {
             let w = self.floor.w;
             let mid = |i: usize| ((i as i32 % w) as f32 + 0.5, (i as i32 / w) as f32 + 0.5);
             let room = self.floor.room_at[p[0]] as usize;
@@ -135,19 +141,22 @@ impl World {
                 }
                 _ => if turn % EVERY == 0 {
                     let (tx, ty) = (t.x.floor() as i32, t.y.floor() as i32);
-                    let k = self.weight_on(tx, ty) / bears(self.fires.iter().any(|f| (f.x, f.y) == (tx, ty)));
+                    let k = self.weight_on(tx, ty) / bears(thick(t), self.fires.iter().any(|f| (f.x, f.y) == (tx, ty)));
                     if k > 1. { self.ground_worn(i, EVERY as f32 * DT / LASTS * k.min(MOST)); }
                 }
             }
         }
     }
-    /// So much of what a slab can take is used up.
-    fn ground_worn(&mut self, i: usize, by: f32) {
+    /// So much of what a thin slab can take is used up: of a thick one that is less.
+    fn ground_worn(&mut self, i: usize, by: f32) { let k = THICK / thick(&self.floor.things[i]); self.ground_dug(i, by * k * k); }
+    /// So much of a slab is gone.
+    pub(crate) fn ground_dug(&mut self, i: usize, by: f32) {
         let t = &mut self.floor.things[i];
         if t.state >= GOING { return; }
         t.t = (t.t + by).min(1.);
+        let cracks = if dug(t) { 1. - THICK / WHOLE } else { CRACKS };
         let (x, y, far) = (t.x, t.y, t.t);
-        let now = if far >= 1. { GOING } else if far >= CRACKS { CRACKED } else { 0 };
+        let now = if far >= 1. { GOING } else if far >= cracks { CRACKED } else { 0 };
         if now == t.state { return; }
         t.state = now;
         self.sim.dirty = true;
@@ -162,7 +171,7 @@ impl World {
         if let Some(i) = self.floor.things.iter().position(|t| t.kind == ThingKind::Slab && !t.gone && t.state < GOING && self.floor.idx(t.x, t.y) == at) { self.ground_worn(i, force); }
     }
     /// Something of so much weight came down on it, as fast as that.
-    pub(crate) fn ground_landed(&mut self, x: f32, y: f32, weight: f32, speed: f32) { self.ground_struck(x, y, weight * (1. + speed) / bears(false) / AT_ONCE); }
+    pub(crate) fn ground_landed(&mut self, x: f32, y: f32, weight: f32, speed: f32) { self.ground_struck(x, y, weight * (1. + speed) / bears(THICK, false) / AT_ONCE); }
     /// The same all round a place, and less further off.
     pub(crate) fn ground_blown(&mut self, x: f32, y: f32, r: f32) {
         for i in 0..self.floor.things.len() {
@@ -175,7 +184,7 @@ impl World {
     pub(crate) fn ground_hewn(&mut self, damage: i32, reach: f32) -> bool {
         let Some((x, y)) = self.floor_ahead(reach) else { return false };
         let at = self.floor.idx(x, y);
-        if !self.floor.things.iter().any(|t| t.kind == ThingKind::Slab && t.state < HOLE && self.floor.idx(t.x, t.y) == at) { return false; }
+        if !self.floor.things.iter().any(|t| t.kind == ThingKind::Slab && t.state < HOLE && !dug(t) && self.floor.idx(t.x, t.y) == at) { return false; }
         self.ground_struck(x, y, damage as f32 * BLOW);
         true
     }
@@ -264,7 +273,7 @@ impl World {
         let (x, y) = (self.player.x, self.player.y);
         self.emit(Ev::Descend, x, y, self.depth as f32);
         let n = HURTS.min(self.player.lives - 1);
-        self.lose(n, "a fall", x, y);
+        self.lose(n, "a fall", Stuff::Stone, x, y);
         // The floor meets the legs first.
         self.wounded(&crate::wounds::Strike::QUAKE, n, x, y);
         self.player.owed = if self.sim.falls_free { 0 } else { self.toll };
@@ -288,7 +297,9 @@ impl World {
     /// What came down before the player, or with them, is where it landed. After `rebuild`.
     pub(crate) fn ground_lands(&mut self) {
         let mut all = std::mem::take(&mut self.fallen);
-        all.retain(|f| f.depth == self.depth);
+        // Where what is left stays, so does what has come down onto a floor that nobody is on yet.
+        let rest: Vec<Fallen> = all.extract_if(.., |f| f.depth != self.depth).collect();
+        if self.ways.stays { self.fallen = rest; }
         self.sim.fell = text(&all);
         if all.is_empty() { return; }
         let reach = self.floor.reachable(false);

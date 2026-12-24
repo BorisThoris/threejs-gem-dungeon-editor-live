@@ -150,6 +150,9 @@ fn gleam(p: vec2f) -> f32 {
     let s = sin(dot(p, to) * 0.35 - g.wind.w + 0.5 * sin(y * 0.7 + 2.0) + 0.3 * sin(y * 1.7));
     return 1.0 + s * s * s * select(0.3, 0.65, s > 0.0) * min(g.wind.z * 0.25, 1.0) * (1.0 - 0.7 * g.fall.w);
 }
+/// What is no number, or endless, is nothing: for whoever reads a pixel for its neighbours too, or one bad one blackens all about it. Told
+/// by its bits, for a compiler may take it that there is no such thing and leave out a comparison.
+fn sound(c: vec4f) -> vec4f { let all = vec4u(0x7f800000u); return select(c, vec4f(0.0), (bitcast<vec4u>(c) & all) == all); }
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2627, 0.678, 0.0593)); }
 fn to_srgb(c: vec3f) -> vec3f { let x = max(c, vec3f(0.0)); return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308)); }
 fn to_linear(c: vec3f) -> vec3f { return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045)); }
@@ -191,10 +194,16 @@ fn snow_in(at: vec2f) -> vec3f {
 fn tile_at(t: vec2i) -> vec4f { return textureLoad(ground, clamp(t, vec2i(0), vec2i(g.out_.zw) - 1) + vec2i(0, i32(CELLS) * MAP + 1), 0); }
 
 /// Two heights out of a picture of a floor with slopes or levels: 0 ground and ceiling, 1 the top of what is solid or roofed, and the corner
-/// north-west of the tile. Sixteen bits each, in 256ths of a unit, from 64 below. There is room for pictures 2 and 3.
+/// north-west of the tile. Sixteen bits each, in 256ths of a unit, from 64 below. Pictures 2 and 3 are `roof_snow`.
 fn high(t: vec2i, k: i32) -> vec2f {
     let v = round(textureLoad(ground, clamp(t, vec2i(0), vec2i(MAP - 1)) + vec2i(k * MAP, (i32(CELLS) + 1) * MAP + 1), 0) * 255.0);
     return v.xz + v.yw / 256.0 - 64.0;
+}
+/// Snow on a roof, as `snow_in` for the ground: `texel` in roofs.rs has the depths, half a byte to a cell.
+fn roof_snow(at: vec2f) -> vec3f {
+    let t = vec2i(floor(at)); let q = vec2u(fract(at) * CELLS); let k = q.y * 4u + q.x;
+    let v = textureLoad(ground, clamp(t, vec2i(0), vec2i(MAP - 1)) + vec2i((2 + i32(k >> 3u)) * MAP, (i32(CELLS) + 1) * MAP + 1), 0);
+    return vec3f(f32((u32(v[(k & 7u) >> 1u] * 255.0 + 0.5) >> ((k & 1u) * 4u)) & 15u) / 15.0, 0.0, 0.2);
 }
 /// A tile in units, whatever its heights are written in. Where there is a sky the ceiling is far above 90.
 struct Cell { solid: bool, ground: f32, ceil: f32, over: f32, stuff: f32, slack: f32 } // slack: how far its top may be from level; over: the outside top of rock and roofs; stuff: the top of round furniture, 0 for none

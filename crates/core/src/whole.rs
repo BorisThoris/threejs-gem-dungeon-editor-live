@@ -4,6 +4,9 @@
 //! gem2 <shape> <checksum> <the world, packed> <the `gem1` line of the floor's start, and what of that is left>
 //! ```
 //!
+//! Where places sleep (see `crate::stays`) it is `gem3`, and between the world and the last line stand those, one after another with a
+//! comma between: `<the place>:<its shape>:<the place, packed>`. One that does not read is left out, and is found as its seed makes it.
+//!
 //! The shape is a number out of the names of everything in a world (see `pack`), the checksum one out of all the rest of the
 //! line. A line with anything wrong with it is no save at all. One that is right, but written by a build whose world has another
 //! shape, still gives the start of its floor, without the lives and the oil that have gone since: see `checkpoint_now`.
@@ -12,6 +15,7 @@ use crate::ether::Mind;
 use crate::map::{Floor, Tile};
 use crate::support::{Load, On};
 use crate::pack::{In, Out, Pack, Shape};
+use crate::places::{Lifted, PlaceId};
 use crate::state::*;
 use crate::tuning::{ether::*, wet::*, *};
 use std::sync::OnceLock;
@@ -21,39 +25,49 @@ const MOST: usize = 24 << 20;
 /// How hard it is squeezed, 1 to 10. At 3 it is a quarter smaller on an ordinary floor, but on the fullest one takes three times
 /// as long, and that would be seen. See `tests/save.rs`.
 const SQUEEZE: u8 = 1;
+/// The same of a place that sleeps: it is written once, when somebody has just gone, and there it is worth a seventh of the letters.
+const SQUEEZE_ASLEEP: u8 = 6;
 /// Nothing is as high up as this, or as quick.
 const HIGH: f32 = 1e4;
-/// How far over the edge of the floor somebody may have flown.
+/// How far past the rim of the floor what somebody has on their mind, or cries about, may lie.
 const FLOWN: f32 = 24.;
 
 /// What is not a type, but has a number in a save that means something only as long as these stand as they do.
-fn shape() -> u64 {
-    static SHAPE: OnceLock<u64> = OnceLock::new();
-    *SHAPE.get_or_init(|| fnv(format!("{:x} {CELLS} {HEAPS} {:?} {:?}", Shape::of::<World>(), gem_matter::bank::MEETINGS, crate::appetite::APPETITES).bytes()))
-}
+fn shape() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *SHAPE.get_or_init(shape_of::<World>) }
+/// The same of a place that sleeps.
+fn shape_asleep() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *SHAPE.get_or_init(shape_of::<Lifted>) }
+fn shape_of<T: Pack>() -> u64 { fnv(format!("{:x} {CELLS} {HEAPS} {:?} {:?}", Shape::of::<T>(), gem_matter::bank::MEETINGS, crate::appetite::APPETITES).bytes()) }
 fn fnv(all: impl Iterator<Item = u8>) -> u64 { all.fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)) }
 
-const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-/// Three bytes are four letters.
+/// The first of the letters a save is written in: the 32,768 from here on, 15 bits each. A browser gives a page room for so many
+/// letters, whatever they are, and there are no gaps, no spaces and no halves of letters among these.
+const LETTER: u32 = 0x3400;
+/// The first letter says how many bits of the last one are nothing.
 fn letters(b: &[u8]) -> String {
-    let mut o = Vec::with_capacity(b.len().div_ceil(3) * 4);
-    for c in b.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        o.extend((0..=c.len()).map(|k| LETTERS[(n >> (18 - 6 * k) & 63) as usize]));
+    let mut o = String::with_capacity((b.len() * 8 / 15 + 2) * 3);
+    let mut put = |n: u32| o.push(char::from_u32(LETTER + n).expect("it is a letter"));
+    put((15 - b.len() as u32 % 15 * 8 % 15) % 15);
+    let (mut left, mut n) = (0u32, 0);
+    for b in b {
+        (left, n) = (left << 8 | *b as u32, n + 8);
+        if n >= 15 { n -= 15; put(left >> n); left &= (1 << n) - 1; }
     }
-    String::from_utf8(o).expect("they are letters")
+    if n > 0 { put(left << (15 - n)); }
+    o
 }
 fn bytes(s: &str) -> Option<Vec<u8>> {
-    let mut back = [64u8; 256];
-    for (i, c) in LETTERS.iter().enumerate() { back[*c as usize] = i as u8; }
-    let mut o = Vec::with_capacity(s.len() / 4 * 3 + 2);
-    for c in s.as_bytes().chunks(4) {
-        if c.len() == 1 { return None; }
-        let mut n = 0;
-        for (k, c) in c.iter().enumerate() { let v = back[*c as usize]; if v > 63 { return None; } n |= (v as u32) << (18 - 6 * k); }
-        o.extend(&n.to_be_bytes()[1..c.len()]);
+    let mut all = s.chars().map(|c| (c as u32).checked_sub(LETTER).filter(|n| *n < 1 << 15));
+    let none = all.next()??;
+    if none > 14 { return None; }
+    let mut o = Vec::with_capacity(s.len() / 3 * 15 / 8);
+    let (mut left, mut n) = (0u32, 0);
+    for c in all {
+        (left, n) = (left << 15 | c?, n + 15);
+        while n >= 8 { n -= 8; o.push((left >> n) as u8); left &= (1 << n) - 1; }
     }
-    Some(o)
+    // Eight bits and more of nothing have been taken for one that is there.
+    if none >= 8 { (left, n) = (left | (o.pop()? as u32) << n, n + 8); }
+    (none == n && left == 0).then_some(o)
 }
 
 /// The line of `save_sane` that said no last, for `save_why_not`.
@@ -68,7 +82,7 @@ impl World {
         let mut o = Out(vec![], Some(vec![]));
         self.put(&mut o);
         let mut i = In::new(&o.0);
-        let w = World::get(&mut i);
+        let w = World::get(&mut i).map(|mut w| { w.floor.count_things(); w });
         let at = o.0.len() - i.left.len();
         let Some(mut w) = w else { return format!("it reads as far as {} (byte {at} of {})", o.1.iter().flatten().take_while(|m| m.0 <= at).last().map_or("nothing", |m| m.1), o.0.len()) };
         if w.save_sane().is_none() { return format!("whole.rs:{} says no", NO.load(std::sync::atomic::Ordering::Relaxed)); }
@@ -90,12 +104,42 @@ impl World {
     }
     /// The run as it stands, for `resume`. `Game` asks `tuning::save::EXACT` whether it is this that is written. Empty where there is none to go back to: once it is over or the last life
     /// is gone, and in the lab.
-    pub fn save_exact(&self) -> String { if self.checkpoint_now().is_empty() { String::new() } else { World::save_seal(&self.save_pack(), &self.checkpoint_now()) } }
+    pub fn save_exact(&self) -> String { if self.checkpoint_now().is_empty() { String::new() } else { World::seal(&self.save_pack(), &self.save_asleep(), &self.checkpoint_now()) } }
     /// The line, out of a packed world and the start of its floor.
-    pub fn save_seal(packed: &[u8], start: &str) -> String {
+    pub fn save_seal(packed: &[u8], start: &str) -> String { World::seal(packed, "", start) }
+    fn seal(packed: &[u8], asleep: &str, start: &str) -> String {
         let (shape, all) = (format!("{:016x}", shape()), letters(&miniz_oxide::deflate::compress_to_vec(packed, SQUEEZE)));
-        let sum = fnv(shape.bytes().chain(all.bytes()).chain(start.bytes()));
-        format!("gem2 {shape} {sum:016x} {all} {start}")
+        let sum = fnv(shape.bytes().chain(all.bytes()).chain(asleep.bytes()).chain(start.bytes()));
+        if asleep.is_empty() { format!("gem2 {shape} {sum:016x} {all} {start}") } else { format!("gem3 {shape} {sum:016x} {all} {asleep} {start}") }
+    }
+    /// The places that sleep, each by itself. What was once written is written again as it is, for nothing in them moves.
+    fn save_asleep(&self) -> String {
+        self.asleep.0.iter().map(|l| &**l.text.get_or_init(|| {
+            let mut o = Out(Vec::with_capacity(1 << 20), None);
+            l.put(&mut o);
+            format!("{}:{:016x}:{}", l.floor.place.0, shape_asleep(), letters(&miniz_oxide::deflate::compress_to_vec(&o.0, SQUEEZE_ASLEEP)))
+        })).collect::<Vec<_>>().join(",")
+    }
+    /// One of them back, if it is one that this world can have. It is looked at as the world itself is, with somebody standing in it.
+    fn place_reads(&self, text: &str) -> Option<Lifted> {
+        let mut words = text.splitn(3, ':');
+        let (id, of, all) = (PlaceId(words.next()?.parse().ok()?), words.next()?, words.next()?);
+        if of != format!("{:016x}", shape_asleep()) { return None; }
+        let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
+        let mut i = In::new(&packed);
+        let mut l = Lifted::get(&mut i).filter(|_| i.left.is_empty() && !i.other)?;
+        l.floor.count_things();
+        if PlaceId::of(l.depth, self.cycle) != id || id == self.floor.place || self.asleep.places().any(|p| p == id) { return None; }
+        let mut w = self.clone();
+        w.place_lays(l);
+        (w.fate, w.phase) = (Default::default(), Phase::Play);
+        let (x, y) = w.floor.start;
+        if !(x >= 0. && y >= 0. && x < w.floor.w as f32 && y < w.floor.h as f32) { return None; }
+        (w.player.x, w.player.y, w.player.px, w.player.py, w.player.room) = (x, y, x, y, -2);
+        w.save_sane()?;
+        w.save_again()?;
+        w.audit().ok()?;
+        Some(w.place_lifts())
     }
     /// Every bit of the world that matters, unsqueezed. Also of the lab's.
     pub fn save_pack(&self) -> Vec<u8> { let mut o = Out(Vec::with_capacity(1 << 20), None); self.put(&mut o); o.0 }
@@ -108,9 +152,15 @@ impl World {
         Some(format!("{} ... {} (byte {at} of {} and {})", marks.iter().rfind(|m| m.starts_with("World")).unwrap_or(&""), marks.last().unwrap_or(&""), a.0.len(), b.0.len()))
     }
     pub(crate) fn save_read(text: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> {
-        let mut words = text.trim_end().splitn(5, ' ').skip(1);
-        let (of, sum, all, start) = (words.next()?, words.next()?, words.next()?, words.next()?);
-        if sum != format!("{:016x}", fnv(of.bytes().chain(all.bytes()).chain(start.bytes()))) { return None; }
+        let sleeps = text.starts_with("gem3 ");
+        let mut words = text.trim_end().splitn(5 + sleeps as usize, ' ').skip(1);
+        let (of, sum, all, asleep, start) = (words.next()?, words.next()?, words.next()?, if sleeps { words.next()? } else { "" }, words.next()?);
+        if sum != format!("{:016x}", fnv(of.bytes().chain(all.bytes()).chain(asleep.bytes()).chain(start.bytes()))) { return None; }
+        let mut w = World::save_opens(of, all, start, above)?;
+        if w.ways.stays { for l in asleep.split(',').filter(|l| !l.is_empty()) { if let Some(l) = w.place_reads(l) { w.asleep.0.push(l.into()); } } }
+        Some(w)
+    }
+    fn save_opens(of: &str, all: &str, start: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> {
         if of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
         let (w, other) = World::save_unpack(&packed);
@@ -123,7 +173,7 @@ impl World {
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
     pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) {
         let mut i = In::new(packed);
-        let w = World::get(&mut i);
+        let w = World::get(&mut i).map(|mut w| { w.floor.count_things(); w });
         let (done, other) = (i.left.is_empty(), i.other);
         (w.filter(|_| done && !other).and_then(|mut w| { w.save_sane()?; w.save_again()?; w.audit().ok()?; Some(w) }), other)
     }
@@ -150,7 +200,7 @@ impl World {
         yes(f.room_at.iter().all(|r| (-2..rooms as i32).contains(&(*r as i32))) && f.door_at.iter().all(|d| (-1..f.doors.len() as i32).contains(&(*d as i32))))?;
         yes(f.rooms.iter().enumerate().all(|(i, r)| r.id == i && r.w > 0 && r.h > 0 && r.w <= w && r.h <= h && tile(r.x, r.y) && tile(r.x + r.w - 1, r.y + r.h - 1) && tile(r.cx, r.cy) | (r.cx.abs() < 1000 && r.cy.abs() < 1000) && r.links.iter().all(|l| *l < rooms)))?;
         yes(f.doors.iter().all(|d| d.room < rooms && d.other < rooms && (1..=512).contains(&d.wide) && d.tiles().into_iter().all(|(x, y)| x > 0 && y > 0 && x < w - 1 && y < h - 1)))?;
-        yes(f.things.iter().enumerate().all(|(i, t)| t.id == i && on(t.x, t.y) && room(t.room as i32)))?;
+        yes(f.things.iter().all(|t| on(t.x, t.y) && room(t.room as i32)))?;
         yes(f.spawns.iter().all(|s| on(s.x, s.y) && s.room < rooms) && f.opened.iter().all(|i| *i < n))?;
         yes(on(f.start.0, f.start.1) && on(f.exit.0, f.exit.1) && f.exit_room < rooms)?;
         yes(f.made.iter().all(|m| m.room < rooms && m.smith.is_none_or(|t| t < things) && m.lies.iter().all(|l| on(l.x, l.y) && l.from.is_none_or(|t| t < things))))?;
@@ -164,9 +214,9 @@ impl World {
         yes({ let mut q = Player { items: p.items.clone(), gaps: p.gaps, slots: p.slots, ..Default::default() }; q.tidy_gaps(); q.gaps == p.gaps && q.places() <= q.slots })?;
         yes(self.mobs.iter().map(|m| (m.z, m.pz, m.vz)).chain([(p.z, p.pz, p.vz)]).all(|z| z.0.abs().max(z.1.abs()).max(z.2.abs()) < HIGH) && [0, n].contains(&f.treads.len()) && s.drips.sane(n))?;
         yes(f.decks.iter().all(|d| (d.tile as usize) < n && d.raft as usize <= f.rafts.len()) && [0, n].contains(&f.deck_at.len()) && f.deck_at.iter().all(|d| *d as usize <= f.decks.len()) && (f.decks.is_empty() || f.deck_at.len() == n))?;
-        yes(self.stars.sane(on) && f.heaps.sane(n) && self.gathered.sane(on))?;
+        yes(self.stars.sane(on) && f.heaps.sane(n) && f.crumbs.sane(n) && self.gathered.sane(on))?;
         yes(self.flies.sane(on) && f.walls.sane(w, h) && self.haven.leak.is_none_or(|l| on(l.0, l.1)))?;
-        yes(self.snow.sane(w * CELLS, h * CELLS) && self.litter.sane(w * CELLS, h * CELLS) && self.leaves.sane(things) && self.slab.thing.is_none_or(|t| t < things) && (-1..rooms as i32).contains(&self.haven.room) && p.gear.irons.sane(things))?;
+        yes(self.snow.sane(w * CELLS, h * CELLS, things) && self.litter.sane(w * CELLS, h * CELLS) && self.leaves.sane(things) && self.slab.thing.is_none_or(|t| t < things) && (-1..rooms as i32).contains(&self.haven.room) && p.gear.irons.sane(things))?;
         yes({ let l = &self.landing; !l.on || l.room < rooms && l.above < f.doors.len() && l.below < f.doors.len() && l.sane(on) })?;
         yes([p.owed, p.gems, p.keys, p.kits, self.toll, self.stats.taken, self.stats.spent].iter().all(|n| n.abs() < 1_000_000))?;
         let items = crate::data::Item::ALL.len();
@@ -185,8 +235,9 @@ impl World {
         yes(self.mobs.iter().map(|m| m.body.ill).chain([p.ill]).all(|n| (0. ..=crate::tuning::poison::MOST).contains(&n)) && (0. ..=crate::tuning::poison::HEART).contains(&p.mends))?;
         yes([0, rooms].contains(&self.life.climes.len()) && self.life.cries.iter().all(|c| near(c.x, c.y) && c.about.is_none_or(|a| near(a.0, a.1))))?;
         yes(self.mobs.iter().enumerate().all(|(i, m)| self.mobs[..i].iter().all(|o| o.id != m.id)))?;
-        let below = self.fallen.iter().filter_map(|f| if let crate::ground::What::Piece(l) = &f.what { Some(&**l) } else { None });
-        yes(self.fallen.len() < 1000 && self.lost.len() < 1000 && self.lost.iter().chain(below).all(|l| l.id < s.next_id && on(l.at.0, l.at.1) && l.parts.len() == gem_matter::plan(l.figure).parts && l.body.skin.len() == gem_matter::plan(l.figure).slots.len() && l.shard.as_ref().is_none_or(|s| s.sane(l))))?;
+        // What waits on a floor below lies where it fell, and that floor may be wider than this.
+        let below = self.fallen.iter().filter_map(|f| if let crate::ground::What::Piece(l) = &f.what { Some((&**l, (0. ..512.).contains(&l.at.0) && (0. ..512.).contains(&l.at.1))) } else { None });
+        yes(self.fallen.len() < 1000 && self.lost.len() < 1000 && self.lost.iter().map(|l| (l, on(l.at.0, l.at.1))).chain(below).all(|(l, on)| l.id < s.next_id && on && l.parts.len() == gem_matter::plan(l.figure).parts && l.body.skin.len() == gem_matter::plan(l.figure).slots.len() && l.shard.as_ref().is_none_or(|s| s.sane(l))))?;
         yes(self.fires.iter().all(|f| tile(f.x, f.y)) && s.noises.iter().all(|n| on(n.x, n.y)) && s.glows.iter().all(|g| on(g.0, g.1)))?;
         yes(self.props.iter().all(|q| q.body.skin.len() == crate::props::stance(&f.things[q.thing]).map_or(0, |s| gem_matter::plan(s.0).slots.len())) && self.props.iter().enumerate().all(|(i, q)| self.props[..i].iter().all(|o| o.thing != q.thing)))?;
         let b = &self.building;
@@ -194,7 +245,7 @@ impl World {
         yes(b.weak.iter().all(|k| k.x > 0 && k.y > 0 && k.x < w - 1 && k.y < h - 1 && room(k.room as i32)) && b.falls.iter().all(|k| on(k.x, k.y) && if matches!(k.load, Load::Bay(_)) { k.thing == usize::MAX } else { k.thing < things }) && b.leaves.iter().all(|l| !l.body.skin.is_empty()))?;
         yes(b.sane() && b.rests.iter().map(|r| r.load).chain(b.falls.iter().map(|k| k.load)).all(|l| match l { Load::Roof => true, Load::Hangs(t) => t < things, Load::Boards(t) | Load::Bay(t) => t < n }) && b.rests.iter().all(|r| match r.on { On::Thing(t) => t < things, On::Wall(t, _) => t < n }))?;
         // A span has its own number where a roof has its room.
-        yes(b.frames.iter().all(|k| room(k.room as i32)) && b.frames.iter().chain(&b.spans).all(|k| k.sane(n, things)) && b.fallen.iter().chain(&b.held).all(|t| *t < n))?;
+        yes(b.frames.iter().all(|k| room(k.room as i32)) && b.frames.iter().chain(&b.spans).all(|k| k.sane(n, things)) && b.beams.iter().all(|k| k.sane(n, rooms)) && b.fallen.iter().chain(&b.held).all(|t| *t < n))?;
         let (cell, hid) = (|c: &(i32, i32)| c.0 > 0 && c.1 > 0 && c.0 < w - 1 && c.1 < h - 1, &self.secrets);
         yes(hid.hollows.iter().all(|h| cell(&h.seam) && h.out.0.abs() + h.out.1.abs() == 1 && h.room < rooms && !h.cells.is_empty() && h.cells.iter().all(cell)))?;
         yes(hid.stowed.iter().all(|s| s.thing < things) && hid.seams.iter().all(|s| s.thing < things) && hid.frozen.iter().all(|z| on(z.at.0, z.at.1) && z.room < rooms))?;
@@ -204,7 +255,7 @@ impl World {
         yes((self.traces.w, self.traces.h) == (w * CELLS, h * CELLS))?;
         yes(self.streams.sane(w, h) && f.springs.iter().all(|s| s.x > 0 && s.y > 0 && s.x < w - 1 && s.y < h - 1 && (1..=16).contains(&s.wide)))?;
         let doors = f.doors.len();
-        yes(self.hoard.iter().all(|c| c.thing < things && f.things[c.thing].kind == crate::map::ThingKind::Coffer) && s.sprung.iter().all(|t| *t < things) && self.fate.sane(doors))?;
+        yes(self.hoard.iter().all(|c| c.thing < things && f.things[c.thing].kind == crate::map::ThingKind::Coffer) && s.sprung.iter().all(|t| *t < things) && s.darts.iter().all(|d| d.sane(f.w as f32, f.h as f32)) && self.fate.sane(doors))?;
         yes(self.wonder.as_ref().is_none_or(|m| m.room < rooms && on(m.at.0, m.at.1) && m.lights.iter().all(|l| on(l.0, l.1))))?;
         yes(self.codex.sane() && s.rounds.len() <= crate::folk::PEOPLE.len() && s.rounds.iter().all(|r| r.0.0 < n || r.0.0 == usize::MAX))?;
         yes(self.odds.here.as_ref().is_none_or(|h| on(h.at.0, h.at.1) && h.rooms.iter().all(|r| *r < rooms)))?;
@@ -223,7 +274,7 @@ impl World {
         self.floor.place = crate::places::PlaceId::of(self.depth, self.cycle);
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
-        crate::past::takes_over(self, [0; 12]);
+        crate::past::takes_over(self, [0; 13]);
         self.smoke.lie_again(self.floor.tiles.len(), self.floor.w as usize)?;
         self.stars.again();
         let (f, s) = (&self.floor, &mut self.sim);
@@ -240,5 +291,23 @@ impl World {
         for g in self.grains.iter().filter(|g| g.mind == Mind::Lie) { heaps[self.heap_at(g.x, g.y)] += 1; }
         self.sim.heaps = heaps;
         Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn letters_are_the_bytes_they_were_made_of() {
+        for n in 0..70usize {
+            for fill in [0u8, 255, 0x5a] {
+                let b: Vec<u8> = (0..n).map(|k| fill ^ (k as u8).wrapping_mul(if fill == 0x5a { 37 } else { 0 })).collect();
+                let t = letters(&b);
+                assert_eq!(bytes(&t).as_deref(), Some(&b[..]), "{n} bytes");
+                assert_eq!(t.chars().count(), 1 + (n * 8).div_ceil(15));
+                assert!(t.chars().all(|c| c.len_utf16() == 1 && !c.is_whitespace()));
+            }
+        }
+        for bad in ["", "A", "\u{3407}", "\u{340f}\u{3400}", "\u{3400}\u{3400}", "\u{3407}\u{3401}"] { assert_eq!(bytes(bad), None, "{bad:?}"); }
     }
 }
