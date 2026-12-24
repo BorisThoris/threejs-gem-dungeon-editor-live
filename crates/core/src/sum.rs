@@ -34,23 +34,39 @@ impl Piece {
 pub fn rounds(all: &mut [Piece], n: usize, quiet: i32) -> i32 { rounds_with(all, &[], n, quiet) }
 /// The same for pieces with more beside them than one on every side: those are in a list of their own.
 pub fn rounds_with(all: &mut [Piece], beside: &[(u32, i32)], n: usize, quiet: i32) -> i32 {
+    // All that stays the same from round to round is worked out once: what a piece weighs, how stiffly it is held, by what.
+    struct Held { k: usize, weighs: i64, stiff: i64, from: usize, upto: usize }
+    let mut by: Vec<(u32, i32)> = Vec::with_capacity(beside.len());
+    let mut bends: Vec<i32> = all.iter().map(|p| p.bends).collect();
+    let mut held = Vec::with_capacity(all.len());
+    for (k, p) in all.iter().enumerate() {
+        let from = by.len();
+        by.extend(p.near.iter().chain(&beside[p.more.0 as usize..p.more.1 as usize]).filter(|n| n.0 != NONE));
+        let stiff = p.firm as i64 + by[from..].iter().map(|n| n.1 as i64).sum::<i64>();
+        // One that nothing pulls at and that is where it goes by itself stays there.
+        if stiff > 0 || p.adrift != p.bends { held.push(Held { k, weighs: p.weighs as i64 * JOINT as i64, stiff, from, upto: by.len() }); }
+    }
+    if n > 0 { for p in all.iter_mut() { p.went = 0; } }
     let mut most = 0;
     for _ in 0..n {
         most = 0;
-        for k in 0..all.len() {
-            let p = all[k];
-            let (mut pulls, mut stiff) = (p.weighs as i64 * JOINT as i64, p.firm as i64);
-            for &(o, j) in p.near.iter().chain(&beside[p.more.0 as usize..p.more.1 as usize]) { if o != NONE { (pulls, stiff) = (pulls + j as i64 * all[o as usize].bends as i64, stiff + j as i64); } }
-            let to = if stiff > 0 { (pulls / stiff).clamp(-MOST, MOST) as i32 } else { p.adrift };
-            let by = to - p.bends;
+        for h in &held {
+            let was = bends[h.k];
+            let to = if h.stiff > 0 {
+                let pulls = by[h.from..h.upto].iter().fold(h.weighs, |a, &(o, j)| a + j as i64 * bends[o as usize] as i64);
+                (pulls / h.stiff).clamp(-MOST, MOST) as i32
+            } else { all[h.k].adrift };
+            let by = to - was;
             // Half as far again as the mark, for it is on its way there with all the others. One off is there, or it would go to and
             // fro for ever.
             let by = if by.abs() <= 1 { 0 } else { by + by / 2 };
-            (all[k].bends, all[k].went) = ((p.bends as i64 + by as i64).clamp(-MOST, MOST) as i32, by);
+            bends[h.k] = (was as i64 + by as i64).clamp(-MOST, MOST) as i32;
+            all[h.k].went = by;
             most = most.max(by.saturating_abs());
         }
         if most < quiet { break; }
     }
+    for (p, b) in all.iter_mut().zip(bends) { p.bends = b; }
     most
 }
 
