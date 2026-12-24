@@ -17,7 +17,7 @@ use wgpu::*;
 pub enum Kind { Flame, Spark, Crumb, Smoke }
 /// One grain coming into being.
 #[derive(Clone, Copy, Debug)]
-pub struct Birth { pub at: V3, pub v: V3, pub rgb: [u8; 3], pub kind: Kind, /// 0..1; flame is smoke below 0.3.
+pub struct Birth { pub at: V3, pub v: V3, pub rgb: [u8; 3], pub kind: Kind, /// 0..1; flame is smoke below 0.3, and of smoke it is how much it still hangs together.
     pub heat: f32, pub life: f32 }
 
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -130,9 +130,11 @@ impl Swarm {
         let slot = self.next;
         self.next = (self.next + 1) % n;
         let rel = [b.at[0] - self.origin[0], b.at[1] - self.origin[1], b.at[2] - self.origin[2]];
+        // A spark that has burnt out is ash; a flake that never burnt is its own colour.
+        let rgb = if b.kind == Kind::Spark && b.heat > 0.1 { [77, 69, 69] } else { b.rgb };
         let life = (b.life / 0.15).round().clamp(1., 63.) as u8;
         self.longest = self.longest.max(life as f32 * 0.15);
-        self.new.push(Seed { a: [rel[0], rel[1], rel[2], 0.], b: [b.v[0], b.v[1], b.v[2], b.heat], c: [b.rgb[0], b.rgb[1], b.rgb[2], life << 2 | b.kind as u8], slot });
+        self.new.push(Seed { a: [rel[0], rel[1], rel[2], 0.], b: [b.v[0], b.v[1], b.v[2], b.heat], c: [rgb[0], rgb[1], rgb[2], life << 2 | b.kind as u8], slot });
     }
     /// Once a frame, before drawing: where the origin is, and the time.
     pub fn frame(&mut self, gpu: &Gpu, eye: V3, dt: f32, clock: f32, shot: ([f32; 4], [f32; 4])) {

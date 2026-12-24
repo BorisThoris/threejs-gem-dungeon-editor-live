@@ -34,6 +34,7 @@ fn there_is_some_and_nothing_is_ever_behind_it() {
             let i = f.idx(*x, *y);
             assert_eq!(f.rooms[f.room_at[i] as usize].kind, RoomKind::Normal);
             assert!(f.door_at[i] < 0 && f.flags[i] & SOLID == 0 && (f.start.0 - x).hypot(f.start.1 - y) > 4.);
+            assert!(w.pools.cells.iter().all(|c| { let p = w.pools.spot(c.at); f.idx(p.0, p.1) != i }), "seed {} floor {depth}: it would go under what lies there, with nobody by", w.seed);
         }
         // With all of it gone, everywhere else is as near as it was.
         let was = f.reachable(false);
@@ -68,6 +69,7 @@ fn whoever_stands_on_it_is_warned_and_then_falls_hurt_and_alive() {
     assert_eq!(w.depth, 2);
     assert!(cracked > 0.15 && going > cracked + 0.4 && at > going + 0.5, "cracks {cracked:.2}, goes {going:.2}, falls {at:.2}");
     assert_eq!((w.player.lives, w.player.gems, w.player.owed, w.phase), (2, 2, w.toll - w.floor.toll, Phase::Descend));
+    assert!(w.player.wounds.of(gem_core::wounds::Ail::Leg) > 0., "and on their feet");
     assert!(w.player.owed > 0, "the door above was not paid");
     let (p, f) = (&w.player, &w.floor);
     assert!(f.flags[f.idx(p.x, p.y)] & SOLID == 0 && f.reachable(false)[f.idx(p.x, p.y)]);

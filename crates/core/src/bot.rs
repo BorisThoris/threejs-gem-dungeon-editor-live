@@ -69,6 +69,8 @@ impl Bot {
             let near = thin.into_iter().map(|t| (self.route(w, t.1, t.2), t)).filter(|t| t.0 != FAR).min_by_key(|t| t.0);
             if let Some((_, (id, x, y, open))) = near { return Some(Goal { what: What::Thing(id), x, y, near: if open { 1.2 } else { 0.25 } }); }
         }
+        // One fire's worth of coal, before the door below is opened: a life, or an edge.
+        if let Some(t) = w.hearth_wanted().map(|i| &w.floor.things[i]) { return Some(Goal { what: What::Thing(t.id), x: t.x, y: t.y, near: 1.3 }); }
         let kept = w.mobs.iter().find(|m| m.kind == MobKind::Keeper);
         let bombs = p.items.iter().filter(|i| **i == Item::Bomb).count();
         let ready = p.gems >= w.toll && (kept.is_none() || bombs > 0 || kept.is_some_and(|m| m.mode == Mode::Kneel));
@@ -96,7 +98,7 @@ impl Bot {
             if best.is_none_or(|b| d < b.0) { best = Some((d, Goal { what: What::Thing(t.id), x: t.x, y: t.y, near })); }
         }
         // Iron off the dead is worth a few steps, not a journey.
-        if p.gear.armour() < 0.5 { for l in w.lost.iter().filter(|l| l.suit.is_some() && l.rests) {
+        if p.gear.armour() < 0.5 { for l in w.lost.iter().filter(|l| l.suit.is_some() && l.rests && l.body.worn > 0) {
             // For another's cut its own have to come off, and would be the next to lie there.
             if p.gear.plates.as_ref().is_some_and(|m| m.0 != l.figure && l.body.worn as f32 <= l.body.clad as f32 * (p.gear.armour() + 0.25)) { continue; }
             let d = self.route(w, l.at.0, l.at.1);
@@ -241,7 +243,7 @@ impl Bot {
 
     fn straight(&self, w: &World, b: (f32, f32)) -> bool {
         // Over an edge is no short cut.
-        if w.floor.tall { return crate::mobs::open_line(&w.floor, (w.player.x, w.player.y), b, PLAYER_R, &self.walk); }
+        if w.floor.tall { return crate::mobs::open_line(&w.floor, (w.player.x, w.player.y, w.player.z), b, PLAYER_R, &self.walk); }
         (1..=5).all(|k| { let u = k as f32 / 5.; let (x, y) = (w.player.x + (b.0 - w.player.x) * u, w.player.y + (b.1 - w.player.y) * u); !nav::bumps(&w.floor, x, y, PLAYER_R, &self.walk) })
     }
 

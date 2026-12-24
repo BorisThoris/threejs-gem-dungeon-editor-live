@@ -111,12 +111,12 @@ fn what_is_done_at_the_coals_plays_back() {
         let Some(at) = w.floor.things.iter().filter(|t| t.kind == ThingKind::Brazier).min_by_key(|t| near(t)).map(|t| (t.x, t.y)) else { continue };
         let (mut to, solid) = (Field::new(&w.floor), w.floor.flags.iter().map(|f| f & SOLID != 0).collect::<Vec<_>>());
         to.flood(at.0, at.1, &solid, u16::MAX - 1);
-        let mut left = vec![Between::Snuff, Between::Bind(Stuff::Stone), Between::Mend];
+        let mut left = vec![Between::Snuff, Between::Bind(Stuff::Stone), Between::Glow, Between::Mend];
         for n in 0..60 * 40 {
             if w.bench().is_some_and(|b| b.coals) && let Some(b) = left.pop() {
-                let was = (w.player.ether, w.player.gear.bound.clone(), w.floor.things.iter().filter(|t| t.on).count());
+                let was = (w.player.ether, w.player.gear.bound.clone(), format!("{:?}", w.player.gear.irons), w.floor.things.iter().filter(|t| t.on).count());
                 b.on(&mut w);
-                assert!(was != (w.player.ether, w.player.gear.bound.clone(), w.floor.things.iter().filter(|t| t.on).count()), "seed {seed}: {b:?} did nothing");
+                assert!(was != (w.player.ether, w.player.gear.bound.clone(), format!("{:?}", w.player.gear.irons), w.floor.things.iter().filter(|t| t.on).count()), "seed {seed}: {b:?} did nothing");
                 r.between(b, &w);
             }
             let p = &w.player;
@@ -222,9 +222,10 @@ fn every_part_of_the_world_is_counted() {
     let base = || { let mut w = World::new(4242, Delver::ALL[0]); for _ in 0..30 { w.step(&Input::default()); } w };
     let seen = |w: &World| Recorder::new(RUN, w).unwrap().tape().clone();
     let was = seen(&base());
-    let changes: [(&str, fn(&mut World)); 9] = [
+    let changes: [(&str, fn(&mut World)); 11] = [
+        ("air", |w| { let (x, y) = (w.player.x, w.player.y); w.air_add(gem_matter::Stuff::Venom, x, y, 0.3); }),
         ("run", |w| w.alarm += 0.01), ("player", |w| w.player.gems += 1), ("creatures", |w| w.mobs[0].x += 1e-4), ("floor", |w| { let i = w.floor.tiles.iter().position(|t| *t == Tile::Floor).unwrap(); w.floor.tiles[i] = Tile::Water; }), ("doors", |w| w.floor.doors[0].hits += 1), ("things", |w| w.floor.things[3].gone ^= true),
-        ("fires", |w| w.fires.push(Default::default())), ("walls", |w| w.building.marked.push(Default::default())), ("trials", |w| w.memory = Some(Memory { room: 1, show: 0, playing: true, expect: 0, order: vec![1], t: 0. })),
+        ("hems", |w| w.hems.seeps.push((1, gem_matter::Stuff::Water, 1.))), ("fires", |w| w.fires.push(Default::default())), ("walls", |w| w.building.marked.push(Default::default())), ("trials", |w| w.memory = Some(Memory { room: 1, show: 0, playing: true, expect: 0, order: vec![1], t: 0. })),
     ];
     for (name, change) in changes {
         let mut w = base();

@@ -95,7 +95,7 @@ fn a_wall_is_as_hard_as_a_blade() {
 fn a_blunt_blade_is_slower_through_armour_and_still_gets_there() {
     let blows = |dull: f32, clad: bool, arm: Weapon| {
         let mut w = meet(clad, 1.2);
-        (w.player.weapon, w.player.gear.dull) = (arm, [dull; 5]);
+        (w.player.weapon, w.player.gear.dull) = (arm, [dull; 6]);
         (1..40).find(|_| { blow(&mut w); w.mobs[0].mode == Mode::Dead }).expect("it can always be done")
     };
     for arm in [Weapon::Sword, Weapon::Spear, Weapon::Axe] {
@@ -107,7 +107,7 @@ fn a_blunt_blade_is_slower_through_armour_and_still_gets_there() {
         assert_eq!(blows(0., false, arm), blows(1., false, arm), "bone does not ask how sharp it is");
     }
     // The first blow shows it best: how much iron it takes off.
-    let bite = |dull: f32| { let mut w = meet(true, 1.2); (w.mobs[0].max_hp, w.mobs[0].hp) = (40, 40); w.player.gear.dull = [dull; 5]; blow(&mut w); 1. - w.mobs[0].armour() };
+    let bite = |dull: f32| { let mut w = meet(true, 1.2); (w.mobs[0].max_hp, w.mobs[0].hp) = (40, 40); w.player.gear.dull = [dull; 6]; blow(&mut w); 1. - w.mobs[0].armour() };
     assert!(bite(1.) < bite(0.) * 0.85, "{} against {}", bite(1.), bite(0.));
 }
 
@@ -191,7 +191,7 @@ fn plates_are_heard() {
     let wakes = |on: bool| (3..14).filter(|d| {
         let mut w = World::lab(5);
         if on { w.player.gear = dressed().player.gear.clone(); }
-        w.floor.things.clear();
+        (w.floor.things, w.floor.made) = Default::default();
         w.mobs.clear();
         w.player.lamp_up = false;
         (w.player.x, w.player.y) = (2.6, 10.5);
@@ -268,7 +268,7 @@ fn a_blow_from_the_left_finds_the_lantern() {
 fn a_checkpoint_keeps_what_is_worn_and_an_old_one_has_none() {
     let mut w = World::new(11, Delver::ALL[0]);
     w.player.gear = dressed().player.gear.clone();
-    w.player.gear.dull = [0.31, 0., 1., 0., 0.];
+    w.player.gear.dull = [0.31, 0., 1., 0., 0., 0.];
     w.player.gear.cracked = true;
     w.player.gems = 99;
     // The next floor's checkpoint is written with all of it on.
@@ -284,7 +284,7 @@ fn a_checkpoint_keeps_what_is_worn_and_an_old_one_has_none() {
     assert_eq!(back.checkpoint(), text);
     let old: String = text.split(' ').filter(|p| !["dull=", "plates=", "cracked="].iter().any(|k| p.starts_with(k))).collect::<Vec<_>>().join(" ");
     let old = World::resume(&old).expect("a save from before there was any of this");
-    assert_eq!((old.player.gear.dull, old.player.gear.armour(), old.player.gear.cracked), ([0.; 5], 0., false));
+    assert_eq!((old.player.gear.dull, old.player.gear.armour(), old.player.gear.cracked), ([0.; 6], 0., false));
     // And one that somebody has been at.
     for (from, to) in [("cracked=1", "cracked=x"), ("plates=Ironhand:", "plates=Nobody:"), ("dull=0.31", "dull=NaN")] { assert!(text.contains(from)); World::resume(&text.replace(from, to)).unwrap().audit().unwrap(); }
 }
@@ -313,7 +313,7 @@ fn it_says_whether_anothers_plates_patch_or_replace() {
         let mut w = World::lab(5);
         w.mobs.clear();
         w.lab_gear(0., true, false);
-        w.player.gear.plates.as_mut().unwrap().1.worn /= 2;
+        w.player.gear.plates.as_mut().unwrap().1.plated /= 2;
         if !w.lab_suit(f, 1., w.player.x, w.player.y - 0.7) { continue; }
         for _ in 0..90 { w.step(&Input { aim: Some(UP), ..Default::default() }); }
         let mine = w.player.gear.plates.as_ref().unwrap().0 == f;

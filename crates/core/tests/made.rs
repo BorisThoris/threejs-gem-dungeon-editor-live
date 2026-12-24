@@ -44,14 +44,19 @@ fn the_way_on_is_always_open_and_the_door_is_fair() {
         let at = format!("seed {} depth {} {:?}", f.seed, f.depth, f.made.iter().map(|m| (m.what, m.room)).collect::<Vec<_>>());
         // The one it was meant for wears it, whoever else does.
         for m in &f.made { if let Some(i) = m.smith { assert!(w.mobs[i].kind == MobKind::Bonehand && w.mobs[i].clad && f.room_of(w.mobs[i].x, w.mobs[i].y) == m.room as i32, "{at}"); } }
-        assert!(w.pools.cells.len() < 400, "{} cells; {at}", w.pools.cells.len());
+        let own = w.pools.cells.iter().filter(|c| c.stuff != Stuff::Earth && { let (x, y) = w.pools.spot(c.at); usize::try_from(f.room_of(x, y)).is_ok_and(|r| f.made_of(r).is_some()) }).count();
+        assert!(own < 400, "{own} cells; {at}");
         let mut bad = vec![false; f.tiles.len()];
         for c in &w.pools.cells {
             let (x, y) = w.pools.spot(c.at);
             let r = f.room_of(x, y);
+            // What came through a torn wall lies in any room, and on no doorstep either.
+            if c.stuff == Stuff::Earth { for d in &f.doors { let (a, b) = d.center(); assert!((a - x).hypot(b - y) > 1., "earth on the doorstep; {at}"); } continue; }
             // Blood that tells of something is not theirs, nor is old ice.
             if w.secrets.frozen.iter().any(|z| z.room as i32 == r) && c.stuff == Stuff::Ice { continue; }
             if w.secrets.scenes.iter().any(|s| s.room as i32 == r) && f.made_of(r as usize).is_none() { continue; }
+            // Where two kinds of place meet something comes up out of the ground by itself, and never in one of these rooms.
+            if (r < 0 || f.made_of(r as usize).is_none()) && w.hems.seeps.iter().any(|s| ((s.0 as i32 % f.w) as f32 + 0.5 - x).hypot((s.0 as i32 / f.w) as f32 + 0.5 - y) < 1.5) { continue; }
             assert!(r >= 0 && f.made_of(r as usize).is_some(), "it ran out of the room; {at}");
             let i = f.idx(x, y);
             for d in &f.doors { let (a, b) = d.center(); assert!((a - x).hypot(b - y) > 1.5, "{:?} on the doorstep; {at}", c.stuff); }
@@ -80,9 +85,12 @@ fn the_way_on_is_always_open_and_the_door_is_fair() {
 fn staying_in_one_does_not_fill_it() {
     for what in Made::ALL {
         let (mut w, _) = room(what);
-        let had = w.pools.cells.len();
+        // What lies in the other rooms of that floor is not its doing.
+        let r = w.floor.made.iter().find(|m| m.what == what).unwrap().room as i32;
+        let own = |w: &World| w.pools.cells.iter().filter(|c| { let (x, y) = w.pools.spot(c.at); w.floor.room_of(x, y) == r }).count();
+        let had = own(&w);
         for _ in 0..60 { w.player.lives = 9; wait(&mut w, 1.); }
-        assert!(w.pools.cells.len() <= had + had / 2 + 40 && w.pools.cells.len() < 400, "{what:?}: {had} cells, then {}", w.pools.cells.len());
+        assert!(own(&w) <= had + had / 2 + 40 && own(&w) < 400, "{what:?}: {had} cells, then {}", own(&w));
         assert!(w.fires.is_empty(), "{what:?} set itself alight");
     }
 }
@@ -92,10 +100,13 @@ fn nothing_dries_before_it_is_seen() {
     let f = floors().find(|f| f.made.iter().any(|m| m.what == Made::Kitchen)).unwrap();
     let mut w = opened(&f);
     w.mobs.clear();
-    let had = deep(&w, Stuff::Blood);
+    // In the kitchen: what was spilt in other rooms has its own to tell.
+    let r = f.made.iter().find(|m| m.what == Made::Kitchen).unwrap().room as i32;
+    let blood = |w: &World| w.pools.cells.iter().filter(|c| { let (x, y) = w.pools.spot(c.at); c.stuff == Stuff::Blood && w.floor.room_of(x, y) == r }).map(|c| c.deep).sum::<f32>();
+    let had = blood(&w);
     assert!(had > 5.);
     for _ in 0..90 { w.player.lives = 9; wait(&mut w, 1.); }
-    assert_eq!(deep(&w, Stuff::Blood), had);
+    assert_eq!(blood(&w), had);
 }
 
 // What follows is done as a player would do it: with a blade, a shot and a shove.

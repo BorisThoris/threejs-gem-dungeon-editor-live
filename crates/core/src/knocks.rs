@@ -17,6 +17,7 @@ pub struct Knocks {
     /// Since when there have been more gems, or fewer, than it told; and until when it does not count merely because it stands still.
     news: Option<f32>, rests: f32,
 }
+crate::pack::pack!(Knocks { told, of, done, next, news, rests });
 
 /// Seconds from the `n`th knock to the one after it.
 fn gap(n: i32) -> f32 { if n % 5 == 0 { FIVES } else { APART } }
@@ -144,7 +145,9 @@ mod tests {
                 b.step(&j);
                 let n = a.events.iter().filter(|e| e.kind == Ev::Knock).count();
                 heard += n;
-                assert_eq!(a.events.len(), b.events.len() + n, "{seed} at {step}");
+                // What only flies goes with the knock: filings off whatever it struck.
+                let said = |w: &World| w.events.iter().filter(|e| e.kind != Ev::Off).count();
+                assert_eq!(said(&a), said(&b) + n, "{seed} at {step}");
                 if step % 60 == 0 { assert_eq!(crate::tape::sums(&a), crate::tape::sums(&b), "{seed} at {step}"); }
                 a.events.clear();
                 b.events.clear();

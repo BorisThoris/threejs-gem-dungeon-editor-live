@@ -4,8 +4,10 @@
 
 use crate::data::Delver;
 use crate::folk::PEOPLE;
+use crate::hooks::HOOKS;
 use crate::state::*;
 use crate::tuning::folk::SORE_MOST;
+use gem_matter::Stuff;
 
 /// How a dive ended, as those above see it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -13,12 +15,21 @@ pub enum Fate { /// Did not come up.
     Lost, /// Came up with the toll paid.
     Out, /// Came back up a stair.
     Back }
+crate::pack::pack_enum!(Fate { Lost, Out, Back });
 impl Fate {
     const ALL: [(Fate, &'static str); 3] = [(Fate::Lost, "lost"), (Fate::Out, "out"), (Fate::Back, "back")];
 }
 /// Who went down last, how far, and what came of it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Last { pub fate: Fate, pub depth: u32, pub who: Delver }
+crate::pack::pack!(Last { fate, depth, who });
+/// One who went down, for whom a hook is kept: see `hooks`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Gone { pub end: Last, /// What ended them, if they were lost.
+    pub by: Option<Stuff> }
+crate::pack::pack!(Gone { end, by });
+/// Words of the text are parted by spaces, and a stuff may have two of them.
+fn key(s: Stuff) -> String { s.row().name.replace(' ', "_") }
 
 /// What one of the people knows of whoever goes down.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -27,17 +38,33 @@ pub struct Regard { /// They have spoken.
     pub told: bool, /// They have had something of each other. This does not wear off.
     pub dealt: bool, /// Dives until it is forgotten that they were hurt.
     pub sore: u8 }
+crate::pack::pack!(Regard { met, told, dealt, sore });
 
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Home { /// In the order of `PEOPLE`; written down by their names.
-    pub folk: [Regard; PEOPLE.len()], pub last: Option<Last> }
+    pub folk: [Regard; PEOPLE.len()], pub last: Option<Last>, /// The oldest first, and no more than there are hooks.
+    pub gone: Vec<Gone> }
+crate::pack::pack!(Home { folk, last, gone });
+
+impl Last {
+    /// In words, how far they got.
+    pub fn floor(&self) -> &'static str { ["the first floor", "the second floor", "the third floor", "the last room"][(self.depth.clamp(1, 4) - 1) as usize] }
+    fn to_text(self) -> String { format!("{}:{}:{}", Fate::ALL.iter().find(|f| f.0 == self.fate).expect("all are there").1, self.depth, self.who as usize) }
+    fn from_text(s: &str) -> Option<Last> {
+        let p: Vec<&str> = s.split(':').collect();
+        let [fate, depth, who] = p[..] else { return None };
+        Some(Last { fate: Fate::ALL.iter().find(|f| f.1 == fate)?.0, depth: depth.parse::<u32>().ok()?.min(crate::tuning::FLOORS + 1), who: Delver::from_index(who.parse().ok()?)? })
+    }
+}
 
 impl Home {
     pub fn to_text(&self) -> String {
         let folk: Vec<String> = PEOPLE.iter().zip(&self.folk).filter(|(_, r)| **r != Regard::default()).map(|(p, r)| format!("{}:{}:{}", p.key, r.met as u8 | (r.told as u8) << 1 | (r.dealt as u8) << 2, r.sore)).collect();
         let mut o = String::from("above1");
         if !folk.is_empty() { o += &format!(" folk={}", folk.join(",")); }
-        if let Some(l) = self.last { o += &format!(" last={}:{}:{}", Fate::ALL.iter().find(|f| f.0 == l.fate).expect("all are there").1, l.depth, l.who as usize); }
+        if let Some(l) = self.last { o += &format!(" last={}", l.to_text()); }
+        let gone: Vec<String> = self.gone.iter().map(|g| format!("{}:{}", g.end.to_text(), g.by.map_or("-".into(), key))).collect();
+        if !gone.is_empty() { o += &format!(" gone={}", gone.join(",")); }
         o
     }
     /// Whatever is missing, or makes no sense, is as it was before anybody came.
@@ -53,11 +80,10 @@ impl Home {
                     let (Some(i), Ok(bits), Ok(sore)) = (PEOPLE.iter().position(|p| p.key == name), bits.parse::<u8>(), sore.parse::<u32>()) else { continue };
                     h.folk[i] = Regard { met: bits & 1 > 0, told: bits & 2 > 0, dealt: bits & 4 > 0, sore: sore.min(SORE_MOST as u32) as u8 };
                 },
-                "last" => {
-                    let p: Vec<&str> = v.split(':').collect();
-                    let [fate, depth, who] = p[..] else { continue };
-                    let who = who.parse().ok().and_then(Delver::from_index);
-                    if let (Some(f), Ok(depth), Some(who)) = (Fate::ALL.iter().find(|f| f.1 == fate), depth.parse::<u32>(), who) { h.last = Some(Last { fate: f.0, depth: depth.min(crate::tuning::FLOORS + 1), who }); }
+                "last" => h.last = Last::from_text(v).or(h.last),
+                "gone" => {
+                    h.gone = v.split(',').filter_map(|g| { let (end, by) = g.rsplit_once(':')?; Some(Gone { end: Last::from_text(end)?, by: Stuff::ALL.iter().copied().find(|s| key(*s) == by) }) }).collect();
+                    h.gone.drain(..h.gone.len().saturating_sub(HOOKS));
                 }
                 _ => {}
             }
@@ -69,11 +95,16 @@ impl Home {
 }
 
 impl World {
-    /// A dive is over. Where there is an above, it is noticed there.
-    pub(crate) fn home_hears(&mut self, fate: Fate) {
+    /// A dive is over, and `by` is what ended it if it ended badly. Where there is an above, it is noticed there.
+    pub(crate) fn home_hears(&mut self, fate: Fate, by: Option<Stuff>) {
         if !self.ways.above { return; }
-        self.home.last = Some(Last { fate, depth: self.depth, who: self.delver });
+        let end = Last { fate, depth: self.depth, who: self.delver };
+        self.home.last = Some(end);
         for r in &mut self.home.folk { r.told = false; }
+        // Whoever came up a stair and went down again is still the same one, with the one hook.
+        if self.ways.dives > 1 { self.home.gone.pop(); }
+        if self.home.gone.len() >= HOOKS { self.home.gone.remove(0); }
+        self.home.gone.push(Gone { end, by });
     }
     pub(crate) fn home_left(&mut self) { self.home.dives(); }
 }

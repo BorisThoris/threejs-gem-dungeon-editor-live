@@ -21,7 +21,7 @@ fn ether(w: &World) -> f32 { w.player.ether + w.loose().1 }
 
 #[test]
 fn there_is_something_to_find_on_most_floors_and_never_too_much() {
-    let (mut hollow, mut inside, mut ore, mut tales, mut gems, mut n) = (0, 0, [0; 3], [0; 5], 0, 0);
+    let (mut hollow, mut inside, mut ore, mut tales, mut gems, mut n) = (0, 0, [0; 5], [0; 6], 0, 0);
     let (mut worth, mut held, mut open) = (0., 0., 0);
     for w in worlds(SEEDS) {
         // What there is without any of it: ether in creatures, and gems in plain sight.
@@ -29,7 +29,8 @@ fn there_is_something_to_find_on_most_floors_and_never_too_much() {
         open += w.floor.free_gems;
         let (s, d) = (&w.secrets, w.depth as usize - 1);
         use tuning::secrets as t;
-        assert!(s.hollows.len() <= t::HOLLOWS[d] && s.stowed.len() <= t::STOWS[d] && s.seams.len() <= t::SEAMS[d]);
+        assert!(s.hollows.len() <= t::HOLLOWS[d] && s.stowed.len() <= t::STOWS[d]);
+        assert!(s.seams.iter().filter(|s| Ore::of(&w.floor.things[s.thing]) != Ore::Glim).count() <= t::SEAMS[d]);
         let g = s.hollows.iter().map(|h| h.holds).chain(s.stowed.iter().map(|s| s.what)).chain(s.frozen.iter().map(|z| z.what)).filter(|w| *w == What::Gem).count();
         assert!(g <= t::GEMS);
         (hollow, inside, gems, n) = (hollow + !s.hollows.is_empty() as usize, inside + !s.stowed.is_empty() as usize, gems + g, n + 1);
@@ -38,7 +39,8 @@ fn there_is_something_to_find_on_most_floors_and_never_too_much() {
     }
     println!("of {n} floors: {hollow} hollow, {inside} with something in something; ore {ore:?} worth {worth}; tales {tales:?}; gems {gems}");
     assert!(hollow * 10 > n * 7 && inside * 10 > n * 8, "{hollow} {inside} of {n}");
-    assert!(ore.iter().all(|k| *k > n / 12), "{ore:?}");
+    // Light stone is not in the ground here.
+    assert!(Ore::ALL.iter().zip(ore).all(|(o, k)| *o == Ore::Light || k > n / 12), "{ore:?}");
     assert!(tales.iter().all(|k| *k > n / 25), "{tales:?}");
     println!("ether in creatures {held}, in walls {worth}; gems in sight {open}, hidden {gems}");
     // A find, not a living.
@@ -51,7 +53,9 @@ fn nothing_the_way_on_needs_is_hidden() {
     for w in worlds(SEEDS) {
         let g = Floor::generate(w.seed, w.depth, Default::default());
         let need = |f: &Floor| f.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Chest | ThingKind::Vein | ThingKind::Stairs | ThingKind::Plinth | ThingKind::Nest)).map(|t| (t.kind, t.x as i32, t.y as i32)).collect::<Vec<_>>();
-        assert_eq!(need(&w.floor), need(&g), "seed {} depth {}", w.seed, w.depth);
+        // But for what stands behind bars, which is over and above it as well.
+        let caged = |t: &(ThingKind, i32, i32)| t.0 == ThingKind::Chest && w.floor.things.iter().any(|b| b.kind == ThingKind::Bars && (b.x - 0.5 - t.1 as f32).abs() + (b.y - 0.5 - t.2 as f32).abs() < 1.1);
+        assert_eq!(need(&w.floor).into_iter().filter(|t| !caged(t)).collect::<Vec<_>>(), need(&g), "seed {} depth {}", w.seed, w.depth);
         assert_eq!((w.floor.toll, w.floor.free_gems), (g.toll, g.free_gems));
         // Whoever could walk somewhere still can, but where a post, a coffer or a wonder stands by itself, and nobody can walk into a hollow.
         let (a, b) = (w.floor.reachable(false), g.reachable(false));
@@ -92,7 +96,7 @@ fn a_hollow_sounds_hollow_and_opens_and_what_was_in_it_can_be_had() {
             let had = w.floor.things.len();
             w.events.clear();
             // The dust, of what the wall is built of, is counted while it falls: where it has rolled to afterwards is chance.
-            let of = if w.floor.built_at(w.floor.idx(c.0, c.1)) == Biome::Timber { Stuff::Wood } else { Stuff::Stone };
+            let of = w.floor.faced(w.floor.idx(c.0, c.1));
             let mut dust = 0;
             for f in 0..48 {
                 w.player.lives = 9;
@@ -142,8 +146,8 @@ fn sound_stone_does_not_sound_hollow() {
 #[test]
 fn what_is_spilt_beside_it_drains_and_is_behind_the_wall() {
     let lies = |w: &World, s: Stuff| w.pools.cells.iter().filter(|c| c.stuff == s).map(|c| c.deep).sum::<f32>();
-    // Before the first hollow on a floor with none of it lying about already.
-    let dry = |s: Stuff| (3..).map(|n| World::lab_secret(n, "hollow")).find(|(w, _)| w.pools.cells.iter().all(|c| c.stuff != s)).unwrap();
+    // Before the first hollow on a floor with none of it lying about already, and one that drinks: how many do is asked below.
+    let dry = |s: Stuff| (4..).map(|n| World::lab_secret(n, "hollow")).find(|(w, _)| w.pools.cells.iter().all(|c| c.stuff != s)).unwrap();
     for s in [Stuff::Water, Stuff::Oil] {
         let (mut w, c) = dry(s);
         let out = w.secrets.hollows[0].out;
@@ -156,8 +160,9 @@ fn what_is_spilt_beside_it_drains_and_is_behind_the_wall() {
         assert!(left < had * 0.35 && took > had * 0.5);
         assert_eq!((w.player.x, w.player.y), (px, py));
     }
-    // The same against a wall with nothing behind it stays.
-    let (mut w, c) = dry(Stuff::Water);
+    // The same against a wall with nothing behind it stays, where the floor is level: down a slope it runs out thin and dries.
+    let level = |w: &World, c: (f32, f32)| { let g = w.floor.ground_at(c.0, c.1); (-3..=3).all(|y| (-3..=3).all(|x| { let (x, y) = (c.0 + x as f32, c.1 + y as f32); !w.floor.tile(x, y).open() || w.floor.ground_at(x, y) == g })) };
+    let (mut w, c) = (4..).map(|n| World::lab_secret(n, "hollow")).find(|(w, c)| { let o = w.secrets.hollows[0].out; w.pools.cells.iter().all(|k| k.stuff != Stuff::Water) && level(w, (c.0 + o.0 as f32 * 0.8, c.1 + o.1 as f32 * 0.8)) }).unwrap();
     let out = w.secrets.hollows[0].out;
     w.secrets.hollows.clear();
     w.lab_pour(Stuff::Water, c.0 + out.0 as f32 * 0.8, c.1 + out.1 as f32 * 0.8);
@@ -174,7 +179,8 @@ fn most_hollows_drink_what_is_spilt_before_them() {
         let out = w.secrets.hollows[0].out;
         w.lab_pour(Stuff::Water, c.0 + out.0 as f32 * 0.8, c.1 + out.1 as f32 * 0.8);
         wait(&mut w, 8.);
-        w.secrets.hollows[0].took.iter().any(|t| t.0 == Stuff::Water && t.1 > 3.)
+        // Whoever waits on thin ground meanwhile is a floor further down.
+        w.secrets.hollows.first().is_some_and(|h| h.took.iter().any(|t| t.0 == Stuff::Water && t.1 > 3.))
     }).count();
     println!("{drank} of 40");
     assert!(drank >= 25, "{drank} of 40");
@@ -292,7 +298,7 @@ fn ore_gives_what_it_holds_once_and_by_how_it_was_dug() {
     for (k, what) in ["iron", "crystal", "gold"].into_iter().enumerate() {
         let mut got = vec![];
         for how in ["blade", "ball", "bomb"] {
-            let (mut w, at) = World::lab_secret(2, what);
+            let (mut w, at) = World::lab_secret(4, what);
             let i = w.secrets.seams.iter().map(|s| s.thing).find(|i| (w.floor.things[*i].x, w.floor.things[*i].y) == at).unwrap();
             let o = w.floor.things[i].out();
             put(&mut w, at.0 + o.0 * 0.6, at.1 + o.1 * 0.6, at);
@@ -334,7 +340,7 @@ fn bile_eats_the_iron_and_leaves_the_gold() {
 
 #[test]
 fn rooms_tell_the_truth_however_late_somebody_comes() {
-    let mut seen = [0; 5];
+    let mut seen = [0; 6];
     for mut w in worlds(40) {
         if w.secrets.scenes.is_empty() { continue; }
         // The player waits by the stair, where nothing gets at them, and only then goes to look.
@@ -347,7 +353,9 @@ fn rooms_tell_the_truth_however_late_somebody_comes() {
             match s.tale {
                 Tale::Charred => {
                     assert!(!w.floor.things.iter().any(|t| !t.gone && t.room == s.room && ether::flammable(t.kind)), "{at}");
-                    for c in &s.char { let p = (c.0 as f32 + 0.5, c.1 as f32 + 0.5); if w.floor.door_at[w.floor.idx(p.0, p.1)] < 0 { let n = w.fires.len(); w.lab_light_only(p.0, p.1); assert_eq!(w.fires.len(), n, "something burns; {at}"); } }
+                    // Venom that somebody has bled there since burns, and is no part of what the room tells.
+                    let spilt = |w: &World, c: &(i32, i32)| w.pools.on(c.0, c.1, |s| s.row().flow.is_some_and(|f| f.fuel > 0.)) > 0.;
+                    for c in &s.char { let p = (c.0 as f32 + 0.5, c.1 as f32 + 0.5); if w.floor.door_at[w.floor.idx(p.0, p.1)] < 0 && !spilt(&w, c) { let n = w.fires.len(); w.lab_light_only(p.0, p.1); assert_eq!(w.fires.len(), n, "something burns; {at}"); } }
                 }
                 Tale::Bled => {
                     let blood: Vec<(f32, f32)> = w.pools.cells.iter().filter(|c| c.stuff == Stuff::Blood).map(|c| w.pools.spot(c.at)).filter(|p| w.floor.room_of(p.0, p.1) == s.room as i32).collect();
@@ -373,11 +381,19 @@ fn rooms_tell_the_truth_however_late_somebody_comes() {
                     assert!(m.clad && (0.2..0.9).contains(&m.armour()), "{} {:?} holds {} off by {} {at}", m.armour(), m.mode, m.body.left, (m.x - s.at.0).hypot(m.y - s.at.1));
                     assert!(w.pools.cells.iter().any(|c| bank::MEETINGS.iter().any(|r| r.0 == c.stuff && r.1 == Stuff::Iron)), "{at}");
                 }
+                Tale::Cooled => {
+                    // The broken one by the water, the whole one by the oil, and both still there.
+                    let tub = |p: (f32, f32)| w.floor.things.iter().filter(|t| t.kind == ThingKind::Tub).min_by(|a, b| (a.x - p.0).hypot(a.y - p.1).total_cmp(&(b.x - p.0).hypot(b.y - p.1))).and_then(props::holds);
+                    assert_eq!((tub(s.at), tub(s.from)), (Some(Stuff::Water), Some(Stuff::Oil)), "{at}");
+                    let left = |p: (f32, f32)| w.lost.iter().filter(|l| (l.at.0 - p.0).hypot(l.at.1 - p.1) < 0.6).map(|l| l.body.left).max().unwrap_or(0);
+                    assert!(left(s.at) > 0 && left(s.at) < left(s.from), "{at}: {} grains by the water, {} by the oil", left(s.at), left(s.from));
+                }
                 Tale::Dug => {
                     let h = w.secrets.hollows.iter().find(|h| h.crack() == s.at).unwrap();
                     assert!(w.building.marked.iter().any(|m| (m.x, m.y) == h.seam && m.chips.len() > 2), "{at}");
                     assert!(w.lost.iter().any(|l| Some(l.id) == s.lost), "{at}");
                 }
+                Tale::Followed => panic!("{at}: nobody went before"),
             }
         }
     }
@@ -388,7 +404,8 @@ fn rooms_tell_the_truth_however_late_somebody_comes() {
 /// The guard with empty hands wants its weapon back.
 #[test]
 fn a_disarmed_guard_goes_for_what_was_taken() {
-    let (mut w, at) = World::lab_secret(1, "Disarmed");
+    // On a floor where whoever looks on does not stand in its way: it would strike at them first, with nothing in its hands.
+    let (mut w, at) = World::lab_secret(2, "Disarmed");
     let id = w.secrets.scenes.iter().find(|s| s.tale == Tale::Disarmed).unwrap().who.unwrap();
     wait(&mut w, 0.5);
     let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
@@ -418,9 +435,8 @@ fn what_is_taken_stays_taken() {
 /// Ice holds what is in it as long as nothing warm or hard comes near, and then lets it go.
 #[test]
 fn what_is_in_the_ice_comes_out_of_it() {
-    let (mut n, mut wet) = (0, 0);
+    let mut n = 0;
     for mut w in worlds(30) {
-        wet += w.floor.tiles.contains(&Tile::Water) as i32;
         let Some(z) = w.secrets.frozen.first().copied() else { continue };
         n += 1;
         let things = w.floor.things.len();
@@ -429,8 +445,8 @@ fn what_is_in_the_ice_comes_out_of_it() {
             wait(&mut w, 40.);
             assert_eq!(w.secrets.frozen, [z], "it thawed by itself, seed {} depth {}", w.seed, w.depth);
         }
-        // Low, from beside it.
-        let from = (0..8).map(|k| (z.at.0 + (k as f32 * 0.785).cos(), z.at.1 + (k as f32 * 0.785).sin())).find(|p| w.floor.tile(p.0, p.1).open() && w.floor.flags[w.floor.idx(p.0, p.1)] & map::SOLID == 0).unwrap();
+        // Low, from beside it. There may be a wall close behind it: whoever looks down strikes the floor before that. Nor from round a corner, which would take the blow.
+        let from = (0..8).map(|k| (z.at.0 + (k as f32 * 0.785).cos(), z.at.1 + (k as f32 * 0.785).sin())).find(|p| w.floor.tile(p.0, p.1).open() && w.floor.flags[w.floor.idx(p.0, p.1)] & map::SOLID == 0 && nav::clear(&w.floor, p.0, p.1, z.at.0, z.at.1, false)).unwrap();
         w.mobs.clear();
         // Nothing else in the way of the blade.
         for t in w.floor.things.iter_mut().filter(|t| takes_blows(t.kind) && (t.x - z.at.0).hypot(t.y - z.at.1) < 3.) { t.gone = true; }
@@ -439,8 +455,12 @@ fn what_is_in_the_ice_comes_out_of_it() {
         assert!(w.secrets.frozen.is_empty(), "still in it, {} after {n}, from {:?} at {:?} seed {} depth {}", w.floor.tile(from.0, from.1) as u8, from, z.at, w.seed, w.depth);
         assert!(w.floor.things.len() > things || w.floor.things.iter().any(|t| (t.x, t.y) == z.at), "nothing came of it");
     }
-    println!("ice on {n} of {wet} floors with water");
-    assert!(n * 3 > wet);
+    assert!(n > 5, "{n}");
+    // More than half of the floors that have water have some (159 of 273), whatever the room is for that it stands in. A few floors do not tell that from less.
+    let (mut iced, mut wet) = (0, 0);
+    for w in worlds(150) { wet += w.floor.tiles.contains(&Tile::Water) as i32; iced += !w.secrets.frozen.is_empty() as i32; }
+    println!("ice on {iced} of {wet} floors with water");
+    assert!(iced * 10 > wet * 3);
 }
 
 /// Whoever takes all there is and starts the floor again has none of it, and it is all there again: nothing is had twice.

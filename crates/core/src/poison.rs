@@ -13,8 +13,8 @@ use gem_matter::{Figure, Meet, Stuff, Zone, anatomy, meet, plan, trial};
 use std::sync::OnceLock;
 
 /// Which stuffs do that to flesh, a bit for each. The bank is read once, when this is compiled.
-const fn to_flesh(how: u8) -> u64 {
-    let (mut is, mut i) = (0, 0);
+const fn to_flesh(how: u8) -> u128 {
+    let (mut is, mut i) = (0u128, 0);
     while i < MEETINGS.len() {
         let (a, b, m) = MEETINGS[i];
         if b as u8 == Stuff::Flesh as u8 && matches!((m, how), (Meet::Sicken, 0) | (Meet::Mend, 1)) { is |= 1 << a as u8; }
@@ -22,8 +22,8 @@ const fn to_flesh(how: u8) -> u64 {
     }
     is
 }
-const SICKENS: u64 = to_flesh(0);
-const MENDS: u64 = to_flesh(1);
+const SICKENS: u128 = to_flesh(0);
+const MENDS: u128 = to_flesh(1);
 /// Whether flesh sickens of it, and whether it closes flesh. The lab may have it otherwise for now.
 pub fn sickens(s: Stuff) -> bool { if trial::on() { meet(s, Stuff::Flesh) == Some((Meet::Sicken, true)) } else { SICKENS >> s as u8 & 1 > 0 } }
 pub fn mends(s: Stuff) -> bool { if trial::on() { meet(s, Stuff::Flesh) == Some((Meet::Mend, true)) } else { MENDS >> s as u8 & 1 > 0 } }
@@ -117,15 +117,13 @@ impl World {
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && m.h < 1. && near(m.x, m.y) && m.quick()) { let n = self.sips(x, y, sickens, SPLASH.min(MOST - m.body.ill)); self.poison_mob(m, n); }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if near(self.player.x, self.player.y) { let n = self.sips(x, y, sickens, SPLASH_ME.min(MOST - self.player.ill)); self.poison_me(n, "a jar of poison that broke too near"); }
+        if near(self.player.x, self.player.y) && self.player.limbs.quick() { let n = self.sips(x, y, sickens, SPLASH_ME.min(MOST - self.player.ill)); self.poison_me(n, "a jar of poison that broke too near"); }
     }
-    /// One has died with it inside: it runs out where they lie.
+    /// One has died with it inside: it runs out where they lie, in whole drops, and what is less than one dries in them.
     pub(crate) fn poison_ends(&mut self, m: &mut Mob) {
-        let n = (m.poison_drawn() / DROP).round() as usize;
+        let n = (m.poison_drawn() / DROP + 1e-3) as usize;
         for k in 0..n { let a = k as f32 * 2.4; self.free(Grain::dust(m.x, m.y, m.h + 0.15, (a.cos() * 0.5, a.sin() * 0.5, 0.6), Stuff::Venom, violet())); }
     }
-    /// A pool of it is about to be gone with the fire on that tile, `much` of it. What goes up is for `smoke` to say.
-    pub(crate) fn poison_fumes(&mut self, _tx: i32, _ty: i32, _much: f32) {}
 
     /// What illness and wounds make a creature do before anything else: stop and retch, and go to balm if it sees any. Says
     /// whether that is what it is doing.
@@ -148,7 +146,7 @@ impl World {
         let far = |p: &(f32, f32)| (p.0 - m.x).hypot(p.1 - m.y);
         let mut all: Vec<(f32, f32)> = self.pools.cells.iter().filter(|c| mends(c.stuff)).map(|c| self.pools.spot(c.at)).filter(|p| far(p) < BALM_SEEN).collect();
         all.sort_by(|a, b| far(a).total_cmp(&far(b)));
-        all.into_iter().step_by(3).take(12).find(|p| crate::mobs::open_line(&self.floor, (m.x, m.y), *p, 0.18, &self.sim.walk))
+        all.into_iter().step_by(3).take(12).find(|p| crate::mobs::open_line(&self.floor, m.feet_at(), *p, 0.18, &self.sim.walk))
     }
 
     pub(crate) fn poison_step(&mut self) {
@@ -198,7 +196,7 @@ impl World {
     fn poison_player(&mut self) {
         let (x, y) = (self.player.x, self.player.y);
         let thick = (self.poison_at(x, y, false) / SEEN).min(1.);
-        if thick > 0. { let n = self.sips(x, y, sickens, (STEEPS * thick * (1. + GAPES_MORE * self.open_wound()) * DT).min(MOST - self.player.ill)); if n > 0. { self.poison_me(n, "poison, a little at a time"); } }
+        if thick > 0. && self.player.limbs.quick() { let n = self.sips(x, y, sickens, (STEEPS * thick * (1. + GAPES_MORE * self.open_wound()) * DT).min(MOST - self.player.ill)); if n > 0. { self.poison_me(n, "poison, a little at a time"); } }
         else if self.player.ill > 0. { let p = &mut self.player; p.ill = (p.ill - WEARS * DT).max(0.); if self.doused_at(x, y) { self.player.ill = (self.player.ill - WASHES * DT).max(0.); } }
         if self.pools.on(x as i32, y as i32, mends) > 0. {
             // From round about first, so that they go on standing in it. No more than there is a use for. Whoever is whole and well uses up none.
@@ -216,7 +214,7 @@ impl World {
         if was <= 0. { self.came(Stuff::Venom, Stuff::Flesh, x, y); }
         if was < WARNS && self.player.ill >= WARNS { self.emit(Ev::Sicken, x, y, 1.); self.say("Poison. Get out of it: time or clean water will see to the rest."); }
         // A life, and never the last one.
-        if self.player.ill >= MOST && self.player.lives > 1 && self.time >= self.player.safe_until && self.phase == Phase::Play { self.player.ill = AFTER; self.emit(Ev::Sicken, x, y, 1.); self.lose(1, by, x, y); }
+        if self.player.ill >= MOST && self.player.lives > 1 && self.time >= self.player.safe_until && self.phase == Phase::Play { self.player.ill = AFTER; self.emit(Ev::Sicken, x, y, 1.); self.lose(1, by, Stuff::Venom, x, y); }
     }
     /// So much balm gets into the player: against poison first, and what is over goes towards a life they have lost.
     pub(crate) fn soothe_me(&mut self, much: f32) {

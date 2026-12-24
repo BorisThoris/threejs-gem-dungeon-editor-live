@@ -1,7 +1,7 @@
 //! What `make` does to the source, as text. Each list is found by what it begins with and grown at its end, so whatever
 //! others have put in it since is left alone; and nothing is written before every one of them has been found.
 
-use gem_matter::bank::MEETINGS;
+use gem_matter::bank::{MEETINGS, MOST};
 use gem_matter::{Meet, Stuff, sheet, trial};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -41,6 +41,30 @@ fn closes(t: &str, at: usize) -> Option<usize> {
     }
     None
 }
+/// Behind whatever begins at `i`: a remark, a text, all of what opens there, or one letter.
+fn over(t: &str, i: usize) -> Option<usize> {
+    let r = &t[i..];
+    if r.starts_with("//") { return Some(i + r.find('\n')?); }
+    if r.starts_with(['(', '[', '{']) { return Some(closes(t, i)? + 1); }
+    if r.starts_with('"') { let b = t.as_bytes(); let mut k = i + 1; while *b.get(k)? != b'"' { k += if b[k] == b'\\' { 2 } else { 1 }; } return Some(k + 1); }
+    Some(i + r.chars().next()?.len_utf8())
+}
+/// Where the arms of a `match` say what they are for. `open` is where it opens.
+fn arms(t: &str, open: usize) -> Option<Vec<std::ops::Range<usize>>> {
+    let (end, mut i, mut all) = (closes(t, open)?, open + 1, vec![]);
+    while i < end {
+        let from = i;
+        while i < end && !t[i..].starts_with("=>") { i = over(t, i)?; }
+        if i >= end { break; }
+        all.push(from..i);
+        i += 2;
+        while t[i..].starts_with(char::is_whitespace) { i = over(t, i)?; }
+        if t[i..].starts_with('{') { i = over(t, i)?; if t[i..].starts_with(',') { i += 1; } } else { while i < end && !t[i..].starts_with(',') { i = over(t, i)?; } i += 1; }
+    }
+    Some(all)
+}
+/// Where a word stands by itself.
+fn word(t: &str, w: &str) -> Option<usize> { let part = |c: char| c.is_alphanumeric() || c == '_'; t.match_indices(w).map(|m| m.0).find(|&i| !t[..i].ends_with(part) && !t[i + w.len()..].starts_with(part)) }
 fn once(t: &str, what: &str) -> Result<usize, String> { let mut all = t.match_indices(what); match (all.next(), all.next()) { (Some(a), None) => Ok(a.0), (None, _) => Err(format!("there is no `{what}`")), _ => Err(format!("there is more than one `{what}`")) } }
 /// `sea_brine` as a type is called, and as it is said.
 pub fn names(name: &str) -> Result<(String, String), String> {
@@ -63,6 +87,16 @@ impl Src {
             self.now.insert(at.into(), t);
         }
         Ok(self.now.get_mut(at).expect("just read"))
+    }
+    /// Every file of the source that ends so.
+    fn all(&self, ends: &[&str]) -> Vec<PathBuf> {
+        let (mut out, mut dirs) = (vec![], vec![self.root.join("crates")]);
+        while let Some(d) = dirs.pop() {
+            let mut all: Vec<PathBuf> = std::fs::read_dir(d).into_iter().flatten().flatten().map(|f| f.path()).collect();
+            all.sort();
+            for f in all { if f.is_dir() { dirs.push(f); } else if f.extension().is_some_and(|e| ends.iter().any(|k| e == *k)) { out.push(f); } }
+        }
+        out
     }
     fn new_file(&mut self, at: String, text: String) -> Result<(), String> { if self.root.join(&at).exists() || self.now.contains_key(&at) { return Err(format!("{at} is there already")); } self.now.insert(at, text); Ok(()) }
     pub fn write(&self) -> Result<(), String> { for (at, t) in &self.now { if self.was.get(at) != Some(t) { std::fs::write(self.root.join(at), t).map_err(|e| format!("{at}: {e}, and what is above it in the alphabet is written"))?; } } Ok(()) }
@@ -95,6 +129,31 @@ impl Src {
         let end = a + 1 + body.len();
         t.replace_range(end..e, &new);
         Ok(())
+    }
+    /// Every `match` that names all stuffs one by one has no answer for another: it goes with the one it is like. Says how many
+    /// there were.
+    fn answered(&mut self, of: Stuff, camel: &str) -> Result<usize, String> {
+        let mut n = 0;
+        for f in self.all(&["rs"]) {
+            let at = f.strip_prefix(&self.root).unwrap_or(&f).display().to_string();
+            // This program speaks of them as text.
+            if at.contains("/examples/make/") || !self.file(&at)?.contains("Stuff") { continue; }
+            let t = self.file(&at)?;
+            let mut from = 0;
+            while let Some(i) = t[from..].find("match ").map(|i| from + i) {
+                from = i + 6;
+                let Some(open) = t[i..].find('{').map(|k| i + k) else { break };
+                let Some(arms) = arms(t, open) else { continue };
+                let said = |w: &str| arms.iter().any(|a| word(&t[a.clone()], w).is_some());
+                if said(camel) || !Stuff::ALL.iter().all(|s| said(&format!("{s:?}"))) { continue; }
+                let is = format!("{of:?}");
+                let Some(k) = arms.iter().find_map(|a| word(&t[a.clone()], &is).map(|k| a.start + k)) else { continue };
+                let first = if t[..k].ends_with("Stuff::") { "Stuff::" } else { "" };
+                t.insert_str(k + is.len(), &format!(" | {first}{camel}"));
+                n += 1;
+            }
+        }
+        Ok(n)
     }
     /// Puts a name at the end of one of the lists of names in the test of the codex.
     fn paged(&mut self, of: &str, camel: &str) -> Result<(), String> {
@@ -173,7 +232,7 @@ impl Src {
         let (camel, said) = names(name)?;
         let of = sheet::stuff(like).ok_or(format!("no stuff is called {like}"))?;
         self.taken(BODIES, "pub enum Stuff {", &camel)?;
-        if Stuff::ALL.len() >= 64 { return Err("the rules keep sets of stuffs in 64 bits, and there are as many".into()); }
+        if Stuff::ALL.len() >= MOST { return Err(format!("the rules keep sets of stuffs in {MOST} bits, and there are as many")); }
         self.grow(BODIES, "pub enum Stuff {", '{', &format!("{camel},"))?;
         self.grow(BANK, "pub const ALL: [Stuff; ", '[', &format!("Stuff::{camel},"))?;
         // What turns into something else and back does so with one other: that stays with the one it was made from.
@@ -188,14 +247,14 @@ impl Src {
         let mut n = 0;
         for (a, b, how) in MEETINGS.into_iter().filter(|m| (m.0 == of || m.1 == of) && m.2 != Meet::Melt) {
             let own = |s: Stuff| if s == of { camel.clone() } else { format!("{s:?}") };
-            if MEETINGS.len() + n >= 64 { return Err("the rules keep sets of meetings in 64 bits, and there would be more".into()); }
+            if MEETINGS.len() + n >= MOST { return Err(format!("the rules keep sets of meetings in {MOST} bits, and there would be more")); }
             self.grow(BANK, "pub const MEETINGS: [(Stuff, Stuff, Meet); ", '[', &format!("({}, {}, Meet::{how:?}),", own(a), own(b)))?;
             n += 1;
         }
         // Whatever else is asked by name in the bank.
         let t = self.file(BANK)?;
         let mut also = vec![];
-        for (f, what) in [("carries", "pub fn carries(s: Stuff) -> bool {"), ("slick", "pub fn slick(s: Stuff) -> bool {"), ("sears", "pub fn sears(s: Stuff) -> bool {"), ("grip", "pub const fn grip(s: Stuff) -> f32 {"), ("runs", "pub fn runs(s: Stuff) -> f32 {")] {
+        for (f, what) in [("carries", "pub fn carries(s: Stuff) -> bool {"), ("slick", "pub fn slick(s: Stuff) -> bool {"), ("sears", "pub fn sears(s: Stuff) -> bool {"), ("runs", "pub fn runs(s: Stuff) -> f32 {")] {
             let i = once(t, what)?;
             let e = closes(t, i + what.len() - 1).ok_or(format!("`{f}` never closes"))?;
             let list = t[i..e].to_string();
@@ -204,9 +263,10 @@ impl Src {
         }
         let rgb = self.apart()?;
         self.paged("Stuff", &camel)?;
+        let lists = self.answered(of, &camel)?;
         self.grow(LENS, "const STUFFS: [[u8; 3]; ", '[', &format!("{rgb:?},"))?;
         let rest = format!("Stuff::{of:?}");
-        Ok(Done(format!("{camel} is a stuff: a row, {n} meetings{}{}, and a colour in the lens. Nothing is made of it yet: pour or paint it in the lab. Rules that ask for {rest} by name do not mean it (`make where {of:?}`).", if also.is_empty() { "" } else { ", " }, also.join(", "))))
+        Ok(Done(format!("{camel} is a stuff: a row, {n} meetings{}{}, {lists} lists that leave nobody out, and a colour in the lens. Nothing is made of it yet: pour or paint it in the lab. Rules that ask for {rest} by name do not mean it (`make where {of:?}`).", if also.is_empty() { "" } else { ", " }, also.join(", "))))
     }
     /// A colour for the lens that is far from all the others.
     fn apart(&mut self) -> Result<[u8; 3], String> {
@@ -262,22 +322,15 @@ impl Src {
     /// Every line of the source that has the name in it as a word, in any of the ways it is written.
     pub fn places(&self, name: &str) -> Vec<String> {
         let mut out = vec![];
-        let mut dirs = vec![self.root.join("crates")];
-        while let Some(d) = dirs.pop() {
-            let mut all: Vec<PathBuf> = std::fs::read_dir(d).into_iter().flatten().flatten().map(|f| f.path()).collect();
-            all.sort();
-            for f in all {
-                if f.is_dir() { dirs.push(f); continue; }
-                if !f.extension().is_some_and(|e| ["rs", "txt", "wgsl"].iter().any(|k| e == *k)) { continue; }
-                let Ok(t) = std::fs::read_to_string(&f) else { continue };
-                for (i, l) in t.lines().enumerate().filter(|l| l.1.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w.eq_ignore_ascii_case(name))) { out.push(format!("{}:{}: {}", f.strip_prefix(&self.root).unwrap_or(&f).display(), i + 1, l.trim().chars().take(150).collect::<String>())); }
-            }
+        for f in self.all(&["rs", "txt", "wgsl"]) {
+            let Ok(t) = std::fs::read_to_string(&f) else { continue };
+            for (i, l) in t.lines().enumerate().filter(|l| l.1.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w.eq_ignore_ascii_case(name))) { out.push(format!("{}:{}: {}", f.strip_prefix(&self.root).unwrap_or(&f).display(), i + 1, l.trim().chars().take(150).collect::<String>())); }
         }
         out
     }
 }
 fn no_turning(row: &str) -> String {
     let mut t = row.to_string();
-    for k in ["melts: Some(", "freezes: Some("] { if let Some(i) = t.find(k) { let a = i + k.len() - 1; if let Some(e) = closes(&t, a) { t.replace_range(i + k.len() - 5..=e, "None"); } } }
+    for k in ["melts: Some(", "freezes: Some(", "bakes: Some("] { if let Some(i) = t.find(k) { let a = i + k.len() - 1; if let Some(e) = closes(&t, a) { t.replace_range(i + k.len() - 5..=e, "None"); } } }
     t
 }

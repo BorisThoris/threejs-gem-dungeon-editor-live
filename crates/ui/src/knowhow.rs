@@ -75,7 +75,7 @@ impl Knowhow {
         pen.alpha = 1.;
         // Where on the ring a limb's mark would be.
         if let Would::Does(_, c) = h && ring {
-            for mid in match c { Can::See => vec![0.], Can::Walk => vec![PI], Can::Grip | Can::Strike => vec![PI / 2.], Can::Fly | Can::Claw => vec![-PI / 2., PI / 2.] } {
+            for mid in match c { Can::See | Can::Talk => vec![0.], Can::Walk => vec![PI], Can::Grip | Can::Strike => vec![PI / 2.], Can::Fly | Can::Claw => vec![-PI / 2., PI / 2.] } {
                 for (dot, c) in [(3., fade(INK, 0.4 * k)), (1., fade(PALE, k))] { arc(pen, (cx, cy), 16., mid, PI * 0.14, dot, c); }
             }
         }

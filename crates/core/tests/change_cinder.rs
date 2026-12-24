@@ -55,7 +55,7 @@ fn unpond(w: &mut World, at: (f32, f32)) { let i = w.floor.idx(at.0, at.1); w.fl
 #[test]
 #[ignore = "a measurement"]
 fn how_many_blows() {
-    for a in Weapon::ALL {
+    for a in Weapon::MADE {
         let d = if a.info().balls > 0 { 3. } else { 1.2 };
         println!("{a:?}: hot {}, legs set and struck there {}, half set {}, a statue {}", blows(*a, d, None, |_| {}), blows(*a, d, Some(if d > 2. { -0.4 } else { -0.85 }), |w| wet(w, 0.7)), blows(*a, d, None, |w| wet(w, 1.2)), blows(*a, d, None, |w| { pond(w, AT); pin(w, 3.); }));
     }
@@ -119,21 +119,22 @@ fn it_lights_what_it_walks_over_and_that_is_put_down_to_slag() {
     assert_eq!(lit(MobKind::Cinder, Stuff::Oil, true), None, "set feet are only stone");
 }
 
-/// Stand so that one of its friends is where the blow falls.
+/// Step back from the blow, so that one of its friends is where it falls. Nobody stands closer to the player's face than that.
 #[test]
 fn its_blow_sets_fire_to_its_friends() {
+    let falls = nature(MobKind::Cinder).unwrap().reach + 0.2;
     let burns = |there: bool| {
         let mut w = cinder();
-        w.lab_guard(AT.0, AT.1 + 0.75, false);
-        (w.player.x, w.player.y) = (AT.0, AT.1 + 1.1);
+        w.lab_guard(AT.0, AT.1 + falls, false);
         for k in 0..240 {
             let m = &mut w.mobs[1];
-            (m.x, m.y) = if there { (AT.0, AT.1 + 0.75) } else { (AT.0 + 3., AT.1) };
+            (m.x, m.y) = if there { (AT.0, AT.1 + falls) } else { (AT.0 + 3., AT.1) };
             m.set(Mode::Stagger); m.timer = 9.;
             let m = &mut w.mobs[0];
             if m.mode == Mode::Idle || k == 0 { m.set(Mode::Chase); }
             (m.x, m.y, m.timer) = (AT.0, AT.1, 9.);
-            (w.player.x, w.player.y) = (AT.0, AT.1 + 1.1);
+            let back = if m.mode == Mode::Windup { falls + 0.8 } else { 1.1 };
+            (w.player.x, w.player.y) = (AT.0, AT.1 + back);
             step(&mut w, Input::default());
             if w.mobs[1].burning() { return true; }
         }
@@ -271,7 +272,7 @@ fn stiff_it_goes_to_a_fire_unless_you_are_at_its_throat() {
 #[test]
 fn it_shuns_water_and_can_be_drawn_through_it() {
     let mut w = cinder();
-    w.floor.things.clear();
+    (w.floor.things, w.floor.made) = Default::default();
     for x in 2..17 { let i = w.floor.idx(x as f32 + 0.5, 8.5); w.floor.tiles[i] = Tile::Water; }
     (w.player.x, w.player.y) = (9.5, 11.);
     assert!(w.dreads(&w.mobs[0], 9.5, 8.5) && !w.dreads(&w.mobs[0], 9.5, 7.5));

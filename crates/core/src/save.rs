@@ -4,6 +4,7 @@
 use crate::data::*;
 use crate::state::*;
 use crate::tuning::*;
+use gem_matter::Stuff;
 use std::fmt::Write;
 
 fn list<T: Copy>(v: &[T], id: impl Fn(T) -> usize) -> String { v.iter().map(|t| id(*t).to_string()).collect::<Vec<_>>().join(",") }
@@ -23,24 +24,71 @@ impl World {
         let _ = write!(o, " taken={} spent={} lost={} kills={} rooms={} seconds={} lore={} books={} charges={} ether={} stolen={}", s.taken, s.spent, s.lives_lost, s.kills, s.rooms, s.seconds, self.sim.lore_seed, self.sim.books_used as u8, self.player.charges, self.player.ether, self.sim.stolen);
         if p.gaps != 0 { let _ = write!(o, " gaps={}", p.gaps); }
         let _ = write!(o, " {}", self.player.gear.to_text());
+        if p.gear.fuel != Stuff::Oil { let _ = write!(o, " fuel={:?}", p.gear.fuel); }
         let _ = write!(o, " {} {}", self.player.gear.bound.to_text(), self.player.craft.to_text());
+        if self.player.gear.irons.temper.iter().any(|t| t.any()) { let _ = write!(o, " {}", self.player.gear.irons.to_text()); }
         let _ = write!(o, " paid={}", self.sim.commission.is_some_and(|c| c.paid) as u8);
         let _ = write!(o, " {}", self.fate.to_text());
         let _ = write!(o, " owed={}", self.player.owed);
         if !self.sim.fell.is_empty() { let _ = write!(o, " fell={}", self.sim.fell); }
         let _ = write!(o, " {}", self.sky.to_text());
+        o += &self.snow.to_text();
+        o += &self.clouds.to_text();
+        if self.stars.had > 0 { let _ = write!(o, " star={}", self.stars.had); }
         o += &self.ways.to_text();
         o += &self.odds.to_text();
         let _ = write!(o, " {}", self.player.wounds.to_text());
+        let _ = write!(o, " shield={} blades={}", crate::shields::to_text(self.player.gear.shield.as_ref()), self.player.gear.blades_text());
+        o += &self.player.gear.piece_text();
+        let _ = write!(o, " {}", self.player.limbs.to_text());
+        if self.landing.on { o += " landing=1"; }
         self.sim.checkpoint = o;
     }
     /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
     pub fn checkpoint(&self) -> &str { if matches!(self.phase, Phase::Won | Phase::Lost) { "" } else { &self.sim.checkpoint } }
 
-    /// The same floor, from its first step. None when the text is not a save this version understands.
-    pub fn resume(text: &str) -> Option<World> { World::resume_as(text, Default::default(), Default::default()) }
-    /// The same, in a place above that has seen something already.
-    pub fn resume_as(text: &str, home: crate::home::Home, shown: crate::house::Shown) -> Option<World> {
+    /// The same line, and after it what there is left of what was brought to this floor and has been used on it. Whoever has to
+    /// begin the floor again gets none of that back; what he found there, or paid for, is where it was.
+    pub fn checkpoint_now(&self) -> String {
+        if self.checkpoint().is_empty() || self.player.lives < 1 { return String::new(); }
+        let (p, start) = (&self.player, self.checkpoint());
+        let mut o = start.to_string();
+        let mut items = p.items.clone();
+        let had = ids(start, "items", Item::from_index).into_iter().filter(|i| items.iter().position(|o| o == i).map(|k| items.swap_remove(k)).is_some()).collect::<Vec<_>>();
+        // Of what was brought, whatever is gone leaves its place empty.
+        let mut then = Player { items: ids(start, "items", Item::from_index), gaps: num(start, "gaps").unwrap_or(0), ..Default::default() };
+        let mut held = had.clone();
+        let gone = (0..then.items.len()).filter(|k| held.iter().position(|i| *i == then.items[*k]).map(|h| held.remove(h)).is_none()).map(|k| then.place(k)).filter(|p| *p < 32).fold(0, |g, p| g | 1 << p);
+        then.gaps |= gone;
+        let _ = write!(o, " left_lives={} left_charges={} left_oil={} left_ether={} left_items={}", p.lives, p.charges, p.oil, p.ether, list(&had, |w| w as usize));
+        if then.gaps != 0 { let _ = write!(o, " left_gaps={}", then.gaps); }
+        for w in [p.gear.to_text(), p.craft.to_text()].iter().flat_map(|t| t.split(' ')).filter(|w| ["dull=", "cracked=", "store="].iter().any(|k| w.starts_with(k))) { let _ = write!(o, " left_{w}"); }
+        o
+    }
+    /// What `checkpoint_now` says is left. A line that does not say gives back what there was.
+    fn uses_up(p: &mut Player, s: &str) {
+        fn least<T: PartialOrd + Default + std::str::FromStr>(s: &str, key: &str, n: &mut T) { if let Some(l) = num::<T>(s, key).filter(|l| *l < *n) { *n = if l < T::default() { T::default() } else { l }; } }
+        least(s, "left_lives", &mut p.lives);
+        least(s, "left_charges", &mut p.charges);
+        least(s, "left_oil", &mut p.oil);
+        least(s, "left_ether", &mut p.ether);
+        if get(s, "left_items").is_some() { (p.items, p.gaps) = (ids(s, "left_items", Item::from_index), num(s, "left_gaps").unwrap_or(0)); }
+        let now = crate::gear::Gear::from_text(get(s, "left_dull"), None, get(s, "left_cracked"));
+        for (d, n) in p.gear.dull.iter_mut().zip(now.dull) { *d = d.max(n); }
+        p.gear.cracked |= now.cracked;
+        if get(s, "left_store").is_some() {
+            let now = crate::craft::Craft::from_text(get(s, "left_store"), None).store;
+            for (stuff, n) in p.craft.store.clone().all() { p.craft.store.spend(stuff, n.saturating_sub(now.of(stuff))); }
+        }
+    }
+
+    /// The run as `save` left it; or, of a `checkpoint`, the same floor from its first step. None when the text is not a save
+    /// this version understands.
+    pub fn resume(text: &str) -> Option<World> { World::resume_with(text, None) }
+    /// The same, in a place above that has seen something already. That is kept beside the run, and what is kept there is newer.
+    pub fn resume_as(text: &str, home: crate::home::Home, shown: crate::house::Shown) -> Option<World> { World::resume_with(text, Some((home, shown))) }
+    fn resume_with(text: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> { if text.starts_with("gem2 ") || text.starts_with("gem3 ") { World::save_read(text, above) } else { World::resume_floor(text, above) } }
+    pub(crate) fn resume_floor(text: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> {
         let s = text.trim();
         if !s.starts_with("gem1 ") { return None; }
         let depth: u32 = num(s, "depth").filter(|d| (0..=FLOORS + 1).contains(d))?;
@@ -48,7 +96,6 @@ impl World {
         (w.seed, w.cycle) = (num(s, "seed")?, num(s, "cycle")?);
         let p = &mut w.player;
         (p.lives, p.max_lives, p.gems, p.slots) = (num(s, "lives")?, num(s, "max")?, num(s, "gems")?, num(s, "slots")?);
-        if !(1..=p.max_lives).contains(&p.lives) || p.gems < 0 || p.slots > 16 || w.cycle > 9999 || !num::<f32>(s, "seconds")?.is_finite() { return None; }
         p.owed = num::<i32>(s, "owed").unwrap_or(0).clamp(0, 9999);
         p.charges = num::<i32>(s, "charges")?.clamp(0, CHARGES_MAX);
         p.ether = num::<f32>(s, "ether").filter(|n| n.is_finite())?.clamp(0., 100.);
@@ -59,16 +106,25 @@ impl World {
         p.weapons = ids(s, "weapons", Weapon::from_index);
         if !p.weapons.contains(&p.weapon) { return None; }
         p.gear = crate::gear::Gear::from_text(get(s, "dull"), get(s, "plates"), get(s, "cracked"));
+        // Saves from before had nothing but oil in it.
+        p.gear.fuel = get(s, "fuel").and_then(crate::craft::named).filter(|s| gem_matter::light::wick(*s).is_some()).unwrap_or(Stuff::Oil);
         p.gear.bound = crate::craft::Bound::from_text(get(s, "edges"), get(s, "coats"));
+        p.gear.irons = crate::temper::Irons::from_text(get(s, "temper"));
         p.craft = crate::craft::Craft::from_text(get(s, "store"), get(s, "power"));
         p.wounds = crate::wounds::Wounds::from_text(get(s, "wounds"));
+        p.limbs = crate::limbs::Limbs::from_text(get(s, "limbs"));
         p.items = ids(s, "items", Item::from_index);
-        p.items.truncate(p.slots);
         p.gaps = num(s, "gaps").unwrap_or(0);
+        World::uses_up(p, s);
+        if !(1..=p.max_lives).contains(&p.lives) || p.gems < 0 || p.slots > 16 || w.cycle > 9999 || !num::<f32>(s, "seconds")?.is_finite() { return None; }
+        p.items.truncate(p.slots);
         p.tidy_gaps();
         if p.places() > p.slots { p.gaps = 0; }
         p.known = ids(s, "known", Item::from_index);
         p.relics = ids(s, "relics", Relic::from_index);
+        p.gear.shield = get(s, "shield").and_then(crate::shields::from_text);
+        p.gear.blades_from(get(s, "blades").unwrap_or(""));
+        p.weapons_with(get(s, "piece"))?;
         let charge = ids(s, "charge", |n| [Charge::Blessed, Charge::Plain, Charge::Cursed].into_iter().find(|c| *c as usize == n));
         if charge.len() == w.lore.charge.len() { w.lore.charge = charge; }
         w.deeds = ids(s, "deeds", Deed::from_index);
@@ -78,13 +134,17 @@ impl World {
         w.sim.stolen = num::<f32>(s, "stolen").filter(|n| n.is_finite()).unwrap_or(0.).clamp(0., 100.);
         w.fate = crate::fate::Fate::from_text(get(s, "fate"), get(s, "tried"));
         w.sky = crate::sky::Sky::from_text(get(s, "sky"), w.seed);
-        w.ways = crate::ways::Ways::from_text(get(s, "ways"));
+        w.snow = crate::snow::Snow::from_text(get(s, "snow"));
+        w.clouds.blown(get(s, "clouds"));
+        w.stars.had = get(s, "star").and_then(|v| v.parse().ok()).unwrap_or(0);
+        w.ways = crate::ways::Ways::from_text(get(s, "ways"), get(s, "stays") == Some("1"));
         w.ways.above |= depth == 0;
-        (w.home, w.shown) = (home, shown);
+        (w.home, w.shown) = above.unwrap_or_default();
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
         w.events.clear();
         w.fallen = get(s, "fell").map_or(vec![], |t| crate::ground::from_text(t, depth));
-        w.enter(depth);
+        w.landing.due = num::<u8>(s, "landing") == Some(1);
+        w.arrives(depth, depth);
         if num::<u8>(s, "paid") == Some(1) { if let Some(c) = &mut w.sim.commission { c.paid = true; } w.write_checkpoint(); }
         Some(w)
     }
@@ -92,20 +152,20 @@ impl World {
 
 impl Records {
     pub fn to_text(&self) -> String {
-        format!("rec1 runs={} escapes={} haul={} deepest={} fastest={} gems={} as={} deeds={} last={} open={} odds={} {}", self.runs, self.escapes, self.best_haul, self.deepest, self.fastest, self.gems_ever, list(&self.escaped_as, |d| d as usize), list(&self.deeds, |d| d as usize), self.last_delver.map_or(-1, |d| d as i32), self.open, self.odd.to_text(), self.learnt.to_text())
+        format!("rec1 runs={} escapes={} haul={} deepest={} fastest={} gems={} as={} deeds={} last={} counted={} open={} odds={} said={} {}", self.runs, self.escapes, self.best_haul, self.deepest, self.fastest, self.gems_ever, list(&self.escaped_as, |d| d as usize), list(&self.deeds, |d| d as usize), self.last_delver.map_or(-1, |d| d as i32), self.counted, self.open, self.odd.to_text(), self.said, self.learnt.to_text())
     }
     pub fn from_text(s: &str) -> Records {
         if !s.trim().starts_with("rec1") { return Records::default(); }
         Records {
             runs: num(s, "runs").unwrap_or(0), escapes: num(s, "escapes").unwrap_or(0), best_haul: num(s, "haul").unwrap_or(0), deepest: num(s, "deepest").unwrap_or(0), fastest: num(s, "fastest").unwrap_or(0.),
-            gems_ever: num(s, "gems").unwrap_or(0), escaped_as: ids(s, "as", Delver::from_index), deeds: ids(s, "deeds", Deed::from_index), last_delver: num::<usize>(s, "last").and_then(Delver::from_index), learnt: crate::learn::Learnt::from_text(|k| get(s, k)), open: num::<u8>(s, "open").unwrap_or(0) & 7,
+            gems_ever: num(s, "gems").unwrap_or(0), escaped_as: ids(s, "as", Delver::from_index), deeds: ids(s, "deeds", Deed::from_index), last_delver: num::<usize>(s, "last").and_then(Delver::from_index), counted: num(s, "counted").unwrap_or(0), learnt: crate::learn::Learnt::from_text(|k| get(s, k)), open: num::<u8>(s, "open").unwrap_or(0) & 7, said: get(s, "said").unwrap_or_default().to_string(),
             odd: get(s, "odds").and_then(crate::odd::Known::from_text).unwrap_or_default(),
         }
     }
-    /// Counts a finished run (`counted`: gems of it already in the tally), and returns the deeds nobody had done before.
-    pub fn finish(&mut self, w: &World, counted: i32) -> Vec<Deed> {
+    /// Counts a finished run (all but the gems of it that are in the tally already), and returns the deeds nobody had done before.
+    pub fn finish(&mut self, w: &World) -> Vec<Deed> {
         let won = w.phase == Phase::Won;
-        self.gems_ever += (w.stats.taken - counted).max(0) as u32;
+        self.gems_ever += (w.stats.taken - std::mem::replace(&mut self.counted, w.stats.taken)).max(0) as u32;
         self.deepest = self.deepest.max(w.depth + w.cycle * FLOORS);
         let mut new: Vec<Deed> = w.deeds.iter().copied().filter(|d| !self.deeds.contains(d)).collect();
         if won {

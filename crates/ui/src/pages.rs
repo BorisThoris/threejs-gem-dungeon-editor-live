@@ -27,8 +27,6 @@ pub fn beast(k: MobKind) -> String { format!("{k:?}").to_lowercase() }
 impl Topic {
     pub fn name(self) -> String { match self { Topic::Stuff(s) => heading(name(s)), Topic::Beast(k) => heading(&beast(k)), Topic::Ail(a) => a.name().into() } }
     pub fn known(self, l: &Learnt) -> bool { match self { Topic::Stuff(s) => l.stuffs.contains(&s), Topic::Beast(k) => l.did(k, Done::Seen), Topic::Ail(a) => l.told(&Lesson::Hurt(a).id()) } }
-    /// What stands for its name until then.
-    pub fn unknown(self) -> &'static str { if matches!(self, Topic::Ail(_)) { "Not had yet" } else { "Not met yet" } }
     /// Its name in the records, once it has been looked at.
     pub fn id(self) -> String { match self { Topic::Stuff(s) => format!("page_{}", s.row().name.replace(' ', "_")), Topic::Beast(k) => format!("page_{}", beast(k)), Topic::Ail(a) => format!("page_{}", Lesson::Hurt(a).id()) } }
     pub fn page(self, l: &Learnt) -> Page { let mut p = match self { Topic::Stuff(s) => stuff(s, l), Topic::Beast(k) => creature(k, l), Topic::Ail(a) => Page { says: vec![wound(a).into()], more: false } }; p.says.retain(|s| !s.is_empty()); p }
@@ -57,7 +55,7 @@ fn stuff(s: Stuff, l: &Learnt) -> Page {
     let has = |k: MobKind| { let m = made(k, l); (m.of.iter().any(|o| o.0 == s && o.1 > FEW) || m.wears.contains(&s) || m.holds.contains(&s), l.did(k, Done::Struck) && anatomy(figure(k)).bleeds == Some(s)) };
     let who = |of: &dyn Fn((bool, bool)) -> bool| list(&l.beasts.iter().filter(|b| b.1 == Done::Seen && of(has(b.0))).map(|b| format!("the {}", beast(b.0))).collect::<Vec<_>>());
     let (on, runs) = (who(&|h| h.0), who(&|h| h.1));
-    let whose = [if on.is_empty() { on } else { format!("Seen on {on}.") }, if runs.is_empty() { runs } else { format!("It runs in {runs}.") }];
+    let whose = [if on.is_empty() || on == runs { String::new() } else { format!("Seen on {on}.") }, if runs.is_empty() { runs } else { format!("It runs in {runs}.") }];
 
     let mut does: Vec<String> = says(s).into_iter().filter(|t| l.knows(s, t.0)).map(|t| t.1).collect();
     let mut more = Trait::ALL.into_iter().any(|t| t.shows(s) && !l.knows(s, t));
@@ -94,7 +92,7 @@ fn made(k: MobKind, l: &Learnt) -> &'static Makeup {
 pub fn does(c: Can) -> (&'static str, &'static str) {
     match c {
         Can::See => ("sees", "is blind"), Can::Walk => ("walks", "has to crawl"), Can::Grip => ("holds", "can hold nothing"),
-        Can::Strike => ("strikes", "has nothing to strike with"), Can::Fly => ("flies", "comes down"), Can::Claw => ("claws", "can only ram you"),
+        Can::Strike => ("strikes", "has nothing to strike with"), Can::Fly => ("flies", "comes down"), Can::Claw => ("claws", "can only ram you"), Can::Talk => ("talks", "says no more"),
     }
 }
 fn limbs(of: &[Zone], can: Can) -> &'static str {

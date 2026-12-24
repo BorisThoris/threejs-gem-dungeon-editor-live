@@ -13,18 +13,23 @@ use crate::tuning::{*, building::{DOOR_BLAST, WALL_REACH}};
 #[derive(Default, Clone)]
 pub struct Hidden {
     pub rng: Option<Rng>,
-    pub drips: crate::drips::Drips,
+    pub drips: crate::drips::Drips, pub songs: crate::song::Songs,
     /// Where bodies may not stand; the same with bars and grates ignored; where the Warden will not go; where sound stops.
     /// What hangs in the air about the player: see `blind`.
-    pub scent: crate::blind::Scent,
+    pub scent: crate::blind::Scent, /// Until when nobody else begins a blow on the first floor: see `fair`.
+    pub turn_at: f32, /// The Warden has been seen at the glass, and that was said.
+    pub told_pull: bool,
     pub walk: Vec<bool>, pub thru: Vec<bool>, pub shun: Vec<bool>, pub deaf: Vec<bool>,
     pub dirty: bool, pub rev: u32,
     /// To the player; the Warden's own errand; the last loud thing that was not the player; the nest; and a spare for sound.
     pub to_player: Field, pub to_target: Field, pub to_lure: Field, pub to_nest: Field, pub ear: Field,
     pub player_key: (usize, u32), pub target_key: (usize, u32, bool),
-    pub noises: Vec<Noise>,
+    pub noises: Vec<Noise>, /// Until when what falls is still the same fall that has cost a heart already.
+    pub fell_on: f32, /// What stands though much is asked of it: who, how much it is used to, and for how many seconds: see `groan`.
+    pub used: Vec<(u32, f32, f32)>,
     pub stride: f32, pub loud_at: f32, pub struck: bool, pub still: f32, /// Until when the player goes unsteadily, having come down hard.
-    pub reels_until: f32, pub lamp_for: f32,
+    pub reels_until: f32, /// A deck has gone, so others may have to.
+    pub spans_ask: bool, pub lamp_for: f32,
     pub wards: Vec<(usize, f32)>,
     pub warden: WardenMind,
     pub bought: [bool; 4], pub heat_band: usize,
@@ -42,6 +47,14 @@ pub struct Hidden {
     pub edge: Option<(f32, f32)>, pub told_dull: bool,
     /// What kind of blow is landing, while one of the player's is. See `crate::blows`.
     pub force: Option<gem_matter::arms::Force>,
+    /// How much of the last one arrived under the iron it met, 0 to 1.
+    pub felt: f32,
+    /// How much of what a creature's weapon has just struck was as hard as itself. Until when there is a charge in which cells.
+    pub rung: f32, pub live: (f32, std::collections::BTreeSet<u32>),
+    /// While a shove lands that does harm. See `crate::limbs`.
+    pub fist: bool,
+    /// Seconds for which two stuffs in the player have been at each other. See `crate::within`.
+    pub brews: f32,
     /// Grains lying in each eighth of a tile, tiles where the wandering ones are (how many, what they come to), and scratch.
     pub heaps: Vec<u16>, pub crowd: Vec<ether::Crowd>, /// By tile: its place in `crowd` and one, and whether the player sees it (0 not asked, 1 no, 2 yes).
     pub spot: Vec<u16>, pub view: Vec<u8>, /// What the grains on their way to the purse come to.
@@ -57,6 +70,8 @@ pub struct Hidden {
     /// How fast the player would go, and where, if nothing were in the way.
     pub wants: (f32, f32),
     pub(crate) stumps: Vec<(usize, u32, crate::shards::Slices)>,
+    /// Where what lies about was a step ago, to be drawn from.
+    pub(crate) trail: crate::shards::rubble::Trail,
     /// Who is alive, for those who act. The way to somewhere only one of them wants to go, and where that is.
     pub folk: Vec<crate::minds::Folk>, pub to_errand: Field, pub errand_key: (usize, u32),
     /// Spore caps that have not gone off, by thing. Cells with something of the dead in them, and what. Where what grows is
@@ -75,11 +90,14 @@ pub struct Hidden {
 
     /// What is on its way to the store; walls that came down here; doors frozen shut, and until when; and what Draw has called.
     pub salvaging: crate::craft::Store, /// And what Mend has made that nobody has paid for, on this floor.
-    pub owing: [u32; gem_matter::Stuff::ALL.len()], pub gaps: Vec<crate::building::Weak>, pub iced: Vec<(usize, f32)>, pub drawn: Vec<usize>,
+    pub owing: crate::craft::Owed, pub gaps: Vec<crate::building::Weak>, pub iced: Vec<(usize, f32)>, /// What has come down hard in this step: where, and how loud.
+    pub jolts: Vec<(f32, f32, f32)>,
     /// The way each of those above is going: to where, and when that was worked out.
     pub rounds: Vec<((usize, u32), Field)>,
     /// Dart plates that somebody other than the player has trodden on.
     pub sprung: Vec<usize>,
+    /// Darts in the air, and how many have come out for each plate.
+    pub darts: Vec<crate::darts::Dart>,
     /// What had come down onto this floor when it was opened, as a save says it.
     pub fell: String,
     /// Only for comparing: see `World::lab_falls_free`.
@@ -89,12 +107,36 @@ pub struct Hidden {
     /// What came of nothing: see `crate::answers`.
     pub answers: crate::answers::Answers,
 }
+crate::pack::pack!(Hidden {
+    rng, walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, player_key, target_key, noises, stride, loud_at, struck, still, lamp_for,
+    wards, warden, bought, heat_band, lab, books_used, draft_at, next_id, plate_under, door_shut_at, beat_t, same_side, lure_key, nest_rev, lore_seed, checkpoint,
+    pitch, swing_tilt, stolen, pulled, told_husk, edge, told_dull, coming, pieces, doused, sparks, hiss_at, frost_at, beat, sink, to_errand, errand_key,
+    caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, jolts, wants, sprung, darts, rained, buried, scent, soothes_at, bursts, commission, rounds, answers,
+    drips, songs, reels_until, closes, force, fell, falls_free, fell_on, used, spans_ask, felt, rung, live, fist, brews, turn_at, told_pull,
+} anew {
+    // Filled for each noise before anybody asks it. `World::save_again` gives it its size.
+    ear: Field::default(),
+    // Counted out of the grains that lie, by `World::save_again`.
+    heaps: vec![],
+    // `ether::minds` empties these and fills them in every step, before anybody reads them; `mobs_step` does so with `folk`.
+    crowd: vec![], spot: vec![], view: vec![], feet: vec![], folk: vec![],
+    // Scratch: whoever reads one of these has just written it.
+    pose: vec![], spare: [vec![], vec![]], cut: Default::default(),
+    // The floor below is its seed and nothing else, and is drawn again when it is wanted.
+    below: Below(None),
+    // The lab's, and the lab is not saved.
+    why: None, trial: None, draft: None, room: None,
+    // Only for whoever draws what fell between two steps: what has no line in it is drawn where it is.
+    trail: Default::default(),
+});
 /// A floor that is being drawn. A copy of the world draws its own.
 #[derive(Default)]
 pub struct Below(pub Option<((u32, u32, Options), Drawing)>);
 /// By a thread of its own; or, where there are none, by the steps of the world, a breath in each.
 pub enum Drawing { Beside(std::thread::JoinHandle<Floor>), Between(std::sync::Mutex<gem_matter::slow::Slow<Floor>>), Done(Box<Floor>) }
 impl Drawing {
+    /// The floor itself, whenever it is asked for: it is waited for, so that everybody has the same answer at the same step.
+    fn made(self) -> Option<Drawing> { self.done().map(|f| Drawing::Done(f.into())) }
     fn on(&mut self) { if let Drawing::Between(f) = self && let Some(f) = f.get_mut().ok().and_then(|f| f.step()) { *self = Drawing::Done(Box::new(f)); } }
     fn done(self) -> Option<Floor> { match self { Drawing::Beside(t) => t.join().ok(), Drawing::Between(f) => f.into_inner().ok().map(|f| f.finish()), Drawing::Done(f) => Some(*f) } }
 }
@@ -102,15 +144,20 @@ impl Clone for Below { fn clone(&self) -> Below { Below(None) } }
 #[derive(Clone, Copy)]
 pub struct Noise { pub x: f32, pub y: f32, pub r: f32, pub mine: bool, /// Not a sound: it is meant for the Warden, and nobody else takes any notice.
     pub alarm: bool }
+crate::pack::pack!(Noise { x, y, r, mine, alarm });
 #[derive(Clone, Default)]
 pub struct WardenMind { pub lured_until: f32, pub scent_at: f32, pub learned: bool, pub wounds: i32, pub back_at: f32, pub beat_at: f32, pub search: f32, pub kept_out: bool, pub braced_until: f32, pub bit_until: f32, /// When it last struck home and how often running, and until when it has turned away.
     pub struck_at: f32, pub struck: i32, pub away_until: f32,
     pub knocks: crate::knocks::Knocks }
+crate::pack::pack!(WardenMind { lured_until, scent_at, learned, wounds, back_at, beat_at, search, kept_out, braced_until, bit_until, struck_at, struck, away_until, knocks });
 
 pub fn angle_gap(a: f32, b: f32) -> f32 {
     let d = (a - b).rem_euclid(std::f32::consts::TAU);
     if d > std::f32::consts::PI { std::f32::consts::TAU - d } else { d }
 }
+
+/// How high the middle of what is low lies over its feet: a rat, a barrel.
+const LOW_MIDDLE: f32 = 0.35;
 
 impl World {
     pub fn new(seed: u32, delver: Delver) -> World {
@@ -135,9 +182,13 @@ impl World {
         };
         let mut w = World {
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], pair: None, building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], lying: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), roots: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             codex: Default::default(),
-            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), green: Default::default(), sim: Hidden::default(),
+            hems: Default::default(),
+            streams: Default::default(),
+            slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), haven: Default::default(), landing: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), stars: Default::default(), gathered: Default::default(), snow: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), flies: Default::default(), sim: Hidden::default(),
+            clouds: Default::default(),
+            asleep: Default::default(),
         };
         w.sim.lore_seed = seed;
         w.know(Item::Bomb);
@@ -145,8 +196,11 @@ impl World {
     }
 
     /// Opens a floor: fresh ground, the toll it will ask, and the alarm this delver brings with them.
-    pub(crate) fn enter(&mut self, depth: u32) {
+    pub(crate) fn enter(&mut self, depth: u32) { let from = self.depth; self.leaves(); self.arrives(from, depth); }
+    /// The same for somebody who has left where they were already, `from` how deep. Where they have been before is as they left it.
+    pub(crate) fn arrives(&mut self, from: u32, depth: u32) {
         self.depth = depth;
+        if self.ways.stays && let Some(l) = self.wakes(crate::places::PlaceId::of(depth, self.cycle)) { return self.comes_back(l, from); }
         let floor = if depth == 0 { Floor::land(crate::land::LAND) } else if depth > FLOORS { Floor::crown_chamber(self.seed) } else {
             match self.sim.below.0.take() { Some((of, made)) if of == (self.seed, depth, Options::default()) => made.done(), _ => None }.unwrap_or_else(|| Floor::generate(self.seed, depth, Options::default()))
         };
@@ -156,17 +210,19 @@ impl World {
     pub(crate) fn open(&mut self, floor: Floor) {
         let depth = self.depth;
         self.floor = self.cut_ways(floor);
+        self.floor.place = crate::places::PlaceId::of(depth, self.cycle);
+        self.landing_dig();
         if depth > 0 { crate::support::rig(&mut self.floor); }
         self.building = crate::building::Building::of(&self.floor, self.building.rev);
+        self.floor.walls.may = crate::masonry::may_open(&self.floor);
+        self.floor.walls.plots = crate::bond::plots(&self.floor);
         for d in &self.floor.doors { if d.kind == DoorKind::Crack || d.kind == DoorKind::Vault || d.kind == DoorKind::Door {
             let solid = if d.kind == DoorKind::Crack { SOLID } else { 0 };
             for (x, y) in d.tiles() { self.floor.flags[(y * self.floor.w + x) as usize] |= OPAQUE | solid; }
         } }
-        for k in 0..self.grains.len() { if self.grains[k].mind == ether::Mind::Reel { self.salvage(self.grains[k].stuff); } }
-        let old = std::mem::take(&mut self.sim);
         // What was on its way arrives; what the Warden holds it goes on holding, for it goes down with you.
-        let coming: f32 = self.grains.iter().filter(|g| g.mind == ether::Mind::Reel).map(|g| g.worth).sum();
-        self.player.ether = (self.player.ether + coming).min(crate::tuning::ether::ETHER_MAX);
+        self.purse_fills();
+        let old = std::mem::take(&mut self.sim);
         let f = || Field::new(&self.floor);
         self.sim = Hidden {
             rng: Some(Rng::named(self.seed, &format!("play{depth}:{}", self.cycle))), dirty: true, books_used: old.books_used, lore_seed: old.lore_seed, stolen: old.stolen,
@@ -175,17 +231,14 @@ impl World {
         };
         // Sound goes over edges.
         self.sim.ear.feet = None;
+        self.sets_down(self.floor.start.0, self.floor.start.1);
         let p = &mut self.player;
-        (p.x, p.y) = self.floor.start;
-        p.z = self.floor.ground_at(p.x, p.y);
-        (p.pz, p.vz, p.stood) = (p.z, 0., (p.x, p.y));
-        (p.px, p.py, p.keys, p.kits, p.room, p.gloom_until, p.mire_until) = (p.x, p.y, 0, KITS, -2, 0., 0.);
-        p.safe_until = self.time + 1.5;
-        (p.ill, p.mends) = (0., 0.);
+        (p.keys, p.kits, p.ill, p.mends) = (0, KITS, 0., 0.);
         self.toll = self.floor.toll;
         self.alarm = if depth > FLOORS || depth == 0 { 0. } else { (depth - 1) as f32 * 0.5 + self.delver.info().alarm };
         self.slate_follows();
         self.dwell = 0.;
+        self.haven = Default::default();
         self.mapped = false;
         (self.arena, self.memory, self.boss, self.prompt) = (None, None, None, None);
         self.stats.floor_lamp = false;
@@ -196,26 +249,42 @@ impl World {
         self.sim.heaps.clear();
         self.fires.clear();
         self.props.clear();
+        self.slab = Default::default();
         self.lost.clear();
+        self.sim.darts.clear();
+        self.lying.clear();
         self.pools = crate::wet::Pools::dry(&self.floor, self.pools.rev);
+        // Before anybody asks what is wet: till then it is the water of the floor before.
+        self.stream_opens();
         self.senses_open();
-        self.sky_lay();
-        for s in self.floor.spawns.clone() {
+        self.weather_lays();
+        self.stars_lay();
+        self.gathered = Default::default();
+        let wisps = self.floor.nature_wisps();
+        for (i, s) in self.floor.spawns.clone().into_iter().enumerate() {
             // Further down more of them were gaoler's men.
             let clad = s.kind == MobKind::Bonehand && depth > 1 && (s.x as u32 * 7 + s.y as u32 * 13).wrapping_add(self.seed) % 6 < depth;
             // Some pools have a light over them, and those are cold.
-            let kind = if s.kind == MobKind::Toad && (s.x as u32 * 5 + s.y as u32 * 11).wrapping_add(self.seed) % 3 == 0 { MobKind::Wisp } else { s.kind };
+            let kind = if wisps.contains(&i) { MobKind::Wisp } else { s.kind };
             self.spawn(kind, s.x, s.y).clad = clad;
+            let shield = self.dealt_shield(clad, s.x, s.y);
+            if let Some(m) = self.mobs.last_mut() { m.shield = shield; }
         }
         self.growth = crate::wet::Pools::dry(&self.floor, self.growth.rev);
+        self.roots = Default::default();
         self.stores_fill();
         self.lay_out();
+        self.landing_lays();
+        self.picks_lay();
         self.growth_lay();
+        self.hems_lay();
         self.green_lay();
+        self.flies_lay();
         self.appetite_people();
         self.life_lay();
         if depth > 0 {
             self.being_settle();
+            self.pair_lays();
             self.lay_odd();
             self.lay_wonder();
             self.hide_secrets();
@@ -223,27 +292,30 @@ impl World {
             self.first_settle();
             self.clear_landing();
         } else {
-            (self.secrets, self.hoard, self.wonder, self.odds.here) = (Default::default(), vec![], None, None);
+            (self.secrets, self.hoard, self.wonder, self.odds.here, self.pair) = (Default::default(), vec![], None, None, None);
             self.folk_settle();
+            self.hooks_turn();
         }
         self.support_settles();
         self.flow_stills();
         self.ground_lay();
         self.cages_lay();
-        if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(crate::tuning::ether::ETHER_MAX); }
+        self.machines_lay();
+        self.warden_gone_gives();
         if depth > FLOORS {
             let hp = BOSS_HP * power(self.cycle);
             let at = self.mobs.iter_mut().find(|m| m.kind == MobKind::Crown).map_or((13.5, 12.5), |m| { (m.hp, m.max_hp) = (hp, hp); (m.x, m.y) });
             self.boss = Some(Boss { hp, max: hp, x: at.0, y: at.1, beat: 0, warning: false, progress: 0., outer: false, radius: BOSS_RADIUS, crown: crate::crown::Crown::at(at.0, at.1) });
         }
+        self.landing_opens();
         // Arrive looking at something: whatever sits on the throne, or down the longest view there is.
         let (x, y) = self.floor.start;
         self.player.face = match &self.boss {
             None if depth == 0 => -std::f32::consts::FRAC_PI_2,
             Some(b) => (b.y - y).atan2(b.x - x),
-            None => (0..24).map(|k| k as f32 * std::f32::consts::TAU / 24.).max_by(|a, b| nav::ray(&self.floor, x, y, *a, 30.).total_cmp(&nav::ray(&self.floor, x, y, *b, 30.))).unwrap_or(0.),
+            None if self.landing.on => self.landing_faces().unwrap_or(0.),
+            None => self.long_view(x, y),
         };
-        (self.player.vx, self.player.vy) = (0., 0.);
         self.emit(Ev::FloorStart, self.player.x, self.player.y, depth as f32);
         self.rebuild();
         self.ground_lands();
@@ -257,6 +329,13 @@ impl World {
     fn look_below(&mut self) {
         if let Some((_, f)) = &mut self.sim.below.0 { return f.on(); }
         if self.player.room == self.floor.exit_room as i32 { self.draws_below(); }
+    }
+    /// The next floor down, as it will be.
+    pub(crate) fn below(&mut self) -> Option<&Floor> {
+        self.draws_below();
+        let (of, d) = self.sim.below.0.take()?;
+        self.sim.below.0 = d.made().map(|d| (of, d));
+        match &self.sim.below.0 { Some((_, Drawing::Done(f))) => Some(f), _ => None }
     }
     pub(crate) fn draws_below(&mut self) {
         if self.depth >= FLOORS || self.sim.below.0.is_some() { return; }
@@ -277,7 +356,8 @@ impl World {
             id, kind, x, y, px: x, py: y, h: 0., z, pz: z, vz: 0., stood: (x, y), face: if matches!(kind, MobKind::Keeper | MobKind::Crown) { 1.57 } else { face }, mode, t: 0., hp, max_hp: hp,
             moving: false, hurt_until: 0., since: 1., room: self.floor.room_of(x, y), gone: matches!(kind, MobKind::Harrier | MobKind::Cutpurse), v: if kind == MobKind::Sentry { face } else { 0. },
             clad: false, body: ether::Body::default(), was: Default::default(), tx: x, ty: y, timer: 0., wounds: 0, flag: false, wits: Default::default(),
-            maw: vec![], fed: 0., soul: crate::life::Soul { temper: crate::life::Temper::born(self.seed, self.depth, id), ..Default::default() },
+            maw: vec![], fed: 0., lungs: Default::default(),
+            shield: None, soul: crate::life::Soul { temper: crate::life::Temper::born(self.seed, self.depth, id), ..Default::default() },
         });
         self.mobs.last_mut().unwrap()
     }
@@ -293,8 +373,14 @@ impl World {
     pub(crate) fn deed(&mut self, d: Deed) {
         if !self.deeds.contains(&d) { self.sky.heard(d); self.deeds.push(d); self.emit(Ev::DeedDone, self.player.x, self.player.y, d as usize as f32); }
     }
-    pub(crate) fn noise(&mut self, x: f32, y: f32, r: f32, mine: bool) { let r = r * self.sky_hushes(x, y); self.sim.noises.push(Noise { x, y, r, mine, alarm: false }); self.wonder_hums(r); }
+    pub(crate) fn noise(&mut self, x: f32, y: f32, r: f32, mine: bool) { let r = r * self.sky_hushes(x, y) * self.haven_hushes(x, y); self.sim.noises.push(Noise { x, y, r, mine, alarm: false }); self.wonder_hums(r); }
     pub(crate) fn rouse(&mut self, by: f32) {
+        // Nothing that is done in a haven is heard of.
+        if by > 0. && self.in_haven(self.player.x, self.player.y) { return; }
+        self.stirs(by);
+    }
+    /// The same wherever one is: a gem out of its place is missed through any door.
+    pub(crate) fn stirs(&mut self, by: f32) {
         // Under the sky there is nobody to rouse.
         if self.is_above() { return; }
         let was = self.alarm;
@@ -359,7 +445,7 @@ impl World {
             s.walk[i] = g & SOLID != 0;
             s.deaf[i] = g & SOLID != 0 && g & OPAQUE != 0;
         }
-        if f.tall { let feet = crate::heights::Feet::of(f); for to in [&mut s.to_player, &mut s.to_target, &mut s.to_lure, &mut s.to_nest, &mut s.to_errand] { to.feet = feet.clone(); } }
+        if f.tall { let feet = crate::heights::Feet::of(f); for to in [&mut s.to_player, &mut s.to_target, &mut s.to_lure, &mut s.to_nest, &mut s.to_errand].into_iter().chain(s.rounds.iter_mut().map(|r| &mut r.1)) { to.feet = feet.clone(); } }
         s.thru.copy_from_slice(&s.walk);
         for d in &f.doors { for (x, y) in d.tiles() {
             let i = (y * f.w + x) as usize;
@@ -369,7 +455,7 @@ impl World {
         crate::ground::holes(f, &mut s.walk, &mut s.thru);
         for (i, _) in &s.iced { for (x, y) in f.doors[*i].tiles() { s.walk[(y * f.w + x) as usize] = true; } }
         s.shun.copy_from_slice(&s.walk);
-        for (room, _) in &s.wards { for i in 0..n { if f.room_at[i] == *room as i16 { s.shun[i] = true; } } }
+        for room in s.wards.iter().map(|w| w.0).chain(self.haven.holds.then_some(self.haven.room as usize)) { for i in 0..n { if f.room_at[i] == room as i16 { s.shun[i] = true; } } }
         if s.warden.learned { for t in &f.things { if crate::traps::live(t) || t.kind == ThingKind::Slab { s.shun[f.idx(t.x, t.y)] = true; } } }
     }
 
@@ -386,14 +472,15 @@ impl World {
         let _rows = gem_matter::trial::read(self.sim.trial);
         self.shown();
         self.why_begin();
+        let said = self.events.len();
         self.phase_t += DT;
         match self.phase {
             Phase::Play => {}
-            Phase::Descend => { if self.phase_t > 3.4 || self.phase_t > 0.8 && (input.use_ || input.attack) { self.phase = Phase::Play; self.phase_t = 0.; } return; }
+            Phase::Descend => { if self.phase_t > 3.4 || self.landing.on && self.phase_t > crate::tuning::landing::DARK || self.phase_t > 0.8 && (input.use_ || input.attack) { self.phase = Phase::Play; self.phase_t = 0.; } return; }
             _ => return,
         }
         self.time += DT;
-        self.dwell += DT;
+        if !self.landing_waits() { self.dwell += DT; }
         if self.depth == 0 { self.note_open(); }
         self.stats.seconds += DT;
         self.move_player(input);
@@ -409,8 +496,13 @@ impl World {
         self.doors();
         self.things();
         self.support_step();
+        self.decks_step();
+        self.spans_step();
         self.frame_step();
         self.building_step();
+        self.walls_step();
+        self.walls_burn();
+        self.beams_burn();
         self.events_step();
         self.ground_step();
         if self.phase != Phase::Play { return; }
@@ -418,20 +510,23 @@ impl World {
         self.doors_burn();
         self.arena();
         self.memory();
+        self.haven_step();
+        self.landing_step();
         if self.sim.dirty { self.rebuild(); }
-        let key = (self.floor.idx(self.player.x, self.player.y), self.sim.rev);
+        let at = self.player_place();
+        let key = (at, self.sim.rev);
         if key != self.sim.player_key {
             self.sim.player_key = key;
             let s = &mut self.sim;
-            s.to_player.flood(self.player.x, self.player.y, &s.walk, nav::FAR - 1);
+            s.to_player.flood_from(at, &s.walk, nav::FAR - 1);
         }
         self.why_mark("building");
-        self.mobs_step();
-        self.life_step();
+        if !self.landing_waits() { self.mobs_step(); self.life_step(); }
         self.why_mark("creatures");
         self.ether_step();
         self.why_mark("body heat");
         self.senses_step();
+        self.clouds_step();
         self.poison_step();
         self.wilful_step();
         self.lode_step();
@@ -442,12 +537,15 @@ impl World {
         self.light_up();
         if self.phase == Phase::Play { self.prompt = self.target().map(|t| t.1); }
         self.fate_step();
+        self.flakes_step(said);
         self.why_mark("the rest");
         self.why_end();
     }
 
     fn move_player(&mut self, input: &Input) {
         let (time, band) = (self.time, self.band());
+        let held = self.root_drags(self.player.x, self.player.y);
+        let holds = self.grips(self.player.x, self.player.y);
         let p = &mut self.player;
         (p.px, p.py) = (p.x, p.y);
         p.act_t += DT;
@@ -456,18 +554,18 @@ impl World {
         let busy = matches!(p.act, Act::Attack | Act::Shove);
         p.moving = len > 0.1;
         p.sprinting = p.moving && input.sprint && !busy;
-        let wet = self.floor.tile(p.x, p.y) == Tile::Water && self.pools.at(p.x, p.y).is_none();
+        let wet = (self.floor.tile(p.x, p.y) == Tile::Water || self.streams.deep(&self.floor, p.x, p.y) > 0.) && self.pools.at(p.x, p.y).is_none();
         let mired = time < p.mire_until;
         let mut speed = if p.sprinting { DASH } else { WALK };
         if time < p.swift_until { speed *= SWIFT; }
         if mired { speed *= MIRE; }
+        if held && !mired { speed *= crate::tuning::changes::briar::DRAGS; }
         if busy { speed *= 0.5; }
         if wet { speed *= 0.85; }
         // Of a bad leg and a bad floor the worse one tells, not both.
         let (gait, ground) = (p.wounds.gait(p.sprinting), if mired { MIRE } else { 1. } * if wet { 0.85 } else { 1. });
         if gait < ground { speed *= gait / ground; }
         self.sim.wants = (mx * speed, my * speed);
-        let holds = self.pools.at(p.x, p.y).map_or(1., |(s, _)| gem_matter::bank::grip(s));
         if time < self.sim.reels_until { speed *= crate::tuning::falls::REELING; }
         // Nothing to push off from in the air, whatever lies under it.
         let grip = (FOOTING * DT * if p.vz != 0. { crate::tuning::falls::STEERS } else { holds }).min(1.);
@@ -476,12 +574,12 @@ impl World {
         (mx, my) = (p.vx * DT, p.vy * DT);
         match input.aim { Some(a) => p.face = a, None if p.moving && !busy => p.face = input.my.atan2(input.mx), _ => {} }
         if p.act == Act::Hurt && p.act_t < 0.18 { (mx, my, p.vx, p.vy) = (0., 0., 0., 0.); }
-        (p.x, p.y, _) = nav::slide_at(&self.floor, (p.x, p.y, p.z), mx, my, PLAYER_R, &self.sim.walk, false);
+        (p.x, p.y, _) = nav::slide_at(&self.floor, (p.x, p.y, p.z), mx, my, PLAYER_R, crate::heights::HEAD, &self.sim.walk, false);
         let gone = (p.x - p.px).hypot(p.y - p.py);
         // Speed is what the walls allowed.
         (p.vx, p.vy) = ((p.x - p.px) / DT, (p.y - p.py) / DT);
         p.act = match p.act {
-            Act::Attack if p.act_t < p.weapon.info().windup + 0.2 => Act::Attack,
+            Act::Attack if p.act_t < p.holds().windup + 0.2 => Act::Attack,
             Act::Shove if p.act_t < 0.32 => Act::Shove,
             Act::Hurt if p.act_t < 0.28 => Act::Hurt,
             was => {
@@ -494,32 +592,35 @@ impl World {
 
         // Feet.
         self.sim.stride += gone;
-        let (x, y, run) = (p.x, p.y, p.sprinting);
+        let (x, y, run, way) = (p.x, p.y, p.sprinting, p.vy.atan2(p.vx));
         let hush = if mired { 0.2 } else { 1. };
-        if self.sim.stride > if run { 1.25 } else { 0.9 } {
+        // Who weighs little steps further, and hardly to be heard.
+        let step = self.step_weighs();
+        if self.sim.stride > (if run { 1.25 } else { 0.9 }) / step.sqrt() {
             self.sim.stride = 0.;
             self.emit(if wet { Ev::Splash } else { Ev::Step }, x, y, run as u8 as f32);
             self.tread_mine();
+            if run { use crate::tuning::drifts::*; self.heaps_flung(x, y, KICK, KICKED, 1.6, Some(way)); }
             let r = if run { noise::SPRINT } else if wet { noise::SPLASH * 0.6 } else { noise::WALK };
             let soft = self.growth_hush(x, y) * self.green_hush(x, y);
             let gear = &self.player.gear;
-            let (loud, plates) = (gear.loud(), (gear.armour() * 100.) as u64);
+            let (loud, plates) = (gear.loud() * self.player.limbs.loud(), (gear.armour() * 100.) as u64);
             if plates > 0 { self.events.push(Event { kind: Ev::Clink, x, y, n: run as u8 as f32, cells: plates, ..Default::default() }); }
-            self.noise(x, y, r * hush * loud * soft, true);
+            self.noise(x, y, r * hush * loud * soft * step, true);
         }
 
         // The lamp.
         let gloomy = time < self.player.gloom_until;
         if input.lamp {
             if gloomy { self.say("The lantern will not catch. Find a lit brazier."); }
-            else if self.player.lamp_up { self.player.lamp_up = false; self.player.raise = 0.; self.emit(Ev::LampDown, x, y, 0.); }
-            else if self.player.oil < RAISE_OIL { self.say("Too little oil to raise the lantern."); self.emit(Ev::Deny, x, y, 0.); }
+            else if self.player.lamp_up { self.player.lamp_up = false; self.player.raise = 0.; self.goes_out(x, y, 0.); }
+            else if self.player.oil < RAISE_OIL { self.say("Too little in the lantern to raise it."); self.emit(Ev::Deny, x, y, 0.); }
             else { self.player.lamp_up = true; self.player.raise = 0.; self.player.oil -= RAISE_OIL; self.emit(Ev::LampUp, x, y, 0.); }
         }
         let p = &mut self.player;
         if p.lamp_up { p.raise = (p.raise + DT / RAISE_S).min(1.); self.sim.lamp_for += DT; if self.sim.lamp_for > 8. { self.stats.floor_lamp = true; } }
-        if p.lamp_up && p.oil <= 0. { p.lamp_up = false; p.raise = 0.; self.say("The oil is gone, and the lantern goes out."); }
-        let lit = BANDS[band_for(self.player.oil, self.player.lamp_up && !gloomy)].sees;
+        if p.lamp_up && p.oil <= 0. { p.lamp_up = false; p.raise = 0.; self.say("The lantern is empty, and goes out."); }
+        let lit = BANDS[band_for(self.player.oil, self.player.lamp_up && !gloomy)].sees * if self.player.lamp_up { self.lamp_wick().far } else { 1. };
         let p = &mut self.player;
         let goal = BANDS[4].sees + (lit - BANDS[4].sees) * p.raise;
         p.sees += (if gloomy { BANDS[4].sees } else { goal } - p.sees) * 0.15;
@@ -536,7 +637,7 @@ impl World {
     fn enter_room(&mut self, id: usize) {
         let first = !self.floor.rooms[id].visited;
         self.floor.rooms[id].visited = true;
-        if self.player.lamp_up && self.dwell > 0.5 && self.depth > 0 { self.player.oil = (self.player.oil - if first { OIL_NEW_ROOM } else { OIL_KNOWN_ROOM }).max(0.); }
+        if self.player.lamp_up && self.dwell > 0.5 && self.depth > 0 { let takes = if first { OIL_NEW_ROOM } else { OIL_KNOWN_ROOM }; self.player.oil = (self.player.oil - takes / self.lamp_wick().lasts).max(0.); }
         for l in self.floor.rooms[id].links.clone() { if self.floor.rooms[l].kind != RoomKind::Secret { self.floor.rooms[l].charted = true; } }
         if first && self.depth > 0 { self.stats.rooms += 1; }
         self.emit(Ev::EnterRoom, self.player.x, self.player.y, id as f32);
@@ -574,7 +675,7 @@ impl World {
                 if let Some(w) = edge { self.equip(w); self.say("No powder left."); }
                 return;
             }
-            let reach = if shove { SHOVE_REACH } else { self.player.weapon.info().reach };
+            let reach = if shove { SHOVE_REACH } else { self.player.holds().reach };
             if input.aim.is_none() {
                 // No pointer: turn to the nearest thing worth hitting.
                 let near = self.mobs.iter().filter(|m| m.fightable()).map(|m| ((m.x - x).hypot(m.y - y), (m.y - y).atan2(m.x - x))).filter(|m| m.0 < reach + 1.4 && angle_gap(m.1, self.player.face) < 2.2)
@@ -586,10 +687,11 @@ impl World {
             p.act_t = 0.;
             self.sim.struck = false;
             if shove { p.act = Act::Shove; p.shove_at = time + SHOVE_WINDUP + SHOVE_RECOVERY * sore; }
-            else { p.act = Act::Attack; p.ready_at = time + p.gear.bound.takes(p.weapon, slow); }
+            else { p.act = Act::Attack; p.ready_at = time + p.gear.bound.takes(p.weapon, p.holds(), slow); }
+            if !shove { p.gear.loads_until = if p.weapon.info().balls > 0 { p.ready_at } else { 0. }; }
         }
         let p = &self.player;
-        let due = match p.act { Act::Attack => p.act_t >= p.weapon.info().windup, Act::Shove => p.act_t >= SHOVE_WINDUP, _ => false };
+        let due = match p.act { Act::Attack => p.act_t >= p.holds().windup, Act::Shove => p.act_t >= SHOVE_WINDUP, _ => false };
         if due && !self.sim.struck { self.sim.struck = true; self.strike(self.player.act == Act::Shove); }
 
         if free && (input.next || input.prev) && self.player.weapons.len() > 1 {
@@ -598,14 +700,15 @@ impl World {
             let to = ws[(at + if input.next { 1 } else { n - 1 }) % n];
             self.equip(to);
         }
-        if input.slot > 0 { let e = self.use_item(input.slot as usize - 1); if !e.is_empty() { self.say(e); self.emit(Ev::Deny, x, y, 0.); } }
+        if input.slot > 0 { let place = input.slot as usize - 1; let e = if input.toss { self.toss(place) } else { self.use_item(place) }; if !e.is_empty() { self.say(e); self.emit(Ev::Deny, x, y, 0.); } }
         if input.mark && self.player.room >= 0 { let r = &mut self.floor.rooms[self.player.room as usize]; r.marked = !r.marked; }
-        if input.drop_key && self.player.keys == 0 { self.lay_down(); }
+        if input.drop_key && self.player.keys == 0 && !(self.player.weapon == Weapon::Found && self.lays_found(None)) && !self.lay_shield() { self.lay_down(); }
         if input.drop_key && self.player.keys > 0 {
             self.player.keys -= 1;
             let (dx, dy) = self.free_near(x, y);
             let room = self.player.room.max(0) as usize;
-            self.set_down(ThingKind::Key, dx, dy, room);
+            let i = self.set_down(ThingKind::Key, dx, dy, room);
+            self.goods_fall(i, lying::FROM_HAND, gem_matter::V::default());
             self.emit(Ev::Key, x, y, 0.);
         }
         if input.bar { self.bar(); }
@@ -615,14 +718,19 @@ impl World {
     fn strike(&mut self, shove: bool) {
         let p = &self.player;
         if !shove && p.weapon.info().balls > 0 { return self.shoot(); }
-        let (x, y, face, w) = (p.x, p.y, p.face, p.weapon.info());
-        let (reach, arc, damage) = if shove { (SHOVE_REACH, SHOVE_ARC, 0) } else { (w.reach, w.arc, w.damage + self.cuts()) };
-        self.emit(if shove { Ev::Shove } else { Ev::Swing }, x, y, self.player.weapon as usize as f32);
+        let (x, y, face, w) = (p.x, p.y, p.face, *p.holds());
+        let (reach, arc, damage) = if shove { (SHOVE_REACH, SHOVE_ARC, self.fist().unwrap_or(0)) } else { (w.reach, w.arc, w.damage + self.cuts()) };
+        let (reach, damage) = if shove { (reach, damage) } else { self.with_what_is_left(reach, damage) };
+        self.emit(if shove { Ev::Shove } else { Ev::Swing }, x, y, self.player.gear.like(self.player.weapon) as usize as f32);
         self.noise(x, y, noise::SWING, true);
         // Right to left and down, never twice the same.
         self.sim.swing_tilt = -0.5 + self.rng().between(-0.4, 0.4);
-        let thrust = self.player.weapon == Weapon::Spear;
-        let lit = !shove && self.blade_sears();
+        let thrust = self.player.thrusts();
+        let fist = shove && damage > 0;
+        // Whether it lands as something hard does, or only pushes.
+        let hard = !shove || fist;
+        let lit = if shove { self.fist_sears() } else { self.blade_sears() };
+        self.sim.fist = fist;
         let mut fire = false;
         let mut mobs = std::mem::take(&mut self.mobs);
         let mut any = false;
@@ -636,11 +744,13 @@ impl World {
             any = true;
             // Something so big is struck where one looks, and not in the middle.
             let a = if gem_matter::bulky(m.figure()) { face } else { dy.atan2(dx) };
-            let cut = if shove { Cut::None } else { self.aimed_at(a, thrust, m.z) };
+            // An edge sweeps across all of it; a point goes where it is pointed.
+            let cut = if fist { self.punches(a, m.z) } else if shove { Cut::None } else { self.aimed_at(if thrust { face } else { a }, thrust, m.z) };
             self.wound(m, damage, a, if shove { 1.6 } else { 0.35 * self.heft() }, cut);
             if !shove { self.coat_lands(m, lit); } else { self.cold_touch(m); }
+            if fist { self.fist_wets(m); }
             if !ether::parts(m.kind) { self.rang(m.figure()); }
-            if !shove { self.codex_struck(m); }
+            if shove { self.shield_shoves(m, a); } else { self.charge_climbs(m); self.codex_struck(m); }
             fire |= !shove && m.burning();
             if lit { self.kindle(m, 0.9); }
         }
@@ -648,34 +758,41 @@ impl World {
         self.mobs = mobs;
         // Furniture breaks, and what is in it falls out. A flame does not stop a blade.
         let mut stopped = any;
+        let digs = if shove { None } else { self.digs_down(reach) };
         for i in 0..self.floor.things.len() {
+            if crate::elder::is_elder(self.floor.things[i].kind) { if !shove && self.elder_struck(i, face, reach.min(2.), damage, thrust, lit) { (any, stopped) = (true, true); } continue; }
             let t = &self.floor.things[i];
             let flame = is_alight(t);
             let (tx, ty, hangs) = (t.x, t.y, !is_breakable(t.kind));
-            if t.gone || !(flame || !shove && (is_breakable(t.kind) || lit && ether::flammable(t.kind))) || !self.level_with(tx, ty) { continue; }
+            if t.gone || !(flame || hard && (is_breakable(t.kind) || lit && ether::flammable(t.kind))) || !self.level_with_thing(t) { continue; }
             let (dx, dy) = (t.x - x, t.y - y);
             let a = dy.atan2(dx);
-            if dx.hypot(dy) - 0.3 >= reach.min(2.) || angle_gap(a, face) >= arc.to_radians() { continue; }
+            if dx.hypot(dy) - 0.3 >= reach.min(2.) || angle_gap(a, face) >= arc.to_radians() || digs.is_some_and(|far| self.beside_the_pit(far, dx, dy)) { continue; }
             any = true;
             stopped |= !flame;
             if flame && shove { self.spill(i, a); }
             else if flame { fire = true; }
             else if lit && (self.ignite_by(tx, ty, 0., crate::blame::Spark::You) || hangs) {}
             // What does not take fire is struck like anything else.
-            else { let cut = self.aimed_at(a, thrust, self.floor.ground_at(tx, ty)); self.lets_out(); self.chip(i, damage, a, cut); }
+            else { let cut = self.aimed_at(a, thrust || fist, self.floor.foot_of(&self.floor.things[i])); self.lets_out(); self.chip(i, damage, a, cut); }
         }
-        if shove && !any && !self.shard_shoved(reach.min(1.4)) { self.heaves(reach); }
+        if shove && !any && !self.shard_shoved(reach.min(1.4)) && !self.goods_struck(reach.min(1.4), true) { self.heaves(reach); }
+        if !shove && !any && self.goods_struck(reach, false) { (any, stopped) = (true, true); }
         // What lies there is cut where it is looked at.
         if !shove && !any { if let Some((k, _)) = self.shard_ahead(face, reach.min(crate::tuning::building::WALL_REACH)) { let cut = self.aimed(face, thrust); self.shard_cut(k, damage, face, cut); (any, stopped) = (true, true); } }
         if !stopped && !shove && self.trap_struck(damage, reach, arc.to_radians(), thrust) { (any, stopped) = (true, true); }
+        // What grows over a wall is met before the wall is.
+        if !shove && !stopped { if let Some((i, k, _)) = self.root_ahead(face, reach.min(crate::tuning::building::WALL_REACH), crate::tuning::roots::NEAR) { let cut = self.aimed(face, thrust); self.root_struck(i, k, damage, face, cut, lit); (any, stopped) = (true, true); } }
         if !stopped && !shove && self.ground_hewn(damage, reach) { (any, stopped) = (true, true); }
-        if !stopped && !shove { any |= self.hew(damage, reach.min(WALL_REACH), thrust); }
+        if !stopped && hard { any |= self.hew(damage, reach.min(WALL_REACH), thrust || fist); }
         if !shove { self.growth_cut(reach, arc.to_radians()); self.green_cut(reach, arc.to_radians()); }
         if any { self.noise(x, y, noise::HIT, true); }
         self.wear(any);
         if shove { self.cold_hand(); }
-        if fire { self.light_blade(); }
+        if fire && !shove { self.light_blade(0.8); }
         if !shove { self.swept(reach, arc.to_radians(), any); }
+        self.sim.fist = false;
+        if shove { self.fist_wears(any, reach); if !any { self.slab_thrown(); } }
     }
 
     /// One charge, `balls` straight lines. A ball stops in the first thing it meets: a body, a barrel, a wall.
@@ -688,6 +805,8 @@ impl World {
         if p.charges > 0 { p.charges -= 1; } else { p.ether -= crate::tuning::ether::ETHER_SHOT; self.emit(Ev::EtherShot, x, y, crate::tuning::ether::ETHER_SHOT); }
         self.emit(Ev::Shoot, x, y, self.player.weapon as usize as f32);
         self.noise(x, y, w.noise, true);
+        self.gas_muzzle();
+        if !ether { let far = crate::nav::ray(&self.floor, x, y, face, 1.2); self.gas_pour(gem_matter::Stuff::Ash, x + face.cos() * far * 0.9, y + face.sin() * far * 0.9, crate::tuning::flakes::POWDER * if w.balls > 1 { 1.7 } else { 1. }, crate::tuning::flakes::POWDER_EACH); }
         // Where the charge comes down is settled before the ball has killed whoever stands there.
         let charge = ether.then(|| self.comes_down(x, y, face));
         let mut mobs = std::mem::take(&mut self.mobs);
@@ -695,35 +814,52 @@ impl World {
             let a = face + (self.rng().unit() - self.rng().unit()) * w.arc.to_radians();
             let (dx, dy) = (a.cos(), a.sin());
             // On one level a ball finds what it is pointed at, high or low; to another level it has to be aimed.
-            let flat = nav::ray(&self.floor, x, y, a, w.reach);
-            let (tall, eye, tilt) = (self.floor.tall, self.player.z + EYE_H - 0.1, self.sim.pitch.tan());
-            let line = if tall { nav::flight(&self.floor, (x, y, eye), a, tilt, w.reach) } else { flat };
+            let (tall, tilt) = (self.floor.tall, self.sim.pitch.tan());
+            let eye = if tall { self.player.z } else { self.floor.ground_at(x, y) } + EYE_H - 0.1;
+            // Through a hole in a wall, or into what is left about it.
+            let mut flat = nav::ray(&self.floor, x, y, a, w.reach);
+            let block = crate::masonry::stops(&self.floor, x, y, eye, tilt, a, flat);
+            if let Some(b) = block { flat = b.0; }
+            let line = if tall { nav::flight(&self.floor, (x, y, eye), a, tilt, w.reach).min(flat) } else { flat };
             let mut far = line;
             let lined = |feet: f32, d: f32, far: f32, first: bool| {
                 if !tall { return d < far; }
                 if (feet - eye + EYE_H - 0.1).abs() <= crate::heights::CLIMB { return d < if first { flat } else { far }; }
                 d < far && (-0.4..2.3).contains(&(eye + tilt * d - feet))
             };
+            // On one level what is heaped stops it nevertheless, if it lies between the eye and the middle of whom it is meant for.
+            let behind = |high: f32, d: f32| !tall && d > 0.2 && self.floor.mound_ahead((x, y, eye), a, (self.floor.ground_at(x + dx * d, y + dy * d) + high - eye) / d, d).is_some();
             // How far along the line a body of this width is met.
             let meet = |tx: f32, ty: f32, r: f32| { let (ux, uy) = (tx - x, ty - y); let along = ux * dx + uy * dy; let off = (ux * dy - uy * dx).abs(); (along > 0. && off < r).then(|| (along - (r * r - off * off).sqrt()).max(0.05)) };
             let (mut mob, mut thing) = (None, None);
             for (i, m) in mobs.iter().enumerate().filter(|(_, m)| m.fightable()) {
                 let r = match m.kind { MobKind::Warden | MobKind::Keeper => 0.6, MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Chiton => 0.3, MobKind::Crown => 1., _ => 0.42 };
-                if let Some(d) = meet(m.x, m.y, r).filter(|d| lined(m.z + if tall { m.h } else { 0. }, *d, far, mob.is_none())) { (far, mob) = (d, Some(i)); }
+                if let Some(d) = meet(m.x, m.y, r).filter(|d| lined(m.z + if tall { m.h } else { 0. }, *d, far, mob.is_none()) && !behind(if r < 0.4 { LOW_MIDDLE } else { nav::WAIST }, *d)) { (far, mob) = (d, Some(i)); }
             }
             for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && (takes_blows(t.kind) || is_alight(t))) {
                 // A torch hangs on the very wall that stops the ball.
-                if let Some(d) = meet(t.x, t.y, 0.38).filter(|d| lined(if tall { self.floor.ground_at(t.x, t.y) } else { 0. }, *d - if t.kind == ThingKind::Torch && mob.is_none() { 0.2 } else { 0. }, far, mob.is_none() && thing.is_none())) { (far, mob, thing) = (d, None, Some(i)); }
+                if crate::elder::is_elder(t.kind) { if let Some((_, d)) = self.elder_met(i, a, far + 0.6, 0.08) { (far, mob, thing) = (d, None, Some(i)); } continue; }
+                if let Some(d) = meet(t.x, t.y, 0.38).filter(|d| lined(if tall { self.floor.foot_of(t) } else { 0. }, *d - if t.kind == ThingKind::Torch && mob.is_none() { 0.2 } else { 0. }, far, mob.is_none() && thing.is_none()) && !behind(if is_hung(t.kind) { nav::WAIST } else { LOW_MIDDLE }, *d)) { (far, mob, thing) = (d, None, Some(i)); }
             }
-            let shard = if mob.is_none() && thing.is_none() { self.shard_ahead(a, far) } else { None };
+            let mound = if tall || mob.is_some() || thing.is_some() { None } else { self.floor.mound_ahead((x, y, eye), a, tilt, far) };
+            if let Some(d) = mound { self.flies_off(gem_matter::Stuff::Earth, crate::flakes::colour(gem_matter::Stuff::Earth), 26, (x + dx * d, y + dy * d, 0.02), Some(a + std::f32::consts::PI), 1.4, 1.6); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h: 0.02, ..Default::default() }); continue; }
+            // Whoever is behind a piece has it in front of them.
+            let shard = self.shard_ahead(a, far);
             if let Some((k, d)) = shard { let h = (EYE_H - 0.1 + self.sim.pitch.tan() * d).clamp(0.05, 2.5); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.shard_cut(k, w.damage, a, cut); continue; }
+            if mob.is_none() && thing.is_none() && let Some((i, k, d)) = self.root_ahead(a, far + 0.15, 0.04) { let h = (EYE_H - 0.1 + self.sim.pitch.tan() * d).clamp(0.05, 2.9); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.root_struck(i, k, w.damage, a, cut, false); continue; }
             if mob.is_none() && thing.is_none() { self.trap_shot(w.damage, a, w.reach); self.ground_hewn(w.damage, w.reach); }
-            if mob.is_none() && thing.is_none() { if let Some((fx, fy)) = self.floor_ahead(w.reach) { self.shatter(fx, fy, crate::tuning::heat::BALL_CRACKS); } }
+            if mob.is_none() && thing.is_none() { if let Some((fx, fy)) = self.floor_ahead(w.reach) { self.shatter(fx, fy, crate::tuning::heat::BALL_CRACKS); self.goods_shot(fx, fy, a); } }
+            if ether && mob.is_some_and(|i| self.prism_drinks(&mobs[i])) { continue; }
             if let Some(i) = mob { let cut = self.aimed_at(a, true, mobs[i].z); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
-            else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) { let cut = self.aimed_at(a, true, self.floor.ground_at(self.floor.things[i].x, self.floor.things[i].y)); self.lets_out(); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
+            else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) { let cut = self.aimed_at(a, true, self.floor.foot_of(&self.floor.things[i])); self.lets_out(); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
             // The ground, or the side of something higher: only what is marked on a wall is.
             else if tall && line < flat - 0.01 { let h = (eye + tilt * line - self.floor.ground_at(x + dx * (line - 0.02), y + dy * (line - 0.02))).max(0.02); self.events.push(Event { kind: Ev::Puff, x: x + dx * (line - 0.02), y: y + dy * (line - 0.02), n: 1., h, ..Default::default() }); }
-            else if far < w.reach { if let Some(m) = crate::building::meets(&self.floor, x, y, a, w.reach) { self.mar(m, (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5), w.damage as f32); } else if let Some(i) = self.meets_door(x, y, a, w.reach) { let cut = self.aimed(a, true); self.batter(i, w.damage, a, cut); } let n = 1. + self.rng().unit() * 0.7; let (hx, hy, h) = (x + dx * (far - 0.06), y + dy * (far - 0.06), (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5)); self.events.push(Event { kind: Ev::Puff, x: hx, y: hy, n, h, ..Default::default() }); }
+            else if far < w.reach { if let Some((_, n, k)) = block.filter(|b| b.0 == far) { self.wall_harm(n, k, w.damage as f32, f32::MAX, (dx * 0.6, dy * 0.6)); } else if let Some(m) = crate::building::meets(&self.floor, x, y, a, w.reach) {
+                let (h, hx, hy) = ((EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5), x + dx * (far - 0.05), y + dy * (far - 0.05));
+                let of = self.floor.shows_at(hx, hy, self.floor.ground_at(hx, hy) + h, crate::building::SIDES[m.side as usize]);
+                self.codex_saw(of, crate::codex::Trait::Ball, hx, hy);
+                self.mar(m, h, w.damage as f32);
+            } else if let Some(i) = self.meets_door(x, y, a, w.reach) { let cut = self.aimed(a, true); self.batter(i, w.damage, a, cut); } let n = 1. + self.rng().unit() * 0.7; let (hx, hy, h) = (x + dx * (far - 0.06), y + dy * (far - 0.06), (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5)); self.events.push(Event { kind: Ev::Puff, x: hx, y: hy, n, h, ..Default::default() }); }
             if let Some(i) = mob { self.codex_struck(&mobs[i]); }
         }
         mobs.append(&mut self.mobs);
@@ -751,13 +887,15 @@ impl World {
     pub(crate) fn smashed(&mut self, i: usize, by: Option<(f32, f32)>) {
         if self.floor.things[i].kind == ThingKind::Sluice { return self.store_opens(i, true); }
         if self.floor.things[i].kind == ThingKind::Wonder && self.wonder_struck(i, false) { return; }
+        if self.floor.things[i].gone { return; }
+        self.snow_drops(i);
         let t = &mut self.floor.things[i];
-        if t.gone { return; }
         t.gone = true;
         let (x, y, room) = (t.x, t.y, t.room);
-        let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, ThingKind::Tub => gem_matter::Figure::Tub, ThingKind::Cask => gem_matter::Figure::Cask, ThingKind::Sac => gem_matter::Figure::Sac, ThingKind::Sporecap => gem_matter::Figure::Sporecap,
+        let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, ThingKind::Tub => crate::props::tub(t), ThingKind::Cask => gem_matter::Figure::Cask, ThingKind::Sac => gem_matter::Figure::Sac, ThingKind::Sporecap => gem_matter::Figure::Sporecap,
             ThingKind::Jar => crate::props::jar(t), ThingKind::Lodestone => gem_matter::Figure::Lodestone, ThingKind::Lamp => gem_matter::Figure::Lamp,
             _ => crate::props::stance(t).map_or(gem_matter::Figure::Urn, |s| s.0) };
+        let lit = t.kind == ThingKind::Lamppost && std::mem::take(&mut t.on);
         let of = if t.kind == ThingKind::Bars { crate::cages::made(t) } else { of };
         let stores = matches!(t.kind, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn);
         let coffer = t.kind == ThingKind::Coffer;
@@ -767,16 +905,21 @@ impl World {
         let stuff = self.props.iter().find(|p| p.thing == id).map_or_else(|| crate::groan::mostly(of), |p| p.body.mostly(of));
         self.falls_apart(i, by);
         self.spill_out(i);
+        if self.floor.things[i].kind == ThingKind::Wallbow { self.bow_spills(i); }
+        // The oil goes where the lantern goes.
+        if lit { self.ignite_by(x, y, crate::tuning::ether::SPILL_BURNS, crate::blame::Spark::You); }
         self.events.push(Event { kind: Ev::Smash, x, y, n: 2. + stuff as usize as f32, cells: of as u64 + 1, ..Default::default() });
         self.noise(x, y, noise::SMASH, true);
         if coffer { self.coffer_bursts(i, false); }
         if !stores { return; }
         let r = self.rng().unit();
         let depth = self.depth;
+        let from = self.floor.things.len();
         if r < 0.1 { self.floor.add_thing(ThingKind::Gem, x, y, room); }
         else if r < 0.24 { let item = roll_item(self.rng(), depth); self.floor.add_thing(ThingKind::Drop, x, y, room).n = item as i32; }
         else if r < 0.4 { let n = self.rng().int(1, 3); self.floor.add_thing(ThingKind::Charges, x, y, room).n = n; }
-        else if r < 0.5 { self.player.oil = (self.player.oil + 8.).min(OIL_MAX); self.say("Lamp oil, most of it on the floor. You keep the rest."); }
+        else if r < 0.5 { self.lamp_takes(gem_matter::Stuff::Oil, 8.); self.say("Lamp oil, most of it on the floor. You keep the rest."); }
+        for i in from..self.floor.things.len() { self.goods_fall(i, lying::FROM_BOX, gem_matter::V::default()); }
         if self.time < self.player.mire_until { self.player.mire_until -= MIRE_S / 3.; }
     }
 
@@ -790,7 +933,8 @@ impl World {
         if self.time < self.player.safe_until || self.phase != Phase::Play { return false; }
         if self.shielded(&s, fx, fy) { return false; }
         let n = self.turned_aside(power(self.cycle).min(self.player.lives), fx, fy);
-        self.lose(n, by, fx, fy);
+        if n > 0 { self.bleeds_out(n, fx, fy); }
+        self.lose(n, by, s.stuff, fx, fy);
         self.wounded(&s, n, fx, fy);
         true
     }
@@ -798,16 +942,27 @@ impl World {
     pub(crate) fn struck_and(&mut self, by: &'static str, fx: f32, fy: f32, s: crate::wounds::Strike, a: crate::wounds::Ail, much: f32) {
         if self.struck(by, fx, fy, s) { self.ails(a, much); }
     }
+    /// Something heavy came down on the player. One fall is one heart, however much of it there is.
+    pub(crate) fn felled_on(&mut self, by: &'static str, fx: f32, fy: f32, s: crate::wounds::Strike) {
+        if self.time < self.player.safe_until || self.time < self.sim.fell_on || self.phase != Phase::Play { return; }
+        self.sim.fell_on = self.time + crate::tuning::building::ONE_FALL;
+        if self.shielded(&s, fx, fy) { return; }
+        let n = self.turned_aside(1.min(self.player.lives), fx, fy);
+        self.lose(n, by, s.stuff, fx, fy);
+        self.wounded(&s, n, fx, fy);
+    }
     /// The same from what iron does not stop.
     pub(crate) fn sear(&mut self, by: &'static str, fx: f32, fy: f32) {
         if self.time < self.player.safe_until || self.phase != Phase::Play { return; }
         self.fate.seared = true;
-        self.lose(power(self.cycle).min(self.player.lives), by, fx, fy);
+        self.lose(power(self.cycle).min(self.player.lives), by, gem_matter::Stuff::Ash, fx, fy);
         self.ails(crate::wounds::Ail::Burn, crate::tuning::wounds::FIRE_BURNS);
+        self.limbs_scorched();
     }
     /// By how one came down. Neither iron nor having just been hurt helps.
-    pub(crate) fn falls_hard(&mut self, hearts: i32) { if self.phase == Phase::Play { let n = hearts.min(self.player.lives); self.lose(n, "a long fall", self.player.x, self.player.y); } }
-    pub(crate) fn lose(&mut self, n: i32, by: &'static str, fx: f32, fy: f32) {
+    pub(crate) fn falls_hard(&mut self, hearts: i32) { if self.phase == Phase::Play { let n = hearts.min(self.player.lives); self.lose(n, "a long fall", gem_matter::Stuff::Stone, self.player.x, self.player.y); } }
+    /// `by` is how it is told, and `of` the stuff that did it.
+    pub(crate) fn lose(&mut self, n: i32, by: &'static str, of: gem_matter::Stuff, fx: f32, fy: f32) {
         self.fate_lost(n, by, fx, fy);
         let p = &mut self.player;
         p.lives -= n;
@@ -822,7 +977,7 @@ impl World {
             self.emit(Ev::Lose, x, y, 0.);
             self.ended_by = by;
             (self.phase, self.phase_t) = (Phase::Lost, 0.);
-            self.home_hears(crate::home::Fate::Lost);
+            self.home_hears(crate::home::Fate::Lost, Some(of));
         }
     }
 
@@ -832,15 +987,20 @@ impl World {
         let Target::Thing(i) = self.target()?.0 else { return None };
         match &self.floor.things[i] { t if t.on && t.kind == ThingKind::Brazier => Some(true), t if t.kind == ThingKind::Anvil || t.on && t.kind == ThingKind::Forge => Some(false), _ => None }
     }
+    pub(crate) fn is_forge(&self, t: Target) -> bool { matches!(t, Target::Thing(i) if self.floor.things[i].kind == ThingKind::Forge) }
     /// Something has been gathered, though not enough: that is worth a look.
     fn little_kept(&self) -> Option<String> { (self.player.weapon.info().balls == 0).then(|| self.player.craft.store.all().next())?.map(|_| BARE_BENCH.into()) }
     /// The coals the player looks at go out.
+    /// The live coals the player looks at: a lit brazier's, or a forge's.
+    pub(crate) fn hot_bench(&self) -> Option<usize> { let Target::Thing(i) = self.target()?.0 else { return None }; let t = &self.floor.things[i]; (t.on && matches!(t.kind, ThingKind::Brazier | ThingKind::Forge)).then_some(i) }
     pub(crate) fn snuff(&mut self) {
         let Some((Target::Thing(i), _)) = self.target() else { return };
-        self.floor.things[i].on = false;
+        (self.floor.things[i].on, self.floor.things[i].state) = (false, 0);
         let (x, y) = (self.floor.things[i].x, self.floor.things[i].y);
-        self.emit(Ev::LampDown, x, y, 1.);
+        self.goes_out(x, y, 1.);
     }
+    /// A flame has been put out, and its wick or its coals smoke.
+    pub(crate) fn goes_out(&mut self, x: f32, y: f32, n: f32) { self.emit(Ev::LampDown, x, y, n); self.gas_pour(gem_matter::Stuff::Ash, x, y, crate::tuning::flakes::WICK * (1. + n), 1.); }
     /// The thing Use would act on, and what the prompt says about it.
     pub(crate) fn target(&self) -> Option<(Target, Prompt)> {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
@@ -852,14 +1012,14 @@ impl World {
         };
         for t in &self.floor.things {
             let d = (t.x - x).hypot(t.y - y);
-            if t.gone || d > USE_REACH + 0.6 || !self.level_with(t.x, t.y) { continue; }
+            if t.gone || d > USE_REACH + 0.6 || !self.level_with_thing(t) { continue; }
             // Loose things win over furniture at the same distance.
             let reach = if t.solid { USE_REACH + 0.15 } else if t.kind == ThingKind::Stairs { 1.6 } else { USE_REACH - 0.2 };
             let off = turn(t.x, t.y, d);
             // Many hang side by side, and only the one that is looked at is told of.
-            if d > reach || off > if t.kind == ThingKind::Keepsake { 0.45 } else { 1.1 } { continue; }
+            if d > reach || off > if t.kind == ThingKind::Hook { 0.12 } else if t.kind == ThingKind::Keepsake { 0.45 } else { 1.1 } { continue; }
             // What has nothing to do but be looked at stands behind everything else.
-            if let Some((text, ok)) = self.describe(t) { offer(d + off * 1.4 - if t.solid { 0. } else { 0.3 } + if text == BARE_BENCH { 9. } else { 0. }, Target::Thing(t.id), text, t.x, t.y, ok); }
+            if let Some((text, ok)) = self.describe(t) { offer(d + off * 1.4 - if t.solid { 0. } else { 0.3 } + if text == BARE_BENCH { 9. } else if text == crate::machines::LAY_IN { -1. } else { 0. }, Target::Thing(t.id), text, t.x, t.y, ok); }
         }
         for m in self.mobs.iter().filter(|m| crate::folk::is(m.kind)) {
             let d = (m.x - x).hypot(m.y - y);
@@ -871,14 +1031,15 @@ impl World {
             let d = (l.at.0 - x).hypot(l.at.1 - y);
             let off = turn(l.at.0, l.at.1, d);
             if d > USE_REACH || off > 1.1 || !self.level_with(l.at.0, l.at.1) { continue; }
-            if let Some(text) = self.offers_suit(l) { offer(d + off * 1.4 - 0.3, Target::Suit(l.id), text.into(), l.at.0, l.at.1, true); }
+            if let Some(text) = self.offers_suit(l).or_else(|| self.offers_dart(l)) { offer(d + off * 1.4 - 0.3, Target::Suit(l.id), text.into(), l.at.0, l.at.1, true); }
         }
         for (i, dr) in self.floor.doors.iter().enumerate() {
             let c = dr.center();
             let d = (c.0 - x).hypot(c.1 - y);
             let off = turn(c.0, c.1, d);
             if d > 1.7 || off > 1.2 || dr.kind == DoorKind::Crack { continue; }
-            if dr.locked {
+            if self.landing.on && i == self.landing.above { offer(d + off * 1.4, Target::Door(i), "It fell shut behind you. There is no way back up".into(), c.0, c.1, false); }
+            else if dr.locked {
                 let wire = self.player.items.contains(&Item::Snare) && self.knows(Item::Snare);
                 let (text, ok) = if self.player.keys > 0 { ("Unlock the vault", true) } else if wire { ("Work the lock with your snare wire", true) } else { ("Locked. An iron key would do it, or a bomb", false) };
                 offer(d + off * 1.4, Target::Door(i), text.into(), c.0, c.1, ok);
@@ -889,8 +1050,11 @@ impl World {
                 offer(d + off * 1.4, Target::Door(i), if bomb { "Jam the grate open with a bomb" } else { "The grate is down" }.into(), c.0, c.1, bomb);
             }
         }
+        // A weapon on the floor stands behind all that, unless it is what one looks down at.
+        let piece = self.offers_piece();
+        if let Some((d, true, id, p)) = &piece { offer(*d, Target::Piece(*id), p.text.clone(), p.x, p.y, true); }
         // Whatever a wound can be bound with comes after everything else there is to do here.
-        best.map(|b| (b.1, b.2)).or_else(|| self.treatment().map(|(t, p)| (Target::Wound(t), p)))
+        best.map(|b| (b.1, b.2)).or_else(|| self.treatment().map(|(t, p)| (Target::Wound(t), p))).or_else(|| piece.map(|(_, _, id, p)| (Target::Piece(id), p))).or_else(|| self.offers_scoop())
     }
 
     fn describe(&self, t: &Thing) -> Option<(String, bool)> {
@@ -906,10 +1070,15 @@ impl World {
             Chest if !t.on => ("Open the chest".into(), true),
             Slab if crate::ground::open(t) => ("Let yourself drop. It will hurt".into(), true),
             Bars if crate::cages::behind(t, p.x, p.y) => ("Heave the bars up".into(), true),
-            Brazier if t.on => match self.forge() { Some((what, n)) => (format!("Mend {what} at the brazier ({n} ether)"), true), None if self.sears_here() => (crate::wounds::SEAR_IN_COALS.into(), true), None => (self.offers_edge(true).unwrap_or_else(|| "Snuff the brazier".into()), true) },
-            Forge if t.on => (self.offers_edge(false).or_else(|| self.little_kept())?, true),
+            Brazier if t.on => match self.forge() { Some((what, n)) => (format!("Mend {what} at the brazier ({n} ether)"), true), None if self.sears_here() => (crate::wounds::SEAR_IN_COALS.into(), true), None => (self.offers_edge(true).or_else(|| self.offers_coals()).unwrap_or_else(|| if is_kept_fire(t) { "Snuff the brazier" } else { "Trim the fire" }.into()), true) },
+            Forge if t.on => match self.offers_mould() { Some((text, true)) => (text, true), short => self.offers_edge(false).or_else(|| self.offers_coals()).or_else(|| (!is_kept_fire(t)).then(|| "Trim the fire".into())).map(|e| (e, true)).or(short).or_else(|| Some((self.little_kept()?, true)))? },
+            Cauldron if t.on && !is_kept_fire(t) => ("Trim the fire".into(), true),
+            Tub if self.dips_hot(t).is_some() => (format!("Dip the blade in the {}", self.dips_hot(t)?.row().name), true),
             Anvil => (self.offers_edge(false).or_else(|| self.little_kept())?, true),
+            Bench => self.slab_says()?,
             Brazier => ("Light the brazier".into(), true),
+            Font | Forge if self.hearth_line(t).is_some() => return self.hearth_line(t),
+            Scuttle => (if t.n > 0 { "Coal, enough for one fire" } else { "The scuttle is empty" }.into(), false),
             Font if !t.on => if p.lives < p.max_lives || p.wounds.any() { ("Drink from the font".into(), true) } else { ("The font is full. So are you".into(), false) },
             Lectern if !t.on && t.puzzle == Puzzle::Memory => ("Touch the lectern and watch the plates".into(), self.memory.as_ref().is_none_or(|m| !m.playing)),
             Lectern if !t.on && t.puzzle == Puzzle::Ledger => {
@@ -919,10 +1088,12 @@ impl World {
             Plinth if !t.on => (format!("Lift the {} gems", t.n), true),
             Writing => ("Read the wall".into(), true),
             Keepsake => { let d = Deed::from_index(t.n as usize)?.info(); (format!("{}. {}", d.0, d.1), false) }
+            Hook => (self.hook_says(t)?, false),
             Sluice => return self.store_line(t),
             Coffer => return self.coffer_line(t),
             Nest => if t.n > 0 { (format!("Take back {} stolen gem{}", t.n, if t.n > 1 { "s" } else { "" }), true) } else { return None },
             Rattle => ("Pick up the loose iron".into(), !full),
+            Wallbow | Sinker | Line => (self.machine_line(t)?.into(), true),
             Dart if crate::traps::spare(t) => ("Take the wire out of it".into(), !full),
             Stairs if self.depth == 0 => ("Go down".into(), true),
             Stairs if t.n >= crate::ways::UP => ("Go up".into(), true),
@@ -937,7 +1108,7 @@ impl World {
                 Some(Service::Powder(p)) => Some(self.powder_says(p)),
                 Some(Service::Name(i)) => Some((format!("Have him name your {} ({NAME_PRICE} gem)", self.plain_name(i)), p.gems >= NAME_PRICE)),
                 Some(Service::Lift(i)) => Some((format!("Have him lift the curse from your {} ({LIFT_PRICE} gems)", self.plain_name(i)), p.gems >= LIFT_PRICE)),
-                Some(Service::Mend(what)) => Some((format!("Have him mend {what} ({} gem)", gear::MEND_PRICE), p.gems >= gear::MEND_PRICE)),
+                Some(Service::Mend(what)) => Some((format!("Have him mend {what} ({} gem{})", self.mend_price(), if self.mend_price() > 1 { "s" } else { "" }), p.gems >= self.mend_price())),
                 None => None,
             }),
             _ => return None,
@@ -1000,7 +1171,7 @@ impl World {
         self.taken(gem_matter::Figure::Gem, x, y);
         self.emit(Ev::Gem, x, y, n as f32);
         self.noise(x, y, noise::GEM, true);
-        self.rouse(self.delver.info().gem_alarm);
+        self.stirs(self.delver.info().gem_alarm);
     }
     /// Into the satchel, and said.
     pub(crate) fn takes(&mut self, item: Item) { self.give(item); let n = self.name_of(item); self.say(format!("You take {n}.")); }
@@ -1010,13 +1181,16 @@ impl World {
         else {
             let (dx, dy) = self.free_near(x, y);
             let room = self.player.room.max(0) as usize;
-            self.floor.add_thing(ThingKind::Drop, dx, dy, room).n = item as i32;
+            let t = self.floor.add_thing(ThingKind::Drop, dx, dy, room);
+            t.n = item as i32;
+            let i = t.id;
+            self.goods_fall(i, lying::FROM_HAND, gem_matter::V::default());
         }
     }
 
     fn use_target(&mut self, what: Target) {
         use ThingKind::*;
-        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Wound(t) => return self.treat(t), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
+        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Wound(t) => return self.treat(t), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
         let t = self.floor.things[i].clone();
         let (x, y) = (t.x, t.y);
         match t.kind {
@@ -1047,14 +1221,23 @@ impl World {
                 self.say(match least { Some(s) => format!("Inside: {names}, some powder, and {s} enough for an edge."), None => format!("Inside: {names}, and some powder.") });
             }
             Brazier if t.on && self.forge().is_some() => { let (_, n) = self.forge().expect("just asked"); self.mend_at(n); }
-            Brazier if t.on && self.sears_here() => self.treat(crate::wounds::Treatment::Sear),
+            Brazier if t.on && self.sears_here() => { self.treat(crate::wounds::Treatment::Sear); self.sees_to_fire(); }
             Brazier if t.on && self.offers_edge(true).is_some() => self.bind_edge(),
+            Tub => { self.bathes_in(i); }
+            Bench => self.slab_takes(),
+            Brazier if t.on && self.offers_coals().is_some() => self.hold_in_coals(),
+            Forge if self.moulds().is_some_and(|m| m.3) => self.mould(),
+            Forge if self.bindable().is_none() && self.offers_coals().is_some() => self.hold_in_coals(),
+            // Trimmed: it stands up, and is the player's own.
+            Brazier | Forge | Cauldron if is_hearth(&t) && !is_kept_fire(&t) && !(t.kind == Forge && self.offers_edge(false).is_some()) => { self.floor.things[i].state = TENDED; self.emit(Ev::LampUp, x, y, 1.); }
+            Font | Forge if self.hearth_lit(i) => {}
             Forge | Anvil => self.bind_edge(),
+            Wallbow | Sinker | Line => self.machine_used(i),
             Dart => if self.unwire(i) { self.give(Item::Snare); self.say("The wire that drew it, and the spring. It will make a snare."); }
             Brazier => {
                 let lit = !t.on;
-                self.floor.things[i].on = lit;
-                self.emit(if lit { Ev::LampUp } else { Ev::LampDown }, x, y, 1.);
+                (self.floor.things[i].on, self.floor.things[i].state) = (lit, if lit { TENDED } else { 0 });
+                if lit { self.emit(Ev::LampUp, x, y, 1.); } else { self.goes_out(x, y, 1.); }
             }
             Font => {
                 self.floor.things[i].on = true;
@@ -1098,7 +1281,7 @@ impl World {
                 Some(Service::Powder(_)) => self.powder_sold(),
                 Some(Service::Name(item)) => { self.spend(NAME_PRICE); self.know(item); let n = item.info().name; self.say(format!("He turns it over once. \u{201c}{n}.\u{201d}")); }
                 Some(Service::Lift(item)) => { self.spend(LIFT_PRICE); let c = &mut self.lore.charge[item as usize]; *c = c.lifted(); self.say("The curse lets go of it."); }
-                Some(Service::Mend(_)) => { self.spend(gear::MEND_PRICE); self.mend_gear(); self.say("He mends it without looking up."); }
+                Some(Service::Mend(_)) => { let n = self.mend_price(); self.spend(n); self.mend_gear(); self.say("He mends it without looking up."); }
                 None => {}
             },
             _ => {}
@@ -1127,7 +1310,7 @@ impl World {
                 self.say(match pair { Some(p) => format!("{} makes a pair: {}. {}", r.info().name, p.name(), p.blurb()), None => format!("{}. {}", r.info().name, r.info().blurb) });
             },
             Goods::Bomb => { self.give(Item::Bomb); self.say("\u{201c}Three seconds. Do not stand and count.\u{201d}"); }
-            Goods::Oil => { self.player.gear.cracked = false; self.player.oil = (self.player.oil + OIL_MEASURE).min(OIL_MAX); self.add_charges(CHARGES_BOX); }
+            Goods::Oil => { self.player.gear.cracked = false; self.lamp_takes(gem_matter::Stuff::Oil, OIL_MEASURE); self.add_charges(CHARGES_BOX); }
             Goods::Weapon => if let Some(w) = weapon { self.player.weapons.push(w); self.player.weapon = w; self.emit(Ev::WeaponGet, t.x, t.y, w as usize as f32); self.say(format!("{}. {}", w.info().name, w.info().blurb)); },
             Goods::None => {}
         }
@@ -1187,7 +1370,13 @@ impl World {
         self.door_takes();
         self.emit(Ev::Descend, x, y, self.depth as f32);
         self.phase_t = 0.;
-        if self.depth < FLOORS { self.enter(self.depth + 1); self.phase = Phase::Descend; }
+        if self.depth < FLOORS {
+            let (from, due) = (self.depth, self.landing_due());
+            self.leaves();
+            self.landing = due;
+            self.arrives(from, from + 1);
+            self.phase = Phase::Descend;
+        }
         else { self.phase = Phase::Crossroads; }
     }
     /// At the crossroads: into the last chamber.
@@ -1201,7 +1390,7 @@ impl World {
     pub(crate) fn win(&mut self) {
         (self.phase, self.phase_t) = (Phase::Won, 0.);
         self.slate_settles();
-        self.home_hears(crate::home::Fate::Out);
+        self.home_hears(crate::home::Fate::Out, None);
         self.deed(Deed::Escape);
         if self.player.gems >= 15 { self.deed(Deed::Haul); }
         if self.stats.lives_lost == 0 { self.deed(Deed::Unspent); }
@@ -1213,6 +1402,8 @@ impl World {
         self.cycle += 1;
         self.seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223 + self.cycle);
         self.odds.again(self.seed);
+        // What fell in the last dungeon does not lie in this one.
+        self.fallen.clear();
         self.enter(1);
         (self.phase, self.phase_t) = (Phase::Descend, 0.);
     }
@@ -1224,7 +1415,7 @@ impl World {
         if self.player.weapon == w { return String::new(); }
         self.player.weapon = w;
         self.player.ready_at = self.time + 0.35;
-        self.emit(Ev::Draw, self.player.x, self.player.y, w as usize as f32);
+        self.emit(Ev::Draw, self.player.x, self.player.y, self.player.gear.like(w) as usize as f32);
         String::new()
     }
     /// Name three unknown kinds at once. All right and they are known; any wrong and none settle, and you are not told which.
@@ -1280,9 +1471,11 @@ impl World {
     }
     /// What can be taken up and set down for ever goes where one of its kind was that has been taken up since: those have a `state`
     /// of 1. The list of things would grow by one each time else, and every step goes through it.
-    fn set_down(&mut self, kind: ThingKind, x: f32, y: f32, room: usize) {
-        if let Some(t) = self.floor.things.iter_mut().find(|t| t.gone && t.kind == kind && t.state == 1) { (t.x, t.y, t.room, t.gone) = (x, y, room, false); return; }
-        self.floor.add_thing(kind, x, y, room).state = 1;
+    pub(crate) fn set_down(&mut self, kind: ThingKind, x: f32, y: f32, room: usize) -> usize {
+        if let Some(t) = self.floor.things.iter_mut().find(|t| t.gone && t.kind == kind && t.state == 1) { (t.x, t.y, t.room, t.gone) = (x, y, room, false); return t.id; }
+        let t = self.floor.add_thing(kind, x, y, room);
+        t.state = 1;
+        t.id
     }
     fn lay(&mut self, kind: ThingKind) -> usize { let (x, y, r) = (self.player.x, self.player.y, self.player.room.max(0) as usize); self.floor.add_thing(kind, x, y, r).id }
 
@@ -1310,7 +1503,7 @@ impl World {
             }
             if d.locked || d.broken { continue; }
             let mine = (cx - px).hypot(cy - py) < 1.3;
-            let want = !d.barred && !self.iced(i) && (mine || self.mobs.iter().any(|m| m.walks() && !m.gone && !crate::appetite::small(m.kind) && m.mode != Mode::Sleep && m.mode != Mode::Dead && (m.x - cx).hypot(m.y - cy) < 1.2));
+            let want = !d.barred && !self.iced(i) && (mine || !(self.haven.holds && d.room as i32 == self.haven.room) && self.mobs.iter().any(|m| m.walks() && !m.gone && !crate::appetite::small(m.kind) && m.mode != Mode::Sleep && m.mode != Mode::Dead && (m.x - cx).hypot(m.y - cy) < 1.2));
             if want { self.sim.door_shut_at[i] = time + 0.6; }
             let goal = if want || !self.floor.doors[i].barred && time < self.sim.door_shut_at[i] { 1. } else { 0. };
             let d = &mut self.floor.doors[i];
@@ -1350,12 +1543,13 @@ impl World {
             let t = &self.floor.things[i];
             if t.gone { continue; }
             let (x, y) = (t.x, t.y);
-            // Whoever is on another level is not on it, nor within reach.
-            let mine = self.level_with(x, y);
+            // Whoever is on another level is not on it, nor within reach. The height there is dear: only what is near asks for it.
+            let near = |w: &World| (w.player.x - x).hypot(w.player.y - y) < 0.75 && w.level_with(x, y);
             match t.kind {
-                Charges => if mine && self.player.charges < CHARGES_MAX && (self.player.x - x).hypot(self.player.y - y) < 0.75 { let n = t.n; self.floor.things[i].gone = true; self.add_charges(n); }
-                Slip => if mine && (self.player.x - x).hypot(self.player.y - y) < 0.75 { self.reads_slip(i); }
-                Spikes | Flag | Dart => self.trap_step(i),
+                Charges => if self.player.charges < CHARGES_MAX && near(self) { let n = t.n; self.floor.things[i].gone = true; self.add_charges(n); }
+                Slip => if near(self) { self.reads_slip(i); }
+                Spikes | Flag | Dart | Line => self.trap_step(i),
+                Wallbow => self.bow_step(i),
                 Bomb if t.on => {
                     let t = &mut self.floor.things[i];
                     let was = t.t;
@@ -1381,6 +1575,7 @@ impl World {
                 _ => {}
             }
         }
+        self.darts_step();
         if plate != self.sim.plate_under { self.sim.plate_under = plate; if let Some(i) = plate { self.tread(i); } }
     }
 
@@ -1433,6 +1628,7 @@ impl World {
 
     pub(crate) fn boom(&mut self, x: f32, y: f32) {
         self.emit(Ev::Boom, x, y, BOMB_RADIUS);
+        self.gas_pour(gem_matter::Stuff::Ash, x, y, crate::tuning::flakes::BOMB_SMOKE, crate::tuning::flakes::BOMB_EACH);
         self.shatter(x, y, BOMB_RADIUS);
         self.chars(x, y, BOMB_RADIUS * 0.6, 255.);
         self.noise(x, y, noise::BOMB, false);
@@ -1442,7 +1638,8 @@ impl World {
         let room = self.floor.room_of(x, y);
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut() {
-            if m.kind == MobKind::Keeper && room >= 0 && m.room == room && m.mode != Mode::Kneel { m.set(Mode::Kneel); self.emit(Ev::KeeperKneels, m.x, m.y, 0.); self.say("The Keeper goes to one knee. Past it, now."); }
+            // Heard anywhere in its room, and felt from the doorway, which is no room's.
+            if m.kind == MobKind::Keeper && (room >= 0 && m.room == room || hits(self, m.x, m.y)) && m.mode != Mode::Kneel { m.set(Mode::Kneel); self.emit(Ev::KeeperKneels, m.x, m.y, 0.); self.say("The Keeper goes to one knee. Past it, now."); }
             if m.gone || m.mode == Mode::Dead || !hits(self, m.x, m.y) { continue; }
             match m.kind {
                 MobKind::Warden => { self.deed(Deed::Bombed); self.rout(m); }
@@ -1456,10 +1653,12 @@ impl World {
         self.mobs = mobs;
         self.crown_blasted(x, y);
         self.shards_blown(x, y, BOMB_RADIUS);
+        self.root_blown(x, y, BOMB_RADIUS);
         self.ground_blown(x, y, BOMB_RADIUS);
         self.frame_shaken(x, y, frame::BLAST_FAR, frame::BLAST_SHAKES);
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
+            if crate::elder::is_elder(t.kind) { if !t.gone { self.elder_blown(i, x, y, BOMB_RADIUS); } continue; }
             let d = (t.x - x).hypot(t.y - y);
             if t.gone || d > BOMB_RADIUS { continue; }
             // Not through a wall: there is something to lose.
@@ -1467,7 +1666,7 @@ impl World {
             else if is_breakable(t.kind) || t.kind == ThingKind::Boards { self.smashed(i, Some((x, y))); }
             else if holds_roof(t.kind) || in_stone(t.kind) {
                 if !clear(&self.floor, x, y, t.x, t.y, false) { continue; }
-                if t.kind == ThingKind::Ore { self.torn_out(i, crate::tuning::secrets::BOMB); continue; }
+                if is_set(t.kind) { self.torn_out(i, crate::tuning::secrets::BOMB); continue; }
                 let roof = holds_roof(t.kind);
                 if !self.blasted(i, (x, y)) { continue; }
                 // What nothing rests on is no longer that thing at once, and gives up what was in it.
@@ -1488,12 +1687,16 @@ impl World {
                 self.say(if secret { "The wall comes down. There was a room behind it." } else { "The wall comes down. There is a way through behind it." });
             }
             let d = &mut self.floor.doors[i];
-            if d.locked { d.locked = false; self.emit(Ev::Unlock, cx, cy, 0.); }
+            // Behind the door above there is only the stair, and that is for the other floor.
+            if d.locked && !(self.landing.on && i == self.landing.above) { d.locked = false; self.emit(Ev::Unlock, cx, cy, 0.); }
             self.floor.doors[i].grate_until = 0.;
             self.floor.doors[i].barred = false;
             if (cx - x).hypot(cy - y) < DOOR_BLAST { self.burst(i, (cy - y).atan2(cx - x)); }
         }
         self.blast(x, y, BOMB_RADIUS);
+        self.snow_flung(x, y, BOMB_RADIUS, 1., 6.);
+        self.heaps_flung(x, y, BOMB_RADIUS, crate::tuning::drifts::BLOWN, 6., None);
+        self.litter_flung(x, y, BOMB_RADIUS, 5.);
         self.traps_blown(x, y, BOMB_RADIUS);
         self.sim.dirty = true;
     }
@@ -1551,7 +1754,7 @@ impl World {
     /// A free spot in the room furthest from the player on foot.
     pub(crate) fn far_room(&mut self) -> (f32, f32) {
         let (px, py) = (self.player.x, self.player.y);
-        let far = self.floor.rooms.iter().filter(|r| !matches!(r.kind, RoomKind::Secret | RoomKind::Vault | RoomKind::Shop)).max_by_key(|r| (((r.x + r.w / 2) as f32 - px).abs() + ((r.y + r.h / 2) as f32 - py).abs()) as i32).map_or(0, |r| r.id);
+        let far = self.floor.rooms.iter().filter(|r| !matches!(r.kind, RoomKind::Secret | RoomKind::Vault | RoomKind::Shop | RoomKind::Landing)).max_by_key(|r| (((r.x + r.w / 2) as f32 - px).abs() + ((r.y + r.h / 2) as f32 - py).abs()) as i32).map_or(0, |r| r.id);
         self.spot_in(far)
     }
 
@@ -1561,7 +1764,9 @@ impl World {
         let mut out = std::mem::take(&mut self.lights);
         out.clear();
         if self.player.sees > 2.2 { out.push(Light { x: px, y: py, h: 0.9, radius: self.player.sees, kind: LightKind::Lamp }); }
-        let near = |x: f32, y: f32| (x - px).abs() < 24. && (y - py).abs() < 20.;
+        // Below, walls end what one sees long before that. In open country a fire is seen from as far off as things are drawn.
+        let (wide, deep) = if self.floor.is_land() { (60., 60.) } else { LIGHTS };
+        let near = |x: f32, y: f32| (x - px).abs() < wide && (y - py).abs() < deep;
         for t in &self.floor.things {
             if t.gone || !near(t.x, t.y) { continue; }
             let (h, radius, kind) = match t.kind {
@@ -1570,15 +1775,19 @@ impl World {
                 ThingKind::Sac => { let Some(r) = crate::shine::sac_light(self.prop(t.id)) else { continue }; (0.6, r, LightKind::Sac) }
                 ThingKind::Torch => (1.5, 5.2, LightKind::Torch),
                 ThingKind::Stairs if t.n >= crate::ways::UP => (1.7, 6., LightKind::Day),
+                ThingKind::Lamppost if t.on => (2.0, 7., LightKind::Glass),
+                ThingKind::Hook if t.on && t.v == 1 => (1.7, 3.2, LightKind::Glass),
                 ThingKind::Lamp if t.on => (2.2, 5.2, LightKind::Torch),
                 ThingKind::Shopkeeper => (1.4, 6., LightKind::Shop),
+                ThingKind::Font if is_hearth(t) => (0.35, 5.5, LightKind::Brazier),
                 ThingKind::Font if !t.on => (0.8, 3.6, LightKind::Font),
                 ThingKind::Ward => (0.4, 5., LightKind::Ward),
+                ThingKind::Glim => { let Some(r) = self.glim_light(t) else { continue }; (1.6, r, LightKind::Glim) }
                 ThingKind::Bomb if t.on => (0.3, 2.4, LightKind::Bomb),
                 _ => continue,
             };
             // Torches hang on a wall face; their light starts just in front of it.
-            let off = if matches!(t.kind, ThingKind::Torch | ThingKind::Stairs) { let o = t.out(); (o.0 * 0.25, o.1 * 0.25) } else { (0., 0.) };
+            let off = if matches!(t.kind, ThingKind::Torch | ThingKind::Stairs | ThingKind::Glim) { let o = t.out(); (o.0 * 0.25, o.1 * 0.25) } else if t.kind == ThingKind::Lamppost { (t.face.cos() * 0.42, t.face.sin() * 0.42) } else { (0., 0.) };
             out.push(Light { x: t.x + off.0, y: t.y + off.1, h, radius, kind });
         }
         // The nearest few flames speak for the rest.
@@ -1591,6 +1800,7 @@ impl World {
             out.push(Light { x: m.x, y: m.y, h, radius, kind });
         }
         self.growth_lights(&mut out);
+        self.root_lights(&mut out);
         // How lit the delver is: their own lamp, and whatever else reaches them.
         let lamp = if self.player.lamp_up && time >= self.player.gloom_until { 0.35 + 0.5 * (self.player.sees / BANDS[0].sees) } else { 0.1 };
         let around = out.iter().filter(|l| !matches!(l.kind, LightKind::Lamp | LightKind::Warden | LightKind::Moth)).map(|l| (l, (l.x - px).hypot(l.y - py))).filter(|(l, d)| *d < l.radius && clear(&self.floor, l.x, l.y, px, py, true)).map(|(l, d)| 1. - d / l.radius).fold(self.sky_lights(px, py), f32::max);
@@ -1605,7 +1815,9 @@ const BARE_BENCH: &str = "See what an edge could be made of here";
 pub(crate) enum Target { Thing(usize), Door(usize), /// By id, in `lost`.
     Suit(u32),
     Wound(crate::wounds::Treatment), /// One of those above, by id.
-    Folk(u32) }
+    Folk(u32), /// By id, in `lost`.
+    Piece(u32), /// Fills the lantern with what is underfoot.
+    Scoop }
 #[derive(Clone, Copy)]
 enum Service { Name(Item), Lift(Item), Mend(&'static str),
     Powder(crate::passage::Powder) }

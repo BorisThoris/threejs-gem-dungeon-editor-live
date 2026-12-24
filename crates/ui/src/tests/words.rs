@@ -136,7 +136,11 @@ fn every_line_over_the_room_reads_over_the_sky() {
         let mut out = UiFrame::default();
         stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
         ui.log = Log::default();
-        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+        let said = "Water, Four! Lie down in the water, Four!";
+        ui.frame(&Ctx { speech: Some(crate::Speech { who: "Nine", text: said, near: high }), ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out);
+        assert!(ui.log.lines.iter().any(|l| l.2.contains("Nine")), "what is said is not written in {name} at {w}x{h}");
+        let at = ui.log.lines.iter().find(|l| l.2.contains("Nine")).unwrap().0;
+        for l in ui.log.lines.iter().filter(|l| l.0 != at) { assert!(l.0.x >= at.x + at.w || at.x >= l.0.x + l.0.w || l.0.y >= at.bottom() || at.y >= l.0.bottom(), "what is said is on top of \"{}\" in {name} at {w}x{h}", l.2); }
         let keys: Vec<String> = sc.settings.keys.iter().map(|k| stage::key_name(*k)).collect();
         let map = crate::hud::corner(&ctx(&sc, w, h));
         for (at, _, s) in ui.log.lines.iter().filter(|l| l.0.bottom() < h - crate::strip(w) - 12. && !map.has(l.0.mid()) && !keys.contains(&l.2)) {
@@ -268,6 +272,32 @@ fn nothing_is_said_of_the_floor_above_ground() {
         let said: Vec<&str> = ui.log.lines.iter().map(|l| l.2.as_str()).filter(|s| below(s)).collect();
         assert!(!ui.log.lines.is_empty() && said.is_empty() == land, "above ground: {land}, {phase:?}: {said:?}");
     } }
+}
+
+/// Nobody sees the plate they stand on. The line for its sound says where it is for as long as they do, and there is a mark
+/// at the foot of the picture, whether captions are on or not.
+#[test]
+fn a_trap_under_your_feet_says_so() {
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("hud");
+    let w = sc.world.as_mut().unwrap();
+    w.mobs.clear();
+    let (x, y) = (w.player.x, w.player.y);
+    let i = w.floor.add_thing(gem_core::map::ThingKind::Spikes, x, y, 0).id;
+    let shown = |sc: &mut stage::Scene, on: bool| {
+        let mut ui = Ui::new(&atlas);
+        ui.hud.events(sc.world.as_ref().unwrap(), &[Event { kind: Ev::SpikesArm, x, y, ..Default::default() }]);
+        let mut out = UiFrame::default();
+        ui.frame(&ctx(sc, 640., 360.), &mut Settings { captions: on, ..sc.settings.clone() }, &mut out);
+        (ui.log.lines.iter().any(|l| l.2 == "spikes grinding, under your feet"), out.quads.len())
+    };
+    let rests = shown(&mut sc, false);
+    sc.world.as_mut().unwrap().floor.things[i].state = 1;
+    let warns = shown(&mut sc, false);
+    assert!(!rests.0 && !warns.0 && warns.1 > rests.1 + 20, "{rests:?} {warns:?}");
+    assert!(shown(&mut sc, true).0);
+    sc.world.as_mut().unwrap().player.x += 1.;
+    assert_eq!((shown(&mut sc, true).0, shown(&mut sc, false).1 < warns.1), (false, true), "and not of one you have left");
 }
 
 /// A thing that breaks is told by its stuff, the last one last; crumbs that patter are not worth a line.

@@ -115,6 +115,11 @@ fn read(text: &str) -> Result<Book, String> {
 #[cfg_attr(not(feature = "look"), allow(dead_code))]
 pub(crate) fn from_text(t: &str) -> Result<(), String> { let _ = BOOK.set(read(t)?); Ok(()) }
 
+/// What things are coloured like that have a colour of their own, day and night, and nothing else.
+pub fn stuff() -> Tints {
+    let all = at(Place::Fair, 12., 0.);
+    std::array::from_fn(|k| if NAMES.get(k).is_some_and(|n| matches!(n.1, Stuff)) { all[k] } else { [0.; 4] })
+}
 /// All the colours of a place at an hour, 0 to 24, with so much of the sky under cloud.
 pub fn at(place: Place, hour: f32, cloud: f32) -> Tints {
     let book = BOOK.get_or_init(|| read(BUILT_IN).expect("tests read it"));

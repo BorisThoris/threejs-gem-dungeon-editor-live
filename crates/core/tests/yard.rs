@@ -25,7 +25,10 @@ fn walk(w: &mut World, to: (f32, f32), near: f32) -> bool {
         if n % 60 == 59 { far = w.floor.steps(to); }
         let (tx, ty) = (x as i32, y as i32);
         let at = |x: i32, y: i32| far[(y * w.floor.w + x) as usize];
-        let next = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|d| (tx + d.0, ty + d.1)).into_iter().min_by_key(|t| at(t.0, t.1)).filter(|t| at(t.0, t.1) < at(tx, ty));
+        let next = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|d| (tx + d.0, ty + d.1)).into_iter()
+            // As near as the other one, and up a bank that nobody climbs, is no way.
+            .filter(|t| !w.floor.tall || w.floor.feet(w.floor.idx(x, y), (t.1 * w.floor.w + t.0) as usize) == heights::Go::Walk)
+            .min_by_key(|t| at(t.0, t.1)).filter(|t| at(t.0, t.1) < at(tx, ty));
         let aim = next.map_or(to, |t| (t.0 as f32 + 0.5, t.1 as f32 + 0.5));
         let a = (aim.1 - y).atan2(aim.0 - x);
         step(w, &Input { mx: a.cos(), my: a.sin(), aim: Some(a), ..Default::default() });
@@ -54,18 +57,26 @@ fn out(w: &mut World, way: usize) -> Result<(), String> {
 }
 
 #[test]
-fn whole_runs_from_the_yard() {
-    const RUNS: u32 = 54;
-    let threads: Vec<_> = (0..4).map(|t| std::thread::spawn(move || (0..RUNS).filter(|s| s % 4 == t).map(|s| {
+fn whole_runs_from_the_yard() { whole_runs(54, false); }
+
+/// The same on floors that stay as they are left: whoever goes up and down again is on the same run, and on the same floor if it is as deep.
+#[test]
+fn whole_runs_on_floors_that_stay() { whole_runs(54, true); }
+
+fn whole_runs(runs: u32, stays: bool) {
+    let threads: Vec<_> = (0..4).map(|t| std::thread::spawn(move || (0..runs).filter(|s| s % 4 == t).map(|s| {
         let (way, first, second) = (s as usize % 3, s as usize / 3 % 3, s as usize / 9 % 3);
         let mut w = World::above(s * 7919 + 5, Delver::ALL[s as usize % Delver::ALL.len()]);
         let mut go = || -> Result<f32, String> {
             out(&mut w, way)?;
+            w.set_stays(stays);
             take(&mut w, first as i32)?;
+            let seed = w.seed;
             if w.depth != DEEP[first] { return Err("came out on another floor".into()); }
             take(&mut w, UP + first as i32)?;
             if !w.is_above() { return Err("went up and is not above".into()); }
             take(&mut w, second as i32)?;
+            assert_eq!(w.seed == seed, stays, "seed {seed}");
             Ok(w.time)
         };
         let above = go().unwrap_or_else(|e| panic!("run {s}, out by {way}, down by {first} and then {second}: {e}"));

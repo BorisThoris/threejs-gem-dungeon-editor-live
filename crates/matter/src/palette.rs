@@ -25,6 +25,8 @@ pub const LINEN: Ramp = &[0x302d3a, 0x565266, 0x86808c, 0xb8b0a6, 0xe0d8c0, 0xf8
 pub const SKIN: Ramp = &[0x3a232b, 0x7a4138, 0xb06d4c, 0xdca06f, 0xf5cf9a];
 pub const FIRE: Ramp = &[0x7f2431, 0xc9361f, 0xf0701f, 0xffae3b, 0xffe38a, 0xfffbe0];
 pub const GEM: Ramp = &[0x183744, 0x127d92, 0x2cc3cc, 0x86efe0, 0xeafff2];
+/// Stone that falls upwards: the blue of far hills.
+pub const PALE: Ramp = &[0x222b52, 0x4775a8, 0x79abc8, 0xc4e2d9, 0xf8f0d2];
 /// The substance itself. Its light is nobody else's but the gems'.
 pub const ETHER: Ramp = &[0x183744, 0x127d92, 0x2cc3cc, 0x78f0dc, 0xeafff2];
 pub const BLACK: Ramp = &[0x0f0c16, 0x0f0c16, 0x15121b, 0x1a1922];
@@ -48,14 +50,24 @@ pub struct Mat {
     pub void: bool,
     /// What it is, where the colour does not say.
     pub stuff: Option<Stuff>,
+    /// Its grains are so much bigger than the rest of the figure's: leaves on a tree whose bark one stands in front of.
+    pub big: f32,
+    /// How unevenly they sit, in their own width: leaves do not lie like tiles.
+    pub rough: f32,
+    /// Where something else runs through it, in the shape's own space, and what: like an ore in stone.
+    pub seam: Option<&'static Seam>,
 }
-pub const fn mat(ramp: Ramp) -> Mat { Mat { ramp, pat: None, glow: 0., bias: 0., gain: 1., spec: 0., thin: false, void: false, stuff: None } }
+pub struct Seam { pub runs: fn(V) -> bool, pub rgb: [u8; 3], pub stuff: Stuff, pub glow: u8 }
+pub const fn mat(ramp: Ramp) -> Mat { Mat { ramp, pat: None, glow: 0., bias: 0., gain: 1., spec: 0., thin: false, void: false, stuff: None, big: 1., rough: 0., seam: None } }
 pub const VOID: Mat = Mat { void: true, ..mat(BLACK) };
 impl Mat {
     pub const fn up(self, b: f32) -> Mat { Mat { bias: self.bias + b, ..self } }
     pub const fn pat(self, f: fn(V) -> f32) -> Mat { Mat { pat: Some(f), ..self } }
     pub const fn spec(self, s: f32) -> Mat { Mat { spec: s, ..self } }
     pub const fn of(self, s: Stuff) -> Mat { Mat { stuff: Some(s), ..self } }
+    pub const fn big(self, b: f32) -> Mat { Mat { big: b, ..self } }
+    pub const fn rough(self, r: f32) -> Mat { Mat { rough: r, ..self } }
+    pub const fn seam(self, s: &'static Seam) -> Mat { Mat { seam: Some(s), ..self } }
     pub const fn thin(self) -> Mat { Mat { thin: true, ..self } }
     pub const fn glow(self, g: f32) -> Mat { Mat { glow: g, gain: 0.45, ..self } }
     pub const fn flat(self, gain: f32) -> Mat { Mat { gain, ..self } }
@@ -76,6 +88,6 @@ pub fn stuff_of(r: Ramp) -> Option<Stuff> {
     use Stuff::*;
     let is = |of: &[Ramp]| of.contains(&r);
     if is(&[BONE]) { Some(Bone) } else if is(&[IRON, DARK_IRON, RUST]) { Some(Iron) } else if is(&[STONE]) { Some(Stone) } else if is(&[WOOD]) { Some(Wood) }
-    else if is(&[SKIN, MOSS]) { Some(Flesh) } else if is(&[GOLD]) { Some(Gold) } else if is(&[GEM]) { Some(Gem) } else if is(&[ETHER]) { Some(Ether) } else if is(&[FIRE]) { Some(Ember) }
+    else if is(&[SKIN, MOSS]) { Some(Flesh) } else if is(&[GOLD]) { Some(Gold) } else if is(&[GEM]) { Some(Gem) } else if is(&[ETHER]) { Some(Ether) } else if is(&[PALE]) { Some(Lightstone) } else if is(&[FIRE]) { Some(Ember) }
     else if is(&[BLACK]) { None } else { Some(Cloth) }
 }

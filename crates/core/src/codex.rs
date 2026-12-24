@@ -26,30 +26,47 @@ pub enum Trait { /// What it does to an edge, and whether a ball does better.
     Melts, Freezes, /// What it does where it grows: to a step, to the dark, and to what lies in it.
     Hushes, Shines, Stills, /// It gives way at once to a blow that is heavy enough, and makes an edge of its own.
     Cracks, Hones, /// It lies in pools, and that is all there is to say of it.
-    Runs }
+    Runs, /// What it is when it hangs in the air.
+    Airs, /// It lies in heaps, and slides where one is too steep.
+    Heaps, /// Fire makes something else of it, for good.
+    Bakes }
 /// Whether anything there is has some of it in its blueprint.
 fn built(s: Stuff) -> bool {
     static OF: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
     OF.get_or_init(|| { let mut v = vec![false; Stuff::ALL.len()]; for &f in gem_matter::Figure::ALL { for p in &plan(f).slots { v[p.stuff as usize] = true; } } v })[s as usize]
 }
+/// Whether walls anywhere show it: see `Floor::shows_at`.
+fn walls(s: Stuff) -> bool {
+    use gem_matter::lay::{Deep, LOOKS, laid, page};
+    static OF: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
+    OF.get_or_init(|| {
+        let mut v = vec![false; Stuff::ALL.len()];
+        for b in { use Biome::*; [Timber, Stone, Moss, Cistern, Ember, Bone] } { v[crate::tread::faced(b) as usize] = true; }
+        for look in (0..LOOKS).filter(|l| laid(*l)) { for g in page(look, Deep::Face).all() { v[g.stuff() as usize] = true; } }
+        v
+    })[s as usize]
+}
 /// Whether a creature has a page. People have none: nobody takes notes on whom they talk to. Nor has whom only the lab has.
 pub fn has_page(k: MobKind) -> bool { !crate::folk::is(k) && crate::changes::about(k) && crate::kept::abroad(k) }
 /// Whether there is any of it to be found. The bank may have a row before anything is made of it, and that has no page yet.
-pub fn there(s: Stuff) -> bool { built(s) || s.row().flow.is_some() || s.row().grows.is_some() || bank::MEETINGS.iter().any(|m| concerns(s, m)) }
+pub fn there(s: Stuff) -> bool { built(s) || walls(s) || s.row().flow.is_some() || s.row().grows.is_some() || bank::MEETINGS.iter().any(|m| concerns(s, m)) }
 /// The rows of `MEETINGS` a page has something to say about: what the stuff is in, and what leaves it behind.
 pub fn concerns(s: Stuff, row: &(Stuff, Stuff, Meet)) -> bool { row.0 == s || row.1 == s || matches!(row.2, Meet::Set(_)) && s == crate::tuning::flow::CRUST }
 impl Trait {
-    pub const ALL: [Trait; 14] = { use Trait::*; [Blade, Ball, Fire, Sears, Carries, Slick, Melts, Freezes, Hushes, Shines, Stills, Cracks, Hones, Runs] };
+    pub const ALL: [Trait; 17] = { use Trait::*; [Blade, Ball, Fire, Sears, Carries, Slick, Melts, Freezes, Hushes, Shines, Stills, Cracks, Hones, Runs, Airs, Heaps, Bakes] };
     /// Whether there is anything of the kind to say of a stuff.
     pub fn of(self, s: Stuff) -> bool {
         let k = s.row();
         match self {
             Trait::Blade => k.edge > 1., Trait::Ball => k.edge >= 2. && k.ball < k.edge * 0.75,
-            Trait::Fire => k.tinder > 0. || k.flow.is_none() && !bank::sears(s), Trait::Sears => bank::sears(s), Trait::Carries => bank::carries(s), Trait::Slick => bank::slick(s),
+            Trait::Fire => (k.tinder > 0. || k.flow.is_none() && !bank::sears(s)) && (k.flow.is_some() || k.grows.is_some() || k.airs.is_none_or(|a| a.fuel == 0.)), Trait::Sears => bank::sears(s), Trait::Carries => bank::carries(s), Trait::Slick => bank::slick(s),
             Trait::Melts => k.warmth.melts.is_some(), Trait::Freezes => k.warmth.freezes.is_some(),
             Trait::Hushes => k.grows.is_some_and(|g| g.hush > 0.), Trait::Shines => k.grows.is_some_and(|g| g.light > 0), Trait::Stills => k.grows.is_some_and(|g| g.holds),
             Trait::Cracks => k.cracks > 0, Trait::Hones => s.hone().is_some(),
-            Trait::Runs => k.flow.is_some() && !Trait::ALL.into_iter().any(|t| t != Trait::Runs && t.of(s)),
+            Trait::Runs => k.flow.is_some() && !Trait::ALL.into_iter().any(|t| !matches!(t, Trait::Runs | Trait::Airs) && t.of(s)),
+            Trait::Airs => k.airs.is_some(),
+            Trait::Heaps => bank::rests(s).is_some(),
+            Trait::Bakes => k.warmth.bakes.is_some(),
         }
     }
     /// Whether anybody could ever find it out. Only a body cracks, and none is made of some that would; and what runs cannot be
@@ -59,6 +76,9 @@ impl Trait {
         let made = || { let mut v = vec![false; Stuff::ALL.len()]; for k in MOBS.into_iter().filter(|k| parts(*k)) { for p in &plan(figure(k)).slots { v[p.stuff as usize] = true; } } v };
         self.of(s) && match self {
             Trait::Cracks => BODIES.get_or_init(made)[s as usize],
+            // Only what lies on the floor is ever in a fire: in heaps, or left where something slaked.
+            Trait::Bakes => bank::rests(s).is_some() || bank::MEETINGS.iter().any(|m| m.2 == gem_matter::Meet::Slake(s)),
+            Trait::Blade | Trait::Ball if walls(s) => true,
             Trait::Blade | Trait::Ball => s.row().flow.is_none() && built(s) || s.row().warmth.melts.is_some(),
             _ => true,
         }
@@ -82,8 +102,7 @@ impl Place {
     /// All that can be said of a room.
     pub fn of(f: &Floor, room: usize) -> Vec<Place> {
         if f.is_land() { return Spot::ALL.get(room).map(|s| Place::Above(*s)).into_iter().collect(); }
-        // What the ground is like (`Place::Bent`, by `room_bent`) comes back with the ground map: no floor is built after it yet.
-        f.made_of(room).map(Place::Made).into_iter().chain([Place::Biome(f.rooms[room].biome)]).collect()
+        f.made_of(room).map(Place::Made).into_iter().chain(f.room_bent(room).map(Place::Bent)).chain([Place::Biome(f.rooms[room].biome)]).collect()
     }
 }
 
@@ -100,6 +119,14 @@ pub(crate) fn food_word(f: Food) -> String { match f { Food::Lying(s) | Food::Gr
 /// was done to it (`Done`), and rows of `APPETITES`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Seen { did: Vec<(u8, u8)>, deeds: Vec<(u8, u8)>, ate: Vec<u8> }
+crate::pack::pack!(Seen { did, deeds, ate });
+impl Seen {
+    /// Every number stands for something there is: `Learnt::codex_watch` does not ask.
+    pub(crate) fn sane(&self) -> bool {
+        let both = |v: &[(u8, u8)], a: usize, b: usize| v.iter().all(|p| (p.0 as usize) < a && (p.1 as usize) < b);
+        both(&self.did, Stuff::ALL.len(), Trait::ALL.len()) && both(&self.deeds, MOBS.len(), Done::ALL.len()) && self.ate.iter().all(|i| (*i as usize) < APPETITES.len())
+    }
+}
 
 /// What a creature is made of, off its blueprint.
 #[derive(Clone, Debug, Default)]
@@ -181,12 +208,15 @@ impl Learnt {
                 if c.stuff.row().tinder > 0. && unseen(c.stuff, Trait::Fire) && burns(x, y) { mark(c.stuff, Trait::Fire, x, y); }
                 if unseen(c.stuff, Trait::Sears) && burns(x, y) { mark(c.stuff, Trait::Sears, x, y); }
                 if !wet && c.deep > 0.4 { mark(c.stuff, Trait::Shines, x, y); }
-                if wet { mark(c.stuff, Trait::Runs, x, y); }
+                if wet { mark(c.stuff, Trait::Runs, x, y); mark(c.stuff, Trait::Heaps, x, y); }
             }
+            for i in w.smoke.tiles().iter().skip(turn).step_by(LOOKS).map(|i| *i as usize) { for (k, s) in crate::smoke::HANGS.into_iter().enumerate() {
+                if w.smoke.of_kind(k, i) > 0.05 { mark(s, Trait::Airs, (i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5); }
+            } }
             for f in &w.fires { mark(Stuff::Ember, Trait::Sears, f.x as f32 + 0.5, f.y as f32 + 0.5); }
             if turn == 0 {
                 // Whoever burns, and whatever is hot enough to.
-                let bodies = w.mobs.iter().map(|m| (m.x, m.y, &m.body)).chain(w.props.iter().map(|p| { let t = &w.floor.things[p.thing]; (t.x, t.y, &p.body) })).chain(w.lost.iter().map(|l| (l.at.0, l.at.1, &l.body)));
+                let bodies = w.mobs.iter().map(|m| (m.x, m.y, &m.body)).chain(w.props.iter().map(|p| { let t = &w.floor.things[p.thing]; (t.x, t.y, &p.body) })).chain(w.lost.iter().map(|l| (l.at.0, l.at.1, &l.body))).chain(w.roots.runs.iter().filter(|r| !r.gone).map(|r| { let p = r.mid(); (p.0, p.1, &r.body) }));
                 for (x, y, b) in bodies.filter(|b| b.2.hot > 0 || b.2.warm > 0) {
                     let mut hot = [false; Stuff::ALL.len()];
                     for s in b.skin.iter().filter(|s| s.held && s.heat >= SEARING) { hot[s.stuff as usize] |= s.stuff.row().tinder == 0. || s.heat > ALIGHT; }
@@ -311,3 +341,22 @@ impl World {
 }
 /// Whether what is in a thing can be told by the look of it: every one of its kind holds the same.
 fn plain(t: &Thing) -> bool { let is = crate::props::holds(t); (1..=3).all(|n| crate::props::holds(&Thing { n, ..t.clone() }) == is) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A save can say anything, and `Learnt::codex_watch` looks these numbers up without asking.
+    #[test]
+    fn a_save_cannot_name_what_there_is_not() {
+        let back = |codex: Seen| { let mut w = World::new(3, crate::data::Delver::ALL[0]); w.codex = codex; World::save_unpack(&w.save_pack()).0 };
+        let (stuffs, traits, beasts, deeds, rows) = (Stuff::ALL.len() as u8, Trait::ALL.len() as u8, MOBS.len() as u8, Done::ALL.len() as u8, APPETITES.len() as u8);
+        let last = Seen { did: vec![(stuffs - 1, traits - 1)], deeds: vec![(beasts - 1, deeds - 1)], ate: vec![rows - 1] };
+        let w = back(last.clone()).expect("the last of each is one");
+        assert_eq!(w.codex, last);
+        Learnt::default().codex_watch(&w);
+        for did in [(stuffs, 0), (0, traits)] { assert!(back(Seen { did: vec![did], ..Default::default() }).is_none(), "{did:?}"); }
+        for deed in [(beasts, 0), (0, deeds)] { assert!(back(Seen { deeds: vec![deed], ..Default::default() }).is_none(), "{deed:?}"); }
+        assert!(back(Seen { ate: vec![rows], ..Default::default() }).is_none());
+    }
+}

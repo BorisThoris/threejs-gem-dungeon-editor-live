@@ -31,6 +31,7 @@ pub struct Loss {
     /// What the player stood in, where that had to do with it: it burnt, or carried a charge, or was slippery.
     pub stood: Option<Stuff>,
 }
+crate::pack::pack!(Loss { by, depth, cycle, at, lives, iron, behind, past, stood });
 
 /// Something that was within reach at the last blow, and would have helped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +49,7 @@ pub enum Help {
     /// Set, on whoever it was; or on the fire.
     Still, Douse,
 }
+crate::pack::pack_enum!(Help { Drink, Wear, Charge(s), Burn(s), Bar, Still, Douse });
 
 /// Kept through the whole run, and in its save.
 #[derive(Clone, Debug, Default)]
@@ -55,10 +57,10 @@ pub struct Fate {
     /// The latest, oldest first, `LOSSES` at most.
     pub losses: Vec<Loss>,
     /// Rows of `MEETINGS` that have come about by the player's own doing, a bit each.
-    pub tried: u64,
+    pub tried: u128,
     /// At the end of a run that was lost, the best first.
     pub help: Vec<Help>,
-    // --- of this floor and this moment, and not saved ---
+    // --- of this floor and this moment: a `checkpoint` leaves these out ---
     /// What the player does is being done now; and events up to here were there before.
     acts: bool, from: usize,
     /// Where the player lately let something loose, and until when what comes of it there is theirs.
@@ -69,7 +71,7 @@ pub struct Fate {
     fights: Vec<(f32, f32)>,
     /// Those that were of a fight, and when last.
     lately: Vec<(usize, f32)>, /// Rows not paid for yet.
-    owed: u64,
+    owed: u128,
     /// Whom a blade or a ball has struck.
     cut: Vec<u32>,
     /// The next blow is one that iron does not stop. A blow that has not been looked into.
@@ -77,9 +79,12 @@ pub struct Fate {
     /// A door the player could have barred behind them, when, and from which side; and who came through it after that.
     door: Option<(usize, f32, (f32, f32))>, through: Vec<(u32, f32)>,
 }
+crate::pack::pack!(Fate { losses, tried, help, acts, from, wake, here, fights, lately, owed, cut, seared, blow, door, through });
+impl Fate { pub(crate) fn sane(&self, doors: usize) -> bool { self.lately.iter().map(|l| l.0).chain(self.here.iter().map(|h| h.0)).all(|l| l < MEETINGS.len()) && self.door.is_none_or(|d| d.0 < doors) } }
 #[derive(Clone, Copy, Debug)]
 struct Blow { x: f32, y: f32, seared: bool, /// Lives there were.
     had: i32 }
+crate::pack::pack!(Blow { x, y, seared, had });
 
 /// One word that a save can hold, and back.
 fn pack(s: &str) -> String { s.chars().map(|c| match c { ' ' => '_', ',' => ';', '=' => '-', c if c.is_whitespace() => '_', c => c }).collect() }
@@ -134,7 +139,7 @@ impl World {
         // Creatures strike from where they are, to a hair.
         let foe = if b.seared { None } else { self.mobs.iter().filter(|m| !m.gone).map(|m| ((m.x - b.x).hypot(m.y - b.y), m)).filter(|m| m.0 < SAME_SPOT).min_by(|a, b| a.0.total_cmp(&b.0)).map(|m| m.1) };
         let p = &self.player;
-        let under = self.pools.at(p.x, p.y).map(|c| c.0).or_else(|| (self.floor.tile(p.x, p.y) == Tile::Water).then_some(Stuff::Water));
+        let under = self.pools.at(p.x, p.y).map(|c| c.0).or_else(|| (self.watery(p.x, p.y)).then_some(Stuff::Water));
         let fire = self.fires.iter().any(|f| f.heat > 0.35 && (f.x, f.y) == (p.x.floor() as i32, p.y.floor() as i32));
         let stood = under.filter(|s| if foe.is_some() { slick(*s) } else { b.seared && if fire { s.row().tinder > 0. } else { carries(*s) } });
         let (iron, behind) = (foe.is_some_and(|m| m.armour() > 0.2), foe.is_some_and(|m| angle_gap((m.y - p.y).atan2(m.x - p.x), p.face) > BEHIND));
@@ -203,7 +208,7 @@ impl World {
     fn fate_shot(&self, b: Blow, m: &Mob) -> Option<Stuff> {
         let p = &self.player;
         if p.charges > 0 || p.ether < ETHER_SHOT || !p.weapons.iter().any(|w| w.info().balls > 0) || m.h >= 0.4 { return None; }
-        let s = self.pools.at(m.x, m.y).map(|c| c.0).or_else(|| (self.floor.tile(m.x, m.y) == Tile::Water).then_some(Stuff::Water)).filter(|s| carries(*s))?;
+        let s = self.pools.at(m.x, m.y).map(|c| c.0).or_else(|| (self.watery(m.x, m.y)).then_some(Stuff::Water)).filter(|s| carries(*s))?;
         let mut w = self.fate_before(b);
         w.arc(m.x, m.y);
         let after = w.mobs.iter().find(|o| o.id == m.id);

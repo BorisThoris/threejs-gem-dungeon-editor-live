@@ -18,11 +18,14 @@ pub enum Load { Roof, /// One of the floor's things.
     Hangs(usize), /// The floor itself, on this tile.
     Boards(usize), /// The roof over this tile: it rests on nothing in the list, but on all of its `frame`.
     Bay(usize) }
+crate::pack::pack_enum!(Load { Roof, Hangs(n), Boards(n), Bay(n) });
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum On { Thing(usize), /// A tile of wall, and what it has still to take before it lets go.
     Wall(usize, f32) }
+crate::pack::pack_enum!(On { Thing(n), Wall(n, left) });
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Rest { pub load: Load, pub on: On }
+crate::pack::pack!(Rest { load, on });
 
 /// Holds up anything at all.
 fn holds_up(k: ThingKind) -> bool { holds_roof(k) || matches!(k, ThingKind::Cleat | ThingKind::Boards) }
@@ -68,11 +71,11 @@ pub fn rig(f: &mut Floor) {
         } else if posts < POSTS && clear(f, -1..=1, false) {
             f.add_thing(ThingKind::Post, mid(x), mid(y), room as usize);
             (posts, used) = (posts + 1, [used, vec![(x, y)]].concat());
-        } else if lamps < LAMPS && f.ceil[id(x, y)] - ground >= LAMP_ROOM && clear(f, 0..=0, false) {
+        } else if lamps < LAMPS && !f.bare(id(x, y)) && f.ceil[id(x, y)] - ground >= LAMP_ROOM && clear(f, 0..=0, false) {
             // Its rope goes over a beam to a wall that can be got at, not too near.
             let mut walls: Vec<(i32, i32, usize)> = vec![];
             for q in y - ROPE..=y + ROPE { for p in x - ROPE..=x + ROPE { for (s, d) in crate::building::SIDES.iter().enumerate() {
-                if p < 2 || q < 2 || p >= f.w - 2 || q >= f.h - 2 || f.tiles[id(p, q)] != Tile::Floor || f.room_at[id(p, q)] != room || f.flags[id(p, q)] & SOLID != 0 || f.tiles[id(p - d.0, q - d.1)] != Tile::Wall || f.door_at[id(p, q)] >= 0 { continue; }
+                if p < 2 || q < 2 || p >= f.w - 2 || q >= f.h - 2 || f.tiles[id(p, q)] != Tile::Floor || f.room_at[id(p, q)] != room || f.flags[id(p, q)] & SOLID != 0 || f.tiles[id(p - d.0, q - d.1)] != Tile::Wall || f.bare(id(p, q)) || f.door_at[id(p, q)] >= 0 { continue; }
                 let far = ((p - x) as f32).hypot((q - y) as f32);
                 if far < 2.5 || f.things.iter().any(|t| (t.x - mid(p)).hypot(t.y - mid(q)) < 1.1) || !nav::clear(f, mid(x), mid(y), mid(p), mid(q), true) { continue; }
                 walls.push((p, q, s));
@@ -109,7 +112,7 @@ impl World {
         self.building.rests.retain(|r| {
             let On::Thing(on) = r.on else { return true };
             if !f.things[on].gone { return true; }
-            match r.load { Load::Roof => {} Load::Hangs(i) => f.things[i].gone = true, Load::Boards(i) => f.ground[i] -= HOLE, Load::Bay(_) => {} }
+            match r.load { Load::Roof => {} Load::Hangs(i) => f.things[i].gone = true, Load::Boards(i) => if f.lift_deck(i).is_none() { f.ground[i] -= HOLE }, Load::Bay(_) => {} }
             false
         });
     }
@@ -145,17 +148,20 @@ impl World {
             Load::Roof | Load::Bay(_) => {}
             Load::Hangs(i) => {
                 if self.floor.things[i].gone { return; }
-                let lit = self.floor.things[i].kind == ThingKind::Lamp && self.floor.things[i].on;
+                let (lit, fed) = { let t = &self.floor.things[i]; (t.on, self.feeds_on(t)) };
                 self.crushes(f.x, f.y, LAMP_R, LAMP_HURTS, "what hung over you");
                 self.smash(i);
                 self.rouse_about(f.x, f.y);
-                if lit { self.pour(gem_matter::Stuff::Oil, f.x, f.y, LAMP_OIL); self.ignite(f.x, f.y, 0.); }
+                // What fed its flame runs out, lit or not; if it was, whatever is there and burns catches.
+                if let Some((s, much)) = fed { self.pour(s, f.x, f.y, much); if lit { self.ignite(f.x, f.y, 0.); } }
             }
             Load::Boards(i) => {
                 // What was only boards is a hole a step deep, and what stood on them is in it.
+                if self.deck_goes(i).is_some() { self.floor.things[f.thing].gone = true; self.events.push(Event { kind: Ev::Smash, x: f.x, y: f.y, cells: gem_matter::Figure::Boards as u64 + 1, ..Default::default() }); return self.noise(f.x, f.y, crate::tuning::noise::SMASH, true); }
                 self.floor.sink(i, HOLE);
                 self.sim.dirty = true;
                 self.floor.things[f.thing].gone = true;
+                self.flies_off(gem_matter::Stuff::Wood, crate::flakes::colour(gem_matter::Stuff::Wood), 160, (f.x, f.y, 0.05), None, 1.6, 1.8);
                 self.events.push(Event { kind: Ev::Smash, x: f.x, y: f.y, cells: gem_matter::Figure::Boards as u64 + 1, ..Default::default() });
                 self.noise(f.x, f.y, crate::tuning::noise::SMASH, true);
                 for k in 0..self.floor.things.len() { let t = &self.floor.things[k]; if !t.gone && is_breakable(t.kind) && self.floor.idx(t.x, t.y) == i && !is_hung(t.kind) { self.smash(k); } }
@@ -166,18 +172,22 @@ impl World {
     fn rouse_about(&mut self, x: f32, y: f32) { self.noise(x, y, crate::tuning::noise::SMASH, true); }
     /// It comes down on whoever is under it, from above.
     pub(crate) fn crushes(&mut self, x: f32, y: f32, r: f32, damage: i32, says: &'static str) {
-        if (self.player.x - x).hypot(self.player.y - y) < r {
+        if (self.player.x - x).hypot(self.player.y - y) < r && !self.floor.sheltered(self.player.x, self.player.y, self.player.z) {
             // A roof is stone, and there is more of it than of whatever hangs.
             let (weight, of) = if damage >= crate::tuning::building::ROOF_HURTS { (3., gem_matter::Stuff::Stone) } else { (2., gem_matter::Stuff::Iron) };
-            self.struck(says, x, y, crate::wounds::Strike::of(gem_matter::arms::Force { weight, ..gem_matter::arms::Force::BLUNT }, of, 1.7));
+            self.felled_on(says, x, y, crate::wounds::Strike::of(gem_matter::arms::Force { weight, ..gem_matter::arms::Force::BLUNT }, of, 1.7));
         }
         let mut mobs = std::mem::take(&mut self.mobs);
+        // Nothing about it is sharp.
+        self.sim.force = Some(gem_matter::arms::Force::BLUNT);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).hypot(m.y - y) < r + if m.kind == MobKind::Crown { 1.2 } else { 0. }) {
+            if self.floor.sheltered(m.x, m.y, m.z) { continue; }
             let roof = damage >= crate::tuning::building::ROOF_HURTS;
             if m.kind == MobKind::Warden { if roof { self.trap(m, false); } }
             else if m.kind == MobKind::Crown { if roof && self.time > self.sim.buried { self.sim.buried = self.time + 2.; self.crown_buried(m); } }
-            else if m.fightable() || m.kind == MobKind::Rat { self.wound(m, damage, (m.y - y).atan2(m.x - x), 0.2, Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) }); }
+            else if m.fightable() { self.wound(m, damage, (m.y - y).atan2(m.x - x), 0.2, Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) }); }
         }
+        self.sim.force = None;
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
     }

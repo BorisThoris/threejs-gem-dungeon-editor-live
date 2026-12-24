@@ -5,6 +5,8 @@
 //! heard of it from where the player stands.
 
 pub mod answers;
+pub mod birds;
+mod outside;
 mod drop;
 pub mod dsp;
 mod hall;
@@ -35,7 +37,10 @@ pub struct Listener { ears: Ears, /// When each kind last sounded, by `Ev as usi
     last: Vec<f32>, clock: f32, pour: Option<(u8, f32)>, /// Ether on its way into the purse: how much, where from, and seconds since it began.
     purse: Option<(f32, f32, f32, f32)>, /// Pieces of things that have come down.
     heap: heap::Heap, /// And that have come apart.
-    breaking: heap::Heap }
+    breaking: heap::Heap, /// How near the last syllable was, and seconds since.
+    speech: (f32, f32) }
+/// Seconds after a syllable for which somebody is still speaking, and that it then takes to be over.
+const SPEAKS: (f32, f32) = (0.35, 0.5);
 impl Listener {
     /// Sounds with the next frame, so that the very first pour finds the instrument awake and its volume known.
     pub fn pour(&mut self, kind: u8, seconds: f32) { self.pour = Some((kind, seconds)); }
@@ -43,6 +48,9 @@ impl Listener {
         self.clock += dt;
         let mut scene = world.map_or_else(Scene::empty, |w| listen(w, view, &mut self.ears, dt));
         (scene.paused, scene.volume, scene.music) = (paused, volume, music);
+        self.speech.1 += dt;
+        if let Some(w) = world { for e in events.iter().filter(|e| e.kind == Ev::Speaks) { self.speech = (self.ears.hear(&w.floor, e.x, e.y, patches::manner(Ev::Speaks).reach).gain.min(1.), 0.); } } else { self.speech.0 = 0.; }
+        scene.speech = self.speech.0 * (1. - (self.speech.1 - SPEAKS.0) / SPEAKS.1).clamp(0., 1.);
         // The scene first: a gem's chord is built on the alarm it has just caused.
         send(Cmd::Scene(scene));
         if let Some((kind, s)) = self.pour.take() { send(Cmd::Pour(kind, s)); }
@@ -68,14 +76,14 @@ impl Listener {
         } else { (self.heap, self.breaking) = Default::default(); }
         for e in events.iter().filter(|e| !matches!(e.kind, Ev::Unravel | Ev::Grain | Ev::PieceDown | Ev::ComesApart)).chain(&handful) {
             let m = patches::manner(e.kind);
-            let at = match world { Some(w) if m.reach > 0. => self.ears.hear(&w.floor, e.x, e.y, m.reach), _ => HERE };
+            let at = match world { Some(w) if m.reach > 0. => self.ears.hear_at(&w.floor, e.x, e.y, e.h, m.reach), _ => HERE };
             if at.gain < 0.004 { continue; }
             // Ten of a thing at once are not ten times as loud, only harder to hear.
             let i = e.kind as usize;
             if self.last.len() <= i { self.last.resize(i + 1, -1.); }
             let since = self.clock - self.last[i];
             // Steam comes off a whole pool at once, and barrels go over in rows.
-            let gap = match e.kind { Ev::Quench => 0.2, Ev::Pour => 0.1, Ev::ToadCroak | Ev::RatSqueak | Ev::BoneRise | Ev::Tread | Ev::Groan | Ev::Drip => 0., _ => 0.02 };
+            let gap = match e.kind { Ev::Quench => 0.2, Ev::Pour => 0.1, Ev::ToadCroak | Ev::RatSqueak | Ev::BoneRise | Ev::Tread | Ev::Groan | Ev::Drip | Ev::Sings => 0., _ => 0.02 };
             if since < gap { continue; }
             self.last[i] = self.clock;
             // A nick is not a limb.

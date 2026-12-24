@@ -24,6 +24,12 @@ impl Dresser<'_> {
         let lair = self.p.f.spawns.iter().find(|m| m.kind == MobKind::Warden).map(|m| m.room);
         let mut rooms: Vec<usize> = (0..self.p.f.rooms.len()).filter(|&r| self.kind(r) == Normal && self.p.nodes[r].dist >= own::FROM && Some(r) != lair && self.floor(r).len() >= own::ROOMY && self.beds(r).len() > 1).collect();
         self.rng.shuffle(&mut rooms);
+        // Where the ground is most like something, somebody will have made something of it; what goes in fewest places has first pick.
+        let like = |r: usize| Made::ALL.iter().map(|m| self.p.f.nature_suits(r, crate::nature::made_wants(*m)) * (1. + 2. * m.rare())).fold(0., f32::max);
+        let mut likes: Vec<(f32, usize)> = rooms.iter().map(|&r| (like(r), r)).collect();
+        for l in &mut likes { l.0 += self.rng.unit() * crate::tuning::nature::PLAIN; }
+        likes.sort_by(|a, b| b.0.total_cmp(&a.0));
+        rooms = likes.into_iter().map(|l| l.1).collect();
         // Water that is there already is as much in the way of dry feet as anything put down now.
         let trap = self.trap.clone();
         for i in 0..self.trap.len() { self.trap[i] |= self.p.f.tiles[i] == Tile::Water; }
@@ -32,6 +38,7 @@ impl Dresser<'_> {
             let biome = self.p.f.rooms[r].biome;
             let mut order: Vec<(f32, Made)> = vec![];
             for m in crate::plans::may() { if self.p.f.made.iter().all(|o| o.what != m) { let die = if crate::plans::of(m).is_some() { self.own_die(r, m) } else { self.rng.unit() }; order.push((die + if m.suits(biome) { 0.45 } else { 0. } + m.rare(), m)); } }
+            for o in &mut order { o.0 += self.p.f.nature_suits(r, crate::nature::made_wants(o.1)) * crate::tuning::nature::FILLS; }
             order.sort_by(|a, b| b.0.total_cmp(&a.0));
             for (_, what) in order {
                 let dice = self.rng.clone();
@@ -108,6 +115,9 @@ impl Dresser<'_> {
         })
     }
 
+    /// Puts into a room what makes it one of these. The ground is still flat here: `relief` shapes it afterwards, so nobody who
+    /// fills a room may ask how high a tile lies. A room that needs to know has its shape made to order there (`Made::sinks`,
+    /// `Made::hollow`), and asks that.
     fn fill(&mut self, r: usize, what: Made) -> Filled {
         match what { Made::Cistern => self.cistern(r), Made::Oilstore => self.oilstore(r), Made::Smithy => self.smithy(r), Made::Nest => self.nest(r), Made::Kitchen => self.kitchen(r), Made::Overgrown => self.overgrown(r), Made::Rot => self.rot(r),
             Made::Sluice => self.gated(r, Stuff::Water, Cask), Made::Slagvault => self.gated(r, Stuff::Slag, Tub),
@@ -126,7 +136,7 @@ impl Dresser<'_> {
             for &(x, y) in &all {
                 // What somebody will want is kept dry. Water it had is part of it.
                 if self.p.f.tiles[self.at(x, y)] == Tile::Water { wet.push(self.at(x, y)); continue; }
-                if !beds.iter().any(|b| b.1 == (x, y)) && !self.free(r, x, y) || self.trap[self.at(x, y)] || self.door2(r, x, y) < 5 || self.abed(r, x, y) > wide { continue; }
+                if !beds.iter().any(|b| b.1 == (x, y)) && !self.free(r, x, y) || self.trap[self.at(x, y)] || self.bay(r, x, y) || self.door2(r, x, y) < 5 || self.abed(r, x, y) > wide { continue; }
                 wet.push(self.at(x, y));
             }
             // All in one water, or a charge would not find them.
@@ -185,10 +195,17 @@ impl Dresser<'_> {
             s.p.f.things[forge].on = true;
             s.turn(forge, (dx, dy));
             let slag = s.lie(r, Stuff::Slag, own::SLAG, (x + dx, y + dy), Some(forge))?;
-            // Beside it, not in what runs out of it, and no further than its water runs.
+            // Beside it, not in what runs out of it, and no further than its water runs. Against the same wall the water goes along that and not
+            // to the fire.
             let side = |(k, d): At| (x + dy * k + dx * d, y + dx * k + dy * d);
-            s.stand_at(r, Tub, [(2, 0), (-2, 0), (2, 1), (-2, 1)].map(side).to_vec())?;
+            s.stand_at(r, Tub, [(2, 1), (-2, 1)].map(side).to_vec())?;
             s.stand_at(r, Anvil, [(-2, 1), (2, 1), (-2, 2), (2, 2), (-3, 1), (3, 1), (0, 3), (1, 3), (-1, 3)].map(side).to_vec())?;
+            // One of oil as well, well away from what runs out of the forge. Not every room has the place for it. It takes no
+            // throw of the dice from what is placed after it, so the rest of the floor stands where it would without it.
+            let dice = s.rng.clone();
+            let far = s.spots(r, 3, |s, a, b| s.walls_by(a, b) as f32 * 2. - (apart((a, b), (x, y)) - 4.5).abs() * 2.).into_iter().filter(|a| apart(*a, (x, y)) > own::OIL_OFF).collect();
+            if let Some((i, _)) = s.stand_at(r, Tub, far) { s.p.f.things[i].n = crate::props::OILED; }
+            s.rng = dice;
             Some((vec![slag], s.nearest_bed(r, (x, y))))
         }))
     }
@@ -222,10 +239,20 @@ impl Dresser<'_> {
         }))
     }
 
+    /// By tile: how many steps it is, and one more, to where the ground of this room will sink if anything in it wants a hollow. See `relief`.
+    fn to_low(&self, r: usize) -> Vec<i32> {
+        let all = self.floor(r);
+        let clear = |&(x, y): &At, k: i32| (-k..=k).all(|b| (-k..=k).all(|a| self.inside(r, x + a, y + b)));
+        let low = |k: i32| all.iter().filter(|t| clear(t, k)).map(|t| self.at(t.0, t.1)).collect::<Vec<_>>();
+        let seeds = Some(low(2)).filter(|l| !l.is_empty()).unwrap_or_else(|| low(1));
+        crate::delve::relief::spread(self.p.f.w as usize, self.p.f.tiles.len(), seeds, 1, |i| self.p.f.room_at[i] == r as i16)
+    }
     /// A gate in a wall near the sleepers, with `stuff` behind it and a little of what has come of that before under it, and by
     /// another wall something else to go with it.
     fn gated(&mut self, r: usize, stuff: Stuff, with: ThingKind) -> Filled {
-        let walls = self.spots(r, 5, |s, x, y| if s.walls_by(x, y) == 1 { 6. } else { -20. } - (s.abed(r, x, y) - 3.).abs());
+        // In a room with aisles or stacks the ground sinks only where there is breadth for it, and what comes out has to find its way there.
+        let far = self.to_low(r);
+        let walls = self.spots(r, 5, |s, x, y| if s.walls_by(x, y) == 1 { 6. } else { -20. } - (s.abed(r, x, y) - 3.).abs() - (far[s.at(x, y)] as f32 - 4.).max(0.) * 2.);
         walls.into_iter().find_map(|(x, y)| self.attempt(|s| {
             let (dx, dy) = s.off_wall(x, y)?;
             let side = DIRS.iter().position(|d| *d == (dx, dy))?;

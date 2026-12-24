@@ -54,10 +54,11 @@ pub enum Of { Stone, Mortar, Earth, Pebble, Wood, /// Wood where it is split.
     Dark, /// Coals.
     Glow }
 impl Of {
-    /// The bank's word for it. It has none for mortar, brick, tile and earth yet: they are stone to the rules, as all of a wall was before.
+    /// The bank's word for it. Tile and glaze are brick with a skin; what grows on them is no more than a colour yet.
     pub fn stuff(self) -> Stuff {
         use Of::*;
-        match self { Wood | Split => Stuff::Wood, Iron | Rust => Stuff::Iron, Bronze | Verdigris => Stuff::Gold, Of::Bone => Stuff::Bone, Glow => Stuff::Ember, _ => Stuff::Stone }
+        match self { Wood | Split => Stuff::Wood, Iron | Rust => Stuff::Iron, Bronze | Verdigris => Stuff::Gold, Of::Bone => Stuff::Bone, Glow => Stuff::Ember,
+            Brick | Of::Clay | Tile | Glaze => Stuff::Brick, Mortar | Soot => Stuff::Lime, Of::Earth => Stuff::Earth, Stone | Pebble | Slime | Pale | Dark => Stuff::Stone }
     }
     /// What it gives off of its own colour.
     pub fn glow(self) -> f32 { if self == Of::Glow { 0.3 } else { 0. } }
@@ -362,8 +363,8 @@ mod tests {
             if f.stone > 0 && b.stone > 0 { assert_eq!(f.stone, b.stone); both += 1; } else if f.stone != b.stone { if f.stone > 0 { over += 1; } else { filled += 1; } }
         }
         assert!(over * 50 < both, "{over} of {both}");
-        // The one thing with joints of its own is what the slot of a pier has been walled up with.
-        assert!((1..100).contains(&filled), "{filled}");
+        // The one thing with joints of its own is what a slot has been walled up with, and there is one in each storey.
+        assert!((1..2 * 100).contains(&filled), "{filled}");
     }
     #[test]
     fn only_whole_colours() {
@@ -398,7 +399,7 @@ mod tests {
         for (side, look) in [Side::Wall, Side::Floor, Side::Ceiling].into_iter().flat_map(|s| (0..LOOKS).map(move |l| (s, l))) { for deep in Deep::ALL {
             let p = leaf(side, look, deep);
             let of: std::collections::HashSet<Stuff> = p.all().iter().map(|g| g.stuff()).collect();
-            if deep == Deep::Face && side == Side::Wall { for s in [&[Stuff::Wood, Stuff::Iron, Stuff::Stone][..], &[Stuff::Stone], &[Stuff::Stone], &[Stuff::Stone, Stuff::Gold], &[Stuff::Iron, Stuff::Ember, Stuff::Stone], &[Stuff::Bone, Stuff::Stone]][look] { assert!(of.contains(s), "{look} has no {s:?}"); } }
+            if deep == Deep::Face && side == Side::Wall { for s in [&[Stuff::Wood, Stuff::Iron, Stuff::Stone][..], &[Stuff::Stone], &[Stuff::Stone], &[Stuff::Stone, Stuff::Gold, Stuff::Brick], &[Stuff::Iron, Stuff::Ember, Stuff::Brick, Stuff::Lime], &[Stuff::Bone, Stuff::Stone]][look] { assert!(of.contains(s), "{look} has no {s:?}"); } }
             for g in p.all() { let long: f32 = g.normal.iter().map(|k| k * k).sum(); assert!((long - 1.).abs() < 0.01 && g.out.is_finite()); }
             let colours: std::collections::HashSet<[u8; 3]> = p.all().iter().map(|g| g.rgb).collect();
             assert!(colours.len() <= 72, "{side:?} {look} {deep:?}: {} colours", colours.len());
@@ -409,7 +410,7 @@ mod tests {
     #[test]
     fn stone_lies_where_it_lay() {
         let sum = |all: &mut dyn Iterator<Item = u32>| all.flat_map(u32::to_le_bytes).fold(0x811c_9dc5u32, |h, k| (h ^ k as u32).wrapping_mul(0x0100_0193));
-        for (side, want) in [(Side::Wall, [3819674708, 3952044073, 3337721117, 2856234217, 1585403522]), (Side::Floor, [2390369012, 3337721117, 3337721117, 2856234217, 1106644677]), (Side::Ceiling, [1849628582, 3337721117, 3337721117, 2856234217, 3404246296])] {
+        for (side, want) in [(Side::Wall, [3692187691, 670542813, 3337721117, 2856234217, 1585403522]), (Side::Floor, [2390369012, 3337721117, 3337721117, 2856234217, 1106644677]), (Side::Ceiling, [1849628582, 3337721117, 3337721117, 2856234217, 3404246296])] {
             let mut own: Vec<u32> = Deep::ALL.iter().map(|d| sum(&mut leaf(side, 1, *d).all().iter().flat_map(|g| {
                 let ([r, gr, b], [x, y, z]) = (g.rgb.map(u32::from), g.normal.map(f32::to_bits));
                 [g.of as u32, g.stone as u32, r, gr, b, x, y, z, g.out.to_bits()]

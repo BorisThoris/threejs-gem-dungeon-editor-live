@@ -133,7 +133,7 @@ impl World {
     fn cage_build(&mut self, p: Place, n: i32) {
         let d = SIDES[p.side];
         let (x, y) = mid(p.front);
-        let (room, ground, had) = (self.floor.room_of(x, y), self.floor.ground_at(x, y), self.floor.opened.len());
+        let (room, ground, had) = (self.floor.room_of(x, y), self.floor.bare_at(x, y), self.floor.opened.len());
         for k in 1..=2 {
             let (tx, ty) = (p.front.0 - d.0 * k, p.front.1 - d.1 * k);
             self.floor.open_up(tx, ty, room as i16, ground);
@@ -270,19 +270,29 @@ impl World {
     /// The same without anybody who is alive. Any one thing counts from so much on, and so does what is in the pools; `still`
     /// leaves out what flows and what is about to get up again: grains that some creature wants back.
     pub fn weight_lying(&self, tx: i32, ty: i32, from: f32, still: bool) -> f32 {
+        let pools = self.pooled(tx, ty, |s| !still || s.row().warmth.melts.is_some());
+        self.lying(tx, ty, from, still) + if pools >= from { pools } else { 0. }
+    }
+    /// What the pools on a tile weigh, of the stuffs that `is` says.
+    pub(crate) fn pooled(&self, tx: i32, ty: i32, is: impl Fn(Stuff) -> bool) -> f32 {
+        let at = |k: i32| (k as f32 + 0.5) / CELLS as f32;
+        (0..CELLS * CELLS).filter_map(|k| self.pools.at(tx as f32 + at(k % CELLS), ty as f32 + at(k / CELLS))).filter(|(s, _)| is(*s)).map(|(s, deep)| s.weighs() * deep * CELL).sum()
+    }
+    /// The same of what is not in the pools.
+    pub(crate) fn lying(&self, tx: i32, ty: i32, from: f32, still: bool) -> f32 {
         let on = |x: f32, y: f32| (x.floor() as i32, y.floor() as i32) == (tx, ty);
         let dead = self.mobs.iter().filter(|m| !m.gone && m.mode == Mode::Dead && m.h < 0.3 && on(m.x, m.y)).map(|m| weighs(m.figure(), &m.body));
         let lost = self.lost.iter().filter(|l| l.rests && on(l.at.0, l.at.1)).map(|l| weighs(l.figure, &l.body));
         // What is part of the floor or hangs over it does not lie there.
-        let things = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && t.kind != ThingKind::Bars && !is_hung(t.kind) && !is_trap(t.kind) && t.kind != ThingKind::Slab && on(t.x, t.y)).map(|(i, t)| match (stance(t), t.kind) {
+        let things = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && t.kind != ThingKind::Bars && !is_hung(t.kind) && !in_floor(t.kind) && t.kind != ThingKind::Slab && on(t.x, t.y)).map(|(i, t)| match (stance(t), t.kind) {
             (Some((f, _)), _) => self.prop(i).map_or_else(|| whole(f), |q| weighs(f, &q.body)),
             (None, ThingKind::Rubble) => whole(Figure::Rubble0.look(t.v as usize % 4)) * HEAP,
             (None, ThingKind::Bones) => whole(Figure::Bones0.look(t.v as usize % 4)),
+            // What lies about loose, unless it is on its way, or only just down and still counted among the pieces.
+            (None, _) if !self.goes(i) => crate::lying::figure(t, &self.lore.tint).map_or(0., whole),
             _ => 0.,
         });
-        let at = |k: i32| (k as f32 + 0.5) / CELLS as f32;
-        let pools: f32 = (0..CELLS * CELLS).filter_map(|k| self.pools.at(tx as f32 + at(k % CELLS), ty as f32 + at(k / CELLS))).filter(|(s, _)| !still || s.row().warmth.melts.is_some()).map(|(s, deep)| s.weighs() * deep * CELL).sum();
-        let one: f32 = dead.chain(lost).chain(things).chain([pools]).filter(|w| *w >= from).sum();
+        let one: f32 = dead.chain(lost).chain(things).filter(|w| *w >= from).sum();
         one + self.grains.iter().filter(|g| g.h < 0.3 && on(g.x, g.y) && (!still || g.mind == Mind::Lie && g.worth <= 0. && !g.iron)).map(|g| g.stuff.weighs()).sum::<f32>()
     }
     fn cage_weigh(&mut self, i: usize) {

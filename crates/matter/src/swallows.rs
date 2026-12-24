@@ -13,6 +13,9 @@ impl Stuff {
         use Stuff::*;
         match self {
             Stone => [0.03, 0.04, 0.06],
+            // Looked up: brick, unglazed; and plaster, smooth on brick (sengpielaudio.com, calculator-RT60Coeff).
+            Brick => [0.03, 0.04, 0.07],
+            Lime => [0.015, 0.03, 0.05],
             Clinker => [0.06, 0.10, 0.16],
             Iron | Gold => [0.02, 0.02, 0.03],
             Gem | Ether | Ice => [0.02, 0.02, 0.03],

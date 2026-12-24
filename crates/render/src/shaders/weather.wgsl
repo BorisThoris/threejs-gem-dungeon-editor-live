@@ -13,18 +13,6 @@ fn weather(c_in: vec3f, px: vec2i, p: vec3f, n: vec3f, way: vec3f, away: f32) ->
     var c = c_in;
     let light = g.fill.rgb + g.sunlight.rgb * 0.12 + vec3f(g.soak.y * 0.8);
     let still = g.wet.z > 0.5;
-    if (g.fall.z > 0.01) {
-        // Mist lies low and drifts: thick over water and hollows, thin on the hills.
-        var thick = 0.0;
-        let end = min(away, 42.0);
-        for (var k = 0; k < 5; k++) {
-            let q = g.eye.xyz + way * end * (f32(k) + bayer(px)) / 5.0;
-            let low = exp(-max(q.z - 0.2, 0.0) * 0.7);
-            thick += low * (0.25 + 1.5 * noise(q.xy * 0.22 - g.wind.xy * 0.02 * g.wind.w));
-        }
-        let much = 1.0 - exp(-thick / 5.0 * end * 0.085 * g.fall.z);
-        c = mix(c, mix(g.horizon.rgb, g.fill.rgb, 0.5) * 0.9, floor(much * 14.0 + bayer(px)) / 14.0 * 0.92);
-    }
     if (g.fall.x > 0.01) {
         // Rain: straight lines on four sheets, slanted by the wind, each drop its own length.
         c = mix(c, g.fill.rgb * 0.42, (1.0 - exp(-away * 0.022 * g.fall.x)) * 0.8);
@@ -77,17 +65,84 @@ fn weather(c_in: vec3f, px: vec2i, p: vec3f, n: vec3f, way: vec3f, away: f32) ->
     return c;
 }
 
-/// What lies on open ground: snow, first in the hollows between the pixels, or a wet shine. `gloss` is how much it shines.
-struct Lies { rgb: vec3f, gloss: f32 }
-fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
-    if (g.fall.w < 0.01 && g.soak.x < 0.01 && g.soak.z < 0.01) { return Lies(rgb, 0.0); }
-    let o = cell_at(vec2i(floor(p.xy)));
-    if (!o.solid && o.ceil < 90.0 && p.z < o.ceil) { return Lies(rgb, 0.0); }
-    let q = floor(p.xy * 16.0);
-    let cold = 1.0 - hearth(p.xy);
-    let broad = noise(q * 0.09); let fine = hash(q);
-    let deep = g.fall.w * cold * 1.35 - 0.35 * broad - 0.25 * fine;
-    if (deep * up > 0.12) { return Lies(vec3f(0.66, 0.72, 0.82) * (0.88 + 0.12 * broad), 0.0); }
-    let rime = g.soak.z * cold * up * step(0.35, fine * 0.6 + 0.6 * broad) * 0.3;
-    return Lies(mix(rgb * (1.0 - 0.35 * g.soak.x), vec3f(0.50, 0.58, 0.68), rime), 0.0);
+/// What the weather leaves on open ground: snow by the cell, the ground dark and wet where it has gone, rime. `n` leans with the
+/// snow's own lie; `gloss` is how much of it shines, 0 to 1.
+struct Lies { rgb: vec3f, gloss: f32, lean: vec2f }
+/// How deep snow lies on a texel, with its torn edge: more torn when it is wet through, with holes in it and crumbs before it.
+fn heaped(q: vec2f, s: vec3f, up: f32) -> f32 {
+    let torn = (noise(q * 0.31) - 0.5) * (0.16 + 0.16 * s.y) + (hash(q) - 0.5) * (0.05 + 0.12 * s.y);
+    return s.x * mix(0.35, 1.0, up) + torn * smoothstep(0.0, 0.05, s.x) * (1.0 - smoothstep(0.25, 0.6, s.x));
+}
+/// Loose, it is ice full of air, and throws nearly everything back. Water and feet drive the air out.
+fn snowy(s: vec3f) -> vec3f {
+    let ice = to_linear(textureLoad(ground, vec2i(ICE * 3, i32(CELLS) * MAP), 0).rgb);
+    return mix(vec3f(0.83, 0.87, 0.92), mix(ice, vec3f(0.42, 0.47, 0.54), 0.5), clamp(0.2 * s.y + 0.15 * s.z + 0.6 * smoothstep(0.7, 0.95, s.z), 0.0, 1.0));
+}
+/// The same as `lies` on what somebody built, in short: the dungeon is drawn by the program this is in, and has to pay for it.
+/// `out_`: which way it faces. `under`: how far a point of a wall is below its open top, whose snow hangs over the edge a little.
+fn lies_built(rgb: vec3f, p: vec3f, out_: vec3f, under: f32) -> Lies {
+    // Under a roof there is none, whatever lies on the wall: that goes by what is before the face.
+    let to = p + out_ * 0.02; var c = cell_at(vec2i(floor(to.xy)));
+    if (!c.solid && c.ceil < 90.0 && to.z < c.ceil + 0.1) { return Lies(rgb, 0.0, vec2f(0.0)); }
+    // What hangs over an edge lies on the wall, a little way in.
+    let up = select(0.4, 1.0, out_.z > 0.5); let hung = under < 0.4;
+    let by = select(to.xy, p.xy - out_.xy * 0.2, hung);
+    if (hung) { c = cell_at(vec2i(floor(by))); }
+    let q = floor(by * 16.0); let at = (q + 0.5) / 16.0;
+    // The cells under a roof are the floor's, and what lies on it has others. Rock and walls have their own.
+    var s = vec3f(0.0);
+    if (c.solid || c.ceil > 90.0) { s = snow_in(at); } else { s = roof_snow(at); }
+    let deep = heaped(select(q, vec2f(q.x + q.y, 3.0), hung), s, 1.0);
+    if (hung && floor(under * 16.0) / 16.0 < 0.4 * deep - 0.03) { return Lies(snowy(s), 0.0, vec2f(0.0)); }
+    // It lies on top of things, and a wall has only the wet of it.
+    if (up > 0.5 && deep > 0.07) { return Lies(snowy(s), 0.7 * smoothstep(0.7, 0.95, s.z), vec2f(0.0)); }
+    let damp = floor(max(g.soak.x, s.y) * up * 4.0 + 0.5) / 4.0;
+    return Lies(rgb * (1.0 - 0.45 * damp), 0.36 * damp, vec2f(0.0));
+}
+/// Leaves as they lie: `HUES` in tuning.rs.
+const LEAVES = array<vec3f, 4>(vec3f(0.202, 0.216, 0.054), vec3f(0.287, 0.093, 0.019), vec3f(0.617, 0.352, 0.034), vec3f(0.238, 0.042, 0.018));
+/// `before`: a little way out from the face. A wall lies just where two tiles meet, and which one `p` is in would be chance.
+fn lies(rgb: vec3f, p: vec3f, before: vec3f, up: f32) -> Lies {
+    var o = Lies(rgb, 0.0, vec2f(0.0));
+    if (!under_open(before)) { return o; }
+    // Out in the open over a tile with a roof is on top of it.
+    let here = tile_at(vec2i(floor(before.xy))); let roofed = here.r < 0.5 && !skyward(here);
+    let q = floor(p.xy * 16.0); let at = (q + 0.5) / 16.0; let broad = noise(q * 0.2);
+    // The next texel towards the eye: where snow ends there, one sees its side; where it begins behind bare ground, the ground is in its shade.
+    let to = round(normalize(g.eye.xy - p.xy + vec2f(1e-4, 0.0)));
+    // All the places snow is asked for at, from one place in here (`written_out` in lib.rs says why): this one, the next, and
+    // round about, for how it leans.
+    var s = vec3f(0.0); var deep = 0.0; var next = 0.0; var lean = vec2f(0.0);
+    for (var k = 0; k < 6; k++) {
+        if (k == 1 && (up <= 0.5 || s.x <= 0.0)) { continue; }
+        if (k == 2 && deep <= 0.07) { break; }
+        let r = q + select(vec2f(0.0), select(-to, to, deep > 0.07), k == 1);
+        let way = select(vec2f(0.0), select(vec2f(0.0, 1.0), vec2f(1.0, 0.0), k < 4) * (f32(k % 2) * 2.0 - 1.0), k > 1);
+        var there = vec3f(0.0);
+        if (roofed) { there = roof_snow((r + 0.5) / 16.0 + way * 0.2); } else { there = snow_in((r + 0.5) / 16.0 + way * 0.2); }
+        if (k > 1) { lean -= way * there.x; continue; }
+        let d = heaped(r, there, up);
+        if (k == 0) { s = there; deep = d; } else { next = d; }
+    }
+    if (deep > 0.07) {
+        o.rgb = snowy(s) * (0.95 + 0.07 * broad - 0.07 * s.z * step(0.7, hash(q + 5.0)));
+        if (up > 0.5 && next <= 0.07) { o.rgb *= vec3f(0.55, 0.66, 0.84); }
+        // Loose or wet it does not shine: what gets in comes out again somewhere near. Only a crust does.
+        o.gloss = 0.07 * s.y + 0.7 * smoothstep(0.7, 0.95, s.z);
+        o.lean = lean * mix(1.8, 0.9, smoothstep(0.1, 0.3, deep));
+        return o;
+    }
+    // What holds water is dark and shines, and most where the snow has just gone.
+    let damp = floor(clamp(max(g.soak.x, s.y) * up * (0.75 + 0.5 * broad), 0.0, 1.0) * 4.0 + 0.5) / 4.0;
+    o.gloss = 0.36 * damp;
+    if (up > 0.5) {
+        // Leaves lie one by one, thicker or thinner, and not all of a colour: `on_open` in pools.rs says how many and whose.
+        let v = textureLoad(ground, vec2i(floor((at + 0.3 * (vec2f(hash(q + 1.0), hash(q + 2.0)) - 0.5)) * CELLS)), 0);
+        let k = i32(v.g * 255.0 + 0.5);
+        if (v.r == 0.0 && k < 16 && hash(q + 7.0) < f32(k & 3) * 0.3) { o.rgb = LEAVES[i32(v.a * 255.0 + 0.5) & 3] * (0.45 + 0.75 * hash(floor(q * 0.5) + 4.0)); o.gloss *= 0.5; }
+    }
+    o.rgb *= (1.0 - 0.45 * damp) * select(1.0, 0.6, next > 0.07);
+    let rime = g.soak.z * (1.0 - hearth(at)) * up * step(0.35, hash(q + 3.0) * 0.6 + 0.6 * broad) * 0.3;
+    o.rgb = mix(o.rgb, vec3f(0.50, 0.58, 0.68), rime);
+    return o;
 }

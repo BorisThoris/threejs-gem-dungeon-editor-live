@@ -30,11 +30,22 @@ pub struct Game {
     pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
     pub alpha: f32, pub view: View, /// Plays by itself when set.
     pub bot: Option<Bot>,
-    store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, /// A run begins in the yard above and not on the first floor. The shell sets it.
-    pub hub: bool, home: gem_core::home::Home, dives: u32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
+    store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, over: bool, /// Something has happened that has to be written down, how much play since that was last done, and that there was no room.
+    /// For so many pictures a menu says that a run was begun before it is. In a browser the floor's first picture may take seconds, and
+    /// what was drawn just before that would not be seen. And what is begun then, with how many pictures are left.
+    pub signs: u8, begins: Option<(Action, u8)>,
+    due: bool, since: f32, no_room: bool, /// Only tests: the run is kept as it stands, whatever `tuning::save::EXACT` says.
+    exact: bool, /// A run begins in the yard above and not on the first floor. The shell sets it.
+    pub hub: bool, home: gem_core::home::Home, dives: u32, /// Gems of this run, as of the last frame.
+    taken: i32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
     pub tools: Tools,
+    /// Who listens to those who have words, for the player; and how many lines of theirs are in the records.
+    pub ears: Option<gem_talk::Ears>, spoken: usize,
     /// Whether runs are put on tape, and the one that is, or was last.
     taping: bool, tape: Option<Recorder>,
+    /// The step of drawing that was found for this device, and the patience with it.
+    step: Option<(usize, f32)>, /// Whether the run that is saved goes on below ground.
+    below: bool,
 }
 
 impl Game {
@@ -46,11 +57,21 @@ impl Game {
         if saved.is_empty() { settings.calm = web_sys::window().and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten()).is_some_and(|m| m.matches()); }
         crate::keys::fill(&mut settings.keys);
         let saved = store.get("run");
-        let saved = if World::resume(&saved).is_some() { saved } else { String::new() };
+        let (mut ui, kept) = (Ui::new(atlas), World::resume(&saved));
+        if let Some(w) = &kept { ui.kept = format!("{}, {} {}", w.place().0, w.player.lives, if w.player.lives == 1 { "life" } else { "lives" }); }
+        let below = kept.as_ref().is_some_and(|w| !w.is_above());
+        // What cannot be read is put aside, the last one only, for whoever may find out why. If it cannot be, it stays where it is
+        // until there is another run.
+        if kept.is_none() && !saved.is_empty() {
+            if store.put("run-refused", &saved) { store.put("run", ""); }
+            ui.say("The run you left could not be read. You will have to begin another.");
+        }
+        let saved = if kept.is_some() { saved } else { String::new() };
+        let step = store.get("step").split_once(' ').and_then(|(s, p)| Some((s.parse().ok()?, p.parse().ok()?)));
         Game {
-            world: None, ui: Ui::new(atlas), out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
-            home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, hub: false, dives: 0, lab: false, tools: Tools::default(),
-            taping: false, tape: None,
+            world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
+            home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, exact: false, hub: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
+            taping: false, tape: None, ears: None, spoken: 0, step, below,
         }
     }
 
@@ -64,10 +85,13 @@ impl Game {
         self.lab = false;
         // From the yard it is not a run until somebody goes down.
         if !self.hub { self.records.runs += 1; }
+        self.records.counted = 0;
         self.records.last_delver = Some(delver);
         self.store.put("records", &self.records.to_text());
         let start = if !typed { Start::Knowing { seed, delver, open: self.hub.then_some(self.records.open), known: self.records.odd.clone() } } else if self.hub { Start::Above { seed, delver, open: self.records.open } } else { Start::New { seed, delver } };
-        self.enter(start.world_as(self.home.clone(), Shown::of(&self.records)).expect("a run that is begun has nothing to misread"));
+        let mut w = start.world_as(self.home.clone(), Shown::of(&self.records)).expect("a run that is begun has nothing to misread");
+        w.set_stays(gem_core::tuning::places::STAY);
+        self.enter(w);
         self.roll(start);
     }
     /// Puts every run on tape, from the next one that is begun or come back to: a tape has to begin where its run does. Never the
@@ -81,11 +105,15 @@ impl Game {
     fn roll(&mut self, start: Start) { if self.taping { self.tape = self.world.as_ref().and_then(|w| Recorder::new(start, w)); } }
     /// Shows a world that somebody else moves: its time stands still here, and whatever is in its `events` is seen and heard.
     pub fn watch(&mut self, w: World) { self.enter(w); self.tools.still = true; }
-    fn enter(&mut self, w: World) {
+    fn enter(&mut self, mut w: World) {
+        // The same floor again is not the one that has been drawn on.
+        if let Some(was) = &self.world { w.floor.comes_after(&was.floor); }
         self.tools.rest();
         self.tape = None;
-        (self.counted, self.dives) = (w.stats.taken, w.ways.dives);
-        self.view = View { yaw: w.player.face, pitch: 0. };
+        (self.dives, self.taken) = (w.ways.dives, w.stats.taken);
+        self.view = View { yaw: w.player.face, pitch: w.save_look() };
+        // The lab's talk is nobody's, and is not kept.
+        (self.ears, self.spoken) = (Some(gem_talk::Ears::new(w.seed, self.records.runs, gem_talk::Said::read(if self.lab { "" } else { &self.records.said }))), 0);
         (self.world, self.paused, self.owed, self.held, self.over, self.pending) = (Some(w), false, 0., 0., false, Input::default());
         self.save();
     }
@@ -97,21 +125,64 @@ impl Game {
         self.tools.seed = seed;
         self.lab_with(w);
     }
-    pub(crate) fn lab_with(&mut self, mut w: World) {
-        // The same floor again goes under another number, or the renderer would take it for the one it has already drawn on.
-        if self.world.as_ref().is_some_and(|o| o.floor.seed == w.floor.seed) { w.floor.seed ^= 0x100_0000; }
+    pub(crate) fn lab_with(&mut self, w: World) {
         self.lab = true;
         self.enter(w);
     }
+    /// At the title: whether what most will choose there leads to the yard, a new run or the one that is saved.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(crate) fn yard_next(&self) -> bool { self.world.is_none() && self.out.screen == gem_ui::Screen::Title && self.yard_first() }
+    /// Whether it does, from whichever menu.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(crate) fn yard_first(&self) -> bool { self.hub && (self.saved.is_empty() || !self.below) }
+    /// How finely this device can draw, as the renderer has found out, and how long to be content with that. The player's own choice is a setting.
+    pub(crate) fn keep_step(&mut self, found: (usize, f32)) {
+        if self.step == Some(found) || self.step.is_none() && found.0 == 0 { return; }
+        self.step = Some(found);
+        self.store.put("step", &format!("{} {}", found.0, found.1));
+    }
+    pub(crate) fn kept_step(&self) -> Option<(usize, f32)> { self.step }
     /// Shelves for set-ups of the lab: none of them is a run, and no run is touched by them.
     pub(crate) fn keep_scene(&self, slot: usize, text: &str) { self.store.put(&format!("lab{}", slot + 1), text); }
     pub(crate) fn kept_scene(&self, slot: usize) -> String { self.store.get(&format!("lab{}", slot + 1)) }
+    /// Whether a run is kept as it stands. If not, it is a line for the start of its floor, and is written as it always was.
+    fn keeps_all(&self) -> bool { self.exact || gem_core::tuning::save::EXACT }
+    /// That line, whenever it is another. What cannot be written leaves what was written last, and is tried again.
+    fn save_line(&mut self, now: bool) {
+        if self.lab { return; }
+        let Some(w) = &self.world else { return };
+        self.below = !w.is_above();
+        let new = w.checkpoint() != self.saved;
+        if !new && !(self.no_room && (now || self.since >= crate::keep::EVERY)) { return; }
+        if new { self.saved = w.checkpoint().to_string(); }
+        self.since = 0.;
+        let failed = !self.store.put("run", &self.saved);
+        if failed && !self.no_room { self.ui.say("Your run could not be written down. It will be tried again. If you leave before that, you come back to what was written last."); }
+        self.no_room = failed;
+    }
     fn save(&mut self) {
+        if !self.keeps_all() { return self.save_line(true); }
+        (self.due, self.since) = (false, 0.);
         if self.lab { return; }
         // At the title there is nothing to save, and what is saved stays: only `Quit` and the end of a run clear it.
         let Some(w) = &self.world else { return };
-        let now = w.checkpoint();
-        if now != self.saved { self.saved = now.to_string(); self.store.put("run", &self.saved); }
+        self.below = !w.is_above();
+        let now = w.save_exact();
+        if now == self.saved && !self.no_room { return; }
+        self.saved = now;
+        if self.store.put("run", &self.saved) { self.no_room = false; return; }
+        // The start of the floor is a line or two. If there is no room for that either, what was written last stays: it takes back
+        // what has happened since, and that is better than no run.
+        let floor = !self.saved.is_empty() && self.store.put("run", &w.checkpoint_now());
+        if !std::mem::replace(&mut self.no_room, true) {
+            self.ui.say(if floor { "There is no room to keep all of this run. Leave, and you begin this floor again." } else { "Your run could not be written down. It will be tried again. If you leave before that, you come back to what was written last." });
+        }
+    }
+    /// Writes the run down if it is time: see `keep`.
+    fn save_due(&mut self) {
+        if !self.keeps_all() { return self.save_line(false); }
+        self.due |= self.events.iter().any(|e| crate::keep::at_once(e.kind));
+        if self.due || self.since >= crate::keep::EVERY || self.over && !self.saved.is_empty() { self.save(); }
     }
 
     pub fn playing(&self) -> bool { self.world.is_some() && !self.paused && !self.ui.wants_pointer() }
@@ -125,11 +196,25 @@ impl Game {
         self.step(dt.min(0.1), hands);
         if let Some(w) = &mut self.world { self.ui.events(w, &self.events); }
         let panel = self.panel();
+        let speech = self.world.as_ref().and_then(|w| Some((w, self.ears.as_ref()?.now(w)?))).map(|(w, (l, at))| gem_ui::Speech { who: l.who.name(), text: &l.text, near: (at.0 - w.player.x).hypot(at.1 - w.player.y) < 8. });
         let ctx = Ctx {
             w: hands.ui.0, h: hands.ui.1, time: self.time, dt, press: hands.press, device: hands.device, world: self.world.as_ref(), paused: self.paused, view: self.view, records: &self.records,
-            can_resume: !self.saved.is_empty(), version: env!("CARGO_PKG_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")), panel: panel.as_ref(), tools: self.may_look(),
+            can_resume: !self.saved.is_empty(), version: env!("GEM_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")), panel: panel.as_ref(), tools: self.may_look(), speech,
         };
-        for a in self.ui.frame(&ctx, &mut self.settings, &mut self.out) { self.act(a); }
+        let was = self.paused;
+        let begins = self.begins.take();
+        for a in self.ui.frame(&ctx, &mut self.settings, &mut self.out) {
+            if self.signs > 0 && self.world.is_none() && matches!(a, Action::Start { .. } | Action::Resume) { (self.begins, self.ui.taken) = (Some((a, self.signs)), true); } else { self.act(a); }
+        }
+        // Only now, as without the sign: the menu's last picture has the floor behind it, and that is what tells the ether that they
+        // belong together. A floor that came with a picture of its own would be poured into for over a second.
+        match begins {
+            Some((a, 0)) => { self.ui.taken = false; self.act(a); }
+            Some((a, left)) => self.begins = Some((a, left - 1)),
+            None => {}
+        }
+        self.due |= self.paused && !was;
+        self.save_due();
         if let Some(t) = since { self.tools.work += (t.elapsed().as_secs_f32() * 1000. - self.tools.work) * 0.05; }
     }
 
@@ -150,9 +235,10 @@ impl Game {
             let (s, c) = view.yaw.sin_cos();
             *p = Input {
                 mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, shove: p.shove | h.shove, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
-                bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, power: p.power | h.power,
+                bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, power: p.power | h.power,
             };
-        } else { *p = Input::default(); }
+        // What was thrown out of the satchel's window goes all the same, to where the eyes were left.
+        } else { *p = if p.toss { Input { slot: p.slot, toss: true, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { Input::default() }; }
         if self.lab { let mut p = std::mem::take(&mut self.pending); self.hand(&mut p); self.pending = p; }
         let (Some(w), p, view) = (&mut self.world, &mut self.pending, &mut self.view) else { return };
         // A blow that lands holds the world still for a moment.
@@ -175,12 +261,14 @@ impl Game {
         while self.owed >= DT {
             self.owed -= DT;
             if let Some(b) = &mut self.bot { *p = b.play(w); }
-            let floor = (w.depth, w.cycle);
+            let floor = w.floor.place;
             if self.lab { self.tools.past.keep(w); }
             w.set_bites(self.settings.wounds);
             w.step(p);
+            if let Some(e) = &mut self.ears { e.step(w); }
+            self.since += DT;
             // A new floor starts looking where its first room opens.
-            if floor != (w.depth, w.cycle) { *view = View { yaw: w.player.face, pitch: 0. }; }
+            if floor != w.floor.place { *view = View { yaw: w.player.face, pitch: 0. }; }
             if self.bot.is_some() {
                 *view = follow(*view, w.player.face);
             }
@@ -190,36 +278,58 @@ impl Game {
                 self.held = self.held.max(match e.kind { Ev::Kill | Ev::Hurt => 0.07, Ev::Hit if e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
             }
             self.events.append(&mut w.events);
+            if let Some(e) = &self.ears { self.events.extend(e.voice.iter().map(|s| Event { kind: Ev::Speaks, x: s.x, y: s.y, n: s.note, h: 1.5, ..Event::default() })); }
             while self.held > 0. && self.owed >= DT { (self.held, self.owed) = (self.held - DT, self.owed - DT); }
             if self.held > 0. { self.owed = 0.; break; }
         }
         self.alpha = (self.owed / DT).clamp(0., 1.);
         if self.held > 0. || self.tools.still { self.alpha = 1.; }
 
+        // What has been said is used up, in the next run too.
+        if !self.lab && let Some(e) = &self.ears && e.talk.done.len() != self.spoken {
+            (self.spoken, self.records.said) = (e.talk.done.len(), e.talk.said.text());
+            self.store.put("records", &self.records.to_text());
+        }
         if !self.lab && (self.records.learnt.watch(w) | self.records.odd.watch(w)) { w.shown = Shown::of(&self.records); self.store.put("records", &self.records.to_text()); }
         if !self.lab && w.ways.above && (w.ways.dives != self.dives || w.ways.open & !self.records.open != 0) {
-            if w.ways.dives != self.dives { (self.dives, self.counted) = (w.ways.dives, w.stats.taken); self.records.runs += 1; }
+            if w.ways.dives != self.dives {
+                // The one before is over: what was brought up from it is counted, and the next begins with nothing. Where what is
+                // left stays, only the first time down begins a run.
+                if !w.ways.stays || self.dives == 0 {
+                    self.records.gems_ever += (self.taken - self.records.counted).max(0) as u32;
+                    self.records.counted = w.stats.taken;
+                    self.records.runs += 1;
+                }
+                self.dives = w.ways.dives;
+            }
             self.records.open |= w.ways.open;
             self.store.put("records", &self.records.to_text());
         }
+        self.taken = w.stats.taken;
         if !self.lab && w.ways.above && w.home != self.home { self.home = w.home.clone(); self.store.put("above", &self.home.to_text()); }
         let ended = !self.lab && matches!(w.phase, Phase::Won | Phase::Lost);
         if ended && !self.over {
-            for d in self.records.finish(w, self.counted) { self.asks.push(Ask::Deed(d)); self.ui.say(&format!("Deed done: {}", d.info().0)); }
-            self.counted = w.stats.taken;
+            for d in self.records.finish(w) { self.asks.push(Ask::Deed(d)); self.ui.say(&format!("Deed done: {}", d.info().0)); }
             self.store.put("records", &self.records.to_text());
         }
         self.over = ended;
-        self.save();
     }
 
     fn act(&mut self, a: Action) {
+        // What is done from a menu happens between steps, and is as final.
+        self.due |= matches!(a, Action::UseItem(_) | Action::Swap(..) | Action::Equip(_) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
         let does = self.tape.as_ref().and_then(|_| between(&a));
         match (a, &mut self.world) {
             // The lab only ever leads back to itself, or out.
             (Action::Start { .. }, Some(_)) if self.lab => self.again(),
             (Action::Start { delver, seed }, _) => self.start(delver, seed),
-            (Action::Resume, _) => if let Some(w) = World::resume_as(&self.saved, self.home.clone(), Shown::of(&self.records)) { let from = self.saved.clone(); self.lab = false; self.enter(w); self.roll(Start::From(from)); },
+            (Action::Resume, _) => if let Some(w) = World::resume_as(&self.saved, self.home.clone(), Shown::of(&self.records)) {
+                let (from, runs) = (self.saved.clone(), w.phase == Phase::Play && w.time > 0.);
+                self.lab = false;
+                self.enter(w);
+                if runs { (self.held, self.alpha) = (crate::keep::BREATH, 1.); }
+                self.roll(Start::From(from));
+            },
             (Action::Pause(on), _) => self.paused = on,
             (Action::Quit, _) => {
                 // Walking away from a run in progress ends it; the summary screen has already done so.
@@ -238,6 +348,8 @@ impl Game {
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
             (Action::UseItem(i), Some(w)) => { let e = w.use_item(i); if !e.is_empty() { self.ui.say(&e); } self.events.append(&mut w.events); }
+            // From the hand, as from the belt: it goes with the next step.
+            (Action::Toss(i), _) => (self.pending.slot, self.pending.toss) = (i as u8 + 1, true),
             (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
             (Action::Equip(k), Some(w)) => { let e = w.equip(k); if !e.is_empty() { self.ui.say(&e); } }
@@ -250,8 +362,8 @@ impl Game {
         if let (Some(b), Some(r), Some(w)) = (does, &mut self.tape, &self.world) { r.between(b, w); }
     }
 
-    /// Leaving the program mid-run keeps the floor you were on.
-    pub fn leave(&mut self) { self.save(); }
+    /// Leaving the program mid-run, or only looking away, keeps the run as it stands. The page may never be heard of again.
+    pub fn leave(&mut self) { if !self.keeps_all() || self.due || self.since > 0. { self.save(); } }
 }
 
 /// What a menu asks for that writes the world, for the tape. Every action by name, so that a new one has to say which it is.
@@ -266,7 +378,12 @@ fn between(a: &Action) -> Option<Between> {
         Action::ContinueCycle => Between::ContinueCycle,
         Action::Work(Work::Mend { .. }) => Between::Mend,
         Action::Work(Work::Bind(s)) => Between::Bind(*s),
+        Action::Work(Work::Glow) => Between::Glow,
         Action::Work(Work::Snuff) => Between::Snuff,
+        Action::Work(Work::Mould(s)) => Between::Mould(*s),
+        Action::Work(Work::Heat) => Between::Heat,
+        // It is one step's intent like any other, and on the tape as that.
+        Action::Toss(_) => return None,
         Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) => return None,
     })
 }
@@ -280,7 +397,7 @@ fn assist(w: &World, yaw: f32) -> f32 {
 
 fn settings_text(s: &Settings) -> String {
     let b = |v: bool| v as u8;
-    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality,
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality,
         s.keys.map(|k| k.to_string()).join(","))
 }
 fn settings_from(t: &str) -> Settings {
@@ -289,7 +406,7 @@ fn settings_from(t: &str) -> Settings {
         let (n, on) = (v.parse::<f32>().ok().filter(|n| n.is_finite()), v == "1");
         match k {
             "volume" => s.volume = n.unwrap_or(s.volume).clamp(0., 1.), "music" => s.music = n.unwrap_or(s.music).clamp(0., 1.),
-            "shake" => s.shake = on, "flashes" => s.flashes = on, "toggle_sprint" => s.toggle_sprint = on, "captions" => s.captions = on, "contrast" => s.high_contrast = on,
+            "shake" => s.shake = on, "flashes" => s.flashes = on, "toggle_sprint" => s.toggle_sprint = on, "captions" => s.captions = on, "subtitles" => s.subtitles = on, "contrast" => s.high_contrast = on,
             "scale" => s.ui_scale = n.unwrap_or(1.).clamp(1., 2.) as u32, "fullscreen" => s.fullscreen = on, "touch" => s.touch_controls = on,
             "fov" => s.fov = n.unwrap_or(s.fov).clamp(70., 110.), "turn" => s.sensitivity = n.unwrap_or(s.sensitivity).clamp(0.2, 3.), "invert" => s.invert_y = on, "bob" => s.bob = on, "calm" => s.calm = on, "marks" => s.marks = on,
             "wounds" => s.wounds = gem_core::wounds::Bites::ALL.into_iter().find(|b| b.word().eq_ignore_ascii_case(v)).unwrap_or_default(),
@@ -306,7 +423,7 @@ mod tests {
     use super::*;
     #[test]
     fn settings_survive_the_trip() {
-        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
+        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, subtitles: false, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
         assert_eq!(settings_from(&settings_text(&s)), s);
         assert_eq!(settings_from("rubbish volume=NaN scale=900 quality=77 wounds=dire keys=x"), Settings { ui_scale: 2, quality: gem_ui::QUALITY.len() as u32 - 1, ..Settings::default() });
         assert_eq!(settings_from("set1 volume=0.8").quality, 0, "what was kept before there was a choice is left to the renderer");
@@ -361,6 +478,8 @@ mod tests {
                 200 => g.act(Action::Swap(0, 1)),
                 300 => { g.act(Action::Pause(true)); g.act(Action::Equip(Weapon::Pistol)); }
                 310 => { g.act(Action::UseItem(1)); g.act(Action::Pause(false)); }
+                330 => { g.act(Action::Pause(true)); g.act(Action::Toss(0)); g.act(Action::Pause(false)); }
+                333 => assert!(g.world.as_ref().unwrap().lost.iter().any(|l| l.goods().is_some()), "it is out of the window and in the air"),
                 _ => {}
             }
         }
@@ -387,6 +506,51 @@ mod tests {
     }
     const TAPED: u32 = 7;
 
+    #[test]
+    fn the_step_that_was_found_is_there_next_time() {
+        let dir = std::env::temp_dir().join(format!("gem-dungeon-step-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let open = || Game::new(&gem_art::Atlas::load(), Store::Folder(dir.clone()));
+        let mut g = open();
+        assert_eq!(g.kept_step(), None);
+        // The best there is needs no writing down, until something else has been.
+        g.keep_step((0, 30.));
+        assert_eq!(open().kept_step(), None);
+        g.keep_step((2, 60.));
+        assert_eq!(open().kept_step(), Some((2, 60.)));
+        assert_eq!(open().settings.quality, 0, "what was found is not what the player has chosen");
+        g.keep_step((0, 60.));
+        assert_eq!(open().kept_step(), Some((0, 60.)));
+        for odd in ["2", "x 30", "-1 30", ""] { Store::Folder(dir.clone()).put("step", odd); assert_eq!(open().kept_step(), None, "{odd}"); }
+        // Where nothing can be kept it is as if nothing had been found.
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        g.keep_step((2, 30.));
+        assert_eq!(Game::new(&gem_art::Atlas::load(), Store::Nowhere).kept_step(), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+    /// The land's programs are made ahead at the title for who is about to see it, and for nobody else.
+    #[test]
+    fn the_title_knows_whether_the_yard_is_next() {
+        let dir = std::env::temp_dir().join(format!("gem-dungeon-next-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Opened anew, with the title on the screen.
+        let open = |hub: bool| { let mut g = Game::new(&gem_art::Atlas::load(), Store::Folder(dir.clone())); g.hub = hub; for _ in 0..3 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); } assert_eq!(g.out.screen, gem_ui::Screen::Title); g };
+        assert!(open(true).yard_next() && !open(false).yard_next());
+        // A run that is saved in the yard goes on there, and one below ground does not.
+        for (hub, next) in [(true, true), (false, false)] {
+            let mut g = open(hub);
+            g.start(Delver::ALL[0], Some(7));
+            assert!(!g.yard_next(), "in a run nothing is next");
+            g.leave();
+            assert_eq!(g.world.as_ref().unwrap().is_above(), hub);
+            let g = open(true);
+            assert!(!g.saved.is_empty());
+            assert_eq!(g.yard_next(), next);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     /// What was found out and what was said outlive the program, from a run; and from the lab neither does.
     #[test]
     fn what_was_learnt_is_there_next_time() {
@@ -416,6 +580,313 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    struct Away(std::path::PathBuf);
+    impl Away {
+        fn new(name: &str) -> Away { let d = std::env::temp_dir().join(format!("gem-dungeon-{name}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); Away(d) }
+        fn open(&self) -> Game { Game { exact: true, ..Game::new(&gem_art::Atlas::load(), Store::Folder(self.0.clone())) } }
+        /// The program, started again, and gone on with; it was never told that it would stop.
+        fn again(&self) -> Game { let mut g = self.open(); g.act(Action::Resume); g }
+    }
+    impl Drop for Away { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
+    fn play(g: &mut Game, frames: u32) { for _ in 0..frames { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); } }
+    fn same(a: &Game, b: &Game) { assert_eq!(a.world.as_ref().unwrap().save_differs(b.world.as_ref().expect("there is a run to go on with")), None); }
+
+    /// Whoever pulls the plug takes nothing back.
+    #[test]
+    fn nothing_is_undone_by_stopping() {
+        let at = Away::new("undo");
+        let mut g = at.open();
+        g.start(Delver::ALL[0], Some(7));
+        play(&mut g, 30);
+        let w = g.world.as_mut().unwrap();
+        w.lab_beast(MobKind::Rat, w.player.x + 1., w.player.y);
+        w.lab_guard(w.player.x + 0.9, w.player.y, false);
+        for m in &mut w.mobs { if m.kind == MobKind::Bonehand { m.mode = Mode::Chase; m.timer = 9.; } }
+        let lives = w.player.lives;
+        for _ in 0..60 * 30 { play(&mut g, 1); if g.world.as_ref().unwrap().player.lives < lives { break; } }
+        assert_eq!(g.world.as_ref().unwrap().player.lives, lives - 1, "the guard hits");
+        same(&g, &at.again());
+        // A draught.
+        g.world.as_mut().unwrap().player.items = vec![Item::Swiftness, Item::Bomb];
+        g.act(Action::UseItem(0));
+        play(&mut g, 1);
+        assert_eq!(at.again().world.unwrap().player.items, [Item::Bomb]);
+        // And at the end there is nothing to go back to, also while one is still falling.
+        let w = g.world.as_mut().unwrap();
+        w.player.lives = 1;
+        w.player.gear = Default::default();
+        w.player.ether = 0.;
+        let mut fell = false;
+        for _ in 0..60 * 60 {
+            play(&mut g, 1);
+            let w = g.world.as_ref().unwrap();
+            if w.player.lives < 1 { fell = true; assert!(at.again().world.is_none(), "it can be got out of in {:?}", w.phase); }
+            if w.phase == Phase::Lost { break; }
+        }
+        assert!(fell && g.world.as_ref().unwrap().phase == Phase::Lost);
+        assert_eq!(at.open().store.get("run"), "");
+    }
+
+    #[test]
+    fn a_run_goes_on_where_it_was_left() {
+        let at = Away::new("left");
+        let mut g = at.open();
+        assert!(g.ui.kept.is_empty());
+        g.start(Delver::ALL[0], Some(7));
+        g.bot = Some(Bot::new(true));
+        play(&mut g, 60 * 40);
+        // Never told: no more than so much is gone.
+        let (now, then) = (g.world.as_ref().unwrap().time, at.again().world.unwrap().time);
+        assert!(then <= now && now - then <= crate::keep::EVERY + 0.1, "it is {now}, and {then} is kept");
+        g.bot = None;
+        play(&mut g, 60);
+        g.leave();
+        let o = at.open();
+        assert!(o.ui.kept.starts_with("The Upper Galleries, "), "{}", o.ui.kept);
+        let mut o = at.again();
+        same(&g, &o);
+        assert_eq!(o.view.yaw, g.world.as_ref().unwrap().player.face);
+        assert_eq!(o.view.pitch, g.world.as_ref().unwrap().save_look());
+        // It waits a moment, and says nothing of a floor that begins.
+        play(&mut o, 20);
+        same(&g, &o);
+        play(&mut o, 60);
+        assert!(o.world.as_ref().unwrap().time > g.world.as_ref().unwrap().time && !o.events.iter().any(|e| e.kind == Ev::FloorStart));
+        // A run is counted once, and all of it, however often it was put away.
+        let w = o.world.as_mut().unwrap();
+        (w.stats.taken, w.phase) = (11, Phase::Crossroads);
+        o.leave();
+        let mut o = at.again();
+        o.act(Action::ContinueCycle);
+        play(&mut o, 1);
+        assert_eq!((o.records.gems_ever, o.world.as_ref().unwrap().cycle), (0, 1));
+        let mut o = at.again();
+        o.world.as_mut().unwrap().phase = Phase::Crossroads;
+        o.act(Action::ClimbOut);
+        play(&mut o, 60);
+        assert_eq!((o.records.gems_ever, o.records.escapes), (11, 1));
+        assert!(at.again().world.is_none());
+        o.act(Action::ContinueCycle);
+        play(&mut o, 2);
+        let mut o = at.again();
+        let w = o.world.as_mut().expect("another time round");
+        (w.stats.taken, w.phase) = (w.stats.taken + 3, Phase::Crossroads);
+        o.act(Action::ClimbOut);
+        play(&mut o, 60);
+        assert_eq!((o.records.gems_ever, o.records.escapes), (14, 2));
+        // The lab leaves the run alone.
+        let mut g = at.open();
+        g.start(Delver::ALL[0], Some(8));
+        let kept = g.store.get("run");
+        let mut l = at.open();
+        l.lab(5);
+        play(&mut l, 60 * 12);
+        l.leave();
+        assert!(!kept.is_empty() && l.store.get("run") == kept);
+    }
+
+    /// A browser that has no room for all of it keeps the start of the floor, and never what is older than that.
+    #[test]
+    fn where_there_is_no_room_the_floor_is_kept() {
+        for (most, line) in [(2000, true), (20, false)] {
+            let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::from([("run".to_string(), "something old".to_string())])));
+            let open = || Game { exact: true, ..Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), most)) };
+            let mut g = open();
+            g.start(Delver::ALL[0], Some(7));
+            assert!(g.no_room);
+            play(&mut g, 60);
+            let kept = open().store.get("run");
+            assert_eq!(kept, if line { g.world.as_ref().unwrap().checkpoint_now() } else { String::new() });
+            let mut o = open();
+            o.act(Action::Resume);
+            assert_eq!(o.world.map(|w| w.time), line.then_some(0.));
+        }
+    }
+
+    /// And where nothing at all can be written, the run that was written last is still one, until there is room again.
+    #[test]
+    fn where_nothing_can_be_written_the_last_run_stays() {
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let open = || Game { exact: true, ..Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), usize::MAX)) };
+        let mut g = open();
+        g.start(Delver::ALL[0], Some(7));
+        play(&mut g, 60);
+        g.leave();
+        let last = all.borrow()["run"].clone();
+        g.store = Store::Small(all.clone(), 10);
+        play(&mut g, 60 * 11);
+        assert!(all.borrow()["run"] == last && g.no_room, "it is still there");
+        let mut o = open();
+        o.act(Action::Resume);
+        assert!((o.world.as_ref().unwrap().time - 1.).abs() < 0.1, "and it is a run: {}", o.world.as_ref().unwrap().time);
+        g.store = Store::Small(all.clone(), usize::MAX);
+        play(&mut g, 60 * 11);
+        assert!(all.borrow()["run"].starts_with("gem2 ") && all.borrow()["run"] != last && !g.no_room, "and tried again");
+    }
+
+    /// Put away in the yard and under it, a run goes on from there; and the gems of each way down are counted once. Where places stay,
+    /// the second way down is on the same run.
+    #[test]
+    fn the_yard_is_kept_too() {
+        let at = Away::new("yard");
+        let mut g = at.open();
+        g.hub = true;
+        g.start(Delver::ALL[0], Some(7));
+        play(&mut g, 60);
+        g.leave();
+        let mut o = at.open();
+        assert_eq!(o.ui.kept.split(',').next(), Some(g.world.as_ref().unwrap().place().0));
+        o = at.again();
+        assert!(o.world.as_ref().unwrap().is_above());
+        same(&g, &o);
+        let dives = |g: &mut Game| {
+            let from = g.world.as_ref().unwrap().ways.dives;
+            g.bot = Some(Bot::new(false));
+            for _ in 0..60 * 30 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); if g.world.as_ref().unwrap().ways.dives > from && g.world.as_ref().unwrap().phase == Phase::Play { break; } }
+            g.bot = None;
+            let w = g.world.as_ref().unwrap();
+            assert!(w.ways.dives == from + 1 && !w.is_above(), "nobody went down: {:?} {:?}", w.ways, w.prompt);
+        };
+        dives(&mut o);
+        o.world.as_mut().unwrap().stats.taken = 5;
+        play(&mut o, 2);
+        o.leave();
+        let mut o2 = at.again();
+        same(&o, &o2);
+        assert_eq!((o2.records.runs, o2.records.gems_ever, o2.records.counted), (1, 0, 0));
+        o2.world.as_mut().unwrap().lab_up();
+        play(&mut o2, 200);
+        o2.leave();
+        let mut o3 = at.again();
+        assert!(o3.world.as_ref().unwrap().is_above());
+        dives(&mut o3);
+        let stay = gem_core::tuning::places::STAY;
+        assert_eq!((o3.records.runs, o3.records.gems_ever, o3.records.counted), if stay { (1, 0, 0) } else { (2, 5, 0) });
+        o3.world.as_mut().unwrap().stats.taken = if stay { 8 } else { 3 };
+        play(&mut o3, 2);
+        o3.leave();
+        let mut o4 = at.again();
+        let w = o4.world.as_mut().unwrap();
+        (w.player.lives, w.phase) = (0, Phase::Lost);
+        // It waits a moment first, as after every coming back.
+        play(&mut o4, 90);
+        assert_eq!((o4.records.runs, o4.records.gems_ever), (if stay { 1 } else { 2 }, 8));
+        assert_eq!(gem_core::Records::from_text(&at.open().store.get("records")).gems_ever, 8);
+    }
+
+    /// Whoever had a run going in the build before this one, which kept the start of a floor and nothing else, goes on with all they had.
+    #[test]
+    fn a_run_of_the_build_before_comes_with_all_it_had() {
+        use gem_matter::Stuff;
+        let (run, rec) = (include_str!("../../core/tests/saves/run-of-the-build-before.txt").trim(), include_str!("../../core/tests/saves/records-before-above.txt").trim());
+        for exact in [false, true] {
+            let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::from([("run".to_string(), run.to_string()), ("records".to_string(), rec.to_string())])));
+            let open = || { let mut g = Game { exact, ..Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), usize::MAX)) }; assert!(!g.ui.kept.is_empty(), "it is offered"); g.act(Action::Resume); g };
+            let had = |g: &Game| {
+                let (w, r) = (g.world.as_ref().expect("it can be read"), &g.records);
+                let p = &w.player;
+                assert_eq!((w.depth, w.time, p.lives, p.max_lives, p.gems, p.charges, p.ether, p.oil), (2, 0., 2, 4, 3, 6, 37.5, 71.5));
+                assert_eq!(p.items, [Item::ALL[0], Item::ALL[1], Item::ALL[3]]);
+                assert_eq!([Stuff::Iron, Stuff::Bone].map(|s| p.craft.store.of(s)), [40, 10]);
+                assert!(p.wounds.any() && p.relics.len() == 1 && w.deeds.len() == 1 && w.stats.taken == 9);
+                assert_eq!((r.runs, r.escapes, r.best_haul, r.gems_ever, r.escaped_as.len()), (12, 3, 17, 140, 2));
+            };
+            let mut g = open();
+            had(&g);
+            g.leave();
+            assert!(all.borrow()["run"].starts_with(if exact || gem_core::tuning::save::EXACT { "gem2 " } else { "gem1 " }));
+            had(&open());
+        }
+    }
+    /// While the exact save is switched off a run is kept as it always was: whoever comes back begins the floor again, with what they
+    /// had there, and nothing is written in the middle of it.
+    #[test]
+    fn with_the_switch_off_the_floor_is_begun_again() {
+        if gem_core::tuning::save::EXACT { return; }
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let open = || Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), usize::MAX));
+        let mut g = open();
+        g.start(Delver::ALL[0], Some(7));
+        let first = all.borrow()["run"].clone();
+        g.world.as_mut().unwrap().player.items.push(Item::Bomb);
+        play(&mut g, 60 * 25);
+        g.leave();
+        assert_eq!((first.as_str(), &first), (g.world.as_ref().unwrap().checkpoint(), &all.borrow()["run"]));
+        assert!(first.starts_with("gem1 ") && !first.contains("left_"));
+        let mut o = open();
+        assert!(o.ui.kept.starts_with("The Upper Galleries, "), "{}", o.ui.kept);
+        o.act(Action::Resume);
+        let (w, new) = (o.world.as_ref().unwrap(), World::new(7, Delver::ALL[0]));
+        assert_eq!((w.time, w.checkpoint(), w.player.lives, w.player.items.len()), (0., first.as_str(), new.player.lives, new.player.items.len()));
+        play(&mut o, 2);
+        assert!(o.world.as_ref().unwrap().time > 0., "and it does not wait");
+        // Once it is over there is none.
+        let w = o.world.as_mut().unwrap();
+        (w.player.lives, w.phase) = (0, Phase::Lost);
+        play(&mut o, 2);
+        assert_eq!(all.borrow()["run"], "");
+    }
+
+    /// Where nothing more can be written, what was written last stays where it is, and is tried again: now and then, and on the way out.
+    #[test]
+    fn with_the_switch_off_a_line_that_cannot_be_written_leaves_the_last_one() {
+        if gem_core::tuning::save::EXACT { return; }
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let shelf = |most| Store::Small(all.clone(), most);
+        for leaves in [false, true] {
+            let mut g = Game::new(&gem_art::Atlas::load(), shelf(usize::MAX));
+            g.start(Delver::ALL[0], Some(7));
+            let first = all.borrow()["run"].clone();
+            let had = g.world.as_ref().unwrap().player.gems;
+            // The disk is full, and then something is to be written.
+            g.store = shelf(10);
+            let w = g.world.as_mut().unwrap();
+            w.player.gems += 50;
+            w.lab_checkpoint();
+            play(&mut g, 1);
+            assert!(g.ui.says("could not be written down"), "it is said at once");
+            play(&mut g, 60 * 12);
+            assert_eq!(all.borrow()["run"], first, "what was there is still there");
+            let mut o = Game::new(&gem_art::Atlas::load(), shelf(usize::MAX));
+            o.act(Action::Resume);
+            assert_eq!(o.world.as_ref().unwrap().player.gems, had, "and it is a run");
+            // There is room again.
+            g.store = shelf(usize::MAX);
+            if leaves { g.leave(); } else { play(&mut g, 60 * 12); }
+            assert!(all.borrow()["run"] == g.world.as_ref().unwrap().checkpoint() && all.borrow()["run"] != first, "it is tried again");
+        }
+    }
+    /// The line may be another in the middle of a floor, as when a commission is paid. It is there after one frame, whatever happened.
+    #[test]
+    fn with_the_switch_off_a_new_line_is_written_at_once() {
+        if gem_core::tuning::save::EXACT { return; }
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), usize::MAX));
+        g.start(Delver::ALL[0], Some(7));
+        play(&mut g, 60);
+        let first = all.borrow()["run"].clone();
+        let w = g.world.as_mut().unwrap();
+        w.player.gems += 50;
+        w.lab_checkpoint();
+        play(&mut g, 1);
+        assert!(!g.events.iter().any(|e| crate::keep::at_once(e.kind)), "nothing has happened that is written at once");
+        assert!(all.borrow()["run"] == g.world.as_ref().unwrap().checkpoint() && all.borrow()["run"] != first);
+    }
+
+    /// A line that cannot be read is put aside and said, once; it is not offered, and not in the way. Without room for that it stays where it is.
+    #[test]
+    fn what_cannot_be_read_is_put_aside() {
+        for (most, run, aside) in [(usize::MAX, "", "gem2 of another world"), (10, "gem2 of another world", "")] {
+            let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::from([("run".to_string(), "gem2 of another world".to_string())])));
+            let open = || Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), most));
+            let g = open();
+            assert!(g.ui.kept.is_empty() && g.saved.is_empty() && g.ui.says("could not be read"));
+            assert_eq!((g.store.get("run"), g.store.get("run-refused")), (run.to_string(), aside.to_string()));
+            let g = open();
+            assert!(g.ui.says("could not be read") != run.is_empty() && g.store.get("run-refused") == aside && g.saved.is_empty());
+        }
+    }
+
     /// From the yard the way down is a run like any other, counted when it is begun, and the yard keeps what was done to it.
     #[test]
     fn a_run_can_begin_in_the_yard() {
@@ -433,6 +904,47 @@ mod tests {
         g.start(Delver::ALL[0], Some(8));
         let f = &g.world.as_ref().unwrap().floor;
         assert_eq!(f.flags[f.idx(64.5, 52.5)] & gem_core::map::SOLID, 0, "it is back in its niche");
+    }
+
+    /// Whoever begins a run is in the yard with the next picture: no card stands before it.
+    #[test]
+    fn a_run_begins_at_once() {
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        g.start(Delver::ALL[0], Some(7));
+        for _ in 0..30 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); assert!(g.out.screen == gem_ui::Screen::Play); }
+        assert!(g.world.as_ref().unwrap().time > 0.4);
+    }
+
+    /// Where that takes long, two pictures say first that the press was taken, and a second press does nothing.
+    #[test]
+    fn a_press_is_answered_before_the_floor_comes() {
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        g.signs = 2;
+        let mut frame = |accept| { let mut h = hands(Input::default(), (0., 0.)); h.press.accept = accept; g.frame(1. / 30., &h); (g.ui.taken, g.world.is_some()) };
+        assert_eq!([false, true, false].map(&mut frame), [(false, false); 3]);
+        assert_eq!([true, false, true, false, false].map(&mut frame), [(true, false), (true, false), (true, false), (false, true), (false, true)]);
+    }
+
+    /// With the sign or without it, the yard is come into the same way: what the ether is told of the picture before, of the one in which
+    /// the floor is there, and of the one after it.
+    #[test]
+    fn the_sign_does_not_change_the_way_in() {
+        let way = |signs| {
+            let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+            (g.hub, g.signs) = (true, signs);
+            let mut seen = vec![];
+            for k in 0..12 {
+                let mut h = hands(Input::default(), (0., 0.));
+                h.press.accept = k == 1 || k == 3;
+                g.frame(1. / 30., &h);
+                seen.push((g.out.screen, g.world.is_some()));
+            }
+            seen.dedup();
+            seen
+        };
+        use gem_ui::Screen::{Choose, Play};
+        assert_eq!(way(0)[way(0).len() - 3..], [(Choose, false), (Choose, true), (Play, true)]);
+        assert_eq!(way(2), way(0));
     }
 
     /// The lab with nobody in it, so nothing but the test holds the clock.

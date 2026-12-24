@@ -10,6 +10,7 @@ use crate::ether::Body;
 use crate::lost::Lost;
 use crate::map::*;
 use crate::nav;
+use crate::pack::{In, Out, Pack, Shape};
 use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::{DT, FLOORS, building::ROOF_HEARD, ground::*, noise};
@@ -22,17 +23,45 @@ pub const HOLE: u8 = 3;
 /// Something that went down before the player did, or with them: where, and what.
 #[derive(Clone, Debug)]
 pub struct Fallen { pub depth: u32, pub x: f32, pub y: f32, pub what: What }
+crate::pack::pack!(Fallen { depth, x, y, what });
 #[derive(Clone)]
-pub enum What { You, Mob { kind: MobKind, hp: i32, clad: bool, body: Box<Body> }, Thing(ThingKind, i32), /// A piece of somebody or something. It is not saved.
+pub enum What { You, Mob { kind: MobKind, hp: i32, clad: bool, body: Box<Body> }, Thing(ThingKind, i32), /// A piece of somebody or something. A line of text has no room for one: see `text`.
     Piece(Box<Lost>) }
+// By hand, for whoever fell has a body, and that is written by what its figure is.
+impl Pack for What {
+    fn put(&self, o: &mut Out) {
+        match self {
+            What::You => o.byte(0),
+            What::Mob { kind, hp, clad, body } => { o.byte(1); (*kind, *hp, *clad).put(o); body.save_put(figure(*kind, *clad), o); }
+            What::Thing(kind, n) => { o.byte(2); (*kind, *n).put(o); }
+            What::Piece(l) => { o.byte(3); l.put(o); }
+        }
+    }
+    fn get(i: &mut In) -> Option<What> {
+        Some(match i.byte()? {
+            0 => What::You,
+            1 => { let (kind, hp, clad) = Pack::get(i)?; What::Mob { kind, hp, clad, body: Box::new(Body::save_get(figure(kind, clad), i)?) } }
+            2 => { let (kind, n) = Pack::get(i)?; What::Thing(kind, n) }
+            3 => What::Piece(Pack::get(i)?),
+            _ => return None,
+        })
+    }
+    fn shape(s: &mut Shape) { s.named("ground::What You Mob Thing Piece", |s| { <(MobKind, i32, bool)>::shape(s); Body::save_shape(s); <(ThingKind, i32)>::shape(s); Lost::shape(s); }); }
+}
 impl std::fmt::Debug for What {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self { What::You => write!(f, "You"), What::Mob { kind, hp, .. } => write!(f, "{kind:?} {hp}"), What::Thing(k, n) => write!(f, "{k:?} {n}"), What::Piece(l) => write!(f, "piece of {:?}", l.figure) }
     }
 }
 
+/// `n` from here on: no patch, but a floor that somebody digs through, and `t` is how far they are. See `picks`.
+pub const DUG: i32 = 1 << 20;
+pub fn dug(t: &Thing) -> bool { t.kind == ThingKind::Slab && t.n >= DUG }
+/// How thick it still is.
+fn thick(t: &Thing) -> f32 { if dug(t) { (WHOLE * (1. - t.t)).max(THICK) } else { THICK } }
+
 /// How much a slab carries for as long as one likes, in grains of stone, as `World::weight_on` counts: less where it burns.
-fn bears(hot: bool) -> f32 { Stuff::Stone.slab(THICK, 1., if hot { ALIGHT } else { 0 }, 0) }
+fn bears(thick: f32, hot: bool) -> f32 { Stuff::Stone.slab(thick, 1., if hot { ALIGHT } else { 0 }, 0) }
 
 pub fn open(t: &Thing) -> bool { t.kind == ThingKind::Slab && t.state == HOLE }
 /// Nobody sets foot in a hole by walking. Sight goes over it, and so does what flies.
@@ -40,15 +69,16 @@ pub(crate) fn holes(f: &Floor, walk: &mut [bool], thru: &mut [bool]) {
     for t in f.things.iter().filter(|t| open(t)) { let i = f.idx(t.x, t.y); (walk[i], thru[i]) = (true, true); }
 }
 /// What can be picked up, and so is worth finding again.
-fn portable(k: ThingKind) -> bool { matches!(k, ThingKind::Gem | ThingKind::Drop | ThingKind::Charges) }
+fn portable(k: ThingKind) -> bool { matches!(k, ThingKind::Gem | ThingKind::Drop | ThingKind::Charges | ThingKind::Key | ThingKind::Slip) }
 
 /// Puts thin ground on a floor that is drawn: small patches out of the way, one after another, each only where everything can
-/// still be walked to with all of it gone.
-fn patches(f: &Floor, rng: &mut Rng) -> Vec<Vec<usize>> {
+/// still be walked to with all of it gone, and none where something `lies` already: it would go under that with nobody there.
+fn patches(f: &Floor, lies: impl Iterator<Item = usize>, rng: &mut Rng) -> Vec<Vec<usize>> {
     let id = |x: i32, y: i32| (y * f.w + x) as usize;
     let mut taken = vec![false; f.tiles.len()];
     for t in f.things.iter().filter(|t| !t.gone) { taken[f.idx(t.x, t.y)] = true; }
     for s in &f.spawns { taken[f.idx(s.x, s.y)] = true; }
+    for i in lies { taken[i] = true; }
     let plain = |x: i32, y: i32, room: i16| x > 0 && y > 0 && x < f.w && y < f.h && { let i = id(x, y); f.tiles[i] == Tile::Floor && f.room_at[i] == room && f.door_at[i] < 0 && f.flags[i] & (SOLID | OPAQUE) == 0 };
     let mut at: Vec<(i32, i32)> = (0..f.tiles.len() as i32).map(|i| (i % f.w, i / f.w)).filter(|(x, y)| {
         let i = id(*x, *y);
@@ -87,7 +117,7 @@ impl World {
     pub(crate) fn ground_lay(&mut self) {
         if self.depth == 0 || self.depth >= FLOORS || self.floor.depth != self.depth || self.sim.lab { return; }
         let mut rng = Rng::named(self.seed, &format!("ground{}", self.depth));
-        for (n, p) in patches(&self.floor, &mut rng).into_iter().enumerate() {
+        for (n, p) in patches(&self.floor, self.pools.cells.iter().map(|c| self.pools.tile_of(c.at)).chain(self.lost.iter().map(|l| self.floor.idx(l.at.0, l.at.1))), &mut rng).into_iter().enumerate() {
             let w = self.floor.w;
             let mid = |i: usize| ((i as i32 % w) as f32 + 0.5, (i as i32 / w) as f32 + 0.5);
             let room = self.floor.room_at[p[0]] as usize;
@@ -111,19 +141,22 @@ impl World {
                 }
                 _ => if turn % EVERY == 0 {
                     let (tx, ty) = (t.x.floor() as i32, t.y.floor() as i32);
-                    let k = self.weight_on(tx, ty) / bears(self.fires.iter().any(|f| (f.x, f.y) == (tx, ty)));
+                    let k = self.weight_on(tx, ty) / bears(thick(t), self.fires.iter().any(|f| (f.x, f.y) == (tx, ty)));
                     if k > 1. { self.ground_worn(i, EVERY as f32 * DT / LASTS * k.min(MOST)); }
                 }
             }
         }
     }
-    /// So much of what a slab can take is used up.
-    fn ground_worn(&mut self, i: usize, by: f32) {
+    /// So much of what a thin slab can take is used up: of a thick one that is less.
+    fn ground_worn(&mut self, i: usize, by: f32) { let k = THICK / thick(&self.floor.things[i]); self.ground_dug(i, by * k * k); }
+    /// So much of a slab is gone.
+    pub(crate) fn ground_dug(&mut self, i: usize, by: f32) {
         let t = &mut self.floor.things[i];
         if t.state >= GOING { return; }
         t.t = (t.t + by).min(1.);
+        let cracks = if dug(t) { 1. - THICK / WHOLE } else { CRACKS };
         let (x, y, far) = (t.x, t.y, t.t);
-        let now = if far >= 1. { GOING } else if far >= CRACKS { CRACKED } else { 0 };
+        let now = if far >= 1. { GOING } else if far >= cracks { CRACKED } else { 0 };
         if now == t.state { return; }
         t.state = now;
         self.sim.dirty = true;
@@ -138,7 +171,7 @@ impl World {
         if let Some(i) = self.floor.things.iter().position(|t| t.kind == ThingKind::Slab && !t.gone && t.state < GOING && self.floor.idx(t.x, t.y) == at) { self.ground_worn(i, force); }
     }
     /// Something of so much weight came down on it, as fast as that.
-    pub(crate) fn ground_landed(&mut self, x: f32, y: f32, weight: f32, speed: f32) { self.ground_struck(x, y, weight * (1. + speed) / bears(false) / AT_ONCE); }
+    pub(crate) fn ground_landed(&mut self, x: f32, y: f32, weight: f32, speed: f32) { self.ground_struck(x, y, weight * (1. + speed) / bears(THICK, false) / AT_ONCE); }
     /// The same all round a place, and less further off.
     pub(crate) fn ground_blown(&mut self, x: f32, y: f32, r: f32) {
         for i in 0..self.floor.things.len() {
@@ -151,7 +184,7 @@ impl World {
     pub(crate) fn ground_hewn(&mut self, damage: i32, reach: f32) -> bool {
         let Some((x, y)) = self.floor_ahead(reach) else { return false };
         let at = self.floor.idx(x, y);
-        if !self.floor.things.iter().any(|t| t.kind == ThingKind::Slab && t.state < HOLE && self.floor.idx(t.x, t.y) == at) { return false; }
+        if !self.floor.things.iter().any(|t| t.kind == ThingKind::Slab && t.state < HOLE && !dug(t) && self.floor.idx(t.x, t.y) == at) { return false; }
         self.ground_struck(x, y, damage as f32 * BLOW);
         true
     }
@@ -202,16 +235,20 @@ impl World {
             if m.flag && m.kind == MobKind::Cutpurse { down.push(Fallen { depth: depth + 1, x: m.x, y: m.y, what: What::Thing(ThingKind::Gem, 0) }); }
             down.push(Fallen { depth: depth + 1, x: m.x, y: m.y, what: What::Mob { kind: m.kind, hp: (m.hp - HURTS).max(1), clad: m.clad, body: Box::new(std::mem::take(&mut m.body)) } });
         }
-        for t in self.floor.things.iter_mut().filter(|t| !t.gone && t.kind != ThingKind::Slab && !is_hung(t.kind)) {
+        // What flies over the hole is not in it.
+        let over: Vec<usize> = self.lost.iter().filter(|l| l.at.2 >= 0.6).filter_map(|l| l.goods()).collect();
+        for t in self.floor.things.iter_mut().filter(|t| !t.gone && t.kind != ThingKind::Slab && !is_hung(t.kind) && !over.contains(&t.id)) {
             if (t.x - x).abs() >= 0.5 || (t.y - y).abs() >= 0.5 { continue; }
             if t.solid { continue; }
             t.gone = true;
-            if portable(t.kind) { down.push(Fallen { depth: depth + 1, x: t.x, y: t.y, what: What::Thing(t.kind, t.n) }); }
+            // What is written on a slip is about the floor it was on.
+            let n = if t.kind == ThingKind::Slip { crate::secrets::FROM_ABOVE } else { t.n };
+            if portable(t.kind) { down.push(Fallen { depth: depth + 1, x: t.x, y: t.y, what: What::Thing(t.kind, n) }); }
         }
         // What stands on it stands on nothing.
         for k in 0..self.floor.things.len() { let t = &self.floor.things[k]; if t.solid && !t.gone && (t.x - x).abs() < 0.5 && (t.y - y).abs() < 0.5 { if is_breakable(t.kind) { self.smash(k); } else { self.floor.things[k].gone = true; self.unblock(x, y); } } }
         let floor = &self.floor;
-        for l in self.lost.extract_if(.., |l| l.at.2 < 0.6 && floor.idx(l.at.0, l.at.1) == at) { down.push(Fallen { depth: depth + 1, x: l.at.0, y: l.at.1, what: What::Piece(Box::new(l)) }); }
+        for l in self.lost.extract_if(.., |l| l.goods().is_none() && l.at.2 < 0.6 && floor.idx(l.at.0, l.at.1) == at) { down.push(Fallen { depth: depth + 1, x: l.at.0, y: l.at.1, what: What::Piece(Box::new(l)) }); }
         self.pools.drain(x.floor() as i32, y.floor() as i32, f32::MAX, |_| true);
         self.fires.retain(|f| (f.x, f.y) != (x.floor() as i32, y.floor() as i32));
         self.fallen.append(&mut down);
@@ -225,7 +262,7 @@ impl World {
     }
     /// Somebody who is pushed over the edge does not stop at it.
     pub(crate) fn ground_tips(&mut self, m: &mut Mob, angle: f32, push: f32) {
-        if push <= 0. || m.h >= 0.3 { return; }
+        if push <= 0. || m.h >= 0.3 || m.rooted() { return; }
         let (x, y) = (m.x + angle.cos() * TIPS, m.y + angle.sin() * TIPS);
         let at = self.floor.idx(x, y);
         if self.floor.things.iter().any(|t| open(t) && self.floor.idx(t.x, t.y) == at) { (m.x, m.y) = (at as i32 % self.floor.w, at as i32 / self.floor.w).into_mid(); }
@@ -236,7 +273,9 @@ impl World {
         let (x, y) = (self.player.x, self.player.y);
         self.emit(Ev::Descend, x, y, self.depth as f32);
         let n = HURTS.min(self.player.lives - 1);
-        self.lose(n, "a fall", x, y);
+        self.lose(n, "a fall", Stuff::Stone, x, y);
+        // The floor meets the legs first.
+        self.wounded(&crate::wounds::Strike::QUAKE, n, x, y);
         self.player.owed = if self.sim.falls_free { 0 } else { self.toll };
         self.fallen.push(Fallen { depth: self.depth + 1, x, y, what: What::You });
         self.enter(self.depth + 1);
@@ -258,7 +297,9 @@ impl World {
     /// What came down before the player, or with them, is where it landed. After `rebuild`.
     pub(crate) fn ground_lands(&mut self) {
         let mut all = std::mem::take(&mut self.fallen);
-        all.retain(|f| f.depth == self.depth);
+        // Where what is left stays, so does what has come down onto a floor that nobody is on yet.
+        let rest: Vec<Fallen> = all.extract_if(.., |f| f.depth != self.depth).collect();
+        if self.ways.stays { self.fallen = rest; }
         self.sim.fell = text(&all);
         if all.is_empty() { return; }
         let reach = self.floor.reachable(false);
@@ -355,7 +396,7 @@ trait Mid { fn into_mid(self) -> (f32, f32); }
 impl Mid for (i32, i32) { fn into_mid(self) -> (f32, f32) { (self.0 as f32 + 0.5, self.1 as f32 + 0.5) } }
 
 // ------------------------------------------------------------ in a save
-const KEPT: [ThingKind; 3] = [ThingKind::Gem, ThingKind::Drop, ThingKind::Charges];
+const KEPT: [ThingKind; 5] = [ThingKind::Gem, ThingKind::Drop, ThingKind::Charges, ThingKind::Key, ThingKind::Slip];
 const FALLS: [MobKind; 14] = { use MobKind::*; [Harrier, Bonehand, Rat, Toad, Cutpurse, Sentry, Wisp, Husk, Louse, Stoat, Golem, Clockwork, Slime, Gob] };
 /// `you;x;y`, `mob;x;y;which;hp;clad;body` and `thing;x;y;which;n`, with commas between. Pieces are left out.
 fn text(all: &[Fallen]) -> String {
