@@ -90,9 +90,13 @@ fn top(f: Figure) -> f32 {
 pub fn set_on(under: Figure, f: Figure, k: usize, many: usize, face: f32) -> (V, R) {
     let all = sides(f);
     let s = if many > 1 { all[(k * 3 + 1) % all.len()] } else { *all.iter().max_by(|a, b| a.turn.go(V(0., 0., 1.)).2.total_cmp(&b.turn.go(V(0., 0., 1.)).2)).unwrap() };
+    let turn = yaw(face + k as f32 * 2.399_963).then(s.turn);
     let (y, x) = (face + k as f32 * std::f32::consts::TAU / many.max(1) as f32).sin_cos();
-    let out = if many > 1 { SET_APART } else { 0. };
-    (V(x * out, y * out, top(under) + s.h), yaw(face + k as f32 * 2.399_963).then(s.turn))
+    // As far out as it reaches in, so that they touch and are not in one another.
+    let mut parts = vec![];
+    if many > 1 { posed(f, V::default(), turn, &mut parts); }
+    let out = if many > 1 { plan(f).slots.iter().map(|s| -parts[s.part as usize].put(s.at).dot(V(x, y, 0.))).fold(0., f32::max) + GRAIN * 0.5 } else { 0. };
+    (V(x * out, y * out, top(under) + s.h), turn)
 }
 
 impl World {
@@ -289,7 +293,9 @@ mod tests {
             assert!((foot - top(under)).abs() < 1e-3, "{f:?} has its foot at {foot}, and {under:?} ends at {}", top(under));
             assert!((0.6..1.).contains(&foot), "{under:?} is {foot} high");
         }
-        let (a, b) = (set_on(Figure::Plinth, Figure::Gem, 0, 2, 0.7).0, set_on(Figure::Plinth, Figure::Gem, 1, 2, 0.7).0);
-        assert!((a - b).len() > plan(Figure::Gem).size.0, "{a:?} and {b:?}");
+        let reach = |k: usize, d: V| { let (at, turn) = set_on(Figure::Plinth, Figure::Gem, k, 2, 0.7); let mut parts = vec![]; posed(Figure::Gem, at, turn, &mut parts); plan(Figure::Gem).slots.iter().map(|s| parts[s.part as usize].put(s.at).dot(d)).fold(f32::MIN, f32::max) };
+        let d = V(0.7f32.cos(), 0.7f32.sin(), 0.);
+        let gap = -reach(0, d * -1.) - reach(1, d);
+        assert!((GRAIN * 0.9..GRAIN * 1.1).contains(&gap), "a grain's width from the one to the other, and not {gap}");
     }
 }
