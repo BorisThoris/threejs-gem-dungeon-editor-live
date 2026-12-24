@@ -122,9 +122,10 @@ fn a_cave_on_a_real_floor_lies_like_one_and_the_rooms_round_it_stay_built() {
 
 #[test]
 fn a_mason_stops_and_the_hill_goes_on() {
-    let (mut floors, mut broken, mut lean) = (0, 0, 0);
+    let (mut floors, mut broken, mut lean, mut rock) = (0, 0, 0, 0);
     for seed in 0..60 { for depth in 1..=3 {
         let f = Floor::generate(seed, depth, Options::default());
+        rock += !f.soil.is_empty() as i32;
         let w = f.w as usize;
         let reach = f.reachable(true);
         let mut some = false;
@@ -143,7 +144,7 @@ fn a_mason_stops_and_the_hill_goes_on() {
         }
         floors += some as i32;
     } }
-    println!("{broken} rooms break into rock, on {floors} of 180 floors; {lean} of them are not level");
+    println!("{broken} rooms break into rock, on {floors} of 180 floors; {lean} of them are not level; {rock} floors have rock somewhere");
     assert!(floors >= 90 && lean * 10 >= broken * 9);
 }
 

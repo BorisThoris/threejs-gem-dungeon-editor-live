@@ -40,7 +40,9 @@ pub fn dig(p: &mut Plot, rng: &mut Rng) {
         if !plain(p.f.rooms[r].kind) { continue; }
         match p.f.site(r).shape {
             Shape::Cave => for i in 0..p.f.tiles.len() { if p.f.room_at[i] == r as i16 { p.f.soil[i] = Soil::Rock; } },
+            // Whoever sleeps there keeps the walls whole.
             Shape::Court => {}
+            _ if p.f.haven(r) => {}
             _ => if rng.chance(OFTEN) { bay(p, r, rng); },
         }
     }
