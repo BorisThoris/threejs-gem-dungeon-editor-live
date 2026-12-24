@@ -1760,6 +1760,10 @@ pub mod secrets {
     pub const STOWS: [usize; 3] = [2, 3, 3];
     pub const SEAMS: [usize; 3] = [2, 3, 4];
     pub const TALES: [usize; 3] = [1, 2, 2];
+    /// Whoever went before: how black a fire left them, the share of what could be eaten on them that was, and how much ran out.
+    pub const FOLLOWED_SINGED: f32 = 0.85;
+    pub const FOLLOWED_EATEN: f32 = 0.7;
+    pub const FOLLOWED_RUNS: f32 = 4.;
     /// Gems hidden on one floor, at most. The way down never counts on them.
     pub const GEMS: usize = 2;
     /// Tiles between two hollows, and how far beyond one there is somewhere else that is on the map.

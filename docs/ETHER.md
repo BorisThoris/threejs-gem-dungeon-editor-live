@@ -588,6 +588,9 @@ This is today's rule, and no part of it changes until the choices below are made
 - *There is a hook for everybody who went down* (`hooks.rs`), up to nine of them on the wall by the gate, and then the oldest comes down. Whoever
   came back has hung their lamp up again. Whoever did not has a bare hook, and its board has turned to the stuff that ended them. For that every
   loss of a life names a stuff (`World::lose`). It is written as `gone=lost:2:0:bone`: how it ended, how deep, who, and by what.
+- *The last one lost lies below* (`Tale::Followed`, `secrets/tales.rs`), on the floor they got to, for the next run only. The floor is drawn
+  anew as always, and they are laid on it by dice of their own, so nothing else on it moves. What a fire ended is black, what bile ended has
+  holes where there was iron, what ran is still about them. There is nothing to be had from them.
 - *What was found stays found.* A discovery is a name in a list, in the records. It is never taken back, and never counts as a number that grows.
 - Places nobody is near are not worked out step by step. People are put where the hour says they would be.
 

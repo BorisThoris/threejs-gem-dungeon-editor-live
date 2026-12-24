@@ -347,3 +347,34 @@ fn a_hook_by_the_gate_remembers_what_ended_whoever_went_down() {
     for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Hook) { assert!(w.floor.tile(t.x, t.y).open() && !w.floor.tile(t.x, t.y - 0.1).open(), "{} hangs in the air", t.n); }
     for s in Stuff::ALL { let g = gem_core::home::Gone { end: Last { fate: Fate::Lost, depth: 2, who: Delver::ALL[4] }, by: Some(s) }; let h = Home { gone: vec![g], ..Default::default() }; assert_eq!(Home::from_text(&h.to_text()), h); }
 }
+
+/// Whoever was lost lies on that floor the next time, once: as the stuff that ended them leaves somebody, with nothing to be had, and not
+/// where they are in the way.
+#[test]
+fn the_last_one_lost_lies_where_they_got_to() {
+    use gem_core::{home::Gone, secrets::Tale};
+    let after = |fate: Fate, depth: u32, by: Stuff, seed: u32| {
+        let home = Home { gone: vec![Gone { end: Last { fate, depth, who: Delver::ALL[1] }, by: Some(by) }], ..Default::default() };
+        let mut w = World::above_as(seed, Delver::ALL[0], 0, home, Default::default());
+        dive(&mut w);
+        w
+    };
+    let found = |w: &World| w.secrets.scenes.iter().find(|s| s.tale == Tale::Followed).map(|s| (s.clone(), w.lost.iter().find(|l| Some(l.id) == s.lost).unwrap().clone()));
+    let mut left = vec![];
+    for (k, by) in [Stuff::Iron, Stuff::Ash, Stuff::Bile, Stuff::Venom].into_iter().enumerate() {
+        for seed in 1..6 {
+            let mut w = after(Fate::Lost, 1, by, seed * 10 + k as u32);
+            let (s, l) = found(&w).unwrap_or_else(|| panic!("nobody lies on seed {seed} of {by:?}"));
+            assert!(l.figure == gem_matter::Figure::Robber && l.body.skin.iter().all(|s| s.worth == 0.), "worth something");
+            let slots = &gem_matter::plan(l.figure).slots;
+            for (g, at) in l.body.skin.iter().zip(slots).filter(|(g, _)| g.held) { let p = l.parts[at.part as usize].put(at.at); assert!(w.floor.tile(p.0, p.1).open(), "{by:?} on seed {seed}: {:?} is in a wall at {p:?}", g.stuff); }
+            if seed == 1 { left.push((l.body.left as f32 / slots.len() as f32, (0..slots.len()).filter(|i| l.body.stain(*i).char > 150).count())); }
+            // Out of the way of everything, for a minute and a half, and then somebody comes in.
+            for _ in 0..90 * 60 { w.player.lives = 3; w.step(&Input::default()); if w.phase != Phase::Play { break; } }
+            assert!(w.floor.rooms[s.room].visited || found(&w).is_some(), "gone before it was seen");
+        }
+    }
+    assert!(left[0] == (1., 0) && left[1].1 > 1000 && left[2].0 < 1., "{left:?}");
+    assert!(found(&after(Fate::Lost, 2, Stuff::Iron, 3)).is_none(), "on another floor");
+    assert!(found(&after(Fate::Out, 1, Stuff::Iron, 3)).is_none(), "they came back");
+}

@@ -178,6 +178,8 @@ impl World {
         self.enter(DEEP[by]);
         (self.phase, self.phase_t) = (Phase::Descend, 0.);
     }
+    /// Down through the gate, from wherever one is.
+    pub fn lab_under(&mut self) { self.go_under(0); }
     /// Up by the way one came, from wherever one is.
     pub fn lab_up(&mut self) { self.go_up(UP + self.ways.by as i32); }
     /// Up into the open, by the stair with this number.

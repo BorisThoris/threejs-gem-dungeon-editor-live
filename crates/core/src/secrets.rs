@@ -283,6 +283,7 @@ impl World {
             self.floor.things.push(Thing { id, ..t });
         }
         self.tell_of_digging();
+        self.tell_followed();
         self.archive_knows();
         self.lay_mouth(&busy);
         self.freeze_in();
