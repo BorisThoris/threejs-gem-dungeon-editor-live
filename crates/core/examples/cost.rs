@@ -1,4 +1,5 @@
-//! What a step of the rules costs at its worst: `cargo run -p gem_core --release --example cost [-- --slow]`.
+//! What a step of the rules costs at its worst: `cargo run -p gem_core --release --example cost [-- --slow] [part of a scene's name]`.
+//! Built for `wasm32-wasip1` it runs the same in node, and that is the build the budget is for.
 //!
 //! The lab, filled until nothing more fits, one kind of thing at a time and then all of them. Counted in time this thread
 //! has worked where the system says so, since the clock on the wall mostly measures the other programs.
@@ -7,6 +8,10 @@ use gem_core::sky::Weather;
 use gem_core::{Input, Mode, World, tuning};
 use gem_core::stress::{Load, dust, flood, guards};
 use gem_matter::Stuff;
+
+/// What the 99th step of a scene may cost, in ms, as wasm on the 9950X3D. A weak machine takes about six times as long: 4.2 of a frame's
+/// 16.7, where drawing takes some 12. A slower step now and then is a frame late; one in a hundred of them would be seen.
+const BUDGET: f64 = 0.7;
 
 /// Milliseconds this thread has worked.
 #[cfg(target_os = "linux")]
@@ -53,7 +58,10 @@ fn main() {
     // The game does this behind its title.
     while !gem_matter::warm(std::time::Duration::MAX) {}
     let rooms = gem_core::made::Made::ALL.map(|m| (m.name(), (|_| {}) as fn(&mut World), Some(m)));
+    let only: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with("--")).collect();
+    let mut over = vec![];
     for (name, set, made) in scenes.into_iter().map(|(n, s)| (n, s, None)).chain(rooms) {
+        if !only.is_empty() && !only.iter().any(|o| name.contains(o.as_str())) { continue; }
         // The same world does the same work every time, so the least of a few goes is the work, and the rest is the machine.
         let mut slow: Vec<(f64, usize, String)> = vec![];
         let mut end = String::new();
@@ -75,6 +83,7 @@ fn main() {
         }
         slow.sort_by(|a, b| b.0.total_cmp(&a.0));
         println!("{name:<34}{:>9.3}{:>9.3}{:>9.3}   {end}", slow[300].0, slow[6].0, slow[0].0);
+        if slow[6].0 > BUDGET { over.push(format!("{name} ({:.2})", slow[6].0)); }
         if std::env::args().any(|a| a == "--slow") { for (ms, k, what) in &slow[..8] { println!("    {ms:>7.2} at step {k}: {what}"); } }
     }
     // The sky by itself: it hangs over every step out of doors.
@@ -84,6 +93,7 @@ fn main() {
     let mut took: Vec<f64> = (0..6000).map(|k| { let was = worked(); sky.step(Asks { clock: k as f64 / 60., ..rains }); worked() - was }).collect();
     took.sort_by(f64::total_cmp);
     println!("{:<34}{:>9.4}{:>9.4}{:>9.4}   on average {:.4}", "the clouds of a storm", took[3000], took[5940], took[5999], took.iter().sum::<f64>() / 6000.);
+    println!("{}", if over.is_empty() { format!("all within the budget: {BUDGET} ms for the 99th step") } else { format!("OVER the budget of {BUDGET} ms for the 99th step: {}", over.join(", ")) });
     println!("a step has {:.1} ms at most, and shares them with the picture", tuning::DT * 1000.);
 }
 
