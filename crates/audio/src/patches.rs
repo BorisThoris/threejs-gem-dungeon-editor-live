@@ -68,6 +68,7 @@ pub fn manner(ev: Ev) -> Manner {
         // The longest way round is over a hundred steps, and at five times this nothing is left.
         Knock => (7, 34., 0.),
         Thunder => (6, 30., 0.2),
+        HavenHolds | HavenWavers | HavenGoes => (6, 0., 0.),
         ReaperComes | ReaperStrikes => (8, 9., 0.4),
         SentryAlarm | HarrierCome | HarrierDive | SentrySees | BoneRise => (7, 7., 0.25),
         GrateDrop | GrateBreak | BarHit | Smash | BatsBurst | Rattle | Echo | WallOpen | WallFall | PillarGives | RoofFall | DoorFall | FlagFall | ArenaStart => (6, 7., 0.2),
@@ -391,6 +392,10 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             // The blocks of it are heard as each comes down.
             crate::shower::apart(k, Touch { size: 1., ..Touch::of(m.n) }, m.run);
         }
+        // The latch, and a breath let go; the air on its way out again; and the dark back in its place.
+        HavenHolds => { k.hit(Stone, 160., 0.2, 0.2, 0.2, 0.); for (i, n) in [50., 57., 62.].into_iter().enumerate() { k.t(Tone { src: Tri, f: midi(n), a: 0.3, h: 0.3, d: 1.8, amp: 0.1, at: 0.1 + i as f32 * 0.12, ..T }); } }
+        HavenWavers => { k.t(Tone { src: Noise, pass: Some(Band), c: 420., cto: 760., ct: 0.9, q: 7., a: 0.5, h: 0.3, d: 1.1, amp: 0.5, loose: 0.1, ..T }); k.hit(Crystal, midi(63.), 0.3, 1.2, 0.12, 0.1); }
+        HavenGoes => k.t(Tone { src: Tri, f: midi(50.), to: midi(45.), slide: 0.8, a: 0.05, h: 0.2, d: 1.2, amp: 0.2, ..T }),
         Draft => k.t(Tone { src: Noise, pass: Some(Band), c: 520., cto: 830., ct: 0.7, q: 9., a: 0.45, h: 0.2, d: 0.9, amp: 0.55, loose: 0.1, ..T }),
         SnareSet => { for i in 0..3 { k.hit(Iron, 1700. + 180. * i as f32, 0.4, 0.05, 0.16, i as f32 * 0.07); } k.t(Tone { src: Pluck(0.8), f: 247., to: 330., slide: 0.2, d: 0.5, amp: 0.3, at: 0.24, ..T }); }
         SnareSprung => {
