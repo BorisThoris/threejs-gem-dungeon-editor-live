@@ -111,7 +111,7 @@ impl World {
     pub(crate) fn ground_lay(&mut self) {
         if self.depth == 0 || self.depth >= FLOORS || self.floor.depth != self.depth || self.sim.lab { return; }
         let mut rng = Rng::named(self.seed, &format!("ground{}", self.depth));
-        for (n, p) in patches(&self.floor, self.pools.cells.iter().map(|c| self.pools.tile_of(c.at)), &mut rng).into_iter().enumerate() {
+        for (n, p) in patches(&self.floor, self.pools.cells.iter().map(|c| self.pools.tile_of(c.at)).chain(self.lost.iter().map(|l| self.floor.idx(l.at.0, l.at.1))), &mut rng).into_iter().enumerate() {
             let w = self.floor.w;
             let mid = |i: usize| ((i as i32 % w) as f32 + 0.5, (i as i32 / w) as f32 + 0.5);
             let room = self.floor.room_at[p[0]] as usize;
@@ -264,7 +264,7 @@ impl World {
         let (x, y) = (self.player.x, self.player.y);
         self.emit(Ev::Descend, x, y, self.depth as f32);
         let n = HURTS.min(self.player.lives - 1);
-        self.lose(n, "a fall", x, y);
+        self.lose(n, "a fall", Stuff::Stone, x, y);
         // The floor meets the legs first.
         self.wounded(&crate::wounds::Strike::QUAKE, n, x, y);
         self.player.owed = if self.sim.falls_free { 0 } else { self.toll };
@@ -288,7 +288,9 @@ impl World {
     /// What came down before the player, or with them, is where it landed. After `rebuild`.
     pub(crate) fn ground_lands(&mut self) {
         let mut all = std::mem::take(&mut self.fallen);
-        all.retain(|f| f.depth == self.depth);
+        // Where what is left stays, so does what has come down onto a floor that nobody is on yet.
+        let rest: Vec<Fallen> = all.extract_if(.., |f| f.depth != self.depth).collect();
+        if self.ways.stays { self.fallen = rest; }
         self.sim.fell = text(&all);
         if all.is_empty() { return; }
         let reach = self.floor.reachable(false);

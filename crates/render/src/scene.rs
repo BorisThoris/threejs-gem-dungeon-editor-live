@@ -91,7 +91,6 @@ const IN_HAND: f32 = 0.085;
 
 impl Scene {
     pub fn forget(&mut self) { self.unseen.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.flames.forget(); self.nights = Default::default(); }
-
     fn put(&mut self, r: Rect, pos: V3, turn: f32, size: f32, l: Look) {
         if l.show <= 0. || r.w == 0 { return; }
         let b = |v: f32| (v * 255.).clamp(0., 255.) as u8;
@@ -122,10 +121,10 @@ impl Scene {
             self.prints(s, w);
             m.free(&w.grains, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
         }
-        self.furniture(s, atlas, fx, m);
+        self.furniture(s, atlas, m);
         self.standing(s, m);
         self.doors(s, atlas, m);
-        for b in &fx.bolts { m.put(Pose { glow: 0.2, ..still(Figure::DartBolt, [b.x, b.y, b.h], b.dir) }); }
+        if let Some(w) = s.world { for d in w.darts() { let (x, y, face) = d.stands(s.alpha); m.put(still(Figure::DartBolt, [x, y, s.level.ground_at(x, y) + gem_core::tuning::traps::DART_H], face)); } }
         self.burning(s, fx);
         if let Some(w) = s.world {
             self.night(s, w, m);
@@ -417,7 +416,7 @@ impl Scene {
     }
 
     /// What lies flat, what moves, and the shadows and gleams of all of it.
-    fn furniture(&mut self, s: &Shot, atlas: &Atlas, fx: &mut Fx, out: &mut Grains) {
+    fn furniture(&mut self, s: &Shot, atlas: &Atlas, out: &mut Grains) {
         use ThingKind::*;
         let f = s.floor;
         let eye = s.cam.eye;
@@ -484,7 +483,6 @@ impl Scene {
                     // What it will reach, and how long there is.
                     self.marks.push(ground(9, x, y, g + 0.03, BOMB_RADIUS, [BOMB_RADIUS, 0.035, 1., 0.], [255, 110, 50], 0.7, 0.55));
                     self.marks.push(ground(9, x, y, g + 0.03, 0.7, [0.55, 0.07, (t.t / BOMB_FUSE).clamp(0., 1.), 0.], [255, 190, 90], 2.2, 1.));
-                    fx.fuse(x, y, g + 0.55, s.dt);
                 }
                 // Taut, and shaking a little.
                 Sporecap if t.state == 1 && s.world.is_none_or(|w| w.prop(t.id).is_none()) => { let k = (t.t / CAP_SWELLS).min(1.); out.put(Pose { act: Act::Open, t: k, glow: 0.15 * k, ..still(Figure::Sporecap, [x + if s.even { 0. } else { (s.time * 60.).sin() * 0.012 * k }, y, g], askew(t)) }); }
@@ -913,6 +911,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
         Coffer => open(gem_core::hoard::Case::of(t).figure(), t.on as u8 as f32),
         Post => still(Figure::Post, at, askew), Cleat => still(Figure::Cleat, at, t.face), Boards => still(Figure::Boards, at, t.face), Bench => still(Figure::Bench, at, t.face),
         Lamp => Pose { dead: !t.on, ..still(Figure::Lamp, [t.x, t.y, t.t - 1.15], t.face) },
+        Hook => { let Some((f, face)) = stance(t) else { return }; still(f, at, face) }
         Lamppost => Pose { dead: !t.on, ..still(Figure::Lamppost, at, t.face) },
         Bomb if !t.on => still(Figure::Bomb, at, t.face),
         Oak | Pine | Birch | Bush | Stump | Log | Cabbage | Herbs | Sunflower | Beans | Trellis | Well | Wicket => { let Some((f, face)) = stance(t) else { return }; Pose { dead: t.kind == Stump && t.n == 1, leaf, ..still(f, at, face) } }

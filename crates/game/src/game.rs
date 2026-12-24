@@ -39,6 +39,8 @@ pub struct Game {
     pub hub: bool, home: gem_core::home::Home, dives: u32, /// Gems of this run, as of the last frame.
     taken: i32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
     pub tools: Tools,
+    /// Who listens to those who have words, for the player; and how many lines of theirs are in the records.
+    pub ears: Option<gem_talk::Ears>, spoken: usize,
     /// Whether runs are put on tape, and the one that is, or was last.
     taping: bool, tape: Option<Recorder>,
     /// The step of drawing that was found for this device, and the patience with it.
@@ -69,7 +71,7 @@ impl Game {
         Game {
             world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, exact: false, hub: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
-            taping: false, tape: None, step, below,
+            taping: false, tape: None, ears: None, spoken: 0, step, below,
         }
     }
 
@@ -87,7 +89,9 @@ impl Game {
         self.records.last_delver = Some(delver);
         self.store.put("records", &self.records.to_text());
         let start = if !typed { Start::Knowing { seed, delver, open: self.hub.then_some(self.records.open), known: self.records.odd.clone() } } else if self.hub { Start::Above { seed, delver, open: self.records.open } } else { Start::New { seed, delver } };
-        self.enter(start.world_as(self.home.clone(), Shown::of(&self.records)).expect("a run that is begun has nothing to misread"));
+        let mut w = start.world_as(self.home.clone(), Shown::of(&self.records)).expect("a run that is begun has nothing to misread");
+        w.set_stays(gem_core::tuning::places::STAY);
+        self.enter(w);
         self.roll(start);
     }
     /// Puts every run on tape, from the next one that is begun or come back to: a tape has to begin where its run does. Never the
@@ -108,6 +112,8 @@ impl Game {
         self.tape = None;
         (self.dives, self.taken) = (w.ways.dives, w.stats.taken);
         self.view = View { yaw: w.player.face, pitch: w.save_look() };
+        // The lab's talk is nobody's, and is not kept.
+        (self.ears, self.spoken) = (Some(gem_talk::Ears::new(w.seed, self.records.runs, gem_talk::Said::read(if self.lab { "" } else { &self.records.said }))), 0);
         (self.world, self.paused, self.owed, self.held, self.over, self.pending) = (Some(w), false, 0., 0., false, Input::default());
         self.save();
     }
@@ -167,7 +173,7 @@ impl Game {
         if self.store.put("run", &self.saved) { return; }
         // The start of the floor is a line or two. If there is no room for that either, nothing is better than what was there:
         // it is from before whatever has just happened.
-        if !self.saved.starts_with("gem2 ") || !self.store.put("run", &w.checkpoint_now()) { self.store.put("run", ""); }
+        if self.saved.is_empty() || !self.store.put("run", &w.checkpoint_now()) { self.store.put("run", ""); }
         if !std::mem::replace(&mut self.no_room, true) { self.ui.say("There is no room to keep all of this run. Leave, and you begin this floor again."); }
     }
     /// Writes the run down if it is time: see `keep`.
@@ -188,9 +194,10 @@ impl Game {
         self.step(dt.min(0.1), hands);
         if let Some(w) = &mut self.world { self.ui.events(w, &self.events); }
         let panel = self.panel();
+        let speech = self.world.as_ref().and_then(|w| Some((w, self.ears.as_ref()?.now(w)?))).map(|(w, (l, at))| gem_ui::Speech { who: l.who.name(), text: &l.text, near: (at.0 - w.player.x).hypot(at.1 - w.player.y) < 8. });
         let ctx = Ctx {
             w: hands.ui.0, h: hands.ui.1, time: self.time, dt, press: hands.press, device: hands.device, world: self.world.as_ref(), paused: self.paused, view: self.view, records: &self.records,
-            can_resume: !self.saved.is_empty(), version: env!("GEM_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")), panel: panel.as_ref(), tools: self.may_look(),
+            can_resume: !self.saved.is_empty(), version: env!("GEM_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")), panel: panel.as_ref(), tools: self.may_look(), speech,
         };
         let was = self.paused;
         let begins = self.begins.take();
@@ -255,6 +262,7 @@ impl Game {
             if self.lab { self.tools.past.keep(w); }
             w.set_bites(self.settings.wounds);
             w.step(p);
+            if let Some(e) = &mut self.ears { e.step(w); }
             self.since += DT;
             // A new floor starts looking where its first room opens.
             if floor != w.floor.place { *view = View { yaw: w.player.face, pitch: 0. }; }
@@ -267,19 +275,29 @@ impl Game {
                 self.held = self.held.max(match e.kind { Ev::Kill | Ev::Hurt => 0.07, Ev::Hit if e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
             }
             self.events.append(&mut w.events);
+            if let Some(e) = &self.ears { self.events.extend(e.voice.iter().map(|s| Event { kind: Ev::Speaks, x: s.x, y: s.y, n: s.note, h: 1.5, ..Event::default() })); }
             while self.held > 0. && self.owed >= DT { (self.held, self.owed) = (self.held - DT, self.owed - DT); }
             if self.held > 0. { self.owed = 0.; break; }
         }
         self.alpha = (self.owed / DT).clamp(0., 1.);
         if self.held > 0. || self.tools.still { self.alpha = 1.; }
 
+        // What has been said is used up, in the next run too.
+        if !self.lab && let Some(e) = &self.ears && e.talk.done.len() != self.spoken {
+            (self.spoken, self.records.said) = (e.talk.done.len(), e.talk.said.text());
+            self.store.put("records", &self.records.to_text());
+        }
         if !self.lab && (self.records.learnt.watch(w) | self.records.odd.watch(w)) { w.shown = Shown::of(&self.records); self.store.put("records", &self.records.to_text()); }
         if !self.lab && w.ways.above && (w.ways.dives != self.dives || w.ways.open & !self.records.open != 0) {
             if w.ways.dives != self.dives {
-                // The one before is over: what was brought up from it is counted, and the next begins with nothing.
-                self.records.gems_ever += (self.taken - self.records.counted).max(0) as u32;
-                (self.dives, self.records.counted) = (w.ways.dives, w.stats.taken);
-                self.records.runs += 1;
+                // The one before is over: what was brought up from it is counted, and the next begins with nothing. Where what is
+                // left stays, only the first time down begins a run.
+                if !w.ways.stays || self.dives == 0 {
+                    self.records.gems_ever += (self.taken - self.records.counted).max(0) as u32;
+                    self.records.counted = w.stats.taken;
+                    self.records.runs += 1;
+                }
+                self.dives = w.ways.dives;
             }
             self.records.open |= w.ways.open;
             self.store.put("records", &self.records.to_text());
@@ -372,7 +390,7 @@ fn assist(w: &World, yaw: f32) -> f32 {
 
 fn settings_text(s: &Settings) -> String {
     let b = |v: bool| v as u8;
-    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality,
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality,
         s.keys.map(|k| k.to_string()).join(","))
 }
 fn settings_from(t: &str) -> Settings {
@@ -381,7 +399,7 @@ fn settings_from(t: &str) -> Settings {
         let (n, on) = (v.parse::<f32>().ok().filter(|n| n.is_finite()), v == "1");
         match k {
             "volume" => s.volume = n.unwrap_or(s.volume).clamp(0., 1.), "music" => s.music = n.unwrap_or(s.music).clamp(0., 1.),
-            "shake" => s.shake = on, "flashes" => s.flashes = on, "toggle_sprint" => s.toggle_sprint = on, "captions" => s.captions = on, "contrast" => s.high_contrast = on,
+            "shake" => s.shake = on, "flashes" => s.flashes = on, "toggle_sprint" => s.toggle_sprint = on, "captions" => s.captions = on, "subtitles" => s.subtitles = on, "contrast" => s.high_contrast = on,
             "scale" => s.ui_scale = n.unwrap_or(1.).clamp(1., 2.) as u32, "fullscreen" => s.fullscreen = on, "touch" => s.touch_controls = on,
             "fov" => s.fov = n.unwrap_or(s.fov).clamp(70., 110.), "turn" => s.sensitivity = n.unwrap_or(s.sensitivity).clamp(0.2, 3.), "invert" => s.invert_y = on, "bob" => s.bob = on, "calm" => s.calm = on, "marks" => s.marks = on,
             "wounds" => s.wounds = gem_core::wounds::Bites::ALL.into_iter().find(|b| b.word().eq_ignore_ascii_case(v)).unwrap_or_default(),
@@ -398,7 +416,7 @@ mod tests {
     use super::*;
     #[test]
     fn settings_survive_the_trip() {
-        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
+        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, subtitles: false, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
         assert_eq!(settings_from(&settings_text(&s)), s);
         assert_eq!(settings_from("rubbish volume=NaN scale=900 quality=77 wounds=dire keys=x"), Settings { ui_scale: 2, quality: gem_ui::QUALITY.len() as u32 - 1, ..Settings::default() });
         assert_eq!(settings_from("set1 volume=0.8").quality, 0, "what was kept before there was a choice is left to the renderer");

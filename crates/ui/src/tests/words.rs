@@ -136,7 +136,9 @@ fn every_line_over_the_room_reads_over_the_sky() {
         let mut out = UiFrame::default();
         stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
         ui.log = Log::default();
-        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+        let said = "Water, Four! Lie down in the water, Four!";
+        ui.frame(&Ctx { speech: Some(crate::Speech { who: "Nine", text: said, near: high }), ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out);
+        assert!(ui.log.lines.iter().any(|l| l.2.contains("Nine")), "what is said is not written in {name} at {w}x{h}");
         let keys: Vec<String> = sc.settings.keys.iter().map(|k| stage::key_name(*k)).collect();
         let map = crate::hud::corner(&ctx(&sc, w, h));
         for (at, _, s) in ui.log.lines.iter().filter(|l| l.0.bottom() < h - crate::strip(w) - 12. && !map.has(l.0.mid()) && !keys.contains(&l.2)) {

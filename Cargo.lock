@@ -579,6 +579,7 @@ dependencies = [
  "gem_core",
  "gem_matter",
  "gem_render",
+ "gem_talk",
  "gem_ui",
  "gilrs",
  "js-sys",
@@ -610,6 +611,14 @@ dependencies = [
  "naga",
  "png",
  "wgpu",
+]
+
+[[package]]
+name = "gem_talk"
+version = "2.0.0"
+dependencies = [
+ "gem_core",
+ "gem_matter",
 ]
 
 [[package]]

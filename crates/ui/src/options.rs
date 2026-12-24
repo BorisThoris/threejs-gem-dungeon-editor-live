@@ -21,8 +21,8 @@ impl Bind {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Wounds, Quality, Key(usize), Reset }
-const ROWS: [Row; 43] = [
-    Row::Head("Sound"), Row::Slide(0), Row::Slide(1), Row::Switch(2),
+const ROWS: [Row; 44] = [
+    Row::Head("Sound"), Row::Slide(0), Row::Slide(1), Row::Switch(18), Row::Switch(2),
     Row::Head("Sight"), Row::Switch(14), Row::Slide(10), Row::Switch(11), Row::Switch(15), Row::Switch(3), Row::Switch(4), Row::Switch(5), Row::Scale, Row::Switch(7),
     Row::Quality,
     Row::Head("Hands"), Row::Slide(12), Row::Switch(13), Row::Switch(8), Row::Switch(9),
@@ -31,7 +31,7 @@ const ROWS: [Row; 43] = [
     Row::Reset,
 ];
 /// Name, and what it does, by id.
-const WORDS: [(&str, &str); 18] = [
+const WORDS: [(&str, &str); 19] = [
     ("Volume", "Everything you hear."),
     ("Music", "What plays under the dark."),
     ("Captions", "Writes out the sounds that matter, and where they came from."),
@@ -50,6 +50,7 @@ const WORDS: [(&str, &str); 18] = [
     ("Blow marks", "The crosshair tells armour from flesh, and shows a limb giving way."),
     ("Wounds", "What a blow leaves behind. Light passes soon and never costs a life. Full lasts."),
     ("Picture", "Automatic draws less when frames come late. Rules and light that warns stay the same."),
+    ("Subtitles", "Writes out what is said, and who says it."),
 ];
 
 /// Where a key ends, from the right: they stand in a column, but clear of the button beside them.
@@ -109,7 +110,7 @@ impl Ui {
                 }
                 Row::Switch(id) => {
                     let hit = begin(self, pen, id, WORDS[id as usize].0, true);
-                    let v = match id { 2 => &mut s.captions, 3 => &mut s.shake, 4 => &mut s.flashes, 5 => &mut s.high_contrast, 7 => &mut s.fullscreen, 8 => &mut s.toggle_sprint, 11 => &mut s.bob, 14 => &mut s.calm, 15 => &mut s.marks, 13 => &mut s.invert_y, _ => &mut s.touch_controls };
+                    let v = match id { 2 => &mut s.captions, 18 => &mut s.subtitles, 3 => &mut s.shake, 4 => &mut s.flashes, 5 => &mut s.high_contrast, 7 => &mut s.fullscreen, 8 => &mut s.toggle_sprint, 11 => &mut s.bob, 14 => &mut s.calm, 15 => &mut s.marks, 13 => &mut s.invert_y, _ => &mut s.touch_controls };
                     if hit.go || (hit.by > 0 && !*v) || (hit.by < 0 && *v) { *v = !*v; self.nav.sounds.push(1); }
                     let v = *v;
                     if hit.on { about.push_str(WORDS[id as usize].1); }

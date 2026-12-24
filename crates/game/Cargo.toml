@@ -23,6 +23,7 @@ gem_art = { workspace = true }
 gem_render = { workspace = true }
 gem_audio = { workspace = true }
 gem_ui = { workspace = true }
+gem_talk = { workspace = true }
 gilrs = "0.11.2"
 web-time = "1.1"
 

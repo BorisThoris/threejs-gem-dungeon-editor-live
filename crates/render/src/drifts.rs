@@ -1,31 +1,23 @@
-//! What lies along the feet of walls. Whatever is missing from a wall is on the floor below it: the course or the edge that broke
-//! out, a stone now and then where it is old, and the dust of it everywhere. The earth that came in where one is torn is no part of
-//! this: that is real, and lies in `gem_core::heaps`. How much came off says how high it lies, and `bank::rests` how steep, so every drift is as wide as it has to be. In a corner lies what came off
-//! two walls. Doorways, steps, water and whatever has to be seen in the floor stay clear. It is worked out with the floor and
-//! costs nothing after that but its drawing. The rules know nothing of it.
+//! What came off the walls (`gem_core::crumbs`), as it lies there until somebody touches it: ground that rises a hand's breadth.
+//! How much, of what and where is all the rules' own; here it is only laid in as few pieces as its slopes allow.
 
-use crate::level::{CRUMBS, TURNED, EDGES, FLOOR, Slab, solid};
-use gem_core::land::Soil;
-use gem_core::form::{Form, UNIT, age};
-use gem_core::map::{Floor, ThingKind, Tile, is_trap};
-use gem_core::rng::Rng;
-use gem_core::tuning::drifts::*;
-use gem_matter::Stuff;
-use gem_matter::bank::rests;
+use crate::level::{CRUMBS, FLOOR, Slab, TURNED, lifts};
+use gem_core::form::Form;
+use gem_core::map::Floor;
+use gem_core::places::Which;
+use gem_core::tuning::wet::CELLS;
 use std::collections::BTreeMap;
 
 /// Pieces to a tile, each way.
-const N: i32 = 4;
+const N: i32 = CELLS;
 /// Its rim lies this far under the floor, in tiles, so that the two never lie in one plane.
 const RIM: f32 = -0.012;
 /// Pieces are laid as one where none of their corners is further than this from its face: a grain.
 const EVEN: f32 = gem_matter::GRAIN;
-/// Ground that differs by more breaks off, and nothing lies across it.
-const LEDGE: f32 = 0.2;
-
 #[derive(Default)]
-pub struct Drifts { /// How high it lies at the corners of each piece there is.
-    tops: BTreeMap<(i32, i32), [f32; 4]> }
+pub struct Drifts { pub slabs: Vec<Slab>, /// How high it lies at the corners of each piece there is.
+    tops: BTreeMap<(i32, i32), [f32; 4]>, /// Which tile each slab is on.
+    on: Vec<u32>, key: Option<(Which, u32, usize)> }
 
 /// One piece before it is laid: how high its corners stand, how far each is moved to reach the wall, and of what sort it is.
 #[derive(Clone, Copy)]
@@ -49,93 +41,40 @@ fn as_one(all: &[Option<Piece>; (N * N) as usize], x: i32, y: i32, w: i32, h: i3
     Some(one)
 }
 
-/// How high so much lies against a wall, all along it: a wedge.
-fn wedge(area: f32, steep: f32) -> f32 { (2. * steep * area).sqrt() }
-/// And in one place: half a cone.
-fn cone(much: f32, steep: f32) -> f32 { (6. * much * steep * steep / std::f32::consts::PI).cbrt() }
-
-/// The heights of one stuff at the corners of all pieces.
-struct Lies { w: i32, h: Vec<f32>, steep: f32, todo: Vec<(i32, i32)> }
-impl Lies {
-    fn new(w: i32, h: i32, steep: f32) -> Lies { Lies { w: w * N + 1, h: vec![0.; ((w * N + 1) * (h * N + 1)) as usize], steep, todo: vec![] } }
-    fn at(&self, (x, y): (i32, i32)) -> f32 { self.h[(y * self.w + x) as usize] }
-    fn put(&mut self, at: (i32, i32), h: f32) { let i = (at.1 * self.w + at.0) as usize; if h > self.h[i] + 1e-4 { self.h[i] = h; self.todo.push(at); } }
-    /// What is higher than it can rest beside the next runs out over that, wherever `open` says there is floor between.
-    fn settle(&mut self, open: impl Fn(i32, i32) -> bool) {
-        while let Some((x, y)) = self.todo.pop() {
-            let h = self.at((x, y));
-            for (a, b) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
-                if !open(x + a, y + b) { continue; }
-                for (c, d) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    let to = (x + a + c, y + b + d);
-                    let far = ((to.0 - x) as f32).hypot((to.1 - y) as f32) / N as f32;
-                    if far > 0. { self.put(to, h - far * self.steep); }
-                }
-            }
-        }
-    }
-}
-
 impl Drifts {
-    pub fn build(&mut self, f: &Floor, form: &Form, biomes: &[u8], slabs: &mut Vec<Slab>) {
+    /// Whether they are other slabs than before.
+    pub fn follow(&mut self, f: &Floor, form: Option<&Form>, biomes: &[u8]) -> bool {
+        let key = Some((f.which(), f.crumbs.rev, f.crumbs.lie.len()));
+        let Some(form) = form.filter(|_| key != self.key) else { return false };
+        // Of what lies there some may be gone, and none ever comes to it: then all that is left lies as it is drawn.
+        let same = self.key.is_some_and(|k| k.0 == f.which()) && f.crumbs.lie.iter().all(|s| self.on.binary_search(&s.tile).is_ok());
+        self.key = key;
+        if same {
+            let left = |tile: u32| f.crumbs.on(tile as usize).is_some();
+            let mut k = 0;
+            self.slabs.retain(|_| { k += 1; left(self.on[k - 1]) });
+            self.on.retain(|t| left(*t));
+            self.tops.retain(|(x, y), _| left((y / N * f.w + x / N) as u32));
+        } else { self.build(f, form, biomes); }
+        true
+    }
+    fn build(&mut self, f: &Floor, form: &Form, biomes: &[u8]) {
+        self.tops.clear();
+        self.slabs.clear();
+        self.on.clear();
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
-        let mut bare: Vec<bool> = (0..f.tiles.len()).map(|i| f.tiles[i] != Tile::Floor || f.door_at[i] >= 0 || f.steps_in(i).is_some() || f.slopes(i) && !f.is_land() || f.ground[i] >= f.ceil[i]).collect();
-        for t in &f.things { if is_trap(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice) { bare[f.idx(t.x, t.y)] = true; } }
-        let open = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w * N && y < f.h * N && !bare[id(x / N, y / N)];
-        let [mut chips, mut keep] = [rests(Stuff::Sand).unwrap() * DRAWN, 1.].map(|s| Lies::new(f.w, f.h, s));
-
-        for y in 0..f.h { for x in 0..f.w {
-            if bare[id(x, y)] { continue; }
-            // Above ground it is three hundred years for all.
-            let old = if f.is_land() { 0.9 } else { usize::try_from(f.room_at[id(x, y)]).map_or(0.75, |r| age(f, r)) };
-            for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
-                let (a, b) = (x + dx, y + dy);
-                // The corners of the pieces along this side.
-                let along = |s: i32| match k { 0 => (x * N, y * N + s), 1 => (x * N + s, y * N), 2 => ((x + 1) * N, y * N + s), _ => (x * N + s, (y + 1) * N) };
-                if !solid(f, a, b) || f.is_land() && f.soil[id(a, b)] != Soil::Built {
-                    if !solid(f, a, b) && (bare[id(a, b)] || f.slopes(id(a, b)) != f.slopes(id(x, y)) || !f.slopes(id(x, y)) && (f.ground[id(a, b)] - f.ground[id(x, y)]).abs() > LEDGE) { for s in 0..=N { keep.put(along(s), BARE); } }
-                    continue;
-                }
-                let ends = EDGES[k].0.map(|c| (x + (c & 1) as i32, y + (c >> 1) as i32));
-                // The more its head and its belly are out of line with its foot, the more its joints have worked.
-                let [from, to] = ends.map(|(p, q)| { let c = form.corner(p, q); let out = |v: [i8; 2]| (v[0] as f32 - c.foot[0] as f32).hypot(v[1] as f32 - c.foot[1] as f32) / UNIT; DUST * old * old + WORKS * old * out(c.head).max(out(c.belly)).powi(2) });
-                for s in 0..=N {
-                    let t = s as f32 / N as f32;
-                    let mut much = from + (to - from) * t;
-                    // Off two walls at once.
-                    let turns = s == 0 && solid(f, x - dy.abs(), y - dx.abs()) || s == N && solid(f, x + dy.abs(), y + dx.abs());
-                    if turns { much *= 2.; }
-                    chips.put(along(s), wedge(much, chips.steep).min(HAND));
-                }
-                if let Some(b) = form.bite(x, y, k).filter(|b| !b.torn) {
-                    // How high the hole is, at the end where it is highest.
-                    let high = ends.map(|(p, q)| { let z = |tag: u32| form.more(p, q).iter().find(|m| m.tag == tag).map(|m| m.z); z(b.tag).map_or(0., |from| z(b.tag + 1).unwrap_or(form.knots(p, q)[2]) - from) }).into_iter().fold(0., f32::max);
-                    let h = wedge(high * b.back.max(0.), chips.steep);
-                    for s in 0..=N { chips.put(along(s), h.min(HAND)); }
-                }
-                let mut dice = Rng::new(((id(x, y) * 4 + k) as u32).wrapping_mul(0x9e37_79b1) ^ f.seed.wrapping_mul(0x85eb_ca6b));
-                dice.next();
-                if dice.unit() < SHED * old { let much = STONE[0] + (STONE[1] - STONE[0]) * dice.unit().powi(2); let s = dice.int(0, N); chips.put(along(s), cone(much, chips.steep).min(HAND)); }
-            }
-            for (p, q) in [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)] {
-                if let Some(n) = form.nick(p, q) { let wide = n.wide(); chips.put((p * N, q * N), cone(wide * wide / 2. * (n.to - n.from), chips.steep)); }
-            }
-        } }
-        for l in [&mut chips, &mut keep] { l.settle(open); }
-
         // The largest first, so that few of them are left over.
         let mut sizes: Vec<(i32, i32)> = (1..=N).flat_map(|w| (1..=N).map(move |h| (w, h))).collect();
         sizes.sort_by_key(|(w, h)| (-w * h, (w - h).abs(), *w));
-        for ty in 0..f.h { for tx in 0..f.w {
-            if bare[id(tx, ty)] { continue; }
+        for share in &f.crumbs.lie {
+            let (tx, ty) = (share.tile as i32 % f.w, share.tile as i32 / f.w);
             let ground = f.ground[id(tx, ty)];
             // On a slope each corner has its own ground, and the wall it lies against is no rock.
             let tilts = f.slopes(id(tx, ty)).then(|| f.corners(tx, ty));
             let mut all: [Option<Piece>; (N * N) as usize] = std::array::from_fn(|i| {
                 let (x, y) = (tx * N + i as i32 % N, ty * N + i as i32 / N);
                 let at = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)];
-                // No higher than it can be, so near to where there has to be none.
-                let tops = at.map(|c| chips.at(c).min((BARE - keep.at(c)) * chips.steep));
+                let tops = at.map(|c| share.at(c.0 - tx * N, c.1 - ty * N));
                 if tops.iter().all(|h| *h < 0.004) { return None; }
                 let tops = tops.map(|h| if h < 0.004 { RIM } else { h });
                 let part = at.map(|c| ((c.0 - tx * N) as f32 / N as f32, (c.1 - ty * N) as f32 / N as f32));
@@ -152,8 +91,7 @@ impl Drifts {
             });
             if all.iter().all(|p| p.is_none()) { continue; }
             let biome = biomes[id(tx, ty)];
-            // Corners of whole tiles may slip on land (`Level::loosen`), and the pieces beside them would not go along.
-            for (w, h) in sizes.iter().filter(|s| s.0 < N || !f.is_land()) { for y in 0..=N - h { for x in 0..=N - w {
+            for (w, h) in &sizes { for y in 0..=N - h { for x in 0..=N - w {
                 let Some(p) = as_one(&all, x, y, *w, *h) else { continue };
                 for b in 0..*h { for a in 0..*w { all[((y + b) * N + x + a) as usize] = None; } }
                 let c = p.stands;
@@ -161,10 +99,12 @@ impl Drifts {
                 // How much it falls to the east and to the south, for the light.
                 let byte = |v: f32, n: i32| (v * (N as f32 / n as f32) / 1.5 * 127.).round().clamp(-127., 127.) as i8;
                 let (e, s) = ([0, 0, 2, 2].map(|k| byte(c[k] - c[k + 1], *w)), [0, 1, 0, 1].map(|k| byte(c[k] - c[k + 2], *h)));
-                slabs.push(Slab { pos: [tx as f32 + x as f32 / N as f32, ty as f32 + y as f32 / N as f32, g, g], size: [w, h].map(|n| *n as f32 / N as f32), meta: [FLOOR, biome | biome << 4, 0, p.of],
-                    lift: c.map(|h| ((h - g) * 256.).round() as i16), lean: [e, s], nudge: p.nudge, ..Default::default() });
+                self.on.push(share.tile);
+                self.slabs.push(Slab { pos: [tx as f32 + x as f32 / N as f32, ty as f32 + y as f32 / N as f32, g, g], size: [w, h].map(|n| *n as f32 / N as f32), meta: [FLOOR, biome | biome << 4, 0, p.of],
+                    // Never all level, or it would not be drawn from underneath.
+                    lift: lifts(g, c).map(|l| l * 2 + if l == 0 { 2 } else { 0 }), lean: [e, s], nudge: p.nudge, ..Default::default() });
             } } }
-        } }
+        }
     }
     /// How much higher the ground is there for it.
     pub fn over(&self, x: f32, y: f32) -> f32 {
@@ -174,34 +114,31 @@ impl Drifts {
         between(*h, u, v).max(0.)
     }
 }
-/// So far from what has to stay clear, in tiles, it makes no difference.
-const BARE: f32 = 1.5;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gem_core::crumbs::Crumbs;
 
-    /// On whole floors: none is steeper than it rests, and none lies where it must not.
     #[test]
-    fn what_came_off_a_wall_lies_at_its_foot() {
-        let (mut most, mut worst, mut laid, mut pieces) = (0, (0, 0), 0, 0);
+    fn all_that_lies_there_is_laid_once_and_in_few_pieces() {
+        let (mut laid, mut pieces) = (0, 0);
         for seed in 1..25 { for depth in 1..4 {
-            let f = Floor::generate(seed, depth, Default::default());
+            let mut f = Floor::generate(seed, depth, Default::default());
+            f.crumbs = Crumbs::of(&f);
             let (form, biomes) = (Form::of(&f), vec![0; f.tiles.len()]);
-            let (mut d, mut slabs) = (Drifts::default(), vec![]);
-            d.build(&f, &form, &biomes, &mut slabs);
-            // Every piece is laid, and none of them twice.
-            assert_eq!(slabs.iter().map(|s| (s.size[0] * s.size[1] * (N * N) as f32) as usize).sum::<usize>(), d.tops.len(), "seed {seed}");
-            (laid, pieces) = (laid + slabs.len(), pieces + d.tops.len());
-            if slabs.len() > most { (most, worst) = (slabs.len(), (seed, depth)); }
-            assert!(slabs.len() > 100 && slabs.len() < 30_000, "seed {seed}: {}", slabs.len());
-            for ((x, y), h) in &d.tops {
-                let i = (y / N * f.w + x / N) as usize;
-                assert!(f.tiles[i] == Tile::Floor && f.door_at[i] < 0 && f.steps_in(i).is_none(), "seed {seed} at {x},{y}");
-                for (a, b) in [(0, 1), (2, 3), (0, 2), (1, 3)] { assert!((h[a] - h[b]).abs() * N as f32 <= 0.95, "seed {seed} at {x},{y}: {h:?}"); }
-            }
+            let mut d = Drifts::default();
+            assert!(d.follow(&f, Some(&form), &biomes) && !d.follow(&f, Some(&form), &biomes), "nothing has touched it");
+            assert_eq!(d.slabs.iter().map(|s| (s.size[0] * s.size[1] * (N * N) as f32) as usize).sum::<usize>(), d.tops.len(), "seed {seed}");
+            (laid, pieces) = (laid + d.slabs.len(), pieces + d.tops.len());
+            // What is taken away is not drawn any more, and the rest is.
+            let (gone, had) = (f.crumbs.lie.remove(0), d.tops.len());
+            assert!(d.follow(&f, Some(&form), &biomes) && d.tops.len() < had, "seed {seed}");
+            let mut again = Drifts::default();
+            again.follow(&f, Some(&form), &biomes);
+            assert!(bytemuck::cast_slice::<_, u8>(&d.slabs) == bytemuck::cast_slice::<_, u8>(&again.slabs) && d.tops == again.tops, "seed {seed}: as if it had been drawn anew");
+            assert_eq!(d.over((gone.tile as i32 % f.w) as f32 + 0.1, (gone.tile as i32 / f.w) as f32 + 0.1), 0.);
         } }
-        println!("{most} faces at most, on seed and depth {worst:?}");
         println!("{pieces} pieces in {laid} faces");
         assert!(laid * 2 < pieces, "{laid} of {pieces}");
     }
