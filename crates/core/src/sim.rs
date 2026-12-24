@@ -1,6 +1,7 @@
 //! The run itself, one fixed step at a time: the delver, what they touch, and what the floor does about it.
 //! What lives down there is in `mobs.rs`.
 
+use crate::ahead::{Ahead, Known};
 use crate::data::*;
 use crate::ether::{self, Cut};
 use crate::map::*;
@@ -133,12 +134,12 @@ crate::pack::pack!(Hidden {
 #[derive(Default)]
 pub struct Below(pub Option<((u32, u32, Options), Drawing)>);
 /// By a thread of its own; or, where there are none, by the steps of the world, a breath in each.
-pub enum Drawing { Beside(std::thread::JoinHandle<Floor>), Between(std::sync::Mutex<gem_matter::slow::Slow<Floor>>), Done(Box<Floor>) }
+pub enum Drawing { Beside(std::thread::JoinHandle<Ahead>), Between(std::sync::Mutex<gem_matter::slow::Slow<Ahead>>), Done(Box<Ahead>) }
 impl Drawing {
     /// The floor itself, whenever it is asked for: it is waited for, so that everybody has the same answer at the same step.
     fn made(self) -> Option<Drawing> { self.done().map(|f| Drawing::Done(f.into())) }
     fn on(&mut self) { if let Drawing::Between(f) = self && let Some(f) = f.get_mut().ok().and_then(|f| f.step()) { *self = Drawing::Done(Box::new(f)); } }
-    fn done(self) -> Option<Floor> { match self { Drawing::Beside(t) => t.join().ok(), Drawing::Between(f) => f.into_inner().ok().map(|f| f.finish()), Drawing::Done(f) => Some(*f) } }
+    fn done(self) -> Option<Ahead> { match self { Drawing::Beside(t) => t.join().ok(), Drawing::Between(f) => f.into_inner().ok().map(|f| f.finish()), Drawing::Done(f) => Some(*f) } }
 }
 impl Clone for Below { fn clone(&self) -> Below { Below(None) } }
 #[derive(Clone, Copy)]
@@ -201,21 +202,22 @@ impl World {
     pub(crate) fn arrives(&mut self, from: u32, depth: u32) {
         self.depth = depth;
         if self.ways.stays && let Some(l) = self.wakes(crate::places::PlaceId::of(depth, self.cycle)) { return self.comes_back(l, from); }
+        let mut known = None;
         let floor = if depth == 0 { Floor::land(crate::land::LAND) } else if depth > FLOORS { Floor::crown_chamber(self.seed) } else {
-            match self.sim.below.0.take() { Some((of, made)) if of == (self.seed, depth, Options::default()) => made.done(), _ => None }.unwrap_or_else(|| Floor::generate(self.seed, depth, Options::default()))
+            match self.sim.below.0.take() { Some((of, made)) if of == (self.seed, depth, Options::default()) => made.done(), _ => None }.map_or_else(|| Floor::generate(self.seed, depth, Options::default()), |a| { known = Some(a.known); a.floor })
         };
-        self.open(floor);
+        self.opens(floor, known);
     }
     /// Sets the world up on a floor that is drawn.
-    pub(crate) fn open(&mut self, floor: Floor) {
+    pub(crate) fn open(&mut self, floor: Floor) { self.opens(floor, None); }
+    fn opens(&mut self, floor: Floor, known: Option<Known>) {
         let depth = self.depth;
         self.floor = self.cut_ways(floor);
         self.floor.place = crate::places::PlaceId::of(depth, self.cycle);
         self.landing_dig();
         if depth > 0 { crate::support::rig(&mut self.floor); }
+        let crumbs = self.floor.finds_out(known);
         self.building = crate::building::Building::of(&self.floor, self.building.rev);
-        self.floor.walls.may = crate::masonry::may_open(&self.floor);
-        self.floor.walls.plots = crate::bond::plots(&self.floor);
         for d in &self.floor.doors { if d.kind == DoorKind::Crack || d.kind == DoorKind::Vault || d.kind == DoorKind::Door {
             let solid = if d.kind == DoorKind::Crack { SOLID } else { 0 };
             for (x, y) in d.tiles() { self.floor.flags[(y * self.floor.w + x) as usize] |= OPAQUE | solid; }
@@ -274,7 +276,7 @@ impl World {
         self.growth = crate::wet::Pools::dry(&self.floor, self.growth.rev);
         self.roots = Default::default();
         self.stores_fill();
-        self.lay_out();
+        self.lay_out(crumbs);
         self.landing_lays();
         self.picks_lay();
         self.growth_lay();
@@ -335,14 +337,14 @@ impl World {
         self.draws_below();
         let (of, d) = self.sim.below.0.take()?;
         self.sim.below.0 = d.made().map(|d| (of, d));
-        match &self.sim.below.0 { Some((_, Drawing::Done(f))) => Some(f), _ => None }
+        match &self.sim.below.0 { Some((_, Drawing::Done(f))) => Some(&f.floor), _ => None }
     }
     pub(crate) fn draws_below(&mut self) {
         if self.depth >= FLOORS || self.sim.below.0.is_some() { return; }
-        let of = (self.seed, self.depth + 1, Options::default());
+        let (of, cycle) = ((self.seed, self.depth + 1, Options::default()), self.cycle);
         // The web has one thread.
-        let beside = if cfg!(target_arch = "wasm32") { None } else { std::thread::Builder::new().spawn(move || Floor::generate(of.0, of.1, of.2)).ok() };
-        self.sim.below.0 = Some((of, beside.map_or_else(|| Drawing::Between(gem_matter::slow::Slow::new(crate::delve::draw(of.0, of.1, of.2)).into()), Drawing::Beside)));
+        let beside = if cfg!(target_arch = "wasm32") { None } else { std::thread::Builder::new().spawn(move || gem_matter::slow::now(crate::ahead::draws(of.0, of.1, of.2, cycle))).ok() };
+        self.sim.below.0 = Some((of, beside.map_or_else(|| Drawing::Between(gem_matter::slow::Slow::new(crate::ahead::draws(of.0, of.1, of.2, cycle)).into()), Drawing::Beside)));
     }
 
     pub(crate) fn spawn(&mut self, kind: MobKind, x: f32, y: f32) -> &mut Mob {

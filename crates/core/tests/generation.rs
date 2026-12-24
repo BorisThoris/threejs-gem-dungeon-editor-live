@@ -328,3 +328,26 @@ fn a_floor_drawn_in_pieces_is_the_same_floor() {
         assert!(format!("{:?}", early.finish()) == whole, "seed {s} depth {d} is another floor when it is wanted early");
     } }
 }
+
+/// All that is worked out of a floor before anybody is on it is the same whether that was done ahead of them, half of it, or not
+/// at all: whoever goes down finds the same world.
+#[test]
+fn a_floor_made_ready_ahead_opens_as_the_same_world() {
+    use gem_core::*;
+    let (mut took, mut n, mut crumbs) = ([std::time::Duration::ZERO; 2], 0, 0);
+    for s in 0..12 { for d in 0..FLOORS {
+        let mut one = World::new(seed(s), Delver::ALL[0]);
+        if d > 0 { one.lab_goes(d); }
+        let mut other = one.clone();
+        one.lab_ahead(None);
+        other.lab_ahead(Some(if s % 2 == 0 { usize::MAX } else { 3 + s as usize * 7 }));
+        for (k, w) in [&mut one, &mut other].into_iter().enumerate() { let t = std::time::Instant::now(); w.lab_goes(d + 1); if s % 2 == 0 { took[k] += t.elapsed(); } }
+        assert!(one.save_differs(&other).is_none(), "seed {s} depth {}: {:?}", d + 1, one.save_differs(&other));
+        for _ in 0..60 { for w in [&mut one, &mut other] { w.step(&Input::default()); } }
+        assert!(one.save_differs(&other).is_none(), "seed {s} depth {}, a second on: {:?}", d + 1, one.save_differs(&other));
+        crumbs += one.floor.crumbs.lie.len();
+        n += (s % 2 == 0) as u32;
+    } }
+    println!("{:?} to draw and open one, {:?} to open one that was ready", took[0] / n, took[1] / n);
+    assert!(crumbs > 0);
+}
