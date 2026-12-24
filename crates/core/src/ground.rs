@@ -63,7 +63,7 @@ pub(crate) fn holes(f: &Floor, walk: &mut [bool], thru: &mut [bool]) {
     for t in f.things.iter().filter(|t| open(t)) { let i = f.idx(t.x, t.y); (walk[i], thru[i]) = (true, true); }
 }
 /// What can be picked up, and so is worth finding again.
-fn portable(k: ThingKind) -> bool { matches!(k, ThingKind::Gem | ThingKind::Drop | ThingKind::Charges) }
+fn portable(k: ThingKind) -> bool { matches!(k, ThingKind::Gem | ThingKind::Drop | ThingKind::Charges | ThingKind::Key) }
 
 /// Puts thin ground on a floor that is drawn: small patches out of the way, one after another, each only where everything can
 /// still be walked to with all of it gone.
@@ -225,7 +225,9 @@ impl World {
             if m.flag && m.kind == MobKind::Cutpurse { down.push(Fallen { depth: depth + 1, x: m.x, y: m.y, what: What::Thing(ThingKind::Gem, 0) }); }
             down.push(Fallen { depth: depth + 1, x: m.x, y: m.y, what: What::Mob { kind: m.kind, hp: (m.hp - HURTS).max(1), clad: m.clad, body: Box::new(std::mem::take(&mut m.body)) } });
         }
-        for t in self.floor.things.iter_mut().filter(|t| !t.gone && t.kind != ThingKind::Slab && !is_hung(t.kind)) {
+        // What flies over the hole is not in it.
+        let over: Vec<usize> = self.lost.iter().filter(|l| l.at.2 >= 0.6).filter_map(|l| l.goods()).collect();
+        for t in self.floor.things.iter_mut().filter(|t| !t.gone && t.kind != ThingKind::Slab && !is_hung(t.kind) && !over.contains(&t.id)) {
             if (t.x - x).abs() >= 0.5 || (t.y - y).abs() >= 0.5 { continue; }
             if t.solid { continue; }
             t.gone = true;
@@ -234,7 +236,7 @@ impl World {
         // What stands on it stands on nothing.
         for k in 0..self.floor.things.len() { let t = &self.floor.things[k]; if t.solid && !t.gone && (t.x - x).abs() < 0.5 && (t.y - y).abs() < 0.5 { if is_breakable(t.kind) { self.smash(k); } else { self.floor.things[k].gone = true; self.unblock(x, y); } } }
         let floor = &self.floor;
-        for l in self.lost.extract_if(.., |l| l.at.2 < 0.6 && floor.idx(l.at.0, l.at.1) == at) { down.push(Fallen { depth: depth + 1, x: l.at.0, y: l.at.1, what: What::Piece(Box::new(l)) }); }
+        for l in self.lost.extract_if(.., |l| l.goods().is_none() && l.at.2 < 0.6 && floor.idx(l.at.0, l.at.1) == at) { down.push(Fallen { depth: depth + 1, x: l.at.0, y: l.at.1, what: What::Piece(Box::new(l)) }); }
         self.pools.drain(x.floor() as i32, y.floor() as i32, f32::MAX, |_| true);
         self.fires.retain(|f| (f.x, f.y) != (x.floor() as i32, y.floor() as i32));
         self.fallen.append(&mut down);
@@ -380,7 +382,7 @@ trait Mid { fn into_mid(self) -> (f32, f32); }
 impl Mid for (i32, i32) { fn into_mid(self) -> (f32, f32) { (self.0 as f32 + 0.5, self.1 as f32 + 0.5) } }
 
 // ------------------------------------------------------------ in a save
-const KEPT: [ThingKind; 3] = [ThingKind::Gem, ThingKind::Drop, ThingKind::Charges];
+const KEPT: [ThingKind; 4] = [ThingKind::Gem, ThingKind::Drop, ThingKind::Charges, ThingKind::Key];
 const FALLS: [MobKind; 14] = { use MobKind::*; [Harrier, Bonehand, Rat, Toad, Cutpurse, Sentry, Wisp, Husk, Louse, Stoat, Golem, Clockwork, Slime, Gob] };
 /// `you;x;y`, `mob;x;y;which;hp;clad;body` and `thing;x;y;which;n`, with commas between. Pieces are left out.
 fn text(all: &[Fallen]) -> String {
