@@ -57,7 +57,7 @@ fn quenched(w: &mut World) {
 #[ignore = "a measurement"]
 fn how_many_blows() {
     for k in [MobKind::Bonehand, MobKind::Golem, MobKind::Clockwork, MobKind::Slime, MobKind::Gob] {
-        for a in Weapon::ALL { println!("{k:?} {a:?} {}", blows(k, *a, if a.info().balls > 0 { 3. } else { 1.2 }, |_| {})); }
+        for a in Weapon::MADE { println!("{k:?} {a:?} {}", blows(k, *a, if a.info().balls > 0 { 3. } else { 1.2 }, |_| {})); }
     }
     println!("brittle golem, sword {}", blows(MobKind::Golem, Weapon::Sword, 1.2, quenched));
 }

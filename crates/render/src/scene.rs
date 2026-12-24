@@ -874,7 +874,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
             open(Figure::Pan, t.state.min(3) as f32 / 3.)
         }
         Forge => Pose { dead: !t.on, ..still(Figure::Forge, at, t.face) }, Cauldron => Pose { dead: !t.on, ..open(Figure::Cauldron, !t.on as u8 as f32) },
-        Anvil => still(Figure::Anvil, at, askew), Tub => still(Figure::Tub, at, askew), Cask => still(Figure::Cask, at, t.face), Sac => still(Figure::Sac, at, askew), Sporecap if t.state == 0 => still(Figure::Sporecap, at, askew),
+        Anvil => still(Figure::Anvil, at, askew), Tub => still(gem_core::props::tub(t), at, askew), Cask => still(Figure::Cask, at, t.face), Sac => still(Figure::Sac, at, askew), Sporecap if t.state == 0 => still(Figure::Sporecap, at, askew),
         Jar => still(gem_core::props::jar(t), at, askew), Lodestone => still(Figure::Lodestone, at, askew),
         Ledge => still(Figure::Ledge, at, t.face), Bed => still(Figure::Bed, at, t.face), Scuttle => Pose { dead: t.n == 0, ..still(Figure::Scuttle, at, askew) },
         Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.on as u8 as f32) },

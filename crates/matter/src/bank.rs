@@ -224,6 +224,8 @@ pub enum Meet {
     Eat,
     /// The first, if it is hot, is cold at once, with steam, and brittle for a while.
     Temper,
+    /// The first, hot but no longer glowing, cools slowly in the second and comes out tough.
+    Toughen,
     /// The first melts: into what, its row says.
     Melt,
     /// The first grows where the second is.
@@ -258,6 +260,7 @@ impl Meet {
             Meet::Set(into) => format!("{a} sets hard in {b}, as {}.", name(into)),
             Meet::Eat => format!("{a} eats {b}."),
             Meet::Temper => format!("{a}, hot, goes cold and brittle in {b}."),
+            Meet::Toughen => format!("{a}, hot but dark, goes tough in {b}."),
             Meet::Melt => format!("{a} melts by {b}."),
             Meet::Feed => format!("{a} grows on {b}."),
             Meet::Sicken => format!("{a} gets into {b} and keeps on hurting it."),
@@ -279,7 +282,7 @@ pub fn name(s: Stuff) -> &'static str { if s == Stuff::Ember { "fire" } else { s
 /// A row of `MEETINGS`, as a sentence.
 pub fn fact(i: usize) -> String { let (a, b, how) = MEETINGS[i]; how.says(a, b) }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 37] = {
+pub const MEETINGS: [(Stuff, Stuff, Meet); 39] = {
     use Stuff::*;
     [
         (Water, Ember, Meet::Quench),
@@ -312,6 +315,8 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 37] = {
         (Blood, Water, Meet::Foul),
         (Venom, Water, Meet::Foul),
         (Venom, Blood, Meet::Foul),
+        (Iron, Oil, Meet::Toughen),
+        (Iron, Tallow, Meet::Toughen),
         (Damp, Ember, Meet::Flash),
         (Lightstone, Water, Meet::Temper),
         // Old boards, in the damp.
@@ -353,6 +358,8 @@ pub fn slick(s: Stuff) -> bool { grip(s) < 1. }
 pub fn rides(a: Stuff, b: Stuff) -> bool { matches!(meet(a, b), Some((Meet::Float | Meet::Foul, true))) }
 /// How many cells of floor (a quarter of a tile) it runs in a second where the floor falls away. 0: it lies where it is.
 pub fn runs(s: Stuff) -> f32 { match s { Stuff::Water => 15., Stuff::Oil | Stuff::Bile | Stuff::Venom => 7.5, Stuff::Blood | Stuff::Slag | Stuff::Balm => 5., Stuff::Tallow => 2., Stuff::Sap => 1.5, _ => 0. } }
+/// How fast it takes the heat out of what is put into it, 0 to 1. Fast makes iron hard and slowly makes it tough: see `temper`.
+pub fn quenches(s: Stuff) -> f32 { match s { Stuff::Water => 1., Stuff::Bile => 0.9, Stuff::Blood => 0.7, Stuff::Oil | Stuff::Venom | Stuff::Balm => 0.35, Stuff::Tallow => 0.2, _ => 0. } }
 /// How steeply a heap of it lies, in tiles up for a tile along, before more of it slides off. Nothing: it does not heap.
 pub fn rests(s: Stuff) -> Option<f32> { match s { Stuff::Sand => Some(0.6), Stuff::Gravel => Some(0.75), Stuff::Earth => Some(0.9), _ => None } }
 /// Whether it breaks when what lies over it is struck hard, though nothing has touched it.

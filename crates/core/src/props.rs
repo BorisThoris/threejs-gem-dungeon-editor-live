@@ -40,7 +40,7 @@ impl Prop {
 pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
     if is_trap(t.kind) { return crate::traps::figure(t).map(|f| (f, 0.)); }
     if t.kind == ThingKind::Bars { return Some((crate::cages::made(t), t.face)); }
-    Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (Figure::Tub, askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)),
+    Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (tub(t), askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)),
         ThingKind::Sluice => (Figure::Sluice, t.face), ThingKind::Post => (Figure::Post, askew(t)), ThingKind::Lamppost => (Figure::Lamppost, t.face), ThingKind::Cleat => (Figure::Cleat, t.face), ThingKind::Boards => (Figure::Boards, t.face), ThingKind::Bench => (Figure::Bench, t.face),
         ThingKind::Coffer => (crate::hoard::Case::of(t).figure(), t.face),
         // The bell gives nothing away: see `wonder_struck`.
@@ -70,12 +70,15 @@ pub fn askew(t: &Thing) -> f32 { t.face + ((t.id * 37 % 11) as f32 - 5.) * 0.05 
 pub fn jar(t: &Thing) -> Figure { match holds(t) { Some(Stuff::Balm) => Figure::JarBalm, Some(Stuff::Void) => Figure::JarVoid, _ => Figure::JarVenom } }
 /// How much there is in a thing that has not been touched.
 pub fn full(t: &Thing) -> f32 { if t.kind == ThingKind::Jar { JAR_HOLDS } else { BARREL_HOLDS } }
+/// `Thing::n` of a tub with lamp oil in it. Any other is full of water.
+pub const OILED: i32 = 2;
+pub fn tub(t: &Thing) -> Figure { if t.n == OILED { Figure::OilTub } else { Figure::Tub } }
 /// What a barrel's `n` is for it to hold this.
 pub const fn barrel_of(s: Stuff) -> i32 { 4 + s as i32 }
 /// What is in a barrel: `n` says (1 water, 2 lamp oil, 3 nothing, and `barrel_of` any other), or else a third of them are each. It cannot be seen.
 pub fn holds(t: &Thing) -> Option<Stuff> {
     // These say for themselves what is in them.
-    match t.kind { ThingKind::Tub => return Some(Stuff::Water), ThingKind::Cask => return Some(Stuff::Oil), ThingKind::Sac => return Some(Stuff::Bile), ThingKind::Barrel => {}
+    match t.kind { ThingKind::Tub => return Some(if t.n == OILED { Stuff::Oil } else { Stuff::Water }), ThingKind::Cask => return Some(Stuff::Oil), ThingKind::Sac => return Some(Stuff::Bile), ThingKind::Barrel => {}
         ThingKind::Jar => return Stuff::ALL.get(t.n as usize).copied().filter(|s| s.row().flow.is_some()),
         _ => return None }
     if t.n >= barrel_of(Stuff::ALL[0]) { return Stuff::ALL.get((t.n - barrel_of(Stuff::ALL[0])) as usize).copied().filter(|s| s.row().flow.is_some()); }

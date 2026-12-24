@@ -304,12 +304,12 @@ fn blows(a: Weapon, d: f32) -> u32 {
 }
 #[test]
 #[ignore = "a measurement"]
-fn how_many_blows() { for a in Weapon::ALL { println!("Briar {a:?} {}", blows(*a, if a.info().balls > 0 { 3. } else { 1.2 })); } }
+fn how_many_blows() { for a in Weapon::MADE { println!("Briar {a:?} {}", blows(*a, if a.info().balls > 0 { 3. } else { 1.2 })); } }
 #[test]
 fn plain_fighting_works_too() {
     let n = blows(Weapon::Sword, 1.2);
     assert!((4..=9).contains(&n), "{n}");
-    for a in Weapon::ALL { let n = blows(*a, if a.info().balls > 0 { 3. } else { 1.2 }); assert!(n <= 14, "{a:?} {n}"); }
+    for a in Weapon::MADE { let n = blows(*a, if a.info().balls > 0 { 3. } else { 1.2 }); assert!(n <= 14, "{a:?} {n}"); }
 }
 
 // ------------------------------------------------------------ how far it goes

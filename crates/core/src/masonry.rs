@@ -725,7 +725,7 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y, w.player.face) = (5.5, 8.5, 0.);
         (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
-        w.player.weapons = crate::data::Weapon::ALL.to_vec();
+        w.player.weapons = crate::data::Weapon::MADE.to_vec();
         w.sim.checkpoint.clear();
         w.building.weak.clear();
         w

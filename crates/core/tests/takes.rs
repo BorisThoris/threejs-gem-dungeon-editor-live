@@ -1,0 +1,372 @@
+//! What lies about and is taken up again as a weapon.
+
+use gem_core::craft::Edge;
+use gem_core::snaps::Broke;
+use gem_core::takes::Piece;
+use gem_core::*;
+use gem_matter::{Figure, Stuff, Zone};
+
+const UP: f32 = -std::f32::consts::FRAC_PI_2;
+const DOWN: f32 = -UP;
+const FOUND: usize = Weapon::Found as usize;
+const WHOLE: (f32, f32) = (0., 1.);
+
+fn place(w: &mut World, x: f32, y: f32) { (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y); }
+fn step(w: &mut World, i: Input) { w.step(&Input { aim: Some(i.aim.unwrap_or(UP)), ..i }); w.audit().unwrap(); }
+fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { step(w, Input::default()); } }
+fn take(w: &mut World) { step(w, Input { use_: true, ..Default::default() }); }
+fn lay(w: &mut World) { step(w, Input { drop_key: true, ..Default::default() }); }
+fn says(w: &World) -> &str { w.prompt.as_ref().map_or("", |p| &p.text) }
+fn all(w: &World) -> f32 { w.mobs.iter().map(ether::weight).sum::<f32>() + w.loose().1 + w.player.ether + w.player.gear.worth() }
+fn mine(w: &World) -> &Piece { w.player.gear.piece.as_ref().expect("something taken up") }
+/// Which places of a body are filled, and with what.
+fn grains(b: &ether::Body) -> Vec<Option<Stuff>> { b.skin.iter().map(|s| s.held.then_some(s.stuff)).collect() }
+/// Open floor and nobody on it.
+fn floor() -> World {
+    let mut w = World::lab(5);
+    w.floor.things.clear();
+    w.mobs.clear();
+    w.lost.clear();
+    place(&mut w, 9.5, 7.2);
+    w
+}
+/// With that before the player's feet, at rest.
+fn before(f: Figure, part: (f32, f32)) -> World {
+    let mut w = floor();
+    w.lab_found(f, part, 9.5, 6.5);
+    wait(&mut w, 1.);
+    w
+}
+fn with(f: Figure, part: (f32, f32)) -> World {
+    let mut w = before(f, part);
+    take(&mut w);
+    assert_eq!(w.player.weapon, Weapon::Found, "{f:?}: {}", says(&w));
+    wait(&mut w, 0.6);
+    w
+}
+/// One blow at a guard at arm's length, who stays where he is. What it cost him, and how long until the next.
+fn blow(w: &mut World, clad: bool) -> (i32, f32) {
+    if w.mobs.is_empty() { let (x, y) = (w.player.x, w.player.y - 1.1); w.lab_guard(x, y, clad); w.mobs[0].face = DOWN; }
+    let (x, y) = (w.player.x, w.player.y - 1.1);
+    (w.mobs[0].hp, w.mobs[0].max_hp, w.player.ready_at, w.player.safe_until) = (40, 40, 0., f32::MAX);
+    let mut pace = 0.;
+    for k in 0..120 {
+        let m = &mut w.mobs[0];
+        (m.x, m.y) = (x, y);
+        if m.mode != Mode::Idle || m.t > 2. { m.set(Mode::Idle); }
+        step(w, Input { attack: k == 0, ..Default::default() });
+        if k == 0 { pace = w.player.ready_at - w.time; }
+        // What has come off it must not lie about till the blow is over.
+        if w.events.iter().any(|e| e.kind == Ev::Snaps) { break; }
+    }
+    (40 - w.mobs[0].hp, pace)
+}
+
+#[test]
+fn what_it_is_good_for_comes_from_its_shape() {
+    let mut of = vec![];
+    for (what, f, part) in [("sword", Figure::WSword, WHOLE), ("blade", Figure::WSword, (0.5, 1.)), ("stump", Figure::WSword, (0., 0.5)), ("hilt", Figure::WSword, (0., 0.27)), ("spear", Figure::WSpear, WHOLE), ("shaft", Figure::WSpear, (0., 0.78)), ("axe", Figure::WAxe, WHOLE), ("haft", Figure::WAxe, (0., 0.58)), ("head", Figure::WAxe, (0.6, 1.)), ("Husk", Figure::Husk, WHOLE), ("Ironhand", Figure::Ironhand, WHOLE), ("Bonehand", Figure::Bonehand, WHOLE), ("Clockwork", Figure::Clockwork, WHOLE), ("Warden", Figure::Warden, WHOLE)] {
+        let w = with(f, part);
+        let (i, k) = (*w.player.holds(), w.wields());
+        println!("{what:<10} {:<16} harm {} reach {:.2} swing {:.2}+{:.2} {k:.2?} {} grains", i.name, i.damage, i.reach, i.windup, i.recovery, mine(&w).body.left);
+        of.push((what, i, k));
+    }
+    let get = |n: &str| { let k = of.iter().find(|k| k.0 == n).unwrap(); (k.1, k.2) };
+    let (sword, blade, shaft, axe) = (get("sword"), get("blade"), get("shaft"), get("axe"));
+    let slow = |i: &data::WeaponInfo| i.windup + i.recovery;
+    // Short, quick and sharp.
+    assert_eq!(blade.0.name, "A snapped blade");
+    assert!(blade.0.reach < sword.0.reach - 0.3 && slow(&blade.0) < slow(&sword.0) * 0.75 && blade.1.edge + blade.1.point > 0.9, "{blade:?}");
+    // A shaft is a stick: it reaches, it does not cut, and does the least harm there is.
+    assert!(shaft.0.damage == 1 && shaft.1.blunt > 0.9 && shaft.0.reach > sword.0.reach && slow(&shaft.0) < slow(&axe.0), "{shaft:?}");
+    assert_eq!(get("haft").0.name, "A stick");
+    assert!(slow(&axe.0) > slow(&sword.0) && slow(&get("Warden").0) > slow(&axe.0));
+    // The longest is a spear, and goes end first.
+    assert!(get("spear").0.reach > axe.0.reach + 0.3 && get("spear").0.arc < 40. && get("spear").1.point > 0.9);
+    // Nothing off the floor does more harm than the worst that is made for it.
+    for (n, i, _) in &of { assert!((1..=4).contains(&i.damage) && i.reach < 3.2, "{n}: {i:?}"); }
+}
+
+#[test]
+fn a_sword_off_the_floor_is_as_good_as_ones_own_and_no_better() {
+    let (w, own) = (with(Figure::WSword, WHOLE), *Weapon::Sword.info());
+    let i = *w.player.holds();
+    assert_eq!(i.damage, own.damage);
+    assert!((i.reach - own.reach).abs() < 0.15 && (i.windup + i.recovery) / (own.windup + own.recovery) > 0.85 && (i.windup + i.recovery) / (own.windup + own.recovery) < 1.15, "{i:?}");
+}
+
+#[test]
+fn it_is_taken_up_and_laid_down_as_the_same_body() {
+    for (f, part) in [(Figure::WSword, (0.5, 1.)), (Figure::WSpear, (0., 0.78)), (Figure::Husk, WHOLE), (Figure::WAxe, WHOLE)] {
+        let mut w = before(f, part);
+        let (worth, body) = (all(&w), grains(&w.lost[0].body));
+        assert!(says(&w).starts_with("Take up "), "{f:?}: {:?}", w.prompt);
+        take(&mut w);
+        assert!(w.lost.is_empty() && w.player.weapon == Weapon::Found && w.player.weapons.contains(&Weapon::Found));
+        assert_eq!(grains(&mine(&w).body), body);
+        assert!((all(&w) - worth).abs() < 0.05, "{worth} {}", all(&w));
+        lay(&mut w);
+        assert!(w.player.gear.piece.is_none() && !w.player.weapons.contains(&Weapon::Found) && w.player.weapon != Weapon::Found);
+        wait(&mut w, 1.);
+        assert_eq!((w.lost.len(), grains(&w.lost[0].body)), (1, body));
+        assert!((all(&w) - worth).abs() < 0.05, "{worth} {}", all(&w));
+        // And up again.
+        let at = w.lost[0].at;
+        place(&mut w, at.0, at.1 + 0.7);
+        step(&mut w, Input::default());
+        take(&mut w);
+        assert_eq!(w.player.weapon, Weapon::Found);
+    }
+}
+
+/// Mostly cloth, it is no weapon, and does not stand before one that is.
+#[test]
+fn a_rag_does_not_hide_the_weapon_behind_it() {
+    let mut w = before(Figure::WAxe, WHOLE);
+    w.lab_found(Figure::Husk, (0., 0.42), 9.5, 6.8);
+    wait(&mut w, 1.);
+    assert_eq!(w.lost.len(), 2);
+    let rag = w.lost.iter().find(|l| l.figure == Figure::Husk).unwrap();
+    assert!(rag.body.left as usize >= tuning::takes::LEAST && !w.would_do(rag), "{} grains", rag.body.left);
+    assert_eq!(says(&w), "Take up an axe");
+}
+
+#[test]
+fn whoever_has_one_leaves_it_where_the_next_was() {
+    let mut w = with(Figure::WSpear, (0., 0.78));
+    let shaft = grains(&mine(&w).body);
+    w.lab_found(Figure::WAxe, WHOLE, 9.5, 6.5);
+    wait(&mut w, 1.);
+    assert_eq!(says(&w), "Take up an axe, and leave a bare shaft");
+    let at = (w.lost[0].at.0, w.lost[0].at.1);
+    take(&mut w);
+    assert_eq!(mine(&w).is.name, "An axe");
+    assert_eq!(w.player.weapons.iter().filter(|a| **a == Weapon::Found).count(), 1);
+    assert_eq!((w.lost.len(), grains(&w.lost[0].body)), (1, shaft));
+    assert!((w.lost[0].at.0 - at.0).hypot(w.lost[0].at.1 - at.1) < 0.3);
+}
+
+#[test]
+fn what_use_does_to_it_stays_on_it_and_off_the_one_at_the_belt() {
+    let mut w = with(Figure::WSword, WHOLE);
+    let g = &w.player.gear;
+    let own = (g.dull[0], g.blades[0], g.bound.edges[0]);
+    for _ in 0..4 { blow(&mut w, true); }
+    let g = &w.player.gear;
+    assert!(g.dull[FOUND] > 0., "iron on iron");
+    assert_eq!((g.dull[0], g.blades[0], g.bound.edges[0]), own);
+    // It has its notches on the floor and up again, and so it has what was bound to it.
+    w.player.gear.bound.edges[FOUND] = Some(Edge { stuff: Stuff::Stone, ..w.player.gear.bound.edges[FOUND].unwrap_or(Edge { stuff: Stuff::Stone, left: 40 }) });
+    let had = (w.player.gear.dull[FOUND], w.player.gear.bound.edges[FOUND]);
+    w.mobs.clear();
+    lay(&mut w);
+    assert_eq!((w.player.gear.dull[FOUND], w.player.gear.bound.edges[FOUND]), (0., None));
+    wait(&mut w, 1.);
+    let at = w.lost[0].at;
+    place(&mut w, at.0, at.1 + 0.7);
+    step(&mut w, Input::default());
+    take(&mut w);
+    assert_eq!((w.player.gear.dull[FOUND], w.player.gear.bound.edges[FOUND]), had);
+}
+
+#[test]
+fn it_strikes_as_far_and_as_often_as_it_is_long_and_heavy() {
+    let (mut blade, mut stick, mut axe) = (with(Figure::WSword, (0.5, 1.)), with(Figure::WAxe, (0., 0.58)), with(Figure::WAxe, WHOLE));
+    let (b, s, a) = (blow(&mut blade, false), blow(&mut stick, false), blow(&mut axe, false));
+    println!("on bone, harm and seconds: a snapped blade {b:?}, a stick {s:?}, an axe {a:?}");
+    assert!(b.0 > 0 && s.0 > 0 && a.0 > b.0, "{b:?} {s:?} {a:?}");
+    assert!(b.1 < a.1 * 0.7 && s.1 < a.1 * 0.7);
+    // Out of its reach nothing comes of it, where a sword still gets there.
+    for (f, part, hits) in [(Figure::WSword, (0.5, 1.), false), (Figure::WSpear, WHOLE, true)] {
+        let mut w = with(f, part);
+        let (x, y) = (w.player.x, w.player.y);
+        w.lab_guard(x, y - 2.3, false);
+        w.player.safe_until = f32::MAX;
+        for k in 0..60 { let m = &mut w.mobs[0]; (m.x, m.y) = (x, y - 2.3); m.set(Mode::Idle); step(&mut w, Input { attack: k == 0, ..Default::default() }); }
+        assert_eq!(w.mobs[0].hp < w.mobs[0].max_hp, hits, "{f:?}");
+    }
+}
+
+/// How well something works stone is its weight and what of it is no edge; whoever breaks walls asks this.
+#[test]
+fn iron_with_weight_and_no_edge_is_a_hammer_and_a_sword_is_none() {
+    let sword = with(Figure::WSword, WHOLE).wields();
+    let own = floor().wields();
+    let stick = with(Figure::WAxe, (0., 0.58)).wields();
+    let mut maul = with(Figure::Husk, WHOLE);
+    maul.player.gear.bound.edges[FOUND] = Some(Edge { stuff: Stuff::Stone, left: 40 });
+    let maul = maul.wields();
+    println!("heft: own sword {:.2}, sword {:.2}, stick {:.2}, cleaver with stone bound on {:.2}", own.heft(), sword.heft(), stick.heft(), maul.heft());
+    assert!(maul.heft() > sword.heft().max(own.heft()).max(stick.heft()) * 4., "{maul:?} {sword:?}");
+}
+
+#[test]
+fn a_stick_does_little_to_plate() {
+    let hurt = |f, part| { let mut w = with(f, part); let mut n = 0; for _ in 0..3 { n += blow(&mut w, true).0; } (n, w.mobs[0].armour()) };
+    let (stick, axe) = (hurt(Figure::WAxe, (0., 0.58)), hurt(Figure::WAxe, WHOLE));
+    println!("three blows on plate, harm and plate left: stick {stick:?}, axe {axe:?}");
+    assert!(stick.0 <= axe.0 && stick.1 > axe.1, "{stick:?} {axe:?}");
+}
+
+#[test]
+fn a_blade_of_ones_own_that_snaps_can_be_taken_up() {
+    let mut w = floor();
+    let (x, y) = (w.player.x, w.player.y);
+    w.lab_worn_out();
+    let mut n = 0;
+    while w.player.gear.blades[0].broke == Broke::No {
+        n += 1;
+        assert!(n < 12);
+        blow(&mut w, true);
+    }
+    w.mobs.clear();
+    let k = w.lost.iter().position(|l| l.wear.is_some()).expect("the end of it lies there");
+    w.lost = vec![w.lost[k].clone()];
+    wait(&mut w, 1.);
+    let (at, dull) = (w.lost[0].at, w.lost[0].wear.as_ref().unwrap().dull);
+    place(&mut w, at.0, at.1 + 0.7);
+    step(&mut w, Input::default());
+    // It waits for as long as one looks down at it.
+    for _ in 0..480 { step(&mut w, Input { pitch: -1.05, ..Default::default() }); }
+    assert_eq!(says(&w), "Take up a snapped blade", "{x} {y} {at:?}");
+    take(&mut w);
+    assert_eq!(w.player.gear.dull[FOUND], dull);
+    assert!(dull > 0.5, "it is as blunt as it was: {dull}");
+    assert_eq!(w.player.gear.blades[0].broke, Broke::Snapped);
+}
+
+#[test]
+fn a_dead_guards_weapon_waits_while_one_looks_down_at_it() {
+    for looks in [true, false] {
+        let mut w = floor();
+        w.lab_guard(9.5, 6.1, false);
+        w.player.safe_until = f32::MAX;
+        let mut n = 0;
+        while !w.lost.iter().any(|l| w.would_do(l)) { n += 1; assert!(n < 3600, "nothing fell from his hand"); w.mobs[0].hp = 1; step(&mut w, Input { attack: n % 60 == 1, ..Default::default() }); }
+        // It lands, and one goes up to it.
+        for _ in 0..50 { step(&mut w, Input::default()); }
+        let at = w.lost.iter().find(|l| w.would_do(l)).expect("what he held").at;
+        place(&mut w, at.0, at.1 + 1.);
+        for _ in 0..360 { step(&mut w, Input { pitch: if looks { -0.9 } else { 0. }, ..Default::default() }); }
+        assert_eq!(says(&w).starts_with("Take up"), looks, "{:?} {}", w.prompt, w.lost.len());
+        if looks { take(&mut w); assert!(w.player.found().is_some()); }
+    }
+}
+
+#[test]
+fn it_stands_behind_whatever_else_there_is_to_do() {
+    let mut w = floor();
+    // A shield, and a sword nearer than that.
+    w.lab_guard(9.5, 6., false);
+    let id = w.mobs[0].id;
+    w.lab_shield(Some(id));
+    w.mobs[0].strip(&[Zone::ArmL]);
+    wait(&mut w, 1.);
+    w.mobs.clear();
+    w.lost.retain(|l| l.figure == Figure::Shield);
+    let at = w.lost[0].at;
+    place(&mut w, at.0, at.1 + 0.9);
+    w.lab_found(Figure::WSword, WHOLE, at.0, at.1 + 0.4);
+    wait(&mut w, 1.);
+    assert_eq!(says(&w), "Take up the shield");
+    // Unless it is what one looks down at.
+    let l = w.lost.iter().find(|l| l.figure == Figure::WSword).unwrap();
+    let d = (l.at.0 - w.player.x).hypot(l.at.1 - w.player.y);
+    let pitch = -(1.35f32).atan2(d);
+    for _ in 0..3 { step(&mut w, Input { pitch, ..Default::default() }); }
+    assert_eq!(says(&w), "Take up a sword");
+}
+
+#[test]
+fn it_snaps_once_more_and_a_stick_burns_away() {
+    let mut w = with(Figure::WSword, WHOLE);
+    w.lab_worn_out();
+    let had = mine(&w).body.left;
+    let mut n = 0;
+    while !w.lost.iter().any(|l| l.wear.is_some()) { blow(&mut w, true); n += 1; assert!(n < 12); }
+    assert!(w.player.gear.piece.as_ref().is_none_or(|p| p.body.left < had && p.is.reach < 1.7), "{:?}", w.player.gear.piece.as_ref().map(|p| p.is));
+    // Wood under fire.
+    for (part, head) in [((0., 0.58), false), (WHOLE, true)] {
+        let mut w = with(Figure::WAxe, part);
+        for _ in 0..80 * 60 { if w.player.gear.piece.as_ref().is_none_or(|p| !p.edged() && head) { break; } w.player.blade_lit_until = w.time + 5.; step(&mut w, Input::default()); }
+        assert!(w.player.weapon != Weapon::Found || !mine(&w).edged(), "{part:?} is still whole");
+        assert_eq!(w.lost.iter().any(|l| l.body.skin.iter().filter(|s| s.held && s.stuff == Stuff::Iron).count() > 60), head);
+        assert!(w.player.weapons.contains(&w.player.weapon));
+    }
+}
+
+#[test]
+fn a_save_brings_it_back() {
+    let mut w = World::new(11, Delver::ALL[0]);
+    let mut other = with(Figure::WSword, (0.5, 1.));
+    for _ in 0..2 { blow(&mut other, true); }
+    w.player.gear = other.player.gear.clone();
+    (w.player.weapons, w.player.weapon) = (other.player.weapons.clone(), Weapon::Found);
+    w.player.gems = 99;
+    let stairs = w.floor.things.iter().find(|t| t.kind == map::ThingKind::Stairs).map(|t| (t.x, t.y)).unwrap();
+    w.mobs.clear();
+    place(&mut w, stairs.0, stairs.1 + 0.4);
+    for _ in 0..5 { let a = (stairs.1 - w.player.y).atan2(stairs.0 - w.player.x); w.step(&Input { aim: Some(a), use_: w.prompt.as_ref().is_some_and(|p| p.text.starts_with("Pay")), ..Default::default() }); }
+    assert_eq!(w.depth, 2);
+    let text = w.checkpoint().to_string();
+    let back = World::resume(&text).unwrap();
+    back.audit().unwrap();
+    assert_eq!(back.player.weapon, Weapon::Found);
+    assert_eq!(grains(&mine(&back).body), grains(&mine(&w).body));
+    assert_eq!((back.player.gear.dull[FOUND], mine(&back).is.name), (w.player.gear.dull[FOUND], "A snapped blade"));
+    assert!((back.player.gear.worth() - w.player.gear.worth()).abs() < 0.05);
+    assert_eq!(back.checkpoint(), text);
+    // From before there was any of this, and with nonsense in it.
+    let old: String = text.split(' ').filter(|p| !p.starts_with("piece=")).collect::<Vec<_>>().join(" ");
+    let old = World::resume(&old).unwrap();
+    old.audit().unwrap();
+    assert!(old.player.gear.piece.is_none() && old.player.weapon != Weapon::Found);
+    // Nor is there one because the list of weapons says so.
+    let named: String = text.split(' ').filter(|p| !p.starts_with("piece=")).map(|p| if p.starts_with("weapons=") { "weapons=0,3,5" } else if p.starts_with("weapon=") { "weapon=5" } else { p }).collect::<Vec<_>>().join(" ");
+    let mut named = World::resume(&named).unwrap();
+    named.audit().unwrap();
+    assert_eq!((named.player.weapon, &named.player.weapons[..]), (Weapon::Sword, &[Weapon::Sword, Weapon::Pistol][..]));
+    assert_ne!(named.equip(Weapon::Found), "", "there is nothing to bring to hand");
+    assert_eq!(named.player.weapon, Weapon::Sword);
+    for (from, to) in [("piece=WSword", "piece=Rat"), ("piece=WSword", "piece=Shield"), ("piece=WSword:", "piece=WSword:NaN"), ("piece=", "piece=zz")] {
+        assert!(text.contains(from));
+        if let Some(w) = World::resume(&text.replace(from, to)) { w.audit().unwrap(); }
+    }
+}
+
+#[test]
+fn two_who_do_the_same_with_it_are_at_the_same_place() {
+    let run = || { let mut w = with(Figure::Ironhand, WHOLE); blow(&mut w, false); lay(&mut w); wait(&mut w, 1.); tape::sums(&w) };
+    assert_eq!(run(), run());
+}
+
+#[test]
+fn a_rag_a_shield_and_what_still_has_an_arm_to_it_are_no_weapons() {
+    let mut w = floor();
+    w.lab_guard(9.5, 6., false);
+    w.mobs[0].strip(&[Zone::ArmL, Zone::LegL]);
+    wait(&mut w, 0.7);
+    w.mobs.clear();
+    for l in w.lost.clone() {
+        place(&mut w, l.at.0, l.at.1 + 0.5);
+        for _ in 0..2 { step(&mut w, Input { pitch: -1., ..Default::default() }); }
+        assert!(!says(&w).starts_with("Take up"), "{:?}: {}", l.figure, says(&w));
+    }
+}
+
+/// What a bath made of its iron goes with a weapon to the floor and back, and is not left to the next.
+#[test]
+fn its_temper_goes_with_it() {
+    let mut w = World::lab(8);
+    w.mobs.clear();
+    let take = |w: &mut World| { for _ in 0..60 { w.step(&Input::default()); } w.step(&Input { use_: true, ..Default::default() }); };
+    w.lab_found(Figure::WSword, (0., 1.), w.player.x, w.player.y - 0.6);
+    take(&mut w);
+    assert!(w.player.weapon == Weapon::Found && !w.player.gear.temper(Weapon::Found).any());
+    let hard = gem_matter::temper::quenched(gem_matter::Stuff::Iron, 150, gem_matter::Stuff::Water).unwrap();
+    w.player.gear.irons.temper[Weapon::Found as usize] = hard;
+    w.lab_found(Figure::WAxe, (0., 1.), w.player.x, w.player.y - 0.6);
+    take(&mut w);
+    assert!(!w.player.gear.temper(Weapon::Found).any(), "the axe is as it was forged");
+    assert!(w.lost.iter().any(|l| l.figure == Figure::WSword && l.wear.as_ref().is_some_and(|k| k.temper == hard)), "and the sword is not");
+}

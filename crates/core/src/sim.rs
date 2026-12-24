@@ -566,7 +566,7 @@ impl World {
         // Speed is what the walls allowed.
         (p.vx, p.vy) = ((p.x - p.px) / DT, (p.y - p.py) / DT);
         p.act = match p.act {
-            Act::Attack if p.act_t < p.weapon.info().windup + 0.2 => Act::Attack,
+            Act::Attack if p.act_t < p.holds().windup + 0.2 => Act::Attack,
             Act::Shove if p.act_t < 0.32 => Act::Shove,
             Act::Hurt if p.act_t < 0.28 => Act::Hurt,
             was => {
@@ -661,7 +661,7 @@ impl World {
                 if let Some(w) = edge { self.equip(w); self.say("No powder left."); }
                 return;
             }
-            let reach = if shove { SHOVE_REACH } else { self.player.weapon.info().reach };
+            let reach = if shove { SHOVE_REACH } else { self.player.holds().reach };
             if input.aim.is_none() {
                 // No pointer: turn to the nearest thing worth hitting.
                 let near = self.mobs.iter().filter(|m| m.fightable()).map(|m| ((m.x - x).hypot(m.y - y), (m.y - y).atan2(m.x - x))).filter(|m| m.0 < reach + 1.4 && angle_gap(m.1, self.player.face) < 2.2)
@@ -673,11 +673,11 @@ impl World {
             p.act_t = 0.;
             self.sim.struck = false;
             if shove { p.act = Act::Shove; p.shove_at = time + SHOVE_WINDUP + SHOVE_RECOVERY * sore; }
-            else { p.act = Act::Attack; p.ready_at = time + p.gear.bound.takes(p.weapon, slow); }
+            else { p.act = Act::Attack; p.ready_at = time + p.gear.bound.takes(p.weapon, p.holds(), slow); }
             if !shove { p.gear.loads_until = if p.weapon.info().balls > 0 { p.ready_at } else { 0. }; }
         }
         let p = &self.player;
-        let due = match p.act { Act::Attack => p.act_t >= p.weapon.info().windup, Act::Shove => p.act_t >= SHOVE_WINDUP, _ => false };
+        let due = match p.act { Act::Attack => p.act_t >= p.holds().windup, Act::Shove => p.act_t >= SHOVE_WINDUP, _ => false };
         if due && !self.sim.struck { self.sim.struck = true; self.strike(self.player.act == Act::Shove); }
 
         if free && (input.next || input.prev) && self.player.weapons.len() > 1 {
@@ -688,7 +688,7 @@ impl World {
         }
         if input.slot > 0 { let e = self.use_item(input.slot as usize - 1); if !e.is_empty() { self.say(e); self.emit(Ev::Deny, x, y, 0.); } }
         if input.mark && self.player.room >= 0 { let r = &mut self.floor.rooms[self.player.room as usize]; r.marked = !r.marked; }
-        if input.drop_key && self.player.keys == 0 && !self.lay_shield() { self.lay_down(); }
+        if input.drop_key && self.player.keys == 0 && !(self.player.weapon == Weapon::Found && self.lays_found(None)) && !self.lay_shield() { self.lay_down(); }
         if input.drop_key && self.player.keys > 0 {
             self.player.keys -= 1;
             let (dx, dy) = self.free_near(x, y);
@@ -704,14 +704,14 @@ impl World {
     fn strike(&mut self, shove: bool) {
         let p = &self.player;
         if !shove && p.weapon.info().balls > 0 { return self.shoot(); }
-        let (x, y, face, w) = (p.x, p.y, p.face, p.weapon.info());
+        let (x, y, face, w) = (p.x, p.y, p.face, *p.holds());
         let (reach, arc, damage) = if shove { (SHOVE_REACH, SHOVE_ARC, self.fist().unwrap_or(0)) } else { (w.reach, w.arc, w.damage + self.cuts()) };
         let (reach, damage) = if shove { (reach, damage) } else { self.with_what_is_left(reach, damage) };
-        self.emit(if shove { Ev::Shove } else { Ev::Swing }, x, y, self.player.weapon as usize as f32);
+        self.emit(if shove { Ev::Shove } else { Ev::Swing }, x, y, self.player.gear.like(self.player.weapon) as usize as f32);
         self.noise(x, y, noise::SWING, true);
         // Right to left and down, never twice the same.
         self.sim.swing_tilt = -0.5 + self.rng().between(-0.4, 0.4);
-        let thrust = self.player.weapon == Weapon::Spear;
+        let thrust = self.player.thrusts();
         let fist = shove && damage > 0;
         // Whether it lands as something hard does, or only pushes.
         let hard = !shove || fist;
@@ -870,7 +870,7 @@ impl World {
         if t.gone { return; }
         t.gone = true;
         let (x, y, room) = (t.x, t.y, t.room);
-        let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, ThingKind::Tub => gem_matter::Figure::Tub, ThingKind::Cask => gem_matter::Figure::Cask, ThingKind::Sac => gem_matter::Figure::Sac, ThingKind::Sporecap => gem_matter::Figure::Sporecap,
+        let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, ThingKind::Tub => crate::props::tub(t), ThingKind::Cask => gem_matter::Figure::Cask, ThingKind::Sac => gem_matter::Figure::Sac, ThingKind::Sporecap => gem_matter::Figure::Sporecap,
             ThingKind::Jar => crate::props::jar(t), ThingKind::Lodestone => gem_matter::Figure::Lodestone, ThingKind::Lamp => gem_matter::Figure::Lamp,
             _ => crate::props::stance(t).map_or(gem_matter::Figure::Urn, |s| s.0) };
         let lit = t.kind == ThingKind::Lamppost && std::mem::take(&mut t.on);
@@ -966,6 +966,8 @@ impl World {
     /// Something has been gathered, though not enough: that is worth a look.
     fn little_kept(&self) -> Option<String> { (self.player.weapon.info().balls == 0).then(|| self.player.craft.store.all().next())?.map(|_| BARE_BENCH.into()) }
     /// The coals the player looks at go out.
+    /// The live coals the player looks at: a lit brazier's, or a forge's.
+    pub(crate) fn hot_bench(&self) -> Option<usize> { let Target::Thing(i) = self.target()?.0 else { return None }; let t = &self.floor.things[i]; (t.on && matches!(t.kind, ThingKind::Brazier | ThingKind::Forge)).then_some(i) }
     pub(crate) fn snuff(&mut self) {
         let Some((Target::Thing(i), _)) = self.target() else { return };
         (self.floor.things[i].on, self.floor.things[i].state) = (false, 0);
@@ -1021,8 +1023,11 @@ impl World {
                 offer(d + off * 1.4, Target::Door(i), if bomb { "Jam the grate open with a bomb" } else { "The grate is down" }.into(), c.0, c.1, bomb);
             }
         }
+        // A weapon on the floor stands behind all that, unless it is what one looks down at.
+        let piece = self.offers_piece();
+        if let Some((d, true, id, p)) = &piece { offer(*d, Target::Piece(*id), p.text.clone(), p.x, p.y, true); }
         // Whatever a wound can be bound with comes after everything else there is to do here.
-        best.map(|b| (b.1, b.2)).or_else(|| self.treatment().map(|(t, p)| (Target::Wound(t), p)))
+        best.map(|b| (b.1, b.2)).or_else(|| self.treatment().map(|(t, p)| (Target::Wound(t), p))).or_else(|| piece.map(|(_, _, id, p)| (Target::Piece(id), p)))
     }
 
     fn describe(&self, t: &Thing) -> Option<(String, bool)> {
@@ -1041,6 +1046,7 @@ impl World {
             Brazier if t.on => match self.forge() { Some((what, n)) => (format!("Mend {what} at the brazier ({n} ether)"), true), None if self.sears_here() => (crate::wounds::SEAR_IN_COALS.into(), true), None => (self.offers_edge(true).or_else(|| self.offers_coals()).unwrap_or_else(|| if is_kept_fire(t) { "Snuff the brazier" } else { "Trim the fire" }.into()), true) },
             Forge if t.on => match self.offers_mould() { Some((text, true)) => (text, true), short => self.offers_edge(false).or_else(|| self.offers_coals()).or_else(|| (!is_kept_fire(t)).then(|| "Trim the fire".into())).map(|e| (e, true)).or(short).or_else(|| Some((self.little_kept()?, true)))? },
             Cauldron if t.on && !is_kept_fire(t) => ("Trim the fire".into(), true),
+            Tub if self.dips_hot(t).is_some() => (format!("Dip the blade in the {}", self.dips_hot(t)?.row().name), true),
             Anvil => (self.offers_edge(false).or_else(|| self.little_kept())?, true),
             Bench => self.slab_says()?,
             Brazier => ("Light the brazier".into(), true),
@@ -1155,7 +1161,7 @@ impl World {
 
     fn use_target(&mut self, what: Target) {
         use ThingKind::*;
-        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Wound(t) => return self.treat(t), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
+        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Wound(t) => return self.treat(t), Target::Piece(id) => return self.take_up(id), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
         let t = self.floor.things[i].clone();
         let (x, y) = (t.x, t.y);
         match t.kind {
@@ -1188,6 +1194,7 @@ impl World {
             Brazier if t.on && self.forge().is_some() => { let (_, n) = self.forge().expect("just asked"); self.mend_at(n); }
             Brazier if t.on && self.sears_here() => { self.treat(crate::wounds::Treatment::Sear); self.sees_to_fire(); }
             Brazier if t.on && self.offers_edge(true).is_some() => self.bind_edge(),
+            Tub => { self.bathes_in(i); }
             Bench => self.slab_takes(),
             Brazier if t.on && self.offers_coals().is_some() => self.hold_in_coals(),
             Forge if self.moulds().is_some_and(|m| m.3) => self.mould(),
@@ -1370,7 +1377,7 @@ impl World {
         if self.player.weapon == w { return String::new(); }
         self.player.weapon = w;
         self.player.ready_at = self.time + 0.35;
-        self.emit(Ev::Draw, self.player.x, self.player.y, w as usize as f32);
+        self.emit(Ev::Draw, self.player.x, self.player.y, self.player.gear.like(w) as usize as f32);
         String::new()
     }
     /// Name three unknown kinds at once. All right and they are known; any wrong and none settle, and you are not told which.
@@ -1764,7 +1771,8 @@ const BARE_BENCH: &str = "See what an edge could be made of here";
 pub(crate) enum Target { Thing(usize), Door(usize), /// By id, in `lost`.
     Suit(u32),
     Wound(crate::wounds::Treatment), /// One of those above, by id.
-    Folk(u32) }
+    Folk(u32), /// By id, in `lost`.
+    Piece(u32) }
 #[derive(Clone, Copy)]
 enum Service { Name(Item), Lift(Item), Mend(&'static str),
     Powder(crate::passage::Powder) }

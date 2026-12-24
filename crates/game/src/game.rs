@@ -355,6 +355,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::ContinueCycle => Between::ContinueCycle,
         Action::Work(Work::Mend { .. }) => Between::Mend,
         Action::Work(Work::Bind(s)) => Between::Bind(*s),
+        Action::Work(Work::Glow) => Between::Glow,
         Action::Work(Work::Snuff) => Between::Snuff,
         Action::Work(Work::Mould(s)) => Between::Mould(*s),
         Action::Work(Work::Heat) => Between::Heat,

@@ -496,6 +496,8 @@ pub mod made {
     pub const RUN: f32 = 14.;
     pub const TRAIL: f32 = 5.;
     pub const BLOOD: f32 = 16.;
+    /// How far from a forge a tub of oil stands, in tiles.
+    pub const OIL_OFF: f32 = 2.9;
     pub const VENOM: f32 = 11.;
     /// And how far from any door whoever lies in it must be, in tiles times tiles.
     pub const VENOM_OFF: i32 = 11;
@@ -579,6 +581,16 @@ pub mod crown {
 }
 
 /// Finding things out.
+pub mod temper {
+    /// Seconds from cold until it glows from end to end, in live coals.
+    pub const HEATS: f32 = 2.5;
+    /// The share of its heat it loses in a second in the air, over a step a second: it glows for about eight, and is good for a bath for ten more.
+    pub const COOLS: f32 = 0.08;
+    /// How far from the coals one can stand and still hold it in them.
+    pub const HOLDS_WITHIN: f32 = 1.7;
+    /// What it boils away or sizzles off of the bath, in full cells, for the fastest of them.
+    pub const BATH_TAKES: f32 = 0.5;
+}
 pub mod answers {
     /// Seconds before the same try rings again.
     pub const AGAIN: f32 = 0.35;
@@ -1198,6 +1210,45 @@ pub mod snaps {
     pub const CHAR_MENDS: f32 = 0.25;
     /// Seconds a charge is felt in what it ran through.
     pub const LIVE: f32 = 2.5;
+}
+
+/// Weapons taken up off the floor: see `crate::takes`. Lengths are in tiles.
+pub mod takes {
+    /// Grains there have to be of it for a hand to hold.
+    pub const LEAST: usize = 40;
+    /// The share of its length that is an end of it; from which share of iron it is nothing but a blade; and below which place
+    /// along it iron is a knob and not a head.
+    pub const END: f32 = 0.15;
+    pub const BARE: f32 = 0.95;
+    pub const KNOB: f32 = 0.25;
+    /// How far up a haft and a hilt the fist is, of the way to the iron; and how much of a bare blade it takes.
+    pub const HAFT_AT: f32 = 0.35;
+    pub const HILT_AT: f32 = 0.5;
+    pub const PALM: f32 = 0.1;
+    /// How far the arm reaches, and how far behind the fist a swing turns.
+    pub const ARM: f32 = 1.04;
+    pub const WRIST: f32 = 0.35;
+    /// How hard a whole sword of the floor's is to swing: grains of iron, a tile off, twice as much for twice the grains and
+    /// four times for twice as far. Nothing is quicker than the share of that; and how much of it is felt, as a power.
+    pub const SWORD_SWINGS: f32 = 118.;
+    pub const LIGHTEST: f32 = 0.12;
+    pub const PACE: f32 = 0.5;
+    /// The harm a sword's weight does, and how much of it is lost to whoever is not cut.
+    pub const HARM: f32 = 1.6;
+    pub const BLUNTER: f32 = 0.3;
+    /// Shares of a blow from which it is a hammer's, and from which a thing is thrust; the weight of a head that is a maul's.
+    pub const HAMMERS: f32 = 0.5;
+    pub const POINTED: f32 = 0.5;
+    pub const HEAVY: f32 = 1.;
+    /// From what length it is a pole, and up to what length it is short.
+    pub const POLE: f32 = 1.2;
+    pub const SHORT: f32 = 0.6;
+    /// How far before the feet a thing is laid, and from how high it is let go.
+    pub const LAYS: f32 = 0.6;
+    pub const LAYS_FROM: f32 = 0.4;
+    /// How far down one looks to look at the floor, and how near the middle of the view a thing is that is looked at. Radians.
+    pub const LOOKS_DOWN: f32 = -0.2;
+    pub const LOOKS_AT: f32 = 0.45;
 }
 
 /// What the ground is like: see `crate::nature`. Lengths are in cells of the mission's grid, a room to each.

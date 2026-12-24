@@ -24,6 +24,7 @@ impl World {
         if p.gaps != 0 { let _ = write!(o, " gaps={}", p.gaps); }
         let _ = write!(o, " {}", self.player.gear.to_text());
         let _ = write!(o, " {} {}", self.player.gear.bound.to_text(), self.player.craft.to_text());
+        if self.player.gear.irons.temper.iter().any(|t| t.any()) { let _ = write!(o, " {}", self.player.gear.irons.to_text()); }
         let _ = write!(o, " paid={}", self.sim.commission.is_some_and(|c| c.paid) as u8);
         let _ = write!(o, " {}", self.fate.to_text());
         let _ = write!(o, " owed={}", self.player.owed);
@@ -36,6 +37,7 @@ impl World {
         o += &self.odds.to_text();
         let _ = write!(o, " {}", self.player.wounds.to_text());
         let _ = write!(o, " shield={} blades={}", crate::shields::to_text(self.player.gear.shield.as_ref()), self.player.gear.blades_text());
+        o += &self.player.gear.piece_text();
         let _ = write!(o, " {}", self.player.limbs.to_text());
         if self.landing.on { o += " landing=1"; }
         self.sim.checkpoint = o;
@@ -103,6 +105,7 @@ impl World {
         if !p.weapons.contains(&p.weapon) { return None; }
         p.gear = crate::gear::Gear::from_text(get(s, "dull"), get(s, "plates"), get(s, "cracked"));
         p.gear.bound = crate::craft::Bound::from_text(get(s, "edges"), get(s, "coats"));
+        p.gear.irons = crate::temper::Irons::from_text(get(s, "temper"));
         p.craft = crate::craft::Craft::from_text(get(s, "store"), get(s, "power"));
         p.wounds = crate::wounds::Wounds::from_text(get(s, "wounds"));
         p.limbs = crate::limbs::Limbs::from_text(get(s, "limbs"));
@@ -117,6 +120,7 @@ impl World {
         p.relics = ids(s, "relics", Relic::from_index);
         p.gear.shield = get(s, "shield").and_then(crate::shields::from_text);
         p.gear.blades_from(get(s, "blades").unwrap_or(""));
+        p.weapons_with(get(s, "piece"))?;
         let charge = ids(s, "charge", |n| [Charge::Blessed, Charge::Plain, Charge::Cursed].into_iter().find(|c| *c as usize == n));
         if charge.len() == w.lore.charge.len() { w.lore.charge = charge; }
         w.deeds = ids(s, "deeds", Deed::from_index);
