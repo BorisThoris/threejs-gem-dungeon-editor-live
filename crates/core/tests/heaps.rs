@@ -48,3 +48,70 @@ fn a_heap_falls_over_the_edge_of_a_floor_and_does_not_climb_it() {
         balanced(&w, Stuff::Sand);
     }
 }
+
+/// Earth that gets wet at its foot runs out wide, and sand holds together.
+#[test]
+fn water_makes_earth_slump_and_not_sand() {
+    let wide = |s: Stuff, wet: bool| {
+        let mut w = bare();
+        for _ in 0..2 { w.lab_pour(s, 9.5, 6.5); wait(&mut w, 1.); }
+        wait(&mut w, 8.);
+        for k in 0..12 { if wet { let a = k as f32 * 0.52; w.lab_pour(Stuff::Water, 9.5 + a.cos() * 1.3, 6.5 + a.sin() * 1.3); } wait(&mut w, 0.5); }
+        wait(&mut w, 4.);
+        balanced(&w, s);
+        shape(&w, s).1
+    };
+    let (dry, wet) = (wide(Stuff::Earth, false), wide(Stuff::Earth, true));
+    println!("earth {dry:.2} high dry and {wet:.2} wet");
+    assert!(wet < dry * 0.85, "{dry} {wet}");
+    let (dry, wet) = (wide(Stuff::Sand, false), wide(Stuff::Sand, true));
+    assert!(wet > dry * 0.95, "{dry} {wet}");
+}
+
+#[test]
+fn a_heap_on_a_fire_puts_it_out_without_steam_and_stays() {
+    for s in HEAPS {
+        let mut w = bare();
+        w.lab_light(9.5, 6.5);
+        wait(&mut w, 0.5);
+        assert_eq!(w.fires.len(), 1);
+        w.lab_pour(s, 9.5, 6.5);
+        wait(&mut w, 1.);
+        assert!(w.fires.iter().all(|f| f.fuel <= 0.), "{s:?}: {:?}", w.fires);
+        balanced(&w, s);
+        assert!(w.pools.all_of(s) > 5.9);
+    }
+}
+
+/// Whoever walks over one gets over it, and out of it again.
+#[test]
+fn nobody_is_held_by_a_heap() {
+    let mut w = bare();
+    for _ in 0..5 { w.lab_pour(Stuff::Earth, 9.5, 6.5); wait(&mut w, 1.); }
+    (w.player.x, w.player.y) = (9.5, 9.);
+    for _ in 0..150 { w.player.lives = 9; w.step(&Input { my: -1., aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() }); }
+    assert!(w.player.y < 4.5, "at {}", w.player.y);
+}
+
+/// Nothing says so anywhere: the fire makes the hole, the barrel runs out of it, and what runs out lies on the fire.
+#[test]
+fn a_barrel_of_sand_that_burns_puts_the_fire_out() {
+    let mut w = bare();
+    let i = w.floor.things.iter().position(|t| t.kind == map::ThingKind::Barrel).expect("a barrel in the lab");
+    w.floor.things[i].n = props::barrel_of(Stuff::Sand);
+    let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
+    let mut out = 0.;
+    for _ in 0..40 { if w.pools.all_of(Stuff::Sand) < 1. { w.lab_light(x, y); } wait(&mut w, 0.5); out = w.pools.all_of(Stuff::Sand); }
+    println!("{out} of sand, {} fires", w.fires.len());
+    assert!(out > 20. && w.pools.on(x as i32, y as i32, |s| s == Stuff::Sand) > 3. && w.fires.iter().all(|f| f.fuel <= 0.));
+    balanced(&w, Stuff::Sand);
+}
+
+#[test]
+fn the_yard_has_its_heaps_and_they_lie_still() {
+    let mut w = World::above(3, Delver::ALL[0]);
+    for (s, _, _, much) in land::HEAPS { assert!((w.pools.all_of(s) - much).abs() < 0.1, "{s:?} {}", w.pools.all_of(s)); }
+    wait(&mut w, 15.);
+    for (s, _, _, much) in land::HEAPS { println!("{s:?} {:?}", shape(&w, s)); assert!((w.pools.all_of(s) - much).abs() < 0.2, "{s:?} {}", w.pools.all_of(s)); }
+    assert_eq!(w.pools.awake(), 0);
+}

@@ -1886,4 +1886,6 @@ pub mod heaps {
     pub const HIGH: f32 = 1.;
     /// The least that slides, in full cells: less than that stays, or a heap would never come to rest.
     pub const LEAST: f32 = 0.004;
+    /// How far water creeps into a heap from its foot, in cells.
+    pub const CREEPS: usize = 4;
 }

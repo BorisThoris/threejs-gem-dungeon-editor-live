@@ -337,6 +337,8 @@ pub fn brittle(s: Stuff) -> bool { use crate::breaks::Breaks::*; matches!(s.brea
 /// How much of the weight of a blow a grain of it takes up, 0 to 1: what is soft gives, and what is hard hands it on. An edge
 /// goes through it as through flesh.
 pub fn soaks(s: Stuff) -> f32 { match s { Stuff::Cloth => 1., Stuff::Flesh | Stuff::Fungus | Stuff::Creeper => 0.6, _ => 0. } }
+/// How steeply it rests when it is wet through, of how it does dry: earth runs, sand holds together, and gravel lets water by.
+pub fn slumps(s: Stuff) -> f32 { match s { Stuff::Earth => 0.35, Stuff::Sand => 1.4, _ => 1. } }
 /// Whether it sets light to what it touches.
 pub fn sears(s: Stuff) -> bool { matches!(s, Stuff::Slag | Stuff::Ember) }
 
@@ -361,7 +363,7 @@ mod tests {
 
     #[test]
     fn what_heaps_lies_and_does_not_run() {
-        for s in Stuff::ALL { let Some(k) = rests(s) else { continue }; assert!(k > 0. && runs(s) == 0. && s.row().flow.is_some_and(|f| f.stands == 1. && f.lasts == f32::INFINITY), "{s:?}"); }
+        for s in Stuff::ALL { let Some(k) = rests(s) else { assert_eq!(slumps(s), 1.); continue }; assert!(k > 0. && slumps(s) > 0. && runs(s) == 0. && s.row().flow.is_some_and(|f| f.stands == 1. && f.lasts == f32::INFINITY), "{s:?}"); }
     }
 
     #[test]

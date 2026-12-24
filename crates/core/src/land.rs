@@ -11,6 +11,7 @@ use crate::map::*;
 use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::building::WALL_STANDS;
+use gem_matter::Stuff;
 use std::f32::consts::FRAC_PI_2;
 
 /// The ceiling where there is none.
@@ -48,6 +49,10 @@ pub const YARD: (i32, i32, i32, i32) = (48, 44, 16, 13);
 pub const YARD_H: f32 = 3.;
 /// And how high the old tower stands: nobody gets higher.
 pub const TOWER_H: f32 = 8.5;
+/// What lies in heaps in the yard: the smith's sand, gravel for the paths, and what came down with the wall. How much is in full cells.
+pub const HEAPS: [(Stuff, f32, f32, f32); 3] = [(Stuff::Sand, 62.8, 45.2, 14.), (Stuff::Gravel, 48.7, 49.6, 11.), (Stuff::Earth, 51.6, 55.6, 16.)];
+/// A barrel of it stands beside the fire next to the anvil.
+const SAND_BY: (f32, f32) = (60.5, 45.5);
 /// Where somebody stands who begins here, looking at the way down.
 pub const START: (f32, f32) = (56., 53.5);
 /// In front of each way down, by `Thing::n` of its stair.
@@ -203,6 +208,7 @@ impl Floor {
         f.strew();
         f.plant_land(seed);
         f.light_roads();
+        f.add_thing(ThingKind::Barrel, SAND_BY.0, SAND_BY.1, Spot::Yard as usize).n = crate::props::barrel_of(Stuff::Sand);
         f.start = START;
         (f.exit, f.exit_room) = (WAYS[0], Spot::Gate as usize);
         f.measure();

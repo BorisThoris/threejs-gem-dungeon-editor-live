@@ -447,10 +447,10 @@ fn lying(at: vec2f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
             }
             if (more.a > 0.0) {
                 // It heaps: grain by grain, and none of the floor to be seen through it.
-                let r = floor((q + 0.8 * vec2f(noise(q * 0.9), noise(q * 0.9 + 9.0))) / round(more.a * 3.1875));
+                let r = hash(floor(q / round(more.a * 3.1875)) + 5.0);
                 o.over = 1.0;
-                o.color = ink * ao * (0.6 + 0.55 * hash(r + 5.0)) * (0.85 + 0.3 * noise(q * 0.11));
-                o.n = normalize(vec3f(hash(r) - 0.5, hash(r + 41.0) - 0.5, 1.4) + vec3f(lean, 0.0));
+                o.color = ink * ao * (0.6 + 0.6 * r);
+                o.n = normalize(vec3f(lean + fract(r * vec2f(7.0, 31.0)) - 0.5, 1.4));
             }
             // It stands a little proud of the stone: a lip that catches the light, and a dark line under it.
             else if (inside < 0.05) { o.color *= 0.62; } else if (inside < 0.11) { o.color = o.color * 1.5 + vec3f(0.012); }
