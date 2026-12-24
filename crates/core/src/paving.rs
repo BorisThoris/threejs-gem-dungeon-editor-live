@@ -420,7 +420,7 @@ fn seen(b: &Bed, u: i32, v: i32) -> Grain {
         // A moulding on both edges, and a joint where the next wedge begins.
         Cut::Along(k) => {
             let (k, p) = (k as usize, [u, v]);
-            if p[k] == b.from[k] { return Grain { high: (b.up - JOINT - MOULD[0]) as i8, tone: 0, of: None }; }
+            if p[k] == b.from[k] { return Grain { high: (b.up - JOINT - MOULD[0]).max(1) as i8, tone: 0, of: None }; }
             let edge = (p[1 - k] - b.from[1 - k]).min(b.to[1 - k] - 1 - p[1 - k]) as usize;
             return Grain { high: (b.up - MOULD.get(edge).unwrap_or(&0)) as i8, tone: rock(die(7, QUARRY)) as i8, of };
         }
