@@ -36,7 +36,7 @@ fn one_walks_over_it_and_under_it() {
 #[test]
 fn off_its_side_one_falls_and_past_it_one_looks() {
     let mut w = hall();
-    out_on(&mut w, 11.5);
+    out_on(&mut w, 9.5);
     walk(&mut w, FRAC_PI_2, 0.6);
     wait(&mut w, 1.5);
     assert_eq!(w.player.z, -SUNK, "off the side into the hollow");
