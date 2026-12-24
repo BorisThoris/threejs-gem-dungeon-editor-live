@@ -194,8 +194,9 @@ impl Game {
         let ends = self.over && !self.saved.is_empty();
         if !(self.due || ends || self.writes.is_some() || self.since >= crate::keep::EVERY) { return; }
         let Some(w) = self.world.as_ref().filter(|_| !self.lab) else { return self.save() };
-        // Where there is none to go back to any more, there is nothing to write, and that is done at once.
-        if (self.due || ends) && w.checkpoint_now().is_empty() { return self.save(); }
+        // Where there is none to go back to any more, there is nothing to write, and that is done at once. So is the first line of a
+        // run: until it is there, whoever stops has nothing at all.
+        if self.saved.is_empty() || (self.due || ends) && w.checkpoint_now().is_empty() { return self.save(); }
         if let Some(l) = &mut self.writes {
             if let Some(line) = l.goes_on() { self.writes = None; self.written(line); }
             return;
