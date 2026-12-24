@@ -45,6 +45,8 @@ impl Snow {
         if shown(to) != shown(was) { self.rev = self.rev.wrapping_add(1); }
         self.cells[c] = to;
     }
+    /// Whether there is any, or the water of any, anywhere.
+    pub fn lies(&self) -> bool { self.all > 0 || self.wet > 0 }
     /// How far out of the wind a cell is: 1 for a middling one, more in a hollow.
     pub(crate) fn shelter(&self, c: usize) -> f32 { self.lee.get(c).map_or(1., |l| *l as f32 / 100.).max(0.3) }
     /// A foot comes down there.
