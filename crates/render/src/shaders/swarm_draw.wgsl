@@ -43,7 +43,7 @@ fn fire(h: f32) -> vec3f {
     let at = vec2f((q.x / q.w * 0.5 + 0.5) * g.size.x, (0.5 - q.y / q.w * 0.5) * g.size.y);
     // Specks stay specks up close: sparks 2 virtual pixels at most, flame 3, smoke 4. Crumbs are bits of a thing: some big, some small.
     let cap = select(select(select(3.0, 2.0, kind == 1u), 7.0, kind == 2u), select(4.0, 4.0 + 2.0 * heat, kind == 3u), smoke);
-    let side = clamp(round(GRAIN * size * g.size.y * 0.5 / g.up.w / q.w), 1.0, cap);
+    let side = clamp(round(GRAIN * size * g.size.y * 0.5 / g.up.w / q.w), speck_wide(), cap * finer());
     let corner = floor(at - side * 0.5 + 0.5) + vec2f(f32(i & 1u), f32(i >> 1u)) * side;
     o.clip = vec4f(corner.x / g.size.x * 2.0 - 1.0, 1.0 - corner.y / g.size.y * 2.0, depth_of(q.w), 1.0);
     o.color = vec4f(rgb, own); o.at = vec2f(q.w, show);
@@ -52,7 +52,7 @@ fn fire(h: f32) -> vec3f {
 @fragment fn lit(m: Mid) -> @location(0) vec4f {
     let px = vec2i(m.clip.xy);
     let p = g.eye.xyz + ray(m.clip.xy) * m.at.x;
-    if (m.at.y * gets_here(p) <= bayer(px)) { discard; }
+    if (m.at.y * gets_here(p) <= bayer_big(px)) { discard; }
     let light = light_at(px).rgb * g.out_.y + g.amb.rgb * 0.6 + vec3f(1.0, 0.7, 0.4) * beam(normalize(p - g.eye.xyz)) * g.hand_color[0].a * 0.8 / (1.0 + m.at.x * 0.25);
     return vec4f(to_linear(m.color.rgb) * mix(light, vec3f(2.2), m.color.a) / g.out_.y, 1.0);
 }

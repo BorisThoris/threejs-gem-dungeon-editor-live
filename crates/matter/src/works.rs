@@ -116,11 +116,11 @@ pub fn sporecap(m: &mut Model, act: Act, t: f32) {
 
 /// Fired clay with a window of horn in it, stopped with wax: what it holds is no secret.
 pub fn jar(m: &mut Model, f: Figure) {
-    let (ramp, stuff) = match f { Figure::JarVenom => (VIOLET, Stuff::Venom), Figure::JarBalm => (RED, Stuff::Balm), _ => (BLACK, Stuff::Void) };
+    let (ramp, stuff) = match f { Figure::JarVenom => (VIOLET, Stuff::Venom), Figure::JarBalm => (RED, Stuff::Balm), Figure::JarQuicksilver => (IRON, Stuff::Quicksilver), _ => (BLACK, Stuff::Void) };
     let clay = mt(STONE, 0.7).pat(|p| if (p.2 * 9.).fract() < 0.2 { -0.8 } else { 0. });
     m.put(clay, ball(0.20, 0.20, 0.19), v(0., 0., 0.20)).join(0.04, clay.up(0.3), Shape::Cone(0.13, 0.10, 0.06), v(0., 0., 0.40)).join(0., clay.up(0.8), Shape::Ring(0.11, 0.022), v(0., 0., 0.45));
     m.put(mt(GOLD, -0.6), Shape::Cyl(0.095, 0.03, 0.01), v(0., 0., 0.47));
-    let seen = mt(ramp, 1.).spec(3.).glow(if stuff == Stuff::Void { 0. } else { 0.3 }).of(stuff);
+    let seen = mt(ramp, 1.).spec(3.).glow(if matches!(stuff, Stuff::Void | Stuff::Quicksilver) { 0. } else { 0.3 }).of(stuff);
     for i in 0..3 { let a = i as f32 * TAU / 3. + FRAC_PI_2; m.put(seen, ball(0.075, 0.075, 0.10), polar(a, 0.145, 0.20)); }
 }
 /// What it has drawn to itself over the years is still on it.

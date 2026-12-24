@@ -2,16 +2,20 @@
 // ground, with `above.wgsl` for the land.
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return full(i); }
 /// The light on a pixel. Where light is coarser than the scene: that of the first of the places round it that is on the same
-/// surface and faces the same way, so that nothing shines through an edge.
-fn light_on(px: vec2i, far: f32, n: vec3f) -> vec4f {
+/// surface and faces the same way, so that nothing shines through an edge. Where the scene is finer than the art, first of all where the
+/// middle of its texel is, so that a texel has one light all over, as if it had been asked for itself.
+fn light_on(px: vec2i, far: f32, n: vec3f, p: vec3f) -> vec4f {
     let k = i32(g.fine.w);
-    let own = px / k; let off = px - own * k;
-    if (off.x + off.y == 0) { return textureLoad(t2, own, 0); }
-    for (var i = 0; i < 4; i++) {
-        let to = vec2i(i & 1, i >> 1u) * off;
-        if (i > 0 && to.x + to.y == 0) { continue; }
-        let s = textureLoad(t1, (own + to) * k, 0);
-        if (abs(far_of(s) - far) < 0.03 + far * 0.03 && dot(normal_of(s), n) > 0.85) { return textureLoad(t2, own + to, 0); }
+    if (k == 1) { return textureLoad(t2, px, 0); }
+    let own = px / k; let off = min(px - own * k, vec2i(1));
+    let q = place((vec3f(texel_of(p, n)) + 0.5) / PPU);
+    let mid = vec2i(floor(((q.xy / q.w * vec2f(0.5, -0.5) + 0.5) * g.size.xy - 0.5) / f32(k) + 0.5));
+    let most = vec2i(textureDimensions(t2)) - 1;
+    for (var i = select(0, -1, g.clouds.w > 1.0); i < 4; i++) {
+        let to = select(own + vec2i(i & 1, i >> 1u) * off, mid, i < 0);
+        if (any(to < vec2i(0)) || any(to > most)) { continue; }
+        let s = textureLoad(t1, min(to * k, vec2i(g.size.xy) - 1), 0);
+        if (abs(far_of(s) - far) < 0.03 + far * 0.03 && dot(normal_of(s), n) > 0.85) { return textureLoad(t2, to, 0); }
     }
     return textureLoad(t2, own, 0);
 }
@@ -112,9 +116,9 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
         p = g.eye.xyz + ahead * far;
         away = distance(p, g.eye.xyz);
         // The dither belongs to the texels. Where those are smaller than pixels it would only crawl, so it stops.
-        dots = mix(bayer3(texel_of(p, n)), 0.5, smoothstep(7.0, 10.0, away));
+        dots = mix(bayer3(texel_of(p, n)), 0.5, smoothstep(7.0, 10.0, away / finer()));
         let to_eye = normalize(g.eye.xyz - p);
-        lamps = light_on(px, far, n);
+        lamps = light_on(px, far, n, p);
         let lens = g.wet.x > 0.5;
         // The inspector's lens: its own colours, flat but for the way they face, and the rest of the world almost out.
         if (lens && glow_of(color.a) > 0.97) { return vec4f(color.rgb * (0.6 + 0.4 * max(dot(n, to_eye), 0.0)) / g.out_.y, 1.0); }

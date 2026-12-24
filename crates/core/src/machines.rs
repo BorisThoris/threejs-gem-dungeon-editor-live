@@ -13,14 +13,14 @@
 //! it is. Of a tile of chain: `state` is `DEAD` when it is broken.
 
 use crate::building::SIDES;
-use crate::crumbs::{Crumbs, Off};
+use crate::crumbs::Off;
 use crate::ether::Body;
 use crate::map::*;
 use crate::shards::{weight, whole};
 use crate::state::*;
-use crate::traps::DEAD;
+use crate::traps::{DEAD, trodden_by};
 use crate::tuning::{DT, machines::*, noise, traps::{DART_ARMS, HEAVY, QUIVER, ROW}};
-use gem_matter::{Figure, Stuff, V, Zone, machines::{BOLT_H, LINKS}, plan, slow};
+use gem_matter::{Figure, Stuff, V, Zone, machines::{BOLT_H, LINKS}, plan};
 use std::f32::consts::FRAC_PI_2;
 
 /// What a bow is doing. `traps::DEAD` is 3.
@@ -103,7 +103,7 @@ impl World {
             self.machine_for(i);
         }
         // What came off the walls lies beside a chain, and not over it.
-        if self.floor.things.iter().any(|t| t.kind == ThingKind::Line) { let all = slow::now(Crumbs::lay(&self.floor, &mut off)); self.crumbs_lie(all); }
+        if self.floor.things.iter().any(|t| t.kind == ThingKind::Line) { self.crumbs_part(&mut off); }
     }
     /// The nearest place in the same room where a plate has a wall to be shot at from. There is bare floor all round it, so whoever sees it
     /// can still go past.
@@ -209,7 +209,7 @@ impl World {
         let (x, y, up) = (t.x, t.y, t.state == 0);
         let (tx, ty) = (x.floor() as i32, y.floor() as i32);
         // Counting every grain is dear, so what lies there is looked at now and then.
-        let lies = (self.sim.beat.wrapping_add(i as u32 * 5)).is_multiple_of(LOOKS) && self.lying(tx, ty, PRESS_ONE, true) >= PRESSES;
+        let lies = (self.sim.beat.wrapping_add(i as u32 * 5)).is_multiple_of(LOOKS) && trodden_by(|from| self.lying(tx, ty, from, true));
         if !trod && !lies {
             let t = &mut self.floor.things[i];
             if up { t.on = false; } else { t.t += DT; if t.t > RISES { (t.state, t.t, t.on) = (0, 0., false); } }

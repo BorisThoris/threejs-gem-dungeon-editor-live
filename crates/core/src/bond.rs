@@ -389,9 +389,13 @@ pub struct Meet { pub side: u8, pub to: Option<(i32, i32, u16)>, pub from: [i32;
 impl Meet { pub fn area(&self) -> i32 { let k = axis(self.side as usize).0; (0..3).filter(|i| *i != k).map(|i| self.upto[i] - self.from[i]).product() } }
 
 /// The stones of a floor for whoever asks about many tiles at once: each is laid out once.
-pub struct Yard<'a> { pub f: &'a Floor, laid: HashMap<(i32, i32), Vec<Stone>> }
+pub struct Yard<'a> { pub f: &'a Floor, pub laid: Laid }
+/// The stones that reach into each tile somebody has asked about.
+pub type Laid = HashMap<(i32, i32), Vec<Stone>>;
 impl<'a> Yard<'a> {
     pub fn new(f: &'a Floor) -> Yard<'a> { Yard { f, laid: Default::default() } }
+    /// The same with what somebody has laid out before, of the same floor with the same plots.
+    pub fn with(f: &'a Floor, laid: Laid) -> Yard<'a> { Yard { f, laid } }
     /// The same with every wall of the floor laid at once, each row from end to end: for whoever asks about most of them.
     pub fn whole(f: &'a Floor) -> Yard<'a> { slow::now(Yard::lay(f)) }
     /// The same, for whoever has to stop part-way.
