@@ -99,6 +99,8 @@ impl Piece {
     /// Whether it goes end first.
     pub fn thrusts(&self) -> bool { self.like == Weapon::Spear }
     pub fn force(&self) -> Force { self.force }
+    /// What all of it weighs, in grains of stone, and what it strikes with.
+    pub(crate) fn weighs(&self) -> (f32, Stuff) { (self.body.skin.iter().filter(|s| s.held).map(|s| s.stuff.weighs()).sum(), self.stuff) }
     /// Whether there is wood in it to burn through.
     pub(crate) fn hafted(&self) -> bool { self.haft }
     /// Whether there is iron on it to be notched, quenched or bound to.
