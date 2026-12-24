@@ -267,7 +267,7 @@ impl World {
         let Some((i, far)) = self.shield_near(m.x, m.y) else { return false };
         let to = (self.lost[i].at.0, self.lost[i].at.1);
         if far < PICKS_UP { m.face = (to.1 - m.y).atan2(to.0 - m.x); m.wits.wants = None; m.set(Mode::Kneel); return true; }
-        if !crate::mobs::open_line(&self.floor, (m.x, m.y), to, 0.3, &self.sim.walk) { return false; }
+        if !crate::mobs::open_line(&self.floor, m.feet_at(), to, 0.3, &self.sim.walk) { return false; }
         self.go(m, to, speed, 0.3);
         true
     }
