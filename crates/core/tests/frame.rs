@@ -262,3 +262,52 @@ fn a_bomb_by_a_pillar_never_cries_wolf() {
     println!("{said} warned and fell, {quiet} said nothing, for nothing: {} {:?}", wolf.len(), wolf.iter().take(8).collect::<Vec<_>>());
     assert!(said > 0 && wolf.is_empty());
 }
+
+/// Whatever has been built is at rest: a roof that is asked says the same a minute later, and a wall that is laid out in blocks bears
+/// not a hair more than it was laid to.
+#[test]
+fn what_nobody_touches_does_not_move_at_all() {
+    let (mut roofs, mut walls, mut most) = (0, 0, 0f32);
+    for s in 0..40u32 { for d in 1..=3 {
+        let mut w = World::lab_on(Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Options::default()));
+        w.mobs.clear();
+        let holders: Vec<usize> = w.floor.things.iter().filter(|t| holds_roof(t.kind)).map(|t| t.id).collect();
+        for i in holders { w.lab_frame(i); }
+        // Every seventh wall that may be opened, with nothing taken out of it.
+        let may: Vec<usize> = (0..w.floor.tiles.len()).filter(|i| w.floor.walls.may.get(*i).is_some_and(|m| m.is_some())).step_by(7).collect();
+        for i in &may { w.lab_blocks_out(*i as i32 % w.floor.w, *i as i32 / w.floor.w, 0., 0.); }
+        let shares = |w: &World| w.building.frames.iter().flat_map(|f| f.bays.iter().map(|b| b.share())).collect::<Vec<_>>();
+        // A sound that shakes nothing wakes all of them.
+        for i in 0..w.floor.tiles.len() { if w.floor.tiles[i].open() { w.shaken(i, 0.); } }
+        let had = shares(&w);
+        wait(&mut w, 2.);
+        most = had.iter().zip(shares(&w)).fold(most, |m, (a, b)| m.max((a - b).abs()));
+        assert!(w.building.falls.is_empty() && w.building.fallen.is_empty() && w.building.held.is_empty(), "seed {s} floor {d}");
+        assert!(w.floor.walls.quiet() && w.floor.walls.of.iter().all(|b| b.leans() == 0), "seed {s} floor {d}: a wall leans");
+        (roofs, walls) = (roofs + w.building.frames.len(), walls + may.len());
+    } }
+    println!("{roofs} roofs, {walls} walls; the bay that changed most, by {most} of what it bears");
+    assert!(roofs > 150 && walls > 1000 && most < 0.01, "{roofs} {walls} {most}");
+}
+
+/// What lies on a roof is borne by what the roof stands on, the nearest most of all, and there can be too much of it.
+#[test]
+fn what_lies_on_a_roof_goes_down_by_what_holds_it() {
+    let (mut w, v) = hall();
+    w.lab_frame(v[0]);
+    let bears = |w: &World| v.map(|i| w.roof_on(i));
+    let laid = |w: &mut World, tiles: f32| for y in 4..7 { for x in 5..8 { w.roof_laden((y * w.floor.w + x) as usize, gem_core::sum::units(tiles * 13824.)); } };
+    let was = bears(&w);
+    laid(&mut w, 0.25);
+    wait(&mut w, 3.);
+    let with = bears(&w);
+    println!("{was:?}, then {with:?}");
+    assert!(w.building.fallen.is_empty() && (0..4).all(|k| with[k] > was[k]) && (1..4).all(|k| with[k] - was[k] < (with[0] - was[0]) / 2.), "{was:?} {with:?}");
+    // And off it again.
+    laid(&mut w, 0.);
+    wait(&mut w, 3.);
+    assert!(bears(&w).iter().zip(was).all(|(a, b)| (a - b).abs() < 0.01), "{:?}", bears(&w));
+    laid(&mut w, 4.);
+    wait(&mut w, 8.);
+    assert!(!w.building.fallen.is_empty(), "four tiles of rock are too much for it");
+}
