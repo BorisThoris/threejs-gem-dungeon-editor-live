@@ -293,7 +293,7 @@ follows from the clock, and only warmth, the length of the days and how wet the 
 and stays green on ground that is warm from below. Snow (`snow.rs`) lies by the cell, sixteen to a tile, each with its depth, the water in it and how
 packed it is: feet press it, warmth melts it from the thin places on, frost sets what is wet to a slick glaze, and a bomb or a fall throws
 it up. Leaves (`litter.rs`) lie in the same cells: the wind carries them while they are dry, they rot, they burn, and a foot in them is
-heard. Snow is kept in a save; leaves follow from the days there have been. Below ground there is none of it.
+heard. A save keeps only how much snow there was, so it is laid afresh, without the feet that went through it; leaves follow from the days there have been. Below ground there is none of it.
 
 **Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one
 must be added to `Lesson::all()`, which is what the layout test reads. Urgent ones go first and lapse after 4 seconds; the rest wait up to

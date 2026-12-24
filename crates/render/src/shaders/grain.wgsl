@@ -187,7 +187,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         p += vec3f(b * (sways * up * up + 0.004 * sin(g.eye.w * (4.0 + 3.0 * own) + own * 40.0) * min(up, 1.0)), 0.0);
         rgb *= 1.0 - 0.2 * g.soak.x;
         if (n.z > 0.3 && own < g.fall.w * 1.2) { rgb = vec3f(0.92, 0.94, 0.965); }
-    }
+    } else if (n.z > 0.6 && !core && hash(vec2f(f32(j), 7.0)) < -1.6 * sways) { rgb = vec3f(0.92, 0.94, 0.965); p.z += 0.02; }
     if ((flags & 8u) != 0u) { rgb *= 0.2; }
     if (p.z > bitcast<f32>(h2.z)) { return o; }
     if (core) { n = normalize(n + 1.2 * normalize(g.eye.xyz - p)); }
