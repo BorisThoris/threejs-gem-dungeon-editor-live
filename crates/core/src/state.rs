@@ -393,6 +393,8 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// Hot iron has gone into a bath and come out something else. n: `Temper::word`. cells: the bath.
+    Tempered,
     /// A bubble of what lies low comes up through it and bursts. n: how thick it lies there, 0 to 1.
     Bubble,
     /// A crack hums like what it wants. n: that, as a `Stuff`.

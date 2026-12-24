@@ -296,7 +296,7 @@ impl World {
                 self.building.weak.push(crate::building::Weak { x: cx as i32, y: cy as i32, room, ground, left: crate::tuning::building::WALL_STANDS });
                 self.building.rev += 1;
                 // Walls only ever go, in a run. To whoever draws it this is another floor.
-                self.floor.seed = self.floor.seed.wrapping_add(0x1_0000);
+                self.floor.made_anew();
                 self.sim.dirty = true;
             }
         }

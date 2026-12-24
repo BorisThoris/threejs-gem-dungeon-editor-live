@@ -167,7 +167,7 @@ impl Ui {
         let (x, y) = l.arms;
         let well = r(x, y + 5., 40., 28.);
         pen.nine(Nine::Well, well, WHITE);
-        pen.sprite_in(self.art.weapon(p.weapon), well.inset(2.), if recovering(w, false) > 0. { [150, 140, 150, 255] } else { WHITE });
+        pen.sprite_in(self.art.weapon(p.gear.like(p.weapon)), well.inset(2.), if recovering(w, false) > 0. { [150, 140, 150, 255] } else { WHITE });
         let live = p.weapon.info().balls > 0;
         // How much edge is left on it, once some is gone.
         let dull = p.gear.dull[p.weapon as usize];
@@ -196,10 +196,10 @@ impl Ui {
             if ether { pen.icon(Icon::Drop, x + 47., y + 8.); } else { pen.icon(Icon::Shot, x + 46., y + 9.); }
             pen.title(r(x + 57., y + 5., 40., 14.), Al::Left, &shots.to_string(), if live { c } else { DIM });
         }
-        for (i, &a) in p.weapons.iter().take(5).enumerate() {
-            let (ax, ay) = (x + 45. + i as f32 * 11., y + 22.);
+        for (i, &a) in p.weapons.iter().take(6).enumerate() {
+            let (ax, ay) = (x + 45. + i as f32 * if p.weapons.len() > 5 { 9. } else { 11. }, y + 22.);
             let held = a == p.weapon;
-            pen.icon_tint([Icon::MiniSword, Icon::MiniSpear, Icon::MiniAxe, Icon::MiniPistol, Icon::MiniBlunder][a as usize], ax, ay, if held { WHITE } else { [182, 172, 188, 255] });
+            pen.icon_tint([Icon::MiniSword, Icon::MiniSpear, Icon::MiniAxe, Icon::MiniPistol, Icon::MiniBlunder][p.gear.like(a) as usize], ax, ay, if held { WHITE } else { [182, 172, 188, 255] });
             if held { pen.rect(r(ax, ay + 9., 8., 1.), GOLD); }
         }
 

@@ -707,7 +707,7 @@ impl World {
         let (v, spin) = (V(push.0 * rng.between(1.5, 2.8) + rng.between(-0.8, 0.8), push.1 * rng.between(1.5, 2.8) + rng.between(-0.8, 0.8), rng.between(1.8, 3.2)), V(rng.between(-6., 6.), rng.between(-6., 6.), rng.between(-4., 4.)));
         // The dead drop theirs: nobody struck it from them.
         if b.left > 0 { self.events.push(Event { kind: Ev::Disarm, x: mid.0, y: mid.1, h: mid.2, n: 1., cells: n as u64, mob: None }); }
-        self.lost.push(crate::lost::Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner, suit: None, shard: None });
+        self.lost.push(crate::lost::Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner, suit: None, shard: None, wear: None });
     }
 
     /// Whatever a creature still holds drops where it stands.
@@ -876,6 +876,7 @@ impl World {
         self.gear_step();
         self.craft_step();
         self.blaze_step();
+        self.irons_step();
         self.powers_step();
         self.wounds_step();
         self.limbs_step();
@@ -1485,6 +1486,7 @@ impl World {
         self.smoke.audit(&self.floor)?;
         self.player.gear.audit()?;
         self.audit_shields()?;
+        self.audit_piece()?;
         self.player.wounds.audit()?;
         self.player.limbs.audit()?;
         if let Some(c) = self.pools.cells.iter().find(|c| { let p = self.pools.spot(c.at); self.floor.tile(p.0, p.1) == Tile::Water && c.stuff.row().warmth.melts.is_none() }) { return Err(format!("{c:?} lies in standing water")); }

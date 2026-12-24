@@ -786,6 +786,14 @@ fn use_asks_only_when_there_is_something_to_choose() {
     assert!(matches!(mend, Work::Mend { takes, .. } if takes > 0));
     w.work_bench(mend).unwrap();
     assert!(w.player.gear.dull[0] == 0. && w.player.ether < 90. && can(&w, mend).is_none());
+    // A bare blade can be held in them, so there are two things to do: Use asks, and does not put them out.
+    let b = w.bench_asks().expect("hold it in, or put them out");
+    assert!(can(&w, Work::Glow) == Some(Ok(())) && b.jobs.last().is_some_and(|j| j.work == Work::Snuff && j.can.is_ok()));
+    w.lab_edge(Stuff::Bone);
+    step(&mut w, Input::default());
+    assert!(w.bench_asks().is_none() && can(&w, Work::Glow).unwrap().is_err() && w.prompt.as_ref().unwrap().text.starts_with("Snuff"), "with an edge on Use does it");
+    w.player.gear.bound.edges[0] = None;
+    step(&mut w, Input::default());
     w.work_bench(Work::Snuff).unwrap();
     assert!(!w.floor.things[c].on && w.bench().is_none());
 }

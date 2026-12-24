@@ -87,7 +87,9 @@ fn staying_in_one_does_not_fill_it() {
         let (mut w, _) = room(what);
         let had = w.pools.cells.len();
         for _ in 0..60 { w.player.lives = 9; wait(&mut w, 1.); }
-        assert!(w.pools.cells.len() <= had + had / 2 + 40 && w.pools.cells.len() < 400, "{what:?}: {had} cells, then {}", w.pools.cells.len());
+        // The earth that came through torn walls all over the floor is not of any room's making.
+        let (all, earth) = (w.pools.cells.len(), w.pools.cells.iter().filter(|c| c.stuff == Stuff::Earth).count());
+        assert!(all <= had + had / 2 + 40 && all - earth < 400, "{what:?}: {had} cells, then {all}, {earth} of them earth");
         assert!(w.fires.is_empty(), "{what:?} set itself alight");
     }
 }

@@ -9,6 +9,7 @@ use crate::lens;
 use gem_core::World;
 use gem_core::inspect::Lens;
 use gem_core::litter::Fallen;
+use gem_core::places::Which;
 use gem_core::snow::Flakes;
 use gem_core::traces::Trace;
 use gem_core::tuning::wet::CELLS;
@@ -45,7 +46,7 @@ pub struct Pools {
     /// Seconds until the snow is looked at again, what it was then, and whether every cell has to be gone through for it.
     thaw: f32, flakes: u32, snows: bool, /// What has to be sent.
     new: Vec<Patch>,
-    rev: u32, floor: (u32, u32), wait: f32, lens: Option<Lens>,
+    rev: u32, floor: Option<Which>, wait: f32, lens: Option<Lens>,
     /// Cells a charge is in, where they are, and for how long it has been.
     struck: Vec<u32>, pub sparks: Vec<(f32, f32)>, pub since: f32,
     /// Pools that light the room: where, their colour, and how much of them there is, up to 1.
@@ -63,7 +64,7 @@ impl Pools {
     /// Brings `card` up to the world, and says which parts of it are not what they were.
     fn follow(&mut self, world: Option<&World>, dt: f32) -> Option<&[Patch]> {
         self.new.clear();
-        let (rev, floor) = world.map_or((0, (0, 0)), |w| (w.pools.rev.wrapping_add(w.growth.rev), (w.floor.seed, w.depth)));
+        let (rev, floor) = (world.map_or(0, |w| w.pools.rev.wrapping_add(w.growth.rev)), world.map(|w| w.floor.which()));
         self.wait -= dt;
         let over = !self.struck.is_empty() && self.since > ARC;
         if over { self.struck.clear(); self.sparks.clear(); }

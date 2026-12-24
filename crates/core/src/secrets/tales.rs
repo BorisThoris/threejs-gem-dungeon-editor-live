@@ -9,6 +9,8 @@ use crate::map::*;
 use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::secrets::*;
+use gem_matter::bank::ALIGHT;
+use gem_matter::temper::{Temper, quenched};
 use gem_matter::{Act, Figure, GRAIN, Part, Stuff, V, Zone, anatomy, plan, pose, pitch, yaw};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -17,8 +19,9 @@ pub enum Tale { /// A fire has been through it, and had everything.
     Bled, /// A guard with nothing in its hands, and across the room what is left of whoever took it.
     Disarmed, /// Iron that has stood too near what eats it.
     Eaten, /// Somebody knew about the wall, and did not get through.
-    Dug }
-crate::pack::pack_enum!(Tale { Charred, Bled, Disarmed, Eaten, Dug });
+    Dug, /// Two blades out of the same fire, each beside the tub it was cooled in.
+    Cooled }
+crate::pack::pack_enum!(Tale { Charred, Bled, Disarmed, Eaten, Dug, Cooled });
 
 #[derive(Clone, Debug)]
 pub struct Scene {
@@ -52,6 +55,7 @@ impl World {
         let mut rng = Rng::named(self.floor.seed, &format!("tale{}", self.floor.depth));
         // One that comes with the room it is in.
         if let Some(m) = self.floor.made.iter().find(|m| m.what == Made::Nest) { let r = m.room; self.tell_eaten(r); }
+        if let Some(m) = self.floor.made.iter().find(|m| m.what == Made::Smithy) { let r = m.room; self.tell_cooled(r, &mut rng); }
         let mut rooms: Vec<usize> = self.floor.rooms.iter().filter(|r| r.kind == RoomKind::Normal && r.dist > 0 && self.floor.made_of(r.id).is_none() && !self.wondrous(r.id)).map(|r| r.id).collect();
         rng.shuffle(&mut rooms);
         let mut kinds = [Tale::Charred, Tale::Bled, Tale::Disarmed];
@@ -116,7 +120,9 @@ impl World {
             let Some(n) = [i + 1, i - 1, i + w, i - w].into_iter().find(|n| steps[*n] < steps[i]) else { break };
             i = n;
         }
-        if way.iter().any(|i| self.floor.room_at[*i] != room as i16 || self.floor.tiles[*i] != Tile::Floor) { return false; }
+        // Running water would take it along, and that goes round whatever has been put down by now.
+        self.stream_look();
+        if way.iter().any(|i| self.floor.room_at[*i] != room as i16 || self.floor.tiles[*i] != Tile::Floor || { let (x, y) = ((*i as i32 % self.floor.w) as f32 + 0.5, (*i as i32 / self.floor.w) as f32 + 0.5); self.streams.place(&self.floor, x, y).is_some() }) { return false; }
         let mut s = Scene::new(Tale::Bled, room, at);
         s.from = from;
         let w = self.floor.w as usize;
@@ -195,7 +201,7 @@ impl World {
         for p in &mut parts { p.at = p.at + mid; }
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        self.lost.push(Lost { id, figure: f, body, parts, at: mid, v: V::default(), spin: V::default(), rests: true, t: 0., owner: owner.unwrap_or(u32::MAX), suit: None, shard: None });
+        self.lost.push(Lost { id, figure: f, body, parts, at: mid, v: V::default(), spin: V::default(), rests: true, t: 0., owner: owner.unwrap_or(u32::MAX), suit: None, shard: None, wear: None });
         id
     }
 
@@ -215,6 +221,32 @@ impl World {
         }
         let mut s = Scene::new(Tale::Eaten, room, (m.x, m.y));
         s.who = Some(m.id);
+        self.secrets.scenes.push(s);
+    }
+
+    /// By the water lies a pale blade that broke, and by the oil a blue one with nothing wrong with it.
+    fn tell_cooled(&mut self, room: usize, rng: &mut Rng) {
+        let tubs: Vec<(f32, f32, Stuff)> = self.floor.things.iter().filter(|t| !t.gone && t.room == room && t.kind == ThingKind::Tub).filter_map(|t| Some((t.x, t.y, crate::props::holds(t)?))).collect();
+        let bare = self.bare_floor(room);
+        let mut lie = vec![];
+        for (x, y, bath) in tubs {
+            let Some(t) = quenched(Stuff::Iron, ALIGHT / 2, bath) else { continue };
+            // On dry floor, a step from it.
+            let by = bare.iter().copied().filter(|b| !self.floor.made.iter().any(|m| m.lies.iter().any(|l| (l.x - b.0).hypot(l.y - b.1) < 1.5)) && !lie.iter().any(|l: &(f32, f32, Temper, bool)| (l.0 - b.0).hypot(l.1 - b.1) < 1.));
+            let Some(b) = by.min_by(|a, b| (a.0 - x).hypot(a.1 - y).total_cmp(&(b.0 - x).hypot(b.1 - y))).filter(|b| (b.0 - x).hypot(b.1 - y) < 2.3) else { continue };
+            lie.push((b.0, b.1, t, t.hard()));
+        }
+        // One by itself says nothing.
+        if lie.iter().filter(|l| l.3).count() == 0 || lie.iter().filter(|l| !l.3).count() == 0 { return; }
+        let mut s = Scene::new(Tale::Cooled, room, (lie[0].0, lie[0].1));
+        for (x, y, t, hard) in lie {
+            let id = self.lies(Figure::Bonehand, (x, y), rng.between(0., 3.1), if hard { 0.6 } else { 1. }, None);
+            let l = self.lost.last_mut().expect("just laid down");
+            // Both have lain here a while, and lie here a while yet once somebody has come in.
+            l.t = -crate::tuning::first::WAITS;
+            if let Some((rgb, k)) = t.tint() { for g in l.body.skin.iter_mut().filter(|g| g.held && g.stuff == Stuff::Iron) { g.rgb = std::array::from_fn(|c| (g.rgb[c] as f32 + (rgb[c] as f32 - g.rgb[c] as f32) * k * 1.2) as u8); } }
+            if hard { (s.at, s.lost) = ((x, y), Some(id)); } else { s.from = (x, y); }
+        }
         self.secrets.scenes.push(s);
     }
 
@@ -244,7 +276,7 @@ impl World {
             let (tale, room, at, from, who, lost) = (s.tale, s.room, s.at, s.from, s.who, s.lost);
             let seen = self.floor.rooms[room].visited;
             self.secrets.scenes[k].seen = seen;
-            if let Some(l) = lost.and_then(|id| self.lost.iter_mut().find(|l| l.id == id)) { l.t = 0.; }
+            if let Some(l) = lost.and_then(|id| self.lost.iter_mut().find(|l| l.id == id)) { l.t = l.t.min(0.); }
             let Some(m) = who.and_then(|id| self.mobs.iter_mut().find(|m| m.id == id)) else { continue };
             if seen { if tale == Tale::Bled { m.body.leak = 40.; } }
             else if m.mode != Mode::Dead && (matches!(m.mode, Mode::Idle | Mode::Wander) || (m.x - self.player.x).hypot(m.y - self.player.y) > STAYS) { let to = if tale == Tale::Disarmed { from } else { at }; (m.x, m.y, m.px, m.py) = (to.0, to.1, to.0, to.1); }

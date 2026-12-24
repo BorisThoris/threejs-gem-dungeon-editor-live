@@ -1,0 +1,343 @@
+//! Weapons taken up again: a hilt, a haft, a head or a blade that lies about, whoever's it was. What is in the hand is that very
+//! body, grain for grain, and all it does comes out of it: how far it reaches is how long it is, how slowly it comes back is
+//! how much of it is how far out, and its bite is its shape (`gem_matter::arms`). Its notches, its char, its temper and
+//! what is bound to it go with it to the floor and up again (`Wear`).
+//!
+//! In the hand it has the last place in `Weapon`, so whatever is kept for every weapon is kept for it too. There is one at a time.
+
+use crate::craft::{Coat, Edge};
+use crate::data::{Weapon, WeaponInfo};
+use crate::ether::Body;
+use crate::gear::{Gear, turns};
+use crate::lost::Lost;
+use crate::sim::angle_gap;
+use crate::snaps::Blade;
+use crate::state::*;
+use crate::tuning::snaps::{FRAIL, STUMP};
+use crate::tuning::takes::*;
+use crate::tuning::{EYE_H, USE_REACH};
+use gem_matter::arms::{Force, force};
+use gem_matter::bank::ALIGHT;
+use gem_matter::temper::{Temper, quenched};
+use gem_matter::{Act, Figure, Part, Plan, R, Stuff, V, Zone, plan, pose};
+
+const FOUND: usize = Weapon::Found as usize;
+
+/// What use has done to a weapon that its grains do not show.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wear { pub dull: f32, pub blade: Blade, pub temper: Temper, pub edge: Option<Edge>, pub coat: Option<Coat>, /// Whether it was laid there, and did not fall or break off.
+    pub laid: bool }
+crate::pack::pack!(Wear { dull, blade, temper, edge, coat, laid });
+
+/// A thing in the hand, and what that makes of it.
+#[derive(Clone, Debug)]
+pub struct Piece { pub figure: Figure, pub body: Body, pub is: WeaponInfo, /// The one of the five that is held, swung and heard as this is.
+    pub like: Weapon, /// Most of what it hits with.
+    pub stuff: Stuff, /// Where the hand is in the figure as it stands, and which way the thing goes from there: its flat, its thickness, its length.
+    pub grip: (V, R), force: Force, /// Where each place is, from the butt at 0 to the tip at 1; below 0 it is not there.
+    at: Vec<f32>, iron: (f32, f32), fist: f32, haft: bool }
+
+/// What it is follows from its body, so that is all there is to write.
+impl crate::pack::Pack for Piece {
+    fn put(&self, o: &mut crate::pack::Out) { (self.figure, self.body.clone()).put(o); }
+    fn get(i: &mut crate::pack::In) -> Option<Piece> { let (f, b) = <(Figure, Body)>::get(i)?; Piece::of(f, b) }
+    fn shape(s: &mut crate::pack::Shape) { s.named("takes::Piece", <(Figure, Body)>::shape); }
+}
+
+/// How far from the middle of its length whatever is near one end of it stands out.
+fn broad(spots: &[V], from: V, to: V) -> f32 {
+    let (d, long) = ((to - from).norm(), (to - from).len());
+    spots.iter().map(|s| *s - from).filter(|r| r.dot(d) < long * END).map(|r| (r - d * r.dot(d)).len()).fold(0., f32::max)
+}
+
+impl Piece {
+    /// What a body would be in a hand; None if there is too little of it to hold.
+    pub fn of(figure: Figure, body: Body) -> Option<Piece> {
+        let p = plan(figure);
+        let of: Vec<usize> = (0..p.slots.len()).filter(|i| body.skin.get(*i).is_some_and(|s| s.held)).collect();
+        if !firm(&body) { return None; }
+        let mut parts = vec![];
+        pose(figure, Act::Idle, 0., &mut parts);
+        let spots: Vec<V> = of.iter().map(|i| parts[p.slots[*i].part as usize].put(p.slots[*i].at)).collect();
+        let mean = |v: &mut dyn Iterator<Item = V>| { let (s, n) = v.fold((V::default(), 0.), |a, s| (a.0 + s, a.1 + 1.)); s * (1. / f32::max(n, 1.)) };
+        let far = |from: V| spots.iter().copied().max_by(|a, b| (*a - from).len().total_cmp(&(*b - from).len())).unwrap_or_default();
+        let a = far(mean(&mut spots.iter().copied()));
+        let b = far(a);
+        let hard = |k: usize| turns(body.skin[of[k]].stuff);
+        let iron = (0..of.len()).filter(|k| hard(*k)).count() as f32 / of.len() as f32;
+        // It is held by what is not iron. With nothing to tell by, a blade is held where it is broad, and a stick where it is thin.
+        let turned = if iron > BARE { broad(&spots, a, b) < broad(&spots, b, a) } else if iron == 0. { broad(&spots, a, b) > broad(&spots, b, a) } else { let h = mean(&mut (0..of.len()).filter(|k| hard(*k)).map(|k| spots[k])); (h - a).len() < (h - b).len() };
+        let (butt, tip) = if turned { (b, a) } else { (a, b) };
+        let (d, long) = ((tip - butt).norm(), (tip - butt).len().max(0.01));
+        let mut at = vec![-1.; p.slots.len()];
+        for (k, i) in of.iter().enumerate() { at[*i] = ((spots[k] - butt).dot(d) / long).max(0.); }
+        // A knob at the butt is not its head.
+        let mut head: Vec<f32> = of.iter().enumerate().filter(|(k, i)| hard(*k) && (iron > BARE || at[**i] > KNOB)).map(|(_, i)| at[*i]).collect();
+        head.sort_by(f32::total_cmp);
+        let pick = |k: f32| head.get(((head.len() as f32 - 1.) * k).max(0.) as usize).copied().unwrap_or(1.);
+        let ends = (pick(0.03), pick(1.));
+        let haft = of.iter().filter(|i| body.skin[**i].stuff == Stuff::Wood).count() * 10 > of.len();
+        let fist = if iron > BARE { (PALM / long).min(0.3) } else if haft { ends.0 * HAFT_AT } else { ends.0 * HILT_AT };
+        // Its flat is the way it stands out furthest from its length.
+        let off = |s: V| { let r = s - butt; r - d * r.dot(d) };
+        let mid = mean(&mut spots.iter().map(|s| off(*s)));
+        let wide = spots.iter().map(|s| off(*s) - if haft { V::default() } else { mid }).max_by(|a, b| a.len().total_cmp(&b.len())).filter(|w| w.len() > 1e-3).unwrap_or(d.cross(V(0., 1., 0.)));
+        let grip = (butt + d * (fist * long) + if haft { V::default() } else { mid }, gem_matter::aim(d, wide));
+
+        let mass = |i: usize| body.skin[i].stuff.weighs() / Stuff::Iron.weighs() * (p.grain / gem_matter::GRAIN).powi(2);
+        let swings: f32 = of.iter().map(|i| mass(*i) * ((at[*i] - fist) * long + WRIST).powi(2)).sum::<f32>() / SWORD_SWINGS;
+        let held = |i: usize| body.skin.get(i).filter(|s| s.held).map(|s| s.stuff);
+        let end = force(p, held, true).unwrap_or(Force::BLUNT);
+        let thrust = haft && iron > 0. && end.point > POINTED && long > POLE;
+        let k = if thrust { end } else { force(p, held, false).unwrap_or(Force::BLUNT) };
+        let mut n = [0f32; Stuff::ALL.len()];
+        for i in &of { if iron == 0. || turns(body.skin[*i].stuff) { n[body.skin[*i].stuff as usize] += mass(*i); } }
+        let stuff = Stuff::ALL.into_iter().max_by(|a, b| n[*a as usize].total_cmp(&n[*b as usize])).unwrap_or(Stuff::Iron);
+        let like = if thrust { Weapon::Spear } else if haft && iron > 0. { Weapon::Axe } else { Weapon::Sword };
+        let (name, blurb) = words(iron, haft, ends, long, k, thrust);
+        let pace = swings.max(LIGHTEST).powf(PACE);
+        let is = WeaponInfo {
+            name, blurb, price: 0, balls: 0, noise: Weapon::Sword.info().noise,
+            // What has no iron in it is no great harm to anybody.
+            damage: if iron == 0. { 1 } else { ((HARM * k.weight.max(0.).sqrt() * (1. - BLUNTER * k.blunt)).round() as i32).clamp(1, Weapon::Axe.info().damage) },
+            reach: ARM + (1. - fist) * long, arc: if thrust { Weapon::Spear.info().arc } else if like == Weapon::Axe { Weapon::Axe.info().arc } else { Weapon::Sword.info().arc },
+            windup: Weapon::Sword.info().windup * pace, recovery: Weapon::Sword.info().recovery * pace,
+        };
+        Some(Piece { figure, body, is, like, stuff, grip, force: k, at, iron: ends, fist, haft })
+    }
+    /// Which place of a fire along it every slot is at: along its iron, or along the far half of what has none.
+    pub(crate) fn along(&self) -> Vec<u8> {
+        let from = if self.iron.0 < 1. { self.iron.0 } else { 0.5 };
+        let long = (self.iron.1 - from).max(1e-3);
+        self.at.iter().map(|a| if *a < from { crate::blaze::NONE } else { (((a - from) / long * crate::blaze::LONG as f32) as u8).min(crate::blaze::LONG as u8 - 1) }).collect()
+    }
+    /// Whether it goes end first.
+    pub fn thrusts(&self) -> bool { self.like == Weapon::Spear }
+    pub fn force(&self) -> Force { self.force }
+    /// What all of it weighs, in grains of stone, and what it strikes with.
+    pub(crate) fn weighs(&self) -> (f32, Stuff) { (self.body.skin.iter().filter(|s| s.held).map(|s| s.stuff.weighs()).sum(), self.stuff) }
+    /// Whether there is wood in it to burn through.
+    pub(crate) fn hafted(&self) -> bool { self.haft }
+    /// Whether there is iron on it to be notched, quenched or bound to.
+    pub fn edged(&self) -> bool { turns(self.stuff) }
+    /// Whether a charge at the end of it gets to the hand.
+    pub(crate) fn leads(&self) -> bool { crate::snaps::runs_up(&self.at, self.fist, |i| self.body.skin.get(i).filter(|s| s.held).map(|s| s.stuff)) }
+    /// A line for the checkpoint, and back: which places are filled, with what, and what they come to.
+    fn to_text(&self) -> String { format!("{:?}:{}:{}", self.figure, worth(&self.body), crate::scene::body_text(self.figure, &self.body)) }
+    fn from_text(s: &str) -> Option<Piece> {
+        let mut f = s.splitn(3, ':');
+        let (name, sum) = (f.next()?, f.next()?.parse::<f32>().ok().filter(|n| n.is_finite() && *n >= 0.)?);
+        let figure = Figure::ALL.iter().copied().find(|k| format!("{k:?}") == name).filter(|k| holdable(*k))?;
+        let mut body = crate::scene::body_from(figure, f.next()?)?;
+        if !apart(figure, &body) { return None; }
+        let was = worth(&body);
+        for s in body.skin.iter_mut().filter(|s| s.held) { s.worth = if was > 0. { s.worth * sum / was } else { 0. }; }
+        Piece::of(figure, body)
+    }
+}
+/// What it is called, by what it looks like: nobody asks whose it was.
+fn words(iron: f32, haft: bool, head: (f32, f32), long: f32, k: Force, thrust: bool) -> (&'static str, &'static str) {
+    match () {
+        _ if iron == 0. && !haft => ("A bare hilt", "There is no blade to it. It is better than a fist."),
+        _ if iron == 0. && long > POLE => ("A bare shaft", "Long, light, and it has no head."),
+        _ if iron == 0. => ("A stick", "It is quick, and that is all."),
+        _ if thrust => ("A spear", "It was somebody else's. Long reach, narrow thrust."),
+        _ if k.blunt > HAMMERS && k.weight < HEAVY => ("A broken haft", "There is a little iron at the end of it."),
+        _ if k.blunt > HAMMERS && haft => ("A maul", "Slow and heavy. It does not cut, and iron feels it."),
+        _ if k.blunt > HAMMERS => ("A lump of iron", "Heavy, and hard to hold."),
+        _ if haft && k.point > HAMMERS => ("A pick", "It goes in where it lands, and nowhere beside it."),
+        _ if haft && long < SHORT => ("An axe head", "Short, and there is no swing in it."),
+        _ if haft => ("An axe", "It was somebody else's. A broad swing, slow to recover."),
+        _ if iron > BARE && long < SHORT => ("A snapped blade", "Short, quick and sharp. It is held where it broke."),
+        _ if iron > BARE => ("A bare blade", "There is no hilt to it."),
+        _ if long * (head.1 - head.0) < SHORT / 2. => ("A broken sword", "The hilt of it, and as much blade as is left."),
+        _ => ("A sword", "It was somebody else's."),
+    }
+}
+/// Whether there is enough of it for a hand to hold; a rag is nothing.
+fn firm(b: &Body) -> bool { b.skin.iter().filter(|s| s.held && s.stuff.row().edge > Stuff::Cloth.row().edge).count() >= LEAST }
+fn worth(b: &Body) -> f32 { b.skin.iter().filter(|s| s.held).map(|s| s.worth).sum() }
+/// Whether what lies there as this figure can be a weapon at all: a creature's, by what it holds, or one that is nothing else.
+fn holdable(f: Figure) -> bool { !gem_matter::bulky(f) && f != Figure::Shield && (gem_matter::wields(f) || matches!(f, Figure::WSword | Figure::WSpear | Figure::WAxe)) }
+/// Whether that is all there is of it here, and no arm is still at the end of it.
+fn apart(f: Figure, b: &Body) -> bool { !gem_matter::wields(f) || plan(f).slots.iter().zip(&b.skin).all(|(s, k)| !k.held || s.zone == Zone::Held) }
+
+impl Player {
+    /// What the weapon in hand is good for: the five are what they are, and what was found is what its grains make it.
+    pub fn holds(&self) -> &WeaponInfo { self.gear.info(self.weapon) }
+    /// Whether it goes end first.
+    pub(crate) fn thrusts(&self) -> bool { self.weapon == Weapon::Spear || self.found().is_some_and(|p| p.thrusts()) }
+    /// What a save says was taken up, and the place for it among the weapons only if there is one.
+    pub(crate) fn weapons_with(&mut self, piece: Option<&str>) -> Option<()> {
+        self.weapons.retain(|w| *w != Weapon::Found);
+        if self.gear.piece_from(piece) { self.weapons.push(Weapon::Found); } else if self.weapon == Weapon::Found { self.weapon = *self.weapons.first()?; }
+        Some(())
+    }
+    /// What was taken up, if that is what is in hand.
+    pub fn found(&self) -> Option<&Piece> { self.gear.piece.as_ref().filter(|_| self.weapon == Weapon::Found) }
+}
+impl Gear {
+    pub fn info(&self, w: Weapon) -> &WeaponInfo { match &self.piece { Some(p) if w == Weapon::Found => &p.is, _ => w.info() } }
+    /// The one of the five that a weapon is most like, to be shown and heard as.
+    pub fn like(&self, w: Weapon) -> Weapon { match &self.piece { Some(p) if w == Weapon::Found => p.like, _ => if w == Weapon::Found { Weapon::Sword } else { w } } }
+    fn wear_of_found(&mut self) -> Wear { Wear { dull: std::mem::take(&mut self.dull[FOUND]), blade: std::mem::take(&mut self.blades[FOUND]), temper: std::mem::take(&mut self.irons.temper[FOUND]), edge: self.bound.edges[FOUND].take(), coat: self.bound.coats[FOUND].take(), laid: false } }
+    /// It is cold when it comes into the hand, whatever was there before.
+    fn wear_on_found(&mut self, w: Wear) { self.irons.heat[FOUND] = 0.; self.irons.held = None; (self.dull[FOUND], self.blades[FOUND], self.irons.temper[FOUND], self.bound.edges[FOUND], self.bound.coats[FOUND]) = (w.dull, w.blade, w.temper, w.edge, w.coat); }
+    /// Words for the checkpoint: none of them if there is nothing to tell.
+    pub(crate) fn piece_text(&self) -> String { self.piece.as_ref().map_or(String::new(), |p| format!(" piece={}", p.to_text())) }
+    /// Whatever makes no sense was never taken up. Says whether there is one.
+    pub(crate) fn piece_from(&mut self, s: Option<&str>) -> bool {
+        self.piece = s.and_then(Piece::from_text);
+        if self.piece.is_none() { self.wear_of_found(); }
+        self.piece.is_some()
+    }
+}
+
+impl World {
+    /// Whether something on the floor would do for a weapon: it lies there by itself, cool enough to hold.
+    pub fn would_do(&self, l: &Lost) -> bool { l.suit.is_none() && l.shard.is_none() && holdable(l.figure) && l.body.hot == 0 && firm(&l.body) && apart(l.figure, &l.body) }
+    /// Whether the player looks down at something on the floor.
+    fn eyes_on(&self, l: &Lost) -> bool {
+        let p = &self.player;
+        let (dx, dy) = (l.at.0 - p.x, l.at.1 - p.y);
+        let d = dx.hypot(dy);
+        self.sim.pitch < LOOKS_DOWN && (d < 0.5 || angle_gap(dy.atan2(dx), p.face) < LOOKS_AT) && (self.sim.pitch + EYE_H.atan2(d)).abs() < LOOKS_AT * 1.5
+    }
+    /// What would do for a weapon waits for as long as the player looks down at it, and whatever they laid down waits as long as a
+    /// suit does: it has been in a hand.
+    pub(crate) fn waits(&self, l: &Lost) -> bool { l.wear.as_ref().is_some_and(|w| w.laid) || self.would_do(l) && self.eyes_on(l) }
+    /// What of all that lies there Use would take up: how far off, whether it is looked at, which, and what it says.
+    pub(crate) fn offers_piece(&self) -> Option<(f32, bool, u32, Prompt)> {
+        let (x, y, face) = (self.player.x, self.player.y, self.player.face);
+        let (_, l, look, d) = self.lost.iter().filter(|l| l.rests && self.would_do(l)).filter_map(|l| {
+            let d = (l.at.0 - x).hypot(l.at.1 - y);
+            let off = if d < 0.55 { 0. } else { angle_gap((l.at.1 - y).atan2(l.at.0 - x), face) };
+            let look = self.eyes_on(l);
+            (d <= USE_REACH && off <= 1.1).then_some((!look, l, look, d + off * 1.4 - 0.3))
+        }).min_by(|a, b| (a.0).cmp(&b.0).then(a.3.total_cmp(&b.3)).then(a.1.id.cmp(&b.1.id)))?;
+        let p = Piece::of(l.figure, l.body.clone())?;
+        let text = match &self.player.gear.piece { Some(had) => format!("Take up {}, and leave {}", small(p.is.name), small(had.is.name)), None => format!("Take up {}", small(p.is.name)) };
+        Some((d, look, l.id, Prompt { text, x: l.at.0, y: l.at.1, ok: true }))
+    }
+    /// Into the hand it goes, and what was found before it takes its place on the floor.
+    pub(crate) fn take_up(&mut self, id: u32) {
+        let Some(k) = self.lost.iter().position(|l| l.id == id) else { return };
+        let l = &self.lost[k];
+        let (figure, mut body, at, mut wear) = (l.figure, l.body.clone(), (l.at.0, l.at.1), l.wear.as_ref().map_or(Wear::default(), |w| **w));
+        // What cold water did to its grains is one temper for all of its iron from here on, and the hand warms it.
+        let iron = body.skin.iter().filter(|s| s.held && turns(s.stuff)).fold((0, 0), |n, s| (n.0 + 1, n.1 + (s.frail > 0) as u32));
+        if !wear.temper.any() && iron.0 > 0 && iron.1 as f32 >= iron.0 as f32 * FRAIL { wear.temper = quenched(Stuff::Iron, ALIGHT, Stuff::Water).unwrap_or_default(); }
+        for i in 0..body.skin.len() { let s = body.skin[i]; if s.held && (s.heat > 0 || s.frail > 0) { body.warms(i, 0, 0); } }
+        // It leaves the floor only for a hand.
+        let Some(piece) = Piece::of(figure, body) else { return };
+        self.lost.swap_remove(k);
+        self.lays_found(Some(at));
+        let (x, y, n) = (self.player.x, self.player.y, piece.body.left);
+        self.say(format!("{}. {}", piece.is.name, piece.is.blurb));
+        self.player.gear.wear_on_found(wear);
+        self.player.gear.piece = Some(piece);
+        self.player.weapons.push(Weapon::Found);
+        self.equip(Weapon::Found);
+        self.events.push(Event { kind: Ev::Rearm, x, y, h: 1., n: 1., cells: n as u64, mob: None });
+        self.noise(x, y, crate::tuning::noise::HIT, true);
+    }
+    /// It is out of the hand: the last thing with an edge comes to it instead.
+    fn unhands(&mut self) -> Option<(Piece, Wear)> {
+        let piece = self.player.gear.piece.take()?;
+        let wear = self.player.gear.wear_of_found();
+        self.player.weapons.retain(|w| *w != Weapon::Found);
+        if self.player.weapon == Weapon::Found {
+            self.player.blade_lit_until = self.player.blade_lit_until.min(self.time);
+            let to = self.player.weapons.iter().rev().copied().find(|w| w.info().balls == 0).or(self.player.weapons.first().copied()).unwrap_or_default();
+            self.equip(to);
+        }
+        Some((piece, wear))
+    }
+    /// It is laid down as the body it is, there or before the player. Says whether there was one.
+    pub(crate) fn lays_found(&mut self, at: Option<(f32, f32)>) -> bool {
+        let Some((p, wear)) = self.unhands() else { return false };
+        let (x, y, a) = (self.player.x, self.player.y, self.player.face);
+        let at = at.unwrap_or_else(|| self.within(x + a.cos() * LAYS, y + a.sin() * LAYS));
+        // Flat, and across the way one looks.
+        let lie = R(V(a.cos(), a.sin(), 0.), V(0., 0., 1.), V(-a.sin(), a.cos(), 0.));
+        self.falls(p.figure, p.body, &lying(p.figure, p.grip, lie), V(at.0, at.1, LAYS_FROM), Some(Wear { laid: true, ..wear }));
+        true
+    }
+    /// A body comes down from there, with nothing to throw it.
+    fn falls(&mut self, f: Figure, body: Body, parts: &[Part], to: V, wear: Option<Wear>) {
+        self.throws_piece(f, body, parts.to_vec(), to, (0., 0.), wear);
+        if let Some(l) = self.lost.last_mut() { (l.v, l.spin) = (V::default(), V::default()); }
+    }
+    /// Iron that was found snaps as any does, and what is left of it may be too little to hold.
+    pub(crate) fn found_snaps(&mut self, far: f32) {
+        let Some(p) = &self.player.gear.piece else { return };
+        let cut = p.iron.0.max(p.fist) + (p.iron.1 - p.iron.0.max(p.fist)) * STUMP;
+        self.parts_at(cut, far, 1. - STUMP);
+    }
+    /// The haft of it has burnt through: the head falls, or if it had none there is nothing left worth holding.
+    pub(crate) fn found_burns(&mut self) {
+        let Some(p) = &self.player.gear.piece else { return };
+        let cut = if p.edged() { p.iron.0 - 0.01 } else { p.fist };
+        self.parts_at(cut, 0.6, 1.);
+    }
+    /// Whatever of it is beyond `cut` comes off and lies there, with that share of its notches.
+    fn parts_at(&mut self, cut: f32, far: f32, share: f32) {
+        let was = self.player.weapon;
+        let Some((mut p, wear)) = self.unhands() else { return };
+        let slots = &plan(p.figure).slots;
+        let mut off = Body::of(p.figure, false, 0);
+        for i in 0..slots.len() { if p.at[i] >= cut && p.body.skin[i].held { let s = p.body.drop(&slots[i], i); off.put(plan(p.figure), i, s); } }
+        let (x, y, a) = (self.player.x, self.player.y, self.player.face);
+        let to = self.home(x + a.cos() * far, y + a.sin() * far, 1., (x, y));
+        let lie = R(V(0., 0., 1.), V(a.sin(), -a.cos(), 0.), V(a.cos(), a.sin(), 0.));
+        let parts = lying(p.figure, p.grip, lie);
+        self.throws_piece(p.figure, off, parts.clone(), V(to.0, to.1, 1.), (a.cos() * 0.8 - a.sin(), a.sin() * 0.8 + a.cos()), Some(Wear { dull: wear.dull * share, temper: wear.temper, ..Default::default() }));
+        self.events.push(Event { kind: Ev::Snaps, x: to.0, y: to.1, h: 1., n: cut.clamp(0., 1.), ..Default::default() });
+        self.noise(to.0, to.1, crate::tuning::noise::HIT, true);
+        let kept = Wear { blade: Blade::default(), ..wear };
+        match Piece::of(p.figure, p.body.clone()) {
+            Some(left) => { self.player.gear.wear_on_found(kept); self.player.gear.piece = Some(left); self.player.weapons.push(Weapon::Found); if was == Weapon::Found { self.player.weapon = Weapon::Found; } }
+            None => { self.falls(p.figure, p.body, &parts, V(x, y, 1.), None); self.say("What is left of it is not worth holding."); }
+        }
+    }
+    pub(crate) fn audit_piece(&self) -> Result<(), String> {
+        let (p, n) = (&self.player, self.player.weapons.iter().filter(|w| **w == Weapon::Found).count());
+        if n != p.gear.piece.is_some() as usize || !p.weapons.contains(&p.weapon) { return Err(format!("{:?} in hand, of {:?}, and a piece: {}", p.weapon, p.weapons, p.gear.piece.is_some())); }
+        let Some(k) = &p.gear.piece else { return Ok(()) };
+        let held = k.body.skin.iter().filter(|s| s.held).count();
+        if held != k.body.left as usize || held < LEAST || !(0. ..4.).contains(&k.is.reach) || !(k.is.recovery > 0.) { return Err(format!("a piece of {held}, says {}: {:?}", k.body.left, k.is.name)); }
+        Ok(())
+    }
+    /// For the lab: a whole weapon on the floor there, or as much of it as is left (`from`..`to` of its length).
+    pub fn lab_found(&mut self, figure: Figure, (from, to): (f32, f32), x: f32, y: f32) -> u32 {
+        let (mut body, p) = (Body::of(figure, true, 0), plan(figure));
+        if gem_matter::wields(figure) { for (i, s) in p.slots.iter().enumerate() { if s.zone != Zone::Held { body.drop(s, i); } } }
+        let whole = Piece::of(figure, body.clone()).expect("a weapon");
+        for (i, s) in p.slots.iter().enumerate() { if body.skin[i].held && !(from..=to).contains(&whole.at[i]) { body.drop(s, i); } }
+        self.falls(figure, body, &lying(figure, whole.grip, R(V(1., 0., 0.), V(0., 0., 1.), V(0., -1., 0.))), V(x, y, LAYS_FROM), Some(Wear { laid: true, ..Default::default() }));
+        self.lost.last().map_or(0, |l| l.id)
+    }
+}
+/// The parts of a figure turned so that what is held goes the way `to` says.
+fn lying(f: Figure, grip: (V, R), to: R) -> Vec<Part> { in_grip(f, grip, V::default(), to, 1.) }
+/// The parts of a figure with its grip at `at`, turned as `to` says and `k` times as large.
+pub fn in_grip(f: Figure, grip: (V, R), at: V, to: R, k: f32) -> Vec<Part> {
+    let mut parts = vec![];
+    pose(f, Act::Idle, 0., &mut parts);
+    let go = |v: V| to.go(grip.1.back(v)) * k;
+    for q in &mut parts { *q = Part { at: at + go(q.at - grip.0), turn: R(go(q.turn.0), go(q.turn.1), go(q.turn.2)) }; }
+    parts
+}
+fn small(name: &str) -> String { let mut c = name.chars(); c.next().map_or(String::new(), |f| f.to_lowercase().chain(c).collect()) }
+
+/// The same thing as it is seen in the fist, with its notches and its char. For whoever draws it; `rev` as for any body.
+pub fn in_hand(g: &Gear, rev: u32) -> Option<(Figure, Body)> {
+    let k = g.piece.as_ref()?;
+    let p: &Plan = plan(k.figure);
+    let mut b = Body::of(k.figure, true, rev);
+    for (i, s) in p.slots.iter().enumerate() { if k.body.skin[i].held { b.skin[i] = k.body.skin[i]; } else { b.drop(s, i); } }
+    crate::gear::shows_use(&mut b, k.figure, Weapon::Found, g);
+    let char = g.blades[FOUND].char;
+    if char > 0. { for i in 0..p.slots.len() { if b.skin[i].held && b.skin[i].stuff == Stuff::Wood { let k = (char * 1.5 - (k.iron.0 - k.at[i]).max(0.) * 2.2).clamp(0., 0.88); b.skin[i].rgb = b.skin[i].rgb.map(|c| (c as f32 * (1. - k)) as u8); } } }
+    Some((k.figure, b))
+}

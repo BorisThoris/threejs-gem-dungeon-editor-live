@@ -167,7 +167,7 @@ pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f3
 /// How much of a swing or a shove is still to recover, 1 to 0.
 pub fn recovering(w: &World, shove: bool) -> f32 {
     let p = &w.player;
-    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY * p.wounds.soreness()) } else { (p.ready_at - w.time, p.gear.bound.takes(p.weapon, p.wounds.slowness())) };
+    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY * p.wounds.soreness()) } else { (p.ready_at - w.time, p.gear.bound.takes(p.weapon, p.holds(), p.wounds.slowness())) };
     (left / full).clamp(0., 1.)
 }
 /// Where the corner map sits.
@@ -319,7 +319,7 @@ impl Ui {
         pen.layer();
         if let Some(q) = &w.prompt {
             // Where there is a choice, Use asks.
-            let asks = w.bench_asks().filter(|b| b.jobs.iter().any(|j| j.can.is_ok() && j.work != gem_core::craft::Work::Snuff)).map(|b| gem_core::Prompt { text: if b.jobs.iter().any(|j| j.can.is_ok() && matches!(j.work, gem_core::craft::Work::Mould(_) | gem_core::craft::Work::Heat)) { "Choose: an edge, or an arm" } else { "Choose what to do with your edge" }.into(), ..q.clone() });
+            let asks = w.bench_asks().filter(|b| b.jobs.iter().any(|j| j.can.is_ok() && j.work != gem_core::craft::Work::Snuff)).map(|_| gem_core::Prompt { text: "Choose what to do here".into(), ..q.clone() });
             // Never over a face: under the chin of whoever it is, as long as that is on the screen.
             let under = w.mobs.iter().find(|m| gem_core::folk::is(m.kind) && (m.x - q.x).hypot(m.y - q.y) < 0.3).map_or(19., |m| {
                 let chin = w.floor.ground_at(m.x, m.y) + gem_matter::folk::chin(m.figure());

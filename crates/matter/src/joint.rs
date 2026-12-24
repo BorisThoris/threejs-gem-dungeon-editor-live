@@ -122,7 +122,7 @@ mod tests {
     /// What nobody wets, freezes or feeds is after a thousand years as it was laid, whatever it is of.
     #[test]
     fn nothing_becomes_of_a_joint_at_rest() {
-        for s in Stuff::ALL.into_iter().filter(|s| s.row().flow.is_none() && !s.soaks().lives) { for bed in [None, Some(Earth), Some(Clinker)] {
+        for s in Stuff::ALL.into_iter().filter(|s| s.row().flow.is_none() && !s.soaks().lives) { for bed in [None, Some(Clay), Some(Lime)] {
             let mut j = Joint::laid(bed);
             for _ in 0..1000 { j.year(rest(s), rest(s), true, Some(Creeper), |s, n| panic!("{s:?} {n}")); }
             assert_eq!(j, Joint::laid(bed), "{s:?}");
@@ -132,17 +132,17 @@ mod tests {
     #[test]
     fn water_takes_clay_long_before_lime_and_no_more_goes_than_was_there() {
         let years = |bed: Stuff, p: Side| { let (mut j, mut all, mut n) = (Joint::laid(Some(bed)), 0., 0); while j.open < 1. && n < 5000 { j.year(p, p, false, None, |s, much| { assert_eq!(s, bed); all += much; }); n += 1; } assert!((all - j.open).abs() < 1e-3, "{all} {}", j.open); n };
-        let (clay, lime) = (years(Earth, full(Stone)), years(Clinker, full(Stone)));
+        let (clay, lime) = (years(Clay, full(Stone)), years(Lime, full(Stone)));
         println!("clay {clay} years, lime {lime}");
         assert!((20..100).contains(&clay) && (500..2000).contains(&lime));
         // Damp alone carries nothing off, and nor does ice.
         let damp = (Stone, Damp { wet: 0.4, ..Damp::rest(Stone) });
-        assert_eq!((years(Earth, damp), years(Earth, cold(full(Stone)))), (5000, 5000));
+        assert_eq!((years(Clay, damp), years(Clay, cold(full(Stone)))), (5000, 5000));
     }
     #[test]
     fn it_climbs_as_high_as_the_stuff_lets_it_and_never_out_of_ice() {
         let pool = Damp::of(Water);
-        for s in [Stone, Wood, Earth, Clinker] {
+        for s in [Stone, Wood, Clay, Lime] {
             let at = |h: f32| pool.climbed(Water, s, h).over(s);
             assert!(at(0.) > 0.95 && at(0.1) < at(0.) && at(s.soaks().climbs * 0.5) > 0.3 && at(s.soaks().climbs) == 0., "{s:?}");
             assert_eq!(Damp { cold: 1., ..pool }.climbed(Water, s, 0.), Damp::rest(s));
@@ -151,7 +151,7 @@ mod tests {
     }
     #[test]
     fn a_wet_wall_that_freezes_splits_and_a_dry_one_does_not() {
-        let frosts = |p: Side| { let (mut j, mut n) = (Joint::laid(Some(Clinker)), 0); while j.open < 0.6 && n < 100 { j.freezes(cold(p), cold(p)); n += 1; } n };
+        let frosts = |p: Side| { let (mut j, mut n) = (Joint::laid(Some(Lime)), 0); while j.open < 0.6 && n < 100 { j.freezes(cold(p), cold(p)); n += 1; } n };
         println!("wet {} frosts", frosts(full(Stone)));
         assert!((2..6).contains(&frosts(full(Stone))) && frosts(rest(Stone)) == 100);
         // Oil does not freeze.
@@ -168,7 +168,7 @@ mod tests {
         assert!((wide.lets(wet, wet) - (0.9 - SPANS)).abs() < 1e-4);
         let bad = (Stone, Damp { share: 0.8, with: Bile, ..wet.1 });
         for p in [rest(Stone), bad, cold(wet)] { let mut k = j; for _ in 0..300 { k.grows(None, p, p, 1.); } assert!(k.grown.is_none() && k.open == j.open, "{p:?}"); }
-        let went = |grown| { let mut k = Joint { bed: Some(Earth), open: SPANS, grown }; k.washes(wet, wet, 60.); k.open - SPANS };
+        let went = |grown| { let mut k = Joint { bed: Some(Clay), open: SPANS, grown }; k.washes(wet, wet, 60.); k.open - SPANS };
         assert!(went(None) > 0.05 && went(Some((Creeper, SPANS))) == 0.);
     }
     #[test]
@@ -189,6 +189,6 @@ mod tests {
     #[test]
     fn a_root_needs_a_way_in() {
         assert_eq!(Joint::laid(None).wedged(0.2), 0.);
-        assert!(Joint::laid(Some(Earth)).wedged(0.2) > 0.19 && gap(0.1).wedged(0.2) > 0.19);
+        assert!(Joint::laid(Some(Clay)).wedged(0.2) > 0.19 && gap(0.1).wedged(0.2) > 0.19);
     }
 }

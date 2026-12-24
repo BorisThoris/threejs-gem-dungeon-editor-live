@@ -422,7 +422,7 @@ impl World {
         self.sim.next_id += 1;
         // What is a big thing hardly minds a blow that sends a small one flying.
         let k = (LIGHT / s.mass).clamp(0.12, 1.);
-        self.lost.push(Lost { id, figure: f, body, parts: parts.to_vec(), at: mid, v: V(v.0 * k, v.1 * k, v.2 * k), spin: spin * k, rests: false, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)) });
+        self.lost.push(Lost { id, figure: f, body, parts: parts.to_vec(), at: mid, v: V(v.0 * k, v.1 * k, v.2 * k), spin: spin * k, rests: false, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)), wear: None });
         Some(self.lost.len() - 1)
     }
 
@@ -434,7 +434,7 @@ impl World {
         s.goods = Some(i);
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        self.lost.push(Lost { id, figure, body, parts, at, v, spin, rests: false, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)) });
+        self.lost.push(Lost { id, figure, body, parts, at, v, spin, rests: false, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)), wear: None });
         true
     }
 
@@ -626,7 +626,7 @@ impl World {
         let of: Vec<usize> = held(&b).filter(|i| keep(spot(p, &parts, *i))).collect();
         for q in &mut parts { *q = Part { at: yaw(face).go(q.at) + at, turn: yaw(face).then(q.turn) }; }
         // The blueprint is drawn in stone. Of anything else it has that colour, and its own light and dark.
-        if stuff != Stuff::Stone { for &i in &of { let s = &mut b.skin[i]; let k = s.rgb[0] as f32 / 118.; (s.stuff, s.rgb) = (stuff, stuff.hone().map_or(s.rgb, |h| h.rgb.map(|c| (c as f32 * k * 0.8) as u8))); } }
+        if stuff != Stuff::Stone { for &i in &of { let s = &mut b.skin[i]; let k = s.rgb[0] as f32 / 118.; (s.stuff, s.rgb) = (stuff, stuff.rgb().map_or(s.rgb, |c| c.map(|c| (c as f32 * k * 0.8) as u8))); } }
         let k = self.cast(f, &mut b, &parts, yaw(face), &of, V::default(), V::default(), 0)?;
         (self.lost[k].v, self.lost[k].spin) = (v, spin);
         Some(k)
@@ -1408,7 +1408,7 @@ impl World {
         (s.rooted, s.worn, s.tie) = (rooted > 0., worn as u8, tie);
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        self.lost.push(Lost { id, figure: f, body: b_, parts, at, v: V::default(), spin: V::default(), rests: true, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)) });
+        self.lost.push(Lost { id, figure: f, body: b_, parts, at, v: V::default(), spin: V::default(), rests: true, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)), wear: None });
         Some(())
     }
 }
