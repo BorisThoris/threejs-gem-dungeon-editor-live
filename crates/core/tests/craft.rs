@@ -551,7 +551,7 @@ fn breaking_and_mending_never_pays() {
         let (mut had, mut sum, mut mended) = (400, all(&w), 0);
         let mut ledger = w.lab_ledger(s);
         for _ in 0..6 {
-            for _ in 0..if s == Stuff::Wood { 1 } else { 8 } { for k in 0..60 { step(&mut w, Input { attack: k == 0, aim: Some(a), pitch, ..Default::default() }); } }
+            for _ in 0..if s == Stuff::Wood { 1 } else { 12 } { for k in 0..60 { step(&mut w, Input { attack: k == 0, aim: Some(a), pitch, ..Default::default() }); } }
             // From a little way off, or it is in the way of itself.
             if s == Stuff::Stone { let (x, y) = (w.player.x, w.player.y); at(&mut w, x - a.cos(), y - a.sin()); look(&mut w, 3., a); }
             look(&mut w, 3., a);

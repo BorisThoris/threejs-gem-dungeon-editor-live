@@ -275,6 +275,7 @@ impl World {
         self.stores_fill();
         self.lay_out();
         self.landing_lays();
+        self.picks_lay();
         self.growth_lay();
         self.hems_lay();
         self.green_lay();
