@@ -51,6 +51,9 @@ fn the_yard_is_shut_and_has_three_ways_out() {
 fn above() -> World { let mut w = World::above(7, Delver::ALL[0]); w.events.clear(); w }
 fn stand(w: &mut World, at: (f32, f32), to: (f32, f32)) { let p = &mut w.player; (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1); p.face = (to.1 - at.1).atan2(to.0 - at.0); }
 
+/// Towards it from where they stand now: what falls may have pushed them aside.
+fn facing(w: &World, to: (f32, f32)) -> Option<f32> { Some((to.1 - w.player.y).atan2(to.0 - w.player.x)) }
+
 #[test]
 fn the_hollow_behind_the_fall_is_dry_and_can_be_walked_to() {
     let f = Floor::land(LAND);
@@ -94,19 +97,19 @@ fn a_blade_opens_each_way_out() {
             let mut w = World::above(seed, Delver::ALL[0]);
             w.events.clear();
             stand(&mut w, from, at);
-            let aim = Some(w.player.face);
+            let way = w.player.face;
             let i = w.floor.idx(at.0, at.1);
             let mut k = 0;
-            while w.floor.flags[i] & SOLID != 0 && k < 60 * 60 { w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); w.events.clear(); k += 1; }
+            while w.floor.flags[i] & SOLID != 0 && k < 60 * 60 { let aim = facing(&w, at); w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); w.events.clear(); k += 1; }
             if k == 60 * 60 { stuck.push(format!("seed {seed}: {at:?} holds")); continue; }
             took.push(k as f32 * DT);
             let off = |w: &World| (w.player.x - beyond.0).hypot(w.player.y - beyond.1);
             // Six seconds: a stump has to be leaned on before it gives, and the slowest took 4.4.
             // Straight on, and back to the middle of the gap when something pushes them out of it, as anybody would.
-            let (c, n) = (w.player.face.cos(), w.player.face.sin());
+            let (c, n) = (way.cos(), way.sin());
             for _ in 0..360 {
                 let aside = ((at.1 - w.player.y) * c - (at.0 - w.player.x) * n).clamp(-0.5, 0.5);
-                w.step(&Input { mx: c - n * aside, my: n + c * aside, aim, ..Default::default() });
+                w.step(&Input { mx: c - n * aside, my: n + c * aside, aim: Some(way), ..Default::default() });
                 w.events.clear();
                 if off(&w) < 0.8 { break; }
             }
@@ -213,7 +216,7 @@ fn what_is_left_of_the_statue_is_not_in_the_way() {
         let mut w = World::above(seed, Delver::ALL[0]);
         stand(&mut w, (63.4, 52.5), STATUE);
         let (aim, at) = (Some(w.player.face), w.floor.idx(STATUE.0, STATUE.1));
-        for k in 0..60 * 120 { if w.floor.flags[at] & SOLID == 0 { break; } w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); }
+        for k in 0..60 * 120 { if w.floor.flags[at] & SOLID == 0 { break; } let aim = facing(&w, STATUE); w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); }
         // Whoever walks there keeps to the middle: the gap is hardly wider than they are.
         for _ in 0..60 * 6 { if w.player.x > 65.5 { break; } w.step(&Input { mx: 1., my: (STATUE.1 - w.player.y).clamp(-0.5, 0.5), aim, ..Default::default() }); }
         assert!(w.player.x > 65.5, "seed {seed}: stuck at {},{}", w.player.x, w.player.y);

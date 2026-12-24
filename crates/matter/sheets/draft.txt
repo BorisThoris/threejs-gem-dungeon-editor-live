@@ -1,0 +1,6 @@
+# The lab's own spare creature: what the page `creature` begins with, and where it keeps what was made there.
+like Bonehand
+who a thing half made
+hp 5
+speed 3
+voice Grind

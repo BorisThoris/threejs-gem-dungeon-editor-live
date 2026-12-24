@@ -46,7 +46,7 @@ pub struct Ground { pub stuff: Stuff, /// There is nothing under it: boards.
 /// The slots at the very bottom of each leg.
 fn feet(f: Figure) -> &'static [Vec<u16>; 2] {
     static ALL: [OnceLock<[Vec<u16>; 2]>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
-    ALL[f as usize].get_or_init(|| {
+    let make = || {
         let (p, mut parts) = (plan(f), vec![]);
         pose(f, Act::Idle, 0., &mut parts);
         let high = |i: &u16| { let s = &p.slots[*i as usize]; parts[s.part as usize].put(s.at).2 };
@@ -55,7 +55,8 @@ fn feet(f: Figure) -> &'static [Vec<u16>; 2] {
             let low = all.iter().map(high).fold(f32::MAX, f32::min);
             all.into_iter().filter(|i| high(i) < low + 0.12).collect()
         })
-    })
+    };
+    match gem_matter::sheet::of(f) { Some(s) => s.keep(6, make), None => ALL[f as usize].get_or_init(make) }
 }
 impl Mob {
     /// Whether it goes on legs at all.
@@ -73,7 +74,7 @@ impl Mob {
 }
 
 /// What the floors of a biome are laid with, and whether that is over nothing.
-fn laid(b: Biome) -> (Stuff, bool) {
+pub fn laid(b: Biome) -> (Stuff, bool) {
     match b { Biome::Timber => (Stuff::Wood, true), Biome::Moss => (Stuff::Cloth, false), Biome::Ember => (Stuff::Ash, false), Biome::Bone => (Stuff::Bone, false), Biome::Stone | Biome::Cistern => (Stuff::Stone, false) }
 }
 
@@ -154,13 +155,13 @@ impl World {
         let time = self.time;
         while self.tread.prints.front().is_some_and(|p| p.shows(time) <= 0.) { self.tread.prints.pop_front(); }
     }
-    /// What has stood in water is wet, and drips until it is not; fire dries it at once.
+    /// What has stood in water is wet, and drips until it is not; fire dries it at once, and so does what glows inside it.
     fn drips(&mut self, m: &Mob) {
         let soaks = m.h < 0.4 && self.doused_at(m.x, m.y);
         if !soaks && !self.tread.walkers.iter().any(|w| w.who == m.id + 1 && w.wet > 0.) { return; }
         let w = self.tread.walker(m.id + 1);
         if soaks { (w.wet, w.drip) = (1., 0.); return; }
-        w.wet = if m.burning() { 0. } else { (w.wet - DT / SOAKED).max(0.) };
+        w.wet = if m.burning() || m.sap().is_some_and(gem_matter::bank::sears) { 0. } else { (w.wet - DT / SOAKED).max(0.) };
         w.drip += DT * w.wet;
         if w.drip < DRIPS_EVERY { return; }
         w.drip = 0.;

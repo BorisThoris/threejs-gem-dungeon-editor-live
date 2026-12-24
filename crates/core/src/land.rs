@@ -18,7 +18,7 @@ pub const SKY: f32 = 99.;
 /// How high the sea stands. Beyond the shore there is nothing but it.
 pub const SEA: f32 = -1.5;
 /// The most the ground rises from one tile to the next, where feet go.
-pub const SLOPE: f32 = 0.4;
+pub const SLOPE: f32 = crate::heights::CLIMB;
 /// And the most that is made so.
 const EASY: f32 = 0.38;
 /// The highest and lowest anything of the land can be: to that height the sun is followed.
@@ -204,13 +204,13 @@ impl Floor {
         f
     }
 
-    fn plot(&mut self, x: i32, y: i32, spot: Spot, ground: f32, ceil: f32) {
+    pub(crate) fn plot(&mut self, x: i32, y: i32, spot: Spot, ground: f32, ceil: f32) {
         let i = (y * self.w + x) as usize;
         // What was over it stays over it.
         if ceil < SKY { self.over[i] = if self.tiles[i].open() { ceil + 0.75 } else { self.ceil[i].max(ceil + 0.5) }; }
         (self.tiles[i], self.flags[i], self.room_at[i], self.ground[i], self.ceil[i], self.soil[i]) = (Tile::Floor, 0, spot as i16, ground, ceil, Soil::Built);
     }
-    fn wall(&mut self, x: i32, y: i32, ground: f32, top: f32) {
+    pub(crate) fn wall(&mut self, x: i32, y: i32, ground: f32, top: f32) {
         let i = (y * self.w + x) as usize;
         (self.tiles[i], self.flags[i], self.room_at[i], self.ground[i], self.ceil[i], self.over[i], self.soil[i]) = (Tile::Wall, SOLID | OPAQUE, -1, ground, top, 0., Soil::Built);
     }
