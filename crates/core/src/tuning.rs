@@ -2744,7 +2744,6 @@ pub mod snow {
     pub const THAWS_ROOF: f32 = 3.;
     /// How much of loose snow is ice, and what share of a bay's weight has to come or go before the frame is told.
     pub const LOOSE: f32 = 0.3;
-    pub const FEELS: f32 = 0.02;
     /// So steep a roof lets it go, once it is so deep there and dry.
     pub const STEEP: f32 = 0.6;
     pub const SLIDES: f32 = 70.;

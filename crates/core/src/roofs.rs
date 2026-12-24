@@ -87,12 +87,10 @@ impl World {
         let (x, y) = self.floor.mid(tile);
         (self.about(x, y) - self.sky_air(x, y)) * THROUGH
     }
-    /// The frame is told when what lies there has come to weigh something else than it bears.
+    /// The frame is told what lies there, and knows itself whether that is worth a word.
     fn roof_bears(&mut self, tile: usize) {
-        let room = self.floor.room_at[tile];
         let on = self.snow.roofs.at(tile).map_or(0, Roof::weighs);
-        let bears = self.building.frames.iter().find(|f| f.room == room).and_then(|f| f.bays.iter().find(|b| b.tile == tile)).map_or(0, |b| b.laden());
-        if on != bears && (on == 0 || (on - bears).abs() >= (BAY_WEIGHS * FEELS) as i32 * UNIT) { self.roof_laden(tile, on); }
+        self.roof_laden(tile, crate::frame::Lies::Snow, on);
     }
     fn roof_is(&mut self, r: Roof) {
         self.snow.roofs.put(r);
