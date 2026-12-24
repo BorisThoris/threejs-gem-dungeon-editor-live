@@ -20,7 +20,7 @@ impl World {
     /// How high the top of a cell is: its ground, and what is heaped on that.
     fn heap_top(&self, at: u32) -> f32 {
         let (x, y) = self.pools.spot(at);
-        self.floor.ground_at(x, y) + self.pools.place(at).map(|i| self.pools.cells[i]).filter(|c| rests(c.stuff).is_some()).map_or(0., |c| c.deep * HIGH)
+        self.floor.bare_at(x, y) + self.pools.place(at).map(|i| self.pools.cells[i]).filter(|c| rests(c.stuff).is_some()).map_or(0., |c| c.deep * HIGH)
     }
     /// How high what is heaped at a point lies over the ground, in tiles.
     pub fn heaped(&self, x: f32, y: f32) -> f32 { self.pools.at(x, y).filter(|p| rests(p.0).is_some()).map_or(0., |p| p.1 * HIGH) }

@@ -150,7 +150,7 @@ mod tests {
     /// On whole floors: none is steeper than it rests, none lies where it must not, and under every torn wall there is a heap.
     #[test]
     fn what_came_off_a_wall_lies_at_its_foot() {
-        let (mut torn, mut most) = (0, 0);
+        let (mut torn, mut most, mut worst) = (0, 0, (0, 0));
         for seed in 1..25 { for depth in 1..4 {
             let f = Floor::generate(seed, depth, Default::default());
             let (form, biomes) = (Form::of(&f), vec![0; f.tiles.len()]);
@@ -158,7 +158,7 @@ mod tests {
             d.build(&f, &form, &biomes, &mut slabs);
             let mut l = Level::default();
             l.build(&f);
-            most = most.max(slabs.len());
+            if slabs.len() > most { (most, worst) = (slabs.len(), (seed, depth)); }
             assert!(slabs.len() > 100 && slabs.len() < 30_000, "seed {seed}: {}", slabs.len());
             for ((x, y), h) in &d.tops {
                 let i = (y / N * f.w + x / N) as usize;
@@ -170,7 +170,7 @@ mod tests {
                 torn += (d.over(x as f32 + a, y as f32 + b) > 0.12) as i32;
             } } }
         } }
-        println!("{torn} heaps under torn walls, {most} pieces at most");
+        println!("{torn} heaps under torn walls, {most} pieces at most, on seed and depth {worst:?}");
         assert!(torn > 10, "{torn}");
     }
 }

@@ -213,12 +213,14 @@ pub struct Floor {
     pub tall: bool, pub treads: Vec<u8>,
     /// What lies over the ground to walk on, which of them is over each tile (counted from 1, or no list at all), and what carries some of them up and down. See `crate::decks`.
     pub decks: Vec<crate::decks::Deck>, pub deck_at: Vec<u16>, pub rafts: Vec<crate::decks::Raft>,
+    /// How high what is heaped on the ground lies over it: see `crate::mounds`.
+    pub heaps: crate::mounds::Mounds,
 }
 // Whole, and not as what a seed draws: a build that draws floors otherwise spoils no save.
 pack!(Floor {
     seed, depth, w, h, tiles, flags, room_at, door_at, ceil, ground, rooms, doors, things, spawns, opened, start, exit, exit_room, toll, free_gems,
     made,
-    nature, plan, over, soil, tall, treads, walls, decks, deck_at, rafts, springs,
+    nature, plan, over, soil, tall, treads, walls, decks, deck_at, rafts, springs, heaps,
 });
 
 pub fn is_solid(k: ThingKind) -> bool {
@@ -290,10 +292,13 @@ impl Floor {
     }
 
     pub fn ceil_at(&self, x: f32, y: f32) -> f32 { self.ceil[self.idx(x, y)] }
+    /// How high whatever stands there stands: on the ground, or on what is heaped on it.
     pub fn ground_at(&self, x: f32, y: f32) -> f32 {
         let i = self.idx(x, y);
-        if self.treads.is_empty() && self.soil.is_empty() { self.ground[i] } else { self.ground_in(i, x - x.floor(), y - y.floor()) }
+        if self.treads.is_empty() && self.soil.is_empty() && self.heaps.none() { self.ground[i] } else { self.ground_in(i, x - x.floor(), y - y.floor()) }
     }
+    /// The ground itself.
+    pub fn bare_at(&self, x: f32, y: f32) -> f32 { self.bare_in(self.idx(x, y), x - x.floor(), y - y.floor()) }
 
     /// The best of several layouts, every one of which passes its own audit. See `delve`.
     pub fn generate(seed: u32, depth: u32, opts: Options) -> Floor { crate::delve::floor(seed, depth, opts) }
@@ -485,7 +490,7 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
         plan: Default::default(),
         walls: Default::default(),
         springs: vec![],
-        tall: false, treads: vec![],
+        heaps: Default::default(), tall: false, treads: vec![],
         decks: vec![], deck_at: vec![], rafts: vec![],
     }
 }

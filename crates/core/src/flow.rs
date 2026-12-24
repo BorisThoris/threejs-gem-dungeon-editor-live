@@ -34,7 +34,7 @@ pub struct Run {
     to: Vec<u8>, pub(crate) shut: Vec<bool>,
     /// Tiles where what lies there was laid to stay.
     pub(crate) still: Vec<usize>,
-    awake: VecDeque<u32>, up: Vec<bool>, beat: u32, turn: u32,
+    awake: VecDeque<u32>, up: Vec<bool>, pub(crate) beat: u32, turn: u32,
     /// Cells that gave something away this turn, and to which.
     swept: Vec<(u32, u32)>, seen: Vec<u32>, stamp: u32,
     /// How much of every stuff there has been, and what became of it.
@@ -254,6 +254,8 @@ impl World {
     pub(crate) fn flow_step(&mut self) {
         let r = &mut self.pools.run;
         r.beat = r.beat.wrapping_add(1);
+        self.mounds_step();
+        let r = &mut self.pools.run;
         if !r.beat.is_multiple_of(EVERY) || r.awake.is_empty() { return; }
         r.turn = r.turn.wrapping_add(1);
         r.swept.clear();

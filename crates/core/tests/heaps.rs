@@ -42,7 +42,7 @@ fn a_heap_falls_over_the_edge_of_a_floor_and_does_not_climb_it() {
         for y in 3..11 { for x in 9..14 { let i = w.floor.idx(x as f32 + 1., y as f32); if w.floor.tiles[i] == Tile::Floor { w.floor.ground[i] = -1.; } } }
         for _ in 0..4 { w.lab_pour(Stuff::Sand, from, 6.5); wait(&mut w, 1.); }
         wait(&mut w, 10.);
-        let (up, down) = w.pools.cells.iter().filter(|c| c.stuff == Stuff::Sand).fold((0., 0.), |a, c| { let p = w.pools.spot(c.at); if w.floor.ground_at(p.0, p.1) < -0.5 { (a.0, a.1 + c.deep) } else { (a.0 + c.deep, a.1) } });
+        let (up, down) = w.pools.cells.iter().filter(|c| c.stuff == Stuff::Sand).fold((0., 0.), |a, c| { let p = w.pools.spot(c.at); if w.floor.bare_at(p.0, p.1) < -0.5 { (a.0, a.1 + c.deep) } else { (a.0 + c.deep, a.1) } });
         println!("from {from}: {up} above, {down} below");
         assert!(if falls { down > 0.5 && up > 0.5 } else { up == 0. && down > 1. }, "from {from}: {up} above, {down} below");
         balanced(&w, Stuff::Sand);
@@ -114,4 +114,23 @@ fn the_yard_has_its_heaps_and_they_lie_still() {
     wait(&mut w, 15.);
     for (s, _, _, much) in land::HEAPS { println!("{s:?} {:?}", shape(&w, s)); assert!((w.pools.all_of(s) - much).abs() < 0.2, "{s:?} {}", w.pools.all_of(s)); }
     assert_eq!(w.pools.awake(), 0);
+}
+
+/// What a hand can be laid on is there for everybody: feet go up it, a line stops in it, and over it one sees.
+#[test]
+fn a_heap_bears_feet_and_stops_what_flies_into_it() {
+    let mut w = bare();
+    w.floor.tall = true;
+    for _ in 0..5 { w.lab_pour(Stuff::Earth, 9.5, 6.5); wait(&mut w, 1.); }
+    wait(&mut w, 8.);
+    let g = w.floor.bare_at(9.5, 6.5);
+    let top = w.floor.ground_at(9.5, 6.5) - g;
+    assert!(top > 0.4 && (top - w.heaped(9.5, 6.5)).abs() < 0.15, "{top} high, and {} of it there", w.heaped(9.5, 6.5));
+    let line = |z: f32| nav::sees(&w.floor, (9.5, 9.8, g + z), (9.5, 3.8, g + z), false);
+    assert!(!line(top * 0.6) && line(top + 0.1), "{top} high");
+    assert!(nav::flight(&w.floor, (9.5, 9.8, g + top * 0.6), -std::f32::consts::FRAC_PI_2, 0., 6.) < 3.4);
+    (w.player.x, w.player.y) = (9.5, 9.5);
+    let mut high = 0f32;
+    for _ in 0..150 { w.player.lives = 9; w.step(&Input { my: -1., aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() }); assert!((w.player.z - w.floor.ground_at(w.player.x, w.player.y)).abs() < 0.3); high = high.max(w.player.z - g); }
+    assert!(high > top * 0.8 && w.player.y < 5., "up to {high} of {top}, at {}", w.player.y);
 }

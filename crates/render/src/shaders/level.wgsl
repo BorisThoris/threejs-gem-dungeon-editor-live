@@ -184,11 +184,21 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
             // Damp, and so darker than a path in the sun.
             color = mix(tint(PATH_DARK, b), tint(PATH_LIGHT, b), k).rgb * vec3f(0.5, 0.45, 0.42);
             if (crumbs) {
-                let q = floor(m.at.xy * GRAINS); let stone = hash(floor(q / 2.0 + noise(q * 0.6)) + 9.0);
+                // Fine grains, and among them larger bits: a chip is as wide as it is long, a splinter is not, and lies as it fell.
+                let q = floor(m.at.xy * GRAINS); let wood = layer == 0; let falls = hash(floor(q / 5.0 + noise(q * 0.3) * 1.5) + 3.0);
+                let along = select(q, q.yx, falls > 0.5); let bit = select(floor(q / 3.0 + noise(q * 0.4)), floor(vec2f(along.x / 6.0 + hash(vec2f(along.y, 1.0)) * 5.0, along.y)), wood);
+                let what = hash(bit + 9.0); let big = what > select(0.84, 0.83, wood);
                 // Mortar is pale and shows on a dark floor. On a pale one it is the dirt in it that shows.
                 let own = textureSampleGrad(wall_color, chunky, vec2f(0.5), layer, vec2f(9.0, 0.0), vec2f(0.0, 9.0)).rgb; let under = dot(textureSampleGrad(flat_color, chunky, vec2f(0.5), layer, vec2f(9.0, 0.0), vec2f(0.0, 9.0)).rgb, vec3f(0.3, 0.59, 0.11));
-                let grey = dot(own, vec3f(0.3, 0.59, 0.11)); let tone = select(max(under * 1.45, 0.07), under * 0.42, under > 0.15);
-                color = mix(own / max(grey, 0.01), vec3f(1.12, 1.0, 0.8), 0.5) * tone * select(0.5 + 0.7 * floor(hash(q) * 4.0) / 3.0, 1.6, stone > 0.88);
+                let hue = own / max(dot(own, vec3f(0.3, 0.59, 0.11)), 0.01); let fine = 0.5 + 0.7 * floor(hash(q) * 4.0) / 3.0;
+                if (wood) { color = select(mix(hue, vec3f(1.0), 0.45) * under * 0.4 * fine, mix(hue, vec3f(1.12, 1.0, 0.8), 0.3) * under * (1.5 + 1.6 * fract(what * 37.0)), big); }
+                else if (layer == 2) {
+                    // The joints were packed with earth, and what grew on them came down too.
+                    let moss = vec3f(0.62, 1.3, 0.2) * under * (0.4 + 0.5 * fract(what * 37.0) + 0.5 * fine);
+                    let dirt = mix(color, vec3f(dot(color, vec3f(0.3, 0.59, 0.11))), 0.45) * (0.48 + 0.45 * fine);
+                    color = select(dirt, select(hue * under * (1.2 + 0.4 * fine), moss, what > 0.9), big);
+                }
+                else { let tone = select(max(under * 1.45, 0.07), under * 0.42, under > 0.15); color = mix(hue, vec3f(1.12, 1.0, 0.8), 0.5) * tone * select(fine, 1.3 + 0.7 * fract(what * 37.0), big); }
             }
             n = facet; glow = 0.0; gloss = 0.0;
         }

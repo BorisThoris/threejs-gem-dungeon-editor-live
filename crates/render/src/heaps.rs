@@ -1,6 +1,6 @@
 //! What lies in heaps (`gem_core::heaps`), as ground that rises: a slab for every cell of it, between corners that are as high as
-//! the cells about them. `level.wgsl` paints them with what lies there, as it does the floor. Whatever stands on a heap is
-//! drawn on it, by `over`; the rules have its feet on the floor.
+//! the cells about them. `level.wgsl` paints them with what lies there, as it does the floor. The rules
+//! have the same shape in `gem_core::mounds`.
 
 use crate::level::{Slab, on_heap, solid};
 use gem_core::World;
@@ -47,7 +47,7 @@ impl Heaps {
             let g = ground(&w.floor, (*x, *y));
             let own = at.map(|c| self.corners[&c]);
             // On a slope each corner has its own ground.
-            let foot = |k: usize| { let inside = |c: i32, own: i32| (c as f32 + if c == own { 0.02 } else { -0.02 }) / CELLS as f32; w.floor.ground_at(inside(at[k].0, *x), inside(at[k].1, *y)) };
+            let foot = |k: usize| { let inside = |c: i32, own: i32| (c as f32 + if c == own { 0.02 } else { -0.02 }) / CELLS as f32; w.floor.bare_at(inside(at[k].0, *x), inside(at[k].1, *y)) };
             let tops = std::array::from_fn(|k| foot(k) + own[k]);
             let near = |c: (i32, i32), k: usize| self.corners.get(&c).copied().unwrap_or(if solid(&w.floor, c.0.div_euclid(CELLS), c.1.div_euclid(CELLS)) { own[k] } else { 0. });
             let falls = |dx: i32, dy: i32| std::array::from_fn(|k| (near((at[k].0 - dx, at[k].1 - dy), k) - near((at[k].0 + dx, at[k].1 + dy), k)) * CELLS as f32 / 2.);
@@ -75,7 +75,7 @@ impl Heaps {
         ((h(0, 0) * (1. - u) + h(1, 0) * u) * (1. - v) + (h(0, 1) * (1. - u) + h(1, 1) * u) * v).max(0.)
     }
 }
-fn ground(f: &Floor, (x, y): (i32, i32)) -> f32 { f.ground_at((x as f32 + 0.5) / CELLS as f32, (y as f32 + 0.5) / CELLS as f32) }
+fn ground(f: &Floor, (x, y): (i32, i32)) -> f32 { f.bare_at((x as f32 + 0.5) / CELLS as f32, (y as f32 + 0.5) / CELLS as f32) }
 
 #[cfg(test)]
 mod tests {

@@ -30,6 +30,7 @@ pub mod falls;
 pub mod heights;
 mod banks;
 pub mod heaps;
+pub mod mounds;
 pub mod levels;
 mod heat;
 pub mod hems;

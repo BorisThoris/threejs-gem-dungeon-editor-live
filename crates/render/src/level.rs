@@ -705,9 +705,9 @@ impl Level {
     }
 
     /// Where whatever stands there is drawn: on the ground, or on what is heaped there.
-    pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.floor_at(x, y) + self.heaped(x, y) }
-    /// How high what lies there rises over the ground: what was poured, or what came off the wall.
-    pub fn heaped(&self, x: f32, y: f32) -> f32 { self.heaps.over(x, y).max(self.drifts.over(x, y)) }
+    pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.floor_at(x, y) + self.heaps.over(x, y).max(self.drifts.over(x, y)) }
+    /// How much higher what came off the wall lies there than where the rules have feet.
+    pub fn drifted(&self, x: f32, y: f32) -> f32 { (self.drifts.over(x, y) - self.heaps.over(x, y)).max(0.) }
     fn floor_at(&self, x: f32, y: f32) -> f32 {
         let (u, v) = (x - x.floor(), y - y.floor());
         let (x, y) = (x.floor() as i32, y.floor() as i32);
