@@ -734,8 +734,9 @@ pub mod minds {
     pub const CLUB_TRIES: f32 = 4.;
     pub const CLUB_AGAIN: f32 = 6.;
     pub const CLUB_GRAINS: usize = 170;
-    /// Less than this much of what its hand is made for is no weapon.
-    pub const STUMP: f32 = 0.35;
+    /// Less than this much of what its hand is made for is no weapon. With just so much it is not `able::UNARMED` any more, and
+    /// the far end of a snapped sword is a little over it.
+    pub const STUMP: f32 = 0.32;
     /// How long the weapon of one who is dead lies there whole for others to take.
     pub const LOOT_LASTS: f32 = 45.;
     /// How much of a blow plates on straps take, and how much more it does where they are gone.
@@ -1160,7 +1161,7 @@ pub mod able {
     /// Less of its heart than this and it ends; it sees less than this and is blind; its weapon is less than this and is none.
     pub const BEATS: f32 = 0.2;
     pub const BLIND: f32 = 0.33;
-    pub const UNARMED: f32 = 0.2;
+    pub const UNARMED: f32 = 0.15;
 }
 
 /// What a hand can do in the lab. See `crate::tries`.
@@ -1984,6 +1985,8 @@ pub mod masonry {
     /// stone in a whole wall. So much of that is left to one that nothing holds.
     pub const TOUGH: f32 = 1. / 60.;
     pub const ALONE: f32 = 0.3;
+    /// So many blocks at the most feel one blow.
+    pub const OUT_OF: usize = 2;
     /// A bomb, in the same measure, right beside it.
     pub const BLAST: f32 = 24.;
     /// What is left of a stuff's strength where two of its blocks meet.
@@ -2939,8 +2942,6 @@ pub mod drifts {
     /// How many tiles of the oldest wall have shed a stone since they were last swept, and how big those are, in cubic tiles.
     pub const SHED: f32 = 1.;
     pub const STONE: [f32; 2] = [0.005, 0.12];
-    /// How much of the earth that came through a hole in a wall still lies there, by how big the hole is.
-    pub const COMES: f32 = 0.3;
     /// No higher than a hand, in tiles: feet, shots and whoever hides know nothing of it.
     pub const HAND: f32 = 0.25;
 }
@@ -2974,6 +2975,26 @@ pub mod form {
     pub const TORN: [f32; 2] = [1.32, 2.2];
     pub const TORN_LESS: f32 = 0.3;
     pub const TORN_DEEP: f32 = 0.26;
+}
+
+/// What digs: see `crate::picks`.
+pub mod picks {
+    /// The share of a blow that has to be point.
+    pub const POINTED: f32 = 0.5;
+    /// How much deeper a good point goes into what breaks in blocks; what is left of a blow in wood, that holds it, and on iron.
+    pub const GOES_IN: f32 = 0.5;
+    /// The same of an edge on stone, and of a hammer.
+    pub const SLIDES: f32 = 0.7;
+    pub const STICKS: f32 = 0.35;
+    pub const RINGS: f32 = 0.1;
+    /// What a blow takes off the point, where an edge that is drawn along stone loses 1.
+    pub const KEEPS: f32 = 0.15;
+    /// How high over the eye a roof can be reached; how much less the bay bears for each point of harm; the crumbs of a blow.
+    pub const OVERHEAD: f32 = 1.85;
+    pub const ROOF: f32 = 0.04;
+    pub const CRUMBS: usize = 10;
+    /// Of the rooms where rock is bare and nobody mined, so many have one lying in them.
+    pub const IN_ROCK: f32 = 0.2;
 }
 
 pub mod save {

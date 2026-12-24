@@ -240,6 +240,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         WPistol => { m.within(v(-0.24, 0.05, 0.17), aim(v(0.9, 0., 0.28), v(0.3, 0., -0.9)), |m| crate::guns::pistol(m, 1.2)); }
         WBlunderbuss => { m.within(v(-0.26, 0.05, 0.17), aim(v(0.9, 0., 0.34), v(0.3, 0., -0.9)), |m| crate::guns::blunderbuss(m, 1.05)); }
         WSpear => { m.within(v(-0.16, 0.05, 0.26), aim(v(0.8, 0., 0.42), SOUTH), spear); }
+        WPick => { m.within(v(-0.14, 0.05, 0.10), aim(v(0.62, 0., 0.7), v(0.7, 0., -0.6)), crate::foes::pick); }
         WAxe => { m.within(v(-0.20, 0.05, 0.10), aim(v(0.62, 0., 0.7), v(0.7, 0., -0.6)), axe); }
         // Relics: an assayer's token, a gleaner's hook, a drowned man's glove, a flint pommel, a folded letter, a company seal.
         RChit => { m.turn(BRASS, Shape::Cyl(0.21, 0.035, 0.015), v(0., 0., 0.23), roll(0.9)).join_turn(0., BRASS.up(-1.4), Shape::Ring(0.15, 0.022), v(0., 0.035, 0.255), roll(0.9)).cut_turn(SHADE, block(0.05, 0.05, 0.2, 0.), v(0., 0., 0.23), roll(0.9)); }

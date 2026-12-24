@@ -37,7 +37,7 @@ struct Globals {
     fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
     soak: vec4f,     // how wet the ground is; lightning; rime on what is out in the open; how much of the day it is
     warmth: vec4f,   // the nearest place whose ground is warm from below: where, how far round (0: none); how green grass is elsewhere
-    gas: vec4f,      // 1 when something else than smoke hangs in the air too; -
+    gas: vec4f,      // 1 when something else than smoke hangs in the air too; 1 when snow lies anywhere, or it is wet from rain or melt
     clouds: vec4f,   // how far the wind has carried the clouds, in tiles; how hard it comes down on the land
     // The crowns of the trees next to the eye, two for each: its middle; one over how far it reaches, which is 0 for none. Then the way to the
     // sun from it, were it a ball; one over half its height.
@@ -150,6 +150,9 @@ fn gleam(p: vec2f) -> f32 {
     let s = sin(dot(p, to) * 0.35 - g.wind.w + 0.5 * sin(y * 0.7 + 2.0) + 0.3 * sin(y * 1.7));
     return 1.0 + s * s * s * select(0.3, 0.65, s > 0.0) * min(g.wind.z * 0.25, 1.0) * (1.0 - 0.7 * g.fall.w);
 }
+/// What is no number, or endless, is nothing: for whoever reads a pixel for its neighbours too, or one bad one blackens all about it. Told
+/// by its bits, for a compiler may take it that there is no such thing and leave out a comparison.
+fn sound(c: vec4f) -> vec4f { let all = vec4u(0x7f800000u); return select(c, vec4f(0.0), (bitcast<vec4u>(c) & all) == all); }
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2627, 0.678, 0.0593)); }
 fn to_srgb(c: vec3f) -> vec3f { let x = max(c, vec3f(0.0)); return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308)); }
 fn to_linear(c: vec3f) -> vec3f { return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045)); }

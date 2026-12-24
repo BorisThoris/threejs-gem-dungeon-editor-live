@@ -494,7 +494,7 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
             let Some(p) = k else { continue };
             w.player.face = (t.2 - p.1).atan2(t.1 - p.0);
             if !w.player.weapons.contains(&Weapon::Axe) { w.player.weapons.push(Weapon::Axe); }
-            w.player.weapon = Weapon::Axe;
+            w.equip(Weapon::Axe);
             count[3] += (0..12).any(|_| { put(&mut w, p.0, p.1); blow(&mut w, DOWN); w.floor.things[t.0].state == DEAD }) as usize;
         }
         for (k, t) in traps.iter().enumerate() {
