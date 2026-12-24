@@ -480,6 +480,30 @@ fn nothing_is_forgotten() {
     w.lab_pour(Stuff::Water, w.player.x, w.player.y + 2.);
     for k in 0..200 { w.player.lives = 9; w.step(&about(k)); }
     on("a glade in the rain", w, &|w| w.sky.on && w.sky.soaked > 0. && !w.pools.cells.is_empty() && w.green.tufts.iter().any(|t| t.high > 0. && t.worn > 0.));
+    // A blade alight from the tip on; a dart in the air; crumbs along a wall that somebody has blown at; and two who stand guard and talk.
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let k = w.player.weapon as usize;
+    w.player.gear.bound.coats[k] = Some(craft::Coat { stuff: Stuff::Oil, left: 1 });
+    w.lab_blade();
+    for _ in 0..30 { w.step(&Input::default()); }
+    on("a blade alight", w, &|w| (1..blaze::LONG as u32).contains(&w.player.gear.blaze.lit.count_ones()));
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    for t in &mut w.floor.things { if t.kind != ThingKind::Brazier { t.gone = true; } }
+    let i = w.floor.add_thing(ThingKind::Dart, 9.5, 7.5, 0).id;
+    (w.player.x, w.player.y) = (9.5, 10.5);
+    (w.floor.things[i].state, w.floor.things[i].t) = (1, 0.);
+    for _ in 0..60 { if !w.darts().is_empty() { break; } w.step(&Input::default()); }
+    on("a dart in the air", w, &|w| !w.darts().is_empty());
+    let mut w = World::new(7, Delver::ALL[0]);
+    let (had, at) = (w.floor.crumbs.lie.len(), w.floor.crumbs.lie[0].tile as i32);
+    w.lab_bomb((at % w.floor.w) as f32 + 0.5, (at / w.floor.w) as f32 + 0.5);
+    for _ in 0..200 { w.step(&Input::default()); }
+    on("crumbs that were blown at", w, &|w| (1..had).contains(&w.floor.crumbs.lie.len()));
+    let mut w = (0..40).map(|seed| World::new(seed, Delver::ALL[0])).find(|w| w.pair.is_some()).expect("two who stand guard");
+    for _ in 0..200 { w.step(&Input::default()); }
+    on("two who talk", w, &|w| w.pair.is_some());
     // What a creature has on its mind.
     use life::{drives, herd, senses};
     let mut w = World::lab(5);
