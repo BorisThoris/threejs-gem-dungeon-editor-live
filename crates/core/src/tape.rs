@@ -399,7 +399,7 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, life, sky, green, home, shown: _, player: p, mobs: _,
+    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, life, sky, snow: _, leaves: _, litter: _, green, haven, home, shown: _, player: p, mobs: _,
         lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke: _, codex: _, ways, sim: s } = w;
     vec![
         part("run", &|h| {
@@ -503,12 +503,15 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for m in &w.mobs { h.n(m.id as u64); h.t(&m.soul); }
         }),
         part("weather", &|h| if sky.on { h.n(sky.seed as u64); h.n(sky.clock.to_bits()); h.n(sky.ahead.to_bits()); h.n(sky.out.to_bits()); h.f(&[sky.soaked, sky.lying]); h.t(&sky.fixed); }),
+        part("snow", &|h| if sky.on { h.n(w.snow.all); h.f(&[w.snow.peak]); }),
+        part("litter", &|h| if sky.on { h.n(w.litter.all); }),
         part("green", &|h| for t in &green.tufts { h.n(t.sort as u64); h.f(&[t.high, t.full, t.worn, t.burnt]); }),
         part("trials", &|h| {
             if let Some(a) = &w.arena { h.f(&[a.x, a.y, a.from, a.until, a.angle, a.inner, a.outer]); h.i(&[a.arms as i32, a.room]); }
             if let Some(m) = &w.memory { h.i(&[m.room, m.show, m.expect as i32]); h.i(&m.order); h.f(&[m.t]); h.b(&[m.playing]); }
             if let Some(b) = &w.boss { h.i(&[b.hp, b.max, b.beat]); h.f(&[b.x, b.y, b.progress, b.radius]); h.b(&[b.warning, b.outer]); let c = &b.crown; h.n(c.by as u64); h.f(&[c.to, c.fed]); h.u(&[c.runs, c.dam.map_or(0, |d| d + 1)]); }
         }),
+        part("the haven", &|h| h.t(haven)),
         part("the Warden's mind", &|h| { let m = &s.warden; h.f(&[m.lured_until, m.scent_at, m.back_at, m.beat_at, m.search, m.braced_until, m.bit_until, s.stolen, s.pulled]); h.b(&[m.learned, m.kept_out]); h.i(&[m.wounds]); }),
         part("the rest", &|h| {
             for v in [&s.walk, &s.thru, &s.shun, &s.deaf] { h.b(v); }

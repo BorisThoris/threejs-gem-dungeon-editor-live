@@ -12,11 +12,14 @@ use crate::dsp::{BLOCK, Dice, Pass::*, ease, midi};
 use crate::voice::{Body::*, Bus, HERE, Place, Pool, Src::*, T, Tone};
 
 mod above;
+mod haven;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Piece { Title, Floor(u8), /// Between floors, and at the crossroads: a held breath.
     Hush, Boss, Won, Lost, /// Under an open sky. 0 day, 1 morning or evening, 2 night, 3 rain.
-    Above(u8) }
+    Above(u8),
+    /// Where one is safe: how many voices, and the floor.
+    Haven(u8, u8) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Cue { pub piece: Piece, pub tension: f32, pub chase: bool, /// Something smaller than the Warden wants you dead.
     pub fight: bool, /// The Crown below half: the beat quickens, as its blows do.
@@ -142,6 +145,8 @@ impl Score {
     pub fn run(&mut self, cue: &Cue, bus: &mut Bus) {
         let block = BLOCK as f32;
         ease(&mut self.tension, cue.tension, 0.0006);
+        // A voice more or less is the same piece.
+        if matches!((cue.piece, self.piece), (Piece::Haven(_, a), Piece::Haven(_, b)) if a == b) { self.piece = cue.piece; }
         if cue.piece != self.piece { self.begin(cue.piece); }
         self.due -= block;
         if self.nudge != 0. {
@@ -191,6 +196,7 @@ impl Score {
             Piece::Won => { self.won(); self.pos += 1; }
             Piece::Lost => { self.lost(); self.pos += 1; }
             Piece::Above(hour) => self.above(hour),
+            Piece::Haven(voices, d) => self.haven(voices, (d.clamp(1, 3) - 1) as usize),
         }
     }
 
