@@ -4,6 +4,7 @@
 //     [--flags "<Chrome flags>"] [--gpu "RTX 3090"]
 // --both plays it twice in one browser, on WebGPU and then on WebGL 2; the pictures are out-webgpu.png and out-webgl.png.
 // --url plays a build that is already served somewhere, such as a preview deploy, instead of dist/.
+// It refuses a dist/ that is older than its source; --as-built plays it all the same.
 // --mouse then starts a run by hand and checks that the page takes the mouse and gives it back without a complaint.
 // --phone plays on a small screen with two pixels to each unit, then starts a run by touch. It fails when the canvas has fewer pixels
 // than the screen, or when a touch lands anywhere but under the finger. The scale is Chrome's own flag: the one Playwright pretends
@@ -17,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from './browser-safety.mjs';
 import { freePort } from './free-port.mjs';
+import { mustBeFresh } from './fresh-dist.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (name, or) => { const i = process.argv.indexOf(name); return i < 0 ? or : process.argv[i + 1]; };
@@ -125,6 +127,7 @@ async function play(context, webgl, shot) {
   await Promise.race([broken, page.close()]);
 }
 
+if (!has('--url')) mustBeFresh(root);
 const server = has('--url') ? null : spawn(process.execPath, [path.join(root, 'scripts/build-web.mjs'), '--no-build', '--serve', String(port)], { stdio: 'inherit', windowsHide: true });
 let browser;
 let failed = false, wrongCard = false;

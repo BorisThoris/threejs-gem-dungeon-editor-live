@@ -44,7 +44,8 @@ const WHOLE: u32 = 1 << 31;
 const HELD: u32 = 1 << 28;
 
 /// One figure's slots on the card: where they start, and how many are drawn from afar, from the middle distance and near.
-struct Fig { at: u32, /// Of something grown, how many show while it is whole, and how many of those are its trunk.
+struct Fig { /// Whose slots these are: the lab's draft has others as soon as it is changed.
+    of: usize, room: u32, at: u32, /// Of something grown, how many show while it is whole, and how many of those are its trunk.
     shell: u32, trunk: u32, n: [u32; 3], /// All of them, with what is inside: for one that has been broken open.
     all: u32, /// Where each slot went, by its place in the plan.
     to: Vec<u32> }
@@ -250,7 +251,8 @@ impl Grains {
     fn fig(&mut self, f: Figure) -> &Fig {
         let k = f as usize;
         if self.figs.len() <= k { self.figs.resize_with(Figure::ALL.len().max(k + 1), || None); }
-        if self.figs[k].is_none() {
+        let of = std::ptr::from_ref(plan(f)) as usize;
+        if self.figs[k].as_ref().is_none_or(|g| g.of != of) {
             let slots = &plan(f).slots;
             let mut order: Vec<u32> = (0..slots.len() as u32).collect();
             // Past the last of them is what is never drawn.
@@ -259,19 +261,22 @@ impl Grains {
             if gem_matter::tree::is(f) { order.sort_by_key(|&i| (slots[i as usize].core, (i.wrapping_mul(0x9e37_79b1) as f32 / if is_stem(&slots[i as usize]) { STEM } else { 1. }) as u32, i)); }
             // Of the first of them, the first sixteenth again stands for all.
             else { order.sort_by_key(|&i| rank(i) << 2 | (whim(i as usize) * 4096.) as u32 & 3); }
-            let at = self.slots.len() as u32;
+            // In its old place if it goes in there, else after the rest.
+            let old = self.figs[k].as_ref().filter(|g| g.room as usize >= slots.len()).map(|g| (g.at, g.room));
+            let (at, room) = old.unwrap_or((self.slots.len() as u32, slots.len() as u32));
+            if old.is_some() { self.sent = self.sent.min(at as usize); } else { self.slots.resize((at + room) as usize, [0; 4]); }
             let mut to = vec![0; slots.len()];
             for (j, &i) in order.iter().enumerate() {
                 let s = &slots[i as usize];
                 to[i as usize] = j as u32;
                 let n = s.normal;
-                self.slots.push([q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16 | if s.thin { THIN } else { 0 }, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32 | shape(s)) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (s.glow as u32) << 24]);
+                self.slots[at as usize + j] = [q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16 | if s.thin { THIN } else { 0 }, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32 | shape(s)) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (s.glow as u32) << 24];
             }
             let n = [0, 1, 3].map(|r| order.iter().filter(|&&i| rank(i) <= r).count() as u32);
             let all = order.iter().filter(|&&i| rank(i) <= 4).count() as u32;
             let shell = slots.iter().filter(|s| !s.core).count() as u32;
             let trunk = slots.iter().filter(|s| is_stem(s)).count() as u32;
-            self.figs[k] = Some(Fig { at, shell, trunk, n, all, to });
+            self.figs[k] = Some(Fig { of, room, at, shell, trunk, n, all, to });
         }
         self.figs[k].as_ref().expect("made above")
     }
@@ -541,7 +546,7 @@ impl Grains {
             let to = (self.slots.len() as u32).div_ceil(WIDE);
             self.slots.resize((to * WIDE) as usize, [0; 4]);
             put_rows(q, &c.slots, from, bytemuck::cast_slice(&self.slots[(from * WIDE) as usize..(to * WIDE) as usize]), 16);
-            let used = self.figs.iter().flatten().map(|f| f.at as usize + f.to.len()).max().unwrap_or(0);
+            let used = self.figs.iter().flatten().map(|f| (f.at + f.room) as usize).max().unwrap_or(0);
             self.slots.truncate(used);
             self.sent = used;
         }
