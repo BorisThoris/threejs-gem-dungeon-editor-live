@@ -986,7 +986,7 @@ impl World {
         const PARTS: usize = 2;
         let dt = DT / PARTS as f32;
         // In sand that is full of water it goes down slowly, and hardly any other way.
-        let sucks = self.sucks(s.of, l.at.0, l.at.1);
+        let sucks = self.sucks(s.of, l.at.0, l.at.1, s.foot() - l.at.2);
         let sinks = sucks > 0. && l.at.2 - s.foot() < GRAIN;
         let mut touching = false;
         for _ in 0..PARTS {
@@ -1004,7 +1004,7 @@ impl World {
                 let p = l.at + r;
                 let mut meets = |n: V, deep: f32, v: V, who: u32, rubs: f32| if deep > 0. { on.push(Touch { r, n, deep, jn: 0., back: 0., v, who, rubs }) };
                 let (i, open) = { let i = self.floor.idx(p.0, p.1); (i, self.floor.tiles[i].open() && self.floor.flags[i] & shut == 0) };
-                if open { let top = self.floor.ceil_at(p.0, p.1) - g; if p.2 > top { let (n, deep) = self.out_of_rim(p, l.at, i, g).filter(|r| r.1 < p.2 - top).unwrap_or((V(0., 0., -1.), p.2 - top)); meets(n, deep, V::default(), u32::MAX, RUBS); } let low = self.floor.ground_at(p.0, p.1) - g - self.sucks(s.of, p.0, p.1); if low - p.2 < 0.45 { meets(V(0., 0., 1.), low + GRAIN * 0.5 - p.2, V::default(), u32::MAX, RUBS); } else if self.floor.tall && let Some((n, deep)) = self.out_of_ledge(p, l.at, i, g) { meets(n, deep, V::default(), u32::MAX, RUBS); } }
+                if open { let top = self.floor.ceil_at(p.0, p.1) - g; if p.2 > top { let (n, deep) = self.out_of_rim(p, l.at, i, g).filter(|r| r.1 < p.2 - top).unwrap_or((V(0., 0., -1.), p.2 - top)); meets(n, deep, V::default(), u32::MAX, RUBS); } let low = self.floor.ground_at(p.0, p.1) - g; let low = low - self.sucks(s.of, p.0, p.1, low - p.2); if low - p.2 < 0.45 { meets(V(0., 0., 1.), low + GRAIN * 0.5 - p.2, V::default(), u32::MAX, RUBS); } else if self.floor.tall && let Some((n, deep)) = self.out_of_ledge(p, l.at, i, g) { meets(n, deep, V::default(), u32::MAX, RUBS); } }
                 if open && self.floor.tall && let Some((n, deep)) = self.out_of_deck(p, l.at, i, g) { meets(n, deep, V::default(), u32::MAX, RUBS); }
                 if !open && let Some((n, deep)) = self.out_of_stone(p, l.at, i, shut) { meets(n, deep, V::default(), u32::MAX, RUBS); }
                 for (b, no_lift) in &blocks {
@@ -1239,7 +1239,7 @@ impl World {
     /// What lies on sand that has gone quick goes down in it.
     fn sand_gives(&self, l: &mut Lost) {
         let Some(s) = l.shard.as_mut().filter(|s| !s.rooted && s.hinge.is_none() && s.tie.is_none()) else { return };
-        let sucks = self.sucks(s.of, l.at.0, l.at.1);
+        let sucks = self.sucks(s.of, l.at.0, l.at.1, 0.);
         if sucks > 0. && l.at.2 - s.foot() > GRAIN * 2. - sucks { l.rests = false; s.still = 0.; }
     }
     /// A piece too high to step over is in the way of whoever walks. Leant on it slides, and one that has nowhere to go

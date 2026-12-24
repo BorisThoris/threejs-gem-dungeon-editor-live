@@ -78,19 +78,21 @@ fn a_floor_full_of_sand_still_gets_wet() {
     assert!(moved.is_empty() && was.len() == is.len(), "{} of them: {moved:?}", moved.len());
 }
 
+/// A pit three tiles wide and one deep, with sand in it up to a hand under its rim; and water that wells up all over its floor.
+fn filled(w: &mut World) { w.lab_pit(8, 5, 3, 3, 1.); for _ in 0..5 { for (x, y) in [(8.8, 5.8), (10.2, 5.8), (8.8, 7.2), (10.2, 7.2)] { w.lab_pour(Stuff::Sand, x, y); } wait(w, 1.); } wait(w, 6.); }
+fn wells(w: &mut World) { for k in 0..36 { w.lab_spring(8.25 + (k % 6) as f32 * 0.5, 5.25 + (k / 6) as f32 * 0.5, 0.3); } }
+
 /// Nothing says so anywhere: water comes up under the sand in a pit, stands in it to its top, and nothing in it bears anything.
 #[test]
 fn sand_that_water_wells_up_in_is_quick() {
     let mut w = bare();
-    w.lab_pit(8, 5, 3, 3, 1.);
-    for _ in 0..22 { w.lab_pour(Stuff::Sand, 9.5, 6.5); wait(&mut w, 0.3); }
-    wait(&mut w, 6.);
+    filled(&mut w);
     assert_eq!(w.quick(9.5, 6.5), 0.);
-    for (x, y) in [(8.6, 5.6), (10.4, 5.6), (8.6, 7.4), (10.4, 7.4), (9.5, 6.5)] { w.lab_spring(x, y, 2.); }
+    wells(&mut w);
     let mut after = None;
     for k in 0..60 { wait(&mut w, 1.); if w.quick(9.5, 6.5) > 0. { after = Some(k); break; } }
     println!("quick after {after:?} s, {:.2} deep, {:.2} of water", w.quick(9.5, 6.5), w.pools.all_of(Stuff::Water));
-    assert!(after.is_some_and(|s| s >= 3) && w.quick(9.5, 6.5) > 0.4);
+    assert!(after.is_some_and(|s| s >= 1) && w.quick(9.5, 6.5) > 0.4);
     adds_up(&w, Stuff::Sand);
 }
 
@@ -98,15 +100,14 @@ fn sand_that_water_wells_up_in_is_quick() {
 #[test]
 fn a_stone_goes_down_in_quick_sand_and_wood_does_not() {
     let mut w = bare();
-    w.lab_pit(8, 5, 3, 3, 1.);
-    for _ in 0..22 { w.lab_pour(Stuff::Sand, 9.5, 6.5); wait(&mut w, 0.3); }
-    wait(&mut w, 6.);
-    let [stone, wood] = [(Figure::Plinth, 8.9), (Figure::Crate, 10.2)].map(|(f, x)| w.lab_piece(f, x, 6.5, 0.02));
+    filled(&mut w);
+    let [stone, wood] = [(Figure::Plinth, 9.2), (Figure::Crate, 10.4)].map(|(f, x)| w.lab_piece(f, x, 6.5, 0.02));
     wait(&mut w, 6.);
     let high = |w: &World, id: u32| w.lost.iter().find(|l| l.id == id).map(|l| l.at.2 + w.floor.ground_at(l.at.0, l.at.1)).unwrap_or_else(|| panic!("{id} is there no more: {:?}", w.lost.iter().map(|l| (l.id, l.figure, l.at, l.t)).collect::<Vec<_>>()));
     let was = [stone, wood].map(|id| high(&w, id));
-    for (x, y) in [(8.6, 5.6), (10.4, 5.6), (8.6, 7.4), (10.4, 7.4), (9.5, 6.5)] { w.lab_spring(x, y, 4.); }
-    for k in 0..40 { wait(&mut w, 1.); if k % 5 == 0 { println!("{k}: stone {:.2}, wood {:.2}, quick {:.2}", high(&w, stone), high(&w, wood), w.quick(9.5, 6.5)); } }
+    wells(&mut w);
+    let mut low = was[0];
+    for k in 0..40 { wait(&mut w, 1.); let is = high(&w, stone); assert!(is < low + 0.05, "it came up again, from {low} to {is}"); low = low.min(is); if k % 5 == 0 { println!("{k}: stone at {:?}, {:.2}, wood {:.2}, quick {:.2}", w.lost.iter().find(|l| l.id == stone).map(|l| (l.at.0, l.at.1)).unwrap(), high(&w, stone), high(&w, wood), w.quick(9.5, 6.5)); } }
     let is = [stone, wood].map(|id| high(&w, id));
     assert!(was[0] - is[0] > 0.4 && was[1] - is[1] < 0.35, "{was:?} {is:?}");
     adds_up(&w, Stuff::Sand);

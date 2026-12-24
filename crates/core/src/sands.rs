@@ -24,6 +24,9 @@ pub fn holds(c: &Cell) -> f32 { if rests(c.stuff).is_some() { c.deep * c.stuff.s
 pub fn full(c: &Cell) -> f32 { if c.wet > 0. { (c.wet / holds(c).max(1e-6)).min(1.) } else { 0. } }
 /// How high the water in it stands over its ground, in tiles.
 fn stands(c: &Cell) -> f32 { full(c) * c.deep * HIGH }
+/// How high it bears nothing any more: up to the water that is free to run, and a little over that. Nothing, where all the water
+/// there is only makes it damp.
+fn drowned(c: &Cell) -> f32 { let free = (full(c) - KEEPS) / (1. - KEEPS); if free > FREE { (stands(c) + FRINGE).min(c.deep * HIGH) } else { 0. } }
 
 impl Pools {
     /// How much of what heaps lies in a cell.
@@ -34,15 +37,18 @@ impl Pools {
 }
 
 impl World {
-    /// How steeply it rests with the water that is in it, of how it does dry.
-    pub(crate) fn sand_lies(&self, c: &Cell) -> f32 {
+    /// How steeply it rests with the water that is in it, of how it does dry, against a neighbour that is so much higher than its
+    /// own ground. What stands over that is held by what lies under it, and that by nothing where it is drowned.
+    pub(crate) fn sand_lies(&self, c: &Cell, low: f32) -> f32 {
         let (wet, damp) = (full(c), slumps(c.stuff));
         // What stands at its foot creeps in, and makes it damp and no more.
         let by = if self.heap_soaked(c.at) { damp } else if damp > 1. { 1. + (damp - 1.) * (wet / DAMP).min(1.) } else { 1. - (1. - damp) * wet };
         if wet < DAMP { return by; }
         let (x, y) = self.pools.spot(c.at);
         if self.sky_air(x, y) < 0. { return by.max(1.) * FROZEN; }
-        by + (drowns(c.stuff).min(by) - by) * ((wet - DROWNS) / (FULL - DROWNS)).clamp(0., 1.)
+        let deep = drowned(c);
+        if deep <= 0. { return by; }
+        by + (drowns(c.stuff).min(by) - by) * ((deep - low) / FRINGE).clamp(0., 1.)
     }
     /// As much water as there is room for goes in between the grains. Says how much that was.
     pub(crate) fn sand_drinks(&mut self, at: u32, much: f32) -> f32 {
@@ -121,11 +127,17 @@ impl World {
     pub fn lab_spring(&mut self, x: f32, y: f32, much: f32) { let at = self.pools.cell(x, y); self.pools.wells.push((at, much)); }
     /// The floor of so many tiles goes down by so much, for something to be poured into.
     pub fn lab_pit(&mut self, x: i32, y: i32, wide: i32, far: i32, deep: f32) { for j in y..y + far { for i in x..x + wide { let k = self.floor.idx(i as f32, j as f32); if self.floor.tiles[k] == Tile::Floor { self.floor.ground[k] -= deep; } } } self.sim.dirty = true; self.flow_turns(); }
-    /// How deep something of that stuff goes down there: what is lighter than the sand lies on it.
-    pub(crate) fn sucks(&self, s: Stuff, x: f32, y: f32) -> f32 { if s.weighs() > Stuff::Sand.weighs() { self.quick(x, y) } else { 0. } }
+    /// How deep something of that stuff goes down there: what is lighter than the sand lies on it. Sand that is only wet holds
+    /// what is in it already, so deep, where it is.
+    pub(crate) fn sucks(&self, s: Stuff, x: f32, y: f32, is: f32) -> f32 {
+        if self.pools.runs == self.pools.cells.len() || s.weighs() <= Stuff::Sand.weighs() { return 0.; }
+        let quick = self.quick(x, y);
+        if quick > 0. || is <= 0. { return quick; }
+        self.pools.place(self.pools.cell(x, y)).map(|i| &self.pools.cells[i]).filter(|c| c.stuff == Stuff::Sand && c.wet > 0.).map_or(0., |c| is.min(c.deep * HIGH))
+    }
     /// How deep a foot or a stone goes down at a point, in tiles: 0 where the ground bears it.
     pub fn quick(&self, x: f32, y: f32) -> f32 {
         if self.pools.runs == self.pools.cells.len() { return 0.; }
-        self.pools.place(self.pools.cell(x, y)).map(|i| &self.pools.cells[i]).filter(|c| c.stuff == Stuff::Sand && c.wet > 0. && c.deep * HIGH >= LIES && full(c) >= QUICK).map_or(0., |c| c.deep * HIGH - FLOOR)
+        self.pools.place(self.pools.cell(x, y)).map(|i| &self.pools.cells[i]).filter(|c| c.stuff == Stuff::Sand && c.wet > 0. && c.deep * HIGH >= LIES && c.deep * HIGH - stands(c) <= CRUST).map_or(0., |c| c.deep * HIGH - FLOOR)
     }
 }

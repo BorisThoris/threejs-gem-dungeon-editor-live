@@ -2982,11 +2982,12 @@ pub mod slake {
 
 /// Water in what heaps. See `crate::sands`.
 pub mod sands {
-    /// So full of water it holds together as well as it ever does; from `DROWNS` on it begins to run, and `FULL` it lies as it
-    /// does drowned.
+    /// So full of water it holds together as well as it ever does.
     pub const DAMP: f32 = 0.1;
-    pub const DROWNS: f32 = 0.75;
-    pub const FULL: f32 = 0.95;
+    /// What of its water is free to run, beyond the share it keeps, before it counts as standing in it; and how far over that
+    /// water what lies there bears nothing either, in tiles.
+    pub const FREE: f32 = 0.05;
+    pub const FRINGE: f32 = 0.06;
     /// How much steeper it rests frozen, when it was damp.
     pub const FROZEN: f32 = 4.;
     /// The share of what it can hold that never runs out of it again, and has to dry.
@@ -2997,9 +2998,9 @@ pub mod sands {
     pub const LEAST: f32 = 0.0005;
     /// How many cells are asked in a step whether they dry.
     pub const DRIES: usize = 16;
-    /// How full sand is that a foot or a stone goes into, how deep it has to lie, how fast it goes down, in tiles a second, and
-    /// what of the sand's depth stays under it.
-    pub const QUICK: f32 = 0.9;
+    /// How near under its top water stands in sand that a foot or a stone goes into, how deep that has to lie, how fast it goes
+    /// down, in tiles a second, and what of the sand's depth stays under it.
+    pub const CRUST: f32 = 0.15;
     pub const LIES: f32 = 0.3;
     pub const SINKS: f32 = 0.25;
     pub const FLOOR: f32 = 0.1;
