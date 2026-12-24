@@ -130,6 +130,8 @@ pack_enum!(ThingKind {
     Ore, Slip, Sluice, Post, Lamp, Cleat, Boards,
     Coffer, Wonder, Oak, Pine, Birch, Bush, Stump, Log, Slab, Bars, Scale, Jar, Lodestone,
     Keepsake, Ledge, Bed, Lamppost, Bench,
+    Elder,
+    Cabbage, Herbs, Sunflower, Beans, Trellis, Well, Wicket,
 });
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.

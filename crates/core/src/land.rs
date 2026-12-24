@@ -35,7 +35,7 @@ pub const LAND: u32 = 61;
 pub enum Soil { /// Laid by somebody: paving, walls, everything underground.
     #[default] Built, Meadow, Wood, Shore, Rock, Marsh, Path, /// Turned by somebody, to grow something in.
     Bed }
-crate::pack::pack_enum!(Soil { Built, Meadow, Wood, Shore, Rock, Marsh, Path });
+crate::pack::pack_enum!(Soil { Built, Meadow, Wood, Shore, Rock, Marsh, Path, Bed });
 
 /// Places with names, which are the land's rooms in this order. A room's number is its name for whoever writes something down.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
