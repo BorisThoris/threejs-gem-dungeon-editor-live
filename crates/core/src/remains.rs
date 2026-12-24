@@ -6,7 +6,7 @@ use crate::ether::Body;
 use crate::state::*;
 use crate::tuning::{DT, heat::EVERY, remains::*};
 use gem_matter::bank::{ALIGHT, SEARING, SHINES};
-use gem_matter::{GRAIN, Plan, plan};
+use gem_matter::{Plan, plan};
 
 /// Coals after so many seconds, `wet` or not. Says whether anything of it near the floor is still as good as fire.
 fn cool(p: &Plan, b: &mut Body, secs: f32, wet: bool, low: impl Fn(usize) -> bool) -> bool {
@@ -28,7 +28,7 @@ fn cool(p: &Plan, b: &mut Body, secs: f32, wet: bool, low: impl Fn(usize) -> boo
 
 impl World {
     /// What fire has left of a thing stays where that stood.
-    pub(crate) fn leaves_remains(&mut self, i: usize) { self.leaves(i, true); }
+    pub(crate) fn leaves_remains(&mut self, i: usize) { self.leaves_stump(i); }
     /// The coals in what lies about, a step of `EVERY`. True where they lie on the floor and are as good as fire to whatever comes to them.
     pub(crate) fn coals(&self, l: &mut crate::lost::Lost, fire: bool) -> bool {
         // In a fire they stay as they are.
@@ -51,10 +51,12 @@ impl World {
             }
         }
         self.props.push(q);
+        let first = self.lost.len();
         self.leaves_remains(i);
+        for l in &mut self.lost[first..] { l.rests = true; }
         self.props.retain(|p| p.thing != i);
     }
 }
 
-/// Whether a piece of what burnt lies on the floor, by its lowest grain, or has yet to come down.
-pub(crate) fn lies(low: f32) -> bool { low < GRAIN * 3. }
+/// Whether most of a piece is burnt black: that is no litter to be cleared away, it lies where the fire was.
+pub(crate) fn charred(b: &Body) -> bool { (0..b.skin.len()).filter(|i| b.skin[*i].held && b.stain(*i).char > 100).count() * 2 > b.left as usize }

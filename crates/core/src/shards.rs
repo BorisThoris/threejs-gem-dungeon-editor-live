@@ -441,11 +441,9 @@ impl World {
     }
 
     /// What is left of a thing that is no longer that thing: it stays where it is, in the way as far as it is high.
-    pub(crate) fn leaves_stump(&mut self, i: usize) { let k = self.floor.things[i].kind; self.leaves(i, in_stone(k) || crate::green::is_tree(k)); }
-    /// The same; `rooted`: what of it is on the floor is fast there, until somebody leans on it.
-    pub(crate) fn leaves(&mut self, i: usize, rooted: bool) {
+    pub(crate) fn leaves_stump(&mut self, i: usize) {
         let t = &self.floor.things[i];
-        let Some((f, face)) = crate::props::stance(t) else { return };
+        let (Some((f, face)), rooted) = (crate::props::stance(t), in_stone(t.kind) || crate::green::is_tree(t.kind)) else { return };
         if t.kind == ThingKind::Ore { return; }
         let Some(k) = self.props.iter().position(|p| p.thing == i && p.body.left > 0) else { return };
         let (mut b, sunk) = { let p = &mut self.props[k]; let rev = p.body.rev; (std::mem::replace(&mut p.body, Body::of(f, false, rev)), p.sunk) };
@@ -453,7 +451,6 @@ impl World {
         crate::props::stand(&self.floor.things[i], sunk, &mut parts);
         let all: Vec<usize> = held(&b).collect();
         for heap in heaps(plan(f), &all) {
-            let rooted = rooted && (sunk == 0. || crate::remains::lies(heap.iter().map(|k| spot(plan(f), &parts, *k).2).fold(f32::MAX, f32::min)));
             if let Some(k) = self.cast(f, &mut b, &parts, yaw(face), &heap, V::default(), V::default(), 1) { let l = &mut self.lost[k]; l.rests = rooted; if let Some(s) = &mut l.shard { s.rooted = rooted; } }
         }
     }
@@ -646,7 +643,7 @@ impl World {
         while k < lost.len() {
             let Some(s) = lost[k].shard.as_ref() else { k += 1; continue };
             let lasts = if s.rooted { f32::INFINITY } else if s.mass < SMALL { LASTS.0 } else { LASTS.1 };
-            if lost[k].t < lasts { k += 1; continue; }
+            if lost[k].t < lasts || crate::remains::charred(&lost[k].body) { k += 1; continue; }
             let l = lost.swap_remove(k);
             self.shard_crumbles(l);
         }

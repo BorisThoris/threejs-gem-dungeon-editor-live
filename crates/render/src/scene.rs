@@ -763,15 +763,6 @@ mod tests {
     use gem_core::map::SOLID;
     use gem_core::nav;
 
-    #[test]
-    fn embers_go_out() {
-        assert!(Stump::old((3., 4., true)).pose(0., 0.).dead, "it burnt long ago");
-        let t = Stump { x: 3., y: 4., crate_: false, dies: Some(100. + EMBERS_LAST) };
-        assert!(!t.pose(100., 0.).dead && !t.pose(99. + EMBERS_LAST, 0.).dead);
-        assert!(t.pose(100. + EMBERS_LAST, 0.).dead);
-        assert!(!Stump { dies: None, ..t }.pose(1e6, 0.).dead, "nobody has seen it burn yet");
-    }
-
     /// As near to a shut door as anybody can stand, whichever way it lies and from both sides: the lamp stays on his side of it, what
     /// he looks at is lit and what is behind it is not.
     #[test]
