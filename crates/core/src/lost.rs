@@ -27,6 +27,8 @@ pub struct Lost {
 crate::pack::pack!(Lost { id, figure, parts, at, v, spin, rests, t, owner, suit, shard, wear } body { body: Some(*figure) });
 /// How far its lowest grain is above the floor.
 fn lowest(l: &Lost) -> f32 { let p = plan(l.figure); l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held).map(|(_, s)| l.parts[s.part as usize].put(s.at).2).fold(f32::MAX, f32::min) }
+/// Whether it is mostly what somebody had in hand, and not somebody.
+fn arms(l: &Lost) -> bool { let held = l.body.skin.iter().zip(&plan(l.figure).slots).filter(|(s, at)| s.held && at.zone == gem_matter::Zone::Held).count(); held * 2 > l.body.left as usize }
 /// Which way something heavy goes over, if what it stands on is not under its middle.
 fn topples(l: &Lost) -> Option<V> {
     let p = plan(l.figure);
@@ -111,7 +113,7 @@ impl World {
     /// The nearest weapon it could walk to and pick up: its own, or one whose owner is dead. A stump is not one.
     pub(crate) fn mislaid(&self, m: &Mob) -> Option<(usize, f32)> {
         let all = plan(m.figure()).slots.iter().filter(|s| s.zone == gem_matter::Zone::Held).count() as f32;
-        self.lost.iter().enumerate().filter(|(_, l)| l.rests && l.suit.is_none() && l.shard.is_none() && l.body.left as f32 > all * crate::tuning::minds::STUMP && (l.owner == m.id || !self.lives(l.owner))).map(|(i, l)| (i, (l.at.0 - m.x).hypot(l.at.1 - m.y))).filter(|(_, d)| *d < FETCHES).min_by(|a, b| a.1.total_cmp(&b.1))
+        self.lost.iter().enumerate().filter(|(_, l)| l.rests && l.suit.is_none() && l.shard.is_none() && arms(l) && l.body.left as f32 > all * crate::tuning::minds::STUMP && (l.owner == m.id || !self.lives(l.owner))).map(|(i, l)| (i, (l.at.0 - m.x).hypot(l.at.1 - m.y))).filter(|(_, d)| *d < FETCHES).min_by(|a, b| a.1.total_cmp(&b.1))
     }
     /// It takes back what it lost, grain for grain. What has grown again meanwhile it has no room for, and that falls.
     pub(crate) fn rearm(&mut self, m: &mut Mob, i: usize) {

@@ -105,6 +105,12 @@ impl Piece {
         };
         Some(Piece { figure, body, is, like, stuff, grip, force: k, at, iron: ends, fist, haft })
     }
+    /// Which place of a fire along it every slot is at: along its iron, or along the far half of what has none.
+    pub(crate) fn along(&self) -> Vec<u8> {
+        let from = if self.iron.0 < 1. { self.iron.0 } else { 0.5 };
+        let long = (self.iron.1 - from).max(1e-3);
+        self.at.iter().map(|a| if *a < from { crate::blaze::NONE } else { (((a - from) / long * crate::blaze::LONG as f32) as u8).min(crate::blaze::LONG as u8 - 1) }).collect()
+    }
     /// Whether it goes end first.
     pub fn thrusts(&self) -> bool { self.like == Weapon::Spear }
     pub fn force(&self) -> Force { self.force }

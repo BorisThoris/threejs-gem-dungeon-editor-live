@@ -62,7 +62,7 @@ macro_rules! sorted {
 sorted! {
     place {
         depth: u32, dwell: f32, alarm: f32, heat: f32, toll: i32, warden_says: &'static str, prompt: Option<Prompt>, mapped: bool,
-        grains: Vec<crate::ether::Grain>, fires: Vec<Fire>, building: crate::building::Building, pools: crate::wet::Pools, props: Vec<crate::props::Prop>,
+        grains: Vec<crate::ether::Grain>, fires: Vec<Fire>, pair: Option<[u32; 2]>, building: crate::building::Building, pools: crate::wet::Pools, props: Vec<crate::props::Prop>,
         lost: Vec<crate::lost::Lost>, lying: Vec<crate::lying::Lies>, stores: Vec<crate::store::Store>, growth: crate::wet::Pools,
         roots: crate::roots::Roots, life: crate::life::Life, mobs: Vec<Mob>, lights: Vec<Light>, secrets: crate::secrets::Secrets,
         hoard: Vec<crate::hoard::Coffer>, wonder: Option<crate::wonders::Marvel>, arena: Option<Arena>, boss: Option<Boss>, memory: Option<Memory>,
@@ -79,7 +79,7 @@ sorted! {
 }
 
 crate::pack::pack!(Lifted {
-    floor, depth, dwell, alarm, heat, toll, warden_says, prompt, mapped, grains, fires, pools, lost, lying, stores, growth, roots, life, mobs, lights,
+    floor, depth, dwell, alarm, heat, toll, warden_says, prompt, mapped, grains, fires, pair, pools, lost, lying, stores, growth, roots, life, mobs, lights,
     secrets, hoard, wonder, arena, boss, memory, tread, traces, hems, smoke, green, haven, landing, flies, slab, streams, sky, clouds, snow, leaves, litter,
     stars, gathered, own, sim,
 } on floor { building, props } anew { text: Default::default() });
@@ -116,7 +116,7 @@ sorted_hidden! {
         walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, ear, to_errand, player_key, target_key, lure_key, nest_rev, errand_key, rounds,
         drips, songs, scent, noises, used, spans_ask, lamp_for, wards, warden, told_pull, told_husk, bought, heat_band, commission, rife, turn_at,
         draft_at, plate_under, door_shut_at, beat_t, same_side, live, heaps, crowd, spot, view, coming, salvaging, owing, pieces, feet, doused, sparks,
-        hiss_at, frost_at, felled, buried, stumps, trail, folk, caps, rot, glows, bitten, wild, bursts, gaps, iced, jolts, sprung, rained,
+        hiss_at, frost_at, felled, buried, stumps, trail, folk, caps, rot, glows, bitten, wild, bursts, gaps, iced, jolts, sprung, rained, darts, quivers,
     }
     run {
         books_used, lore_seed, stolen, why, trial, lab, draft, room, falls_free, closes, below, answers,

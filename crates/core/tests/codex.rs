@@ -55,6 +55,8 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
         (Trait::Slick, _) => { (w.player.x, w.player.y) = (9.5, 7.2); play(w, l, 0.6, Input { my: -1., ..still }); }
         (Trait::Hushes, _) => { (w.player.x, w.player.y) = (9.5, 7.2); play(w, l, 0.6, Input { my: -1., ..still }); }
         (Trait::Freezes, _) => { w.lab_wisp(9.5, 6.5); wait(w, l, 6.); }
+        // Water enough about it and it would burst first; it has lain here dry.
+        (Trait::Bakes, _) => for _ in 0..40 { if l.knows(s, t) { break; } w.lab_pour(Stuff::Oil, 9.5, 5.3); w.lab_light(9.5, 5.5); wait(w, l, 2.); },
         (Trait::Melts, _) => { w.lab_light(9.5, 5.5); wait(w, l, 15.); }
         // Something it does not grow on, or it would be gone before it had lain.
         (Trait::Stills, _) => { w.lab_store(Stuff::Stone, 9999); for k in 0..60 { lay(w, Stuff::Stone, 9.4 + k as f32 * 0.003, 6.5, 0.); } wait(w, l, 4.); }

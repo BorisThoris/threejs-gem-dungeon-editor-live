@@ -99,7 +99,7 @@ fn shore(m: Mid, by: u32, e: vec4f, ao: f32) -> Seen {
         s.color = earth(m, wall, vec2f(dot(m.at, w.side), m.at.z), kind == 1u) * worn(m, wall, w.side);
         s.n = lies_to(m, wall, w, facing);
         if (kind != 1u) {
-            let on = lies(s.color, m.at, select(1.0, 0.4, wall));
+            let on = lies(s.color, m.at, m.at + w.out_ * select(0.0, 0.05, wall), select(1.0, 0.4, wall));
             s.color = on.rgb; s.gloss = on.gloss;
             if (!wall) { s.n = normalize(s.n + vec3f(on.lean, 0.0)); }
         }

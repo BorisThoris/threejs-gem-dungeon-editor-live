@@ -384,6 +384,8 @@ struct Sum(u64);
 impl Sum {
     fn new() -> Sum { Sum(0xcbf2_9ce4_8422_2325) }
     fn n(&mut self, v: u64) { self.0 = (self.0 ^ v).wrapping_mul(0x100_0000_01b3).rotate_left(23); }
+    /// A set of meetings. The second half of it only when there is something in it, so that a tape from before there were so many still holds.
+    fn set(&mut self, v: u128) { self.n(v as u64); if v >> 64 != 0 { self.n((v >> 64) as u64); } }
     fn i(&mut self, v: &[i32]) { for v in v { self.n(*v as u32 as u64); } }
     fn u(&mut self, v: &[usize]) { self.n(v.len() as u64); for v in v { self.n(*v as u64); } }
     fn b(&mut self, v: &[bool]) { for v in v { self.n(*v as u64); } }
@@ -415,7 +417,7 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, lying: _, stores, met: _, fallen, growth: _, roots, life, sky, stars, gathered: _, snow: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
+    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pair, pools: _, props: _, lost: _, lying: _, stores, met: _, fallen, growth: _, roots, life, sky, stars, gathered: _, snow: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
         clouds,
         hems,
         streams,
@@ -426,21 +428,22 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.f(&[w.phase_t, w.time, w.dwell, w.alarm, w.heat, w.stats.seconds]);
             h.b(&[w.mapped, w.stats.floor_lamp, ways.above]);
             h.i(&[ways.by as i32, ways.dives as i32, ways.open as i32]);
-            h.n(w.met);
+            h.set(w.met);
             for a in &streams.adrift { h.i(&[a.stuff as i32, a.on as i32, a.lit as i32]); h.f(&[a.much, a.along]); }
+            for id in pair.iter().flatten() { h.n(*id as u64); }
             // Only when there is something, so that a tape from before anybody lived above still holds.
             if *home != Home::default() { h.t(home); }
             for c in &w.lore.charge { h.n(*c as u64); }
             for d in &w.deeds { h.n(*d as u64); }
             // What has been tried is not paid for again. How lives went is only told.
-            if fate.tried != 0 { h.n(fate.tried); }
+            if fate.tried != 0 { h.set(fate.tried); }
         }),
         part("flies", &|h| for s in &flies.swarms { h.f(&[s.x, s.y, s.r, s.high, s.out, s.shy]); h.n(s.many as u64); }),
         // The next two throws of a copy stand for the dice.
         part("dice", &|h| if let Some(mut r) = s.rng.clone() { h.i(&[r.next() as i32, r.next() as i32]); }),
         part("player", &|h| {
             h.f(&[p.x, p.y, p.vx, p.vy, p.face, p.act_t, p.ready_at, p.shove_at, p.safe_until, p.ether, p.blade_lit_until, p.oil, p.raise, p.sees, p.swift_until, p.mire_until, p.gloom_until, p.exposure]);
-            h.b(&[p.moving, p.sprinting, p.lamp_up, p.gear.cracked]); h.n(p.gear.fuel as u64);
+            h.b(&[p.moving, p.sprinting, p.lamp_up, p.gear.cracked]); h.n(p.gear.fuel as u64); h.f(&p.gear.blaze.left); h.n(p.gear.blaze.lit as u64);
             h.i(&[p.act as i32, p.weapon as i32, p.lives, p.max_lives, p.gems, p.keys, p.kits, p.charges, p.slots as i32, p.room]);
             h.u(&p.weapons.iter().map(|k| *k as usize).collect::<Vec<_>>());
             for of in [&p.items, &p.known] { h.u(&of.iter().map(|k| *k as usize).collect::<Vec<_>>()); } h.n(p.gaps as u64);
@@ -546,7 +549,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for m in &w.mobs { h.n(m.id as u64); h.t(&m.soul); }
         }),
         part("weather", &|h| if sky.on { h.n(sky.seed as u64); h.n(sky.clock.to_bits()); h.n(sky.ahead.to_bits()); h.n(sky.out.to_bits()); h.f(&[sky.soaked, sky.lying]); h.t(&sky.fixed); if stars.had > 0 { h.n(stars.had as u64); } if let Some(s) = w.star_at() { h.f(&[s.0, s.1, s.2]); } }),
-        part("snow", &|h| if sky.on { h.n(w.snow.all); h.f(&[w.snow.peak]); }),
+        part("snow", &|h| if sky.on { h.n(w.snow.all); h.f(&[w.snow.peak]); for c in &w.snow.caps { h.n(c.thing as u64); h.n(crate::snow::shown(c.on) as u64); } }),
         part("litter", &|h| if sky.on { h.n(w.litter.all); }),
         part("clouds", &|h| { for g in &clouds.grains { h.n(*g as u64); } for l in &clouds.load { h.n(*l as u64); } for c in clouds.charge.iter().chain(&clouds.warm) { h.n(*c as u64); } h.n(clouds.air as u64); h.f(&[clouds.waits()]); h.f(&[clouds.drift.0, clouds.drift.1]); }),
         part("green", &|h| for t in &green.tufts { h.n(t.sort as u64); h.f(&[t.high, t.full, t.worn, t.burnt]); }),
@@ -572,6 +575,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.i(&[s.heat_band as i32, s.next_id as i32, s.same_side as i32, s.lore_seed as i32, s.beat as i32, s.sink as i32]);
             h.t(&(s.plate_under, s.edge));
             for (of, n) in s.salvaging.all() { h.i(&[of as i32, n as i32]); }
+            for d in &s.darts { h.f(&d.sums()); }
             for n in s.owing.iter() { h.n(*n as u64); }
             // What the shopkeeper is short of says what he pays for later.
             if let Some(c) = &s.commission { h.i(&[c.stuff as i32, c.grains as i32, c.gems]); h.b(&[c.paid]); }

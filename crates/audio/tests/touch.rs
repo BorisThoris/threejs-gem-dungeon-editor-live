@@ -112,3 +112,22 @@ fn the_wardens_count_is_heard_all_over_the_floor() {
         assert!(first > last * 2.5, "each stands by itself: {first} and then {last}");
     }
 }
+
+/// Whatever plays under a voice is told how near the voice is, from the first syllable until a little after the last.
+#[test]
+fn what_is_said_is_known_to_all_that_plays_under_it() {
+    let w = World::lab(5);
+    let mut ears = Listener::default();
+    let mut hears = |far: f32, says: bool, seconds: f32| {
+        let e = [Event { kind: Ev::Speaks, x: w.player.x + far, y: w.player.y, n: 45., ..Default::default() }];
+        let mut speech = 0.;
+        ears.frame(Some(&w), View::default(), if says { &e } else { &[] }, false, 1., 1., seconds, |c| if let Cmd::Scene(s) = c { speech = s.speech; });
+        speech
+    };
+    assert_eq!(hears(1., false, DT), 0.);
+    let near = hears(1., true, DT);
+    assert!(near > 0.7 && hears(1., false, 0.3) == near, "{near}");
+    assert!((0.1..near * 0.9).contains(&hears(1., false, 0.3)));
+    assert_eq!(hears(1., false, 0.5), 0.);
+    assert!(hears(4., true, DT) < near);
+}
