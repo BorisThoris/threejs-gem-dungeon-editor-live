@@ -43,7 +43,7 @@ impl World {
         self.secrets.mouth = None;
         let mut rng = Rng::named(self.floor.seed, &format!("mouth{}", self.floor.depth));
         if !rng.chance(CHANCE) { return; }
-        let mut all = faces(&self.floor, &self.building.weak);
+        let mut all = faces(&self.floor, &self.building.weak, |k| matches!(k, RoomKind::Normal | RoomKind::Treasure));
         rng.shuffle(&mut all);
         let s = &self.secrets;
         let far = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());

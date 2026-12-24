@@ -23,7 +23,7 @@ pub fn energy(weight: f32, speed: f32) -> f32 { ((weight * speed * speed).max(1.
 
 /// What a weapon weighs, in grains of stone, and what it strikes with, worked out from its figure.
 fn weighed(w: Weapon) -> (f32, Stuff) {
-    static ALL: [OnceLock<(f32, Stuff)>; 5] = [const { OnceLock::new() }; 5];
+    static ALL: [OnceLock<(f32, Stuff)>; Weapon::MADE.len()] = [const { OnceLock::new() }; Weapon::MADE.len()];
     *ALL[w as usize].get_or_init(|| { let f = Figure::WSword.look(w as usize); (plan(f).slots.iter().map(|s| s.stuff.weighs()).sum(), crate::groan::mostly(f)) })
 }
 
@@ -33,11 +33,11 @@ impl World {
         let on = m.body.mostly(m.figure());
         let p = &self.player;
         let mine = matches!(cut, Cut::Blade { eye, .. } | Cut::Ball { eye, .. } if (eye.0, eye.1) == (p.x, p.y) && (eye.2 - EYE_H).abs() < 0.2);
-        let w = p.weapon.info();
+        let w = p.holds();
         let (by, force) = match cut {
             _ if mine && w.balls > 0 => (Stuff::Iron, energy(BALL.0, BALL.1)),
             _ if mine => {
-                let (weight, by) = weighed(p.weapon);
+                let (weight, by) = p.found().map_or_else(|| weighed(p.weapon), |k| k.weighs());
                 // Round as far as its arc, or straight out, in the time it takes to come.
                 let way = w.reach * (2. * w.arc.to_radians()).max(1.);
                 (by, energy(weight * self.heft(), way / (w.windup + COMES)))

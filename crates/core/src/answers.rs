@@ -6,7 +6,7 @@
 use crate::craft::capital;
 use crate::state::*;
 use crate::tuning::answers::*;
-use gem_matter::{Meet, Stuff, bank::sears, meet};
+use gem_matter::{Stuff, bank::{ALIGHT, name, sears}, meet, temper::quenched};
 
 /// What was wanting, if there is something the two could have done.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -27,17 +27,16 @@ pub fn pair(a: Stuff, b: Stuff) -> (Stuff, Stuff) { if a as usize <= b as usize 
 /// Whether nothing ever comes of these two. What is as good as fire does something to all that burns or takes warmth.
 pub fn alone(a: Stuff, b: Stuff) -> bool {
     let warms = |hot: Stuff, o: Stuff| sears(hot) && (o.row().tinder > 0. || o.row().warmth.takes > 0.);
-    a != b && meet(a, b).is_none() && !warms(a, b) && !warms(b, a) && !crate::wet::kin(a, b)
+    a != b && meet(a, b).is_none() && !bath(a, b) && !warms(a, b) && !warms(b, a) && !crate::wet::kin(a, b)
 }
-/// Open fire goes by `Ember`.
-fn named(s: Stuff) -> &'static str { if s == Stuff::Ember { "fire" } else { s.row().name } }
-
+/// One of them, hot, would be tempered in the other.
+fn bath(a: Stuff, b: Stuff) -> bool { let t = |a, b| quenched(a, ALIGHT, b).is_some(); t(a, b) || t(b, a) }
 impl World {
     /// The player has brought `a` to `b`, there, and nothing came of it.
     pub(crate) fn tries(&mut self, a: Stuff, b: Stuff, lacks: Lacks, x: f32, y: f32) {
         if a == b || !self.beside(x, y) { return; }
         let (nothing, two) = (alone(a, b), pair(a, b));
-        if !nothing && meet(a, b).is_none() { return; }
+        if !nothing && meet(a, b).is_none() && !bath(a, b) { return; }
         let had = &self.sim.answers;
         let new = !if nothing { &had.still } else { &had.nearly }.contains(&two);
         // The line comes once; the ring each time, or the same try would have two answers.
@@ -45,17 +44,17 @@ impl World {
         self.sim.answers.next = self.time + AGAIN;
         if nothing {
             self.events.push(Event { kind: Ev::Idle, x, y, h: 0.3, n: a as usize as f32, cells: b as u64, mob: None });
-            if new { self.sim.answers.still.push(two); self.say(format!("{} and {} leave each other alone.", capital(named(a)), named(b))); }
+            if new { self.sim.answers.still.push(two); self.say(format!("{} and {} leave each other alone.", capital(name(a)), name(b))); }
             return;
         }
         self.events.push(Event { kind: Ev::Nearly, x, y, h: 0.1, n: match lacks { Lacks::Heat(k) => k.clamp(0., 1.), Lacks::Much => 2. }, cells: b as u64, mob: None });
         if !new { return; }
         self.sim.answers.nearly.push(two);
         match lacks {
-            Lacks::Heat(k) if k > 0. => self.say(format!("The {} is hardly warm. A wisp comes off the {}, and that is all.", named(a), named(b))),
-            Lacks::Heat(_) if matches!(meet(a, b), Some((Meet::Temper, _))) => self.say(format!("The {} is cold, and the {} only runs off it.", named(a), named(b))),
-            Lacks::Heat(_) => self.say(format!("It is too cold here for {} and {} to do anything.", named(a), named(b))),
-            Lacks::Much => self.say(format!("There is too little {} there for anything to come of it.", named(b))),
+            Lacks::Heat(k) if k > 0. => self.say(format!("The {} is hardly warm. A wisp comes off the {}, and that is all.", name(a), name(b))),
+            Lacks::Heat(_) if bath(a, b) => self.say(format!("The {} is cold, and the {} only runs off it.", name(a), name(b))),
+            Lacks::Heat(_) => self.say(format!("It is too cold here for {} and {} to do anything.", name(a), name(b))),
+            Lacks::Much => self.say(format!("There is too little {} there for anything to come of it.", name(b))),
         }
     }
     /// There is hardly enough of it there to wet a blade.
@@ -64,7 +63,7 @@ impl World {
         let two = (s, s);
         if self.sim.answers.nearly.contains(&two) { return; }
         self.sim.answers.nearly.push(two);
-        self.say(format!("There is too little {} there to wet a blade.", named(s)));
+        self.say(format!("There is too little {} there to wet a blade.", name(s)));
     }
     /// The player has holed something, and what is in it runs out now by their doing.
     pub(crate) fn lets_out(&mut self) { self.sim.answers.runs_until = self.time + RUNS; }

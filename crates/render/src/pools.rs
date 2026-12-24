@@ -9,6 +9,7 @@ use crate::lens;
 use gem_core::World;
 use gem_core::inspect::Lens;
 use gem_core::litter::Fallen;
+use gem_core::places::Which;
 use gem_core::snow::Flakes;
 use gem_core::traces::Trace;
 use gem_core::tuning::wet::CELLS;
@@ -43,9 +44,10 @@ pub struct Pools {
     /// charge runs through it, a: what grows over it, as `growing` packs it.
     card: Vec<[u8; 4]>, now: Vec<[u8; 4]>, wet: Vec<u32>, was: Vec<u32>,
     /// Seconds until the snow is looked at again, what it was then, and whether every cell has to be gone through for it.
-    thaw: f32, flakes: u32, snows: bool, /// What has to be sent.
+    thaw: f32, flakes: u32, snows: bool, /// Whether snow or its melt may be in any cell of the card.
+    pub lies: bool, /// What has to be sent.
     new: Vec<Patch>,
-    rev: u32, floor: (u32, u32), wait: f32, lens: Option<Lens>,
+    rev: u32, floor: Option<Which>, wait: f32, lens: Option<Lens>,
     /// Cells a charge is in, where they are, and for how long it has been.
     struck: Vec<u32>, pub sparks: Vec<(f32, f32)>, pub since: f32,
     /// Pools that light the room: where, their colour, and how much of them there is, up to 1.
@@ -63,7 +65,7 @@ impl Pools {
     /// Brings `card` up to the world, and says which parts of it are not what they were.
     fn follow(&mut self, world: Option<&World>, dt: f32) -> Option<&[Patch]> {
         self.new.clear();
-        let (rev, floor) = world.map_or((0, (0, 0)), |w| (w.pools.rev.wrapping_add(w.growth.rev), (w.floor.seed, w.depth)));
+        let (rev, floor) = (world.map_or(0, |w| w.pools.rev.wrapping_add(w.growth.rev)), world.map(|w| w.floor.which()));
         self.wait -= dt;
         let over = !self.struck.is_empty() && self.since > ARC;
         if over { self.struck.clear(); self.sparks.clear(); }
@@ -72,6 +74,8 @@ impl Pools {
         let flakes = world.map_or(0, |w| w.snow.rev.wrapping_add(w.litter.rev));
         self.snows = floor != self.floor || flakes != self.flakes && self.thaw <= 0.;
         if self.snows { (self.flakes, self.thaw) = (flakes, SNOW_LOOK); }
+        // The card has the last of it a moment longer than the world.
+        self.lies = world.is_some_and(|w| w.snow.lies()) || self.lies && !self.snows;
         if same && !over && !self.snows && (self.wait > 0. || self.wet.is_empty() && world.is_none_or(|w| w.traces.cells.is_empty())) { return None; }
         (self.rev, self.floor, self.wait) = (rev, floor, LOOK);
         self.write(world);
@@ -321,6 +325,24 @@ mod tests {
         assert_eq!(white(&p), 0);
     }
 
+    /// Walls ask for snow only while the card may have some: from the first flake until the card has been told that the last is gone.
+    #[test]
+    fn it_is_known_whether_snow_lies_anywhere() {
+        let mut w = World::lab_glade(3, gem_core::sky::Weather { warm: 4., ..Default::default() });
+        let mut p = Pools::default();
+        p.follow(Some(&w), 1.);
+        assert!(!p.lies);
+        w.lab_snow(0., 0.8, 0.8);
+        p.follow(Some(&w), 0.);
+        assert!(p.lies, "before the card has it");
+        p.follow(Some(&w), 1.);
+        w.lab_snow(0., 0., 0.);
+        assert!(!w.snow.lies());
+        p.follow(Some(&w), 0.);
+        assert!(p.lies, "the card has it still");
+        p.follow(Some(&w), 1.);
+        assert!(!p.lies);
+    }
     /// While leaves blow about, snow falls and thaws, rain falls and dries and somebody pours, a card that follows has what a new one has, and every open cell on it what the rules have there.
     #[test]
     fn a_card_that_follows_is_as_good_as_a_new_one() {

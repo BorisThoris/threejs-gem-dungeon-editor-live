@@ -232,10 +232,11 @@ fn a_blow_goes_where_it_is_aimed() {
     assert!(!marks(-1.1, 5.6), "the floor lies nearer");
 }
 
-/// Behind a wall with nothing behind it is rock: one can dig a niche to stand in, and that is as far as it goes.
+/// Behind a wall with nothing behind it is rock. It is out of reach until the wall is open, and then it is wall like any other:
+/// a way goes on for whoever digs on. That it goes past nothing is in `tests/picks.rs`.
 #[test]
-fn a_niche_leads_nowhere() {
-    let (mut dug, mut stopped) = (0, 0);
+fn behind_a_niche_the_rock_goes_on() {
+    let (mut dug, mut on) = (0, 0);
     for n in 0..8 {
         let mut w = World::new(seed(n), Delver::ALL[0]);
         w.mobs.clear();
@@ -243,18 +244,20 @@ fn a_niche_leads_nowhere() {
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         let Some((x, y, s)) = (0..may.len()).filter(|i| may[*i].is_some()).map(|i| (i as i32 % f.w, i as i32 / f.w)).filter(|p| w.wall_gives(p.0, p.1) && w.building.weak_at(p.0, p.1).is_none())
             .find_map(|(x, y)| SIDES.into_iter().find(|s| f.tiles[id(x + s.0, y + s.1)] == Tile::Void && f.tiles[id(x - s.0, y - s.1)].open()).map(|s| (x, y, s))) else { continue };
+        assert!(!w.wall_gives(x + s.0, y + s.1), "from here nobody gets at it");
         w.lab_blocks_out(x, y, -1., 9.);
         go(&mut w, &Input::default(), 5.);
         assert!(open(&w, x, y), "seed {n}");
         dug += 1;
         assert_eq!(w.floor.tile((x + s.0) as f32 + 0.5, (y + s.1) as f32 + 0.5), Tile::Wall, "rock has a face now");
-        assert!(!w.wall_gives(x + s.0, y + s.1));
-        // As many bombs as one likes.
-        for _ in 0..4 { let b = w.floor.add_thing(ThingKind::Bomb, x as f32 + 0.5, y as f32 + 0.5, 0); (b.on, b.t) = (true, 0.01); go(&mut w, &Input::default(), 2.); }
-        stopped += !open(&w, x + s.0, y + s.1) as i32;
+        if !w.wall_gives(x + s.0, y + s.1) { continue; }
+        w.lab_blocks_out(x + s.0, y + s.1, -1., 9.);
+        go(&mut w, &Input::default(), 5.);
+        assert!(open(&w, x + s.0, y + s.1), "seed {n}");
+        on += 1;
         w.audit().unwrap();
     }
-    assert!(dug >= 6 && stopped == dug, "{dug} dug, {stopped} went no further");
+    assert!(dug >= 6 && on >= 4, "{dug} dug, {on} went on");
 }
 
 /// A niche is work, and loud: what it takes by hand, and with a bomb.
@@ -405,7 +408,9 @@ fn every_kind_of_wall_has_its_price() {
     let of = |b: Biome| all.iter().find(|a| a.0 == b).unwrap().1;
     assert!(all.iter().all(|a| a.1.0 >= 8), "a door is quicker: {all:?}");
     assert!((18..=32).contains(&of(Biome::Timber).0) && of(Biome::Timber).0 < of(Biome::Stone).0, "wood is cut through before stone breaks: {all:?}");
-    for b in [Biome::Stone, Biome::Timber] {
+    // Brick is sooner broken than stone, and no softer than timber.
+    for b in [Biome::Cistern, Biome::Ember] { let k = of(b).0 as f32 / of(Biome::Stone).0 as f32; assert!(k < 0.95 && of(b).0 > of(Biome::Timber).0, "{b:?} {k}: {all:?}"); }
+    for b in [Biome::Stone, Biome::Timber, Biome::Cistern] {
         let axe = price(b, Weapon::Axe);
         assert!(axe.1 < of(b).1, "{b:?}: {axe:?} by axe, {:?} by sword", of(b));
     }

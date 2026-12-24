@@ -83,7 +83,7 @@ pub fn laid(b: Biome) -> (Stuff, bool) {
 }
 
 /// What the walls of a biome are faced with.
-fn faced(b: Biome) -> Stuff { if b == Biome::Timber { Stuff::Wood } else { Stuff::Stone } }
+pub(crate) fn faced(b: Biome) -> Stuff { match b { Biome::Timber => Stuff::Wood, Biome::Cistern | Biome::Ember => Stuff::Brick, Biome::Stone | Biome::Moss | Biome::Bone => Stuff::Stone } }
 impl Floor {
     /// Rock that nobody laid or faced with anything: open ground of a cave, or what stands with nothing but that round it.
     pub(crate) fn bare(&self, i: usize) -> bool {

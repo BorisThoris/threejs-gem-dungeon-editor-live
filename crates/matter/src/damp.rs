@@ -65,12 +65,18 @@ impl Stuff {
             Stuff::Flesh => const { &Soaks { rest: 0.6, holds: 0.3, drinks: 0.12, passes: 0.05, dries: 0.006, dry: 1.3, full: 1., frozen: 2., split: 2.6, swells: 0.06, fires: 0.95, lives: false, feeds: None, climbs: 0.2, washes: 0. } },
             // It takes little and slowly, and that little is what bursts it. Dry through, it crumbles.
             Stuff::Stone | Stuff::Lightstone => const { &Soaks { rest: 0.05, holds: 0.06, drinks: 0.12, passes: 0.03, dries: 0.008, dry: 1.3, full: 1.1, frozen: 1.2, split: 6., swells: 0., fires: 1., lives: false, feeds: None, climbs: 0.9, washes: 0. } },
-            Stuff::Clinker => const { &Soaks { rest: 0., holds: 0.2, drinks: 0.5, passes: 0.1, dries: 0.012, dry: 1., full: 1.1, frozen: 1.3, split: 5., swells: 0., fires: 1., lives: false, feeds: None, climbs: 1.2, washes: 1. / 20000. } },
+            Stuff::Clinker => const { &Soaks { rest: 0., holds: 0.2, drinks: 0.5, passes: 0.1, dries: 0.012, dry: 1., full: 1.1, frozen: 1.3, split: 5., swells: 0., fires: 1., lives: false, feeds: None, climbs: 1.2, washes: 0. } },
             Stuff::Ash => const { &Soaks { rest: 0., holds: 1.5, drinks: 2., passes: 0.5, dries: 0.01, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None, climbs: 0.5, washes: 1. / 60. } },
             // Water goes through sand and stays in earth.
             Stuff::Sand => const { &Soaks { rest: 0.05, holds: 0.3, drinks: 1.5, passes: 0.6, dries: 0.012, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None, climbs: 0.4, washes: 1. / 300. } },
             Stuff::Gravel => const { &Soaks { rest: 0., holds: 0.1, drinks: 1.5, passes: 0.8, dries: 0.02, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None, climbs: 0.05, washes: 0. } },
             Stuff::Earth => const { &Soaks { rest: 0.2, holds: 0.4, drinks: 0.8, passes: 0.3, dries: 0.004, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None, climbs: 1.5, washes: 1. / 900. } },
+            // Slow to drink, and nothing gets through it. As it dries it splits, and wet it is the easier dug.
+            Stuff::Clay => const { &Soaks { rest: 0.6, holds: 0.4, drinks: 0.05, passes: 0., dries: 0.002, dry: 1.4, full: 1.5, frozen: 1., split: 1.3, swells: 0.1, fires: 1., lives: false, feeds: None, climbs: 1.8, washes: 1. / 900. } },
+            // It drinks more than stone does and lets it go again, so it takes a wet frost a little better.
+            Stuff::Brick => const { &Soaks { rest: 0.05, holds: 0.25, drinks: 0.8, passes: 0.2, dries: 0.012, dry: 1., full: 1.1, frozen: 1.3, split: 5., swells: 0., fires: 1., lives: false, feeds: None, climbs: 1.2, washes: 0. } },
+            // Frost bursts it worst of all, and water takes it with it, a little in a lifetime.
+            Stuff::Lime => const { &Soaks { rest: 0.2, holds: 0.35, drinks: 0.5, passes: 0.12, dries: 0.006, dry: 1., full: 1.3, frozen: 1.3, split: 7., swells: 0., fires: 1., lives: false, feeds: None, climbs: 1.2, washes: 1. / 20000. } },
             Stuff::Iron | Stuff::Wilful | Stuff::Lode => const { &film(1.5, 1.8) },
             Stuff::Gold => const { &film(1., 1.) },
             Stuff::Gem => const { &film(1.5, 2.) },

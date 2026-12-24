@@ -280,6 +280,16 @@ impl World {
         if let Some(b) = f.bays.iter_mut().find(|b| b.tile == tile && !b.gone) { b.shaken = (b.shaken + by).min(SHAKEN_MOST); f.still = false; }
     }
 
+    /// So much has been picked out of the bay over a tile: it bears less from now on. Says whether there is one that could give.
+    pub(crate) fn bay_worn(&mut self, tile: usize, by: f32) -> bool {
+        if !self.building.rests.iter().any(|q| q.load == Load::Roof) { return false; }
+        let Some(k) = self.frame_at(tile) else { return false };
+        let f = &mut self.building.frames[k];
+        let Some(b) = f.bays.iter_mut().find(|b| b.tile == tile && !b.gone) else { return false };
+        (b.bears, f.still) = ((b.bears as f32 / (1. + by)).max(1.) as i32, false);
+        true
+    }
+
     /// A few rounds of it, where anything has changed.
     pub(crate) fn frame_step(&mut self) {
         if self.building.frames.iter().all(|f| f.still) { return; }
