@@ -1,12 +1,12 @@
 //! What fire, water and cold leave on the floor, in the cells the pools lie in. Char stays for as long as the floor does; damp
-//! dries, and frost goes when what it came from has. Nothing goes by these: they are there to be seen, and whoever draws the
-//! walls and the ceiling reads the cell in front of them or under them.
+//! dries, and frost goes when what it came from has. They are there to be seen, and whoever draws the walls and the ceiling reads
+//! the cell in front of them or under them; and a wall is as damp as the cells at its foot (`seeps.rs`).
 
 use crate::map::*;
 use crate::nav::clear;
 use crate::pack::Pack;
 use crate::state::*;
-use crate::tuning::{DT, senses::*, wet::CELLS};
+use crate::tuning::{DT, seeps::RIMED, senses::*, wet::CELLS};
 use gem_matter::chills;
 
 /// The kinds of trace, as `Traces::level` takes them.
@@ -23,25 +23,28 @@ pub struct Traces {
     /// How much frost a cell had when this round first came to it, and which round that was: many edges reach one cell, and it
     /// grows no faster for that.
     had: Vec<(u8, u8)>,
+    /// Cells that were damp and have rime on them since somebody last asked.
+    pub(crate) froze: Vec<u32>,
 }
 /// What is written of them: the cells with anything on them and how much of each kind, and those that had frost lately. All
 /// others are clean.
-struct Marks { w: i32, h: i32, turn: usize, cells: Vec<u32>, levels: Vec<[u8; 3]>, frost: Vec<(u32, (u8, u8))> }
-crate::pack::pack!(Marks { w, h, turn, cells, levels, frost });
+struct Marks { w: i32, h: i32, turn: usize, cells: Vec<u32>, levels: Vec<[u8; 3]>, frost: Vec<(u32, (u8, u8))>, froze: Vec<u32> }
+crate::pack::pack!(Marks { w, h, turn, cells, levels, frost, froze });
 impl Pack for Traces {
     fn put(&self, o: &mut crate::pack::Out) {
         // `of` says where each is in `cells`, and `rev` is for whoever draws them.
-        let Traces { w, h, rev: _, cells, much, of: _, turn, had } = self;
+        let Traces { w, h, rev: _, cells, much, of: _, turn, had, froze } = self;
         Marks {
             w: *w, h: *h, turn: *turn, cells: cells.clone(), levels: cells.iter().map(|c| much.each_ref().map(|m| m[*c as usize])).collect(),
-            frost: had.iter().enumerate().filter(|h| *h.1 != (0, 0)).map(|(i, h)| (i as u32, *h)).collect(),
+            froze: froze.clone(), frost: had.iter().enumerate().filter(|h| *h.1 != (0, 0)).map(|(i, h)| (i as u32, *h)).collect(),
         }.put(o);
     }
     fn get(i: &mut crate::pack::In) -> Option<Traces> {
-        let Marks { w, h, turn, cells, levels, frost } = Marks::get(i)?;
+        let Marks { w, h, turn, cells, levels, frost, froze } = Marks::get(i)?;
         if !(0..=512 * CELLS).contains(&w) || !(0..=512 * CELLS).contains(&h) || levels.len() != cells.len() { return None; }
         let n = (w * h) as usize;
-        let mut t = Traces { w, h, rev: 0, much: std::array::from_fn(|_| vec![0; n]), of: vec![0; n], turn, had: vec![(0, 0); n], cells };
+        if froze.iter().any(|c| *c as usize >= n) { return None; }
+        let mut t = Traces { w, h, rev: 0, much: std::array::from_fn(|_| vec![0; n]), of: vec![0; n], turn, had: vec![(0, 0); n], cells, froze };
         for (k, c) in t.cells.iter().enumerate() {
             let to = t.of.get_mut(*c as usize).filter(|o| **o == 0)?;
             *to = k as u32 + 1;
@@ -55,7 +58,7 @@ impl Pack for Traces {
 /// Steps of a trace that can be told apart.
 const SHADES: u8 = 32;
 impl Traces {
-    fn of(f: &Floor, rev: u32) -> Traces { let (w, h) = (f.w * CELLS, f.h * CELLS); let n = (w * h) as usize; Traces { w, h, rev: rev + 1, cells: vec![], much: std::array::from_fn(|_| vec![0; n]), of: vec![0; n], turn: 0, had: vec![(0, 0); n] } }
+    fn of(f: &Floor, rev: u32) -> Traces { let (w, h) = (f.w * CELLS, f.h * CELLS); let n = (w * h) as usize; Traces { w, h, rev: rev + 1, cells: vec![], much: std::array::from_fn(|_| vec![0; n]), of: vec![0; n], turn: 0, had: vec![(0, 0); n], froze: vec![] } }
     fn cell(&self, x: f32, y: f32) -> Option<usize> { let c = |v: f32| (v * CELLS as f32).floor() as i32; let (x, y) = (c(x), c(y)); (x >= 0 && y >= 0 && x < self.w && y < self.h).then_some((y * self.w + x) as usize) }
     /// How much of a trace there is in a cell, 0 to 255.
     pub fn level(&self, k: Trace, cell: u32) -> u8 { self.much[k as usize].get(cell as usize).copied().unwrap_or(0) }
@@ -145,6 +148,7 @@ impl World {
             if t.had[c].1 != round { t.had[c] = (was, round); }
             let most = t.had[c].0 as f32 + 255. * secs * (1. / RIME_TAKES + 1. / RIME_LASTS);
             t.grow(Trace::Rime, c, to, most - was as f32);
+            if was < RIMED && t.much[Trace::Rime as usize][c] >= RIMED && t.much[Trace::Damp as usize][c] >= crate::tuning::seeps::DAMP_IS { t.froze.push(c as u32); }
         }
     }
 }

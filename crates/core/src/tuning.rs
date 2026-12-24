@@ -2064,6 +2064,28 @@ pub mod age {
     /// No joint is further open than this by itself: whatever stands has stood until now.
     pub const MOST: f32 = 0.6;
 }
+/// What gets at the walls while somebody is there: see `crate::seeps`.
+pub mod seeps {
+    /// In steps: how often it is looked whether anything has. And in so many looks every wall has its turn with the water.
+    pub const SEEPS_EVERY: u32 = 60;
+    pub const TURNS: u32 = 40;
+    /// From here on a cell of the floor counts as damp, and as frozen over.
+    pub const DAMP_IS: u8 = 96;
+    pub const RIMED: u8 = 128;
+    /// No joint is touched for less than this much of it.
+    pub const LEAST: f32 = 0.01;
+    /// In tiles: the highest that damp climbs in anything, and how much bed there is in a tile of joint.
+    pub const HIGHEST: f32 = 1.9;
+    pub const BED: f32 = 0.05;
+    /// A grain of what comes out of the joints, in cubic tiles, and as many as fall at once.
+    pub const GRAIN_IS: f32 = 0.0004;
+    pub const FALLS: u32 = 6;
+    /// So full a root is as thick as it gets. That far into the stone and that far about it looks for a joint, and widens it by so much.
+    pub const SWOLLEN: f32 = 0.9;
+    pub const IN: f32 = 0.12;
+    pub const ROOT_AT: f32 = 0.2;
+    pub const WEDGES: f32 = 0.12;
+}
 /// How whoever built a place cut and set its stones: see `crate::bond`. In grains, but for `out`, which is in quarters of one.
 pub mod bond {
     pub struct Way { pub seed: u32, /// How a tile's height is made up of courses; and the one with the heads of doors in it, where a bed lies at `HEAD`.

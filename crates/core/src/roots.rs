@@ -13,6 +13,7 @@ use crate::state::*;
 use crate::damp::Damp;
 use crate::tuning::damp::{DAMP, DRY, FULL};
 use crate::tuning::roots::*;
+use crate::tuning::seeps::SWOLLEN;
 use crate::tuning::{DT, EYE_H, noise};
 use gem_matter::bank::ALIGHT;
 use gem_matter::roots::{Bead, LENGTHS, girth, lay, lengths};
@@ -358,6 +359,12 @@ impl World {
                 for (_, c) in kids.iter().filter(|c| c.0 == k) { d = d.draws(r.stuff(), *c, secs); }
             }
             r.set(k, d);
+        }
+        // As thick as it gets, against the stone it is grown to.
+        let r = &self.roots.runs[i];
+        for k in (0..LENGTHS).filter(|k| was_sap[*k] < SWOLLEN && r.sap[*k] >= SWOLLEN && r.grips >> k & 1 == 1 && whole[*k]).collect::<Vec<_>>() {
+            let (b, g) = { let r = &self.roots.runs[i]; (r.way[k], r.ground) };
+            if b.out.2.abs() < 0.5 { self.wall_wedged([b.at.0, b.at.1, b.at.2 + g], (b.out.0, b.out.1)); }
         }
         self.root_burns(i, secs);
         self.root_heals(i);

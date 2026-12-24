@@ -19,6 +19,12 @@ use std::collections::HashMap;
 #[derive(Clone, Copy)]
 struct Place { foot: f32, top: f32, ground: f32, roof: f32, years: f32, frost: bool, seed: Option<Stuff> }
 
+/// How damp a piece gets that stands so high over ground that is so wet, 0 to 1.
+pub(crate) fn from_ground(much: f32, of: Stuff, high: f32) -> Damp {
+    let r = Stuff::Earth.soaks().rest;
+    Damp { wet: r + (1. - r) * much, ..Damp::rest(Stuff::Earth) }.climbed(Stuff::Earth, of, high)
+}
+
 impl Floor {
     /// What whoever built there laid their stones in. None: nothing, or nobody did.
     pub fn bed_at(&self, i: usize, of: Stuff) -> Option<Stuff> {
@@ -52,10 +58,9 @@ impl Floor {
     }
     /// How damp a stone is where it has been left alone: from the ground up, or from the roof down.
     fn damp_of(&self, at: &Place, p: &Piece) -> Damp {
-        let from = |much: f32| { let r = Stuff::Earth.soaks().rest; Damp { wet: r + (1. - r) * much, ..Damp::rest(Stuff::Earth) } };
         let z = (p.from[2] + p.to[2]) / 2.;
-        let up = from(at.ground).climbed(Stuff::Earth, p.of, z - at.foot);
-        let down = from(at.roof).climbed(Stuff::Earth, p.of, (at.top - z) * RUNS_DOWN);
+        let up = from_ground(at.ground, p.of, z - at.foot);
+        let down = from_ground(at.roof, p.of, (at.top - z) * RUNS_DOWN);
         if up.wet >= down.wet { up } else { down }
     }
     /// What has become of every joint of `s`, in their order, by the time somebody comes. None: it is no joint, but a face, or
