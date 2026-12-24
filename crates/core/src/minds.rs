@@ -40,7 +40,8 @@ pub struct Wits {
     pub heard: Option<(f32, f32)>, /// And what else it does about that: see `blind`.
     pub gropes: crate::blind::Gropes,
     /// The most armour it ever had on, 0 to 1.
-    pub(crate) wore: f32,
+    pub(crate) wore: f32, /// How much longer than it needs it draws back, so that it is heard: see `fair`.
+    pub(crate) grace: f32,
     /// It has run to the others once, and to where; from when it dares to come in again.
     pub(crate) ran: bool, pub(crate) dares_at: f32,
     /// Which way round it goes, how long it has been kept from where it wants to be, and until when it does not care.
@@ -74,8 +75,7 @@ impl Mob {
     /// How long the blow it is at is drawn back for, and how long it is open afterwards.
     pub fn tell(&self) -> f32 {
         let r = self.reaches(self.wits.by);
-        if self.wits.by != Move::Blow { return r.tell; }
-        r.tell * self.arms() * if self.one_armed() { ONE_ARM_SLOWER } else { 1. }
+        self.wits.grace + if self.wits.by != Move::Blow { r.tell } else { r.tell * self.arms() * if self.one_armed() { ONE_ARM_SLOWER } else { 1. } }
     }
     pub(crate) fn spent(&self) -> f32 { let r = self.reaches(self.wits.by); if self.wits.by == Move::Blow && self.one_armed() { ONE_ARM_SPENT } else { r.spent } }
     /// Over what the pose says: how far it tips forward and to the side, and how high it is off the ground.
@@ -190,17 +190,17 @@ impl World {
         let mut all: Vec<(f32, f32)> = tiles.chain(pools).filter(|p| far(p) < WATER_SEEN).collect();
         all.sort_by(|a, b| far(a).total_cmp(&far(b)));
         // The first it can run straight at.
-        all.into_iter().step_by(3).take(24).find(|p| crate::mobs::open_line(&self.floor, (m.x, m.y), *p, 0.3, &self.sim.walk))
+        all.into_iter().step_by(3).take(24).find(|p| crate::mobs::open_line(&self.floor, (m.x, m.y, m.z), *p, 0.3, &self.sim.walk))
     }
 
     // ------------------------------------------------------------ errands of its own
     /// Towards a place that is not the player: straight if it can, or round by the doors. Says whether there is a way.
     pub(crate) fn errand(&mut self, m: &mut Mob, to: (f32, f32), speed: f32) -> bool {
-        if crate::mobs::open_line(&self.floor, (m.x, m.y), to, 0.3, &self.sim.walk) { self.go(m, to, speed, 0.3); return true; }
+        if crate::mobs::open_line(&self.floor, (m.x, m.y, m.z), to, 0.3, &self.sim.walk) { self.go(m, to, speed, 0.3); return true; }
         let key = (self.floor.idx(to.0, to.1), self.sim.rev);
         let s = &mut self.sim;
         if s.errand_key != key { s.errand_key = key; s.to_errand.flood(to.0, to.1, &s.walk, FAR - 1); }
-        match self.sim.to_errand.step(m.x, m.y, false) { Some(p) => { self.go(m, p, speed, 0.3); true } None => false }
+        match self.sim.to_errand.step_from(self.mob_place(m), false).map(|s| s.0) { Some(p) => { self.go(m, p, speed, 0.3); true } None => false }
     }
 
     /// A noise reaches it. One that cannot see has nothing else to go by.
@@ -265,6 +265,7 @@ impl World {
         (m.wits.by, m.wits.landed) = (m.best(), false);
         m.set(Mode::Windup);
         if m.wits.by.reach().dash > 0. { self.emit(Ev::Gather, m.x, m.y, (m.wits.by == Move::Ram) as u8 as f32); }
+        self.drawn_back(m);
     }
     /// The blow comes, or whoever deals it does.
     pub(crate) fn lands(&mut self, m: &mut Mob, who: &'static str) {
@@ -272,12 +273,17 @@ impl World {
         let (d, dir) = self.to_player(m);
         let clear = |w: &World, m: &Mob| clear(&w.floor, m.x, m.y, w.player.x, w.player.y, false);
         if r.dash == 0. {
-            if d < r.near + 0.2 && crate::sim::angle_gap(dir, m.face) < 1. && clear(self, m) { self.struck(who, m.x, m.y, m.strikes()); }
+            if d < r.near + 0.2 && crate::sim::angle_gap(dir, m.face) < 1. && clear(self, m) {
+                self.sim.rung = 0.;
+                if self.struck(who, m.x, m.y, m.strikes()) { self.struck_home(); }
+                self.weapon_gives(m);
+                self.charge_climbs_to(m);
+            }
         } else if m.t < DASH_S {
             let step = r.dash * DT / DASH_S;
             self.mob_slides(m, m.face.cos() * step, m.face.sin() * step, 0.3, false);
             let (d, dir) = self.to_player(m);
-            if !m.wits.landed && d < DASH_TOUCH && (d < 0.3 || crate::sim::angle_gap(dir, m.face) < 1.2) && clear(self, m) { m.wits.landed = true; self.struck(who, m.x, m.y, m.strikes()); }
+            if !m.wits.landed && d < DASH_TOUCH && (d < 0.3 || crate::sim::angle_gap(dir, m.face) < 1.2) && clear(self, m) { m.wits.landed = true; if self.struck(who, m.x, m.y, m.strikes()) { self.struck_home(); } }
         }
     }
 }
