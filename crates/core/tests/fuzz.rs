@@ -12,7 +12,7 @@ use gem_core::*;
 #[test]
 fn nothing_breaks_in_a_few_seconds_of_anything() {
     let (mut refused, mut read) = (0, 0);
-    for (mode, runs, long) in [(Mode::Mixed, 2, 6000), (Mode::Deep, 4, 4000), (Mode::Chaos, 4, 2500), (Mode::Odd, 4, 2500), (Mode::Habit, 6, 3000), (Mode::Lab, 8, 600), (Mode::Raw, 8, 600), (Mode::Break, 10, 1200), (Mode::Save, 60, 40), (Mode::Scene, 24, 40)] {
+    for (mode, runs, long) in [(Mode::Mixed, 2, 6000), (Mode::Deep, 4, 4000), (Mode::Chaos, 4, 2500), (Mode::Odd, 4, 2500), (Mode::Habit, 6, 3000), (Mode::Lab, 8, 600), (Mode::Raw, 8, 600), (Mode::Break, 10, 1200), (Mode::Save, 60, 40), (Mode::Scene, 24, 40), (Mode::Dig, 4, 4000)] {
         for seed in 0..runs {
             let (_, _, seen, bad) = run(mode, seed, long, false, seed % 2 == 0);
             if let Some(b) = bad { panic!("{mode:?} {seed} at {}: {}", b.at, b.what); }

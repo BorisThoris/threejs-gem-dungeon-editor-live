@@ -339,3 +339,74 @@ fn a_pit_is_kept() {
     down(&mut again, 1.);
     assert_eq!(slab(&w, x + 1., y).unwrap().t, slab(&again, x + 1., y).unwrap().t);
 }
+
+/// Goes there on foot. False if somebody or something stops it.
+fn walks(w: &mut World, to: usize) -> bool {
+    let f = &w.floor;
+    let mut from = vec![usize::MAX; f.tiles.len()];
+    let start = f.idx(w.player.x, w.player.y);
+    let mut q = std::collections::VecDeque::from([start]);
+    from[start] = start;
+    while let Some(i) = q.pop_front() { for d in [1, -1, f.w, -f.w] { let j = (i as i32 + d) as usize; if from[j] == usize::MAX && f.tiles[j].open() && f.flags[j] & SOLID == 0 && f.door_at[j] < 0 { from[j] = i; q.push_back(j); } } }
+    if from[to] == usize::MAX { return false; }
+    let mut way = vec![to];
+    while way[way.len() - 1] != start { way.push(from[way[way.len() - 1]]); }
+    let wide = f.w;
+    for i in way.into_iter().rev() {
+        let at = ((i as i32 % wide) as f32 + 0.5, (i as i32 / wide) as f32 + 0.5);
+        for n in 0.. {
+            let (dx, dy) = (at.0 - w.player.x, at.1 - w.player.y);
+            if dx.hypot(dy) < 0.15 { break; }
+            if n > 90 || w.phase != Phase::Play { return false; }
+            let l = dx.hypot(dy);
+            w.step(&Input { mx: dx / l, my: dy / l, aim: Some(dy.atan2(dx)), ..Default::default() });
+        }
+    }
+    true
+}
+/// Nothing but the pick, from the first floor to the last, with everybody there who is there. What it costs is printed.
+#[test]
+fn all_the_way_down_with_a_pick() {
+    let mut all = vec![];
+    for n in 0..24 {
+        let mut w = World::new(seed(n), Delver::ALL[0]);
+        w.lab_pick();
+        let hearts = w.player.lives;
+        let (mut blows, mut met, mut done) = (0, std::collections::BTreeSet::new(), true);
+        let mut per = vec![];
+        while w.depth < FLOORS && w.phase == Phase::Play {
+            let (depth, since, was) = (w.depth, w.time, blows);
+            // The nearest places first, as somebody would who has no wish to look about.
+            let mut sites: Vec<usize> = (0..w.floor.tiles.len()).filter(|i| w.floor.tiles[*i] == Tile::Floor && w.floor.flags[*i] & SOLID == 0).collect();
+            let (px, py, wide) = (w.player.x, w.player.y, w.floor.w);
+            let mid = move |i: usize| ((i as i32 % wide) as f32 + 0.5, (i as i32 / wide) as f32 + 0.5);
+            sites.sort_by(|a, b| { let d = |i: usize| (mid(i).0 - px).hypot(mid(i).1 - py); d(*a).total_cmp(&d(*b)) });
+            'site: for i in sites.into_iter().step_by(3).take(60) {
+                if w.time - since > 240. || w.phase != Phase::Play { break; }
+                if !walks(&mut w, i) { if w.phase != Phase::Play || w.depth != depth { break; } continue; }
+                for a in [0f32, 1.5708, 3.1416, -1.5708] {
+                    let i = Input { aim: Some(a), pitch: -((EYE_H - 0.1) / 1f32).atan(), ..Default::default() };
+                    let (tx, ty) = ((w.player.x + a.cos()).floor() + 0.5, (w.player.y + a.sin()).floor() + 0.5);
+                    let mut idle = 0;
+                    while w.depth == depth && w.phase == Phase::Play && w.time - since < 240. {
+                        let t = slab(&w, tx, ty).map_or(0., |t| t.t + t.state as f32);
+                        if slab(&w, tx, ty).is_some_and(|t| t.state == 3) { w.step(&Input { mx: a.cos(), my: a.sin(), ..i }); idle += 1; if idle > 400 { break; } continue; }
+                        let next = w.player.ready_at;
+                        w.step(&Input { attack: true, ..i });
+                        blows += (w.player.ready_at != next) as u32;
+                        w.step(&i);
+                        met.extend(w.mobs.iter().filter(|m| !m.gone && !matches!(m.mode, Mode::Sleep | Mode::Dead) && (m.x - w.player.x).hypot(m.y - w.player.y) < 2.).map(|m| (w.depth, m.id)));
+                        idle = if slab(&w, tx, ty).map_or(0., |t| t.t + t.state as f32) > t { 0 } else { idle + 1 };
+                        if idle > 100 { break; }
+                    }
+                    if w.depth != depth || w.phase != Phase::Play { break 'site; }
+                }
+            }
+            per.push((w.time - since, blows - was));
+            if w.depth == depth { done = false; break; }
+            for _ in 0..1200 { if w.phase != Phase::Descend { break; } w.step(&Input { use_: true, ..Default::default() }); w.step(&Input::default()); }
+        }
+        println!("ZZ seed {n}: done {done} {:?} depth {} time {:.0} per floor {per:.0?} blows {blows}, dull {:.2}, hearts {} of {hearts}, met {}, alarm {:.1}, toll {} of which owed {}, gems {} with {} about", w.phase, w.depth, w.time, w.player.gear.dull[Weapon::Found as usize], w.player.lives, met.len(), w.alarm, w.toll, w.player.owed, w.player.gems, w.floor.free_gems);
+        all.push(w);
+    }
+}
