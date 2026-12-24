@@ -127,6 +127,7 @@ pub mod why;
 pub mod watch;
 pub mod shards;
 pub mod masonry;
+pub mod pieces;
 pub mod soundway;
 pub mod stream;
 pub mod torrent;
