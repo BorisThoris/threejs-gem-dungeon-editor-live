@@ -68,6 +68,7 @@ fn whoever_stands_on_it_is_warned_and_then_falls_hurt_and_alive() {
     assert_eq!(w.depth, 2);
     assert!(cracked > 0.15 && going > cracked + 0.4 && at > going + 0.5, "cracks {cracked:.2}, goes {going:.2}, falls {at:.2}");
     assert_eq!((w.player.lives, w.player.gems, w.player.owed, w.phase), (2, 2, w.toll - w.floor.toll, Phase::Descend));
+    assert!(w.player.wounds.of(gem_core::wounds::Ail::Leg) > 0., "and on their feet");
     assert!(w.player.owed > 0, "the door above was not paid");
     let (p, f) = (&w.player, &w.floor);
     assert!(f.flags[f.idx(p.x, p.y)] & SOLID == 0 && f.reachable(false)[f.idx(p.x, p.y)]);
