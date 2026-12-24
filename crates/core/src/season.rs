@@ -95,7 +95,9 @@ fn own(thing: usize) -> f32 { ((thing as u32).wrapping_mul(0x9e37_79b1) >> 16) a
 #[derive(Clone, Default)]
 pub struct Leaves { of: Vec<f32>, trees: Vec<u32>, turn: usize, /// Goes up when one looks otherwise.
     pub rev: u32 }
-impl Leaves { pub fn of(&self, thing: usize) -> f32 { self.of.get(thing).copied().unwrap_or(1.) } }
+impl Leaves { pub fn of(&self, thing: usize) -> f32 { self.of.get(thing).copied().unwrap_or(1.) }
+    /// Everything that has any, and how they are.
+    pub fn all(&self) -> impl Iterator<Item = (usize, f32)> + '_ { self.trees.iter().map(|i| (*i as usize, self.of(*i as usize))) } }
 
 impl World {
     pub(crate) fn leaves_lay(&mut self) {
@@ -121,6 +123,13 @@ impl World {
         let t = &self.floor.things[thing];
         if stays(t.kind) { return 1.; }
         leaf_at(self.sky.days(), BELOW * self.sky.hearth(t.x, t.y), own(thing))
+    }
+    /// How the leaves are on a piece of a tree that lies there: like those of the nearest that loses any.
+    pub fn leaf_by(&self, f: gem_matter::Figure, x: f32, y: f32) -> f32 {
+        use gem_matter::Figure::{Pine, Pine1};
+        if matches!(f, Pine | Pine1) { return 1.; }
+        let far = |i: usize| (self.floor.things[i].x - x).hypot(self.floor.things[i].y - y);
+        self.leaves.all().filter(|a| !stays(self.floor.things[a.0].kind)).min_by(|a, b| far(a.0).total_cmp(&far(b.0))).map_or(1., |a| a.1)
     }
     /// How much of its crown lies under something rooted here, from before today.
     pub(crate) fn lies_under(&self, thing: usize) -> f32 {
