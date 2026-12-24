@@ -1700,3 +1700,14 @@ pub mod odd {
     /// How many of the last found are not drawn again yet.
     pub const LAST: usize = 3;
 }
+
+/// What lies there after a fall, to whoever is behind it: see `shards::cover`.
+pub mod rubble {
+    /// From how far, in tiles, somebody is noticed of whom all shows; of whom half shows, from half as far.
+    pub const SEEN_WHOLE: f32 = 12.;
+    /// Half as wide as somebody is across, in tiles.
+    pub const SHOULDER: f32 = 0.18;
+    /// What a piece weighs, in grains of stone, that a blast does not throw aside first; and how much of somebody may show, at most, who is spared.
+    pub const STANDS_BLAST: f32 = 1000.;
+    pub const SHELTERS: f32 = 0.35;
+}

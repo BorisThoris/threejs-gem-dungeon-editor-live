@@ -173,6 +173,11 @@ impl World {
         for (k, m) in self.mobs.iter().enumerate().filter(|(_, m)| m.grounded() && (m.y - y).abs() < 0.55) { if mine(along(m.x), flown) { (flown, hit) = (along(m.x).max(0.), Some(k)); } }
         let me = (self.player.y - y).abs() < 0.5 && mine(along(self.player.x), flown);
         if me { flown = along(self.player.x).max(0.); }
+        // A piece of something that lies in the row takes it for whoever is behind.
+        let high = |x: f32| V(x, y, self.floor.ground_at(x, y) + DART_H);
+        let piece = self.piece_between(high(from), high(from + d * flown), 0.);
+        if let Some((_, k)) = piece { flown *= k; }
+        let (me, hit) = (me && piece.is_none(), hit.filter(|_| piece.is_none()));
         let burns = self.fires.iter().filter(|f| f.heat > 0.35 && f.y == y.floor() as i32 && (0. ..=flown + 0.5).contains(&along(f.x as f32 + 0.5))).min_by(|a, b| along(b.x as f32).total_cmp(&along(a.x as f32))).map(|f| self.lit_by(f.x, f.y));
         self.events.push(Event { kind: Ev::Dart, x: from, y, n: way, h: DART_H, cells: (flown * 100.) as u64, mob: None });
         self.noise(x, y, noise::DART, false);
@@ -185,6 +190,9 @@ impl World {
             mobs.append(&mut self.mobs);
             self.mobs = mobs;
             self.dart_lights(end, y, burns);
+        } else if let Some((k, _)) = piece {
+            self.dart_lights(end, y, burns);
+            self.shard_cut(k, DART_CHIPS, way, Cut::Ball { eye: V(from, y, DART_H), dir: V(d, 0., 0.) });
         } else if stop {
             let at = from + d * far;
             self.dart_lights(at, y, burns);

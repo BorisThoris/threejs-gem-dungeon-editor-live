@@ -17,6 +17,7 @@ use gem_matter::arms::Force;
 use gem_matter::breaks::Breaks;
 use gem_matter::{Figure, GRAIN, NONE, Part, Plan, R, Stuff, V, plan, yaw};
 
+mod cover;
 pub mod rubble;
 
 /// The stiff side of a `Lost`: what it weighs, how it resists being turned, and the few points of it that touch things.
