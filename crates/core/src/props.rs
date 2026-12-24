@@ -69,7 +69,7 @@ pub fn stand(t: &Thing, sunk: f32, parts: &mut Vec<Part>) -> Option<Figure> {
 }
 pub fn askew(t: &Thing) -> f32 { t.face + ((t.id * 37 % 11) as f32 - 5.) * 0.05 }
 /// What a jar looks like, by what is in it.
-pub fn jar(t: &Thing) -> Figure { match holds(t) { Some(Stuff::Balm) => Figure::JarBalm, Some(Stuff::Void) => Figure::JarVoid, _ => Figure::JarVenom } }
+pub fn jar(t: &Thing) -> Figure { match holds(t) { Some(Stuff::Balm) => Figure::JarBalm, Some(Stuff::Void) => Figure::JarVoid, Some(Stuff::Quicksilver) => Figure::JarQuicksilver, _ => Figure::JarVenom } }
 /// How much there is in a thing that has not been touched.
 pub fn full(t: &Thing) -> f32 { if t.kind == ThingKind::Jar { JAR_HOLDS } else { BARREL_HOLDS } }
 /// `Thing::n` of a tub with lamp oil in it. Any other is full of water.

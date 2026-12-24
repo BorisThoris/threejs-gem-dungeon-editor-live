@@ -3025,6 +3025,33 @@ pub mod odd {
 }
 
 /// What flies off what is struck: see `crate::flakes`.
+pub mod billows {
+    /// Tilefuls to a tileful's room as it comes out, and what share of its width it has in the first moment.
+    pub const DENSE: f32 = 0.9;
+    pub const STARTS: f32 = 0.6;
+    /// How much of what is wanting it swells in a second, and how many tiles more whatever is in it.
+    pub const SWELLS: f32 = 14.;
+    pub const SPREADS: f32 = 0.16;
+    /// The air takes its speed, so much of it a second; and how fast it goes up by itself, if it is what rises. Tiles a second.
+    pub const DRAG: f32 = 3.;
+    pub const RISES: f32 = 0.28;
+    pub const KEEPS_OFF: f32 = 2.5;
+    /// Seconds that it keeps all it has; and in which half of it goes after that, as a share of how long its stuff `lasts` in a room.
+    pub const HOLDS: f32 = 0.8;
+    pub const HALF: f32 = 0.31;
+    /// What has just burnt is finer than what has hung there for a while, and the same of it hides so much more; seconds in which that goes.
+    pub const FINE: f32 = 2.6;
+    pub const CLOTS: f32 = 2.5;
+    /// Tilefuls that are too little to hang together.
+    pub const LEAST: f32 = 0.03;
+    /// Up to this age it takes in more of the same, and the most of them there are.
+    pub const JOINS: f32 = 0.5;
+    pub const MOST: usize = 16;
+    /// Nobody has any of it right before their eyes, and beyond the second all of it. Tiles.
+    pub const PARTS: (f32, f32) = (0.4, 1.4);
+    /// How far ahead of the player the smoke of a shot comes out.
+    pub const MOUTH: f32 = 1.4;
+}
 pub mod flakes {
     /// Further from the player than this nobody says it.
     pub const SEEN: f32 = 16.;
@@ -3047,8 +3074,6 @@ pub mod flakes {
     /// The most of it that one tile takes, of a shot and of a bomb: the first is less than makes anybody cough.
     pub const POWDER_EACH: f32 = 0.35;
     pub const BOMB_EACH: f32 = 0.7;
-    /// Grains to a tileful, where it comes out and before it has spread.
-    pub const PUFFS: f32 = 800.;
     /// What a spore cap lets go; and the glass of a lantern, for which the bank has no row.
     pub const SPORES: [u8; 3] = [220, 172, 126];
     pub const PANE: [u8; 3] = [255, 226, 170];
@@ -3350,10 +3375,7 @@ pub mod routes {
 }
 /// Parts of machines: see `crate::machines`.
 pub mod machines {
-    /// What must lie on a plate for it to go down, in grains of stone, and from what weight on one thing counts for that.
-    pub const PRESSES: f32 = 30.;
-    pub const PRESS_ONE: f32 = 200.;
-    /// How often it is looked at, in beats, and how long a plate takes to come up again.
+    /// How often it is looked at what lies on a plate, in beats, and how long one takes to come up again.
     pub const LOOKS: u32 = 8;
     pub const RISES: f32 = 0.3;
     /// Seconds to draw a bow, and how often its weight can do that on its way down.

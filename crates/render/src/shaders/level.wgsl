@@ -568,24 +568,36 @@ fn lying(at: vec3f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
             o.gloss = more.r;
             // Thin, the stone shows through it, wet and dark; deep, it is itself.
             o.over = 0.5 + 0.45 * floor(depth * 4.0 + dots) / 4.0;
-            let thin = more.r > 0.5;
+            let thin = more.r > 0.5; let ice = more.b > 0.5; let metal = more.r > 0.97;
             let wave = q / GRAINS * vec2f(3.1, 4.3);
             // Water that stands in a heap to the top stirs as well.
             let drift = select(0.0, time * 0.5, thin || more.a > 0.0);
             let h = ripple(wave, drift);
             let stirs = h - vec2f(ripple(wave + vec2f(0.13, 0.0), drift), ripple(wave + vec2f(0.0, 0.13), drift));
             o.n = normalize(vec3f(stirs, select(1.6, 5.0, thin)));
-            o.color = mix(floor_ * 0.4, ink * ao * select(0.8, 0.62, thin) * (0.8 + 0.4 * noise(q * 0.17 + 3.0)), o.over);
+            // Noise is long written out, so each kind asks the same one, at places of its own.
+            let mottle = noise(select(select(q * 0.17 + 3.0, q * vec2f(0.07, 0.19) + o.n.xy * 5.0, metal), q * 0.12 + 5.0, ice));
+            o.color = mix(floor_ * 0.4, ink * ao * select(0.8, 0.62, thin) * (0.8 + 0.4 * mottle), o.over);
             // Where it heaves it catches what light there is, in short broken lines.
             let line = abs(fract(h * 2.6) - 0.5);
-            if (thin && line < 0.07 && noise(q * 0.3 - drift) > 0.56) { o.color = o.color * 1.6 + vec3f(0.03) * o.gloss; }
-            if (more.b > 0.5) {
+            let short = thin && line < 0.07;
+            var glint = 0.0;
+            if (ice || short) { glint = noise(select(q * 0.3 - drift, q * 0.09, ice)); }
+            if (short && glint > 0.56) { o.color = o.color * 1.6 + vec3f(0.03) * o.gloss; }
+            if (ice) {
                 // Ice: level, still, clouded in patches, and cracked in long lines.
-                o.n = normalize(vec3f(noise(q * 0.09) - 0.5, noise(q * 0.09 + 31.0) - 0.5, 9.0));
-                let cloud = floor((0.35 + 0.5 * noise(q * 0.12 + 5.0) + 0.1 * dots) * 5.0) / 5.0;
+                o.n = normalize(vec3f(glint - 0.5, noise(q * 0.09 + 31.0) - 0.5, 9.0));
+                let cloud = floor((0.35 + 0.5 * mottle + 0.1 * dots) * 5.0) / 5.0;
                 o.color = mix(floor_ * vec3f(0.5, 0.62, 0.7), ink * ao * 0.6, cloud * o.over);
                 let bent = q + 9.0 * vec2f(noise(q * 0.07), noise(q * 0.07 + 17.0));
                 if (abs(noise(bent * 0.11 + 3.0) - 0.5) < 0.02) { o.color = mix(o.color, ink * 1.1 * ao, 0.7); }
+            }
+            if (metal) {
+                // Metal that runs: nothing is seen through it, and what stands about the room lies in it in bent bands, light and dark.
+                let bent = floor(smoothstep(0.3, 0.7, mottle) * 4.0 + dots * 0.6) / 4.0;
+                o.over = 1.0;
+                o.color = ink * vec3f(0.86, 0.95, 1.08) * ao * (0.07 + 0.55 * bent * bent);
+                o.n = normalize(vec3f(o.n.xy * 1.5, 1.0));
             }
             if (more.a > 0.0) {
                 // It heaps: grain by grain, and none of the floor to be seen through it.

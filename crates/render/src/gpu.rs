@@ -9,6 +9,7 @@ use crate::grains::Dot;
 use crate::grass::Blade;
 use crate::hands::Grip;
 use crate::pages::{self, Pages};
+use crate::quality::Sizes;
 use crate::scene::{Glow, Stamp};
 use crate::streams::Skin;
 use bytemuck::{Pod, Zeroable};
@@ -90,6 +91,7 @@ pub struct Pipes {
 
 /// Everything sized by the window.
 pub struct Targets {
+    pub sizes: Sizes,
     /// The picture's size in its own pixels; how many of them, each way, one of the scene's covers, and how many of those one of the light's; the scene's size.
     pub size: (u32, u32), pub div: (u32, u32), pub grid: (u32, u32),
     pub color: TextureView, pub shape: TextureView, pub depth: TextureView, pub light: TextureView, pub scene: TextureView, pub bloom: [TextureView; 2],
@@ -121,18 +123,19 @@ pub struct Gpu {
 }
 
 /// Timestamps around the frame, read back now and then rather than every frame.
-pub struct Clock { pub set: QuerySet, resolve: Buffer, read: Buffer, state: std::sync::Arc<std::sync::atomic::AtomicU8>, wait: u32, pub ms: f32, period: f32 }
+pub struct Clock { pub set: QuerySet, resolve: Buffer, read: Buffer, state: std::sync::Arc<std::sync::atomic::AtomicU8>, wait: u32, pub ms: f32, /// The last measured, until it is taken.
+    pub new: Option<f32>, period: f32 }
 impl Clock {
     /// Whether this frame is one to measure.
     pub fn due(&mut self) -> bool {
         use std::sync::atomic::Ordering::*;
         if self.state.load(Acquire) == 2 {
-            if let Ok(v) = self.read.slice(..).get_mapped_range() { let t: [u64; 2] = bytemuck::pod_read_unaligned(&v[..16]); self.ms = t[1].saturating_sub(t[0]) as f32 * self.period / 1e6; }
+            if let Ok(v) = self.read.slice(..).get_mapped_range() { let t: [u64; 2] = bytemuck::pod_read_unaligned(&v[..16]); self.ms = t[1].saturating_sub(t[0]) as f32 * self.period / 1e6; self.new = Some(self.ms); }
             self.read.unmap();
             self.state.store(0, Release);
         }
         self.wait += 1;
-        if self.wait < 20 || self.state.load(Acquire) != 0 { return false; }
+        if self.wait < 10 || self.state.load(Acquire) != 0 { return false; }
         self.wait = 0;
         true
     }
@@ -428,29 +431,29 @@ impl Gpu {
             set: d.create_query_set(&QuerySetDescriptor { label: None, ty: QueryType::Timestamp, count: 2 }),
             resolve: d.create_buffer(&BufferDescriptor { label: None, size: 256, usage: BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC, mapped_at_creation: false }),
             read: d.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false }),
-            state: Default::default(), wait: 0, ms: 0., period: queue.get_timestamp_period(),
+            state: Default::default(), wait: 0, ms: 0., new: None, period: queue.get_timestamp_period(),
         });
         Gpu { texts, late: Default::default(), air: Default::default(), layout, info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, pages: stones, to_draw, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, heaps, slabs, instances, hdr, range, clock, sim, device, queue }
     }
 
     /// `picture`: one of that size to go on drawing into, for a pour may be about to begin from what is in it.
-    pub fn targets(&self, (w, h): (u32, u32), div: (u32, u32), picture: Option<TextureView>) -> Targets {
+    pub fn targets(&self, sizes: Sizes, picture: Option<TextureView>) -> Targets {
         let d = &self.device;
-        let grid = (w.div_ceil(div.0), h.div_ceil(div.0));
+        let Sizes { picture: (w, h), grid, div, game, air, .. } = sizes;
         let target = |label, w, h, f| view(&texture(d, label, w, h, f, TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING));
         let (color, shape) = (target("colour", grid.0, grid.1, TextureFormat::Rgba8UnormSrgb), target("shape", grid.0, grid.1, TextureFormat::Rgba8Unorm));
         let depth = view(&texture(d, "depth", grid.0, grid.1, DEPTH, TextureUsages::RENDER_ATTACHMENT));
         let (light, scene) = (target("light", grid.0.div_ceil(div.1), grid.1.div_ceil(div.1), self.hdr), target("scene", grid.0, grid.1, self.hdr));
-        let bloom = [4, 16].map(|k| target("bloom", w.div_ceil(k), h.div_ceil(k), self.hdr));
+        let bloom = [4, 16].map(|k| target("bloom", game.0.div_ceil(k), game.1.div_ceil(k), self.hdr));
         let picture = picture.unwrap_or_else(|| target("picture", w, h, PICTURE));
-        let air = target("air", grid.0.div_ceil(crate::air::COARSE), grid.1.div_ceil(crate::air::COARSE), self.hdr);
+        let air = target("air", grid.0.div_ceil(air), grid.1.div_ceil(air), self.hdr);
         let bind = |a: &TextureView, b: &TextureView, c: &TextureView| d.create_bind_group(&BindGroupDescriptor { label: None, layout: &self.group, entries: &[a, b, c].map(BindingResource::TextureView).iter().enumerate().map(|(i, r)| BindGroupEntry { binding: i as u32, resource: r.clone() }).collect::<Vec<_>>() });
         let one = |a: &TextureView| bind(a, &self.blank, &self.blank);
         Targets {
             to_lay: bind(&air, &shape, &self.blank), air,
             to_light: bind(&color, &shape, &self.blank), to_compose: bind(&color, &shape, &light),
             to_bloom: [one(&scene), one(&bloom[0])], to_final: bind(&scene, &bloom[0], &bloom[1]), to_window: bind(&picture, &shape, &self.blank),
-            size: (w, h), div, grid, color, shape, depth, light, scene, bloom, picture,
+            sizes, size: (w, h), div, grid, color, shape, depth, light, scene, bloom, picture,
         }
     }
 

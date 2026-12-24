@@ -52,25 +52,32 @@ fn a_pillar_that_is_cut_leaves_its_load_to_the_others() {
 /// Nobody has touched it: no roof anywhere is asked for more than it bears, and nothing is worked out for it.
 #[test]
 fn no_floor_cracks_by_itself() {
-    let mut rooms = 0;
+    let (mut rooms, mut burnt) = (0, 0);
     for s in 0..40u32 { for d in 1..=6 {
         let f = Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Options::default());
         let mut w = World::lab_on(f);
         w.mobs.clear();
         for r in 0..w.floor.rooms.len() {
-            let Some(t) = w.floor.things.iter().find(|t| holds_roof(t.kind) && t.room == r) else { continue };
+            // A post that burnt before anybody came holds nothing: the roof it shored has long found its rest without it.
+            if let Some(t) = w.floor.things.iter().find(|t| holds_roof(t.kind) && t.room == r && t.gone) {
+                let most = w.roof_shares(t.x, t.y).iter().map(|b| b.1).fold(0., f32::max);
+                assert!(most > 0. && most < 0.95, "seed {s} floor {d} room {r}, without its post: {most}");
+                burnt += 1;
+            }
+            let Some(t) = w.floor.things.iter().find(|t| holds_roof(t.kind) && t.room == r && !t.gone) else { continue };
             // Somebody taps it, and that is all.
             let i = t.id;
             assert!(w.building.frames.iter().all(|f| f.room != r as i16));
             w.lab_frame(i);
-            let f = w.building.frames.last().unwrap();
+            let f = w.building.frames.iter().find(|f| f.room == r as i16).unwrap_or_else(|| panic!("seed {s} floor {d} room {r}: nothing rests on what stands there"));
             assert!(worst(f) < 0.95 && f.posts.iter().all(|p| f.asked(p) < 0.5), "seed {s} floor {d} room {r}: {}", worst(f));
             rooms += 1;
         }
         wait(&mut w, 1.);
         assert!(w.building.fallen.is_empty() && !w.building.falls.iter().any(|f| matches!(f.load, Load::Bay(_))), "seed {s} floor {d}");
     } }
-    assert!(rooms > 300, "{rooms}");
+    println!("{rooms} rooms, {burnt} with a post that burnt");
+    assert!(rooms > 300 && burnt > 0, "{rooms}, {burnt}");
 }
 
 /// The same shape under the same load, struck the same: what becomes of it is up to what it is made of.
