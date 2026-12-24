@@ -173,7 +173,8 @@ pub struct World {
     pub met: u64, /// What stuffs and creatures have done in front of the player.
     pub codex: crate::codex::Seen, /// What went down before the player did, and lies on the floor below.
     pub fallen: Vec<crate::ground::Fallen>, /// What grows, in cells like the pools'.
-    pub growth: crate::wet::Pools,
+    pub growth: crate::wet::Pools, /// What creeps over the walls.
+    pub roots: crate::roots::Roots,
     /// What the floor knows of its own life: see `life`.
     pub life: crate::life::Life,
     pub player: Player, pub mobs: Vec<Mob>, /// Rebuilt every step.
@@ -204,6 +205,8 @@ pub struct World {
     /// What feet and fire and water have left behind them, and the smoke under the ceiling: for eyes and ears only.
     pub tread: crate::tread::Treads,
     pub traces: crate::traces::Traces,
+    /// What comes of two kinds of place meeting: see `crate::hems`.
+    pub hems: crate::hems::Hems,
     pub smoke: crate::smoke::Smoke,
     /// What hangs over the land: see `crate::clouds`.
     pub clouds: crate::clouds::Clouds,
@@ -214,16 +217,24 @@ pub struct World {
     /// How the leaves are on what is rooted here.
     pub leaves: crate::season::Leaves, /// And how those lie that they have let go.
     pub litter: crate::litter::Litter,
+    /// What falls out of it on some nights.
+    pub stars: crate::stars::Stars,
+    /// Where something draws the sun together.
+    pub gathered: crate::gathered::Gathered,
     /// Grass, and what is rooted in the open.
     pub green: crate::green::Green,
     /// How safe it is where the player is: see `crate::haven`.
     pub haven: crate::haven::Haven,
+    /// The room between this floor and the one above: see `crate::landing`.
+    pub landing: crate::landing::Landing,
     /// Who shines there at dusk.
     pub flies: crate::flies::Flies,
     /// How this run goes between the place above and what is under it.
     /// What lies open at a rest.
     pub slab: crate::slab::Slab,
     pub ways: crate::ways::Ways,
+    /// Water that runs without end, and where it falls.
+    pub streams: crate::stream::Streams,
     /// What those above remember.
     pub home: crate::home::Home,
     /// What there is to show for it, up there. The shell says so: it follows from the records.
@@ -233,7 +244,7 @@ pub struct World {
 // What happened is told once, and whoever was to hear it has.
 pack!(World {
     seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pools, lost, lying, stores, met, codex, home, shown,
-    growth, secrets, tread, traces, smoke, ways, fallen, life, hoard, wonder, odds, fate, sky, clouds, green, snow, leaves, litter, haven, slab, flies,
+    growth, hems, secrets, tread, traces, smoke, ways, fallen, roots, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, leaves, litter, haven, landing, slab, flies, streams,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
 } on floor { building, props } anew { events: vec![] });
 

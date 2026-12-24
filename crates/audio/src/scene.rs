@@ -229,9 +229,8 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     let playing = w.phase == Phase::Play;
     ears.attend(w, view.yaw, dt);
 
-    let here = usize::try_from(p.room).ok().and_then(|i| f.rooms.get(i));
-    let biome = here.map_or(1, |r| r.biome as u8);
-    s.biome = biome;
+    let mix = f.mix_at(f.idx(p.x, p.y));
+    s.biome = mix.main() as u8;
     s.room = ears.around;
     s.taps = ears.faces.map(|e| { let [_, mid, high] = e.left; Tap { late: e.late, gain: mid, pan: if e.from.is_nan() { 0. } else { 0.8 * (e.from - ears.yaw).sin() }, cut: 1500. + 9000. * (high / mid.max(1e-3)).min(1.).powi(2) } });
     s.alarm = w.alarm;
@@ -247,7 +246,10 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     let mut put = |h: Hum, l: Level| join(&mut held[h as usize], l);
     // Out of doors it is the wind that is never quiet. Under a roof up there it is still to be heard, from outside.
     let (sky, out) = (&w.sky, w.floor.under_sky(p.x, p.y));
-    put(Hum::Air, Level { gain: if out { 0.06 } else { 0.42 * (1. - 0.7 * w.haven.level) }, pan: 0., cut: 20000., x: biome as f32 });
+    let loud = if out { 0.06 } else { 0.42 * (1. - 0.7 * w.haven.level) };
+    // As loud together as one of them alone.
+    let (one, other) = mix.pair();
+    for (h, b) in [(Hum::Air, one), (Hum::Air2, other)] { put(h, Level { gain: loud * mix.share(b).sqrt(), pan: 0., cut: 20000., x: b as u8 as f32 }); }
     if sky.on {
         let (all, cut) = if out { (1., 20000.) } else { (0.45, 800.) };
         let hard = (sky.wind / 7.).clamp(0., 1.);
@@ -354,9 +356,10 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     ears.chase = if chased { 1.2 } else { (ears.chase - dt).max(0.) };
     ears.fight = if fought { 2.5 } else { (ears.fight - dt).max(0.) };
     let heat = heat_band(w.heat) as f32 / 4.;
-    let quiet = w.haven.holds && ears.chase <= 0. && ears.fight <= 0.;
+    let landing = w.landing.on && p.room == w.landing.room as i32;
+    let quiet = (w.haven.holds || landing && w.landing_waits()) && ears.chase <= 0. && ears.fight <= 0.;
     let rage = w.boss.as_ref().is_some_and(|b| b.hp * 2 <= b.max);
-    s.cue = Cue { piece: if w.boss.is_some() { Piece::Boss } else if w.sky.on && w.is_above() { Piece::Above(if sky.front.0 > 0.25 { 3 } else if sky.night() { 2 } else if (7.5..16.5).contains(&sky.hour) { 0 } else { 1 }) } else if quiet { Piece::Haven(1 + (w.haven.level * 2.99) as u8, w.depth.min(4) as u8) } else { Piece::Floor(w.depth.min(4) as u8) }, tension: if quiet { 0. } else { (w.alarm / ALARM_MAX * 0.85).max(heat).clamp(0., 1.) }, chase: ears.chase > 0., fight: ears.fight > 0., rage };
+    s.cue = Cue { piece: if w.boss.is_some() { Piece::Boss } else if w.sky.on && w.is_above() { Piece::Above(if sky.front.0 > 0.25 { 3 } else if sky.night() { 2 } else if (7.5..16.5).contains(&sky.hour) { 0 } else { 1 }) } else if quiet { Piece::Haven(1 + (w.haven.level * 2.99) as u8 + (landing && w.haven.level >= 1.) as u8, w.depth.min(4) as u8) } else { Piece::Floor(w.depth.min(4) as u8) }, tension: if quiet { 0. } else { (w.alarm / ALARM_MAX * 0.85).max(heat).clamp(0., 1.) }, chase: ears.chase > 0., fight: ears.fight > 0., rage };
     s
 }
 

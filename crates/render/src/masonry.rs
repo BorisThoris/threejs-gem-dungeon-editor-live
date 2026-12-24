@@ -1,13 +1,13 @@
 //! What is left of a wall that has been bitten into, for `level`: every face of every block that has nothing before it, the
 //! wall's own look on the outside and broken stone within.
 
-use crate::level::{CEILING, CEILINGS, FLOOR, Slab, WALL, solid};
+use crate::level::{CEILING, CEILINGS, FLOOR, Slab, WALL, both, solid};
 use gem_core::building::SIDES;
 use gem_core::map::Floor;
 use gem_core::masonry::{BLOCK, Wall};
 
 /// Marks a face that was inside until somebody broke it. The other marks are listed in level.wgsl, at `meta_`.
-const RAW: u8 = 126;
+pub(crate) const RAW: u8 = 126;
 
 /// What is left of that tile of wall, if a block is out of it. Until then it is drawn as it always was, blows or no blows.
 pub fn bitten(f: &Floor, x: i32, y: i32) -> Option<&Wall> {
@@ -40,8 +40,11 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
             let (a, b) = (w.x + s.0, w.y + s.1);
             // The plane between it and what is beside it, and the way along that.
             let at = [x + (s.0 > 0) as u8 as f32 * BLOCK, y + (s.1 > 0) as u8 as f32 * BLOCK];
-            let mut face = |kind: usize, from: f32, to: f32, base: f32, ends: u8, raw: u8| if to > from + 0.005 {
-                slabs.push(Slab { pos: [at[0], at[1], from, base], size: [BLOCK, to - from], meta: [WALL + kind as u8, biome, ends, raw], ..Default::default() });
+            // On the outside it goes by the ground before it, as `level` has it for a wall that is whole.
+            let (layer, mix) = if solid(f, a, b) { (biome, [0; 4]) } else { let (two, m) = f.border(id(a, b)); let (p, q) = [(0, 2), (0, 1), (1, 3), (2, 3)][d]; (both(two, 0), [m[p], m[q], m[p], m[q]]) };
+            let mut face = |kind: usize, from: f32, to: f32, base: f32, by: u8, raw: u8| if to > from + 0.005 {
+                let (layer, ends) = if raw == 0 { (layer, mix) } else { (biome, [0; 4]) };
+                slabs.push(Slab { pos: [at[0], at[1], from, base], size: [BLOCK, to - from], meta: [WALL + kind as u8, layer, by, raw], ends, ..Default::default() });
             };
             let beside = if out { bitten(f, a, b) } else { Some(w) };
             if let Some(o) = beside {

@@ -329,24 +329,45 @@ fn it_sends_runners_after_you_and_stops() {
     assert_eq!(w.growth.cells.len(), had);
 }
 
+/// Nobody pushes it off its foot: not whoever wants to stand there too, nor a blow, nor a shield.
+#[test]
+fn it_never_leaves_its_foot() {
+    let mut w = with();
+    let foot = (w.mobs[0].x, w.mobs[0].y);
+    (w.mobs[0].hp, w.mobs[0].max_hp) = (60, 60);
+    w.lab_guard(foot.0 + 0.3, foot.1, false);
+    w.equip(Weapon::Sword);
+    for k in 0..240 {
+        (w.player.x, w.player.y, w.player.lives) = (foot.0, foot.1 + 0.5, 9);
+        step(&mut w, Input { attack: k % 40 == 0, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() });
+        let b = w.mobs.iter().find(|m| m.kind == MobKind::Briar).unwrap();
+        assert!((b.x, b.y) == foot, "{k}: {:?} from {foot:?}", (b.x, b.y));
+    }
+    assert!(w.mobs.iter().find(|m| m.kind == MobKind::Briar).unwrap().hp < 60);
+}
+
 /// Wherever it is put down, and however far it has grown: there is a way from every way out of its room to every other on
 /// which it neither feels nor reaches anybody.
 #[test]
 fn it_never_bars_the_way() {
     let mut n = 0;
-    for seed in 0..200u32 { for depth in 1..=3 {
+    for seed in 0..300u32 { for depth in 1..=3 {
         let mut w = World::lab_on(Floor::generate(seed * 7919, depth, Options::default()));
-        let Some(m) = w.mobs.iter().find(|m| m.kind == MobKind::Briar) else { continue };
+        // They share the floors with many others: where the dice brought none, one is put down by the same rule.
+        if !w.mobs.iter().any(|m| m.kind == MobKind::Briar) && !w.lab_settles(MobKind::Briar) { continue; }
+        let m = w.mobs.iter().find(|m| m.kind == MobKind::Briar).unwrap();
         n += 1;
         let (id, foot) = (m.id, (m.x, m.y));
         let room = m.room;
-        assert!(w.floor.rooms[room as usize].kind == RoomKind::Normal && nature(MobKind::Briar).unwrap().homes.contains(&w.floor.rooms[room as usize].biome));
+        // A room can be of more than one kind of place: enough of it is like where it lives.
+        let like: f32 = nature(MobKind::Briar).unwrap().homes.iter().map(|b| w.floor.site(room as usize).blend.share(*b)).sum();
+        assert!(w.floor.rooms[room as usize].kind == RoomKind::Normal && like > gem_core::tuning::beings::AT_HOME, "{seed} {depth}: {like}");
         for _ in 0..30 { w.player.lives = 9; w.step(&Input::default()); }
         // All of the room is grown over, and all of that is given time to be its own.
         for y in 0..w.floor.h { for x in 0..w.floor.w { let (x, y) = (x as f32 + 0.5, y as f32 + 0.5); if w.floor.room_of(x, y) == room && w.floor.tile(x, y).open() { w.lab_pour(Stuff::Creeper, x, y); } } }
         for _ in 0..40 { w.player.lives = 9; w.step(&Input::default()); }
         let b = w.mobs.iter().find(|m| m.id == id).unwrap();
-        assert!((b.x, b.y) == foot && b.grown() > 100, "{seed} {depth}: {}", b.grown());
+        assert!((b.x, b.y) == foot && b.grown() > 100, "{seed} {depth}: {:?} from {foot:?}, {}", (b.x, b.y), b.grown());
         let f = &w.floor;
         let here = |i: usize| f.room_at[i] as i32 == room && f.tiles[i].open();
         let safe = |i: usize| { let (x, y) = ((i as i32 % f.w) as f32, (i as i32 / f.w) as f32); here(i) && f.flags[i] & SOLID == 0 && far((x + 0.5, y + 0.5), foot) > b.reaches_to() && [0.15, 0.5, 0.85].iter().all(|a| [0.15, 0.5, 0.85].iter().all(|c| !b.feels(x + a, y + c))) };
@@ -358,7 +379,7 @@ fn it_never_bars_the_way() {
         while let Some(i) = todo.pop() { for k in near(i) { if safe(k) && !seen[k] { seen[k] = true; todo.push(k); } } }
         assert!(outs.iter().all(|i| seen[*i]), "seed {seed}, floor {depth}: it stands in the way");
     } }
-    println!("{n} of them on 600 floors");
+    println!("{n} of them on 900 floors");
     assert!(n > 20, "{n}");
 }
 

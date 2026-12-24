@@ -275,7 +275,8 @@ fn every_kind_of_room_can_be_the_lab() {
         assert!(w.floor.tile(x, y).open() && w.floor.flags[w.floor.idx(x, y)] & map::SOLID == 0, "{at:?}");
         if let Place::Kind(k) = at { assert_eq!(w.floor.rooms[r as usize].kind, k); }
         run(&mut w, 120);
-        assert!(World::lab_read(&w.lab_text(5, at)).is_some(), "{at:?}");
+        let line = w.lab_text(5, at);
+        assert!(World::lab_read(&line).is_some(), "{at:?}: {line}");
     }
 }
 

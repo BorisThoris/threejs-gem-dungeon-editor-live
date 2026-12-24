@@ -6,7 +6,7 @@ use crate::land::Soil;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::{DT, senses::*, snow::{KICKS, PRESSES, WADED}};
-use gem_matter::{Act, Can, Figure, Stuff, Zone, anatomy, plan, pose};
+use gem_matter::{Act, Can, Figure, Stuff, Zone, anatomy, bank::rests, plan, pose};
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 
@@ -86,7 +86,7 @@ pub fn laid(b: Biome) -> (Stuff, bool) {
 fn faced(b: Biome) -> Stuff { if b == Biome::Timber { Stuff::Wood } else { Stuff::Stone } }
 impl Floor {
     /// Rock that nobody laid or faced with anything: open ground of a cave, or what stands with nothing but that round it.
-    fn bare(&self, i: usize) -> bool {
+    pub(crate) fn bare(&self, i: usize) -> bool {
         let rock = |i: usize| self.soil.get(i) == Some(&Soil::Rock);
         if self.soil.is_empty() || self.is_land() || self.tiles[i].open() { return !self.is_land() && rock(i); }
         let (x, y) = (i as i32 % self.w, i as i32 / self.w);
@@ -101,16 +101,15 @@ impl Floor {
 impl World {
     /// What is underfoot at a point.
     pub fn underfoot(&self, x: f32, y: f32) -> Ground {
-        let i = self.floor.idx(x, y);
-        let (stuff, hollow) = if self.floor.bare(i) { (Stuff::Stone, false) } else { laid(self.floor.built_at(i)) };
+        let (stuff, hollow) = if self.floor.bare(self.floor.idx(x, y)) { (Stuff::Stone, false) } else { laid(self.floor.laid_at(x, y)) };
         let on = |t: &&Thing| !t.gone && t.kind == ThingKind::Flag && t.state == 1 && (t.x - x).abs() < 0.5 && (t.y - y).abs() < 0.5;
         let cracked = self.floor.things.iter().find(on).is_some();
         let dry = Ground { stuff, hollow, cracked, wet: None };
         match self.pools.at(x, y) {
             // Hard enough to stand on is ground of its own.
-            Some((s, _)) if s.row().warmth.melts.is_some() => Ground { stuff: s, hollow: self.floor.tile(x, y) == Tile::Water, ..dry },
+            Some((s, _)) if s.row().warmth.melts.is_some() || rests(s).is_some() => Ground { stuff: s, hollow: self.watery(x, y), ..dry },
             Some((s, deep)) if deep > 0.03 => Ground { wet: Some(s), ..dry },
-            _ if self.floor.tile(x, y) == Tile::Water => Ground { wet: Some(Stuff::Water), ..dry },
+            _ if self.watery(x, y) => Ground { wet: Some(Stuff::Water), ..dry },
             // What grows thick is what the foot comes down on.
             _ if self.overgrown(x, y) => Ground { stuff: self.growth.at(x, y).map_or(stuff, |g| g.0), hollow: false, ..dry },
             _ => dry,
@@ -124,7 +123,7 @@ impl World {
     }
     /// Whoever goes through something has it on their soles, wherever between two steps it lay. Whether there is any.
     fn soaks_sole(&mut self, who: u32, x: f32, y: f32) -> bool {
-        let on = match self.pools.at(x, y) { Some((s, deep)) => (deep > 0.03 && s.row().warmth.melts.is_none() && !gem_matter::bank::sears(s)).then_some(s), None => (self.floor.tile(x, y) == Tile::Water).then_some(Stuff::Water) };
+        let on = match self.pools.at(x, y) { Some((s, deep)) => (deep > 0.03 && s.row().warmth.melts.is_none() && !gem_matter::bank::sears(s)).then_some(s), None => self.watery(x, y).then_some(Stuff::Water) };
         if let Some(s) = on { self.tread.walker(who).sole = Some((s, 1.)); }
         on.is_some()
     }

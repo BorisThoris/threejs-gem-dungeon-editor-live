@@ -115,6 +115,19 @@ fn shards(w: &World) -> impl Iterator<Item = &lost::Lost> { w.lost.iter().filter
 /// Walks about and hits what is there.
 fn about(k: u32) -> Input { Input { mx: (k as f32 / 40.).cos(), my: (k as f32 / 40.).sin(), attack: k % 50 == 10, shove: k % 170 == 90, use_: k % 90 == 60, aim: Some(k as f32 / 60.), ..Default::default() } }
 
+/// One cut and bleeding, one alight, and what hangs on them.
+#[test]
+fn roots_are_kept_as_they_are() {
+    let mut w = World::lab_roots(5);
+    let i = w.roots.runs.iter().position(|r| r.up.is_none() && r.way[0].at.2 < 0.2).expect("a root out of the floor");
+    for _ in 0..4 { w.lab_root_cut(i, 1); }
+    let k = w.roots.runs.iter().rposition(|r| r.up.is_none()).expect("another");
+    w.lab_root_light(k, 2);
+    for _ in 0..30 { w.step(&Input::default()); }
+    assert!(w.roots.busy() > 0 && !w.roots.runs[i].body.skin.is_empty());
+    plays_on(w, 25., "roots", |_, k| about(k));
+}
+
 #[test]
 #[ignore = "exact save is off: seven of its set-ups no longer come about as they say"]
 fn nothing_is_forgotten() {
@@ -127,6 +140,9 @@ fn nothing_is_forgotten() {
     for x in [5.5, 8.5] { for h in [0.3, 0.4, 0.5] { let a = aim(&w, x, 5.5, h); let _ = w.lab_harm(Harm::Pierce, 3, 0., None, &a); } }
     for _ in 0..30 { w.step(&Input::default()); }
     on("a barrel with a hole", w, &|w| w.props.iter().any(|p| p.holds.is_some() && p.hole != (0., 0.)));
+    // Where two kinds of place meet, and something comes up there.
+    let w = (0..40).map(|k| World::new(k, Delver::ALL[0])).find(|w| !w.hems.seeps.is_empty()).expect("a border that seeps");
+    on("a border that seeps", w, &|w| !w.hems.seeps.is_empty() && !w.floor.plan.tiles.is_empty());
     let mut w = World::lab(4);
     let a = aim(&w, 9., 0., 1.2);
     for _ in 0..4 { let _ = w.lab_harm(Harm::Blunt, 3, 0., None, &a); }
@@ -139,6 +155,25 @@ fn nothing_is_forgotten() {
     for (k, x) in [(ThingKind::Drop, 9.5), (ThingKind::Key, 11.5)] { w.lab_goods(k, x, 5.5, 1.2, gem_matter::V(0.5, 0., 0.)); }
     for _ in 0..6 { w.step(&Input::default()); }
     on("a gem that lies, a flask and a key that fall", w, &|w| !w.lying.is_empty() && w.lost.iter().filter(|l| l.goods().is_some()).count() == 2);
+    // What falls upwards: on its chains with something on it, loose under the roof; and a star on its way and where it fell.
+    let mut w = World::lab(4);
+    w.mobs.clear();
+    w.moor(8.5, 7.5, 0.);
+    w.lab_piece(gem_matter::Figure::Cask, 8.5, 7.5, 2.1);
+    for _ in 0..90 { w.step(&Input::default()); }
+    let up = |w: &World| w.lost.iter().any(|l| l.shard.as_ref().is_some_and(|s| s.falls < 0.));
+    on("a boulder on its chains", w.clone(), &up);
+    w.lab_unchain(0);
+    w.lab_unchain(0);
+    for _ in 0..20 { w.step(&Input::default()); }
+    on("a boulder let loose", w, &up);
+    let mut w = World::lab_land(4);
+    let (x, y) = (w.player.x + 3., w.player.y);
+    w.lab_star(x, y);
+    for _ in 0..60 { w.step(&Input::default()); }
+    on("a star on its way", w.clone(), &|w| w.star_at().is_some() && w.star_body().is_some());
+    for _ in 0..200 { w.step(&Input::default()); }
+    on("a star that has come down", w, &|w| w.lost.iter().any(|l| l.figure == gem_matter::Figure::Fallen));
     for burns in [false, true] {
         let mut w = World::lab_door(3, Biome::Timber);
         let (f, p) = (w.player.face, (w.player.x, w.player.y));
@@ -188,11 +223,11 @@ fn nothing_is_forgotten() {
     // A sword off the floor in the hand, notched, and the blade of another before the feet.
     let mut w = World::lab(8);
     w.mobs.clear();
-    w.lab_piece(gem_matter::Figure::WSword, (0., 1.), w.player.x, w.player.y - 0.6);
+    w.lab_found(gem_matter::Figure::WSword, (0., 1.), w.player.x, w.player.y - 0.6);
     for _ in 0..60 { w.step(&Input::default()); }
     w.step(&Input { use_: true, ..Default::default() });
     w.player.gear.dull[Weapon::Found as usize] = 0.4;
-    w.lab_piece(gem_matter::Figure::WSword, (0.4, 1.), w.player.x + 1., w.player.y);
+    w.lab_found(gem_matter::Figure::WSword, (0.4, 1.), w.player.x + 1., w.player.y);
     on("a sword that was taken up", w, &|w| w.player.weapon == Weapon::Found && w.player.gear.piece.is_some() && w.lost.iter().any(|l| l.wear.is_some()));
     let mut w = World::lab(8);
     w.mobs.clear();
@@ -384,7 +419,7 @@ fn nothing_is_forgotten() {
     on("poison at work", w, &|w| w.player.ill > 0. && w.pools.cells.iter().any(|c| c.stuff == Stuff::Venom));
     // One that has lost its head, and feels its way about.
     let mut w = World::lab(5);
-    w.floor.things.clear();
+    (w.floor.things, w.floor.made) = Default::default();
     w.mobs.clear();
     w.lab_beast(MobKind::Bonehand, 9.5, 5.);
     let m = &mut w.mobs[0];
@@ -677,9 +712,37 @@ fn nothing_is_forgotten() {
     for t in &mut w.floor.things { if t.room == r && is_hearth(t) { t.on = false; } }
     for _ in 0..60 { w.step(&Input::default()); }
     on("a room whose fire has gone out", w, &|w| w.haven.wavers());
+    // Between two floors, with somebody at the door above, before the coal is burnt and after.
+    let mut w = (0..20u32).map(|n| World::lab_landing(n, 2)).find(|w| w.landing.on).expect("there is rock somewhere");
+    for _ in 0..30 { w.step(&Input::default()); }
+    on("on a landing", w.clone(), &|w| w.landing_waits());
+    let i = w.floor.things.iter().position(|t| t.kind == ThingKind::Forge && t.room == w.landing.room).unwrap();
+    let (x, y, f) = { let t = &w.floor.things[i]; (t.x, t.y, t.face) };
+    (w.player.x, w.player.y) = (x + f.cos(), y + f.sin());
+    for use_ in [false, true, false] { w.step(&Input { aim: Some((-f.sin()).atan2(-f.cos())), use_, ..Default::default() }); }
+    for _ in 0..60 { w.step(&Input::default()); }
+    on("a landing with its coal burnt", w, &|w| w.floor.things.iter().any(|t| t.kind == ThingKind::Scuttle && t.n == 0) && w.haven.level > 0.);
     println!("{done} set-ups");
     assert!(never.is_empty(), "a fall without these: {never:?}");
     assert!(wrong.is_empty(), "these do not stand as they say: {wrong:?}");
+}
+
+/// A stream with a slick alight on it, slag thrown in for a dam and a crate on its way; and the one on the land, crossed on foot.
+#[test]
+fn running_water_is_kept_as_it_runs() {
+    let mut w = World::lab_falls(1);
+    let r = *w.streams.reaches.iter().filter(|r| !r.pool && !r.top).nth(2).unwrap();
+    let (x, y) = ((r.at as i32 % w.floor.w) as f32 + 0.5, (r.at as i32 / w.floor.w) as f32 + 0.5);
+    w.lab_pour(Stuff::Oil, x, y);
+    for k in 0..90 { if k == 40 { w.lab_light(x, y); } w.step(&Input::default()); }
+    assert!(!w.streams.adrift.is_empty());
+    for _ in 0..6 { w.lab_pour(Stuff::Slag, x, y); }
+    let w = plays_on(w, 20., "a stream with things in it", |_, k| about(k));
+    // Whoever says it runs on from where there is nothing is not believed.
+    for lie in [|w: &mut World| w.streams.reaches[0].at = u32::MAX, |w: &mut World| w.streams.reaches[0].to = Some(9999), |w: &mut World| w.floor.springs[0].x = -4] { let mut w = w.clone(); lie(&mut w); assert!(World::save_unpack(&w.save_pack()).0.is_none()); }
+    let mut w = World::lab_land(7);
+    (w.player.x, w.player.y) = (82.5, 32.8);
+    plays_on(w, 10., "the stream on the land", |_, k| about(k));
 }
 
 /// What the place above remembers is kept beside the run and is newer than it: whoever has cleared it does not get it back from a save.

@@ -46,7 +46,7 @@ impl World {
     /// Whether anything could stand in a cell: open floor, and not behind what is shut.
     pub(crate) fn growth_room(&self, x: f32, y: f32) -> bool {
         let t = self.floor.tile(x, y);
-        if !t.open() || t == Tile::Water { return false; }
+        if !t.open() || t == Tile::Water || self.stream_deep(x, y) > 0. { return false; }
         let i = self.floor.idx(x, y);
         self.floor.door_at.get(i).is_none_or(|d| *d < 0)
     }
@@ -70,12 +70,11 @@ impl World {
     /// What was growing before anybody came. The floor says where: by water, over cracks where it is damp, round mushrooms.
     pub(crate) fn growth_lay(&mut self) {
         self.moss_lay();
-        let damp = |w: &World, r: i32| r >= 0 && matches!(w.floor.rooms[r as usize].biome, Biome::Moss | Biome::Cistern);
         for m in self.floor.made.clone() { for l in &m.lies { self.growth_sow(l.stuff, l.x, l.y, l.much); } }
         for d in self.floor.doors.clone() {
             if d.kind != DoorKind::Crack { continue; }
             let ((x, y), (a, b)) = (d.center(), if d.across { (1., 0.) } else { (0., 1.) });
-            for k in [0.6, -0.6] { let (x, y) = (x + a * k * 1.6, y + b * k * 1.6); if damp(self, self.floor.room_of(x, y)) { for o in [-0.5, 0.5] { self.growth_sow(Stuff::Creeper, x + b * o, y + a * o, 26.); } } }
+            for k in [0.6, -0.6] { let (x, y) = (x + a * k * 1.6, y + b * k * 1.6); if self.nature_damp(x, y) { for o in [-0.5, 0.5] { self.growth_sow(Stuff::Creeper, x + b * o, y + a * o, 26.); } } }
         }
         let start = self.floor.start;
         // Those that somebody drew count first.
@@ -97,11 +96,12 @@ impl World {
         for i in 0..self.floor.tiles.len() {
             if self.growth.cells.len() > SOWN { break; }
             let (x, y) = ((i as i32 % self.floor.w) as f32 + 0.5, (i as i32 / self.floor.w) as f32 + 0.5);
-            if dice(i as u32, self.seed ^ 7) % 5 < 2 && damp(self, self.floor.room_of(x, y)) && self.growth_room(x, y) && self.by_water(x, y, 1.) { self.growth_sow(Stuff::Creeper, x, y, 10.); }
+            if dice(i as u32, self.seed ^ 7) % 5 < 2 && self.floor.room_of(x, y) >= 0 && self.nature_damp(x, y) && self.growth_room(x, y) && self.by_water(x, y, 1.) { self.growth_sow(Stuff::Creeper, x, y, 10.); }
         }
+        self.nature_creeps();
         self.growth_glows();
     }
-    fn by_water(&self, x: f32, y: f32, d: f32) -> bool { [(d, 0.), (-d, 0.), (0., d), (0., -d)].into_iter().any(|o| self.floor.tile(x + o.0, y + o.1) == Tile::Water) }
+    fn by_water(&self, x: f32, y: f32, d: f32) -> bool { [(d, 0.), (-d, 0.), (0., d), (0., -d)].into_iter().any(|o| self.watery(x + o.0, y + o.1)) }
 
     /// What there is here for it to live on, if anything.
     fn growth_food(&self, s: Stuff, x: f32, y: f32) -> Option<Stuff> {

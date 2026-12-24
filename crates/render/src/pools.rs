@@ -9,13 +9,12 @@ use crate::lens;
 use gem_core::World;
 use gem_core::inspect::Lens;
 use gem_core::traces::Trace;
-use gem_core::map::Tile;
 use gem_core::tuning::wet::CELLS;
-use gem_matter::{Meet, Stuff, bank::{MEETINGS, carries, sears, slick}};
+use gem_matter::{Meet, Stuff, bank::{MEETINGS, carries, rests, sears, slick}};
 
 /// Cells across the picture, and down.
 pub const WIDE: usize = MAP * CELLS as usize;
-/// Texels a stuff has in the row under the cells: colour and glow; gloss, pattern, and whether it is frozen; its colour through the lens.
+/// Texels a stuff has in the row under the cells: colour and glow; gloss, pattern, whether it is frozen, and how coarse a heap of it is; its colour through the lens.
 const ROW: usize = 3;
 /// Depths told apart. Few, so that drying seldom crosses from one to the next.
 const DEPTHS: f32 = 12.;
@@ -151,7 +150,7 @@ impl Pools {
         // Not through the ice on it, though.
         let mut runs = vec![None; (wide * high) as usize];
         for c in &w.pools.cells { runs[c.at as usize] = Some(carries(c.stuff) || c.under.is_some_and(|u| carries(u.0))); }
-        let wet = |c: i32| runs[c as usize].unwrap_or_else(|| w.floor.tiles[(c / wide / CELLS * w.floor.w + c % wide / CELLS) as usize] == Tile::Water);
+        let wet = |c: i32| runs[c as usize].unwrap_or_else(|| w.watery((c % wide) as f32 / CELLS as f32 + 0.1, (c / wide) as f32 / CELLS as f32 + 0.1));
         let (cx, cy) = ((x * CELLS as f32) as i32, (y * CELLS as f32) as i32);
         let near = (-1..=1).flat_map(|b| (-1..=1).map(move |a| (cx + a, cy + b))).filter(|c| c.0 >= 0 && c.1 >= 0 && c.0 < wide && c.1 < high).map(|c| c.1 * wide + c.0).find(|c| wet(*c));
         let Some(first) = near else { return };
@@ -190,18 +189,18 @@ fn on_open(f: gem_core::snow::Flakes, l: gem_core::litter::Fallen) -> (u8, u8) {
 
 /// What grows in a cell, in one number: four thicknesses to a stuff, and 0 for nothing.
 fn growing(c: &gem_core::wet::Cell) -> u8 { (c.stuff as u8 + 1) * 4 + (c.deep * 4.).ceil().clamp(1., 4.) as u8 - 1 }
-/// Rings go out from whatever wades through standing water, for as long as it moves: each from where it was when the ring began, as
+/// Rings go out from whatever wades through water, for as long as it moves: each from where it was when the ring began, as
 /// high as its feet are, and no further than the water goes. The player's come with each step (`fx.rs`).
 pub fn wakes(w: &World, to: &mut Vec<Mark>) {
     const LASTS: f32 = 1.1;
-    let bare = |x: f32, y: f32| w.floor.tile(x, y) == Tile::Water && w.pools.at(x, y).is_none();
+    let bare = |x: f32, y: f32| w.wades(x, y);
     for m in w.mobs.iter().filter(|m| m.moving && !m.gone && m.h < 0.2 && bare(m.x, m.y)) {
         for k in 0..2 {
             let u = (w.time / LASTS + m.id as f32 * 0.37 + k as f32 * 0.5).fract();
             let (r, ago) = (0.25 + 0.6 * (1. - (1. - u) * (1. - u)), u * LASTS / gem_core::tuning::DT);
             let (x, y) = (m.x - (m.x - m.px) * ago, m.y - (m.y - m.py) * ago);
             if ![(r, 0.), (-r, 0.), (0., r), (0., -r)].iter().all(|o| bare(x + o.0, y + o.1)) { continue; }
-            to.push(ground(9, x, y, w.floor.ground_at(m.x, m.y) + 0.02, r + 0.1, [r, 0.02 + 0.03 * (1. - u), 1., 0.], [130, 190, 210], 0.3, (u * 6.).min(1. - u)));
+            to.push(ground(9, x, y, w.floor.ground_at(m.x, m.y) + w.stream_deep(m.x, m.y) + 0.02, r + 0.1, [r, 0.02 + 0.03 * (1. - u), 1., 0.], [130, 190, 210], 0.3, (u * 6.).min(1. - u)));
         }
     }
 }
@@ -210,6 +209,8 @@ fn weave(s: Stuff) -> u8 {
     let eats = MEETINGS.iter().any(|m| m.0 == s && m.2 == Meet::Eat);
     if sears(s) { 3 } else if eats { if carries(s) { 4 } else { 6 } } else if slick(s) { if carries(s) { 7 } else { 1 } } else if carries(s) { 2 } else { 5 }
 }
+/// How big the grains of what heaps are, by how hard they are: 0 for what does not, and from there up in eighties.
+fn coarse(s: Stuff) -> u8 { if rests(s).is_some() { (s.row().edge / 2.).clamp(1., 3.) as u8 * 80 } else { 0 } }
 /// The row under the cells, for one lens.
 fn names(lens: Lens) -> Vec<[u8; 4]> {
     let mut row = vec![[0; 4]; WIDE];
@@ -221,7 +222,7 @@ fn names(lens: Lens) -> Vec<[u8; 4]> {
         }
         let Some(f) = r.flow else { continue };
         to[0] = [f.rgb[0], f.rgb[1], f.rgb[2], r.glow];
-        to[1] = [r.gloss * 17, weave(*s) * 36, r.warmth.melts.is_some() as u8 * 255, 0];
+        to[1] = [r.gloss * 17, weave(*s) * 36, r.warmth.melts.is_some() as u8 * 255, coarse(*s)];
         // Only a colour that stands for the stuff goes with its pattern.
         if let Some(c) = lens::pool(lens, *s) { to[2] = [c[0], c[1], c[2], if lens == Lens::Stuff { 255 } else { 190 }]; }
     }
@@ -254,7 +255,7 @@ mod tests {
         w.mobs[0].moving = true;
         wakes(&w, &mut to);
         assert!(to.is_empty(), "on dry stone");
-        for (x, y) in (8..11).flat_map(|x| (5..9).map(move |y| (x, y))) { let i = w.floor.idx(x as f32, y as f32); w.floor.tiles[i] = Tile::Water; }
+        for (x, y) in (8..11).flat_map(|x| (5..9).map(move |y| (x, y))) { let i = w.floor.idx(x as f32, y as f32); w.floor.tiles[i] = gem_core::map::Tile::Water; }
         w.mobs[0].py = w.mobs[0].y - 0.01;
         wakes(&w, &mut to);
         assert_eq!(to.len(), 2);

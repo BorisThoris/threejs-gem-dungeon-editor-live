@@ -408,8 +408,10 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, lying: _, stores, met: _, fallen, growth: _, life, sky, snow: _, leaves: _, litter: _, green, haven, home, shown: _, player: p, mobs: _,
+    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, lying: _, stores, met: _, fallen, growth: _, roots, life, sky, stars, gathered: _, snow: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
         clouds,
+        hems,
+        streams,
         lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke, codex: _, ways, flies, sim: s, slab } = w;
     vec![
         part("run", &|h| {
@@ -418,6 +420,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.b(&[w.mapped, w.stats.floor_lamp, ways.above]);
             h.i(&[ways.by as i32, ways.dives as i32, ways.open as i32]);
             h.n(w.met);
+            for a in &streams.adrift { h.i(&[a.stuff as i32, a.on as i32, a.lit as i32]); h.f(&[a.much, a.along]); }
             // Only when there is something, so that a tape from before anybody lived above still holds.
             if *home != Home::default() { h.t(home); }
             for c in &w.lore.charge { h.n(*c as u64); }
@@ -475,7 +478,14 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.f(&[f.start.0, f.start.1, f.exit.0, f.exit.1]);
             for (t, g) in f.tiles.iter().zip(&f.flags) { h.n((*t as u64) << 8 | *g as u64); }
             h.u(&f.opened);
+            // Only where there is one, so that a tape from before there were any still holds.
+            if landing.on { h.t(landing); }
             for r in &f.rooms { h.i(&[r.kind as i32, r.x, r.y, r.w, r.h]); h.b(&[r.visited, r.charted, r.marked, r.felt]); }
+        }),
+        // Where the ground of one place comes up in another.
+        part("hems", &|h| {
+            for (i, of, n) in &hems.seeps { h.i(&[*i as i32, *of as i32]); h.f(&[*n]); }
+            for (x, y) in &hems.steams { h.f(&[*x, *y]); }
         }),
         part("doors", &|h| {
             for d in &f.doors { h.i(&[d.kind as i32, d.x, d.y, d.hits]); h.f(&[d.open, d.grate_until]); h.b(&[d.locked, d.barred, d.jammed, d.seen, d.broken]); }
@@ -528,11 +538,17 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.t(&life.climes);
             for m in &w.mobs { h.n(m.id as u64); h.t(&m.soul); }
         }),
-        part("weather", &|h| if sky.on { h.n(sky.seed as u64); h.n(sky.clock.to_bits()); h.n(sky.ahead.to_bits()); h.n(sky.out.to_bits()); h.f(&[sky.soaked, sky.lying]); h.t(&sky.fixed); }),
+        part("weather", &|h| if sky.on { h.n(sky.seed as u64); h.n(sky.clock.to_bits()); h.n(sky.ahead.to_bits()); h.n(sky.out.to_bits()); h.f(&[sky.soaked, sky.lying]); h.t(&sky.fixed); if stars.had > 0 { h.n(stars.had as u64); } if let Some(s) = w.star_at() { h.f(&[s.0, s.1, s.2]); } }),
         part("snow", &|h| if sky.on { h.n(w.snow.all); h.f(&[w.snow.peak]); }),
         part("litter", &|h| if sky.on { h.n(w.litter.all); }),
         part("clouds", &|h| { for g in &clouds.grains { h.n(*g as u64); } for l in &clouds.load { h.n(*l as u64); } for c in clouds.charge.iter().chain(&clouds.warm) { h.n(*c as u64); } h.n(clouds.air as u64); h.f(&[clouds.waits()]); h.f(&[clouds.drift.0, clouds.drift.1]); }),
         part("green", &|h| for t in &green.tufts { h.n(t.sort as u64); h.f(&[t.high, t.full, t.worn, t.burnt]); }),
+        part("roots", &|h| for r in &roots.runs {
+            h.i(&[r.f as i32, r.room as i32, r.grips as i32]); h.b(&[r.gone]);
+            for b in &r.way { h.f(&[b.at.0, b.at.1, b.at.2, b.thick]); }
+            h.f(&r.sap); h.f(&r.bad); h.f(&r.cold); h.f(&[r.sway.0, r.sway.1]);
+            h.body(&r.body);
+        }),
         part("trials", &|h| {
             if let Some(a) = &w.arena { h.f(&[a.x, a.y, a.from, a.until, a.angle, a.inner, a.outer]); h.i(&[a.arms as i32, a.room]); }
             if let Some(m) = &w.memory { h.i(&[m.room, m.show, m.expect as i32]); h.i(&m.order); h.f(&[m.t]); h.b(&[m.playing]); }
@@ -549,7 +565,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.i(&[s.heat_band as i32, s.next_id as i32, s.same_side as i32, s.lore_seed as i32, s.beat as i32, s.sink as i32]);
             h.t(&(s.plate_under, s.edge));
             for (of, n) in s.salvaging.all() { h.i(&[of as i32, n as i32]); }
-            for n in &s.owing { h.n(*n as u64); }
+            for n in s.owing.iter() { h.n(*n as u64); }
             // What the shopkeeper is short of says what he pays for later.
             if let Some(c) = &s.commission { h.i(&[c.stuff as i32, c.grains as i32, c.gems]); h.b(&[c.paid]); }
         }),

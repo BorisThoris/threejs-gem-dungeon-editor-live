@@ -90,6 +90,30 @@ fn a_ball_that_hits_one_sends_it_off_and_one_shot_over_it_does_not() {
 }
 
 #[test]
+fn whoever_runs_over_what_lies_about_kicks_it_away_and_is_not_hurt_by_it() {
+    let (mut kicked, mut hurt) = (0, vec![]);
+    for who in [MobKind::Rat, MobKind::Stoat, MobKind::Cutpurse, MobKind::Harrier] { for (kind, n) in KINDS {
+        let mut w = lab();
+        let id = w.lab_beast(who, 9.5, 3.5);
+        let all: Vec<usize> = (0..24).map(|k| { let i = w.lab_goods(kind, 9.2 + (k % 3) as f32 * 0.3, 4.4 + (k / 3) as f32 * 0.5, 0., V(0., 0., 0.)); w.floor.things[i].n = n; i }).collect();
+        // It comes for whoever is at the other end.
+        (w.player.x, w.player.y) = (9.5, 10.);
+        let hp = w.mobs[0].hp;
+        let mut any = false;
+        for _ in 0..480 {
+            w.player.lives = 9;
+            w.step(&Input::default());
+            any |= all.iter().any(|i| w.goes(*i));
+        }
+        kicked += any as usize;
+        let now = w.mobs.iter().find(|m| m.id == id).map_or(0, |m| m.hp);
+        if now != hp { hurt.push((who, kind, n, hp - now)); }
+    } }
+    assert!(kicked > 8, "{kicked} of 24 ran into some");
+    assert!(hurt.is_empty(), "{hurt:?}");
+}
+
+#[test]
 fn what_is_drawn_comes_through_the_air_and_lies_at_the_feet() {
     let mut w = lab();
     let i = w.lab_goods(ThingKind::Gem, 9.5, 4.5, 0., V(0., 0., 0.));

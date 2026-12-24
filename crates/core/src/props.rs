@@ -25,7 +25,7 @@ impl Prop {
     /// It rests on the lowest of what is left of it, as `parts` has it stand now. A splinter or two will not carry it.
     pub(crate) fn settle(&mut self, f: Figure, parts: &[Part]) {
         // What is in a wall does not come down with what was under it.
-        if matches!(f, Figure::OreIron | Figure::OreCrystal | Figure::OreGold) { return; }
+        if matches!(f, Figure::OreIron | Figure::OreCrystal | Figure::OreGold | Figure::OreLight) { return; }
         if self.laid { return; }
         if crate::cages::hangs(f) { return; }
         let (mut at, mut n) = ([0u16; 64], 0);
@@ -73,12 +73,15 @@ pub fn full(t: &Thing) -> f32 { if t.kind == ThingKind::Jar { JAR_HOLDS } else {
 /// `Thing::n` of a tub with lamp oil in it. Any other is full of water.
 pub const OILED: i32 = 2;
 pub fn tub(t: &Thing) -> Figure { if t.n == OILED { Figure::OilTub } else { Figure::Tub } }
-/// What is in a barrel: `n` says (1 water, 2 lamp oil, 3 nothing), or else a third of them are each. It cannot be seen.
+/// What a barrel's `n` is for it to hold this.
+pub const fn barrel_of(s: Stuff) -> i32 { 4 + s as i32 }
+/// What is in a barrel: `n` says (1 water, 2 lamp oil, 3 nothing, and `barrel_of` any other), or else a third of them are each. It cannot be seen.
 pub fn holds(t: &Thing) -> Option<Stuff> {
     // These say for themselves what is in them.
     match t.kind { ThingKind::Tub => return Some(if t.n == OILED { Stuff::Oil } else { Stuff::Water }), ThingKind::Cask => return Some(Stuff::Oil), ThingKind::Sac => return Some(Stuff::Bile), ThingKind::Barrel => {}
         ThingKind::Jar => return Stuff::ALL.get(t.n as usize).copied().filter(|s| s.row().flow.is_some()),
         _ => return None }
+    if t.n >= barrel_of(Stuff::ALL[0]) { return Stuff::ALL.get((t.n - barrel_of(Stuff::ALL[0])) as usize).copied().filter(|s| s.row().flow.is_some()); }
     let n = if t.n > 0 { t.n as usize - 1 } else { t.id * 7 + t.x as usize * 3 + t.y as usize };
     [Some(Stuff::Water), Some(Stuff::Oil), None][n % 3]
 }
@@ -123,7 +126,7 @@ impl World {
         if kind == ThingKind::Ore { self.dug(i, &p.body, ball); } else if self.secrets.inside(i).is_some() || self.coffer_full(i) { self.jogs(i); }
         self.props.push(p);
         // One so old is never used up: it loses what is cut off it, and stands.
-        if kind == ThingKind::Elder { return self.elder_opens(i); }
+        if kind == ThingKind::Elder { return self.elder_opens(i); } // kind: only an elder tree has a hollow that opens, and no other is never used up.
         if falls && !holds_roof(kind) { self.leaves_stump(i); }
         if falls { match kind { k if holds_roof(k) => self.give_way(i), ThingKind::Ore => self.torn_out(i, if ball { crate::tuning::secrets::BALL } else { crate::tuning::secrets::BLADE }), _ => self.smash(i) } }
     }
@@ -182,7 +185,7 @@ impl World {
             if let Some((f, _)) = stance(t) { props.push(Prop::new(i, f, holds(t))); }
         } }
         for p in &mut props {
-            if self.floor.things[p.thing].kind == ThingKind::Elder { continue; }
+            if self.floor.things[p.thing].kind == ThingKind::Elder { continue; } // kind: `elders_burn` has burnt it already, slower and never to ash.
             let (x, y, turn) = { let t = &self.floor.things[p.thing]; (t.x, t.y, self.sim.beat.wrapping_add(t.id as u32 * 5)) };
             if p.sunk < p.rests { p.speed += PROP_FALLS * DT; p.sunk = (p.sunk + p.speed * DT).min(p.rests); } else { p.speed = 0.; }
             if turn % PROP_BURNS == 0 && (p.body.hot > 0 || p.body.warm > 0 || self.hot(x, y)) { self.scorch(p, x, y, turn); }

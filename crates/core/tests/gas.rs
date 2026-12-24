@@ -455,6 +455,8 @@ fn the_tape_knows_what_is_in_the_air() {
 // ---------------------------------------------------------------- the room
 fn sumps() -> Vec<World> { (0..24).map(|s| World::lab_room(s * 100, Made::Sump)).collect() }
 fn lie(w: &World) -> (f32, f32, usize) { let m = w.floor.made.iter().find(|m| m.what == Made::Sump).unwrap(); (m.lies[0].x, m.lies[0].y, m.room) }
+/// Whether a wall that is only cracked is there. It is no way in, and tells nobody of what is behind it.
+fn cracked(w: &World, i: usize) -> bool { w.floor.doors.get(w.floor.door_at[i] as usize).is_some_and(|d| d.kind == DoorKind::Crack) }
 /// Free floor of the room `d` from its middle, in sight of it.
 fn before(w: &World, d: f32) -> Option<(f32, f32)> { let (x, y, r) = lie(w); (0..64).map(|k| k as f32 * 0.0982).map(|a| (x + a.cos() * d, y + a.sin() * d)).find(|p| { let i = w.floor.idx(p.0, p.1); w.floor.room_at[i] == r as i16 && w.floor.flags[i] & SOLID == 0 && nav::clear(&w.floor, p.0, p.1, x, y, true) }) }
 
@@ -555,13 +557,16 @@ fn the_hollow_is_walked_out_of() {
         let (x, y, r) = lie(&w);
         dark(&mut w);
         w.mobs.clear();
+        // Spikes on the way kill a guard, and that is another matter than the ground.
+        for t in w.floor.things.iter_mut().filter(|t| is_trap(t.kind)) { t.gone = true; }
         // The way there, from the nearest door back.
         let at = |t: (i32, i32)| (t.1 * w.floor.w + t.0) as usize;
         let first = (x as i32, y as i32);
         let (mut back, mut next, mut door) = (std::collections::HashMap::from([(first, first)]), std::collections::VecDeque::from([first]), None);
         while let Some(t) = next.pop_front() {
-            if w.floor.room_at[at(t)] != r as i16 { door = Some(t); break; }
-            for d in [(1, 0), (-1, 0), (0, 1), (0, -1)] { let to = (t.0 + d.0, t.1 + d.1); if !back.contains_key(&to) && w.floor.tiles[at(to)].open() && w.floor.flags[at(to)] & SOLID == 0 || w.floor.door_at[at(to)] >= 0 && !back.contains_key(&to) { back.insert(to, t); next.push_back(to); } }
+            // Through a door near by and on, so that whoever comes after has to come out too.
+            if w.floor.room_at[at(t)] != r as i16 { door = Some(t); let (mut n, mut b) = (0, t); while back[&b] != b { b = back[&b]; n += 1; } if n > 8 { break; } }
+            for d in [(1, 0), (-1, 0), (0, 1), (0, -1)] { let to = (t.0 + d.0, t.1 + d.1); if !back.contains_key(&to) && !cracked(&w, at(to)) && (w.floor.tiles[at(to)].open() && w.floor.flags[at(to)] & SOLID == 0 || w.floor.door_at[at(to)] >= 0) { back.insert(to, t); next.push_back(to); } }
         }
         let door = door.unwrap_or_else(|| panic!("{k}: no way to a door"));
         let mut way = vec![door];
@@ -588,7 +593,7 @@ fn the_hollow_is_walked_out_of() {
             assert!((w.player.x - to.0).hypot(w.player.y - to.1) < 1.2, "{k}: stuck at {} {} on the way to {to:?}", w.player.x, w.player.y);
         }
         for _ in 0..180 { w.player.lives = 9; w.step(&Input::default()); if let Some(m) = w.mobs.iter().find(|m| m.id == id) { came = came.max((m.x - from.0).hypot(m.y - from.1)); } }
-        assert!(came > 3.5, "{k}: the guard got {came} tiles out of it");
+        assert!(came > 3.5, "{k}: the guard got {came} tiles out of it, {:?}", w.mobs.iter().map(|m| (m.mode, m.x, m.y)).collect::<Vec<_>>());
     }
 }
 /// It is heard, from the door unless that is very far off, and the lantern says it again before the air there could catch, on the straight way in.
@@ -607,7 +612,7 @@ fn the_sump_tells_of_itself_long_before_it_can_catch() {
         while let Some(t) = next.pop_front() {
             for d in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 let to = (t.0 + d.0, t.1 + d.1);
-                if back.contains_key(&to) || !w.floor.tiles[i(to)].open() { continue; }
+                if back.contains_key(&to) || !w.floor.tiles[i(to)].open() || cracked(&w, i(to)) { continue; }
                 if w.floor.door_at[i(to)] >= 0 { back.insert(to, t); doors.push(to); continue; }
                 if w.floor.room_at[i(to)] == r as i16 && w.floor.flags[i(to)] & SOLID == 0 { back.insert(to, t); next.push_back(to); }
             }
@@ -618,9 +623,14 @@ fn the_sump_tells_of_itself_long_before_it_can_catch() {
             let mid = |t: (i32, i32)| (t.0 as f32 + 0.5, t.1 as f32 + 0.5);
             // A cracked lantern is the first that could: any air near it that burns, at either of its heights.
             let catches = |w: &World, (x, y): (f32, f32)| [(0., 0.), (WARNS, 0.), (-WARNS, 0.), (0., WARNS), (0., -WARNS)].iter().any(|d| nav::clear(&w.floor, x, y, x + d.0, y + d.1, false) && [0.2, EYES - 0.1].iter().any(|h| w.air_of_at(Stuff::Damp, x + d.0, y + d.1, *h) > LIGHTS));
-            // They come up to it from outside, where a door is still shut.
-            let (inside, wide) = (back[&door], w.floor.w);
-            let out: Vec<(i32, i32)> = (1..=2).map(|n| (door.0 + (door.0 - inside.0) * n, door.1 + (door.1 - inside.1) * n)).take_while(|t| w.floor.tiles[(t.1 * wide + t.0) as usize].open()).collect();
+            // They come up to it from outside, where a door is still shut, and the way there may turn right before it.
+            let mut out: Vec<(i32, i32)> = vec![];
+            for _ in 0..2 {
+                let from = *out.last().unwrap_or(&door);
+                let on = |t: &(i32, i32)| *t != door && !out.contains(t) && w.floor.tiles[i(*t)].open() && w.floor.flags[i(*t)] & SOLID == 0 && w.floor.room_at[i(*t)] != r as i16 && w.floor.door_at[i(*t)] < 0;
+                let Some(t) = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|d| (from.0 + d.0, from.1 + d.1)).into_iter().find(on) else { break };
+                out.push(t);
+            }
             let mut told = None;
             for (n, t) in out.iter().enumerate().rev() {
                 stand(&mut w, mid(*t).0, mid(*t).1);
@@ -733,4 +743,25 @@ fn the_same_air_does_the_same() {
         (w.smoke.thick.iter().map(|t| t.to_bits()).collect::<Vec<_>>(), w.mobs.iter().map(|m| (m.x.to_bits(), m.y.to_bits(), m.hp)).collect::<Vec<_>>(), w.events.len(), w.player.lives)
     };
     assert!(run() == run());
+}
+
+/// The meadow burns at one side of the land, or foul air is let out there: what gets to the edge does not come out on the other.
+#[test]
+fn air_ends_at_the_edge_of_the_land() {
+    let land = World::lab_land(7);
+    let wide = land.floor.w;
+    let mut open: Vec<(i32, i32)> = (0..land.floor.tiles.len()).filter(|i| land.floor.tiles[*i].open()).map(|i| (i as i32 % wide, i as i32 / wide)).collect();
+    open.sort_by_key(|p| std::cmp::Reverse(*p));
+    let at = |p: (i32, i32)| (p.0 as f32 + 0.5, p.1 as f32 + 0.5);
+    for foul in [false, true] {
+        let mut w = land.clone();
+        if foul { let (x, y) = at(open[0]); put(&mut w, Stuff::Damp, x, y, 40., 1.); } else { for p in open.iter().take(40) { let (x, y) = at(*p); w.lab_light(x, y); } }
+        let (mut last, mut over) = (0, 0);
+        for _ in 0..160 {
+            wait(&mut w, 0.25);
+            for i in w.smoke.tiles() { let x = *i as i32 % wide; last = last.max(x); over += (x < wide / 2) as u32; }
+        }
+        assert_eq!(last, wide - 1, "it never got to the edge, and this shows nothing");
+        assert_eq!(over, 0, "it came out on the other side");
+    }
 }

@@ -18,7 +18,8 @@ const VEIL: i32 = 2;
 pub struct Way { pub a: usize, pub b: usize, pub hidden: bool, pub tiles: Vec<(i32, i32)>, /// How many of the tiles are the way itself, before anything was dug out of its sides.
     pub core: usize, pub nooks: Vec<(i32, i32)>,
     /// Short, broad and with nothing to shut it: more a thick wall with an opening in it than a passage.
-    pub gate: bool }
+    pub gate: bool, /// Hacked through by hand (`breach`), and not built.
+    pub dug: bool }
 
 pub struct Plot {
     pub f: Floor, pub grids: Vec<Grid>, pub nodes: Vec<Node>, pub ways: Vec<Way>,
@@ -29,8 +30,8 @@ pub struct Plot {
     best: Vec<(u16, u16)>, from: Vec<u8>, pass: u16,
 }
 
-pub fn build(seed: u32, depth: u32, m: Mission, rng: &mut Rng) -> Option<Plot> {
-    let grids = choose(depth, &m, rng)?;
+pub fn build(seed: u32, depth: u32, m: Mission, ground: &crate::nature::Ground, rng: &mut Rng) -> Option<Plot> {
+    let grids = choose(depth, &m, ground, rng)?;
     let spots = arrange(&m, &grids, rng);
     let (w, h) = (0..grids.len()).fold((0, 0), |(w, h), i| (w.max(spots[i].0 + grids[i].w), h.max(spots[i].1 + grids[i].h)));
     let rooms = (0..grids.len()).map(|id| {
@@ -40,7 +41,8 @@ pub fn build(seed: u32, depth: u32, m: Mission, rng: &mut Rng) -> Option<Plot> {
     if w + EDGE > halls::MOST || h + EDGE > halls::MOST { return None; }
     let mut f = blank(seed, depth, w + EDGE, h + EDGE, rooms);
     f.exit_room = m.exit;
-    f.plan = Plan { house: m.house, wings: m.wings.clone(), sites: m.nodes.iter().zip(&grids).map(|(n, g)| Site { shape: g.shape, purpose: g.purpose, ..n.site }).collect() };
+    f.nature = ground.lay(f.w, f.h, &f.rooms);
+    f.plan = Plan { house: m.house, wings: m.wings.clone(), sites: m.nodes.iter().zip(&grids).map(|(n, g)| Site { shape: g.shape, purpose: g.purpose, ..n.site }).collect(), tiles: vec![] };
     let n = f.tiles.len();
     let mut p = Plot { f, grids, nodes: m.nodes, ways: vec![], way_at: vec![-1; n], near: vec![0; n], best: vec![(0, 0); n * 4], from: vec![0; n * 4], pass: 0 };
     let mut open = vec![];
@@ -72,8 +74,6 @@ pub fn build(seed: u32, depth: u32, m: Mission, rng: &mut Rng) -> Option<Plot> {
 const TRIES: usize = 14;
 /// How many of the plain rooms are cut to measure rather than taken from the library.
 const CUT: f32 = 0.62;
-/// How often a floor has a cave whatever the dice say about its rooms.
-const CAVE: f32 = 0.85;
 /// How often two rooms that face each other stand open to each other.
 const OPEN: f32 = 0.9;
 /// Letters in the drawing of a hall.
@@ -83,7 +83,7 @@ const EDGE: i32 = 8;
 const GATE: i32 = 11;
 
 /// A drawing for every room, none twice, each with wall enough on the sides its neighbours are on.
-fn choose(depth: u32, m: &Mission, rng: &mut Rng) -> Option<Vec<Grid>> {
+fn choose(depth: u32, m: &Mission, ground: &crate::nature::Ground, rng: &mut Rng) -> Option<Vec<Grid>> {
     let mut out: Vec<Option<Grid>> = vec![None; m.nodes.len()];
     let mut used: Vec<&'static str> = vec![];
     let measure = Measure::draw(depth, m, rng);
@@ -94,8 +94,8 @@ fn choose(depth: u32, m: &Mission, rng: &mut Rng) -> Option<Vec<Grid>> {
     let mut halls = match depth { 1 => rng.chance(0.4), 2 => rng.chance(0.75), _ => true } as usize + (depth > 2 && rng.chance(0.35)) as usize;
     // One room built for watching, sometimes two; any other sentry is posted in a room that was built for something else.
     let mut eyes = if depth < 2 { 0 } else { 1 + rng.chance(0.3) as usize };
-    // A house stands on something, and on every third floor or so it has broken through to it.
-    let mut cave = rng.chance(CAVE);
+    // A house stands on something, and where it leaves a plain room big enough it has broken through to it.
+    let mut cave = true;
     for i in order {
         let n = &m.nodes[i];
         let mut sides = [0; 4];
@@ -139,7 +139,10 @@ fn choose(depth: u32, m: &Mission, rng: &mut Rng) -> Option<Vec<Grid>> {
         }
         let mut deck: Vec<_> = PREFABS.iter().filter(|p| p.kind == n.kind && p.depth <= depth && !used.contains(&p.name)).collect();
         rng.shuffle(&mut deck);
-        deck.sort_by_key(|p| { let (w, h) = p.size(); let over = n.kind == RoomKind::Normal && (w > most.0 + 2 || h > most.1 + 2); let eye = p.art.contains('E'); over as i32 * 12 + (p.biomes & 1 << n.biome as u8 == 0) as i32 * 4 + if eye != watched { if eye { 19 } else { 3 } } else { 0 } + if (p.art.len() > BIG) != hall { 9 } else { 0 } });
+        let rank = |p: &super::prefabs::Prefab| { let (w, h) = p.size(); let over = n.kind == RoomKind::Normal && (w > most.0 + 2 || h > most.1 + 2); let eye = p.art.contains('E'); over as i32 * 12 + (p.biomes & 1 << n.biome as u8 == 0) as i32 * 4 + if eye != watched { if eye { 19 } else { 3 } } else { 0 } + if (p.art.len() > BIG) != hall { 9 } else { 0 } };
+        // Nobody dug a basin where it would not fill, or kept their feet dry where they could not. Of what is as good otherwise, that is.
+        let wet = ground.cell(n.cx, n.cy)[0];
+        deck.sort_by_cached_key(|p| (rank(p) * 2) + (p.art.contains('~') != (wet > crate::tuning::nature::BASINS[depth.clamp(1, 3) as usize - 1])) as i32);
         let g = deck.into_iter().find_map(|p| { let g = Grid::read(p).varied(rng); fits(&g).then_some(g) })?;
         halls -= (hall && g.c.len() > BIG - 20) as usize;
         eyes = eyes.saturating_sub(g.count(b'E'));
@@ -195,7 +198,7 @@ impl Plot {
     fn mark(&mut self, x: i32, y: i32, by: i32) {
         for y in (y - VEIL - 1).max(0)..=(y + VEIL).min(self.f.h - 1) { for x in (x - 2).max(0)..=(x + 1).min(self.f.w - 1) { let i = self.at(x, y); self.near[i] = (self.near[i] as i32 + by) as u16; } }
     }
-    fn open(&mut self, x: i32, y: i32, t: Tile) { let i = self.at(x, y); if !self.f.tiles[i].open() { self.mark(x, y, 1); } self.f.tiles[i] = t; }
+    pub(super) fn open(&mut self, x: i32, y: i32, t: Tile) { let i = self.at(x, y); if !self.f.tiles[i].open() { self.mark(x, y, 1); } self.f.tiles[i] = t; }
     fn close(&mut self, x: i32, y: i32) { let i = self.at(x, y); if self.f.tiles[i].open() { self.mark(x, y, -1); } self.f.tiles[i] = Tile::Void; self.way_at[i] = -1; }
 
     /// May a two-wide passage stand with its corner here, as far as anything but these two rooms is concerned?
@@ -260,7 +263,7 @@ impl Plot {
         }
         self.f.rooms[l.a].links.push(l.b);
         self.f.rooms[l.b].links.push(l.a);
-        self.ways.push(Way { a: l.a, b: l.b, hidden: false, core: tiles.len(), tiles, nooks: vec![], gate: true });
+        self.ways.push(Way { a: l.a, b: l.b, hidden: false, core: tiles.len(), tiles, nooks: vec![], gate: true, dug: false });
         true
     }
 
@@ -281,16 +284,21 @@ impl Plot {
         } }
         if pairs.len() > TRIES { pairs.select_nth_unstable_by(TRIES, |a, b| a.0.total_cmp(&b.0)); pairs.truncate(TRIES); }
         pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (_, a, b) in pairs {
-            let Some(path) = self.route(&a, &b, l.a, l.b) else { continue };
-            if self.dig(l, &a, &b, &path) { return true; }
-        }
+        let mut dice = Rng::named(self.f.seed, &format!("hand{}:{}:{}", self.f.depth, l.a, l.b));
+        let dug = super::breach::by_hand(&self.f, &l, &mut dice);
+        // Whoever digs goes round what is hard, if there is room to; whoever builds goes straight.
+        let hill = dug.then(|| dice.next());
+        let tries = [hill, None];
+        for (_, a, b) in pairs { for hard in &tries[!dug as usize..] {
+            let Some(path) = self.route(&a, &b, l.a, l.b, *hard) else { continue };
+            if self.dig(l, &a, &b, &path, dug) { return true; }
+        } }
         false
     }
 
-    /// The corners of a two-wide passage from one doorway to another.
-    fn route(&mut self, a: &Slot, b: &Slot, ra: usize, rb: usize) -> Option<Vec<(i32, i32)>> {
-        if a.side % 2 == 1 && b.side % 2 == 1 && a.side != b.side && a.x == b.x {
+    /// The corners of a two-wide passage from one doorway to another. `hard`: which hill it is dug through by hand.
+    fn route(&mut self, a: &Slot, b: &Slot, ra: usize, rb: usize, hard: Option<u32>) -> Option<Vec<(i32, i32)>> {
+        if a.side % 2 == 1 && b.side % 2 == 1 && a.side != b.side && a.x == b.x && (hard.is_none() || (a.y - b.y).abs() < 2 * VEIL + 3) {
             let (from, to) = if a.side == 1 { (a.y + 1, b.y - 2) } else { (b.y + 1, a.y - 2) };
             let path: Vec<(i32, i32)> = (from..=to).map(|y| (a.x, y)).collect();
             return (!path.is_empty() && path.iter().all(|&(x, y)| self.clear_but(x, y, ra, rb))).then_some(path);
@@ -303,13 +311,13 @@ impl Plot {
         let (mut path, end) = (stub(a), stub(b));
         if !path.iter().all(|&(x, y)| self.clear_but(x, y, ra, ra)) || !end.iter().all(|&(x, y)| self.clear_but(x, y, rb, rb)) { return None; }
         let (s, t) = (path.pop()?, *end.last()?);
-        path.extend(self.search(s, t, a.side)?);
+        path.extend(self.search(s, t, a.side, hard)?);
         path.extend(end.iter().rev().skip(1));
         Some(path)
     }
 
     /// A* over passage corners, with a price on every bend.
-    fn search(&mut self, s: (i32, i32), t: (i32, i32), side: usize) -> Option<Vec<(i32, i32)>> {
+    fn search(&mut self, s: (i32, i32), t: (i32, i32), side: usize, hard: Option<u32>) -> Option<Vec<(i32, i32)>> {
         let w = self.f.w;
         let step = [(1, 0), (0, 1), (-1, 0), (0, -1)];
         let (x0, x1) = ((s.0.min(t.0) - 16).max(EDGE / 2), (s.0.max(t.0) + 16).min(w - EDGE / 2 - 2));
@@ -338,7 +346,7 @@ impl Plot {
             for (nd, (dx, dy)) in step.into_iter().enumerate() {
                 let (nx, ny) = (x + dx, y + dy);
                 if nd == (d + 2) % 4 || nx < x0 || ny < y0 || nx > x1 || ny > y1 || self.near[(ny * w + nx) as usize] > 0 { continue; }
-                let (n, g) = (id(nx, ny, nd), g + 1 + if nd != d { 4 } else { 0 });
+                let (n, g) = (id(nx, ny, nd), g + 1 + hard.map_or(0, |h| super::breach::hard(h, nx, ny)) + if nd == d { 0 } else if hard.is_some() { 1 } else { 4 });
                 if self.best[n].0 == self.pass && self.best[n].1 <= g { continue; }
                 self.best[n] = (self.pass, g);
                 self.from[n] = d as u8;
@@ -348,7 +356,7 @@ impl Plot {
         None
     }
 
-    fn dig(&mut self, l: Link, a: &Slot, b: &Slot, path: &[(i32, i32)]) -> bool {
+    fn dig(&mut self, l: Link, a: &Slot, b: &Slot, path: &[(i32, i32)], dug: bool) -> bool {
         let id = self.ways.len() as i16;
         let two = |s: &Slot| if s.side % 2 == 0 { [(s.x, s.y), (s.x, s.y + 1)] } else { [(s.x, s.y), (s.x + 1, s.y)] };
         let mut tiles = vec![];
@@ -372,7 +380,7 @@ impl Plot {
             self.f.doors.push(Door { kind, x: s.x, y: s.y, across: s.side % 2 == 0, room: r, other: o, open: 0., locked: kind == DoorKind::Vault, barred: false, grate_until: 0., jammed: false, seen: false, hits: 0, broken: false, wide: 2 });
         }
         if !l.hidden { self.f.rooms[l.a].links.push(l.b); self.f.rooms[l.b].links.push(l.a); }
-        self.ways.push(Way { a: l.a, b: l.b, hidden: l.hidden, core: tiles.len(), tiles, nooks: vec![], gate: false });
+        self.ways.push(Way { a: l.a, b: l.b, hidden: l.hidden, core: tiles.len(), tiles, nooks: vec![], gate: false, dug });
         true
     }
 
@@ -400,8 +408,8 @@ impl Plot {
     fn shape(&mut self, k: usize, rng: &mut Rng) {
         if self.ways[k].gate { return; }
         let tiles = self.ways[k].tiles.clone();
-        // Behind a wall nobody squared the stone: it is as broad as the digging happened to make it.
-        if self.ways[k].hidden { for &(x, y) in &tiles { let (dx, dy) = *rng.pick(&[(1, 0), (0, 1), (-1, 0), (0, -1)]); if rng.chance(0.6) { self.dig_all(&[(x + dx, y + dy)], k); } } return; }
+        // Nobody squared the stone: it is as broad as the digging happened to make it.
+        if self.ways[k].dug { for &(x, y) in &tiles { let (dx, dy) = *rng.pick(&[(1, 0), (0, 1), (-1, 0), (0, -1)]); if rng.chance(0.6) { self.dig_all(&[(x + dx, y + dy)], k); } } return; }
         if tiles.len() < 20 { return; }
         for _ in 0..12 {
             if self.ways[k].nooks.len() > tiles.len() / 60 { break; }

@@ -20,11 +20,13 @@ use std::fmt::Write;
 pub enum Place { Own, Made(Made), Kind(RoomKind), /// The country over the dungeon, from its yard.
     Land, /// A hall with a sunken floor and a gallery, for trying heights.
     Levels, /// Two places nobody built: see `delve::caves`.
-    Cavern, Ravine, /// One of the places a run has one of at most. It joins `ALL` once it can be laid; till then only its name finds it.
+    Cavern, Ravine, /// A dell with a waterfall in it: `stream`.
+    Falls, /// One of the places a run has one of at most. It joins `ALL` once it can be laid; till then only its name finds it.
     Odd(crate::odd::Odd), /// An elder tree at dusk.
-    Elder }
+    Elder, /// A room of the Moss with roots over it.
+    Roots }
 impl Place {
-    pub const ALL: [Place; 32] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
+    pub const ALL: [Place; 34] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
         Place::Kind(Start), Place::Kind(Exit), Place::Kind(Normal), Place::Kind(Treasure), Place::Kind(Shop), Place::Kind(Shrine), Place::Kind(Vault), Place::Kind(Arena), Place::Kind(Memory), Place::Kind(Ledger), Place::Kind(Trap), Place::Kind(Secret), Place::Kind(Boss),
         Place::Land,
         Place::Made(Made::Still),
@@ -32,9 +34,9 @@ impl Place {
         Place::Elder,
         Place::Made(Made::Draft),
         Place::Made(Made::Washhouse), Place::Levels,
-        Place::Cavern, Place::Ravine,
+        Place::Cavern, Place::Ravine, Place::Roots, Place::Falls,
     ] };
-    pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase(), Place::Land => "land".into(), Place::Levels => "levels".into(), Place::Elder => "elder".into(), Place::Cavern => "cavern".into(), Place::Ravine => "ravine".into(), Place::Odd(o) => format!("odd-{}", o.row().name) } }
+    pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase(), Place::Land => "land".into(), Place::Levels => "levels".into(), Place::Falls => "falls".into(), Place::Elder => "elder".into(), Place::Cavern => "cavern".into(), Place::Ravine => "ravine".into(), Place::Odd(o) => format!("odd-{}", o.row().name), Place::Roots => "roots".into() } }
     pub fn named(s: &str) -> Option<Place> { Place::ALL.into_iter().find(|p| p.name() == s).or_else(|| s.strip_prefix("odd-").and_then(crate::odd::Odd::named).map(Place::Odd)) }
 }
 
@@ -44,8 +46,10 @@ fn nums(s: &str) -> Option<Vec<f32>> { s.split(',').map(|n| n.parse::<f32>().ok(
 /// another stuff, or hot, or brittle, or with something on them: `stuff*heat!frail~stains^damp`.
 pub(crate) fn body_text(f: Figure, b: &Body) -> String {
     let mut out: Vec<(usize, usize, String)> = vec![];
-    for (i, s, n) in b.odd(f) {
+    // All of them, and not `odd`: what is on a grain or in it is not in the grain.
+    for (i, (s, n)) in b.skin.iter().zip(&crate::ether::lean(f).skin).enumerate() {
         let (h, on) = (s.heat / 8 * 8, stain_text(b.stain(i)) + &damp_text(b, i));
+        if s == n && on.is_empty() { continue; }
         let is = if !s.held { "-".into() } else if s.stuff == n.stuff && h == 0 && s.frail == 0 && on.is_empty() { continue } else {
             let (heat, frail) = (if h > 0 { format!("*{h}") } else { String::new() }, if s.frail > 0 { format!("!{}", s.frail) } else { String::new() });
             format!("{}{heat}{frail}{on}", word(s.stuff))
@@ -82,7 +86,7 @@ pub(crate) fn body_from(f: Figure, t: &str) -> Option<Body> {
 
 impl World {
     /// The lab, wherever it is to be.
-    pub fn lab_at(seed: u32, at: Place) -> World { match at { Place::Own => World::lab(seed), Place::Made(m) => World::lab_room(seed, m), Place::Kind(k) => World::lab_kind(seed, k), Place::Land => World::lab_land(seed), Place::Levels => World::lab_levels(seed), Place::Elder => World::lab_elder(seed), Place::Cavern => World::lab_cave(Floor::cavern(seed)), Place::Ravine => World::lab_cave(Floor::ravine(seed).0), Place::Odd(o) => World::lab_odd(seed, o).map_or_else(|_| World::lab(seed), |l| l.0) } }
+    pub fn lab_at(seed: u32, at: Place) -> World { match at { Place::Own => World::lab(seed), Place::Made(m) => World::lab_room(seed, m), Place::Kind(k) => World::lab_kind(seed, k), Place::Land => World::lab_land(seed), Place::Levels => World::lab_levels(seed), Place::Falls => World::lab_falls(seed), Place::Elder => World::lab_elder(seed), Place::Cavern => World::lab_cave(Floor::cavern(seed)), Place::Ravine => World::lab_cave(Floor::ravine(seed).0), Place::Odd(o) => World::lab_odd(seed, o).map_or_else(|_| World::lab(seed), |l| l.0), Place::Roots => World::lab_roots(seed) } }
     /// A room of a kind, off a floor the dungeon would really have, with nobody on it but who belongs there. You stand as far
     /// from its middle as the middle can be seen from.
     pub fn lab_kind(seed: u32, kind: RoomKind) -> World {
@@ -155,7 +159,8 @@ impl World {
         }
         // Gas by runs of tiles, a sign to each, from nothing to as thick as it gets.
         for (k, s) in crate::smoke::HANGS.iter().enumerate() {
-            let sign = |i: usize| char::from_digit((w.smoke.of_kind(k, i) * 35.).round().clamp(0., 35.) as u32, 36).unwrap_or('0');
+            // A line does not say which doors are open, so neither what hangs in them.
+            let sign = |i: usize| if w.floor.door_at[i] >= 0 { '0' } else { char::from_digit((w.smoke.of_kind(k, i) * 35.).round().clamp(0., 35.) as u32, 36).unwrap_or('0') };
             let mut i = 0;
             while i < w.floor.tiles.len() { let run: String = (i..w.floor.tiles.len()).map(sign).take_while(|c| *c != '0').collect(); if !run.is_empty() { let _ = write!(o, " gas={},{i},{run}", word(*s)); } i += run.len().max(1); }
         }

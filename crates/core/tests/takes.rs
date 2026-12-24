@@ -33,7 +33,7 @@ fn floor() -> World {
 /// With that before the player's feet, at rest.
 fn before(f: Figure, part: (f32, f32)) -> World {
     let mut w = floor();
-    w.lab_piece(f, part, 9.5, 6.5);
+    w.lab_found(f, part, 9.5, 6.5);
     wait(&mut w, 1.);
     w
 }
@@ -123,7 +123,7 @@ fn it_is_taken_up_and_laid_down_as_the_same_body() {
 #[test]
 fn a_rag_does_not_hide_the_weapon_behind_it() {
     let mut w = before(Figure::WAxe, WHOLE);
-    w.lab_piece(Figure::Husk, (0., 0.42), 9.5, 6.8);
+    w.lab_found(Figure::Husk, (0., 0.42), 9.5, 6.8);
     wait(&mut w, 1.);
     assert_eq!(w.lost.len(), 2);
     let rag = w.lost.iter().find(|l| l.figure == Figure::Husk).unwrap();
@@ -135,7 +135,7 @@ fn a_rag_does_not_hide_the_weapon_behind_it() {
 fn whoever_has_one_leaves_it_where_the_next_was() {
     let mut w = with(Figure::WSpear, (0., 0.78));
     let shaft = grains(&mine(&w).body);
-    w.lab_piece(Figure::WAxe, WHOLE, 9.5, 6.5);
+    w.lab_found(Figure::WAxe, WHOLE, 9.5, 6.5);
     wait(&mut w, 1.);
     assert_eq!(says(&w), "Take up an axe, and leave a bare shaft");
     let at = (w.lost[0].at.0, w.lost[0].at.1);
@@ -266,7 +266,7 @@ fn it_stands_behind_whatever_else_there_is_to_do() {
     w.lost.retain(|l| l.figure == Figure::Shield);
     let at = w.lost[0].at;
     place(&mut w, at.0, at.1 + 0.9);
-    w.lab_piece(Figure::WSword, WHOLE, at.0, at.1 + 0.4);
+    w.lab_found(Figure::WSword, WHOLE, at.0, at.1 + 0.4);
     wait(&mut w, 1.);
     assert_eq!(says(&w), "Take up the shield");
     // Unless it is what one looks down at.
@@ -360,12 +360,12 @@ fn its_temper_goes_with_it() {
     let mut w = World::lab(8);
     w.mobs.clear();
     let take = |w: &mut World| { for _ in 0..60 { w.step(&Input::default()); } w.step(&Input { use_: true, ..Default::default() }); };
-    w.lab_piece(Figure::WSword, (0., 1.), w.player.x, w.player.y - 0.6);
+    w.lab_found(Figure::WSword, (0., 1.), w.player.x, w.player.y - 0.6);
     take(&mut w);
     assert!(w.player.weapon == Weapon::Found && !w.player.gear.temper(Weapon::Found).any());
     let hard = gem_matter::temper::quenched(gem_matter::Stuff::Iron, 150, gem_matter::Stuff::Water).unwrap();
     w.player.gear.irons.temper[Weapon::Found as usize] = hard;
-    w.lab_piece(Figure::WAxe, (0., 1.), w.player.x, w.player.y - 0.6);
+    w.lab_found(Figure::WAxe, (0., 1.), w.player.x, w.player.y - 0.6);
     take(&mut w);
     assert!(!w.player.gear.temper(Weapon::Found).any(), "the axe is as it was forged");
     assert!(w.lost.iter().any(|l| l.figure == Figure::WSword && l.wear.as_ref().is_some_and(|k| k.temper == hard)), "and the sword is not");

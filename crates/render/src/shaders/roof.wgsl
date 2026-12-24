@@ -3,7 +3,7 @@
 const ABOVE: bool = false;
 /// The light there is without a lamp; how much of a lamp's one sees by it; how much of the sky is over the place.
 struct Day { light: vec3f, lamp: f32, sky: f32 }
-fn daylight(p: vec3f, n: vec3f, faint: vec3f) -> Day { return Day(faint, 1.0, 0.0); }
+fn daylight(p: vec3f, n: vec3f, faint: vec3f, hangs: bool) -> Day { return Day(faint, 1.0, 0.0); }
 /// What a lamp's light comes to.
 fn lamplight(l: vec3f, sky: f32) -> vec3f { return l; }
 /// What there is on a way where the picture has nothing.

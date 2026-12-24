@@ -15,6 +15,8 @@ fn room(kind: ThingKind) -> (World, usize) {
     w.mobs.clear();
     let i = w.floor.add_thing(kind, AT.0, AT.1, 0).id;
     put(&mut w, 3.5, 10.5);
+    // Nobody can be hurt in the first moments of a run.
+    w.player.safe_until = 0.;
     (w, i)
 }
 fn put(w: &mut World, x: f32, y: f32) { let p = &mut w.player; (p.x, p.y, p.px, p.py, p.vx, p.vy) = (x, y, x, y, 0., 0.); }
@@ -90,6 +92,26 @@ fn the_warden_is_routed_by_two_bites_of_the_same_spikes() {
     assert!(fled && w.deeds.contains(&Deed::Routed));
 }
 
+/// A Warden that was after nobody walks on when they let go of it. One that was after somebody still is.
+#[test]
+fn spikes_do_not_tell_the_warden_where_you_are() {
+    for (was, then) in [(Mode::Wander, Mode::Wander), (Mode::Chase, Mode::Seek)] {
+        let (mut w, _) = room(ThingKind::Spikes);
+        w.lab_beast(MobKind::Warden, AT.0, AT.1);
+        // It has its back to whoever is there.
+        for _ in 0..120 {
+            if w.mobs[0].mode == Mode::Stagger { break; }
+            let m = &mut w.mobs[0];
+            if m.mode != was { m.set(was); }
+            (m.x, m.y, m.face, m.tx, m.ty, m.timer) = (AT.0, AT.1, (AT.1 - 10.5).atan2(AT.0 - 3.5), AT.0, AT.1, 9.);
+            step(&mut w, &Input::default());
+        }
+        assert_eq!(w.mobs[0].mode, Mode::Stagger, "{was:?}: not bitten");
+        for _ in 0..240 { if w.mobs[0].mode != Mode::Stagger { break; } step(&mut w, &Input::default()); }
+        assert_eq!(w.mobs[0].mode, then, "after {was:?}");
+    }
+}
+
 /// Teeth that are in somebody do nothing more to them until they are out, whoever it is.
 #[test]
 fn whoever_stands_still_on_spikes_is_bitten_once_and_then_let_go() {
@@ -107,6 +129,18 @@ fn whoever_stands_still_on_spikes_is_bitten_once_and_then_let_go() {
     let (mut w, _) = room(ThingKind::Flag);
     put(&mut w, AT.0, AT.1);
     assert_eq!(pin(&mut w, 3.2, Ev::Hurt), 1);
+}
+/// Teeth that come up while nothing can hurt somebody have not gone in, and do not count as if they had.
+#[test]
+fn spikes_wait_for_whoever_cannot_be_hurt_yet() {
+    let (mut w, i) = room(ThingKind::Spikes);
+    put(&mut w, AT.0, AT.1);
+    w.player.safe_until = w.time + 1.5;
+    assert_eq!(pin(&mut w, 0.6, Ev::Hurt), 0);
+    assert_eq!((w.floor.things[i].state, w.floor.things[i].on), (2, false), "up, and in nobody");
+    assert_eq!(pin(&mut w, 0.8, Ev::Hurt), 0);
+    assert_eq!(pin(&mut w, 1.5, Ev::Hurt), 1);
+    assert!(w.floor.things[i].on, "now they are in");
 }
 #[test]
 fn whoever_gets_off_spikes_is_rid_of_them_and_they_take_the_next() {

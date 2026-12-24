@@ -352,10 +352,12 @@ impl World {
         let solid: Vec<bool> = self.floor.flags.iter().map(|f| f & SOLID != 0).collect();
         let f = &self.floor;
         let busy = |r: &Room| full.contains(&r.id) || f.haven(r.id) || f.spawns.iter().any(|s| s.room == r.id && (matches!(s.kind, MobKind::Warden | MobKind::Keeper | MobKind::Sentry) || s.kind == MobKind::Bonehand && f.made_of(r.id).is_some()));
-        let rooms: Vec<&Room> = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && (d > 1 || r.dist > 1) && n.homes.contains(&r.biome) && !busy(r)).collect();
+        let rooms: Vec<&Room> = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && (d > 1 || r.dist > 1) && n.homes.iter().map(|b| f.site(r.id).blend.share(*b)).sum::<f32>() > AT_HOME && !busy(r)).collect();
         if rooms.is_empty() { return false; }
-        let r = *rng.pick(&rooms);
-        let (id, biome) = (r.id, r.biome);
+        // Of its homes, where the ground is for what it is made of.
+        let mid = rooms.iter().map(|r| (r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.));
+        let r = rooms[f.nature.pick(rng, mid, crate::nature::figure_wants(crate::ether::figure(kind)), crate::tuning::nature::HOMELY).expect("there are some")];
+        let id = r.id;
         let doors: Vec<(f32, f32)> = f.doors.iter().map(|d| d.center()).collect();
         let wants = anatomy(crate::ether::figure(kind)).mends;
         let mut best: Option<(f32, f32, f32)> = None;
@@ -378,7 +380,7 @@ impl World {
         self.spawn(kind, x, y);
         let mut m = self.mobs.pop().expect("just made");
         // It has been drinking whatever there is where it lives.
-        if anatomy(m.figure()).drinks { self.being_steeped(&mut m, match biome { Biome::Timber | Biome::Ember => Stuff::Oil, Biome::Moss | Biome::Bone => Stuff::Bile, _ => Stuff::Water }); }
+        if anatomy(m.figure()).drinks { self.being_steeped(&mut m, match self.floor.laid_at(x, y) { Biome::Timber | Biome::Ember => Stuff::Oil, Biome::Moss | Biome::Bone => Stuff::Bile, _ => Stuff::Water }); }
         // Whoever puts a crate down does not set it square to the wall. This does.
         if anatomy(m.figure()).shams.is_some() { m.face = (m.face / std::f32::consts::FRAC_PI_2).round() * std::f32::consts::FRAC_PI_2; }
         match stead { Some(k) => self.mobs[k] = m, None => self.mobs.push(m) }

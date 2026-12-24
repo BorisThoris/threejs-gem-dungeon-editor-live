@@ -225,7 +225,7 @@ impl World {
         // It leaves the floor only for a hand.
         let Some(piece) = Piece::of(figure, body) else { return };
         self.lost.swap_remove(k);
-        self.lay_piece(Some(at));
+        self.lays_found(Some(at));
         let (x, y, n) = (self.player.x, self.player.y, piece.body.left);
         self.say(format!("{}. {}", piece.is.name, piece.is.blurb));
         self.player.gear.wear_on_found(wear);
@@ -248,7 +248,7 @@ impl World {
         Some((piece, wear))
     }
     /// It is laid down as the body it is, there or before the player. Says whether there was one.
-    pub(crate) fn lay_piece(&mut self, at: Option<(f32, f32)>) -> bool {
+    pub(crate) fn lays_found(&mut self, at: Option<(f32, f32)>) -> bool {
         let Some((p, wear)) = self.unhands() else { return false };
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
         let at = at.unwrap_or_else(|| self.within(x + a.cos() * LAYS, y + a.sin() * LAYS));
@@ -303,7 +303,7 @@ impl World {
         Ok(())
     }
     /// For the lab: a whole weapon on the floor there, or as much of it as is left (`from`..`to` of its length).
-    pub fn lab_piece(&mut self, figure: Figure, (from, to): (f32, f32), x: f32, y: f32) -> u32 {
+    pub fn lab_found(&mut self, figure: Figure, (from, to): (f32, f32), x: f32, y: f32) -> u32 {
         let (mut body, p) = (Body::of(figure, true, 0), plan(figure));
         if gem_matter::wields(figure) { for (i, s) in p.slots.iter().enumerate() { if s.zone != Zone::Held { body.drop(s, i); } } }
         let whole = Piece::of(figure, body.clone()).expect("a weapon");

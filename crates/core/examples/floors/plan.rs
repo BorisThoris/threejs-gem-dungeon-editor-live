@@ -182,6 +182,7 @@ pub const THINGS: &[(ThingKind, Look)] = { use ThingKind::*; &[
     (Coffer, big(".......|xxxxxxx|x.....x|xxx+xxx|xxx+xxx|xxxxxxx|.......", GOLD[3])),
     (Wonder, big("x.....x|.x...x.|..x+x..|...+...|..x+x..|.x...x.|x.....x", BONE[5])),
     (Keepsake, small("...o...|...o...|.xxxxx.|.x...x.|.x.+.x.|.x...x.|.xxxxx.", GOLD[4])),
+    (Scuttle, small(".......|..xxx..|.xoxox.|.xxoxx.|.xoxox.|..xxx..|.......", IRON[3])),
     (Ledge, small(".......|.......|xxxxxxx|xxxxxxx|.o...o.|.......|.......", WOOD[4])),
     (Bed, small(".xxxxx.|.xoooxx|.xxxxxx|.xxxxxx|.xxxxxx|.xxxxxx|.xxxxx.", LINEN[2])),
     (Cabbage, small(".......|..xxx..|.x.x.x.|.xxxxx.|.x.x.x.|..xxx..|.......", MOSS[5])),
@@ -484,7 +485,11 @@ impl Plan {
             Tile::Void => PAPER,
             Tile::Wall => if f.tiles.get(i + f.w as usize).is_some_and(|t| t.open()) { [105, 98, 118] } else { [52, 48, 62] },
             Tile::Water => STILL,
-            Tile::Floor => if f.room_at[i] < 0 { [96, 90, 84] } else { match f.rooms[f.room_at[i] as usize].biome { Biome::Timber => [128, 96, 66], Biome::Stone => [112, 112, 118], Biome::Moss => [84, 112, 78], Biome::Cistern => [78, 108, 118], Biome::Ember => [128, 78, 66], Biome::Bone => [136, 128, 108] } },
+            Tile::Floor => {
+                // So much of each as it is built like, there.
+                let mix = f.mix_at(i);
+                Biome::ALL.iter().fold([0; 3], |c: Rgb, b| { let of = match b { Biome::Timber => [128, 96, 66], Biome::Stone => [112, 112, 118], Biome::Moss => [84, 112, 78], Biome::Cistern => [78, 108, 118], Biome::Ember => [128, 78, 66], Biome::Bone => [136, 128, 108] }; std::array::from_fn(|k| c[k] + (of[k] as f32 * mix.share(*b)) as u8) })
+            }
         };
         if f.tiles[i].open() && !self.lit[i] { c = c.map(|v| (v as f32 * 0.5) as u8); }
         if f.tiles[i].open() && self.lit[i] { c[0] = c[0].saturating_add(30); c[1] = c[1].saturating_add(18); }
@@ -545,7 +550,7 @@ fn held(w: gem_core::secrets::What) -> String {
 /// Every name there could be, and what sort of thing goes by it.
 pub fn names() -> Vec<(&'static str, String)> {
     use gem_core::{scene::Place, secrets::Tale};
-    let mut out: Vec<(&'static str, String)> = Place::ALL.iter().filter_map(|p| match p { Place::Kind(k) => Some(("room", low(k))), Place::Made(m) => Some(("made", low(m))), Place::Own | Place::Land | Place::Levels | Place::Cavern | Place::Ravine | Place::Elder | Place::Odd(_) => None }).collect();
+    let mut out: Vec<(&'static str, String)> = Place::ALL.iter().filter_map(|p| match p { Place::Kind(k) => Some(("room", low(k))), Place::Made(m) => Some(("made", low(m))), Place::Own | Place::Land | Place::Levels | Place::Falls | Place::Cavern | Place::Ravine | Place::Elder | Place::Roots | Place::Odd(_) => None }).collect();
     out.extend(THINGS.iter().map(|t| ("thing", low(t.0))));
     out.extend(MOBS.iter().map(|m| ("mob", low(m.0))));
     out.extend(Stuff::ALL.iter().filter(|s| s.row().flow.is_some() || s.row().grows.is_some()).map(|s| ("stuff", s.row().name.into())));

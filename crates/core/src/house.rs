@@ -52,8 +52,9 @@ pub fn stands(k: usize) -> (f32, f32, f32) {
     (x + out.0 * 0.11 - out.1 * along, y + out.1 * 0.11 + out.0 * along, face)
 }
 
-/// The lamplighter's: its walls, its door, the gap in its west wall, and the fire indoors.
+/// The lamplighter's: its walls, its door, which is on the path through the village (south of it the terrace stands), the gap in its west wall, and the fire indoors.
 pub const LODGE: (i32, i32, i32, i32) = (79, 70, 6, 6);
+pub const LODGE_DOOR: (i32, i32) = (84, 73);
 pub const WINDOW: (i32, i32) = (79, 72);
 pub const HEARTH: (f32, f32) = (81.5, 72.5);
 
@@ -70,7 +71,10 @@ impl Floor {
     }
     /// Where one of the people lives. The light in the window is the fire's, so it is dark when that is out.
     pub(crate) fn raise_lodge(&mut self) {
-        let floor = self.roofed(LODGE, (82, 75));
+        let floor = self.roofed(LODGE, LODGE_DOOR);
+        // The ground dips where the door is: its sill is as high as the room, or nobody gets out.
+        let room = self.ground[(LODGE_DOOR.1 * self.w + LODGE_DOOR.0 - 1) as usize];
+        self.plot(LODGE_DOOR.0, LODGE_DOOR.1, Spot::Village, room, floor + 2.5);
         self.plot(WINDOW.0, WINDOW.1, Spot::Village, floor + 0.9, floor + 2.);
         // Light goes through it, and nobody.
         self.flags[(WINDOW.1 * self.w + WINDOW.0) as usize] = SOLID;

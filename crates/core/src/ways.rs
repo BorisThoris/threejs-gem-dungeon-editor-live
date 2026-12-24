@@ -146,7 +146,18 @@ impl World {
         if self.ways.open != was { self.write_checkpoint(); }
     }
     /// Whoever goes down, with what they take along: the first time and every other, what they always began with (`docs/ETHER.md` §9).
-    fn carried(&self) -> Player { World::arriving(self.seed, self.delver, blank(0, 0, 1, 1, vec![])).player }
+    /// It is the same lantern and the same blades, so what was done to those up here stays done. Nobody goes down with worse than new.
+    fn carried(&self) -> Player {
+        let mut p = World::arriving(self.seed, self.delver, blank(0, 0, 1, 1, vec![])).player;
+        let had = &self.player;
+        p.gear.cracked &= had.gear.cracked;
+        p.oil = p.oil.max(had.oil);
+        for w in p.weapons.iter().map(|w| *w as usize) {
+            let (new, own) = (&mut p.gear.bound.edges[w], had.gear.bound.edges[w]);
+            if own.is_some_and(|o| new.is_none_or(|n| o.left >= n.left)) { *new = own; }
+        }
+        p
+    }
     /// Down from above. The first time it is the run that was begun; after that, another one, from the beginning.
     pub(crate) fn go_under(&mut self, by: usize) {
         self.note_open();

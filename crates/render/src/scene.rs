@@ -62,6 +62,8 @@ pub struct Scene {
     stumps: Vec<Stump>,
     offers: (u32, u32, usize, usize, [Option<Relic>; 3], Option<Weapon>),
     lights: Vec<Light>,
+    /// How many lights what is small and shines by night may have: `Step::small`.
+    pub small: usize,
     pub(crate) nights: crate::flies::Night,
 }
 
@@ -142,7 +144,7 @@ impl Scene {
             // Hidden entirely while it is waiting somewhere else.
             if m.gone || m.mode == Mode::Away && matches!(m.kind, MobKind::Harrier | MobKind::Cutpurse) { continue; }
             let (x, y) = (m.px + (m.x - m.px) * s.alpha, m.py + (m.y - m.py) * s.alpha);
-            let g = if w.floor.tall { m.pz + (m.z - m.pz) * s.alpha } else { s.level.ground_at(x, y) };
+            let g = if w.floor.tall { m.pz + (m.z - m.pz) * s.alpha + s.level.drifted(x, y) } else { s.level.ground_at(x, y) };
             let far = (x - s.cam.eye[0]).hypot(y - s.cam.eye[1]);
             if m.kind == MobKind::Sentry && far < 26. {
                 let hot = m.mode != Mode::Idle;
@@ -164,10 +166,19 @@ impl Scene {
             out.body(id, f, &p.body, g, 0., 0., |parts, _| { stand(t, p.sunk, parts); self.near.note(id, f, &p.body, parts, g, false); });
             if gem_core::elder::is_elder(t.kind) { out.wakes(self.nights.awake(p.thing)); }
             // One that has been struck is as green as those nobody has touched.
-            out.leafs(1.);
+            out.leafs(w.leaves.of(p.thing));
             out.load = None;
             // It shines by what is in it.
             if let (Some(n), Some(_)) = (self.near.seen.last_mut().filter(|n| n.id == id), p.holds) { let (l, k) = (&mut n.is.shine, (p.left / BARREL_HOLDS).min(1.)); l.glow *= k; l.rgb = l.rgb.map(|c| c * k); }
+        }
+        // A star on its way down, as hot as it will lie there.
+        if let (Some((x, y, h, t)), Some(b)) = (w.star_at(), w.star_body()) {
+            let turn = gem_matter::yaw(t * 9.);
+            // No piece has the number 0.
+            out.body(LOST, Figure::Fallen, b, s.level.ground_at(x, y), 0., 0., |parts, _| {
+                gem_matter::pose(Figure::Fallen, Act::Idle, 0., parts);
+                for q in parts.iter_mut() { *q = Part { at: gem_matter::V(x, y, h) + turn.go(q.at), turn: turn.then(q.turn) }; }
+            });
         }
         // Nobody has touched these, and what is on them may have shifted all the same.
         if out.looks_at_load() { for (i, t) in w.floor.things.iter().enumerate().filter(|(i, t)| bears_roof(w, *i, t) && s.cam.sees([t.x, t.y, 0.6], 1.6)) {
@@ -202,15 +213,16 @@ impl Scene {
             // Up in its slot it is as far out of sight as a whole one.
             if s.cam.sees([x, y, 1.3], 2.4) { out.body(LEAVES | l.door as u32, figure(&w.floor, d), &l.body, g, 0., 0., |parts, _| { hang(&w.floor, d, parts); }); out.trim(g + gem_core::map::DOOR_H); }
         }
+        crate::roots::draw(s, w, &self.unseen, out);
         for l in &w.lost {
             let (id, g) = (LOST | l.id, s.level.ground_at(l.at.0, l.at.1));
             if let Some(p) = w.lost_patch(l, s.alpha) { self.under_piece(s, &p, g); }
-            let (close, seen) = ((l.at.0 - s.cam.eye[0]).hypot(l.at.1 - s.cam.eye[1]) < FAR, s.cam.sees([l.at.0, l.at.1, l.at.2], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 }));
+            let (close, seen) = ((l.at.0 - s.cam.eye[0]).hypot(l.at.1 - s.cam.eye[1]) < FAR, s.cam.sees([l.at.0, l.at.1, l.at.2 + g], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 }));
             if !close && !seen { continue; }
             w.lost_parts(l, s.alpha, &mut self.parts);
             // A sword in the air throws a shadow and one that lies does not; a pillar throws one either way. `cast` goes by how high it stands.
             if close { self.near.note(id, l.figure, &l.body, &self.parts, g, true); }
-            if seen { out.body(id, l.figure, &l.body, g, 0., 0., |parts, _| parts.clone_from(&self.parts)); }
+            if seen { out.body(id, l.figure, &l.body, g, 0., 0., |parts, _| parts.clone_from(&self.parts)); if gem_matter::tree::is(l.figure) { out.leafs(w.leaf_by(l.figure, l.at.0, l.at.1)); } }
             if l.goods().is_some() { self.glints(s, l.figure, l.at, l.shard.as_ref().map_or(gem_matter::R::ID, |q| q.turn), g); }
         }
     }
@@ -298,6 +310,15 @@ impl Scene {
             self.near_hands(s, at, r, c);
         }
         self.lit = lit;
+        // Where the sun is drawn together it is brighter than day.
+        // A light so near to what it falls on is dimmed, or lamps would burn holes in walls: so the spot itself is drawn too.
+        for b in &w.gathered.beams {
+            let (x, y, z) = (b.to.0, b.to.1, b.to.2);
+            self.glow(s, [x, y, z + 0.22], 1.1, [11. * b.much, 9.6 * b.much, 6. * b.much], 0.2);
+            if b.down { self.marks.push(ground(9, x, y, z + 0.03, 0.24, [0.09, 0.13, 1., 0.], [255, 244, 206], 2.6, (0.35 + b.much).min(1.))); }
+            self.marks.push(mark(6, [x, y, z + 0.08], [0.45, 0.45], [0.45, 0.45, 0., 0.], [255, 226, 160], 1.8, b.much.min(1.), 0));
+        }
+        if let Some((x, y, h, _)) = w.star_at() { self.glow(s, [x, y, h + s.level.ground_at(x, y)], 14., [3., 2.2, 1.4], 0.6); }
         let k = w.player.blade_heat(w.time);
         if k > 0.1 && w.player.blade_lit_until <= w.time { self.on_hands([0.2, 0.7, 0.4], [0.3 * k, 0.08 * k, 0.02 * k]); }
     }
@@ -324,6 +345,8 @@ impl Scene {
         self.keys.resize(f.rooms.len(), 0xcbf2_9ce4_8422_2325);
         let mix = |k: &mut u64, v: u64| *k = (*k ^ v).wrapping_mul(0x100_0000_01b3);
         for t in &f.things { mix(&mut self.keys[t.room], t.gone as u64 | (t.on as u64) << 1 | (t.state.min(3) as u64) << 2 | (t.n as u64 & 255) << 4 | ((veins && t.kind == ThingKind::Vein) as u64) << 12 | (t.id as u64) << 16); }
+        // A leaf's year goes on slowly, and is looked at again now and then.
+        if let Some(w) = s.world { for (i, leaf) in w.leaves.all() { if let Some(t) = f.things.get(i) { mix(&mut self.keys[t.room], (leaf * 16.) as u64); } } }
         if let Some(w) = s.world { for p in &w.props { mix(&mut self.keys[f.things[p.thing].room], 91 + p.thing as u64); } }
         // The lens draws some of them by themselves.
         let load = out.looks_at_load();
@@ -339,7 +362,7 @@ impl Scene {
             let round = (r.w as f32).hypot(r.h as f32) * 0.5;
             if (mid[0] - ex).hypot(mid[1] - ey) - round > s.cam.reach() { continue; }
             out.room(i, self.keys[i], unseen[i] < 0.6, |to| {
-                for (_, t) in f.things.iter().enumerate().filter(|(k, t)| t.room == i && s.world.is_none_or(|w| w.prop(*k).is_none() && !(load && bears_roof(w, *k, t)))) { dress(t, s.level, veins, to); }
+                for (_, t) in f.things.iter().enumerate().filter(|(k, t)| t.room == i && s.world.is_none_or(|w| w.prop(*k).is_none() && !(load && bears_roof(w, *k, t)))) { dress(t, s.level, veins, s.world.map_or(1., |w| w.leaves.of(t.id)), to); }
                 for t in stumps.iter().chain(&old) { if f.room_of(t.x, t.y).max(0) as usize == i { to.push(t.pose(s.time, s.level.ground_at(t.x, t.y))); } }
             });
         }
@@ -421,7 +444,7 @@ impl Scene {
             let r = match t.kind {
                 Pillar => 0.62, Barrel => 0.52, Crate => 0.6, Urn => 0.42, Statue => 0.58, Table => 0.62, Lectern => 0.45, Charges => 0.25, Stand => 0.55, Plinth => 0.58, Nest => 0.6, Rattle => 0.2,
                 Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35,
-                Jar => 0.3, Lodestone => 0.5,
+                Jar => 0.3, Lodestone => 0.5, Scuttle => 0.45,
                 Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post | Lamppost => 0.3, Lamp => 0.45,
                 Coffer => 0.55, Wonder => 0.7, Oak | Pine | Birch => 0.5, Bush => 0.6, Stump => 0.4, Cabbage | Herbs => 0.24, Sunflower => 0.18, Beans => 0.5, Trellis => 0.3, Well => 0.62, _ => 0.,
             };
@@ -445,6 +468,8 @@ impl Scene {
                 Torch => { let o = t.out(); out.flame([x + o.0 * 0.2, y + o.1 * 0.2, g + 1.5], 0.1, 0.42, if far > 7. { 36 } else { 90 }, s.flames(), x * 3.7 + y, s.cam.fwd, drawn(s, x, y), sways(s, x, y)); }
                 // One nobody has seen to burns low.
                 Brazier if t.on => out.flame([x, y, g + 0.76], 0.24, if gem_core::map::is_kept_fire(t) { 0.8 } else { 0.45 }, if far > 7. { 80 } else { 240 }, s.flames(), x * 3.7 + y, s.cam.fwd, drawn(s, x, y), sways(s, x, y)),
+                // Round the foot of it.
+                Font if gem_core::map::is_hearth(t) => out.flame([x, y, g + 0.05], 0.36, 0.42, if far > 7. { 60 } else { 200 }, s.flames(), x * 3.7 + y, s.cam.fwd, drawn(s, x, y), sways(s, x, y)),
                 Vein if veins => { let o = t.out(); self.glint(s, x + o.0 * 0.2, y + o.1 * 0.2, g + 1.25, t.id, 0.55, 6., [130, 235, 255], 1.); }
                 // One that has been struck has a body, and is drawn with those.
                 Spikes if t.state >= 2 && s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(Pose { act: Act::Open, t: (t.t / 0.09).min(1.), ..still(Figure::Spikes, [x, y, g], 0.) }),
@@ -599,6 +624,7 @@ impl Scene {
     }
 
     fn burning(&mut self, s: &Shot, fx: &mut Fx) {
+        if let Some(w) = s.world { for (x, y, k) in w.gathered_smokes() { fx.smoulders(x, y, s.level.ground_at(x, y) + 0.05, k, s.dt); } }
         let mut lights = std::mem::take(&mut self.lights);
         lights.clear();
         if let Some(w) = s.world { lights.extend_from_slice(&w.lights); } else {
@@ -820,7 +846,8 @@ fn item(s: &Shot, n: usize) -> Figure { gem_core::lying::look(n, s.world.map_or(
 /// How a thing looks while it does nothing, or nothing yet.
 /// Whole, and with a roof on it.
 fn bears_roof(w: &World, i: usize, t: &Thing) -> bool { !t.gone && gem_core::map::holds_roof(t.kind) && w.prop(i).is_none() && w.roof_on(i) > 0. }
-fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
+/// `leaf`: how far what grows there is through its year, see `Pose::leaf`.
+fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
     use ThingKind::*;
     let at = [t.x, t.y, foot(t, level)];
     if t.gone { if t.kind == Torch { to.push(still(Figure::TorchStub, at, t.face)); } return; }
@@ -848,7 +875,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
         Forge => Pose { dead: !t.on, ..still(Figure::Forge, at, t.face) }, Cauldron => Pose { dead: !t.on, ..open(Figure::Cauldron, !t.on as u8 as f32) },
         Anvil => still(Figure::Anvil, at, askew), Tub => still(gem_core::props::tub(t), at, askew), Cask => still(Figure::Cask, at, t.face), Sac => still(Figure::Sac, at, askew), Sporecap if t.state == 0 => still(Figure::Sporecap, at, askew),
         Jar => still(gem_core::props::jar(t), at, askew), Lodestone => still(Figure::Lodestone, at, askew),
-        Ledge => still(Figure::Ledge, at, t.face), Bed => still(Figure::Bed, at, t.face),
+        Ledge => still(Figure::Ledge, at, t.face), Bed => still(Figure::Bed, at, t.face), Scuttle => Pose { dead: t.n == 0, ..still(Figure::Scuttle, at, askew) },
         Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.on as u8 as f32) },
         Wonder if t.n > 0 => still(gem_core::wonders::part(t), at, t.face),
         Coffer => open(gem_core::hoard::Case::of(t).figure(), t.on as u8 as f32),
@@ -856,7 +883,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
         Lamp => Pose { dead: !t.on, ..still(Figure::Lamp, [t.x, t.y, t.t - 1.15], t.face) },
         Lamppost => Pose { dead: !t.on, ..still(Figure::Lamppost, at, t.face) },
         Bomb if !t.on => still(Figure::Bomb, at, t.face),
-        Oak | Pine | Birch | Bush | Stump | Log | Cabbage | Herbs | Sunflower | Beans | Trellis | Well | Wicket => { let Some((f, face)) = stance(t) else { return }; Pose { dead: t.kind == Stump && t.n == 1, ..still(f, at, face) } }
+        Oak | Pine | Birch | Bush | Stump | Log | Cabbage | Herbs | Sunflower | Beans | Trellis | Well | Wicket => { let Some((f, face)) = stance(t) else { return }; Pose { dead: t.kind == Stump && t.n == 1, leaf, ..still(f, at, face) } }
         Ore => still(gem_core::secrets::Ore::of(t).figure(), at, t.face),
         Nest => {
             for k in 0..t.n.clamp(0, 5) { let (a, d) = (k as f32 * 2.4, 0.09 * k as f32); to.push(still(Figure::Gem, [at[0] + a.cos() * d, at[1] + a.sin() * d, at[2] + 0.2], a)); }

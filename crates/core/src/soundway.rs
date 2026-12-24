@@ -160,6 +160,7 @@ impl Soundway {
     fn goes(&mut self, w: &World, mut s: Speck, reach: f32) {
         let f = &w.floor;
         let (mut x, mut y) = (s.x.floor() as i32, s.y.floor() as i32);
+        if x < 0 || y < 0 || x >= f.w || y >= f.h { return; }
         let each = |d: f32| if d.abs() > 1e-6 { 1. / d.abs() } else { f32::INFINITY };
         let first = |p: f32, t: i32, d: f32| if d.abs() <= 1e-6 { f32::INFINITY } else { (if d > 0. { t as f32 + 1. - p } else { p - t as f32 }).max(0.) / d.abs() };
         loop {
@@ -233,7 +234,11 @@ impl Soundway {
             let lost = [m.lost[0] + took[0] + BENDS[0], m.lost[1] + took[1] + BENDS[1], m.lost[2] + took[2] + BENDS[2]];
             let run = m.run + 1.;
             if run + seems(&lost) > reach { continue; }
-            for j in [i + 1, i - 1, i + f.w as usize, i - f.w as usize] {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            for (x, y) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                // Over the land it goes on where nobody can walk, right up to the edge, and there is nothing beyond that.
+                if x < 0 || y < 0 || x >= f.w || y >= f.h { continue; }
+                let j = (y * f.w + x) as usize;
                 // Of a wall a tile thick nothing is left that counts. A shut door takes its share where it is come to.
                 if !f.tiles[j].open() { continue; }
                 let lost = if f.flags[j] & OPAQUE != 0 && f.flags[i] & OPAQUE == 0 { plus(&lost, &self.meets(w, j).1) } else { lost };
@@ -257,6 +262,8 @@ impl Soundway {
 
     /// What of the last noise gets to a point.
     pub fn heard(&self, f: &Floor, x: f32, y: f32) -> Heard {
+        // Past the edge it is as at the edge.
+        let (x, y) = f.within(x, y);
         let m = self.marks.get(f.idx(x, y)).copied().unwrap_or(NONE);
         if m.far == f32::INFINITY { return Heard { left: [0.; 3], far: f32::INFINITY, from: 0., late: f32::INFINITY, by: 0. }; }
         let left = left(&m.lost);
@@ -302,6 +309,47 @@ mod tests {
         let one = all(&mut s);
         s.sends(&w, 12.5, 4.5, 34., SPECKS);
         assert!(one == all(&mut s) && one == all(&mut Soundway::default()), "what the last noise left is still there");
+    }
+    /// Open land ends at each of its edges: a noise there goes no further, and does not come in again on the other side.
+    #[test]
+    fn a_noise_ends_at_the_edge_of_the_land() {
+        let mut w = World::lab_land(7);
+        for i in 0..w.floor.tiles.len() { (w.floor.tiles[i], w.floor.flags[i], w.floor.door_at[i]) = (Tile::Floor, 0, -1); }
+        let (wide, high) = (w.floor.w as f32, w.floor.h as f32);
+        for (x, y) in [(0.5, high / 2.), (wide - 0.5, high / 2.), (wide / 2., 0.5), (wide / 2., high - 0.5), (0.5, 0.5), (wide - 0.5, 0.5), (0.5, high - 0.5), (wide - 0.5, high - 0.5)] {
+            // Few specks leave tiles between them for it to bend into.
+            for specks in [6, SPECKS] {
+                let mut s = Soundway::default();
+                s.sends(&w, x, y, 20., specks);
+                assert!(s.heard(&w.floor, x, y).far < 1.5, "{x} {y}");
+                for i in (0..s.marks.len()).filter(|i| s.marks[*i].far.is_finite()) {
+                    let at = ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5);
+                    assert!((at.0 - x).hypot(at.1 - y) < 21., "from {x} {y} it got to {at:?}");
+                }
+            }
+        }
+        // Beyond it is as on it, and not as at the other end of the next row.
+        let mut s = Soundway::default();
+        s.sends(&w, wide - 0.5, 9.5, 20., SPECKS);
+        assert!(s.heard(&w.floor, wide + 0.5, 9.5).far < 1.5 && s.heard(&w.floor, -0.5, 10.5).far.is_infinite());
+        // From off the land nothing goes anywhere.
+        s.sends(&w, wide / 2., high + 2., 20., SPECKS);
+        assert!(s.marks.iter().all(|m| m.far.is_infinite()));
+    }
+    /// And the land as it is, from all over it.
+    #[test]
+    fn a_noise_anywhere_on_the_land_comes_to_an_end() {
+        let (mut s, mut edge) = (Soundway::default(), 0);
+        for seed in [3, 7] {
+            let w = World::lab_land(seed);
+            let (f, wide, high) = (&w.floor, w.floor.w as usize, w.floor.h as usize);
+            let rim = |i: usize| i % wide == 0 || i % wide == wide - 1 || i / wide == 0 || i / wide == high - 1;
+            for i in (0..f.tiles.len()).filter(|i| f.tiles[*i].open() && (rim(*i) || i % wide % 6 == 3 && i / wide % 6 == 3)) {
+                s.sends(&w, (i % wide) as f32 + 0.5, (i / wide) as f32 + 0.5, 110., SPECKS);
+                edge += (0..f.tiles.len()).any(|i| rim(i) && s.marks[i].far.is_finite()) as u32;
+            }
+        }
+        assert!(edge > 10, "{edge} noises got to it");
     }
     #[test]
     fn what_gets_there_gets_back_the_same_way() {

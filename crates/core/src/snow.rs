@@ -6,7 +6,6 @@
 //! `Sky::lying` is how deep it lies all over: what counts on floors below, where the clock goes on, and what a save has. When
 //! the land is opened the cells are laid by it.
 
-use crate::map::*;
 use crate::state::*;
 use crate::ether::Grain;
 use crate::tuning::{DT, season::BELOW, sky::{COVERS, MELTS}, snow::*, wet::CELLS};
@@ -147,7 +146,7 @@ impl World {
         }
     }
     /// Snow does not lie on what runs.
-    fn snow_floats(&self, x: f32, y: f32) -> bool { match self.pools.at(x, y) { Some((s, _)) => s.row().warmth.melts.is_none(), None => self.floor.tile(x, y) == Tile::Water } }
+    fn snow_floats(&self, x: f32, y: f32) -> bool { match self.pools.at(x, y) { Some((s, _)) => s.row().warmth.melts.is_none(), None => self.watery(x, y) } }
     /// How deep it lies at a point, 0 to 1.
     pub fn snow_at(&self, x: f32, y: f32) -> f32 { (self.snow.at(x, y).deep as f32 / FULL).min(1.) }
     /// How wet with melt the ground, or what lies on it, is there, 0 to 1. What rain has done is `Sky::soaked`.

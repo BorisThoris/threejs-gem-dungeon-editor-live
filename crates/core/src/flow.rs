@@ -12,7 +12,7 @@ use crate::state::*;
 use crate::tuning::flow::*;
 use crate::tuning::wet::{CELLS, REACHES};
 use crate::wet::{Cell, Pools, kin};
-use gem_matter::{Meet, Stuff, bank::{carries, rides, runs}, meet};
+use gem_matter::{Meet, Stuff, bank::{carries, rests, rides, runs}, meet};
 use std::collections::VecDeque;
 
 /// Where what is gone went.
@@ -31,10 +31,10 @@ pub struct Run {
     /// What it was worked out from: walls that are down, doors that are shut, tiles where things lie still.
     key: Option<(usize, usize, usize)>,
     /// For every tile, which of `SIDES` is down; `LIES` where nothing runs.
-    to: Vec<u8>, shut: Vec<bool>,
+    to: Vec<u8>, pub(crate) shut: Vec<bool>,
     /// Tiles where what lies there was laid to stay.
     pub(crate) still: Vec<usize>,
-    awake: VecDeque<u32>, up: Vec<bool>, beat: u32, turn: u32,
+    awake: VecDeque<u32>, up: Vec<bool>, pub(crate) beat: u32, turn: u32,
     /// Cells that gave something away this turn, and to which.
     swept: Vec<(u32, u32)>, seen: Vec<u32>, stamp: u32,
     /// How much of every stuff there has been, and what became of it.
@@ -86,8 +86,8 @@ impl Pools {
         if r.up.len() != n { r.up = vec![false; n]; }
         if !r.up[at as usize] { r.up[at as usize] = true; r.awake.push_back(at); }
     }
-    fn tile_of(&self, at: u32) -> usize { (at as i32 / self.w / CELLS * (self.w / CELLS) + at as i32 % self.w / CELLS) as usize }
-    fn beside(&self, at: u32, d: usize) -> Option<u32> {
+    pub(crate) fn tile_of(&self, at: u32) -> usize { (at as i32 / self.w / CELLS * (self.w / CELLS) + at as i32 % self.w / CELLS) as usize }
+    pub(crate) fn beside(&self, at: u32, d: usize) -> Option<u32> {
         let (x, y) = (at as i32 % self.w + SIDES[d].0, at as i32 / self.w + SIDES[d].1);
         (x >= 0 && y >= 0 && x < self.w && y < self.h).then(|| (y * self.w + x) as u32)
     }
@@ -100,8 +100,9 @@ impl Pools {
     }
 }
 
-/// Which way every tile runs: down the step beside it, or to the nearest such within `RUNS` tiles on the level.
-fn falls(f: &Floor, shut: &[bool], still: &[usize]) -> Vec<u8> {
+/// Which way every tile runs: down the step beside it, or to the nearest such within `RUNS` tiles on the level. What drinks at
+/// the foot of a wall is as low as a step: `drinks` are the tiles before it.
+fn falls(f: &Floor, shut: &[bool], still: &[usize], drinks: &[usize]) -> Vec<u8> {
     let n = f.tiles.len();
     let mut to = vec![LIES; n];
     let next = |i: usize, d: usize| (i as i32 + SIDES[d].0 + SIDES[d].1 * f.w) as usize;
@@ -109,7 +110,7 @@ fn falls(f: &Floor, shut: &[bool], still: &[usize]) -> Vec<u8> {
     let mut q: Vec<(usize, u8)> = vec![];
     for i in (0..n).filter(|&i| open(i) && f.tiles[i] != Tile::Water) {
         let down = (0..4).filter(|&d| open(next(i, d)) && f.ground[next(i, d)] < f.ground[i] - 0.01).min_by(|a, b| f.ground[next(i, *a)].total_cmp(&f.ground[next(i, *b)]));
-        if let Some(d) = down { to[i] = d as u8; q.push((i, 1)); }
+        if let Some(d) = down { to[i] = d as u8; q.push((i, 1)); } else if drinks.contains(&i) { q.push((i, 1)); }
     }
     let mut k = 0;
     while k < q.len() {
@@ -118,7 +119,7 @@ fn falls(f: &Floor, shut: &[bool], still: &[usize]) -> Vec<u8> {
         if far >= RUNS { continue; }
         for d in 0..4 {
             let j = next(i, d);
-            if to[j] == LIES && open(j) && f.tiles[j] != Tile::Water && (f.ground[j] - f.ground[i]).abs() < 0.01 { to[j] = (d as u8 + 2) % 4; q.push((j, far + 1)); }
+            if to[j] == LIES && !drinks.contains(&j) && open(j) && f.tiles[j] != Tile::Water && (f.ground[j] - f.ground[i]).abs() < 0.01 { to[j] = (d as u8 + 2) % 4; q.push((j, far + 1)); }
         }
     }
     for &i in still { to[i] = LIES; }
@@ -133,7 +134,7 @@ fn closed(f: &Floor) -> Vec<bool> {
     on
 }
 /// For every tile, whether what is spilt there stays there, with nothing lower near by for it to run to.
-pub(crate) fn lies(f: &Floor) -> Vec<bool> { falls(f, &closed(f), &[]).into_iter().map(|to| to == LIES).collect() }
+pub(crate) fn lies(f: &Floor) -> Vec<bool> { falls(f, &closed(f), &[], &[]).into_iter().map(|to| to == LIES).collect() }
 
 impl World {
     /// Works out which way things run, if anything has changed that has to do with it.
@@ -142,11 +143,14 @@ impl World {
         if self.pools.run.key == Some(key) { return; }
         let f = &self.floor;
         let closed = closed(f);
+        let drinks: Vec<usize> = self.secrets.hollows.iter().filter(|h| h.drinks()).map(|h| f.idx((h.seam.0 + h.out.0) as f32, (h.seam.1 + h.out.1) as f32)).collect();
         let r = &mut self.pools.run;
-        (r.to, r.shut, r.key) = (falls(f, &closed, &r.still), closed, Some(key));
+        (r.to, r.shut, r.key) = (falls(f, &closed, &r.still, &drinks), closed, Some(key));
         // Whatever lay against what is gone.
         for k in 0..self.pools.cells.len() { let at = self.pools.cells[k].at; self.pools.wake(at); }
     }
+    /// Something has begun or ceased to drink, so the floor runs another way.
+    pub(crate) fn flow_turns(&mut self) { self.pools.run.key = None; }
     /// What lies there now stays there, whichever way the floor runs.
     pub(crate) fn flow_stills(&mut self) {
         let mut on: Vec<usize> = self.pools.cells.iter().map(|c| self.pools.tile_of(c.at)).collect();
@@ -161,6 +165,7 @@ impl World {
     pub(crate) fn flow_lay(&mut self, stuff: Stuff, x: f32, y: f32, much: f32, top: f32) -> f32 {
         let (w, h) = (self.pools.w, self.pools.h);
         if stuff.row().flow.is_none() || w == 0 || !self.floor.tile(x, y).open() || self.floor.tile(x, y) == Tile::Water { return much; }
+        if !hard(stuff) && self.stream_deep(x, y) > 0. { return self.stream_drinks(stuff, x, y, much); }
         self.flow_look();
         let from = self.pools.cell(x, y);
         if self.pools.run.shut[self.pools.tile_of(from)] { return much; }
@@ -253,6 +258,8 @@ impl World {
     pub(crate) fn flow_step(&mut self) {
         let r = &mut self.pools.run;
         r.beat = r.beat.wrapping_add(1);
+        self.mounds_step();
+        let r = &mut self.pools.run;
         if !r.beat.is_multiple_of(EVERY) || r.awake.is_empty() { return; }
         r.turn = r.turn.wrapping_add(1);
         r.swept.clear();
@@ -270,9 +277,10 @@ impl World {
     fn flow_one(&mut self, at: u32, full: &mut bool) -> bool {
         let Some(i) = self.pools.place(at) else { return false };
         let c = self.pools.cells[i];
-        if hard(c.stuff) { return false; }
+        if hard(c.stuff) && rests(c.stuff).is_none() { return false; }
         let (x, y) = self.pools.spot(at);
         if (!self.floor.made.is_empty() || !self.secrets.scenes.is_empty()) && self.kept(x, y) { return false; }
+        if let Some(steep) = rests(c.stuff) { return self.heap_slides(at, steep); }
         let mut more = false;
         // It spreads over what it lies on, and over that of its neighbours, until it is thin.
         for d in 0..4 {
@@ -306,6 +314,13 @@ impl World {
                 let u = self.pools.tile_of(n);
                 if !self.floor.tiles[u].open() || self.pools.run.shut[u] || self.floor.ground[u] > self.floor.ground[t] + 0.01 { continue; }
                 let mut give = gives - gave;
+                let (nx, ny) = self.pools.spot(n);
+                if self.stream_deep(nx, ny) > 0. && self.pools.place(n).is_none_or(|j| !hard(self.pools.cells[j].stuff)) {
+                    let got = give - self.stream_drinks(s, nx, ny, give);
+                    if got > 0. { self.pools.draw(at, below, got); gave += got; }
+                    if self.pools.place(at).is_none() { return false; }
+                    continue;
+                }
                 if self.floor.tiles[u] == Tile::Water {
                     let got = self.flow_sinks(at, s, give);
                     if got > 0. { self.pools.draw(at, below, got); gave += got; }

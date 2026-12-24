@@ -32,12 +32,14 @@ impl World {
         let _ = write!(o, " {}", self.sky.to_text());
         o += &self.snow.to_text();
         o += &self.clouds.to_text();
+        if self.stars.had > 0 { let _ = write!(o, " star={}", self.stars.had); }
         o += &self.ways.to_text();
         o += &self.odds.to_text();
         let _ = write!(o, " {}", self.player.wounds.to_text());
         let _ = write!(o, " shield={} blades={}", crate::shields::to_text(self.player.gear.shield.as_ref()), self.player.gear.blades_text());
         o += &self.player.gear.piece_text();
         let _ = write!(o, " {}", self.player.limbs.to_text());
+        if self.landing.on { o += " landing=1"; }
         self.sim.checkpoint = o;
     }
     /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
@@ -130,12 +132,14 @@ impl World {
         w.sky = crate::sky::Sky::from_text(get(s, "sky"), w.seed);
         w.snow = crate::snow::Snow::from_text(get(s, "snow"));
         w.clouds.blown(get(s, "clouds"));
+        w.stars.had = get(s, "star").and_then(|v| v.parse().ok()).unwrap_or(0);
         w.ways = crate::ways::Ways::from_text(get(s, "ways"));
         w.ways.above |= depth == 0;
         (w.home, w.shown) = above.unwrap_or_default();
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
         w.events.clear();
         w.fallen = get(s, "fell").map_or(vec![], |t| crate::ground::from_text(t, depth));
+        w.landing.due = num::<u8>(s, "landing") == Some(1);
         w.enter(depth);
         if num::<u8>(s, "paid") == Some(1) { if let Some(c) = &mut w.sim.commission { c.paid = true; } w.write_checkpoint(); }
         Some(w)

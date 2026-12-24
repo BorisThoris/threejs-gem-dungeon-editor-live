@@ -10,7 +10,8 @@ fn a_bank_can_be_walked_up() {
     let f = Floor::land(LAND);
     for y in 30..70 { println!("{y} {}", (38..78).map(|x| { let i = (y * f.w + x) as usize; if f.tiles[i].open() { format!("{:4}", (f.ground[i] * 100.).round()) } else { format!(" {:3}", (f.ceil[i] * 10.).round()) } }).collect::<String>()); }
     let mut d = f.clone();
-    for c in CRACKED { let i = (c.1 * f.w + c.0) as usize; (d.tiles[i], d.flags[i]) = (Tile::Floor, 0); }
+    // As a wall that comes down leaves it: open, and as high as the yard.
+    for c in CRACKED { let i = (c.1 * f.w + c.0) as usize; (d.tiles[i], d.flags[i], d.ground[i]) = (Tile::Floor, 0, YARD_H); }
     let d = d.steps(START);
     // The foot of the wall: covered to the south, the west and the north, most there; in the east as much as the dry stones hold.
     for (x, y, least) in [(51, 58, 0.9), (53, 58, 0.4), (45, 45, 0.3), (45, 56, 0.4), (62, 41, 1.2), (56, 36, 2.), (66, 45, 0.6), (67, 46, 0.6)] {

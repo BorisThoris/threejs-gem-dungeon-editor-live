@@ -16,6 +16,7 @@ use gem_matter::{Figure, Meet, Stuff, plan};
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 struct Is { loose: bool, stands: bool, worn: bool }
 type Room = [Is; Stuff::ALL.len()];
+const NOTHING: Room = [Is { loose: false, stands: false, worn: false }; Stuff::ALL.len()];
 
 /// The stuffs a figure has enough of to matter, with or without what it wears.
 fn mostly(f: Figure, clad: bool) -> impl Iterator<Item = Stuff> {
@@ -45,6 +46,7 @@ fn line(a: Stuff, b: Stuff, how: Meet, who: bool, pick: usize) -> String {
             Meet::Feed => format!("{ca} was on his {b} by the morning. He has not said anything about it."),
             Meet::Float => format!("Pour {a} on him and it stays on top. Then think about your lamp."),
             Meet::Foul => format!("{ca} in him goes all through him. He is no better for it."),
+            Meet::Smother => format!("Whatever burns on him, {a} will put a stop to it."),
             Meet::Sicken => format!("A little {a} on the blade first. Then keep away, and count."),
             Meet::Mend => format!("Do not spill {a} near him. It mends him as well as you."),
             Meet::Cure => format!("The {b} was working on him until he fell in the {a}."),
@@ -69,6 +71,7 @@ fn line(a: Stuff, b: Stuff, how: Meet, who: bool, pick: usize) -> String {
         Meet::Flash => format!("No {b} by the {a}. The last man to try it is on the ceiling."),
         Meet::Wake => format!("Bent it, threw it by the {b}, and the {a} straightened itself."),
         Meet::Draw => format!("My {b} went across the room to the {a}, and I had hold of it."),
+        Meet::Smother => of(&[format!("No water left. {ca} on the {b} did as well."), format!("Keep some {a} by the {b}. It does not steam and it does not run away.")]),
         Meet::Foul => of(&[format!("Do not drink here. {ca} got in the {b}, and there is no getting it out."), format!("One drop of {a}, and all the {b} is as bad.")]),
     }
 }
@@ -98,7 +101,7 @@ fn all(room: &Room, pick: usize) -> Vec<String> {
 
 impl World {
     fn stuffs_of(&self, room: usize) -> Room {
-        let mut r = Room::default();
+        let mut r = NOTHING;
         let f = &self.floor;
         let within = |x: f32, y: f32| f.room_of(x, y) == room as i32;
         for p in [&self.pools, &self.growth] { for c in &p.cells { let (x, y) = p.spot(c.at); if within(x, y) { r[c.stuff as usize].loose = true; } } }
@@ -121,7 +124,7 @@ impl World {
 mod tests {
     use super::*;
 
-    fn room(put: &[(Stuff, fn(&mut Is))]) -> Room { let mut r = Room::default(); for (s, f) in put { f(&mut r[*s as usize]); } r }
+    fn room(put: &[(Stuff, fn(&mut Is))]) -> Room { let mut r = NOTHING; for (s, f) in put { f(&mut r[*s as usize]); } r }
     const LOOSE: fn(&mut Is) = |i| i.loose = true;
     const WORN: fn(&mut Is) = |i| i.worn = true;
 
@@ -135,7 +138,7 @@ mod tests {
             let r = room(&[(a, LOOSE), (b, LOOSE), (Stuff::Ember, LOOSE)]);
             assert!(all(&r, pick).iter().any(|s| *s == line(a, b, how, false, pick)), "{a:?} {b:?}");
         } } }
-        assert!(all(&Room::default(), 0).is_empty());
+        assert!(all(&NOTHING, 0).is_empty());
         // What only stands about says nothing: neither can get to the other.
         assert!(all(&room(&[(Stuff::Iron, WORN), (Stuff::Stone, WORN)]), 0).is_empty());
     }

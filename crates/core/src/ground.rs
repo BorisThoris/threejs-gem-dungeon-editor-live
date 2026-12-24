@@ -252,7 +252,7 @@ impl World {
     }
     /// Somebody who is pushed over the edge does not stop at it.
     pub(crate) fn ground_tips(&mut self, m: &mut Mob, angle: f32, push: f32) {
-        if push <= 0. || m.h >= 0.3 { return; }
+        if push <= 0. || m.h >= 0.3 || m.rooted() { return; }
         let (x, y) = (m.x + angle.cos() * TIPS, m.y + angle.sin() * TIPS);
         let at = self.floor.idx(x, y);
         if self.floor.things.iter().any(|t| open(t) && self.floor.idx(t.x, t.y) == at) { (m.x, m.y) = (at as i32 % self.floor.w, at as i32 / self.floor.w).into_mid(); }

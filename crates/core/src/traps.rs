@@ -124,7 +124,7 @@ impl World {
 
     // ------------------------------------------------------------ what it does
     /// Whether the player's feet are on it. Whoever is on another level, or in the air over it, does not tread on it.
-    fn treads(&self, t: &Thing) -> bool { self.level_with(t.x, t.y) && self.player.vz == 0. && (self.player.x - t.x).abs() < 0.55 && (self.player.y - t.y).abs() < 0.55 }
+    fn treads(&self, t: &Thing) -> bool { self.player.vz == 0. && (self.player.x - t.x).abs() < 0.55 && (self.player.y - t.y).abs() < 0.55 && self.level_with(t.x, t.y) }
     /// The trap under the player's feet that is about to go off, or has. They cannot see it from there.
     pub fn trap_underfoot(&self) -> Option<&Thing> {
         self.floor.things.iter().find(|t| !t.gone && is_trap(t.kind) && (t.state == 1 && !t.on || t.state == 2 && t.kind != ThingKind::Dart) && self.treads(t))
@@ -148,7 +148,8 @@ impl World {
         let (px, py) = (self.player.x, self.player.y);
         let mut bit = false;
         if (px - x).abs() < 0.55 && (py - y).abs() < 0.55 && self.level_with(x, y) && find(px, py) {
-            bit = true;
+            // Whoever cannot be hurt just now has nothing in them yet, and is not let go for it.
+            bit = self.time >= self.player.safe_until;
             let hurt = self.struck("the floor's own spikes", x, y, crate::wounds::Strike::of(gem_matter::arms::Force::POINT, gem_matter::Stuff::Iron, 0.1));
             if hurt && self.phase == Phase::Play && self.floor.things[i].kind == ThingKind::Spikes { self.say("Keep moving. They need a moment to come up."); }
         }

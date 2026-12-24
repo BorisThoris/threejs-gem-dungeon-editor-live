@@ -35,10 +35,10 @@ impl Camera {
     pub fn forget(&mut self) { self.placed = false; }
     pub fn recoil(&mut self, v: f32) { self.kick_v += v; }
 
-    pub fn follow(&mut self, w: &World, view: View, alpha: f32, dt: f32, bob: bool) {
+    pub fn follow(&mut self, w: &World, heap: f32, view: View, alpha: f32, dt: f32, bob: bool) {
         let p = &w.player;
         let (x, y) = (mix(p.px, p.x, alpha), mix(p.py, p.y, alpha));
-        let ground = if w.floor.tall { mix(p.pz, p.z, alpha) } else { w.floor.ground_at(x, y) };
+        let ground = if w.floor.tall { mix(p.pz, p.z, alpha) } else { w.floor.ground_at(x, y) } + heap;
         if !self.placed || (x - self.eye[0]).hypot(y - self.eye[1]) > 4. { (self.placed, self.ground, self.yaw, self.pitch, self.fall) = (true, ground, view.yaw, view.pitch, 0.); }
         let k = |rate: f32| 1. - (-dt * rate).exp();
         // Steps are smoothed over; a fall is not.
@@ -189,7 +189,7 @@ mod tests {
         let (mut c, mut tilt, mut rocks) = (Camera::default(), 0f32, 0f32);
         (w.player.vy, w.player.sprinting) = (DASH, true);
         for _ in 0..60 {
-            c.follow(&w, View::default(), 1., DT, bob);
+            c.follow(&w, 0., View::default(), 1., DT, bob);
             (tilt, rocks) = (tilt.max(c.right[2].abs()), rocks.max((c.eye[2] - EYE_H - w.floor.ground_at(w.player.x, w.player.y)).abs()));
         }
         c.lens(90., 1600, 900);

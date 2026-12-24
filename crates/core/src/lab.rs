@@ -48,6 +48,24 @@ impl World {
         w.sim.checkpoint.clear();
         w
     }
+    /// The same room built as the Moss is, with nothing in it but two braziers, and roots over its walls and roof.
+    pub fn lab_roots(seed: u32) -> World {
+        let mut f = Floor::lab(seed);
+        f.rooms[0].biome = Biome::Moss;
+        f.rooms[0].name = "The Root Room";
+        f.things.retain(|t| t.kind == ThingKind::Brazier);
+        for (i, t) in f.things.iter_mut().enumerate() { t.id = i; }
+        f.spawns.clear();
+        // Water in one corner, so that one sees what they are after.
+        for y in 2..4 { for x in 12..16 { let i = (y * f.w + x) as usize; f.tiles[i] = Tile::Water; } }
+        let mut w = World::lab_on(f);
+        w.roots_lab();
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
+        w.player.weapons = crate::data::Weapon::ALL.to_vec();
+        w.player.face = -std::f32::consts::FRAC_PI_2;
+        w.sim.checkpoint.clear();
+        w
+    }
     /// A floor as it is when somebody first comes down to it.
     pub fn lab_on(f: Floor) -> World { let mut w = World::new(f.seed, crate::data::Delver::ALL[0]); w.depth = f.depth; w.sim.lab = true; w.open(f); w }
     /// A room made of something, off a floor the dungeon would really have, with nobody on it but who belongs there. Seeds are
@@ -179,6 +197,14 @@ impl World {
     }
     /// Any creature at all, for trying things on.
     pub fn lab_beast(&mut self, kind: MobKind, x: f32, y: f32) -> u32 { self.spawn(kind, x, y).id }
+    /// One of a kind more, by the rule that puts them on floors: in a room that suits it, where nobody out of the ordinary is.
+    pub fn lab_settles(&mut self, kind: MobKind) -> bool {
+        let mut full: Vec<usize> = self.mobs.iter().filter(|m| crate::beings::made(m.kind) && m.kind != MobKind::Bonehand && m.room >= 0).map(|m| m.room as usize).collect();
+        let (walk, dice) = (self.floor.steps(self.floor.start), self.sim.rng.clone());
+        let is = self.being_put_down(kind, &walk, &mut crate::rng::Rng::named(self.floor.seed, "settles"), &mut full);
+        self.sim.rng = dice;
+        is
+    }
     /// Pours something out where the inspector points.
     pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) {
         if stuff.row().grows.is_some() { self.growth_sow(stuff, x, y, 14.); }
@@ -221,6 +247,26 @@ impl World {
     pub fn lab_cap(&mut self, x: f32, y: f32) -> usize { let i = self.floor.add_thing(ThingKind::Sporecap, x, y, 0).id; self.sim.caps.push(i); i }
     /// What is across a doorway: planks, a grate for so long, or neither.
     pub fn lab_bar(&mut self, door: usize, planks: bool, grate: f32) { let until = if grate > 0. { self.time + grate } else { 0. }; let d = &mut self.floor.doors[door]; (d.barred, d.grate_until) = (planks, until); self.sim.dirty = true; }
+    /// One loose grain, let go of at that height.
+    pub fn lab_mote(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32, h: f32) { self.free(crate::ether::Grain::new(x, y, h, (0., 0., 0.), [207, 157, 180], stuff, crate::ether::Mind::Fly).worthy(0.01)); }
+    /// A whole figure as a piece, with its foot at that height.
+    pub fn lab_piece(&mut self, f: gem_matter::Figure, x: f32, y: f32, h: f32) -> u32 { self.lay_piece(f, gem_matter::V(x, y, h), gem_matter::yaw(0.)) }
+    /// From here on this is the lab, wherever it is: with the laws that are only tried there.
+    pub fn lab_laws(&mut self) { self.sim.lab = true; }
+    /// The land as one finds it who comes up now.
+    pub fn lab_land_again(&mut self) { self.sky_lay(); self.stars_lay(); }
+    /// A star comes down there, under whatever sky there is.
+    pub fn lab_star(&mut self, x: f32, y: f32) { self.star_comes(x, y); }
+    /// What a whole figure weighs, in grains of stone.
+    pub fn lab_weighs(f: gem_matter::Figure) -> f32 { crate::shards::weight(f, &crate::ether::Body::of(f, true, 0)) }
+    /// How much of what they bear lies on the chains there are.
+    pub fn chains_asked(&self) -> Vec<f32> { self.lost.iter().filter_map(|l| Some(l.shard.as_ref()?.tie?.asked)).collect() }
+    /// The chain of that number comes off its bolt and what it held.
+    pub fn lab_unchain(&mut self, n: usize) {
+        let Some(k) = self.lost.iter().enumerate().filter(|(_, l)| l.shard.as_ref().is_some_and(|s| s.tie.is_some())).map(|(k, _)| k).nth(n) else { return };
+        let on = self.lost.swap_remove(k).shard.and_then(|s| s.tie).expect("it had one").on;
+        self.unmoored(on);
+    }
     /// Stands a pillar somewhere.
     pub fn lab_pillar(&mut self, x: f32, y: f32) -> usize { self.lab_rest(ThingKind::Pillar, x, y) }
     /// A door of planks that stands by itself, seen from the west or the east.
@@ -262,8 +308,38 @@ impl World {
         w.sim.checkpoint.clear();
         w
     }
+    /// A real floor with nobody on it, before a wall that breaks into rock (`way`: in a passage dug by hand), looking at the most
+    /// of it there is to see.
+    pub fn lab_breach(seed: u32, way: bool) -> World {
+        for (s, depth) in (seed..seed + 80).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |k| (s, k))) {
+            let f = Floor::generate(s, depth, Options::default());
+            let rock = |i: usize| f.soil.get(i) == Some(&crate::land::Soil::Rock);
+            let cave = |r: i16| r >= 0 && f.site(r as usize).shape == crate::place::Shape::Cave;
+            let free = |i: usize| f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0;
+            let look = |i: usize, k: i32| -> (f32, (f32, f32, f32)) {
+                let (x, y, a) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5, k as f32 * std::f32::consts::PI / 12.);
+                // Rock it goes through, seen from built floor: too near is as bad as too far.
+                let (mut d, mut seen, mut from) = (0f32, 0., 0.);
+                while d < 14. { let j = f.idx(x + a.cos() * d, y + a.sin() * d); if f.flags[j] & SOLID != 0 || f.door_at[j] >= 0 { break; } if rock(j) && f.room_at[j] == f.room_at[i] { seen += 1.; } else { from = d; } d += 0.25; }
+                (if way { seen } else if (3f32..7.).contains(&from) { seen } else { 0. }, (x, y, a))
+            };
+            let best = (0..f.tiles.len()).filter(|&i| free(i) && !cave(f.room_at[i]) && if way { rock(i) && f.room_at[i] < 0 } else { !rock(i) && f.room_at[i] >= 0 })
+                .flat_map(|i| (0..24).map(move |k| (i, k))).map(|(i, k)| look(i, k)).max_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((seen, at)) = best else { continue };
+            if seen < if way { 20. } else { 10. } { continue; }
+            let mut w = World::new(s, crate::data::Delver::ALL[0]);
+            if depth > 1 { w.enter(depth); }
+            w.mobs.clear();
+            (w.player.x, w.player.y, w.player.face) = at;
+            (w.player.px, w.player.py) = (at.0, at.1);
+            w.sim.checkpoint.clear();
+            return w;
+        }
+        panic!("some floor has one")
+    }
     /// A real floor with nobody on it, just inside the first room of this shape or purpose, whichever of its ways in shows the most of it.
     pub fn lab_hall(seed: u32, what: &str) -> World {
+        if matches!(what, "Breach" | "Dug") { return World::lab_breach(seed, what == "Dug"); }
         let (mut w, r) = (seed..seed + 80).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |k| (s, k))).find_map(|(s, depth)| {
             let f = Floor::generate(s, depth, Options::default());
             let r = f.rooms.iter().find(|r| r.kind == RoomKind::Normal && { let at = f.site(r.id); format!("{:?}", at.purpose) == what || format!("{:?}", at.shape) == what })?.id;

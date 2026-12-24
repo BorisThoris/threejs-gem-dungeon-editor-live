@@ -550,7 +550,7 @@ impl World {
             self.floor.walls.stir(bx, by);
             self.floor.walls.went.extend(ash.iter().map(|k| (bx, by, *k)));
             self.rain(bx as f32 + 0.5, by as f32 + 0.5, 0.5, h.max(0.1), 8);
-            self.wall_opens(n);
+            self.wall_opens(n, false);
             self.wall_bared(n);
         } }
     }
@@ -566,7 +566,7 @@ impl World {
         let at = |j: usize| (x as f32 + 0.25 + 0.5 * (j & 1) as f32, y as f32 + 0.25 + 0.5 * (j >> 1 & 1) as f32);
         let (a, b) = (at(k), at(with.unwrap_or(k)));
         let mut mid = ((a.0 + b.0) / 2., (a.1 + b.1) / 2.);
-        self.wall_opens(n);
+        self.wall_opens(n, false);
         let i = (y * self.floor.w + x) as usize;
         if !self.floor.tiles[i].open() {
             // There is no room for it in there: it comes out on the side it was knocked to, or the nearest there is.
@@ -600,8 +600,8 @@ impl World {
         if w.held >> (w.last() * 4) & 15 == 0 && !std::mem::replace(&mut self.floor.walls.of[n].bare, true) { self.frame_unwalled(i); }
     }
 
-    /// Whether one can see through a tile of wall now, or walk.
-    fn wall_opens(&mut self, n: usize) {
+    /// Whether one can see through a tile of wall now, or walk. `was`: a line says so, and what hung there or came down is in that already.
+    fn wall_opens(&mut self, n: usize, was: bool) {
         let (x, y) = { let w = &self.floor.walls.of[n]; (w.x, w.y) };
         let i = (y * self.floor.w + x) as usize;
         if self.floor.tiles[i].open() { return self.wall_roofs(n); }
@@ -612,13 +612,14 @@ impl World {
             return;
         }
         let room = SIDES.into_iter().map(|s| self.floor.room_at[((y + s.1) * self.floor.w + x + s.0) as usize]).find(|r| *r >= 0).unwrap_or(-1);
-        self.wall_let_go(x, y);
+        if !was { self.wall_let_go(x, y); }
         self.wall_under(x, y);
         walled_about(&mut self.floor, x, y);
         self.floor.open_up(x, y, room, ground);
         self.wall_roofs(n);
         self.sim.gaps.push(Weak { x, y, room, ground, left: 0. });
         self.sim.dirty = true;
+        if was { return; }
         let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
         self.emit(Ev::WallFall, cx, cy, 0.);
         self.noise(cx, cy, crate::tuning::building::FALL_HEARD, true);
@@ -644,7 +645,7 @@ impl World {
         let n = self.wall_laid(x, y);
         let w = &mut self.floor.walls.of[n];
         for k in 0..ALL { if in_the_way(w.span(k / 4), ground) { w.held &= !(1 << k); } }
-        self.wall_opens(n);
+        self.wall_opens(n, true);
         self.floor.tiles[i].open()
     }
     /// What hung on a wall that is going comes off it.
@@ -658,17 +659,29 @@ impl World {
     }
 
     /// For `scene`: which blocks of which tiles are there.
-    pub(crate) fn walls_text(&self) -> String { self.floor.walls.of.iter().map(|w| format!(" blocks={},{},{:x}", w.x, w.y, w.held)).collect() }
+    pub(crate) fn walls_text(&self) -> String {
+        // By where they are, and not by which was bitten into first: a line read back lays those that are open before the others.
+        // From where to where one reaches goes with it, for that was reckoned from what stood about it then.
+        let mut all: Vec<_> = self.floor.walls.of.iter().collect();
+        all.sort_by_key(|w| (w.y, w.x));
+        all.iter().map(|w| format!(" blocks={},{},{:x},{},{}", w.x, w.y, w.held, w.lo, w.hi)).collect()
+    }
     pub(crate) fn walls_from(&mut self, v: &str) -> Option<()> {
         let v: Vec<&str> = v.split(',').collect();
-        let [x, y, held] = v[..] else { return None };
+        let (x, y, held, ends) = match v[..] { [x, y, held] => (x, y, held, None), [x, y, held, lo, hi] => (x, y, held, Some((lo.parse::<f32>().ok()?, hi.parse::<f32>().ok()?))), _ => return None };
         let (x, y, held): (i32, i32, u64) = (x.parse().ok()?, y.parse().ok()?, u64::from_str_radix(held, 16).ok()?);
         if x < 1 || y < 1 || x >= self.floor.w - 1 || y >= self.floor.h - 1 { return None; }
         let n = self.wall_laid(x, y);
-        self.floor.walls.of[n].held &= held;
+        let w = &mut self.floor.walls.of[n];
+        if let Some((lo, hi)) = ends {
+            if !(LOWEST..=hi).contains(&lo) || hi > LOWEST + COURSES as f32 * BLOCK { return None; }
+            (w.lo, w.hi, w.held) = (lo, hi, 0);
+            for c in w.courses() { w.held |= 15 << (c * 4); }
+        }
+        w.held &= held;
         self.floor.walls.loose = true;
         self.floor.walls.stir(x, y);
-        self.wall_opens(n);
+        self.wall_opens(n, true);
         Some(())
     }
     /// The blocks of a tile between two heights in the world, out of it.

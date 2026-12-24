@@ -198,7 +198,7 @@ impl Body {
     /// A place goes black, that much of the way, and stays so.
     /// It goes out where it is, and is black from then on if it burnt.
     pub(crate) fn chars(&mut self, i: usize, black: bool) { let s = &mut self.skin[i]; if s.heat > ALIGHT { self.hot = self.hot.saturating_sub(1); } s.heat = 0; if black { self.singe(i, 1.); } self.touch(i); }
-    fn singe(&mut self, i: usize, by: f32) { let was = self.stain(i); self.stain_with(i, gem_matter::looks::Stain { char: was.char + ((255 - was.char) as f32 * by).ceil() as u8, ..was }); }
+    pub(crate) fn singe(&mut self, i: usize, by: f32) { let was = self.stain(i); self.stain_with(i, gem_matter::looks::Stain { char: was.char + ((255 - was.char) as f32 * by).ceil() as u8, ..was }); }
     /// What no longer hangs on the heart, in `out`.
     pub(crate) fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
         // One bit for each place that is held and not yet reached: all of a big one fits where the processor is quickest.
@@ -579,7 +579,7 @@ impl World {
         // One that runs closes behind an edge, but where it has set.
         let melt = anatomy(f).sets;
         let mut binds = [1.; 5];
-        if gem_matter::solid(f) { use gem_matter::breaks::Breaks::*; (binds[Splinters as usize], binds[Rings as usize]) = crate::tuning::shards::BINDS; }
+        if gem_matter::closes(f) { use gem_matter::breaks::Breaks::*; (binds[Splinters as usize], binds[Rings as usize]) = crate::tuning::shards::BINDS; }
         if share < 1. && (blow.built || big || b.worn > 0 || solid || melt || b.damped()) {
             s.order[..n].sort_unstable();
             let (mut left, mut k) = (budget, 0);
@@ -644,9 +644,11 @@ impl World {
         let way = [0, 1].map(|k| { let k = if k == 0 { 0.5 } else if matches!(cut, Cut::Ball { .. }) { 0.6 } else { 1. }; (push.0 * rng.between(1.4, 2.6) * k + rng.between(-0.6, 0.6), push.1 * rng.between(1.4, 2.6) * k + rng.between(-0.6, 0.6), rng.between(1.2, 3.) * k, V(rng.between(-5., 5.), rng.between(-5., 5.), rng.between(-3., 3.))) });
         // Some of it is spray: more from a ball than from an edge. The rest stays together, unless there is no more creature.
         let (blast, spray) = if matches!(cut, Cut::Ball { .. }) { (5., 0.12) } else { (0.8, 0.05) };
-        let whole = [!done, true].map(|w| w && self.sim.pieces.len() < 64);
+        // Two at a time, and never more in the air than a save takes (`whole.rs`): past that it is all spray.
+        let room = self.sim.pieces.len() + 2 <= PIECES;
+        let whole = [!done, true].map(|w| w && room);
         let first = self.sim.pieces.len() as u32;
-        for (mid, w) in mid.iter().zip(&way) { self.sim.pieces.push(Piece { at: *mid, v: V(w.0, w.1, w.2), spin: w.3, t: 0., broken: false, done: false }); }
+        if room { for (mid, w) in mid.iter().zip(&way) { self.sim.pieces.push(Piece { at: *mid, v: V(w.0, w.1, w.2), spin: w.3, t: 0., broken: false, done: false }); } }
         let within = self.within(blow.at.0, blow.at.1);
         for (i, a) in &off {
             // Furniture is worth nothing to anybody: some of it lies there, and the rest is only seen to fly.
@@ -758,10 +760,10 @@ impl World {
     // Asked by every grain that moves; the web build, made small, would call it.
     #[inline(always)]
     pub fn heap(&self, x: f32, y: f32) -> f32 { self.sim.heaps.get(self.heap_at(x, y)).map_or(0., |n| ((*n).min(255) / LAYER) as f32 * GRAIN) }
-    pub(crate) fn settle(&mut self, k: usize) { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_add(1); } }
+    pub(crate) fn settle(&mut self, k: usize) { if self.grains[k].stuff.rises() { return; } let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_add(1); } }
     /// Takes a grain off its heap, if it was on one.
     pub(crate) fn grain_out(&mut self, k: usize) { self.lift(k); self.grains.swap_remove(k); }
-    pub(crate) fn lift(&mut self, k: usize) { if self.grains[k].mind == Mind::Lie { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_sub(1); } } }
+    pub(crate) fn lift(&mut self, k: usize) { if self.grains[k].mind == Mind::Lie && !self.grains[k].stuff.rises() { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_sub(1); } } }
 
     pub(crate) fn add_ether(&mut self, n: f32) {
         self.player.ether += n;
@@ -842,13 +844,19 @@ impl World {
         self.odd_step();
         self.stores_step();
         self.bleed();
+        self.stream_step();
+        self.torrent_step();
         self.sky_step();
         self.snow_step();
         self.leaves_step();
         self.litter_step();
+        self.stars_step();
+        self.gathered_step();
         self.wet_step();
         self.flow_step();
         self.growth_step();
+        self.hems_step();
+        self.roots_step();
         self.green_step();
         self.flies_step();
         self.why_mark("pools");
@@ -967,7 +975,8 @@ impl World {
                         p.broken = true;
                     }
                     g.host = 0;
-                    g.vh -= 14. * DT;
+                    let rises = g.stuff.rises();
+                    g.vh -= if rises { -14. } else { 14. } * DT;
                     let (x, y) = (g.x + g.vx * DT, g.y + g.vy * DT);
                     // What comes down on furniture slips off it.
                     let here = self.shut(g.x, g.y, g.h);
@@ -993,7 +1002,8 @@ impl World {
                         // The rest of its way it runs down them.
                         if on.is_some() { g.vh = -1.; }
                     }
-                    if g.h <= floor {
+                    if rises { gone = self.grain_rises(&mut g, floor, whim(k)); }
+                    else if g.h <= floor {
                         g.h = floor;
                         if g.heat > 0.3 { self.settles_hot(&mut g); }
                         // What runs does not lie there as a grain: it joins what is on the floor, or starts a pool.
@@ -1095,7 +1105,8 @@ impl World {
         if tile(to.1, y) && !open(to.0, to.1) { to.1 = y; }
         // Up and down as it goes, each in its own time: there and back in a third of a second.
         let hop = (time * 2.9 + k as f32 * 0.32).fract() - 0.5;
-        let h = self.heap(to.0, to.1) + GRAIN * 0.5 + 0.03 * (1. - 4. * hop * hop);
+        let hops = GRAIN * 0.5 + 0.03 * (1. - 4. * hop * hop);
+        let h = if self.grains[k].stuff.rises() { self.head_room(to.0, to.1) - hops } else { self.heap(to.0, to.1) + hops };
         let g = &mut self.grains[k];
         (g.x, g.y, g.h) = (to.0, to.1, h);
     }
@@ -1185,9 +1196,9 @@ impl World {
     /// Sets a tile alight, if there is anything there to burn or `fuel` of its own.
     pub(crate) fn ignite(&mut self, x: f32, y: f32, fuel: f32) -> bool {
         let (tx, ty) = (x.floor() as i32, y.floor() as i32);
-        if tx < 0 || ty < 0 || tx >= self.floor.w || ty >= self.floor.h || !self.floor.tile(x, y).open() || self.floor.tile(x, y) == Tile::Water || self.fires.iter().any(|f| (f.x, f.y) == (tx, ty)) || self.fires.len() >= FIRES_MAX { return false; }
+        if tx < 0 || ty < 0 || tx >= self.floor.w || ty >= self.floor.h || !self.floor.tile(x, y).open() || self.watery(x, y) && self.adrift_fuel(x, y) <= 0. || self.fires.iter().any(|f| (f.x, f.y) == (tx, ty)) || self.fires.len() >= FIRES_MAX { return false; }
         let wood = self.floor.things.iter().any(|t| !t.gone && takes_fire(t) && t.x.floor() as i32 == tx && t.y.floor() as i32 == ty) || self.elder_on(tx, ty);
-        let fuel = fuel.max(if wood { WOOD_BURNS } else { 0. }).max(self.fuel_on(tx, ty)).max(self.growth_fuel(tx, ty)).max(self.green_fuel(tx, ty)).max(self.door_fuel(x, y));
+        let fuel = fuel.max(if wood { WOOD_BURNS } else { 0. }).max(self.fuel_on(tx, ty)).max(self.adrift_fuel(x, y)).max(self.growth_fuel(tx, ty)).max(self.green_fuel(tx, ty)).max(self.door_fuel(x, y));
         if fuel <= 0. { return false; }
         self.fires.push(Fire { x: tx, y: ty, heat: 0.15, fuel });
         self.came_to_fire(Meet::Light, tx, ty);
@@ -1304,7 +1315,7 @@ impl World {
                 let n = match cold(n) { Some(0.) => p.near[n as usize][self.sim.beat as usize / 6 % 6], _ => n };
                 let Some(t) = cold(n) else { continue };
                 // Packed under iron it gets little air.
-                let t = if p.slots[n as usize].worn { t * crate::tuning::blows::AIRLESS } else { t };
+                let t = if p.slots[n as usize].worn && b.plated > 0 { t * crate::tuning::blows::AIRLESS } else { t };
                 let t = if b.damped() { t * b.damp(n as usize).burns(b.skin[n as usize].stuff) } else { t };
                 if self.rng().chance(t * CATCHES) { b.light(n as usize); }
             }
@@ -1479,7 +1490,7 @@ impl World {
         for (k, g) in self.grains.iter().enumerate() {
             if ![g.x, g.y, g.h, g.vx, g.vy, g.vh, g.heat, g.t, g.worth].iter().all(|v| v.is_finite()) { return Err(format!("grain {k}: {g:?}")); }
             if matches!(g.mind, Mind::Fly | Mind::Lie | Mind::Creep) && !self.floor.tile(g.x, g.y).open() { return Err(format!("grain {k} is in a wall: {g:?}")); }
-            if g.mind == Mind::Lie { if let Some(n) = heaps.get_mut(self.heap_at(g.x, g.y)) { *n += 1; } }
+            if g.mind == Mind::Lie && !g.stuff.rises() { if let Some(n) = heaps.get_mut(self.heap_at(g.x, g.y)) { *n += 1; } }
         }
         if let Some(i) = (0..heaps.len()).find(|i| heaps[*i] != self.sim.heaps[*i] as u32) { return Err(format!("heap {i}: {} lie there, {} counted", heaps[i], self.sim.heaps[i])); }
         if !self.player.ether.is_finite() || !(0. ..=ETHER_MAX).contains(&self.player.ether) { return Err(format!("a purse of {}", self.player.ether)); }

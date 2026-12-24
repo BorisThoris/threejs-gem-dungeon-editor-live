@@ -80,7 +80,7 @@ impl World {
         self.litter.add(c, CLUMP, hue);
         true
     }
-    fn lies_open(&self, x: f32, y: f32) -> bool { self.floor.under_sky(x, y) && self.floor.tile(x, y) != Tile::Water && self.pools.at(x, y).is_none_or(|p| p.0.row().warmth.melts.is_some()) }
+    fn lies_open(&self, x: f32, y: f32) -> bool { self.floor.under_sky(x, y) && !self.watery(x, y) && self.pools.at(x, y).is_none_or(|p| p.0.row().warmth.melts.is_some()) }
     pub(crate) fn litter_lands(&mut self, g: &Grain) -> bool { !self.litter.cells.is_empty() && g.heat <= 0. && self.litter_takes(g.x, g.y, hue_like(g.rgb)) }
     /// How thick they lie at a point, 0 to 1. Snow lies over them.
     pub fn litter_at(&self, x: f32, y: f32) -> f32 { self.litter.at(x, y).deep as f32 / 255. }

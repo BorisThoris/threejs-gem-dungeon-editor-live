@@ -4,6 +4,7 @@
 //! A slot belongs to one part and keeps its place in it, so a grain is at `parts[slot.part].put(slot.at)`.
 //! Nothing here depends on anything, needs a thread, or gives two answers to one question.
 
+pub mod aloft;
 pub mod anatomy;
 pub mod arms;
 pub mod bank;
@@ -46,6 +47,7 @@ pub mod tree;
 pub mod elder;
 pub mod garden;
 mod holds;
+pub mod roots;
 pub mod lay;
 mod cases;
 mod wonders;
@@ -91,7 +93,18 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     /// It lives on what it touches, and starves without.
     Void,
     /// What lives in the bark of very old trees and on what lies under them. It shines, and more when it is stirred.
-    Glimmer }
+    Glimmer,
+    /// Stone that falls upwards.
+    Lightstone,
+    /// The skin of a root, and what runs under it.
+    Bark,
+    Sap,
+    /// What pours and heaps, from here on: see `rests` in `bank`. Stone worn to dust.
+    Sand,
+    /// Stone broken small.
+    Gravel,
+    /// What everything that grew has left behind.
+    Earth }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]
@@ -121,8 +134,8 @@ pub struct Slot {
     pub thin: bool,
 }
 impl Slot {
-    /// Worn, and it stops things: iron is armour, and the padding under it is not. Only its own stuff ever takes a worn place.
-    pub fn plate(&self) -> bool { self.worn && bank::soaks(self.stuff) == 0. }
+    /// Worn, and it stops things: iron is armour, and the padding under it is not, nor what that is soaked in. Only its own stuff ever takes a worn place.
+    pub fn plate(&self) -> bool { self.worn && bank::soaks(self.stuff) == 0. && self.stuff.row().flow.is_none() }
 }
 pub struct Plan {
     pub slots: Vec<Slot>, pub parts: usize,
@@ -243,9 +256,15 @@ figures! {
     Oak1 Oak2 Pine1 Birch1
     /// What people planted: see `garden`.
     Cabbage Herbs Sunflower Beans Trellis Well Wicket SunflowerLow
+    /// What falls upwards, what holds it down, and how it lies in a wall: see `aloft`.
+    Boulder Mooring OreLight Fallen
+    /// Runs of root by how thick they are, and what hangs down: see `roots`.
+    RootGreat Root Rootlet Vine
     /// From here on they are sheets, and the first is the lab's: see `sheet`.
     Draft
     Wick
+    /// Of coal; empty with `Dead`.
+    Scuttle
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -273,6 +292,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Shield | ArmShield => R::ID,
         Golem | Clockwork | Slime | Gob => R::ID,
         Smith | Lamplighter | Watcher => R::ID,
+        RootGreat | Root | Rootlet | Vine => R::ID,
         Olm | Chiton => R::ID,
         Cinder | Prism | Briar | Mimic => R::ID,
         // Built facing y.
@@ -312,12 +332,13 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         Shield => shields::build(m, act, t),
         ArmShield => { m.within(hands::place(f), R::ID, |m| hands::shield(m, act, t)); }
-        Forge | Anvil | Tub | OilTub | Cask | Cauldron | Sac | Bench => works::build(m, f, act, t),
+        Forge | Anvil | Tub | OilTub | Cask | Cauldron | Sac | Scuttle | Bench => works::build(m, f, act, t),
         JarVenom | JarBalm | JarVoid => works::jar(m, f),
         Lodestone => works::lodestone(m),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Block => holds::stones(m),
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
+        RootGreat | Root | Rootlet | Vine => roots::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost => holds::build(m, f, act, t),
         CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
@@ -327,6 +348,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Oak | Pine | Birch | Oak1 | Oak2 | Pine1 | Birch1 | Bush => {}
         ElderBroad => elder::build(m, f),
         Cabbage | Herbs | Sunflower | SunflowerLow | Beans | Trellis | Well | Wicket => garden::build(m, f),
+        Boulder | Mooring | OreLight | Fallen => aloft::build(m, f),
         _ => props::build(m, f, act, t),
     }
 }
@@ -397,6 +419,8 @@ const BREATH: Duration = Duration::from_micros(100);
 pub fn pose(f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { if let Some(s) = sheet::of(f) { return s.pose(act, t, out); } grain::pose(made(f), f, act, t, out); }
 /// Whether it is the same all through, and no shell.
 pub fn solid(f: Figure) -> bool { grain::solid(f) }
+/// Whether that is so much that it closes on a blade: a root is solid, and too thin for it.
+pub fn closes(f: Figure) -> bool { solid(f) && !roots::is_run(f) }
 /// How long `act` takes from t = 0 to 1, in seconds, and whether it goes round.
 pub fn span(f: Figure, act: Act) -> (f32, bool) {
     use Act::*;

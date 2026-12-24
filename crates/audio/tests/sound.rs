@@ -131,7 +131,8 @@ fn every_piece_plays_and_none_drowns_the_rest() {
 #[test]
 fn walls_and_distance_tell() {
     let (mut open, mut shut) = (0, 0);
-    for seed in 5..9 {
+    // Some first rooms stand so open that hardly anything near is behind a wall.
+    for seed in 5..21 {
         let w = World::new(seed, Delver::Vagrant);
         let (f, p) = (&w.floor, &w.player);
         let mut ears = Ears::default();
