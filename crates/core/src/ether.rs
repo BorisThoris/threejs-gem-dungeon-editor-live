@@ -758,6 +758,9 @@ impl World {
         self.stores_step();
         self.bleed();
         self.sky_step();
+        self.snow_step();
+        self.leaves_step();
+        self.litter_step();
         self.wet_step();
         self.flow_step();
         self.growth_step();
@@ -779,6 +782,9 @@ impl World {
         self.craft_step();
         self.powers_step();
         self.wounds_step();
+        self.limbs_step();
+        self.slab_step();
+        self.stews_step();
         // A dry lamp drinks.
         let p = &mut self.player;
         if p.lamp_up && p.oil < 1. && p.ether > 0. { p.oil = 1.; p.ether = (p.ether - LAMP_DRINKS * DT).max(0.); }
@@ -905,6 +911,8 @@ impl World {
                         g.h = floor;
                         if g.heat > 0.3 { self.settles_hot(&mut g); }
                         // What runs does not lie there as a grain: it joins what is on the floor, or starts a pool.
+                        if g.stuff == Stuff::Ice && g.worth <= 0. && self.snow_takes(g.x, g.y) { self.grains.swap_remove(k); continue; }
+                        if g.stuff == Stuff::Leaf && g.worth <= 0. && self.litter_lands(&g) { self.grains.swap_remove(k); continue; }
                         if g.stuff.row().flow.is_some() && g.worth <= 0. { if !self.runs_off(&g) { self.pour(g.stuff, g.x, g.y, crate::tuning::wet::DROP); } self.grains.swap_remove(k); continue; }
                         if self.wades(g.x, g.y) { g.heat = 0.; if g.worth <= 0. { gone = true; } }
                         if g.vh < -1.8 { g.vh *= -0.22 - 0.2 * whim(k); g.vx *= 0.55; g.vy *= 0.55; }
@@ -1373,6 +1381,7 @@ impl World {
         self.player.gear.audit()?;
         self.audit_shields()?;
         self.player.wounds.audit()?;
+        self.player.limbs.audit()?;
         if let Some(c) = self.pools.cells.iter().find(|c| { let p = self.pools.spot(c.at); self.floor.tile(p.0, p.1) == Tile::Water && c.stuff.row().warmth.melts.is_none() }) { return Err(format!("{c:?} lies in standing water")); }
         let mut heaps = vec![0u32; self.sim.heaps.len()];
         for (k, g) in self.grains.iter().enumerate() {

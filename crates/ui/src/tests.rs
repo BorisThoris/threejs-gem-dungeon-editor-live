@@ -53,7 +53,7 @@ fn finger(h: f32) -> f32 { if h < 300. { 30. } else { 40. } }
 #[test]
 fn every_button_is_tall_enough_for_a_finger() {
     let (atlas, _) = stage::atlas();
-    for (w, h) in SIZES.into_iter().chain([(844., 393.), (540., 1170.)]) { for name in ["title", "choose", "seed", "options", "records", "pause", "abandon", "satchel", "naming", "crossroads", "won", "lost", "forge", "forge_coals"] {
+    for (w, h) in SIZES.into_iter().chain([(844., 393.), (540., 1170.)]) { for name in ["title", "choose", "seed", "options", "records", "pause", "abandon", "satchel", "naming", "crossroads", "won", "lost", "forge", "forge_coals", "forge_arm"] {
         let mut sc = scene(name);
         let mut ui = Ui::new(&atlas);
         ui.finger = finger(h);
@@ -659,6 +659,12 @@ fn the_table_at_the_anvil_asks_for_what_was_chosen() {
     // Leaving goes straight back to the game.
     assert_eq!(drive("forge", vec![Press { back: true, ..Press::default() }]).1, vec![Action::Pause(false)]);
     assert!(matches!(drive("forge_coals", vec![ok()]).1[..], [Action::Work(Work::Mend { .. })]));
+
+    // The arm stands under the edges, and the hand under that.
+    let arm = |k: usize| drive("forge_arm", { let mut v = vec![down(); k]; v.push(ok()); v }).1;
+    let edges = Stuff::ALL.into_iter().filter(|s| s.hone().is_some()).count();
+    assert_eq!(arm(edges), vec![Action::Work(Work::Mould(Stuff::Iron)), Action::Pause(false)]);
+    assert_eq!(arm(edges + 1), vec![Action::Work(Work::Heat), Action::Pause(false)]);
 
     let (atlas, _) = stage::atlas();
     for (w, h) in SIZES {

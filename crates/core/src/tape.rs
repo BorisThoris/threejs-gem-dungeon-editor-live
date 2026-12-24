@@ -43,7 +43,7 @@ impl Start {
 #[derive(Clone, PartialEq, Debug)]
 pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>), FaceCrown, ClimbOut, ContinueCycle, /// How much of a wound the player is to feel.
     Wounds(Bites), /// What is done at a forge, an anvil or lit coals: `craft::Work`.
-    Mend, Bind(Stuff), Snuff }
+    Mend, Bind(Stuff), Snuff, Mould(Stuff), Heat }
 impl Between {
     pub fn on(&self, w: &mut World) {
         match self {
@@ -58,6 +58,8 @@ impl Between {
             Between::Mend => { let mend = w.bench().and_then(|b| b.jobs.into_iter().map(|j| j.work).find(|k| matches!(k, Work::Mend { .. }))); if let Some(k) = mend { let _ = w.work_bench(k); } }
             Between::Bind(s) => { let _ = w.work_bench(Work::Bind(*s)); }
             Between::Snuff => { let _ = w.work_bench(Work::Snuff); }
+            Between::Mould(s) => { let _ = w.work_bench(Work::Mould(*s)); }
+            Between::Heat => { let _ = w.work_bench(Work::Heat); }
         }
     }
     fn write(&self, o: &mut String) {
@@ -73,6 +75,8 @@ impl Between {
             Between::Mend => write!(o, "do mend"),
             Between::Bind(s) => write!(o, "do bind {s:?}"),
             Between::Snuff => write!(o, "do snuff"),
+            Between::Mould(s) => write!(o, "do mould {s:?}"),
+            Between::Heat => write!(o, "do heat"),
         };
     }
     fn read(s: &str) -> Option<Between> {
@@ -90,6 +94,8 @@ impl Between {
             "mend" => Between::Mend,
             "bind" => Between::Bind(crate::craft::named(of)?),
             "snuff" => Between::Snuff,
+            "mould" => Between::Mould(crate::craft::named(of)?),
+            "heat" => Between::Heat,
             _ => return None,
         })
     }
@@ -399,8 +405,9 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, hems, life, sky, green, haven, home, shown: _, player: p, mobs: _,
-        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke: _, codex: _, ways, sim: s } = w;
+    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, life, sky, snow: _, leaves: _, litter: _, green, haven, home, shown: _, player: p, mobs: _,
+        hems,
+        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke: _, codex: _, ways, sim: s, slab } = w;
     vec![
         part("run", &|h| {
             h.i(&[w.seed as i32, w.cycle as i32, w.depth as i32, w.delver as i32, w.phase as i32, w.toll, w.stats.taken, w.stats.spent, w.stats.lives_lost, w.stats.kills, w.stats.rooms]);
@@ -434,6 +441,8 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             if p.owed > 0 { h.i(&[p.owed]); }
             if p.ill > 0. || p.mends > 0. { h.f(&[p.ill, p.mends]); }
             if !p.wounds.whole() { h.f(&p.wounds.told_by()); }
+            for (s, n) in slab.heaps.iter().flatten() { h.i(&[*s as i32, *n as i32]); }
+            for (at, l) in p.limbs.all() { h.i(&[at as i32, l.stuff as i32, l.left as i32]); h.f(&[l.heat, l.frail]); }
         }),
         part("creatures", &|h| for m in &w.mobs {
             h.i(&[m.id as i32, m.kind as i32, m.mode as i32, m.hp, m.max_hp, m.room, m.wounds]);
@@ -508,6 +517,8 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for m in &w.mobs { h.n(m.id as u64); h.t(&m.soul); }
         }),
         part("weather", &|h| if sky.on { h.n(sky.seed as u64); h.n(sky.clock.to_bits()); h.n(sky.ahead.to_bits()); h.n(sky.out.to_bits()); h.f(&[sky.soaked, sky.lying]); h.t(&sky.fixed); }),
+        part("snow", &|h| if sky.on { h.n(w.snow.all); h.f(&[w.snow.peak]); }),
+        part("litter", &|h| if sky.on { h.n(w.litter.all); }),
         part("green", &|h| for t in &green.tufts { h.n(t.sort as u64); h.f(&[t.high, t.full, t.worn, t.burnt]); }),
         part("trials", &|h| {
             if let Some(a) = &w.arena { h.f(&[a.x, a.y, a.from, a.until, a.angle, a.inner, a.outer]); h.i(&[a.arms as i32, a.room]); }

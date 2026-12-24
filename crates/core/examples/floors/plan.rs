@@ -166,6 +166,7 @@ pub const THINGS: &[(ThingKind, Look)] = { use ThingKind::*; &[
     (Lamppost, small("xxxx...|x..x...|x.+++..|x.+++..|x......|x......|xxx....", FIRE[4])),
     (Cleat, small(".......|x..x..x|.xxxxx.|...x...|..xxx..|.......|.......", IRON[4])),
     (Boards, small("xxxxxxx|.......|xxxxxxx|.......|xxxxxxx|.......|xxxxxxx", WOOD[4])),
+    (Bench, big(".......|xx.x.xx|xx.x.xx|xxxxxxx|.x...x.|.x...x.|.......", STONE[5])),
     (Oak, small("..xxx..|.xxxxx.|xxxxxxx|xxxoxxx|.xxoxx.|...o...|..ooo..", MOSS[4])),
     (Pine, small("...x...|..xxx..|.xxxxx.|..xxx..|.xxxxx.|xxxxxxx|...o...", MOSS[3])),
     (Birch, small("...x...|..xxx..|..xxx..|..xxx..|...o...|...o...|...o...", MOSS[5])),

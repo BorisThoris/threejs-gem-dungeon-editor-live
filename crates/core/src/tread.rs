@@ -4,7 +4,7 @@
 
 use crate::map::*;
 use crate::state::*;
-use crate::tuning::{DT, senses::*};
+use crate::tuning::{DT, senses::*, snow::{KICKS, PRESSES, WADED}};
 use gem_matter::{Act, Can, Figure, Stuff, Zone, anatomy, plan, pose};
 use std::collections::VecDeque;
 use std::sync::OnceLock;
@@ -115,7 +115,12 @@ impl World {
         let (wet, time) = (self.soaks_sole(who, x, y), self.time);
         let w = self.tread.walker(who);
         w.left = !w.left;
+        let f = self.snow.at(x, y);
+        if f.deep > WADED && f.packed < PRESSES as u8 { self.snow_flung(x, y, KICKS.0, KICKS.1, KICKS.2); }
+        self.snow.trodden(x, y);
+        self.litter_trod(who, x, y, face);
         if wet { return; }
+        let w = self.tread.walker(who);
         let Some((stuff, much)) = w.sole else { return };
         w.sole = Some((stuff, much - 1. / SOLE_LASTS)).filter(|s| s.1 > 0.05);
         let side = if w.left { -0.09 } else { 0.09 } * long / 0.26;

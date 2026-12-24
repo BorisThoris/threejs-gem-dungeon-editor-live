@@ -11,7 +11,7 @@ use crate::map::*;
 use crate::nav;
 use crate::rng::Rng;
 use crate::state::*;
-use crate::tuning::{DT, ether::CRUMBS, shards::*};
+use crate::tuning::{DT, ether::CRUMBS, shards::*, snow::LANDS};
 use crate::wounds::Strike;
 use gem_matter::arms::Force;
 use gem_matter::breaks::Breaks;
@@ -808,6 +808,7 @@ impl World {
         if self.floor.tall { let place = self.floor.place(at.0, at.1, at.2 + self.floor.ground_at(x, y)); self.deck_struck(place, mass, speed); }
         if loud > 1.4 {
             self.events.push(Event { kind: Ev::PieceDown, x: at.0, y: at.1, h: at.2.max(0.05), n: of as usize as f32 + (speed * 0.1).min(0.99), cells: mass as u64, mob: None });
+            self.snow_flung(at.0, at.1, (0.2 + 0.1 * loud).min(1.2), LANDS.0, (speed * LANDS.1).min(4.));
             if loud > 4. { self.noise(x, y, crate::tuning::noise::HIT, false); }
         }
         let bears = match how { Breaks::Blocks => 2.6, Breaks::Splinters => 3.4, Breaks::Shatters => 1.6, Breaks::Rings | Breaks::Gives => return };

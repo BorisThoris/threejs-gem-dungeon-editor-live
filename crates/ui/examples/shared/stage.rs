@@ -240,6 +240,11 @@ pub fn scenes() -> Vec<Scene> {
         v.push(Scene { device: Device::Pad, ..s("forge_coals", Some(w), true, vec![]) });
         let w = at_work(ThingKind::Anvil, &[(Wood, 20)]);
         v.push(s("forge_bare", Some(w), true, vec![down()]));
+        // At a forge, with as much iron as an arm takes and an iron hand gone cold and half eaten: the longest the list gets.
+        let mut w = at_work(ThingKind::Forge, &[(Iron, 400), (Bone, 412), (Wood, 200)]);
+        w.player.ether = 60.;
+        w.lab_limb(gem_core::limbs::Place::Hands, Iron, 0.4);
+        v.push(s("forge_arm", Some(w), true, vec![up(), up()]));
     }
     v.push(s("satchel_edge", Some(crafted()), true, { let mut k = vec![down(), ok()]; k.extend(vec![right(); 4]); k }));
 

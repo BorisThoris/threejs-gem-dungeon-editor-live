@@ -192,6 +192,8 @@ the seam. A noise adds to the load for a moment, and fells only what was cut or 
 
 **Plates.** How a blow meets iron follows from its shape: an edge pays for every grain, a point looks for the way round, and weight goes through into what is underneath; padding takes some of that. A roof on somebody's head and a hammer are the same thing. The crosshair says which it was.
 
+**What the player is made of.** A stuff can take one of four places in the player: the left hand, the legs, the skin, the blood (`limbs.rs`). There is no list of what each does; the bank is asked. How heavy it is says how hard a shove lands and how far one is heard, whether it holds heat says whether it can be held in the coals, what eats it eats it there as well, and what runs in the veins is what runs out when one is opened, so poison finds nothing to go round with in oil. Flesh is always beneath: a limb wears down grain by grain, the grains lie on the floor, and whoever has lost an arm of iron has an arm. Iron that goes from the coals into water is brittle for a while, and a heavy blow takes it off whole. The arm is cast, filled up and heated at the forge's table. With a shield up it is the shield that lands. Two stuffs in one body meet by the same table as anywhere (`within.rs`), after six seconds of warning, and the slate names both. On a slab (`slab.rs`) three stuffs lie open: one is taken, looking down, ahead or up chooses its place, and the rest is dust; a handful thrown on it changes what lies there. It is all in the save and on the tape, and a save from before is flesh. No floor lays a slab yet.
+
 **Nothing counts what is hidden.** The handbook, the deeds, the records and the end of a run say how many one has found, never how many there are. What has not been met has no row in the handbook, for rows can be counted too; an empty part says what will come there. A deed about somebody (`Deed::about`) has a row once that somebody has been met, or once it is done.
 
 **What comes down is heard as what it is.** Each piece that lands sends `PieceDown` with its stuff, speed and weight; the ear adds what it falls
@@ -266,6 +268,13 @@ damp it is. Damp comes from hollows, water and shade, and makes grass higher and
 the blades also lightens them and the ground under them, so its front is seen to cross a hillside. After a cold, still
 night rime lies on what is under the open sky. `World::sky_warms` names ground that is warm from below: neither snow
 nor rime lies there.
+
+**The year.** Four seasons of six days each; a run begins towards the end of spring (`core/src/season.rs`). The year is a number that
+follows from the clock, and only warmth, the length of the days and how wet the weather is may read it: grass goes to straw because it was cold,
+and stays green on ground that is warm from below. Snow (`snow.rs`) lies by the cell, sixteen to a tile, each with its depth, the water in it and how
+packed it is: feet press it, warmth melts it from the thin places on, frost sets what is wet to a slick glaze, and a bomb or a fall throws
+it up. Leaves (`litter.rs`) lie in the same cells: the wind carries them while they are dry, they rot, they burn, and a foot in them is
+heard. Snow is kept in a save; leaves follow from the days there have been. Below ground there is none of it.
 
 **Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one
 must be added to `Lesson::all()`, which is what the layout test reads. Urgent ones go first and lapse after 4 seconds; the rest wait up to
