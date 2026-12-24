@@ -124,6 +124,7 @@ pub mod poison;
 pub mod wilful;
 pub mod lode;
 pub mod void;
+pub mod lying;
 
 pub use data::*;
 pub use state::*;
