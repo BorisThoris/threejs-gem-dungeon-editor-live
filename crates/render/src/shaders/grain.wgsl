@@ -103,6 +103,8 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         o.color.a = pack_marked(1.0, 0.0);
         return o;
     }
+    // A spark is a speck however near it is. What a flame is made of is as large as it is, or its body would come apart close by.
+    if (v.face.w == 240u) { return square(i, p, n, side * 1.22, v.rgb.rgb, v.rgb.a, 0u, 0u, 0.0, 1e4, 0u); }
     return square(i, p, n, side * 1.22, v.rgb.rgb, v.rgb.a, v.face.w >> 4u, v.face.w & 15u, f32(v.at.x & 1023u) + f32(v.at.z & 1023u) * 0.37, select(select(1e4, 8.0, (v.face.w >> 4u) > 0u), 2.0, v.rgb.a > 0.5), 0u);
 }
 

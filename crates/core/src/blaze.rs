@@ -51,12 +51,12 @@ impl Player {
 
 /// How hot iron is where the film on it has burnt off, in the steps of a grain: a dull red.
 const DULL: u8 = 124;
-/// The fire on what is in hand, on `b`: a film that burns is as bright as the root of its flame, and the iron it has left glows dull.
+/// The fire on what is in hand, on `b`: a film that burns is as bright as the middle of its flame, and the iron it has left glows dull.
 /// Where the fire has not come yet there is nothing to see of it.
 pub(crate) fn shows(b: &mut Body, g: &Gear, f: Figure, w: Weapon) {
     let (z, along) = (&g.blaze, g.along(f, w));
     let of = light::flame(film(g, z.on)).expect("it burns");
-    let root = of.rgb(light::DARK + (of.with(1.) - light::DARK) * 1.4).map(|c| c.powf(1. / 2.2) * 255.);
+    let root = of.body(of.root(1.), 0.78).map(|c| c.powf(1. / 2.2) * 255.);
     for (i, a) in along.iter().enumerate().filter(|a| *a.1 != NONE) {
         let s = &mut b.skin[i];
         if !s.held { continue; }

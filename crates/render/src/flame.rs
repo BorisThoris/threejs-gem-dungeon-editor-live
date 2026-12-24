@@ -7,7 +7,7 @@
 //! glass or on a burning floor, goes by the same.
 
 use crate::camera::V3;
-use crate::grains::{Dot, dot};
+use crate::grains::{Dot, OF_FLAME, dot};
 use gem_core::burning::Fuel;
 use gem_matter::light::{self, DARK};
 use gem_matter::{GRAIN, V};
@@ -95,12 +95,10 @@ impl Flames {
         let n = (to + V(0., 0., 0.3)).norm();
         for (i, g) in f.gas.iter().enumerate() {
             let k = ((g.warm - DARK) / (f.start - DARK)).clamp(0., 1.);
-            // Thick at the root and pale; what is thin has let its blue go first, then its green.
-            let c = f.of.rgb(g.warm);
-            let rgb = [c[0] * (0.34 + 0.75 * k), c[1].powf(1.95 - 0.8 * k) * (0.1 + 0.95 * k.powf(1.5)), c[2].powf(1.9 - 0.9 * k) * 0.75 * k.powi(4)].map(|c| srgb(c.clamp(0., 1.)));
+            let rgb = f.of.body(f.start, k).map(srgb);
             // What is hotter shines through what is cooler and stands before it.
             let at = g.at + V(f.at[0], f.at[1], f.at[2]) + to * (k * f.wide * 0.8);
-            out.push(dot(at, GRAIN * size * f.grown * (THIN + (DENSE - THIN) * k.powf(0.8)), (i % 2) as u32, rgb, 240, n, 0, 0));
+            out.push(dot(at, GRAIN * size * f.grown * (THIN + (DENSE - THIN) * k.powf(0.8)), (i % 2) as u32, rgb, 240, n, OF_FLAME, 0));
         }
     }
 }
@@ -111,7 +109,7 @@ impl Tongue {
     /// The next puff breaks out where there is most room between the others, if it does not keep to its place in a row.
     fn breaks_out(&mut self, k: usize, others: &[(f32, f32)], s: &Source, wide: f32) {
         self.n += 7;
-        self.tall = if others.is_empty() { 0.85 + 0.3 * some(self.n, SHARE) } else { 0.72 + 0.56 * some(self.n + k as u32 * 5, SHARE) };
+        self.tall = if others.is_empty() { 1. + 0.3 * (some(self.n, SHARE) - 0.5) * s.restless.min(1.) } else { 0.72 + 0.56 * some(self.n + k as u32 * 5, SHARE) };
         self.from.clear();
         let n = s.bed.len();
         if s.row > 0 && n > 0 {
@@ -135,8 +133,7 @@ impl Flame {
         let tall = TALL * (wide * wide * much * (0.15 + 0.85 * s.air)).powf(0.4);
         // As long as it takes to get up there.
         let life = (2. * tall / LIFTS).sqrt();
-        // What a flame is said to burn at is the middle of what it goes through: where it breaks out it is hotter.
-        self.start = DARK + (self.of.with(s.air) - DARK) * 1.55;
+        self.start = self.of.root(s.air);
         // Air comes in between the tongues, and with less of it there are fewer.
         let many = if s.row > 0 { s.row } else { (((wide / TONGUE).powf(1.4) * (0.4 + 0.6 * s.air)).round() as usize).clamp(1, 5) };
         self.wide = if s.row > 0 { wide } else { wide / (many as f32).sqrt() };
@@ -247,6 +244,8 @@ mod tests {
     /// Its grains touch from the root to half its height: no gap goes right through it.
     #[test]
     fn it_has_a_body() {
+        // And they are drawn as large as that however near one stands.
+        assert!(include_str!("shaders/grain.wgsl").contains(&format!("v.face.w == {}u) {{ return square(i, p, n, side * 1.22, v.rgb.rgb, v.rgb.a, 0u, 0u, 0.0, 1e4", OF_FLAME << 4)));
         for s in [torch(), Source { fuel: Fuel { of: Stuff::Wood, much: 1., wide: 0.24, on: None }, ..torch() }] {
             let mut f = Flames::default();
             let (mut closed, mut all) = (0, 0);
