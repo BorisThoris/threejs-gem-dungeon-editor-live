@@ -106,13 +106,13 @@ pub struct Pace {
     risen: Option<f32>, patience: f32, /// Seconds left of the short windows.
     early: f32, /// Something is being made now, and the seconds left in which that excuses a late frame.
     loading: bool, excused: f32, /// Whether the screen's beat may still be only what this card can do, and the pace before that was looked into.
-    doubt: bool, asked: Option<f32>, /// Seconds the card itself took for a picture of late, 0 where it cannot tell.
-    pub card: f32,
+    doubt: bool, asked: Option<f32>, /// What the card itself took for some of the last pictures, in seconds, where it can tell.
+    told: Vec<f32>,
 }
 
 impl Pace {
     /// Between step 0, the best, and `last`.
-    pub fn new(last: usize) -> Pace { Pace { step: 0, last, seen: Vec::with_capacity(256), secs: 0., rest: SETTLE, long: 0, beat: 1. / 30., short: 1., before: 0., late: 0, good: 0., from: None, wait: 0., longer: PATIENCE.0, risen: None, patience: PATIENCE.0, early: EARLY.1, loading: false, excused: EXCUSED, doubt: true, asked: None, card: 0. } }
+    pub fn new(last: usize) -> Pace { Pace { step: 0, last, seen: Vec::with_capacity(256), secs: 0., rest: SETTLE, long: 0, beat: 1. / 30., short: 1., before: 0., late: 0, good: 0., from: None, wait: 0., longer: PATIENCE.0, risen: None, patience: PATIENCE.0, early: EARLY.1, loading: false, excused: EXCUSED, doubt: true, asked: None, told: vec![] } }
 
     /// What comes now is not play as usual: a floor being made, one picture poured into another, another size.
     pub fn rest(&mut self) { self.seen.clear(); self.secs = 0.; self.rest = self.rest.max(SETTLE); }
@@ -140,6 +140,10 @@ impl Pace {
         self.patience = if patience >= PATIENCE.0 { patience.min(KEPT) } else { PATIENCE.0 };
     }
 
+    /// The card took so long for one picture. The middle one of the last few counts, for now and then it is another program's turn.
+    pub fn told(&mut self, card: f32) { if card > 0. { self.told.push(card); if self.told.len() > 5 { self.told.remove(0); } } }
+    fn card(&self) -> Option<f32> { let mut t = self.told.clone(); t.sort_by(f32::total_cmp); (t.len() > 2).then(|| t[t.len() / 2]) }
+
     /// One frame: how long after the one before it, and how much of that the program itself worked, 0 where nobody knows.
     pub fn frame(&mut self, gap: f32, work: f32) -> usize {
         if !(gap > 0. && gap < AWAY) { self.long = 0; return self.step; }
@@ -155,7 +159,7 @@ impl Pace {
         self.step
     }
 
-    fn go(&mut self, step: usize) { self.step = step; self.late = 0; self.before = 0.; self.good = 0.; self.rest = SETTLE; }
+    fn go(&mut self, step: usize) { self.step = step; self.told.clear(); self.late = 0; self.before = 0.; self.good = 0.; self.rest = SETTLE; }
 
     fn judge(&mut self) {
         let (n, secs) = (self.seen.len(), std::mem::take(&mut self.secs));
@@ -180,7 +184,7 @@ impl Pace {
         self.risen = self.risen.map(|t| t + secs).filter(|t| *t < PROOF);
         let slow = pace > self.beat * LATE;
         // Coarser pictures are no help to a slow processor, and finer ones no harm.
-        let idle = self.card > 0. && self.card < self.beat * IDLE;
+        let idle = self.card().is_some_and(|c| c < self.beat * IDLE);
         let busy = slow && (work > pace * BUSY || idle);
         self.before = if work > pace * BUSY || idle { 0. } else { pace };
         // A steady 30 a second is the screen's own beat, or a card that just misses every other of 60. One look at the next step tells.
@@ -337,7 +341,7 @@ mod tests {
     fn a_card_that_says_it_was_idle_is_not_blamed() {
         let run = |card: f32| {
             let mut p = fresh();
-            (0..60 * 120).filter(|i| { p.card = card; p.frame(if i % 3 == 0 { 0.034 } else { 0.0167 }, 0.004) > 0 }).count()
+            (0..60 * 120).filter(|i| { if i % 10 == 0 { p.told(if i % 70 == 0 { card * 9. } else { card }); } p.frame(if i % 3 == 0 { 0.034 } else { 0.0167 }, 0.004) > 0 }).count()
         };
         assert_eq!(run(0.004), 0);
         assert!(run(0.) > 100 && run(0.021) > 100, "who does not know, or was not idle, tries less");

@@ -121,18 +121,19 @@ pub struct Gpu {
 }
 
 /// Timestamps around the frame, read back now and then rather than every frame.
-pub struct Clock { pub set: QuerySet, resolve: Buffer, read: Buffer, state: std::sync::Arc<std::sync::atomic::AtomicU8>, wait: u32, pub ms: f32, period: f32 }
+pub struct Clock { pub set: QuerySet, resolve: Buffer, read: Buffer, state: std::sync::Arc<std::sync::atomic::AtomicU8>, wait: u32, pub ms: f32, /// The last measured, until it is taken.
+    pub new: Option<f32>, period: f32 }
 impl Clock {
     /// Whether this frame is one to measure.
     pub fn due(&mut self) -> bool {
         use std::sync::atomic::Ordering::*;
         if self.state.load(Acquire) == 2 {
-            if let Ok(v) = self.read.slice(..).get_mapped_range() { let t: [u64; 2] = bytemuck::pod_read_unaligned(&v[..16]); self.ms = t[1].saturating_sub(t[0]) as f32 * self.period / 1e6; }
+            if let Ok(v) = self.read.slice(..).get_mapped_range() { let t: [u64; 2] = bytemuck::pod_read_unaligned(&v[..16]); self.ms = t[1].saturating_sub(t[0]) as f32 * self.period / 1e6; self.new = Some(self.ms); }
             self.read.unmap();
             self.state.store(0, Release);
         }
         self.wait += 1;
-        if self.wait < 20 || self.state.load(Acquire) != 0 { return false; }
+        if self.wait < 10 || self.state.load(Acquire) != 0 { return false; }
         self.wait = 0;
         true
     }
@@ -415,7 +416,7 @@ impl Gpu {
             set: d.create_query_set(&QuerySetDescriptor { label: None, ty: QueryType::Timestamp, count: 2 }),
             resolve: d.create_buffer(&BufferDescriptor { label: None, size: 256, usage: BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC, mapped_at_creation: false }),
             read: d.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false }),
-            state: Default::default(), wait: 0, ms: 0., period: queue.get_timestamp_period(),
+            state: Default::default(), wait: 0, ms: 0., new: None, period: queue.get_timestamp_period(),
         });
         Gpu { texts, late: Default::default(), air: Default::default(), layout, info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, heaps, slabs, instances, hdr, range, clock, sim, device, queue }
     }

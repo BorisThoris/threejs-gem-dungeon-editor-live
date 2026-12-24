@@ -79,7 +79,8 @@ pub struct Renderer {
     step: usize, /// Pixels of the window to one of the scene's, all that may be chosen from (`quality::ways`) and what they were made for, and
     /// what was found the last time, until it is known among which it is.
     dot: u32, ways: Vec<Way>, made_for: (u32, u32, u32), kept: Option<(u32, usize, f32)>, /// Whether the screen is one that is held in the hand.
-    pub held: bool, pace: Pace, /// Seconds the program itself worked on the last frame, where the shell can tell.
+    pub held: bool, /// Milliseconds the card took for a picture, where only the shell can ask it.
+    pub card: Option<f32>, pace: Pace, /// Seconds the program itself worked on the last frame, where the shell can tell.
     pub work: f32, /// And how long it is since the one before it, uncut; 0 where that is what `frame` is told.
     pub gap: f32, /// Whether figures or programs are still being made, for which no frame is blamed.
     pub loading: bool, /// Whether the title may keep the page a while: the yard comes next, and nobody touches anything.
@@ -150,7 +151,7 @@ impl Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(), streams: Default::default(),
-            step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, pace: Pace::new(0), work: 0., gap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
+            step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
         };
         r.offscreen();
         // In a browser what the title does not show is made while it is shown.
@@ -261,7 +262,7 @@ impl Renderer {
         }
         if pouring || self.ways.len() < 2 { self.pace.rest(); }
         self.pace.loading(self.loading);
-        self.pace.card = self.gpu.clock.as_ref().map_or(0., |c| c.ms / 1000.);
+        if let Some(ms) = self.gpu.clock.as_mut().and_then(|c| c.new.take()).or(self.card.take()) { self.pace.told(ms / 1000.); }
         let at = self.pace.frame(gap, self.work);
         if pouring { return; }
         Way { dot: self.dot, step: self.step } = self.ways[at];
