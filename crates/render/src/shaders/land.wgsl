@@ -28,10 +28,13 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
     let tone = clamp(blot * 0.6 + fine * 0.45 - 0.02, 0.0, 1.0);
     let k = floor(tone * 5.0) / 4.0;
     let b = blight_at(m.at.xy);
+    // Deep soil (`rich` in earth.rs) stays green where all about it is dry, but for a bare patch here and there.
+    let rich = select(m.base, 0.0, face || own != 1u);
+    if (kind == 1u && rich > 0.0 && noise(p * 0.055 + 60.0) * 0.8 + 0.2 * noise(p * 0.3) + 0.12 * (fine - 0.5) > 0.71) { kind = 0u; }
     // Which two colours, the dark one first, how far from one to the other, and how light.
     var dark = PATH_DARK; var much = k; var light = 1.0;
     switch kind {
-        case 1u: { return meadow(at, broad, fine, k, b) * gleam(at); }
+        case 1u: { return meadow(at, broad - DEEP * rich, fine, k, b) * gleam(at); }
         case 2u: { return mix(mix(tint(WOOD_DARK, b), tint(WOOD_LIGHT, b), k), mix(tint(LITTER_DARK, b), tint(LITTER_LIGHT, b), k), floor(clamp((broad - 0.4) * 2.6, 0.0, 1.0) * 3.0 + fine * 0.8) / 3.8).rgb; }
         case 3u: { dark = SAND_DARK; much = 0.35 + 0.65 * k * (0.7 + 0.3 * broad); }
         case 4u: {

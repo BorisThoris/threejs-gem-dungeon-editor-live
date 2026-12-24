@@ -109,7 +109,7 @@ impl World {
         self.building.rests.retain(|r| {
             let On::Thing(on) = r.on else { return true };
             if !f.things[on].gone { return true; }
-            match r.load { Load::Roof => {} Load::Hangs(i) => f.things[i].gone = true, Load::Boards(i) => f.ground[i] -= HOLE, Load::Bay(_) => {} }
+            match r.load { Load::Roof => {} Load::Hangs(i) => f.things[i].gone = true, Load::Boards(i) => if f.lift_deck(i).is_none() { f.ground[i] -= HOLE }, Load::Bay(_) => {} }
             false
         });
     }
@@ -145,7 +145,7 @@ impl World {
             Load::Roof | Load::Bay(_) => {}
             Load::Hangs(i) => {
                 if self.floor.things[i].gone { return; }
-                let (lit, fed) = { let t = &self.floor.things[i]; (t.on, self.burns_on(t)) };
+                let (lit, fed) = { let t = &self.floor.things[i]; (t.on, self.feeds_on(t)) };
                 self.crushes(f.x, f.y, LAMP_R, LAMP_HURTS, "what hung over you");
                 self.smash(i);
                 self.rouse_about(f.x, f.y);
@@ -154,6 +154,7 @@ impl World {
             }
             Load::Boards(i) => {
                 // What was only boards is a hole a step deep, and what stood on them is in it.
+                if self.deck_goes(i).is_some() { self.floor.things[f.thing].gone = true; self.events.push(Event { kind: Ev::Smash, x: f.x, y: f.y, cells: gem_matter::Figure::Boards as u64 + 1, ..Default::default() }); return self.noise(f.x, f.y, crate::tuning::noise::SMASH, true); }
                 self.floor.sink(i, HOLE);
                 self.sim.dirty = true;
                 self.floor.things[f.thing].gone = true;
@@ -167,17 +168,18 @@ impl World {
     fn rouse_about(&mut self, x: f32, y: f32) { self.noise(x, y, crate::tuning::noise::SMASH, true); }
     /// It comes down on whoever is under it, from above.
     pub(crate) fn crushes(&mut self, x: f32, y: f32, r: f32, damage: i32, says: &'static str) {
-        if (self.player.x - x).hypot(self.player.y - y) < r {
+        if (self.player.x - x).hypot(self.player.y - y) < r && !self.floor.sheltered(self.player.x, self.player.y, self.player.z) {
             // A roof is stone, and there is more of it than of whatever hangs.
             let (weight, of) = if damage >= crate::tuning::building::ROOF_HURTS { (3., gem_matter::Stuff::Stone) } else { (2., gem_matter::Stuff::Iron) };
             self.struck(says, x, y, crate::wounds::Strike::of(gem_matter::arms::Force { weight, ..gem_matter::arms::Force::BLUNT }, of, 1.7));
         }
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).hypot(m.y - y) < r + if m.kind == MobKind::Crown { 1.2 } else { 0. }) {
+            if self.floor.sheltered(m.x, m.y, m.z) { continue; }
             let roof = damage >= crate::tuning::building::ROOF_HURTS;
             if m.kind == MobKind::Warden { if roof { self.trap(m, false); } }
             else if m.kind == MobKind::Crown { if roof && self.time > self.sim.buried { self.sim.buried = self.time + 2.; self.crown_buried(m); } }
-            else if m.fightable() || m.kind == MobKind::Rat { self.wound(m, damage, (m.y - y).atan2(m.x - x), 0.2, Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) }); }
+            else if m.fightable() { self.wound(m, damage, (m.y - y).atan2(m.x - x), 0.2, Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) }); }
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
