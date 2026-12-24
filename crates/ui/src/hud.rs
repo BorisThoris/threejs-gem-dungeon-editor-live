@@ -200,6 +200,7 @@ impl Ui {
         if s.marks { self.knowhow.watch(w, &ctx.records.learnt, dt); }
         self.hunted(ctx, w, s, pen);
         self.sights(ctx, w, s, pen);
+        self.underfoot(ctx, w, pen);
         self.power.watch(w, dt);
         self.power_sight(ctx, w, pen);
 
@@ -356,17 +357,20 @@ impl Ui {
     }
 
     fn captions(&mut self, ctx: &Ctx, w: &World, pen: &mut Pen, mut y: f32, dt: f32) {
+        let under = w.trap_underfoot().map(|t| (t.x, t.y));
         for c in &mut self.hud.captions {
             c.t += dt;
+            // What is said of a trap is said of the one you stand on, for as long as you do.
+            let text = if under == Some((c.x, c.y)) { Cow::Owned(format!("{}, under your feet", c.text)) } else { Cow::Borrowed(&*c.text) };
             pen.alpha = ease(c.t / 0.15) * (1. - smooth((c.t - 2.) / 0.5));
             let (dx, dy) = (c.x - w.player.x, c.y - w.player.y);
-            let tw = pen.width(&c.text);
+            let tw = pen.width(&text);
             pen.nine(Nine::Tag, r(ctx.w - 6. - tw - 20., y, tw + 20., 13.), WHITE);
             // Up is ahead of you, down is behind.
             let a = bearing(ctx, w, c.x, c.y);
             let icon = if dx.hypot(dy) < 1.5 { Icon::Dot } else if a.sin().abs() > a.cos().abs() { if a.sin() > 0. { Icon::ArrowR } else { Icon::ArrowL } } else if a.cos() > 0. { Icon::ArrowU } else { Icon::ArrowD };
             pen.icon_mid(icon, r(ctx.w - 18., y, 11., 13.), WHITE);
-            pen.text(ctx.w - 6. - tw - 16., y + 3., &c.text, TEXT, On::Shade);
+            pen.text(ctx.w - 6. - tw - 16., y + 3., &text, TEXT, On::Shade);
             pen.alpha = 1.;
             y += 14.;
         }
