@@ -65,8 +65,9 @@ fn in_the_way(k: ThingKind) -> bool {
 
 /// Whose floor it is, and which way it was laid: rows go along the longer side. Everything in here has the row's way first.
 pub struct Lay<'a> { f: &'a Floor, room: Option<usize>, turned: bool, salt: u32, roof: bool, way: Way, /// The ways from each doorway to every other, from corner to corner, in grains of the floor, for that is where feet go.
-    ways: Vec<Vec<[i32; 2]>>, /// Where beams go from what holds the roof, by the middle of their tiles.
-    posts: Vec<[i32; 2]> }
+    ways: std::cell::OnceCell<Vec<Vec<[i32; 2]>>>, /// Where beams go from what holds the roof, by the middle of their tiles.
+    posts: Vec<[i32; 2]>, /// What `level` said of each tile of the floor, for it is asked over and over: 0 not yet, 1 none, and else 2 with the level over it.
+    known: Vec<std::cell::Cell<i64>> }
 
 impl<'a> Lay<'a> {
     fn of(f: &'a Floor, x: i32, y: i32, roof: bool) -> Option<Lay<'a>> {
@@ -74,22 +75,18 @@ impl<'a> Lay<'a> {
         let i = (y * f.w + x) as usize;
         let Ok(room) = usize::try_from(f.room_at[i]) else {
             // Nobody's room: a passage, and its rows go along it.
+            if f.near_at(i) != Biome::Stone { return None; }
             let fine = f.depth >= DEEP;
-            let lay = Lay { f, room: None, turned: f.goes_down(x, y)?, salt: f.seed ^ f.depth << 24 ^ 0xffff00 ^ roof as u32, roof, way: if fine { Way::Ribs } else { Way::Joists }, ways: vec![], posts: vec![] };
+            let lay = Lay { f, room: None, turned: f.goes_down(x, y)?, salt: f.seed ^ f.depth << 24 ^ 0xffff00 ^ roof as u32, roof, way: if fine { Way::Ribs } else { Way::Joists }, ways: Default::default(), posts: vec![], known: vec![Default::default(); f.tiles.len()] };
             return lay.level(lay.turn([x, y])).is_some().then_some(lay);
         };
         let m = f.rooms.get(room)?;
         if m.biome != Biome::Stone || f.site(room).shape == Shape::Cave { return None; }
-        let mut lay = Lay { f, room: Some(room), turned: m.h > m.w, salt: f.seed ^ f.depth << 24 ^ (room as u32) << 8 ^ roof as u32, roof, way: Way::Joists, ways: vec![], posts: vec![] };
+        let mut lay = Lay { f, room: Some(room), turned: m.h > m.w, salt: f.seed ^ f.depth << 24 ^ (room as u32) << 8 ^ roof as u32, roof, way: Way::Joists, ways: Default::default(), posts: vec![], known: vec![Default::default(); f.tiles.len()] };
         if roof {
             lay.way = f.roof_way(room);
             // The same that `frame` counts, gone or not: a beam stays when its pillar is cut.
             lay.posts = f.things.iter().filter(|t| holds_roof(t.kind) && f.room_at[f.idx(t.x, t.y)] == room as i16).map(|t| lay.turn([t.x as i32, t.y as i32])).collect();
-        } else {
-            // A doorway stands in the wall or just inside it; the far end of a passage is another room's.
-            let by = |x: f32, y: f32| x > m.x as f32 - 1. && y > m.y as f32 - 1. && x < (m.x + m.w) as f32 + 1. && y < (m.y + m.h) as f32 + 1.;
-            let doors: Vec<[i32; 2]> = f.doors.iter().filter(|d| d.room == room || d.other == room).map(|d| d.center()).filter(|c| by(c.0, c.1)).map(|c| [(c.0 * TILE as f32) as i32, (c.1 * TILE as f32) as i32]).collect();
-            lay.ways = lay.walked(m, &doors);
         }
         lay.level(lay.turn([x, y])).is_some().then_some(lay)
     }
@@ -98,7 +95,17 @@ impl<'a> Lay<'a> {
     pub fn seen(&self, x: i32, y: i32) -> Vec<Grain> { page(&self.beds(x, y), x, y) }
     /// Whether a tile was laid by whoever laid this.
     pub fn has(&self, x: i32, y: i32) -> bool { self.level(self.turn([x, y])).is_some() }
-    pub fn ways(&self) -> &[Vec<[i32; 2]>] { &self.ways }
+    /// How feet go here. Worked out when somebody first asks.
+    pub fn ways(&self) -> &[Vec<[i32; 2]>] {
+        self.ways.get_or_init(|| {
+            let (Some(room), false) = (self.room, self.roof) else { return vec![] };
+            let m = &self.f.rooms[room];
+            // A doorway stands in the wall or just inside it; the far end of a passage is another room's.
+            let by = |x: f32, y: f32| x > m.x as f32 - 1. && y > m.y as f32 - 1. && x < (m.x + m.w) as f32 + 1. && y < (m.y + m.h) as f32 + 1.;
+            let doors: Vec<[i32; 2]> = self.f.doors.iter().filter(|d| d.room == room || d.other == room).map(|d| d.center()).filter(|c| by(c.0, c.1)).map(|c| [(c.0 * TILE as f32) as i32, (c.1 * TILE as f32) as i32]).collect();
+            self.walked(m, &doors)
+        })
+    }
     /// Which side of the plan the slabs of the roof go along, from joist to joist.
     pub fn across(&self) -> usize { self.turned as usize }
     fn turn(&self, p: [i32; 2]) -> [i32; 2] { if self.turned { [p[1], p[0]] } else { p } }
@@ -108,6 +115,13 @@ impl<'a> Lay<'a> {
         let ([x, y], f) = (self.turn(t), self.f);
         if x < 0 || y < 0 || x >= f.w || y >= f.h { return None; }
         let i = (y * f.w + x) as usize;
+        match self.known[i].get() { 0 => {} 1 => return None, k => return Some((k >> 2) as i32) }
+        let l = self.level_at(x, y, i);
+        self.known[i].set(l.map_or(1, |l| (l as i64) << 2 | 2));
+        l
+    }
+    fn level_at(&self, x: i32, y: i32, i: usize) -> Option<i32> {
+        let f = self.f;
         match self.room { Some(r) => if f.room_at[i] != r as i16 { return None; }, None => if f.goes_down(x, y) != Some(self.turned) { return None; } }
         if !f.tiles[i].open() || f.soil.get(i).is_some_and(|s| *s != crate::land::Soil::Built) || f.walls.at(x, y).is_some() { return None; }
         if self.room.is_none() && f.near_at(i) != Biome::Stone { return None; }
@@ -190,8 +204,8 @@ impl<'a> Lay<'a> {
             return MIDDLE.iter().filter(|r| free(**r)).count() as i32;
         }
         let near = |w: &Vec<[i32; 2]>| w.windows(2).any(|l| off(l[0], l[1], mid[0], mid[1]) < (TRACK * TRACK) as i64);
-        let over = self.ways.iter().filter(|w| near(w)).count() * 100;
-        WORN.iter().filter(|share| over > 0 && over >= self.ways.len() * **share).count() as i32
+        let over = self.ways().iter().filter(|w| near(w)).count() * 100;
+        WORN.iter().filter(|share| over > 0 && over >= self.ways().len() * **share).count() as i32
     }
     /// Whether a beam goes that way over a tile: there is roof all the way from it to a pillar in line with it.
     fn beamed(&self, t: [i32; 2], along: usize) -> bool {

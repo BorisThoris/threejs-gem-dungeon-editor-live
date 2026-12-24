@@ -54,6 +54,11 @@ impl Hangs {
     pub fn broad(&self) -> i32 { (self.to[0] - self.from[0]).min(self.to[1] - self.from[1]) }
 }
 
+/// The stones of an area as they lie, with room about them for as much as a grain takes light from; and how many of its rows of tiles are on the page.
+struct Look { roof: bool, area: Area, block: Block, all: Vec<Lies>, high: Vec<f32>, rows: usize }
+const ROUND: usize = 5;
+const NONE: f32 = f32::MIN;
+
 /// A room by its number, or as much of a passage as goes one way, by one of its tiles.
 type Area = (bool, usize);
 
@@ -64,7 +69,8 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
     shelf: (usize, usize, usize), rows: usize, /// Whether only beams go there now, and whether there was no room left for something.
     thin: bool, full: bool,
     /// Which have still to be looked at.
-    todo: Vec<(bool, Area)>, /// Colour; then lean, height and glow. Row after row.
+    todo: Vec<(bool, Area)>, /// And what is being looked at.
+    now: Option<Look>, /// Colour; then lean, height and glow. Row after row.
     pub sides: [Vec<[u8; 4]>; 2], /// What the card does not have yet, and all there is.
     pub fresh: Vec<Part>, pub all: Vec<Part> }
 
@@ -110,6 +116,7 @@ impl Pages {
         self.tiles.retain(|a, _| there.contains(a));
         self.blocks.retain(|k, _| there.contains(&k.1));
         self.todo.retain(|k| there.contains(&k.1));
+        if self.now.as_ref().is_some_and(|l| !there.contains(&l.area)) { self.now = None; }
         self.hangs.retain(|h| there.contains(&h.area));
         // The tallest first, for they lie side by side in rows; and what is long and thin after all of them.
         areas.sort_by_key(|(a, t)| (t[0].1 - t[t.len() - 1].1, *a));
@@ -123,6 +130,7 @@ impl Pages {
     }
     fn place(&mut self, f: &Floor, roof: bool, area: Area, tiles: &[(i32, i32)]) {
         self.todo.retain(|t| *t != (roof, area));
+        if self.now.as_ref().is_some_and(|l| (l.roof, l.area) == (roof, area)) { self.now = None; }
         let Some(lay) = tiles.iter().find_map(|t| f.laid(t.0, t.1, roof)) else { return };
         let laid: Vec<(i32, i32)> = tiles.iter().copied().filter(|t| lay.has(t.0, t.1)).collect();
         // No larger than what was laid there; and where it was before, if there is room for it.
@@ -169,24 +177,28 @@ impl Pages {
         }
     }
 
-    /// Looks at what is still to be looked at, the nearest first, until it was so many tiles. At least one room, and says whether that was all.
+    /// Looks at what is still to be looked at, the nearest first, until it was so many tiles or a little more, and says whether that was all.
     pub fn fill(&mut self, f: &Floor, eye: [f32; 2], tiles: usize) -> bool {
         let mut n = 0;
         while n < tiles {
+            if let Some(mut l) = self.now.take() {
+                n += l.block.size.0;
+                self.draw(&l);
+                l.rows += 1;
+                if l.rows < l.block.size.1 { self.now = Some(l); } else { self.done(&l); }
+                continue;
+            }
             let far = |t: &(bool, Area)| { let b = &self.blocks[t]; let off = |e: f32, from: i32, long: usize| (from as f32 - e).max(e - from as f32 - long as f32).max(0.); off(eye[0], b.from.0, b.size.0) + off(eye[1], b.from.1, b.size.1) };
             let Some(k) = (0..self.todo.len()).min_by(|a, b| far(&self.todo[*a]).total_cmp(&far(&self.todo[*b]))) else { break };
             let (roof, area) = self.todo.swap_remove(k);
-            n += self.tiles[&area].len();
-            self.look(f, roof, area);
+            n += self.tiles[&area].len() / 2;
+            self.now = self.look(f, roof, area);
         }
-        self.todo.is_empty()
+        self.todo.is_empty() && self.now.is_none()
     }
-    fn look(&mut self, f: &Floor, roof: bool, area: Area) {
+    fn look(&self, f: &Floor, roof: bool, area: Area) -> Option<Look> {
         let (block, tiles) = (self.blocks[&(roof, area)], &self.tiles[&area]);
-        let Some(lay) = tiles.iter().find_map(|t| f.laid(t.0, t.1, roof)) else { return };
-        // As much about it as a grain takes light from.
-        const ROUND: usize = 5;
-        const NONE: f32 = f32::MIN;
+        let lay = tiles.iter().find_map(|t| f.laid(t.0, t.1, roof))?;
         let (w, h) = (block.size.0 * N, block.size.1 * N);
         let wide = w + 2 * ROUND;
         // Where nobody laid any it is as deep as a joint, for the smaller copies take in what is beside them.
@@ -201,21 +213,31 @@ impl Pages {
                 high[(v + ROUND) * wide + u + ROUND] = g.high;
             }
         }
-        let (left, top) = (block.cell % ACROSS * N, block.cell / ACROSS * N);
-        for v in 0..h { for u in 0..w {
-            let g = all[v * w + u];
+        Some(Look { roof, area, block, all, high, rows: 0 })
+    }
+    /// The next row of tiles, in the light it lies in.
+    fn draw(&mut self, l: &Look) {
+        let w = l.block.size.0 * N;
+        let wide = w + 2 * ROUND;
+        let (left, top) = (l.block.cell % ACROSS * N, l.block.cell / ACROSS * N);
+        for v in l.rows * N..(l.rows + 1) * N { for u in 0..w {
+            let g = l.all[v * w + u];
             let at = (v + ROUND) * wide + u + ROUND;
             // Up is north on a floor and on a roof. What is not there changes nothing.
-            let near = |i: i32, j: i32| { let k = high[(at as i32 - j * wide as i32 + i) as usize]; if k == NONE { g.high } else { k } };
+            let near = |i: i32, j: i32| { let k = l.high[(at as i32 - j * wide as i32 + i) as usize]; if k == NONE { g.high } else { k } };
             self.put((left + u, top + v), &lay::seen(g, near));
         } }
+    }
+    fn done(&mut self, l: &Look) {
+        let (w, h) = (l.block.size.0 * N, l.block.size.1 * N);
+        let (left, top) = (l.block.cell % ACROSS * N, l.block.cell / ACROSS * N);
         // Past its edge it goes on as it is there.
         for s in &mut self.sides {
             for v in 0..h { let row = (top + v) * WIDE + left; let (a, b) = (s[row], s[row + w - 1]); s[row - SPARE..row].fill(a); s[row + w..row + w + SPARE].fill(b); }
             for k in 0..SPARE { for (to, from) in [(top - 1 - k, top), (top + h + k, top + h - 1)] { s.copy_within(from * WIDE + left - SPARE..from * WIDE + left + w + SPARE, to * WIDE + left - SPARE); } }
         }
         self.sent(Part { at: (left - SPARE, top - SPARE), size: (w + 2 * SPARE, h + 2 * SPARE) });
-        if roof { for h in self.hangs.clone().into_iter().filter(|h| h.area == area) { if let Some(first) = h.wood { self.timber(&h, first as usize); } } }
+        if l.roof { for h in self.hangs.clone().into_iter().filter(|h| h.area == l.area) { if let Some(first) = h.wood { self.timber(&h, first as usize); } } }
     }
     fn sent(&mut self, p: Part) { self.fresh.push(p); if !self.all.contains(&p) { self.all.push(p); } }
     fn timber(&mut self, b: &Hangs, first: usize) {

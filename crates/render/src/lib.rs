@@ -61,7 +61,7 @@ use quality::{Pace, STEPS};
 use scene::{Scene, Shot};
 use wgpu::*;
 
-/// How many tiles' stones are looked at in one picture, or one room if that has more.
+/// How many tiles' stones are looked at in one picture, about.
 const PAVES: usize = 64;
 
 /// What a shader is made from: its text as it was built in, but for the viewer (see `fresh`).
