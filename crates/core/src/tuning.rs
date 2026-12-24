@@ -2741,6 +2741,20 @@ pub mod heaps {
     pub const CREEPS: usize = 6;
 }
 
+/// What lies along the feet of walls: as much as has come off them (`render/drifts.rs`).
+pub mod drifts {
+    /// Dust off a tile of the oldest wall, in cubic tiles, and how much more for each tile its head or belly is out of line with its foot.
+    pub const DUST: f32 = 0.009;
+    pub const WORKS: f32 = 0.06;
+    /// How many tiles of the oldest wall have shed a stone since they were last swept, and how big those are, in cubic tiles.
+    pub const SHED: f32 = 0.75;
+    pub const STONE: [f32; 2] = [0.002, 0.08];
+    /// How much of the earth that came through a hole in a wall still lies there, by how big the hole is.
+    pub const COMES: f32 = 0.16;
+    /// No higher than a hand, in tiles: feet, shots and whoever hides know nothing of it.
+    pub const HAND: f32 = 0.25;
+}
+
 /// What ails walls and roofs, and what time has taken off them. The bounds are in `form.rs`.
 pub mod form {
     /// How much younger than the oldest room the youngest is, and how old one has to be to have any faults of its own.

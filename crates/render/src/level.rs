@@ -184,27 +184,6 @@ pub(crate) fn bent(form: &Form, slabs: &mut Vec<Slab>, (x, y): (i32, i32), k: us
             shelf(slabs, now, inside == (deep > 0));
         }
     }
-    if bite.is_some_and(|b| b.torn) && deep != 0 && low[0] == low[1] { heap(slabs, [0, 1].map(|n| form.bite(beside[n].0, beside[n].1, k).is_some_and(|b| b.torn)), ends, [0, 1].map(|n| put(n, low[n])), k, low[0], meta[1]); }
-}
-/// What came through a torn wall lies at the foot of it: highest between two tiles of the hole, `more`, and running out at its ends.
-fn heap(slabs: &mut Vec<Slab>, more: [bool; 2], ends: [(i32, i32); 2], feet: [[i8; 2]; 2], k: usize, z: f32, biome: u8) {
-    const HIGH: f32 = 0.26;
-    let along = k % 2;
-    let out = if k < 2 { 1. } else { -1. };
-    let any = |e: (i32, i32)| ((e.0 as u32).wrapping_mul(0x9e37_79b1) ^ (e.1 as u32).wrapping_mul(0x85eb_ca6b)).wrapping_mul(0xc2b2_ae35) >> 24;
-    let (up, wide) = ([0, 1].map(|n| if more[n] { HIGH * (0.7 + 0.3 * any(ends[n]) as f32 / 255.) } else { 0. }), [0, 1].map(|n| if more[n] { 0.36 + 0.3 * any((ends[n].1, ends[n].0)) as f32 / 255. } else { 0.04 }));
-    let mut s = Slab { pos: [ends[0].0 as f32, ends[0].1 as f32, z, z], size: [1.; 2], meta: [FLOOR, biome, 0, EARTH], ..Default::default() };
-    s.size[along] = 0.5;
-    if out < 0. { s.pos[along] -= 0.5; }
-    let mut high = [z; 4];
-    for (c, high) in high.iter_mut().enumerate() {
-        let at = [c & 1, c >> 1];
-        let n = at[1 - along];
-        s.nudge[c] = feet[n];
-        if (at[along] == 0) == (out > 0.) { *high += up[n]; } else { s.nudge[c][along] = (feet[n][along] as f32 + (wide[n] - 0.5) * out * UNIT).clamp(-127., 127.) as i8; }
-    }
-    s.lift = lifts(z, high);
-    slabs.push(s);
 }
 /// A face as it is, but for what is knocked off the edges at its ends: there it stops short, and a piece no wider than that turns
 /// inwards to where the other face's piece comes to meet it. `lo` and `hi`: from where to where it goes at each end.
@@ -286,6 +265,7 @@ pub struct Level {
     pub over: Vec<u8>,
     /// What is heaped on the floor. Send its slabs when it says so.
     pub heaps: crate::heaps::Heaps,
+    drifts: crate::drifts::Drifts,
     flags: Vec<u8>, open: u32, /// How far on the run was when last seen.
     time: f32,
 }
@@ -315,7 +295,9 @@ pub fn solid(f: &Floor, x: i32, y: i32) -> bool {
 pub const BROKEN: u8 = 120;
 pub const MOST: u8 = 96;
 /// Earth, where it has come through a wall. It is drawn with what is built, and says nothing of the soil.
-const EARTH: u8 = 127;
+pub(crate) const EARTH: u8 = 127;
+/// And what crumbled off a wall.
+pub(crate) const CRUMBS: u8 = 125;
 /// A crack that opens, in four steps, and one that has closed.
 pub const CRACKS: u8 = 100;
 pub const SCAR: u8 = 110;
@@ -394,6 +376,7 @@ impl Level {
         self.biomes.extend((0..f.tiles.len()).map(|i| f.built_at(i) as u8));
 
         self.slabs.clear();
+        self.drifts = Default::default();
         self.lids.clear();
         if f.is_land() { self.build_land(f); self.build_rubble_top(f); self.stone_decks(f); self.loosen(f); self.slabs.sort_by_key(Slab::program); return (new, true); }
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
@@ -466,6 +449,7 @@ impl Level {
                 }
             }
         } }
+        self.drifts.build(f, form, &self.biomes, &mut self.slabs);
         self.stone_decks(f);
         // What the roof stands on its pillars with.
         for t in &f.things { if let Some((from, to)) = gem_core::shards::pier(f, t) {
@@ -719,7 +703,9 @@ impl Level {
     }
 
     /// Where whatever stands there is drawn: on the ground, or on what is heaped there.
-    pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.floor_at(x, y) + self.heaps.over(x, y) }
+    pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.floor_at(x, y) + self.heaped(x, y) }
+    /// How high what lies there rises over the ground: what was poured, or what came off the wall.
+    pub fn heaped(&self, x: f32, y: f32) -> f32 { self.heaps.over(x, y).max(self.drifts.over(x, y)) }
     fn floor_at(&self, x: f32, y: f32) -> f32 {
         let (u, v) = (x - x.floor(), y - y.floor());
         let (x, y) = (x.floor() as i32, y.floor() as i32);

@@ -20,6 +20,7 @@ mod grains;
 mod grass;
 mod flies;
 mod hands;
+mod drifts;
 mod heaps;
 mod lens;
 mod level;
@@ -302,7 +303,7 @@ impl Renderer {
         }
         self.cam.calm = settings.calm;
         match (world, &title) {
-            (Some(w), _) => self.cam.follow(w, self.level.heaps.over(w.player.x, w.player.y), view, alpha, dt, settings.bob),
+            (Some(w), _) => self.cam.follow(w, self.level.heaped(w.player.x, w.player.y), view, alpha, dt, settings.bob),
             (None, Some((f, path))) => self.cam.stroll(f, path, self.time, dt),
             _ => {}
         }

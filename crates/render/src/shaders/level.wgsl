@@ -166,7 +166,14 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
     let e = edges(m);
     // Earth that has come through a wall, or lies at the foot of it, in the same grains as any other. Round the hole the ends of
     // what is broken still stick out, here further and there less.
-    var earth = m.meta_.w == 127u && kind != 1u;
+    // What crumbled off a wall is as coarse as it is hard, and has the colour of all that wall.
+    let crumbs = m.meta_.w == 125u;
+    var earth = (m.meta_.w == 127u || crumbs) && kind != 1u;
+    // Where it lies thinner than a crumb is high there is one here and one there, and floor between them.
+    if (earth && !wall) {
+        let p = floor(m.at.xy * GRAINS); earth = m.real.z - m.base > 0.002 + 0.024 * hash(p + 5.0);
+        if (!earth) { n = normalize(n - vec3f(m.lean, 0.0)); }
+    }
     if (earth) {
         let p = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * 16.0);
         if (wall && lap(by, e) < 0.02 + 0.17 * noise(p * 0.45 + 13.0)) { earth = false; color *= 0.6; }
@@ -175,6 +182,10 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
             let k = floor(clamp(noise(p * 0.12) * 0.6 + mix(0.5, hash(p), sharp) * 0.45 - 0.02, 0.0, 1.0) * 5.0) / 4.0;
             // Damp, and so darker than a path in the sun.
             color = mix(tint(PATH_DARK, b), tint(PATH_LIGHT, b), k).rgb * vec3f(0.5, 0.45, 0.42);
+            if (crumbs) {
+                let q = floor(m.at.xy * GRAINS); let stone = hash(floor(q / 2.0 + noise(q * 0.6)) + 9.0);
+                color = textureSampleGrad(wall_color, chunky, vec2f(0.5), layer, vec2f(9.0, 0.0), vec2f(0.0, 9.0)).rgb * select(0.34 + 0.3 * floor(hash(q) * 4.0) / 3.0, 1.15, stone > 0.88);
+            }
             n = facet; glow = 0.0; gloss = 0.0;
         }
     }
