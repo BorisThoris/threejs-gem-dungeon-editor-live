@@ -42,7 +42,7 @@ pub struct Game {
     /// Whether runs are put on tape, and the one that is, or was last.
     taping: bool, tape: Option<Recorder>,
     /// The step of drawing that was found for this device, and the patience with it.
-    step: Option<(usize, f32)>, /// Whether the run that is saved goes on below ground.
+    step: Option<(u32, usize, f32)>, /// Whether the run that is saved goes on below ground.
     below: bool,
 }
 
@@ -65,7 +65,7 @@ impl Game {
             ui.say("The run you left could not be read. You will have to begin another.");
         }
         let saved = if kept.is_some() { saved } else { String::new() };
-        let step = store.get("step").split_once(' ').and_then(|(s, p)| Some((s.parse().ok()?, p.parse().ok()?)));
+        let step = found_from(&store.get("step"));
         Game {
             world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, exact: false, hub: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
@@ -130,12 +130,12 @@ impl Game {
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(crate) fn yard_first(&self) -> bool { self.hub && (self.saved.is_empty() || !self.below) }
     /// How finely this device can draw, as the renderer has found out, and how long to be content with that. The player's own choice is a setting.
-    pub(crate) fn keep_step(&mut self, found: (usize, f32)) {
-        if self.step == Some(found) || self.step.is_none() && found.0 == 0 { return; }
+    pub(crate) fn keep_step(&mut self, found: (u32, usize, f32)) {
+        if self.step == Some(found) || self.step.is_none() && (found.0, found.1) == (1, 0) { return; }
         self.step = Some(found);
-        self.store.put("step", &format!("{} {}", found.0, found.1));
+        self.store.put("step", &format!("{} {} {}", found.1, found.2, found.0));
     }
-    pub(crate) fn kept_step(&self) -> Option<(usize, f32)> { self.step }
+    pub(crate) fn kept_step(&self) -> Option<(u32, usize, f32)> { self.step }
     /// Shelves for set-ups of the lab: none of them is a run, and no run is touched by them.
     pub(crate) fn keep_scene(&self, slot: usize, text: &str) { self.store.put(&format!("lab{}", slot + 1), text); }
     pub(crate) fn kept_scene(&self, slot: usize) -> String { self.store.get(&format!("lab{}", slot + 1)) }
@@ -370,13 +370,21 @@ fn assist(w: &World, yaw: f32) -> f32 {
     w.mobs.iter().filter(|m| m.fightable() && m.kind != MobKind::Keeper && !gem_core::folk::is(m.kind) && (m.x - p.x).hypot(m.y - p.y) < 12.).map(|m| turn(m.x, m.y)).filter(|a| a.abs() < 0.12).min_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or(0.)
 }
 
+/// The step, the patience with it, and how sharp. Before there was a choice of that the best was what is Retro now: whoever had the
+/// best of it begins with the sharpest, and whoever had less stays where that was.
+fn found_from(t: &str) -> Option<(u32, usize, f32)> {
+    let mut p = t.split(' ');
+    let (step, patience) = (p.next()?.parse().ok()?, p.next()?.parse().ok()?);
+    Some((match p.next() { Some(s) => s.parse().ok()?, None if step == 0 => 1, None => 4 }, step, patience))
+}
 fn settings_text(s: &Settings) -> String {
     let b = |v: bool| v as u8;
-    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality,
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp,
         s.keys.map(|k| k.to_string()).join(","))
 }
 fn settings_from(t: &str) -> Settings {
     let mut s = Settings::default();
+    let mut sharp = None;
     for (k, v) in t.split(' ').filter_map(|p| p.trim().split_once('=')) {
         let (n, on) = (v.parse::<f32>().ok().filter(|n| n.is_finite()), v == "1");
         match k {
@@ -386,10 +394,13 @@ fn settings_from(t: &str) -> Settings {
             "fov" => s.fov = n.unwrap_or(s.fov).clamp(70., 110.), "turn" => s.sensitivity = n.unwrap_or(s.sensitivity).clamp(0.2, 3.), "invert" => s.invert_y = on, "bob" => s.bob = on, "calm" => s.calm = on, "marks" => s.marks = on,
             "wounds" => s.wounds = gem_core::wounds::Bites::ALL.into_iter().find(|b| b.word().eq_ignore_ascii_case(v)).unwrap_or_default(),
             "quality" => s.quality = n.unwrap_or(0.).clamp(0., (gem_ui::QUALITY.len() - 1) as f32) as u32,
+            "sharp" => sharp = Some(n.unwrap_or(0.).clamp(0., (gem_ui::SHARP.len() - 1) as f32) as u32),
             "keys" => for (to, k) in s.keys.iter_mut().zip(v.split(',')) { *to = k.parse().unwrap_or(0); },
             _ => {}
         }
     }
+    // Whoever chose to have less drawn before there was a choice of this keeps the picture that was chosen.
+    s.sharp = sharp.unwrap_or(if s.quality > 1 { 4 } else { 0 });
     s
 }
 
@@ -398,10 +409,13 @@ mod tests {
     use super::*;
     #[test]
     fn settings_survive_the_trip() {
-        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
+        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, sharp: 3, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
         assert_eq!(settings_from(&settings_text(&s)), s);
-        assert_eq!(settings_from("rubbish volume=NaN scale=900 quality=77 wounds=dire keys=x"), Settings { ui_scale: 2, quality: gem_ui::QUALITY.len() as u32 - 1, ..Settings::default() });
+        assert_eq!(settings_from("rubbish volume=NaN scale=900 quality=77 sharp=88 wounds=dire keys=x"), Settings { ui_scale: 2, quality: gem_ui::QUALITY.len() as u32 - 1, sharp: gem_ui::SHARP.len() as u32 - 1, ..Settings::default() });
         assert_eq!(settings_from("set1 volume=0.8").quality, 0, "what was kept before there was a choice is left to the renderer");
+        // Less than the full picture was chosen when there was nothing sharper than Retro. The full one means as good as can be.
+        assert_eq!([1, 2, 3].map(|q| settings_from(&format!("set1 quality={q}")).sharp), [0, 4, 4]);
+        assert_eq!(settings_from("set1 quality=2 sharp=0").sharp, 0);
     }
 
     fn hands<'a>(input: Input, look: (f32, f32)) -> Hands<'a> { Hands { input, look, press: Press::default(), device: Device::Keyboard, ui: (640., 360.), to_ui: &|_, _, _| (0., 0.), key_name: &|_| String::new() } }
@@ -488,17 +502,18 @@ mod tests {
         let mut g = open();
         assert_eq!(g.kept_step(), None);
         // The best there is needs no writing down, until something else has been.
-        g.keep_step((0, 30.));
+        g.keep_step((1, 0, 30.));
         assert_eq!(open().kept_step(), None);
-        g.keep_step((2, 60.));
-        assert_eq!(open().kept_step(), Some((2, 60.)));
+        g.keep_step((4, 2, 60.));
+        assert_eq!(open().kept_step(), Some((4, 2, 60.)));
         assert_eq!(open().settings.quality, 0, "what was found is not what the player has chosen");
-        g.keep_step((0, 60.));
-        assert_eq!(open().kept_step(), Some((0, 60.)));
-        for odd in ["2", "x 30", "-1 30", ""] { Store::Folder(dir.clone()).put("step", odd); assert_eq!(open().kept_step(), None, "{odd}"); }
+        g.keep_step((1, 0, 60.));
+        assert_eq!(open().kept_step(), Some((1, 0, 60.)));
+        for (old, now) in [("0 30", (1, 0, 30.)), ("2 120", (4, 2, 120.))] { Store::Folder(dir.clone()).put("step", old); assert_eq!(open().kept_step(), Some(now), "from before it had three parts"); }
+        for odd in ["2", "x 30", "-1 30", "", "1 30 x"] { Store::Folder(dir.clone()).put("step", odd); assert_eq!(open().kept_step(), None, "{odd}"); }
         // Where nothing can be kept it is as if nothing had been found.
         let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
-        g.keep_step((2, 30.));
+        g.keep_step((4, 2, 30.));
         assert_eq!(Game::new(&gem_art::Atlas::load(), Store::Nowhere).kept_step(), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
