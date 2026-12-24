@@ -42,6 +42,8 @@ pub struct Sky {
     pub flash: f32,
     /// Somebody wants it like this.
     pub fixed: Option<Weather>, pub night_fixed: Option<crate::nights::Night>,
+    /// Places whose ground is warm from below, and how far round: no snow lies there and no rime. See `sky_warms`.
+    pub hearths: Vec<(f32, f32, f32)>,
     /// Tiles with nothing over them; cells rain stands in, lowest first; and cells of standing water by a shore.
     open: Vec<bool>, hollows: Vec<u32>, shores: Vec<u32>, turn: usize,
 }
@@ -102,6 +104,14 @@ impl Sky {
         let a = slow(self.seed, 6, self.clock, 400.) * TAU * 1.5;
         self.blows = (a.cos(), a.sin());
     }
+    /// How white what stands in the open is in the morning after a still, clear and cold night, 0 to 1.
+    pub fn rime(&self) -> f32 {
+        if !self.on { return 0.; }
+        let early = over(1., 4., self.hour) * (1. - over(8., 10., self.hour));
+        early * (1. - over(0.5, 4., self.warm)) * (1. - 0.6 * self.cloud) * (1. - over(2.5, 5., self.wind)) * (1. - self.rain.max(self.snow))
+    }
+    /// How warm the ground is from below at a point, 0 to 1, by all the warm places there are.
+    pub fn hearth(&self, x: f32, y: f32) -> f32 { self.hearths.iter().map(|h| 1. - over(0.7, 1., (h.0 - x).hypot(h.1 - y) / h.2.max(0.01))).fold(0., f32::max) }
     /// Which night it is, from 0. It counts on at noon, so one night has one number.
     pub fn night_no(&self) -> u32 { ((self.clock + self.ahead - secs_to(12.)) / DAY + 1.).max(0.) as u32 }
     /// Which day it is, from 0, counted on at midnight. It goes by the clock and what dives have cost, and both are saved.
@@ -172,7 +182,7 @@ impl World {
         s.open = (0..f.tiles.len()).map(|i| f.is_land() && f.tiles[i].open() && f.ceil[i] >= crate::land::SKY).collect();
         s.on = s.open.iter().any(|o| *o);
         (s.turn, s.flash) = (0, 0.);
-        (s.hollows, s.shores) = (vec![], vec![]);
+        (s.hollows, s.shores, s.hearths) = (vec![], vec![], vec![]);
         if s.on { s.comes_out(); } else { s.read(); }
         if !s.on { return; }
         let lies = |x: i32, y: i32| { let i = (y.clamp(0, f.h - 1) * f.w + x.clamp(0, f.w - 1)) as usize; f.tiles[i].open().then(|| f.ground[i]) };
@@ -198,6 +208,8 @@ impl World {
         s.hollows = low[..most].iter().map(|c| c.1).collect();
         s.shores.truncate(SHORES);
     }
+    /// The ground here is warm from below, `r` tiles round. For whoever lays a floor out; to be said again each time it is opened.
+    pub fn sky_warms(&mut self, x: f32, y: f32, r: f32) { self.sky.hearths.push((x, y, r)); }
     /// The wind at a point, in tiles a second. Under a roof there is none.
     pub fn wind_at(&self, x: f32, y: f32) -> (f32, f32) {
         if !self.sky.over(self.floor.idx(x, y)) { return (0., 0.); }

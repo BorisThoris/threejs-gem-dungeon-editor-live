@@ -312,8 +312,8 @@ pub fn run() {
     let mut game = Game::new(&atlas, if auto.is_some() { Store::Nowhere } else { Store::open() });
     // `--lab [seed]`: the room for trying things in, with the inspector open; `--lab-room NAME`: one of the dungeon's own (see `scene::Place::name`); `--lab-scene TEXT`: one that was kept, as it was printed. `--inspect`: the same panel in any run. F1 shuts it and opens it.
     if flag("inspect").is_some() { game.inspect(true); }
-    // `--yard`: runs begin above, as they will once that is switched on for everybody.
-    game.hub = flag("yard").is_some();
+    // Runs begin in the yard above. `--dungeon`: on the first floor, as a run that plays by itself does unless `--yard` is asked for.
+    game.hub = if auto.is_some() { flag("yard").is_some() } else { flag("dungeon").is_none() };
     let room = flag("lab-room").and_then(|s| gem_core::scene::Place::named(&s));
     if flag("lab-scene").is_some_and(|t| game.lab_scene(&t)) { game.inspect(true); }
     else if let Some(what) = room {

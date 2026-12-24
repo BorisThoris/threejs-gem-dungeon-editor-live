@@ -45,8 +45,7 @@ impl Piece {
     pub fn of(figure: Figure, body: Body) -> Option<Piece> {
         let p = plan(figure);
         let of: Vec<usize> = (0..p.slots.len()).filter(|i| body.skin.get(*i).is_some_and(|s| s.held)).collect();
-        // A rag is nothing to hold.
-        if of.iter().filter(|i| body.skin[**i].stuff.row().edge > Stuff::Cloth.row().edge).count() < LEAST { return None; }
+        if !firm(&body) { return None; }
         let mut parts = vec![];
         pose(figure, Act::Idle, 0., &mut parts);
         let spots: Vec<V> = of.iter().map(|i| parts[p.slots[*i].part as usize].put(p.slots[*i].at)).collect();
@@ -139,6 +138,8 @@ fn words(iron: f32, haft: bool, head: (f32, f32), long: f32, k: Force, thrust: b
         _ => ("A sword", "It was somebody else's."),
     }
 }
+/// Whether there is enough of it for a hand to hold; a rag is nothing.
+fn firm(b: &Body) -> bool { b.skin.iter().filter(|s| s.held && s.stuff.row().edge > Stuff::Cloth.row().edge).count() >= LEAST }
 fn worth(b: &Body) -> f32 { b.skin.iter().filter(|s| s.held).map(|s| s.worth).sum() }
 /// Whether what lies there as this figure can be a weapon at all: a creature's, by what it holds, or one that is nothing else.
 fn holdable(f: Figure) -> bool { !gem_matter::bulky(f) && f != Figure::Shield && (gem_matter::wields(f) || matches!(f, Figure::WSword | Figure::WSpear | Figure::WAxe)) }
@@ -177,7 +178,7 @@ impl Gear {
 
 impl World {
     /// Whether something on the floor would do for a weapon: it lies there by itself, cool enough to hold.
-    pub fn would_do(&self, l: &Lost) -> bool { l.suit.is_none() && l.shard.is_none() && holdable(l.figure) && l.body.left as usize >= LEAST && l.body.hot == 0 && apart(l.figure, &l.body) }
+    pub fn would_do(&self, l: &Lost) -> bool { l.suit.is_none() && l.shard.is_none() && holdable(l.figure) && l.body.hot == 0 && firm(&l.body) && apart(l.figure, &l.body) }
     /// Whether the player looks down at something on the floor.
     fn eyes_on(&self, l: &Lost) -> bool {
         let p = &self.player;
@@ -204,14 +205,16 @@ impl World {
     /// Into the hand it goes, and what was found before it takes its place on the floor.
     pub(crate) fn take_up(&mut self, id: u32) {
         let Some(k) = self.lost.iter().position(|l| l.id == id) else { return };
-        let mut l = self.lost.swap_remove(k);
-        let mut wear = l.wear.take().map_or(Wear::default(), |w| *w);
+        let l = &self.lost[k];
+        let (figure, mut body, at, mut wear) = (l.figure, l.body.clone(), (l.at.0, l.at.1), l.wear.as_ref().map_or(Wear::default(), |w| **w));
         // How brittle the iron is, is one thing for all of it from here on, and the hand warms it.
-        let iron = l.body.skin.iter().filter(|s| s.held && turns(s.stuff)).fold((0, 0), |n, s| (n.0 + 1, n.1 + (s.frail > 0) as u32));
+        let iron = body.skin.iter().filter(|s| s.held && turns(s.stuff)).fold((0, 0), |n, s| (n.0 + 1, n.1 + (s.frail > 0) as u32));
         wear.blade.brittle |= iron.0 > 0 && iron.1 as f32 >= iron.0 as f32 * FRAIL;
-        for i in 0..l.body.skin.len() { let s = l.body.skin[i]; if s.held && (s.heat > 0 || s.frail > 0) { l.body.warms(i, 0, 0); } }
-        let Some(piece) = Piece::of(l.figure, l.body) else { return };
-        self.lay_piece(Some((l.at.0, l.at.1)));
+        for i in 0..body.skin.len() { let s = body.skin[i]; if s.held && (s.heat > 0 || s.frail > 0) { body.warms(i, 0, 0); } }
+        // It leaves the floor only for a hand.
+        let Some(piece) = Piece::of(figure, body) else { return };
+        self.lost.swap_remove(k);
+        self.lay_piece(Some(at));
         let (x, y, n) = (self.player.x, self.player.y, piece.body.left);
         self.say(format!("{}. {}", piece.is.name, piece.is.blurb));
         self.player.gear.wear_on_found(wear);

@@ -16,6 +16,8 @@ pub struct Player {
     pub x: f32, pub y: f32, pub px: f32, pub py: f32,
     /// Speed over the ground, in units a second. It builds and dies quickly, not at once.
     pub vx: f32, pub vy: f32,
+    /// How high the feet are in the world, one step ago too, how fast that grows, and where they were when it was last asked.
+    pub z: f32, pub pz: f32, pub vz: f32, pub stood: (f32, f32),
     pub face: f32, pub moving: bool, pub sprinting: bool,
     pub act: Act, /// Seconds since `act` began.
     pub act_t: f32, /// World times when the next swing and the next shove are allowed.
@@ -57,6 +59,8 @@ pub struct Mob {
     pub id: u32, pub kind: MobKind, pub x: f32, pub y: f32, pub px: f32, pub py: f32,
     /// Height off the ground, for things that fly.
     pub h: f32,
+    /// As the player's: how high what it stands on is in the world, one step ago, and how fast that changes.
+    pub z: f32, pub pz: f32, pub vz: f32, pub stood: (f32, f32),
     pub face: f32, pub mode: Mode, /// Seconds since `mode` began.
     pub t: f32,
     pub hp: i32, pub max_hp: i32, pub moving: bool, /// World time until which it flashes from a blow.
@@ -281,6 +285,14 @@ pub enum Ev {
     /// Bars are down, or up, for good. n: which Stuff. And a pan sinks (n: 1) or comes up again (0).
     BarsGive,
     PanMoves,
+    /// Slag that walks. This and the next three as the three before.
+    Seethe,
+    /// Crystal that walks.
+    Shiver,
+    /// What has roots.
+    Rustle,
+    /// What was a crate.
+    Clatter,
     /// A wall is struck and there is nothing behind it. n: 1 on the place, less beside it.
     Hollow,
     /// Furniture or stone is jogged. n: 1 if something in it moves. cells: its Figure.
@@ -319,12 +331,18 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// The Warden knocks on its own iron, once for each gem the player has. n: which knock this is, from 1. cells: of how many.
+    Knock,
     /// The player has tried two stuffs on each other, and they leave each other alone. n and cells: which.
     Idle,
     /// They would have done something. n: how nearly it was warm enough, 0 to 1, or 2 for too little. cells: the second of them.
     Nearly,
     /// A roof that had cracked has found its rest, and holds. n: its Stuff.
     Holds,
+    /// Somebody came down off something. `n` is how fast, after whatever was soft there.
+    Land,
+    /// Something that runs has fallen a long way and landed. n: on which Stuff. cells: which Stuff it is. h: how high, if on somebody.
+    Drip,
     Notice,
 }
 

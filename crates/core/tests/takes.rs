@@ -119,6 +119,18 @@ fn it_is_taken_up_and_laid_down_as_the_same_body() {
     }
 }
 
+/// Mostly cloth, it is no weapon, and does not stand before one that is.
+#[test]
+fn a_rag_does_not_hide_the_weapon_behind_it() {
+    let mut w = before(Figure::WAxe, WHOLE);
+    w.lab_piece(Figure::Husk, (0., 0.42), 9.5, 6.8);
+    wait(&mut w, 1.);
+    assert_eq!(w.lost.len(), 2);
+    let rag = w.lost.iter().find(|l| l.figure == Figure::Husk).unwrap();
+    assert!(rag.body.left as usize >= tuning::takes::LEAST && !w.would_do(rag), "{} grains", rag.body.left);
+    assert_eq!(says(&w), "Take up an axe");
+}
+
 #[test]
 fn whoever_has_one_leaves_it_where_the_next_was() {
     let mut w = with(Figure::WSpear, (0., 0.78));
@@ -309,6 +321,13 @@ fn a_save_brings_it_back() {
     let old = World::resume(&old).unwrap();
     old.audit().unwrap();
     assert!(old.player.gear.piece.is_none() && old.player.weapon != Weapon::Found);
+    // Nor is there one because the list of weapons says so.
+    let named: String = text.split(' ').filter(|p| !p.starts_with("piece=")).map(|p| if p.starts_with("weapons=") { "weapons=0,3,5" } else if p.starts_with("weapon=") { "weapon=5" } else { p }).collect::<Vec<_>>().join(" ");
+    let mut named = World::resume(&named).unwrap();
+    named.audit().unwrap();
+    assert_eq!((named.player.weapon, &named.player.weapons[..]), (Weapon::Sword, &[Weapon::Sword, Weapon::Pistol][..]));
+    assert_ne!(named.equip(Weapon::Found), "", "there is nothing to bring to hand");
+    assert_eq!(named.player.weapon, Weapon::Sword);
     for (from, to) in [("piece=WSword", "piece=Rat"), ("piece=WSword", "piece=Shield"), ("piece=WSword:", "piece=WSword:NaN"), ("piece=", "piece=zz")] {
         assert!(text.contains(from));
         if let Some(w) = World::resume(&text.replace(from, to)) { w.audit().unwrap(); }

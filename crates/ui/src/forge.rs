@@ -28,7 +28,7 @@ pub fn sign(s: Stuff) -> Icon {
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Does { harm: f32, pace: f32, bite: f32, lasts: f32 }
 /// By the rules of `sim`: so much harm a blow, and so many blows a second against the bare blade.
-fn does(w: &World, h: &Hone) -> Does { let i = w.player.weapon.info(); Does { harm: (i.damage + h.cuts) as f32 / i.damage.max(1) as f32, pace: (i.windup + i.recovery) / (i.windup + i.recovery * h.heft), bite: h.bite, lasts: 1. / h.chips.max(0.1) } }
+fn does(w: &World, h: &Hone) -> Does { let i = w.player.holds(); Does { harm: (i.damage + h.cuts) as f32 / i.damage.max(1) as f32, pace: (i.windup + i.recovery) / (i.windup + i.recovery * h.heft), bite: h.bite, lasts: 1. / h.chips.max(0.1) } }
 fn now(w: &World) -> Does {
     let p = &w.player;
     p.gear.bound.hone(p.weapon).map_or(Does { harm: 1., pace: 1., bite: p.gear.keen(p.weapon), lasts: 1. }, |h| does(w, h))
@@ -43,7 +43,7 @@ fn besides(s: Stuff, h: &Hone) -> String {
 }
 fn on_now(w: &World) -> String {
     let p = &w.player;
-    let name = p.weapon.info().name;
+    let name = p.holds().name;
     if p.weapon.info().balls > 0 { return format!("{name}: it has no edge"); }
     match p.gear.bound.edges[p.weapon as usize] {
         Some(e) => format!("{name}: {}, {} of {EDGE_TAKES} left", e.stuff.row().name, e.left),
@@ -121,7 +121,7 @@ impl Ui {
         };
         let h = pen.height(&says, side.w);
         pen.para(side.top(h + 2.), Al::Mid, &says, TEXT, On::Shade);
-        if let Work::Bind(s) = j.work && w.player.weapon.info().balls == 0 {
+        if let Work::Bind(s) = j.work && w.player.holds().balls == 0 {
             let (new, old) = (does(w, s.hone().expect("it is on the bench")), now(w));
             for (name, a, b, words) in [("Harm", new.harm, old.harm, ["weaker", "harder"]), ("Pace", new.pace, old.pace, ["slower", "quicker"]), ("Bite", new.bite, old.bite, ["duller", "sharper"]), ("Lasts", new.lasts, old.lasts, ["less long", "longer"])] {
                 let at = side.top(13.);
