@@ -269,6 +269,8 @@ impl World {
         self.wounded(&crate::wounds::Strike::QUAKE, n, x, y);
         self.player.owed = if self.sim.falls_free { 0 } else { self.toll };
         self.fallen.push(Fallen { depth: self.depth + 1, x, y, what: What::You });
+        // What the last rest gave was asked for up here.
+        self.slab.took = None;
         self.enter(self.depth + 1);
         (self.phase, self.phase_t) = (Phase::Descend, 0.);
     }

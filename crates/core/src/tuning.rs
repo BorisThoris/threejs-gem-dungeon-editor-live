@@ -1121,6 +1121,11 @@ pub mod limbs {
     /// it is felt.
     pub const BEARS: f32 = 0.5;
     pub const TELLS: f32 = 40.;
+    /// How much of the light on somebody who keeps still is lost on a whole skin of what grows.
+    pub const HIDES: f32 = 0.9;
+    /// Hearts that opening one's own arm costs, and how much runs out, in the measure of `World::pour`.
+    pub const OPENS: i32 = 1;
+    pub const LETS: f32 = 3.;
     /// Seconds of warning before two stuffs in one body do anything to it.
     pub const WARNS: f32 = 6.;
     /// How far a charge jumps to metal, in tiles.
@@ -1591,6 +1596,8 @@ pub mod cages {
     /// how many places are tried.
     pub const CHANCE: f32 = 0.9;
     pub const PAN_REACH: i32 = 3;
+    /// The same on a floor that has to have one.
+    pub const PAN_FAR: i32 = 6;
     pub const TRIES: usize = 60;
     /// How often it is the stuff that goes with the room.
     pub const SUITS: f32 = 0.7;
@@ -1617,7 +1624,7 @@ pub mod cages {
     pub const STIRS: f32 = 0.03;
     /// Weights are in grains of stone, by `Stuff::weighs`. What lifts the bars, the share of it that keeps them up, and the least
     /// a pan feels.
-    pub const LIFTS: f32 = 1200.;
+    pub const LIFTS: f32 = 1180.;
     pub const KEEPS: f32 = 0.9;
     pub const FEELS: f32 = 35.;
     /// The player, with nothing on; a full cell of what weighs as much as stone; and how much more there is in a heap than its skin of grains.
@@ -1625,6 +1632,13 @@ pub mod cages {
     pub const CELL: f32 = 1430.;
     pub const HEAP: f32 = 5.;
     pub const HEARD: f32 = 7.;
+}
+/// The place on a floor that asks for what was taken at the rest before it: see `crate::asks`.
+pub mod asks {
+    /// How far somebody has to see for it to be a feat to stand before them; how far from them it lies; and cells of growth beside it.
+    pub const SEES: f32 = 6.;
+    pub const NEAR: std::ops::RangeInclusive<f32> = 2.2..=6.;
+    pub const PATCH: f32 = 40.;
 }
 /// What keeps a floor from ever being a dead end: see `crate::passage`.
 pub mod passage {

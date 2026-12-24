@@ -20,6 +20,7 @@ use gem_matter::{Act, Figure, Meet, Part, Stuff, V, Zone, meet, plan, pose, yaw}
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Place { Hands, Legs, Skin, Blood }
+crate::pack::pack_all!(Place);
 impl Place {
     pub const ALL: [Place; 4] = [Place::Hands, Place::Legs, Place::Skin, Place::Blood];
     pub fn name(self) -> &'static str { ["left arm", "legs", "skin", "blood"][self as usize] }
@@ -51,6 +52,8 @@ fn holds_hot(s: Stuff) -> bool { let r = s.row(); r.warmth.takes > 0. && r.warmt
 pub struct Limbs([Option<Limb>; 4]);
 crate::pack::pack_tuple!(Limbs 0 a);
 impl Limbs {
+    /// Flesh but for one place.
+    pub fn only(p: Place, l: Limb) -> Limbs { let mut a = [None; 4]; a[p as usize] = Some(l); Limbs(a) }
     /// None for flesh.
     pub fn of(&self, p: Place) -> Option<&Limb> { self.0[p as usize].as_ref() }
     pub fn all(&self) -> impl Iterator<Item = (Place, &Limb)> { Place::ALL.into_iter().filter_map(|p| Some((p, self.of(p)?))) }
@@ -62,6 +65,8 @@ impl Limbs {
         let hush = self.all().filter_map(|(_, l)| Some(l.stuff.row().grows?.hush * l.share())).fold(0., f32::max);
         (1. + CLANKS * (self.weighs() / (TAKES as f32 * (Stuff::Iron.weighs() - Stuff::Flesh.weighs()))).max(0.)) * (1. - hush)
     }
+    /// How much of the light that falls on the player is lost on what grows on them, 0 to 1, for as long as they keep still.
+    pub fn hides(&self) -> f32 { self.of(Place::Skin).filter(|l| l.stuff.row().grows.is_some()).map_or(0., |l| HIDES * l.share()) }
     /// Whether poison finds anything in the player's veins to go round with: what mixes with water does it, as in anybody.
     pub fn quick(&self) -> bool { let s = self.bleeds(); !crate::poison::sickens(s) && meet(s, Stuff::Water).is_some_and(|m| m.0 == Meet::Foul) }
     /// What runs out of the player where they are open.
@@ -81,7 +86,7 @@ impl Limbs {
             let v: Vec<&str> = w.split(':').collect();
             let [p, stuff, left, heat, frail] = v[..] else { continue };
             let (Some(p), Some(stuff), Ok(left), Ok(heat), Ok(frail)) = (Place::ALL.into_iter().find(|k| format!("{k:?}") == p), named(stuff), left.parse(), heat.parse(), frail.parse()) else { continue };
-            let one = Limbs({ let mut a = [None; 4]; a[p as usize] = Some(Limb { stuff, left, heat, frail }); a });
+            let one = Limbs::only(p, Limb { stuff, left, heat, frail });
             if one.audit().is_ok() { all.0[p as usize] = one.0[p as usize]; }
         }
         all

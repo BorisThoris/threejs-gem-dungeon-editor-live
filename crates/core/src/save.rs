@@ -41,6 +41,7 @@ impl World {
         let _ = write!(o, " shield={} blades={}", crate::shields::to_text(self.player.gear.shield.as_ref()), self.player.gear.blades_text());
         o += &self.player.gear.piece_text();
         let _ = write!(o, " {}", self.player.limbs.to_text());
+        if let Some((p, s)) = self.slab.took { let _ = write!(o, " took={p:?}:{s:?}"); }
         if self.landing.on { o += " landing=1"; }
         self.sim.checkpoint = o;
     }
@@ -143,6 +144,7 @@ impl World {
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
         w.events.clear();
         w.fallen = get(s, "fell").map_or(vec![], |t| crate::ground::from_text(t, depth));
+        w.slab.took = get(s, "took").and_then(|v| v.split_once(':')).and_then(|(p, s)| Some((crate::limbs::Place::ALL.into_iter().find(|k| format!("{k:?}") == p)?, crate::craft::named(s)?)));
         w.landing.due = num::<u8>(s, "landing") == Some(1);
         w.enter(depth);
         if num::<u8>(s, "paid") == Some(1) { if let Some(c) = &mut w.sim.commission { c.paid = true; } w.write_checkpoint(); }

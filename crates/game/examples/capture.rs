@@ -191,6 +191,7 @@ fn caged(seed: u32, of: gem_matter::Stuff) -> World {
 ///     shield [guards] (up, in the player's left hand and the lantern down; or in every guard's) | snap (the blade in hand is notched from end to end, and goes at the next knock on iron)
 ///     found WSword FROM TO X Y (a weapon on the floor there, or that much of its length, 0 to 1; `use` takes it up) | lay (what is held, or worn, is laid down)
 ///     wound Bleed|Chill|Burn|Arm|Leg HOW (0 to 1)
+///     asks SEED Hands|Legs|Skin|Blood STUFF (what the floor after a rest asks of whoever took that)
 ///     slab [STUFF STUFF STUFF]
 ///     limb Hands|Legs|Skin|Blood STUFF HOW (0 to 1) [HEAT (to 200) [SECONDS BRITTLE]]
 ///     edge Bone|Stone|Gem|Oil|Bile|.. (bound to the blade in hand, or what it is wet with) | store Bone N (to bind) | power Set|Draw|Mend (worked; wait a moment after)
@@ -369,6 +370,20 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 let gone = (0..(n(1) as usize).min(HOOKS)).map(|k| { let by = [Some(Bone), None, Some(Ash), Some(Iron), None, Some(Venom), Some(Stone), None, Some(Bile)][k]; Gone { end: Last { fate: if by.is_some() { Fate::Lost } else { Fate::Out }, depth: 1 + k as u32 % 4, who: Delver::ALL[k % 5] }, by } }).collect();
                 *world = World::above_as(5, Delver::ALL[0], 0, Home { gone, ..Default::default() }, Default::default());
                 s.game.view.yaw = world.player.face;
+            }
+            // The second floor of that seed after a rest where that was taken, and the place on it that asks for it a few steps ahead.
+            "asks" => {
+                let p = gem_core::limbs::Place::ALL.into_iter().find(|p| format!("{p:?}") == w[2]).unwrap_or_else(|| panic!("no place called {}", w[2]));
+                let mut on = World::new(n(1) as u32, Delver::ALL[0]);
+                on.lab_limb(p, stuff(3), 1.);
+                on.lab_asks(2, Some((p, stuff(3))));
+                let of = |k: gem_core::map::ThingKind| on.floor.things.iter().rfind(|t| t.kind == k && !t.gone).map(|t| (t.x, t.y));
+                let at = of(gem_core::map::ThingKind::Bars).filter(|_| p == gem_core::limbs::Place::Blood || stuff(3).row().grows.is_none()).or_else(|| of(gem_core::map::ThingKind::Drop)).expect("it asks for nothing");
+                let a = (0..16).map(|k| k as f32 * 0.3927).max_by(|a, b| { let far = |a: f32| gem_core::nav::ray(&on.floor, at.0, at.1, a, 2.6); far(*a).total_cmp(&far(*b)) }).unwrap();
+                let d = (gem_core::nav::ray(&on.floor, at.0, at.1, a, 2.6) - 0.3).max(0.8);
+                on.lab_stand(at.0 + a.cos() * d, at.1 + a.sin() * d);
+                *world = on;
+                s.game.view.yaw = a + std::f32::consts::PI;
             }
             // The first floor, and in front of the player whoever that stuff ended on it the last time.
             "followed" => {
