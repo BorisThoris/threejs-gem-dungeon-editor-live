@@ -1,6 +1,6 @@
 //! What gets at a wall while somebody is there opens the joints its years left, by the same laws, and nothing else does.
 
-use gem_core::data::Delver;
+use gem_core::data::{Delver, Weapon};
 use gem_core::map::Biome;
 use gem_core::pieces::{Id, Stands};
 use gem_core::{Input, World};
@@ -62,6 +62,33 @@ fn frost_opens_a_wall_that_was_wet() {
     println!("dry {dry:?}, wet {once:?}, twice {twice:?}");
     assert_eq!((dry.0, dry.2), (0, 0));
     assert!(once.0 > 2 && once.1 > 0.05 && once.1 < 0.3 && twice.1 > once.1 * 1.5);
+}
+
+/// What frost has opened holds its stones less: whoever strikes there is through with fewer blows.
+#[test]
+fn a_wall_that_froze_gives_sooner() {
+    let blows = |frosts: usize| {
+        let mut w = wall(Biome::Stone);
+        for _ in 0..frosts {
+            for y in [9., 9.5, 10.] { w.lab_pour(Stuff::Water, 6.6, y); }
+            wait(&mut w, 2.);
+            for y in [9.2, 9.8] { w.lab_pour(Stuff::Ice, 6.4, y); }
+            wait(&mut w, 180.);
+        }
+        w.player.weapon = Weapon::Sword;
+        let mut n = 0;
+        while !w.floor.tile(7.5, 9.5).open() && n < 200 {
+            n += 1;
+            (w.player.x, w.player.y) = (6.3, if n % 4 < 2 { 9.25 } else { 9.75 });
+            let i = Input { aim: Some(0.), pitch: [0f32, -0.35, -0.7, -0.95][n % 7 % 4], attack: true, ..Default::default() };
+            w.step(&i);
+            for _ in 0..36 { w.player.lives = 9; w.step(&Input { attack: false, ..i }); }
+        }
+        n
+    };
+    let (dry, froze) = (blows(0), blows(6));
+    println!("a way through: dry {dry} blows, frozen six times {froze}");
+    assert!(froze < dry && froze > dry / 3, "dry {dry}, frozen {froze}");
 }
 
 /// A root that drinks its fill swells, and the joint it lies over gives way. At rest it does nothing.
