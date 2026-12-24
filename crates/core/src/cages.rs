@@ -278,6 +278,8 @@ impl World {
             (Some((f, _)), _) => self.prop(i).map_or_else(|| whole(f), |q| weighs(f, &q.body)),
             (None, ThingKind::Rubble) => whole(Figure::Rubble0.look(t.v as usize % 4)) * HEAP,
             (None, ThingKind::Bones) => whole(Figure::Bones0.look(t.v as usize % 4)),
+            // What lies about loose, unless it is on its way, or only just down and still counted among the pieces.
+            (None, _) if !self.goes(i) => crate::lying::figure(t, &self.lore.tint).map_or(0., whole),
             _ => 0.,
         });
         let at = |k: i32| (k as f32 + 0.5) / CELLS as f32;

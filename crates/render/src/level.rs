@@ -479,9 +479,8 @@ impl Level {
 
         self.pages.follow(f, new);
         self.slabs.clear();
-        self.drifts = Default::default();
         self.lids.clear();
-        if f.is_land() { self.build_land(f); self.build_rubble_top(f); self.stone_decks(f); if let Some(form) = &self.form { self.drifts.build(f, form, &self.biomes, &mut self.slabs); } self.loosen(f); self.slabs.sort_by_key(Slab::program); return (new, true); }
+        if f.is_land() { self.build_land(f); self.build_rubble_top(f); self.stone_decks(f); self.loosen(f); self.slabs.sort_by_key(Slab::program); return (new, true); }
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         // Where the ground, or the water, can be seen to be.
         let ground = |x: i32, y: i32| snap(f.ground[id(x, y)] - if f.tiles[id(x, y)] == Tile::Water { SUNK } else { 0. });
@@ -554,7 +553,6 @@ impl Level {
                 }
             }
         } }
-        self.drifts.build(f, form, &self.biomes, &mut self.slabs);
         self.beams(f);
         self.stone_decks(f);
         // What the roof stands on its pillars with.
@@ -834,6 +832,11 @@ impl Level {
         for (t, h) in self.texels.iter_mut().zip(&all) { if t[0] < 128 && t[2] & 64 != 0 { t[2] = t[2] & 0xc0 | ((h + CONE * 1.42 + 2.) * 2.).ceil().clamp(0., 63.) as u8; } }
     }
 
+    /// What lies loose on the floor, heaped or as it came off the walls, if any of it is another than before. Call it when the floor is built.
+    pub fn loose(&mut self, w: Option<&gem_core::World>, f: &Floor, dt: f32) -> Option<Vec<Slab>> {
+        let (a, b) = (self.heaps.follow(w, &self.biomes, dt), self.drifts.follow(f, self.form.as_ref(), &self.biomes));
+        (a || b).then(|| self.heaps.slabs.iter().chain(&self.drifts.slabs).copied().collect())
+    }
     /// Where whatever stands there is drawn: on the ground, or on what is heaped there.
     pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.floor_at(x, y) + self.heaps.over(x, y).max(self.drifts.over(x, y)) }
     /// How much higher what came off the wall lies there than where the rules have feet.

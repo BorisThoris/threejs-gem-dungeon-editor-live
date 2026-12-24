@@ -66,6 +66,8 @@ pub fn stands_out(way: &Way, own: u32, side: usize) -> i32 {
     if dice(own, side as i32 * 4 + 2, 2) == 0 { v } else { -v.min(BACK) }
 }
 
+/// The first of the two ways in which rock lies that was dug into.
+pub const ROCK: u8 = 5;
 /// What stands in every tile, for `Walls` to keep from the day the floor is made.
 pub fn plots(f: &Floor) -> Vec<Plot> {
     if f.is_land() { return vec![]; }
@@ -328,7 +330,7 @@ pub fn without((mut from, mut upto): Flat, (a, b): Flat, k: usize) -> Vec<Flat> 
     }
     out
 }
-fn by_tile(l: Flat, k: usize) -> Vec<Flat> {
+pub(crate) fn by_tile(l: Flat, k: usize) -> Vec<Flat> {
     let mut all = vec![l];
     for i in (0..2).filter(|i| *i != k) {
         all = all.into_iter().flat_map(|(from, upto)| (from[i].div_euclid(TILE)..=(upto[i] - 1).div_euclid(TILE)).map(move |t| { let (mut a, mut b) = (from, upto); (a[i], b[i]) = (a[i].max(t * TILE), b[i].min(t * TILE + TILE)); (a, b) })).collect();

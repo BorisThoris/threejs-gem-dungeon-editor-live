@@ -5,6 +5,8 @@ use crate::sdf::*;
 use crate::{Act, Figure};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
+/// How high the middle of a hook's board is.
+pub const HOOK: f32 = 1.75;
 /// The run of the grain in a board.
 fn boards(p: V) -> f32 { hash2((p.0 * 5.).floor() as i32, 0, 21) * 0.8 - 0.4 + if (p.2 * 7. + p.0 * 3.).sin() > 0.86 { -0.7 } else { 0. } }
 
@@ -68,6 +70,12 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             // White where the flame stands behind the glass, so that it is a point of light from far off.
             m.put(if m.lit { mat(FIRE).up(1.8).glow(1.).pat(|p| if p.2.abs() < 0.07 { 1. } else { -0.7 }) } else { mt(BLACK, 1.4) }, block(0.078, 0.078, 0.125, 0.01), v(0., 0.42, 1.99));
         }
+        // A board of its own for each, so that one can be told from the next, and iron bent up at the end.
+        Hook | HookLamp => {
+            m.put(mt(WOOD, 0.2).pat(boards), block(0.085, 0.022, 0.17, 0.008), v(0., 0.022, HOOK));
+            m.limb(PLATE.up(0.6), v(0., 0.04, HOOK + 0.07), v(0., 0.17, HOOK + 0.07), 0.018, 0.018).limb(PLATE.up(0.9), v(0., 0.17, HOOK + 0.07), v(0., 0.20, HOOK + 0.14), 0.018, 0.016);
+            if f == HookLamp { crate::rig::lantern(m, v(0., 0.16, HOOK + 0.08), (0., 0.)); }
+        }
         // Two horns of oak on an iron plate, the rope wound on them in a figure of eight and gone up the wall.
         Cleat => {
             let rope = |up: f32| mt(BONE, -1.1 + up);
@@ -79,8 +87,8 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         // Dressed below, as whoever stood under it knew it, and rough where nobody ever saw it.
         Slab => {
             let stone = mt(STONE, -0.2);
-            m.put(stone.pat(|p| if (p.0 * 2. + 0.5).fract().abs() < 0.06 || (p.1 * 2. + 0.5).fract().abs() < 0.06 { -1.2 } else { 0. }), block(0.47, 0.46, 0.07, 0.03), v(0., 0., 0.08));
-            for (x, y, r) in [(-0.2, 0.15, 0.2), (0.22, -0.2, 0.17), (0.15, 0.25, 0.14), (-0.25, -0.25, 0.15)] { m.put(stone.up(-0.6), ball(r, r, 0.09), v(x, y, 0.15)); }
+            m.put(stone.pat(|p| if (p.0 * 2. + 0.5).fract().abs() < 0.06 || (p.1 * 2. + 0.5).fract().abs() < 0.06 { -0.5 } else { 0. }), block(0.47, 0.46, 0.07, 0.03), v(0., 0., 0.08));
+            for (x, y, r) in [(-0.2, 0.15, 0.2), (0.22, -0.2, 0.17), (0.15, 0.25, 0.14), (-0.25, -0.25, 0.15)] { m.put(stone.up(-0.3), ball(r, r, 0.09), v(x, y, 0.15)); }
         }
         // Four planks on two joists, laid flush, and no two of one age.
         Boards => {

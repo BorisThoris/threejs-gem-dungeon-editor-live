@@ -7,7 +7,7 @@ use crate::map::Floor;
 use crate::state::*;
 use crate::tuning::heaps::HIGH;
 use crate::tuning::wet::CELLS;
-use gem_matter::bank::rests;
+use gem_matter::bank::stands_up;
 use std::collections::BTreeMap;
 
 /// Corners of cells in a tile, each way.
@@ -52,7 +52,7 @@ impl World {
     /// The shape of all heaps, if any of them is another than before.
     pub(crate) fn mounds_step(&mut self) { if self.pools.run.beat.is_multiple_of(LOOKS) { self.mounds_lie(); } }
     pub(crate) fn mounds_lie(&mut self) {
-        let heaped = || self.pools.cells.iter().filter(|c| rests(c.stuff).is_some());
+        let heaped = || self.pools.cells.iter().filter(|c| stands_up(c.stuff));
         // The same whatever order they are listed in.
         let sum = heaped().fold(0u32, |s, c| s.wrapping_add((c.at + 1).wrapping_mul(0x9e37_79b1) ^ c.deep.to_bits().wrapping_mul(0x85eb_ca6b)));
         if sum == self.floor.heaps.sum { return; }

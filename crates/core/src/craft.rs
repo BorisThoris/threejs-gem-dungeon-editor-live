@@ -36,6 +36,19 @@ impl Store {
     pub(crate) fn add(&mut self, s: Stuff, n: u16) { self.0[s as usize] += n.min(self.room(s)); }
     /// All of `n` or nothing.
     pub(crate) fn spend(&mut self, s: Stuff, n: u16) -> bool { let had = self.of(s); if had >= n { self.0[s as usize] = had - n; } had >= n }
+    /// How much there is for a work that takes `n` of it: of the stuff itself, and if that is not enough, but some, of what makes it up.
+    pub fn towards(&self, s: Stuff, n: u16) -> u16 { let had = self.of(s); had + if had < n { self.fills(s, n) } else { 0 } }
+    /// Only where that would not do it by itself.
+    fn fills(&self, s: Stuff, n: u16) -> u16 { s.made_up().map_or(0, |o| self.of(o)).min(n) }
+    /// `n` for such a work, its own first, or nothing. Says how much of each went.
+    pub(crate) fn pays(&mut self, s: Stuff, n: u16) -> Option<[(Stuff, u16); 2]> {
+        if self.towards(s, n) < n { return None; }
+        let own = self.of(s).min(n);
+        let o = s.made_up().unwrap_or(s);
+        self.0[s as usize] -= own;
+        self.0[o as usize] -= n - own;
+        Some([(s, own), (o, n - own)])
+    }
     pub(crate) fn count() -> [u32; Stuff::ALL.len()] { [0; Stuff::ALL.len()] }
     pub(crate) fn clear(&mut self) { *self = Store::default(); }
 }
@@ -55,9 +68,11 @@ crate::pack::pack!(Bound { edges, coats });
 
 /// How much of it a blade takes up, in full cells.
 fn takes(s: Stuff) -> f32 { if sickens(s) { crate::tuning::poison::COAT } else { DIP_TAKES } }
+/// Whether an edge of it may have something harder in it. Never the other way about: that would be a worse edge than it says.
+fn edge_filled(s: Stuff) -> bool { s.made_up().is_some_and(|o| o.row().edge > s.row().edge) }
 /// Whether a blade comes out of it wet with something worth having there.
 pub fn coats(s: Stuff) -> bool { s.row().flow.is_some() && (flares(s) || eats(s) || sickens(s)) }
-fn flares(s: Stuff) -> bool { meet(s, Stuff::Ember) == Some((Meet::Light, true)) }
+pub(crate) fn flares(s: Stuff) -> bool { meet(s, Stuff::Ember) == Some((Meet::Light, true)) }
 fn eats(s: Stuff) -> bool { meet(s, Stuff::Iron) == Some((Meet::Eat, true)) }
 
 pub(crate) fn named(s: &str) -> Option<Stuff> { Stuff::ALL.into_iter().find(|k| format!("{k:?}") == s) }
@@ -140,7 +155,7 @@ impl World {
     // ------------------------------------------------------------ binding
     /// How much there is of a stuff for the blade in hand: what is kept, and what is left of it on the edge, for that comes off
     /// again.
-    pub fn to_hand(&self, s: Stuff) -> u16 { self.player.craft.store.of(s) + self.on_edge(s) }
+    pub fn to_hand(&self, s: Stuff) -> u16 { let (on, store) = (self.on_edge(s), &self.player.craft.store); on + if edge_filled(s) && store.of(s) + on > 0 { store.towards(s, EDGE_TAKES.saturating_sub(on)) } else { store.of(s) } }
     fn on_edge(&self, s: Stuff) -> u16 { let p = &self.player; p.gear.bound.edges[p.weapon as usize].filter(|e| e.stuff == s).map_or(0, |e| e.left) }
     /// Whether a stuff would go on the blade in hand, and what is wrong if not.
     fn binds(&self, s: Stuff) -> Result<(), String> {
@@ -211,7 +226,8 @@ impl World {
     fn bind(&mut self, s: Stuff) {
         let (x, y, w) = (self.player.x, self.player.y, self.player.weapon as usize);
         if let Some(e) = self.player.gear.bound.edges[w].take() { let over = e.left.saturating_sub(self.player.craft.store.room(e.stuff)); self.player.craft.store.add(e.stuff, e.left); self.edge_dust(e.stuff, over, x, y, self.player.face); }
-        if !self.player.craft.store.spend(s, EDGE_TAKES) { return; }
+        let store = &mut self.player.craft.store;
+        if !(store.spend(s, EDGE_TAKES) || edge_filled(s) && store.pays(s, EDGE_TAKES).is_some()) { return; }
         self.player.gear.bound.edges[w] = Some(Edge { stuff: s, left: EDGE_TAKES });
         // Whoever works at the edge has the blade out of the fire.
         self.player.gear.irons.held = None;
@@ -244,7 +260,7 @@ impl World {
     pub(crate) fn edge_wears(&mut self, met: f32, far: f32) -> bool {
         let (x, y, a, w) = (self.player.x, self.player.y, self.player.face, self.player.weapon as usize);
         // Iron on something hard is a spark, and a spark is enough for oil. Over 1 it is being eaten, not struck.
-        if (SPARKS..=1.).contains(&met) && self.player.gear.bound.coats[w].is_some_and(|c| flares(c.stuff)) && self.player.blade_heat(self.time) <= 0. { self.light_blade(); }
+        if (SPARKS..=1.).contains(&met) && self.player.gear.bound.coats[w].is_some_and(|c| flares(c.stuff)) && self.player.blade_heat(self.time) <= 0. { self.light_blade(0.6); }
         let Some(mut e) = self.player.gear.bound.edges[w] else { return false };
         let Some(h) = e.stuff.hone() else { return false };
         let all = h.shatters && met >= SHATTERS;
@@ -369,7 +385,8 @@ pub fn edge_rgb(s: Stuff) -> [u8; 3] { s.rgb().unwrap_or([150, 156, 166]) }
 
 /// Repaints the blade of a hand with what is bound to it. `edge`: the places along it, in an order that is the same every
 /// time; `flat`: all the rest of its iron.
-pub(crate) fn dress(b: &mut Body, g: &Bound, w: Weapon, edge: &[usize], flat: &[usize]) {
+pub(crate) fn dress(b: &mut Body, gear: &crate::gear::Gear, w: Weapon, edge: &[usize], flat: &[usize], along: &[u8]) {
+    let (g, bare) = (&gear.bound, gear.blaze.bare(w));
     let tint = |rgb: [u8; 3], i: usize| { let k = 0.78 + 0.44 * ((i as u32).wrapping_mul(0x9e37_79b1) >> 24) as f32 / 255.; rgb.map(|c| (c as f32 * k).min(255.) as u8) };
     if let Some(e) = g.edges[w as usize] {
         let n = (edge.len() * e.left as usize).div_ceil(EDGE_TAKES as usize);
@@ -377,6 +394,7 @@ pub(crate) fn dress(b: &mut Body, g: &Bound, w: Weapon, edge: &[usize], flat: &[
     }
     if let Some(c) = g.coats[w as usize] {
         // Wet runs down the flat of it, thicker in some places than in others.
-        for &i in flat.iter().chain(edge) { if (i as u32).wrapping_mul(0x85eb_ca6b) >> 30 != 0 { let (was, wet) = (b.skin[i].rgb, tint(edge_rgb(c.stuff), i)); b.skin[i].rgb = std::array::from_fn(|k| ((was[k] as u16 + wet[k] as u16 * 3) / 4) as u8); } }
+        // And where it has burnt off there is none.
+        for &i in flat.iter().chain(edge).filter(|i| bare == 0 || along[**i] == crate::blaze::NONE || bare >> along[**i] & 1 == 0) { if (i as u32).wrapping_mul(0x85eb_ca6b) >> 30 != 0 { let (was, wet) = (b.skin[i].rgb, tint(edge_rgb(c.stuff), i)); b.skin[i].rgb = std::array::from_fn(|k| ((was[k] as u16 + wet[k] as u16 * 3) / 4) as u8); } }
     }
 }

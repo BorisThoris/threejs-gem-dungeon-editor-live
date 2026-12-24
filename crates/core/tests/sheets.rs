@@ -133,17 +133,19 @@ fn wick(kind: MobKind) -> World { let mut w = bare(); w.lab_beast(kind, AT.0, AT
 fn pin(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { for m in &mut w.mobs { if m.mode != Mode::Dead { (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; } } step(w, Input::default()); } }
 #[test]
 fn fire_is_done_with_a_wick_sooner_than_with_bones() {
-    // Out of the fire again after so many tenths, and then they are left to themselves for ten seconds.
-    let burns = |kind, fire: f32| {
+    // Out of the fire again after so many seconds, and then they are left to themselves for ten. `k`: how long it stood there before, so
+    // that the dice fall otherwise each time. One that burns by itself is done for sooner or later as they fall, by a third or more, so a
+    // few say nothing: a pick that lay on this floor all at once turned the answer round.
+    let burns = |kind, k: u32, fire: f32| {
         let mut w = wick(kind);
-        pin(&mut w, 0.2);
+        pin(&mut w, 0.2 + k as f32 * 0.35);
         w.lab_light(AT.0, AT.1);
         pin(&mut w, fire);
         w.fires.clear();
         for t in 0..100 { if w.mobs.first().is_none_or(|m| m.mode == Mode::Dead || m.gone) { return t; } pin(&mut w, 0.1); w.fires.clear(); }
         100
     };
-    let of = |kind| [0.3, 0.6, 1.].map(|f| burns(kind, f));
+    let of = |kind| std::thread::scope(|s| [0.3, 0.6, 1.].map(|f| s.spawn(move || (0..30).map(|k| burns(kind, k, f)).collect::<Vec<i32>>())).map(|h| h.join().unwrap())).concat();
     let (it, bone) = (of(MobKind::Wick), of(MobKind::Bonehand));
     println!("tenths of a second until it is done for, 100 for never: a wick {it:?}, plain bones {bone:?}");
     assert!(it.iter().all(|t| *t < 100) && it.iter().sum::<i32>() * 4 < bone.iter().sum::<i32>() * 3, "{it:?} {bone:?}");
@@ -375,4 +377,30 @@ fn what_is_kept_as_a_draft_can_be_used() {
     let w = bare();
     w.shown();
     assert_eq!(w.lab_fits(9), Ok(()));
+}
+/// Nothing in it is in danger until a tub goes over, and then what lay there white is as good as a fire.
+#[test]
+fn a_tub_in_the_limepit_sets_it_off_and_nothing_else_does() {
+    let (mut n, mut went) = (0, 0);
+    for (mut w, r) in rooms(Made::Limepit) {
+        w.mobs.clear();
+        let hot = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Quicklime).map(|c| c.warm).fold(0., f32::max) > 100.;
+        for _ in 0..300 { step(&mut w, Input::default()); assert!(!hot(&w), "it was dry"); }
+        let tubs: Vec<(f32, f32)> = w.floor.things.iter().filter(|t| t.room == r && t.kind == ThingKind::Tub).map(|t| (t.x, t.y)).collect();
+        assert!((1..=2).contains(&tubs.len()), "{tubs:?}");
+        let l = w.floor.made.iter().find(|m| m.what == Made::Limepit).unwrap().lies[0];
+        // From the far side of it, so that it goes over towards the lime.
+        let (dx, dy) = (tubs[0].0 - l.x, tubs[0].1 - l.y);
+        let d = dx.hypot(dy);
+        let p = (tubs[0].0 + dx / d * 1.05, tubs[0].1 + dy / d * 1.05);
+        if !w.floor.tile(p.0, p.1).open() { continue; }
+        n += 1;
+        stand(&mut w, p);
+        let mut did = false;
+        for _ in 0..5 { act(&mut w, Weapon::Sword, false, tubs[0]); did |= hot(&w); }
+        for _ in 0..240 { step(&mut w, Input::default()); did |= hot(&w); }
+        went += did as i32;
+    }
+    println!("{went} of {n} went off");
+    assert!(n >= 4 && went * 2 >= n, "{went} of {n}");
 }

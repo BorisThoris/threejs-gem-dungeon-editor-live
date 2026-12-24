@@ -159,6 +159,7 @@ pub const THINGS: &[(ThingKind, Look)] = { use ThingKind::*; &[
     (Sac, big("...x...|..xxx..|.xx+xx.|.x+xxx.|.xxxxx.|..xxx..|.......", MOSS[5])),
     (Sporecap, big("..xxx..|.x+x+x.|xxxxxxx|x+xxx+x|...o...|...o...|..ooo..", RED[4])),
     (Ore, big("xx.....|xx..xx.|....xx.|.xx....|.xx..xx|.....xx|.......", GOLD[4])),
+    (Glim, big("...+...|..+x+..|.+xxx+.|+xxxxx+|.+xxx+.|..+x+..|...+...", BLUE[5])),
     (Slip, big(".xxxxx.|.xooox.|.xxxxx.|.xooox.|.xxxxx.|.xooxx.|.xxxxx.", LINEN[5])),
     (Sluice, big("xxxxxxx|x..x..x|xxxxxxx|x..x..x|xxxxxxx|.+.+.+.|+.+.+.+", BLUE[4])),
     (Post, small(".xxxxx.|...x...|...x...|...x...|...x...|...x...|..xxx..", WOOD[5])),
@@ -184,6 +185,7 @@ pub const THINGS: &[(ThingKind, Look)] = { use ThingKind::*; &[
     (Keepsake, small("...o...|...o...|.xxxxx.|.x...x.|.x.+.x.|.x...x.|.xxxxx.", GOLD[4])),
     (Scuttle, small(".......|..xxx..|.xoxox.|.xxoxx.|.xoxox.|..xxx..|.......", IRON[3])),
     (Ledge, small(".......|.......|xxxxxxx|xxxxxxx|.o...o.|.......|.......", WOOD[4])),
+    (Hook, small("..xxx..|..xxx..|...x...|...x...|.x.x...|.xxx...|.......", IRON[4])),
     (Bed, small(".xxxxx.|.xoooxx|.xxxxxx|.xxxxxx|.xxxxxx|.xxxxxx|.xxxxx.", LINEN[2])),
     (Cabbage, small(".......|..xxx..|.x.x.x.|.xxxxx.|.x.x.x.|..xxx..|.......", MOSS[5])),
     (Herbs, small("x..x..x|x..x..x|.x.x.x.|..xxx..|..ooo..|.ooooo.|.......", VIOLET[4])),
@@ -555,7 +557,7 @@ pub fn names() -> Vec<(&'static str, String)> {
     out.extend(MOBS.iter().map(|m| ("mob", low(m.0))));
     out.extend(Stuff::ALL.iter().filter(|s| s.row().flow.is_some() || s.row().grows.is_some()).map(|s| ("stuff", s.row().name.into())));
     out.extend(DOORS.iter().map(|d| ("door", low(d.0))));
-    out.extend([Tale::Charred, Tale::Bled, Tale::Disarmed, Tale::Eaten, Tale::Dug, Tale::Cooled].map(|t| ("tale", low(t))));
+    out.extend([Tale::Charred, Tale::Bled, Tale::Disarmed, Tale::Eaten, Tale::Dug, Tale::Cooled, Tale::Followed].map(|t| ("tale", low(t))));
     out.extend([("stuff", "standing water"), ("wall", "cracked wall"), ("fire", "fire"), ("secret", "hollow"), ("secret", "stowed"), ("secret", "frozen")].map(|n| (n.0, n.1.into())));
     out
 }

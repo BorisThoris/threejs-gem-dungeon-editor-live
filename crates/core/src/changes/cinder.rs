@@ -178,7 +178,7 @@ impl World {
             if sears(s.stuff) {
                 let q = pose[plan(m.figure()).slots[at].part as usize].put(plan(m.figure()).slots[at].at);
                 // Iron has been through it. And some of it goes where the blow went.
-                if self.sim.edge.is_some() { self.light_blade(); }
+                if self.sim.edge.is_some() { self.light_blade(0.8); }
                 let (x, y) = self.home(q.0, q.1, q.2, self.within(m.x, m.y));
                 if let Some(sap) = m.sap() { let rgb = sap.row().flow.map_or([0; 3], |f| f.rgb); for k in 0..SPRAY { let u = k as f32 / SPRAY as f32 - 0.5; self.free(Grain::dust(x, y, q.2, (way.0 * (1.6 + u) - way.1 * u * 2.4, way.1 * (1.6 + u) + way.0 * u * 2.4, 1.4 + 2. * (u * u)), sap, rgb)); } }
             } else {

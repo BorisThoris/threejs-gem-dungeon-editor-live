@@ -68,7 +68,9 @@ fn pieces_fill_their_tile_and_know_their_neighbours() {
                 m[k] += if j.side as usize == UP || (j.side as usize) < UP && SIDES[j.side as usize].0 + SIDES[j.side as usize].1 > 0 { 0.01 } else { -0.01 };
                 let (o, back) = w.floor.stands_at(m).unwrap();
                 assert_eq!(o.id, id, "{j:?}");
-                if o.kind == Kind::Laid { assert!(back.iter().any(|q| q.to == Some(j.of) && q.from == j.from && q.upto == j.upto && q.open == j.open && q.wide == j.wide), "{j:?}"); }
+                // A flag is not as deep as the foot of the wall beside it; stones of walls have worn edges, and flags none.
+                if o.kind == Kind::Laid && o.edge == 0. { assert!(back.iter().any(|q| q.to == Some(j.of)), "{j:?}"); }
+                else if o.kind == Kind::Laid { assert!(back.iter().any(|q| q.to == Some(j.of) && q.from == j.from && q.upto == j.upto && q.open == j.open && q.wide == j.wide), "{j:?}"); }
             }
         }
     }
@@ -159,4 +161,59 @@ fn stones_fill_a_wall_and_break_their_joints() {
     } }
     println!("{pieces} stones in {tiles} tiles, {:.1} each and {most} at most; {through} of {upright} upright joints go on; {:.0} microseconds a tile", pieces as f64 / tiles as f64, took * 1e6 / tiles as f64);
     assert!(through * 20 < upright, "{through} of {upright}");
+}
+
+/// Flags and roofs answer as walls do: they fill their floor, every joint is told of from both sides, the ground begins under them and
+/// the room over them, and one asked for by itself is the same as among the others.
+#[test]
+fn floors_and_roofs_are_pieces_too() {
+    let (mut flags, mut over, mut joints, mut tiles, mut took) = (0, 0, 0, 0, 0.);
+    for s in 0..6 {
+        let w = World::lab_on(map::Floor::generate(seed(s), 1 + s % 3, map::Options::default()));
+        let f = &w.floor;
+        for i in (0..f.tiles.len()).filter(|i| f.tiles[*i].open()).step_by(29) {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            let (floor, roof) = (f.steps_in(i).is_none() && !f.flags(x, y).is_empty(), !f.overhead(x, y).is_empty());
+            if !floor && !roof { continue; }
+            let clock = std::time::Instant::now();
+            let t = f.stands_in([x as f32, y as f32, f.ground[i] - 2.], [x as f32 + 1., y as f32 + 1., f.ceil[i] + 2.], true);
+            took += clock.elapsed().as_secs_f64();
+            tiles += 1;
+            let mid = |k: i32| (k as f32 + 0.5) / 24.;
+            for k in 0..24 * 24 {
+                let at = |z: f32| [x as f32 + mid(k % 24), y as f32 + mid(k / 24), z];
+                let count = |z: f32| t.pieces.iter().filter(|p| p.kind == Kind::Laid && p.holds(at(z))).count();
+                if floor { assert_eq!(count(f.ground[i] - 0.02), 1, "a flag, and one only"); assert_eq!(count(f.ground[i] + 0.02), 0); }
+                if roof { assert_eq!(count(f.ceil[i] + 0.02), 1, "a slab, and one only"); }
+            }
+            for p in t.pieces.iter().filter(|p| p.kind == Kind::Laid && p.to[2] - p.from[2] < 0.3) {
+                let m = p.mid();
+                if (m[0].floor() as i32, m[1].floor() as i32) != (x, y) { continue; }
+                if p.to[2] <= f.ground[i] { flags += 1; } else { over += 1; }
+                let (one, own) = f.stands_at(m).unwrap();
+                if one.id != p.id { assert!(one.from[2] < p.from[2], "only what crosses under it"); continue; }
+                assert_eq!((&one, own.iter().collect::<Vec<_>>()), (p, t.round(p.id).collect()));
+                for j in &own {
+                    joints += 1;
+                    let Some(to) = j.to else { continue };
+                    if to.ground() { continue; }
+                    let (k, on) = along(j.side as usize);
+                    let mut n = [0, 1, 2].map(|i| (j.from[i] + j.upto[i]) / 2.);
+                    n[k] += if on { 0.01 } else { -0.01 };
+                    let (o, back) = f.stands_at(n).unwrap();
+                    assert_eq!(o.id, to);
+                    // A stone of a wall counts what lies against its face as air, and only those have worn edges; and a joist is let into the beam it crosses.
+                    let wall = o.edge > 0.;
+                    let into = p.to[2] > f.ground[i] && o.from[k] < j.from[k] - 0.01 && o.to[k] > j.from[k] + 0.01;
+                    assert!(wall || into || back.iter().any(|b| b.to == Some(p.id)), "{j:?} is not told of by {o:?}");
+                }
+                if p.to[2] <= f.ground[i] {
+                    assert!(own.iter().any(|j| j.side as usize == UP && j.to.is_none()) && own.iter().any(|j| j.side as usize == DOWN && j.to.is_some_and(|t| t.ground())), "it lies on the ground, and is walked on: {own:?}");
+                    assert_eq!(f.stands_at([m[0], m[1], p.from[2] - 0.01]).unwrap().0.kind, Kind::Rock);
+                }
+            }
+        }
+    }
+    println!("{flags} flags and {over} pieces overhead, {joints} joints, in {tiles} tiles; {:.0} microseconds a tile", took * 1e6 / tiles as f64);
+    assert!(flags > 100 && over > 100);
 }

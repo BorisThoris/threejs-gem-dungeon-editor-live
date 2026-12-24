@@ -25,19 +25,26 @@ impl Floor {
         if of == Stuff::Wood || self.bare(i) { return None; }
         Some(if matches!(self.near_at(i), Biome::Moss | Biome::Bone) { Stuff::Clay } else { Stuff::Lime })
     }
+    /// How wet the ground is that a wall stands in, 0 to 1: by the water there was before anybody built, and moss holds some of its
+    /// own. It is what has loosened its joints, and it can be seen at the foot of it.
+    pub fn wet_ground(&self, x: i32, y: i32) -> f32 {
+        let at = |x: i32, y: i32| (x >= 0 && y >= 0 && x < self.w && y < self.h).then(|| (y * self.w + x) as usize);
+        let Some(i) = at(x, y) else { return 0. };
+        if SIDES.iter().filter_map(|s| at(x + s.0, y + s.1)).any(|j| self.tiles[j] == Tile::Water) { return 1. }
+        let moss = self.near_at(i) == Biome::Moss;
+        ((self.nature.at(x as f32 + 0.5, y as f32 + 0.5, Bent::Wet) - DAMP_FROM) / (1. - DAMP_FROM)).max(if moss { MOSS_DAMP } else { 0. })
+    }
     fn gets_at(&self, x: i32, y: i32) -> Place {
         let i = (y * self.w + x) as usize;
         let at = |x: i32, y: i32| (x >= 0 && y >= 0 && x < self.w && y < self.h).then(|| (y * self.w + x) as usize);
-        let (mut foot, mut top, mut pool) = (f32::MAX, f32::MIN, false);
+        let (mut foot, mut top) = (f32::MAX, f32::MIN);
         for j in SIDES.iter().filter_map(|s| at(x + s.0, y + s.1)).filter(|j| self.tiles[*j].open()) {
             (foot, top) = (foot.min(self.ground[j]), top.max(self.ceil[j]));
-            pool |= self.tiles[j] == Tile::Water;
         }
         let (mx, my) = (x as f32 + 0.5, y as f32 + 0.5);
         let moss = self.near_at(i) == Biome::Moss;
-        let ground = if pool { 1. } else { ((self.nature.at(mx, my, Bent::Wet) - DAMP_FROM) / (1. - DAMP_FROM)).max(if moss { MOSS_DAMP } else { 0. }) };
         Place {
-            foot, top, ground, roof: roof_damp(self, i), years: YEARS / self.depth.max(1) as f32,
+            foot, top, ground: self.wet_ground(x, y), roof: roof_damp(self, i), years: YEARS / self.depth.max(1) as f32,
             // Cold comes down the way one came in, and no further.
             frost: self.depth == 1 && (mx - self.start.0).hypot(my - self.start.1) < FROST_REACH,
             seed: moss.then_some(Stuff::Creeper),
