@@ -411,6 +411,8 @@ What keeps it there, and must go on doing so:
 - Nothing moves that lies. Pools are looked at a sixteenth at a time, loose grains an eighth.
 - There are ends: 16,000 grains, 4,096 wet cells, 420 cells looked at by one pour. Past them the oldest dust makes room.
 - The card is told only which blocks of a body changed.
+- Of where things stand it is told only what is new: `changed` in `render/src/grains.rs` compares with what the card has, so nobody has to say that something moved. A row that changed by itself goes from its first new texel to its last, and several beside each other go whole, since asking costs more than the bytes. A figure at rest is posed once and kept with the address of its plan, for the lab's draft gets a new one whenever its sheet is changed.
+- `cost` says at the end which scenes are over 0.7 ms at the 99th step. That is meant for the web's program on this PC, where a weak machine needs about six times as long; a native run says it too, but the measure is not made for it. A part of a scene's name runs that scene alone.
 
 Budget: all of it at once stays under 2 ms in the middle and 8 ms at the 99th, native. A phase that breaks this is not done.
 
