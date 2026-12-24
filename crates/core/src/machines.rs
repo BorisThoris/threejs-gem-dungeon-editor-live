@@ -18,7 +18,7 @@ use crate::ether::Body;
 use crate::map::*;
 use crate::shards::{weight, whole};
 use crate::state::*;
-use crate::traps::DEAD;
+use crate::traps::{DEAD, trodden_by};
 use crate::tuning::{DT, machines::*, noise, traps::{DART_ARMS, HEAVY, QUIVER, ROW}};
 use gem_matter::{Figure, Stuff, V, Zone, machines::{BOLT_H, LINKS}, plan, slow};
 use std::f32::consts::FRAC_PI_2;
@@ -209,7 +209,7 @@ impl World {
         let (x, y, up) = (t.x, t.y, t.state == 0);
         let (tx, ty) = (x.floor() as i32, y.floor() as i32);
         // Counting every grain is dear, so what lies there is looked at now and then.
-        let lies = (self.sim.beat.wrapping_add(i as u32 * 5)).is_multiple_of(LOOKS) && self.lying(tx, ty, PRESS_ONE, true) >= PRESSES;
+        let lies = (self.sim.beat.wrapping_add(i as u32 * 5)).is_multiple_of(LOOKS) && trodden_by(|from| self.lying(tx, ty, from, true));
         if !trod && !lies {
             let t = &mut self.floor.things[i];
             if up { t.on = false; } else { t.t += DT; if t.t > RISES { (t.state, t.t, t.on) = (0, 0., false); } }

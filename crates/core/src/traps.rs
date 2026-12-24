@@ -45,6 +45,10 @@ pub fn works(f: Figure, b: &Body) -> bool {
 fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
 pub(crate) fn eats(s: Stuff) -> bool { Stuff::ALL.into_iter().any(|o| meet(s, o) == Some((Meet::Eat, true))) }
 
+/// Whether what lies there does to a trap what feet do. `lies` says how much there is of what weighs so much or more, each by itself. Things
+/// that are too light one by one do it together, once they weigh what somebody does who treads on it.
+pub(crate) fn trodden_by(lies: impl Fn(f32) -> f32) -> bool { let all = lies(0.); all >= crate::tuning::cages::YOU || all >= WEIGHT && lies(HEAVY) >= WEIGHT }
+
 impl World {
     // ------------------------------------------------------------ the clock of it
     pub(crate) fn trap_step(&mut self, i: usize) {
@@ -119,8 +123,7 @@ impl World {
     }
     /// Whether what lies on a tile is too much for a spring: rubble, ice, a suit of plates, or enough loose grains. What came off
     /// a creature and is still worth something to it does not count, for it does not lie still; nor does anybody alive.
-    /// Things that are too light one by one do it together, once they weigh what somebody does who treads on it.
-    fn trap_held(&self, x: f32, y: f32) -> bool { let on = |from| self.weight_lying(x.floor() as i32, y.floor() as i32, from, true); on(HEAVY) >= WEIGHT || on(0.) >= crate::tuning::cages::YOU }
+    fn trap_held(&self, x: f32, y: f32) -> bool { trodden_by(|from| self.weight_lying(x.floor() as i32, y.floor() as i32, from, true)) }
 
     // ------------------------------------------------------------ what it does
     /// Whether the player's feet are on it. Whoever is on another level, or in the air over it, does not tread on it.
