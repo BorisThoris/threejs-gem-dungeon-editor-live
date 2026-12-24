@@ -6,7 +6,6 @@
 //! `Sky::lying` is how deep it lies all over: what counts on floors below, where the clock goes on, and what a save has. When
 //! the land is opened the cells are laid by it.
 
-use crate::map::*;
 use crate::state::*;
 use crate::ether::Grain;
 use crate::tuning::{DT, season::BELOW, sky::{COVERS, MELTS}, snow::*, wet::CELLS};
