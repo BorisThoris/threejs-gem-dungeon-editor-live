@@ -28,9 +28,17 @@ pub struct Anatomy { pub organs: &'static [Organ], /// What runs out of it where
     /// Seconds a charge stops its works for.
     pub shorts: f32,
     /// It is made of whatever it has last crossed: what runs in it is what it is.
-    pub drinks: bool }
+    pub drinks: bool,
+    /// What runs in it is what it is made of, and goes hard wherever `MEETINGS` says so: it is stiff there until it is hot again.
+    pub sets: bool,
+    /// It grows plates, of what its plates are made of, out of loose ether.
+    pub plates: bool,
+    /// It stands where it stands. This grows out from it, and it feels and holds whoever is in that.
+    pub roots: Option<Stuff>,
+    /// Asleep, it is one of these to look at.
+    pub shams: Option<Figure> }
 /// Nothing out of the ordinary.
-const PLAIN: Anatomy = Anatomy { organs: &[], bleeds: None, straps: 0., hard: false, mends: None, runs_on: 0., shorts: 0., drinks: false };
+const PLAIN: Anatomy = Anatomy { organs: &[], bleeds: None, straps: 0., hard: false, mends: None, runs_on: 0., shorts: 0., drinks: false, sets: false, plates: false, roots: None, shams: None };
 
 const fn organ(can: Can, of: &'static [Zone], none: f32, full: f32) -> Organ { Organ { can, of, none, full } }
 const EYES: Organ = organ(Can::See, &[Zone::Head], 0.25, 0.7);
@@ -39,9 +47,13 @@ const HAND: Organ = organ(Can::Grip, &[Zone::ArmR], 0.3, 0.8);
 const ARMS: Organ = organ(Can::Claw, &[Zone::ArmL, Zone::ArmR], 0.3, 0.8);
 const TOOL: Organ = organ(Can::Strike, &[Zone::Held], 0.25, 0.7);
 const FISTS: Organ = organ(Can::Strike, &[Zone::ArmL, Zone::ArmR], 0.3, 0.8);
+/// It bites with all of its head, and has nothing else to hit with.
+const JAWS: Organ = organ(Can::Strike, &[Zone::Head], 0.3, 0.8);
+const SNAPS: Organ = organ(Can::Claw, &[Zone::Head], 0.3, 0.8);
 
 pub fn anatomy(f: Figure) -> &'static Anatomy {
     use Figure::*;
+    if let Some(s) = crate::sheet::of(f) { return &s.anatomy; }
     match f {
         Bonehand | Ironhand => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: Some(Stuff::Tallow), straps: 0., ..PLAIN } },
         Warden => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL], bleeds: Some(Stuff::Slag), straps: 0.25, ..PLAIN } },
@@ -57,6 +69,10 @@ pub fn anatomy(f: Figure) -> &'static Anatomy {
         Slime => const { &Anatomy { organs: &[EYES], bleeds: Some(Stuff::Water), drinks: true, ..PLAIN } },
         Gob => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Water), drinks: true, ..PLAIN } },
         Smith | Lamplighter | Watcher => const { &Anatomy { organs: &[EYES, LEGS], bleeds: Some(Stuff::Blood), ..PLAIN } },
+        Cinder => const { &Anatomy { organs: &[EYES, LEGS, FISTS], bleeds: Some(Stuff::Slag), sets: true, ..PLAIN } },
+        Prism => const { &Anatomy { organs: &[EYES, LEGS, FISTS], plates: true, ..PLAIN } },
+        Briar => const { &Anatomy { organs: &[EYES, FISTS], roots: Some(Stuff::Creeper), ..PLAIN } },
+        Mimic => const { &Anatomy { organs: &[EYES, LEGS, JAWS, SNAPS], bleeds: Some(Stuff::Blood), mends: Some(Stuff::Wood), shams: Some(Figure::Crate), ..PLAIN } },
         _ => const { &PLAIN },
     }
 }
@@ -67,7 +83,7 @@ pub fn has(f: Figure, can: Can) -> bool { anatomy(f).organs.iter().any(|o| o.can
 pub fn wields(f: Figure) -> bool { anatomy(f).organs.iter().any(|o| o.can == Can::Strike && o.of.contains(&Zone::Held)) }
 
 /// How far round it whatever can freeze does; 0 for nearly all of them.
-pub fn chills(f: Figure) -> f32 { match f { Figure::Wisp => 1.4, Figure::Reaper => 1.1, _ => 0. } }
+pub fn chills(f: Figure) -> f32 { if let Some(c) = crate::sheet::of(f).and_then(|s| s.chills) { return c; } match crate::sheet::like(f) { Figure::Wisp => 1.4, Figure::Reaper => 1.1, _ => 0. } }
 
 /// So big that a blow bites where it lands and goes no further, and all of it costs a blow what its stuff costs. What such a
 /// one wears is part of how it works: a plate comes away whole, the arm that hung from it comes with it, and what was under

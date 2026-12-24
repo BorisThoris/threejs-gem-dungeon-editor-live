@@ -160,3 +160,28 @@ fn one_under_a_fallen_piece_is_still_taken() {
     });
     assert!(took, "at {x} {y}");
 }
+
+#[test]
+fn what_falls_into_a_hole_is_found_once_on_the_floor_below() {
+    use gem_core::ground::{GOING, What};
+    let mut w = World::lab_ground(1);
+    let (i, x, y) = w.floor.things.iter().find(|t| t.kind == ThingKind::Slab).map(|t| (t.id, t.x, t.y)).unwrap();
+    // One lies there, and one is still coming down when the ground goes from under it.
+    let (gem, key) = (w.lab_goods(ThingKind::Gem, x, y, 0., V(0., 0., 0.)), w.lab_goods(ThingKind::Key, x, y, 1.4, V(0., 0., 0.)));
+    (w.floor.things[i].state, w.floor.things[i].t) = (GOING, 5.);
+    run(&mut w, 4.);
+    assert!(w.floor.things[gem].gone && w.floor.things[key].gone && !w.goes(gem) && !w.goes(key));
+    let down = |k: ThingKind| w.fallen.iter().filter(|f| matches!(f.what, What::Thing(o, _) if o == k)).count();
+    assert_eq!((down(ThingKind::Gem), down(ThingKind::Key)), (1, 1));
+    assert!(!w.fallen.iter().any(|f| matches!(&f.what, What::Piece(l) if l.goods().is_some())), "and neither is a splinter as well");
+    let count = |w: &World, k: ThingKind| w.floor.things.iter().filter(|t| !t.gone && t.kind == k).count();
+    let depth = w.depth;
+    // The same floor with nothing sent down to it, to count by.
+    let mut bare = w.clone();
+    bare.fallen.clear();
+    for w in [&mut w, &mut bare] { (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y); }
+    for w in [&mut w, &mut bare] { for _ in 0..600 { w.player.lives = 9; w.step(&Input::default()); if w.depth > depth { break; } } assert_eq!(w.depth, depth + 1); }
+    for k in [ThingKind::Gem, ThingKind::Key] { assert_eq!(count(&w, k), count(&bare, k) + 1, "{k:?}"); }
+    let reach = w.floor.reachable(false);
+    assert!(w.floor.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key)).any(|t| reach[w.floor.idx(t.x, t.y)]));
+}
