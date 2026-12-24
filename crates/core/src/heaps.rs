@@ -11,7 +11,7 @@ use crate::tuning::heaps::*;
 use crate::tuning::wet::CELLS;
 use crate::wet::Cell;
 use gem_matter::Stuff;
-use gem_matter::bank::{grip, grip_wet, rests, slumps};
+use gem_matter::bank::{grip, grip_wet, rests, slumps, stands_up};
 use gem_matter::damp::wets;
 
 /// So many times at the most everything is looked at that slides, before a floor begins.
@@ -24,10 +24,10 @@ impl World {
     /// How high the top of a cell is: its ground, and what is heaped on that.
     fn heap_top(&self, at: u32) -> f32 {
         let (x, y) = self.pools.spot(at);
-        self.floor.bare_at(x, y) + self.pools.place(at).map(|i| self.pools.cells[i]).filter(|c| rests(c.stuff).is_some()).map_or(0., |c| c.deep * HIGH)
+        self.floor.bare_at(x, y) + self.pools.place(at).map(|i| self.pools.cells[i]).filter(|c| stands_up(c.stuff)).map_or(0., |c| c.deep * HIGH)
     }
     /// How high what is heaped at a point lies over the ground, in tiles.
-    pub fn heaped(&self, x: f32, y: f32) -> f32 { self.pools.at(x, y).filter(|p| rests(p.0).is_some()).map_or(0., |p| p.1 * HIGH) }
+    pub fn heaped(&self, x: f32, y: f32) -> f32 { self.pools.at(x, y).filter(|p| stands_up(p.0)).map_or(0., |p| p.1 * HIGH) }
 
     /// The earth that has come through torn walls lies before them as a floor begins, and has long since come to rest.
     pub(crate) fn earth_came(&mut self) {
@@ -54,7 +54,7 @@ impl World {
     }
 
     /// Whether water is so near in a heap that it has crept in: along it, up to `CREEPS` cells.
-    fn heap_soaked(&self, at: u32) -> bool {
+    pub(crate) fn heap_soaked(&self, at: u32) -> bool {
         (0..4).any(|d| {
             let mut to = at;
             for _ in 0..CREEPS {

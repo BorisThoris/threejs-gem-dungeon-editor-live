@@ -316,6 +316,7 @@ impl Ui {
         if s.captions { self.captions(ctx, w, pen, if tall { y.max(top.y) } else { y }, dt); }
 
         self.status(ctx, w, s, pen, touch);
+        if s.subtitles && let Some(l) = &ctx.speech { subtitle(ctx, pen, l, touch); }
         if touch { self.touch_overlay(ctx, w, pen); }
         pen.layer();
         if let Some(q) = &w.prompt {
@@ -391,6 +392,14 @@ impl Ui {
         }
         self.hud.captions.retain(|c| c.t < 2.5);
     }
+}
+
+/// What somebody says, low in the middle, over the strip.
+fn subtitle(ctx: &Ctx, pen: &mut Pen, l: &crate::Speech, touch: bool) {
+    let text = format!("{}: {}", l.who, l.text);
+    let most = if touch { 210f32 } else { 300. }.min(ctx.w - 24.);
+    let h = pen.height(&text, most);
+    pen.para(r(((ctx.w - most) / 2.).round(), ctx.h - crate::strip(ctx.w) - 12. - h, most, h), Al::Mid, &text, if l.near { PALE } else { TEXT }, On::Strip);
 }
 
 /// The arrow for something that lies that way, by `bearing`, and so far off.

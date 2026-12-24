@@ -1,11 +1,11 @@
 //! The lights in the walls that never burn out: every floor has them where they are needed, and breaking one is for good.
 
 use gem_core::map::ThingKind;
-use gem_core::secrets::{Ore, way_down};
+use gem_core::secrets::way_down;
 use gem_core::tuning::{FLOORS, secrets as t};
 use gem_core::{Delver, Input, LightKind, World};
 
-fn glims(w: &World) -> Vec<usize> { w.floor.things.iter().filter(|t| !t.gone && t.kind == ThingKind::Ore && Ore::of(t) == Ore::Glim).map(|t| t.id).collect() }
+fn glims(w: &World) -> Vec<usize> { w.floor.things.iter().filter(|t| !t.gone && t.kind == ThingKind::Glim).map(|t| t.id).collect() }
 
 /// Where one comes in or in the next room, where one goes down or in the room before, and never three dark rooms in a row between.
 #[test]

@@ -82,7 +82,7 @@ pub struct Body { pub skin: Vec<Skin>, pub left: u32, /// Grains held and places
     knit: u32, /// Goes up whenever anything in it changes, and never down: see `changed`.
     pub rev: u32, /// The `rev` at which each `BLOCK` of places last changed.
     stamps: Vec<u32>, /// The stuffs it has places for, one bit each, and the `rev` at which that was so.
-    room: (u64, u32), /// What stays on it after it was done.
+    room: (u128, u32), /// What stays on it after it was done.
     pub(crate) stains: crate::stain::Stains, /// How damp it is, where it is not as it was made.
     pub(crate) damps: crate::soaking::Damps }
 /// Places are watched for change so many at a time.
@@ -157,10 +157,10 @@ impl Body {
     /// of what it was made of. A weapon that is gone does not grow again: it lies somewhere. That of one who cannot drop it does.
     fn takes(&self, f: Figure, s: &gem_matter::Slot, i: usize, g: Stuff) -> bool { !self.skin[i].held && if s.zone == Zone::Held { s.stuff == g && (self.zones[Zone::Held as usize] > 0 || !drops(f)) } else { !s.worn || s.stuff == g || anatomy(f).plates } }
     /// Which stuffs it has any place for at all. Nobody else has any business climbing after it.
-    fn wants(&mut self, f: Figure) -> u64 {
+    fn wants(&mut self, f: Figure) -> u128 {
         if self.room.1 != self.rev {
             let held = self.zones[Zone::Held as usize] > 0 || !drops(f);
-            let mask = plan(f).slots.iter().zip(&self.skin).filter(|(_, k)| !k.held).fold(0, |m, (s, _)| m | if s.zone == Zone::Held { (held as u64) << s.stuff as u32 } else if s.worn && !anatomy(f).plates { 1 << s.stuff as u32 } else { u64::MAX });
+            let mask = plan(f).slots.iter().zip(&self.skin).filter(|(_, k)| !k.held).fold(0, |m, (s, _)| m | if s.zone == Zone::Held { (held as u128) << s.stuff as u32 } else if s.worn && !anatomy(f).plates { 1 << s.stuff as u32 } else { u128::MAX });
             self.room = (mask, self.rev);
         }
         self.room.0
@@ -294,7 +294,7 @@ impl Pack for (Figure, Body) {
 /// Whether what it has in its hand can be struck out of it, and lie there.
 fn drops(f: Figure) -> bool { f != Figure::Warden && gem_matter::wields(f) }
 /// One a grain may climb into: its id, where it is, whether it is the Warden, and what it has places for.
-type Host = (u32, f32, f32, f32, bool, u64);
+type Host = (u32, f32, f32, f32, bool, u128);
 /// Scratch for `Body::loose`.
 #[derive(Default, Clone)]
 pub struct Flood { bits: Vec<u64>, todo: Vec<u16> }
@@ -882,6 +882,7 @@ impl World {
         self.mend();
         self.gear_step();
         self.craft_step();
+        self.blaze_step();
         self.irons_step();
         self.powers_step();
         self.wounds_step();
@@ -1261,7 +1262,7 @@ impl World {
         for (x, y, by) in next { self.ignite_by(x as f32 + 0.5, y as f32 + 0.5, 0., by); }
         self.forget_sparks();
 
-        if self.burns(self.player.x, self.player.y) { let (x, y) = (self.player.x, self.player.y); let slag = !self.fires.iter().any(|f| (f.x, f.y) == (x as i32, y as i32)); self.sear(if slag { "slag, underfoot" } else { self.lit_by(x.floor() as i32, y.floor() as i32).says() }, x, y); }
+        if self.burns(self.player.x, self.player.y) && !self.legs_bear() { let (x, y) = (self.player.x, self.player.y); let slag = !self.fires.iter().any(|f| (f.x, f.y) == (x as i32, y as i32)); self.sear(if slag { "slag, underfoot" } else { self.lit_by(x.floor() as i32, y.floor() as i32).says() }, x, y); }
         if self.fires.is_empty() { return; }
         // Loose grains on a hot tile take the heat, each as its stuff does.
         let beat = self.sim.beat as usize;
@@ -1279,6 +1280,7 @@ impl World {
     }
     /// A thing that fire has had all of.
     pub(crate) fn burnt(&mut self, i: usize) {
+        self.snow_bared(i);
         if self.tree_burnt(i) { return; }
         self.leaves_remains(i);
         let (x, y, kind) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y, t.kind) };

@@ -276,6 +276,8 @@ figures! {
     Scuttle
     /// What a miner digs with, by itself.
     WPick
+    /// A board on a wall with a hook in it, and the same with somebody's lamp on that.
+    Hook HookLamp
     /// Parts of machines: see `machines`.
     Wallbow Sinker Line LineBend
 }
@@ -352,7 +354,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Block => holds::stones(m),
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
         RootGreat | Root | Rootlet | Vine => roots::build(m, f),
-        Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost => holds::build(m, f, act, t),
+        Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost | Hook | HookLamp => holds::build(m, f, act, t),
         Wallbow | Sinker | Line | LineBend => machines::build(m, f, act, t),
         CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),

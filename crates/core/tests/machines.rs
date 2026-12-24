@@ -232,3 +232,13 @@ fn a_stone_or_a_sword_sets_a_plate_off_and_a_dart_does_not() {
     r.w.lab_piece(Figure::Urn, AT.0, AT.1, 0.6);
     assert_eq!(r.wait(3.), 1);
 }
+
+#[test]
+fn nothing_that_came_off_a_wall_lies_over_a_chain() {
+    let mut all = 0;
+    for seed in 0..12u32 {
+        let w = World::lab_on(Floor::generate(seed * 7919 + 5, seed % 3 + 1, Options::default()));
+        for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Line) { all += 1; assert!(w.floor.crumbs.on(w.floor.idx(t.x, t.y)).is_none(), "seed {seed}: {} {}", t.x, t.y); }
+    }
+    assert!(all > 0);
+}

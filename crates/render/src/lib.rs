@@ -12,6 +12,7 @@ mod camera;
 mod caves;
 mod crowns;
 mod ether;
+mod flame;
 #[cfg(feature = "look")]
 pub mod fresh;
 mod fx;
@@ -263,6 +264,7 @@ impl Renderer {
         if world.is_none() && self.title.is_none() {
             let mut f = Floor::generate(7, 3, Options::default());
             for d in &mut f.doors { if d.kind != gem_core::map::DoorKind::Crack { d.open = 1.; } }
+            f.crumbs = gem_core::crumbs::Crumbs::of(&f);
             let path = camera::wander(&f);
             self.title = Some((f, path));
         }
@@ -282,7 +284,7 @@ impl Renderer {
         self.level.tall(!self.gpu.low());
         let (new, changed) = self.level.build(floor);
         if changed { self.gpu.send_slabs(&self.level.slabs); }
-        if self.level.heaps.follow(world, &self.level.biomes, dt) { self.gpu.send_heaps(&self.level.heaps.slabs); }
+        if let Some(slabs) = self.level.loose(world, floor, dt) { self.gpu.send_heaps(&slabs); }
         if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.under_sky { self.under_sky = floor.is_land(); self.dazzled = (self.under_sky && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.under_sky { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
         let fresh = self.level.update(floor);
         if fresh { self.gpu.send_highs(&self.level.highs); self.grass.ground(); }
@@ -340,7 +342,7 @@ impl Renderer {
         self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
         if let Some(w) = world { pools::wakes(w, &mut self.scene.marks); }
         if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
-        self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_at(x, y)));
+        self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_over(x, y)));
         self.fx.draw(&mut self.scene.marks, &self.cam);
 
         let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, ui, ui_scale: self.ui_scale as f32, calm: settings.calm, weak: settings.touch_controls, struck: &self.pools.sparks, broke: &self.broke.bits, dt };
