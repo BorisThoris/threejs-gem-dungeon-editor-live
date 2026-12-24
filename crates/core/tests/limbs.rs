@@ -301,7 +301,8 @@ fn a_skin_that_grows_hides_whoever_stands_still() {
     let (open, hidden) = (sees(false), sees(true));
     assert!(hidden < open, "seen from {hidden} steps off, and without it from {open}");
 }
-/// What is heavy enough goes down as far as the floor gives: a trap cannot spring for as long as it is stood on, and thin ground wears out sooner.
+/// What is heavy enough goes down as far as the floor gives: spikes cannot spring for as long as they are stood on, and thin ground wears out
+/// sooner. The plate of a machine only pulls, and that it does under anybody: once, and not again while they stand there.
 #[test]
 fn heavy_legs_hold_a_trap_down_and_wear_thin_ground() {
     let trodden = |legs: Option<Stuff>| {
@@ -315,6 +316,17 @@ fn heavy_legs_hold_a_trap_down_and_wear_thin_ground() {
     let (flesh, wood, iron) = (trodden(None), trodden(Some(Stuff::Wood)), trodden(Some(Stuff::Iron)));
     assert!(flesh.0 < 9 && wood.0 < 9, "{flesh:?} {wood:?}");
     assert_eq!(iron, (9, 1, true));
+    for legs in [None, Some(Stuff::Iron)] {
+        let mut w = alone();
+        if let Some(s) = legs { w.lab_limb(Place::Legs, s, 1.); }
+        let (x, y) = (w.player.x, w.player.y);
+        let i = w.floor.add_thing(ThingKind::Dart, x, y, 0).id;
+        assert!(w.machine_for(i), "no wall to shoot from");
+        let darts = |w: &World| w.floor.things.iter().filter(|t| t.kind == ThingKind::Wallbow).map(|t| t.v as i32).sum::<i32>();
+        let had = darts(&w);
+        stand(&mut w, 9.);
+        assert_eq!(had - darts(&w), 1, "{legs:?}");
+    }
     let weighs = |s: Option<Stuff>| { let mut w = alone(); if let Some(s) = s { w.lab_limb(Place::Legs, s, 1.); } w.weight_on(w.player.x.floor() as i32, w.player.y.floor() as i32) };
     let (flesh, wood, stone, iron) = (weighs(None), weighs(Some(Stuff::Wood)), weighs(Some(Stuff::Stone)), weighs(Some(Stuff::Iron)));
     assert!(wood < flesh && flesh < stone && stone < iron, "{wood} {flesh} {stone} {iron}");
