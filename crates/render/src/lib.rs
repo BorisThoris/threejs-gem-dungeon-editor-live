@@ -272,7 +272,7 @@ impl Renderer {
         if changed { self.gpu.send_slabs(&self.level.slabs); }
         if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.under_sky { self.under_sky = floor.is_land(); self.dazzled = (self.under_sky && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.under_sky { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
         let fresh = self.level.update(floor);
-        if fresh { self.gpu.send_highs(&self.level.highs); }
+        if fresh { self.gpu.send_highs(&self.level.highs); self.grass.ground(); }
         let hazy = self.haze.follow(world, &mut self.level, fresh);
         self.broke.follow(world.map(|w| &w.building), floor, self.level.form(), fresh || new);
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
@@ -317,7 +317,7 @@ impl Renderer {
         self.grade.toward(&if floor.is_land() { look::above(mix.main()) } else { look::mixed(&mix) }, if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
         let outside = floor.under_sky(eye[0], eye[1]) as u8 as f32;
         self.outside += (outside - self.outside) * if new { 1. } else { 1. - (-dt * 6.).exp() };
-        if self.grass.frame(world, &self.level, eye, dt) { self.gpu.send_blades(&self.grass.blades); }
+        if self.grass.frame(world, &self.level, eye, dt) { self.gpu.send_blades(&self.grass.blades, &self.grass.anew); }
         if let Some(w) = world.filter(|w| w.floor.under_sky(eye[0], eye[1])) { let l = &self.level; self.fx.open_air(w, eye, dt, |x, y| l.ground_at(x, y)); }
         else { self.fx.air(&mix, eye[0] - 8., eye[1] - 8., 16., 16., dt); }
         self.fx.ground(floor, [eye[0], eye[1]], dt);
