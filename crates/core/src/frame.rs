@@ -11,6 +11,7 @@ use crate::building::Fall;
 use crate::map::*;
 use crate::state::*;
 use crate::support::{Load, On, Rest};
+use gem_matter::{GRAIN, Stuff};
 use crate::tuning::{DT, building::{ROOF_WARNS, ROOF_HURTS, ROOF_HEARD}, frame::*};
 
 const NONE: u32 = u32::MAX;
@@ -18,7 +19,8 @@ const NONE: u32 = u32::MAX;
 pub struct Bay {
     pub tile: usize,
     /// The bays beside it, west, east, north, south; or the wall; and how stiffly it is joined to each.
-    near: [u32; 4], joint: [f32; 4],
+    near: [u32; 4], joint: [f32; 4], /// Its own weight and what lies on it, where a bay of roof is 1.
+    weighs: f32,
     /// How far it hangs, and how far it may.
     pub hangs: f32, may: f32, /// What a blow or a blast has shaken into it and is on its way out.
     shaken: f32, /// For how long it has been asked too much.
@@ -28,6 +30,21 @@ pub struct Bay {
 impl Bay {
     /// How much of what it bears is asked of it. Over 1 it is going.
     pub fn share(&self) -> f32 { if self.gone { 0. } else { self.hangs / self.may + self.shaken } }
+}
+/// One tile of what is laid over the open.
+#[derive(Clone, Copy, Debug)]
+pub struct Board { pub tile: usize, pub stuff: Stuff, pub thick: f32, /// How much of it is left, 0 to 1, how hot it is and how brittle, as a body keeps it for a grain.
+    pub left: f32, pub heat: u8, pub frail: u8, /// Whether it bears on something west, east, north and south of it; and whether it lies on what is under it.
+    pub rests: [bool; 4], pub lies: bool, /// What is on it, in grains of stone.
+    pub load: f32 }
+impl Board {
+    fn deep(&self) -> f32 { self.thick / GRAIN }
+    fn weighs(&self) -> f32 { self.stuff.weighs() * self.deep() * self.left / (GRAIN * GRAIN) + self.load }
+    /// How far it may be bent. Under planks run joists, and stone is laid in a bow, where it is pressed and not pulled.
+    fn bears(&self) -> f32 {
+        let (pressed, pulled) = self.stuff.holds(self.heat, self.frail);
+        JOISTS * pulled.max(pressed * BOWED) * self.deep() * self.deep() / 6. * self.left
+    }
 }
 /// One of the things a roof stands on.
 #[derive(Clone, Copy, Debug)]
@@ -48,7 +65,7 @@ impl Frame {
         for i in 0..f.tiles.len() {
             if f.room_at[i] != room || !f.tiles[i].open() || f.door_at[i] >= 0 || f.ceil[i] >= crate::land::SKY { continue; }
             at[i] = bays.len() as u32;
-            bays.push(Bay { tile: i, near: [NONE; 4], joint: [1.; 4], hangs: 0., may: 1., shaken: 0., over: 0., gone: fallen.contains(&i) });
+            bays.push(Bay { tile: i, near: [NONE; 4], joint: [1.; 4], weighs: 1., hangs: 0., may: 1., shaken: 0., over: 0., gone: fallen.contains(&i) });
         }
         for b in &mut bays { b.near = [b.tile - 1, b.tile + 1, b.tile - w, b.tile + w].map(|i| at[i]); }
         let mut posts = vec![];
@@ -87,6 +104,26 @@ impl Frame {
         f_.still = true;
         f_
     }
+    /// What is laid over the open instead of over a room: each piece with its own weight and strength, borne only where it says so.
+    /// How far a bay hangs is then how much it is bent, in what a tile weighs times tiles: as in a beam, for that is the same sum.
+    pub(crate) fn over(w: usize, boards: &[Board]) -> Frame {
+        let mut bays: Vec<Bay> = boards.iter().map(|b| {
+            let near = [b.tile - 1, b.tile + 1, b.tile - w, b.tile + w].map(|i| boards.iter().position(|o| o.tile == i).map_or(NONE, |k| k as u32));
+            Bay { tile: b.tile, near, joint: std::array::from_fn(|d| (near[d] != NONE || b.rests[d]) as u8 as f32), weighs: b.weighs(), hangs: 0., may: b.bears(), shaken: 0., over: 0., gone: false }
+        }).collect();
+        // One that lies on the ground is not bent by what is beside it.
+        for (b, on) in bays.iter_mut().zip(boards) { if on.lies { (b.near, b.joint) = ([NONE; 4], [PILLAR; 4]); } }
+        let mut f = Frame { room: -1, bays, posts: vec![], still: false };
+        for _ in 0..SETTLES { if f.round() < 1e-3 { break; } }
+        f
+    }
+    /// What lies there and how good it is has changed; how it hangs has not yet.
+    pub(crate) fn laden(&mut self, boards: &[Board]) {
+        for (b, on) in self.bays.iter_mut().zip(boards) {
+            let (weighs, may) = (on.weighs(), on.bears());
+            if (weighs - b.weighs).abs() > 0.01 * b.weighs || (may - b.may).abs() > 0.01 * b.may { (b.weighs, b.may, self.still) = (weighs, may, false); }
+        }
+    }
     /// Every bay gives a little towards where its weight and its neighbours would have it. Says how far the one did that went furthest.
     fn round(&mut self) -> f32 {
         let mut most = 0f32;
@@ -95,7 +132,7 @@ impl Frame {
         for k in 0..self.bays.len() {
             let b = self.bays[k];
             if b.gone { continue; }
-            let (mut pulls, mut stiff) = (1., props[k]);
+            let (mut pulls, mut stiff) = (b.weighs, props[k]);
             for (n, j) in b.near.into_iter().zip(b.joint) {
                 if n == NONE { stiff += j; continue; }
                 let o = self.bays[n as usize];
@@ -296,5 +333,51 @@ impl Floor {
     pub(crate) fn unroof(&mut self, i: usize) {
         self.ceil[i] += HOLE.0 + (HOLE.1 - HOLE.0) * ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536.;
         self.opened.push(i);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const W: usize = 40;
+    fn bridge(n: usize, stuff: Stuff, f: impl Fn(usize) -> f32) -> Vec<Board> { (0..n).map(|k| Board { tile: 5 * W + 5 + k, stuff, thick: 0.25, left: 1., heat: 0, frail: 0, rests: [k == 0, k == n - 1, false, false], lies: false, load: f(k) }).collect() }
+    fn most(b: &[Board]) -> f32 { Frame::over(W, b).bays.iter().map(Bay::share).fold(0., f32::max) }
+    /// What a delver weighs, about.
+    const BODY: f32 = 4000.;
+
+    #[test]
+    fn a_deck_bears_by_its_stuff_and_its_length() {
+        for s in [Stuff::Wood, Stuff::Stone, Stuff::Iron, Stuff::Ice] {
+            println!("{s:?}: {:?}", (1..=10).map(|n| (n, most(&bridge(n, s, |_| 0.)), most(&bridge(n, s, |k| if k == n / 2 { BODY } else { 0. })))).collect::<Vec<_>>());
+        }
+        // As a beam is bent by its own weight: by the square of its length.
+        let (a, b) = (most(&bridge(9, Stuff::Wood, |_| 0.)), most(&bridge(4, Stuff::Wood, |_| 0.)));
+        assert!((a / b - 4.).abs() < 0.4, "{a} {b}");
+        for (s, n) in [(Stuff::Wood, 6), (Stuff::Stone, 3), (Stuff::Iron, 9)] { assert!(most(&bridge(n, s, |k| if k == n / 2 { BODY } else { 0. })) < 1., "{s:?} does not bear one body over {n}"); }
+        assert!(most(&bridge(6, Stuff::Wood, |k| if (1..5).contains(&k) { BODY } else { 0. })) > 1., "four at once are too many for planks");
+        assert!(most(&bridge(6, Stuff::Ice, |k| if k == 3 { BODY } else { 0. })) > 1., "ice bears nobody that far");
+    }
+    #[test]
+    fn a_deck_that_is_hot_or_cut_bears_less_and_one_end_is_not_two() {
+        let whole = bridge(5, Stuff::Wood, |k| if k == 2 { BODY } else { 0. });
+        let mut hot = whole.clone(); hot[2].heat = gem_matter::bank::ALIGHT;
+        let mut cut = whole.clone(); cut[2].left = 0.3;
+        let mut hangs = whole.clone(); hangs[4].rests = [false; 4];
+        let (w, h, c, o) = (most(&whole), most(&hot), most(&cut), most(&hangs));
+        println!("whole {w}, hot {h}, cut {c}, held at one end {o}");
+        assert!(w < 0.9 && h > w * 2. && c > w * 2. && o > w * 2.);
+    }
+    #[test]
+    fn who_steps_off_takes_the_weight_along() {
+        let with = bridge(5, Stuff::Wood, |k| if k == 2 { BODY } else { 0. });
+        let without = bridge(5, Stuff::Wood, |_| 0.);
+        let mut f = Frame::over(W, &without);
+        f.laden(&with);
+        assert!(!f.still);
+        for _ in 0..60 { for _ in 0..ROUNDS { f.round(); } }
+        assert!((f.bays[2].share() - Frame::over(W, &with).bays[2].share()).abs() < 0.01);
+        f.laden(&without);
+        for _ in 0..60 { for _ in 0..ROUNDS { f.round(); } }
+        assert!((f.bays[2].share() - Frame::over(W, &without).bays[2].share()).abs() < 0.01);
     }
 }
