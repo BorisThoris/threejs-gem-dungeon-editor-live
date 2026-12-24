@@ -181,12 +181,12 @@ impl Sheet {
         for (i, k) in &self.strokes { breath().await; b.stroke(k, &parts).await.map_err(|e| format!("line {i}: {e}"))?; if b.slots.len() > MOST { return Err(format!("line {i}: that is {} grains, and {MOST} is the most", b.slots.len())); } }
         if !b.slots.iter().any(|s| s.zone == Zone::Heart) { return Err("it has no heart left".into()); }
         for o in self.anatomy.organs { for z in o.of { if !b.slots.iter().any(|s| s.zone == *z) { return Err(format!("it is to {} with its {z:?}, and has none", o.can.name())); } } }
-        let near = match b.near.take() { Some(n) => n, None => { let n = grain::neighbours(&b.spots, &b.plate, gap).await; one_piece(&b.spots, &n)?; n } };
+        let near = match b.near.take() { Some(n) => n, None => { let n = grain::neighbours(&b.spots, &b.plate, gap, &[]).await; one_piece(&b.spots, &n)?; n } };
         // What it wears may be of the same part as what is under it, and comes off: neither covers the other.
         let of: Vec<Option<u16>> = b.slots.iter().map(|s| (!s.core).then_some(s.part * 2 + s.worn as u16)).collect();
         let faces: Vec<V> = b.slots.iter().map(|s| parts[s.part as usize].face(s.normal)).collect();
         let thin = crate::thin::thin(&b.spots, &faces, &of, gap).await;
-        let mut plan = crate::Plan { slots: b.slots, parts: base.plan.parts, size: base.plan.size, grain: base.plan.grain, flame: None, near, thin };
+        let mut plan = crate::Plan { slots: b.slots, parts: base.plan.parts, size: base.plan.size, grain: base.plan.grain, flame: None, near, thin, of: vec![], sections: vec![] };
         let fire = |s: &&Slot| s.stuff == Stuff::Ember && s.glow > 200;
         plan.flame = plan.slots.iter().filter(fire).map(|s| s.part).max_by_key(|p| (plan.slots.iter().filter(fire).filter(|s| s.part == *p).count(), std::cmp::Reverse(*p))).map(|p| { let of: Vec<V> = plan.slots.iter().filter(fire).filter(|s| s.part == p).map(|s| s.at).collect(); (p, of.iter().fold(V::default(), |a, s| a + *s) * (self.size / of.len() as f32)) });
         let wide = if plan.slots.len() == base.plan.slots.len() { (base.plan.size.0 / 2., base.plan.size.1) } else { b.spots.iter().fold((0f32, 0f32), |a, p| (a.0.max(p.1.abs()), a.1.max(p.2))) };
@@ -417,9 +417,9 @@ mod tests {
         for k in 0..n { let said = done.recv_timeout(std::time::Duration::from_secs(60)).unwrap_or_else(|_| panic!("number {k} is still being read")); println!("{k}: {said:?}"); }
         // As many in one place as there are seats, and not one left to hang the rest by.
         let spots: Vec<V> = (0..7).map(|_| V::default()).chain([V(9., 0., 0.)]).collect();
-        let near = crate::slow::now(grain::neighbours(&spots, &[0, 0, 0, 0, 0, 0, 0, 1], 0.05));
+        let near = crate::slow::now(grain::neighbours(&spots, &[0, 0, 0, 0, 0, 0, 0, 1], 0.05, &[]));
         assert_eq!(near.len(), 8);
-        let near = crate::slow::now(grain::neighbours(&spots, &[1; 8], 0.05));
+        let near = crate::slow::now(grain::neighbours(&spots, &[1; 8], 0.05, &[]));
         assert!(one_piece(&spots, &near).is_err());
     }
     #[test]

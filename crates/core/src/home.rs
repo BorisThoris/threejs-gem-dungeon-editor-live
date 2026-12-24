@@ -13,12 +13,14 @@ pub enum Fate { /// Did not come up.
     Lost, /// Came up with the toll paid.
     Out, /// Came back up a stair.
     Back }
+crate::pack::pack_enum!(Fate { Lost, Out, Back });
 impl Fate {
     const ALL: [(Fate, &'static str); 3] = [(Fate::Lost, "lost"), (Fate::Out, "out"), (Fate::Back, "back")];
 }
 /// Who went down last, how far, and what came of it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Last { pub fate: Fate, pub depth: u32, pub who: Delver }
+crate::pack::pack!(Last { fate, depth, who });
 
 /// What one of the people knows of whoever goes down.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -27,10 +29,12 @@ pub struct Regard { /// They have spoken.
     pub told: bool, /// They have had something of each other. This does not wear off.
     pub dealt: bool, /// Dives until it is forgotten that they were hurt.
     pub sore: u8 }
+crate::pack::pack!(Regard { met, told, dealt, sore });
 
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Home { /// In the order of `PEOPLE`; written down by their names.
     pub folk: [Regard; PEOPLE.len()], pub last: Option<Last> }
+crate::pack::pack!(Home { folk, last });
 
 impl Home {
     pub fn to_text(&self) -> String {

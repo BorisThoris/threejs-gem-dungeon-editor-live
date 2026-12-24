@@ -5,7 +5,7 @@ struct In {
     @location(1) look: vec4f, // colour of a head, or how light and how dry a blade is; what sort it is, in 255ths
     @location(2) how: vec4f,  // which way it leans, of itself; which share of them is thinner than it; how wide, of a sixth of a unit
 }
-struct Mid { @builtin(position) clip: vec4f, @location(0) color: vec4f, @location(1) shape: vec4f, @location(2) up: f32, @location(3) at: vec2f }
+struct Mid { @builtin(position) clip: vec4f, @location(0) color: vec4f, @location(1) shape: vec4f, @location(2) up: f32, @location(3) petal: vec3f /* across a flower and up it, -1 to 1; how many dots of the picture it is wide, 0 for what is none */, @location(4) at: vec2f }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 
 /// How many of them are drawn so far off, of all there are. `grass.rs` says the same.
@@ -51,12 +51,15 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     let wide = max(v.how.w * 0.16 / sqrt(some), pixel * 1.05);
     var p: vec3f;
     var up = 1.0;
+    var petal = vec3f(0.0);
     if (head) {
         p = foot + vec3f(lean * high * 0.6, tall);
         let k = corner(i) - 0.5;
         let open = select(1.0, mix(0.5, 1.0, g.soak.w), sort == 3u);
-        let s = max(wide * open, pixel * 1.05);
+        // A head is as wide as it says, a quarter of a unit at most; from afar fewer of them stand for all, each a little bigger.
+        let s = max(v.how.w * 0.25 / pow(some, 0.3) * open, pixel * 1.05);
         p += g.right.xyz * k.x * s - g.up.xyz * k.y * s * select(1.0, 3.2, sort == 4u);
+        if (sort == 3u) { petal = vec3f(k * 2.0, s / pixel); }
     } else {
         let part = i / 6u;
         let q = corner(i % 6u);
@@ -86,12 +89,21 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     o.shape = vec4f(n, z);
     o.up = up;
     o.at = foot.xy;
+    o.petal = petal;
     return o;
 }
 @fragment fn fs(m: Mid) -> Surface {
     // Dark at the foot, in steps.
     let k = floor(clamp(m.up, 0.0, 0.999) * 4.0) / 3.0;
     var c = m.color.rgb * mix(0.38, 1.1, k);
+    // Near by a flower has no corners, a heart, and its own shade below; from afar it is a dot.
+    if (m.petal.z > 2.5) {
+        let q = abs(m.petal.xy);
+        if (q.x + q.y > 1.45) { discard; }
+        c *= select(1.0, 0.62, m.petal.y > 0.3);
+        let pale = min(m.color.r, min(m.color.g, m.color.b)) > 0.3;
+        if (m.petal.z > 4.0 && max(q.x, q.y) < 0.34) { c = select(m.color.rgb * 0.16, vec3f(0.78, 0.46, 0.05), pale); }
+    }
     // Snow, and before it rime, which begins at the tips; on warm ground there is neither.
     let cold = 1.0 - hearth(m.at);
     c = mix(c, vec3f(0.72, 0.78, 0.88), (0.08 + 0.72 * step(0.78, m.up)) * smoothstep(0.0, 0.35, snow_in(m.at).x));

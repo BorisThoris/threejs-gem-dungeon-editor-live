@@ -14,6 +14,7 @@ pub struct Store { /// The gate, among the floor's things.
     pub gate: usize, pub stuff: Stuff, /// In full cells.
     pub left: f32, /// When it comes, once the gate is open.
     pub from: Option<f32> }
+crate::pack::pack!(Store { gate, stuff, left, from });
 
 /// What is behind a gate: `n` says, as an index into the stuffs.
 pub fn behind(t: &Thing) -> Option<Stuff> { (t.kind == ThingKind::Sluice).then(|| Stuff::ALL.get(t.n as usize).copied().unwrap_or(Stuff::Water)) }

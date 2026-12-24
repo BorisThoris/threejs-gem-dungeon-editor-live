@@ -33,6 +33,8 @@ pub struct Marvel { pub what: Wonder, pub room: usize, /// The middle of it; and
     pub seen: bool, /// How often it has been rung, and when last. For the roof: how long it has been looked at, and whether that was enough.
     pub rung: u32, pub since: f32, pub dark: f32, pub read: bool, /// When something loud last made it hum.
     pub hums: f32 }
+crate::pack::pack!(Marvel { what, room, at, lights, seen, rung, since, dark, read, hums });
+crate::pack::pack_all!(Wonder);
 
 impl World {
     /// Before secrets and coffers, which leave its room alone: there are few that would do. It was a plain one, and nothing in

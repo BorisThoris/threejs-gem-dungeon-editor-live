@@ -17,6 +17,7 @@ pub type Heap = (Stuff, u16);
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Slab { /// Its place in `floor.things`, once it is laid.
     pub thing: Option<usize>, pub heaps: [Option<Heap>; 3], said: bool }
+crate::pack::pack!(Slab { thing, heaps, said });
 
 /// Where in a body a stuff could live, by what it is: what runs is blood, what grows is a skin, and what takes an edge is as good
 /// as bone. Nowhere for what burns by itself, or would not last there: flesh sickens of poison and uses up balm.
@@ -34,8 +35,9 @@ impl World {
     /// The offer goes by the seed, the cycle and the floor below, and by what is carried, so it is the same after loading.
     pub fn slab_lays(&mut self, x: f32, y: f32) {
         let room = self.floor.room_at[self.floor.idx(x, y)].max(0) as usize;
-        // It stands with its back to a wall.
-        let face = [0f32, 0.25, 0.5, 0.75].into_iter().map(|k| k * std::f32::consts::TAU).max_by(|a, b| { let free = |a: f32| nav::ray(&self.floor, x, y, a, 3.); free(*a).total_cmp(&free(*b)) }).unwrap_or(0.);
+        // It stands with its back to a wall, if there is one to be had, and then looks where there is most room.
+        let stands = |a: f32| (!self.floor.tiles[self.floor.idx(x - a.cos(), y - a.sin())].open(), nav::ray(&self.floor, x, y, a, 3.));
+        let face = [0f32, 0.25, 0.5, 0.75].into_iter().map(|k| k * std::f32::consts::TAU).max_by(|a, b| { let (a, b) = (stands(*a), stands(*b)); a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)) }).unwrap_or(0.);
         let t = self.floor.add_thing(ThingKind::Bench, x, y, room);
         t.face = face;
         let id = t.id;

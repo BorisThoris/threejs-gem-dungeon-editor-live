@@ -14,9 +14,31 @@ fn outside(p: vec3f) -> vec3f {
 }
 /// How steep the cones are that hold the land, as `CONE` in level.rs has it.
 const CONE: f32 = 0.5;
-/// Whether the sun gets to a point: over the tops of what is solid, and not through a roof. Nothing round a tile stands higher than the
+/// What gets through the crowns between a point and the light: whole flecks of it, on the picture's own grid, that move with the leaves.
+/// The deeper the leaves it comes through, the fewer, in one crown or in several. What is within a crown has its own shade already
+/// (`tree.rs`). The loop only adds up, and the flecks are asked for once after it: Direct3D writes a short loop out as often as it runs.
+fn crowns(p: vec3f, to: vec3f) -> f32 {
+    var deep = 0.0;
+    for (var i = 0; i < 16; i++) {
+        let a = g.crowns[i * 2];
+        if (a.w <= 0.0) { break; }
+        let b = g.crowns[i * 2 + 1];
+        // As if the crown were a ball, one across to its middle.
+        let o = (p - a.xyz) * vec3f(a.w, a.w, b.w);
+        let far = dot(o, o);
+        let near = min(dot(o, b.xyz), 0.0);
+        if (far > 1.0) { deep += sqrt(max(1.0 - far + near * near, 0.0)); }
+    }
+    if (deep <= 0.0) { return 1.0; }
+    // Where the light comes through a level as high as crowns are, the same for all of them: so there is no seam between two.
+    let at = floor((p.xy + to.xy * ((4.0 - p.z) / max(to.z, 0.05))) * 16.0) / 16.0;
+    let q = at + g.wind.xy * sin(dot(at, vec2f(0.3, 0.2)) - g.wind.w) * 0.02;
+    let gaps = noise(q * 2.6) * 0.72 + hash(floor(q * 9.0)) * 0.28;
+    return step(0.36 + 0.27 * min(deep, 1.7), gaps);
+}
+/// Whether the sun gets to a point past stone and roofs: over the tops of what is solid, and not through a roof. Nothing round a tile stands higher than the
 /// cone that opens upwards from it, so a ray that is over its foot has that much way to go before anything could be in it.
-fn sunlit(at: vec3f, to: vec3f) -> f32 {
+fn past_stone(at: vec3f, to: vec3f) -> f32 {
     let p = outside(at);
     var t = vec2i(floor(p.xy));
     // Under a roof, light only comes in at the side: how high the roof is, or far up where there is none.
@@ -63,6 +85,11 @@ fn sunlit(at: vec3f, to: vec3f) -> f32 {
         }
     }
     return 1.0;
+}
+/// How much of the sun gets to a point. The leaves are asked once: what a program calls is written out at each place that calls it.
+fn sunlit(at: vec3f, to: vec3f) -> f32 {
+    if (past_stone(at, to) <= 0.0) { return 0.0; }
+    return crowns(at, to);
 }
 /// How much of the sky is over a point, 0 to 1: day comes some way in under a roof and dies there, step by step.
 fn opened(at: vec3f) -> f32 {
