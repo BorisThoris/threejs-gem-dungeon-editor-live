@@ -17,8 +17,10 @@ pub struct Swarm {
     /// The share of them that is out, 0 to 1; and how frightened they are.
     pub out: f32, pub shy: f32,
 }
+crate::pack::pack!(Swarm { x, y, r, high, many, out, shy });
 #[derive(Clone, Debug, Default)]
 pub struct Flies { pub swarms: Vec<Swarm>, next: usize }
+crate::pack::pack!(Flies { swarms, next });
 
 fn over(a: f32, b: f32, v: f32) -> f32 { let t = ((v - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) }
 fn dice(seed: u32, a: u32) -> f32 { let h = (seed ^ a.wrapping_mul(0x85eb_ca6b)).wrapping_mul(0x9e37_79b1); let h = (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d); ((h ^ h >> 13) >> 8) as f32 / 16777216. }

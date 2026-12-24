@@ -1,7 +1,7 @@
 //! Water that runs without end: a stream, a waterfall, a pool under it. It is a **spring** and a **course**. The spring is part of
 //! the floor; the course is found by going downhill from there, as water would, over `Floor::ground` and the tops of rock. It
 //! fills every hollow to the lowest place in its rim and goes on from that, until it comes to standing water or the edge of the
-//! map, or into a hollow so deep that the ground drinks it. Nothing of it is saved.
+//! map, or into a hollow so deep that the ground drinks it. A save holds it as it runs: between two looks it goes by what lay in its way at the last.
 //!
 //! So it costs a walk over its own tiles now and then, and no awake cells. Whatever raises the ground, a crust of clinker, ice, a
 //! crate, is a dam: the next look finds the water another way. What is dry by its number is dry to everybody, since all of them
@@ -17,6 +17,7 @@ use crate::building::SIDES;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Spring { pub x: i32, pub y: i32, pub wide: i32, /// Out of a hole in a wall, so high up.
     pub high: Option<f32> }
+crate::pack::pack!(Spring { x, y, wide, high });
 
 /// One tile of running water.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -28,6 +29,7 @@ pub struct Reach { /// Which tile.
     pub dir: (f32, f32), pub speed: f32, /// The reach it runs into.
     pub to: Option<u32>, /// Part of a pool.
     pub pool: bool }
+crate::pack::pack!(Reach { at, top, bed, z, dir, speed, to, pool });
 
 /// One tile's width of water that falls.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -36,6 +38,7 @@ pub struct Fall { /// The middle of the edge it goes over, and which way it goes
     pub lip: f32, pub foot: f32, /// How far out from the edge it lands.
     pub throw: f32, /// Tiles of water a second.
     pub much: f32 }
+crate::pack::pack!(Fall { x, y, dir, lip, foot, throw, much });
 impl Fall {
     pub fn drop(&self) -> f32 { self.lip - self.foot }
     /// Where it lands.
@@ -51,6 +54,7 @@ pub struct Streams { /// Goes up when the water has found another way.
     /// By tile: one more than the place in `reaches` of what runs on its ground. Empty where nothing runs.
     on: Vec<u16>, beat: u32,
 }
+crate::pack::pack!(Streams { rev, reaches, falls, adrift, on, beat });
 impl Streams {
     /// What runs on the ground there.
     pub fn at(&self, f: &Floor, x: f32, y: f32) -> Option<&Reach> { if self.on.is_empty() { return None; } self.on[f.idx(x, y)].checked_sub(1).map(|i| &self.reaches[i as usize]) }
@@ -60,6 +64,14 @@ impl Streams {
     pub fn arrives(&self, f: &Floor) -> f32 {
         let ends = |r: &&Reach| r.to.is_none() && r.dir != (0., 0.) && f.tiles[(r.at as i32 + r.dir.0 as i32 + r.dir.1 as i32 * f.w) as usize] == Tile::Water;
         self.reaches.iter().filter(ends).map(|r| (r.z - r.bed) * r.speed).sum()
+    }
+    /// Whether all it names is there, on a floor so wide and high, for a save.
+    pub(crate) fn sane(&self, w: i32, h: i32) -> bool {
+        let (n, many) = (w * h, self.reaches.len());
+        let inside = |x: f32, y: f32| x >= 0. && y >= 0. && x < w as f32 && y < h as f32;
+        self.reaches.iter().all(|r| (r.at as i64) < n as i64 && { let (x, y) = (r.at as i32 % w, r.at as i32 / w); let to = (x as f32 + r.dir.0, y as f32 + r.dir.1); r.dir.0.abs() + r.dir.1.abs() <= 1. && inside(to.0, to.1) } && r.to.is_none_or(|t| (t as usize) < many))
+            && [0, n as usize].contains(&self.on.len()) && self.on.iter().all(|k| *k as usize <= many) && self.falls.iter().all(|l| inside(l.x, l.y))
+            && self.adrift.iter().all(|a| (a.on as usize) < many)
     }
     /// How deep it is there. 0: nothing runs there.
     pub fn deep(&self, f: &Floor, x: f32, y: f32) -> f32 { self.at(f, x, y).map_or(0., |r| r.z - r.bed) }

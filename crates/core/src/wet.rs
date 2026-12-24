@@ -16,6 +16,7 @@ pub struct Cell { /// Which cell: `y * width + x`, in cells.
     pub deep: f32, /// Degrees. It is only followed for what freezes or melts.
     pub warm: f32, /// What it lies on, if that runs too, and how deep that is. See `flow`.
     pub under: Option<(Stuff, f32)> }
+crate::pack::pack!(Cell { at, stuff, deep, warm, under });
 
 #[derive(Clone, Default)]
 pub struct Pools { /// Cells across and down.
@@ -24,6 +25,8 @@ pub struct Pools { /// Cells across and down.
     /// One more than the place in `cells`; 0 where it is dry.
     of: Vec<u16>, pub(crate) next: usize, /// Which way it runs, and what of it is on its way.
     pub(crate) run: crate::flow::Run }
+// `rev` is for whoever draws them, and begins again; `of` says the same as `cells`, and `lie_again` writes it.
+crate::pack::pack!(Pools { w, h, cells, next, run } anew { rev: 0, of: vec![] });
 impl Pools {
     pub(crate) fn dry(f: &Floor, rev: u32) -> Pools { let (w, h) = (f.w * CELLS, f.h * CELLS); Pools { w, h, cells: vec![], rev: rev + 1, of: vec![0; (w * h) as usize], next: 0, run: Default::default() } }
     pub(crate) fn cell(&self, x: f32, y: f32) -> u32 { let c = |v: f32, n: i32| ((v * CELLS as f32) as i32).clamp(0, n - 1); (c(y, self.h) * self.w + c(x, self.w)) as u32 }
@@ -110,6 +113,13 @@ impl Pools {
             left -= deep;
         }
         n - left
+    }
+    /// Where every cell is, out of the cells. None when two are in one place, or one is nowhere.
+    pub(crate) fn lie_again(&mut self, f: &Floor) -> Option<()> {
+        if (self.w, self.h) != (f.w * CELLS, f.h * CELLS) || self.cells.len() > POOLS_MAX { return None; }
+        self.of = vec![0; (self.w * self.h) as usize];
+        for (i, c) in self.cells.iter().enumerate() { let to = self.of.get_mut(c.at as usize).filter(|n| **n == 0)?; *to = i as u16 + 1; }
+        self.run.again(self.of.len(), f)
     }
     /// Whether its own books agree with each other.
     pub(crate) fn audit(&self) -> Result<(), String> {

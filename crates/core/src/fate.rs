@@ -31,6 +31,7 @@ pub struct Loss {
     /// What the player stood in, where that had to do with it: it burnt, or carried a charge, or was slippery.
     pub stood: Option<Stuff>,
 }
+crate::pack::pack!(Loss { by, depth, cycle, at, lives, iron, behind, past, stood });
 
 /// Something that was within reach at the last blow, and would have helped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +49,7 @@ pub enum Help {
     /// Set, on whoever it was; or on the fire.
     Still, Douse,
 }
+crate::pack::pack_enum!(Help { Drink, Wear, Charge(s), Burn(s), Bar, Still, Douse });
 
 /// Kept through the whole run, and in its save.
 #[derive(Clone, Debug, Default)]
@@ -58,7 +60,7 @@ pub struct Fate {
     pub tried: u64,
     /// At the end of a run that was lost, the best first.
     pub help: Vec<Help>,
-    // --- of this floor and this moment, and not saved ---
+    // --- of this floor and this moment: a `checkpoint` leaves these out ---
     /// What the player does is being done now; and events up to here were there before.
     acts: bool, from: usize,
     /// Where the player lately let something loose, and until when what comes of it there is theirs.
@@ -77,9 +79,12 @@ pub struct Fate {
     /// A door the player could have barred behind them, when, and from which side; and who came through it after that.
     door: Option<(usize, f32, (f32, f32))>, through: Vec<(u32, f32)>,
 }
+crate::pack::pack!(Fate { losses, tried, help, acts, from, wake, here, fights, lately, owed, cut, seared, blow, door, through });
+impl Fate { pub(crate) fn sane(&self, doors: usize) -> bool { self.lately.iter().map(|l| l.0).chain(self.here.iter().map(|h| h.0)).all(|l| l < MEETINGS.len()) && self.door.is_none_or(|d| d.0 < doors) } }
 #[derive(Clone, Copy, Debug)]
 struct Blow { x: f32, y: f32, seared: bool, /// Lives there were.
     had: i32 }
+crate::pack::pack!(Blow { x, y, seared, had });
 
 /// One word that a save can hold, and back.
 fn pack(s: &str) -> String { s.chars().map(|c| match c { ' ' => '_', ',' => ';', '=' => '-', c if c.is_whitespace() => '_', c => c }).collect() }

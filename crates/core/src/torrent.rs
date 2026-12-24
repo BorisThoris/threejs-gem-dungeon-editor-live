@@ -18,6 +18,7 @@ use gem_matter::{Meet, Stuff};
 pub struct Adrift { pub stuff: Stuff, pub much: f32, /// Which reach, and how far along it, 0 to 1.
     pub on: u32, pub along: f32, /// It burns as it goes.
     pub lit: bool }
+crate::pack::pack!(Adrift { stuff, much, on, along, lit });
 
 impl World {
     /// Water that stands or runs, whatever may lie on top of it.
