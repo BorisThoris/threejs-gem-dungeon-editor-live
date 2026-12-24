@@ -1,0 +1,8 @@
+# Where the dead were limed. Dry, it harms nobody: what sets it off stands beside it, full of water.
+line White heaps on the dead, and tubs kept well away from them. Whoever limed this room was careful with water.
+suits Bone,Stone
+lie quicklime 26, near sleeper 1, as lime
+# Near enough that one tipped the right way runs to it, and not so near that it is in reach already.
+put Tub 1..2, near lime 2.5, within 2..4.5 lime, apart 2, as tubs
+lie quicklime 12, within 2.5..6 lime, maybe
+put Bones, near lime 1.5, maybe

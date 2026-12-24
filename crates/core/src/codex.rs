@@ -76,8 +76,8 @@ impl Trait {
         let made = || { let mut v = vec![false; Stuff::ALL.len()]; for k in MOBS.into_iter().filter(|k| parts(*k)) { for p in &plan(figure(k)).slots { v[p.stuff as usize] = true; } } v };
         self.of(s) && match self {
             Trait::Cracks => BODIES.get_or_init(made)[s as usize],
-            // Only what lies in heaps is ever in a fire.
-            Trait::Bakes => bank::rests(s).is_some(),
+            // Only what lies on the floor is ever in a fire: in heaps, or left where something slaked.
+            Trait::Bakes => bank::rests(s).is_some() || bank::MEETINGS.iter().any(|m| m.2 == gem_matter::Meet::Slake(s)),
             Trait::Blade | Trait::Ball if walls(s) => true,
             Trait::Blade | Trait::Ball => s.row().flow.is_none() && built(s) || s.row().warmth.melts.is_some(),
             _ => true,

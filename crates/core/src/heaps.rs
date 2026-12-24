@@ -54,17 +54,19 @@ impl World {
     }
 
     /// Whether water is so near in a heap that it has crept in: along it, up to `CREEPS` cells.
-    pub(crate) fn heap_soaked(&self, at: u32) -> bool {
-        (0..4).any(|d| {
+    pub(crate) fn heap_soaked(&self, at: u32) -> bool { self.heap_wet(at, CREEPS, wets).is_some() }
+    /// The nearest that `is` says yes to, along a heap and up to so many cells off: which, and where.
+    pub(crate) fn heap_wet(&self, at: u32, reach: usize, is: impl Fn(Stuff) -> bool) -> Option<(Stuff, u32)> {
+        (0..4).find_map(|d| {
             let mut to = at;
-            for _ in 0..CREEPS {
-                let Some(n) = self.pools.beside(to, d) else { return false };
-                if self.floor.tiles[self.pools.tile_of(n)] == Tile::Water { return true; }
-                let Some(i) = self.pools.place(n) else { return false };
-                if wets(self.pools.cells[i].stuff) { return true; }
+            for _ in 0..reach {
+                let n = self.pools.beside(to, d)?;
+                if self.floor.tiles[self.pools.tile_of(n)] == Tile::Water && is(Stuff::Water) { return Some((Stuff::Water, n)); }
+                let s = self.pools.cells[self.pools.place(n)?].stuff;
+                if is(s) { return Some((s, n)); }
                 to = n;
             }
-            false
+            None
         })
     }
 

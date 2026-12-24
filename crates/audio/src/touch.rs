@@ -41,7 +41,8 @@ impl Touch {
     }
     /// Any number at all is something.
     pub fn of(n: f32) -> Touch {
-        let k = n.to_bits() & (1 << 26) - 1;
+        // A number nobody packed is taken as it stands.
+        let k = if n.abs() < PLAIN { n.abs() as u32 } else { n.to_bits() & (1 << 26) - 1 };
         let stuff = |i: u32| Stuff::ALL[(i & 127) as usize % Stuff::ALL.len()];
         Touch { force: (k & 15) as f32 / 15., size: (k >> 4 & 15) as f32 / 15., state: STATES[((k >> 8 & 3) as usize + if n.is_sign_negative() { 4 } else { 0 }).min(STATES.len() - 1)], mail: (k >> 10 & 3) as f32 / 3., on: stuff(k >> 12), by: stuff(k >> 19) }
     }
