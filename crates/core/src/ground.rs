@@ -111,7 +111,7 @@ impl World {
     pub(crate) fn ground_lay(&mut self) {
         if self.depth == 0 || self.depth >= FLOORS || self.floor.depth != self.depth || self.sim.lab { return; }
         let mut rng = Rng::named(self.seed, &format!("ground{}", self.depth));
-        for (n, p) in patches(&self.floor, self.pools.cells.iter().map(|c| self.pools.tile_of(c.at)), &mut rng).into_iter().enumerate() {
+        for (n, p) in patches(&self.floor, self.pools.cells.iter().map(|c| self.pools.tile_of(c.at)).chain(self.lost.iter().map(|l| self.floor.idx(l.at.0, l.at.1))), &mut rng).into_iter().enumerate() {
             let w = self.floor.w;
             let mid = |i: usize| ((i as i32 % w) as f32 + 0.5, (i as i32 / w) as f32 + 0.5);
             let room = self.floor.room_at[p[0]] as usize;

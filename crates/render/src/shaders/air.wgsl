@@ -44,12 +44,14 @@ fn gas_at(p: vec3f) -> vec4f {
 
 /// What there is at a point: how much it takes on a tile's length, and its colour.
 struct Air { rgb: vec3f, thick: f32 }
+/// So much more in it: `rgb` is its colour, as often as there is of it. Nothing with nothing added is nothing, and has a colour too.
+fn mixed(a: Air, rgb: vec3f, thick: f32) -> Air { let all = a.thick + thick; return Air((a.rgb * a.thick + rgb) / max(all, 0.00001), all); }
 fn air_at(p: vec3f, clean: f32) -> Air {
     var a = Air(vec3f(0.62, 0.68, 0.8), clean);
     if (g.air.x > 0.0) {
         // In rolls as coarse as everything else, that drift.
         let s = 0.75 * g.air.x * smoke_at(p) * (0.35 + 1.3 * noise(p.xy * 1.3 + vec2f(p.z * 2.0 - g.air.y * 0.16, g.air.y * 0.11)));
-        a = Air((a.rgb * a.thick + vec3f(0.26, 0.23, 0.21) * s) / max(a.thick + s, 0.00001), a.thick + s);
+        a = mixed(a, vec3f(0.26, 0.23, 0.21) * s, s);
     }
     if (g.gas.x > 0.5) {
         let much = gas_at(p);
@@ -63,12 +65,12 @@ fn air_at(p: vec3f, clean: f32) -> Air {
             let bed = sin(p.z * 26.0 + roll * 9.0 + t * 0.9);
             let each = g.air.x * much * GAS_TAKES * vec4f(1.82 * smoothstep(0.2, 0.75, roll * 0.7 + fine * 0.3), 1.0, 3.65 * smoothstep(0.5, 0.8, fine), 1.79 * smoothstep(-0.3, 0.9, bed) + 0.29);
             let all = dot(each, vec4f(1.0));
-            a = Air((a.rgb * a.thick + each.x * vec3f(0.8, 0.87, 0.92) + each.y * vec3f(0.85, 0.5, 0.22) + each.z * vec3f(0.5, 0.15, 0.85) + each.w * vec3f(0.52, 0.62, 0.14)) / (a.thick + all), a.thick + all);
+            a = mixed(a, each.x * vec3f(0.8, 0.87, 0.92) + each.y * vec3f(0.85, 0.5, 0.22) + each.z * vec3f(0.5, 0.15, 0.85) + each.w * vec3f(0.52, 0.62, 0.14), all);
         }
     }
     if (g.fall.z > 0.0) {
         let m = mist_at(p.z, foot(vec2i(floor(p.xy)))) * (0.25 + 1.5 * noise(p.xy * 0.22 - g.wind.xy * 0.02 * g.wind.w));
-        a = Air((a.rgb * a.thick + vec3f(0.8, 0.86, 0.95) * m) / max(a.thick + m, 0.00001), a.thick + m);
+        a = mixed(a, vec3f(0.8, 0.86, 0.95) * m, m);
     }
     return a;
 }
@@ -176,7 +178,7 @@ fn alike(q: vec2i, own: f32) -> bool {
         let f = far_of(textureLoad(t1, q * COARSE + 1, 0));
         let there = select(f, g.fwd.w, f <= 0.0);
         let w = 0.002 + exp(-abs(there - own) / (0.08 + own * 0.06));
-        sum += textureLoad(t0, q, 0) * w; all += w;
+        sum += sound(textureLoad(t0, q, 0)) * w; all += w;
     }
     var c = sum / all;
     c.a = min(c.a, 1.0);
@@ -219,7 +221,7 @@ struct Speck { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, e
     let far = far_of(textureLoad(t1, px, 0));
     if (far > 0.0 && m.z > far) { discard; }
     // A few, and only where there is light in the air for them.
-    let c = textureLoad(t0, min(px / COARSE, vec2i(textureDimensions(t0)) - 1), 0).rgb;
+    let c = sound(textureLoad(t0, min(px / COARSE, vec2i(textureDimensions(t0)) - 1), 0)).rgb;
     let lit = smoothstep(0.03, 0.3, luma(c) * g.out_.y);
     if (m.one > 0.09 * lit * min(air_at(m.p, CLEAN).thick * 4.0, 1.0)) { discard; }
     let own = 0.5 + 1.1 * hash(vec2f(m.one, 3.1));
