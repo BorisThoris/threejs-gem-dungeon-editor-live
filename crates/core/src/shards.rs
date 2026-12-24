@@ -567,8 +567,7 @@ impl World {
         self.crumbs(&mut p.body, pl, &parts, &bite, V(-to.0, -to.1, 0.3), CRUMBS);
         let first = self.lost.len();
         self.topple(f, &mut p.body, &parts, yaw(face), (0.42, V(x, y, 0.), 0.2), to, 0.);
-        let foot = std::env::var("TIP").map_or(GRINDS, |v| v.parse().unwrap());
-        for h in self.lost[first..].iter_mut().filter_map(|l| l.shard.as_mut()?.hinge.as_mut()) { h.foot = foot; }
+        for h in self.lost[first..].iter_mut().filter_map(|l| l.shard.as_mut()?.hinge.as_mut()) { h.foot = GRINDS; }
         self.props.push(p);
     }
 
@@ -695,7 +694,7 @@ impl World {
         if let Some(mut h) = s.hinge.take() {
             // Upside down, a pendulum: the further over, the faster.
             h.foot = (h.foot - DT).max(0.);
-            h.v += 1.1 * G / h.far.max(0.2) * (h.lean + 0.02).sin() * (1. - h.foot / std::env::var("TIP").map_or(GRINDS, |v| v.parse::<f32>().unwrap()).max(0.001)) * DT;
+            h.v += 1.1 * G / h.far.max(0.2) * (h.lean + 0.02).sin() * (1. - h.foot / GRINDS) * DT;
             let a = h.v * DT;
             h.lean += a;
             let r = turned(h.axis, a);
@@ -703,7 +702,7 @@ impl World {
             s.turn = r.then(s.turn);
             (l.spin, l.v) = (h.axis * h.v, h.axis.cross(l.at - h.at) * h.v);
             let hits = s.hull.iter().map(|q| l.at + s.turn.go(*q)).any(|p| p.2 < h.at.2 - 0.12 && p.2 < 0.03 || self.stone_at(p));
-            if h.lean < LETS_GO && !hits { s.hinge = Some(h); } else { eprintln!("LETS GO {} lean {:.2} hits {hits}", l.id, h.lean); }
+            if h.lean < LETS_GO && !hits { s.hinge = Some(h); }
             l.shard = Some(s);
             l.poses();
             return None;
@@ -812,6 +811,8 @@ impl World {
         let first = self.lost.len();
         self.shatters(f, &mut l.body, &l.parts, s.turn, &all, at, v, l.spin * 0.5, s.worn);
         self.still_yours(first, s.yours);
+        // What was not to strike anybody, or has, does not do it in pieces.
+        if s.struck { for s in self.lost[first..].iter_mut().filter_map(|l| l.shard.as_mut()) { s.struck = true; } }
     }
     /// What breaks off a piece you set going was set going by you as well.
     fn still_yours(&mut self, first: usize, yours: bool) { if yours { for s in self.lost[first..].iter_mut().filter_map(|l| l.shard.as_mut()) { s.yours = true; } } }
