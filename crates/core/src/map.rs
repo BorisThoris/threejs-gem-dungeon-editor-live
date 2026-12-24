@@ -102,12 +102,12 @@ pub enum ThingKind {
     Jar,
     /// It draws what is loose: see `lode`.
     Lodestone,
+    /// A lantern on a post by a road. `on` is the only word on whether it burns; it hangs out over the side it faces.
+    Lamppost,
     /// Hung up at home for something that was done. `n`: which `Deed`.
     Keepsake,
     /// A bare board on a wall, and what somebody sleeps on: see `house`.
     Ledge, Bed,
-    /// A lantern on a post by a road. `on` is the only word on whether it burns; it hangs out over the side it faces.
-    Lamppost,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.

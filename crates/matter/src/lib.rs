@@ -185,12 +185,15 @@ figures! {
     JarVenom JarBalm JarVoid
     /// A standing stone with iron stuck all over it.
     Lodestone
+    /// A lantern on a post.
+    Lamppost
     /// The few who live above: see `folk`.
     Smith Lamplighter Watcher
     /// What is in their houses.
     Ledge Bed
-    /// A lantern on a post.
-    Lamppost
+    /// From here on they are sheets, and the first is the lab's: see `sheet`.
+    Draft
+    Wick
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
