@@ -270,7 +270,7 @@ fn covered(m: Mid, wall: bool, w: Way, ao: f32, s: Seen) -> Surface {
     let kind = m.meta_.x & 15u; let water = kind == 6u;
     var color = s.color; var n = s.n; var gloss = s.gloss; var glow = s.glow; var marked = s.marked;
     if (!wall && kind != 1u && !raw(m)) {
-        let l = lying(m.at.xy, m.lean, water, color, ao);
+        let l = lying(m.at, m.lean, water, color, ao);
         if (l.is) {
             color = l.color; glow = l.glow; gloss = max(l.gloss, 0.06); n = normalize(mix(n, l.n, l.over)); marked = l.marked;
         } else {
@@ -484,10 +484,13 @@ fn weave(q: vec2f, how: f32) -> bool {
 
 fn frozen(stuff: f32) -> f32 { if (stuff < 0.5) { return 0.0; } return step(0.5, name_of(stuff, 1).b); }
 
-fn lying(at: vec2f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
+/// `noise` in a solid, for what is cut at any slope: on a steep side it is no longer drawn out than on a level one.
+fn solid(p: vec3f) -> f32 { let k = floor(p.z); return mix(noise(p.xy + k * 17.3), noise(p.xy + (k + 1.0) * 17.3), smoothstep(0.0, 1.0, p.z - k)); }
+
+fn lying(at: vec3f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
     var o: Lying;
     o.is = false; o.over = 0.0; o.marked = false; o.glow = 0.0; o.gloss = 0.0; o.n = vec3f(0.0, 0.0, 1.0); o.color = floor_;
-    let q = floor(at * GRAINS);
+    let q = floor(at.xy * GRAINS); let high = floor(at.z * GRAINS);
     let c = (q + 0.5) / GRAINS * CELLS - 0.5;
     let i = vec2i(floor(c)); let f = c - floor(c);
     let a = pool(i); let b = pool(i + vec2i(1, 0)); let d = pool(i + vec2i(0, 1)); let e = pool(i + vec2i(1, 1));
@@ -541,15 +544,15 @@ fn lying(at: vec2f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
             }
             if (more.a > 0.0) {
                 // It heaps: grain by grain, and none of the floor to be seen through it.
-                let r = hash(floor(q / round(more.a * 3.1875)) + 5.0);
+                let r = hash3(floor(vec3f(q, high) / round(more.a * 3.1875)) + 5.0);
                 o.over = 1.0;
                 o.color = ink * ao * (0.6 + 0.6 * r);
                 o.n = normalize(vec3f(lean + fract(r * vec2f(7.0, 31.0)) - 0.5, 1.4));
                 if (more.a > 0.97) {
                     // Lumps with dark folds between them, each lit on its own side, and their dust thinning out over the floor.
-                    let l = q * 0.42 + 11.0; let b = noise(l);
+                    let l = vec3f(q, high) * 0.42 + 11.0; let b = solid(l);
                     o.color *= 0.2 + 0.5 * smoothstep(0.22, 0.72, b);
-                    o.n = normalize(vec3f(lean + 5.0 * (b - vec2f(noise(l + vec2f(0.42, 0.0)), noise(l + vec2f(0.0, 0.42)))), 1.2));
+                    o.n = normalize(vec3f(lean + 5.0 * (b - vec2f(solid(l + vec3f(0.42, 0.0, 0.0)), solid(l + vec3f(0.0, 0.42, 0.0)))), 1.2));
                     o.over = step(dots, inside * 5.0);
                 }
             }
