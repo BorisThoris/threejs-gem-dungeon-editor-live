@@ -624,6 +624,8 @@ pub mod heat {
     pub const HEARTH: f32 = 500.;
     /// What an open fire has lost a tile from its edge, for what bakes beside it.
     pub const FIRE_FADES: f32 = 420.;
+    /// How fast it cools again between two fires, beside how fast it grew hot.
+    pub const BAKED_COOLS: f32 = 0.25;
     /// Grains that fly when a cell of wet clay bursts, and the water that goes up with them, in full cells.
     pub const BURSTS: u32 = 5;
     pub const BURST_STEAMS: f32 = 0.05;
