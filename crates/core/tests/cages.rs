@@ -445,6 +445,10 @@ fn bile_in_the_veins_opens_bars_of_iron_for_a_heart() {
         w.step(&Input { aim: Some(PI), use_: true, ..Default::default() });
         assert_eq!(w.player.lives, 8);
         arms += 1;
+        // Nobody pays twice for the same: it is not offered while it is at work.
+        w.step(&Input { aim: Some(PI), ..Default::default() });
+        w.step(&Input { aim: Some(PI), use_: true, ..Default::default() });
+        assert_eq!(w.player.lives, 8);
         put(&mut w, AWAY, PI);
         until(&mut w, 30., |w| w.floor.things[b].gone);
         if !w.floor.things[b].gone { put(&mut w, FRONT, PI); wait(&mut w, 0.2); }

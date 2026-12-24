@@ -9,7 +9,7 @@ use crate::map::*;
 use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::asks::*;
-use crate::tuning::limbs::{LETS, OPENS, TAKES};
+use crate::tuning::limbs::{ENOUGH_LIES, LETS, OPENS, TAKES};
 use gem_matter::{Meet, Stuff, meet};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -68,6 +68,8 @@ impl World {
         let runs = self.player.limbs.of(Place::Blood)?.stuff;
         let bars = stuff(t);
         if t.on || !through(runs, bars) { return None; }
+        // One heart at a time: what has been let out is given its time first.
+        if self.pools.on(t.x.floor() as i32, t.y.floor() as i32, |o| o == runs) > ENOUGH_LIES { return None; }
         let (a, b) = (runs.row().name, bars.row().name);
         let does = if meet(runs, bars) == Some((Meet::Eat, true)) { format!("{a} eats {b}") } else if burns(t) { format!("{a} burns, and so does {b}") } else { return None };
         Some(if self.player.lives > OPENS { (format!("Open your arm over the bars, for a heart. {}", crate::craft::capital(&does)), true) } else { (format!("{}, but you have no more to give", crate::craft::capital(&does)), false) })
