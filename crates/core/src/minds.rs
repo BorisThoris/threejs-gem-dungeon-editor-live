@@ -270,12 +270,12 @@ impl World {
         let (d, dir) = self.to_player(m);
         let clear = |w: &World, m: &Mob| clear(&w.floor, m.x, m.y, w.player.x, w.player.y, false);
         if r.dash == 0. {
-            if d < r.near + 0.2 && crate::sim::angle_gap(dir, m.face) < 1. && clear(self, m) { self.hurt(who, m.x, m.y); }
+            if d < r.near + 0.2 && crate::sim::angle_gap(dir, m.face) < 1. && clear(self, m) { self.struck(who, m.x, m.y, m.strikes()); }
         } else if m.t < DASH_S {
             let step = r.dash * DT / DASH_S;
             (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, m.face.cos() * step, m.face.sin() * step, 0.3, &self.sim.walk);
             let (d, dir) = self.to_player(m);
-            if !m.wits.landed && d < DASH_TOUCH && (d < 0.3 || crate::sim::angle_gap(dir, m.face) < 1.2) && clear(self, m) { m.wits.landed = true; self.hurt(who, m.x, m.y); }
+            if !m.wits.landed && d < DASH_TOUCH && (d < 0.3 || crate::sim::angle_gap(dir, m.face) < 1.2) && clear(self, m) { m.wits.landed = true; self.struck(who, m.x, m.y, m.strikes()); }
         }
     }
 }

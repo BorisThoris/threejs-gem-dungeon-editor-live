@@ -18,6 +18,9 @@ fn a_seed_is_a_dungeon() {
 #[test]
 fn a_sprint_always_gets_away_and_a_walk_never_catches_a_thief() {
     for pace in [1., SWIFT, MIRE] { assert!(DASH * pace >= warden_speed(ALARM_MAX) * ESCAPE_MARGIN); }
+    // The worst leg there can be. Of it and a bad floor only the worse one tells.
+    for pace in [1f32, SWIFT, MIRE] { assert!(DASH * pace.min(wounds::WORST_GAIT) >= warden_speed(ALARM_MAX) * ESCAPE_MARGIN); }
+    const { assert!(1. - wounds::LIMP >= wounds::WORST_GAIT && THIEF_SPEED < DASH * wounds::WORST_GAIT && REAPER_SPEED < DASH * wounds::WORST_GAIT) };
     assert!(WALK < warden_speed(ALARM_MAX) && WALK > warden_speed(ALARM_HUNTS));
     const { assert!(WALK < THIEF_SPEED && THIEF_SPEED < DASH) };
     // The Reaper is outrun when it comes, and not for ever.
