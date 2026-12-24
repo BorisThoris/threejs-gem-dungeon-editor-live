@@ -104,10 +104,15 @@ impl Pools {
         s
     }
     /// Takes up to `n` of what `is` says off a tile; says how much there was to take.
-    pub(crate) fn drain(&mut self, tx: i32, ty: i32, n: f32, is: impl Fn(Stuff) -> bool) -> f32 {
+    pub(crate) fn drain(&mut self, tx: i32, ty: i32, n: f32, is: impl Fn(Stuff) -> bool) -> f32 { self.drain_by(tx, ty, n, |c| c.bare(&is)) }
+    /// The same, whatever lies over it: heat goes down through a film of oil.
+    pub(crate) fn drain_under(&mut self, tx: i32, ty: i32, n: f32, of: Stuff) -> f32 {
+        self.drain_by(tx, ty, n, |c| if c.stuff == of { Some((of, c.deep, false)) } else { c.under.filter(|u| u.0 == of).map(|u| (of, u.1, true)) })
+    }
+    fn drain_by(&mut self, tx: i32, ty: i32, n: f32, which: impl Fn(&Cell) -> Option<(Stuff, f32, bool)>) -> f32 {
         let mut left = n;
         for at in self.tile(tx, ty) {
-            let Some((s, deep, below)) = self.place(at).and_then(|i| self.cells[i].bare(&is)) else { continue };
+            let Some((s, deep, below)) = self.place(at).and_then(|i| which(&self.cells[i])) else { continue };
             self.run.went(s, deep.min(left), Why::Used);
             if deep > left { self.draw(at, below, left); return n; }
             self.draw(at, below, deep);

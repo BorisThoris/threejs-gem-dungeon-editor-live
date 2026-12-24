@@ -274,7 +274,7 @@ pub fn wakes(w: &World, to: &mut Vec<Mark>) {
 /// The pattern a stuff goes by where colour is not enough, as `weave` in the shader numbers them. The bank says which.
 fn weave(s: Stuff) -> u8 {
     let eats = MEETINGS.iter().any(|m| m.0 == s && m.2 == Meet::Eat);
-    if sears(s) { 3 } else if eats { if carries(s) { 4 } else { 6 } } else if slick(s) { if carries(s) { 7 } else { 1 } } else if carries(s) { 2 } else { 5 }
+    if sears(s) { 3 } else if slick(s) { if carries(s) { 7 } else { 1 } } else if eats { if carries(s) { 4 } else { 6 } } else if carries(s) { 2 } else { 5 }
 }
 /// How big the grains of what heaps are, by how hard they are: 0 for what does not, from there up in eighties, and 255 for lumps.
 fn coarse(s: Stuff) -> u8 { if lumpy(s) { 255 } else if stands_up(s) { (s.row().edge / 2.).clamp(1., 3.) as u8 * 80 } else { 0 } }

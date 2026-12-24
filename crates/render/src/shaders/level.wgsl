@@ -542,6 +542,13 @@ fn lying(at: vec3f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
                 let bent = q + 9.0 * vec2f(noise(q * 0.07), noise(q * 0.07 + 17.0));
                 if (abs(noise(bent * 0.11 + 3.0) - 0.5) < 0.02) { o.color = mix(o.color, ink * 1.1 * ao, 0.7); }
             }
+            if (more.r > 0.97) {
+                // Metal that runs: nothing is seen through it, and what stands about the room lies in it in bent bands, light and dark.
+                let bent = floor(smoothstep(0.3, 0.7, noise(q * vec2f(0.07, 0.19) + o.n.xy * 5.0)) * 4.0 + dots * 0.6) / 4.0;
+                o.over = 1.0;
+                o.color = ink * vec3f(0.86, 0.95, 1.08) * ao * (0.07 + 0.55 * bent * bent);
+                o.n = normalize(vec3f(o.n.xy * 1.5, 1.0));
+            }
             if (more.a > 0.0) {
                 // It heaps: grain by grain, and none of the floor to be seen through it.
                 let r = hash3(floor(vec3f(q, high) / round(more.a * 3.1875)) + 5.0);

@@ -1379,7 +1379,7 @@ impl World {
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && parts(m.kind)) {
             let turn = beat.wrapping_add(m.id * 5);
-            let corrodes = turn % 12 == 0 && m.h < 0.4 && !self.untold(m.x, m.y) && self.pools.at(m.x, m.y).is_some_and(|(s, _)| meet(s, Stuff::Iron) == Some((Meet::Eat, true)));
+            let corrodes = turn % 12 == 0 && m.h < 0.4 && !self.untold(m.x, m.y) && self.pools.at(m.x, m.y).is_some_and(|(s, _)| crate::traps::eats(s));
             let drips = turn % DRIP_EVERY == 0 && m.body.leak >= 1.;
             if !corrodes && !drips { continue; }
             if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
@@ -1409,8 +1409,8 @@ impl World {
             if corrodes {
                 let pool = self.pools.at(m.x, m.y).map(|p| p.0);
                 let start = self.rng().int(0, n as i32 - 1) as usize;
-                let eaten: Vec<usize> = (0..n.min(600)).map(|k| (start + k * 7919) % n).filter(|&i| m.body.skin[i].held && m.body.skin[i].stuff == Stuff::Iron && place(i).2 - m.h < 0.9).take(EATS).collect();
-                if let (Some(s), false) = (pool, eaten.is_empty()) { self.came(s, Stuff::Iron, m.x, m.y); }
+                let eaten: Vec<usize> = (0..n.min(600)).map(|k| (start + k * 7919) % n).filter(|&i| m.body.skin[i].held && pool.is_some_and(|s| meet(s, m.body.skin[i].stuff) == Some((Meet::Eat, true))) && place(i).2 - m.h < 0.9).take(EATS).collect();
+                if let (Some(s), Some(i)) = (pool, eaten.first()) { self.came(s, m.body.skin[*i].stuff, m.x, m.y); }
                 for i in eaten {
                     let (s, at) = (m.body.drop(&p.slots[i], i), place(i));
                     m.body.gnawed(p, i);
