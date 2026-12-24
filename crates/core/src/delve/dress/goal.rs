@@ -57,6 +57,14 @@ fn fits(f: &Floor, x: i32, y: i32, r: usize) -> bool {
         && !f.spawns.iter().any(|s| near(s.x, s.y, 1.2)) && !f.doors.iter().any(|d| d.tiles().any(|p| near(p.0 as f32 + 0.5, p.1 as f32 + 0.5, 2.5)))
 }
 
+/// Is there bare wall behind this tile for a torch that faces `DIRS[k]`?
+fn hangs(f: &Floor, x: i32, y: i32, k: usize) -> bool {
+    let (d, c) = (DIRS[k], (x as f32 + 0.5, y as f32 + 0.5));
+    // Wall on either side of it too, so that it is on no corner and no doorpost.
+    (-1..=1).all(|n| !f.tiles[f.idx(c.0 - (d.0 + d.1 * n) as f32, c.1 - (d.1 + d.0 * n) as f32)].open())
+        && !f.things.iter().any(|t| (t.x - c.0).hypot(t.y - c.1) < if matches!(t.kind, Barrel | Crate | Table | Shelf | Cask | Sac | Jar | Banner | Web) { 2.3 } else { 0.9 })
+}
+
 /// Lights them on a floor that is done and chosen, so that everything else on it is what it was without. A room made of something has
 /// fires enough, or must have none.
 pub fn light(f: &mut Floor) {
@@ -71,7 +79,12 @@ pub fn light(f: &mut Floor) {
             let mut at: Vec<(f32, (i32, i32))> = (m.y..m.y + m.h).flat_map(|y| (m.x..m.x + m.w).map(move |x| (x, y))).filter(|p| f.room_of(p.0 as f32, p.1 as f32) == r as i32)
                 .filter_map(|p| Some((way.far(f, p.0 as f32 + 0.5, p.1 as f32 + 0.5)?, p))).collect();
             at.sort_by(|a, b| b.0.total_cmp(&a.0));
-            if let Some((_, (x, y))) = at.into_iter().find(|(_, p)| fits(f, p.0, p.1, r)) { f.add_thing(Brazier, x as f32 + 0.5, y as f32 + 0.5, r).on = true; }
+            if let Some(&(_, (x, y))) = at.iter().find(|(_, p)| fits(f, p.0, p.1, r)) { f.add_thing(Brazier, x as f32 + 0.5, y as f32 + 0.5, r).on = true; continue; }
+            // All water, or too full to stand one in: a torch then, on the wall.
+            if let Some((x, y, k)) = at.iter().find_map(|&(_, (x, y))| (0..4).find(|&k| hangs(f, x, y, k)).map(|k| (x, y, k))) {
+                let d = DIRS[k];
+                f.add_thing(Torch, x as f32 + 0.5 - d.0 as f32 * 0.48, y as f32 + 0.5 - d.1 as f32 * 0.48, r).face = [0., FRAC_PI_2, PI, -FRAC_PI_2][k];
+            }
         }
     }
 }
