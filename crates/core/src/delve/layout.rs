@@ -73,8 +73,6 @@ pub fn build(seed: u32, depth: u32, m: Mission, ground: &crate::nature::Ground, 
 const TRIES: usize = 14;
 /// How many of the plain rooms are cut to measure rather than taken from the library.
 const CUT: f32 = 0.62;
-/// How often a floor has a cave whatever the dice say about its rooms.
-const CAVE: f32 = 0.85;
 /// How often two rooms that face each other stand open to each other.
 const OPEN: f32 = 0.9;
 /// Letters in the drawing of a hall.
@@ -95,8 +93,8 @@ fn choose(depth: u32, m: &Mission, ground: &crate::nature::Ground, rng: &mut Rng
     let mut halls = match depth { 1 => rng.chance(0.4), 2 => rng.chance(0.75), _ => true } as usize + (depth > 2 && rng.chance(0.35)) as usize;
     // One room built for watching, sometimes two; any other sentry is posted in a room that was built for something else.
     let mut eyes = if depth < 2 { 0 } else { 1 + rng.chance(0.3) as usize };
-    // A house stands on something, and on every third floor or so it has broken through to it.
-    let mut cave = rng.chance(CAVE);
+    // A house stands on something, and where it leaves a plain room big enough it has broken through to it.
+    let mut cave = true;
     for i in order {
         let n = &m.nodes[i];
         let mut sides = [0; 4];

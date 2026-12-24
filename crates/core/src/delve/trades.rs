@@ -49,6 +49,9 @@ pub fn appoint(m: &mut Mission, depth: u32, rng: &mut Rng) {
     }
 }
 
+/// Whether it was broken out of the rock, or found there: then the ground in it lies as in any cave.
+pub fn dug(p: Purpose) -> bool { matches!(p, Mine | Nursery) }
+
 pub fn names(p: Purpose) -> &'static [&'static str] {
     match p {
         Workshop => &["The Benches", "The Cooperage", "The Wheelwright's", "The Tool Room"],
@@ -82,8 +85,9 @@ pub fn lay(rng: &mut Rng, p: Purpose, g: &mut Grid) -> bool {
             g.put(2, h / 2, b'F');
             g.hang = vec![b's', b's', b's', b'i', b'i'];
         }
-        // Beds of whatever is soft, each with a walk round it.
+        // Beds of whatever is soft, each with a walk round it, in a hole that nobody squared.
         Nursery => {
+            for x in 3..w - 3 { if rng.chance(0.5) { g.put(x, 1, b'#'); } if rng.chance(0.5) { g.put(x, h - 2, b'#'); } }
             for x in (3..w - 4).step_by(5) { for y in (3..h - 3).step_by(4) {
                 for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] { if y + dy < h - 2 && rng.chance(0.8) { g.put(x + dx, y + dy, *rng.pick(b"mmwx")); } }
             } }

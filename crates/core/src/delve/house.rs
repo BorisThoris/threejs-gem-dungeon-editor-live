@@ -133,7 +133,7 @@ pub fn fit(rng: &mut Rng, p: Purpose, biome: Biome, most: (i32, i32), eye: bool,
     let (w, h) = match p { Purpose::Haven => (w.clamp(10, 16), h.clamp(8, 11)), Purpose::Prison => (w.max(13), h.max(11)), _ => (w.max(13), h.max(10)) };
     if w > long || h > wide { return None; }
     let name = *rng.pick(&names);
-    let shape = match p { Garden => Shape::Court, Throne => Shape::Hall, _ if w >= h * 2 => Shape::Gallery, _ if w * h > 340 => Shape::Hall, _ => Shape::Chamber };
+    let shape = match p { _ if super::trades::dug(p) => Shape::Cave, Garden => Shape::Court, Throne => Shape::Hall, _ if w >= h * 2 => Shape::Gallery, _ if w * h > 340 => Shape::Hall, _ => Shape::Chamber };
     let mut g = Grid::solid(name, shape, w, h);
     g.purpose = p;
     g.dig((1, 1, w - 2, h - 2));
