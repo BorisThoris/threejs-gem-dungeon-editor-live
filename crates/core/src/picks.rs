@@ -71,9 +71,12 @@ impl World {
         let (top, open) = (self.floor.ceil[i], self.floor.ceil[i] >= crate::land::SKY || self.building.fallen.contains(&i));
         if open { return false; }
         if top - eye > OVERHEAD || (top - eye).hypot(far) > reach + OVERHEAD / 2. { if up > 1.5 { self.say("The roof is out of reach."); } return false; }
-        let of = self.floor.faced(i);
+        // What hangs under the slabs is met first.
+        let beam = self.beam_over(tx, ty).map(|b| b.0);
+        let of = beam.unwrap_or(self.floor.faced(i));
         let h = top - self.floor.ground[i];
-        if !self.bay_worn(i, damage as f32 * self.digs_into(of) * ROOF) { self.say("Rock, as far up as it goes. A crumb of it comes down."); }
+        if beam.is_some() { self.beam_worn(tx, ty, damage as f32 * self.digs_into(of) * ROOF); }
+        else if !self.bay_worn(i, damage as f32 * self.digs_into(of) * ROOF) { self.say("Rock, as far up as it goes. A crumb of it comes down."); }
         if let Some(e) = &mut self.sim.edge { e.1 = KEEPS; }
         self.struck_stuff(of, tx, ty, h - 0.05, damage);
         self.rain(tx, ty, 0.2, h - 0.05, CRUMBS);

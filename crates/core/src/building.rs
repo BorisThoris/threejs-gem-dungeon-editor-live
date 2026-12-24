@@ -42,13 +42,14 @@ pub struct Building {
     pub leaf_rev: u32, /// What rests on what: see `support`.
     pub rests: Vec<Rest>, /// The roofs somebody has touched, and the tiles that have none any more: see `frame`.
     pub frames: Vec<crate::frame::Frame>, /// The same for the decks somebody can stand on.
-    pub spans: Vec<crate::frame::Frame>, pub fallen: Vec<usize>, /// Tiles whose roof has cracked and held after all, and when one last did.
+    pub spans: Vec<crate::frame::Frame>, /// The joists, beams and ribs under the roofs somebody has touched: see `beams`.
+    pub beams: Vec<crate::beams::Beams>, pub fallen: Vec<usize>, /// Tiles whose roof has cracked and held after all, and when one last did.
     pub held: Vec<usize>, pub eased: f32, pub crashed: f32,
 }
 // Both are for whoever draws them, and begin again, as the `rev` of every body does.
-crate::pack::pack_on!(Building on floor { marked, weak, falls, next, rests, frames, spans, fallen, held, eased, crashed } with { leaves } anew { rev: 0, leaf_rev: 0 });
+crate::pack::pack_on!(Building on floor { marked, weak, falls, next, rests, frames, beams, spans, fallen, held, eased, crashed } with { leaves } anew { rev: 0, leaf_rev: 0 });
 impl Building {
-    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], spans: vec![], fallen: vec![], held: vec![], eased: -9., crashed: 0. } }
+    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], beams: vec![], spans: vec![], fallen: vec![], held: vec![], eased: -9., crashed: 0. } }
     pub(crate) fn sane(&self) -> bool { self.next < MARKED_MAX }
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
 

@@ -352,7 +352,7 @@ fn whole(f: &Floor) -> HashMap<(i32, i32), Vec<Stone>> {
         let m = mason(f, way).knows();
         // By course and row, where it goes in one tile after the other.
         let mut all = std::collections::BTreeMap::<(usize, usize, i32), (Line, Vec<(i32, i32)>)>::new();
-        for (i, p) in plots.iter().enumerate().filter(|(_, p)| p.way == way && matches!(p.is, Is::Wall | Is::Under)) {
+        for (i, _) in plots.iter().enumerate().filter(|(_, p)| p.way == way && matches!(p.is, Is::Wall | Is::Under)) {
             let (x, y) = (i as i32 % f.w, i as i32 / f.w);
             rows(&m, x, y, |c, l, from, to| all.entry((c, l.a, l.row)).or_insert((l, vec![])).1.push((from, to)));
         }
