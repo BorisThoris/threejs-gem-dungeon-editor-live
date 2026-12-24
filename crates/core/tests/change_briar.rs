@@ -22,6 +22,8 @@ fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { step(w, Input::d
 /// Treads from one foot to the other where it stands.
 fn tread(w: &mut World, s: f32) { for k in 0..(s * 60.) as u32 { step(w, Input { mx: if k % 2 == 0 { 0.5 } else { -0.5 }, ..Default::default() }); } }
 fn briar(w: &World) -> &Mob { w.mobs.iter().find(|m| m.kind == MobKind::Briar).unwrap() }
+/// Whoever is dead and has nothing left of him is soon not there at all.
+fn dead(w: &World) -> bool { w.mobs.iter().find(|m| m.kind == MobKind::Briar).is_none_or(|m| m.mode == Mode::Dead) }
 fn all(w: &World) -> f32 { w.mobs.iter().map(ether::weight).sum::<f32>() + w.loose().1 + w.player.ether }
 fn hurts(w: &World) -> usize { w.events.iter().filter(|e| e.kind == Ev::Hurt).count() }
 fn heaves(w: &World) -> usize { w.events.iter().filter(|e| e.kind == Ev::Rustle && e.h == 0. && e.n == beings::OWN).count() }
@@ -224,7 +226,7 @@ fn fire_in_its_growth_comes_home_to_it() {
     let hp = briar(&w).hp;
     w.lab_light(p.0, p.1);
     wait(&mut w, 16.);
-    assert!(briar(&w).hp < hp || briar(&w).mode == Mode::Dead);
+    assert!(dead(&w) || briar(&w).hp < hp);
     let mut w = with();
     w.lab_light(3.5, 4.5);
     wait(&mut w, 16.);
@@ -267,7 +269,7 @@ fn what_grows_again_grows_out_of_it() {
         wait(&mut w, 1.);
         // Its own pieces climb back as everybody's do, into any gap. They are taken out of the air: here is only what it grows.
         for _ in 0..blows { w.player.ready_at = 0.; for k in 0..60 { put(&mut w, (AT.0, AT.1 + 1.5)); step(&mut w, Input { aim: Some(-std::f32::consts::FRAC_PI_2), attack: k == 0, pitch, ..Default::default() }); w.grains.retain(|g| g.mind != Mind::Fly); } }
-        if briar(&w).mode == Mode::Dead || briar(&w).body.skin.is_empty() { continue; }
+        if dead(&w) || briar(&w).body.skin.is_empty() { continue; }
         put(&mut w, (3.5, 11.));
         let was = loose(&w);
         for _ in 0..12 { wait(&mut w, 1.); let now = loose(&w); assert!(now.0 <= was.0, "{blows} at {pitch}: {now:?}, {was:?} before"); }
@@ -283,8 +285,8 @@ fn a_gun_from_beyond_its_growth_is_safe() {
     let mut w = with();
     w.equip(Weapon::Pistol);
     let mut n = 0;
-    for k in 0..60 * 30 { put(&mut w, (AT.0 - 5.8, AT.1)); w.player.charges = 9; if k % 90 == 60 && briar(&w).mode != Mode::Dead { n += 1; } step(&mut w, Input { attack: k % 90 == 60, ..Default::default() }); }
-    assert!(briar(&w).mode == Mode::Dead && n <= 6 && hurts(&w) == 0, "{n} shots, {} hurts", hurts(&w));
+    for k in 0..60 * 30 { put(&mut w, (AT.0 - 5.8, AT.1)); w.player.charges = 9; if k % 90 == 60 && !dead(&w) { n += 1; } step(&mut w, Input { attack: k % 90 == 60, ..Default::default() }); }
+    assert!(dead(&w) && n <= 6 && hurts(&w) == 0, "{n} shots, {} hurts", hurts(&w));
 }
 
 /// Blows until it lies down, standing in the thick of it; it may mend as it likes.
@@ -296,7 +298,7 @@ fn blows(a: Weapon, d: f32) -> u32 {
         w.player.ready_at = 0.;
         w.player.charges = 9;
         for k in 0..60 { put(&mut w, (AT.0, AT.1 + d)); step(&mut w, Input { aim: Some(-std::f32::consts::FRAC_PI_2), attack: k == 0, pitch: [-0.12, 0., -0.25][n as usize % 3], ..Default::default() }); }
-        if briar(&w).mode == Mode::Dead { return n; }
+        if dead(&w) { return n; }
     }
     60
 }
@@ -332,7 +334,7 @@ fn it_sends_runners_after_you_and_stops() {
 #[test]
 fn it_never_bars_the_way() {
     let mut n = 0;
-    for seed in 0..120u32 { for depth in 1..=3 {
+    for seed in 0..200u32 { for depth in 1..=3 {
         let mut w = World::lab_on(Floor::generate(seed * 7919, depth, Options::default()));
         let Some(m) = w.mobs.iter().find(|m| m.kind == MobKind::Briar) else { continue };
         n += 1;
@@ -356,7 +358,7 @@ fn it_never_bars_the_way() {
         while let Some(i) = todo.pop() { for k in near(i) { if safe(k) && !seen[k] { seen[k] = true; todo.push(k); } } }
         assert!(outs.iter().all(|i| seen[*i]), "seed {seed}, floor {depth}: it stands in the way");
     } }
-    println!("{n} of them on 360 floors");
+    println!("{n} of them on 600 floors");
     assert!(n > 20, "{n}");
 }
 
