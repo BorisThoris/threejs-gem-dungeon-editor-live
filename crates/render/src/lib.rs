@@ -340,7 +340,7 @@ impl Renderer {
         let (c3, cam) = (|v: [f32; 3], w: f32| [v[0], v[1], v[2], w], &self.cam);
         // The coarsest step has none of the specks. They go and come one by one.
         self.motes = (self.motes + if self.step + 1 < STEPS.len() { dt } else { -dt }).clamp(0., 1.);
-        self.air = air::Wants::of(self.haze.any || self.lens == Lens::Off && fall[2] > 0., if up.is_some() { air::glimmers(day.fill) } else { 1. }, self.motes);
+        self.air = air::Wants::of(self.haze.any || self.lens == Lens::Off && fall[2] > 0., if up.is_some() { air::glimmers(day.fill, day.light) } else { 1. }, self.motes);
         let globals = Globals {
             eye: c3(eye, time), right: c3(cam.right, cam.tan.0), up: c3(cam.up, cam.tan.1), fwd: c3(cam.fwd, cam.far),
             size: [gw as f32, gh as f32, NEAR, STEPS[self.step].rays],

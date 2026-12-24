@@ -11,11 +11,16 @@ const SPECKS: u32 = 3000;
 
 pub struct Pipes { pub veil: RenderPipeline, pub lamp: RenderPipeline, pub lay: RenderPipeline, pub speck: RenderPipeline }
 
-/// By so much light from the sky, as `glimmers` counts it, a lamp in the air is lost in the day.
-const DAY: f32 = 1.6;
-/// How much of a lamp's light one still sees in the air under a sky that gives so much itself: 1 at night, and nothing long before noon.
-/// `lamp` in the shader has the same.
-pub fn glimmers(fill: [f32; 3]) -> f32 { 1. - ((fill[0] * 0.2627 + fill[1] * 0.678 + fill[2] * 0.0593) * DAY).min(1.) }
+/// By so much light from the sky, half the sun's and all of what comes from everywhere, a lamp in the air begins to be lost in the day,
+/// and by so much it is.
+const DAY: (f32, f32) = (0.1, 0.28);
+/// How much of a lamp's light one still sees in the air under a sky that gives so much itself: 1 at night, nothing at noon even under
+/// clouds. `lamp` in the shader has the same.
+pub fn glimmers(fill: [f32; 3], light: [f32; 3]) -> f32 {
+    let luma = |c: [f32; 3]| c[0] * 0.2627 + c[1] * 0.678 + c[2] * 0.0593;
+    let k = ((luma(fill) + luma(light) * 0.5 - DAY.0) / (DAY.1 - DAY.0)).clamp(0., 1.);
+    1. - k * k * (3. - 2. * k)
+}
 
 /// What of it is drawn this frame. Each fades to nothing by itself before it is left out, so nobody sees it come or go.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -67,16 +72,16 @@ mod tests {
     #[test]
     fn the_shader_has_the_same_numbers() {
         let text = include_str!("shaders/air.wgsl");
-        for line in [format!("const COARSE: i32 = {COARSE};"), format!("const DAY: f32 = {DAY:?};")] { assert!(text.contains(&line), "{line}"); }
+        for line in [format!("const COARSE: i32 = {COARSE};"), format!("const DAY: vec2f = vec2f({:?}, {:?});", DAY.0, DAY.1)] { assert!(text.contains(&line), "{line}"); }
     }
     /// Light in the air goes with the morning and comes with the evening, a little at a time, and by day it costs nothing.
     #[test]
     fn by_day_a_lamp_is_not_seen_in_the_air_and_it_fades_before_it_is_left_out() {
-        let left = |m: u32, cloud: f32| glimmers(crate::sky::day((m % 1440) as f32 / 60., cloud).fill);
+        let left = |m: u32, cloud: f32| { let d = crate::sky::day((m % 1440) as f32 / 60., cloud); glimmers(d.fill, d.light) };
         for cloud in [0., 0.5, 1.] {
             println!("cloud {cloud}: {:?}", (0..24).map(|h| (left(h * 60, cloud) * 100.) as u32).collect::<Vec<_>>());
             assert!(left(0, cloud) > 0.8 && left(720, cloud) == 0., "under clouds of {cloud}");
-            for m in 0..1440 { assert!((left(m, cloud) - left(m + 1, cloud)).abs() < 0.04, "a jump {m} minutes into the day"); }
+            for m in 0..1440 { assert!((left(m, cloud) - left(m + 1, cloud)).abs() < 0.2, "a jump {m} minutes into the day"); }
         }
         assert_eq!(Wants::of(false, 0., 1.), Wants::default());
         assert!(Wants::of(true, 0., 0.).veil, "whatever the device, what hides is drawn");

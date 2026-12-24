@@ -7,8 +7,8 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
 
 /// Pixels of the scene to one of the air's, each way.
 const COARSE: i32 = 2;
-/// By so much light from the sky a lamp in the air is lost in the day.
-const DAY: f32 = 1.6;
+/// By so much light from the sky a lamp in the air begins to be lost in the day, and is.
+const DAY: vec2f = vec2f(0.1, 0.28);
 /// On the coarsest step (quality.rs) four neighbours look at four depths, not sixteen at sixteen, and lamps far off are not seen in the
 /// air. What hides is the same on every step.
 fn cheap() -> bool { return g.fine.z > 1.5; }
@@ -104,7 +104,7 @@ const FAR_LAMP: f32 = 24.0;
     let hand = m.color.a < 0.0;
     var back = exp(-(got.y * select(1.0, parted_to(sqrt(d2)), hand) + air.thick * s * parted_to(s) * 0.5) * vec3f(0.85, 1.03, 1.28));
     // By day an eye sees little of a lamp: compose.wgsl.
-    if (g.sun.w > 0.5) { back *= 1.0 - min(luma(g.fill.rgb) * DAY, 1.0); }
+    if (g.sun.w > 0.5) { back *= 1.0 - smoothstep(DAY.x, DAY.y, luma(g.fill.rgb) + luma(g.sunlight.rgb) * 0.5); }
     if (cheap()) { back *= 1.0 - smoothstep(FAR_LAMP - 6.0, FAR_LAMP, distance(m.at.xyz, g.eye.xyz)); }
     let much = air.thick * (a1 - a0) / off * fades * thrown * got.x * 0.45 * parted(s);
     return vec4f(m.color.rgb * back * air.rgb * much / g.out_.y, 0.0);
