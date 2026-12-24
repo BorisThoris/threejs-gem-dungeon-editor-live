@@ -45,6 +45,8 @@ pub fn says(s: Stuff) -> Vec<(Trait, String)> {
         let lies = if a.rises > 0.6 { "rises" } else if a.rises < 0.2 { "lies low" } else { "hangs in the air" };
         t.push((Trait::Airs, format!("As {} it {}.", a.name, std::iter::once(lies).chain(does).collect::<Vec<_>>().join(", "))));
     }
+    // What the air of it is has a page of its own.
+    if let Some(v) = bank::fumes(s).filter(|v| *v != s) { t.push((Trait::Airs, format!("Over a fire it goes up as {}.", v.row().airs.map_or(name(v), |a| a.name)))); }
     if let Some(h) = s.hone() { t.push((Trait::Hones, format!("As an edge: {}.", h.says))); }
     t
 }
