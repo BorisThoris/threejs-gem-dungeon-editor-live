@@ -235,6 +235,8 @@ before anybody came is down already. Rooms nobody has seen are kept: nothing in 
 **What is left standing.** Leaning counts by where the player wants to go (`Sim::wants`), not by how fast they still move: held between a piece and
 a wall one does not move at all. A stump that is leant on for `GIVES` seconds comes off its root and is a piece like any other, so nothing broken shuts a way.
 
+**What falls is seen to fall.** The rules move a piece 60 times a second, and the picture is drawn in between: `shards/rubble.rs` remembers where everything in `lost` was a step ago, and `lost_parts` gives its place between then and now, also over an edge of the floor. What breaks off a piece in the middle of a step starts from where that piece was. The shadow it casts (`cast.rs`) goes by the same places. Under each piece the floor is dark a hand beyond its edge (`lost_patch`, mark 12 in `fx.wgsl`), fainter and wider the higher the piece is, so that what is too low to cast a shadow still lies on the floor. No rule goes by any of this.
+
 **A newcomer's first floor.** On the first floor of a first lap the Warden keeps to its own room for two minutes, unless it hears the player or
 a gem is taken. When it has struck twice, or left one life, it turns away for a while. Further down, and on later laps, it does neither. What
 happens in the dungeon is told only to a player near enough to notice it (`World::news`).
