@@ -81,11 +81,13 @@ fn snowy(s: vec3f) -> vec3f {
 /// The same as `lies` on what somebody built, in short: the dungeon is drawn by the program this is in, and has to pay for it.
 /// `out_`: which way it faces. `under`: how far a point of a wall is below its open top, whose snow hangs over the edge a little.
 fn lies_built(rgb: vec3f, p: vec3f, out_: vec3f, under: f32) -> Lies {
-    // What hangs there lies on the wall, a little way in; else it is what is before the face.
+    // Under a roof there is none, whatever lies on the wall: that goes by what is before the face.
+    let to = p + out_ * 0.02; var c = cell_at(vec2i(floor(to.xy)));
+    if (!c.solid && c.ceil < 90.0 && to.z < c.ceil) { return Lies(rgb, 0.0, vec2f(0.0)); }
+    // What hangs over an edge lies on the wall, a little way in.
     let up = select(0.4, 1.0, out_.z > 0.5); let hung = under < 0.4;
-    let by = p.xy + out_.xy * select(0.02, -0.2, hung);
-    let c = cell_at(vec2i(floor(by)));
-    if (!c.solid && c.ceil < 90.0 && p.z < c.ceil) { return Lies(rgb, 0.0, vec2f(0.0)); }
+    let by = select(to.xy, p.xy - out_.xy * 0.2, hung);
+    if (hung) { c = cell_at(vec2i(floor(by))); }
     let q = floor(by * 16.0); let at = (q + 0.5) / 16.0;
     // The cells under a roof are the floor's, so on top of one it is only drawn, as deep as it lies on the whole. Rock and walls have their own.
     var s = vec3f(g.fall.w * (1.0 - hearth(at)), 0.0, 0.2);

@@ -101,7 +101,9 @@ impl Game {
     fn roll(&mut self, start: Start) { if self.taping { self.tape = self.world.as_ref().and_then(|w| Recorder::new(start, w)); } }
     /// Shows a world that somebody else moves: its time stands still here, and whatever is in its `events` is seen and heard.
     pub fn watch(&mut self, w: World) { self.enter(w); self.tools.still = true; }
-    fn enter(&mut self, w: World) {
+    fn enter(&mut self, mut w: World) {
+        // The same floor again is not the one that has been drawn on.
+        if let Some(was) = &self.world { w.floor.comes_after(&was.floor); }
         self.tools.rest();
         self.tape = None;
         (self.dives, self.taken) = (w.ways.dives, w.stats.taken);
@@ -117,9 +119,7 @@ impl Game {
         self.tools.seed = seed;
         self.lab_with(w);
     }
-    pub(crate) fn lab_with(&mut self, mut w: World) {
-        // The same floor again goes under another number, or the renderer would take it for the one it has already drawn on.
-        if self.world.as_ref().is_some_and(|o| o.floor.seed == w.floor.seed) { w.floor.seed ^= 0x100_0000; }
+    pub(crate) fn lab_with(&mut self, w: World) {
         self.lab = true;
         self.enter(w);
     }
@@ -190,7 +190,7 @@ impl Game {
         let panel = self.panel();
         let ctx = Ctx {
             w: hands.ui.0, h: hands.ui.1, time: self.time, dt, press: hands.press, device: hands.device, world: self.world.as_ref(), paused: self.paused, view: self.view, records: &self.records,
-            can_resume: !self.saved.is_empty(), version: env!("CARGO_PKG_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")), panel: panel.as_ref(), tools: self.may_look(),
+            can_resume: !self.saved.is_empty(), version: env!("GEM_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")), panel: panel.as_ref(), tools: self.may_look(),
         };
         let was = self.paused;
         let begins = self.begins.take();
@@ -251,13 +251,13 @@ impl Game {
         while self.owed >= DT {
             self.owed -= DT;
             if let Some(b) = &mut self.bot { *p = b.play(w); }
-            let floor = (w.depth, w.cycle);
+            let floor = w.floor.place;
             if self.lab { self.tools.past.keep(w); }
             w.set_bites(self.settings.wounds);
             w.step(p);
             self.since += DT;
             // A new floor starts looking where its first room opens.
-            if floor != (w.depth, w.cycle) { *view = View { yaw: w.player.face, pitch: 0. }; }
+            if floor != w.floor.place { *view = View { yaw: w.player.face, pitch: 0. }; }
             if self.bot.is_some() {
                 *view = follow(*view, w.player.face);
             }
@@ -355,6 +355,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::ContinueCycle => Between::ContinueCycle,
         Action::Work(Work::Mend { .. }) => Between::Mend,
         Action::Work(Work::Bind(s)) => Between::Bind(*s),
+        Action::Work(Work::Glow) => Between::Glow,
         Action::Work(Work::Snuff) => Between::Snuff,
         Action::Work(Work::Mould(s)) => Between::Mould(*s),
         Action::Work(Work::Heat) => Between::Heat,

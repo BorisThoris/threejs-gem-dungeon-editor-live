@@ -199,6 +199,8 @@ impl Body {
     /// It goes out where it is, and is black from then on if it burnt.
     pub(crate) fn chars(&mut self, i: usize, black: bool) { let s = &mut self.skin[i]; if s.heat > ALIGHT { self.hot = self.hot.saturating_sub(1); } s.heat = 0; if black { self.singe(i, 1.); } self.touch(i); }
     pub(crate) fn singe(&mut self, i: usize, by: f32) { let was = self.stain(i); self.stain_with(i, gem_matter::looks::Stain { char: was.char + ((255 - was.char) as f32 * by).ceil() as u8, ..was }); }
+    /// A coal that burns no more: black, and as hot as it still is.
+    pub(crate) fn goes_out(&mut self, i: usize) { self.hot = self.hot.saturating_sub(1); self.singe(i, 0.8); }
     /// What no longer hangs on the heart, in `out`.
     pub(crate) fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
         // One bit for each place that is held and not yet reached: all of a big one fits where the processor is quickest.
@@ -705,7 +707,7 @@ impl World {
         let (v, spin) = (V(push.0 * rng.between(1.5, 2.8) + rng.between(-0.8, 0.8), push.1 * rng.between(1.5, 2.8) + rng.between(-0.8, 0.8), rng.between(1.8, 3.2)), V(rng.between(-6., 6.), rng.between(-6., 6.), rng.between(-4., 4.)));
         // The dead drop theirs: nobody struck it from them.
         if b.left > 0 { self.events.push(Event { kind: Ev::Disarm, x: mid.0, y: mid.1, h: mid.2, n: 1., cells: n as u64, mob: None }); }
-        self.lost.push(crate::lost::Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner, suit: None, shard: None });
+        self.lost.push(crate::lost::Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner, suit: None, shard: None, wear: None });
     }
 
     /// Whatever a creature still holds drops where it stands.
@@ -873,6 +875,7 @@ impl World {
         self.mend();
         self.gear_step();
         self.craft_step();
+        self.irons_step();
         self.powers_step();
         self.wounds_step();
         self.limbs_step();
@@ -880,7 +883,7 @@ impl World {
         self.stews_step();
         // A dry lamp drinks.
         let p = &mut self.player;
-        if p.lamp_up && p.oil < 1. && p.ether > 0. { p.oil = 1.; p.ether = (p.ether - LAMP_DRINKS * DT).max(0.); }
+        if p.lamp_up && p.oil < 1. && p.ether > 0. { (p.oil, p.gear.fuel) = (1., Stuff::Oil); p.ether = (p.ether - LAMP_DRINKS * DT).max(0.); }
     }
 
     /// Every free grain, by itself. Thinking is dear, so each does it eight times a second and in turn.
@@ -1271,6 +1274,7 @@ impl World {
     pub(crate) fn burnt(&mut self, i: usize) {
         self.snow_bared(i);
         if self.tree_burnt(i) { return; }
+        self.leaves_remains(i);
         let (x, y, kind) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y, t.kind) };
         // What hangs over something solid never stood in the way itself.
         if self.floor.things[i].solid { self.unblock(x, y); }
@@ -1482,6 +1486,7 @@ impl World {
         self.smoke.audit(&self.floor)?;
         self.player.gear.audit()?;
         self.audit_shields()?;
+        self.audit_piece()?;
         self.player.wounds.audit()?;
         self.player.limbs.audit()?;
         if let Some(c) = self.pools.cells.iter().find(|c| { let p = self.pools.spot(c.at); self.floor.tile(p.0, p.1) == Tile::Water && c.stuff.row().warmth.melts.is_none() }) { return Err(format!("{c:?} lies in standing water")); }

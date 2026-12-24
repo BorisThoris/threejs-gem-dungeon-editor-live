@@ -5,6 +5,7 @@
 use crate::level::{Slab, on_heap, solid};
 use gem_core::World;
 use gem_core::map::Floor;
+use gem_core::places::Which;
 use gem_core::tuning::heaps::HIGH;
 use gem_core::tuning::wet::CELLS;
 use gem_matter::bank::rests;
@@ -22,14 +23,14 @@ pub struct Heaps {
     pub slabs: Vec<Slab>,
     /// How high each cell is heaped, and each corner between four of them; a corner goes by the cell south-east of it.
     cells: BTreeMap<(i32, i32), f32>, corners: BTreeMap<(i32, i32), f32>,
-    key: (u32, u32, u32), since: f32,
+    key: (Option<Which>, u32), since: f32,
 }
 
 impl Heaps {
     /// Whether they are other slabs than before.
     pub fn follow(&mut self, w: Option<&World>, biomes: &[u8], dt: f32) -> bool {
         self.since += dt;
-        let key = w.map_or((0, 0, 0), |w| (w.floor.seed, w.depth, w.pools.rev));
+        let key = (w.map(|w| w.floor.which()), w.map_or(0, |w| w.pools.rev));
         if key == self.key && (self.since < LOOK || self.cells.is_empty()) { return false; }
         (self.key, self.since) = (key, 0.);
         let was = std::mem::take(&mut self.cells);

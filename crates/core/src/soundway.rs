@@ -7,6 +7,7 @@
 
 use crate::groan::mostly;
 use crate::map::*;
+use crate::places::Which;
 use crate::state::World;
 use crate::tuning::{soundway::*, wet::CELLS};
 use gem_matter::Stuff;
@@ -65,7 +66,7 @@ impl World {
 /// The faces of a floor as sound meets them, and what the last noise left. Kept from one noise to the next.
 #[derive(Clone, Default)]
 pub struct Soundway {
-    of: (u32, u32, i32, usize), lies: (u32, u32, u32, usize),
+    of: (Which, i32, usize), lies: (u32, u32, u32, usize),
     /// By tile: what a wall keeps of what it throws back and of what gets through, and what floor and roof take on a tile's length, bare and
     /// as it now is; all as powers of e.
     back: Vec<Bands>, thru: Vec<Bands>, bare: Vec<Bands>, takes: Vec<Bands>, /// What its own floor would take of whatever meets it.
@@ -81,7 +82,7 @@ pub struct Soundway {
 
 /// All that a cast goes by, besides what `looks` sees for itself.
 #[derive(Clone, PartialEq, Default)]
-struct Kept { at: [u32; 4], of: (u32, u32, i32, usize), lies: (u32, u32, u32, usize), /// By tile: whether it is open, and whether it stops sight.
+struct Kept { at: [u32; 4], of: (Which, i32, usize), lies: (u32, u32, u32, usize), /// By tile: whether it is open, and whether it stops sight.
     tiles: Vec<u8>, /// What stands in each tile of a door.
     doors: Vec<(usize, u8, u32, u32)> }
 
@@ -102,7 +103,7 @@ impl Soundway {
     /// Looks at what the floor is made of, if that has changed since.
     pub fn looks(&mut self, w: &World) {
         let f = &w.floor;
-        let of = (f.seed, f.depth, f.w, f.opened.len());
+        let of = (f.which(), f.w, f.opened.len());
         if self.of != of || self.bare.len() != f.tiles.len() { self.of = of; self.builds(f); self.lies.3 = usize::MAX; }
         let lies = (w.pools.rev, w.growth.rev, w.smoke.rev, w.pools.cells.len() + w.growth.cells.len());
         if self.lies == lies { return; }

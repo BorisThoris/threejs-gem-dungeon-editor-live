@@ -43,7 +43,7 @@ impl World {
         w.sim.lab = true;
         for m in &mut w.mobs { m.clad = true; m.face = std::f32::consts::FRAC_PI_2; }
         (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
-        w.player.weapons = crate::data::Weapon::ALL.to_vec();
+        w.player.weapons = crate::data::Weapon::MADE.to_vec();
         w.player.face = -std::f32::consts::FRAC_PI_2;
         w.sim.checkpoint.clear();
         w
@@ -61,7 +61,7 @@ impl World {
         let mut w = World::lab_on(f);
         w.roots_lab();
         (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
-        w.player.weapons = crate::data::Weapon::ALL.to_vec();
+        w.player.weapons = crate::data::Weapon::MADE.to_vec();
         w.player.face = -std::f32::consts::FRAC_PI_2;
         w.sim.checkpoint.clear();
         w
@@ -89,7 +89,7 @@ impl World {
         let p = &mut w.player;
         (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1);
         (p.lives, p.max_lives, p.charges, p.face) = (9, 9, 12, (mid.1 - at.1).atan2(mid.0 - at.0));
-        p.weapons = crate::data::Weapon::ALL.to_vec();
+        p.weapons = crate::data::Weapon::MADE.to_vec();
         w.sim.checkpoint.clear();
         w
     }
@@ -100,7 +100,7 @@ impl World {
         let sum = |a: f32| (-4..=4).map(|k| { let a = a + k as f32 * 0.16; (1..80).take_while(|d| f.tile(x + a.cos() * *d as f32 * 0.25, y + a.sin() * *d as f32 * 0.25).open()).count() }).sum::<usize>();
         let face = (0..32).map(|k| k as f32 * std::f32::consts::TAU / 32.).max_by_key(|a| sum(*a)).unwrap();
         (w.player.lives, w.player.max_lives, w.player.charges, w.player.face) = (9, 9, 12, face);
-        w.player.weapons = crate::data::Weapon::ALL.to_vec();
+        w.player.weapons = crate::data::Weapon::MADE.to_vec();
         w.sim.checkpoint.clear();
         w
     }
@@ -227,13 +227,15 @@ impl World {
     pub fn lab_wisp(&mut self, x: f32, y: f32) -> u32 { self.spawn(MobKind::Wisp, x, y).id }
     /// Fire on the player's blade.
     pub fn lab_blade(&mut self) { self.light_blade(); }
+    /// The iron in hand so hot, in the steps of a grain, and as it was forged.
+    pub fn lab_heat(&mut self, heat: f32) { let w = self.player.weapon as usize; (self.player.gear.irons.heat[w], self.player.gear.irons.temper[w]) = (heat, Default::default()); }
     /// Sets fire to a tile.
     pub fn lab_light(&mut self, x: f32, y: f32) { self.ignite(x, y, 4.); }
     /// Holds a flame to a tile: it burns only if there is something there to burn.
     pub fn lab_light_only(&mut self, x: f32, y: f32) { self.ignite(x, y, 0.); }
     /// Puts out every light there is, the lantern too, and takes away what grows and shines.
     pub fn lab_dark(&mut self) {
-        for t in &mut self.floor.things { match t.kind { ThingKind::Torch | ThingKind::Ward | ThingKind::Sac => t.gone = true, ThingKind::Brazier | ThingKind::Forge | ThingKind::Cauldron | ThingKind::Lamp => t.on = false, ThingKind::Font => t.on = true, _ => {} } }
+        for t in &mut self.floor.things { match t.kind { ThingKind::Torch | ThingKind::Ward | ThingKind::Sac => t.gone = true, ThingKind::Ore if crate::secrets::Ore::of(t) == crate::secrets::Ore::Glim => t.gone = true, ThingKind::Brazier | ThingKind::Forge | ThingKind::Cauldron | ThingKind::Lamp => t.on = false, ThingKind::Font => t.on = true, _ => {} } }
         self.fires.clear();
         for y in 0..self.floor.h { for x in 0..self.floor.w {
             self.pools.drain(x, y, f32::MAX, |s| s.row().glow > 0);
@@ -280,7 +282,7 @@ impl World {
         let made = Door { kind: DoorKind::Door, x, y, across: true, room: 0, other: 0, open: 0., locked: false, barred: true, grate_until: 0., jammed: false, seen: true, hits: 0, broken: false, wide: 2 };
         for k in 0..2 { let i = self.floor.idx(x as f32 + 0.5, (y + k) as f32 + 0.5); self.floor.door_at[i] = self.floor.doors.len() as _; self.floor.flags[i] |= crate::map::OPAQUE; }
         self.floor.doors.push(made);
-        self.floor.seed ^= 1;
+        self.floor.made_anew();
         self.sim.dirty = true;
     }
     /// A real floor with nobody on it, two steps in front of a door of this biome (seeds without one are passed over).
@@ -390,6 +392,8 @@ impl World {
     pub fn lab_store(&mut self, stuff: gem_matter::Stuff, n: u16) { self.player.craft.store.add(stuff, n); }
     pub fn lab_edge(&mut self, stuff: gem_matter::Stuff) {
         let w = self.player.weapon as usize;
+        // As in play, only a blade takes either.
+        if self.player.weapon.info().balls > 0 { return; }
         if crate::craft::coats(stuff) { self.player.gear.bound.coats[w] = Some(crate::craft::Coat { stuff, left: crate::tuning::craft::COAT_LASTS }); }
         else { self.player.gear.bound.edges[w] = Some(crate::craft::Edge { stuff, left: crate::tuning::craft::EDGE_TAKES }); }
     }
@@ -411,7 +415,7 @@ impl World {
                 "flame" => thing(f.things.iter().find(|t| t.kind == ThingKind::Torch && w.draught(t.x, t.y).0.hypot(w.draught(t.x, t.y).1) > 0.5)?.id),
                 "Slip" => thing(w.secrets.stowed.iter().find(|s| matches!(s.what, crate::secrets::What::Slip(_)) && matches!(f.things[s.thing].kind, ThingKind::Crate | ThingKind::Barrel))?.thing),
                 "ice" => { let z = w.secrets.frozen.first()?; (z.at, z.room) }
-                "iron" | "crystal" | "gold" => thing(w.secrets.seams.iter().find(|s| format!("{:?}", crate::secrets::Ore::of(&f.things[s.thing])).to_lowercase() == what)?.thing),
+                "iron" | "crystal" | "gold" | "glim" => thing(w.secrets.seams.iter().find(|s| format!("{:?}", crate::secrets::Ore::of(&f.things[s.thing])).to_lowercase() == what)?.thing),
                 "Statue" | "Pillar" | "Crate" | "Barrel" => thing(w.secrets.stowed.iter().find(|s| format!("{:?}", f.things[s.thing].kind) == what && !matches!(s.what, crate::secrets::What::Slip(_)))?.thing),
                 "Mouth" => { let m = w.secrets.mouth?; (m.lip(), m.room) }
                 // What leads to one from next door: a giant's rib through the wall, a light of the dark roof.

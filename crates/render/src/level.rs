@@ -7,6 +7,7 @@ use gem_core::form::{Form, Nick, UNIT};
 use gem_core::heights::{RISER, Steps};
 use gem_core::land::{SKY, Soil};
 use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
+use gem_core::places::Which;
 
 /// One rectangle for `level.wgsl`, `land.wgsl` and `rock.wgsl`. `pos[3]` is the height of the ground its wall stands on.
 ///
@@ -339,7 +340,7 @@ pub const CEILINGS: u8 = 6;
 
 #[derive(Default)]
 pub struct Level {
-    key: (u32, u32, i32, usize, u32, u32), pub slabs: Vec<Slab>,
+    key: (Option<Which>, i32, usize, u32, u32), pub slabs: Vec<Slab>,
     /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture over its ground / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
     /// since sunken floors go below 0. Where heights are written wide: g on solid tiles that they are rough, b whether an open one slopes (128) and
     /// has the sky over it (64) and then the foot of its cone, else its ceiling, a the top of what is there, as `clear_of` in common.wgsl has it.
@@ -441,10 +442,10 @@ impl Level {
     pub fn tall(&mut self, all: bool) { if self.tall != all { self.tall = all; self.key.3 = !self.key.3; } }
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
     pub fn build(&mut self, f: &Floor) -> (bool, bool) {
-        let key = (f.seed, f.depth, f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count(),
+        let key = (Some(f.which()), f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count(),
             self.over.iter().enumerate().fold(0u32, |a, (i, k)| if *k == 0 { a } else { a.wrapping_mul(0x0100_0193) ^ (i as u32) << 8 ^ *k as u32 }), f.walls.rev);
         if key == self.key && self.less == self.drawn { return (false, false); }
-        let new = (key.0, key.1, key.2) != (self.key.0, self.key.1, self.key.2);
+        let new = (key.0, key.1) != (self.key.0, self.key.1);
         self.key = key;
         // Blocks lie square. So a wall that has lost one, and what meets it, stands upright from then on.
         let square: Vec<(i32, i32)> = f.walls.of.iter().filter(|w| crate::masonry::bitten(f, w.x, w.y).is_some()).map(|w| (w.x, w.y)).collect();
@@ -829,11 +830,13 @@ mod tests {
             (at, ((z + (s.lift[c] >> 1) as f32 / FINE) * 65536.).round() as i32, s.nudge[c])
         })
     }
+    /// From one corner of the grid to the next. What lies further back, in a hole, is for `a_hole_in_a_wall_is_closed_all_round`.
+    fn in_place(s: &Slab) -> bool { s.pos[0].fract() == 0. && s.pos[1].fract() == 0. && s.size[0] == 1. && ((WALL..WATER).contains(&s.meta[0]) || s.size[1] == 1.) }
     /// Whatever ends at a corner at some height ends in the same place, and where the way of the corner bends every face is
     /// cut. So no light comes between two of them.
     fn gap(slabs: &[Slab]) -> Option<String> {
         let mut at: BTreeMap<(i32, i32), BTreeMap<i32, [i8; 2]>> = BTreeMap::new();
-        let whole = |s: &&Slab| s.pos[0].fract() == 0. && s.pos[1].fract() == 0. && s.size[0] == 1. && ((WALL..WATER).contains(&s.meta[0]) || s.size[1] == 1.);
+        let whole = |s: &&Slab| in_place(s);
         for s in slabs.iter().filter(whole) { for (c, z, n) in ends(s) { let was = *at.entry(c).or_default().entry(z).or_insert(n); if was != n { return Some(format!("two ends at {c:?} {z}: {was:?} {n:?}")); } } }
         for s in slabs.iter().filter(whole).filter(|s| (WALL..WATER).contains(&s.meta[0])) {
             let e = ends(s);
@@ -865,10 +868,10 @@ mod tests {
             assert_eq!(gap(&l.slabs), None, "seed {seed} depth {depth}");
             crooked += l.slabs.iter().filter(|s| s.nudge != [[0; 2]; 4]).count();
             if seed == 1 {
-                // A face out of its place is seen.
-                let i = l.slabs.iter().position(|s| s.size[0] == 1. && s.nudge[0] != [0; 2] && (WALL..WATER).contains(&s.meta[0])).unwrap();
-                l.slabs[i].nudge[0][0] ^= 1;
-                assert!(gap(&l.slabs).is_some());
+                // A face out of its place is seen, whichever it is; but for the few with a corner that nothing else touches.
+                let all: Vec<usize> = (0..l.slabs.len()).filter(|&i| { let s = &l.slabs[i]; in_place(s) && s.nudge[0] != [0; 2] && (WALL..WATER).contains(&s.meta[0]) }).step_by(3).collect();
+                let seen = all.iter().filter(|&&i| { l.slabs[i].nudge[0][0] ^= 1; let seen = gap(&l.slabs).is_some(); l.slabs[i].nudge[0][0] ^= 1; seen }).count();
+                assert!(all.len() > 20 && seen * 100 >= all.len() * 95, "depth {depth}: {seen} of {} are seen", all.len());
                 l.less = 0.5;
                 l.build(&f);
                 assert_eq!(gap(&l.slabs), None, "half as crooked");

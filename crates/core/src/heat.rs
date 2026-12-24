@@ -51,7 +51,8 @@ pub(crate) struct Soaked { /// The share of a whole suit that sears what is unde
 
 impl Player {
     /// How hot the blade is: 1 while there is fire on it, and then less and less.
-    pub fn blade_heat(&self, time: f32) -> f32 { if self.blade_lit_until <= 0. { 0. } else { ((self.blade_lit_until - time) / BLADE_COOLS + 1.).clamp(0., 1.) } }
+    pub fn blade_heat(&self, time: f32) -> f32 { self.blade_fire(time).max(self.gear.irons.heat[self.weapon as usize] / gem_matter::bank::ALIGHT as f32) }
+    fn blade_fire(&self, time: f32) -> f32 { if self.blade_lit_until <= 0. { 0. } else { ((self.blade_lit_until - time) / BLADE_COOLS + 1.).clamp(0., 1.) } }
 }
 
 impl World {
@@ -92,9 +93,10 @@ impl World {
         for l in lost.iter_mut().filter(|l| l.goods().is_none() && beat.wrapping_add(l.id * 7) % EVERY == 0) {
             let (x, y) = (l.at.0, l.at.1);
             let by = if l.rests { self.fierce(x, y) } else { None };
-            if by.is_none() && l.body.warm == 0 || l.rests && self.doused_at(x, y) && self.quench(&mut l.body, x, y, 0.1) { continue; }
+            if by.is_none() && l.body.warm == 0 && l.body.hot == 0 || l.rests && self.doused_at(x, y) && self.quench(&mut l.body, x, y, 0.1) { continue; }
             let s = self.soak(l.figure, &mut l.body, &l.parts, by, false, EVERY as f32 * DT);
-            if l.rests && s.low { self.touch_off(x, y, Spark::Stray); }
+            let coals = self.coals(l, by.is_some());
+            if l.rests && s.low || coals { self.touch_off(x, y, Spark::Stray); }
         }
         lost.append(&mut self.lost);
         self.lost = lost;
@@ -192,12 +194,9 @@ impl World {
         let (x, y) = (self.player.x, self.player.y);
         if self.player.blade_lit_until <= self.time { self.emit(Ev::BladeLit, x, y, 0.); }
         self.player.blade_lit_until = self.time + crate::tuning::ether::BLADE_BURNS * self.burns_on();
-        // Hot again, it is as tough as it was.
-        let w = self.player.weapon;
-        self.player.gear.blades[w as usize].brittle = false;
     }
     /// Whether the blade lights what it cuts.
-    pub(crate) fn blade_sears(&self) -> bool { self.player.blade_heat(self.time) >= BLADE_SEARS }
+    pub(crate) fn blade_sears(&self) -> bool { self.player.blade_fire(self.time) >= BLADE_SEARS || self.player.gear.glows(self.player.weapon) }
     /// A swing has gone by: through any fire there was, and, if nothing stopped it and it was aimed so low, onto the floor.
     pub(crate) fn swept(&mut self, reach: f32, arc: f32, stopped: bool) {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
@@ -207,11 +206,12 @@ impl World {
         if self.shatter(tx, ty, EDGE_CRACKS) { return; }
         let hot = self.blade_sears();
         if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(); }
+        else if self.bathes(tx, ty) {}
         // Poison goes through the water it is in.
         else if !hot && self.poison_at(tx, ty, false) > 0. { self.dip(tx, ty); }
         else if self.doused_at(tx, ty) {
             let rinsed = self.rinse(tx, ty);
-            if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); self.blade_quenched(); }
+            if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); }
             else if !rinsed { let (s, k) = (self.blade_is(), self.player.blade_heat(self.time)); self.tries(s, Stuff::Water, Lacks::Heat(k / BLADE_SEARS), tx, ty); }
         }
         else if hot { self.touch_off(tx, ty, Spark::You); if let Some((s, _)) = self.pools.at(tx, ty).filter(|p| alone(Stuff::Ember, p.0)) { self.tries(Stuff::Ember, s, Lacks::Much, tx, ty); } }

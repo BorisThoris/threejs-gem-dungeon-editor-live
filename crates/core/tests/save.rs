@@ -227,6 +227,15 @@ fn nothing_is_forgotten() {
         for h in 1..16 { let a = aim(&w, x, y, h as f32 * 0.1); if w.lab_harm(Harm::Cut, 3, 1.2, Some(Zone::ArmR), &a).is_ok() { break; } }
     }
     on("a guard without his arm", w, &|w| !w.lost.is_empty() && w.player.gear.plates.is_some() && w.player.gear.cracked && w.mobs.iter().any(|m| !m.body.skin.is_empty()));
+    // A sword off the floor in the hand, notched, and the blade of another before the feet.
+    let mut w = World::lab(8);
+    w.mobs.clear();
+    w.lab_found(gem_matter::Figure::WSword, (0., 1.), w.player.x, w.player.y - 0.6);
+    for _ in 0..60 { w.step(&Input::default()); }
+    w.step(&Input { use_: true, ..Default::default() });
+    w.player.gear.dull[Weapon::Found as usize] = 0.4;
+    w.lab_found(gem_matter::Figure::WSword, (0.4, 1.), w.player.x + 1., w.player.y);
+    on("a sword that was taken up", w, &|w| w.player.weapon == Weapon::Found && w.player.gear.piece.is_some() && w.lost.iter().any(|l| l.wear.is_some()));
     let mut w = World::lab(8);
     w.mobs.clear();
     let warden = w.lab_beast(MobKind::Warden, 9.5, 5.5);
@@ -639,9 +648,22 @@ fn nothing_is_forgotten() {
     // Blades: one snapped, one charred, one without its head, and one that went into water hot.
     let mut w = World::lab(5);
     use snaps::{Blade, Broke};
+    w.player.weapons = Weapon::MADE.to_vec();
+    w.player.gear.blades = [Blade { broke: Broke::Snapped, ..Default::default() }, Blade { char: 0.4, ..Default::default() }, Blade { broke: Broke::Headless, ..Default::default() }, Default::default(), Default::default(), Default::default()];
+    on("blades that are no longer whole", w, &|w| w.player.gear.blades.iter().filter(|b| **b != Blade::default()).count() == 3);
+    // One that a bath has made hard, and one that is in the fire.
+    let mut w = World::lab(5);
+    w.mobs.clear();
     w.player.weapons = Weapon::ALL.to_vec();
-    w.player.gear.blades = [Blade { broke: Broke::Snapped, ..Default::default() }, Blade { char: 0.4, ..Default::default() }, Blade { broke: Broke::Headless, ..Default::default() }, Blade { brittle: true, ..Default::default() }, Default::default()];
-    on("blades that are no longer whole", w, &|w| w.player.gear.blades.iter().filter(|b| **b != Blade::default()).count() == 4);
+    (w.player.x, w.player.y) = (9.5, 8.5);
+    let i = w.floor.add_thing(ThingKind::Brazier, 9.5, 7.4, 0).id;
+    w.floor.things[i].on = true;
+    w.player.gear.irons.temper[Weapon::Spear as usize] = gem_matter::temper::quenched(Stuff::Iron, 200, Stuff::Water).unwrap();
+    let up = Input { aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() };
+    w.step(&up);
+    w.work_bench(craft::Work::Glow).unwrap();
+    for _ in 0..60 { w.step(&up); }
+    on("a blade in the fire and one that has been hardened", w, &|w| w.player.gear.irons.heat[0] > 40. && w.player.gear.temper(Weapon::Spear).hard());
     // Limbs of iron and of stone, hot and brittle, and oil for blood.
     let mut w = World::lab(5);
     for (p, s, n) in [(limbs::Place::Hands, Stuff::Iron, 1.), (limbs::Place::Legs, Stuff::Stone, 0.6), (limbs::Place::Blood, Stuff::Oil, 0.8)] { w.lab_limb(p, s, n); }

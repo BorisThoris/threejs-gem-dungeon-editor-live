@@ -44,6 +44,10 @@ impl Stuff {
             Ether => ring(Timbre::Glass, 1760., 0.3, 0.3, 0.4).alone(160., 0.2),
             Ash => ring(Timbre::Skin, 110., 0.04, 1., 0.1).alone(1.5, 0.),
             Clinker => ring(Timbre::Stone, 380., 0.06, 0.8, 0.8).alone(18., 0.3),
+            // It clinks where stone knocks.
+            Brick => ring(Timbre::Stone, 460., 0.08, 0.45, 0.8).alone(26., 0.3),
+            Lime => ring(Timbre::Stone, 340., 0.05, 0.7, 0.5).alone(10., 0.15),
+            Clay => ring(Timbre::Skin, 120., 0.05, 0.1, 0.12),
             Lightstone => ring(Timbre::Stone, 880., 0.22, 0.25, 0.8).alone(24., 0.35),
             Leaf => ring(Timbre::Skin, 130., 0.04, 0.9, 0.04).alone(1.5, 0.1),
             Glimmer => ring(Timbre::Skin, 170., 0.05, 0.3, 0.05).alone(2., 0.1),

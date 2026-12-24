@@ -189,7 +189,9 @@ the seam. A noise adds to the load for a moment, and fells only what was cut or 
 
 **Shields.** What is held in front is a body of its own. A blow goes along a line, and either there are boards on that line or there are not: so it is chopped, burnt and holed, shoved aside, falls with the arm that held it, and goes from hand to hand with its holes in it. What it stops leaves no wound.
 
-**What is held breaks.** A blade that is iron from the hand up snaps on something as hard as itself once it is notched from end to end, or has gone into water hot. A haft chars through under a burning head. Whoever has it goes on with what is left, and iron from hand to point carries a charge back up.
+**What is held breaks.** A blade that is iron from the hand up snaps on something as hard as itself once it is notched from end to end; one that a bath made hard bears fewer notches, and a tough one never snaps. A haft chars through under a burning head. Whoever has it goes on with what is left, and iron from hand to point carries a charge back up.
+
+**What lies there can be taken up (`takes.rs`).** Any hilt, haft, head or blade on the floor that is firm, cool and by itself goes into the hand as `Weapon::Found`, one at a time, and what was there before is laid in its place. Nothing is looked up by name: how far its grains reach, what they weigh and what they are made of give its reach, speed and harm, so a snapped blade is a dagger and a bare haft a stick. Its notches, char, temper and what is bound to it go with it (`Wear`), to the hand and back to the floor. A new thing to hold needs a figure whose grains are its own, and nothing else.
 
 **Plates.** How a blow meets iron follows from its shape: an edge pays for every grain, a point looks for the way round, and weight goes through into what is underneath; padding takes some of that. A roof on somebody's head and a hammer are the same thing. The crosshair says which it was.
 

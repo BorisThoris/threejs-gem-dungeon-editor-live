@@ -124,8 +124,8 @@ impl World {
         let s = &mut self.snow;
         (s.w, s.h, s.open, s.lee) = (w, h, lee.iter().filter(|l| **l > 0).count() as u32, lee);
         s.cells = vec![Flakes::default(); s.lee.len()];
-        s.known = self.floor.things.len();
         self.snow_as(self.sky.lying);
+        self.caps_lay();
     }
     /// So deep all over, by where it stays and how much of it has gone since `peak`.
     fn snow_as(&mut self, lying: f32) {
@@ -157,7 +157,7 @@ impl World {
         }
     }
     /// Snow does not lie on what runs.
-    fn snow_floats(&self, x: f32, y: f32) -> bool { match self.pools.at(x, y) { Some((s, _)) => s.row().warmth.melts.is_none(), None => self.watery(x, y) } }
+    fn snow_floats(&self, x: f32, y: f32) -> bool { match self.pools.at(x, y) { Some((s, _)) => s.row().warmth.melts.is_none() && gem_matter::bank::rests(s).is_none(), None => self.watery(x, y) } }
     /// How deep it lies at a point, 0 to 1.
     pub fn snow_at(&self, x: f32, y: f32) -> f32 { (self.snow.at(x, y).deep as f32 / FULL).min(1.) }
     /// How wet with melt the ground, or what lies on it, is there, 0 to 1. What rain has done is `Sky::soaked`.
@@ -202,8 +202,8 @@ impl World {
             let (cx, cy) = (x + i as f32 / CELLS as f32, y + j as f32 / CELLS as f32);
             let far = (cx - x).hypot(cy - y) / r;
             let Some(c) = self.snow.cell(cx, cy).filter(|c| far <= 1.4 && self.snow.lee[*c] > 0) else { continue };
-            // Not through a wall.
-            if !crate::nav::clear(&self.floor, x, y, cx, cy, false) { continue; }
+            // Not through a wall, nor off the top of one.
+            if !self.floor.tile(cx, cy).open() || !crate::nav::clear(&self.floor, x, y, cx, cy, false) { continue; }
             if far > 1. { rim.push(c); continue; }
             let f = self.snow.cells[c];
             let goes = (f.deep as f32 * share * (1. - far * far * 0.6) * (1. - f.packed as f32 / 255.)) as u8;
@@ -253,6 +253,12 @@ impl World {
     fn cap_is(&mut self, i: usize, on: Flakes) { match self.snow.caps.iter_mut().find(|c| c.thing == i) { Some(c) => c.on = on, None => self.snow.caps.push(Cap { thing: i, on }) } }
     /// It has none, though there be some all round: it is new there, or it has burnt down and this is what is left of it.
     pub(crate) fn snow_bared(&mut self, i: usize) { if self.cap_laid(i).is_some_and(|l| l.deep > 0) { self.cap_is(i, Flakes::default()); } }
+    /// It is laid on all that stands there, but for what is too warm for any: a fire kept it off for as long as that has burnt.
+    fn caps_lay(&mut self) {
+        self.snow.caps.clear();
+        self.snow.known = self.floor.things.len();
+        for i in 0..self.snow.known { let t = &self.floor.things[i]; if !t.gone && self.sky.warm + self.about(t.x, t.y) - self.sky_air(t.x, t.y) > KEEPS_OFF { self.snow_bared(i); } }
+    }
     /// Nothing of it stands there any more: what lay on it comes down, and nobody has to remember it.
     pub(crate) fn snow_drops(&mut self, i: usize) { self.snow_shaken(i, 1.); self.snow.caps.retain(|c| c.thing != i); }
     /// By the law of the ground, and only for what has not what all have: what a fire warms, what was struck, what came later.
@@ -300,6 +306,8 @@ impl World {
         for k in 0..crumbs {
             let c = under[k as usize * under.len() / crumbs as usize];
             let ((cx, cy), a, b) = (self.pools.spot(c as u32), whim(c, k as usize), whim(c, k as usize + 977));
+            // Over rock it does not fly: it lies on top of that at once.
+            if !self.floor.tile(cx, cy).open() { self.snow_heaps(&[c], CRUMB as u32); continue; }
             let way = (cy - y).atan2(cx - x) + (a - 0.5);
             self.free(Grain::dust(cx, cy, low + (top - low) * b + 0.05, (way.cos() * SHAKEN * a, way.sin() * SHAKEN * a, SHAKEN * b), Stuff::Ice, WHITE));
         }
@@ -332,8 +340,7 @@ impl World {
         (self.sky.soaked, self.sky.lying, self.snow.peak) = (soaked, lying, once.max(lying));
         if self.snow.open == 0 { return; }
         for c in 0..self.snow.cells.len() { self.snow.set(c, Flakes::default()); }
-        self.snow.caps.clear();
-        self.snow.known = self.floor.things.len();
         self.snow_as(lying);
+        self.caps_lay();
     }
 }

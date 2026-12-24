@@ -214,7 +214,7 @@ impl World {
         let id = self.sim.next_id;
         self.sim.next_id += 1;
         let out = face - 1.2;
-        self.lost.push(crate::lost::Lost { id, figure: f, body, parts, at: sum * (1. / n.max(1) as f32), v: V(out.cos() * 1.4, out.sin() * 1.4, 2.2), spin: V(3., -2., 4.), rests: false, t: 0., owner: u32::MAX, suit: None, shard: None });
+        self.lost.push(crate::lost::Lost { id, figure: f, body, parts, at: sum * (1. / n.max(1) as f32), v: V(out.cos() * 1.4, out.sin() * 1.4, 2.2), spin: V(3., -2., 4.), rests: false, t: 0., owner: u32::MAX, suit: None, shard: None, wear: None });
         self.limb_said(Ev::LimbGoes, p, l.stuff, 1.);
         self.say(format!("The {} was brittle, and it is off at the shoulder. Your own arm is under it.", l.stuff.row().name));
     }

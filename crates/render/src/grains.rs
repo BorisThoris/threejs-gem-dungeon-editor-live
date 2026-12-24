@@ -268,13 +268,18 @@ impl Grains {
     pub fn held(&mut self, f: Figure, body: &Body, act: Act, t: f32, shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32) -> Option<(f32, f32)> {
         let mut one = std::mem::take(&mut self.one);
         pose(f, act, t, &mut one);
-        let fit = crate::hands::Fit::of(f, cam.tan);
+        let fire = self.held_as(f, f, body, &one, shift, cam, glow, hot);
+        self.one = one;
+        fire
+    }
+    /// The same of any figure, its parts posed where `arm` has its hand, and fitted into the view as that is.
+    pub fn held_as(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32) -> Option<(f32, f32)> {
+        let fit = crate::hands::Fit::of(arm, cam.tan);
         let [e, r, u, w] = [cam.eye, cam.right, cam.up, cam.fwd].map(|v| V(v[0], v[1], v[2]));
         let go = |v: V| { let v = fit.put(v); w * v.0 + r * v.1 + u * v.2 };
         let from = self.parts.len() as u32;
         self.parts.extend(one.iter().map(|p| Part { at: e + go(p.at + shift), turn: gem_matter::R(go(p.turn.0), go(p.turn.1), go(p.turn.2)) }));
         let fire = plan(f).flame.and_then(|(k, v)| one.get(k as usize).map(|p| p.put(v) + shift)).filter(|v| v.0 > 0.05).map(|v| fit.seen(v));
-        self.one = one;
         let skin = self.skin(HELD | f as u32, f, body);
         self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., own: None, stands: false, flash: 0., glow, cut: 99., flags: HAND });
         fire
@@ -426,7 +431,7 @@ impl Grains {
             let burning = g.heat > 0.8;
             let (side, glow) = match g.mind {
                 Mind::Reel => (1., 130), Mind::Creep => (1., 26),
-                _ => (1., if g.pinned { 90 } else { g.stuff.row().glow }),
+                _ => (1., if g.pinned { 90 } else { g.stuff.row().gleam(g.t) }),
             };
             let still = g.pinned || matches!(g.mind, Mind::Lie | Mind::Reel);
             let at = if still { V(g.x, g.y, g.h) } else { V(g.x + g.vx * ahead, g.y + g.vy * ahead, g.h + g.vh * ahead) };

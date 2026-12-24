@@ -210,3 +210,39 @@ fn a_sword_in_a_trunk_brings_it_down() {
     for _ in 0..90 { w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() }); }
     assert!(w.snow_on(tree).deep < was / 2, "{was} {:?}, {:?}", w.snow_on(tree), w.prop(tree).map(|p| p.body.left));
 }
+/// Felled, a tree lets all of it go, and what is left where it stood is bare.
+#[test]
+fn a_tree_that_goes_over_lets_it_all_go() {
+    let (mut w, [_, _, tree]) = stood(1.);
+    assert!(w.snow_on(tree).deep > 80);
+    let before = all(&w);
+    w.lab_fell(tree, 0.);
+    assert!(w.snow_on(tree).deep == 0 && all(&w) > before + 2000, "{:?}, {before} {}", w.snow_on(tree), all(&w));
+    run(&mut w, 12.);
+    let at = (w.floor.things[tree].x, w.floor.things[tree].y);
+    assert_eq!(w.snow_over(at.0, at.1), 0., "{:?}", w.floor.things[tree].kind);
+}
+/// Nothing is remembered on the land for what only stands there, however far one walks; and what burns there is bare from the start.
+#[test]
+fn a_walk_over_the_land_leaves_nothing_to_remember() {
+    let mut w = World::lab_land(7);
+    w.sky.fix(Some(COLD));
+    let there = w.floor.things.len();
+    w.lab_snow(0., 0.7, 0.7);
+    for k in 0..60 * 60 { let a = (k / 600) as f32; w.step(&Input { mx: a.sin(), my: -a.cos(), ..Default::default() }); }
+    let caps: Vec<_> = w.snow.caps.iter().map(|c| w.floor.things[c.thing].kind).collect();
+    println!("{there} things and {} after, kept for {}: {caps:?}", w.floor.things.len(), caps.len());
+    assert!(there > 300 && caps.len() < 20, "{caps:?}");
+}
+#[test]
+fn a_brazier_that_burns_is_never_white() {
+    let mut w = World::lab_glade(3, COLD);
+    let d = glade::DELL;
+    let i = w.floor.add_thing(gem_core::map::ThingKind::Brazier, d.0, d.1, 0).id;
+    w.floor.things[i].on = true;
+    run(&mut w, 1.);
+    w.lab_snow(0., 0.6, 0.6);
+    assert_eq!(w.snow_on(i).deep, 0);
+    run(&mut w, 10.);
+    assert_eq!(w.snow_on(i).deep, 0);
+}
