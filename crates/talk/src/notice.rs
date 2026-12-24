@@ -69,7 +69,7 @@ impl Ears {
     }
     /// Whose line it is, and where they are, if somebody is speaking.
     pub fn now(&self, w: &World) -> Option<(&Line, (f32, f32))> {
-        let l = self.talk.now.as_ref().filter(|l| (w.time as f64) < l.end + 0.6)?;
+        let l = self.talk.now.as_ref().filter(|l| (w.time as f64) < l.end + 0.9)?;
         let m = w.mobs.iter().find(|m| Some(m.id) == w.pair.map(|p| p[PAIR.iter().position(|q| *q == l.who).unwrap_or(0)]))?;
         Some((l, (m.x, m.y)))
     }
@@ -186,8 +186,8 @@ impl Ears {
             if seen || first { self.talk.folk[1 - k].learns(Fact::FriendArms, Val::N(arms), t, Sense::Sight); }
             if !first && (arms < was.arms || legs < was.legs) { cues.push("hurt"); }
         }
-        let armed = !m.disarmed();
-        if self.talk.folk[1 - k].val(Fact::FriendArmed) != Some(armed.into()) { self.talk.folk[1 - k].learns(Fact::FriendArmed, armed.into(), t, Sense::Sight); }
+        let bare = m.disarmed();
+        if seen && self.talk.folk[1 - k].val(Fact::FriendUnarmed) != Some(bare.into()) { self.talk.folk[1 - k].learns(Fact::FriendUnarmed, bare.into(), t, Sense::Sight); }
         if burns != was.burns {
             self.talk.folk[k].learns(Fact::MeBurning, burns.into(), t, Sense::Touch);
             if seen { self.talk.folk[1 - k].learns(Fact::FriendBurning, burns.into(), t, Sense::Sight); }

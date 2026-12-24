@@ -45,7 +45,7 @@ facts! {
     /// Of an earlier run.
     YouDied "you.died", YouFloors "you.floors", YouRuns "you.runs", YouTook "you.took", YouSpared "you.spared",
     MeArms "me.arms", MeLegs "me.legs", MeArmOf "me.arm_of", MeBurning "me.burning", MeWet "me.wet", MeAlone "me.alone", MeDown "me.down", MeShut "me.shut",
-    FriendGone "friend.gone", FriendFell "friend.fell", FriendBurning "friend.burning", FriendArms "friend.arms", FriendArmed "friend.armed", WardenNear "warden.near", WardenKnocks "warden.knocks",
+    FriendGone "friend.gone", FriendFell "friend.fell", FriendBurning "friend.burning", FriendArms "friend.arms", FriendUnarmed "friend.unarmed", WardenNear "warden.near", WardenKnocks "warden.knocks",
     HereWall "here.wall", HereFloor "here.floor", HereSmells "here.smells", HereWater "here.water", HereGroans "here.groans", GoodsCracked "goods.cracked",
     /// The last word heard of somebody who was cut off.
     LineCut "line.cut",

@@ -3,7 +3,7 @@
 
 use crate::facts::Who;
 use crate::rules::Reading;
-use crate::talk::{Line, RATE};
+use crate::talk::Line;
 use gem_core::rng::{Rng, hash};
 
 /// One syllable: when, and how high, as a note.
@@ -44,7 +44,7 @@ pub fn beats(l: &Line) -> Vec<Beat> {
             let along = k as f32 / n.max(2) as f32;
             let last = if k + 1 < n { 0. } else { match ends { '?' => 5., '!' => 1., '.' => -3., _ => 0. } };
             let note = home(l.who) + raised + 1.5 - 3. * along + if first { 1.2 } else { 0. } + last + dice.between(-0.6, 0.6);
-            out.push(Beat { at: l.at + 0.12 + i as f64 / RATE, note });
+            out.push(Beat { at: l.when(i), note });
         }
         from = to;
     }

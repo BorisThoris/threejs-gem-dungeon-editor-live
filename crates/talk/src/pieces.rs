@@ -4,7 +4,7 @@
 use crate::content::{FILL, Fill, STEPS};
 use crate::facts::*;
 use crate::rules::*;
-use crate::talk::{JOIN, RATE};
+use crate::talk::{JOIN, takes};
 use gem_core::rng::hash;
 use std::collections::HashMap;
 
@@ -13,7 +13,7 @@ pub enum Place { Whole, Opening, Ending }
 pub struct Piece { pub id: String, pub text: String, pub readings: Vec<Reading>, pub places: Vec<Place>, pub rules: Vec<&'static str> }
 impl Piece {
     /// Seconds it may take at the most.
-    pub fn longest(&self) -> f64 { (0.35 + self.text.chars().count() as f64 / RATE) * 1.3 }
+    pub fn longest(&self) -> f64 { takes(self.text.chars().count()) * 1.3 }
 }
 pub fn id(who: Who, text: &str) -> String { format!("{}_{:08x}", who.name().to_lowercase(), hash(text)) }
 
@@ -45,4 +45,4 @@ pub fn pieces(who: Who) -> Vec<Piece> {
     all
 }
 /// How long a line takes that is joined from these.
-pub fn seconds<'a>(ps: impl ExactSizeIterator<Item = &'a str>) -> f64 { let gaps = ps.len().saturating_sub(1) as f64; 0.35 + JOIN * gaps + (ps.map(|p| p.chars().count()).sum::<usize>() as f64 + gaps) / RATE }
+pub fn seconds<'a>(ps: impl ExactSizeIterator<Item = &'a str>) -> f64 { JOIN * ps.len().saturating_sub(1) as f64 + ps.map(|p| takes(p.chars().count())).sum::<f64>() }

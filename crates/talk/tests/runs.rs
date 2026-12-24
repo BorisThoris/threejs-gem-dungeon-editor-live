@@ -33,7 +33,9 @@ fn beside(seed: u32) -> Option<World> {
     w.pair?;
     let (x, y) = w.mobs.iter().find(|m| w.paired(m)).map(|m| (m.x, m.y))?;
     // Within hearing and out of their sight.
-    let spot = (0..w.floor.w * w.floor.h).map(|i| ((i % w.floor.w) as f32 + 0.5, (i / w.floor.w) as f32 + 0.5)).filter(|p| { let d = (p.0 - x).hypot(p.1 - y); (3. ..8.).contains(&d) && w.floor.flags[w.floor.idx(p.0, p.1)] & gem_core::map::SOLID == 0 && w.floor.room_of(p.0, p.1) >= 0 })
+    let (deaf, mut walk) = (w.floor.flags.iter().map(|g| g & gem_core::map::OPAQUE != 0).collect::<Vec<_>>(), gem_core::nav::Field::new(&w.floor));
+    walk.flood(x, y, &deaf, 9);
+    let spot = (0..w.floor.w * w.floor.h).map(|i| ((i % w.floor.w) as f32 + 0.5, (i / w.floor.w) as f32 + 0.5)).filter(|p| { let d = (p.0 - x).hypot(p.1 - y); (3. ..8.).contains(&d) && walk.at(p.0, p.1) != gem_core::nav::FAR && w.floor.flags[w.floor.idx(p.0, p.1)] & gem_core::map::SOLID == 0 && w.floor.room_of(p.0, p.1) >= 0 })
         .find(|p| w.mobs.iter().filter(|m| w.paired(m)).all(|m| !gem_core::nav::clear(&w.floor, m.x, m.y, p.0, p.1, false)))?;
     (w.player.x, w.player.y) = spot;
     // Nobody else comes by.

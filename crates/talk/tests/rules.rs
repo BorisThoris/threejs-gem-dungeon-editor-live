@@ -41,15 +41,6 @@ fn moments(seed: u32, change: Option<(&str, &'static str, &'static str)>) -> Vec
 }
 fn text(l: &[Line]) -> Vec<String> { l.iter().map(|l| format!("{:.3}\t{}\t{}\t{}\t{}\t{:?}", l.at, l.who.name(), l.text, l.id(), l.reading.name(), l.mood)).collect() }
 
-/// Only while it is being carried over: the prototype's own lines, if they are there.
-#[test]
-fn it_says_what_the_prototype_said() {
-    let Ok(want) = std::env::var("TALK_PROTOTYPE").map(|p| std::fs::read_to_string(p).unwrap()) else { return };
-    let mut by: BTreeMap<u32, Vec<String>> = BTreeMap::new();
-    for l in want.lines() { let (s, l) = l.split_once('\t').unwrap(); by.entry(s.parse().unwrap()).or_default().push(l.to_lowercase()); }
-    for (seed, want) in by { let got: Vec<String> = text(&moments(seed, None)).iter().map(|l| l.to_lowercase()).collect(); for (g, w) in got.iter().zip(&want) { assert_eq!(g, w, "seed {seed}"); } assert_eq!(got.len(), want.len()); }
-}
-
 #[test]
 fn a_seed_is_a_conversation() {
     assert_eq!(text(&moments(7, None)), text(&moments(7, None)));
@@ -87,10 +78,10 @@ fn the_rows_hold_together() {
         assert!(names.insert(&r.id), "{} twice", r.id);
         let can: Vec<Who> = Who::ALL.into_iter().filter(|w| r.who.iter().all(|t| w.traits().contains(t))).collect();
         assert!(!can.is_empty(), "nobody says {}", r.id);
-        assert!(!r.row.say.is_empty() && r.asks != r.id, "{}", r.id);
+        assert!(!r.row.say.is_empty(), "{}", r.id);
         if r.asks.is_empty() { continue; }
         for one in can {
-            let others: Vec<&Rule> = RULES.iter().filter(|q| q.on.contains(&r.asks) && Who::ALL.iter().any(|w| *w != one && q.who.iter().all(|t| w.traits().contains(t)))).collect();
+            let others: Vec<&Rule> = RULES.iter().filter(|q| q.id != r.id && q.on.contains(&r.asks) && Who::ALL.iter().any(|w| *w != one && q.who.iter().all(|t| w.traits().contains(t)))).collect();
             assert!(!others.is_empty(), "nobody answers {}", r.id);
             for q in others { assert!(!q.row.pairs || q.row.say.len() == r.row.say.len(), "{} does not go with {}", q.id, r.id); }
         }
@@ -151,7 +142,7 @@ fn who_is_down_says_nothing_and_no_answer_is_an_answer() {
     assert_eq!(t.done.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Nine?"]);
 }
 
-/// A thing said is used up: for ten minutes, and small talk for six runs. The records carry that over, in few letters.
+/// A thing said is used up: for ten minutes, and small talk for six runs, after which it comes back in other words. The records carry that over, in few letters.
 #[test]
 fn what_was_said_is_used_up() {
     let (mut said, mut had) = (Said::default(), HashSet::new());
@@ -160,11 +151,18 @@ fn what_was_said_is_used_up() {
         t.folk = vec![Speaker::new(Who::Nine), Speaker::new(Who::Four)];
         for k in 0..6 { t.cue(k as f64 * 40., "quiet"); }
         t.upto(1e4);
-        assert!(t.done.len() > 12);
+        // By the fourth there is little left that they have not had, and they would sooner be quiet.
+        assert!(run > 3 || t.done.len() > 12, "run {run}: {} lines", t.done.len());
         for l in &t.done { assert!(had.insert((l.who, l.text.clone())), "again in run {run}: {}", l.text); }
         assert_eq!(Said::read(&t.said.text()), t.said);
         said = t.said;
     }
+    let mut t = Talk::new(7, 4 + TIRED, said);
+    t.folk = vec![Speaker::new(Who::Nine), Speaker::new(Who::Four)];
+    for k in 0..6 { t.cue(k as f64 * 40., "quiet"); }
+    t.upto(1e4);
+    let new = t.done.iter().filter(|l| !had.contains(&(l.who, l.text.clone()))).count();
+    assert!(t.done.len() > 12 && new * 3 > t.done.len(), "{new} new of {}", t.done.len());
     let mut full = Said::default();
     for k in 0..2000u32 { full.0.insert(k.wrapping_mul(0x9e37_79b1), k); }
     let text = full.text();

@@ -7,13 +7,16 @@ use gem_core::life::senses::Sense;
 use gem_core::rng::{Rng, hash};
 use std::collections::BTreeMap;
 
-/// Letters a second, until recordings say how long each piece is; between two pieces; between two turns.
-pub const RATE: f64 = 15.;
+/// How long a piece takes, as 333 recordings had it: so long before the voice begins and after it ends, and letters a second.
+/// Then the breath between two pieces, and the pause between two turns.
+pub const LEAD: f64 = 0.12;
+pub const TAIL: f64 = 0.3;
+pub const RATE: f64 = 23.;
 pub const JOIN: f64 = 0.12;
 pub const PAUSE: f64 = 0.3;
 /// Seconds after which news is old and is not said any more.
 pub const STALE: f64 = 2.6;
-/// Runs until small talk that has been heard in every way is fresh again, and seconds until any unhurried piece is.
+/// Runs until small talk that has been heard is fresh again, and seconds until any unhurried piece is.
 pub const TIRED: u32 = 6;
 pub const AGAIN: f64 = 600.;
 /// Those whose turn it could be are as good as each other within this much.
@@ -43,7 +46,16 @@ pub struct Line {
     pub text: String,
     pub pieces: Vec<String>, pub reading: Reading, pub rule: usize, pub haste: f32, pub mood: Mood, pub cut: bool,
 }
-impl Line { pub fn lie(&self) -> bool { !RULES[self.rule].row.lie.is_empty() } pub fn id(&self) -> &'static str { &RULES[self.rule].id } }
+impl Line {
+    /// When each piece begins, and with which letter of the text.
+    fn starts(&self) -> impl Iterator<Item = (f64, usize, usize)> { let (mut t, mut i) = (self.at, 0); self.pieces.iter().map(move |p| { let n = p.chars().count(); let at = (t, i, n); (t, i) = (t + takes(n) + JOIN, i + n + 1); at }) }
+    /// When a letter is spoken, and how many letters have been by some time.
+    pub fn when(&self, letter: usize) -> f64 { self.starts().filter(|s| s.1 <= letter).last().map_or(self.at, |(t, i, _)| t + LEAD + (letter - i) as f64 / RATE) }
+    pub fn spoken(&self, t: f64) -> usize { self.starts().filter(|s| s.0 <= t).last().map_or(0, |(at, i, n)| i + (((t - at - LEAD).max(0.) * RATE) as usize).min(n)) }
+    pub fn lie(&self) -> bool { !RULES[self.rule].row.lie.is_empty() } pub fn id(&self) -> &'static str { &RULES[self.rule].id }
+}
+/// Seconds for a piece of so many letters.
+pub fn takes(letters: usize) -> f64 { LEAD + letters as f64 / RATE + TAIL }
 
 /// Something that asks to be answered, when, and by whom not.
 #[derive(Clone, Debug)]
@@ -79,8 +91,9 @@ impl Talk {
         let ever = self.said.ran(id);
         if row.ever { if ever.is_some() { return None; } } else if self.here[r].is_some_and(|at| t - at < AGAIN) { return None; }
         if row.odds < 100. { if self.dice(&format!("rare/{}", rule.id)).unit() * 100. >= row.odds { return None; } sum += 2.; }
-        // Small talk that this player has had every way of is let be for a while. Warnings, pain and answers are not.
-        if matches!(on, "quiet" | "smelt") && (0..row.say.len()).all(|w| self.said.ran(rule.wording(w)).is_some_and(|k| self.run.saturating_sub(k) < TIRED)) { return None; }
+        // Small talk that this player has had is let be for a while, however else it could be put: the rest of it would be the
+        // same. Warnings, pain and answers are not.
+        if matches!(on, "quiet" | "smelt") && ever.is_some_and(|k| self.run.saturating_sub(k) < TIRED) { return None; }
         // Nobody chats who is afraid.
         if on == "quiet" && s.mood() > Mood::Uneasy { return None; }
         if rule.when.iter().any(|a| s.belief(a.fact).is_some_and(|b| t - b.at < 3.)) { sum += 1.5; }
@@ -131,7 +144,7 @@ impl Talk {
     fn cut(&mut self, t: f64) -> bool {
         let Some(l) = &mut self.now else { return false };
         let full: Vec<char> = l.text.chars().collect();
-        let left = (((t - l.at) * RATE) as usize).max(1);
+        let left = l.spoken(t).max(1);
         l.end = t;
         if left >= full.len().saturating_sub(2) { return false; }
         let part: String = full[..left].iter().collect();
@@ -152,7 +165,7 @@ impl Talk {
         let Some((ps, way)) = self.words(r, who, c.way, t) else { self.hushes += 1; return };
         (self.here[r], _) = (Some(t), self.said.0.insert(hash(&RULES[r].id), self.run));
         let (text, mood, name) = (ps.join(" "), self.folk[who].mood(), self.folk[who].who);
-        let end = t + 0.35 + text.chars().count() as f64 / RATE + JOIN * (ps.len() - 1) as f64;
+        let end = t + crate::pieces::seconds(ps.iter().map(String::as_str));
         let line = Line { who: name, at: t, end, text, pieces: ps, reading: RULES[r].reading(mood), rule: r, haste: row.haste, mood, cut: false };
         self.room -= 1;
         let old = self.now.replace(line);
