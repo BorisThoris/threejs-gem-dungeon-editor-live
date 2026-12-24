@@ -66,12 +66,13 @@ pub(crate) fn holes(f: &Floor, walk: &mut [bool], thru: &mut [bool]) {
 fn portable(k: ThingKind) -> bool { matches!(k, ThingKind::Gem | ThingKind::Drop | ThingKind::Charges | ThingKind::Key | ThingKind::Slip) }
 
 /// Puts thin ground on a floor that is drawn: small patches out of the way, one after another, each only where everything can
-/// still be walked to with all of it gone.
-fn patches(f: &Floor, rng: &mut Rng) -> Vec<Vec<usize>> {
+/// still be walked to with all of it gone, and none where something `lies` already: it would go under that with nobody there.
+fn patches(f: &Floor, lies: impl Iterator<Item = usize>, rng: &mut Rng) -> Vec<Vec<usize>> {
     let id = |x: i32, y: i32| (y * f.w + x) as usize;
     let mut taken = vec![false; f.tiles.len()];
     for t in f.things.iter().filter(|t| !t.gone) { taken[f.idx(t.x, t.y)] = true; }
     for s in &f.spawns { taken[f.idx(s.x, s.y)] = true; }
+    for i in lies { taken[i] = true; }
     let plain = |x: i32, y: i32, room: i16| x > 0 && y > 0 && x < f.w && y < f.h && { let i = id(x, y); f.tiles[i] == Tile::Floor && f.room_at[i] == room && f.door_at[i] < 0 && f.flags[i] & (SOLID | OPAQUE) == 0 };
     let mut at: Vec<(i32, i32)> = (0..f.tiles.len() as i32).map(|i| (i % f.w, i / f.w)).filter(|(x, y)| {
         let i = id(*x, *y);
@@ -110,7 +111,7 @@ impl World {
     pub(crate) fn ground_lay(&mut self) {
         if self.depth == 0 || self.depth >= FLOORS || self.floor.depth != self.depth || self.sim.lab { return; }
         let mut rng = Rng::named(self.seed, &format!("ground{}", self.depth));
-        for (n, p) in patches(&self.floor, &mut rng).into_iter().enumerate() {
+        for (n, p) in patches(&self.floor, self.pools.cells.iter().map(|c| self.pools.tile_of(c.at)), &mut rng).into_iter().enumerate() {
             let w = self.floor.w;
             let mid = |i: usize| ((i as i32 % w) as f32 + 0.5, (i as i32 / w) as f32 + 0.5);
             let room = self.floor.room_at[p[0]] as usize;

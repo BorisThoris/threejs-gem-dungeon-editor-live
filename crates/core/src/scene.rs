@@ -105,7 +105,7 @@ impl World {
         let p = &mut w.player;
         (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1);
         (p.lives, p.max_lives, p.charges, p.face) = (9, 9, 12, (mid.1 - at.1).atan2(mid.0 - at.0));
-        p.weapons = crate::data::Weapon::ALL.to_vec();
+        p.weapons = crate::data::Weapon::MADE.to_vec();
         w.sim.checkpoint.clear();
         w
     }
@@ -144,6 +144,7 @@ impl World {
         }
         if p.ill > 0. || p.mends > 0. { let _ = write!(o, " ails={:.2},{:.2}", p.ill, p.mends); }
         if p.gear.bound != Default::default() { let _ = write!(o, " {}", p.gear.bound.to_text()); }
+        o += &p.gear.piece_text();
         for f in &w.fires { let _ = write!(o, " fire={},{},{:.2},{:.2}", f.x, f.y, f.heat, f.fuel); }
         for (name, of) in [("pool", &w.pools), ("grow", &w.growth)] {
             let mut cells = of.cells.clone();
@@ -256,6 +257,7 @@ impl World {
                 "ails" => { let [ill, mends] = nums(v)?[..] else { return None }; (w.player.ill, w.player.mends) = (ill.clamp(0., 1.), mends.clamp(0., 9.)); }
                 "edges" => w.player.gear.bound.edges = crate::craft::Bound::from_text(Some(v), None).edges,
                 "coats" => w.player.gear.bound.coats = crate::craft::Bound::from_text(None, Some(v)).coats,
+                "piece" => { w.player.weapons_with(Some(v))?; if w.player.gear.piece.is_some() { w.player.weapon = crate::data::Weapon::Found; } }
                 "fire" => { let [x, y, heat, fuel] = nums(v)?[..] else { return None }; w.fires.push(Fire { x: x as i32, y: y as i32, heat, fuel }); }
                 "pool" | "grow" => {
                     let v: Vec<&str> = v.split(',').collect();

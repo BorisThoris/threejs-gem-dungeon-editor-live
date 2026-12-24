@@ -160,13 +160,13 @@ impl World {
 
         yes((0..=FLOORS + 1).contains(&self.depth) && self.ways.sane() && self.depth == f.depth && s.rng.is_some() && self.cycle <= 9999)?;
         yes(on(p.x, p.y) && on(p.px, p.py) && f.tile(p.x, p.y).open() && room(p.room) && p.vx.abs().max(p.vy.abs()) < HIGH)?;
-        yes((1..100).contains(&p.lives) && (1..100).contains(&p.max_lives) && p.slots <= 16 && p.items.len() <= p.slots && p.weapons.contains(&p.weapon) && (0..=CHARGES_MAX).contains(&p.charges))?;
+        yes((1..100).contains(&p.lives) && (1..100).contains(&p.max_lives) && p.slots <= 16 && p.items.len() <= p.slots && p.weapons.contains(&p.weapon) && self.audit_piece().is_ok() && (0..=CHARGES_MAX).contains(&p.charges))?;
         yes({ let mut q = Player { items: p.items.clone(), gaps: p.gaps, slots: p.slots, ..Default::default() }; q.tidy_gaps(); q.gaps == p.gaps && q.places() <= q.slots })?;
         yes(self.mobs.iter().map(|m| (m.z, m.pz, m.vz)).chain([(p.z, p.pz, p.vz)]).all(|z| z.0.abs().max(z.1.abs()).max(z.2.abs()) < HIGH) && [0, n].contains(&f.treads.len()) && s.drips.sane(n))?;
         yes(f.decks.iter().all(|d| (d.tile as usize) < n && d.raft as usize <= f.rafts.len()) && [0, n].contains(&f.deck_at.len()) && f.deck_at.iter().all(|d| *d as usize <= f.decks.len()) && (f.decks.is_empty() || f.deck_at.len() == n))?;
         yes(self.stars.sane(on) && f.heaps.sane(n) && self.gathered.sane(on))?;
         yes(self.flies.sane(on) && f.walls.sane(w, h) && self.haven.leak.is_none_or(|l| on(l.0, l.1)))?;
-        yes(self.snow.sane(w * CELLS, h * CELLS) && self.litter.sane(w * CELLS, h * CELLS) && self.leaves.sane(things) && self.slab.thing.is_none_or(|t| t < things) && (-1..rooms as i32).contains(&self.haven.room))?;
+        yes(self.snow.sane(w * CELLS, h * CELLS) && self.litter.sane(w * CELLS, h * CELLS) && self.leaves.sane(things) && self.slab.thing.is_none_or(|t| t < things) && (-1..rooms as i32).contains(&self.haven.room) && p.gear.irons.sane(things))?;
         yes({ let l = &self.landing; !l.on || l.room < rooms && l.above < f.doors.len() && l.below < f.doors.len() && l.sane(on) })?;
         yes([p.owed, p.gems, p.keys, p.kits, self.toll, self.stats.taken, self.stats.spent].iter().all(|n| n.abs() < 1_000_000))?;
         let items = crate::data::Item::ALL.len();
@@ -198,7 +198,7 @@ impl World {
         let (cell, hid) = (|c: &(i32, i32)| c.0 > 0 && c.1 > 0 && c.0 < w - 1 && c.1 < h - 1, &self.secrets);
         yes(hid.hollows.iter().all(|h| cell(&h.seam) && h.out.0.abs() + h.out.1.abs() == 1 && h.room < rooms && !h.cells.is_empty() && h.cells.iter().all(cell)))?;
         yes(hid.stowed.iter().all(|s| s.thing < things) && hid.seams.iter().all(|s| s.thing < things) && hid.frozen.iter().all(|z| on(z.at.0, z.at.1) && z.room < rooms))?;
-        yes(hid.scenes.iter().all(|s| s.room < rooms && on(s.at.0, s.at.1) && on(s.from.0, s.from.1) && s.char.iter().all(cell) && s.stumps.iter().all(|t| on(t.0, t.1))))?;
+        yes(hid.scenes.iter().all(|s| s.room < rooms && on(s.at.0, s.at.1) && on(s.from.0, s.from.1) && s.char.iter().all(cell)))?;
         yes(self.stores.iter().all(|t| t.gate < things) && self.tread.prints.iter().all(|t| on(t.x, t.y)))?;
         yes(self.roots.sane(on))?;
         yes((self.traces.w, self.traces.h) == (w * CELLS, h * CELLS))?;

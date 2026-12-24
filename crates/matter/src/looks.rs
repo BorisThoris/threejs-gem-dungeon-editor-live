@@ -57,6 +57,7 @@ impl Stuff {
             Stuff::Flesh => Some(([196, 40, 46], 9)),
             Stuff::Wood => Some(([232, 192, 126], 0)),
             Stuff::Stone => Some(([192, 180, 160], 1)),
+            Stuff::Brick => Some(([186, 108, 82], 0)),
             _ => None,
         }
     }

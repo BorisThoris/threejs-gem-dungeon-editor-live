@@ -43,7 +43,7 @@ impl World {
         self.secrets.mouth = None;
         let mut rng = Rng::named(self.floor.seed, &format!("mouth{}", self.floor.depth));
         if !rng.chance(CHANCE) { return; }
-        let mut all = faces(&self.floor, &self.building.weak);
+        let mut all = faces(&self.floor, &self.building.weak, |k| matches!(k, RoomKind::Normal | RoomKind::Treasure));
         rng.shuffle(&mut all);
         let s = &self.secrets;
         let far = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());
@@ -53,7 +53,7 @@ impl World {
         let m = Mouth { seam: a.wall, out: a.out, room: a.room, likes, like: likes.like(&mut rng), purse: PURSE, had: 0, hums: -99., spat: -99. };
         // The lips of it are worn, and before them lies what it would not have.
         let side = SIDES.iter().position(|s| *s == a.out).unwrap_or(0) as u8;
-        let (c, g) = (m.lip(), self.floor.ground_at(a.front.0 as f32 + 0.5, a.front.1 as f32 + 0.5));
+        let (c, g) = (m.lip(), self.floor.bare_at(a.front.0 as f32 + 0.5, a.front.1 as f32 + 0.5));
         for k in 0..6 { self.building.mark(a.wall.0, a.wall.1, Chip { side, along: 0.5 + 0.03 * (k % 2) as f32, h: g + 0.12 + 0.09 * k as f32, r: 0.10 - 0.008 * k as f32 }); }
         let stuff = likes.refused(&mut rng);
         for _ in 0..LITTER {

@@ -66,7 +66,7 @@ fn list(all: impl Iterator<Item = String>) -> String { let v: Vec<String> = all.
 impl Bound {
     pub(crate) fn brought(k: &crate::data::Kit) -> Bound { let mut b = Bound::default(); b.edges[Weapon::Sword as usize] = k.edge.map(|stuff| Edge { stuff, left: EDGE_TAKES }); b }
     /// Seconds from one swing of it to the next, for an arm so many times as slow as a whole one.
-    pub fn takes(&self, w: Weapon, slow: f32) -> f32 { w.info().windup + w.info().recovery * self.hone(w).map_or(1., |h| h.heft) * slow }
+    pub fn takes(&self, w: Weapon, i: &crate::data::WeaponInfo, slow: f32) -> f32 { i.windup + i.recovery * self.hone(w).map_or(1., |h| h.heft) * slow }
     pub fn hone(&self, w: Weapon) -> Option<&'static Hone> { self.edges[w as usize].and_then(|e| e.stuff.hone()) }
     /// Changes whenever what a blade looks like does, and fits in 18 bits.
     pub(crate) fn look(&self, w: Weapon) -> u32 {
@@ -90,7 +90,8 @@ impl Bound {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Work { /// Runs so much ether into whatever is nicked or cracked.
     Mend { what: &'static str, takes: i32 }, /// Puts a stuff on the blade in hand, in the place of what is there.
-    Bind(Stuff), /// Puts the coals out.
+    Bind(Stuff), /// Holds the blade in hand in the coals until it glows.
+    Glow, /// Puts the coals out.
     Snuff,
     /// Casts an arm of it, or fills up what is missing of one. See `crate::limbs`.
     Mould(Stuff),
@@ -144,7 +145,9 @@ impl World {
     /// Whether a stuff would go on the blade in hand, and what is wrong if not.
     fn binds(&self, s: Stuff) -> Result<(), String> {
         if self.player.weapon.info().balls > 0 { return Err("Take a blade in hand: this has no edge.".into()); }
+        if !self.player.edged() { return Err("There is no iron on this to bind anything to.".into()); }
         if s.hone().is_none() { return Err("It would make no edge.".into()); }
+        if self.player.gear.glows(self.player.weapon) { return Err("The blade glows. Let it go dark first.".into()); }
         if self.on_edge(s) >= EDGE_TAKES { return Err("It is on the edge already, and none of it is gone.".into()); }
         let had = self.to_hand(s);
         if had < EDGE_TAKES { return Err(format!("An edge takes {EDGE_TAKES} grains of {}. You are {} short.", s.row().name, EDGE_TAKES - had)); }
@@ -173,8 +176,10 @@ impl World {
             jobs.push(Job { work: Work::Mend { what, takes }, can: if short <= 0. { Ok(()) } else { Err(format!("That takes {takes} ether. You are {} short.", short.ceil() as i32)) } });
         }
         jobs.extend(Stuff::ALL.into_iter().filter(|s| s.hone().is_some()).map(|s| Job { work: Work::Bind(s), can: self.binds(s) }));
-        if coals { jobs.push(Job { work: Work::Snuff, can: Ok(()) }); }
         jobs.extend(self.limb_jobs(coals));
+        if self.hot_bench().is_some() { jobs.push(Job { work: Work::Glow, can: self.heats() }); }
+        // Last, so that nobody puts a fire out on the way to something else.
+        if coals { jobs.push(Job { work: Work::Snuff, can: Ok(()) }); }
         Some(Bench { coals, jobs })
     }
     /// Whether Use has more than one thing to do here, so that somebody ought to be asked: two things that could go on or be
@@ -185,17 +190,18 @@ impl World {
         // Whoever bleeds has something else to do with the coals.
         if b.coals && self.sears_here() { return None; }
         let edge = self.player.gear.bound.edges[self.player.weapon as usize].is_some();
-        let n = b.jobs.iter().filter(|j| j.can.is_ok() && match j.work { Work::Snuff => false, Work::Bind(_) => !(b.coals && edge && self.forge().is_none()), Work::Mend { .. } | Work::Mould(_) | Work::Heat => true }).count();
+        let n = b.jobs.iter().filter(|j| j.can.is_ok() && match j.work { Work::Snuff | Work::Glow => false, Work::Bind(_) => !(b.coals && edge && self.forge().is_none()), Work::Mend { .. } | Work::Mould(_) | Work::Heat => true }).count();
         // A fire nobody has seen to is trimmed first, if there is nothing else to be done at it.
         if n == 0 && self.fire_low() { return None; }
         // A gun has no edge to look anything up for.
-        (n > 1 || !b.coals && self.player.weapon.info().balls == 0 && (n == 0 || edge)).then_some(b)
+        let heats = b.jobs.iter().any(|j| j.work == Work::Glow && j.can.is_ok());
+        (n > 1 || heats || !b.coals && self.player.weapon.info().balls == 0 && (n == 0 || edge)).then_some(b)
     }
     /// One thing of those `bench` lists, and only if it says so.
     pub fn work_bench(&mut self, work: Work) -> Result<(), String> {
         let job = self.bench().and_then(|b| b.jobs.into_iter().find(|j| j.work == work)).ok_or("Not here.")?;
         job.can?;
-        match work { Work::Mend { takes, .. } => self.mend_at(takes), Work::Bind(s) => self.bind(s), Work::Snuff => self.snuff(), Work::Mould(_) => self.mould(), Work::Heat => self.hold_in_coals() }
+        match work { Work::Mend { takes, .. } => self.mend_at(takes), Work::Bind(s) => self.bind(s), Work::Snuff => self.snuff(), Work::Mould(_) => self.mould(), Work::Heat => self.hold_in_coals(), Work::Glow => self.holds_in() }
         self.prompt = self.target().map(|t| t.1);
         Ok(())
     }
@@ -207,6 +213,8 @@ impl World {
         if let Some(e) = self.player.gear.bound.edges[w].take() { let over = e.left.saturating_sub(self.player.craft.store.room(e.stuff)); self.player.craft.store.add(e.stuff, e.left); self.edge_dust(e.stuff, over, x, y, self.player.face); }
         if !self.player.craft.store.spend(s, EDGE_TAKES) { return; }
         self.player.gear.bound.edges[w] = Some(Edge { stuff: s, left: EDGE_TAKES });
+        // Whoever works at the edge has the blade out of the fire.
+        self.player.gear.irons.held = None;
         self.sees_to_fire();
         self.codex_saw(s, crate::codex::Trait::Hones, x, y);
         self.events.push(Event { kind: Ev::Bound, x, y, h: 1., n: s as usize as f32, ..Default::default() });
@@ -223,7 +231,7 @@ impl World {
 
     // ------------------------------------------------------------ using it
     /// How well the blade in hand bites, against iron as good as new.
-    pub(crate) fn bites(&self) -> f32 { let p = &self.player; p.gear.bound.hone(p.weapon).map_or_else(|| p.gear.keen(p.weapon), |h| h.bite) }
+    pub(crate) fn bites(&self) -> f32 { let p = &self.player; p.gear.bound.hone(p.weapon).map_or_else(|| p.gear.keen(p.weapon) * p.gear.temper(p.weapon).bites(), |h| h.bite) }
     /// Whether the blow that is landing is a hammer's, whatever swung it.
     pub(crate) fn hammers(&self) -> bool { self.sim.fist || self.sim.edge.is_some() && self.player.gear.bound.hone(self.player.weapon).is_some_and(|h| h.blunt) }
     /// The weight of what is in hand: 1 for iron. How long it takes to come back, and how far it throws.
@@ -304,7 +312,7 @@ impl World {
         off.len()
     }
     /// What the blade in hand meets things with.
-    pub(crate) fn blade_is(&self) -> Stuff { self.player.gear.bound.edges[self.player.weapon as usize].map_or(Stuff::Iron, |e| e.stuff) }
+    pub(crate) fn blade_is(&self) -> Stuff { self.player.gear.bound.edges[self.player.weapon as usize].map_or_else(|| self.player.found().map_or(Stuff::Iron, |p| p.stuff), |e| e.stuff) }
     /// Water takes off a blade whatever mixes with it, and has it from then on; and what undoes it is spent on it. Says whether either came about.
     pub(crate) fn rinse(&mut self, x: f32, y: f32) -> bool {
         let w = self.player.weapon as usize;
@@ -357,7 +365,7 @@ impl World {
 pub(crate) fn capital(s: &str) -> String { let mut c = s.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }
 
 /// The colour of a stuff by itself, for an edge of it and what comes off that.
-pub fn edge_rgb(s: Stuff) -> [u8; 3] { s.hone().map(|h| h.rgb).or(s.row().flow.map(|f| f.rgb)).or(s.row().grows.map(|g| g.rgb)).unwrap_or([150, 156, 166]) }
+pub fn edge_rgb(s: Stuff) -> [u8; 3] { s.rgb().unwrap_or([150, 156, 166]) }
 
 /// Repaints the blade of a hand with what is bound to it. `edge`: the places along it, in an order that is the same every
 /// time; `flat`: all the rest of its iron.

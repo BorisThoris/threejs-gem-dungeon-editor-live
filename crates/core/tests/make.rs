@@ -74,7 +74,7 @@ fn a_new_stuff_does_what_the_one_it_is_like_does() {
     was.push("SeaBrine".into());
     assert_eq!(is, was);
     assert!(bank.contains("name: \"sea brine fumes\"") && bank.matches("name: \"steam\"").count() == 1);
-    assert!(s.stuff("water", "blood").is_err() && s.stuff("mud", "earth").is_err());
+    assert!(s.stuff("water", "blood").is_err() && s.stuff("mud", "porridge").is_err());
 }
 #[test]
 fn a_line_of_the_lab_goes_into_the_bank() {
