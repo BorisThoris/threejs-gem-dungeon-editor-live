@@ -6,6 +6,7 @@ use crate::state::*;
 pub use gem_matter::bank::AIR;
 use gem_matter::bank::degrees;
 use gem_matter::{Can, Figure, Part, Stuff, V, Zone, plan};
+use std::sync::OnceLock;
 
 /// What the picture is coloured by while the inspector is up.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -45,9 +46,33 @@ pub struct Look {
     pub deep: f32,
 }
 
+/// How near a line has to pass the middle of a grain to go through it.
+const GRAIN_R: f32 = 0.036;
+/// Of every part of a blueprint the middle of all that is in it, and how far that goes from there each way: less than nothing where
+/// there is nothing.
+fn boxes(f: Figure) -> &'static [(V, V)] {
+    static BOXES: [OnceLock<Vec<(V, V)>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    BOXES[f as usize].get_or_init(|| {
+        let p = plan(f);
+        let mut all = vec![(V(f32::MAX, f32::MAX, f32::MAX), V(f32::MIN, f32::MIN, f32::MIN)); p.parts];
+        for s in &p.slots { let (a, b) = &mut all[s.part as usize]; (*a, *b) = (V(a.0.min(s.at.0), a.1.min(s.at.1), a.2.min(s.at.2)), V(b.0.max(s.at.0), b.1.max(s.at.1), b.2.max(s.at.2))); }
+        all.into_iter().map(|(a, b)| if a.0 > b.0 { (V::default(), V(-1., -1., -1.)) } else { ((a + b) * 0.5, (b - a) * 0.5) }).collect()
+    })
+}
+/// Whether a line may go through a grain of a part before `most`. It says yes too often, and never no where one is hit.
+fn may_hit(part: &Part, (mid, half): (V, V), eye: V, dir: V, most: f32) -> bool {
+    if half.0 < 0. { return false; }
+    let r = part.turn.0.len() * half.0 + part.turn.1.len() * half.1 + part.turn.2.len() * half.2 + GRAIN_R + 0.02;
+    let d = part.put(mid) - eye;
+    let k = d.dot(dir);
+    k > -r && k < most + r && d.dot(d) - k * k < r * r + 0.01
+}
+
 impl World {
     /// The first thing on a line from `eye` along `dir` (of length one), no further than `most`.
-    pub fn look(&self, eye: V, dir: V, most: f32) -> Option<Look> {
+    pub fn look(&self, eye: V, dir: V, most: f32) -> Option<Look> { self.looks(eye, dir, most, true) }
+    /// The same. `skips`: a part the line cannot hit is not asked grain by grain, which changes nothing but the time it takes.
+    fn looks(&self, eye: V, dir: V, most: f32, skips: bool) -> Option<Look> {
         let wall = crate::nav::ray(&self.floor, eye.0, eye.1, dir.1.atan2(dir.0), most) / dir.0.hypot(dir.1).max(0.05);
         let mut most = most.min(wall);
         let mut best: Option<Look> = None;
@@ -57,10 +82,14 @@ impl World {
         let near = |x: f32, y: f32, r: f32| hit(V(x, y, eye.2 + dir.2 * ((x - eye.0) * dir.0 + (y - eye.1) * dir.1)), r).is_some();
         let mut parts: Vec<Part> = vec![];
         let mut spare = Default::default();
+        let mut on: Vec<bool> = vec![];
         let mut body = |what, f: Figure, b: &crate::ether::Body, parts: &[Part], most: &mut f32| {
+            on.clear();
+            on.extend(parts.iter().zip(boxes(f)).map(|(part, of)| !skips || may_hit(part, *of, eye, dir, *most)));
+            if !on.contains(&true) { return; }
             let p = plan(f);
             let there = |i: usize| b.skin.is_empty() || b.skin[i].held;
-            let first = p.slots.iter().enumerate().filter(|(i, _)| there(*i)).filter_map(|(i, s)| hit(parts[s.part as usize].put(s.at), 0.036).filter(|k| k < most).map(|k| (k, i))).min_by(|a, b| a.0.total_cmp(&b.0));
+            let first = p.slots.iter().enumerate().filter(|(i, s)| on[s.part as usize] && there(*i)).filter_map(|(i, s)| hit(parts[s.part as usize].put(s.at), GRAIN_R).filter(|k| k < most).map(|k| (k, i))).min_by(|a, b| a.0.total_cmp(&b.0));
             let Some((k, i)) = first else { return };
             *most = k;
             let s = &p.slots[i];
@@ -94,4 +123,39 @@ impl World {
     }
     /// The same from the player's own eye.
     pub fn look_from(&self, pitch: f32) -> Option<Look> { let ((s, c), (up, flat)) = (self.player.face.sin_cos(), pitch.sin_cos()); self.look(V(self.player.x, self.player.y, crate::tuning::EYE_H), V(c * flat, s * flat, up), 12.) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Input, map::ThingKind};
+
+    /// From wherever one looks, and whichever way, it is the same grain as when every one of them is asked.
+    #[test]
+    fn what_a_line_cannot_hit_may_be_left_out() {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        for (k, kind) in [ThingKind::Statue, ThingKind::Table, ThingKind::Pillar, ThingKind::Barrel, ThingKind::Chest, ThingKind::Shelf].into_iter().enumerate() {
+            w.floor.add_thing(kind, 6.5 + k as f32 * 1.2, 7.5, 0);
+            let i = w.floor.things.len() - 1;
+            if k % 2 == 0 { w.lab_break(i); }
+        }
+        for k in 0..6 { w.lab_guard(6.5 + k as f32 * 1.1, 9.5, k % 2 == 0); }
+        let mut hits = [0; 4];
+        for beat in 0..12 {
+            for k in 0..400 {
+                let a = k as f32 * 2.399 + beat as f32;
+                let up = ((k * 7 % 200) as f32 / 100. - 1.) * 1.2;
+                let eye = V(5.5 + (k * 13 % 70) as f32 / 10., 6.5 + (k * 29 % 40) as f32 / 10., 0.1 + (k * 17 % 15) as f32 / 10.);
+                let dir = V(a.cos() * up.cos(), a.sin() * up.cos(), up.sin());
+                let (new, old) = (w.looks(eye, dir, 12., true), w.looks(eye, dir, 12., false));
+                assert_eq!(format!("{new:?}"), format!("{old:?}"), "from {eye:?} along {dir:?}");
+                match new.map(|l| l.what) { Some(What::Mob(_)) => hits[0] += 1, Some(What::Prop(_)) => hits[1] += 1, Some(What::Lost(_)) => hits[2] += 1, _ => hits[3] += 1 }
+            }
+            if beat == 3 { for m in 0..w.mobs.len() { let (x, y) = (w.mobs[m].x, w.mobs[m].y); w.blast(x, y, 1.6); } }
+            for _ in 0..12 { w.player.lives = 9; w.step(&Input::default()); }
+        }
+        println!("{hits:?} hits on creatures, furniture, pieces and nothing; {} pieces", w.lost.len());
+        assert!(w.lost.len() > 10 && hits.iter().all(|h| *h > 100), "{hits:?}");
+    }
 }

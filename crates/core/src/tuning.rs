@@ -734,8 +734,9 @@ pub mod minds {
     pub const CLUB_TRIES: f32 = 4.;
     pub const CLUB_AGAIN: f32 = 6.;
     pub const CLUB_GRAINS: usize = 170;
-    /// Less than this much of what its hand is made for is no weapon.
-    pub const STUMP: f32 = 0.35;
+    /// Less than this much of what its hand is made for is no weapon. With just so much it is not `able::UNARMED` any more, and
+    /// the far end of a snapped sword is a little over it.
+    pub const STUMP: f32 = 0.32;
     /// How long the weapon of one who is dead lies there whole for others to take.
     pub const LOOT_LASTS: f32 = 45.;
     /// How much of a blow plates on straps take, and how much more it does where they are gone.
@@ -809,8 +810,7 @@ pub mod frame {
     pub const SHORED: f32 = 0.55;
     /// The same for a pillar: what it was made for is so much of what crushes it.
     pub const SAFE: f32 = 0.25;
-    /// How far past the mark each round goes, how many rounds there are in a step, and in the first reckoning at most.
-    pub const EAGER: f32 = 1.6;
+    /// How many rounds there are in a step, and in the first reckoning at most.
     pub const ROUNDS: usize = 6;
     pub const SETTLES: usize = 400;
     /// Seconds a bay has to have been over before it is going.
@@ -1160,7 +1160,7 @@ pub mod able {
     /// Less of its heart than this and it ends; it sees less than this and is blind; its weapon is less than this and is none.
     pub const BEATS: f32 = 0.2;
     pub const BLIND: f32 = 0.33;
-    pub const UNARMED: f32 = 0.2;
+    pub const UNARMED: f32 = 0.15;
 }
 
 /// What a hand can do in the lab. See `crate::tries`.
@@ -1993,10 +1993,9 @@ pub mod masonry {
     pub const MORTAR: f32 = 0.8;
     /// What the roof puts on each block at the top, in grains of stone, as it was built: a good bay's worth over the four.
     pub const ROOF: f32 = 1200.;
-    /// How much stiffer they are one on the other than side by side; how far past the mark each round goes; how many there are in
+    /// How much stiffer they are one on the other than side by side; how many rounds there are in
     /// a step, and at once when something has gone.
     pub const STIFF: f32 = 12.;
-    pub const EAGER: f32 = 1.5;
     pub const ROUNDS: usize = 6;
     pub const SETTLES: usize = 24;
     /// Seconds a joint stands being asked too much, and between one that goes and the next.
