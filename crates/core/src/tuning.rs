@@ -2149,6 +2149,40 @@ pub mod odd {
     /// How many of the last found are not drawn again yet.
     pub const LAST: usize = 3;
 }
+/// What ails walls and roofs, and what time has taken off them. The bounds are in `form.rs`.
+pub mod form {
+    /// How much younger than the oldest room the youngest is, and how old one has to be to have any faults of its own.
+    pub const YOUNG: f32 = 0.5;
+    pub const NEW: f32 = 0.65;
+    /// How far a roof of timber hangs when it has all it stands, as `frame` reckons.
+    pub const HANGS: f32 = 8.;
+    /// Ground is so many tiles deep, and a wall so many long, that no more of either pushes any harder.
+    pub const DEEP: i32 = 5;
+    pub const LONG: i32 = 10;
+    /// Less strain than this does nothing; more than that, and the walls give as well as the roof.
+    pub const QUIET: f32 = 0.35;
+    pub const GIVES: f32 = 0.8;
+    /// So much ground behind a wall for its age pushes it in. Nearly every wall has some, and most stand it.
+    pub const PUSHED: f32 = 0.85;
+    /// How far the end of a beam has settled at most, in 254ths.
+    pub const SETTLED: f32 = 22.;
+    /// How many of the edges that stick out are knocked about where all is old, and how deep, in 254ths.
+    pub const NICKED: f32 = 0.6;
+    pub const NICK: [f32; 2] = [14., 34.];
+    /// How many tiles of wall have a course that has shifted, how high a course is, and how far it went.
+    pub const SHIFTED: f32 = 0.05;
+    pub const COURSE: f32 = 0.25;
+    pub const COURSE_IN: f32 = 0.09;
+    pub const COURSE_OUT: f32 = 0.035;
+    /// A piece of the cornice: how high, and how deep the hole is.
+    pub const CORNICE: f32 = 0.27;
+    pub const CORNICE_DEEP: f32 = 0.11;
+    /// Where earth has come through a wall: from where to where over the ground, and how far back it is.
+    /// It is over the chest, for lower down no wall may stand back so far. To either side of the middle it is less high by up to so much.
+    pub const TORN: [f32; 2] = [1.32, 2.2];
+    pub const TORN_LESS: f32 = 0.3;
+    pub const TORN_DEEP: f32 = 0.26;
+}
 
 pub mod save {
     /// A run is kept as it stands, to the last bit. While this is off it is kept as the start of its floor, one line of text:
