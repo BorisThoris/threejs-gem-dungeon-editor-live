@@ -862,7 +862,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
         Lamppost => Pose { dead: !t.on, ..still(Figure::Lamppost, at, t.face) },
         Bomb if !t.on => still(Figure::Bomb, at, t.face),
         Oak | Pine | Birch | Bush | Stump | Log | Cabbage | Herbs | Sunflower | Beans | Trellis | Well | Wicket => { let Some((f, face)) = stance(t) else { return }; Pose { dead: t.kind == Stump && t.n == 1, leaf, ..still(f, at, face) } }
-        Ore => still(gem_core::secrets::Ore::of(t).figure(), at, t.face),
+        Ore | Glim => still(gem_core::secrets::Ore::of(t).figure(), at, t.face),
         Nest => {
             for k in 0..t.n.clamp(0, 5) { let (a, d) = (k as f32 * 2.4, 0.09 * k as f32); to.push(still(Figure::Gem, [at[0] + a.cos() * d, at[1] + a.sin() * d, at[2] + 0.2], a)); }
             still(Figure::Nest, at, askew)
