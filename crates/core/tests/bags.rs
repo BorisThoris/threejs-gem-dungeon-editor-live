@@ -1,0 +1,121 @@
+//! The satchel comes off the back, stands open with what was in it, and goes on again.
+
+use gem_core::map::*;
+use gem_core::*;
+
+const ALL: [Item; 9] = [Item::Healing, Item::Bomb, Item::Snare, Item::Rattle, Item::Bomb, Item::Mapping, Item::Healing, Item::Rattle, Item::Gloom];
+fn lab(items: &[Item]) -> World {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    (w.player.items, w.player.gaps, w.player.slots) = (items.to_vec(), 0, 16);
+    stand(&mut w, 6.5, 7.5);
+    look(&mut w, 0., 0.);
+    w
+}
+fn stand(w: &mut World, x: f32, y: f32) { let p = &mut w.player; (p.x, p.y, p.px, p.py, p.vx, p.vy) = (x, y, x, y, 0., 0.); }
+fn step(w: &mut World, i: Input) { w.step(&i); w.audit().unwrap(); }
+fn look(w: &mut World, aim: f32, pitch: f32) { step(w, Input { aim: Some(aim), pitch, ..Default::default() }); }
+/// Looks at a thing on the floor, or in the satchel.
+fn at(w: &mut World, i: usize) -> Input {
+    let (_, m, _) = w.goods_lie(i).unwrap();
+    let (dx, dy) = (m.0 - w.player.x, m.1 - w.player.y);
+    Input { aim: Some(dy.atan2(dx)), pitch: ((m.2 - 1.35) / dx.hypot(dy)).atan(), ..Default::default() }
+}
+fn bag(w: &mut World) { step(w, Input { aim: Some(w.player.face), bag: true, ..Default::default() }); }
+fn places(w: &World) -> Vec<Option<Item>> { (0..16).map(|k| w.player.at(k)).collect() }
+fn satchel(w: &World) -> usize { w.floor.things.iter().find(|t| t.kind == ThingKind::Satchel && !t.gone).expect("a satchel").id }
+
+#[test]
+fn off_and_on_again_everything_is_in_its_place() {
+    let mut w = lab(&ALL);
+    // One place in the belt and one in the satchel are empty.
+    for k in [2, 6] { step(&mut w, Input { aim: Some(0.), pitch: 0.2, slot: k + 1, toss: true, ..Default::default() }); }
+    let had = places(&w);
+    bag(&mut w);
+    assert!(!w.player.wears_satchel() && w.player.slots == 4 && w.player.items.len() == 3, "the belt stays");
+    let i = satchel(&w);
+    assert_eq!(w.satchel_holds(i).len(), 4);
+    for _ in 0..300 { look(&mut w, 0., -0.7); }
+    assert_eq!(w.satchel_holds(i).len(), 4, "it all stays where it was put");
+    bag(&mut w);
+    assert!(w.player.wears_satchel() && places(&w) == had, "{:?} was {had:?}", places(&w));
+    assert!(!w.floor.things.iter().any(|t| t.kind == ThingKind::Satchel && !t.gone));
+}
+#[test]
+fn what_one_points_at_is_taken_out_and_the_belt_goes_in() {
+    let mut w = lab(&ALL);
+    step(&mut w, Input { aim: Some(0.), pitch: 0.2, slot: 1, toss: true, ..Default::default() });
+    bag(&mut w);
+    let i = satchel(&w);
+    for (k, _) in w.satchel_holds(i) {
+        let see = at(&mut w, k);
+        step(&mut w, see);
+        let item = Item::from_index(w.floor.things[k].n as usize).unwrap();
+        let said = w.prompt.clone().expect("something to do");
+        assert!(said.ok && (said.x, said.y) == (w.floor.things[k].x, w.floor.things[k].y), "{item:?}: {}", said.text);
+        let many = w.satchel_holds(i).len();
+        step(&mut w, Input { use_: true, ..see });
+        assert!(w.player.at(0) == Some(item) && w.satchel_holds(i).len() == many - 1, "{item:?} is on the belt");
+        // Back in, where one looks.
+        step(&mut w, Input { slot: 1, toss: true, ..see });
+        assert!(w.player.at(0).is_none() && w.satchel_holds(i).len() == many, "{item:?} is in the satchel again");
+    }
+    bag(&mut w);
+    assert_eq!(w.player.items.len(), ALL.len() - 1);
+}
+#[test]
+fn the_world_goes_on_and_it_weighs_where_it_stands() {
+    let mut w = lab(&ALL);
+    let was = w.time;
+    bag(&mut w);
+    let i = satchel(&w);
+    let (x, y) = (w.floor.things[i].x as i32, w.floor.things[i].y as i32);
+    let heavy: f32 = (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (x + dx, y + dy))).map(|(x, y)| w.weight_lying(x, y, 0., true)).sum();
+    assert!(w.time > was && heavy > 1500., "a bomb, a rattle, a flask, two scrolls and the satchel weigh {heavy}");
+}
+#[test]
+fn a_save_and_a_floor_begun_again_know_it() {
+    let mut w = lab(&ALL);
+    bag(&mut w);
+    let mut again = World::save_unpack(&w.save_pack()).0.expect("a save");
+    let i = satchel(&again);
+    assert_eq!(again.satchel_holds(i).len(), 5);
+    stand(&mut again, w.player.x, w.player.y);
+    bag(&mut again);
+    assert_eq!(places(&again)[..9], ALL.map(Some));
+}
+/// Whoever begins the floor again has what stood in the satchel, for it was not used.
+#[test]
+fn what_stands_in_it_is_not_spent() {
+    let mut w = World::new(3, Delver::Vagrant);
+    w.player.items = ALL.to_vec();
+    w.lab_checkpoint();
+    bag(&mut w);
+    if w.player.wears_satchel() { panic!("{}", w.notice); }
+    let again = World::resume(&w.checkpoint_now()).expect("a floor begun again");
+    let mut had = again.player.items.clone();
+    let mut all = ALL.to_vec();
+    (had.sort_by_key(|i| *i as usize), all.sort_by_key(|i| *i as usize));
+    assert!(again.player.slots == 16 && had == all, "{had:?}");
+}
+#[test]
+fn it_is_not_set_down_into_a_wall_or_off_an_edge() {
+    let mut w = lab(&ALL);
+    let (mut off, mut kept) = (0, 0);
+    for y in 1..w.floor.h - 1 { for x in 1..w.floor.w - 1 { for a in 0..8 {
+        let k = (y * w.floor.w + x) as usize;
+        if !w.floor.tiles[k].open() || w.floor.flags[k] & SOLID != 0 { continue; }
+        stand(&mut w, x as f32 + 0.5, y as f32 + 0.5);
+        look(&mut w, a as f32 * 0.785, 0.);
+        bag(&mut w);
+        if w.player.wears_satchel() { kept += 1; continue; }
+        off += 1;
+        let i = satchel(&w);
+        for (t, _) in w.satchel_holds(i) { let t = &w.floor.things[t]; assert!(w.floor.tiles[w.floor.idx(t.x, t.y)].open()); }
+        assert_eq!(w.satchel_holds(i).len(), 5, "at {x} {y}, {a}");
+        bag(&mut w);
+        assert_eq!(w.player.items.len(), ALL.len());
+    } } }
+    println!("{off} times off, {kept} times no room");
+    assert!(off > kept * 4);
+}

@@ -187,6 +187,7 @@ impl Chaos {
         i.drop_key = self.r.chance(0.05); i.next = self.r.chance(0.1); i.prev = self.r.chance(0.05); i.power = self.r.chance(0.2);
         i.slot = if self.r.chance(0.06) { self.r.int(1, 6) as u8 } else { 0 };
         i.toss = self.r.chance(0.4);
+        i.bag = self.r.chance(0.02);
         if self.mode == Mode::Odd && self.r.chance(0.5) {
             match self.r.int(0, 5) { 0 => i.aim = Some(self.odd()), 1 => i.pitch = self.odd(), 2 => i.mx = self.odd(), 3 => i.my = self.odd(), 4 => i.slot = self.r.int(5, 255) as u8, _ => (i.mx, i.my) = (self.odd(), self.odd()) }
         }
@@ -461,7 +462,7 @@ fn shrink(from: &Start, mut ops: Vec<Op>, bad: &Fault, until: Instant) -> Vec<Op
     }
     // And then what is pressed for nothing.
     let blank = Input::default();
-    let less: [fn(&mut Input, &Input); 12] = [|i, _| i.sprint = false, |i, _| i.attack = false, |i, _| i.shove = false, |i, _| i.use_ = false, |i, _| i.lamp = false, |i, _| i.bar = false, |i, _| i.power = false, |i, _| (i.next, i.prev, i.mark, i.drop_key) = (false, false, false, false), |i, b| (i.slot, i.toss) = (b.slot, b.toss), |i, b| i.aim = b.aim, |i, b| i.pitch = b.pitch, |i, _| (i.mx, i.my) = (0., 0.)];
+    let less: [fn(&mut Input, &Input); 13] = [|i, _| i.bag = false, |i, _| i.sprint = false, |i, _| i.attack = false, |i, _| i.shove = false, |i, _| i.use_ = false, |i, _| i.lamp = false, |i, _| i.bar = false, |i, _| i.power = false, |i, _| (i.next, i.prev, i.mark, i.drop_key) = (false, false, false, false), |i, b| (i.slot, i.toss) = (b.slot, b.toss), |i, b| i.aim = b.aim, |i, b| i.pitch = b.pitch, |i, _| (i.mx, i.my) = (0., 0.)];
     for f in less {
         let mut size = ops.len().max(1);
         while size > 0 && Instant::now() < until {
@@ -479,7 +480,7 @@ fn told(ops: &[Op]) -> Vec<String> {
             if i.mx != 0. || i.my != 0. { v.push(format!("mx: {:?}, my: {:?}", i.mx, i.my)); }
             if i.pitch != 0. { v.push(format!("pitch: {:?}", i.pitch)); }
             if i.aim.is_some() { v.push(format!("aim: {:?}", i.aim)); }
-            for (n, b) in [("sprint", i.sprint), ("attack", i.attack), ("shove", i.shove), ("use_", i.use_), ("lamp", i.lamp), ("bar", i.bar), ("mark", i.mark), ("drop_key", i.drop_key), ("next", i.next), ("prev", i.prev), ("power", i.power), ("toss", i.toss)] { if b { v.push(format!("{n}: true")); } }
+            for (n, b) in [("sprint", i.sprint), ("attack", i.attack), ("shove", i.shove), ("use_", i.use_), ("lamp", i.lamp), ("bar", i.bar), ("mark", i.mark), ("drop_key", i.drop_key), ("next", i.next), ("prev", i.prev), ("power", i.power), ("toss", i.toss), ("bag", i.bag)] { if b { v.push(format!("{n}: true")); } }
             if i.slot > 0 { v.push(format!("slot: {}", i.slot)); }
             format!("step {{ {} }}", v.join(", "))
         }

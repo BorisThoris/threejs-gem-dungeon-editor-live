@@ -36,7 +36,7 @@ pub fn look(n: usize, tint: &[u8]) -> Figure {
 }
 /// What a thing is made to, if it lies about loose for anybody to take.
 pub fn figure(t: &Thing, tint: &[u8]) -> Option<Figure> {
-    Some(match t.kind { ThingKind::Gem => Figure::Gem, ThingKind::Key => Figure::Key, ThingKind::Drop => look(t.n as usize, tint), ThingKind::Charges => Figure::Charges, ThingKind::Slip => Figure::Scroll, _ => return None })
+    Some(match t.kind { ThingKind::Gem => Figure::Gem, ThingKind::Key => Figure::Key, ThingKind::Drop => look(t.n as usize, tint), ThingKind::Charges => Figure::Charges, ThingKind::Slip => Figure::Scroll, ThingKind::Satchel => Figure::Satchel, _ => return None })
 }
 
 /// The side a figure comes to rest on: its middle as it was made, the turn that has that side down, and how high its middle
@@ -241,6 +241,8 @@ impl World {
         for (x, y, vx, vy) in feet {
             for (i, _) in self.goods_near(x, y, KICKS_WITHIN) {
                 let t = &self.floor.things[i];
+                // Nobody kicks what stands in a satchel, nor one that is full of things.
+                if t.kind == ThingKind::Satchel || self.satchel_at(t.x, t.y).is_some() { continue; }
                 if (t.x - x) * vx + (t.y - y) * vy <= 0. { continue; }
                 let v = vx.hypot(vy).min(KICKS_MOST) * KICKS;
                 // Not quite the way the foot went, but off the side of it.

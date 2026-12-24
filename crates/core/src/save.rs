@@ -53,7 +53,9 @@ impl World {
         if self.checkpoint().is_empty() || self.player.lives < 1 { return String::new(); }
         let (p, start) = (&self.player, self.checkpoint());
         let mut o = start.to_string();
+        // What stands in a satchel on this floor has not been used either.
         let mut items = p.items.clone();
+        items.extend(self.satchels_hold());
         let had = ids(start, "items", Item::from_index).into_iter().filter(|i| items.iter().position(|o| o == i).map(|k| items.swap_remove(k)).is_some()).collect::<Vec<_>>();
         // Of what was brought, whatever is gone leaves its place empty.
         let mut then = Player { items: ids(start, "items", Item::from_index), gaps: num(start, "gaps").unwrap_or(0), ..Default::default() };

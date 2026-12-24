@@ -63,7 +63,7 @@ pub(crate) fn holes(f: &Floor, walk: &mut [bool], thru: &mut [bool]) {
     for t in f.things.iter().filter(|t| open(t)) { let i = f.idx(t.x, t.y); (walk[i], thru[i]) = (true, true); }
 }
 /// What can be picked up, and so is worth finding again.
-fn portable(k: ThingKind) -> bool { matches!(k, ThingKind::Gem | ThingKind::Drop | ThingKind::Charges | ThingKind::Key | ThingKind::Slip) }
+fn portable(k: ThingKind) -> bool { matches!(k, ThingKind::Gem | ThingKind::Drop | ThingKind::Charges | ThingKind::Key | ThingKind::Slip | ThingKind::Satchel) }
 
 /// Puts thin ground on a floor that is drawn: small patches out of the way, one after another, each only where everything can
 /// still be walked to with all of it gone, and none where something `lies` already: it would go under that with nobody there.
@@ -387,7 +387,7 @@ trait Mid { fn into_mid(self) -> (f32, f32); }
 impl Mid for (i32, i32) { fn into_mid(self) -> (f32, f32) { (self.0 as f32 + 0.5, self.1 as f32 + 0.5) } }
 
 // ------------------------------------------------------------ in a save
-const KEPT: [ThingKind; 5] = [ThingKind::Gem, ThingKind::Drop, ThingKind::Charges, ThingKind::Key, ThingKind::Slip];
+const KEPT: [ThingKind; 6] = [ThingKind::Gem, ThingKind::Drop, ThingKind::Charges, ThingKind::Key, ThingKind::Slip, ThingKind::Satchel];
 const FALLS: [MobKind; 14] = { use MobKind::*; [Harrier, Bonehand, Rat, Toad, Cutpurse, Sentry, Wisp, Husk, Louse, Stoat, Golem, Clockwork, Slime, Gob] };
 /// `you;x;y`, `mob;x;y;which;hp;clad;body` and `thing;x;y;which;n`, with commas between. Pieces are left out.
 fn text(all: &[Fallen]) -> String {

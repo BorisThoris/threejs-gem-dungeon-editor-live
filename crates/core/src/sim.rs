@@ -691,6 +691,7 @@ impl World {
             self.equip(to);
         }
         if input.slot > 0 { let place = input.slot as usize - 1; let e = if input.toss { self.toss(place) } else { self.use_item(place) }; if !e.is_empty() { self.say(e); self.emit(Ev::Deny, x, y, 0.); } }
+        if input.bag { let e = self.satchel_moves(); if !e.is_empty() { self.say(e); self.emit(Ev::Deny, self.player.x, self.player.y, 0.); } }
         if input.mark && self.player.room >= 0 { let r = &mut self.floor.rooms[self.player.room as usize]; r.marked = !r.marked; }
         if input.drop_key && self.player.keys == 0 && !(self.player.weapon == Weapon::Found && self.lays_found(None)) && !self.lay_shield() { self.lay_down(); }
         if input.drop_key && self.player.keys > 0 {
@@ -1001,6 +1002,8 @@ impl World {
         for t in &self.floor.things {
             let d = (t.x - x).hypot(t.y - y);
             if t.gone || d > USE_REACH + 0.6 || !self.level_with_thing(t) { continue; }
+            // Of what stands close together in a satchel, the one that is looked at.
+            if t.kind == ThingKind::Drop && self.satchel_at(t.x, t.y).is_some() { continue; }
             // Loose things win over furniture at the same distance.
             let reach = if t.solid { USE_REACH + 0.15 } else if t.kind == ThingKind::Stairs { 1.6 } else { USE_REACH - 0.2 };
             let off = turn(t.x, t.y, d);
@@ -1009,6 +1012,7 @@ impl World {
             // What has nothing to do but be looked at stands behind everything else.
             if let Some((text, ok)) = self.describe(t) { offer(d + off * 1.4 - if t.solid { 0. } else { 0.3 } + if text == BARE_BENCH { 9. } else { 0. }, Target::Thing(t.id), text, t.x, t.y, ok); }
         }
+        if let Some(t) = self.satchel_points().map(|k| &self.floor.things[k]) && let Some((text, ok)) = self.describe(t) { offer(-1., Target::Thing(t.id), text, t.x, t.y, ok); }
         for m in self.mobs.iter().filter(|m| crate::folk::is(m.kind)) {
             let d = (m.x - x).hypot(m.y - y);
             let off = turn(m.x, m.y, d);
@@ -1055,6 +1059,7 @@ impl World {
             Vein if self.sees_veins() => ("Pry a gem out of the vein".into(), true),
             Key => ("Take the iron key".into(), true),
             Drop => (format!("Take {}", self.name_of(Item::from_index(t.n as usize)?)), !full),
+            Satchel => (if p.wears_satchel() { "You have a satchel on your back" } else { "Put the satchel on your back" }.into(), !p.wears_satchel()),
             Chest if !t.on => ("Open the chest".into(), true),
             Slab if crate::ground::open(t) => ("Let yourself drop. It will hurt".into(), true),
             Bars if crate::cages::behind(t, p.x, p.y) => ("Heave the bars up".into(), true),
@@ -1190,6 +1195,7 @@ impl World {
             }
             Vein => { self.floor.things[i].gone = true; self.shed_shards(x, y); self.emit(Ev::Vein, x, y, 0.); self.noise(x, y, noise::HIT, true); self.take_gems(1, x, y); }
             Key => { self.floor.things[i].gone = true; self.player.keys += 1; self.emit(Ev::Key, x, y, 0.); self.say("An iron key. It opens a vault, somewhere on this floor."); }
+            Satchel => { let e = self.satchel_on(i); if !e.is_empty() { self.say(e); } }
             Drop => { self.floor.things[i].gone = true; if let Some(item) = Item::from_index(t.n as usize) { self.takes(item); } }
             Chest => {
                 self.floor.things[i].on = true;

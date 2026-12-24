@@ -270,6 +270,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "run" => (secs, input.mx, input.my, input.sprint) = (n(3), n(1), n(2), true),
             "use" => (secs, input.use_) = (0.017, true),
             // What hangs in that place of the belt, thrown or laid down. `has Bomb Snare` fills it first.
+            "satchel" => (secs, input.bag) = (0.017, true),
             "toss" => (secs, input.slot, input.toss) = (0.017, n(1) as u8, true),
             "has" => world.player.items = w[1..].iter().map(|n| *gem_core::Item::ALL.iter().find(|i| format!("{i:?}") == *n).unwrap_or_else(|| panic!("no item called {n}"))).collect(),
             "raise" => s.game.ui.raised = w.get(1).and_then(|v| v.parse::<usize>().ok()).map(|v| v - 1),

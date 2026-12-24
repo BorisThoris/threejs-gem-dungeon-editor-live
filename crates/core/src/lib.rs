@@ -78,6 +78,7 @@ pub mod past;
 pub mod play;
 pub mod place;
 mod plates;
+pub mod bags;
 pub mod places;
 pub mod stays;
 pub mod props;
