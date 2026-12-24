@@ -174,7 +174,11 @@ pub(crate) fn bent(form: &Form, slabs: &mut Vec<Slab>, (x, y): (i32, i32), k: us
             }
             if inside { slabs.push(s); } else { nicked(slabs, s, k, ends, nicks, lo, hi); }
         }
-        if done { break; }
+        if done {
+            // What is gone up to the roof leaves a strip that the roof does not reach.
+            if inside && deep > 0 { shelf(slabs, hi, false); }
+            break;
+        }
         now = hi;
         for n in 0..2 { next[n] += go[n] as usize; }
         if let (Some(b), Some(tag)) = (bite, tag) && deep != 0 && (tag == b.tag || inside && tag == b.tag + 1) {
@@ -881,6 +885,31 @@ mod tests {
         }
         println!("{holes} pieces of wall out of their place on 29 floors, {torn} of them torn");
         assert!(holes > 60 && torn > 5, "{holes} {torn}");
+    }
+
+    #[test]
+    fn the_roof_reaches_every_wall() {
+        let mut gone = 0;
+        for (seed, depth) in (1..40).flat_map(|s| [2, 5].map(|d| (s, d))) {
+            let mut l = Level::default();
+            l.build(&Floor::generate(seed, depth, Default::default()));
+            let mut roofs: BTreeMap<(i32, i32), Vec<[[f32; 3]; 4]>> = BTreeMap::new();
+            for s in l.slabs.iter().filter(|s| s.meta[0] & 15 == CEILING) { roofs.entry((s.pos[0] as i32, s.pos[1] as i32)).or_default().push(drawn(s)); }
+            for s in l.slabs.iter().filter(|s| (WALL..WATER).contains(&s.meta[0]) && s.size[0] == 1. && s.meta[2] & 12 == 12 && s.meta[3] < 100) {
+                let c = drawn(s);
+                // Only what goes up all the way: nothing of the wall is over it.
+                if s.lean[0][0] != 0 || s.lean[0][1] != 0 || c[0][2] <= c[2][2] || c[1][2] <= c[3][2] { continue; }
+                // A course that stands out has the roof run on behind it.
+                let k = (s.meta[0] - WALL) as usize;
+                let back = (s.pos[k % 2] - s.pos[k % 2].round()) * if k < 2 { -1. } else { 1. };
+                if back < 0. { continue; }
+                gone += (back > 0.) as i32;
+                let on = |p: [f32; 3]| (-1..=1).flat_map(|a| (-1..=1).map(move |b| (a, b))).filter_map(|(a, b)| roofs.get(&(s.pos[0] as i32 + a, s.pos[1] as i32 + b))).flatten().any(|r| r.iter().any(|q| (0..3).all(|k| (q[k] - p[k]).abs() < 0.007)));
+                for p in [c[0], c[1]] { assert!(on(p), "seed {seed} depth {depth}: the roof ends before the wall at {p:?}"); }
+            }
+        }
+        println!("{gone} pieces of the cornice are gone on 78 floors");
+        assert!(gone > 100, "{gone}");
     }
 
     #[test]
