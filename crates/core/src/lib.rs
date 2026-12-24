@@ -88,6 +88,7 @@ pub mod traces;
 pub mod smoke;
 pub mod groan;
 pub mod drips;
+pub mod knocks;
 pub mod blow;
 pub mod hoard;
 pub mod wonders;

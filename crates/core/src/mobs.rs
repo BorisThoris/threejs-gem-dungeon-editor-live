@@ -44,7 +44,7 @@ impl World {
             if self.quenches(m) || self.steps_out(m) || self.poison_rules(m) {
             } else if m.mode != Mode::Dead {
                 match m.kind {
-                    MobKind::Warden => self.warden(m),
+                    MobKind::Warden => { self.warden(m); self.knock_step(m); }
                     MobKind::Bonehand | MobKind::Husk => self.bonehand(m),
                     MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton => self.small_life(m),
                     MobKind::Moth => self.moth(m),

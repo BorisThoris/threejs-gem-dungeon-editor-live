@@ -812,6 +812,18 @@ pub mod senses {
     pub const GROAN_APART: (f32, f32) = (7., 1.4);
 }
 
+/// How the Warden counts: see `knocks`. Seconds.
+pub mod knocks {
+    /// From one knock to the next, and after every fifth, so that an ear can keep up with it.
+    pub const APART: f32 = 0.42;
+    pub const FIVES: f32 = 0.95;
+    /// After the player's gems are more or fewer, it lets this much pass and counts them again.
+    pub const HEARS_OF_IT: f32 = 2.2;
+    /// It does not count again for so long because it happens to stand still, or once it was kept from ending.
+    pub const RESTS: f32 = 20.;
+    pub const BROKEN_OFF: f32 = 6.;
+}
+
 /// What grows. Depths are 0 to 1, times in seconds, distances in tiles. See `growth`.
 pub mod growth {
     /// Cells there may ever be, and how many a floor begins with at most, give or take a patch.

@@ -224,6 +224,7 @@ impl Fx {
             Ev::BossDead => { self.burst(EMBER, 200, x, y, 1.8, 7., 6.); self.burst(CHIP, 80, x, y, 2., 5., 7.); self.flash(x, y, 2., 12., [5., 2.4, 1.], 1.2); self.glare = 0.7; self.shake(1.); }
             Ev::CrownLoses => { self.burst(SPARK, 50, x, y, 2., 5., 4.); self.burst(EMBER, 40, x, y, 1.8, 3., 4.); self.flash(x, y, 2., 8., [2.6, 1.2, 0.4], 0.4); self.shake(0.6); }
             Ev::CrownReels => { self.burst(DUST, if n > 0.5 { 50 } else { 24 }, x, y, 0.2, 5., 1.8); self.burst(CHIP, if n > 0.5 { 40 } else { 10 }, x, y, 0.8, 4., 4.); self.shake(if n > 0.5 { 0.9 } else { 0.4 }); }
+            Ev::Knock => self.burst(SPARK, 3, x, y, e.h, 1.4, 0.8),
             Ev::WardenStep => { self.burst(DUST, 6, x, y, 0.05, 1.6, 0.8); self.shake(if n > 0.5 { 0.10 } else { 0.05 }); }
             Ev::WardenSpots => { self.ring(x, y, 0.3, 2.6, 0.5, [255, 70, 30], 1.6); self.shake(0.3); }
             // Dust from under it, before it comes.

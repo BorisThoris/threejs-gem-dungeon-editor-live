@@ -326,6 +326,8 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// The Warden knocks on its own iron, once for each gem the player has. n: which knock this is, from 1. cells: of how many.
+    Knock,
     /// The player has tried two stuffs on each other, and they leave each other alone. n and cells: which.
     Idle,
     /// They would have done something. n: how nearly it was warm enough, 0 to 1, or 2 for too little. cells: the second of them.
