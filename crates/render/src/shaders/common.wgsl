@@ -167,7 +167,7 @@ fn cell_at(t: vec2i) -> Cell { return cell_of(t, tile_at(t)); }
 fn cell_of(t: vec2i, o: vec4f) -> Cell {
     var c: Cell;
     c.solid = o.r > 0.5; c.slack = 0.02;
-    if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = o.g * 8.0; return c; }
+    if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = select(0.0, c.ground + o.g * 8.0, o.g > 0.0); return c; }
     let h = high(t, 0);
     c.ground = h.x; c.ceil = h.y; c.over = h.x;
     if (c.solid || c.ceil < 90.0) { c.over = high(t, 1).x; }
@@ -230,7 +230,7 @@ fn reach(a: vec3f, b: vec3f) -> f32 {
     let own = tile_at(t);
     let mid = vec2f(t) + 0.5 - a.xy;
     if (own.g > 0.0 && own.r < 0.5 && length(mid) > 0.46) {
-        var low = 0.0; if (wide) { low = high(t, 0).x; }
+        var low = own.a * 8.0 - 2.0; if (wide) { low = high(t, 0).x; }
         let k = dot(mid, d.xy) / (len * len);
         if (a.z < low + own.g * 8.0 && k > 0.0 && k < 1.0 && length(mid - d.xy * k) < 0.35) { return 0.0; }
     }
@@ -256,6 +256,7 @@ fn reach(a: vec3f, b: vec3f) -> f32 {
         else if (o.r > 0.5) { if (g.sun.w < 0.5 || z < o.a * 8.0 - 2.0) { return 0.0; } continue; }
         // A ledge is a wall to what comes from below it. What the ground does on a floor without any never is.
         else if (min(z, a.z + d.z * out_u) < o.a * 8.0 - 2.35) { return 0.0; }
+        else { stuff += o.a * 8.0 - 2.0; }
         if (z > top || a.z + d.z * out_u > top) { return 0.0; }
         if (o.g > 0.0) {
             let c = vec2f(t) + 0.5 - a.xy;

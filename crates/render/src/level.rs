@@ -93,7 +93,7 @@ pub const CEILINGS: u8 = 6;
 #[derive(Default)]
 pub struct Level {
     key: (u32, u32, i32, usize, u32), pub slabs: Vec<Slab>,
-    /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
+    /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture over its ground / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
     /// since sunken floors go below 0. Where heights are written wide: g on solid tiles that they are rough, b whether an open one slopes (128) and
     /// has the sky over it (64) and then the foot of its cone, else its ceiling, a the top of what is there, as `clear_of` in common.wgsl has it.
     pub texels: Vec<[u8; 4]>,
@@ -384,7 +384,7 @@ impl Level {
             if f.flags[i] & ROUND == 0 { continue; }
             let h = match t.kind { k if gem_core::green::is_tree(k) => 3., ThingKind::Pillar => 8., ThingKind::Statue | ThingKind::Forge => 2., ThingKind::Cask | ThingKind::Barrel | ThingKind::Crate => 1., _ => continue };
             let texel = &mut self.texels[(t.y as usize) * MAP + t.x as usize];
-            texel[1] = eighth(if wide { h } else { f.ground[i] + h }).max(1);
+            texel[1] = eighth(h).max(1);
             if wide { texel[3] = texel[3].max(top(f.ground[i] + h)); }
         }
         if !f.soil.is_empty() { self.cones(); }
