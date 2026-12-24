@@ -18,7 +18,7 @@ fn past(c: vec2f, d: vec3f, z: f32, top: f32, most: f32) -> f32 {
 /// Whether a ray only goes by the edge of a solid tile, where the wall leans back and nothing is in the way: the eye sees round it,
 /// and so must the lamp. `level.rs` says how far it leans, and on which sides.
 fn leans_by(t: vec2i, o: vec4f, a: vec2f, inv: vec2f) -> bool {
-    if (o.r < 0.5 || o.g > 0.5) { return false; }
+    if ((o.r < 0.5) | (o.g > 0.5)) { return false; }
     let v = u32(o.g * 255.0 + 0.5);
     let back = vec4f((vec4u(v) >> vec4u(3u, 4u, 5u, 6u)) & vec4u(1u)) * f32(v & 7u) * 0.05;
     let p = (vec2f(t) + back.xz - a) * inv; let q = (vec2f(t) + 1.0 - back.yw - a) * inv;
@@ -39,6 +39,7 @@ fn foot_here(t: vec2i) -> f32 { if (HEIGHTS) { return high(t, 0).x; } return til
 /// a ray also has to pass under every lintel, under a door that is only part way up, over a rise in the ground and over low
 /// furniture. `most`: see `past`. Returns how much of it gets by, and what the air on its way took: a power of e. `light_goes` in
 /// lightway.rs is the same walk, along upright walls. Written out and not by `cell_at`: most of what a frame costs is spent here.
+/// `&` and `|` where both sides are cheap: `&&` and `||` are a branch each once Direct3D has them.
 fn passes(a: vec3f, b: vec3f, most: f32) -> vec2f {
     let d = b - a;
     let len = max(length(d.xy), 1e-3); let whole = length(d);
@@ -61,11 +62,11 @@ fn passes(a: vec3f, b: vec3f, most: f32) -> vec2f {
     var leaf = false;
     if (own.r < 0.5) {
         let mid = vec2f(t) + 0.5 - a.xy;
-        let by = own.g > 0.0 && length(mid) > 0.46;
-        leaf = a.z > h.y + 0.05 && h.y < 7.9;
+        let by = (own.g > 0.0) & (length(mid) > 0.46);
+        leaf = (a.z > h.y + 0.05) & (h.y < 7.9);
         // The far side of a pillar's own tile is in its shadow too.
         let stuff = h.x + own.g * 8.0;
-        if (by && a.z < stuff) { left = past(mid, d, a.z, stuff, most); }
+        if (by & (a.z < stuff)) { left = past(mid, d, a.z, stuff, most); }
     }
     for (var i = 0; i < 40; i++) {
         // The tile we are in, up to where the way leaves it.
@@ -98,7 +99,7 @@ fn passes(a: vec3f, b: vec3f, most: f32) -> vec2f {
         else if (min(z, z_out) < o.a * 8.0 - 2.35) { return vec2f(0.0); }
         else { stuff += o.a * 8.0 - 2.0; }
         if (z > top || z_out > top) {
-            if (leaf && ((t.y == from_t.y && side.y > 0.0) || (t.x == from_t.x && side.x > 0.0))) { continue; }
+            if (leaf & any((t == from_t) & (side > vec2f(0.0)))) { continue; }
             return vec2f(0.0);
         }
         if (o.g > 0.0) {
