@@ -1053,8 +1053,10 @@ pub mod fate {
     pub const WAKE_S: f32 = 8.;
     pub const WAKE_R: f32 = 2.5;
     pub const WAKES: usize = 16;
-    /// Seconds that count as one fight, and different things tried that are many.
+    /// Seconds that count as one fight; how near to somebody who fights something has to come about to be of it; and
+    /// different things tried that are many.
     pub const ONE_FIGHT: f32 = 20.;
+    pub const AMID: f32 = 3.;
     pub const MANY: u32 = 6;
 }
 
