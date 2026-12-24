@@ -337,7 +337,7 @@ fn grown(at: vec2f, up: vec2f, lack: f32, under: vec3f, ao: f32) -> Lying {
     let have = near * (code - what * 4.0 + 1.0) / 4.0;
     let most = max(max(near.x, near.y), max(near.z, near.w));
     let kind = select(select(select(what.w, what.z, near.z >= most), what.y, near.y >= most), what.x, near.x >= most);
-    let look = name_of(kind, 0); let seen = name_of(kind, 2);
+    let look = grower(kind, 0); let seen = grower(kind, 1);
     let q = floor(up * GRAINS);
     let clump = hash(floor((q + vec2f(floor(q.y / 2.0) % 2.0, 0.0)) / 2.0));
     let inside = dot(have, vec4f(1.0)) - lack - 0.16 - 0.5 * noise(q * 0.19) - 0.3 * clump;
@@ -457,6 +457,10 @@ struct Lying { is: bool, color: vec3f, n: vec3f, glow: f32, gloss: f32, over: f3
 const GRAINS: f32 = 24.0; // to a tile
 fn pool(c: vec2i) -> vec4f { return textureLoad(ground, clamp(c, vec2i(0), vec2i(i32(CELLS) * MAP - 1)), 0) * vec4f(255.0, 1.0, 1.0, 1.0); }
 fn name_of(stuff: f32, k: i32) -> vec4f { return textureLoad(ground, vec2i(i32(stuff - 0.5) * 3 + k, i32(CELLS) * MAP), 0); }
+
+/// The same of what grows, which is counted by itself.
+const GROWERS: i32 = 384;
+fn grower(which: f32, k: i32) -> vec4f { return textureLoad(ground, vec2i(GROWERS + i32(which - 0.5) * 2 + k, i32(CELLS) * MAP), 0); }
 
 /// Stripes for what is slick, broken ones if it carries a charge as well, dots for what carries a charge, a mesh for what sets fire, squares for what eats and bars for what bears a foot.
 fn weave(q: vec2f, how: f32) -> bool {

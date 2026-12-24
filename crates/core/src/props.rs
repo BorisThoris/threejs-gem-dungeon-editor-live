@@ -48,10 +48,11 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
         ThingKind::Oak => (gem_matter::tree::look(Figure::Oak, t.v), t.face), ThingKind::Pine => (gem_matter::tree::look(Figure::Pine, t.v), t.face), ThingKind::Birch => (gem_matter::tree::look(Figure::Birch, t.v), t.face), ThingKind::Bush => (Figure::Bush, t.face), ThingKind::Stump => (Figure::Stump, t.face), ThingKind::Log => (Figure::Log, t.face),
         ThingKind::Cabbage => (Figure::Cabbage, t.face), ThingKind::Herbs => (Figure::Herbs, t.face),
         ThingKind::Sunflower => (if t.v == 1 { Figure::SunflowerLow } else { Figure::Sunflower }, t.face), ThingKind::Beans => (Figure::Beans, t.face), ThingKind::Trellis => (Figure::Trellis, t.face), ThingKind::Well => (Figure::Well, t.face), ThingKind::Wicket => (Figure::Wicket, t.face),
-        ThingKind::Statue => (Figure::Statue, t.face), ThingKind::Ore => (crate::secrets::Ore::of(t).figure(), t.face), ThingKind::Sporecap => (Figure::Sporecap, askew(t)),
+        ThingKind::Statue => (Figure::Statue, t.face), ThingKind::Ore | ThingKind::Glim => (crate::secrets::Ore::of(t).figure(), t.face), ThingKind::Sporecap => (Figure::Sporecap, askew(t)),
         ThingKind::Lodestone => (Figure::Lodestone, askew(t)),
         ThingKind::Elder => (crate::elder::figure(t), t.face),
         ThingKind::Ledge => (Figure::Ledge, t.face), ThingKind::Bed => (Figure::Bed, t.face),
+        ThingKind::Hook => (if t.on { Figure::HookLamp } else { Figure::Hook }, t.face),
         _ => return None })
 }
 fn height(slot: &gem_matter::Slot, parts: &[Part]) -> f32 { parts[slot.part as usize].put(slot.at).2 }
@@ -108,12 +109,12 @@ impl World {
         let mut p = self.unprop(i);
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;
-        let bite = if kind == ThingKind::Ore { crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize] * all } else { crate::shards::bites(f, all) };
+        let bite = if is_set(kind) { crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize] * all } else { crate::shards::bites(f, all) };
         let share = (damage as f32 * bite / p.body.left.max(1) as f32).min(1.);
         let share = if kind == ThingKind::Bars { crate::cages::bite(&self.floor.things[i], &p.body, damage) } else { share };
-        let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, apart: kind != ThingKind::Ore, weight: 0, who: None };
+        let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, apart: !is_set(kind), weight: 0, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
-        if kind != ThingKind::Ore {
+        if !is_set(kind) {
             let face = yaw(stance(&self.floor.things[i]).expect("furniture").1);
             let roof = self.frame_on(i).unwrap_or(0.);
             let weak = self.comes_apart(f, &mut p.body, face, V(angle.cos(), angle.sin(), 0.), roof, damage as f32 * KNOCKS);
@@ -122,14 +123,14 @@ impl World {
         }
         (p.hole.0, p.hole.1) = (x - angle.cos() * 0.45, y - angle.sin() * 0.45);
         self.noise(x, y, crate::tuning::noise::HIT, true);
-        let falls = if kind == ThingKind::Ore { p.body.share(Zone::Heart) < 0.2 } else { !self.stands_up(f, &p.body) };
+        let falls = if is_set(kind) { p.body.share(Zone::Heart) < 0.2 } else { !self.stands_up(f, &p.body) };
         let ball = matches!(cut, Cut::Ball { .. });
-        if kind == ThingKind::Ore { self.dug(i, &p.body, ball); } else if self.secrets.inside(i).is_some() || self.coffer_full(i) { self.jogs(i); }
+        if is_set(kind) { self.dug(i, &p.body, ball); } else if self.secrets.inside(i).is_some() || self.coffer_full(i) { self.jogs(i); }
         self.props.push(p);
         // One so old is never used up: it loses what is cut off it, and stands.
         if kind == ThingKind::Elder { return self.elder_opens(i); } // kind: only an elder tree has a hollow that opens, and no other is never used up.
         if falls && !holds_roof(kind) { self.leaves_stump(i); }
-        if falls { match kind { k if holds_roof(k) => self.give_way(i), ThingKind::Ore => self.torn_out(i, if ball { crate::tuning::secrets::BALL } else { crate::tuning::secrets::BLADE }), _ => self.smash(i) } }
+        if falls { match kind { k if holds_roof(k) => self.give_way(i), k if is_set(k) => self.torn_out(i, if ball { crate::tuning::secrets::BALL } else { crate::tuning::secrets::BLADE }), _ => self.smash(i) } }
     }
 
     /// What was in a thing that is gone, all at once.

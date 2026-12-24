@@ -39,6 +39,7 @@ pub fn says(s: Stuff) -> Vec<(Trait, String)> {
     let mut t: Vec<(Trait, String)> = t.into_iter().map(|(k, w)| (k, w.into())).collect();
     if let Some((_, into)) = k.warmth.melts { t.push((Trait::Melts, format!("Warm, it is {}.", name(into)))); }
     if let Some((_, into)) = k.warmth.freezes { t.push((Trait::Freezes, format!("Cold enough, it is {}.", name(into)))); }
+    if let Some((_, _, into)) = k.warmth.bakes { t.push((Trait::Bakes, format!("A long fire makes {} of it. Wet, it bursts.", name(into)))); }
     if let Some(a) = k.airs {
         let does = [(a.hides >= 0.5, "hides things"), (a.chokes >= 0.3, "chokes"), (a.scalds > 0., "scalds"), (a.fuel > 0., "burns all at once")].into_iter().filter(|d| d.0).map(|d| d.1);
         let lies = if a.rises > 0.6 { "rises" } else if a.rises < 0.2 { "lies low" } else { "hangs in the air" };

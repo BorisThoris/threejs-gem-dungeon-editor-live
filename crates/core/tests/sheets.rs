@@ -133,17 +133,19 @@ fn wick(kind: MobKind) -> World { let mut w = bare(); w.lab_beast(kind, AT.0, AT
 fn pin(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { for m in &mut w.mobs { if m.mode != Mode::Dead { (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; } } step(w, Input::default()); } }
 #[test]
 fn fire_is_done_with_a_wick_sooner_than_with_bones() {
-    // Out of the fire again after so many tenths, and then they are left to themselves for ten seconds.
-    let burns = |kind, fire: f32| {
+    // Out of the fire again after so many seconds, and then they are left to themselves for ten. `k`: how long it stood there before, so
+    // that the dice fall otherwise each time. One that burns by itself is done for sooner or later as they fall, by a third or more, so a
+    // few say nothing: a pick that lay on this floor all at once turned the answer round.
+    let burns = |kind, k: u32, fire: f32| {
         let mut w = wick(kind);
-        pin(&mut w, 0.2);
+        pin(&mut w, 0.2 + k as f32 * 0.35);
         w.lab_light(AT.0, AT.1);
         pin(&mut w, fire);
         w.fires.clear();
         for t in 0..100 { if w.mobs.first().is_none_or(|m| m.mode == Mode::Dead || m.gone) { return t; } pin(&mut w, 0.1); w.fires.clear(); }
         100
     };
-    let of = |kind| [0.3, 0.6, 1.].map(|f| burns(kind, f));
+    let of = |kind| std::thread::scope(|s| [0.3, 0.6, 1.].map(|f| s.spawn(move || (0..30).map(|k| burns(kind, k, f)).collect::<Vec<i32>>())).map(|h| h.join().unwrap())).concat();
     let (it, bone) = (of(MobKind::Wick), of(MobKind::Bonehand));
     println!("tenths of a second until it is done for, 100 for never: a wick {it:?}, plain bones {bone:?}");
     assert!(it.iter().all(|t| *t < 100) && it.iter().sum::<i32>() * 4 < bone.iter().sum::<i32>() * 3, "{it:?} {bone:?}");

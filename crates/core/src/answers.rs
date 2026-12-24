@@ -48,6 +48,7 @@ impl World {
             return;
         }
         self.events.push(Event { kind: Ev::Nearly, x, y, h: 0.1, n: match lacks { Lacks::Heat(k) => k.clamp(0., 1.), Lacks::Much => 2. }, cells: b as u64, mob: None });
+        if let Lacks::Heat(k) = lacks && b == Stuff::Water { self.gas_steam(x, y, crate::tuning::flakes::WISP * k.clamp(0., 1.)); }
         if !new { return; }
         self.sim.answers.nearly.push(two);
         match lacks {

@@ -270,7 +270,7 @@ impl World {
     pub fn air_spent(&self, x: f32, y: f32) -> f32 { let i = self.floor.idx(x, y); (0..KINDS).filter(|k| airs(*k).fuel <= 0.).map(|k| self.smoke.of_kind(k, i)).sum::<f32>().min(1.) }
 
     /// So much water, in cells, went up in steam.
-    pub(crate) fn gas_steam(&mut self, x: f32, y: f32, water: f32) { self.gas_pour(Stuff::Water, x, y, water * STEAM, 1.); }
+    pub(crate) fn gas_steam(&mut self, x: f32, y: f32, water: f32) { self.gas_pour(Stuff::Water, x, y, water * STEAM, 1.); self.wafts(Stuff::Water, water * STEAM, (x, y, 0.15), None, 0.5, 1.2); }
 
     pub(crate) fn smoke_step(&mut self) {
         self.smoke.turn += 1;

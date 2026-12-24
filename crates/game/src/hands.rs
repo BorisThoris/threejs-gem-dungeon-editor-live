@@ -328,7 +328,7 @@ mod tests {
         for (cw, ch) in [(480., 270.), (640., 360.), (360., 640.)] {
             let mut ui = Ui::new(&gem_art::Atlas::load());
             let (mut out, records) = (UiFrame::default(), gem_core::Records::default());
-            for _ in 0..2 { ui.frame(&gem_ui::Ctx { w: cw, h: ch, time: 1., dt: 0.01, press: Press::default(), device: Device::Touch, world: Some(&w), paused: false, view: Default::default(), records: &records, can_resume: false, version: "", key_name: &keys::name, to_screen: &|_, _, _| (0., 0.), can_exit: false, panel: None, tools: false }, &mut s.clone(), &mut out); }
+            for _ in 0..2 { ui.frame(&gem_ui::Ctx { speech: None, w: cw, h: ch, time: 1., dt: 0.01, press: Press::default(), device: Device::Touch, world: Some(&w), paused: false, view: Default::default(), records: &records, can_resume: false, version: "", key_name: &keys::name, to_screen: &|_, _, _| (0., 0.), can_exit: false, panel: None, tools: false }, &mut s.clone(), &mut out); }
             for run in [false, true] { for b in Bind::ALL {
                 let mut h = hands();
                 h.running = run;

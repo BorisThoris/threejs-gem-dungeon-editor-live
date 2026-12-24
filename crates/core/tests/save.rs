@@ -496,6 +496,7 @@ fn nothing_is_forgotten() {
     // The people above on their way at noon, one of them hurt, and a dive they have heard of.
     let mut w = World::above(7, Delver::ALL[0]);
     (w.home.folk[0], w.home.last) = (home::Regard { met: true, told: true, dealt: true, sore: 2 }, Some(home::Last { fate: home::Fate::Lost, depth: 3, who: Delver::ALL[1] }));
+    w.home.gone = vec![home::Gone { end: w.home.last.unwrap(), by: Some(Stuff::Bone) }];
     w.shown = house::Shown { stuffs: 9, deeds: vec![Deed::ALL[0]] };
     w.sky.wait_till(12.);
     for _ in 0..200 { w.step(&Input::default()); }

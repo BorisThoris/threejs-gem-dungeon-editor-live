@@ -85,7 +85,7 @@ fn undone(m: R) -> R {
 
 impl Shard {
     /// Works out how what is held of a body moves, posed as `parts` says. `frame`: how the thing it is of stood.
-    fn of(f: Figure, b: &Body, held: &[usize], parts: &[Part], frame: R) -> Option<(Shard, V)> {
+    pub(crate) fn of(f: Figure, b: &Body, held: &[usize], parts: &[Part], frame: R) -> Option<(Shard, V)> {
         let p = plan(f);
         // Every grain is gone through once for each of three things, and a falling hall has many thousands: so nothing is asked twice.
         let big = big(p);
@@ -400,14 +400,16 @@ impl World {
         let Some(first) = of.first() else { return };
         let mid = spot(p, parts, *first);
         let within = self.within(mid.0, mid.1);
+        let mut unkept = crate::flakes::Tally::default();
         for &i in of {
             let s = b.drop(&p.slots[i], i);
             let w = |k: usize| ((i as u32 ^ (k as u32) << 13).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536.;
-            if s.worth <= 0. && w(1) > share { continue; }
+            if s.worth <= 0. && w(1) > share { unkept.add(&s); continue; }
             let at = spot(p, parts, i);
             let (x, y) = self.home(at.0, at.1, at.2, within);
             self.free(s.loose(x, y, at.2.max(GRAIN * 0.5), (v.0 + w(2) * 1.6 - 0.8, v.1 + w(3) * 1.6 - 0.8, v.2 + w(4) * 1.4), false));
         }
+        self.off_all(&unkept, (mid.0, mid.1, mid.2), (v.0, v.1, v.2 + 0.6));
     }
     /// These places of a body are a piece by themselves from now on. None if there is too little of it to be one.
     #[allow(clippy::too_many_arguments)]
@@ -607,7 +609,7 @@ impl World {
     pub(crate) fn leaves_stump(&mut self, i: usize) {
         let t = &self.floor.things[i];
         let (Some((f, face)), rooted) = (crate::props::stance(t), in_stone(t.kind) || crate::green::is_tree(t.kind)) else { return };
-        if t.kind == ThingKind::Ore { return; } // kind: what a seam is worth is paid out where it is torn out, and must not lie there again.
+        if crate::map::is_set(t.kind) { return; } // kind: what a seam is worth is paid out where it is torn out, and must not lie there again.
         let Some(k) = self.props.iter().position(|p| p.thing == i && p.body.left > 0) else { return };
         let (mut b, sunk) = { let p = &mut self.props[k]; let rev = p.body.rev; (std::mem::replace(&mut p.body, Body::of(f, false, rev)), p.sunk) };
         let mut parts = vec![];
@@ -675,7 +677,7 @@ impl World {
     /// A thing goes to pieces where it stands, all that is left of it, away from `from`.
     pub(crate) fn falls_apart(&mut self, i: usize, from: Option<(f32, f32)>) {
         let t = &self.floor.things[i];
-        if t.kind == ThingKind::Ore { return; } // kind: what a seam is worth is paid out where it is torn out, and must not lie there again.
+        if crate::map::is_set(t.kind) { return; } // kind: what a seam is worth is paid out where it is torn out, and must not lie there again.
         let (x, y, face) = (t.x, t.y, crate::props::stance(t).map_or(t.face, |s| s.1));
         let mut parts = vec![];
         let k = self.props.iter().position(|p| p.thing == i);
@@ -1086,6 +1088,7 @@ impl World {
         if self.floor.tall { let place = self.floor.place(at.0, at.1, at.2 + self.floor.ground_at(x, y)); self.deck_struck(place, mass, speed); }
         // What somebody is after is small, and is heard as soon as it touches.
         if loud > 1.4 || s.keeps() && speed > crate::tuning::lying::HEARD {
+            self.flies_off(of, crate::flakes::colour(of), (loud * 8.).min(80.) as u32, (at.0, at.1, at.2.max(0.05)), None, 1.2, 0.8);
             self.events.push(Event { kind: Ev::PieceDown, x: at.0, y: at.1, h: at.2.max(0.05), n: of as usize as f32 + (speed * 0.1).min(0.99), cells: mass as u64, mob: None });
             self.snow_flung(at.0, at.1, (0.2 + 0.1 * loud).min(1.2), LANDS.0, (speed * LANDS.1).min(4.));
             if loud > 4. { self.sim.jolts.push((x, y, loud)); self.noise(x, y, crate::tuning::noise::HIT, false); }

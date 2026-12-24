@@ -145,7 +145,9 @@ mod tests {
                 b.step(&j);
                 let n = a.events.iter().filter(|e| e.kind == Ev::Knock).count();
                 heard += n;
-                assert_eq!(a.events.len(), b.events.len() + n, "{seed} at {step}");
+                // What only flies goes with the knock: filings off whatever it struck.
+                let said = |w: &World| w.events.iter().filter(|e| e.kind != Ev::Off).count();
+                assert_eq!(said(&a), said(&b) + n, "{seed} at {step}");
                 if step % 60 == 0 { assert_eq!(crate::tape::sums(&a), crate::tape::sums(&b), "{seed} at {step}"); }
                 a.events.clear();
                 b.events.clear();

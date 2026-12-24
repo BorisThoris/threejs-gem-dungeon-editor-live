@@ -115,7 +115,6 @@ pub struct Grains {
 }
 
 fn is_stem(s: &Slot) -> bool { s.part == 0 && !s.thin && !s.core }
-fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
 /// Of loose grains, 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. For bodies see `gem_matter::thin`.
 fn rank(i: usize) -> u32 { (i as u32).wrapping_mul(0x9e37_79b1) >> 30 }
 fn gloss(s: Stuff) -> u8 { s.row().gloss }
@@ -127,7 +126,7 @@ fn shape(s: &Slot) -> u32 { ((s.stuff.row().stirs > 0.) as u32) << 4 | if s.thin
 /// The half of a doorway's stones that stands inside the passage, a tile from its middle, lies in the plane of the walls
 /// there or a hair behind it, and would show through them in broken lines. The half towards the room stays.
 fn buried(f: Figure, s: &Slot) -> bool { f == Figure::Frame && (0.96..1.09).contains(&s.at.0.abs()) && s.at.1 < 0.02 }
-fn dot(at: V, side: f32, rank: u32, rgb: [u8; 3], glow: u8, n: V, burn: u8, gloss: u8) -> Dot {
+pub(crate) fn dot(at: V, side: f32, rank: u32, rgb: [u8; 3], glow: u8, n: V, burn: u8, gloss: u8) -> Dot {
     let q = |v: f32| (v * 512.) as u16;
     let b = |v: f32| (v * 127. + 127.) as u8;
     Dot { at: [q(at.0), q(at.1), q(at.2 + 8.), (side * 4096.) as u16 & 16383 | (rank << 14) as u16], rgb: [rgb[0], rgb[1], rgb[2], glow], face: [b(n.0), b(n.1), b(n.2), burn << 4 | gloss] }
@@ -284,6 +283,9 @@ impl Grains {
         self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., own: None, stands: false, flash: 0., glow, cut: 99., flags: HAND });
         fire
     }
+
+    /// Where a place in one of the parts of what was `held` last is, in the world.
+    pub fn in_hand(&self, part: u16, at: V) -> V { self.items.last().and_then(|i| self.parts.get(i.parts.0 as usize + part as usize)).map_or(V::default(), |p| p.put(at)) }
 
     /// Puts a figure's slots on the card the first time it is seen: those that show from afar first.
     fn fig(&mut self, f: Figure) -> &Fig {
@@ -442,27 +444,6 @@ impl Grains {
             let hot = if burning || g.heat <= 0. { None } else { bank::shines(g.rgb, (g.heat * 255.) as u8).filter(|_| g.stuff.row().warmth.takes > 0.) };
             if let Some((rgb, glow)) = hot { self.live.push(dot(at + V(0., 0., ground(g.x, g.y)), GRAIN * side * near, rank, rgb, glow, n, 0, gloss(g.stuff))); continue; }
             self.live.push(dot(at + V(0., 0., ground(g.x, g.y)), GRAIN * side * near, rank, if glow > 200 { g.rgb } else { let k = if g.mind == Mind::Fly { 1. - 0.25 * g.t.clamp(0., 0.5) } else { 0.875 }; g.rgb.map(|c| (c as f32 * k) as u8) }, glow, n, if burning { 12 } else { 0 }, gloss(g.stuff)));
-        }
-    }
-
-    /// Fire that burns where it was lit and never spreads: torches and braziers. `w` across, `h` tall.
-    pub fn flame(&mut self, at: V3, w: f32, h: f32, count: usize, time: f32, seed: f32, fwd: V3, lean: (f32, f32), sways: f32) {
-        const HEAT: [[u8; 3]; 5] = [[0x7f, 0x24, 0x31], [0xc9, 0x36, 0x1f], [0xf0, 0x70, 0x1f], [0xff, 0xae, 0x3b], [0xff, 0xe3, 0x8a]];
-        let n = V(-fwd[0], -fwd[1], 0.3).norm();
-        let sway = (time * 2.3 + seed).sin() * 0.3 + (time * 5.1 + seed * 2.).sin() * 0.2;
-        let sway = sway * sways;
-        for i in 0..count {
-            let (a, b, c) = (whim(i), whim(i * 7 + 3), whim(i * 13 + 5));
-            let age = (time * (1.1 + 0.8 * b) + c + seed).fract();
-            let heat = (1. - age) * (0.7 + 0.45 * whim(i * 3 + 1));
-            // Broad at the foot, then drawn up into tongues.
-            let r = w * a.sqrt() * (1. - age * 0.75) * (0.55 + 0.45 * (age * 5.).min(1.));
-            let t = a * 91. + age * 1.2;
-            let up = age * h * (0.55 + 0.6 * b * (1. - a * 0.5));
-            let p = V(at[0] + t.cos() * r + sway * age * w * 0.8, at[1] + t.sin() * r + sway * age * w * 0.5, at[2] + up);
-            // What draws it draws the tips of it furthest.
-            let p = p + V(lean.0, lean.1, -0.35 * lean.0.hypot(lean.1)) * (age.powf(1.3) * h * 0.95);
-            self.live.push(dot(p, GRAIN * (1.15 - 0.45 * age), if i % 2 == 0 { 0 } else { 1 }, HEAT[((heat * 5.) as usize).min(4)], 240, n, 0, 0));
         }
     }
 
