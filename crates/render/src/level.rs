@@ -260,8 +260,9 @@ pub struct Level {
     /// since sunken floors go below 0. Where heights are written wide: g on solid tiles that they are rough, b whether an open one slopes (128) and
     /// has the sky over it (64) and then the foot of its cone, else its ceiling, a the top of what is there, as `clear_of` in common.wgsl has it.
     pub texels: Vec<[u8; 4]>,
-    /// Heights with room, for floors that need it, else empty: two rows' halves of `MAP` each, as `high` in common.wgsl reads them.
-    pub highs: Vec<[u8; 4]>, /// How high anything on such a floor stands.
+    /// Heights with room, for floors that need it and for all while `tall`, else empty: two rows' halves of `MAP` each, as `high` in common.wgsl reads them.
+    pub highs: Vec<[u8; 4]>, /// Whether this floor needs it: see `wide`. And whether all are written so: see `tall`.
+    pub deep: bool, tall: bool, /// How high anything on such a floor stands.
     pub top: f32,
     pub biomes: Vec<u8>, pub ground: Vec<f32>, treads: Vec<u8>, /// Decks: over which tile, and how high.
     pub decks: Vec<(u32, f32)>, pub w: i32, pub h: i32, /// The corners of tiles that slope, if any do.
@@ -341,6 +342,8 @@ impl Level {
         if time < self.time { self.key = Default::default(); }
         self.time = time;
     }
+    /// Whether the heights of every floor are written wide, for want of what draws the others (`Gpu::low`). Before `build`.
+    pub fn tall(&mut self, all: bool) { if self.tall != all { self.tall = all; self.key.3 = !self.key.3; } }
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
     pub fn build(&mut self, f: &Floor) -> (bool, bool) {
         let key = (f.seed, f.depth, f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count(),
@@ -365,7 +368,8 @@ impl Level {
         self.corners.clear();
         if !f.soil.is_empty() { self.corners.extend((0..f.tiles.len() as i32).map(|i| if f.slopes(i as usize) { f.corners(i % f.w, i / f.w).map(snap) } else { [f.ground[i as usize]; 4] })); }
         // Eight bits have room for so much, and most floors need no more.
-        let wide = Level::wide(f);
+        self.deep = Level::wide(f);
+        let wide = self.deep || self.tall;
         self.highs.clear();
         self.highs.resize(if wide { 2 * MAP * MAP } else { 0 }, [0; 4]);
         self.top = (0..f.tiles.len()).fold(0f32, |t, i| t.max(if !f.tiles[i].open() { f.ceil[i] } else { f.ground[i].max(f.over.get(i).copied().unwrap_or(0.)) }));
@@ -875,11 +879,11 @@ mod tests {
     /// Rays go through a tile on one look when `free_of` in common.wgsl says so, so that may never let them through anything.
     #[test]
     fn one_look_never_misses_what_is_in_the_way() {
-        for f in [Floor::land(gem_core::land::LAND), gem_core::World::lab(5).floor] {
+        for f in [Floor::land(gem_core::land::LAND), gem_core::World::lab(5).floor, Floor::generate(7, 3, Default::default())] {
             let mut l = Level::default();
+            l.tall(true);
             l.build(&f);
             l.update(&f);
-            if l.highs.is_empty() { continue; }
             let height = |t: [u8; 4], k: usize| u16::from_be_bytes([t[k], t[k + 1]]) as f32 / FINE - 64.;
             for y in 0..f.h as usize { for x in 0..f.w as usize {
                 let (t, k) = (l.texels[y * MAP + x], y * 2 * MAP + x);
@@ -895,6 +899,20 @@ mod tests {
         }
     }
 
+    /// The same floor, once what draws it is there: laid again, and nobody takes it for a new one.
+    #[test]
+    fn heights_are_written_wide_only_until_they_need_not_be() {
+        let f = Floor::generate(7, 3, Default::default());
+        let mut l = Level::default();
+        l.tall(true);
+        assert_eq!(l.build(&f), (true, true));
+        assert!(l.update(&f) && !l.highs.is_empty() && !l.deep);
+        l.tall(true);
+        assert_eq!(l.build(&f), (false, false));
+        l.tall(false);
+        assert_eq!(l.build(&f), (false, true));
+        assert!(l.update(&f) && l.highs.is_empty());
+    }
     /// What a floor is laid with is said beside its kind, and only where it is of what chars.
     #[test]
     fn only_floors_that_char_burn_to_scales() {

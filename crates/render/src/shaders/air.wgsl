@@ -7,21 +7,28 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
 
 /// Pixels of the scene to one of the air's, each way.
 const COARSE: i32 = 2;
+/// By so much light from the sky a lamp in the air begins to be lost in the day, and is.
+const DAY: vec2f = vec2f(0.1, 0.28);
+/// On the coarsest step (quality.rs) four neighbours look at four depths, not sixteen at sixteen, and lamps far off are not seen in the
+/// air. What hides is the same on every step.
+fn cheap() -> bool { return g.fine.z > 1.5; }
+/// Which of its depths a pixel looks at, 0 to 1.
+fn turn(p: vec2i) -> f32 { if (cheap()) { return (f32((p.x & 1) * 2 + ((p.x ^ p.y) & 1)) + 0.5) / 4.0; } return bayer(p); }
 /// Even the cleanest air shows something close to a flame.
 const CLEAN: f32 = 0.006;
 
 /// What there is at a point: how much it takes on a tile's length, and its colour.
 struct Air { rgb: vec3f, thick: f32 }
-fn air_at(p: vec3f) -> Air {
-    var a = Air(vec3f(0.62, 0.68, 0.8), CLEAN);
+fn air_at(p: vec3f, clean: f32) -> Air {
+    var a = Air(vec3f(0.62, 0.68, 0.8), clean);
     if (g.air.x > 0.0) {
         // In rolls as coarse as everything else, that drift.
         let s = 0.75 * g.air.x * smoke_at(p) * (0.35 + 1.3 * noise(p.xy * 1.3 + vec2f(p.z * 2.0 - g.air.y * 0.16, g.air.y * 0.11)));
-        a = Air((a.rgb * a.thick + vec3f(0.26, 0.23, 0.21) * s) / (a.thick + s), a.thick + s);
+        a = Air((a.rgb * a.thick + vec3f(0.26, 0.23, 0.21) * s) / max(a.thick + s, 0.00001), a.thick + s);
     }
     if (g.fall.z > 0.0) {
         let m = mist_at(p.z, foot(vec2i(floor(p.xy)))) * (0.25 + 1.5 * noise(p.xy * 0.22 - g.wind.xy * 0.02 * g.wind.w));
-        a = Air((a.rgb * a.thick + vec3f(0.8, 0.86, 0.95) * m) / (a.thick + m), a.thick + m);
+        a = Air((a.rgb * a.thick + vec3f(0.8, 0.86, 0.95) * m) / max(a.thick + m, 0.00001), a.thick + m);
     }
     return a;
 }
@@ -38,15 +45,15 @@ fn sees(px: vec2i) -> vec4f {
 const PAST_HANDS: f32 = 0.0205;
 @vertex fn vs_lay(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(full(i).xy, PAST_HANDS, 1.0); }
 
-/// What the air hides on the way out from the eye, in a; and what it shows by the light that is everywhere.
+/// What the air hides on the way out from the eye, in a, which clean air does not; and what it shows by the light that is everywhere.
 @fragment fn veil(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let half_ = vec2i(at.xy);
     let see = sees(half_ * COARSE + 1);
     let end = min(see.w, select(16.0, 42.0, g.fall.z > 0.0));
     var sum = 0.0; var hue = vec3f(0.0);
     for (var k = 0; k < 6; k++) {
-        let s = end * (f32(k) + bayer(half_)) / 6.0;
-        let a = air_at(g.eye.xyz + see.xyz * s);
+        let s = end * (f32(k) + turn(half_)) / 6.0;
+        let a = air_at(g.eye.xyz + see.xyz * s, 0.0);
         let thick = a.thick * parted(s);
         sum += thick; hue += a.rgb * thick;
     }
@@ -61,8 +68,11 @@ const PAST_HANDS: f32 = 0.0205;
     var o: Mid;
     o.clip = vec4f(mix(v.box.xy, v.box.zw, corner(i)), 0.0, 1.0);
     o.at = v.at; o.color = v.color;
+    if (cheap() && distance(v.at.xyz, g.eye.xyz) > FAR_LAMP) { o.clip = vec4f(2.0, 2.0, 0.0, 1.0); }
     return o;
 }
+/// Further off than this the coarsest step sees none; before that they grow faint.
+const FAR_LAMP: f32 = 24.0;
 /// One lamp. Each pixel looks at one point of its way out, sooner one near the lamp, and asks what light gets there; sixteen
 /// neighbours look at sixteen, and `lay` evens them out.
 @fragment fn lamp(m: Mid) -> @location(0) vec4f {
@@ -79,11 +89,11 @@ const PAST_HANDS: f32 = 0.0205;
     // As wide as the flame itself, no light comes nearer to a point.
     let off = sqrt(off2 + 0.02);
     let a0 = atan((from_ - near) / off); let a1 = atan((until - near) / off);
-    let s = near + off * tan(mix(a0, a1, bayer(half_)));
+    let s = near + off * tan(mix(a0, a1, turn(half_)));
     let p = g.eye.xyz + see.xyz * s;
     let d2 = dot(m.at.xyz - p, m.at.xyz - p);
     let k = min(d2 / r2, 1.0);
-    let air = air_at(p);
+    let air = air_at(p, CLEAN);
     let got = passes(p, m.at.xyz, most_of(m.color.a));
     if (got.x <= 0.0) { discard; }
     // Ends at nothing where the lamp's light does: there is no edge.
@@ -94,7 +104,8 @@ const PAST_HANDS: f32 = 0.0205;
     let hand = m.color.a < 0.0;
     var back = exp(-(got.y * select(1.0, parted_to(sqrt(d2)), hand) + air.thick * s * parted_to(s) * 0.5) * vec3f(0.85, 1.03, 1.28));
     // By day an eye sees little of a lamp: compose.wgsl.
-    if (g.sun.w > 0.5) { back *= 1.0 - 0.9 * min(luma(g.fill.rgb) * 1.6, 1.0); }
+    if (g.sun.w > 0.5) { back *= 1.0 - smoothstep(DAY.x, DAY.y, luma(g.fill.rgb) + luma(g.sunlight.rgb) * 0.5); }
+    if (cheap()) { back *= 1.0 - smoothstep(FAR_LAMP - 6.0, FAR_LAMP, distance(m.at.xyz, g.eye.xyz)); }
     let much = air.thick * (a1 - a0) / off * fades * thrown * got.x * 0.45 * parted(s);
     return vec4f(m.color.rgb * back * air.rgb * much / g.out_.y, 0.0);
 }
@@ -112,13 +123,16 @@ fn alike(q: vec2i, own: f32) -> bool {
     let own = select(far, g.fwd.w, far <= 0.0);
     // Any four by four next to each other look at all sixteen depths. By an edge the four slide over to this pixel's own side, or
     // some depths would be missing there and a dark line stand beside every pillar.
-    var first = (px - 1) / COARSE - 1;
-    let side = vec4<bool>(alike(first + vec2i(0, 1), own), alike(first + vec2i(3, 1), own), alike(first + vec2i(1, 0), own), alike(first + vec2i(1, 3), own));
-    if (side.x != side.y) { first.x += select(2, -2, side.x); }
-    if (side.z != side.w) { first.y += select(2, -2, side.z); }
+    let wide = select(4, 2, cheap());
+    var first = (px - 1) / COARSE - select(1, 0, cheap());
+    if (!cheap()) {
+        let side = vec4<bool>(alike(first + vec2i(0, 1), own), alike(first + vec2i(3, 1), own), alike(first + vec2i(1, 0), own), alike(first + vec2i(1, 3), own));
+        if (side.x != side.y) { first.x += select(2, -2, side.x); }
+        if (side.z != side.w) { first.y += select(2, -2, side.z); }
+    }
     var sum = vec4f(0.0); var all = 0.0;
-    for (var k = 0; k < 16; k++) {
-        let q = clamp(first + vec2i(k & 3, k >> 2u), vec2i(0), most);
+    for (var k = 0; k < wide * wide; k++) {
+        let q = clamp(first + vec2i(k % wide, k / wide), vec2i(0), most);
         let f = far_of(textureLoad(t1, q * COARSE + 1, 0));
         let there = select(f, g.fwd.w, f <= 0.0);
         let w = 0.002 + exp(-abs(there - own) / (0.08 + own * 0.06));
@@ -167,7 +181,7 @@ struct Speck { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, e
     // A few, and only where there is light in the air for them.
     let c = textureLoad(t0, min(px / COARSE, vec2i(textureDimensions(t0)) - 1), 0).rgb;
     let lit = smoothstep(0.03, 0.3, luma(c) * g.out_.y);
-    if (m.one > 0.09 * lit * min(air_at(m.p).thick * 4.0, 1.0)) { discard; }
+    if (m.one > 0.09 * lit * min(air_at(m.p, CLEAN).thick * 4.0, 1.0)) { discard; }
     let own = 0.5 + 1.1 * hash(vec2f(m.one, 3.1));
     return vec4f(c * own, 0.0);
 }

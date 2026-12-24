@@ -81,7 +81,9 @@ pub struct Renderer {
     under_sky: bool, /// 0 to 1: how much of the day falls on what the player holds.
     outside: f32, /// Eyes used to the dark, in the first moment under the sky: 1 and then less.
     dazzled: f32, /// Whether it shows nothing of the floor, for that cannot be drawn yet (see `ahead`), and how long nothing was made.
-    bare: bool, breath: f32,
+    bare: bool, breath: f32, /// What of the light in the air is drawn, how much of its specks (`air::Wants`), and how much of all of it, which comes a
+    /// little after the first picture.
+    air: air::Wants, motes: f32, aired: f32,
 }
 
 /// Window pixels to one of the game's. `hand` is how many of them make one pixel of a page on a screen held in the hand,
@@ -141,20 +143,23 @@ impl Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
-            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., wood: 0, loading: false, idle: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0.,
+            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., wood: 0, loading: false, idle: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
         };
         r.offscreen();
         // In a browser what the title does not show is made while it is shown.
         #[cfg(not(target_arch = "wasm32"))]
         while r.prepare() {}
+        #[cfg(not(target_arch = "wasm32"))]
+        { r.aired = 1.; }
         r
     }
 
     /// Makes one more of the pipelines that were left for later, which may take as long as a frame. Says whether there was one.
     pub fn prepare(&mut self) -> bool {
-        let more = self.ether.prepare();
-        if !more { self.gpu.late(Late::Hand); }
-        more
+        if self.ether.prepare() { return true; }
+        if self.gpu.to_make(|k| k == Late::Hand).is_some() { self.gpu.late(Late::Hand); return true; }
+        // Whoever has pressed already waits for the yard, and not for the air in it.
+        self.bare || self.gpu.prepare_air()
     }
 
     /// The step that suits this device and how long to be content with it, once that is settled and while it is what is drawn.
@@ -260,6 +265,7 @@ impl Renderer {
             }
             for i in &w.building.fallen { self.level.over[*i] = level::BROKEN; }
         }
+        self.level.tall(!self.gpu.low());
         let (new, changed) = self.level.build(floor);
         if changed { self.gpu.send_slabs(&self.level.slabs); }
         if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.under_sky { self.under_sky = floor.is_land(); self.dazzled = (self.under_sky && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.under_sky { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
@@ -340,6 +346,7 @@ impl Renderer {
         self.gpu.send_instances(&self.bytes);
         if self.map_version != Some(ui.map.version) { self.map_version = Some(ui.map.version); self.gpu.send_map(ui.map.w, ui.map.h, &ui.map.rgba); }
 
+        if self.gpu.air().is_some() { self.aired = (self.aired + dt / air::COMES).min(1.); }
         self.bare = self.ahead(ui.screen, floor.is_land(), dt);
         let g = &self.grade;
         let [wind, fall, soak, warmth] = grass::weather(world, self.lens, settings.calm, settings.flashes);
@@ -364,6 +371,9 @@ impl Renderer {
         self.used += (lit - self.used) * (1. - (-dt * 2.5).exp());
         let lift = (0.3 + 0.7 * self.used) * if settings.high_contrast { 2.4 } else { 1. };
         let (c3, cam) = (|v: [f32; 3], w: f32| [v[0], v[1], v[2], w], &self.cam);
+        // The coarsest step has none of the specks. They go and come one by one.
+        self.motes = (self.motes + if self.step + 1 < STEPS.len() { dt } else { -dt }).clamp(0., 1.);
+        self.air = air::Wants::of(self.haze.any || self.lens == Lens::Off && fall[2] > 0., if up.is_some() { air::glimmers(day.fill, day.light) } else { 1. }, self.motes);
         let globals = Globals {
             eye: c3(eye, time), right: c3(cam.right, cam.tan.0), up: c3(cam.up, cam.tan.1), fwd: c3(cam.fwd, cam.far),
             size: [gw as f32, gh as f32, NEAR, STEPS[self.step].rays],
@@ -420,7 +430,7 @@ impl Renderer {
         self.breath += dt;
         let title = screen == Screen::Title && self.idle;
         if screen != Screen::Floor && !title { return false; }
-        let high = !self.level.highs.is_empty();
+        let high = self.level.deep;
         let these = |k: Late| if title { k.on_title() } else { k.wanted(sky, high) };
         let Some(next) = self.gpu.to_make(these) else { return false };
         if !self.ether.pouring() && self.breath > if title { BREATH.1 } else { BREATH.0 } {
@@ -429,7 +439,7 @@ impl Renderer {
             // A long frame that says nothing about the card. The title goes on being judged, or its step would come in the yard.
             if !title { self.pace.rest(); }
         }
-        !title && self.gpu.to_make(these).is_some()
+        !title && self.gpu.to_make(|k| these(k) && !k.low()).is_some()
     }
 
     fn record(&mut self, window: &TextureView, at: [u64; 5], mut n: [u32; 5]) {
@@ -469,11 +479,11 @@ impl Renderer {
             let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("light"), color_attachments: &[clear(&t.light, black)], ..Default::default() });
             p.set_bind_group(0, &g.common, &[]);
             p.set_bind_group(1, &t.to_light, &[]);
-            if n[1] > 0 { p.set_pipeline(if high { g.late(Late::LightHigh) } else { &g.pipes.light }); p.set_vertex_buffer(0, g.instances.slice(at[0]..at[1])); p.draw(0..6, 0..n[1]); draws += 1; }
+            if n[1] > 0 { p.set_pipeline(if high { &g.pipes.light } else { g.late(Late::LightLow) }); p.set_vertex_buffer(0, g.instances.slice(at[0]..at[1])); p.draw(0..6, 0..n[1]); draws += 1; }
         }
         // Under a lens there is no air to see.
-        let much = if self.lens == Lens::Off && !self.bare { air::much() } else { air::Much::Off };
-        if much != air::Much::Off { draws += air::gather(&mut e, g, t, if high { g.late(Late::AirHigh) } else { &g.pipes.air.lamp }, g.instances.slice(at[0]..at[1]), n[1]); }
+        let air = g.air().filter(|_| self.lens == Lens::Off && !self.bare && self.air.any());
+        if let Some([veil, lamp, ..]) = air { draws += air::gather(&mut e, g, t, [veil, if high { lamp } else { g.late(Late::AirLow) }], self.aired, g.instances.slice(at[0]..at[1]), n[1], self.air); }
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor {
                 label: Some("scene"), color_attachments: &[clear(&t.scene, black)],
@@ -486,8 +496,8 @@ impl Renderer {
                 p.draw(0..3 * 2, 0..1);
                 draws += 1;
             }
-            if much != air::Much::Off { draws += air::lay(&mut p, g, t, much); }
-            if n[2] > 0 { p.set_pipeline(if high { g.late(Late::FxHigh) } else { &g.pipes.fx }); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
+            if let Some([.., lay, speck]) = air { draws += air::lay(&mut p, t, [lay, speck], self.air); }
+            if n[2] > 0 { p.set_pipeline(if high { &g.pipes.fx } else { g.late(Late::FxLow) }); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
             draws += self.ether.in_world(&mut p);
             if n[3] > 0 { p.set_pipeline(g.late(Late::Hand)); p.set_vertex_buffer(0, g.instances.slice(at[2]..at[3])); p.draw(0..6, 0..n[3]); draws += 1; }
         }
@@ -650,13 +660,14 @@ mod tests {
     /// What is made late is found by its place at the end of the list.
     #[test]
     fn what_is_made_late_is_last_in_the_list() {
-        assert_eq!(Late::ALL.map(|k| k.shader().0), ["compose above", "light high", "fx high", "air high", "level", "hand", "level"]);
+        assert_eq!(Late::ALL.map(|k| k.shader().0), ["compose above", "light low", "fx low", "air low", "level", "hand", "level"]);
         assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5, 6]);
-        assert_eq!(Late::ALL.map(|k| k.wanted(true, false)), [true, false, false, false, true, true, false]);
+        assert_eq!(Late::ALL.map(|k| k.wanted(true, true)), [true, false, false, false, true, true, false]);
         assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false, false]);
         // The yard waits for the two long ones and for nothing else, a high hall for none.
         assert_eq!(Late::ALL.map(|k| k.holds_up(true, true)), [true, false, false, false, true, false, false]);
         assert_eq!(Late::ALL.map(|k| k.holds_up(false, true)), [false; 7]);
+        assert_eq!(Late::ALL.map(Late::low), Late::ALL.map(|k| k.wanted(false, false) && k != Late::Hand));
     }
 
     /// In the browser on Windows a program takes Direct3D the longer to make the more there is of it written out; how long its text is
