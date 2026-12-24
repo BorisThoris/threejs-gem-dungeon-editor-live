@@ -227,9 +227,11 @@ fn strained(p: &Plan, b: &Body, at: &[V], roof: f32, knock: f32) -> (Vec<f32>, W
     let bore = asked(&made, row, load * roof.min(1.), head, 0.).0;
     let (mut out, how) = asked(&is, row, load * roof, head, knock);
     let mut worst = Weak { share: 0., left, neck: (0., V::default(), 0.), to: V::default(), out: V::default() };
+    let frays = frayed(p, b, at, row, out.len());
     let mut goes = 0;
     for (k, s) in out.iter_mut().enumerate() {
         *s /= (bore[k] * LEANS_ON).max(1.);
+        *s = s.max(frays[k]);
         if *s > worst.share { (worst.share, worst.neck, worst.to, goes) = (*s, how[k].0, how[k].1, k); }
     }
     // A notch moves the middle of what is left, but not the weight over it.
@@ -240,6 +242,26 @@ fn strained(p: &Plan, b: &Body, at: &[V], roof: f32, knock: f32) -> (Vec<f32>, W
         if up > 0. { let o = over * (1. / up) - mid; worst.out = V(o.0, o.1, 0.) * (1. / wide); }
     }
     (out, worst)
+}
+/// A lid does not hang by a splinter, nor a head by a sliver of its neck: how much is asked of every slice that has a
+/// layer of grains in it of which less than half is left, with something over it; over 1 where that is next to nothing. By the layer, for a blade makes a slit.
+fn frayed(p: &Plan, b: &Body, at: &[V], row: f32, n: usize) -> Vec<f32> {
+    let g = p.grain.max(GRAIN);
+    let mut of = vec![(0f32, 0f32, 0f32); (n as f32 * row / g) as usize + 2];
+    for (i, s) in b.skin.iter().enumerate() {
+        let (l, k) = (&mut of[(at[i].2 / g).max(0.) as usize], if p.slots[i].core { CORE_WEIGHS } else { 1. });
+        l.0 += k;
+        if s.held { (l.1, l.2) = (l.1 + k, l.2 + k * s.stuff.weighs()); }
+    }
+    let all: f32 = of.iter().map(|l| l.2).sum();
+    let (mut out, mut up) = (vec![0f32; n], 0.);
+    for (k, l) in of.iter().enumerate().rev() {
+        let left = l.1 / l.0.max(1.);
+        // One with nothing in it at all is only how the grains lie.
+        if k > 1 && l.1 > 0. && left < 0.5 && up > all * FRAYED.1 { let r = &mut out[((k as f32 + 0.5) * g / row) as usize]; *r = r.max(FRAYED.0 / left); }
+        up += l.2;
+    }
+    out
 }
 fn row_of(p: &Plan) -> f32 { ROW * (p.grain / GRAIN).max(1.) }
 /// Of every slice, from the top down: how much of what it bears is asked of it, where it would give, and which way.
@@ -252,7 +274,7 @@ fn asked(rows: &[Slice], row: f32, load: f32, head: V, knock: f32) -> (Vec<f32>,
         let r = rows[k];
         if r.n == 0. { continue; }
         // What stands on the floor is held by all of that, unless it pulls upwards; next to nothing over it is held by whatever there is.
-        if (k > 0 || up + r.weighs < 0.) && up.abs() > all * TRIFLE {
+        if k > 0 || up + r.weighs < 0. {
             let mid = r.mid * (1. / r.n);
             let wide = V((r.wide.0 / r.n - mid.0 * mid.0).max(0.).sqrt(), (r.wide.1 / r.n - mid.1 * mid.1).max(0.).sqrt(), 0.);
             // Its own weight leans freely. The roof holds the head it lies on where it is, and bends it by half.
@@ -263,7 +285,7 @@ fn asked(rows: &[Slice], row: f32, load: f32, head: V, knock: f32) -> (Vec<f32>,
             let (n, bends) = (up + load, off.len() / reach);
             // A knock takes whatever way it is thinnest.
             let knocked = knock / (wide.0.min(wide.1).max(GRAIN * 0.5) / GRAIN);
-            out[k] = ((n + bends) / r.pressed).max((bends + knocked - n) / r.pulled).max(0.);
+            if up.abs() > all * TRIFLE { out[k] = ((n + bends) / r.pressed).max((bends + knocked - n) / r.pulled).max(0.); }
             how[k] = (((k as f32 + 0.5) * row, mid, reach), to);
         }
         over = over + r.over;
@@ -1094,6 +1116,37 @@ fn feet(f: Figure, p: &Plan) -> &'static (Vec<bool>, Holds) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Cut through but for a strip at the back: whatever it is, what is over the cut comes down, and what stands under it does not.
+    #[test]
+    fn nothing_hangs_by_a_splinter() {
+        for kind in [ThingKind::Barrel, ThingKind::Crate, ThingKind::Statue, ThingKind::Pillar] { for (low, high) in [(0.4, 0.55), (0.75, 0.85)] { for leaves in [0.12f32, 0.6] {
+            let mut w = World::lab(5);
+            w.mobs.clear();
+            let i = w.floor.add_thing(kind, 8.5, 7.5, 0).id;
+            let mut b = w.unprop(i);
+            let (f, face) = crate::props::stance(&w.floor.things[i]).unwrap();
+            let (p, mut parts) = (plan(f), vec![]);
+            crate::props::stand(&w.floor.things[i], 0., &mut parts);
+            let at: Vec<V> = (0..p.slots.len()).map(|k| spot(p, &parts, k)).collect();
+            let top = at.iter().map(|q| q.2).fold(0., f32::max);
+            // Row by row, as many as `leaves` says of those furthest to one side.
+            for r in 0..(top / GRAIN) as usize + 1 {
+                let h = (r as f32 + 0.5) * GRAIN;
+                if h < top * low || h > top * high { continue; }
+                let mut row: Vec<usize> = held(&b.body).filter(|k| (at[*k].2 / GRAIN) as usize == r).collect();
+                row.sort_by(|a, c| at[*a].0.total_cmp(&at[*c].0));
+                let n = (row.len() as f32 * (1. - leaves)) as usize;
+                for &k in &row[..n] { b.body.drop(&p.slots[k], k); }
+            }
+            let over = |b: &Body| held(b).filter(|k| at[*k].2 > top * high + GRAIN).count();
+            let had = over(&b.body);
+            w.sim.pose = parts;
+            let weak = w.comes_apart(f, &mut b.body, yaw(face), V(1., 0., 0.), 0., 0.);
+            println!("{kind:?} cut at {low}, {leaves} left: {had} over it, {} still up, {:.2}", over(&b.body), weak.share);
+            if leaves < 0.2 { assert!(had > 0 && over(&b.body) == 0, "{kind:?} hangs in the air"); } else if kind != ThingKind::Pillar { assert_eq!(over(&b.body), had, "{kind:?} stands on more than half"); }
+        } } }
+    }
 
     /// No figure is written down here: whatever is drawn from a sheet comes apart, by where its grains are and what they are of.
     #[test]

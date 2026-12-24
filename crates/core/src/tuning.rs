@@ -348,6 +348,8 @@ pub mod shards {
     pub const HELD: f32 = 0.3;
     /// Less than this share of the whole asks nothing of what is under it.
     pub const TRIFLE: f32 = 0.08;
+    /// What is left of a cut is cracked and splintered: less of it than this share of what was there bears no more than so little of the whole.
+    pub const FRAYED: (f32, f32) = (0.16, 0.01);
     /// How much further than it was made to it may lean.
     pub const LEANS_ON: f32 = 1.3;
     /// Which way a thing goes over that was cut through: how much the blow says, the slope, and the notch, against how far out it leaned.
@@ -697,6 +699,9 @@ pub mod frame {
     pub const SETTLES: usize = 400;
     /// Seconds a bay has to have been over before it is going.
     pub const FINDS: f32 = 0.3;
+    /// Steps between looks at where the weight will end up, and how far over a bay has to be there before it warns.
+    pub const LOOKS: u32 = 6;
+    pub const SURELY: f32 = 0.01;
     /// What a bay weighs, in grains of stone.
     pub const BAY_WEIGHS: f32 = 4000.;
     /// What is over by so much takes a second longer than it has to; and nothing takes longer than that.
