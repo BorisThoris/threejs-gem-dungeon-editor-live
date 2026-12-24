@@ -21,7 +21,7 @@ fn ether(w: &World) -> f32 { w.player.ether + w.loose().1 }
 
 #[test]
 fn there_is_something_to_find_on_most_floors_and_never_too_much() {
-    let (mut hollow, mut inside, mut ore, mut tales, mut gems, mut n) = (0, 0, [0; 4], [0; 5], 0, 0);
+    let (mut hollow, mut inside, mut ore, mut tales, mut gems, mut n) = (0, 0, [0; 5], [0; 5], 0, 0);
     let (mut worth, mut held, mut open) = (0., 0., 0);
     for w in worlds(SEEDS) {
         // What there is without any of it: ether in creatures, and gems in plain sight.
@@ -39,7 +39,8 @@ fn there_is_something_to_find_on_most_floors_and_never_too_much() {
     }
     println!("of {n} floors: {hollow} hollow, {inside} with something in something; ore {ore:?} worth {worth}; tales {tales:?}; gems {gems}");
     assert!(hollow * 10 > n * 7 && inside * 10 > n * 8, "{hollow} {inside} of {n}");
-    assert!(ore.iter().all(|k| *k > n / 12), "{ore:?}");
+    // Light stone is not in the ground here.
+    assert!(Ore::ALL.iter().zip(ore).all(|(o, k)| *o == Ore::Light || k > n / 12), "{ore:?}");
     assert!(tales.iter().all(|k| *k > n / 25), "{tales:?}");
     println!("ether in creatures {held}, in walls {worth}; gems in sight {open}, hidden {gems}");
     // A find, not a living.
@@ -351,7 +352,9 @@ fn rooms_tell_the_truth_however_late_somebody_comes() {
             match s.tale {
                 Tale::Charred => {
                     assert!(!w.floor.things.iter().any(|t| !t.gone && t.room == s.room && ether::flammable(t.kind)), "{at}");
-                    for c in &s.char { let p = (c.0 as f32 + 0.5, c.1 as f32 + 0.5); if w.floor.door_at[w.floor.idx(p.0, p.1)] < 0 { let n = w.fires.len(); w.lab_light_only(p.0, p.1); assert_eq!(w.fires.len(), n, "something burns; {at}"); } }
+                    // Venom that somebody has bled there since burns, and is no part of what the room tells.
+                    let spilt = |w: &World, c: &(i32, i32)| w.pools.on(c.0, c.1, |s| s.row().flow.is_some_and(|f| f.fuel > 0.)) > 0.;
+                    for c in &s.char { let p = (c.0 as f32 + 0.5, c.1 as f32 + 0.5); if w.floor.door_at[w.floor.idx(p.0, p.1)] < 0 && !spilt(&w, c) { let n = w.fires.len(); w.lab_light_only(p.0, p.1); assert_eq!(w.fires.len(), n, "something burns; {at}"); } }
                 }
                 Tale::Bled => {
                     let blood: Vec<(f32, f32)> = w.pools.cells.iter().filter(|c| c.stuff == Stuff::Blood).map(|c| w.pools.spot(c.at)).filter(|p| w.floor.room_of(p.0, p.1) == s.room as i32).collect();

@@ -20,6 +20,8 @@ pub fn wick(s: Stuff) -> Option<Wick> {
         // Kitchen fat: it burns low and brown, and hangs under the ceiling behind whoever carries it.
         Stuff::Tallow => Wick { far: 0.78, lasts: 1.15, soots: 0.1, rgb: [0.86, 0.45, 0.16] },
         Stuff::Venom => Wick { far: 0.85, lasts: 0.8, soots: 0.03, rgb: [0.42, 0.9, 0.3] },
+        // Resin: a bright yellow light, long, under a rope of black smoke.
+        Stuff::Sap => Wick { far: 0.92, lasts: 1.5, soots: 0.2, rgb: [1., 0.56, 0.2] },
         _ => return None,
     })
 }

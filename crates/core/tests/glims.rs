@@ -42,10 +42,10 @@ fn one_burns_until_it_is_broken() {
     assert!((before - t::GLIM_SHINES).abs() < 0.01);
     for _ in 0..10 * 60 * 60 { w.mobs.clear(); w.player.lives = 9; w.step(&still); }
     assert_eq!(shines(&w), Some(before));
-    let had = w.loose().1;
+    let had = w.loose().1 + w.player.ether;
     w.lab_bomb(x + o.0 * 0.4, y + o.1 * 0.4);
     for _ in 0..120 { w.player.lives = 9; w.step(&still); }
     assert!(w.floor.things[i].gone, "a bomb leaves it whole");
     assert_eq!(shines(&w), None);
-    assert!(w.loose().1 > had, "nothing came out of it");
+    assert!(w.loose().1 + w.player.ether > had, "nothing came out of it: {had}, {:?}, {}", w.loose(), w.player.ether);
 }

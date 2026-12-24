@@ -284,7 +284,7 @@ impl World {
 
     /// Whatever burns gives smoke; and if it is something that hangs in the air itself, that too.
     fn gas_comes(&mut self) {
-        if self.fires.is_empty() && self.mobs.iter().all(|m| !m.burning()) && self.props.iter().all(|p| p.body.hot == 0) && self.gathered_smokes().next().is_none() { return; }
+        if self.fires.is_empty() && self.mobs.iter().all(|m| !m.burning()) && self.props.iter().all(|p| p.body.hot == 0) && self.lamp_soots() <= 0. && self.gathered_smokes().next().is_none() { return; }
         let secs = SMOKE_EVERY as f32 * DT;
         let mut s = std::mem::take(&mut self.smoke);
         // The lantern: its smoke, and what is in it if that hangs in the air. As much as goes up is gone from it.

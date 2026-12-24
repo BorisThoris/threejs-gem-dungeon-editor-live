@@ -63,9 +63,9 @@ pub struct Seam { pub thing: usize, pub left: f32 }
 crate::pack::pack!(Seam { thing, left });
 /// What a seam is of, by a thing's `n`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Ore { Iron, Crystal, Gold,
-    /// Crystal over a vein, cut and set by those who built the place. It shines for as long as there is ether behind it.
-    Glim, Light }
+pub enum Ore { Iron, Crystal, Gold, /// Rock that wants up. Nobody finds it in the ground: see `aloft`.
+    Light, /// Crystal over a vein, cut and set by those who built the place. It shines for as long as there is ether behind it.
+    Glim }
 impl Ore {
     pub const ALL: [Ore; 5] = [Ore::Iron, Ore::Crystal, Ore::Gold, Ore::Light, Ore::Glim];
     /// What lies in the rock without anybody having laid a hand on it.
