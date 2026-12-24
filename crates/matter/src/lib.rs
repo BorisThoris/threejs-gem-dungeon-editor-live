@@ -4,6 +4,7 @@
 //! A slot belongs to one part and keeps its place in it, so a grain is at `parts[slot.part].put(slot.at)`.
 //! Nothing here depends on anything, needs a thread, or gives two answers to one question.
 
+pub mod aloft;
 pub mod anatomy;
 pub mod arms;
 pub mod bank;
@@ -90,7 +91,9 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     /// It lives on what it touches, and starves without.
     Void,
     /// What lives in the bark of very old trees and on what lies under them. It shines, and more when it is stirred.
-    Glimmer }
+    Glimmer,
+    /// Stone that falls upwards.
+    Lightstone }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]
@@ -240,6 +243,8 @@ figures! {
     Oak1 Oak2 Pine1 Birch1
     /// What people planted: see `garden`.
     Cabbage Herbs Sunflower Beans Trellis Well Wicket SunflowerLow
+    /// What falls upwards, what holds it down, and how it lies in a wall: see `aloft`.
+    Boulder Mooring OreLight Fallen
     /// From here on they are sheets, and the first is the lab's: see `sheet`.
     Draft
     Wick
@@ -324,6 +329,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Oak | Pine | Birch | Oak1 | Oak2 | Pine1 | Birch1 | Bush => {}
         ElderBroad => elder::build(m, f),
         Cabbage | Herbs | Sunflower | SunflowerLow | Beans | Trellis | Well | Wicket => garden::build(m, f),
+        Boulder | Mooring | OreLight | Fallen => aloft::build(m, f),
         _ => props::build(m, f, act, t),
     }
 }

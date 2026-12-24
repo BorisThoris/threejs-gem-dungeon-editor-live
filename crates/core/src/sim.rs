@@ -177,7 +177,7 @@ impl World {
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], lying: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             codex: Default::default(),
-            slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), haven: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), snow: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), flies: Default::default(), sim: Hidden::default(),
+            slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), haven: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), stars: Default::default(), gathered: Default::default(), snow: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), flies: Default::default(), sim: Hidden::default(),
             clouds: Default::default(),
         };
         w.sim.lore_seed = seed;
@@ -249,6 +249,8 @@ impl World {
         self.snow_lay();
         self.leaves_lay();
         self.litter_lay();
+        self.stars_lay();
+        self.gathered = Default::default();
         for s in self.floor.spawns.clone() {
             // Further down more of them were gaoler's men.
             let clad = s.kind == MobKind::Bonehand && depth > 1 && (s.x as u32 * 7 + s.y as u32 * 13).wrapping_add(self.seed) % 6 < depth;
@@ -564,7 +566,9 @@ impl World {
         self.sim.stride += gone;
         let (x, y, run) = (p.x, p.y, p.sprinting);
         let hush = if mired { 0.2 } else { 1. };
-        if self.sim.stride > if run { 1.25 } else { 0.9 } {
+        // Who weighs little steps further, and hardly to be heard.
+        let step = self.step_weighs();
+        if self.sim.stride > (if run { 1.25 } else { 0.9 }) / step.sqrt() {
             self.sim.stride = 0.;
             self.emit(if wet { Ev::Splash } else { Ev::Step }, x, y, run as u8 as f32);
             self.tread_mine();
@@ -573,7 +577,7 @@ impl World {
             let gear = &self.player.gear;
             let (loud, plates) = (gear.loud() * self.player.limbs.loud(), (gear.armour() * 100.) as u64);
             if plates > 0 { self.events.push(Event { kind: Ev::Clink, x, y, n: run as u8 as f32, cells: plates, ..Default::default() }); }
-            self.noise(x, y, r * hush * loud * soft, true);
+            self.noise(x, y, r * hush * loud * soft * step, true);
         }
 
         // The lamp.

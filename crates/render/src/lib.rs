@@ -392,7 +392,7 @@ impl Renderer {
             wind, fall, soak, warmth, gas: [self.haze.others as u8 as f32, 0., 0., 0.],
             clouds: [self.drift.0, self.drift.1, world.map_or(0., |w| w.clouds.shed), 0.],
             crowns: world.map_or([[0.; 4]; 32], |w| crowns::near(w, &self.level, eye, day.to)),
-            fair: day.tints, ill: day.tints, omens, falls: [[0.; 4]; 8],
+            fair: day.tints, ill: day.tints, omens, falls: world.map_or([[0.; 4]; 8], |w| sky::falls(w, eye, |x, y| self.level.ground_at(x, y))),
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;

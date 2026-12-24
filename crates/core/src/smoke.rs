@@ -258,6 +258,7 @@ impl World {
         if self.fires.is_empty() && self.mobs.iter().all(|m| !m.burning()) && self.props.iter().all(|p| p.body.hot == 0) { return; }
         let secs = SMOKE_EVERY as f32 * DT;
         let mut s = std::mem::take(&mut self.smoke);
+        for (x, y, k) in self.gathered_smokes() { let i = self.floor.idx(x, y); s.put(0, i, k * 0.5 * SMOKES * secs); }
         for f in self.fires.iter().filter(|f| f.heat > 0.) {
             let i = (f.y * self.floor.w + f.x) as usize;
             s.put(0, i, f.heat * SMOKES * secs);

@@ -169,6 +169,15 @@ impl Scene {
             // It shines by what is in it.
             if let (Some(n), Some(_)) = (self.near.seen.last_mut().filter(|n| n.id == id), p.holds) { let (l, k) = (&mut n.is.shine, (p.left / BARREL_HOLDS).min(1.)); l.glow *= k; l.rgb = l.rgb.map(|c| c * k); }
         }
+        // A star on its way down, as hot as it will lie there.
+        if let (Some((x, y, h, t)), Some(b)) = (w.star_at(), w.star_body()) {
+            let turn = gem_matter::yaw(t * 9.);
+            // No piece has the number 0.
+            out.body(LOST, Figure::Fallen, b, s.level.ground_at(x, y), 0., 0., |parts, _| {
+                gem_matter::pose(Figure::Fallen, Act::Idle, 0., parts);
+                for q in parts.iter_mut() { *q = Part { at: gem_matter::V(x, y, h) + turn.go(q.at), turn: turn.then(q.turn) }; }
+            });
+        }
         // Nobody has touched these, and what is on them may have shifted all the same.
         if out.looks_at_load() { for (i, t) in w.floor.things.iter().enumerate().filter(|(i, t)| bears_roof(w, *i, t) && s.cam.sees([t.x, t.y, 0.6], 1.6)) {
             let Some((f, _)) = stance(t) else { continue };
@@ -205,7 +214,7 @@ impl Scene {
         for l in &w.lost {
             let (id, g) = (LOST | l.id, s.level.ground_at(l.at.0, l.at.1));
             if let Some(p) = w.lost_patch(l, s.alpha) { self.under_piece(s, &p, g); }
-            let (close, seen) = ((l.at.0 - s.cam.eye[0]).hypot(l.at.1 - s.cam.eye[1]) < FAR, s.cam.sees([l.at.0, l.at.1, l.at.2], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 }));
+            let (close, seen) = ((l.at.0 - s.cam.eye[0]).hypot(l.at.1 - s.cam.eye[1]) < FAR, s.cam.sees([l.at.0, l.at.1, l.at.2 + g], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 }));
             if !close && !seen { continue; }
             w.lost_parts(l, s.alpha, &mut self.parts);
             // A sword in the air throws a shadow and one that lies does not; a pillar throws one either way. `cast` goes by how high it stands.
@@ -298,6 +307,15 @@ impl Scene {
             self.near_hands(s, at, r, c);
         }
         self.lit = lit;
+        // Where the sun is drawn together it is brighter than day.
+        // A light so near to what it falls on is dimmed, or lamps would burn holes in walls: so the spot itself is drawn too.
+        for b in &w.gathered.beams {
+            let (x, y, z) = (b.to.0, b.to.1, b.to.2);
+            self.glow(s, [x, y, z + 0.22], 1.1, [11. * b.much, 9.6 * b.much, 6. * b.much], 0.2);
+            if b.down { self.marks.push(ground(9, x, y, z + 0.03, 0.24, [0.09, 0.13, 1., 0.], [255, 244, 206], 2.6, (0.35 + b.much).min(1.))); }
+            self.marks.push(mark(6, [x, y, z + 0.08], [0.45, 0.45], [0.45, 0.45, 0., 0.], [255, 226, 160], 1.8, b.much.min(1.), 0));
+        }
+        if let Some((x, y, h, _)) = w.star_at() { self.glow(s, [x, y, h + s.level.ground_at(x, y)], 14., [3., 2.2, 1.4], 0.6); }
         let k = w.player.blade_heat(w.time);
         if k > 0.1 && w.player.blade_lit_until <= w.time { self.on_hands([0.2, 0.7, 0.4], [0.3 * k, 0.08 * k, 0.02 * k]); }
     }
@@ -599,6 +617,7 @@ impl Scene {
     }
 
     fn burning(&mut self, s: &Shot, fx: &mut Fx) {
+        if let Some(w) = s.world { for (x, y, k) in w.gathered_smokes() { fx.smoulders(x, y, s.level.ground_at(x, y) + 0.05, k, s.dt); } }
         let mut lights = std::mem::take(&mut self.lights);
         lights.clear();
         if let Some(w) = s.world { lights.extend_from_slice(&w.lights); } else {

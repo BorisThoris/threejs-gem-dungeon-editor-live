@@ -25,6 +25,16 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
     match (t, s) {
         (Trait::Fire, _) if s.row().flow.is_some() => { w.lab_light(9.5, 6.5); wait(w, l, 1.5); }
         (Trait::Fire, Stuff::Creeper | Stuff::Fungus) => { w.lab_light(9.5, 6.5); wait(w, l, 1.5); }
+        // Loose, it lies under the roof and out of the fire. In its vein, once somebody has been at that, it stays where the fire is.
+        (Trait::Fire, _) if s.rises() => {
+            let i = w.floor.add_thing(ThingKind::Ore, 9.5, 6.5, 0).id;
+            (w.floor.things[i].n, w.player.x, w.player.y, w.player.ready_at) = (3, 9.5, 7.6, 0.);
+            play(w, l, 0.8, Input { attack: true, pitch: -0.2, ..still });
+            wait(w, l, 1.);
+            assert!(!l.knows(s, t), "{s:?} has not been near a fire");
+            for _ in 0..20 { if l.knows(s, t) { break; } w.lab_pour(Stuff::Oil, 9.5, 6.5); w.lab_light(9.5, 6.5); wait(w, l, 2.); }
+            println!("{s:?} in a fire: heat {:?}", w.props.iter().map(|p| p.body.skin.iter().map(|s| s.heat).max()).max());
+        }
         // Whatever it is, as loose grains in a fire.
         (Trait::Fire, _) => {
             // There is no room for any in the bag, or it would go there.
@@ -80,7 +90,7 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
                 // What is in a wall is hewn out of it, and what grows on a bush is cut: whatever stands there with this in it.
                 _ if s.row().flow.is_none() && s.row().grows.is_none() => {
                     let has = |kind: ThingKind, n: i32| { let o = map::Thing { kind, n, face: -1.6, ..w.floor.things[0].clone() }; props::stance(&o).is_some_and(|f| gem_matter::plan(f.0).slots.iter().any(|p| p.stuff == s)) };
-                    let (kind, n) = [(ThingKind::Ore, 0), (ThingKind::Ore, 1), (ThingKind::Ore, 2), (ThingKind::Bush, 0), (ThingKind::Lodestone, 0)].into_iter().find(|o| has(o.0, o.1)).unwrap_or_else(|| panic!("nothing stands there with {s:?} in it"));
+                    let (kind, n) = [(ThingKind::Ore, 0), (ThingKind::Ore, 1), (ThingKind::Ore, 2), (ThingKind::Ore, 3), (ThingKind::Bush, 0), (ThingKind::Lodestone, 0)].into_iter().find(|o| has(o.0, o.1)).unwrap_or_else(|| panic!("nothing stands there with {s:?} in it"));
                     let i = w.floor.add_thing(kind, 9.5, 6.5, 0).id;
                     (w.floor.things[i].n, w.player.x, w.player.y) = (n, 9.5, 6.5 + far);
                     for k in 0..40 { if l.knows(s, t) { break; } (w.player.ready_at, w.player.charges) = (0., 9); play(w, l, 0.7, Input { attack: true, pitch: 0.1 - (k % 20) as f32 * 0.04, ..still }); }
@@ -427,7 +437,7 @@ fn everybody_and_everything_there_is_has_a_page() {
         assert!(ether::parts(k) || a.organs.is_empty() && a.bleeds.is_none() && !a.hard, "{k:?} is missing from `parts`");
         for o in a.organs { assert!(all.lost.contains(&(k, o.can)), "{k:?} {:?}", o.can); }
     }
-    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void Glimmer) {
+    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void Glimmer Lightstone) {
         assert!(all.stuffs.contains(&s), "{s:?}");
         // A row of the bank that nothing is made of yet.
         if !codex::there(s) { println!("no page yet: {s:?}"); continue; }

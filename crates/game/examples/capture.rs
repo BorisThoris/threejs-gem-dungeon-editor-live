@@ -219,6 +219,7 @@ fn caged(seed: u32, of: gem_matter::Stuff) -> World {
 ///     glade|grove|above SEED [DIVES] (a clearing, the same with trees, the whole land; after so many times below, when the light blinds for a moment) | wood SEED N (the clearing with N trees in rows, every look of every kind) | trees N (how many grains all trees in sight may come to; 0 as always) | sky HOUR CLOUD RAIN SNOW MIST WIND WARM (from here on) | night Quiet|Falling|Red|Lights|Lanterns | lies SOAKED SNOW | thaw SOAKED SNOW ONCE (so deep now, and so deep it was) | year Y (0 the middle of spring, 1 summer, 2 autumn, 3 winter) | warms X Y R (ground that is warm from below) | bolt X Y | fell X Y A (the tree nearest to there, that way)
 ///     dark (every light there is goes out, the lantern too)
 ///     goods gem|key|charges|NUMBER X Y H (a loose thing let go that high over the floor; a number is that item)
+///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there) | hour H (so late, and it goes on)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
@@ -303,6 +304,11 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 if k > 0 { world.floor.things[i].n = k; }
             }
             "pillar" => { world.lab_pillar(n(1), n(2)); }
+            "moor" => { world.moor(n(1), n(2), n(3)); }
+            "star" => world.lab_star(n(1), n(2)),
+            "unchain" => world.lab_unchain(n(1) as usize),
+            "piece" => { let f = *gem_matter::Figure::ALL.iter().find(|f| format!("{f:?}") == w[1]).unwrap_or_else(|| panic!("no figure called {}", w[1])); world.lab_piece(f, n(2), n(3), n(4)); }
+            "seam" => { let k = world.floor.add_thing(gem_core::map::ThingKind::Ore, n(1), n(2), 0).id; (world.floor.things[k].n, world.floor.things[k].face) = (n(3) as i32, n(4)); }
             "give" => { let (x, y) = (n(1), n(2)); let i = world.floor.things.iter().position(|t| !t.gone && gem_core::map::holds_roof(t.kind) && (t.x - x).hypot(t.y - y) < 0.6).expect("a pillar there"); world.lab_give(i); }
             // So many of what holds this room's roof, the nearest ahead of the player first.
             "gives" => {
@@ -352,6 +358,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "house" => *world = World::above_as(5, Delver::ALL[0], 7, Default::default(), gem_core::house::Shown { stuffs: n(1) as usize, deeds: gem_core::Deed::ALL.to_vec() }),
             "crown" => { *world = gem_core::World::lab_crown(n(1) as u32, 0); s.game.view.yaw = world.player.face; }
             "unhang" => for z in gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))) { world.lab_unhang(z); },
+            "laws" => world.lab_laws(),
             "glade" | "grove" | "above" => {
                 *world = match w[0] { "glade" => gem_core::World::lab_glade(n(1) as u32, Default::default()), "grove" => gem_core::World::lab_grove(n(1) as u32, Default::default()), _ => gem_core::World::lab_land(n(1) as u32) };
                 s.game.view.yaw = world.player.face;
@@ -365,6 +372,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             }
             "sky" => world.sky.fix(Some(gem_core::sky::Weather { hour: n(1), cloud: n(2), rain: n(3), snow: n(4), mist: n(5), wind: n(6), warm: n(7) })),
             "warms" => world.sky_warms(n(1), n(2), n(3)),
+            "hour" => world.sky.wait_till(n(1)),
             "night" => world.sky.night_fixed = Some(*gem_core::nights::Night::ALL.iter().find(|k| format!("{k:?}") == w[1]).expect("Quiet, Falling, Red, Lights or Lanterns")),
             "lies" => world.lab_snow(n(1), n(2), n(2)),
             "thaw" => world.lab_snow(n(1), n(2), n(3)),

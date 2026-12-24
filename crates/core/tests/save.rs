@@ -139,6 +139,25 @@ fn nothing_is_forgotten() {
     for (k, x) in [(ThingKind::Drop, 9.5), (ThingKind::Key, 11.5)] { w.lab_goods(k, x, 5.5, 1.2, gem_matter::V(0.5, 0., 0.)); }
     for _ in 0..6 { w.step(&Input::default()); }
     on("a gem that lies, a flask and a key that fall", w, &|w| !w.lying.is_empty() && w.lost.iter().filter(|l| l.goods().is_some()).count() == 2);
+    // What falls upwards: on its chains with something on it, loose under the roof; and a star on its way and where it fell.
+    let mut w = World::lab(4);
+    w.mobs.clear();
+    w.moor(8.5, 7.5, 0.);
+    w.lab_piece(gem_matter::Figure::Cask, 8.5, 7.5, 2.1);
+    for _ in 0..90 { w.step(&Input::default()); }
+    let up = |w: &World| w.lost.iter().any(|l| l.shard.as_ref().is_some_and(|s| s.falls < 0.));
+    on("a boulder on its chains", w.clone(), &up);
+    w.lab_unchain(0);
+    w.lab_unchain(0);
+    for _ in 0..20 { w.step(&Input::default()); }
+    on("a boulder let loose", w, &up);
+    let mut w = World::lab_land(4);
+    let (x, y) = (w.player.x + 3., w.player.y);
+    w.lab_star(x, y);
+    for _ in 0..60 { w.step(&Input::default()); }
+    on("a star on its way", w.clone(), &|w| w.star_at().is_some() && w.star_body().is_some());
+    for _ in 0..200 { w.step(&Input::default()); }
+    on("a star that has come down", w, &|w| w.lost.iter().any(|l| l.figure == gem_matter::Figure::Fallen));
     for burns in [false, true] {
         let mut w = World::lab_door(3, Biome::Timber);
         let (f, p) = (w.player.face, (w.player.x, w.player.y));

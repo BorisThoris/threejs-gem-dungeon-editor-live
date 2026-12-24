@@ -31,6 +31,7 @@ impl World {
         let _ = write!(o, " {}", self.sky.to_text());
         o += &self.snow.to_text();
         o += &self.clouds.to_text();
+        if self.stars.had > 0 { let _ = write!(o, " star={}", self.stars.had); }
         o += &self.ways.to_text();
         o += &self.odds.to_text();
         let _ = write!(o, " {}", self.player.wounds.to_text());
@@ -126,6 +127,7 @@ impl World {
         w.sky = crate::sky::Sky::from_text(get(s, "sky"), w.seed);
         w.snow = crate::snow::Snow::from_text(get(s, "snow"));
         w.clouds.blown(get(s, "clouds"));
+        w.stars.had = get(s, "star").and_then(|v| v.parse().ok()).unwrap_or(0);
         w.ways = crate::ways::Ways::from_text(get(s, "ways"));
         w.ways.above |= depth == 0;
         (w.home, w.shown) = above.unwrap_or_default();

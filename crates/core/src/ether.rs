@@ -758,10 +758,10 @@ impl World {
     // Asked by every grain that moves; the web build, made small, would call it.
     #[inline(always)]
     pub fn heap(&self, x: f32, y: f32) -> f32 { self.sim.heaps.get(self.heap_at(x, y)).map_or(0., |n| ((*n).min(255) / LAYER) as f32 * GRAIN) }
-    pub(crate) fn settle(&mut self, k: usize) { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_add(1); } }
+    pub(crate) fn settle(&mut self, k: usize) { if self.grains[k].stuff.rises() { return; } let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_add(1); } }
     /// Takes a grain off its heap, if it was on one.
     pub(crate) fn grain_out(&mut self, k: usize) { self.lift(k); self.grains.swap_remove(k); }
-    pub(crate) fn lift(&mut self, k: usize) { if self.grains[k].mind == Mind::Lie { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_sub(1); } } }
+    pub(crate) fn lift(&mut self, k: usize) { if self.grains[k].mind == Mind::Lie && !self.grains[k].stuff.rises() { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_sub(1); } } }
 
     pub(crate) fn add_ether(&mut self, n: f32) {
         self.player.ether += n;
@@ -846,6 +846,8 @@ impl World {
         self.snow_step();
         self.leaves_step();
         self.litter_step();
+        self.stars_step();
+        self.gathered_step();
         self.wet_step();
         self.flow_step();
         self.growth_step();
@@ -966,7 +968,8 @@ impl World {
                         p.broken = true;
                     }
                     g.host = 0;
-                    g.vh -= 14. * DT;
+                    let rises = g.stuff.rises();
+                    g.vh -= if rises { -14. } else { 14. } * DT;
                     let (x, y) = (g.x + g.vx * DT, g.y + g.vy * DT);
                     // What comes down on furniture slips off it.
                     let here = self.shut(g.x, g.y, g.h);
@@ -992,7 +995,8 @@ impl World {
                         // The rest of its way it runs down them.
                         if on.is_some() { g.vh = -1.; }
                     }
-                    if g.h <= floor {
+                    if rises { gone = self.grain_rises(&mut g, floor, whim(k)); }
+                    else if g.h <= floor {
                         g.h = floor;
                         if g.heat > 0.3 { self.settles_hot(&mut g); }
                         // What runs does not lie there as a grain: it joins what is on the floor, or starts a pool.
@@ -1094,7 +1098,8 @@ impl World {
         if tile(to.1, y) && !open(to.0, to.1) { to.1 = y; }
         // Up and down as it goes, each in its own time: there and back in a third of a second.
         let hop = (time * 2.9 + k as f32 * 0.32).fract() - 0.5;
-        let h = self.heap(to.0, to.1) + GRAIN * 0.5 + 0.03 * (1. - 4. * hop * hop);
+        let hops = GRAIN * 0.5 + 0.03 * (1. - 4. * hop * hop);
+        let h = if self.grains[k].stuff.rises() { self.head_room(to.0, to.1) - hops } else { self.heap(to.0, to.1) + hops };
         let g = &mut self.grains[k];
         (g.x, g.y, g.h) = (to.0, to.1, h);
     }
@@ -1477,7 +1482,7 @@ impl World {
         for (k, g) in self.grains.iter().enumerate() {
             if ![g.x, g.y, g.h, g.vx, g.vy, g.vh, g.heat, g.t, g.worth].iter().all(|v| v.is_finite()) { return Err(format!("grain {k}: {g:?}")); }
             if matches!(g.mind, Mind::Fly | Mind::Lie | Mind::Creep) && !self.floor.tile(g.x, g.y).open() { return Err(format!("grain {k} is in a wall: {g:?}")); }
-            if g.mind == Mind::Lie { if let Some(n) = heaps.get_mut(self.heap_at(g.x, g.y)) { *n += 1; } }
+            if g.mind == Mind::Lie && !g.stuff.rises() { if let Some(n) = heaps.get_mut(self.heap_at(g.x, g.y)) { *n += 1; } }
         }
         if let Some(i) = (0..heaps.len()).find(|i| heaps[*i] != self.sim.heaps[*i] as u32) { return Err(format!("heap {i}: {} lie there, {} counted", heaps[i], self.sim.heaps[i])); }
         if !self.player.ether.is_finite() || !(0. ..=ETHER_MAX).contains(&self.player.ether) { return Err(format!("a purse of {}", self.player.ether)); }

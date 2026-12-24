@@ -59,7 +59,7 @@ impl World {
     /// Standing in water, and not on the ice over it.
     pub fn wades(&self, x: f32, y: f32) -> bool { self.floor.tile(x, y) == Tile::Water && self.pools.at(x, y).is_none() }
     pub(crate) fn fierce(&self, x: f32, y: f32) -> Option<Fierce> {
-        if self.hot(x, y) { Some(Fierce { up: FLAMES, fades: 0. }) } else if self.pools.at(x, y).is_some_and(|(s, _)| sears(s)) { Some(Fierce { up: STEEPS, fades: 0. }) } else { None }
+        if self.hot(x, y) || self.gathered_sears(x, y) { Some(Fierce { up: FLAMES, fades: 0. }) } else if self.pools.at(x, y).is_some_and(|(s, _)| sears(s)) { Some(Fierce { up: STEEPS, fades: 0. }) } else { None }
     }
 
     pub(crate) fn heat_step(&mut self) {
@@ -173,7 +173,7 @@ impl World {
     }
 
     /// Something as good as fire touches the floor here: whatever lies there does what it does with fire.
-    fn touch_off(&mut self, x: f32, y: f32, by: Spark) {
+    pub(crate) fn touch_off(&mut self, x: f32, y: f32, by: Spark) {
         match self.pools.at(x, y).and_then(|(s, _)| meet(s, Stuff::Ember)) {
             Some((Meet::Light, true)) => { self.ignite_by(x, y, 0., by); }
             Some((Meet::Melt, true)) => { self.pools.warm(x, y, TOUCH_WARMS); self.came(Stuff::Ice, Stuff::Ember, x, y); }
@@ -274,7 +274,7 @@ impl World {
         let fires = self.fires.iter().filter(|f| f.heat > 0.35).map(|f| (f.x as f32 + 0.5, f.y as f32 + 0.5, 1.));
         // What hangs under the roof warms the roof.
         let lamps = self.lights.iter().filter(|l| matches!(l.kind, LightKind::Brazier | LightKind::Torch) && l.h < 2.).map(|l| (l.x, l.y, 0.4));
-        self.sky_air(x, y) + fires.chain(lamps).map(|(fx, fy, k)| ((fx - x).hypot(fy - y), k)).filter(|d| d.0 < THAWS).map(|(d, k)| HEARTH * k / (1. + 2. * d * d)).fold(0., f32::max)
+        self.sky_air(x, y) + self.gathered_warms(x, y) + fires.chain(lamps).map(|(fx, fy, k)| ((fx - x).hypot(fy - y), k)).filter(|d| d.0 < THAWS).map(|(d, k)| HEARTH * k / (1. + 2. * d * d)).fold(0., f32::max)
     }
     /// Ice within `r` of a point comes apart. What lay on the floor flies as grains and lies there again, all of it; what was a skin
     /// over standing water is water. Says whether there was any.
