@@ -36,7 +36,7 @@ fn what_is_in_a_wall_is_heard_from_beside_it() {
             let beside = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().filter(|o| f.tile(px + o.0, py + o.1).open()).map(|o| e.hear(f, px + o.0, py + o.1, 7.).gain).fold(0., f32::max);
             if d > 8. || f.tile(px, py).open() || beside < 0.2 { continue; }
             many += 1;
-            assert!(e.hear(f, px, py, 7.).gain > beside * 0.4, "seed {seed}, {x} {y}");
+            assert!(e.hear(f, px, py, 7.).gain > beside * 0.4, "seed {seed}, {x} {y}, {:?} at {d} tiles, which is {:?}: {:?}", f.tile(px, py), e.hear(f, px, py, 7.), [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].map(|o: (f32, f32)| (f.tile(px + o.0, py + o.1), e.way.heard(f, px + o.0, py + o.1), e.hear(f, px + o.0, py + o.1, 7.))));
         } }
     }
     assert!(many > 20, "{many}");
