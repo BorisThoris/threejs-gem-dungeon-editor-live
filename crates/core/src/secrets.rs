@@ -373,7 +373,10 @@ impl World {
     pub(crate) fn leave(&mut self, what: What, x: f32, y: f32, room: usize) {
         let (kind, n) = match what { What::Gem => (ThingKind::Gem, 0), What::Key => (ThingKind::Key, 0), What::Item(n) => (ThingKind::Drop, n), What::Charges(n) => (ThingKind::Charges, n), What::Slip(n) => (ThingKind::Slip, n as i32),
             What::Word => (ThingKind::Slip, -1), What::Bones => return };
-        self.floor.add_thing(kind, x, y, room).n = n;
+        let t = self.floor.add_thing(kind, x, y, room);
+        t.n = n;
+        let i = t.id;
+        self.goods_fall(i, crate::tuning::lying::FROM_BOX, gem_matter::V::default());
     }
     /// Whoever wrote it down knew where it was.
     pub(crate) fn reads_slip(&mut self, i: usize) {
