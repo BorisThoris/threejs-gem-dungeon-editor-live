@@ -127,6 +127,9 @@ fn nothing_is_forgotten() {
     for x in [5.5, 8.5] { for h in [0.3, 0.4, 0.5] { let a = aim(&w, x, 5.5, h); let _ = w.lab_harm(Harm::Pierce, 3, 0., None, &a); } }
     for _ in 0..30 { w.step(&Input::default()); }
     on("a barrel with a hole", w, &|w| w.props.iter().any(|p| p.holds.is_some() && p.hole != (0., 0.)));
+    // Where two kinds of place meet, and something comes up there.
+    let w = (0..40).map(|k| World::new(k, Delver::ALL[0])).find(|w| !w.hems.seeps.is_empty()).expect("a border that seeps");
+    on("a border that seeps", w, &|w| !w.hems.seeps.is_empty() && !w.floor.plan.tiles.is_empty());
     let mut w = World::lab(4);
     let a = aim(&w, 9., 0., 1.2);
     for _ in 0..4 { let _ = w.lab_harm(Harm::Blunt, 3, 0., None, &a); }

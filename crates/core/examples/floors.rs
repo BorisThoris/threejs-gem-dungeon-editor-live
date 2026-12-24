@@ -1,6 +1,6 @@
 //! Draws floors to look at: `cargo run --release -p gem_core --example floors -- <folder> <first seed> <how many> [depth]`. At depth 0 it is the lab's cavern.
-//! Two PNGs per floor: everything that is on it once it is opened, with a legend, lit where something burns; and (-h) how high the
-//! ceilings are, with a line at every step of the ground. What the drawing measures goes to the terminal, and `floors.txt` has a
+//! Three PNGs per floor: everything that is on it once it is opened, with a legend, lit where something burns; (-h) how high the
+//! ceilings are, with a line at every step of the ground; and (-g) what the ground is like. What the drawing measures goes to the terminal, and `floors.txt` has a
 //! line for every floor, for a program to read. The rest is asked for behind that:
 //!
 //! - `--world STEPS`: the bot plays so many steps first (60 to a second), or as many as it stays on that floor.
@@ -41,6 +41,20 @@ fn heights(f: &Floor) -> Page {
         if f.ground[i + 1] != g && f.tiles[i + 1].open() { p.rect(x * S + S - 1, y * S, 1, S, [255, 60, 60]); }
         if f.ground[i + f.w as usize] != g && f.tiles[i + f.w as usize].open() { p.rect(x * S, y * S + S - 1, S, 1, [255, 60, 60]); }
     } }
+    p
+}
+
+/// What the ground is like (`gem_core::nature`): blue where it is wet, red where it is hot, yellow for ore and green for ether, faint
+/// through the rock. Water has a light middle, a vein a bright one.
+fn ground(f: &Floor) -> Page {
+    let mut p = Page::new(f.w * S, f.h * S, [0; 3]);
+    for y in 0..f.h { for x in 0..f.w {
+        let (i, n) = ((y * f.w + x) as usize, f.nature.has(x as f32, y as f32));
+        let lit = if f.tiles[i].open() { 1. } else { 0.4 };
+        p.rect(x * S, y * S, S, S, std::array::from_fn(|k| ((40. + [[20., 90., 255.], [255., 50., 20.], [190., 170., 0.], [0., 210., 90.]].iter().zip(n).map(|(c, n)| c[k] * n * n).sum::<f32>()) * lit).min(255.) as u8));
+        if f.tiles[i] == Tile::Water { p.rect(x * S + 2, y * S + 2, 4, 4, [230, 240, 255]); }
+    } }
+    for t in f.things.iter().filter(|t| t.kind == ThingKind::Vein) { let (x, y) = ((t.x * S as f32) as i32, (t.y * S as f32) as i32); p.rect(x - 5, y - 5, 10, 10, [0; 3]); p.rect(x - 3, y - 3, 6, 6, [60, 255, 230]); }
     p
 }
 
@@ -122,9 +136,10 @@ fn main() {
             let f = &p.floor;
             p.page(BIG, &[]).save(&format!("{dir}/{seed}-{depth}.png"));
             heights(f).save(&format!("{dir}/{seed}-{depth}-h.png"));
+            ground(f).save(&format!("{dir}/{seed}-{depth}-g.png"));
             if p.rate.is_some() { let m = measure(f); say = format!("{seed}-{depth} {}x{} score {:.1} {m:?}\n", f.w, f.h, rate(f, &m)); }
             say += &format!("   a {:?}, its wings {:?}", f.plan.house, f.plan.wings.iter().skip(1).map(|w| w.purpose).collect::<Vec<_>>());
-            for r in &f.rooms { let s = f.site(r.id); say += &format!("\n   {:>2} {:<26} {:?} {:?} {:?} wing {} {:?} {}x{}, to {:?}", r.id, r.name, r.kind, s.shape, s.purpose, s.wing, r.biome, r.w, r.h, r.links); }
+            for r in &f.rooms { let s = f.site(r.id); say += &format!("\n   {:>2} {:<26} {:?} {:?} {:?} wing {} {:?} {} at {},{} {}x{}, to {:?}", r.id, r.name, r.kind, s.shape, s.purpose, s.wing, r.biome, f.room_bent(r.id).map_or("-", |b| b.name()), r.x + r.w / 2, r.y + r.h / 2, r.w, r.h, r.links); }
         }
         Some((k, p.line(&found), p.strangers(), say, (sheet && k < most || !wants.is_empty()).then_some(p)))
     };

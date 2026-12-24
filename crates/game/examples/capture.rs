@@ -207,6 +207,7 @@ fn caged(seed: u32, of: gem_matter::Stuff) -> World {
 ///     crown SEED (the Crown Chamber from here on) | unhang Heart,ArmL,.. (what the Crown wears over that is shot off)
 ///     open (the nearest gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
+///     hem SEED DEPTH Moss Bone (on a real floor from here on, before the broadest border of those two that it has)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Load|Off | shot NAME
 ///     cost N [1] (what a picture from here costs the card and the processor, over N readings; with 1, all of them one by one)
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
@@ -347,6 +348,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 secs = 0.5;
             }
             "secret" => { let (w, at) = gem_core::World::lab_secret(n(1) as u32, w[2]); s.game.view.yaw = w.player.face; println!("{:?} seed {} depth {} in room {}", at, w.seed, w.depth, w.floor.room_of(w.player.x, w.player.y)); *world = w; }
+            "hem" => { let b = |i: usize| *gem_core::map::Biome::ALL.iter().find(|b| format!("{b:?}") == w[i]).expect("a biome"); *world = gem_core::World::lab_hem(n(1) as u32, n(2) as u32, b(3), b(4)); s.game.view.yaw = world.player.face; println!("seed {} depth {} at {:.1} {:.1}", world.seed, world.depth, world.player.x, world.player.y); }
             "relic" => world.player.relics.push(*gem_core::Relic::ALL.iter().find(|r| format!("{r:?}") == w[1]).expect("a relic")),
             "odd" => match gem_core::odd::Odd::named(w[2]).ok_or("no such place".to_string()).and_then(|o| gem_core::World::lab_odd(n(1) as u32, o)) {
                 Ok((w, at)) => { s.game.view.yaw = w.player.face; println!("{:?} seed {} depth {}", at, w.seed, w.depth); *world = w; }

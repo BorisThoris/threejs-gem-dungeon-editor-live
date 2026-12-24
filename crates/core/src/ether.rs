@@ -851,6 +851,7 @@ impl World {
         self.wet_step();
         self.flow_step();
         self.growth_step();
+        self.hems_step();
         self.green_step();
         self.flies_step();
         self.why_mark("pools");

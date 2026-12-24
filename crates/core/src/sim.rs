@@ -177,6 +177,7 @@ impl World {
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], lying: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             codex: Default::default(),
+            hems: Default::default(),
             slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), haven: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), stars: Default::default(), gathered: Default::default(), snow: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), flies: Default::default(), sim: Hidden::default(),
             clouds: Default::default(),
         };
@@ -251,11 +252,12 @@ impl World {
         self.litter_lay();
         self.stars_lay();
         self.gathered = Default::default();
-        for s in self.floor.spawns.clone() {
+        let wisps = self.floor.nature_wisps();
+        for (i, s) in self.floor.spawns.clone().into_iter().enumerate() {
             // Further down more of them were gaoler's men.
             let clad = s.kind == MobKind::Bonehand && depth > 1 && (s.x as u32 * 7 + s.y as u32 * 13).wrapping_add(self.seed) % 6 < depth;
             // Some pools have a light over them, and those are cold.
-            let kind = if s.kind == MobKind::Toad && (s.x as u32 * 5 + s.y as u32 * 11).wrapping_add(self.seed) % 3 == 0 { MobKind::Wisp } else { s.kind };
+            let kind = if wisps.contains(&i) { MobKind::Wisp } else { s.kind };
             self.spawn(kind, s.x, s.y).clad = clad;
             let shield = self.dealt_shield(clad, s.x, s.y);
             if let Some(m) = self.mobs.last_mut() { m.shield = shield; }
@@ -264,6 +266,7 @@ impl World {
         self.stores_fill();
         self.lay_out();
         self.growth_lay();
+        self.hems_lay();
         self.green_lay();
         self.flies_lay();
         self.appetite_people();

@@ -54,7 +54,7 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
 
     let mut q = vec![0i32; n];
     for r in 0..f.rooms.len() {
-        let (kind, biome) = (f.rooms[r].kind, f.rooms[r].biome);
+        let kind = f.rooms[r].kind;
         let m = &f.rooms[r];
         let all: Vec<usize> = (m.y..m.y + m.h).flat_map(|y| (m.x..m.x + m.w).map(move |x| (y * wide + x) as usize)).filter(|&i| f.room_at[i] == r as i16).collect();
         let (hall, lying) = (all.len() > HALL, m.w >= m.h);
@@ -93,7 +93,7 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
         for &i in &all {
             let (x, y) = (i as i32 % f.w, i as i32 / f.w);
             let vault = (LOW + (rim[i] - 1) as f32 * 0.5).min(top);
-            let mut c = match biome {
+            let mut c = match f.built_at(i) {
                 _ if hall || matches!(kind, Shrine | Exit | Arena) => if rim[i] < 3 { LOW } else { vault.max(top - 0.5) },
                 // Never touched by a mason.
                 Biome::Moss => { let mut h = Rng::new(salt ^ (y / 2 * 512 + x / 2) as u32); vault.min(top) - h.int(0, 2) as f32 * 0.25 }

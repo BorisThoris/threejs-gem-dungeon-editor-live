@@ -337,6 +337,7 @@ pub fn scenes() -> Vec<Scene> {
     let mut w = base();
     all_known(&mut w);
     v.push(s("map", Some(w), true, vec![down(), down(), ok()]));
+    v.push(s("map_before", Some(base()), true, vec![down(), down(), ok()]));
 
     let mut w = base();
     (w.phase, w.phase_t, w.depth, w.toll) = (Phase::Descend, 2., 3, 7);

@@ -156,6 +156,8 @@ impl World {
         yes(f.made.iter().all(|m| m.room < rooms && m.smith.is_none_or(|t| t < things) && m.lies.iter().all(|l| on(l.x, l.y) && l.from.is_none_or(|t| t < things))))?;
         yes(f.nature.cells.is_empty() || f.nature.w > 0 && f.nature.h > 0 && f.nature.cells.len() as i64 == f.nature.w as i64 * f.nature.h as i64)?;
 
+        yes([0, n].contains(&f.plan.tiles.len()) && self.hems.sane(n, on))?;
+
         yes((0..=FLOORS + 1).contains(&self.depth) && self.ways.sane() && self.depth == f.depth && s.rng.is_some() && self.cycle <= 9999)?;
         yes(on(p.x, p.y) && on(p.px, p.py) && f.tile(p.x, p.y).open() && room(p.room) && p.vx.abs().max(p.vy.abs()) < HIGH)?;
         yes((1..100).contains(&p.lives) && (1..100).contains(&p.max_lives) && p.slots <= 16 && p.items.len() <= p.slots && p.weapons.contains(&p.weapon) && (0..=CHARGES_MAX).contains(&p.charges))?;

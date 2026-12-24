@@ -5,12 +5,14 @@ struct In {
     @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 512ths; the odd ones are of corners that may slip
     @location(4) east: vec4f, @location(5) south: vec4f, // how steeply the ground falls that way at each corner, in one and a halves
     @location(6) north: vec4f, @location(7) under: vec4f, // how far each corner is moved east and south, in halves: of a wall, first its top
-    @location(2) meta_: vec4u, // kind in & 15, and 32 if its layer chars (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, 253 what fs_cave draws, else over 127 what fs_land draws, 127 earth that has come through a wall, 126 what was inside a wall until somebody broke that (masonry.rs), or of a ceiling: 120 broken open, 100 to 103 a crack that opens, 110 one that has closed, or 1 to 96 how much is asked of it
+    @location(2) meta_: vec4u, // kind in & 15, 32 if its layer chars and 64 if the one it turns into does (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer and in the high half the one it turns into, neighbours, 253 what fs_cave draws, else over 127 what fs_land draws, 127 earth that has come through a wall, 126 what was inside a wall until somebody broke that (masonry.rs), or of a ceiling: 120 broken open, 100 to 103 a crack that opens, 110 one that has closed, or 1 to 96 how much is asked of it
+    @location(8) ends: vec4f, // how far it has, at each corner
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
     @location(2) @interpolate(flat, either) meta_: vec4u, @location(3) @interpolate(flat, either) size: vec2f, @location(4) @interpolate(flat, either) base: f32, @location(5) lean: vec2f,
     @location(6) real: vec3f, // `at` is where it would be if all were straight, and what its grains go by; this is where it is
+    @location(7) @interpolate(flat, either) ends: vec4f,
 }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 
@@ -44,10 +46,12 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
     if (straight || v.meta_.w == 253u) { at = real; }
     var o: Mid;
     o.lean = vec2f(v.east[k], v.south[k]) * 1.5;
-    o.clip = place(real); o.at = at; o.real = real; o.uv = c; o.meta_ = v.meta_; o.size = v.size; o.base = v.pos.w;
+    o.clip = place(real); o.at = at; o.real = real; o.uv = c; o.meta_ = v.meta_; o.size = v.size; o.base = v.pos.w; o.ends = v.ends;
     if (away) { o.clip = vec4f(0.0, 0.0, 0.0, 1.0); }
     return o;
 }
+/// How ragged a border is: `place::ragged` says the same.
+fn ragged(p: vec2f) -> f32 { return 0.1 + 0.4 * noise(p * 0.06) + 0.35 * noise(p * 0.227) + 0.05 * hash(p); }
 /// Dark gathers where surfaces meet.
 fn nook(d: f32, depth: f32) -> f32 { return mix(depth, 1.0, smoothstep(0.0, 0.6, d)); }
 fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) + noise(p * 1.9 - vec2f(t * 0.5, t * 0.6)) * 0.5; }
@@ -121,27 +125,35 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
 
 @fragment fn fs(m: Mid) -> Surface {
     let kind = m.meta_.x & 15u; let by = m.meta_.z; let time = g.eye.w;
-    let layer = i32(m.meta_.y);
     let wall = kind >= 2u && kind <= 5u;
     let w = way_of(kind); let out_ = w.out_; let side = w.side; let top = w.top;
     var at = m.at;
     let water = kind == 6u;
     if (water) { at = at + vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
-    let flat_uv = on_flat(at);
-    // Laid walls go by the height of the world, as their blocks do; pictures stand on the ground before them.
-    let wall_uv = on_wall(at, out_, select(m.base, LOWEST, laid(layer)));
+    let flat_uv = on_flat(at); let wall_uv = on_wall(at, out_, 0.0);
     let size = select(vec2f(textureDimensions(flat_color)), vec2f(textureDimensions(wall_color)), wall);
-    let uv = select(flat_uv, wall_uv, wall);
     // Derivatives of both, whatever the kind: they must not depend on a branch.
     let s = squeeze(select(dpdx(flat_uv), dpdx(wall_uv), wall) * size, select(dpdy(flat_uv), dpdy(wall_uv), wall) * size);
     let gx = vec2f(s.fine / size.x, 0.0); let gy = vec2f(0.0, s.fine / size.y);
+    // Which of the two that meet here, square by square, and a dark line where they do. `Floor::laid_at` goes by the same.
+    var layer = i32(m.meta_.y & 15u); var seam = 1.0; var here = m;
+    if (any(m.ends > vec4f(0.0))) {
+        let p = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * GRAINS);
+        let c = select(m.uv, vec2f(fract((p.x + 0.5) / GRAINS * (side.x + side.y)), 0.0), wall);
+        let on = select((p + 0.5) / GRAINS - floor(m.at.xy), c, wall || water);
+        let more = mix(mix(m.ends.x, m.ends.y, on.x), mix(m.ends.z, m.ends.w, on.x), on.y) - ragged(p);
+        if (more > 0.0) { layer = i32(m.meta_.y >> 4u); here.meta_.x = kind | ((m.meta_.x >> 1u) & 32u); }
+        if (abs(more) < 0.02) { seam = 0.62; }
+    }
+    // Laid walls go by the height of the world, as their blocks do; pictures stand on the ground before them.
+    let uv = select(flat_uv, wall_uv + vec2f(0.0, select(m.base, LOWEST, laid(layer)) / 8.0), wall);
     var color = vec3f(0.0); var aux = vec4f(0.0);
     for (var k = 0; k < s.looks; k++) {
         let q = uv + s.along / size * ((f32(k) + 0.5) / f32(s.looks) - 0.5);
         if (wall) { color += textureSampleGrad(wall_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(wall_aux, chunky, q, layer, gx, gy); }
         else { color += textureSampleGrad(flat_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(flat_aux, chunky, q, layer, gx, gy); }
     }
-    color /= f32(s.looks); aux /= f32(s.looks);
+    color *= seam / f32(s.looks); aux /= f32(s.looks);
     var t = vec3f(aux.rg * 2.0 - 1.0, 0.0);
     t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
     // Light falls on it as it stands: what leans back is brighter, what hangs over is darker.
@@ -215,7 +227,7 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
         let k = f32(m.meta_.w) / 96.0;
         color = to_linear(asked(k)) * select(0.35, 1.0, min(min(e.x, e.y), min(e.z, e.w)) > 0.04); marked = true; glow = 1.0;
     }
-    return covered(m, wall, w, ao, Seen(color, n, gloss, glow, marked));
+    return covered(here, wall, w, ao, Seen(color, n, gloss, glow, marked));
 }
 
 /// What a surface is before anything lies on it.

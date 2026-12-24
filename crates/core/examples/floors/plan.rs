@@ -484,7 +484,11 @@ impl Plan {
             Tile::Void => PAPER,
             Tile::Wall => if f.tiles.get(i + f.w as usize).is_some_and(|t| t.open()) { [105, 98, 118] } else { [52, 48, 62] },
             Tile::Water => STILL,
-            Tile::Floor => if f.room_at[i] < 0 { [96, 90, 84] } else { match f.rooms[f.room_at[i] as usize].biome { Biome::Timber => [128, 96, 66], Biome::Stone => [112, 112, 118], Biome::Moss => [84, 112, 78], Biome::Cistern => [78, 108, 118], Biome::Ember => [128, 78, 66], Biome::Bone => [136, 128, 108] } },
+            Tile::Floor => {
+                // So much of each as it is built like, there.
+                let mix = f.mix_at(i);
+                Biome::ALL.iter().fold([0; 3], |c: Rgb, b| { let of = match b { Biome::Timber => [128, 96, 66], Biome::Stone => [112, 112, 118], Biome::Moss => [84, 112, 78], Biome::Cistern => [78, 108, 118], Biome::Ember => [128, 78, 66], Biome::Bone => [136, 128, 108] }; std::array::from_fn(|k| c[k] + (of[k] as f32 * mix.share(*b)) as u8) })
+            }
         };
         if f.tiles[i].open() && !self.lit[i] { c = c.map(|v| (v as f32 * 0.5) as u8); }
         if f.tiles[i].open() && self.lit[i] { c[0] = c[0].saturating_add(30); c[1] = c[1].saturating_add(18); }

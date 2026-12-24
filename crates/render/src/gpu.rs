@@ -264,7 +264,7 @@ fn laying(d: &Device, layout: &PipelineLayout, m: &ShaderModule, entry: &str) ->
     d.create_render_pipeline(&RenderPipelineDescriptor {
         label: Some(entry), layout: Some(layout),
         vertex: VertexState { module: m, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[Some(VertexBufferLayout { array_stride: size_of::<Slab>() as u64, step_mode: VertexStepMode::Instance,
-            attributes: &vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint8x4, 3 => Sint16x4, 4 => Snorm8x4, 5 => Snorm8x4, 6 => Snorm8x4, 7 => Snorm8x4] })] },
+            attributes: &vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint8x4, 3 => Sint16x4, 4 => Snorm8x4, 5 => Snorm8x4, 6 => Snorm8x4, 7 => Snorm8x4, 8 => Unorm8x4] })] },
         fragment: Some(FragmentState { module: m, entry_point: Some(entry), compilation_options: Default::default(), targets: &[plain(TextureFormat::Rgba8UnormSrgb), plain(TextureFormat::Rgba8Unorm)] }),
         primitive: PrimitiveState::default(),
         depth_stencil: Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(true), depth_compare: Some(CompareFunction::LessEqual), stencil: StencilState::default(), bias: DepthBiasState::default() }),

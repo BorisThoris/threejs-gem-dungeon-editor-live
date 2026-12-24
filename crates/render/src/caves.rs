@@ -46,13 +46,13 @@ impl<'a> Caves<'a> {
         let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
         // Water laps at whatever is not water; ground is only dark where rock stands on it.
         let edge = if wet { mask(&|a, b| solid(f, a, b) || f.tiles[(b * f.w + a) as usize] != Tile::Water) } else { mask(&|a, b| solid(f, a, b)) };
-        slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, edge, CAVE], lift: lifts(g, own), lean: if wet { Default::default() } else { leans(f, x, y) }, nudge: round.map(|c| c.foot) });
+        slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, edge, CAVE], lift: lifts(g, own), lean: if wet { Default::default() } else { leans(f, x, y) }, nudge: round.map(|c| c.foot), ..Default::default() });
         slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b)), CAVE], lift: lifts(c, roof), nudge: round.map(|c| c.head), ..Default::default() });
         for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
             let (a, b) = (x + dx, y + dy);
             let ends = EDGES[k].0;
             let (low, high) = (ends.map(|c| own[c]), ends.map(|c| roof[c]));
-            let mut face = |low: [f32; 2], high: [f32; 2], by: u8| bent(self.form, slabs, (x, y), k, low, high, f.ground[i], [WALL + k as u8, biome, by, CAVE]);
+            let mut face = |low: [f32; 2], high: [f32; 2], by: u8| bent(self.form, slabs, (x, y), k, low, high, f.ground[i], [WALL + k as u8, biome, by, CAVE], [0; 2]);
             if solid(f, a, b) {
                 let (sx, sy) = (dy.abs(), dx.abs());
                 // 16 and 32: the rock ends there, and has an edge.

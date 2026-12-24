@@ -24,6 +24,12 @@ impl Dresser<'_> {
         let lair = self.p.f.spawns.iter().find(|m| m.kind == MobKind::Warden).map(|m| m.room);
         let mut rooms: Vec<usize> = (0..self.p.f.rooms.len()).filter(|&r| self.kind(r) == Normal && self.p.nodes[r].dist >= own::FROM && Some(r) != lair && self.floor(r).len() >= own::ROOMY && self.beds(r).len() > 1).collect();
         self.rng.shuffle(&mut rooms);
+        // Where the ground is most like something, somebody will have made something of it; what goes in fewest places has first pick.
+        let like = |r: usize| Made::ALL.iter().map(|m| self.p.f.nature_suits(r, crate::nature::made_wants(*m)) * (1. + 2. * m.rare())).fold(0., f32::max);
+        let mut likes: Vec<(f32, usize)> = rooms.iter().map(|&r| (like(r), r)).collect();
+        for l in &mut likes { l.0 += self.rng.unit() * crate::tuning::nature::PLAIN; }
+        likes.sort_by(|a, b| b.0.total_cmp(&a.0));
+        rooms = likes.into_iter().map(|l| l.1).collect();
         // Water that is there already is as much in the way of dry feet as anything put down now.
         let trap = self.trap.clone();
         for i in 0..self.trap.len() { self.trap[i] |= self.p.f.tiles[i] == Tile::Water; }
@@ -32,6 +38,7 @@ impl Dresser<'_> {
             let biome = self.p.f.rooms[r].biome;
             let mut order: Vec<(f32, Made)> = vec![];
             for m in crate::plans::may() { if self.p.f.made.iter().all(|o| o.what != m) { let die = if crate::plans::of(m).is_some() { self.own_die(r, m) } else { self.rng.unit() }; order.push((die + if m.suits(biome) { 0.45 } else { 0. } + m.rare(), m)); } }
+            for o in &mut order { o.0 += self.p.f.nature_suits(r, crate::nature::made_wants(o.1)) * crate::tuning::nature::FILLS; }
             order.sort_by(|a, b| b.0.total_cmp(&a.0));
             for (_, what) in order {
                 let dice = self.rng.clone();

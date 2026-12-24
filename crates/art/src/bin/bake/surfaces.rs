@@ -168,7 +168,9 @@ fn skull(a: f32, b: f32, r: f32, seed: f32) -> Option<(f32, f32)> {
 // ------------------------------------------------------------------------- the surfaces
 type Paint = Box<dyn Fn(f32, f32) -> Bit + Sync>;
 const SLATE: Mat = mat(STONE).up(1.5);
-const GLOW: Mat = mat(FIRE).up(-0.6).glow(0.6);
+const GLOW: Mat = mat(FIRE).up(-1.6).glow(0.3);
+/// A crack that was hot once. What is painted here burns nobody, so it must not look like slag, which does.
+const DULL: Mat = mat(RUST).up(-1.4).glow(0.08);
 
 fn floor(s: Sprite) -> Paint {
     use Sprite::*;
@@ -290,7 +292,7 @@ fn floor(s: Sprite) -> Paint {
             if hash2((x / 64.) as i32, (y / 64.) as i32, 9) > 0.55 && c.abs() < 13. && d.abs() < 12. { let (e, _) = rung(d, 8., 0.); return if e.abs() < 1.6 && c.abs() < 11. { bit(863, -4., 0.4 - c.abs() * 0.06, GLOW) } else { bit(864, 1.4 + smooth(1.6, 3., e.abs()), 0.1, mat(DARK_IRON).up(1.6)) }; }
             let soot = noise(x, y, h, 9, 9, 59) - 0.5 + 0.30 * (noise(x, y, h, 48, 48, 66) - 0.5);
             let seam = c.abs() > 25.2 || d.abs() > 30.5;
-            bit(865 + (x / 64.) as u16 + (y / 64.) as u16 * 4, if seam { -1. } else { 0.4 }, soot * 1.6 + speck(x, y, 60) - if seam { 0.8 } else { 0. }, if soot > 0.24 { mat(RUST).up(0.8) } else { mat(DARK_IRON).up(1.4) })
+            bit(865 + (x / 64.) as u16 + (y / 64.) as u16 * 4, if seam { -1. } else { 0.4 }, soot * 1.6 + speck(x, y, 60) - if seam { 0.8 } else { 0. }, if soot > 0.24 { mat(RUST).up(-0.9) } else { mat(DARK_IRON).up(1.4) })
         }),
         _ => Box::new(move |x, y| {
             // The inside of something very large: a spine, and ribs off either side of it.
@@ -311,20 +313,20 @@ fn bricks(id: u16, edge: f32, x: f32, y: f32, h: usize) -> Bit {
     let r = noise(x, y, h, 40, h as i32 / 6, 36) - 0.5;
     bit(id, smooth(0.2, 2., edge) * 2. + r * 1.1, (hash(id as u32 * 23) - 0.5) * 1.3 + r * 0.9 + speck(x, y, 9), mat(DARK_IRON).up(1.75))
 }
-/// Heat coming up through a few long cracks, and dying away from them.
+/// A few long cracks where heat came up, dull by now, and the rust about them.
 fn hot(b: Bit, x: f32, y: f32, h: usize, nx: i32, ny: i32, seed: u32) -> Bit {
     let c = cobbles(x, y, h, nx, ny, 0.9, seed);
     let wob = (c.edge + (noise(x, y, h, 34, h as i32 / 8, seed + 1) - 0.5) * 6.).abs();
     let alive = smooth(0.42, 0.62, noise(x, y, h, 6, h as i32 / 42, seed + 2));
-    if wob < 1.3 * alive { return bit(950, -2., 0.9 * alive + if wob < 0.6 { 1.1 } else { 0. }, GLOW); }
+    if wob < 1.3 * alive { return bit(950, -2., 0.6 * alive + if wob < 0.6 { 0.6 } else { 0. }, DULL); }
     let near = alive * smooth(6., 1.3, wob);
-    Bit { high: b.high - if wob < 2. && alive > 0. { 1.5 } else { 0. }, mat: if near > 0.42 { mat(RUST).up(1.0 + near * 0.5) } else { b.mat }, ..b }
+    Bit { high: b.high - if wob < 2. && alive > 0. { 1.5 } else { 0. }, mat: if near > 0.42 { mat(RUST).up(near * 0.3 - 0.9) } else { b.mat }, ..b }
 }
 /// An iron girder: flanges down both edges, rivets along them.
 fn girder(d: f32, along: f32, half: f32, out: f32, h: usize, seed: u32) -> Bit {
     let lip = d.abs() > half - 3.5;
     let rust = noise(along, d + 50., h, 18, 24, seed) - 0.5 + 0.3 * (noise(along, d + 50., h, 64, 64, seed + 9) - 0.5);
-    let mut q = bit(866 + lip as u16, out + if lip { 2. + face(d.abs() - half + 1.8, 1.8, 1.) } else { 0. }, rust * 1.6 - if lip { 0. } else { 0.7 }, if rust > 0.22 { mat(RUST).up(1.) } else { mat(DARK_IRON).up(1.9) });
+    let mut q = bit(866 + lip as u16, out + if lip { 2. + face(d.abs() - half + 1.8, 1.8, 1.) } else { 0. }, rust * 1.6 - if lip { 0. } else { 0.7 }, if rust > 0.22 { mat(RUST).up(-0.6) } else { mat(DARK_IRON).up(1.9) });
     if !lip && let Some((u, t)) = rivet(rung(along, 12., 6.).0, d.abs() - (half - 6.).max(0.), 1.5) { q.high += u; q.tone += t + 0.5; }
     q
 }
@@ -390,7 +392,7 @@ fn wall(s: Sprite) -> Paint {
         }),
         WallMoss => Box::new(move |x, y| {
             let z = 128. - y;
-            for (k, at) in [50., 150., 215.].into_iter().enumerate() { let d = wander(x, y, h, at, 18., 100 + k as u32 * 5); let r = 1.4 + 2.2 * noise(at, y, h, 1, 7, 103 + k as u32); if d.abs() < r { return bit(910 + k as u16, 7. + round(d, r) * 1.2, (noise(x, y, h, 60, 50, 85) - 0.5) * 1.8 + 0.3 + grime(x, z) * 0.5, mat(LEATHER).up(1.1)); } }
+            for (k, at) in [50., 150., 215.].into_iter().enumerate() { let d = wander(x, y, h, at, 18., 100 + k as u32 * 5); let r = 1.4 + 2.2 * noise(at, y, h, 1, 7, 103 + k as u32); if d.abs() < r { return bit(910 + k as u16, 7. + round(d, r) * 1.2, (noise(x, y, h, 60, 50, 85) - 0.5) * 1.8 + 0.3 + grime(x, z) * 0.5, mat(WOOD).up(0.5)); } }
             // Moss lies along the tops of things and hangs in rags off the band.
             let hang = 34. * noise(x, 0., h, 52, 1, 107).powi(2) * smooth(0.35, 0.75, noise(x, 0., h, 9, 1, 108));
             let foot = 5. + 14. * noise(x, 0., h, 30, 1, 109) * noise(x, 0., h, 7, 1, 110);
@@ -455,7 +457,7 @@ fn wall(s: Sprite) -> Paint {
                 if bay == 3 {
                     let (cx, cz) = (rung(u, 48., 24.).0, rung(z, 34., 14.).0);
                     let edge = (u.abs() - 24.).abs().min(cz.abs());
-                    let mut q = bit(874 + ((z - 14.) / 34.) as u16, 2. - if edge < 0.8 { 2. } else { 0. }, (noise(x, y, h, 18, 9, 134) - 0.5) * 1.7 - if edge < 0.8 { 1. } else { 0. }, if noise(x, y, h, 14, 7, 135) > 0.66 { mat(RUST).up(1.) } else { mat(DARK_IRON).up(1.5) });
+                    let mut q = bit(874 + ((z - 14.) / 34.) as u16, 2. - if edge < 0.8 { 2. } else { 0. }, (noise(x, y, h, 18, 9, 134) - 0.5) * 1.7 - if edge < 0.8 { 1. } else { 0. }, if noise(x, y, h, 14, 7, 135) > 0.66 { mat(RUST).up(-0.9) } else { mat(DARK_IRON).up(1.5) });
                     if let Some((v, t)) = rivet(cx.abs() - 3.5, cz.abs() - 4., 1.5).or(rivet(rung(u, 12., 6.).0, cz.abs() - 4., 1.5)) { q.high += v; q.tone += t; }
                     break 'made q;
                 }

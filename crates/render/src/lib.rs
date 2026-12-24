@@ -310,14 +310,14 @@ impl Renderer {
         let time = world.map_or(self.time, |w| w.time + alpha * gem_core::tuning::DT);
         let eye = self.cam.eye;
         let at = floor.idx(eye[0], eye[1]);
-        const BIOMES: [Biome; 6] = [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone];
-        let biome = BIOMES[self.level.biomes[at] as usize % 6];
-        self.grade.toward(&if floor.is_land() { look::above(biome) } else { look::grade(biome) }, if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
+        let mix = floor.mix_at(at);
+        self.grade.toward(&if floor.is_land() { look::above(mix.main()) } else { look::mixed(&mix) }, if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
         let outside = floor.under_sky(eye[0], eye[1]) as u8 as f32;
         self.outside += (outside - self.outside) * if new { 1. } else { 1. - (-dt * 6.).exp() };
         if self.grass.frame(world, &self.level, eye, dt) { self.gpu.send_blades(&self.grass.blades); }
         if let Some(w) = world.filter(|w| w.floor.under_sky(eye[0], eye[1])) { let l = &self.level; self.fx.open_air(w, eye, dt, |x, y| l.ground_at(x, y)); }
-        else { self.fx.air(biome, eye[0] - 8., eye[1] - 8., 16., 16., dt); }
+        else { self.fx.air(&mix, eye[0] - 8., eye[1] - 8., 16., 16., dt); }
+        self.fx.ground(floor, [eye[0], eye[1]], dt);
         if let Some(w) = world { self.fx.breath(w, eye, self.cam.fwd, dt); }
         self.fx.step(dt, floor, time);
         self.pools.frame(&self.gpu, world, self.lens, dt);

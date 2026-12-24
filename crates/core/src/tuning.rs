@@ -1192,13 +1192,48 @@ pub mod snaps {
     pub const LIVE: f32 = 2.5;
 }
 
-/// What the ground is like: see `crate::nature`.
+/// What the ground is like: see `crate::nature`. Lengths are in cells of the mission's grid, a room to each.
 pub mod nature {
-    /// Tiles to a square of the map, and squares between two rolls.
+    /// Tiles to a square of the map.
     pub const ACROSS: i32 = 4;
-    pub const KNOTS: i32 = 4;
     /// From how much of something on a place is said to be that.
     pub const MARKED: f32 = 0.6;
+    /// By depth: how wide the water stands where it gathers, and how wide it is on its way down.
+    pub const POND: [f32; 3] = [0.85, 1.05, 0.75];
+    pub const RUN: [f32; 3] = [0.45, 0.6, 0.4];
+    /// How far the heat of the one source reaches. It comes from below.
+    pub const HEARTH: [f32; 3] = [0.9, 1., 1.45];
+    /// Seams of ore that cross a floor, and how wide the rock is good on either side.
+    pub const LODES: [usize; 3] = [2, 2, 3];
+    pub const LODE: f32 = 0.34;
+    /// Places where ether comes up, and how far about them it is in everything: further where there is only one.
+    pub const WELLS: [usize; 3] = [1, 2, 2];
+    pub const WELL: [f32; 3] = [0.84, 0.75, 0.75];
+    /// How much of the one is left where the other is all there is.
+    pub const SHUTS: f32 = 0.85;
+    /// As much of both as this, and they are at each other.
+    pub const MEETS: f32 = 0.3;
+    /// What the ground weighs beside a roll of 0 to 1: for a room made of something, and for whoever built the rest.
+    pub const FILLS: f32 = 1.3;
+    pub const BUILT: f32 = 2.2;
+    /// The same for which rooms are made into something first.
+    pub const PLAIN: f32 = 0.6;
+    /// How many rooms further than the ground would have it the first floor's boards go.
+    pub const BOARDED: f32 = 1.2;
+    /// The same for what is in a barrel, and for where a vein runs, in tenths of a room's light.
+    pub const SEEPS: f32 = 1.5;
+    pub const RUNS: f32 = 22.;
+    /// By depth: from how wet a place is it built round water, if it can be.
+    pub const BASINS: [f32; 3] = [0.8, 0.54, 0.7];
+    /// How damp it is where creeper gets into the walls, how many cells a patch of it is at most, and cells to a floor.
+    pub const DAMP: f32 = 0.5;
+    pub const CREEPS: f32 = 13.;
+    pub const CREPT: usize = 150;
+    /// What a roll weighs beside the ground when a seam of ore finds its wall, and when one of the made beings finds its room.
+    pub const SEAMED: f32 = 0.3;
+    pub const HOMELY: f32 = 0.6;
+    /// How much of a room is of another kind than its own, where the ground is all for that.
+    pub const MIXED: f32 = 0.6;
 }
 
 /// What is told to whoever has found it out. See `crate::codex`.
@@ -1338,6 +1373,8 @@ pub mod beings {
     pub const WATCHES: f32 = 9.;
     /// How often one of those a floor has room for is really there.
     pub const TURNS_UP: f32 = 0.7;
+    /// How much of a room has to be like what one of them is at home in.
+    pub const AT_HOME: f32 = 0.35;
     /// A limb with less than this left is worth going for a new one; a heap is seen from so far, used from so near, and takes so long.
     pub const MISSES: f32 = 0.5;
     pub const HEAP_SEEN: f32 = 8.;
@@ -1690,6 +1727,58 @@ pub mod secrets {
     /// Whoever a room tells of stays in it, though they wake, while the player is further off than this and has not been in.
     pub const STAYS: f32 = 9.;
 }
+
+/// How what a floor is made of runs into what is next to it: see `crate::delve::mingle`. Whole numbers are steps, five to a tile, but for `GIVES`.
+pub mod mingle {
+    /// How far a place is from being built like something whose rooms are elsewhere, however well the ground would do for it.
+    pub const FOREIGN: u32 = 0;
+    /// And how far it is from anything the ground does nothing for.
+    pub const UNFIT: u32 = 90;
+    /// The same for a room that was built like it all the same.
+    pub const BUILT_SO: u32 = 14;
+    /// How ragged all of that is.
+    pub const RAGGED: u32 = 14;
+    /// What it costs to come through a door that shuts. Through a vault's, or behind a cracked wall, nothing comes.
+    pub const SILL: u32 = 4;
+    /// At the foot of a stair, how far it is from being like the floor beyond.
+    pub const STAIR: u32 = 0;
+    /// How broad a border is: so many steps further off than what is nearest, and there is a quarter as much of it.
+    pub const SOFT: f32 = 18.;
+    /// The most of a floor's rooms that may be built alike, and how far one that has more is pushed back each time, in rooms.
+    pub const MOST: f32 = 0.6;
+    pub const YIELDS: f32 = 0.35;
+    /// The same for the ground itself: the most of it, how many times one that has more gives way, and how many steps each time.
+    pub const GROUND: f32 = 0.55;
+    pub const GIVES: usize = 14;
+    pub const GIVEN: u32 = 4;
+}
+
+/// Borders between two kinds of place: see `crate::hems`.
+pub mod hems {
+    /// How much of a tile each of the two is, at least; how far apart the patches lie, as a pitch; tiles left clear about a way.
+    pub const BOTH: f32 = 0.28;
+    pub const PATCHES: f32 = 0.45;
+    pub const CLEAR: f32 = 2.2;
+    /// Tiles to a floor that are wet for it, and that something grows on for it.
+    pub const WET: usize = 26;
+    pub const GROWS: usize = 34;
+    /// No more is sown where a floor has so many cells already, over what it begins with.
+    pub const OVER: usize = 380;
+    /// Cells' worth: of water, of what lies on it, of a crust, and how many cells something takes hold in.
+    pub const POOL: f32 = 2.4;
+    pub const FILM: f32 = 0.5;
+    pub const CRUST: f32 = 5.;
+    pub const PATCH: f32 = 12.;
+    /// Every seep has its turn once in so many steps, so far from the next one's, and gives so much at most: what dries off a tile and a little over.
+    pub const SEEPS_EVERY: u32 = 120;
+    pub const SEEPS_APART: usize = 2;
+    pub const SEEPS: f32 = 0.25;
+    /// Places that steam, how many steps from one hiss to the next, and how near one has to be.
+    pub const STEAMS: usize = 8;
+    pub const STEAMS_EVERY: u32 = 170;
+    pub const HEARD: f32 = 10.;
+}
+
 /// Walls in blocks: see `crate::masonry`. What they bear is the bank's.
 pub mod masonry {
     /// A block takes so much of the root of what its stuff bears pressed and pulled: two good blows of a sword for one of

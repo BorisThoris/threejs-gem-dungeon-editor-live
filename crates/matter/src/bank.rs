@@ -266,7 +266,7 @@ pub fn name(s: Stuff) -> &'static str { if s == Stuff::Ember { "fire" } else { s
 /// A row of `MEETINGS`, as a sentence.
 pub fn fact(i: usize) -> String { let (a, b, how) = MEETINGS[i]; how.says(a, b) }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 32] = {
+pub const MEETINGS: [(Stuff, Stuff, Meet); 33] = {
     use Stuff::*;
     [
         (Water, Ember, Meet::Quench),
@@ -301,6 +301,8 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 32] = {
         (Venom, Blood, Meet::Foul),
         (Damp, Ember, Meet::Flash),
         (Lightstone, Water, Meet::Temper),
+        // Old boards, in the damp.
+        (Fungus, Wood, Meet::Feed),
     ]
 };
 /// What happens where `a` and `b` touch, and whether `a` is the one the row is about.

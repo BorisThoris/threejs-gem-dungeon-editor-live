@@ -229,9 +229,8 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     let playing = w.phase == Phase::Play;
     ears.attend(w, view.yaw, dt);
 
-    let here = usize::try_from(p.room).ok().and_then(|i| f.rooms.get(i));
-    let biome = here.map_or(1, |r| r.biome as u8);
-    s.biome = biome;
+    let mix = f.mix_at(f.idx(p.x, p.y));
+    s.biome = mix.main() as u8;
     s.room = ears.around;
     s.taps = ears.faces.map(|e| { let [_, mid, high] = e.left; Tap { late: e.late, gain: mid, pan: if e.from.is_nan() { 0. } else { 0.8 * (e.from - ears.yaw).sin() }, cut: 1500. + 9000. * (high / mid.max(1e-3)).min(1.).powi(2) } });
     s.alarm = w.alarm;
@@ -247,7 +246,10 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     let mut put = |h: Hum, l: Level| join(&mut held[h as usize], l);
     // Out of doors it is the wind that is never quiet. Under a roof up there it is still to be heard, from outside.
     let (sky, out) = (&w.sky, w.floor.under_sky(p.x, p.y));
-    put(Hum::Air, Level { gain: if out { 0.06 } else { 0.42 * (1. - 0.7 * w.haven.level) }, pan: 0., cut: 20000., x: biome as f32 });
+    let loud = if out { 0.06 } else { 0.42 * (1. - 0.7 * w.haven.level) };
+    // As loud together as one of them alone.
+    let (one, other) = mix.pair();
+    for (h, b) in [(Hum::Air, one), (Hum::Air2, other)] { put(h, Level { gain: loud * mix.share(b).sqrt(), pan: 0., cut: 20000., x: b as u8 as f32 }); }
     if sky.on {
         let (all, cut) = if out { (1., 20000.) } else { (0.45, 800.) };
         let hard = (sky.wind / 7.).clamp(0., 1.);

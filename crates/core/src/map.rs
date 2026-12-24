@@ -32,6 +32,8 @@ pack_enum!(RoomKind { Start, Exit, Normal, Treasure, Shop, Shrine, Vault, Arena,
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Biome { Timber, Stone, Moss, Cistern, Ember, Bone }
 pack_enum!(Biome { Timber, Stone, Moss, Cistern, Ember, Bone });
+/// What the rooms of each floor are built like.
+pub const FLOORS_OF: [[Biome; 3]; 3] = [[Biome::Timber, Biome::Stone, Biome::Moss], [Biome::Moss, Biome::Cistern, Biome::Stone], [Biome::Ember, Biome::Bone, Biome::Stone]];
 
 #[derive(Clone, Debug)]
 pub struct Room {
@@ -271,8 +273,10 @@ impl Floor {
     #[inline]
     pub fn tile(&self, x: f32, y: f32) -> Tile { self.tiles[self.idx(x, y)] }
     pub fn room_of(&self, x: f32, y: f32) -> i32 { self.room_at[self.idx(x, y)] as i32 }
-    /// What a tile is built like. Passages, and the walls between, belong to whichever room is nearest.
-    pub fn built_at(&self, i: usize) -> Biome {
+    /// What a tile is built like, or most of it: see `crate::place`.
+    pub fn built_at(&self, i: usize) -> Biome { self.mix_at(i).main() }
+    /// Where nobody has said: passages, and the walls between, belong to whichever room is nearest.
+    pub(crate) fn near_at(&self, i: usize) -> Biome {
         if let Some(r) = usize::try_from(self.room_at[i]).ok().and_then(|r| self.rooms.get(r)) { return r.biome; }
         let (x, y) = (i as i32 % self.w, i as i32 / self.w);
         if self.is_land() { return crate::land::built(x, y); }
@@ -444,6 +448,7 @@ impl Floor {
         f.start = (13.5, 18.5);
         f.exit = f.start;
         f.toll = 0;
+        f.nature = crate::nature::Nature::draw(seed, f.depth, f.w, f.h);
         f.spawns.push(Spawn { kind: MobKind::Crown, x: 13.5, y: 12.5, room: 0 });
         for y in 0..14 { for x in 0..17 {
             if x.min(16 - x) + y.min(13 - y) >= 3 { let i = ((6 + y) * f.w + 5 + x) as usize; f.tiles[i] = Tile::Floor; f.room_at[i] = 0; }
@@ -470,7 +475,7 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
     Floor {
         seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
         spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![],
-        nature: crate::nature::Nature::draw(seed, depth, w, h), over: vec![], soil: vec![],
+        nature: Default::default(), over: vec![], soil: vec![],
         plan: Default::default(),
         walls: Default::default(),
         tall: false, treads: vec![],

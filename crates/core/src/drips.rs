@@ -117,6 +117,9 @@ mod tests {
     /// A place that drips near the player, over dry ground or over water.
     fn near(w: &World, wet: bool) -> Option<Spot> { spots(&w.floor).into_iter().filter(|s| (w.floor.tiles[s.at] == Tile::Water) == wet && (s.x - w.player.x).hypot(s.y - w.player.y) < NEAR - 2.).min_by_key(|s| s.every) }
 
+    /// The first cistern that drips on dry ground near the player, for not all do.
+    fn beside_water() -> (World, Spot) { (3..40).find_map(|k| { let mut w = World::lab_room(k, Made::Cistern); w.mobs.clear(); near(&w, false).map(|s| (w, s)) }).expect("one over dry ground") }
+
     #[test]
     fn a_place_drips_nearly_on_the_beat_and_always_there() {
         let mut w = cistern();
@@ -144,8 +147,9 @@ mod tests {
         // Boards drink what stone lets hang.
         let mut f = cistern().floor;
         let s = spots(&f)[0].at;
-        let (stone, r) = (roof_damp(&f, s), f.room_at[s] as usize);
-        f.rooms[r].biome = Biome::Timber;
+        let stone = roof_damp(&f, s);
+        assert!(f.built_at(s) != Biome::Timber);
+        f.plan.tiles[s] = crate::place::Blend::of(Biome::Timber);
         assert!(roof_damp(&f, s) < stone * 0.7);
     }
     #[test]
@@ -215,8 +219,7 @@ mod tests {
     /// A fire right under a drip hisses at most: only what somebody pours puts it out.
     #[test]
     fn a_drip_puts_no_fire_out() {
-        let mut w = cistern();
-        let s = near(&w, false).expect("one over dry ground");
+        let (mut w, s) = beside_water();
         assert!(w.ignite(s.x, s.y, 9999.), "it burns there");
         let at = (s.x.floor() as i32, s.y.floor() as i32);
         let fell = drops(&mut w, s.every as f32 / 60. * 8.).iter().filter(|d| (d.1.x - s.x).hypot(d.1.y - s.y) < 0.05).count();
@@ -243,8 +246,7 @@ mod tests {
     /// Whoever stands still under a drip beside a sleeper is not given away by it, on any floor; and somebody awake is told.
     #[test]
     fn a_drop_on_the_player_wakes_no_sleeper_beside_them() {
-        let mut w = cistern();
-        let s = near(&w, false).expect("one over dry ground");
+        let (mut w, s) = beside_water();
         let put = |w: &mut World| (w.player.x, w.player.y, w.player.px, w.player.py) = (s.x, s.y, s.x, s.y);
         put(&mut w);
         let round: Vec<(f32, f32)> = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().filter(|o| w.floor.tile(s.x + o.0, s.y + o.1).open()).collect();
