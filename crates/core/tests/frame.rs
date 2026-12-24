@@ -158,3 +158,83 @@ fn what_you_push_does_not_hurt_you() {
     println!("{hurt} of {tried}");
     assert!(tried > 200 && hurt == 0, "{hurt} of {tried}");
 }
+
+/// Whatever has warned comes down or says that it holds: nobody is left to wonder. And what holds is kept with the set-up.
+#[test]
+fn what_warns_falls_or_is_seen_to_hold() {
+    let (mut held, mut fell) = (0, 0);
+    for gone in [&[0][..], &[1], &[0, 1], &[0, 3], &[0, 1, 2, 3]] {
+        let (mut w, v) = hall();
+        for i in gone { w.lab_give(v[*i]); }
+        let (mut warned, mut said) = (std::collections::BTreeSet::new(), 0);
+        for _ in 0..900 {
+            w.player.lives = 9;
+            w.step(&Input::default());
+            warned.extend(w.building.falls.iter().filter_map(|f| if let Load::Bay(i) = f.load { Some(i) } else { None }));
+            said += w.events.iter().filter(|e| e.kind == Ev::Holds).count();
+            w.events.clear();
+        }
+        assert!(!warned.is_empty() && w.building.falls.is_empty(), "{gone:?}");
+        for i in &warned { assert!(w.building.fallen.contains(i) || w.building.held.contains(i), "{gone:?}: nobody knows about {i}"); }
+        assert_eq!(said > 0, !w.building.held.is_empty(), "{gone:?}");
+        let text = w.lab_text(5, gem_core::scene::Place::Own);
+        for i in &w.building.held { assert!(text.contains(&format!(" scar={i}")), "{text}"); }
+        println!("{gone:?}: {} warned, {} down, held {:?}, said {said}", warned.len(), w.building.fallen.len(), w.building.held);
+        (held, fell) = (held + w.building.held.len(), fell + w.building.fallen.len());
+    }
+    assert!(held > 0 && fell > 0, "both happen: {held} and {fell}");
+}
+
+/// Noise brings down what is about to come down anyway, and nothing else.
+#[test]
+fn a_noise_fells_only_what_is_cut() {
+    let (mut w, v) = hall();
+    let shout = |w: &mut World, by: f32| { for i in 0..w.floor.tiles.len() { if w.floor.tiles[i].open() { w.shaken(i, by); } } wait(w, 5.); };
+    for _ in 0..5 { shout(&mut w, 0.3); }
+    assert!(w.building.fallen.is_empty() && v.iter().all(|i| !w.floor.things[*i].gone), "a sound hall stands in any noise there is");
+    // Cut until it groans, and then somebody shouts.
+    (w.player.x, w.player.y) = (5.3, 5.5);
+    let strain = |w: &World| w.prop(v[0]).map_or(0., |p| p.strain);
+    for k in 0..1200 { if strain(&w) > 0.75 || w.floor.things[v[0]].gone { break; } w.player.lives = 9; w.step(&Input { aim: Some(0.), pitch: -0.4, attack: k % 60 == 0, ..Default::default() }); }
+    assert!(!w.floor.things[v[0]].gone && strain(&w) > 0.5, "cut: {}", strain(&w));
+    let by = 1.05 - strain(&w);
+    (w.player.x, w.player.y) = (3.5, 11.5);
+    shout(&mut w, by * 0.5);
+    assert!(!w.floor.things[v[0]].gone, "half of that is not enough");
+    shout(&mut w, by);
+    assert!(w.floor.things[v[0]].gone && v[1..].iter().all(|i| !w.floor.things[*i].gone), "that one and no other");
+}
+
+/// A great hall loses one holder after another. It is a roof like any other, only more of it, and comes to rest like
+/// one. What a step takes is printed, not judged: other jobs run beside this.
+#[test]
+fn a_great_hall_comes_down() {
+    // The room with the most of them there is on a few hundred floors. Not the last floor: with nobody on it, that one is won.
+    let holds = |f: &Floor, r: usize| -> Vec<usize> { f.things.iter().enumerate().filter(|(_, t)| !t.gone && holds_roof(t.kind) && f.room_at[f.idx(t.x, t.y)] == r as i16).map(|t| t.0).collect() };
+    let (n, seed, depth, room) = (0..60u32).flat_map(|s| (1..gem_core::tuning::FLOORS).map(move |d| (s, d))).flat_map(|(s, d)| { let f = Floor::generate(s, d, Options::default()); (0..f.rooms.len()).map(|r| (holds(&f, r).len(), s, d, r)).collect::<Vec<_>>() }).max_by_key(|k| (k.0, std::cmp::Reverse((k.1, k.2)))).unwrap();
+    let f = Floor::generate(seed, depth, Options::default());
+    let (bays, site) = (f.room_at.iter().enumerate().filter(|(i, r)| **r == room as i16 && f.tiles[*i].open()).count(), f.site(room));
+    println!("{n} in room {room} of floor {depth}, seed {seed}: {bays} tiles, {:?} {:?}", site.shape, site.purpose);
+    let holders = holds(&f, room);
+    let mut w = World::lab_on(f);
+    w.mobs.clear();
+    let (mut worst, mut most) = (0f64, 0);
+    let mut all = vec![];
+    for i in &holders {
+        w.lab_give(*i);
+        for _ in 0..240 {
+            w.player.lives = 9;
+            let from = std::time::Instant::now();
+            w.step(&Input::default());
+            let ms = from.elapsed().as_secs_f64() * 1000.;
+            (worst, most) = (worst.max(ms), most.max(w.lost.iter().filter(|l| l.shard.is_some()).count()));
+            all.push(ms);
+        }
+    }
+    all.sort_by(f64::total_cmp);
+    println!("{} holders, {} bays down, {} held; a step: median {:.2}, 99th {:.2}, worst {worst:.2} ms; {most} pieces at most", holders.len(), w.building.fallen.len(), w.building.held.len(), all[all.len() / 2], all[all.len() * 99 / 100]);
+    assert!(holders.len() >= 4 && w.building.fallen.len() > holders.len());
+    wait(&mut w, 8.);
+    assert!(w.building.falls.is_empty(), "it comes to rest");
+    w.audit().unwrap();
+}

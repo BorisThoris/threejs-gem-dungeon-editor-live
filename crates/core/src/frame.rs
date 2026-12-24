@@ -203,6 +203,14 @@ impl World {
         f.still = false;
     }
 
+    /// The one bay over a tile feels it, all of `by`.
+    pub(crate) fn bay_shaken(&mut self, tile: usize, by: f32) {
+        if !self.building.rests.iter().any(|q| q.load == Load::Roof) { return; }
+        let Some(k) = self.frame_at(tile) else { return };
+        let f = &mut self.building.frames[k];
+        if let Some(b) = f.bays.iter_mut().find(|b| b.tile == tile && !b.gone) { b.shaken = (b.shaken + by).min(SHAKEN_MOST); f.still = false; }
+    }
+
     /// A few rounds of it, where anything has changed.
     pub(crate) fn frame_step(&mut self) {
         if self.building.frames.iter().all(|f| f.still) { return; }
@@ -245,6 +253,17 @@ impl World {
     }
     /// Whether that bay is still going to come down.
     pub(crate) fn bay_goes(&self, tile: usize) -> bool { self.building.frames.iter().any(|f| f.bays.iter().any(|b| b.tile == tile && b.share() > 1.)) }
+    /// It has warned, and holds: the crack closes on itself with a sigh of dust, and can be seen from then on.
+    pub(crate) fn bay_holds(&mut self, f: &Fall, tile: usize) {
+        if !self.building.held.contains(&tile) { self.building.held.push(tile); }
+        let top = self.floor.ceil[tile];
+        self.rain(f.x, f.y, 0.5, top, HOLDS_CRUMBS);
+        // Several that settle together are one sound.
+        if self.time - self.building.eased < CRASH_EVERY { return; }
+        self.building.eased = self.time;
+        let of = crate::tread::faced(self.floor.built_at(tile));
+        self.events.push(Event { kind: Ev::Holds, x: f.x, y: f.y, h: top, n: of as usize as f32, ..Default::default() });
+    }
     /// It lets go: there is a hole where it was, and it is on its way.
     pub(crate) fn bay_looses(&mut self, f: &Fall, tile: usize) {
         for b in self.building.frames.iter_mut().flat_map(|q| { q.still = false; &mut q.bays }).filter(|b| b.tile == tile) { b.gone = true; b.hangs = 0.; }
@@ -265,8 +284,9 @@ impl World {
         self.crushes(x, y, BAY_R, ROOF_HURTS, "a roof you brought down");
         for i in 0..self.floor.things.len() { let t = &self.floor.things[i]; if !t.gone && is_breakable(t.kind) && !is_hung(t.kind) && self.floor.idx(t.x, t.y) == tile { self.smash(i); } }
         self.traps_crushed(x, y, BAY_R);
+        self.ground_blown(x, y, BAY_R);
         self.rain(x, y, 0.6, self.floor.ground[tile] + 1.5, BAY_CRUMBS);
-        if self.floor.tiles[tile] == Tile::Floor && self.floor.flags[tile] & SOLID == 0 && !self.floor.things.iter().any(|t| !t.gone && self.floor.idx(t.x, t.y) == tile) {
+        if self.floor.tiles[tile] == Tile::Floor && self.floor.flags[tile] & SOLID == 0 && !self.floor.things.iter().any(|t| !t.gone && t.kind != ThingKind::Scale && self.floor.idx(t.x, t.y) == tile) {
             let room = self.floor.room_at[tile].max(0) as usize;
             self.floor.add_thing(ThingKind::Rubble, x, y, room);
         }

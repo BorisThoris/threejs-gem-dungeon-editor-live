@@ -2,19 +2,25 @@
 //! What the lists hold is asked of the game (the bank, the creatures, the rooms), so whatever is added there is here as
 //! well. The interface only draws `Sheet`s and knows none of the pages; whoever runs the world does what `act` hands back.
 
+mod body;
+mod meets;
+mod mind;
+mod room;
+
 use crate::scene::Place;
 use crate::state::World;
 use crate::stress::Load;
 use crate::tries::{Aim, Harm, MOBS, Put, SLANTS, THINGS};
 use gem_matter::trial::{self, Number};
-use gem_matter::{Stuff, Zone, bank::{MEETINGS, Meet, carries, sears, slick}};
+use gem_matter::{Stuff, Zone, bank::{Meet, carries, sears, slick}};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Page { /// What is under the crosshair: the inspector's own.
-    #[default] Look, Paint, SetDown, Harm, Why, Bank, Scene, Cost }
+    #[default] Look, Paint, SetDown, Harm, Why, Bank, Scene, Cost, /// From here on each is a `Leaf` in a file of its own.
+    Body, Meets, Room, Mind }
 impl Page {
-    pub const ALL: [Page; 8] = [Page::Look, Page::Paint, Page::SetDown, Page::Harm, Page::Why, Page::Bank, Page::Scene, Page::Cost];
-    pub fn name(self) -> &'static str { match self { Page::Look => "look", Page::Paint => "paint", Page::SetDown => "set down", Page::Harm => "harm", Page::Why => "why", Page::Bank => "bank", Page::Scene => "scene", Page::Cost => "cost" } }
+    pub const ALL: [Page; 12] = [Page::Look, Page::Paint, Page::SetDown, Page::Harm, Page::Why, Page::Bank, Page::Scene, Page::Cost, Page::Body, Page::Meets, Page::Room, Page::Mind];
+    pub fn name(self) -> &'static str { match self { Page::Look => "look", Page::Paint => "paint", Page::SetDown => "set down", Page::Harm => "harm", Page::Why => "why", Page::Bank => "bank", Page::Scene => "scene", Page::Cost => "cost", Page::Body => "creature", Page::Meets => "meetings", Page::Room => "room", Page::Mind => "mind" } }
 }
 /// How far a dab goes to each side, in tiles.
 const BRUSHES: [f32; 6] = [0.06, 0.12, 0.25, 0.5, 1., 2.];
@@ -38,15 +44,33 @@ pub struct Sheet { pub title: &'static str, /// Which of how many.
 /// What only whoever runs the world can do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Done { Nothing, Say(String), Go(Place), Keep(usize), Bring(usize), Load(Load), /// A row of the bank to paste.
-    Print(String) }
+    Print(String), /// A file of the game's own source, from its root, and what is to be in it.
+    Write(String, String) }
+
+/// A page that keeps itself: what its rows are called and set to, and what turning one or doing it does.
+trait Leaf {
+    /// No more than `ROWS`, with what each is set to.
+    fn rows(&self, w: &World) -> Vec<(&'static str, String)>;
+    fn text(&self, _w: &World) -> Vec<String> { vec![] }
+    /// What the button says; empty when there is nothing to do.
+    fn does(&self) -> &'static str { "" }
+    fn turn(&mut self, _w: &mut World, _row: usize, _by: i32) {}
+    fn act(&mut self, _w: &mut World, _aim: &Aim) -> Done { Done::Nothing }
+}
+#[derive(Default)]
+struct Leaves { body: body::Body, meets: meets::Meets, room: room::Room, mind: mind::Mind }
+impl Leaves {
+    fn of(&self, p: Page) -> Option<&dyn Leaf> { Some(match p { Page::Body => &self.body, Page::Meets => &self.meets, Page::Room => &self.room, Page::Mind => &self.mind, _ => return None }) }
+    fn of_mut(&mut self, p: Page) -> Option<&mut dyn Leaf> { Some(match p { Page::Body => &mut self.body, Page::Meets => &mut self.meets, Page::Room => &mut self.room, Page::Mind => &mut self.mind, _ => return None }) }
+}
 
 pub struct Bench { pub page: Page, at: [usize; Page::ALL.len()],
     stuff: usize, brush: usize, air: bool, rub: bool,
     put: usize, awake: bool,
     harm: usize, much: i32, slant: usize, part: usize,
     back: usize, row: usize, number: usize,
-    deed: usize, place: usize, load: usize, slot: usize }
-impl Default for Bench { fn default() -> Bench { Bench { page: Page::Look, at: [0; Page::ALL.len()], stuff: Stuff::Water as usize, brush: 3, air: false, rub: false, put: 0, awake: false, harm: 0, much: 3, slant: 0, part: 0, back: 0, row: Stuff::Iron as usize, number: 0, deed: 0, place: 0, load: 0, slot: 0 } } }
+    deed: usize, place: usize, load: usize, slot: usize, leaves: Leaves }
+impl Default for Bench { fn default() -> Bench { Bench { page: Page::Look, at: [0; Page::ALL.len()], stuff: Stuff::Water as usize, brush: 3, air: false, rub: false, put: 0, awake: false, harm: 0, much: 3, slant: 0, part: 0, back: 0, row: Stuff::Iron as usize, number: 0, deed: 0, place: 0, load: 0, slot: 0, leaves: Leaves::default() } } }
 
 fn puts() -> impl Iterator<Item = Option<Put>> {
     // Only one of them can wear armour.
@@ -60,12 +84,12 @@ impl Bench {
     /// Open at a page.
     pub fn on(page: Page) -> Bench { Bench { page, ..Bench::default() } }
     pub fn next_page(&mut self, by: i32) { let mut i = self.page as usize; turn(&mut i, by, Page::ALL.len()); self.page = Page::ALL[i]; }
-    pub fn next_row(&mut self) { let n = self.rows().len(); turn(&mut self.at[self.page as usize], 1, n); }
+    pub fn next_row(&mut self, w: &World) { let n = self.leaves.of(self.page).map_or(self.rows().len(), |l| l.rows(w).len()); turn(&mut self.at[self.page as usize], 1, n); }
     pub fn stuff(&self) -> Stuff { Stuff::ALL[self.stuff] }
     /// Goes to a page and turns a row of it to this, for scripts and tests. False when it cannot be.
     pub fn set(&mut self, w: &mut World, page: Page, row: &str, to: &str) -> bool {
         self.page = page;
-        let Some(i) = self.rows().iter().position(|r| *r == row) else { return false };
+        let Some(i) = self.sheet(w).rows.iter().position(|r| r.0 == row) else { return false };
         self.at[page as usize] = i;
         // Some rows go round and some have ends: up first, and then down.
         [1, -1].into_iter().any(|by| (0..400).any(|_| { if self.sheet(w).rows[i].1 == to { return true; } self.turn(w, by); false }))
@@ -74,10 +98,11 @@ impl Bench {
     fn rows(&self) -> &'static [&'static str] {
         match self.page {
             Page::Look | Page::Cost => &[], Page::Paint => &["stuff", "brush", "where", "how"], Page::SetDown => &["what", "it is"],
-            Page::Harm => &["what", "how hard", "edge", "aimed at"], Page::Why => &["back"], Page::Bank => &["stuff", "number", "value"], Page::Scene => &["do", "room", "load", "shelf"],
+            Page::Harm => &["what", "how hard", "edge", "aimed at"], Page::Why => &["back"], Page::Bank => &["stuff", "number", "value"], Page::Scene => &["do", "room", "load", "shelf"], _ => &[],
         }
     }
     pub fn sheet(&self, w: &World) -> Sheet {
+        if let Some(l) = self.leaves.of(self.page) { return Sheet { title: self.page.name(), nth: (self.page as usize + 1, Page::ALL.len()), rows: l.rows(w), at: self.at[self.page as usize], text: l.text(w), does: l.does() }; }
         let values: Vec<String> = match self.page {
             Page::Look | Page::Cost => vec![],
             Page::Paint => vec![self.stuff().row().name.into(), format!("{} tile", BRUSHES[self.brush]), if self.air { "in the air" } else { "where I look" }.into(), if self.rub { "rub out" } else { "put on" }.into()],
@@ -86,6 +111,7 @@ impl Bench {
             Page::Why => vec![if self.back == 0 { "now".into() } else { format!("{} lines", self.back) }],
             Page::Bank => { let (s, n) = (Stuff::ALL[self.row], Number::ALL[self.number]); let (now, was) = (n.of(trial::seen(w.trial(), s)), n.of(s.written())); vec![s.row().name.into(), n.name().into(), match (now, was) { (Some(a), Some(b)) if a != b => format!("{}, was {}", number(a), number(b)), (Some(a), _) => number(a), _ => "it has none".into() }] }
             Page::Scene => vec![DEEDS[self.deed].into(), Place::ALL[self.place].name(), Load::ALL[self.load].name().into(), (self.slot + 1).to_string()],
+            _ => vec![],
         };
         let text = match self.page {
             Page::Why if w.why().is_none_or(|y| y.lines.is_empty()) => vec!["nothing has happened yet".into()],
@@ -94,12 +120,13 @@ impl Bench {
             Page::Cost => cost(w),
             _ => vec![],
         };
-        Sheet { title: self.page.name(), nth: (self.page as usize + 1, Page::ALL.len()), rows: self.rows().iter().copied().zip(values).collect(), at: self.at[self.page as usize], text, does: match self.page { Page::Look | Page::Cost => "", Page::Paint => if self.rub { "rub" } else { "paint" }, Page::SetDown => "set down", Page::Harm => "do it", Page::Why => "clear", Page::Bank => "print", Page::Scene => "do it" } }
+        Sheet { title: self.page.name(), nth: (self.page as usize + 1, Page::ALL.len()), rows: self.rows().iter().copied().zip(values).collect(), at: self.at[self.page as usize], text, does: match self.page { Page::Look | Page::Cost => "", Page::Paint => if self.rub { "rub" } else { "paint" }, Page::SetDown => "set down", Page::Harm => "do it", Page::Why => "clear", Page::Bank => "print", Page::Scene => "do it", _ => "" } }
     }
 
     /// The row under the hand, one further or one back.
     pub fn turn(&mut self, w: &mut World, by: i32) {
         let row = self.at[self.page as usize];
+        if let Some(l) = self.leaves.of_mut(self.page) { return l.turn(w, row, by); }
         match (self.page, row) {
             (Page::Paint, 0) => turn(&mut self.stuff, by, Stuff::ALL.len()),
             (Page::Paint, 1) => self.brush = (self.brush as i32 + by).clamp(0, BRUSHES.len() as i32 - 1) as usize,
@@ -124,6 +151,7 @@ impl Bench {
     }
     /// Does what the page is for, where somebody looks.
     pub fn act(&mut self, w: &mut World, aim: &Aim) -> Done {
+        if let Some(l) = self.leaves.of_mut(self.page) { return l.act(w, aim); }
         let did = match self.page {
             Page::Paint => { let (s, r, air) = ((!self.rub).then(|| self.stuff()), BRUSHES[self.brush], self.air); w.lab_do(|w| w.lab_paint(s, r, air, aim)) }
             Page::SetDown => { let (p, awake) = (puts().nth(self.put).flatten(), self.awake); w.lab_do(|w| match p { Some(p) => w.lab_put(p, awake, aim), None => w.lab_away(aim) }) }
@@ -131,7 +159,7 @@ impl Bench {
             Page::Why => { self.back = 0; w.forget_why(); return Done::Nothing; }
             Page::Bank => return Done::Print(trial::printed(w.trial(), Stuff::ALL[self.row])),
             Page::Scene => return match self.deed { 0 => Done::Go(Place::ALL[self.place]), 1 => Done::Keep(self.slot), 2 => Done::Bring(self.slot), _ => Done::Load(Load::ALL[self.load]) },
-            Page::Look | Page::Cost => return Done::Nothing,
+            _ => return Done::Nothing,
         };
         match did { Ok(()) => Done::Nothing, Err(e) => Done::Say(e.into()) }
     }
@@ -139,7 +167,7 @@ impl Bench {
 
 /// Everything the bank has a stuff do when it meets another, and what it does by itself.
 fn meets(s: Stuff) -> Vec<String> {
-    let mut v: Vec<String> = MEETINGS.iter().enumerate().filter(|(_, m)| m.0 == s || m.1 == s).map(|(i, m)| {
+    let mut v: Vec<String> = trial::meetings().iter().enumerate().filter(|(_, m)| m.0 == s || m.1 == s).map(|(i, m)| {
         let o = gem_matter::bank::name(if m.0 == s { m.1 } else { m.0 });
         let how = match (m.2, m.0 == s) { (Meet::Quench, _) => "both are spent".into(), (Meet::Light, true) => "takes fire".into(), (Meet::Light, _) => "lights it".into(), (Meet::Set(x), _) => format!("makes {}", x.row().name), (Meet::Eat, true) => "eats it".into(), (Meet::Eat, _) => "is eaten".into(), (Meet::Temper, _) => "hot, goes brittle".into(), (Meet::Melt, _) => "melts".into(), (Meet::Feed, true) => "grows there".into(), (Meet::Feed, _) => "feeds it".into(), (Meet::Float, true) => "floats on it".into(), (Meet::Float, _) => "bears it up".into(), (Meet::Foul, true) => "fouls all of it".into(), (Meet::Foul, _) => "is fouled by it".into(), (Meet::Sicken, true) => "poisons it".into(), (Meet::Sicken, _) => "poisoned by it".into(), (Meet::Mend, _) => "closes its wounds".into(), (Meet::Cure, _) => "each undoes the other".into(), (Meet::Flash, true) => "goes off".into(), (Meet::Flash, _) => "sets it off".into(), (Meet::Wake, true) => "warmed, takes its old shape".into(), (Meet::Wake, _) => "gives it its old shape".into(), (Meet::Draw, true) => "draws it".into(), (Meet::Draw, _) => "drawn to it".into() };
         format!("{o}: {how} ({})", i + 1)

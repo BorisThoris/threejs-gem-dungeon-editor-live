@@ -22,7 +22,7 @@ impl Ui {
         pen.cut_to(glow, r(cx - 190., cy - 70., 380., 150.), fade([190, 90, 40, 255], 0.16 * self.come(0)));
         // Four beats: which floor, its name, its warning, and what you bring to it.
         let beat = |i: usize| self.fade_in((self.t - 0.06 - i as f32 * 0.12) / 0.3);
-        let count = if w.depth > FLOORS { "Below the last stair".to_string() } else { format!("Floor {} of {FLOORS}", w.depth) };
+        let count = if w.is_above() { "Above ground".to_string() } else if w.depth > FLOORS { "Below the last stair".to_string() } else { format!("Floor {} of {FLOORS}", w.depth) };
         let count = if w.cycle > 0 { format!("{count}, round {}", w.cycle + 1) } else { count };
         pen.alpha = beat(0);
         pen.line(r(0., cy - 38., ctx.w, 9.), Al::Mid, &count, DIM, On::Bare);
@@ -41,7 +41,7 @@ impl Ui {
         let tw: f32 = parts.iter().map(|(i, s)| pen.icon_size(*i).0 + 4. + pen.width(s)).sum::<f32>() + 14. * (parts.len() - 1) as f32;
         let mut x = (cx - tw / 2.).round();
         for (i, s) in &parts { let (iw, ih) = pen.icon_size(*i); pen.icon(*i, x, y + ((8. - ih) / 2.).round()); x += iw + 4.; x += pen.text(x, y, s, TEXT, On::Bare) + 14.; }
-        if w.toll > 0 { pen.line(r(0., y + 16., ctx.w, 9.), Al::Mid, &format!("The door here asks {} gems.", w.toll), ORANGE, On::Bare); }
+        if w.toll > 0 { pen.line(r(0., y + 16., ctx.w, 9.), Al::Mid, &if p.owed > 0 { format!("The door here asks {}, and {} of that is owed from above.", w.toll, p.owed) } else { format!("The door here asks {} gems.", w.toll) }, ORANGE, On::Bare); }
         pen.alpha = if w.phase_t > 0.8 { ease((w.phase_t - 0.8) / 0.3) * 0.9 } else { 0. };
         let hint = if ctx.device == Device::Touch { "Tap to go on" } else { "Go on" };
         let g = bind_glyph(pen, ctx, s, Bind::Use, 0., 0., false);
@@ -119,7 +119,7 @@ impl Ui {
         pen.rect(r(0., 0., ctx.w, ctx.h), fade(NIGHT, self.fade_in(self.t / 0.5)));
         let tall = ctx.w < 460.;
         let mut room = r(8., 8., ctx.w - 16., ctx.h - FOOT - 12.);
-        let head = if !won { "You stay down there" } else if w.depth > FLOORS { "Uncrowned" } else { "Out" };
+        let head = if !won && w.is_above() { "You go no further" } else if !won { "You stay down there" } else if w.depth > FLOORS { "Uncrowned" } else { "Out" };
         let beat = |i: usize| self.fade_in((self.t - i as f32 * 0.09) / 0.28);
         pen.alpha = beat(0);
         pen.title(room.top(18.), Al::Mid, head, if won { GOLD } else { RED });
@@ -170,7 +170,7 @@ impl Ui {
         let b = &self.before;
         let s = &w.stats;
         let best = won && p.gems > b.best_haul;
-        let place = if w.depth > FLOORS { "the Crown Chamber".to_string() } else { format!("{} of {FLOORS}", w.depth) };
+        let place = if w.is_above() { "above ground".to_string() } else if w.depth > FLOORS { "the Crown Chamber".to_string() } else { format!("{} of {FLOORS}", w.depth) };
         let place = if w.cycle > 0 { format!("{place}, round {}", w.cycle + 1) } else { place };
         let deep = w.depth > b.deepest;
         let fast = won && w.cycle == 0 && (b.fastest == 0. || s.seconds < b.fastest);

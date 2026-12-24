@@ -42,7 +42,10 @@ fn points() -> Vec<Point> {
 }
 
 fn main() {
-    let instance = Instance::new(InstanceDescriptor { backends: Backends::VULKAN, ..InstanceDescriptor::new_without_display_handle() });
+    let mut how = InstanceDescriptor { backends: Backends::VULKAN, ..InstanceDescriptor::new_without_display_handle() };
+    // The driver that reaches the card from Linux under Windows has not passed the conformance test.
+    if cfg!(target_os = "linux") { how.flags |= InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER; }
+    let instance = Instance::new(how);
     let adapter = wait(instance.request_adapter(&RequestAdapterOptions { power_preference: PowerPreference::HighPerformance, ..Default::default() })).expect("no graphics adapter");
     let info = adapter.get_info();
     println!("{}", info.name);
