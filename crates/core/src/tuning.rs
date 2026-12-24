@@ -446,6 +446,10 @@ pub mod shards {
     /// Every so many steps it is asked whether there is still something so close under what lies.
     pub const ASKS_EVERY: u32 = 8;
     pub const LIES_ON: f32 = 0.12;
+    /// If there is not, it is let go for so many steps, to try; it falls if it is faster than this by then, or than so much of
+    /// it as it pulls less than stone does. With nothing to hold it, stone would be going at 0.9.
+    pub const TRIES: usize = 4;
+    pub const FALLS_AT: f32 = 0.4;
     /// And in which those that broke apart are out of each other's way.
     pub const PARTS_IN: f32 = 0.45;
     /// Where it hits, so far round it is chips; into how many it may go at once, and how often over.
