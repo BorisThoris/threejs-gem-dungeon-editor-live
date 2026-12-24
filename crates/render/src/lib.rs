@@ -342,7 +342,7 @@ impl Renderer {
         self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
         if let Some(w) = world { pools::wakes(w, &mut self.scene.marks); }
         if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
-        self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_at(x, y)));
+        self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_over(x, y)));
         self.fx.draw(&mut self.scene.marks, &self.cam);
 
         let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, ui, ui_scale: self.ui_scale as f32, calm: settings.calm, weak: settings.touch_controls, struck: &self.pools.sparks, broke: &self.broke.bits, dt };

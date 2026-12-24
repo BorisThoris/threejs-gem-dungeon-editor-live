@@ -259,6 +259,7 @@ impl World {
         let t = &self.floor.things[i];
         if t.gone { return; }
         let (x, y) = (t.x, t.y);
+        self.snow_shaken(i, 1.);
         self.frame_at(self.floor.idx(x, y));
         self.pier_falls(i);
         self.leaves_stump(i);

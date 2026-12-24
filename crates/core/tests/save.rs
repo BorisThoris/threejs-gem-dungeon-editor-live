@@ -140,6 +140,13 @@ fn nothing_is_forgotten() {
     for x in [5.5, 8.5] { for h in [0.3, 0.4, 0.5] { let a = aim(&w, x, 5.5, h); let _ = w.lab_harm(Harm::Pierce, 3, 0., None, &a); } }
     for _ in 0..30 { w.step(&Input::default()); }
     on("a barrel with a hole", w, &|w| w.props.iter().any(|p| p.holds.is_some() && p.hole != (0., 0.)));
+    // Snow all over, and a barrel that was struck has none of it.
+    let mut w = World::lab_glade(3, gem_core::sky::Weather { hour: 12., cloud: 0.5, rain: 0., snow: 0., mist: 0., wind: 1., warm: -5. });
+    let b = w.floor.add_thing(ThingKind::Barrel, w.player.x + 3., w.player.y, 0).id;
+    w.lab_snow(0., 0.6, 0.6);
+    w.lab_chip(b);
+    w.step(&Input::default());
+    on("a barrel with its snow shaken off", w, &|w| w.snow.caps.len() == 1);
     // Where two kinds of place meet, and something comes up there.
     let w = (0..40).map(|k| World::new(k, Delver::ALL[0])).find(|w| !w.hems.seeps.is_empty()).expect("a border that seeps");
     on("a border that seeps", w, &|w| !w.hems.seeps.is_empty() && !w.floor.plan.tiles.is_empty());

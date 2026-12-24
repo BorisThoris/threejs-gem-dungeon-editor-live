@@ -539,6 +539,7 @@ impl World {
     pub(crate) fn blasted(&mut self, i: usize, from: (f32, f32)) -> bool {
         let t = &self.floor.things[i];
         let d = (t.x - from.0).hypot(t.y - from.1).max(0.5);
+        self.snow_shaken(i, 1.);
         let roof = self.frame_on(i).unwrap_or(0.);
         let p = self.unprop(i);
         let Some((f, _)) = crate::props::stance(&self.floor.things[i]) else { self.props.push(p); return false };

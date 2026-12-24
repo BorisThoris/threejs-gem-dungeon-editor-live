@@ -206,10 +206,9 @@ fn stand(p: &Pose, rest: &mut Rest, one: &mut Vec<Part>, out: &mut Vec<Part>) {
     let turn = R(turn.0 * p.size, turn.1 * p.size, turn.2 * p.size);
     out.extend(parts.iter().map(|q| Part { at: turn.go(q.at) + V(p.at[0], p.at[1], p.at[2]), turn: turn.then(q.turn) }));
 }
-/// How a thing gives with the wind; or, below 0, how deep snow lies on what only stands there. A fire keeps its own clear.
-fn sways_or_bears(it: &Item, snow: &impl Fn(f32, f32) -> f32) -> f32 {
-    let sways = gem_matter::green::sways(it.f);
-    if sways > 0. || !it.stands || matches!(it.f, Figure::Brazier | Figure::Torch) { sways } else { -snow(it.mid.0, it.mid.1) }
+/// How a thing gives with the wind, which is far less than 1, and in the whole part how deep snow lies on what only stands there, in hundredths.
+fn sways_and_bears(it: &Item, snow: &impl Fn(f32, f32) -> f32) -> f32 {
+    gem_matter::green::sways(it.f) + if it.stands { (snow(it.mid.0, it.mid.1) * 100.).round() } else { 0. }
 }
 fn item(p: &Pose, parts: (u32, u32)) -> Item {
     Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., ground: p.at[2], own: None, stands: false, flash: p.flash, glow: p.glow, cut: p.cut, flags: (if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD }) | leafy(p.leaf) }
@@ -561,8 +560,7 @@ impl Grains {
                 [b(blow.0.0), b(blow.0.1), b(blow.0.2), b(blow.1)],
                 [b(it.flash), b(it.glow), b(it.cut), flags],
                 // Only what is held needs to know how hot it is, and only what is not how tall.
-                // What does not sway may have snow on it: that is how much, below 0.
-                [b(side), b(if it.flags & HAND != 0 { it.hot } else { plan(f).size.1 }), b(sways_or_bears(&it, &snow)), b(it.ground)],
+                [b(side), b(if it.flags & HAND != 0 { it.hot } else { plan(f).size.1 }), b(sways_and_bears(it, &snow)), b(it.ground)],
             ]);
             total += n;
         }
@@ -824,14 +822,13 @@ mod tests {
         assert_eq!(wrong(&b, i), 0, "grains of the last run's barrel in this one's");
     }
 
-    /// What stands in the snow has it on top. What walks shakes it off, and a fire keeps its own clear.
+    /// What stands in the snow has it on top, as much as the rules say; what walks shakes it off. Both that and the wind go in one number.
     #[test]
     fn snow_lies_on_what_only_stands() {
-        let p = |f| still(f, [3., 4., 0.], 0.);
         let snow = |x: f32, _: f32| if x < 5. { 0.6 } else { 0. };
-        let bears = |f, stands| sways_or_bears(&Item { stands, ..item(&p(f), (0, 0)) }, &snow);
-        assert_eq!([bears(Figure::Barrel, true), bears(Figure::Barrel, false), bears(Figure::Brazier, true)], [-0.6, 0., 0.]);
-        assert!(bears(Figure::Oak, true) > 0.);
+        let bears = |f, stands| sways_and_bears(&Item { stands, ..item(&still(f, [3., 4., 0.], 0.), (0, 0)) }, &snow);
+        assert_eq!([bears(Figure::Barrel, true), bears(Figure::Barrel, false)], [60., 0.]);
+        for f in Figure::ALL.iter().copied() { let v = gem_matter::green::sways(f); assert!((0. ..0.5).contains(&v) && (bears(f, true).fract() - v).abs() < 1e-5, "{f:?}"); }
     }
 
     #[test]
