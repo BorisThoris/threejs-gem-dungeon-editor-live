@@ -1,0 +1,22 @@
+[package]
+name = "gem_link"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+# No tests in comments: looking for them costs a pass over every crate.
+doctest = false
+
+[features]
+# The line through Steam's relay. Needs the Steam client running.
+steam = ["dep:steamworks"]
+
+[dependencies]
+gem_core = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+steamworks = { version = "0.13.1", optional = true }
+
+[lints]
+workspace = true

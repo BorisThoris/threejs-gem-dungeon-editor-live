@@ -88,6 +88,9 @@ impl Between {
             _ => return None,
         })
     }
+    /// The words of it on a tape after `do `, for whoever sends it to somebody; and back, from anybody.
+    pub fn text(&self) -> String { let mut o = String::new(); self.write(&mut o); o.split_off(3) }
+    pub fn from_text(s: &str) -> Option<Between> { Between::read(s).filter(|b| b.text() == s) }
 }
 
 /// An `Input` to the bit, so that two can be told apart.
