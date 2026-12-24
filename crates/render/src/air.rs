@@ -13,12 +13,11 @@ const SPECKS: u32 = 3000;
 /// What hides, the lamps, what lays both over the scene, and the specks. Not for the first picture, which they would keep back by half
 /// a second on a tablet, but one a frame after it (`Renderer::prepare`), and then the air fades in.
 #[derive(Default)]
-pub struct Pipes { made: [OnceCell<RenderPipeline>; 4], module: OnceCell<ShaderModule> }
+pub struct Pipes { made: [OnceCell<RenderPipeline>; 4] }
 impl Pipes {
     pub fn all(&self) -> Option<[&RenderPipeline; 4]> { let [a, b, c, d] = self.made.each_ref().map(OnceCell::get); Some([a?, b?, c?, d?]) }
-    pub fn one_more(&self, d: &Device, layout: &PipelineLayout, hdr: TextureFormat, module: impl Fn(&Device) -> ShaderModule) -> bool {
+    pub fn one_more(&self, d: &Device, layout: &PipelineLayout, hdr: TextureFormat, m: &ShaderModule) -> bool {
         let Some(k) = self.made.iter().position(|p| p.get().is_none()) else { return false };
-        let m = self.module.get_or_init(|| module(d));
         let whole = |name, entries, blend, depth: bool| adding(d, layout, name, entries, m, hdr, (0, &[]), blend, depth.then(|| DepthStencilState { format: DEPTH, depth_write_enabled: Some(false), depth_compare: Some(CompareFunction::Less), stencil: StencilState::default(), bias: DepthBiasState::default() }));
         use BlendFactor::*;
         self.made[k].get_or_init(|| match k {

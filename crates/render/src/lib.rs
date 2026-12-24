@@ -78,7 +78,10 @@ pub struct Renderer {
     pub work: f32, /// And how long it is since the one before it, uncut; 0 where that is what `frame` is told.
     pub gap: f32, /// Whether figures or programs are still being made, for which no frame is blamed.
     pub loading: bool, /// Whether the title may keep the page a while: the yard comes next, and nobody touches anything.
-    pub idle: bool,
+    pub idle: bool, /// Whether the title has still to reach the eye. What is made meanwhile keeps the picture back in a browser, so nothing is.
+    pub unseen: bool, /// Whether a menu is drawn without the room behind it, which no menu lets through: that takes figures, and a floor.
+    pub plain: bool, /// Whether the yard comes first for whoever begins or goes on.
+    pub yard: bool, world: bool,
     grass: grass::Grass, /// Whether this frame has a sky: then the picture is put together by the longer of the two.
     under_sky: bool, /// 0 to 1: how much of the day falls on what the player holds.
     outside: f32, /// Eyes used to the dark, in the first moment under the sky: 1 and then less.
@@ -145,7 +148,7 @@ impl Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(), streams: Default::default(),
-            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., wood: 0, loading: false, idle: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
+            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
         };
         r.offscreen();
         // In a browser what the title does not show is made while it is shown.
@@ -158,11 +161,18 @@ impl Renderer {
 
     /// Makes one more of the pipelines that were left for later, which may take as long as a frame. Says whether there was one.
     pub fn prepare(&mut self) -> bool {
+        if self.unseen { return false; }
         if self.ether.prepare() { return true; }
-        if self.gpu.to_make(|k| k == Late::Hand).is_some() { self.gpu.late(Late::Hand); return true; }
-        // Whoever has pressed already waits for the yard, and not for the air in it.
-        self.bare || self.gpu.prepare_air()
+        let next = spare(self.world.then(|| self.air.any()), self.yard, |k| self.gpu.to_make(|l| l == k).is_some());
+        // Whoever has pressed already waits for the floor, and not for the air in it.
+        match next { Some(Spare::One(k)) => { self.gpu.late(k); true } Some(Spare::Air) => self.bare || self.gpu.prepare_air(), None => self.bare }
     }
+
+    /// Before the title, where the yard comes next: what puts the picture together there. Whoever presses at once would wait for it, and
+    /// the title is there soon enough without its room.
+    pub fn meanwhile(&mut self) { if self.yard { self.gpu.late(Late::ComposeAbove); } }
+    /// Whether one of the long ones that are made at the title is still to come.
+    pub fn owes(&self) -> bool { self.gpu.to_make(Late::on_title).is_some() }
 
     /// The step that suits this device and how long to be content with it, once that is settled and while it is what is drawn.
     pub fn found(&self) -> Option<(usize, f32)> { self.pace.found().filter(|f| f.0 == self.step) }
@@ -244,10 +254,10 @@ impl Renderer {
         self.time += dt;
         self.ui_scale = settings.ui_scale.max(1);
 
+        if self.plain && world.is_none() { return self.menu(dt, ui, settings); }
+
         // --- what there is to see
-        // The title's floor is one of the dungeon's, but nobody has cut an alcove into it.
-        if self.on_title != world.is_none() { self.level.at(f32::NEG_INFINITY); }
-        if self.on_title != world.is_none() { self.on_title = world.is_none(); self.fx.clear(); self.cam.forget(); self.hands.forget(); self.level.at(f32::MIN); }
+        self.comes_to(world.is_some());
         if world.is_none() && self.title.is_none() {
             let mut f = Floor::generate(7, 3, Options::default());
             for d in &mut f.doors { if d.kind != gem_core::map::DoorKind::Crack { d.open = 1.; } }
@@ -345,14 +355,13 @@ impl Renderer {
         let c = self.bytes.len() as u64;
         self.bytes.extend_from_slice(bytemuck::cast_slice(&self.hands.grips));
         let d = self.bytes.len() as u64;
-        for q in &ui.quads { self.bytes.extend_from_slice(bytemuck::bytes_of(&UiQuad { at: [q.x, q.y, q.w, q.h], src: q.src, color: q.color, tex: [match q.tex { Tex::Sheet => 0, Tex::Atlas => 1, Tex::Map => 2 }, 0, 0, 0] })); }
+        self.lay_out(ui);
         let grains = self.bytes.len() as u64;
         self.bytes.extend_from_slice(bytemuck::cast_slice(&self.grains.live));
         self.gpu.send_instances(&self.bytes);
-        if self.map_version != Some(ui.map.version) { self.map_version = Some(ui.map.version); self.gpu.send_map(ui.map.w, ui.map.h, &ui.map.rgba); }
 
         if self.gpu.air().is_some() { self.aired = (self.aired + dt / air::COMES).min(1.); }
-        self.bare = self.ahead(ui.screen, floor, dt);
+        self.bare = self.ahead(ui.screen, Some(floor), dt);
         let g = &self.grade;
         let [wind, fall, soak, warmth] = grass::weather(world, self.lens, settings.calm, settings.flashes);
         let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), world.map_or(0.25, |w| w.sky.cloud)));
@@ -401,7 +410,57 @@ impl Renderer {
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;
 
-        // --- onto the window
+        let counts = [self.scene.stamps.len(), self.scene.glows.len(), self.scene.marks.len(), self.hands.grips.len(), ui.quads.len()].map(|n| n as u32);
+        self.show([a, b, c, d, grains], counts)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        { self.cpu_ms += (started.elapsed().as_secs_f32() * 1000. - self.cpu_ms) * 0.05; }
+        Ok(())
+    }
+
+    /// Whether it is a world that is drawn now, or the title.
+    fn comes_to(&mut self, world: bool) {
+        self.world = world;
+        if self.on_title != world { return; }
+        // The title's floor is one of the dungeon's, but nobody has cut an alcove into it.
+        self.level.at(f32::NEG_INFINITY);
+        self.on_title = !world;
+        self.fx.clear();
+        self.cam.forget();
+        self.hands.forget();
+        self.level.at(f32::MIN);
+    }
+
+    /// The interface as the card takes it, behind what is in `bytes` already.
+    fn lay_out(&mut self, ui: &UiFrame) {
+        for q in &ui.quads { self.bytes.extend_from_slice(bytemuck::bytes_of(&UiQuad { at: [q.x, q.y, q.w, q.h], src: q.src, color: q.color, tex: [match q.tex { Tex::Sheet => 0, Tex::Atlas => 1, Tex::Map => 2 }, 0, 0, 0] })); }
+        if self.map_version != Some(ui.map.version) { self.map_version = Some(ui.map.version); self.gpu.send_map(ui.map.w, ui.map.h, &ui.map.rgba); }
+    }
+
+    /// A menu and nothing behind it (`plain`). Says nothing about how finely this device can draw.
+    fn menu(&mut self, dt: f32, ui: &UiFrame, settings: &Settings) -> Result<(), String> {
+        self.comes_to(false);
+        self.pace.rest();
+        let now = ether::Now { world: None, cam: &self.cam, level: &self.level, flame: None, ui, ui_scale: self.ui_scale as f32, calm: settings.calm, weak: settings.touch_controls, struck: &[], broke: &[], dt };
+        self.ether.frame(&self.gpu, &self.targets, &now, &[]);
+        self.bytes.clear();
+        self.lay_out(ui);
+        self.gpu.send_instances(&self.bytes);
+        let ((sw, sh), (gw, gh), grade) = (self.targets.size, self.targets.grid, &self.grade);
+        let globals = Globals {
+            size: [gw as f32, gh as f32, NEAR, STEPS[self.step].rays], scr: [self.w as f32, self.h as f32, self.scale as f32, self.ui_scale as f32],
+            out: [matches!(self.format, TextureFormat::Bgra8UnormSrgb | TextureFormat::Rgba8UnormSrgb) as u8 as f32, self.gpu.range, 1., 1.],
+            fine: [sw as f32, sh as f32, self.targets.div.0 as f32, self.targets.div.1 as f32],
+            low: [grade.low[0], grade.low[1], grade.low[2], grade.sat], high: [grade.high[0], grade.high[1], grade.high[2], 1.25],
+            wet: [0., 0., settings.calm as u8 as f32, !settings.flashes as u8 as f32 + 2. * settings.high_contrast as u8 as f32],
+            ..bytemuck::Zeroable::zeroed()
+        };
+        self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
+        self.bare = self.ahead(ui.screen, None, dt);
+        self.show([0, 0, 0, 0, self.bytes.len() as u64], [0, 0, 0, 0, ui.quads.len() as u32])
+    }
+
+    /// Onto the window.
+    fn show(&mut self, at: [u64; 5], counts: [u32; 5]) -> Result<(), String> {
         let shown = match (&self.surface, &self.offscreen) {
             (Some((s, c)), _) => match s.get_current_texture() {
                 CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => Ok(t),
@@ -413,11 +472,8 @@ impl Renderer {
             _ => return Err("nothing to draw to".into()),
         };
         let window = match &shown { Ok(t) => t.texture.create_view(&TextureViewDescriptor::default()), Err(v) => v.clone() };
-        let counts = [self.scene.stamps.len(), self.scene.glows.len(), self.scene.marks.len(), self.hands.grips.len(), ui.quads.len()].map(|n| n as u32);
-        self.record(&window, [a, b, c, d, grains], counts);
+        self.record(&window, at, counts);
         if let Ok(t) = shown { self.gpu.queue.present(t); }
-        #[cfg(not(target_arch = "wasm32"))]
-        { self.cpu_ms += (started.elapsed().as_secs_f32() * 1000. - self.cpu_ms) * 0.05; }
         Ok(())
     }
 
@@ -425,14 +481,14 @@ impl Renderer {
     /// that names a floor, and the longest at the title while it is `idle`. One at a time, with a breath between them and never in a
     /// pour. Whoever puts the card away before the last is made waits for the rest behind it. Returns whether the card stands alone
     /// until then.
-    fn ahead(&mut self, screen: Screen, f: &Floor, dt: f32) -> bool {
+    fn ahead(&mut self, screen: Screen, f: Option<&Floor>, dt: f32) -> bool {
         // At the title a press must have time to be heard between two of them.
         const BREATH: (f32, f32) = (0.1, 0.5);
         self.breath += dt;
         let title = screen == Screen::Title && self.idle;
         if screen != Screen::Floor && !title { return false; }
-        let (sky, high, dug, runs) = (f.is_land(), self.level.deep, self.level.has_cave(), !f.springs.is_empty());
-        let these = |k: Late| if title { k.on_title() } else { k.wanted(sky, high, dug, runs) };
+        let (high, dug) = (self.level.deep, self.level.has_cave());
+        let these = |k: Late| match f { Some(f) if !title => k.wanted(f.is_land(), high, dug, !f.springs.is_empty()), _ => title && k.on_title() };
         let Some(next) = self.gpu.to_make(these) else { return false };
         if !self.ether.pouring() && self.breath > if title { BREATH.1 } else { BREATH.0 } {
             self.gpu.late(next);
@@ -493,8 +549,9 @@ impl Renderer {
             });
             p.set_bind_group(0, &g.common, &[]);
             p.set_bind_group(1, &t.to_compose, &[]);
-            if !self.bare {
-                p.set_pipeline(if self.under_sky { g.late(Late::ComposeAbove) } else { &g.pipes.compose });
+            // The menus hide the room behind them, so the title does not wait for what would show it.
+            if !self.bare && (self.world || g.to_make(|k| k == Late::Compose).is_none()) {
+                p.set_pipeline(g.late(if self.under_sky { Late::ComposeAbove } else { Late::Compose }));
                 p.draw(0..3 * 2, 0..1);
                 draws += 1;
             }
@@ -563,9 +620,25 @@ impl Renderer {
     }
 }
 
+/// What is made between two frames, once the title has been seen: a program of the list, or one more of the air's.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Spare { One(Late), Air }
+/// `world`: in one, whether its air shows anything. `lacks`: whether a program is still to be made. At the title what the yard shows goes
+/// first (`Renderer::ahead`); in the yard nothing is made that only somebody below will see.
+fn spare(world: Option<bool>, yard: bool, lacks: impl Fn(Late) -> bool) -> Option<Spare> {
+    if lacks(Late::Hand) { return Some(Spare::One(Late::Hand)); }
+    // The yard's stream, short enough for any menu.
+    if yard && world.is_none() && let Some(k) = [Late::Stream, Late::Fall, Late::Soak].into_iter().find(|k| lacks(*k)) { return Some(Spare::One(k)); }
+    match world {
+        Some(shows) => shows.then_some(Spare::Air),
+        None if yard && Late::ALL.into_iter().any(|k| k.on_title() && lacks(k)) => None,
+        None => Some(if lacks(Late::Compose) { Spare::One(Late::Compose) } else { Spare::Air }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::gpu::Late;
+    use super::{Spare, gpu, gpu::Late, spare};
     use std::collections::HashMap;
 
     /// What the program writes and what the shaders read is one list: another order still compiles, and draws nonsense.
@@ -662,11 +735,26 @@ mod tests {
     /// What is made late is found by its place at the end of the list.
     #[test]
     fn what_is_made_late_is_last_in_the_list() {
-        assert_eq!(Late::ALL.map(|k| k.shader().0), ["compose above", "light low", "fx low", "air low", "level", "hand", "level", "stream", "stream", "stream"]);
-        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-        assert_eq!(Late::ALL.map(|k| k.wanted(true, true, false, false)), [true, false, false, false, true, true, false, false, false, false]);
-        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false, false, false, false, false]);
-        assert_eq!(Late::ALL.map(Late::low), Late::ALL.map(|k| k.wanted(false, false, false, false) && k != Late::Hand));
+        assert_eq!(Late::ALL.map(|k| gpu::SHADERS[k.place()].0), ["compose above", "light low", "fx low", "air low", "level", "hand", "level", "stream", "stream", "stream", "compose"]);
+        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        assert_eq!(Late::ALL.map(|k| k.wanted(true, true, false, false)), [true, false, false, false, true, true, false, false, false, false, false]);
+        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false, false, false, false, false, false]);
+        assert_eq!(Late::ALL.map(Late::low), Late::ALL.map(|k| k.wanted(false, false, false, false) && !matches!(k, Late::Hand | Late::Compose)));
+    }
+    /// What the title leaves out is there before a floor needs it, and nobody waits in the yard for what only a floor below shows.
+    #[test]
+    fn what_can_wait_comes_when_it_is_wanted() {
+        let all = |_| true;
+        let but = |made: &'static [Late]| move |k: Late| !made.contains(&k);
+        for (world, yard) in [(None, true), (None, false), (Some(false), true)] { assert_eq!(spare(world, yard, all), Some(Spare::One(Late::Hand))); }
+        // The yard comes next: first what it shows, then the rest. In the yard by day, nothing.
+        let (short, long) = (&[Late::Hand, Late::Stream, Late::Fall, Late::Soak], &[Late::Hand, Late::Stream, Late::Fall, Late::Soak, Late::ComposeAbove, Late::Land]);
+        assert_eq!(spare(None, true, but(&[Late::Hand])), Some(Spare::One(Late::Stream)));
+        assert_eq!((spare(None, true, but(short)), spare(None, true, but(long)), spare(None, true, |_| false)), (None, Some(Spare::One(Late::Compose)), Some(Spare::Air)));
+        assert_eq!((spare(Some(false), true, but(&[Late::Hand])), spare(Some(true), true, but(&[Late::Hand]))), (None, Some(Spare::Air)));
+        // A floor below comes next, from a run that was kept, `?dungeon` or the lab: all it shows, at once. And the card of a descent waits for it.
+        assert_eq!((spare(None, false, but(&[Late::Hand])), spare(None, false, but(&[Late::Hand, Late::Compose]))), (Some(Spare::One(Late::Compose)), Some(Spare::Air)));
+        assert!(Late::Compose.wanted(false, false, false, false) && !Late::Compose.low() && !Late::Compose.wanted(true, false, false, false));
     }
 
     /// In the browser on Windows a program takes Direct3D the longer to make the more there is of it written out; how long its text is

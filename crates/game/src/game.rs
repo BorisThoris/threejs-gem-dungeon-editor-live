@@ -122,7 +122,10 @@ impl Game {
     }
     /// At the title: whether what most will choose there leads to the yard, a new run or the one that is saved.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-    pub(crate) fn yard_next(&self) -> bool { self.world.is_none() && self.out.screen == gem_ui::Screen::Title && self.hub && (self.saved.is_empty() || !self.below) }
+    pub(crate) fn yard_next(&self) -> bool { self.world.is_none() && self.out.screen == gem_ui::Screen::Title && self.yard_first() }
+    /// Whether it does, from whichever menu.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(crate) fn yard_first(&self) -> bool { self.hub && (self.saved.is_empty() || !self.below) }
     /// How finely this device can draw, as the renderer has found out, and how long to be content with that. The player's own choice is a setting.
     pub(crate) fn keep_step(&mut self, found: (usize, f32)) {
         if self.step == Some(found) || self.step.is_none() && found.0 == 0 { return; }
