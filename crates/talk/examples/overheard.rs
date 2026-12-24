@@ -11,7 +11,7 @@ fn main() {
     let (runs, first) = (args.first().map_or(10, |a| a.parse().expect("how many runs")), args.get(1).map_or(1, |a| a.parse().expect("a seed")));
     // One who stands and listens for a while wherever they are heard, as a player would, and one who does not.
     let listens = args.get(2).is_some_and(|a| a == "listens");
-    let mut said = Said::default();
+    let (mut said, mut heard) = (Said::default(), 0);
     for run in 0..runs {
         let seed = first + run;
         let (mut w, mut bot, mut ears) = (World::new(seed, Delver::ALL[run as usize % Delver::ALL.len()]), gem_core::bot::Bot::new(true), Ears::new(seed, run + 1, said));
@@ -29,6 +29,8 @@ fn main() {
             if matches!(w.phase, Phase::Won | Phase::Lost) { break; }
         }
         println!("== {:?} after {:.0} s; {told} lines", w.phase, w.time);
+        heard += (told > 0) as u32;
         said = ears.talk.said;
     }
+    println!("\nsomething was heard in {heard} of {runs} runs");
 }

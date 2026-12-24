@@ -8,6 +8,8 @@ use gem_core::*;
 use gem_matter::Stuff;
 use gem_matter::bank::rests;
 
+/// A floor whose walls are laid, stone by stone: what is off them lies below.
+fn built(seed: u32, depth: u32) -> Floor { let mut f = Floor::generate(seed, depth, Default::default()); f.walls.plots = gem_core::bond::plots(&f); f }
 /// Earth that came through a wall has come to rest on it.
 fn floor(seed: u32) -> World { let mut w = World::lab_on(Floor::generate(seed, 1, Default::default())); w.mobs.clear(); wait(&mut w, 3.); w }
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&Input { aim: Some(0.), ..Default::default() }); w.audit().unwrap(); } }
@@ -21,7 +23,7 @@ fn it_lies_at_the_foot_of_walls_and_nowhere_it_must_not() {
     let (mut most, mut tiles, mut cells, mut took) = (0, 0, 0, std::time::Duration::ZERO);
     let mut by = std::collections::BTreeMap::new();
     for seed in 1..25 { for depth in 1..4 {
-        let f = Floor::generate(seed, depth, Default::default());
+        let f = built(seed, depth);
         let t = std::time::Instant::now();
         let c = Crumbs::of(&f);
         took += t.elapsed();
@@ -50,7 +52,7 @@ fn it_is_the_same_every_time_and_comes_out_of_a_save_as_it_was() {
     let lies = w.floor.crumbs.lie.clone();
     assert_eq!(lies, floor(7).floor.crumbs.lie);
     // All that came off the walls, but for where earth fell on it.
-    let all = Crumbs::of(&Floor::generate(7, 1, Default::default())).lie;
+    let all = Crumbs::of(&built(7, 1)).lie;
     assert!(lies.iter().all(|s| all.contains(s)) && lies.len() * 10 > all.len() * 9, "{} of {}", lies.len(), all.len());
     wait(&mut w, 1.);
     assert_eq!(lies, w.floor.crumbs.lie, "nobody has touched it");

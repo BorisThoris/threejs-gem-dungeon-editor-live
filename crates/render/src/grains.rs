@@ -533,7 +533,8 @@ impl Grains {
             let level = if open && !few { 3 } else { level };
             let (at, n) = (fig.at, if few { fig.n[0] / 4 } else if open { fig.all } else { fig.n[level.min(2) as usize] });
             let mut wide = if few { 3.7 } else { gem_matter::thin::WIDER[level.min(2) as usize] };
-            let (mut n, mut flags) = (n, it.flags);
+            // What is solid shows its inside there, and not the back of the far face.
+            let (mut n, mut flags) = (n, if open { it.flags & !HOLES } else { it.flags });
             if grown(f) {
                 let part = parts.next().unwrap_or(1.);
                 let (all, shell, trunk) = it.own.unwrap_or((fig.all, fig.shell, fig.trunk));

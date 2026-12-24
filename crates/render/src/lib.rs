@@ -263,6 +263,7 @@ impl Renderer {
         if world.is_none() && self.title.is_none() {
             let mut f = Floor::generate(7, 3, Options::default());
             for d in &mut f.doors { if d.kind != gem_core::map::DoorKind::Crack { d.open = 1.; } }
+            f.walls.plots = gem_core::bond::plots(&f);
             f.crumbs = gem_core::crumbs::Crumbs::of(&f);
             let path = camera::wander(&f);
             self.title = Some((f, path));

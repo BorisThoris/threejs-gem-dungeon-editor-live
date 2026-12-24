@@ -683,11 +683,6 @@ impl Scene {
             let reach = r * (1. + (gain - 1.) * 0.06);
             self.glow(s, at, reach, color, if lamp { -b.size } else { b.size });
             if lamp { self.on_hands([-0.62, 0.1, 0.55], color.map(|c| c * IN_HAND)); } else { self.near_hands(s, at, reach, color); }
-            if b.haze > 0. && s.cam.sees(at, r * 0.3) {
-                let top = color[0].max(color[1]).max(color[2]);
-                let e = r * 0.22 * (1. + (gain - 1.) * 0.3);
-                self.marks.push(mark(6, [at[0], at[1], at[2] + 0.15], [e, e], [e, e, 0., 0.], color.map(|c| (c / top * 255.) as u8), 0.5 * gain, b.haze, 0));
-            }
             if (at[0] - eye[0]).hypot(at[1] - eye[1]) < 16. { match l.kind {
                 LightKind::Brazier => fx.embers(at[0], at[1], at[2] + 0.15, 9., s.dt), LightKind::Torch => fx.embers(at[0], at[1], at[2] + 0.3, 3.5, s.dt),
                 LightKind::Boss => fx.embers(at[0], at[1], at[2], 14., s.dt), _ => {}

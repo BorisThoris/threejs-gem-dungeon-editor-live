@@ -62,7 +62,7 @@ impl Stuff {
             Stuff::Tallow => const { &row(0.4, 20., 8., 0.1, Gives) },
             Stuff::Venom | Stuff::Balm | Stuff::Void => const { &row(0.4, 1., 1., 1., Gives) },
             Stuff::Clay => const { &row(0.75, 45., 4., 1., Gives) },
-            Stuff::Sand | Stuff::Earth => const { &row(0.8, 2., 1., 1., Gives) },
+            Stuff::Sand | Stuff::Quicklime | Stuff::Earth => const { &row(0.8, 2., 1., 1., Gives) },
             Stuff::Gravel => const { &row(1., 2., 1., 1., Gives) },
             Stuff::Damp => const { &row(0.15, 1., 1., 1., Gives) },
             Stuff::Wilful => const { &row(3., 4000., 4000., 0.3, Rings) },

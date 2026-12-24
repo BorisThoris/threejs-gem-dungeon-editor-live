@@ -68,7 +68,7 @@ impl Stuff {
             Stuff::Clinker => const { &Soaks { rest: 0., holds: 0.2, drinks: 0.5, passes: 0.1, dries: 0.012, dry: 1., full: 1.1, frozen: 1.3, split: 5., swells: 0., fires: 1., lives: false, feeds: None, climbs: 1.2, washes: 0. } },
             Stuff::Ash => const { &Soaks { rest: 0., holds: 1.5, drinks: 2., passes: 0.5, dries: 0.01, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None, climbs: 0.5, washes: 1. / 60. } },
             // Water goes through sand and stays in earth.
-            Stuff::Sand => const { &Soaks { rest: 0.05, holds: 0.3, drinks: 1.5, passes: 0.6, dries: 0.012, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None, climbs: 0.4, washes: 1. / 300. } },
+            Stuff::Sand | Stuff::Quicklime => const { &Soaks { rest: 0.05, holds: 0.3, drinks: 1.5, passes: 0.6, dries: 0.012, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None, climbs: 0.4, washes: 1. / 300. } },
             Stuff::Gravel => const { &Soaks { rest: 0., holds: 0.1, drinks: 1.5, passes: 0.8, dries: 0.02, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None, climbs: 0.05, washes: 0. } },
             Stuff::Earth => const { &Soaks { rest: 0.2, holds: 0.4, drinks: 0.8, passes: 0.3, dries: 0.004, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None, climbs: 1.5, washes: 1. / 900. } },
             // Slow to drink, and nothing gets through it. As it dries it splits, and wet it is the easier dug.

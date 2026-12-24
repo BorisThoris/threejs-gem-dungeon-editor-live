@@ -281,7 +281,7 @@ pub fn made_of(m: Made) -> Vec<Stuff> {
         Made::Sump => &[Stuff::Damp],
         Made::Reliquary => &[Stuff::Lode],
         // A sheet says itself what lies there.
-        Made::Draft | Made::Washhouse => return crate::plans::of(m).into_iter().flat_map(|p| &p.steps).filter_map(|s| match s.2 { crate::plans::Step::Lie { stuff, .. } => Some(stuff), _ => None }).collect(),
+        Made::Draft | Made::Washhouse | Made::Limepit => return crate::plans::of(m).into_iter().flat_map(|p| &p.steps).filter_map(|s| match s.2 { crate::plans::Step::Lie { stuff, .. } => Some(stuff), _ => None }).collect(),
     };
     lies.to_vec()
 }
