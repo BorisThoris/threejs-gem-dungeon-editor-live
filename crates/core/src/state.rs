@@ -165,7 +165,8 @@ pub struct World {
     /// Pieces of creatures that belong to nobody yet, and what is burning.
     /// Every grain nobody holds.
     pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
-    pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// What is held back behind gates.
+    pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// Loose things that have been moved, and how they lie.
+    pub lying: Vec<crate::lying::Lies>, /// What is held back behind gates.
     pub stores: Vec<crate::store::Store>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
     pub met: u64, /// What stuffs and creatures have done in front of the player.
     pub codex: crate::codex::Seen, /// What went down before the player did, and lies on the floor below.
@@ -202,6 +203,8 @@ pub struct World {
     pub tread: crate::tread::Treads,
     pub traces: crate::traces::Traces,
     pub smoke: crate::smoke::Smoke,
+    /// What hangs over the land: see `crate::clouds`.
+    pub clouds: crate::clouds::Clouds,
     /// The hour and the weather: see `crate::sky`.
     pub sky: crate::sky::Sky,
     /// What of it lies on the ground.
@@ -227,8 +230,8 @@ pub struct World {
 }
 // What happened is told once, and whoever was to hear it has.
 pack!(World {
-    seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pools, lost, stores, met, codex, home, shown,
-    growth, secrets, tread, traces, smoke, ways, fallen, life, hoard, wonder, odds, fate, sky, green, snow, leaves, litter, haven, slab, flies,
+    seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pools, lost, lying, stores, met, codex, home, shown,
+    growth, secrets, tread, traces, smoke, ways, fallen, life, hoard, wonder, odds, fate, sky, clouds, green, snow, leaves, litter, haven, slab, flies,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
 } on floor { building, props } anew { events: vec![] });
 
