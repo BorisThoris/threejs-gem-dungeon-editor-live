@@ -2872,3 +2872,50 @@ pub mod rubble {
     pub const STANDS_BLAST: f32 = 1000.;
     pub const SHELTERS: f32 = 0.35;
 }
+
+/// The ground under everything: see `crate::layers`. In 64ths of a tile, but where it says otherwise.
+pub mod layers {
+    use crate::layers::Bed::{self, *};
+    /// How high the yard lies: depths are counted from there. And its middle, in tiles, about which the beds tilt.
+    pub const YARD: i32 = 192;
+    pub const ABOUT: [i32; 2] = [56, 50];
+    /// The beds from the top, each with how deep its foot is; granite goes on for ever. The first is what the hills are made of.
+    /// The first floor lies 6 to 15 tiles down, the second 17 to 27, the third 29 to 39.
+    pub const BEDS: [(Bed, i32); 13] = [(Sandstone, 96), (Sand, 192), (Clay, 320), (Chalk, 960), (Limestone, 1088),
+        (Sandstone, 1216), (Slate, 1296), (Coal, 1328), (Sandstone, 1424), (Slate, 1488), (Coal, 1520), (Sandstone, 1632), (Slate, 1808)];
+    /// How far they tilt at most, in 1024ths, each way.
+    pub const TILT: i32 = 24;
+    /// Two waves that fold them: how long and how high.
+    pub const FOLDS: [(i32, i32); 2] = [(2560, 104), (960, 32)];
+    /// How long the waves are by which each bed is thicker here and thinner there.
+    pub const FEET: i32 = 1600;
+    /// From how deep down they are tilted, folded and cut to the full.
+    pub const BENDS: i32 = 512;
+    /// How many faults, how far one drops what is beyond it, and how far it leans, by the tile.
+    pub const FAULTS: (i32, i32) = (1, 2);
+    pub const DROPS: (i32, i32) = (96, 176);
+    pub const FAULT_LEANS: (i32, i32) = (8, 32);
+    /// How far to either side of one the rock is broken, and how sound that still is, of 255.
+    pub const BROKEN: i32 = 45;
+    pub const BROKEN_SOUND: u8 = 102;
+    /// How far from the middle of the country a fault or a seam may be begun, in tiles; how long the waves are that bend it, and how high.
+    pub const SHEETS: i32 = 40;
+    pub const BENT: (i32, i32) = (768, 96);
+    /// How many seams of ore, how far one leans, how thick it is to either side, how long its good stretches are and how much of it is bare.
+    pub const SEAMS: usize = 3;
+    pub const SEAM_LEANS: (i32, i32) = (20, 70);
+    pub const SEAM_THICK: (i32, i32) = (8, 26);
+    pub const SEAM_LONG: i32 = 640;
+    pub const SEAM_GAPS: i32 = -300;
+    /// Flint: from band to band, how thick one is, and how long its pieces are; a piece is missing where the wave is under the last.
+    pub const FLINT: (i32, i32, i32, i32) = (96, 16, 160, -350);
+    /// How much of the sand stands in water, from its foot up; and how wet it is where it only seeps, of 255.
+    pub const HANGS: i32 = 48;
+    pub const DAMP: u8 = 64;
+    /// In how many blocks of a hundred there is an egg of something else; how big a block is, and from what to what its egg: across, and up and down.
+    pub const LENSES: i32 = 45;
+    pub const LENS: [(i32, i32, i32); 2] = [(768, 128, 320), (192, 24, 56)];
+    /// How deep the turf is; how deep the earth, by how much more or less, and over what length.
+    pub const TURF: i32 = 16;
+    pub const EARTH: (i32, i32, i32) = (80, 28, 512);
+}
