@@ -164,7 +164,8 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let h2 = head(lo, 2u);
     let h3 = head(lo, 3u);
     let flags = h2.w;
-    let sways = bitcast<f32>(h3.z);
+    // What it does in the wind, and how deep snow lies on it: `sways_and_bears`.
+    let sways = fract(bitcast<f32>(h3.z)); let snow = floor(bitcast<f32>(h3.z)) / 100.0;
     // A leaf: thin, and it has the gloss of one, which a twig has not.
     let blade = thin && ((s.z >> 24u) & 15u) == 1u;
     let needle = blade && (s.z >> 29u) == 7u;
@@ -186,11 +187,13 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         let own = hash(vec2f(f32(j), 7.0));
         p += vec3f(b * (sways * up * up + 0.004 * sin(g.eye.w * (4.0 + 3.0 * own) + own * 40.0) * min(up, 1.0)), 0.0);
         rgb *= 1.0 - 0.2 * g.soak.x;
-        if (n.z > 0.3 && own < g.fall.w * 1.2) { rgb = vec3f(0.92, 0.94, 0.965); }
-    } else if (n.z > 0.6 && !core && hash(vec2f(f32(j), 7.0)) < -1.6 * sways) { rgb = vec3f(0.92, 0.94, 0.965); p.z += 0.02; }
+    }
+    // It stays on what is level enough, more of it the more level, and a bough holds it better than a plank. It goes with the grain it lies on.
+    if (snow > 0.0 && !core && n.z > select(0.6, 0.3, sways > 0.0) && snow * n.z > 0.05 + 0.5 * hash(vec2f(f32(j), 7.0))) { rgb = vec3f(0.92, 0.94, 0.965); p.z += 0.06 * snow; }
     if ((flags & 8u) != 0u) { rgb *= 0.2; }
     if (p.z > bitcast<f32>(h2.z)) { return o; }
-    if (core) { n = normalize(n + 1.2 * normalize(g.eye.xyz - p)); }
+    // It is turned to whoever looks, lamp in hand, so it would outshine the face.
+    if (core) { n = normalize(n + 1.2 * normalize(g.eye.xyz - p)); rgb *= 0.55; }
     if (thin) {
         // A leaf has no back. What falls on its far side comes through it, yellower and less of it.
         if (dot(n, g.sun.xyz) < 0.0) { n = -n; rgb *= vec3f(1.05, 0.95, 0.5); }

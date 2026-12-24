@@ -55,7 +55,7 @@ fn stuff(s: Stuff, l: &Learnt) -> Page {
     let has = |k: MobKind| { let m = made(k, l); (m.of.iter().any(|o| o.0 == s && o.1 > FEW) || m.wears.contains(&s) || m.holds.contains(&s), l.did(k, Done::Struck) && anatomy(figure(k)).bleeds == Some(s)) };
     let who = |of: &dyn Fn((bool, bool)) -> bool| list(&l.beasts.iter().filter(|b| b.1 == Done::Seen && of(has(b.0))).map(|b| format!("the {}", beast(b.0))).collect::<Vec<_>>());
     let (on, runs) = (who(&|h| h.0), who(&|h| h.1));
-    let whose = [if on.is_empty() { on } else { format!("Seen on {on}.") }, if runs.is_empty() { runs } else { format!("It runs in {runs}.") }];
+    let whose = [if on.is_empty() || on == runs { String::new() } else { format!("Seen on {on}.") }, if runs.is_empty() { runs } else { format!("It runs in {runs}.") }];
 
     let mut does: Vec<String> = says(s).into_iter().filter(|t| l.knows(s, t.0)).map(|t| t.1).collect();
     let mut more = Trait::ALL.into_iter().any(|t| t.shows(s) && !l.knows(s, t));
@@ -92,7 +92,7 @@ fn made(k: MobKind, l: &Learnt) -> &'static Makeup {
 pub fn does(c: Can) -> (&'static str, &'static str) {
     match c {
         Can::See => ("sees", "is blind"), Can::Walk => ("walks", "has to crawl"), Can::Grip => ("holds", "can hold nothing"),
-        Can::Strike => ("strikes", "has nothing to strike with"), Can::Fly => ("flies", "comes down"), Can::Claw => ("claws", "can only ram you"),
+        Can::Strike => ("strikes", "has nothing to strike with"), Can::Fly => ("flies", "comes down"), Can::Claw => ("claws", "can only ram you"), Can::Talk => ("talks", "says no more"),
     }
 }
 fn limbs(of: &[Zone], can: Can) -> &'static str {

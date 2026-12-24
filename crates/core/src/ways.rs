@@ -24,14 +24,16 @@ pub struct Ways {
     pub by: u8, pub dives: u32,
     /// By bits: the cracked wall, the crates and the statue are out of the way, and stay out of it.
     pub open: u8,
+    /// What is left stays as it is, and who goes down again is still on the same run: see `crate::stays`.
+    pub stays: bool,
 }
-crate::pack::pack!(Ways { above, by, dives, open });
+crate::pack::pack!(Ways { above, by, dives, open, stays });
 impl Ways {
     pub(crate) fn sane(&self) -> bool { (self.by as usize) < WAYS.len() && self.open < 8 }
-    pub(crate) fn to_text(self) -> String { if self.above { format!(" ways={},{},{}", self.by, self.dives, self.open) } else { String::new() } }
-    pub(crate) fn from_text(s: Option<&str>) -> Ways {
+    pub(crate) fn to_text(self) -> String { if self.above { format!(" ways={},{},{}{}", self.by, self.dives, self.open, if self.stays { " stays=1" } else { "" }) } else { String::new() } }
+    pub(crate) fn from_text(s: Option<&str>, stays: bool) -> Ways {
         let v: Vec<u32> = s.unwrap_or("").split(',').filter_map(|n| n.parse().ok()).collect();
-        match v[..] { [by, dives, open] if (by as usize) < WAYS.len() => Ways { above: true, by: by as u8, dives, open: open as u8 & 7 }, _ => Ways::default() }
+        match v[..] { [by, dives, open] if (by as usize) < WAYS.len() => Ways { above: true, by: by as u8, dives, open: open as u8 & 7, stays }, _ => Ways::default() }
     }
 }
 
@@ -66,6 +68,18 @@ impl Floor {
             } }
             best.map(|b| b.1)
         })
+    }
+    /// Lets the stair of a way out of a wall, and says where one stands at its foot and which way one looks there.
+    fn cut_foot(&mut self, by: usize) -> Option<(f32, f32, f32)> {
+        let Foot { x, y, out, room } = if by == 0 { usize::try_from(self.room_of(self.start.0, self.start.1)).ok().and_then(|r| self.bare_wall(r, false)) } else { self.back_room() }?;
+        let t = self.add_thing(ThingKind::Stairs, x, y, room);
+        (t.n, t.face) = (UP + by as i32, out.1.atan2(out.0));
+        Some((x + out.0 * 1.48, y + out.1 * 1.48, t.face))
+    }
+    /// The same of the stair that is there. A way nobody has come by yet is let out of the wall now.
+    pub(crate) fn foot_of_way(&mut self, by: usize) -> Option<(f32, f32, f32)> {
+        let stair = self.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == UP + by as i32 && !t.gone);
+        stair.map(|t| (t.x + t.face.cos() * 1.48, t.y + t.face.sin() * 1.48, t.face)).or_else(|| self.cut_foot(by))
     }
     /// The room somebody comes into who did not come by the front: an ordinary one, well away from the start and from whatever
     /// waits on this floor, with a wall to come out of.
@@ -105,7 +119,7 @@ impl World {
     }
     /// A floor as it is for somebody who comes by the way they came.
     pub(crate) fn cut_ways(&self, mut f: Floor) -> Floor {
-        let Ways { above, by, open, dives } = self.ways;
+        let Ways { above, by, open, dives, stays: _ } = self.ways;
         if !above { return f; }
         let by = by as usize;
         if self.depth == 0 {
@@ -122,12 +136,7 @@ impl World {
             return f;
         }
         if DEEP[by] != self.depth { return f; }
-        let foot = if by == 0 { usize::try_from(f.room_of(f.start.0, f.start.1)).ok().and_then(|r| f.bare_wall(r, false)) } else { f.back_room() };
-        if let Some(Foot { x, y, out, room }) = foot {
-            let t = f.add_thing(ThingKind::Stairs, x, y, room);
-            (t.n, t.face) = (UP + by as i32, out.1.atan2(out.0));
-            if by > 0 { f.start = (x + out.0 * 1.48, y + out.1 * 1.48); }
-        }
+        if let Some((x, y, _)) = f.cut_foot(by) && by > 0 { f.start = (x, y); }
         f
     }
     /// Whoever comes in by a back way finds nobody standing at the foot of the stair.
@@ -159,18 +168,20 @@ impl World {
         }
         p
     }
-    /// Down from above. The first time it is the run that was begun; after that, another one, from the beginning.
+    /// Down from above. The first time it is the run that was begun; after that, another one, from the beginning, unless what was
+    /// left down there stays: then it is the same run, with all one has.
     pub(crate) fn go_under(&mut self, by: usize) {
         self.note_open();
         let by = by.min(WAYS.len() - 1);
-        if self.ways.dives > 0 {
+        let again = self.ways.dives > 0;
+        if again && !self.ways.stays {
             let seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223 + self.ways.dives);
             let fresh = World::arriving(seed, self.delver, blank(0, 0, 1, 1, vec![]));
             (self.seed, self.cycle, self.stats, self.lore) = (seed, 0, fresh.stats, fresh.lore);
             self.sim.lore_seed = seed;
             self.odds.again(seed);
         }
-        self.player = self.carried();
+        if !again || !self.ways.stays { self.player = self.carried(); }
         self.home_left();
         (self.ways.by, self.ways.dives) = (by as u8, self.ways.dives + 1);
         self.sky.goes_on();

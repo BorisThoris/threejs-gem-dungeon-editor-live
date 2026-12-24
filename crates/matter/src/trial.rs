@@ -28,17 +28,17 @@ impl Drop for Reading { fn drop(&mut self) { NOW.set(self.0); } }
 
 /// Every number a row has.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Number { Edge, Ball, Tinder, Lasts, Stands, Fuel, Comes, Takes, Passes, Melts, Freezes, Boils, /// These two are only looked at: the picture is painted before the lab opens.
+pub enum Number { Edge, Ball, Tinder, Lasts, Stands, Fuel, Comes, Takes, Passes, Melts, Freezes, Bakes, Boils, /// These two are only looked at: the picture is painted before the lab opens.
     Gloss, Glow }
 impl Number {
-    pub const ALL: [Number; 14] = { use Number::*; [Edge, Ball, Tinder, Lasts, Stands, Fuel, Comes, Takes, Passes, Melts, Freezes, Boils, Gloss, Glow] };
-    pub fn name(self) -> &'static str { use Number::*; match self { Edge => "edge", Ball => "ball", Tinder => "tinder", Lasts => "lasts", Stands => "stands", Fuel => "fuel", Comes => "comes", Takes => "takes", Passes => "passes", Melts => "melts", Freezes => "freezes", Boils => "boils", Gloss => "gloss", Glow => "glow" } }
+    pub const ALL: [Number; 15] = { use Number::*; [Edge, Ball, Tinder, Lasts, Stands, Fuel, Comes, Takes, Passes, Melts, Freezes, Bakes, Boils, Gloss, Glow] };
+    pub fn name(self) -> &'static str { use Number::*; match self { Edge => "edge", Ball => "ball", Tinder => "tinder", Lasts => "lasts", Stands => "stands", Fuel => "fuel", Comes => "comes", Takes => "takes", Passes => "passes", Melts => "melts", Freezes => "freezes", Bakes => "bakes", Boils => "boils", Gloss => "gloss", Glow => "glow" } }
     pub fn named(s: &str) -> Option<Number> { Number::ALL.into_iter().find(|n| n.name() == s) }
     /// None where the stuff has no such number.
     pub fn of(self, r: &Row) -> Option<f32> {
         use Number::*;
         let w = &r.warmth;
-        match self { Edge => Some(r.edge), Ball => Some(r.ball), Tinder => Some(r.tinder), Lasts => r.flow.map(|f| f.lasts), Stands => r.flow.map(|f| f.stands), Fuel => r.flow.map(|f| f.fuel), Comes => Some(w.comes), Takes => Some(w.takes), Passes => Some(w.passes), Melts => w.melts.map(|m| m.0), Freezes => w.freezes.map(|m| m.0), Boils => w.boils, Gloss => Some(r.gloss as f32), Glow => Some(r.glow as f32) }
+        match self { Edge => Some(r.edge), Ball => Some(r.ball), Tinder => Some(r.tinder), Lasts => r.flow.map(|f| f.lasts), Stands => r.flow.map(|f| f.stands), Fuel => r.flow.map(|f| f.fuel), Comes => Some(w.comes), Takes => Some(w.takes), Passes => Some(w.passes), Melts => w.melts.map(|m| m.0), Freezes => w.freezes.map(|m| m.0), Bakes => w.bakes.map(|m| m.0), Boils => w.boils, Gloss => Some(r.gloss as f32), Glow => Some(r.glow as f32) }
     }
     /// From where to where it may go in this row, and by how much at a time. None when it is not for changing: a number that
     /// is 0 says that the stuff does not do that at all, and the rules are written on that.
@@ -55,6 +55,7 @@ impl Number {
             Takes if now > 0. => (0.01, 2., 0.05),
             Passes if r.warmth.takes > 0. => (0., 8., 0.25),
             Melts | Freezes => (-50., 200., 5.),
+            Bakes => (100., 1200., 20.),
             Boils => (20., 800., 10.),
             _ => return None,
         })
@@ -65,7 +66,7 @@ impl Number {
         match self {
             Edge => r.edge = to, Ball => r.ball = to, Tinder => r.tinder = to, Comes => w.comes = to, Takes => w.takes = to, Passes => w.passes = to, Boils => w.boils = Some(to),
             Lasts => if let Some(f) = &mut r.flow { f.lasts = to; }, Stands => if let Some(f) = &mut r.flow { f.stands = to; }, Fuel => if let Some(f) = &mut r.flow { f.fuel = to; },
-            Melts => if let Some(m) = &mut w.melts { m.0 = to; }, Freezes => if let Some(m) = &mut w.freezes { m.0 = to; }, Gloss | Glow => {}
+            Melts => if let Some(m) = &mut w.melts { m.0 = to; }, Freezes => if let Some(m) = &mut w.freezes { m.0 = to; }, Bakes => if let Some(m) = &mut w.bakes { m.0 = to; }, Gloss | Glow => {}
         }
     }
 }
@@ -121,6 +122,8 @@ pub fn may(a: Stuff, b: Stuff, how: Meet) -> bool {
         Meet::Cure => runs && o.flow.is_some(),
         Meet::Flash => b == Stuff::Ember && r.airs.is_some_and(|a| a.fuel > 0.),
         Meet::Smother => crate::bank::rests(a).is_some() && b == Stuff::Ember,
+        // It turns where it lies in its heap.
+        Meet::Slake(into) => crate::bank::rests(a).is_some() && crate::damp::wets(b) && into.written().flow.is_none() && into.written().grows.is_none() && into != Stuff::Ember,
         // No rule asks for these yet: whoever writes one says here what it takes.
         Meet::Wake | Meet::Draw => false,
     }
@@ -146,8 +149,9 @@ pub fn met(rows: Option<Rows>) -> Vec<(Stuff, Stuff, Option<Meet>)> {
     MEETINGS.iter().filter(|m| !now.iter().any(|o| pair(m, o))).map(|m| (m.0, m.1, None)).chain(now.iter().filter(|m| !MEETINGS.contains(m)).map(|m| (m.0, m.1, Some(m.2)))).collect()
 }
 /// In one word, and back.
-pub fn word(how: Option<Meet>) -> String { match how { None => "nothing".into(), Some(Meet::Set(s)) => format!("set:{}", s.written().name.replace(' ', "_")), Some(h) => format!("{h:?}").to_lowercase() } }
+pub fn word(how: Option<Meet>) -> String { match how { None => "nothing".into(), Some(Meet::Set(s)) => format!("set:{}", s.written().name.replace(' ', "_")), Some(Meet::Slake(s)) => format!("slake:{}", s.written().name.replace(' ', "_")), Some(h) => format!("{h:?}").to_lowercase() } }
 pub fn said(w: &str) -> Option<Option<Meet>> {
+    if let Some(s) = w.strip_prefix("slake:") { return crate::sheet::stuff(s).map(|s| Some(Meet::Slake(s))); }
     if let Some(s) = w.strip_prefix("set:") { return crate::sheet::stuff(s).map(|s| Some(Meet::Set(s))); }
     [None, Some(Meet::Quench), Some(Meet::Light), Some(Meet::Eat), Some(Meet::Temper), Some(Meet::Melt), Some(Meet::Feed), Some(Meet::Float), Some(Meet::Foul),
         Some(Meet::Sicken), Some(Meet::Mend), Some(Meet::Cure), Some(Meet::Flash), Some(Meet::Toughen), Some(Meet::Smother)].into_iter().find(|h| word(*h) == w)
@@ -231,11 +235,11 @@ mod tests {
     #[test]
     fn a_row_is_printed_as_it_would_be_written() {
         let t = printed(with(None, Stuff::Water, Number::Stands, 0.5), Stuff::Water);
-        assert_eq!(t, "Stuff::Water => const { &Row { name: \"water\", edge: 1.0, ball: 1.0, cracks: 0, tinder: 0.0, gloss: 14, glow: 0, gleams: 0.0, flow: Some(Flow { lasts: 45.0, stands: 0.5, fuel: 0.0, rgb: [38, 62, 74] }), warmth: Warmth { comes: 12.0, takes: 0.03, passes: 0.0, melts: None, freezes: Some((0.0, Stuff::Ice)), boils: Some(100.0) }, grows: None, stirs: 0.0, airs: Some(Airs { name: \"steam\", rises: 0.7, lasts: 3.5, spreads: 2.4, hides: 1.0, chokes: 0.0, scalds: 0.5, fuel: 0.0, rgb: [176, 186, 190] }) } },");
+        assert_eq!(t, "Stuff::Water => const { &Row { name: \"water\", edge: 1.0, ball: 1.0, cracks: 0, tinder: 0.0, gloss: 14, glow: 0, gleams: 0.0, flow: Some(Flow { lasts: 45.0, stands: 0.5, fuel: 0.0, rgb: [38, 62, 74] }), warmth: Warmth { comes: 12.0, takes: 0.03, passes: 0.0, melts: None, freezes: Some((0.0, Stuff::Ice)), bakes: None, boils: Some(100.0) }, grows: None, stirs: 0.0, airs: Some(Airs { name: \"steam\", rises: 0.7, lasts: 3.5, spreads: 2.4, hides: 1.0, chokes: 0.0, scalds: 0.5, fuel: 0.0, rgb: [176, 186, 190] }) } },");
         assert!(printed(None, Stuff::Ice).contains("lasts: f32::INFINITY"));
         // That is Rust: what is pasted here is what `Stuff::Water` was printed as, but for the one number.
         use crate::bank::{Airs, Flow, Row, Warmth};
-        const PASTED: &Row = const { &Row { name: "water", edge: 1.0, ball: 1.0, cracks: 0, tinder: 0.0, gloss: 14, glow: 0, gleams: 0.0, flow: Some(Flow { lasts: 45.0, stands: 0.35, fuel: 0.0, rgb: [38, 62, 74] }), warmth: Warmth { comes: 12.0, takes: 0.03, passes: 0.0, melts: None, freezes: Some((0.0, Stuff::Ice)), boils: Some(100.0) }, grows: None, stirs: 0.0, airs: Some(Airs { name: "steam", rises: 0.7, lasts: 3.5, spreads: 2.4, hides: 1.0, chokes: 0.0, scalds: 0.5, fuel: 0.0, rgb: [176, 186, 190] }) } };
+        const PASTED: &Row = const { &Row { name: "water", edge: 1.0, ball: 1.0, cracks: 0, tinder: 0.0, gloss: 14, glow: 0, gleams: 0.0, flow: Some(Flow { lasts: 45.0, stands: 0.35, fuel: 0.0, rgb: [38, 62, 74] }), warmth: Warmth { comes: 12.0, takes: 0.03, passes: 0.0, melts: None, freezes: Some((0.0, Stuff::Ice)), bakes: None, boils: Some(100.0) }, grows: None, stirs: 0.0, airs: Some(Airs { name: "steam", rises: 0.7, lasts: 3.5, spreads: 2.4, hides: 1.0, chokes: 0.0, scalds: 0.5, fuel: 0.0, rgb: [176, 186, 190] }) } };
         assert_eq!(PASTED, Stuff::Water.written());
     }
 }

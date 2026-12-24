@@ -110,6 +110,7 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Clay,
     Brick,
     Lime,
+    Quicklime,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -200,7 +201,7 @@ figures! {
     Spikes DartPlate Plate Web Snare Rattle Bomb Ward Gem Key Oil Charges Scroll
     WSword WSpear WAxe WPistol WBlunderbuss RChit RHook RGlove RFlint RCant RCut
     DartBolt ArenaArm
-    Torch Banner Shelf Vein TorchStub BarrelStump CrateStump
+    Torch Banner Shelf Vein TorchStub
     /// What rooms made of something are furnished with. A cauldron tips over with `Open`, the way it faces.
     Forge Anvil Tub Cask Cauldron Sac
     /// What holds something back or up. A sluice's gate goes up with `Open`; it is lit when what is behind it is.
@@ -273,10 +274,10 @@ figures! {
     Wick
     /// Of coal; empty with `Dead`.
     Scuttle
-    /// A board on a wall with a hook in it, and the same with somebody's lamp on that.
-    Hook HookLamp Basket
     /// What a miner digs with, by itself.
     WPick
+    /// A board on a wall with a hook in it, and the same with somebody's lamp on that.
+    Hook HookLamp Basket
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.

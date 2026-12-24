@@ -68,12 +68,27 @@ impl Smoke {
     fn put(&mut self, k: usize, i: usize, much: f32) -> f32 {
         let at = k * self.n() + i;
         let got = much.min(1. - self.thick[at]).max(0.);
-        if got <= 0. { return 0.; }
+        if got <= 0. || !self.listed[i] && !self.finds_place(i, got) { return 0.; }
         self.thick[at] += got;
         self.came[k] += got as f64;
-        if !std::mem::replace(&mut self.listed[i], true) { self.on.push(i as u32); }
         (self.any, self.others, self.burns) = (true, self.others || k > 0, self.burns || airs(k).fuel > 0.);
         got
+    }
+    /// A tile that had none is one more to look after. However much is poured before the thinnest are cleared away, there are never more
+    /// than so many: then the thinnest of all makes way at once, or what comes stays out if it is thinner still.
+    fn finds_place(&mut self, i: usize, much: f32) -> bool {
+        if self.on.len() < TILES_MAX + POURS_OVER { self.on.push(i as u32); }
+        else {
+            let all = |t: u32| (0..KINDS).map(|k| self.of_kind(k, t as usize)).sum::<f32>();
+            let Some((l, least)) = self.on.iter().map(|t| all(*t)).enumerate().min_by(|a, b| a.1.total_cmp(&b.1).then(self.on[a.0].cmp(&self.on[b.0]))) else { return false };
+            if least >= much { return false; }
+            // In its very place in the list, which somebody may be going through.
+            let was = std::mem::replace(&mut self.on[l], i as u32) as usize;
+            for k in 0..KINDS { self.lose(k, was, 2.); }
+            self.listed[was] = false;
+        }
+        self.listed[i] = true;
+        true
     }
     /// The one way out.
     fn lose(&mut self, k: usize, i: usize, much: f32) {
@@ -270,7 +285,7 @@ impl World {
     pub fn air_spent(&self, x: f32, y: f32) -> f32 { let i = self.floor.idx(x, y); (0..KINDS).filter(|k| airs(*k).fuel <= 0.).map(|k| self.smoke.of_kind(k, i)).sum::<f32>().min(1.) }
 
     /// So much water, in cells, went up in steam.
-    pub(crate) fn gas_steam(&mut self, x: f32, y: f32, water: f32) { self.gas_pour(Stuff::Water, x, y, water * STEAM, 1.); }
+    pub(crate) fn gas_steam(&mut self, x: f32, y: f32, water: f32) { self.gas_pour(Stuff::Water, x, y, water * STEAM, 1.); self.wafts(Stuff::Water, water * STEAM, (x, y, 0.15), None, 0.5, 1.2); }
 
     pub(crate) fn smoke_step(&mut self) {
         self.smoke.turn += 1;

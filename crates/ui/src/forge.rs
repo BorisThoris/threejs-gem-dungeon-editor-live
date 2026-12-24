@@ -72,11 +72,16 @@ impl Ui {
         let step = ((room.h - if tall { 150. + bh } else { 4. }) / jobs.len() as f32).min(most).max(20.).floor();
         let (list, mut side) = if tall { let l = room.top(step * jobs.len() as f32 + 4.); (l, room) } else { let l = room.left((room.w * 0.47).round()); room.left(8.); (l, room) };
 
+        // Where a phone lies down there may be more of them than there is room for.
+        let full = step * jobs.len() as f32;
+        let off = self.scrolled(ctx, list, full);
+        let clip = (full > list.h).then_some(list);
+        pen.clip = clip.map(|l| l.moved(0., pen.dy));
         let mut chosen = None;
         for (i, j) in jobs.iter().enumerate() {
             // Where there are many, no gap between them: a row is never too low for a finger.
-            let at = r(list.x, list.y + i as f32 * step, list.w, if step < 22. { step } else { step - 2. });
-            let hit = self.nav.item(i as Id, at, None);
+            let at = r(list.x, list.y + i as f32 * step - off, list.w, if step < 22. { step } else { step - 2. });
+            let hit = self.nav.item(i as Id, at, clip);
             // All of it is there already: no fault, and nothing to do.
             let on = matches!(j.work, Work::Bind(s) if w.player.gear.bound.edges[w.player.weapon as usize].is_some_and(|e| e.stuff == s && e.left >= EDGE_TAKES));
             let live = j.can.is_ok();
@@ -106,6 +111,8 @@ impl Ui {
             if hit.go && ctx.device == Device::Touch { self.nav.sounds.push(0); }
         }
 
+        pen.clip = None;
+        self.scrollbar(pen, list, full);
         let look = self.forge.look.min(jobs.len() - 1);
         let j = &jobs[look];
         pen.nine(Nine::Well, side, WHITE);

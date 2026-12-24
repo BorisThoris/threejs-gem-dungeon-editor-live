@@ -80,7 +80,13 @@ async function main(args) {
     const said = [], child = spawn(p.file, p.name === BOTS ? ['--show-output'] : [], { cwd: p.dir, env: { ...process.env, CARGO_MANIFEST_DIR: p.dir, RUST_TEST_THREADS: String(each) }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     child.stdout.on('data', (d) => said.push(d)); child.stderr.on('data', (d) => said.push(d));
     child.on('error', (e) => end({ code: -1, said: e.message }));
-    child.on('close', (code) => end({ code, said: Buffer.concat(said).toString() }));
+    const from = Date.now();
+    child.on('close', (code) => {
+      const all = Buffer.concat(said).toString();
+      // Said at once too, for a run that is stopped before its end.
+      if (code !== 0) console.log(`[suite] red so far: ${p.name}, ${((Date.now() - from) / 1000).toFixed(0)} s\n${all.split('\n').filter((l) => /FAILED|panicked at/.test(l)).join('\n')}`);
+      end({ code, said: all });
+    });
   }));
   fs.writeFileSync(kept, JSON.stringify({ ...before, ...Object.fromEntries(done.map((d) => [d.name, d.seconds])) }));
   const played = done.find((d) => d.name === BOTS), now = tree();

@@ -95,19 +95,29 @@ fn dark(by: u32, wall: bool, e: vec4f) -> f32 {
     }
     return ao;
 }
-/// Its colour under soot and rime, and how much of its shine is left. `d`: how far it is from the foot of the wall.
-fn sooted(m: Mid, wall: bool, w: Way, d: f32, ao: f32, under: vec3f) -> vec4f {
+/// How high water climbs in what each look is faced with. The bank says so: `Soaks::climbs`.
+const CLIMBS = array<f32, 6>(0.5, 0.9, 0.9, 1.2, 1.2, 0.9);
+struct Sooted { color: vec3f, bare: f32, damp: f32 }
+/// Its colour over the damp in it and under soot and rime, how much of its shine is left, and how wet it is. `d`: how far it is
+/// from the foot of the wall.
+fn sooted(m: Mid, wall: bool, w: Way, layer: i32, d: f32, ao: f32, under: vec3f) -> Sooted {
     // Soot climbs the wall over whatever burnt at its foot, and spreads on the ceiling above.
     let p = floor(select(m.at.xy, vec2f(dot(m.at, w.side), m.at.z), wall) * GRAINS);
     let left = left_at(m.at.xy + w.out_.xy * 0.12);
     let high = select(0.72, 1.25 - 0.62 * d, wall);
     let soot = steps(left.x * high - 0.12 - 0.5 * (noise(p * vec2f(0.19, select(0.19, 0.07, wall))) - 0.3), bayer(vec2i(p)));
-    var color = under * mix(vec3f(1.0), vec3f(0.16, 0.13, 0.15), soot);
+    // What is wet at its foot climbs in the wall, and stands there highest where it is wettest. Outdoors that is the rain.
+    var damp = 0.0;
+    if (wall) {
+        let wet = select(left.z, g.soak.x * f32((m.meta_.z >> 3u) & 1u), g.sun.w > 0.5);
+        damp = steps(wet * (1.0 - d / CLIMBS[min(layer, 5)]) * 0.9 - 0.3 * (noise(p * vec2f(0.13, 0.09)) - 0.35), bayer(vec2i(p))) * step(0.01, wet);
+    }
+    var color = under * (1.0 - 0.62 * damp) * mix(vec3f(1.0), vec3f(0.16, 0.13, 0.15), soot);
     if (wall && left.y > 0.0) {
         let k = left.y * (1.0 - smoothstep(0.1, 0.55, d)) - 0.55 * noise(p * 0.4) - 0.12;
         if (k > 0.0) { color = mix(color, RIME * ao, 0.55); }
     }
-    return vec4f(color, 1.0 - soot);
+    return Sooted(color, 1.0 - soot, damp);
 }
 /// Standing water: which way its waves lean at a place, and how high they are there.
 fn waves(q: vec2f) -> vec4f {
@@ -162,7 +172,7 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
     if (!wall && kind != 1u && any(m.lean != vec2f(0.0))) { n = normalize(n + vec3f(m.lean, 0.0)); }
     var glow = aux.a; var gloss = 0.06;
     color *= worn(m, wall, side);
-    if (g.gas.y > 0.5 && g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at + out_ * 0.02, select(1.0, 0.4, wall), select(9.0, m.uv.y * m.size.y, wall && (by & 4u) == 0u)); color = on.rgb; gloss = max(gloss, on.gloss); }
+    if (g.gas.y > 0.5 && g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at, out_, select(9.0, m.uv.y * m.size.y, wall && (by & 4u) == 0u)); color = on.rgb; gloss = max(gloss, on.gloss); }
     let e = edges(m);
     // Earth that has come through a wall, or lies at the foot of it, in the same grains as any other. Round the hole the ends of
     // what is broken still stick out, here further and there less.
@@ -205,8 +215,6 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
     }
     let ao = dark(by, wall, e);
     if (wall) {
-        // Damp climbs from the floor.
-        if (g.sun.w < 0.5 || (by & 8u) != 0u) { color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, e.w)); }
         // Behind earth there is only more of it.
         if (!earth && !raw(m)) { let k = broken(m.at, out_, layer, gx, gy, color, n); color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole; }
     }
@@ -219,7 +227,7 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
         glow = 0.0; gloss = 0.02;
     }
     if (kind == 1u) { color *= 0.8; }
-    if (wall || kind == 1u) { let k = sooted(m, wall, w, e.w, ao, color); color = k.rgb; gloss *= k.a; glow *= k.a; }
+    if (wall || kind == 1u) { let k = sooted(m, wall, w, layer, e.w, ao, color); color = k.color; gloss = max(gloss, 0.08 * k.damp) * k.bare; glow *= k.bare; }
     // A crack where it is on its way down, wider step by step; one that closed again leaves a hair of it in a pale seam.
     if (kind == 1u && m.meta_.w >= 100u && m.meta_.w <= 110u) {
         let p = floor(m.at.xy * GRAINS); let q = p / GRAINS;
@@ -262,7 +270,7 @@ fn covered(m: Mid, wall: bool, w: Way, ao: f32, s: Seen) -> Surface {
     let kind = m.meta_.x & 15u; let water = kind == 6u;
     var color = s.color; var n = s.n; var gloss = s.gloss; var glow = s.glow; var marked = s.marked;
     if (!wall && kind != 1u && !raw(m)) {
-        let l = lying(m.at.xy, m.lean, water, color, ao);
+        let l = lying(m.at, m.lean, water, color, ao);
         if (l.is) {
             color = l.color; glow = l.glow; gloss = max(l.gloss, 0.06); n = normalize(mix(n, l.n, l.over)); marked = l.marked;
         } else {
@@ -337,7 +345,7 @@ fn grown(at: vec2f, up: vec2f, lack: f32, under: vec3f, ao: f32) -> Lying {
     let have = near * (code - what * 4.0 + 1.0) / 4.0;
     let most = max(max(near.x, near.y), max(near.z, near.w));
     let kind = select(select(select(what.w, what.z, near.z >= most), what.y, near.y >= most), what.x, near.x >= most);
-    let look = name_of(kind, 0); let seen = name_of(kind, 2);
+    let look = grower(kind, 0); let seen = grower(kind, 1);
     let q = floor(up * GRAINS);
     let clump = hash(floor((q + vec2f(floor(q.y / 2.0) % 2.0, 0.0)) / 2.0));
     let inside = dot(have, vec4f(1.0)) - lack - 0.16 - 0.5 * noise(q * 0.19) - 0.3 * clump;
@@ -458,6 +466,10 @@ const GRAINS: f32 = 24.0; // to a tile
 fn pool(c: vec2i) -> vec4f { return textureLoad(ground, clamp(c, vec2i(0), vec2i(i32(CELLS) * MAP - 1)), 0) * vec4f(255.0, 1.0, 1.0, 1.0); }
 fn name_of(stuff: f32, k: i32) -> vec4f { return textureLoad(ground, vec2i(i32(stuff - 0.5) * 3 + k, i32(CELLS) * MAP), 0); }
 
+/// The same of what grows, which is counted by itself.
+const GROWERS: i32 = 384;
+fn grower(which: f32, k: i32) -> vec4f { return textureLoad(ground, vec2i(GROWERS + i32(which - 0.5) * 2 + k, i32(CELLS) * MAP), 0); }
+
 /// Stripes for what is slick, broken ones if it carries a charge as well, dots for what carries a charge, a mesh for what sets fire, squares for what eats and bars for what bears a foot.
 fn weave(q: vec2f, how: f32) -> bool {
     let k = i32(how * 255.0 / 36.0 + 0.5); let p = vec2i(q);
@@ -472,10 +484,13 @@ fn weave(q: vec2f, how: f32) -> bool {
 
 fn frozen(stuff: f32) -> f32 { if (stuff < 0.5) { return 0.0; } return step(0.5, name_of(stuff, 1).b); }
 
-fn lying(at: vec2f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
+/// `noise` in a solid, for what is cut at any slope: on a steep side it is no longer drawn out than on a level one.
+fn solid(p: vec3f) -> f32 { let k = floor(p.z); return mix(noise(p.xy + k * 17.3), noise(p.xy + (k + 1.0) * 17.3), smoothstep(0.0, 1.0, p.z - k)); }
+
+fn lying(at: vec3f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
     var o: Lying;
     o.is = false; o.over = 0.0; o.marked = false; o.glow = 0.0; o.gloss = 0.0; o.n = vec3f(0.0, 0.0, 1.0); o.color = floor_;
-    let q = floor(at * GRAINS);
+    let q = floor(at.xy * GRAINS); let high = floor(at.z * GRAINS);
     let c = (q + 0.5) / GRAINS * CELLS - 0.5;
     let i = vec2i(floor(c)); let f = c - floor(c);
     let a = pool(i); let b = pool(i + vec2i(1, 0)); let d = pool(i + vec2i(0, 1)); let e = pool(i + vec2i(1, 1));
@@ -485,6 +500,8 @@ fn lying(at: vec2f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
     if (water) { what *= vec4f(frozen(what.x), frozen(what.y), frozen(what.z), frozen(what.w)); }
     let deep = vec4f(a.g, b.g, d.g, e.g);
     let struck = step(vec4f(0.5), vec4f(a.b, b.b, d.b, e.b));
+    // What is missing to the next depth, of twelve, is how full of water a heap is, in fifteenths.
+    let soaked = clamp((floor(ceil(deep * 12.0 - 0.02) * 21.25) - deep * 255.0) / 15.0, vec4f(0.0), vec4f(1.0));
     let near = vec4f((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
     let still = g.wet.z > 0.5; let plain = g.wet.w >= 1.5; let even = still || g.wet.w - select(0.0, 2.0, plain) > 0.5;
     let time = select(g.eye.w, 0.0, still);
@@ -529,10 +546,25 @@ fn lying(at: vec2f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
             }
             if (more.a > 0.0) {
                 // It heaps: grain by grain, and none of the floor to be seen through it.
-                let r = hash(floor(q / round(more.a * 3.1875)) + 5.0);
+                let r = hash3(floor(vec3f(q, high) / round(more.a * 3.1875)) + 5.0);
                 o.over = 1.0;
                 o.color = ink * ao * (0.6 + 0.6 * r);
                 o.n = normalize(vec3f(lean + fract(r * vec2f(7.0, 31.0)) - 0.5, 1.4));
+                if (more.a > 0.97) {
+                    // Lumps with dark folds between them, each lit on its own side, and their dust thinning out over the floor.
+                    let l = vec3f(q, high) * 0.42 + 11.0; let b = solid(l);
+                    o.color *= 0.2 + 0.5 * smoothstep(0.22, 0.72, b);
+                    o.n = normalize(vec3f(lean + 5.0 * (b - vec2f(solid(l + vec3f(0.42, 0.0, 0.0)), solid(l + vec3f(0.0, 0.42, 0.0)))), 1.2));
+                    o.over = step(dots, inside * 5.0);
+                } else {
+                    // Damp it is dark, and where water stands in it to the top that shines between the grains.
+                    let wet = dot(near * step(vec4f(0.5), what), soaked) / max(dot(near, step(vec4f(0.5), what)), 0.01);
+                    o.color *= 1.0 - 0.5 * smoothstep(0.02, 0.3, wet);
+                    let film = smoothstep(0.75, 0.95, wet);
+                    o.color = mix(o.color, o.color * 0.75 + vec3f(0.006, 0.01, 0.012), film);
+                    o.n = normalize(mix(o.n, vec3f(lean + 0.12 * (vec2f(noise(q * 0.15 + time * 0.3), noise(q * 0.15 + 19.0 - time * 0.3)) - 0.5), 1.4), film * 0.8));
+                    o.gloss = max(o.gloss, film);
+                }
             }
             // It stands a little proud of the stone: a lip that catches the light, and a dark line under it.
             else if (inside < 0.05) { o.color *= 0.62; } else if (inside < 0.11) { o.color = o.color * 1.5 + vec3f(0.012); }

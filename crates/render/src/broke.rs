@@ -2,12 +2,13 @@
 //! lay there (`gem_matter::lay`). For the eyes only; the rules know of the hole and need nothing else.
 
 use gem_core::{building::{Building, Chip, Marked, SIDES}, form::Form, map::Floor};
-use gem_matter::{GRAIN, lay};
+use gem_matter::{GRAIN, Stuff, lay};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bit { pub at: [f32; 3], /// Away from the wall.
-    pub out: [f32; 2], pub rgb: [u8; 3] }
+    pub out: [f32; 2], pub rgb: [u8; 3], pub of: Stuff, /// The same for all that hang together, and tear off as one.
+    pub with: u32 }
 
 /// A hole as the card has it, which holds it in bytes: so that both have the same grains gone.
 pub fn told(c: &Chip) -> [u8; 3] {
@@ -58,7 +59,10 @@ fn out_of(m: &Marked, old: &[Chip], f: &Floor, form: Option<&Form>, bits: &mut V
             for d in was..now {
                 // The face of the wall is on the side it looks to; it goes in from there.
                 let face = |o: i32, k: i32| if o == 0 { k as f32 + a } else { k as f32 + 0.5 + o as f32 * (0.5 - (d as f32 + 0.5) * GRAIN) };
-                bits.push(Bit { at: [face(s.0, m.x), face(s.1, m.y), high], out: [s.0 as f32, s.1 as f32], rgb: lay::page(look, lay::Deep::at(d)).at(u, v).rgb });
+                let l = lay::page(look, lay::Deep::at(d)).at(u, v);
+                let long = crate::ether::flung::long(l.stuff()) as i32;
+                let with = [u, v.div_euclid(long), d, k as i32].into_iter().fold(m.x as u32 ^ (m.y as u32) << 8, |a, b| (a ^ b as u32).wrapping_mul(0x9e37_79b1).rotate_left(13));
+                bits.push(Bit { at: [face(s.0, m.x), face(s.1, m.y), high], out: [s.0 as f32, s.1 as f32], rgb: l.rgb, of: l.stuff(), with });
             }
         } }
     }

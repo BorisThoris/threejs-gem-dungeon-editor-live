@@ -159,6 +159,7 @@ pub const THINGS: &[(ThingKind, Look)] = { use ThingKind::*; &[
     (Sac, big("...x...|..xxx..|.xx+xx.|.x+xxx.|.xxxxx.|..xxx..|.......", MOSS[5])),
     (Sporecap, big("..xxx..|.x+x+x.|xxxxxxx|x+xxx+x|...o...|...o...|..ooo..", RED[4])),
     (Ore, big("xx.....|xx..xx.|....xx.|.xx....|.xx..xx|.....xx|.......", GOLD[4])),
+    (Glim, big("...+...|..+x+..|.+xxx+.|+xxxxx+|.+xxx+.|..+x+..|...+...", BLUE[5])),
     (Slip, big(".xxxxx.|.xooox.|.xxxxx.|.xooox.|.xxxxx.|.xooxx.|.xxxxx.", LINEN[5])),
     (Sluice, big("xxxxxxx|x..x..x|xxxxxxx|x..x..x|xxxxxxx|.+.+.+.|+.+.+.+", BLUE[4])),
     (Post, small(".xxxxx.|...x...|...x...|...x...|...x...|...x...|..xxx..", WOOD[5])),

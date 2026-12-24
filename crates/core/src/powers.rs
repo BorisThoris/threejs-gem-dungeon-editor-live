@@ -322,7 +322,7 @@ impl World {
         let (s, n) = match b {
             Broken::Prop(i) => made_of(crate::props::stance(&self.floor.things[i])?.0).map(|s| (s, MEND_TAKES)),
             Broken::Door(i) => made_of(door_figure(&self.floor, &self.floor.doors[i])).map(|s| (s, MEND_TAKES)),
-            Broken::Gap(_) => Some((Stuff::Stone, MEND_TAKES)),
+            Broken::Gap(i) => { let g = &self.sim.gaps[i]; Some((self.floor.faced((g.y * self.floor.w + g.x) as usize), MEND_TAKES)) }
             Broken::Plates => { let p = plan(self.player.gear.plates.as_ref()?.0); Some((p.slots.iter().find(|s| s.worn).map_or(Stuff::Iron, |s| s.stuff), MEND_TAKES)) }
             Broken::Blade => Some((Stuff::Iron, MEND_TAKES / 2)),
             Broken::Mob(_) | Broken::Lamp => None,
@@ -332,14 +332,14 @@ impl World {
     fn would_mend(&self, at: Spot) -> Result<(), String> {
         let b = self.broken(at).ok_or(Power::Mend.nothing())?;
         if let Broken::Gap(i) = b { self.gap_free(i)?; }
-        match self.mend_takes(b) { Some((s, n)) if self.player.craft.store.of(s) < n => Err(format!("That takes a good handful of {}, and you have not enough.", s.row().name)), _ => Ok(()) }
+        match self.mend_takes(b) { Some((s, n)) if self.player.craft.store.towards(s, n) < n => Err(format!("That takes a good handful of {}, and you have not enough.", s.row().name)), _ => Ok(()) }
     }
     fn make_whole(&mut self, at: Spot) {
         let Some(b) = self.broken(at) else { return };
         if let Some((s, n)) = self.mend_takes(b) {
-            self.player.craft.store.spend(s, n);
+            let paid = self.player.craft.store.pays(s, n).unwrap_or([(s, 0); 2]);
             // Plates pay for what grows back on them, below.
-            if b != Broken::Plates { self.sim.owing[s as usize] = self.sim.owing[s as usize].saturating_sub(n as u32); }
+            if b != Broken::Plates { for (s, n) in paid { self.sim.owing[s as usize] = self.sim.owing[s as usize].saturating_sub(n as u32); } }
         }
         match b {
             Broken::Prop(i) => self.mend_prop(i), Broken::Door(i) => self.mend_door(i), Broken::Gap(i) => self.mend_gap(i),
@@ -383,7 +383,7 @@ impl World {
         let (x, y) = (self.sim.gaps[i].x, self.sim.gaps[i].y);
         let on = |a: f32, b: f32| (a - x as f32 - 0.5).abs().max((b - y as f32 - 0.5).abs()) < 1.;
         let k = (y * self.floor.w + x) as usize;
-        self.sim.owing[Stuff::Stone as usize] += GAP_OWES;
+        self.sim.owing[self.floor.faced(k) as usize] += GAP_OWES;
         // Its own stones go back into it.
         self.lost.retain(|l| l.figure != gem_matter::Figure::Block || !on(l.at.0, l.at.1));
         for t in &mut self.floor.things { if lies_on(t, x, y) { t.gone = true; } }

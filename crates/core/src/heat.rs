@@ -190,10 +190,11 @@ impl World {
 
     // ------------------------------------------------------------ the blade
     /// Iron through fire keeps some of it.
-    pub(crate) fn light_blade(&mut self) {
+    /// `at`: how far along it the fire was, 0 at the guard and 1 at the tip.
+    pub(crate) fn light_blade(&mut self, at: f32) {
         let (x, y) = (self.player.x, self.player.y);
         if self.player.blade_lit_until <= self.time { self.emit(Ev::BladeLit, x, y, 0.); }
-        self.player.blade_lit_until = self.time + crate::tuning::ether::BLADE_BURNS * self.burns_on();
+        self.blade_catches(at);
     }
     /// Whether the blade lights what it cuts.
     pub(crate) fn blade_sears(&self) -> bool { self.player.blade_fire(self.time) >= BLADE_SEARS || self.player.gear.glows(self.player.weapon) }
@@ -201,11 +202,12 @@ impl World {
     pub(crate) fn swept(&mut self, reach: f32, arc: f32, stopped: bool) {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let through = |f: &Fire| { let (dx, dy) = (f.x as f32 + 0.5 - x, f.y as f32 + 0.5 - y); f.heat > 0.35 && dx.hypot(dy) < reach && angle_gap(dy.atan2(dx), face) < arc && clear(&self.floor, x, y, x + dx, y + dy, false) };
-        if self.fires.iter().any(through) { self.light_blade(); }
+        let near = self.fires.iter().filter(|f| through(f)).map(|f| (f.x as f32 + 0.5 - x).hypot(f.y as f32 + 0.5 - y)).fold(f32::MAX, f32::min);
+        if near < f32::MAX { self.light_blade(near / reach); }
         let Some((tx, ty)) = self.floor_ahead(reach).filter(|_| !stopped) else { return };
         if self.shatter(tx, ty, EDGE_CRACKS) { return; }
         let hot = self.blade_sears();
-        if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(); }
+        if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(1.); }
         else if self.bathes(tx, ty) {}
         // Poison goes through the water it is in.
         else if !hot && self.poison_at(tx, ty, false) > 0. { self.dip(tx, ty); }
@@ -266,7 +268,7 @@ impl World {
     /// Whether enough cold there to freeze anything at once would freeze something.
     pub(crate) fn would_freeze(&self, x: f32, y: f32, r: f32) -> bool {
         let n = (r * CELLS as f32).ceil() as i32;
-        let room = self.pools.cells.len() < POOLS_MAX;
+        let room = self.pools.room(Stuff::Ice);
         (-n..=n).any(|j| (-n..=n).any(|i| self.frosts(x, y, r, i, j).is_some_and(|c| c.2.row().warmth.freezes.is_some() && (room || !c.3))))
     }
     /// How warm it is for something that lies on the floor here.
