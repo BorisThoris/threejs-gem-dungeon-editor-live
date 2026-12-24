@@ -1,5 +1,5 @@
-//! Runs on tape: `record <file> [--seed N] [--delver N] [--steps N] [--yard]` has the bot play one, from the first floor or from the yard, `play <file> [--to STEP]` does it all
-//! again and says where it stands and where it parts from the tape, `compare <file> <file>` says where two of them part.
+//! Runs on tape: `record <file> [--seed N] [--delver N] [--steps N] [--yard]` has the bot play one, from the first floor or from the yard, `play <file> [--to STEP] [--lifts]` does it all
+//! again and says where it stands and where it parts from the tape, if asked with the place lifted and laid again after every step, `compare <file> <file>` says where two of them part.
 
 use gem_core::bot::Bot;
 use gem_core::tape::{Between, Parted, Player, Recorder, Start, Tape};
@@ -9,11 +9,11 @@ use std::time::Instant;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let word = |i: usize| args.get(i).unwrap_or_else(|| stop("record <file> [--seed N] [--delver N] [--steps N] [--yard] | play <file> [--to STEP] | compare <file> <file>"));
+    let word = |i: usize| args.get(i).unwrap_or_else(|| stop("record <file> [--seed N] [--delver N] [--steps N] [--yard] | play <file> [--to STEP] [--lifts] | compare <file> <file>"));
     let number = |name: &str, or: u32| args.iter().position(|a| a == name).map_or(or, |i| args.get(i + 1).and_then(|n| n.parse().ok()).unwrap_or_else(|| stop(&format!("{name} wants a number"))));
     match &word(0)[..] {
         "record" => record(word(1), number("--seed", 7), number("--delver", 0), number("--steps", 5 * 60 * 60), args.iter().any(|a| a == "--yard")),
-        "play" => play(&load(word(1)), number("--to", u32::MAX)),
+        "play" => play(&load(word(1)), number("--to", u32::MAX), args.iter().any(|a| a == "--lifts")),
         "compare" => compare(&load(word(1)), &load(word(2))),
         what => stop(&format!("no such thing as {what}")),
     }
@@ -48,10 +48,10 @@ fn record(file: &str, seed: u32, delver: u32, steps: u32, yard: bool) {
     println!("{} steps, {} bytes; recording took {:.1} us a step\n{}", r.tape().steps(), text.len(), took * 1e6 / r.tape().steps().max(1) as f64, stands(&w));
 }
 
-fn play(t: &Tape, to: u32) {
+fn play(t: &Tape, to: u32, lifts: bool) {
     let Some((mut w, mut p)) = Player::new(t) else { stop("this build cannot begin that run") };
     let at = Instant::now();
-    while p.at() < to && p.step(&mut w) { w.events.clear(); }
+    while p.at() < to && p.step(&mut w) { w.events.clear(); if lifts { w.lab_lifts(); } }
     println!("step {} of {}, played in {:.2}s\n{}", p.at(), t.steps(), at.elapsed().as_secs_f64(), stands(&w));
     if !p.tells() { println!("its marks were made by another count: nothing to be said of where it parts"); std::process::exit(1); }
     if let Some(d) = p.parted() { println!("parts {}", parts(d)); std::process::exit(1); }
