@@ -79,3 +79,36 @@ fn nothing_goes_on_foot_unheard() {
         assert!(w.mobs[0].legged() != goes_on, "{kind:?}: {goes_on}");
     }
 }
+
+/// The Warden's knocks are for the other end of the floor, and there they can still be counted.
+#[test]
+fn the_wardens_count_is_heard_all_over_the_floor() {
+    let mut faintest = f32::MAX;
+    for seed in 1..=6 {
+        let w = World::new(seed, gem_core::Delver::ALL[0]);
+        for r in &w.floor.rooms {
+            let e = Event { kind: Ev::Knock, x: r.x as f32 + r.w as f32 / 2., y: r.y as f32 + r.h as f32 / 2., n: 1., cells: 3, mob: Some(MobKind::Warden), ..Default::default() };
+            let mut gain = 0.;
+            Listener::default().frame(Some(&w), View::default(), &[e], false, 1., 1., DT, |c| if let Cmd::Play { ev: Ev::Knock, at, .. } = c { gain = at.gain; });
+            faintest = faintest.min(gain);
+        }
+    }
+    assert!(faintest > 0.012, "somewhere there is only {faintest} of it");
+    // Three of them, a long way off and through stone.
+    let t = Touch { on: Stuff::Iron, by: Stuff::Iron, state: State::Hollow, size: 0.75, force: 0.7, mail: 0. };
+    let mut a = Audio::new(48000., 4);
+    a.apply(Cmd::Scene(Scene { live: true, music: 0., ..Scene::empty() }));
+    a.render(&mut vec![0.; 9600]);
+    let slot = (gem_core::tuning::knocks::APART * 100.) as usize;
+    let mut loud = vec![];
+    for i in 0..slot * 3 {
+        if i % slot == 0 { a.apply(Cmd::Play { ev: Ev::Knock, n: t.pack(), at: gem_audio::voice::Place { gain: 0.1, cut: 400., wet: 0.5, ..HERE } }); }
+        let mut b = vec![0.; 960];
+        a.render(&mut b);
+        loud.push((b.iter().map(|x| x * x).sum::<f32>() / 960.).sqrt());
+    }
+    for k in loud.chunks(slot) {
+        let (first, last) = (k[..8].iter().fold(0f32, |a, b| a.max(*b)), k[slot - 6..].iter().fold(0f32, |a, b| a.max(*b)));
+        assert!(first > last * 2.5, "each stands by itself: {first} and then {last}");
+    }
+}

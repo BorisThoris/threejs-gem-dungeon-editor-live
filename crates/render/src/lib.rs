@@ -20,8 +20,10 @@ mod lens;
 mod level;
 mod look;
 mod marks;
+mod broke;
 pub mod palette;
 mod haze;
+pub mod laid;
 mod pools;
 mod places;
 mod cast;
@@ -58,7 +60,7 @@ pub struct Renderer {
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
     offscreen: Option<Texture>, format: TextureFormat,
     w: u32, h: u32, scale: u32, ui_scale: u32, hand: f32,
-    atlas: Atlas, level: Level, marks: marks::Marks, haze: haze::Haze, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32,
+    atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32,
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
     pub lens: Lens, /// Which of `STEPS` the scene is drawn at, and who chooses while the player does not.
@@ -125,7 +127,7 @@ impl Renderer {
         let targets = gpu.targets(size, STEPS[0].div, None);
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
-            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
+            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
             step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., under_sky: false, outside: 0., dazzled: 0.,
@@ -212,6 +214,8 @@ impl Renderer {
         self.ui_scale = settings.ui_scale.max(1);
 
         // --- what there is to see
+        // The title's floor is one of the dungeon's, but nobody has cut an alcove into it.
+        if self.on_title != world.is_none() { self.level.at(f32::NEG_INFINITY); }
         if self.on_title != world.is_none() { self.on_title = world.is_none(); self.fx.clear(); self.cam.forget(); self.hands.forget(); }
         if world.is_none() && self.title.is_none() {
             let mut f = Floor::generate(7, 3, Options::default());
@@ -238,6 +242,7 @@ impl Renderer {
         let fresh = self.level.update(floor);
         if fresh { self.gpu.send_highs(&self.level.highs); }
         let hazy = self.haze.follow(world, &mut self.level, fresh);
+        self.broke.follow(world.map(|w| &w.building), floor, fresh || new);
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
 
         self.grains.begin(dt, self.lens);
@@ -247,6 +252,7 @@ impl Renderer {
             self.grains.blow(e, ground);
             if let (gem_core::Ev::Arc, Some(w)) = (e.kind, world) { self.pools.strike(w, e.x, e.y); }
         }
+        self.cam.calm = settings.calm;
         match (world, &title) {
             (Some(w), _) => self.cam.follow(w, view, alpha, dt, settings.bob),
             (None, Some((f, path))) => self.cam.stroll(f, path, self.time, dt),
@@ -269,6 +275,7 @@ impl Renderer {
         if let Some(w) = world.filter(|w| w.floor.under_sky(eye[0], eye[1])) { let l = &self.level; self.fx.open_air(w, eye, dt, |x, y| l.ground_at(x, y)); }
         else { self.fx.air(&mix, eye[0] - 8., eye[1] - 8., 16., 16., dt); }
         self.fx.ground(floor, [eye[0], eye[1]], dt);
+        if let Some(w) = world { self.fx.breath(w, eye, self.cam.fwd, dt); }
         self.fx.step(dt, floor, time);
         self.pools.frame(&self.gpu, world, self.lens, dt);
         self.scene.note(events);
@@ -277,7 +284,7 @@ impl Renderer {
         self.grains.end(&self.gpu, &self.cam);
         self.fx.draw(&mut self.scene.marks, &self.cam);
 
-        let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, ui, ui_scale: self.ui_scale as f32, calm: settings.calm, weak: settings.touch_controls, struck: &self.pools.sparks, dt };
+        let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, ui, ui_scale: self.ui_scale as f32, calm: settings.calm, weak: settings.touch_controls, struck: &self.pools.sparks, broke: &self.broke.bits, dt };
         self.ether.frame(&self.gpu, &self.targets, &now, events);
 
         // --- one buffer for every instance
@@ -297,7 +304,7 @@ impl Renderer {
         if self.map_version != Some(ui.map.version) { self.map_version = Some(ui.map.version); self.gpu.send_map(ui.map.w, ui.map.h, &ui.map.rgba); }
 
         let g = &self.grade;
-        let [wind, fall, soak] = grass::weather(world, self.lens, settings.calm, settings.flashes);
+        let [wind, fall, soak, warmth] = grass::weather(world, self.lens, settings.calm, settings.flashes);
         let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), world.map_or(0.25, |w| w.sky.cloud)));
         self.under_sky = up.is_some();
         let mut day = up.unwrap_or_default();
@@ -329,7 +336,7 @@ impl Renderer {
             air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, self.outside, world.map_or(0., |w| w.hour()) / 24. * std::f32::consts::TAU],
             sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, !self.level.highs.is_empty() as u8 as f32), moon: c3(day.moon, self.level.top),
             under: self.scene.under,
-            wind, fall, soak,
+            wind, fall, soak, warmth,
             fair: day.tints, ill: day.tints, omens, falls: [[0.; 4]; 8],
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
@@ -477,7 +484,7 @@ mod tests {
         use crate::gpu::Globals;
         use std::mem::offset_of;
         macro_rules! at { ($($f:ident),+) => { vec![$((stringify!($f).trim_end_matches('_'), offset_of!(Globals, $f))),+] } }
-        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, fair, ill, omens, falls);
+        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, fair, ill, omens, falls);
         let module = naga::front::wgsl::parse_str(include_str!("shaders/common.wgsl")).unwrap();
         let (members, span) = module.types.iter().find_map(|(_, t)| match &t.inner { naga::TypeInner::Struct { members, span } if t.name.as_deref() == Some("Globals") => Some((members, *span)), _ => None }).unwrap();
         let theirs: Vec<(&str, usize)> = members.iter().map(|m| (m.name.as_deref().unwrap().trim_end_matches('_'), m.offset as usize)).collect();

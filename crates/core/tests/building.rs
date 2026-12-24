@@ -160,6 +160,16 @@ fn nothing_else_ever_opens() {
             (b.on, b.t) = (true, 0.01);
             if k % 8 == 0 { w.player.lives = 9; w.player.gems = 0; w.step(&Input::default()); w.events.clear(); }
         }
+        // A third of the floor may miss one of them: those get a bomb of their own.
+        for _ in 0..4 {
+            for i in weak.iter().filter(|i| !w.floor.tiles[**i].open()).copied().collect::<Vec<_>>() {
+                for d in gem_core::building::SIDES {
+                    let (x, y) = ((i as i32 % w.floor.w + d.0) as f32 + 0.5, (i as i32 / w.floor.w + d.1) as f32 + 0.5);
+                    if w.floor.tile(x, y).open() { w.lab_bomb(x, y); }
+                }
+            }
+            for _ in 0..30 { w.player.lives = 9; w.player.gems = 0; w.step(&Input::default()); w.events.clear(); }
+        }
         for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || weak.contains(&i) || hollow.contains(&i), "seed {n}: {i} opened"); }
         // Those that had too little of it get theirs from right beside them.
         for _ in 0..4 { for i in weak.iter().map(|i| *i as i32) { for j in [i - 1, i + 1, i - w.floor.w, i + w.floor.w] {

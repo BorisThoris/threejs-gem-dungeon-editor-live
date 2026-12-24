@@ -54,8 +54,8 @@ pub struct Held { all: [State; HUMS], sr: f32 }
 const AIR: [[f32; 7]; 6] = [
     [190., 0.7, 0.30, 520., 3.0, 0.05, 0.10], // timber: close, dry, and it creaks
     [140., 0.8, 0.34, 330., 4.0, 0.08, 0.05], // stone: a long draught
-    [240., 0.6, 0.20, 1900., 1.2, 0.030, 0.22], // moss: soft, and dripping
-    [110., 1.2, 0.36, 760., 5.0, 0.05, 0.45], // cistern: hollow, and dripping a lot
+    [240., 0.6, 0.20, 1900., 1.2, 0.030, 0.22], // moss: soft
+    [110., 1.2, 0.36, 760., 5.0, 0.05, 0.45], // cistern: hollow
     [85., 0.9, 0.60, 420., 1.0, 0.08, 0.16], // ember: a furnace a long way down
     [160., 1.5, 0.26, 1150., 9.0, 0.06, 0.07], // bone: the draught has a voice in it
 ];
@@ -160,7 +160,6 @@ fn voice(h: Hum, s: &mut State, b: &mut Buf, sr: f32, pool: &mut Pool, chord: &[
             s.f[1].set(820. + 500. * laps[1], 2.5, sr);
             let (g0, g1) = (0.35 * laps[0] * laps[1] + 0.05, 0.22 * laps[2] * laps[0]);
             for y in b.iter_mut() { let n = s.dice.bi(); *y = s.f[0].band(n) * g0 + s.f[1].band(n) * g1; }
-            if s.due(0.9, sr) { drip(s, pool, 0.5); }
             0.4
         }
         Hum::Warden => {
@@ -373,14 +372,6 @@ fn voice(h: Hum, s: &mut State, b: &mut Buf, sr: f32, pool: &mut Pool, chord: &[
     }
 }
 
-fn drip(s: &mut State, pool: &mut Pool, gain: f32) {
-    let f = 620. + 900. * s.dice.unit();
-    let mut at = s.place(gain, 0.9);
-    at.pan = (at.pan + s.dice.bi() * 0.7).clamp(-0.9, 0.9);
-    pool.add(Tone { f, to: f * 2.1, slide: 0.03, a: 0.002, d: 0.08, amp: 0.22, ..T }, at, 1);
-    if s.dice.chance(0.4) { pool.add(Tone { f: f * 1.5, to: f * 3., slide: 0.02, d: 0.05, amp: 0.1, at: 0.09, ..T }, at, 1); }
-}
-
 /// What the empty room does now and then. All of it softer and higher, or shorter, than anything that can hurt you.
 fn stir(biome: f32, s: &mut State, pool: &mut Pool) {
     let mut at = s.place(0.6, 0.9);
@@ -389,7 +380,8 @@ fn stir(biome: f32, s: &mut State, pool: &mut Pool) {
     let r = s.dice.unit();
     match (biome + 0.5) as u32 {
         0 => pool.add(Tone { src: Src::Pulse(0.12), f: 44. + 30. * r, to: 60., slide: 0.4, pass: Some(Pass::Band), c: 600. + 300. * r, q: 6., a: 0.08, h: 0.25, d: 0.2, amp: 0.13, vib: (6., 1.5), ..T }, at, 1),
-        2 | 3 => drip(s, pool, 0.55),
+        // What drips there falls from the roof, where that is damp (`gem_core::drips`).
+        2 | 3 => {}
         4 => for i in 0..2 { pool.add(Tone { src: Src::Grit(120.), pass: Some(Pass::Band), c: 1500. + 900. * r, a: 0.02, h: 0.1, d: 0.4, amp: 0.25, at: i as f32 * 0.2, ..T }, at, 1); },
         5 => for i in 0..3 { pool.add(Tone { src: Src::Strike(Body::Bone, 0.4), f: 500. + 600. * r, d: 0.06, amp: 0.1, at: i as f32 * 0.11, loose: 0.15, ..T }, at, 1); },
         _ => { pool.add(Tone { src: Src::Grit(70.), pass: Some(Pass::Band), c: 1100. + 700. * r, a: 0.02, h: 0.08, d: 0.3, amp: 0.25, ..T }, at, 1); pool.add(Tone { src: Src::Strike(Body::Stone, 0.4), f: 330. + 200. * r, d: 0.08, amp: 0.1, at: 0.15, ..T }, at, 1); }
