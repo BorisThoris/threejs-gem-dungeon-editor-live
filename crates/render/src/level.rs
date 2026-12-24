@@ -49,6 +49,12 @@ fn leans(f: &Floor, x: i32, y: i32) -> [[i8; 4]; 2] {
     let fall = |dx: i32, dy: i32| std::array::from_fn(|k| byte((near(k, at[k].0 - dx, at[k].1 - dy) - near(k, at[k].0 + dx, at[k].1 + dy)) / 2.));
     [fall(1, 0), fall(0, 1)]
 }
+/// A piece of a heap, `wide` each way: how high its corners are, and how steeply each falls east and south.
+pub fn on_heap(at: [f32; 2], wide: f32, ground: f32, tops: [f32; 4], falls: [[f32; 4]; 2], biome: u8) -> Slab {
+    let byte = |v: f32| (v / 1.5 * 127.).round().clamp(-127., 127.) as i8;
+    Slab { pos: [at[0], at[1], ground, ground], size: [wide; 2], meta: [FLOOR, biome, 0, 0], // Never all level, or it would not be drawn from underneath.
+        lift: lifts(ground, tops).map(|l| l * 2 + if l == 0 { 2 } else { 0 }), lean: falls.map(|f| f.map(byte)) }
+}
 /// Whether the corner north-west of a tile is one of wild rock, with nothing built or roofed at it.
 fn slips(f: &Floor, x: i32, y: i32) -> bool {
     let at = [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)];
@@ -118,6 +124,8 @@ pub struct Level {
     /// What is to be seen of the roof, by tile: `BROKEN` where it has come down, `SCAR` where it cracked and held,
     /// `CRACKS` and up to 3 more where it is on its way, or how much is asked of it, 1 to `MOST`.
     pub over: Vec<u8>,
+    /// What is heaped on the floor. Send its slabs when it says so.
+    pub heaps: crate::heaps::Heaps,
     flags: Vec<u8>, open: u32, /// How far on the run was when last seen.
     time: f32,
 }
@@ -453,7 +461,9 @@ impl Level {
         for (t, h) in self.texels.iter_mut().zip(&all) { if t[0] < 128 && t[2] & 64 != 0 { t[2] = t[2] & 0xc0 | ((h + CONE * 1.42 + 2.) * 2.).ceil().clamp(0., 63.) as u8; } }
     }
 
-    pub fn ground_at(&self, x: f32, y: f32) -> f32 {
+    /// Where whatever stands there is drawn: on the ground, or on what is heaped there.
+    pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.floor_at(x, y) + self.heaps.over(x, y) }
+    fn floor_at(&self, x: f32, y: f32) -> f32 {
         let (u, v) = (x - x.floor(), y - y.floor());
         let (x, y) = (x.floor() as i32, y.floor() as i32);
         if x < 0 || y < 0 || x >= self.w || y >= self.h { return 0. }

@@ -261,6 +261,8 @@ pub mod wet {
     pub const DROP: f32 = 0.10;
     /// Cells' worth of water that puts out a burning tile, and is gone in doing it.
     pub const QUENCHES: f32 = 0.8;
+    /// Cells' worth of what heaps that puts out a burning tile. It stays there.
+    pub const SMOTHERS: f32 = 3.;
     /// Cells' worth in a barrel, and how much runs out of a hole in a second.
     pub const BARREL_HOLDS: f32 = 34.;
     pub const BARREL_RUNS: f32 = 6.;
@@ -1676,4 +1678,12 @@ pub mod odd {
     pub const DRY: u32 = 3;
     /// How many of the last found are not drawn again yet.
     pub const LAST: usize = 3;
+}
+
+/// What pours and heaps (`heaps.rs`).
+pub mod heaps {
+    /// How high a full cell of it stands, in tiles.
+    pub const HIGH: f32 = 1.;
+    /// The least that slides, in full cells: less than that stays, or a heap would never come to rest.
+    pub const LEAST: f32 = 0.004;
 }

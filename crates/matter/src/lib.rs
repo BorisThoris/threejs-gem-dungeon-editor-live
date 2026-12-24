@@ -81,7 +81,13 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     /// Stone that draws whatever is loose, and iron most.
     Lode,
     /// It lives on what it touches, and starves without.
-    Void }
+    Void,
+    /// What pours and heaps, from here on: see `rests` in `bank`. Stone worn to dust.
+    Sand,
+    /// Stone broken small.
+    Gravel,
+    /// What everything that grew has left behind.
+    Earth }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]

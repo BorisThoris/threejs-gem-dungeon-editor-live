@@ -26,7 +26,8 @@ pub enum Trait { /// What it does to an edge, and whether a ball does better.
     Melts, Freezes, /// What it does where it grows: to a step, to the dark, and to what lies in it.
     Hushes, Shines, Stills, /// It gives way at once to a blow that is heavy enough, and makes an edge of its own.
     Cracks, Hones, /// It lies in pools, and that is all there is to say of it.
-    Runs }
+    Runs, /// It lies in heaps, and slides where one is too steep.
+    Heaps }
 /// Whether anything there is has some of it in its blueprint.
 fn built(s: Stuff) -> bool {
     static OF: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
@@ -39,7 +40,7 @@ pub fn there(s: Stuff) -> bool { built(s) || s.row().flow.is_some() || s.row().g
 /// The rows of `MEETINGS` a page has something to say about: what the stuff is in, and what leaves it behind.
 pub fn concerns(s: Stuff, row: &(Stuff, Stuff, Meet)) -> bool { row.0 == s || row.1 == s || matches!(row.2, Meet::Set(_)) && s == crate::tuning::flow::CRUST }
 impl Trait {
-    pub const ALL: [Trait; 14] = { use Trait::*; [Blade, Ball, Fire, Sears, Carries, Slick, Melts, Freezes, Hushes, Shines, Stills, Cracks, Hones, Runs] };
+    pub const ALL: [Trait; 15] = { use Trait::*; [Blade, Ball, Fire, Sears, Carries, Slick, Melts, Freezes, Hushes, Shines, Stills, Cracks, Hones, Runs, Heaps] };
     /// Whether there is anything of the kind to say of a stuff.
     pub fn of(self, s: Stuff) -> bool {
         let k = s.row();
@@ -49,6 +50,7 @@ impl Trait {
             Trait::Melts => k.warmth.melts.is_some(), Trait::Freezes => k.warmth.freezes.is_some(),
             Trait::Hushes => k.grows.is_some_and(|g| g.hush > 0.), Trait::Shines => k.grows.is_some_and(|g| g.light > 0), Trait::Stills => k.grows.is_some_and(|g| g.holds),
             Trait::Cracks => k.cracks > 0, Trait::Hones => s.hone().is_some(),
+            Trait::Heaps => bank::rests(s).is_some(),
             Trait::Runs => k.flow.is_some() && !Trait::ALL.into_iter().any(|t| t != Trait::Runs && t.of(s)),
         }
     }
@@ -181,7 +183,7 @@ impl Learnt {
                 if c.stuff.row().tinder > 0. && unseen(c.stuff, Trait::Fire) && burns(x, y) { mark(c.stuff, Trait::Fire, x, y); }
                 if unseen(c.stuff, Trait::Sears) && burns(x, y) { mark(c.stuff, Trait::Sears, x, y); }
                 if !wet && c.deep > 0.4 { mark(c.stuff, Trait::Shines, x, y); }
-                if wet { mark(c.stuff, Trait::Runs, x, y); }
+                if wet { mark(c.stuff, Trait::Runs, x, y); mark(c.stuff, Trait::Heaps, x, y); }
             }
             for f in &w.fires { mark(Stuff::Ember, Trait::Sears, f.x as f32 + 0.5, f.y as f32 + 0.5); }
             if turn == 0 {

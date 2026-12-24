@@ -24,6 +24,7 @@ pub mod ground;
 pub mod growth;
 pub mod falls;
 pub mod heights;
+pub mod heaps;
 pub mod levels;
 mod heat;
 pub mod map;

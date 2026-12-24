@@ -63,6 +63,10 @@ impl Stuff {
             Stuff::Stone => const { &Soaks { rest: 0.05, holds: 0.06, drinks: 0.12, passes: 0.03, dries: 0.008, dry: 1.3, full: 1.1, frozen: 1.2, split: 6., swells: 0., fires: 1., lives: false, feeds: None } },
             Stuff::Clinker => const { &Soaks { rest: 0., holds: 0.2, drinks: 0.5, passes: 0.1, dries: 0.012, dry: 1., full: 1.1, frozen: 1.3, split: 5., swells: 0., fires: 1., lives: false, feeds: None } },
             Stuff::Ash => const { &Soaks { rest: 0., holds: 1.5, drinks: 2., passes: 0.5, dries: 0.01, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None } },
+            // Water goes through sand and stays in earth.
+            Stuff::Sand => const { &Soaks { rest: 0.05, holds: 0.3, drinks: 1.5, passes: 0.6, dries: 0.012, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None } },
+            Stuff::Gravel => const { &Soaks { rest: 0., holds: 0.1, drinks: 1.5, passes: 0.8, dries: 0.02, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None } },
+            Stuff::Earth => const { &Soaks { rest: 0.2, holds: 0.4, drinks: 0.8, passes: 0.3, dries: 0.004, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None } },
             Stuff::Iron | Stuff::Wilful | Stuff::Lode => const { &film(1.5, 1.8) },
             Stuff::Gold => const { &film(1., 1.) },
             Stuff::Gem => const { &film(1.5, 2.) },
@@ -97,7 +101,7 @@ pub fn sickens(what: Stuff, s: Stuff) -> bool { matches!(meet(what, s), Some((Me
 /// Whether it is worse than what is only there. Where two are in the water, that is the one to keep count of.
 fn harms(what: Stuff) -> bool { crate::bank::MEETINGS.iter().any(|m| m.0 == what && matches!(m.2, Meet::Eat | Meet::Sicken)) }
 /// Whether anything can be wet with it.
-pub fn wets(s: Stuff) -> bool { s.row().flow.is_some() && s.row().warmth.melts.is_none() && !crate::bank::sears(s) }
+pub fn wets(s: Stuff) -> bool { s.row().flow.is_some() && s.row().warmth.melts.is_none() && !crate::bank::sears(s) && crate::bank::rests(s).is_none() }
 
 impl Damp {
     pub fn rest(s: Stuff) -> Damp { Damp { wet: s.soaks().rest, cold: 0., of: Stuff::Water, with: Stuff::Water, share: 0. } }

@@ -179,7 +179,7 @@ fn covered(m: Mid, wall: bool, w: Way, ao: f32, s: Seen) -> Surface {
     let kind = m.meta_.x; let water = kind == 6u;
     var color = s.color; var n = s.n; var gloss = s.gloss; var glow = s.glow; var marked = s.marked;
     if (!wall && kind != 1u) {
-        let l = lying(m.at.xy, water, color, ao);
+        let l = lying(m.at.xy, m.lean, water, color, ao);
         if (l.is) {
             color = l.color; glow = l.glow; gloss = max(l.gloss, 0.06); n = normalize(mix(n, l.n, l.over)); marked = l.marked;
         } else {
@@ -378,7 +378,7 @@ fn weave(q: vec2f, how: f32) -> bool {
 
 fn frozen(stuff: f32) -> f32 { if (stuff < 0.5) { return 0.0; } return step(0.5, name_of(stuff, 1).b); }
 
-fn lying(at: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
+fn lying(at: vec2f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
     var o: Lying;
     o.is = false; o.over = 0.0; o.marked = false; o.glow = 0.0; o.gloss = 0.0; o.n = vec3f(0.0, 0.0, 1.0); o.color = floor_;
     let q = floor(at * GRAINS);
@@ -433,8 +433,15 @@ fn lying(at: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
                 let bent = q + 9.0 * vec2f(noise(q * 0.07), noise(q * 0.07 + 17.0));
                 if (abs(noise(bent * 0.11 + 3.0) - 0.5) < 0.02) { o.color = mix(o.color, ink * 1.1 * ao, 0.7); }
             }
+            if (more.a > 0.0) {
+                // It heaps: grain by grain, and none of the floor to be seen through it.
+                let r = floor((q + 0.8 * vec2f(noise(q * 0.9), noise(q * 0.9 + 9.0))) / round(more.a * 3.1875));
+                o.over = 1.0;
+                o.color = ink * ao * (0.6 + 0.55 * hash(r + 5.0)) * (0.85 + 0.3 * noise(q * 0.11));
+                o.n = normalize(vec3f(hash(r) - 0.5, hash(r + 41.0) - 0.5, 1.4) + vec3f(lean, 0.0));
+            }
             // It stands a little proud of the stone: a lip that catches the light, and a dark line under it.
-            if (inside < 0.05) { o.color *= 0.62; } else if (inside < 0.11) { o.color = o.color * 1.5 + vec3f(0.012); }
+            else if (inside < 0.05) { o.color *= 0.62; } else if (inside < 0.11) { o.color = o.color * 1.5 + vec3f(0.012); }
             if (look.a > 0.0) {
                 // Light of its own, from under a skin that breaks and closes. It cools from the edges in.
                 let crust = noise(q * 0.16 + vec2f(time * 0.16, -time * 0.1)) * 0.7 + noise(q * 0.43 - vec2f(time * 0.2, 0.0)) * 0.3;

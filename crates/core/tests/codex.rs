@@ -48,7 +48,7 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
         (Trait::Melts, _) => { w.lab_light(9.5, 5.5); wait(w, l, 15.); }
         // Something it does not grow on, or it would be gone before it had lain.
         (Trait::Stills, _) => { w.lab_store(Stuff::Stone, 9999); for k in 0..60 { lay(w, Stuff::Stone, 9.4 + k as f32 * 0.003, 6.5, 0.); } wait(w, l, 4.); }
-        (Trait::Shines | Trait::Runs, _) => wait(w, l, 1.),
+        (Trait::Shines | Trait::Runs | Trait::Heaps, _) => wait(w, l, 1.),
         (Trait::Cracks, _) => {
             let who = MOBS.into_iter().filter(|k| ether::parts(*k)).max_by_key(|k| gem_matter::plan(ether::figure(*k)).slots.iter().filter(|p| p.stuff == s).count()).unwrap();
             w.lab_beast(who, 9.5, 6.5);
@@ -101,7 +101,7 @@ fn a_property_is_known_once_it_has_been_seen_and_not_before() {
         let (mut w, mut l) = (room(), Learnt::default());
         if s.row().flow.is_some() || s.row().grows.is_some() { w.lab_pour(s, 9.5, 6.5); }
         // Light is seen as soon as it is, and so is a pool.
-        if !matches!(t, Trait::Shines | Trait::Runs) { wait(&mut w, &mut l, 0.4); }
+        if !matches!(t, Trait::Shines | Trait::Runs | Trait::Heaps) { wait(&mut w, &mut l, 0.4); }
         assert!(!l.knows(s, t), "{s:?} {t:?}, and nothing has happened");
         show(&mut w, &mut l, s, t);
         assert!(l.knows(s, t), "{s:?} {t:?}: {:?}", l.did);
@@ -425,7 +425,7 @@ fn everybody_and_everything_there_is_has_a_page() {
         assert!(ether::parts(k) || a.organs.is_empty() && a.bleeds.is_none() && !a.hard, "{k:?} is missing from `parts`");
         for o in a.organs { assert!(all.lost.contains(&(k, o.can)), "{k:?} {:?}", o.can); }
     }
-    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void) {
+    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void Sand Gravel Earth) {
         assert!(all.stuffs.contains(&s), "{s:?}");
         // A row of the bank that nothing is made of yet.
         if !codex::there(s) { println!("no page yet: {s:?}"); continue; }
