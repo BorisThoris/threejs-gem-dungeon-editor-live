@@ -9,6 +9,7 @@ use super::relief::HALL;
 use super::mission::{Lane, distances};
 use super::shapes::{is_hung, is_wall};
 use crate::data::WRITINGS;
+use crate::land::Soil;
 use crate::map::{is_hung as on_wall, Biome, DoorKind, Goods, MobKind, Options, Puzzle, RoomKind, Spawn, Thing, ThingKind, Tile, SOLID, is_solid};
 use crate::nav::clear;
 use crate::rng::Rng;
@@ -64,8 +65,14 @@ impl Dresser<'_> {
     fn door2(&self, r: usize, x: i32, y: i32) -> i32 { self.doors[r].iter().map(|d| (d.0 - x).pow(2) + (d.1 - y).pow(2)).min().unwrap_or(999) }
     fn floor(&self, r: usize) -> Vec<(i32, i32)> {
         let m = &self.p.f.rooms[r];
-        (m.y..m.y + m.h).flat_map(|y| (m.x..m.x + m.w).map(move |x| (x, y))).filter(|&(x, y)| self.inside(r, x, y)).collect()
+        // It may go on behind one of its walls, where that was broken through.
+        let far = super::breach::DEEP.1;
+        ((m.y - far).max(0)..(m.y + m.h + far).min(self.p.f.h)).flat_map(|y| ((m.x - far).max(0)..(m.x + m.w + far).min(self.p.f.w)).map(move |x| (x, y))).filter(|&(x, y)| self.inside(r, x, y)).collect()
     }
+    /// Ground that nobody built.
+    fn rock(&self, x: i32, y: i32) -> bool { self.p.f.soil.get(self.at(x, y)) == Some(&Soil::Rock) }
+    /// Behind a wall that was broken through. No water stands there: it would have to lie at two heights at once.
+    fn bay(&self, r: usize, x: i32, y: i32) -> bool { let m = &self.p.f.rooms[r]; self.rock(x, y) && !((m.x..m.x + m.w).contains(&x) && (m.y..m.y + m.h).contains(&y)) }
     fn walls_by(&self, x: i32, y: i32) -> usize { DIRS.iter().filter(|d| self.wall(x + d.0, y + d.1)).count() }
     fn solid(&self, i: usize) -> bool { self.p.f.flags[i] & SOLID != 0 }
 
@@ -159,6 +166,8 @@ impl Dresser<'_> {
         for y in ry - 1..=ry + rh { for x in rx - 1..=rx + rw { if self.wall(x, y) { for s in 0..4 {
             let c = cost(x, y, s);
             if best.is_some_and(|b| b.0 <= c) || side.is_some() && s != to || !self.face(r, x, y, s) { continue; }
+            // Nobody puts up cloth or a shelf where nobody put up the wall.
+            if matches!(kind, Banner | Shelf) && self.rock(x + DIRS[s].0, y + DIRS[s].1) { continue; }
             // Whatever is for reading or prising out has to be got at.
             if !matches!(kind, Vein | Writing) || !self.solid(self.at(x + DIRS[s].0, y + DIRS[s].1)) { best = Some((c, (x, y, s))); }
         } } } }
@@ -217,6 +226,7 @@ impl Dresser<'_> {
                 let Some(s) = self.side_of(r, x, y) else { if c != b'!' { later.push(c); } continue };
                 match c {
                     b'i' => if self.rng.chance(glow) { self.hang(r, Torch, x, y, s); lit += 1; },
+                    b'b' | b's' if self.rock(x + DIRS[s].0, y + DIRS[s].1) => {}
                     b'b' => { self.hang(r, Banner, x, y, s); }
                     b's' => { self.hang(r, Shelf, x, y, s); }
                     b'?' => self.write(r, Some((x, y))),
@@ -408,7 +418,7 @@ impl Dresser<'_> {
         if self.rng.chance(0.3) { return; }
         let Some((cx, cy)) = self.spot(r, 9, |_, _, _| 0.) else { return };
         let (rx, ry) = (self.rng.int(2, 3), self.rng.int(1, 2));
-        let wet: Vec<usize> = self.floor(r).into_iter().filter(|&(x, y)| self.free(r, x, y) && self.door2(r, x, y) > 2 && ((x - cx) * ry).pow(2) + ((y - cy) * rx).pow(2) <= (rx * ry).pow(2) + 1).map(|(x, y)| self.at(x, y)).collect();
+        let wet: Vec<usize> = self.floor(r).into_iter().filter(|&(x, y)| self.free(r, x, y) && !self.bay(r, x, y) && self.door2(r, x, y) > 2 && ((x - cx) * ry).pow(2) + ((y - cy) * rx).pow(2) <= (rx * ry).pow(2) + 1).map(|(x, y)| self.at(x, y)).collect();
         if wet.len() < 5 { return; }
         for &i in &wet { self.trap[i] = true; }
         let dry = self.whole(r, true);
@@ -620,7 +630,7 @@ impl Dresser<'_> {
         // At the end of a straight, something to know the place by.
         let mut ends: Vec<_> = faces.into_iter().filter(|f| f.4 - f.3 > 4.).collect();
         self.rng.shuffle(&mut ends);
-        for (x, y, s, ..) in ends { if self.bare(x, y, s) && self.rng.chance(0.5) { let kind = if self.rng.chance(0.75) { Banner } else { Shelf }; self.hang(a, kind, x, y, s); } }
+        for (x, y, s, ..) in ends { if !self.p.ways[k].dug && self.bare(x, y, s) && self.rng.chance(0.5) { let kind = if self.rng.chance(0.75) { Banner } else { Shelf }; self.hang(a, kind, x, y, s); } }
         let litter = |b: Biome| match b { Biome::Moss | Biome::Cistern => Mushroom, Biome::Bone => Bones, Biome::Timber => Web, _ => Rubble };
         for _ in 0..tiles.len() / 14 {
             let (x, y) = *self.rng.pick(&tiles);

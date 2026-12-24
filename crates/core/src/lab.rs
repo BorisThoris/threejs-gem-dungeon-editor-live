@@ -306,8 +306,38 @@ impl World {
         w.sim.checkpoint.clear();
         w
     }
+    /// A real floor with nobody on it, before a wall that breaks into rock (`way`: in a passage dug by hand), looking at the most
+    /// of it there is to see.
+    pub fn lab_breach(seed: u32, way: bool) -> World {
+        for (s, depth) in (seed..seed + 80).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |k| (s, k))) {
+            let f = Floor::generate(s, depth, Options::default());
+            let rock = |i: usize| f.soil.get(i) == Some(&crate::land::Soil::Rock);
+            let cave = |r: i16| r >= 0 && f.site(r as usize).shape == crate::place::Shape::Cave;
+            let free = |i: usize| f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0;
+            let look = |i: usize, k: i32| -> (f32, (f32, f32, f32)) {
+                let (x, y, a) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5, k as f32 * std::f32::consts::PI / 12.);
+                // Rock it goes through, seen from built floor: too near is as bad as too far.
+                let (mut d, mut seen, mut from) = (0f32, 0., 0.);
+                while d < 14. { let j = f.idx(x + a.cos() * d, y + a.sin() * d); if f.flags[j] & SOLID != 0 || f.door_at[j] >= 0 { break; } if rock(j) && f.room_at[j] == f.room_at[i] { seen += 1.; } else { from = d; } d += 0.25; }
+                (if way { seen } else if (3f32..7.).contains(&from) { seen } else { 0. }, (x, y, a))
+            };
+            let best = (0..f.tiles.len()).filter(|&i| free(i) && !cave(f.room_at[i]) && if way { rock(i) && f.room_at[i] < 0 } else { !rock(i) && f.room_at[i] >= 0 })
+                .flat_map(|i| (0..24).map(move |k| (i, k))).map(|(i, k)| look(i, k)).max_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((seen, at)) = best else { continue };
+            if seen < if way { 20. } else { 10. } { continue; }
+            let mut w = World::new(s, crate::data::Delver::ALL[0]);
+            if depth > 1 { w.enter(depth); }
+            w.mobs.clear();
+            (w.player.x, w.player.y, w.player.face) = at;
+            (w.player.px, w.player.py) = (at.0, at.1);
+            w.sim.checkpoint.clear();
+            return w;
+        }
+        panic!("some floor has one")
+    }
     /// A real floor with nobody on it, just inside the first room of this shape or purpose, whichever of its ways in shows the most of it.
     pub fn lab_hall(seed: u32, what: &str) -> World {
+        if matches!(what, "Breach" | "Dug") { return World::lab_breach(seed, what == "Dug"); }
         let (mut w, r) = (seed..seed + 80).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |k| (s, k))).find_map(|(s, depth)| {
             let f = Floor::generate(s, depth, Options::default());
             let r = f.rooms.iter().find(|r| r.kind == RoomKind::Normal && { let at = f.site(r.id); format!("{:?}", at.purpose) == what || format!("{:?}", at.shape) == what })?.id;

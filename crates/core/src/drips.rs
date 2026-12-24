@@ -110,7 +110,7 @@ mod tests {
     }
     /// One that was built: a cave has no biome's boards for a roof.
     fn cistern() -> World {
-        let mut w = (3..40).map(|seed| World::lab_room(seed, Made::Cistern)).find(|w| w.floor.made.iter().all(|m| w.floor.site(m.room).shape != crate::place::Shape::Cave)).expect("one that was built");
+        let mut w = (3..40).map(|seed| World::lab_room(seed, Made::Cistern)).find(|w| w.floor.made.iter().all(|m| w.floor.site(m.room).shape != crate::place::Shape::Cave) && near(w, true).is_some()).expect("one that was built, and drips where one stands");
         w.mobs.clear();
         w
     }
@@ -210,7 +210,8 @@ mod tests {
                 wet.push(mine(&w));
             }
             eprintln!("seed {seed}: {} places, cells wet by the minute {wet:?}, fires put out {hissed}", all.len());
-            assert!(wet[9] <= wet[1] + 4 && wet[9] <= 6 * all.len(), "{wet:?}");
+            // Over ground that leans it takes some minutes to have run where it runs, and then it is no more.
+            assert!(wet[9] <= wet[4] + 4 && wet[9] <= 6 * all.len(), "{wet:?}");
             assert_eq!(hissed, 0);
         }
         assert!(floors == 3 && fell > 300, "{floors} {fell}");

@@ -1008,7 +1008,9 @@ mod tests {
     /// The same floor, once what draws it is there: laid again, and nobody takes it for a new one.
     #[test]
     fn heights_are_written_wide_only_until_they_need_not_be() {
-        let f = Floor::generate(7, 3, Default::default());
+        // Every floor has a way somewhere that nobody built. This one is said to be built from end to end.
+        let mut f = Floor::generate(7, 3, Default::default());
+        f.soil.clear();
         let mut l = Level::default();
         l.tall(true);
         assert_eq!(l.build(&f), (true, true));

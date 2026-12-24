@@ -139,6 +139,8 @@ impl Form {
             if why == Cause::Load { why = Cause::Hand; }
             // Only the side with the hill behind it is pushed in.
             if why == Cause::Earth && runs.iter().filter(|o| o.room == run.room).any(|o| (depth(o) * (o.to - o.from), -o.line, o.down) > (depth(run) * (run.to - run.from), -run.line, run.down)) { why = Cause::Hand; }
+            // Whatever room it is part of, rock is no wall.
+            if (run.from..run.to).any(|s| { let t = run.line - (run.into > 0) as i32; if run.down { wild(t, s) } else { wild(s, t) } }) { why = Cause::Dug; }
             if matches!(why, Cause::True | Cause::Dug) { continue; }
             let long = run.to - run.from;
             let line = wander(&mut dice, long);

@@ -27,7 +27,7 @@ const SAG: i32 = 8;
 const NEVER: i32 = 9999;
 
 /// From nothing to `most`, in soft lumps `size` tiles across.
-fn lumps(salt: u32, x: i32, y: i32, size: i32, most: i32) -> i32 {
+pub(super) fn lumps(salt: u32, x: i32, y: i32, size: i32, most: i32) -> i32 {
     let at = |a: i32, b: i32| Rng::new(salt ^ (a.wrapping_mul(7919) ^ b.wrapping_mul(104_729)) as u32).int(0, 64);
     let (a, b, u, v) = (x.div_euclid(size), y.div_euclid(size), x.rem_euclid(size), y.rem_euclid(size));
     let row = |b: i32| at(a, b) * (size - u) + at(a + 1, b) * u;
@@ -59,19 +59,13 @@ impl Hall {
     }
 }
 
-/// Says of a room that nobody built it, whatever its ground is like.
-pub fn rock(f: &mut Floor, r: usize) {
-    if f.soil.is_empty() { f.soil = vec![Soil::Built; f.tiles.len()]; }
-    for i in 0..f.tiles.len() { if f.room_at[i] == r as i16 && f.tiles[i].open() { f.soil[i] = Soil::Rock; } }
-}
-
-/// Gives a room of a finished floor the lie of a cavern. Its doorways stay level with one another, and what water there is
-/// lies at one height, for it is all the same water.
-pub fn shape(f: &mut Floor, r: usize, bounds: Bounds, salt: u32) {
+/// Gives ground on a finished floor the lie of a cavern: a whole room, a bay behind a built one or a way dug by hand. Where it
+/// meets anything else it stays level with the doorways, and what water there is lies at one height, for it is all the same
+/// water. `r`: the room it is.
+pub fn lie(f: &mut Floor, on: Vec<bool>, r: Option<usize>, bounds: Bounds, salt: u32) {
     let [high, slope, dome] = [bounds.deep, bounds.step, bounds.roof].map(|v| (v * FINE as f32) as i32);
     let deep = -high;
     let n = f.tiles.len();
-    let on: Vec<bool> = (0..n).map(|i| f.room_at[i] == r as i16 && f.tiles[i].open()).collect();
     let hall = Hall { w: f.w, all: (0..n).filter(|&i| on[i]).collect(), on };
     if hall.all.is_empty() { return; }
     let at = |i: usize| (i as i32 % f.w, i as i32 / f.w);
@@ -83,7 +77,7 @@ pub fn shape(f: &mut Floor, r: usize, bounds: Bounds, salt: u32) {
     let best = |of: &dyn Fn(usize) -> i32| hall.all.iter().copied().max_by_key(|&i| (of(i), std::cmp::Reverse(i))).unwrap();
 
     // What was let into the floor on purpose, a sluice's water or slag, has its hollow where it comes in.
-    let let_in = f.made_of(r).filter(|m| m.sinks()).and_then(|_| f.made.iter().find(|m| m.room == r)?.lies.first().map(|l| f.idx(l.x, l.y))).filter(|&i| hall.on[i]);
+    let let_in = r.and_then(|r| f.made_of(r).filter(|m| m.sinks()).and_then(|_| f.made.iter().find(|m| m.room == r)?.lies.first().map(|l| f.idx(l.x, l.y)))).filter(|&i| hall.on[i]);
     let sink = if let Some(i) = let_in { i } else if wet.is_empty() { best(&|i| rim[i].min(4) * 3 + gate[i].min(6) * 2 + lumps(salt, at(i).0, at(i).1, 5, 8)) } else { wet[0] };
     let down = hall.far(if wet.is_empty() { vec![sink] } else { wet.clone() });
     // Up where there is something worth going up for, if that is not at the door; else as far from it all as one can get.
@@ -124,8 +118,9 @@ pub fn shape(f: &mut Floor, r: usize, bounds: Bounds, salt: u32) {
     }
     let roof = hall.eased(&want, SAG);
     // Said to be grown, it is drawn as it lies and not tile by tile.
-    rock(f, r);
+    if f.soil.is_empty() { f.soil = vec![Soil::Built; n]; }
     for &i in &hall.all {
+        f.soil[i] = Soil::Rock;
         f.ground[i] = lie[i] as f32 / FINE as f32;
         f.ceil[i] = roof[i].max(lie[i] + HEAD) as f32 / FINE as f32;
     }
@@ -212,7 +207,8 @@ impl Floor {
             (f.tiles[i], f.room_at[i]) = (if c == b'~' { Tile::Water } else { Tile::Floor }, 0);
         } }
         f.wall_up();
-        shape(&mut f, 0, PLAIN, rng.next());
+        let on = f.tiles.iter().map(|t| t.open()).collect();
+        lie(&mut f, on, Some(0), PLAIN, rng.next());
         super::clad(&mut f);
         // A fire at the foot of the shelf's highest place and one in the hollow; whoever comes, comes in where it is level.
         let dry: Vec<usize> = (0..f.tiles.len()).filter(|&i| f.tiles[i] == Tile::Floor).collect();
