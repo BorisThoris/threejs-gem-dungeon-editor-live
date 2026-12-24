@@ -495,7 +495,6 @@ impl Scene {
                     // What it will reach, and how long there is.
                     self.marks.push(ground(9, x, y, g + 0.03, BOMB_RADIUS, [BOMB_RADIUS, 0.035, 1., 0.], [255, 110, 50], 0.7, 0.55));
                     self.marks.push(ground(9, x, y, g + 0.03, 0.7, [0.55, 0.07, (t.t / BOMB_FUSE).clamp(0., 1.), 0.], [255, 190, 90], 2.2, 1.));
-                    fx.fuse(x, y, g + 0.55, s.dt);
                 }
                 // Taut, and shaking a little.
                 Sporecap if t.state == 1 && s.world.is_none_or(|w| w.prop(t.id).is_none()) => { let k = (t.t / CAP_SWELLS).min(1.); out.put(Pose { act: Act::Open, t: k, glow: 0.15 * k, ..still(Figure::Sporecap, [x + if s.even { 0. } else { (s.time * 60.).sin() * 0.012 * k }, y, g], askew(t)) }); }

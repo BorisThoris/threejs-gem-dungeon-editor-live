@@ -600,7 +600,7 @@ impl World {
         let gloomy = time < self.player.gloom_until;
         if input.lamp {
             if gloomy { self.say("The lantern will not catch. Find a lit brazier."); }
-            else if self.player.lamp_up { self.player.lamp_up = false; self.player.raise = 0.; self.emit(Ev::LampDown, x, y, 0.); }
+            else if self.player.lamp_up { self.player.lamp_up = false; self.player.raise = 0.; self.goes_out(x, y, 0.); }
             else if self.player.oil < RAISE_OIL { self.say("Too little oil to raise the lantern."); self.emit(Ev::Deny, x, y, 0.); }
             else { self.player.lamp_up = true; self.player.raise = 0.; self.player.oil -= RAISE_OIL; self.emit(Ev::LampUp, x, y, 0.); }
         }
@@ -792,6 +792,7 @@ impl World {
         self.emit(Ev::Shoot, x, y, self.player.weapon as usize as f32);
         self.noise(x, y, w.noise, true);
         self.gas_muzzle();
+        if !ether { let far = crate::nav::ray(&self.floor, x, y, face, 1.2); self.gas_pour(gem_matter::Stuff::Ash, x + face.cos() * far * 0.9, y + face.sin() * far * 0.9, crate::tuning::flakes::POWDER * if w.balls > 1 { 1.7 } else { 1. }, 0.5); }
         // Where the charge comes down is settled before the ball has killed whoever stands there.
         let charge = ether.then(|| self.comes_down(x, y, face));
         let mut mobs = std::mem::take(&mut self.mobs);
@@ -827,7 +828,7 @@ impl World {
                 if let Some(d) = meet(t.x, t.y, 0.38).filter(|d| lined(if tall { self.floor.foot_of(t) } else { 0. }, *d - if t.kind == ThingKind::Torch && mob.is_none() { 0.2 } else { 0. }, far, mob.is_none() && thing.is_none()) && !behind(if is_hung(t.kind) { nav::WAIST } else { LOW_MIDDLE }, *d)) { (far, mob, thing) = (d, None, Some(i)); }
             }
             let mound = if tall || mob.is_some() || thing.is_some() { None } else { self.floor.mound_ahead((x, y, eye), a, tilt, far) };
-            if let Some(d) = mound { self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h: 0.02, ..Default::default() }); continue; }
+            if let Some(d) = mound { self.flies_off(gem_matter::Stuff::Earth, crate::flakes::colour(gem_matter::Stuff::Earth), 26, (x + dx * d, y + dy * d, 0.02), Some(a + std::f32::consts::PI), 1.4, 1.6); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h: 0.02, ..Default::default() }); continue; }
             // Whoever is behind a piece has it in front of them.
             let shard = self.shard_ahead(a, far);
             if let Some((k, d)) = shard { let h = (EYE_H - 0.1 + self.sim.pitch.tan() * d).clamp(0.05, 2.5); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.shard_cut(k, w.damage, a, cut); continue; }
@@ -972,8 +973,10 @@ impl World {
         let Some((Target::Thing(i), _)) = self.target() else { return };
         (self.floor.things[i].on, self.floor.things[i].state) = (false, 0);
         let (x, y) = (self.floor.things[i].x, self.floor.things[i].y);
-        self.emit(Ev::LampDown, x, y, 1.);
+        self.goes_out(x, y, 1.);
     }
+    /// A flame has been put out, and its wick or its coals smoke.
+    fn goes_out(&mut self, x: f32, y: f32, n: f32) { self.emit(Ev::LampDown, x, y, n); self.gas_pour(gem_matter::Stuff::Ash, x, y, crate::tuning::flakes::WICK * (1. + n), 1.); }
     /// The thing Use would act on, and what the prompt says about it.
     pub(crate) fn target(&self) -> Option<(Target, Prompt)> {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
@@ -1202,7 +1205,7 @@ impl World {
             Brazier => {
                 let lit = !t.on;
                 (self.floor.things[i].on, self.floor.things[i].state) = (lit, if lit { TENDED } else { 0 });
-                self.emit(if lit { Ev::LampUp } else { Ev::LampDown }, x, y, 1.);
+                if lit { self.emit(Ev::LampUp, x, y, 1.); } else { self.goes_out(x, y, 1.); }
             }
             Font => {
                 self.floor.things[i].on = true;
@@ -1583,6 +1586,7 @@ impl World {
 
     pub(crate) fn boom(&mut self, x: f32, y: f32) {
         self.emit(Ev::Boom, x, y, BOMB_RADIUS);
+        self.gas_pour(gem_matter::Stuff::Ash, x, y, crate::tuning::flakes::BOMB_SMOKE, 0.4);
         self.shatter(x, y, BOMB_RADIUS);
         self.chars(x, y, BOMB_RADIUS * 0.6, 255.);
         self.noise(x, y, noise::BOMB, false);

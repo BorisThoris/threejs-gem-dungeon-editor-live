@@ -93,6 +93,8 @@ impl World {
         if on.ring().hard < STRIKES || on == Stuff::Gem { return; }
         self.off(Flakes { of: Stuff::Iron, rgb: colour(Stuff::Iron), lost: (FILINGS * k.clamp(0.1, 1.)) as u32, speed: 1.8 + 2.6 * k, up: 1.1, how: How::Glowing }, at, way);
     }
+    /// So many grains of it fly off alight.
+    fn throws_hot(&mut self, of: Stuff, lost: u32, at: (f32, f32, f32), way: Option<f32>, speed: f32, up: f32) { self.off(Flakes { of, rgb: colour(of), lost, speed, up, how: How::Glowing }, at, way); }
     /// What lies on the floor at a place goes up: dust where it is dry, drops where it is wet. `k` is how hard it was stirred.
     fn stirs_up(&mut self, at: (f32, f32), k: f32, speed: f32) {
         let g = self.underfoot(at.0, at.1);
@@ -148,17 +150,18 @@ impl World {
                 Ev::Knock => self.strikes_fire(Stuff::Iron, (e.x, e.y, e.h), None, 0.1),
                 Ev::Clatter => if e.n == crate::beings::TREADS { self.stirs_up(at, 4., 0.6) } else { self.flies_off(Stuff::Wood, colour(Stuff::Wood), 14, (e.x, e.y, 0.5), None, 1.2, 1.); },
                 Ev::Seethe if e.n == crate::beings::OWN => self.flies_off(Stuff::Clinker, colour(Stuff::Clinker), 24, (e.x, e.y, 0.6), None, 1.3, 1.2),
+                Ev::Seethe => { let treads = e.n == crate::beings::TREADS; self.throws_hot(Stuff::Ember, if treads { 2 } else { 22 }, (e.x, e.y, if treads { 0.05 } else { 0.8 }), None, if treads { 0.7 } else { 2.4 }, if treads { 0.5 } else { 2.2 }); }
                 Ev::Drip if e.n as usize != Stuff::Water as usize => if let Some(of) = Stuff::ALL.get(e.cells as usize) { self.flies_off(*of, colour(*of), 3, (e.x, e.y, e.h.max(0.04)), None, 0.4, 0.8); },
-                Ev::Lands | Ev::BossStrike => { self.stirs_up(at, 120., 3.); self.flies_off(Stuff::Stone, colour(Stuff::Stone), 40, (e.x, e.y, 0.1), None, 4., 3.); }
+                Ev::Lands => { self.stirs_up(at, 120., 3.); self.flies_off(Stuff::Stone, colour(Stuff::Stone), 40, (e.x, e.y, 0.1), None, 4., 3.); }
                 Ev::WardenStagger | Ev::KeeperKneels => self.stirs_up(at, 24., 1.6),
                 Ev::CrownReels => { self.stirs_up(at, 80., 3.5); if e.n > 0.5 { self.breaks_out(at, 2., 120, 3.); } }
-                Ev::BossDead => self.stirs_up(at, 120., 4.),
+                Ev::BossDead => { self.stirs_up(at, 120., 4.); self.throws_hot(Stuff::Ember, 220, (e.x, e.y, 1.8), None, 5., 5.); }
                 Ev::Nearly if !(0.05..=1.5).contains(&e.n) => { let of = Stuff::ALL.get(e.cells as usize).copied().filter(|s| s.row().flow.is_some()).unwrap_or(Stuff::Water); self.flies_off(of, colour(of), 3, (e.x, e.y, 0.1), None, 0.6, 0.8); }
                 Ev::Toll if e.n <= 0.5 => {}
                 Ev::BatsBurst | Ev::Toll => self.trickles((e.x, e.y, 2.2), 24),
                 Ev::Hollow | Ev::Draft => self.trickles((e.x, e.y, if e.h > 0. { e.h } else { 0.8 }), (14. * e.n.clamp(0.4, 1.)) as u32),
                 Ev::WallOpen | Ev::WallFall | Ev::RoofFall => { self.breaks_out(at, DOOR_H, FALLS, 1.6); self.stirs_up(at, 60., 1.6); }
-                Ev::Vein => { let (of, rgb) = self.built_of(e.x, e.y, 1.1); self.flies_off(of, rgb, 60, (e.x, e.y, 1.1), None, 1.8, 1.4); }
+                Ev::Vein => { self.flies_off(Stuff::Gem, colour(Stuff::Gem), 30, (e.x, e.y, 1.1), None, 1.8, 1.8); let (of, rgb) = self.built_of(e.x, e.y, 1.1); self.flies_off(of, rgb, 60, (e.x, e.y, 1.1), None, 1.8, 1.4); }
                 Ev::IceBreaks => self.flies_off(Stuff::Ice, colour(Stuff::Ice), (e.n * 4.) as u32, (e.x, e.y, e.h.max(0.06)), None, 2., 2.),
                 Ev::Reap => {
                     let of = if self.floor.under_sky(e.x, e.y) { Stuff::Leaf } else { self.growth.at(e.x, e.y).map_or(Stuff::Creeper, |g| g.0) };
@@ -176,7 +179,42 @@ impl World {
                 // One plate of crystal has been struck, and whatever has leaves loses some when it stirs.
                 Ev::Shiver if e.n == crate::tuning::changes::prism::RINGS => self.flies_off(Stuff::Gem, colour(Stuff::Gem), 8, (e.x, e.y, e.h), None, 2.2, 1.2),
                 Ev::Rustle if e.h > 0. => self.flies_off(Stuff::Creeper, colour(Stuff::Creeper), if e.n == crate::beings::STRIKES { 10 } else { 5 }, (e.x, e.y, 0.8), None, 1.4, 0.8),
-                Ev::CrownLoses => self.strikes_fire(Stuff::Iron, (e.x, e.y, 2.), None, 1.),
+                Ev::CrownLoses => { self.strikes_fire(Stuff::Iron, (e.x, e.y, 2.), None, 1.); self.throws_hot(Stuff::Ember, 60, (e.x, e.y, 1.8), None, 3., 3.); }
+                // Powder: what it burns to goes out before the ball and is still alight, and the rest is smoke. Out of the purse it is ether.
+                Ev::Shoot => {
+                    let (p, k) = (&self.player, if e.n as usize == crate::data::Weapon::Blunderbuss as usize { 1.7 } else { 1. });
+                    let (a, at) = (p.face, (p.x + p.face.cos() * 0.8, p.y + p.face.sin() * 0.8, 1.25 + self.sim.pitch.tan() * 0.8));
+                    if self.events[from..].iter().any(|e| e.kind == Ev::EtherShot) { self.throws_hot(Stuff::Ether, (20. * k) as u32, at, Some(a), 6., 0.4); continue; }
+                    self.throws_hot(Stuff::Ash, (24. * k) as u32, at, Some(a), 6., 0.4);
+                    self.off(Flakes { of: Stuff::Ash, rgb: colour(Stuff::Ash), lost: (56. * k) as u32, speed: 2.2, up: 0.2, how: How::Raised }, at, Some(a));
+                }
+                // Flint on steel, and nothing takes it.
+                Ev::DryFire => { let f = self.player.face; self.strikes_fire(Stuff::Iron, (e.x + f.cos() * 0.5, e.y + f.sin() * 0.5, 1.25), None, 0.1); }
+                Ev::BombLit | Ev::BombTick => self.throws_hot(Stuff::Ash, 8, (e.x, e.y, 0.5), None, 1.4, 1.8),
+                // The iron it was in goes every way, and what the powder burnt to. Whatever stood there loses its own.
+                Ev::Boom => {
+                    let k = e.n / crate::tuning::BOMB_RADIUS;
+                    if e.n > 1. { self.throws_hot(Stuff::Iron, (180. * k) as u32, (e.x, e.y, 0.4), None, 9., 4.); }
+                    self.throws_hot(Stuff::Ash, (220. * k) as u32, (e.x, e.y, 0.4), None, 5., 4.);
+                    self.off(Flakes { of: Stuff::Ash, rgb: colour(Stuff::Ash), lost: (420. * k) as u32, speed: 3., up: 1.6, how: How::Raised }, (e.x, e.y, 0.4), None);
+                    self.stirs_up(at, 160. * k, 4.);
+                }
+                // Air that went off leaves next to nothing, and that is alight.
+                Ev::Flash => self.throws_hot(Stuff::Ash, (e.n * 3.).clamp(20., 90.) as u32, (e.x, e.y, 0.5), None, 4., 1.6),
+                Ev::LampUp => self.throws_hot(Stuff::Ember, 4, (e.x + self.player.face.cos() * 0.6, e.y + self.player.face.sin() * 0.6, 0.9), None, 0.6, 0.8),
+                // Fire has had the last of it: ash, and what is still glowing in that.
+                Ev::Consumed => {
+                    let lost = if e.n >= 0. { 120 } else { (e.cells / 8).clamp(12, 120) as u32 };
+                    self.off(Flakes { of: Stuff::Ash, rgb: colour(Stuff::Ash), lost, speed: 0.7, up: 0.8, how: How::Raised }, (e.x, e.y, e.h.max(0.4)), None);
+                    self.throws_hot(Stuff::Ember, lost / 5, (e.x, e.y, e.h.max(0.3)), None, 1.2, 1.6);
+                }
+                // Water spits when it boils. What goes up is steam, and in the air of the place.
+                Ev::Quench => self.flies_off(Stuff::Water, colour(Stuff::Water), 4 + (12. * e.n) as u32, (e.x, e.y, 0.05), None, 0.9, 1.8),
+                Ev::Freeze => self.off(Flakes { of: Stuff::Ice, rgb: colour(Stuff::Ice), lost: 12 + (e.n * 2.).min(24.) as u32, speed: 0.5, up: 0.2, how: How::Broken }, (e.x, e.y, 0.06), None),
+                // Whatever it came up through.
+                Ev::Bubble => if let Some((of, _)) = self.pools.at(e.x, e.y) { self.flies_off(of, colour(of), 4, (e.x, e.y, 0.05), None, 0.4, 1.2); },
+                Ev::BossStrike => { self.stirs_up(at, 120., 3.); self.flies_off(Stuff::Stone, colour(Stuff::Stone), 40, (e.x, e.y, 0.1), None, 4., 3.); self.throws_hot(Stuff::Ember, 60, (e.x, e.y, 0.1), None, 6., 2.4); }
+                Ev::WardenRout => self.throws_hot(Stuff::Ember, 70, (e.x, e.y, 1.4), None, 3., 3.),
                 Ev::Ratchet if e.n == crate::beings::OWN => self.strikes_fire(Stuff::Iron, (e.x, e.y, 1.2), None, 0.2),
                 Ev::Slosh if e.n != crate::beings::TREADS => { let of = anatomy(Figure::Slime).bleeds.unwrap_or(Stuff::Water); self.flies_off(of, colour(of), 20, (e.x, e.y, 0.3), None, 1.4, 1.4); }
                 Ev::Grind => { let own = e.n != crate::beings::TREADS; self.stirs_up(at, if own { 40. } else { 10. }, 1.2); if own { self.flies_off(Stuff::Stone, colour(Stuff::Stone), 20, (e.x, e.y, 0.4), None, 1.2, 1.); } }
@@ -248,6 +286,24 @@ mod tests {
             } }
             assert!(of * 2 > n, "{biome:?}: {of} of {n} were {most:?}");
         }
+    }
+
+    /// The smoke of powder hangs in the air of the place and thins out like any other, and what flies are the iron and the ash.
+    #[test]
+    fn a_bomb_leaves_smoke_and_no_picture_of_it() {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        let (x, y) = (w.player.x + 5., w.player.y);
+        w.events.clear();
+        w.boom(x, y);
+        w.flakes_step(0);
+        let ash = |w: &World| w.smoke.tiles().iter().map(|i| w.smoke.of_kind(0, *i as usize)).sum::<f32>();
+        let had = ash(&w);
+        assert!(had > 0.5 * BOMB_SMOKE, "{had}");
+        assert!(offs(&w).iter().any(|o| (o.1.of, o.1.how) == (Stuff::Iron, How::Glowing)) && offs(&w).iter().any(|o| (o.1.of, o.1.how) == (Stuff::Ash, How::Raised)));
+        w.fires.clear();
+        for _ in 0..60 * 60 { w.smoke_step(); }
+        assert!(ash(&w) < had * 0.2, "{} of {had}", ash(&w));
     }
 
     /// Dry stone gives dust under a runner, water gives water.

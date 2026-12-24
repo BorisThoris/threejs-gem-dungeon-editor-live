@@ -2752,6 +2752,13 @@ pub mod flakes {
     pub const FALLS: u32 = 360;
     /// Drops of blood to a life lost.
     pub const BLEEDS: u32 = 26;
+    /// Tilefuls of smoke that a charge of powder makes, a bomb, and a flame that is put out; and of steam a drop on something hot, and
+    /// water that is as warm as it can be without boiling.
+    pub const POWDER: f32 = 0.12;
+    pub const BOMB_SMOKE: f32 = 1.5;
+    pub const WICK: f32 = 0.05;
+    pub const DROP_STEAM: f32 = 0.05;
+    pub const WISP: f32 = 0.06;
     /// What a spore cap lets go; and the glass of a lantern, for which the bank has no row.
     pub const SPORES: [u8; 3] = [220, 172, 126];
     pub const PANE: [u8; 3] = [255, 226, 170];

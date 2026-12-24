@@ -53,11 +53,7 @@ impl Default for Fx {
 #[derive(Clone, Copy)]
 struct Stuff { rgb: [u8; 3], glow: bool, gain: f32, size: f32, life: f32, fall: f32, drag: f32 }
 /// `size` is in art pixels.
-const CHIP: Stuff = Stuff { rgb: [190, 176, 150], glow: false, gain: 1., size: 1., life: 0.9, fall: 12., drag: 0.6 };
 const EMBER: Stuff = Stuff { rgb: [255, 132, 40], glow: true, gain: 3., size: 1., life: 1.3, fall: -0.7, drag: 0.8 };
-const SPARK: Stuff = Stuff { rgb: [255, 214, 130], glow: true, gain: 4., size: 1., life: 0.32, fall: 9., drag: 1.2 };
-const GEMLIT: Stuff = Stuff { rgb: [120, 240, 255], glow: true, gain: 3., size: 1., life: 0.8, fall: -0.4, drag: 2.2 };
-const GOLD: Stuff = Stuff { rgb: [255, 210, 110], glow: true, gain: 2.5, size: 1., life: 0.8, fall: -0.3, drag: 2. };
 const FROTH: Stuff = Stuff { rgb: [206, 226, 230], glow: false, gain: 1.2, size: 1., life: 0.45, fall: 11., drag: 0.5 };
 const MAGIC: Stuff = Stuff { rgb: [170, 150, 255], glow: true, gain: 2.5, size: 1., life: 1.2, fall: -1., drag: 1.6 };
 const HEAL: Stuff = Stuff { rgb: [130, 255, 170], glow: true, gain: 2., size: 1., life: 1.2, fall: -1.2, drag: 1.6 };
@@ -127,10 +123,6 @@ impl Fx {
                 let at = |far: f32| -> V3 { std::array::from_fn(|i| cam.eye[i] + d[i] * far + cam.right[i] * 0.14 - cam.up[i] * 0.16) };
                 self.base = 0.;
                 let m = at(0.95);
-                let dir = d[1].atan2(d[0]);
-                self.spray(SPARK, if big { 6 } else { 4 }, m[0], m[1], m[2], dir, 0.35 * k, 8., 1.4);
-                
-                for i in 0..if big { 9 } else { 5 } { let q = at(0.9 + i as f32 * 0.22); let s = self.span(0.7, 1.3); self.puff(q[0], q[1], q[2], 3. * s, 11. * k * s, 1.1 * s, 0.42, [150, 146, 140], 0.35); }
                 self.flash(m[0], m[1], m[2], 9. * k, [3.2 * k, 2.1 * k, 1. * k], 0.12);
                 self.base = base;
                 cam.recoil(2.1 * k); cam.knock += 0.35 * k; self.shake(0.3 * k); self.glare = self.glare.max(0.12 * k);
@@ -140,7 +132,7 @@ impl Fx {
                 let h = base + e.h;
                 self.flash(x, y, h, 1.6, [1.4, 1., 0.5], 0.08);
             }
-            Ev::DryFire => { self.spray(SPARK, 3, x, y, 1.2, 0., PI, 1.2, 1.); cam.recoil(0.25); }
+            Ev::DryFire => cam.recoil(0.25),
             Ev::Draw => cam.knock += 0.05,
             Ev::Shove => { cam.recoil(-0.6); }
             Ev::Hit | Ev::BarHit => { self.shake(0.22); cam.recoil(0.35); }
@@ -149,25 +141,19 @@ impl Fx {
             Ev::Die => { self.hurt = 1.; self.shake(0.8); }
             // Nothing was struck. It passes close before the eyes, and its own light with it.
             Ev::Gem => { self.gain = 1.; self.flash(x, y, 0.6, 2.2, [0.25, 1., 1.15], 0.3); }
-            Ev::Vein | Ev::PuzzleWon => { self.gain = 1.; self.burst(GEMLIT, 20, x, y, 0.5, 2.4, 2.4); self.ring(x, y, 0.1, 1.3, 0.4, [110, 230, 255], 1.2); self.flash(x, y, 0.6, 3.4, [0.3, 1.3, 1.5], 0.35); if e.kind == Ev::Vein { self.shake(0.15); } }
-            Ev::Buy | Ev::Unlock | Ev::WeaponGet => { self.gain = 1.; self.burst(GOLD, 12, x, y, 0.7, 1.8, 2.2); self.flash(x, y, 0.7, 2.4, [1.2, 0.9, 0.4], 0.25); }
-            Ev::Chest => { self.burst(GOLD, 24, x, y, 0.5, 1.6, 3.4); self.flash(x, y, 0.8, 3.6, [1.5, 1.1, 0.45], 0.5); }
+            Ev::Vein | Ev::PuzzleWon => { self.gain = 1.; self.ring(x, y, 0.1, 1.3, 0.4, [110, 230, 255], 1.2); self.flash(x, y, 0.6, 3.4, [0.3, 1.3, 1.5], 0.35); if e.kind == Ev::Vein { self.shake(0.15); } }
+            Ev::Buy | Ev::Unlock | Ev::WeaponGet => { self.gain = 1.; self.flash(x, y, 0.7, 2.4, [1.2, 0.9, 0.4], 0.25); }
+            Ev::Chest => { self.flash(x, y, 0.8, 3.6, [1.5, 1.1, 0.45], 0.5); }
             Ev::RelicGet | Ev::Read | Ev::DeedDone => { for k in 0..20 { let a = tau(k, 20); self.spray(MAGIC, 1, x + a.cos() * 0.6, y + a.sin() * 0.6, 0.1, a + 1.6, 0.1, 1.4, 1.8); } self.ring(x, y, 0.2, 1.6, 0.6, [170, 140, 255], 1.); self.flash(x, y, 0.8, 3.6, [0.7, 0.6, 1.5], 0.5); }
             Ev::Drink => self.burst(MAGIC, 12, x, y, 1.2, 0.9, 1.2),
             Ev::Heal => { self.burst(HEAL, 26, x, y, 0.2, 1.2, 1.6); self.ring(x, y, 0.2, 1.2, 0.6, [120, 255, 170], 0.9); self.flash(x, y, 0.8, 3.2, [0.4, 1.4, 0.7], 0.5); }
-            Ev::LampUp => { self.burst(EMBER, 6, x, y, 0.9, 0.7, 0.8); self.flash(x, y, 0.9, 3.5, [1.2, 0.8, 0.4], 0.3); }
-            Ev::LampDown => self.puff(x, y, 0.9, 2., 3., 0.8, 0.4, [90, 88, 92], 0.6),
+            Ev::LampUp => { self.flash(x, y, 0.9, 3.5, [1.2, 0.8, 0.4], 0.3); }
             Ev::DoorShut | Ev::Bar | Ev::Unbar => self.shake(0.07),
             Ev::GrateDrop | Ev::GrateBreak | Ev::DoorFall => self.shake(0.35),
             Ev::SpikesUp => self.shake(0.1),
             Ev::Dart => if self.bolts.len() < 16 { self.bolts.push(Bolt { x, y, h: self.base + 1., dir: n, left: if e.cells > 0 { e.cells as f32 / 100. } else { 14. } }); },
             Ev::FlagFall => self.shake(0.2),
-            Ev::BombLit | Ev::BombTick => self.burst(SPARK, 8, x, y, 0.4, 1.6, 2.),
             Ev::Boom => {
-                self.burst(SPARK, 90, x, y, 0.5, 13., 8.);
-                self.burst(EMBER, 110, x, y, 0.5, 6., 4.);
-                self.burst(CHIP, 50, x, y, 0.3, 6., 8.);
-                for k in 0..26 { let (a, r) = (tau(k, 26), self.span(0.3, n * 0.75)); self.puff(x + a.cos() * r, y + a.sin() * r, 0.3, 9., 16., 1.9, 0.75, if k % 3 == 0 { [96, 70, 54] } else { [66, 60, 62] }, 0.9); }
                 self.ring(x, y, 0.4, n, 0.28, [255, 190, 110], 3.);
                 self.flash(x, y, 1.2, n * 2.8, [7., 3.6, 1.4], 0.55);
                 self.glare = 1.; self.shake(1.);
@@ -176,7 +162,7 @@ impl Fx {
             // Iron rings: the light of the sparks, as much as was stopped.
             Ev::Clang => { let k = n.clamp(0.2, 1.); self.flash(x, y, e.h, 1.2 + 1.6 * k, [5. * k, 3.2 * k, 1.3 * k], 0.12); if n > 0.35 { self.shake(0.1 * k); } }
             Ev::Disarm => { self.flash(x, y, e.h, 3., [6., 3.8, 1.6], 0.15); self.shake(0.2); }
-            Ev::Whet => { self.burst(EMBER, 10, x, y, 0.9, 0.9, 1.2); self.flash(x, y, 0.9, 3., [2., 1.2, 0.5], 0.3); }
+            Ev::Whet => { self.flash(x, y, 0.9, 3., [2., 1.2, 0.5], 0.3); }
             Ev::Plated => { self.flash(x, y, e.h, 2., [4., 2.6, 1.1], 0.12); self.shake(0.35); cam.recoil(-0.8); }
             // What comes off a shield or a blade comes off by itself. The player's own is felt.
             Ev::Blocked => if e.mob.is_none() { self.shake(0.25); cam.recoil(-0.6); },
@@ -184,16 +170,6 @@ impl Fx {
             Ev::Snaps => { self.flash(x, y, e.h, 2.2, [5., 3.4, 1.5], 0.12); if e.mob.is_none() { self.shake(0.3); } }
             Ev::Crack => self.shake(0.12),
             Ev::Pour if n as usize != Stuffs::Slag as usize => if e.cells > 4 { self.ring(x, y, 0.1, 1., 0.5, [120, 150, 160], 0.3); }
-            // Steam: it leaps up white, spreads under nothing and is gone.
-            Ev::Quench => for k in 0..9 {
-                let (a, s) = (self.span(-PI, PI), self.span(0.7, 1.3));
-                let r = 0.22 * s;
-                self.puff(x + a.cos() * r, y + a.sin() * r, 0.08 + 0.05 * k as f32, 4.5 * s, 17. * s, 1.2 + 0.5 * s, 0.85, [206, 214, 222], 0.7 + 0.8 * s);
-            },
-            // A wisp, if it was warm at all.
-            Ev::Nearly => { if n > 0.05 && n < 1.5 { self.puff(x, y, 0.08, 2., 7. + 5. * n, 0.7 + 0.4 * n, 0.25 + 0.3 * n, [206, 214, 222], 0.6); } }
-            // The air over it falls and lies there.
-            Ev::Freeze => for _ in 0..4 { let (a, r) = (self.span(-PI, PI), self.span(0.2, 0.9)); self.puff(x + a.cos() * r, y + a.sin() * r, 0.06, 3., 11., 1.3, 0.35, [186, 214, 228], 0.05); },
             Ev::IceBreaks => self.shake(0.06),
             Ev::Arc => { self.flash(x, y, 0.4, (3. + n * 0.03).min(8.), [0.5, 3., 2.5], 0.3); self.shake(0.12); }
             Ev::PillarGives => self.shake(0.35),
@@ -201,19 +177,19 @@ impl Fx {
             Ev::WallOpen | Ev::WallFall | Ev::RoofFall => self.shake(0.7),
             Ev::SnareSprung => self.shake(0.25),
             Ev::WardSet => { for k in 0..24 { let a = tau(k, 24); self.spray(MAGIC, 1, x + a.cos() * 1.2, y + a.sin() * 1.2, 0.05, a, 0.1, 0.4, 1.6); } self.ring(x, y, 0.2, 5., 0.8, [120, 170, 255], 1.4); self.flash(x, y, 0.5, 6., [0.6, 0.9, 1.8], 0.7); }
-            Ev::PlateGood => { self.burst(GEMLIT, 10, x, y, 0.1, 1., 1.6); self.ring(x, y, 0.3, 0.9, 0.4, [110, 230, 255], 1.); }
-            Ev::PlateBad => { self.burst(EMBER, 14, x, y, 0.1, 1.4, 1.8); self.ring(x, y, 0.3, 1.4, 0.5, [255, 60, 40], 1.6); self.shake(0.25); }
+            Ev::PlateGood => { self.ring(x, y, 0.3, 0.9, 0.4, [110, 230, 255], 1.); }
+            Ev::PlateBad => { self.ring(x, y, 0.3, 1.4, 0.5, [255, 60, 40], 1.6); self.shake(0.25); }
             Ev::ArenaStart | Ev::BossBeat => { self.ring(x, y, 0.5, 5., 0.6, [255, 110, 50], 1.2); self.shake(0.4); }
-            Ev::BossStrike => { self.burst(EMBER, 60, x, y, 0.1, 8., 3.); self.ring(x, y, 0.5, 8., 0.4, [255, 150, 70], 2.4); self.flash(x, y, 1.5, 9., [2.6, 1., 0.35], 0.35); self.shake(0.7); }
-            Ev::BossDead => { self.burst(EMBER, 200, x, y, 1.8, 7., 6.); self.flash(x, y, 2., 12., [5., 2.4, 1.], 1.2); self.glare = 0.7; self.shake(1.); }
-            Ev::CrownLoses => { self.burst(EMBER, 40, x, y, 1.8, 3., 4.); self.flash(x, y, 2., 8., [2.6, 1.2, 0.4], 0.4); self.shake(0.6); }
+            Ev::BossStrike => { self.ring(x, y, 0.5, 8., 0.4, [255, 150, 70], 2.4); self.flash(x, y, 1.5, 9., [2.6, 1., 0.35], 0.35); self.shake(0.7); }
+            Ev::BossDead => { self.flash(x, y, 2., 12., [5., 2.4, 1.], 1.2); self.glare = 0.7; self.shake(1.); }
+            Ev::CrownLoses => { self.flash(x, y, 2., 8., [2.6, 1.2, 0.4], 0.4); self.shake(0.6); }
             Ev::CrownReels => self.shake(if n > 0.5 { 0.9 } else { 0.4 }),
             Ev::WardenStep => { self.shake(if n > 0.5 { 0.10 } else { 0.05 }); }
             Ev::WardenSpots => { self.ring(x, y, 0.3, 2.6, 0.5, [255, 70, 30], 1.6); self.shake(0.3); }
             Ev::Toll if n > 0.5 => self.shake(0.2),
             Ev::WardenSwing | Ev::KeeperSwing | Ev::BoneSwing => self.shake(0.2),
             Ev::WardenStagger | Ev::KeeperKneels => self.shake(0.35),
-            Ev::WardenRout => { self.burst(EMBER, 60, x, y, 1.4, 4., 4.); self.flash(x, y, 1.6, 6., [2.6, 0.9, 0.3], 0.5); self.shake(0.5); }
+            Ev::WardenRout => { self.flash(x, y, 1.6, 6., [2.6, 0.9, 0.3], 0.5); self.shake(0.5); }
             Ev::Grind if e.n != gem_core::beings::TREADS => { self.shake(0.45); }
             Ev::Grind => self.shake(0.08),
             Ev::GroundCracks => self.shake(0.05 + 0.15 * n),
@@ -234,16 +210,13 @@ impl Fx {
                     if own { self.shake(0.35); }
                 } else { self.shake(if own { 0.3 } else { 0.1 }); }
             }
-            Ev::Seethe if e.n == gem_core::beings::TREADS => self.burst(EMBER, 2, x, y, 0.05, 0.8, 0.6),
             Ev::Seethe if e.n == gem_core::beings::OWN => self.shake(0.12),
-            Ev::Seethe => { self.burst(EMBER, 18, x, y, 0.8, 2.4, 2.4); self.burst(SPARK, 10, x, y, 0.8, 3., 2.6); }
             Ev::Swell => self.ring(x, y, 0.2, SPORES, CAP_SWELLS, [240, 130, 90], 0.7),
             Ev::Burst => self.shake(0.08),
             Ev::HarrierDive => self.ring(x, y, 1.1, 0.3, 0.5, [255, 90, 60], 1.2),
             Ev::ToadPlop => self.ring(x, y, 0.1, 1.2, 0.9, [130, 190, 210], 0.4),
             // A drop out of the roof: a small ring where it went in.
             Ev::Drip if e.n as usize == gem_matter::Stuff::Water as usize => self.ring(x, y, 0.04, 0.5, 0.8, [130, 190, 210], 0.3),
-            Ev::ThiefTakes => self.burst(GEMLIT, 14, x, y, 0.8, 2.6, 2.),
             Ev::SentrySees => self.ring(x, y, 0.3, 1.4, 0.35, [255, 190, 80], 1.4),
             Ev::SentryAlarm => { self.ring(x, y, 0.3, 7.5, 0.7, [255, 90, 40], 2.); self.flash(x, y, 1.7, 7., [2.4, 0.8, 0.25], 0.5); }
             Ev::WispCalls | Ev::Echo => self.ring(x, y, 0.2, 2.4, 0.8, [110, 220, 230], 0.8),
@@ -252,13 +225,11 @@ impl Fx {
             Ev::Shed => { self.flash(x, y, e.h, 2., [0.3, 0.9, 0.8], 0.14); }
             Ev::Knit => { self.flash(x, y, e.h, 2.2, [0.25, 0.8, 0.7], 0.3); }
             Ev::HuskRise => { self.ring(x, y, 1.6, 0.2, 0.6, [120, 240, 220], 1.2); self.flash(x, y, 0.8, 4.5, [0.5, 1.6, 1.4], 0.6); self.shake(0.2); }
-            Ev::Ignite | Ev::BladeLit => { if e.kind == Ev::Ignite { self.burst(EMBER, 18, x, y, 0.6, 1.4, 2.4); } self.flash(x, y, 0.8, 4., [2.4, 1., 0.3], 0.3); }
+            Ev::Ignite | Ev::BladeLit => { self.flash(x, y, 0.8, 4., [2.4, 1., 0.3], 0.3); }
             // The air goes off: a light over all of it, and what was in its way is thrown out.
-            Ev::Flash => { let r = n.max(1.).sqrt(); self.flash(x, y, 0.9, 4. + r, [3., 1.7, 0.5], 0.4); self.ring(x, y, 0.4, 1. + r * 0.7, 0.5, [255, 190, 90], 1.6); self.burst(EMBER, (n * 3.).clamp(20., 90.) as usize, x, y, 0.5, 5., 2.); self.shake((0.1 + n * 0.012).min(0.6)); }
+            Ev::Flash => { let r = n.max(1.).sqrt(); self.flash(x, y, 0.9, 4. + r, [3., 1.7, 0.5], 0.4); self.ring(x, y, 0.4, 1. + r * 0.7, 0.5, [255, 190, 90], 1.6); self.shake((0.1 + n * 0.012).min(0.6)); }
             // It comes up through what lies there and bursts, higher the thicker that is.
-            Ev::Bubble => { self.ring(x, y, 0.04, 0.3, 0.5, [206, 214, 120], 0.5); for k in 0..3 { self.puff(x, y, 0.1 + k as f32 * 0.12, 1.5, 4., 1.3, 0.35 + 0.3 * n, [196, 204, 112], 0.35 + 0.3 * n); } }
-            Ev::Cough => if n < 0.5 { self.puff(x, y, e.h, 3., 7., 0.7, 0.3, [150, 146, 130], 0.35); },
-            Ev::Consumed => { for _ in 0..5 { self.puff(x, y, 0.5, 6., 12., 1.6, 0.6, [58, 52, 52], 0.9); } }
+            Ev::Bubble => { self.ring(x, y, 0.04, 0.3, 0.5, [206, 214, 120], 0.5); }
             _ => {}
         }
     }
@@ -284,7 +255,6 @@ impl Fx {
     }
     /// Something is about to burn: a thread of smoke.
     pub fn smoulders(&mut self, x: f32, y: f32, h: f32, k: f32, dt: f32) { if self.unit() < (9. + 14. * k) * dt { self.puff(x, y, h, 0.4, 1.2, 1.8, 0.14 + 0.16 * k, [92, 88, 90], 0.8); } }
-    pub fn fuse(&mut self, x: f32, y: f32, h: f32, dt: f32) { if self.unit() < 40. * dt { self.burst(SPARK, 1, x, y, h, 1.2, 2.2); } }
 
     /// What hangs in the air of a place, kept topped up around the view.
     pub fn air(&mut self, mix: &gem_core::place::Blend, x0: f32, y0: f32, w: f32, h: f32, dt: f32) {

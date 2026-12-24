@@ -101,8 +101,6 @@ pub struct Throw { pub fall: f32, pub drag: f32, pub floor: f32, pub wander: f32
 pub const ETHER: [u8; 3] = [120, 240, 220];
 const FIRE: [[u8; 3]; 3] = [[255, 132, 40], [255, 196, 92], [214, 74, 26]];
 const GEM: [[u8; 3]; 3] = [[124, 226, 214], [226, 255, 248], [44, 132, 146]];
-const SOOT: [[u8; 3]; 3] = [[40, 36, 38], [62, 56, 58], [28, 24, 26]];
-const STEAM: [[u8; 3]; 3] = [[214, 222, 230], [180, 190, 202], [236, 240, 244]];
 const BRASS: [[u8; 3]; 3] = [[255, 210, 110], [255, 236, 170], [196, 140, 60]];
 /// About as big as a grain.
 const BIT: Stuff = Stuff { rgb: ETHER, glow: 0., size: 3, life: 0.9, wait: 0. };
@@ -376,21 +374,9 @@ impl Ether {
                 let to = if e.kind == Ev::Key { a.gems } else { a.belt[slot] };
                 self.stream(26, End::World([e.x, e.y, g + 0.6]), glass(to), &BRASS, 0.12, Stuff { life: 0.5, glow: 0.8, ..BIT }, Bend { pop: [0.35; 3], bend: 0.2, turns: Turn::Never });
             }
-            // A ball meets wall or furniture at height `h`.
-            Ev::Puff => {
-                let at = [e.x - cam.fwd[0] * 0.05, e.y - cam.fwd[1] * 0.05, g + e.h];
-                self.spray(12, at, 0.04, 2.6, 0.5, Kind::Spark, &FIRE, 1., (0.3, 0.7));
-                self.spray(10, at, 0.08, 0.3, 0.2, Kind::Smoke, &SOOT, 0., (0.8, 1.5));
-            }
-            Ev::Boom => {
-                let (at, r) = ([e.x, e.y, g + 0.3], e.n.max(1.));
-                self.spray(220, at, 0.3, 3.2 * r, 1.5, Kind::Flame, &FIRE, 1., (0.9, 2.2));
-                self.spray(70, at, 0.2, 7. * r, 2., Kind::Spark, &FIRE, 1., (1., 2.4));
-                self.spray(90, at, 0.3, 4. * r, 2.5, Kind::Crumb, &SOOT, 0., (3., 6.));
-                self.spray(90, at, 0.6, 1.2 * r, 0.6, Kind::Smoke, &SOOT, 0., (2., 4.));
-            }
+            // The powder itself, as it burns. Its smoke, its ash and the iron it was in come off by themselves.
+            Ev::Boom => self.spray(220, [e.x, e.y, g + 0.3], 0.3, 3.2 * e.n.max(1.), 1.5, Kind::Flame, &FIRE, 1., (0.9, 2.2)),
             Ev::Ignite => { self.spray(36, [e.x, e.y, g + 0.05], 0.35, 0.8, 1., Kind::Flame, &FIRE, 1., (0.8, 1.6)); self.spray(10, [e.x, e.y, g + 0.2], 0.2, 2., 2., Kind::Spark, &FIRE, 1., (0.8, 1.6)); }
-            Ev::Consumed if e.n >= 0. => { self.spray(60, [e.x, e.y, g + 0.4], 0.4, 0.5, 0.4, Kind::Smoke, &SOOT, 0., (1.5, 3.)); self.spray(24, [e.x, e.y, g + 0.3], 0.3, 1.5, 1.5, Kind::Spark, &FIRE, 1., (1., 2.)); self.spray(40, [e.x, e.y, g + 0.2], 0.3, 1., 0.5, Kind::Crumb, &SOOT, 0., (3., 6.)); }
             // Something that runs gets out. Drops of it: they are pool by the time they have landed.
             Ev::Pour => if let Some((s, f)) = Stuffs::ALL.get(e.n as usize).and_then(|s| Some((*s, s.row().flow?))) {
                 let n = (e.cells as usize * 5).clamp(26, 150);
@@ -407,16 +393,12 @@ impl Ether {
                 for b in out.drain(..) { self.sow(b); }
                 self.flung = out;
             },
-            Ev::Quench => self.spray(46, [e.x, e.y, g + 0.05], 0.3, 0.7, 1.7, Kind::Smoke, &STEAM, 0., (0.9, 1.9)),
             Ev::Arc => if !now.struck.is_empty() { for _ in 0..(now.struck.len() * 2).clamp(12, 160) {
                 let (x, y) = now.struck[(self.unit() * now.struck.len() as f32) as usize % now.struck.len()];
                 let (a, b, v, life, wait) = (self.span(-0.12, 0.12), self.span(-0.12, 0.12), self.ball(0.9), self.span(0.15, 0.4), self.unit() * 0.2);
                 self.throw([x + a, y + b, now.level.ground_at(x, y) + 0.03], [v[0], v[1], v[2].abs() + 0.8], Stuff { rgb: ETHER, glow: 1., size: 2, life, wait }, Throw { fall: 5., drag: 1., floor: 0., wander: 0. });
             } },
             Ev::Shoot => {
-                let at = ahead(0.8, 0.14, -0.16);
-                for _ in 0..14 { let (v, life) = (self.ball(1.4), self.span(0.15, 0.4)); self.sow(Birth { at, v: std::array::from_fn(|i| cam.fwd[i] * 5. + v[i]), rgb: FIRE[0], kind: Kind::Spark, heat: 1., life }); }
-                self.spray(16, at, 0.05, 0.6, 0.3, Kind::Smoke, &SOOT, 0., (0.6, 1.4));
                 let mut far = 0.5;
                 if let Some(w) = now.world { while far < 14. && w.floor.tile(cam.eye[0] + cam.fwd[0] * far, cam.eye[1] + cam.fwd[1] * far).open() { far += 0.25; } }
                 self.ball = Ball { at: self.clock, from: ahead(0.8, 0.14, -0.16), way: cam.fwd, far };
