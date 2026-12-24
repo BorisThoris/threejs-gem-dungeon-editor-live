@@ -10,6 +10,7 @@ use crate::building::{Chip, Meets, SIDES, Weak};
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::{DT, masonry::*};
+use crate::sum::{NONE, Piece, UNIT, grains, rounds as rounds_of, stiff, units};
 use gem_matter::{GRAIN, Stuff, V};
 
 /// How big a block is, where the lowest course there can be begins, and how many there may be.
@@ -20,6 +21,9 @@ const ALL: usize = COURSES * 4;
 /// Grains in a block, and in one face of it.
 const WHOLE: f32 = (BLOCK / GRAIN) * (BLOCK / GRAIN) * (BLOCK / GRAIN);
 const FACE: f32 = (BLOCK / GRAIN) * (BLOCK / GRAIN);
+/// A tile moves what is beside it if one of its blocks went so far in a round, and lies still if none went so far, in `sum`'s units.
+const STIRS: i32 = WHOLE as i32 * UNIT / 50;
+const RESTS: i32 = WHOLE as i32 * UNIT / 500;
 /// The ways out of a block: the four `SIDES`, up and down.
 const UP: usize = 4;
 const DOWN: usize = 5;
@@ -32,9 +36,9 @@ pub struct Wall {
     pub lo: f32, pub hi: f32, /// What it was built of, and what each block is of now.
     pub of: Stuff, stuffs: Vec<Stuff>, /// Which blocks are there.
     pub held: u64, /// Which joints are cracked through, for each way out.
-    cut: [u64; 6], /// How much of each block is whole, 0 to 1; which way it was knocked; and how much more it carries than it was laid to.
-    sound: Vec<f32>, shove: Vec<(f32, f32)>, more: Vec<f32>, /// The roof has been told that nothing is left at the top; what that put on it when somebody first asked, and what more it puts on each block now.
-    bare: bool, roof: Option<f32>, extra: f32, /// The weight in it is still finding its way.
+    cut: [u64; 6], /// How much of each block is whole, 0 to 1; which way it was knocked; and how much more it carries than it was laid to, in `sum`'s units.
+    sound: Vec<f32>, shove: Vec<(f32, f32)>, bends: Vec<i32>, /// The roof has been told that nothing is left at the top; what that put on it when somebody first asked, and what more it puts on each block now.
+    bare: bool, roofed: Option<i32>, laden: i32, /// The weight in it is still finding its way.
     busy: bool, /// For how long each block has had nothing to hold it; and the most that is asked of any joint in it, 1 being all it bears.
     hang: Vec<f32>, asks: f32,
 }
@@ -50,7 +54,7 @@ pub struct Walls {
     over: f32, /// Where one of them groaned last, and when.
     said: (f32, f32, f32),
 }
-crate::pack::pack!(Wall { x, y, lo, hi, of, stuffs, held, cut, sound, shove, more, bare, roof, extra, busy, hang, asks });
+crate::pack::pack!(Wall { x, y, lo, hi, of, stuffs, held, cut, sound, shove, bends, bare, roofed, laden, busy, hang, asks });
 // `rev` and `wears` are for whoever draws them: see `past::takes_over`.
 crate::pack::pack!(Walls { of, may, nth, wide, went, loose, over, said } anew { rev: 0, wears: 0 });
 /// What is on the other side of a joint.
@@ -59,9 +63,9 @@ enum Next { Block(usize, usize), /// The ground, or wall that nobody has touched
 
 impl Wall {
     fn sane(&self) -> bool {
-        self.stuffs.len() == ALL && [&self.sound, &self.more, &self.hang].iter().all(|l| l.len() == ALL && l.iter().all(|v| v.is_finite()))
+        self.stuffs.len() == ALL && [&self.sound, &self.hang].iter().all(|l| l.len() == ALL && l.iter().all(|v| v.is_finite())) && self.bends.len() == ALL
             && self.shove.len() == ALL && self.shove.iter().all(|v| v.0.is_finite() && v.1.is_finite())
-            && [self.lo, self.hi, self.extra, self.asks, self.roof.unwrap_or(0.)].iter().all(|v| v.is_finite())
+            && [self.lo, self.hi, self.asks].iter().all(|v| v.is_finite())
     }
     fn first(&self) -> usize { (((self.lo - LOWEST) / BLOCK) as usize).min(COURSES - 1) }
     fn last(&self) -> usize { ((((self.hi - LOWEST) / BLOCK).ceil() as usize).max(1) - 1).min(COURSES - 1) }
@@ -79,11 +83,13 @@ impl Wall {
     pub(crate) fn told(&self, mut to: impl FnMut(u64)) {
         to(self.held);
         for c in self.cut { to(c); }
-        to((self.extra.to_bits() as u64) << 32 | (self.bare as u64) << 1 | self.busy as u64);
-        for k in (0..ALL).filter(|k| self.has(*k)) { to((self.shove[k].0.to_bits() as u64) << 32 | self.shove[k].1.to_bits() as u64); to((self.sound[k].to_bits() as u64) << 32 | self.more[k].to_bits() as u64); to((self.hang[k].to_bits() as u64) << 32 | self.stuffs[k] as u64); }
+        to((self.laden as u32 as u64) << 32 | (self.bare as u64) << 1 | self.busy as u64);
+        for k in (0..ALL).filter(|k| self.has(*k)) { to((self.shove[k].0.to_bits() as u64) << 32 | self.shove[k].1.to_bits() as u64); to((self.sound[k].to_bits() as u64) << 32 | self.bends[k] as u32 as u64); to((self.hang[k].to_bits() as u64) << 32 | self.stuffs[k] as u64); }
     }
     /// The most that is asked of any joint in it, and for how long something has hung there with nothing to hold it.
     pub fn hangs(&self) -> (f32, f32) { (self.asks, self.hang.iter().copied().fold(0., f32::max)) }
+    /// The most that any block in it carries more, or less, than it was laid to, in `sum`'s units.
+    pub fn leans(&self) -> i32 { (0..ALL).filter(|k| self.has(*k)).map(|k| self.bends[k].abs()).max().unwrap_or(0) }
     /// Whether some of it is coming down, and not only complaining.
     fn comes(&self) -> bool { self.asks > 1. || self.hang.iter().zip(0..).any(|(h, k)| *h > 0. && self.has(k)) }
     /// How near it is to coming down, 0 to 1, for whoever has to hear of it. 1 only when it does come.
@@ -92,7 +98,7 @@ impl Wall {
     /// The course that is so high in the world.
     fn course(&self, h: f32) -> usize { (((h - LOWEST) / BLOCK).max(0.) as usize).clamp(self.first(), self.last()) }
     /// What a joint under course `c` bore when it was laid: all that was over it, and its share of the roof.
-    fn bore(&self, c: usize) -> f32 { if c > self.last() { ROOF } else { (self.last() + 1 - c) as f32 * WHOLE * self.of.weighs() + ROOF } }
+    fn bore(&self, c: usize) -> i32 { (self.last() + 1).saturating_sub(c) as i32 * units(WHOLE * self.of.weighs()) + units(ROOF) }
     /// Whether two blocks one behind the other are both gone, somewhere between two heights: so one can see through.
     fn pierced(&self, from: f32, to: f32) -> bool {
         self.courses().filter(|c| { let s = self.span(*c); s.0 >= from - 0.01 && s.1 <= to + 0.01 }).any(|c| { let b = self.held >> (c * 4) & 15; [3, 12, 5, 10].iter().any(|m| b & m == 0) })
@@ -258,7 +264,7 @@ pub(crate) fn fresh(f: &Floor, x: i32, y: i32) -> Wall {
     if lo > hi { (lo, hi) = (0., DOOR_H); }
     let hi = hi.min(LOWEST + COURSES as f32 * BLOCK);
     let of = f.faced((y * f.w + x) as usize);
-    let mut w = Wall { x, y, lo: lo.max(LOWEST), hi, of, stuffs: vec![of; ALL], held: 0, cut: [0; 6], sound: vec![1.; ALL], shove: vec![(0., 0.); ALL], more: vec![0.; ALL], bare: false, roof: None, extra: 0., hang: vec![0.; ALL], asks: 0., busy: true };
+    let mut w = Wall { x, y, lo: lo.max(LOWEST), hi, of, stuffs: vec![of; ALL], held: 0, cut: [0; 6], sound: vec![1.; ALL], shove: vec![(0., 0.); ALL], bends: vec![0; ALL], bare: false, roofed: None, laden: 0, hang: vec![0.; ALL], asks: 0., busy: true };
     for c in w.courses() { w.held |= 15 << (c * 4); }
     w
 }
@@ -391,12 +397,12 @@ impl World {
     /// What goes down through the joint of a block to the one under it, or out through one at its side, over what it bears.
     fn wall_asked(&self, n: usize, k: usize, d: usize) -> f32 {
         let next = self.wall_next(n, k, d);
-        let other = match next { Next::Block(m, j) => self.floor.walls.of[m].more[j], Next::Firm => 0., Next::Nothing => return 0. };
+        let other = match next { Next::Block(m, j) => self.floor.walls.of[m].bends[j], Next::Firm => 0, Next::Nothing => return 0. };
         // No more of it is good than of the weaker of its two sides.
         let one = |n: usize, k: usize, presses: f32, slides: f32| { let w = &self.floor.walls.of[n]; w.stuffs[k].asked(0, 0, w.sound[k].max(0.05) * FACE * MORTAR, BLOCK / GRAIN, presses, 0., slides) };
         let w = &self.floor.walls.of[n];
-        let goes = (w.more[k] - other) * if d == DOWN { STIFF } else { 1. };
-        let (presses, slides) = if d == DOWN { (goes + w.bore(k / 4), 0.) } else { (0., goes.abs()) };
+        let goes = grains(w.bends[k] - other) * if d == DOWN { STIFF } else { 1. };
+        let (presses, slides) = if d == DOWN { (goes + grains(w.bore(k / 4)), 0.) } else { (0., goes.abs()) };
         let a = one(n, k, presses, slides);
         if let Next::Block(m, j) = next { a.max(one(m, j, presses, slides)) } else { a }
     }
@@ -404,35 +410,36 @@ impl World {
     /// and its neighbours would have it. Counted from how it was laid, so that what nobody touched is at rest. `rests`: what
     /// does not move any more is left alone from now on; nothing may be before somebody has asked whether it can bear that.
     fn wall_rounds(&mut self, rounds: usize, rests: bool) {
-        let mut most = vec![0f32; self.floor.walls.of.len()];
         let blocks: Vec<(usize, usize)> = (0..self.floor.walls.of.len()).flat_map(|n| (0..ALL).map(move |k| (n, k))).filter(|(n, k)| { let w = &self.floor.walls.of[*n]; w.busy && w.has(*k) }).collect();
-        // Who holds whom does not change while this goes on.
-        let near: Vec<([(u32, u32); 6], f32, f32)> = blocks.iter().map(|&(n, k)| {
+        // Which piece of the sum a block is. Those beside them that lie still come after them: nothing pulls at one, so it stays as it is.
+        let mut at = vec![NONE; self.floor.walls.of.len() * ALL];
+        for (i, (n, k)) in blocks.iter().enumerate() { at[n * ALL + k] = i as u32; }
+        let mut all: Vec<Piece> = blocks.iter().map(|&(n, k)| Piece::new(0, self.floor.walls.of[n].bends[k])).collect();
+        for (i, &(n, k)) in blocks.iter().enumerate() {
             let w = &self.floor.walls.of[n];
-            let (mut to, mut stiff, mut much) = ([(u32::MAX, 0); 6], 0., WHOLE * w.stuffs[k].weighs());
-            for (d, to) in to.iter_mut().enumerate() {
+            all[i].weighs = units(WHOLE * w.stuffs[k].weighs());
+            for d in 0..6 {
                 let next = self.wall_next(n, k, d);
-                let s = if d >= UP { STIFF } else { 1. };
-                match (d, &next) { (UP, Next::Block(..)) => much += w.bore(k / 4 + 1), (UP, _) if k / 4 >= w.last() => much += ROOF + w.extra, (DOWN, Next::Block(..) | Next::Firm) => much -= w.bore(k / 4), _ => {} }
-                match next { Next::Block(m, j) => { *to = (m as u32, j as u32); stiff += s; } Next::Firm => stiff += s, Next::Nothing => {} }
-            }
-            (to, stiff, much)
-        }).collect();
-        for _ in 0..rounds {
-            most.fill(0.);
-            for (&(n, k), (to, stiff, much)) in blocks.iter().zip(&near) {
-                if *stiff == 0. { continue; }
-                let pulls: f32 = to.iter().enumerate().filter(|(_, t)| t.0 != u32::MAX).map(|(d, t)| self.floor.walls.of[t.0 as usize].more[t.1 as usize] * if d >= UP { STIFF } else { 1. }).sum();
-                let more = &mut self.floor.walls.of[n].more[k];
-                let by = ((much + pulls) / stiff - *more) * EAGER;
-                *more += by;
-                most[n] = most[n].max(by.abs());
+                let s = stiff(if d >= UP { STIFF } else { 1. });
+                match (d, &next) { (UP, Next::Block(..)) => all[i].weighs += w.bore(k / 4 + 1), (UP, _) if k / 4 >= w.last() => all[i].weighs += units(ROOF) + w.laden, (DOWN, Next::Block(..) | Next::Firm) => all[i].weighs -= w.bore(k / 4), _ => {} }
+                match next {
+                    Next::Block(m, j) => {
+                        let o = &mut at[m * ALL + j];
+                        if *o == NONE { *o = all.len() as u32; all.push(Piece::new(0, self.floor.walls.of[m].bends[j])); }
+                        all[i].near[d] = (*o, s);
+                    }
+                    Next::Firm => all[i].firm += s,
+                    Next::Nothing => {}
+                }
             }
         }
+        rounds_of(&mut all, rounds, 0);
+        let mut most = vec![0; self.floor.walls.of.len()];
+        for (&(n, k), p) in blocks.iter().zip(&all) { self.floor.walls.of[n].bends[k] = p.bends; most[n] = most[n].max(p.went.saturating_abs()); }
         // What still moves moves what is beside it, and what does not is left alone until something else does.
         for (n, m) in most.into_iter().enumerate() {
             let w = &mut self.floor.walls.of[n];
-            if m > WHOLE * 0.02 { let (x, y) = (w.x, w.y); self.floor.walls.stir(x, y); } else if m < WHOLE * 0.002 && rests { w.busy = false; }
+            if m > STIRS { let (x, y) = (w.x, w.y); self.floor.walls.stir(x, y); } else if m < RESTS && rests { w.busy = false; }
         }
     }
     /// The blocks that nothing holds: no way through joints that are whole to the ground, or to wall that nobody has touched.
@@ -455,8 +462,8 @@ impl World {
             if w.bare { continue; }
             let Some(on) = self.frame_on_wall((w.y * self.floor.w + w.x) as usize) else { continue };
             let w = &mut self.floor.walls.of[n];
-            let extra = (on - *w.roof.get_or_insert(on)) / 4.;
-            if (extra - w.extra).abs() > 20. { (w.extra, w.busy) = (extra, true); }
+            let laden = (on - *w.roofed.get_or_insert(on)) / 4;
+            if (laden - w.laden).abs() > 20 * UNIT { (w.laden, w.busy) = (laden, true); }
         }
         if self.floor.walls.loose {
             let mut hangs = false;

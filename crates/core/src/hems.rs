@@ -94,7 +94,7 @@ impl World {
         if near.is_empty() { return; }
         let (x, y) = near[(self.sim.beat / STEAMS_EVERY) as usize % near.len()];
         // Under a crust that has been carried off there is nothing any more.
-        if self.pools.at(x, y).is_some_and(|p| p.0 == Stuff::Clinker) { self.emit(Ev::Quench, x, y, 0.4); } else { self.hems.steams.retain(|s| *s != (x, y)); }
+        if self.pools.at(x, y).is_some_and(|p| p.0 == Stuff::Clinker) { self.emit(Ev::Quench, x, y, 0.4); self.gas_steam(x, y, crate::tuning::flakes::DROP_STEAM); } else { self.hems.steams.retain(|s| *s != (x, y)); }
     }
 }
 

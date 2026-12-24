@@ -273,7 +273,7 @@ impl World {
         let (x, y) = (self.player.x, self.player.y);
         self.emit(Ev::Descend, x, y, self.depth as f32);
         let n = HURTS.min(self.player.lives - 1);
-        self.lose(n, "a fall", x, y);
+        self.lose(n, "a fall", Stuff::Stone, x, y);
         // The floor meets the legs first.
         self.wounded(&crate::wounds::Strike::QUAKE, n, x, y);
         self.player.owed = if self.sim.falls_free { 0 } else { self.toll };
@@ -297,7 +297,9 @@ impl World {
     /// What came down before the player, or with them, is where it landed. After `rebuild`.
     pub(crate) fn ground_lands(&mut self) {
         let mut all = std::mem::take(&mut self.fallen);
-        all.retain(|f| f.depth == self.depth);
+        // Where what is left stays, so does what has come down onto a floor that nobody is on yet.
+        let rest: Vec<Fallen> = all.extract_if(.., |f| f.depth != self.depth).collect();
+        if self.ways.stays { self.fallen = rest; }
         self.sim.fell = text(&all);
         if all.is_empty() { return; }
         let reach = self.floor.reachable(false);

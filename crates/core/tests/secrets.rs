@@ -393,6 +393,7 @@ fn rooms_tell_the_truth_however_late_somebody_comes() {
                     assert!(w.building.marked.iter().any(|m| (m.x, m.y) == h.seam && m.chips.len() > 2), "{at}");
                     assert!(w.lost.iter().any(|l| Some(l.id) == s.lost), "{at}");
                 }
+                Tale::Followed => panic!("{at}: nobody went before"),
             }
         }
     }
