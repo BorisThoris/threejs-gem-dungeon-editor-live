@@ -69,6 +69,9 @@ pub struct Hidden {
     /// When it may be said again that balm is at work.
     pub soothes_at: f32, /// Where a jar of poison has burst in this step.
     pub bursts: Vec<(f32, f32)>,
+    /// What the lab's own creature is. None in a run.
+    pub draft: Option<&'static gem_matter::sheet::Sheet>, /// ...and its own room.
+    pub room: Option<&'static crate::plans::Plan>,
 
     /// What is on its way to the store; walls that came down here; doors frozen shut, and until when; and what Draw has called.
     pub salvaging: crate::craft::Store, /// And what Mend has made that nobody has paid for, on this floor.
@@ -162,7 +165,7 @@ impl World {
         self.sim = Hidden {
             rng: Some(Rng::named(self.seed, &format!("play{depth}:{}", self.cycle))), dirty: true, books_used: old.books_used, lore_seed: old.lore_seed, stolen: old.stolen,
             to_player: f(), to_target: f(), to_lure: f(), to_nest: f(), ear: f(), to_errand: f(), errand_key: (usize::MAX, 0), next_id: 1, door_shut_at: vec![0.; self.floor.doors.len()],
-            player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), why: old.why, trial: old.trial, closes: old.closes, ..Default::default()
+            player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), why: old.why, trial: old.trial, closes: old.closes, draft: old.draft, room: old.room, ..Default::default()
         };
         let p = &mut self.player;
         (p.x, p.y) = self.floor.start;
@@ -367,7 +370,9 @@ impl World {
 
     // ------------------------------------------------------------ the step
     pub fn step(&mut self, input: &Input) {
+        let input = &input.sane();
         let _rows = gem_matter::trial::read(self.sim.trial);
+        self.shown();
         self.why_begin();
         self.phase_t += DT;
         match self.phase {
@@ -585,7 +590,7 @@ impl World {
             self.player.keys -= 1;
             let (dx, dy) = self.free_near(x, y);
             let room = self.player.room.max(0) as usize;
-            self.floor.add_thing(ThingKind::Key, dx, dy, room);
+            self.set_down(ThingKind::Key, dx, dy, room);
             self.emit(Ev::Key, x, y, 0.);
         }
         if input.bar { self.bar(); }
@@ -1225,7 +1230,7 @@ impl World {
             Item::Banish => { self.rouse(-3. * charge.scale()); self.banish_warden(); }
             Item::Avarice => { let n = match charge { Charge::Blessed => 3, Charge::Plain => 2, Charge::Cursed => 1 }; self.player.gems += n; self.stats.taken += n; self.emit(Ev::Gem, x, y, n as f32); self.rouse(2.); }
             Item::Snare => { let id = self.lay(ThingKind::Snare); self.emit(Ev::SnareSet, x, y, id as f32); }
-            Item::Rattle => { self.lay(ThingKind::Rattle); self.emit(Ev::Rattle, x, y, 0.); self.noise(x, y, noise::RATTLE, false); self.rouse(1.); }
+            Item::Rattle => { self.set_down(ThingKind::Rattle, x, y, self.player.room.max(0) as usize); self.emit(Ev::Rattle, x, y, 0.); self.noise(x, y, noise::RATTLE, false); self.rouse(1.); }
             Item::Wardstone => {
                 self.lay(ThingKind::Ward);
                 self.sim.wards.clear();
@@ -1237,6 +1242,12 @@ impl World {
         }
         if charge == Charge::Cursed { self.noise(x, y, noise::SPRINT, true); }
         String::new()
+    }
+    /// What can be taken up and set down for ever goes where one of its kind was that has been taken up since: those have a `state`
+    /// of 1. The list of things would grow by one each time else, and every step goes through it.
+    fn set_down(&mut self, kind: ThingKind, x: f32, y: f32, room: usize) {
+        if let Some(t) = self.floor.things.iter_mut().find(|t| t.gone && t.kind == kind && t.state == 1) { (t.x, t.y, t.room, t.gone) = (x, y, room, false); return; }
+        self.floor.add_thing(kind, x, y, room).state = 1;
     }
     fn lay(&mut self, kind: ThingKind) -> usize { let (x, y, r) = (self.player.x, self.player.y, self.player.room.max(0) as usize); self.floor.add_thing(kind, x, y, r).id }
 

@@ -468,7 +468,7 @@ fn every_page_of_the_bench_fits() {
             for _ in 0..b.sheet(&world).rows.len().max(1) {
                 let first = b.sheet(&world);
                 for _ in 0..80 { show(b.sheet(&world), &mut ui, &mut bad); b.turn(&mut world, 1); if b.sheet(&world) == first { break; } }
-                b.next_row();
+                b.next_row(&world);
             }
         }
         for t in &told {

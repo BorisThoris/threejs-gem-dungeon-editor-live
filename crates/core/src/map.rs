@@ -136,7 +136,11 @@ pub enum MobKind { Warden, Harrier, Bonehand, Rat, Moth, Bats, Toad, Cutpurse, S
     /// They were here first. One hunts by what it hears and feels, the other grazes on what the walls are made of.
     Olm, Chiton,
     /// The few who live above: see `crate::folk`.
-    Smith, Lamplighter, Watcher }
+    Smith, Lamplighter, Watcher,
+    /// From here on they are sheets, and the first is the lab's: see `crate::kept`.
+    Draft,
+    Wick,
+}
 #[derive(Clone, Copy, Debug)]
 pub struct Spawn { pub kind: MobKind, pub x: f32, pub y: f32, pub room: usize }
 
@@ -202,6 +206,8 @@ pub struct Options { /// More paying rooms.
 impl Floor {
     #[inline]
     pub fn idx(&self, x: f32, y: f32) -> usize { (y.floor() as i32 * self.w + x.floor() as i32).clamp(0, self.w * self.h - 1) as usize }
+    /// The nearest place that is on the map at all, for whoever goes over walls.
+    pub fn within(&self, x: f32, y: f32) -> (f32, f32) { (x.clamp(0.1, self.w as f32 - 0.1), y.clamp(0.1, self.h as f32 - 0.1)) }
     #[inline]
     pub fn tile(&self, x: f32, y: f32) -> Tile { self.tiles[self.idx(x, y)] }
     pub fn room_of(&self, x: f32, y: f32) -> i32 { self.room_at[self.idx(x, y)] as i32 }
