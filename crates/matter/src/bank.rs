@@ -102,15 +102,17 @@ pub struct Row {
     pub flow: Option<Flow>,
     pub warmth: Warmth,
     pub grows: Option<Grows>,
+    /// How much of its light it keeps for when somebody is near, 0 to 1.
+    pub stirs: f32,
     /// What it is in the air, if it can be.
     pub airs: Option<Airs>,
 }
 
-const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -> Row { Row { name, edge, ball, cracks: 0, tinder, gloss, glow: 0, flow: None, warmth: PLAIN, grows: None, airs: None } }
-const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., cracks: 0, tinder, gloss, glow, flow: Some(flow), warmth: PLAIN, grows: None, airs: None } }
+const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -> Row { Row { name, edge, ball, cracks: 0, tinder, gloss, glow: 0, flow: None, warmth: PLAIN, grows: None, stirs: 0., airs: None } }
+const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., cracks: 0, tinder, gloss, glow, flow: Some(flow), warmth: PLAIN, grows: None, stirs: 0., airs: None } }
 
 impl Stuff {
-    pub const ALL: [Stuff; 28] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
+    pub const ALL: [Stuff; 29] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
         Clinker, Leaf,
         Venom,
         Balm,
@@ -118,6 +120,7 @@ impl Stuff {
         Wilful,
         Lode,
         Void,
+        Glimmer,
     ] };
     /// What the rules read: the row as it is written here, or as the lab would have it (`trial`).
     #[inline]
@@ -154,6 +157,7 @@ impl Stuff {
             // Slag that has gone hard. It bears a foot, and nothing runs over it.
             Stuff::Clinker => const { &Row { edge: 9., ball: 6., ..wet("clinker", 0., 1, 0, Flow { lasts: 900., stands: 1., fuel: 0., rgb: [62, 54, 56] }) } },
             Stuff::Leaf => const { &dry("leaf", 1., 1., 0.9, 1) },
+            Stuff::Glimmer => const { &Row { glow: 150, stirs: 0.75, ..dry("glimmer", 1., 1., 0.4, 2) } },
         }
     }
 }
@@ -304,7 +308,7 @@ pub const fn grip(s: Stuff) -> f32 {
     match s {
         Stuff::Oil | Stuff::Tallow | Stuff::Ice => 0.16,
         Stuff::Stone | Stuff::Clinker | Stuff::Wood | Stuff::Bone | Stuff::Iron | Stuff::Gold | Stuff::Gem => 1.,
-        Stuff::Cloth | Stuff::Flesh | Stuff::Ash | Stuff::Ember | Stuff::Creeper | Stuff::Fungus | Stuff::Leaf => 1.,
+        Stuff::Cloth | Stuff::Flesh | Stuff::Ash | Stuff::Ember | Stuff::Creeper | Stuff::Fungus | Stuff::Leaf | Stuff::Glimmer => 1.,
         Stuff::Water | Stuff::Blood | Stuff::Bile | Stuff::Slag | Stuff::Ether => 1.,
         // A salve: it gives a little.
         Stuff::Balm => 0.6,
