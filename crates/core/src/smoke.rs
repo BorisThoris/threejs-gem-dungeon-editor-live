@@ -90,7 +90,7 @@ impl Smoke {
             for i in 0..self.n() {
                 let v = self.of_kind(k, i);
                 if v == 0. { continue; }
-                if !(0. ..=1.001).contains(&v) || !f.tiles[i].open() || !self.listed[i] { return Err(format!("{v} of {} on tile {i}, {:?}", airs(k).name, f.tiles[i])); }
+                if !(0. ..=1.001).contains(&v) || !(f.tiles[i].open() || f.flags[i] & OPAQUE == 0) || !self.listed[i] { return Err(format!("{v} of {} on tile {i}, {:?}", airs(k).name, f.tiles[i])); }
                 there += v as f64;
             }
             if (self.came[k] - self.lost[k] - there).abs() > 1e-3 * (1. + self.came[k]) { return Err(format!("{}: {} came, {} went, and there is {there}", airs(k).name, self.came[k], self.lost[k])); }
@@ -159,8 +159,8 @@ fn sickens(k: usize) -> bool { matches!(meet(HANGS[k], Stuff::Flesh), Some((Meet
 fn damps(k: usize) -> bool { crate::wet::douses(HANGS[k]) }
 
 impl World {
-    /// Whether air goes through a tile now.
-    fn airy(&self, i: usize) -> bool { self.floor.tiles[i].open() && self.floor.flags[i] & OPAQUE == 0 }
+    /// Whether air goes through a tile now: through a hole in a wall too.
+    fn airy(&self, i: usize) -> bool { self.floor.flags[i] & OPAQUE == 0 }
     /// Where nobody has been it hangs as it was left.
     fn gas_kept(&self, i: usize) -> bool { !self.floor.made.is_empty() && { let r = self.floor.room_at[i]; r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() } }
 

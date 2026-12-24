@@ -406,7 +406,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
     let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, life, sky, snow: _, leaves: _, litter: _, green, haven, home, shown: _, player: p, mobs: _,
-        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke, codex: _, ways, sim: s, slab } = w;
+        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke, codex: _, ways, flies, sim: s, slab } = w;
     vec![
         part("run", &|h| {
             h.i(&[w.seed as i32, w.cycle as i32, w.depth as i32, w.delver as i32, w.phase as i32, w.toll, w.stats.taken, w.stats.spent, w.stats.lives_lost, w.stats.kills, w.stats.rooms]);
@@ -421,6 +421,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             // What has been tried is not paid for again. How lives went is only told.
             if fate.tried != 0 { h.n(fate.tried); }
         }),
+        part("flies", &|h| for s in &flies.swarms { h.f(&[s.x, s.y, s.r, s.high, s.out, s.shy]); h.n(s.many as u64); }),
         // The next two throws of a copy stand for the dice.
         part("dice", &|h| if let Some(mut r) = s.rng.clone() { h.i(&[r.next() as i32, r.next() as i32]); }),
         part("player", &|h| {
@@ -483,6 +484,9 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for k in &w.building.falls { h.n(k.thing as u64); h.f(&[k.x, k.y, k.at]); }
             for i in &w.building.held { h.n(*i as u64); }
             h.n(w.building.rests.len() as u64);
+            for k in &f.walls.of { h.i(&[k.x, k.y]); k.told(|n| h.n(n)); }
+            h.f(&[s.fell_on]);
+            for (who, gone, t) in &s.used { h.n(*who as u64); h.f(&[*gone, *t]); }
         }),
         part("stores", &|h| for k in stores { h.u(&[k.gate, k.stuff as usize]); h.f(&[k.left, k.from.unwrap_or(-1.)]); }),
         part("secrets", &|h| {

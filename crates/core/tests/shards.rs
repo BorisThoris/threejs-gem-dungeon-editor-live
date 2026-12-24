@@ -183,7 +183,11 @@ fn one_walks_under_what_lies_high() {
     for _ in 0..600 { w.player.lives = 9; w.step(&Input::default()); }
     let k = (0..w.lost.len()).filter(|k| w.lost[*k].shard.is_some()).max_by_key(|k| w.lost[*k].body.left).expect("a piece of it");
     let one = w.lost[k].clone();
-    for (high, passes) in [(2.6f32, true), (0.7, false)] {
+    // On a dais and in a hollow as on the flat: it is the height over the ground that counts.
+    let mut was_on = 0.;
+    for (ground, high, passes) in [0f32, 0.9, -0.9].into_iter().flat_map(|g| [(g, 2.6f32, true), (g, 0.7, false)]) {
+        for (g, c) in w.floor.ground.iter_mut().zip(&mut w.floor.ceil) { (*g, *c) = (*g + ground - was_on, *c + ground - was_on); }
+        was_on = ground;
         w.lost.clear();
         w.building.falls.clear();
         let (mut l, was) = (one.clone(), one.at);
@@ -200,6 +204,6 @@ fn one_walks_under_what_lies_high() {
         // Four tiles are 51 steps of walking; whoever has to push it before them needs twice that.
         while w.player.x < 10.5 && n < 600 { w.player.lives = 9; w.step(&Input { mx: 1., aim: Some(0.), ..Default::default() }); n += 1; }
         println!("{n} steps");
-        assert_eq!(n < 70, passes, "at {high}: {n}");
+        assert_eq!(n < 70, passes, "at {high} over ground at {ground}: {n}");
     }
 }

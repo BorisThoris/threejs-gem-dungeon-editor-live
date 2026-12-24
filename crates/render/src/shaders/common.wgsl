@@ -38,6 +38,9 @@ struct Globals {
     soak: vec4f,     // how wet the ground is; lightning; rime on what is out in the open; how much of the day it is
     warmth: vec4f,   // the nearest place whose ground is warm from below: where, how far round (0: none); how green grass is elsewhere
     gas: vec4f,      // 1 when something else than smoke hangs in the air too; -
+    // The crowns of the trees next to the eye, two for each: its middle; one over how far it reaches, which is 0 for none. Then the way to the
+    // sun from it, were it a ball; one over half its height.
+    crowns: array<vec4f, 32>,
     // The colours of the land at this hour (palette.txt), where all is well and in the nearest place where it is not: see `tint`.
     fair: array<vec4f, 48>,
     ill: array<vec4f, 48>,

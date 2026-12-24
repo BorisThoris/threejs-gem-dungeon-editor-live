@@ -9,6 +9,7 @@
 
 mod air;
 mod camera;
+mod crowns;
 mod ether;
 #[cfg(feature = "look")]
 pub mod fresh;
@@ -16,11 +17,13 @@ mod fx;
 mod gpu;
 mod grains;
 mod grass;
+mod flies;
 mod hands;
 mod lens;
 mod level;
 mod look;
 mod marks;
+mod masonry;
 mod broke;
 pub mod palette;
 mod haze;
@@ -61,6 +64,8 @@ pub struct Renderer {
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
     offscreen: Option<Texture>, format: TextureFormat,
     w: u32, h: u32, scale: u32, ui_scale: u32, hand: f32,
+    /// How many grains the trees in sight may come to; 0 is what is right for this card.
+    pub wood: u32,
     atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32,
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
@@ -68,7 +73,8 @@ pub struct Renderer {
     step: usize, pace: Pace, /// Seconds the program itself worked on the last frame, where the shell can tell.
     pub work: f32, /// And how long it is since the one before it, uncut; 0 where that is what `frame` is told.
     pub gap: f32, /// Whether figures or programs are still being made, for which no frame is blamed.
-    pub loading: bool,
+    pub loading: bool, /// Whether the title may keep the page a while: the yard comes next, and nobody touches anything.
+    pub idle: bool,
     grass: grass::Grass, /// Whether this frame has a sky: then the picture is put together by the longer of the two.
     under_sky: bool, /// 0 to 1: how much of the day falls on what the player holds.
     outside: f32, /// Eyes used to the dark, in the first moment under the sky: 1 and then less.
@@ -133,7 +139,7 @@ impl Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
-            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., loading: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0.,
+            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., wood: 0, loading: false, idle: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0.,
         };
         r.offscreen();
         // In a browser what the title does not show is made while it is shown.
@@ -259,6 +265,7 @@ impl Renderer {
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
         if let Some((card, rows)) = self.haze.gas() { self.gpu.send_gas(card, rows); }
 
+        self.grains.wood = if self.wood == 0 { STEPS[self.step].wood } else { self.wood };
         self.grains.begin(dt, self.lens);
         for e in events {
             self.fx.event(e, floor, &mut self.cam);
@@ -353,6 +360,7 @@ impl Renderer {
             sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, !self.level.highs.is_empty() as u8 as f32), moon: c3(day.moon, self.level.top),
             under: self.scene.under,
             wind, fall, soak, warmth, gas: [self.haze.others as u8 as f32, 0., 0., 0.],
+            crowns: world.map_or([[0.; 4]; 32], |w| crowns::near(w, &self.level, eye, day.to)),
             fair: day.tints, ill: day.tints, omens, falls: [[0.; 4]; 8],
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
@@ -378,26 +386,30 @@ impl Renderer {
         Ok(())
     }
 
-    /// Whether something is still to be made before this floor can be drawn. Whoever shows it for the first time shows the dark card
+    /// Whether something long is still to be made before this floor can be drawn. Whoever shows it for the first time shows the dark card
     /// until it is not (`gem_ui::Ui::wait`).
-    pub fn lacks(&self, f: &Floor) -> bool { self.gpu.to_make(true, true).is_some() && self.gpu.to_make(f.is_land(), Level::wide(f)).is_some() }
+    pub fn lacks(&self, f: &Floor) -> bool { self.gpu.to_make(|_| true).is_some() && { let (sky, high) = (f.is_land(), Level::wide(f)); self.gpu.to_make(|k| k.holds_up(sky, high)).is_some() } }
 
     /// Makes the programs that not every floor is drawn with (`gpu::Late`) while nothing moves that could stumble: behind the dark card
-    /// that names a floor. One at a time, with a breath between them and never in a pour. Whoever puts the card away before the
-    /// last is made waits for the rest behind it. Returns whether the card stands alone until then.
+    /// that names a floor, and the longest at the title while it is `idle`. One at a time, with a breath between them and never in a
+    /// pour. Whoever puts the card away before the last is made waits for the rest behind it. Returns whether the card stands alone
+    /// until then.
     fn ahead(&mut self, screen: Screen, sky: bool, dt: f32) -> bool {
-        const BREATH: f32 = 0.1;
+        // At the title a press must have time to be heard between two of them.
+        const BREATH: (f32, f32) = (0.1, 0.5);
         self.breath += dt;
-        if screen != Screen::Floor { return false; }
+        let title = screen == Screen::Title && self.idle;
+        if screen != Screen::Floor && !title { return false; }
         let high = !self.level.highs.is_empty();
-        let Some(next) = self.gpu.to_make(sky, high) else { return false };
-        if !self.ether.pouring() && self.breath > BREATH {
+        let these = |k: Late| if title { k.on_title() } else { k.wanted(sky, high) };
+        let Some(next) = self.gpu.to_make(these) else { return false };
+        if !self.ether.pouring() && self.breath > if title { BREATH.1 } else { BREATH.0 } {
             self.gpu.late(next);
             self.breath = 0.;
-            // A long frame that says nothing about the card.
-            self.pace.rest();
+            // A long frame that says nothing about the card. The title goes on being judged, or its step would come in the yard.
+            if !title { self.pace.rest(); }
         }
-        self.gpu.to_make(sky, high).is_some()
+        !title && self.gpu.to_make(these).is_some()
     }
 
     fn record(&mut self, window: &TextureView, at: [u64; 5], mut n: [u32; 5]) {
@@ -530,7 +542,7 @@ mod tests {
         use crate::gpu::Globals;
         use std::mem::offset_of;
         macro_rules! at { ($($f:ident),+) => { vec![$((stringify!($f).trim_end_matches('_'), offset_of!(Globals, $f))),+] } }
-        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, gas, fair, ill, omens, falls);
+        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, gas, crowns, fair, ill, omens, falls);
         let module = naga::front::wgsl::parse_str(include_str!("shaders/common.wgsl")).unwrap();
         let (members, span) = module.types.iter().find_map(|(_, t)| match &t.inner { naga::TypeInner::Struct { members, span } if t.name.as_deref() == Some("Globals") => Some((members, *span)), _ => None }).unwrap();
         let theirs: Vec<(&str, usize)> = members.iter().map(|m| (m.name.as_deref().unwrap().trim_end_matches('_'), m.offset as usize)).collect();
@@ -621,6 +633,10 @@ mod tests {
         assert_eq!(Late::ALL.map(|k| k.shader().0), ["compose above", "light high", "fx high", "air high", "level", "hand"]);
         assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5]);
         assert_eq!(Late::ALL.map(|k| k.wanted(true, false)), [true, false, false, false, true, true]);
+        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false]);
+        // The yard waits for the two long ones and for nothing else, a high hall for none.
+        assert_eq!(Late::ALL.map(|k| k.holds_up(true, true)), [true, false, false, false, true, false]);
+        assert_eq!(Late::ALL.map(|k| k.holds_up(false, true)), [false; 6]);
     }
 
     /// In the browser on Windows a program takes Direct3D the longer to make the more there is of it written out; how long its text is
