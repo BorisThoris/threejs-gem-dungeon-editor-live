@@ -19,6 +19,8 @@ use gem_matter::{Figure, Meet, Stuff, bank, meet, plan};
 mod tales;
 pub use tales::{Scene, Tale};
 
+/// The number of a slip that has come down through a hole: neither a hollow here nor what the floor is known for.
+pub(crate) const FROM_ABOVE: i32 = -2;
 /// What somebody put away.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum What { Gem, /// One more than the floor needs.
@@ -381,9 +383,10 @@ impl World {
     /// Whoever wrote it down knew where it was.
     pub(crate) fn reads_slip(&mut self, i: usize) {
         self.floor.things[i].gone = true;
-        if self.floor.things[i].n < 0 { return self.wonder_told(); }
-        let (x, y) = (self.floor.things[i].x, self.floor.things[i].y);
+        let (x, y, n) = (self.floor.things[i].x, self.floor.things[i].y, self.floor.things[i].n);
+        if n < 0 && n != FROM_ABOVE { return self.wonder_told(); }
         self.emit(Ev::Read, x, y, 0.);
+        if n == FROM_ABOVE { return self.say("A slip of paper. It is about a room on the floor above."); }
         let Some(h) = self.secrets.hollows.get(self.floor.things[i].n as usize) else { return };
         let side = match h.out { (1, _) => "west", (-1, _) => "east", (_, 1) => "north", _ => "south" };
         let room = h.room;
