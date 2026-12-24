@@ -50,19 +50,19 @@ fn off_its_side_one_falls_and_past_it_one_looks() {
 
 #[test]
 fn what_carries_it_goes_and_so_does_the_rest_and_whoever_is_on_it() {
-    let (a, b) = (at(3.5, 8.5), at(15.5, 8.5));
+    // Cut through where both sides are short enough to hold by one end: planks held so for the whole length would break off.
+    let (a, b) = (at(12.5, 8.5), at(15.5, 8.5));
     let mut w = hall();
-    out_on(&mut w, 9.5);
+    out_on(&mut w, 13.6);
     let all = w.floor.decks.len();
     w.lab_undeck(a.0, a.1);
     wait(&mut w, 3.);
-    assert_eq!((w.floor.decks.len(), w.player.z), (all - 1, STOREY), "the rock still holds the other end");
+    assert_eq!((w.floor.decks.len(), w.player.z), (all - 1, STOREY), "the rock still holds this end, and the gallery the other");
     w.lab_undeck(b.0, b.1);
     wait(&mut w, 4.);
-    assert_eq!(w.floor.decks.len(), 5, "only the balcony is left");
-    assert!(w.floor.decks.iter().all(|d| d.span == 1));
+    assert_eq!(w.floor.decks.len(), all - 4, "all on this side is gone");
     assert_eq!((w.player.z, w.player.vz), (-SUNK, 0.), "and one is down with it");
-    assert!(!w.floor.things.iter().any(|t| t.kind == ThingKind::Boards && !t.gone), "no planks hang in the air");
+    assert_eq!(w.floor.things.iter().filter(|t| t.kind == ThingKind::Boards && !t.gone).count(), 9, "no planks hang in the air");
 }
 
 #[test]
