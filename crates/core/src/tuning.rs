@@ -1221,7 +1221,7 @@ pub mod fair {
     pub const SPARES: f32 = 8.;
     /// How near anybody as tall as the player's eyes comes, how much further off the tallest stays, and how fast that is made good, a second.
     pub const APART: f32 = 0.7;
-    pub const APART_MOST: f32 = 1.35;
+    pub const APART_MOST: f32 = 1.55;
     pub const GIVES_WAY: f32 = 30.;
 }
 /// What is put near the way in of the first floor: see `crate::first`.
