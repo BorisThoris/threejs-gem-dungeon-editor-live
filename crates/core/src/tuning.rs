@@ -358,6 +358,19 @@ pub mod shards {
     pub const WITH_BLOW: f32 = 0.6;
     pub const DOWNHILL: f32 = 1.6;
     pub const BY_NOTCH: f32 = 0.2;
+    /// What an old lean has to say to that at most, and how far ahead a struck thing goes for each step aside.
+    pub const LEANS_MOST: f32 = 0.35;
+    pub const AHEAD: f32 = 0.4;
+    /// A limb that comes to a stop bears so many times what hangs on it, for each tile a second; it snaps in so many places at
+    /// once, and nothing less than this share of the whole counts.
+    pub const LANDS: f32 = 0.5;
+    pub const SNAPS: usize = 2;
+    pub const SNAPS_OFF: f32 = 0.01;
+    /// From what speed it is asked, and how often a piece may have snapped.
+    pub const LIMB_BEARS: f32 = 1.2;
+    pub const LIMB_WEARS: u8 = 8;
+    /// So many boughs come off by one blow at most.
+    pub const LIMBS: usize = 4;
     /// Seconds that the crushed foot of something undermined grinds before the thing goes over: time to look up and step aside.
     pub const GRINDS: f32 = 0.8;
     /// How far over it is, in radians, when it lets go of what it stood on.
@@ -367,6 +380,8 @@ pub mod shards {
     /// How it bounces, from how fast, and how it grates along.
     pub const BOUNCES: f32 = 0.6;
     pub const RUBS: f32 = 0.55;
+    /// And how on the fresh cut of a stump, which is smooth: nothing stays standing on what it was cut from.
+    pub const SLIPS: f32 = 0.05;
     /// Seconds after which it lies, whatever it still wants.
     pub const SETTLES: f32 = 8.;
     /// Seconds of hardly moving after which it lies for good, until something strikes it.
@@ -1138,6 +1153,21 @@ pub mod codex {
     pub const WIDE: f32 = 0.4;
 }
 
+/// What anybody may expect of a fight: see `crate::fair`.
+pub mod fair {
+    /// Further to the side than this nobody sees anything; and how near somebody there is a threat.
+    pub const SEEN: f32 = 0.8;
+    pub const LOOMS: f32 = 3.;
+    /// On the first floor of a first lap: so much longer is a blow from there drawn back for, and so long after one blow the next begins.
+    pub const GRACE: f32 = 0.6;
+    pub const TURNS: f32 = 1.5;
+    /// There, too, nobody but the Warden begins another blow for so long once a single life is left.
+    pub const SPARES: f32 = 8.;
+    /// How near anybody as tall as the player's eyes comes, how much further off the tallest stays, and how fast that is made good, a second.
+    pub const APART: f32 = 0.7;
+    pub const APART_MOST: f32 = 1.35;
+    pub const GIVES_WAY: f32 = 30.;
+}
 /// What is put near the way in of the first floor: see `crate::first`.
 pub mod first {
     /// Rooms away from the way in; how much of the dead man's suit is left; how far out of the way it may lie, in steps.
@@ -1796,6 +1826,49 @@ pub mod green {
     /// How damp a tile is for each unit it lies below what is round it.
     pub const HOLLOWS: f32 = 1.4;
 }
+/// Fireflies: `crate::flies`.
+pub mod flies {
+    /// Swarms on one floor at most, and how far from each other.
+    pub const SWARMS: usize = 26;
+    pub const APART: f32 = 5.;
+    /// Round an elder tree: how far they go from it, how high, and how many.
+    pub const ELDER_R: f32 = 7.5;
+    pub const ELDER_HIGH: f32 = 4.2;
+    pub const ELDER_MANY: u16 = 320;
+    /// Seconds until all of a swarm is out, or gone in; and until a fright has passed, and how quickly one comes.
+    pub const COMES: f32 = 45.;
+    pub const GOES: f32 = 6.;
+    pub const CALMS: f32 = 14.;
+    pub const STARTLES: f32 = 2.5;
+}
+/// What an elder tree takes: `crate::elder`.
+pub mod elder {
+    /// How far beside the line of a blow it still meets something.
+    pub const WIDE: f32 = 0.16;
+    /// And how much further it reaches there: a root is looked down at.
+    pub const DOWN: f32 = 0.5;
+    /// How far from its way through the wood lightning still drives the water out of a trunk, how far out of leaves and twigs, and how
+    /// near to it what is there takes fire at once.
+    pub const DRIES: f32 = 1.;
+    pub const PARCHES: f32 = 1.7;
+    pub const SEARS: f32 = 0.16;
+    /// What share of that heat sets a leaf or a twig alight there and then.
+    pub const KINDLES: f32 = 0.65;
+    /// What of that heat goes each time fire goes on, of 255. While it lasts, that place burns like dry wood.
+    pub const COOLS: u8 = 1;
+    /// How often fire goes on from grain to grain, in steps; and how high a fire on the ground licks, and how gladly it is taken.
+    pub const BURNS_EVERY: u32 = 14;
+    pub const LICKS: f32 = 1.3;
+    pub const TAKES: f32 = 0.05;
+    /// What of that living wood and leaves let through. Wood by itself goes out: each grain lights less than one other.
+    pub const WOOD_WET: f32 = 0.04;
+    pub const LEAF_WET: f32 = 0.12;
+    pub const CATCHES: f32 = 0.7;
+    /// A grain that burns ends so often, and so much of the wood that does is gone and not only black.
+    pub const ENDS: f32 = 0.08;
+    pub const EATEN: f32 = 0.3;
+    pub const BOMB_BITES: i32 = 14;
+}
 
 /// The year. See `crate::season`.
 pub mod season {
@@ -1925,6 +1998,53 @@ pub mod soaking {
     pub const LONG: u32 = 450;
     /// The share of what froze when it was full that comes off there and then, for what splits the worst.
     pub const BURSTS: f32 = 0.12;
+}
+
+/// What people planted in the land. See `crate::garden`.
+pub mod garden {
+    /// How high a garden's wall stands over the ground at its foot, and the arch over its way in.
+    pub const WALL_H: f32 = 1.6;
+    pub const ARCH_H: f32 = 2.2;
+    /// Whether its well is dug. Not yet: at its foot the ground shows dark wedges that nobody has explained; it is level there.
+    pub const WELL_DUG: bool = false;
+    /// How many kinds of flowers a meadow has, each in drifts of its own.
+    pub const DRIFTS: u8 = 4;
+}
+
+/// How sound goes from tile to tile. See `crate::soundway`.
+pub mod soundway {
+    /// Specks a noise sends out, and how often each is thrown back.
+    pub const SPECKS: u32 = 64;
+    /// Tiles past which a noise gets half of them.
+    pub const LONG: f32 = 20.;
+    pub const BOUNCES: u32 = 6;
+    /// How far off its straight way back a rough face throws a speck, as a share of a right angle's length either way.
+    pub const ROUGH: f32 = 0.35;
+    /// Specks go level and real sound goes every way: the share of the faces they meet that such a one would.
+    pub const LEVEL: f32 = 0.785;
+    /// What clean air takes on a tile's length, as a power of e, and what the thickest smoke adds.
+    pub const AIR: [f32; 3] = [0.0002, 0.001, 0.008];
+    pub const SMOKE: [f32; 3] = [0.01, 0.06, 0.25];
+    /// What goes up into the open sky on a tile's length, and how low a roof counts at the least, in tiles.
+    pub const SKY: f32 = 0.25;
+    pub const LOW: f32 = 1.;
+    /// Tiles a second, a tile being 1.2 metres.
+    pub const FAST: f32 = 286.;
+    /// How thick the leaf of a door is, and what stands in a cracked wall's place, in tiles.
+    pub const LEAF: f32 = 0.1;
+    pub const CRACKED: f32 = 0.35;
+    /// How deep something has to lie to be the face that is met.
+    pub const LIES: f32 = 0.03;
+    /// What each band counts for in how loud something is to whoever listens.
+    pub const COUNTS: [f32; 3] = [0.25, 0.5, 0.25];
+    /// What is a third as loud seems so many tiles farther off.
+    pub const TILES: f32 = 5.;
+    /// How far the way there and back is followed for what a place answers.
+    pub const ANSWERS: f32 = 60.;
+    /// How far the player's ears are asked for: a great noise is heard all over a floor.
+    pub const EARSHOT: f32 = 110.;
+    /// What is lost on each tile round an edge that no speck went by, as a power of e.
+    pub const BENDS: [f32; 3] = [0.05, 0.12, 0.3];
 }
 
 /// Where one is safe. See `crate::haven`.

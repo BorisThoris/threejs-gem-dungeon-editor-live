@@ -46,6 +46,7 @@ pub(crate) fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::
 pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Barrel | Crate | Table | Shelf | Banner | Web | Tub | Cask | Sac | Sporecap
     | Sluice | Post | Cleat | Boards | Lamppost
     | Oak | Pine | Birch | Bush | Log
+    | Cabbage | Herbs | Sunflower | Beans | Trellis | Wicket
     | Ledge | Bed) }
 /// The same of one that stands there: the boards of an open gate are up in its frame, out of the way of any fire.
 pub(crate) fn takes_fire(t: &Thing) -> bool { crate::cages::burns(t) && !(t.kind == ThingKind::Sluice && t.on)
@@ -194,6 +195,8 @@ impl Body {
     /// No more fire on it.
     pub(crate) fn douse(&mut self) { for i in 0..self.skin.len() { if self.skin[i].heat > ALIGHT { self.skin[i].heat = 0; self.singe(i, 0.8); } } self.hot = 0; }
     /// A place goes black, that much of the way, and stays so.
+    /// It goes out where it is, and is black from then on if it burnt.
+    pub(crate) fn chars(&mut self, i: usize, black: bool) { let s = &mut self.skin[i]; if s.heat > ALIGHT { self.hot = self.hot.saturating_sub(1); } s.heat = 0; if black { self.singe(i, 1.); } self.touch(i); }
     fn singe(&mut self, i: usize, by: f32) { let was = self.stain(i); self.stain_with(i, gem_matter::looks::Stain { char: was.char + ((255 - was.char) as f32 * by).ceil() as u8, ..was }); }
     /// What no longer hangs on the heart, in `out`.
     pub(crate) fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
@@ -468,7 +471,7 @@ impl World {
                 let (eye, line, flat) = match cut { Cut::Ball { eye, dir } => (eye, dir, None), Cut::Blade { eye, normal } => (eye, V(push.0, push.1, 0.), Some(normal)), Cut::None => unreachable!() };
                 let off = |i: usize| { let d = less(at(i), eye); let k = dot(d, line); (match flat { Some(n) => dot(d, n).abs(), None => (dot(d, d) - k * k).max(0.).sqrt() }, dot(d, d)) };
                 // Where on so much of it an edge lands is where it is looked at, and not whatever of it is nearest.
-                let ahead = flat.filter(|_| big).map(|n| line * n.2 - V(0., 0., dot(line, n))).map(|v| v * (1. / v.len()));
+                let ahead = flat.filter(|_| big || gem_matter::elder::is(f)).map(|n| line * n.2 - V(0., 0., dot(line, n))).map(|v| v * (1. / v.len()));
                 let aside = |i: usize| ahead.map_or(0., |v| { let d = less(at(i), eye); let k = dot(d, v); 1000. * (1. - k * k / dot(d, d)) });
                 let Some(hit) = held.clone().min_by(|a, b| { let v = |i| { let (o, d) = off(i); (o - 0.05).max(0.) * 100. + d + aside(i) }; v(*a).total_cmp(&v(*b)) }) else { return false };
                 // Wood takes a cut; nothing hard takes a slit, and a hollow is chipped out of it, if it is thick enough for one.
@@ -765,6 +768,7 @@ impl World {
         self.flow_step();
         self.growth_step();
         self.green_step();
+        self.flies_step();
         self.why_mark("pools");
         self.flames();
         self.smoulder();
@@ -1097,7 +1101,7 @@ impl World {
     pub(crate) fn ignite(&mut self, x: f32, y: f32, fuel: f32) -> bool {
         let (tx, ty) = (x.floor() as i32, y.floor() as i32);
         if tx < 0 || ty < 0 || tx >= self.floor.w || ty >= self.floor.h || !self.floor.tile(x, y).open() || self.floor.tile(x, y) == Tile::Water || self.fires.iter().any(|f| (f.x, f.y) == (tx, ty)) || self.fires.len() >= FIRES_MAX { return false; }
-        let wood = self.floor.things.iter().any(|t| !t.gone && takes_fire(t) && t.x.floor() as i32 == tx && t.y.floor() as i32 == ty);
+        let wood = self.floor.things.iter().any(|t| !t.gone && takes_fire(t) && t.x.floor() as i32 == tx && t.y.floor() as i32 == ty) || self.elder_on(tx, ty);
         let fuel = fuel.max(if wood { WOOD_BURNS } else { 0. }).max(self.fuel_on(tx, ty)).max(self.growth_fuel(tx, ty)).max(self.green_fuel(tx, ty)).max(self.door_fuel(x, y));
         if fuel <= 0. { return false; }
         self.fires.push(Fire { x: tx, y: ty, heat: 0.15, fuel });
@@ -1330,6 +1334,7 @@ impl World {
         let (x, y, d, mode) = (m.x, m.y, (m.x - self.player.x).hypot(m.y - self.player.y), m.mode);
         if matches!(mode, Mode::Chase | Mode::Windup | Mode::Attack) && d < PULL_REACH && self.player.ether > 0. {
             let n = (PULLS * DT).min(self.player.ether);
+            if !std::mem::replace(&mut self.sim.told_pull, true) { self.say("The Warden draws the ether out of your glass. Stagger it, and it comes back."); }
             self.player.ether -= n;
             self.sim.stolen += n;
             self.sim.pulled += n;
@@ -1341,6 +1346,7 @@ impl World {
             if !b.skin.is_empty() { for i in 0..12 { b.take(p, (at + i) % p.slots.len(), &g); } }
             if self.sim.pulled >= 1.5 { let n = std::mem::take(&mut self.sim.pulled); self.emit(Ev::Pull, x, y, n); }
         } else if matches!(mode, Mode::Stagger | Mode::Flee | Mode::Dead) && self.sim.stolen > 0. {
+            self.sim.told_pull = false;
             // As much as there is room for; the rest when there is.
             let n = self.sim.stolen.min(self.room());
             if n <= 0. { return; }

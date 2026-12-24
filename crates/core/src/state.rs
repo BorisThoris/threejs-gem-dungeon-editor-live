@@ -188,6 +188,8 @@ pub struct World {
     pub green: crate::green::Green,
     /// How safe it is where the player is: see `crate::haven`.
     pub haven: crate::haven::Haven,
+    /// Who shines there at dusk.
+    pub flies: crate::flies::Flies,
     /// How this run goes between the place above and what is under it.
     /// What lies open at a rest.
     pub slab: crate::slab::Slab,
@@ -365,6 +367,8 @@ pub enum Ev {
     LimbChips,
     /// And the last of it. n: 1 if it broke off whole.
     LimbGoes,
+    /// A blow is drawn back for where the player does not look. cells: whose.
+    Looms,
     Notice,
 }
 
