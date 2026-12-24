@@ -420,6 +420,8 @@ pub fn brittle(s: Stuff) -> bool { use crate::breaks::Breaks::*; matches!(s.brea
 pub fn soaks(s: Stuff) -> f32 { match s { Stuff::Cloth => 1., Stuff::Flesh | Stuff::Fungus | Stuff::Creeper => 0.6, _ => 0. } }
 /// How steeply it rests when it is wet through, of how it does dry: earth runs, sand holds together, clay is butter, and gravel lets water by.
 pub fn slumps(s: Stuff) -> f32 { match s { Stuff::Earth => 0.35, Stuff::Clay => 0.38, Stuff::Sand => 1.4, _ => 1. } }
+/// The same when water stands in it up to its top and nothing in it lies on anything else: sand lies nearly level.
+pub fn drowns(s: Stuff) -> f32 { match s { Stuff::Sand => 0.3, _ => slumps(s).min(1.) } }
 /// Whether it sets light to what it touches.
 pub fn sears(s: Stuff) -> bool { matches!(s, Stuff::Slag | Stuff::Ember) }
 

@@ -136,7 +136,15 @@ fn a_cracked_wall_comes_down_and_everybody_knows() {
         }
         assert!(saw(&w, Ev::WallFall) && w.floor.opened == [i] && w.building.weak_at(weak.x, weak.y).is_none());
         // The next stone behind it, if there is one, and then through.
-        for _ in 0..12 { w.step(&Input { aim, attack: true, ..Default::default() }); go(&mut w, &Input { aim, mx: d.0 as f32, my: d.1 as f32, ..Default::default() }, 0.7); }
+        // Whoever a stone that comes down nudges aside walks to the middle of the opening again, as anybody would.
+        for _ in 0..12 {
+            w.step(&Input { aim, attack: true, ..Default::default() });
+            for _ in 0..42 {
+                let aside = |on: i32, at: f32, was: f32| if on != 0 { on as f32 } else { ((was - at) * 5.).clamp(-1., 1.) };
+                let i = Input { aim, mx: aside(d.0, w.player.x, x), my: aside(d.1, w.player.y, y), ..Default::default() };
+                go(&mut w, &i, 1.5 / 60.);
+            }
+        }
         let gone = (w.player.x - x) * d.0 as f32 + (w.player.y - y) * d.1 as f32;
         assert!(gone > 1.9, "seed {n}: only {gone} of the way through");
         assert!(gem_core::nav::clear(&w.floor, x, y, x + d.0 as f32 * 2., y + d.1 as f32 * 2., false), "and it can be seen through");
