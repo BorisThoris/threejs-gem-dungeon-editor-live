@@ -8,6 +8,8 @@ use gem_core::*;
 
 fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) ^ 11 }
 fn tile(f: &map::Floor, x: i32, y: i32) -> Stands { f.stands_in([x as f32, y as f32, -4.], [x as f32 + 1., y as f32 + 1., 12.], false) }
+/// Those whose middle is in a tile, and all their joints.
+fn own(f: &map::Floor, x: i32, y: i32) -> Stands { let mut t = tile(f, x, y); t.pieces.retain(|p| { let m = p.mid(); (m[0].floor() as i32, m[1].floor() as i32) == (x, y) }); let ids: Vec<Id> = t.pieces.iter().map(|p| p.id).collect(); t.joints.retain(|j| ids.contains(&j.of)); t }
 fn walls(f: &map::Floor, every: usize) -> Vec<(i32, i32)> { (0..f.tiles.len()).filter(|i| f.walls.may[*i].is_some()).step_by(every).map(|i| (i as i32 % f.w, i as i32 / f.w)).collect() }
 
 #[test]
@@ -37,7 +39,7 @@ fn pieces_fill_their_tile_and_know_their_neighbours() {
     for s in 0..6 {
         let w = World::new(seed(s), Delver::ALL[0]);
         for (x, y) in walls(&w.floor, 23) {
-            let t = tile(&w.floor, x, y);
+            let t = own(&w.floor, x, y);
             for p in &t.pieces {
                 assert_eq!(t.at(p.mid()).map(|q| q.id), Some(p.id));
                 let (alone, joints) = w.floor.stands_at(p.mid()).unwrap();
@@ -47,7 +49,7 @@ fn pieces_fill_their_tile_and_know_their_neighbours() {
                     let k = axis(side);
                     let face: f32 = (0..3).filter(|i| *i != k).map(|i| p.to[i] - p.from[i]).product();
                     let told: f32 = t.round(p.id).filter(|j| j.side as usize == side).map(|j| j.area()).sum();
-                    assert!(told <= face + 1e-3 && told > 0., "{told} of {face} on side {side} of {p:?}");
+                    assert!((told - face).abs() < 1e-3, "{told} of {face} on side {side} of {p:?}");
                 }
                 // No body may be caught by a stone that stands out.
                 assert!(p.out.iter().all(|o| *o < 0.12 && *o > -0.12));
@@ -69,12 +71,15 @@ fn pieces_fill_their_tile_and_know_their_neighbours() {
 #[test]
 fn stones_of_one_wall_are_unlike() {
     let w = World::lab_walls(5, Biome::Stone, 2);
-    let t = w.floor.stands_in([6., 8., 0.], [12., 9., 3.], false);
+    let t = w.floor.stands_in([7., 7., 0.], [8., 11., 3.], false);
     let mut out: Vec<i32> = t.pieces.iter().map(|p| (p.out[0] * 1000.) as i32).collect();
     out.sort();
     out.dedup();
-    assert!(out.len() > t.pieces.len() / 3, "{out:?}");
+    assert!(out.len() > 8, "{out:?}");
     assert!(out[0] < -10 && out[out.len() - 1] > 20, "{out:?}");
+    let sizes = |k: usize| { let mut all: Vec<i32> = t.pieces.iter().map(|p| ((p.to[k] - p.from[k]) * 24.).round() as i32).collect(); all.sort(); all.dedup(); all };
+    println!("long {:?}, high {:?}", sizes(1), sizes(2));
+    assert!(sizes(1).len() >= 6 && sizes(2).len() >= 3);
 }
 
 #[test]
@@ -82,12 +87,17 @@ fn a_piece_that_is_out_is_no_piece() {
     let mut w = World::lab_walls(5, Biome::Stone, 2);
     let p = [7.2, 8.2, 1.2];
     let was = tile(&w.floor, 7, 8);
-    let k = (0..64).find(|k| w.floor.walls.at(7, 8).is_none_or(|t| t.has(*k)) && { let c = was.at(p).unwrap(); let q = &was.pieces[was.pieces.iter().position(|q| q.id == c.id).unwrap()]; q.from[2] == *k as f32 / 4. * 0.5 - 1. && k % 4 == 0 }).unwrap();
-    w.lab_block_out(7, 8, k);
+    let gone = *was.at(p).unwrap();
+    w.lab_block_out(p);
     for _ in 0..30 { w.step(&Input::default()); }
     let now = tile(&w.floor, 7, 8);
     assert_eq!(now.pieces.len() + 1, was.pieces.len());
+    assert!(now.piece(gone.id).is_none() && now.pieces.iter().all(|q| was.piece(q.id) == Some(q)), "the others are as they were");
     assert!(w.floor.stands_at(p).is_none() && w.floor.stands_at([7.7, 8.2, 1.2]).is_some());
+    // Whatever lay against it looks into the hole now, just so far.
+    let seen: f32 = now.joints.iter().filter(|j| j.to.is_none() && was.round(j.of).any(|o| o.to == Some(gone.id) && o.side == j.side && o.from == j.from)).map(|j| j.area()).sum();
+    let met: f32 = was.joints.iter().filter(|j| j.to == Some(gone.id)).map(|j| j.area()).sum();
+    assert!(seen > 0. && (seen - met).abs() < 1e-3, "{seen} of {met}");
 }
 
 #[test]
@@ -106,4 +116,41 @@ fn every_place_has_an_answer() {
     ids.dedup();
     assert_eq!(ids.len(), all.pieces.len());
     assert!(all.pieces.iter().any(|p| p.to[2] <= f.ground[i]) && all.pieces.iter().any(|p| p.from[2] >= f.ceil[i]));
+}
+
+/// Stones fill the whole wall and none lies in another, whichever tile one asks; no upright joint goes on through the course above
+/// but now and then; and it is so quick that a floor can be laid while it is made.
+#[test]
+fn stones_fill_a_wall_and_break_their_joints() {
+    let (mut upright, mut through, mut pieces, mut tiles, mut most, mut took) = (0, 0, 0, 0, 0, 0.);
+    for s in 0..8 { for depth in 1..=3 {
+        let w = World::lab_on(map::Floor::generate(seed(s), depth, map::Options::default()));
+        let f = &w.floor;
+        let clock = std::time::Instant::now();
+        let laid: Vec<Vec<bond::Stone>> = (0..f.tiles.len()).map(|i| bond::stones(f, i as i32 % f.w, i as i32 / f.w)).collect();
+        took += clock.elapsed().as_secs_f64();
+        for (i, all) in laid.iter().enumerate().filter(|a| !a.1.is_empty()) {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            // Every grain of the tile that is in a stone is in one.
+            let (from, to) = ([x * 24, y * 24], [x * 24 + 24, y * 24 + 24]);
+            let p = f.walls.plots[i];
+            let part = |s: &bond::Stone, lo: i32, hi: i32| (0..2).map(|k| (s.to[k].min(to[k]) - s.from[k].max(from[k])).max(0)).product::<i32>() * (s.to[2].min(hi) - s.from[2].max(lo)).max(0);
+            let full: i32 = all.iter().map(|s| part(s, p.lo as i32, p.hi as i32)).sum();
+            assert_eq!(full, 24 * 24 * (p.hi - p.lo) as i32, "seed {s} depth {depth} at {x} {y}: {p:?}");
+            for (k, a) in all.iter().enumerate() { for b in &all[..k] { assert!((0..3).any(|i| a.from[i] >= b.to[i] || b.from[i] >= a.to[i]), "{a:?} in {b:?}"); } }
+            // Whoever is asked tells of the same stones.
+            for s in all { for t in s.tiles() { assert!(laid[(t.1 * f.w + t.0) as usize].contains(s), "{s:?} is not told of at {t:?}: {:?}, {:?}", f.walls.plots[(t.1 * f.w + t.0) as usize], laid[(t.1 * f.w + t.0) as usize].iter().filter(|o| o.from[2] == s.from[2]).collect::<Vec<_>>()); } }
+            let own: Vec<&bond::Stone> = all.iter().filter(|s| (s.x, s.y) == (x, y)).collect();
+            (pieces, tiles, most) = (pieces + own.len(), tiles + 1, most.max(own.len()));
+            for a in &own { for k in 0..2 {
+                // Its joint with the next, and one just over that.
+                if all.iter().any(|b| b.from[k] == a.to[k] && b.from[1 - k] == a.from[1 - k] && b.from[2] == a.from[2]) {
+                    upright += 1;
+                    through += all.iter().any(|b| b.from[2] == a.to[2] && b.to[k] == a.to[k] && b.from[1 - k] == a.from[1 - k] && b.to[1 - k] == a.to[1 - k] && all.iter().any(|c| c.from[2] == a.to[2] && c.from[k] == a.to[k] && c.from[1 - k] == a.from[1 - k] && c.to[1 - k] == a.to[1 - k])) as i32;
+                }
+            } }
+        }
+    } }
+    println!("{pieces} stones in {tiles} tiles, {:.1} each and {most} at most; {through} of {upright} upright joints go on; {:.0} microseconds a tile", pieces as f64 / tiles as f64, took * 1e6 / tiles as f64);
+    assert!(through * 20 < upright, "{through} of {upright}");
 }

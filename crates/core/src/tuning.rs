@@ -1911,12 +1911,12 @@ pub mod stream {
 pub mod masonry {
     /// A block takes so much of the root of what its stuff bears pressed and pulled: two good blows of a sword for one of
     /// stone in a whole wall. So much of that is left to one that nothing holds.
-    pub const TOUGH: f32 = 1. / 60.;
+    pub const TOUGH: f32 = 1. / 90.;
     pub const ALONE: f32 = 0.3;
     /// A bomb, in the same measure, right beside it.
     pub const BLAST: f32 = 24.;
     /// What is left of a stuff's strength where two of its blocks meet.
-    pub const MORTAR: f32 = 0.9;
+    pub const MORTAR: f32 = 0.8;
     /// What the roof puts on each block at the top, in grains of stone, as it was built: a good bay's worth over the four.
     pub const ROOF: f32 = 1200.;
     /// How much stiffer they are one on the other than side by side; how far past the mark each round goes; how many there are in
@@ -1928,6 +1928,10 @@ pub mod masonry {
     /// Seconds a joint stands being asked too much, and between one that goes and the next.
     pub const HOLDS_ON: f32 = 1.;
     pub const CRACKS_EVERY: f32 = 0.05;
+    /// How much of what a stone's joints bear is gone when another tears loose from it, by one of half a tile each way; and what is
+    /// always left of it. A blow has no easier work with it.
+    pub const JOLT: f32 = 1.0;
+    pub const SHAKES_TO: f32 = 0.2;
     /// Seconds a block hangs that nothing holds, before it falls: time to get out from under it.
     pub const HANGS: f32 = 0.9;
     /// Seconds between one thing that a joint with too much on it lets run and the next, and how much its crack grows by then.
@@ -1943,7 +1947,7 @@ pub mod masonry {
     /// The same for what hangs and is about to fall: that is always said, once for all that goes together.
     pub const SAYS_AGAIN: f32 = 0.4;
     /// What cuts a block through, in what a grain of its stuff costs an edge: wood is sooner cut than broken, stone never.
-    pub const CUTS: f32 = 1.55;
+    pub const CUTS: f32 = 1.;
     /// How high over the ground flames eat a wall; how much of a block of what burns best goes in a second; every so many steps.
     pub const FLAME: f32 = 2.;
     pub const BURNS: f32 = 0.35;
@@ -1956,17 +1960,37 @@ pub mod masonry {
     /// How high somebody is who has to get through, and between which heights over the ground a hole is one to look through.
     pub const HEAD: f32 = 1.75;
     pub const SEEN: (f32, f32) = (0.25, 2.5);
+    /// How far a stone may reach into a tile that is open, and how wide a gap is to see through, in grains.
+    pub const TOOTH: i32 = 3;
+    pub const LOOKS: i32 = 6;
+    /// However small one is, it stands as much as so large a part of half a tile each way.
+    pub const SMALLEST: f32 = 0.2;
 }
-/// How whoever built a place cut and set its stones: see `crate::pieces`. In units.
-pub mod pieces {
-    pub struct Hand { /// The furthest a face stands out, and sits back. Most do far less.
-        pub out: f32, pub back: f32, /// How wide a joint is, from and to; how far round the edges are worn, and how much of a corner may be off.
-        pub joint: (f32, f32), pub edge: (f32, f32), pub chip: f32, /// How often a corner is off, and how far a stone is turned, in radians.
-        pub chips: f32, pub turn: f32 }
-    /// Squared stone, whatever stones there were, and wood.
-    pub const ASHLAR: Hand = Hand { out: 0.06, back: 0.04, joint: (0.02, 0.045), edge: (0.02, 0.06), chip: 0.12, chips: 0.18, turn: 0.015 };
-    pub const RUBBLE: Hand = Hand { out: 0.11, back: 0.09, joint: (0.04, 0.09), edge: (0.05, 0.12), chip: 0.18, chips: 0.45, turn: 0.05 };
-    pub const PLANKS: Hand = Hand { out: 0.03, back: 0.03, joint: (0., 0.03), edge: (0.01, 0.03), chip: 0.08, chips: 0.08, turn: 0. };
+/// How whoever built a place cut and set its stones: see `crate::bond`. In grains, but for `out`, which is in quarters of one.
+pub mod bond {
+    pub struct Way { pub seed: u32, /// How a tile's height is made up of courses; and the one with the heads of doors in it, where a bed lies at `HEAD`.
+        pub splits: &'static [&'static [i32]], pub head: &'static [&'static [i32]], /// How long a stone is in tenths of its height, and by how much of half its length a joint strays, of a hundred.
+        pub long: i32, pub stray: i32, /// The shortest there is, and how far upright joints keep from those below.
+        pub least: i32, pub lap: i32, /// How wide a joint is; of a hundred places how many have a stone two courses high; how much may be off a corner.
+        pub joint: i32, pub jump: i32, pub corner: i32, /// Of a thousand so many stand out so far at most, from the commonest on. As many sit back, but none further than `BACK`.
+        pub out: &'static [(u32, i32)] }
+    /// Cut stone, stone squared by the hammer, whatever lay about, brick, and beams.
+    pub const WAYS: [Way; 5] = [
+        Way { seed: 1, splits: &[&[12, 12], &[14, 10], &[10, 14], &[13, 11]], head: &[&[14, 10]], long: 22, stray: 60, least: 12, lap: 5, joint: 1, jump: 0, corner: 1, out: &[(800, 1), (1000, 2)] },
+        Way { seed: 2, splits: &[&[10, 14], &[8, 9, 7], &[6, 10, 8], &[13, 11], &[9, 5, 10], &[15, 9], &[7, 7, 10]], head: &[&[14, 10], &[8, 6, 10], &[5, 9, 10]], long: 21, stray: 88, least: 6, lap: 4, joint: 1, jump: 34, corner: 2, out: &[(620, 2), (880, 4), (975, 7), (1000, 10)] },
+        Way { seed: 3, splits: &[&[7, 9, 8], &[10, 6, 8], &[5, 8, 11], &[12, 12], &[6, 6, 5, 7], &[9, 15]], head: &[&[8, 6, 10], &[6, 8, 10], &[5, 9, 10]], long: 17, stray: 96, least: 5, lap: 3, joint: 2, jump: 46, corner: 3, out: &[(520, 3), (830, 5), (965, 8), (1000, 11)] },
+        Way { seed: 4, splits: &[&[4, 4, 4, 4, 4, 4]], head: &[&[4, 5, 5, 5, 5]], long: 22, stray: 18, least: 4, lap: 2, joint: 1, jump: 0, corner: 1, out: &[(850, 1), (985, 2), (1000, 5)] },
+        Way { seed: 5, splits: &[&[12, 12], &[14, 10], &[10, 14]], head: &[&[14, 10]], long: 30, stray: 70, least: 10, lap: 6, joint: 1, jump: 0, corner: 1, out: &[(900, 1), (1000, 2)] },
+    ];
+    pub const BACK: i32 = 6;
+    /// The tile's height in which doors end, and how high in it.
+    pub const HEAD: (i32, i32) = (2, 14);
+    /// How long the stones at a corner are, by turns, and how far a lintel lies on the wall beside the door.
+    pub const QUOIN: i32 = 20;
+    pub const RESTS: i32 = 10;
+    /// No stone is higher than this, and one that is two courses high lies so far from every end.
+    pub const HIGHEST: i32 = 19;
+    pub const CLEAR: i32 = 26;
 }
 /// The few who live above: see `crate::folk`.
 pub mod folk {
