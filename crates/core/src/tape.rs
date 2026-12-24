@@ -415,7 +415,7 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, lying: _, stores, met: _, fallen, growth: _, roots, life, sky, stars, gathered: _, snow: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
+    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pair, pools: _, props: _, lost: _, lying: _, stores, met: _, fallen, growth: _, roots, life, sky, stars, gathered: _, snow: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
         clouds,
         hems,
         streams,
@@ -428,6 +428,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.i(&[ways.by as i32, ways.dives as i32, ways.open as i32]);
             h.n(w.met);
             for a in &streams.adrift { h.i(&[a.stuff as i32, a.on as i32, a.lit as i32]); h.f(&[a.much, a.along]); }
+            for id in pair.iter().flatten() { h.n(*id as u64); }
             // Only when there is something, so that a tape from before anybody lived above still holds.
             if *home != Home::default() { h.t(home); }
             for c in &w.lore.charge { h.n(*c as u64); }
