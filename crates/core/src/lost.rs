@@ -110,8 +110,8 @@ impl World {
     }
     /// The nearest weapon it could walk to and pick up: its own, or one whose owner is dead. A stump is not one.
     pub(crate) fn mislaid(&self, m: &Mob) -> Option<(usize, f32)> {
-        let all = plan(m.figure()).slots.iter().filter(|s| s.zone == gem_matter::Zone::Held).count() as f32;
-        self.lost.iter().enumerate().filter(|(_, l)| l.rests && l.suit.is_none() && l.shard.is_none() && l.body.left as f32 > all * crate::tuning::minds::STUMP && (l.owner == m.id || !self.lives(l.owner))).map(|(i, l)| (i, (l.at.0 - m.x).hypot(l.at.1 - m.y))).filter(|(_, d)| *d < FETCHES).min_by(|a, b| a.1.total_cmp(&b.1))
+        let all = |f| { let p = plan(f); let n = p.slots.iter().filter(|s| s.zone == gem_matter::Zone::Held).count(); (if n > 0 { n } else { p.slots.len() }) as f32 };
+        self.lost.iter().enumerate().filter(|(_, l)| l.rests && l.suit.is_none() && l.shard.is_none() && l.body.left as f32 > all(l.figure) * crate::tuning::minds::STUMP && (l.owner == m.id || !self.lives(l.owner))).map(|(i, l)| (i, (l.at.0 - m.x).hypot(l.at.1 - m.y))).filter(|(_, d)| *d < FETCHES).min_by(|a, b| a.1.total_cmp(&b.1))
     }
     /// It takes back what it lost, grain for grain. What has grown again meanwhile it has no room for, and that falls.
     pub(crate) fn rearm(&mut self, m: &mut Mob, i: usize) {
