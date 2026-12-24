@@ -865,11 +865,18 @@ impl World {
                     }
                     g.h += g.vh * DT;
                     let floor = self.heap(g.x, g.y) + GRAIN * 0.5;
+                    // What runs and falls from high up is heard, and whoever is under it is met on the way.
+                    if g.vh < -crate::tuning::drips::MEETS && g.worth <= 0. && g.stuff.row().flow.is_some() {
+                        let on = self.drop_meets(&g);
+                        if on.is_some() || g.h <= floor && g.vh < -crate::tuning::drips::LOUD { self.drop_lands(&g, on); }
+                        // The rest of its way it runs down them.
+                        if on.is_some() { g.vh = -1.; }
+                    }
                     if g.h <= floor {
                         g.h = floor;
                         if g.heat > 0.3 { self.settles_hot(&mut g); }
                         // What runs does not lie there as a grain: it joins what is on the floor, or starts a pool.
-                        if g.stuff.row().flow.is_some() && g.worth <= 0. { self.pour(g.stuff, g.x, g.y, crate::tuning::wet::DROP); self.grains.swap_remove(k); continue; }
+                        if g.stuff.row().flow.is_some() && g.worth <= 0. { if !self.runs_off(&g) { self.pour(g.stuff, g.x, g.y, crate::tuning::wet::DROP); } self.grains.swap_remove(k); continue; }
                         if self.wades(g.x, g.y) { g.heat = 0.; if g.worth <= 0. { gone = true; } }
                         if g.vh < -1.8 { g.vh *= -0.22 - 0.2 * whim(k); g.vx *= 0.55; g.vy *= 0.55; }
                         else if g.vx.abs() + g.vy.abs() > 0.5 { g.vh = 0.; g.vx *= 0.8; g.vy *= 0.8; }

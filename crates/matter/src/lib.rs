@@ -28,6 +28,7 @@ pub mod rig;
 pub mod ring;
 pub mod sdf;
 pub mod sheet;
+pub mod swallows;
 pub mod slow;
 pub mod ores;
 mod space;

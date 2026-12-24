@@ -13,6 +13,7 @@ use crate::tuning::{*, building::{DOOR_BLAST, WALL_REACH}};
 #[derive(Default, Clone)]
 pub struct Hidden {
     pub rng: Option<Rng>,
+    pub drips: crate::drips::Drips,
     /// Where bodies may not stand; the same with bars and grates ignored; where the Warden will not go; where sound stops.
     /// What hangs in the air about the player: see `blind`.
     pub scent: crate::blind::Scent,

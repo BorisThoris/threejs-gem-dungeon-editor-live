@@ -334,6 +334,8 @@ pub enum Ev {
     Holds,
     /// Somebody came down off something. `n` is how fast, after whatever was soft there.
     Land,
+    /// Something that runs has fallen a long way and landed. n: on which Stuff. cells: which Stuff it is. h: how high, if on somebody.
+    Drip,
     Notice,
 }
 

@@ -106,6 +106,7 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
             Touch { by, size: 0.35, force: 0.5, ..here() }
         }
         Ev::Idle => Touch { by: *Stuff::ALL.get(e.n as usize)?, on: *Stuff::ALL.get(e.cells as usize)?, ..Touch::default() },
+        Ev::Drip => return Some(crate::drop::heard(e)),
         _ => return None,
     }.pack())
 }

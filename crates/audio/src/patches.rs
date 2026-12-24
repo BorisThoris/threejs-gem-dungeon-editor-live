@@ -78,6 +78,7 @@ pub fn manner(ev: Ev) -> Manner {
         PieceDown | ComesApart => (4, 7., 0.),
         RatSqueak | ToadCroak | ToadPlop | BatsStir | WispCalls | Splash => (4, 5., 0.),
         EnterRoom | Notice | MothSettles | Draft => (1, 4., 0.),
+        Drip => (1, 5., 0.),
         _ => (5, 5.5, 0.),
     };
     Manner { prio, reach, duck }
@@ -179,6 +180,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         PieceDown => touch::lands(k, Touch::of(m.n), m.run),
         ComesApart => crate::shower::apart(k, Touch::of(m.n), m.run),
         Splash => touch::foot(k, Touch::of(m.n)),
+        Drip => crate::drop::play(k, m.n),
 
         // --- the player's own hands ---
         Swing => match m.n as i32 {
