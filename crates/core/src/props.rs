@@ -44,6 +44,8 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
         // The bell gives nothing away: see `wonder_struck`.
         ThingKind::Wonder if t.n > 0 => (crate::wonders::part(t), t.face),
         ThingKind::Oak => (gem_matter::tree::look(Figure::Oak, t.v), t.face), ThingKind::Pine => (gem_matter::tree::look(Figure::Pine, t.v), t.face), ThingKind::Birch => (gem_matter::tree::look(Figure::Birch, t.v), t.face), ThingKind::Bush => (Figure::Bush, t.face), ThingKind::Stump => (Figure::Stump, t.face), ThingKind::Log => (Figure::Log, t.face),
+        ThingKind::Cabbage => (Figure::Cabbage, t.face), ThingKind::Herbs => (Figure::Herbs, t.face),
+        ThingKind::Sunflower => (if t.v == 1 { Figure::SunflowerLow } else { Figure::Sunflower }, t.face), ThingKind::Beans => (Figure::Beans, t.face), ThingKind::Trellis => (Figure::Trellis, t.face), ThingKind::Well => (Figure::Well, t.face), ThingKind::Wicket => (Figure::Wicket, t.face),
         ThingKind::Statue => (Figure::Statue, t.face), ThingKind::Ore => (crate::secrets::Ore::of(t).figure(), t.face), ThingKind::Sporecap => (Figure::Sporecap, askew(t)),
         ThingKind::Lodestone => (Figure::Lodestone, askew(t)),
         ThingKind::Elder => (crate::elder::figure(t), t.face),

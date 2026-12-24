@@ -100,6 +100,7 @@ pub mod glade;
 pub mod green;
 pub mod elder;
 pub mod flies;
+pub mod garden;
 pub mod tread;
 pub mod traces;
 pub mod smoke;

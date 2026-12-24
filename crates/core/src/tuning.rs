@@ -2000,6 +2000,17 @@ pub mod soaking {
     pub const BURSTS: f32 = 0.12;
 }
 
+/// What people planted in the land. See `crate::garden`.
+pub mod garden {
+    /// How high a garden's wall stands over the ground at its foot, and the arch over its way in.
+    pub const WALL_H: f32 = 1.6;
+    pub const ARCH_H: f32 = 2.2;
+    /// Whether its well is dug. Not yet: at its foot the ground shows dark wedges that nobody has explained; it is level there.
+    pub const WELL_DUG: bool = false;
+    /// How many kinds of flowers a meadow has, each in drifts of its own.
+    pub const DRIFTS: u8 = 4;
+}
+
 /// How sound goes from tile to tile. See `crate::soundway`.
 pub mod soundway {
     /// Specks a noise sends out, and how often each is thrown back.

@@ -9,13 +9,13 @@ use crate::space::*;
 use crate::{Stuff, Zone};
 use std::f32::consts::TAU;
 
-fn polar(a: f32, r: f32, z: f32) -> V { v(a.cos() * r, a.sin() * r, z) }
+pub(crate) fn polar(a: f32, r: f32, z: f32) -> V { v(a.cos() * r, a.sin() * r, z) }
 
 /// How much bigger its grains are than those of what walks.
-pub fn coarse(f: Figure) -> f32 { match f { _ if crate::tree::is(f) => 1.3, Figure::Stump | Figure::Log => 1.4, Figure::ElderBroad => 1.3, _ => 1. } }
+pub fn coarse(f: Figure) -> f32 { match f { _ if crate::tree::is(f) => 1.3, Figure::Stump | Figure::Log => 1.4, Figure::ElderBroad => 1.3, _ => crate::garden::coarse(f) } }
 /// How far the wind takes the top of it, for each unit of height squared; 0 for what is no plant.
 pub fn sways(f: Figure) -> f32 { match f { Figure::Oak | Figure::Oak1 | Figure::Oak2 => 0.0011, Figure::Pine | Figure::Pine1 => 0.0012, Figure::Birch | Figure::Birch1 => 0.0024, Figure::Bush => 0.02,
-    Figure::ElderBroad => 0.0009, _ => 0. } }
+    Figure::ElderBroad => 0.0009, _ => crate::garden::sways(f) } }
 /// From how much further off than another thing it is seen as finely.
 pub fn looms(f: Figure) -> f32 { if crate::elder::is(f) { 2.4 } else if crate::tree::is(f) { 1.2 } else { 1. } }
 /// Whether it is a tree that stands.

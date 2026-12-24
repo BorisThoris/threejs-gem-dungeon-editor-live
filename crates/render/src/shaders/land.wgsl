@@ -50,6 +50,8 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
             dark = MEADOW_DARK;
         }
         case 5u: { dark = MARSH_DARK; light = 0.8 + 0.4 * broad; }
+        // Turned earth, in rows: the path's, dark from below.
+        case 7u: { much = floor(clamp(abs(fract(at.y * 2.0) - 0.5) * 1.4 + fine * 0.45, 0.0, 1.0) * 4.0) * 0.25; light = 0.5; }
         default: {}
     }
     return mix(tint(dark, b), tint(dark + 1, b), much).rgb * light;

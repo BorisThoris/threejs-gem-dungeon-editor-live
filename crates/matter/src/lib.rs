@@ -43,6 +43,7 @@ pub mod green;
 pub mod grow;
 pub mod tree;
 pub mod elder;
+pub mod garden;
 mod holds;
 pub mod lay;
 mod cases;
@@ -237,6 +238,8 @@ figures! {
     ElderBroad
     /// More of the same, no two alike: see `tree`.
     Oak1 Oak2 Pine1 Birch1
+    /// What people planted: see `garden`.
+    Cabbage Herbs Sunflower Beans Trellis Well Wicket SunflowerLow
     /// From here on they are sheets, and the first is the lab's: see `sheet`.
     Draft
     Wick
@@ -320,6 +323,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         // Grown, and not put together: `tree::blueprint`.
         Oak | Pine | Birch | Oak1 | Oak2 | Pine1 | Birch1 | Bush => {}
         ElderBroad => elder::build(m, f),
+        Cabbage | Herbs | Sunflower | SunflowerLow | Beans | Trellis | Well | Wicket => garden::build(m, f),
         _ => props::build(m, f, act, t),
     }
 }
