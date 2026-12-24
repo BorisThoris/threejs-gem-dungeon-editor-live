@@ -161,6 +161,12 @@ place too thin to carry it. A piece breaks again where it lands, by its stuff: s
 while iron stays whole. Then it lies until something strikes it. Only what was cut is ever asked, and only so much breaks in one step
 (`shards.rs`, `tuning::shards`). What a thing does follows from its grains, never from which kind of thing it is.
 
+**Levels.** A floor may have levels. Every tile has its ground: level, a slope, or a flight of steps, and one function
+says how high it is anywhere (`heights.rs`). Feet follow it up or down by at most 0.4. What is higher is a wall, and
+what is lower is an edge that one goes over. Off an edge everybody falls by the same sum (`falls.rs`). What it costs
+goes by the speed they land with, and what they land on takes some of it off: water, growth, a body. Sight, shots and
+light meet the same ground, so a ledge hides who is under it. So far only the lab's `levels` hall has them.
+
 **A roof** is bays, one over each tile, joined to each other, to the walls, and by beams to the pillars (`frame.rs`). The weight goes down by
 whatever is stiffest. Each bay and pillar was made for what it bore when the place was built, and for some more; take a pillar away, or half of
 it, and the rest is asked for more. What is asked too much cracks, warns and comes down, one bay at a time, 1.5 seconds or more after the first warning, the furthest gone first, and then the rest may hold.
@@ -261,6 +267,14 @@ from above with all that is on it. `look <checkout> <room, biome, creature or th
 the same words. At the crosshair armour answers with bars and a lost limb with a broken ring.
 
 **Light comes from matter.** How much a body gives is counted from the grains it still holds: those that glow, are hot enough to shine, or burn (`shine.rs`). Cut them out or douse them and the room is darker by as much. A Warden's light is only for the eye; by the Crown's and a sac's the player is seen, and less so as they lose it. The renderer adds up to twelve small lights for whatever else shines, which no rule goes by (`lit.rs`). Eight bodies throw shadows, as tall and as wide as what is left of them (`cast.rs`).
+
+**What is in the way of light.** Light goes through the room tile by tile, over the ground and under every lintel
+(`reach`). What is round and stands on the way hides as much of a light as it is wide, and its shadow is softer the
+nearer it stands to the flame. What stands close to the lamp in the hand hides no more than about 16 degrees of the
+view, or a statue at arm's length would take half the room. Along the leaf of a shut door light goes from one half to
+the other, and never through. The lamp hangs ahead and to the left of the eye and is drawn back, as a hand would be,
+from a wall or a shut door (`hangs`). Eight bodies throw shadows, and who lives counts more than rubble (`ALIVE` in
+`cast.rs`), since a fight is read by the shadows of who fights.
 
 **The least light.** Every grain holds a little ether, and that glimmers in the grain's own colour, too faintly for any but an eye
 that has no other light. It is in the picture alone: no rule counts it, and nobody is found by it.

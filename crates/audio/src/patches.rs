@@ -71,6 +71,7 @@ pub fn manner(ev: Ev) -> Manner {
         Hit | Kill | HarrierDown | BoneDown | BoneSwing | Gather | ThiefCome | ThiefTakes | ThiefCaught | ThiefAway | SnareSprung | SpikesUp | Dart | Puff => (6, 6., 0.1),
         Step => (2, 4., 0.),
         Tread => (3, 4.5, 0.),
+        Land => (5, 6., 0.),
         Groan | Holds => (5, 6., 0.),
         // Never the voices of a blow, and the fall itself has the music's place already.
         PieceDown | ComesApart => (4, 7., 0.),
@@ -169,7 +170,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
     let cloud = |from, to, thin, thick| Cloud { chord: m.chord, from, to, thin, thick, ring: 0.14, warp: 0. };
     match ev {
         // The ground and whatever comes down on it: `touch`.
-        Step => touch::foot(k, Touch::of(m.n)),
+        Step | Land => touch::foot(k, Touch::of(m.n)),
         Tread => touch::foot(k, Touch::of(m.n)),
         WardenStep => touch::foot(k, Touch::of(m.n)),
         Groan => touch::groan(k, Touch::of(m.n)),

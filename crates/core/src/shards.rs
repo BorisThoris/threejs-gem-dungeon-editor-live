@@ -691,7 +691,7 @@ impl World {
                 let p = l.at + r;
                 let mut meets = |n: V, deep: f32, v: V, who: u32| if deep > 0. { on.push(Touch { r, n, deep, jn: 0., back: 0., v, who }) };
                 let (i, open) = { let i = self.floor.idx(p.0, p.1); (i, self.floor.tiles[i].open() && self.floor.flags[i] & OPAQUE == 0) };
-                if open { let top = self.floor.ceil_at(p.0, p.1) - g; if p.2 > top { meets(V(0., 0., -1.), p.2 - top, V::default(), u32::MAX); } let low = self.floor.ground_at(p.0, p.1) - g; if low - p.2 < 0.45 { meets(V(0., 0., 1.), low + GRAIN * 0.5 - p.2, V::default(), u32::MAX); } }
+                if open { let top = self.floor.ceil_at(p.0, p.1) - g; if p.2 > top { meets(V(0., 0., -1.), p.2 - top, V::default(), u32::MAX); } let low = self.floor.ground_at(p.0, p.1) - g; if low - p.2 < 0.45 { meets(V(0., 0., 1.), low + GRAIN * 0.5 - p.2, V::default(), u32::MAX); } else if self.floor.tall && let Some((n, deep)) = self.out_of_ledge(p, l.at, i, g) { meets(n, deep, V::default(), u32::MAX); } }
                 else if let Some((n, deep)) = self.out_of_stone(p, l.at, i) { meets(n, deep, V::default(), u32::MAX); }
                 for b in &blocks {
                     if let Some((deep, n)) = b.holds(p + V(0., 0., g - b.g)) { if deep < 0.3 { meets(n, deep, b.v, b.id); } }
@@ -742,6 +742,13 @@ impl World {
         hard
     }
     fn stone_at(&self, p: V) -> bool { let i = self.floor.idx(p.0, p.1); !self.floor.tiles[i].open() || self.floor.flags[i] & OPAQUE != 0 }
+    /// The same for a point inside higher ground: the nearest side of it over which there is air at that height. Heights are over `g`.
+    fn out_of_ledge(&self, p: V, from: V, i: usize, g: f32) -> Option<(V, f32)> {
+        let (u, v, w) = (p.0 - p.0.floor(), p.1 - p.1.floor(), self.floor.w);
+        let open = |j: i32| { let j = (i as i32 + j) as usize; self.floor.tiles.get(j).is_some_and(|t| t.open()) && self.floor.ground[j] - g < p.2 + 0.05 };
+        [(1. - u, V(1., 0., 0.), 1), (u, V(-1., 0., 0.), -1), (1. - v, V(0., 1., 0.), w), (v, V(0., -1., 0.), -w)].into_iter()
+            .filter(|c| open(c.2) && (from - p).dot(c.1) > 0.).min_by(|a, b| a.0.total_cmp(&b.0)).map(|c| (c.1, c.0))
+    }
     /// The nearest face of the stone a point is in that has open floor before it, on the side its piece is.
     fn out_of_stone(&self, p: V, from: V, i: usize) -> Option<(V, f32)> {
         let (u, v, w) = (p.0 - p.0.floor(), p.1 - p.1.floor(), self.floor.w);
@@ -865,7 +872,7 @@ impl World {
             let (px, py, tall) = (self.player.x, self.player.y, TALL);
             if near(px, py) && let Some((nx, ny, deep)) = out(s, px, py, crate::tuning::PLAYER_R * 0.8, tall) {
                 let to = (px + nx * deep.min(0.08), py + ny * deep.min(0.08));
-                if !nav::bumps(&self.floor, to.0, to.1, crate::tuning::PLAYER_R * 0.9, &self.sim.walk) { (self.player.x, self.player.y) = to; }
+                if !nav::bumps_at(&self.floor, (to.0, to.1, self.player.z), crate::tuning::PLAYER_R * 0.9, &self.sim.walk) { (self.player.x, self.player.y) = to; }
             }
             // Held between it and a wall one does not move, and leans on it all the same: it counts where one wants to go.
             if near(px, py) && let Some((nx, ny, _)) = out(s, px, py, crate::tuning::PLAYER_R * 1.4, tall) {
@@ -875,7 +882,7 @@ impl World {
             for m in self.mobs.iter_mut().filter(|m| m.h < 0.4 && !m.gone && !matches!(m.mode, Mode::Dead | Mode::Sleep | Mode::Away) && near(m.x, m.y)) {
                 let Some((nx, ny, deep)) = out(s, m.x, m.y, m.girth().max(0.15), plan(m.figure()).size.1) else { continue };
                 let to = (m.x + nx * deep.min(0.05), m.y + ny * deep.min(0.05));
-                if !nav::bumps(&self.floor, to.0, to.1, 0.2, &self.sim.walk) { (m.x, m.y) = to; }
+                if !nav::bumps_at(&self.floor, (to.0, to.1, m.z), 0.2, &self.sim.walk) { (m.x, m.y) = to; }
                 if m.moving { leant = true; push = push - V(nx, ny, 0.) * 1.5; }
             }
             if !leant { s.leant = (s.leant - DT * 0.25).max(0.); continue; }

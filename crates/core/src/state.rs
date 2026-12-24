@@ -16,6 +16,8 @@ pub struct Player {
     pub x: f32, pub y: f32, pub px: f32, pub py: f32,
     /// Speed over the ground, in units a second. It builds and dies quickly, not at once.
     pub vx: f32, pub vy: f32,
+    /// How high the feet are in the world, one step ago too, how fast that grows, and where they were when it was last asked.
+    pub z: f32, pub pz: f32, pub vz: f32, pub stood: (f32, f32),
     pub face: f32, pub moving: bool, pub sprinting: bool,
     pub act: Act, /// Seconds since `act` began.
     pub act_t: f32, /// World times when the next swing and the next shove are allowed.
@@ -57,6 +59,8 @@ pub struct Mob {
     pub id: u32, pub kind: MobKind, pub x: f32, pub y: f32, pub px: f32, pub py: f32,
     /// Height off the ground, for things that fly.
     pub h: f32,
+    /// As the player's: how high what it stands on is in the world, one step ago, and how fast that changes.
+    pub z: f32, pub pz: f32, pub vz: f32, pub stood: (f32, f32),
     pub face: f32, pub mode: Mode, /// Seconds since `mode` began.
     pub t: f32,
     pub hp: i32, pub max_hp: i32, pub moving: bool, /// World time until which it flashes from a blow.
@@ -320,6 +324,8 @@ pub enum Ev {
     Nearly,
     /// A roof that had cracked has found its rest, and holds. n: its Stuff.
     Holds,
+    /// Somebody came down off something. `n` is how fast, after whatever was soft there.
+    Land,
     Notice,
 }
 

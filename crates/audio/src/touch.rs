@@ -54,6 +54,7 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
     };
     Some(match e.kind {
         Ev::Step | Ev::Splash => Touch { size: weight(1.7), force: if e.n > 0.5 { 1. } else { 0.27 }, ..here() },
+        Ev::Land => Touch { size: weight(1.7), force: (e.n / 11.).clamp(0.2, 1.), ..here() },
         Ev::Tread | Ev::WardenStep => {
             let m = w.mobs.iter().find(|m| m.id as u64 == e.cells)?;
             let foot = e.n.abs();
