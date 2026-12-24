@@ -167,7 +167,8 @@ pub struct World {
     pub dwell: f32,
     /// Pieces of creatures that belong to nobody yet, and what is burning.
     /// Every grain nobody holds.
-    pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
+    pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// Two who stand guard together, by id. See `pair`.
+    pub pair: Option<[u32; 2]>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
     pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// Loose things that have been moved, and how they lie.
     pub lying: Vec<crate::lying::Lies>, /// What is held back behind gates.
     pub stores: Vec<crate::store::Store>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
@@ -244,7 +245,7 @@ pub struct World {
 }
 // What happened is told once, and whoever was to hear it has.
 pack!(World {
-    seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pools, lost, lying, stores, met, codex, home, shown,
+    seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pair, pools, lost, lying, stores, met, codex, home, shown,
     growth, hems, secrets, tread, traces, smoke, ways, fallen, roots, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, leaves, litter, haven, landing, slab, flies, streams,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
 } on floor { building, props } anew { events: vec![] });
@@ -406,7 +407,8 @@ pub enum Ev {
     HavenWavers,
     HavenGoes,
     /// The Warden knocks on its own iron, once for each gem the player has. n: which knock this is, from 1. cells: of how many.
-    Knock,
+    Knock, /// Somebody speaks, a syllable at a time. Not of the simulation: whoever listens for the player puts it there. n: the note.
+    Speaks,
     /// The player has tried two stuffs on each other, and they leave each other alone. n and cells: which.
     Idle,
     /// They would have done something. n: how nearly it was warm enough, 0 to 1, or 2 for too little. cells: the second of them.
@@ -468,5 +470,6 @@ pub struct Records {
     pub learnt: crate::learn::Learnt, /// The ways out of the yard that were ever opened: `Ways::open`.
     pub open: u8,
     /// Which odd places were found, and how long ago: a new run asks, so that it does not have the same again.
-    pub odd: crate::odd::Known,
+    pub odd: crate::odd::Known, /// What has been heard from those who have words, for `gem_talk::Said` to read. No spaces in it.
+    pub said: String,
 }

@@ -73,6 +73,7 @@ pub fn manner(ev: Ev) -> Manner {
         // It is meant for whoever is at the other end of the floor.
         // The longest way round is over a hundred steps, and at five times this nothing is left.
         Knock => (7, 34., 0.),
+        Speaks => (6, 6., 0.),
         Thunder => (6, 30., 0.2),
         HavenHolds | HavenWavers | HavenGoes => (6, 0., 0.),
         ReaperComes | ReaperStrikes => (8, 9., 0.4),
@@ -186,6 +187,8 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Step | Land => touch::foot(k, Touch::of(m.n)),
         Tread => touch::foot(k, Touch::of(m.n)),
         WardenStep => touch::foot(k, Touch::of(m.n)),
+        // A jaw and no tongue. The note is Nine's or Four's, and what is shouted lies higher.
+        Speaks => { let (f, up) = (midi(m.n), ((m.n - 44.) / 12.).clamp(0., 1.)); k.t(Tone { src: Choir(0.15 + 0.5 * up), f, to: f * 0.94, slide: 0.09, a: 0.012, h: 0.05, d: 0.06, amp: 0.3, loose: 0.006, ..T }); k.hit(Bone, 620. + 260. * up, 0.35, 0.05, 0.08, 0.); }
         Knock => { let t = Touch::of(m.n); touch::strike(k, t, 0.5 + 0.4 * t.force, 0.); }
         Groan => touch::groan(k, Touch::of(m.n)),
         Holds => touch::settles(k, Touch::of(m.n)),

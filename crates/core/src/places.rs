@@ -60,7 +60,7 @@ macro_rules! sorted {
 sorted! {
     place {
         depth: u32, dwell: f32, alarm: f32, heat: f32, toll: i32, warden_says: &'static str, prompt: Option<Prompt>, mapped: bool,
-        grains: Vec<crate::ether::Grain>, fires: Vec<Fire>, building: crate::building::Building, pools: crate::wet::Pools, props: Vec<crate::props::Prop>,
+        grains: Vec<crate::ether::Grain>, fires: Vec<Fire>, pair: Option<[u32; 2]>, building: crate::building::Building, pools: crate::wet::Pools, props: Vec<crate::props::Prop>,
         lost: Vec<crate::lost::Lost>, lying: Vec<crate::lying::Lies>, stores: Vec<crate::store::Store>, growth: crate::wet::Pools,
         roots: crate::roots::Roots, life: crate::life::Life, mobs: Vec<Mob>, lights: Vec<Light>, secrets: crate::secrets::Secrets,
         hoard: Vec<crate::hoard::Coffer>, wonder: Option<crate::wonders::Marvel>, arena: Option<Arena>, boss: Option<Boss>, memory: Option<Memory>,
