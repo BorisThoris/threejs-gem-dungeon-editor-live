@@ -1456,7 +1456,7 @@ pub mod mingle {
     pub const YIELDS: f32 = 0.35;
     /// The same for the ground itself: the most of it, how many times one that has more gives way, and how many steps each time.
     pub const GROUND: f32 = 0.55;
-    pub const GIVES: usize = 7;
+    pub const GIVES: usize = 14;
     pub const GIVEN: u32 = 4;
 }
 

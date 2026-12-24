@@ -33,13 +33,13 @@ fn whim(salt: u32, x: i32, y: i32) -> u32 {
 }
 
 /// How many steps every open tile is from being like `b`.
-fn walk(f: &Floor, b: Biome, stairs: [(Option<Biome>, usize); 3]) -> Vec<u32> {
+fn walk(f: &Floor, b: Biome, stairs: [(Option<Biome>, usize); 3], from_stairs: bool) -> Vec<u32> {
     let (w, wants, salt) = (f.w, biome_wants(b), f.seed ^ hash("mingle").wrapping_add(f.depth * 8 + b as u32));
     let mut far = vec![u32::MAX; f.tiles.len()];
     // Who comes next, by how far off they are: no way is long, so a list for every distance does.
     let mut next: Vec<Vec<u32>> = vec![];
     fn wait(next: &mut Vec<Vec<u32>>, d: u32, i: usize) { let d = d as usize; if next.len() <= d { next.resize(d + 1, vec![]); } next[d].push(i as u32); }
-    let built = f.rooms.iter().any(|r| r.biome == b);
+    let built = !from_stairs && f.rooms.iter().any(|r| r.biome == b);
     // From this side of a door to the other: more, or no way.
     let sill = |i: usize| match usize::try_from(f.door_at[i]).ok().map(|d| f.doors[d].kind) { None | Some(DoorKind::Arch) => Some(0), Some(DoorKind::Vault | DoorKind::Crack) => None, _ => Some(SILL) };
     for i in 0..f.tiles.len() {
@@ -47,7 +47,7 @@ fn walk(f: &Floor, b: Biome, stairs: [(Option<Biome>, usize); 3]) -> Vec<u32> {
         let (x, y) = (i as i32 % w, i as i32 / w);
         let has = f.nature.has(x as f32 + 0.5, y as f32 + 0.5);
         let suits: f32 = wants.iter().zip(has).map(|(w, h)| w * h).sum::<f32>().clamp(0., 1.);
-        let own = usize::try_from(f.room_at[i]).is_ok_and(|r| f.rooms[r].biome == b);
+        let own = built && usize::try_from(f.room_at[i]).is_ok_and(|r| f.rooms[r].biome == b);
         // Nobody asks for what is not built here at all, but at a stair.
         let mut d = if own { 0 } else if built { FOREIGN } else { u32::MAX / 2 };
         d += ((1. - suits) * if own { BUILT_SO } else { UNFIT } as f32) as u32 + whim(salt, x, y) * RAGGED / 255;
@@ -78,13 +78,17 @@ fn walk(f: &Floor, b: Biome, stairs: [(Option<Biome>, usize); 3]) -> Vec<u32> {
 
 /// Rooms are not all of a size, so few of them may be most of a floor. What has more than its share of the ground gives way at its
 /// edges until it has not, or until there is little left to give but the middles of its rooms.
-fn give_way(f: &Floor, fars: &mut [Option<Vec<u32>>]) {
+fn give_way(f: &Floor, fars: &mut [Option<Vec<u32>>], stairs: [(Option<Biome>, usize); 3]) {
+    // But not where it comes up or down a stair: there it stays as near as it was.
+    let mut steps: [Option<Vec<u32>>; 6] = Default::default();
     let open: Vec<usize> = (0..f.tiles.len()).filter(|i| f.tiles[*i].open()).collect();
     for _ in 0..GIVES {
         let mut has = vec![0usize; fars.len()];
         for &i in &open { if let Some((_, b)) = fars.iter().enumerate().filter_map(|(b, far)| far.as_ref().map(|far| (far[i], b))).min() { has[b] += 1; } }
         let Some(most) = (0..has.len()).max_by_key(|b| has[*b]).filter(|b| has[*b] as f32 > open.len() as f32 * GROUND) else { return };
-        for v in fars[most].iter_mut().flatten() { *v = v.saturating_add(GIVEN); }
+        let b = Biome::ALL[most];
+        let near = stairs.iter().any(|s| s.0 == Some(b)).then(|| &*steps[most].get_or_insert_with(|| walk(f, b, stairs, true)));
+        for (i, v) in fars[most].iter_mut().flatten().enumerate() { *v = v.saturating_add(GIVEN).min(near.map_or(u32::MAX, |n| n[i])); }
     }
 }
 
@@ -95,8 +99,8 @@ pub(super) fn mingle(p: &mut Plot) {
     let stairs = [(beyond(f.seed, f.depth, f.depth + 1), foot(f.exit)), (beyond(f.seed, f.depth, f.depth - 1), foot(f.start)),
         // And what was seen of this floor from above is where whoever saw it comes out.
         (f.depth.checked_sub(1).and_then(|up| beyond(f.seed, up, f.depth)), foot(f.start))];
-    let mut fars: Vec<Option<Vec<u32>>> = Biome::ALL.map(|b| (f.rooms.iter().any(|r| r.biome == b) || stairs.iter().any(|s| s.0 == Some(b))).then(|| walk(f, b, stairs))).into();
-    give_way(f, &mut fars);
+    let mut fars: Vec<Option<Vec<u32>>> = Biome::ALL.map(|b| (f.rooms.iter().any(|r| r.biome == b) || stairs.iter().any(|s| s.0 == Some(b))).then(|| walk(f, b, stairs, false))).into();
+    give_way(f, &mut fars, stairs);
     let mut tiles: Vec<Blend> = (0..f.tiles.len()).map(|i| {
         if !f.tiles[i].open() { return Blend::default(); }
         // By how much further each is than the nearest, and the square of that: in the heart of a room there is next to nothing else.
