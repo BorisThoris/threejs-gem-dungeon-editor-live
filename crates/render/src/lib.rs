@@ -9,6 +9,7 @@
 
 mod air;
 mod camera;
+mod crowns;
 mod ether;
 #[cfg(feature = "look")]
 pub mod fresh;
@@ -16,6 +17,7 @@ mod fx;
 mod gpu;
 mod grains;
 mod grass;
+mod flies;
 mod hands;
 mod lens;
 mod level;
@@ -63,6 +65,8 @@ pub struct Renderer {
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
     offscreen: Option<Texture>, format: TextureFormat,
     w: u32, h: u32, scale: u32, ui_scale: u32, hand: f32,
+    /// How many grains the trees in sight may come to; 0 is what is right for this card.
+    pub wood: u32,
     atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, clouds: clouds::Sheet, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
@@ -136,7 +140,7 @@ impl Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
-            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., loading: false, idle: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0.,
+            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., wood: 0, loading: false, idle: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0.,
         };
         r.offscreen();
         // In a browser what the title does not show is made while it is shown.
@@ -261,6 +265,7 @@ impl Renderer {
         self.broke.follow(world.map(|w| &w.building), floor, fresh || new);
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
 
+        self.grains.wood = if self.wood == 0 { STEPS[self.step].wood } else { self.wood };
         self.grains.begin(dt, self.lens);
         for e in events {
             self.fx.event(e, floor, &mut self.cam);
@@ -360,6 +365,7 @@ impl Renderer {
             under: self.scene.under,
             wind, fall, soak, warmth,
             clouds: [self.drift.0, self.drift.1, world.map_or(0., |w| w.clouds.shed), 0.],
+            crowns: world.map_or([[0.; 4]; 32], |w| crowns::near(w, &self.level, eye, day.to)),
             fair: day.tints, ill: day.tints, omens, falls: [[0.; 4]; 8],
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
@@ -541,7 +547,7 @@ mod tests {
         use crate::gpu::Globals;
         use std::mem::offset_of;
         macro_rules! at { ($($f:ident),+) => { vec![$((stringify!($f).trim_end_matches('_'), offset_of!(Globals, $f))),+] } }
-        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, clouds, fair, ill, omens, falls);
+        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, clouds, crowns, fair, ill, omens, falls);
         let module = naga::front::wgsl::parse_str(include_str!("shaders/common.wgsl")).unwrap();
         let (members, span) = module.types.iter().find_map(|(_, t)| match &t.inner { naga::TypeInner::Struct { members, span } if t.name.as_deref() == Some("Globals") => Some((members, *span)), _ => None }).unwrap();
         let theirs: Vec<(&str, usize)> = members.iter().map(|m| (m.name.as_deref().unwrap().trim_end_matches('_'), m.offset as usize)).collect();

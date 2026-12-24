@@ -351,6 +351,7 @@ impl World {
         self.emit(Ev::Thunder, x, y, 1.);
         self.noise(x, y, 40., false);
         self.ignite_by(x, y, BOLT_BURNS, crate::blame::Spark::Stray);
+        self.elder_bolt(x, y);
         // Nobody did that: it is not the player's kill, and it does the player no harm however far the water goes.
         let was = std::mem::replace(&mut self.sim.wild, true);
         self.arc(x, y);

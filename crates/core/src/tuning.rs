@@ -358,6 +358,19 @@ pub mod shards {
     pub const WITH_BLOW: f32 = 0.6;
     pub const DOWNHILL: f32 = 1.6;
     pub const BY_NOTCH: f32 = 0.2;
+    /// What an old lean has to say to that at most, and how far ahead a struck thing goes for each step aside.
+    pub const LEANS_MOST: f32 = 0.35;
+    pub const AHEAD: f32 = 0.4;
+    /// A limb that comes to a stop bears so many times what hangs on it, for each tile a second; it snaps in so many places at
+    /// once, and nothing less than this share of the whole counts.
+    pub const LANDS: f32 = 0.5;
+    pub const SNAPS: usize = 2;
+    pub const SNAPS_OFF: f32 = 0.01;
+    /// From what speed it is asked, and how often a piece may have snapped.
+    pub const LIMB_BEARS: f32 = 1.2;
+    pub const LIMB_WEARS: u8 = 8;
+    /// So many boughs come off by one blow at most.
+    pub const LIMBS: usize = 4;
     /// Seconds that the crushed foot of something undermined grinds before the thing goes over: time to look up and step aside.
     pub const GRINDS: f32 = 0.8;
     /// How far over it is, in radians, when it lets go of what it stood on.
@@ -367,6 +380,8 @@ pub mod shards {
     /// How it bounces, from how fast, and how it grates along.
     pub const BOUNCES: f32 = 0.6;
     pub const RUBS: f32 = 0.55;
+    /// And how on the fresh cut of a stump, which is smooth: nothing stays standing on what it was cut from.
+    pub const SLIPS: f32 = 0.05;
     /// Seconds after which it lies, whatever it still wants.
     pub const SETTLES: f32 = 8.;
     /// Seconds of hardly moving after which it lies for good, until something strikes it.
@@ -1871,6 +1886,49 @@ pub mod green {
     /// How damp a tile is for each unit it lies below what is round it.
     pub const HOLLOWS: f32 = 1.4;
 }
+/// Fireflies: `crate::flies`.
+pub mod flies {
+    /// Swarms on one floor at most, and how far from each other.
+    pub const SWARMS: usize = 26;
+    pub const APART: f32 = 5.;
+    /// Round an elder tree: how far they go from it, how high, and how many.
+    pub const ELDER_R: f32 = 7.5;
+    pub const ELDER_HIGH: f32 = 4.2;
+    pub const ELDER_MANY: u16 = 320;
+    /// Seconds until all of a swarm is out, or gone in; and until a fright has passed, and how quickly one comes.
+    pub const COMES: f32 = 45.;
+    pub const GOES: f32 = 6.;
+    pub const CALMS: f32 = 14.;
+    pub const STARTLES: f32 = 2.5;
+}
+/// What an elder tree takes: `crate::elder`.
+pub mod elder {
+    /// How far beside the line of a blow it still meets something.
+    pub const WIDE: f32 = 0.16;
+    /// And how much further it reaches there: a root is looked down at.
+    pub const DOWN: f32 = 0.5;
+    /// How far from its way through the wood lightning still drives the water out of a trunk, how far out of leaves and twigs, and how
+    /// near to it what is there takes fire at once.
+    pub const DRIES: f32 = 1.;
+    pub const PARCHES: f32 = 1.7;
+    pub const SEARS: f32 = 0.16;
+    /// What share of that heat sets a leaf or a twig alight there and then.
+    pub const KINDLES: f32 = 0.65;
+    /// What of that heat goes each time fire goes on, of 255. While it lasts, that place burns like dry wood.
+    pub const COOLS: u8 = 1;
+    /// How often fire goes on from grain to grain, in steps; and how high a fire on the ground licks, and how gladly it is taken.
+    pub const BURNS_EVERY: u32 = 14;
+    pub const LICKS: f32 = 1.3;
+    pub const TAKES: f32 = 0.05;
+    /// What of that living wood and leaves let through. Wood by itself goes out: each grain lights less than one other.
+    pub const WOOD_WET: f32 = 0.04;
+    pub const LEAF_WET: f32 = 0.12;
+    pub const CATCHES: f32 = 0.7;
+    /// A grain that burns ends so often, and so much of the wood that does is gone and not only black.
+    pub const ENDS: f32 = 0.08;
+    pub const EATEN: f32 = 0.3;
+    pub const BOMB_BITES: i32 = 14;
+}
 
 /// The year. See `crate::season`.
 pub mod season {
@@ -2000,6 +2058,17 @@ pub mod soaking {
     pub const LONG: u32 = 450;
     /// The share of what froze when it was full that comes off there and then, for what splits the worst.
     pub const BURSTS: f32 = 0.12;
+}
+
+/// What people planted in the land. See `crate::garden`.
+pub mod garden {
+    /// How high a garden's wall stands over the ground at its foot, and the arch over its way in.
+    pub const WALL_H: f32 = 1.6;
+    pub const ARCH_H: f32 = 2.2;
+    /// Whether its well is dug. Not yet: at its foot the ground shows dark wedges that nobody has explained; it is level there.
+    pub const WELL_DUG: bool = false;
+    /// How many kinds of flowers a meadow has, each in drifts of its own.
+    pub const DRIFTS: u8 = 4;
 }
 
 /// How sound goes from tile to tile. See `crate::soundway`.

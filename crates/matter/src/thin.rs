@@ -113,6 +113,14 @@ pub async fn thin(at: &[V], n: &[V], of: &[Option<u16>], gap: f32) -> Thin {
     Thin { order, few }
 }
 
+/// The same for what is grown, by chance: one sees between leaves, and none of them covers another. A quarter of them is few.
+pub fn mixed(of: &[Option<u16>]) -> Thin {
+    let mut all = all(of);
+    let shown = all.few;
+    all.order[..shown].sort_unstable_by_key(|i| (*i as u32).wrapping_mul(0x9e37_79b1));
+    Thin { few: shown / 4, ..all }
+}
+
 /// All that shows, and then the rest: for what is only ever seen close by.
 pub fn all(of: &[Option<u16>]) -> Thin {
     let (mut order, inside): (Vec<u16>, Vec<u16>) = (0..of.len() as u16).partition(|i| of[*i as usize].is_some());
