@@ -149,7 +149,7 @@ impl World {
         let safe = |a: f32, far: f32| { let p = (m.x + a.cos() * far, m.y + a.sin() * far); !self.dreads(m, p.0, p.1) && !nav::bumps(&self.floor, p.0, p.1, r, &self.sim.walk) };
         if self.dreads(m, m.x, m.y) {
             // In it already: out by the shortest way, and of two the one that is nearer to where it was going.
-            for far in [0.4, 0.8, 1.3] { for k in [0., 1., -1., 2., -2., 3., -3., 4.] { let a = way + k * PI / 4.; let p = (m.x + a.cos() * far, m.y + a.sin() * far); if safe(a, far) && crate::mobs::open_line(&self.floor, (m.x, m.y), p, r, &self.sim.walk) { return Some(p); } } }
+            for far in [0.4, 0.8, 1.3] { for k in [0., 1., -1., 2., -2., 3., -3., 4.] { let a = way + k * PI / 4.; let p = (m.x + a.cos() * far, m.y + a.sin() * far); if safe(a, far) && crate::mobs::open_line(&self.floor, m.feet_at(), p, r, &self.sim.walk) { return Some(p); } } }
             // No better air so near. With nothing else on its mind it goes to the nearest there is, through more of this.
             return if matches!(m.mode, Mode::Idle | Mode::Wander) { self.gas_out(m, r).or(Some(to)) } else { Some(to) };
         }
