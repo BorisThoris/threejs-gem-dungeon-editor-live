@@ -43,7 +43,7 @@ impl World {
             m.t += DT;
             m.since += DT;
             m.wits.wore = m.wits.wore.max(m.armour());
-            if self.quenches(m) || self.steps_out(m) || self.poison_rules(m) {
+            if self.quenches(m) || self.steps_out(m) || self.airs_out(m) || self.poison_rules(m) {
             } else if m.mode != Mode::Dead {
                 match m.kind {
                     MobKind::Warden => { self.warden(m); self.knock_step(m); }
@@ -101,10 +101,11 @@ impl World {
     // ------------------------------------------------------------ moving about
     pub(crate) fn go(&self, m: &mut Mob, to: (f32, f32), speed: f32, r: f32) -> bool {
         let Some(to) = self.wend(m, to, r) else { return true };
+        let speed = if m.wits.turn.held { speed * crate::tuning::changes::briar::DRAGS } else { speed };
         let (dx, dy) = (to.0 - m.x, to.1 - m.y);
         let d = dx.hypot(dy);
         if d < 0.05 { return false; }
-        let step = (speed * m.pace() * DT).min(d);
+        let step = (speed * m.pace() * self.gas_slows(m) * DT).min(d);
         let hit = self.mob_slides(m, dx / d * step, dy / d * step, r, true);
         // Turn, rather than snap.
         let want = dy.atan2(dx);
@@ -129,7 +130,9 @@ impl World {
     pub(crate) fn sees_player(&self, m: &Mob, props: bool) -> bool {
         let p = &self.player;
         // Their eyes, and the player's face: over an edge that is what shows.
-        !self.green_veils(m.x, m.y) && (!m.blind() || (m.x - p.x).hypot(m.y - p.y) < crate::tuning::minds::FEELS) && nav::sees(&self.floor, (m.x, m.y, m.z + m.h + 1.2), (p.x, p.y, p.z + EYE_H - 0.1), props)
+        let (eyes, face) = ((m.x, m.y, m.z + m.h + 1.2), (p.x, p.y, p.z + EYE_H - 0.1));
+        !self.green_veils(m.x, m.y) && (!m.blind() || (m.x - p.x).hypot(m.y - p.y) < crate::tuning::minds::FEELS) && nav::sees(&self.floor, eyes, face, props) && !self.air_hides(face, eyes)
+            && (!props || self.seen_over(V(eyes.0, eyes.1, eyes.2)))
     }
 
     pub(crate) fn amble(&mut self, m: &mut Mob, speed: f32, r: f32) {
@@ -610,7 +613,7 @@ impl World {
         }
     }
     /// A thief that is shaken lets go of what it took.
-    pub(crate) fn lets_go(&mut self, m: &mut Mob) { if m.kind == MobKind::Cutpurse && m.lets_go() { let room = self.floor.room_of(m.x, m.y).max(0) as usize; self.floor.add_thing(ThingKind::Gem, m.x, m.y, room); } }
+    pub(crate) fn lets_go(&mut self, m: &mut Mob) { if m.kind == MobKind::Cutpurse && m.lets_go() { let room = self.floor.room_of(m.x, m.y).max(0) as usize; let i = self.floor.add_thing(ThingKind::Gem, m.x, m.y, room).id; self.goods_fall(i, crate::tuning::lying::FROM_BOX, gem_matter::V::default()); } }
 
     fn sentry(&mut self, m: &mut Mob) {
         m.v = (m.v + SENTRY_SPIN * DT).rem_euclid(PI * 2.);
@@ -725,7 +728,7 @@ impl World {
         m.hp = 0;
         if !self.sim.wild { self.stats.kills += 1; self.emit(Ev::Kill, m.x, m.y, 0.); }
         // The bones went down armed, some of them.
-        if m.kind == MobKind::Bonehand && self.rng().chance(0.55) { let room = self.floor.room_of(m.x, m.y).max(0) as usize; let n = self.rng().int(1, 3); self.floor.add_thing(ThingKind::Charges, m.x, m.y, room).n = n; }
+        if m.kind == MobKind::Bonehand && self.rng().chance(0.55) { let room = self.floor.room_of(m.x, m.y).max(0) as usize; let n = self.rng().int(1, 3); let t = self.floor.add_thing(ThingKind::Charges, m.x, m.y, room); t.n = n; let i = t.id; self.goods_fall(i, crate::tuning::lying::FROM_BOX, gem_matter::V::default()); }
         match m.kind {
             MobKind::Crown => self.crown_falls(m.x, m.y),
             MobKind::Bonehand | MobKind::Husk => self.emit(Ev::BoneDown, m.x, m.y, 0.),

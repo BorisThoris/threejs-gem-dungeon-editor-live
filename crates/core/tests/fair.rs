@@ -106,7 +106,7 @@ fn nobody_is_followed_into_the_shop() {
 /// Neither when they come up to somebody, nor when somebody walks into them.
 #[test]
 fn nobody_stands_in_the_players_face() {
-    for kind in [MobKind::Bonehand, MobKind::Warden] { for walks in [false, true] {
+    for kind in [MobKind::Bonehand, MobKind::Warden, MobKind::Watcher] { for walks in [false, true] {
         let mut w = World::lab(5);
         w.lab_beast(kind, 9.5, 6.);
         w.mobs.retain(|m| m.kind == kind);

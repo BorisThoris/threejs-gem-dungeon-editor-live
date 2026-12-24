@@ -8,6 +8,7 @@
 use crate::building::Weak;
 use crate::country::{self, on_shelf};
 use crate::map::*;
+use crate::ravine;
 use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::building::WALL_STANDS;
@@ -33,7 +34,9 @@ pub const LAND: u32 = 61;
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[repr(u8)]
 pub enum Soil { /// Laid by somebody: paving, walls, everything underground.
-    #[default] Built, Meadow, Wood, Shore, Rock, Marsh, Path }
+    #[default] Built, Meadow, Wood, Shore, Rock, Marsh, Path, /// Turned by somebody, to grow something in.
+    Bed }
+crate::pack::pack_enum!(Soil { Built, Meadow, Wood, Shore, Rock, Marsh, Path, Bed });
 
 /// Places with names, which are the land's rooms in this order. A room's number is its name for whoever writes something down.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -93,7 +96,7 @@ impl Floor {
     pub fn corners(&self, x: i32, y: i32) -> [f32; 4] { let i = (y * self.w + x) as usize; [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)].map(|(a, b)| self.meets(i, a, b)) }
 }
 
-fn dice(seed: u32, x: i32, y: i32) -> f32 {
+pub(crate) fn dice(seed: u32, x: i32, y: i32) -> f32 {
     let mut h = seed ^ (x as u32).wrapping_mul(0x9e37_79b1) ^ (y as u32).wrapping_mul(0x85eb_ca6b);
     h = (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d);
     h = (h ^ h >> 12).wrapping_mul(0x297a_2d39);
@@ -126,8 +129,8 @@ impl Lie {
     }
     /// Rock too steep to walk on, and how high it stands.
     fn crag(&self, x: i32, y: i32) -> Option<f32> {
-        // Falling water keeps its shelf and its basin open.
-        if on_shelf(x, y) || (74..=79).contains(&x) && (15..=22).contains(&y) { return None; }
+        // Falling water keeps its shelf and its basin open, and the ravine its floor.
+        if on_shelf(x, y) || (74..=79).contains(&x) && (15..=22).contains(&y) || ravine::floor(x, y).is_some() { return None; }
         let rough = lumps(self.seed ^ 3, x, y, 5.);
         let (fx, fy) = (x as f32, y as f32);
         let mut top: Option<f32> = None;
@@ -191,6 +194,7 @@ impl Floor {
             if lake < 1. { f.tiles[i] = Tile::Water; f.ground[i] = -0.45; if lake < 0.72 { f.flags[i] = SOLID; } }
             f.soil[i] = if lake < 1.12 || lie.inland(x, y) < 5. { Soil::Shore } else if lumps(seed ^ 8, x, y, 4.) > 0.78 && spot == Spot::Foothills { Soil::Rock } else { match spot { Spot::Wood => Soil::Wood, Spot::Marsh if lumps(seed ^ 9, x, y, 6.) > 0.45 => Soil::Marsh, Spot::Foothills if y < 22 => Soil::Rock, _ => Soil::Meadow } };
         } }
+        f.bare_ravine();
         f.build_yard();
         f.build_cave();
         f.cover();
@@ -198,11 +202,15 @@ impl Floor {
         f.build_tower();
         f.roads();
         f.heap_earth();
+        f.lay_gardens();
         f.settle();
         f.furnish();
         f.strew();
+        f.plant_gardens();
         f.plant_land(seed);
         f.light_roads();
+        // One can fall into the ravine, and nowhere else is it steeper than feet climb.
+        f.tall = true;
         f.start = START;
         (f.exit, f.exit_room) = (WAYS[0], Spot::Gate as usize);
         f.measure();
@@ -241,6 +249,18 @@ impl Floor {
         // A niche right through the wall, for somebody of stone.
         self.plot(STATUE.0 as i32, STATUE.1 as i32, Spot::Yard, g, g + 2.5);
         self.over[STATUE.1 as usize * W as usize + STATUE.0 as usize] = g + 3.25;
+    }
+
+    /// Stone lies open on the floor of the ravine, and here and there along its edges.
+    fn bare_ravine(&mut self) {
+        for y in 1..H - 1 { for x in 1..W - 1 {
+            let i = (y * W + x) as usize;
+            if !self.tiles[i].open() { continue; }
+            let edge = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| ravine::breaks((x, y), (x + d.0, y + d.1)));
+            let k = lumps(self.seed ^ 16, x, y, 3.);
+            let bare = if ravine::floor(x, y).is_some() { edge || k > 0.4 } else { edge && k > 0.5 };
+            if bare { self.soil[i] = Soil::Rock; }
+        } }
     }
 
     /// Under the eastern crag, from the lake's shore to the other way down.
@@ -338,12 +358,13 @@ impl Floor {
         }
     }
 
-    /// Nowhere feet go is steeper than `SLOPE`: high ground comes down to meet low. Then what stands in it reaches down to it.
+    /// Nowhere feet go is steeper than `SLOPE`, but where the ground is meant to break off: high ground comes down to meet low. Then what stands in it reaches down to it.
     fn settle(&mut self) {
         let w = self.w as usize;
+        let at = |i: usize| ((i % w) as i32, (i / w) as i32);
         loop {
             let mut moved = false;
-            let mut meet = |a: usize, b: usize, g: &mut Vec<f32>| if self.tiles[a].open() && self.tiles[b].open() && g[a] > g[b] + EASY + 0.001 { g[a] = g[b] + EASY; moved = true; };
+            let mut meet = |a: usize, b: usize, g: &mut Vec<f32>| if self.tiles[a].open() && self.tiles[b].open() && g[a] > g[b] + EASY + 0.001 && !ravine::breaks(at(a), at(b)) { g[a] = g[b] + EASY; moved = true; };
             let mut g = std::mem::take(&mut self.ground);
             for i in 0..g.len() - w { meet(i, i + 1, &mut g); meet(i + 1, i, &mut g); meet(i, i + w, &mut g); meet(i + w, i, &mut g); }
             for i in (0..g.len() - w).rev() { meet(i, i + 1, &mut g); meet(i + 1, i, &mut g); meet(i, i + w, &mut g); meet(i + w, i, &mut g); }
@@ -409,7 +430,8 @@ impl Floor {
     /// What the ground is there.
     pub fn soil_at(&self, x: f32, y: f32) -> Soil { self.soil.get(self.idx(x, y)).copied().unwrap_or_default() }
     /// The stones up here that are cracked through.
-    pub(crate) fn cracked(&self) -> Vec<Weak> { CRACKED.iter().map(|&(x, y)| Weak { x, y, room: Spot::Yard as i16, ground: YARD_H, left: WALL_STANDS }).collect() }
+    /// The lab's glade is land as well, and has no yard.
+    pub(crate) fn cracked(&self) -> Vec<Weak> { CRACKED.iter().filter(|_| (self.w, self.h) == (W, H)).map(|&(x, y)| Weak { x, y, room: Spot::Yard as i16, ground: YARD_H, left: WALL_STANDS }).chain(self.garden_cracked()).collect() }
 }
 
 impl World {
@@ -433,7 +455,7 @@ impl World {
 }
 
 /// What a wall up here is built like: the yard of stone, the village and the lean-to of boards.
-pub(crate) fn built(x: i32, y: i32) -> Biome { if x > 72 && y > 60 || (58..64).contains(&x) && y > 57 { Biome::Timber } else { Biome::Stone } }
+pub(crate) fn built(x: i32, y: i32) -> Biome { if crate::garden::walled(x, y) { Biome::Stone } else if x > 72 && y > 60 || (58..64).contains(&x) && y > 57 { Biome::Timber } else { Biome::Stone } }
 
 /// Dice of the land's own, for whoever adds to it: the same every time.
 pub fn dice_for(what: &str) -> Rng { Rng::named(LAND, &format!("land-{what}")) }

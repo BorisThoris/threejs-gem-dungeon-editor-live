@@ -31,19 +31,26 @@ fn worked() -> f64 {
 const FAIR: Weather = Weather { hour: 12., cloud: 0.1, rain: 0., snow: 0., mist: 0., wind: 2., warm: 14. };
 fn above(how: Weather) -> World { let mut w = World::lab_land(7); w.sky.fix(Some(how)); w }
 
+/// Struck again and again on the same side until it goes over.
+const OAK: &str = "an oak, cut down";
+
 fn main() {
     println!("{:<34}{:>9}{:>9}{:>9}   grains pools fires bodies", "one step, ms", "median", "99th", "worst");
-    let scenes: [(&str, fn(&mut World)); 20] = [
+    let scenes: [(&str, fn(&mut World)); 27] = [
         ("an empty room", |w| w.mobs.clear()),
         ("eight guards in armour, cut", guards),
         ("eight guards who stand in fire", |w| { guards(w); for m in &mut w.mobs { (m.hp, m.max_hp) = (900, 900); m.set(Mode::Stagger); m.timer = 99.; } for x in 0..15 { for _ in 0..4 { w.lab_pour(Stuff::Oil, 2.5 + x as f32, 7.5); } } w.lab_light(9.5, 7.5); }),
         ("a flooded floor", flood),
+        ("the same, and it is poison", |w| { flood(w); for c in &mut w.pools.cells { c.stuff = Stuff::Venom; } w.pools.rev += 1; }),
+        ("poison, and eight who stand in it", |w| { guards(w); for y in 0..10 { for x in 0..15 { w.lab_pour(Stuff::Venom, 2.5 + x as f32, 2.5 + y as f32); } } }),
         ("a flood on its way down", |w| { w.lab_hollow(9.5, 7., 4); for y in 0..10 { for x in 0..15 { w.lab_pour(if x % 3 == 0 { Stuff::Oil } else { Stuff::Water }, 2.5 + x as f32, 2.5 + y as f32); } } }),
         ("a floor of ice", |w| w.lab_load(Load::Ice)),
         ("a floor of burning oil", |w| w.lab_load(Load::BurningOil)),
         ("sixteen thousand grains", dust),
         ("overgrown, and all at their meal", grown),
         ("four pillars and their roof", |w| { w.mobs.clear(); for (x, y) in [(6.5, 5.5), (12.5, 5.5), (6.5, 9.5), (12.5, 9.5)] { w.lab_pillar(x, y); w.lab_bomb(x + 1., y); } }),
+        ("a room full of every gas", |w| { w.mobs.clear(); for t in &mut w.floor.things { t.on = false; } gem_core::stress::air(w); }),
+        ("bad air, creatures, and a flame", |w| w.lab_load(Load::Air)),
         ("all of it", |w| w.lab_load(Load::All)),
         ("the land above, a fair day", |w| *w = above(FAIR)),
         ("the land above, in heavy rain", |w| *w = above(Weather { rain: 1., cloud: 1., wind: 6., ..FAIR })),
@@ -53,6 +60,9 @@ fn main() {
         ("the land above, leaves at rest", |w| { *w = above(FAIR); w.lab_year(2.5); }),
         ("the land above, leaves in the wind", |w| { *w = above(Weather { wind: 9., ..FAIR }); w.lab_year(2.4); }),
         ("dry grass on fire in the wind", |w| { *w = World::lab_glade(3, Weather { wind: 6., ..FAIR }); for k in 0..6 { w.lab_light(10.5 + 4. * k as f32, 26.5); } }),
+        (OAK, |w| { *w = World::lab_glade(1, FAIR); w.floor.add_thing(gem_core::map::ThingKind::Oak, 22.5, 26.5, 0).solid = true; (w.player.x, w.player.y) = (22.5, 27.7); }),
+        ("an elder tree at dusk", |w| *w = World::lab_elder(3)),
+        ("an elder, struck by lightning", |w| { *w = World::lab_elder(3); w.lab_bolt(gem_core::elder::TREE.0, gem_core::elder::TREE.1); }),
         ("four trees going over", |w| { *w = World::lab_grove(2, FAIR); let all: Vec<usize> = (0..w.floor.things.len()).filter(|i| gem_core::green::is_tree(w.floor.things[*i].kind)).take(4).collect(); for i in all { w.lab_fell(i, 0.5); } }),
     ];
     // The game does this behind its title.
@@ -73,7 +83,7 @@ fn main() {
             for k in 0..600 {
                 w.player.lives = 9;
                 let was = worked();
-                w.step(&Input { aim: Some(k as f32 * 0.02), attack: k % 40 == 0, ..Default::default() });
+                w.step(&Input { aim: Some(if name == OAK { -std::f32::consts::FRAC_PI_2 } else { k as f32 * 0.02 }), attack: k % 40 == 0, ..Default::default() });
                 let took = worked() - was;
                 let mut what: Vec<String> = w.events.drain(..).map(|e| format!("{:?}", e.kind)).collect();
                 what.dedup();
@@ -86,6 +96,13 @@ fn main() {
         if slow[6].0 > BUDGET { over.push(format!("{name} ({:.2})", slow[6].0)); }
         if std::env::args().any(|a| a == "--slow") { for (ms, k, what) in &slow[..8] { println!("    {ms:>7.2} at step {k}: {what}"); } }
     }
+    // The sky by itself: it hangs over every step out of doors.
+    use gem_core::clouds::{Asks, Clouds};
+    let rains = Asks { clock: 0., wind: (2., 1.), cover: 1., falls: 1. };
+    let mut sky = Clouds::new(rains, vec![0.; 38 * 32], 38);
+    let mut took: Vec<f64> = (0..6000).map(|k| { let was = worked(); sky.step(Asks { clock: k as f64 / 60., ..rains }); worked() - was }).collect();
+    took.sort_by(f64::total_cmp);
+    println!("{:<34}{:>9.4}{:>9.4}{:>9.4}   on average {:.4}", "the clouds of a storm", took[3000], took[5940], took[5999], took.iter().sum::<f64>() / 6000.);
     println!("{}", if over.is_empty() { format!("all within the budget: {BUDGET} ms for the 99th step") } else { format!("OVER the budget of {BUDGET} ms for the 99th step: {}", over.join(", ")) });
     println!("a step has {:.1} ms at most, and shares them with the picture", tuning::DT * 1000.);
 }

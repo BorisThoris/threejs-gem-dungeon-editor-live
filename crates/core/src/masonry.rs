@@ -41,25 +41,36 @@ pub struct Wall {
 #[derive(Clone, Debug, Default)]
 pub struct Walls {
     pub of: Vec<Wall>, /// Goes up whenever a block goes, for whoever draws them.
-    pub rev: u32, /// How high the ground would be in each tile of wall that may be opened; not a number where none may.
-    pub may: Vec<f32>, /// Which of `of` a tile is, and one more; how wide the floor is.
+    pub rev: u32, /// Goes up whenever a block is seen to be more worn: see `Wall::worn`. Nothing about how they lie has changed then.
+    pub wears: u32, /// How high the ground would be in each tile of wall that may be opened. It is asked once, of the floor as it was built.
+    pub may: Vec<Option<f32>>, /// Which of `of` a tile is, and one more; how wide the floor is.
     nth: Vec<u16>, wide: i32, /// The blocks that went in this step, by tile and number, for whatever grew on them.
     pub went: Vec<(i32, i32, usize)>, /// Something is on its way out, or has just gone.
     loose: bool, /// For how long some joint has had too much.
     over: f32, /// Where one of them groaned last, and when.
     said: (f32, f32, f32),
 }
+crate::pack::pack!(Wall { x, y, lo, hi, of, stuffs, held, cut, sound, shove, more, bare, roof, extra, busy, hang, asks });
+// `rev` and `wears` are for whoever draws them: see `past::takes_over`.
+crate::pack::pack!(Walls { of, may, nth, wide, went, loose, over, said } anew { rev: 0, wears: 0 });
 /// What is on the other side of a joint.
 enum Next { Block(usize, usize), /// The ground, or wall that nobody has touched.
     Firm, Nothing }
 
 impl Wall {
+    fn sane(&self) -> bool {
+        self.stuffs.len() == ALL && [&self.sound, &self.more, &self.hang].iter().all(|l| l.len() == ALL && l.iter().all(|v| v.is_finite()))
+            && self.shove.len() == ALL && self.shove.iter().all(|v| v.0.is_finite() && v.1.is_finite())
+            && [self.lo, self.hi, self.extra, self.asks, self.roof.unwrap_or(0.)].iter().all(|v| v.is_finite())
+    }
     fn first(&self) -> usize { (((self.lo - LOWEST) / BLOCK) as usize).min(COURSES - 1) }
     fn last(&self) -> usize { ((((self.hi - LOWEST) / BLOCK).ceil() as usize).max(1) - 1).min(COURSES - 1) }
     /// From where to where a course reaches, as far as it can be seen.
     pub fn span(&self, course: usize) -> (f32, f32) { let z = LOWEST + course as f32 * BLOCK; (z.max(self.lo), (z + BLOCK).min(self.hi)) }
     pub fn has(&self, k: usize) -> bool { self.held >> k & 1 == 1 }
     pub fn stuff(&self, k: usize) -> Stuff { self.stuffs[k] }
+    /// How far gone a block is, for whoever draws it: 0 whole, 8 all but out.
+    pub fn worn(&self, k: usize) -> u8 { ((1. - self.sound[k]) * 8.).ceil().clamp(0., 8.) as u8 }
     /// All that will make a difference to it, for whoever compares two runs.
     pub(crate) fn told(&self, mut to: impl FnMut(u64)) {
         to(self.held);
@@ -103,7 +114,19 @@ impl Walls {
     /// How many bytes all this is, and of how many tiles.
     pub fn weighs(&self) -> (usize, usize) {
         let one = std::mem::size_of::<Wall>() + ALL * (std::mem::size_of::<f32>() * 2 + std::mem::size_of::<(f32, f32)>() + std::mem::size_of::<Stuff>());
-        (self.of.len() * one + self.nth.len() * 2 + self.may.len() * 4, self.of.len())
+        (self.of.len() * one + self.nth.len() * 2 + self.may.len() * 8, self.of.len())
+    }
+    /// Whether they can be those of a floor so wide and so high, for whoever reads them from a file: every list is as long as it has
+    /// to be, every number finite, and each tile is found where it says it is.
+    pub fn sane(&self, w: i32, h: i32) -> bool {
+        let n = (w * h) as usize;
+        let on = |x: i32, y: i32| x > 0 && y > 0 && x < w - 1 && y < h - 1;
+        self.may.len() == n && self.may.iter().flatten().all(|g| g.is_finite())
+            && (self.of.is_empty() && self.nth.is_empty() || self.nth.len() == n && self.wide == w)
+            && self.nth.iter().filter(|k| **k > 0).count() == self.of.len()
+            && self.of.iter().enumerate().all(|(k, o)| on(o.x, o.y) && self.nth[(o.y * w + o.x) as usize] as usize == k + 1 && o.sane())
+            && self.went.iter().all(|(x, y, k)| on(*x, *y) && *k < ALL)
+            && [self.over, self.said.0, self.said.1, self.said.2].iter().all(|v| v.is_finite())
     }
     fn nth(&self, x: i32, y: i32) -> Option<usize> { if self.of.is_empty() || x < 0 || y < 0 || x >= self.wide { return None; } self.nth.get((y * self.wide + x) as usize).and_then(|n| (*n as usize).checked_sub(1)) }
     pub fn at(&self, x: i32, y: i32) -> Option<&Wall> { self.nth(x, y).map(|n| &self.of[n]) }
@@ -114,9 +137,9 @@ impl Walls {
 /// Which tiles of wall may be opened, and how high the ground will be there: every one that has open floor about it which anyone
 /// can already walk to, and nothing else: no doorway, nothing at the rim of the map, and nothing beside a room that locks, hides
 /// or shuts somebody in. All of them at once let nobody past anything.
-pub fn may_open(f: &Floor) -> Vec<f32> {
+pub fn may_open(f: &Floor) -> Vec<Option<f32>> {
     let (w, reach) = (f.w, f.reachable(false));
-    let mut out = vec![f32::NAN; f.tiles.len()];
+    let mut out = vec![None; f.tiles.len()];
     // Houses in the open are not built of blocks yet: see `gem_render`, which draws them another way.
     if f.is_land() { return out; }
     let shut = |r: i16| r >= 0 && matches!(f.rooms[r as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss);
@@ -135,9 +158,9 @@ pub fn may_open(f: &Floor) -> Vec<f32> {
         // No higher than a step from anything beside it that is open, or may be.
         // From somewhere one can stand, and not only from behind what stands there.
         let (mut low, mut high, mut way) = (f32::MIN, f32::MAX, false);
-        for d in [1, -1, w, -w] { let j = (i as i32 + d) as usize; let g = if f.tiles[j].open() { f.ground[j] } else { out[j] }; way |= f.tiles[j].open() && !g.is_nan() && f.flags[j] & (SOLID | OPAQUE) != SOLID; if !g.is_nan() { (low, high) = (low.max(g - STEP), high.min(g + STEP)); } }
+        for d in [1, -1, w, -w] { let j = (i as i32 + d) as usize; let g = if f.tiles[j].open() { Some(f.ground[j]) } else { out[j] }; way |= f.tiles[j].open() && f.flags[j] & (SOLID | OPAQUE) != SOLID; if let Some(g) = g { (low, high) = (low.max(g - STEP), high.min(g + STEP)); } }
         if low > high || !way { continue; }
-        out[i] = 0f32.clamp(low, high);
+        out[i] = Some(0f32.clamp(low, high));
     } }
     out
 }
@@ -153,7 +176,7 @@ pub fn falls_off(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKin
 pub fn room_in(f: &Floor, x: f32, y: f32) -> Option<(f32, f32)> {
     let (tx, ty) = (x.floor() as i32, y.floor() as i32);
     let w = f.walls.at(tx, ty)?;
-    if f.walls.may.get((ty * f.w + tx) as usize).is_none_or(|g| g.is_nan()) { return None; }
+    f.walls.may.get((ty * f.w + tx) as usize).copied().flatten()?;
     let j = (y - ty as f32 >= 0.5) as usize * 2 + (x - tx as f32 >= 0.5) as usize;
     let from = w.courses().find(|c| !w.has(c * 4 + j))?;
     let to = w.courses().filter(|c| *c >= from).take_while(|c| !w.has(c * 4 + j)).last()?;
@@ -218,7 +241,7 @@ impl World {
         } }
         if lo > hi { (lo, hi) = (0., DOOR_H); }
         let hi = hi.min(LOWEST + COURSES as f32 * BLOCK);
-        let of = crate::tread::faced(f.built_at((y * f.w + x) as usize));
+        let of = f.faced((y * f.w + x) as usize);
         let mut w = Wall { x, y, lo: lo.max(LOWEST), hi, of, stuffs: vec![of; ALL], held: 0, cut: [0; 6], sound: vec![1.; ALL], shove: vec![(0., 0.); ALL], more: vec![0.; ALL], bare: false, roof: None, extra: 0., hang: vec![0.; ALL], asks: 0., busy: true };
         for c in w.courses() { w.held |= 15 << (c * 4); }
         let (wide, tiles) = (f.w, f.tiles.len());
@@ -242,7 +265,7 @@ impl World {
     /// Whether anything can be got out of it. What hides something behind it does not, and sounds hollow.
     pub fn wall_gives(&self, x: i32, y: i32) -> bool {
         let i = (y * self.floor.w + x) as usize;
-        self.floor.walls.may.get(i).is_some_and(|g| !g.is_nan()) && !self.floor.tiles[i].open()
+        self.floor.walls.may.get(i).is_some_and(|g| g.is_some()) && !self.floor.tiles[i].open()
             && !self.secrets.hollows.iter().any(|h| !h.open && h.beside(x, y))
     }
 
@@ -273,8 +296,9 @@ impl World {
         let w = &mut self.floor.walls.of[n];
         let b = w.stuffs[k].bears();
         let stands = ((b.pressed * b.pulled).sqrt() * TOUGH).min(edge) * (ALONE + (1. - ALONE) * joined / 6.);
-        let had = w.sound[k] * stands;
+        let (had, was) = (w.sound[k] * stands, w.worn(k));
         w.sound[k] = (w.sound[k] - force / stands).max(0.);
+        self.floor.walls.wears += (w.worn(k) != was) as u32;
         if w.sound[k] <= 0. { w.shove[k] = to; }
         w.busy = true;
         self.floor.walls.loose |= self.floor.walls.of[n].sound[k] <= 0.;
@@ -501,7 +525,7 @@ impl World {
         for (x, y) in self.fires.iter().map(|f| (f.x, f.y)).collect::<Vec<_>>() { for s in SIDES {
             let (bx, by) = (x + s.0, y + s.1);
             if !self.wall_gives(bx, by) || self.building.weak_at(bx, by).is_some() { continue; }
-            let of = crate::tread::faced(self.floor.built_at((by * self.floor.w + bx) as usize));
+            let of = self.floor.faced((by * self.floor.w + bx) as usize);
             if of.row().tinder <= 0. { continue; }
             let n = self.wall_laid(bx, by);
             let top = self.floor.ground_at(x as f32 + 0.5, y as f32 + 0.5) + FLAME;
@@ -511,7 +535,9 @@ impl World {
                 // Of the two behind each other here, the one the flame is at.
                 let (near, far) = match s { (1, _) => (u * 2, u * 2 + 1), (-1, _) => (u * 2 + 1, u * 2), (_, 1) => (u, u + 2), _ => (u + 2, u) };
                 let Some(k) = [near, far].into_iter().map(|j| q * 4 + j).find(|k| w.held >> k & 1 == 1) else { continue };
+                let was = w.worn(k);
                 w.sound[k] -= w.stuffs[k].row().tinder * BURNS * BURNS_EVERY as f32 * DT;
+                self.floor.walls.wears += (w.worn(k) != was) as u32;
                 if w.sound[k] <= 0. { ash.push(k); }
             } }
             w.busy = true;
@@ -547,6 +573,12 @@ impl World {
             let to = (mid.0 - x as f32 - 0.5 + shove.0, mid.1 - y as f32 - 0.5 + shove.1);
             let Some(s) = SIDES.into_iter().filter(|s| self.floor.tile((x + s.0) as f32 + 0.5, (y + s.1) as f32 + 0.5).open()).max_by(|p, q| (p.0 as f32 * to.0 + p.1 as f32 * to.1).total_cmp(&(q.0 as f32 * to.0 + q.1 as f32 * to.1))) else { return };
             if s.0 != 0 { mid.0 = x as f32 + 0.5 + s.0 as f32 * 0.78; } else { mid.1 = y as f32 + 0.5 + s.1 as f32 * 0.78; }
+            // What was behind comes out after what was before it, not into it: two in one place would hold each other up in the air.
+            let there = |w: &World, m: (f32, f32)| { let z = span.0 + BLOCK / 2.; w.lost.iter().any(|l| l.figure == gem_matter::Figure::Block && (l.at.0 - m.0).hypot(l.at.1 - m.1) < BLOCK * 0.8 && (l.at.2 + w.floor.ground_at(l.at.0, l.at.1) - z).abs() < BLOCK * 0.8) };
+            if there(self, mid) {
+                mid = (mid.0 + s.0 as f32 * BLOCK, mid.1 + s.1 as f32 * BLOCK);
+                if !self.floor.tile(mid.0, mid.1).open() || there(self, mid) { self.rain(mid.0 - s.0 as f32 * BLOCK, mid.1 - s.1 as f32 * BLOCK, 0.3, span.0.max(0.1), 24); return self.wall_bared(n); }
+            }
         }
         // Along y if its two halves lie that way.
         let turn = with.is_some_and(|j| j ^ k == 2);
@@ -574,7 +606,7 @@ impl World {
         let i = (y * self.floor.w + x) as usize;
         if self.floor.tiles[i].open() { return self.wall_roofs(n); }
         let w = &self.floor.walls.of[n];
-        let Some(ground) = self.floor.walls.may.get(i).copied().filter(|g| !g.is_nan()) else { return };
+        let Some(ground) = self.floor.walls.may.get(i).copied().flatten() else { return };
         if (0..ALL).any(|k| w.has(k) && in_the_way(w.span(k / 4), ground)) {
             if self.floor.flags[i] & OPAQUE != 0 && w.pierced(ground + SEEN.0, ground + SEEN.1) { self.floor.flags[i] = SOLID; self.sim.dirty = true; }
             return;
@@ -608,9 +640,8 @@ impl World {
     /// For `scene`: a tile that somebody had opened is open. Says whether it is one that may be.
     pub(crate) fn wall_was_open(&mut self, x: i32, y: i32) -> bool {
         let i = (y * self.floor.w + x) as usize;
-        if self.floor.tiles[i].open() || self.floor.walls.may.get(i).is_none_or(|g| g.is_nan()) { return false; }
+        let Some(ground) = self.floor.walls.may.get(i).copied().flatten().filter(|_| !self.floor.tiles[i].open()) else { return false };
         let n = self.wall_laid(x, y);
-        let ground = self.floor.walls.may[i];
         let w = &mut self.floor.walls.of[n];
         for k in 0..ALL { if in_the_way(w.span(k / 4), ground) { w.held &= !(1 << k); } }
         self.wall_opens(n);

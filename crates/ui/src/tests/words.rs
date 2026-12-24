@@ -272,6 +272,32 @@ fn nothing_is_said_of_the_floor_above_ground() {
     } }
 }
 
+/// Nobody sees the plate they stand on. The line for its sound says where it is for as long as they do, and there is a mark
+/// at the foot of the picture, whether captions are on or not.
+#[test]
+fn a_trap_under_your_feet_says_so() {
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("hud");
+    let w = sc.world.as_mut().unwrap();
+    w.mobs.clear();
+    let (x, y) = (w.player.x, w.player.y);
+    let i = w.floor.add_thing(gem_core::map::ThingKind::Spikes, x, y, 0).id;
+    let shown = |sc: &mut stage::Scene, on: bool| {
+        let mut ui = Ui::new(&atlas);
+        ui.hud.events(sc.world.as_ref().unwrap(), &[Event { kind: Ev::SpikesArm, x, y, ..Default::default() }]);
+        let mut out = UiFrame::default();
+        ui.frame(&ctx(sc, 640., 360.), &mut Settings { captions: on, ..sc.settings.clone() }, &mut out);
+        (ui.log.lines.iter().any(|l| l.2 == "spikes grinding, under your feet"), out.quads.len())
+    };
+    let rests = shown(&mut sc, false);
+    sc.world.as_mut().unwrap().floor.things[i].state = 1;
+    let warns = shown(&mut sc, false);
+    assert!(!rests.0 && !warns.0 && warns.1 > rests.1 + 20, "{rests:?} {warns:?}");
+    assert!(shown(&mut sc, true).0);
+    sc.world.as_mut().unwrap().player.x += 1.;
+    assert_eq!((shown(&mut sc, true).0, shown(&mut sc, false).1 < warns.1), (false, true), "and not of one you have left");
+}
+
 /// A thing that breaks is told by its stuff, the last one last; crumbs that patter are not worth a line.
 #[test]
 fn what_breaks_and_falls_out_of_sight_has_a_caption() {

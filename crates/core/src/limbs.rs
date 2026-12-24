@@ -33,6 +33,7 @@ pub struct Limb { pub stuff: Stuff, /// Grains of it, of `TAKES`.
     pub left: u16, /// In the steps of `bank::degrees`, up to `ALIGHT`.
     pub heat: f32, /// Seconds for which it is still brittle.
     pub frail: f32 }
+crate::pack::pack!(Limb { stuff, left, heat, frail });
 impl Limb {
     pub fn new(stuff: Stuff, left: u16) -> Limb { Limb { stuff, left: left.clamp(1, TAKES), heat: 0., frail: 0. } }
     pub fn share(&self) -> f32 { self.left as f32 / TAKES as f32 }
@@ -48,6 +49,7 @@ fn holds_hot(s: Stuff) -> bool { let r = s.row(); r.warmth.takes > 0. && r.warmt
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Limbs([Option<Limb>; 4]);
+crate::pack::pack_tuple!(Limbs 0 a);
 impl Limbs {
     /// None for flesh.
     pub fn of(&self, p: Place) -> Option<&Limb> { self.0[p as usize].as_ref() }

@@ -41,8 +41,8 @@ pub fn nature(kind: MobKind) -> Option<&'static Nature> {
         MobKind::Slime => const { &Nature { hp: 5, speed: 2.5, slow: 1.1, reach: 1., flinch: 0.8, stride: 0.8, who: "a slime", voice: Ev::Slosh, sleeps: false, splits: Some(MobKind::Gob), homes: &[Moss, Cistern, Bone, Timber], most: [1, 1, 2] } },
         MobKind::Gob => const { &Nature { hp: 2, speed: 3.6, slow: 0.9, reach: 0.9, flinch: 1.2, stride: 0.5, who: "half a slime", voice: Ev::Slosh, sleeps: false, splits: None, homes: &[], most: [0; 3] } },
         MobKind::Cinder => const { &Nature { hp: 9, speed: 2.4, slow: 1.3, reach: 1., flinch: 0.7, stride: 0.6, who: "a cinder", voice: Ev::Seethe, sleeps: false, splits: None, homes: &[Ember, Stone], most: [0, 1, 1] } },
-        MobKind::Prism => const { &Nature { hp: 5, speed: 3., slow: 1.1, reach: 1.1, flinch: 0.8, stride: 0.55, who: "a prism", voice: Ev::Shiver, sleeps: false, splits: None, homes: &[Cistern, Stone, Bone], most: [0, 1, 1] } },
-        MobKind::Briar => const { &Nature { hp: 7, speed: 0., slow: 1.4, reach: 1.6, flinch: 0.4, stride: 0.6, who: "a briar", voice: Ev::Rustle, sleeps: false, splits: None, homes: &[Moss, Timber, Cistern], most: [1, 1, 1] } },
+        MobKind::Prism => const { &Nature { hp: 6, speed: 3.9, slow: 1., reach: 1.1, flinch: 0.8, stride: 0.55, who: "a prism", voice: Ev::Shiver, sleeps: false, splits: None, homes: &[Cistern, Stone, Bone], most: [0, 1, 1] } },
+        MobKind::Briar => const { &Nature { hp: 12, speed: 0., slow: 1.4, reach: 1.6, flinch: 0.4, stride: 0.6, who: "a briar", voice: Ev::Rustle, sleeps: false, splits: None, homes: &[Moss, Timber, Cistern], most: [1, 1, 1] } },
         MobKind::Mimic => const { &Nature { hp: 5, speed: 3.3, slow: 1., reach: 1., flinch: 0.9, stride: 0.5, who: "what was not a crate", voice: Ev::Clatter, sleeps: true, splits: None, homes: &[Timber, Stone, Bone, Ember], most: [1, 1, 1] } },
         k => return crate::kept::kept(k).map(|k| &k.nature),
     })
@@ -61,7 +61,10 @@ impl Mob {
         nature(self.kind).map_or(r, |n| crate::minds::Reach { near: r.near * n.reach, tell: r.tell * n.slow / self.pep() * self.wits.turn.heft(), spent: r.spent * n.slow, ..r })
     }
     /// How lively it is: 1, unless it runs on something and that is running out.
-    pub fn pep(&self) -> f32 { RUN_DOWN + (1. - RUN_DOWN) * self.filled() }
+    pub fn pep(&self) -> f32 {
+        self.prism_light() *
+        (RUN_DOWN + (1. - RUN_DOWN) * self.filled())
+    }
     /// How much of what it runs on is left, 0 to 1.
     pub fn filled(&self) -> f32 { let full = anatomy(self.figure()).runs_on; if full > 0. { (1. - self.body.spent / full).clamp(0., 1.) } else { 1. } }
     /// What runs in it. Whatever is made of what it has crossed runs with that.
@@ -233,6 +236,7 @@ impl World {
     pub(crate) fn being_charged(&mut self, x: f32, y: f32) {
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| made(m.kind) && m.fightable() && m.h < 0.4 && (m.x - x).hypot(m.y - y) < 0.6) {
+            if self.prism_feeds(m, crate::tuning::ether::ETHER_SHOT) { break; }
             if self.wades(m.x, m.y) || self.pools.at(m.x, m.y).is_some_and(|(s, _)| carries(s)) { continue; }
             if m.wired() { self.emit(Ev::Arc, m.x, m.y, 1.); self.wound(m, crate::tuning::wet::ARC_IRON, m.face, 0., Cut::None); }
             self.being_shorts(m);
@@ -252,6 +256,7 @@ impl World {
     // ------------------------------------------------------------ what is in them, and what they stand in
     pub(crate) fn being_step(&mut self) {
         if !self.mobs.iter().any(|m| made(m.kind) && !m.gone) { return; }
+        self.briar_feels();
         let beat = self.sim.beat;
         let cold: Vec<(f32, f32, f32)> = self.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead).map(|m| (m.x, m.y, chills(m.figure()))).filter(|c| c.2 > 0.).collect();
         let mut mobs = std::mem::take(&mut self.mobs);
@@ -346,7 +351,7 @@ impl World {
         let (d, start) = (self.depth, self.floor.start);
         let solid: Vec<bool> = self.floor.flags.iter().map(|f| f & SOLID != 0).collect();
         let f = &self.floor;
-        let busy = |r: &Room| full.contains(&r.id) || f.spawns.iter().any(|s| s.room == r.id && (matches!(s.kind, MobKind::Warden | MobKind::Keeper | MobKind::Sentry) || s.kind == MobKind::Bonehand && f.made_of(r.id).is_some()));
+        let busy = |r: &Room| full.contains(&r.id) || f.haven(r.id) || f.spawns.iter().any(|s| s.room == r.id && (matches!(s.kind, MobKind::Warden | MobKind::Keeper | MobKind::Sentry) || s.kind == MobKind::Bonehand && f.made_of(r.id).is_some()));
         let rooms: Vec<&Room> = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && (d > 1 || r.dist > 1) && n.homes.contains(&r.biome) && !busy(r)).collect();
         if rooms.is_empty() { return false; }
         let r = *rng.pick(&rooms);
@@ -360,6 +365,7 @@ impl World {
             let far = |p: &(f32, f32)| (p.0 - cx).hypot(p.1 - cy);
             if f.room_at[i] != id as i16 || f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || walk[i] == u16::MAX || far(&start) < 6. || doors.iter().any(|d| far(d) < 2.4) || clear(f, start.0, start.1, cx, cy, false) || nav::bumps(f, cx, cy, 0.45, &solid) { continue; }
             if f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i) || f.spawns.iter().any(|s| far(&(s.x, s.y)) < 1.) { continue; }
+            if anatomy(crate::ether::figure(kind)).roots.is_some() && !crate::changes::briar::may_stand(f, cx, cy) { continue; }
             // One that mends likes to lie by what it mends with.
             let near = f.things.iter().filter(|t| wants.is_some() && heap_of(t.kind) == wants).map(|t| far(&(t.x, t.y))).fold(9., f32::min);
             let score = rng.unit() * 3. - if wants.is_some() { near } else { 0. };

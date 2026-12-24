@@ -52,7 +52,7 @@ impl World {
     /// What a wall or a shut door is to whatever wants to get through: sound, or a blast. Only for a tile that is `OPAQUE`.
     pub fn stands_at(&self, i: usize) -> Stands {
         let f = &self.floor;
-        let wall = crate::tread::faced(f.built_at(i));
+        let wall = f.faced(i);
         let Some(k) = usize::try_from(f.door_at[i]).ok().filter(|_| f.tiles[i].open()) else { return Stands { stuff: wall, thick: 1., hole: 0. } };
         let d = &f.doors[k];
         if d.kind == DoorKind::Crack { return Stands { stuff: wall, thick: CRACKED, hole: 0. }; }
@@ -118,7 +118,7 @@ impl Soundway {
         self.been.clear();
         for i in 0..n {
             let b = f.built_at(i);
-            let wall = crate::tread::faced(b);
+            let wall = f.faced(i);
             if f.tiles[i].open() {
                 let sky = f.ceil[i] >= crate::land::SKY;
                 // Sound that goes every way meets the floor once in four times the height, and the roof as often.
@@ -356,7 +356,7 @@ mod tests {
         let w = World::lab(5);
         let f = &w.floor;
         let (mut room, mut faces, mut took) = (0f32, 0f32, 0f32);
-        let stone = crate::tread::faced(f.built_at(f.idx(9.5, 7.))).swallows()[1];
+        let stone = f.faced(f.idx(9.5, 7.)).swallows()[1];
         for i in (0..f.tiles.len()).filter(|i| f.tiles[*i].open()) {
             let h = f.ceil[i] - f.ground[i];
             let walls = [i + 1, i - 1, i + f.w as usize, i - f.w as usize].iter().filter(|j| !f.tiles[**j].open()).count() as f32 * h;

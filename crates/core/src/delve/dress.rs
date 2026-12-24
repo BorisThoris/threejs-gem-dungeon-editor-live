@@ -1,6 +1,7 @@
 //! What stands where, and who waits there. The drawings say what a place could hold; this decides what it does, with the
 //! whole floor's economy, light and pressure in view.
 
+pub mod goal;
 mod stock;
 
 use super::layout::Plot;

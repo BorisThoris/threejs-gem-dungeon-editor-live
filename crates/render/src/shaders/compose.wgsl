@@ -27,8 +27,9 @@ fn shown(lamps: vec3f, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3
         // back early, or all its hollows would drown in white.
         let white = white_of(color.rgb);
         if (white > 0.0) {
-            lamp = mix(lamp, vec3f(max(lamp.r, max(lamp.g, lamp.b))) * vec3f(1.0, 0.92, 0.80), 0.65 * white);
-            lamp = mix(lamp, rolled(lamp, 0.3, 0.6), white); open = mix(open, rolled(open, 0.8, 0.5), white);
+            lamp = mix(lamp, vec3f(max(lamp.r, max(lamp.g, lamp.b))) * vec3f(1.0, 0.86, 0.66), 0.5 * white);
+            // Snow gives back four times what stone does, so an eye that is used to the snow sees a fire on it by how it falls off.
+            lamp = mix(lamp, rolled(lamp * 0.42, 0.45, 0.45), white); open = mix(open, rolled(open, 0.8, 0.5), white);
         }
     }
     return vec4f(color.rgb * (band(lamp, dots) + open) + color.rgb * glow_of(color.a) * 2.6, day.sky);
@@ -49,6 +50,9 @@ fn least(c: vec3f, color: vec3f, px: vec2i, p: vec3f, n: vec3f, to_eye: vec3f, a
     if (now >= want) { return c; }
     return c + mix(vec3f(0.85, 1.0, 1.2), color / own, 0.8) * max(want * (1.0 - 0.6 * cornered(px, p, n, away)) - now, 0.0);
 }
+/// How much of what is hot may bleed into its surroundings, for the bloom. A halo is as wide on the screen near by as far off, and so many
+/// hot grains a step away would lay a haze over the face they are in.
+fn bleeds(away: f32) -> f32 { return mix(0.15, 1.0, smoothstep(1.0, 3.5, away)); }
 /// What of the picture is met on a way: `much` of it, 0 if there is nothing.
 struct Glance { px: vec2i, p: vec3f, n: vec3f, away: f32, much: f32 }
 /// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself. In fewer and longer
@@ -126,7 +130,9 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
             var on = Glance(px, p, n, away, 1.0); var by = lamps.rgb; var from_ = to_eye;
             if (k == 1) {
                 if (!pool && !water) { break; }
-                seen = glance(p, up, select(dots, 0.5, water), water);
+                // Feet stand as high as the ground round water, and that lies `SUNK` over it (land.rs). So it mirrors from up there, or
+                // whoever wades has a gap between them and their picture.
+                seen = glance(p + way * select(0.0, 0.12 / min(way.z, -0.05), water), up, select(dots, 0.5, water), water);
                 if (seen.much <= 0.0) { break; }
                 on = seen; by = light_at(seen.px).rgb; from_ = -up;
             }
@@ -154,5 +160,5 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
     c = weathered(c, px, p, n, way, away);
     // Under the open sky the night has its own light.
     if (!bare && sky < 1.0) { c = mix(least(c, color.rgb, px, p, n, -way, away, dots), c, sky); }
-    return vec4f(c / g.out_.y, 1.0);
+    return vec4f(c / g.out_.y, bleeds(away));
 }

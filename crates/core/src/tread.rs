@@ -2,6 +2,7 @@
 //! marks by the same rule, the player too: a stride goes by how tall somebody is, and a step onto a foot that is not there
 //! any more is short and comes down hard, which is how a limp sounds.
 
+use crate::land::Soil;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::{DT, senses::*, snow::{KICKS, PRESSES, WADED}};
@@ -15,6 +16,7 @@ pub struct Print { pub x: f32, pub y: f32, pub face: f32, /// Half as wide as it
     pub long: f32, pub stuff: Stuff, /// How much of it there was on the sole, 0 to 1.
     pub much: f32, /// World time when it was made.
     pub at: f32 }
+crate::pack::pack!(Print { x, y, face, long, stuff, much, at });
 impl Print {
     /// How plainly it can still be seen, 0 to 1.
     pub fn shows(&self, time: f32) -> f32 { let lasts = self.stuff.row().flow.map_or(PRINT_LASTS, |f| f.lasts.min(PRINT_LASTS)); self.much * (1. - (time - self.at) / lasts).clamp(0., 1.) }
@@ -23,8 +25,10 @@ impl Print {
 /// Somebody with feet: a creature's id and one, or 0 for the player.
 #[derive(Clone, Copy)]
 struct Walker { who: u32, gone: f32, left: bool, sole: Option<(Stuff, f32)>, wet: f32, drip: f32 }
+crate::pack::pack!(Walker { who, gone, left, sole, wet, drip });
 #[derive(Clone, Default)]
 pub struct Treads { pub prints: VecDeque<Print>, walkers: Vec<Walker> }
+crate::pack::pack!(Treads { prints, walkers });
 impl Treads {
     fn walker(&mut self, who: u32) -> &mut Walker {
         let i = self.walkers.iter().position(|w| w.who == who).unwrap_or_else(|| { self.walkers.push(Walker { who, gone: 0., left: false, sole: None, wet: 0., drip: 0. }); self.walkers.len() - 1 });
@@ -79,12 +83,26 @@ pub fn laid(b: Biome) -> (Stuff, bool) {
 }
 
 /// What the walls of a biome are faced with.
-pub fn faced(b: Biome) -> Stuff { if b == Biome::Timber { Stuff::Wood } else { Stuff::Stone } }
+fn faced(b: Biome) -> Stuff { if b == Biome::Timber { Stuff::Wood } else { Stuff::Stone } }
+impl Floor {
+    /// Rock that nobody laid or faced with anything: open ground of a cave, or what stands with nothing but that round it.
+    fn bare(&self, i: usize) -> bool {
+        let rock = |i: usize| self.soil.get(i) == Some(&Soil::Rock);
+        if self.soil.is_empty() || self.is_land() || self.tiles[i].open() { return !self.is_land() && rock(i); }
+        let (x, y) = (i as i32 % self.w, i as i32 / self.w);
+        let mut round = [(1, 0), (0, 1), (-1, 0), (0, -1)].into_iter().map(|d| (x + d.0, y + d.1)).filter(|p| p.0 >= 0 && p.1 >= 0 && p.0 < self.w && p.1 < self.h)
+            .map(|p| (p.1 * self.w + p.0) as usize).filter(|i| self.tiles[*i].open()).peekable();
+        round.peek().is_some() && round.all(rock)
+    }
+    /// What the walls and the roof at a tile show.
+    pub fn faced(&self, i: usize) -> Stuff { if self.bare(i) { Stuff::Stone } else { faced(self.built_at(i)) } }
+}
 
 impl World {
     /// What is underfoot at a point.
     pub fn underfoot(&self, x: f32, y: f32) -> Ground {
-        let (stuff, hollow) = laid(self.floor.built_at(self.floor.idx(x, y)));
+        let i = self.floor.idx(x, y);
+        let (stuff, hollow) = if self.floor.bare(i) { (Stuff::Stone, false) } else { laid(self.floor.built_at(i)) };
         let on = |t: &&Thing| !t.gone && t.kind == ThingKind::Flag && t.state == 1 && (t.x - x).abs() < 0.5 && (t.y - y).abs() < 0.5;
         let cracked = self.floor.things.iter().find(on).is_some();
         let dry = Ground { stuff, hollow, cracked, wet: None };
@@ -170,8 +188,10 @@ impl World {
         w.drip += DT * w.wet;
         if w.drip < DRIPS_EVERY { return; }
         w.drip = 0.;
+        // Bats go through walls, and what falls off them there is seen by nobody.
+        if self.shut(m.x, m.y, 0.5) { return; }
         let a = (self.sim.beat.wrapping_mul(0x9e37_79b1) >> 20) as f32;
-        let (x, y) = (m.x + a.cos() * 0.15, m.y + a.sin() * 0.15);
+        let (x, y) = self.home(m.x + a.cos() * 0.15, m.y + a.sin() * 0.15, 0.5, (m.x, m.y));
         let rgb = Stuff::Water.row().flow.map_or([60; 3], |f| f.rgb);
         self.free(crate::ether::Grain::dust(x, y, 0.5, (0., 0., 0.), Stuff::Water, rgb));
     }
