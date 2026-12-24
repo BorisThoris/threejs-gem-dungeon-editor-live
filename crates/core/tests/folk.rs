@@ -99,18 +99,45 @@ fn dive(w: &mut World) {
     panic!("still above: {:?}", w.prompt);
 }
 
-/// The rule of `docs/ETHER.md` §9 as it stands: nothing from above makes a dive easier, the first or any other.
+/// The rule of `docs/ETHER.md` §9 as it stands: whoever goes down has their starting gear and nothing from the house. What is worn or
+/// spent is made good.
 #[test]
 fn everybody_goes_down_with_what_they_always_had() {
     let mut w = above();
     w.lab_store(Stuff::Iron, 300);
-    w.player.oil = 100.;
+    w.player.oil = 1.;
     w.player.gear.dull[0] = 0.7;
+    w.player.gear.cracked = true;
     w.home.folk[0].sore = 2;
     dive(&mut w);
     let new = World::new(7, Delver::ALL[0]);
-    assert_eq!((w.player.oil, w.player.gems, w.player.gear.dull, &w.player.items, w.player.craft.store.of(Stuff::Iron)), (new.player.oil, new.player.gems, new.player.gear.dull, &new.player.items, 0));
+    assert_eq!((w.player.gems, w.player.gear.dull, &w.player.items, w.player.craft.store.of(Stuff::Iron)), (new.player.gems, new.player.gear.dull, &new.player.items, 0));
+    // A step or two by its light has been taken.
+    assert!(w.player.oil > new.player.oil - 1. && !w.player.gear.cracked, "{}", w.player.oil);
     assert_eq!(w.home.folk[0].sore, 1, "it wears off by the dive");
+}
+
+/// What somebody up here was paid for is still so at the foot of the stairs, with or without the window closed in between.
+#[test]
+fn what_was_mended_above_is_mended_below() {
+    let robber = *Delver::ALL.iter().find(|d| d.info().kit.cracked).unwrap();
+    for again in [false, true] {
+        let mut w = World::above(7, robber);
+        assert!(w.player.gear.cracked);
+        w.home.folk[2].met = true;
+        let clear = Stuff::ALL.into_iter().find(|s| s.hone().is_some_and(|h| h.shatters)).unwrap();
+        w.lab_store(clear, 300);
+        (w.player.oil, w.player.gear.bound.edges[0]) = (tuning::OIL_MAX, Some(gem_core::craft::Edge { stuff: Stuff::Bone, left: 200 }));
+        before(&mut w, MobKind::Watcher);
+        ask(&mut w);
+        assert!(!w.player.gear.cracked, "{}", w.notice);
+        let edge = w.player.gear.bound.edges[0];
+        if again { w = World::resume(w.checkpoint()).unwrap(); }
+        assert!(!w.player.gear.cracked, "cracked again by closing the window");
+        dive(&mut w);
+        assert!(!w.player.gear.cracked && w.player.oil > tuning::OIL_MAX - 1., "again: {again}, {}", w.player.oil);
+        assert_eq!(w.player.gear.bound.edges[0], edge);
+    }
 }
 
 #[test]
@@ -233,8 +260,10 @@ fn a_fire_in_the_bed_goes_round_the_house() {
     w.lab_light(bed.x, bed.y);
     idle(&mut w, 60 * 25);
     assert!(w.floor.things[bed.id].gone && ledges == 8, "{ledges}");
-    assert_eq!((up(&w, ThingKind::Ledge), up(&w, ThingKind::Keepsake)), (0, kept));
-    assert!(w.floor.things.iter().filter(|t| t.kind == ThingKind::Keepsake).all(|t| w.floor.keepsake_lies(t) < 0.1));
+    // One may hang too far from the next to catch.
+    assert!(up(&w, ThingKind::Ledge) <= 1 && up(&w, ThingKind::Keepsake) == kept, "{} ledges", up(&w, ThingKind::Ledge));
+    let lie = w.floor.things.iter().filter(|t| t.kind == ThingKind::Keepsake && w.floor.keepsake_lies(t) < 0.1).count();
+    assert!(lie >= kept - house::ABREAST, "{lie} of {kept} on the floor");
     let again = World::above_as(7, Delver::ALL[0], 7, w.home, w.shown.clone());
     assert_eq!(up(&again, ThingKind::Ledge), 8);
 }

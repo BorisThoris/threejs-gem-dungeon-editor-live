@@ -79,6 +79,8 @@ impl Hud {
             // Crumbs patter all the time.
             if e.kind == Ev::PieceDown && (e.cells as f32) < tuning::shards::LIGHT { continue; }
             let text = match e.kind {
+                // Somebody at work, and no fight.
+                Ev::Clang if w.mobs.iter().any(|m| m.kind == gem_core::map::MobKind::Smith && (m.x - e.x).hypot(m.y - e.y) < 1.5 && m.mode == gem_core::Mode::Kneel) => "a hammer on an anvil",
                 Ev::Toll if e.n < 0.5 => "a hum, low, in the stone",
                 Ev::ComesApart => match gem_matter::Stuff::ALL.get(e.n as usize).map(|s| s.breaks()) { _ if e.n as usize == gem_matter::Stuff::Bone as usize => "bone breaking", Some(Breaks::Blocks) => "stone breaking", Some(Breaks::Splinters) => "wood breaking", Some(Breaks::Shatters) => "something shattering", _ => text },
                 _ => text,

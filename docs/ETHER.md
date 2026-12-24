@@ -445,7 +445,7 @@ This is today's rule, and no part of it changes until the choices below are made
 
 | choice | today | recommended | where it is decided |
 |---|---|---|---|
-| taking something down from above | nothing: the starting gear | one thing from the house for each dive, gone if you die | `World::carried` in `ways.rs` |
+| taking something down from above | nothing: the starting gear. The lantern and the blades are the same ones, so glass, oil and edges that were seen to stay so; what is worse than new is made good | one thing from the house for each dive, gone if you die | `World::carried` in `ways.rs` |
 | coming up in the middle of a dive | the dive is over, and what was carried is gone at the next one | the same, but one thing may be left in the house | `World::go_up` in `ways.rs` |
 | gems brought up | they are not money above | the same: people trade in stuffs, and gems stay the game below | `Person::has` and `pay` in `folk.rs` |
 | after an escape | the summary, then the title | the summary, then the yard, with something of it in the house | the buttons of `ending` in `ui/src/cards.rs` |

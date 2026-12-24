@@ -25,6 +25,10 @@ pub struct Turn { pub from: f32, pub at: (f32, f32), pub faces: (f32, f32), pub 
 /// What somebody can put right.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Trade { Edge, Oil, Glass }
+impl Trade {
+    /// What somebody with it is known for.
+    fn does(self) -> &'static str { match self { Trade::Edge => "mends blades", Trade::Oil => "makes lamp oil", Trade::Glass => "grinds glass" } }
+}
 
 pub struct Person {
     pub kind: MobKind, /// What saves call them. Never to be changed.
@@ -229,7 +233,10 @@ impl World {
             _ if r.sore > 0 => (format!("{name} does not look round"), false),
             _ => match self.folk_deal(p).filter(|_| r.met) {
                 Some((what, n, true)) => (format!("Have {name} {what} ({n} grains of {})", p.word), true),
-                _ => (format!("Speak to {name}"), true),
+                // What it takes is said before anybody asks for it.
+                Some((what, n, false)) => (format!("Speak to {name}, who could {what} for {n} grains of {}. You have {}", p.word, p.has(&self.player)), true),
+                None if r.met => (format!("Speak to {name}, who {}", p.trade.does()), true),
+                None => (format!("Speak to {name}"), true),
             },
         })
     }
