@@ -413,7 +413,7 @@ fn what_is_played_above_is_quiet_and_leaves_off() {
 }
 #[test]
 fn wind_rain_and_what_sings_are_heard_and_do_not_shout() {
-    for (hum, x) in [(Hum::Wind, 0.2), (Hum::Wind, 1.), (Hum::Rain, 0.2), (Hum::Rain, 1.), (Hum::Small, 0.), (Hum::Small, 1.)] {
+    for (hum, x) in [(Hum::Wind, 0.2), (Hum::Wind, 1.), (Hum::Rain, 0.2), (Hum::Rain, 1.), (Hum::Small, 0.5), (Hum::Small, 2.), (Hum::Leaves, 0.), (Hum::Leaves, 1.)] {
         let mut a = Audio::new(SR, 9);
         let mut held = [OFF; HUMS];
         held[hum as usize] = Level { gain: 0.6, x, ..OFF };

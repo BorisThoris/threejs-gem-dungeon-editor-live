@@ -1655,3 +1655,33 @@ pub mod odd {
     /// How many of the last found are not drawn again yet.
     pub const LAST: usize = 3;
 }
+
+/// Who sings out of doors: see `song`. Hours of the day, seconds, tiles.
+pub mod song {
+    /// When the first and the last begin, when the first and the last go to roost, and between which hours the morning's zeal goes.
+    pub const DAWN: (f32, f32) = (4.6, 6.2);
+    pub const DUSK: (f32, f32) = (18.5, 20.4);
+    pub const LULL: (f32, f32) = (7.5, 10.);
+    /// How much of the morning's zeal there is in the evening, and at noon.
+    pub const EVENING: f32 = 0.75;
+    pub const NOON: f32 = 0.35;
+    /// Degrees at which the last one is silent and the first is quite at ease; and how fast it blows when it is no longer worth it.
+    pub const COLD: (f32, f32) = (2., 8.);
+    pub const GALE: (f32, f32) = (3.5, 7.);
+    /// The share of trees with a bird in them, and with an owl.
+    pub const BIRDS: f32 = 0.35;
+    pub const OWLS: f32 = 0.03;
+    /// How far off one is heard at all.
+    pub const FAR: f32 = 30.;
+    /// Seconds between two times that one may sing.
+    pub const EVERY: (f32, f32) = (6., 17.);
+    /// Whoever moves this near its trunk silences it, and for so many seconds; so does a noise that goes this far, all the way it goes.
+    pub const UNDER: f32 = 3.5;
+    pub const QUIET: (f32, f32) = (9., 22.);
+    pub const FRIGHTS: f32 = 7.;
+    /// How high it sits, and the steps between two looks.
+    pub const PERCH: f32 = 3.2;
+    pub const TICK: u32 = 12;
+    /// The song that is an owl's: those before it are for the day.
+    pub const OWL: u8 = 5;
+}

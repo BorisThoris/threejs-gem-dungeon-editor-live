@@ -6,6 +6,7 @@
 pub mod around;
 use crate::answers;
 use crate::taps::{TAPS, Tap};
+use crate::outside::Outside;
 use crate::held::{HUMS, Hum, Level, OFF};
 use crate::score::{Cue, Piece};
 use crate::voice::Place;
@@ -45,7 +46,8 @@ pub struct Ears { walk: Field, deaf: Vec<bool>, floor: (u32, u32, i32), stale: f
     sift: u32, tiles: Vec<Heap>, corner: (i32, i32), fallen: Heap, /// Where most of the creeping ones are, and where the falling ones have just come to rest.
     swarms: [Heap; 3], rain: Heap, /// What the place answers, and which faces of it first.
     around: Room, faces: [answers::Echo; TAPS], /// What each room answers by itself, how much of the floor could not be seen through then, and seconds until it is asked again.
-    says: Vec<Room>, shut: usize, asks: f32 }
+    says: Vec<Room>, shut: usize, asks: f32, /// Wind, leaves and crickets, where there is a sky.
+    outside: Outside }
 
 /// Some grains in one place: how many, the middle of them, and the share that the lantern holds still.
 #[derive(Clone, Copy, Default, Debug)]
@@ -60,6 +62,8 @@ impl Heap {
 const SLICES: u32 = 12;
 const WIDE: i32 = 23;
 
+/// How high a thing has to be for a yard's wall not to stand between, in tiles.
+const OVER: f32 = 2.4;
 /// Seconds between two times that every room is asked what it answers, if nothing has opened or shut.
 const ASKS: f32 = 3.;
 /// How far down a corridor anything can be heard at all, in tiles.
@@ -85,9 +89,12 @@ impl Ears {
         self.faces = answers::faces(f, x, y);
     }
 
+    /// The same for what is `h` over the ground. Under the open sky what is high up is over every wall.
+    pub fn hear_at(&self, f: &Floor, x: f32, y: f32, h: f32, reach: f32) -> Place { self.reaches(f, x, y, reach, h >= OVER && f.under_sky(x, y) && f.under_sky(self.at.0, self.at.1)) }
     /// How something at (x, y) reaches the player: straight, round corners and down passages, or through stone.
     /// `reach` is the distance at which it has halved.
-    pub fn hear(&self, f: &Floor, x: f32, y: f32, reach: f32) -> Place {
+    pub fn hear(&self, f: &Floor, x: f32, y: f32, reach: f32) -> Place { self.reaches(f, x, y, reach, false) }
+    fn reaches(&self, f: &Floor, x: f32, y: f32, reach: f32, clear: bool) -> Place {
         let (dx, dy) = (x - self.at.0, y - self.at.1);
         let d = dx.hypot(dy);
         // Which ear, and how far behind. Close enough to touch, a sound is all round you.
@@ -96,7 +103,7 @@ impl Ears {
         let (ahead, side) = ((dx * cos + dy * sin) / near, (dy * cos - dx * sin) / near);
         let (pan, behind) = (0.92 * side, (-ahead).max(0.));
         let walk = [(0., 0.), (0.6, 0.), (-0.6, 0.), (0., 0.6), (0., -0.6)].iter().map(|o| self.walk.at(x + o.0, y + o.1)).min().unwrap_or(FAR);
-        let (far, cut, keep) = if d < 0.8 || nav::clear(f, self.at.0, self.at.1, x, y, false) {
+        let (far, cut, keep) = if clear || d < 0.8 || nav::clear(f, self.at.0, self.at.1, x, y, false) {
             (d, (22000. - 650. * d).max(9000.), 1.)
         } else if walk != FAR {
             // An open way round: it comes duller the more of its journey was corners.
@@ -198,15 +205,14 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     let mut put = |h: Hum, l: Level| join(&mut held[h as usize], l);
     // Out of doors it is the wind that is never quiet. Under a roof up there it is still to be heard, from outside.
     let (sky, out) = (&w.sky, w.floor.under_sky(p.x, p.y));
-    put(Hum::Air, Level { gain: if out { 0.06 } else { 0.42 }, pan: 0., cut: 20000., x: biome as f32 });
+    if !out { put(Hum::Air, Level { gain: 0.42, pan: 0., cut: 20000., x: biome as f32 }); }
     if sky.on {
         let (all, cut) = if out { (1., 20000.) } else { (0.45, 800.) };
-        let hard = (sky.wind / 7.).clamp(0., 1.);
-        put(Hum::Wind, Level { gain: all * (0.16 + 0.5 * hard) * (1. - 0.4 * sky.lying), pan: 0., cut, x: hard });
+        ears.outside.attend(w, view.yaw, dt);
+        let o = ears.outside;
+        put(Hum::Wind, Level { gain: all * (0.14 + 0.5 * o.wind.min(1.2)) * (1. - 0.4 * sky.lying), pan: 0., cut, x: o.wind.min(1.) });
+        for (h, l) in [Hum::Leaves, Hum::Leaves2].into_iter().zip(o.leaves).chain([(Hum::Small, o.crickets)]) { if l.gain > 1e-3 { put(h, Level { gain: all * l.gain, cut, ..l }); } }
         if sky.rain > 0.02 { put(Hum::Rain, Level { gain: all * (0.15 + 0.45 * sky.rain), pan: 0., cut, x: sky.rain }); }
-        // Nothing sings in the rain or the cold.
-        let sings = (1. - 2.5 * sky.rain) * (1. - sky.snow) * ((sky.warm - 2.) / 6.).clamp(0., 1.);
-        if sings > 0.05 { put(Hum::Small, Level { gain: all * 0.6 * sings, pan: 0., cut, x: sky.night() as u8 as f32 }); }
     }
     for l in &w.lights {
         if (l.x - p.x).abs().max((l.y - p.y).abs()) > 12. { continue; }

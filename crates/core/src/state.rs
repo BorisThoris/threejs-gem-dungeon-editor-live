@@ -338,6 +338,8 @@ pub enum Ev {
     Land,
     /// Something that runs has fallen a long way and landed. n: on which Stuff. cells: which Stuff it is. h: how high, if on somebody.
     Drip,
+    /// A bird sings in its tree. n: which song. cells: its pitch of 64, and which way it says it this time. See `song`.
+    Sings,
     Notice,
 }
 
