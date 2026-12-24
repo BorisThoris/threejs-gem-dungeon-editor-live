@@ -1,5 +1,5 @@
-//! Walls that are not straight: within their bounds, for a reason, and of no concern to the rules.
-use gem_core::form::{ASTRAY, BACK, CHEST, Cause, Form, LOW, OUT, OVER, ROOM, SAG, TOE, UNIT};
+//! Walls stand straight and upright, but where earth has pushed one in or nobody built it; and that is of no concern to the rules.
+use gem_core::form::{self, BACK, CHEST, Cause, Form, LOW, OUT, UNIT};
 use gem_core::map::{Floor, holds_roof, is_hung};
 
 fn floors(seeds: u32) -> impl Iterator<Item = Floor> { (1..=seeds).flat_map(|s| (1..=gem_core::tuning::FLOORS).map(move |d| Floor::generate(s, d, Default::default()))) }
@@ -18,25 +18,21 @@ fn wrong(f: &Floor, form: &Form) -> Option<String> {
             if c.foot.iter().any(|v| v.abs() > LIP_OUT) || c.belly != [0; 2] || c.head != [0; 2] { return Some(format!("the lip at {x},{y} is off: {c:?}")); }
             continue;
         }
-        let [low, mid, high] = form.knots(x, y);
-        // Out in a room it is only joints in the paving and beams overhead.
-        if !shut.contains(&true) {
-            if c.belly != c.foot || c.foot.iter().any(|v| v.unsigned_abs() as i32 > ASTRAY[0]) || c.head.iter().any(|v| v.unsigned_abs() as i32 > ASTRAY[1]) { return Some(format!("{x},{y} is too far astray: {c:?}")); }
-        }
+        let [low, _, high] = form.knots(x, y);
+        // Out in a room everything lies as it was laid.
+        if !shut.contains(&true) && c != Default::default() { return Some(format!("{x},{y} has gone astray: {c:?}")); }
         for (axis, rock) in [(0, shut[0] as i32 + shut[2] as i32 - shut[1] as i32 - shut[3] as i32), (1, shut[0] as i32 + shut[1] as i32 - shut[2] as i32 - shut[3] as i32)] {
             for step in 0..=20 {
                 let z = low + (high - low) * step as f32 / 20.;
                 let v = form.offset(x, y, z)[axis] as i32;
                 if v == 0 || !shut.contains(&true) { continue; }
                 let into = -rock.signum() * v;
-                let most = if shut.iter().filter(|s| **s).count() == 1 { (0, BACK[1]) } else { let (a, b, t) = if z < mid { (TOE, OUT, (z - low) / (mid - low)) } else { (OUT, OVER, (z - mid) / (high - mid)) }; (a + ((b - a) as f32 * t).ceil() as i32, BACK[0]) };
+                let most = if shut.iter().filter(|s| **s).count() == 1 { (0, BACK[1]) } else { (OUT, BACK[0]) };
                 let most = (most.0, if z < low + CHEST { most.1.min(LOW) } else { most.1 });
                 if rock == 0 || into < -most.0 - 1 || into > most.1 { return Some(format!("{x},{y} at {z}: {v}, {:?}", c.why)); }
             }
         }
-        if c.sag as i32 > SAG { return Some(format!("{x},{y} sags {}", c.sag)); }
-        for d in ROUND { if c.sag > 0 && open(f, x + d.0, y + d.1) { let i = ((y + d.1) * f.w + x + d.0) as usize; if f.ceil[i] - c.sag as f32 / UNIT - f.ground[i] < ROOM - 0.001 { return Some(format!("no room for a head at {x},{y}")); } } }
-        if c.why == Cause::True && (c.sag > 0 || !c.plumb() || c.foot != [0; 2]) { return Some(format!("{x},{y} is crooked for no reason")); }
+        if c.why == Cause::True && (!c.plumb() || c.foot != [0; 2]) { return Some(format!("{x},{y} is crooked for no reason")); }
     } }
     None
 }
@@ -58,23 +54,27 @@ fn what_hangs_hangs_on_something_and_ways_through_are_straight() {
     }
 }
 
+/// Whoever built a room had a line and a plumb bob. A wall is only bent where one sees why: earth has come through it there.
 #[test]
-fn true_rooms_are_true_and_there_are_few_of_them() {
-    let mut count = std::collections::BTreeMap::new();
-    let mut all = 0;
+fn what_people_built_is_straight() {
+    let (mut built, mut bent, mut rooms, mut pushed) = (0, 0, 0, 0);
     for f in floors(60) {
         let form = Form::of(&f);
-        for (r, why) in form.rooms.iter().enumerate() {
-            *count.entry(format!("{why:?}")).or_insert(0) += 1;
-            all += 1;
-            if *why != Cause::True { continue; }
-            let m = &f.rooms[r];
-            for y in m.y + 1..m.y + m.h { for x in m.x + 1..m.x + m.w { if ROUND.iter().all(|d| open(&f, x + d.0, y + d.1) && f.room_at[((y + d.1) * f.w + x + d.0) as usize] == r as i16) { assert_eq!(form.corner(x, y).sag, 0); } } }
-        }
+        rooms += form.rooms.len();
+        let torn: Vec<(i32, i32)> = form::torn(&f).iter().map(|t| (t.x, t.y)).collect();
+        pushed += form::torn(&f).iter().filter(|t| t.middle).count();
+        for y in 0..=f.h { for x in 0..=f.w {
+            let c = form.corner(x, y);
+            if c.why == Cause::Dug || ROUND.iter().all(|d| !open(&f, x + d.0, y + d.1)) { continue; }
+            built += 1;
+            if c.plumb() && c.foot == [0; 2] { continue; }
+            bent += 1;
+            assert_eq!(c.why, Cause::Earth);
+            assert!(torn.iter().any(|t| (t.0 - x).abs().max((t.1 - y).abs()) < 5), "seed {} depth {}: {x},{y} is bent, and nothing is to be seen that bent it", f.seed, f.depth);
+        } }
     }
-    println!("of {all} rooms: {count:?}");
-    let good = count["True"] * 100 / all;
-    assert!((1..=5).contains(&good), "{good} in a hundred are true");
+    println!("{bent} of {built} corners are bent, and {pushed} walls torn in {rooms} rooms");
+    assert!(bent > 0 && bent * 50 < built && pushed * 8 < rooms, "{bent} of {built}, {pushed} in {rooms}");
 }
 
 #[test]
@@ -89,28 +89,6 @@ fn walls_stay_when_one_opens() {
         let after = Form::of(&f);
         for y in 0..=f.h { for x in 0..=f.w { assert_eq!((before.corner(x, y), before.knots(x, y)), (after.corner(x, y), after.knots(x, y))); } }
     }
-}
-
-#[test]
-fn a_roof_sags_most_where_the_lens_for_loads_says_it_bears_most() {
-    let mut rooms = 0;
-    for seed in 1..40 {
-        let w = gem_core::World::new(seed, Default::default());
-        let (f, form) = (&w.floor, Form::of(&w.floor));
-        for (r, why) in form.rooms.iter().enumerate() {
-            if !matches!(why, Cause::Load | Cause::Thrust) || f.things.iter().any(|t| t.room == r && holds_roof(t.kind)) { continue; }
-            let Some(i) = (0..f.tiles.len()).find(|&i| f.room_at[i] == r as i16 && f.tiles[i].open()) else { continue };
-            let shares = w.roof_shares((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
-            let sag = |i: usize| { let (x, y) = (i as i32 % f.w, i as i32 / f.w); [(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|c| form.corner(x + c.0, y + c.1).sag as f32).sum::<f32>() / 4. };
-            let most = shares.iter().map(|s| sag(s.0)).fold(0., f32::max);
-            if most < 20. { continue; }
-            let (worst, _) = shares.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
-            assert!(sag(worst) > most * 0.8, "seed {seed} room {r}: {} of {most} where it bears most", sag(worst));
-            rooms += 1;
-        }
-    }
-    println!("{rooms} roofs sag where they bear most");
-    assert!(rooms > 20, "only {rooms} roofs sagged");
 }
 
 #[test]
@@ -158,7 +136,7 @@ fn what_is_on_a_wall_goes_with_it() {
             most = most.max(half(0).abs());
         } }
     }
-    assert!(most > 0.1, "no wall had moved: {most}");
+    assert!(most > 0.05, "no wall had moved: {most}");
 }
 
 /// Whoever walks, sees or shoots does it on the grid. The day a rule asks how a wall leans, two pictures of one floor play differently.
@@ -178,56 +156,6 @@ fn no_rule_asks_how_a_wall_leans() {
     let mut seen = 0;
     look(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut seen);
     assert!(seen > 20, "only {seen} files were read");
-}
-
-/// `--nocapture` and `ROOMS=seed,depth ..`: where each room is most crooked, and from where one sees it, as words for the lab.
-#[test]
-fn which_rooms() {
-    let Ok(v) = std::env::var("ROOMS") else { return };
-    for part in v.split(' ') {
-        let v: Vec<u32> = part.split(',').map(|n| n.parse().unwrap()).collect();
-        let f = Floor::generate(v[0], v[1], Default::default());
-        let form = Form::of(&f);
-        for (r, why) in f.rooms.iter().zip(&form.rooms) {
-            let mine = |x: i32, y: i32| open(&f, x, y) && f.room_at[(y * f.w + x) as usize] == r.id as i16;
-            let free = |x: i32, y: i32| mine(x, y) && f.flags[(y * f.w + x) as usize] == 0;
-            // How far from plumb, or from the line, a wall is along seven tiles; and one stands a tile and a half before it.
-            let mut best = (0, String::new());
-            for y in r.y..r.y + r.h { for x in r.x..r.x + r.w { for (along, wall) in [((1, 0), (0, -1)), ((1, 0), (0, 1)), ((-1, 0), (0, -1)), ((-1, 0), (0, 1)), ((0, 1), (-1, 0)), ((0, 1), (1, 0)), ((0, -1), (-1, 0)), ((0, -1), (1, 0))] {
-                if !free(x - wall.0, y - wall.1) || !(0..8).all(|k| { let (a, b) = (x + along.0 * k, y + along.1 * k); mine(a, b) && !open(&f, a + wall.0, b + wall.1) }) || !(1..6).all(|k| free(x - wall.0 + along.0 * k, y - wall.1 + along.1 * k)) { continue; }
-                let axis = (wall.1 != 0) as usize;
-                let bend = |k: i32| { let c = form.corner(x + along.0 * k + (wall.0 == 1 || along.0 < 0) as i32, y + along.1 * k + (wall.1 == 1 || along.1 < 0) as i32); let (a, b, d) = (c.foot[axis] as i32, c.belly[axis] as i32, c.head[axis] as i32); (a - b).abs() + (b - d).abs() + a.abs() / 2 };
-                let much: i32 = (2..8).map(bend).sum();
-                if much > best.0 { best = (much, format!("at {} {}; to {} {}", x as f32 + 0.5 - wall.0 as f32, y as f32 + 0.5 - wall.1 as f32, x as f32 + 0.5 + along.0 as f32 * 7., y as f32 + 0.5 + along.1 as f32 * 7.)); }
-            } } }
-            println!("seed {} depth {} room {} {why:?} {:?} {:?} {}x{} | {} | {}", v[0], v[1], r.id, r.kind, r.biome, r.w, r.h, best.0, best.1);
-        }
-    }
-}
-
-#[test]
-fn hardly_a_long_wall_is_straight() {
-    let (mut top, mut eye) = (Vec::new(), Vec::new());
-    for seed in 1..40 {
-        let f = Floor::generate(seed, 2 + seed % 5, Default::default());
-        let form = Form::of(&f);
-        for (r, m) in f.rooms.iter().enumerate().filter(|(r, _)| !matches!(form.rooms[*r], Cause::True | Cause::Dug)) {
-            for (down, line, side) in [(true, m.x, -1), (true, m.x + m.w, 0), (false, m.y, -1), (false, m.y + m.h, 0)] {
-                let (from, long) = if down { (m.y, m.h) } else { (m.x, m.w) };
-                if long < 8 { continue; }
-                // Only a side that is wall from end to end.
-                let whole = (from..from + long).all(|s| { let (a, b) = (line + side, line - 1 - side); let at = |l: i32| if down { (l, s) } else { (s, l) }; let (o, i) = (at(a), at(b)); !f.tiles[(o.1 * f.w + o.0) as usize].open() && f.room_at[(i.1 * f.w + i.0) as usize] == r as i16 });
-                if !whole { continue; }
-                let swing = |z: f32| { let v: Vec<i32> = (from + 1..from + long).map(|s| { let (x, y) = if down { (line, s) } else { (s, line) }; form.offset(x, y, form.knots(x, y)[0] + z)[!down as usize] as i32 }).collect(); (v.iter().max().unwrap() - v.iter().min().unwrap()) as f32 / UNIT };
-                top.push(swing(2.4));
-                eye.push(swing(1.35));
-            }
-        }
-    }
-    for v in [&mut top, &mut eye] { v.sort_by(|a, b| a.total_cmp(b)); }
-    let at = |v: &[f32], k: usize| v[v.len() * k / 100];
-    println!("{} long walls: out of line at the top {:.2} {:.2} {:.2}, at the eye {:.2} {:.2} {:.2} (tenth, half, nine tenths)", top.len(), at(&top, 10), at(&top, 50), at(&top, 90), at(&eye, 10), at(&eye, 50), at(&eye, 90));
-    assert!(at(&top, 50) > 0.3 && at(&eye, 50) > 0.15);
 }
 
 #[test]

@@ -44,8 +44,6 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
     if ((v.lift[k] & 1) != 0) { let q = round(at.xy); real.x += (hash(q + 3.0) - 0.5) * 0.62; real.y += (hash(q + 71.0) - 0.5) * 0.62; }
     real.z += f32(v.lift[k] >> 1u) / 256.0; at.z = real.z;
     if (straight || v.meta_.w == 253u) { at = real; }
-    // The grain of a roof is as long as the roof is: it is not drawn out where that has moved.
-    if ((v.meta_.x & 15u) == 1u) { at = real; }
     var o: Mid;
     o.lean = vec2f(v.east[k], v.south[k]) * 1.5;
     o.clip = place(real); o.at = at; o.real = real; o.uv = c; o.meta_ = v.meta_; o.size = v.size; o.base = v.pos.w; o.ends = v.ends;
@@ -131,7 +129,6 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
     let w = way_of(kind); let out_ = w.out_; let side = w.side; let top = w.top;
     var at = m.at;
     let water = kind == 6u;
-    if (kind == 1u) { at = at + vec3f(m.lean, 0.0); }
     if (water) { at = at + vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
     let flat_uv = on_flat(at); let wall_uv = on_wall(at, out_, 0.0);
     let size = select(vec2f(textureDimensions(flat_color)), vec2f(textureDimensions(wall_color)), wall);
@@ -149,9 +146,7 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
         if (abs(more) < 0.02) { seam = 0.62; }
     }
     // Laid walls go by the height of the world, as their blocks do; pictures stand on the ground before them.
-    // A stretch of it that has gone down took its courses with it.
-    let sunk = select(0.0, f32(m.meta_.w % 14u) / 64.0, m.meta_.w < 100u);
-    let uv = select(flat_uv, wall_uv + vec2f(0.0, (select(m.base, LOWEST, laid(layer)) - sunk) / 8.0), wall);
+    let uv = select(flat_uv, wall_uv + vec2f(0.0, select(m.base, LOWEST, laid(layer)) / 8.0), wall);
     var color = vec3f(0.0); var aux = vec4f(0.0);
     for (var k = 0; k < s.looks; k++) {
         let q = uv + s.along / size * ((f32(k) + 0.5) / f32(s.looks) - 0.5);
@@ -207,15 +202,6 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
             }
             n = facet; glow = 0.0; gloss = 0.0;
         }
-    }
-    // Where a wall has settled in stretches, and a roof lies in pieces, it is cracked through.
-    if ((wall && m.meta_.w >= 14u && m.meta_.w < 100u) || (kind == 1u && m.base > 0.5)) {
-        let p = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * GRAINS);
-        let c = select(u32(m.base + 0.5), m.meta_.w / 14u, wall);
-        let on = select(vec4u(1u, 4u, 2u, 8u), vec4u(1u, 2u, 0u, 0u), wall);
-        let near = select(vec4f(9.0), e, (vec4u(c) & on) != vec4u(0u)) - 0.13 * noise(p * 0.11 + 5.0) + 0.04;
-        let d = min(min(near.x, near.y), min(near.z, near.w));
-        if (d < 0.012 + 0.03 * noise(p * 0.3)) { color *= 0.14; gloss = 0.0; glow = 0.0; } else if (d < 0.1) { color *= 0.8; }
     }
     let ao = dark(by, wall, e);
     if (wall) {

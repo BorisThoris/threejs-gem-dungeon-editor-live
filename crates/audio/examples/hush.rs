@@ -1,6 +1,6 @@
 //! What an empty place sounds like, into files: nobody is about, no music, and whoever listens stands still, then walks up and
 //! down. Says what it cost and how many voices it took; loudness is measured from the files.
-//!     cargo run --release -p gem_audio --example hush -- <folder> [timber|stone|moss|cistern|ember|bone]...
+//!     cargo run --release -p gem_audio --example hush -- <folder> [timber|..|bone|yard-dawn|yard-noon|..]...
 
 use gem_audio::Recorder;
 use gem_core::map::{Biome, Floor, Options, RoomKind, SOLID, Tile};
@@ -11,6 +11,24 @@ const SR: u32 = 48_000;
 const LONG: f32 = 40.;
 const SEED: u32 = 7;
 const ALL: [(&str, Biome); 6] = [("timber", Biome::Timber), ("stone", Biome::Stone), ("moss", Biome::Moss), ("cistern", Biome::Cistern), ("ember", Biome::Ember), ("bone", Biome::Bone)];
+
+/// The yard, where everybody begins, and the open country: the hour, and rain, wind and warmth.
+const ABOVE: [(&str, [f32; 4], bool); 8] = [("yard-dawn", [5.6, 0., 1.5, 11.], false), ("yard-noon", [12., 0., 2., 16.], false), ("yard-dusk", [19., 0., 1.5, 13.], false), ("yard-night", [23.5, 0., 1.5, 12.], false),
+    ("yard-gale", [12., 0., 6.5, 12.], false), ("yard-rain", [12., 0.7, 3., 11.], false), ("field-noon", [12., 0., 3., 16.], true), ("field-night", [23.5, 0., 1.5, 12.], true)];
+/// Where one begins, or, `out`, the nearest place of open ground with six trees about it.
+fn above([hour, rain, wind, warm]: [f32; 4], out: bool) -> (World, (f32, f32)) {
+    let mut w = World::lab_land(SEED);
+    w.sky.fix(Some(gem_core::sky::Weather { hour, cloud: rain, rain, wind, warm, ..Default::default() }));
+    let trees: Vec<(f32, f32)> = w.floor.things.iter().filter(|t| gem_core::green::is_tree(t.kind) && !t.gone).map(|t| (t.x, t.y)).collect();
+    let (f, s) = (&w.floor, (w.player.x, w.player.y));
+    let about = |x: f32, y: f32| trees.iter().filter(|t| (t.0 - x).hypot(t.1 - y) < 8.).count();
+    let at = if !out { s } else { (0..f.tiles.len()).filter(|&i| f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.ceil[i] >= gem_core::land::SKY).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5))
+        .filter(|p| about(p.0, p.1) >= 6).min_by(|a, b| (a.0 - s.0).hypot(a.1 - s.1).total_cmp(&(b.0 - s.0).hypot(b.1 - s.1))).unwrap_or(s) };
+    println!("begins at {:.1} {:.1}, {} trees within 8 tiles, {} within 16", at.0, at.1, about(at.0, at.1), trees.iter().filter(|t| (t.0 - at.0).hypot(t.1 - at.1) < 16.).count());
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1);
+    (w, at)
+}
 
 fn ticks() -> f64 { std::fs::read_to_string("/proc/thread-self/schedstat").ok().and_then(|s| s.split(' ').next()?.parse().ok()).unwrap_or(0.) }
 
@@ -55,8 +73,10 @@ fn main() {
     // As behind the game's loading screen, so that building what stands about is not counted as sound.
     while !gem_matter::warm(std::time::Duration::from_secs(1)) {}
     std::fs::create_dir_all(&dir).expect("a folder");
-    for (name, b) in ALL.into_iter().filter(|a| args.len() < 2 || args[1..].iter().any(|n| n == a.0)) {
-        let (mut w, at) = find(b);
+    let asked = |name: &str| args.len() < 2 || args[1..].iter().any(|n| n == name);
+    let below = ALL.into_iter().map(|(name, b)| (name, Err(b)));
+    for (name, what) in below.chain(ABOVE.into_iter().map(|(name, sky, out)| (name, Ok((sky, out))))).filter(|a| asked(a.0)) {
+        let (mut w, at) = match what { Ok((sky, out)) => above(sky, out), Err(b) => find(b) };
         let (mut rec, mut out, mut log, mut cost, mut most, mut sum) = (Recorder::new(SR, 5), vec![], String::new(), 0., 0, 0);
         let frames = (LONG / DT) as usize;
         for i in 0..frames {
