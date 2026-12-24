@@ -539,7 +539,7 @@ fn whoever_breathes_gets_out_of_it() {
             w.events.clear();
             w.step(&Input::default());
             coughs += w.events.iter().filter(|e| e.kind == Ev::Cough && e.mob.is_some()).count();
-            let m = w.mobs.iter().find(|m| m.id == id).expect("nobody dies of it");
+            let Some(m) = w.mobs.iter().find(|m| m.id == id) else { panic!("{k}: a {kind:?} is gone after {s} steps: {:?}", w.events.iter().map(|e| (e.kind, e.x, e.y, e.mob)).collect::<Vec<_>>()) };
             if !w.dreads(m, m.x, m.y) { out = Some(s as f32 / 60.); break; }
         }
         longest = longest.max(out.unwrap_or_else(|| { let m = &w.mobs[0]; panic!("{k}: a {kind:?} is still in it, {:?} at {} {} of {x} {y}", m.mode, m.x, m.y) }));
