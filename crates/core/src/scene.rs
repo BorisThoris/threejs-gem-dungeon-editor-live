@@ -46,8 +46,10 @@ fn nums(s: &str) -> Option<Vec<f32>> { s.split(',').map(|n| n.parse::<f32>().ok(
 /// another stuff, or hot, or brittle, or with something on them: `stuff*heat!frail~stains^damp`.
 pub(crate) fn body_text(f: Figure, b: &Body) -> String {
     let mut out: Vec<(usize, usize, String)> = vec![];
-    for (i, s, n) in b.odd(f) {
+    // All of them, and not `odd`: what is on a grain or in it is not in the grain.
+    for (i, (s, n)) in b.skin.iter().zip(&crate::ether::lean(f).skin).enumerate() {
         let (h, on) = (s.heat / 8 * 8, stain_text(b.stain(i)) + &damp_text(b, i));
+        if s == n && on.is_empty() { continue; }
         let is = if !s.held { "-".into() } else if s.stuff == n.stuff && h == 0 && s.frail == 0 && on.is_empty() { continue } else {
             let (heat, frail) = (if h > 0 { format!("*{h}") } else { String::new() }, if s.frail > 0 { format!("!{}", s.frail) } else { String::new() });
             format!("{}{heat}{frail}{on}", word(s.stuff))
@@ -156,7 +158,8 @@ impl World {
         }
         // Gas by runs of tiles, a sign to each, from nothing to as thick as it gets.
         for (k, s) in crate::smoke::HANGS.iter().enumerate() {
-            let sign = |i: usize| char::from_digit((w.smoke.of_kind(k, i) * 35.).round().clamp(0., 35.) as u32, 36).unwrap_or('0');
+            // A line does not say which doors are open, so neither what hangs in them.
+            let sign = |i: usize| if w.floor.door_at[i] >= 0 { '0' } else { char::from_digit((w.smoke.of_kind(k, i) * 35.).round().clamp(0., 35.) as u32, 36).unwrap_or('0') };
             let mut i = 0;
             while i < w.floor.tiles.len() { let run: String = (i..w.floor.tiles.len()).map(sign).take_while(|c| *c != '0').collect(); if !run.is_empty() { let _ = write!(o, " gas={},{i},{run}", word(*s)); } i += run.len().max(1); }
         }
