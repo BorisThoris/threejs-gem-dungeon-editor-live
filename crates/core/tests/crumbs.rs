@@ -8,7 +8,8 @@ use gem_core::*;
 use gem_matter::Stuff;
 use gem_matter::bank::rests;
 
-fn floor(seed: u32) -> World { let mut w = World::lab_on(Floor::generate(seed, 1, Default::default())); w.mobs.clear(); w }
+/// Earth that came through a wall has come to rest on it.
+fn floor(seed: u32) -> World { let mut w = World::lab_on(Floor::generate(seed, 1, Default::default())); w.mobs.clear(); wait(&mut w, 3.); w }
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&Input { aim: Some(0.), ..Default::default() }); w.audit().unwrap(); } }
 /// All there is of it in the cells and in the air, in full cells.
 fn all(w: &World, s: Stuff) -> f32 { w.pools.all_of(s) + w.grains.iter().filter(|g| g.stuff == s && g.worth <= 0.).count() as f32 * tuning::wet::DROP }
@@ -128,7 +129,7 @@ fn nothing_about_it_is_different_at_the_moment_it_becomes_real() {
     for seed in [2, 5, 7, 12, 23] {
         let mut w = floor(seed);
         let tiles: Vec<u32> = w.floor.crumbs.lie.iter().map(|s| s.tile).step_by(29).collect();
-        for t in tiles {
+        for &t in &tiles {
             let was = shows(&w, t);
             w.lab_crumbs((t as i32 % w.floor.w) as f32 + 0.5, (t as i32 / w.floor.w) as f32 + 0.5);
             assert!(w.floor.crumbs.on(t as usize).is_none());
@@ -137,13 +138,34 @@ fn nothing_about_it_is_different_at_the_moment_it_becomes_real() {
         }
         w.audit().unwrap();
         // The bits lie there for good, and nobody is given them for looking at them.
-        let bits = |w: &World| w.grains.iter().filter(|g| g.stays()).count();
-        let had = bits(&w);
+        let bits = |w: &World| w.grains.iter().filter(|g| g.stays()).count() + w.floor.crumbs.lie.iter().map(|s| s.bits(&w.floor).len()).sum::<usize>();
+        let (had, lay) = (bits(&w), w.floor.crumbs.lie.len());
         wait(&mut w, 32.);
         assert_eq!(bits(&w), had, "seed {seed}");
+        // A heap may slide on to the next tile and make that real as well, and it ends there.
+        let more = lay - w.floor.crumbs.lie.len();
+        assert!(more <= tiles.len() / 6, "seed {seed}: {} tiles were touched, and {more} more came of it", tiles.len());
     }
     println!("{of:?}");
     assert!(of.len() > 1, "of what the walls are of: {of:?}");
+}
+
+#[test]
+fn what_comes_to_lie_on_it_makes_one_heap_with_it() {
+    for (stuff, one) in [(Stuff::Gravel, true), (Stuff::Water, false)] {
+        let mut w = floor(7);
+        let s = *w.floor.crumbs.lie.iter().find(|s| s.of == Stuff::Gravel && !s.bits(&w.floor).is_empty()).expect("chips of stone");
+        let (had, bits) = (untouched(&w, s.tile), s.bits(&w.floor).len());
+        let (x, y) = w.pools.spot(s.cells(&w.floor)[0].at);
+        w.lab_strew(stuff, x, y, tuning::wet::DROP);
+        w.step(&Input::default());
+        assert_eq!(w.floor.crumbs.on(s.tile as usize).is_none(), one, "{stuff:?}");
+        if one {
+            let is = w.pools.on(s.tile as i32 % w.floor.w, s.tile as i32 / w.floor.w, |k| k == stuff);
+            assert!((is - had - tuning::wet::DROP).abs() < 0.03, "{had} and a drop is {is}");
+            assert_eq!(shows(&w, s.tile).1.len(), bits, "and the chips are there yet");
+        }
+    }
 }
 
 #[test]

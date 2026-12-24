@@ -169,8 +169,9 @@ fn a_barrel_of_sand_that_burns_puts_the_fire_out() {
 #[test]
 fn the_yard_has_its_heaps_and_they_lie_still() {
     let mut w = World::above(3, Delver::ALL[0]);
-    // Under one of them may be a little that came off the house.
-    let had = land::HEAPS.map(|(s, _, _, much)| { let all = w.pools.all_of(s); assert!((-0.1..5.).contains(&(all - much)), "{s:?} {all}"); all });
+    // Under one of them may be a little that came off the house, and it comes to rest on that first.
+    wait(&mut w, 3.);
+    let had = land::HEAPS.map(|(s, _, _, much)| { let all = w.pools.all_of(s); assert!((-0.1..8.).contains(&(all - much)), "{s:?} {all}"); all });
     wait(&mut w, 15.);
     for ((s, _, _, _), had) in land::HEAPS.into_iter().zip(had) { println!("{s:?} {:?}", shape(&w, s)); assert!((w.pools.all_of(s) - had).abs() < 0.2, "{s:?} {}", w.pools.all_of(s)); }
     assert_eq!(w.pools.awake(), 0);

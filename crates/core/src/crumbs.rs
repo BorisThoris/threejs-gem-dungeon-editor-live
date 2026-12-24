@@ -90,8 +90,9 @@ impl Share {
 /// All of it that nobody has touched, in the order of the tiles.
 #[derive(Clone, Default, Debug)]
 pub struct Crumbs { pub lie: Vec<Share>, /// Goes up whenever some of it is touched, for whoever draws it.
-    pub rev: u32 }
-crate::pack::pack!(Crumbs { lie } anew { rev: 0 });
+    pub rev: u32, /// Which cells it was last looked for something that had come to lie on it.
+    seen: Option<u32> }
+crate::pack::pack!(Crumbs { lie } anew { rev: 0, seen: None });
 impl Crumbs {
     fn place(&self, tile: usize) -> Option<usize> { self.lie.binary_search_by_key(&(tile as u32), |s| s.tile).ok() }
     pub fn on(&self, tile: usize) -> Option<&Share> { self.place(tile).map(|k| &self.lie[k]) }
@@ -204,12 +205,17 @@ impl World {
         self.floor.crumbs = if self.floor.is_land() || !self.floor.plan.tiles.is_empty() { Crumbs::of(&self.floor) } else { Default::default() };
         self.floor.crumbs.rev = rev;
     }
-    /// Where earth came through a wall, or a pool has been let stand, the crumbs are among it from the start.
-    pub(crate) fn crumbs_covered(&mut self) {
-        let across = self.floor.w * CELLS;
-        let mut under: Vec<usize> = self.pools.cells.iter().map(|c| (c.at as i32 / across / CELLS * self.floor.w + c.at as i32 % across / CELLS) as usize).collect();
+    /// Where something that rests has come to lie on crumbs they are touched, and one heap with it. `buried`: so much came down there
+    /// that no chip of them is to be seen.
+    pub(crate) fn crumbs_covered(&mut self, buried: bool) {
+        if self.floor.crumbs.lie.is_empty() || self.floor.crumbs.seen == Some(self.pools.rev) { return; }
+        let (across, wide) = (self.floor.w * CELLS, self.floor.w);
+        let mut under: Vec<usize> = self.pools.cells.iter().filter(|c| rests(c.stuff).is_some()).map(|c| (c.at as i32 / across / CELLS * wide + c.at as i32 % across / CELLS) as usize).filter(|t| self.floor.crumbs.on(*t).is_some()).collect();
+        under.sort_unstable();
         under.dedup();
-        for tile in under { self.crumbs_real(tile, true); }
+        // What that adds may lie on the next tile's: the step after this one finds it.
+        self.floor.crumbs.seen = Some(self.pools.rev);
+        for tile in under { self.crumbs_real(tile, buried); }
     }
     /// The share of a tile is real from now on, if there is room for it among the cells and the loose grains.
     fn crumbs_real(&mut self, tile: usize, buried: bool) {
@@ -223,9 +229,17 @@ impl World {
         if !bits.is_empty() { self.heaps_sized(); }
         for g in bits { self.grains.push(g); self.settle(self.grains.len() - 1); }
     }
+    /// How high crumbs lie in a cell that nobody has touched, in tiles: a heap beside them leans on them.
+    pub(crate) fn crumbs_top(&self, at: u32) -> f32 {
+        if self.floor.crumbs.lie.is_empty() { return 0.; }
+        let (x, y) = (at as i32 % self.pools.w, at as i32 / self.pools.w);
+        self.floor.crumbs.on((y / CELLS * self.floor.w + x / CELLS) as usize).map_or(0., |s| s.cell(x % CELLS, y % CELLS) * HIGH)
+    }
     /// For a tool or a test: the crumbs of the tile at a point are real, and nothing has moved.
     pub fn lab_crumbs(&mut self, x: f32, y: f32) { self.crumbs_real(self.floor.idx(x, y), false); }
-    /// The same for one step of all who run.
+    /// So much of a stuff is let go at a point, in full cells.
+    pub fn lab_strew(&mut self, stuff: Stuff, x: f32, y: f32, much: f32) { self.pour(stuff, x, y, much); }
+    /// One step of kicking by all who run.
     pub fn lab_kicks(&mut self) { self.crumbs_kicked(); }
     /// Whoever else runs through it kicks it on as well, once a tile. It is asked only near the player: nobody sees it elsewhere.
     pub(crate) fn crumbs_kicked(&mut self) {

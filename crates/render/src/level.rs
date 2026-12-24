@@ -795,7 +795,11 @@ impl Level {
     /// Where whatever stands there is drawn: on the ground, or on what is heaped there.
     pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.floor_at(x, y) + self.heaps.over(x, y) }
     /// How much higher what came off the wall lies there than where the rules have feet.
-    pub fn drifted(&self, x: f32, y: f32) -> f32 { if self.heaps.untouched(x, y) { self.heaps.over(x, y) } else { 0. } }
+    pub fn drifted(&self, f: &Floor, x: f32, y: f32) -> f32 {
+        let over = self.heaps.over(x, y);
+        // The rules look at the shape of their heaps a few times a second. Nobody's eyes go down and up again in between.
+        if self.heaps.untouched(x, y) { over } else if over > gem_core::tuning::drifts::HAND { 0. } else { (over - (f.ground_at(x, y) - f.bare_at(x, y))).max(0.) }
+    }
     fn floor_at(&self, x: f32, y: f32) -> f32 {
         let (u, v) = (x - x.floor(), y - y.floor());
         let (x, y) = (x.floor() as i32, y.floor() as i32);

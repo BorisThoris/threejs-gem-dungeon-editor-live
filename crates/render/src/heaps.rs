@@ -207,8 +207,8 @@ mod tests {
     #[test]
     fn what_came_off_the_walls_is_laid_in_few_pieces_and_in_the_same_ones_once_it_is_real() {
         let (mut cells, mut laid, mut grains) = (0, 0, 0);
-        for seed in 1..13 {
-            let mut w = World::lab_on(Floor::generate(seed, 1, Default::default()));
+        for (seed, depth) in (1..25).flat_map(|s| (1..4).map(move |d| (s, d))) {
+            let mut w = World::lab_on(Floor::generate(seed, depth, Default::default()));
             w.mobs.clear();
             let (form, biomes) = (Form::of(&w.floor), vec![0; w.floor.tiles.len()]);
             let mut h = Heaps::default();
@@ -231,7 +231,7 @@ mod tests {
             again.follow(&w.floor, Some(&w), Some(&form), &biomes, 1.);
             assert!(bytemuck::cast_slice::<_, u8>(&again.slabs) == bytemuck::cast_slice::<_, u8>(&h.slabs), "seed {seed}");
         }
-        println!("{cells} cells in {laid} pieces, {} a floor, and {} grains on them", laid / 12, grains / 12);
+        println!("{cells} cells in {laid} pieces, {} a floor, and {} grains on them", laid / 72, grains / 72);
         assert!(laid * 2 < cells, "{laid} of {cells}");
     }
 }

@@ -526,6 +526,7 @@ impl World {
         self.light_up();
         if self.phase == Phase::Play { self.prompt = self.target().map(|t| t.1); }
         self.fate_step();
+        self.crumbs_covered(false);
         self.why_mark("the rest");
         self.why_end();
     }
