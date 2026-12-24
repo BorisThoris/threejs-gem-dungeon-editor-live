@@ -1,6 +1,6 @@
 //! Getting about: distance fields for pursuit and sound, straight lines for light, and circles sliding along walls.
 
-use crate::heights::{CLIMB, Feet, NOWHERE};
+use crate::heights::{CLIMB, Feet, HEAD, NOWHERE};
 use crate::map::{Floor, OPAQUE, ROUND, ROUND_R, SOLID};
 use std::sync::Arc;
 
@@ -15,11 +15,17 @@ pub struct Field { pub d: Vec<u16>, q: Vec<u32>, w: usize, /// Where feet can go
 impl Field {
     pub fn new(f: &Floor) -> Self { let n = (f.w * f.h) as usize; Field { d: vec![FAR; n], q: vec![0; n], w: f.w as usize, feet: Feet::of(f) } }
 
-    /// The source tile is always allowed. A floor's outer ring is always solid, so neighbours stay in range.
+    /// From the ground of the tile there. The source is always allowed. A floor's outer ring is always solid, so neighbours stay in range.
     pub fn flood(&mut self, x: f32, y: f32, blocked: &[bool], limit: u16) {
+        let s = y.floor() as usize * self.w + x.floor() as usize;
+        self.flood_from(s, blocked, limit);
+    }
+    /// The same from a place, which may be a deck: see `Floor::place`.
+    pub fn flood_from(&mut self, s: usize, blocked: &[bool], limit: u16) {
         let w = self.w;
+        // Decks come and go.
+        if let Some(feet) = &self.feet && feet.ways.len() != self.d.len() { self.d.resize(feet.ways.len(), FAR); self.q.resize(feet.ways.len(), 0); }
         self.d.fill(FAR);
-        let s = y.floor() as usize * w + x.floor() as usize;
         if s >= self.d.len() || self.w == 0 { return; }
         self.d[s] = 0;
         self.q[0] = s as u32;
@@ -29,9 +35,10 @@ impl Field {
             head += 1;
             let n = self.d[i] + 1;
             if n > limit { break; }
-            // Walking leads there and back alike, so it does not matter that this goes from the end to the beginning.
+            // Walking leads there and back alike, so it does not matter that this goes from the end to the beginning. What stands
+            // on the ground is not in the way on a deck over it.
             if let Some(feet) = &self.feet {
-                for j in feet.0[i] { if j != NOWHERE && self.d[j as usize] == FAR && !blocked[j as usize] { self.d[j as usize] = n; self.q[tail] = j; tail += 1; } }
+                for j in feet.ways[i] { if j != NOWHERE && self.d[j as usize] == FAR && !blocked.get(j as usize).copied().unwrap_or(false) { self.d[j as usize] = n; self.q[tail] = j; tail += 1; } }
                 continue;
             }
             for j in [i + 1, i.wrapping_sub(1), i + w, i.wrapping_sub(w)] {
@@ -42,21 +49,29 @@ impl Field {
 
     pub fn at(&self, x: f32, y: f32) -> u16 {
         if x < 0. || y < 0. { return FAR; }
-        self.d.get(y as usize * self.w + x as usize).copied().unwrap_or(FAR)
+        self.at_place(y as usize * self.w + x as usize)
     }
+    pub fn at_place(&self, place: usize) -> u16 { self.d.get(place).copied().unwrap_or(FAR) }
 
-    /// The next tile centre downhill (or uphill) from here. Cuts corners only where both sides are clear.
-    pub fn step(&self, x: f32, y: f32, up: bool) -> Option<(f32, f32)> {
-        let (tx, ty, w) = (x.floor() as i32, y.floor() as i32, self.w as i32);
-        let get = |dx: i32, dy: i32| self.d.get(((ty + dy) * w + tx + dx) as usize).copied().unwrap_or(FAR);
-        let here = get(0, 0);
+    /// The next tile centre downhill (or uphill) from the ground here. Cuts corners only where both sides are clear.
+    pub fn step(&self, x: f32, y: f32, up: bool) -> Option<(f32, f32)> { self.step_from((y.floor() as i32 * self.w as i32 + x.floor() as i32) as usize, up).map(|s| s.0) }
+    /// The same from a place, and which place that centre is.
+    pub fn step_from(&self, place: usize, up: bool) -> Option<((f32, f32), usize)> {
+        let w = self.w as i32;
+        let tile = self.feet.as_ref().map_or(place, |f| f.tile_of(place)) as i32;
+        let (tx, ty) = (tile % w, tile / w);
+        // Where a way of eight leads, and how far that is.
+        let get = |dx: i32, dy: i32| -> (u16, usize) {
+            let to = match &self.feet { Some(f) => f.leads(place, dx, dy), None => Some((place as i32 + dy * w + dx) as usize) };
+            to.and_then(|to| Some((*self.d.get(to)?, to))).unwrap_or((FAR, 0))
+        };
+        let here = get(0, 0).0;
         let mut best = if up && here == FAR { -1 } else { here as i32 };
         let mut to = None;
         for dy in -1..=1 { for dx in -1..=1 {
-            let v = get(dx, dy);
-            if v == FAR || dx == 0 && dy == 0 || dx != 0 && dy != 0 && (get(dx, 0) == FAR || get(0, dy) == FAR) { continue; }
-            if let Some(feet) = &self.feet && !feet.leads(ty * w + tx, dx, dy) { continue; }
-            if if up { v as i32 > best } else { (v as i32) < best } { best = v as i32; to = Some(((tx + dx) as f32 + 0.5, (ty + dy) as f32 + 0.5)); }
+            let (v, at) = get(dx, dy);
+            if v == FAR || dx == 0 && dy == 0 || dx != 0 && dy != 0 && (get(dx, 0).0 == FAR || get(0, dy).0 == FAR) { continue; }
+            if if up { v as i32 > best } else { (v as i32) < best } { best = v as i32; to = Some((((tx + dx) as f32 + 0.5, (ty + dy) as f32 + 0.5), at)); }
         } }
         to
     }
@@ -107,7 +122,12 @@ fn meets(f: &Floor, i: usize, a: Point, v: Point, from: f32, to: f32) -> Option<
         let n = ((to - from) * 8.).ceil().max(1.);
         (0..n as i32).map(|k| from + (to - from) * (k as f32 + 0.5) / n).find(|&k| z(k) < f.ground_in(i, (a.0 + v.0 * k).clamp((i as i32 % f.w) as f32, (i as i32 % f.w) as f32 + 0.999) - (i as i32 % f.w) as f32, (a.1 + v.1 * k).clamp((i as i32 / f.w) as f32, (i as i32 / f.w) as f32 + 0.999) - (i as i32 / f.w) as f32) - 1e-3)
     };
-    match (roof, ground) { (Some(p), Some(q)) => Some(p.min(q)), (p, q) => p.or(q) }
+    let deck = f.deck_over(i).and_then(|k| {
+        let ((under, top), (za, zb)) = (f.deck_faces(k), (z(from), z(to)));
+        if za.max(zb) <= under + 1e-3 || za.min(zb) >= top - 1e-3 { return None; }
+        Some(if za >= top { (top - a.2) / v.2 } else if za <= under { (under - a.2) / v.2 } else { from })
+    });
+    [roof, ground, deck].into_iter().flatten().reduce(f32::min)
 }
 
 /// `sees` between two places on the ground, at the height of whoever stands there.
@@ -153,34 +173,36 @@ pub fn sees(f: &Floor, a: Point, b: Point, props: bool) -> bool {
 
 /// Is a circle at (x, y) touching anything it may not stand in? Furniture is round-cornered, so bodies brush past it. It stands
 /// on the ground there: `bumps_at` is for one that may not.
-pub fn bumps(f: &Floor, x: f32, y: f32, r: f32, blocked: &[bool]) -> bool { bumps_at(f, (x, y, if f.tall { f.ground_at(x, y) } else { 0. }), r, blocked) }
-/// The same for a body whose feet are so high: ground it would have to climb is a wall to it.
-pub fn bumps_at(f: &Floor, at: Point, r: f32, blocked: &[bool]) -> bool {
+pub fn bumps(f: &Floor, x: f32, y: f32, r: f32, blocked: &[bool]) -> bool { bumps_at(f, (x, y, if f.tall { f.ground_at(x, y) } else { 0. }), r, HEAD, blocked) }
+/// The same for a body whose feet are so high and that needs `head` over them: ground it would have to climb is a wall to it, and
+/// so is a roof too low for it.
+pub fn bumps_at(f: &Floor, at: Point, r: f32, head: f32, blocked: &[bool]) -> bool {
     let (x, y, z) = at;
     for ty in (y - r).floor() as i32..=(y + r).floor() as i32 { for tx in (x - r).floor() as i32..=(x + r).floor() as i32 {
         if tx < 0 || ty < 0 || tx >= f.w || ty >= f.h { return true; }
         let i = (ty * f.w + tx) as usize;
-        if !blocked[i] {
-            if f.tall && f.walls_off(x.clamp(tx as f32, tx as f32 + 0.999), y.clamp(ty as f32, ty as f32 + 0.999), z) { return true; }
+        // What stands on the ground is not in the way of whoever is on a deck over it.
+        if !blocked[i] || f.deck_over(i).is_some_and(|k| { let top = f.deck_faces(k).1; top > f.ground[i] && top <= z + CLIMB + 1e-3 }) {
+            if f.tall && f.walls_off(x.clamp(tx as f32, tx as f32 + 0.999), y.clamp(ty as f32, ty as f32 + 0.999), z, head) { return true; }
             continue;
         }
-        if f.flags[i] & SOLID != 0 && f.flags[i] & OPAQUE == 0 && (x - tx as f32 - 0.5).hypot(y - ty as f32 - 0.5) > r + 0.4 { continue; }
+        if f.flags[i] & SOLID != 0 && f.flags[i] & OPAQUE == 0 && f.tiles[i].open() && (x - tx as f32 - 0.5).hypot(y - ty as f32 - 0.5) > r + 0.4 { continue; }
         return true;
     } }
     false
 }
 
 /// Slides a circle along the grid. Returns the new position and whether anything stopped it.
-pub fn slide(f: &Floor, x: f32, y: f32, dx: f32, dy: f32, r: f32, blocked: &[bool]) -> (f32, f32, bool) { slide_at(f, (x, y, if f.tall { f.ground_at(x, y) } else { 0. }), dx, dy, r, blocked, false) }
+pub fn slide(f: &Floor, x: f32, y: f32, dx: f32, dy: f32, r: f32, blocked: &[bool]) -> (f32, f32, bool) { slide_at(f, (x, y, if f.tall { f.ground_at(x, y) } else { 0. }), dx, dy, r, HEAD, blocked, false) }
 /// The same from so high up. `careful`: it does not go over an edge.
-pub fn slide_at(f: &Floor, at: Point, dx: f32, dy: f32, r: f32, blocked: &[bool], careful: bool) -> (f32, f32, bool) {
+pub fn slide_at(f: &Floor, at: Point, dx: f32, dy: f32, r: f32, head: f32, blocked: &[bool], careful: bool) -> (f32, f32, bool) {
     let (mut x, mut y, mut z) = at;
     let steps = (dx.abs().max(dy.abs()) / 0.2).ceil().max(1.);
     let (sx, sy) = (dx / steps, dy / steps);
     // Something already overlapping (a door that shut on it, furniture it was thrown into) may always squeeze out.
-    let r = if bumps_at(f, at, r, blocked) { r * 0.3 } else { r };
+    let r = if bumps_at(f, at, r, head, blocked) { r * 0.3 } else { r };
     let mut hit = false;
-    let no = |x: f32, y: f32, z: f32| bumps_at(f, (x, y, z), r, blocked) || careful && f.tall && f.bears(x, y, z) < z - CLIMB - 1e-3;
+    let no = |x: f32, y: f32, z: f32| bumps_at(f, (x, y, z), r, head, blocked) || careful && f.tall && f.bears(x, y, z) < z - CLIMB - 1e-3;
     for _ in 0..steps as i32 {
         if no(x + sx, y, z) { hit = true } else { x += sx }
         if no(x, y + sy, z) { hit = true } else { y += sy }

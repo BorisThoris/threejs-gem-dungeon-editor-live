@@ -192,6 +192,10 @@ impl Fx {
             Ev::Whet => { self.burst(EMBER, 10, x, y, 0.9, 0.9, 1.2); self.burst(SPARK, 14, x, y, 1., 3., 2.); self.flash(x, y, 0.9, 3., [2., 1.2, 0.5], 0.3); }
             // Sparks where there would have been blood.
             Ev::Plated => { self.burst(SPARK, 22, x, y, e.h, 4., 3.); self.flash(x, y, e.h, 2., [4., 2.6, 1.1], 0.12); self.shake(0.35); cam.recoil(-0.8); }
+            // Splinters and a few sparks off the rim. The player's own is felt.
+            Ev::Blocked => { self.burst(SPARK, 8, x, y, e.h, 3., 2.); self.puff(x, y, e.h, 2., 5., 0.5, 0.4, [150, 128, 100], 0.25); if e.mob.is_none() { self.shake(0.25); cam.recoil(-0.6); } }
+            Ev::Splits => { self.burst(SPARK, 10, x, y, e.h, 3.5, 3.); for _ in 0..5 { self.puff(x, y, e.h, 2., 5., 0.7, 0.5, [150, 128, 100], 0.3); } if e.mob.is_none() { self.shake(0.3); } }
+            Ev::Snaps => { self.burst(SPARK, 26, x, y, e.h, 5., 4.); self.flash(x, y, e.h, 2.2, [5., 3.4, 1.5], 0.12); if e.mob.is_none() { self.shake(0.3); } }
             Ev::Crack => { self.burst(PANE, 14, x, y, 1.1, 2., 1.6); self.shake(0.12); }
             Ev::Rearm => self.burst(DUST, 6, x, y, e.h, 0.8, 0.5),
             Ev::Chip => for _ in 0..(e.cells / 40).clamp(2, 5) { self.puff(x, y, e.h, 2., 5., 0.55, 0.4, [150, 128, 100], 0.2); },

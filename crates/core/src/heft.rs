@@ -1,0 +1,32 @@
+//! What a body weighs, in grains of stone, whoever asks: a deck that bears it, somebody who hauls it. It is the sum of the grains
+//! that are left of it, so who has lost an arm, taken off his plates or been burnt thin weighs less.
+
+use crate::data::Delver;
+use crate::map::Thing;
+use crate::shards::{made_weight, weight};
+use crate::state::*;
+use gem_matter::Figure;
+use std::sync::OnceLock;
+
+fn figure(d: Delver) -> Figure { match d { Delver::Vagrant => Figure::Vagrant, Delver::Robber => Figure::Robber, Delver::Ratcatcher => Figure::Ratcatcher, Delver::Courier => Figure::Courier, Delver::Pilgrim => Figure::Pilgrim } }
+/// A figure as it was made. Asked every few steps, so it is counted once.
+pub fn whole(f: Figure) -> f32 {
+    static ALL: [OnceLock<f32>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    *ALL[f as usize].get_or_init(|| made_weight(f))
+}
+/// Somebody without what they have on.
+pub fn bare(d: Delver) -> f32 { whole(figure(d)) }
+impl Player {
+    /// With the plates, as far as they are left, and every weapon.
+    pub fn heft(&self, d: Delver) -> f32 {
+        bare(d) + self.gear.plates.as_ref().map_or(0., |(f, b)| weight(*f, b)) + self.weapons.iter().map(|w| whole(Figure::WSword.look(*w as usize))).sum::<f32>()
+    }
+}
+impl Mob {
+    /// What is left of it.
+    pub fn heft(&self) -> f32 { if self.body.skin.is_empty() { whole(self.figure()) } else { weight(self.figure(), &self.body) } }
+}
+impl World {
+    /// What is left of a thing that stands somewhere: nothing if it is not made of grains.
+    pub fn thing_heft(&self, t: &Thing) -> f32 { let Some((f, _)) = crate::props::stance(t) else { return 0. }; self.prop(t.id).map_or_else(|| whole(f), |p| weight(f, &p.body)) }
+}

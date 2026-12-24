@@ -49,6 +49,11 @@ impl Floor {
         f.lay_flight((EDGE, EDGE + 15), 3, 2, 0., STOREY);
         f.lay_flight((EDGE + 19, EDGE + 7), 3, 2, 0., STOREY);
         f.lay_flight((EDGE + 10, EDGE + 11), 2, 3, -SUNK, 0.);
+        // A balcony of stone out of the north gallery, and planks from the west one over the hollow to a block of rock. That can
+        // be got to by them alone.
+        for x in 8..13 { let i = ((3 + EDGE) * f.w + x + EDGE) as usize; f.lay_deck(i, STOREY, gem_matter::Stuff::Stone, 1); }
+        for x in 16..18 { let i = ((8 + EDGE) * f.w + x + EDGE) as usize; f.ground[i] = STOREY; }
+        for x in 3..16 { f.lay_boards(x + EDGE, 8 + EDGE, STOREY, 2); }
         let at = |x: f32, y: f32| (x + EDGE as f32, y + EDGE as f32);
         for (x, y) in [(6.5, 5.5), (16.5, 5.5), (4.5, 1.5), (17.5, 15.5)] { let p = at(x, y); f.add_thing(ThingKind::Brazier, p.0, p.1, 0).on = true; }
         for (x, y) in [(8.5, 7.5), (14.5, 12.5), (11.5, 0.5)] { let p = at(x, y); f.add_thing(ThingKind::Crate, p.0, p.1, 0); }
@@ -64,6 +69,8 @@ impl World {
         w.sim.checkpoint.clear();
         w
     }
+    /// Takes one tile of a deck away.
+    pub fn lab_undeck(&mut self, x: f32, y: f32) { let i = self.floor.idx(x, y); self.deck_breaks(i); }
     /// The floor has been changed by hand.
     pub fn lab_relaid(&mut self) { self.sim.dirty = true; }
     /// Sets the player down somewhere, on the ground there.

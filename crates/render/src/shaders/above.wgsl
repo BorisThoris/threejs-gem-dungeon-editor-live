@@ -25,12 +25,12 @@ fn daylight(p: vec3f, n: vec3f, faint: vec3f) -> Day {
 /// Under the open sky nothing throws a lamp's light back: it ends sooner, and has an edge.
 /// It is a flame's light too, so that green by night is not the green of noon.
 fn lamplight(l: vec3f, sky: f32) -> vec3f { return l * mix(vec3f(1.0), vec3f(0.72, 0.5, 0.34) * smoothstep(0.03, 0.42, luma(l)), sky); }
-/// Nor is there dust for a beam to hang in.
-fn dust(sky: f32) -> f32 { return 1.0 - min(sky, 1.0); }
 /// What there is on a way where the picture has nothing: the sky, or as much of it as gets to a place.
 fn open_air(way: vec3f, bare: bool, sky: f32, dots: f32) -> vec3f { return beyond(g.eye.xyz, way, dots, bare) * select(sky * 0.8, 1.0, bare); }
-/// The sun itself, in water.
-fn sun_in(way: vec3f) -> vec3f { return g.sunlight.rgb * step(0.985, dot(way, g.sun.xyz)) * 0.8; }
+/// Standing water has the sky in it, more the flatter one looks, and the sun itself.
+fn in_water(own: vec3f, back: vec3f, light: vec4f, slant: f32, turned: bool, way: vec3f, sky: f32) -> vec3f {
+    return mix(own, back, 0.12 + 0.75 * slant * slant * slant) + g.sunlight.rgb * step(0.985, dot(way, g.sun.xyz)) * 0.8 * sky;
+}
 /// Far things go the colour of the air. Under a roof the dark takes them.
 fn far_off(c: vec3f, p: vec3f, away: f32, sky: f32) -> vec3f {
     return mix(c, tint(HAZE, blight_at(p.xy)).rgb, (1.0 - exp(-away * 0.0065)) * smoothstep(0.1, 0.5, sky));
