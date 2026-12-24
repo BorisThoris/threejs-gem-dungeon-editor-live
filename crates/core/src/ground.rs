@@ -161,7 +161,7 @@ impl World {
         self.sim.dirty = true;
         self.emit(Ev::GroundCracks, x, y, far);
         self.noise(x, y, noise::HIT, true);
-        self.draws_below();
+        self.draws_below(false);
         if (self.player.x - x).hypot(self.player.y - y) < 1.2 { self.say(if now == GOING { "The floor is going." } else { "The floor cracks under you. There is nothing below it." }); }
     }
     /// Something struck the floor here, as hard as `force`: 1 breaks a slab that nothing has touched.

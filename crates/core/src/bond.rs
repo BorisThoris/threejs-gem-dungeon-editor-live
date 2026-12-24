@@ -11,6 +11,7 @@ use crate::building::SIDES;
 use crate::map::{Biome, Floor, Tile};
 use crate::tuning::bond::*;
 use gem_matter::Stuff;
+use gem_matter::slow::{self, breath};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -342,8 +343,10 @@ pub fn stones(f: &Floor, x: i32, y: i32) -> Vec<Stone> {
     in_order(&mut out);
     out
 }
+/// So many rows are laid in one breath.
+const ROWS: usize = 64;
 /// `stones` of every tile that has any. A row is laid once for all the tiles it goes through, and not once for each.
-fn whole(f: &Floor) -> HashMap<(i32, i32), Vec<Stone>> {
+async fn whole(f: &Floor) -> HashMap<(i32, i32), Vec<Stone>> {
     let plots = &f.walls.plots;
     if plots.len() != f.tiles.len() { return HashMap::new(); }
     let mut laid = vec![vec![]; plots.len()];
@@ -360,7 +363,8 @@ fn whole(f: &Floor) -> HashMap<(i32, i32), Vec<Stone>> {
             let (from, to) = (parts[0].0, parts[parts.len() - 1].1);
             m.had.borrow_mut().rows.entry((*a, *row)).and_modify(|r| *r = (r.0.min(from), r.1.max(to))).or_insert((from, to));
         }
-        for ((c, ..), (l, parts)) in all {
+        for (n, ((c, ..), (l, parts))) in all.into_iter().enumerate() {
+            if n % ROWS == 0 { breath().await; }
             // They come one after the other, and so do the tiles.
             let mut row = vec![];
             m.course(l, c, parts[0].0, parts[parts.len() - 1].1, &mut row);
@@ -389,7 +393,9 @@ pub struct Yard<'a> { pub f: &'a Floor, laid: HashMap<(i32, i32), Vec<Stone>> }
 impl<'a> Yard<'a> {
     pub fn new(f: &'a Floor) -> Yard<'a> { Yard { f, laid: Default::default() } }
     /// The same with every wall of the floor laid at once, each row from end to end: for whoever asks about most of them.
-    pub fn whole(f: &'a Floor) -> Yard<'a> { Yard { f, laid: whole(f) } }
+    pub fn whole(f: &'a Floor) -> Yard<'a> { slow::now(Yard::lay(f)) }
+    /// The same, for whoever has to stop part-way.
+    pub async fn lay(f: &'a Floor) -> Yard<'a> { Yard { f, laid: whole(f).await } }
     /// Every stone that reaches into a tile.
     pub fn reach(&mut self, x: i32, y: i32) -> &[Stone] { let f = self.f; self.laid.entry((x, y)).or_insert_with(|| stones(f, x, y)) }
     /// All that a stone meets, side by side: together as large as its six sides.
