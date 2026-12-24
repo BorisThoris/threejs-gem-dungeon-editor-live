@@ -1,5 +1,5 @@
 //! Who sings out of doors, and when they stop. A bird sits in a living tree, has its own hour to begin and its own song, and says
-//! it again and again. It is silent in rain, cold and hard wind, after thunder, near a loud noise, and while anybody goes about
+//! it again and again. It is silent while rain falls on its tree, in cold and hard wind, after thunder, near a loud noise, and while anybody goes about
 //! under its tree: so a wood that has gone quiet on one side says that somebody is there. No throw of the run's dice is in it.
 
 use crate::green::is_tree;
@@ -23,8 +23,8 @@ pub fn likes(hour: f32, own: f32) -> f32 {
     let last = over(DUSK.0 - 2., DUSK.0, hour);
     first.max(last * EVENING).max(NOON) * over(up - 0.2, up + 0.2, hour) * (1. - over(down - 0.2, down + 0.2, hour))
 }
-/// And by the weather: nothing sings in the rain, the cold, or a wind that drowns it.
-pub fn fair(s: &Sky) -> f32 { (1. - 2.5 * s.rain).max(0.) * (1. - s.snow) * over(COLD.0, COLD.1, s.warm) * (1. - over(GALE.0, GALE.1, s.wind)) }
+/// And by the weather: nothing sings in the cold, in a wind that drowns it, or while rain or snow `falls` on its own tree.
+pub fn fair(s: &Sky, falls: f32) -> f32 { (1. - 2.5 * falls).max(0.) * over(COLD.0, COLD.1, s.warm) * (1. - over(GALE.0, GALE.1, s.wind)) }
 
 impl World {
     pub(crate) fn song_step(&mut self) {
@@ -57,7 +57,7 @@ impl World {
             // Never quite on the beat.
             if off != (whim(at ^ nth.wrapping_mul(977)) * 0.4 * every as f32) as u32 { continue; }
             let likes = if owl { self.sky.night() as u8 as f32 } else { likes(self.sky.hour, own(5)) };
-            if whim(at ^ nth.wrapping_mul(1409)) >= likes * fair(&self.sky) { continue; }
+            if whim(at ^ nth.wrapping_mul(1409)) >= likes * fair(&self.sky, self.falls_on(x, y)) { continue; }
             let song = if owl { OWL } else { (own(6) * OWL as f32) as u8 };
             self.events.push(Event { kind: Ev::Sings, x, y, h: PERCH, n: song as f32, cells: (own(7) * 63.) as u64 | ((nth & 3) as u64) << 6, mob: None });
         }
@@ -98,11 +98,21 @@ mod tests {
         let up = |hour: f32| (0..20).filter(|k| likes(hour, *k as f32 / 20.) > 0.).count();
         assert!(up(4.) == 0 && up(5.2) > 0 && up(5.2) < 20 && up(8.) == 20 && up(13.) == 20 && up(23.) == 0, "{} {} {}", up(5.2), up(8.), up(13.));
         assert!(likes(6.5, 0.5) > 2. * likes(13., 0.5));
-        for sky in [Weather { hour: 6.5, warm: 12., rain: 0.6, ..Default::default() }, Weather { hour: 6.5, warm: 0., ..Default::default() }, Weather { hour: 6.5, warm: 12., wind: 9., ..Default::default() }] {
+        for sky in [Weather { hour: 6.5, warm: 0., ..Default::default() }, Weather { hour: 6.5, warm: 12., wind: 9., ..Default::default() }] {
             let mut w = morning();
             w.sky.fix(Some(sky));
             assert!(sung(&mut w, 30.).is_empty());
         }
+        // A shower silences the trees it falls on, and no others.
+        let mut w = morning();
+        let dry = sung(&mut w, 60.).len();
+        w.sky.fix(Some(Weather { hour: 6.5, warm: 12., cloud: 1., rain: 0.65, wind: 1., ..Default::default() }));
+        let mut wet = 0;
+        for _ in 0..60 * 60 {
+            w.events.clear(); w.mobs.clear(); w.step(&Input::default());
+            for e in w.events.iter().filter(|e| e.kind == Ev::Sings) { wet += 1; assert!(w.falls_on(e.x, e.y) < 0.4, "one sings in the rain"); }
+        }
+        assert!(wet * 2 < dry, "{wet} of {dry}");
     }
     /// Whoever listens learns that somebody is there; and a shot silences more than a step does.
     #[test]

@@ -17,8 +17,8 @@ const BLADES: f32 = 0.22;
 const LEE: i32 = 5;
 const SHELTER: f32 = 0.6;
 /// How loud all that rustles is, and all that chirps.
-const RUSTLE: f32 = 0.3;
-const CHIRPS: f32 = 0.09;
+const RUSTLE: f32 = 0.2;
+const CHIRPS: f32 = 0.045;
 /// A cricket is silent this near to somebody who goes about; round whoever stands still they begin again, nearer and nearer.
 const STOPS: f32 = 3.;
 const ROUND: (f32, f32, f32) = (5.5, 1.5, 12.);
