@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::lessons::Lesson;
+use gem_core::map::MobKind;
 
 /// Every line that the simulation says, read from where it says it, with something long where a name goes.
 fn notices() -> Vec<String> {
@@ -27,7 +28,9 @@ fn notices() -> Vec<String> {
     for m in gem_core::made::Made::ALL { said.push(m.line().into()); }
     for i in Item::ALL { said.push(format!("It was a {}. {}", i.info().name, i.info().blurb)); }
     for r in Relic::ALL { said.push(format!("{}. {}", r.info().name, r.info().blurb)); }
-    for p in Pair::ALL { said.push(format!("{} makes a pair: {}. {}", Relic::Tally.info().name, p.name(), p.blurb())); }
+    for p in Pair::ALL { for r in p.of() { said.push(format!("{} makes a pair: {}. {}", r.info().name, p.name(), p.blurb())); } }
+    // A chest with as much to name as there can be.
+    said.push("Inside: a blessed Scroll of Banishment, a cursed Potion of Swiftness, some powder, and gemstone enough for an edge.".into());
     for l in WRITINGS { said.push(format!("Scratched in the wall: \u{201c}{l}\u{201d}")); }
     said
 }
@@ -154,16 +157,41 @@ fn the_mood_of_the_floor_reads_over_a_white_wall() {
         sc.settings.captions = false;
         let world = sc.world.as_mut().unwrap();
         world.heat = heat;
-        let says = [crate::satchel::heading(world.heat_name()), world.warden_says.to_string()];
+        let mood = crate::satchel::heading(world.heat_name());
+        // Chased, one is not told that it is quiet, nor that the floor is only looking.
+        let given_way = name == "hud_chased" && heat < 6.;
+        let says = [(!given_way).then(|| mood.clone()), Some(world.warden_says.to_string())];
         let mut ui = Ui::new(&atlas);
         let mut out = UiFrame::default();
         ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
-        for s in says {
+        assert_eq!(ui.log.lines.iter().any(|l| l.2 == mood), !given_way, "\"{mood}\" in {name} at {w}x{h}");
+        for s in says.into_iter().flatten() {
             let at = ui.log.lines.iter().find(|l| l.2 == s).unwrap_or_else(|| panic!("no line \"{s}\" at {w}x{h}")).0;
             let k = contrast(at, &out, WHITE_WALL);
             assert!((4.5..99.).contains(&k), "\"{s}\" at {w}x{h}, high contrast {high}: {k:.2} to 1");
         }
     } } } }
+}
+
+/// Whoever has no sound reads how often the Warden has knocked, on one line that counts along.
+#[test]
+fn the_wardens_count_can_be_read() {
+    let (atlas, _) = stage::atlas();
+    for (w, h) in SIZES {
+        let mut sc = scene("hud");
+        sc.settings.captions = true;
+        let mut ui = Ui::new(&atlas);
+        let mut out = UiFrame::default();
+        for n in 1..=12 {
+            let world = sc.world.as_ref().unwrap();
+            ui.events(world, &[Event { kind: Ev::Knock, x: world.player.x + 30., y: world.player.y, n: n as f32, cells: 12, mob: Some(map::MobKind::Warden), ..Default::default() }]);
+            ui.log = Log::default();
+            ui.frame(&Ctx { dt: 0.42, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out);
+            let lines: Vec<&str> = ui.log.lines.iter().map(|l| l.2.as_str()).filter(|l| l.starts_with("a knock on iron")).collect();
+            assert_eq!(lines, [format!("a knock on iron: {n}")], "{w}x{h}");
+        }
+        assert!(faults("knocks", w, h, &ui.log, &out).is_empty(), "{:?}", faults("knocks", w, h, &ui.log, &out));
+    }
 }
 
 /// The same for whatever is said in the middle: narration, a lesson, a boss's warning, a clock. And a clock is alone there.
@@ -200,17 +228,61 @@ fn what_is_said_in_the_middle_reads_over_a_white_wall_and_one_at_a_time() {
     } } }
 }
 
-/// Under the sky the box below the map said "The floor is quiet", with six lamps for an alarm that is not there.
+/// "The floor is quiet" stood beside three lit flames, over "The Warden has you".
+#[test]
+fn the_box_below_the_map_does_not_contradict_itself() {
+    let (atlas, _) = stage::atlas();
+    // How loud it was, how long one has been here, and who is after the player.
+    let says = |alarm: f32, heat: f32, after: Option<MobKind>| {
+        let mut sc = scene("hud");
+        let world = sc.world.as_mut().unwrap();
+        (world.alarm, world.heat) = (alarm, heat);
+        for m in &mut world.mobs { if m.fightable() || m.kind == MobKind::Warden { m.mode = if Some(m.kind) == after { Mode::Chase } else { Mode::Wander }; } }
+        assert!(after.is_none_or(|k| world.mobs.iter().any(|m| m.kind == k && m.mode == Mode::Chase)), "no {after:?} here");
+        let mut ui = Ui::new(&atlas);
+        ui.frame(&ctx(&sc, 640., 360.), &mut sc.settings.clone(), &mut UiFrame::default());
+        ui.log.lines.iter().map(|l| l.2.clone()).find(|s| s.to_lowercase().starts_with("the floor is") || s.to_lowercase().starts_with("the floor has"))
+    };
+    assert_eq!(says(0., 0., None).as_deref(), Some("The floor is quiet"));
+    assert_eq!(says(1., 0.5, None).as_deref(), Some("The floor is stirring"));
+    assert_eq!(says(3., 1.5, None).as_deref(), Some("The floor is stirring"));
+    for after in [MobKind::Warden, MobKind::Bonehand] {
+        for heat in [0., 2., 4.] { assert_eq!(says(3., heat, Some(after)), None, "{after:?}"); }
+        assert_eq!(says(3., 6., Some(after)).as_deref(), Some("The floor is awake"));
+    }
+}
+
+/// Under the sky the box below the map said "The floor is quiet", with six lamps for an alarm that is not there; the card on
+/// the way up "Floor 0 of 3"; and the end of a run up there that one stays down there.
 #[test]
 fn nothing_is_said_of_the_floor_above_ground() {
     let (atlas, _) = stage::atlas();
-    for (land, said) in [(true, false), (false, true)] {
+    for land in [true, false] { for phase in [gem_core::Phase::Play, gem_core::Phase::Descend, gem_core::Phase::Lost] {
         let mut sc = scene("hud");
         if land { sc.world = Some(World::above(7, Delver::ALL[0])); }
         let world = sc.world.as_mut().unwrap();
-        (world.phase, world.phase_t) = (gem_core::Phase::Play, 0.);
+        (world.phase, world.phase_t, world.alarm) = (phase, 1., 0.);
         let mut ui = Ui::new(&atlas);
-        ui.frame(&ctx(&sc, 640., 360.), &mut sc.settings.clone(), &mut UiFrame::default());
-        assert_eq!(ui.log.lines.iter().any(|l| l.2.starts_with("The floor")), said, "above ground: {land}");
-    }
+        for _ in 0..2 { ui.log = Log::default(); ui.frame(&Ctx { dt: 1., ..ctx(&sc, 640., 360.) }, &mut sc.settings.clone(), &mut UiFrame::default()); }
+        let below = |s: &str| ["The floor", "Floor ", "You stay down", "In plain sight", "Half seen", "Hidden"].iter().any(|b| s.contains(b)) || s.ends_with(" of 3");
+        let said: Vec<&str> = ui.log.lines.iter().map(|l| l.2.as_str()).filter(|s| below(s)).collect();
+        assert!(!ui.log.lines.is_empty() && said.is_empty() == land, "above ground: {land}, {phase:?}: {said:?}");
+    } }
+}
+
+/// A thing that breaks is told by its stuff, the last one last; crumbs that patter are not worth a line.
+#[test]
+fn what_breaks_and_falls_out_of_sight_has_a_caption() {
+    use gem_matter::Stuff;
+    let w = World::lab(5);
+    let mut hud = crate::hud::Hud::default();
+    let mut heard = |kind: Ev, of: Stuff, weighs: u64| {
+        hud.events(&w, &[Event { kind, x: w.player.x + 5., y: w.player.y, n: of as usize as f32, cells: weighs, ..Default::default() }]);
+        hud.captioned().join(", ")
+    };
+    assert_eq!(heard(Ev::PieceDown, Stuff::Stone, 20), "");
+    assert_eq!(heard(Ev::ComesApart, Stuff::Stone, 900), "stone breaking");
+    assert_eq!(heard(Ev::ComesApart, Stuff::Bone, 900), "bone breaking");
+    assert_eq!(heard(Ev::ComesApart, Stuff::Wood, 900), "wood breaking");
+    assert_eq!(heard(Ev::PieceDown, Stuff::Stone, 900), "wood breaking, something heavy coming down");
 }

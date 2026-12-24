@@ -2,6 +2,7 @@
 //! they lie evenly over all of its surface, so that, drawn wider, they still cover it. Every so-manieth would leave stripes.
 
 use crate::V;
+use crate::slow::breath;
 
 /// Coarse to fine: no two of the first few lie nearer than the first of these, in the distance from one grain to the next,
 /// then than the second... With the third about every fourth is one of them, and every other has one within that; the last
@@ -12,6 +13,7 @@ pub const WIDER: [f32; 3] = [2.25, 1.75, 1.];
 
 /// All grains, those that count most first; and how many of them are enough to cover it, `WIDER[0]` as wide. Down to half of
 /// those they still lie evenly, if drawn 1.3 times as much wider as the root of what is missing says; with fewer it has holes.
+#[derive(PartialEq)]
 pub struct Thin { pub order: Vec<u16>, pub few: usize }
 
 /// How alike two must face for one to stand for the other: a rounded edge does not cover the face beside it.
@@ -54,20 +56,27 @@ impl Grid {
     }
 }
 
+/// How many are taken between one breath and the next.
+const AT_ONCE: usize = 256;
+/// Those of `from`, in turn, that are far enough from all of `had` and from each other.
+async fn apart(g: &Grid, from: &[u32], had: &[u16], far: f32, grain: &(impl Fn(u32) -> Grain + Sync)) -> Vec<u32> {
+    let (mut taken, mut new) = (vec![false; from.iter().map(|i| *i as usize + 1).chain(g.grains.iter().map(|q| q.i as usize + 1)).max().unwrap_or(0)], vec![]);
+    for (k, &i) in had.iter().enumerate() { if k % AT_ONCE == 0 { breath().await; } g.take(&grain(i as u32), far, &mut taken); }
+    for (k, &i) in from.iter().enumerate() {
+        if k % AT_ONCE == 0 { breath().await; }
+        if !taken[i as usize] { g.take(&grain(i), far, &mut taken); new.push(i); }
+    }
+    new
+}
+
 /// `at` and `n`: where each grain is and which way it faces with the figure at rest; `of`: the part it is of, for one covers
 /// nothing for another: a band lies on a plank, an arm moves and a plate comes off. None for what is no surface, which comes last.
-pub fn thin(at: &[V], n: &[V], of: &[Option<u16>], gap: f32) -> Thin {
+pub async fn thin(at: &[V], n: &[V], of: &[Option<u16>], gap: f32) -> Thin {
     let shown: Vec<u32> = (0..at.len() as u32).filter(|i| of[*i as usize].is_some()).collect();
     let mut order: Vec<u16> = Vec::with_capacity(at.len());
     let mut few = 0;
     let grain = |i: u32| { let k = i as usize; Grain { at: at[k], n: n[k], of: of[k].unwrap_or(0), i } };
     let grid = |all: &[u32], cell: f32| Grid::new(all.iter().map(|i| grain(*i)), cell);
-    // Those of `from`, in turn, that are far enough from all of `had` and from each other.
-    let apart = |g: &Grid, from: &[u32], had: &[u16], far: f32| -> Vec<u32> {
-        let mut taken = vec![false; at.len()];
-        for &i in had { g.take(&grain(i as u32), far, &mut taken); }
-        from.iter().copied().filter(|&i| { let free = !taken[i as usize]; if free { g.take(&grain(i), far, &mut taken); } free }).collect()
-    };
     if !shown.is_empty() {
         let part = |i: u32| of[i as usize].unwrap_or(0) as usize;
         let mut size = vec![0; shown.iter().map(|i| part(*i) + 1).max().unwrap_or(0)];
@@ -85,16 +94,19 @@ pub fn thin(at: &[V], n: &[V], of: &[Option<u16>], gap: f32) -> Thin {
             }
         };
         // Who covers it is chosen first and in one go, which leaves the least open; the coarser steps are chosen from among them.
+        breath().await;
         let near = grid(&shown, gap * APART[2]);
-        let cover = apart(&near, &shown, &[], gap * APART[2]);
+        let cover = apart(&near, &shown, &[], gap * APART[2], &grain).await;
         let wide = grid(&cover, gap * APART[0]);
-        for far in [APART[0], APART[1]] { add(apart(&wide, &cover, &order, gap * far), far, &mut order); }
+        for far in [APART[0], APART[1]] { let new = apart(&wide, &cover, &order, gap * far, &grain).await; add(new, far, &mut order); }
         add(cover.clone(), APART[2], &mut order);
         few = order.len();
         let mut covers = vec![false; at.len()];
         for &i in &cover { covers[i as usize] = true; }
         let rest: Vec<u32> = shown.iter().copied().filter(|i| !covers[*i as usize]).collect();
-        add(apart(&near, &rest, &[], gap * APART[3]), APART[3], &mut order);
+        let new = apart(&near, &rest, &[], gap * APART[3], &grain).await;
+        add(new, APART[3], &mut order);
+        breath().await;
         add(shown, 1., &mut order);
     }
     order.extend((0..at.len()).filter(|i| of[*i].is_none()).map(|i| i as u16));
@@ -200,7 +212,7 @@ mod tests {
     #[test]
     #[ignore]
     fn what_the_order_costs() {
-        let time = |at: &[V], n: &[V], of: &[Option<u16>], gap: f32| (0..5).map(|_| { let t = std::time::Instant::now(); std::hint::black_box(thin(at, n, of, gap)); t.elapsed().as_secs_f32() * 1000. }).fold(f32::MAX, f32::min);
+        let time = |at: &[V], n: &[V], of: &[Option<u16>], gap: f32| (0..5).map(|_| { let t = std::time::Instant::now(); std::hint::black_box(crate::slow::now(thin(at, n, of, gap))); t.elapsed().as_secs_f32() * 1000. }).fold(f32::MAX, f32::min);
         // A tree trunk of 20,000.
         let (mut at, mut n) = (vec![], vec![]);
         for z in 0..200 { for a in 0..100 { let t = (a as f32 + 0.5 * (z % 2) as f32) * std::f32::consts::TAU / 100.; n.push(V(t.cos(), t.sin(), 0.)); at.push(V(t.cos() * 100. / std::f32::consts::TAU, t.sin() * 100. / std::f32::consts::TAU, z as f32 * 0.87)); } }
@@ -217,7 +229,7 @@ mod tests {
             if t > most.0 { most = (t, at.len(), f); }
         }
         let t = std::time::Instant::now();
-        for &f in Figure::ALL { std::hint::black_box(crate::grain::blueprint(f)); }
+        for &f in Figure::ALL { std::hint::black_box(crate::slow::now(crate::grain::blueprint(f))); }
         println!("all blueprints, this and the rest: {:.0} ms", t.elapsed().as_secs_f32() * 1000.);
         println!("all {} figures: {sum:.1} ms; the longest {:?} of {} grains: {:.1} ms", Figure::ALL.len(), most.2, most.1, most.0);
     }

@@ -80,7 +80,7 @@ fn a_blow_gets_through_a_fall() {
         let mut out = vec![];
         for i in 0..24 {
             a.apply(Cmd::Play { ev: Ev::PieceDown, n: of.pack(), at: HERE });
-            if hit && i == 16 { a.apply(Cmd::Play { ev: Ev::Hit, n: 1., at: HERE }); }
+            if hit && i == 16 { a.apply(Cmd::Play { ev: Ev::Hit, n: Touch { on: Stuff::Bone, by: Stuff::Iron, size: 0.4, force: 0.6, ..Touch::default() }.pack(), at: HERE }); }
             let mut b = vec![0.; 2880 * 2];
             a.render(&mut b);
             if (16..19).contains(&i) { out.extend(b); }
@@ -117,4 +117,66 @@ fn a_block_that_is_pushed_grates() {
     assert_eq!(grates(&w), 0);
     (w.lost[k].rests, w.lost[k].v) = (false, gem_matter::V(1., 0., 0.));
     assert!((3..=5).contains(&grates(&w)));
+}
+
+/// What comes apart is heard as its own stuff, longer the more there is of it, and over nothing the hollow answers.
+#[test]
+fn it_comes_apart_as_what_it_is() {
+    let of = |on, size, state| play(Ev::ComesApart, Touch { on, size, state, force: 0.35 + 0.65 * size, ..Touch::default() }, 3.);
+    let all = [Stuff::Ice, Stuff::Bone, Stuff::Wood, Stuff::Stone].map(|s| (s, of(s, 0.6, State::Whole)));
+    for (s, b) in &all { assert!(rms(b) > 0.003 && b.iter().all(|x| x.abs() < CEILING), "{s:?}: {}", rms(b)); }
+    assert!(high(&all[0].1) > high(&all[2].1) * 2. && high(&all[1].1) > high(&all[2].1), "ice is higher than bone, and bone than wood");
+    let late = |b: &[f32]| rms(&b[SR as usize * 2..]);
+    assert!(late(&of(Stuff::Wood, 0.95, State::Whole)) > late(&of(Stuff::Wood, 0.2, State::Whole)) * 2.);
+    assert!(rms(&of(Stuff::Wood, 0.9, State::Hollow)) > rms(&of(Stuff::Wood, 0.9, State::Whole)) * 1.15);
+    // Nor does the biggest of them take more than its share.
+    for on in Stuff::ALL { for state in [State::Whole, State::Hollow] {
+        let mut a = Audio::new(SR, 4);
+        a.apply(Cmd::Scene(Scene { live: true, music: 0., ..Scene::empty() }));
+        a.render(&mut vec![0.; 9600]);
+        let t = Touch { on, state, size: 1., force: 1., ..Touch::default() };
+        for ev in [Ev::PieceDown, Ev::ComesApart] { a.apply(Cmd::Play { ev, n: t.pack(), at: HERE }); }
+        let mut most = 0;
+        for _ in 0..200 { a.render(&mut vec![0.; 960]); most = most.max(a.sounding().0); }
+        assert!((1..=20).contains(&most), "{on:?} {state:?}: {most}");
+    } }
+}
+/// A pillar that is blown up sends word of each piece that breaks, and few of them are told apart.
+#[test]
+fn what_breaks_in_the_world_is_heard() {
+    let mut w = lab();
+    w.lab_pillar(7.5, 7.5);
+    w.lab_bomb(8.5, 7.5);
+    let (mut ears, mut broke, mut played) = (Listener::default(), 0, vec![]);
+    for _ in 0..600 {
+        w.player.lives = 9;
+        w.step(&Input::default());
+        let events = std::mem::take(&mut w.events);
+        broke += events.iter().filter(|e| e.kind == Ev::ComesApart).count();
+        ears.frame(Some(&w), View::default(), &events, false, 1., 0., DT, |c| if let Cmd::Play { ev: Ev::ComesApart, n, .. } = c { played.push(Touch::of(n)); });
+    }
+    assert!(broke > 0 && !played.is_empty() && played.len() <= broke, "{broke} broke, {} heard", played.len());
+    assert!(played.iter().any(|t| t.on == Stuff::Stone), "{played:?}");
+}
+
+/// Blocks as big as a man are still told apart, and on a speaker that has nothing under 200 Hz each is still there.
+#[test]
+fn big_blocks_are_told_apart_on_a_small_speaker() {
+    let of = |on| {
+        let b = play(Ev::PieceDown, Touch { on, by: Stuff::Stone, size: 0.95, force: 0.6, ..Touch::default() }, 1.);
+        // Every five hertz, over the first fifth of a second, and that in sixths of an octave from 60 Hz.
+        let x: Vec<f32> = b.iter().step_by(2).take(9600).copied().collect();
+        let at = |f: f32| { let (mut re, mut im) = (0f32, 0f32); for (i, v) in x.iter().enumerate() { let (s, c) = (i as f32 * f / SR * std::f32::consts::TAU).sin_cos(); (re, im) = (re + v * c, im + v * s); } re * re + im * im };
+        let mut bands = [0f32; 36];
+        for i in 12..700 { let f = 5. * i as f32; bands[(((f / 60.).log2() * 6.) as usize).min(35)] += at(f); }
+        let sum = |v: &[f32]| v.iter().sum::<f32>();
+        (sum(&bands[11..]) / sum(&bands), bands[11..].iter().map(|e| (e / sum(&bands[11..])).sqrt()).collect::<Vec<_>>())
+    };
+    let all = [Stuff::Stone, Stuff::Wood, Stuff::Bone, Stuff::Iron].map(|s| (s, of(s)));
+    for (s, a) in &all { assert!(a.0 > 0.25, "{s:?}: {} of it above 200 Hz", a.0); }
+    for (i, (s, a)) in all.iter().enumerate() { for (r, b) in &all[i + 1..] {
+        let like: f32 = a.1.iter().zip(&b.1).map(|(p, q)| p * q).sum();
+        println!("{s:?} {r:?} {like:.2}");
+        assert!(like < 0.9, "{s:?} and {r:?} are {like} alike");
+    } }
 }

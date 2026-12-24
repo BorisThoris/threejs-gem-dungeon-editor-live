@@ -2,6 +2,7 @@
 
 use crate::palette::*;
 use crate::sdf::*;
+use crate::slow::breath;
 use crate::*;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -10,10 +11,10 @@ use std::f32::consts::{PI, TAU};
 pub struct Blueprint {
     pub plan: Plan,
     /// The size of every shape at rest, so that a pose can say how far it has stretched.
-    rest: Vec<V>,
+    pub(crate) rest: Vec<V>,
 }
 /// How far apart they sit, in grains. With every other row shifted, squares of `COVER` close it from any side.
-const SPACING: f32 = 1.12;
+pub(crate) const SPACING: f32 = 1.12;
 /// A cloth sways in this many bands, each a part of its own.
 const BANDS: usize = 4;
 fn parts_of(s: &Shape) -> usize { if let Shape::Cloth(_) = s { BANDS } else { 1 } }
@@ -38,6 +39,9 @@ fn rest(f: Figure) -> (Act, f32) {
     match f { Figure::Bat => (Act::Fly, 0.28), Figure::Harrier | Figure::Moth => (Act::Idle, 0.27), Figure::Chest | Figure::Spikes => (Act::Open, 1.), _ => (Act::Idle, 0.) }
 }
 
+/// Its parts as they were when it was measured.
+pub(crate) fn at_rest(b: &Blueprint, f: Figure, out: &mut Vec<Part>) { let (act, t) = rest(f); pose(b, f, act, t, out); }
+
 thread_local! { static SCENE: RefCell<Model> = RefCell::default(); }
 
 pub fn pose(b: &Blueprint, f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, out)); }
@@ -55,17 +59,18 @@ fn posed(m: &mut Model, rest: &[V], f: Figure, act: Act, t: f32, out: &mut Vec<P
     }
 }
 /// The player's hands are only ever seen from their eyes: what never faces them, or never comes near the screen, can go.
-fn in_sight(f: Figure, rest: &[V], slots: &mut Vec<Slot>, spots: &mut Vec<V>, plate: &mut Vec<u16>) {
+async fn in_sight(f: Figure, rest: &[V], slots: &mut Vec<Slot>, spots: &mut Vec<V>, plate: &mut Vec<u16>) {
     let (mut m, mut parts) = (Model::default(), vec![]);
     let mut seen = vec![false; slots.len()];
     for act in [Act::Idle, Act::Attack, Act::Open, Act::Cast] {
         for i in 0..=14 {
+            breath().await;
             posed(&mut m, rest, f, act, i as f32 / 14., &mut parts);
             for (s, seen) in slots.iter().zip(&mut seen) {
                 if *seen { continue; }
                 let p = &parts[s.part as usize];
                 let at = p.put(s.at);
-                *seen = p.face(s.normal).dot(at) < 0.2 * at.len() && at.1.abs() < at.0 * 0.95 && at.2 > at.0 * -0.65;
+                *seen = at.1.abs() < at.0 * 0.95 && at.2 > at.0 * -0.65 && p.face(s.normal).dot(at) < 0.2 * at.len();
             }
         }
     }
@@ -74,14 +79,21 @@ fn in_sight(f: Figure, rest: &[V], slots: &mut Vec<Slot>, spots: &mut Vec<V>, pl
     let mut keep = seen.iter(); plate.retain(|_| *keep.next().unwrap());
 }
 
-pub fn blueprint(f: Figure) -> Blueprint {
+/// How many places are tried between one breath and the next: a few tenths of a millisecond in a browser.
+const AT_ONCE: usize = 32;
+
+/// The same whether it is done in one go or a breath at a time.
+pub async fn blueprint(f: Figure) -> Blueprint {
+    if let Some(s) = crate::sheet::file(f) { return s.build().await.unwrap_or_else(|e| panic!("the sheet of {f:?}, {e}")); }
     let mut m = Model::default();
     let (act, t) = rest(f);
     figure(&mut m, f, act, t);
     m.seal();
     let k = scale(f);
     let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmShove);
-    let grain = if near_eye { GRAIN * 0.3 } else { GRAIN * crate::green::coarse(f) };
+    // Whoever is talked to is looked in the face: as fine as the marks painted on it.
+    let faced = matches!(f, Figure::Smith | Figure::Lamplighter | Figure::Watcher);
+    let grain = if near_eye { GRAIN * 0.3 } else if faced { GRAIN * 0.6 } else { GRAIN * crate::green::coarse(f) };
     let gap = grain * SPACING / k;
     let all: Vec<u16> = (0..m.groups.len() as u16).collect();
     let balls: Vec<(V, f32)> = m.spheres().collect();
@@ -108,7 +120,8 @@ pub fn blueprint(f: Figure) -> Blueprint {
             skin.clear();
             walk(&p.shape, s, &mut skin);
             let melt = m.prims[g.from..g.to].iter().fold(0f32, |a, q| a.max(q.k)) * 0.3;
-            for &q in &skin {
+            for (n, &q) in skin.iter().enumerate() {
+                if n % AT_ONCE == 0 { breath().await; }
                 let mut at = p.r.go(q) + p.t;
                 let (d, _, id) = m.dist(at, &list);
                 if d > 0.3 * s || d < -0.3 * s - melt { continue; }
@@ -133,9 +146,10 @@ pub fn blueprint(f: Figure) -> Blueprint {
         }
     }
     dots(&m, &all, k, &first, &mut slots, &mut spots, &mut plate);
-    if solid(f) { fill(&m, &all, k, gap, &first, &mut slots, &mut spots, &mut plate); }
+    if solid(f) { fill(&m, &all, k, gap, &first, &mut slots, &mut spots, &mut plate).await; }
     let rest: Vec<V> = m.prims.iter().map(|p| extent(&p.shape)).collect();
-    if near_eye { in_sight(f, &rest, &mut slots, &mut spots, &mut plate); }
+    if near_eye { in_sight(f, &rest, &mut slots, &mut spots, &mut plate).await; }
+    breath().await;
     if !slots.iter().any(|s| s.zone == Zone::Heart) {
         // No heart of its own: what is nearest the middle of the body will do.
         let body: Vec<usize> = (0..slots.len()).filter(|&i| slots[i].zone == Zone::Torso).collect();
@@ -149,11 +163,14 @@ pub fn blueprint(f: Figure) -> Blueprint {
     let fire = |s: &&Slot| s.stuff == Stuff::Ember && s.glow > 200;
     let flame = (0..parts as u16).map(|p| (slots.iter().filter(fire).filter(|s| s.part == p).count(), p)).max_by_key(|&(n, p)| (n, std::cmp::Reverse(p))).filter(|b| b.0 > 0).map(|(n, p)| (p, slots.iter().filter(fire).filter(|s| s.part == p).fold(V::default(), |a, s| a + s.at) * (1. / n as f32)));
     let wide = spots.iter().fold((0f32, 0f32), |a, p| (a.0.max(p.1.abs()), a.1.max(p.2)));
-    let near = neighbours(&spots, &plate, gap);
+    breath().await;
+    let near = neighbours(&spots, &plate, gap).await;
     let turned: Vec<crate::R> = m.prims.iter().flat_map(|p| std::iter::repeat_n(p.r, parts_of(&p.shape))).collect();
     let faces: Vec<V> = slots.iter().map(|s| turned[s.part as usize].go(s.normal)).collect();
     let of: Vec<Option<u16>> = slots.iter().map(|s| (!s.core).then_some(s.part)).collect();
-    let thin = if near_eye { crate::thin::all(&of) } else { crate::thin::thin(&spots, &faces, &of, gap) };
+    let thin = if near_eye { crate::thin::all(&of) } else { crate::thin::thin(&spots, &faces, &of, gap).await };
+    // It is kept for good, so it keeps no room to grow in.
+    slots.shrink_to_fit();
     Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near, thin }, rest }
 }
 
@@ -162,12 +179,12 @@ pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | 
 /// How much further apart the grains inside are than those on the face: near enough to be neighbours.
 const CORE: f32 = 1.68;
 /// Grains inside what is solid, in even rows shifted by half, coloured as stone is where nobody has touched it.
-fn fill(m: &Model, all: &[u16], k: f32, gap: f32, first: &[usize], slots: &mut Vec<Slot>, spots: &mut Vec<V>, plate: &mut Vec<u16>) {
+async fn fill(m: &Model, all: &[u16], k: f32, gap: f32, first: &[usize], slots: &mut Vec<Slot>, spots: &mut Vec<V>, plate: &mut Vec<u16>) {
     let (mut lo, mut hi) = (spots[0], spots[0]);
     for p in &*spots { lo = v(lo.0.min(p.0), lo.1.min(p.1), lo.2.min(p.2)); hi = v(hi.0.max(p.0), hi.1.max(p.1), hi.2.max(p.2)); }
     let s = gap * CORE;
     let n = |a: f32, b: f32| ((b - a) / s) as i32 + 1;
-    for z in 0..=n(lo.2, hi.2) { for y in 0..=n(lo.1, hi.1) { for x in 0..=n(lo.0, hi.0) {
+    for z in 0..=n(lo.2, hi.2) { for y in 0..=n(lo.1, hi.1) { breath().await; for x in 0..=n(lo.0, hi.0) {
         let off = if z % 2 == 1 { 0.5 } else { 0. };
         let at = lo + v((x as f32 + off) * s, (y as f32 + off) * s, z as f32 * s * ROW);
         let (d, _, id) = m.dist(at, all);
@@ -368,7 +385,7 @@ const STRAPS: usize = 12;
 /// Up to five close by, each naming the other; then whatever hangs apart is tied to the nearest thing with a slot left.
 /// The body is tied together first and by itself, so that it holds without what it wears; each plate of that (`plate`, 0
 /// for the body) hangs on it by straps of its own.
-fn neighbours(spots: &[V], plate: &[u16], gap: f32) -> Vec<[u16; 6]> {
+pub(crate) async fn neighbours(spots: &[V], plate: &[u16], gap: f32) -> Vec<[u16; 6]> {
     let n = spots.len();
     let (mut near, mut held) = (vec![[NONE; 6]; n], vec![0usize; n]);
     let mut root: Vec<u32> = (0..n as u32).collect();
@@ -393,6 +410,7 @@ fn neighbours(spots: &[V], plate: &[u16], gap: f32) -> Vec<[u16; 6]> {
     // Each finds who is close once; then the closest are tied first, all round.
     let mut close: Vec<Vec<(f32, u32)>> = vec![vec![]; n];
     for (i, &p) in spots.iter().enumerate() {
+        if i % (AT_ONCE * 8) == 0 { breath().await; }
         let c = cell(p);
         for x in -1..=1 { for y in -1..=1 { for z in -1..=1 {
             let b = Cells::bucket([c[0] + x, c[1] + y, c[2] + z]);
@@ -401,33 +419,47 @@ fn neighbours(spots: &[V], plate: &[u16], gap: f32) -> Vec<[u16; 6]> {
         close[i].sort_by(|a, b| a.0.total_cmp(&b.0));
     }
     for r in [0.8, 1.15, 1.7] {
+        breath().await;
         for (i, close) in close.iter().enumerate() { for &(d, j) in close { if d >= r * gap { break; } tie(i, j as usize, 5, &mut near, &mut root); } }
     }
     let mut dressed = plate.iter().all(|p| *p == 0);
     loop {
+        breath().await;
         // Every loose piece reaches for the nearest of the body that is not itself, the smallest first.
         let mut pieces: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         for i in (0..n).filter(|&i| dressed || plate[i] == 0) { pieces.entry(top(&mut root, i)).or_default().push(i); }
         if pieces.len() < 2 { if dressed { return near; } dressed = true; continue; }
         let mut pieces: Vec<Vec<usize>> = pieces.into_values().collect();
         pieces.sort_by_key(|p| (p.len(), p[0]));
-        pieces.pop();
+        // The rest reach for the body, even where what it wears is more than it.
+        if dressed && plate.iter().any(|p| *p > 0) { pieces.retain(|p| p.iter().all(|&i| plate[i] > 0)); } else { pieces.pop(); }
+        // Where nothing has a seat left to tie anything to, it stays in pieces: whoever asked can see that.
+        let mut tied = false;
         for piece in pieces {
+            breath().await;
             let own = top(&mut root, piece[0]);
             let mut best = (f32::MAX, 0, 0);
             // A few hundred of its points are enough to find where it comes closest.
             let free: Vec<usize> = piece.iter().copied().filter(|&i| near[i][5] == NONE).collect();
             let free: Vec<usize> = free.iter().copied().step_by(free.len().div_ceil(256).max(1)).collect();
+            // What lies further from the box round them than the best so far need not be held against each of them. The box is
+            // allowed a hair, so that rounding never decides.
+            let (lo, hi) = free.iter().fold((v(f32::MAX, f32::MAX, f32::MAX), v(f32::MIN, f32::MIN, f32::MIN)), |(a, b), &i| { let p = spots[i]; (v(a.0.min(p.0), a.1.min(p.1), a.2.min(p.2)), v(b.0.max(p.0), b.1.max(p.1), b.2.max(p.2))) });
+            let far = |p: V| { let o = v((lo.0 - p.0).max(p.0 - hi.0).max(0.), (lo.1 - p.1).max(p.1 - hi.1).max(0.), (lo.2 - p.2).max(p.2 - hi.2).max(0.)); o.dot(o) * 0.999 };
             for j in 0..n {
-                if near[j][5] != NONE || plate[j] > 0 || top(&mut root, j) == own { continue; }
+                if plate[j] > 0 || near[j][5] != NONE || far(spots[j]) > best.0 || top(&mut root, j) == own { continue; }
                 for &i in &free { let o = spots[i] - spots[j]; if o.dot(o) < best.0 { best = (o.dot(o), i, j); } }
             }
-            if best.0 < f32::MAX { tie(best.1, best.2, 6, &mut near, &mut root); }
+            if best.0 < f32::MAX { tied |= tie(best.1, best.2, 6, &mut near, &mut root); }
             if plate[piece[0]] == 0 { continue; }
             for &i in free.iter().step_by(free.len().div_ceil(STRAPS).max(1)) {
-                let to = (0..n).filter(|&j| plate[j] == 0 && near[j][5] == NONE).map(|j| { let o = spots[i] - spots[j]; (o.dot(o), j) }).min_by(|a, b| a.0.total_cmp(&b.0));
-                if let Some((_, j)) = to.filter(|_| near[i][5] == NONE) { tie(i, j, 6, &mut near, &mut root); }
+                if near[i][5] != NONE { continue; }
+                breath().await;
+                let mut to = (f32::MAX, NONE as usize);
+                for j in 0..n { if plate[j] == 0 { let o = spots[i] - spots[j]; let d = o.dot(o); if d < to.0 && near[j][5] == NONE { to = (d, j); } } }
+                if to.0 < f32::MAX { tied |= tie(i, to.1, 6, &mut near, &mut root); }
             }
         }
+        if !tied { return near; }
     }
 }

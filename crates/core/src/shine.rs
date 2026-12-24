@@ -58,7 +58,8 @@ impl Rest {
     pub fn of(f: Figure, b: &Body) -> Rest { Rest::count(f, |i| b.skin.get(i).filter(|s| s.held).map(|s| (s.stuff, s.heat, s.rgb))) }
     pub fn whole(f: Figure) -> &'static Rest {
         static ALL: [OnceLock<Rest>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
-        ALL[f as usize].get_or_init(|| { let p = plan(f); Rest::count(f, |i| p.slots.get(i).map(|s| (s.stuff, 0, s.rgb))) })
+        let make = || { let p = plan(f); Rest::count(f, |i| p.slots.get(i).map(|s| (s.stuff, 0, s.rgb))) };
+        match gem_matter::sheet::of(f) { Some(s) => s.keep(7, make), None => ALL[f as usize].get_or_init(make) }
     }
     fn count(f: Figure, held: impl Fn(usize) -> Option<(Stuff, u8, [u8; 3])>) -> Rest {
         let p = plan(f);
@@ -128,11 +129,12 @@ pub fn share(f: Figure, b: &Body) -> f32 {
     if b.skin.is_empty() { return 1.; }
     static ALL: [OnceLock<(Vec<u32>, f32)>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     let slots = &plan(f).slots;
-    let (which, whole) = ALL[f as usize].get_or_init(|| {
+    let make = || {
         let which: Vec<u32> = (0..slots.len() as u32).filter(|i| slots[*i as usize].glow > 0).collect();
         let whole = which.iter().map(|i| { let s = &slots[*i as usize]; glows(s, s.stuff) }).sum();
         (which, whole)
-    });
+    };
+    let (which, whole) = match gem_matter::sheet::of(f) { Some(s) => s.keep(8, make), None => ALL[f as usize].get_or_init(make) };
     if *whole <= 0. { return 1.; }
     let left: f32 = which.iter().map(|i| *i as usize).filter(|i| b.skin[*i].held).map(|i| glows(&slots[i], b.skin[i].stuff)).sum();
     (left / whole).min(1.)
