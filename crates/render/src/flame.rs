@@ -16,6 +16,8 @@ use gem_matter::{GRAIN, V};
 const TALL: f32 = 2.66;
 /// How fast hot gas gathers way, in units a second for every second.
 const LIFTS: f32 = 3.;
+/// What is left of that where it is no hotter than smoke.
+const COOL: f32 = 0.1;
 /// A wide flame gives its gas in puffs, a small one flutters: so many a second, by the root of how wide it is.
 const PUFFS: f32 = 1.5;
 /// How much less gas comes between two puffs.
@@ -27,7 +29,7 @@ const MOST: usize = 200;
 const TONGUE: f32 = 0.1;
 /// How large its grains are beside any other: at the root, where the gas is dense and they touch, and at the tip.
 const DENSE: f32 = 1.75;
-const THIN: f32 = 0.7;
+const THIN: f32 = 0.6;
 /// How far a puff leans to the side it broke out on, for its height, and how far a draught of 1 bends it.
 const LEANS: f32 = 0.1;
 const BENDS: f32 = 0.95;
@@ -120,7 +122,7 @@ impl Tongue {
             return;
         }
         self.at = if others.is_empty() { (0., 0.) } else {
-            let spot = |j: u32| { let q = self.n + j * 13 + k as u32; if n > 0 { let b = s.bed[(some(q, SHARE) * n as f32) as usize % n]; (b.0 * 0.8, b.1 * 0.8) } else { let (a, r) = (q as f32 * ROUND, s.fuel.wide * 0.7 * some(q, SHARE).sqrt()); (a.cos() * r, a.sin() * r) } };
+            let spot = |j: u32| { let q = self.n + j * 13 + k as u32; if n > 0 { let b = s.bed[(some(q, SHARE) * n as f32) as usize % n]; (b.0 * 0.6, b.1 * 0.6) } else { let (a, r) = (q as f32 * ROUND, s.fuel.wide * 0.7 * some(q, SHARE).sqrt()); (a.cos() * r, a.sin() * r) } };
             let room = |p: &(f32, f32)| others.iter().map(|o| (o.0 - p.0).hypot(o.1 - p.1)).fold(f32::MAX, f32::min);
             (0..6).map(spot).max_by(|a, b| room(a).total_cmp(&room(b))).unwrap_or_default()
         };
@@ -137,7 +139,7 @@ impl Flame {
         // Air comes in between the tongues, and with less of it there are fewer.
         let many = if s.row > 0 { s.row } else { (((wide / TONGUE).powf(1.4) * (0.4 + 0.6 * s.air)).round() as usize).clamp(1, 5) };
         self.wide = if s.row > 0 { wide } else { wide / (many as f32).sqrt() };
-        self.grown = if s.row > 0 { 1. } else { (tall / 0.42).powf(0.6).clamp(0.85, 1.5) * s.fine.powf(-0.3) };
+        self.grown = if s.row > 0 { 1. } else { (tall / 0.42).powf(0.6).clamp(0.85, 1.22) * s.fine.powf(-0.3) };
         while self.tongues.len() < many { let k = self.tongues.len(); self.tongues.push(Tongue { puff: some(k as u32 + 1, SHARE), n: self.next + k as u32 * 3, ..Default::default() }); self.renew(k, s); }
         self.tongues.truncate(many);
         for k in 0..many {
@@ -160,7 +162,7 @@ impl Flame {
             let rim = ((at.0 - g.at.0).hypot(at.1 - g.at.1) / self.wide).min(1.);
             let side = g.n as f32 * ROUND;
             let lean = (side.cos() * LEANS * s.restless + s.draught.0 * BENDS, side.sin() * LEANS * s.restless + s.draught.1 * BENDS);
-            let lasts = life * g.tall.sqrt() * (1.25 - 0.75 * rim) * (0.85 + 0.3 * some(n, 0.5698));
+            let lasts = life * g.tall.sqrt() * (1.12 - 0.6 * rim) * (0.9 + 0.2 * some(n, 0.5698));
             let warm = self.start + HEART * (1. - rim);
             self.gas.push(Gas { at, v: V(0., 0., 0.42), warm, cools: (warm - DARK) / lasts, over: g.at, lean });
         }
@@ -171,7 +173,7 @@ impl Flame {
             g.warm -= g.cools * dt;
             if g.warm <= DARK { return false; }
             let k = (g.warm - DARK) / (self.start - DARK).max(1.);
-            g.v = g.v + V(0., 0., LIFTS * (0.4 + 0.9 * k) - down) * dt;
+            g.v = g.v + V(0., 0., LIFTS * (COOL + (1.15 - COOL) * k) - down) * dt;
             // The air about it carries it along the further the higher it is.
             let bends = |z: f32| tall * (z / tall).clamp(0., 1.6).powf(1.5);
             let was = bends(g.at.2);

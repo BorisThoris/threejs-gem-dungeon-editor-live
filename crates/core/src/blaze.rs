@@ -56,7 +56,7 @@ const DULL: u8 = 124;
 pub(crate) fn shows(b: &mut Body, g: &Gear, f: Figure, w: Weapon) {
     let (z, along) = (&g.blaze, g.along(f, w));
     let of = light::flame(film(g, z.on)).expect("it burns");
-    let root = of.body(of.root(1.), 0.78).map(|c| c.powf(1. / 2.2) * 255.);
+    let root = of.body(of.root(1.), 0.62).map(|c| c.powf(1. / 2.2) * 255.);
     for (i, a) in along.iter().enumerate().filter(|a| *a.1 != NONE) {
         let s = &mut b.skin[i];
         if !s.held { continue; }

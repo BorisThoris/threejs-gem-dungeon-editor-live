@@ -266,8 +266,7 @@ impl Ether {
         for f in w.fires.iter().filter(|f| near(f.x as f32 + 0.5, f.y as f32 + 0.5)) {
             let (x, y) = (f.x as f32 + 0.5, f.y as f32 + 0.5);
             let g = now.level.ground_at(x, y);
-            let n = self.due(f.heat * 90., dt);
-            self.spray(n, [x, y, g + 0.02], 0.4, 0.3, 0.3, Kind::Flame, &FIRE, 1., (1.4, 2.6));
+            // What burns there has the body of a flame: see `Scene::floor_fires`. These are only what flies from it.
             let n = self.due(f.heat * 5., dt);
             if !now.calm { self.spray(n, [x, y, g + 0.3], 0.3, 1.2, 2.4, Kind::Spark, &FIRE, 1., (2.8, 4.6)); }
         }

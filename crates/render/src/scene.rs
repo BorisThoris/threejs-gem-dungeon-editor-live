@@ -76,6 +76,14 @@ pub(crate) const LEAVES: u32 = 1 << 28;
 const SHIELDS: u32 = 1 << 27;
 /// And flames that are not drawn clear of those on things: the rules' lights, and heaps that burn.
 const UNSEEN: u64 = 1 << 40;
+/// And of a floor that burns, by its tile.
+const FLOOR: u64 = 1 << 31;
+/// How much of a tile that burns is alight at once, how far from its middle, how many of its grains a flame has there, and how many tiles
+/// may have that many.
+const TILE: f32 = 0.24;
+const TILE_WIDE: f32 = 0.42;
+const TILE_FINE: f32 = 0.42;
+const TILES_FINE: f32 = 9.;
 const LOOSE: u64 = 1 << 41;
 
 /// Light on the hand that holds it, before the lamp's own strength.
@@ -103,6 +111,7 @@ impl Scene {
         (self.movers, self.under) = ([[0.; 4]; 8], [[0.; 4]; 4]);
         self.near.begin();
         self.fires(s);
+        self.floor_fires(s, m);
         self.glowing.clear();
         if let Some(w) = s.world {
             // The player throws a shadow like anybody else, just not from the lamp in their own hand.
@@ -622,6 +631,22 @@ impl Scene {
             let at = [at[0] + mid.0, at[1] + mid.1, at[2] + if bed.is_empty() { 0.05 } else { mid.2 }];
             let fine = if far > 7. { 0.38 } else { 1. };
             self.flames.burn(&Source { key: t.id as u64, fuel, air: s.world.map_or(1., |w| w.air_for(t.x, t.y)), at, bed: &self.bed, draught: drawn(s, t.x, t.y), restless: if s.even { 0. } else { sways(s, t.x, t.y) }, fine, row: 0 }, s.flames());
+        }
+    }
+    /// A floor that burns does so in tongues like anything else, of whatever lies on it. A great fire is drawn in fewer and larger grains.
+    fn floor_fires(&mut self, s: &Shot, out: &mut Grains) {
+        let Some(w) = s.world else { return };
+        let eye = s.cam.eye;
+        let near = |f: &&gem_core::Fire| (f.x as f32 + 0.5 - eye[0]).hypot(f.y as f32 + 0.5 - eye[1]) < 20.;
+        let fine = TILE_FINE * (TILES_FINE / w.fires.iter().filter(near).count().max(1) as f32).min(1.);
+        for f in w.fires.iter().filter(near) {
+            let (x, y) = (f.x as f32 + 0.5, f.y as f32 + 0.5);
+            let of = w.pools.at(x, y).map(|p| p.0).filter(|p| light::flame(*p).is_some()).unwrap_or(gem_matter::Stuff::Wood);
+            let key = FLOOR | (f.y * s.floor.w + f.x) as u64;
+            let at = [x, y, s.level.ground_at(x, y) + 0.03];
+            let fuel = burning::Fuel { of, much: TILE * f.heat.max(0.05), wide: TILE_WIDE, on: None };
+            self.flames.burn(&Source { key, fuel, air: w.air_for(x, y), at, bed: &[], draught: drawn(s, x, y), restless: if s.even { 0. } else { sways(s, x, y) }, fine, row: 0 }, s.flames());
+            if s.cam.sees([x, y, at[2] + 0.5], 1.) { self.flames.draw(key, eye, 1., &mut out.live); }
         }
     }
     /// The same for one whose flame is behind glass, or drawn by something else: how bright it is now, and where its middle is.
