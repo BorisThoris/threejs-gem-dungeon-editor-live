@@ -1,8 +1,9 @@
 //! How things get to the player's ears: by the ways there are, and by what stands in them.
 
+use gem_audio::held::Hum;
 use gem_audio::{Ears, listen};
 use gem_core::map::{Biome, DoorKind, OPAQUE};
-use gem_core::{Delver, View, World, tuning::DT};
+use gem_core::{Delver, LightKind, View, World, tuning::DT};
 
 fn ears(w: &World) -> Ears { let mut e = Ears::default(); listen(w, View::default(), &mut e, DT); e }
 
@@ -21,6 +22,22 @@ fn a_shut_door_dulls_what_is_behind_it_and_the_doorway_is_where_it_comes_from() 
     w.floor.doors[k].open = 1.;
     let open = ears(&w).hear(&w.floor, there.0, there.1, 7.);
     assert!(shut.gain < open.gain * 0.9 && shut.cut < open.cut * 0.6, "shut {shut:?}, open {open:?}");
+}
+
+/// What goes on sounding comes by the same way as a single noise, and silence lends it nothing.
+#[test]
+fn a_fire_behind_a_shut_door_is_as_dull_as_any_noise_there() {
+    let mut w = World::lab_door(3, Biome::Timber);
+    let me = (w.player.x, w.player.y);
+    let far = |c: (f32, f32)| (c.0 - me.0).hypot(c.1 - me.1);
+    let c = w.floor.doors.iter().filter(|d| d.kind == DoorKind::Door).map(|d| d.center()).min_by(|a, b| far(*a).total_cmp(&far(*b))).unwrap();
+    let mut lamp = *w.lights.first().unwrap();
+    (lamp.kind, lamp.x, lamp.y) = (LightKind::Brazier, c.0 * 2. - me.0, c.1 * 2. - me.1);
+    w.lights = vec![lamp];
+    let mut e = Ears::default();
+    let fire = listen(&w, View::default(), &mut e, DT).held[Hum::Fire as usize];
+    let one = e.hear(&w.floor, lamp.x, lamp.y, 2.6);
+    assert!(fire.gain > 0. && one.cut < 6000. && fire.cut <= one.cut, "{fire:?} {one:?}");
 }
 
 /// A pillar that is struck, a wall that is hollow: no sound goes into them, and yet they are heard.

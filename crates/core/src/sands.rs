@@ -161,3 +161,27 @@ impl World {
         self.pools.place(self.pools.cell(x, y)).map(|i| &self.pools.cells[i]).filter(|c| c.stuff == Stuff::Sand && c.wet > 0. && c.deep * HIGH >= LIES && c.deep * HIGH - stands(c) <= CRUST).map_or(0., |c| c.deep * HIGH - FLOOR)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_left_of_a_wet_heap_holds_no_more_than_it_can() {
+        let goes: [(&str, fn(&mut Pools, u32)); 3] = [
+            ("kicked", |p, at| { p.lift(at, 0.75); }),
+            ("run off", |p, at| { p.draw(at, false, 0.75); p.run.went(p.cells[p.place(at).unwrap()].stuff, 0.75, Why::Lost); }),
+            ("something else laid there", |p, at| p.lay(at, Stuff::Slag, 0.1, 900.)),
+        ];
+        for s in Stuff::ALL.into_iter().filter(|s| rests(*s).is_some()) { for (how, goes) in goes {
+            let mut w = World::lab(5);
+            let at = w.pools.cell(9.5, 6.5);
+            w.pools.lay(at, s, 1., gem_matter::bank::AIR);
+            let drunk = w.sand_drinks(at, 9.);
+            w.pools.run.came(Stuff::Water, drunk);
+            goes(&mut w.pools, at);
+            w.pools.audit().unwrap_or_else(|e| panic!("{s:?}, {how}: {e}"));
+            for of in [s, Stuff::Water] { assert!(w.pools.over(of).abs() < 1e-5, "{s:?}, {how}: {} of {of:?} over", w.pools.over(of)); }
+        } }
+    }
+}
