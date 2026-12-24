@@ -55,9 +55,9 @@ impl Share {
         let mut much: [f32; (CELLS * CELLS) as usize] = std::array::from_fn(|k| self.cell(k as i32 % CELLS, k as i32 / CELLS));
         for g in bits { let k = |v: f32| ((v - v.floor()) * CELLS as f32) as usize; much[k(g.y) * CELLS as usize + k(g.x)] -= BIT; }
         let warm = self.of.row().warmth.comes;
-        much.iter().enumerate().filter(|(_, m)| **m >= LEAST).map(|(k, deep)| {
+        much.iter().map(|m| crate::sands::whole(*m)).enumerate().filter(|(_, m)| *m >= LEAST).map(|(k, deep)| {
             let (x, y) = (tx * CELLS + k as i32 % CELLS, ty * CELLS + k as i32 / CELLS);
-            Cell { at: (y * f.w * CELLS + x) as u32, stuff: self.of, deep: *deep, warm, under: None, wet: 0. }
+            Cell { at: (y * f.w * CELLS + x) as u32, stuff: self.of, deep, warm, under: None, wet: 0. }
         }).collect()
     }
     /// The larger bits on it: chips of stone, brick and bone, and splinters, each out of a place in the face of the wall above.
