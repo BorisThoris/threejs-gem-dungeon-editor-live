@@ -29,6 +29,7 @@ pub mod props;
 pub mod rig;
 pub mod ring;
 pub mod sdf;
+pub mod shields;
 pub mod sheet;
 pub mod swallows;
 pub mod slow;
@@ -106,6 +107,10 @@ pub struct Slot {
     /// Inside what is solid all through: it has no face (`normal` is nothing) and is seen only where it has been broken open.
     pub core: bool,
 }
+impl Slot {
+    /// Worn, and it stops things: iron is armour, and the padding under it is not. Only its own stuff ever takes a worn place.
+    pub fn plate(&self) -> bool { self.worn && bank::soaks(self.stuff) == 0. }
+}
 pub struct Plan {
     pub slots: Vec<Slot>, pub parts: usize,
     /// Width across the shoulders and height, at rest.
@@ -174,6 +179,10 @@ figures! {
     Louse Stoat
     /// A bag of spores on a stalk. It swells with `Open`.
     Sporecap
+    /// Boards with an iron rim, for a left hand. With `Dead` it falls out of one.
+    Shield
+    /// The player's own, on the left arm: up with `Cast`, thrust out with `Attack`.
+    ArmShield
     // Stone about an ether core; plates over clockwork; what has eaten everything in reach, and half of that: see `beings`.
     Golem Clockwork Slime Gob
     /// What grows in the walls: see `gem_core::secrets`.
@@ -193,6 +202,8 @@ figures! {
     JarVenom JarBalm JarVoid
     /// A standing stone with iron stuck all over it.
     Lodestone
+    /// A lantern on a post.
+    Lamppost
     /// The few who live above: see `folk`.
     Smith Lamplighter Watcher
     /// What is in their houses.
@@ -226,6 +237,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     let t = if span(f, act).1 { t.rem_euclid(1.) } else { t.clamp(0., 1.) };
     m.clear(match f {
         Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Louse | Stoat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => R::ID,
+        Shield | ArmShield => R::ID,
         Golem | Clockwork | Slime | Gob => R::ID,
         Smith | Lamplighter | Watcher => R::ID,
         Olm | Chiton => R::ID,
@@ -265,12 +277,14 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Vagrant | Robber | Ratcatcher | Courier | Pilgrim => delvers::build(m, f, act, t),
         DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
+        Shield => shields::build(m, act, t),
+        ArmShield => { m.within(hands::place(f), R::ID, |m| hands::shield(m, act, t)); }
         Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
         JarVenom | JarBalm | JarVoid => works::jar(m, f),
         Lodestone => works::lodestone(m),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
-        Sluice | Post | Lamp | Cleat | Boards | Slab => holds::build(m, f, act, t),
+        Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost => holds::build(m, f, act, t),
         CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
@@ -302,6 +316,9 @@ fn kept(f: Figure) -> &'static grain::Blueprint {
 pub fn plan(f: Figure) -> &'static Plan { &made(f).plan }
 /// Whether it is built, for whoever would rather wait than build it.
 pub fn is_made(f: Figure) -> bool { PLANS[f as usize].get().is_some() }
+
+/// Whether nothing is left to build.
+pub fn all_made() -> bool { PLANS.iter().all(|p| p.get().is_some()) }
 
 /// What the title shows, and what every run needs in its first moments: these are built before the rest.
 pub const FIRST: &[Figure] = { use Figure::*; &[
@@ -363,6 +380,7 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
         (Attack, ArmPistol | ArmBlunderbuss) => (0.35, false),
         (Open, ArmPistol | ArmBlunderbuss) => (1.2, false),
         (Cast, ArmLantern) => (0.3, false),
+        (Cast, ArmShield) => (0.3, false),
         (Attack, _) => (if matches!(f, Bonehand | Ironhand | Husk) { 0.6 } else { 0.5 }, false),
         (Rise | Open, _) => (if act == Rise { 0.5 } else { 0.25 }, false),
         (Dead, Warden) => (0.75, false),
@@ -527,16 +545,18 @@ mod tests {
         let eyes = |p: &Plan| p.slots.iter().filter(|s| s.zone == Zone::Head && s.glow > 200 && !s.worn).count();
         assert!(eyes(bare) > 0 && eyes(bare) == eyes(clad), "{} and {}", eyes(bare), eyes(clad));
         assert!(clad.slots.iter().all(|s| !s.worn || s.glow == 0));
-        let (mut seen, mut big) = (vec![false; clad.slots.len()], 0);
+        let (mut seen, mut big) = (vec![false; clad.slots.len()], [0; 2]);
         for from in 0..clad.slots.len() {
             if seen[from] || !clad.slots[from].worn { continue; }
             let (mut todo, mut n) = (vec![from], 0);
             seen[from] = true;
             while let Some(i) = todo.pop() { n += 1; for &j in clad.near[i].iter().filter(|j| **j != NONE && clad.slots[**j as usize].worn) { if !std::mem::replace(&mut seen[j as usize], true) { todo.push(j as usize); } } }
-            big += (n > 40) as usize;
+            if n > 40 { big[(clad.slots[from].stuff != Stuff::Iron) as usize] += 1; }
         }
-        // Breast, back, two hoops, a cop and a plate on each shoulder, two greaves and the helmet.
-        assert_eq!(big, 11);
+        // Breast, back, two hoops, a cop and a plate on each shoulder, two greaves and the helmet; and under them a coat, two
+        // sleeves and two thighs of padding, which is no iron.
+        assert_eq!(big, [11, 5]);
+        assert!(clad.slots.iter().all(|s| !s.worn || matches!(s.stuff, Stuff::Iron | Stuff::Cloth)));
     }
 
     /// Nothing teleports, and a blow falls faster than it is raised.

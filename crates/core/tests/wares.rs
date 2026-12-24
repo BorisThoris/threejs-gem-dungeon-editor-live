@@ -190,7 +190,8 @@ fn cold_iron_splits_what_the_cold_has_hold_of() {
         hold(&mut w);
         swing(&mut w, UP);
         assert!((all(&w) - had).abs() < 0.05, "ether is only moved: {had} then {}", all(&w));
-        w.mobs[0].body.worn
+        // The iron; what is quilted under it is not brittle.
+        w.mobs[0].body.plated
     };
     let (both, glove) = (worn(&[Relic::Glove, Relic::Flint], true), worn(&[Relic::Glove], true));
     let (warm, plain) = (worn(&[Relic::Glove, Relic::Flint], false), worn(&[], false));
