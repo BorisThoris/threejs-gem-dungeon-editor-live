@@ -167,7 +167,7 @@ fn cell_at(t: vec2i) -> Cell { return cell_of(t, tile_at(t)); }
 fn cell_of(t: vec2i, o: vec4f) -> Cell {
     var c: Cell;
     c.solid = o.r > 0.5; c.slack = 0.02;
-    if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = o.g * 8.0; return c; }
+    if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = select(o.g * 8.0, 0.0, c.solid); return c; }
     let h = high(t, 0);
     c.ground = h.x; c.ceil = h.y; c.over = h.x;
     if (c.solid || c.ceil < 90.0) { c.over = high(t, 1).x; }
@@ -213,6 +213,16 @@ fn smoke_at(p: vec3f) -> f32 {
     return thick * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, under));
 }
 
+/// Whether a ray only goes by the edge of a solid tile, where the wall leans back and nothing is in the way: the eye sees round it,
+/// and so must the lamp. `level.rs` says how far it leans, and on which sides.
+fn past(t: vec2i, o: vec4f, a: vec2f, inv: vec2f) -> bool {
+    let v = u32(o.g * 255.0 + 0.5);
+    if (o.r < 0.5 || v == 0u || v > 127u) { return false; }
+    let back = vec4f((vec4u(v) >> vec4u(3u, 4u, 5u, 6u)) & vec4u(1u)) * f32(v & 7u) * 0.05;
+    let p = (vec2f(t) + back.xz - a) * inv; let q = (vec2f(t) + 1.0 - back.yw - a) * inv;
+    let near = min(p, q); let far = max(p, q);
+    return max(near.x, near.y) >= min(far.x, far.y);
+}
 /// How much light gets from b to a: a walk over the tile grid, the one the rules use (`nav::clear`), with height added:
 /// a ray also has to pass under every lintel, under a door that is only part way up, and over low furniture.
 fn reach(a: vec3f, b: vec3f) -> f32 {
@@ -241,7 +251,7 @@ fn reach(a: vec3f, b: vec3f) -> f32 {
         if (next.x < next.y) { t.x += st.x; next.x += inv.x; } else { u = next.y; t.y += st.y; next.y += inv.y; }
         if (u >= 1.0) { return 1.0; }
         let o = tile_at(t);
-        if (u <= grace) { continue; }
+        if (u <= grace || past(t, o, a.xy, inv * vec2f(st))) { continue; }
         let out_u = min(min(next.x, next.y), 1.0);
         let z = a.z + d.z * u;
         var top = o.b * 8.0 + 0.05; var stuff = o.g * 8.0;

@@ -17,6 +17,7 @@ pub mod shapes;
 
 use crate::map::{Floor, Options};
 use crate::rng::Rng;
+use gem_matter::slow::{self, breath};
 pub use dress::lit;
 pub(crate) use relief::clad;
 pub use score::{Metrics, measure, rate};
@@ -24,15 +25,18 @@ pub use score::{Metrics, measure, rate};
 /// Floors to choose between.
 const CANDIDATES: usize = 3;
 
-pub fn floor(seed: u32, depth: u32, opts: Options) -> Floor {
+pub fn floor(seed: u32, depth: u32, opts: Options) -> Floor { slow::now(draw(seed, depth, opts)) }
+/// The same floor, for whoever has to stop part-way.
+pub async fn draw(seed: u32, depth: u32, opts: Options) -> Floor {
     let mut n = 0;
     loop {
         let mut made = vec![];
         for _ in 0..CANDIDATES + 3 {
             if made.len() == CANDIDATES { break; }
-            if let Some(f) = attempt(seed, depth, opts, n) { let m = measure(&f); if !score::dull(&f, &m) { made.push((rate(&f, &m), f)); } }
+            if let Some(f) = one(seed, depth, opts, n).await { breath().await; let m = measure(&f); if !score::dull(&f, &m) { made.push((rate(&f, &m), f)); } }
             n += 1;
         }
+        breath().await;
         made.sort_by(|a, b| b.0.total_cmp(&a.0));
         // Nearly always the first. An unlucky seed draws again; it never settles for a floor that breaks a promise.
         if let Some((_, f)) = made.into_iter().find(|(_, f)| f.audit().is_ok()) { return f; }
@@ -40,11 +44,16 @@ pub fn floor(seed: u32, depth: u32, opts: Options) -> Floor {
 }
 
 /// One candidate, or nothing if the pieces would not fit. Public so that tests can see how often they do.
-pub fn attempt(seed: u32, depth: u32, opts: Options, n: u32) -> Option<Floor> {
+pub fn attempt(seed: u32, depth: u32, opts: Options, n: u32) -> Option<Floor> { slow::now(one(seed, depth, opts, n)) }
+async fn one(seed: u32, depth: u32, opts: Options, n: u32) -> Option<Floor> {
     let mut rng = Rng::named(seed, &format!("floor{depth}:{n}"));
+    breath().await;
     let m = (0..200).find_map(|_| mission::Mission::draft(depth, opts, &mut rng))?;
+    breath().await;
     let mut p = layout::build(seed, depth, m, &mut rng)?;
+    breath().await;
     dress::furnish(&mut p, opts, rng)?;
+    breath().await;
     relief::sculpt(&mut p, &mut Rng::named(seed, &format!("relief{depth}:{n}")));
     Some(p.f)
 }

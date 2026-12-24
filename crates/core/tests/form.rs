@@ -1,5 +1,5 @@
 //! Walls that are not straight: within their bounds, for a reason, and of no concern to the rules.
-use gem_core::form::{BACK, Cause, Form, OUT, SAG, UNIT};
+use gem_core::form::{BACK, CHEST, Cause, Form, LOW, OUT, SAG, UNIT};
 use gem_core::map::{Floor, holds_roof, is_hung};
 
 fn floors(seeds: u32) -> impl Iterator<Item = Floor> { (1..=seeds).flat_map(|s| (1..=gem_core::tuning::FLOORS).map(move |d| Floor::generate(s, d, Default::default()))) }
@@ -18,7 +18,8 @@ fn wrong(f: &Floor, form: &Form) -> Option<String> {
                 let v = form.offset(x, y, z)[axis] as i32;
                 if v == 0 { continue; }
                 let into = -rock.signum() * v;
-                let most = if shut.iter().filter(|s| **s).count() == 1 { (0, BACK[1]) } else { (OUT[(z >= low + 2.) as usize], BACK[0]) };
+                let most = if shut.iter().filter(|s| **s).count() == 1 { (0, BACK[1]) } else { (OUT, BACK[0]) };
+                let most = (most.0, if z < low + CHEST { most.1.min(LOW) } else { most.1 });
                 if rock == 0 || into < -most.0 - 1 || into > most.1 { return Some(format!("{x},{y} at {z}: {v}, {:?}", c.why)); }
             }
         }
@@ -77,6 +78,93 @@ fn walls_stay_when_one_opens() {
         let after = Form::of(&f);
         for y in 0..=f.h { for x in 0..=f.w { assert_eq!((before.corner(x, y), before.knots(x, y)), (after.corner(x, y), after.knots(x, y))); } }
     }
+}
+
+#[test]
+fn a_roof_sags_most_where_the_lens_for_loads_says_it_bears_most() {
+    let mut rooms = 0;
+    for seed in 1..40 {
+        let w = gem_core::World::new(seed, Default::default());
+        let (f, form) = (&w.floor, Form::of(&w.floor));
+        for (r, why) in form.rooms.iter().enumerate() {
+            if !matches!(why, Cause::Load | Cause::Thrust) || f.things.iter().any(|t| t.room == r && holds_roof(t.kind)) { continue; }
+            let Some(i) = (0..f.tiles.len()).find(|&i| f.room_at[i] == r as i16 && f.tiles[i].open()) else { continue };
+            let shares = w.roof_shares((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
+            let sag = |i: usize| { let (x, y) = (i as i32 % f.w, i as i32 / f.w); [(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|c| form.corner(x + c.0, y + c.1).sag as f32).sum::<f32>() / 4. };
+            let most = shares.iter().map(|s| sag(s.0)).fold(0., f32::max);
+            if most < 20. { continue; }
+            let (worst, _) = shares.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+            assert!(sag(worst) > most * 0.8, "seed {seed} room {r}: {} of {most} where it bears most", sag(worst));
+            rooms += 1;
+        }
+    }
+    println!("{rooms} roofs sag where they bear most");
+    assert!(rooms > 20, "only {rooms} roofs sagged");
+}
+
+#[test]
+fn earth_shows_in_the_tear_and_not_over_or_under_it() {
+    let mut tears = 0;
+    for f in floors(12) {
+        let form = Form::of(&f);
+        for y in 0..f.h { for x in 0..f.w { for k in 0..4 {
+            let torn = form.bite(x, y, k).is_some_and(|b| b.torn);
+            let low = form.knots(x, y)[0].max(form.knots(x + 1, y + 1)[0]);
+            assert_eq!(form.earth(x, y, k, low + 1.), torn, "{x},{y} side {k}");
+            assert!(!form.earth(x, y, k, low + 0.2) && !form.earth(x, y, k, low + 2.));
+            tears += torn as i32;
+        } } }
+    }
+    assert!(tears > 5, "{tears} walls torn");
+}
+
+/// Worked out once on the way into a floor, so it may take a moment and no more.
+#[test]
+fn the_deepest_floor_is_soon_worked_out() {
+    let all: Vec<Floor> = (1..=20).map(|s| Floor::generate(s, gem_core::tuning::FLOORS, Default::default())).collect();
+    let from = std::time::Instant::now();
+    let corners: usize = all.iter().map(|f| Form::of(f).rooms.len()).sum();
+    let took = from.elapsed().as_secs_f32() * 1000. / all.len() as f32;
+    println!("{took:.2} ms a floor, {corners} rooms");
+    assert!(took < 50., "{took} ms");
+}
+
+#[test]
+fn what_is_on_a_wall_goes_with_it() {
+    let mut most = 0f32;
+    for f in floors(6) {
+        let form = Form::of(&f);
+        for y in 1..f.h - 1 { for x in 1..f.w - 1 {
+            // The face between a tile and the one west of it.
+            if open(&f, x, y) == open(&f, x - 1, y) { continue; }
+            let z = form.knots(x, y)[1];
+            let (a, b) = (form.offset(x, y, z), form.offset(x, y + 1, z));
+            let [px, py] = form.moved([x as f32 + 0.02, y as f32 + 0.5, z]);
+            let half = |k: usize| (a[k] as f32 + b[k] as f32) / 2. / UNIT;
+            assert!((px - x as f32 - 0.02 - half(0)).abs() < 1e-3 && (py - y as f32 - 0.5 - half(1)).abs() < 1e-3, "{x},{y}: {px},{py} for {a:?} and {b:?}");
+            assert_eq!(form.moved([x as f32 + 0.5, y as f32 + 0.5, z]), [x as f32 + 0.5, y as f32 + 0.5], "nothing but what is on a wall moves");
+            most = most.max(half(0).abs());
+        } }
+    }
+    assert!(most > 0.1, "no wall had moved: {most}");
+}
+
+/// Whoever walks, sees or shoots does it on the grid. The day a rule asks how a wall leans, two pictures of one floor play differently.
+#[test]
+fn no_rule_asks_how_a_wall_leans() {
+    fn look(dir: &std::path::Path, seen: &mut usize) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.file_stem().unwrap() == "form" { continue; }
+            if p.is_dir() { look(&p, seen); continue; }
+            let text = std::fs::read_to_string(&p).unwrap();
+            assert!(!text.contains("form::") && !text.contains("Form::of"), "{} reads the form of the walls", p.display());
+            *seen += 1;
+        }
+    }
+    let mut seen = 0;
+    look(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut seen);
+    assert!(seen > 20, "only {seen} files were read");
 }
 
 /// `--nocapture` and `ROOMS=seed,depth ..`: where each room is most crooked, and from where one sees it, as words for the lab.

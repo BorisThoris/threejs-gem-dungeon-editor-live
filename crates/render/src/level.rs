@@ -18,7 +18,7 @@ pub struct Slab { pub(crate) pos: [f32; 4], pub(crate) size: [f32; 2], pub(crate
 pub enum Program { Built, Land, Cave }
 impl Program { pub const ALL: [Program; 3] = [Program::Built, Program::Land, Program::Cave]; }
 impl Slab {
-    pub fn program(&self) -> Program { match self.meta[3] { crate::caves::CAVE => Program::Cave, 254 => Program::Built, w if w > 127 => Program::Land, _ => Program::Built } }
+    pub fn program(&self) -> Program { match self.meta[3] { crate::caves::CAVE => Program::Cave, 128.. => Program::Land, _ => Program::Built } }
 }
 
 const FINE: f32 = 256.;
@@ -86,24 +86,68 @@ pub(crate) fn bent(form: &Form, slabs: &mut Vec<Slab>, (x, y): (i32, i32), k: us
     let ends = EDGES[k].0.map(|c| spot(x, y, c));
     let (corners, knots) = (ends.map(|(a, b)| form.corner(a, b)), ends.map(|(a, b)| form.knots(a, b)));
     let (foot, head) = (corners.iter().any(|c| c.foot != c.belly), corners.iter().any(|c| c.belly != c.head));
-    let mut cuts = vec![low];
-    for (j, cut) in [foot, foot || head, head].into_iter().enumerate() {
-        let was = cuts[cuts.len() - 1];
-        if cut { cuts.push([0, 1].map(|n| knots[n][j].clamp(was[n], high[n].max(was[n])))); }
-    }
-    let was = cuts[cuts.len() - 1];
-    cuts.push([0, 1].map(|n| high[n].max(was[n])));
+    // The bends at each end, from the foot up. Those of one tag are the two ends of one cut.
+    let ways = [0, 1].map(|n| {
+        let mut way: Vec<(f32, u32)> = [foot, foot || head, head].into_iter().enumerate().filter(|b| b.1).map(|(j, _)| (knots[n][j], j as u32)).chain(form.more(ends[n].0, ends[n].1).iter().map(|b| (b.z, b.tag))).filter(|b| b.0 > low[n] && b.0 < high[n]).collect();
+        way.sort_by(|a, b| a.0.total_cmp(&b.0));
+        way
+    });
+    let bite = form.bite(x, y, k).filter(|_| meta[2] & 12 == 12);
+    let along = k % 2; // 0: the face runs south, 1: it runs east
+    let into = if k < 2 { -1. } else { 1. };
+    let deep = bite.map_or(0, |b| {
+        let most = ends.iter().flat_map(|e| ways.iter().flatten().map(|w| form.offset(e.0, e.1, w.0)[along] as i32 * into as i32)).max().unwrap_or(0);
+        ((b.back * UNIT).round() as i32).min(127 - most)
+    });
+    let back = |n: [i8; 2]| { let mut n = n; n[along] = (n[along] as i32 + deep * into as i32) as i8; n };
     let at = [x as f32 + (k == 2) as u8 as f32, y as f32 + (k == 3) as u8 as f32];
     let far = |v: f32| (v / 6. * 127.).round().clamp(0., 127.) as i8;
-    for w in cuts.windows(2) {
-        let (lo, hi) = (w[0], w[1]);
-        if hi[0] <= lo[0] && hi[1] <= lo[1] { continue; }
-        let (from, to) = (lo[0].min(lo[1]), hi[0].max(hi[1]));
-        let (t, u) = (lifts(to, [hi[0], hi[1], 0., 0.]), lifts(from, [lo[0], lo[1], 0., 0.]));
-        let put = |n: usize, z: f32| form.offset(ends[n].0, ends[n].1, z);
-        // How far it is from there to the top and the foot of the whole.
-        let (over, under) = (far(high[0].max(high[1]) - to), far(from - low[0].min(low[1])));
-        slabs.push(Slab { pos: [at[0], at[1], from, base], size: [1., to - from], meta, lift: [t[0], t[1], u[0], u[1]], lean: [[over; 4], [under; 4]], nudge: [put(0, hi[0]), put(1, hi[1]), put(0, lo[0]), put(1, lo[1])] });
+    let put = |n: usize, z: f32| form.offset(ends[n].0, ends[n].1, z);
+    // What closes a bite above or below. It has no breadth of its own: what it has, its corners are moved by.
+    let shelf = |slabs: &mut Vec<Slab>, z: [f32; 2], up: bool| {
+        let (a, b) = (put(0, z[0]), put(1, z[1]));
+        let (nudge, high, size) = if along == 0 { ([a, back(a), b, back(b)], [z[0], z[0], z[1], z[1]], [0., 1.]) } else { ([a, b, back(a), back(b)], [z[0], z[1], z[0], z[1]], [1., 0.]) };
+        slabs.push(Slab { pos: [at[0], at[1], z[0], z[0]], size, meta: [if up { FLOOR } else { CEILING }, meta[1] % CEILINGS + if up { 0 } else { CEILINGS }, 0, 0], lift: lifts(z[0], high), nudge, ..Default::default() });
+    };
+    let (mut now, mut next, mut inside) = (low, [0, 0], false);
+    loop {
+        let [a, b] = [0, 1].map(|n| ways[n].get(next[n]).copied());
+        let alone = |n: usize, tag: u32| !ways[1 - n][next[1 - n]..].iter().any(|b| b.1 == tag);
+        // Both ends go up together where they bend together, and else the lower one goes first.
+        let (go, tag) = match (a, b) {
+            (None, None) => ([true; 2], None),
+            (Some(a), Some(b)) if a.1 == b.1 => ([true; 2], Some(a.1)),
+            (Some(a), Some(b)) => if alone(0, a.1) && (!alone(1, b.1) || a.0 <= b.0) || !alone(1, b.1) { ([true, false], None) } else { ([false, true], None) },
+            (a, _) => ([a.is_some(), a.is_none()], None),
+        };
+        let done = a.is_none() && b.is_none();
+        let (lo, hi) = (now, [0, 1].map(|n| if done { high[n].max(now[n]) } else if go[n] { ways[n][next[n]].0 } else { now[n] }));
+        if hi[0] > lo[0] || hi[1] > lo[1] {
+            let (from, to) = (lo[0].min(lo[1]), hi[0].max(hi[1]));
+            let (t, u) = (lifts(to, [hi[0], hi[1], 0., 0.]), lifts(from, [lo[0], lo[1], 0., 0.]));
+            // How far it is from there to the top and the foot of the whole.
+            let (over, under) = (far(high[0].max(high[1]) - to), far(from - low[0].min(low[1])));
+            let mut s = Slab { pos: [at[0], at[1], from, base], size: [1., to - from], meta, lift: [t[0], t[1], u[0], u[1]], lean: [[over; 4], [under; 4]], nudge: [put(0, hi[0]), put(1, hi[1]), put(0, lo[0]), put(1, lo[1])] };
+            if inside {
+                s.pos[along] += deep as f32 * into / UNIT;
+                if bite.is_some_and(|b| b.torn) { (s.meta[1], s.meta[3]) = (0, EARTH); }
+                for n in 0..2 {
+                    if hi[n] <= lo[n] { continue; }
+                    let (a, b) = (put(n, hi[n]), put(n, lo[n]));
+                    // Across the face, and looking along it.
+                    let side = if along == 0 { 1 } else { 0 } + if (n == 0) == (deep > 0) { 0 } else { 2 };
+                    slabs.push(Slab { pos: [ends[n].0 as f32, ends[n].1 as f32, lo[n], base], size: [0., hi[n] - lo[n]], meta: [WALL + side, meta[1], 0, 0], nudge: [a, back(a), b, back(b)], ..Default::default() });
+                }
+            }
+            slabs.push(s);
+        }
+        if done { return; }
+        now = hi;
+        for n in 0..2 { next[n] += go[n] as usize; }
+        if let (Some(b), Some(tag)) = (bite, tag) && deep != 0 && (tag == b.tag || inside && tag == b.tag + 1) {
+            inside = !inside;
+            shelf(slabs, now, inside == (deep > 0));
+        }
     }
 }
 /// On each side of a tile (west, north, east, south): its own corners there, and those of the next that meet them.
@@ -143,6 +187,20 @@ pub struct Level {
     time: f32,
 }
 
+/// How far the faces of a solid tile lean back at most, for the light that passes them (`past` in common.wgsl): the low three bits in
+/// twentieths of a tile, and a bit for each of west, east, north and south that has a face. Under 128, for over that it is rough.
+fn back(form: &Form, f: &Floor, x: i32, y: i32) -> u8 {
+    let mut most = 0;
+    let mut sides = 0;
+    for (k, (a, b, axis, way)) in [(x - 1, y, 0, 1), (x + 1, y, 0, -1), (x, y - 1, 1, 1), (x, y + 1, 1, -1)].into_iter().enumerate() {
+        if solid(f, a, b) { continue; }
+        sides |= 8 << k;
+        let (px, py) = (x + (k == 1) as i32, y + (k == 3) as i32);
+        for c in [form.corner(px, py), if axis == 0 { form.corner(px, py + 1) } else { form.corner(px + 1, py) }] { for v in [c.foot, c.belly, c.head] { most = most.max(v[axis] as i32 * way); } }
+    }
+    if most == 0 { 0 } else { sides | ((most * 20 + 253) / 254).min(7) as u8 }
+}
+
 /// A cracked wall nobody has broken is a wall in every way that can be seen.
 pub fn solid(f: &Floor, x: i32, y: i32) -> bool {
     if x < 0 || y < 0 || x >= f.w || y >= f.h { return true; }
@@ -153,6 +211,8 @@ pub fn solid(f: &Floor, x: i32, y: i32) -> bool {
 /// All under 128, which on the card is soil. In `over`: the roof over a tile is down. And the most that a lens may say of one that is not.
 pub const BROKEN: u8 = 120;
 pub const MOST: u8 = 96;
+/// Earth, where it has come through a wall. It is drawn with what is built, and says nothing of the soil.
+const EARTH: u8 = 127;
 /// A crack that opens, in four steps, and one that has closed.
 pub const CRACKS: u8 = 100;
 pub const SCAR: u8 = 110;
@@ -236,7 +296,7 @@ impl Level {
             let sag = round.map(|c| snap(c.sag as f32 / UNIT));
             let roof = sag.map(|s| snap(c) - s);
             self.slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, low, 0], nudge: round.map(|c| c.foot), ..if f.slopes(id(x, y)) { Slab { lift: lifts(g, lie(x, y)), lean: leans(f, x, y), ..Default::default() } } else { Default::default() } });
-            self.slabs.push(Slab { pos: [fx, fy, snap(c), c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)], lift: lifts(snap(c), roof), nudge: round.map(|c| c.head), ..Default::default() });
+            self.slabs.push(Slab { pos: [fx, fy, snap(c), c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)], lift: lifts(snap(c), roof), nudge: [0, 1, 2, 3].map(|c| { let (a, b) = spot(x, y, c); form.offset(a, b, roof[c]) }), ..Default::default() });
             if over(x, y) == BROKEN { stubs(&mut self.slabs, f, x, y, |a, b| solid(f, a, b) || over(a, b) != BROKEN); }
             // The faces of whatever stands around, seen from here: whole walls, risers, and the drop of a lower ceiling.
             for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
@@ -359,7 +419,7 @@ impl Level {
         for y in 0..f.h.min(MAP as i32) { for x in 0..f.w.min(MAP as i32) {
             let i = (y * f.w + x) as usize;
             let ceil = self.lids.get(i).copied().unwrap_or(f.ceil[i]);
-            self.texels[y as usize * MAP + x as usize] = if solid(f, x, y) { [255, 0, 0, 0] }
+            self.texels[y as usize * MAP + x as usize] = if solid(f, x, y) { [255, self.form.as_ref().map_or(0, |form| back(form, f, x, y)), 0, 0] }
                 else if wide { [0, 0, f.slopes(i) as u8 * 128 + lid(ceil), 0] } else { [0, 0, eighth(ceil), ((f.ground[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] };
             if wide {
                 let k = y as usize * 2 * MAP + x as usize;
@@ -392,6 +452,8 @@ impl Level {
         true
     }
 
+    /// Where a point on a wall is drawn, by where the rules have it.
+    pub fn moved(&self, p: [f32; 3]) -> [f32; 2] { self.form.as_ref().map_or([p[0], p[1]], |f| f.moved(p)) }
     /// How high the foot of a cone stands on each tile under the sky, so that nothing round about is out of it: `sunlit` in sky.wgsl.
     fn cones(&mut self) {
         let mut all: Vec<f32> = (0..MAP * MAP).map(|i| match self.texels[i] {
@@ -442,7 +504,7 @@ mod tests {
     /// cut. So no light comes between two of them.
     fn gap(slabs: &[Slab]) -> Option<String> {
         let mut at: BTreeMap<(i32, i32), BTreeMap<i32, [i8; 2]>> = BTreeMap::new();
-        let whole = |s: &&Slab| s.pos[0].fract() == 0. && s.pos[1].fract() == 0. && s.size[0] == 1.;
+        let whole = |s: &&Slab| s.pos[0].fract() == 0. && s.pos[1].fract() == 0. && s.size[0] == 1. && ((WALL..WATER).contains(&s.meta[0]) || s.size[1] == 1.);
         for s in slabs.iter().filter(whole) { for (c, z, n) in ends(s) { let was = *at.entry(c).or_default().entry(z).or_insert(n); if was != n { return Some(format!("two ends at {c:?} {z}: {was:?} {n:?}")); } } }
         for s in slabs.iter().filter(whole).filter(|s| (WALL..WATER).contains(&s.meta[0])) {
             let e = ends(s);
@@ -486,6 +548,35 @@ mod tests {
         assert!(crooked > 10_000, "{crooked}");
     }
 
+    /// The four corners of a slab as they are drawn.
+    fn drawn(s: &Slab) -> [[f32; 3]; 4] {
+        std::array::from_fn(|c| {
+            let (a, b) = ((c & 1) as f32, (c >> 1) as f32);
+            let [x, y, z] = [s.pos[0], s.pos[1], s.pos[2] + (s.lift[c] >> 1) as f32 / FINE];
+            let p = match s.meta[0] { 2 | 4 => [x, y + a * s.size[0], z + (1. - b) * s.size[1]], 3 | 5 => [x + a * s.size[0], y, z + (1. - b) * s.size[1]], _ => [x + a * s.size[0], y + b * s.size[1], z] };
+            [p[0] + s.nudge[c][0] as f32 / UNIT, p[1] + s.nudge[c][1] as f32 / UNIT, p[2]]
+        })
+    }
+
+    #[test]
+    fn a_hole_in_a_wall_is_closed_all_round() {
+        let (mut holes, mut torn) = (0, 0);
+        for seed in 1..30 {
+            let mut l = Level::default();
+            l.build(&Floor::generate(seed, 2, Default::default()));
+            let key = |p: [f32; 3]| p.map(|v| (v * 1024.).round() as i32);
+            let (backs, rest): (Vec<&Slab>, Vec<&Slab>) = l.slabs.iter().filter(|s| s.nudge != [[0; 2]; 4] || s.size.contains(&0.) || s.pos[0].fract() + s.pos[1].fract() != 0.).partition(|s| (WALL..WATER).contains(&s.meta[0]) && s.size[0] == 1. && s.pos[0].fract() + s.pos[1].fract() != 0.);
+            let sides: Vec<[i32; 3]> = rest.iter().filter(|s| s.size[0] == 0. || s.size[1] == 0.).flat_map(|s| drawn(s)).map(key).collect();
+            for s in backs {
+                holes += 1;
+                torn += (s.meta[3] == EARTH) as i32;
+                for p in drawn(s).map(key) { assert!(sides.iter().any(|q| (0..3).all(|k| (q[k] - p[k]).abs() <= 1)), "seed {seed}: nothing meets the back of a hole at {:?}", p.map(|v| v as f32 / 1024.)); }
+            }
+        }
+        println!("{holes} pieces of wall out of their place on 29 floors, {torn} of them torn");
+        assert!(holes > 60 && torn > 5, "{holes} {torn}");
+    }
+
     #[test]
     fn a_bent_floor_costs_what_it_may() {
         let (mut flat, mut bent) = (0, 0);
@@ -523,7 +614,15 @@ mod tests {
         let of = |f: &Floor| { let mut l = Level::default(); l.build(f); l.slabs.iter().map(|s| (s.program(), s.meta[0])).collect::<Vec<_>>() };
         let land = of(&Floor::land(gem_core::land::LAND));
         assert!(land.is_sorted_by_key(|s| s.0));
-        for k in Program::ALL { assert!(land.iter().any(|s| s.0 == k), "the land has none for {k:?}"); }
+        for k in [Program::Built, Program::Land] { assert!(land.iter().any(|s| s.0 == k), "the land has none for {k:?}"); }
+        // Nothing below ground asks for the program of open country, not even earth that has come through a wall.
+        let below: Vec<_> = (1..30).map(|seed| of(&Floor::generate(seed, 2, Default::default()))).collect();
+        assert!(below.iter().all(|f| f.is_sorted_by_key(|s| s.0) && f.iter().all(|s| s.0 != Program::Land)));
+        // Whoever digs a cave gets the third.
+        let mut f = Floor::generate(1, 2, Default::default());
+        f.soil = f.room_at.iter().map(|r| if *r == 2 { Soil::Rock } else { Soil::Built }).collect();
+        let dug = of(&f);
+        assert!(dug.is_sorted_by_key(|s| s.0) && dug.iter().any(|s| s.0 == Program::Cave) && dug.iter().all(|s| s.0 != Program::Land));
         assert!(land.iter().all(|s| s.1 != WATER || s.0 == Program::Land), "its water has a shore");
         assert!(of(&gem_core::World::lab(5).floor).iter().all(|s| s.0 == Program::Built));
     }

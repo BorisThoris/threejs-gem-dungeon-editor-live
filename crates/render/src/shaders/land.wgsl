@@ -84,8 +84,7 @@ fn shore(m: Mid, by: u32, e: vec4f, ao: f32) -> Seen {
     let wall = kind >= 2u && kind <= 5u;
     let w = way_of(kind); let e = edges(m); let ao = dark(by, wall, e);
     // Which way it really faces, for rock that is not square to the tiles.
-    var facing = cross(dpdx(m.at), dpdy(m.at));
-    facing = facing * sign(dot(facing, g.eye.xyz - m.at)) / max(length(facing), 1e-9);
+    let facing = faces(m.real);
     var s = Seen(vec3f(0.0), w.out_, 0.0, 0.0, false);
     if (kind == 6u) { s = shore(m, by, e, ao); }
     else {

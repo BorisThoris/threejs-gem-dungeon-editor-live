@@ -132,7 +132,17 @@ impl Renderer {
             step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., under_sky: false, outside: 0., dazzled: 0.,
         };
         r.offscreen();
+        // In a browser what the title does not show is made while it is shown.
+        #[cfg(not(target_arch = "wasm32"))]
+        while r.prepare() {}
         r
+    }
+
+    /// Makes one more of the pipelines that were left for later, which may take as long as a frame. Says whether there was one.
+    pub fn prepare(&mut self) -> bool {
+        let more = self.ether.prepare();
+        if !more { std::cell::LazyCell::force(&self.gpu.pipes.hand); }
+        more
     }
 
     fn offscreen(&mut self) {
@@ -234,6 +244,17 @@ impl Renderer {
         let hazy = self.haze.follow(world, &mut self.level, fresh);
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
 
+        // What a shot throws up comes off the wall where it is drawn.
+        let moved: Vec<Event>;
+        let events = if events.iter().any(|e| e.kind == gem_core::Ev::Puff) {
+            let l = &self.level;
+            moved = events.iter().map(|e| if e.kind != gem_core::Ev::Puff { *e } else {
+                let g = l.ground_at(e.x, e.y);
+                let [x, y] = l.moved([e.x, e.y, g + e.h]);
+                Event { x, y, h: e.h + g - l.ground_at(x, y), ..*e }
+            }).collect();
+            &moved
+        } else { events };
         self.grains.begin(dt, self.lens);
         for e in events {
             self.fx.event(e, floor, &mut self.cam);
@@ -298,7 +319,7 @@ impl Renderer {
         let omens = world.filter(|_| up.is_some()).map_or([0.; 4], |w| sky::omens(&w.sky));
         day.redden(omens[0]);
         // It is over in a second and a half; without flashes, and by less motion, there is none of it.
-        self.dazzled = (self.dazzled - dt / 1.5).max(0.);
+        self.dazzled = sky::blink(self.dazzled, dt, self.ether.pouring());
         let dazzle = if up.is_some() && settings.flashes && !settings.calm { self.dazzled * self.dazzled * 1.8 * world.map_or(0., |w| w.sky.light()) } else { 0. };
         let gloom = world.map_or(0., |w| ((w.player.gloom_until - w.time) * 0.5).clamp(0., 1.));
         let last = world.map_or(0., |w| if w.player.lives == 1 { 0.32 + 0.16 * (time * 4.2).sin() } else { 0. });

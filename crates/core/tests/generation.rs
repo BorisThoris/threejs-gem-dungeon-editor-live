@@ -210,3 +210,20 @@ fn the_same_seed_is_the_same_floor_everywhere() {
     } }
     assert_eq!(h, 0x23824327, "{h:#010x}");
 }
+
+/// Where there is one thread, a floor is drawn between other things, and whoever comes for it early finishes it.
+#[test]
+fn a_floor_drawn_in_pieces_is_the_same_floor() {
+    use gem_core::delve::draw;
+    use gem_matter::slow::Slow;
+    for s in 0..8 { for d in 1..=FLOORS {
+        let whole = format!("{:?}", floor(seed(s), d, options(s)));
+        let mut slow = Slow::new(draw(seed(s), d, options(s)));
+        let (mut n, mut early) = (0, Slow::new(draw(seed(s), d, options(s))));
+        let made = loop { n += 1; if let Some(f) = slow.step() { break f; } };
+        assert!(n > 12, "drawn in only {n} pieces");
+        assert!(format!("{made:?}") == whole, "seed {s} depth {d} is another floor in pieces");
+        for _ in 0..n / 2 { assert!(early.step().is_none()); }
+        assert!(format!("{:?}", early.finish()) == whole, "seed {s} depth {d} is another floor when it is wanted early");
+    } }
+}
