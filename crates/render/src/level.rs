@@ -604,7 +604,11 @@ mod tests {
         // Nothing below ground asks for the program of open country, not even earth that has come through a wall.
         let below: Vec<_> = (1..30).map(|seed| of(&Floor::generate(seed, 2, Default::default()))).collect();
         assert!(below.iter().all(|f| f.is_sorted_by_key(|s| s.0) && f.iter().all(|s| s.0 != Program::Land)));
-        assert!(below.iter().flatten().any(|s| s.0 == Program::Cave), "no cave on 29 floors");
+        // Whoever digs a cave gets the third.
+        let mut f = Floor::generate(1, 2, Default::default());
+        f.soil = f.room_at.iter().map(|r| if *r == 2 { Soil::Rock } else { Soil::Built }).collect();
+        let dug = of(&f);
+        assert!(dug.is_sorted_by_key(|s| s.0) && dug.iter().any(|s| s.0 == Program::Cave) && dug.iter().all(|s| s.0 != Program::Land));
         assert!(land.iter().all(|s| s.1 != WATER || s.0 == Program::Land), "its water has a shore");
         assert!(of(&gem_core::World::lab(5).floor).iter().all(|s| s.0 == Program::Built));
     }
