@@ -152,6 +152,34 @@ impl Reel {
     }
 }
 
+/// The first real floor from a seed on with an alcove behind bars of a stuff, nobody in it, seen from where both the bars and
+/// their pan are in view.
+fn caged(seed: u32, of: gem_matter::Stuff) -> World {
+    use gem_core::map::{Floor, Options, SOLID, ThingKind};
+    for (s, depth) in (seed..seed + 200).flat_map(|s| (1..=3).map(move |d| (s, d))) {
+        let mut w = World::lab_on(Floor::generate(s, depth, Options::default()));
+        let (f, find) = (&w.floor, |k| w.floor.things.iter().find(|t| t.kind == k));
+        let (Some(b), Some(p)) = (find(ThingKind::Bars).filter(|b| gem_core::cages::stuff(b) == of), find(ThingKind::Scale)) else { continue };
+        let (o, mut best) = (b.out(), None::<(f32, f32, f32)>);
+        for i in (0..f.tiles.len()).filter(|i| f.tiles[*i].open() && f.flags[*i] & SOLID == 0 && f.room_at[*i] as usize == b.room) {
+            let (x, y) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
+            let (far, near) = ((b.x - x).hypot(b.y - y), (p.x - x).hypot(p.y - y));
+            let apart = ((p.y - y).atan2(p.x - x) - (b.y - y).atan2(b.x - x)).cos();
+            if !(2.5..5.).contains(&far) || near < 1.5 || apart < 0.85 || !gem_core::nav::clear(f, x, y, b.x + o.0 * 0.6, b.y + o.1 * 0.6, false) || !gem_core::nav::clear(f, x, y, p.x, p.y, false) { continue; }
+            // As straight in front of them as may be.
+            let score = ((x - b.x) * o.0 + (y - b.y) * o.1) / far;
+            if best.is_none_or(|q| score > q.2) { best = Some((x, y, score)); }
+        }
+        let Some((x, y, _)) = best else { continue };
+        let face = (b.y - y).atan2(b.x - x);
+        w.mobs.clear();
+        let q = &mut w.player;
+        (q.x, q.y, q.px, q.py, q.face) = (x, y, x, y, face);
+        return w;
+    }
+    panic!("no bars of {of:?} from {seed} on")
+}
+
 /// Does what a line of words says in the lab, and takes pictures of it.
 ///
 ///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | shove | use | hold (the guards stand still from here on) | free
@@ -160,6 +188,8 @@ impl Reel {
 ///     edge Bone|Stone|Gem|Oil|Bile|.. (bound to the blade in hand, or what it is wet with) | store Bone N (to bind) | power Set|Draw|Mend (worked; wait a moment after)
 ///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | asleep (all of them) | rubble X Y | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | jar Venom X Y (Balm, Void) | made SEED still (on a real floor from here on, in the first such room) | coat (poison on the blade) | ill N [me] (so much poison in everybody who can have it, 0 to 1, or in you) | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
 ///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | give X Y (that pillar goes) | gives N (so many ahead, the nearest first) | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall) | hall SEED Library|Court|.. (a real floor from here on, just inside its first room of that purpose or shape)
+///     cage SEED Iron|Wood|Ice (on a real floor from here on, before an alcove behind bars of that; says where they and the pan are)
+///     thin SEED (on a real floor from here on, before its first thin ground)
 ///     stain Brittle|Frost|Char|Rust|Eaten 0.8 (everybody, and furniture nearer than three tiles, as if that had been done to them) | thing Crate|Barrel|Table|Statue|Urn X Y
 ///     soak Water|Oil|Blood|Bile X Y [H] (what stands there, up to that height) | dry X Y [H] | freeze X Y [H] | leaf X Y (a door that stands by itself)
 ///     secret SEED hollow|flame|Slip|ice|iron|crystal|gold|Statue|Pillar|Crate|Barrel|Charred|Bled|Disarmed|Eaten|Dug (on a real floor from here on, before the first of those) | odd SEED evening|mousehole|bakery|snore|cupboard|lake|kitchen|supper|queue|brittle|cloud|exchange|tabletop (the same with one of those, finished or not) | stand F S (F forward and S to the right of where one stands)
@@ -266,6 +296,8 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "learnt" => s.game.records.learnt = gem_core::learn::Learnt::everything(),
             "known" => for r in &mut world.floor.rooms { r.visited = true; },
             "weak" => { *world = gem_core::World::lab_weak(n(1) as u32); s.game.view.yaw = world.player.face; }
+            "cage" => { *world = caged(n(1) as u32, stuff(2)); s.game.view.yaw = world.player.face; told(world); }
+            "thin" => { *world = gem_core::World::lab_ground(n(1) as u32); s.game.view.yaw = world.player.face; told(world); }
             "hall" => { *world = gem_core::World::lab_hall(n(1) as u32, w[2]); s.game.view.yaw = world.player.face; let r = &world.floor.rooms[world.floor.room_of(world.player.x, world.player.y).max(0) as usize]; println!("seed {} depth {} {} ({}x{}), {:?}", world.seed, world.depth, r.name, r.w, r.h, world.floor.site(r.id)); }
             "first" => {
                 *world = World::new(n(1) as u32, Delver::ALL[0]);

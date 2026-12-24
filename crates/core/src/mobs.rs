@@ -62,8 +62,9 @@ impl World {
                     _ => self.bonehand(m),
                 }
             } else if m.kind == MobKind::Warden && self.time > self.sim.warden.back_at {
+                m.gone = false;
                 (m.x, m.y) = self.far_room();
-                (m.px, m.py, m.hp) = (m.x, m.y, m.max_hp);
+                (m.px, m.py, m.hp, m.gone) = (m.x, m.y, m.max_hp, false);
                 self.warden_whole(m);
                 self.warden_forgets(m);
                 self.emit(Ev::WardenReturns, m.x, m.y, 0.);
@@ -649,6 +650,7 @@ impl World {
         m.hurt_until = self.time + 0.14;
         let push = if m.kind == MobKind::Crown { 0. } else { push };
         self.mob_slides(m, angle.cos() * push, angle.sin() * push, 0.3, false);
+        self.ground_tips(m, angle, push);
         // Something asleep takes it badly.
         let damage = if m.mode == Mode::Sleep { damage * 3 } else { damage };
         let had = m.hp.max(1);

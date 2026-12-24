@@ -46,7 +46,7 @@ pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Bar
     | Oak | Pine | Birch | Bush | Log
     | Ledge | Bed) }
 /// The same of one that stands there: the boards of an open gate are up in its frame, out of the way of any fire.
-pub(crate) fn takes_fire(t: &Thing) -> bool { flammable(t.kind) && !(t.kind == ThingKind::Sluice && t.on)
+pub(crate) fn takes_fire(t: &Thing) -> bool { crate::cages::burns(t) && !(t.kind == ThingKind::Sluice && t.on)
     || t.kind == ThingKind::Coffer && crate::hoard::Case::of(t).burns() }
 /// What is in one place on a body.
 #[derive(Clone, Copy, Debug, PartialEq)]

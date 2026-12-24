@@ -280,6 +280,8 @@ pub fn strains(f: Figure, b: &Body, roof: f32) -> Vec<f32> {
 pub(crate) fn bites(f: Figure, all: f32) -> f32 { (BITE / (plan(f).grain / GRAIN).max(1.).powi(3)).min(BITE_MOST * all) }
 /// What is left of a body weighs so much, in grains of stone: the ones inside of what is solid stand for more than themselves.
 pub fn weight(f: Figure, b: &Body) -> f32 { let p = plan(f); big(p) * held(b).map(|i| b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
+/// The same for one that has no body of its own yet.
+pub fn whole(f: Figure) -> f32 { let p = plan(f); big(p) * p.slots.iter().map(|s| s.stuff.weighs() * if s.core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
 
 impl World {
     fn dice(&self, id: u32) -> Rng { Rng::named(self.seed ^ id.wrapping_mul(0x9e37_79b1), "shard") }
@@ -358,11 +360,13 @@ impl World {
     /// Whether it is still what it was: any of its far end is joined to what it stands on or hangs by, and so can carry
     /// something, or keep it in. `sim.pose` has it as it stands.
     pub(crate) fn stands_up(&self, f: Figure, b: &Body) -> bool {
+        // Bars are held at both ends: they are in the way for as long as anything reaches from the sill to the lintel.
+        let both = crate::cages::hangs(f);
         let p = plan(f);
         let (feet, how) = feet(f, p);
         let far = far_end(f, p, *how);
         let all: Vec<usize> = held(b).collect();
-        heaps(p, &all).iter().any(|h| h.iter().any(|i| feet[*i]) && h.iter().any(|i| far[*i]))
+        heaps(p, &all).iter().any(|h| h.iter().any(|i| feet[*i] && !(both && far[*i])) && h.iter().any(|i| far[*i]))
     }
     /// The same of a thing that something has worked at since it was last struck.
     pub(crate) fn prop_fell(&mut self, i: usize) -> bool {
@@ -762,6 +766,7 @@ impl World {
         let l = &lost[k];
         let Some(s) = &l.shard else { return };
         let (how, mass, x, y, of) = (s.of.breaks(), s.mass, l.at.0, l.at.1, s.of);
+        self.ground_landed(x, y, mass, speed);
         let loud = speed * (mass / LIGHT).sqrt();
         if loud > 1.4 {
             self.events.push(Event { kind: Ev::PieceDown, x: at.0, y: at.1, h: at.2.max(0.05), n: of as usize as f32 + (speed * 0.1).min(0.99), cells: mass as u64, mob: None });
@@ -1038,7 +1043,7 @@ fn far_end(f: Figure, p: &Plan, how: Holds) -> &'static [bool] {
     ALL[f as usize].get_or_init(|| {
         let mut parts = vec![];
         gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut parts);
-        let far: Vec<f32> = (0..p.slots.len()).map(|i| { let q = spot(p, &parts, i); match how { Holds::Floor => q.2, Holds::Wall => q.1, Holds::Roof => -q.2 } }).collect();
+        let far: Vec<f32> = (0..p.slots.len()).map(|i| { let q = spot(p, &parts, i); match how { Holds::Floor => q.2, Holds::Wall => q.1, Holds::Roof if crate::cages::hangs(f) => q.2, Holds::Roof => -q.2 } }).collect();
         let most = far.iter().fold(f32::MIN, |a, b| a.max(*b));
         far.iter().map(|d| *d > most - GRAIN * 3.).collect()
     })
@@ -1054,6 +1059,8 @@ fn feet(f: Figure, p: &Plan) -> &'static (Vec<bool>, Holds) {
         gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut parts);
         let at: Vec<V> = (0..p.slots.len()).map(|i| spot(p, &parts, i)).collect();
         let top = at.iter().map(|q| q.2).fold(0., f32::max);
+        // Bars stand in slots, in the sill and in the lintel.
+        if crate::cages::hangs(f) { return (at.iter().map(|q| q.2 < GRAIN * 2. || q.2 > top - GRAIN * 2.).collect(), Holds::Roof); }
         let by = |h: Holds| at.iter().map(|q| match h { Holds::Floor => q.2 < GRAIN * 2., Holds::Wall => q.1 < GRAIN * 1.5, Holds::Roof => q.2 > top - GRAIN * 2. }).collect::<Vec<bool>>();
         [Holds::Floor, Holds::Wall, Holds::Roof].into_iter().map(|h| (by(h), h)).find(|b| b.0.contains(&true)).unwrap_or((vec![], Holds::Floor))
     })

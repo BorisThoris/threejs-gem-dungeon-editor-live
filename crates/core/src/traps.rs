@@ -112,15 +112,8 @@ impl World {
         self.trap_bites(i);
     }
     /// Whether what lies on a tile is too much for a spring: rubble, ice, a suit of plates, or enough loose grains. What came off
-    /// a creature and is still worth something to it does not count, for it does not lie still.
-    fn trap_held(&self, x: f32, y: f32) -> bool {
-        let at = (x.floor() as i32, y.floor() as i32);
-        let here = |a: f32, b: f32| (a.floor() as i32, b.floor() as i32) == at;
-        if self.pools.on(at.0, at.1, |s| s.row().warmth.melts.is_some()) >= ICE { return true; }
-        if self.floor.things.iter().any(|t| !t.gone && t.kind == ThingKind::Rubble && here(t.x, t.y)) { return true; }
-        let bodies: f32 = self.lost.iter().filter(|l| l.rests && here(l.at.0, l.at.1)).map(|l| l.body.skin.iter().filter(|s| s.held).map(|s| s.stuff.row().edge).sum::<f32>()).filter(|w| *w >= HEAVY).sum();
-        bodies > 0. || self.grains.iter().filter(|g| g.mind == crate::ether::Mind::Lie && g.worth <= 0. && !g.iron && here(g.x, g.y)).map(|g| g.stuff.row().edge).sum::<f32>() >= WEIGHT
-    }
+    /// a creature and is still worth something to it does not count, for it does not lie still; nor does anybody alive.
+    fn trap_held(&self, x: f32, y: f32) -> bool { self.weight_lying(x.floor() as i32, y.floor() as i32, HEAVY, true) >= WEIGHT }
 
     // ------------------------------------------------------------ what it does
     /// Its teeth find anything with feet, if there are any left where the feet are.

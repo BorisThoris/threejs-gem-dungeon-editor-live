@@ -40,9 +40,10 @@ pub const fn listed(k: MobKind) -> usize { use MobKind::*; match k { Bonehand =>
     Wick => 30,
 } }
 /// Furniture and traps that stand by themselves. Whatever belongs to a puzzle, a shop or a stair does not.
-pub const THINGS: [(ThingKind, i32); 42] = { use ThingKind::*; [
+pub const THINGS: [(ThingKind, i32); 48] = { use ThingKind::*; [
     (Barrel, 1), (Barrel, 2), (Barrel, 3), (Crate, 0), (Urn, 0), (Table, 0), (Shelf, 0), (Tub, 0), (Cask, 0), (Cauldron, 0), (Sac, 0), (Forge, 0), (Anvil, 0), (Brazier, 0),
     (Torch, 0), (Statue, 0), (Chest, 0), (Font, 0), (Bones, 0), (Rubble, 0), (Web, 0), (Mushroom, 0), (Banner, 0), (Spikes, 0), (Flag, 0), (Snare, 0), (Bomb, 0), (Charges, 6), (Sporecap, 0),
+    (Bars, 0), (Bars, 1), (Bars, 2), (Scale, 0), (Dart, 0), (Slab, 0),
     (Coffer, 0), (Coffer, 1), (Coffer, 2),
     (Wonder, 0), (Wonder, 1), (Wonder, 2),
     (Oak, 0), (Pine, 0), (Birch, 0), (Bush, 0), (Log, 0),
@@ -52,6 +53,7 @@ pub const THINGS: [(ThingKind, i32); 42] = { use ThingKind::*; [
 impl Put {
     pub fn name(self) -> String {
         match self {
+            Put::Thing(ThingKind::Bars, n) => ["Bars, iron", "Bars, wood", "Bars, ice"][n.rem_euclid(3) as usize].into(),
             Put::Mob(k, clad) => format!("{k:?}{}", if clad { " in armour" } else { "" }), Put::Weak => "cracked wall".into(),
             Put::Thing(ThingKind::Barrel, n) => ["Barrel, water", "Barrel, oil", "Barrel, empty"][(n - 1).clamp(0, 2) as usize].into(),
             Put::Thing(ThingKind::Jar, n) => format!("Jar, {}", Stuff::ALL.get(n as usize).map_or("nothing", |s| s.row().name)),
