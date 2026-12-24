@@ -76,7 +76,7 @@ pub(crate) fn body_from(f: Figure, t: &str) -> Option<Body> {
             let (is, frail) = match is.split_once('!') { Some((is, n)) => (is, n.parse::<u8>().ok()?), None => (is, 0) };
             let (s, heat) = match is.split_once('*') { Some((s, h)) => (stuff(s)?, h.parse::<u8>().ok()?), None => (stuff(is)?, 0) };
             if b.skin[i].stuff != s { let was = b.drop(&p.slots[i], i); b.put(p, i, crate::ether::Skin { rgb: tint(s, i), stuff: s, glow: s.row().glow, ..was }); }
-            if heat > ALIGHT && s.row().tinder > 0. { b.light(i); if b.skin[i].heat > 0 { b.skin[i].heat = heat; } } else if heat > 0 && heat <= ALIGHT && s.row().warmth.takes > 0. { b.warms(i, heat, 0); }
+            if heat > ALIGHT && s.row().tinder > 0. { b.light(i); if b.skin[i].heat > 0 { b.skin[i].heat = heat; } } else if heat > 0 && heat <= ALIGHT { b.warms(i, heat, 0); }
             if frail > 0 && heat <= ALIGHT && s.looks().snaps { b.warms(i, b.skin[i].heat, frail); }
             b.stain_with(i, on);
         }
