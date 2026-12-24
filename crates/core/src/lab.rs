@@ -28,8 +28,8 @@ impl Floor {
         f.add_thing(ThingKind::Barrel, OIL.0, OIL.1, 0).n = 2;
         f.add_thing(ThingKind::Crate, CRATE.0, CRATE.1, 0);
         f.add_thing(ThingKind::Table, TABLE.0, TABLE.1, 0);
-        f.add_thing(ThingKind::Brazier, FIRE.0, FIRE.1, 0).on = true;
-        f.add_thing(ThingKind::Brazier, 4.5, 6.5, 0).on = true;
+        // Somebody sees to these.
+        for (x, y) in [FIRE, (4.5, 6.5)] { let t = f.add_thing(ThingKind::Brazier, x, y, 0); (t.on, t.state) = (true, crate::map::TENDED); }
         f.spawns.push(Spawn { kind: MobKind::Bonehand, x: GUARD.0, y: GUARD.1, room: 0 });
         f
     }
@@ -123,6 +123,22 @@ impl World {
     pub fn lab_break(&mut self, i: usize) { self.smash(i); }
     /// Sets another one down, awake or not, for as often as somebody wants to try.
     pub fn lab_guard(&mut self, x: f32, y: f32, clad: bool) -> u32 { let m = self.spawn(MobKind::Bonehand, x, y); m.clad = clad; m.id }
+    /// Puts a whole shield in somebody's hand, up: the player's own, or that of the creature with this id.
+    pub fn lab_shield(&mut self, id: Option<u32>) {
+        let mut h = crate::shields::Held::whole();
+        h.up = 1.;
+        match id { None => { (self.player.gear.shield, self.player.gear.raise) = (Some(h.body), 1.); (self.player.lamp_up, self.player.raise) = (false, 0.); } Some(id) => if let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) { m.shield = Some(h); } }
+    }
+    /// Makes the blade in hand go at the next knock on iron.
+    pub fn lab_worn_out(&mut self) { let w = self.player.weapon; self.player.gear.dull[w as usize] = 1.; }
+    /// Makes what a creature has in its hand brittle, as cold water does to hot iron.
+    pub fn lab_brittle(&mut self, id: u32) {
+        let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) else { return };
+        if m.body.skin.is_empty() { m.body = crate::ether::Body::of(m.figure(), true, 0); }
+        for (i, s) in gem_matter::plan(m.figure()).slots.iter().enumerate() { if s.zone == gem_matter::Zone::Held && s.stuff == gem_matter::Stuff::Iron { m.body.warms(i, 0, 250); } }
+    }
+    /// A charge comes down there, from nobody.
+    pub fn lab_arc(&mut self, x: f32, y: f32) { self.arc(x, y); }
     /// What the player carries, in whatever state it is wanted.
     pub fn lab_gear(&mut self, dull: f32, plates: bool, cracked: bool) { self.player.gear = crate::gear::Gear::worn_to(dull, plates, cracked); }
     /// What is the matter with the player, just so bad, whatever the setting would make of it.

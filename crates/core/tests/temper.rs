@@ -24,7 +24,7 @@ fn it_glows_after_a_while_in_the_coals_and_goes_dark_by_itself() {
     let mut w = empty();
     coals(&mut w);
     assert!(w.bench_asks().is_some(), "to hold it in, or to put them out");
-    w.work_bench(Work::Heat).unwrap();
+    w.work_bench(Work::Glow).unwrap();
     wait(&mut w, 1.);
     assert!(heat(&w) > 40. && !w.player.gear.glows(Weapon::Sword));
     wait(&mut w, tuning::temper::HEATS);
@@ -39,7 +39,7 @@ fn it_glows_after_a_while_in_the_coals_and_goes_dark_by_itself() {
 fn it_only_heats_while_one_stands_there_and_never_with_an_edge_on() {
     let mut w = empty();
     let i = coals(&mut w);
-    w.work_bench(Work::Heat).unwrap();
+    w.work_bench(Work::Glow).unwrap();
     wait(&mut w, 0.5);
     let had = heat(&w);
     at(&mut w, 9.5, 10.5);
@@ -50,10 +50,10 @@ fn it_only_heats_while_one_stands_there_and_never_with_an_edge_on() {
     assert!(heat(&w) < had, "and it is not back in them by itself");
     w.lab_edge(Stuff::Bone);
     step(&mut w, Input::default());
-    assert!(w.work_bench(Work::Heat).unwrap_err().contains("bone"));
+    assert!(w.work_bench(Work::Glow).unwrap_err().contains("bone"));
     w.floor.things[i].on = false;
     step(&mut w, Input::default());
-    assert!(w.work_bench(Work::Heat).is_err(), "dead coals");
+    assert!(w.work_bench(Work::Glow).is_err(), "dead coals");
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn hard_chips_and_tough_holds_until_it_is_heated_again() {
     assert!(iron > 0. && hard > iron * 1.2 && tough < iron * 0.8, "{iron} {hard} {tough}");
     let mut w = bathed(Stuff::Water, 150.);
     coals(&mut w);
-    w.work_bench(Work::Heat).unwrap();
+    w.work_bench(Work::Glow).unwrap();
     wait(&mut w, tuning::temper::HEATS + 0.1);
     assert!(!temper(&w).any() && heat(&w) > ALIGHT as f32 * 0.8);
 }
@@ -155,7 +155,7 @@ fn an_edge_goes_on_dark_iron() {
     step(&mut w, Input::default());
     assert!(w.work_bench(Work::Bind(Stuff::Wood)).unwrap_err().contains("glows"));
     w.lab_heat(0.);
-    w.work_bench(Work::Heat).unwrap();
+    w.work_bench(Work::Glow).unwrap();
     wait(&mut w, 0.5);
     let was = heat(&w);
     w.work_bench(Work::Bind(Stuff::Wood)).unwrap();

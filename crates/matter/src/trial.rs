@@ -205,17 +205,17 @@ mod tests {
     #[test]
     fn what_two_stuffs_do_can_be_tried_too() {
         use crate::bank::meet;
-        let rows = meeting(None, Stuff::Oil, Stuff::Iron, Some(Meet::Eat));
-        assert_eq!(met(rows), [(Stuff::Oil, Stuff::Iron, Some(Meet::Eat))]);
+        let rows = meeting(None, Stuff::Oil, Stuff::Stone, Some(Meet::Eat));
+        assert_eq!(met(rows), [(Stuff::Oil, Stuff::Stone, Some(Meet::Eat))]);
         {
             let _it = read(rows);
-            assert_eq!((meet(Stuff::Oil, Stuff::Iron), meet(Stuff::Iron, Stuff::Oil), meet(Stuff::Bile, Stuff::Iron)), (Some((Meet::Eat, true)), Some((Meet::Eat, false)), Some((Meet::Eat, true))));
+            assert_eq!((meet(Stuff::Oil, Stuff::Stone), meet(Stuff::Stone, Stuff::Oil), meet(Stuff::Bile, Stuff::Iron)), (Some((Meet::Eat, true)), Some((Meet::Eat, false)), Some((Meet::Eat, true))));
         }
-        assert_eq!(meet(Stuff::Oil, Stuff::Iron), None);
+        assert_eq!(meet(Stuff::Oil, Stuff::Stone), None);
         // A number changed as well leaves it, and taken back it is the bank again.
         let both = with(rows, Stuff::Iron, Number::Edge, 9.);
         assert_eq!((met(both).len(), changes(both).len()), (1, 1));
-        assert!(met(meeting(both, Stuff::Iron, Stuff::Oil, None)).is_empty());
+        assert!(met(meeting(both, Stuff::Stone, Stuff::Oil, None)).is_empty());
         let less = meeting(None, Stuff::Ember, Stuff::Water, None);
         assert_eq!(met(less), [(Stuff::Water, Stuff::Ember, None)]);
         { let _it = read(less); assert_eq!(meet(Stuff::Water, Stuff::Ember), None); }

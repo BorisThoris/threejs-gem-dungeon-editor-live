@@ -42,7 +42,7 @@ impl World {
         if p.gear.irons.heat[p.weapon as usize] >= ALIGHT as f32 * 0.9 { return Err("It is as hot as this fire gets.".into()); }
         Ok(())
     }
-    pub(crate) fn holds_in(&mut self) { if let Some(i) = self.hot_bench() { self.player.gear.irons.held = Some((i, self.player.weapon)); self.say("The blade lies in the fire. Stay by it."); } }
+    pub(crate) fn holds_in(&mut self) { if let Some(i) = self.hot_bench() { self.player.gear.irons.held = Some((i, self.player.weapon)); self.sees_to_fire(); self.say("The blade lies in the fire. Stay by it."); } }
 
     pub(crate) fn irons_step(&mut self) {
         let (x, y, w) = (self.player.x, self.player.y, self.player.weapon as usize);
