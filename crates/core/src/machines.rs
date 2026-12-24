@@ -8,8 +8,9 @@
 //! than one plate let the same bow go. 0 is nothing, and 1 a plate with its wire taken out. The weight of a bow comes right after it in
 //! `floor.things`.
 //!
-//! Of a bow: `n` is one more than the plate that pulled it last, or 0 if a hand did; `state` as below, `t` how far it is drawn (and past 1, how long its latch has been slipping), `v` its darts, `on` when it
-//! strains at a latch that is held down. Of a weight: `t` is how far down it is. Of a tile of chain: `state` is `DEAD` when it is broken.
+//! Of a bow: `n` is one more than the plate that pulled it last, or 0 if a hand did; `state` as below; `t` how far it is drawn, and past 1
+//! how long its latch has been slipping; `v` its darts; `on` when it strains at a latch that is held down. Of a weight: `t` is how far down
+//! it is. Of a tile of chain: `state` is `DEAD` when it is broken.
 
 use crate::building::SIDES;
 use crate::ether::Body;
