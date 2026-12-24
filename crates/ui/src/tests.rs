@@ -618,6 +618,24 @@ fn nothing_counts_what_is_hidden() {
         if d.info().1.split(|c: char| !c.is_alphabetic()).any(|w| w == n) { assert!(d.about().is_some_and(|a| a == k || a == gem_core::map::MobKind::Crown), "{d:?} gives {n} away"); }
     } }
 }
+/// The satchel tells of a pair of relics from the first half on, and not before.
+#[test]
+fn a_pair_is_told_once_there_is_half_of_it() {
+    let (atlas, _) = stage::atlas();
+    let told = |relics: Vec<Relic>| {
+        let mut sc = scene("satchel");
+        sc.world.as_mut().unwrap().player.relics = relics;
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
+        let l: Vec<String> = ui.log.lines.iter().map(|l| l.2.clone()).collect();
+        (Pair::ALL.iter().copied().filter(|p| l.iter().any(|l| l == p.name())).collect::<Vec<_>>(), l.iter().any(|l| l == "Relics"))
+    };
+    assert!(told(vec![]) == (vec![], false));
+    for &p in Pair::ALL {
+        for r in p.of() { assert!(told(vec![r]) == (vec![p], true), "{}", r.info().name); }
+        assert!(told(p.of().to_vec()) == (vec![p], true), "{}", p.name());
+    }
+}
 /// What is known is said where it would work, and with the marks off it is not.
 #[test]
 fn know_how_can_be_switched_off() {
