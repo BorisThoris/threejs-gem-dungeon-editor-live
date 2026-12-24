@@ -21,7 +21,17 @@ fn shown(lamps: vec3f, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3
     // Beyond the lamp: only enough to doubt what you see.
     let faint = g.amb.rgb * (0.6 + 0.4 * n.z + 0.35 * max(dot(n, to_eye), 0.0)) * exp(-away * g.amb.a);
     let day = daylight(p, n, faint);
-    return vec4f(color.rgb * (band(lamplight(light, day.sky) * day.lamp, dots) + day.light) + color.rgb * glow_of(color.a) * 2.6, day.sky);
+    var lamp = lamplight(light, day.sky) * day.lamp; var open = day.light;
+    if (ABOVE) {
+        // An eye takes for white what throws everything back, and sees only a tint of the lamp on it. What is that bright is held
+        // back early, or all its hollows would drown in white.
+        let white = white_of(color.rgb);
+        if (white > 0.0) {
+            lamp = mix(lamp, vec3f(max(lamp.r, max(lamp.g, lamp.b))) * vec3f(1.0, 0.92, 0.80), 0.65 * white);
+            lamp = mix(lamp, rolled(lamp, 0.3, 0.6), white); open = mix(open, rolled(open, 0.8, 0.5), white);
+        }
+    }
+    return vec4f(color.rgb * (band(lamp, dots) + open) + color.rgb * glow_of(color.a) * 2.6, day.sky);
 }
 /// The least there is to see by, whatever has gone out. Every grain holds a little ether, and that glimmers in the grain's own
 /// colour, too faintly for any but an eye that has no other light. No rule counts it, and nobody is found by it.
