@@ -1,20 +1,16 @@
 // What `compose.wgsl` asks of the world on the land. The same for a floor with a roof is `roof.wgsl`.
 const ABOVE: bool = true;
-/// How much of the sun gets past the clouds: 1 where there is none in the way.
-fn cloud_shade(at: vec3f) -> f32 {
-    if (g.sunlight.w <= 0.02) { return 1.0; }
-    let edge = 0.62 - 0.3 * g.sunlight.w;
-    return 1.0 - 0.72 * smoothstep(edge, edge + 0.12, noise(at.xy * 0.045 - vec2f(g.horizon.w * 0.02, g.horizon.w * 0.007)));
-}
 /// The light there is without a lamp; how much of a lamp's one sees by it; how much of the sky is over the place.
 struct Day { light: vec3f, lamp: f32, sky: f32 }
-fn daylight(p: vec3f, n: vec3f, faint: vec3f) -> Day {
+fn daylight(p: vec3f, n: vec3f, faint: vec3f, hangs: bool) -> Day {
     let at = (vec3f(texel_of(p, n)) + 0.5) / PPU + n * 0.06;
     let sky = opened(at);
     let b = blight_at(at.xy);
     // From above the blue of the sky, from below what the ground throws back. The side away from the sun gets less of either: that
     // is what gives a thing its shape.
-    let square = dot(n, g.sun.xyz);
+    var square = dot(n, g.sun.xyz);
+    // The sun comes through a sheet of water from behind too.
+    if (hangs) { square = max(square, 0.3 + 0.5 * abs(square)); }
     var day = mix(faint, mix(tint(BOUNCE, b).rgb, tint(SHADE, b).rgb, stepped(0.5 + 0.5 * n.z, 6.0, 0.5)) * (0.5 + 0.5 * stepped(clamp(0.6 + 0.6 * square, 0.0, 1.0), 4.0, 0.5)), sky);
     if (square > 0.0 && g.sunlight.r > 0.004) {
         day += mix(g.sunlight.rgb, g.ill[SUN].rgb * g.fair[SUN].a, b) * square * cloud_shade(at) * sunlit(at, g.sun.xyz);

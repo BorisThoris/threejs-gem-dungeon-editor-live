@@ -1,5 +1,7 @@
 //! What moves for a moment: particles, rings, flashes, shaking. Fixed pools, no allocation once warm.
 
+mod ground;
+
 mod open;
 
 use bytemuck::{Pod, Zeroable};
@@ -56,6 +58,7 @@ const EMBER: Stuff = Stuff { rgb: [255, 132, 40], glow: true, gain: 3., size: 1.
 const SPARK: Stuff = Stuff { rgb: [255, 214, 130], glow: true, gain: 4., size: 1., life: 0.32, fall: 9., drag: 1.2 };
 const GEMLIT: Stuff = Stuff { rgb: [120, 240, 255], glow: true, gain: 3., size: 1., life: 0.8, fall: -0.4, drag: 2.2 };
 const GOLD: Stuff = Stuff { rgb: [255, 210, 110], glow: true, gain: 2.5, size: 1., life: 0.8, fall: -0.3, drag: 2. };
+const FROTH: Stuff = Stuff { rgb: [206, 226, 230], glow: false, gain: 1.2, size: 1., life: 0.45, fall: 11., drag: 0.5 };
 const MAGIC: Stuff = Stuff { rgb: [170, 150, 255], glow: true, gain: 2.5, size: 1., life: 1.2, fall: -1., drag: 1.6 };
 const HEAL: Stuff = Stuff { rgb: [130, 255, 170], glow: true, gain: 2., size: 1., life: 1.2, fall: -1.2, drag: 1.6 };
 
@@ -104,11 +107,11 @@ impl Fx {
         self.base = f.ground_at(x, y);
         let own = (x - cam.eye[0]).hypot(y - cam.eye[1]) < 0.6;
         if own { (x, y) = (x + cam.fwd[0] * 0.9, y + cam.fwd[1] * 0.9); }
-        self.happen(e, x, y, n, cam);
+        self.happen(e, x, y, n, own, cam);
         self.base = 0.;
     }
 
-    fn happen(&mut self, e: &Event, x: f32, y: f32, n: f32, cam: &mut Camera) {
+    fn happen(&mut self, e: &Event, x: f32, y: f32, n: f32, own: bool, cam: &mut Camera) {
         let tau = |k: usize, of: usize| k as f32 / of as f32 * TAU;
         match e.kind {
             Ev::Splash => { self.ring(x, y, 0.1, 0.9, 0.7, [130, 190, 210], 0.35); }
@@ -139,14 +142,15 @@ impl Fx {
             }
             Ev::DryFire => { self.spray(SPARK, 3, x, y, 1.2, 0., PI, 1.2, 1.); cam.recoil(0.25); }
             Ev::Draw => cam.knock += 0.05,
-            Ev::Charges => { self.gain = 0.8; self.burst(GOLD, 8, x, y, 0.4, 1.2, 1.8); }
             Ev::Shove => { cam.recoil(-0.6); }
             Ev::Hit | Ev::BarHit => { self.shake(0.22); cam.recoil(0.35); }
             Ev::Kill | Ev::BoneDown | Ev::HarrierDown => { self.shake(0.25); }
             Ev::Hurt => { self.hurt = 1.; self.shake(0.55); cam.recoil(-1.2); cam.knock += if self.unit() < 0.5 { 1. } else { -1. }; }
             Ev::Die => { self.hurt = 1.; self.shake(0.8); }
-            Ev::Gem | Ev::Vein | Ev::PuzzleWon => { self.gain = 1.; self.burst(GEMLIT, 20, x, y, 0.5, 2.4, 2.4); self.ring(x, y, 0.1, 1.3, 0.4, [110, 230, 255], 1.2); self.flash(x, y, 0.6, 3.4, [0.3, 1.3, 1.5], 0.35); if e.kind == Ev::Vein { self.shake(0.15); } }
-            Ev::Key | Ev::ItemGet | Ev::Buy | Ev::Unlock | Ev::WeaponGet => { self.gain = 1.; self.burst(GOLD, 12, x, y, 0.7, 1.8, 2.2); self.flash(x, y, 0.7, 2.4, [1.2, 0.9, 0.4], 0.25); }
+            // Nothing was struck. It passes close before the eyes, and its own light with it.
+            Ev::Gem => { self.gain = 1.; self.flash(x, y, 0.6, 2.2, [0.25, 1., 1.15], 0.3); }
+            Ev::Vein | Ev::PuzzleWon => { self.gain = 1.; self.burst(GEMLIT, 20, x, y, 0.5, 2.4, 2.4); self.ring(x, y, 0.1, 1.3, 0.4, [110, 230, 255], 1.2); self.flash(x, y, 0.6, 3.4, [0.3, 1.3, 1.5], 0.35); if e.kind == Ev::Vein { self.shake(0.15); } }
+            Ev::Buy | Ev::Unlock | Ev::WeaponGet => { self.gain = 1.; self.burst(GOLD, 12, x, y, 0.7, 1.8, 2.2); self.flash(x, y, 0.7, 2.4, [1.2, 0.9, 0.4], 0.25); }
             Ev::Chest => { self.burst(GOLD, 24, x, y, 0.5, 1.6, 3.4); self.flash(x, y, 0.8, 3.6, [1.5, 1.1, 0.45], 0.5); }
             Ev::RelicGet | Ev::Read | Ev::DeedDone => { for k in 0..20 { let a = tau(k, 20); self.spray(MAGIC, 1, x + a.cos() * 0.6, y + a.sin() * 0.6, 0.1, a + 1.6, 0.1, 1.4, 1.8); } self.ring(x, y, 0.2, 1.6, 0.6, [170, 140, 255], 1.); self.flash(x, y, 0.8, 3.6, [0.7, 0.6, 1.5], 0.5); }
             Ev::Drink => self.burst(MAGIC, 12, x, y, 1.2, 0.9, 1.2),
@@ -216,6 +220,20 @@ impl Fx {
             Ev::GroundGives => self.shake(0.4),
             Ev::Lands => self.shake(0.8),
             Ev::TrapBreaks | Ev::TrapJams | Ev::BarsGive => self.shake(0.12),
+            // A plate goes to pieces: white, wide, and over the whole of it.
+            Ev::Shiver if e.n == gem_core::beings::OWN => { self.ring(x, y, 0.2, 1.8, 0.35, [190, 250, 255], 1.6); self.flash(x, y, 1.1, 3.4, [1.6, 3.4, 3.6], 0.2); }
+            Ev::Shiver if e.n == gem_core::tuning::changes::prism::GROWN => { self.ring(x, y, 1.2, 0.2, 0.5, [120, 240, 255], 1.2); self.flash(x, y, 1., 3., [0.5, 2., 2.2], 0.5); }
+            Ev::Shiver if e.n == gem_core::tuning::changes::prism::RINGS => self.ring(x, y, 0.2, 1.1, 0.3, [190, 250, 255], 1.),
+            // The floor heaves where a root is about to come up, as far round as it will strike and for as long as there is. The ring lies
+            // where it says, though that be underfoot. What is torn up is grains, and in the world.
+            Ev::Rustle if e.h == 0. => {
+                use gem_core::tuning::changes::briar::{ROOT_REACH, ROOT_TELL};
+                if n == gem_core::beings::OWN {
+                    self.ring(e.x, e.y, 0.1, ROOT_REACH, ROOT_TELL, [255, 196, 84], 2.);
+                    self.ring(e.x, e.y, ROOT_REACH * 0.9, ROOT_REACH, ROOT_TELL, [255, 170, 70], 1.6);
+                    if own { self.shake(0.35); }
+                } else { self.shake(if own { 0.3 } else { 0.1 }); }
+            }
             Ev::Seethe if e.n == gem_core::beings::TREADS => self.burst(EMBER, 2, x, y, 0.05, 0.8, 0.6),
             Ev::Seethe if e.n == gem_core::beings::OWN => self.shake(0.12),
             Ev::Seethe => { self.burst(EMBER, 18, x, y, 0.8, 2.4, 2.4); self.burst(SPARK, 10, x, y, 0.8, 3., 2.6); }
@@ -235,9 +253,28 @@ impl Fx {
             Ev::Knit => { self.flash(x, y, e.h, 2.2, [0.25, 0.8, 0.7], 0.3); }
             Ev::HuskRise => { self.ring(x, y, 1.6, 0.2, 0.6, [120, 240, 220], 1.2); self.flash(x, y, 0.8, 4.5, [0.5, 1.6, 1.4], 0.6); self.shake(0.2); }
             Ev::Ignite | Ev::BladeLit => { if e.kind == Ev::Ignite { self.burst(EMBER, 18, x, y, 0.6, 1.4, 2.4); } self.flash(x, y, 0.8, 4., [2.4, 1., 0.3], 0.3); }
+            // The air goes off: a light over all of it, and what was in its way is thrown out.
+            Ev::Flash => { let r = n.max(1.).sqrt(); self.flash(x, y, 0.9, 4. + r, [3., 1.7, 0.5], 0.4); self.ring(x, y, 0.4, 1. + r * 0.7, 0.5, [255, 190, 90], 1.6); self.burst(EMBER, (n * 3.).clamp(20., 90.) as usize, x, y, 0.5, 5., 2.); self.shake((0.1 + n * 0.012).min(0.6)); }
+            // It comes up through what lies there and bursts, higher the thicker that is.
+            Ev::Bubble => { self.ring(x, y, 0.04, 0.3, 0.5, [206, 214, 120], 0.5); for k in 0..3 { self.puff(x, y, 0.1 + k as f32 * 0.12, 1.5, 4., 1.3, 0.35 + 0.3 * n, [196, 204, 112], 0.35 + 0.3 * n); } }
+            Ev::Cough => if n < 0.5 { self.puff(x, y, e.h, 3., 7., 0.7, 0.3, [150, 146, 130], 0.35); },
             Ev::Consumed => { for _ in 0..5 { self.puff(x, y, 0.5, 6., 12., 1.6, 0.6, [58, 52, 52], 0.9); } }
             _ => {}
         }
+    }
+
+    /// Where falling water comes down: drops that jump and mist that stands over them.
+    pub fn cascade(&mut self, (x, y, h): (f32, f32, f32), dir: (f32, f32), drop: f32, dt: f32) {
+        let mut due = |rate: f32| { let n = rate * drop.min(5.) * dt; n as usize + (self.unit() < n.fract()) as usize };
+        let (drops, mist) = (due(34.), due(3.));
+        self.base = 0.;
+        for _ in 0..drops {
+            let (a, b) = (self.span(-0.5, 0.5), self.span(-0.12, 0.2));
+            let (x, y) = (x + dir.1 * a + dir.0 * b, y - dir.0 * a + dir.1 * b);
+            self.spray(FROTH, 1, x, y, h + 0.03, dir.1.atan2(dir.0), 1.5, 1.5, 2.6);
+            if let Some(b) = self.bits.last_mut() { b.floor = h; }
+        }
+        for _ in 0..mist { let (a, up, s) = (self.span(-0.7, 0.7), self.span(0., 0.4), self.span(0.7, 1.3)); self.puff(x + dir.1 * a + dir.0 * 0.15, y - dir.0 * a + dir.1 * 0.15, h + up, 6. * s, 26. * s, 1.7 * s, 0.34, [186, 206, 212], 0.4); }
     }
 
     /// Fire breathes; so do the things carrying it.
@@ -245,11 +282,15 @@ impl Fx {
         if self.unit() < rate * dt { let (a, b) = (self.span(-0.12, 0.12), self.span(-0.08, 0.08)); let mut s = EMBER; s.life = 1.6; self.spray(s, 1, x + a, y + b, h, 0., PI, 0.25, 1.1); if let Some(b) = self.bits.last_mut() { b.wander = 1.4; } }
         if self.unit() < rate * dt * 0.25 { self.puff(x, y, h + 0.3, 1.5, 3., 1.6, 0.16, [70, 62, 60], 0.8); }
     }
+    /// Something is about to burn: a thread of smoke.
+    pub fn smoulders(&mut self, x: f32, y: f32, h: f32, k: f32, dt: f32) { if self.unit() < (9. + 14. * k) * dt { self.puff(x, y, h, 0.4, 1.2, 1.8, 0.14 + 0.16 * k, [92, 88, 90], 0.8); } }
     pub fn fuse(&mut self, x: f32, y: f32, h: f32, dt: f32) { if self.unit() < 40. * dt { self.burst(SPARK, 1, x, y, h, 1.2, 2.2); } }
 
     /// What hangs in the air of a place, kept topped up around the view.
-    pub fn air(&mut self, biome: gem_core::map::Biome, x0: f32, y0: f32, w: f32, h: f32, dt: f32) {
+    pub fn air(&mut self, mix: &gem_core::place::Blend, x0: f32, y0: f32, w: f32, h: f32, dt: f32) {
         use gem_core::map::Biome::*;
+        let mut left = self.unit();
+        let biome = gem_core::map::Biome::ALL.into_iter().find(|b| { left -= mix.share(*b); left < 0. }).unwrap_or(Stone);
         let (rate, rgb, glow, gain, rise, wander) = match biome {
             Timber | Stone => (26., [200, 184, 160], false, 0.9, 0.02, 0.5),
             Moss => (24., [150, 230, 120], true, 0.35, 0.06, 0.8),

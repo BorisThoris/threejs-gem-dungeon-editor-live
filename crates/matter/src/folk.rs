@@ -43,6 +43,13 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     match f { Figure::Smith => smith(m, &b, &j, &p), Figure::Lamplighter => lamplighter(m, &b, &j, &p), _ => watcher(m, &b, &j, &p) }
 }
 
+/// How high the chin is, or the beard under it, of one who stands and listens.
+pub fn chin(f: Figure) -> f32 {
+    let mut parts = vec![];
+    crate::pose(f, Act::Idle, 0., &mut parts);
+    crate::plan(f).slots.iter().filter(|s| s.zone == Zone::Head).map(|s| parts[s.part as usize].put(s.at).2).fold(f32::MAX, f32::min)
+}
+
 /// A face as it is painted, from the brows down, as somebody in front of it sees it: a letter for every mark, 32 to the unit.
 /// No two halves are the same.
 fn face(m: &mut Model, skin: [u32; 3], brow: u32, iris: u32, rows: &[&str]) {
@@ -153,4 +160,17 @@ fn watcher(m: &mut Model, b: &Body, j: &Joints, p: &Pose) {
             "    dd    ",
         ]);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_chin_is_under_the_face_and_over_the_chest() {
+        for f in [Figure::Smith, Figure::Lamplighter, Figure::Watcher] {
+            let (z, top) = (chin(f), crate::plan(f).size.1);
+            println!("{f:?}: {z} of {top}");
+            assert!(z < top - 0.3 && z > top * 0.5, "{f:?}: {z} of {top}");
+        }
+    }
 }

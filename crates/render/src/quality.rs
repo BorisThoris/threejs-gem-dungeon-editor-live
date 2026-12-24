@@ -7,13 +7,17 @@
 /// One way of drawing the scene. The interface is never drawn coarser, and nothing that warns is ever left out.
 pub struct Step { /// Pixels of the picture to one of the scene's, and of those to one of the light's, each way.
     pub div: (u32, u32), /// Rays to a flame, for the soft edge of a shadow.
-    pub rays: f32 }
+    pub rays: f32, /// Grains that all trees and bushes in sight may come to, those hard by aside.
+    pub wood: u32, /// The nearest crowns, and no more of them, throw a shade.
+    pub crowns: usize, /// Lights of what is small and shines by night: how they are shared out is in `flies.rs`.
+    pub small: usize }
+const WEB: bool = cfg!(target_arch = "wasm32");
 /// From the best to the cheapest: as many as the player can choose from.
 pub const STEPS: [Step; gem_ui::QUALITY.len() - 1] = [
-    Step { div: (1, 1), rays: if cfg!(target_arch = "wasm32") { 2. } else { 4. } },
+    Step { div: (1, 1), rays: if WEB { 2. } else { 4. }, wood: if WEB { 60_000 } else { 220_000 }, crowns: 16, small: 12 },
     // Light is by far the dearest: every flame walks the floor plan again from each pixel it can reach.
-    Step { div: (1, 2), rays: 2. },
-    Step { div: (2, 1), rays: 2. },
+    Step { div: (1, 2), rays: 2., wood: if WEB { 30_000 } else { 220_000 }, crowns: 16, small: 12 },
+    Step { div: (2, 1), rays: 2., wood: if WEB { 30_000 } else { 90_000 }, crowns: 4, small: 2 },
 ];
 
 /// Seconds of play that are judged together, and the fewest frames.
@@ -290,6 +294,30 @@ mod tests {
         let went = play(&mut p, &mut m, 30.);
         assert_eq!(went.iter().map(|w| w.1).collect::<Vec<_>>(), [1, 2]);
         assert!(went[1].0 < 4.5, "{went:?}");
+    }
+    /// The title stands still twice, half a second after it came to rest and again a second and a half later, while a program is made
+    /// for the land. Whatever that takes, it is nobody's slowness, and nobody waits longer for a step because of it.
+    #[test]
+    fn a_title_that_holds_its_breath_twice_steps_as_soon() {
+        for held in [0.35, 0.7, 1., 1.6] { for first in [0.1, 0.5, 0.9, 1.3] {
+            let first_step = |card: [f32; 3], holds: &[f32], loading: bool| {
+                let (mut p, mut m, mut t, mut k) = (fresh(), Machine::new(16.67, card, 7.), 0., 0);
+                while t < 20. {
+                    // The time it holds its breath is not counted.
+                    if holds.get(k).is_some_and(|h| t >= *h) { k += 1; p.loading(loading); assert_eq!(p.frame(held, 0.007), 0); p.loading(false); }
+                    let gap = m.gap(0);
+                    t += gap;
+                    if p.frame(gap, 0.007) != 0 { return Some(t); }
+                }
+                None
+            };
+            let (slow, holds) = ([29., 21.5, 12.], [first, first + 1.5]);
+            let (without, with) = (first_step(slow, &[], false).unwrap(), first_step(slow, &holds, false).unwrap());
+            assert!(with <= without + 0.001, "held {held} s from {first} s: {with} instead of {without}");
+            assert_eq!(first_step([8.; 3], &holds, false), None, "a fast card has nothing to do with it");
+            // To call it loading is what cost the time: it throws away what had been seen.
+            if first >= 0.9 { assert!(first_step(slow, &holds, true).unwrap() > without + 0.4); }
+        } }
     }
     /// Whenever it ends within the time that is excused, and wherever in a window: no verdict rests on a frame from before that.
     #[test]

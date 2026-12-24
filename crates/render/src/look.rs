@@ -44,6 +44,14 @@ pub fn grade(b: Biome) -> Grade {
         Biome::Bone => Grade { amb: [0.110, 0.101, 0.146], low: [0.96, 0.92, 1.14], high: [1.05, 1.02, 0.9], sat: 0.98 },
     }
 }
+/// Where several meet, so much of each.
+pub fn mixed(m: &gem_core::place::Blend) -> Grade {
+    let mut all = Biome::ALL.into_iter().filter(|b| m.share(*b) > 0.);
+    let first = all.next().unwrap_or(Biome::Stone);
+    let (mut g, mut sum) = (grade(first), m.share(first));
+    for b in all { sum += m.share(b); g.toward(&grade(b), m.share(b) / sum); }
+    g
+}
 /// Above ground what palette.txt says is nearly what one sees; only greens are a little fresher, for leaves have no row there yet
 /// and came out olive. Under a roof the dark stays the biome's own.
 pub fn above(b: Biome) -> Grade { Grade { low: [0.92, 1.03, 1.], high: [0.99, 1.03, 0.94], sat: 1.12, ..grade(b) } }

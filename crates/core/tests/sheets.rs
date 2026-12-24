@@ -158,9 +158,9 @@ fn a_cut_wick_runs_dry_and_what_it_leaves_burns() {
     w.equip(Weapon::Sword);
     pin(&mut w, 1.);
     assert!(w.mobs[0].filled() == 1. && oil(&w) == 0.);
-    let mut blows = 0;
-    while w.mobs[0].hp > 57 && blows < 20 {
-        blows += 1;
+    // Through what it is wound in, and so far into it that it runs.
+    let blows = 5;
+    for _ in 0..blows {
         (w.player.x, w.player.y, w.player.ready_at) = (AT.0, AT.1 + 1.2, 0.);
         for k in 0..50 { for m in &mut w.mobs { (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; } step(&mut w, Input { attack: k == 0, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() }); }
     }

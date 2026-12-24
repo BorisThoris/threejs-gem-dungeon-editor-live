@@ -9,7 +9,7 @@ use crate::map::*;
 use crate::nav::clear;
 use crate::props::holds;
 use crate::state::*;
-use crate::tuning::{building::{ROOF_WARNS, WALL_REACH}, frame::BAY_R};
+use crate::tuning::{building::WALL_REACH, frame::BAY_R};
 use crate::tuning::ether::ETHER_SHOT;
 use crate::tuning::heat::BLADE_SEARS;
 use crate::tuning::*;
@@ -36,6 +36,8 @@ pub struct Fires {
     done: f32, keeps: f32,
     /// The pillar it has been at.
     bitten: Option<usize>,
+    /// Where it stands to have somebody under the roof, and until when it does not think again.
+    lure: Option<(f32, f32, f32)>,
 }
 
 /// What an errand is about, over the number of whatever it is.
@@ -397,27 +399,28 @@ fn topple(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
     let p = &w.player;
     for f in &w.building.falls {
         let left = f.at - w.time;
-        if left < 0.1 || left > 1.2 || !ready(w, true) { continue; }
+        if left < 0.1 || left > 1.2 || !ready(w, true) || !falls_on(w, f) { continue; }
         // Whoever stands under it is left there.
-        if w.mobs.iter().any(|m| foe(m) && (m.x - f.x).hypot(m.y - f.y) < BAY_R && far(w, m.x, m.y) < SHOVE_REACH + 0.6) { (i.attack, i.shove) = (false, false); return true; }
+        if let Some(m) = w.mobs.iter().find(|m| foe(m) && (m.x - f.x).hypot(m.y - f.y) < BAY_R && far(w, m.x, m.y) < SHOVE_REACH + 0.6) {
+            (i.attack, i.shove) = (false, false);
+            if p.lives > 1 { baits(fire, w, i, m); }
+            return true;
+        }
         // A push towards it, and they are off their feet until it lands.
         let to = |m: &Mob| { let a = way(w, m.x, m.y); (m.x + a.cos() * SHOVED - f.x).hypot(m.y + a.sin() * SHOVED - f.y) };
-        if let Some(m) = w.mobs.iter().find(|m| foe(m) && far(w, m.x, m.y) < SHOVE_REACH && seen(w, m.x, m.y) && to(m) < BAY_R) { let a = way(w, m.x, m.y); fire.strikes(w, i, a, 0., true); return true; }
+        if let Some(m) = w.mobs.iter().find(|m| foe(m) && far(w, m.x, m.y) < SHOVE_REACH && seen(w, m.x, m.y) && to(m) < PUSHED_IN && { let a = way(w, m.x, m.y); slides(w, (m.x, m.y), (m.x + a.cos() * SHOVED, m.y + a.sin() * SHOVED)) }) { let a = way(w, m.x, m.y); fire.strikes(w, i, a, 0., true); return true; }
     }
     // While there is more to come down beside them the blade waits: it is the roof that is to have them. They are led to
     // where a push sends them under it.
-    let next = w.building.falls.iter().filter(|f| f.at - w.time > 0.1 && f.at - w.time < ROOF_WARNS && far(w, f.x, f.y) < 5. && seen(w, f.x, f.y)).min_by(|a, b| a.at.total_cmp(&b.at));
-    if let (Some(f), Some(m)) = (next, w.mobs.iter().filter(|m| foe(m) && seen(w, m.x, m.y)).min_by(|a, b| far(w, a.x, a.y).total_cmp(&far(w, b.x, b.y)))) && far(w, m.x, m.y) < 3. && p.lives > 1 {
+    let next = w.building.falls.iter().any(|f| f.at - w.time > 0.1 && far(w, f.x, f.y) < 5. && seen(w, f.x, f.y));
+    if next && let Some(m) = w.mobs.iter().filter(|m| foe(m) && seen(w, m.x, m.y)).min_by(|a, b| far(w, a.x, a.y).total_cmp(&far(w, b.x, b.y))) && far(w, m.x, m.y) < 5. && p.lives > 1 {
         i.attack = false;
-        // Out of the way of a blow first, as ever, or they are pushed out of it.
-        if matches!(m.mode, Mode::Windup | Mode::Attack) {
+        // Whoever leaps, and the Warden, cannot be stepped back from.
+        if matches!(m.mode, Mode::Windup | Mode::Attack) && (m.reaches(m.best()).dash > 0. || m.kind == MobKind::Warden) {
             if far(w, m.x, m.y) < SHOVE_REACH && ready(w, true) { fire.strikes(w, i, way(w, m.x, m.y), 0., true); }
             return true;
         }
-        // Across from that, with them between.
-        let a = (p.y - f.y).atan2(p.x - f.x);
-        let side = (m.y - p.y) * a.cos() - (m.x - p.x) * a.sin();
-        if side.abs() > 0.2 { let b = a + side.signum() * 1.2; let to = (f.x + b.cos() * 2.4, f.y + b.sin() * 2.4); if stands(&w.floor, p.x + (to.0 - p.x).signum() * 0.3, p.y + (to.1 - p.y).signum() * 0.3) { go(w, i, to); } }
+        baits(fire, w, i, m);
         return true;
     }
     if !ready(w, false) { return false; }
@@ -431,6 +434,84 @@ fn topple(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
     if g.balls == 0 && d < g.reach.min(WALL_REACH) + 0.38 && !w.mobs.iter().any(|m| m.fightable() && far(w, m.x, m.y) - 0.35 <= g.reach && crate::sim::angle_gap(way(w, m.x, m.y), a) <= g.arc.to_radians()) { fire.strikes(w, i, a, 0., false); return true; }
     if p.charges > 0 && has_gun(w) && d < 8. && shot_at(w, t) { fire.shoots(w, i, a); return true; }
     false
+}
+
+/// Whoever comes halts where they can strike, and a push sends them back the way they came. So the player goes where one or
+/// the other is under something at the time it comes down, steps back from the blow, and is there again for the next.
+fn baits(fire: &mut Fires, w: &World, i: &mut Input, m: &Mob) {
+    let p = &w.player;
+    let near = m.reaches(m.best()).near;
+    let d = far(w, m.x, m.y);
+    let blow = m.mode == Mode::Windup;
+    if blow && d < near + STEPS_BACK {
+        // Too late to be out of it.
+        if m.t > m.tell() - 0.15 && d < near + 0.25 && ready(w, true) { fire.strikes(w, i, way(w, m.x, m.y), 0., true); return; }
+        // Straight back, or past a wall or what else is coming down.
+        let a = (p.y - m.y).atan2(p.x - m.x);
+        let at = |a: f32| (p.x + a.cos() * 0.4, p.y + a.sin() * 0.4);
+        if let Some(a) = [0., 0.5, -0.5, 1., -1.].iter().map(|k| a + k).find(|a| { let (x, y) = at(*a); fits(w, x, y) && clear_of(w, x, y) >= OFF.min(clear_of(w, p.x, p.y)) }) { go(w, i, at(a)); return; }
+    }
+    // One place, and there: whoever thinks again at every step only leads them round in a ring.
+    let to = match fire.lure { Some((x, y, until)) if w.time < until && clear_of(w, x, y) >= OFF - 0.01 => (x, y), _ => {
+        let spots = w.building.falls.iter().flat_map(|f| [OFF, OFF + 0.4, OFF + 0.8, near + SHOVED].into_iter().flat_map(move |r| (0..16).map(move |k| { let a = k as f32 * TAU / 16.; (f.x + a.cos() * r, f.y + a.sin() * r) })));
+        let spots = spots.filter(|s| fits(w, s.0, s.1) && clear_of(w, s.0, s.1) >= OFF - 0.01).chain(fire.lure.map(|l| (l.0, l.1)).filter(|s| clear_of(w, s.0, s.1) >= OFF - 0.01));
+        let Some((_, to)) = spots.map(|s| (promises(w, m, s, near) - 0.03 * far(w, s.0, s.1) + if fire.lure.is_some_and(|l| (l.0, l.1) == s) { 0.15 } else { 0. }, s)).max_by(|a, b| a.0.total_cmp(&b.0)) else { return };
+        fire.lure = Some((to.0, to.1, w.time + 0.2));
+        to
+    } };
+    (i.mx, i.my) = (0., 0.);
+    if far(w, to.0, to.1) < 0.12 { return; }
+    let next = round(w, (p.x, p.y), to);
+    let a = way(w, next.0, next.1);
+    // Not back into a blow that is still to come.
+    if !(blow && (p.x + a.cos() * 0.15 - m.x).hypot(p.y + a.sin() * 0.15 - m.y) < d.min(near + STEPS_BACK)) { go(w, i, next); }
+}
+/// Nothing catches whoever is pushed from here to there.
+fn slides(w: &World, a: (f32, f32), b: (f32, f32)) -> bool { (1..=4).all(|k| { let u = k as f32 / 4.; fits(w, a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u) }) }
+/// Somebody can stand under it, and it has not found its rest since it warned.
+fn falls_on(w: &World, f: &crate::building::Fall) -> bool { stands(&w.floor, f.x, f.y) && match f.load { crate::support::Load::Bay(tile) => f.loose || w.bay_goes(tile), _ => true } }
+/// There is room for a body.
+fn fits(w: &World, x: f32, y: f32) -> bool { !crate::nav::bumps(&w.floor, x, y, PLAYER_R, &w.sim.walk) }
+/// The next step on the way there: round all that comes down, not under it.
+fn round(w: &World, at: (f32, f32), to: (f32, f32)) -> (f32, f32) {
+    if (1..6).all(|k| { let u = k as f32 / 6.; clear_of(w, at.0 + (to.0 - at.0) * u, at.1 + (to.1 - at.1) * u) >= OFF - 0.1 }) { return to; }
+    let falls = &w.building.falls;
+    let n = falls.len() as f32;
+    let c = falls.iter().fold((0., 0.), |c, f| (c.0 + f.x / n, c.1 + f.y / n));
+    let r = falls.iter().map(|f| (f.x - c.0).hypot(f.y - c.1)).fold(0., f32::max) + OFF + 0.15;
+    let (a, b) = ((at.1 - c.1).atan2(at.0 - c.0), (to.1 - c.1).atan2(to.0 - c.0));
+    let a = a + ((b - a + TAU * 1.5).rem_euclid(TAU) - TAU / 2.).clamp(-0.5, 0.5);
+    (c.0 + a.cos() * r, c.1 + a.sin() * r)
+}
+/// How much of the roof would have them, if the player went there and stayed: thought through in tenths of a second. They come
+/// straight on, round what stands in the way, halt where they can strike, and go back the way they came when they are pushed.
+fn promises(w: &World, m: &Mob, to: (f32, f32), near: f32) -> f32 {
+    const BEAT: f32 = 0.1;
+    let (mut me, mut them) = ((w.player.x, w.player.y), (m.x, m.y));
+    let mut busy = match m.mode { Mode::Stagger => m.timer - m.t, Mode::Windup => m.tell() - m.t + m.spent(), Mode::Attack => m.spent() - m.t, _ => 0. };
+    let mut push_at = w.player.shove_at - w.time;
+    let falls: Vec<_> = w.building.falls.iter().filter(|f| falls_on(w, f)).map(|f| (f.x, f.y, f.at - w.time)).collect();
+    let end = falls.iter().map(|f| f.2).fold(0., f32::max);
+    let (mut t, mut worth) = (0., 0.);
+    while t < end {
+        let next = round(w, me, to);
+        let d = (next.0 - me.0).hypot(next.1 - me.1);
+        if d > 0.05 { let k = (WALK * BEAT / d).min(1.); let on = (me.0 + (next.0 - me.0) * k, me.1 + (next.1 - me.1) * k); if fits(w, on.0, on.1) { me = on; } }
+        let (dx, dy) = (me.0 - them.0, me.1 - them.1);
+        let d = dx.hypot(dy).max(0.01);
+        let back = (them.0 - dx / d * SHOVED, them.1 - dy / d * SHOVED);
+        if t >= push_at && d < SHOVE_REACH - 0.1 && slides(w, them, back) && falls.iter().any(|f| (0.2..1.1).contains(&(f.2 - t)) && (back.0 - f.0).hypot(back.1 - f.1) < PUSHED_IN) { (them, busy, push_at) = (back, 1.2, t + SHOVE_RECOVERY); }
+        else if busy > 0. { busy -= BEAT; }
+        else if d < near { busy = m.tell() + m.spent(); }
+        else {
+            let a = dy.atan2(dx);
+            let free = |a: f32| fits(w, them.0 + a.cos() * BONE_SPEED * BEAT, them.1 + a.sin() * BONE_SPEED * BEAT);
+            if let Some(a) = [0., 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6].iter().map(|k| a + k).find(|a| free(*a)) { them = (them.0 + a.cos() * BONE_SPEED * BEAT, them.1 + a.sin() * BONE_SPEED * BEAT); }
+        }
+        for f in falls.iter().filter(|f| (t..t + BEAT).contains(&f.2)) { worth += (1. - (them.0 - f.0).hypot(them.1 - f.1) / BAY_R).max(0.); }
+        t += BEAT;
+    }
+    worth
 }
 
 /// Off what is alight, and not onto it; and no fire on the blade where the player stands in what would burn.
@@ -483,13 +564,21 @@ fn go(w: &World, i: &mut Input, t: (f32, f32)) { let a = way(w, t.0, t.1); (i.mx
 /// How far round a pillar what it holds up comes down, near enough.
 const UNDER: f32 = 1.8;
 /// And how far a shove sends whoever walks, in tiles.
-const SHOVED: f32 = 2.;
+const SHOVED: f32 = 1.6;
+/// As near as the player stands to the middle of what comes down, of their own will.
+const OFF: f32 = BAY_R + 0.7;
+/// How near the middle of it a push has to send them.
+const PUSHED_IN: f32 = BAY_R - 0.15;
+/// How much further than its reach they step back from a blow.
+const STEPS_BACK: f32 = 0.4;
+/// How far a place is from the nearest thing that comes down, however late: between two of them one is caught.
+fn clear_of(w: &World, x: f32, y: f32) -> f32 { w.building.falls.iter().map(|f| (x - f.x).hypot(y - f.y)).fold(f32::MAX, f32::min) }
 /// Out from under what is coming down.
 fn from_under(w: &World, i: &mut Input) {
     let p = &w.player;
     let safe = BAY_R + 0.35;
     // Every bay of it comes down by itself, and out from under one is no use under the next.
-    let clear_of = |x: f32, y: f32| w.building.falls.iter().map(|f| (x - f.x).hypot(y - f.y)).fold(f32::MAX, f32::min);
+    let clear_of = |x: f32, y: f32| clear_of(w, x, y);
     let d = clear_of(p.x, p.y);
     if d >= safe + 0.3 { return; }
     if d >= safe { if clear_of(p.x + i.mx * 0.3, p.y + i.my * 0.3) < d { (i.mx, i.my) = (0., 0.); } return; }

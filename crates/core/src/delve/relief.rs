@@ -2,7 +2,9 @@
 //! For the eye only. Doorways are always level with one another; everything between them may step a quarter at a time.
 
 use super::layout::Plot;
+use crate::land::Soil;
 use crate::map::{Biome, DOOR_H, DoorKind, Floor, RoomKind, STEP, Tile, ThingKind};
+use crate::place::Shape;
 use crate::rng::Rng;
 use RoomKind::*;
 use ThingKind::*;
@@ -22,7 +24,7 @@ pub const HALL: usize = 200;
 enum Lie { Level, Well, Mound, Stage, Drop }
 
 /// Steps outwards from `seeds` over the tiles `on` allows. The seeds count as `first`.
-fn spread(w: usize, n: usize, seeds: Vec<usize>, first: i32, on: impl Fn(usize) -> bool) -> Vec<i32> {
+pub(crate) fn spread(w: usize, n: usize, seeds: Vec<usize>, first: i32, on: impl Fn(usize) -> bool) -> Vec<i32> {
     let mut d = vec![0; n];
     for &i in &seeds { d[i] = first; }
     let mut q = seeds;
@@ -43,7 +45,9 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
     let beside = |i: usize| [i + 1, i - 1, i + w, i - w];
     // How deep in its room a tile lies, counted from the walls and from the ways in; and how far along its passage.
     let room = |i: usize| f.room_at[i];
-    let same = |i: usize, j: usize| f.tiles[j].open() && room(i) == room(j);
+    // Where a wall was broken through, the built part keeps its shape, and the rock behind is no part of it.
+    let rock: Vec<bool> = (0..n).map(|i| f.soil.get(i) == Some(&Soil::Rock)).collect();
+    let same = |i: usize, j: usize| f.tiles[j].open() && room(i) == room(j) && rock[i] == rock[j];
     let walls: Vec<usize> = open.iter().copied().filter(|&i| room(i) >= 0 && round(i).iter().any(|&j| !same(i, j))).collect();
     let gates: Vec<usize> = open.iter().copied().filter(|&i| room(i) >= 0 && beside(i).iter().any(|&j| f.tiles[j].open() && !same(i, j))).collect();
     let (mut rim, mut deep) = (spread(w, n, walls, 1, |i| room(i) >= 0), spread(w, n, gates, 1, |i| room(i) >= 0));
@@ -53,7 +57,7 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
 
     let mut q = vec![0i32; n];
     for r in 0..f.rooms.len() {
-        let (kind, biome) = (f.rooms[r].kind, f.rooms[r].biome);
+        let kind = f.rooms[r].kind;
         let m = &f.rooms[r];
         let all: Vec<usize> = (m.y..m.y + m.h).flat_map(|y| (m.x..m.x + m.w).map(move |x| (y * wide + x) as usize)).filter(|&i| f.room_at[i] == r as i16).collect();
         let (hall, lying) = (all.len() > HALL, m.w >= m.h);
@@ -66,8 +70,11 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
         let lie = if f.made_of(r).is_some_and(|m| m.sinks()) { Lie::Well } else { lie };
         // One that goes round something is too narrow for a well with a brim that wide, and what is let into it needs one.
         let brim = if f.made_of(r).is_some_and(|m| m.sinks()) && all.iter().all(|&i| rim[i] < 3) { 1 } else { 2 };
+        // What lies low has to have somewhere low to lie, and what must not come to it stands on the level.
+        let bed = f.made.iter().find(|m| m.room == r && m.what.hollows()).and_then(|m| Some((m.what, m.lies.first()?))).map(|(m, l)| (m, l.x as i32, l.y as i32));
         for &i in &all {
             let (rim, deep) = (rim[i], deep[i]);
+            if let Some(b) = bed { q[i] = -b.0.hollow(i as i32 % wide - b.1, i as i32 / wide - b.2); continue; }
             q[i] = match kind {
                 Normal | Treasure => match lie {
                     Lie::Level => 0,
@@ -89,7 +96,7 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
         for &i in &all {
             let (x, y) = (i as i32 % f.w, i as i32 / f.w);
             let vault = (LOW + (rim[i] - 1) as f32 * 0.5).min(top);
-            let mut c = match biome {
+            let mut c = match f.built_at(i) {
                 _ if hall || matches!(kind, Shrine | Exit | Arena) => if rim[i] < 3 { LOW } else { vault.max(top - 0.5) },
                 // Never touched by a mason.
                 Biome::Moss => { let mut h = Rng::new(salt ^ (y / 2 * 512 + x / 2) as u32); vault.min(top) - h.int(0, 2) as f32 * 0.25 }
@@ -104,7 +111,7 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
 
     // A long passage goes down and up again, or over; its roof goes with it, and lifts once in the middle.
     for way in &p.ways {
-        let (swing, bay) = if way.hidden || way.gate || way.core < 28 { (0, false) } else { (*rng.pick(&[-1, -1, 0, 1]), rng.chance(0.6)) };
+        let (swing, bay) = if way.dug || way.gate || way.core < 28 { (0, false) } else { (*rng.pick(&[-1, -1, 0, 1]), rng.chance(0.6)) };
         let far = way.tiles.iter().map(|&(x, y)| along[(y * f.w + x) as usize]).max().unwrap_or(1);
         for &(x, y) in &way.tiles {
             let i = (y * f.w + x) as usize;
@@ -141,6 +148,18 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
     }
     for &i in &open { f.ground[i] = q[i] as f32 * STEP; }
     for &i in &open { f.ceil[i] = if f.door_at[i] >= 0 { if f.doors[f.door_at[i] as usize].kind == DoorKind::Arch { ARCH } else { DOOR_H } } else if f.room_at[i] >= 0 { f.ceil[i].max(f.ground[i] + HEAD) } else { f.ceil[i] + f.ground[i].max(0.) }; }
+    // Where nobody built, the ground lies as it likes, with dice of its own. What has its hollow made to order keeps it.
+    for r in 0..f.rooms.len() {
+        if f.site(r).shape == Shape::Cave && f.made_of(r).is_some_and(|m| m.hollows()) { continue; }
+        let on: Vec<bool> = (0..n).map(|i| rock[i] && f.room_at[i] == r as i16).collect();
+        if on.contains(&true) { let salt = Rng::named(f.seed, &format!("cave{}:{r}", f.depth)).next(); super::caves::lie(f, on, Some(r), super::caves::PLAIN, salt); }
+    }
+    for (k, way) in p.ways.iter().enumerate().filter(|w| w.1.dug) {
+        let mut on = vec![false; n];
+        for &(x, y) in &way.tiles { let i = (y * f.w + x) as usize; on[i] = rock[i]; }
+        let salt = Rng::named(f.seed, &format!("dug{}:{k}", f.depth)).next();
+        super::caves::lie(f, on, None, super::caves::PLAIN, salt);
+    }
     clad(f);
 }
 

@@ -25,7 +25,9 @@ pub struct Ways {
     /// By bits: the cracked wall, the crates and the statue are out of the way, and stay out of it.
     pub open: u8,
 }
+crate::pack::pack!(Ways { above, by, dives, open });
 impl Ways {
+    pub(crate) fn sane(&self) -> bool { (self.by as usize) < WAYS.len() && self.open < 8 }
     pub(crate) fn to_text(self) -> String { if self.above { format!(" ways={},{},{}", self.by, self.dives, self.open) } else { String::new() } }
     pub(crate) fn from_text(s: Option<&str>) -> Ways {
         let v: Vec<u32> = s.unwrap_or("").split(',').filter_map(|n| n.parse().ok()).collect();
@@ -113,6 +115,7 @@ impl World {
                 f.flags[i] = 0;
                 if k == 0 { (f.tiles[i], f.room_at[i], f.ceil[i], f.ground[i]) = (Tile::Floor, Spot::Yard as i16, land::SKY, land::YARD_H); }
             } }
+            f.raise_lodge();
             f.raise_house(&self.shown);
             f.start = if dives == 0 { START } else { WAYS[by] };
             return f;
@@ -143,7 +146,18 @@ impl World {
         if self.ways.open != was { self.write_checkpoint(); }
     }
     /// Whoever goes down, with what they take along: the first time and every other, what they always began with (`docs/ETHER.md` §9).
-    fn carried(&self) -> Player { World::arriving(self.seed, self.delver, blank(0, 0, 1, 1, vec![])).player }
+    /// It is the same lantern and the same blades, so what was done to those up here stays done. Nobody goes down with worse than new.
+    fn carried(&self) -> Player {
+        let mut p = World::arriving(self.seed, self.delver, blank(0, 0, 1, 1, vec![])).player;
+        let had = &self.player;
+        p.gear.cracked &= had.gear.cracked;
+        p.oil = p.oil.max(had.oil);
+        for w in p.weapons.iter().map(|w| *w as usize) {
+            let (new, own) = (&mut p.gear.bound.edges[w], had.gear.bound.edges[w]);
+            if own.is_some_and(|o| new.is_none_or(|n| o.left >= n.left)) { *new = own; }
+        }
+        p
+    }
     /// Down from above. The first time it is the run that was begun; after that, another one, from the beginning.
     pub(crate) fn go_under(&mut self, by: usize) {
         self.note_open();
@@ -163,6 +177,8 @@ impl World {
         self.enter(DEEP[by]);
         (self.phase, self.phase_t) = (Phase::Descend, 0.);
     }
+    /// Up by the way one came, from wherever one is.
+    pub fn lab_up(&mut self) { self.go_up(UP + self.ways.by as i32); }
     /// Up into the open, by the stair with this number.
     pub(crate) fn go_up(&mut self, n: i32) {
         self.home_hears(crate::home::Fate::Back);

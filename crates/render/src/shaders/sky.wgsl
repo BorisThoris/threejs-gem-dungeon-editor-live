@@ -14,9 +14,31 @@ fn outside(p: vec3f) -> vec3f {
 }
 /// How steep the cones are that hold the land, as `CONE` in level.rs has it.
 const CONE: f32 = 0.5;
-/// Whether the sun gets to a point: over the tops of what is solid, and not through a roof. Nothing round a tile stands higher than the
+/// What gets through the crowns between a point and the light: whole flecks of it, on the picture's own grid, that move with the leaves.
+/// The deeper the leaves it comes through, the fewer, in one crown or in several. What is within a crown has its own shade already
+/// (`tree.rs`). The loop only adds up, and the flecks are asked for once after it: Direct3D writes a short loop out as often as it runs.
+fn crowns(p: vec3f, to: vec3f) -> f32 {
+    var deep = 0.0;
+    for (var i = 0; i < 16; i++) {
+        let a = g.crowns[i * 2];
+        if (a.w <= 0.0) { break; }
+        let b = g.crowns[i * 2 + 1];
+        // As if the crown were a ball, one across to its middle.
+        let o = (p - a.xyz) * vec3f(a.w, a.w, b.w);
+        let far = dot(o, o);
+        let near = min(dot(o, b.xyz), 0.0);
+        if (far > 1.0) { deep += sqrt(max(1.0 - far + near * near, 0.0)); }
+    }
+    if (deep <= 0.0) { return 1.0; }
+    // Where the light comes through a level as high as crowns are, the same for all of them: so there is no seam between two.
+    let at = floor((p.xy + to.xy * ((4.0 - p.z) / max(to.z, 0.05))) * 16.0) / 16.0;
+    let q = at + g.wind.xy * sin(dot(at, vec2f(0.3, 0.2)) - g.wind.w) * 0.02;
+    let gaps = noise(q * 2.6) * 0.72 + hash(floor(q * 9.0)) * 0.28;
+    return step(0.36 + 0.27 * min(deep, 1.7), gaps);
+}
+/// Whether the sun gets to a point past stone and roofs: over the tops of what is solid, and not through a roof. Nothing round a tile stands higher than the
 /// cone that opens upwards from it, so a ray that is over its foot has that much way to go before anything could be in it.
-fn sunlit(at: vec3f, to: vec3f) -> f32 {
+fn past_stone(at: vec3f, to: vec3f) -> f32 {
     let p = outside(at);
     var t = vec2i(floor(p.xy));
     // Under a roof, light only comes in at the side: how high the roof is, or far up where there is none.
@@ -63,6 +85,11 @@ fn sunlit(at: vec3f, to: vec3f) -> f32 {
         }
     }
     return 1.0;
+}
+/// How much of the sun gets to a point. The leaves are asked once: what a program calls is written out at each place that calls it.
+fn sunlit(at: vec3f, to: vec3f) -> f32 {
+    if (past_stone(at, to) <= 0.0) { return 0.0; }
+    return crowns(at, to);
 }
 /// How much of the sky is over a point, 0 to 1: day comes some way in under a roof and dies there, step by step.
 fn opened(at: vec3f) -> f32 {
@@ -213,21 +240,7 @@ fn heavens(way: vec3f, dots: f32) -> vec3f {
     c = mix(c, glow.rgb, stepped(halo, 7.0, dots) * 0.85);
     if (s > 0.9988) { c = vec3f(5.0, 4.2, 2.9); }
     if (m > 0.9990) { let k = noise(way.xy * 90.0 + 4.0); c = mix(c, mix(vec3f(0.86, 0.93, 1.05), vec3f(1.1, 0.24, 0.12), g.omens.x) * (0.8 + 0.5 * step(0.45, k)), 0.3 + 0.7 * step(0.1, g.fill.w)); }
-    if (way.z > 0.015) {
-        // clouds: on a sheet a good way up, lit from the side of the sun.
-        let q = way.xy / (way.z + 0.09) * 1.5 + vec2f(g.horizon.w * 0.012, g.horizon.w * 0.004);
-        let thick = noise(q) * 0.55 + noise(q * 2.3 + 7.0) * 0.3 + noise(q * 5.1 + 3.0) * 0.15;
-        let edge = mix(0.66, 0.28, g.sunlight.w);
-        let body = smoothstep(edge, edge + 0.16, thick);
-        let k = stepped(body, 3.0, dots);
-        let q2 = q + g.sun.xy * 0.2;
-        let beyond_ = noise(q2) * 0.55 + noise(q2 * 2.3 + 7.0) * 0.3 + 0.075; // the finest of it would not show
-        let lit = stepped(clamp((thick - beyond_) * 5.0 + 0.62 - 0.35 * body, 0.0, 1.0), 4.0, dots);
-        var white = mix(tint(CLOUD_SHADE, b).rgb, tint(CLOUD_LIT, b).rgb, lit);
-        white = mix(white, tint(CLOUD_HEAVY, b).rgb, smoothstep(0.6, 1.0, g.sunlight.w) * (1.0 - lit) * 0.8);
-        white = mix(white, tint(CLOUD_RIM, b).rgb, step(body, 0.5) * pow(max(s, 0.0), 6.0));
-        c = mix(c, white, k * smoothstep(0.015, 0.12, way.z));
-    }
+    c = showers(way, clouded(way, c, b, dots), b, dots);
     if (g.omens.w > 0.01) { c = bow(c, way, dots); }
     // Mountains to the north and the west; to the south and the east a few islands. The further off, the more of the air.
     let round = atan2(way.y, way.x);

@@ -390,6 +390,8 @@ fn gather(mut w: World, s: Stuff) -> u16 {
     w.player.weapons.push(Weapon::Axe);
     w.equip(Weapon::Axe);
     w.mobs.retain(|m| m.kind != MobKind::Warden);
+    // Nor does the ground give way: what is asked is what there is on this floor.
+    for t in w.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) { t.gone = true; }
     let walk = w.floor.reachable(false);
     let has = |f: gem_matter::Figure| gem_matter::plan(f).slots.iter().filter(|q| q.stuff == s).count();
     let mut places: Vec<(usize, f32, f32, bool)> = w.mobs.iter().filter(|m| m.fightable()).map(|m| (has(m.figure()), m.x, m.y, false))

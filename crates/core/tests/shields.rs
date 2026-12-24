@@ -11,7 +11,7 @@ const DOWN: f32 = -UP;
 /// Open floor, and one guard on it who looks at the player from `d` away, with his shield up if he has one.
 fn meet(clad: bool, shield: bool, d: f32) -> World {
     let mut w = World::lab(5);
-    w.floor.things.clear();
+    (w.floor.things, w.floor.made) = Default::default();
     w.mobs.clear();
     place(&mut w, 9.5, 6. + d);
     let id = w.lab_guard(9.5, 6., clad);
@@ -308,7 +308,7 @@ fn iron_that_went_into_water_hot_snaps_until_it_has_been_hot_again() {
 #[test]
 fn a_creature_goes_on_with_a_stump() {
     let mut w = World::lab(5);
-    w.floor.things.clear();
+    (w.floor.things, w.floor.made) = Default::default();
     w.mobs.clear();
     w.lab_shield(None);
     wait(&mut w, 1.6);

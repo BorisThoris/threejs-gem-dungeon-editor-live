@@ -50,14 +50,15 @@ pub fn colour(s: Stuff) -> [u8; 3] {
 }
 
 /// Grains that go in one blow, counted by stuff: what most of them are, and their colour between them.
-#[derive(Default)]
-pub(crate) struct Tally { of: [(u32, [u32; 3]); 32] }
+pub(crate) struct Tally { of: [(u32, [u32; 3]); KINDS] }
+impl Default for Tally { fn default() -> Tally { Tally { of: [Default::default(); KINDS] } } }
 impl Tally {
-    pub fn add(&mut self, s: &Skin) { let (n, rgb) = &mut self.of[s.stuff as usize & 31]; *n += 1; for k in 0..3 { rgb[k] += s.rgb[k] as u32; } }
+    pub fn add(&mut self, s: &Skin) { let (n, rgb) = &mut self.of[s.stuff as usize]; *n += 1; for k in 0..3 { rgb[k] += s.rgb[k] as u32; } }
     /// Each stuff there is something of.
     pub fn each(&self) -> impl Iterator<Item = (Stuff, [u8; 3], u32)> + '_ { self.of.iter().zip(Stuff::ALL).filter(|(t, _)| t.0 > 0).map(|((n, rgb), s)| (s, rgb.map(|c| (c / n) as u8), *n)) }
 }
-const _: () = assert!(Stuff::ALL.len() <= 32);
+const KINDS: usize = Stuff::ALL.len();
+const _: () = assert!(KINDS < 64, "`Flakes` has six bits for it");
 
 impl World {
     /// What a wall is of behind its face, `h` above the ground before it, and its colour there. `out` is the way that face looks.
@@ -172,6 +173,9 @@ impl World {
                 Ev::Crack => { let f = self.player.face; self.flies_off(Stuff::Gem, PANE, 30, (e.x + f.cos() * 0.6, e.y + f.sin() * 0.6, 1.), None, 1.2, 0.6); }
                 // A blade breaks across: iron torn from iron.
                 Ev::Snaps => self.strikes_fire(Stuff::Iron, (e.x, e.y, e.h), None, 0.4),
+                // One plate of crystal has been struck, and whatever has leaves loses some when it stirs.
+                Ev::Shiver if e.n == crate::tuning::changes::prism::RINGS => self.flies_off(Stuff::Gem, colour(Stuff::Gem), 8, (e.x, e.y, e.h), None, 2.2, 1.2),
+                Ev::Rustle if e.h > 0. => self.flies_off(Stuff::Creeper, colour(Stuff::Creeper), if e.n == crate::beings::STRIKES { 10 } else { 5 }, (e.x, e.y, 0.8), None, 1.4, 0.8),
                 Ev::CrownLoses => self.strikes_fire(Stuff::Iron, (e.x, e.y, 2.), None, 1.),
                 Ev::Ratchet if e.n == crate::beings::OWN => self.strikes_fire(Stuff::Iron, (e.x, e.y, 1.2), None, 0.2),
                 Ev::Slosh if e.n != crate::beings::TREADS => { let of = anatomy(Figure::Slime).bleeds.unwrap_or(Stuff::Water); self.flies_off(of, colour(of), 20, (e.x, e.y, 0.3), None, 1.4, 1.4); }
@@ -195,7 +199,7 @@ mod tests {
             assert!((f.speed - g.speed).abs() + (f.up - g.up).abs() < 0.01);
             assert_eq!(Flakes { speed: 0., up: 0., ..f }, Flakes { speed: 0., up: 0., ..g });
         }
-        assert_eq!(Flakes::of(63), None);
+        assert_eq!(Flakes::of(63), None, "no such stuff");
         let much = Flakes { of: Stuff::Stone, rgb: [0; 3], lost: MOST * 9, speed: 99., up: 99., how: How::Broken };
         assert_eq!(Flakes::of(much.pack()).map(|f| (f.of, f.lost, f.how)), Some((Stuff::Stone, MOST, How::Broken)), "too much is cut short, and spoils nothing beside it");
     }

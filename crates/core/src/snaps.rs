@@ -22,10 +22,12 @@ use std::sync::OnceLock;
 pub struct Blade { pub broke: Broke, /// How far through its haft is burnt, 0 to 1.
     pub char: f32, /// It has been in water hot.
     pub brittle: bool }
+crate::pack::pack!(Blade { broke, char, brittle });
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Broke { #[default] No, /// A stump of the blade is left.
     Snapped, /// The haft is, and no head.
     Headless }
+crate::pack::pack_enum!(Broke { No, Snapped, Headless });
 
 /// A thing one holds, along its length.
 pub struct Length { /// Where each place is, from the butt at 0 to the tip at 1; below 0 is no part of it.

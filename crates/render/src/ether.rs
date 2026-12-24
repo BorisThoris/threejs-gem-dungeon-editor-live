@@ -17,8 +17,8 @@ use gem_matter::Stuff as Stuffs;
 use gem_matter::{Act, Part, bank::sears, pose, yaw};
 #[path = "swarm.rs"]
 mod swarm;
-#[path = "flies.rs"]
-pub mod flies;
+#[path = "flung.rs"]
+pub mod flung;
 use swarm::{Birth, Kind, Swarm};
 use gem_ui::{Screen, UiFrame};
 use std::f32::consts::PI;
@@ -156,7 +156,7 @@ pub struct Ether {
     pour_pipe: RenderPipeline, deep_pipe: RenderPipeline, copy_pipe: RenderPipeline, world_pipe: RenderPipeline, dust_pipe: Waits, glass_pipe: Waits,
     pour_group: BindGroupLayout, pour_data: Buffer, air_data: Buffer, air: BindGroup, vats: Option<Vats>,
     world: Ring, glass: Ring, swarm: Option<Swarm>, /// The swarm, while it is being made.
-    growing: Option<swarm::Growing>, prepared: usize, clock: f32, seed: u32, ball: Ball, lamp: f32, parts: Vec<Part>, flies: Vec<Birth>,
+    growing: Option<swarm::Growing>, prepared: usize, clock: f32, seed: u32, ball: Ball, lamp: f32, parts: Vec<Part>, flung: Vec<Birth>,
     was: Shown, pour: Option<Pour>,
     /// Stops a pour at this share of its way, for pictures and for timing.
     pub hold: Option<f32>, /// The pour that has just begun, until somebody asks: its kind and its seconds.
@@ -209,7 +209,7 @@ impl Ether {
             world_pipe: pipe("motes", &airs, &m[1], ("vs", "world"), &MOTE, strip, true), dust_pipe: late("dust", ("dust", "world"), false, true),
             glass_pipe: late("motes in the glass", ("vs", "glass"), true, false),
             air: d.create_bind_group(&BindGroupDescriptor { label: Some("air"), layout: &air_group, entries: &[BindGroupEntry { binding: 0, resource: air_data.as_entire_binding() }] }),
-            pour_group, pour_data, air_data, vats: None, world: Ring::new(d, many), glass: Ring::new(d, few), swarm: None, growing: Some(Swarm::grow(gpu, module)), prepared: 0, clock: 0., seed: 0x2545_f491, ball: Ball { at: -9., from: [0.; 3], way: [1., 0., 0.], far: 0. }, lamp: 0., parts: vec![], flies: vec![],
+            pour_group, pour_data, air_data, vats: None, world: Ring::new(d, many), glass: Ring::new(d, few), swarm: None, growing: Some(Swarm::grow(gpu, module)), prepared: 0, clock: 0., seed: 0x2545_f491, ball: Ball { at: -9., from: [0.; 3], way: [1., 0., 0.], far: 0. }, lamp: 0., parts: vec![], flung: vec![],
             was: Shown { screen: Screen::Boot, floor: None }, pour: None, hold: None, begun: None,
         }
     }
@@ -402,10 +402,10 @@ impl Ether {
             // Of a wall its own grains fly, each from where it lay, and none twice.
             Ev::Off if e.n < gem_core::flakes::EVERY_WAY - 0.5 && now.broke.iter().any(|b| (b.at[0] - e.x).hypot(b.at[1] - e.y) < 0.3) && !gem_core::flakes::Flakes::of(e.cells).is_some_and(|f| f.how == gem_core::flakes::How::Glowing) => {}
             Ev::Off => if let Some(f) = gem_core::flakes::Flakes::of(e.cells) {
-                let mut out = std::mem::take(&mut self.flies);
-                flies::fly(&f, e.n, [e.x, e.y, g + e.h], now.calm, &mut || self.unit(), &mut out);
+                let mut out = std::mem::take(&mut self.flung);
+                flung::fly(&f, e.n, [e.x, e.y, g + e.h], now.calm, &mut || self.unit(), &mut out);
                 for b in out.drain(..) { self.sow(b); }
-                self.flies = out;
+                self.flung = out;
             },
             Ev::Quench => self.spray(46, [e.x, e.y, g + 0.05], 0.3, 0.7, 1.7, Kind::Smoke, &STEAM, 0., (0.9, 1.9)),
             Ev::Arc => if !now.struck.is_empty() { for _ in 0..(now.struck.len() * 2).clamp(12, 160) {

@@ -36,7 +36,12 @@ struct Globals {
     wind: vec4f,     // which way it blows and how fast; how fast; how far its gusts have come
     fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
     soak: vec4f,     // how wet the ground is; lightning; rime on what is out in the open; how much of the day it is
-    warmth: vec4f,   // the nearest place whose ground is warm from below: where, how far round, how much of it
+    warmth: vec4f,   // the nearest place whose ground is warm from below: where, how far round (0: none); how green grass is elsewhere
+    gas: vec4f,      // 1 when something else than smoke hangs in the air too; -
+    clouds: vec4f,   // how far the wind has carried the clouds, in tiles; how hard it comes down on the land
+    // The crowns of the trees next to the eye, two for each: its middle; one over how far it reaches, which is 0 for none. Then the way to the
+    // sun from it, were it a ball; one over half its height.
+    crowns: array<vec4f, 32>,
     // The colours of the land at this hour (palette.txt), where all is well and in the nearest place where it is not: see `tint`.
     fair: array<vec4f, 48>,
     ill: array<vec4f, 48>,
@@ -99,6 +104,9 @@ fn pack_marked(glow: f32, gloss: f32) -> f32 { return (floor(clamp(glow, 0.0, 1.
 fn glow_of(a: f32) -> f32 { return floor(round(a * 255.0) / 16.0) / 15.0; }
 fn gloss_of(a: f32) -> f32 { let v = round(a * 255.0); return (v - floor(v / 16.0) * 16.0) / 15.0; }
 
+/// Water that hangs in the air is all shine and stands upright, and nothing else is both.
+fn sheer(gloss: f32, n: vec3f) -> bool { return gloss > 0.97 && abs(n.z) < 0.7; }
+
 /// The light on a pixel of the scene. t2: light
 fn light_at(px: vec2i) -> vec4f { return textureLoad(t2, px / i32(g.fine.w), 0); }
 
@@ -120,8 +128,8 @@ fn hash(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.y
 fn noise(p: vec2f) -> f32 {
     let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
     // `hash` at the four corners in one go: noise is asked for in so many places that its length counts.
-    let x = fract((i.xxxx + vec4f(0.0, 1.0, 0.0, 1.0)) * 0.1031); let y = fract((i.yyyy + vec4f(0.0, 0.0, 1.0, 1.0)) * 0.1031);
-    let d = x * (y + 33.33) + y * (x + 33.33) + x * (x + 33.33);
+    let c = fract(vec4f(i, i + 1.0) * 0.1031); let x = c.xzxz; let y = c.yyww;
+    let d = x * (y + 33.33) + (x + y) * (x + 33.33);
     let h = fract((x + y + 2.0 * d) * (x + d));
     let k = mix(h.xz, h.yw, u.x);
     return mix(k.x, k.y, u.y);
@@ -146,6 +154,8 @@ fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2627, 0.678, 0.0593)); }
 fn to_srgb(c: vec3f) -> vec3f { let x = max(c, vec3f(0.0)); return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308)); }
 fn to_linear(c: vec3f) -> vec3f { return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045)); }
 
+/// How much something is white through and through, as snow is: it throws back nearly all of every colour. Below nothing is.
+fn white_of(c: vec3f) -> f32 { return smoothstep(0.66, 0.78, min(c.r, min(c.g, c.b))) * step(0.5, g.sun.w); }
 /// Brighter than `knee` a colour is held back and comes no nearer than `room` above it. Its hue stays what it was.
 fn rolled(c: vec3f, knee: f32, room: f32) -> vec3f {
     let m = max(c.r, max(c.g, c.b));
@@ -163,6 +173,21 @@ fn band(l: vec3f, dots: f32) -> vec3f {
     return l * (mix(q * q, m, 0.35) / m);
 }
 
+/// Snow at a point: how deep, how much water is in it or in the ground under it, and how packed, 0 to 1 each; packed as hard as
+/// ice above 0.8. It is in the picture of the pools, where no pool lies: `gem_core::snow::shown`. For fragments only.
+const ICE: i32 = 17; // its place in `Stuff`
+fn flakes(c: vec2i) -> vec3f {
+    let v = textureLoad(ground, clamp(c, vec2i(0), vec2i(i32(CELLS) * MAP - 1)), 0);
+    if (v.r > 0.0) { return vec3f(0.0, 0.0, 0.0); }
+    let k = u32(v.g * 255.0 + 0.5);
+    return vec3f(f32(k >> 4u) / 15.0, f32((k >> 2u) & 3u) / 3.0, select(0.0, f32(k & 3u) / 3.0, k > 15u));
+}
+fn snow_in(at: vec2f) -> vec3f {
+    let c = at * CELLS - 0.5; let i = vec2i(floor(c)); let f = c - floor(c);
+    var s = vec3f(0.0);
+    for (var k = 0; k < 4; k++) { let to = vec2i(k & 1, k >> 1u); let near = select(1.0 - f, f, to == vec2i(1)); s += flakes(i + to) * near.x * near.y; }
+    return s;
+}
 fn tile_at(t: vec2i) -> vec4f { return textureLoad(ground, clamp(t, vec2i(0), vec2i(g.out_.zw) - 1) + vec2i(0, i32(CELLS) * MAP + 1), 0); }
 
 /// Two heights out of a picture of a floor with slopes or levels: 0 ground and ceiling, 1 the top of what is solid or roofed, and the corner
@@ -177,7 +202,7 @@ fn cell_at(t: vec2i) -> Cell { return cell_of(t, tile_at(t)); }
 fn cell_of(t: vec2i, o: vec4f) -> Cell {
     var c: Cell;
     c.solid = o.r > 0.5; c.slack = 0.02;
-    if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = select(0.0, c.ground + o.g * 8.0, o.g > 0.0); return c; }
+    if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = select(0.0, c.ground + o.g * 8.0, (o.g > 0.0) & !c.solid); return c; }
     let h = high(t, 0);
     c.ground = h.x; c.ceil = h.y; c.over = h.x;
     if (c.solid || c.ceil < 90.0) { c.over = high(t, 1).x; }
@@ -259,6 +284,28 @@ fn takes_in(o: vec4f, t: vec2i, z: f32) -> f32 {
     return takes_under(o, lid(t) - z);
 }
 
+/// Water has the same five tones wherever it is, dark to white: 0 to 4.
+fn water(k: f32) -> vec3f {
+    if (k < 0.5) { return vec3f(0.010, 0.040, 0.048); }
+    if (k < 1.5) { return vec3f(0.022, 0.082, 0.092); }
+    if (k < 2.5) { return vec3f(0.056, 0.150, 0.172); }
+    if (k < 3.5) { return vec3f(0.190, 0.325, 0.360); }
+    return vec3f(0.60, 0.70, 0.735);
+}
+/// What drifts on it: specks drawn out along the way it runs. Two of them take turns, so that neither is ever torn.
+fn drift(q: vec2f, v: vec2f, t: f32) -> f32 {
+    let speed = length(v);
+    let way = v / max(speed, 0.01);
+    var sum = 0.0;
+    for (var k = 0; k < 2; k++) {
+        let turn = t * 0.8 + f32(k) * 0.5;
+        let off = q - v * (fract(turn) - 0.5) * 1.25 + f32(k) * 17.3 + floor(turn) * vec2f(3.7, 1.9);
+        var n = 0.0;
+        for (var i = -2; i < 3; i++) { n += noise((off + way * f32(i) * 0.075 * min(speed, 2.0)) * vec2f(7.0, 7.0)); }
+        sum += n * 0.2 * (1.0 - abs(2.0 * fract(turn) - 1.0));
+    }
+    return sum;
+}
 // --- the colours of the land, by their names in palette.txt
 const SKY_TOP: i32 = 0;
 const SKY_MID: i32 = 1;
@@ -306,10 +353,16 @@ const BIRCH_LIGHT: i32 = 42;
 /// A colour at this hour, so much of it as in the place where something is wrong.
 fn tint(name: i32, blight: f32) -> vec4f { return mix(g.fair[name], g.ill[name], blight); }
 /// How warm the ground is from below, 0 to 1: no snow lies there and no rime.
-fn hearth(p: vec2f) -> f32 { return g.warmth.w * (1.0 - smoothstep(0.7, 1.0, distance(p, g.warmth.xy) / max(g.warmth.z, 0.01) + 0.08 * sin(p.x * 4.0 + 3.0 * sin(p.y * 3.0)))); }
+fn hearth(p: vec2f) -> f32 { return step(0.01, g.warmth.z) * (1.0 - smoothstep(0.7, 1.0, distance(p, g.warmth.xy) / max(g.warmth.z, 0.01) + 0.08 * sin(p.x * 4.0 + 3.0 * sin(p.y * 3.0)))); }
 /// How wrong things are, 0 to 1: at a point of the land, and in the sky that way out from the eye.
 fn blight_at(p: vec2f) -> f32 { return 0.0; }
 fn blight_toward(way: vec3f) -> f32 { return 0.0; }
+/// What was green, by the time of the year: straw when it has been cold for days, but not on warm ground (`World::green_fresh`).
+fn faded(c: vec3f, p: vec2f, fine: f32, k: f32, b: f32) -> vec3f {
+    let fresh = max(g.warmth.w, 0.85 * hearth(p));
+    let straw = mix(mix(tint(DRY_DARK, b), tint(LITTER_DARK, b), 0.6), mix(tint(DRY_LIGHT, b), tint(LITTER_LIGHT, b), 0.45), k).rgb;
+    return mix(straw, c, smoothstep(0.0, 1.0, clamp(fresh * 1.5 - 0.25 + (fine - 0.5) * 0.5, 0.0, 1.0)));
+}
 /// How much greener a meadow is on the deepest soil, in the measure of `broad`.
 const DEEP: f32 = 0.22;
 /// What a meadow is coloured like at a point, for the ground and for the blades on it: lush in the hollows, yellower where it is
@@ -320,7 +373,7 @@ fn meadow(at: vec2f, broad_: f32, fine: f32, k: f32, b: f32) -> vec3f {
     let lush = floor(clamp((0.46 - broad) * 3.2 + (fine - 0.5) * 0.5, 0.0, 1.0) * 4.0 + 0.2) / 4.0;
     let dark = mix(mix(tint(MEADOW_DARK, b), tint(LUSH_DARK, b), lush), tint(DRY_DARK, b), dry);
     let light = mix(mix(tint(MEADOW_LIGHT, b), tint(LUSH_LIGHT, b), lush), tint(DRY_LIGHT, b), dry);
-    return mix(dark, light, k).rgb;
+    return faded(mix(dark, light, k).rgb, at, fine, k, b);
 }
 /// In so many steps, with the dither only close to where one ends and the next begins: flat tones, and a woven edge.
 fn stepped(v: f32, steps: f32, dots: f32) -> f32 {

@@ -99,18 +99,45 @@ fn dive(w: &mut World) {
     panic!("still above: {:?}", w.prompt);
 }
 
-/// The rule of `docs/ETHER.md` §9 as it stands: nothing from above makes a dive easier, the first or any other.
+/// The rule of `docs/ETHER.md` §9 as it stands: whoever goes down has their starting gear and nothing from the house. What is worn or
+/// spent is made good.
 #[test]
 fn everybody_goes_down_with_what_they_always_had() {
     let mut w = above();
     w.lab_store(Stuff::Iron, 300);
-    w.player.oil = 100.;
+    w.player.oil = 1.;
     w.player.gear.dull[0] = 0.7;
+    w.player.gear.cracked = true;
     w.home.folk[0].sore = 2;
     dive(&mut w);
     let new = World::new(7, Delver::ALL[0]);
-    assert_eq!((w.player.oil, w.player.gems, w.player.gear.dull, &w.player.items, w.player.craft.store.of(Stuff::Iron)), (new.player.oil, new.player.gems, new.player.gear.dull, &new.player.items, 0));
+    assert_eq!((w.player.gems, w.player.gear.dull, &w.player.items, w.player.craft.store.of(Stuff::Iron)), (new.player.gems, new.player.gear.dull, &new.player.items, 0));
+    // A step or two by its light has been taken.
+    assert!(w.player.oil > new.player.oil - 1. && !w.player.gear.cracked, "{}", w.player.oil);
     assert_eq!(w.home.folk[0].sore, 1, "it wears off by the dive");
+}
+
+/// What somebody up here was paid for is still so at the foot of the stairs, with or without the window closed in between.
+#[test]
+fn what_was_mended_above_is_mended_below() {
+    let robber = *Delver::ALL.iter().find(|d| d.info().kit.cracked).unwrap();
+    for again in [false, true] {
+        let mut w = World::above(7, robber);
+        assert!(w.player.gear.cracked);
+        w.home.folk[2].met = true;
+        let clear = Stuff::ALL.into_iter().find(|s| s.hone().is_some_and(|h| h.shatters)).unwrap();
+        w.lab_store(clear, 300);
+        (w.player.oil, w.player.gear.bound.edges[0]) = (tuning::OIL_MAX, Some(gem_core::craft::Edge { stuff: Stuff::Bone, left: 200 }));
+        before(&mut w, MobKind::Watcher);
+        ask(&mut w);
+        assert!(!w.player.gear.cracked, "{}", w.notice);
+        let edge = w.player.gear.bound.edges[0];
+        if again { w = World::resume(w.checkpoint()).unwrap(); }
+        assert!(!w.player.gear.cracked, "cracked again by closing the window");
+        dive(&mut w);
+        assert!(!w.player.gear.cracked && w.player.oil > tuning::OIL_MAX - 1., "again: {again}, {}", w.player.oil);
+        assert_eq!(w.player.gear.bound.edges[0], edge);
+    }
 }
 
 #[test]
@@ -218,4 +245,63 @@ fn a_ruin_becomes_a_house() {
     let had = (w.player.items.clone(), w.player.gems);
     dive(&mut w);
     assert_eq!((w.player.items.clone(), w.player.gems), had);
+}
+
+/// What stood on a ledge that has burnt lies on the floor under it, and what stands on one that has not stays up. Who comes up
+/// again finds the house as it was. How far the fire goes is for the laws of fire to say.
+#[test]
+fn a_fire_in_the_bed_brings_ledges_down_and_loses_no_keepsake() {
+    let shown = house::Shown { stuffs: 20, deeds: Deed::ALL.to_vec() };
+    let mut w = World::above_as(7, Delver::ALL[0], 7, Home::default(), shown);
+    let up = |w: &World, k| w.floor.things.iter().filter(|t| t.kind == k && !t.gone).count();
+    let bed = w.floor.things.iter().find(|t| t.kind == ThingKind::Bed && (t.x as i32) > house::HOUSE.0).unwrap().clone();
+    let (ledges, kept) = (up(&w, ThingKind::Ledge), up(&w, ThingKind::Keepsake));
+    (w.player.x, w.player.y, w.player.px, w.player.py) = (93.5, 84.5, 93.5, 84.5);
+    w.lab_light(bed.x, bed.y);
+    idle(&mut w, 60 * 25);
+    assert!(w.floor.things[bed.id].gone && ledges == 8, "{ledges}");
+    assert!(up(&w, ThingKind::Ledge) < ledges && up(&w, ThingKind::Keepsake) == kept, "{} ledges", up(&w, ThingKind::Ledge));
+    for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Keepsake) {
+        let held = w.floor.things.iter().any(|l| l.kind == ThingKind::Ledge && !l.gone && l.n == t.n / house::ABREAST as i32);
+        assert_eq!(w.floor.keepsake_lies(t) < 0.1, !held, "keepsake {}", t.n);
+    }
+    let again = World::above_as(7, Delver::ALL[0], 7, w.home, w.shown.clone());
+    assert_eq!(up(&again, ThingKind::Ledge), 8);
+}
+
+/// It is warm in there while he is up, and what is seen from outside is that fire and no other.
+#[test]
+fn the_window_of_the_lamplighter_is_lit_by_his_fire() {
+    let mut w = World::above_as(7, Delver::ALL[0], 7, Home::default(), Default::default());
+    let f = &w.floor;
+    let (hearth, sill) = (house::HEARTH, house::WINDOW);
+    let sees = |w: &World| gem_core::nav::clear(&w.floor, 75.5, sill.1 as f32 + 0.5, hearth.0, hearth.1, false);
+    assert!(sees(&w), "the fire is not to be seen from outside");
+    assert!(!f.under_sky(82.5, 73.5), "no roof");
+    assert!(f.steps(land::START)[f.idx(82.5, 73.5)] < u16::MAX, "no way in");
+    // Not by the window.
+    let past = f.steps((sill.0 as f32 - 0.5, sill.1 as f32 + 0.5))[f.idx(sill.0 as f32 + 1.5, sill.1 as f32 + 0.5)];
+    assert!(past > 6, "in by the window in {past} steps");
+    let lit = |w: &World| w.floor.things.iter().find(|t| t.kind == ThingKind::Brazier && (t.x, t.y) == hearth).expect("he has a fire").on;
+    let mut seen = vec![];
+    for (hour, on) in [(18., false), (21., true), (1., false), (21., true)] {
+        w.sky.fix(Some(gem_core::sky::Weather { hour, warm: 12., ..Default::default() }));
+        for _ in 0..240 { idle(&mut w, 60); if lit(&w) == on && of(&w, MobKind::Lamplighter).mode != Mode::Idle || lit(&w) && on { break; } }
+        seen.push((hour, lit(&w), on));
+    }
+    assert!(seen.iter().all(|s| s.1 == s.2), "{seen:?}");
+}
+
+/// Nobody else lights the road. Who sits hurt by the wayside lights nothing either.
+#[test]
+fn the_road_is_dark_when_the_lamplighter_is_hurt() {
+    for hurt in [false, true] {
+        let mut w = above();
+        let posts = |w: &World| w.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost && t.on).count();
+        assert_eq!(posts(&w), 0, "lit by day");
+        if hurt { w.mobs.iter_mut().find(|m| m.kind == MobKind::Lamplighter).unwrap().set(Mode::Down); }
+        w.sky.fix(Some(gem_core::sky::Weather { hour: 19., warm: 12., ..Default::default() }));
+        idle(&mut w, 60 * 90);
+        assert_eq!(posts(&w), if hurt { 0 } else { 2 }, "hurt: {hurt}");
+    }
 }

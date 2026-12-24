@@ -465,7 +465,7 @@ mod tests {
     fn what_lies_about_is_remarked_on_and_then_what_creeps() {
         let (mut w, a) = (0..300).find_map(|seed| {
             let mut w = World::new(seed, Delver::ALL[0]);
-            w.floor.things.clear();
+            (w.floor.things, w.floor.made) = Default::default();
             let (x, y) = (w.player.x, w.player.y);
             let a = (0..4).map(|k| k as f32 * PI / 2.).find(|a| [-0.45, 0., 0.45].iter().all(|s| nav::ray(&w.floor, x - a.sin() * s, y + a.cos() * s, *a, 12.) > 5.5))?;
             let m = w.mobs.iter().find(|m| m.kind == MobKind::Bonehand)?.clone();

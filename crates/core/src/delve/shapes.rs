@@ -153,6 +153,7 @@ fn grotto(rng: &mut Rng) -> Grid {
                 g.put(x, y, if n >= 5 { b'#' } else { b'.' });
             } }
         }
+        g.shape = Shape::Cave;
         let g = g.trimmed();
         if !g.whole() || g.w < 13 || g.h < 10 || g.slots().len() < 14 || g.count(b'.') < 80 { continue; }
         let mut g = g;
@@ -167,7 +168,7 @@ fn grotto(rng: &mut Rng) -> Grid {
         let mut dry: Vec<(i32, i32)> = (1..g.h - 1).flat_map(|y| (1..g.w - 1).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y) == b'.').collect();
         rng.shuffle(&mut dry);
         dry.sort_by_key(|&(x, y)| -((x - cx).abs() + (y - cy).abs()));
-        for (k, c) in [(0, b'$'), (4, b'Z'), (12, b'R'), (dry.len() / 2, b'P'), (dry.len() / 3, b'c')] { let (x, y) = dry[k]; g.put(x, y, c); }
+        for (k, c) in [(0, b'$'), (4, b'Z'), (12, b'R'), (dry.len() / 2, b'm'), (dry.len() / 3, b'c')] { let (x, y) = dry[k]; g.put(x, y, c); }
         if !g.whole() { continue; }
         g.hang = vec![b'i', b'!'];
         return g;

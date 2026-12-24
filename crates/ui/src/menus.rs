@@ -29,7 +29,7 @@ impl Ui {
     fn scene(&self, ctx: &Ctx, pen: &mut Pen, cx: f32, ground: f32) {
         let (w, h, t) = (ctx.w, ctx.h, ctx.time);
         let a = &self.art;
-        pen.rect(r(0., 0., w, h), NIGHT);
+        pen.night(w, h);
         let tile = |pen: &mut Pen, s: gem_art::Rect, y0: f32, y1: f32, c: Color| {
             if s.w == 0 || s.h == 0 { return; }
             let mut y = y0;
@@ -108,10 +108,14 @@ impl Ui {
                 pen.icon(Icon::ArrowR, x + push - 10., ty);
                 if tall { pen.icon(Icon::ArrowL, x + b + 6., ty); }
             }
-            // Until a save holds more than the start of the floor.
+            // Where the run stands that is gone on with.
             if i == 0 {
                 let at = if cols > 1 { r(x + push, y + step - 9., 140., 8.) } else { let x = x + push + b + 16.; r(x, y, ctx.w - x - 4., step) };
-                pen.line(at, Al::Left, "starts the floor again", DIM, On::World);
+                // Where a phone is too narrow for that, the lives stand under the place.
+                match self.kept.split_once(", ").filter(|_| pen.measure(false, &self.kept) > at.w) {
+                    Some((place, lives)) => for (k, part) in [place, lives].into_iter().enumerate() { pen.line(r(at.x, at.y + (at.h / 2.).floor() - 9. + k as f32 * 9., at.w, 9.), Al::Left, part, DIM, On::World); },
+                    None => { pen.line(at, Al::Left, &self.kept, DIM, On::World); }
+                }
             }
             pen.alpha = 1.;
             col = (col + 1) % cols;
@@ -131,7 +135,7 @@ impl Ui {
     }
 
     pub(crate) fn choose(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
-        pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT);
+        pen.night(ctx.w, ctx.h);
         let tall = ctx.w < 460.;
         if self.choose.pad { return self.keypad(ctx, pen); }
         let erased = ctx.press.digit == Some(10) && !self.choose.seed.is_empty();
@@ -243,7 +247,7 @@ impl Ui {
     }
 
     pub(crate) fn deeds(&mut self, ctx: &Ctx, pen: &mut Pen) {
-        pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT);
+        pen.night(ctx.w, ctx.h);
         let have = |d: &Deed| ctx.records.deeds.contains(d);
         let mut room = self.window(ctx, pen, 580., 400., "Deeds");
         let done = ctx.records.deeds.len();
@@ -277,7 +281,7 @@ impl Ui {
     }
 
     pub(crate) fn records(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
-        pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT);
+        pen.night(ctx.w, ctx.h);
         let bh = self.thumb(ctx, 18.);
         let mut room = self.window(ctx, pen, 340., 232. + bh, "Records");
         let k = ctx.records;

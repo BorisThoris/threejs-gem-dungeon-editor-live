@@ -25,7 +25,10 @@ fn walk(w: &mut World, to: (f32, f32), near: f32) -> bool {
         if n % 60 == 59 { far = w.floor.steps(to); }
         let (tx, ty) = (x as i32, y as i32);
         let at = |x: i32, y: i32| far[(y * w.floor.w + x) as usize];
-        let next = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|d| (tx + d.0, ty + d.1)).into_iter().min_by_key(|t| at(t.0, t.1)).filter(|t| at(t.0, t.1) < at(tx, ty));
+        let next = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|d| (tx + d.0, ty + d.1)).into_iter()
+            // As near as the other one, and up a bank that nobody climbs, is no way.
+            .filter(|t| !w.floor.tall || w.floor.feet(w.floor.idx(x, y), (t.1 * w.floor.w + t.0) as usize) == heights::Go::Walk)
+            .min_by_key(|t| at(t.0, t.1)).filter(|t| at(t.0, t.1) < at(tx, ty));
         let aim = next.map_or(to, |t| (t.0 as f32 + 0.5, t.1 as f32 + 0.5));
         let a = (aim.1 - y).atan2(aim.0 - x);
         step(w, &Input { mx: a.cos(), my: a.sin(), aim: Some(a), ..Default::default() });
