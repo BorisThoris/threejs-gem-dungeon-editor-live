@@ -124,7 +124,7 @@ impl Play {
                 if let Op::Blast(_) = op { w.lab_do(|w| w.lab_bomb(to.0, to.1)); } else { let p = &mut w.player; p.lives = p.max_lives; (p.x, p.y, p.px, p.py, p.face) = (to.0, to.1, to.0, to.1, (y - to.1).atan2(x - to.0)); }
             }
             Op::Page(by) => self.bench.next_page(by),
-            Op::Row => if !matches!(self.bench.page, Page::Look | Page::Cost) { self.bench.next_row() },
+            Op::Row => if !matches!(self.bench.page, Page::Look | Page::Cost) { self.bench.next_row(w) },
             Op::Turn(by) => self.bench.turn(w, by),
             Op::Do => {
                 let aim = self.aim(-0.5 + 0.3 * (self.w.time * 1.7).sin());
