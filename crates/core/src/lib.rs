@@ -33,6 +33,7 @@ pub mod heights;
 mod banks;
 pub mod heaps;
 pub mod crumbs;
+pub mod sands;
 pub mod mounds;
 pub mod levels;
 mod heat;

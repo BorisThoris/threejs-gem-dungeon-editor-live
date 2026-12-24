@@ -13,7 +13,7 @@ use gem_matter::{Meet, Stuff};
 /// What the first turns into where the second wets it.
 fn slaked(s: Stuff, by: Stuff) -> Option<Stuff> { match meet(s, by) { Some((Meet::Slake(into), true)) => Some(into), _ => None } }
 /// Whether anything at all does that to it.
-fn slakes(s: Stuff) -> bool { gem_matter::trial::meetings().iter().any(|m| m.0 == s && matches!(m.2, Meet::Slake(_))) }
+pub(crate) fn slakes(s: Stuff) -> bool { gem_matter::trial::meetings().iter().any(|m| m.0 == s && matches!(m.2, Meet::Slake(_))) }
 
 impl World {
     /// Whether what lies at a point is just now as hot as a fire, because something has wetted it.
@@ -56,10 +56,6 @@ impl World {
         }
         let into = slaked(c.stuff, by).expect("it was just asked");
         let Some(i) = self.pools.place(c.at) else { return };
-        let deep = c.deep * SINKS;
-        (self.pools.cells[i].stuff, self.pools.cells[i].deep, self.pools.cells[i].warm) = (into, deep, LEAVES);
-        self.pools.rev += 1;
-        self.pools.run.went(c.stuff, c.deep, Why::Turned);
-        self.pools.run.came(into, deep);
+        self.pools.turned(i, into, c.deep * SINKS, LEAVES);
     }
 }
