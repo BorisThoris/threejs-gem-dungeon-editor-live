@@ -83,10 +83,14 @@ pub fn shown(f: Figure) -> Hue {
     })
 }
 
-/// Where in a figure the embers lie that its flame stands on. The number of each and its place. Empty where there are none.
+/// Where in a figure the embers lie that its flame stands on. The number of each and its place, as the figure stands. Empty where there are none.
 pub fn bed(f: Figure) -> &'static [(usize, crate::V)] {
     static ALL: [OnceLock<Vec<(usize, crate::V)>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
-    ALL[f as usize].get_or_init(|| plan(f).slots.iter().enumerate().filter(|(_, s)| s.stuff == Stuff::Ember && !s.core && s.normal.2 > 0.2).map(|(i, s)| (i, s.at)).collect())
+    ALL[f as usize].get_or_init(|| {
+        let mut parts = vec![];
+        crate::pose(f, crate::Act::Idle, 0., &mut parts);
+        plan(f).slots.iter().enumerate().filter(|(_, s)| s.stuff == Stuff::Ember && !s.core && s.normal.2 > 0.2).map(|(i, s)| (i, parts[s.part as usize].put(s.at))).collect()
+    })
 }
 
 #[cfg(test)]
@@ -112,7 +116,7 @@ mod tests {
     }
     #[test]
     fn what_stands_alight_has_embers_to_stand_on() {
-        for f in [Figure::Torch, Figure::Brazier] { assert!(bed(f).len() > 5, "{f:?} {}", bed(f).len()); }
+        for f in [Figure::Torch, Figure::Brazier] { assert!(bed(f).len() > 5 && bed(f).iter().all(|b| b.1.2 > 0.6), "{f:?} {:?}", bed(f)); }
         for f in [Figure::Wisp, Figure::Ward, Figure::Moth, Figure::Font, Figure::Sac, Figure::Glim, Figure::Warden] { let c = shown(f); if c[0] + c[1] + c[2] > 0. { println!("{f:?} {c:.2?}"); } }
     }
 }

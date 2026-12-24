@@ -71,7 +71,8 @@ impl Flames {
         let n = V(-fwd[0], -fwd[1], 0.3).norm();
         for (i, g) in f.gas.iter().enumerate() {
             let k = ((g.warm - DARK) / (f.start - DARK)).clamp(0., 1.);
-            let rgb = f.of.rgb(g.warm).map(|c| srgb((c * (0.22 + 0.78 * k)).min(1.)));
+            // One grain of it is thinner than the whole flame, and of a deeper colour than the light they give together.
+            let rgb = f.of.rgb(g.warm).map(|c| srgb((c.powf(1.8) * (0.22 + 0.78 * k)).min(1.)));
             out.push(dot(g.at + V(f.at[0], f.at[1], f.at[2]), GRAIN * (0.7 + 0.45 * k), (i % 2) as u32, rgb, 240, n, 0, 0));
         }
     }
