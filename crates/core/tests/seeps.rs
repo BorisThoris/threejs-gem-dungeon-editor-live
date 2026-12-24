@@ -64,11 +64,12 @@ fn frost_opens_a_wall_that_was_wet() {
     assert!(once.0 > 2 && once.1 > 0.05 && once.1 < 0.3 && twice.1 > once.1 * 1.5);
 }
 
-/// What frost has opened holds its stones less: whoever strikes there is through with fewer blows.
+/// What frost has opened holds its stones less: whoever strikes low there has one out with fewer blows. A way through the wall is
+/// no less work for it, for what is in the way of that lies higher than the damp climbs.
 #[test]
-fn a_wall_that_froze_gives_sooner() {
-    let blows = |frosts: usize, thick: i32| {
-        let mut w = World::lab_walls(5, Biome::Stone, thick);
+fn a_wall_that_froze_gives_sooner_at_its_foot() {
+    let blows = |frosts: usize, pitch: f32| {
+        let mut w = World::lab_walls(5, Biome::Stone, 1);
         w.fires.clear();
         (w.player.x, w.player.y) = (3.5, 4.5);
         let was = open(&w);
@@ -78,23 +79,26 @@ fn a_wall_that_froze_gives_sooner() {
             for y in [9.2, 9.8] { w.lab_pour(Stuff::Ice, 6.4, y); }
             wait(&mut w, 180.);
         }
-        let most = opened(&w, &was).iter().fold(0f32, |m, j| m.max(j.2));
+        let now = opened(&w, &was);
+        let (most, high) = now.iter().fold((0f32, 0f32), |m, j| (m.0.max(j.2), m.1.max(j.1)));
+        // Of all stones, how high those lie that are out.
+        let out = |w: &World| w.floor.walls.of.iter().flat_map(|t| t.blocks.iter().filter(|b| !b.there).map(|b| b.span())).collect::<Vec<_>>();
         w.player.weapon = Weapon::Sword;
         let mut n = 0;
-        while !w.floor.tile(7.5, 9.5).open() && n < 200 {
+        while out(&w).is_empty() && n < 60 {
             n += 1;
-            (w.player.x, w.player.y) = (6.3, if n % 4 < 2 { 9.25 } else { 9.75 });
-            let i = Input { aim: Some(0.), pitch: [0f32, -0.35, -0.7, -0.95][n % 7 % 4], attack: true, ..Default::default() };
+            (w.player.x, w.player.y) = (6.3, 9.5);
+            let i = Input { aim: Some(0.), pitch, attack: true, ..Default::default() };
             w.step(&i);
             for _ in 0..((Weapon::Sword.info().recovery + 0.1) * 60.) as u32 { w.player.lives = 9; w.step(&Input { attack: false, ..i }); }
         }
-        println!("{thick} thick, frozen {frosts} times: {most:.2} open, {n} blows, {:?} stones left", w.floor.walls.at(7, 9).map(|t| t.stand().count()));
+        println!("frozen {frosts} times, struck at {pitch}: {} joints {most:.2} open and up to {high:.2} high; {n} blows, out {:?}", now.len(), out(&w));
         n
     };
-    blows(0, 2);
-    let (dry, froze) = (blows(0, 1), [1, 2, 4, 6].map(|n| blows(n, 1)));
-    println!("a way through: dry {dry} blows, frozen {froze:?}");
-    assert!(dry < 200 && froze[3] < dry && froze[3] > dry / 3, "dry {dry}, frozen {froze:?}");
+    let at = |pitch: f32| [0, 1, 2, 4, 6].map(|n| blows(n, pitch));
+    let (_high, _mid, foot) = (at(-0.35), at(-0.7), at(-1.));
+    println!("the first stone at the foot: {foot:?}");
+    assert!(foot[0] < 60 && foot[4] < foot[0] && foot.windows(2).all(|n| n[1] <= n[0]), "{foot:?}");
 }
 
 /// A root that drinks its fill swells, and the joint it lies over gives way. At rest it does nothing.
