@@ -39,6 +39,9 @@ pub struct Ui {
     pub(crate) listen: Option<usize>, pub(crate) swapped: String,
     /// Where the run that is kept stands, for whoever thinks of going on with it.
     pub kept: String,
+    /// A run has been begun or gone on with, and the game will do it when this picture has been seen: what was pressed says so, and
+    /// nothing else can be pressed.
+    pub taken: bool,
     /// The records as they stood while this run was being played, to tell what it changed.
     pub(crate) before: Records,
     /// The first press of a button that asks twice.
@@ -61,7 +64,7 @@ impl Ui {
             knowhow: Default::default(), codex: Default::default(),
             chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(),
             forge: Default::default(), power: Default::default(),
-            listen: None, swapped: String::new(), kept: String::new(), before: Records::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., #[cfg(test)] log: Default::default(),
+            listen: None, swapped: String::new(), kept: String::new(), taken: false, before: Records::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., #[cfg(test)] log: Default::default(),
         }
     }
     /// The interface's texture: width, height, RGBA. Texel (0,0) is solid white. Sample with nearest; alpha is straight.
@@ -136,6 +139,7 @@ impl Ui {
         #[cfg(test)] { pen.log = std::mem::take(&mut self.log); }
         let mut press = ctx.press;
         if self.listen.is_some() { press = Press { raw_key: press.raw_key, back: press.back, ..Press::default() }; }
+        if self.taken { press = Press { pointer: press.pointer, ..Press::default() }; }
         if self.top() != Screen::Hud { self.nav.begin(&press); }
 
         if let Some(w) = ctx.world && self.base == Screen::Hud { self.draw_hud(ctx, w, settings, &mut pen, &mut out.map, &mut acts); }
@@ -227,6 +231,11 @@ impl Ui {
         self.button_face(pen, at, hit, live);
         pen.line(at.pad(8., 0.).moved(0., if hit.held { 1. } else { 0. }), Al::Mid, label, if !live { FAINT } else if hit.on { PALE } else { TEXT }, On::Shade);
         self.accept(hit, live)
+    }
+    /// A button that has been pressed and has nothing to show for it yet.
+    pub(crate) fn pressed(&self, pen: &mut Pen, at: R, label: &str) {
+        self.button_face(pen, at, Hit { on: true, held: true, ..Hit::default() }, true);
+        pen.line(at.pad(8., 0.).moved(0., 1.), Al::Mid, label, GOLD, On::Shade);
     }
     pub(crate) fn button_face(&self, pen: &mut Pen, at: R, hit: Hit, live: bool) {
         pen.nine(if hit.on && live { Nine::ButtonOn } else { Nine::Button }, at, if live { WHITE } else { [150, 150, 150, 255] });
