@@ -375,21 +375,12 @@ lap the Warden does not heed it either for the first two minutes, unless somethi
 
 **Halos.** What is hot bleeds into its surroundings, but a glowing body close to the eye hardly does, or its halo would lie as haze over its own face. `bleeds` in `compose.wgsl` says by the distance how much, and leaves it in the scene's alpha for `bloom.wgsl`. Flames bleed as before.
 
-**Nothing old is straight.** The rules think in tiles, and every wall of theirs is upright; what is drawn is not. Each corner
-of the grid has a small offset at its foot, belly and head, and a sag of the roof over it, worked out once for a floor from
-what happened there (`form.rs`): a heavy roof hangs lowest where `frame` says it bears most and pushes the wall heads apart,
-water eats at the foot and swells what is above, much ground behind an old wall breaks in over the chest and lies in a heap,
-and whatever else befell it, every wall was laid by eye and runs in waves. Corners out in a room move too, and with them the
-beams overhead and the joints of the paving, for a picture goes by where a face would be if all were straight. A wall has come
-apart into stretches of one to three tiles, each gone down a little on its own (`Form::sunk`), pieces of the cornice are gone,
-and corners of rooms are filled across (`Form::fill`). Only what is looked after and still young stands true, one room in
-twenty. There is this one field and no second: walls, ceilings, caves, marks and flying stone all ask it, faces are cut where
-a corner bends, and so no light comes between two of them. The bounds guard bodies: a wall comes at most 0.12 of a tile into
-the room at the breast, 0.20 at the foot and 0.30 under the roof, and stands back at most 0.15 below the chest, so nobody
-stops in front of air. Doorways, steps, pillars and whatever hangs on a wall are straight. Nothing that decides anything may
-ask for a `Corner`; a test reads the rules' source for it. Light passes the edge of a wall that leans back, as the eye does.
-Built walls, open country and caves have a program each, made when first wanted. Blocks lie square: once one is out of a wall,
-that wall and the ends of what meets it stand upright (`Form::upright`).
+**Built is straight, dug is not.** What people built stands upright with true corners (`form.rs`): the life of a wall is in its stones and not
+in its line. Knocked edges, shifted courses, lengths of cornice that are down and wall ends at bare rock stay. A built wall bends only within a few
+tiles of a hole where earth broke in, about one room in ten, and never more than 0.12 of a tile into the room, so bodies meet it where they see it.
+Caves and dug ways are as uneven as the ground they were cut from. There is one field of offsets and no second: walls, ceilings, caves, marks and
+flying stone all ask it, so no light comes between two faces. Nothing that decides anything may ask for a `Corner`; a test reads the rules' source for
+it. Built walls, open country and caves have a program each, made when first wanted. What stands at a place is asked of `pieces.rs`.
 
 **Clouds are matter.** `core/src/clouds.rs` keeps a grid of 128 by 128 columns with 14 grains of water in each. A grain is three tiles across, the lowest hang 44 tiles up, and the whole grid drifts with the wind and joins up at its edges. Clouds gather more readily over water and hills. A thick one drinks from the unseen water in the air, grows dark, and lets go when it is full. What it loses falls on the land under it as rain, or as snow in the cold, and nowhere else. Every part of water is counted. A high cloud that pours gathers charge, and the bolt goes to the highest thing in the open under it, with iron counting as higher than it is, but never beside the player. Warm air over a great fire parts the cloud. `Sky::front` is what the weather is for, `Sky::rain` and `Sky::snow` are what falls round the player, and `World::falls_on` answers for any place. While the exact save is off, only the drift is kept and the rest gathers again from the weather; the exact save keeps the clouds whole. The card gets a tone for each grain, a few rows a frame, and `clouds.wgsl` walks through them; the same grains throw the shadows on the land. By hand: cloud shapes come from noise; iron is named in the lightning rule; cloud grains are no `Stuff` of the bank.
 
