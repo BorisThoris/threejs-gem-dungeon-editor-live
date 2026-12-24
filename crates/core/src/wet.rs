@@ -51,7 +51,7 @@ impl Pools {
     pub(crate) fn tile(&self, tx: i32, ty: i32) -> impl Iterator<Item = u32> + use<> { let (w, h) = (self.w, self.h); (0..CELLS * CELLS).map(move |k| (tx * CELLS + k % CELLS, ty * CELLS + k / CELLS)).filter(move |c| c.0 >= 0 && c.1 >= 0 && c.0 < w && c.1 < h).map(move |c| (c.1 * w + c.0) as u32) }
     pub(crate) fn put(&mut self, at: u32, stuff: Stuff, deep: f32) -> bool {
         let warm = stuff.row().warmth.comes;
-        if let Some(i) = self.place(at) { let c = &mut self.cells[i]; *c = Cell { at, stuff, deep, warm: if c.stuff == stuff { c.warm } else { warm }, under: c.under, wet: c.wet }; self.sorted(i); }
+        if let Some(i) = self.place(at) { let c = &mut self.cells[i]; *c = Cell { at, stuff, deep, warm: if c.stuff == stuff { c.warm } else { warm }, under: c.under, wet: c.wet }; self.spills(i); self.sorted(i); }
         else if self.room(stuff) { self.cells.push(Cell { at, stuff, deep, warm, under: None, wet: 0. }); let i = self.cells.len() - 1; self.of[at as usize] = i as u16 + 1; self.sorted(i); }
         else { return false; }
         self.rev += 1;
@@ -135,8 +135,14 @@ impl Pools {
         let (much, least) = if rests(s).is_some() { (whole(much), 0.) } else { (much, 1e-4) };
         self.cells[i].deep -= much;
         self.run.went(s, much, Why::Broken);
-        if self.cells[i].deep <= least { self.take(i); }
+        if self.cells[i].deep <= least { self.take(i); } else { self.spills(i); }
         s
+    }
+    /// Where some of a heap was taken, what is left holds no more water than it can: the rest went with it.
+    pub(crate) fn spills(&mut self, i: usize) {
+        let c = &mut self.cells[i];
+        let over = c.wet - holds(c);
+        if c.wet > 0. && over > 1e-5 { c.wet -= over; self.dried_up(over); }
     }
     /// Takes up to `n` of what `is` says off a tile; says how much there was to take.
     pub(crate) fn drain(&mut self, tx: i32, ty: i32, n: f32, is: impl Fn(Stuff) -> bool) -> f32 {

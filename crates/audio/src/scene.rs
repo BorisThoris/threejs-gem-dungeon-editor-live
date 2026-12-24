@@ -227,6 +227,8 @@ impl Ears {
 fn join(a: &mut Level, b: Level) {
     let sum = a.gain + b.gain;
     if sum <= 1e-4 { return; }
+    // Silence is as bright as can be, and must not lend that to the first that is heard.
+    if a.gain <= 0. { *a = b; return; }
     // Squared, so the nearer of two keeps its direction.
     let w = b.gain * b.gain / (a.gain * a.gain + b.gain * b.gain);
     *a = Level { gain: a.gain.hypot(b.gain), pan: a.pan + (b.pan - a.pan) * w, cut: a.cut.max(b.cut * (b.gain / a.gain.max(1e-3)).min(1.)), x: if b.gain > a.gain { b.x } else { a.x } };
