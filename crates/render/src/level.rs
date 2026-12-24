@@ -564,6 +564,8 @@ impl Level {
                             (from.max(lo), top, lift)
                         };
                         if to <= from + 0.005 { continue; }
+                        // Whatever grows on it, ground that breaks off is rock below.
+                        let rock = if foot && rock != 0 && to - from > 0.7 { Soil::Rock as u8 } else { rock };
                         let (sx, sy) = (dy.abs(), dx.abs());
                         let turn = |x: i32, y: i32| over(x, y, lo) as u8;
                         let ends = if to - from < 0.35 { 0 } else { turn(x - sx, y - sy) | turn(x + sx, y + sy) << 1 | (foot as u8) << 3 | ((hi < SKY) as u8) << 2 };
