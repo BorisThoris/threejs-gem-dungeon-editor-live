@@ -299,7 +299,7 @@ mod tests {
         let w = gem_core::World::lab(5);
         let mut ui = Ui::new(&gem_art::Atlas::load());
         let (mut out, records) = (UiFrame::default(), gem_core::Records::default());
-        for _ in 0..2 { ui.frame(&gem_ui::Ctx { w: 640., h: 360., time: 1., dt: 0.01, press: Press::default(), device: Device::Touch, world: Some(&w), paused: false, view: Default::default(), records: &records, can_resume: false, version: "", key_name: &keys::name, to_screen: &|_, _, _| (0., 0.), can_exit: false, panel: None, tools: false }, &mut s.clone(), &mut out); }
+        for _ in 0..2 { ui.frame(&gem_ui::Ctx { speech: None, w: 640., h: 360., time: 1., dt: 0.01, press: Press::default(), device: Device::Touch, world: Some(&w), paused: false, view: Default::default(), records: &records, can_resume: false, version: "", key_name: &keys::name, to_screen: &|_, _, _| (0., 0.), can_exit: false, panel: None, tools: false }, &mut s.clone(), &mut out); }
         let t = *ui.touch_regions().iter().find(|t| t.what == Touch::Slot(2)).unwrap();
         let (x, y) = (t.x + t.w / 2., t.y + t.h / 2.);
         let key = keys::key(s.keys[Bind::Slot3 as usize]).unwrap();
