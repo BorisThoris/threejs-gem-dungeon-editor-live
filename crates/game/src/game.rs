@@ -34,7 +34,9 @@ pub struct Game {
     pub hub: bool, home: gem_core::home::Home, dives: u32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
     pub tools: Tools,
     /// Whether runs are put on tape, and the one that is, or was last.
-    taping: bool, tape: Option<Recorder>, /// The step of drawing that was found for this device, and the patience with it.
+    taping: bool, tape: Option<Recorder>,
+    /// A run has been begun or come back to, and the shell has yet to ask whether its floor can be drawn.
+    pub entered: bool, /// The step of drawing that was found for this device, and the patience with it.
     step: Option<(usize, f32)>,
 }
 
@@ -52,7 +54,7 @@ impl Game {
         Game {
             world: None, ui: Ui::new(atlas), out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, hub: false, dives: 0, lab: false, tools: Tools::default(),
-            taping: false, tape: None, step,
+            taping: false, tape: None, entered: false, step,
         }
     }
 
@@ -82,13 +84,14 @@ impl Game {
     }
     fn roll(&mut self, start: Start) { if self.taping { self.tape = self.world.as_ref().and_then(|w| Recorder::new(start, w)); } }
     /// Shows a world that somebody else moves: its time stands still here, and whatever is in its `events` is seen and heard.
-    pub fn watch(&mut self, w: World) { self.enter(w); self.tools.still = true; }
+    pub fn watch(&mut self, w: World) { self.enter(w); (self.tools.still, self.entered) = (true, false); }
     fn enter(&mut self, w: World) {
         self.tools.rest();
         self.tape = None;
         (self.counted, self.dives) = (w.stats.taken, w.ways.dives);
         self.view = View { yaw: w.player.face, pitch: 0. };
         (self.world, self.paused, self.owed, self.held, self.over, self.pending) = (Some(w), false, 0., 0., false, Input::default());
+        (self.entered, self.ui.wait) = (!self.lab, false);
         self.save();
     }
     /// The room for trying things in. It leaves no trace: no run is counted, and the one that is saved stays saved.
@@ -145,7 +148,7 @@ impl Game {
     fn step(&mut self, dt: f32, hands: &Hands) {
         let playing = self.playing();
         let Some(w) = &mut self.world else { return };
-        if self.paused { return; }
+        if self.paused || self.ui.wait { return; }
         let view = &mut self.view;
         if playing && self.bot.is_none() && w.player.act != Act::Dead {
             view.yaw = (view.yaw + hands.look.0).rem_euclid(std::f32::consts::TAU);
@@ -276,6 +279,8 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Mend { .. }) => Between::Mend,
         Action::Work(Work::Bind(s)) => Between::Bind(*s),
         Action::Work(Work::Snuff) => Between::Snuff,
+        Action::Work(Work::Mould(s)) => Between::Mould(*s),
+        Action::Work(Work::Heat) => Between::Heat,
         Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) => return None,
     })
 }
@@ -465,6 +470,22 @@ mod tests {
         g.start(Delver::ALL[0], Some(8));
         let f = &g.world.as_ref().unwrap().floor;
         assert_eq!(f.flags[f.idx(64.5, 52.5)] & gem_core::map::SOLID, 0, "it is back in its niche");
+    }
+
+    /// Whoever begins or comes back to a run whose floor cannot be drawn yet looks at the card that names it, and misses nothing.
+    #[test]
+    fn time_waits_behind_the_card() {
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        g.start(Delver::ALL[0], Some(7));
+        assert!(std::mem::take(&mut g.entered), "the shell is not told");
+        g.ui.wait = true;
+        for _ in 0..30 { g.frame(1. / 60., &hands(Input::default(), (0.1, 0.))); }
+        assert!(g.out.screen == gem_ui::Screen::Floor && g.world.as_ref().unwrap().time == 0. && !g.entered);
+        g.ui.wait = false;
+        for _ in 0..30 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); }
+        assert!(g.out.screen == gem_ui::Screen::Play && g.world.as_ref().unwrap().time > 0.4);
+        g.lab(5);
+        assert!(!g.entered, "the lab has no card");
     }
 
     /// The lab with nobody in it, so nothing but the test holds the clock.

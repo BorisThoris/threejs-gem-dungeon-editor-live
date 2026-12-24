@@ -95,8 +95,13 @@ fn shore(m: Mid, by: u32, e: vec4f, ao: f32) -> Seen {
     var s = Seen(vec3f(0.0), w.out_, 0.0, 0.0, false);
     if (kind == 6u) { s = shore(m, by, e, ao); }
     else {
-        s.color = lies(earth(m, wall, vec2f(dot(m.at, w.side), m.at.z), kind == 1u), m.at, select(1.0, 0.4, wall)).rgb * worn(m, wall, w.side);
+        s.color = earth(m, wall, vec2f(dot(m.at, w.side), m.at.z), kind == 1u) * worn(m, wall, w.side);
         s.n = lies_to(m, wall, w, facing);
+        if (kind != 1u) {
+            let on = lies(s.color, m.at, select(1.0, 0.4, wall));
+            s.color = on.rgb; s.gloss = on.gloss;
+            if (!wall) { s.n = normalize(s.n + vec3f(on.lean, 0.0)); }
+        }
         // Earth and rock are stone inside.
         if (wall) { let k = broken(m.at, w.out_, 1, vec2f(fine / size.x, 0.0), vec2f(0.0, fine / size.y), s.color, s.n); s.color = k.color; s.n = k.n; }
         if (kind == 1u) { s.color *= 0.8; }

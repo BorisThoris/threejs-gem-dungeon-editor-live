@@ -390,6 +390,7 @@ impl World {
                 // Bones on oil.
                 if m.legs() > 0.5 && !crate::beings::legless(m.figure()) && self.pools.at(m.x, m.y).is_some_and(|(s, d)| gem_matter::bank::slick(s) && d > 0.1 && m.sap() != Some(s) && self.rng().chance(crate::tuning::wet::SLIPS * gem_matter::bank::slides(s) * DT)) { m.set(Mode::Stagger); m.timer = 0.7; return; }
                 if self.arms_itself(m, d, speed) { return; }
+                if self.shield_errand(m, d, speed) { return; }
                 if m.blind() && !self.sees_player(m, false) { return self.gropes(m, speed); }
                 if d < reach && self.sees_player(m, false) { m.face = dir; self.draws_back(m); return; }
                 if self.keeps_off(m, d, dir, speed) { return; }
@@ -665,7 +666,10 @@ impl World {
         // Something asleep takes it badly.
         let damage = if m.mode == Mode::Sleep { damage * 3 } else { damage };
         let had = m.hp.max(1);
+        // A fist that does harm shoves all the same.
+        let shoved = damage == 0 || self.sim.fist;
         let throw = (angle.cos(), angle.sin());
+        self.sim.felt = 0.;
         let frozen = self.being_struck(m, damage, &cut);
         let dealt = damage > 0 && !matches!(cut, Cut::None);
         let done = self.cleave(m, damage as f32 / had as f32 * CUT_SHARE, damage, cut, throw, m.kind == MobKind::Cutpurse || frozen);
@@ -676,16 +680,16 @@ impl World {
         match m.kind {
             MobKind::Warden => {
                 self.sim.warden.away_until = 0.;
-                if damage == 0 && self.time > self.sim.warden.braced_until && !matches!(m.mode, Mode::Stagger | Mode::Flee) {
+                if shoved && self.time > self.sim.warden.braced_until && !matches!(m.mode, Mode::Stagger | Mode::Flee) {
                     m.set(Mode::Stagger);
                     m.timer = WARDEN_STAGGER;
                     self.emit(Ev::WardenStagger, m.x, m.y, 0.);
                 } else if matches!(m.mode, Mode::Wander | Mode::Seek) { let (x, y) = (self.player.x, self.player.y); self.send_warden(m, x, y); m.face = angle + PI; }
             }
-            MobKind::Bonehand | MobKind::Husk => m.reel(if damage == 0 { 1.2 } else { 0.4 }),
+            MobKind::Bonehand | MobKind::Husk => m.reel(if shoved { 1.2 } else { 0.4 + crate::tuning::blows::REELS * self.sim.felt }),
             MobKind::Smith | MobKind::Lamplighter | MobKind::Watcher => self.folk_struck(m),
             // What it does not feel does not stop it.
-            k => if let Some(n) = crate::beings::nature(k).filter(|_| damage == 0 || m.hp < had) { if damage > 0 { self.being_holed(m); } m.reel(n.flinch * if damage == 0 { 1.2 } else { 0.4 }); },
+            k => if let Some(n) = crate::beings::nature(k).filter(|_| shoved || m.hp < had) { if damage > 0 { self.being_holed(m); } m.reel(n.flinch * if shoved { 1.2 } else { 0.4 }); },
         }
     }
 

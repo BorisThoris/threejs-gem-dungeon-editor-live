@@ -1,5 +1,6 @@
 //! What a blow met, told at the crosshair by shape before colour: ticks for flesh (`sights`), a stop of four flat bars for
-//! armour, and a ring with a piece out of it when a limb gives way. Which limb matters is what the anatomy hangs on it.
+//! armour (askew if a point slid off it, broken through in the middle if the weight of it was felt underneath, and then with
+//! the ticks as well), and a ring with a piece out of it when a limb gives way. Which limb matters is what the anatomy hangs on it.
 
 use crate::draw::*;
 use crate::lessons::{Hints, Lesson};
@@ -18,13 +19,21 @@ const NEAR: f32 = 10.;
 
 /// By `Can`: 0 as it should be, 1 loose, 2 gone.
 type State = [u8; Can::ALL.len()];
-pub struct Marks { stop: f32, limb: f32, gone: bool, seen: Vec<(u32, State)> }
-impl Default for Marks { fn default() -> Marks { Marks { stop: 9., limb: 9., gone: false, seen: vec![] } } }
+/// How armour answered.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Stop { Dead, Askew, Through }
+pub struct Marks { stop: f32, how: Stop, limb: f32, gone: bool, seen: Vec<(u32, State)> }
+impl Default for Marks { fn default() -> Marks { Marks { stop: 9., how: Stop::Dead, limb: 9., gone: false, seen: vec![] } } }
 
 impl Marks {
     pub fn events(&mut self, w: &World, events: &[Event]) {
         // Half stopped is half a blow: that still ticks.
-        for e in events { if e.kind == Ev::Clang && e.mob.is_some() && e.n > 0.4 && (e.x - w.player.x).hypot(e.y - w.player.y) < NEAR { self.stop = 0.; } }
+        for e in events { if e.kind == Ev::Clang && e.mob.is_some() && e.n > 0.4 && (e.x - w.player.x).hypot(e.y - w.player.y) < NEAR { (self.stop, self.how) = (0., Stop::Dead); } }
+        // Said after the `Clang` of the same blow, and makes it another thing.
+        for e in events {
+            let how = match e.kind { Ev::Skids => Stop::Askew, Ev::Crunch => Stop::Through, _ => continue };
+            if e.mob.is_some() && (e.x - w.player.x).hypot(e.y - w.player.y) < NEAR { (self.stop, self.how) = (0., how); }
+        }
     }
     /// Looks at everybody for something they could do a moment ago. Whoever was lame when first seen is no news, and what
     /// goes far off is not shown, then or later.
@@ -46,14 +55,19 @@ impl Marks {
             }
         }
     }
-    /// The bars stand where the ticks would.
-    pub fn stopped(&self) -> bool { self.stop < STOP }
+    /// The bars stand where the ticks would, and in their place unless something got through.
+    pub fn stopped(&self) -> bool { self.stop < STOP && self.how != Stop::Through }
     /// The ring is in use.
     pub fn busy(&self) -> bool { self.limb < LIMB }
     pub fn draw(&self, pen: &mut Pen, cx: f32, cy: f32) {
         if self.stop < STOP {
             let k = 1.4 * (1. - self.stop / STOP);
-            for b in [r(cx - 4., cy - 12., 8., 2.), r(cx - 4., cy + 10., 8., 2.), r(cx - 12., cy - 4., 2., 8.), r(cx + 10., cy - 4., 2., 8.)] { pen.rect(b.inset(-1.), fade(INK, 0.6 * k.min(1.))); pen.rect(b, fade(BLUE, k)); }
+            // Slid along, each its own way round; or in two, with the middle gone.
+            let slid = if self.how == Stop::Askew { 5. } else { 0. };
+            let bars = [r(cx - 4. + slid, cy - 12., 8., 2.), r(cx - 4. - slid, cy + 10., 8., 2.), r(cx - 12., cy - 4. - slid, 2., 8.), r(cx + 10., cy - 4. + slid, 2., 8.)];
+            let halves = bars.map(|b| if b.w > b.h { [r(b.x - 1., b.y, 3., 2.), r(b.x + 6., b.y, 3., 2.)] } else { [r(b.x, b.y - 1., 2., 3.), r(b.x, b.y + 6., 2., 3.)] });
+            let marks = if self.how == Stop::Through { halves.as_flattened() } else { &bars[..] };
+            for &b in marks { pen.rect(b.inset(-1.), fade(INK, 0.6 * k.min(1.))); pen.rect(b, fade(BLUE, k)); }
         }
         if self.limb < LIMB {
             let k = 1.6 * (1. - self.limb / LIMB);
