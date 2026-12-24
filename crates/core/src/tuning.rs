@@ -555,6 +555,13 @@ pub mod stain {
 }
 
 /// How creatures make do with what is left of them. See `crate::minds` and `crate::salvage`.
+pub mod pair {
+    /// The floors on which Nine and Four may stand, one of them drawn for a run; how far apart they are at most when they begin,
+    /// and how far they see somebody.
+    pub const FLOORS: [u32; 5] = [1, 1, 2, 2, 3];
+    pub const APART: f32 = 5.;
+    pub const WATCHES: f32 = 9.;
+}
 pub mod minds {
     /// Below these they crawl, stay down, and cannot use an arm.
     pub const CRAWLS: f32 = 0.2;

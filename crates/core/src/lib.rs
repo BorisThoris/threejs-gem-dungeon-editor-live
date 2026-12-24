@@ -89,6 +89,7 @@ pub mod smoke;
 pub mod groan;
 pub mod drips;
 pub mod knocks;
+pub mod pair;
 pub mod blow;
 pub mod hoard;
 pub mod wonders;

@@ -161,6 +161,7 @@ impl World {
                         self.send_warden(m, n.x, n.y);
                     }
                     MobKind::Bonehand if m.mode == Mode::Sleep && d <= n.r * 0.75 => { m.set(Mode::Rise); self.emit(Ev::BoneRise, m.x, m.y, 0.); }
+                    MobKind::Bonehand if m.mode == Mode::Idle && self.paired(m) && d <= n.r * 0.75 => self.pair_wakes(m),
                     MobKind::Bats if m.v == 0. && n.r >= 7. && d <= n.r * 0.7 => { m.v = 0.01; self.emit(Ev::BatsStir, m.x, m.y, 0.); }
                     MobKind::Rat if n.r >= 5. && d <= n.r * 0.7 && !matches!(m.mode, Mode::Flee | Mode::Stagger) => { m.set(Mode::Flee); self.emit(Ev::RatSqueak, m.x, m.y, 0.); }
                     MobKind::Toad if m.v == 0. && n.r >= 5. && d <= n.r * 0.5 => self.plop(m),
@@ -371,6 +372,7 @@ impl World {
             Mode::Idle if husk => if m.t > 1.5 && d < 14. { m.set(Mode::Chase); m.timer = 6.; },
             // Nothing down here with wings lies down to sleep because it lost them.
             Mode::Idle if m.kind == MobKind::Harrier => if d < 7. { m.set(Mode::Chase); m.timer = 6.; },
+            Mode::Idle if self.paired(m) => self.pair_watches(m, d, dir),
             Mode::Sleep | Mode::Idle => { if m.mode == Mode::Idle && m.t > 5. { m.set(Mode::Sleep); } }
             // They may be taken away while it is still putting itself together.
             Mode::Rise if husk && !m.enough() => if m.t > HUSK_GIVES_UP { self.fall(m); m.set(Mode::Dead); m.hp = 0; self.emit(Ev::BoneDown, m.x, m.y, 0.); },

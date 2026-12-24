@@ -21,7 +21,7 @@ pub fn strip(w: f32) -> f32 { if w < 460. { 76. } else { 36. } }
 
 /// Where each block sits: corners, except the face, which is its niche.
 struct Lay { y: f32, face: R, zoom: f32, life: (f32, f32), ether: R, bag: (f32, f32), arms: (f32, f32), belt: (f32, f32), lamp: (f32, f32) }
-fn lay(ctx: &Ctx) -> Lay {
+pub(crate) fn lay(ctx: &Ctx) -> Lay {
     let y = ctx.h - strip(ctx.w);
     let mid = (ctx.w / 2.).round();
     // The face stands proud of the strip, twice life size wherever there is height to spare.
