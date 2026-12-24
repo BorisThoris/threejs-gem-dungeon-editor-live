@@ -54,8 +54,9 @@ impl World {
         let (x, y, kind, state) = (t.x, t.y, t.kind, t.state);
         if state == DEAD { return self.trap_mended(i); }
         let on = |bx: f32, by: f32| (bx - x).abs() < 0.55 && (by - y).abs() < 0.55;
-        let me = on(self.player.x, self.player.y);
-        let trod = me || self.mobs.iter().any(|m| m.grounded() && on(m.x, m.y));
+        // Whoever is on another level, or in the air over it, does not tread on it.
+        let me = self.level_with(x, y) && self.player.vz == 0. && on(self.player.x, self.player.y);
+        let trod = me || self.mobs.iter().any(|m| m.grounded() && on(m.x, m.y) && self.mob_treads(m, x, y));
         let t = &mut self.floor.things[i];
         t.t += DT;
         match (kind, state) {
@@ -139,9 +140,9 @@ impl World {
             n > all * FINDS
         });
         let (px, py) = (self.player.x, self.player.y);
-        if (px - x).abs() < 0.55 && (py - y).abs() < 0.55 && find(px, py) { self.hurt("the floor's own spikes", x, y); }
+        if (px - x).abs() < 0.55 && (py - y).abs() < 0.55 && self.level_with(x, y) && find(px, py) { self.hurt("the floor's own spikes", x, y); }
         let mut mobs = std::mem::take(&mut self.mobs);
-        for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).abs() < 0.6 && (m.y - y).abs() < 0.6 && find(m.x, m.y)) { self.trap(m, true); }
+        for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).abs() < 0.6 && (m.y - y).abs() < 0.6 && find(m.x, m.y)) { if self.mob_treads(m, x, y) { self.trap(m, true); } }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
     }

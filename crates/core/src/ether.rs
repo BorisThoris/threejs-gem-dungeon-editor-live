@@ -403,9 +403,11 @@ pub(crate) struct Blow { pub share: f32, pub cut: Cut, pub push: (f32, f32), ///
 
 impl World {
     /// The cut the player's hands make now, along `angle`.
-    pub(crate) fn aimed(&self, angle: f32, ball: bool) -> Cut {
+    pub(crate) fn aimed(&self, angle: f32, ball: bool) -> Cut { self.aimed_at(angle, ball, self.player.z) }
+    /// The same, told in heights over ground that is so high: what is struck may stand on another level.
+    pub(crate) fn aimed_at(&self, angle: f32, ball: bool, ground: f32) -> Cut {
         let ((s, c), (up, flat)) = (angle.sin_cos(), self.sim.pitch.sin_cos());
-        let eye = V(self.player.x, self.player.y, EYE_H - 0.1);
+        let eye = V(self.player.x, self.player.y, EYE_H - 0.1 + if self.floor.tall { self.player.z - ground } else { 0. });
         if ball { return Cut::Ball { eye, dir: V(c * flat, s * flat, up) }; }
         let (ts, tc) = self.sim.swing_tilt.sin_cos();
         // The view's own up and right, turned by the slant of the swing.
@@ -844,9 +846,13 @@ impl World {
                     else {
                         // Most steps end on the tile they began on, and that has just been asked.
                         let (tx, ty, h) = (g.x.floor(), g.y.floor(), g.h);
-                        let shut = |x: f32, y: f32| if (x.floor(), y.floor()) == (tx, ty) { here } else { self.shut(x, y, h) };
+                        // How high it is goes by the ground under it, and higher ground than it is itself is a wall.
+                        let tall = self.floor.tall;
+                        let from = if tall { self.floor.ground_at(g.x, g.y) } else { 0. };
+                        let shut = |x: f32, y: f32| if (x.floor(), y.floor()) == (tx, ty) { here } else { self.shut(x, y, h) || tall && self.floor.ground_at(x, y) - from > h };
                         if shut(x, g.y) { g.vx *= -0.35; } else { g.x = x; }
                         if shut(g.x, y) { g.vy *= -0.35; } else { g.y = y; }
+                        if tall { g.h += from - self.floor.ground_at(g.x, g.y); }
                     }
                     g.h += g.vh * DT;
                     let floor = self.heap(g.x, g.y) + GRAIN * 0.5;

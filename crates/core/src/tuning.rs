@@ -1368,6 +1368,38 @@ pub mod green {
     pub const CATCHES: (f32, f32) = (0.08, 0.2);
 }
 
+/// Falling, and landing. See `falls`.
+pub mod falls {
+    /// How fast speed grows on the way down: as for everything else that is loose.
+    pub const FALLS: f32 = 14.;
+    /// Below this speed nobody feels it; and seconds of stagger for each unit over it.
+    pub const FEELS_IT: f32 = 4.7;
+    pub const STAGGERS: f32 = 0.16;
+    /// The square of the speed that costs nothing yet, and how much more of it costs a heart.
+    pub const TAKES_NONE: f32 = 104.;
+    pub const A_HEART: f32 = 35.;
+    /// What a heart is to a creature, in its own hit points.
+    pub const HEART_IS: f32 = 4.;
+    /// Tiles of a fall that water to wade in takes off it, a pool as deep as they get, what grows there, and a body.
+    pub const WATER_TAKES: f32 = 2.;
+    pub const POOL_TAKES: f32 = 0.5;
+    pub const GROWTH_TAKES: f32 = 0.8;
+    pub const BODY_TAKES: f32 = 1.;
+    /// How far landing is heard, by speed.
+    pub const LOUD: f32 = 0.9;
+    /// How much slower a staggered delver goes, and how little anybody steers in the air.
+    pub const REELING: f32 = 0.3;
+    pub const STEERS: f32 = 0.06;
+    /// Further than this in a step is not a fall but being set down.
+    pub const SET_DOWN: f32 = 3.;
+    /// How quickly what flies follows the ground under it.
+    pub const SOARS: f32 = 3.;
+    /// How much higher or lower a thing may lie and still be taken up or used.
+    pub const REACH_UP: f32 = 1.2;
+    /// How far under and over the player's feet a creature's may be for a blow to land.
+    pub const STRIKES: (f32, f32) = (-1.4, 1.7);
+}
+
 /// Odd places, one to a run at most: `odd.rs`.
 pub mod odd {
     /// The share of runs for each finished place, and the most of them all: the other half keep a wonder.

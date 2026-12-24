@@ -288,7 +288,7 @@ impl World {
             self.free(s.loose(x, y, 0.6 + (i % 11) as f32 * 0.08, (dx / d * 2.5 - dy * u, dy / d * 2.5 + dx * u, 1.5), m.kind == MobKind::Warden));
         }
         if light {
-            (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, dx / d * (d - 0.9), dy / d * (d - 0.9), 0.2, &self.sim.walk);
+            self.mob_slides(m, dx / d * (d - 0.9), dy / d * (d - 0.9), 0.2, false);
             m.reel(0.8);
         }
     }

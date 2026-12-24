@@ -189,7 +189,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
         let world = s.game.world.as_mut().unwrap();
         match *w.first().unwrap_or(&"") {
             "" => {}
-            "at" => { let p = &mut world.player; (p.x, p.y, p.px, p.py) = (n(1), n(2), n(1), n(2)); }
+            "at" => world.lab_stand(n(1), n(2)),
             "to" => s.game.view.yaw = (n(2) - world.player.y).atan2(n(1) - world.player.x),
             "pitch" => s.game.view.pitch = n(1),
             "wait" => secs = n(1),
@@ -274,7 +274,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 Ok((w, at)) => { s.game.view.yaw = w.player.face; println!("{:?} seed {} depth {}", at, w.seed, w.depth); *world = w; }
                 Err(e) => { eprintln!("odd: {e}"); std::process::exit(2) }
             },
-            "stand" => { let (d, side) = (n(1), n(2)); let p = &mut world.player; let (s, c) = p.face.sin_cos(); (p.x, p.y) = (p.x + c * d - s * side, p.y + s * d + c * side); (p.px, p.py) = (p.x, p.y); }
+            "stand" => { let (d, side) = (n(1), n(2)); let p = &mut world.player; let (s, c) = p.face.sin_cos(); (p.x, p.y) = (p.x + c * d - s * side, p.y + s * d + c * side); let at = (p.x, p.y); world.lab_stand(at.0, at.1); }
             "wisp" => { world.lab_wisp(n(1), n(2)); }
             // The yard from here on, with every way out open, and the house as it is with so many stuffs known and every deed done.
             "house" => *world = World::above_as(5, Delver::ALL[0], 7, Default::default(), gem_core::house::Shown { stuffs: n(1) as usize, deeds: gem_core::Deed::ALL.to_vec() }),

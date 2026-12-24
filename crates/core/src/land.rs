@@ -19,7 +19,7 @@ pub const SKY: f32 = 99.;
 /// How high the sea stands. Beyond the shore there is nothing but it.
 pub const SEA: f32 = -1.5;
 /// The most the ground rises from one tile to the next, where feet go.
-pub const SLOPE: f32 = 0.4;
+pub const SLOPE: f32 = crate::heights::CLIMB;
 /// And the most that is made so.
 const EASY: f32 = 0.38;
 /// The highest and lowest anything of the land can be: to that height the sun is followed.

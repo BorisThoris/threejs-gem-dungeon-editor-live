@@ -273,7 +273,7 @@ impl World {
             if d < r.near + 0.2 && crate::sim::angle_gap(dir, m.face) < 1. && clear(self, m) { self.hurt(who, m.x, m.y); }
         } else if m.t < DASH_S {
             let step = r.dash * DT / DASH_S;
-            (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, m.face.cos() * step, m.face.sin() * step, 0.3, &self.sim.walk);
+            self.mob_slides(m, m.face.cos() * step, m.face.sin() * step, 0.3, false);
             let (d, dir) = self.to_player(m);
             if !m.wits.landed && d < DASH_TOUCH && (d < 0.3 || crate::sim::angle_gap(dir, m.face) < 1.2) && clear(self, m) { m.wits.landed = true; self.hurt(who, m.x, m.y); }
         }

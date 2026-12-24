@@ -254,6 +254,8 @@ fn reach(a: vec3f, b: vec3f) -> f32 {
             top = h.y + 0.05; stuff += h.x;
         }
         else if (o.r > 0.5) { if (g.sun.w < 0.5 || z < o.a * 8.0 - 2.0) { return 0.0; } continue; }
+        // A ledge is a wall to what comes from below it. What the ground does on a floor without any never is.
+        else if (min(z, a.z + d.z * out_u) < o.a * 8.0 - 2.35) { return 0.0; }
         if (z > top || a.z + d.z * out_u > top) { return 0.0; }
         if (o.g > 0.0) {
             let c = vec2f(t) + 0.5 - a.xy;
