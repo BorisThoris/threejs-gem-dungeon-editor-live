@@ -167,7 +167,7 @@ fn newcomer(seed: u32, delver: Delver, does: Does, seconds: f32) -> Told {
         places = w.events.iter().map(|e| (e.kind, e.x, e.y)).collect();
         heard = w.events.drain(..).map(|e| e.kind).collect();
     }
-    told.rooms = w.stats.rooms as i32;
+    told.rooms = w.stats.rooms;
     if w.phase == Phase::Lost && w.ended_by == "the floor's own spikes" && w.floor.things.iter().any(|t| t.kind == gem_core::map::ThingKind::Flag && t.state == 2 && (t.x - w.player.x).hypot(t.y - w.player.y) < 0.9) { w.ended_by = "a fallen flagstone"; }
     if w.phase == Phase::Lost { (told.over, told.by) = (Some(w.time), w.ended_by); }
     if w.phase == Phase::Lost && w.ended_by == "the Warden" { told.dead = Some(w.time); }
