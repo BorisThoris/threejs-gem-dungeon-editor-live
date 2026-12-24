@@ -2909,8 +2909,6 @@ pub mod drifts {
     /// How many tiles of the oldest wall have shed a stone since they were last swept, and how big those are, in cubic tiles.
     pub const SHED: f32 = 1.;
     pub const STONE: [f32; 2] = [0.005, 0.12];
-    /// How much of the earth that came through a hole in a wall still lies there, by how big the hole is.
-    pub const COMES: f32 = 0.3;
     /// No higher than a hand, in tiles: feet, shots and whoever hides know nothing of it.
     pub const HAND: f32 = 0.25;
 }
