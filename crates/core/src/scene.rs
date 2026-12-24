@@ -20,16 +20,18 @@ use std::fmt::Write;
 pub enum Place { Own, Made(Made), Kind(RoomKind), /// The country over the dungeon, from its yard.
     Land, /// A hall with a sunken floor and a gallery, for trying heights.
     Levels, /// One of the places a run has one of at most. It joins `ALL` once it can be laid; till then only its name finds it.
-    Odd(crate::odd::Odd) }
+    Odd(crate::odd::Odd), /// An elder tree at dusk.
+    Elder }
 impl Place {
-    pub const ALL: [Place; 28] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
+    pub const ALL: [Place; 29] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
         Place::Kind(Start), Place::Kind(Exit), Place::Kind(Normal), Place::Kind(Treasure), Place::Kind(Shop), Place::Kind(Shrine), Place::Kind(Vault), Place::Kind(Arena), Place::Kind(Memory), Place::Kind(Ledger), Place::Kind(Trap), Place::Kind(Secret), Place::Kind(Boss),
         Place::Land,
         Place::Made(Made::Still),
+        Place::Elder,
         Place::Made(Made::Draft),
         Place::Made(Made::Washhouse), Place::Levels,
     ] };
-    pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase(), Place::Land => "land".into(), Place::Levels => "levels".into(), Place::Odd(o) => format!("odd-{}", o.row().name) } }
+    pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase(), Place::Land => "land".into(), Place::Levels => "levels".into(), Place::Elder => "elder".into(), Place::Odd(o) => format!("odd-{}", o.row().name) } }
     pub fn named(s: &str) -> Option<Place> { Place::ALL.into_iter().find(|p| p.name() == s).or_else(|| s.strip_prefix("odd-").and_then(crate::odd::Odd::named).map(Place::Odd)) }
 }
 
@@ -78,7 +80,7 @@ pub(crate) fn body_from(f: Figure, t: &str) -> Option<Body> {
 
 impl World {
     /// The lab, wherever it is to be.
-    pub fn lab_at(seed: u32, at: Place) -> World { match at { Place::Own => World::lab(seed), Place::Made(m) => World::lab_room(seed, m), Place::Kind(k) => World::lab_kind(seed, k), Place::Land => World::lab_land(seed), Place::Levels => World::lab_levels(seed), Place::Odd(o) => World::lab_odd(seed, o).map_or_else(|_| World::lab(seed), |l| l.0) } }
+    pub fn lab_at(seed: u32, at: Place) -> World { match at { Place::Own => World::lab(seed), Place::Made(m) => World::lab_room(seed, m), Place::Kind(k) => World::lab_kind(seed, k), Place::Land => World::lab_land(seed), Place::Levels => World::lab_levels(seed), Place::Elder => World::lab_elder(seed), Place::Odd(o) => World::lab_odd(seed, o).map_or_else(|_| World::lab(seed), |l| l.0) } }
     /// A room of a kind, off a floor the dungeon would really have, with nobody on it but who belongs there. You stand as far
     /// from its middle as the middle can be seen from.
     pub fn lab_kind(seed: u32, kind: RoomKind) -> World {
@@ -117,6 +119,7 @@ impl World {
         for i in &w.building.fallen { let _ = write!(o, " bay={i}"); }
         for i in &w.building.held { let _ = write!(o, " scar={i}"); }
         for k in w.building.weak.iter().filter(|k| new.floor.tile(k.x as f32, k.y as f32).open()) { let _ = write!(o, " wall={},{},{:.2}", k.x, k.y, k.left); }
+        o += &w.walls_text();
         for (i, t) in w.floor.things.iter().enumerate() {
             match new.floor.things.get(i) {
                 Some(_) if t.gone => { let _ = write!(o, " gone={i}"); }
@@ -181,7 +184,7 @@ impl World {
         for (k, v) in &words {
             match *k {
                 "you" => { let [x, y, face] = nums(v)?[..] else { return None }; if !on(&w, x, y) || !w.floor.tile(x, y).open() { return None; } let p = &mut w.player; (p.x, p.y, p.px, p.py, p.face) = (x, y, x, y, face); }
-                "open" => { let i: usize = v.parse().ok().filter(|i| *i < all)?; let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w); let k = w.building.weak.iter().position(|k| (k.x, k.y) == (x, y)); let (room, ground) = k.map_or((-1, 0.), |k| { let k = w.building.weak.swap_remove(k); (k.room, k.ground) }); let crack = w.floor.doors.iter().position(|d| d.kind == DoorKind::Crack && d.tiles().any(|t| t == (x, y))); if !w.floor.tiles[i].open() || crack.is_some() { w.floor.open_up(x, y, room, ground); } else { w.floor.opened.push(i); } if let Some(d) = crack { (w.floor.doors[d].open, w.floor.doors[d].seen) = (1., true); } }
+                "open" => { let i: usize = v.parse().ok().filter(|i| *i < all)?; let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w); if w.building.weak_at(x, y).is_none() && w.wall_was_open(x, y) { continue; } let k = w.building.weak.iter().position(|k| (k.x, k.y) == (x, y)); let (room, ground) = k.map_or((-1, 0.), |k| { let k = w.building.weak.swap_remove(k); (k.room, k.ground) }); let crack = w.floor.doors.iter().position(|d| d.kind == DoorKind::Crack && d.tiles().any(|t| t == (x, y))); if !w.floor.tiles[i].open() || crack.is_some() { w.floor.open_up(x, y, room, ground); } else { w.floor.opened.push(i); } if let Some(d) = crack { (w.floor.doors[d].open, w.floor.doors[d].seen) = (1., true); } }
                 "scar" => { let i = v.parse::<usize>().ok().filter(|i| *i < all)?; if !w.building.held.contains(&i) { w.building.held.push(i); } }
                 "bay" => { let i = v.parse::<usize>().ok().filter(|i| *i < all && w.floor.tiles[*i].open())?; if !w.building.fallen.contains(&i) { w.building.fallen.push(i); w.floor.unroof(i); } }
                 "wall" => {
@@ -191,6 +194,7 @@ impl World {
                     w.building.weak.push(crate::building::Weak { x: x as i32, y: y as i32, room: w.floor.room_at[i], ground: w.floor.ground[i], left });
                     (w.floor.tiles[i], w.floor.flags[i], w.floor.seed) = (Tile::Wall, SOLID | OPAQUE, w.floor.seed.wrapping_add(0x1_0000));
                 }
+                "blocks" => w.walls_from(v)?,
                 "gone" => { let i: usize = v.parse().ok()?; let t = w.floor.things.get_mut(i)?; t.gone = true; let (x, y, solid) = (t.x, t.y, t.solid); if solid { w.unblock(x, y); } }
                 "now" => { let n = nums(v)?; let [i, on, k, state] = n[..] else { return None }; let t = w.floor.things.get_mut(i as usize)?; (t.on, t.n, t.state) = (on > 0., k as i32, state as u8); }
                 "thing" => {
