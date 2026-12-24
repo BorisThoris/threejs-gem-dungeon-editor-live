@@ -35,7 +35,7 @@ impl Floor {
         let t = self.add_thing(ThingKind::Elder, x, y, room);
         t.face = face;
         let id = t.id;
-        for i in self.elder_covers(&self.things[id]) { if self.tiles[i] == Tile::Floor { self.flags[i] |= SOLID | ROUND; } }
+        for i in self.elder_covers(&self.things[id]) { if self.tiles[i].open() { self.flags[i] |= SOLID | ROUND; } }
         id
     }
 
