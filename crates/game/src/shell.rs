@@ -117,7 +117,8 @@ impl App {
             if self.shown == 0 { uncover(); }
             // What could wait, one a frame. Then the figures, if nobody else is building them: a little of one in every frame.
             let more = self.shown < 2 || gfx.prepare();
-            gfx.loading = more || !gem_matter::all_made();
+            // What the page makes itself is a little of every frame and lasts a minute on a slow machine: that is no excuse.
+            gfx.loading = more || help::coming() && !gem_matter::all_made();
             if self.shown < 2 || !more { if !help::coming() { let from = Instant::now(); gem_matter::warm_while(|| from.elapsed() < Duration::from_millis(4)); } }
         }
         #[cfg(not(target_arch = "wasm32"))]

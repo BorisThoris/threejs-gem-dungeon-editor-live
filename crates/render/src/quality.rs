@@ -40,6 +40,9 @@ const PROOF: f32 = 60.;
 /// The most of its patience that is kept for the next time: a finer step is then tried once in the first few minutes.
 const KEPT: f32 = 120.;
 
+/// Seconds of things being made for which no frame is blamed. After that it is how it goes here, and is judged like the rest.
+const EXCUSED: f32 = 10.;
+
 /// Chooses the step while the player leaves it to us.
 pub struct Pace {
     step: usize, last: usize, /// Gap and work of each frame of this window.
@@ -51,20 +54,21 @@ pub struct Pace {
     from: Option<(usize, f32)>, /// Until down may be tried again, and how long that is to be the next time.
     wait: f32, longer: f32, /// Since the last step up, and how much good it takes to go up.
     risen: Option<f32>, patience: f32, /// Seconds left of the short windows.
-    early: f32, /// Something is being made now.
-    loading: bool,
+    early: f32, /// Something is being made now, and the seconds left in which that excuses a late frame.
+    loading: bool, excused: f32,
 }
 
 impl Pace {
     /// Between step 0, the best, and `last`.
-    pub fn new(last: usize) -> Pace { Pace { step: 0, last, seen: Vec::with_capacity(256), secs: 0., rest: SETTLE, long: 0, beat: 1. / 30., short: 1., before: 0., late: 0, good: 0., from: None, wait: 0., longer: PATIENCE.0, risen: None, patience: PATIENCE.0, early: EARLY.1, loading: false } }
+    pub fn new(last: usize) -> Pace { Pace { step: 0, last, seen: Vec::with_capacity(256), secs: 0., rest: SETTLE, long: 0, beat: 1. / 30., short: 1., before: 0., late: 0, good: 0., from: None, wait: 0., longer: PATIENCE.0, risen: None, patience: PATIENCE.0, early: EARLY.1, loading: false, excused: EXCUSED } }
 
     /// What comes now is not play as usual: a floor being made, one picture poured into another, another size.
     pub fn rest(&mut self) { self.seen.clear(); self.secs = 0.; self.rest = self.rest.max(SETTLE); }
 
-    /// Whether figures or programs are still being made, which costs a fast machine frames too. Until that is over only the screen's
-    /// beat is learnt, and nothing is judged, however long it takes: better no verdict than a wrong one.
+    /// Whether programs are still being made, or figures by helpers, which costs a fast machine frames too. Until that is over only
+    /// the screen's beat is learnt, and nothing is judged; but no longer than `EXCUSED`, or a slow one would wait for its step.
     pub fn loading(&mut self, yes: bool) {
+        let yes = yes && self.excused > 0.;
         if self.loading && !yes { self.rest(); }
         self.loading = yes;
     }
@@ -81,6 +85,7 @@ impl Pace {
     /// One frame: how long after the one before it, and how much of that the program itself worked, 0 where nobody knows.
     pub fn frame(&mut self, gap: f32, work: f32) -> usize {
         if !(gap > 0. && gap < AWAY) { self.long = 0; return self.step; }
+        if self.loading { self.excused -= gap; }
         if gap < HITCH { self.long = self.long.saturating_sub(2); } else {
             self.long = (self.long + 1).min(MANY);
             if self.long < MANY { return self.step; }
@@ -286,12 +291,11 @@ mod tests {
         assert_eq!(went.iter().map(|w| w.1).collect::<Vec<_>>(), [1, 2]);
         assert!(went[1].0 < 4.5, "{went:?}");
     }
-    /// On a first visit the programs alone may take longer than anybody would guess. Whenever it ends, and wherever in a window: no
-    /// verdict rests on a frame from before that.
+    /// Whenever it ends within the time that is excused, and wherever in a window: no verdict rests on a frame from before that.
     #[test]
     fn nothing_is_judged_by_a_frame_in_which_something_was_made() {
         for end in 0..60 {
-            let last = 14. + end as f32 * 0.05;
+            let last = 6. + end as f32 * 0.05;
             // A fast card, and every frame late for as long as something is made.
             let (mut p, mut t) = (fresh(), 0.);
             for i in 0.. { if t >= last { break; } let gap = [0.017, 0.05, 0.034, 0.12][i % 4]; t += gap; p.loading(true); assert_eq!(p.frame(gap, 0.004), 0, "after {t} s"); }
@@ -304,6 +308,44 @@ mod tests {
             p.loading(false);
             let went = play(&mut p, &mut m, 10.);
             assert!(went.len() == 2 && went[1].0 < 4.5, "made until {last} s: {went:?}");
+        }
+    }
+    /// Something is made for ever, or says so: a slow card gets its step all the same, and a fast one keeps the full picture.
+    #[test]
+    fn waiting_has_an_end() {
+        let making = |mut m: Machine| {
+            let (mut p, mut t, mut went) = (fresh(), 0., vec![]);
+            while t < 120. {
+                p.loading(true);
+                let (at, gap) = (p.step, m.gap(p.step));
+                t += gap;
+                if p.frame(gap, m.work / 1000.) != at { went.push((t, p.step)); }
+            }
+            (p, went)
+        };
+        let (p, went) = making(Machine::new(16.67, [29., 21.5, 12.], 7.));
+        assert_eq!(went.first().map(|w| w.1), Some(1));
+        assert!(went[0].0 > EXCUSED && went[1].0 < EXCUSED + 5. && p.step == LAST, "{went:?}");
+        assert_eq!(making(Machine::new(16.67, [8.; 3], 4.)).1, vec![]);
+    }
+    /// Where nobody helps, the page makes the figures itself for a minute and more, and a card that could just draw the full picture
+    /// cannot meanwhile. Afterwards it goes up again, and what is written down goes with it.
+    #[test]
+    fn a_step_from_while_figures_were_made_does_not_stay() {
+        let (mut p, mut kept) = (fresh(), None);
+        let mut minute = |p: &mut Pace, card, secs: f32| { let (mut m, mut t) = (Machine::new(16.67, card, 6.), 0.); while t < secs { let gap = m.gap(p.step); t += gap; p.frame(gap, 0.006); if let Some(f) = p.found() { kept = Some(f); } } kept };
+        assert_eq!(minute(&mut p, [27., 22., 12.], 75.).map(|f| f.0), Some(LAST), "the test is of a step that was written down");
+        let after = minute(&mut p, [14., 10., 7.], 400.);
+        assert_eq!((p.step, after.map(|f| f.0)), (0, Some(0)));
+    }
+    /// How long somebody has to play on a day that is good again until the full picture is there, and is written down.
+    #[test]
+    fn the_way_back_is_minutes() {
+        for (patience, there, written) in [(30., 65., 130.), (KEPT, 250., 315.)] {
+            let (mut p, mut m, mut t, mut up) = (fresh(), Machine::new(16.67, [9., 6., 4.], 5.), 0., None);
+            p.recall((LAST, patience));
+            while p.found().map(|f| f.0) != Some(0) { let gap = m.gap(p.step); t += gap; if p.frame(gap, 0.005) == 0 { up.get_or_insert(t); } assert!(t < 900.); }
+            assert!(up.unwrap() < there && t < written, "patience {patience}: there after {up:?} s, written down after {t}");
         }
     }
     /// One bad day: something else kept the card busy, and the coarsest step was written down. The next day it goes up in the same
