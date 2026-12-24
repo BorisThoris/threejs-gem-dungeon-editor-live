@@ -167,7 +167,7 @@ impl World {
         }
         // Loose grains are counted, a quarter of a tile at a time.
         let mut dust: BTreeMap<(usize, i32, i32), (u32, f32)> = BTreeMap::new();
-        for g in w.grains.iter().filter(|g| g.mind != crate::ether::Mind::Reel) { let d = dust.entry((g.stuff as usize, (g.y * 4.) as i32, (g.x * 4.) as i32)).or_default(); *d = (d.0 + 1, d.1 + g.worth); }
+        for g in w.grains.iter().filter(|g| g.mind != crate::ether::Mind::Reel) { let d = dust.entry((g.stuff as usize, (g.y * 4.) as i32, (g.x * 4.) as i32)).or_default(); *d = (d.0 + 1, d.1 + g.worth.max(0.)); }
         for ((s, y, x), (n, worth)) in dust { let _ = write!(o, " dust={},{x},{y},{n},{worth:.2}", word(gem_matter::Stuff::ALL[s])); }
         o
     }

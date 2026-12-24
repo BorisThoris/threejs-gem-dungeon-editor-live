@@ -298,7 +298,9 @@ fn ore_gives_what_it_holds_once_and_by_how_it_was_dug() {
     for (k, what) in ["iron", "crystal", "gold"].into_iter().enumerate() {
         let mut got = vec![];
         for how in ["blade", "ball", "bomb"] {
-            let (mut w, at) = World::lab_secret(4, what);
+            // One with nothing else in the wall near it: a bomb would get that out as well.
+            let alone = |w: &World, at: (f32, f32)| w.secrets.seams.iter().map(|s| &w.floor.things[s.thing]).filter(|t| (t.x - at.0).hypot(t.y - at.1) < tuning::BOMB_RADIUS + 0.4).count() == 1;
+            let (mut w, at) = (4..40).map(|n| World::lab_secret(n, what)).find(|(w, at)| alone(w, *at)).expect("some seam is alone");
             let i = w.secrets.seams.iter().map(|s| s.thing).find(|i| (w.floor.things[*i].x, w.floor.things[*i].y) == at).unwrap();
             let o = w.floor.things[i].out();
             put(&mut w, at.0 + o.0 * 0.6, at.1 + o.1 * 0.6, at);

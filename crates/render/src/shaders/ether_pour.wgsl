@@ -4,7 +4,7 @@ struct Pour {
     size: vec4f, // picture in pixels; pixels to a block; blocks across
     when: vec4f, // seconds in; seconds in all; manner; seed
     sink: vec4f, // where the old picture goes; where the new one comes from
-    much: vec4f, // how dark the ether is between: 1 for a full pour; how far sources are shuffled; -; -
+    much: vec4f, // how dark the ether is between: 1 for a full pour; how far sources are shuffled; pixels of the picture to one of the game's; -
 }
 @group(2) @binding(0) var<uniform> e: Pour;
 @group(2) @binding(1) var old_: texture_2d<f32>;
@@ -121,7 +121,8 @@ fn rise(s: vec2f, d: vec2f, t: f32, jit: vec4f, k: f32) -> Bit {
 /// Out of nothing: it rains, the rain swarms, and what is bright finds its place first, so the name is written before the wall behind it.
 fn boot(d: vec2f, t: f32, jit: vec4f, k: f32, bright: f32) -> Bit {
     var b: Bit;
-    let c = floor(d / 5.0);
+    let m = e.much.z;
+    let c = floor(d / (5.0 * m));
     let lane = rnd(vec2f(c.x, 4.0), 5.0);
     let born = 0.16 * rnd(c, 6.0) + jit.x * 0.05;
     let f = max(t - born, 0.0);
@@ -129,7 +130,7 @@ fn boot(d: vec2f, t: f32, jit: vec4f, k: f32, bright: f32) -> Bit {
     // The swarm: a ring of shoals about the middle.
     let a = rnd(c, 7.0) * TAU + (t - 0.2) * (2.6 + 2.2 * rnd(c, 8.0));
     let r = (0.16 + 0.34 * rnd(c, 9.0)) * e.size.y;
-    let shoal = e.sink.zw + vec2f(cos(a) * r * 1.65, sin(a) * r * 0.8) + (d - c * 5.0 - 2.0) * 1.4 + flow(vec2f(a, r / 30.0)) * 34.0 * k + (jit.yz - 0.5) * 12.0 * k;
+    let shoal = e.sink.zw + vec2f(cos(a) * r * 1.65, sin(a) * r * 0.8) + (d - (c * 5.0 + 2.0) * m) * 1.4 + flow(vec2f(a, r / 30.0)) * 34.0 * k + (jit.yz - 0.5) * 12.0 * k;
     let p = mix(rain, shoal, soft(over(t, born + 0.12, 0.26)));
     let o = over(t, 0.36 + (1.0 - bright) * 0.24 + noise(d / (28.0 * k)) * 0.08 + jit.x * 0.03, 0.26);
     b.at = mix(p, d, back(1.0 - pow(1.0 - o, 2.4), 0.8)) + flow(d / (50.0 * k) + t) * 26.0 * k * hill(o);
@@ -226,7 +227,7 @@ fn bend(d: vec2f, t: f32, jit: vec4f, k: f32, other: f32, manner: f32) -> Bit {
     let bent = vec2f(noise(p + vec2f(t * 0.5, 1.7)), noise(p + vec2f(5.2, -t * 0.4))) * 2.6;
     let v = noise(p * 1.4 + bent);
     let vein = pow(clamp(1.0 - abs(v - 0.5) * 5.0, 0.0, 1.0), 2.0);
-    let shade = floor((v * 0.55 + vein * 0.75) * 5.0 + bayer(vec2i(px))) / 5.0;
+    let shade = floor((v * 0.55 + vein * 0.75) * 5.0 + bayer(vec2i(px / e.much.z))) / 5.0;
     let c = vec3f(0.012, 0.020, 0.030) + vec3f(0.020, 0.062, 0.066) * shade;
     let now = mix(textureLoad(old_, vec2i(px), 0).rgb, textureLoad(new_, vec2i(px), 0).rgb, smoothstep(0.3, 0.7, t / e.when.y));
     return vec4f(mix(now * 0.62 + c * 0.6, c, e.much.x), 1.0);
