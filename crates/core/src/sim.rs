@@ -16,7 +16,9 @@ pub struct Hidden {
     pub drips: crate::drips::Drips,
     /// Where bodies may not stand; the same with bars and grates ignored; where the Warden will not go; where sound stops.
     /// What hangs in the air about the player: see `blind`.
-    pub scent: crate::blind::Scent,
+    pub scent: crate::blind::Scent, /// Until when nobody else begins a blow on the first floor: see `fair`.
+    pub turn_at: f32, /// The Warden has been seen at the glass, and that was said.
+    pub told_pull: bool,
     pub walk: Vec<bool>, pub thru: Vec<bool>, pub shun: Vec<bool>, pub deaf: Vec<bool>,
     pub dirty: bool, pub rev: u32,
     /// To the player; the Warden's own errand; the last loud thing that was not the player; the nest; and a spare for sound.
@@ -150,7 +152,7 @@ impl World {
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             codex: Default::default(),
-            slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), haven: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), stars: Default::default(), gathered: Default::default(), snow: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), sim: Hidden::default(),
+            slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), haven: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), stars: Default::default(), gathered: Default::default(), snow: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), flies: Default::default(), sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
         w.know(Item::Bomb);
@@ -235,6 +237,7 @@ impl World {
         self.lay_out();
         self.growth_lay();
         self.green_lay();
+        self.flies_lay();
         self.appetite_people();
         self.life_lay();
         if depth > 0 {
@@ -695,6 +698,7 @@ impl World {
         // Furniture breaks, and what is in it falls out. A flame does not stop a blade.
         let mut stopped = any;
         for i in 0..self.floor.things.len() {
+            if crate::elder::is_elder(self.floor.things[i].kind) { if !shove && self.elder_struck(i, face, reach.min(2.), damage, thrust, lit) { (any, stopped) = (true, true); } continue; }
             let t = &self.floor.things[i];
             let flame = is_alight(t);
             let (tx, ty, hangs) = (t.x, t.y, !is_breakable(t.kind));
@@ -765,6 +769,7 @@ impl World {
             }
             for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && (takes_blows(t.kind) || is_alight(t))) {
                 // A torch hangs on the very wall that stops the ball.
+                if crate::elder::is_elder(t.kind) { if let Some((_, d)) = self.elder_met(i, a, far + 0.6, 0.08) { (far, mob, thing) = (d, None, Some(i)); } continue; }
                 if let Some(d) = meet(t.x, t.y, 0.38).filter(|d| lined(if tall { self.floor.foot_of(t) } else { 0. }, *d - if t.kind == ThingKind::Torch && mob.is_none() { 0.2 } else { 0. }, far, mob.is_none() && thing.is_none())) { (far, mob, thing) = (d, None, Some(i)); }
             }
             let shard = if mob.is_none() && thing.is_none() { self.shard_ahead(a, far) } else { None };
@@ -1534,6 +1539,7 @@ impl World {
         self.frame_shaken(x, y, frame::BLAST_FAR, frame::BLAST_SHAKES);
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
+            if crate::elder::is_elder(t.kind) { if !t.gone { self.elder_blown(i, x, y, BOMB_RADIUS); } continue; }
             let d = (t.x - x).hypot(t.y - y);
             if t.gone || d > BOMB_RADIUS { continue; }
             // Not through a wall: there is something to lose.

@@ -72,6 +72,8 @@ impl Stuff {
             Stuff::Leaf => const { &Soaks { rest: 0.7, holds: 0.6, drinks: 0.6, passes: 0.5, dries: 0.03, dry: 2., full: 0.9, frozen: 4., split: 4.5, swells: 0.12, fires: 0.95, lives: true, feeds: Some(Stuff::Water) } },
             // It lives on the dead and not on water.
             Stuff::Fungus => const { &Soaks { rest: 0.6, holds: 1., drinks: 0.8, passes: 0.4, dries: 0.02, dry: 1.8, full: 0.9, frozen: 3., split: 3.5, swells: 0.2, fires: 0.9, lives: true, feeds: Some(Stuff::Blood) } },
+            // It lives on light: water only wets it.
+            Stuff::Glimmer => const { &film(1., 1.) },
             // What runs is wet already, and foul air is no grain.
             Stuff::Water | Stuff::Blood | Stuff::Oil | Stuff::Tallow | Stuff::Slag | Stuff::Bile | Stuff::Venom | Stuff::Balm | Stuff::Void | Stuff::Damp => const { &film(1., 1.) },
         }

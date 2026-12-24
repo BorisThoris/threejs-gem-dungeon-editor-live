@@ -50,14 +50,24 @@ pub struct Mat {
     pub void: bool,
     /// What it is, where the colour does not say.
     pub stuff: Option<Stuff>,
+    /// Its grains are so much bigger than the rest of the figure's: leaves on a tree whose bark one stands in front of.
+    pub big: f32,
+    /// How unevenly they sit, in their own width: leaves do not lie like tiles.
+    pub rough: f32,
+    /// Where something else runs through it, in the shape's own space, and what: like an ore in stone.
+    pub seam: Option<&'static Seam>,
 }
-pub const fn mat(ramp: Ramp) -> Mat { Mat { ramp, pat: None, glow: 0., bias: 0., gain: 1., spec: 0., thin: false, void: false, stuff: None } }
+pub struct Seam { pub runs: fn(V) -> bool, pub rgb: [u8; 3], pub stuff: Stuff, pub glow: u8 }
+pub const fn mat(ramp: Ramp) -> Mat { Mat { ramp, pat: None, glow: 0., bias: 0., gain: 1., spec: 0., thin: false, void: false, stuff: None, big: 1., rough: 0., seam: None } }
 pub const VOID: Mat = Mat { void: true, ..mat(BLACK) };
 impl Mat {
     pub const fn up(self, b: f32) -> Mat { Mat { bias: self.bias + b, ..self } }
     pub const fn pat(self, f: fn(V) -> f32) -> Mat { Mat { pat: Some(f), ..self } }
     pub const fn spec(self, s: f32) -> Mat { Mat { spec: s, ..self } }
     pub const fn of(self, s: Stuff) -> Mat { Mat { stuff: Some(s), ..self } }
+    pub const fn big(self, b: f32) -> Mat { Mat { big: b, ..self } }
+    pub const fn rough(self, r: f32) -> Mat { Mat { rough: r, ..self } }
+    pub const fn seam(self, s: &'static Seam) -> Mat { Mat { seam: Some(s), ..self } }
     pub const fn thin(self) -> Mat { Mat { thin: true, ..self } }
     pub const fn glow(self, g: f32) -> Mat { Mat { glow: g, gain: 0.45, ..self } }
     pub const fn flat(self, gain: f32) -> Mat { Mat { gain, ..self } }

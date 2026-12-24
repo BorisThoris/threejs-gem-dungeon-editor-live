@@ -61,6 +61,7 @@ impl Stuff {
             Stuff::Wilful => const { &row(3., 4000., 4000., 0.3, Rings) },
             Stuff::Lode => const { &row(2., 1200., 27., 0.8, Blocks) },
             Stuff::Leaf => const { &row(0.04, 6., 20., 0.2, Gives) },
+            Stuff::Glimmer => const { &row(0.1, 20., 20., 0.2, Gives) },
             // It falls upwards, and pulls that way at whatever holds it.
             Stuff::Lightstone => const { &row(-1.5, 700., 27., 0.8, Blocks) },
         }
