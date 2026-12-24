@@ -11,7 +11,7 @@ use crate::map::*;
 use crate::nav;
 use crate::rng::Rng;
 use crate::state::*;
-use crate::tuning::{DT, ether::CRUMBS, shards::*};
+use crate::tuning::{DT, ether::CRUMBS, shards::*, snow::LANDS};
 use crate::wounds::Strike;
 use gem_matter::arms::Force;
 use gem_matter::breaks::Breaks;
@@ -303,7 +303,7 @@ pub fn strains(f: Figure, b: &Body, roof: f32) -> Vec<f32> {
     gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut parts);
     let at: Vec<V> = (0..p.slots.len()).map(|i| spot(p, &parts, i)).collect();
     if hangs(f) { return vec![0.; at.len()]; }
-    if crate::limbs::has(p) { let by = crate::limbs::asked(p, b, &parts, &at, row_of(p), 0.).0; return p.of.iter().map(|s| by[*s as usize]).collect(); }
+    if crate::boughs::has(p) { let by = crate::boughs::asked(p, b, &parts, &at, row_of(p), 0.).0; return p.of.iter().map(|s| by[*s as usize]).collect(); }
     let rows = strained(p, b, &at, roof, 0.).0;
     at.iter().map(|q| rows.get((q.2 / row_of(p)).max(0.) as usize).copied().unwrap_or(0.)).collect()
 }
@@ -361,17 +361,17 @@ impl World {
     }
     /// What is no longer joined to the ground comes away from `b`, and nobody asks whether the rest still carries itself.
     /// What stood on the ground when it was whole stands on it; what hangs on a wall, by whatever was nearest to that.
-    pub(crate) fn sheds(&mut self, f: Figure, b: &mut Body, frame: R, push: V) { let feet = &feet(f, plan(f)).0; self.comes_off(f, b, frame, push, |i| feet[i]); }
+    pub(crate) fn loose_off(&mut self, f: Figure, b: &mut Body, frame: R, push: V) { let feet = &feet(f, plan(f)).0; self.comes_off(f, b, frame, push, |i| feet[i]); }
     /// After a cut: what is no longer joined to the ground comes away from `b`, and so does what the rest cannot carry any
     /// more. `sim.pose` has it as it stands. Says how it stands now.
     /// `roof` is how many times what it was made to hold up it does, and `knock` how hard it was struck.
     pub(crate) fn comes_apart(&mut self, f: Figure, b: &mut Body, frame: R, push: V, roof: f32, knock: f32) -> Weak {
         let p = plan(f);
-        self.sheds(f, b, frame, push);
+        self.loose_off(f, b, frame, push);
         let parts = std::mem::take(&mut self.sim.pose);
         let at: Vec<V> = (0..p.slots.len()).map(|i| spot(p, &parts, i)).collect();
         let mut weak = Weak { share: 0., left: 1., neck: (0., V::default(), 0.), to: V::default(), out: V::default() };
-        if !hangs(f) && b.left > 0 && crate::limbs::has(p) { weak = self.limbs_give(f, b, &parts, &at, frame, push, knock); }
+        if !hangs(f) && b.left > 0 && crate::boughs::has(p) { weak = self.limbs_give(f, b, &parts, &at, frame, push, knock); }
         else if !hangs(f) && b.left > 0 {
             weak = strained(p, b, &at, roof, knock).1;
             if weak.share > 1. {
@@ -391,10 +391,10 @@ impl World {
         let mut weak = Weak { share: 0., left: 1., neck: (0., V::default(), 0.), to: V::default(), out: V::default() };
         // What one lets go of the next no longer has to bear; the blow is spent on the first.
         for k in 0..LIMBS {
-            let g = crate::limbs::asked(p, b, parts, at, row_of(p), if k == 0 { knock } else { 0. }).1;
+            let g = crate::boughs::asked(p, b, parts, at, row_of(p), if k == 0 { knock } else { 0. }).1;
             weak = Weak { share: g.share, left: g.left, neck: (g.at.2, g.at, g.reach), to: g.to, out: g.out };
             if g.share <= 1. { break; }
-            let far = crate::limbs::beyond(p, g.section);
+            let far = crate::boughs::beyond(p, g.section);
             let of: Vec<usize> = held(b).filter(|i| far[p.of[*i] as usize]).collect();
             if of.is_empty() { break; }
             let trunk = p.sections[g.section].part == 0;
@@ -410,7 +410,7 @@ impl World {
             if trunk { weak.left = 0.05; break; }
         }
         // How the rest fares, unstruck.
-        weak.share = if b.left > 0 { crate::limbs::asked(p, b, parts, at, row_of(p), 0.).1.share } else { 0. };
+        weak.share = if b.left > 0 { crate::boughs::asked(p, b, parts, at, row_of(p), 0.).1.share } else { 0. };
         weak
     }
     /// Which way a thing goes that breaks at its narrowest: with the blow, down the slope it stands on, and the way it leaned
@@ -542,6 +542,9 @@ impl World {
         (self.lost[k].v, self.lost[k].spin) = (v, spin);
         Some(k)
     }
+    /// That piece was knocked out by a blow. It will not break into others any more: leant on or struck, it is dust. And it costs
+    /// nobody a heart who struck it, until it has lain.
+    pub(crate) fn shard_spent(&mut self, k: usize) { if let Some(s) = &mut self.lost[k].shard { (s.worn, s.yours) = (WEARS + 1, true); } }
     /// A bay of the roof over a tile, whose underside was at `top`: one slab of what that is built of, in time to be down when
     /// whoever is under it is struck.
     pub(crate) fn slab_falls(&mut self, x: f32, y: f32, top: f32, tile: usize) {
@@ -851,11 +854,12 @@ impl World {
         if self.floor.tall { let place = self.floor.place(at.0, at.1, at.2 + self.floor.ground_at(x, y)); self.deck_struck(place, mass, speed); }
         if loud > 1.4 {
             self.events.push(Event { kind: Ev::PieceDown, x: at.0, y: at.1, h: at.2.max(0.05), n: of as usize as f32 + (speed * 0.1).min(0.99), cells: mass as u64, mob: None });
+            self.snow_flung(at.0, at.1, (0.2 + 0.1 * loud).min(1.2), LANDS.0, (speed * LANDS.1).min(4.));
             if loud > 4. { self.noise(x, y, crate::tuning::noise::HIT, false); }
         }
         let bears = match how { Breaks::Blocks => 2.6, Breaks::Splinters => 3.4, Breaks::Shatters => 1.6, Breaks::Rings | Breaks::Gives => return };
         // A limb gives to far less than it takes to split a plank, and there are many of them.
-        let limbs = crate::limbs::has(plan(l.figure));
+        let limbs = crate::boughs::has(plan(l.figure));
         let (bears, wears) = if limbs { (LIMB_BEARS, LIMB_WEARS) } else { (bears, WEARS) };
         // It has stood as much before.
         if limbs && speed <= s.hard { return; }
@@ -866,7 +870,7 @@ impl World {
     fn shard_breaks(&mut self, mut l: Lost, at: V) {
         let Some(s) = l.shard.take() else { return };
         let (f, new) = (l.figure, self.sim.next_id);
-        if crate::limbs::has(plan(f)) { l.shard = Some(s); return self.limbs_snap(l, at); }
+        if crate::boughs::has(plan(f)) { l.shard = Some(s); return self.limbs_snap(l, at); }
         let all: Vec<usize> = held(&l.body).collect();
         let v = V(l.v.0 * 0.7, l.v.1 * 0.7, l.v.2.max(0.) + 0.2);
         let first = self.lost.len();
@@ -885,7 +889,7 @@ impl World {
         let (turn, yours, worn) = (s.turn, s.yours, s.worn);
         let all: Vec<usize> = held(&l.body).collect();
         let at: Vec<V> = all.iter().map(|i| spot(p, &l.parts, *i)).collect();
-        let cuts = crate::limbs::lands(p, &l.body, &l.parts, &all, &at, row_of(p), hit, speed);
+        let cuts = crate::boughs::lands(p, &l.body, &l.parts, &all, &at, row_of(p), hit, speed);
         if cuts.is_empty() { self.lost.push(l); return; }
         // Which of the pieces each section is in: that of the nearest cut on its way to the ground.
         let mut of = vec![0usize; p.sections.len()];
@@ -947,7 +951,7 @@ impl World {
         let mut struck = false;
         if !s.yours && on(self.player.x, self.player.y, self.player.z, 0.2, 1.6).is_some_and(|v| s.mass * v > HURTS_YOU) {
             struck = true;
-            self.struck(match s.of.breaks() { Breaks::Blocks => "falling stone", Breaks::Splinters => "falling timber", _ => "something that fell" }, x, y, Strike::of(f, s.of, 1.7));
+            self.felled_on(match s.of.breaks() { Breaks::Blocks => "falling stone", Breaks::Splinters => "falling timber", _ => "something that fell" }, x, y, Strike::of(f, s.of, 1.7));
         }
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| m.fightable() && !m.gone && m.mode != Mode::Dead && m.h < 1.2 && !matches!(m.kind, MobKind::Warden | MobKind::Crown)) {

@@ -38,6 +38,7 @@ impl Tally {
                 Ev::Bound if crate::craft::coats(gem_matter::Stuff::ALL[e.n as usize]) => "dip",
                 Ev::Bound => "bind",
                 Ev::Worked => ["set", "draw", "mend"][(e.n as usize).min(2)],
+                Ev::LimbSets => "limb", Ev::LimbChips => "limb pays", Ev::LimbGoes => if e.n == 1. { "limb struck off" } else { "limb worn out" },
                 Ev::Whet => "whet", Ev::Rearm if e.mob.is_none() && e.n == 1. => "suit", Ev::BladeLit => "torch", Ev::Plated => "plates turn a blow",
                 Ev::Quench => "quench", Ev::Arc => "charge", Ev::WallFall => "wall", Ev::RoofFall => "roof", Ev::DoorFall => "door", Ev::EtherShot => "ether shot",
                 Ev::Bar => "bar", Ev::Drink => "drink", Ev::Read => "read", Ev::SnareSet => "snare", Ev::WardSet => "ward", Ev::Rattle => "rattle", Ev::BombLit => "bomb",
@@ -58,6 +59,7 @@ impl Tally {
         for (name, k) in [("set", crate::powers::Power::Set), ("draw", crate::powers::Power::Draw), ("mend", crate::powers::Power::Mend)] { self.could(name, p.ether >= k.cost()); }
         self.could("whet", w.mending().is_some_and(|m| p.ether >= m.1 as f32) && w.floor.things.iter().any(|t| !t.gone && t.kind == Brazier && t.on));
         self.could("suit", w.lost.iter().any(|l| l.suit.is_some() && l.rests));
+        self.could("limb", w.slab_open() || w.moulds().is_some_and(|m| m.3) && w.floor.things.iter().any(|t| !t.gone && t.kind == Forge && t.on));
         self.could("wall", !w.building.weak.is_empty());
     }
 }

@@ -239,7 +239,7 @@ impl World {
         let a = i as f32 * 2.4;
         std::mem::swap(&mut self.sim.pose, &mut parts);
         let (frame, push) = (yaw(self.floor.things[i].face), V(a.cos() * push, a.sin() * push, 0.));
-        if bears { self.comes_apart(f, &mut p.body, frame, push, 0., 0.); } else { self.sheds(f, &mut p.body, frame, push); }
+        if bears { self.comes_apart(f, &mut p.body, frame, push, 0., 0.); } else { self.loose_off(f, &mut p.body, frame, push); }
         std::mem::swap(&mut self.sim.pose, &mut parts);
     }
     /// A bomb that goes off among its roots takes a bite, and no more than that.

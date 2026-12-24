@@ -108,6 +108,8 @@ pub enum ThingKind {
     Keepsake,
     /// A bare board on a wall, and what somebody sleeps on: see `house`.
     Ledge, Bed,
+    /// Three stuffs lie open on it: see `crate::slab`.
+    Bench,
     /// A tree that covers many tiles: see `crate::elder`.
     Elder,
 }
@@ -168,6 +170,8 @@ pub struct Floor {
     pub over: Vec<f32>, pub soil: Vec<crate::land::Soil>,
     /// What it was built as, room by room: see `crate::place`.
     pub plan: crate::place::Plan,
+    /// Walls that have been bitten into, block by block: see `crate::masonry`.
+    pub walls: crate::masonry::Walls,
     /// It has edges, flights or decks, so heights count for feet, sight and shots. Built steps, a byte a tile, or empty. See `crate::heights`.
     pub tall: bool, pub treads: Vec<u8>,
     /// What lies over the ground to walk on, which of them is over each tile (counted from 1, or no list at all), and what carries some of them up and down. See `crate::decks`.
@@ -182,7 +186,7 @@ pub fn is_solid(k: ThingKind) -> bool {
         | Post | Lamppost
         | Coffer
         | Wonder | Oak | Pine | Birch
-        | Elder)
+        | Bench | Elder)
 }
 pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask
     | ThingKind::Post | ThingKind::Lamppost
@@ -432,6 +436,7 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
         spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![],
         nature: crate::nature::Nature::draw(seed, depth, w, h), over: vec![], soil: vec![],
         plan: Default::default(),
+        walls: Default::default(),
         tall: false, treads: vec![],
         decks: vec![], deck_at: vec![], rafts: vec![],
     }

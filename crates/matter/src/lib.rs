@@ -223,8 +223,12 @@ figures! {
     Smith Lamplighter Watcher
     /// What is in their houses.
     Ledge Bed
+    /// A slab at a rest, with three stuffs lying open on it.
+    Bench
     /// Whose bodies change: slag that sets, crystal that grows, what has roots, and what is not a crate. See `changers`.
     Cinder Prism Briar Mimic
+    /// Two stones of a wall side by side, along x, their middle at the origin's height and half: see `gem_core::masonry`.
+    Block
     /// Older than anything else on the land: see `elder`.
     ElderBroad
     /// More of the same, no two alike: see `tree`.
@@ -298,10 +302,11 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         Shield => shields::build(m, act, t),
         ArmShield => { m.within(hands::place(f), R::ID, |m| hands::shield(m, act, t)); }
-        Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
+        Forge | Anvil | Tub | Cask | Cauldron | Sac | Bench => works::build(m, f, act, t),
         JarVenom | JarBalm | JarVoid => works::jar(m, f),
         Lodestone => works::lodestone(m),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
+        Block => holds::stones(m),
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
         Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost => holds::build(m, f, act, t),
         CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),

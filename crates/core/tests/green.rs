@@ -132,6 +132,15 @@ fn no_tree_hides_the_stream_or_the_first_look_at_the_lake() {
     }
 }
 #[test]
+fn a_meadow_in_midwinter_is_low_and_pale_but_not_over_warm_ground() {
+    let mut w = World::lab_glade(3, FAIR);
+    let was = grass(&w);
+    w.sky_warms(22.5, 26.5, 3.);
+    w.lab_year(3.2);
+    run(&mut w, 60., Input::default());
+    assert!(w.green_fresh(10.5, 26.5) < 0.2 && w.green_fresh(22.5, 26.5) > 0.8 && grass(&w) < was * 0.8, "{} {} {was} to {}", w.green_fresh(10.5, 26.5), w.green_fresh(22.5, 26.5), grass(&w));
+}
+#[test]
 fn grass_is_higher_where_it_is_damp() {
     let w = World::lab_land(7);
     let mean = |lo: f32, hi: f32| { let all: Vec<f32> = w.green.tufts.iter().filter(|t| t.sort == Sort::Grass && (lo..hi).contains(&t.damp)).map(|t| t.full).collect(); assert!(all.len() > 30, "{} from {lo} to {hi}", all.len()); all.iter().sum::<f32>() / all.len() as f32 };

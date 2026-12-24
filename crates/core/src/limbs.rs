@@ -1,209 +1,337 @@
-//! What is asked of a thing with limbs. A bough that runs level bends where it leaves the trunk, however thick the trunk
-//! is beside it: so its weight goes along the limbs, from the tips to the ground, by the sections its blueprint names, and
-//! every section is asked for what lies beyond it, across the way the limb runs there.
+//! What the player is made of. There are four places in them, and each is flesh, or a stuff that has taken its place there.
+//! Nothing here says what an iron arm does: the bank says what iron is, and what that comes to in an arm is worked out the
+//! same way for every stuff. Flesh is always found beneath, so nobody is ever without a hand.
 //!
-//! It grew the way it is and bears that: only what has been cut since counts against it. Sections that nobody has cut and
-//! that carry no more than they did are as good as new, and nothing is ever asked of them.
+//! It is one anatomy with `wounds`: `World::limb_hit` says which limb a blow finds, and both go by it.
 
-use crate::ether::Body;
-use crate::tuning::shards::{CORE_WEIGHS, LANDS, LEANS_ON, SNAPS, SNAPS_OFF};
-use gem_matter::{GRAIN, NONE, Part, Plan, V};
+use crate::craft::{Job, Work, edge_rgb, named};
+use crate::ether::{Body, Cut, Skin};
+use crate::state::*;
+use crate::tuning::DT;
+use crate::tuning::heat::{BRITTLE, COOLS, EVERY};
+use crate::tuning::limbs::*;
+use crate::tuning::wounds::LOW;
+use crate::wounds::Strike;
+use gem_matter::bank::{ALIGHT, SEARING, acts, degrees, shines};
+use gem_matter::breaks::Breaks;
+use gem_matter::{Act, Figure, Meet, Part, Stuff, V, Zone, meet, plan, pose, yaw};
 
-/// One place across a limb, as it was made or as it is.
-#[derive(Clone, Copy, Default)]
-struct Cut { pressed: f32, pulled: f32, n: f32, mid: V, weighs: f32, over: V }
-/// Where a limb gives first.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Gives { /// How much of what it bears there is asked of it: over 1 it goes.
-    pub share: f32, pub section: usize, /// How much is left of its narrowest place, 0 to 1.
-    pub left: f32, /// The middle of what is left there, how far that reaches, which way the rest is drawn, and how far out it leaned of old.
-    pub at: V, pub reach: f32, pub to: V, pub out: V }
-
-/// Whether a figure is asked this way, or by level slices.
-pub(crate) fn has(p: &Plan) -> bool { !p.sections.is_empty() }
-
-/// Every section as it was made and as it is, and how far each reaches to every side of its middle, squared.
-fn measured(p: &Plan, b: &Body, parts: &[Part], at: &[V], slice: f32) -> (Vec<Cut>, Vec<Cut>, Vec<f32>) {
-    let big = (p.grain / GRAIN).max(1.);
-    let n = p.sections.len();
-    let (mut made, mut is) = (vec![Cut::default(); n], vec![Cut::default(); n]);
-    for (i, s) in b.skin.iter().enumerate() {
-        let (q, slot, k) = (at[i], &p.slots[i], if p.slots[i].core { CORE_WEIGHS } else { 1. });
-        let add = |c: &mut Cut, weighs: f32, holds: (f32, f32)| {
-            // A leaf hangs on a limb and holds nothing.
-            let k = if slot.thin { 0. } else { k };
-            let w = weighs * big.powi(3) * k.max(1.);
-            *c = Cut { pressed: c.pressed + holds.0 * k * big * big, pulled: c.pulled + holds.1 * k * big * big, n: c.n + k, mid: c.mid + q * k, weighs: c.weighs + w, over: c.over + q * w };
-        };
-        add(&mut made[p.of[i] as usize], slot.stuff.weighs(), slot.stuff.holds(0, 0));
-        if s.held { add(&mut is[p.of[i] as usize], s.stuff.weighs(), s.stuff.holds(s.heat, s.frail)); }
-    }
-    // How far each reaches to every side of its middle: as made, for the notch is in what it holds.
-    let mut wide = vec![0f32; n];
-    for (i, q) in at.iter().enumerate() {
-        let (s, c) = (&p.sections[p.of[i] as usize], &made[p.of[i] as usize]);
-        if p.slots[i].thin || c.n == 0. { continue; }
-        let (r, a) = (*q - c.mid * (1. / c.n), parts[s.part as usize].face(s.axis));
-        let r = r - a * r.dot(a);
-        wide[p.of[i] as usize] += r.dot(r) / c.n * if p.slots[i].core { CORE_WEIGHS } else { 1. };
-    }
-    // Sections are as thick as they came to be; what a limb bears goes by a slice as thick as any other thing is asked by.
-    for k in 0..n {
-        let s = &p.sections[k];
-        let on = if s.towards == NONE { continue } else { &made[s.towards as usize] };
-        if made[k].n == 0. || on.n == 0. { continue; }
-        let long = (made[k].mid * (1. / made[k].n) - on.mid * (1. / on.n)).len().clamp(GRAIN * 0.5, slice * 2.);
-        for c in [&mut made, &mut is] { let c = &mut c[k]; (c.pressed, c.pulled) = (c.pressed * slice / long, c.pulled * slice / long); }
-    }
-    (made, is, wide)
+/// Where in a body a stuff can take its place. `Hands` is the arm that holds no weapon: it shoves, and carries the lantern.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum Place { Hands, Legs, Skin, Blood }
+impl Place {
+    pub const ALL: [Place; 4] = [Place::Hands, Place::Legs, Place::Skin, Place::Blood];
+    pub fn name(self) -> &'static str { ["left arm", "legs", "skin", "blood"][self as usize] }
+    /// Which place a zone of the body belongs to.
+    fn of(z: Zone) -> Place { match z { Zone::ArmL => Place::Hands, Zone::LegL | Zone::LegR => Place::Legs, _ => Place::Skin } }
 }
-/// How much is asked of each section of a body whose grains are at `at`, and where that is most. `slice`: how thick the
-/// slices are that anything is asked by; `knock`: a blow, which is felt
-/// where it has bitten and nowhere else.
-pub(crate) fn asked(p: &Plan, b: &Body, parts: &[Part], at: &[V], slice: f32, knock: f32) -> (Vec<f32>, Gives) {
-    let n = p.sections.len();
-    let (made, is, wide) = measured(p, b, parts, at, slice);
-    let bent = |cuts: &[Cut], knock: f32| {
-        let (mut up, mut over) = (vec![0f32; n], vec![V::default(); n]);
-        let mut out = vec![(0f32, V::default()); n];
-        for k in (0..n).rev() {
-            let (s, c) = (&p.sections[k], &cuts[k]);
-            if c.n > 0. && c.pressed > 0. && up[k].abs() > 0. && s.towards != NONE {
-                let (a, mid) = (parts[s.part as usize].face(s.axis), c.mid * (1. / c.n));
-                // What lies beyond it, about the middle of what is left: across the limb it bends, along it it presses or pulls.
-                let arm = over[k] - mid * up[k];
-                let turn = arm.cross(V(0., 0., -1.));
-                let turn = turn - a * turn.dot(a);
-                let reach = (wide[k] * 0.5).sqrt().max(GRAIN * 0.5);
-                let (n, bends) = (up[k] * a.2, turn.len() / reach);
-                let struck = if made[k].pressed > c.pressed * 1.05 { knock * GRAIN / reach } else { 0. };
-                out[k] = (((n + bends) / c.pressed).max((bends + struck - n) / c.pulled).max(0.), V(arm.0, arm.1, 0.).norm());
-            }
-            let on = s.towards;
-            if on != NONE { let on = on as usize; up[on] += up[k] + c.weighs; over[on] = over[on] + over[k] + c.over; }
+
+/// A stuff in a place, and how it is now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Limb { pub stuff: Stuff, /// Grains of it, of `TAKES`.
+    pub left: u16, /// In the steps of `bank::degrees`, up to `ALIGHT`.
+    pub heat: f32, /// Seconds for which it is still brittle.
+    pub frail: f32 }
+impl Limb {
+    pub fn new(stuff: Stuff, left: u16) -> Limb { Limb { stuff, left: left.clamp(1, TAKES), heat: 0., frail: 0. } }
+    pub fn share(&self) -> f32 { self.left as f32 / TAKES as f32 }
+    /// As good as open fire to whatever it touches.
+    pub fn sears(&self) -> bool { acts(self.stuff, self.heat as u8) == Stuff::Ember }
+    /// The share of all its grains that one ordinary blow takes off it: less the harder it is, and more if it does not ring.
+    fn chips(&self) -> f32 { CHIPS / self.stuff.row().edge * if self.stuff.breaks() == Breaks::Rings { 1. } else { CRUMBLES } }
+}
+/// Whether a mould makes a limb of it: it takes warmth, does not burn or run off, and gives before it cracks.
+pub fn casts(s: Stuff) -> bool { holds_hot(s) && s.breaks() == Breaks::Rings && s.hone().is_some() }
+/// Whether it can be held in the coals and only be hot afterwards.
+fn holds_hot(s: Stuff) -> bool { let r = s.row(); r.warmth.takes > 0. && r.warmth.melts.is_none() && r.tinder == 0. }
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Limbs([Option<Limb>; 4]);
+impl Limbs {
+    /// None for flesh.
+    pub fn of(&self, p: Place) -> Option<&Limb> { self.0[p as usize].as_ref() }
+    pub fn all(&self) -> impl Iterator<Item = (Place, &Limb)> { Place::ALL.into_iter().filter_map(|p| Some((p, self.of(p)?))) }
+    /// What it all weighs beyond what flesh would there, in grains of stone. Below 0 for who is lighter than flesh.
+    pub fn weighs(&self) -> f32 { self.all().map(|(_, l)| l.left as f32 * (l.stuff.weighs() - Stuff::Flesh.weighs())).sum() }
+    /// How much further the player's steps are heard, for that.
+    pub fn loud(&self) -> f32 {
+        // What grows swallows a step on a body as it does on the floor.
+        let hush = self.all().filter_map(|(_, l)| Some(l.stuff.row().grows?.hush * l.share())).fold(0., f32::max);
+        (1. + CLANKS * (self.weighs() / (TAKES as f32 * (Stuff::Iron.weighs() - Stuff::Flesh.weighs()))).max(0.)) * (1. - hush)
+    }
+    /// Whether poison finds anything in the player's veins to go round with: what mixes with water does it, as in anybody.
+    pub fn quick(&self) -> bool { let s = self.bleeds(); !crate::poison::sickens(s) && meet(s, Stuff::Water).is_some_and(|m| m.0 == Meet::Foul) }
+    /// What runs out of the player where they are open.
+    pub fn bleeds(&self) -> Stuff { self.of(Place::Blood).map_or(Stuff::Blood, |l| l.stuff) }
+    /// Changes whenever what it looks like does.
+    pub fn look(&self) -> u64 { self.0.iter().fold(0u64, |n, l| n.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(l.map_or(0, |l| (1 + l.stuff as u64) | ((l.left as u64).div_ceil(8) << 8) | ((l.heat as u64 / 8) << 16) | (((l.frail > 0.) as u64) << 24)))) }
+
+    pub(crate) fn audit(&self) -> Result<(), String> { match self.all().find(|(_, l)| l.left == 0 || l.left > TAKES || !(0. ..=ALIGHT as f32).contains(&l.heat) || !(0. ..=BRITTLE_FOR).contains(&l.frail) || l.stuff == Stuff::Flesh) { Some(l) => Err(format!("a limb that cannot be: {l:?}")), None => Ok(()) } }
+    /// A word for the checkpoint, and back. Whatever makes no sense is flesh.
+    pub(crate) fn to_text(&self) -> String {
+        let v: Vec<String> = self.all().map(|(p, l)| format!("{p:?}:{:?}:{}:{}:{}", l.stuff, l.left, l.heat, l.frail)).collect();
+        format!("limbs={}", if v.is_empty() { "flesh".into() } else { v.join(",") })
+    }
+    pub(crate) fn from_text(s: Option<&str>) -> Limbs {
+        let mut all = Limbs::default();
+        for w in s.unwrap_or("").split(',') {
+            let v: Vec<&str> = w.split(':').collect();
+            let [p, stuff, left, heat, frail] = v[..] else { continue };
+            let (Some(p), Some(stuff), Ok(left), Ok(heat), Ok(frail)) = (Place::ALL.into_iter().find(|k| format!("{k:?}") == p), named(stuff), left.parse(), heat.parse(), frail.parse()) else { continue };
+            let one = Limbs({ let mut a = [None; 4]; a[p as usize] = Some(Limb { stuff, left, heat, frail }); a });
+            if one.audit().is_ok() { all.0[p as usize] = one.0[p as usize]; }
         }
-        (out, up, over)
-    };
-    let ((bore, ..), (now, up, over)) = (bent(&made, 0.), bent(&is, knock));
-    let mut worst = Gives { share: 0., section: 0, left: 1., at: V::default(), reach: 0., to: V::default(), out: V::default() };
-    let mut shares = vec![0.; n];
-    for k in 0..n {
-        if made[k].pressed > 0. && up[k] > 0. { worst.left = worst.left.min(is[k].pressed / made[k].pressed); }
-        // As it grew, or lighter: that it bears.
-        if is[k].n == 0. || is[k].pressed >= made[k].pressed && now[k].0 <= bore[k].0 { continue; }
-        shares[k] = now[k].0 / (bore[k].0 * LEANS_ON).max(1.);
-        if shares[k] > worst.share {
-            let (reach, was) = ((wide[k] * 0.5).sqrt().max(GRAIN * 0.5), made[k].mid * (1. / made[k].n));
-            let o = over[k] * (1. / up[k].max(1e-3)) - was;
-            (worst.share, worst.section, worst.at, worst.reach, worst.to, worst.out) = (shares[k], k, is[k].mid * (1. / is[k].n), reach, now[k].1, V(o.0, o.1, 0.) * (1. / wide[k].sqrt().max(GRAIN)));
-        }
+        all
     }
-    (shares, worst)
-}
-/// Where a body snaps that comes down with `speed` on the place `hit`, its grains `held` lying at `at`: everything but that
-/// place would go on, and hangs by the limbs that lead there. The worst first, and a few at most.
-pub(crate) fn lands(p: &Plan, b: &Body, parts: &[Part], held: &[usize], at: &[V], slice: f32, hit: V, speed: f32) -> Vec<usize> {
-    let (n, big) = (p.sections.len(), (p.grain / GRAIN).max(1.));
-    let flat = |v: V| V(v.0, v.1, 0.);
-    let mut is = vec![Cut::default(); n];
-    let (mut on, mut near) = (0, f32::MAX);
-    for (&i, q) in held.iter().zip(at) {
-        let (slot, stuff, c) = (&p.slots[i], b.skin[i].stuff, &mut is[p.of[i] as usize]);
-        let k = if slot.core { CORE_WEIGHS } else { 1. };
-        let w = stuff.weighs() * big.powi(3) * k;
-        (c.weighs, c.over) = (c.weighs + w, c.over + *q * w);
-        let d = (*q - hit).dot(*q - hit);
-        if d < near { (on, near) = (p.of[i] as usize, d); }
-        if slot.thin { continue; }
-        (c.pulled, c.n, c.mid) = (c.pulled + stuff.holds(b.skin[i].heat, b.skin[i].frail).1 * k * big * big, c.n + k, c.mid + *q * k);
-    }
-    let mut wide = vec![0f32; n];
-    for (&i, q) in held.iter().zip(at).filter(|h| !p.slots[*h.0].thin) {
-        let k = p.of[i] as usize;
-        let (r, a) = (*q - is[k].mid * (1. / is[k].n), parts[p.sections[k].part as usize].face(p.sections[k].axis));
-        let r = r - a * r.dot(a);
-        wide[k] += r.dot(r) / is[k].n * if p.slots[i].core { CORE_WEIGHS } else { 1. };
-    }
-    let (mut weighs, mut over, mut has) = (vec![0f32; n], vec![V::default(); n], vec![false; n]);
-    has[on] = true;
-    for k in (0..n).rev() {
-        (weighs[k], over[k]) = (weighs[k] + is[k].weighs, over[k] + is[k].over);
-        let to = p.sections[k].towards;
-        if to != NONE { let to = to as usize; (weighs[to], over[to], has[to]) = (weighs[to] + weighs[k], over[to] + over[k], has[to] || has[k]); }
-    }
-    let all = is.iter().fold((0., V::default()), |a, c| (a.0 + c.weighs, a.1 + c.over));
-    // Nothing holds the far end: what is struck at one end turns about its middle, and the rest of it hardly feels that.
-    let mid = flat(all.1) * (1. / all.0.max(1e-3));
-    let round = is.iter().filter(|c| c.weighs > 0.).map(|c| { let r = flat(c.over) * (1. / c.weighs) - mid; r.dot(r) * c.weighs }).sum::<f32>() / all.0.max(1e-3) + GRAIN * GRAIN;
-    let struck = flat(hit) - mid;
-    let mut out: Vec<(f32, usize)> = (0..n).filter(|k| p.sections[*k].towards != NONE && is[*k].pulled > 0.).filter_map(|k| {
-        // The side that did not hit goes on.
-        let (w, o) = if has[k] { (all.0 - weighs[k], all.1 - over[k]) } else { (weighs[k], over[k]) };
-        // A twig is no matter, on either side.
-        if weighs[k].min(all.0 - weighs[k]) < SNAPS_OFF * all.0 { return None; }
-        let (s, here) = (&p.sections[k], is[k].mid * (1. / is[k].n));
-        let a = parts[s.part as usize].face(s.axis);
-        let turn = (o - here * w).cross(V(0., 0., -1.));
-        let turn = turn - a * turn.dot(a);
-        let next = &is[s.towards as usize];
-        let long = if next.n > 0. { (here - next.mid * (1. / next.n)).len().clamp(GRAIN * 0.5, slice * 2.) } else { slice };
-        let gets = (1. + struck.dot(flat(o) * (1. / w.max(1e-3)) - mid) / round).abs() / (1. + struck.dot(struck) / round);
-        let share = gets * turn.len() / (wide[k] * 0.5).sqrt().max(GRAIN * 0.5) * (1. + speed * LANDS) / (is[k].pulled * slice / long);
-        (share > 1.).then_some((share, k))
-    }).collect();
-    out.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    // One break to a limb: beside it the next is as weak, and has nothing left to bear.
-    let mut cuts: Vec<usize> = vec![];
-    for (_, k) in out { if cuts.len() < SNAPS && cuts.iter().all(|c| p.sections[*c].part != p.sections[k].part) { cuts.push(k); } }
-    cuts
-}
-/// Which sections lie beyond one, that one not among them.
-pub(crate) fn beyond(p: &Plan, section: usize) -> Vec<bool> {
-    let mut out = vec![false; p.sections.len()];
-    for k in section + 1..out.len() { let on = p.sections[k].towards as usize; out[k] = on == section || on < k && out[on]; }
-    out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use gem_matter::{Figure, plan};
-
-    fn tree(f: Figure) -> (&'static Plan, Body, Vec<Part>, Vec<V>) {
-        let (p, mut parts) = (plan(f), vec![]);
-        gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut parts);
-        let at = p.slots.iter().map(|s| parts[s.part as usize].put(s.at)).collect();
-        (p, Body::of(f, true, 0), parts, at)
-    }
-    /// A tree nobody has touched is asked for nothing, however its boughs lie.
-    #[test]
-    fn it_bears_what_it_grew() {
-        for f in [Figure::Oak, Figure::Oak1, Figure::Oak2, Figure::Pine, Figure::Pine1, Figure::Birch, Figure::Birch1, Figure::Bush] {
-            let (p, b, parts, at) = tree(f);
-            assert_eq!(asked(p, &b, &parts, &at, GRAIN * 2.5 * p.grain / GRAIN, 0.).1.share, 0., "{f:?}");
-        }
-    }
-    /// Cut half through where it leaves the trunk, the bough is asked for more than a cut near its tip, and what lies beyond
-    /// it is that bough and no other.
-    #[test]
-    fn a_bough_gives_where_it_was_cut() {
-        for f in [Figure::Oak, Figure::Birch] {
-            let (p, b, parts, at) = tree(f);
-            // The heaviest bough: its first section, and one far out on it.
-            let first = (1..p.sections.len()).filter(|k| p.sections[*k].part != 0 && p.sections[p.sections[*k].towards as usize].part == 0).max_by_key(|k| beyond(p, *k).iter().filter(|x| **x).count()).expect("it has boughs");
-            let far = beyond(p, first);
-            let share = |of: usize, keep: f32| {
-                let mut b = b.clone();
-                let own: Vec<usize> = (0..p.slots.len()).filter(|i| p.of[*i] as usize == of && !p.slots[*i].thin).collect();
-                for i in own.iter().take((own.len() as f32 * (1. - keep)) as usize) { b.drop(&p.slots[*i], *i); }
-                asked(p, &b, &parts, &at, GRAIN * 2.5 * p.grain / GRAIN, 0.)
-            };
-            let solid = |k: usize| (0..p.slots.len()).filter(|i| p.of[*i] as usize == k && !p.slots[*i].thin).count();
-            let root = (first..p.sections.len()).find(|k| (*k == first || far[*k]) && solid(*k) >= 6).unwrap();
-            let shares: Vec<f32> = [0.5, 0.25, 0.1].iter().map(|k| share(root, *k).0[root]).collect();
-            println!("{f:?}: bough of {} sections, root {root} with {} grains: {shares:?}", far.iter().filter(|x| **x).count(), solid(root));
-            assert!(shares[0] < shares[1] && shares[1] < shares[2], "the less is left, the more is asked: {shares:?}");
-            assert!(far.iter().enumerate().filter(|(_, x)| **x).all(|(k, _)| p.sections[k].part != 0), "none of the trunk is beyond it");
+pub(crate) fn whim(i: usize, k: u32) -> f32 { ((i as u32 ^ k.wrapping_mul(0x85eb_ca6b)).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
+/// How a stuff looks there, for a grain that was `was`: its own colour, with the light and dark of the arm still in it.
+pub(crate) fn tint(l: &Limb, was: [u8; 3], i: usize) -> ([u8; 3], u8) {
+    let lum = was.iter().map(|c| *c as f32).sum::<f32>() / 765.;
+    let k = (0.32 + 1.3 * lum).min(0.95) * (0.88 + 0.24 * whim(i, 5));
+    let pale = if l.frail > 0. { 0.35 } else { 0. };
+    let rgb = edge_rgb(l.stuff).map(|c| { let c = c as f32 * k; (c + (215. - c) * pale).clamp(0., 255.) as u8 });
+    shines(rgb, l.heat as u8).unwrap_or((rgb, 0))
+}
+/// Those places, the ones that hold out longest first: it goes in flakes, as plates do.
+fn flakes(f: Figure, of: impl Fn(Zone) -> bool) -> Vec<usize> {
+    let p = plan(f);
+    let k = 1. / (p.grain * 4.);
+    let c = |v: f32| (v * k).floor() as i32 as u32;
+    let mut all: Vec<(f32, usize)> = p.slots.iter().enumerate().filter(|(_, s)| of(s.zone) && !s.worn).map(|(i, s)| (whim((s.part as u32 ^ c(s.at.0).wrapping_mul(31) ^ c(s.at.1).wrapping_mul(1009) ^ c(s.at.2).wrapping_mul(9176)) as usize, 1) + 0.15 * whim(i, 7), i)).collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    all.into_iter().map(|a| a.1).collect()
+}
+/// Repaints a body with what it is made of: the player's own hands, or the whole figure as somebody else sees it. Where that is
+/// gone there is a person under it. What runs in the veins is not seen before it runs out.
+pub fn dress(b: &mut Body, f: Figure, limbs: &Limbs) {
+    // Hands by themselves have a heart as well, somewhere in the middle, and it is not theirs.
+    let trunk = plan(f).slots.iter().any(|s| s.zone == Zone::Torso);
+    // A skin lies over all of it, and in patches, for one is still in it; and an arm or a leg of something is that all through.
+    for (p, most) in [(Place::Skin, SKIN_COVERS), (Place::Hands, 1.), (Place::Legs, 1.)] {
+        let Some(l) = limbs.of(p) else { continue };
+        let all = flakes(f, |z| match p {
+            Place::Hands => z == Zone::ArmL,
+            Place::Legs => matches!(z, Zone::LegL | Zone::LegR),
+            _ => matches!(z, Zone::ArmL | Zone::ArmR) || trunk && !matches!(z, Zone::Held | Zone::Loose),
+        });
+        for &i in &all[..(all.len() as f32 * l.share() * most).ceil() as usize] {
+            let s = &mut b.skin[i];
+            if s.held { ((s.rgb, s.glow), s.stuff) = (tint(l, s.rgb, i), l.stuff); }
         }
     }
 }
+
+impl World {
+    /// Where on the player a blow from (fx, fy) lands. The weapon is in the right hand. What came from nowhere in particular
+    /// came from in front.
+    pub(crate) fn limb_hit(&self, s: &Strike, fx: f32, fy: f32) -> Zone {
+        let p = &self.player;
+        let side = if (fx, fy) == (p.x, p.y) { 0. } else { ((fy - p.y).atan2(fx - p.x) - p.face).sin() };
+        if s.h < LOW { Zone::LegL } else if side < -0.3 { Zone::ArmL } else { Zone::ArmR }
+    }
+    fn limb_said(&mut self, kind: Ev, p: Place, s: Stuff, n: f32) { self.events.push(Event { kind, x: self.player.x, y: self.player.y, h: 1., n, cells: p as u64 | (s as u64) << 8, mob: None }); }
+    /// So many grains of a place come off it, and lie on the floor as what they were unless they were `eaten`.
+    pub(crate) fn limb_loses(&mut self, p: Place, n: u16, eaten: bool) {
+        let Some(l) = &mut self.player.limbs.0[p as usize] else { return };
+        let (s, n) = (l.stuff, n.min(l.left));
+        l.left -= n;
+        let (left, share) = (l.left, l.share());
+        if left == 0 { self.player.limbs.0[p as usize] = None; }
+        let (x, y, a) = (self.player.x, self.player.y, self.player.face);
+        if !eaten { self.edge_dust(s, n, x, y, a + std::f32::consts::PI); }
+        if left > 0 { return self.limb_said(Ev::LimbChips, p, s, share); }
+        self.limb_said(Ev::LimbGoes, p, s, 0.);
+        self.say(format!("The last of the {} is gone from your {}. There is flesh under it.", s.row().name, p.name()));
+    }
+    /// A blow has landed there, having cost `n` hearts. True if what it found was not flesh: then nothing bleeds there and
+    /// nothing is shaken, and what it did find pays.
+    pub(crate) fn limb_struck(&mut self, at: Zone, s: &Strike, n: i32, fx: f32, fy: f32) -> bool {
+        let p = Place::of(at);
+        let Some(l) = self.player.limbs.of(p).copied() else { if n > 0 { self.limb_spills(n, fx, fy); } return false };
+        // Plates that stopped it were in the way.
+        if n == 0 { return true; }
+        if meet(s.stuff, l.stuff) == Some((Meet::Eat, true)) { self.limb_eaten(p, s.stuff, SPLASHED); return true; }
+        if l.frail > 0. && s.force.weight >= HEAVY { self.limb_off(p); return true; }
+        let shatters = l.stuff.breaks() == Breaks::Shatters && crate::gear::turns(s.stuff);
+        let lost = if shatters { TAKES } else { (TAKES as f32 * l.chips() * s.force.weight).ceil() as u16 };
+        let (x, y) = (self.player.x, self.player.y);
+        self.events.push(Event { kind: Ev::Clang, x, y, h: s.h, n: (l.stuff.row().edge / Stuff::Iron.row().edge).min(1.), ..Default::default() });
+        self.limb_loses(p, lost, false);
+        true
+    }
+    /// Flesh was opened. What runs in it goes on the floor, and further towards whoever did it, if it is not blood: that is seen to elsewhere.
+    fn limb_spills(&mut self, n: i32, fx: f32, fy: f32) {
+        let Some(s) = self.player.limbs.of(Place::Blood).map(|l| l.stuff) else { return };
+        let (x, y) = (self.player.x, self.player.y);
+        let (dx, dy) = (fx - x, fy - y);
+        let k = SPURTS / dx.hypot(dy).max(SPURTS);
+        self.pour(s, x + dx * k, y + dy * k, SPILLS * n as f32);
+        self.limb_loses(Place::Blood, (TAKES as f32 * SPENT) as u16, true);
+    }
+    /// The player has been burnt: whatever in them burns has burnt too.
+    pub(crate) fn limbs_scorched(&mut self) {
+        for p in Place::ALL { if self.player.limbs.of(p).is_some_and(|l| l.stuff.row().tinder > 0.) { self.limb_loses(p, (TAKES as f32 * SCORCHED) as u16, true); } }
+    }
+    /// Something takes a place. What was there falls out of it.
+    pub(crate) fn limb_set(&mut self, p: Place, l: Limb) {
+        if self.player.limbs.of(p).is_some() { self.limb_loses(p, TAKES, false); }
+        self.player.limbs.0[p as usize] = Some(l);
+        self.limb_said(Ev::LimbSets, p, l.stuff, l.share());
+    }
+    pub(crate) fn limb_grows(&mut self, p: Place, n: u16) { if let Some(l) = &mut self.player.limbs.0[p as usize] { l.left = (l.left + n).min(TAKES); } }
+    /// What eats it has touched it.
+    fn limb_eaten(&mut self, p: Place, by: Stuff, share: f32) {
+        let Some(s) = self.player.limbs.of(p).map(|l| l.stuff) else { return };
+        let (x, y) = (self.player.x, self.player.y);
+        self.came(by, s, x, y);
+        self.limb_loses(p, (TAKES as f32 * share).ceil() as u16, true);
+    }
+    /// It breaks off whole, and lies there as an arm.
+    fn limb_off(&mut self, p: Place) {
+        let Some(l) = self.player.limbs.0[p as usize].take() else { return };
+        let (f, face) = (Figure::Vagrant, self.player.face);
+        let (bp, mine) = (plan(f), |z: Zone| Place::of(z) == p);
+        let mut body = Body::of(f, false, 0);
+        let mut n = 0u32;
+        for (i, s) in bp.slots.iter().enumerate().filter(|(_, s)| mine(s.zone) && !s.worn) {
+            let (rgb, glow) = tint(&l, s.rgb, i);
+            body.put(bp, i, Skin { rgb, stuff: l.stuff, held: true, heat: l.heat as u8, glow, frail: 0, worth: 0. });
+            n += 1;
+        }
+        // The figure has more places than the limb had grains. What is over was made out of nothing, and goes back to it first.
+        let (x, y) = (self.player.x, self.player.y);
+        if n > l.left as u32 { self.sim.owing[l.stuff as usize] += n - l.left as u32; } else { self.edge_dust(l.stuff, l.left - n as u16, x, y, face); }
+        let mut parts = vec![];
+        pose(f, Act::Idle, 0., &mut parts);
+        let turn = yaw(face);
+        for q in &mut parts { *q = Part { at: turn.go(q.at) + V(x, y, 0.), turn: turn.then(q.turn) }; }
+        let sum = body.skin.iter().zip(&bp.slots).filter(|(s, _)| s.held).fold(V::default(), |a, (_, s)| a + parts[s.part as usize].put(s.at));
+        let id = self.sim.next_id;
+        self.sim.next_id += 1;
+        let out = face - 1.2;
+        self.lost.push(crate::lost::Lost { id, figure: f, body, parts, at: sum * (1. / n.max(1) as f32), v: V(out.cos() * 1.4, out.sin() * 1.4, 2.2), spin: V(3., -2., 4.), rests: false, t: 0., owner: u32::MAX, suit: None, shard: None });
+        self.limb_said(Ev::LimbGoes, p, l.stuff, 1.);
+        self.say(format!("The {} was brittle, and it is off at the shoulder. Your own arm is under it.", l.stuff.row().name));
+    }
+
+    // ------------------------------------------------------------ what a fist is
+    /// What a shove does besides shoving: harm, by the weight behind the knuckles. None for a hand of flesh, or one no heavier.
+    pub fn fist(&self) -> Option<i32> {
+        // With a shield up it is the shield that lands.
+        if self.player.guards() { return None; }
+        let l = self.player.limbs.of(Place::Hands)?;
+        let n = (l.stuff.weighs() * l.share() * FIST).round() as i32;
+        (n > 0).then_some(n.min(FIST_MOST))
+    }
+    pub(crate) fn fist_sears(&self) -> bool { !self.player.guards() && self.player.limbs.of(Place::Hands).is_some_and(|l| l.sears()) }
+    /// It lands along a line, and not as an edge does.
+    pub(crate) fn punches(&self, angle: f32, ground: f32) -> Cut { self.aimed_at(angle, true, ground) }
+    /// It went into somebody: what runs in them is on it now.
+    pub(crate) fn fist_wets(&mut self, m: &Mob) {
+        let (Some(sap), Some(l)) = (m.sap(), self.player.limbs.of(Place::Hands)) else { return };
+        if meet(sap, l.stuff) == Some((Meet::Eat, true)) { self.limb_eaten(Place::Hands, sap, WETTED); }
+    }
+    /// The shove is over. What it was done with wears by it, and if it met nothing and was aimed at water, that cools it.
+    pub(crate) fn fist_wears(&mut self, any: bool, reach: f32) {
+        let Some(l) = self.player.limbs.of(Place::Hands).copied().filter(|_| !self.player.guards()) else { return };
+        if any { if l.stuff.breaks() != Breaks::Rings { self.limb_loses(Place::Hands, (TAKES as f32 * l.chips() * 0.5).ceil() as u16, false); } return; }
+        if let Some((x, y)) = self.floor_ahead(reach) && self.doused_at(x, y) { self.limb_quenched(Place::Hands, x, y); }
+    }
+
+    // ------------------------------------------------------------ warmth
+    pub(crate) fn limb_quenched(&mut self, p: Place, x: f32, y: f32) {
+        let Some(l) = &mut self.player.limbs.0[p as usize] else { return };
+        if l.heat <= 0. { return; }
+        let sharp = degrees(l.heat as u8) > Stuff::Water.row().warmth.boils.unwrap_or(f32::MAX) && meet(l.stuff, Stuff::Water) == Some((Meet::Temper, true));
+        l.heat = 0.;
+        if !sharp { return; }
+        l.frail = BRITTLE_FOR;
+        let s = l.stuff;
+        self.came(s, Stuff::Water, x, y);
+        self.steam(x, y);
+        self.say(format!("It screams in the water. The {} is brittle now, for a while: let nothing heavy find it.", s.row().name));
+    }
+    /// Whether the coals there would do anything for a hand that does not burn.
+    fn limb_heats(&self) -> Option<&Limb> { self.player.limbs.of(Place::Hands).filter(|l| holds_hot(l.stuff) && l.heat < SEARING as f32) }
+    /// What Use says of live coals to whoever has such a hand.
+    pub(crate) fn offers_coals(&self) -> Option<String> { self.limb_heats().map(|l| format!("Hold your {} hand in the coals", l.stuff.row().name)) }
+    pub(crate) fn hold_in_coals(&mut self) {
+        let Some(l) = &mut self.player.limbs.0[Place::Hands as usize] else { return };
+        l.heat = ALIGHT as f32;
+        self.sees_to_fire();
+        let (x, y) = (self.player.x, self.player.y);
+        self.emit(Ev::BladeLit, x, y, 0.);
+        self.say("You feel nothing. It glows to the elbow, and will light what it touches.");
+    }
+    /// Every so often: they cool, and the legs stand in whatever is there.
+    pub(crate) fn limbs_step(&mut self) {
+        if self.player.limbs.0.iter().all(|l| l.is_none()) || !self.sim.beat.is_multiple_of(EVERY) { return; }
+        let (x, y, secs) = (self.player.x, self.player.y, EVERY as f32 * DT);
+        let under = self.pools.at(x, y).filter(|p| p.1 > 0.1).map(|p| p.0);
+        let (fierce, doused) = (self.fierce(x, y).is_some(), self.doused_at(x, y));
+        for p in Place::ALL {
+            let Some(l) = &mut self.player.limbs.0[p as usize] else { continue };
+            let takes = l.stuff.row().warmth.takes;
+            l.frail = (l.frail - secs).max(0.);
+            if p == Place::Legs && fierce && holds_hot(l.stuff) { l.heat += (ALIGHT as f32 - l.heat) * (takes * secs).min(1.); } else if l.heat > 0. { l.heat = (l.heat - (l.heat * takes * COOLS * secs).max(0.5)).max(0.); }
+            if p != Place::Legs { continue; }
+            let s = l.stuff;
+            if doused { self.limb_quenched(p, x, y); }
+            if let Some(u) = under && meet(u, s) == Some((Meet::Eat, true)) { self.limb_eaten(p, u, STEEPED * secs); }
+        }
+    }
+    /// Whether a charge that near would sooner go through the player than past them: metal draws it.
+    pub(crate) fn draws_charge(&self) -> bool { self.player.limbs.all().any(|(p, l)| p != Place::Blood && l.stuff.breaks() == Breaks::Rings) }
+
+    // ------------------------------------------------------------ the mould
+    /// What the forge would make of the left arm, how many grains that takes and how much ether; and whether there is as much.
+    pub fn moulds(&self) -> Option<(Stuff, u16, i32, bool)> {
+        let p = &self.player;
+        let on = p.limbs.of(Place::Hands);
+        Stuff::ALL.into_iter().filter(|s| casts(*s)).find_map(|s| {
+            let had = on.filter(|l| l.stuff == s).map_or(0, |l| l.left);
+            // Whoever has an arm of something else wears that one out first.
+            if on.is_some_and(|l| l.stuff != s) || had as f32 > TAKES as f32 * MENDS_UNDER { return None; }
+            let (n, ether) = (TAKES - had, (ETHER * (TAKES - had) as f32 / TAKES as f32).ceil() as i32);
+            let has = p.craft.store.of(s);
+            // Not a word of it to whoever has next to nothing of the stuff.
+            (has >= n.min(TAKES / 4)).then_some((s, n, ether, has >= n && p.ether >= ether as f32))
+        })
+    }
+    /// What the table lists for the player's own body: at the forge a mould, and at any fire the hand that can be held in it.
+    pub(crate) fn limb_jobs(&self, coals: bool) -> Vec<Job> {
+        let fire = coals || self.target().is_some_and(|(t, _)| self.is_forge(t));
+        let mut jobs = vec![];
+        if fire && !coals && let Some((s, n, ether, ok)) = self.moulds() { jobs.push(Job { work: Work::Mould(s), can: if ok { Ok(()) } else { Err(format!("That takes {n} grains of {} and {ether} ether.", s.row().name)) } }); }
+        if fire && self.limb_heats().is_some() { jobs.push(Job { work: Work::Heat, can: Ok(()) }); }
+        jobs
+    }
+    pub(crate) fn offers_mould(&self) -> Option<(String, bool)> {
+        let (s, n, ether, ok) = self.moulds()?;
+        let name = s.row().name;
+        Some((if self.player.limbs.of(Place::Hands).is_some() { format!("Fill what is missing of your {name} arm ({n} {name}, {ether} ether)") } else if ok { format!("Put your left arm in the mould ({n} {name}, {ether} ether)") } else { format!("A mould as long as an arm. It would take {n} {name} and {ether} ether") }, ok))
+    }
+    pub(crate) fn mould(&mut self) {
+        let Some((s, n, ether, true)) = self.moulds() else { return };
+        if !self.player.craft.store.spend(s, n) { return; }
+        self.player.ether -= ether as f32;
+        self.sees_to_fire();
+        let (new, x, y) = (self.player.limbs.of(Place::Hands).is_none(), self.player.x, self.player.y);
+        self.player.limbs.0[Place::Hands as usize] = Some(Limb { heat: SEARING as f32 - 1., ..Limb::new(s, TAKES) });
+        self.limb_said(Ev::LimbSets, Place::Hands, s, 1.);
+        self.noise(x, y, crate::tuning::noise::SMASH, true);
+        if new { self.say(format!("It does not hurt for long. The arm is {}: it is heavy, it is loud, and it is yours.", s.row().name)); }
+    }
+
+    /// For the lab: a place of that stuff, so much of a whole one. 0 for flesh.
+    pub fn lab_limb(&mut self, p: Place, s: Stuff, share: f32) { let n = (share * TAKES as f32) as u16; self.player.limbs.0[p as usize] = (n > 0).then(|| Limb::new(s, n)); }
+    /// The save as it would be if the floor began now.
+    pub fn lab_checkpoint(&mut self) { self.write_checkpoint(); }
+    /// And as hot or as brittle as wanted.
+    pub fn lab_limb_is(&mut self, p: Place, heat: f32, frail: f32) { if let Some(l) = &mut self.player.limbs.0[p as usize] { (l.heat, l.frail) = (heat, frail); } }
+}
+/// Seconds for which quenched iron stays brittle anywhere.
+pub const BRITTLE_FOR: f32 = BRITTLE as f32 * EVERY as f32 * DT;

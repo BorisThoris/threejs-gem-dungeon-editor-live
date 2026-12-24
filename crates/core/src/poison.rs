@@ -117,7 +117,7 @@ impl World {
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && m.h < 1. && near(m.x, m.y) && m.quick()) { let n = self.sips(x, y, sickens, SPLASH.min(MOST - m.body.ill)); self.poison_mob(m, n); }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if near(self.player.x, self.player.y) { let n = self.sips(x, y, sickens, SPLASH_ME.min(MOST - self.player.ill)); self.poison_me(n, "a jar of poison that broke too near"); }
+        if near(self.player.x, self.player.y) && self.player.limbs.quick() { let n = self.sips(x, y, sickens, SPLASH_ME.min(MOST - self.player.ill)); self.poison_me(n, "a jar of poison that broke too near"); }
     }
     /// One has died with it inside: it runs out where they lie.
     pub(crate) fn poison_ends(&mut self, m: &mut Mob) {
@@ -198,7 +198,7 @@ impl World {
     fn poison_player(&mut self) {
         let (x, y) = (self.player.x, self.player.y);
         let thick = (self.poison_at(x, y, false) / SEEN).min(1.);
-        if thick > 0. { let n = self.sips(x, y, sickens, (STEEPS * thick * (1. + GAPES_MORE * self.open_wound()) * DT).min(MOST - self.player.ill)); if n > 0. { self.poison_me(n, "poison, a little at a time"); } }
+        if thick > 0. && self.player.limbs.quick() { let n = self.sips(x, y, sickens, (STEEPS * thick * (1. + GAPES_MORE * self.open_wound()) * DT).min(MOST - self.player.ill)); if n > 0. { self.poison_me(n, "poison, a little at a time"); } }
         else if self.player.ill > 0. { let p = &mut self.player; p.ill = (p.ill - WEARS * DT).max(0.); if self.doused_at(x, y) { self.player.ill = (self.player.ill - WASHES * DT).max(0.); } }
         if self.pools.on(x as i32, y as i32, mends) > 0. {
             // From round about first, so that they go on standing in it. No more than there is a use for. Whoever is whole and well uses up none.
