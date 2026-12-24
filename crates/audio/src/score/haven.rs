@@ -19,7 +19,7 @@ impl Score {
         let c = ROADS[d][turn as usize % 3][(b / 2) as usize];
         self.now = c.1;
         if s == 0 {
-            self.chord(c, 5.6, 0.05, 480.);
+            self.chord(c, 5.6, 0.065, 480.);
             if voices > 1 && b % 2 == 0 { self.p(bass(c.0, 3.2, 0.2), 0.); }
         }
         let line = match b { 0 | 1 => Some((0, b)), 3 | 4 => Some((1, b - 3)), _ => None };
