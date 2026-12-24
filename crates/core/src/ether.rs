@@ -48,6 +48,7 @@ pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Bar
     | Sluice | Post | Cleat | Boards | Lamppost
     | Oak | Pine | Birch | Bush | Log
     | Cabbage | Herbs | Sunflower | Beans | Trellis | Wicket
+    | Wallbow
     | Ledge | Bed) }
 /// The same of one that stands there: the boards of an open gate are up in its frame, out of the way of any fire.
 pub(crate) fn takes_fire(t: &Thing) -> bool { crate::cages::burns(t) && !(t.kind == ThingKind::Sluice && t.on)

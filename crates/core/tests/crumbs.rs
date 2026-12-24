@@ -51,8 +51,8 @@ fn it_is_the_same_every_time_and_comes_out_of_a_save_as_it_was() {
     let mut w = floor(7);
     let lies = w.floor.crumbs.lie.clone();
     assert_eq!(lies, floor(7).floor.crumbs.lie);
-    // All that came off the walls, but for where earth fell on it.
-    let all = Crumbs::of(&built(7, 1)).lie;
+    // All that came off the walls, but for where earth fell on it. Chains are laid in a floor after it is drawn, and nothing lies over those.
+    let all = Crumbs::of(&floor(7).floor).lie;
     assert!(lies.iter().all(|s| all.contains(s)) && lies.len() * 10 > all.len() * 9, "{} of {}", lies.len(), all.len());
     wait(&mut w, 1.);
     assert_eq!(lies, w.floor.crumbs.lie, "nobody has touched it");
