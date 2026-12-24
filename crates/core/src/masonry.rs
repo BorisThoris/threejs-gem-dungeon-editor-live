@@ -573,6 +573,12 @@ impl World {
             let to = (mid.0 - x as f32 - 0.5 + shove.0, mid.1 - y as f32 - 0.5 + shove.1);
             let Some(s) = SIDES.into_iter().filter(|s| self.floor.tile((x + s.0) as f32 + 0.5, (y + s.1) as f32 + 0.5).open()).max_by(|p, q| (p.0 as f32 * to.0 + p.1 as f32 * to.1).total_cmp(&(q.0 as f32 * to.0 + q.1 as f32 * to.1))) else { return };
             if s.0 != 0 { mid.0 = x as f32 + 0.5 + s.0 as f32 * 0.78; } else { mid.1 = y as f32 + 0.5 + s.1 as f32 * 0.78; }
+            // What was behind comes out after what was before it, not into it: two in one place would hold each other up in the air.
+            let there = |w: &World, m: (f32, f32)| { let z = span.0 + BLOCK / 2.; w.lost.iter().any(|l| l.figure == gem_matter::Figure::Block && (l.at.0 - m.0).hypot(l.at.1 - m.1) < BLOCK * 0.8 && (l.at.2 + w.floor.ground_at(l.at.0, l.at.1) - z).abs() < BLOCK * 0.8) };
+            if there(self, mid) {
+                mid = (mid.0 + s.0 as f32 * BLOCK, mid.1 + s.1 as f32 * BLOCK);
+                if !self.floor.tile(mid.0, mid.1).open() || there(self, mid) { self.rain(mid.0 - s.0 as f32 * BLOCK, mid.1 - s.1 as f32 * BLOCK, 0.3, span.0.max(0.1), 24); return self.wall_bared(n); }
+            }
         }
         // Along y if its two halves lie that way.
         let turn = with.is_some_and(|j| j ^ k == 2);

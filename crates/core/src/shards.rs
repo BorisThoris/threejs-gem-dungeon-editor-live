@@ -709,6 +709,7 @@ impl World {
     /// All of them, a step on.
     pub(crate) fn shards_step(&mut self, lost: &mut Vec<Lost>) {
         self.leans_on(lost);
+        if self.sim.beat.is_multiple_of(ASKS_EVERY) { self.shards_drop(lost); }
         if lost.iter().any(|l| l.shard.as_ref().is_some_and(|s| !l.rests || s.due.is_some())) {
             let g = |w: &World, x: f32, y: f32| w.floor.ground_at(x, y);
             let mut blocks: Vec<Block> = lost.iter().filter_map(|l| l.shard.as_ref().filter(|s| s.hinge.is_none()).map(|s| s.block(l.id, l.at, l.v, g(self, l.at.0, l.at.1)))).collect();
@@ -757,6 +758,30 @@ impl World {
             let l = lost.swap_remove(k);
             self.shard_crumbles(l);
         }
+    }
+    /// What lay on something that is gone, whatever took it, is on the move again.
+    fn shards_drop(&self, lost: &mut [Lost]) {
+        let g = |l: &Lost| self.floor.ground_at(l.at.0, l.at.1);
+        let lies = |l: &Lost, s: &Shard| {
+            let g0 = g(l);
+            let under = |p: V| {
+                let i = self.floor.idx(p.0, p.1);
+                p.2 - self.floor.ground_at(p.0, p.1) < LIES_ON || self.floor.deck_over(i).is_some_and(|d| { let (low, top) = self.floor.deck_faces(d); p.2 > low && p.2 < top + LIES_ON })
+            };
+            if s.hull.iter().any(|q| under(l.at + s.turn.go(*q) + V(0., 0., g0))) { return true; }
+            if self.floor.things.iter().any(|t| t.solid && !t.gone && (t.x - l.at.0).hypot(t.y - l.at.1) < s.reach + 0.6) { return true; }
+            // On another only if that is the lower one, or two could hold each other up.
+            let me = s.block(l.id, l.at + V(0., 0., g0), l.v, 0.);
+            lost.iter().filter(|o| o.id != l.id).any(|o| o.shard.as_ref().is_some_and(|b| {
+                let at = o.at + V(0., 0., g(o));
+                at.2 < me.at.2 && (at - me.at).len() < b.reach + s.reach + LIES_ON && {
+                    let it = b.block(o.id, at, o.v, 0.);
+                    s.hull.iter().any(|q| it.holds(me.at + s.turn.go(*q) - V(0., 0., LIES_ON)).is_some()) || b.hull.iter().any(|q| me.holds(at + b.turn.go(*q) + V(0., 0., LIES_ON)).is_some())
+                }
+            }))
+        };
+        let off: Vec<usize> = lost.iter().enumerate().filter(|(_, l)| l.rests && l.shard.as_ref().is_some_and(|s| !s.rooted && s.hinge.is_none() && !lies(l, s))).map(|(k, _)| k).collect();
+        for k in off { lost[k].rests = false; if let Some(s) = &mut lost[k].shard { s.woken(); } }
     }
     /// Never more than there is room for: whatever is smallest of those that lie there is crumbs, or else of all.
     pub(crate) fn shards_trim(&mut self) {

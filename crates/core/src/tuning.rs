@@ -437,6 +437,9 @@ pub mod shards {
     pub const SETTLES: f32 = 8.;
     /// Seconds of hardly moving after which it lies for good, until something strikes it.
     pub const LIES: f32 = 0.25;
+    /// Every so many steps it is asked whether there is still something so close under what lies.
+    pub const ASKS_EVERY: u32 = 8;
+    pub const LIES_ON: f32 = 0.12;
     /// And in which those that broke apart are out of each other's way.
     pub const PARTS_IN: f32 = 0.45;
     /// Where it hits, so far round it is chips; into how many it may go at once, and how often over.

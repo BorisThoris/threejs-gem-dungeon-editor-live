@@ -576,3 +576,50 @@ fn no_block_falls_without_a_groan() {
     println!("{fell} blocks fell for want of a hold, told {least:.2} s before at the least");
     assert!(fell > 50, "only {fell} fell");
 }
+
+/// Which pieces of a wall lie on nothing: neither on the ground nor on something that itself lies there.
+fn in_the_air(w: &World) -> Vec<(f32, f32, f32)> {
+    let all: Vec<(f32, f32, f32)> = w.lost.iter().filter(|l| l.figure == gem_matter::Figure::Block).map(|l| (l.at.0, l.at.1, l.at.2)).collect();
+    let far = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
+    all.iter().copied().filter(|l| l.2 > 0.55 && !all.iter().any(|o| o.2 < l.2 - 0.15 && far((o.0, o.1), (l.0, l.1)) < 0.75)
+        && !w.floor.things.iter().any(|t| t.solid && !t.gone && far((t.x, t.y), (l.0, l.1)) < 0.9)).collect()
+}
+/// Out of walls that are open on one side only, all over real floors: what was behind comes out the same way as what was before it.
+#[test]
+fn nothing_out_of_a_wall_hangs_in_the_air() {
+    let (mut n, mut moving) = (0, 0);
+    for s in 0..10 { for (from, to) in [(0., 1.), (0.5, 1.5), (0.9, 1.9)] {
+        let mut w = World::new(seed(s) ^ 6, Delver::ALL[0]);
+        for m in &mut w.mobs { m.gone = true; }
+        let f = w.floor.clone();
+        let all: Vec<(i32, i32)> = (0..f.tiles.len()).filter(|i| f.walls.may[*i].is_some()).step_by(61).map(|i| (i as i32 % f.w, i as i32 / f.w)).collect();
+        for c in all.chunks(6) {
+            for (x, y) in c { w.lab_blocks_out(*x, *y, from, to); }
+            go(&mut w, &Input::default(), 6.);
+            if w.depth != 1 { break; }
+            n += w.lost.len();
+            moving += w.lost.iter().filter(|l| !l.rests).count();
+            assert_eq!(in_the_air(&w), vec![], "seed {s}, out of {c:?} from {from} to {to}");
+            w.lost.clear();
+        }
+    } }
+    println!("{n} pieces, and all of them lie but {moving}");
+    assert!(n > 300 && moving * 50 < n, "{moving} of {n} find no rest");
+}
+/// A piece that lay on another comes down when that is gone, whatever took it.
+#[test]
+fn what_lay_on_a_piece_that_goes_comes_down() {
+    let mut tried = 0;
+    for s in 0..6 { for biome in [Biome::Stone, Biome::Timber] {
+        let mut w = World::lab_walls(5 + s, biome, 1);
+        w.lab_blocks_out(7, 8, 0.5, 2.);
+        go(&mut w, &Input::default(), 12.);
+        // The highest, and all that lies lower beside it.
+        let Some((id, at)) = w.lost.iter().filter(|l| l.rests && l.at.2 > 0.5).max_by(|a, b| a.at.2.total_cmp(&b.at.2)).map(|l| (l.id, l.at)) else { continue };
+        w.lost.retain(|l| l.id == id);
+        tried += 1;
+        go(&mut w, &Input::default(), 2.);
+        assert!(w.lost.iter().all(|l| l.at.2 < 0.45), "{biome:?}: it lay at {:.2} and is at {:?} with nothing under it", at.2, w.lost.iter().map(|l| l.at.2).collect::<Vec<_>>());
+    } }
+    assert!(tried > 0, "nothing ever lay on anything");
+}
