@@ -164,17 +164,9 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
     color *= worn(m, wall, side);
     if (g.gas.y > 0.5 && g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at + out_ * 0.02, select(1.0, 0.4, wall), select(9.0, m.uv.y * m.size.y, wall && (by & 4u) == 0u)); color = on.rgb; gloss = max(gloss, on.gloss); }
     let e = edges(m);
-    // Earth that has come through a wall, or lies at the foot of it, in the same grains as any other. Round the hole the ends of
+    // Earth that has come through a wall, or lies on the land, in the same grains as any other. Round the hole the ends of
     // what is broken still stick out, here further and there less.
-    // What crumbled off a wall is as coarse as it is hard, and has the colour of all that wall.
-    let crumbs = m.meta_.w == 125u;
-    let turned = m.meta_.w == 124u;
-    var earth = (m.meta_.w == 127u || crumbs || turned) && kind != 1u;
-    // Where it lies thinner than a crumb is high there is one here and one there, and floor between them.
-    if (earth && !wall && !turned) {
-        let p = floor(m.at.xy * GRAINS); earth = m.real.z - m.base > 0.002 + 0.024 * hash(p + 5.0);
-        if (!earth) { n = normalize(n - vec3f(m.lean, 0.0)); }
-    }
+    var earth = m.meta_.w == 127u && kind != 1u;
     if (earth) {
         let p = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * 16.0);
         if (wall && lap(by, e) < 0.02 + 0.17 * noise(p * 0.45 + 13.0)) { earth = false; color *= 0.6; }
@@ -183,23 +175,6 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
             let k = floor(clamp(noise(p * 0.12) * 0.6 + mix(0.5, hash(p), sharp) * 0.45 - 0.02, 0.0, 1.0) * 5.0) / 4.0;
             // Damp, and so darker than a path in the sun.
             color = mix(tint(PATH_DARK, b), tint(PATH_LIGHT, b), k).rgb * vec3f(0.5, 0.45, 0.42);
-            if (crumbs) {
-                // Fine grains, and among them larger bits: a chip is as wide as it is long, a splinter is not, and lies as it fell.
-                let q = floor(m.at.xy * GRAINS); let wood = layer == 0; let falls = hash(floor(q / 5.0 + noise(q * 0.3) * 1.5) + 3.0);
-                let along = select(q, q.yx, falls > 0.5); let bit = select(floor(q / 3.0 + noise(q * 0.4)), floor(vec2f(along.x / 6.0 + hash(vec2f(along.y, 1.0)) * 5.0, along.y)), wood);
-                let what = hash(bit + 9.0); let big = what > select(0.84, 0.83, wood);
-                // Mortar is pale and shows on a dark floor. On a pale one it is the dirt in it that shows.
-                let own = textureSampleGrad(wall_color, chunky, vec2f(0.5), layer, vec2f(9.0, 0.0), vec2f(0.0, 9.0)).rgb; let under = dot(textureSampleGrad(flat_color, chunky, vec2f(0.5), layer, vec2f(9.0, 0.0), vec2f(0.0, 9.0)).rgb, vec3f(0.3, 0.59, 0.11));
-                let hue = own / max(dot(own, vec3f(0.3, 0.59, 0.11)), 0.01); let fine = 0.5 + 0.7 * floor(hash(q) * 4.0) / 3.0;
-                if (wood) { color = select(mix(hue, vec3f(1.0), 0.45) * under * 0.4 * fine, mix(hue, vec3f(1.12, 1.0, 0.8), 0.3) * under * (1.5 + 1.6 * fract(what * 37.0)), big); }
-                else if (layer == 2) {
-                    // The joints were packed with earth, and what grew on them came down too.
-                    let moss = vec3f(0.62, 1.3, 0.2) * under * (0.4 + 0.5 * fract(what * 37.0) + 0.5 * fine);
-                    let dirt = mix(color, vec3f(dot(color, vec3f(0.3, 0.59, 0.11))), 0.45) * (0.48 + 0.45 * fine);
-                    color = select(dirt, select(hue * under * (1.2 + 0.4 * fine), moss, what > 0.9), big);
-                }
-                else { let tone = select(max(under * 1.45, 0.07), under * 0.42, under > 0.15); color = mix(hue, vec3f(1.12, 1.0, 0.8), 0.5) * tone * select(fine, 1.3 + 0.7 * fract(what * 37.0), big); }
-            }
             n = facet; glow = 0.0; gloss = 0.0;
         }
     }

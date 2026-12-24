@@ -47,7 +47,10 @@ fn it_lies_at_the_foot_of_walls_and_nowhere_it_must_not() {
 fn it_is_the_same_every_time_and_comes_out_of_a_save_as_it_was() {
     let mut w = floor(7);
     let lies = w.floor.crumbs.lie.clone();
-    assert_eq!(lies, Crumbs::of(&Floor::generate(7, 1, Default::default())).lie);
+    assert_eq!(lies, floor(7).floor.crumbs.lie);
+    // All that came off the walls, but for where earth fell on it.
+    let all = Crumbs::of(&Floor::generate(7, 1, Default::default())).lie;
+    assert!(lies.iter().all(|s| all.contains(s)) && lies.len() * 10 > all.len() * 9, "{} of {}", lies.len(), all.len());
     wait(&mut w, 1.);
     assert_eq!(lies, w.floor.crumbs.lie, "nobody has touched it");
     // Some of it is gone, and what is left is what a save has.
@@ -85,19 +88,84 @@ fn a_blast_throws_it_about_and_none_of_it_is_lost() {
 #[test]
 fn whoever_runs_through_it_kicks_it_on_and_whoever_walks_does_not() {
     for run in [false, true] {
-        let mut kicked = 0;
+        let (mut kicked, mut bits) = (0, 0);
         for seed in [2, 5, 7, 12, 23] {
             let mut w = floor(seed);
             let f = &w.floor;
             // Four tiles along a wall to the north, with something lying there.
             let Some(s) = f.crumbs.lie.iter().map(|s| s.tile as usize).find(|i| (0..5).all(|k| f.tiles[i + k] == Tile::Floor && !f.tiles[i + k - f.w as usize].open() && f.crumbs.on(i + k).is_some() && !f.things.iter().any(|t| f.idx(t.x, t.y) == i + k))) else { continue };
             let tiles = f.crumbs.lie.len();
+            let lay: Vec<_> = f.crumbs.lie.iter().flat_map(|s| s.bits(f)).chain(w.grains.iter().copied()).map(|g| (g.x, g.y)).collect();
             let (x, y) = ((s as i32 % f.w) as f32 + 0.5, (s as i32 / f.w) as f32 + 0.36);
             w.lab_stand(x, y);
             for _ in 0..(if run { 60 } else { 100 }) { w.player.lives = 9; w.step(&Input { mx: 1., sprint: run, ..Default::default() }); w.audit().unwrap(); }
             kicked += tiles - w.floor.crumbs.lie.len();
+            bits += w.grains.iter().filter(|g| g.stays() && !lay.contains(&(g.x, g.y))).count();
         }
-        println!("run {run}: {kicked} tiles");
-        assert_eq!(kicked > 0, run);
+        println!("run {run}: {kicked} tiles, {bits} bits lie elsewhere");
+        assert!(kicked > 0 && bits > 0 || !run && kicked == 0 && bits == 0);
+    }
+}
+
+/// Everything of a tile that can be seen: its cells, and the bits on it.
+fn shows(w: &World, tile: u32) -> (Vec<(u32, Stuff, u32)>, Vec<(u32, u32, u32, [u8; 3], Stuff)>) {
+    let wide = w.floor.w;
+    let on = |at: u32| (at as i32 / (wide * CELLS) / CELLS * wide + at as i32 % (wide * CELLS) / CELLS) as u32 == tile;
+    let cell = |c: &gem_core::wet::Cell| (c.at, c.stuff, c.deep.to_bits());
+    let bit = |g: &gem_core::ether::Grain| (g.x.to_bits(), g.y.to_bits(), g.h.to_bits(), g.rgb, g.stuff);
+    let (mut cells, mut bits) = match w.floor.crumbs.on(tile as usize) {
+        Some(s) => (s.cells(&w.floor).iter().map(cell).collect::<Vec<_>>(), s.bits(&w.floor).iter().map(bit).collect::<Vec<_>>()),
+        None => (w.pools.cells.iter().filter(|c| on(c.at)).map(cell).collect(), w.grains.iter().filter(|g| w.floor.idx(g.x, g.y) as u32 == tile).map(bit).collect()),
+    };
+    cells.sort_by_key(|c| c.0);
+    bits.sort_by_key(|b| (b.0, b.1));
+    (cells, bits)
+}
+
+#[test]
+fn nothing_about_it_is_different_at_the_moment_it_becomes_real() {
+    let mut of = std::collections::BTreeMap::new();
+    for seed in [2, 5, 7, 12, 23] {
+        let mut w = floor(seed);
+        let tiles: Vec<u32> = w.floor.crumbs.lie.iter().map(|s| s.tile).step_by(29).collect();
+        for t in tiles {
+            let was = shows(&w, t);
+            w.lab_crumbs((t as i32 % w.floor.w) as f32 + 0.5, (t as i32 / w.floor.w) as f32 + 0.5);
+            assert!(w.floor.crumbs.on(t as usize).is_none());
+            assert_eq!(was, shows(&w, t), "seed {seed} tile {t}");
+            for b in was.1 { *of.entry(format!("{:?}", b.4)).or_insert(0) += 1; }
+        }
+        w.audit().unwrap();
+        // The bits lie there for good, and nobody is given them for looking at them.
+        let bits = |w: &World| w.grains.iter().filter(|g| g.stays()).count();
+        let had = bits(&w);
+        wait(&mut w, 32.);
+        assert_eq!(bits(&w), had, "seed {seed}");
+    }
+    println!("{of:?}");
+    assert!(of.len() > 1, "of what the walls are of: {of:?}");
+}
+
+#[test]
+fn a_creature_kicks_it_on_only_near_the_player() {
+    for near in [true, false] {
+        let mut kicked = 0;
+        for seed in [2, 5, 7, 12, 23] {
+            let mut w = floor(seed);
+            let tiles = w.floor.crumbs.lie.len();
+            let s = w.floor.crumbs.lie.iter().max_by(|a, b| untouched(&w, a.tile).total_cmp(&untouched(&w, b.tile))).unwrap().tile as i32;
+            let (x, y) = ((s % w.floor.w) as f32 + 0.5, (s / w.floor.w) as f32 + 0.5);
+            let far = w.floor.rooms.iter().map(|r| (r.x as f32 + 1.5, r.y as f32 + 1.5)).max_by(|a, b| (a.0 - x).hypot(a.1 - y).total_cmp(&(b.0 - x).hypot(b.1 - y))).unwrap();
+            if !near { w.lab_stand(far.0, far.1); } else { w.lab_stand(x, y); }
+            w.lab_guard(x, y, false);
+            // It is carried over the edge of the tile as fast as one runs.
+            let m = &mut w.mobs[0];
+            (m.x, m.y, m.px, m.py, m.moving) = (x, y, x - 0.1, y, true);
+            (m.x, m.px) = (x.floor() + 0.02, x.floor() - 0.06);
+            w.lab_kicks();
+            kicked += tiles - w.floor.crumbs.lie.len();
+        }
+        println!("near {near}: {kicked} tiles");
+        assert_eq!(kicked > 0, near);
     }
 }

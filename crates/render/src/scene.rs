@@ -107,6 +107,7 @@ impl Scene {
             self.prints(s, w);
             m.free(&w.grains, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
         }
+        m.free(&s.level.heaps.bits, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
         self.furniture(s, atlas, fx, m);
         self.standing(s, m);
         self.doors(s, atlas, m);

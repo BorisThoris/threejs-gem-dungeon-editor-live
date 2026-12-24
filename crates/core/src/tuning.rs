@@ -2916,6 +2916,16 @@ pub mod drifts {
     pub const KICKED: f32 = 0.5;
     pub const KICK: f32 = 0.6;
     pub const FLUNG: usize = 40;
+    /// So much of it, in full cells, has one chip or splinter among it; how many a tile has at the most; and how far from the wall one
+    /// comes to lie, in tiles.
+    pub const CHIP: f32 = 0.2;
+    pub const CHIPS: u32 = 3;
+    pub const ROLLS: f32 = 0.6;
+    /// Creatures kick it on as well: from this fast on, in tiles a second, no higher over the ground than this, and no further from the
+    /// player, in tiles.
+    pub const KICK_RUNS: f32 = 2.8;
+    pub const KICK_LOW: f32 = 0.3;
+    pub const KICK_SEEN: f32 = 12.;
 }
 
 /// What ails walls and roofs, and what time has taken off them. The bounds are in `form.rs`.

@@ -510,7 +510,7 @@ impl World {
             s.to_player.flood_from(at, &s.walk, nav::FAR - 1);
         }
         self.why_mark("building");
-        if !self.landing_waits() { self.mobs_step(); self.life_step(); }
+        if !self.landing_waits() { self.mobs_step(); self.crumbs_kicked(); self.life_step(); }
         self.why_mark("creatures");
         self.ether_step();
         self.why_mark("body heat");
