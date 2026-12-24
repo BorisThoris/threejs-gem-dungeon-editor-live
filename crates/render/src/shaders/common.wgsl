@@ -333,6 +333,8 @@ fn faded(c: vec3f, p: vec2f, fine: f32, k: f32, b: f32) -> vec3f {
     let straw = mix(mix(tint(DRY_DARK, b), tint(LITTER_DARK, b), 0.6), mix(tint(DRY_LIGHT, b), tint(LITTER_LIGHT, b), 0.45), k).rgb;
     return mix(straw, c, smoothstep(0.0, 1.0, clamp(fresh * 1.5 - 0.25 + (fine - 0.5) * 0.5, 0.0, 1.0)));
 }
+/// How much greener a meadow is on the deepest soil, in the measure of `broad`.
+const DEEP: f32 = 0.22;
 /// What a meadow is coloured like at a point, for the ground and for the blades on it: lush in the hollows, yellower where it is
 /// dry. `broad` is `noise(at * 0.17 + 5.0)`, `fine` is a throw for the pixel or the blade, `k` from its dark tone to its light one.
 fn meadow(at: vec2f, broad_: f32, fine: f32, k: f32, b: f32) -> vec3f {

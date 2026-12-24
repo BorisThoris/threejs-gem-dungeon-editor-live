@@ -45,6 +45,7 @@ impl Grass {
             if t.sort == Sort::Bare || t.high < 0.03 && t.burnt <= 0. { continue; }
             // As near as the eye may come before the next time.
             let away = ((tx as f32 + 0.5 - eye[0]).hypot(ty as f32 + 0.5 - eye[1]) - 0.7 - MOVED).max(0.);
+            let rich = f.rich(tx, ty);
             let most = match t.sort { Sort::Fern => 16, Sort::Reed => 24, _ => MANY };
             let n = (most as f32 * thick(away)).ceil() as usize;
             for k in 0..n {
@@ -60,7 +61,8 @@ impl Grass {
                 let (sort, wide) = match t.sort { _ if black => (5, 30), Sort::Fern => (1, 84), Sort::Reed => (2, 48), _ => (0, 34) };
                 let rank = (k as f32 / most as f32 * 255.) as u8;
                 let how = [(h >> 4) as u8, (h >> 13) as u8, rank, wide];
-                self.blades.push(Blade { at: [x, y, g, high], look: [(h >> 21) as u8, (h >> 11) as u8, (t.damp * 255.) as u8, sort], how });
+                let dry = if rich * 255. > (h >> 13 & 255) as f32 { 0 } else { ((h >> 11) as u8).max(1) };
+                self.blades.push(Blade { at: [x, y, g, high], look: [(h >> 21) as u8, dry, (t.damp * 255.) as u8, sort], how });
                 if black { continue; }
                 // Flowers of a kind stand together.
                 if t.sort == Sort::Flowers && k % 4 == 1 && blooms { let c = PETALS[(hash(tx.div_euclid(3), ty.div_euclid(3), 77) as usize + (h >> 28) as usize / 13) % PETALS.len()]; self.blades.push(Blade { at: [x, y, g, high * 1.04], look: [c[0], c[1], c[2], 3], how: [how[0], how[1], rank, 74] }); }
