@@ -256,6 +256,12 @@ impl World {
         let f = &mut self.building.frames[k];
         if let Some(b) = f.bays.iter_mut().find(|b| b.tile == tile && !b.gone && b.heft != BAY + on) { (b.heft, f.still) = (BAY + on, false); }
     }
+    /// What the slabs over a tile lay on is gone, a joist or a rib: they come down, and warn first as any roof does.
+    pub fn bay_unheld(&mut self, tile: usize) {
+        let Some(k) = self.frame_at(tile) else { return };
+        let f = &mut self.building.frames[k];
+        if let Some(b) = f.bays.iter_mut().find(|b| b.tile == tile && !b.gone) { (b.bears, f.still) = (1, false); }
+    }
     /// Something has struck the building there: the roof about it feels that for a moment.
     pub(crate) fn frame_shaken(&mut self, x: f32, y: f32, r: f32, by: f32) {
         let i = self.floor.idx(x, y);

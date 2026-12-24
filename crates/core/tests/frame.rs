@@ -311,3 +311,26 @@ fn what_lies_on_a_roof_goes_down_by_what_holds_it() {
     wait(&mut w, 8.);
     assert!(!w.building.fallen.is_empty(), "four tiles of rock are too much for it");
 }
+
+/// A joist goes, and the slabs that lay on it: they and no others, and not before they have said so.
+#[test]
+fn slabs_that_lie_on_nothing_come_down_and_say_so_first() {
+    let (mut w, _) = hall();
+    let lost: Vec<usize> = (8..11).map(|x| (7 * w.floor.w + x) as usize).collect();
+    for i in &lost { w.bay_unheld(*i); }
+    let (mut said, mut fell) = (None, None);
+    for k in 0..480 {
+        w.player.lives = 9;
+        w.events.clear();
+        w.step(&Input::default());
+        if w.events.iter().any(|e| e.kind == Ev::Creak) { said.get_or_insert(k); }
+        if !w.building.fallen.is_empty() { fell.get_or_insert(k); }
+    }
+    let mut down = w.building.fallen.clone();
+    down.sort_unstable();
+    println!("said at {said:?}, down at {fell:?}: {down:?}");
+    assert_eq!(down, lost);
+    assert!(fell.unwrap() >= said.unwrap() + 60, "a second to get out from under it: {said:?} {fell:?}");
+    assert!(w.building.frames.iter().all(|f| f.still) && w.building.falls.is_empty());
+    w.audit().unwrap();
+}
