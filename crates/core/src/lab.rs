@@ -383,6 +383,8 @@ impl World {
     pub fn lab_store(&mut self, stuff: gem_matter::Stuff, n: u16) { self.player.craft.store.add(stuff, n); }
     pub fn lab_edge(&mut self, stuff: gem_matter::Stuff) {
         let w = self.player.weapon as usize;
+        // As in play, only a blade takes either.
+        if self.player.weapon.info().balls > 0 { return; }
         if crate::craft::coats(stuff) { self.player.gear.bound.coats[w] = Some(crate::craft::Coat { stuff, left: crate::tuning::craft::COAT_LASTS }); }
         else { self.player.gear.bound.edges[w] = Some(crate::craft::Edge { stuff, left: crate::tuning::craft::EDGE_TAKES }); }
     }

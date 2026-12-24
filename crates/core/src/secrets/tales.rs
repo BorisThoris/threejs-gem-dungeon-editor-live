@@ -116,7 +116,9 @@ impl World {
             let Some(n) = [i + 1, i - 1, i + w, i - w].into_iter().find(|n| steps[*n] < steps[i]) else { break };
             i = n;
         }
-        if way.iter().any(|i| self.floor.room_at[*i] != room as i16 || self.floor.tiles[*i] != Tile::Floor) { return false; }
+        // Running water would take it along, and that goes round whatever has been put down by now.
+        self.stream_look();
+        if way.iter().any(|i| self.floor.room_at[*i] != room as i16 || self.floor.tiles[*i] != Tile::Floor || { let (x, y) = ((*i as i32 % self.floor.w) as f32 + 0.5, (*i as i32 / self.floor.w) as f32 + 0.5); self.streams.place(&self.floor, x, y).is_some() }) { return false; }
         let mut s = Scene::new(Tale::Bled, room, at);
         s.from = from;
         let w = self.floor.w as usize;

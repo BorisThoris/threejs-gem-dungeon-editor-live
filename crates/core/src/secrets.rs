@@ -217,7 +217,7 @@ fn in_ground(f: &Floor, ore: Ore, x: f32, y: f32, room: usize, deepest: f32) -> 
 /// What there is to be had out of a seam.
 fn rich(s: Stuff) -> bool { matches!(s, Stuff::Gold | Stuff::Gem) }
 /// Runs, and is not standing hard or on fire.
-fn runs(s: Stuff) -> bool { let r = s.row(); r.flow.is_some() && r.warmth.melts.is_none() && !bank::sears(s) }
+fn runs(s: Stuff) -> bool { let r = s.row(); r.flow.is_some() && r.warmth.melts.is_none() && !bank::sears(s) && bank::rests(s).is_none() }
 
 impl World {
     /// Before anybody has set foot on the floor, and after everything else is where it belongs.
@@ -310,7 +310,7 @@ impl World {
                 if own { self.rain(crack.0, crack.1, 0.2, 1.8, TRICKLE); }
             }
             if own && self.building.weak_at(x, y).is_none() {
-                let g = self.floor.ground_at(crack.0, crack.1);
+                let g = self.floor.bare_at(crack.0, crack.1);
                 self.building.weak.push(Weak { x: seam.0, y: seam.1, room: self.secrets.hollows[k].room as i16, ground: g, left: self.thin(k) });
                 self.building.rev += 1;
             }
@@ -323,7 +323,7 @@ impl World {
         let Some(k) = self.secrets.hollows.iter().position(|h| !h.open && h.seam == (x, y)) else { return };
         self.secrets.hollows[k].open = true;
         let h = self.secrets.hollows[k].clone();
-        let g = self.floor.ground_at(h.crack().0, h.crack().1);
+        let g = self.floor.bare_at(h.crack().0, h.crack().1);
         for c in &h.cells { self.floor.open_up(c.0, c.1, h.room as i16, g); }
         self.sim.dirty = true;
         let c = h.cells[h.cells.len() - 1];
