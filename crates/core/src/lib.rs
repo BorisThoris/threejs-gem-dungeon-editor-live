@@ -70,6 +70,7 @@ pub mod wares;
 pub mod ways;
 pub mod wet;
 pub mod sky;
+mod spans;
 pub mod nights;
 pub mod glade;
 pub mod green;

@@ -28,6 +28,8 @@ pub struct Bay {
     pub gone: bool,
 }
 impl Bay {
+    /// Something heavy came down on it.
+    pub(crate) fn struck(&mut self, by: f32) { self.shaken = (self.shaken + by / self.may).min(SHAKEN_MOST); }
     /// How much of what it bears is asked of it. Over 1 it is going.
     pub fn share(&self) -> f32 { if self.gone { 0. } else { self.hangs / self.may + self.shaken } }
 }
@@ -123,6 +125,26 @@ impl Frame {
             let (weighs, may) = (on.weighs(), on.bears());
             if (weighs - b.weighs).abs() > 0.01 * b.weighs || (may - b.may).abs() > 0.01 * b.may { (b.weighs, b.may, self.still) = (weighs, may, false); }
         }
+    }
+    /// Whether these are its pieces, held up as they were.
+    pub(crate) fn lies_on(&self, boards: &[Board]) -> bool {
+        self.bays.len() == boards.len() && self.bays.iter().zip(boards).all(|(b, on)| b.tile == on.tile && if on.lies { b.joint[0] == PILLAR } else { (0..4).all(|d| b.near[d] != NONE || (b.joint[d] > 0.) == on.rests[d]) && b.joint[0] < PILLAR })
+    }
+    /// One piece less or a hold less: what was overburdened already still is.
+    pub(crate) fn goes_on_from(&mut self, was: &Frame) { for b in &mut self.bays { if let Some(o) = was.bays.iter().find(|o| o.tile == b.tile) { (b.shaken, b.over) = (o.shaken, o.over); } } }
+    /// So many seconds of it. Says which piece is asked the most over what it bears, and whether it has only just begun to be.
+    pub(crate) fn bends(&mut self, secs: f32) -> Option<(usize, bool)> {
+        if !self.still { let mut most = 0.; for _ in 0..ROUNDS * 2 { most = self.round(); } self.still = most < 1e-3 * self.bays.iter().map(|b| b.may).fold(f32::MAX, f32::min); }
+        let mut worst: Option<(f32, usize, bool)> = None;
+        for b in &mut self.bays {
+            let over = b.share() - 1.;
+            b.shaken = (b.shaken - SHAKES_OUT * secs).max(0.);
+            if over <= 0. { b.over = 0.; continue; }
+            let first = b.over == 0.;
+            b.over += secs;
+            if (first || b.over > FINDS + (SLOW / over).min(SLOWEST)) && worst.is_none_or(|w| over > w.0) { worst = Some((over, b.tile, first)); }
+        }
+        worst.map(|w| (w.1, w.2))
     }
     /// Every bay gives a little towards where its weight and its neighbours would have it. Says how far the one did that went furthest.
     fn round(&mut self) -> f32 {
@@ -356,15 +378,16 @@ mod tests {
         let (a, b) = (most(&bridge(9, Stuff::Wood, |_| 0.)), most(&bridge(4, Stuff::Wood, |_| 0.)));
         assert!((a / b - 4.).abs() < 0.4, "{a} {b}");
         for (s, n) in [(Stuff::Wood, 6), (Stuff::Stone, 3), (Stuff::Iron, 9)] { assert!(most(&bridge(n, s, |k| if k == n / 2 { BODY } else { 0. })) < 1., "{s:?} does not bear one body over {n}"); }
-        assert!(most(&bridge(6, Stuff::Wood, |k| if (1..5).contains(&k) { BODY } else { 0. })) > 1., "four at once are too many for planks");
+        assert!(most(&bridge(13, Stuff::Wood, |k| if k == 6 { BODY } else { 0. })) < 0.9, "one is not too many for a long one");
+        assert!(most(&bridge(13, Stuff::Wood, |k| if (5..9).contains(&k) { BODY } else { 0. })) > 1., "four at once are");
         assert!(most(&bridge(6, Stuff::Ice, |k| if k == 3 { BODY } else { 0. })) > 1., "ice bears nobody that far");
     }
     #[test]
     fn a_deck_that_is_hot_or_cut_bears_less_and_one_end_is_not_two() {
-        let whole = bridge(5, Stuff::Wood, |k| if k == 2 { BODY } else { 0. });
+        let whole = bridge(9, Stuff::Wood, |k| if k == 2 { BODY } else { 0. });
         let mut hot = whole.clone(); hot[2].heat = gem_matter::bank::ALIGHT;
         let mut cut = whole.clone(); cut[2].left = 0.3;
-        let mut hangs = whole.clone(); hangs[4].rests = [false; 4];
+        let mut hangs = whole.clone(); hangs[8].rests = [false; 4];
         let (w, h, c, o) = (most(&whole), most(&hot), most(&cut), most(&hangs));
         println!("whole {w}, hot {h}, cut {c}, held at one end {o}");
         assert!(w < 0.9 && h > w * 2. && c > w * 2. && o > w * 2.);

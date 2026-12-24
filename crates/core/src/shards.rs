@@ -276,7 +276,9 @@ pub fn strains(f: Figure, b: &Body, roof: f32) -> Vec<f32> {
 /// How many grains a point of harm takes out of a thing, before what they cost is counted. It is so much stuff whatever is struck, so of
 /// bigger grains it is fewer; and of what is small it is no more than a share.
 pub(crate) fn bites(f: Figure, all: f32) -> f32 { (BITE / (plan(f).grain / GRAIN).max(1.).powi(3)).min(BITE_MOST * all) }
-/// What is left of a body weighs so much, in grains of stone: the ones inside of what is solid stand for more than themselves.
+/// What one weighs when whole, in grains of stone: the ones inside of what is solid stand for more than themselves.
+pub fn made_weight(f: Figure) -> f32 { let p = plan(f); big(p) * p.slots.iter().map(|s| s.stuff.weighs() * if s.core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
+/// And what is left of one.
 pub fn weight(f: Figure, b: &Body) -> f32 { let p = plan(f); big(p) * held(b).map(|i| b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
 
 impl World {

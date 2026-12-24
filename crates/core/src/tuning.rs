@@ -720,7 +720,10 @@ pub mod frame {
     pub const HOLE: (f32, f32) = (0.7, 1.3);
     /// How many times what a plain slab of it would bear is borne by what is laid over the open, for the joists under it; and how
     /// much of what it bears pressed it bears bent where it is laid in a bow.
-    pub const JOISTS: f32 = 8.;
+    pub const JOISTS: f32 = 32.;
+    /// What a delver weighs with all they carry, in grains of stone; and how much of its weight and speed a landing bends what it is on.
+    pub const DELVER_WEIGHS: f32 = 4000.;
+    pub const LANDING: f32 = 0.6;
     pub const BOWED: f32 = 0.25;
 }
 /// What gets out of hand.

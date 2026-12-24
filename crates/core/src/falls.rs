@@ -116,6 +116,7 @@ impl World {
         p.stood = (p.x, p.y);
         let (x, y) = p.stood;
         let Some(v) = v else { return };
+        self.deck_struck(self.player_place(), frame::DELVER_WEIGHS, v);
         // Whoever is underneath takes as much, and is something to land on.
         let under = self.mobs.iter().position(|m| m.fightable() && m.h < 0.4 && (m.x - x).hypot(m.y - y) < 0.3 + m.girth() && (m.z - ground).abs() < CLIMB);
         let mut felt = self.lands_at(x, y, v);
@@ -153,6 +154,7 @@ impl World {
         let v = drops(&mut m.z, &mut m.vz, ground);
         if m.vz != 0. { (m.x, m.y) = off_the_edge(&self.floor, (m.x, m.y, m.z), 0.3, &self.sim.walk); m.stood = (m.x, m.y); }
         let Some(v) = v else { return };
+        self.deck_struck(self.mob_place(m), m.weighs(), v);
         let felt = self.lands_at(m.x, m.y, v);
         self.emit(Ev::Land, m.x, m.y, felt);
         self.noise(m.x, m.y, (felt * LOUD).min(noise::SMASH), false);

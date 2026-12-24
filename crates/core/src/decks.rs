@@ -72,17 +72,19 @@ impl Floor {
         if t.kind == ThingKind::Boards && let Some(k) = self.deck_over(self.idx(t.x, t.y)) { return self.deck_faces(k).1 - PLANKS; }
         self.ground_at(t.x, t.y)
     }
+    /// What bears one tile of a deck: whether it is let into a wall or lies on the edge of the ground, west, east, north and south
+    /// of it; and whether it lies on the ground under it or on a post.
+    pub fn deck_rests(&self, k: usize) -> ([bool; 4], bool) {
+        let (d, (under, top)) = (&self.decks[k], self.deck_faces(k));
+        let i = d.tile as usize;
+        let sides = [(-1, 0), (1, 0), (0, -1), (0, 1)].map(|(a, b)| { let j = (i as i32 + a + b * self.w) as usize; !self.tiles[j].open() || (self.ground[j] - top).abs() <= CLIMB });
+        (sides, self.ground[i] >= under - 0.05 || self.things.iter().any(|t| !t.gone && holds_roof(t.kind) && self.idx(t.x, t.y) == i))
+    }
     /// The tiles of decks that nothing bears any more: each part of a span has to lead, deck by deck, to where it lies on ground
     /// as high as itself, or on something that stands under it.
     pub fn unborne(&self) -> Vec<usize> {
         let n = self.decks.len();
-        let rests = |k: usize| {
-            let (d, (under, top)) = (&self.decks[k], self.deck_faces(k));
-            let i = d.tile as usize;
-            d.raft != 0 || self.ground[i] >= under - 0.05 || WAYS.iter().any(|(a, b)| { let j = (i as i32 + a + b * self.w) as usize; !self.tiles[j].open() || (self.ground[j] - top).abs() <= CLIMB })
-                || self.things.iter().any(|t| !t.gone && holds_roof(t.kind) && self.idx(t.x, t.y) == i)
-        };
-        let mut held: Vec<bool> = (0..n).map(rests).collect();
+        let mut held: Vec<bool> = (0..n).map(|k| { let (sides, lies) = self.deck_rests(k); self.decks[k].raft != 0 || lies || sides.contains(&true) }).collect();
         let mut open: Vec<usize> = (0..n).filter(|&k| held[k]).collect();
         while let Some(k) = open.pop() {
             for (a, b) in WAYS {

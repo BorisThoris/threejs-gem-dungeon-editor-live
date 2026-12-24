@@ -387,6 +387,7 @@ impl World {
         self.things();
         self.support_step();
         self.decks_step();
+        self.spans_step();
         self.frame_step();
         self.building_step();
         self.events_step();
