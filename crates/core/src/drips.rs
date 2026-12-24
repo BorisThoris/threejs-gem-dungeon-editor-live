@@ -108,7 +108,12 @@ mod tests {
         for _ in 0..(secs * 60.) as usize { w.events.clear(); w.mobs.clear(); w.step(&Input::default()); let beat = w.sim.beat; out.extend(w.events.iter().filter(|e| e.kind == Ev::Drip).map(|e| (beat, *e))); }
         out
     }
-    fn cistern() -> World { let mut w = World::lab_room(3, Made::Cistern); w.mobs.clear(); w }
+    /// One that was built: a cave has no biome's boards for a roof.
+    fn cistern() -> World {
+        let mut w = (3..40).map(|seed| World::lab_room(seed, Made::Cistern)).find(|w| w.floor.made.iter().all(|m| w.floor.site(m.room).shape != crate::place::Shape::Cave)).expect("one that was built");
+        w.mobs.clear();
+        w
+    }
     /// A place that drips near the player, over dry ground or over water.
     fn near(w: &World, wet: bool) -> Option<Spot> { spots(&w.floor).into_iter().filter(|s| (w.floor.tiles[s.at] == Tile::Water) == wet && (s.x - w.player.x).hypot(s.y - w.player.y) < NEAR - 2.).min_by_key(|s| s.every) }
 
