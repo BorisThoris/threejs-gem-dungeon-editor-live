@@ -67,7 +67,7 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
     let far = far_of(shape);
     let bare = far <= 0.0;
     if (bare && !ABOVE) { return vec4f(0.0, 0.0, 0.0, 1.0); }
-    let way = normalize(ray(at.xy));
+    let ahead = ray(at.xy); let way = normalize(ahead);
     var p = g.eye.xyz + way * 200.0; var n = vec3f(0.0); let grid = bayer(px); var away = 200.0; var dots = grid;
     var lit = vec3f(0.0); var slant = 0.0; var lamps = vec4f(0.0); var sky = 0.0;
     let gloss = gloss_of(color.a);
@@ -76,7 +76,7 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
     var back = vec3f(0.0); var seen = Glance(px, p, n, 0.0, 0.0);
     if (!bare) {
         n = normal_of(shape);
-        p = g.eye.xyz + ray(at.xy) * far;
+        p = g.eye.xyz + ahead * far;
         away = distance(p, g.eye.xyz);
         // The dither belongs to the texels. Where those are smaller than pixels it would only crawl, so it stops.
         dots = mix(bayer3(texel_of(p, n)), 0.5, smoothstep(7.0, 10.0, away));
@@ -124,18 +124,18 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
     }
     // The lantern's beam hangs in the dust: a soft cone, streaked where the dust is thicker. It is dust near the lamp that shows:
     // in a great room, with no wall to cut the beam short, all of it would stand there as a lit block, so the deeper the view the less of it.
-    let cone = select(beam(way) * beam(way), 0.0, bare) * g.hand_color[0].a;
+    let beam_ = beam(way); let cone = select(beam_ * beam_, 0.0, bare) * g.hand_color[0].a;
     if (cone > 0.01) {
         let end = min(away, 11.0);
         var dust = 0.0;
         for (var k = 0; k < 5; k++) {
-            let s = (f32(k) + bayer(px)) / 5.0;
+            let s = (f32(k) + grid) / 5.0;
             let q = g.eye.xyz + way * end * s;
             let thick = noise(q.xy * 0.9 + vec2f(q.z * 1.3 + g.eye.w * 0.11, g.eye.w * 0.07)) * noise(q.xy * 3.1 - vec2f(g.eye.w * 0.2, q.z * 2.7));
             dust += thick * exp(-s * end * 0.5) * smoothstep(0.3, 1.5, s * end);
         }
         let glow = dust / 5.0 * end * mix(0.28, 0.05, smoothstep(3.0, 12.0, away)) * cone * g.hand_color[1].a;
-        c += vec3f(1.0, 0.6, 0.27) * (floor(glow * 200.0 + bayer(px)) / 200.0) * 0.4;
+        c += vec3f(1.0, 0.6, 0.27) * (floor(glow * 200.0 + grid) / 200.0) * 0.4;
     }
     if (g.air.x > 0.0 && !bare) {
         // Smoke: what is behind it goes grey and then goes, in rolls that are as coarse as everything else.
