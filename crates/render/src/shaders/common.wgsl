@@ -120,8 +120,8 @@ fn hash(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.y
 fn noise(p: vec2f) -> f32 {
     let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
     // `hash` at the four corners in one go: noise is asked for in so many places that its length counts.
-    let x = fract((i.xxxx + vec4f(0.0, 1.0, 0.0, 1.0)) * 0.1031); let y = fract((i.yyyy + vec4f(0.0, 0.0, 1.0, 1.0)) * 0.1031);
-    let d = x * (y + 33.33) + y * (x + 33.33) + x * (x + 33.33);
+    let c = fract(vec4f(i, i + 1.0) * 0.1031); let x = c.xzxz; let y = c.yyww;
+    let d = x * (y + 33.33) + (x + y) * (x + 33.33);
     let h = fract((x + y + 2.0 * d) * (x + d));
     let k = mix(h.xz, h.yw, u.x);
     return mix(k.x, k.y, u.y);

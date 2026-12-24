@@ -51,7 +51,8 @@ struct Fig { /// Whose slots these are: the lab's draft has others as soon as it
 #[derive(Clone, Copy)]
 struct Item { f: Figure, parts: (u32, u32), mid: V, r: f32, skin: u32, flash: f32, glow: f32, cut: f32, flags: u32, /// How hot the iron in the player's hand is, in the bank's steps.
     hot: f32, /// The floor it stands on.
-    ground: f32 }
+    ground: f32, /// It stays where it is, so that snow comes to lie on it.
+    stands: bool }
 /// What a room shows standing, posed when it last changed. Its parts are where they stand.
 #[derive(Default)]
 struct Set { seen: bool, key: u64, items: Vec<Item>, parts: Vec<Part>, /// The parts as they go to the card.
@@ -127,8 +128,13 @@ fn stand(p: &Pose, one: &mut Vec<Part>, out: &mut Vec<Part>) {
     let turn = R(turn.0 * p.size, turn.1 * p.size, turn.2 * p.size);
     out.extend(one.iter().map(|q| Part { at: turn.go(q.at) + V(p.at[0], p.at[1], p.at[2]), turn: turn.then(q.turn) }));
 }
+/// How a thing gives with the wind; or, below 0, how deep snow lies on what only stands there. A fire keeps its own clear.
+fn sways_or_bears(it: &Item, snow: &impl Fn(f32, f32) -> f32) -> f32 {
+    let sways = gem_matter::green::sways(it.f);
+    if sways > 0. || !it.stands || matches!(it.f, Figure::Brazier | Figure::Torch) { sways } else { -snow(it.mid.0, it.mid.1) }
+}
 fn item(p: &Pose, parts: (u32, u32)) -> Item {
-    Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., ground: p.at[2], flash: p.flash, glow: p.glow, cut: p.cut, flags: if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD } }
+    Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., ground: p.at[2], stands: false, flash: p.flash, glow: p.glow, cut: p.cut, flags: if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD } }
 }
 
 impl Grains {
@@ -158,7 +164,7 @@ impl Grains {
         let mid = self.parts.get(from as usize).map_or(V::default(), |p| p.at + V(0., 0., if gem_matter::green::sways(f) > 0. { 0.5 } else { 0. }));
         let holes = !body.skin.is_empty() && (body.left as usize) < body.skin.len();
         let skin = if body.skin.is_empty() { u32::MAX } else { self.skin(id, f, body) };
-        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: 0., ground, flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET | ((std::mem::take(&mut self.sick).clamp(0., 1.) * 15.).ceil() as u32) << SICK });
+        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: 0., ground, stands: self.load.is_some(), flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET | ((std::mem::take(&mut self.sick).clamp(0., 1.) * 15.).ceil() as u32) << SICK });
     }
     /// The last of them is not seen above this height.
     pub fn trim(&mut self, h: f32) { if let Some(i) = self.items.last_mut() { i.cut = h; } }
@@ -182,7 +188,7 @@ impl Grains {
         let fire = plan(f).flame.and_then(|(k, v)| one.get(k as usize).map(|p| p.put(v) + shift)).filter(|v| v.0 > 0.05).map(|v| fit.seen(v));
         self.one = one;
         let skin = self.skin(HELD | f as u32, f, body);
-        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., flash: 0., glow, cut: 99., flags: HAND });
+        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., stands: false, flash: 0., glow, cut: 99., flags: HAND });
         fire
     }
 
@@ -355,13 +361,14 @@ impl Grains {
         for p in &wanted {
             let from = set.parts.len() as u32;
             stand(p, &mut self.one, &mut set.parts);
-            set.items.push(item(p, (from, set.parts.len() as u32)));
+            set.items.push(Item { stands: true, ..item(p, (from, set.parts.len() as u32)) });
         }
         set.bones = set.parts.iter().flat_map(|p| { let (r, a) = (p.turn, p.at); [[r.0.0, r.0.1, r.0.2, a.0], [r.1.0, r.1.1, r.1.2, a.1], [r.2.0, r.2.1, r.2.2, a.2]] }).collect();
     }
 
     /// Ends the frame: what is in sight gets a header, and everything changed goes up to the card.
-    pub fn end(&mut self, gpu: &Gpu, cam: &crate::camera::Camera) {
+    /// `snow` says how deep it lies at a place, 0 to 1.
+    pub fn end(&mut self, gpu: &Gpu, cam: &crate::camera::Camera, snow: impl Fn(f32, f32) -> f32) {
         self.live.truncate(LIVE);
         self.bones.clear();
         self.heads.clear();
@@ -415,7 +422,8 @@ impl Grains {
                 [b(blow.0.0), b(blow.0.1), b(blow.0.2), b(blow.1)],
                 [b(it.flash), b(it.glow), b(it.cut), it.flags],
                 // Only what is held needs to know how hot it is, and only what is not how tall.
-                [b(side), b(if it.flags & HAND != 0 { it.hot } else { plan(f).size.1 }), b(gem_matter::green::sways(f)), b(it.ground)],
+                // What does not sway may have snow on it: that is how much, below 0.
+                [b(side), b(if it.flags & HAND != 0 { it.hot } else { plan(f).size.1 }), b(sways_or_bears(&it, &snow)), b(it.ground)],
             ]);
             total += n;
         }
@@ -566,6 +574,16 @@ mod tests {
         let held = |w: &World| w.prop(i).unwrap().body.skin.iter().map(|s| s.held).collect::<Vec<_>>();
         let (b, _) = runs.find(|(w, _)| held(w) != held(&a)).expect("another lands elsewhere");
         assert_eq!(wrong(&b, i), 0, "grains of the last run's barrel in this one's");
+    }
+
+    /// What stands in the snow has it on top. What walks shakes it off, and a fire keeps its own clear.
+    #[test]
+    fn snow_lies_on_what_only_stands() {
+        let p = |f| still(f, [3., 4., 0.], 0.);
+        let snow = |x: f32, _: f32| if x < 5. { 0.6 } else { 0. };
+        let bears = |f, stands| sways_or_bears(&Item { stands, ..item(&p(f), (0, 0)) }, &snow);
+        assert_eq!([bears(Figure::Barrel, true), bears(Figure::Barrel, false), bears(Figure::Brazier, true)], [-0.6, 0., 0.]);
+        assert!(bears(Figure::Oak, true) > 0.);
     }
 
     #[test]
