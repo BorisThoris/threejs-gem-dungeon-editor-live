@@ -97,34 +97,41 @@ fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
     var o = Lies(rgb, 0.0, vec2f(0.0));
     let c = cell_at(vec2i(floor(p.xy)));
     if (!c.solid && c.ceil < 90.0 && p.z < c.ceil) { return o; }
-    let q = floor(p.xy * 16.0); let at = (q + 0.5) / 16.0;
-    let s = snow_in(at);
+    let q = floor(p.xy * 16.0); let at = (q + 0.5) / 16.0; let broad = noise(q * 0.2);
+    // The next texel towards the eye: where snow ends there, one sees its side; where it begins behind bare ground, the ground is in its shade.
+    let to = round(normalize(g.eye.xy - p.xy + vec2f(1e-4, 0.0)));
+    // All the places snow is asked for at, from one place in here (`written_out` in lib.rs says why): this one, the next, and
+    // round about, for how it leans.
+    var s = vec3f(0.0); var deep = 0.0; var next = 0.0; var lean = vec2f(0.0);
+    for (var k = 0; k < 6; k++) {
+        if (k == 1 && (up <= 0.5 || s.x <= 0.0)) { continue; }
+        if (k == 2 && deep <= 0.07) { break; }
+        let r = q + select(vec2f(0.0), select(-to, to, deep > 0.07), k == 1);
+        let way = select(vec2f(0.0), select(vec2f(0.0, 1.0), vec2f(1.0, 0.0), k < 4) * (f32(k % 2) * 2.0 - 1.0), k > 1);
+        let there = snow_in((r + 0.5) / 16.0 + way * 0.2);
+        if (k > 1) { lean -= way * there.x; continue; }
+        let d = heaped(r, there, up);
+        if (k == 0) { s = there; deep = d; } else { next = d; }
+    }
+    if (deep > 0.07) {
+        o.rgb = snowy(s) * (0.95 + 0.07 * broad - 0.07 * s.z * step(0.7, hash(q + 5.0)));
+        if (up > 0.5 && next <= 0.07) { o.rgb *= vec3f(0.55, 0.66, 0.84); }
+        // Loose or wet it does not shine: what gets in comes out again somewhere near. Only a crust does.
+        o.gloss = 0.07 * s.y + 0.7 * smoothstep(0.7, 0.95, s.z);
+        o.lean = lean * mix(1.8, 0.9, smoothstep(0.1, 0.3, deep));
+        return o;
+    }
     // What holds water is dark and shines, and most where the snow has just gone.
-    let damp = floor(clamp(max(g.soak.x, s.y) * up * (0.75 + 0.5 * noise(q * 0.21)), 0.0, 1.0) * 4.0 + 0.5) / 4.0;
-    o.rgb = rgb * (1.0 - 0.45 * damp); o.gloss = 0.36 * damp;
+    let damp = floor(clamp(max(g.soak.x, s.y) * up * (0.75 + 0.5 * broad), 0.0, 1.0) * 4.0 + 0.5) / 4.0;
+    o.gloss = 0.36 * damp;
     if (up > 0.5) {
         // Leaves lie one by one, thicker or thinner, and not all of a colour: `on_open` in pools.rs says how many and whose.
         let v = textureLoad(ground, vec2i(floor((at + 0.3 * (vec2f(hash(q + 1.0), hash(q + 2.0)) - 0.5)) * CELLS)), 0);
         let k = i32(v.g * 255.0 + 0.5);
-        if (v.r == 0.0 && k < 16 && hash(q + 7.0) < f32(k & 3) * 0.3) { o.rgb = LEAVES[i32(v.a * 255.0 + 0.5) & 3] * (0.45 + 0.75 * hash(floor(q * 0.5) + 4.0)) * (1.0 - 0.45 * damp); o.gloss *= 0.5; }
+        if (v.r == 0.0 && k < 16 && hash(q + 7.0) < f32(k & 3) * 0.3) { o.rgb = LEAVES[i32(v.a * 255.0 + 0.5) & 3] * (0.45 + 0.75 * hash(floor(q * 0.5) + 4.0)); o.gloss *= 0.5; }
     }
-    let deep = heaped(q, s, up);
-    // The next texel towards the eye: where snow ends there, one sees its side; where it begins behind bare ground, the ground is in its shade.
-    let on = q + round(normalize(g.eye.xy - p.xy + vec2f(1e-4, 0.0)));
-    if (deep > 0.07) {
-        let glaze = smoothstep(0.7, 0.95, s.z);
-        var c = snowy(s);
-        if (up > 0.5 && heaped(on, snow_in((on + 0.5) / 16.0), up) <= 0.07) { c *= vec3f(0.55, 0.66, 0.84); }
-        o.rgb = c * (0.95 + 0.07 * noise(q * 0.2) - 0.07 * s.z * step(0.7, hash(q + 5.0)));
-        // Loose or wet it does not shine: what gets in comes out again somewhere near. Only a crust does.
-        o.gloss = 0.07 * s.y + 0.7 * glaze;
-        let e = 0.2;
-        o.lean = vec2f(snow_in(at - vec2f(e, 0.0)).x - snow_in(at + vec2f(e, 0.0)).x, snow_in(at - vec2f(0.0, e)).x - snow_in(at + vec2f(0.0, e)).x) * mix(1.8, 0.9, smoothstep(0.1, 0.3, deep));
-        return o;
-    }
-    let behind = 2.0 * q - on;
-    if (up > 0.5 && s.x > 0.0 && heaped(behind, snow_in((behind + 0.5) / 16.0), up) > 0.07) { o.rgb *= 0.6; }
-    let rime = g.soak.z * (1.0 - hearth(at)) * up * step(0.35, hash(q + 3.0) * 0.6 + 0.6 * noise(q * 0.13)) * 0.3;
+    o.rgb *= (1.0 - 0.45 * damp) * select(1.0, 0.6, next > 0.07);
+    let rime = g.soak.z * (1.0 - hearth(at)) * up * step(0.35, hash(q + 3.0) * 0.6 + 0.6 * broad) * 0.3;
     o.rgb = mix(o.rgb, vec3f(0.50, 0.58, 0.68), rime);
     return o;
 }

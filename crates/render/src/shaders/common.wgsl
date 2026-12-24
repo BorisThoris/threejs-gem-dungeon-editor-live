@@ -176,7 +176,9 @@ fn flakes(c: vec2i) -> vec3f {
 }
 fn snow_in(at: vec2f) -> vec3f {
     let c = at * CELLS - 0.5; let i = vec2i(floor(c)); let f = c - floor(c);
-    return mix(mix(flakes(i), flakes(i + vec2i(1, 0)), f.x), mix(flakes(i + vec2i(0, 1)), flakes(i + vec2i(1, 1)), f.x), f.y);
+    var s = vec3f(0.0);
+    for (var k = 0; k < 4; k++) { let to = vec2i(k & 1, k >> 1u); let near = select(1.0 - f, f, to == vec2i(1)); s += flakes(i + to) * near.x * near.y; }
+    return s;
 }
 fn tile_at(t: vec2i) -> vec4f { return textureLoad(ground, clamp(t, vec2i(0), vec2i(g.out_.zw) - 1) + vec2i(0, i32(CELLS) * MAP + 1), 0); }
 
