@@ -115,6 +115,19 @@ fn shards(w: &World) -> impl Iterator<Item = &lost::Lost> { w.lost.iter().filter
 /// Walks about and hits what is there.
 fn about(k: u32) -> Input { Input { mx: (k as f32 / 40.).cos(), my: (k as f32 / 40.).sin(), attack: k % 50 == 10, shove: k % 170 == 90, use_: k % 90 == 60, aim: Some(k as f32 / 60.), ..Default::default() } }
 
+/// One cut and bleeding, one alight, and what hangs on them.
+#[test]
+fn roots_are_kept_as_they_are() {
+    let mut w = World::lab_roots(5);
+    let i = w.roots.runs.iter().position(|r| r.up.is_none() && r.way[0].at.2 < 0.2).expect("a root out of the floor");
+    for _ in 0..4 { w.lab_root_cut(i, 1); }
+    let k = w.roots.runs.iter().rposition(|r| r.up.is_none()).expect("another");
+    w.lab_root_light(k, 2);
+    for _ in 0..30 { w.step(&Input::default()); }
+    assert!(w.roots.busy() > 0 && !w.roots.runs[i].body.skin.is_empty());
+    plays_on(w, 25., "roots", |_, k| about(k));
+}
+
 #[test]
 #[ignore = "exact save is off: a save on a floor with galleries is refused, and what is tried after it has not run"]
 fn nothing_is_forgotten() {

@@ -34,6 +34,7 @@ pub struct Run {
     pub gone: bool, awake: bool, /// How it swings, if it hangs: how far to each side, and how fast.
     pub sway: (f32, f32), pull: (f32, f32),
 }
+crate::pack::pack!(Run { f, way, ground, room, up, grips, sap, bad, cold, joined, severed, shown, stood, gone, awake, sway, pull } body { body: Some(*f) });
 impl Run {
     fn new(f: Figure, way: [Bead; LENGTHS + 1], up: Option<(u32, u8)>, room: i16, ground: f32, grips: u8) -> Run {
         Run { f, way, ground, room, up, grips, body: Body::default(), sap: [DAMP; LENGTHS], bad: [0.; LENGTHS], cold: [0.; LENGTHS], joined: 0xff, severed: false, shown: [0; LENGTHS], stood: (0, 0), gone: false, awake: false, sway: (0., 0.), pull: (0., 0.) }
@@ -64,7 +65,13 @@ impl Run {
 pub struct Roots { pub runs: Vec<Run>, /// How many tiles had been opened when the walls behind them were last looked at.
     opened: usize, /// Which of them are not at rest.
     awake: Vec<u32> }
+crate::pack::pack!(Roots { runs, opened, awake });
 impl Roots {
+    /// For what a save says: whether each hangs on one there is, and lies where `on` says there is a floor.
+    pub(crate) fn sane(&self, on: impl Fn(f32, f32) -> bool) -> bool {
+        self.runs.len() <= RUNS_MAX && self.runs.iter().enumerate().all(|(i, r)| gem_matter::roots::is_run(r.f) && r.up.is_none_or(|u| (u.0 as usize) < i && (u.1 as usize) < LENGTHS) && r.way.iter().all(|b| on(b.at.0, b.at.1)) && r.awake == self.awake.contains(&(i as u32)))
+            && self.awake.len() == self.runs.iter().filter(|r| r.awake).count()
+    }
     fn add(&mut self, r: Run) -> u32 { self.runs.push(r); self.runs.len() as u32 - 1 }
     fn wake(&mut self, i: usize) { if !self.runs[i].awake && !self.runs[i].gone { self.runs[i].awake = true; self.awake.push(i as u32); } }
     /// How many are being looked at: none, where nobody has done anything.

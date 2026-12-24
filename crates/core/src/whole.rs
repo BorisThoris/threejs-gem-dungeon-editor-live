@@ -194,6 +194,7 @@ impl World {
         yes(hid.stowed.iter().all(|s| s.thing < things) && hid.seams.iter().all(|s| s.thing < things) && hid.frozen.iter().all(|z| on(z.at.0, z.at.1) && z.room < rooms))?;
         yes(hid.scenes.iter().all(|s| s.room < rooms && on(s.at.0, s.at.1) && on(s.from.0, s.from.1) && s.char.iter().all(cell) && s.stumps.iter().all(|t| on(t.0, t.1))))?;
         yes(self.stores.iter().all(|t| t.gate < things) && self.tread.prints.iter().all(|t| on(t.x, t.y)) && self.smoke.thick.len() == n)?;
+        yes(self.roots.sane(on))?;
         yes((self.traces.w, self.traces.h) == (w * CELLS, h * CELLS))?;
         let doors = f.doors.len();
         yes(self.hoard.iter().all(|c| c.thing < things && f.things[c.thing].kind == crate::map::ThingKind::Coffer) && s.sprung.iter().all(|t| *t < things) && self.fate.sane(doors))?;
