@@ -10,6 +10,8 @@ doctest = false
 
 [dependencies]
 gem_matter = { workspace = true }
+# Packs a save. It was in the lock file already, behind `png`.
+miniz_oxide = { version = "0.8.9", default-features = false, features = ["with-alloc"] }
 
 [dev-dependencies]
 png.workspace = true

@@ -25,14 +25,21 @@ impl Past {
     pub fn back(&mut self, w: &mut World) -> bool {
         while self.kept.len() > 1 && self.kept.back().is_some_and(|k| k.time > w.time - BACK) { self.kept.pop_back(); }
         let Some(k) = self.kept.back().filter(|k| k.time < w.time) else { return false };
-        let (pools, building, smoke) = (w.pools.rev, w.building.rev, w.smoke.rev);
+        let seen = seen(w);
         *w = k.clone();
-        // A copy has only the room it needs, and growing it later would show.
-        w.grains.reserve(crate::tuning::ether::GRAINS_MAX - w.grains.len());
-        // Whoever draws these goes by their number, and has seen higher ones. Bodies go with the clock: it has turned back.
-        (w.pools.rev, w.building.rev) = (pools.max(w.pools.rev) + 1, building.max(w.building.rev) + 1);
-        w.smoke.rev = smoke.max(w.smoke.rev) + 1;
-        w.events.clear();
+        takes_over(w, seen);
         true
     }
+}
+
+/// The numbers whoever draws a world has seen of its pools, its growth, its walls, its smoke, its floors, its
+/// grass, its snow, what lies on that, its leaves and the blocks of its walls.
+pub(crate) fn seen(w: &World) -> [u32; 10] { [w.pools.rev, w.growth.rev, w.building.rev, w.smoke.rev, w.traces.rev, w.green.rev, w.snow.rev, w.litter.rev, w.leaves.rev, w.floor.walls.rev] }
+/// What is done to a world, copied or read, that is put where there was another, of which `seen` was seen.
+pub(crate) fn takes_over(w: &mut World, seen: [u32; 10]) {
+    // It has only the room it needs, and growing it later would show.
+    w.grains.reserve(crate::tuning::ether::GRAINS_MAX.saturating_sub(w.grains.len()));
+    // Whoever draws these goes by their number, and has seen higher ones. Bodies go with the clock: it has turned back.
+    for (rev, seen) in [&mut w.pools.rev, &mut w.growth.rev, &mut w.building.rev, &mut w.smoke.rev, &mut w.traces.rev, &mut w.green.rev, &mut w.snow.rev, &mut w.litter.rev, &mut w.leaves.rev, &mut w.floor.walls.rev].into_iter().zip(seen) { *rev = seen.max(*rev).wrapping_add(1); }
+    w.events.clear();
 }

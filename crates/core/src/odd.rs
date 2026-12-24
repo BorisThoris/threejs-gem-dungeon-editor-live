@@ -94,6 +94,8 @@ pub struct Known {
 }
 fn names(v: &[Odd]) -> String { v.iter().map(|o| o.row().name).collect::<Vec<_>>().join("+") }
 fn named(s: &str) -> Vec<Odd> { let mut v = vec![]; for o in s.split('+').filter_map(Odd::named) { if !v.contains(&o) { v.push(o); } } v }
+crate::pack::pack_all!(Odd);
+crate::pack::pack!(Known { met, last, dry });
 impl Known {
     /// In one word.
     pub fn to_text(&self) -> String { format!("{}/{}/{}", names(&self.met), names(&self.last), self.dry) }
@@ -123,6 +125,7 @@ impl Known {
 /// What a run has, if it has anything, and the first floor that is asked whether there is room for it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Draw { pub what: Option<Odd>, pub deep: u32 }
+crate::pack::pack!(Draw { what, deep });
 
 /// The one draw of a run. It follows from the seed, from what somebody has found before, and from which places there are.
 /// Nothing known: the seed alone says it, as for one that was typed in.
@@ -155,6 +158,7 @@ pub struct Here {
     /// What it remembers, in numbers of its own: how warm a kettle is, how much coal is left.
     pub state: [f32; 4],
 }
+crate::pack::pack!(Here { what, rooms, at, seen, state });
 impl Here {
     pub fn new(what: Odd, rooms: Vec<usize>, at: (f32, f32)) -> Here { Here { what, rooms, at, seen: false, state: [0.; 4] } }
 }
@@ -173,6 +177,10 @@ pub struct Odds {
     #[cfg(test)]
     stands_in: Option<Lay>,
 }
+#[cfg(not(test))]
+crate::pack::pack!(Odds { known, draw, on, here, found });
+#[cfg(test)]
+crate::pack::pack!(Odds { known, draw, on, here, found } anew { stands_in: None });
 impl Odds {
     pub fn begun(seed: u32, known: Option<Known>) -> Odds { Odds::begun_of(seed, known, &Odd::ready()) }
     fn begun_of(seed: u32, mut known: Option<Known>, ready: &[Odd]) -> Odds {

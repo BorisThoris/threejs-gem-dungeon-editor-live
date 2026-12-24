@@ -40,10 +40,22 @@ pub struct Run {
     /// How much of every stuff there has been, and what became of it.
     came: Vec<f64>, went: Vec<[f64; 7]>,
 }
+// `seen` and `stamp` are of one pouring; `swept` of one turn; and who is `up` is who is `awake`, says `lie_again`.
+crate::pack::pack!(Run { key, to, shut, still, awake, beat, turn, came, went } anew { up: vec![], swept: vec![], seen: vec![], stamp: 0 });
 const LIES: u8 = 4;
 use crate::building::SIDES;
 
 impl Run {
+    /// What a save leaves out. None when it says that something runs into a wall, or lies nowhere.
+    pub(crate) fn again(&mut self, cells: usize, f: &Floor) -> Option<()> {
+        let n = f.tiles.len();
+        let all = |l: usize, n: usize| l == 0 || l == n;
+        if !all(self.to.len(), n) || self.to.len() != self.shut.len() || self.key.is_some() && self.to.is_empty() || !all(self.came.len(), Stuff::ALL.len()) || !all(self.went.len(), Stuff::ALL.len()) { return None; }
+        if self.to.iter().enumerate().any(|(i, d)| *d > LIES || *d < LIES && !f.tiles[i].open()) || self.still.iter().any(|i| *i >= n) { return None; }
+        if !self.awake.is_empty() { self.up = vec![false; cells]; }
+        for at in &self.awake { let up = self.up.get_mut(*at as usize).filter(|u| !**u)?; *up = true; }
+        Some(())
+    }
     pub(crate) fn came(&mut self, s: Stuff, much: f32) { if self.came.is_empty() { self.came = vec![0.; Stuff::ALL.len()]; } self.came[s as usize] += much as f64; }
     pub(crate) fn went(&mut self, s: Stuff, much: f32, why: Why) { if self.went.is_empty() { self.went = vec![[0.; 7]; Stuff::ALL.len()]; } self.went[s as usize][why as usize] += much as f64; }
 }

@@ -22,6 +22,7 @@ impl Ail { pub const ALL: [Ail; 5] = [Ail::Bleed, Ail::Chill, Ail::Burn, Ail::Ar
 /// How much of it the player is to feel. It changes nothing for anybody else.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Bites { Off, #[default] Light, Full }
+crate::pack::pack_all!(Bites);
 impl Bites {
     pub const ALL: [Bites; 3] = [Bites::Off, Bites::Light, Bites::Full];
     pub fn word(self) -> &'static str { ["Off", "Light", "Full"][self as usize] }
@@ -54,6 +55,7 @@ pub(crate) const SEAR_IN_COALS: &str = "Sear the wound shut at the brazier";
 pub struct Wounds { much: [f32; Ail::ALL.len()], pub bites: Bites, /// Quarters already told of, and what somebody is still adding to in this step.
     told: [u8; Ail::ALL.len()], fresh: [bool; Ail::ALL.len()], /// Seconds of the worst bleeding, so far.
     bled: f32 }
+crate::pack::pack!(Wounds { much, bites, told, fresh, bled });
 impl Wounds {
     /// How bad it is, 0 to 1.
     pub fn of(&self, a: Ail) -> f32 { self.much[a as usize] }

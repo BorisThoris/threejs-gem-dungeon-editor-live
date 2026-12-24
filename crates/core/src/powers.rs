@@ -18,6 +18,7 @@ use gem_matter::{Figure, Meet, Stuff, V, Zone, meet, plan};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Power { #[default] Set, Draw, Mend }
+crate::pack::pack_all!(Power);
 impl Power {
     pub const ALL: [Power; 3] = [Power::Set, Power::Draw, Power::Mend];
     pub fn name(self) -> &'static str { match self { Power::Set => "Set", Power::Draw => "Draw", Power::Mend => "Mend" } }

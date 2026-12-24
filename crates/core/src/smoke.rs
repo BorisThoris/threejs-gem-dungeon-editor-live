@@ -24,6 +24,7 @@ pub fn kind_of(s: Stuff) -> Option<usize> { HANGS.iter().position(|h| *h == s) }
 pub struct Lungs { /// Seconds of the worst air since the last cough, and world times: before which there is no other, and until which it slows.
     air: f32, next: f32, pub slow_until: f32, /// 0 to 1: how near steam is to having scalded them.
     scald: f32 }
+crate::pack::pack!(Lungs { air, next, slow_until, scald });
 impl Lungs {
     /// Whether anything has ever been the matter with them.
     pub(crate) fn has(&self) -> bool { self.air > 0. || self.next > 0. || self.slow_until > 0. || self.scald > 0. }
@@ -32,6 +33,7 @@ impl Lungs {
 /// A tile that is about to go up.
 #[derive(Clone, Copy, Debug)]
 struct Front { at: usize, due: f32, fuel: f32, by: Spark, from: (f32, f32) }
+crate::pack::pack!(Front { at, due, fuel, by, from });
 
 #[derive(Clone, Default)]
 pub struct Smoke {
@@ -45,7 +47,17 @@ pub struct Smoke {
     front: Vec<Front>, struck: Vec<u32>, me: Lungs, warned: f32, bubbles: u32, /// 0 to 1: how much of what burns has come to the lantern's flame, and whether that has been said here.
     tells: f32, told: bool,
 }
+// `rev` is for whoever draws it; `listed` is `on` the other way round, and `moves` is nothing between two moves: `lie_again` makes both.
+crate::pack::pack!(Smoke { thick, any, others, came, lost, on, turn, burns, front, struck, me, warned, bubbles, tells, told } anew { rev: 0, listed: vec![], moves: vec![] });
 impl Smoke {
+    /// What a save leaves out. None if what it says is not of a floor with `n` tiles, `w` wide.
+    pub(crate) fn lie_again(&mut self, n: usize, w: usize) -> Option<()> {
+        (self.listed, self.moves) = (vec![false; n], vec![0.; n * KINDS]);
+        let within = |i: usize| (w..n - w).contains(&i);
+        let fits = self.thick.len() == n * KINDS && self.front.iter().all(|f| within(f.at));
+        // No tile twice: it would move twice as fast.
+        (fits && self.on.iter().all(|i| within(*i as usize) && !std::mem::replace(&mut self.listed[*i as usize], true))).then_some(())
+    }
     pub(crate) fn of(f: &Floor, rev: u32) -> Smoke { let n = f.tiles.len(); Smoke { thick: vec![0.; n * KINDS], moves: vec![0.; n * KINDS], listed: vec![false; n], rev: rev + 1, warned: f32::MAX, ..Default::default() } }
     fn n(&self) -> usize { self.listed.len() }
     /// How much of a kind hangs over a tile.
@@ -160,7 +172,7 @@ fn damps(k: usize) -> bool { crate::wet::douses(HANGS[k]) }
 
 impl World {
     /// Whether air goes through a tile now: through a hole in a wall too.
-    fn airy(&self, i: usize) -> bool { self.floor.flags[i] & OPAQUE == 0 }
+    fn airy(&self, i: usize) -> bool { let (n, w) = (self.floor.flags.len(), self.floor.w as usize); i >= w && i < n - w && self.floor.flags[i] & OPAQUE == 0 }
     /// Where nobody has been it hangs as it was left.
     fn gas_kept(&self, i: usize) -> bool { !self.floor.made.is_empty() && { let r = self.floor.room_at[i]; r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() } }
 
