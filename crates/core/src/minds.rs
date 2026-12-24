@@ -61,8 +61,7 @@ pub struct Wits {
 }
 crate::pack::pack!(Wits {
     by, landed, heard, gropes, wore, ran, dares_at, side, balked, driven_until, water, balm, still_until, chill, sap, icy, stiff, mixed, wants, looks_at,
-    want, hungry_at, bites_at, squeals_at, full_until, turn,
-});
+    want, hungry_at, bites_at, squeals_at, full_until, turn, grace });
 /// What everybody may know of everybody while they act.
 #[derive(Clone, Copy)]
 pub struct Folk { pub(crate) id: u32, pub(crate) kind: MobKind, pub(crate) x: f32, pub(crate) y: f32 }

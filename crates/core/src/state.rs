@@ -152,7 +152,7 @@ pub enum LightKind { Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Sho
 pack_enum!(LightKind {
     Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Shop, Font, Boss, Bomb, Fire,
     Sac,
-    Glow, Day,
+    Glow, Day, Glass,
 });
 
 #[derive(Clone)]
