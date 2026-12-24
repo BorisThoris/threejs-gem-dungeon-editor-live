@@ -18,6 +18,7 @@ pub struct Shine { pub to: (f32, f32, f32), pub much: f32, pub rgb: [f32; 3] }
 pub struct Weather { pub hour: f32, pub cloud: f32, pub rain: f32, pub snow: f32, pub mist: f32, /// Tiles a second.
     pub wind: f32, /// Degrees.
     pub warm: f32 }
+crate::pack::pack!(Weather { hour, cloud, rain, snow, mist, wind, warm });
 
 #[derive(Clone, Debug, Default)]
 pub struct Sky {
@@ -46,6 +47,11 @@ pub struct Sky {
     pub hearths: Vec<(f32, f32, f32)>,
     /// Tiles with nothing over them; cells rain stands in, lowest first; and cells of standing water by a shore.
     open: Vec<bool>, hollows: Vec<u32>, shores: Vec<u32>, turn: usize,
+}
+crate::pack::pack!(Sky { on, seed, clock, ahead, out, late, lanterns, hour, cloud, rain, snow, mist, wind, blows, drift, warm, soaked, lying, flash, fixed, night_fixed, open, hollows, shores, hearths, turn });
+impl Sky {
+    /// For a floor of so many tiles, with so many cells for what is wet.
+    pub(crate) fn sane(&self, tiles: usize, cells: usize) -> bool { self.clock >= 0. && (self.open.len() == tiles || self.open.is_empty() && !self.on) && self.hollows.iter().chain(&self.shores).all(|c| (*c as usize) < cells) }
 }
 
 pub(crate) fn dice(seed: u32, a: u32, b: u32) -> f32 { let h = (seed ^ a.wrapping_mul(0x85eb_ca6b) ^ b.wrapping_mul(0xc2b2_ae35)).wrapping_mul(0x9e37_79b1); let h = (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d); ((h ^ h >> 13) >> 8) as f32 / 16777216. }
@@ -328,6 +334,7 @@ impl World {
         self.emit(Ev::Thunder, x, y, 1.);
         self.noise(x, y, 40., false);
         self.ignite_by(x, y, BOLT_BURNS, crate::blame::Spark::Stray);
+        self.elder_bolt(x, y);
         // Nobody did that: it is not the player's kill, and it does the player no harm however far the water goes.
         let was = std::mem::replace(&mut self.sim.wild, true);
         self.arc(x, y);
@@ -335,7 +342,7 @@ impl World {
     }
 }
 /// Higher than anybody's head.
-fn tall(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Pillar | ThingKind::Statue) }
+fn tall(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Elder | ThingKind::Pillar | ThingKind::Statue) }
 /// No ground is quite even.
 pub(crate) fn lumps(seed: u32, x: f32, y: f32) -> f32 {
     let at = |a: i32, b: i32| dice(seed, 0x51 ^ a as u32, b as u32);
