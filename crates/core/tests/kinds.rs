@@ -5,7 +5,7 @@
 const MOST: [(&str, &str, usize); 7] = [
     ("ether", include_str!("../src/ether.rs"), 24),
     ("props", include_str!("../src/props.rs"), 14),
-    ("support", include_str!("../src/support.rs"), 13),
+    ("support", include_str!("../src/support.rs"), 12),
     ("green", include_str!("../src/green.rs"), 7),
     ("growth", include_str!("../src/growth.rs"), 4),
     ("shards", include_str!("../src/shards.rs"), 4),

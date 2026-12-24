@@ -76,6 +76,8 @@ pub fn holds(t: &Thing) -> Option<Stuff> {
 }
 
 impl World {
+    /// What a light that hangs or stands feeds its flame with, and how much of it is left. None for what has none.
+    pub fn burns_on(&self, t: &Thing) -> Option<(Stuff, f32)> { (t.kind == ThingKind::Lamp).then_some((Stuff::Oil, crate::tuning::support::LAMP_OIL)) } // kind: what it is filled with, until a lamp keeps count of its oil.
     pub fn prop(&self, thing: usize) -> Option<&Prop> { self.props.iter().find(|p| p.thing == thing) }
 
     /// Lifts the body of a piece of furniture out of the world, whole if nothing had touched it. Whoever does so puts it back.
