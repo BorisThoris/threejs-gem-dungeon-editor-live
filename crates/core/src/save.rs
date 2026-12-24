@@ -34,6 +34,7 @@ impl World {
         o += &self.odds.to_text();
         let _ = write!(o, " {}", self.player.wounds.to_text());
         let _ = write!(o, " shield={} blades={}", crate::shields::to_text(self.player.gear.shield.as_ref()), self.player.gear.blades_text());
+        let _ = write!(o, " {}", self.player.limbs.to_text());
         self.sim.checkpoint = o;
     }
     /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
@@ -64,6 +65,7 @@ impl World {
         p.gear.bound = crate::craft::Bound::from_text(get(s, "edges"), get(s, "coats"));
         p.craft = crate::craft::Craft::from_text(get(s, "store"), get(s, "power"));
         p.wounds = crate::wounds::Wounds::from_text(get(s, "wounds"));
+        p.limbs = crate::limbs::Limbs::from_text(get(s, "limbs"));
         p.items = ids(s, "items", Item::from_index);
         p.items.truncate(p.slots);
         p.gaps = num(s, "gaps").unwrap_or(0);

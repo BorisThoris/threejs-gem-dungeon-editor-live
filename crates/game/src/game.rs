@@ -279,6 +279,8 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Mend { .. }) => Between::Mend,
         Action::Work(Work::Bind(s)) => Between::Bind(*s),
         Action::Work(Work::Snuff) => Between::Snuff,
+        Action::Work(Work::Mould(s)) => Between::Mould(*s),
+        Action::Work(Work::Heat) => Between::Heat,
         Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) => return None,
     })
 }
