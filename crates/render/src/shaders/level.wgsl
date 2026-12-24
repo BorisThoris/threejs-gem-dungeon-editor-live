@@ -161,7 +161,8 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
         else {
             let b = blight_at(m.at.xy); let sharp = 1.0 - smoothstep(9.0, 26.0, distance(m.at, g.eye.xyz));
             let k = floor(clamp(noise(p * 0.12) * 0.6 + mix(0.5, hash(p), sharp) * 0.45 - 0.02, 0.0, 1.0) * 5.0) / 4.0;
-            color = mix(tint(PATH_DARK, b), tint(PATH_LIGHT, b), k).rgb;
+            // Damp, and so darker than a path in the sun.
+            color = mix(tint(PATH_DARK, b), tint(PATH_LIGHT, b), k).rgb * vec3f(0.5, 0.45, 0.42);
             n = facet; glow = 0.0; gloss = 0.0;
         }
     }
