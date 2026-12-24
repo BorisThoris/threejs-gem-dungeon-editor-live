@@ -66,14 +66,15 @@ const ROCK: (f32, f32, f32, f32) = (1.1, 12., 0.5, 500.);
 const TURNS: f32 = 0.35;
 
 /// The corner, in Hz, of the voices' two soft poles that take as much more of each band than of the one below it as the way
-/// here has.
-fn dulled(left: &Bands) -> f32 {
+/// here has. In sight, only the edge goes.
+fn dulled(left: &Bands, straight: bool) -> f32 {
     let of = |low: f32, high: f32, hz: f32| {
         let r = (high / low.max(1e-6)).clamp(0., 1.).sqrt();
         // (1 + u) / (1 + 16 u) = r, where u is the square of the lower band over the corner.
         if r >= 0.999 { 20000. } else { hz / ((1. - r) / (16. * r - 1.).max(1e-3)).sqrt() }
     };
-    of(left[0], left[1], 250.).min(of(left[1], left[2], 1000.)).clamp(300., 20000.)
+    let edge = of(left[1], left[2], 1000.);
+    if straight { edge } else { edge.min(of(left[0], left[1], 250.)) }.clamp(300., 20000.)
 }
 
 impl Ears {
@@ -119,7 +120,7 @@ impl Ears {
         let (pan, behind) = (0.92 * side, (-ahead).max(0.));
         let (far, cut, keep) = if rock { (d * ROCK.0 + ROCK.1, ROCK.3, ROCK.2) } else if h.far.is_infinite() { (d, 9000., 1.) } else {
             // Of what the stuffs on its way have taken, `far` has how much, and the corner has how much more of the high.
-            let taken = dulled(&h.left);
+            let taken = dulled(&h.left, straight);
             // The specks tell a place by its tile; how near it is within that, the ears know better.
             if straight { (d + (h.far - h.late * FAST).max(0.), taken.min((22000. - 650. * d).max(9000.)), 1.) }
             else { let run = h.far.max(d); (run, taken.min(ROUND.0 / (1. + 0.09 * run)), ROUND.1) }

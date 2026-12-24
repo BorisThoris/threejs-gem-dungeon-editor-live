@@ -16,7 +16,7 @@ fn a_shut_door_dulls_what_is_behind_it_and_the_doorway_is_where_it_comes_from() 
     let c = w.floor.doors[k].center();
     let there = (c.0 * 2. - me.0, c.1 * 2. - me.1);
     let shut = ears(&w).hear(&w.floor, there.0, there.1, 7.);
-    let tiles: Vec<_> = w.floor.doors[k].tiles().into_iter().collect();
+    let tiles: Vec<_> = w.floor.doors[k].tiles().collect();
     for (x, y) in tiles { let i = (y * w.floor.w + x) as usize; w.floor.flags[i] &= !OPAQUE; }
     w.floor.doors[k].open = 1.;
     let open = ears(&w).hear(&w.floor, there.0, there.1, 7.);
@@ -33,7 +33,7 @@ fn what_is_in_a_wall_is_heard_from_beside_it() {
         for y in 1..f.h - 1 { for x in 1..f.w - 1 {
             let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
             let d = (px - w.player.x).hypot(py - w.player.y);
-            let beside = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().map(|o| e.hear(f, px + o.0, py + o.1, 7.).gain).fold(0., f32::max);
+            let beside = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().filter(|o| f.tile(px + o.0, py + o.1).open()).map(|o| e.hear(f, px + o.0, py + o.1, 7.).gain).fold(0., f32::max);
             if d > 8. || f.tile(px, py).open() || beside < 0.2 { continue; }
             many += 1;
             assert!(e.hear(f, px, py, 7.).gain > beside * 0.4, "seed {seed}, {x} {y}");
