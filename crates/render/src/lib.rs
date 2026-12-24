@@ -73,7 +73,8 @@ pub struct Renderer {
     under_sky: bool, /// 0 to 1: how much of the day falls on what the player holds.
     outside: f32, /// Eyes used to the dark, in the first moment under the sky: 1 and then less.
     dazzled: f32, /// Whether it shows nothing of the floor, for that cannot be drawn yet (see `ahead`), and how long nothing was made.
-    bare: bool, breath: f32,
+    bare: bool, breath: f32, /// What of the air is drawn, and how much of its specks: `air::Wants`.
+    air: air::Wants, motes: f32,
 }
 
 /// Window pixels to one of the game's. `hand` is how many of them make one pixel of a page on a screen held in the hand,
@@ -133,7 +134,7 @@ impl Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
-            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., loading: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0.,
+            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., loading: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1.,
         };
         r.offscreen();
         // In a browser what the title does not show is made while it is shown.
@@ -337,6 +338,9 @@ impl Renderer {
         self.used += (lit - self.used) * (1. - (-dt * 2.5).exp());
         let lift = (0.3 + 0.7 * self.used) * if settings.high_contrast { 2.4 } else { 1. };
         let (c3, cam) = (|v: [f32; 3], w: f32| [v[0], v[1], v[2], w], &self.cam);
+        // The coarsest step has none of the specks. They go and come one by one.
+        self.motes = (self.motes + if self.step + 1 < STEPS.len() { dt } else { -dt }).clamp(0., 1.);
+        self.air = air::Wants::of(self.haze.any || self.lens == Lens::Off && fall[2] > 0., if up.is_some() { air::glimmers(day.fill) } else { 1. }, self.motes);
         let globals = Globals {
             eye: c3(eye, time), right: c3(cam.right, cam.tan.0), up: c3(cam.up, cam.tan.1), fwd: c3(cam.fwd, cam.far),
             size: [gw as f32, gh as f32, NEAR, STEPS[self.step].rays],
@@ -439,8 +443,8 @@ impl Renderer {
             if n[1] > 0 { p.set_pipeline(if high { g.late(Late::LightHigh) } else { &g.pipes.light }); p.set_vertex_buffer(0, g.instances.slice(at[0]..at[1])); p.draw(0..6, 0..n[1]); draws += 1; }
         }
         // Under a lens there is no air to see.
-        let much = if self.lens == Lens::Off && !self.bare { air::much() } else { air::Much::Off };
-        if much != air::Much::Off { draws += air::gather(&mut e, g, t, if high { g.late(Late::AirHigh) } else { &g.pipes.air.lamp }, g.instances.slice(at[0]..at[1]), n[1]); }
+        let much = if self.lens == Lens::Off && !self.bare { self.air } else { Default::default() };
+        if much.any() { draws += air::gather(&mut e, g, t, if high { g.late(Late::AirHigh) } else { &g.pipes.air.lamp }, g.instances.slice(at[0]..at[1]), n[1], much); }
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor {
                 label: Some("scene"), color_attachments: &[clear(&t.scene, black)],
@@ -453,7 +457,7 @@ impl Renderer {
                 p.draw(0..3 * 2, 0..1);
                 draws += 1;
             }
-            if much != air::Much::Off { draws += air::lay(&mut p, g, t, much); }
+            if much.any() { draws += air::lay(&mut p, g, t, much); }
             if n[2] > 0 { p.set_pipeline(if high { g.late(Late::FxHigh) } else { &g.pipes.fx }); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
             draws += self.ether.in_world(&mut p);
             if n[3] > 0 { p.set_pipeline(g.late(Late::Hand)); p.set_vertex_buffer(0, g.instances.slice(at[2]..at[3])); p.draw(0..6, 0..n[3]); draws += 1; }
