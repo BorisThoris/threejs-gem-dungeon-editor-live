@@ -555,7 +555,9 @@ impl World {
         let how = stuff.breaks();
         let at: Vec<V> = of.iter().map(|i| spot(p, parts, *i)).collect();
         let mid = at.iter().fold(V::default(), |a, q| a + *q) * (1. / at.len() as f32);
-        if !matches!(how, Breaks::Gives | Breaks::Rings) { self.events.push(Event { kind: Ev::ComesApart, x: mid.0, y: mid.1, h: mid.2.max(0.05), n: stuff as usize as f32, cells: (of.len() as f32 * stuff.bears().weighs) as u64, mob: None }); }
+        // What gives makes no sound of its own as it parts, unless it is frozen.
+        let damp = b.dampness_of(of);
+        if how != Breaks::Rings && (how != Breaks::Gives || damp[2] > 0.4) { self.events.push(Event { kind: Ev::ComesApart, x: mid.0, y: mid.1, h: mid.2.max(0.05), n: stuff as usize as f32 + crate::soaking::damp_word(damp), cells: (of.len() as f32 * stuff.bears().weighs) as u64, mob: None }); }
         let mut d = self.dice(self.sim.next_id ^ 0x55);
         // Its longest way, in the frame it was made in.
         let (mut lo, mut hi) = (V(99., 99., 99.), V(-99., -99., -99.));
