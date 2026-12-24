@@ -1783,6 +1783,8 @@ pub mod secrets {
     /// How far such a light shines, in tiles, and how many rooms on the way down may be without one between two that have.
     pub const GLIM_SHINES: f32 = 5.4;
     pub const GLIMS_APART: usize = 1;
+    /// Tiles from which one counts as in view: no two are, from anywhere.
+    pub const GLIM_SEEN: i32 = 16;
     pub const BLADE: f32 = 1.;
     pub const BALL: f32 = 0.6;
     pub const BILE: f32 = 0.5;
@@ -2911,8 +2913,6 @@ pub mod drifts {
     /// How many tiles of the oldest wall have shed a stone since they were last swept, and how big those are, in cubic tiles.
     pub const SHED: f32 = 1.;
     pub const STONE: [f32; 2] = [0.005, 0.12];
-    /// How much of the earth that came through a hole in a wall still lies there, by how big the hole is.
-    pub const COMES: f32 = 0.3;
     /// No higher than a hand, in tiles: feet, shots and whoever hides know nothing of it.
     pub const HAND: f32 = 0.25;
 }

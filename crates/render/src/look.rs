@@ -6,31 +6,30 @@ use gem_core::map::Biome;
 /// What a light is but for its colour, which is of what burns or shines there: see `gem_core::burning`.
 pub struct Burn { /// How wide the source is, and so how soft its shadows are.
     pub size: f32, /// How restless what gives it is, 0..1.
-    pub waver: f32, /// Strength of the haze around it.
-    pub haze: f32 }
+    pub waver: f32 }
 
 pub fn burn(k: LightKind) -> Burn {
-    let b = |size, waver, haze| Burn { size, waver, haze };
+    let b = |size, waver| Burn { size, waver };
     match k {
-        LightKind::Fire => b(0.2, 0.24, 0.35),
-        LightKind::Lamp => b(0.1, 0.05, 0.0),
-        LightKind::Brazier => b(0.2, 0.16, 0.5),
-        LightKind::Torch => b(0.14, 0.18, 0.45),
-        LightKind::Shop => b(0.2, 0.04, 0.2),
-        LightKind::Wisp => b(0.16, 0.2, 0.6),
-        LightKind::Warden => b(0.12, 0.22, 0.4),
-        LightKind::Sentry => b(0.08, 0.05, 0.5),
-        LightKind::Ward => b(0.2, 0.08, 0.35),
-        LightKind::Moth => b(0.05, 0.3, 0.2),
-        LightKind::Font => b(0.2, 0.1, 0.25),
-        LightKind::Sac => b(0.25, 0.22, 0.4),
-        LightKind::Glow => b(0.25, 0.08, 0.15),
-        LightKind::Day => b(0.1, 0., 0.),
+        LightKind::Fire => b(0.2, 0.24),
+        LightKind::Lamp => b(0.1, 0.05),
+        LightKind::Brazier => b(0.2, 0.16),
+        LightKind::Torch => b(0.14, 0.18),
+        LightKind::Shop => b(0.2, 0.04),
+        LightKind::Wisp => b(0.16, 0.2),
+        LightKind::Warden => b(0.12, 0.22),
+        LightKind::Sentry => b(0.08, 0.05),
+        LightKind::Ward => b(0.2, 0.08),
+        LightKind::Moth => b(0.05, 0.3),
+        LightKind::Font => b(0.2, 0.1),
+        LightKind::Sac => b(0.25, 0.22),
+        LightKind::Glow => b(0.25, 0.08),
+        LightKind::Day => b(0.1, 0.),
         // It neither wavers nor smokes: nobody is to take it for a torch.
-        LightKind::Glim => b(0.12, 0., 0.12),
-        LightKind::Glass => b(0.08, 0.03, 0.0),
-        LightKind::Boss => b(0.3, 0.12, 0.2),
-        LightKind::Bomb => b(0.05, 0.5, 0.4),
+        LightKind::Glim => b(0.12, 0.),
+        LightKind::Glass => b(0.08, 0.03),
+        LightKind::Boss => b(0.3, 0.12),
+        LightKind::Bomb => b(0.05, 0.5),
     }
 }
 
