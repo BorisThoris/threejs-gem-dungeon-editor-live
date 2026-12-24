@@ -565,6 +565,16 @@ fn nothing_is_forgotten() {
 }
 
 /// What the place above remembers is kept beside the run and is newer than it: whoever has cleared it does not get it back from a save.
+/// In the middle of a storm, with a fire under it: clouds that pour, are charged, and are warm in one place.
+#[test]
+fn clouds_are_taken_up_as_they_hung() {
+    let storm = sky::Weather { hour: 13., cloud: 0.95, rain: 0.9, snow: 0., mist: 0., wind: 3., warm: 12. };
+    let mut w = World::lab_glade(3, storm);
+    let full = |w: &World| w.clouds.pours.contains(&true) && w.clouds.charge.iter().any(|c| *c > 0) && w.clouds.warm.iter().any(|c| *c > 0);
+    for k in 0..7200 { if k % 60 == 0 { w.lab_light(20.5, 20.5); } if k > 1200 && full(&w) { break; } w.step(&Input::default()); }
+    assert!(full(&w), "no storm to put away");
+    plays_on(w, 40., "a storm over a fire", |_, k| about(k));
+}
 #[test]
 fn what_is_kept_of_the_place_above_goes_before_what_a_save_says() {
     let mut w = World::above(7, Delver::ALL[0]);

@@ -51,7 +51,7 @@ pub struct Sky {
     /// Tiles with nothing over them; cells rain stands in, lowest first; and cells of standing water by a shore.
     open: Vec<bool>, hollows: Vec<u32>, shores: Vec<u32>, turn: usize,
 }
-crate::pack::pack!(Sky { on, seed, clock, ahead, out, late, lanterns, hour, cloud, rain, snow, mist, wind, blows, drift, warm, soaked, lying, flash, fixed, night_fixed, open, hollows, shores, hearths, turn });
+crate::pack::pack!(Sky { on, seed, clock, ahead, out, late, lanterns, hour, cloud, rain, snow, mist, front, wind, blows, drift, warm, soaked, lying, flash, fixed, night_fixed, open, hollows, shores, hearths, turn });
 impl Sky {
     /// For a floor of so many tiles, with so many cells for what is wet.
     pub(crate) fn sane(&self, tiles: usize, cells: usize) -> bool { self.clock >= 0. && (self.open.len() == tiles || self.open.is_empty() && !self.on) && self.hollows.iter().chain(&self.shores).all(|c| (*c as usize) < cells) }

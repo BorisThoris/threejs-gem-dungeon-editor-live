@@ -42,6 +42,16 @@ pub struct Clouds {
     /// The column looked at next; and what weather somebody had asked for when it was last looked at.
     turn: usize, asked: Option<Weather>,
 }
+crate::pack::pack!(Clouds { grains, drift, load, pours, charge, warm, air, came, went, fell, waits, lifts, wide, shed, turn, asked });
+impl Clouds {
+    /// As many of everything as there are columns, or no sky at all; and no more water than could ever have come.
+    pub(crate) fn sane(&self) -> bool {
+        let n = self.grains.len();
+        [0, ACROSS * ACROSS].contains(&n) && [self.load.len(), self.pours.len(), self.charge.len(), self.warm.len()] == [n; 4] && self.turn <= n
+            && self.grains.iter().all(|g| g >> LAYERS == 0) && [self.air, self.came, self.went, self.fell].iter().all(|a| a.unsigned_abs() < 1 << 50)
+            && (0. ..=1.).contains(&self.waits) && (0. ..=1.).contains(&self.shed) && self.wide <= self.lifts.len()
+    }
+}
 
 /// What the weather asks of the clouds.
 #[derive(Clone, Copy, Debug)]

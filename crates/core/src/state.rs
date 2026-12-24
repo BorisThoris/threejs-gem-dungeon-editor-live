@@ -230,7 +230,7 @@ pub struct World {
 // What happened is told once, and whoever was to hear it has.
 pack!(World {
     seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pools, lost, stores, met, codex, home, shown,
-    growth, secrets, tread, traces, smoke, ways, fallen, life, hoard, wonder, odds, fate, sky, green, snow, leaves, litter, haven, slab, flies,
+    growth, secrets, tread, traces, smoke, ways, fallen, life, hoard, wonder, odds, fate, sky, clouds, green, snow, leaves, litter, haven, slab, flies,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
 } on floor { building, props } anew { events: vec![] });
 
