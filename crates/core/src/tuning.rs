@@ -2747,6 +2747,8 @@ pub mod snow {
     pub const FEELS: f32 = 0.02;
     /// So steep a roof lets it go, once it is so deep there and dry.
     pub const STEEP: f32 = 0.6;
+    /// What lies loose has another side up when what was up is so little so: the cosine of it.
+    pub const TURNED: f32 = 0.8;
     pub const SLIDES: f32 = 70.;
     /// So many tiles from the eaves at the most.
     pub const REACHES: usize = 8;

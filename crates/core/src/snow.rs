@@ -34,11 +34,12 @@ pub struct Snow {
     lee: Vec<u8>, turn: usize, /// Of things, those that have not what all have.
     pub caps: Vec<Cap>, /// So many things stood there when it was laid. On what came later none has fallen yet.
     known: usize, /// What lies on roofs has cells of its own.
-    pub roofs: crate::roofs::Roofs,
+    pub roofs: crate::roofs::Roofs, /// And what lies on loose bodies goes with them.
+    pub loads: Vec<crate::loads::Load>,
 }
 // `rev` is for whoever draws it: see `past::takes_over`.
-crate::pack::pack!(Snow { w, h, cells, peak, all, open, wet, lee, turn, caps, known, roofs } anew { rev: 0 });
-impl Snow { pub(crate) fn sane(&self, wide: i32, high: i32, things: usize) -> bool { self.known <= things && self.roofs.sane((wide / CELLS * (high / CELLS)) as usize) && self.caps.iter().all(|c| c.thing < things) && self.lee.len() == self.cells.len() && (self.cells.is_empty() || (self.w, self.h) == (wide, high) && self.cells.len() == (wide * high) as usize) } }
+crate::pack::pack!(Snow { w, h, cells, peak, all, open, wet, lee, turn, caps, known, roofs, loads } anew { rev: 0 });
+impl Snow { pub(crate) fn sane(&self, wide: i32, high: i32, things: usize) -> bool { self.known <= things && self.loads.iter().all(|l| l.sane()) && self.roofs.sane((wide / CELLS * (high / CELLS)) as usize) && self.caps.iter().all(|c| c.thing < things) && self.lee.len() == self.cells.len() && (self.cells.is_empty() || (self.w, self.h) == (wide, high) && self.cells.len() == (wide * high) as usize) } }
 
 /// The same for a cell every time, and another each round.
 pub(crate) fn whim(c: usize, round: usize) -> f32 { let h = (c as u32 ^ (round as u32).wrapping_mul(0x85eb_ca6b)).wrapping_mul(0x9e37_79b1); ((h ^ h >> 15).wrapping_mul(0x2c1b_3c6d) >> 8) as f32 / 16777216. }
@@ -75,7 +76,7 @@ impl Snow {
         self.cells[c] = to;
     }
     /// Whether there is any, or the water of any, anywhere.
-    pub fn lies(&self) -> bool { self.all > 0 || self.wet > 0 || !self.roofs.all.is_empty() }
+    pub fn lies(&self) -> bool { self.all > 0 || self.wet > 0 || !self.roofs.all.is_empty() || !self.loads.is_empty() }
     /// How far out of the wind a cell is: 1 for a middling one, more in a hollow.
     pub(crate) fn shelter(&self, c: usize) -> f32 { self.lee.get(c).map_or(1., |l| *l as f32 / 100.).max(0.3) }
     /// A foot comes down there.
@@ -148,6 +149,7 @@ impl World {
         self.snow_as(self.sky.lying);
         self.caps_lay();
         self.roofs_lay();
+        self.loads_lay();
     }
     /// So deep all over, by where it stays and how much of it has gone since `peak`.
     fn snow_as(&mut self, lying: f32) {
@@ -211,6 +213,7 @@ impl World {
         }
         self.snow_on_things(turn, secs);
         self.roofs_step(turn, secs);
+        self.loads_step(turn, secs);
         let lying = (self.snow.all as f32 / FULL / self.snow.open as f32).min(1.);
         self.sky.lying = lying;
         self.snow.peak = self.snow.peak.max(lying);
@@ -247,7 +250,7 @@ impl World {
         self.snow_heaps(&rim, taken - crumbs * CRUMB as u32);
     }
     /// So much more lies on these cells, as much on each.
-    fn snow_heaps(&mut self, on: &[usize], much: u32) {
+    pub(crate) fn snow_heaps(&mut self, on: &[usize], much: u32) {
         let n = on.len() as u32;
         for (k, c) in on.iter().enumerate() {
             let more = much * (k as u32 + 1) / n - much * k as u32 / n;
@@ -379,5 +382,6 @@ impl World {
         self.snow_as(lying);
         self.caps_lay();
         self.roofs_lay();
+        self.loads_lay();
     }
 }

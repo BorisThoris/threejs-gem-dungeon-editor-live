@@ -25,6 +25,13 @@ impl Roof {
         for (k, c) in self.on.iter_mut().enumerate() { let more = (much / (N - k) as u32).min(255 - c.deep as u32); (c.deep, much) = (c.deep + more as u8, much - more); }
         much
     }
+    /// So much less on it.
+    pub(crate) fn less(mut self, much: u32) -> Roof {
+        let left = self.deep().saturating_sub(much);
+        for f in &mut self.on { f.deep = 0; }
+        self.fill(left);
+        self
+    }
     /// Loose snow is ice with much air in it.
     fn weighs(&self) -> i32 { units(self.on.iter().map(|f| f.deep as f32 / FULL * HIGH * (LOOSE + (1. - LOOSE) * 0.5 * f.packed as f32 / 255.)).sum::<f32>() / N as f32 * Stuff::Ice.weighs() / GRAIN.powi(3)) }
 }
@@ -182,6 +189,14 @@ impl World {
         for i in 0..self.floor.things.len() { let t = &self.floor.things[i]; if !t.gone && self.floor.idx(t.x, t.y) == tile { self.snow_bared(i); } }
         let Some(r) = self.snow.roofs.at(tile).copied() else { return };
         self.snow.roofs.put(Roof { on: [Flakes::default(); N], ..r });
-        self.roof_drops(tile, r.deep(), from, (0, 0));
+        let over = self.roof_drops(tile, r.deep(), from, (0, 0));
+        self.snow_pours(self.floor.mid(tile), over);
+    }
+    /// A bay lets go, and the slab it was is the `k`th of what is loose. As much as that holds rides down on it.
+    pub(crate) fn roof_rides(&mut self, tile: usize, k: usize) {
+        if self.floor.soil.get(tile) != Some(&crate::land::Soil::Built) { return; }
+        let Some(r) = self.snow.roofs.at(tile).copied() else { return };
+        let left = self.load_rides(k, r);
+        self.roof_is(left);
     }
 }

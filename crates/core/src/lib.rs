@@ -83,6 +83,7 @@ pub mod stays;
 pub mod props;
 mod remains;
 pub mod damp;
+pub mod loads;
 pub mod roofs;
 pub mod roots;
 pub mod salvage;
