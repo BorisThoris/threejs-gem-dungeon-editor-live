@@ -34,8 +34,17 @@ fn built(s: Stuff) -> bool {
     static OF: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
     OF.get_or_init(|| { let mut v = vec![false; Stuff::ALL.len()]; for &f in gem_matter::Figure::ALL { for p in &plan(f).slots { v[p.stuff as usize] = true; } } v })[s as usize]
 }
-/// Whether walls anywhere are of it.
-fn walls(s: Stuff) -> bool { use Biome::*; [Timber, Stone, Moss, Cistern, Ember, Bone].into_iter().any(|b| crate::tread::faced(b) == s) }
+/// Whether walls anywhere show it: see `Floor::shows_at`.
+fn walls(s: Stuff) -> bool {
+    use gem_matter::lay::{Deep, LOOKS, laid, page};
+    static OF: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
+    OF.get_or_init(|| {
+        let mut v = vec![false; Stuff::ALL.len()];
+        for b in { use Biome::*; [Timber, Stone, Moss, Cistern, Ember, Bone] } { v[crate::tread::faced(b) as usize] = true; }
+        for look in (0..LOOKS).filter(|l| laid(*l)) { for g in page(look, Deep::Face).all() { v[g.stuff() as usize] = true; } }
+        v
+    })[s as usize]
+}
 /// Whether a creature has a page. People have none: nobody takes notes on whom they talk to. Nor has whom only the lab has.
 pub fn has_page(k: MobKind) -> bool { !crate::folk::is(k) && crate::changes::about(k) && crate::kept::abroad(k) }
 /// Whether there is any of it to be found. The bank may have a row before anything is made of it, and that has no page yet.
@@ -65,7 +74,7 @@ impl Trait {
         let made = || { let mut v = vec![false; Stuff::ALL.len()]; for k in MOBS.into_iter().filter(|k| parts(*k)) { for p in &plan(figure(k)).slots { v[p.stuff as usize] = true; } } v };
         self.of(s) && match self {
             Trait::Cracks => BODIES.get_or_init(made)[s as usize],
-            Trait::Blade if walls(s) => true,
+            Trait::Blade | Trait::Ball if walls(s) => true,
             Trait::Blade | Trait::Ball => s.row().flow.is_none() && built(s) || s.row().warmth.melts.is_some(),
             _ => true,
         }

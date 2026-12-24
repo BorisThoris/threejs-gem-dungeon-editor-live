@@ -40,7 +40,7 @@ impl Stuff {
         use Breaks::*;
         match self {
             Stuff::Stone => const { &row(1., 1200., 27., 0.8, Blocks) },
-            Stuff::Brick => const { &row(0.8, 700., 16., 0.9, Blocks) },
+            Stuff::Brick => const { &row(0.8, 900., 22., 0.9, Blocks) },
             Stuff::Lime => const { &row(0.75, 350., 12., 0.8, Blocks) },
             Stuff::Clinker => const { &row(1., 500., 12., 0.6, Blocks) },
             Stuff::Bone => const { &row(0.7, 800., 160., 0.6, Blocks) },

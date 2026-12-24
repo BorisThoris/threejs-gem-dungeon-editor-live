@@ -96,6 +96,18 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
                     play(w, l, 0.8, Input { attack: true, aim: Some((-b.out.1).atan2(-b.out.0)), pitch: ((b.at.2 - (tuning::EYE_H - 0.1)) / 0.8).atan(), ..still });
                     return;
                 }
+                // A wall of it, and of lime what lies between its stones: wherever along it, high or low, a blow comes down on some.
+                Stuff::Brick | Stuff::Lime => {
+                    *w = World::lab_walls(5, if s == Stuff::Brick { map::Biome::Cistern } else { map::Biome::Stone }, 1);
+                    w.player.safe_until = 0.;
+                    w.equip(if ball { Weapon::Pistol } else { Weapon::Sword });
+                    let on = |k: usize| (8.1 + (k % 20) as f32 * 0.04, -((k / 20) as f32) * 0.05);
+                    let k = (0..400).find(|k| { let (y, pitch) = on(*k); w.floor.shows_at(6.95, y, tuning::EYE_H - 0.1 + pitch.tan() * 0.7, (-1, 0)) == s }).expect("there is some in reach");
+                    let (y, pitch) = on(k);
+                    (w.player.x, w.player.y, w.player.ready_at, w.player.charges) = (6.3, y, 0., 9);
+                    play(w, l, 0.7, Input { attack: true, aim: Some(0.), pitch, ..still });
+                    return;
+                }
                 Stuff::Iron | Stuff::Bone => { dummy(w, 9.5, 6.5, s == Stuff::Iron); (w.player.x, w.player.y) = (9.5, 6.5 + far); }
                 Stuff::Wood => { let i = w.floor.things.iter().position(|t| t.kind == ThingKind::Table).unwrap(); let (x, y) = (w.floor.things[i].x, w.floor.things[i].y); (w.player.x, w.player.y) = (x, y + far); }
                 Stuff::Stone => { w.lab_pillar(9.5, 6.5); (w.player.x, w.player.y) = (9.5, 6.5 + far); }

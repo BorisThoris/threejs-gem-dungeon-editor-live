@@ -105,3 +105,22 @@ impl World {
         true
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nobody_stands_fast_on_wet_clay() {
+        for s in [Stuff::Clay, Stuff::Earth] {
+            let mut w = World::lab(5);
+            w.mobs.clear();
+            w.pour(s, 9.5, 6.5, 12.);
+            assert_eq!((w.grips(9.5, 6.5), w.slides_at(9.5, 6.5)), (1., 0.), "dry {s:?}");
+            // Water stands all round the foot of it.
+            for k in 0..8 { let a = k as f32 * std::f32::consts::FRAC_PI_4; w.pour(Stuff::Water, 9.5 + a.cos() * 0.8, 6.5 + a.sin() * 0.8, 6.); }
+            let on: Vec<f32> = w.pools.cells.iter().filter(|c| c.stuff == s).map(|c| w.pools.spot(c.at)).map(|p| w.grips(p.0, p.1)).collect();
+            assert!(!on.is_empty() && on.iter().any(|g| *g < 1.) == (s == Stuff::Clay), "{s:?}: {on:?}");
+        }
+    }
+}
