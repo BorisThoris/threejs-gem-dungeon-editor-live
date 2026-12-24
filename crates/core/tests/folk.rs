@@ -260,11 +260,18 @@ fn what_the_house_wants_is_a_thing_that_is_empty() {
     let up = |n: usize| World::above_as(7, Delver::ALL[0], 7, Home::default(), Shown { meetings: n, deeds: vec![] });
     let of = |w: &World, k: ThingKind| w.floor.things.iter().find(|t| t.kind == k && t.x > HOUSE.0 as f32 && t.y > HOUSE.1 as f32).map(|t| t.id);
     let left = |w: &World, k: ThingKind| of(w, k).map(|i| w.prop(i).map_or(1., |p| p.body.left as f32 / p.body.skin.len() as f32));
-    let coals: Vec<f32> = (0..4).map(|n| left(&up(n), ThingKind::Brazier).unwrap()).collect();
-    assert!(coals.windows(2).all(|c| c[0] < c[1]) && coals[0] > 0.5 && coals[3] == 1., "{coals:?}");
+    let fire = |n: usize| { let w = up(n); let t = &w.floor.things[of(&w, ThingKind::Brazier).unwrap()]; (no_coals(t), t.on) };
+    assert_eq!([fire(0), fire(2), fire(3), fire(16)], [(true, false), (true, false), (false, true), (false, true)]);
+    // One that was put out by hand is not one that wants for coals.
+    { let mut w = up(3); let i = of(&w, ThingKind::Brazier).unwrap(); for _ in 0..2 { w.lab_use(i); } assert!(!w.floor.things[i].on && !no_coals(&w.floor.things[i])); }
     let shelf: Vec<f32> = (3..16).map(|n| left(&up(n), ThingKind::Shelf).unwrap()).collect();
     assert!(shelf.windows(2).all(|c| c[0] < c[1]) && shelf[0] > 0.2 && shelf[12] == 1., "{shelf:?}");
     assert!(left(&up(2), ThingKind::Shelf).is_none(), "a shelf on no wall");
+    for n in [3, 9, 16] {
+        let w = up(n);
+        let t = &w.floor.things[of(&w, ThingKind::Shelf).unwrap()];
+        assert!(w.floor.ceil[w.floor.idx(t.x - 0.5, t.y)] > w.floor.ground_at(t.x, t.y) + 1.7, "it hangs in the air at {n}");
+    }
     let says = |n: usize, k: ThingKind| {
         let mut w = up(n);
         let t = w.floor.things[of(&w, k).unwrap()].clone();
@@ -407,4 +414,24 @@ fn the_last_one_lost_lies_where_they_got_to() {
     assert!(left[0] == (1., 0) && left[1].1 > 1000 && left[2].0 < 1., "{left:?}");
     assert!(found(&after(Fate::Lost, 2, Stuff::Iron, 3)).is_none(), "on another floor");
     assert!(found(&after(Fate::Out, 1, Stuff::Iron, 3)).is_none(), "they came back");
+}
+
+/// Somebody says what the board by the gate has turned to, and what the bank would do about it.
+#[test]
+fn people_speak_of_what_ended_the_last_one() {
+    use gem_core::home::Gone;
+    let mut heard = std::collections::BTreeSet::new();
+    for by in [Stuff::Ash, Stuff::Venom, Stuff::Bile, Stuff::Iron, Stuff::Stone, Stuff::Bone] {
+        let end = Last { fate: Fate::Lost, depth: 2, who: Delver::ALL[0] };
+        let mut home = Home { last: Some(end), gone: vec![Gone { end, by: Some(by) }], ..Default::default() };
+        home.folk[0].met = true;
+        let mut w = World::above_as(7, Delver::ALL[0], 7, home, Default::default());
+        before(&mut w, PEOPLE[0].kind);
+        ask(&mut w);
+        assert!(w.notice.contains(&format!("gone to {}", by.row().name)) && w.notice.len() < 260, "{by:?}: {}", w.notice);
+        println!("{}", w.notice);
+        heard.insert(w.notice.clone());
+    }
+    assert_eq!(heard.len(), 6);
+    assert!(heard.iter().any(|l| l.contains("where the water is")) && heard.iter().any(|l| l.contains("balm")));
 }

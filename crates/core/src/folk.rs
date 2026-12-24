@@ -270,7 +270,7 @@ impl World {
         let who = l.who.info().name.trim_start_matches("The ").to_lowercase();
         let floor = l.floor();
         match l.fate {
-            Fate::Lost => format!("\u{201c}A {who} went down before you, as far as {floor}. {}\u{201d}", if dealt { "I left a light on. I still do." } else { "Nobody came up." }),
+            Fate::Lost => format!("\u{201c}A {who} went down before you, as far as {floor}. {}{}\u{201d}", self.home.gone.last().and_then(|g| g.by).map_or(String::new(), |s| ended(s) + " "), if dealt { "I left a light on. I still do." } else { "Nobody came up." }),
             Fate::Out => format!("\u{201c}A {who} walked out of there with full pockets. {}\u{201d}", if dealt { "I had stopped counting on it." } else { "It can be done, then." }),
             Fate::Back => format!("\u{201c}Back already? {}\u{201d}", if dealt { "Good. Sit down a minute." } else { "Most who come back up do it sooner than they say." }),
         }
@@ -278,3 +278,19 @@ impl World {
 }
 /// A little of the way round from one bearing to another.
 fn eased(from: f32, to: f32) -> f32 { let gap = (to - from + 3. * std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI; from + gap * 0.1 }
+/// What they make of the board by the gate that has turned to the stuff that ended somebody, and what they would do about it. It is
+/// read off the bank: what sears, what sickens, what eats, what cracks and what rings.
+fn ended(s: Stuff) -> String {
+    use gem_matter::{Meet, bank::MEETINGS};
+    let of = |a: Stuff, how: fn(Meet) -> bool| MEETINGS.iter().find(|m| m.0 == a && how(m.2)).map(|m| m.1.row().name);
+    let against = |b: Stuff, how: fn(Meet) -> bool| MEETINGS.iter().find(|m| m.1 == b && how(m.2)).map(|m| m.0.row().name);
+    let name = s.row().name;
+    if s == Stuff::Ash || gem_matter::bank::sears(s) { format!("The board has gone to ash, so it was fire. Know where the {} is before you light anything.", against(Stuff::Ember, |m| m == Meet::Quench).unwrap_or("way out")) }
+    else if crate::poison::sickens(s) { format!("The board has gone to {name}. Find {} before you sit down.", against(s, |m| m == Meet::Cure).unwrap_or("a way round it")) }
+    else if let Some(food) = of(s, |m| m == Meet::Eat) { format!("The board has gone to {name}. Keep your {food} out of it, and yourself.") }
+    else { match s.breaks() {
+        gem_matter::breaks::Breaks::Rings => format!("The board has gone to {name}. A blade, then. Let them swing first."),
+        gem_matter::breaks::Breaks::Blocks if s == Stuff::Stone => "The board has gone to stone. It came down, or they did. Look up, and then look where you step.".into(),
+        _ => format!("The board has gone to {name}. Whatever is made of that, I would not let it get behind me."),
+    } }
+}
