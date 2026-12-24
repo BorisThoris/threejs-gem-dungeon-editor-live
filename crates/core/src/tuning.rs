@@ -3446,7 +3446,7 @@ pub mod save {
     pub const A_PICTURE: f32 = 1.;
     /// A run is kept as it stands, to the last bit. Where this is off it is kept as the start of its floor, one line of text. It may
     /// be on only while `nothing_is_forgotten` (`tests/save.rs`) passes with nothing left out. `Game::keeps_all` asks it, and nobody else.
-    pub const EXACT: bool = false;
+    pub const EXACT: bool = true;
 }
 
 /// What lies there after a fall, to whoever is behind it: see `shards::cover`.
