@@ -68,6 +68,8 @@ fn bay(p: &mut Plot, r: usize, rng: &mut Rng) {
             let at = |u: i32| if side % 2 == 0 { (u, v) } else { (v, u) };
             let own = |u: &i32| { let (x, y) = at(*u); p.f.room_at[p.at(x, y)] == r as i16 };
             let u = if side < 2 { (from..from + len).rev().find(own) } else { (from..from + len).find(own) }?;
+            // In the notch of a cross or an ell it would be a hole in the room's own shape, and not one in its outer wall.
+            if u != if side < 2 { from + len - 1 } else { from } { return None; }
             let (x, y) = at(u);
             matches!(p.grids[r].at(x - m.x + 1, y - m.y + 1), b'.' | b':' | b',' | b'm' | b'x' | b'w' | b'R').then_some(u)
         };

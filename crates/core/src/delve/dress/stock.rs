@@ -195,9 +195,10 @@ impl Dresser<'_> {
             s.p.f.things[forge].on = true;
             s.turn(forge, (dx, dy));
             let slag = s.lie(r, Stuff::Slag, own::SLAG, (x + dx, y + dy), Some(forge))?;
-            // Beside it, not in what runs out of it, and no further than its water runs.
+            // Beside it, not in what runs out of it, and no further than its water runs. Against the same wall the water goes along that and not
+            // to the fire.
             let side = |(k, d): At| (x + dy * k + dx * d, y + dx * k + dy * d);
-            s.stand_at(r, Tub, [(2, 0), (-2, 0), (2, 1), (-2, 1)].map(side).to_vec())?;
+            s.stand_at(r, Tub, [(2, 1), (-2, 1)].map(side).to_vec())?;
             s.stand_at(r, Anvil, [(-2, 1), (2, 1), (-2, 2), (2, 2), (-3, 1), (3, 1), (0, 3), (1, 3), (-1, 3)].map(side).to_vec())?;
             // One of oil as well, well away from what runs out of the forge. Not every room has the place for it. It takes no
             // throw of the dice from what is placed after it, so the rest of the floor stands where it would without it.

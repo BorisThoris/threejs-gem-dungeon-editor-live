@@ -3293,3 +3293,14 @@ pub mod layers {
     pub const TURF: i32 = 16;
     pub const EARTH: (i32, i32, i32) = (80, 28, 512);
 }
+
+/// How a floor is gone through: see `delve::mission`.
+pub mod routes {
+    /// So many layouts are tried of what a floor was dealt before it is dealt again.
+    pub const PATIENCE: u32 = 12;
+    /// How often two ways that run side by side are joined, at each room.
+    pub const RUNGS: f32 = 0.6;
+    /// What a place on the short way is worth to a trap, to a shop or a shrine, to a riddle and to an arena, beside a roll of 0 to 1. A floor
+    /// is one of these: traps, somewhere to stop, something to work out, a fight one can walk past, or none of them more than another.
+    pub const TENORS: [[f32; 4]; 5] = [[3., -5., -2., -9.], [-3., 3., -2., -9.], [-3., -5., 3., -9.], [-3., -5., -2., 5.], [0., -2., 0., -9.]];
+}
