@@ -214,7 +214,8 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         p += n * (0.11 * w);
         glow = max(glow, w * 90.0 / 255.0);
     }
-    let flash = bitcast<f32>(h2.x);
+    // What was struck shows it, where it was struck, for two pictures.
+    let flash = bitcast<f32>(h2.x) * select(0.0, 1.0 - smoothstep(0.1, 0.34, length(p - bitcast<vec3f>(h1.xyz))), age < 0.034);
     rgb += (1.0 - rgb) * flash;
     if ((flags & 1u) != 0u && glow > 60.0 / 255.0) { rgb = vec3f(40.0, 35.0, 38.0) / 255.0; glow = 0.0; }
     glow = min(glow + bitcast<f32>(h2.y), 1.0);

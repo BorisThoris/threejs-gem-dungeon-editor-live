@@ -280,7 +280,7 @@ impl World {
     pub(crate) fn lay_suit(&mut self, figure: Figure, body: Body, at: (f32, f32), face: f32, t: f32) {
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        let mut l = crate::lost::Lost { id, figure, body, parts: vec![], at: V(at.0, at.1, 0.2), v: V::default(), spin: V::default(), rests: false, t, owner: u32::MAX, suit: Some(face), shard: None, wear: None };
+        let mut l = crate::lost::Lost { id, figure, body, parts: vec![], at: V(at.0, at.1, 0.2), v: V::default(), spin: V::default(), rests: false, t, owner: u32::MAX, suit: Some(face), shard: None, wear: None, limp: None };
         slump(&mut l);
         self.lost.push(l);
     }
@@ -308,6 +308,7 @@ impl World {
         let Some(k) = self.lost.iter().position(|l| l.id == id) else { return };
         if self.player.gear.plates.as_ref().is_some_and(|p| p.0 != self.lost[k].figure) { self.lay_down(); }
         let mut l = self.lost.swap_remove(k);
+        if l.limp.is_some() { self.sheds_body(&mut l); }
         let (p, x, y) = (plan(l.figure), self.player.x, self.player.y);
         let n = l.body.worn;
         match &mut self.player.gear.plates {

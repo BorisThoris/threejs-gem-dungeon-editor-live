@@ -12,6 +12,7 @@ use crate::pack::{In, Out, Pack, Shape, column, columns};
 use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::ether::*;
+use crate::tuning::tumble::{STEPS, STRIDE};
 use crate::tuning::{DT, EYE_H, beings::CRACKED, heat::{BRITTLE_COSTS, LOOSE_COOLS}, noise};
 use crate::blows::Thrust;
 use crate::tuning::blows::{BRUISES, HEARD, NARROW, SKIDS};
@@ -292,7 +293,7 @@ impl Pack for (Figure, Body) {
     fn shape(s: &mut Shape) { Figure::shape(s); Body::save_shape(s); }
 }
 /// Whether what it has in its hand can be struck out of it, and lie there.
-fn drops(f: Figure) -> bool { f != Figure::Warden && gem_matter::wields(f) }
+pub(crate) fn drops(f: Figure) -> bool { f != Figure::Warden && gem_matter::wields(f) }
 /// One a grain may climb into: its id, where it is, whether it is the Warden, and what it has places for.
 type Host = (u32, f32, f32, f32, bool, u128);
 /// Scratch for `Body::loose`.
@@ -413,6 +414,16 @@ pub enum Cut {
     /// Something small goes along a line.
     Ball { eye: V, dir: V },
 }
+impl Cut {
+    /// Where it meets a body whose middle is there: an edge at the height it goes through it, and a shove so far over the middle.
+    pub(crate) fn nears(self, at: V, chest: f32) -> V {
+        match self {
+            Cut::Blade { eye, normal } if normal.2.abs() > 0.3 => V(at.0, at.1, eye.2 - ((at.0 - eye.0) * normal.0 + (at.1 - eye.1) * normal.1) / normal.2),
+            Cut::Ball { eye, dir } => { let n = dir.norm(); eye + n * (at - eye).dot(n) }
+            _ => at + V(0., 0., chest),
+        }
+    }
+}
 
 /// The same for a grain every time, different for each: 0..1.
 #[inline]
@@ -427,6 +438,9 @@ impl Mob {
         if let Some(act) = self.reigns() { return act; }
         let f = self.figure();
         let flies = self.h > 0.4 && matches!(self.kind, MobKind::Harrier | MobKind::Moth | MobKind::Bats);
+        // Pushed, its feet go along: back a step or two, or on if it was struck from behind.
+        let far = self.slips.0.hypot(self.slips.1);
+        if self.mode == Stagger && far > STEPS { let on = (self.slips.0 * self.face.cos() + self.slips.1 * self.face.sin()) * -1.; return (Act::Walk, (far.copysign(on) / STRIDE).rem_euclid(1.)); }
         let act = match self.mode {
             Dead => Act::Dead, Sleep => Act::Sleep, Rise => Act::Rise, Kneel => Act::Kneel, Down => Act::Down, Carry => Act::Carry, Stagger => Act::Stagger,
             // The blow lands when the rules say so, whatever the figure's own time.
@@ -465,6 +479,7 @@ impl Mob {
         let sinks = (2. - l - r) * 0.5 * LEG_SINKS - up;
         let (x, y) = (self.px + (self.x - self.px) * ahead, self.py + (self.y - self.py) * ahead);
         for p in out.iter_mut() { let at = turn.go(p.at); *p = Part { at: at + V(x, y, self.h - sinks), turn: turn.then(p.turn) }; }
+        self.sways(ahead, out);
     }
 
     pub fn whole(&self) -> bool { self.body.skin.is_empty() || self.body.left as usize == self.body.skin.len() }
@@ -616,6 +631,11 @@ impl World {
         let (felt, place) = crate::blows::under(force.filter(|f| stopped > 0. && (f.blunt > 0. || thrust == Thrust::Square)), stopped, (cut, push), &s.order[n..], (slots, skin, spots), b.left, &mut s.broke);
         self.sim.felt = felt;
         let done = end((stopped - self.sim.felt * BRUISES).max(0.));
+        // However hard it was, the blow that ends somebody takes off a bite where it met them. The rest of them goes down.
+        if done && !big && self.lies_down(f, blow) {
+            let bite = if share >= 1. && blow.push == (0., 0.) { 0 } else { (s.order.len() as f32 * crate::tuning::tumble::BITE) as usize };
+            if n > bite { if bite > 0 { s.order[..n].select_nth_unstable(bite); } n = bite; }
+        }
         // Which places, and whether they were struck off or only came down with the rest.
         let mut off = std::mem::take(&mut s.off);
         off.clear();
@@ -636,7 +656,7 @@ impl World {
         for (i, heat, frail) in &warm { (b.skin[*i].heat, b.skin[*i].frail) = (*heat, *frail); }
         let cool = |b: &mut Body, warm: &[(usize, u8, u8)]| for (i, ..) in warm { if !b.skin[*i].held { (b.skin[*i].heat, b.skin[*i].frail) = (0, 0); } };
         if big { if let Some((_, id)) = blow.who { self.crown_sheds(f, b, id, &mut off, &s.spots, blow); } }
-        else if done { self.leave_suit(f, b, &mut off, blow, share >= 1.); }
+        else if done && !self.goes_down(f, b, &mut off, blow) { self.leave_suit(f, b, &mut off, blow, share >= 1.); }
         if let Some((_, id)) = blow.who { self.let_go(f, b, id, &mut off, &s.spots, blow); }
         if off.is_empty() { cool(b, &warm); (s.off, s.warm) = (off, warm); self.sim.cut = s; return done; }
         if anatomy(f).bleeds.is_some() && !done { b.leak = (b.leak + off.iter().filter(|(i, _)| !slots[*i].worn).count() as f32 * DRIPS).min(LEAK_MAX); }
@@ -717,7 +737,7 @@ impl World {
         let (v, spin) = (V(push.0 * rng.between(1.5, 2.8) + rng.between(-0.8, 0.8), push.1 * rng.between(1.5, 2.8) + rng.between(-0.8, 0.8), rng.between(1.8, 3.2)), V(rng.between(-6., 6.), rng.between(-6., 6.), rng.between(-4., 4.)));
         // The dead drop theirs: nobody struck it from them.
         if b.left > 0 { self.events.push(Event { kind: Ev::Disarm, x: mid.0, y: mid.1, h: mid.2, n: 1., cells: n as u64, mob: None }); }
-        self.lost.push(crate::lost::Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner, suit: None, shard: None, wear: None });
+        self.lost.push(crate::lost::Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner, suit: None, shard: None, wear: None, limp: None });
     }
 
     /// Whatever a creature still holds drops where it stands.

@@ -90,10 +90,12 @@ pub struct Mob {
     pub soul: crate::life::Soul,
     /// What bad air has done to it.
     pub lungs: crate::smoke::Lungs,
+    /// How far a push still takes it, in tiles; and how it holds itself after a blow, until it is up again. See `tumble`.
+    pub slips: (f32, f32), pub limp: Option<Box<crate::tumble::Limp>>,
 }
 pack!(Mob {
     id, kind, x, y, px, py, h, z, pz, vz, stood, face, mode, t, hp, max_hp, moving, hurt_until, room, gone, v, clad, was, since, tx, ty, timer, wounds, flag, wits,
-    maw, fed, soul, shield, lungs,
+    maw, fed, soul, shield, lungs, slips, limp,
 } body { body: Some(if *clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(*kind) }) });
 
 /// One burning tile. Heat 0..1 is how tall the flame stands.

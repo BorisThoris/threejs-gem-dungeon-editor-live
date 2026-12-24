@@ -198,7 +198,7 @@ fn with_nothing_in_its_hand_it_breaks_a_leg_off_a_table() {
     assert!((all(&w) - had).abs() < 0.5, "furniture is worth nothing to anybody, in a hand or out of it");
 }
 
-/// Somebody with a weapon dies at `x`, `y`, and what they had is left lying there.
+/// Somebody with a weapon dies at `x`, `y`, lies there until they are grains again, and what they had is left lying there.
 fn dies(w: &mut World, x: f32, y: f32, clad: bool) {
     let id = w.lab_guard(x, y, clad);
     let was = (w.player.x, w.player.y);
@@ -214,6 +214,13 @@ fn dies(w: &mut World, x: f32, y: f32, clad: bool) {
             w.audit().unwrap();
         }
     }
+    for _ in 0..60 * 14 {
+        if w.lost.iter().all(|l| l.limp.is_none()) { break; }
+        for m in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead) { m.set(Mode::Stagger); (m.timer, m.x, m.y) = (9., 3.5, 3.5); }
+        (w.player.lives, w.player.ether) = (9, tuning::ether::ETHER_MAX);
+        // Looked at, it is grains as soon as it has been seen.
+        w.step(&Input { aim: Some(UP), ..Default::default() });
+    }
     place(w, was.0, was.1);
 }
 
@@ -223,7 +230,7 @@ fn the_unarmed_take_what_the_dead_have_dropped() {
     dies(&mut w, 9.5, 6.5, true);
     // His plates lie there too, and are nobody's weapon.
     let weapons = |w: &World| w.lost.iter().filter(|l| l.suit.is_none()).count();
-    assert_eq!(weapons(&w), 1, "a sword is left lying");
+    assert_eq!(weapons(&w), 1, "a sword is left lying: {:?}", w.lost.iter().map(|l| (l.figure, l.suit, l.body.left, l.limp.is_some())).collect::<Vec<_>>());
     lose(&mut w, &[Zone::Held]);
     w.mobs[0].set(Mode::Chase);
     let had = all(&w);

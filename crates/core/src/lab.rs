@@ -402,6 +402,13 @@ impl World {
         let loose = self.grains.iter().filter(|g| g.stuff == s).count() as i64 + self.lost.iter().map(|l| has(&l.body)).sum::<i64>();
         self.player.craft.store.of(s) as i64 + loose + has_now - had - self.sim.owing[s as usize] as i64
     }
+    /// The player's own blow or shove as it would land from there on whoever stands at `on`, while they go on looking on from where they are.
+    pub fn lab_strikes(&mut self, from: (f32, f32), on: (f32, f32), pitch: f32, shove: bool) {
+        let was = (self.player.x, self.player.y, self.player.face, self.sim.pitch);
+        (self.player.x, self.player.y, self.player.face, self.sim.pitch) = (from.0, from.1, (on.1 - from.1).atan2(on.0 - from.0), pitch);
+        self.strike(shove);
+        (self.player.x, self.player.y, self.player.face, self.sim.pitch) = was;
+    }
     /// So much of a stuff in the store, and an edge of it, or something it is wet with, on the weapon in hand.
     pub fn lab_store(&mut self, stuff: gem_matter::Stuff, n: u16) { self.player.craft.store.add(stuff, n); }
     pub fn lab_edge(&mut self, stuff: gem_matter::Stuff) {
