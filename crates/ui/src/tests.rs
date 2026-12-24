@@ -628,6 +628,7 @@ fn the_table_at_the_anvil_asks_for_what_was_chosen() {
 fn the_prompt_says_when_there_is_a_choice() {
     let (atlas, _) = stage::atlas();
     let mut sc = scene("satchel_use");
+    (sc.paused, sc.script) = (false, vec![]);
     let mut w = World::lab(5);
     w.mobs.clear();
     let p = &mut w.player;

@@ -238,6 +238,8 @@ impl World {
         for (x, y, t, hard) in lie {
             let id = self.lies(Figure::Bonehand, (x, y), rng.between(0., 3.1), if hard { 0.6 } else { 1. }, None);
             let l = self.lost.last_mut().expect("just laid down");
+            // Both have lain here a while, and lie here a while yet once somebody has come in.
+            l.t = -crate::tuning::first::WAITS;
             if let Some((rgb, k)) = t.tint() { for g in l.body.skin.iter_mut().filter(|g| g.held && g.stuff == Stuff::Iron) { g.rgb = std::array::from_fn(|c| (g.rgb[c] as f32 + (rgb[c] as f32 - g.rgb[c] as f32) * k * 1.2) as u8); } }
             if hard { (s.at, s.lost) = ((x, y), Some(id)); } else { s.from = (x, y); }
         }
@@ -270,7 +272,7 @@ impl World {
             let (tale, room, at, from, who, lost) = (s.tale, s.room, s.at, s.from, s.who, s.lost);
             let seen = self.floor.rooms[room].visited;
             self.secrets.scenes[k].seen = seen;
-            if let Some(l) = lost.and_then(|id| self.lost.iter_mut().find(|l| l.id == id)) { l.t = 0.; }
+            if let Some(l) = lost.and_then(|id| self.lost.iter_mut().find(|l| l.id == id)) { l.t = l.t.min(0.); }
             let Some(m) = who.and_then(|id| self.mobs.iter_mut().find(|m| m.id == id)) else { continue };
             if seen { if tale == Tale::Bled { m.body.leak = 40.; } }
             else if m.mode != Mode::Dead && (matches!(m.mode, Mode::Idle | Mode::Wander) || (m.x - self.player.x).hypot(m.y - self.player.y) > STAYS) { let to = if tale == Tale::Disarmed { from } else { at }; (m.x, m.y, m.px, m.py) = (to.0, to.1, to.0, to.1); }

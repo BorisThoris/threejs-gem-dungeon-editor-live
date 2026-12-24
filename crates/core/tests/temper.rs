@@ -110,11 +110,26 @@ fn a_tub_is_a_bath() {
         w.floor.things[i].n = of;
         step(&mut w, Input::default());
         assert!(w.prompt.is_none(), "cold, there is nothing to dip for");
-        w.lab_heat(150.);
+        // Dark again, but far from cold.
+        w.lab_heat(SHINES as f32 - 5.);
         step(&mut w, Input::default());
         assert_eq!(w.prompt.as_ref().map(|p| &*p.text), Some(says));
         step(&mut w, Input { use_: true, ..Default::default() });
         assert!(temper(&w).any() && temper(&w).hard() == hard && !w.floor.things[i].gone, "{says}");
+    }
+}
+
+/// While it glows it lights what it touches, and a tub of oil is no exception. The water does not mind.
+#[test]
+fn a_glowing_blade_sets_the_oil_alight() {
+    for (of, burns) in [(0, false), (props::OILED, true)] {
+        let mut w = empty();
+        let i = w.floor.add_thing(ThingKind::Tub, 9.5, 7.4, 0).id;
+        w.floor.things[i].n = of;
+        w.lab_heat(ALIGHT as f32);
+        step(&mut w, Input::default());
+        step(&mut w, Input { use_: true, ..Default::default() });
+        assert_eq!((many(&w, Ev::Ignite) > 0, temper(&w).any()), (burns, !burns));
     }
 }
 
@@ -128,4 +143,22 @@ fn it_is_kept_with_the_run_and_a_nonsense_word_is_plain_iron() {
     assert!(back.player.gear.temper(Weapon::Sword) == t && !back.player.gear.temper(Weapon::Spear).any(), "each iron has its own");
     assert!(back.checkpoint().contains(&format!("temper={},0,0,0,0", t.word())));
     assert!(!of("999,cheese".into()).player.gear.temper(Weapon::Sword).any());
+}
+
+/// An edge goes on dark iron, and whoever binds one has the blade out of the fire.
+#[test]
+fn an_edge_goes_on_dark_iron() {
+    let mut w = empty();
+    coals(&mut w);
+    w.lab_store(Stuff::Wood, 400);
+    w.lab_heat(ALIGHT as f32);
+    step(&mut w, Input::default());
+    assert!(w.work_bench(Work::Bind(Stuff::Wood)).unwrap_err().contains("glows"));
+    w.lab_heat(0.);
+    w.work_bench(Work::Heat).unwrap();
+    wait(&mut w, 0.5);
+    let was = heat(&w);
+    w.work_bench(Work::Bind(Stuff::Wood)).unwrap();
+    wait(&mut w, 0.5);
+    assert!(was > 0. && heat(&w) < was);
 }

@@ -84,12 +84,12 @@ fn what_is_done_at_the_coals_plays_back() {
         let Some(at) = w.floor.things.iter().filter(|t| t.kind == ThingKind::Brazier).min_by_key(|t| near(t)).map(|t| (t.x, t.y)) else { continue };
         let (mut to, solid) = (Field::new(&w.floor), w.floor.flags.iter().map(|f| f & SOLID != 0).collect::<Vec<_>>());
         to.flood(at.0, at.1, &solid, u16::MAX - 1);
-        let mut left = vec![Between::Snuff, Between::Heat, Between::Bind(Stuff::Stone), Between::Mend];
+        let mut left = vec![Between::Snuff, Between::Bind(Stuff::Stone), Between::Heat, Between::Mend];
         for n in 0..60 * 40 {
             if w.bench().is_some_and(|b| b.coals) && let Some(b) = left.pop() {
-                let was = (w.player.ether, w.player.gear.bound.clone(), w.floor.things.iter().filter(|t| t.on).count());
+                let was = (w.player.ether, w.player.gear.bound.clone(), format!("{:?}", w.player.gear.irons), w.floor.things.iter().filter(|t| t.on).count());
                 b.on(&mut w);
-                assert!(was != (w.player.ether, w.player.gear.bound.clone(), w.floor.things.iter().filter(|t| t.on).count()), "seed {seed}: {b:?} did nothing");
+                assert!(was != (w.player.ether, w.player.gear.bound.clone(), format!("{:?}", w.player.gear.irons), w.floor.things.iter().filter(|t| t.on).count()), "seed {seed}: {b:?} did nothing");
                 r.between(b, &w);
             }
             let p = &w.player;

@@ -130,6 +130,7 @@ impl World {
     fn binds(&self, s: Stuff) -> Result<(), String> {
         if self.player.weapon.info().balls > 0 { return Err("Take a blade in hand: this has no edge.".into()); }
         if s.hone().is_none() { return Err("It would make no edge.".into()); }
+        if self.player.gear.glows(self.player.weapon) { return Err("The blade glows. Let it go dark first.".into()); }
         if self.on_edge(s) >= EDGE_TAKES { return Err("It is on the edge already, and none of it is gone.".into()); }
         let had = self.to_hand(s);
         if had < EDGE_TAKES { return Err(format!("An edge takes {EDGE_TAKES} grains of {}. You are {} short.", s.row().name, EDGE_TAKES - had)); }
@@ -189,6 +190,8 @@ impl World {
         if let Some(e) = self.player.gear.bound.edges[w].take() { let over = e.left.saturating_sub(self.player.craft.store.room(e.stuff)); self.player.craft.store.add(e.stuff, e.left); self.edge_dust(e.stuff, over, x, y, self.player.face); }
         if !self.player.craft.store.spend(s, EDGE_TAKES) { return; }
         self.player.gear.bound.edges[w] = Some(Edge { stuff: s, left: EDGE_TAKES });
+        // Whoever works at the edge has the blade out of the fire.
+        self.player.gear.irons.held = None;
         self.codex_saw(s, crate::codex::Trait::Hones, x, y);
         self.events.push(Event { kind: Ev::Bound, x, y, h: 1., n: s as usize as f32, ..Default::default() });
         self.noise(x, y, crate::tuning::noise::HIT, true);
