@@ -50,7 +50,7 @@ impl Floor {
     /// Trees, bushes and stumps where there is room for them, by dice of their own: `much` 0 to 1. `shy` says how much of a wood it is
     /// at a point, 0 to 1, and nothing grows where that is 0. No two trees are so near that nobody gets between them.
     pub fn plant(&mut self, seed: u32, much: f32, wood: impl Fn(f32, f32) -> f32) {
-        let mut all: Vec<(f32, usize)> = (0..self.tiles.len()).filter(|i| self.tiles[*i] == Tile::Floor && self.flags[*i] & SOLID == 0 && self.ceil[*i] >= crate::land::SKY && !matches!(self.soil[*i], Soil::Built | Soil::Path)).map(|i| (dice(seed, 1, i as u32), i)).collect();
+        let mut all: Vec<(f32, usize)> = (0..self.tiles.len()).filter(|i| self.tiles[*i] == Tile::Floor && self.flags[*i] & SOLID == 0 && self.ceil[*i] >= crate::land::SKY && !matches!(self.soil[*i], Soil::Built | Soil::Path | Soil::Bed)).map(|i| (dice(seed, 1, i as u32), i)).collect();
         all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut taken: Vec<(f32, f32, f32)> = self.things.iter().filter(|t| !t.gone).map(|t| (t.x, t.y, 1.6)).chain([(self.start.0, self.start.1, 3.), (self.exit.0, self.exit.1, 3.)]).chain(self.doors.iter().map(|d| { let c = d.center(); (c.0, c.1, 2.5) })).collect();
         let (mut trees, mut low) = ((TREES as f32 * much) as usize, (BUSHES as f32 * much) as usize);
@@ -87,7 +87,7 @@ impl Floor {
     pub(crate) fn plant_land(&mut self, seed: u32) {
         let soil = self.soil.clone();
         let (w, woods) = (self.w, Floor::woods(seed));
-        self.plant(seed, 1., |x, y| if crate::country::bare(x, y) { 0. } else { match soil[(y as i32 * w + x as i32) as usize] { Soil::Wood => 0.35 + 0.65 * woods(x, y), Soil::Meadow => 0.3 * (woods(x, y) - 0.3).max(0.02), Soil::Marsh => 0.15, Soil::Rock => 0.08, _ => 0. } });
+        self.plant(seed, 1., |x, y| if crate::country::bare(x, y) || crate::garden::clear(seed, x as i32, y as i32) { 0. } else { match soil[(y as i32 * w + x as i32) as usize] { Soil::Wood => 0.35 + 0.65 * woods(x, y), Soil::Meadow => 0.3 * (woods(x, y) - 0.3).max(0.02), Soil::Marsh => 0.15, Soil::Rock => 0.08, _ => 0. } });
     }
     /// How a wood lies over open ground, for whoever has no better idea: thick here and there, clear between.
     pub fn woods(seed: u32) -> impl Fn(f32, f32) -> f32 { move |x, y| ((lumps(seed ^ 0x51, x / 9., y / 9.) - 0.42) * 3.2).clamp(0., 1.).max(0.06) }
@@ -106,16 +106,17 @@ impl World {
             let near = |r: i32| (-r..=r).any(|b| (-r..=r).any(|a| f.tile(x + a as f32, y + b as f32) == Tile::Water));
             let shade = f.things.iter().any(|t| is_tree(t.kind) && !t.gone && (t.x - x).hypot(t.y - y) < 1.8);
             let soil = f.soil[i];
-            if matches!(soil, Soil::Built | Soil::Path) || matches!(soil, Soil::Rock | Soil::Shore) && !near(1) && k < 0.9 { continue; }
+            if matches!(soil, Soil::Built | Soil::Path | Soil::Bed) || matches!(soil, Soil::Rock | Soil::Shore) && !near(1) && k < 0.9 { continue; }
             let shade = shade || soil == Soil::Wood && m > 0.6;
-            let sort = if (near(1) || soil == Soil::Marsh && n > 0.55) && m > 0.35 { Sort::Reed } else if shade && m > 0.45 { Sort::Fern } else if n > 0.6 && !shade { Sort::Flowers } else if n + 0.2 * k > 0.2 { Sort::Grass } else { Sort::Bare };
+            let drift = f.drift(i as i32 % f.w, i as i32 / f.w);
+            let sort = if drift.is_some() && soil == Soil::Meadow && !shade { Sort::Flowers } else if (near(1) || soil == Soil::Marsh && n > 0.55) && m > 0.35 { Sort::Reed } else if shade && m > 0.45 { Sort::Fern } else if n > 0.6 && !shade { Sort::Flowers } else if n + 0.2 * k > 0.2 { Sort::Grass } else { Sort::Bare };
             // Low ground is damp and so is what lies by water, and a hilltop is dry.
             // A cliff near by says no more than a bank does.
             let (mut sum, mut many, here) = (0., 0., f.ground_at(x, y));
             for b in -2..=2 { for a in -2..=2 { let p = (x + a as f32 * 1.5, y + b as f32 * 1.5); if f.tile(p.0, p.1).open() { (sum, many) = (sum + (f.ground_at(p.0, p.1) - here).clamp(-0.5, 0.5), many + 1.); } } }
             let hollow = if many > 0. { sum / many } else { 0. };
             let damp = (0.35 + 0.4 * (n - 0.5) + hollow * HOLLOWS + if near(1) { 0.5 } else if near(3) { 0.3 } else { 0. } + if shade { 0.15 } else { 0. }).clamp(0., 1.);
-            let full = match sort { Sort::Bare => 0., Sort::Grass => (0.1 + 0.35 * n * (0.7 + 0.3 * k) + 0.55 * damp).min(1.), Sort::Flowers => 0.35 + 0.2 * k, Sort::Fern => 0.6 + 0.2 * k, Sort::Reed => 0.8 + 0.2 * k };
+            let full = match sort { Sort::Bare => 0., Sort::Grass => (0.1 + 0.35 * n * (0.7 + 0.3 * k) + 0.55 * damp).min(1.), Sort::Flowers if drift.is_some() => 0.6 + 0.25 * k, Sort::Flowers => 0.35 + 0.2 * k, Sort::Fern => 0.6 + 0.2 * k, Sort::Reed => 0.8 + 0.2 * k };
             all[i] = Tuft { sort, high: full, full, worn: 0., burnt: 0., damp };
         }
         self.green.tufts = all;

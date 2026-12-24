@@ -334,6 +334,7 @@ impl World {
         self.emit(Ev::Thunder, x, y, 1.);
         self.noise(x, y, 40., false);
         self.ignite_by(x, y, BOLT_BURNS, crate::blame::Spark::Stray);
+        self.elder_bolt(x, y);
         // Nobody did that: it is not the player's kill, and it does the player no harm however far the water goes.
         let was = std::mem::replace(&mut self.sim.wild, true);
         self.arc(x, y);
@@ -341,7 +342,7 @@ impl World {
     }
 }
 /// Higher than anybody's head.
-fn tall(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Pillar | ThingKind::Statue) }
+fn tall(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Elder | ThingKind::Pillar | ThingKind::Statue) }
 /// No ground is quite even.
 pub(crate) fn lumps(seed: u32, x: f32, y: f32) -> f32 {
     let at = |a: i32, b: i32| dice(seed, 0x51 ^ a as u32, b as u32);
