@@ -104,6 +104,28 @@ fn the_more_it_bears_the_more_it_says() {
     }
 }
 
+/// The share of the time that it can be heard well, by fiftieths of a second.
+fn filled(b: &[f32]) -> f32 { let all = b.chunks((SR * 0.02) as usize * 2); all.clone().filter(|x| rms(x) > 0.005).count() as f32 / all.len() as f32 }
+#[test]
+fn it_ticks_first_then_creaks_or_grinds_and_then_there_is_no_end_to_it() {
+    for on in [Stuff::Wood, Stuff::Iron, Stuff::Stone, Stuff::Bone, Stuff::Ice] {
+        let said = |force| (0..5).map(|i| filled(&play(Ev::Groan, Touch { on, by: Stuff::Stone, force: force + 0.004 * i as f32, ..Touch::default() }, 1.2))).sum::<f32>() / 5.;
+        let all = [0.4, 0.7, 0.95].map(said);
+        assert!(all[1] > all[0] * 1.5 && all[2] > all[1] * 1.15, "{on:?}: {all:?}");
+    }
+}
+#[test]
+fn a_roof_that_holds_is_not_taken_for_one_that_warns() {
+    for on in [Stuff::Stone, Stuff::Wood, Stuff::Ice] {
+        let holds = play(Ev::Holds, Touch { on, by: Stuff::Stone, size: 0.9, force: 0.5, ..Touch::default() }, 2.);
+        let warns = play(Ev::Creak, Touch { on, by: Stuff::Stone, size: 0.9, force: 1.2 / GIVES, ..Touch::default() }, 2.);
+        let part = |b: &[f32], a: f32, z: f32| rms(&b[(a * SR) as usize * 2..(z * SR) as usize * 2]);
+        assert!(part(&holds, 0., 0.4) > part(&holds, 0.8, 1.2) * 4., "{on:?}: it says it once, and is quiet");
+        assert!(part(&warns, 0.7, 1.2) > part(&warns, 0., 0.4), "{on:?}: the other gets louder");
+        assert!(rms(&holds) > 0.004, "{on:?}: {}", rms(&holds));
+    }
+}
+
 /// What is pushed along the floor grates on it, and is quiet when it lies.
 #[test]
 fn a_block_that_is_pushed_grates() {

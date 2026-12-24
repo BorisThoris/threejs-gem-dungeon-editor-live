@@ -131,7 +131,7 @@ fn foam(color: vec3f, near: f32, q: vec2f) -> vec3f { return select(color, color
     let ao = dark(by, wall, e);
     if (wall) {
         // Damp climbs from the floor.
-        color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, e.w));
+        if (g.sun.w < 0.5 || (by & 8u) != 0u) { color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, e.w)); }
         let k = broken(m.at, out_, layer, gx, gy, color, n);
         color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole;
     }
@@ -216,7 +216,7 @@ fn covered(m: Mid, wall: bool, w: Way, ao: f32, s: Seen) -> Surface {
     }
     if (kind != 1u && !water) {
         // On the floor by where it is, up a wall by what grows at its foot, as high as that is thick.
-        let v = grown(m.at.xy + select(vec2f(0.0), w.out_.xy * 0.13, wall), select(m.at.xy, vec2f(dot(m.at, w.side), m.at.z), wall), select(0.0, 0.1 + 0.36 * max(m.at.z - m.base, 0.0), wall), color, ao);
+        let v = grown(m.at.xy + select(vec2f(0.0), w.out_.xy * 0.13, wall), select(m.at.xy, vec2f(dot(m.at, w.side), m.at.z), wall), select(0.0, 0.1 + 0.36 * max(select(m.at.z - m.base, (1.0 - m.uv.y) * m.size.y, g.sun.w > 0.5), 0.0), wall), color, ao);
         if (v.is) { color = v.color; glow = v.glow; gloss = 0.06; n = normalize(n + (w.side * v.n.x + w.top * v.n.y) * 0.9); marked = v.marked; }
     }
     var o: Surface;
