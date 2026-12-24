@@ -36,7 +36,7 @@ pub struct Gear {
 crate::pack::pack!(Gear { dull, plates, cracked, drip, fuel, blades, shield, raise, loads_until, bound, piece, irons });
 /// As it was made: whole, and with oil in the lantern.
 impl Default for Gear {
-    fn default() -> Gear { Gear { dull: Default::default(), plates: None, cracked: false, drip: 0., fuel: Stuff::Oil, blades: Default::default(), shield: None, raise: 0., loads_until: 0., bound: Default::default() } }
+    fn default() -> Gear { Gear { dull: Default::default(), plates: None, cracked: false, drip: 0., fuel: Stuff::Oil, blades: Default::default(), shield: None, raise: 0., loads_until: 0., piece: None, bound: Default::default(), irons: Default::default() } }
 }
 impl Gear {
     /// What a delver comes down with.
