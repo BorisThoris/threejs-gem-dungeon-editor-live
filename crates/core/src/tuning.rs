@@ -365,11 +365,6 @@ pub mod shards {
     /// From what speed it is asked, and how often a piece may have snapped.
     pub const LIMB_BEARS: f32 = 1.2;
     pub const LIMB_WEARS: u8 = 8;
-    /// One whose middle comes to rest higher than this is asked again, as if it had come down so fast; and up to how many
-    /// breaks, for lying on a bough goes on when the knocks are over.
-    pub const PROPPED: f32 = 0.8;
-    pub const PROPS: f32 = 6.;
-    pub const PROP_WEARS: u8 = 16;
     /// So many boughs come off by one blow at most.
     pub const LIMBS: usize = 4;
     /// How far over it is, in radians, when it lets go of what it stood on.
@@ -379,6 +374,8 @@ pub mod shards {
     /// How it bounces, from how fast, and how it grates along.
     pub const BOUNCES: f32 = 0.6;
     pub const RUBS: f32 = 0.55;
+    /// And how on the fresh cut of a stump, which is smooth: nothing stays standing on what it was cut from.
+    pub const SLIPS: f32 = 0.05;
     /// Seconds after which it lies, whatever it still wants.
     pub const SETTLES: f32 = 8.;
     /// Seconds of hardly moving after which it lies for good, until something strikes it.
