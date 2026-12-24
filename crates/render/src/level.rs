@@ -195,7 +195,7 @@ impl Level {
         self.biomes.extend((0..f.tiles.len()).map(|i| f.built_at(i) as u8));
 
         self.slabs.clear();
-        if f.is_land() { self.build_land(f); self.loosen(f); self.slabs.sort_by_key(Slab::program); return (new, true); }
+        if f.is_land() { self.build_land(f); self.build_rubble_top(f); self.loosen(f); self.slabs.sort_by_key(Slab::program); return (new, true); }
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         // Where the ground, or the water, can be seen to be.
         let ground = |x: i32, y: i32| f.ground[id(x, y)] - if f.tiles[id(x, y)] == Tile::Water { SUNK } else { 0. };
@@ -327,7 +327,10 @@ impl Level {
                 let hem = if k == 0 { lie(x, y) } else { crown(f, x, y) };
                 let grown = k == 1 || solid(f, x, y);
                 let sloped = grown || f.slopes(i);
-                self.slabs.push(Slab { pos: [fx, fy, lo, lo], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR | if own == 0 && !wet { chars(f, i) } else { 0 } }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | (128 * (if wet { k == 0 } else { own != 0 }) as u8)], ..if sloped { Slab { lift: lifts(lo, hem), lean: if grown { facet(hem) } else { leans(f, x, y) }, ..Default::default() } } else { Default::default() } });
+                // Turf on what somebody built.
+                let turf = (k == 1 || solid(f, x, y)) && f.turfed(x, y);
+                let (packed, spare, own) = if turf { let s = Soil::Meadow as u8; (s | s << 3 | (s & 3) << 6, s | s << 4, s) } else { (packed, spare, own) };
+                self.slabs.push(Slab { pos: [fx, fy, lo, if own != 0 && !wet { f.rich(x, y) } else { lo }], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR | if own == 0 && !wet { chars(f, i) } else { 0 } }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | (128 * (if wet { k == 0 } else { own != 0 }) as u8)], ..if sloped { Slab { lift: lifts(lo, hem), lean: if grown { facet(hem) } else { leans(f, x, y) }, ..Default::default() } } else { Default::default() } });
                 if hi < SKY {
                     let lower = ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (solid(f, x + d.0, y + d.1) as u8) << k);
                     self.slabs.push(Slab { pos: [fx, fy, hi, hi], size: [1., 1.], meta: [CEILING, if own == 0 { CEILINGS + biome } else { own | own << 3 | (own & 3) << 6 }, lower, if own == 0 { 0 } else { 128 | own | (own >> 2) << 3 | own << 4 }] , ..Default::default() });
@@ -353,10 +356,34 @@ impl Level {
                         let (sx, sy) = (dy.abs(), dx.abs());
                         let turn = |x: i32, y: i32| over(x, y, lo) as u8;
                         let ends = if to - from < 0.35 { 0 } else { turn(x - sx, y - sy) | turn(x + sx, y + sy) << 1 | (foot as u8) << 3 | ((hi < SKY) as u8) << 2 };
-                        self.slabs.push(Slab { pos: [at[0], at[1], from, if rock == 0 { f.ground[id(a, b)].max(lo.min(f.ground[i])) } else { lo }], size: [1., to - from], meta: [WALL + s as u8, if rock == 0 { self.biomes[id(a, b)] } else { rock | rock << 3 | (rock & 3) << 6 }, ends, if rock == 0 { 0 } else { 128 | rock | (rock >> 2) << 3 | rock << 4 }] , lift, ..Default::default() });
+                        self.slabs.push(Slab { pos: [at[0], at[1], from, if let Some(first) = f.courses(a, b) { first } else if rock == 0 { f.ground[id(a, b)].max(lo.min(f.ground[i])) } else { lo }], size: [1., to - from], meta: [WALL + s as u8, if rock == 0 { self.biomes[id(a, b)] } else { rock | rock << 3 | (rock & 3) << 6 }, ends, if rock == 0 { 0 } else { 128 | rock | (rock >> 2) << 3 | rock << 4 }] , lift, ..Default::default() });
                     }
                 }
             }
+        } }
+    }
+
+    /// The stones that lie on the yard's wall, each a small pile on the top of its tile.
+    fn build_rubble_top(&mut self, f: &Floor) {
+        const N: i32 = gem_core::earth::STONES as i32;
+        const S: f32 = 1. / N as f32;
+        // How high it is at a stone's place, by stones counted from the corner of the land; beside the wall there is nothing.
+        let high = |i: i32, j: i32| { let (x, y) = (i.div_euclid(N), j.div_euclid(N)); f.rubble_top(x, y).map_or(f32::MIN, |r| f.ceil[(y * f.w + x) as usize] + r[j.rem_euclid(N) as usize][i.rem_euclid(N) as usize]) };
+        for y in 0..f.h { for x in 0..f.w {
+            let (Some(stones), Some(first)) = (f.rubble_top(x, y), f.courses(x, y)) else { continue };
+            let (c, biome) = (f.ceil[(y * f.w + x) as usize], self.biomes[(y * f.w + x) as usize]);
+            for j in 0..N { for i in 0..N {
+                let h = stones[j as usize][i as usize];
+                if h <= 0. { continue; }
+                let (a, b, top) = (x * N + i, y * N + j, c + h);
+                let (fx, fy) = (a as f32 * S, b as f32 * S);
+                let over = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)].iter().enumerate().fold(0u8, |m, (k, d)| m | ((high(a + d.0, b + d.1) > top + 0.12) as u8) << k);
+                self.slabs.push(Slab { pos: [fx, fy, top, top], size: [S, S], meta: [FLOOR, biome, over, 0], ..Default::default() });
+                for (k, (dx, dy)) in [(1, 0), (0, 1), (-1, 0), (0, -1)].into_iter().enumerate() {
+                    let from = high(a + dx, b + dy).max(c);
+                    if top > from + 0.005 { self.slabs.push(Slab { pos: [fx + (dx > 0) as u8 as f32 * S, fy + (dy > 0) as u8 as f32 * S, from, first], size: [S, top - from], meta: [WALL + k as u8, biome, 0, 0], ..Default::default() }); }
+                }
+            } }
         } }
     }
 
