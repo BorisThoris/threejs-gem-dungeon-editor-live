@@ -184,6 +184,12 @@ the seam. A noise adds to the load for a moment, and fells only what was cut or 
 
 **When a roof speaks.** A roof speaks only when it means it: before a bay warns, the frame is solved to where its weight comes to rest, without the shaking of the moment. And what is cut nearly through is frayed: a layer of grains with less than a sixth of it left bears nothing, whatever its stuff.
 
+**Shields.** What is held in front is a body of its own. A blow goes along a line, and either there are boards on that line or there are not: so it is chopped, burnt and holed, shoved aside, falls with the arm that held it, and goes from hand to hand with its holes in it. What it stops leaves no wound.
+
+**What is held breaks.** A blade that is iron from the hand up snaps on something as hard as itself once it is notched from end to end, or has gone into water hot. A haft chars through under a burning head. Whoever has it goes on with what is left, and iron from hand to point carries a charge back up.
+
+**Plates.** How a blow meets iron follows from its shape: an edge pays for every grain, a point looks for the way round, and weight goes through into what is underneath; padding takes some of that. A roof on somebody's head and a hammer are the same thing. The crosshair says which it was.
+
 **What comes down is heard as what it is.** Each piece that lands sends `PieceDown` with its stuff, speed and weight; the ear adds what it falls
 on, and `touch::lands` makes the sound of the two. `audio/src/heap.rs` lets the hardest be heard every 55 ms and makes one rattle of the rest, so
 that a falling hall is a few sounds. Groans say how near the end a thing is, by the strain the rules keep, and a warning (`Creak`, `PillarGives`)
