@@ -184,6 +184,7 @@ impl World {
             streams: Default::default(),
             slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), haven: Default::default(), landing: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), stars: Default::default(), gathered: Default::default(), snow: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), flies: Default::default(), sim: Hidden::default(),
             clouds: Default::default(),
+            asleep: Default::default(),
         };
         w.sim.lore_seed = seed;
         w.know(Item::Bomb);
@@ -191,8 +192,11 @@ impl World {
     }
 
     /// Opens a floor: fresh ground, the toll it will ask, and the alarm this delver brings with them.
-    pub(crate) fn enter(&mut self, depth: u32) {
+    pub(crate) fn enter(&mut self, depth: u32) { let from = self.depth; self.leaves(); self.arrives(from, depth); }
+    /// The same for somebody who has left where they were already, `from` how deep. Where they have been before is as they left it.
+    pub(crate) fn arrives(&mut self, from: u32, depth: u32) {
         self.depth = depth;
+        if self.ways.stays && let Some(l) = self.wakes(crate::places::PlaceId::of(depth, self.cycle)) { return self.comes_back(l, from); }
         let floor = if depth == 0 { Floor::land(crate::land::LAND) } else if depth > FLOORS { Floor::crown_chamber(self.seed) } else {
             match self.sim.below.0.take() { Some((of, made)) if of == (self.seed, depth, Options::default()) => made.done(), _ => None }.unwrap_or_else(|| Floor::generate(self.seed, depth, Options::default()))
         };
@@ -211,11 +215,9 @@ impl World {
             let solid = if d.kind == DoorKind::Crack { SOLID } else { 0 };
             for (x, y) in d.tiles() { self.floor.flags[(y * self.floor.w + x) as usize] |= OPAQUE | solid; }
         } }
-        for k in 0..self.grains.len() { if self.grains[k].mind == ether::Mind::Reel { self.salvage(self.grains[k].stuff); } }
-        let old = std::mem::take(&mut self.sim);
         // What was on its way arrives; what the Warden holds it goes on holding, for it goes down with you.
-        let coming: f32 = self.grains.iter().filter(|g| g.mind == ether::Mind::Reel).map(|g| g.worth).sum();
-        self.player.ether = (self.player.ether + coming).min(crate::tuning::ether::ETHER_MAX);
+        self.purse_fills();
+        let old = std::mem::take(&mut self.sim);
         let f = || Field::new(&self.floor);
         self.sim = Hidden {
             rng: Some(Rng::named(self.seed, &format!("play{depth}:{}", self.cycle))), dirty: true, books_used: old.books_used, lore_seed: old.lore_seed, stolen: old.stolen,
@@ -224,13 +226,9 @@ impl World {
         };
         // Sound goes over edges.
         self.sim.ear.feet = None;
+        self.sets_down(self.floor.start.0, self.floor.start.1);
         let p = &mut self.player;
-        (p.x, p.y) = self.floor.start;
-        p.z = self.floor.ground_at(p.x, p.y);
-        (p.pz, p.vz, p.stood) = (p.z, 0., (p.x, p.y));
-        (p.px, p.py, p.keys, p.kits, p.room, p.gloom_until, p.mire_until) = (p.x, p.y, 0, KITS, -2, 0., 0.);
-        p.safe_until = self.time + 1.5;
-        (p.ill, p.mends) = (0., 0.);
+        (p.keys, p.kits, p.ill, p.mends) = (0, KITS, 0., 0.);
         self.toll = self.floor.toll;
         self.alarm = if depth > FLOORS || depth == 0 { 0. } else { (depth - 1) as f32 * 0.5 + self.delver.info().alarm };
         self.slate_follows();
@@ -253,11 +251,7 @@ impl World {
         // Before anybody asks what is wet: till then it is the water of the floor before.
         self.stream_opens();
         self.senses_open();
-        self.sky_lay();
-        self.clouds_lay();
-        self.snow_lay();
-        self.leaves_lay();
-        self.litter_lay();
+        self.weather_lays();
         self.stars_lay();
         self.gathered = Default::default();
         let wisps = self.floor.nature_wisps();
@@ -297,7 +291,7 @@ impl World {
         self.flow_stills();
         self.ground_lay();
         self.cages_lay();
-        if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(crate::tuning::ether::ETHER_MAX); }
+        self.warden_gone_gives();
         if depth > FLOORS {
             let hp = BOSS_HP * power(self.cycle);
             let at = self.mobs.iter_mut().find(|m| m.kind == MobKind::Crown).map_or((13.5, 12.5), |m| { (m.hp, m.max_hp) = (hp, hp); (m.x, m.y) });
@@ -310,9 +304,8 @@ impl World {
             None if depth == 0 => -std::f32::consts::FRAC_PI_2,
             Some(b) => (b.y - y).atan2(b.x - x),
             None if self.landing.on => self.landing_faces().unwrap_or(0.),
-            None => (0..24).map(|k| k as f32 * std::f32::consts::TAU / 24.).max_by(|a, b| nav::ray(&self.floor, x, y, *a, 30.).total_cmp(&nav::ray(&self.floor, x, y, *b, 30.))).unwrap_or(0.),
+            None => self.long_view(x, y),
         };
-        (self.player.vx, self.player.vy) = (0., 0.);
         self.emit(Ev::FloorStart, self.player.x, self.player.y, depth as f32);
         self.rebuild();
         self.ground_lands();
@@ -1333,7 +1326,13 @@ impl World {
         self.door_takes();
         self.emit(Ev::Descend, x, y, self.depth as f32);
         self.phase_t = 0.;
-        if self.depth < FLOORS { self.landing_due(); self.enter(self.depth + 1); self.phase = Phase::Descend; }
+        if self.depth < FLOORS {
+            let (from, due) = (self.depth, self.landing_due());
+            self.leaves();
+            self.landing = due;
+            self.arrives(from, from + 1);
+            self.phase = Phase::Descend;
+        }
         else { self.phase = Phase::Crossroads; }
     }
     /// At the crossroads: into the last chamber.
@@ -1359,6 +1358,8 @@ impl World {
         self.cycle += 1;
         self.seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223 + self.cycle);
         self.odds.again(self.seed);
+        // What fell in the last dungeon does not lie in this one.
+        self.fallen.clear();
         self.enter(1);
         (self.phase, self.phase_t) = (Phase::Descend, 0.);
     }

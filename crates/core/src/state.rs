@@ -233,6 +233,8 @@ pub struct World {
     /// What lies open at a rest.
     pub slab: crate::slab::Slab,
     pub ways: crate::ways::Ways,
+    /// The places that were left, and how: see `crate::stays`.
+    pub asleep: crate::stays::Asleep,
     /// Water that runs without end, and where it falls.
     pub streams: crate::stream::Streams,
     /// What those above remember.
@@ -246,7 +248,7 @@ pack!(World {
     seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pools, lost, lying, stores, met, codex, home, shown,
     growth, hems, secrets, tread, traces, smoke, ways, fallen, roots, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, leaves, litter, haven, landing, slab, flies, streams,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
-} on floor { building, props } anew { events: vec![] });
+} on floor { building, props } anew { events: vec![], asleep: Default::default() });
 
 /// Something that happened, somewhere. `n` is a size, count or index where one makes sense.
 #[derive(Clone, Copy, Debug, Default)]

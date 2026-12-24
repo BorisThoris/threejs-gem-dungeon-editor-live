@@ -72,7 +72,7 @@ sorted! {
     }
     run {
         seed, cycle, delver, phase, phase_t, time, player, met, codex, fallen, odds, notice, notice_at, lore, stats, ended_by, fate, deeds, events,
-        ways, home, shown,
+        ways, home, shown, asleep,
     }
 }
 

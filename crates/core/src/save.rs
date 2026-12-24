@@ -129,14 +129,14 @@ impl World {
         w.snow = crate::snow::Snow::from_text(get(s, "snow"));
         w.clouds.blown(get(s, "clouds"));
         w.stars.had = get(s, "star").and_then(|v| v.parse().ok()).unwrap_or(0);
-        w.ways = crate::ways::Ways::from_text(get(s, "ways"));
+        w.ways = crate::ways::Ways::from_text(get(s, "ways"), get(s, "stays") == Some("1"));
         w.ways.above |= depth == 0;
         (w.home, w.shown) = above.unwrap_or_default();
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
         w.events.clear();
         w.fallen = get(s, "fell").map_or(vec![], |t| crate::ground::from_text(t, depth));
         w.landing.due = num::<u8>(s, "landing") == Some(1);
-        w.enter(depth);
+        w.arrives(depth, depth);
         if num::<u8>(s, "paid") == Some(1) { if let Some(c) = &mut w.sim.commission { c.paid = true; } w.write_checkpoint(); }
         Some(w)
     }

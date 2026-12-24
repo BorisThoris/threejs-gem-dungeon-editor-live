@@ -43,7 +43,8 @@ impl Start {
 #[derive(Clone, PartialEq, Debug)]
 pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>), FaceCrown, ClimbOut, ContinueCycle, /// How much of a wound the player is to feel.
     Wounds(Bites), /// What is done at a forge, an anvil or lit coals: `craft::Work`.
-    Mend, Bind(Stuff), Snuff, Mould(Stuff), Heat }
+    Mend, Bind(Stuff), Snuff, Mould(Stuff), Heat, /// Places stay as they are left in this run: said once, before its first step.
+    Stays }
 impl Between {
     pub fn on(&self, w: &mut World) {
         match self {
@@ -60,6 +61,7 @@ impl Between {
             Between::Snuff => { let _ = w.work_bench(Work::Snuff); }
             Between::Mould(s) => { let _ = w.work_bench(Work::Mould(*s)); }
             Between::Heat => { let _ = w.work_bench(Work::Heat); }
+            Between::Stays => w.set_stays(true),
         }
     }
     fn write(&self, o: &mut String) {
@@ -77,6 +79,7 @@ impl Between {
             Between::Snuff => write!(o, "do snuff"),
             Between::Mould(s) => write!(o, "do mould {s:?}"),
             Between::Heat => write!(o, "do heat"),
+            Between::Stays => write!(o, "do stays"),
         };
     }
     fn read(s: &str) -> Option<Between> {
@@ -96,6 +99,7 @@ impl Between {
             "snuff" => Between::Snuff,
             "mould" => Between::Mould(crate::craft::named(of)?),
             "heat" => Between::Heat,
+            "stays" => Between::Stays,
             _ => return None,
         })
     }
@@ -284,12 +288,12 @@ fn unlike(names: &[String], a: &[u32], b: &[u32]) -> Vec<String> { names.iter().
 const UNSAID: Bites = Bites::Off;
 
 /// Writes a tape while a run is played. It reads the world and never touches it.
-pub struct Recorder { tape: Tape, at: u32, eyes: Eyes, bites: Bites }
+pub struct Recorder { tape: Tape, at: u32, eyes: Eyes, bites: Bites, stays: bool }
 impl Recorder {
     /// `w` is what `start` has just made, before its first step. None in the lab, which writes the world in too many ways.
     pub fn new(start: Start, w: &World) -> Option<Recorder> {
         if w.sim.lab { return None; }
-        let mut r = Recorder { tape: Tape { start, home: w.home.clone(), shown: w.shown.clone(), count: COUNT, parts: sums(w).iter().map(|s| s.0.into()).collect(), entries: vec![] }, at: 0, eyes: Eyes::of(w), bites: UNSAID };
+        let mut r = Recorder { tape: Tape { start, home: w.home.clone(), shown: w.shown.clone(), count: COUNT, parts: sums(w).iter().map(|s| s.0.into()).collect(), entries: vec![] }, at: 0, eyes: Eyes::of(w), bites: UNSAID, stays: false };
         r.mark(w);
         Some(r)
     }
@@ -299,6 +303,7 @@ impl Recorder {
         // The shell says this before a step and no menu does, so here is where it is seen.
         let bites = w.player.wounds.bites;
         if bites != self.bites { self.bites = bites; self.tape.entries.push(Entry::Between(Between::Wounds(bites))); }
+        if w.ways.stays && !std::mem::replace(&mut self.stays, true) { self.tape.entries.push(Entry::Between(Between::Stays)); }
         let given = Given::from(input);
         let bits = |v: View| (v.yaw.to_bits(), v.pitch.to_bits());
         let last = self.tape.entries.iter().rev().find_map(|e| if let Entry::Steps { look, .. } = e { Some(*look) } else { None }).unwrap_or(Look::Aim);
@@ -328,6 +333,7 @@ impl Player {
         let mut p = Player { tape: tape.clone(), next: 0, done: 0, at: 0, eyes: Eyes::of(&w), from: 0, parted: None };
         p.check(&w);
         w.set_bites(tape.entries.iter().find_map(|e| if let Entry::Between(Between::Wounds(b)) = e { Some(*b) } else { None }).unwrap_or(UNSAID));
+        if tape.entries.contains(&Entry::Between(Between::Stays)) { w.set_stays(true); }
         Some((w, p))
     }
     /// Whatever lay between, and then one step. False when there was no step left; what still lay there is done all the same.
@@ -398,6 +404,7 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 /// something has got a new field can still be held to a tape from before it.
 ///
 /// Not in it, because nothing follows from them: words (`notice`, `prompt`, `lore.unknown`), `events`, `lights`, `tread` and `traces`, what was seen to happen (`codex`), colours, `rev`s,
+/// the places that sleep, for all of them was counted while somebody was there, and `Ways::stays`, which the tape itself says,
 /// what is worked out afresh from the rest (the fields that lead somewhere, `Below`) and room to work in. Not in it, because
 /// they are private to their modules: which body a grain is climbing onto, how pieces and lost weapons tumble (a piece is only counted), how
 /// fast furniture sinks, which way round a creature circles, oil about to drip, what the player let loose a moment ago (`fate`), whether a door's leaf is lit, and the place at
@@ -409,7 +416,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
         clouds,
         hems,
         streams,
-        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke, codex: _, ways, flies, sim: s, slab } = w;
+        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke, codex: _, ways, flies, sim: s, slab, asleep: _ } = w;
     vec![
         part("run", &|h| {
             h.i(&[w.seed as i32, w.cycle as i32, w.depth as i32, w.delver as i32, w.phase as i32, w.toll, w.stats.taken, w.stats.spent, w.stats.lives_lost, w.stats.kills, w.stats.rooms]);
