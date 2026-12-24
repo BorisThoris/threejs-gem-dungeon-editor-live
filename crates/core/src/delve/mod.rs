@@ -49,6 +49,7 @@ pub async fn draw(seed: u32, depth: u32, opts: Options) -> Floor {
 pub fn attempt(seed: u32, depth: u32, opts: Options, n: u32) -> Option<Floor> { slow::now(one(seed, depth, opts, n)) }
 async fn one(seed: u32, depth: u32, opts: Options, n: u32) -> Option<Floor> {
     let mut rng = Rng::named(seed, &format!("floor{depth}:{n}"));
+    breath().await;
     let ground = crate::nature::Ground::of(seed, depth);
     breath().await;
     let m = (0..200).find_map(|_| mission::Mission::draft(depth, opts, &ground, &mut rng))?;

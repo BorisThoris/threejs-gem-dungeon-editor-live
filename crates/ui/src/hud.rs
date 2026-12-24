@@ -291,7 +291,9 @@ impl Ui {
         if let Some(q) = &w.prompt {
             // Where there is a choice, Use asks.
             let asks = w.bench_asks().filter(|b| b.jobs.iter().any(|j| j.can.is_ok() && j.work != gem_core::craft::Work::Snuff)).map(|_| gem_core::Prompt { text: "Choose what to do with your edge".into(), ..q.clone() });
-            self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), aside);
+            // Never over a face.
+            let faced = w.mobs.iter().any(|m| gem_core::folk::is(m.kind) && (m.x - q.x).hypot(m.y - q.y) < 0.3);
+            self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), aside, if faced { ctx.h * 0.2 } else { 19. });
         }
     }
 
@@ -320,14 +322,14 @@ impl Ui {
     }
 
     /// What Use would do, just under the crosshair.
-    fn prompt(&self, ctx: &Ctx, s: &Settings, pen: &mut Pen, q: &gem_core::Prompt, aside: f32) {
+    fn prompt(&self, ctx: &Ctx, s: &Settings, pen: &mut Pen, q: &gem_core::Prompt, aside: f32, under: f32) {
         let gw = if q.ok { bind_glyph(pen, ctx, s, Bind::Use, 0., 0., false) } else { 7. };
         let lead = if gw > 0. { gw + 5. } else { 0. };
         let most = (ctx.w - 24f32.max(aside * 2.)).min(290.) - lead - 12.;
         let mut tw = 0f32;
         let n = pen.wrap(&q.text, most, |l| tw = tw.max(pen.width(l)));
         let (bw, bh) = (tw + lead + 12., (n as f32 * LINE + 6.).max(17.));
-        let b = r(((ctx.w - bw) / 2.).round(), (ctx.h / 2.).round() + 19., bw, bh);
+        let b = r(((ctx.w - bw) / 2.).round(), (ctx.h / 2. + under).round(), bw, bh);
         // What is refused is said in a dim colour, and the tag alone lets too much through for that.
         pen.rect(b.inset(1.), fade(INK, 0.6));
         pen.nine(Nine::Tag, b, WHITE);

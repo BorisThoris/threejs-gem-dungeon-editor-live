@@ -8,6 +8,8 @@ use crate::sdf::*;
 use crate::{Act, Figure, Zone};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+/// How high the top of a ledge is.
+pub const LEDGE: f32 = 1.3;
 const SOUTH: V = v(0., 1., 0.);
 const UP: V = v(0., 0., 1.);
 const FLAME: Mat = mat(FIRE).glow(1.);
@@ -293,6 +295,16 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             }
             // The company's mark: a key over a gem.
             for (x, z) in [(0., 1.76), (-0.05, 1.70), (0.05, 1.70), (0., 1.64), (0., 1.57), (0., 1.50), (0., 1.43), (0.05, 1.43), (0., 1.36), (0.05, 1.36)] { m.dot(v(x, 0.16, z), SOUTH, 0xf5cf66, 0.); }
+        }
+        Ledge => {
+            m.put(mt(WOOD, 0.3).pat(grain), block(0.46, 0.11, 0.022, 0.008), v(0., 0.11, LEDGE - 0.022));
+            for k in [-0.34, 0.34] { m.limb(mt(WOOD, -0.6), v(k, 0.02, LEDGE - 0.19), v(k, 0.17, LEDGE - 0.05), 0.026, 0.026); }
+        }
+        // A sack of straw on the floor, two tiles long, with a blanket turned back and something for the head.
+        Bed => {
+            m.put(mt(LINEN, -0.9), block(0.38, 0.86, 0.075, 0.06), v(0., 0., 0.08));
+            m.put(mt(RED, -0.9).pat(|p| if (p.1 * 4.).fract().abs() < 0.2 { 1.2 } else { 0. }), block(0.41, 0.56, 0.085, 0.05), v(0., 0.29, 0.10)).join(0., mt(LINEN, 0.4), block(0.41, 0.07, 0.09, 0.05), v(0., -0.27, 0.115));
+            m.put(mt(LINEN, 0.7), block(0.26, 0.14, 0.05, 0.045), v(0.02, -0.62, 0.20));
         }
         Shelf => {
             for z in [0.88, 1.40] { m.put(mt(WOOD, 0.2), block(0.44, 0.11, 0.035, 0.01), v(0., 0.11, z)); for k in [-0.34, 0.34] { m.limb(mt(WOOD, -0.6), v(k, 0.02, z - 0.18), v(k, 0.18, z - 0.03), 0.03, 0.03); } }
