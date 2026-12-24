@@ -104,6 +104,28 @@ pub struct Hidden {
     /// What came of nothing: see `crate::answers`.
     pub answers: crate::answers::Answers,
 }
+crate::pack::pack!(Hidden {
+    rng, walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, player_key, target_key, noises, stride, loud_at, struck, still, lamp_for,
+    wards, warden, bought, heat_band, lab, books_used, draft_at, next_id, plate_under, door_shut_at, beat_t, same_side, lure_key, nest_rev, lore_seed, checkpoint,
+    pitch, swing_tilt, stolen, pulled, told_husk, edge, told_dull, coming, pieces, doused, sparks, hiss_at, frost_at, beat, sink, to_errand, errand_key,
+    caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, drawn, wants, sprung, rained, buried, scent, soothes_at, bursts, commission, rounds, answers,
+    drips, reels_until, closes, force, fell, falls_free, fell_on, used, spans_ask, felt, rung, live, fist, brews, turn_at, told_pull,
+} anew {
+    // Filled for each noise before anybody asks it. `World::save_again` gives it its size.
+    ear: Field::default(),
+    // Counted out of the grains that lie, by `World::save_again`.
+    heaps: vec![],
+    // `ether::minds` empties these and fills them in every step, before anybody reads them; `mobs_step` does so with `folk`.
+    crowd: vec![], spot: vec![], view: vec![], feet: vec![], folk: vec![],
+    // Scratch: whoever reads one of these has just written it.
+    pose: vec![], spare: [vec![], vec![]], cut: Default::default(),
+    // The floor below is its seed and nothing else, and is drawn again when it is wanted.
+    below: Below(None),
+    // The lab's, and the lab is not saved.
+    why: None, trial: None, draft: None, room: None,
+    // Only for whoever draws what fell between two steps: what has no line in it is drawn where it is.
+    trail: Default::default(),
+});
 /// A floor that is being drawn. A copy of the world draws its own.
 #[derive(Default)]
 pub struct Below(pub Option<((u32, u32, Options), Drawing)>);
@@ -117,10 +139,12 @@ impl Clone for Below { fn clone(&self) -> Below { Below(None) } }
 #[derive(Clone, Copy)]
 pub struct Noise { pub x: f32, pub y: f32, pub r: f32, pub mine: bool, /// Not a sound: it is meant for the Warden, and nobody else takes any notice.
     pub alarm: bool }
+crate::pack::pack!(Noise { x, y, r, mine, alarm });
 #[derive(Clone, Default)]
 pub struct WardenMind { pub lured_until: f32, pub scent_at: f32, pub learned: bool, pub wounds: i32, pub back_at: f32, pub beat_at: f32, pub search: f32, pub kept_out: bool, pub braced_until: f32, pub bit_until: f32, /// When it last struck home and how often running, and until when it has turned away.
     pub struck_at: f32, pub struck: i32, pub away_until: f32,
     pub knocks: crate::knocks::Knocks }
+crate::pack::pack!(WardenMind { lured_until, scent_at, learned, wounds, back_at, beat_at, search, kept_out, braced_until, bit_until, struck_at, struck, away_until, knocks });
 
 pub fn angle_gap(a: f32, b: f32) -> f32 {
     let d = (a - b).rem_euclid(std::f32::consts::TAU);
@@ -390,7 +414,7 @@ impl World {
             s.walk[i] = g & SOLID != 0;
             s.deaf[i] = g & SOLID != 0 && g & OPAQUE != 0;
         }
-        if f.tall { let feet = crate::heights::Feet::of(f); for to in [&mut s.to_player, &mut s.to_target, &mut s.to_lure, &mut s.to_nest, &mut s.to_errand] { to.feet = feet.clone(); } }
+        if f.tall { let feet = crate::heights::Feet::of(f); for to in [&mut s.to_player, &mut s.to_target, &mut s.to_lure, &mut s.to_nest, &mut s.to_errand].into_iter().chain(s.rounds.iter_mut().map(|r| &mut r.1)) { to.feet = feet.clone(); } }
         s.thru.copy_from_slice(&s.walk);
         for d in &f.doors { for (x, y) in d.tiles() {
             let i = (y * f.w + x) as usize;

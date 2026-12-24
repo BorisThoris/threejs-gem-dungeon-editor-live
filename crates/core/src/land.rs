@@ -35,6 +35,7 @@ pub const LAND: u32 = 61;
 pub enum Soil { /// Laid by somebody: paving, walls, everything underground.
     #[default] Built, Meadow, Wood, Shore, Rock, Marsh, Path, /// Turned by somebody, to grow something in.
     Bed }
+crate::pack::pack_enum!(Soil { Built, Meadow, Wood, Shore, Rock, Marsh, Path, Bed });
 
 /// Places with names, which are the land's rooms in this order. A room's number is its name for whoever writes something down.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -412,7 +413,8 @@ impl Floor {
     /// What the ground is there.
     pub fn soil_at(&self, x: f32, y: f32) -> Soil { self.soil.get(self.idx(x, y)).copied().unwrap_or_default() }
     /// The stones up here that are cracked through.
-    pub(crate) fn cracked(&self) -> Vec<Weak> { CRACKED.iter().map(|&(x, y)| Weak { x, y, room: Spot::Yard as i16, ground: YARD_H, left: WALL_STANDS }).chain(self.garden_cracked()).collect() }
+    /// The lab's glade is land as well, and has no yard.
+    pub(crate) fn cracked(&self) -> Vec<Weak> { CRACKED.iter().filter(|_| (self.w, self.h) == (W, H)).map(|&(x, y)| Weak { x, y, room: Spot::Yard as i16, ground: YARD_H, left: WALL_STANDS }).chain(self.garden_cracked()).collect() }
 }
 
 impl World {
