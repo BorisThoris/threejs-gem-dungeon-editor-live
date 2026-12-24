@@ -126,16 +126,25 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
 /// Where on the page of `pages` a slab marked `PAGED` has its grains (t0: colour, t1: lean and glow), all in grains: from which corner on, how many
 /// each way, how far from there this place is, and which way it is seen squeezed. `open_`: what lies beside it there is beside it here.
 const ACROSS: u32 = 85u;
-struct Mine { from_: vec2f, size: vec2f, at: vec2f, along: vec2f, turned: bool, open_: bool }
+const BOX: u32 = 24u;
+struct Mine { from_: vec2f, size: vec2f, at: vec2f, along: vec2f, turned: bool, open_: bool, /// How deep the box is that one looks into, in grains, if it is one.
+    deep: f32 }
 fn mine_of(m: Mid, along: vec2f) -> Mine {
     let code = u32(max(m.base, 0.0)); let cell = code / 64u; let turned = (code & 1u) == 1u;
     let size = m.size * GRAINS; let at = m.uv * size; let kind = m.meta_.x & 15u;
-    return Mine(vec2f(f32(cell % ACROSS) * GRAINS, f32(cell / ACROSS) * GRAINS + f32((code / 2u) & 31u)), select(size, size.yx, turned), select(at, at.yx, turned), select(along, along.yx, turned), turned, kind < 2u && (code & 63u) == 0u);
+    let first = vec2f(f32(cell % ACROSS), f32(cell / ACROSS)) * GRAINS; let row = (code / 2u) & 31u;
+    if (row >= BOX) {
+        // It is on the page as it is on the roof: so far from the corner of the tile in which it begins.
+        let w = way_of(kind); let wall = kind >= 2u;
+        let corner_ = select(m.at.xy - m.uv * m.size, m.at.xy - abs(w.side.xy) * m.uv.x * m.size.x, wall) - w.out_.xy * 0.01;
+        return Mine(first, size, (m.at.xy - floor(corner_ + 0.001)) * GRAINS - w.out_.xy * 0.02, select(along, vec2f(0.0), wall), false, true, f32(row - BOX));
+    }
+    return Mine(first + vec2f(0.0, f32(row)), select(size, size.yx, turned), select(at, at.yx, turned), select(along, along.yx, turned), turned, kind < 2u && (code & 63u) == 0u, 0.0);
 }
 /// How far along, in grains, one sees past the edge of a stone down into a joint, or past a high stone's onto a low one: the first grain whose
 /// height the look comes down to. And how far under its top it meets it: more than nothing is the side of a stone. What stands out furthest lies in the plane of the slab.
-const HIGHEST: f32 = 0.75;
-const SUNK: f32 = 2.75;
+const HIGHEST: f32 = 1.5;
+const SUNK: f32 = 4.0;
 fn sunk_to(mine: Mine, look: vec3f, w: Way) -> vec3f {
     let by = vec2f(dot(look, w.side), -dot(look, w.top)) / max(-dot(look, w.out_), 0.001);
     let slant = by * min(1.0, 5.0 / max(length(by), 0.001));
@@ -147,6 +156,19 @@ fn sunk_to(mine: Mine, look: vec3f, w: Way) -> vec3f {
         deep += SUNK / 11.0;
     }
     return vec3f(slant * min(deep, SUNK), under);
+}
+
+/// The same for what is carved out of a box under a roof: how far along the look meets it, and how far under its lowest there. Less than nothing: it goes past.
+fn carved(mine: Mine, look: vec3f, under: f32) -> vec3f {
+    let by = look / max(max(abs(look.x), abs(look.y)), max(abs(look.z), 0.001)) * 0.5;
+    var on = vec3f(0.0, 0.0, under);
+    for (var i = 0; i < 24; i++) {
+        let high = textureLoad(t1, vec2i(floor(mine.from_ + mine.at + on.xy)), 0).b * 63.75 - 16.0;
+        if (high >= on.z - 0.01) { return vec3f(on.xy, high - on.z); }
+        on += vec3f(by.xy, -by.z);
+        if (on.z < 0.0 || on.z > mine.deep + 0.1) { break; }
+    }
+    return vec3f(0.0, 0.0, -1.0);
 }
 
 @fragment fn fs(m: Mid) -> Surface {
@@ -177,7 +199,9 @@ fn sunk_to(mine: Mine, look: vec3f, w: Way) -> vec3f {
     let paged = (m.meta_.x & 128u) != 0u;
     let mine = mine_of(m, s.along * vec2f(side.x + side.y, 1.0));
     var into = vec3f(0.0);
-    if (paged && mine.open_ && s.fine < 1.2) { into = sunk_to(mine, m.at - g.eye.xyz, w); }
+    let box = paged && mine.deep > 0.0;
+    if (box && s.fine < 1.2) { into = carved(mine, m.at - g.eye.xyz, select(mine.deep, m.uv.y * mine.deep, wall)); if (into.z < 0.0) { discard; } }
+    else if (paged && !box && mine.open_ && s.fine < 1.2) { into = sunk_to(mine, m.at - g.eye.xyz, w); }
     // What hangs under a roof has no foot for anything to climb.
     if (paged && wall) { here.base = m.at.z - 9.0; }
     for (var k = 0; k < s.looks; k++) {
@@ -200,10 +224,11 @@ fn sunk_to(mine: Mine, look: vec3f, w: Way) -> vec3f {
     t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
     // Light falls on it as it stands: what leans back is brighter, what hangs over is darker.
     let facet = faces(m.real);
-    var n = normalize(side * t.x + top * t.y + select(out_, facet, (wall || kind == 1u) && dot(facet, out_) > 0.5) * t.z);
+    if (box) { t = vec3f(aux.rg * 2.0 - 1.0, 0.3); }
+    var n = normalize(select(side, vec3f(1.0, 0.0, 0.0), box) * t.x + select(top, vec3f(0.0, -1.0, 0.0), box) * t.y + select(out_, facet, (wall || kind == 1u) && dot(facet, out_) > 0.5) * t.z);
     if (!wall && kind != 1u && any(m.lean != vec2f(0.0))) { n = normalize(n + vec3f(m.lean, 0.0)); }
     // The side of a stone faces whoever looks into the joint, and the deeper down the less light gets there.
-    if (into.z > 0.3) { let l = into.xy / max(length(into.xy), 0.001); n = normalize(out_ * 0.35 - side * l.x + top * l.y); color *= max(0.72 - 0.2 * into.z, 0.25); }
+    if (into.z > 0.3 && !box) { let l = into.xy / max(length(into.xy), 0.001); n = normalize(out_ * 0.35 - side * l.x + top * l.y); color *= max(0.72 - 0.2 * into.z, 0.25); }
     var glow = aux.a; var gloss = 0.06;
     color *= worn(m, wall, side);
     if (g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at + out_ * 0.02, select(1.0, 0.4, wall), select(9.0, m.uv.y * m.size.y, wall && (by & 4u) == 0u)); color = on.rgb; gloss = max(gloss, on.gloss); }
@@ -263,7 +288,7 @@ fn sunk_to(mine: Mine, look: vec3f, w: Way) -> vec3f {
         glow = 0.0; gloss = 0.02;
     }
     if (kind == 1u) { color *= 0.8; }
-    if (wall || kind == 1u) { let k = sooted(m, wall, w, select(e.w, 2.0, paged), ao, color); color = k.rgb; gloss *= k.a; glow *= k.a; }
+    if (wall || kind == 1u) { let k = sooted(m, wall && !paged, w, e.w, ao, color); color = k.rgb; gloss *= k.a; glow *= k.a; }
     // A crack where it is on its way down, wider step by step; one that closed again leaves a hair of it in a pale seam.
     if (kind == 1u && m.meta_.w >= 100u && m.meta_.w <= 110u) {
         let p = floor(m.at.xy * GRAINS); let q = p / GRAINS;

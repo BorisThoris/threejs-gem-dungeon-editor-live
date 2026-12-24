@@ -2,10 +2,11 @@
 //! are read from.
 
 use crate::masonry::RAW;
-use crate::pages::{Cell, PAGED, along};
+use crate::pages::{BOX, Cell, PAGED};
 use bytemuck::{Pod, Zeroable};
 use gem_core::form::{Form, Nick, UNIT};
 use gem_core::heights::{RISER, Steps};
+use gem_core::paving::TILE;
 use gem_core::land::{SKY, Soil};
 use gem_matter::GRAIN;
 use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
@@ -593,21 +594,28 @@ impl Level {
         }
     }
 
-    /// The beams and joists under a roof, as the solid things they are: what is under each, and both its sides.
+    /// What hangs under a roof, as the solid things they are: what is under each, both its sides, and of a boss all four.
     fn beams(&mut self, f: &Floor) {
-        let of = gem_core::map::Biome::Timber as u8;
-        for (b, first) in self.pages.beams() {
-            let ([x0, y0], [x1, y1]) = (b.from.map(|v| v as f32 * GRAIN), b.to.map(|v| v as f32 * GRAIN));
-            let (deep, broad) = (b.thick as u32, (b.to[0] - b.from[0]).min(b.to[1] - b.from[1]) as u32);
-            let roof = snap(f.ceil[f.idx((x0 + x1) / 2., (y0 + y1) / 2.)]);
-            let low = roof - deep as f32 * GRAIN;
-            let turned = along(b) == 1;
-            let at = |row: u32, turned: bool| Cell { cell: first, row, turned }.code();
-            self.slabs.push(Slab { pos: [x0, y0, low, at(deep, turned)], size: [x1 - x0, y1 - y0], meta: [CEILING | PAGED, CEILINGS + of, 0, 0], ..Default::default() });
-            // Its east and west side, or its south and north.
-            let sides = if turned { [(0, [x1, y0], y1 - y0), (2, [x0, y0], y1 - y0)] } else { [(1, [x0, y1], x1 - x0), (3, [x0, y0], x1 - x0)] };
-            for ((face, p, long), row) in sides.into_iter().zip([0, deep + broad]) {
-                self.slabs.push(Slab { pos: [p[0], p[1], low, at(row, false)], size: [long, roof - low], meta: [WALL + face | PAGED, of, 0, 0], ..Default::default() });
+        for h in &self.pages.hangs {
+            let ([x0, y0], [x1, y1]) = (h.from.map(|v| v as f32 * GRAIN), h.to.map(|v| v as f32 * GRAIN));
+            let i = f.idx((x0 + x1) / 2., (y0 + y1) / 2.);
+            if self.over.get(i) == Some(&BROKEN) { continue; }
+            let roof = snap(f.ceil[i]);
+            let (low, turned) = (roof - h.deep as f32 * GRAIN, h.along() == 1);
+            // Of wood each face has rows of its own. Stone is looked at where it is on the roof's page, from the tile in which the face begins.
+            let wood = h.wood.is_some();
+            let of = if wood { gem_core::map::Biome::Timber } else { gem_core::map::Biome::Stone } as u8;
+            let code = |row: i32, turned: bool, u: i32, v: i32| match h.wood {
+                Some(cell) => Some(Cell { cell, row: row as u32, turned }.code()),
+                None => self.pages.at(true, u.div_euclid(TILE), v.div_euclid(TILE)).map(|c| Cell { row: BOX + h.deep as u32, ..c }.code()),
+            };
+            if let Some(c) = code(h.deep, turned, h.from[0], h.from[1]) { self.slabs.push(Slab { pos: [x0, y0, low, c], size: [x1 - x0, y1 - y0], meta: [CEILING | PAGED, CEILINGS + of, 0, 0], ..Default::default() }); }
+            let round = !wood && x1 - x0 == y1 - y0;
+            let ([u0, v0], [u1, v1]) = (h.from, h.to);
+            for (face, p, long, row, t) in [(0, [x1, y0], y1 - y0, 0, (u1 - 1, v0)), (2, [x0, y0], y1 - y0, h.deep + h.broad(), (u0, v0)), (1, [x0, y1], x1 - x0, 0, (u0, v1 - 1)), (3, [x0, y0], x1 - x0, h.deep + h.broad(), (u0, v0))] {
+                if !round && (face % 2 == 0) != turned { continue; }
+                let Some(c) = code(row, false, t.0, t.1) else { continue };
+                self.slabs.push(Slab { pos: [p[0], p[1], low, c], size: [long, roof - low], meta: [WALL + face | PAGED, of, 0, 0], ..Default::default() });
             }
         }
     }
@@ -617,7 +625,7 @@ impl Level {
         for s in &mut self.slabs { for k in 0..4 {
             let (a, b) = match s.meta[0] & 15 { FLOOR | CEILING | WATER => (k & 1, k >> 1), w if (w - WALL) % 2 == 0 => (0, k & 1), _ => (k & 1, 0) };
             // Blocks out of a broken wall are half a tile wide and have no corner of a tile's to slip.
-            s.lift[k] = s.lift[k] * 2 + (s.size[0] >= 1. && slips(f, s.pos[0] as i32 + a as i32, s.pos[1] as i32 + b as i32)) as i16;
+            s.lift[k] = s.lift[k] * 2 + (s.size[0] >= 1. && (s.meta[0] & PAGED == 0 || s.size == [1.; 2]) && slips(f, s.pos[0] as i32 + a as i32, s.pos[1] as i32 + b as i32)) as i16;
         } }
     }
 

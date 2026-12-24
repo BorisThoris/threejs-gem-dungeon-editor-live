@@ -216,7 +216,7 @@ fn shrunk(texels: Vec<[u8; 4]>, (mut w, mut h): (u32, u32), levels: u32, light: 
 
 fn paper(d: &Device, rows: usize) -> [Texture; 2] {
     [TextureFormat::Rgba8UnormSrgb, TextureFormat::Rgba8Unorm].map(|format| d.create_texture(&TextureDescriptor {
-        label: Some("stones"), size: Extent3d { width: pages::WIDE as u32, height: (rows * pages::N) as u32, depth_or_array_layers: 1 }, mip_level_count: pages::LEVELS, sample_count: 1, dimension: TextureDimension::D2, format,
+        label: Some("stones"), size: Extent3d { width: pages::WIDE as u32, height: (rows * pages::N + pages::SPARE) as u32, depth_or_array_layers: 1 }, mip_level_count: pages::LEVELS, sample_count: 1, dimension: TextureDimension::D2, format,
         usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: None,
     }))
 }
@@ -502,21 +502,21 @@ impl Gpu {
         self.slabs.1 = Program::ALL.map(|k| slabs.partition_point(|s| s.program() < k) as u32..slabs.partition_point(|s| s.program() <= k) as u32);
     }
 
-    /// The rows of the page that are not as the card has them.
+    /// What of the page is not as the card has it.
     pub fn send_pages(&mut self, from: &mut Pages) {
         static LIGHT: std::sync::OnceLock<Light> = std::sync::OnceLock::new();
+        if from.fresh.is_empty() { return; }
         if from.rows() > self.pages.1 {
             // With room for what comes, but never more than any card has.
             let rows = from.rows().next_multiple_of(8).min(pages::MOST);
             self.pages = (paper(&self.device, rows), rows);
             self.to_draw = reads(&self.device, &self.group, &self.pages.0, &self.blank);
-            from.fresh.extend(0..from.rows());
+            from.fresh.clone_from(&from.all);
         }
-        const N: usize = pages::N;
-        for row in std::mem::take(&mut from.fresh) { for (k, to) in self.pages.0.iter().enumerate() {
-            let texels = from.sides[k][row * N * pages::WIDE..(row + 1) * N * pages::WIDE].to_vec();
+        for p in std::mem::take(&mut from.fresh) { for (k, to) in self.pages.0.iter().enumerate() {
+            let texels = (p.at.1..p.at.1 + p.size.1).flat_map(|v| from.sides[k][v * pages::WIDE + p.at.0..][..p.size.0].iter().copied()).collect();
             let light = (k == 0).then(|| LIGHT.get_or_init(Light::new));
-            shrunk(texels, (pages::WIDE as u32, N as u32), pages::LEVELS, light, |level, (w, h), texels| self.queue.write_texture(TexelCopyTextureInfo { texture: to, mip_level: level, origin: Origin3d { x: 0, y: row as u32 * h, z: 0 }, aspect: TextureAspect::All }, bytemuck::cast_slice(texels),
+            shrunk(texels, (p.size.0 as u32, p.size.1 as u32), pages::LEVELS, light, |level, (w, h), texels| self.queue.write_texture(TexelCopyTextureInfo { texture: to, mip_level: level, origin: Origin3d { x: p.at.0 as u32 >> level, y: p.at.1 as u32 >> level, z: 0 }, aspect: TextureAspect::All }, bytemuck::cast_slice(texels),
                 TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None }, Extent3d { width: w, height: h, depth_or_array_layers: 1 }));
         } }
     }

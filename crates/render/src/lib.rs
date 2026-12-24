@@ -61,6 +61,9 @@ use quality::{Pace, STEPS};
 use scene::{Scene, Shot};
 use wgpu::*;
 
+/// How many tiles' stones are looked at in one picture, or one room if that has more.
+const PAVES: usize = 64;
+
 /// What a shader is made from: its text as it was built in, but for the viewer (see `fresh`).
 #[cfg(not(feature = "look"))]
 fn source(_: &str, baked: &'static str) -> &'static str { baked }
@@ -282,7 +285,11 @@ impl Renderer {
         }
         self.level.tall(!self.gpu.low());
         let (new, changed) = self.level.build(floor);
-        if changed { self.gpu.send_slabs(&self.level.slabs); self.gpu.send_pages(&mut self.level.pages); }
+        if changed { self.gpu.send_slabs(&self.level.slabs); }
+        // A room or two at a time, those nearest first, so that no picture waits for the stones of a whole floor.
+        let eye = world.map_or([0.; 2], |w| [w.player.x, w.player.y]);
+        self.level.pages.fill(floor, eye, PAVES);
+        self.gpu.send_pages(&mut self.level.pages);
         if self.level.heaps.follow(world, &self.level.biomes, dt) { self.gpu.send_heaps(&self.level.heaps.slabs); }
         if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.under_sky { self.under_sky = floor.is_land(); self.dazzled = (self.under_sky && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.under_sky { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
         let fresh = self.level.update(floor);

@@ -46,7 +46,8 @@ impl Deep {
 /// What a grain is, in the builder's words. The bank's word for it is `stuff`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]
-pub enum Of { Stone, Mortar, Earth, Pebble, Wood, /// Wood where it is split.
+pub enum Of { Stone, Mortar, Earth, Pebble, Wood, /// Wood that has hung in the smoke of lamps for as long as the house stands.
+    Oak, /// Wood where it is split.
     Split, Iron, Rust, Brick, /// Red brick, never burnt black.
     Clay, /// What is left of a mortar that has been in the fire for years.
     Soot, Tile, Glaze, Bronze, Verdigris, Slime, /// Stone as pale as what it holds.
@@ -57,7 +58,7 @@ impl Of {
     /// The bank's word for it. It has none for mortar, brick, tile and earth yet: they are stone to the rules, as all of a wall was before.
     pub fn stuff(self) -> Stuff {
         use Of::*;
-        match self { Wood | Split => Stuff::Wood, Iron | Rust => Stuff::Iron, Bronze | Verdigris => Stuff::Gold, Of::Bone => Stuff::Bone, Glow => Stuff::Ember, _ => Stuff::Stone }
+        match self { Wood | Oak | Split => Stuff::Wood, Iron | Rust => Stuff::Iron, Bronze | Verdigris => Stuff::Gold, Of::Bone => Stuff::Bone, Glow => Stuff::Ember, _ => Stuff::Stone }
     }
     /// What it gives off of its own colour.
     pub fn glow(self) -> f32 { if self == Of::Glow { 0.3 } else { 0. } }
@@ -68,7 +69,7 @@ impl Of {
             // Where it has just broken it is pale.
             Stone => mat(STONE).up(if face { 1.5 } else { 2.3 }),
             Mortar => if face { mat(STONE).up(0.9) } else { mat(LINEN).up(-0.6) },
-            Earth => mat(DRAB), Pebble => mat(STONE).up(1.2), Wood => mat(WOOD).up(1.3), Split => mat(WOOD).up(2.4),
+            Earth => mat(DRAB), Pebble => mat(STONE).up(1.2), Wood => mat(WOOD).up(1.3), Split => mat(WOOD).up(2.4), Oak => mat(DARK_IRON).up(0.7),
             Iron => mat(DARK_IRON).up(1.6), Rust => mat(RUST).up(0.7), Brick => mat(DARK_IRON).up(1.6), Clay => mat(RUST).up(1.1), Soot => mat(BLACK).up(0.4),
             Tile => mat(TEAL).up(1.3), Glaze => mat(BLUE).up(0.7), Bronze => mat(GOLD).up(-0.1), Verdigris => mat(TEAL).up(1.4), Slime => mat(MOSS).up(1.),
             Pale => mat(LINEN).up(0.75), Of::Bone => mat(BONE).up(1.), Dark => mat(STONE).up(-0.7), Glow => mat(FIRE).up(-1.2),
@@ -351,7 +352,7 @@ pub fn seen(g: Lies, near: impl Fn(i32, i32) -> f32) -> Laid {
     Laid { of: g.of, stone: 0, rgb: hue(g.of, Deep::Face, step), normal, out: g.high * GRAIN, glow: g.of.glow() }
 }
 /// A squared beam `half` as wide as that is twice: the grain `along` it and `d` across from its middle. `id`: out of which tree.
-pub fn beam(along: i32, d: f32, half: f32, id: i32) -> Lies { let b = looks::beam(along, d, half, 0., id); Lies { of: b.of, high: b.high, tone: b.tone } }
+pub fn beam(along: i32, d: f32, half: f32, id: i32) -> Lies { let b = looks::beam(along, d, half, 0., id); Lies { of: Of::Oak, high: b.high, tone: b.tone } }
 
 #[cfg(test)]
 mod tests {
