@@ -79,6 +79,17 @@ pub enum Packet {
     Party { secret: u64, seat: usize, reign: u8, said: Said },
 }
 
+impl Why {
+    /// What to tell the player.
+    pub fn says(self) -> &'static str { match self {
+        Why::Rules => "Your game and the host's are not the same version. Bring both up to date, with the same added creatures and rooms.",
+        Why::Full => "There are four of them already.",
+        Why::Shut => "The host is not letting anybody in.",
+        Why::SentOff => "You are not in this party any more.",
+        Why::Silence => "Nobody answers there.",
+        Why::Broken => "The way into their dungeon was lost.",
+    } }
+}
 fn why(n: u8) -> Option<Why> { [Why::Rules, Why::Full, Why::Shut, Why::SentOff, Why::Silence, Why::Broken].into_iter().find(|w| *w as u8 == n) }
 /// Names are shown to others: no more than fit, and nothing that is not a letter of some kind.
 pub fn tidy(name: &str) -> String { name.chars().filter(|c| !c.is_control() && !('\u{200b}'..='\u{200f}').contains(c) && !('\u{202a}'..='\u{202e}').contains(c) && !('\u{2066}'..='\u{2069}').contains(c)).take(NAME).collect::<String>().trim().into() }
