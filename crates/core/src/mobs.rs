@@ -608,7 +608,7 @@ impl World {
         }
     }
     /// A thief that is shaken lets go of what it took.
-    pub(crate) fn lets_go(&mut self, m: &mut Mob) { if m.kind == MobKind::Cutpurse && m.lets_go() { let room = self.floor.room_of(m.x, m.y).max(0) as usize; self.floor.add_thing(ThingKind::Gem, m.x, m.y, room); } }
+    pub(crate) fn lets_go(&mut self, m: &mut Mob) { if m.kind == MobKind::Cutpurse && m.lets_go() { let room = self.floor.room_of(m.x, m.y).max(0) as usize; let i = self.floor.add_thing(ThingKind::Gem, m.x, m.y, room).id; self.goods_fall(i, crate::tuning::lying::FROM_BOX, gem_matter::V::default()); } }
 
     fn sentry(&mut self, m: &mut Mob) {
         m.v = (m.v + SENTRY_SPIN * DT).rem_euclid(PI * 2.);
@@ -723,7 +723,7 @@ impl World {
         m.hp = 0;
         if !self.sim.wild { self.stats.kills += 1; self.emit(Ev::Kill, m.x, m.y, 0.); }
         // The bones went down armed, some of them.
-        if m.kind == MobKind::Bonehand && self.rng().chance(0.55) { let room = self.floor.room_of(m.x, m.y).max(0) as usize; let n = self.rng().int(1, 3); self.floor.add_thing(ThingKind::Charges, m.x, m.y, room).n = n; }
+        if m.kind == MobKind::Bonehand && self.rng().chance(0.55) { let room = self.floor.room_of(m.x, m.y).max(0) as usize; let n = self.rng().int(1, 3); let t = self.floor.add_thing(ThingKind::Charges, m.x, m.y, room); t.n = n; let i = t.id; self.goods_fall(i, crate::tuning::lying::FROM_BOX, gem_matter::V::default()); }
         match m.kind {
             MobKind::Crown => self.crown_falls(m.x, m.y),
             MobKind::Bonehand | MobKind::Husk => self.emit(Ev::BoneDown, m.x, m.y, 0.),
