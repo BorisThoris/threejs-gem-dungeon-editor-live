@@ -11,9 +11,10 @@ use std::collections::BTreeMap;
 
 fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) }
 /// The same for each of so many floors, on every depth, in the order of the seeds.
-fn each<T: Send>(n: u32, of: impl Fn(u32, u32) -> T + Sync) -> Vec<Vec<T>> {
+fn each<T: Send>(n: u32, of: impl Fn(u32, u32) -> T + Sync) -> Vec<Vec<T>> { (1..=FLOORS).map(|d| many(n, |s| of(s, d))).collect() }
+fn many<T: Send>(n: u32, of: impl Fn(u32) -> T + Sync) -> Vec<T> {
     let of = &of;
-    (1..=FLOORS).map(|d| std::thread::scope(|s| (0..4).map(|t| s.spawn(move || (n * t / 4..n * (t + 1) / 4).map(|k| of(seed(k), d)).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|h| h.join().unwrap()).collect())).collect()
+    std::thread::scope(|s| (0..4).map(|t| s.spawn(move || (n * t / 4..n * (t + 1) / 4).map(|k| of(seed(k))).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|h| h.join().unwrap()).collect())
 }
 /// A floor with whoever lives on it, before the first step.
 fn opened(seed: u32, depth: u32) -> World {
@@ -178,7 +179,9 @@ fn there_is_as_much_of_everything_as_there_was() {
         ("made", [0.502, 1.322, 1.938], 0.12), ("mobs", [14.98, 26.96, 28.39], 0.04), ("mob Bonehand", [4.98, 7.96, 10.68], 0.01), ("thing Vein", [2., 3., 4.], 0.01), ("thing Ore", [0.442, 2.341, 3.556], 0.15),
         ("mob Rat", [3.05, 4.46, 5.32], 0.08), ("mob Louse", [1.93, 3.13, 1.15], 0.25), ("thing Gem", [8.95, 11.04, 13.00], 0.03), ("thing Barrel", [14.44, 17.44, 18.48], 0.08),
     ];
-    let by: Vec<_> = each(400, |s, d| tally(&opened(s, d))).iter().map(|a| mean(a)).collect();
+    let mut by: Vec<_> = each(400, |s, d| tally(&opened(s, d))).iter().map(|a| mean(a)).collect();
+    // Most first floors have no ore and some have two: a mean of 400 is easily 9 % off, one of 2000 only 4 %.
+    by[0].insert("thing Ore".into(), many(2000, |s| tally(&opened(s, 1)).get("thing Ore").copied().unwrap_or(0.)).iter().sum::<f64>() / 2000.);
     for (k, were, within) in WERE { for (d, was) in were.into_iter().enumerate() {
         let is = by[d].get(k).copied().unwrap_or(0.);
         println!("{k:14} depth {}: {is:.3}, and was {was:.3}", d + 1);
@@ -187,8 +190,8 @@ fn there_is_as_much_of_everything_as_there_was() {
     // Over all three there are enough of them to be stricter.
     let made: f64 = by.iter().map(|b| b["made"]).sum();
     assert!((made / 3.762 - 1.).abs() < 0.04, "{made:.3} rooms made of something to a run, and there were 3.762");
-    // As many of each in the barrels.
-    for b in &by { let of = |s: &str| b[&format!("barrel {s}")]; assert!((of("water") / of("empty") - 1.).abs() < 0.08 && (of("lamp oil") / of("empty") - 1.).abs() < 0.08); }
+    // As many of each in the barrels. They stand together, so it takes as many floors to tell.
+    for b in each(2000, |s, d| tally(&World::lab_on(Floor::generate(s, d, Options::default())))).iter().map(|a| mean(a)) { let of = |s: &str| b[&format!("barrel {s}")]; assert!((of("water") / of("empty") - 1.).abs() < 0.08 && (of("lamp oil") / of("empty") - 1.).abs() < 0.08); }
 }
 
 /// The builders go by the ground before there is a floor, and everybody after them by what lies under it: the same thing.

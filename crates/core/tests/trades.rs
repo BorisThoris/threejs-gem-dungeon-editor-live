@@ -48,7 +48,11 @@ fn a_mine_has_what_was_dug_for_and_an_archive_knows_what_is_walled_up() {
         for r in w.floor.rooms.iter().filter(|r| r.kind == RoomKind::Normal) {
             let n = w.floor.things.iter().filter(|t| t.room == r.id && t.kind == ThingKind::Ore).count();
             match w.floor.site(r.id).purpose {
-                Purpose::Mine => (mines, ore) = (mines + 1, ore + n),
+                Purpose::Mine => {
+                    // Only a room that tells what happened in it has nothing else to say.
+                    assert!(n > 0 || w.secrets.scenes.iter().any(|s| s.room == r.id), "nothing to dig for in {}, seed {} depth {}", r.name, w.seed, w.depth);
+                    (mines, ore) = (mines + 1, ore + n);
+                }
                 p => {
                     (rooms, other) = (rooms + 1, other + n);
                     if p == Purpose::Archive && !w.secrets.hollows.is_empty() { told += 1; assert!(w.floor.things.iter().any(|t| t.room == r.id && t.kind == ThingKind::Slip), "nothing written down in {}", r.name); }
