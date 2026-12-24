@@ -1522,6 +1522,8 @@ pub mod ground {
     pub const THICK: f32 = 0.13;
     pub const LASTS: f32 = 6.;
     pub const MOST: f32 = 6.;
+    /// How thick a floor is where somebody digs through it.
+    pub const WHOLE: f32 = 1.;
     /// It is weighed once in so many steps. It shows cracks when so much of it is used up, and once all is, it warns for so many seconds.
     pub const EVERY: u32 = 8;
     pub const CRACKS: f32 = 0.25;
@@ -2961,6 +2963,17 @@ pub mod picks {
     pub const OVERHEAD: f32 = 1.85;
     pub const ROOF: f32 = 0.04;
     pub const CRUMBS: usize = 10;
+    /// How many blocks held on all sides one has to break to be through a floor. Half way down one hears what is below; and where the hole gets
+    /// deeper to look at, and by how much.
+    pub const DEEP: f32 = 5.5;
+    pub const HALF_WAY: f32 = 0.5;
+    /// What stands further than this from the line of a blow at the floor is not in its way.
+    pub const ASIDE: f32 = 0.6;
+    /// However soft it is, no blow takes more of a floor than this.
+    pub const AT_MOST: f32 = 0.17;
+    pub const NOTCHES: [(f32, f32); 2] = [(0.25, 0.1), (0.6, 0.1)];
+    /// Tiles from a stair.
+    pub const FROM_STAIRS: f32 = 2.5;
     /// Of the rooms where rock is bare and nobody mined, so many have one lying in them.
     pub const IN_ROCK: f32 = 0.2;
 }

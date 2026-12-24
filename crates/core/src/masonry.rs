@@ -263,6 +263,10 @@ pub(crate) fn fresh(f: &Floor, x: i32, y: i32) -> Wall {
     w
 }
 
+fn tough(b: &gem_matter::breaks::Bears) -> f32 { (b.pressed * b.pulled).sqrt() * TOUGH }
+/// What a block of that takes before it comes out, held on every side.
+pub(crate) fn stands(of: Stuff) -> f32 { tough(of.bears()).min(of.row().edge * CUTS).max(0.1) }
+
 impl World {
     /// The blocks of a tile of wall, laid if this is the first that anything has bitten out of it.
     pub(crate) fn wall_laid(&mut self, x: i32, y: i32) -> usize {
@@ -319,7 +323,7 @@ impl World {
         let joined = (0..6).filter(|d| !matches!(self.wall_next(n, k, *d), Next::Nothing)).count() as f32;
         let w = &mut self.floor.walls.of[n];
         let b = w.stuffs[k].bears();
-        let stands = ((b.pressed * b.pulled).sqrt() * TOUGH).min(edge) * (ALONE + (1. - ALONE) * joined / 6.);
+        let stands = tough(b).min(edge) * (ALONE + (1. - ALONE) * joined / 6.);
         let (had, was) = (w.sound[k] * stands, w.worn(k));
         w.sound[k] = (w.sound[k] - force / stands).max(0.);
         self.floor.walls.wears += (w.worn(k) != was) as u32;
