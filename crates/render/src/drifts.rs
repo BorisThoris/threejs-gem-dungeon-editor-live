@@ -4,7 +4,8 @@
 //! two walls. Doorways, steps, water and whatever has to be seen in the floor stay clear. It is worked out with the floor and
 //! costs nothing after that but its drawing. The rules know nothing of it.
 
-use crate::level::{CRUMBS, EARTH, EDGES, FLOOR, Slab, solid};
+use crate::level::{CRUMBS, TURNED, EARTH, EDGES, FLOOR, Slab, solid};
+use gem_core::land::Soil;
 use gem_core::form::{Form, UNIT, age};
 use gem_core::map::{Floor, ThingKind, Tile, is_trap};
 use gem_core::rng::Rng;
@@ -54,20 +55,21 @@ impl Lies {
 impl Drifts {
     pub fn build(&mut self, f: &Floor, form: &Form, biomes: &[u8], slabs: &mut Vec<Slab>) {
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
-        let mut bare: Vec<bool> = (0..f.tiles.len()).map(|i| f.tiles[i] != Tile::Floor || f.door_at[i] >= 0 || f.steps_in(i).is_some() || f.slopes(i)).collect();
+        let mut bare: Vec<bool> = (0..f.tiles.len()).map(|i| f.tiles[i] != Tile::Floor || f.door_at[i] >= 0 || f.steps_in(i).is_some() || f.slopes(i) && !f.is_land() || f.ground[i] >= f.ceil[i]).collect();
         for t in &f.things { if is_trap(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice) { bare[f.idx(t.x, t.y)] = true; } }
         let open = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w * N && y < f.h * N && !bare[id(x / N, y / N)];
-        let [mut earth, mut chips, mut keep] = [rests(Stuff::Earth).unwrap(), rests(Stuff::Sand).unwrap(), 1.].map(|s| Lies::new(f.w, f.h, s));
+        let [mut earth, mut chips, mut keep] = [rests(Stuff::Earth).unwrap() * DRAWN, rests(Stuff::Sand).unwrap() * DRAWN, 1.].map(|s| Lies::new(f.w, f.h, s));
 
         for y in 0..f.h { for x in 0..f.w {
             if bare[id(x, y)] { continue; }
-            let old = usize::try_from(f.room_at[id(x, y)]).map_or(0.75, |r| age(f, r));
+            // Above ground it is three hundred years for all.
+            let old = if f.is_land() { 0.9 } else { usize::try_from(f.room_at[id(x, y)]).map_or(0.75, |r| age(f, r)) };
             for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
                 let (a, b) = (x + dx, y + dy);
                 // The corners of the pieces along this side.
                 let along = |s: i32| match k { 0 => (x * N, y * N + s), 1 => (x * N + s, y * N), 2 => ((x + 1) * N, y * N + s), _ => (x * N + s, (y + 1) * N) };
-                if !solid(f, a, b) {
-                    if bare[id(a, b)] || (f.ground[id(a, b)] - f.ground[id(x, y)]).abs() > LEDGE { for s in 0..=N { keep.put(along(s), BARE); } }
+                if !solid(f, a, b) || f.is_land() && f.soil[id(a, b)] != Soil::Built {
+                    if !solid(f, a, b) && (bare[id(a, b)] || f.slopes(id(a, b)) != f.slopes(id(x, y)) || !f.slopes(id(x, y)) && (f.ground[id(a, b)] - f.ground[id(x, y)]).abs() > LEDGE) { for s in 0..=N { keep.put(along(s), BARE); } }
                     continue;
                 }
                 let ends = EDGES[k].0.map(|c| (x + (c & 1) as i32, y + (c >> 1) as i32));
@@ -79,7 +81,7 @@ impl Drifts {
                     // Off two walls at once.
                     let turns = s == 0 && solid(f, x - dy.abs(), y - dx.abs()) || s == N && solid(f, x + dy.abs(), y + dx.abs());
                     if turns { much *= 2.; }
-                    chips.put(along(s), wedge(much, chips.steep));
+                    chips.put(along(s), wedge(much, chips.steep).min(HAND));
                 }
                 if let Some(b) = form.bite(x, y, k) {
                     // How high the hole is, at the end where it is highest.
@@ -109,18 +111,23 @@ impl Drifts {
             let tops = tops.map(|h| if h < 0.004 { RIM } else { h });
             let (tx, ty) = (x / N, y / N);
             let g = f.ground[id(tx, ty)];
+            // On a slope each corner has its own ground, and the wall it lies against is no rock.
+            let tilts = f.slopes(id(tx, ty));
+            let foot = if tilts { let own = f.corners(tx, ty); at.map(|c| gem_core::land::rise(own, (c.0 - tx * N) as f32 / N as f32, (c.1 - ty * N) as f32 / N as f32)) } else { [g; 4] };
+            let g = if tilts { foot.iter().sum::<f32>() / 4. } else { g };
             // It reaches the wall where the wall is at that height.
             let nudge = std::array::from_fn(|k| {
                 let (u, v) = ((at[k].0 - tx * N) as f32 / N as f32, (at[k].1 - ty * N) as f32 / N as f32);
                 let o = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| form.offset(tx + a, ty + b, g + tops[k]));
                 [0, 1].map(|j| ((o[0][j] as f32 * (1. - u) + o[1][j] as f32 * u) * (1. - v) + (o[2][j] as f32 * (1. - u) + o[3][j] as f32 * u) * v).round() as i8)
             });
+            let stands: [f32; 4] = std::array::from_fn(|k| foot[k] + tops[k]);
             let byte = |v: f32| (v * N as f32 / 1.5 * 127.).round().clamp(-127., 127.) as i8;
-            let (e, s) = ([0, 0, 2, 2].map(|k| byte(tops[k] - tops[k + 1])), [0, 1, 0, 1].map(|k| byte(tops[k] - tops[k + 2])));
-            let of = if dirt.iter().sum::<f32>() > dust.iter().sum::<f32>() { EARTH } else { CRUMBS };
+            let (e, s) = ([0, 0, 2, 2].map(|k| byte(stands[k] - stands[k + 1])), [0, 1, 0, 1].map(|k| byte(stands[k] - stands[k + 2])));
+            let of = if tilts { TURNED } else if dirt.iter().sum::<f32>() > dust.iter().sum::<f32>() * 0.6 { EARTH } else { CRUMBS };
             let biome = biomes[id(tx, ty)];
             slabs.push(Slab { pos: [x as f32 / N as f32, y as f32 / N as f32, g, g], size: [1. / N as f32; 2], meta: [FLOOR, biome | biome << 4, 0, of],
-                lift: tops.map(|h| (h * 256.).round() as i16), lean: [e, s], nudge, ..Default::default() });
+                lift: stands.map(|h| ((h - g) * 256.).round() as i16), lean: [e, s], nudge, ..Default::default() });
             self.tops.insert((x, y), tops);
         } }
     }

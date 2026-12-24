@@ -298,6 +298,8 @@ pub const MOST: u8 = 96;
 pub(crate) const EARTH: u8 = 127;
 /// And what crumbled off a wall.
 pub(crate) const CRUMBS: u8 = 125;
+/// Earth on earth, outdoors.
+pub(crate) const TURNED: u8 = 124;
 /// A crack that opens, in four steps, and one that has closed.
 pub const CRACKS: u8 = 100;
 pub const SCAR: u8 = 110;
@@ -378,7 +380,7 @@ impl Level {
         self.slabs.clear();
         self.drifts = Default::default();
         self.lids.clear();
-        if f.is_land() { self.build_land(f); self.build_rubble_top(f); self.stone_decks(f); self.loosen(f); self.slabs.sort_by_key(Slab::program); return (new, true); }
+        if f.is_land() { self.build_land(f); self.build_rubble_top(f); self.stone_decks(f); if let Some(form) = &self.form { self.drifts.build(f, form, &self.biomes, &mut self.slabs); } self.loosen(f); self.slabs.sort_by_key(Slab::program); return (new, true); }
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         // Where the ground, or the water, can be seen to be.
         let ground = |x: i32, y: i32| snap(f.ground[id(x, y)] - if f.tiles[id(x, y)] == Tile::Water { SUNK } else { 0. });

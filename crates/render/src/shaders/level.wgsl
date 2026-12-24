@@ -168,9 +168,10 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
     // what is broken still stick out, here further and there less.
     // What crumbled off a wall is as coarse as it is hard, and has the colour of all that wall.
     let crumbs = m.meta_.w == 125u;
-    var earth = (m.meta_.w == 127u || crumbs) && kind != 1u;
+    let turned = m.meta_.w == 124u;
+    var earth = (m.meta_.w == 127u || crumbs || turned) && kind != 1u;
     // Where it lies thinner than a crumb is high there is one here and one there, and floor between them.
-    if (earth && !wall) {
+    if (earth && !wall && !turned) {
         let p = floor(m.at.xy * GRAINS); earth = m.real.z - m.base > 0.002 + 0.024 * hash(p + 5.0);
         if (!earth) { n = normalize(n - vec3f(m.lean, 0.0)); }
     }
@@ -184,7 +185,10 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
             color = mix(tint(PATH_DARK, b), tint(PATH_LIGHT, b), k).rgb * vec3f(0.5, 0.45, 0.42);
             if (crumbs) {
                 let q = floor(m.at.xy * GRAINS); let stone = hash(floor(q / 2.0 + noise(q * 0.6)) + 9.0);
-                color = textureSampleGrad(wall_color, chunky, vec2f(0.5), layer, vec2f(9.0, 0.0), vec2f(0.0, 9.0)).rgb * select(0.34 + 0.3 * floor(hash(q) * 4.0) / 3.0, 1.15, stone > 0.88);
+                // Mortar is pale and shows on a dark floor. On a pale one it is the dirt in it that shows.
+                let own = textureSampleGrad(wall_color, chunky, vec2f(0.5), layer, vec2f(9.0, 0.0), vec2f(0.0, 9.0)).rgb; let under = dot(textureSampleGrad(flat_color, chunky, vec2f(0.5), layer, vec2f(9.0, 0.0), vec2f(0.0, 9.0)).rgb, vec3f(0.3, 0.59, 0.11));
+                let grey = dot(own, vec3f(0.3, 0.59, 0.11)); let tone = select(max(under * 1.45, 0.07), under * 0.42, under > 0.15);
+                color = mix(own / max(grey, 0.01), vec3f(1.12, 1.0, 0.8), 0.5) * tone * select(0.5 + 0.7 * floor(hash(q) * 4.0) / 3.0, 1.6, stone > 0.88);
             }
             n = facet; glow = 0.0; gloss = 0.0;
         }

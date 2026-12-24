@@ -208,6 +208,7 @@ impl Floor {
         f.roads();
         f.heap_earth();
         f.lay_gardens();
+        f.wash_and_wear();
         f.settle();
         let (x, y) = country::STREAM[0];
         f.springs.push(crate::stream::Spring { x: x as i32 - 1, y: y as i32, wide: 2, high: None });
