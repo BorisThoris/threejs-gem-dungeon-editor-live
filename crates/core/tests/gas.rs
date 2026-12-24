@@ -130,6 +130,23 @@ fn there_is_never_more_of_it_than_can_be_looked_after() {
     assert!(w.smoke.tiles().len() <= TILES_MAX && w.smoke.tiles().len() > TILES_MAX / 2, "{}", w.smoke.tiles().len());
 }
 
+/// Many pour at once, before the thinnest are cleared away.
+#[test]
+fn however_many_pour_at_once_there_is_never_more_than_that() {
+    let mut w = World::lab_on(Floor::generate(77, 3, Options::default()));
+    w.mobs.clear();
+    let open: Vec<(f32, f32)> = (0..w.floor.tiles.len()).filter(|i| w.floor.tiles[*i].open() && w.floor.flags[*i] & OPAQUE == 0).map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5)).collect();
+    assert!(open.len() > TILES_MAX + POURS_OVER);
+    for p in &open { w.air_add(Stuff::Ash, p.0, p.1, 0.1); }
+    assert_eq!(w.smoke.tiles().len(), TILES_MAX + POURS_OVER);
+    w.audit().unwrap();
+    // The thickest is what is kept.
+    let last = open[open.len() - 1];
+    w.air_add(Stuff::Water, last.0, last.1, 0.9);
+    assert!(w.air_of(Stuff::Water, last.0, last.1) > 0.8);
+    w.audit().unwrap();
+}
+
 /// Whether somebody across the room has seen the player yet, in so many seconds.
 fn seen(w: &World) -> bool { !w.air_hides((w.player.x, w.player.y, w.player.z + 1.25), (9.5, 3.5, w.floor.ground_at(9.5, 3.5) + 1.2)) }
 #[test]
