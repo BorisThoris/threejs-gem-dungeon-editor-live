@@ -53,7 +53,7 @@ fn along(mut w: World, greedy: bool, minutes: f32, crown: bool, seen: &mut [u32;
         let is = now(&w);
         let new = (0..11).any(|m| is[m] && !here[m]);
         if (new || k >= next) && beside.len() < 4 && w.player.lives > 0 {
-            let text = w.save();
+            let text = w.save_exact();
             let r = World::resume(&text).unwrap_or_else(|| panic!("{what}, step {k}: not a save. {}", w.save_why_not()));
             if let Some(d) = w.save_differs(&r) { panic!("{what}, step {k}: read back otherwise, at {d}"); }
             for m in 0..11 { if is[m] { here[m] = true; seen[m] += 1; } }
@@ -73,7 +73,7 @@ fn along(mut w: World, greedy: bool, minutes: f32, crown: bool, seen: &mut [u32;
             _ => {}
         }
     }
-    if matches!(w.phase, Phase::Won | Phase::Lost) { assert_eq!(w.save(), "", "{what}: there is nothing to go back to"); }
+    if matches!(w.phase, Phase::Won | Phase::Lost) { assert_eq!(w.save_exact(), "", "{what}: there is nothing to go back to"); }
     (taken, played)
 }
 
@@ -569,7 +569,7 @@ fn what_is_kept_of_the_place_above_goes_before_what_a_save_says() {
     let mut w = World::above(7, Delver::ALL[0]);
     w.home.folk[0].met = true;
     w.shown.stuffs = 9;
-    let text = w.save();
+    let text = w.save_exact();
     let own = World::resume(&text).unwrap();
     assert_eq!((own.home.folk[0].met, own.shown.stuffs), (true, 9), "nobody says otherwise");
     let mut home = home::Home::default();
@@ -598,7 +598,7 @@ fn every_save_on_the_way_can_be_read() {
             for k in 0..(150. / DT) as u32 {
                 let is = now(&w);
                 if (k % 60 == 0 || is != was && k % 7 == 0) && w.player.lives > 0 && !matches!(w.phase, Phase::Won | Phase::Lost) {
-                    let no = match World::resume(&w.save()) { None => Some(w.save_why_not()), Some(r) => w.save_differs(&r) };
+                    let no = match World::resume(&w.save_exact()) { None => Some(w.save_why_not()), Some(r) => w.save_differs(&r) };
                     if let Some(no) = no { wrong.entry(no).or_insert_with(|| format!("run {n}, seed {seed}, floor {}, {k} steps on, {:?}", w.depth, w.phase)); }
                     read += 1;
                     floors[w.depth as usize] += 1;
@@ -628,7 +628,7 @@ fn a_run(seed: u32, seconds: f32) -> World {
 #[test]
 fn a_damaged_save_is_no_save() {
     let w = a_run(5, 60.);
-    let text = w.save();
+    let text = w.save_exact();
     assert!(World::resume(&text).is_some());
     let mut r = rng::Rng::new(9);
     for k in 0..600 {
@@ -678,14 +678,14 @@ fn an_old_save_gives_the_start_of_its_floor() {
     assert_eq!((start.time, start.checkpoint()), (0., w.checkpoint()));
     let start = World::resume(&w.checkpoint_now()).expect("and what is left");
     // The same line, from a build whose world has another shape.
-    let text = w.save();
+    let text = w.save_exact();
     let words: Vec<&str> = text.splitn(5, ' ').collect();
     let of = "0123456789abcdef";
     let sum = [of, words[3], words[4]].iter().flat_map(|s| s.bytes()).fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
     let old = World::resume(&format!("gem2 {of} {sum:016x} {} {}", words[3], words[4])).expect("it still says where the floor began");
     assert_eq!(start.save_differs(&old), None);
     assert!(World::resume(&format!("gem2 {of} {} {} {}", words[2], words[3], words[4])).is_none(), "its sum is wrong");
-    assert_eq!(World::lab(3).save(), "", "the lab is not saved");
+    assert_eq!(World::lab(3).save_exact(), "", "the lab is not saved");
 }
 
 /// What was used on a floor is gone when it has to be begun again, and what was found there is not got twice.
@@ -741,7 +741,7 @@ fn a_save_of_another_build_is_entered_without_harm() {
     let mut w = World::resume(text).expect("it gives the start of its floor");
     assert_eq!((w.seed, w.depth, w.time, w.player.lives), (7, 1, 0., 3));
     w.audit().unwrap();
-    let r = World::resume(&w.save()).expect("and is saved as this build saves");
+    let r = World::resume(&w.save_exact()).expect("and is saved as this build saves");
     assert_eq!(w.save_differs(&r), None);
     let mut bot = Bot::new(true);
     for k in 0..60 * 60 { let i = bot.play(&w); step(&mut w, &mut [], &i, k, "an old run"); if k % 200 == 0 { w.audit().unwrap(); } }
@@ -754,8 +754,8 @@ fn a_save_of_another_build_is_entered_without_harm() {
     w = World::resume(&line).expect("a run that has a lake further down");
     for k in 0..200 { w.step(&about(k)); }
     (w.player.lives, w.player.charges) = (2, 1);
-    let exact = World::resume(&w.save()).unwrap();
-    let other = World::resume(&of_another_build(&w.save())).expect("it gives the start of its floor");
+    let exact = World::resume(&w.save_exact()).unwrap();
+    let other = World::resume(&of_another_build(&w.save_exact())).expect("it gives the start of its floor");
     assert_eq!((exact.time, other.time), (w.time, 0.));
     for r in [&exact, &other] { assert_eq!((r.odds.draw, r.odds.on, &r.odds.known), (odd::Draw { what: Some(odd::Odd::Lake), deep: 2 }, None, &knew)); assert_eq!((r.player.lives, r.player.charges), (2, 1)); }
 }
@@ -802,11 +802,4 @@ fn a_save_is_small_and_quick() {
         assert!(text.len() < most, "{what}: {} letters", text.len());
         assert!(w.grains.len() <= GRAINS_MAX);
     }
-}
-
-#[test]
-fn zz_line() {
-    let mut line = World::new(11, Delver::ALL[0]).checkpoint().to_string();
-    for (key, is) in [("depth", "2"), ("items", "0,1,3"), ("known", "0,3"), ("charges", "6"), ("lives", "2"), ("max", "4"), ("gems", "3"), ("taken", "9"), ("spent", "6"), ("oil", "71.5"), ("ether", "37.5"), ("relics", "1"), ("store", "Iron:40,Bone:10"), ("deeds", "1"), ("wounds", "0.5,0,0.25,0,0.3,1.5")] { line = line.split(' ').map(|p| match p.split_once('=') { Some((k, _)) if k == key => format!("{k}={is}"), _ => p.to_string() }).collect::<Vec<_>>().join(" "); }
-    println!("LINE {}", World::resume(&line).unwrap().checkpoint());
 }

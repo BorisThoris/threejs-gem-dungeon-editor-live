@@ -31,7 +31,8 @@ pub struct Game {
     pub alpha: f32, pub view: View, /// Plays by itself when set.
     pub bot: Option<Bot>,
     store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, over: bool, /// Something has happened that has to be written down, how much play since that was last done, and that there was no room.
-    due: bool, since: f32, no_room: bool, /// A run begins in the yard above and not on the first floor. The shell sets it.
+    due: bool, since: f32, no_room: bool, /// Only tests: the run is kept as it stands, whatever `tuning::save::EXACT` says.
+    exact: bool, /// A run begins in the yard above and not on the first floor. The shell sets it.
     pub hub: bool, home: gem_core::home::Home, dives: u32, /// Gems of this run, as of the last frame.
     taken: i32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
     pub tools: Tools,
@@ -59,7 +60,7 @@ impl Game {
         let saved = if kept.is_some() { saved } else { String::new() };
         Game {
             world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
-            home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, hub: false, dives: 0, taken: 0, lab: false, tools: Tools::default(),
+            home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, exact: false, hub: false, dives: 0, taken: 0, lab: false, tools: Tools::default(),
             taping: false, tape: None,
         }
     }
@@ -122,11 +123,13 @@ impl Game {
         if self.lab { return; }
         // At the title there is nothing to save, and what is saved stays: only `Quit` and the end of a run clear it.
         let Some(w) = &self.world else { return };
-        self.saved = w.save();
+        let now = if self.exact { w.save_exact() } else { w.save() };
+        if now == self.saved && !self.no_room { return; }
+        self.saved = now;
         if self.store.put("run", &self.saved) { return; }
         // The start of the floor is a line or two. If there is no room for that either, nothing is better than what was there:
         // it is from before whatever has just happened.
-        if !self.store.put("run", &w.checkpoint_now()) { self.store.put("run", ""); }
+        if !self.saved.starts_with("gem2 ") || !self.store.put("run", &w.checkpoint_now()) { self.store.put("run", ""); }
         if !std::mem::replace(&mut self.no_room, true) { self.ui.say("There is no room to keep all of this run. Leave, and you begin this floor again."); }
     }
     /// Writes the run down if it is time: see `keep`.
@@ -251,7 +254,7 @@ impl Game {
             (Action::Start { .. }, Some(_)) if self.lab => self.again(),
             (Action::Start { delver, seed }, _) => self.start(delver, seed),
             (Action::Resume, _) => if let Some(w) = World::resume_as(&self.saved, self.home.clone(), Shown::of(&self.records)) {
-                let (from, runs) = (self.saved.clone(), w.phase == Phase::Play);
+                let (from, runs) = (self.saved.clone(), w.phase == Phase::Play && w.time > 0.);
                 self.lab = false;
                 self.enter(w);
                 if runs { (self.held, self.alpha) = (crate::keep::BREATH, 1.); }
@@ -456,7 +459,7 @@ mod tests {
     struct Away(std::path::PathBuf);
     impl Away {
         fn new(name: &str) -> Away { let d = std::env::temp_dir().join(format!("gem-dungeon-{name}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); Away(d) }
-        fn open(&self) -> Game { Game::new(&gem_art::Atlas::load(), Store::Folder(self.0.clone())) }
+        fn open(&self) -> Game { Game { exact: true, ..Game::new(&gem_art::Atlas::load(), Store::Folder(self.0.clone())) } }
         /// The program, started again, and gone on with; it was never told that it would stop.
         fn again(&self) -> Game { let mut g = self.open(); g.act(Action::Resume); g }
     }
@@ -563,7 +566,7 @@ mod tests {
     fn where_there_is_no_room_the_floor_is_kept() {
         for (most, line) in [(2000, true), (20, false)] {
             let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::from([("run".to_string(), "something old".to_string())])));
-            let open = || Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), most));
+            let open = || Game { exact: true, ..Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), most)) };
             let mut g = open();
             g.start(Delver::ALL[0], Some(7));
             assert!(g.no_room);
@@ -627,24 +630,54 @@ mod tests {
     /// Whoever had a run going in the build before this one, which kept the start of a floor and nothing else, goes on with all they had.
     #[test]
     fn a_run_of_the_build_before_comes_with_all_it_had() {
+        use gem_matter::Stuff;
         let (run, rec) = (include_str!("../../core/tests/saves/run-of-the-build-before.txt").trim(), include_str!("../../core/tests/saves/records-before-above.txt").trim());
-        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::from([("run".to_string(), run.to_string()), ("records".to_string(), rec.to_string())])));
-        let open = || { let mut g = Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), usize::MAX)); assert!(!g.ui.kept.is_empty(), "it is offered"); g.act(Action::Resume); g };
-        let had = |g: &Game| {
-            let (w, r) = (g.world.as_ref().expect("it can be read"), &g.records);
-            let p = &w.player;
-            assert_eq!((w.depth, p.lives, p.max_lives, p.gems, p.charges, p.ether, p.oil), (2, 2, 4, 3, 6, 37.5, 71.5));
-            assert_eq!(p.items, [Item::ALL[0], Item::ALL[1], Item::ALL[3]]);
-            assert_eq!([gem_matter::Stuff::Iron, gem_matter::Stuff::Bone].map(|s| p.craft.store.of(s)), [40, 10]);
-            assert!(p.wounds.any() && p.relics.len() == 1 && w.deeds.len() == 1 && w.stats.taken == 9);
-            assert_eq!((r.runs, r.escapes, r.best_haul, r.gems_ever, r.escaped_as.len()), (12, 3, 17, 140, 2));
-        };
+        for exact in [false, true] {
+            let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::from([("run".to_string(), run.to_string()), ("records".to_string(), rec.to_string())])));
+            let open = || { let mut g = Game { exact, ..Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), usize::MAX)) }; assert!(!g.ui.kept.is_empty(), "it is offered"); g.act(Action::Resume); g };
+            let had = |g: &Game| {
+                let (w, r) = (g.world.as_ref().expect("it can be read"), &g.records);
+                let p = &w.player;
+                assert_eq!((w.depth, w.time, p.lives, p.max_lives, p.gems, p.charges, p.ether, p.oil), (2, 0., 2, 4, 3, 6, 37.5, 71.5));
+                assert_eq!(p.items, [Item::ALL[0], Item::ALL[1], Item::ALL[3]]);
+                assert_eq!([Stuff::Iron, Stuff::Bone].map(|s| p.craft.store.of(s)), [40, 10]);
+                assert!(p.wounds.any() && p.relics.len() == 1 && w.deeds.len() == 1 && w.stats.taken == 9);
+                assert_eq!((r.runs, r.escapes, r.best_haul, r.gems_ever, r.escaped_as.len()), (12, 3, 17, 140, 2));
+            };
+            let mut g = open();
+            had(&g);
+            g.leave();
+            assert!(all.borrow()["run"].starts_with(if exact { "gem2 " } else { "gem1 " }));
+            had(&open());
+        }
+    }
+    /// While the exact save is switched off a run is kept as it always was: whoever comes back begins the floor again, with what they
+    /// had there, and nothing is written in the middle of it.
+    #[test]
+    fn with_the_switch_off_the_floor_is_begun_again() {
+        if gem_core::tuning::save::EXACT { return; }
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let open = || Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), usize::MAX));
         let mut g = open();
-        had(&g);
-        assert_eq!(g.world.as_ref().unwrap().time, 0.);
+        g.start(Delver::ALL[0], Some(7));
+        let first = all.borrow()["run"].clone();
+        g.world.as_mut().unwrap().player.items.push(Item::Bomb);
+        play(&mut g, 60 * 25);
         g.leave();
-        assert!(all.borrow()["run"].starts_with("gem2 "), "and is kept as it stands from now on");
-        had(&open());
+        assert_eq!((first.as_str(), &first), (g.world.as_ref().unwrap().checkpoint(), &all.borrow()["run"]));
+        assert!(first.starts_with("gem1 ") && !first.contains("left_"));
+        let mut o = open();
+        assert!(o.ui.kept.starts_with("The Upper Galleries, "), "{}", o.ui.kept);
+        o.act(Action::Resume);
+        let (w, new) = (o.world.as_ref().unwrap(), World::new(7, Delver::ALL[0]));
+        assert_eq!((w.time, w.checkpoint(), w.player.lives, w.player.items.len()), (0., first.as_str(), new.player.lives, new.player.items.len()));
+        play(&mut o, 2);
+        assert!(o.world.as_ref().unwrap().time > 0., "and it does not wait");
+        // Once it is over there is none.
+        let w = o.world.as_mut().unwrap();
+        (w.player.lives, w.phase) = (0, Phase::Lost);
+        play(&mut o, 2);
+        assert_eq!(all.borrow()["run"], "");
     }
 
     /// A line that cannot be read is put aside and said, once; it is not offered, and not in the way.

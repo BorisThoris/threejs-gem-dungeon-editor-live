@@ -88,9 +88,11 @@ impl World {
         all.sort_by_key(|a| std::cmp::Reverse(a.1));
         all
     }
-    /// The run as it stands, for `resume`. Empty where there is none to go back to: once it is over or the last life
+    /// What is kept of a run, for `resume`: all of it, or the start of its floor while `tuning::save::EXACT` is off.
+    pub fn save(&self) -> String { if crate::tuning::save::EXACT { self.save_exact() } else { self.checkpoint().into() } }
+    /// The run as it stands, whatever the switch says. Empty where there is none to go back to: once it is over or the last life
     /// is gone, and in the lab.
-    pub fn save(&self) -> String { if self.checkpoint_now().is_empty() { String::new() } else { World::save_seal(&self.save_pack(), &self.checkpoint_now()) } }
+    pub fn save_exact(&self) -> String { if self.checkpoint_now().is_empty() { String::new() } else { World::save_seal(&self.save_pack(), &self.checkpoint_now()) } }
     /// The line, out of a packed world and the start of its floor.
     pub fn save_seal(packed: &[u8], start: &str) -> String {
         let (shape, all) = (format!("{:016x}", shape()), letters(&miniz_oxide::deflate::compress_to_vec(packed, SQUEEZE)));
