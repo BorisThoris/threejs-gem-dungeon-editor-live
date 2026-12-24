@@ -49,6 +49,9 @@ fn least(c: vec3f, color: vec3f, px: vec2i, p: vec3f, n: vec3f, to_eye: vec3f, a
     if (now >= want) { return c; }
     return c + mix(vec3f(0.85, 1.0, 1.2), color / own, 0.8) * max(want * (1.0 - 0.6 * cornered(px, p, n, away)) - now, 0.0);
 }
+/// How much of what is hot may bleed into its surroundings, for the bloom. A halo is as wide on the screen near by as far off, and so many
+/// hot grains a step away would lay a haze over the face they are in.
+fn bleeds(away: f32) -> f32 { return mix(0.15, 1.0, smoothstep(1.0, 3.5, away)); }
 /// What of the picture is met on a way: `much` of it, 0 if there is nothing.
 struct Glance { px: vec2i, p: vec3f, n: vec3f, away: f32, much: f32 }
 /// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself. In fewer and longer
@@ -156,5 +159,5 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
     c = weathered(c, px, p, n, way, away);
     // Under the open sky the night has its own light.
     if (!bare && sky < 1.0) { c = mix(least(c, color.rgb, px, p, n, -way, away, dots), c, sky); }
-    return vec4f(c / g.out_.y, 1.0);
+    return vec4f(c / g.out_.y, bleeds(away));
 }

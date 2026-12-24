@@ -89,8 +89,7 @@ fn shore(m: Mid, by: u32, e: vec4f, ao: f32) -> Seen {
     let wall = kind >= 2u && kind <= 5u;
     let w = way_of(kind); let e = edges(m); let ao = dark(by, wall, e);
     // Which way it really faces, for rock that is not square to the tiles.
-    var facing = cross(dpdx(m.at), dpdy(m.at));
-    facing = facing * sign(dot(facing, g.eye.xyz - m.at)) / max(length(facing), 1e-9);
+    let facing = faces(m.real);
     // Holes in it have a page, and that has to know here how it is squeezed.
     let uv = on_wall(m.at, w.out_, LOWEST); let size = vec2f(textureDimensions(wall_color));
     let fine = squeeze(dpdx(uv) * size, dpdy(uv) * size).fine;

@@ -37,7 +37,7 @@ pub const PICTURE: TextureFormat = TextureFormat::Rgba8Unorm;
 macro_rules! wgsl { ($($f:literal),+) => { concat!($(include_str!(concat!("shaders/", $f, ".wgsl")), "\n"),+) } }
 /// Name, source, and the entry points a pipeline uses; the tests translate the same list to GLSL.
 pub const SHADERS: [(&str, &str); 17] = [
-    ("level", wgsl!("common", "weather", "level", "land")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "high_floor", "reach", "light")), ("compose", wgsl!("common", "roof", "compose")),
+    ("level", wgsl!("common", "weather", "level", "land", "rock")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "high_floor", "reach", "light")), ("compose", wgsl!("common", "roof", "compose")),
     ("fx", wgsl!("common", "high_floor", "reach", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
     ("grass", wgsl!("common", "grass")), ("air", wgsl!("common", "high_floor", "reach", "air")),
     ("compose above", wgsl!("common", "sky", "weather", "above", "compose")),
@@ -48,13 +48,14 @@ pub const SHADERS: [(&str, &str); 17] = [
 /// that walks to a lamp (`reach.wgsl`), for floors without great heights: `Gpu::low`.
 const ABOVE: usize = SHADERS.len() - 4;
 /// The programs that not every floor is drawn with, and that of the hands, which are not there at the title (`Renderer::prepare`).
-/// What draws open country is one of them, though its text is that of "level".
+/// What draws open country is one of them, and what draws caves, though their text is that of "level".
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Late { ComposeAbove, LightLow, FxLow, AirLow, Land, Hand }
+pub enum Late { ComposeAbove, LightLow, FxLow, AirLow, Land, Hand, Cave }
 impl Late {
-    pub const ALL: [Late; 6] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand];
-    /// Whether a floor with a sky over it, or with great heights, is drawn with this one once it is there.
-    pub fn wanted(self, sky: bool, high: bool) -> bool { match self { Late::Hand => true, Late::ComposeAbove | Late::Land => sky, _ => !high } }
+    pub const ALL: [Late; 7] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand, Late::Cave];
+    /// Whether a floor with a sky over it, or with great heights, is drawn with this one once it is there. Neither says whether it has caves, so theirs
+    /// is made when the first of them is drawn.
+    pub fn wanted(self, sky: bool, high: bool) -> bool { match self { Late::Hand => true, Late::ComposeAbove | Late::Land => sky, Late::Cave => false, _ => !high } }
     /// Whether it is made while the title stands, if the yard comes next: what is long enough to be worth standing still for there.
     pub fn on_title(self) -> bool { matches!(self, Late::ComposeAbove | Late::Land) }
     /// Whether such a floor is not shown before this one is there. The card and the two pours around it take longer than to make
@@ -62,7 +63,7 @@ impl Late {
     pub fn holds_up(self, sky: bool, high: bool) -> bool { self.on_title() && self.wanted(sky, high) }
     /// What walks to a lamp on floors without great heights only. Nobody waits for it: see `Gpu::low`.
     pub fn low(self) -> bool { matches!(self, Late::LightLow | Late::FxLow | Late::AirLow) }
-    pub fn shader(self) -> (&'static str, &'static str) { SHADERS[match self { Late::Land => 0, Late::Hand => HAND, _ => ABOVE + self as usize }] }
+    pub fn shader(self) -> (&'static str, &'static str) { SHADERS[match self { Late::Land | Late::Cave => 0, Late::Hand => HAND, _ => ABOVE + self as usize }] }
 }
 
 /// Likewise one of those that pour ether, which look after themselves.
@@ -253,13 +254,13 @@ fn holding(d: &Device, layout: &PipelineLayout, m: &ShaderModule, hdr: TextureFo
         multisample: MultisampleState::default(), multiview_mask: None, cache: None,
     })
 }
-/// What draws the slabs: `fs` what is built, `fs_land` open country.
+/// What draws the slabs: `fs` what is built, `fs_land` open country, `fs_cave` rock nobody cut.
 fn laying(d: &Device, layout: &PipelineLayout, m: &ShaderModule, entry: &str) -> RenderPipeline {
     let plain = |format| Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL });
     d.create_render_pipeline(&RenderPipelineDescriptor {
         label: Some(entry), layout: Some(layout),
         vertex: VertexState { module: m, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[Some(VertexBufferLayout { array_stride: size_of::<Slab>() as u64, step_mode: VertexStepMode::Instance,
-            attributes: &vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint8x4, 3 => Sint16x4, 4 => Snorm8x4, 5 => Snorm8x4] })] },
+            attributes: &vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint8x4, 3 => Sint16x4, 4 => Snorm8x4, 5 => Snorm8x4, 6 => Snorm8x4, 7 => Snorm8x4] })] },
         fragment: Some(FragmentState { module: m, entry_point: Some(entry), compilation_options: Default::default(), targets: &[plain(TextureFormat::Rgba8UnormSrgb), plain(TextureFormat::Rgba8Unorm)] }),
         primitive: PrimitiveState::default(),
         depth_stencil: Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(true), depth_compare: Some(CompareFunction::LessEqual), stencil: StencilState::default(), bias: DepthBiasState::default() }),
@@ -275,6 +276,7 @@ impl Gpu {
             let m = d.create_shader_module(ShaderModuleDescriptor { label: Some(name), source: ShaderSource::Wgsl(crate::source(name, text).into()) });
             match which {
                 Late::Land => laying(d, layout, &m, "fs_land"),
+                Late::Cave => laying(d, layout, &m, "fs_cave"),
                 Late::ComposeAbove => composing(d, layout, name, &m, self.hdr),
                 Late::LightLow => lamps(d, layout, "light", &m, self.hdr),
                 Late::FxLow => effects(d, layout, &m, self.hdr),
@@ -290,7 +292,7 @@ impl Gpu {
     pub fn air(&self) -> Option<[&RenderPipeline; 4]> { self.air.all() }
     /// Makes one more of those, and says whether there was one.
     pub fn prepare_air(&self) -> bool { self.air.one_more(&self.device, &self.layout, self.hdr, |d| { let (name, text) = SHADERS[AIR]; d.create_shader_module(ShaderModuleDescriptor { label: Some(name), source: ShaderSource::Wgsl(crate::source(name, text).into()) }) }) }
-    pub fn slabs_by(&self, which: Program) -> &RenderPipeline { match which { Program::Built => &self.pipes.level, Program::Land => self.late(Late::Land) } }
+    pub fn slabs_by(&self, which: Program) -> &RenderPipeline { match which { Program::Built => &self.pipes.level, Program::Land => self.late(Late::Land), Program::Cave => self.late(Late::Cave) } }
     /// The first of `these` that is still to be made.
     pub fn to_make(&self, these: impl Fn(Late) -> bool) -> Option<Late> { Late::ALL.into_iter().find(|k| these(*k) && self.late[*k as usize].get().is_none()) }
     pub fn new(adapter: &Adapter, device: Device, queue: Queue, out: TextureFormat, sheet: (u32, u32, &[u8]), atlas: &Atlas) -> Gpu {

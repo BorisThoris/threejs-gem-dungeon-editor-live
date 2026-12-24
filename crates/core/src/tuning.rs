@@ -324,6 +324,57 @@ pub mod building {
 }
 
 /// Pieces of what has been broken, falling and lying. See `crate::shards`. What they weigh is in grains of stone.
+/// What lies about loose. Speeds in tiles a second, places in tiles.
+pub mod lying {
+    /// So many ways up are tried, to find what a thing can lie on.
+    pub const WAYS: usize = 700;
+    /// What is set down on something lies as high as that is so near its middle.
+    pub const SET_WITHIN: f32 = 0.2;
+    /// It does not stay on a side that has its middle so many times as high as the lowest one has.
+    pub const STANDS_UP: f32 = 1.45;
+    /// As cosines: two sides are never nearer to each other than this, and a side is lower than all within this of it.
+    pub const SIDES_APART: f32 = 0.8;
+    pub const SIDES_ROUND: f32 = 0.93;
+    /// How steeply one has to look down for a blade to come near the floor.
+    pub const LOOKS_DOWN: f32 = 0.35;
+    /// How fast it comes out of what it was in, sideways, and how it turns.
+    pub const OUT: (f32, f32) = (0.4, 1.1);
+    pub const SPINS: f32 = 5.;
+    /// From how high: out of something broken, and out of a hand.
+    pub const FROM_BOX: f32 = 0.4;
+    pub const FROM_HAND: f32 = 0.9;
+    /// What a knock moves at its full speed, in grains of stone, and the least and most that weight makes of it.
+    pub const LIGHT: f32 = 300.;
+    pub const HEFTS: (f32, f32) = (0.5, 1.2);
+    /// How it turns for each tile a second.
+    pub const ROLLS: f32 = 4.;
+    /// A blow or a shove: along the floor, and up. How wide a shove is, and how near the eye must be to it for a blade.
+    pub const KNOCKED: (f32, f32) = (2.6, 1.5);
+    pub const SHOVES_WIDE: f32 = 0.6;
+    pub const STRUCK_WITHIN: f32 = 0.3;
+    /// The same of a blast beside it.
+    pub const BLOWN: (f32, f32) = (5., 4.);
+    /// Feet kick it from this speed on, this near, with this much of their speed, off to the side by so much, and up.
+    pub const KICKS_AT: f32 = 0.8;
+    pub const KICKS_WITHIN: f32 = 0.22;
+    pub const KICKS: f32 = 0.45;
+    /// Nobody's foot is faster than this, wherever they were a step ago.
+    pub const KICKS_MOST: f32 = 6.;
+    pub const KICKS_ASIDE: f32 = 4.;
+    pub const KICKS_UP: f32 = 0.5;
+    /// What is drawn to the player comes down so far from them, turning as fast as this.
+    pub const ARRIVES: f32 = 0.7;
+    pub const DRAWN_SPINS: f32 = 6.;
+    /// It is heard when it comes down faster than this.
+    pub const HEARD: f32 = 0.6;
+    /// What comes down hard makes it hop: so far off, so much for how hard, and not for less than this.
+    pub const JOLT_FAR: f32 = 1.6;
+    pub const JOLTS: f32 = 0.3;
+    pub const JOLT_LEAST: f32 = 0.5;
+    /// How often, in steps, it is looked whether each still has ground under it and can be got at; how far off a place is sought.
+    pub const LOOKS_EVERY: u32 = 64;
+    pub const BESIDE: i32 = 8;
+}
 pub mod shards {
     /// How many there may be at once, and how many grains it takes to be one.
     pub const MOST: usize = 40;
@@ -1222,12 +1273,11 @@ pub mod craft {
     pub const SET_SECS: f32 = 60.;
     pub const SET_STUNS: f32 = 1.2;
     pub const DOOR_ICED: f32 = 14.;
-    /// Draw: tiles about the place, for what flies and for what runs; how fast a weapon is thrown up and small things come;
+    /// Draw: tiles about the place, for what flies and for what runs; how fast weapons and small things are thrown up;
     /// how hard it pulls at a pillar; the share of a suit of brittle plates it takes; and how many grains are light.
     pub const DRAW_REACH: f32 = 1.6;
     pub const DRAW_POOLS: f32 = 2.6;
     pub const DRAW_LIFTS: f32 = 4.;
-    pub const DRAW_SPEED: f32 = 8.;
     pub const DRAW_PULLS: i32 = 4;
     pub const DRAW_PLATES: f32 = 0.4;
     pub const DRAW_LIGHT: usize = 900;
@@ -2095,6 +2145,40 @@ pub mod odd {
     pub const DRY: u32 = 3;
     /// How many of the last found are not drawn again yet.
     pub const LAST: usize = 3;
+}
+/// What ails walls and roofs, and what time has taken off them. The bounds are in `form.rs`.
+pub mod form {
+    /// How much younger than the oldest room the youngest is, and how old one has to be to have any faults of its own.
+    pub const YOUNG: f32 = 0.5;
+    pub const NEW: f32 = 0.65;
+    /// How far a roof of timber hangs when it has all it stands, as `frame` reckons.
+    pub const HANGS: f32 = 8.;
+    /// Ground is so many tiles deep, and a wall so many long, that no more of either pushes any harder.
+    pub const DEEP: i32 = 5;
+    pub const LONG: i32 = 10;
+    /// Less strain than this does nothing; more than that, and the walls give as well as the roof.
+    pub const QUIET: f32 = 0.35;
+    pub const GIVES: f32 = 0.8;
+    /// So much ground behind a wall for its age pushes it in. Nearly every wall has some, and most stand it.
+    pub const PUSHED: f32 = 0.85;
+    /// How far the end of a beam has settled at most, in 254ths.
+    pub const SETTLED: f32 = 22.;
+    /// How many of the edges that stick out are knocked about where all is old, and how deep, in 254ths.
+    pub const NICKED: f32 = 0.6;
+    pub const NICK: [f32; 2] = [14., 34.];
+    /// How many tiles of wall have a course that has shifted, how high a course is, and how far it went.
+    pub const SHIFTED: f32 = 0.05;
+    pub const COURSE: f32 = 0.25;
+    pub const COURSE_IN: f32 = 0.09;
+    pub const COURSE_OUT: f32 = 0.035;
+    /// A piece of the cornice: how high, and how deep the hole is.
+    pub const CORNICE: f32 = 0.27;
+    pub const CORNICE_DEEP: f32 = 0.11;
+    /// Where earth has come through a wall: from where to where over the ground, and how far back it is.
+    /// It is over the chest, for lower down no wall may stand back so far. To either side of the middle it is less high by up to so much.
+    pub const TORN: [f32; 2] = [1.32, 2.2];
+    pub const TORN_LESS: f32 = 0.3;
+    pub const TORN_DEEP: f32 = 0.26;
 }
 
 pub mod save {
