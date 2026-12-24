@@ -30,7 +30,7 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
     let b = blight_at(m.at.xy);
     // Deep soil (`rich` in earth.rs) stays green where all about it is dry, but for a bare patch here and there.
     let rich = select(m.base, 0.0, face || own != 1u);
-    if (kind == 1u && rich > 0.0 && noise(p * 0.055 + 60.0) * 0.8 + 0.2 * noise(p * 0.3) + 0.12 * (fine - 0.5) > 0.68) { kind = 0u; }
+    if (kind == 1u && rich > 0.0 && noise(p * 0.055 + 60.0) * 0.8 + 0.2 * noise(p * 0.3) + 0.12 * (fine - 0.5) > 0.71) { kind = 0u; }
     // Which two colours, the dark one first, how far from one to the other, and how light.
     var dark = PATH_DARK; var much = k; var light = 1.0;
     switch kind {

@@ -1342,6 +1342,8 @@ pub mod earth {
     pub const FOOTING: f32 = 1.55;
     /// How deep a bank must lie for a road on it to be narrow, and broken by turf.
     pub const NARROW: f32 = 0.25;
+    /// How much of that road is still bare, 0 to 1, by lumps of two tiles.
+    pub const TRODDEN: f32 = 0.35;
     /// Stones that lie below the length that came down.
     pub const FALLEN: i32 = 22;
 }

@@ -39,7 +39,7 @@ pub fn lies(seed: u32, x: i32, y: i32) -> f32 {
 pub fn round(seed: u32, x: i32, y: i32) -> i32 { if y < YARD.1 + YARD.3 { return 0; } (0..6).find(|k| lies(seed, x, y + k) < 0.65).unwrap_or(0) }
 
 /// Whether a road there has gone back to turf: hardly anybody has walked it since the earth came down. `beside` is its second half.
-pub fn regrown(seed: u32, x: i32, y: i32, beside: bool) -> bool { lies(seed, x, y) > NARROW && (beside || lumps(seed ^ 34, x, y, 2.) > 0.5) }
+pub fn regrown(seed: u32, x: i32, y: i32, beside: bool) -> bool { lies(seed, x, y) > NARROW && (beside || lumps(seed ^ 34, x, y, 2.) > TRODDEN) }
 
 /// Lengths of the yard's wall that are down by so much, over so many tiles: undermined, struck, and let go by the frost.
 const WORN: [((f32, f32), f32, f32); 4] = [(SLUMP, 2.6, 0.95), ((65., 45.), 2.6, 0.6), ((46.5, 55.), 2.2, 0.5), ((48.5, 43.), 1.8, 0.4)];
