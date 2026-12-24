@@ -9,6 +9,7 @@ use crate::anatomy::{Anatomy, Organ};
 use crate::{Can, Figure, Part, Slot, Stuff, V, Zone, anatomy, palette, pitch, pose, roll, yaw};
 use std::any::Any;
 use std::cell::Cell;
+use crate::slow::breath;
 use std::sync::OnceLock;
 
 macro_rules! kept {
@@ -177,7 +178,7 @@ impl Sheet {
         let gap = base.plan.grain * grain::SPACING;
         let mut b = Clay { slots: base.plan.slots.clone(), spots: vec![], plate: plates(&base.plan), gap, near: Some(base.plan.near.clone()) };
         b.spots = b.slots.iter().map(|s| parts[s.part as usize].put(s.at)).collect();
-        for (i, k) in &self.strokes { crate::slow::breath().await; b.stroke(k, &parts).map_err(|e| format!("line {i}: {e}"))?; if b.slots.len() > MOST { return Err(format!("line {i}: that is {} grains, and {MOST} is the most", b.slots.len())); } }
+        for (i, k) in &self.strokes { breath().await; b.stroke(k, &parts).await.map_err(|e| format!("line {i}: {e}"))?; if b.slots.len() > MOST { return Err(format!("line {i}: that is {} grains, and {MOST} is the most", b.slots.len())); } }
         if !b.slots.iter().any(|s| s.zone == Zone::Heart) { return Err("it has no heart left".into()); }
         for o in self.anatomy.organs { for z in o.of { if !b.slots.iter().any(|s| s.zone == *z) { return Err(format!("it is to {} with its {z:?}, and has none", o.can.name())); } } }
         let near = match b.near.take() { Some(n) => n, None => { let n = grain::neighbours(&b.spots, &b.plate, gap).await; one_piece(&b.spots, &n)?; n } };
@@ -211,19 +212,24 @@ impl Clay {
         }).collect()
     }
     /// Those that nothing is worn over.
-    fn seen(&self, of: Vec<usize>) -> Vec<usize> {
+    async fn seen(&self, of: Vec<usize>) -> Vec<usize> {
         let worn: Vec<V> = (0..self.slots.len()).filter(|i| self.slots[*i].worn).map(|i| self.spots[i]).collect();
-        of.into_iter().filter(|&i| self.slots[i].worn || !worn.iter().any(|w| (*w - self.spots[i]).len() < UNDER)).collect()
+        let mut seen = vec![];
+        for (k, i) in of.into_iter().enumerate() {
+            if k % 64 == 0 { breath().await; }
+            if self.slots[i].worn || !worn.iter().any(|w| (*w - self.spots[i]).len() < UNDER) { seen.push(i); }
+        }
+        seen
     }
-    fn stroke(&mut self, k: &Stroke, parts: &[Part]) -> Result<(), String> {
+    async fn stroke(&mut self, k: &Stroke, parts: &[Part]) -> Result<(), String> {
         let some = |v: Vec<usize>| if v.is_empty() { Err("there is nothing of it there".to_string()) } else { Ok(v) };
         match *k {
-            Stroke::Paint(s, on) => for i in some(self.seen(self.picked(on)))? { let k = &mut self.slots[i]; (k.rgb, k.stuff, k.glow) = (coloured(s, k.rgb, i), s, if s == Stuff::Ember { 230 } else { s.written().glow }); },
+            Stroke::Paint(s, on) => for i in some(self.seen(self.picked(on)).await)? { let k = &mut self.slots[i]; (k.rgb, k.stuff, k.glow) = (coloured(s, k.rgb, i), s, if s == Stuff::Ember { 230 } else { s.written().glow }); },
             Stroke::Belong(z, on) => for i in some(self.picked(on))? { self.slots[i].zone = z; },
             Stroke::Bare(on) => { let of = some(self.picked(on).into_iter().filter(|i| self.slots[*i].worn).collect())?; self.drop(&of); }
             Stroke::Cut(on) => { let of = some(self.picked(on))?; self.drop(&of); }
             Stroke::Wear(s, on) => {
-                let of = some(self.seen(self.picked(on)).into_iter().filter(|i| !self.slots[*i].worn).collect())?;
+                let of = some(self.seen(self.picked(on)).await.into_iter().filter(|i| !self.slots[*i].worn).collect())?;
                 // Each side hangs by itself.
                 let sides: &[f32] = if matches!(on, On::Spot { both: true, .. }) { &[-1., 1.] } else { &[0.] };
                 for side in sides {
@@ -232,7 +238,7 @@ impl Clay {
                     let over = |c: &Clay, i: usize| { let s = c.slots[i]; Slot { at: s.at + s.normal * LAYER, ..s } };
                     let mut new: Vec<Slot> = of.iter().map(|&i| over(self, i)).collect();
                     // Further out there is more to cover.
-                    for (k, &i) in of.iter().enumerate() { for &j in &of[k + 1..] {
+                    for (k, &i) in of.iter().enumerate() { if k % 16 == 0 { breath().await; } for &j in &of[k + 1..] {
                         if self.slots[i].part != self.slots[j].part || (self.spots[i] - self.spots[j]).len() > self.gap * 1.7 { continue; }
                         let (a, b) = (over(self, i), over(self, j));
                         if (a.at - b.at).len() > self.gap * 1.2 { new.push(Slot { at: (a.at + b.at) * 0.5, normal: (a.normal + b.normal).norm(), ..a }); }
@@ -326,7 +332,8 @@ mod tests {
             let (mut n, mut most) = (1, 0f32);
             let b = loop { let from = std::time::Instant::now(); let b = work.step(); most = most.max(from.elapsed().as_secs_f32() * 1000.); if let Some(b) = b { break b; } n += 1; };
             println!("{f:?}: {n} breaths, the longest {most:.2} ms");
-            assert!(n > 3, "{f:?} in {n}");
+            // One before every line that changes it.
+            assert!(n > of(*f).unwrap().strokes.len(), "{f:?} in {n}");
             assert!(b.plan.slots == plan(*f).slots && b.plan.near == plan(*f).near);
         }
     }
