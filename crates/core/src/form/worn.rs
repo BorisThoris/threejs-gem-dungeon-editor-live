@@ -13,14 +13,24 @@ pub struct Bend { pub z: f32, pub off: [i8; 2], pub tag: u32 }
 pub struct Bite { pub back: f32, pub tag: u32, /// The wall is through there, and what is behind it shows.
     pub torn: bool }
 
-/// Bends tagged from here up belong to a bite. Below are the three every corner has, and the nicks.
+/// A piece knocked off an edge that sticks out, from one height to another, and how far in on both sides, in 254ths. The faces
+/// to either side end `wide` of a tile before the edge there.
+#[derive(Clone, Copy, Debug)]
+pub struct Nick { pub from: f32, pub to: f32, pub deep: i8 }
+impl Nick { pub fn wide(&self) -> f32 { self.deep as f32 * 1.7 / UNIT } }
+
+/// Bends tagged from here up belong to a bite, and from there up to a nick. Below are the three every corner has.
 const BITES: u32 = 1 << 16;
+const NICKS: u32 = 1 << 24;
 
 impl Form {
     /// What bends there are in a corner's way besides its three.
     pub fn more(&self, x: i32, y: i32) -> &[Bend] { self.more.get(&(y * (self.w + 1) + x)).map_or(&[], |v| v) }
     /// What is wrong with the face on side `k` of an open tile: west, north, east, south.
     pub fn bite(&self, x: i32, y: i32, k: usize) -> Option<Bite> { self.bites.get(&((y * self.w + x) * 4 + k as i32)).copied() }
+
+    /// What is knocked off the edge at a corner.
+    pub fn nick(&self, x: i32, y: i32) -> Option<Nick> { self.nicks.get(&(y * (self.w + 1) + x)).copied().filter(|n| n.deep > 0) }
 
     /// Whether earth shows at a height of the world on the face on side `k` of an open tile.
     pub fn earth(&self, x: i32, y: i32, k: usize, z: f32) -> bool {
@@ -29,7 +39,7 @@ impl Form {
         [a, c].iter().any(|e| { let at = |tag: u32| self.more(e.0, e.1).iter().find(|b| b.tag == tag).map(|b| b.z); at(b.tag).is_some_and(|from| z >= from) && at(b.tag + 1).is_none_or(|to| z <= to) })
     }
 
-    pub(super) fn wear(&mut self, f: &Floor, shut: &impl Fn(i32, i32) -> bool, fixed: &[bool], ages: &[f32], torn: &[i32]) {
+    pub(super) fn wear(&mut self, f: &Floor, shut: &impl Fn(i32, i32) -> bool, fixed: &[bool], ages: &[f32], torn: &BTreeMap<i32, bool>) {
         let roll = |i: i32, k: u32| { let mut r = Rng::new((i as u32).wrapping_mul(0x9e37_79b1) ^ f.seed.wrapping_mul(31) ^ k.wrapping_mul(0xc2b2_ae35)); r.next(); r.unit() };
         let age = |x: i32, y: i32| if x < 0 || y < 0 || x >= f.w || y >= f.h { 0. } else { usize::try_from(f.room_at[(y * f.w + x) as usize]).map_or(0., |r| ages[r]) };
         // Edges that stick out into a room are where everybody and everything has knocked against.
@@ -44,13 +54,15 @@ impl Form {
             let z = low + 0.35 + (high - low - 0.8).max(0.) * roll(i, 2);
             let deep = NICK[0] + (NICK[1] - NICK[0]) * roll(i, 3);
             let (from, to) = (snap(z - 0.06 - 0.12 * roll(i, 4)), snap(z + 0.08 + 0.2 * roll(i, 5)));
-            let most = |z: f32| if z < low + CHEST { LOW } else { BACK[1] };
-            let way = |z: f32, deep: f32, tag: u32| {
-                let was = self.offset(x, y, z);
-                Bend { z, off: [0, 1].map(|k| (was[k] as i32 + out[k] * deep as i32).clamp(-most(z), most(z)) as i8), tag }
-            };
-            let nick = vec![way(from, 0., 10), way(snap(z), deep, 11), way(to, 0., 12)];
-            self.more.insert(i, nick);
+            // Nowhere further back than a wall may be there, and that is least below the chest.
+            let most = if from < low + CHEST { LOW } else { BACK[1] };
+            let gone = [from, z, to].iter().flat_map(|z| { let o = self.offset(x, y, *z); [0, 1].map(|k| o[k] as i32 * out[k]) }).max().unwrap_or(0);
+            let deep = (deep as i32).min(most - gone);
+            if deep < NICK[0] as i32 / 2 { continue; }
+            let cut = |z: f32, tag: u32| Bend { z, off: self.offset(x, y, z), tag };
+            let cuts = vec![cut(from, NICKS + i as u32 * 2), cut(to, NICKS + i as u32 * 2 + 1)];
+            self.more.insert(i, cuts);
+            self.nicks.insert(i, Nick { from, to, deep: deep as i8 });
         } }
         let mut rubble = vec![false; f.tiles.len()];
         for t in f.things.iter().filter(|t| t.kind == ThingKind::Rubble) { rubble[f.idx(t.x, t.y)] = true; }
@@ -61,15 +73,20 @@ impl Form {
             if old == 0. { continue; }
             let fallen = rubble[i as usize];
             for (k, (a, b)) in [(x - 1, y), (x, y - 1), (x + 1, y), (x, y + 1)].into_iter().enumerate() {
-                let torn = torn.contains(&(i * 4 + k as i32));
+                let middle = torn.get(&(i * 4 + k as i32)).copied();
+                let torn = middle.is_some();
                 if !shut(a, b) || !fallen && !torn && roll(i * 4 + k as i32, 6) >= old * SHIFTED { continue; }
                 let ends = [[(0, 0), (0, 1)], [(0, 0), (1, 0)], [(1, 0), (1, 1)], [(0, 1), (1, 1)]][k].map(|(p, q)| (x + p, y + q));
                 let at = ends.map(|(p, q)| (q * (self.w + 1) + p) as usize);
                 // Whatever hangs there hangs on a whole wall.
-                if at.iter().any(|i| fixed[*i]) { continue; }
+                if at.iter().any(|i| fixed[*i] || self.nicks.contains_key(&(*i as i32))) { continue; }
                 let (low, high) = (self.knots[at[0]][0].max(self.knots[at[1]][0]), self.knots[at[0]][2].min(self.knots[at[1]][2]));
                 let n = roll(i * 4 + k as i32, 7);
-                let (from, to, back) = if torn { (low + TORN[0], low + TORN[1], TORN_DEEP) } else if fallen { (high - CORNICE, high + 9., CORNICE_DEEP) }
+                let (from, to, back) = if let Some(middle) = middle {
+                        // Whole courses have come out, and fewer of them at either end.
+                        let less = if middle { 0. } else { TORN_LESS };
+                        (low + TORN[0] + less * (0.3 + 0.5 * n), (low + TORN[1] - less * (1.3 - n)).min(high - 0.2 - less * 0.5), TORN_DEEP)
+                    } else if fallen { (high - CORNICE, high + 9., CORNICE_DEEP) }
                     else { let z = low + COURSE * (2. + (n * ((high - low) / COURSE - 5.).max(0.)).floor()); (z, z + COURSE, if n < 0.4 { -COURSE_OUT } else { COURSE_IN * (0.5 + 0.5 * n) }) };
                 // Where a chest is, a hole may be no deeper than the wall may stand back.
                 let mut back = back;

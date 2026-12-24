@@ -13,7 +13,7 @@ use crate::tuning::form::*;
 use std::collections::BTreeMap;
 
 mod worn;
-pub use worn::{Bend, Bite};
+pub use worn::{Bend, Bite, Nick};
 
 /// Why a place is not true. What is drawn, said and heard about it goes by this.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -58,7 +58,7 @@ const SLIP: i32 = 4;
 
 pub struct Form { w: i32, h: i32, at: Vec<Corner>, /// Where the way of a corner bends: see `knots`.
     knots: Vec<[f32; 3]>, /// What ails each room.
-    pub rooms: Vec<Cause>, more: BTreeMap<i32, Vec<Bend>>, bites: BTreeMap<i32, Bite> }
+    pub rooms: Vec<Cause>, more: BTreeMap<i32, Vec<Bend>>, bites: BTreeMap<i32, Bite>, nicks: BTreeMap<i32, Nick> }
 
 /// One straight stretch of wall between corners, all of it facing the same way.
 struct Run { line: i32, from: i32, to: i32, /// It runs south, and so faces east or west.
@@ -77,7 +77,7 @@ impl Form {
     pub fn of(f: &Floor) -> Form {
         let (w, h) = (f.w, f.h);
         let n = ((w + 1) * (h + 1)) as usize;
-        let mut form = Form { w, h, at: vec![Corner::default(); n], knots: vec![[0., 1., 2.5]; n], rooms: vec![Cause::True; f.rooms.len()], more: BTreeMap::new(), bites: BTreeMap::new() };
+        let mut form = Form { w, h, at: vec![Corner::default(); n], knots: vec![[0., 1., 2.5]; n], rooms: vec![Cause::True; f.rooms.len()], more: BTreeMap::new(), bites: BTreeMap::new(), nicks: BTreeMap::new() };
         // The country above is the land's own.
         if f.is_land() { return form; }
         let id = |x: i32, y: i32| (y * w + x) as usize;
@@ -120,7 +120,8 @@ impl Form {
             form.rooms[r] = ails(f, r, push * ages[r], strain[r] * ages[r]);
         }
 
-        let mut torn = vec![];
+        // The tiles of wall that earth comes through, and whether one is in the middle of it.
+        let mut torn = BTreeMap::new();
         for run in &runs {
             let room = usize::try_from(run.room).ok();
             let mut why = room.map_or(Cause::Hand, |r| form.rooms[r]);
@@ -136,8 +137,10 @@ impl Form {
             // that is giving way. Water makes it belly here more and there less, and not at one height.
             let worst = run.from + long * dice.int(90, 166) / 256;
             if why == Cause::Earth {
-                let (x, y, k) = match (run.down, run.into < 0) { (true, true) => (run.line, worst, 0), (false, true) => (worst, run.line, 1), (true, false) => (run.line - 1, worst, 2), _ => (worst, run.line - 1, 3) };
-                torn.push((y * w + x) * 4 + k);
+                for s in (worst - 1..=worst + 1).filter(|s| *s >= run.from && *s < run.to) {
+                    let (x, y, k) = match (run.down, run.into < 0) { (true, true) => (run.line, s, 0), (false, true) => (s, run.line, 1), (true, false) => (run.line - 1, s, 2), _ => (s, run.line - 1, 3) };
+                    torn.insert((y * w + x) * 4 + k, s == worst);
+                }
             }
             let swell: Vec<i32> = (0..=long).map(|_| dice.int(150, 257)).collect();
             let place = |s: i32| if run.down { corner(run.line, s) } else { corner(s, run.line) };
@@ -213,7 +216,8 @@ impl Form {
         }
         for b in self.more.values_mut().flatten() { b.off = b.off.map(|v| (v as f32 * by).round() as i8); }
         for b in self.bites.values_mut() { b.back *= by; }
-        if by == 0. { (self.more, self.bites) = Default::default(); }
+        for n in self.nicks.values_mut() { n.deep = (n.deep as f32 * by).round() as i8; }
+        if by == 0. { (self.more, self.bites, self.nicks) = Default::default(); }
         self
     }
 
@@ -253,7 +257,7 @@ impl Form {
             let Some(Ok(r)) = open.first().map(|i| usize::try_from(f.room_at[*i])) else { continue };
             if self.rooms[r] == Cause::True || open.iter().any(|i| f.room_at[*i] != r as i16) { continue; }
             let sag = if open.len() < 4 { let mut d = Rng::new((i as u32).wrapping_mul(0x9e37_79b1) ^ f.seed); d.next(); SETTLED * ages[r] * d.unit() }
-                else { SAG as f32 * (strain[r] * ages[r]).min(1.) * open.iter().map(|i| hangs[*i]).sum::<f32>() / 4. / most[r].max(1e-3) };
+                else { SAG as f32 * (strain[r] * ages[r] / GIVES).min(1.) * open.iter().map(|i| hangs[*i]).sum::<f32>() / 4. / most[r].max(1e-3) };
             let free = open.iter().map(|&i| f.ceil[i] - f.ground[i] - ROOM).fold(f32::MAX, f32::min);
             self.at[i].sag = sag.min(free * UNIT).max(0.) as u8;
             if self.at[i].sag > 0 && self.at[i].why == Cause::True { self.at[i].why = Cause::Load; }
