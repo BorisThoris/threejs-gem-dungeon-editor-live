@@ -73,7 +73,8 @@ pub struct Walls {
     over: f32, /// Where one of them groaned last, and when.
     said: (f32, f32, f32), /// Where a hand struck one last, and when.
     hand: (f32, f32, f32), /// Every joint knows where the other one is: until another tile is kept, or one is laid anew.
-    found: bool, /// The stones that have been laid out in this step, for the next tile that it bites into: one blast asks for the same ones many times.
+    found: bool, /// The number of the first block of each tile, counted through all of them; and what every block was last seen to be held by.
+    first: Vec<usize>, held: Vec<(u16, u16)>, /// The stones that have been laid out in this step, for the next tile that it bites into: one blast asks for the same ones many times.
     laid: bond::Laid,
 }
 // Where the other one is they find out for themselves.
@@ -82,7 +83,7 @@ crate::pack::pack!(Block { key, from, to, of, there, sound, shove, bends, hang, 
 crate::pack::pack!(Into { x, y, key, from, to });
 crate::pack::pack!(Wall { x, y, lo, hi, of, blocks, into, bare, roofed, laden, busy, asks });
 // `rev` and `wears` are for whoever draws them: see `past::takes_over`.
-crate::pack::pack!(Walls { of, may, plots, nth, wide, loose, over, said, hand } anew { rev: 0, wears: 0, found: false, laid: Default::default() });
+crate::pack::pack!(Walls { of, may, plots, nth, wide, loose, over, said, hand } anew { rev: 0, wears: 0, found: false, first: vec![], held: vec![], laid: Default::default() });
 /// What is on the other side of a joint.
 enum Next { Block(usize, usize), /// The ground, or wall that nobody has touched.
     Firm, Nothing }
@@ -179,6 +180,9 @@ impl Walls {
         if std::mem::replace(&mut self.found, true) { return; }
         let mut at = vec![];
         for w in &self.of { for b in &w.blocks { at.extend(b.ties.iter().map(|t| self.across(w.x, w.y, t.to))); } }
+        let mut n = 0;
+        self.first = self.of.iter().map(|w| { n += w.blocks.len(); n - w.blocks.len() }).collect();
+        self.held = vec![IS_NONE; n];
         for (t, at) in self.of.iter_mut().flat_map(|w| &mut w.blocks).flat_map(|b| &mut b.ties).zip(at) { t.at = at; }
     }
     /// What is on the other side of a joint now. `finds` comes first.
@@ -190,8 +194,32 @@ impl Walls {
         if t.cut() { return Next::Nothing; }
         match at { IS_FIRM => Next::Firm, IS_NONE => Next::Nothing, (m, k) => { let (m, k) = (m as usize, k as usize); if self.of[m].blocks[k].there { Next::Block(m, k) } else { Next::Nothing } } }
     }
-    /// The number of the first block of each tile, counted through all of them, and how many there are.
-    fn firsts(&self) -> (Vec<usize>, usize) { let mut n = 0; (self.of.iter().map(|w| { n += w.blocks.len(); n - w.blocks.len() }).collect(), n) }
+    /// Nobody knows any more what holds a block: it is out, or a joint of it has gone.
+    fn slips(&mut self, n: usize, k: usize) { if self.found { self.held[self.first[n] + k] = IS_NONE; } }
+    /// The blocks that nothing holds: no way through joints that are whole to the ground, or to wall that nobody has touched.
+    /// Whatever hung by what is still there hangs by it yet: only the others look for something else.
+    fn adrift(&mut self) -> Vec<(usize, usize)> {
+        self.finds();
+        let mut firm: Vec<Option<bool>> = self.held.iter().map(|h| match *h { IS_FIRM => Some(true), IS_NONE => Some(false), _ => None }).collect();
+        let mut way = vec![];
+        for i in 0..firm.len() {
+            let mut at = i;
+            let is = loop { match firm[at] { Some(is) => break is, None => { way.push(at); let (m, k) = self.held[at]; at = self.first[m as usize] + k as usize; } } };
+            for at in way.drain(..) { firm[at] = Some(is); }
+        }
+        let mut all = vec![];
+        for (n, w) in self.of.iter().enumerate() { for (k, b) in w.blocks.iter().enumerate() { if firm[self.first[n] + k] != Some(true) && b.there { all.push((n, k)); } } }
+        loop {
+            let had = all.len();
+            all.retain(|&(n, k)| {
+                let by = self.of[n].blocks[k].ties.iter().find(|t| match self.next(t) { Next::Firm => true, Next::Block(m, j) => firm[self.first[m] + j] == Some(true), Next::Nothing => false }).map(|t| t.at);
+                let i = self.first[n] + k;
+                (firm[i], self.held[i]) = (Some(by.is_some()), by.unwrap_or(IS_NONE));
+                by.is_none()
+            });
+            if all.len() == had { return all; }
+        }
+    }
     /// That tile and those about it, as far as a stone of it reaches, have something to work out again.
     fn stir(&mut self, x: i32, y: i32) { for (a, b) in [(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1), (2, 0), (0, 2), (-2, 0), (0, -2)] { if let Some(n) = self.nth(x + a, y + b) { self.of[n].busy = true; } } }
     /// Whose and which one a block is that reaches into a tile. None if nobody has touched where it belongs: then it is whole.
@@ -396,6 +424,7 @@ impl World {
         (b.there, b.hang) = (false, 0.);
         b.ties = vec![];
         let tiles: Vec<(i32, i32)> = b.tiles().collect();
+        self.floor.walls.slips(n, k);
         for (x, y) in &tiles { self.wall_laid(*x, *y); }
         for (x, y) in &tiles { self.floor.walls.stir(*x, *y); }
         self.floor.walls.rev += 1;
@@ -550,8 +579,8 @@ impl World {
         self.floor.walls.finds();
         let blocks: Vec<(usize, usize)> = self.floor.walls.of.iter().enumerate().filter(|w| w.1.busy).flat_map(|(n, w)| w.stand().map(move |(k, _)| (n, k))).collect();
         // Which piece of the sum a block is. Those beside them that lie still come after them: nothing pulls at one, so it stays as it is.
-        let (first, n) = self.floor.walls.firsts();
-        let mut at = vec![NONE; n];
+        let first = &self.floor.walls.first;
+        let mut at = vec![NONE; self.floor.walls.held.len()];
         for (i, (n, k)) in blocks.iter().enumerate() { at[first[*n] + k] = i as u32; }
         let mut all: Vec<Piece> = blocks.iter().map(|&(n, k)| Piece::new(0, self.floor.walls.of[n].blocks[k].bends)).collect();
         let mut near: Vec<(u32, i32)> = vec![];
@@ -586,17 +615,6 @@ impl World {
             if m > STIRS { let (x, y) = (w.x, w.y); self.floor.walls.stir(x, y); } else if m < RESTS && rests { w.busy = false; }
         }
     }
-    /// The blocks that nothing holds: no way through joints that are whole to the ground, or to wall that nobody has touched.
-    fn wall_adrift(&self) -> Vec<(usize, usize)> {
-        let walls = &self.floor.walls;
-        let (first, n) = walls.firsts();
-        let mut firm = vec![false; n];
-        let mut q: Vec<(usize, usize)> = vec![];
-        for (n, w) in walls.of.iter().enumerate() { for (k, b) in w.stand() { if b.ties.iter().any(|t| matches!(walls.next(t), Next::Firm)) { firm[first[n] + k] = true; q.push((n, k)); } } }
-        while let Some((n, k)) = q.pop() { for t in &walls.of[n].blocks[k].ties { if let Next::Block(m, j) = walls.next(t) && !std::mem::replace(&mut firm[first[m] + j], true) { q.push((m, j)); } } }
-        walls.of.iter().enumerate().flat_map(|(n, w)| w.stand().map(move |(k, _)| (n, k))).filter(|(n, k)| !firm[first[*n] + *k]).collect()
-    }
-
     /// Where anything has changed: the weight goes on its way, what has too much to bear cracks, and what is loose comes down.
     pub(crate) fn walls_step(&mut self) {
         self.floor.walls.laid.clear();
@@ -611,8 +629,7 @@ impl World {
         if self.floor.walls.loose {
             // The lowest first, or what is over them would lie on them in the air.
             let mut out: Vec<(usize, usize)> = self.floor.walls.of.iter().enumerate().flat_map(|(n, w)| w.stand().filter(|b| b.1.sound <= 0.).map(move |(k, _)| (n, k))).collect();
-            self.floor.walls.finds();
-            let mut adrift = self.wall_adrift();
+            let mut adrift = self.floor.walls.adrift();
             adrift.retain(|a| !out.contains(a));
             let mut told = vec![];
             for (n, k) in &adrift {
@@ -683,10 +700,12 @@ impl World {
         let (key, t) = (w.blocks[k].key, &mut w.blocks[k].ties[tie]);
         (t.open, t.done) = (open, true);
         let (side, me, to) = (back(t.side as usize), (-t.to.0, -t.to.1, key), t.to);
+        self.floor.walls.slips(n, k);
+        let w = &self.floor.walls.of[n];
         if to == FIRM { return; }
         let (x, y, key) = (w.x + to.0 as i32, w.y + to.1 as i32, to.2);
         let Some(m) = self.floor.walls.nth(x, y) else { return };
-        if let Ok(j) = self.floor.walls.of[m].blocks.binary_search_by_key(&key, |b| b.key) { for t in &mut self.floor.walls.of[m].blocks[j].ties { if t.side as usize == side && t.to == me { (t.open, t.done) = (open, true); } } }
+        if let Ok(j) = self.floor.walls.of[m].blocks.binary_search_by_key(&key, |b| b.key) { self.floor.walls.slips(m, j); for t in &mut self.floor.walls.of[m].blocks[j].ties { if t.side as usize == side && t.to == me { (t.open, t.done) = (open, true); } } }
     }
     /// Opens a joint by so much of the whole of it, or closes it if that is less than nothing: the one way for water, frost, roots
     /// and whoever mends a wall. It goes on from what its years have made of it. Open all the way it bears nothing. Says how
