@@ -31,6 +31,8 @@ pub fn depth(lake: f32) -> f32 { 2.4 * smooth(1. - lake) + 0.2 }
 fn over(a: f32, b: f32, soft: f32) -> f32 { let h = (0.5 + 0.5 * (a - b) / soft).clamp(0., 1.); b + (a - b) * h + soft * h * (1. - h) }
 fn under(a: f32, b: f32, soft: f32) -> f32 { -over(-a, -b, soft) }
 /// How far a point is from a line through some others, and how far along: in pieces, and parts of one.
+/// Where nothing grows that would hide the stream, its fall, or the first look at the lake from the yard's east gap.
+pub(crate) fn bare(x: f32, y: f32) -> bool { along((x, y), &STREAM[..3]).0 < 5. || along((x, y), &STREAM[2..]).0 < 2. || (65. ..77.).contains(&x) && (49. ..56.).contains(&y) }
 fn along(at: (f32, f32), line: &[(f32, f32)]) -> (f32, f32) {
     let mut best = (f32::MAX, 0.);
     for (k, p) in line.windows(2).enumerate() {

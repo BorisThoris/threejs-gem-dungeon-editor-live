@@ -125,6 +125,12 @@ impl World {
     pub fn lab_guard(&mut self, x: f32, y: f32, clad: bool) -> u32 { let m = self.spawn(MobKind::Bonehand, x, y); m.clad = clad; m.id }
     /// What the player carries, in whatever state it is wanted.
     pub fn lab_gear(&mut self, dull: f32, plates: bool, cracked: bool) { self.player.gear = crate::gear::Gear::worn_to(dull, plates, cracked); }
+    /// What is the matter with the player, just so bad, whatever the setting would make of it.
+    pub fn lab_wound(&mut self, a: crate::wounds::Ail, much: f32) { self.wound_is(a, much); }
+    /// And nothing at all.
+    pub fn lab_well(&mut self) { for a in crate::wounds::Ail::ALL { self.wound_is(a, 0.); } }
+    /// From now on nothing a blow leaves lasts, not even until the end of the step: a drop of blood would be one too many.
+    pub fn lab_closes(&mut self) { self.sim.closes = true; }
     /// A gate opened from here.
     pub fn lab_open(&mut self, gate: usize) { self.store_opens(gate, false); }
     /// Something that holds something up. Says which thing it is.
