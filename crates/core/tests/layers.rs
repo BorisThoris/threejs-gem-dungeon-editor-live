@@ -72,6 +72,39 @@ fn sand_over_the_clay_stands_in_water() {
     assert!(met > 50, "only {met} places where they meet");
 }
 
+/// Whoever breaks into one can go on from there: over many seeds the greater part of what is hollow hangs together.
+#[test]
+fn caverns_wind_through_the_limestone_and_nowhere_else() {
+    let mut whole = vec![];
+    for n in 0..8 {
+        let l = Layers::new(seed(n));
+        // Half a tile apart, over 64 tiles by 64.
+        let mut on: BTreeMap<(i32, i32), (i32, i32)> = BTreeMap::new();
+        let (mut stone, mut hollow, mut stream) = (0, 0, 0);
+        for x in 0..128 { for y in 0..128 { for r in l.column(100 + x * 2, 100 + y * 2, LOW, HIGH) {
+            if r.is.bed == Bed::Limestone { stone += r.high - r.low; }
+            if !r.is.hollow { continue; }
+            assert_eq!(r.is.bed, Bed::Limestone);
+            hollow += r.high - r.low;
+            if r.is.wet == 255 { stream += r.high - r.low; }
+            let e = on.entry((x, y)).or_insert((r.low, r.high));
+            *e = (e.0.min(r.low), e.1.max(r.high));
+        } } }
+        let high = on.values().map(|e| e.1 - e.0).max().unwrap_or(0);
+        let (mut left, mut most, all) = (on.clone(), 0, on.len());
+        while let Some((&at, _)) = left.iter().next() {
+            let (mut n, mut edge) = (0, vec![(at, left.remove(&at).unwrap())]);
+            while let Some(((x, y), e)) = edge.pop() { n += 1; for q in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] { if left.get(&q).is_some_and(|o| o.0 < e.1 && e.0 < o.1) { let o = left.remove(&q).unwrap(); edge.push((q, o)); } } }
+            most = most.max(n);
+        }
+        let share = hollow as f32 / stone as f32;
+        println!("seed {n}: {:.1} % of the limestone is hollow, up to {:.2} tiles high, {:.0} % of it hangs together, {stream} of stream", share * 100., high as f32 / 4., most as f32 / all as f32 * 100.);
+        assert!((0.02..0.3).contains(&share) && high >= 4 && stream > 0, "seed {n}");
+        whole.push(most as f32 / all as f32);
+    }
+    assert!(whole.iter().sum::<f32>() / whole.len() as f32 > 0.5, "{whole:?}");
+}
+
 #[test]
 fn turf_and_earth_follow_the_land() {
     let l = Layers::new(seed(1));
@@ -90,7 +123,7 @@ fn the_ground_of_a_seed_is_always_the_same() {
     let mut sum = 0xcbf2_9ce4_8422_2325_u64;
     for n in 0..5 { let l = Layers::new(seed(n)); for (x, y) in about() { for z in LOW..HIGH {
         let g = l.ground_of(x, y, z);
-        for v in [g.bed as u8, g.sound, g.wet, g.ore as u8] { sum = (sum ^ v as u64).wrapping_mul(0x100_0000_01b3); }
+        for v in [g.bed as u8, g.sound, g.wet, g.ore as u8, g.hollow as u8] { sum = (sum ^ v as u64).wrapping_mul(0x100_0000_01b3); }
     } } }
-    assert_eq!(sum, 0xf2a7b1b0c03a35e, "{sum:#x}");
+    assert_eq!(sum, 0xe55dc7e1e975f558, "{sum:#x}");
 }

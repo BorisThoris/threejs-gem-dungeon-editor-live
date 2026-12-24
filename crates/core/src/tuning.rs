@@ -3149,6 +3149,12 @@ pub mod layers {
     pub const SEAM_GAPS: i32 = -300;
     /// Flint: from band to band, how thick one is, and how long its pieces are; a piece is missing where the wave is under the last.
     pub const FLINT: (i32, i32, i32, i32) = (96, 16, 160, -350);
+    /// Caverns in the limestone: how far it is from one bend to the next, how wide they are, in 1024ths of the wave they follow, and by
+    /// how much more or less. How high the highest reach up and down from the middle of the bed, in hundredths of its thickness; and
+    /// how deep a stream stands in those.
+    pub const CAVES: (i32, i32, i32) = (1280, 130, 90);
+    pub const CAVE_HIGH: i32 = 42;
+    pub const STREAM: i32 = 20;
     /// How much of the sand stands in water, from its foot up; and how wet it is where it only seeps, of 255.
     pub const HANGS: i32 = 48;
     pub const DAMP: u8 = 64;
