@@ -45,16 +45,17 @@ pub struct Smoke {
     pub came: [f64; KINDS], pub lost: [f64; KINDS],
     on: Vec<u32>, listed: Vec<bool>, moves: Vec<f32>, turn: u32, burns: bool,
     front: Vec<Front>, struck: Vec<u32>, me: Lungs, warned: f32, bubbles: u32, /// 0 to 1: how much of what burns has come to the lantern's flame, and whether that has been said here.
-    tells: f32, told: bool,
+    tells: f32, told: bool, /// What has just come out, and hangs together yet.
+    pub billows: Vec<crate::billows::Billow>,
 }
 // `rev` is for whoever draws it; `listed` is `on` the other way round, and `moves` is nothing between two moves: `lie_again` makes both.
-crate::pack::pack!(Smoke { thick, any, others, came, lost, on, turn, burns, front, struck, me, warned, bubbles, tells, told } anew { rev: 0, listed: vec![], moves: vec![] });
+crate::pack::pack!(Smoke { thick, any, others, came, lost, on, turn, burns, front, struck, me, warned, bubbles, tells, told, billows } anew { rev: 0, listed: vec![], moves: vec![] });
 impl Smoke {
     /// What a save leaves out. None if what it says is not of a floor with `n` tiles, `w` wide.
     pub(crate) fn lie_again(&mut self, n: usize, w: usize) -> Option<()> {
         (self.listed, self.moves) = (vec![false; n], vec![0.; n * KINDS]);
         let within = |i: usize| (w..n - w).contains(&i);
-        let fits = self.thick.len() == n * KINDS && self.front.iter().all(|f| within(f.at));
+        let fits = self.thick.len() == n * KINDS && self.billows.iter().all(|b| b.sane(w as f32, (n / w) as f32)) && self.front.iter().all(|f| within(f.at));
         // No tile twice: it would move twice as fast.
         (fits && self.on.iter().all(|i| within(*i as usize) && !std::mem::replace(&mut self.listed[*i as usize], true))).then_some(())
     }
@@ -91,6 +92,7 @@ impl Smoke {
         for i in &on { for k in 0..KINDS { let v = self.of_kind(k, *i as usize); if v > 0. { n((*i as u64) << 8 | k as u64); n(bits(v)); } } }
         for f in &self.front { n(f.at as u64); n(f.by as u64); for v in [f.due, f.fuel, f.from.0, f.from.1] { n(bits(v)); } }
         for i in &self.struck { n(*i as u64); }
+        for b in &self.billows { b.decides(&mut n); }
         if self.me.has() { self.me.decides(&mut n); }
         if self.any || !self.front.is_empty() { n(self.turn as u64); n(bits(self.warned)); }
     }
@@ -201,7 +203,7 @@ fn damps(k: usize) -> bool { crate::wet::douses(HANGS[k]) }
 
 impl World {
     /// Whether air goes through a tile now: through a hole in a wall too.
-    fn airy(&self, i: usize) -> bool { let (n, w) = (self.floor.flags.len(), self.floor.w as usize); i >= w && i < n - w && self.floor.flags[i] & OPAQUE == 0 }
+    pub(crate) fn airy(&self, i: usize) -> bool { let (n, w) = (self.floor.flags.len(), self.floor.w as usize); i >= w && i < n - w && self.floor.flags[i] & OPAQUE == 0 }
     /// Where nobody has been it hangs as it was left.
     fn gas_kept(&self, i: usize) -> bool { !self.floor.made.is_empty() && { let r = self.floor.room_at[i]; r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() } }
 
@@ -270,9 +272,10 @@ impl World {
     pub fn air_spent(&self, x: f32, y: f32) -> f32 { let i = self.floor.idx(x, y); (0..KINDS).filter(|k| airs(*k).fuel <= 0.).map(|k| self.smoke.of_kind(k, i)).sum::<f32>().min(1.) }
 
     /// So much water, in cells, went up in steam.
-    pub(crate) fn gas_steam(&mut self, x: f32, y: f32, water: f32) { self.gas_pour(Stuff::Water, x, y, water * STEAM, 1.); self.wafts(Stuff::Water, water * STEAM, (x, y, 0.15), None, 0.5, 1.2); }
+    pub(crate) fn gas_steam(&mut self, x: f32, y: f32, water: f32) { self.billow(Stuff::Water, gem_matter::V(x, y, 0.2), water * STEAM, 1., gem_matter::V(0., 0., 1.2)); }
 
     pub(crate) fn smoke_step(&mut self) {
+        self.billows_step();
         self.smoke.turn += 1;
         if self.smoke.turn >= SMOKE_EVERY { self.smoke.turn = 0; self.gas_comes(); if self.smoke.any { self.gas_moves(); } }
         if !self.smoke.front.is_empty() { self.gas_burns(); }

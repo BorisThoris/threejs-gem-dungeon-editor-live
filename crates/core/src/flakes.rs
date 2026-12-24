@@ -95,10 +95,6 @@ impl World {
     }
     /// So many grains of it fly off alight.
     fn throws_hot(&mut self, of: Stuff, lost: u32, at: (f32, f32, f32), way: Option<f32>, speed: f32, up: f32) { self.off(Flakes { of, rgb: colour(of), lost, speed, up, how: How::Glowing }, at, way); }
-    /// So many tilefuls of what hangs in the air come out here, and are thick yet: from there on it is `smoke`'s.
-    pub(crate) fn wafts(&mut self, of: Stuff, much: f32, at: (f32, f32, f32), way: Option<f32>, speed: f32, up: f32) {
-        self.off(Flakes { of, rgb: of.row().airs.as_ref().map_or_else(|| colour(of), |a| a.rgb), lost: (much * PUFFS) as u32, speed, up, how: How::Raised }, at, way);
-    }
     /// What lies on the floor at a place goes up: dust where it is dry, drops where it is wet. `k` is how hard it was stirred.
     fn stirs_up(&mut self, at: (f32, f32), k: f32, speed: f32) {
         let g = self.underfoot(at.0, at.1);
@@ -190,7 +186,6 @@ impl World {
                     let (a, at) = (p.face, (p.x + p.face.cos() * 0.8 - p.face.sin() * 0.14, p.y + p.face.sin() * 0.8 + p.face.cos() * 0.14, 1.15 + self.sim.pitch.tan() * 0.8));
                     if self.events[from..].iter().any(|e| e.kind == Ev::EtherShot) { self.throws_hot(Stuff::Ether, (20. * k) as u32, at, Some(a), 6., 0.4); continue; }
                     self.throws_hot(Stuff::Ash, (24. * k) as u32, at, Some(a), 6., 0.4);
-                    self.wafts(Stuff::Ash, POWDER * k, at, Some(a), 1.8, 0.2);
                 }
                 // Flint on steel, and nothing takes it.
                 Ev::DryFire => { let f = self.player.face; self.strikes_fire(Stuff::Iron, (e.x + f.cos() * 0.5, e.y + f.sin() * 0.5, 1.25), None, 0.1); }
@@ -200,12 +195,10 @@ impl World {
                     let k = e.n / crate::tuning::BOMB_RADIUS;
                     if e.n > 1. { self.throws_hot(Stuff::Iron, (180. * k) as u32, (e.x, e.y, 0.4), None, 9., 4.); }
                     self.throws_hot(Stuff::Ash, (220. * k) as u32, (e.x, e.y, 0.4), None, 5., 4.);
-                    self.wafts(Stuff::Ash, BOMB_SMOKE * k, (e.x, e.y, 0.4), None, 3., 1.6);
                     self.stirs_up(at, 160. * k, 4.);
                 }
                 // Air that went off leaves next to nothing, and that is alight.
                 Ev::Flash => self.throws_hot(Stuff::Ash, (e.n * 3.).clamp(20., 90.) as u32, (e.x, e.y, 0.5), None, 4., 1.6),
-                Ev::LampDown => self.wafts(Stuff::Ash, WICK * (1. + e.n), (e.x, e.y, 0.8), None, 0.15, 0.9),
                 Ev::LampUp => self.throws_hot(Stuff::Ember, 4, (e.x + self.player.face.cos() * 0.6, e.y + self.player.face.sin() * 0.6, 0.9), None, 0.6, 0.8),
                 // Fire has had the last of it: ash, and what is still glowing in that.
                 Ev::Consumed => {
@@ -303,10 +296,10 @@ mod tests {
         w.events.clear();
         w.boom(x, y);
         w.flakes_step(0);
-        let ash = |w: &World| w.smoke.tiles().iter().map(|i| w.smoke.of_kind(0, *i as usize)).sum::<f32>();
+        let ash = |w: &World| w.smoke.tiles().iter().map(|i| w.smoke.of_kind(0, *i as usize)).sum::<f32>() + w.billows().iter().map(|b| b.holds).sum::<f32>();
         let had = ash(&w);
         assert!(had > 0.5 * BOMB_SMOKE, "{had}");
-        assert!(offs(&w).iter().any(|o| (o.1.of, o.1.how) == (Stuff::Iron, How::Glowing)) && offs(&w).iter().any(|o| (o.1.of, o.1.how) == (Stuff::Ash, How::Raised)));
+        assert!(offs(&w).iter().any(|o| (o.1.of, o.1.how) == (Stuff::Iron, How::Glowing)) && offs(&w).iter().any(|o| (o.1.of, o.1.how) == (Stuff::Ash, How::Glowing)));
         w.fires.clear();
         for _ in 0..60 * 60 { w.smoke_step(); }
         assert!(ash(&w) < had * 0.2, "{} of {had}", ash(&w));

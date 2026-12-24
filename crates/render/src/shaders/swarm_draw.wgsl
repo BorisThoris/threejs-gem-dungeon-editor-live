@@ -33,8 +33,6 @@ fn fire(h: f32) -> vec3f {
     var rgb = c.rgb; var own = 0.0; var size = 1.0; var show = 1.0 - smoothstep(0.75, 1.0, u);
     let smoke = kind == 3u || (kind == 0u && heat < 0.3);
     if (smoke) { rgb = mix(select(vec3f(0.24, 0.21, 0.23), c.rgb, kind == 3u), vec3f(0.13, 0.12, 0.14), u * select(1.0, 0.4, kind == 3u && c.r > 0.5)); size = 1.0 + u * 1.5; show *= 0.55 * (1.0 - u);
-        // What has just come out hangs together in puffs yet, and is air like the rest once it has spread.
-        if (kind == 3u) { size *= 1.0 + 1.2 * heat; show *= 1.0 + 0.6 * heat; }
         // What has just burnt out still hangs by its flame, which lights it: `lit` only knows the light on what lies behind.
         if (kind == 0u) { let warm = smoothstep(0.0, 0.3, heat); rgb = mix(rgb, fire(0.0), warm); own = mix(0.6 * (1.0 - u), 1.0, warm); } }
     else if (kind == 2u) { size = 0.55 + 0.75 * hash(vec2f(f32(slot % 251u), f32(slot % 83u))); }
@@ -42,7 +40,7 @@ fn fire(h: f32) -> vec3f {
     else if (kind == 1u) { rgb = select(mix(c.rgb, fire(heat * 2.0), smoothstep(0.08, 0.3, heat)), fire(heat), heat > 0.5); own = smoothstep(0.1, 0.4, heat); }
     let at = vec2f((q.x / q.w * 0.5 + 0.5) * g.size.x, (0.5 - q.y / q.w * 0.5) * g.size.y);
     // Specks stay specks up close: sparks 2 virtual pixels at most, flame 3, smoke 4. Crumbs are bits of a thing: some big, some small.
-    let cap = select(select(select(3.0, 2.0, kind == 1u), 7.0, kind == 2u), select(4.0, 4.0 + 2.0 * heat, kind == 3u), smoke);
+    let cap = select(select(select(3.0, 2.0, kind == 1u), 7.0, kind == 2u), 4.0, smoke);
     let side = clamp(round(GRAIN * size * g.size.y * 0.5 / g.up.w / q.w), 1.0, cap);
     let corner = floor(at - side * 0.5 + 0.5) + vec2f(f32(i & 1u), f32(i >> 1u)) * side;
     o.clip = vec4f(corner.x / g.size.x * 2.0 - 1.0, 1.0 - corner.y / g.size.y * 2.0, depth_of(q.w), 1.0);
