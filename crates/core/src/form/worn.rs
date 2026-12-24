@@ -11,7 +11,8 @@ pub struct Bend { pub z: f32, pub off: [i8; 2], pub tag: u32 }
 #[derive(Clone, Copy, Debug)]
 pub struct Bite { pub back: f32, pub tag: u32, /// The wall is through there, and what is behind it shows.
     pub torn: bool, /// Earth lies deepest there.
-    pub middle: bool }
+    pub middle: bool, /// The face of it is gone, and rough stone shows.
+    pub raw: bool }
 
 /// A piece knocked off an edge that sticks out, from one height to another, and how far in on both sides, in 254ths. The faces
 /// to either side end `wide` of a tile before the edge there.
@@ -29,7 +30,7 @@ impl Form {
     /// What is wrong with the face on side `k` of an open tile: west, north, east, south.
     pub fn bite(&self, x: i32, y: i32, k: usize) -> Option<Bite> { self.bites.get(&((y * self.w + x) * 4 + k as i32)).copied() }
 
-    /// How far down the wall on side `k` of an open tile has gone, in 256ths of a tile.
+    /// How far down the wall on side `k` of an open tile has gone, in 64ths of a tile.
     pub fn sunk(&self, x: i32, y: i32, k: usize) -> u8 { self.sunk.get(&((y * self.w + x) * 4 + k as i32)).copied().unwrap_or(0) }
     /// How far along both walls a corner of an open tile is filled, at the foot, the belly and the head.
     pub fn fill(&self, x: i32, y: i32, c: usize) -> Option<[f32; 3]> { self.fills.get(&((y * self.w + x) * 4 + c as i32)).copied() }
@@ -86,21 +87,24 @@ impl Form {
             }
             let rubble = rubble[i as usize];
             for (k, (a, b)) in [(x - 1, y), (x, y - 1), (x + 1, y), (x, y + 1)].into_iter().enumerate() {
-                let fallen = rubble || roll(i * 4 + k as i32, 13) < old * FALLEN;
+                // It comes down by the length, two or three tiles of it.
+                let fallen = rubble || { let s = if k % 2 == 0 { y } else { x }; roll((s / 2 + 613 * if k % 2 == 0 { x } else { y }) * 4 + k as i32, 13) < old * FALLEN };
                 let middle = torn.get(&(i * 4 + k as i32)).copied();
                 let torn = middle.is_some();
                 if !shut(a, b) || !fallen && !torn && roll(i * 4 + k as i32, 6) >= old * SHIFTED { continue; }
                 let ends = [[(0, 0), (0, 1)], [(0, 0), (1, 0)], [(1, 0), (1, 1)], [(0, 1), (1, 1)]][k].map(|(p, q)| (x + p, y + q));
                 let at = ends.map(|(p, q)| (q * (self.w + 1) + p) as usize);
                 // Whatever hangs there hangs on a whole wall.
-                if at.iter().any(|i| fixed[*i] || self.nicks.contains_key(&(*i as i32))) { continue; }
+                if at.iter().any(|i| fixed[*i] && !fallen || self.nicks.contains_key(&(*i as i32))) { continue; }
                 let (low, high) = (self.knots[at[0]][0].max(self.knots[at[1]][0]), self.knots[at[0]][2].min(self.knots[at[1]][2]));
+                // Where a lower roof begins at one of its ends there is no telling what the cornice would come off.
+                if fallen && !torn && (0..2).any(|n| (f.ceil[i as usize] - hung(self.at[at[n]].sag) - self.knots[at[n]][2]).abs() > 0.01) { continue; }
                 let n = roll(i * 4 + k as i32, 7);
                 let (from, to, back) = if let Some(middle) = middle {
                         // Whole courses have come out, and fewer of them at either end.
                         let less = if middle { 0. } else { TORN_LESS };
                         (low + TORN[0] + less * (0.3 + 0.5 * n), (low + TORN[1] - less * (1.3 - n)).min(high - 0.2 - less * 0.5), TORN_DEEP)
-                    } else if fallen { (high - CORNICE, high + 9., CORNICE_DEEP) }
+                    } else if fallen { (high - CORNICE * (1. + n), high + 9., CORNICE_DEEP * (0.7 + 0.3 * n)) }
                     else { let z = low + COURSE * (2. + (n * ((high - low) / COURSE - 5.).max(0.)).floor()); (z, z + COURSE, if n < 0.4 { -COURSE_OUT } else { COURSE_IN * (0.5 + 0.5 * n) }) };
                 // Under a roof that hangs so low nothing came through.
                 if torn && to < from + 0.45 { continue; }
@@ -116,7 +120,7 @@ impl Form {
                 // Two bends at a corner never lie on one another.
                 if cuts.iter().any(|(i, c)| self.knots[*i].iter().copied().chain(self.more.get(&(*i as i32)).into_iter().flatten().map(|b| b.z)).any(|z| (z - c.z).abs() < 0.02)) { continue; }
                 for (i, c) in cuts { let v = self.more.entry(i as i32).or_default(); v.push(c); v.sort_by(|a, b| a.z.total_cmp(&b.z)); }
-                self.bites.insert(i * 4 + k as i32, Bite { back, tag, torn, middle: middle == Some(true) });
+                self.bites.insert(i * 4 + k as i32, Bite { back, tag, torn, middle: middle == Some(true), raw: !torn && fallen });
             }
         } }
     }
