@@ -109,7 +109,7 @@ impl State {
         self.timer = (0.3 + 1.4 * self.dice.unit()) / rate.max(0.01);
         true
     }
-    fn place(&self, gain: f32, wet: f32) -> Place { Place { gain: self.now.gain * gain, pan: self.now.pan, cut: self.now.cut, wet } }
+    fn place(&self, gain: f32, wet: f32) -> Place { Place { gain: self.now.gain * gain, pan: self.now.pan, cut: self.now.cut, wet, late: 0. } }
 }
 
 /// Something that knocks as it goes: a run of small ones, spawned in the creature's own place.
