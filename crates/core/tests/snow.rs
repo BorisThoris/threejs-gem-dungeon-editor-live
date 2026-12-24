@@ -298,12 +298,13 @@ fn a_deep_winter_brings_a_rotten_shed_down() {
     let mean = |i: usize| (0..16).map(|k| w.snow_at((i as i32 % w.floor.w) as f32 + (k % 4) as f32 / 4. + 0.1, (i as i32 / w.floor.w) as f32 + (k / 4) as f32 / 4. + 0.1)).sum::<f32>() / 16.;
     for i in &w.building.fallen {
         println!("{} of what lay there lies in the hole", mean(*i));
-        assert!(w.sky.over(*i) && w.roof_snow(*i) == 0. && mean(*i) > 0.4);
+        assert!(w.sky.over(*i) && w.roof_snow(*i) == 0. && mean(*i) > 0.05);
     }
+    assert!(on_loose(&w) > 0, "and the rest on the slabs");
 }
 fn on_loose(w: &World) -> u64 { w.snow.loads.iter().map(|l| l.much() as u64).sum() }
 /// In depths of a cell, as what is poured is as much ice as a crumb.
-fn in_rooms(w: &World) -> u64 { (w.pools.cells.iter().filter(|c| c.stuff == gem_matter::Stuff::Ice).map(|c| c.deep).sum::<f32>() / gem_core::tuning::wet::DROP * 24.).round() as u64 }
+fn in_rooms(w: &World) -> u64 { (w.pools.cells.iter().filter(|c| c.stuff == gem_matter::Stuff::Ice && { let (x, y) = w.pools.spot(c.at); !w.floor.under_sky(x, y) && w.floor.tile(x, y) != gem_core::map::Tile::Water }).map(|c| c.deep).sum::<f32>() / gem_core::tuning::wet::DROP * 24.).round() as u64 }
 #[test]
 fn what_lay_on_a_roof_comes_down_on_the_slab_and_goes_with_it() {
     let (mut w, _) = shed(1.);

@@ -18,6 +18,8 @@ impl Load {
     pub(crate) fn sane(&self) -> bool { self.cells > 0 && self.cells <= MOST && [self.at.0, self.at.1, self.at.2, self.up.0, self.up.1, self.up.2].iter().all(|v| v.is_finite()) }
     /// So much in all, in depths of a cell.
     pub fn much(&self) -> u32 { self.on.deep as u32 * self.cells as u32 }
+    /// How much of its depth a jolt takes off: what is packed holds.
+    fn loosens(&self) -> u8 { (self.on.deep as f32 * JOLTED * (1. - self.on.packed as f32 / 255.)) as u8 }
 }
 const MOST: u16 = 400;
 /// Whether it moved is asked so often, in steps.
@@ -58,8 +60,10 @@ impl World {
     /// It has broken, and pieces numbered from `first` up to `end` are what it was.
     pub(crate) fn load_breaks(&mut self, id: u32, first: u32, end: u32) {
         let Some(k) = self.snow.loads.iter().position(|l| l.id == id) else { return };
-        let was = self.snow.loads.swap_remove(k);
+        let mut was = self.snow.loads.swap_remove(k);
         let (mut left, mut cells) = (was.much(), was.cells);
+        // What broke it shook it as well.
+        was.on.deep -= was.loosens();
         let to: Vec<Load> = self.lost.iter().filter(|l| l.id == id || (first..end).contains(&l.id)).filter_map(|l| self.load_room(l).map(|n| Load { id: l.id, cells: n, at: l.at, up: up(l), ..was })).collect();
         for mut l in to {
             l.cells = l.cells.min(cells);
@@ -107,7 +111,7 @@ impl World {
                     let (at, now) = (l.at, up(l));
                     let turned = now.dot(o.up) < TURNED;
                     if !turned && (at - o.at).len() < 0.05 && now.dot(o.up) > 0.995 { k += 1; continue; }
-                    let off = if turned { o.on.deep } else { (o.on.deep as f32 * JOLTED * (1. - o.on.packed as f32 / 255.)) as u8 };
+                    let off = if turned { o.on.deep } else { o.loosens() };
                     let on = Flakes { deep: o.on.deep - off, ..o.on };
                     ((on.deep > 0).then_some(Load { on, at, up: now, ..o }), off as u32 * o.cells as u32)
                 }
