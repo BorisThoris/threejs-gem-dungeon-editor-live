@@ -327,6 +327,9 @@ const WRECKS: &[Wreck] = &[
     ("the keys thrown away and the purse picked", |w| { w.player.keys = 0; for t in &mut w.floor.things { if t.kind == ThingKind::Key { t.gone = true; } } w.player.gems = 0; let (x, y) = w.floor.start; w.lab_beast(MobKind::Cutpurse, x, y); }),
     ("every gem of the floor spent", spent),
     ("the bomb wasted", wasted),
+    ("every thin floor fallen in", |w| { let all: Vec<(f32, f32)> = w.floor.things.iter().filter(|t| t.kind == ThingKind::Slab).map(|t| (t.x, t.y)).collect(); for p in all { w.lab_bomb(p.0, p.1); } }),
+    ("every pan and every barred place blown up", |w| { let all: Vec<(f32, f32)> = w.floor.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Bars | ThingKind::Scale)).map(|t| (t.x, t.y)).collect(); for p in all { w.lab_bomb(p.0, p.1); } }),
+    ("every sluice opened", |w| { for i in 0..w.floor.things.len() { if w.floor.things[i].kind == ThingKind::Sluice && !w.floor.things[i].gone { w.lab_open(i); } } }),
 ];
 
 /// Asks from where the player is, and from another room of those that can be walked to.
