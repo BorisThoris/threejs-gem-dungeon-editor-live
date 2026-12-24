@@ -50,7 +50,7 @@ async fn finds(f: &mut Floor, says: bool) -> Known {
     breath().await;
     f.walls.plots = crate::bond::plots(f);
     let mut off = Off::default();
-    let crumbs = Crumbs::lay(f, &mut off).await;
+    let crumbs = if f.swept() { Crumbs::default() } else { Crumbs::lay(f, &mut off).await };
     Known { of, may, plots: std::mem::take(&mut f.walls.plots), crumbs, off }
 }
 

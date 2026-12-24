@@ -146,11 +146,15 @@ impl Crumbs {
     }
 }
 
+impl Floor {
+    /// A room set up by hand: nothing lies there.
+    pub(crate) fn swept(&self) -> bool { !self.is_land() && self.plan.tiles.is_empty() }
+}
 impl World {
-    /// What came off the walls lies there as a floor begins. A room set up by hand is swept.
+    /// What came off the walls lies there as a floor begins, unless it is swept.
     pub(crate) fn crumbs_lie(&mut self, all: Crumbs) {
         let rev = self.floor.crumbs.rev + 1;
-        self.floor.crumbs = if self.floor.is_land() || !self.floor.plan.tiles.is_empty() { all } else { Default::default() };
+        self.floor.crumbs = if self.floor.swept() { Default::default() } else { all };
         self.floor.crumbs.rev = rev;
     }
     /// The share of a tile is real from now on, if there is room for it among the cells.
