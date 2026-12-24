@@ -113,6 +113,8 @@ pub fn may(a: Stuff, b: Stuff, how: Meet) -> bool {
         Meet::Quench => runs && b == Stuff::Ember, Meet::Light => b == Stuff::Ember && r.tinder > 0., Meet::Melt => b == Stuff::Ember && r.warmth.melts.is_some(),
         // What comes of it lies there from then on, so it neither runs nor grows.
         Meet::Set(into) => runs && into.written().flow.is_none() && into.written().grows.is_none() && into != Stuff::Ember && b != Stuff::Ember, Meet::Eat => runs && b != Stuff::Ember, Meet::Temper => r.warmth.takes > 0. && o.warmth.boils.is_some(), Meet::Feed => r.grows.is_some() && o.grows.is_none(),
+        // How tough it gets is `temper::quenched`, by how fast the bath takes heat.
+        Meet::Toughen => r.warmth.takes > 0. && crate::bank::quenches(b) > 0.,
         // One pool over another, or through it.
         Meet::Float | Meet::Foul => runs && o.flow.is_some() && b != Stuff::Ember,
         Meet::Sicken | Meet::Mend => runs && b == Stuff::Flesh,
@@ -147,7 +149,7 @@ pub fn word(how: Option<Meet>) -> String { match how { None => "nothing".into(),
 pub fn said(w: &str) -> Option<Option<Meet>> {
     if let Some(s) = w.strip_prefix("set:") { return crate::sheet::stuff(s).map(|s| Some(Meet::Set(s))); }
     [None, Some(Meet::Quench), Some(Meet::Light), Some(Meet::Eat), Some(Meet::Temper), Some(Meet::Melt), Some(Meet::Feed), Some(Meet::Float), Some(Meet::Foul),
-        Some(Meet::Sicken), Some(Meet::Mend), Some(Meet::Cure), Some(Meet::Flash)].into_iter().find(|h| word(*h) == w)
+        Some(Meet::Sicken), Some(Meet::Mend), Some(Meet::Cure), Some(Meet::Flash), Some(Meet::Toughen)].into_iter().find(|h| word(*h) == w)
 }
 /// The row of `MEETINGS`, to paste.
 pub fn row_of(a: Stuff, b: Stuff, how: Meet) -> String { format!("({a:?}, {b:?}, Meet::{how:?}),") }
@@ -204,17 +206,17 @@ mod tests {
     #[test]
     fn what_two_stuffs_do_can_be_tried_too() {
         use crate::bank::meet;
-        let rows = meeting(None, Stuff::Oil, Stuff::Iron, Some(Meet::Eat));
-        assert_eq!(met(rows), [(Stuff::Oil, Stuff::Iron, Some(Meet::Eat))]);
+        let rows = meeting(None, Stuff::Oil, Stuff::Stone, Some(Meet::Eat));
+        assert_eq!(met(rows), [(Stuff::Oil, Stuff::Stone, Some(Meet::Eat))]);
         {
             let _it = read(rows);
-            assert_eq!((meet(Stuff::Oil, Stuff::Iron), meet(Stuff::Iron, Stuff::Oil), meet(Stuff::Bile, Stuff::Iron)), (Some((Meet::Eat, true)), Some((Meet::Eat, false)), Some((Meet::Eat, true))));
+            assert_eq!((meet(Stuff::Oil, Stuff::Stone), meet(Stuff::Stone, Stuff::Oil), meet(Stuff::Bile, Stuff::Iron)), (Some((Meet::Eat, true)), Some((Meet::Eat, false)), Some((Meet::Eat, true))));
         }
-        assert_eq!(meet(Stuff::Oil, Stuff::Iron), None);
+        assert_eq!(meet(Stuff::Oil, Stuff::Stone), None);
         // A number changed as well leaves it, and taken back it is the bank again.
         let both = with(rows, Stuff::Iron, Number::Edge, 9.);
         assert_eq!((met(both).len(), changes(both).len()), (1, 1));
-        assert!(met(meeting(both, Stuff::Iron, Stuff::Oil, None)).is_empty());
+        assert!(met(meeting(both, Stuff::Stone, Stuff::Oil, None)).is_empty());
         let less = meeting(None, Stuff::Ember, Stuff::Water, None);
         assert_eq!(met(less), [(Stuff::Water, Stuff::Ember, None)]);
         { let _it = read(less); assert_eq!(meet(Stuff::Water, Stuff::Ember), None); }

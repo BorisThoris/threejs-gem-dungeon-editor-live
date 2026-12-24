@@ -353,3 +353,20 @@ fn a_rag_a_shield_and_what_still_has_an_arm_to_it_are_no_weapons() {
         assert!(!says(&w).starts_with("Take up"), "{:?}: {}", l.figure, says(&w));
     }
 }
+
+/// What a bath made of its iron goes with a weapon to the floor and back, and is not left to the next.
+#[test]
+fn its_temper_goes_with_it() {
+    let mut w = World::lab(8);
+    w.mobs.clear();
+    let take = |w: &mut World| { for _ in 0..60 { w.step(&Input::default()); } w.step(&Input { use_: true, ..Default::default() }); };
+    w.lab_piece(Figure::WSword, (0., 1.), w.player.x, w.player.y - 0.6);
+    take(&mut w);
+    assert!(w.player.weapon == Weapon::Found && !w.player.gear.temper(Weapon::Found).any());
+    let hard = gem_matter::temper::quenched(gem_matter::Stuff::Iron, 150, gem_matter::Stuff::Water).unwrap();
+    w.player.gear.irons.temper[Weapon::Found as usize] = hard;
+    w.lab_piece(Figure::WAxe, (0., 1.), w.player.x, w.player.y - 0.6);
+    take(&mut w);
+    assert!(!w.player.gear.temper(Weapon::Found).any(), "the axe is as it was forged");
+    assert!(w.lost.iter().any(|l| l.figure == Figure::WSword && l.wear.as_ref().is_some_and(|k| k.temper == hard)), "and the sword is not");
+}

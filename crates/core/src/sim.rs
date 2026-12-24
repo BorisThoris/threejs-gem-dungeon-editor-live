@@ -844,7 +844,7 @@ impl World {
         if t.gone { return; }
         t.gone = true;
         let (x, y, room) = (t.x, t.y, t.room);
-        let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, ThingKind::Tub => gem_matter::Figure::Tub, ThingKind::Cask => gem_matter::Figure::Cask, ThingKind::Sac => gem_matter::Figure::Sac, ThingKind::Sporecap => gem_matter::Figure::Sporecap,
+        let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, ThingKind::Tub => crate::props::tub(t), ThingKind::Cask => gem_matter::Figure::Cask, ThingKind::Sac => gem_matter::Figure::Sac, ThingKind::Sporecap => gem_matter::Figure::Sporecap,
             ThingKind::Jar => crate::props::jar(t), ThingKind::Lodestone => gem_matter::Figure::Lodestone, ThingKind::Lamp => gem_matter::Figure::Lamp,
             _ => crate::props::stance(t).map_or(gem_matter::Figure::Urn, |s| s.0) };
         let lit = t.kind == ThingKind::Lamppost && std::mem::take(&mut t.on);
@@ -940,6 +940,8 @@ impl World {
     /// Something has been gathered, though not enough: that is worth a look.
     fn little_kept(&self) -> Option<String> { (self.player.weapon.info().balls == 0).then(|| self.player.craft.store.all().next())?.map(|_| BARE_BENCH.into()) }
     /// The coals the player looks at go out.
+    /// The live coals the player looks at: a lit brazier's, or a forge's.
+    pub(crate) fn hot_bench(&self) -> Option<usize> { let Target::Thing(i) = self.target()?.0 else { return None }; let t = &self.floor.things[i]; (t.on && matches!(t.kind, ThingKind::Brazier | ThingKind::Forge)).then_some(i) }
     pub(crate) fn snuff(&mut self) {
         let Some((Target::Thing(i), _)) = self.target() else { return };
         (self.floor.things[i].on, self.floor.things[i].state) = (false, 0);
@@ -1017,6 +1019,7 @@ impl World {
             Brazier if t.on => match self.forge() { Some((what, n)) => (format!("Mend {what} at the brazier ({n} ether)"), true), None if self.sears_here() => (crate::wounds::SEAR_IN_COALS.into(), true), None => (self.offers_edge(true).or_else(|| self.offers_coals()).unwrap_or_else(|| if is_kept_fire(t) { "Snuff the brazier" } else { "Trim the fire" }.into()), true) },
             Forge if t.on => match self.offers_mould() { Some((text, true)) => (text, true), short => self.offers_edge(false).or_else(|| self.offers_coals()).or_else(|| (!is_kept_fire(t)).then(|| "Trim the fire".into())).map(|e| (e, true)).or(short).or_else(|| Some((self.little_kept()?, true)))? },
             Cauldron if t.on && !is_kept_fire(t) => ("Trim the fire".into(), true),
+            Tub if self.dips_hot(t).is_some() => (format!("Dip the blade in the {}", self.dips_hot(t)?.row().name), true),
             Anvil => (self.offers_edge(false).or_else(|| self.little_kept())?, true),
             Bench => self.slab_says()?,
             Brazier => ("Light the brazier".into(), true),
@@ -1162,6 +1165,7 @@ impl World {
             Brazier if t.on && self.forge().is_some() => { let (_, n) = self.forge().expect("just asked"); self.mend_at(n); }
             Brazier if t.on && self.sears_here() => { self.treat(crate::wounds::Treatment::Sear); self.sees_to_fire(); }
             Brazier if t.on && self.offers_edge(true).is_some() => self.bind_edge(),
+            Tub => { self.bathes_in(i); }
             Bench => self.slab_takes(),
             Brazier if t.on && self.offers_coals().is_some() => self.hold_in_coals(),
             Forge if self.moulds().is_some_and(|m| m.3) => self.mould(),

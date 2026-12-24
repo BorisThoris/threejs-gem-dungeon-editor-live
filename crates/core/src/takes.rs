@@ -1,6 +1,6 @@
 //! Weapons taken up again: a hilt, a haft, a head or a blade that lies about, whoever's it was. What is in the hand is that very
 //! body, grain for grain, and all it does comes out of it: how far it reaches is how long it is, how slowly it comes back is
-//! how much of it is how far out, and its bite is its shape (`gem_matter::arms`). Its notches, its char, its brittleness and
+//! how much of it is how far out, and its bite is its shape (`gem_matter::arms`). Its notches, its char, its temper and
 //! what is bound to it go with it to the floor and up again (`Wear`).
 //!
 //! In the hand it has the last place in `Weapon`, so whatever is kept for every weapon is kept for it too. There is one at a time.
@@ -17,15 +17,17 @@ use crate::tuning::snaps::{FRAIL, STUMP};
 use crate::tuning::takes::*;
 use crate::tuning::{EYE_H, USE_REACH};
 use gem_matter::arms::{Force, force};
+use gem_matter::bank::ALIGHT;
+use gem_matter::temper::{Temper, quenched};
 use gem_matter::{Act, Figure, Part, Plan, R, Stuff, V, Zone, plan, pose};
 
 const FOUND: usize = Weapon::Found as usize;
 
 /// What use has done to a weapon that its grains do not show.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Wear { pub dull: f32, pub blade: Blade, pub edge: Option<Edge>, pub coat: Option<Coat>, /// Whether it was laid there, and did not fall or break off.
+pub struct Wear { pub dull: f32, pub blade: Blade, pub temper: Temper, pub edge: Option<Edge>, pub coat: Option<Coat>, /// Whether it was laid there, and did not fall or break off.
     pub laid: bool }
-crate::pack::pack!(Wear { dull, blade, edge, coat, laid });
+crate::pack::pack!(Wear { dull, blade, temper, edge, coat, laid });
 
 /// A thing in the hand, and what that makes of it.
 #[derive(Clone, Debug)]
@@ -172,8 +174,9 @@ impl Gear {
     pub fn info(&self, w: Weapon) -> &WeaponInfo { match &self.piece { Some(p) if w == Weapon::Found => &p.is, _ => w.info() } }
     /// The one of the five that a weapon is most like, to be shown and heard as.
     pub fn like(&self, w: Weapon) -> Weapon { match &self.piece { Some(p) if w == Weapon::Found => p.like, _ => if w == Weapon::Found { Weapon::Sword } else { w } } }
-    fn wear_of_found(&mut self) -> Wear { Wear { dull: std::mem::take(&mut self.dull[FOUND]), blade: std::mem::take(&mut self.blades[FOUND]), edge: self.bound.edges[FOUND].take(), coat: self.bound.coats[FOUND].take(), laid: false } }
-    fn wear_on_found(&mut self, w: Wear) { (self.dull[FOUND], self.blades[FOUND], self.bound.edges[FOUND], self.bound.coats[FOUND]) = (w.dull, w.blade, w.edge, w.coat); }
+    fn wear_of_found(&mut self) -> Wear { Wear { dull: std::mem::take(&mut self.dull[FOUND]), blade: std::mem::take(&mut self.blades[FOUND]), temper: std::mem::take(&mut self.irons.temper[FOUND]), edge: self.bound.edges[FOUND].take(), coat: self.bound.coats[FOUND].take(), laid: false } }
+    /// It is cold when it comes into the hand, whatever was there before.
+    fn wear_on_found(&mut self, w: Wear) { self.irons.heat[FOUND] = 0.; self.irons.held = None; (self.dull[FOUND], self.blades[FOUND], self.irons.temper[FOUND], self.bound.edges[FOUND], self.bound.coats[FOUND]) = (w.dull, w.blade, w.temper, w.edge, w.coat); }
     /// Words for the checkpoint: none of them if there is nothing to tell.
     pub(crate) fn piece_text(&self) -> String { self.piece.as_ref().map_or(String::new(), |p| format!(" piece={}", p.to_text())) }
     /// Whatever makes no sense was never taken up. Says whether there is one.
@@ -215,9 +218,9 @@ impl World {
         let Some(k) = self.lost.iter().position(|l| l.id == id) else { return };
         let l = &self.lost[k];
         let (figure, mut body, at, mut wear) = (l.figure, l.body.clone(), (l.at.0, l.at.1), l.wear.as_ref().map_or(Wear::default(), |w| **w));
-        // How brittle the iron is, is one thing for all of it from here on, and the hand warms it.
+        // What cold water did to its grains is one temper for all of its iron from here on, and the hand warms it.
         let iron = body.skin.iter().filter(|s| s.held && turns(s.stuff)).fold((0, 0), |n, s| (n.0 + 1, n.1 + (s.frail > 0) as u32));
-        wear.blade.brittle |= iron.0 > 0 && iron.1 as f32 >= iron.0 as f32 * FRAIL;
+        if !wear.temper.any() && iron.0 > 0 && iron.1 as f32 >= iron.0 as f32 * FRAIL { wear.temper = quenched(Stuff::Iron, ALIGHT, Stuff::Water).unwrap_or_default(); }
         for i in 0..body.skin.len() { let s = body.skin[i]; if s.held && (s.heat > 0 || s.frail > 0) { body.warms(i, 0, 0); } }
         // It leaves the floor only for a hand.
         let Some(piece) = Piece::of(figure, body) else { return };
@@ -282,7 +285,7 @@ impl World {
         let to = self.home(x + a.cos() * far, y + a.sin() * far, 1., (x, y));
         let lie = R(V(0., 0., 1.), V(a.sin(), -a.cos(), 0.), V(a.cos(), a.sin(), 0.));
         let parts = lying(p.figure, p.grip, lie);
-        self.throws_piece(p.figure, off, parts.clone(), V(to.0, to.1, 1.), (a.cos() * 0.8 - a.sin(), a.sin() * 0.8 + a.cos()), Some(Wear { dull: wear.dull * share, blade: Blade { char: 0., ..wear.blade }, ..Default::default() }));
+        self.throws_piece(p.figure, off, parts.clone(), V(to.0, to.1, 1.), (a.cos() * 0.8 - a.sin(), a.sin() * 0.8 + a.cos()), Some(Wear { dull: wear.dull * share, temper: wear.temper, ..Default::default() }));
         self.events.push(Event { kind: Ev::Snaps, x: to.0, y: to.1, h: 1., n: cut.clamp(0., 1.), ..Default::default() });
         self.noise(to.0, to.1, crate::tuning::noise::HIT, true);
         let kept = Wear { blade: Blade::default(), ..wear };

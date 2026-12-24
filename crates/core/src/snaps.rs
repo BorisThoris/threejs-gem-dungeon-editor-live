@@ -1,5 +1,5 @@
 //! What is held breaks. A blade that is iron from the hand up snaps on something as hard as itself, once it is notched from end
-//! to end or has gone into water hot. A head on a haft is thick enough to hold, and there it is the haft that goes:
+//! to end, and sooner if a bath has made it hard (`temper`). A head on a haft is thick enough to hold, and there it is the haft that goes:
 //! under a burning head it chars until the head comes off. Whoever has it goes on with what is left. And iron from
 //! the hand to the point carries a charge back up.
 //!
@@ -20,9 +20,8 @@ use std::sync::OnceLock;
 /// What has become of a weapon besides its edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Blade { pub broke: Broke, /// How far through its haft is burnt, 0 to 1.
-    pub char: f32, /// It has been in water hot.
-    pub brittle: bool }
-crate::pack::pack!(Blade { broke, char, brittle });
+    pub char: f32 }
+crate::pack::pack!(Blade { broke, char });
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Broke { #[default] No, /// A stump of the blade is left.
     Snapped, /// The haft is, and no head.
@@ -91,17 +90,17 @@ impl Gear {
     pub fn look_of(&self, w: Weapon) -> u32 { let b = &self.blades[w as usize]; b.broke as u32 | ((b.char * 12.) as u32) << 2 }
     /// What more it takes to make every weapon whole, in ether; 0 if they are.
     pub(crate) fn breaks_cost(&self) -> f32 { self.blades.iter().map(|b| if b.broke != Broke::No { WHOLE_ETHER } else if b.char >= CHAR_MENDS { b.char * CHAR_ETHER } else { 0. }).sum() }
-    pub(crate) fn blades_text(&self) -> String { self.blades.map(|b| format!("{}:{}:{}", b.broke as u8, b.char, b.brittle as u8)).join(",") }
+    pub(crate) fn blades_text(&self) -> String { self.blades.map(|b| format!("{}:{}", b.broke as u8, b.char)).join(",") }
     /// Whatever makes no sense is whole.
     pub(crate) fn blades_from(&mut self, s: &str) {
         for (b, s) in self.blades.iter_mut().zip(s.split(',')) {
             let mut f = s.split(':');
             let broke = match f.next() { Some("1") => Broke::Snapped, Some("2") => Broke::Headless, _ => Broke::No };
             let char = f.next().and_then(|n| n.parse().ok()).filter(|n: &f32| n.is_finite()).unwrap_or(0.).clamp(0., 1.);
-            *b = Blade { broke, char, brittle: f.next() == Some("1") };
+            *b = Blade { broke, char };
         }
         // A gun does not break, and only wood burns through.
-        for &w in Weapon::MADE { let b = &mut self.blades[w as usize]; if w.info().balls > 0 { *b = Blade::default(); } else if !length(arm(w)).haft && (b.broke == Broke::Headless || b.char > 0.) { *b = Blade { brittle: b.brittle, ..Default::default() }; } else if length(arm(w)).haft && b.broke == Broke::Snapped { *b = Blade::default(); } }
+        for &w in Weapon::MADE { let b = &mut self.blades[w as usize]; if w.info().balls > 0 { *b = Blade::default(); } else if !length(arm(w)).haft && (b.broke == Broke::Headless || b.char > 0.) { *b = Blade::default(); } else if length(arm(w)).haft && b.broke == Broke::Snapped { *b = Blade::default(); } }
         self.blades[Weapon::Found as usize].broke = Broke::No;
     }
 }
@@ -138,21 +137,22 @@ impl World {
     /// hard as it is, and `far` how far off that was. Whether it was one too many.
     pub(crate) fn blade_gives(&mut self, w: Weapon, had: u32, met: f32, far: f32) -> bool {
         let g = &self.player.gear;
-        let (b, full) = (g.blades[w as usize], had >= NICKS && g.dull[w as usize] >= 1.);
+        let (b, bears) = (g.blades[w as usize], g.bears(w));
+        let full = had >= bears && (bears < NICKS || g.dull[w as usize] >= 1.);
         if b.broke != Broke::No || w.info().balls > 0 || self.player.hafted() || !self.player.edged() { return false; }
-        if met >= HARD && (full || b.brittle) {
+        if met >= HARD && full {
             if w == Weapon::Found { self.found_snaps(far); } else { self.breaks_off(w, Broke::Snapped, far); }
-            self.say(if b.brittle { "The cold had got into the iron. It snaps." } else { "The blade snaps. What is left of it will still cut." });
+            self.say(if bears < NICKS { "The bath had made it hard, and too hard to give. It snaps." } else { "The blade snaps. What is left of it will still cut." });
             return true;
         }
-        if had < NICKS && g.nicks(w) >= NICKS { self.say("It is notched from end to end. It will not take many more knocks on iron."); }
+        if had < bears && g.nicks(w) >= bears { self.say(if bears < NICKS { "It is hard, and has as many notches as hard iron bears. It will not take many more knocks on iron." } else { "It is notched from end to end. It will not take many more knocks on iron." }); }
         false
     }
     /// The far end of a weapon comes off, and lies there.
     fn breaks_off(&mut self, w: Weapon, broke: Broke, far: f32) {
         // Its notches are all along it, and those of the end that goes go with it.
-        let (was, dull) = (self.player.gear.blades[w as usize], self.player.gear.dull[w as usize]);
-        let wear = crate::takes::Wear { dull: if broke == Broke::Snapped { dull * (1. - STUMP) } else { dull }, blade: Blade { brittle: was.brittle, ..Default::default() }, ..Default::default() };
+        let (temper, dull) = (self.player.gear.temper(w), self.player.gear.dull[w as usize]);
+        let wear = crate::takes::Wear { dull: if broke == Broke::Snapped { dull * (1. - STUMP) } else { dull }, temper, ..Default::default() };
         self.player.gear.blades[w as usize] = Blade { broke, ..Default::default() };
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
         let (x, y) = self.home(x + a.cos() * far, y + a.sin() * far, 1., (x, y));
@@ -197,14 +197,6 @@ impl World {
         let (x, y) = self.home(sum.0, sum.1, sum.2, (m.x, m.y));
         self.throws_piece(f, body, parts, V(x, y, sum.2.max(0.2)), (0.6, 0.4), None);
         self.events.push(Event { kind: Ev::Snaps, x, y, h: sum.2, n: l.ends(Broke::Snapped).clamp(0., 1.), mob: Some(m.kind), ..Default::default() });
-    }
-
-    /// The player's blade has gone into water hot.
-    pub(crate) fn blade_quenched(&mut self) {
-        let w = self.player.weapon;
-        if w.info().balls > 0 || self.player.hafted() || !self.player.edged() { return; }
-        self.player.gear.blades[w as usize].brittle = true;
-        self.say("The iron has gone brittle in the cold. It may snap on iron, until it has been hot again.");
     }
 
     // ------------------------------------------------------------ hafts

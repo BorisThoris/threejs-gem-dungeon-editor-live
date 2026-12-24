@@ -289,20 +289,26 @@ fn a_worn_blade_snaps_on_iron_and_not_on_bone() {
     assert!(sword(&w) > stump + 200, "{} {stump}", sword(&w));
 }
 
+/// What a bath made of it decides how many notches it bears; fire on it and water after that do nothing to the iron.
 #[test]
-fn iron_that_went_into_water_hot_snaps_until_it_has_been_hot_again() {
-    let quenched = || {
+fn hard_iron_snaps_sooner_and_tough_iron_does_not() {
+    let with = |bath: Option<Stuff>, notches: u32| {
         let mut w = meet(true, false, 1.2);
-        for _ in 0..3 { w.lab_pour(Stuff::Water, 9.5, 8.6); }
-        w.lab_blade();
-        for k in 0..60 { hold(&mut w, Input { aim: Some(DOWN), pitch: -0.75, attack: k == 0, ..Default::default() }); }
-        assert!(w.player.gear.blades[0].brittle, "it went in hot");
+        w.player.gear.irons.temper[0] = bath.map_or_else(Default::default, |b| gem_matter::temper::quenched(Stuff::Iron, 150, b).unwrap());
+        w.player.gear.dull[0] = notches as f32 / tuning::gear::NICKS as f32;
         w
     };
-    assert!(knocks(&mut quenched(), 2));
-    let mut w = quenched();
+    let bears = with(Some(Stuff::Water), 0).player.gear.bears(Weapon::Sword);
+    assert!(bears < tuning::gear::NICKS);
+    assert!(knocks(&mut with(Some(Stuff::Water), bears), 2), "hard");
+    assert!(!knocks(&mut with(None, bears), 2), "as forged");
+    assert!(!knocks(&mut with(Some(Stuff::Oil), tuning::gear::NICKS), 6), "tough");
+
+    let mut w = meet(true, false, 1.2);
+    for _ in 0..3 { w.lab_pour(Stuff::Water, 9.5, 8.6); }
     w.lab_blade();
-    assert!(!w.player.gear.blades[0].brittle);
+    for k in 0..60 { hold(&mut w, Input { aim: Some(DOWN), pitch: -0.75, attack: k == 0, ..Default::default() }); }
+    assert!(!w.player.gear.temper(Weapon::Sword).any());
 }
 
 #[test]
@@ -440,7 +446,7 @@ fn a_save_brings_all_of_it_back() {
     let old: String = text.split(' ').filter(|p| !["shield=", "blades="].iter().any(|k| p.starts_with(k))).collect::<Vec<_>>().join(" ");
     let old = World::resume(&old).expect("a save from before there was any of this");
     assert!(old.player.gear.shield.is_none() && old.player.gear.blades == [Blade::default(); 6]);
-    for (from, to) in [("shield=", "shield=zz"), ("blades=1:0:0", "blades=9:NaN:x"), ("blades=1", "blades=2")] { assert!(text.contains(from)); World::resume(&text.replace(from, to)).unwrap().audit().unwrap(); }
+    for (from, to) in [("shield=", "shield=zz"), ("blades=1:0", "blades=9:NaN"), ("blades=1", "blades=2")] { assert!(text.contains(from)); World::resume(&text.replace(from, to)).unwrap().audit().unwrap(); }
 }
 
 #[test]

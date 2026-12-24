@@ -8,10 +8,10 @@ use gem_matter::trial;
 use gem_matter::{Meet, Stuff};
 
 /// The first of them, told from its side.
-const HOW: [&str; 13] = ["nothing", "puts it out", "burns", "sets into", "eats it", "cracks", "melts", "lives on it", "floats on it", "fouls it",
-    "sickens it", "closes it", "undoes it"];
+const HOW: [&str; 14] = ["nothing", "puts it out", "burns", "sets into", "eats it", "cracks", "melts", "lives on it", "floats on it", "fouls it",
+    "sickens it", "closes it", "undoes it", "makes it tough"];
 fn how(i: usize, into: Stuff) -> Option<Meet> { [None, Some(Meet::Quench), Some(Meet::Light), Some(Meet::Set(into)), Some(Meet::Eat), Some(Meet::Temper), Some(Meet::Melt), Some(Meet::Feed), Some(Meet::Float), Some(Meet::Foul),
-    Some(Meet::Sicken), Some(Meet::Mend), Some(Meet::Cure)][i] }
+    Some(Meet::Sicken), Some(Meet::Mend), Some(Meet::Cure), Some(Meet::Toughen)][i] }
 
 pub(super) struct Meets { a: usize, b: usize, into: usize }
 impl Default for Meets { fn default() -> Meets { Meets { a: Stuff::Water as usize, b: Stuff::Iron as usize, into: Stuff::Stone as usize } } }

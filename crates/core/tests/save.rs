@@ -607,8 +607,21 @@ fn nothing_is_forgotten() {
     let mut w = World::lab(5);
     use snaps::{Blade, Broke};
     w.player.weapons = Weapon::MADE.to_vec();
-    w.player.gear.blades = [Blade { broke: Broke::Snapped, ..Default::default() }, Blade { char: 0.4, ..Default::default() }, Blade { broke: Broke::Headless, ..Default::default() }, Blade { brittle: true, ..Default::default() }, Default::default(), Default::default()];
-    on("blades that are no longer whole", w, &|w| w.player.gear.blades.iter().filter(|b| **b != Blade::default()).count() == 4);
+    w.player.gear.blades = [Blade { broke: Broke::Snapped, ..Default::default() }, Blade { char: 0.4, ..Default::default() }, Blade { broke: Broke::Headless, ..Default::default() }, Default::default(), Default::default(), Default::default()];
+    on("blades that are no longer whole", w, &|w| w.player.gear.blades.iter().filter(|b| **b != Blade::default()).count() == 3);
+    // One that a bath has made hard, and one that is in the fire.
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.player.weapons = Weapon::ALL.to_vec();
+    (w.player.x, w.player.y) = (9.5, 8.5);
+    let i = w.floor.add_thing(ThingKind::Brazier, 9.5, 7.4, 0).id;
+    w.floor.things[i].on = true;
+    w.player.gear.irons.temper[Weapon::Spear as usize] = gem_matter::temper::quenched(Stuff::Iron, 200, Stuff::Water).unwrap();
+    let up = Input { aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() };
+    w.step(&up);
+    w.work_bench(craft::Work::Glow).unwrap();
+    for _ in 0..60 { w.step(&up); }
+    on("a blade in the fire and one that has been hardened", w, &|w| w.player.gear.irons.heat[0] > 40. && w.player.gear.temper(Weapon::Spear).hard());
     // Limbs of iron and of stone, hot and brittle, and oil for blood.
     let mut w = World::lab(5);
     for (p, s, n) in [(limbs::Place::Hands, Stuff::Iron, 1.), (limbs::Place::Legs, Stuff::Stone, 0.6), (limbs::Place::Blood, Stuff::Oil, 0.8)] { w.lab_limb(p, s, n); }

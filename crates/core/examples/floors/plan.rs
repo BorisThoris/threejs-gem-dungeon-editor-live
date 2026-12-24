@@ -550,7 +550,7 @@ pub fn names() -> Vec<(&'static str, String)> {
     out.extend(MOBS.iter().map(|m| ("mob", low(m.0))));
     out.extend(Stuff::ALL.iter().filter(|s| s.row().flow.is_some() || s.row().grows.is_some()).map(|s| ("stuff", s.row().name.into())));
     out.extend(DOORS.iter().map(|d| ("door", low(d.0))));
-    out.extend([Tale::Charred, Tale::Bled, Tale::Disarmed, Tale::Eaten, Tale::Dug].map(|t| ("tale", low(t))));
+    out.extend([Tale::Charred, Tale::Bled, Tale::Disarmed, Tale::Eaten, Tale::Dug, Tale::Cooled].map(|t| ("tale", low(t))));
     out.extend([("stuff", "standing water"), ("wall", "cracked wall"), ("fire", "fire"), ("secret", "hollow"), ("secret", "stowed"), ("secret", "frozen")].map(|n| (n.0, n.1.into())));
     out
 }

@@ -209,6 +209,7 @@ impl Fx {
                 let r = 0.22 * s;
                 self.puff(x + a.cos() * r, y + a.sin() * r, 0.08 + 0.05 * k as f32, 4.5 * s, 17. * s, 1.2 + 0.5 * s, 0.85, [206, 214, 222], 0.7 + 0.8 * s);
             },
+            Ev::Tempered => { let k = n / 100.; for i in 0..3 { self.puff(x, y, 0.1 + 0.15 * i as f32, 3. + 6. * k, 10. + 10. * k, 1.1 + 0.5 * k, 0.4 + 0.4 * k, [206, 214, 222], 0.8); } if k > 0.5 { self.burst(WATER, 10, x, y, 0.2, 1.8, 1.6); } }
             // A wisp, if it was warm at all, and a drop or two.
             Ev::Nearly => { if n > 0.05 && n < 1.5 { self.puff(x, y, 0.08, 2., 7. + 5. * n, 0.7 + 0.4 * n, 0.25 + 0.3 * n, [206, 214, 222], 0.6); } if n <= 0.05 || n > 1.5 { self.burst(WATER, 3, x, y, 0.1, 0.8, 1.); } }
             // The air over it falls and lies there.

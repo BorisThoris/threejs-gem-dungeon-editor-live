@@ -484,6 +484,8 @@ pub mod made {
     pub const RUN: f32 = 14.;
     pub const TRAIL: f32 = 5.;
     pub const BLOOD: f32 = 16.;
+    /// How far from a forge a tub of oil stands, in tiles.
+    pub const OIL_OFF: f32 = 2.9;
     pub const VENOM: f32 = 11.;
     /// And how far from any door whoever lies in it must be, in tiles times tiles.
     pub const VENOM_OFF: i32 = 11;
@@ -567,6 +569,16 @@ pub mod crown {
 }
 
 /// Finding things out.
+pub mod temper {
+    /// Seconds from cold until it glows from end to end, in live coals.
+    pub const HEATS: f32 = 2.5;
+    /// The share of its heat it loses in a second in the air, over a step a second: it glows for about eight, and is good for a bath for ten more.
+    pub const COOLS: f32 = 0.08;
+    /// How far from the coals one can stand and still hold it in them.
+    pub const HOLDS_WITHIN: f32 = 1.7;
+    /// What it boils away or sizzles off of the bath, in full cells, for the fastest of them.
+    pub const BATH_TAKES: f32 = 0.5;
+}
 pub mod answers {
     /// Seconds before the same try rings again.
     pub const AGAIN: f32 = 0.35;
