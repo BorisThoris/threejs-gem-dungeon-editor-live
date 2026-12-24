@@ -177,6 +177,8 @@ pub struct World {
     pub sky: crate::sky::Sky,
     /// Grass, and what is rooted in the open.
     pub green: crate::green::Green,
+    /// How safe it is where the player is: see `crate::haven`.
+    pub haven: crate::haven::Haven,
     /// How this run goes between the place above and what is under it.
     pub ways: crate::ways::Ways,
     /// What those above remember.
@@ -327,6 +329,10 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// A room has become safe; is about to be so no longer; and is not.
+    HavenHolds,
+    HavenWavers,
+    HavenGoes,
     /// The Warden knocks on its own iron, once for each gem the player has. n: which knock this is, from 1. cells: of how many.
     Knock,
     /// The player has tried two stuffs on each other, and they leave each other alone. n and cells: which.

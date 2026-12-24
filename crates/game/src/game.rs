@@ -36,7 +36,8 @@ pub struct Game {
     /// Whether runs are put on tape, and the one that is, or was last.
     taping: bool, tape: Option<Recorder>,
     /// A run has been begun or come back to, and the shell has yet to ask whether its floor can be drawn.
-    pub entered: bool,
+    pub entered: bool, /// The step of drawing that was found for this device, and the patience with it.
+    step: Option<(usize, f32)>,
 }
 
 impl Game {
@@ -49,10 +50,11 @@ impl Game {
         crate::keys::fill(&mut settings.keys);
         let saved = store.get("run");
         let saved = if World::resume(&saved).is_some() { saved } else { String::new() };
+        let step = store.get("step").split_once(' ').and_then(|(s, p)| Some((s.parse().ok()?, p.parse().ok()?)));
         Game {
             world: None, ui: Ui::new(atlas), out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, hub: false, dives: 0, lab: false, tools: Tools::default(),
-            taping: false, tape: None, entered: false,
+            taping: false, tape: None, entered: false, step,
         }
     }
 
@@ -106,6 +108,13 @@ impl Game {
         self.lab = true;
         self.enter(w);
     }
+    /// How finely this device can draw, as the renderer has found out, and how long to be content with that. The player's own choice is a setting.
+    pub(crate) fn keep_step(&mut self, found: (usize, f32)) {
+        if self.step == Some(found) || self.step.is_none() && found.0 == 0 { return; }
+        self.step = Some(found);
+        self.store.put("step", &format!("{} {}", found.0, found.1));
+    }
+    pub(crate) fn kept_step(&self) -> Option<(usize, f32)> { self.step }
     /// Shelves for set-ups of the lab: none of them is a run, and no run is touched by them.
     pub(crate) fn keep_scene(&self, slot: usize, text: &str) { self.store.put(&format!("lab{}", slot + 1), text); }
     pub(crate) fn kept_scene(&self, slot: usize) -> String { self.store.get(&format!("lab{}", slot + 1)) }
@@ -390,6 +399,29 @@ mod tests {
     }
     const TAPED: u32 = 7;
 
+    #[test]
+    fn the_step_that_was_found_is_there_next_time() {
+        let dir = std::env::temp_dir().join(format!("gem-dungeon-step-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let open = || Game::new(&gem_art::Atlas::load(), Store::Folder(dir.clone()));
+        let mut g = open();
+        assert_eq!(g.kept_step(), None);
+        // The best there is needs no writing down, until something else has been.
+        g.keep_step((0, 30.));
+        assert_eq!(open().kept_step(), None);
+        g.keep_step((2, 60.));
+        assert_eq!(open().kept_step(), Some((2, 60.)));
+        assert_eq!(open().settings.quality, 0, "what was found is not what the player has chosen");
+        g.keep_step((0, 60.));
+        assert_eq!(open().kept_step(), Some((0, 60.)));
+        for odd in ["2", "x 30", "-1 30", ""] { Store::Folder(dir.clone()).put("step", odd); assert_eq!(open().kept_step(), None, "{odd}"); }
+        // Where nothing can be kept it is as if nothing had been found.
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        g.keep_step((2, 30.));
+        assert_eq!(Game::new(&gem_art::Atlas::load(), Store::Nowhere).kept_step(), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     /// What was found out and what was said outlive the program, from a run; and from the lab neither does.
     #[test]
     fn what_was_learnt_is_there_next_time() {
