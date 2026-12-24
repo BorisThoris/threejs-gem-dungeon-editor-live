@@ -133,19 +133,20 @@ fn mine_of(m: Mid, along: vec2f) -> Mine {
     return Mine(vec2f(f32(cell % ACROSS) * GRAINS, f32(cell / ACROSS) * GRAINS + f32((code / 2u) & 31u)), select(size, size.yx, turned), select(at, at.yx, turned), select(along, along.yx, turned), turned, kind < 2u && (code & 63u) == 0u);
 }
 /// How far along, in grains, one sees past the edge of a stone down into a joint, or past a high stone's onto a low one: the first grain whose
-/// height the look comes down to. What stands out furthest lies in the plane of the slab.
+/// height the look comes down to. And how far under its top it meets it: more than nothing is the side of a stone. What stands out furthest lies in the plane of the slab.
 const HIGHEST: f32 = 0.75;
 const SUNK: f32 = 2.75;
-fn sunk_to(mine: Mine, look: vec3f, w: Way) -> vec2f {
+fn sunk_to(mine: Mine, look: vec3f, w: Way) -> vec3f {
     let by = vec2f(dot(look, w.side), -dot(look, w.top)) / max(-dot(look, w.out_), 0.001);
     let slant = by * min(1.0, 5.0 / max(length(by), 0.001));
-    var deep = 0.0;
+    var deep = 0.0; var under = 0.0;
     for (var i = 0; i < 12; i++) {
         let high = textureLoad(t1, vec2i(floor(mine.from_ + mine.at + slant * deep)), 0).b * 63.75 - 16.0;
+        under = max(deep - HIGHEST + high, 0.0);
         if (HIGHEST - high <= deep) { break; }
         deep += SUNK / 11.0;
     }
-    return slant * min(deep, SUNK);
+    return vec3f(slant * min(deep, SUNK), under);
 }
 
 @fragment fn fs(m: Mid) -> Surface {
@@ -175,7 +176,7 @@ fn sunk_to(mine: Mine, look: vec3f, w: Way) -> vec2f {
     var color = vec3f(0.0); var aux = vec4f(0.0);
     let paged = (m.meta_.x & 128u) != 0u;
     let mine = mine_of(m, s.along * vec2f(side.x + side.y, 1.0));
-    var into = vec2f(0.0);
+    var into = vec3f(0.0);
     if (paged && mine.open_ && s.fine < 1.2) { into = sunk_to(mine, m.at - g.eye.xyz, w); }
     // What hangs under a roof has no foot for anything to climb.
     if (paged && wall) { here.base = m.at.z - 9.0; }
@@ -184,7 +185,7 @@ fn sunk_to(mine: Mine, look: vec3f, w: Way) -> vec2f {
         if (paged) {
             // Never over the edge of its cell, however small a copy it is taken from.
             let in_ = min(0.5 * max(s.fine, 1.0), 1.5); let page = vec2f(textureDimensions(t0));
-            let on = mine.at + into + mine.along * ((f32(k) + 0.5) / f32(s.looks) - 0.5);
+            let on = mine.at + into.xy + mine.along * ((f32(k) + 0.5) / f32(s.looks) - 0.5);
             let p = (mine.from_ + select(clamp(on, vec2f(in_), mine.size - in_), on, mine.open_)) / page;
             let px = vec2f(s.fine / page.x, 0.0); let py = vec2f(0.0, s.fine / page.y);
             color += textureSampleGrad(t0, chunky, p, px, py).rgb; aux += textureSampleGrad(t1, chunky, p, px, py);
@@ -201,6 +202,8 @@ fn sunk_to(mine: Mine, look: vec3f, w: Way) -> vec2f {
     let facet = faces(m.real);
     var n = normalize(side * t.x + top * t.y + select(out_, facet, (wall || kind == 1u) && dot(facet, out_) > 0.5) * t.z);
     if (!wall && kind != 1u && any(m.lean != vec2f(0.0))) { n = normalize(n + vec3f(m.lean, 0.0)); }
+    // The side of a stone faces whoever looks into the joint, and the deeper down the less light gets there.
+    if (into.z > 0.3) { let l = into.xy / max(length(into.xy), 0.001); n = normalize(out_ * 0.35 - side * l.x + top * l.y); color *= max(0.72 - 0.2 * into.z, 0.25); }
     var glow = aux.a; var gloss = 0.06;
     color *= worn(m, wall, side);
     if (g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at + out_ * 0.02, select(1.0, 0.4, wall), select(9.0, m.uv.y * m.size.y, wall && (by & 4u) == 0u)); color = on.rgb; gloss = max(gloss, on.gloss); }

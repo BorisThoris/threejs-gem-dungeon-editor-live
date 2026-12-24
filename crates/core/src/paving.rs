@@ -216,9 +216,14 @@ fn off((a, b): &([i32; 2], [i32; 2]), u: i32, v: i32) -> i64 {
     q[0] * q[0] + q[1] * q[1]
 }
 
-/// The rock of the quarry, `deep` grains down in it: it lies there in beds, dark ones and light ones, thick and thin, and what is dark is
-/// soft. In quarters of a step, -4 to 4.
+/// The rock of the quarry, `deep` grains down in it, looked up in what `bedded` says of all of it.
 fn rock(deep: i32) -> i32 {
+    static ALL: std::sync::OnceLock<Vec<i8>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| (0..QUARRY).map(|d| bedded(d) as i8).collect())[deep.rem_euclid(QUARRY) as usize] as i32
+}
+/// It lies there in beds, dark ones and light ones, thick and thin, and what is dark is
+/// soft. In quarters of a step, -4 to 4.
+fn bedded(deep: i32) -> i32 {
     let bed = |thick: i32, salt: u32| {
         let (k, r) = (deep.div_euclid(thick), deep.rem_euclid(thick));
         let (a, b) = (within(hash(k, 0, 0, salt), 2 * BEDS + 1) - BEDS, within(hash(k + 1, 0, 0, salt), 2 * BEDS + 1) - BEDS);
@@ -265,9 +270,13 @@ impl Floor {
 }
 fn page(all: &[Bed], x: i32, y: i32) -> Vec<Grain> {
     if all.is_empty() { return vec![]; }
-    (0..TILE * TILE).map(|k| {
-        let (u, v) = (x * TILE + k % TILE, y * TILE + k / TILE);
-        // A beam hides what lies on it.
-        all.iter().filter(|b| b.holds(u, v)).max_by_key(|b| if b.beam { b.up } else { -1 }).map_or(GAP, |b| seen(b, u, v))
-    }).collect()
+    let mut out = vec![GAP; (TILE * TILE) as usize];
+    // Beams last, the deep ones after the others: they hide what lies on them.
+    let mut all: Vec<&Bed> = all.iter().collect();
+    all.sort_by_key(|b| if b.beam { b.up } else { -1 });
+    for b in all {
+        let (a, c) = ([x, y].map(|t| t * TILE), [x, y].map(|t| (t + 1) * TILE));
+        for v in b.from[1].max(a[1])..b.to[1].min(c[1]) { for u in b.from[0].max(a[0])..b.to[0].min(c[0]) { out[((v - a[1]) * TILE + u - a[0]) as usize] = seen(b, u, v); } }
+    }
+    out
 }

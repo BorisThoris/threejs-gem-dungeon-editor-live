@@ -84,7 +84,11 @@ impl Pages {
         let rooms: BTreeSet<usize> = (0..now.len()).filter(|i| first || now[*i] != self.was[*i]).filter_map(|i| usize::try_from(f.room_at[i]).ok()).collect();
         self.was = now;
         if f.is_land() { return; }
-        for r in rooms { for roof in [false, true] { self.room(f, r, roof); } }
+        // The tallest first, for they lie side by side in rows; and what is long and thin after all of them.
+        let mut rooms: Vec<usize> = rooms.into_iter().collect();
+        rooms.sort_by_key(|r| (-f.rooms[*r].h, *r));
+        for roof in [false, true] { for r in &rooms { self.room(f, *r, roof); } }
+        for r in rooms { self.held(f, r); }
     }
 
     fn room(&mut self, f: &Floor, r: usize, roof: bool) {
@@ -94,32 +98,46 @@ impl Pages {
         let (w, h) = ((x1 - x0) as usize * N, (y1 - y0) as usize * N);
         let mut all: Vec<Option<Lies>> = vec![None; w * h];
         let mut tiles = vec![];
-        let mut beams: Vec<Bed> = vec![];
         for y in y0..y1 { for x in x0..x1 {
             if !own(x, y) { continue; }
             let page = if roof { f.overhead_seen(x, y) } else { f.flags_seen(x, y) };
             if page.is_empty() { self.of.remove(&(roof, x, y)); continue; }
             let (u, v) = ((x - x0) as usize * N, (y - y0) as usize * N);
             for (k, g) in page.iter().enumerate() { all[(v + k / N) * w + u + k % N] = Some(of(g)); }
-            if roof { for b in f.overhead(x, y) { if b.beam && !beams.contains(&b) { beams.push(b); } } }
             tiles.push((x, y));
         } }
         if tiles.is_empty() { return; }
-        let size = ((x1 - x0) as usize, (y1 - y0) as usize);
-        let Some(block) = self.rooms.get(&(roof, r)).copied().or_else(|| self.give(size.0, size.1).map(|cell| Block { cell, from: (x0, y0), size })) else { return };
+        // No larger than what was laid there; and where it was before, if there is room for it.
+        let least = tiles.iter().fold((i32::MAX, i32::MAX), |a, t: &(i32, i32)| (a.0.min(t.0), a.1.min(t.1)));
+        let most = tiles.iter().fold((0, 0), |a, t| (a.0.max(t.0 + 1), a.1.max(t.1 + 1)));
+        let was = self.rooms.get(&(roof, r)).copied().filter(|b| least.0 >= b.from.0 && least.1 >= b.from.1 && most.0 <= b.from.0 + b.size.0 as i32 && most.1 <= b.from.1 + b.size.1 as i32);
+        let size = ((most.0 - least.0) as usize, (most.1 - least.1) as usize);
+        let Some(block) = was.or_else(|| self.give(size.0, size.1).map(|cell| Block { cell, from: least, size })) else { return };
         self.rooms.insert((roof, r), block);
         for (x, y) in tiles { self.of.insert((roof, x, y), (block.cell + (y - block.from.1) as usize * ACROSS + (x - block.from.0) as usize) as u32); }
         self.fresh.extend((0..block.size.1).map(|k| block.cell / ACROSS + k));
         // Where nobody laid any it is as deep as a joint, for the smaller copies take in what is beside them.
         let none = of(&Grain { high: -JOINT as i8, tone: 0, of: None });
-        for v in 0..h { for u in 0..w {
-            let g = all[v * w + u].unwrap_or(none);
-            // Up is north on a floor and on a roof.
-            let near = |i: i32, j: i32| { let (p, q) = (u as i32 + i, v as i32 - j); if p < 0 || q < 0 || p >= w as i32 || q >= h as i32 { g.high } else { all[q as usize * w + p as usize].map_or(g.high, |n| n.high) } };
-            self.put(block.cell + v / N * ACROSS + u / N, (u % N, v % N), &lay::seen(g, near));
-        } }
-        if !roof { return; }
-        // What is still there keeps its place.
+        const ROUND: i32 = 5;
+        const NONE: f32 = f32::MIN;
+        let wide = w as i32 + 2 * ROUND;
+        let mut high = vec![NONE; (wide * (h as i32 + 2 * ROUND)) as usize];
+        for (k, g) in all.iter().enumerate() { if let Some(g) = g { high[(k / w + ROUND as usize) * wide as usize + k % w + ROUND as usize] = g.high; } }
+        let empty = lay::seen(none, |_, _| none.high);
+        let (left, top) = ((block.from.0 - x0) as usize * N, (block.from.1 - y0) as usize * N);
+        for (b, a) in (0..block.size.1 * N).flat_map(|b| (0..block.size.0 * N).map(move |a| (b, a))) {
+            let (u, v, cell) = (left + a, top + b, block.cell + b / N * ACROSS + a / N);
+            let Some(g) = all[v * w + u] else { self.put(cell, (a % N, b % N), &empty); continue };
+            // Up is north on a floor and on a roof. What is not there changes nothing.
+            let near = |i: i32, j: i32| { let k = high[((v as i32 + ROUND - j) * wide + u as i32 + ROUND + i) as usize]; if k == NONE { g.high } else { k } };
+            self.put(cell, (a % N, b % N), &lay::seen(g, near));
+        }
+    }
+    /// The beams under the roof of a room. What is still there keeps its place.
+    fn held(&mut self, f: &Floor, r: usize) {
+        let m = &f.rooms[r];
+        let mut beams: Vec<Bed> = vec![];
+        for y in m.y..m.y + m.h { for x in m.x..m.x + m.w { if self.of.contains_key(&(true, x, y)) { for b in f.overhead(x, y) { if b.beam && !beams.contains(&b) { beams.push(b); } } } } }
         self.beams.retain(|b| b.0 != r || beams.contains(&b.1));
         for b in beams { if !self.beams.iter().any(|o| o.0 == r && o.1 == b) { self.beam(r, b); } }
     }
@@ -130,13 +148,31 @@ impl Pages {
         self.beams.push((r, b, first));
         self.fresh.insert(first as usize / ACROSS);
         let (broad, deep) = (size[1 - along(&b)], b.thick);
-        for u in 0..long { for v in 0..TILE {
-            let (row, wide) = if v < deep { (v, deep) } else if v < deep + broad { (v - deep, broad) } else { ((v - deep - broad).min(deep - 1), deep) };
-            let half = wide as f32 / 2.;
-            let there = |i: i32, j: i32| lay::beam(b.from[along(&b)] + u + i, (row - j).clamp(0, wide - 1) as f32 + 0.5 - half, half, (b.id % 97) as i32 * 3 + (v >= deep) as i32 + (v >= deep + broad) as i32);
-            self.put((first + u as u32 / TILE as u32) as usize, (u as usize % N, v as usize), &lay::seen(there(0, 0), |i, j| there(i, j).high));
-        } }
+        let log = log(broad, deep, b.id % TREES);
+        for (k, g) in log.iter().enumerate() {
+            // It goes round after so many grains, and lies there from where it does in the world.
+            let (v, from) = (k / lay::ROUND as usize, (k as i32 % lay::ROUND - b.from[along(&b)]).rem_euclid(lay::ROUND));
+            for u in (from..long).step_by(lay::ROUND as usize) { self.put(first as usize + u as usize / N, (u as usize % N, v), g); }
+        }
     }
+}
+/// Of how many trees all beams were cut.
+const TREES: u32 = 8;
+/// A beam out of one of them, `lay::ROUND` grains long, each of its three faces by itself: a side, what is under it, and the other side, which goes on to the end of the cell.
+fn log(broad: i32, deep: i32, tree: u32) -> std::sync::Arc<Vec<Laid>> {
+    static ALL: std::sync::Mutex<Vec<((i32, i32, u32), std::sync::Arc<Vec<Laid>>)>> = std::sync::Mutex::new(vec![]);
+    let mut all = ALL.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(l) = all.iter().find(|l| l.0 == (broad, deep, tree)) { return l.1.clone(); }
+    let mut out = vec![];
+    for (n, (wide, rows)) in [(deep, deep), (broad, broad), (deep, TILE - deep - broad)].into_iter().enumerate() {
+        let half = wide as f32 / 2.;
+        let face: Vec<Lies> = (0..wide * lay::ROUND).map(|k| lay::beam(k % lay::ROUND, (k / lay::ROUND) as f32 + 0.5 - half, half, tree as i32 * 3 + n as i32)).collect();
+        let at = |u: i32, v: i32| face[(v.clamp(0, wide - 1) * lay::ROUND + u.rem_euclid(lay::ROUND)) as usize];
+        for v in 0..rows { let v = v.min(wide - 1); for u in 0..lay::ROUND { out.push(lay::seen(at(u, v), |i, j| at(u + i, v - j).high)); } }
+    }
+    let l = std::sync::Arc::new(out);
+    all.push(((broad, deep, tree), l.clone()));
+    l
 }
 /// Which way a beam goes: 0 east and west, 1 north and south.
 pub(crate) fn along(b: &Bed) -> usize { (b.to[1] - b.from[1] > b.to[0] - b.from[0]) as usize }
