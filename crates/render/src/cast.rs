@@ -13,6 +13,10 @@ pub const FAR: f32 = 13.;
 /// What stands lower than this over the ground throws none worth having.
 const LOW: f32 = 0.3;
 
+/// A fight is read by the shadows of who fights: beside rubble, theirs is worth so much more. Of heaps of ten pieces
+/// as big as a drum of a pillar, one in five took a creature's place without it, and one in a hundred does with it.
+const ALIVE: f32 = 1.6;
+
 /// A body near the eye, as it stands this frame; the ground under it, and whether it throws a shadow.
 #[derive(Clone, Copy)]
 pub struct Seen { pub id: u32, pub ground: f32, pub casts: bool, pub is: Stood }
@@ -57,7 +61,8 @@ fn worth(s: &Seen, glows: &[Glow], eye: V3) -> f32 {
         // Behind a body lit from the hand there is little of its shadow to be seen.
         (0.26 * g.color[0] + 0.68 * g.color[1] + 0.06 * g.color[2]) * (1. - k) * (1. - k) / (1. + 2.5 * k) * if g.color[3] < 0. { 0.4 } else { 1. }
     }).sum();
-    lit * b.r * (b.top - s.ground).min(2.5) / (1. + (far / 5.).powi(2))
+    let alive = if s.id < crate::scene::LEAVES { ALIVE } else { 1. };
+    alive * lit * b.r * (b.top - s.ground).min(2.5) / (1. + (far / 5.).powi(2))
 }
 
 #[derive(Default)]
@@ -86,7 +91,9 @@ impl Casts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene::LOST;
     use gem_matter::V;
+    use std::f32::consts::TAU;
 
     fn one(id: u32, x: f32, y: f32, top: f32) -> Seen { Seen { id, ground: 0., casts: true, is: Stood { n: 900, mid: V(x, y, top * 0.5), r: 0.25, top, ..Default::default() } } }
     fn lamp(x: f32, y: f32) -> Glow { Glow { at: [x, y, 1., 6.], color: [5., 2.5, 0.8, 0.2], cover: [0.; 4] } }
@@ -138,5 +145,18 @@ mod tests {
         }
         println!("{} pieces, at most {most} with a shadow, {ends} at the end", w.lost.len());
         assert!(most > 0);
+    }
+
+    #[test]
+    fn a_creature_keeps_its_shadow_beside_a_heap_of_rubble() {
+        let glows = [lamp(4., 2.)];
+        // Ten large pieces round it, five of them nearer to the eye.
+        let mut all: Vec<Seen> = (0..10).map(|k| { let a = k as f32 * TAU / 10.; let mut p = one(LOST | k, 4. + 0.8 * a.cos(), 0.8 * a.sin(), 1.1); p.is.r = 0.5; p }).collect();
+        let who = one(7, 4., 0., 1.6);
+        let more = all.iter().filter(|p| worth(p, &glows, [0., 0., 1.4]) > worth(&who, &glows, [0., 0., 1.4]) / ALIVE).count();
+        assert!(more >= 7, "{more}: they would take its place, or this shows nothing");
+        all.push(who);
+        let has = shadows(&all, &glows);
+        assert!(has.len() == 7 && has.iter().any(|m| m[0] == 4. && m[1] == 0.), "{has:?}");
     }
 }

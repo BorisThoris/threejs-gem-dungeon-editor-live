@@ -20,14 +20,13 @@ impl Marks {
         self.card.clear();
         self.card.resize(WIDE * TALL, [0; 4]);
         let at = |x: i32, y: i32| y as usize * MAP + x as usize;
-        let byte = |v: f32| (v * 255.).round().clamp(0., 255.) as u8;
         // Solid is anything over a half. The rest of the way says whether it is cracked through, and how far gone.
         for w in &b.weak { level.texels[at(w.x, w.y)][0] = 140 + ((1. - w.left / WALL_STANDS).clamp(0., 1.) * 90.) as u8; }
         for (k, m) in b.marked.iter().enumerate() {
             let t = &mut level.texels[at(m.x, m.y)];
             if t[0] < 128 { continue; }
             t[2] = if m.chips.is_empty() { 0 } else { k as u8 + 1 };
-            for (j, c) in m.chips.iter().enumerate() { self.card[k / ACROSS * WIDE + k % ACROSS * CHIPS_MAX + j] = [byte(c.along), byte((c.h + 1.) / 8.), byte(c.r * 2.).max(1), c.side * 64 + ((j as u8 * 7) & 63)]; }
+            for (j, c) in m.chips.iter().enumerate() { self.card[k / ACROSS * WIDE + k % ACROSS * CHIPS_MAX + j] = { let [a, h, r] = crate::broke::told(c); [a, h, r, c.side * 64 + ((j as u8 * 7) & 63)] }; }
         }
         true
     }
