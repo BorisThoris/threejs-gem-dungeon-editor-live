@@ -159,7 +159,7 @@ pub(crate) fn bent(form: &Form, slabs: &mut Vec<Slab>, (x, y): (i32, i32), k: us
             let mut s = Slab { pos: [at[0], at[1], from, base], size: [1., to - from], meta, lift: [t[0], t[1], u[0], u[1]], lean: [over, under], nudge: [put(0, hi[0]), put(1, hi[1]), put(0, lo[0]), put(1, lo[1])], ends: [turns[0], turns[1], turns[0], turns[1]] };
             if let (true, Some(own)) = (inside, bite) {
                 s.pos[along] += deep as f32 * into / UNIT;
-                let open = [0, 1].map(|n| own.torn && form.bite(beside[n].0, beside[n].1, k).is_some_and(|b| b.torn) && form.earth(beside[n].0, beside[n].1, k, (lo[n] + hi[n]) / 2.));
+                let open = [0, 1].map(|n| own.raw && form.bite(beside[n].0, beside[n].1, k).is_some_and(|b| b.raw && b.tag == own.tag) || own.torn && form.bite(beside[n].0, beside[n].1, k).is_some_and(|b| b.torn) && form.earth(beside[n].0, beside[n].1, k, (lo[n] + hi[n]) / 2.));
                 if own.torn {
                     // Dark, and ragged, along whichever of its edges is one of the hole's.
                     let of = |n: usize, tag: u32, or: f32| ways[n].iter().find(|b| b.1 == tag).map_or(or, |b| b.0);

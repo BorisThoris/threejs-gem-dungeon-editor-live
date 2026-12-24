@@ -2761,7 +2761,8 @@ pub mod form {
     /// How many tiles of wall have a course that has shifted, how high a course is, and how far it went.
     pub const SHIFTED: f32 = 0.08;
     /// How many pieces of the cornice are gone though nothing lies there, how many corners are filled, and how far a stretch of wall may have gone down, in 64ths.
-    pub const FALLEN: f32 = 0.24;
+    pub const FALLEN: f32 = 0.38;
+    pub const LENGTH: i32 = 3;
     pub const FILLED: f32 = 0.7;
     pub const SUNK: i32 = 14;
     /// Pieces of a roof are about so many tiles long, turned by so much at most, and so far beside their place; timber bows by so much.

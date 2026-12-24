@@ -87,8 +87,11 @@ impl Form {
             }
             let rubble = rubble[i as usize];
             for (k, (a, b)) in [(x - 1, y), (x, y - 1), (x + 1, y), (x, y + 1)].into_iter().enumerate() {
-                // It comes down by the length, two or three tiles of it.
-                let fallen = rubble || { let s = if k % 2 == 0 { y } else { x }; roll((s / 2 + 613 * if k % 2 == 0 { x } else { y }) * 4 + k as i32, 13) < old * FALLEN };
+                // It comes down by the length, three tiles of it or what there is of them, and in one line.
+                let (along, line) = if k % 2 == 0 { (y, x) } else { (x, y) };
+                let first = along - along % LENGTH;
+                let length = if k % 2 == 0 { first * f.w + line } else { line * f.w + first } * 4 + k as i32;
+                let fallen = rubble || roll(length, 13) < old * FALLEN;
                 let middle = torn.get(&(i * 4 + k as i32)).copied();
                 let torn = middle.is_some();
                 if !shut(a, b) || !fallen && !torn && roll(i * 4 + k as i32, 6) >= old * SHIFTED { continue; }
@@ -104,7 +107,7 @@ impl Form {
                         // Whole courses have come out, and fewer of them at either end.
                         let less = if middle { 0. } else { TORN_LESS };
                         (low + TORN[0] + less * (0.3 + 0.5 * n), (low + TORN[1] - less * (1.3 - n)).min(high - 0.2 - less * 0.5), TORN_DEEP)
-                    } else if fallen { (high - CORNICE * (1. + n), high + 9., CORNICE_DEEP * (0.7 + 0.3 * n)) }
+                    } else if fallen { (high - CORNICE * (1. + roll(length, 7)), high + 9., CORNICE_DEEP) }
                     else { let z = low + COURSE * (2. + (n * ((high - low) / COURSE - 5.).max(0.)).floor()); (z, z + COURSE, if n < 0.4 { -COURSE_OUT } else { COURSE_IN * (0.5 + 0.5 * n) }) };
                 // Under a roof that hangs so low nothing came through.
                 if torn && to < from + 0.45 { continue; }
@@ -115,11 +118,14 @@ impl Form {
                     back = back.min((LOW - gone) as f32 / UNIT);
                 }
                 if back.abs() < 0.02 { continue; }
-                let tag = BITES + (i as u32 * 4 + k as u32) * 2;
-                let cuts: Vec<(usize, Bend)> = [(from, tag), (to, tag + 1)].into_iter().filter(|(z, _)| *z < high).flat_map(|(z, tag)| [0, 1].map(|n| (at[n], Bend { z: snap(z), off: self.offset(ends[n].0, ends[n].1, snap(z)), tag }))).collect();
+                let down = fallen && !torn;
+                let tag = BITES + if down { length as u32 } else { i as u32 * 4 + k as u32 } * 2;
+                // A cornice that is gone follows the roof, so the next piece of it begins where this one ends.
+                let from = |n: usize| if down { from + self.knots[at[n]][2] - high } else { from };
+                let cuts: Vec<(usize, Bend)> = [([from(0), from(1)], tag), ([to; 2], tag + 1)].into_iter().filter(|(z, _)| z[0] < high).flat_map(|(z, tag)| [0, 1].map(|n| (at[n], Bend { z: snap(z[n]), off: self.offset(ends[n].0, ends[n].1, snap(z[n])), tag }))).collect();
                 // Two bends at a corner never lie on one another.
-                if cuts.iter().any(|(i, c)| self.knots[*i].iter().copied().chain(self.more.get(&(*i as i32)).into_iter().flatten().map(|b| b.z)).any(|z| (z - c.z).abs() < 0.02)) { continue; }
-                for (i, c) in cuts { let v = self.more.entry(i as i32).or_default(); v.push(c); v.sort_by(|a, b| a.z.total_cmp(&b.z)); }
+                if cuts.iter().any(|(i, c)| self.knots[*i].iter().copied().chain(self.more.get(&(*i as i32)).into_iter().flatten().filter(|b| b.tag != c.tag).map(|b| b.z)).any(|z| (z - c.z).abs() < 0.02)) { continue; }
+                for (i, c) in cuts { let v = self.more.entry(i as i32).or_default(); if v.iter().any(|b| b.tag == c.tag) { continue; } v.push(c); v.sort_by(|a, b| a.z.total_cmp(&b.z)); }
                 self.bites.insert(i * 4 + k as i32, Bite { back, tag, torn, middle: middle == Some(true), raw: !torn && fallen });
             }
         } }
