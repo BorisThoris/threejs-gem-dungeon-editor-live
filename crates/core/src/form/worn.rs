@@ -1,6 +1,5 @@
 //! What time takes off a wall: edges that stick out are knocked about, a course has shifted, and a piece of the cornice lies
-//! under where it was. More of it where the place is old. Nothing here is drawn or rolled for on the floor itself: a piece
-//! is only missing where there is rubble at the foot of the wall already.
+//! under where it was, unless somebody carried it off. More of it where the place is old. Nothing here is rolled for on the floor itself.
 
 use super::*;
 
@@ -29,6 +28,11 @@ impl Form {
     /// What is wrong with the face on side `k` of an open tile: west, north, east, south.
     pub fn bite(&self, x: i32, y: i32, k: usize) -> Option<Bite> { self.bites.get(&((y * self.w + x) * 4 + k as i32)).copied() }
 
+    /// How far down the wall on side `k` of an open tile has gone, in 256ths of a tile.
+    pub fn sunk(&self, x: i32, y: i32, k: usize) -> u8 { self.sunk.get(&((y * self.w + x) * 4 + k as i32)).copied().unwrap_or(0) }
+    /// How far along both walls a corner of an open tile is filled, at the foot, the belly and the head.
+    pub fn fill(&self, x: i32, y: i32, c: usize) -> Option<[f32; 3]> { self.fills.get(&((y * self.w + x) * 4 + c as i32)).copied() }
+
     /// What is knocked off the edge at a corner.
     pub fn nick(&self, x: i32, y: i32) -> Option<Nick> { self.nicks.get(&(y * (self.w + 1) + x)).copied().filter(|n| n.deep > 0) }
 
@@ -53,7 +57,7 @@ impl Form {
             let out = [0, 1].map(|k| { let rock = round.map(|t| shut(t.0, t.1) as i32); if k == 0 { rock[1] + rock[3] - rock[0] - rock[2] } else { rock[2] + rock[3] - rock[0] - rock[1] } });
             let z = low + 0.35 + (high - low - 0.8).max(0.) * roll(i, 2);
             let deep = NICK[0] + (NICK[1] - NICK[0]) * roll(i, 3);
-            let (from, to) = (snap(z - 0.06 - 0.12 * roll(i, 4)), snap(z + 0.08 + 0.2 * roll(i, 5)));
+            let (from, to) = (snap(z - 0.06 - 0.12 * roll(i, 4)), snap((z + 0.08 + 0.2 * roll(i, 5) + 1.4 * roll(i, 8).powi(2)).min(high - 0.1)));
             // Nowhere further back than a wall may be there, and that is least below the chest.
             let most = if from < low + CHEST { LOW } else { BACK[1] };
             let gone = [from, z, to].iter().flat_map(|z| { let o = self.offset(x, y, *z); [0, 1].map(|k| o[k] as i32 * out[k]) }).max().unwrap_or(0);
@@ -71,8 +75,17 @@ impl Form {
             if shut(x, y) || f.door_at[i as usize] >= 0 || self.at[(y * (self.w + 1) + x) as usize].why == Cause::Dug { continue; }
             let old = age(x, y);
             if old == 0. { continue; }
-            let fallen = rubble[i as usize];
+            // A corner gives first, and whoever mends it fills it with what lies there.
+            for c in 0..4 {
+                let (p, q) = (x + (c & 1), y + (c >> 1));
+                let (a, b) = ((c & 1) * 2 - 1, (c >> 1) * 2 - 1);
+                if !shut(x + a, y) || !shut(x, y + b) || !shut(x + a, y + b) || fixed[(q * (self.w + 1) + p) as usize] || roll(i * 4 + c, 9) >= old * FILLED { continue; }
+                let by = |k: u32, least: f32, most: f32| least + (most - least) * roll(i * 4 + c, k);
+                self.fills.insert(i * 4 + c, [by(10, 0.22, 0.4), by(11, 0.18, 0.34), by(12, 0.3, 0.5)]);
+            }
+            let rubble = rubble[i as usize];
             for (k, (a, b)) in [(x - 1, y), (x, y - 1), (x + 1, y), (x, y + 1)].into_iter().enumerate() {
+                let fallen = rubble || roll(i * 4 + k as i32, 13) < old * FALLEN;
                 let middle = torn.get(&(i * 4 + k as i32)).copied();
                 let torn = middle.is_some();
                 if !shut(a, b) || !fallen && !torn && roll(i * 4 + k as i32, 6) >= old * SHIFTED { continue; }

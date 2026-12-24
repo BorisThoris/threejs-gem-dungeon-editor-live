@@ -146,7 +146,9 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
         if (abs(more) < 0.02) { seam = 0.62; }
     }
     // Laid walls go by the height of the world, as their blocks do; pictures stand on the ground before them.
-    let uv = select(flat_uv, wall_uv + vec2f(0.0, select(m.base, LOWEST, laid(layer)) / 8.0), wall);
+    // A stretch of it that has gone down took its courses with it.
+    let sunk = select(0.0, f32(m.meta_.w) / 256.0, m.meta_.w < 100u);
+    let uv = select(flat_uv, wall_uv + vec2f(0.0, (select(m.base, LOWEST, laid(layer)) - sunk) / 8.0), wall);
     var color = vec3f(0.0); var aux = vec4f(0.0);
     for (var k = 0; k < s.looks; k++) {
         let q = uv + s.along / size * ((f32(k) + 0.5) / f32(s.looks) - 0.5);

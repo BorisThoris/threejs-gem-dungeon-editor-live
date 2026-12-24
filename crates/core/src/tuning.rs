@@ -2756,6 +2756,10 @@ pub mod form {
     pub const NICK: [f32; 2] = [22., 46.];
     /// How many tiles of wall have a course that has shifted, how high a course is, and how far it went.
     pub const SHIFTED: f32 = 0.16;
+    /// How many pieces of the cornice are gone though nothing lies there, how many corners are filled, and how far a stretch of wall may have gone down, in 256ths.
+    pub const FALLEN: f32 = 0.16;
+    pub const FILLED: f32 = 0.7;
+    pub const SUNK: i32 = 52;
     pub const COURSE: f32 = 0.25;
     pub const COURSE_IN: f32 = 0.15;
     pub const COURSE_OUT: f32 = 0.05;
