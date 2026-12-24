@@ -256,6 +256,7 @@ impl Desk {
     pub fn today(&self) -> u32 { daily::day(self.place.now()) }
     fn day(&mut self, told: &[Told], g: &mut Game) {
         for a in &g.asks { if let crate::game::Ask::Score { day, gems, tape } = a && self.place.boards() { self.place.score(&daily::board(*day, &self.rules), *gems, tape); } }
+        g.ui.boards = self.place.boards();
         let open = g.ui.today_open();
         if open && !std::mem::replace(&mut self.day.open, open) {
             let day = self.today();

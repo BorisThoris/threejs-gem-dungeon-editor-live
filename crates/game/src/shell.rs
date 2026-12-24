@@ -75,9 +75,10 @@ impl App {
         self.hands.read_fingers(&mut self.game.ui, k);
         for t in self.hands.tools.drain(..) { self.game.tool(t); }
         let (input, mut press, look) = self.hands.take(dt, &self.game.settings);
-        self.game.ui.pad = self.desk.place.pad().unwrap_or(self.hands.pad_kind);
+        self.game.ui.pad = if cfg!(target_arch = "wasm32") { Default::default() } else { self.desk.place.pad().unwrap_or(self.hands.pad_kind) };
         // Whoever wakes the machine up, or has lost their pad, is not ready.
-        if (slept || std::mem::take(&mut self.hands.pad_lost)) && self.game.world.is_some() && self.auto.is_none() { self.game.paused = true; self.hands.let_go(); }
+        // A browser stops a page by itself, and is slow to begin: there it would only be in the way.
+        if (slept || std::mem::take(&mut self.hands.pad_lost)) && cfg!(not(target_arch = "wasm32")) && self.game.world.is_some() && self.auto.is_none() { self.game.paused = true; self.hands.let_go(); }
         press.pointer = self.hands.mouse.map(|m| (m.0 * k.0, m.1 * k.1)).filter(|_| !self.grabbed);
         self.game.frame(dt, &crate::game::Hands { input, look, press, device: self.hands.device, ui, to_ui: &|x, y, h| gfx.to_ui(x, y, h), key_name: &keys::name });
 

@@ -634,6 +634,25 @@ fn the_table_at_the_anvil_asks_for_what_was_chosen() {
     }
 }
 
+/// Without a board and without strangers the page is as it was, and with both everything on it has room.
+#[test]
+fn who_goes_down_has_room_for_today_and_for_others() {
+    let (atlas, _) = stage::atlas();
+    for (w, h) in [(640., 360.), (640., 400.), (480., 270.)] { for (boards, others) in [(false, false), (true, false), (true, true)] {
+        let mut sc = stage::scenes().into_iter().find(|s| s.name.starts_with("choose")).unwrap();
+        let mut ui = Ui::new(&atlas);
+        ui.boards = boards;
+        if others { ui.guests = vec![Guest { name: "a wick".into(), room: false, taken: Taken::Yes }]; }
+        let mut out = UiFrame::default();
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        ui.log = Log::default();
+        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+        let has = |t: &str| ui.log.lines.iter().any(|l| l.2.contains(t));
+        assert_eq!((has("Today"), has("By others")), (boards, others));
+        let bad = faults(sc.name, w, h, &ui.log, &out);
+        assert!(bad.is_empty(), "{w}x{h}: {bad:?}");
+    } }
+}
 /// Every prompt shows the pad in hand, and never a key: all screens are drawn with each kind of pad and what is written is looked at.
 #[test]
 fn with_a_pad_in_hand_nothing_asks_for_a_key() {

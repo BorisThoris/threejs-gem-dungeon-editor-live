@@ -41,7 +41,8 @@ pub struct Ui {
     pub(crate) before: Records,
     /// What there is to choose between, and that the player would rather say later.
     pub(crate) two: Option<[String; 2]>, pub(crate) later: bool, /// The dungeon of the day.
-    pub today: crate::Today, /// What others have made. Without any there is no way to that page.
+    pub today: crate::Today, /// There is a board for it. Without one there is no way to that page.
+    pub boards: bool, /// What others have made. Without any there is no way to that page.
     pub guests: Vec<crate::Guest>, /// What kind of pad the prompts are drawn for.
     pub pad: crate::PadKind,
     /// The first press of a button that asks twice.
@@ -64,7 +65,7 @@ impl Ui {
             knowhow: Default::default(), codex: Default::default(),
             chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(),
             forge: Default::default(), power: Default::default(),
-            listen: None, swapped: String::new(), before: Records::default(), two: None, later: false, today: Default::default(), guests: vec![], pad: Default::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., #[cfg(test)] log: Default::default(),
+            listen: None, swapped: String::new(), before: Records::default(), two: None, later: false, today: Default::default(), boards: false, guests: vec![], pad: Default::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., #[cfg(test)] log: Default::default(),
         }
     }
     /// The interface's texture: width, height, RGBA. Texel (0,0) is solid white. Sample with nearest; alpha is straight.
