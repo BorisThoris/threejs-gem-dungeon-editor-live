@@ -5,15 +5,22 @@
 //!
 //! As long as nobody touches it, it is no more than a hand high and feet, sight and shots pass over it. Whatever throws it about
 //! makes it real first: the share of that tile goes into the cells of `heaps.rs`, and from then on it is a heap like any other.
+//! The chips and splinters on it are grains of the wall's own face, and are among the loose ones of `ether.rs` from then on.
+//! Whoever draws it asks `Share::cells` and `Share::bits`, which are what it is made real from, so nobody sees it happen.
 
 use crate::land::Soil;
 use crate::map::{Floor, ThingKind, Tile, is_trap};
 use crate::state::*;
 use crate::tuning::drifts::*;
 use crate::tuning::heaps::{HIGH, LEAST};
+use crate::tuning::ether::GRAINS_MAX;
 use crate::tuning::wet::{CELLS, DROP, POOLS_MAX};
-use gem_matter::Stuff;
-use gem_matter::bank::rests;
+use crate::heft::whole;
+use gem_matter::{Figure, Stuff};
+use crate::ether::{Grain, Mind};
+use crate::wet::Cell;
+use gem_matter::bank::{rests, stands_up};
+use gem_matter::{GRAIN, lay};
 use std::collections::VecDeque;
 
 /// Corners of cells in a tile, each way.
@@ -22,30 +29,73 @@ const SIDE: i32 = CELLS + 1;
 const LEDGE: f32 = 0.2;
 /// So far from what has to stay clear, in tiles, it makes no difference.
 const BARE: f32 = 1.5;
-/// A height is kept in so many parts of a hand.
-const PARTS: f32 = 255.;
+/// A height is kept in so many parts of a hand: a tenth of a grain each, and a save stays small.
+const PARTS: f32 = 63.;
 /// The corners of the four sides of a tile, west, north, east, south: two by two, and which way that wall is.
 const WAYS: [([(i32, i32); 2], (i32, i32)); 4] = [([(0, 0), (0, 1)], (-1, 0)), ([(0, 0), (1, 0)], (0, -1)), ([(1, 0), (1, 1)], (1, 0)), ([(0, 1), (1, 1)], (0, 1))];
 
-/// What lies on one tile: of what, and how high at the corners of its cells.
+/// For `Share::side`: off none of them.
+const NONE: u8 = 4;
+/// How much of a full cell one grain is.
+const BIT: f32 = GRAIN * GRAIN * GRAIN * (CELLS * CELLS) as f32 / HIGH;
+
+/// What lies on one tile: of what, off which side most of it came, and how high at the corners of its cells.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Share { pub tile: u32, pub of: Stuff, high: [u8; (SIDE * SIDE) as usize] }
-crate::pack::pack!(Share { tile, of, high });
+pub struct Share { pub tile: u32, pub of: Stuff, side: u8, high: [u8; (SIDE * SIDE) as usize] }
+crate::pack::pack!(Share { tile, of, side, high });
 impl Share {
     /// How high it lies at a corner of its cells, in tiles.
     pub fn at(&self, x: i32, y: i32) -> f32 { self.high[(y * SIDE + x) as usize] as f32 / PARTS * HAND }
-    /// How much of it is in a cell, in full cells.
+    /// How much of it is in a cell, in full cells, and the chips on it counted in.
     fn cell(&self, x: i32, y: i32) -> f32 { [(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|c| self.at(x + c.0, y + c.1)).sum::<f32>() / 4. / HIGH }
+    /// The cells it is, as they are among the others once it is real.
+    pub fn cells(&self, f: &Floor) -> Vec<Cell> { self.without(f, &self.bits(f)) }
+    fn without(&self, f: &Floor, bits: &[Grain]) -> Vec<Cell> {
+        let (tx, ty) = (self.tile as i32 % f.w, self.tile as i32 / f.w);
+        let mut much: [f32; (CELLS * CELLS) as usize] = std::array::from_fn(|k| self.cell(k as i32 % CELLS, k as i32 / CELLS));
+        for g in bits { let k = |v: f32| ((v - v.floor()) * CELLS as f32) as usize; much[k(g.y) * CELLS as usize + k(g.x)] -= BIT; }
+        let warm = self.of.row().warmth.comes;
+        much.iter().enumerate().filter(|(_, m)| **m >= LEAST).map(|(k, deep)| {
+            let (x, y) = (tx * CELLS + k as i32 % CELLS, ty * CELLS + k as i32 / CELLS);
+            Cell { at: (y * f.w * CELLS + x) as u32, stuff: self.of, deep: *deep, warm, under: None }
+        }).collect()
+    }
+    /// The larger bits on it: chips of stone, brick and bone, and splinters, each out of a place in the face of the wall above.
+    pub fn bits(&self, f: &Floor) -> Vec<Grain> {
+        let Some((_, to)) = WAYS.get(self.side as usize) else { return vec![] };
+        let (tx, ty) = ((self.tile as i32 % f.w) as f32, (self.tile as i32 / f.w) as f32);
+        let out = (-to.0, -to.1);
+        let all: f32 = (0..CELLS * CELLS).map(|k| self.cell(k % CELLS, k / CELLS)).sum();
+        let mut bits = vec![];
+        for n in 0..((all / CHIP).ceil() as u32).min(CHIPS) {
+            let dice = |k: u32| { let h = (self.tile ^ f.seed.rotate_left(16)).wrapping_mul(0x9e37_79b1) ^ (n * 8 + k).wrapping_mul(0x85eb_ca6b); ((h ^ h >> 15).wrapping_mul(0x2c1b_3c6d) >> 16) as f32 / 65536. };
+            // Where it came out of, and how far it rolled from there.
+            let (along, far, high) = (0.1 + 0.8 * dice(0), 0.08 + ROLLS * dice(1) * dice(2), f.ground[self.tile as usize] + 2. * dice(3));
+            let at = |far: f32| { let side = |to: i32, v: f32| match to { 1 => v + 1. - far, -1 => v + far, _ => v + along }; (side(to.0, tx), side(to.1, ty)) };
+            let (wx, wy) = at(0.001);
+            let l = lay::wall(f.look_of(wx, wy, high, out), lay::along(out, wx, wy), high, 1);
+            if l.stuff() == Stuff::Earth { continue; }
+            // Wood splits along its grain.
+            let (long, way) = (if l.stuff() == Stuff::Wood { 4 } else { 2 + (dice(4) < 0.4) as i32 }, dice(5) * std::f32::consts::PI);
+            let (x, y) = at(far);
+            for k in 0..long {
+                let (x, y) = if k == 2 && long == 3 { (x - way.sin() * GRAIN, y + way.cos() * GRAIN) } else { (x + way.cos() * GRAIN * k as f32, y + way.sin() * GRAIN * k as f32) };
+                if (x.floor(), y.floor()) == (tx, ty) { bits.push(Grain::new(x, y, GRAIN / 2., (0., 0., 0.), l.rgb, l.stuff(), Mind::Lie).worthy(Grain::STAYS)); }
+            }
+        }
+        bits
+    }
 }
 /// All of it that nobody has touched, in the order of the tiles.
 #[derive(Clone, Default, Debug)]
 pub struct Crumbs { pub lie: Vec<Share>, /// Goes up whenever some of it is touched, for whoever draws it.
-    pub rev: u32 }
-crate::pack::pack!(Crumbs { lie } anew { rev: 0 });
+    pub rev: u32, /// Which cells it was last looked for something that had come to lie on it.
+    seen: Option<u32> }
+crate::pack::pack!(Crumbs { lie } anew { rev: 0, seen: None });
 impl Crumbs {
     fn place(&self, tile: usize) -> Option<usize> { self.lie.binary_search_by_key(&(tile as u32), |s| s.tile).ok() }
     pub fn on(&self, tile: usize) -> Option<&Share> { self.place(tile).map(|k| &self.lie[k]) }
-    pub(crate) fn sane(&self, n: usize) -> bool { self.lie.iter().all(|s| (s.tile as usize) < n && rests(s.of).is_some()) && self.lie.windows(2).all(|l| l[0].tile < l[1].tile) }
+    pub(crate) fn sane(&self, n: usize) -> bool { self.lie.iter().all(|s| (s.tile as usize) < n && rests(s.of).is_some() && s.side <= NONE) && self.lie.windows(2).all(|l| l[0].tile < l[1].tile) }
 }
 
 /// What becomes of a stuff that comes down in crumbs. None: that does not lie in heaps.
@@ -92,7 +142,7 @@ impl Crumbs {
         let steep = rests(Stuff::Gravel).expect("it lies in heaps") * DRAWN;
         let (mut lies, mut keep) = (Lies::new(f.w, f.h, steep), Lies::new(f.w, f.h, 1.));
         let (mut shed, mut yard) = (std::collections::BTreeMap::new(), crate::bond::Yard::new(f));
-        let mut of = vec![Stuff::Gravel; f.tiles.len()];
+        let mut of = vec![(Stuff::Gravel, NONE); f.tiles.len()];
 
         for y in 0..f.h { for x in 0..f.w {
             if clear[id(x, y)] { continue; }
@@ -108,7 +158,7 @@ impl Crumbs {
                 // Houses in the open are not built of pieces yet: there it goes by their years.
                 let known = if f.is_land() { Some((Stuff::Gravel, YARD)) } else { shed.entry((a, b)).or_insert_with(|| f.shed(&mut yard, a, b))[k] };
                 let Some((stuff, much)) = known else { continue };
-                if much > most { (most, of[id(x, y)]) = (much, stuff); }
+                if much > most { (most, of[id(x, y)]) = (much, (stuff, k as u8)); }
                 for s in 0..=CELLS {
                     // Off two walls at once.
                     let turns = s == 0 && solid(x - dy.abs(), y - dx.abs()) || s == CELLS && solid(x + dy.abs(), y + dx.abs());
@@ -124,7 +174,13 @@ impl Crumbs {
             // No higher than it can be, so near to where there has to be none.
             let high = std::array::from_fn(|k| { let c = (x * CELLS + k as i32 % SIDE, y * CELLS + k as i32 / SIDE); (lies.at(c).min((BARE - keep.at(c)) * steep).max(0.) / HAND * PARTS).round() as u8 });
             if high.iter().all(|h| *h as f32 / PARTS * HAND < LEAST) { continue; }
-            all.lie.push(Share { tile: id(x, y) as u32, of: if f.is_land() && f.slopes(id(x, y)) { Stuff::Earth } else { of[id(x, y)] }, high });
+            // No wall beside it: it ran out from the tile next to it that has most.
+            let from = if of[id(x, y)].1 != NONE { of[id(x, y)].0 } else {
+                let much = |a: i32, b: i32| (0..SIDE * SIDE).map(|k| lies.at((a * CELLS + k % SIDE, b * CELLS + k / SIDE))).sum::<f32>();
+                (0..9).map(|k| (x + k % 3 - 1, y + k / 3 - 1)).filter(|(a, b)| *a >= 0 && *b >= 0 && *a < f.w && *b < f.h && of[id(*a, *b)].1 != NONE)
+                    .max_by(|p, q| much(p.0, p.1).total_cmp(&much(q.0, q.1))).map_or(Stuff::Gravel, |(a, b)| of[id(a, b)].0)
+            };
+            all.lie.push(Share { tile: id(x, y) as u32, of: if f.is_land() && f.slopes(id(x, y)) { Stuff::Earth } else { from }, side: of[id(x, y)].1, high });
         } }
         all
     }
@@ -137,17 +193,53 @@ impl World {
         self.floor.crumbs = if self.floor.is_land() || !self.floor.plan.tiles.is_empty() { Crumbs::of(&self.floor) } else { Default::default() };
         self.floor.crumbs.rev = rev;
     }
-    /// The share of a tile is real from now on, if there is room for it among the cells.
-    fn crumbs_real(&mut self, tile: usize) {
+    /// Where something that stands up from the floor has come to lie on crumbs they are touched, and one heap with it. `buried`: so much came down there
+    /// that no chip of them is to be seen.
+    pub(crate) fn crumbs_covered(&mut self, buried: bool) {
+        if self.floor.crumbs.lie.is_empty() || self.floor.crumbs.seen == Some(self.pools.rev) { return; }
+        let (across, wide) = (self.floor.w * CELLS, self.floor.w);
+        let mut under: Vec<usize> = self.pools.cells.iter().filter(|c| stands_up(c.stuff)).map(|c| (c.at as i32 / across / CELLS * wide + c.at as i32 % across / CELLS) as usize).filter(|t| self.floor.crumbs.on(*t).is_some()).collect();
+        under.sort_unstable();
+        under.dedup();
+        // What that adds may lie on the next tile's: the step after this one finds it.
+        self.floor.crumbs.seen = Some(self.pools.rev);
+        for tile in under { self.crumbs_real(tile, buried); }
+    }
+    /// The share of a tile is real from now on, if there is room for it among the cells and the loose grains.
+    fn crumbs_real(&mut self, tile: usize, buried: bool) {
         let Some(k) = self.floor.crumbs.place(tile) else { return };
-        if self.pools.cells.len() + (CELLS * CELLS) as usize > POOLS_MAX / 2 { return; }
+        if self.pools.cells.len() + (CELLS * CELLS) as usize > POOLS_MAX / 2 || self.grains.len() > GRAINS_MAX / 2 { return; }
         let s = self.floor.crumbs.lie.remove(k);
         self.floor.crumbs.rev += 1;
-        let (tx, ty) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
-        for y in 0..CELLS { for x in 0..CELLS {
-            let much = s.cell(x, y);
-            if much >= LEAST { self.pour(s.of, tx as f32 + (x as f32 + 0.5) / CELLS as f32, ty as f32 + (y as f32 + 0.5) / CELLS as f32, much); }
-        } }
+        // Under what has come down on it nobody tells a chip from the rest.
+        let bits = if buried { vec![] } else { s.bits(&self.floor) };
+        for c in s.without(&self.floor, &bits) { let (x, y) = self.pools.spot(c.at); self.pour(c.stuff, x, y, c.deep); }
+        if !bits.is_empty() { self.heaps_sized(); }
+        for g in bits { self.grains.push(g); self.settle(self.grains.len() - 1); }
+    }
+    /// How high crumbs lie in a cell that nobody has touched, in tiles: a heap beside them leans on them.
+    pub(crate) fn crumbs_top(&self, at: u32) -> f32 {
+        if self.floor.crumbs.lie.is_empty() { return 0.; }
+        let (x, y) = (at as i32 % self.pools.w, at as i32 / self.pools.w);
+        self.floor.crumbs.on((y / CELLS * self.floor.w + x / CELLS) as usize).map_or(0., |s| s.cell(x % CELLS, y % CELLS) * HIGH)
+    }
+    /// For a tool or a test: the crumbs of the tile at a point are real, and nothing has moved.
+    pub fn lab_crumbs(&mut self, x: f32, y: f32) { self.crumbs_real(self.floor.idx(x, y), false); }
+    /// So much of a stuff is let go at a point, in full cells.
+    pub fn lab_strew(&mut self, stuff: Stuff, x: f32, y: f32, much: f32) { self.pour(stuff, x, y, much); }
+    /// One step of kicking by all who run.
+    pub fn lab_kicks(&mut self) { self.crumbs_kicked(); }
+    /// Whoever else runs through it kicks it on as well, once a tile. It is asked only near the player: nobody sees it elsewhere.
+    pub(crate) fn crumbs_kicked(&mut self) {
+        for k in 0..self.mobs.len() {
+            let m = &self.mobs[k];
+            if !m.moving || (m.x.floor(), m.y.floor()) == (m.px.floor(), m.py.floor()) || m.h > KICK_LOW || (m.x - self.player.x).hypot(m.y - self.player.y) > KICK_SEEN { continue; }
+            let (x, y, dx, dy) = (m.x, m.y, m.x - m.px, m.y - m.py);
+            if dx.hypot(dy) < KICK_RUNS * crate::tuning::DT { continue; }
+            // Who weighs little moves little.
+            let share = KICKED * (m.heft() / whole(Figure::Bonehand)).min(1.);
+            self.heaps_flung(x, y, KICK, share, 1.6, Some(dy.atan2(dx)));
+        }
     }
     /// Something goes through what lies loose within `r`: up to `share` of it flies, outwards or the way it was kicked, and comes
     /// down as what it was. It may be crumbs that nobody had touched, or any heap.
@@ -166,7 +258,19 @@ impl World {
         if reach.iter().map(|p| lies(self, p.0, p.1) * p.2).sum::<f32>() < DROP { return; }
         // Not through a wall.
         let reach: Vec<(f32, f32, f32)> = reach.into_iter().filter(|p| lies(self, p.0, p.1) > 0. && crate::nav::clear(&self.floor, x, y, p.0, p.1, false)).collect();
-        for p in &reach { self.crumbs_real(self.floor.idx(p.0, p.1)); }
+        for p in &reach { self.crumbs_real(self.floor.idx(p.0, p.1), false); }
+        // The bits that lie there go with it.
+        for k in 0..self.grains.len() {
+            let g = &self.grains[k];
+            let far = (g.x - x).hypot(g.y - y);
+            if !g.stays() || g.mind != Mind::Lie || far >= r || crate::ether::whim(k) > share || !crate::nav::clear(&self.floor, x, y, g.x, g.y, false) { continue; }
+            self.lift(k);
+            let (a, b) = (crate::ether::whim(k * 7 + 3), crate::ether::whim(k * 13 + 5));
+            let g = &mut self.grains[k];
+            let way = kicked.unwrap_or_else(|| (g.y - y).atan2(g.x - x)) + (a - 0.5) * 1.2;
+            let v = speed * (0.4 + 0.6 * b);
+            (g.mind, g.t, g.vx, g.vy, g.vh) = (Mind::Fly, 0., way.cos() * v, way.sin() * v, 1. + v * 0.5 * a);
+        }
         let goes: Vec<(u32, Stuff, f32)> = reach.iter().filter_map(|p| {
             let at = self.pools.cell(p.0, p.1);
             self.pools.place(at).map(|i| self.pools.cells[i]).filter(|c| rests(c.stuff).is_some()).map(|c| (at, c.stuff, c.deep * p.2))
@@ -186,7 +290,7 @@ impl World {
                 let way = kicked.map_or_else(|| (py - y).atan2(px - x), |k| k) + (a - 0.5) * 1.2;
                 let v = speed * (0.4 + 0.6 * b);
                 let g = self.floor.ground_at(px, py);
-                self.free(crate::ether::Grain::dust(px, py, g + 0.05, (way.cos() * v, way.sin() * v, 1. + v * 0.5 * a), of, rgb));
+                self.free(Grain::dust(px, py, g + 0.05, (way.cos() * v, way.sin() * v, 1. + v * 0.5 * a), of, rgb));
             }
         }
     }

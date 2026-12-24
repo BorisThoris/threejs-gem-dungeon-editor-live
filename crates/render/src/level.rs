@@ -60,12 +60,6 @@ pub(crate) fn leans(f: &Floor, x: i32, y: i32) -> [[i8; 4]; 2] {
     let fall = |dx: i32, dy: i32| std::array::from_fn(|k| byte((near(k, at[k].0 - dx, at[k].1 - dy) - near(k, at[k].0 + dx, at[k].1 + dy)) / 2.));
     [fall(1, 0), fall(0, 1)]
 }
-/// A piece of a heap, `wide` each way: how high its corners are, and how steeply each falls east and south.
-pub fn on_heap(at: [f32; 2], wide: f32, ground: f32, tops: [f32; 4], falls: [[f32; 4]; 2], biome: u8) -> Slab {
-    let byte = |v: f32| (v / 1.5 * 127.).round().clamp(-127., 127.) as i8;
-    Slab { pos: [at[0], at[1], ground, ground], size: [wide; 2], meta: [FLOOR, biome, 0, 0], // Never all level, or it would not be drawn from underneath.
-        lift: lifts(ground, tops).map(|l| l * 2 + if l == 0 { 2 } else { 0 }), lean: falls.map(|f| f.map(byte)), ..Default::default() }
-}
 /// Whether the corner north-west of a tile is one of wild rock, with nothing built or roofed at it.
 fn slips(f: &Floor, x: i32, y: i32) -> bool {
     let at = [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)];
@@ -363,7 +357,6 @@ pub struct Level {
     pub over: Vec<u8>,
     /// What is heaped on the floor. Send its slabs when it says so.
     pub heaps: crate::heaps::Heaps,
-    drifts: crate::drifts::Drifts,
     /// The stones of floors and roofs that were laid one by one, as the card has them.
     pub pages: crate::pages::Pages,
     flags: Vec<u8>, open: u32, /// How far on the run was when last seen.
@@ -396,10 +389,6 @@ pub const BROKEN: u8 = 120;
 pub const MOST: u8 = 96;
 /// Earth, where it has come through a wall. It is drawn with what is built, and says nothing of the soil.
 pub(crate) const EARTH: u8 = 127;
-/// And what crumbled off a wall.
-pub(crate) const CRUMBS: u8 = 125;
-/// Earth on earth, outdoors.
-pub(crate) const TURNED: u8 = 124;
 /// A crack that opens, in four steps, and one that has closed.
 pub const CRACKS: u8 = 100;
 pub const SCAR: u8 = 110;
@@ -833,14 +822,17 @@ impl Level {
     }
 
     /// What lies loose on the floor, heaped or as it came off the walls, if any of it is another than before. Call it when the floor is built.
-    pub fn loose(&mut self, w: Option<&gem_core::World>, f: &Floor, dt: f32) -> Option<Vec<Slab>> {
-        let (a, b) = (self.heaps.follow(w, &self.biomes, dt), self.drifts.follow(f, self.form.as_ref(), &self.biomes));
-        (a || b).then(|| self.heaps.slabs.iter().chain(&self.drifts.slabs).copied().collect())
+    pub fn loose(&mut self, w: Option<&gem_core::World>, f: &Floor, dt: f32) -> Option<&Vec<Slab>> {
+        self.heaps.follow(f, w, self.form.as_ref(), &self.biomes, dt).then_some(&self.heaps.slabs)
     }
     /// Where whatever stands there is drawn: on the ground, or on what is heaped there.
-    pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.floor_at(x, y) + self.heaps.over(x, y).max(self.drifts.over(x, y)) }
+    pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.floor_at(x, y) + self.heaps.over(x, y) }
     /// How much higher what came off the wall lies there than where the rules have feet.
-    pub fn drifted(&self, x: f32, y: f32) -> f32 { (self.drifts.over(x, y) - self.heaps.over(x, y)).max(0.) }
+    pub fn drifted(&self, f: &Floor, x: f32, y: f32) -> f32 {
+        let over = self.heaps.over(x, y);
+        // The rules look at the shape of their heaps a few times a second. Nobody's eyes go down and up again in between.
+        if self.heaps.untouched(x, y) { over } else if over > gem_core::tuning::drifts::HAND { 0. } else { (over - (f.ground_at(x, y) - f.bare_at(x, y))).max(0.) }
+    }
     fn floor_at(&self, x: f32, y: f32) -> f32 {
         let (u, v) = (x - x.floor(), y - y.floor());
         let (x, y) = (x.floor() as i32, y.floor() as i32);
