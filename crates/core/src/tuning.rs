@@ -1183,7 +1183,7 @@ pub mod secrets {
     pub const STAYS: f32 = 9.;
 }
 
-/// How what a floor is made of runs into what is next to it: see `crate::delve::mingle`. All but the last three are steps, five to a tile.
+/// How what a floor is made of runs into what is next to it: see `crate::delve::mingle`. Whole numbers are steps, five to a tile, but for `GIVES`.
 pub mod mingle {
     /// How far a place is from being built like something whose rooms are elsewhere, however well the ground would do for it.
     pub const FOREIGN: u32 = 0;
@@ -1202,6 +1202,10 @@ pub mod mingle {
     /// The most of a floor's rooms that may be built alike, and how far one that has more is pushed back each time, in rooms.
     pub const MOST: f32 = 0.6;
     pub const YIELDS: f32 = 0.35;
+    /// The same for the ground itself: the most of it, how many times one that has more gives way, and how many steps each time.
+    pub const GROUND: f32 = 0.55;
+    pub const GIVES: usize = 7;
+    pub const GIVEN: u32 = 4;
 }
 
 /// Borders between two kinds of place: see `crate::hems`.
