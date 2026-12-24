@@ -112,6 +112,7 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Brick,
     Lime,
     Quicklime,
+    Quicksilver,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -243,7 +244,7 @@ figures! {
     /// What is rooted in the open, what is left of a tree, and what lies beside that: see `green`.
     Oak Pine Birch Bush Stump Log
     /// Sealed jars, and what can be seen through the side of each.
-    JarVenom JarBalm JarVoid
+    JarVenom JarBalm JarVoid JarQuicksilver
     /// A standing stone with iron stuck all over it.
     Lodestone
     /// A lantern on a post.
@@ -351,7 +352,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Shield => shields::build(m, act, t),
         ArmShield => { m.within(hands::place(f), R::ID, |m| hands::shield(m, act, t)); }
         Forge | Anvil | Tub | OilTub | Cask | Cauldron | Sac | Scuttle | Bench => works::build(m, f, act, t),
-        JarVenom | JarBalm | JarVoid => works::jar(m, f),
+        JarVenom | JarBalm | JarVoid | JarQuicksilver => works::jar(m, f),
         Lodestone => works::lodestone(m),
         OreIron | OreGold | OreCrystal | Glim => ores::build(m, f),
         Block => holds::stones(m),
