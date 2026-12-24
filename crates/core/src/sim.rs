@@ -97,7 +97,7 @@ pub struct Hidden {
     /// Dart plates that somebody other than the player has trodden on.
     pub sprung: Vec<usize>,
     /// Darts in the air, and how many have come out for each plate.
-    pub darts: Vec<crate::darts::Dart>, pub quivers: Vec<(usize, u8)>,
+    pub darts: Vec<crate::darts::Dart>,
     /// What had come down onto this floor when it was opened, as a save says it.
     pub fell: String,
     /// Only for comparing: see `World::lab_falls_free`.
@@ -111,7 +111,7 @@ crate::pack::pack!(Hidden {
     rng, walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, player_key, target_key, noises, stride, loud_at, struck, still, lamp_for,
     wards, warden, bought, heat_band, lab, books_used, draft_at, next_id, plate_under, door_shut_at, beat_t, same_side, lure_key, nest_rev, lore_seed, checkpoint,
     pitch, swing_tilt, stolen, pulled, told_husk, edge, told_dull, coming, pieces, doused, sparks, hiss_at, frost_at, beat, sink, to_errand, errand_key,
-    caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, jolts, wants, sprung, darts, quivers, rained, buried, scent, soothes_at, bursts, commission, rounds, answers,
+    caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, jolts, wants, sprung, darts, rained, buried, scent, soothes_at, bursts, commission, rounds, answers,
     drips, songs, reels_until, closes, force, fell, falls_free, fell_on, used, spans_ask, felt, rung, live, fist, brews, turn_at, told_pull,
 } anew {
     // Filled for each noise before anybody asks it. `World::save_again` gives it its size.
@@ -135,6 +135,8 @@ pub struct Below(pub Option<((u32, u32, Options), Drawing)>);
 /// By a thread of its own; or, where there are none, by the steps of the world, a breath in each.
 pub enum Drawing { Beside(std::thread::JoinHandle<Floor>), Between(std::sync::Mutex<gem_matter::slow::Slow<Floor>>), Done(Box<Floor>) }
 impl Drawing {
+    /// The floor itself, whenever it is asked for: it is waited for, so that everybody has the same answer at the same step.
+    fn made(self) -> Option<Drawing> { self.done().map(|f| Drawing::Done(f.into())) }
     fn on(&mut self) { if let Drawing::Between(f) = self && let Some(f) = f.get_mut().ok().and_then(|f| f.step()) { *self = Drawing::Done(Box::new(f)); } }
     fn done(self) -> Option<Floor> { match self { Drawing::Beside(t) => t.join().ok(), Drawing::Between(f) => f.into_inner().ok().map(|f| f.finish()), Drawing::Done(f) => Some(*f) } }
 }
@@ -250,7 +252,6 @@ impl World {
         self.slab = Default::default();
         self.lost.clear();
         self.sim.darts.clear();
-        self.sim.quivers.clear();
         self.lying.clear();
         self.pools = crate::wet::Pools::dry(&self.floor, self.pools.rev);
         // Before anybody asks what is wet: till then it is the water of the floor before.
@@ -299,6 +300,7 @@ impl World {
         self.flow_stills();
         self.ground_lay();
         self.cages_lay();
+        self.machines_lay();
         self.warden_gone_gives();
         if depth > FLOORS {
             let hp = BOSS_HP * power(self.cycle);
@@ -327,6 +329,13 @@ impl World {
     fn look_below(&mut self) {
         if let Some((_, f)) = &mut self.sim.below.0 { return f.on(); }
         if self.player.room == self.floor.exit_room as i32 { self.draws_below(); }
+    }
+    /// The next floor down, as it will be.
+    pub(crate) fn below(&mut self) -> Option<&Floor> {
+        self.draws_below();
+        let (of, d) = self.sim.below.0.take()?;
+        self.sim.below.0 = d.made().map(|d| (of, d));
+        match &self.sim.below.0 { Some((_, Drawing::Done(f))) => Some(f), _ => None }
     }
     pub(crate) fn draws_below(&mut self) {
         if self.depth >= FLOORS || self.sim.below.0.is_some() { return; }
@@ -494,6 +503,7 @@ impl World {
         self.seeps_step();
         self.walls_step();
         self.walls_burn();
+        self.beams_burn();
         self.events_step();
         self.ground_step();
         if self.phase != Phase::Play { return; }
@@ -749,6 +759,7 @@ impl World {
         self.mobs = mobs;
         // Furniture breaks, and what is in it falls out. A flame does not stop a blade.
         let mut stopped = any;
+        let digs = if shove { None } else { self.digs_down(reach) };
         for i in 0..self.floor.things.len() {
             if crate::elder::is_elder(self.floor.things[i].kind) { if !shove && self.elder_struck(i, face, reach.min(2.), damage, thrust, lit) { (any, stopped) = (true, true); } continue; }
             let t = &self.floor.things[i];
@@ -757,7 +768,7 @@ impl World {
             if t.gone || !(flame || hard && (is_breakable(t.kind) || lit && ether::flammable(t.kind))) || !self.level_with_thing(t) { continue; }
             let (dx, dy) = (t.x - x, t.y - y);
             let a = dy.atan2(dx);
-            if dx.hypot(dy) - 0.3 >= reach.min(2.) || angle_gap(a, face) >= arc.to_radians() { continue; }
+            if dx.hypot(dy) - 0.3 >= reach.min(2.) || angle_gap(a, face) >= arc.to_radians() || digs.is_some_and(|far| self.beside_the_pit(far, dx, dy)) { continue; }
             any = true;
             stopped |= !flame;
             if flame && shove { self.spill(i, a); }
@@ -895,6 +906,7 @@ impl World {
         let stuff = self.props.iter().find(|p| p.thing == id).map_or_else(|| crate::groan::mostly(of), |p| p.body.mostly(of));
         self.falls_apart(i, by);
         self.spill_out(i);
+        if self.floor.things[i].kind == ThingKind::Wallbow { self.bow_spills(i); }
         // The oil goes where the lantern goes.
         if lit { self.ignite_by(x, y, crate::tuning::ether::SPILL_BURNS, crate::blame::Spark::You); }
         self.events.push(Event { kind: Ev::Smash, x, y, n: 2. + stuff as usize as f32, cells: of as u64 + 1, ..Default::default() });
@@ -1008,7 +1020,7 @@ impl World {
             // Many hang side by side, and only the one that is looked at is told of.
             if d > reach || off > if t.kind == ThingKind::Hook { 0.12 } else if t.kind == ThingKind::Keepsake { 0.45 } else { 1.1 } { continue; }
             // What has nothing to do but be looked at stands behind everything else.
-            if let Some((text, ok)) = self.describe(t) { offer(d + off * 1.4 - if t.solid { 0. } else { 0.3 } + if text == BARE_BENCH { 9. } else { 0. }, Target::Thing(t.id), text, t.x, t.y, ok); }
+            if let Some((text, ok)) = self.describe(t) { offer(d + off * 1.4 - if t.solid { 0. } else { 0.3 } + if text == BARE_BENCH { 9. } else if text == crate::machines::LAY_IN { -1. } else { 0. }, Target::Thing(t.id), text, t.x, t.y, ok); }
         }
         for m in self.mobs.iter().filter(|m| crate::folk::is(m.kind)) {
             let d = (m.x - x).hypot(m.y - y);
@@ -1082,6 +1094,7 @@ impl World {
             Coffer => return self.coffer_line(t),
             Nest => if t.n > 0 { (format!("Take back {} stolen gem{}", t.n, if t.n > 1 { "s" } else { "" }), true) } else { return None },
             Rattle => ("Pick up the loose iron".into(), !full),
+            Wallbow | Sinker | Line => (self.machine_line(t)?.into(), true),
             Dart if crate::traps::spare(t) => ("Take the wire out of it".into(), !full),
             Stairs if self.depth == 0 => ("Go down".into(), true),
             Stairs if t.n >= crate::ways::UP => ("Go up".into(), true),
@@ -1220,6 +1233,7 @@ impl World {
             Brazier | Forge | Cauldron if is_hearth(&t) && !is_kept_fire(&t) && !(t.kind == Forge && self.offers_edge(false).is_some()) => { self.floor.things[i].state = TENDED; self.emit(Ev::LampUp, x, y, 1.); }
             Font | Forge if self.hearth_lit(i) => {}
             Forge | Anvil => self.bind_edge(),
+            Wallbow | Sinker | Line => self.machine_used(i),
             Dart => if self.unwire(i) { self.give(Item::Snare); self.say("The wire that drew it, and the spring. It will make a snare."); }
             Brazier => {
                 let lit = !t.on;
@@ -1535,7 +1549,8 @@ impl World {
             match t.kind {
                 Charges => if self.player.charges < CHARGES_MAX && near(self) { let n = t.n; self.floor.things[i].gone = true; self.add_charges(n); }
                 Slip => if near(self) { self.reads_slip(i); }
-                Spikes | Flag | Dart => self.trap_step(i),
+                Spikes | Flag | Dart | Line => self.trap_step(i),
+                Wallbow => self.bow_step(i),
                 Bomb if t.on => {
                     let t = &mut self.floor.things[i];
                     let was = t.t;

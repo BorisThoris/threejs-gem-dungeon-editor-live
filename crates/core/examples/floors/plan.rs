@@ -194,6 +194,9 @@ pub const THINGS: &[(ThingKind, Look)] = { use ThingKind::*; &[
     (Trellis, small("x.x.x.x|xxxxxxx|x.x+x.x|xxxxxxx|x+x.x.x|xxxxxxx|x.x.x.x", RED[5])),
     (Well, big("..xxx..|.xxxxx.|xxxxxxx|.x...x.|.x.+.x.|.xxxxx.|.xxxxx.", BLUE[4])),
     (Wicket, small("x.x.x.x|xxxxxxx|x.x.x.x|x.x.x.x|x.x.x.x|xxxxxxx|x.....x", WOOD[5])),
+    (Wallbow, big("...x...|..xxx..|.x.x.x.|x..x..x|xxxxxxx|...x...|...x...", RED[4])),
+    (Sinker, small("...x...|...x...|...x...|..xxx..|..xxx..|..xxx..|.......", IRON[4])),
+    (Line, small(".......|.......|.......|x.x.x.x|.......|.......|.......", IRON[4])),
 ] };
 const fn mob(k: MobKind, l: char, c: u32) -> (MobKind, Look) { (k, Look { letter: Some(l), ..big(ROUND_ART, c) }) }
 /// Every kind of creature, each with a letter of its own.
