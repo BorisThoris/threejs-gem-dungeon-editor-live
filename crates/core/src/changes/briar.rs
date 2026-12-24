@@ -192,7 +192,10 @@ impl World {
             let (a, r, up) = ((k as f32 + one(0)) * TAU / n as f32, ROOT_REACH * (1. + 0.2 * one(1)), HEAVES * (0.78 + 0.22 * one(2)));
             let of = match k % 3 { 0 => s.row().grows.map_or([80, 110, 50], |g| g.rgb), 1 => [128, 94, 62], _ => [146, 134, 116] };
             let (shade, out) = (0.85 + 0.4 * one(3), 1.2 + 0.8 * one(4));
-            self.free(Grain::dust(x + a.cos() * r, y + a.sin() * r, 0.05, (a.cos() * out, a.sin() * out, up), s, of.map(|c| (c as f32 * shade).min(255.) as u8)));
+            let at = (x + a.cos() * r, y + a.sin() * r);
+            // Nothing comes up out of a wall.
+            if !self.floor.tile(at.0, at.1).open() { continue; }
+            self.free(Grain::dust(at.0, at.1, 0.05, (a.cos() * out, a.sin() * out, up), s, of.map(|c| (c as f32 * shade).min(255.) as u8)));
         }
     }
     /// Up out of the floor, once. Whoever stands there has it, whoever that is.

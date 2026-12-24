@@ -93,6 +93,21 @@ fn a_heaving_floor_is_seen_from_on_top_of_it_and_pays_nothing() {
     assert!(on.0 > 20 && on.1 * 20 < on.0 && off == (0, 0), "{on:?} {off:?}");
 }
 
+/// Close by a wall the floor heaves on this side of it only: `step` asks the books after every one, and they allow nothing in a wall.
+#[test]
+fn a_root_beside_a_wall_throws_nothing_into_it() {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.lab_beast(MobKind::Briar, 9.5, 5.);
+    w.lab_pour(Stuff::Creeper, 9.5, 2.5);
+    put(&mut w, (3.5, 11.));
+    wait(&mut w, 1.);
+    let p = w.growth.cells.iter().map(|c| w.growth.spot(c.at)).filter(|p| p.1 < 2.5 && briar(&w).feels(p.0, p.1)).min_by(|a, b| far(*a, (9.5, 2.)).total_cmp(&far(*b, (9.5, 2.)))).expect("it reaches the wall");
+    put(&mut w, p);
+    tread(&mut w, 4.);
+    assert!(heaves(&w) >= 1 && w.player.y < 2. + ROOT_REACH, "{} at {}", heaves(&w), w.player.y);
+}
+
 #[test]
 fn it_holds_a_little_and_never_fast() {
     let gone = |grown: bool| {
