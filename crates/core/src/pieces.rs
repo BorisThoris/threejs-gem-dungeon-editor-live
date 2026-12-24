@@ -8,7 +8,7 @@
 
 use crate::bond::{self, Is, Meet, Stone, TILE, Yard, by_tile, dice, stands_out, without};
 use crate::map::{Floor, is_hung};
-use crate::paving::{Cut, Lay};
+use crate::paving::{Cut, Lay, Still};
 use crate::tuning::bond::WAYS;
 use gem_matter::{GRAIN, Stuff};
 
@@ -116,7 +116,8 @@ impl<'a> Paver<'a> {
             beds
         };
         let level = if roof { f.ceil[i] } else { f.ground[i] };
-        beds.into_iter().map(|b| {
+        // Where a flag has crumbled there is only the ground.
+        beds.into_iter().filter(|b| b.still != Still::Gone).map(|b| {
             // What bears hangs under the slabs, and they lie on it.
             let (lo, hi) = if !roof || b.cut != Cut::Flat { (-b.thick, 0) } else { (0, b.thick) };
             Paved { from: [b.from[0], b.from[1], lo], to: [b.to[0], b.to[1], hi], level, up: if b.cut == Cut::Flat { b.up } else { 0 }, of: b.of, id: Id((b.id as u64) << 24 | (if roof { OVER } else { FLAG } as u64) << 20) }
@@ -277,7 +278,7 @@ impl Floor {
         }
         let near = Paver::new(self).near(p);
         // A joist is let into the beam it crosses: there it is the beam.
-        if let Some(b) = near.iter().map(|b| b.piece()).filter(|b| b.holds(p)).min_by(|a, b| a.from[2].total_cmp(&b.from[2])) { return Some((b, None)); }
+        if let Some(b) = near.iter().map(|b| b.piece()).filter(|b| b.holds(p)).min_by(|a, b| a.from[2].total_cmp(&b.from[2]).then(a.id.cmp(&b.id))) { return Some((b, None)); }
         let mut q = self.mass(p)?;
         // The ground begins under the flag, and the rock over the slab.
         for b in near.iter().map(|b| b.piece()) { if b.from[2] > p[2] { q.to[2] = q.to[2].min(b.from[2]); } else { q.from[2] = q.from[2].max(b.to[2]); } }
@@ -303,6 +304,11 @@ impl Floor {
             let at = if on { me.to[k] } else { me.from[k] };
             (from[k], upto[k]) = (at, at);
             let mut left = vec![(from, upto)];
+            if side == UP { for o in near.iter().filter(|o| o.to[2] == at && o.from[2] < me.from[2]) {
+                let (mut a, mut b) = (o.from, o.to);
+                (a[2], b[2]) = (at, at);
+                left = left.into_iter().flat_map(|l| without(l, (a, b), 2)).collect();
+            } }
             for o in near.iter().filter(|o| (if on { o.from[k] } else { o.to[k] }) == at) {
                 let (mut a, mut b) = (o.from, o.to);
                 (a[k], b[k]) = (at, at);

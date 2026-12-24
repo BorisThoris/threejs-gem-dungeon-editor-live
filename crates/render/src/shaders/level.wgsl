@@ -77,8 +77,6 @@ fn edges(m: Mid) -> vec4f {
     let band = select(vec2f(0.0), m.lean * 4.0, kind >= 2u && kind <= 5u);
     return vec4f(m.uv.x * m.size.x, (1.0 - m.uv.x) * m.size.x, m.uv.y * m.size.y + band.x, (1.0 - m.uv.y) * m.size.y + band.y);
 }
-/// Big soft patches of wear, so an eight-tile pattern never reads as one.
-fn worn(m: Mid, wall: bool, side: vec3f) -> f32 { return 0.82 + 0.36 * noise(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * 0.6 + 7.0); }
 /// How dark it is there for what stands round it.
 fn dark(by: u32, wall: bool, e: vec4f) -> f32 {
     let l = e.x; let r = e.y; let u = e.z; let d = e.w;
@@ -240,7 +238,6 @@ fn carved(mine: Mine, look: vec3f, under: f32) -> vec3f {
     // The side of a stone faces whoever looks into the joint, and the deeper down the less light gets there.
     if (into.z > 0.3 && !box) { let l = into.xy / max(length(into.xy), 0.001); n = normalize(out_ * 0.35 - side * l.x + top * l.y); color *= max(0.72 - 0.2 * into.z, 0.25); }
     var glow = aux.a; var gloss = 0.06;
-    color *= worn(m, wall, side);
     if (g.gas.y > 0.5 && g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at, out_, select(9.0, m.uv.y * m.size.y, wall && (by & 4u) == 0u)); color = on.rgb; gloss = max(gloss, on.gloss); }
     let e = edges(m);
     // Earth that has come through a wall, or lies at the foot of it, in the same grains as any other. Round the hole the ends of
