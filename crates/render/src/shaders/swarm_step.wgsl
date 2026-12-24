@@ -57,8 +57,7 @@ struct Out { @location(0) a: vec4f, @location(1) b: vec4f }
         let along = dot(w - s.shot.xyz, s.way.xyz);
         if (along > 0.0 && along < s.way.w) {
             let off = w - s.shot.xyz - s.way.xyz * along; let d = max(length(off), 0.02);
-            // Its own smoke comes out behind it, and is not blown aside.
-            acc += (off / d * 30.0 + s.way.xyz * 12.0) * exp(-d * d * 14.0) * (1.0 - s.shot.w / 0.35) * (1.0 - 0.95 * f32(kind == 3u) * smoothstep(0.7, 0.9, heat));
+            acc += (off / d * 30.0 + s.way.xyz * 12.0) * exp(-d * d * 14.0) * (1.0 - s.shot.w / 0.35);
         }
     }
     v = (v + acc * dt) * exp(-drag * dt);
