@@ -3,13 +3,13 @@
 //! what lies about loose, with its own body and its own weight, and anybody's to take: see `lying`.
 
 use crate::ether::Grain;
-use crate::lying::{figure, heft_of, look, side};
+use crate::lying::{figure, heft_of, look, posed, side};
 use crate::map::{SOLID, ThingKind};
 use crate::nav::clear;
 use crate::shards::G;
 use crate::state::*;
-use crate::tuning::{DT, EYE_H, tossing::*};
-use gem_matter::{Figure, GRAIN, Stuff, V};
+use crate::tuning::{DT, EYE_H, shards::FASTEST, tossing::*};
+use gem_matter::{Figure, GRAIN, R, Stuff, V, plan};
 
 impl World {
     /// What is in that place of the satchel leaves the hand. Says why not, if it does not.
@@ -69,7 +69,7 @@ impl World {
     pub fn toss_shown(&self, place: usize) -> Vec<Grain> {
         let Some(item) = self.player.at(place) else { return vec![] };
         let f = look(item as usize, &self.lore.tint);
-        let (l, low) = (self.sends(f), side(f).h);
+        let (l, low, any) = (self.sends(f), side(f).h, reach(f));
         let dust = |at: V| Grain::dust(at.0, at.1, at.2, (0., 0., 0.), Stuff::Ash, SHOWN);
         let ring = |at: V| (0..RING).map(move |k| { let (s, c) = (k as f32 * std::f32::consts::TAU / RING as f32).sin_cos(); V(at.0 + c * ROUND, at.1 + s * ROUND, GRAIN * 0.5) });
         let mut at = V(l.at.0, l.at.1, l.h.max(low));
@@ -78,19 +78,27 @@ impl World {
         let (mut v, mut g) = (l.v, self.floor.ground_at(at.0, at.1));
         for k in 1..=LONGEST {
             let was = at;
-            for _ in 0..2 { v.2 -= G * DT * 0.5; at = at + v * (DT * 0.5); }
-            let i = self.floor.idx(at.0, at.1);
-            // A wall: it drops from there, and where to nobody can tell beforehand.
-            if !self.floor.tiles[i].open() || self.floor.flags[i] & SOLID != 0 { return all; }
+            // Nothing loose goes faster than that, whoever threw it.
+            for _ in 0..2 { v.2 -= G * DT * 0.5; v = v * (FASTEST / v.len().max(FASTEST)); at = at + v * (DT * 0.5); }
+            // A wall, met by whatever side of it is foremost: it drops from there, and where to nobody can tell beforehand.
+            let front = any / v.0.hypot(v.1).max(1e-3);
+            let shut = |x: f32, y: f32| { let i = self.floor.idx(x, y); !self.floor.tiles[i].open() || self.floor.flags[i] & SOLID != 0 };
+            if shut(at.0, at.1) || shut(at.0 + v.0 * front, at.1 + v.1 * front) { return all; }
             let now = self.floor.ground_at(at.0, at.1);
             at.2 += g - now;
             g = now;
             if at.2 <= low { all.extend(ring(was + (at - was) * ((was.2 - low) / (was.2 - at.2).max(1e-4)).clamp(0., 1.)).map(dust)); return all; }
-            // Right before the eyes a grain would hide what is thrown at.
-            if k % EVERY == 0 && (at.0 - self.player.x).hypot(at.1 - self.player.y) > CLEAR { all.push(dust(at)); }
+            // Right before the eyes a grain would hide what is thrown at. And it turns as it flies: so near the floor any side of it may touch.
+            if k % EVERY == 0 && at.2 > any && (at.0 - self.player.x).hypot(at.1 - self.player.y) > CLEAR { all.push(dust(at)); }
         }
         all
     }
+}
+/// How far its furthest grain is from its middle.
+fn reach(f: Figure) -> f32 {
+    let mut parts = vec![];
+    posed(f, V::default(), R::ID, &mut parts);
+    plan(f).slots.iter().map(|s| parts[s.part as usize].put(s.at).len()).fold(0., f32::max) + plan(f).grain * 0.5
 }
 /// How something leaves a hand: from where, how high over the ground, how fast and turning how.
 struct Sent { at: (f32, f32), h: f32, v: V, spin: V, laid: bool }
