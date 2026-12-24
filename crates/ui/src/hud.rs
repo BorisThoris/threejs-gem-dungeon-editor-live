@@ -63,7 +63,7 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         Cry => ("a small cry", 9.), Click => ("clicking, and then a silence", 12.), Clamp => ("a shell, shutting on stone", 7.), Thunder => ("thunder", 60.),
         HavenHolds => ("the noise of the floor, shut out", 9.), HavenWavers => ("a flame, guttering", 9.),
         Seethe => ("slag, spitting", 11.), Shiver => ("glass, singing under its breath", 12.), Rustle => ("dry stems, moving", 9.), Clatter => ("boards, knocking together", 9.),
-        Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.),
+        Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Crunch => ("something breaking under iron", 10.), Skids => ("a point, sliding off iron", 10.), Blocked => ("a shield, taking a blow", 10.), Splits => ("boards, splitting", 12.), Snaps => ("a blade, snapping", 12.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.),
         Looms => ("a blow drawn back", 8.),
         Toll => ("a great bell", 99.),
         Flood => ("a gate gives, and something is coming", 30.), Creak => ("wood, straining", 12.),

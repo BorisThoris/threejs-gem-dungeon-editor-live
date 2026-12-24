@@ -195,7 +195,7 @@ impl World {
                 "now" => { let n = nums(v)?; let [i, on, k, state] = n[..] else { return None }; let t = w.floor.things.get_mut(i as usize)?; (t.on, t.n, t.state) = (on > 0., k as i32, state as u8); }
                 "thing" => {
                     let (kind, rest) = v.split_once(',')?;
-                    let kind = crate::tries::THINGS.iter().map(|t| t.0).chain([ThingKind::Pillar, ThingKind::Gem, ThingKind::Drop, ThingKind::Rubble, ThingKind::Key, ThingKind::Rattle, ThingKind::Ward, ThingKind::Nest, ThingKind::Slip, ThingKind::Post, ThingKind::Lamp, ThingKind::Cleat, ThingKind::Boards]).find(|k| format!("{k:?}") == kind)?;
+                    let kind = crate::tries::THINGS.iter().map(|t| t.0).chain([ThingKind::Pillar, ThingKind::Gem, ThingKind::Drop, ThingKind::Rubble, ThingKind::Key, ThingKind::Rattle, ThingKind::Ward, ThingKind::Nest, ThingKind::Slip, ThingKind::Post, ThingKind::Lamp, ThingKind::Cleat, ThingKind::Boards, ThingKind::Lamppost]).find(|k| format!("{k:?}") == kind)?;
                     let [x, y, face, lit, n, state, gone, t] = nums(rest)?[..] else { return None };
                     if !on(&w, x, y) { return None; }
                     let (room, gone) = (w.floor.room_of(x, y).max(0) as usize, gone > 0.);

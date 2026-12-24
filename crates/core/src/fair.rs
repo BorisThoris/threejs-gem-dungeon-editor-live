@@ -55,6 +55,6 @@ impl World {
         let (ux, uy, was) = (dx / d, dy / d, (m.x, m.y));
         self.mob_slides(m, ux * step, uy * step, 0.3, true);
         let left = step - ((m.x - was.0) * ux + (m.y - was.1) * uy);
-        if left > 1e-4 { let p = &mut self.player; (p.x, p.y, _) = nav::slide_at(&self.floor, (p.x, p.y, p.z), -ux * left, -uy * left, PLAYER_R, &self.sim.walk, false); }
+        if left > 1e-4 { let p = &mut self.player; (p.x, p.y, _) = nav::slide_at(&self.floor, (p.x, p.y, p.z), -ux * left, -uy * left, PLAYER_R, crate::heights::HEAD, &self.sim.walk, false); }
     }
 }
