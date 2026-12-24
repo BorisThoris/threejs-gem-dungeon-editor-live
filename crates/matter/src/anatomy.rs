@@ -42,6 +42,7 @@ const FISTS: Organ = organ(Can::Strike, &[Zone::ArmL, Zone::ArmR], 0.3, 0.8);
 
 pub fn anatomy(f: Figure) -> &'static Anatomy {
     use Figure::*;
+    if let Some(s) = crate::sheet::of(f) { return &s.anatomy; }
     match f {
         Bonehand | Ironhand => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: Some(Stuff::Tallow), straps: 0., ..PLAIN } },
         Warden => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL], bleeds: Some(Stuff::Slag), straps: 0.25, ..PLAIN } },
@@ -56,6 +57,7 @@ pub fn anatomy(f: Figure) -> &'static Anatomy {
         Clockwork => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: Some(Stuff::Oil), runs_on: 220., shorts: 3.5, ..PLAIN } },
         Slime => const { &Anatomy { organs: &[EYES], bleeds: Some(Stuff::Water), drinks: true, ..PLAIN } },
         Gob => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Water), drinks: true, ..PLAIN } },
+        Smith | Lamplighter | Watcher => const { &Anatomy { organs: &[EYES, LEGS], bleeds: Some(Stuff::Blood), ..PLAIN } },
         _ => const { &PLAIN },
     }
 }
@@ -66,7 +68,7 @@ pub fn has(f: Figure, can: Can) -> bool { anatomy(f).organs.iter().any(|o| o.can
 pub fn wields(f: Figure) -> bool { anatomy(f).organs.iter().any(|o| o.can == Can::Strike && o.of.contains(&Zone::Held)) }
 
 /// How far round it whatever can freeze does; 0 for nearly all of them.
-pub fn chills(f: Figure) -> f32 { match f { Figure::Wisp => 1.4, Figure::Reaper => 1.1, _ => 0. } }
+pub fn chills(f: Figure) -> f32 { if let Some(c) = crate::sheet::of(f).and_then(|s| s.chills) { return c; } match crate::sheet::like(f) { Figure::Wisp => 1.4, Figure::Reaper => 1.1, _ => 0. } }
 
 /// So big that a blow bites where it lands and goes no further, and all of it costs a blow what its stuff costs. What such a
 /// one wears is part of how it works: a plate comes away whole, the arm that hung from it comes with it, and what was under
