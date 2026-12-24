@@ -12,7 +12,9 @@ use crate::support::{Load, On, Rest};
 use crate::tuning::form::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod laid;
 mod worn;
+pub use laid::Laid;
 pub use worn::{Bend, Bite, Nick};
 
 /// Why a place is not true. What is drawn, said and heard about it goes by this.
@@ -63,9 +65,10 @@ const SLIP: i32 = 4;
 
 pub struct Form { w: i32, h: i32, at: Vec<Corner>, /// Where the way of a corner bends: see `knots`.
     knots: Vec<[f32; 3]>, /// What ails each room.
-    pub rooms: Vec<Cause>, more: BTreeMap<i32, Vec<Bend>>, bites: BTreeMap<i32, Bite>, nicks: BTreeMap<i32, Nick>, /// How far the wall on each side of a tile has gone down, in 256ths of a tile.
+    pub rooms: Vec<Cause>, more: BTreeMap<i32, Vec<Bend>>, bites: BTreeMap<i32, Bite>, nicks: BTreeMap<i32, Nick>, /// How far the wall on each side of a tile has gone down, in 64ths of a tile.
     sunk: BTreeMap<i32, u8>, /// Corners of rooms that are filled, by tile and which of its four, and how far along the walls.
-    fills: BTreeMap<i32, [f32; 3]> }
+    fills: BTreeMap<i32, [f32; 3]>, /// How what is overhead lies now, by tile.
+    laid: BTreeMap<i32, Laid> }
 
 /// One straight stretch of wall between corners, all of it facing the same way.
 struct Run { line: i32, from: i32, to: i32, /// It runs south, and so faces east or west.
@@ -84,7 +87,7 @@ impl Form {
     pub fn of(f: &Floor) -> Form {
         let (w, h) = (f.w, f.h);
         let n = ((w + 1) * (h + 1)) as usize;
-        let mut form = Form { w, h, at: vec![Corner::default(); n], knots: vec![[0., 1., 2.5]; n], rooms: vec![Cause::True; f.rooms.len()], more: BTreeMap::new(), bites: BTreeMap::new(), nicks: BTreeMap::new(), sunk: BTreeMap::new(), fills: BTreeMap::new() };
+        let mut form = Form { w, h, at: vec![Corner::default(); n], knots: vec![[0., 1., 2.5]; n], rooms: vec![Cause::True; f.rooms.len()], more: BTreeMap::new(), bites: BTreeMap::new(), nicks: BTreeMap::new(), sunk: BTreeMap::new(), fills: BTreeMap::new(), laid: BTreeMap::new() };
         // The country above is the land's own.
         if f.is_land() { return form; }
         let id = |x: i32, y: i32| (y * w + x) as usize;
@@ -143,7 +146,9 @@ impl Form {
             if (run.from..run.to).any(|s| { let t = run.line - (run.into > 0) as i32; if run.down { wild(t, s) } else { wild(s, t) } }) { why = Cause::Dug; }
             if matches!(why, Cause::True | Cause::Dug) { continue; }
             let long = run.to - run.from;
-            let line = wander(&mut dice, long);
+            let line = wander(&mut dice, long, 4);
+            // Whoever set the lowest course looked no further than the next stone.
+            let toes = wander(&mut dice, long, 2);
             // Earth pushes in at one place, and the wall on either side of it stands: nobody takes a wall that slants whole for one
             // that is giving way. Water makes it belly here more and there less, and not at one height.
             let worst = run.from + long * dice.int(90, 166) / 256;
@@ -156,7 +161,7 @@ impl Form {
             // It stands on ground that gave here and not there, so it has come apart into stretches, each a little lower or higher.
             let mut s = run.from;
             while s < run.to {
-                let (on, by) = (s + dice.int(1, 4), dice.int(1, SUNK));
+                let (on, by) = (s + dice.int(1, 4), dice.int(0, SUNK));
                 for s in s..on.min(run.to) { sinks(&mut form.sunk, w, run, s, by as u8); }
                 s = on;
             }
@@ -172,12 +177,13 @@ impl Form {
                 let (slip, swell) = (256 - ease((s - worst).abs(), SLIP), swell[(s - run.from) as usize]);
                 // Whatever else befell it, it was laid by eye, and more truly when the house was young.
                 let eye = line[(s - run.from) as usize] * room.map_or(100, |r| 80 + (ages[r] * 20.) as i32) / 100;
-                let low = if eye > 0 { eye * LOW / BACK[0] } else { eye * TOE / OVER };
+                let lower = |v: i32| if v > 0 { v * LOW / BACK[0] } else { v * TOE / OVER };
+                let (low, toe) = (lower(eye), lower(toes[(s - run.from) as usize]));
                 let [foot, belly, head] = match why {
-                    Cause::Thrust => [low * 2 / 3 - 10, low, 24 + eye * 3 / 4],
-                    Cause::Earth => { let by = [38, 6, -30].map(|v| v * slip / 256 * swell.max(200) / 256); let rest = 256 - slip * 3 / 4; [by[0] + low * rest / 256, by[1] + low * rest / 256, by[2] + eye * rest / 256] },
-                    Cause::Water => { let by = [38, -30 * swell / 256, 30 * swell / 256].map(|v| v * hump / 256); [by[0] + low / 3, by[1] + low, by[2] + eye * 2 / 3] },
-                    _ => [low, low * 3 / 5, eye],
+                    Cause::Thrust => [toe - 6, low, 24 + eye * 3 / 4],
+                    Cause::Earth => { let by = [38, 6, -30].map(|v| v * slip / 256 * swell.max(200) / 256); let rest = 256 - slip * 3 / 4; [by[0] + toe * rest / 256, by[1] + low * rest / 256, by[2] + eye * rest / 256] },
+                    Cause::Water => { let by = [38, -30 * swell / 256, 30 * swell / 256].map(|v| v * hump / 256); [by[0] + toe * 2 / 3, by[1] + low, by[2] + eye * 2 / 3] },
+                    _ => [toe, low * 3 / 5, eye],
                 };
                 let c = &mut form.at[place(s)];
                 if c.why == Cause::Dug { continue; }
@@ -196,6 +202,7 @@ impl Form {
         for (i, foot) in lips { form.at[i] = Corner { foot, why: Cause::Dug, ..Default::default() }; }
         let kept: Vec<f32> = ages.iter().zip(&form.rooms).map(|(a, why)| if matches!(why, Cause::True | Cause::Dug) { 0. } else { *a }).collect();
         form.wear(f, &shut, &fixed, &kept, &torn);
+        form.lay(f, &shut, &ages);
         form
     }
 
@@ -341,6 +348,15 @@ impl Form {
     }
 }
 
+/// A tile of wall that earth has come through: the open tile before it, on which side of that (west, north, east, south), and
+/// whether it is the middle of the hole.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Torn { pub x: i32, pub y: i32, pub side: usize, pub middle: bool }
+/// Where earth has come through on a floor as it begins. Where, and not how anything leans, so the rules may ask it.
+pub fn torn(f: &Floor) -> Vec<Torn> {
+    Form::of(f).bites.iter().filter(|b| b.1.torn).map(|(i, b)| Torn { x: i / 4 % f.w, y: i / 4 / f.w, side: (i % 4) as usize, middle: b.middle }).collect()
+}
+
 /// How old a room is, 1 for the oldest. Whoever knows better one day says it here, and nowhere else. The body of a house was there before its wings; what is only dug was dug from the stairs on.
 pub fn age(f: &Floor, r: usize) -> f32 {
     let (wing, wings) = (f.site(r).wing as usize, f.plan.wings.len());
@@ -425,10 +441,9 @@ fn lip(g: [f32; 4], dice: &mut Rng) -> [i8; 2] {
 }
 
 /// A line drawn by eye: it goes off slowly, is noticed, and brought back.
-fn wander(dice: &mut Rng, long: i32) -> Vec<i32> {
-    const STEP: i32 = 4;
+fn wander(dice: &mut Rng, long: i32, step: i32) -> Vec<i32> {
     let turn = dice.int(0, 2);
-    let marks: Vec<i32> = (0..long / STEP + 3).map(|k| if (k + turn) % 2 == 0 { dice.int(-76, -40) } else { dice.int(66, 89) }).collect();
-    let phase = dice.int(0, STEP * 2 - 1).min(STEP);
-    (0..=long).map(|s| { let s = s + phase; let (k, t) = ((s / STEP) as usize, ease(s % STEP, STEP)); marks[k] + (marks[k + 1] - marks[k]) * t / 256 }).collect()
+    let marks: Vec<i32> = (0..long / step + 3).map(|k| if (k + turn) % 2 == 0 { dice.int(-76, -40) } else { dice.int(66, 89) }).collect();
+    let phase = dice.int(0, step * 2 - 1).min(step);
+    (0..=long).map(|s| { let s = s + phase; let (k, t) = ((s / step) as usize, ease(s % step, step)); marks[k] + (marks[k + 1] - marks[k]) * t / 256 }).collect()
 }

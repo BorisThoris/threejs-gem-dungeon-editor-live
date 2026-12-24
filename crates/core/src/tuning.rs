@@ -2756,20 +2756,26 @@ pub mod form {
     /// How far the end of a beam has settled at most, in 254ths.
     pub const SETTLED: f32 = 60.;
     /// How many of the edges that stick out are knocked about where all is old, and how deep, in 254ths.
-    pub const NICKED: f32 = 0.95;
+    pub const NICKED: f32 = 0.75;
     pub const NICK: [f32; 2] = [22., 46.];
     /// How many tiles of wall have a course that has shifted, how high a course is, and how far it went.
-    pub const SHIFTED: f32 = 0.16;
-    /// How many pieces of the cornice are gone though nothing lies there, how many corners are filled, and how far a stretch of wall may have gone down, in 256ths.
-    pub const FALLEN: f32 = 0.16;
+    pub const SHIFTED: f32 = 0.08;
+    /// How many pieces of the cornice are gone though nothing lies there, how many corners are filled, and how far a stretch of wall may have gone down, in 64ths.
+    pub const FALLEN: f32 = 0.38;
+    pub const LENGTH: i32 = 3;
     pub const FILLED: f32 = 0.7;
-    pub const SUNK: i32 = 52;
+    pub const SUNK: i32 = 14;
+    /// Pieces of a roof are about so many tiles long, turned by so much at most, and so far beside their place; timber bows by so much.
+    pub const PIECE: i32 = 3;
+    pub const TURNED: f32 = 0.09;
+    pub const BESIDE: f32 = 0.2;
+    pub const BOW: f32 = 0.45;
     pub const COURSE: f32 = 0.25;
     pub const COURSE_IN: f32 = 0.15;
     pub const COURSE_OUT: f32 = 0.05;
     /// A piece of the cornice: how high, and how deep the hole is.
     pub const CORNICE: f32 = 0.27;
-    pub const CORNICE_DEEP: f32 = 0.11;
+    pub const CORNICE_DEEP: f32 = 0.16;
     /// Where earth has come through a wall: from where to where over the ground, and how far back it is.
     /// It is over the chest, for lower down no wall may stand back so far. To either side of the middle it is less high by up to so much.
     pub const TORN: [f32; 2] = [1.32, 2.2];

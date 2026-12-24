@@ -7,7 +7,7 @@ use gem_core::map::Floor;
 use gem_core::masonry::{BLOCK, Wall};
 
 /// Marks a face that was inside until somebody broke it. The other marks are listed in level.wgsl, at `meta_`.
-const RAW: u8 = 126;
+pub(crate) const RAW: u8 = 126;
 
 /// What is left of that tile of wall, if a block is out of it. Until then it is drawn as it always was, blows or no blows.
 pub fn bitten(f: &Floor, x: i32, y: i32) -> Option<&Wall> {
