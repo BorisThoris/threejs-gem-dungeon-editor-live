@@ -76,7 +76,7 @@ impl Mob {
 }
 
 /// What the floors of a biome are laid with, and whether that is over nothing.
-fn laid(b: Biome) -> (Stuff, bool) {
+pub fn laid(b: Biome) -> (Stuff, bool) {
     match b { Biome::Timber => (Stuff::Wood, true), Biome::Moss => (Stuff::Cloth, false), Biome::Ember => (Stuff::Ash, false), Biome::Bone => (Stuff::Bone, false), Biome::Stone | Biome::Cistern => (Stuff::Stone, false) }
 }
 

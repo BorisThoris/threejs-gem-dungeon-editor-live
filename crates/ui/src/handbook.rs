@@ -10,7 +10,7 @@ use crate::ui::Ui;
 use crate::*;
 use gem_core::codex::Trait;
 use gem_core::tries::MOBS;
-use gem_matter::{Stuff, bank::{self, MEETINGS}};
+use gem_matter::{Stuff, bank};
 
 pub use gem_matter::bank::{fact, name};
 /// What its row says of it, each sentence with what has to have been seen before it is said.
@@ -41,9 +41,9 @@ pub fn says(s: Stuff) -> Vec<(Trait, String)> {
 const TABS: Id = 900;
 #[derive(Default)]
 pub struct Codex { beasts: bool, sel: [usize; 2], /// The page that is up, and for whom and how much knowledge it was written.
-    page: Option<((Topic, [usize; 7]), Page)>, /// Looked at since this began, for where the records are not kept.
+    page: Option<((Topic, [usize; 8]), Page)>, /// Looked at since this began, for where the records are not kept.
     read: Vec<String> }
-fn topics(beasts: bool) -> Vec<Topic> { if beasts { MOBS.map(Topic::Beast).to_vec() } else { Stuff::ALL.into_iter().filter(|s| gem_core::codex::there(*s)).map(Topic::Stuff).collect() } }
+fn topics(beasts: bool) -> Vec<Topic> { if beasts { MOBS.into_iter().filter(|k| gem_core::codex::has_page(*k)).map(Topic::Beast).collect() } else { Stuff::ALL.into_iter().filter(|s| gem_core::codex::there(*s)).map(Topic::Stuff).collect() } }
 const ROW: f32 = 17.;
 const GAP: f32 = 4.;
 
@@ -147,7 +147,8 @@ mod tests {
     /// With everything there is to know on it, the longest page still ends inside its frame, wherever it is drawn.
     #[test]
     fn a_full_page_fits() {
-        let all = gem_core::learn::Learnt::everything();
+        let mut all = gem_core::learn::Learnt::everything();
+        for a in Stuff::ALL { for b in Stuff::ALL { all.still.push((a, b)); } }
         for (w, h) in crate::tests::SIZES {
             // As `handbook` cuts it up.
             let (iw, ih) = ((w - 8.).min(580.) - 24., (h - crate::ui::FOOT - 6.).min(400.) - 18. - 27. - 19. - GAP);

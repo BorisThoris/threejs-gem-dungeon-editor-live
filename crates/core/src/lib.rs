@@ -1,5 +1,6 @@
 //! The rules of Gem Dungeon, with no idea that a screen exists.
 
+pub mod answers;
 pub mod appetite;
 pub mod bench;
 pub mod beings;
@@ -32,6 +33,9 @@ pub mod land;
 pub mod learn;
 pub mod life;
 pub mod lost;
+pub mod folk;
+pub mod home;
+pub mod house;
 pub mod made;
 pub mod minds;
 mod mobs;
@@ -62,16 +66,19 @@ pub mod support;
 pub mod tape;
 pub mod tries;
 pub mod tuning;
+pub mod wares;
 pub mod ways;
 pub mod wet;
 mod whole;
 pub mod sky;
+pub mod nights;
 pub mod glade;
 pub mod green;
 pub mod tread;
 pub mod traces;
 pub mod smoke;
 pub mod groan;
+pub mod blow;
 pub mod hoard;
 pub mod wonders;
 pub mod odd;

@@ -65,6 +65,10 @@ fn stuff(s: Stuff, l: &Learnt) -> Page {
         does.push(format!("{}{what}", heading(who)));
         if !too.is_empty() { does.push(format!("So {} {}.", if too.len() > 1 { "do" } else { "does" }, list(&too))); }
     }
+    // What was tried with it for nothing.
+    let mut still: Vec<String> = l.still.iter().filter_map(|(a, b)| if *a == s { Some(*b) } else if *b == s { Some(*a) } else { None }).map(|o| name(o).into()).collect();
+    if still.len() > PLACES { still.truncate(PLACES); still.push("others".into()); }
+    if !still.is_empty() { does.push(format!("Leaves {} alone.", list(&still))); }
     let wants = |how: Does| list(&APPETITES.iter().filter(|a| a.does == how && of(a.food) == Some(s) && l.ate.contains(&(a.who, a.food))).map(|a| format!("the {}", beast(a.who))).fold(vec![], |mut v, w| { if !v.contains(&w) { v.push(w); } v }));
     let eaten = [(Does::Eats, "is after it"), (Does::Carries, "carries it off")].map(|(how, what)| { let w = wants(how); if w.is_empty() { w } else { heading_the(&format!("{w} {}.", if w.contains(" and ") { what.replace("is ", "are ").replace("carries", "carry") } else { what.into() })) } });
     Page { says: vec![found, together(&whose), does.join(" "), together(&eaten)], more }
@@ -157,9 +161,16 @@ mod tests {
         }
     }
 
+    /// What was tried for nothing stands on both pages.
+    #[test]
+    fn two_that_leave_each_other_alone_say_so() {
+        let l = Learnt { stuffs: Stuff::ALL.to_vec(), still: vec![(Stuff::Bone, Stuff::Bile), (Stuff::Stone, Stuff::Bile)], ..Default::default() };
+        assert!(text(Topic::Stuff(Stuff::Bile), &l).ends_with("Leaves bone and stone alone.") && text(Topic::Stuff(Stuff::Bone), &l).ends_with("Leaves bile alone."));
+    }
+
     #[test]
     fn a_creature_fills_in_as_it_is_met() {
-        for k in MOBS {
+        for k in MOBS.into_iter().filter(|k| gem_core::codex::has_page(*k)) {
             let t = Topic::Beast(k);
             let mut l = Learnt::default();
             assert!(!t.known(&l));

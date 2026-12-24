@@ -22,6 +22,7 @@ impl World {
         if p.gaps != 0 { let _ = write!(o, " gaps={}", p.gaps); }
         let _ = write!(o, " {}", self.player.gear.to_text());
         let _ = write!(o, " {} {}", self.player.gear.bound.to_text(), self.player.craft.to_text());
+        let _ = write!(o, " paid={}", self.sim.commission.is_some_and(|c| c.paid) as u8);
         let _ = write!(o, " {}", self.fate.to_text());
         let _ = write!(o, " owed={}", self.player.owed);
         let _ = write!(o, " {}", self.sky.to_text());
@@ -69,8 +70,11 @@ impl World {
 
     /// The run as `save` left it; or, of a `checkpoint`, the same floor from its first step. None when the text is not a save
     /// this version understands.
-    pub fn resume(text: &str) -> Option<World> { if text.starts_with("gem2 ") { World::save_read(text) } else { World::resume_floor(text) } }
-    pub(crate) fn resume_floor(text: &str) -> Option<World> {
+    pub fn resume(text: &str) -> Option<World> { World::resume_with(text, None) }
+    /// The same, in a place above that has seen something already. That is kept beside the run, and what is kept there is newer.
+    pub fn resume_as(text: &str, home: crate::home::Home, shown: crate::house::Shown) -> Option<World> { World::resume_with(text, Some((home, shown))) }
+    fn resume_with(text: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> { if text.starts_with("gem2 ") { World::save_read(text, above) } else { World::resume_floor(text, above) } }
+    pub(crate) fn resume_floor(text: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> {
         let s = text.trim();
         if !s.starts_with("gem1 ") { return None; }
         let depth: u32 = num(s, "depth").filter(|d| (0..=FLOORS + 1).contains(d))?;
@@ -109,9 +113,11 @@ impl World {
         w.sky = crate::sky::Sky::from_text(get(s, "sky"), w.seed);
         w.ways = crate::ways::Ways::from_text(get(s, "ways"));
         w.ways.above |= depth == 0;
+        (w.home, w.shown) = above.unwrap_or_default();
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
         w.events.clear();
         w.enter(depth);
+        if num::<u8>(s, "paid") == Some(1) { if let Some(c) = &mut w.sim.commission { c.paid = true; } w.write_checkpoint(); }
         Some(w)
     }
 }

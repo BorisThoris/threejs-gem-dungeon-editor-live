@@ -430,9 +430,45 @@ fn nothing_is_forgotten() {
     w.lab_beast(MobKind::Rat, w.player.x + 0.9, w.player.y);
     for k in 0..120 { w.player.lives = 9; w.step(&Input { attack: k % 30 == 5, aim: Some(0.), ..Default::default() }); }
     on("a blow the codex keeps", w, &|w| w.codex != Default::default());
+    // Between two times round, before anybody has chosen.
+    let mut w = World::new(3, Delver::ALL[0]);
+    w.phase = Phase::Crossroads;
+    on("at the crossroads", w, &|w| w.phase == Phase::Crossroads);
+    // The people above on their way at noon, one of them hurt, and a dive they have heard of.
+    let mut w = World::above(7, Delver::ALL[0]);
+    (w.home.folk[0], w.home.last) = (home::Regard { met: true, told: true, dealt: true, sore: 2 }, Some(home::Last { fate: home::Fate::Lost, depth: 3, who: Delver::ALL[1] }));
+    w.shown = house::Shown { stuffs: 9, deeds: vec![Deed::ALL[0]] };
+    w.sky.wait_till(12.);
+    for _ in 0..200 { w.step(&Input::default()); }
+    on("people above", w, &|w| w.home.folk[0].met && w.shown.stuffs == 9 && w.sky.ahead > 0. && w.mobs.iter().filter(|m| folk::is(m.kind)).count() > 1);
+    // Iron in blood, which has been answered once and is not said again; a roof that cracked and held.
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    (w.player.x, w.player.y) = (9.5, 8.5);
+    w.lab_pour(Stuff::Blood, 9.5, 7.3);
+    for k in 0..80 { w.step(&Input { attack: k == 0, aim: Some(-std::f32::consts::FRAC_PI_2), pitch: -((EYE_H - 0.1) / 1.2).atan(), ..Default::default() }); }
+    (w.building.held, w.building.eased) = (vec![w.floor.idx(9.5, 5.5)], w.time);
+    on("iron tried in blood", w, &|w| w.notice.contains("leave each other alone") && w.building.held.len() == 1);
     println!("{done} set-ups");
     assert!(never.is_empty(), "a fall without these: {never:?}");
     assert!(wrong.is_empty(), "these do not stand as they say: {wrong:?}");
+}
+
+/// What the place above remembers is kept beside the run and is newer than it: whoever has cleared it does not get it back from a save.
+#[test]
+fn what_is_kept_of_the_place_above_goes_before_what_a_save_says() {
+    let mut w = World::above(7, Delver::ALL[0]);
+    w.home.folk[0].met = true;
+    w.shown.stuffs = 9;
+    let text = w.save();
+    let own = World::resume(&text).unwrap();
+    assert_eq!((own.home.folk[0].met, own.shown.stuffs), (true, 9), "nobody says otherwise");
+    let mut home = home::Home::default();
+    home.folk[1].sore = 2;
+    for text in [text.clone(), of_another_build(&text)] {
+        let r = World::resume_as(&text, home.clone(), house::Shown { stuffs: 4, deeds: vec![] }).unwrap();
+        assert_eq!((&r.home, r.shown.stuffs), (&home, 4));
+    }
 }
 
 /// Whatever is legal has to pass: a save that is refused is a run that is gone. Every second of many runs, on every floor, in the

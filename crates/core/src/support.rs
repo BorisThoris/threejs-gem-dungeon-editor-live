@@ -36,7 +36,7 @@ pub fn rests(f: &Floor) -> Vec<Rest> {
         k if holds_roof(k) => Rest { load: Load::Roof, on: On::Thing(t.id) },
         ThingKind::Cleat => Rest { load: Load::Hangs(t.n as usize), on: On::Thing(t.id) },
         ThingKind::Boards => Rest { load: Load::Boards(f.idx(t.x, t.y)), on: On::Thing(t.id) },
-        ThingKind::Shelf => { let o = t.out(); Rest { load: Load::Hangs(t.id), on: On::Wall(f.idx(t.x - o.0 * 0.5, t.y - o.1 * 0.5), SHAKES) } }
+        ThingKind::Shelf | ThingKind::Ledge => { let o = t.out(); Rest { load: Load::Hangs(t.id), on: On::Wall(f.idx(t.x - o.0 * 0.5, t.y - o.1 * 0.5), SHAKES) } }
         _ => return None,
     })).collect()
 }

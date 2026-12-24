@@ -107,16 +107,18 @@ impl World {
         let marks: Vec<&str> = a.1.iter().flatten().take_while(|m| m.0 <= at).map(|m| m.1).collect();
         Some(format!("{} ... {} (byte {at} of {} and {})", marks.iter().rfind(|m| m.starts_with("World")).unwrap_or(&""), marks.last().unwrap_or(&""), a.0.len(), b.0.len()))
     }
-    pub(crate) fn save_read(text: &str) -> Option<World> {
+    pub(crate) fn save_read(text: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> {
         let mut words = text.trim_end().splitn(5, ' ').skip(1);
         let (of, sum, all, start) = (words.next()?, words.next()?, words.next()?, words.next()?);
         if sum != format!("{:016x}", fnv(of.bytes().chain(all.bytes()).chain(start.bytes()))) { return None; }
-        if of != format!("{:016x}", shape()) { return World::resume_floor(start); }
+        if of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
         let (w, other) = World::save_unpack(&packed);
         // The world has the shape of ours, but somebody's figure is drawn otherwise since.
-        if other { return World::resume_floor(start); }
-        w.filter(|w| !start.is_empty() && w.checkpoint_now() == start)
+        if other { return World::resume_floor(start, above); }
+        let mut w = w.filter(|w| !start.is_empty() && w.checkpoint_now() == start)?;
+        if let Some(a) = above { (w.home, w.shown) = a; }
+        Some(w)
     }
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
     pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) {
@@ -181,7 +183,7 @@ impl World {
         yes(b.marked.len() <= crate::tuning::building::MARKED_MAX && b.marked.iter().all(|m| tile(m.x, m.y) && m.chips.len() <= crate::tuning::building::CHIPS_MAX && m.chips.iter().all(|c| c.side < 4)))?;
         yes(b.weak.iter().all(|k| k.x > 0 && k.y > 0 && k.x < w - 1 && k.y < h - 1 && room(k.room as i32)) && b.falls.iter().all(|k| on(k.x, k.y) && if matches!(k.load, Load::Bay(_)) { k.thing == usize::MAX } else { k.thing < things }) && b.leaves.iter().all(|l| !l.body.skin.is_empty()))?;
         yes(b.sane() && b.rests.iter().map(|r| r.load).chain(b.falls.iter().map(|k| k.load)).all(|l| match l { Load::Roof => true, Load::Hangs(t) => t < things, Load::Boards(t) | Load::Bay(t) => t < n }) && b.rests.iter().all(|r| match r.on { On::Thing(t) => t < things, On::Wall(t, _) => t < n }))?;
-        yes(b.frames.iter().all(|k| room(k.room as i32) && k.sane(n, things)) && b.fallen.iter().all(|t| *t < n))?;
+        yes(b.frames.iter().all(|k| room(k.room as i32) && k.sane(n, things)) && b.fallen.iter().chain(&b.held).all(|t| *t < n))?;
         let (cell, hid) = (|c: &(i32, i32)| c.0 > 0 && c.1 > 0 && c.0 < w - 1 && c.1 < h - 1, &self.secrets);
         yes(hid.hollows.iter().all(|h| cell(&h.seam) && h.out.0.abs() + h.out.1.abs() == 1 && h.room < rooms && !h.cells.is_empty() && h.cells.iter().all(cell)))?;
         yes(hid.stowed.iter().all(|s| s.thing < things) && hid.seams.iter().all(|s| s.thing < things) && hid.frozen.iter().all(|z| on(z.at.0, z.at.1) && z.room < rooms))?;
@@ -191,7 +193,7 @@ impl World {
         let doors = f.doors.len();
         yes(self.hoard.iter().all(|c| c.thing < things && f.things[c.thing].kind == crate::map::ThingKind::Coffer) && s.sprung.iter().all(|t| *t < things) && self.fate.sane(doors))?;
         yes(self.wonder.as_ref().is_none_or(|m| m.room < rooms && on(m.at.0, m.at.1) && m.lights.iter().all(|l| on(l.0, l.1))))?;
-        yes(self.codex.sane())?;
+        yes(self.codex.sane() && s.rounds.len() <= crate::folk::PEOPLE.len() && s.rounds.iter().all(|r| r.0.0 < n || r.0.0 == usize::MAX))?;
         yes(self.odds.here.as_ref().is_none_or(|h| on(h.at.0, h.at.1) && h.rooms.iter().all(|r| *r < rooms)))?;
         yes([0, n].contains(&self.green.tufts.len()) && self.sky.sane(n, n * (CELLS * CELLS) as usize))?;
         yes(s.rife.sane(rooms, doors) && s.felled.iter().all(|p| p.0 < things && on(p.1.0, p.1.1)) && s.gaps.iter().all(|k| cell(&(k.x, k.y)) && room(k.room as i32)) && s.iced.iter().all(|d| d.0 < doors) && s.drawn.iter().all(|t| *t < things))?;
@@ -215,6 +217,7 @@ impl World {
         s.to_lure.again(f, &s.walk, s.lure_key.1 == s.rev);
         s.to_nest.again(f, &s.walk, s.nest_rev == s.rev);
         s.to_errand.again(f, &s.walk, s.errand_key.1 == s.rev);
+        for (key, way) in &mut s.rounds { way.again(f, &s.walk, key.0 != usize::MAX && key.1 == s.rev); }
         let mut heaps = vec![0u16; self.floor.tiles.len() * HEAPS * HEAPS];
         for g in self.grains.iter().filter(|g| g.mind == Mind::Lie) { heaps[self.heap_at(g.x, g.y)] += 1; }
         self.sim.heaps = heaps;
