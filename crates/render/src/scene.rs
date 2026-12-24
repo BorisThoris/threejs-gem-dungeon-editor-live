@@ -441,6 +441,7 @@ impl Scene {
                 // Pictures on the ground and on the walls.
                 Stairs => self.hang(atlas.rect(Sprite::Stairs, 0, 0, 0), x, y, g, t.face, PLAINLY),
                 Writing => self.hang(atlas.rect(Sprite::Writing, 0, 0, 0), x, y, g, t.face, PLAINLY),
+                Slab if gem_core::ground::dug(t) => {}
                 Slab if t.state < gem_core::ground::HOLE => self.lay(atlas.rect(Sprite::Flag, (t.state > 0) as usize, 0, 0), x, y, g, PLAINLY),
                 Flag => self.lay(atlas.rect(Sprite::Flag, t.state.min(2) as usize, 0, 0), x, y, g, PLAINLY),
                 Plate => self.plate(s, t, g, atlas),

@@ -85,11 +85,12 @@ fn the_way_on_is_always_open_and_the_door_is_fair() {
 fn staying_in_one_does_not_fill_it() {
     for what in Made::ALL {
         let (mut w, _) = room(what);
-        let had = w.pools.cells.len();
+        // What lies in the other rooms of that floor is not its doing.
+        let r = w.floor.made.iter().find(|m| m.what == what).unwrap().room as i32;
+        let own = |w: &World| w.pools.cells.iter().filter(|c| { let (x, y) = w.pools.spot(c.at); w.floor.room_of(x, y) == r }).count();
+        let had = own(&w);
         for _ in 0..60 { w.player.lives = 9; wait(&mut w, 1.); }
-        // The earth that came through torn walls all over the floor is not of any room's making.
-        let (all, earth) = (w.pools.cells.len(), w.pools.cells.iter().filter(|c| c.stuff == Stuff::Earth).count());
-        assert!(all <= had + had / 2 + 40 && all - earth < 400, "{what:?}: {had} cells, then {all}, {earth} of them earth");
+        assert!(own(&w) <= had + had / 2 + 40 && own(&w) < 400, "{what:?}: {had} cells, then {}", own(&w));
         assert!(w.fires.is_empty(), "{what:?} set itself alight");
     }
 }
@@ -99,10 +100,13 @@ fn nothing_dries_before_it_is_seen() {
     let f = floors().find(|f| f.made.iter().any(|m| m.what == Made::Kitchen)).unwrap();
     let mut w = opened(&f);
     w.mobs.clear();
-    let had = deep(&w, Stuff::Blood);
+    // In the kitchen: what was spilt in other rooms has its own to tell.
+    let r = f.made.iter().find(|m| m.what == Made::Kitchen).unwrap().room as i32;
+    let blood = |w: &World| w.pools.cells.iter().filter(|c| { let (x, y) = w.pools.spot(c.at); c.stuff == Stuff::Blood && w.floor.room_of(x, y) == r }).map(|c| c.deep).sum::<f32>();
+    let had = blood(&w);
     assert!(had > 5.);
     for _ in 0..90 { w.player.lives = 9; wait(&mut w, 1.); }
-    assert_eq!(deep(&w, Stuff::Blood), had);
+    assert_eq!(blood(&w), had);
 }
 
 // What follows is done as a player would do it: with a blade, a shot and a shove.
