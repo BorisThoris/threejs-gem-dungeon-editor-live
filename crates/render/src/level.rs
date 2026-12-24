@@ -93,14 +93,15 @@ pub const CEILINGS: u8 = 6;
 #[derive(Default)]
 pub struct Level {
     key: (u32, u32, i32, usize, u32), pub slabs: Vec<Slab>,
-    /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
+    /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture over its ground / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
     /// since sunken floors go below 0. Where heights are written wide: g on solid tiles that they are rough, b whether an open one slopes (128) and
     /// has the sky over it (64) and then the foot of its cone, else its ceiling, a the top of what is there, as `clear_of` in common.wgsl has it.
     pub texels: Vec<[u8; 4]>,
     /// Heights with room, for floors that need it, else empty: two rows' halves of `MAP` each, as `high` in common.wgsl reads them.
     pub highs: Vec<[u8; 4]>, /// How high anything on such a floor stands.
     pub top: f32,
-    pub biomes: Vec<u8>, pub ground: Vec<f32>, treads: Vec<u8>, pub w: i32, pub h: i32, /// The corners of tiles that slope, if any do.
+    pub biomes: Vec<u8>, pub ground: Vec<f32>, treads: Vec<u8>, /// Decks: over which tile, and how high.
+    pub decks: Vec<(u32, f32)>, pub w: i32, pub h: i32, /// The corners of tiles that slope, if any do.
     corners: Vec<[f32; 4]>,
     /// What is to be seen of the roof, by tile: `BROKEN` where it has come down, `SCAR` where it cracked and held,
     /// `CRACKS` and up to 3 more where it is on its way, or how much is asked of it, 1 to `MOST`.
@@ -168,6 +169,8 @@ impl Level {
         self.texels.resize(MAP * MAP, [255, 0, 0, 0]);
         self.ground.clone_from(&f.ground);
         self.treads.clone_from(&f.treads);
+        self.decks.clear();
+        self.decks.extend((0..f.decks.len()).map(|k| (f.decks[k].tile, f.deck_faces(k).1)));
         self.corners.clear();
         if !f.soil.is_empty() { self.corners.extend((0..f.tiles.len() as i32).map(|i| if f.slopes(i as usize) { f.corners(i % f.w, i / f.w).map(snap) } else { [f.ground[i as usize]; 4] })); }
         // Eight bits have room for so much, and most floors need no more.
@@ -236,6 +239,7 @@ impl Level {
                 }
             }
         } }
+        self.stone_decks(f);
         // What the roof stands on its pillars with.
         for t in &f.things { if let Some((from, to)) = gem_core::shards::pier(f, t) {
             const HALF: f32 = 0.25;
@@ -277,6 +281,23 @@ impl Level {
         } }
     }
 
+    /// Decks of stone: a top, an underside, and a side wherever the next tile has none as high. Planks are bodies, and what rides
+    /// on a raft is drawn by whoever moves it.
+    fn stone_decks(&mut self, f: &Floor) {
+        let id = |x: i32, y: i32| (y * f.w + x) as usize;
+        for (k, d) in f.decks.iter().enumerate().filter(|(_, d)| d.raft == 0 && d.stuff != gem_matter::Stuff::Wood) {
+            let (x, y, biome) = (d.tile as i32 % f.w, d.tile as i32 / f.w, self.biomes[d.tile as usize]);
+            let (fx, fy, (under, top)) = (x as f32, y as f32, f.deck_faces(k));
+            self.slabs.push(Slab { pos: [fx, fy, top, top], size: [1., 1.], meta: [FLOOR, biome, 0, 0], ..Default::default() });
+            self.slabs.push(Slab { pos: [fx, fy, under, under], size: [1., 1.], meta: [CEILING, CEILINGS + biome, 0, 0], ..Default::default() });
+            // Its own sides look outward: the faces a wall has that stands on the other side of them.
+            for (face, (a, b), at) in [(0, (1, 0), [fx + 1., fy]), (1, (0, 1), [fx, fy + 1.]), (2, (-1, 0), [fx, fy]), (3, (0, -1), [fx, fy])] {
+                let j = id(x + a, y + b);
+                if solid(f, x + a, y + b) || f.ground[j] >= top - 0.01 || f.deck_over(j).is_some_and(|q| (f.deck_faces(q).1 - top).abs() < 0.01) { continue; }
+                self.slabs.push(Slab { pos: [at[0], at[1], under, under], size: [1., top - under], meta: [WALL + face, biome, 0, 0], ..Default::default() });
+            }
+        }
+    }
     /// A land with a sky. Every tile is a pile of what is solid and what is air, and wherever the air of one stands beside the
     /// solid of the next there is a face to see: so roofs have an outside, and hills a top.
     fn build_land(&mut self, f: &Floor) {
@@ -384,7 +405,7 @@ impl Level {
             if f.flags[i] & ROUND == 0 { continue; }
             let h = match t.kind { k if gem_core::green::is_tree(k) => 3., ThingKind::Pillar => 8., ThingKind::Statue | ThingKind::Forge => 2., ThingKind::Cask | ThingKind::Barrel | ThingKind::Crate => 1., _ => continue };
             let texel = &mut self.texels[(t.y as usize) * MAP + t.x as usize];
-            texel[1] = eighth(if wide { h } else { f.ground[i] + h }).max(1);
+            texel[1] = eighth(h).max(1);
             if wide { texel[3] = texel[3].max(top(f.ground[i] + h)); }
         }
         if !f.soil.is_empty() { self.cones(); }

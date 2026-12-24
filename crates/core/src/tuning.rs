@@ -1360,6 +1360,8 @@ pub mod falls {
     pub const REACH_UP: f32 = 1.2;
     /// How far under and over the player's feet a creature's may be for a blow to land.
     pub const STRIKES: (f32, f32) = (-1.4, 1.7);
+    /// Steps between one tile of a deck coming down and the next.
+    pub const DECKS_EVERY: u32 = 6;
 }
 
 /// Odd places, one to a run at most: `odd.rs`.

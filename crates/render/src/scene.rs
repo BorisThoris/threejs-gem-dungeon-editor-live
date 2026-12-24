@@ -699,7 +699,9 @@ impl Scene {
 
 
 /// Where the ground is for a thing: in front of it, if it hangs.
-fn foot(t: &Thing, level: &Level) -> f32 { if is_hung(t.kind) { let o = t.out(); level.ground_at(t.x + o.0 * 0.5, t.y + o.1 * 0.5) } else { level.ground_at(t.x, t.y) } }
+fn foot(t: &Thing, level: &Level) -> f32 {
+    if t.kind == ThingKind::Boards && let Some(d) = level.decks.iter().find(|d| d.0 as i32 == t.y as i32 * level.w + t.x as i32) { return d.1 - gem_core::decks::PLANKS; }
+    if is_hung(t.kind) { let o = t.out(); level.ground_at(t.x + o.0 * 0.5, t.y + o.1 * 0.5) } else { level.ground_at(t.x, t.y) } }
 
 
 /// What something that was put away looks like.

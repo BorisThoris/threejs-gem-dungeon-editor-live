@@ -319,6 +319,8 @@ impl World {
         // One crash for all that come down together.
         if self.time - self.building.crashed > CRASH_EVERY { self.building.crashed = self.time; self.emit(Ev::RoofFall, x, y, 1.); self.noise(x, y, ROOF_HEARD, true); }
         self.crushes(x, y, BAY_R, ROOF_HURTS, "a roof you brought down");
+        // A deck takes the blow for what is under it, and is gone with it.
+        if self.floor.deck_over(tile).is_some() { self.deck_breaks(tile); return; }
         for i in 0..self.floor.things.len() { let t = &self.floor.things[i]; if !t.gone && is_breakable(t.kind) && !is_hung(t.kind) && self.floor.idx(t.x, t.y) == tile { self.smash(i); } }
         self.traps_crushed(x, y, BAY_R);
         self.rain(x, y, 0.6, self.floor.ground[tile] + 1.5, BAY_CRUMBS);
