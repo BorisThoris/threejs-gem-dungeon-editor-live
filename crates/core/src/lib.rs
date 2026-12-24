@@ -9,6 +9,7 @@ pub mod blame;
 pub mod blows;
 pub mod bot;
 pub mod building;
+pub mod burning;
 pub mod codex;
 pub mod cages;
 pub mod changes;

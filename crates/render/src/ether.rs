@@ -11,7 +11,7 @@ use crate::gpu::{DEPTH, Gpu, PICTURE, Targets, Waits};
 use crate::level::Level;
 use bytemuck::{Pod, Zeroable};
 use gem_core::map::MobKind;
-use gem_core::{Ev, Event, LightKind, World};
+use gem_core::{Ev, Event, World};
 use gem_core::props::stance;
 use gem_matter::Stuff as Stuffs;
 use gem_matter::{Act, Figure, Part, Plan, bank::sears, pose, yaw};
@@ -282,12 +282,6 @@ impl Ether {
                     self.spray(1, [x, y, now.level.ground_at(x, y) + up], 0.1, 0.25, if ember { 2. } else { 0.4 }, if ember { Kind::Spark } else { Kind::Flame }, &FIRE, 1., (0.5, 1.1));
                 }
             }
-        }
-        for l in w.lights.iter().filter(|l| matches!(l.kind, LightKind::Torch | LightKind::Brazier) && near(l.x, l.y)) {
-            let (rate, wide) = if l.kind == LightKind::Torch { (24., 0.035) } else { (55., 0.14) };
-            let n = self.due(rate, dt);
-            let g = now.level.ground_at(l.x, l.y);
-            self.spray(n, [l.x, l.y, g + l.h - 0.05], wide, 0.15, 0.2, Kind::Flame, &FIRE, 0.9, (0.6, 1.1));
         }
         for m in w.mobs.iter().filter(|m| !m.gone && m.body.hot > 0 && near(m.x, m.y)) {
             let size = gem_matter::plan(m.figure()).size;
