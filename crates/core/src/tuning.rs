@@ -19,6 +19,8 @@ pub const PLAYER_R: f32 = 0.3;
 pub const FOOTING: f32 = 16.;
 /// Height of the player's eyes above the ground they stand on.
 pub const EYE_H: f32 = 1.35;
+/// How far off a light still shows underground, across the map and down it.
+pub const LIGHTS: (f32, f32) = (24., 20.);
 pub const CHARGES_START: i32 = 6;
 pub const CHARGES_MAX: i32 = 24;
 pub const CHARGES_PRICE: i32 = 1;
