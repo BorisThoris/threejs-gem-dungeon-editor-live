@@ -33,7 +33,8 @@ pub enum Op { Step(Input), Use(usize), Equip(usize), Swap(usize, usize), Guess([
     /// The lab's own functions, by number, with a stuff or a creature and a place.
     Raw(u8, usize, f32, f32),
     /// Goes to stand by a thing; breaks it outright; lays a bomb beside it. By its number, or what is left when that is taken round.
-    To(usize), Smash(usize), Blast(usize) }
+    To(usize), Smash(usize), Blast(usize), /// A pick in hand, and all the hearts there are.
+    Pick }
 
 /// Where a run begins.
 #[derive(Clone, Debug)]
@@ -51,12 +52,13 @@ pub enum Mode { /// The bot for a minute, then chaos, and so on, from the first 
     Raw, /// Whatever stands is brought down, by hand and by powder.
     Break, /// Saves that somebody has been at.
     Save, /// And lines of the lab's.
-    Scene }
+    Scene, /// Down through one floor after another with a pick, and into whatever else is in reach.
+    Dig }
 impl Mode {
-    pub const ALL: [Mode; 11] = [Mode::Mixed, Mode::Deep, Mode::Chaos, Mode::Odd, Mode::Habit, Mode::Bots, Mode::Lab, Mode::Raw, Mode::Break, Mode::Save, Mode::Scene];
+    pub const ALL: [Mode; 12] = [Mode::Mixed, Mode::Deep, Mode::Chaos, Mode::Odd, Mode::Habit, Mode::Bots, Mode::Lab, Mode::Raw, Mode::Break, Mode::Save, Mode::Scene, Mode::Dig];
     pub fn named(s: &str) -> Option<Mode> { Mode::ALL.into_iter().find(|m| format!("{m:?}").eq_ignore_ascii_case(s)) }
     /// How long a run of it is, in steps.
-    fn long(self) -> usize { match self { Mode::Mixed | Mode::Deep => 36_000, Mode::Bots => 90_000, Mode::Chaos | Mode::Odd => 12_000, Mode::Habit => 30_000, Mode::Lab | Mode::Raw => 4_000, Mode::Break => 9_000, Mode::Save | Mode::Scene => 150 } }
+    fn long(self) -> usize { match self { Mode::Mixed | Mode::Deep => 36_000, Mode::Bots => 90_000, Mode::Chaos | Mode::Odd | Mode::Dig => 12_000, Mode::Habit => 30_000, Mode::Lab | Mode::Raw => 4_000, Mode::Break => 9_000, Mode::Save | Mode::Scene => 150 } }
 }
 
 // ------------------------------------------------------------------ doing it
@@ -117,6 +119,7 @@ impl Play {
             Op::Swap(a, b) => w.swap(a, b),
             Op::Guess(g) => { let i = |k: usize| Item::ALL[k % Item::ALL.len()]; w.guess(&g.map(|(a, b)| (i(a), i(b)))); }
             Op::Cycle => w.continue_cycle(), Op::Crown => w.face_crown(), Op::Climb => w.climb_out(), Op::Key => w.player.keys += 1,
+            Op::Pick => { w.player.lives = w.player.max_lives; if w.player.gear.piece.as_ref().is_none_or(|p| !p.digs()) { w.lab_pick(); } w.equip(Weapon::Found); }
             Op::To(n) | Op::Smash(n) | Op::Blast(n) => {
                 let stands: Vec<usize> = w.floor.things.iter().filter(|t| !t.gone && (t.solid || matches!(t.kind, ThingKind::Cleat | ThingKind::Boards | ThingKind::Lamp))).map(|t| t.id).collect();
                 if stands.is_empty() { return Ok(()); }
@@ -225,6 +228,14 @@ impl Chaos {
             return Some(Op::Step(self.bot.play(w)));
         }
         if self.mode == Mode::Habit { return Some(self.habit(w)); }
+        if self.mode == Mode::Dig {
+            if self.count % 400 == 1 { return Some(Op::Pick); }
+            if self.left == 0 {
+                self.turn(w);
+                // Mostly it stands and digs, down more often than along or up, and long enough to get through.
+                if self.r.chance(0.7) { self.left = self.r.int(200, 900) as u32; self.beat = 2; self.now = Input { aim: Some(self.r.between(-3.2, 3.2)), pitch: if self.r.chance(0.8) { self.r.between(-1.3, -0.4) } else { self.r.between(-0.4, 1.) }, attack: true, use_: self.r.chance(0.3), ..Input::default() }; }
+            }
+        }
         if matches!(self.mode, Mode::Mixed | Mode::Deep) { self.bot_for -= 1; if self.bot_for < -900 { self.bot_for = 3600; } }
         if self.r.chance(0.008) { return Some(self.call()); }
         Some(Op::Step(self.hands(w)))

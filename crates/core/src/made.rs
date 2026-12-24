@@ -104,8 +104,8 @@ impl Floor {
 
 impl World {
     /// Before anybody has set foot on the floor.
-    pub(crate) fn lay_out(&mut self) {
-        self.crumbs_lie();
+    pub(crate) fn lay_out(&mut self, crumbs: crate::crumbs::Crumbs) {
+        self.crumbs_lie(crumbs);
         if self.floor.is_land() { for (s, x, y, much) in crate::land::HEAPS { self.pour(s, x, y, much); } self.mounds_lie(); }
         else { self.earth_came(); }
         for m in self.floor.made.clone() {
