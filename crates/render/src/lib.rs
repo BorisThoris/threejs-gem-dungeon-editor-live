@@ -250,6 +250,7 @@ impl Renderer {
             }
             for i in &w.building.fallen { self.level.over[*i] = level::BROKEN; }
         }
+        self.level.tall(!self.gpu.low());
         let (new, changed) = self.level.build(floor);
         if changed { self.gpu.send_slabs(&self.level.slabs); }
         if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.under_sky { self.under_sky = floor.is_land(); self.dazzled = (self.under_sky && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.under_sky { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
@@ -389,7 +390,7 @@ impl Renderer {
         const BREATH: f32 = 0.1;
         self.breath += dt;
         if screen != Screen::Floor { return false; }
-        let high = !self.level.highs.is_empty();
+        let high = self.level.deep;
         let Some(next) = self.gpu.to_make(sky, high) else { return false };
         if !self.ether.pouring() && self.breath > BREATH {
             self.gpu.late(next);
@@ -437,11 +438,11 @@ impl Renderer {
             let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("light"), color_attachments: &[clear(&t.light, black)], ..Default::default() });
             p.set_bind_group(0, &g.common, &[]);
             p.set_bind_group(1, &t.to_light, &[]);
-            if n[1] > 0 { p.set_pipeline(if high { g.late(Late::LightHigh) } else { &g.pipes.light }); p.set_vertex_buffer(0, g.instances.slice(at[0]..at[1])); p.draw(0..6, 0..n[1]); draws += 1; }
+            if n[1] > 0 { p.set_pipeline(if high { &g.pipes.light } else { g.late(Late::LightLow) }); p.set_vertex_buffer(0, g.instances.slice(at[0]..at[1])); p.draw(0..6, 0..n[1]); draws += 1; }
         }
         // Under a lens there is no air to see.
         let much = if self.lens == Lens::Off && !self.bare { air::much() } else { air::Much::Off };
-        if much != air::Much::Off { draws += air::gather(&mut e, g, t, if high { g.late(Late::AirHigh) } else { &g.pipes.air.lamp }, g.instances.slice(at[0]..at[1]), n[1]); }
+        if much != air::Much::Off { draws += air::gather(&mut e, g, t, if high { &g.pipes.air.lamp } else { g.late(Late::AirLow) }, g.instances.slice(at[0]..at[1]), n[1]); }
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor {
                 label: Some("scene"), color_attachments: &[clear(&t.scene, black)],
@@ -455,7 +456,7 @@ impl Renderer {
                 draws += 1;
             }
             if much != air::Much::Off { draws += air::lay(&mut p, g, t, much); }
-            if n[2] > 0 { p.set_pipeline(if high { g.late(Late::FxHigh) } else { &g.pipes.fx }); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
+            if n[2] > 0 { p.set_pipeline(if high { &g.pipes.fx } else { g.late(Late::FxLow) }); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
             draws += self.ether.in_world(&mut p);
             if n[3] > 0 { p.set_pipeline(g.late(Late::Hand)); p.set_vertex_buffer(0, g.instances.slice(at[2]..at[3])); p.draw(0..6, 0..n[3]); draws += 1; }
         }
@@ -618,9 +619,9 @@ mod tests {
     /// What is made late is found by its place at the end of the list.
     #[test]
     fn what_is_made_late_is_last_in_the_list() {
-        assert_eq!(Late::ALL.map(|k| k.shader().0), ["compose above", "light high", "fx high", "air high", "level", "hand"]);
+        assert_eq!(Late::ALL.map(|k| k.shader().0), ["compose above", "light low", "fx low", "air low", "level", "hand"]);
         assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5]);
-        assert_eq!(Late::ALL.map(|k| k.wanted(true, false)), [true, false, false, false, true, true]);
+        assert_eq!(Late::ALL.map(|k| k.wanted(true, true)), [true, false, false, false, true, true]);
     }
 
     /// In the browser on Windows a program takes Direct3D the longer to make the more there is of it written out; how long its text is

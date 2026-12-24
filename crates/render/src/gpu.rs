@@ -36,24 +36,24 @@ pub const PICTURE: TextureFormat = TextureFormat::Rgba8Unorm;
 macro_rules! wgsl { ($($f:literal),+) => { concat!($(include_str!(concat!("shaders/", $f, ".wgsl")), "\n"),+) } }
 /// Name, source, and the entry points a pipeline uses; the tests translate the same list to GLSL.
 pub const SHADERS: [(&str, &str); 17] = [
-    ("level", wgsl!("common", "weather", "level", "land")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "level_floor", "reach", "light")), ("compose", wgsl!("common", "roof", "compose")),
-    ("fx", wgsl!("common", "level_floor", "reach", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
-    ("grass", wgsl!("common", "grass")), ("air", wgsl!("common", "level_floor", "reach", "air")),
+    ("level", wgsl!("common", "weather", "level", "land")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "high_floor", "reach", "light")), ("compose", wgsl!("common", "roof", "compose")),
+    ("fx", wgsl!("common", "high_floor", "reach", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
+    ("grass", wgsl!("common", "grass")), ("air", wgsl!("common", "high_floor", "reach", "air")),
     ("compose above", wgsl!("common", "sky", "weather", "above", "compose")),
-    ("light high", wgsl!("common", "high_floor", "reach", "light")), ("fx high", wgsl!("common", "high_floor", "reach", "fx")),
-    ("air high", wgsl!("common", "high_floor", "reach", "air")),
+    ("light low", wgsl!("common", "level_floor", "reach", "light")), ("fx low", wgsl!("common", "level_floor", "reach", "fx")),
+    ("air low", wgsl!("common", "level_floor", "reach", "air")),
 ];
 /// From here on they are made late (`Gpu::late`): what puts the picture together where there is a sky, which is long, and then all
-/// that walks to a lamp (`reach.wgsl`), for floors with great heights.
+/// that walks to a lamp (`reach.wgsl`), for floors without great heights: `Gpu::low`.
 const ABOVE: usize = SHADERS.len() - 4;
 /// The programs that not every floor is drawn with, and that of the hands, which are not there at the title (`Renderer::prepare`).
 /// What draws open country is one of them, though its text is that of "level".
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Late { ComposeAbove, LightHigh, FxHigh, AirHigh, Land, Hand }
+pub enum Late { ComposeAbove, LightLow, FxLow, AirLow, Land, Hand }
 impl Late {
-    pub const ALL: [Late; 6] = [Late::ComposeAbove, Late::LightHigh, Late::FxHigh, Late::AirHigh, Late::Land, Late::Hand];
+    pub const ALL: [Late; 6] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand];
     /// Whether a floor with a sky over it, or with great heights, is drawn with this one.
-    pub fn wanted(self, sky: bool, high: bool) -> bool { match self { Late::Hand => true, Late::ComposeAbove | Late::Land => sky, _ => high } }
+    pub fn wanted(self, sky: bool, high: bool) -> bool { match self { Late::Hand => true, Late::ComposeAbove | Late::Land => sky, _ => !high } }
     pub fn shader(self) -> (&'static str, &'static str) { SHADERS[match self { Late::Land => 0, Late::Hand => HAND, _ => ABOVE + self as usize }] }
 }
 
@@ -267,13 +267,16 @@ impl Gpu {
             match which {
                 Late::Land => laying(d, layout, &m, "fs_land"),
                 Late::ComposeAbove => composing(d, layout, name, &m, self.hdr),
-                Late::LightHigh => lamps(d, layout, "light", &m, self.hdr),
-                Late::FxHigh => effects(d, layout, &m, self.hdr),
-                Late::AirHigh => lamps(d, layout, "air lamp", &m, self.hdr),
+                Late::LightLow => lamps(d, layout, "light", &m, self.hdr),
+                Late::FxLow => effects(d, layout, &m, self.hdr),
+                Late::AirLow => lamps(d, layout, "air lamp", &m, self.hdr),
                 Late::Hand => holding(d, layout, &m, self.hdr),
             }
         })
     }
+    /// Whether there is yet what walks to a lamp on floors without great heights only. Until then what every floor can be drawn with,
+    /// and the land and the title are, draws those too, and `Level::tall` writes their heights for it.
+    pub fn low(&self) -> bool { [Late::LightLow, Late::FxLow, Late::AirLow].iter().all(|k| self.late[*k as usize].get().is_some()) }
     pub fn slabs_by(&self, which: Program) -> &RenderPipeline { match which { Program::Built => &self.pipes.level, Program::Land => self.late(Late::Land) } }
     /// Which of those that such a floor is drawn with is still to be made.
     pub fn to_make(&self, sky: bool, high: bool) -> Option<Late> { Late::ALL.into_iter().find(|k| k.wanted(sky, high) && self.late[*k as usize].get().is_none()) }
