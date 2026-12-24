@@ -39,6 +39,9 @@ const FINE: f32 = 24.0; // grains to a tile, as on the floor
     return o;
 }
 
+/// Whether something stands on that cell of the tile.
+fn lies(lid: u32, on: vec2i) -> bool { return all(on >= vec2i(0)) && all(on < vec2i(4)) && ((lid >> u32(on.x + on.y * 4)) & 1u) == 1u; }
+
 @fragment fn fs(m: Mid) -> Surface {
     let time = g.eye.w;
     let q = (floor(m.at.xy * FINE) + 0.5) / FINE;
@@ -92,22 +95,24 @@ const FINE: f32 = 24.0; // grains to a tile, as on the floor
     let slope = vec2f(noise((q + vec2f(e, 0.0)) * 5.0 - v * time * 0.4) - h, noise((q + vec2f(0.0, e)) * 5.0 - v * time * 0.4) - h);
     let n = normalize(vec3f(-slope * 0.55 - ringing * 0.22, 1.0));
     var o: Surface;
-    // What stands on it lies still: plates with cracks between them.
+    // What stands on it lies still, dry and dull, with an edge on every side that nothing lies beyond; and the water breaks there.
     if (m.lid != 0u) {
-        let cell = vec2u(u * 3.999);
-        if (((m.lid >> (cell.x + cell.y * 4u)) & 1u) != 0u) {
-            let grit = noise(q * 2.6 + 4.0);
-            let crack = step(abs(grit - 0.5), 0.035);
-            let light_ = 0.8 + 0.3 * floor(hash(floor(q * 8.0)) * 3.0 + dots) / 3.0;
-            // Its edge stands out of the water: light where nothing lies beyond, on the side the light comes from, dark on the other.
-            let to = vec2f(cell) + 0.5 - u * 4.0;
-            let side = select(vec2i(0, -i32(sign(to.y))), vec2i(-i32(sign(to.x)), 0), abs(to.x) > abs(to.y));
-            let on = vec2i(cell) + side;
-            var rim = 1.0;
-            if (max(abs(to.x), abs(to.y)) > 0.3 && all(on >= vec2i(0)) && all(on < vec2i(4)) && ((m.lid >> u32(on.x + on.y * 4)) & 1u) == 0u) { rim = select(0.55, 1.9, side.x + side.y < 0); }
-            o.color = vec4f(own * 1.35 * mix(light_, 0.5, crack) * rim, pack_alpha(0.0, 0.5));
+        let on = vec2i(u * 3.999);
+        let to = u * 4.0 - vec2f(on) - 0.5;
+        let side = select(vec2i(0, i32(sign(to.y))), vec2i(i32(sign(to.x)), 0), abs(to.x) > abs(to.y));
+        let there = lies(m.lid, on + side);
+        let near = max(abs(to.x), abs(to.y));
+        if (lies(m.lid, on)) {
+            let worn = noise(q * 2.6 + 4.0) + 0.35 * hash(floor(q * 16.0));
+            var light_ = 1.7 + 0.6 * floor(worn * 4.0) / 3.0;
+            if (abs(worn - 0.62) < 0.03) { light_ = 1.1; }
+            if (!there && near > 0.26) { light_ = select(0.75, 4.0, side.x + side.y < 0); }
+            o.color = vec4f(own * light_, pack_alpha(0.0, 0.0));
             o.shape = pack_shape(vec3f(0.0, 0.0, 1.0), dot(m.at - g.eye.xyz, g.fwd.xyz));
             return o;
+        }
+        if (there) {
+            if (near > 0.36) { color *= 0.45; } else if (near > 0.1 + 0.25 * noise(q * 6.0 - v * time)) { color = mix(color, vec3f(0.85, 0.9, 0.9), 0.6); }
         }
     }
     let gloss = select(select(0.87, 1.0, g.sun.w > 0.5), 0.2, tone > 2.5);

@@ -78,17 +78,17 @@ impl Audio {
                 let last = &mut self.runs[ev as usize];
                 *last = (self.clock, if self.clock - last.0 < patches::run_of(ev) { last.1.saturating_add(1) } else { 0 });
                 let run = last.1;
-                patches::play(ev, Moment { n, biome: self.scene.biome, alarm: self.scene.alarm, tail: self.scene.room.t60, chord: ladder(self.score.now), ether: self.scene.ether, run }, &mut Kit { pool: &mut self.fx, at, prio: m.prio });
+                patches::play(ev, Moment { n, biome: self.scene.biome, alarm: self.scene.alarm, tail: self.scene.room.t60, chord: ladder(self.score.now), ether: self.scene.ether, run }, &mut Kit { pool: &mut self.fx, at, prio: m.prio, late: 0. });
                 self.duck = self.duck.max(m.duck * at.gain.min(1.));
                 if ev == Ev::BossStrike { self.score.strike(); }
             }
-            Cmd::Ui(kind) => patches::ui(kind, &mut Kit { pool: &mut self.ui, at: HERE, prio: 5 }),
+            Cmd::Ui(kind) => patches::ui(kind, &mut Kit { pool: &mut self.ui, at: HERE, prio: 5, late: 0. }),
             Cmd::Pour(kind, seconds) => {
                 let s = if seconds.is_finite() { seconds.clamp(0.05, 4.) } else { 0.3 };
                 // Another pour takes the substance over from the last.
                 self.ui.hush(POUR, 0.12);
                 // The door tells a pause beginning from one ending, whichever side of the scene this arrives on.
-                patches::pour(kind, s, ladder(self.score.now), self.door > 0.5, &mut Kit { pool: &mut self.ui, at: HERE, prio: POUR });
+                patches::pour(kind, s, ladder(self.score.now), self.door > 0.5, &mut Kit { pool: &mut self.ui, at: HERE, prio: POUR, late: 0. });
                 self.veiled = s + 3.;
             }
         }

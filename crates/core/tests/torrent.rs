@@ -87,3 +87,58 @@ fn slag_makes_a_dam_of_itself() {
     assert_ne!(w.streams.reaches, before);
     w.audit().unwrap();
 }
+
+#[test]
+fn a_cold_light_over_it_lays_a_lid_on_it_and_it_runs_on_below() {
+    let mut w = World::lab_falls(1);
+    let (x, y) = brook(&w);
+    let before = w.streams.reaches.clone();
+    w.lab_wisp(x, y);
+    for _ in 0..300 { for m in &mut w.mobs { m.set(Mode::Stagger); m.timer = 9.; (m.x, m.y) = (x, y); } w.step(&Input::default()); }
+    assert!(w.pools.cells.iter().any(|c| c.stuff == Stuff::Ice) && !w.wades(x, y), "it bears a foot");
+    assert_eq!(w.streams.reaches, before);
+    w.audit().unwrap();
+}
+
+#[test]
+fn a_shot_of_ether_into_it_reaches_who_stands_in_it() {
+    let hit = |lid: bool| {
+        let mut w = World::lab_falls(1);
+        let (x, y) = brook(&w);
+        if lid { for k in 0..16 { w.lab_pour(Stuff::Ice, x - 0.375 + (k % 4) as f32 * 0.25, y - 0.375 + (k / 4) as f32 * 0.25); } }
+        let id = w.lab_guard(x, y, false);
+        // From the bank, wherever there is one with a clear view.
+        let (px, py) = (0..32).map(|k| { let a = k as f32 * std::f32::consts::TAU / 32.; (x + a.cos() * 3., y + a.sin() * 3.) })
+            .find(|p| w.floor.tile(p.0, p.1).open() && w.stream_deep(p.0, p.1) == 0. && (w.floor.ground_at(p.0, p.1) - w.floor.ground_at(x, y)).abs() < 0.5 && gem_core::nav::clear(&w.floor, p.0, p.1, x, y, true)).expect("a bank");
+        let aim = Some((y - py).atan2(x - px));
+        (w.player.x, w.player.y, w.player.face, w.player.charges, w.player.ether) = (px, py, aim.unwrap(), 0, 90.);
+        w.equip(gem_core::Weapon::Pistol);
+        w.player.ready_at = 0.;
+        w.events.clear();
+        for k in 0..20 {
+            for m in w.mobs.iter_mut().filter(|m| m.id == id) { m.set(Mode::Stagger); m.timer = 9.; (m.x, m.y) = (x, y); }
+            w.step(&Input { attack: k == 0, aim, ..Default::default() });
+        }
+        w.events.iter().any(|e| e.kind == gem_core::Ev::Arc)
+    };
+    assert!(hit(false) && !hit(true), "through water, and not through ice");
+}
+
+/// Wherever one can stand in it one can also walk against it, so nobody is kept from the other side.
+#[test]
+fn nobody_is_carried_off_against_their_will() {
+    for mut w in [World::lab_falls(1), World::lab_land(5)] {
+        w.mobs.clear();
+        let mut fastest = 0f32;
+        for r in w.streams.reaches.clone().iter().filter(|r| !r.top && r.speed > 0.) {
+            let (x, y) = ((r.at as i32 % w.floor.w) as f32 + 0.5, (r.at as i32 / w.floor.w) as f32 + 0.5);
+            if !w.wades(x, y) { continue; }
+            (w.player.x, w.player.y) = (x, y);
+            for _ in 0..20 { w.step(&Input { mx: -r.dir.0, my: -r.dir.1, ..Default::default() }); }
+            let gone = (w.player.x - x) * r.dir.0 + (w.player.y - y) * r.dir.1;
+            assert!(gone < 0.05, "{gone} down at {x},{y}, where it runs {}", r.speed);
+            fastest = fastest.max(r.speed);
+        }
+        assert!(fastest > 1.2, "{fastest}");
+    }
+}

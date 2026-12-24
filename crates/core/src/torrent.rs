@@ -147,3 +147,22 @@ impl World {
     }
 }
 const _: () = assert!(CELLS == 4);
+
+#[cfg(test)]
+mod tests {
+    use crate::{Input, World};
+
+    #[test]
+    fn whoever_stands_in_it_leaves_no_scent() {
+        let far = |bank: bool| {
+            let mut w = World::lab_falls(1);
+            w.mobs.clear();
+            let r = *w.streams.reaches.iter().filter(|r| !r.pool && !r.top).nth(2).expect("a brook");
+            (w.player.x, w.player.y) = if bank { (12.5, 18.5) } else { ((r.at as i32 % w.floor.w) as f32 + 0.5, (r.at as i32 / w.floor.w) as f32 + 0.5) };
+            for _ in 0..300 { w.step(&Input::default()); }
+            w.sim.scent.reach()
+        };
+        let (bank, brook) = (far(true), far(false));
+        assert!(bank > 1. && brook < 0.1, "{bank} and {brook}");
+    }
+}

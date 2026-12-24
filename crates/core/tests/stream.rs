@@ -127,6 +127,8 @@ fn the_stream_on_the_land_falls_and_gets_to_the_lake() {
     println!("stones at {path:?}");
     // Nothing that grew stands in it.
     for t in w.floor.things.iter().filter(|t| gem_core::green::is_wood(t.kind)) { assert!(w.stream_deep(t.x, t.y) == 0., "{:?} in the water at {},{}", t.kind, t.x, t.y); }
+    // From the bank before it nobody sees who stands behind the fall.
+    for from in [(77., 20.), (77., 22.), (76.5, 24.5)] { assert!(w.veiled(77.5, 13.6, from.0, from.1), "seen from {from:?}"); }
     // Stones are no dam: it goes on as before, now and when it has been looked at again.
     wait(&mut w, 2.);
     assert!(w.streams.arrives(&w.floor) > 0.1);
