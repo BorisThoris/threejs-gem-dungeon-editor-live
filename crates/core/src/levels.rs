@@ -70,7 +70,7 @@ impl World {
         w
     }
     /// Takes one tile of a deck away.
-    pub fn lab_undeck(&mut self, x: f32, y: f32) { let i = self.floor.idx(x, y); self.deck_goes(i); }
+    pub fn lab_undeck(&mut self, x: f32, y: f32) { let i = self.floor.idx(x, y); self.deck_breaks(i); }
     /// The floor has been changed by hand.
     pub fn lab_relaid(&mut self) { self.sim.dirty = true; }
     /// Sets the player down somewhere, on the ground there.
