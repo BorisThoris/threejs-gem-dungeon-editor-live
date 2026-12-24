@@ -2742,7 +2742,7 @@ pub mod snow {
     /// How much of the warmth under a roof gets through it, and from how much over freezing none was ever left on one.
     pub const THROUGH: f32 = 0.1;
     pub const THAWS_ROOF: f32 = 3.;
-    /// How much of loose snow is ice, and what share of a bay's weight has to come or go before the frame is told.
+    /// How much of loose snow is ice.
     pub const LOOSE: f32 = 0.3;
     /// So steep a roof lets it go, once it is so deep there and dry.
     pub const STEEP: f32 = 0.6;
