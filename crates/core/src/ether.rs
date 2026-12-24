@@ -77,7 +77,8 @@ pub struct Body { pub skin: Vec<Skin>, pub left: u32, /// Grains held and places
     pub rev: u32, /// The `rev` at which each `BLOCK` of places last changed.
     stamps: Vec<u32>, /// The stuffs it has places for, one bit each, and the `rev` at which that was so.
     room: (u64, u32), /// What stays on it after it was done.
-    pub(crate) stains: crate::stain::Stains }
+    pub(crate) stains: crate::stain::Stains, /// How damp it is, where it is not as it was made.
+    pub(crate) damps: crate::soaking::Damps }
 /// Places are watched for change so many at a time.
 const BLOCK: usize = 64;
 impl Body {
@@ -161,7 +162,8 @@ impl Body {
     pub fn share(&self, z: Zone) -> f32 { let n = self.whole[z as usize]; if self.skin.is_empty() || n == 0 { 1. } else { self.zones[z as usize] as f32 / n as f32 } }
     /// How much is left of what is worn over a zone, 0 to 1; 1 if nothing ever was.
     pub fn cover(&self, z: Zone) -> f32 { let n = self.laid[z as usize]; if self.skin.is_empty() || n == 0 { 1. } else { self.over[z as usize] as f32 / n as f32 } }
-    pub(crate) fn light(&mut self, i: usize) { self.skin[i].heat = 255; self.hot += 1; self.touch(i); }
+    /// What is wet through does not take.
+    pub(crate) fn light(&mut self, i: usize) { if self.damped() && !self.damp(i).takes_fire(self.skin[i].stuff) { return; } self.skin[i].heat = 255; self.hot += 1; self.touch(i); }
     /// A place grows warmer or cooler, or less brittle. Whoever draws it is only told of what can be seen.
     pub(crate) fn warms(&mut self, i: usize, heat: u8, frail: u8) {
         if self.skin[i].heat / 8 != heat / 8 || self.skin[i].frail.div_ceil(25) != frail.div_ceil(25) { self.touch(i); }
@@ -319,7 +321,7 @@ pub enum Cut {
 
 /// The same for a grain every time, different for each: 0..1.
 #[inline]
-fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
+pub(crate) fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
 
 impl Mob {
     /// Its blueprint.
@@ -467,7 +469,9 @@ impl World {
             Cut::Ball { eye, dir } => s.order.extend(held.map(|i| { let d = less(at(i), eye); let k = dot(d, dir); rank(dot(d, d) - k * k, i) })),
         }
         let budget = s.order.len() as f32 * share;
-        let mut n = (budget.ceil() as usize).min(s.order.len());
+        // What is brittle gives way further off than a blow would get.
+        let brittle = if share < 1. { b.brittlest() } else { 1. };
+        let mut n = ((budget * brittle).ceil() as usize).min(s.order.len());
         if n > 0 && n < s.order.len() { s.order.select_nth_unstable(n - 1); }
         // Flesh and bone cost one each, for that is what a blow is measured in. Armour, and what somebody built, cost what
         // their stuff does, so there the same blow gets less far.
@@ -479,7 +483,7 @@ impl World {
         let melt = anatomy(f).sets;
         let mut binds = [1.; 5];
         if gem_matter::solid(f) { use gem_matter::breaks::Breaks::*; (binds[Splinters as usize], binds[Rings as usize]) = crate::tuning::shards::BINDS; }
-        if share < 1. && (blow.built || big || b.worn > 0 || solid || melt) {
+        if share < 1. && (blow.built || big || b.worn > 0 || solid || melt || b.damped()) {
             s.order[..n].sort_unstable();
             let (mut left, mut k) = (budget, 0);
             while k < n && left > 0. {
@@ -491,6 +495,7 @@ impl World {
                 } else if melt { crate::tuning::changes::cinder::CLOSES } else { 1. };
                 // One inside stands for more than itself; and what is the same all through closes on a blade, if it is timber or iron.
                 let hard = if blow.built { hard * binds[skin[i].stuff.breaks() as usize] * if slots[i].core { crate::tuning::shards::CORE_WEIGHS } else { 1. } } else { hard };
+                let hard = if b.damped() { hard / b.brittle(i) } else { hard };
                 left -= hard;
                 // Of what is hard all through, only what it costs beyond flesh was stopped.
                 // On a big one what is brittle stops nothing: it goes, and what is under it is hit.
@@ -744,6 +749,7 @@ impl World {
         self.heat_step();
         self.being_step();
         self.stain_step();
+        self.soaking_step();
         self.pull();
         self.mend();
         self.gear_step();
@@ -1178,6 +1184,7 @@ impl World {
                 // Iron does not burn, but it does not keep the fire from what is on the other side of it.
                 let n = match cold(n) { Some(0.) => p.near[n as usize][self.sim.beat as usize / 6 % 6], _ => n };
                 let Some(t) = cold(n) else { continue };
+                let t = if b.damped() { t * b.damp(n as usize).burns(b.skin[n as usize].stuff) } else { t };
                 if self.rng().chance(t * CATCHES) { b.light(n as usize); }
             }
             if self.rng().chance(BURNS_OUT) { b.drop(&p.slots[i], i); for n in p.near[i] { b.singe(n as usize, 0.35); } }

@@ -8,6 +8,7 @@ pub mod anatomy;
 pub mod arms;
 pub mod bank;
 pub mod breaks;
+pub mod damp;
 pub mod beings;
 pub mod deep;
 mod changers;

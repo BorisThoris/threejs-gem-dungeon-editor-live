@@ -1548,6 +1548,16 @@ pub mod falls {
     pub const STRIKES: (f32, f32) = (-1.4, 1.7);
 }
 
+/// How damp bodies are: see `soaking`.
+pub mod soaking {
+    /// How wide a patch is that is kept as one, in grains.
+    pub const WIDE: f32 = 4.;
+    /// How long the lab leaves a thing in what it soaks it in, in fifths of a second.
+    pub const LONG: u32 = 450;
+    /// The share of what froze when it was full that comes off there and then, for what splits the worst.
+    pub const BURSTS: f32 = 0.12;
+}
+
 /// Odd places, one to a run at most: `odd.rs`.
 pub mod odd {
     /// The share of runs for each finished place, and the most of them all: the other half keep a wonder.

@@ -65,6 +65,7 @@ mod shields;
 pub mod shine;
 pub mod secrets;
 pub mod sim;
+pub mod soaking;
 pub mod stain;
 pub mod state;
 pub mod store;
