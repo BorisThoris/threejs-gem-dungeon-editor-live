@@ -137,7 +137,7 @@ const WOOD: u32 = crate::quality::STEPS[0].wood;
 const LEAST: f32 = 0.02;
 fn share(far: f32) -> f32 { (LEAFY / far.max(LEAFY)).powi(2).max(LEAST) }
 /// How much a tree gives way where there are too many: nothing hard by, and all it is asked to from `LEAFY` on.
-fn gives(far: f32) -> f32 { ((far / LEAFY - 0.45) / 0.55).clamp(0., 1.) }
+fn gives(far: f32) -> f32 { let k = ((far / LEAFY - 0.45) / 0.55).clamp(0., 1.); k * k * (3. - 2. * k) }
 /// How much wider each is when only this share of them is drawn; a little more than it takes, for they do not lie quite evenly.
 /// No leaf gets wider than the shader's `LEAF_WIDE` for it: past that a crown has more sky in it.
 fn wider(share: f32) -> f32 { (1. + 0.24 * (1. - share).min(0.5)) / share.sqrt() }
@@ -161,12 +161,14 @@ fn seen_past(all: &[(f32, f32, f32)]) -> Vec<f32> {
 /// One tree in sight: its share by its distance, how much it gives way, how much of it shows behind others, and its grains.
 #[derive(Clone, Copy)]
 struct Seen { share: f32, gives: f32, left: f32, of: (u32, u32) }
-impl Seen { fn part(&self, k: f32) -> f32 { self.share * (1. - self.gives * (1. - k * self.left)) } }
-/// How much of their share they may have, so that all in sight stay under `most`.
+/// Whatever stands before it, a tree keeps this much of its share: with less of it its trunk is a few big squares.
+const KEEPS: f32 = 0.12;
+impl Seen { fn part(&self, k: f32) -> f32 { self.share * (1. - self.gives * (1. - (k * self.left).max(KEEPS))) } }
+/// How much of their share they may have, so that all in sight stay under `most`, as far as those hard by leave room for it.
 fn spare(all: &[Seen], most: f32) -> f32 {
     let sum = |k: f32| all.iter().map(|a| drawn(a.of, a.part(k))).sum::<f32>();
     if sum(1.) <= most { return 1.; }
-    let (mut lo, mut hi) = (0.02, 1.);
+    let (mut lo, mut hi) = (KEEPS, 1.);
     for _ in 0..10 { let k = (lo + hi) * 0.5; if sum(k) <= most { lo = k } else { hi = k } }
     lo
 }
