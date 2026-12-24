@@ -126,6 +126,7 @@ fn a_mason_stops_and_the_hill_goes_on() {
     for seed in 0..60 { for depth in 1..=3 {
         let f = Floor::generate(seed, depth, Options::default());
         let w = f.w as usize;
+        let reach = f.reachable(true);
         let mut some = false;
         for r in 0..f.rooms.len() {
             let bay: Vec<usize> = open(&f).into_iter().filter(|&i| f.room_at[i] == r as i16 && behind(&f, i)).collect();
@@ -134,6 +135,8 @@ fn a_mason_stops_and_the_hill_goes_on() {
             let mouth = bay.iter().filter(|&&i| [i + 1, i - 1, i + w, i - w].iter().any(|&j| f.room_at[j] == r as i16 && !behind(&f, j))).count();
             assert!(mouth >= 3 && bay.len() >= 9, "seed {seed} depth {depth} room {r}: {mouth} of {}", bay.len());
             assert!(bay.iter().all(|&i| f.tiles[i] == Tile::Floor));
+            // One goes in, and all the way to the back of it.
+            assert!(bay.iter().all(|&i| f.flags[i] & SOLID == 0 && reach[i] || f.things.iter().any(|t| t.solid && f.idx(t.x, t.y) == i)), "seed {seed} depth {depth} room {r}: nobody gets in");
             let g: Vec<f32> = bay.iter().map(|&i| f.ground[i]).collect();
             lean += g.iter().any(|h| (h - g[0]).abs() > 0.1) as i32;
             (broken, some) = (broken + 1, true);

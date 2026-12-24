@@ -95,7 +95,7 @@ fn bay(p: &mut Plot, r: usize, rng: &mut Rng) {
     for (x, y) in all {
         p.open(x, y, Tile::Floor);
         let i = p.at(x, y);
-        (p.f.room_at[i], p.f.soil[i]) = (r as i16, Soil::Rock);
+        (p.f.room_at[i], p.f.soil[i], p.f.flags[i]) = (r as i16, Soil::Rock, 0);
     }
 }
 
