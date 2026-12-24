@@ -196,3 +196,17 @@ fn what_burns_down_is_not_white_again() {
     run(&mut w, 40.);
     assert!(w.snow_over(d.0, d.1) > 0.15, "{}", w.snow_over(d.0, d.1));
 }
+/// By the hand of the player, and not only by the lab's.
+#[test]
+fn a_sword_in_a_trunk_brings_it_down() {
+    let mut w = World::lab_glade(3, COLD);
+    let d = glade::DELL;
+    let tree = w.floor.add_thing(gem_core::map::ThingKind::Pine, d.0, d.1, 0).id;
+    w.lab_snow(0., 0.6, 0.6);
+    w.equip(gem_core::Weapon::Sword);
+    w.lab_stand(d.0, d.1 + 1.25);
+    w.player.face = -std::f32::consts::FRAC_PI_2;
+    let was = w.snow_on(tree).deep;
+    for _ in 0..90 { w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() }); }
+    assert!(w.snow_on(tree).deep < was / 2, "{was} {:?}, {:?}", w.snow_on(tree), w.prop(tree).map(|p| p.body.left));
+}
