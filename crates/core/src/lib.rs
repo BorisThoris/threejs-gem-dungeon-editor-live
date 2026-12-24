@@ -114,6 +114,7 @@ pub mod wares;
 pub mod ways;
 pub mod wet;
 mod whole;
+pub mod writing;
 pub mod limbs;
 pub mod slab;
 pub mod slake;
