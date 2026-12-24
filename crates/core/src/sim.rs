@@ -493,6 +493,7 @@ impl World {
         self.building_step();
         self.walls_step();
         self.walls_burn();
+        self.beams_burn();
         self.events_step();
         self.ground_step();
         if self.phase != Phase::Play { return; }

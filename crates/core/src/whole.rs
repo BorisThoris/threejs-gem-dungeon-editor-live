@@ -194,7 +194,7 @@ impl World {
         yes(b.weak.iter().all(|k| k.x > 0 && k.y > 0 && k.x < w - 1 && k.y < h - 1 && room(k.room as i32)) && b.falls.iter().all(|k| on(k.x, k.y) && if matches!(k.load, Load::Bay(_)) { k.thing == usize::MAX } else { k.thing < things }) && b.leaves.iter().all(|l| !l.body.skin.is_empty()))?;
         yes(b.sane() && b.rests.iter().map(|r| r.load).chain(b.falls.iter().map(|k| k.load)).all(|l| match l { Load::Roof => true, Load::Hangs(t) => t < things, Load::Boards(t) | Load::Bay(t) => t < n }) && b.rests.iter().all(|r| match r.on { On::Thing(t) => t < things, On::Wall(t, _) => t < n }))?;
         // A span has its own number where a roof has its room.
-        yes(b.frames.iter().all(|k| room(k.room as i32)) && b.frames.iter().chain(&b.spans).all(|k| k.sane(n, things)) && b.fallen.iter().chain(&b.held).all(|t| *t < n))?;
+        yes(b.frames.iter().all(|k| room(k.room as i32)) && b.frames.iter().chain(&b.spans).all(|k| k.sane(n, things)) && b.beams.iter().all(|k| k.sane(n, rooms)) && b.fallen.iter().chain(&b.held).all(|t| *t < n))?;
         let (cell, hid) = (|c: &(i32, i32)| c.0 > 0 && c.1 > 0 && c.0 < w - 1 && c.1 < h - 1, &self.secrets);
         yes(hid.hollows.iter().all(|h| cell(&h.seam) && h.out.0.abs() + h.out.1.abs() == 1 && h.room < rooms && !h.cells.is_empty() && h.cells.iter().all(cell)))?;
         yes(hid.stowed.iter().all(|s| s.thing < things) && hid.seams.iter().all(|s| s.thing < things) && hid.frozen.iter().all(|z| on(z.at.0, z.at.1) && z.room < rooms))?;
