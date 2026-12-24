@@ -75,7 +75,7 @@ fn lie(many: u32) {
     let gate = tile(land.exit);
     println!("the land: {} by {}, the gate at {gate:?}, the yard {YARD:?} at {YARD_H}", land.w, land.h);
     #[derive(Default)]
-    struct Sums { size: [Vec<f32>; 3], open: [Vec<f32>; 3], high: [Vec<f32>; 3], rel: [Vec<f32>; 3], away: [Vec<f32>; 3], ms: [Vec<f32>; 3], under: [Vec<f32>; 8], any: [u32; 4], turns: Vec<f32>, tiles: Vec<f32>, near: Vec<f32>, datum0: Vec<f32>, datum: [Vec<f32>; 4], pitch: [Vec<f32>; 3], thick: Vec<f32>, fall: Vec<f32>, out: Vec<f32>, box_: [Vec<f32>; 2], shifts: u32, need: Vec<f32>, start: Vec<f32>, plain: [Vec<f32>; 3], what: [f32; 5] }
+    struct Sums { size: [Vec<f32>; 3], open: [Vec<f32>; 3], high: [Vec<f32>; 3], rel: [Vec<f32>; 3], away: [Vec<f32>; 3], ms: [Vec<f32>; 3], under: [Vec<f32>; 8], any: [u32; 4], turns: Vec<f32>, tiles: Vec<f32>, near: Vec<f32>, datum0: Vec<f32>, datum: [Vec<f32>; 4], pitch: [Vec<f32>; 3], thick: Vec<f32>, fall: Vec<f32>, out: Vec<f32>, box_: [Vec<f32>; 2], shifts: u32, need: Vec<f32>, start: Vec<f32>, dry: [u32; 2], plain: [Vec<f32>; 3], what: [f32; 5] }
     let mut s = Sums::default();
     for k in 0..many {
         let fs: Vec<Floor> = (1..=3).map(|d| { let t = Instant::now(); let f = Floor::generate(seed(k), d, Options::default()); s.ms[d as usize - 1].push(t.elapsed().as_secs_f32() * 1e3); f }).chain([Floor::crown_chamber(seed(k))]).collect();
@@ -107,6 +107,9 @@ fn lie(many: u32) {
         if let Some(m) = moved { let far = ((m.0 * m.0 + m.1 * m.1) as f32).sqrt(); s.need.push(far); s.shifts += (far <= 8.) as u32; }
         let first = (0..fs[0].tiles.len()).filter(|i| fs[0].tiles[*i] == Tile::Floor && fs[0].room_at[*i] >= 0 && fs[0].rooms[fs[0].room_at[*i] as usize].kind == RoomKind::Start).filter(|i| { let (x, y) = lay(0, (0, 0)).world(*i as i32 % fs[0].w, *i as i32 / fs[0].w); in_yard(x, y) }).count();
         s.start.push(first as f32);
+        let any = |by| { let p = lay(0, by); (YARD.1..YARD.1 + YARD.3).flat_map(|y| (YARD.0..YARD.0 + YARD.2).map(move |x| (x, y))).filter(|(x, y)| in_yard(*x, *y) && p.tile(*x, *y).is_some_and(|i| fs[0].tiles[i] == Tile::Floor && fs[0].flags[i] & SOLID == 0 && fs[0].room_at[i] >= 0)).count() };
+        s.dry[0] += (any((0, 0)) >= 9) as u32;
+        s.dry[1] += moves.iter().take_while(|m| m.0 * m.0 + m.1 * m.1 <= 16).any(|m| any(*m) >= 9) as u32;
         let mut unturned = lay(0, (0, 0)); hangs(&land, &[], &mut unturned); s.datum0.push(unturned.datum as f32 / 4.);
         let mut one = lay(0, moved.unwrap_or((0, 0))); hangs(&land, &[], &mut one);
         s.datum[0].push(one.datum as f32 / 4.);
@@ -146,6 +149,7 @@ fn lie(many: u32) {
     for (d, v) in s.pitch.iter().enumerate() { println!("  from {} down to {}   {}", d + 1, d + 2, spread(v)); }
     println!("the hole in the yard\n  ground to dig    {}\n  the fall         {}\n  from the gate    {}", spread(&s.thick), spread(&s.fall), spread(&s.near));
     println!("  tiles to move it by, unturned  {}\n  tiles of the first room under the yard, unmoved  {}", spread(&s.need), spread(&s.start));
+    println!("  9 or more dry tiles of any room, the first too: unmoved {:.1} %, moved by up to 4 tiles {:.1} %", of(s.dry[0]), of(s.dry[1]));
     println!("none of them turned\n  east to west     {}\n  north to south   {}\n  the Crown        {}", spread(&s.plain[0]), spread(&s.plain[1]), spread(&s.plain[2]));
     println!("the box round all, those below turned\n  east to west     {}\n  north to south   {}\n  furthest out     {}", spread(&s.box_[0]), spread(&s.box_[1]), spread(&s.out));
 }
@@ -191,7 +195,7 @@ fn runs(seed: u32, land: &Floor, places: &[Placed], x: i32, y: i32, to: &mut Vec
     // From the top down: what, and how thick at least and at most.
     let mut lies = [(0u8, 0i32); 8];
     let mut z = high;
-    for (k, (stuff, least, more)) in [(1u8, 1, 0), (2, 2, 6), (3, 0, 10), (4, -4, 8), (5, 8, 24)].into_iter().enumerate() { lies[k] = (stuff, z); z -= (least + (lumps(seed ^ (k as u32 + 11), x, y, 3 + (k as u32 & 1)) * more >> 10)).max(0); }
+    for (k, (stuff, least, more)) in [(1u8, 1, 0), (2, 2, 6), (3, 0, 10), (4, -4, 8), (5, 8, 24)].into_iter().enumerate() { lies[k] = (stuff, z); z -= (least + ((lumps(seed ^ (k as u32 + 11), x, y, 3 + (k as u32 & 1)) * more) >> 10)).max(0); }
     lies[5] = (6, z);
     let mut push = |top: i32, stuff: u8, of: u8| { if to.len() > from && to.last().unwrap().top as i32 >= top { return; } if to.len() > from && to.last().unwrap().stuff == stuff && to.last().unwrap().of == of { to.last_mut().unwrap().top = top as i16; return; } to.push(Run { top: top as i16, stuff, of }); };
     // Cuts: what is not the ground's to say, lowest first.
