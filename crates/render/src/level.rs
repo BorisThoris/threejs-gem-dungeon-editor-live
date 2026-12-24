@@ -755,7 +755,7 @@ impl Level {
         // A hole in a wall is an opening over a sill.
         for w in &f.walls.of {
             let i = (w.y * f.w + w.x) as usize;
-            if let Some((from, to)) = w.hole().filter(|_| !f.tiles[i].open() && f.flags[i] & gem_core::map::OPAQUE == 0) {
+            if let Some((from, to)) = f.walls.hole(w).filter(|_| !f.tiles[i].open() && f.flags[i] & gem_core::map::OPAQUE == 0) {
                 let at = w.y as usize * MAP + w.x as usize;
                 if wide {
                     self.highs[w.y as usize * 2 * MAP + w.x as usize] = two(from, to);
