@@ -2,11 +2,25 @@
 //! are read from.
 
 use bytemuck::{Pod, Zeroable};
+use gem_core::heights::{RISER, Steps};
 use gem_core::land::{SKY, Soil};
 use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
 
-/// One rectangle for `level.wgsl` and `land.wgsl`. `pos[3]` is the height of the ground its wall stands on. Its corners may be out of level: `lift`, in
-/// 512ths, first the two with the smaller y (on a wall: its top), of each two first the one further west (on a wall: north or west).
+/// One rectangle for `level.wgsl` and `land.wgsl`. `pos[3]` is the height of the ground its wall stands on.
+///
+/// Who has which bits, so that no two mean different things by one. Ask team skin11 before you take a new one.
+/// * `meta[0]`: the kind in `& 15`; 16 its foot stands in water; 32 its layer is of wood; 64 so is its second layer (look4 and biome6, not in yet: whoever sets one puts `& 15u` round the kind). 128 is free.
+/// * `meta[1]`, wild slabs apart: the layer in `& 15`: 0..=5 the looks, and `CEILINGS` more for ceilings. In `>> 4` the layer it runs into at a border (biome6, not in yet), to be looked at only where `ends` is not nought.
+/// * `meta[2]`: which neighbours stand higher.
+/// * `meta[3]`: 0 for most. Of ceilings, 1..=96 how much is asked of the roof, for the lens, 100..=103 a crack that opens, 110 one that has closed, and 120 where it is broken. Over 127 it is drawn by `fs_land` (`program`). 253 rock of
+///   a cave (caves8, not in yet), 254 a raw face, where a block is out (walls7). 128..=238 is wild ground, and `meta[1]` and the rest of
+///   this byte say which soils meet there: there are 7, so it gets no higher. 239..=252 are free.
+/// * `pos[3]` of open country underfoot (kind 0, wild): how rich the soil is, 0 to 1 (soil18, not in yet). Of a wall of the yard: the yard's own level (soil18, not in yet).
+/// * `lift`: how much higher each corner is, in 512ths, first the two with the smaller y (on a wall: its top), of each two first the one further west (on a wall: north or west). An odd one is of a corner that may slip.
+/// * Locations of an instance: 0 `pos`, 1 `size`, 2 `meta`, 3 `lift`, 4 and 5 `lean`, 6 and 7 `nudge`, 8 `ends`. Between the stages: 0 `at`,
+///   1 `uv`, 2 `meta`, 3 `size`, 4 `base`, 5 `lean`, 6 `real`, 7 `ends`.
+/// * `lean` of a built wall, which has no slope: how far a band's top lies below the wall's top (east), and its foot above the wall's foot
+///   (south), for the dark in the corners (shape18, not in yet).
 #[derive(Clone, Copy, Pod, Zeroable, Default)]
 #[repr(C)]
 pub struct Slab { pos: [f32; 4], size: [f32; 2], meta: [u8; 4], lift: [i16; 4], lean: [[i8; 4]; 2] }
@@ -92,14 +106,14 @@ pub const CEILINGS: u8 = 6;
 #[derive(Default)]
 pub struct Level {
     key: (u32, u32, i32, usize, u32), pub slabs: Vec<Slab>,
-    /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
+    /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture over its ground / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
     /// since sunken floors go below 0. Where heights are written wide: g on solid tiles that they are rough, b whether an open one slopes (128) and
     /// has the sky over it (64) and then the foot of its cone, else its ceiling, a the top of what is there, as `clear_of` in common.wgsl has it.
     pub texels: Vec<[u8; 4]>,
     /// Heights with room, for floors that need it, else empty: two rows' halves of `MAP` each, as `high` in common.wgsl reads them.
     pub highs: Vec<[u8; 4]>, /// How high anything on such a floor stands.
     pub top: f32,
-    pub biomes: Vec<u8>, pub ground: Vec<f32>, pub w: i32, pub h: i32, /// The corners of tiles that slope, if any do.
+    pub biomes: Vec<u8>, pub ground: Vec<f32>, treads: Vec<u8>, pub w: i32, pub h: i32, /// The corners of tiles that slope, if any do.
     corners: Vec<[f32; 4]>,
     /// What is to be seen of the roof, by tile: `BROKEN` where it has come down, `SCAR` where it cracked and held,
     /// `CRACKS` and up to 3 more where it is on its way, or how much is asked of it, 1 to `MOST`.
@@ -166,6 +180,7 @@ impl Level {
         self.texels.clear();
         self.texels.resize(MAP * MAP, [255, 0, 0, 0]);
         self.ground.clone_from(&f.ground);
+        self.treads.clone_from(&f.treads);
         self.corners.clear();
         if !f.soil.is_empty() { self.corners.extend((0..f.tiles.len() as i32).map(|i| if f.slopes(i as usize) { f.corners(i % f.w, i / f.w).map(snap) } else { [f.ground[i as usize]; 4] })); }
         // Eight bits have room for so much, and most floors need no more.
@@ -191,7 +206,9 @@ impl Level {
             let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
             let wet = f.tiles[id(x, y)] == Tile::Water;
             let low = mask(&|a, b| solid(f, a, b) || ground(a, b) > g + 0.01);
-            self.slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, low, 0], ..if f.slopes(id(x, y)) { Slab { lift: lifts(g, lie(x, y)), lean: leans(f, x, y), ..Default::default() } } else { Default::default() } });
+            let steps = f.steps_in(id(x, y));
+            if let Some(s) = steps { Self::flight(&mut self.slabs, s, (fx, fy), g, biome); }
+            else { self.slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, low, 0], ..if f.slopes(id(x, y)) { Slab { lift: lifts(g, lie(x, y)), lean: leans(f, x, y), ..Default::default() } } else { Default::default() } }); }
             self.slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)], ..Default::default() });
             if over(x, y) == BROKEN { stubs(&mut self.slabs, f, x, y, |a, b| solid(f, a, b) || over(a, b) != BROKEN); }
             // The faces of whatever stands around, seen from here: whole walls, risers, and the drop of a lower ceiling.
@@ -203,6 +220,24 @@ impl Level {
                 let mut face = |from: f32, to: f32, ends: u8, lift: [i16; 4]| if to > from + 0.005 {
                     slabs.push(Slab { pos: [at[0], at[1], from, f.ground[id(x, y)]], size: [1., to - from], meta: [WALL + k as u8, biome, ends, 0], lift, ..Default::default() });
                 };
+                let beside = if solid(f, a, b) { None } else { f.steps_in(id(a, b)) };
+                if steps.is_some() || beside.is_some() {
+                    // Along a flight the ground is as high as each step is, and so is the wall beside it.
+                    let n = steps.map_or(0, |s| s.n).max(beside.map_or(0, |s| s.n));
+                    for k2 in 0..n {
+                        let along = (k2 as f32 + 0.5) / n as f32;
+                        let rim = |out: bool| { let e = if (dx + dy > 0) != out { 0.999 } else { 0. }; if dx != 0 { (e, along) } else { (along, e) } };
+                        let (u, v) = rim(false);
+                        let from = gem_core::heights::rises(g, steps, u, v);
+                        let to = if solid(f, a, b) { c } else { let (u, v) = rim(true); gem_core::heights::rises(ground(a, b), beside, u, v).min(c) };
+                        if to <= from + 0.005 { continue; }
+                        let (sx, sy) = (dy.abs() as f32, dx.abs() as f32);
+                        let off = k2 as f32 / n as f32;
+                        slabs.push(Slab { pos: [fx + (dx > 0) as u8 as f32 + sx * off, fy + (dy > 0) as u8 as f32 + sy * off, from, from], size: [1. / n as f32, to - from], meta: [WALL + k as u8, biome, if solid(f, a, b) { 12 } else { 8 }, 0], ..Default::default() });
+                    }
+                    if !solid(f, a, b) && ceil(a, b) < c { slabs.push(Slab { pos: [fx + (dx > 0) as u8 as f32, fy + (dy > 0) as u8 as f32, ceil(a, b).max(g), g], size: [1., c - ceil(a, b).max(g)], meta: [WALL + k as u8, biome, 4, 0], ..Default::default() }); }
+                    continue;
+                }
                 let foot = |from: f32| { let l = lifts(from, own); [0, 0, l[EDGES[k].0[0]], l[EDGES[k].0[1]]] };
                 if solid(f, a, b) {
                     // Along the wall: are the next tiles over walls that turn a corner here?
@@ -224,6 +259,27 @@ impl Level {
         } }
         if !f.soil.is_empty() { self.loosen(f); }
         (new, true)
+    }
+
+    /// The steps of a flight that lie in one tile: the top of each, and the riser up to it from the one before.
+    fn flight(to: &mut Vec<Slab>, s: Steps, (x, y): (f32, f32), middle: f32, biome: u8) {
+        let deep = 1. / s.n as f32;
+        let along = s.up < 2;
+        for k in 0..s.n {
+            let h = middle + (k as f32 + 1. - s.n as f32 * 0.5) * RISER;
+            // Which strip of the tile, counted from its west or north side.
+            let j = if s.up % 2 == 0 { k } else { s.n - 1 - k } as f32;
+            let (at, size) = if along { ([x + j * deep, y], [deep, 1.]) } else { ([x, y + j * deep], [1., deep]) };
+            // Its back lies in the corner of the next.
+            let back = [2u8, 1, 8, 4][s.up as usize];
+            to.push(Slab { pos: [at[0], at[1], h, h], size, meta: [FLOOR, biome, back, 0], ..Default::default() });
+            if k == 0 { continue; }
+            // Seen from below, looking the way the flight climbs: the same faces walls have.
+            let face = [2u8, 0, 3, 1][s.up as usize];
+            let edge = if s.up % 2 == 0 { j * deep } else { (j + 1.) * deep };
+            let from = if along { [x + edge, y] } else { [x, y + edge] };
+            to.push(Slab { pos: [from[0], from[1], h - RISER, h - RISER], size: [1., RISER], meta: [WALL + face, biome, 8, 0], ..Default::default() });
+        }
     }
 
     /// Marks the corners that may slip: the last bit of a lift.
@@ -347,7 +403,7 @@ impl Level {
             if f.flags[i] & ROUND == 0 { continue; }
             let h = match t.kind { k if gem_core::green::is_tree(k) => 5., ThingKind::Pillar => 8., ThingKind::Statue | ThingKind::Forge => 2., ThingKind::Cask | ThingKind::Barrel | ThingKind::Crate => 1., _ => continue };
             let texel = &mut self.texels[(t.y as usize) * MAP + t.x as usize];
-            texel[1] = eighth(if wide { h } else { f.ground[i] + h }).max(1);
+            texel[1] = eighth(h).max(1);
             if wide { texel[3] = texel[3].max(top(f.ground[i] + h)); }
         }
         if !f.soil.is_empty() { self.cones(); }
@@ -381,7 +437,8 @@ impl Level {
         let (x, y) = (x.floor() as i32, y.floor() as i32);
         if x < 0 || y < 0 || x >= self.w || y >= self.h { return 0. }
         let i = (y * self.w + x) as usize;
-        self.corners.get(i).map_or(self.ground[i], |c| gem_core::land::rise(*c, u, v))
+        if let Some(c) = self.corners.get(i) { return gem_core::land::rise(*c, u, v); }
+        gem_core::heights::rises(self.ground[i], self.treads.get(i).and_then(|b| Steps::read(*b)), u, v)
     }
 }
 

@@ -6,6 +6,7 @@ use crate::ether::{Body, lean};
 use crate::learn::{stuff, word};
 use crate::made::Made;
 use crate::map::*;
+use crate::soaking::{damp_from, damp_text, patch_of};
 use crate::stain::{stain_from, stain_text};
 use crate::state::*;
 use crate::tries::{MOBS, spread, tint};
@@ -17,31 +18,32 @@ use std::fmt::Write;
 /// Where the lab is: the Assay Room, or one of the dungeon's own.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Place { Own, Made(Made), Kind(RoomKind), /// The country over the dungeon, from its yard.
-    Land, /// One of the places a run has one of at most. It joins `ALL` once it can be laid; till then only its name finds it.
+    Land, /// A hall with a sunken floor and a gallery, for trying heights.
+    Levels, /// One of the places a run has one of at most. It joins `ALL` once it can be laid; till then only its name finds it.
     Odd(crate::odd::Odd), /// An elder tree at dusk.
     Elder }
 impl Place {
-    pub const ALL: [Place; 28] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
+    pub const ALL: [Place; 29] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
         Place::Kind(Start), Place::Kind(Exit), Place::Kind(Normal), Place::Kind(Treasure), Place::Kind(Shop), Place::Kind(Shrine), Place::Kind(Vault), Place::Kind(Arena), Place::Kind(Memory), Place::Kind(Ledger), Place::Kind(Trap), Place::Kind(Secret), Place::Kind(Boss),
         Place::Land,
         Place::Made(Made::Still),
         Place::Elder,
         Place::Made(Made::Draft),
-        Place::Made(Made::Washhouse),
+        Place::Made(Made::Washhouse), Place::Levels,
     ] };
-    pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase(), Place::Land => "land".into(), Place::Elder => "elder".into(), Place::Odd(o) => format!("odd-{}", o.row().name) } }
+    pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase(), Place::Land => "land".into(), Place::Levels => "levels".into(), Place::Elder => "elder".into(), Place::Odd(o) => format!("odd-{}", o.row().name) } }
     pub fn named(s: &str) -> Option<Place> { Place::ALL.into_iter().find(|p| p.name() == s).or_else(|| s.strip_prefix("odd-").and_then(crate::odd::Odd::named).map(Place::Odd)) }
 }
 
 fn nums(s: &str) -> Option<Vec<f32>> { s.split(',').map(|n| n.parse::<f32>().ok().filter(|n| n.is_finite())).collect() }
 
 /// What is different about a body from one of its kind that nothing has happened to: runs of places that are empty, or of
-/// another stuff, or hot, or brittle, or with something on them: `stuff*heat!frail~stains`.
-fn body_text(f: Figure, b: &Body) -> String {
+/// another stuff, or hot, or brittle, or with something on them: `stuff*heat!frail~stains^damp`.
+pub(crate) fn body_text(f: Figure, b: &Body) -> String {
     let new = &lean(f).skin;
     let mut out: Vec<(usize, usize, String)> = vec![];
     for (i, (s, n)) in b.skin.iter().zip(new).enumerate() {
-        let (h, on) = (s.heat / 8 * 8, stain_text(b.stain(i)));
+        let (h, on) = (s.heat / 8 * 8, stain_text(b.stain(i)) + &damp_text(b, i));
         let is = if !s.held { "-".into() } else if s.stuff == n.stuff && h == 0 && s.frail == 0 && on.is_empty() { continue } else {
             let (heat, frail) = (if h > 0 { format!("*{h}") } else { String::new() }, if s.frail > 0 { format!("!{}", s.frail) } else { String::new() });
             format!("{}{heat}{frail}{on}", word(s.stuff))
@@ -50,9 +52,10 @@ fn body_text(f: Figure, b: &Body) -> String {
     }
     if out.is_empty() { "whole".into() } else { out.iter().map(|(at, n, is)| format!("{at}+{n}:{is}")).collect::<Vec<_>>().join("/") }
 }
-fn body_from(f: Figure, t: &str) -> Option<Body> {
+pub(crate) fn body_from(f: Figure, t: &str) -> Option<Body> {
     let mut b = Body::of(f, true, 0);
     let p = plan(f);
+    let mut damp = std::collections::BTreeMap::new();
     for run in t.split('/').filter(|_| t != "whole") {
         let (at, is) = run.split_once(':')?;
         let (at, n) = at.split_once('+')?;
@@ -60,6 +63,8 @@ fn body_from(f: Figure, t: &str) -> Option<Body> {
         if at.checked_add(n)? > b.skin.len() { return None; }
         for i in at..at + n {
             if is == "-" { b.drop(&p.slots[i], i); continue; }
+            let (is, wet) = match is.split_once('^') { Some((is, d)) => (is, Some(damp_from(d)?)), None => (is, None) };
+            if let Some(d) = wet { damp.insert(patch_of(f, i), d); }
             let (is, on) = match is.split_once('~') { Some((is, on)) => (is, stain_from(on)?), None => (is, Default::default()) };
             let (is, frail) = match is.split_once('!') { Some((is, n)) => (is, n.parse::<u8>().ok()?), None => (is, 0) };
             let (s, heat) = match is.split_once('*') { Some((s, h)) => (stuff(s)?, h.parse::<u8>().ok()?), None => (stuff(is)?, 0) };
@@ -69,12 +74,13 @@ fn body_from(f: Figure, t: &str) -> Option<Body> {
             b.stain_with(i, on);
         }
     }
+    if !damp.is_empty() { b.dampen(f, |i, _, was| damp.get(&patch_of(f, i)).copied().unwrap_or(was)); }
     Some(b)
 }
 
 impl World {
     /// The lab, wherever it is to be.
-    pub fn lab_at(seed: u32, at: Place) -> World { match at { Place::Own => World::lab(seed), Place::Made(m) => World::lab_room(seed, m), Place::Kind(k) => World::lab_kind(seed, k), Place::Land => World::lab_land(seed), Place::Elder => World::lab_elder(seed), Place::Odd(o) => World::lab_odd(seed, o).map_or_else(|_| World::lab(seed), |l| l.0) } }
+    pub fn lab_at(seed: u32, at: Place) -> World { match at { Place::Own => World::lab(seed), Place::Made(m) => World::lab_room(seed, m), Place::Kind(k) => World::lab_kind(seed, k), Place::Land => World::lab_land(seed), Place::Levels => World::lab_levels(seed), Place::Elder => World::lab_elder(seed), Place::Odd(o) => World::lab_odd(seed, o).map_or_else(|_| World::lab(seed), |l| l.0) } }
     /// A room of a kind, off a floor the dungeon would really have, with nobody on it but who belongs there. You stand as far
     /// from its middle as the middle can be seen from.
     pub fn lab_kind(seed: u32, kind: RoomKind) -> World {

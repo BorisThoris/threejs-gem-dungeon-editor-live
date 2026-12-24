@@ -53,7 +53,7 @@ impl Page {
         x
     }
     /// A mark with its middle there, in ink all round, `k` pixels to a pixel.
-    fn mark(&mut self, l: &Look, x: i32, y: i32, k: i32) {
+    pub fn mark(&mut self, l: &Look, x: i32, y: i32, k: i32) {
         let (x, y) = (x - 7 * k / 2, y - 7 * k / 2);
         let on = |i: i32, j: i32| if !(0..7).contains(&i) || !(0..7).contains(&j) { b'.' } else { l.art.as_bytes()[(j * 8 + i) as usize] };
         for j in -1..8 { for i in -1..8 {
@@ -91,7 +91,10 @@ pub fn wide(s: &str, k: i32) -> i32 { s.chars().map(|c| letter(c).map_or(font::S
 /// Three by five, a row to an octal digit: what fits in a creature's mark.
 const LETTERS: [u16; 26] = [0o25755, 0o65656, 0o34443, 0o65556, 0o74647, 0o74644, 0o34553, 0o55755, 0o72227, 0o11153, 0o55655, 0o44447, 0o57755, 0o65555, 0o75557, 0o65644, 0o75573, 0o65655, 0o34216, 0o72222, 0o55557, 0o55552, 0o55775, 0o55255, 0o55222, 0o71247];
 /// These three cannot be told from one another, or from H, in three.
-const BROAD: [(char, &str); 3] = [('W', "#...#/#...#/#.#.#/#.#.#/.#.#."), ('M', "#...#/##.##/#.#.#/#...#/#...#"), ('N', "#...#/##..#/#.#.#/#..##/#...#")];
+const BROAD: [(char, &str); 13] = [('W', "#...#/#...#/#.#.#/#.#.#/.#.#."), ('M', "#...#/##.##/#.#.#/#...#/#...#"), ('N', "#...#/##..#/#.#.#/#..##/#...#"),
+    // The alphabet is used up, and whoever comes now gets a digit.
+    ('0', "#####/#...#/#...#/#...#/#####"), ('1', "..#../.##../..#../..#../.###."), ('2', "####./....#/.###./#..../#####"), ('3', "####./....#/.###./....#/####."), ('4', "#..#./#..#./#####/...#./...#."),
+    ('5', "#####/#..../####./....#/####."), ('6', ".###./#..../####./#...#/.###."), ('7', "#####/....#/...#./..#../..#.."), ('8', ".###./#...#/.###./#...#/.###."), ('9', ".###./#...#/.####/....#/.###.")];
 
 // ---------------------------------------------------------------- what things look like
 /// Seven rows of seven, with `|` between them (`check.mjs` takes two dots and a slash for a path): `x` its colour, `o` darker, `+` lighter. `small`: furniture and the like, only a spot of colour on a sheet.
@@ -208,6 +211,10 @@ pub const MOBS: &[(MobKind, Look)] = { use MobKind::*; &[
     mob(Smith, 'X', LEATHER[3]),
     mob(Lamplighter, 'Y', FIRE[4]),
     mob(Watcher, 'Z', LINEN[4]),
+    mob(Cinder, '2', FIRE[4]),
+    mob(Prism, '3', TEAL[5]),
+    mob(Briar, '4', MOSS[3]),
+    mob(Mimic, '1', WOOD[5]),
     mob(Draft, 'Q', LINEN[4]),
     mob(Wick, '0', FIRE[4]),
 ] };
@@ -529,7 +536,7 @@ fn held(w: gem_core::secrets::What) -> String {
 /// Every name there could be, and what sort of thing goes by it.
 pub fn names() -> Vec<(&'static str, String)> {
     use gem_core::{scene::Place, secrets::Tale};
-    let mut out: Vec<(&'static str, String)> = Place::ALL.iter().filter_map(|p| match p { Place::Kind(k) => Some(("room", low(k))), Place::Made(m) => Some(("made", low(m))), Place::Own | Place::Land | Place::Elder | Place::Odd(_) => None }).collect();
+    let mut out: Vec<(&'static str, String)> = Place::ALL.iter().filter_map(|p| match p { Place::Kind(k) => Some(("room", low(k))), Place::Made(m) => Some(("made", low(m))), Place::Own | Place::Land | Place::Levels | Place::Elder | Place::Odd(_) => None }).collect();
     out.extend(THINGS.iter().map(|t| ("thing", low(t.0))));
     out.extend(MOBS.iter().map(|m| ("mob", low(m.0))));
     out.extend(Stuff::ALL.iter().filter(|s| s.row().flow.is_some() || s.row().grows.is_some()).map(|s| ("stuff", s.row().name.into())));

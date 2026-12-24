@@ -72,6 +72,9 @@ const HEAD_ROWS: u32 = 4;
 const SKIN_ROWS: u32 = 256;
 /// Of those, what only the player's hands may have: both, a shove, and the weapon just put away. They have no look to fall back on.
 const HELD_ROWS: u32 = 32;
+// Who has which bits of a figure's flags. Ask team skin11 before you take a new one. 1 dead, 2 holes, 4 in the hand, 8 charred; 4 to 7 how sick,
+// in 16 steps (flux3, not in yet); 8 to 15 how wet; 16 to 23 how far it wakes (glow9, not in yet); 24 to 31 a tree's leaf, 0 for nothing
+// said (tree13, not in yet).
 const DEAD: u32 = 1;
 const HOLES: u32 = 2;
 const HAND: u32 = 4;
