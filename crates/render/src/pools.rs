@@ -49,8 +49,8 @@ pub struct Pools {
     thaw: f32, flakes: u32, snows: bool, /// Whether snow or its melt may be in any cell of the card.
     pub lies: bool, /// What has to be sent.
     new: Vec<Patch>,
-    /// What came off the walls, where nothing else lies; which cells have some; and those that have to be looked at again for it.
-    base: Vec<[u8; 4]>, under: Vec<u32>, gone: Vec<u32>, crumbs: Option<(Which, u32, usize)>,
+    /// What came off the walls, where nothing else lies; which cells have some, those that have to be looked at again for it, and which tiles it is on.
+    base: Vec<[u8; 4]>, under: Vec<u32>, gone: Vec<u32>, on: Vec<u32>, crumbs: Option<(Which, u32, usize)>,
     rev: u32, floor: Option<Which>, wait: f32, lens: Option<Lens>,
     /// Cells a charge is in, where they are, and for how long it has been.
     struck: Vec<u32>, pub sparks: Vec<(f32, f32)>, pub since: f32,
@@ -91,8 +91,22 @@ impl Pools {
     fn crumbs(&mut self, f: &Floor) {
         let key = Some((f.which(), f.crumbs.rev, f.crumbs.lie.len()));
         if key == self.crumbs { return; }
+        let fresh = self.crumbs.is_none_or(|k| k.0 != f.which());
         self.crumbs = key;
         self.base.resize(WIDE * WIDE, [0; 4]);
+        if let Some(gone) = crate::heaps::went(&mut self.on, f, fresh) {
+            // With the cells of the wall beside it.
+            for t in gone { for y in -1..=CELLS { for x in -1..=CELLS {
+                let (tx, ty) = (t as i32 % f.w, t as i32 / f.w);
+                let (x, y) = (tx * CELLS + x, ty * CELLS + y);
+                let own = (x.div_euclid(CELLS), y.div_euclid(CELLS));
+                if x < 0 || y < 0 || x >= WIDE as i32 || y >= WIDE as i32 || own != (tx, ty) && !solid(f, own.0, own.1) { continue; }
+                let i = y as usize * WIDE + x as usize;
+                self.base[i] = [0; 4];
+                self.gone.push(i as u32);
+            } } }
+            return;
+        }
         for i in &self.under { self.base[*i as usize] = [0; 4]; }
         self.gone.append(&mut self.under);
         let across = f.w * CELLS;

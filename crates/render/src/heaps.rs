@@ -35,7 +35,7 @@ pub struct Heaps {
     cells: Vec<f32>, lies: Vec<f32>, wide: i32, high: i32,
     /// The pieces of each tile there is something on, by its number, and how high the corners of each of its cells are.
     tiles: BTreeMap<u32, (Vec<Slab>, Tops)>,
-    key: (Option<Which>, u32), crumbs: (Option<Which>, u32, usize), since: f32,
+    on: Vec<u32>, key: (Option<Which>, u32), crumbs: (Option<Which>, u32, usize), since: f32,
 }
 
 /// One cell before it is laid: how high its corners stand, how far each is moved to reach the wall, and how steeply it falls there
@@ -71,13 +71,18 @@ impl Heaps {
         let fresh = key.0 != self.key.0;
         if key == self.key && crumbs == self.crumbs && (self.since < LOOK || w.is_none_or(|w| w.pools.cells.is_empty())) { return false; }
         if fresh || crumbs != self.crumbs {
-            (self.wide, self.high) = (f.w * N, f.h * N);
-            self.lies.clear();
-            self.lies.resize((self.wide * self.high) as usize, 0.);
-            self.bits.clear();
-            for s in &f.crumbs.lie {
-                for c in s.cells(f) { self.lies[c.at as usize] = c.deep * HIGH; }
-                self.bits.extend(s.bits(f));
+            if let Some(gone) = went(&mut self.on, f, fresh) {
+                for t in &gone { for k in 0..N * N { self.lies[((*t as i32 / f.w * N + k / N) * self.wide + *t as i32 % f.w * N + k % N) as usize] = 0.; } }
+                self.bits.retain(|g| !gone.contains(&(f.idx(g.x, g.y) as u32)));
+            } else {
+                (self.wide, self.high) = (f.w * N, f.h * N);
+                self.lies.clear();
+                self.lies.resize((self.wide * self.high) as usize, 0.);
+                self.bits.clear();
+                for s in &f.crumbs.lie {
+                    for c in s.cells(f) { self.lies[c.at as usize] = c.deep * HIGH; }
+                    self.bits.extend(s.bits(f));
+                }
             }
         }
         (self.key, self.crumbs, self.since) = (key, crumbs, 0.);
@@ -164,6 +169,15 @@ impl Heaps {
     }
     /// Whether nobody has touched what lies there: the rules' feet know nothing of it.
     pub fn untouched(&self, x: f32, y: f32) -> bool { let (i, j) = ((x * N as f32) as i32, (y * N as f32) as i32); self.at((i, j)).is_some() && self.lies[(j * self.wide + i) as usize] > 0. }
+}
+/// Which tiles nobody had touched and now somebody has: nothing else ever happens to crumbs on the floor they are on. None if they
+/// are others altogether. `on` has the tiles there were, and then those there are.
+pub fn went(on: &mut Vec<u32>, f: &Floor, fresh: bool) -> Option<Vec<u32>> {
+    let same = !fresh && f.crumbs.lie.iter().all(|s| on.binary_search(&s.tile).is_ok());
+    let gone = same.then(|| on.iter().copied().filter(|t| f.crumbs.on(*t as usize).is_none()).collect());
+    on.clear();
+    on.extend(f.crumbs.lie.iter().map(|s| s.tile));
+    gone
 }
 /// How many cells wide and high a piece may be.
 const SIZES: [(i32, i32); 16] = [(4, 4), (3, 4), (4, 3), (3, 3), (2, 4), (4, 2), (2, 3), (3, 2), (2, 2), (1, 4), (4, 1), (1, 3), (3, 1), (1, 2), (2, 1), (1, 1)];
