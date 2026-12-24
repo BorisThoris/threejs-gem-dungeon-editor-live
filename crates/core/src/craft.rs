@@ -57,7 +57,7 @@ crate::pack::pack!(Bound { edges, coats });
 fn takes(s: Stuff) -> f32 { if sickens(s) { crate::tuning::poison::COAT } else { DIP_TAKES } }
 /// Whether a blade comes out of it wet with something worth having there.
 pub fn coats(s: Stuff) -> bool { s.row().flow.is_some() && (flares(s) || eats(s) || sickens(s)) }
-fn flares(s: Stuff) -> bool { meet(s, Stuff::Ember) == Some((Meet::Light, true)) }
+pub(crate) fn flares(s: Stuff) -> bool { meet(s, Stuff::Ember) == Some((Meet::Light, true)) }
 fn eats(s: Stuff) -> bool { meet(s, Stuff::Iron) == Some((Meet::Eat, true)) }
 
 pub(crate) fn named(s: &str) -> Option<Stuff> { Stuff::ALL.into_iter().find(|k| format!("{k:?}") == s) }
@@ -236,7 +236,7 @@ impl World {
     pub(crate) fn edge_wears(&mut self, met: f32, far: f32) -> bool {
         let (x, y, a, w) = (self.player.x, self.player.y, self.player.face, self.player.weapon as usize);
         // Iron on something hard is a spark, and a spark is enough for oil. Over 1 it is being eaten, not struck.
-        if (SPARKS..=1.).contains(&met) && self.player.gear.bound.coats[w].is_some_and(|c| flares(c.stuff)) && self.player.blade_heat(self.time) <= 0. { self.light_blade(); }
+        if (SPARKS..=1.).contains(&met) && self.player.gear.bound.coats[w].is_some_and(|c| flares(c.stuff)) && self.player.blade_heat(self.time) <= 0. { self.light_blade(0.6); }
         let Some(mut e) = self.player.gear.bound.edges[w] else { return false };
         let Some(h) = e.stuff.hone() else { return false };
         let all = h.shatters && met >= SHATTERS;
@@ -361,7 +361,8 @@ pub fn edge_rgb(s: Stuff) -> [u8; 3] { s.hone().map(|h| h.rgb).or(s.row().flow.m
 
 /// Repaints the blade of a hand with what is bound to it. `edge`: the places along it, in an order that is the same every
 /// time; `flat`: all the rest of its iron.
-pub(crate) fn dress(b: &mut Body, g: &Bound, w: Weapon, edge: &[usize], flat: &[usize]) {
+pub(crate) fn dress(b: &mut Body, gear: &crate::gear::Gear, w: Weapon, edge: &[usize], flat: &[usize], along: &[u8]) {
+    let (g, bare) = (&gear.bound, gear.blaze.bare());
     let tint = |rgb: [u8; 3], i: usize| { let k = 0.78 + 0.44 * ((i as u32).wrapping_mul(0x9e37_79b1) >> 24) as f32 / 255.; rgb.map(|c| (c as f32 * k).min(255.) as u8) };
     if let Some(e) = g.edges[w as usize] {
         let n = (edge.len() * e.left as usize).div_ceil(EDGE_TAKES as usize);
@@ -369,6 +370,7 @@ pub(crate) fn dress(b: &mut Body, g: &Bound, w: Weapon, edge: &[usize], flat: &[
     }
     if let Some(c) = g.coats[w as usize] {
         // Wet runs down the flat of it, thicker in some places than in others.
-        for &i in flat.iter().chain(edge) { if (i as u32).wrapping_mul(0x85eb_ca6b) >> 30 != 0 { let (was, wet) = (b.skin[i].rgb, tint(edge_rgb(c.stuff), i)); b.skin[i].rgb = std::array::from_fn(|k| ((was[k] as u16 + wet[k] as u16 * 3) / 4) as u8); } }
+        // And where it has burnt off there is none.
+        for &i in flat.iter().chain(edge).filter(|i| bare == 0 || along[**i] == crate::blaze::NONE || bare >> along[**i] & 1 == 0) { if (i as u32).wrapping_mul(0x85eb_ca6b) >> 30 != 0 { let (was, wet) = (b.skin[i].rgb, tint(edge_rgb(c.stuff), i)); b.skin[i].rgb = std::array::from_fn(|k| ((was[k] as u16 + wet[k] as u16 * 3) / 4) as u8); } }
     }
 }

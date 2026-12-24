@@ -189,10 +189,11 @@ impl World {
 
     // ------------------------------------------------------------ the blade
     /// Iron through fire keeps some of it.
-    pub(crate) fn light_blade(&mut self) {
+    /// `at`: how far along it the fire was, 0 at the guard and 1 at the tip.
+    pub(crate) fn light_blade(&mut self, at: f32) {
         let (x, y) = (self.player.x, self.player.y);
         if self.player.blade_lit_until <= self.time { self.emit(Ev::BladeLit, x, y, 0.); }
-        self.player.blade_lit_until = self.time + crate::tuning::ether::BLADE_BURNS * self.burns_on();
+        self.blade_catches(at);
         // Hot again, it is as tough as it was.
         let w = self.player.weapon;
         self.player.gear.blades[w as usize].brittle = false;
@@ -203,11 +204,12 @@ impl World {
     pub(crate) fn swept(&mut self, reach: f32, arc: f32, stopped: bool) {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let through = |f: &Fire| { let (dx, dy) = (f.x as f32 + 0.5 - x, f.y as f32 + 0.5 - y); f.heat > 0.35 && dx.hypot(dy) < reach && angle_gap(dy.atan2(dx), face) < arc && clear(&self.floor, x, y, x + dx, y + dy, false) };
-        if self.fires.iter().any(through) { self.light_blade(); }
+        let near = self.fires.iter().filter(|f| through(f)).map(|f| (f.x as f32 + 0.5 - x).hypot(f.y as f32 + 0.5 - y)).fold(f32::MAX, f32::min);
+        if near < f32::MAX { self.light_blade(near / reach); }
         let Some((tx, ty)) = self.floor_ahead(reach).filter(|_| !stopped) else { return };
         if self.shatter(tx, ty, EDGE_CRACKS) { return; }
         let hot = self.blade_sears();
-        if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(); }
+        if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(1.); }
         // Poison goes through the water it is in.
         else if !hot && self.poison_at(tx, ty, false) > 0. { self.dip(tx, ty); }
         else if self.doused_at(tx, ty) {

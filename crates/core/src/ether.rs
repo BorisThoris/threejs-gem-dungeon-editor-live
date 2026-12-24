@@ -875,6 +875,7 @@ impl World {
         self.mend();
         self.gear_step();
         self.craft_step();
+        self.blaze_step();
         self.powers_step();
         self.wounds_step();
         self.limbs_step();

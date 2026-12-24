@@ -219,7 +219,7 @@ impl World {
     /// A light over the floor there that chills what is under it.
     pub fn lab_wisp(&mut self, x: f32, y: f32) -> u32 { self.spawn(MobKind::Wisp, x, y).id }
     /// Fire on the player's blade.
-    pub fn lab_blade(&mut self) { self.light_blade(); }
+    pub fn lab_blade(&mut self) { self.light_blade(1.); }
     /// Sets fire to a tile.
     pub fn lab_light(&mut self, x: f32, y: f32) { self.ignite(x, y, 4.); }
     /// Holds a flame to a tile: it burns only if there is something there to burn.

@@ -308,15 +308,6 @@ impl Ether {
             }
             self.parts = parts;
         }
-        if w.player.blade_lit_until > w.time {
-            let n = self.due(36., dt);
-            let c = now.cam;
-            for _ in 0..n {
-                let (r, u) = (self.span(0.22, 0.34), self.span(-0.15, 0.2));
-                let at = std::array::from_fn(|i| c.eye[i] + c.fwd[i] * 0.75 + c.right[i] * r + c.up[i] * u);
-                self.spray(1, at, 0.01, 0.1, 0.4, Kind::Flame, &FIRE, 0.9, (0.4, 0.8));
-            }
-        }
     }
 
     /// `n` pixels in a thread from one end to another, leaving over `spread` seconds.

@@ -58,13 +58,15 @@ fn of(k: LightKind) -> Of {
 /// its colour and is dimmer; what shines cold does not ask.
 pub fn color(k: LightKind, air: f32) -> [f32; 3] {
     match of(k) {
-        Of::Flame(s, best, much) => { let f = light::flame(s).expect("it burns"); let t = f.with(best * air); f.rgb(t).map(|c| c * light::bright(t) * much * (0.55 + 0.45 * air)) }
+        Of::Flame(s, best, much) => flame_color(s, best * air).map(|c| c * much * (0.55 + 0.45 * air)),
         Of::Hot(t, much) => light::hot(t).map(|c| c * light::bright(t) * much),
         Of::Grains(f, much) => light::shown(f).map(|c| c * much),
         Of::Cold(s, much) => light::hue(s.row().grows.map(|g| g.rgb).or(s.row().flow.map(|f| f.rgb)).unwrap_or([255; 3])).map(|c| c * much),
         Of::Sky => [3.6, 4.3, 5.],
     }
 }
+/// The light of a flame of this as large as a torch's, that gets so much of the air it can use.
+pub fn flame_color(s: Stuff, air: f32) -> [f32; 3] { light::flame(s).map_or([0.; 3], |f| { let t = f.with(air); f.rgb(t).map(|c| c * light::bright(t)) }) }
 /// Whether a light is a flame, and moves as one.
 pub fn flares(k: LightKind) -> bool { matches!(of(k), Of::Flame(..)) }
 

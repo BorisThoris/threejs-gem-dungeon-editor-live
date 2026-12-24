@@ -58,6 +58,9 @@ impl Flames {
             self.0.len() - 1
         });
         let f = &mut self.0[k];
+        // The air about whoever carries it goes along for the most part, but not all of it.
+        let d = V(f.at[0] - s.at[0], f.at[1] - s.at[1], f.at[2] - s.at[2]) * 0.12;
+        if d.dot(d) > 0. { for g in &mut f.gas { g.at = g.at + d; } }
         (f.asked, f.at, f.of) = (true, s.at, of);
         // A picture that came late is not one long leap.
         let mut left = dt.min(0.2);
@@ -68,7 +71,8 @@ impl Flames {
     pub fn has(&self, key: u64) -> bool { self.0.iter().any(|f| f.key == key) }
     /// The same of the one that stands here.
     pub fn near(&self, x: f32, y: f32) -> Option<(f32, (f32, f32))> { self.0.iter().find(|f| f.key < 1 << 32 && (f.at[0] - x).hypot(f.at[1] - y) < 0.6).and_then(|f| self.light(f.key)) }
-    pub fn draw(&self, key: u64, fwd: V3, out: &mut Vec<Dot>) {
+    /// `size`: of its grains, beside those of anything else.
+    pub fn draw(&self, key: u64, fwd: V3, size: f32, out: &mut Vec<Dot>) {
         let Some(f) = self.0.iter().find(|f| f.key == key) else { return };
         let n = V(-fwd[0], -fwd[1], 0.3).norm();
         for (i, g) in f.gas.iter().enumerate() {
@@ -76,7 +80,7 @@ impl Flames {
             // One grain of it is thinner than the whole flame, and of a deeper colour than the light they give together: least blue.
             let c = f.of.rgb(g.warm);
             let rgb = [c[0], c[1].powf(1.5), c[2].powi(2)].map(|c| srgb((c * (0.16 + 0.94 * k)).min(1.)));
-            out.push(dot(g.at + V(f.at[0], f.at[1], f.at[2]), GRAIN * (0.75 + 0.55 * k.min(1.)), (i % 2) as u32, rgb, 240, n, 0, 0));
+            out.push(dot(g.at + V(f.at[0], f.at[1], f.at[2]), GRAIN * size * (0.75 + 0.55 * k.min(1.)), (i % 2) as u32, rgb, 240, n, 0, 0));
         }
     }
 }

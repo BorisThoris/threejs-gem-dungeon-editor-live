@@ -448,7 +448,7 @@ impl Scene {
                 Bars if s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(still(gem_core::cages::made(t), [x, y, g + gem_core::cages::lift(t)], t.face)),
                 Banner => out.put(Pose { t: s.time * 0.35 + x, ..still(Figure::Banner, [x, y, g], t.face) }),
                 Shopkeeper => out.put(Pose { t: s.time * 0.6, ..still(Figure::Shopkeeper, [x, y, g], t.face) }),
-                _ if self.flames.has(t.id as u64) => self.flames.draw(t.id as u64, s.cam.fwd, &mut out.live),
+                _ if self.flames.has(t.id as u64) => self.flames.draw(t.id as u64, s.cam.fwd, 1., &mut out.live),
                 Vein if veins => { let o = t.out(); self.glint(s, x + o.0 * 0.2, y + o.1 * 0.2, g + 1.25, t.id, 0.55, 6., [130, 235, 255], 1.); }
                 // One that has been struck has a body, and is drawn with those.
                 Spikes if t.state >= 2 && s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(Pose { act: Act::Open, t: (t.t / 0.09).min(1.), ..still(Figure::Spikes, [x, y, g], 0.) }),
@@ -650,10 +650,12 @@ impl Scene {
         lights.sort_unstable_by(|a, b| (a.x - eye[0]).hypot(a.y - eye[1]).total_cmp(&(b.x - eye[0]).hypot(b.y - eye[1])));
         (self.hand_dir, self.hand_color) = ([[0.; 4]; 2], [[0.; 4]; 2]);
         // A burning blade lights the room from the right hand.
-        if s.world.is_some_and(|w| w.player.blade_lit_until > s.time) {
-            let (c, k) = (s.cam, if s.even { 1. } else { 1. + (s.time * 17.).sin() * 0.1 + (s.time * 29.).sin() * 0.06 });
+        if let Some(w) = s.world.filter(|w| w.player.gear.blaze.lit != 0) {
+            // As much as there is fire on it: it dies away as that burns off.
+            let much = 0.45 + 0.55 * w.player.gear.blaze.lit.count_ones() as f32 / gem_core::blaze::LONG as f32;
+            let (c, k) = (s.cam, much * if s.even { 1. } else { self.unseen(s, UNSEEN - 1, eye, 0.06, 1.).0 });
             let at = [eye[0] + c.fwd[0] * 0.3 + c.right[0] * 0.3, eye[1] + c.fwd[1] * 0.3 + c.right[1] * 0.3, eye[2] - 0.2];
-            let color = [4.2 * k, 1.7 * k, 0.45 * k];
+            let color = burning::flame_color(w.player.blade_film(), 0.35).map(|c| c * k * 0.88);
             let at = if clear(s.floor, eye[0], eye[1], at[0], at[1], false) { at } else { [eye[0], eye[1], at[2]] };
             self.glow(s, at, 6.5, color, -0.12);
             self.on_hands([0.2, 0.7, 0.4], color.map(|c| c * 0.16));

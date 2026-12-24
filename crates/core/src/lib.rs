@@ -6,6 +6,7 @@ pub mod bench;
 pub mod beings;
 pub mod blind;
 pub mod blame;
+pub mod blaze;
 pub mod blows;
 pub mod bot;
 pub mod building;

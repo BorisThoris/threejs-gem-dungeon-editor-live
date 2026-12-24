@@ -28,11 +28,13 @@ pub struct Gear {
     pub loads_until: f32,
     /// What is bound to each weapon's edge, over the iron, and what it is wet with.
     pub bound: crate::craft::Bound,
+    /// The fire on the blade in hand.
+    pub blaze: crate::blaze::Blaze,
 }
-crate::pack::pack!(Gear { dull, plates, cracked, drip, fuel, blades, shield, raise, loads_until, bound });
+crate::pack::pack!(Gear { dull, plates, cracked, drip, fuel, blades, shield, raise, loads_until, bound, blaze });
 /// As it was made: whole, and with oil in the lantern.
 impl Default for Gear {
-    fn default() -> Gear { Gear { dull: Default::default(), plates: None, cracked: false, drip: 0., fuel: Stuff::Oil, blades: Default::default(), shield: None, raise: 0., loads_until: 0., bound: Default::default() } }
+    fn default() -> Gear { Gear { dull: Default::default(), plates: None, cracked: false, drip: 0., fuel: Stuff::Oil, blades: Default::default(), shield: None, raise: 0., loads_until: 0., bound: Default::default(), blaze: Default::default() } }
 }
 impl Gear {
     /// What a delver comes down with.
@@ -129,7 +131,7 @@ pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
             let blade = |i: usize| edge.iter().any(|e| p.slots[e.1].part == p.slots[i].part);
             let (mut rim, flat): (Vec<usize>, Vec<usize>) = iron.iter().copied().filter(|i| blade(*i)).partition(|i| near(*i));
             rim.sort_unstable_by_key(|i| (mix(*i as u32, 91), *i));
-            crate::craft::dress(&mut b, &g.bound, w, &rim, &flat);
+            crate::craft::dress(&mut b, g, w, &rim, &flat, crate::blaze::along(f));
         }
         // Notches one after another, no two in the same place, each wider as the next ones come.
         let mut nicks: Vec<V> = vec![];

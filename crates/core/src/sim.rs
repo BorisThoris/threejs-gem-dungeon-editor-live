@@ -773,7 +773,7 @@ impl World {
         if any { self.noise(x, y, noise::HIT, true); }
         self.wear(any);
         if shove { self.cold_hand(); }
-        if fire && !shove { self.light_blade(); }
+        if fire && !shove { self.light_blade(0.8); }
         if !shove { self.swept(reach, arc.to_radians(), any); }
         self.sim.fist = false;
         if shove { self.fist_wears(any, reach); if !any { self.slab_thrown(); } }

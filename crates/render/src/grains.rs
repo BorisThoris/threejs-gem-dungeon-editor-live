@@ -280,6 +280,9 @@ impl Grains {
         fire
     }
 
+    /// Where a place in one of the parts of what was `held` last is, in the world.
+    pub fn in_hand(&self, part: u16, at: V) -> V { self.items.last().and_then(|i| self.parts.get(i.parts.0 as usize + part as usize)).map_or(V::default(), |p| p.put(at)) }
+
     /// Puts a figure's slots on the card the first time it is seen: those that show from afar first.
     fn fig(&mut self, f: Figure) -> &Fig {
         let k = f as usize;
