@@ -149,12 +149,12 @@ fn bend(r: Ring, with: Ring, state: State, size: f32) -> (f32, f32) {
 }
 
 /// The ring of what is struck or broken as it is now, by what it has drunk. Water in it dulls it. Frozen, what would give or splinter
-/// has ice all through it, and that is what is heard.
+/// has ice all through it, and that is what is heard: three parts of its pitch are the ice's.
 pub(crate) fn as_is(t: Touch) -> Ring {
     let r = t.on.ring();
     let drinks = matches!(t.on.breaks(), Breaks::Splinters | Breaks::Gives);
     match t.state {
-        State::Frozen if drinks => { let ice = Stuff::Ice.ring(); Ring { timbre: ice.timbre, pitch: (r.pitch * ice.pitch).sqrt(), decay: ice.decay, grit: r.grit.max(ice.grit), hard: r.hard.max(ice.hard), ..r } }
+        State::Frozen if drinks => { let ice = Stuff::Ice.ring(); Ring { timbre: ice.timbre, pitch: ice.pitch * (r.pitch / ice.pitch).powf(0.25), decay: ice.decay, grit: r.grit.max(ice.grit), hard: r.hard.max(ice.hard), ..r } }
         State::Soaked => Ring { pitch: r.pitch * 0.8, decay: r.decay * 0.4, grit: r.grit * 0.2, hard: r.hard * 0.8, ..r },
         State::Parched => Ring { pitch: r.pitch * 1.16, grit: (r.grit * 2.).max(0.4), ..r },
         _ => r,

@@ -45,7 +45,7 @@ pub fn blow(k: &mut Kit, t: Touch, run: u32) {
     let soft = 1. - on.hard;
     if soft > 0.7 {
         // What is soft smacks, and is wet if it holds much.
-        k.t(Tone { src: Noise, pass: Some(Low), c: 455. + 715. * by.hard + 2080. * on.hard, cto: 208. + 364. * on.hard, ct: 0.05, a: 0.001, d: 0.05 + 0.09 * soft, amp: g * (0.35 + 0.65 * soft), drive: 0.4, loose: 0.1, ..T });
+        k.t(Tone { src: Noise, pass: Some(Low), c: 320. + 500. * by.hard + 1450. * on.hard, cto: 146. + 255. * on.hard, ct: 0.05, a: 0.001, d: 0.05 + 0.09 * soft, amp: g * (0.35 + 0.65 * soft), drive: 0.4, loose: 0.1, ..T });
         rain(k, Shower { rate: 90., end: 20., secs: 0.08 + 0.1 * t.force, lo: 190., hi: 1100., ring: 0.03, up: 0.5, ..S }, 0.4 * g, 0.012, 0.);
     } else {
         // The crack of what is hard has the colour of its own pitch.
