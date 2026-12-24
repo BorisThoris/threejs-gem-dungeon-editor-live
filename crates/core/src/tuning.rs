@@ -1811,6 +1811,8 @@ pub mod secrets {
     /// How far such a light shines, in tiles, and how many rooms on the way down may be without one between two that have.
     pub const GLIM_SHINES: f32 = 5.4;
     pub const GLIMS_APART: usize = 1;
+    /// Tiles from which one counts as in view: no two are, from anywhere.
+    pub const GLIM_SEEN: i32 = 16;
     pub const BLADE: f32 = 1.;
     pub const BALL: f32 = 0.6;
     pub const BILE: f32 = 0.5;
@@ -2998,6 +3000,8 @@ pub mod sands {
     pub const LEAST: f32 = 0.0005;
     /// How many cells are asked in a step whether they dry.
     pub const DRIES: usize = 16;
+    /// In how many steps all are asked once whether they bake or slake.
+    pub const TURNS: usize = 16;
     /// How near under its top water stands in sand that a foot or a stone goes into, how deep that has to lie, how fast it goes
     /// down, in tiles a second, and what of the sand's depth stays under it.
     pub const CRUST: f32 = 0.15;

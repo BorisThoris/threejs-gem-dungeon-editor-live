@@ -33,6 +33,9 @@ impl Pools {
     pub(crate) fn heaped_in(&self, at: u32) -> f32 { self.place(at).filter(|i| *i >= self.runs).map_or(0., |i| self.cells[i].deep) }
     /// Whether water has got into anything that heaps.
     pub(crate) fn soaked(&self) -> bool { self.cells[self.runs..].iter().any(|c| c.wet > 0.) }
+    /// How many cells have something in them that heaps.
+    pub(crate) fn heaps(&self) -> usize { self.cells.len() - self.runs }
+    fn beat(&self) -> usize { self.run.beat as usize }
     pub(crate) fn of_heap(&self, at: u32) -> bool { self.place(at).is_some_and(|i| i >= self.runs) }
 }
 
@@ -96,6 +99,7 @@ impl World {
     /// A few of the heaped cells a step dry, and what is wet looks about it again.
     pub(crate) fn sands_dry(&mut self) {
         self.sands_well();
+        self.heaps_turn();
         let (runs, all) = (self.pools.runs, self.pools.cells.len() - self.pools.runs);
         let n = all.min(DRIES);
         for _ in 0..n {
@@ -110,6 +114,22 @@ impl World {
             }
             let at = self.pools.cells[i].at;
             self.pools.wake(at);
+        }
+    }
+    /// What heaps and changes by heat or by what wets it, as clay and quicklime do, is looked at sixteen times as seldom as the
+    /// step, however much of it there is: it warns before it burns, and nobody may miss that.
+    fn heaps_turn(&mut self) {
+        let mut known: Option<(Stuff, bool)> = None;
+        for i in (self.pools.runs + self.pools.beat() % TURNS..self.pools.cells.len()).step_by(TURNS) {
+            let Some(c) = self.pools.cells.get(i).copied() else { break };
+            let turns = match known { Some((s, is)) if s == c.stuff => is, _ => c.stuff.row().warmth.bakes.is_some() || crate::slake::slakes(c.stuff) };
+            known = Some((c.stuff, turns));
+            if !turns { continue; }
+            let (x, y) = self.pools.spot(c.at);
+            if (!self.floor.made.is_empty() || !self.secrets.scenes.is_empty()) && self.kept(x, y) { continue; }
+            let secs = TURNS as f32 * DT;
+            if c.stuff.row().warmth.bakes.is_some() { self.bakes(i, secs); }
+            if let Some(i) = self.pools.place(c.at) { self.slakes(i, secs); }
         }
     }
     /// What wells up goes into what is heaped over it, and where nothing is it runs out on the floor.

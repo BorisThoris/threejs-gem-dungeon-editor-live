@@ -293,7 +293,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 assert!(world.lab_damp(deed, n(k), n(k + 1), 0.7, high) > 0, "nothing stands there: {line:?}");
             }
             "leaf" => world.lab_leaf(n(1), n(2)),
-            "thing" => { use gem_core::map::ThingKind::*; let k = [Crate, Barrel, Table, Brazier, Statue, Urn, Dart].into_iter().find(|k| format!("{k:?}") == w[1]).expect("a thing"); world.floor.add_thing(k, n(2), n(3), 0).on = k == Brazier; }
+            "thing" => { use gem_core::map::ThingKind::*; let k = [Crate, Barrel, Table, Brazier, Statue, Urn, Dart, Ward, Font, Sac, Bomb].into_iter().find(|k| format!("{k:?}") == w[1]).expect("a thing"); world.floor.add_thing(k, n(2), n(3), 0).on = k == Brazier; }
             "till" => { mode = Some(w[1].to_string()); secs = 20.; }
             "roll" => { rolling = true; if reel.is_none() { reel = Some(Reel::new(s, &format!("{dir}/{}.mp4", w[1]), 60.)); } }
             "rest" => rolling = false,

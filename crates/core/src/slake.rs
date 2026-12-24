@@ -22,6 +22,8 @@ impl World {
     /// What there is about a cell that wets what lies in it, and where that is to be had from, if it is used up.
     fn slaker(&self, at: u32, s: Stuff) -> Option<(Stuff, Option<u32>)> {
         let does = |o: Stuff| slaked(s, o).is_some();
+        // Water that was poured on it is between its own grains.
+        if does(Stuff::Water) && self.pools.place(at).is_some_and(|i| self.pools.cells[i].wet > 0.) { return Some((Stuff::Water, None)); }
         if let Some((o, n)) = self.heap_wet(at, REACH, does) { return Some((o, Some(n))); }
         let (x, y) = self.pools.spot(at);
         if !does(Stuff::Water) { return None; }

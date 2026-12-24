@@ -112,3 +112,21 @@ fn a_stone_goes_down_in_quick_sand_and_wood_does_not() {
     assert!(was[0] - is[0] > 0.4 && was[1] - is[1] < 0.35, "{was:?} {is:?}");
     adds_up(&w, Stuff::Sand);
 }
+
+/// The water is between the lumps then, and not beside them.
+#[test]
+fn quicklime_boils_when_water_is_poured_on_it() {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    (w.player.x, w.player.y) = (3.5, 10.5);
+    for _ in 0..3 { w.lab_pour(Stuff::Quicklime, 9.5, 6.5); }
+    wait(&mut w, 2.);
+    let had = w.pools.all_of(Stuff::Quicklime);
+    w.lab_pour(Stuff::Water, 9.5, 6.5);
+    assert!(w.pools.cells.iter().any(|c| c.stuff == Stuff::Quicklime && c.wet > 0.), "it went in");
+    wait(&mut w, 6.);
+    let left = w.pools.all_of(Stuff::Quicklime);
+    println!("{had} of quicklime, {left} after it, {} of lime", w.pools.all_of(Stuff::Lime));
+    assert!(left < had && w.pools.all_of(Stuff::Lime) > 0.);
+    assert_eq!((w.pools.over(Stuff::Quicklime), w.pools.over(Stuff::Lime)), (0., 0.));
+}

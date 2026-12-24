@@ -272,7 +272,7 @@ impl World {
         let (to, by) = (self.fired(c.at), (at - AIR) / long * secs);
         if to <= AIR + 1. && c.warm <= AIR + 1. { return; }
         let boils = Stuff::Water.row().warmth.boils.unwrap_or(f32::MAX);
-        if to > boils && c.warm >= boils - by && c.warm < at && self.heap_soaked(c.at) {
+        if to > boils && c.warm >= boils - by && c.warm < at && (c.wet > 0. || self.heap_soaked(c.at)) {
             // What is loose is blown about by it, and what is hard only waits until it is dry.
             if gem_matter::bank::rests(c.stuff).is_some() { self.bursts(c.at); }
             return;
