@@ -112,13 +112,6 @@ impl App {
         if let Some(s) = &self.steam { s.run(); }
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
         self.sound.frame(g.world.as_ref(), g.view, &g.events, g.paused, g.settings.volume, g.settings.music, dt);
-        // A floor that cannot be drawn yet is announced by the card between floors, and time stands still behind it. What was on the
-        // screen stays for this frame, since the menu that was left is what has been drawn for it.
-        let entered = std::mem::take(&mut g.entered);
-        if entered || g.ui.wait {
-            g.ui.wait = g.world.as_ref().is_some_and(|w| gfx.lacks(&w.floor));
-            if entered && g.ui.wait { return; }
-        }
         gfx.lens = g.lens();
         #[cfg(target_arch = "wasm32")]
         { gfx.idle = self.still > STILL; }
