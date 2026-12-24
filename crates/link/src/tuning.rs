@@ -11,6 +11,8 @@ pub const DELAY_LEAST: u32 = 2;
 pub const DELAY_MOST: u32 = 15;
 /// Steps between two times the delay grows; and how long all must have gone well before it shrinks by one.
 pub const GROWS: u32 = 40;
+/// It grows by as much as somebody had to wait, up to this.
+pub const GROWS_BY: i32 = 3;
 pub const CALM: u32 = 600;
 /// If growing follows shrinking so soon, it was wrong to shrink, and the next time takes twice as long, up to so long.
 pub const REGRET: u32 = 1200;
@@ -50,9 +52,9 @@ pub const KEPT: usize = 3600;
 pub const AHEAD: u32 = 120;
 /// Steps for one seat in one packet.
 pub const RUN: usize = 512;
-/// Menu choices in one step, and the letters of one.
+/// Menu choices in one step, and the letters of one: a step of each seat with all of them fits in one packet.
 pub const DOES: usize = 4;
-pub const WORDS: usize = 200;
+pub const WORDS: usize = 48;
 
 /// Turns between two tellings of who is there.
 pub const ROLL: u32 = 60;

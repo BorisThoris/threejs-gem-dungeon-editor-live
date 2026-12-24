@@ -4,11 +4,14 @@
 const SPAN: u32 = 30;
 
 #[derive(Default)]
-pub struct Gauge { now: Option<i32>, before: Option<i32>, n: u32, usual: Option<f32> }
+pub struct Gauge { now: Option<i32>, before: Option<i32>, n: u32, /// Turns in a row that nothing was there.
+    late: i32, usual: Option<f32> }
 impl Gauge {
     pub fn take(&mut self, spare: Option<i32>) {
         let Some(s) = spare else { *self = Gauge::default(); return };
-        self.now = Some(self.now.map_or(s, |n| n.min(s)));
+        self.late = if s < 0 { self.late + 1 } else { 0 };
+        let worst = s.max(-1) - (self.late - 1).max(0);
+        self.now = Some(self.now.map_or(worst, |n| n.min(worst)));
         self.usual = Some(self.usual.map_or(s as f32, |u| u + (s as f32 - u) * 0.05));
         self.n += 1;
         if self.n >= SPAN { (self.before, self.now, self.n) = (self.now, None, 0); }

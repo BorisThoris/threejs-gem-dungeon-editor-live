@@ -10,7 +10,7 @@ use gem_link::item::{self, Held, Item, Note};
 use gem_link::packet::{Got, Packet, Piece, Run, Said, Sits, State, Turn, Why};
 use gem_link::tuning::*;
 use gem_link::wire::{Bad, Net};
-use gem_link::{Peer, Told};
+use gem_link::{Peer, SEATS, Told};
 
 fn choice(r: &mut Rng) -> Between {
     let n = |r: &mut Rng| [0, 3, 17, usize::MAX][r.int(0, 3) as usize];
@@ -60,14 +60,16 @@ fn what_is_written_is_read_and_fits_in_a_packet() {
 /// Four seats that do everything at once still share one packet.
 #[test]
 fn the_fullest_turn_fits() {
-    let b = Between::Guess(vec![(Thing::ALL[Thing::ALL.len() - 1], Thing::ALL[Thing::ALL.len() - 1]); 30]);
-    assert!(item::fits(&b));
+    // As long as a real one gets, and longer than any that means something.
+    let last = Thing::ALL[Thing::ALL.len() - 1];
+    let b = Between::Swap(usize::MAX, usize::MAX);
+    assert!(item::fits(&b) && item::fits(&Between::Guess(vec![(last, last); 3])) && !item::fits(&Between::Guess(vec![(last, last); 30])));
     let all: Vec<Item> = (0..600).map(|k| Item { held: Held::from(&fidgets(1, k * 7, None)), does: vec![b.clone(); DOES], note: Note::Plays }).collect();
     let t = Turn { cur: 1 << 30, mark: Some((3, 4)), got: Some(Got { id: u32::MAX, first: 1, after: 1 }), runs: (0..4).map(|seat| Run { seat, from: 1, items: all.clone() }).collect(), ..Turn::default() };
     let b = Packet::Party { secret: 1, seat: 0, reign: 0, said: Said::Turn(t) }.write();
     assert!(b.len() <= MOST, "{}", b.len());
     let Some(Packet::Party { said: Said::Turn(t), .. }) = Packet::read(&b) else { panic!("it reads back") };
-    assert!(!t.runs[0].items.is_empty(), "at least a step gets through");
+    assert!(t.runs.len() == 4 && t.runs.iter().all(|r| !r.items.is_empty()), "at least a step of each gets through");
 }
 
 fn spoils(r: &mut Rng, mut b: Vec<u8>) -> Vec<u8> {
@@ -153,7 +155,7 @@ fn a_liar_in_the_party_breaks_nobodys_program() {
                 rig.net.forge(from, r.int(0, 2) as u16, lie);
             }
         }
-        for m in &rig.all { assert!(m.told.len() < 20_000); }
+        for m in &rig.all { let (steps, bytes) = m.s.keeps(); assert!(steps <= SEATS * 2 * KEPT && bytes <= 4 * SAVE_MOST, "{steps} steps, {bytes} bytes"); }
     }
 }
 

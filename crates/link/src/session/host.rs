@@ -183,7 +183,7 @@ impl<W: Party> Session<W> {
         if least < 0 {
             self.calm = 0;
             if self.delay < DELAY_MOST && self.grown > GROWS {
-                (self.delay, self.grown) = (self.delay + 1, 0);
+                (self.delay, self.grown) = ((self.delay + (-least).min(GROWS_BY) as u32).min(DELAY_MOST), 0);
                 self.gauge.anew();
                 if self.shrunk.take().is_some_and(|n| n < REGRET) { self.calm_for = (self.calm_for * 2).min(CALM_MOST); }
             }

@@ -250,7 +250,7 @@ impl<W: Party> Session<W> {
     }
     /// What is the same in all that is said now.
     fn saying(&self) -> Turn {
-        Turn { no: self.no, cur: self.cur, acks: std::array::from_fn(|k| self.streams[k].last()), base: self.base, spare: self.gauge.least().unwrap_or(127).clamp(-1, 127) as i8, usual: gauge::pack(self.gauge.usual()), delay: self.delay as u8, ..Turn::default() }
+        Turn { no: self.no, cur: self.cur, acks: std::array::from_fn(|k| self.streams[k].last()), base: self.base, spare: self.gauge.least().unwrap_or(127).clamp(-100, 127) as i8, usual: gauge::pack(self.gauge.usual()), delay: self.delay as u8, ..Turn::default() }
     }
 
     // ------------------------------------------------------------ for the shell
@@ -292,6 +292,8 @@ impl<W: Party> Session<W> {
         let (Some(mine), Some(all)) = (self.gauge.usual(), self.usual) else { return 1. };
         1. + ((mine - all) * PACE_PER).max(-PACE_MOST).min(PACE_MOST)
     }
+    /// Steps and bytes of saves that are kept, over all seats: neither may ever grow without end.
+    pub fn keeps(&self) -> (usize, usize) { (self.streams.iter().map(|s| (s.last() + 1 - s.first()) as usize).sum(), self.load.as_ref().map_or(0, |l| l.bytes.len()) + self.seats.iter().flatten().filter_map(|s| s.offer.as_ref()).map(|o| o.bytes.len()).sum::<usize>()) }
     /// Says goodbye. The party goes on without this machine, and this one's world stays as it is.
     pub fn leave(&mut self, line: &mut dyn Line) {
         if self.stage == Stage::Party {
