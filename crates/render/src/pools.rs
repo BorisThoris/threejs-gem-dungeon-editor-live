@@ -10,6 +10,7 @@ use gem_core::World;
 use gem_core::inspect::Lens;
 use gem_core::litter::Fallen;
 use gem_core::places::Which;
+use gem_core::map::Floor;
 use gem_core::snow::Flakes;
 use gem_core::traces::Trace;
 use gem_core::tuning::wet::CELLS;
@@ -43,6 +44,8 @@ pub struct Pools {
     /// What the card has, and what it should have. r: one more than the stuff, g: how deep, b: `left_here`, and `CHARGED` if a
     /// charge runs through it, a: what grows over it, as `growing` packs it.
     card: Vec<[u8; 4]>, now: Vec<[u8; 4]>, wet: Vec<u32>, was: Vec<u32>,
+    /// Cells at the foot of walls that stand in wet ground, and what is written of that. Once for a floor.
+    feet: Vec<(u32, u8)>,
     /// Seconds until the snow is looked at again, what it was then, and whether every cell has to be gone through for it.
     thaw: f32, flakes: u32, snows: bool, /// Whether snow or its melt may be in any cell of the card.
     pub lies: bool, /// What has to be sent.
@@ -77,6 +80,7 @@ impl Pools {
         // The card has the last of it a moment longer than the world.
         self.lies = world.is_some_and(|w| w.snow.lies()) || self.lies && !self.snows;
         if same && !over && !self.snows && (self.wait > 0. || self.wet.is_empty() && world.is_none_or(|w| w.traces.cells.is_empty())) { return None; }
+        if floor != self.floor { self.feet = world.map_or(vec![], |w| feet(&w.floor)); }
         (self.rev, self.floor, self.wait) = (rev, floor, LOOK);
         self.write(world);
         (!self.new.is_empty()).then_some(&self.new)
@@ -88,6 +92,7 @@ impl Pools {
         self.wet.clear();
         for i in &self.was { self.now[*i as usize] = [0; 4]; }
         self.lights.clear();
+        for (i, k) in &self.feet { self.now[*i as usize][2] = *k; self.wet.push(*i); }
         if let Some(w) = world {
             let across = w.pools.w.max(1);
             let place = |x: i32, y: i32| (x >= 0 && y >= 0 && x < WIDE as i32 && y < WIDE as i32).then_some(y as usize * WIDE + x as usize);
@@ -101,12 +106,12 @@ impl Pools {
             for c in &w.traces.cells {
                 let (x, y, left) = (*c as i32 % across, *c as i32 / across, left_here(w, *c));
                 if left == 0 { continue; }
-                if let Some(i) = place(x, y) { self.now[i][2] = left; self.wet.push(i as u32); }
+                if let Some(i) = place(x, y) { self.now[i][2] = over(self.now[i][2], left); self.wet.push(i as u32); }
                 let edge = |v: i32| match v.rem_euclid(CELLS) { 0 => -1, k if k == CELLS - 1 => 1, _ => 0 };
                 for (dx, dy) in [(edge(x), 0), (0, edge(y)), (edge(x), edge(y))] {
                     let (x, y) = (x + dx, y + dy);
                     if (dx, dy) == (0, 0) || !solid(&w.floor, x.div_euclid(CELLS), y.div_euclid(CELLS)) { continue; }
-                    if let Some(i) = place(x, y) { self.now[i][2] = self.now[i][2].max(left); self.wet.push(i as u32); }
+                    if let Some(i) = place(x, y) { self.now[i][2] = over(self.now[i][2], left); self.wet.push(i as u32); }
                 }
             }
             // It lies right up to a wall, so the wall has it too: or the edge would be drawn where the wall begins.
@@ -115,12 +120,12 @@ impl Pools {
                 for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
                     let (x, y) = (x + dx, y + dy);
                     if !solid(&w.floor, x.div_euclid(CELLS), y.div_euclid(CELLS)) { continue; }
-                    if let Some(i) = place(x, y) { self.now[i] = texel(c); self.wet.push(i as u32); }
+                    if let Some(i) = place(x, y) { let was = self.now[i][2]; self.now[i] = texel(c); self.now[i][2] = over(was, self.now[i][2]); self.wet.push(i as u32); }
                 }
             }
             for c in &w.pools.cells {
                 let (x, y) = (c.at as i32 % across, c.at as i32 / across);
-                if let Some(i) = place(x, y) { self.now[i] = texel(c); self.wet.push(i as u32); }
+                if let Some(i) = place(x, y) { let was = self.now[i][2]; self.now[i] = texel(c); self.now[i][2] = over(was, self.now[i][2]); self.wet.push(i as u32); }
                 let row = c.stuff.row();
                 if let Some(f) = row.flow.filter(|_| row.glow >= SHINES) {
                     // Cells within a tile or so of each other are one light.
@@ -199,6 +204,32 @@ impl Pools {
 /// What fire, cold and water have left in a cell, as `left` in the shader takes it apart: three bits of char, two of frost and
 /// two of damp. The top bit is `CHARGED`.
 fn left_here(w: &World, cell: u32) -> u8 { let k = |t| w.traces.level(t, cell); k(Trace::Char) >> 5 | k(Trace::Rime) >> 6 << 3 | k(Trace::Damp) >> 6 << 5 }
+/// Two of them in one cell: of each kind as much as there is more of.
+fn over(a: u8, b: u8) -> u8 { [7, 3 << 3, 3 << 5].into_iter().fold(0, |s, m| s | (a & m).max(b & m)) }
+/// Every cell on either side of the line where a wall stands on open floor, and how wet the ground is there. Out in the country it
+/// is as wet as the last rain has made it, and that the shader knows.
+fn feet(f: &Floor) -> Vec<(u32, u8)> {
+    if f.is_land() { return vec![]; }
+    let mut out = vec![];
+    for i in 0..f.tiles.len() {
+        let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+        if !solid(f, x, y) { continue; }
+        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            if solid(f, x + dx, y + dy) { continue; }
+            let k = ((f.wet_ground(x, y) * 3.).round() as u8) << 5;
+            if k == 0 { break; }
+            let side = |d: i32, u: i32| match d { 1 => (CELLS - 1, CELLS), -1 => (0, -1), _ => (u, u) };
+            for u in 0..CELLS {
+                let ((ax, bx), (ay, by)) = (side(dx, u), side(dy, u));
+                for (cx, cy) in [(ax, ay), (bx, by)] {
+                    let (cx, cy) = (x * CELLS + cx, y * CELLS + cy);
+                    if cx >= 0 && cy >= 0 && cx < WIDE as i32 && cy < WIDE as i32 { out.push((cy as u32 * WIDE as u32 + cx as u32, k)); }
+                }
+            }
+        }
+    }
+    out
+}
 /// A charge runs through the cell, in the same byte.
 const CHARGED: u8 = 128;
 
@@ -274,6 +305,39 @@ mod tests {
         for c in &mut w.pools.cells { c.deep *= 0.5; }
         assert!(p.follow(Some(&w), 0.01).is_none(), "not looked at every frame");
         assert!(p.follow(Some(&w), 1.).is_some());
+    }
+
+    /// The foot of a wall is as dark as the ground there is wet, and no wall is because it is a wall.
+    #[test]
+    fn a_wall_is_damp_where_its_ground_is() {
+        // `CLIMBS` in level.wgsl, by look.
+        let by = |s: Stuff| s.soaks().climbs;
+        assert_eq!([Stuff::Wood, Stuff::Stone, Stuff::Stone, Stuff::Brick, Stuff::Brick, Stuff::Stone].map(by), [0.5, 0.9, 0.9, 1.2, 1.2, 0.9]);
+        let (mut wet, mut dry) = (0, 0);
+        for seed in 1..5 {
+            let w = World::new(seed, gem_core::data::Delver::ALL[0]);
+            let at: std::collections::HashMap<u32, u8> = feet(&w.floor).into_iter().collect();
+            for i in 0..w.floor.tiles.len() as i32 {
+                let (x, y) = (i % w.floor.w, i / w.floor.w);
+                if !solid(&w.floor, x, y) || solid(&w.floor, x + 1, y) || solid(&w.floor, x + 2, y) { continue; }
+                let there = at.contains_key(&((y * CELLS + 1) as u32 * WIDE as u32 + ((x + 1) * CELLS) as u32));
+                let is = w.floor.wet_ground(x, y) > 0.17;
+                assert!(there || !is, "{seed} {x} {y}");
+                if is { wet += 1; } else { dry += 1; }
+            }
+        }
+        assert!(wet > 20 && dry > 20, "{wet} wet, {dry} dry");
+        assert_eq!((over(3 << 5 | 2, 1 << 5 | 5), over(1 << 3, 2 << 3 | 1)), (3 << 5 | 5, 2 << 3 | 1));
+        // Water that was spilt before one leaves it so as well, until that has dried.
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        assert!(feet(&w.floor).is_empty());
+        w.lab_pour(Stuff::Water, 9.5, 2.3);
+        for _ in 0..60 { w.step(&gem_core::Input::default()); }
+        let mut p = Pools::default();
+        p.follow(Some(&w), 1.);
+        let c = p.card[(2 * CELLS) as usize * WIDE + (9 * CELLS + 1) as usize];
+        assert!(c[2] >> 5 & 3 > 0, "{c:?}");
     }
 
     #[test]
