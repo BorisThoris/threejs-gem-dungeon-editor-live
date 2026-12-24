@@ -189,3 +189,30 @@ fn whatever_is_made_of_it_breaks_and_lies_under_the_roof() {
         w.audit().unwrap();
     }
 }
+
+/// The pieces of a pillar and the stones it held up get into each other as they go opposite ways: each still gets where it goes, and
+/// is quiet there.
+#[test]
+fn what_goes_up_and_what_comes_down_get_past_each_other() {
+    use gem_core::map::ThingKind;
+    let (mut light, mut heavy) = (0, 0);
+    for (kind, bombs, x, y) in [(ThingKind::Pillar, 0, 9.5, 6.5), (ThingKind::Pillar, 0, 10.5, 6.5), (ThingKind::Pillar, 0, 8.5, 6.5), (ThingKind::Pillar, 0, 9.5, 5.5), (ThingKind::Pillar, 0, 8.5, 7.5), (ThingKind::Pillar, 0, 10.5, 7.5), (ThingKind::Pillar, 4, 9.5, 5.5), (ThingKind::Pillar, 4, 8.5, 7.5), (ThingKind::Crate, 1, 8.5, 7.5), (ThingKind::Table, 1, 10.5, 6.5)] {
+        let mut w = lab();
+        (w.player.x, w.player.y) = (3.5, 3.5);
+        let i = if kind == ThingKind::Pillar { w.lab_pillar(x, y); w.floor.things.iter().rposition(|t| t.kind == kind).unwrap() } else { w.lab_rest(kind, x, y) };
+        w.lab_made_of(i, Stuff::Lightstone);
+        w.step(&Input::default());
+        if bombs == 0 { w.lab_give(i); }
+        for k in 0..bombs { w.lab_bomb(x - 0.8 + 1.6 * (k % 2) as f32, y); wait(&mut w, 1.5); }
+        wait(&mut w, 25.);
+        // A stone may stay up only on light pieces that pull harder than all that lies on them.
+        let borne = |id: u32| w.lost.iter().any(|l| l.shard.as_ref().is_some_and(|s| s.carries(id)));
+        for l in &w.lost {
+            let Some(s) = &l.shard else { continue };
+            let half = (w.floor.ceil_at(l.at.0, l.at.1) - w.floor.ground_at(l.at.0, l.at.1)) * 0.5;
+            if s.falls < 0. { light += 1; assert!(l.at.2 > half, "{kind:?} at {x},{y}: a light piece stays at {:?}", l.at); } else { heavy += 1; assert!(l.at.2 < half || borne(l.id), "{kind:?} at {x},{y}: a stone hangs at {:?}", l.at); }
+        }
+        for _ in 0..180 { w.step(&Input::default()); assert!(w.lost.iter().all(|l| l.shard.is_none() || l.rests), "{kind:?} at {x},{y}: something twitches"); }
+    }
+    assert!(light > 30 && heavy > 10, "{light} up, {heavy} down");
+}
