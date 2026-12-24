@@ -675,7 +675,10 @@ pub mod stain {
 /// How creatures make do with what is left of them. See `crate::minds` and `crate::salvage`.
 pub mod pair {
     /// The floors on which Nine and Four may stand, one of them drawn for a run; how far apart they are at most when they begin,
-    /// and how far they see somebody.
+    /// and how far they see somebody. So many tiles off the shortest way through is still by the way.
+    pub const OFF_WAY: u16 = 7;
+    /// And never so near to where one comes in, in tiles.
+    pub const FROM_START: f32 = 8.;
     pub const FLOORS: [u32; 5] = [1, 1, 2, 2, 3];
     pub const APART: f32 = 5.;
     pub const WATCHES: f32 = 9.;
