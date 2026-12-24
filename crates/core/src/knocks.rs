@@ -146,7 +146,8 @@ mod tests {
                 heard += n;
                 assert_eq!(a.events.len(), b.events.len() + n, "{seed} at {step}");
                 if step % 60 == 0 { assert_eq!(crate::tape::sums(&a), crate::tape::sums(&b), "{seed} at {step}"); }
-                (a.events.clear(), b.events.clear());
+                a.events.clear();
+                b.events.clear();
                 if a.phase != Phase::Play && a.phase != Phase::Descend { break; }
             }
         }
