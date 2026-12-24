@@ -20,14 +20,16 @@ pub fn figure(kind: MobKind) -> Figure {
     match kind { Warden => Figure::Warden, Bonehand => Figure::Bonehand, Cutpurse => Figure::Cutpurse, Harrier => Figure::Harrier, Keeper => Figure::Keeper, Reaper => Figure::Reaper, Crown => Figure::Crown, Husk => Figure::Husk, Rat => Figure::Rat, Toad => Figure::Toad, Moth => Figure::Moth, Bats => Figure::Bat, Wisp => Figure::Wisp, Sentry => Figure::Sentry,
         Louse => Figure::Louse, Stoat => Figure::Stoat,
         Golem => Figure::Golem, Clockwork => Figure::Clockwork, Slime => Figure::Slime, Gob => Figure::Gob,
-        Olm => Figure::Olm, Chiton => Figure::Chiton }
+        Smith => Figure::Smith, Lamplighter => Figure::Lamplighter, Watcher => Figure::Watcher,
+        Olm => Figure::Olm, Chiton => Figure::Chiton,
+        k => crate::kept::figure(k).expect("whoever is not named here is a sheet") }
 }
 /// The same in the armour it died in, if it has that on.
 pub fn dressed(kind: MobKind, clad: bool) -> Figure { if clad { Figure::Ironhand } else { figure(kind) } }
 /// Whether a creature comes apart at all. The Keeper is one stone.
-pub fn parts(kind: MobKind) -> bool { crate::beings::made(kind) || matches!(kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Harrier | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton | MobKind::Crown) }
+pub fn parts(kind: MobKind) -> bool { crate::beings::made(kind) || crate::folk::is(kind) || matches!(kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Harrier | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton | MobKind::Crown) }
 /// Whether loose grains climb onto it. What the Crown loses it has lost.
-fn knits(kind: MobKind) -> bool { parts(kind) && kind != MobKind::Crown }
+fn knits(kind: MobKind) -> bool { parts(kind) && !crate::folk::is(kind) && kind != MobKind::Crown }
 /// What is left of its heat when it is fixed to a body: what burns goes out, and only what holds warmth keeps any.
 fn kept(s: Stuff, heat: u8) -> u8 { if heat > ALIGHT || s.row().warmth.takes <= 0. { 0 } else { heat } }
 /// Whether it can take fire. The Wardens are iron, and what fire there is in them is their own.
@@ -35,11 +37,12 @@ pub fn burnable(kind: MobKind) -> bool { parts(kind) && !matches!(kind, MobKind:
 /// Ether in a whole creature. The Warden's keeps little, or it would be a well.
 fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::Rat | Figure::Louse => 2., Figure::Stoat => 4., Figure::Harrier => 16., Figure::Bonehand | Figure::Ironhand | Figure::Cutpurse => 12.,
     Figure::Golem => 20., Figure::Clockwork => 8., Figure::Slime => 12., Figure::Gob => 5.,
-    Figure::Olm => 8., Figure::Chiton => 4., _ => 0. } }
+    Figure::Olm => 8., Figure::Chiton => 4., f => crate::kept::worth(f) } }
 /// What a fire may take from the player: never anything a floor needs. (A chest is wood too.)
 pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Barrel | Crate | Table | Shelf | Banner | Web | Tub | Cask | Sac | Sporecap
     | Sluice | Post | Cleat | Boards
-    | Oak | Pine | Birch | Bush | Log) }
+    | Oak | Pine | Birch | Bush | Log
+    | Ledge | Bed) }
 /// The same of one that stands there: the boards of an open gate are up in its frame, out of the way of any fire.
 pub(crate) fn takes_fire(t: &Thing) -> bool { flammable(t.kind) && !(t.kind == ThingKind::Sluice && t.on)
     || t.kind == ThingKind::Coffer && crate::hoard::Case::of(t).burns() }
@@ -210,7 +213,7 @@ pub(crate) struct Lean { plan: &'static Plan, at: Vec<V>, runs: Vec<(u16, u32, u
 pub(crate) fn lean(f: Figure) -> &'static Lean {
     use std::sync::OnceLock;
     static ALL: [OnceLock<Lean>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
-    ALL[f as usize].get_or_init(|| {
+    let make = || {
         let plan = plan(f);
         let each = worth(f) / plan.slots.len() as f32;
         let mut l = Lean { plan, at: plan.slots.iter().map(|s| s.at).collect(), runs: vec![], heart: vec![], whole: [0; Zone::COUNT], laid: [0; Zone::COUNT], clad: plan.slots.iter().filter(|s| s.worn).count() as u32, skin: plan.slots.iter().map(|s| Skin { rgb: s.rgb, stuff: s.stuff, held: true, heat: 0, glow: s.glow, frail: 0, worth: each }).collect() };
@@ -221,7 +224,8 @@ pub(crate) fn lean(f: Figure) -> &'static Lean {
             l.laid[s.over as usize] += s.worn as u32;
         }
         l
-    })
+    };
+    match gem_matter::sheet::of(f) { Some(s) => s.keep(1, make), None => ALL[f as usize].get_or_init(make) }
 }
 impl Lean {
     /// Nothing in it is the middle that the rest hangs on.
@@ -741,6 +745,7 @@ impl World {
         self.gear_step();
         self.craft_step();
         self.powers_step();
+        self.wounds_step();
         // A dry lamp drinks.
         let p = &mut self.player;
         if p.lamp_up && p.oil < 1. && p.ether > 0. { p.oil = 1.; p.ether = (p.ether - LAMP_DRINKS * DT).max(0.); }
@@ -774,6 +779,8 @@ impl World {
         // The beam, and what the eyes take in: the cosines of their half angles.
         let (look, wide, narrow) = ((face.cos(), face.sin()), 1.05f32.cos(), BEAM_HALF.cos());
         let beam = if self.player.lamp_up && self.player.raise > 0.8 { (self.player.sees * BEAM_REACH).min(14.) } else { 0. };
+        // Whoever has something to bind leaves the cloth where it is, to bind it with.
+        let rags = self.player.wounds.binds().is_some();
         let mut pieces = std::mem::take(&mut self.sim.pieces);
         // One that was broken in the last pass has let everybody go by now.
         let turns: Vec<Part> = pieces.iter_mut().map(|p| {
@@ -810,7 +817,7 @@ impl World {
             let ahead = dx * look.0 + dy * look.1;
             // Whoever looks at them from close by has them: out of the air too, if they are long about falling.
             let ripe = match g.mind { Mind::Fly => 0.35 + 0.7 * whim(k), Mind::Lie | Mind::Creep => 0.1 + 0.4 * whim(k), _ => f32::MAX };
-            if think && (g.worth > 0. || self.salvages(g.stuff)) && g.heat <= 0.8 && g.t > ripe && d < UNRAVEL_REACH && (d < 0.8 || ahead > d * wide) && g.worth <= self.room() && self.seen(g.x, g.y) {
+            if think && (g.worth > 0. || self.salvages(g.stuff)) && g.heat <= 0.8 && g.t > ripe && d < UNRAVEL_REACH && !(rags && g.stuff == Stuff::Cloth) && (d < 0.8 || ahead > d * wide) && g.worth <= self.room() && self.seen(g.x, g.y) {
                 self.lift(k);
                 (g.mind, g.t, g.pinned, g.host) = (Mind::Reel, 0., false, (whim(k) < 0.5) as u32);
                 self.sim.coming += g.worth;
@@ -1318,6 +1325,7 @@ impl World {
         self.pools.audit()?;
         self.growth.audit()?;
         self.player.gear.audit()?;
+        self.player.wounds.audit()?;
         if let Some(c) = self.pools.cells.iter().find(|c| { let p = self.pools.spot(c.at); self.floor.tile(p.0, p.1) == Tile::Water && c.stuff.row().warmth.melts.is_none() }) { return Err(format!("{c:?} lies in standing water")); }
         let mut heaps = vec![0u32; self.sim.heaps.len()];
         for (k, g) in self.grains.iter().enumerate() {
