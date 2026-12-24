@@ -13,18 +13,6 @@ fn weather(c_in: vec3f, px: vec2i, p: vec3f, n: vec3f, way: vec3f, away: f32) ->
     var c = c_in;
     let light = g.fill.rgb + g.sunlight.rgb * 0.12 + vec3f(g.soak.y * 0.8);
     let still = g.wet.z > 0.5;
-    if (g.fall.z > 0.01) {
-        // Mist lies low and drifts: thick over water and hollows, thin on the hills.
-        var thick = 0.0;
-        let end = min(away, 42.0);
-        for (var k = 0; k < 5; k++) {
-            let q = g.eye.xyz + way * end * (f32(k) + bayer(px)) / 5.0;
-            let low = exp(-max(q.z - 0.2, 0.0) * 0.7);
-            thick += low * (0.25 + 1.5 * noise(q.xy * 0.22 - g.wind.xy * 0.02 * g.wind.w));
-        }
-        let much = 1.0 - exp(-thick / 5.0 * end * 0.085 * g.fall.z);
-        c = mix(c, mix(g.horizon.rgb, g.fill.rgb, 0.5) * 0.9, floor(much * 14.0 + bayer(px)) / 14.0 * 0.92);
-    }
     if (g.fall.x > 0.01) {
         // Rain: straight lines on four sheets, slanted by the wind, each drop its own length.
         c = mix(c, g.fill.rgb * 0.42, (1.0 - exp(-away * 0.022 * g.fall.x)) * 0.8);
@@ -80,11 +68,14 @@ fn weather(c_in: vec3f, px: vec2i, p: vec3f, n: vec3f, way: vec3f, away: f32) ->
 /// What lies on open ground: snow, first in the hollows between the pixels, or a wet shine. `gloss` is how much it shines.
 struct Lies { rgb: vec3f, gloss: f32 }
 fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
-    if (g.fall.w < 0.01 && g.soak.x < 0.01) { return Lies(rgb, 0.0); }
+    if (g.fall.w < 0.01 && g.soak.x < 0.01 && g.soak.z < 0.01) { return Lies(rgb, 0.0); }
     let o = cell_at(vec2i(floor(p.xy)));
     if (!o.solid && o.ceil < 90.0 && p.z < o.ceil) { return Lies(rgb, 0.0); }
     let q = floor(p.xy * 16.0);
-    let deep = g.fall.w * 1.35 - 0.35 * noise(q * 0.09) - 0.25 * hash(q);
-    if (deep * up > 0.12) { return Lies(vec3f(0.66, 0.72, 0.82) * (0.88 + 0.12 * noise(q * 0.2)), 0.0); }
-    return Lies(rgb * (1.0 - 0.35 * g.soak.x), 0.0);
+    let cold = 1.0 - hearth(p.xy);
+    let broad = noise(q * 0.09); let fine = hash(q);
+    let deep = g.fall.w * cold * 1.35 - 0.35 * broad - 0.25 * fine;
+    if (deep * up > 0.12) { return Lies(vec3f(0.66, 0.72, 0.82) * (0.88 + 0.12 * broad), 0.0); }
+    let rime = g.soak.z * cold * up * step(0.35, fine * 0.6 + 0.6 * broad) * 0.3;
+    return Lies(mix(rgb * (1.0 - 0.35 * g.soak.x), vec3f(0.50, 0.58, 0.68), rime), 0.0);
 }

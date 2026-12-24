@@ -72,6 +72,9 @@ const HEAD_ROWS: u32 = 4;
 const SKIN_ROWS: u32 = 256;
 /// Of those, what only the player's hands may have: both, a shove, and the weapon just put away. They have no look to fall back on.
 const HELD_ROWS: u32 = 32;
+// Who has which bits of a figure's flags. Ask team skin11 before you take a new one. 1 dead, 2 holes, 4 in the hand, 8 charred; 4 to 7 how sick,
+// in 16 steps (flux3, not in yet); 8 to 15 how wet; 16 to 23 how far it wakes (glow9, not in yet); 24 to 31 a tree's leaf, 0 for nothing
+// said (tree13, not in yet).
 const DEAD: u32 = 1;
 const HOLES: u32 = 2;
 const HAND: u32 = 4;
@@ -241,17 +244,16 @@ impl Grains {
     }
 
     /// What the player holds: `f` posed in the eye's own space, moved by `shift`, carried along with the eye and drawn
-    /// in front of everything, its iron as hot as `hot` says, 0 to 1. `body`: what is left of it. Says where its fire is, in the eye's space, if it has one.
-    pub fn held(&mut self, f: Figure, body: &Body, act: Act, t: f32, shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32) -> Option<V> {
+    /// in front of everything, its iron as hot as `hot` says, 0 to 1. `body`: what is left of it. Says where on the screen its fire is, -1 to 1 to the right and up, if it has one.
+    pub fn held(&mut self, f: Figure, body: &Body, act: Act, t: f32, shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32) -> Option<(f32, f32)> {
         let mut one = std::mem::take(&mut self.one);
         pose(f, act, t, &mut one);
-        // Framed for a view 640 wide at 430 pixels a unit; a wider or narrower view keeps them where they were on the screen.
-        let (sx, sy) = (cam.tan.0 * 430. / 320., cam.tan.1 * 430. / 180.);
+        let fit = crate::hands::Fit::of(f, cam.tan);
         let [e, r, u, w] = [cam.eye, cam.right, cam.up, cam.fwd].map(|v| V(v[0], v[1], v[2]));
-        let go = |v: V| w * v.0 + r * (v.1 * sx) + u * (v.2 * sy);
+        let go = |v: V| { let v = fit.put(v); w * v.0 + r * v.1 + u * v.2 };
         let from = self.parts.len() as u32;
         self.parts.extend(one.iter().map(|p| Part { at: e + go(p.at + shift), turn: gem_matter::R(go(p.turn.0), go(p.turn.1), go(p.turn.2)) }));
-        let fire = plan(f).flame.and_then(|(k, v)| one.get(k as usize).map(|p| p.put(v) + shift));
+        let fire = plan(f).flame.and_then(|(k, v)| one.get(k as usize).map(|p| p.put(v) + shift)).filter(|v| v.0 > 0.05).map(|v| fit.seen(v));
         self.one = one;
         let skin = self.skin(HELD | f as u32, f, body);
         self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., own: None, flash: 0., glow, cut: 99., flags: HAND });
@@ -419,10 +421,11 @@ impl Grains {
     }
 
     /// Fire that burns where it was lit and never spreads: torches and braziers. `w` across, `h` tall.
-    pub fn flame(&mut self, at: V3, w: f32, h: f32, count: usize, time: f32, seed: f32, fwd: V3, lean: (f32, f32)) {
+    pub fn flame(&mut self, at: V3, w: f32, h: f32, count: usize, time: f32, seed: f32, fwd: V3, lean: (f32, f32), sways: f32) {
         const HEAT: [[u8; 3]; 5] = [[0x7f, 0x24, 0x31], [0xc9, 0x36, 0x1f], [0xf0, 0x70, 0x1f], [0xff, 0xae, 0x3b], [0xff, 0xe3, 0x8a]];
         let n = V(-fwd[0], -fwd[1], 0.3).norm();
         let sway = (time * 2.3 + seed).sin() * 0.3 + (time * 5.1 + seed * 2.).sin() * 0.2;
+        let sway = sway * sways;
         for i in 0..count {
             let (a, b, c) = (whim(i), whim(i * 7 + 3), whim(i * 13 + 5));
             let age = (time * (1.1 + 0.8 * b) + c + seed).fract();

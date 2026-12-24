@@ -35,7 +35,8 @@ struct Globals {
     // The weather over the land (grass.rs): all nothing under a roof's floor and under a lens.
     wind: vec4f,     // which way it blows and how fast; how fast; how far its gusts have come
     fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
-    soak: vec4f,     // how wet the ground is; lightning; -; how much of the day it is
+    soak: vec4f,     // how wet the ground is; lightning; rime on what is out in the open; how much of the day it is
+    warmth: vec4f,   // the nearest place whose ground is warm from below: where, how far round, how much of it
     // The crowns of the trees next to the eye, two for each: its middle; one over how far it reaches, which is 0 for none. Then the way to the
     // sun from it, were it a ball; one over half its height.
     crowns: array<vec4f, 32>,
@@ -135,6 +136,15 @@ fn blows_at(p: vec2f) -> vec2f {
     let s = dot(p, to) * 0.35 - g.wind.w;
     return g.wind.xy * (0.75 + 0.4 * sin(s) + 0.25 * sin(s * 2.3 + (p.y * to.x - p.x * to.y) * 0.2));
 }
+/// Grass that a gust lays over shows its pale side: how light a meadow is at a point, blades and ground alike, so that the wind is
+/// seen to cross a hillside.
+fn gleam(p: vec2f) -> f32 {
+    // The same front as in `blows_at`, narrower and with a ragged edge, and a fainter lull behind it.
+    let to = g.wind.xy / max(g.wind.z, 0.01);
+    let y = p.y * to.x - p.x * to.y;
+    let s = sin(dot(p, to) * 0.35 - g.wind.w + 0.5 * sin(y * 0.7 + 2.0) + 0.3 * sin(y * 1.7));
+    return 1.0 + s * s * s * select(0.3, 0.65, s > 0.0) * min(g.wind.z * 0.25, 1.0) * (1.0 - 0.7 * g.fall.w);
+}
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2627, 0.678, 0.0593)); }
 fn to_srgb(c: vec3f) -> vec3f { let x = max(c, vec3f(0.0)); return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308)); }
 fn to_linear(c: vec3f) -> vec3f { return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045)); }
@@ -170,7 +180,7 @@ fn cell_at(t: vec2i) -> Cell { return cell_of(t, tile_at(t)); }
 fn cell_of(t: vec2i, o: vec4f) -> Cell {
     var c: Cell;
     c.solid = o.r > 0.5; c.slack = 0.02;
-    if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = o.g * 8.0; return c; }
+    if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = select(0.0, c.ground + o.g * 8.0, o.g > 0.0); return c; }
     let h = high(t, 0);
     c.ground = h.x; c.ceil = h.y; c.over = h.x;
     if (c.solid || c.ceil < 90.0) { c.over = high(t, 1).x; }
@@ -185,11 +195,11 @@ fn clear_of(o: vec4f, z: f32) -> bool { return g.disc.w > 0.5 && o.a < 0.998 && 
 /// Whether an open tile there has the sky over it.
 fn skyward(o: vec4f) -> bool { return g.disc.w > 0.5 && o.r < 0.5 && (u32(round(o.b * 255.0)) & 64u) != 0u; }
 /// Whether a ray goes through a tile between two heights with nothing in its way.
-fn passes(o: vec4f, low: f32, top: f32) -> bool {
+fn free_of(o: vec4f, low: f32, top: f32) -> bool {
     if (!clear_of(o, low)) { return false; }
     if (o.r > 0.5) { return g.sun.w > 0.5; }
-    let b = u32(round(o.b * 255.0));
-    return (b & 64u) != 0u || top < f32(b & 63u) * 0.5 - 2.0;
+    let b = round(o.b * 255.0);
+    return fract(b / 128.0) >= 0.5 || top < fract(b / 64.0) * 32.0 - 2.0;
 }
 /// How high the ceiling of a tile is.
 fn lid(t: vec2i) -> f32 { if (g.disc.w > 0.5) { return high(t, 0).y; } return tile_at(t).b * 8.0; }
@@ -216,55 +226,40 @@ fn smoke_at(p: vec3f) -> f32 {
     return thick * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, under));
 }
 
-/// How much light gets from b to a: a walk over the tile grid, the one the rules use (`nav::clear`), with height added:
-/// a ray also has to pass under every lintel, under a door that is only part way up, and over low furniture.
-fn reach(a: vec3f, b: vec3f) -> f32 {
-    let d = b - a;
-    let len = max(length(d.xy), 1e-3);
-    var t = vec2i(floor(a.xy));
-    let e = vec2i(floor(b.xy));
-    let grace = select(0.0, 1.05 / len, tile_at(t).r > 0.5);
-    let inv = 1.0 / max(abs(d.xy), vec2f(1e-5));
-    let st = select(vec2i(-1), vec2i(1), d.xy > vec2f(0.0));
-    let f = a.xy - vec2f(t);
-    var next = select(f, 1.0 - f, d.xy > vec2f(0.0)) * inv;
-    let wide = g.disc.w > 0.5;
-    // The far side of a pillar's own tile is in its shadow too.
-    let own = tile_at(t);
-    let mid = vec2f(t) + 0.5 - a.xy;
-    if (own.g > 0.0 && own.r < 0.5 && length(mid) > 0.46) {
-        var low = 0.0; if (wide) { low = high(t, 0).x; }
-        let k = dot(mid, d.xy) / (len * len);
-        if (a.z < low + own.g * 8.0 && k > 0.0 && k < 1.0 && length(mid - d.xy * k) < 0.35) { return 0.0; }
+/// What mist takes on a tile's length, `z` high over ground that is `on` high: it lies low, thick over water and hollows and thin on the hills.
+fn mist_at(z: f32, on: f32) -> f32 { return 0.085 * g.fall.z * exp(-0.7 * max(z - on - 0.2, 0.0) - 0.14 * max(on - g.zenith.w, 0.0)); }
+/// How high the ground of a tile is, whatever its heights are written in.
+fn foot(t: vec2i) -> f32 { if (g.disc.w > 0.5) { return high(t, 0).x; } return tile_at(t).a * 8.0 - 2.0; }
+/// What nobody is ever without: the eye's own least light. How it falls on things is `least` in compose.wgsl.
+const LEAST: f32 = 0.030;
+/// Whoever breathes and moves in thick air parts it about them: how much of it is left so far from the eye, and how much of it
+/// there is on all the way to there, against air that nobody stands in.
+fn parted(s: f32) -> f32 { return smoothstep(0.8, 5.0, s); }
+fn parted_to(s: f32) -> f32 { let x = clamp((s - 0.8) / 4.2, 0.0, 1.0); return (4.2 * x * x * x * (1.0 - 0.5 * x) + max(s - 5.0, 0.0)) / max(s, 0.1); }
+/// Dark, never blind: however thick the air is, it hides nothing within reach of a blade (`VEIL_NEAR`, as for the guards), no more than
+/// a third of what stands within a few steps, and further off no more than four fifths.
+fn most_hid(away: f32) -> f32 { return mix(0.32 * smoothstep(0.8, 3.0, away), 0.8, smoothstep(4.0, 12.0, away)); }
+/// What of something at `p` gets to the eye through the air, by two looks on the way: for what is drawn after the air is.
+fn gets_here(p: vec3f) -> f32 {
+    if (g.air.x <= 0.0 && g.fall.z <= 0.0) { return 1.0; }
+    var took = 0.0; let on = foot(vec2i(floor(p.xy)));
+    for (var k = 0; k < 2; k++) {
+        let q = mix(g.eye.xyz, p, 0.25 + 0.5 * f32(k));
+        took += takes_in(tile_at(vec2i(floor(q.xy))), vec2i(floor(q.xy)), q.z) * g.air.x + mist_at(q.z, on);
     }
-    // Written out and not by `cell_at`: most of what a frame costs is spent here, and on a floor without great heights a step is one look.
-    for (var i = 0; i < 40; i++) {
-        if (t.x == e.x && t.y == e.y) { return 1.0; }
-        var u = next.x;
-        if (next.x < next.y) { t.x += st.x; next.x += inv.x; } else { u = next.y; t.y += st.y; next.y += inv.y; }
-        if (u >= 1.0) { return 1.0; }
-        let o = tile_at(t);
-        if (u <= grace) { continue; }
-        let out_u = min(min(next.x, next.y), 1.0);
-        let z = a.z + d.z * u;
-        var top = o.b * 8.0 + 0.05; var stuff = o.g * 8.0;
-        if (wide) {
-            if (passes(o, min(z, a.z + d.z * out_u), max(z, a.z + d.z * out_u))) { continue; }
-            if (o.r > 0.5) { if (g.sun.w < 0.5 || z < high(t, 1).x) { return 0.0; } continue; }
-            let h = high(t, 0);
-            // A rise in the ground is in the way too.
-            if (z < h.x - 0.45) { return 0.0; }
-            top = h.y + 0.05; stuff += h.x;
-        }
-        else if (o.r > 0.5) { if (g.sun.w < 0.5 || z < o.a * 8.0 - 2.0) { return 0.0; } continue; }
-        if (z > top || a.z + d.z * out_u > top) { return 0.0; }
-        if (o.g > 0.0) {
-            let c = vec2f(t) + 0.5 - a.xy;
-            let k = dot(c, d.xy) / (len * len);
-            if (k > 0.0 && k < 1.0 && length(c - d.xy * k) < 0.35 && a.z + d.z * k < stuff) { return 0.0; }
-        }
-    }
-    return 0.0;
+    let away = distance(p, g.eye.xyz);
+    return max(exp(-took * 0.5 * away * parted_to(away)), 1.0 - most_hid(away));
+}
+
+const TAKES: f32 = 0.75;
+/// What the air of a tile takes from light on one tile's length, `under` its ceiling: `World::air_takes` says the same.
+fn takes_under(o: vec4f, under: f32) -> f32 {
+    let much = o.r * 2.2174;
+    return TAKES * much * much * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, under));
+}
+fn takes_in(o: vec4f, t: vec2i, z: f32) -> f32 {
+    if (o.r > 0.5 || o.r <= 0.0) { return 0.0; }
+    return takes_under(o, lid(t) - z);
 }
 
 // --- the colours of the land, by their names in palette.txt
@@ -313,9 +308,13 @@ const BIRCH_DARK: i32 = 41;
 const BIRCH_LIGHT: i32 = 42;
 /// A colour at this hour, so much of it as in the place where something is wrong.
 fn tint(name: i32, blight: f32) -> vec4f { return mix(g.fair[name], g.ill[name], blight); }
+/// How warm the ground is from below, 0 to 1: no snow lies there and no rime.
+fn hearth(p: vec2f) -> f32 { return g.warmth.w * (1.0 - smoothstep(0.7, 1.0, distance(p, g.warmth.xy) / max(g.warmth.z, 0.01) + 0.08 * sin(p.x * 4.0 + 3.0 * sin(p.y * 3.0)))); }
 /// How wrong things are, 0 to 1: at a point of the land, and in the sky that way out from the eye.
 fn blight_at(p: vec2f) -> f32 { return 0.0; }
 fn blight_toward(way: vec3f) -> f32 { return 0.0; }
+/// How much greener a meadow is on the deepest soil, in the measure of `broad`.
+const DEEP: f32 = 0.22;
 /// What a meadow is coloured like at a point, for the ground and for the blades on it: lush in the hollows, yellower where it is
 /// dry. `broad` is `noise(at * 0.17 + 5.0)`, `fine` is a throw for the pixel or the blade, `k` from its dark tone to its light one.
 fn meadow(at: vec2f, broad_: f32, fine: f32, k: f32, b: f32) -> vec3f {

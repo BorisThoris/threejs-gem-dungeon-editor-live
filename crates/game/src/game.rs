@@ -30,11 +30,14 @@ pub struct Game {
     pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
     pub alpha: f32, pub view: View, /// Plays by itself when set.
     pub bot: Option<Bot>,
-    store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, /// A run begins in the yard above and not on the first floor. Off until the place above is worth finding.
+    store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, /// A run begins in the yard above and not on the first floor. The shell sets it.
     pub hub: bool, home: gem_core::home::Home, dives: u32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
     pub tools: Tools,
     /// Whether runs are put on tape, and the one that is, or was last.
     taping: bool, tape: Option<Recorder>,
+    /// A run has been begun or come back to, and the shell has yet to ask whether its floor can be drawn.
+    pub entered: bool, /// The step of drawing that was found for this device, and the patience with it.
+    step: Option<(usize, f32)>,
 }
 
 impl Game {
@@ -47,10 +50,11 @@ impl Game {
         crate::keys::fill(&mut settings.keys);
         let saved = store.get("run");
         let saved = if World::resume(&saved).is_some() { saved } else { String::new() };
+        let step = store.get("step").split_once(' ').and_then(|(s, p)| Some((s.parse().ok()?, p.parse().ok()?)));
         Game {
             world: None, ui: Ui::new(atlas), out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, hub: false, dives: 0, lab: false, tools: Tools::default(),
-            taping: false, tape: None,
+            taping: false, tape: None, entered: false, step,
         }
     }
 
@@ -80,13 +84,14 @@ impl Game {
     }
     fn roll(&mut self, start: Start) { if self.taping { self.tape = self.world.as_ref().and_then(|w| Recorder::new(start, w)); } }
     /// Shows a world that somebody else moves: its time stands still here, and whatever is in its `events` is seen and heard.
-    pub fn watch(&mut self, w: World) { self.enter(w); self.tools.still = true; }
+    pub fn watch(&mut self, w: World) { self.enter(w); (self.tools.still, self.entered) = (true, false); }
     fn enter(&mut self, w: World) {
         self.tools.rest();
         self.tape = None;
         (self.counted, self.dives) = (w.stats.taken, w.ways.dives);
         self.view = View { yaw: w.player.face, pitch: 0. };
         (self.world, self.paused, self.owed, self.held, self.over, self.pending) = (Some(w), false, 0., 0., false, Input::default());
+        (self.entered, self.ui.wait) = (!self.lab, false);
         self.save();
     }
     /// The room for trying things in. It leaves no trace: no run is counted, and the one that is saved stays saved.
@@ -103,6 +108,13 @@ impl Game {
         self.lab = true;
         self.enter(w);
     }
+    /// How finely this device can draw, as the renderer has found out, and how long to be content with that. The player's own choice is a setting.
+    pub(crate) fn keep_step(&mut self, found: (usize, f32)) {
+        if self.step == Some(found) || self.step.is_none() && found.0 == 0 { return; }
+        self.step = Some(found);
+        self.store.put("step", &format!("{} {}", found.0, found.1));
+    }
+    pub(crate) fn kept_step(&self) -> Option<(usize, f32)> { self.step }
     /// Shelves for set-ups of the lab: none of them is a run, and no run is touched by them.
     pub(crate) fn keep_scene(&self, slot: usize, text: &str) { self.store.put(&format!("lab{}", slot + 1), text); }
     pub(crate) fn kept_scene(&self, slot: usize) -> String { self.store.get(&format!("lab{}", slot + 1)) }
@@ -136,7 +148,7 @@ impl Game {
     fn step(&mut self, dt: f32, hands: &Hands) {
         let playing = self.playing();
         let Some(w) = &mut self.world else { return };
-        if self.paused { return; }
+        if self.paused || self.ui.wait { return; }
         let view = &mut self.view;
         if playing && self.bot.is_none() && w.player.act != Act::Dead {
             view.yaw = (view.yaw + hands.look.0).rem_euclid(std::f32::consts::TAU);
@@ -177,6 +189,7 @@ impl Game {
             if let Some(b) = &mut self.bot { *p = b.play(w); }
             let floor = (w.depth, w.cycle);
             if self.lab { self.tools.past.keep(w); }
+            w.set_bites(self.settings.wounds);
             w.step(p);
             // A new floor starts looking where its first room opens.
             if floor != (w.depth, w.cycle) { *view = View { yaw: w.player.face, pitch: 0. }; }
@@ -279,7 +292,7 @@ fn assist(w: &World, yaw: f32) -> f32 {
 
 fn settings_text(s: &Settings) -> String {
     let b = |v: bool| v as u8;
-    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} quality={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.quality,
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality,
         s.keys.map(|k| k.to_string()).join(","))
 }
 fn settings_from(t: &str) -> Settings {
@@ -291,6 +304,7 @@ fn settings_from(t: &str) -> Settings {
             "shake" => s.shake = on, "flashes" => s.flashes = on, "toggle_sprint" => s.toggle_sprint = on, "captions" => s.captions = on, "contrast" => s.high_contrast = on,
             "scale" => s.ui_scale = n.unwrap_or(1.).clamp(1., 2.) as u32, "fullscreen" => s.fullscreen = on, "touch" => s.touch_controls = on,
             "fov" => s.fov = n.unwrap_or(s.fov).clamp(70., 110.), "turn" => s.sensitivity = n.unwrap_or(s.sensitivity).clamp(0.2, 3.), "invert" => s.invert_y = on, "bob" => s.bob = on, "calm" => s.calm = on, "marks" => s.marks = on,
+            "wounds" => s.wounds = gem_core::wounds::Bites::ALL.into_iter().find(|b| b.word().eq_ignore_ascii_case(v)).unwrap_or_default(),
             "quality" => s.quality = n.unwrap_or(0.).clamp(0., (gem_ui::QUALITY.len() - 1) as f32) as u32,
             "keys" => for (to, k) in s.keys.iter_mut().zip(v.split(',')) { *to = k.parse().unwrap_or(0); },
             _ => {}
@@ -304,9 +318,9 @@ mod tests {
     use super::*;
     #[test]
     fn settings_survive_the_trip() {
-        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, quality: 2, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
+        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
         assert_eq!(settings_from(&settings_text(&s)), s);
-        assert_eq!(settings_from("rubbish volume=NaN scale=900 quality=77 keys=x"), Settings { ui_scale: 2, quality: gem_ui::QUALITY.len() as u32 - 1, ..Settings::default() });
+        assert_eq!(settings_from("rubbish volume=NaN scale=900 quality=77 wounds=dire keys=x"), Settings { ui_scale: 2, quality: gem_ui::QUALITY.len() as u32 - 1, ..Settings::default() });
         assert_eq!(settings_from("set1 volume=0.8").quality, 0, "what was kept before there was a choice is left to the renderer");
     }
 
@@ -371,7 +385,8 @@ mod tests {
         assert_eq!(g.world.as_ref().unwrap().depth, 2, "it is to get down a stair");
         let t = same(&mut g);
         println!("{} steps, {} bytes", t.steps(), t.to_text().len());
-        assert_eq!(t.entries.iter().filter(|e| matches!(e, Entry::Between(_))).count(), 3);
+        // The three from the satchel, and before them how much of a wound is felt.
+        assert_eq!(t.entries.iter().filter(|e| matches!(e, Entry::Between(_))).count(), 4);
         g.act(Action::Resume);
         for _ in 0..200 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); }
         assert!(matches!(same(&mut g).start, Start::From(_)));
@@ -384,6 +399,29 @@ mod tests {
     }
     const TAPED: u32 = 7;
 
+    #[test]
+    fn the_step_that_was_found_is_there_next_time() {
+        let dir = std::env::temp_dir().join(format!("gem-dungeon-step-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let open = || Game::new(&gem_art::Atlas::load(), Store::Folder(dir.clone()));
+        let mut g = open();
+        assert_eq!(g.kept_step(), None);
+        // The best there is needs no writing down, until something else has been.
+        g.keep_step((0, 30.));
+        assert_eq!(open().kept_step(), None);
+        g.keep_step((2, 60.));
+        assert_eq!(open().kept_step(), Some((2, 60.)));
+        assert_eq!(open().settings.quality, 0, "what was found is not what the player has chosen");
+        g.keep_step((0, 60.));
+        assert_eq!(open().kept_step(), Some((0, 60.)));
+        for odd in ["2", "x 30", "-1 30", ""] { Store::Folder(dir.clone()).put("step", odd); assert_eq!(open().kept_step(), None, "{odd}"); }
+        // Where nothing can be kept it is as if nothing had been found.
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        g.keep_step((2, 30.));
+        assert_eq!(Game::new(&gem_art::Atlas::load(), Store::Nowhere).kept_step(), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     /// What was found out and what was said outlive the program, from a run; and from the lab neither does.
     #[test]
     fn what_was_learnt_is_there_next_time() {
@@ -430,6 +468,22 @@ mod tests {
         g.start(Delver::ALL[0], Some(8));
         let f = &g.world.as_ref().unwrap().floor;
         assert_eq!(f.flags[f.idx(64.5, 52.5)] & gem_core::map::SOLID, 0, "it is back in its niche");
+    }
+
+    /// Whoever begins or comes back to a run whose floor cannot be drawn yet looks at the card that names it, and misses nothing.
+    #[test]
+    fn time_waits_behind_the_card() {
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        g.start(Delver::ALL[0], Some(7));
+        assert!(std::mem::take(&mut g.entered), "the shell is not told");
+        g.ui.wait = true;
+        for _ in 0..30 { g.frame(1. / 60., &hands(Input::default(), (0.1, 0.))); }
+        assert!(g.out.screen == gem_ui::Screen::Floor && g.world.as_ref().unwrap().time == 0. && !g.entered);
+        g.ui.wait = false;
+        for _ in 0..30 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); }
+        assert!(g.out.screen == gem_ui::Screen::Play && g.world.as_ref().unwrap().time > 0.4);
+        g.lab(5);
+        assert!(!g.entered, "the lab has no card");
     }
 
     /// The lab with nobody in it, so nothing but the test holds the clock.

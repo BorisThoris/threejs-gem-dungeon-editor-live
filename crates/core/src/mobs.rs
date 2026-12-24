@@ -15,10 +15,17 @@ use crate::tuning::*;
 use std::f32::consts::PI;
 
 /// Whether a body of radius `r` can walk the straight line.
-pub(crate) fn open_line(f: &Floor, a: (f32, f32), b: (f32, f32), r: f32, blocked: &[bool]) -> bool {
+pub(crate) fn open_line(f: &Floor, a: nav::Point, b: (f32, f32), r: f32, blocked: &[bool]) -> bool { line_ends(f, a, b, r, blocked).is_some() }
+/// How high whoever walks that line from `a` is at its end.
+pub(crate) fn line_ends(f: &Floor, a: nav::Point, b: (f32, f32), r: f32, blocked: &[bool]) -> Option<f32> {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    if f.tall {
+        let n = (dx.hypot(dy) / 0.15).ceil().max(1.);
+        let mut z = a.2;
+        return (1..=n as i32).all(|k| { let u = k as f32 / n; let (x, y) = (a.0 + dx * u, a.1 + dy * u); let g = f.bears(x, y, z); let even = (g - z).abs() <= crate::heights::CLIMB + 1e-3; z = g; even && !nav::bumps_at(f, (x, y, z), r, crate::heights::HEAD, blocked) }).then_some(z);
+    }
     let n = (dx.hypot(dy) / 0.35).ceil().max(1.);
-    (1..=n as i32).all(|k| { let u = k as f32 / n; !nav::bumps(f, a.0 + dx * u, a.1 + dy * u, r, blocked) })
+    (1..=n as i32).all(|k| { let u = k as f32 / n; !nav::bumps(f, a.0 + dx * u, a.1 + dy * u, r, blocked) }).then_some(a.2)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -31,7 +38,7 @@ impl World {
         self.scent_step();
         for m in &mut mobs {
             (m.px, m.py) = (m.x, m.y);
-            if m.mode != Mode::Dead && self.being_held(m) { continue; }
+            if m.mode != Mode::Dead && (m.falling() || self.being_held(m)) { continue; }
             let (did, mode) = (m.act(), m.mode);
             m.t += DT;
             m.since += DT;
@@ -39,7 +46,7 @@ impl World {
             if self.quenches(m) || self.steps_out(m) || self.poison_rules(m) {
             } else if m.mode != Mode::Dead {
                 match m.kind {
-                    MobKind::Warden => self.warden(m),
+                    MobKind::Warden => { self.warden(m); self.knock_step(m); }
                     MobKind::Bonehand | MobKind::Husk => self.bonehand(m),
                     MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton => self.small_life(m),
                     MobKind::Moth => self.moth(m),
@@ -57,8 +64,9 @@ impl World {
                     _ => self.bonehand(m),
                 }
             } else if m.kind == MobKind::Warden && self.time > self.sim.warden.back_at {
+                m.gone = false;
                 (m.x, m.y) = self.far_room();
-                (m.px, m.py, m.hp) = (m.x, m.y, m.max_hp);
+                (m.px, m.py, m.hp, m.gone) = (m.x, m.y, m.max_hp, false);
                 self.warden_whole(m);
                 self.warden_forgets(m);
                 self.emit(Ev::WardenReturns, m.x, m.y, 0.);
@@ -79,10 +87,12 @@ impl World {
             let (a, b) = (&mobs[i], &mobs[j]);
             let (dx, dy) = (b.x - a.x, b.y - a.y);
             let d = dx.hypot(dy);
-            if d > 0.7 || d < 1e-4 { continue; }
+            if d > 0.7 || d < 1e-4 || self.floor.tall && (a.z - b.z).abs() > 1. { continue; }
             let push = (0.7 - d) * 0.12 / d;
-            for (k, s) in [(i, -1.), (j, 1.)] { let m = &mut mobs[k]; (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, dx * push * s, dy * push * s, 0.3, &self.sim.walk); }
+            for (k, s) in [(i, -1.), (j, 1.)] { self.mob_slides(&mut mobs[k], dx * push * s, dy * push * s, 0.3, true); }
         } }
+        self.haven_turns(&mut mobs);
+        for m in &mut mobs { self.mob_falls(m); }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
     }
@@ -94,8 +104,7 @@ impl World {
         let d = dx.hypot(dy);
         if d < 0.05 { return false; }
         let step = (speed * m.pace() * DT).min(d);
-        let hit;
-        (m.x, m.y, hit) = nav::slide(&self.floor, m.x, m.y, dx / d * step, dy / d * step, r, &self.sim.walk);
+        let hit = self.mob_slides(m, dx / d * step, dy / d * step, r, true);
         // Turn, rather than snap.
         let want = dy.atan2(dx);
         let gap = (want - m.face + PI).rem_euclid(PI * 2.) - PI;
@@ -107,16 +116,20 @@ impl World {
     fn next(&self, m: &Mob, way: Way, r: f32) -> Option<(f32, f32)> {
         let s = &self.sim;
         let (field, up) = match way { Way::ToPlayer => (&s.to_player, false), Way::FromPlayer => (&s.to_player, true), Way::ToNest => (&s.to_nest, false), Way::ToTarget => (&s.to_target, false) };
-        let a = field.step(m.x, m.y, up)?;
-        match field.step(a.0, a.1, up) { Some(b) if open_line(&self.floor, (m.x, m.y), b, r, &s.walk) => Some(b), _ => Some(a) }
+        let (a, at) = field.step_from(self.mob_place(m), up)?;
+        match field.step_from(at, up).map(|b| b.0) { Some(b) if open_line(&self.floor, (m.x, m.y, m.z), b, r, &s.walk) => Some(b), _ => Some(a) }
     }
 
     fn follow(&self, m: &mut Mob, way: Way, speed: f32, r: f32) -> bool {
         match self.next(m, way, r) { Some(p) => { self.go(m, p, speed, r); true } None => false }
     }
 
-    pub(crate) fn to_player(&self, m: &Mob) -> (f32, f32) { let (dx, dy) = (self.player.x - m.x, self.player.y - m.y); (dx.hypot(dy), dy.atan2(dx)) }
-    pub(crate) fn sees_player(&self, m: &Mob, props: bool) -> bool { !self.green_veils(m.x, m.y) && (!m.blind() || (m.x - self.player.x).hypot(m.y - self.player.y) < crate::tuning::minds::FEELS) && clear(&self.floor, m.x, m.y, self.player.x, self.player.y, props) }
+    pub(crate) fn to_player(&self, m: &Mob) -> (f32, f32) { let (dx, dy) = (self.player.x - m.x, self.player.y - m.y); (dx.hypot(dy).hypot((self.mob_above(m).abs() - 1.).max(0.)), dy.atan2(dx)) }
+    pub(crate) fn sees_player(&self, m: &Mob, props: bool) -> bool {
+        let p = &self.player;
+        // Their eyes, and the player's face: over an edge that is what shows.
+        !self.green_veils(m.x, m.y) && (!m.blind() || (m.x - p.x).hypot(m.y - p.y) < crate::tuning::minds::FEELS) && nav::sees(&self.floor, (m.x, m.y, m.z + m.h + 1.2), (p.x, p.y, p.z + EYE_H - 0.1), props)
+    }
 
     pub(crate) fn amble(&mut self, m: &mut Mob, speed: f32, r: f32) {
         m.timer -= DT;
@@ -139,7 +152,7 @@ impl World {
         for n in &noises {
             let s = &mut self.sim;
             s.ear.flood(n.x, n.y, &s.deaf, (n.r * keen).ceil() as u16);
-            for m in mobs.iter_mut().filter(|m| m.mode != Mode::Dead) {
+            for m in mobs.iter_mut().filter(|m| m.mode != Mode::Dead && (!n.alarm || m.kind == MobKind::Warden)) {
                 let d = self.sim.ear.at(m.x, m.y);
                 if d == FAR { continue; }
                 let d = d as f32;
@@ -194,7 +207,7 @@ impl World {
         self.say("The Warden turns away. It will be back, so get out of sight.");
     }
     /// Something that can see has told the Warden where you are.
-    fn ping(&mut self, x: f32, y: f32) { self.noise(x, y, 60., false); }
+    fn ping(&mut self, x: f32, y: f32) { let r = 60. * self.sky_hushes(x, y); self.sim.noises.push(crate::sim::Noise { x, y, r, mine: false, alarm: true }); }
 
     pub(crate) fn banish_warden(&mut self) {
         let to = self.far_room();
@@ -252,7 +265,7 @@ impl World {
                 m.set(Mode::Attack);
                 self.emit(Ev::WardenSwing, m.x, m.y, 0.);
                 self.noise(m.x, m.y, noise::SWING, false);
-                if d < reach + 0.25 && angle_gap(dir, m.face) < 1.1 && self.sees_player(m, false) { let had = self.player.lives; self.hurt("the Warden", m.x, m.y); if self.player.lives < had { self.warden_struck(); } }
+                if d < reach + 0.25 && angle_gap(dir, m.face) < 1.1 && self.sees_player(m, false) { let had = self.player.lives; self.struck("the Warden", m.x, m.y, m.strikes()); if self.player.lives < had { self.warden_struck(); } }
             } return; }
             Mode::Attack => { if m.t > 0.9 { if away { let (x, y) = self.far_room(); self.send_warden(m, x, y); } else { m.set(Mode::Chase); } } return; }
             Mode::Stagger => { if m.t > m.timer { self.sim.warden.braced_until = time + 6.; self.send_warden(m, self.player.x, self.player.y); } return; }
@@ -269,7 +282,7 @@ impl World {
             self.sim.warden.scent_at = time + 6.;
             if d < reach { m.face = dir; m.set(Mode::Windup); return; }
         } else if m.mode == Mode::Chase { self.emit(Ev::WardenLoses, m.x, m.y, 0.); let (x, y) = (m.tx, m.ty); self.send_warden(m, x, y); }
-        else if !lured && !away && self.alarm >= ALARM_HUNTS && time > self.sim.warden.scent_at {
+        else if !lured && !away && !self.haven.holds && self.alarm >= ALARM_HUNTS && time > self.sim.warden.scent_at {
             self.sim.warden.scent_at = time + 6.;
             let (x, y) = (self.player.x, self.player.y);
             self.send_warden(m, x, y);
@@ -289,7 +302,7 @@ impl World {
                 m.timer -= DT;
                 if m.timer < 0. {
                     let lair = self.floor.spawns.iter().find(|s| s.kind == MobKind::Warden).map(|s| s.room).filter(|_| self.warden_keeps());
-                    let near: Vec<usize> = if let Some(r) = lair { vec![r] } else { self.floor.rooms.iter().filter(|r| !matches!(r.kind, RoomKind::Secret | RoomKind::Vault | RoomKind::Shop | RoomKind::Start)).map(|r| r.id).collect() };
+                    let near: Vec<usize> = if let Some(r) = lair { vec![r] } else { self.floor.rooms.iter().filter(|r| !matches!(r.kind, RoomKind::Secret | RoomKind::Vault | RoomKind::Shop | RoomKind::Start) && !self.keeps_out(r.id as i32)).map(|r| r.id).collect() };
                     if !near.is_empty() { let k = near[self.rng().int(0, near.len() as i32 - 1) as usize]; (m.tx, m.ty) = self.spot_in(k); }
                     m.timer = self.rng().between(1.5, 4.);
                 }
@@ -299,26 +312,31 @@ impl World {
         }
         self.aim_field(m);
         self.sim.warden.kept_out = false;
-        if m.mode == Mode::Chase && open_line(&self.floor, (m.x, m.y), (m.tx, m.ty), WARDEN_R, &self.sim.shun) { self.go(m, (m.tx, m.ty), speed, WARDEN_R); return; }
+        if m.mode == Mode::Chase && open_line(&self.floor, (m.x, m.y, m.z), (m.tx, m.ty), WARDEN_R, &self.sim.shun) { self.go(m, (m.tx, m.ty), speed, WARDEN_R); return; }
         let Some(p) = self.next(m, Way::ToTarget, WARDEN_R) else {
             // Nowhere to go: the way is warded, or the errand was nonsense.
             (m.tx, m.ty) = (m.x, m.y);
             return;
         };
-        let warded = |w: &World, q: (f32, f32)| { let r = w.floor.room_of(q.0, q.1); r >= 0 && r != m.room && w.sim.wards.iter().any(|w| w.0 as i32 == r) };
-        if warded(self, p) { m.face = (p.1 - m.y).atan2(p.0 - m.x); return; }
+        let warded = |w: &World, q: (f32, f32)| { let r = w.floor.room_of(q.0, q.1); r != m.room && w.keeps_out(r) || !w.in_haven(m.x, m.y) && w.in_haven(q.0, q.1) };
+        if warded(self, p) {
+            m.face = (p.1 - m.y).atan2(p.0 - m.x);
+            // It listens for a little, and goes by.
+            if m.mode == Mode::Seek { self.sim.warden.search -= DT; if self.sim.warden.search < 0. { self.warden_forgets(m); } }
+            return;
+        }
         // A barred door is a door it has not finished with.
-        let step = self.sim.to_target.step(m.x, m.y, false).unwrap_or(p);
+        let step = self.sim.to_target.step_from(self.mob_place(m), false).map_or(p, |s| s.0);
         if self.sim.walk[self.floor.idx(step.0, step.1)] { self.beat(m, step); return; }
         self.go(m, p, speed, WARDEN_R);
     }
 
     /// Points the shared field at the Warden's errand. Bars and spikes are in the way unless there is no other.
     fn aim_field(&mut self, m: &Mob) {
-        let (rev, tile) = (self.sim.rev, self.floor.idx(m.tx, m.ty));
+        let (rev, tile, at) = (self.sim.rev, self.floor.idx(m.tx, m.ty), self.mob_place(m));
         let s = &mut self.sim;
         if s.target_key.0 != tile || s.target_key.1 != rev { s.to_target.flood(m.tx, m.ty, &s.shun, FAR - 1); s.target_key = (tile, rev, false); }
-        if !s.target_key.2 && s.to_target.at(m.x, m.y) == FAR { s.to_target.flood(m.tx, m.ty, &s.thru, FAR - 1); s.target_key.2 = true; }
+        if !s.target_key.2 && s.to_target.at_place(at) == FAR { s.to_target.flood(m.tx, m.ty, &s.thru, FAR - 1); s.target_key.2 = true; }
     }
 
     fn beat(&mut self, m: &mut Mob, at: (f32, f32)) {
@@ -371,10 +389,11 @@ impl World {
                 // Bones on oil.
                 if m.legs() > 0.5 && !crate::beings::legless(m.figure()) && self.pools.at(m.x, m.y).is_some_and(|(s, d)| gem_matter::bank::slick(s) && d > 0.1 && m.sap() != Some(s) && self.rng().chance(crate::tuning::wet::SLIPS * gem_matter::bank::slides(s) * DT)) { m.set(Mode::Stagger); m.timer = 0.7; return; }
                 if self.arms_itself(m, d, speed) { return; }
+                if self.shield_errand(m, d, speed) { return; }
                 if m.blind() && !self.sees_player(m, false) { return self.gropes(m, speed); }
                 if d < reach && self.sees_player(m, false) { m.face = dir; self.draws_back(m); return; }
                 if self.keeps_off(m, d, dir, speed) { return; }
-                if d < 6. && open_line(&self.floor, (m.x, m.y), (self.player.x, self.player.y), 0.3, &self.sim.walk) { let p = (self.player.x, self.player.y); self.go(m, p, speed, 0.3); }
+                if d < 6. && line_ends(&self.floor, (m.x, m.y, m.z), (self.player.x, self.player.y), 0.3, &self.sim.walk).is_some_and(|z| !self.floor.tall || (z - self.player.z).abs() < 1.) { let p = (self.player.x, self.player.y); self.go(m, p, speed, 0.3); }
                 else { self.follow(m, Way::ToPlayer, speed, 0.3); }
             }
             Mode::Flee => self.regroups(m, speed),
@@ -465,7 +484,7 @@ impl World {
             let (rev, tile) = (self.sim.rev, self.floor.idx(m.tx, m.ty));
             let s = &mut self.sim;
             if s.lure_key != (tile, rev) { s.lure_key = (tile, rev); s.to_lure.flood(m.tx, m.ty, &s.walk, FAR - 1); }
-            if let Some(p) = self.sim.to_lure.step(m.x, m.y, false) { self.go(m, p, 3.4, 0.1); }
+            if let Some(p) = self.sim.to_lure.step_from(self.mob_place(m), false).map(|s| s.0) { self.go(m, p, 3.4, 0.1); }
         }
     }
 
@@ -479,7 +498,7 @@ impl World {
         match m.mode {
             Mode::Away => {
                 m.timer -= DT;
-                if m.timer < 0. {
+                if m.timer < 0. && !self.haven.holds {
                     let a = self.rng().between(-PI, PI);
                     (m.gone, m.h) = (false, 4.);
                     (m.x, m.y) = self.floor.within(px + a.cos() * 7., py + a.sin() * 7.);
@@ -488,6 +507,8 @@ impl World {
                     self.emit(Ev::HarrierCome, m.x, m.y, 0.);
                 }
             }
+            // There is a roof on it, and nobody to be seen.
+            Mode::Seek if self.haven.holds => m.set(Mode::Flee),
             Mode::Seek => {
                 let k = (HARRIER_SPEED * DT / d.max(0.01)).min(1.);
                 m.x += (px - m.x) * k;
@@ -510,7 +531,7 @@ impl World {
                 m.y += (m.ty - m.y) * 0.25;
                 if u >= 1. {
                     m.h = 0.;
-                    if d < HARRIER_TOUCH { self.hurt("the Harrier", m.x, m.y); }
+                    if d < HARRIER_TOUCH { self.struck("the Harrier", m.x, m.y, m.strikes()); }
                     self.noise(m.x, m.y, noise::HIT, false);
                     m.set(Mode::Down);
                     m.timer = 1.6;
@@ -606,7 +627,7 @@ impl World {
         let (d, dir) = self.to_player(m);
         match m.mode {
             Mode::Kneel => if m.t > KEEPER_KNEEL { m.set(Mode::Idle); self.emit(Ev::KeeperRises, m.x, m.y, 0.); if self.news(m.x, m.y) { self.say("The Keeper stands."); } },
-            Mode::Windup => if m.t > 0.65 { m.set(Mode::Attack); self.emit(Ev::KeeperSwing, m.x, m.y, 0.); if d < KEEPER_REACH + 0.15 && angle_gap(dir, m.face) < 1.5 { self.hurt("the Keeper", m.x, m.y); } },
+            Mode::Windup => if m.t > 0.65 { m.set(Mode::Attack); self.emit(Ev::KeeperSwing, m.x, m.y, 0.); if d < KEEPER_REACH + 0.15 && angle_gap(dir, m.face) < 1.5 { self.struck("the Keeper", m.x, m.y, crate::wounds::Strike::HALBERD); } },
             Mode::Attack => if m.t > 1. { m.set(Mode::Idle); },
             _ => { if d < 6. { m.face = dir; } if d < KEEPER_REACH && self.sees_player(m, false) { m.set(Mode::Windup); } }
         }
@@ -625,7 +646,7 @@ impl World {
         let s = if back { -1.5 } else { reaper_speed(m.v) };
         m.x = (m.x + dir.cos() * s * DT).clamp(0.5, self.floor.w as f32 - 0.5);
         m.y = (m.y + dir.sin() * s * DT).clamp(0.5, self.floor.h as f32 - 0.5);
-        if !back && d < REAPER_TOUCH { self.emit(Ev::ReaperStrikes, m.x, m.y, 0.); self.hurt("the thing that comes when you stay", m.x, m.y); m.set(Mode::Away); }
+        if !back && d < REAPER_TOUCH { self.emit(Ev::ReaperStrikes, m.x, m.y, 0.); self.struck("the thing that comes when you stay", m.x, m.y, crate::wounds::Strike::SCYTHE); m.set(Mode::Away); }
     }
 
     // ------------------------------------------------------------ being hurt
@@ -636,13 +657,16 @@ impl World {
         self.events.push(Event { kind: Ev::Hit, x: m.x, y: m.y, n: damage as f32, cells: met, ..Default::default() });
         if damage > 0 { self.fate_cut(m, cut); }
         if m.kind == MobKind::Keeper { return; }
+        let Some((damage, cut)) = self.fended(m, damage, angle, cut) else { return };
         m.hurt_until = self.time + 0.14;
         let push = if m.kind == MobKind::Crown { 0. } else { push };
-        (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, angle.cos() * push, angle.sin() * push, 0.3, &self.sim.walk);
+        self.mob_slides(m, angle.cos() * push, angle.sin() * push, 0.3, false);
+        self.ground_tips(m, angle, push);
         // Something asleep takes it badly.
         let damage = if m.mode == Mode::Sleep { damage * 3 } else { damage };
         let had = m.hp.max(1);
         let throw = (angle.cos(), angle.sin());
+        self.sim.felt = 0.;
         let frozen = self.being_struck(m, damage, &cut);
         let dealt = damage > 0 && !matches!(cut, Cut::None);
         let done = self.cleave(m, damage as f32 / had as f32 * CUT_SHARE, damage, cut, throw, m.kind == MobKind::Cutpurse || frozen);
@@ -659,7 +683,7 @@ impl World {
                     self.emit(Ev::WardenStagger, m.x, m.y, 0.);
                 } else if matches!(m.mode, Mode::Wander | Mode::Seek) { let (x, y) = (self.player.x, self.player.y); self.send_warden(m, x, y); m.face = angle + PI; }
             }
-            MobKind::Bonehand | MobKind::Husk => m.reel(if damage == 0 { 1.2 } else { 0.4 }),
+            MobKind::Bonehand | MobKind::Husk => m.reel(if damage == 0 { 1.2 } else { 0.4 + crate::tuning::blows::REELS * self.sim.felt }),
             MobKind::Smith | MobKind::Lamplighter | MobKind::Watcher => self.folk_struck(m),
             // What it does not feel does not stop it.
             k => if let Some(n) = crate::beings::nature(k).filter(|_| damage == 0 || m.hp < had) { if damage > 0 { self.being_holed(m); } m.reel(n.flinch * if damage == 0 { 1.2 } else { 0.4 }); },

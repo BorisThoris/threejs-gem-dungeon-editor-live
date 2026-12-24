@@ -162,7 +162,7 @@ fn swing(keys: &[Hold; 7], act: Act, t: f32) -> Hold {
 }
 
 /// How a figure is moved so that a hand keeps to its corner of the screen, there to be seen from two units off.
-pub fn place(f: Figure) -> V { v(0.70, match f { Figure::ArmLantern => -0.52, Figure::ArmShove => -0.10, Figure::ArmPistol | Figure::ArmBlunderbuss => 0.15, _ => 0.52 }, -0.29) }
+pub fn place(f: Figure) -> V { v(0.70, match f { Figure::ArmLantern => -0.52, Figure::ArmShove => -0.10, Figure::ArmShield => -0.40, Figure::ArmPistol | Figure::ArmBlunderbuss => 0.15, _ => 0.52 }, -0.29) }
 
 pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     let step = if act == Act::Walk { let (s, c) = (t * TAU).sin_cos(); v(0., 0.014 * s, 0.010 * c * c) } else { V::default() };
@@ -263,6 +263,24 @@ fn shove(m: &mut Model, act: Act, t: f32) {
         m.limb(GLOVE, a, b, 0.044, 0.033).join_limb(0.01, GLOVE, b, b.lerp(c, 0.5), 0.031, 0.029).join_limb(0.004, TIP, b.lerp(c, 0.5), c, 0.025, 0.018);
     });
     forearm(m, at + g.go(v(-0.01, 0., -0.12)), v(0.95, -0.50, -0.85) + v(0., 0., (at.2 + 0.34).min(0.)));
+}
+
+/// On the left arm, seen from behind: the bar in the fist, and boards and iron round it.
+pub(crate) fn shield(m: &mut Model, act: Act, t: f32) {
+    let up = if act == Act::Cast { smooth(0., 1., t) } else { 1. };
+    let out = if act == Act::Attack { let (i, u) = beat(t, 6, 3); let k = [0., -0.25, -0.35, 1., 0.9, 0.3, 0.]; lerp(k[i], k[i + 1], u) } else { 0. };
+    let (at, g) = crate::shields::raised(up, out);
+    m.on(Zone::Held).within(at, g, |m| {
+        crate::shields::boards(m, crate::shields::NEAR);
+        // The bar, and the strap the arm goes through.
+        m.limb(mat(LEATHER).up(-0.6), v(-0.15, 0., -0.115), v(0.15, 0., -0.115), 0.022, 0.022);
+        for x in [-0.15, 0.15] { m.limb(PLATE.up(0.2), v(x, 0., -0.02), v(x, 0., -0.115), 0.020, 0.024); }
+    });
+    let bar = at + g.go(v(0., 0., -0.115));
+    // Thumb up along the bar, knuckles to the boards.
+    let own = aim(g.0, g.2);
+    m.within(bar, own, |m| fist(m, -1., 0.022, false));
+    forearm(m, bar + own.go(v(-0.105, -0.064, -0.028)), v(0.62, -0.86, -0.72 - 0.5 * (1. - up)));
 }
 
 /// Held up by its ring in the left hand, swinging a little.
