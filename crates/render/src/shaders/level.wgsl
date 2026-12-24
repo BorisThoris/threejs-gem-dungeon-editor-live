@@ -109,8 +109,9 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
     var at = m.at;
     let water = kind == 6u;
     if (water) { at = at + vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
-    let flat_uv = vec2f(at.x, at.y) / 8.0;
-    let wall_uv = vec2f(dot(at, side) / 8.0, -(at.z - m.base) * PPU / f32(textureDimensions(wall_color).y));
+    let flat_uv = on_flat(at);
+    // Laid walls go by the height of the world, as their blocks do; pictures stand on the ground before them.
+    let wall_uv = on_wall(at, out_, select(m.base, LOWEST, laid(layer)));
     let size = select(vec2f(textureDimensions(flat_color)), vec2f(textureDimensions(wall_color)), wall);
     let uv = select(flat_uv, wall_uv, wall);
     // Derivatives of both, whatever the kind: they must not depend on a branch.
@@ -134,7 +135,7 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
     if (wall) {
         // Damp climbs from the floor.
         color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, e.w));
-        if (!raw(m)) { let k = broken(m.at, out_, color, n); color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole; }
+        if (!raw(m)) { let k = broken(m.at, out_, layer, gx, gy, color, n); color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole; }
     }
     if (raw(m)) {
         // No face was ever dressed there. Pale and rough, and darker towards the edges of each stone.
@@ -281,10 +282,20 @@ fn grown(at: vec2f, up: vec2f, lack: f32, under: vec3f, ao: f32) -> Lying {
     return o;
 }
 
+/// Which walls are laid grain by grain, how high the lowest course is, and which of its layers is so many grains in: `lay.rs` has the same.
+fn laid(layer: i32) -> bool { return layer == 1; }
+const LOWEST: f32 = -1.0;
+fn band_of(grains: f32) -> i32 { return select(select(select(0, 1, grains >= 1.0), 2, grains >= 6.0), 3, grains >= 18.0); }
+/// Where on its page a place is: on a wall that faces `out_` and whose lowest row is at `foot`, and on paving or a ceiling.
+fn on_wall(at: vec3f, out_: vec3f, foot: f32) -> vec2f { return vec2f(dot(at.xy, vec2f(out_.y, -out_.x)), foot - at.z) / 8.0; }
+fn on_flat(at: vec3f) -> vec2f { return at.xy / 8.0; }
+/// What a wall is of so many grains behind its face, by what the place is built of (the layers are the biomes in order).
+fn inner(built: i32, uv: vec2f, gx: vec2f, gy: vec2f, grains: f32) -> vec3f { return textureSampleGrad(wall_color, chunky, uv, built + 6 * band_of(max(grains, 1.0)), gx, gy).rgb; }
+
 /// What has been done to the wall here. `marks.rs` writes it: a solid tile's red says how cracked it is, its blue which of
 /// the rows of holes beside the tile map is its own.
 struct Broken { color: vec3f, n: vec3f, whole: f32 }
-fn broken(at: vec3f, out_: vec3f, color: vec3f, n: vec3f) -> Broken {
+fn broken(at: vec3f, out_: vec3f, built: i32, gx: vec2f, gy: vec2f, color: vec3f, n: vec3f) -> Broken {
     var o: Broken;
     o.color = color; o.n = n; o.whole = 1.0;
     let t = vec2i(floor(at.xy - out_.xy * 0.5));
@@ -308,24 +319,37 @@ fn broken(at: vec3f, out_: vec3f, color: vec3f, n: vec3f) -> Broken {
     let own = vec2i(MAP + (row % 24) * 16, i32(CELLS) * MAP + 1 + row / 24);
     let side = select(select(1, 3, out_.y < 0.0), select(0, 2, out_.x < 0.0), abs(out_.x) > 0.5);
     let along = p.x - select(f32(t.x), f32(t.y), abs(out_.x) > 0.5);
-    let rough = (noise(q * 0.45) - 0.5) * 0.7 + (hash(q) - 0.5) * 0.2;
+    // It breaks along the line that `lay::rough` has for it, which stands in every layer behind a face.
+    let uv = on_wall(at, out_, LOWEST);
+    let rough = textureSampleLevel(wall_aux, chunky, uv, built + 6, 0.0).b - 0.5;
     // The deepest of the holes it is in.
-    var deep = -1.0; var off = vec2f(0.0);
+    var deep = -1.0; var off = vec2f(0.0); var grains = 0.0; var half = 1.0;
     for (var i = 0; i < 16; i++) {
         let c = textureLoad(ground, own + vec2i(i, 0), 0);
         if (c.b == 0.0) { break; }
         if (i32(c.a * 255.0 + 0.5) / 64 != side) { continue; }
         let d = (vec2f(along, p.y) - vec2f(c.r, c.g * 8.0 - 1.0)) / (c.b * 0.5);
-        let e = 1.0 - length(d) + rough * 0.6;
-        if (e > deep) { deep = e; off = d; }
+        let e = 1.0 - length(d) + rough * 0.9;
+        if (e > deep) { deep = e; off = d; half = c.b * 0.5 * GRAINS; }
+        if (e > 0.0) { grains = max(grains, min(ceil(sqrt(min(e, 1.0)) * c.b * GRAINS), 12.0)); }
     }
-    if (deep > 0.0) {
-        // Hollow: it leans to its middle on every side, and is darker the further in and the nearer under its upper lip.
-        let dark = clamp(deep * 1.5 + max(off.y, 0.0) * 0.8 + 0.25, 0.0, 1.0);
-        o.color = color * mix(0.7, 0.09, floor(dark * 4.0 + 0.5) / 4.0) * (0.75 + 0.5 * hash(q + 5.0));
-        o.n = normalize(out_ - (across * off.x + vec3f(0.0, 0.0, off.y)) * 0.9);
-        o.whole = 0.0;
-    } else if (deep > -0.2) { o.color = color * 1.35 + vec3f(0.006); o.whole = 0.4; }
+    if (deep <= -0.12) { return o; }
+    // Inside it is what lies there. On its lip and on what came loose the stone is fresh.
+    let on = off.y < -0.3 && hash(floor(q / vec2f(2.0, 1.0)) + 71.0) > 0.45 + 0.5 * (off.y + 1.0);
+    let in_ = inner(built, uv, gx, gy, select(grains, 1.0, on || deep <= 0.0));
+    if (deep <= 0.0) { o.color = mix(color * 1.2, in_, 0.3); o.whole = 0.4; return o; }
+    o.whole = 0.0;
+    if (on) { o.color = in_ * (0.55 + 0.5 * hash(q + 13.0)); o.n = normalize(out_ + vec3f(0.0, 0.0, 1.2)); return o; }
+    // The light comes from above and before it. How far below its upper rim a grain lies, and how far over its lower one: what
+    // is further in than it is below the rim has no light, and the ledge at the bottom has most of it.
+    let rim = sqrt(max(1.0 - off.x * off.x, 0.0));
+    let below = (rim - off.y) * half; let over = (rim + off.y) * half;
+    var lit = 0.4;
+    if (below < grains * 0.4) { lit = 0.04; } else if (below < grains * 0.85) { lit = 0.12; } else if (grains > 5.0) { lit = 0.22; }
+    if (below > grains * 0.6) { if (over < 2.2) { lit = 1.4; } else if (over < 3.6) { lit = 0.5; } }
+    o.color = in_ * lit;
+    // Its floor faces out of the wall; only its sides lean, so that no middle stands out round.
+    o.n = normalize(out_ - (across * off.x + vec3f(0.0, 0.0, off.y)) * select(0.9, 0.25, off.y < 0.0) * smoothstep(0.55, 0.9, length(off)));
     return o;
 }
 

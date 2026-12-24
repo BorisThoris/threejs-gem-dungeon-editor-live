@@ -16,6 +16,8 @@ pub struct Player {
     pub x: f32, pub y: f32, pub px: f32, pub py: f32,
     /// Speed over the ground, in units a second. It builds and dies quickly, not at once.
     pub vx: f32, pub vy: f32,
+    /// How high the feet are in the world, one step ago too, how fast that grows, and where they were when it was last asked.
+    pub z: f32, pub pz: f32, pub vz: f32, pub stood: (f32, f32),
     pub face: f32, pub moving: bool, pub sprinting: bool,
     pub act: Act, /// Seconds since `act` began.
     pub act_t: f32, /// World times when the next swing and the next shove are allowed.
@@ -32,6 +34,8 @@ pub struct Player {
     pub sees: f32,
     /// What is wearing out: edges, plates, the lantern's glass.
     pub gear: crate::gear::Gear,
+    /// What is the matter with them, besides the hearts that are gone.
+    pub wounds: crate::wounds::Wounds,
     /// What has been gathered to work with, and the power to hand.
     pub craft: crate::craft::Craft,
     /// The satchel. The first four are the belt.
@@ -55,6 +59,8 @@ pub struct Mob {
     pub id: u32, pub kind: MobKind, pub x: f32, pub y: f32, pub px: f32, pub py: f32,
     /// Height off the ground, for things that fly.
     pub h: f32,
+    /// As the player's: how high what it stands on is in the world, one step ago, and how fast that changes.
+    pub z: f32, pub pz: f32, pub vz: f32, pub stood: (f32, f32),
     pub face: f32, pub mode: Mode, /// Seconds since `mode` began.
     pub t: f32,
     pub hp: i32, pub max_hp: i32, pub moving: bool, /// World time until which it flashes from a blow.
@@ -172,6 +178,10 @@ pub struct World {
     pub green: crate::green::Green,
     /// How this run goes between the place above and what is under it.
     pub ways: crate::ways::Ways,
+    /// What those above remember.
+    pub home: crate::home::Home,
+    /// What there is to show for it, up there. The shell says so: it follows from the records.
+    pub shown: crate::house::Shown,
     pub(crate) sim: crate::sim::Hidden,
 }
 
@@ -179,7 +189,7 @@ pub struct World {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Event { pub kind: Ev, pub x: f32, pub y: f32, pub n: f32,
     /// For things made of grains: the height it happened at, how many it happened to (for `Grain`, its colour as 0xRRGGBB;
-    /// for `Smash`, one more than the `Figure` that broke), and whose they were.
+    /// for `Smash`, one more than the `Figure` that broke, and its n two more than what that was of), and whose they were.
     pub h: f32, pub cells: u64, pub mob: Option<MobKind> }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, Default)]
 pub enum Ev {
@@ -239,7 +249,12 @@ pub enum Ev {
     Flood, /// Something with more on it than it holds. n: in how many seconds it goes. cells: one more than its Stuff, or 0 for wood.
     Creak, /// Something grown is cut down. n: how many cells.
     Reap, /// A spore cap has felt somebody, and then it goes.
-    Swell, Burst,
+    Swell, Burst, /// Something is the matter with the player. n: how bad it is by now, 0 to 1. cells: which `Ail`.
+    Wound, /// And no longer. cells: as `Wound`.
+    Eased, /// A shield stops a blow. n: how much of it is left.
+    Blocked, /// And comes apart.
+    Splits, /// A blade breaks. n: how much of it is left.
+    Snaps,
     /// Something is on the blade that was not. n: which Stuff.
     Bound,
     /// The last of it is off again. n: which Stuff. cells: how many grains went at once.
@@ -265,6 +280,14 @@ pub enum Ev {
     /// Bars are down, or up, for good. n: which Stuff. And a pan sinks (n: 1) or comes up again (0).
     BarsGive,
     PanMoves,
+    /// Slag that walks. This and the next three as the three before.
+    Seethe,
+    /// Crystal that walks.
+    Shiver,
+    /// What has roots.
+    Rustle,
+    /// What was a crate.
+    Clatter,
     /// A wall is struck and there is nothing behind it. n: 1 on the place, less beside it.
     Hollow,
     /// Furniture or stone is jogged. n: 1 if something in it moves. cells: its Figure.
@@ -291,6 +314,8 @@ pub enum Ev {
     CrownReels,
     /// A piece of something comes down on what is there. n: its Stuff, and after the point its speed in tens. cells: what it weighs.
     PieceDown,
+    /// A thing or a piece of one comes apart. n: its Stuff. cells: what it weighed.
+    ComesApart,
     /// A great bell is struck. n: how often it has been.
     Toll,
     /// Somebody cries out to its own. n: which `life::herd::Word`.
@@ -301,12 +326,18 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// The Warden knocks on its own iron, once for each gem the player has. n: which knock this is, from 1. cells: of how many.
+    Knock,
     /// The player has tried two stuffs on each other, and they leave each other alone. n and cells: which.
     Idle,
     /// They would have done something. n: how nearly it was warm enough, 0 to 1, or 2 for too little. cells: the second of them.
     Nearly,
     /// A roof that had cracked has found its rest, and holds. n: its Stuff.
     Holds,
+    /// Somebody came down off something. `n` is how fast, after whatever was soft there.
+    Land,
+    /// Something that runs has fallen a long way and landed. n: on which Stuff. cells: which Stuff it is. h: how high, if on somebody.
+    Drip,
     Notice,
 }
 
@@ -325,6 +356,10 @@ pub struct Input {
     pub slot: u8,
     /// Down for as long as the button is: a tap works the power to hand, and holding brings the next.
     pub power: bool,
+}
+impl Input {
+    /// The same, where a number that is none counts for nothing.
+    pub(crate) fn sane(&self) -> Input { let n = |v: f32| if v.is_finite() { v } else { 0. }; Input { mx: n(self.mx), my: n(self.my), pitch: n(self.pitch), aim: self.aim.filter(|a| a.is_finite()), ..*self } }
 }
 impl Default for Input {
     fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, shove: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, power: false } }

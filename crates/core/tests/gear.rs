@@ -305,3 +305,21 @@ fn every_blade_shows_its_notches() {
         assert!(along.1 - along.0 > 0.25, "{f:?}: {along:?}");
     }
 }
+
+#[test]
+fn it_says_whether_anothers_plates_patch_or_replace() {
+    let mut said = vec![];
+    for f in Figure::ALL.iter().copied() {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        w.lab_gear(0., true, false);
+        w.player.gear.plates.as_mut().unwrap().1.worn /= 2;
+        if !w.lab_suit(f, 1., w.player.x, w.player.y - 0.7) { continue; }
+        for _ in 0..90 { w.step(&Input { aim: Some(UP), ..Default::default() }); }
+        let mine = w.player.gear.plates.as_ref().unwrap().0 == f;
+        let text = w.prompt.as_ref().map(|p| p.text.to_string()).unwrap_or_default();
+        assert!(text.starts_with(if mine { "Patch" } else { "Change" }), "{f:?}: {text}");
+        said.push(mine);
+    }
+    assert!(said.contains(&true) && said.contains(&false), "{said:?}");
+}

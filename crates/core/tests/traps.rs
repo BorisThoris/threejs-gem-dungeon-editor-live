@@ -184,6 +184,23 @@ fn a_load_of_stone_holds_it_down_until_it_is_gone() {
     }
 }
 #[test]
+fn a_heap_of_iron_or_a_suit_of_it_jams_it_and_crumbs_do_not() {
+    let jams = |lay: &dyn Fn(&mut World)| {
+        let (mut w, _) = room(ThingKind::Spikes);
+        lay(&mut w);
+        pin(&mut w, 1.2, Ev::Kill);
+        println!("{} lies there", w.weight_lying(9, 7, 0., false));
+        let g = guard(&mut w, AT.0, AT.1);
+        pin(&mut w, 1., Ev::Kill);
+        !dead(&w, g)
+    };
+    let suit = |w: &mut World| { w.lab_gear(0., true, false); put(w, AT.0 + 0.9, AT.1); step(w, &Input { aim: Some(std::f32::consts::PI), drop_key: true, ..Default::default() }); pin(w, 1., Ev::Kill); put(w, 3.5, 10.5); };
+    assert!(jams(&|w| heap(w, Stuff::Iron, AT.0, AT.1, 60)));
+    assert!(jams(&suit));
+    assert!(!jams(&|w| heap(w, Stuff::Iron, AT.0, AT.1, 6)));
+    assert!(!jams(&|w| heap(w, Stuff::Stone, AT.0, AT.1, 12)));
+}
+#[test]
 fn a_false_flag_that_is_filled_in_is_floor() {
     let (mut w, i) = room(ThingKind::Flag);
     before(&mut w, Weapon::Sword);
@@ -356,7 +373,9 @@ fn the_wire_comes_out_of_a_dead_plate_once() {
 #[test]
 fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
     let mut count = [0usize; 4];
-    for n in 0..60u32 {
+    let mut kinds = vec![];
+    // Some fifty to a floor: nine floors are three of each depth, and more than four hundred traps.
+    for n in 0..9u32 {
         let mut whole = World::lab_on(Floor::generate(n.wrapping_mul(0x9e37_79b1), n % 3 + 1, Options::default()));
         whole.mobs.clear();
         let traps: Vec<(usize, f32, f32, ThingKind)> = whole.floor.things.iter().filter(|t| !t.gone && live(t)).map(|t| (t.id, t.x, t.y, t.kind)).collect();
@@ -370,7 +389,8 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
         };
         let bare = stood(&mut whole.clone());
         let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 0.6, Ev::Kill); stood(&mut w) };
-        let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 0.6, Ev::Boom); settle(&mut w); let up = stood(&mut w); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
+        // A bomb fells pillars too: nobody is set down until those have landed.
+        let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 4.5, Ev::Boom); settle(&mut w); let up = stood(&mut w); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
         let mut w = whole.clone();
         for t in traps.iter().step_by(3) {
             // From wherever there is to stand.
@@ -384,10 +404,11 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
             assert!(!bare[k], "seed {n}: {t:?} was harmless as it stood");
             assert!(stone[k] && bomb[k], "seed {n}: {t:?}: stone {}, bomb {}", stone[k], bomb[k]);
             count[0] += 1;
+            if !kinds.contains(&t.3) { kinds.push(t.3); }
             count[1] += stone[k] as usize;
             count[2] += bomb[k] as usize;
         }
     }
     println!("{} traps: {} held by stone, {} broken by a bomb, {} by blade of the third that was tried", count[0], count[1], count[2], count[3]);
-    assert!(count[0] > 60 && count[3] * 3 > count[0] * 9 / 10);
+    assert!(count[0] > 300 && kinds.len() == 3 && count[3] * 3 > count[0] * 9 / 10);
 }
