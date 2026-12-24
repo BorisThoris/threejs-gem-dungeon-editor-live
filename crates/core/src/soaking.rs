@@ -4,6 +4,7 @@
 
 use crate::ether::{Body, Grain, whim};
 use crate::map::ThingKind;
+use crate::pack::{In, Out, Pack, Shape};
 use crate::state::*;
 use crate::tuning::soaking::*;
 use crate::tuning::{DT, heat::EVERY};
@@ -15,13 +16,13 @@ use std::sync::OnceLock;
 
 /// How a figure is parted: which patch each place is in, what each is of, which places it has, and which patches touch.
 #[derive(Debug)]
-pub struct Patches { of: Vec<u16>, pub stuff: Vec<Stuff>, places: Vec<Vec<u16>>, touch: Vec<(u16, u16)> }
+pub struct Patches { who: Figure, of: Vec<u16>, pub stuff: Vec<Stuff>, places: Vec<Vec<u16>>, touch: Vec<(u16, u16)> }
 pub fn patches(f: Figure) -> &'static Patches {
     static ALL: [OnceLock<Patches>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     let make = || {
         let p = plan(f);
         let mut seen: BTreeMap<(u16, u8, [i16; 3]), u16> = BTreeMap::new();
-        let mut out = Patches { of: Vec::with_capacity(p.slots.len()), stuff: vec![], places: vec![], touch: vec![] };
+        let mut out = Patches { who: f, of: Vec::with_capacity(p.slots.len()), stuff: vec![], places: vec![], touch: vec![] };
         for (i, s) in p.slots.iter().enumerate() {
             let k = |v: f32| (v / (p.grain * WIDE)).floor() as i16;
             let n = *seen.entry((s.part, s.stuff as u8, [k(s.at.0), k(s.at.1), k(s.at.2)])).or_insert_with(|| { out.stuff.push(s.stuff); out.places.push(vec![]); out.stuff.len() as u16 - 1 });
@@ -40,6 +41,18 @@ pub fn patches(f: Figure) -> &'static Patches {
 #[derive(Clone, Default, Debug)]
 pub struct Damps { all: Vec<Damp>, of: Option<&'static Patches>, /// Something in it is going on.
     awake: bool }
+/// Whose the patches are is written, and which places they have is not.
+impl Pack for Damps {
+    fn put(&self, o: &mut Out) { let Damps { all, of, awake } = self; (of.map(|p| p.who), *awake).put(o); all.put(o); }
+    fn get(i: &mut In) -> Option<Damps> {
+        let ((who, awake), all) = (<(Option<Figure>, bool)>::get(i)?, Vec::<Damp>::get(i)?);
+        let of = who.map(patches);
+        (all.len() == of.map_or(0, |p| p.stuff.len())).then_some(Damps { all, of, awake })
+    }
+    fn shape(s: &mut Shape) { s.named("soaking::Damps who awake all", |s| { <(Option<Figure>, bool)>::shape(s); Vec::<Damp>::shape(s); }); }
+}
+impl Damps { /// Nothing at all is kept, or it is of a figure with so many places.
+    pub(crate) fn fits(&self, places: usize) -> bool { self.of.is_none_or(|p| p.of.len() == places) } }
 
 impl Body {
     /// How damp a grain is.

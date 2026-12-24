@@ -4,7 +4,7 @@
 
 use crate::map::*;
 use crate::state::*;
-use crate::tuning::{DT, senses::*};
+use crate::tuning::{DT, senses::*, snow::{KICKS, PRESSES, WADED}};
 use gem_matter::{Act, Can, Figure, Stuff, Zone, anatomy, plan, pose};
 use std::collections::VecDeque;
 use std::sync::OnceLock;
@@ -15,6 +15,7 @@ pub struct Print { pub x: f32, pub y: f32, pub face: f32, /// Half as wide as it
     pub long: f32, pub stuff: Stuff, /// How much of it there was on the sole, 0 to 1.
     pub much: f32, /// World time when it was made.
     pub at: f32 }
+crate::pack::pack!(Print { x, y, face, long, stuff, much, at });
 impl Print {
     /// How plainly it can still be seen, 0 to 1.
     pub fn shows(&self, time: f32) -> f32 { let lasts = self.stuff.row().flow.map_or(PRINT_LASTS, |f| f.lasts.min(PRINT_LASTS)); self.much * (1. - (time - self.at) / lasts).clamp(0., 1.) }
@@ -23,8 +24,10 @@ impl Print {
 /// Somebody with feet: a creature's id and one, or 0 for the player.
 #[derive(Clone, Copy)]
 struct Walker { who: u32, gone: f32, left: bool, sole: Option<(Stuff, f32)>, wet: f32, drip: f32 }
+crate::pack::pack!(Walker { who, gone, left, sole, wet, drip });
 #[derive(Clone, Default)]
 pub struct Treads { pub prints: VecDeque<Print>, walkers: Vec<Walker> }
+crate::pack::pack!(Treads { prints, walkers });
 impl Treads {
     fn walker(&mut self, who: u32) -> &mut Walker {
         let i = self.walkers.iter().position(|w| w.who == who).unwrap_or_else(|| { self.walkers.push(Walker { who, gone: 0., left: false, sole: None, wet: 0., drip: 0. }); self.walkers.len() - 1 });
@@ -115,7 +118,12 @@ impl World {
         let (wet, time) = (self.soaks_sole(who, x, y), self.time);
         let w = self.tread.walker(who);
         w.left = !w.left;
+        let f = self.snow.at(x, y);
+        if f.deep > WADED && f.packed < PRESSES as u8 { self.snow_flung(x, y, KICKS.0, KICKS.1, KICKS.2); }
+        self.snow.trodden(x, y);
+        self.litter_trod(who, x, y, face);
         if wet { return; }
+        let w = self.tread.walker(who);
         let Some((stuff, much)) = w.sole else { return };
         w.sole = Some((stuff, much - 1. / SOLE_LASTS)).filter(|s| s.1 > 0.05);
         let side = if w.left { -0.09 } else { 0.09 } * long / 0.26;
@@ -165,8 +173,10 @@ impl World {
         w.drip += DT * w.wet;
         if w.drip < DRIPS_EVERY { return; }
         w.drip = 0.;
+        // Bats go through walls, and what falls off them there is seen by nobody.
+        if self.shut(m.x, m.y, 0.5) { return; }
         let a = (self.sim.beat.wrapping_mul(0x9e37_79b1) >> 20) as f32;
-        let (x, y) = (m.x + a.cos() * 0.15, m.y + a.sin() * 0.15);
+        let (x, y) = self.home(m.x + a.cos() * 0.15, m.y + a.sin() * 0.15, 0.5, (m.x, m.y));
         let rgb = Stuff::Water.row().flow.map_or([60; 3], |f| f.rgb);
         self.free(crate::ether::Grain::dust(x, y, 0.5, (0., 0., 0.), Stuff::Water, rgb));
     }

@@ -23,6 +23,7 @@ pub struct Globals {
     pub sun: [f32; 4], pub sunlight: [f32; 4], pub fill: [f32; 4], pub zenith: [f32; 4], pub horizon: [f32; 4], pub disc: [f32; 4], pub moon: [f32; 4],
     pub under: [[f32; 4]; 4],
     pub wind: [f32; 4], pub fall: [f32; 4], pub soak: [f32; 4], pub warmth: [f32; 4],
+    pub crowns: [[f32; 4]; 32],
     pub fair: crate::palette::Tints, pub ill: crate::palette::Tints, pub omens: [f32; 4], pub falls: [[f32; 4]; 8],
 }
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -36,24 +37,31 @@ pub const PICTURE: TextureFormat = TextureFormat::Rgba8Unorm;
 macro_rules! wgsl { ($($f:literal),+) => { concat!($(include_str!(concat!("shaders/", $f, ".wgsl")), "\n"),+) } }
 /// Name, source, and the entry points a pipeline uses; the tests translate the same list to GLSL.
 pub const SHADERS: [(&str, &str); 17] = [
-    ("level", wgsl!("common", "weather", "level", "land")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "level_floor", "reach", "light")), ("compose", wgsl!("common", "roof", "compose")),
-    ("fx", wgsl!("common", "level_floor", "reach", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
-    ("grass", wgsl!("common", "grass")), ("air", wgsl!("common", "level_floor", "reach", "air")),
+    ("level", wgsl!("common", "weather", "level", "land")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "high_floor", "reach", "light")), ("compose", wgsl!("common", "roof", "compose")),
+    ("fx", wgsl!("common", "high_floor", "reach", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
+    ("grass", wgsl!("common", "grass")), ("air", wgsl!("common", "high_floor", "reach", "air")),
     ("compose above", wgsl!("common", "sky", "weather", "above", "compose")),
-    ("light high", wgsl!("common", "high_floor", "reach", "light")), ("fx high", wgsl!("common", "high_floor", "reach", "fx")),
-    ("air high", wgsl!("common", "high_floor", "reach", "air")),
+    ("light low", wgsl!("common", "level_floor", "reach", "light")), ("fx low", wgsl!("common", "level_floor", "reach", "fx")),
+    ("air low", wgsl!("common", "level_floor", "reach", "air")),
 ];
 /// From here on they are made late (`Gpu::late`): what puts the picture together where there is a sky, which is long, and then all
-/// that walks to a lamp (`reach.wgsl`), for floors with great heights.
+/// that walks to a lamp (`reach.wgsl`), for floors without great heights: `Gpu::low`.
 const ABOVE: usize = SHADERS.len() - 4;
 /// The programs that not every floor is drawn with, and that of the hands, which are not there at the title (`Renderer::prepare`).
 /// What draws open country is one of them, though its text is that of "level".
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Late { ComposeAbove, LightHigh, FxHigh, AirHigh, Land, Hand }
+pub enum Late { ComposeAbove, LightLow, FxLow, AirLow, Land, Hand }
 impl Late {
-    pub const ALL: [Late; 6] = [Late::ComposeAbove, Late::LightHigh, Late::FxHigh, Late::AirHigh, Late::Land, Late::Hand];
-    /// Whether a floor with a sky over it, or with great heights, is drawn with this one.
-    pub fn wanted(self, sky: bool, high: bool) -> bool { match self { Late::Hand => true, Late::ComposeAbove | Late::Land => sky, _ => high } }
+    pub const ALL: [Late; 6] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand];
+    /// Whether a floor with a sky over it, or with great heights, is drawn with this one once it is there.
+    pub fn wanted(self, sky: bool, high: bool) -> bool { match self { Late::Hand => true, Late::ComposeAbove | Late::Land => sky, _ => !high } }
+    /// Whether it is made while the title stands, if the yard comes next: what is long enough to be worth standing still for there.
+    pub fn on_title(self) -> bool { matches!(self, Late::ComposeAbove | Late::Land) }
+    /// Whether such a floor is not shown before this one is there. The card and the two pours around it take longer than to make
+    /// what is short, which whoever sees the floor first waits for.
+    pub fn holds_up(self, sky: bool, high: bool) -> bool { self.on_title() && self.wanted(sky, high) }
+    /// What walks to a lamp on floors without great heights only. Nobody waits for it: see `Gpu::low`.
+    pub fn low(self) -> bool { matches!(self, Late::LightLow | Late::FxLow | Late::AirLow) }
     pub fn shader(self) -> (&'static str, &'static str) { SHADERS[match self { Late::Land => 0, Late::Hand => HAND, _ => ABOVE + self as usize }] }
 }
 
@@ -62,13 +70,12 @@ pub type Waits = std::cell::LazyCell<RenderPipeline, Box<dyn FnOnce() -> RenderP
 
 /// Its place in `SHADERS`.
 const HAND: usize = 8;
+const AIR: usize = 12;
 
 pub struct Pipes {
     pub level: RenderPipeline, pub grain: RenderPipeline, pub body: RenderPipeline, pub sprite: RenderPipeline, pub light: RenderPipeline, pub compose: RenderPipeline, pub fx: RenderPipeline,
     pub pick: RenderPipeline, pub down: RenderPipeline, pub finish: RenderPipeline, pub ui: RenderPipeline, pub window: RenderPipeline,
     pub grass: RenderPipeline,
-    /// Light in the air: see `air`.
-    pub air: crate::air::Pipes,
 }
 
 /// Everything sized by the window.
@@ -86,7 +93,8 @@ pub struct Targets {
 }
 
 pub struct Gpu {
-    late: [std::cell::OnceCell<RenderPipeline>; Late::ALL.len()], layout: PipelineLayout,
+    late: [std::cell::OnceCell<RenderPipeline>; Late::ALL.len()], layout: PipelineLayout, /// Light in the air: see `air`.
+    air: crate::air::Pipes,
     pub device: Device, pub queue: Queue, pub info: AdapterInfo,
     pub pipes: Pipes, group: BindGroupLayout, /// What bodies are posed from: see `grains`.
     pub bodies: BindGroupLayout, shared: BindGroupLayout, samplers: [Sampler; 2], blank: TextureView, /// Floors and ceilings, then walls: colour and shape of each.
@@ -215,23 +223,24 @@ fn composing(d: &Device, layout: &PipelineLayout, name: &str, m: &ShaderModule, 
         multisample: MultisampleState::default(), multiview_mask: None, cache: None,
     })
 }
-/// What adds its light up in the scene: `stride` and `attributes` of one of it, and what it leaves of what is behind it.
-fn adding(d: &Device, layout: &PipelineLayout, name: &str, [vs, fs]: [&str; 2], m: &ShaderModule, hdr: TextureFormat, (stride, attributes): (usize, &[VertexAttribute]), dst_factor: BlendFactor, depth_stencil: Option<DepthStencilState>) -> RenderPipeline {
-    let over = BlendComponent { src_factor: BlendFactor::One, dst_factor, operation: BlendOperation::Add };
+/// What adds its light up in the scene: `stride` and `attributes` of one of it, if it is many, and what counts of it and of what is behind it.
+pub fn adding(d: &Device, layout: &PipelineLayout, name: &str, [vs, fs]: [&str; 2], m: &ShaderModule, hdr: TextureFormat, (stride, attributes): (usize, &[VertexAttribute]), (src_factor, dst_factor): (BlendFactor, BlendFactor), depth_stencil: Option<DepthStencilState>) -> RenderPipeline {
+    let over = BlendComponent { src_factor, dst_factor, operation: BlendOperation::Add };
+    let many = [Some(VertexBufferLayout { array_stride: stride as u64, step_mode: VertexStepMode::Instance, attributes })];
     d.create_render_pipeline(&RenderPipelineDescriptor {
         label: Some(name), layout: Some(layout),
-        vertex: VertexState { module: m, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[Some(VertexBufferLayout { array_stride: stride as u64, step_mode: VertexStepMode::Instance, attributes })] },
+        vertex: VertexState { module: m, entry_point: Some(vs), compilation_options: Default::default(), buffers: if attributes.is_empty() { &[] } else { &many } },
         fragment: Some(FragmentState { module: m, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(ColorTargetState { format: hdr, blend: Some(BlendState { color: over, alpha: over }), write_mask: ColorWrites::ALL })] }),
         primitive: PrimitiveState::default(), depth_stencil, multisample: MultisampleState::default(), multiview_mask: None, cache: None,
     })
 }
-/// Every lamp, on what it shines on ("light") or in the air on its way ("air lamp").
-fn lamps(d: &Device, layout: &PipelineLayout, name: &str, m: &ShaderModule, hdr: TextureFormat) -> RenderPipeline {
-    adding(d, layout, name, if name == "light" { ["vs", "fs"] } else { ["vs_lamp", "lamp"] }, m, hdr, (size_of::<Glow>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4]), BlendFactor::One, None)
+/// Every lamp, on what it shines on ("light") or in the air on its way ("air lamp"), which is there by a share: `air::gather`.
+pub fn lamps(d: &Device, layout: &PipelineLayout, name: &str, m: &ShaderModule, hdr: TextureFormat) -> RenderPipeline {
+    adding(d, layout, name, if name == "light" { ["vs", "fs"] } else { ["vs_lamp", "lamp"] }, m, hdr, (size_of::<Glow>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4]), (if name == "light" { BlendFactor::One } else { BlendFactor::Constant }, BlendFactor::One), None)
 }
 fn effects(d: &Device, layout: &PipelineLayout, m: &ShaderModule, hdr: TextureFormat) -> RenderPipeline {
     let behind = DepthStencilState { format: DEPTH, depth_write_enabled: Some(false), depth_compare: Some(CompareFunction::LessEqual), stencil: StencilState::default(), bias: DepthBiasState::default() };
-    adding(d, layout, "fx", ["vs", "fs"], m, hdr, (size_of::<Mark>(), &vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Unorm8x4, 4 => Uint8x4]), BlendFactor::OneMinusSrcAlpha, Some(behind))
+    adding(d, layout, "fx", ["vs", "fs"], m, hdr, (size_of::<Mark>(), &vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Unorm8x4, 4 => Uint8x4]), (BlendFactor::One, BlendFactor::OneMinusSrcAlpha), Some(behind))
 }
 
 fn holding(d: &Device, layout: &PipelineLayout, m: &ShaderModule, hdr: TextureFormat) -> RenderPipeline {
@@ -267,16 +276,23 @@ impl Gpu {
             match which {
                 Late::Land => laying(d, layout, &m, "fs_land"),
                 Late::ComposeAbove => composing(d, layout, name, &m, self.hdr),
-                Late::LightHigh => lamps(d, layout, "light", &m, self.hdr),
-                Late::FxHigh => effects(d, layout, &m, self.hdr),
-                Late::AirHigh => lamps(d, layout, "air lamp", &m, self.hdr),
+                Late::LightLow => lamps(d, layout, "light", &m, self.hdr),
+                Late::FxLow => effects(d, layout, &m, self.hdr),
+                Late::AirLow => lamps(d, layout, "air lamp", &m, self.hdr),
                 Late::Hand => holding(d, layout, &m, self.hdr),
             }
         })
     }
+    /// Whether there is yet what walks to a lamp on floors without great heights only. Until then what every floor can be drawn with,
+    /// and the land and the title are, draws those too, and `Level::tall` writes their heights for it.
+    pub fn low(&self) -> bool { self.to_make(Late::low).is_none() }
+    /// What draws the light in the air, or nothing until all of it is there.
+    pub fn air(&self) -> Option<[&RenderPipeline; 4]> { self.air.all() }
+    /// Makes one more of those, and says whether there was one.
+    pub fn prepare_air(&self) -> bool { self.air.one_more(&self.device, &self.layout, self.hdr, |d| { let (name, text) = SHADERS[AIR]; d.create_shader_module(ShaderModuleDescriptor { label: Some(name), source: ShaderSource::Wgsl(crate::source(name, text).into()) }) }) }
     pub fn slabs_by(&self, which: Program) -> &RenderPipeline { match which { Program::Built => &self.pipes.level, Program::Land => self.late(Late::Land) } }
-    /// Which of those that such a floor is drawn with is still to be made.
-    pub fn to_make(&self, sky: bool, high: bool) -> Option<Late> { Late::ALL.into_iter().find(|k| k.wanted(sky, high) && self.late[*k as usize].get().is_none()) }
+    /// The first of `these` that is still to be made.
+    pub fn to_make(&self, these: impl Fn(Late) -> bool) -> Option<Late> { Late::ALL.into_iter().find(|k| these(*k) && self.late[*k as usize].get().is_none()) }
     pub fn new(adapter: &Adapter, device: Device, queue: Queue, out: TextureFormat, sheet: (u32, u32, &[u8]), atlas: &Atlas) -> Gpu {
         let d = &device;
         // Light adds up past white. Where half floats cannot be blended into, eight bits hold a quarter of the range each.
@@ -296,8 +312,8 @@ impl Gpu {
         let layout = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&shared), Some(&group)], immediate_size: 0 });
 
         fn module(d: &Device, k: usize) -> ShaderModule { d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(crate::source(SHADERS[k].0, SHADERS[k].1).into()) }) }
-        let m: [Option<ShaderModule>; ABOVE] = std::array::from_fn(|k| (k != HAND).then(|| module(d, k)));
-        let m = |k: usize| m[k].as_ref().expect("all but the hand's");
+        let m: [Option<ShaderModule>; ABOVE] = std::array::from_fn(|k| (k != HAND && k != AIR).then(|| module(d, k)));
+        let m = |k: usize| m[k].as_ref().expect("all but the hand's and the air's");
         let depth = |write, compare| Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(write), depth_compare: Some(compare), stencil: StencilState::default(), bias: DepthBiasState::default() });
         // The names of both ends of it, "vs/fs", or only the second where the first is `vs`.
         let pipe = |label: &str, m: &ShaderModule, entry: &str, buffers: &[Option<VertexBufferLayout>], targets: &[Option<ColorTargetState>], depth_stencil| { let (vs, entry) = entry.split_once('/').unwrap_or(("vs", entry)); d.create_render_pipeline(&RenderPipelineDescriptor {
@@ -321,12 +337,6 @@ impl Gpu {
             primitive: PrimitiveState::default(), depth_stencil: depth(true, CompareFunction::Less), multisample: MultisampleState::default(), multiview_mask: None, cache: None,
         });
         let pipes = Pipes { body,
-            air: crate::air::Pipes {
-                veil: pipe("air veil", m(12), "veil", &[], &[plain(hdr)], None),
-                lamp: lamps(d, &layout, "air lamp", m(12), hdr),
-                lay: pipe("air lay", m(12), "vs_lay/lay", &[], &[blend(hdr, BlendFactor::One, BlendFactor::OneMinusSrcAlpha)], depth(false, CompareFunction::Less)),
-                speck: pipe("air speck", m(12), "vs_speck/speck", &[], &[blend(hdr, BlendFactor::One, BlendFactor::One)], depth(false, CompareFunction::Less)),
-            },
             grass: pipe("grass", m(11), "fs", &[inst(size_of::<Blade>(), &vertex_attr_array![0 => Float32x4, 1 => Unorm8x4, 2 => Unorm8x4])], &gbuffer, depth(true, CompareFunction::Less)),
             level: laying(d, &layout, m(0), "fs"),
             sprite: pipe("sprite", m(1), "fs", &[inst(size_of::<Stamp>(), &vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint16x4, 3 => Sint16x2, 4 => Unorm8x4, 5 => Unorm8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),
@@ -372,7 +382,7 @@ impl Gpu {
             read: d.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false }),
             state: Default::default(), wait: 0, ms: 0., period: queue.get_timestamp_period(),
         });
-        Gpu { late: Default::default(), layout, info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, slabs, instances, hdr, range, clock, sim, device, queue }
+        Gpu { late: Default::default(), air: Default::default(), layout, info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, slabs, instances, hdr, range, clock, sim, device, queue }
     }
 
     /// `picture`: one of that size to go on drawing into, for a pour may be about to begin from what is in it.
@@ -424,7 +434,7 @@ impl Gpu {
     /// Forgets the last scene: whatever is sent only when it changes would else stay for the next one. All fields are named here,
     /// so that a new one has to be thought of.
     pub fn wipe(&mut self) {
-        let Gpu { ground, blades, slabs, info: _, pipes: _, late: _, layout: _, group: _, bodies: _, shared: _, samplers: _, blank: _, surfaces: _, globals: _, common: _, atlas: _, sheet: _, map: _, map_tex: _, instances: _, hdr: _, range: _, clock: _, sim: _, device: _, queue: _ } = self;
+        let Gpu { ground, blades, slabs, info: _, pipes: _, late: _, air: _, layout: _, group: _, bodies: _, shared: _, samplers: _, blank: _, surfaces: _, globals: _, common: _, atlas: _, sheet: _, map: _, map_tex: _, instances: _, hdr: _, range: _, clock: _, sim: _, device: _, queue: _ } = self;
         (blades.1, slabs.1) = (0, Default::default());
         let (w, h) = (ground.width() as usize, ground.height() as usize);
         self.send_ground(0, 0, &vec![0; w * h * 4], w, (w, h));

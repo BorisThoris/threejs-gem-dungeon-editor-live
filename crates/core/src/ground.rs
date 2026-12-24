@@ -10,6 +10,7 @@ use crate::ether::Body;
 use crate::lost::Lost;
 use crate::map::*;
 use crate::nav;
+use crate::pack::{In, Out, Pack, Shape};
 use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::{DT, FLOORS, building::ROOF_HEARD, ground::*, noise};
@@ -22,9 +23,31 @@ pub const HOLE: u8 = 3;
 /// Something that went down before the player did, or with them: where, and what.
 #[derive(Clone, Debug)]
 pub struct Fallen { pub depth: u32, pub x: f32, pub y: f32, pub what: What }
+crate::pack::pack!(Fallen { depth, x, y, what });
 #[derive(Clone)]
-pub enum What { You, Mob { kind: MobKind, hp: i32, clad: bool, body: Box<Body> }, Thing(ThingKind, i32), /// A piece of somebody or something. It is not saved.
+pub enum What { You, Mob { kind: MobKind, hp: i32, clad: bool, body: Box<Body> }, Thing(ThingKind, i32), /// A piece of somebody or something. A line of text has no room for one: see `text`.
     Piece(Box<Lost>) }
+// By hand, for whoever fell has a body, and that is written by what its figure is.
+impl Pack for What {
+    fn put(&self, o: &mut Out) {
+        match self {
+            What::You => o.byte(0),
+            What::Mob { kind, hp, clad, body } => { o.byte(1); (*kind, *hp, *clad).put(o); body.save_put(figure(*kind, *clad), o); }
+            What::Thing(kind, n) => { o.byte(2); (*kind, *n).put(o); }
+            What::Piece(l) => { o.byte(3); l.put(o); }
+        }
+    }
+    fn get(i: &mut In) -> Option<What> {
+        Some(match i.byte()? {
+            0 => What::You,
+            1 => { let (kind, hp, clad) = Pack::get(i)?; What::Mob { kind, hp, clad, body: Box::new(Body::save_get(figure(kind, clad), i)?) } }
+            2 => { let (kind, n) = Pack::get(i)?; What::Thing(kind, n) }
+            3 => What::Piece(Pack::get(i)?),
+            _ => return None,
+        })
+    }
+    fn shape(s: &mut Shape) { s.named("ground::What You Mob Thing Piece", |s| { <(MobKind, i32, bool)>::shape(s); Body::save_shape(s); <(ThingKind, i32)>::shape(s); Lost::shape(s); }); }
+}
 impl std::fmt::Debug for What {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self { What::You => write!(f, "You"), What::Mob { kind, hp, .. } => write!(f, "{kind:?} {hp}"), What::Thing(k, n) => write!(f, "{k:?} {n}"), What::Piece(l) => write!(f, "piece of {:?}", l.figure) }
@@ -237,6 +260,8 @@ impl World {
         self.emit(Ev::Descend, x, y, self.depth as f32);
         let n = HURTS.min(self.player.lives - 1);
         self.lose(n, "a fall", x, y);
+        // The floor meets the legs first.
+        self.wounded(&crate::wounds::Strike::QUAKE, n, x, y);
         self.player.owed = if self.sim.falls_free { 0 } else { self.toll };
         self.fallen.push(Fallen { depth: self.depth + 1, x, y, what: What::You });
         self.enter(self.depth + 1);

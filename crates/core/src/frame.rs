@@ -27,6 +27,7 @@ pub struct Bay {
     over: f32,
     pub gone: bool,
 }
+crate::pack::pack!(Bay { tile, near, joint, hangs, may, shaken, over, gone, weighs });
 impl Bay {
     /// Something heavy came down on it.
     pub(crate) fn struck(&mut self, by: f32) { self.shaken = (self.shaken + by / self.may).min(SHAKEN_MOST); }
@@ -54,11 +55,17 @@ pub struct Post { pub thing: usize, bay: usize, /// How much of its narrowest pl
     left: f32, asked: f32, /// What it bore then.
     bore: f32, /// How far gone it is from being asked too much.
     pub worn: f32 }
+crate::pack::pack!(Post { thing, bay, left, asked, bore, worn });
 #[derive(Clone, Debug, Default)]
 pub struct Frame { pub room: i16, pub bays: Vec<Bay>, pub posts: Vec<Post>, /// Nothing in it moves any more.
     pub still: bool }
+crate::pack::pack!(Frame { room, bays, posts, still });
 
 impl Frame {
+    pub(crate) fn sane(&self, tiles: usize, things: usize) -> bool {
+        let n = self.bays.len();
+        self.bays.iter().all(|b| b.tile < tiles && b.near.iter().all(|k| *k == NONE || (*k as usize) < n)) && self.posts.iter().all(|p| p.thing < things && p.bay < n)
+    }
     /// The roof of a room as it was made: with everything there that is there now.
     pub(crate) fn of(f: &Floor, rests: &[Rest], fallen: &[usize], room: i16) -> Frame {
         let w = f.w as usize;
@@ -277,20 +284,30 @@ impl World {
         let mut frames = std::mem::take(&mut self.building.frames);
         let mut goes = vec![];
         for f in frames.iter_mut().filter(|f| !f.still) {
+            let mut ends = None;
             let mut most = 0f32;
             for _ in 0..ROUNDS { most = f.round(); }
             let mut busy = most > 2e-3;
-            for b in f.bays.iter_mut().filter(|b| !b.gone) {
+            for k in 0..f.bays.len() {
+                if f.bays[k].gone { continue; }
+                let b = &mut f.bays[k];
                 if b.shaken > 0. { b.shaken = (b.shaken - SHAKES_OUT * DT).max(0.); busy = true; }
                 let over = b.share() - 1.;
                 if over <= 0. { b.over = 0.; continue; }
                 busy = true;
                 // While the weight is still finding its way there may be too much of it for a moment.
                 b.over += DT;
-                if b.over < FINDS { continue; }
+                if b.over < FINDS || !self.sim.beat.is_multiple_of(LOOKS) { continue; }
+                let b = *b;
                 if self.building.falls.iter().any(|q| q.load == Load::Bay(b.tile)) { continue; }
-                // Far over it goes as soon as is fair; a little over it takes its time, and may yet be let off.
-                let at = self.time + ROOF_WARNS + (SLOW / over).min(SLOWEST);
+                // It gives no warning unless it would come down: with the weight where that ends up, and what shook it gone by.
+                let ends = ends.get_or_insert_with(|| { let mut g = f.clone(); for _ in 0..SETTLES { if g.round() < 1e-3 { break; } } g });
+                let over = |secs: f32| Bay { shaken: (b.shaken - SHAKES_OUT * secs).max(0.), ..ends.bays[k] }.share() - 1.;
+                let soon = over(ROOF_WARNS);
+                if soon <= SURELY { continue; }
+                // Far over it goes as soon as is fair; a little over it takes its time.
+                let slow = (SLOW / soon).min(SLOWEST);
+                let at = self.time + ROOF_WARNS + if over(ROOF_WARNS + slow) > SURELY { slow } else { 0. };
                 let first = !self.building.falls.iter().any(|q| matches!(q.load, Load::Bay(_)));
                 let (x, y) = ((b.tile % w) as f32 + 0.5, (b.tile / w) as f32 + 0.5);
                 self.building.falls.push(Fall { thing: usize::MAX, x, y, at, load: Load::Bay(b.tile), loose: false });

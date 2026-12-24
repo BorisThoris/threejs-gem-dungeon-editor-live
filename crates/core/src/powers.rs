@@ -18,6 +18,7 @@ use gem_matter::{Figure, Meet, Stuff, V, Zone, meet, plan};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Power { #[default] Set, Draw, Mend }
+crate::pack::pack_all!(Power);
 impl Power {
     pub const ALL: [Power; 3] = [Power::Set, Power::Draw, Power::Mend];
     pub fn name(self) -> &'static str { match self { Power::Set => "Set", Power::Draw => "Draw", Power::Mend => "Mend" } }
@@ -388,20 +389,24 @@ impl World {
         let (x, y) = (self.sim.gaps[i].x, self.sim.gaps[i].y);
         let on = |a: f32, b: f32| (a - x as f32 - 0.5).abs().max((b - y as f32 - 0.5).abs()) < 1.;
         if on(self.player.x, self.player.y) || self.mobs.iter().any(|m| !m.gone && on(m.x, m.y)) { return Err("Not with somebody standing in it.".into()); }
-        if self.floor.things.iter().any(|t| lies_on(t, x, y) && t.kind != ThingKind::Rubble) || self.lost.iter().any(|l| on(l.at.0, l.at.1)) { return Err("Something lies in the way of it.".into()); }
+        if self.floor.things.iter().any(|t| lies_on(t, x, y) && t.kind != ThingKind::Rubble) || self.lost.iter().any(|l| l.figure != gem_matter::Figure::Block && on(l.at.0, l.at.1)) { return Err("Something lies in the way of it.".into()); }
         Ok(())
     }
     /// A wall that came down goes up again as cracked as it was, so whoever is behind it can still come through.
     fn mend_gap(&mut self, i: usize) {
         let (x, y) = (self.sim.gaps[i].x, self.sim.gaps[i].y);
+        let on = |a: f32, b: f32| (a - x as f32 - 0.5).abs().max((b - y as f32 - 0.5).abs()) < 1.;
         let k = (y * self.floor.w + x) as usize;
         self.sim.owing[Stuff::Stone as usize] += GAP_OWES;
+        // Its own stones go back into it.
+        self.lost.retain(|l| l.figure != gem_matter::Figure::Block || !on(l.at.0, l.at.1));
         for t in &mut self.floor.things { if lies_on(t, x, y) { t.gone = true; } }
         let mut w = self.sim.gaps.swap_remove(i);
         w.left = WALL_STANDS * GAP_STANDS;
         self.building.weak.push(w);
         self.building.rev += 1;
         self.clear_tile(x, y);
+        self.wall_forget(x, y);
         self.floor.close_up(k);
         self.sim.dirty = true;
     }

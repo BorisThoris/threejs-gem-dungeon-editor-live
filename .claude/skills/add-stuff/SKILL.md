@@ -4,6 +4,9 @@ description: Put a new stuff in Gem Dungeon (a fluid, a solid, something that gr
 ---
 # Add a stuff
 
+Begin with `cargo run -p gem_core --example make -- stuff sea_brine like water` (`--dry` only says what it would write): it sets the new
+one up in every place it has to be named in. What follows is what to decide then, and what it leaves out.
+
 A stuff is a name in `Stuff` and a row in `crates/matter/src/bank.rs`. What a thing does follows from the grains in it and their
 rows, never from which thing it is. So if yours must do something new, give the bank a new column or meeting that any stuff
 could have; do not name yours in a rule. This is the order, and what the compiler leaves out.

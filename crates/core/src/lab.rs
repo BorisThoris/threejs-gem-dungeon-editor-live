@@ -123,6 +123,22 @@ impl World {
     pub fn lab_break(&mut self, i: usize) { self.smash(i); }
     /// Sets another one down, awake or not, for as often as somebody wants to try.
     pub fn lab_guard(&mut self, x: f32, y: f32, clad: bool) -> u32 { let m = self.spawn(MobKind::Bonehand, x, y); m.clad = clad; m.id }
+    /// Puts a whole shield in somebody's hand, up: the player's own, or that of the creature with this id.
+    pub fn lab_shield(&mut self, id: Option<u32>) {
+        let mut h = crate::shields::Held::whole();
+        h.up = 1.;
+        match id { None => { (self.player.gear.shield, self.player.gear.raise) = (Some(h.body), 1.); (self.player.lamp_up, self.player.raise) = (false, 0.); } Some(id) => if let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) { m.shield = Some(h); } }
+    }
+    /// Makes the blade in hand go at the next knock on iron.
+    pub fn lab_worn_out(&mut self) { let w = self.player.weapon; self.player.gear.dull[w as usize] = 1.; }
+    /// Makes what a creature has in its hand brittle, as cold water does to hot iron.
+    pub fn lab_brittle(&mut self, id: u32) {
+        let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) else { return };
+        if m.body.skin.is_empty() { m.body = crate::ether::Body::of(m.figure(), true, 0); }
+        for (i, s) in gem_matter::plan(m.figure()).slots.iter().enumerate() { if s.zone == gem_matter::Zone::Held && s.stuff == gem_matter::Stuff::Iron { m.body.warms(i, 0, 250); } }
+    }
+    /// A charge comes down there, from nobody.
+    pub fn lab_arc(&mut self, x: f32, y: f32) { self.arc(x, y); }
     /// What the player carries, in whatever state it is wanted.
     pub fn lab_gear(&mut self, dull: f32, plates: bool, cracked: bool) { self.player.gear = crate::gear::Gear::worn_to(dull, plates, cracked); }
     /// What is the matter with the player, just so bad, whatever the setting would make of it.
@@ -252,6 +268,21 @@ impl World {
     }
     /// The power to hand, worked at once: whether anything came of it.
     pub fn lab_work(&mut self) -> bool { let n = self.events.len(); self.work(); self.events[n..].iter().any(|e| e.kind == crate::Ev::Worked) }
+    /// How much more of a stuff there is than when everything stood whole: what is kept, on its way and lying about, less what is
+    /// missing from the furniture and what is owed for mending it. No round of breaking and mending may make it more.
+    pub fn lab_ledger(&self, s: gem_matter::Stuff) -> i64 {
+        let has = |b: &crate::ether::Body| b.skin.iter().filter(|k| k.held && k.stuff == s).count() as i64;
+        let (mut had, mut has_now) = (0, 0);
+        for (i, t) in self.floor.things.iter().enumerate() {
+            let Some((f, _)) = crate::props::stance(t) else { continue };
+            let p = self.props.iter().find(|p| p.thing == i);
+            if p.is_none() && !t.gone { continue; }
+            had += gem_matter::plan(f).slots.iter().filter(|k| k.stuff == s).count() as i64;
+            if !t.gone { has_now += p.map_or(0, |p| has(&p.body)); }
+        }
+        let loose = self.grains.iter().filter(|g| g.stuff == s).count() as i64 + self.lost.iter().map(|l| has(&l.body)).sum::<i64>();
+        self.player.craft.store.of(s) as i64 + loose + has_now - had - self.sim.owing[s as usize] as i64
+    }
     /// So much of a stuff in the store, and an edge of it, or something it is wet with, on the weapon in hand.
     pub fn lab_store(&mut self, stuff: gem_matter::Stuff, n: u16) { self.player.craft.store.add(stuff, n); }
     pub fn lab_edge(&mut self, stuff: gem_matter::Stuff) {

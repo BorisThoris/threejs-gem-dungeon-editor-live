@@ -10,7 +10,9 @@ use crate::tuning::events::*;
 pub struct Rife { burns: Vec<usize>, /// Rooms under what has been let out. `None` until something is: what lay there before that is no flood.
     wet: Option<Vec<usize>>, /// Doors that have been alight.
     doors: Vec<usize>, lit: usize, said: f32 }
+crate::pack::pack!(Rife { burns, wet, doors, lit, said });
 
+impl Rife { pub(crate) fn sane(&self, rooms: usize, doors: usize) -> bool { self.burns.iter().chain(self.wet.iter().flatten()).all(|r| *r < rooms) && self.doors.iter().all(|d| *d < doors) } }
 impl World {
     pub(crate) fn events_step(&mut self) {
         if !self.sim.beat.is_multiple_of(LOOKS) || self.sim.lab && self.fires.is_empty() && self.stores.is_empty() { return; }
