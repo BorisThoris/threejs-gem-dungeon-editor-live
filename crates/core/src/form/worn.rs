@@ -30,11 +30,6 @@ impl Form {
     /// What is wrong with the face on side `k` of an open tile: west, north, east, south.
     pub fn bite(&self, x: i32, y: i32, k: usize) -> Option<Bite> { self.bites.get(&((y * self.w + x) * 4 + k as i32)).copied() }
 
-    /// How far down the wall on side `k` of an open tile has gone, in 64ths of a tile.
-    pub fn sunk(&self, x: i32, y: i32, k: usize) -> u8 { self.sunk.get(&((y * self.w + x) * 4 + k as i32)).copied().unwrap_or(0) }
-    /// How far along both walls a corner of an open tile is filled, at the foot, the belly and the head.
-    pub fn fill(&self, x: i32, y: i32, c: usize) -> Option<[f32; 3]> { self.fills.get(&((y * self.w + x) * 4 + c as i32)).copied() }
-
     /// What is knocked off the edge at a corner.
     pub fn nick(&self, x: i32, y: i32) -> Option<Nick> { self.nicks.get(&(y * (self.w + 1) + x)).copied().filter(|n| n.deep > 0) }
 
@@ -77,14 +72,6 @@ impl Form {
             if shut(x, y) || f.door_at[i as usize] >= 0 || self.at[(y * (self.w + 1) + x) as usize].why == Cause::Dug { continue; }
             let old = age(x, y);
             if old == 0. { continue; }
-            // A corner gives first, and whoever mends it fills it with what lies there.
-            for c in 0..4 {
-                let (p, q) = (x + (c & 1), y + (c >> 1));
-                let (a, b) = ((c & 1) * 2 - 1, (c >> 1) * 2 - 1);
-                if !shut(x + a, y) || !shut(x, y + b) || !shut(x + a, y + b) || fixed[(q * (self.w + 1) + p) as usize] || roll(i * 4 + c, 9) >= old * FILLED { continue; }
-                let by = |k: u32, least: f32, most: f32| least + (most - least) * roll(i * 4 + c, k);
-                self.fills.insert(i * 4 + c, [by(10, 0.22, 0.4), by(11, 0.18, 0.34), by(12, 0.3, 0.5)]);
-            }
             let rubble = rubble[i as usize];
             for (k, (a, b)) in [(x - 1, y), (x, y - 1), (x + 1, y), (x, y + 1)].into_iter().enumerate() {
                 // It comes down by the length, three tiles of it or what there is of them, and in one line.
@@ -101,7 +88,7 @@ impl Form {
                 if at.iter().any(|i| fixed[*i] && !fallen || self.nicks.contains_key(&(*i as i32))) { continue; }
                 let (low, high) = (self.knots[at[0]][0].max(self.knots[at[1]][0]), self.knots[at[0]][2].min(self.knots[at[1]][2]));
                 // Where a lower roof begins at one of its ends there is no telling what the cornice would come off.
-                if fallen && !torn && (0..2).any(|n| (f.ceil[i as usize] - hung(self.at[at[n]].sag) - self.knots[at[n]][2]).abs() > 0.01) { continue; }
+                if fallen && !torn && (0..2).any(|n| (f.ceil[i as usize] - self.knots[at[n]][2]).abs() > 0.01) { continue; }
                 let n = roll(i * 4 + k as i32, 7);
                 let (from, to, back) = if let Some(middle) = middle {
                         // Whole courses have come out, and fewer of them at either end.
