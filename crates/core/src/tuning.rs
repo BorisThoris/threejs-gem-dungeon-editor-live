@@ -810,8 +810,7 @@ pub mod frame {
     pub const SHORED: f32 = 0.55;
     /// The same for a pillar: what it was made for is so much of what crushes it.
     pub const SAFE: f32 = 0.25;
-    /// How far past the mark each round goes, how many rounds there are in a step, and in the first reckoning at most.
-    pub const EAGER: f32 = 1.6;
+    /// How many rounds there are in a step, and in the first reckoning at most.
     pub const ROUNDS: usize = 6;
     pub const SETTLES: usize = 400;
     /// Seconds a bay has to have been over before it is going.
@@ -1991,10 +1990,9 @@ pub mod masonry {
     pub const MORTAR: f32 = 0.9;
     /// What the roof puts on each block at the top, in grains of stone, as it was built: a good bay's worth over the four.
     pub const ROOF: f32 = 1200.;
-    /// How much stiffer they are one on the other than side by side; how far past the mark each round goes; how many there are in
+    /// How much stiffer they are one on the other than side by side; how many rounds there are in
     /// a step, and at once when something has gone.
     pub const STIFF: f32 = 12.;
-    pub const EAGER: f32 = 1.5;
     pub const ROUNDS: usize = 6;
     pub const SETTLES: usize = 24;
     /// Seconds a joint stands being asked too much, and between one that goes and the next.
