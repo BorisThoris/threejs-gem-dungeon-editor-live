@@ -105,8 +105,7 @@ pub fn set_on(under: Figure, f: Figure, k: usize, many: usize, face: f32) -> (V,
 }
 /// How much of a push something made to that takes up: 1 for what is light, and less for what is heavy.
 pub(crate) fn heft_of(f: Figure) -> f32 {
-    let w: f32 = plan(f).slots.iter().map(|s| s.stuff.weighs()).sum();
-    (LIGHT / w.max(1.)).sqrt().clamp(HEFTS.0, HEFTS.1)
+    (LIGHT / crate::shards::whole(f).max(1.)).sqrt().clamp(HEFTS.0, HEFTS.1)
 }
 
 impl World {
@@ -192,7 +191,7 @@ impl World {
     fn goods_ring(&mut self, i: usize, speed: f32) {
         let t = &self.floor.things[i];
         let Some(f) = figure(t, &self.lore.tint) else { return };
-        let mass: f32 = plan(f).slots.iter().map(|s| s.stuff.weighs()).sum();
+        let mass = crate::shards::whole(f);
         let of = Body::of(f, true, 0).mostly(f);
         self.events.push(Event { kind: Ev::PieceDown, x: t.x, y: t.y, h: 0.1, n: of as usize as f32 + (speed * 0.1).min(0.99), cells: mass as u64, mob: None });
     }

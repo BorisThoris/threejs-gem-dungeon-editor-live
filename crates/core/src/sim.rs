@@ -1070,7 +1070,7 @@ impl World {
             Gem => ("Take the gem".into(), true),
             Vein if self.sees_veins() => ("Pry a gem out of the vein".into(), true),
             Key => ("Take the iron key".into(), true),
-            Drop => (format!("Take {}", self.name_of(Item::from_index(t.n as usize)?)), !full),
+            Drop => { let it = self.name_of(Item::from_index(t.n as usize)?); if let Some(back) = self.satchel_wants(t) { (format!("Take {it}, put {} in", self.name_of(back)), true) } else { (format!("Take {it}"), !full) } }
             Satchel => (if p.wears_satchel() { "You have a satchel on your back" } else { "Put the satchel on your back" }.into(), !p.wears_satchel()),
             Chest if !t.on => ("Open the chest".into(), true),
             Slab if crate::ground::open(t) => ("Let yourself drop. It will hurt".into(), true),
@@ -1209,7 +1209,7 @@ impl World {
             Vein => { self.floor.things[i].gone = true; self.shed_shards(x, y); self.emit(Ev::Vein, x, y, 0.); self.noise(x, y, noise::HIT, true); self.take_gems(1, x, y); }
             Key => { self.floor.things[i].gone = true; self.player.keys += 1; self.emit(Ev::Key, x, y, 0.); self.say("An iron key. It opens a vault, somewhere on this floor."); }
             Satchel => { let e = self.satchel_on(i); if !e.is_empty() { self.say(e); } }
-            Drop => { self.floor.things[i].gone = true; if let Some(item) = Item::from_index(t.n as usize) { self.takes(item); } }
+            Drop => { self.satchel_trades(i); self.floor.things[i].gone = true; if let Some(item) = Item::from_index(t.n as usize) { self.takes(item); } }
             Chest => {
                 self.floor.things[i].on = true;
                 self.emit(Ev::Chest, x, y, 0.);

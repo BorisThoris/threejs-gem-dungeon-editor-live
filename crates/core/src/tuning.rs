@@ -401,8 +401,14 @@ pub mod bags {
     /// How far before the feet its middle is set down, and from how far off it is reached.
     pub const OUT: f32 = 0.95;
     pub const REACH: f32 = 1.7;
-    /// How near the line of the eyes goes by the middle of what is pointed at.
-    pub const POINTS: f32 = 0.27;
+    /// How far behind that its flap lies, which wants room as well where there is any.
+    pub const FLAP: f32 = 0.95;
+    /// How near the line of the eyes goes by a grain that it is on, and by one that it is next to.
+    pub const ON: f32 = 0.03;
+    pub const NEXT_TO: f32 = 0.09;
+    /// How often what stands too close to another is moved aside, and how near the edge of its own place that may bring it.
+    pub const ASIDE: usize = 24;
+    pub const KEEPS: f32 = 0.012;
 }
 /// What is thrown or put down out of the satchel: see `crate::tossing`.
 pub mod tossing {

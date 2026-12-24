@@ -63,6 +63,56 @@ fn what_one_points_at_is_taken_out_and_the_belt_goes_in() {
     bag(&mut w);
     assert_eq!(w.player.items.len(), ALL.len() - 1);
 }
+/// With a full belt one press still takes it, wherever on it the eyes are: what hung last goes in where it stood.
+#[test]
+fn a_full_belt_gives_one_thing_for_the_other() {
+    let mut w = lab(&ALL);
+    bag(&mut w);
+    let i = satchel(&w);
+    for (k, _) in w.satchel_holds(i) {
+        let (_, m, _) = w.goods_lie(k).unwrap();
+        // Its middle, and its left and right side as they are seen.
+        for side in [-0.06, 0.06, 0.] {
+            let (dx, dy) = (m.0 - w.player.x, m.1 - w.player.y);
+            let far = dx.hypot(dy);
+            step(&mut w, Input { aim: Some(dy.atan2(dx) + side / far), pitch: ((m.2 - 1.35) / far).atan(), ..Default::default() });
+            let said = w.prompt.clone().expect("something to do");
+            // What stands before it may be met first, but it is always one of them.
+            assert!(said.ok && said.text.starts_with("Take ") && said.text.ends_with(" in"), "{}", said.text);
+        }
+    }
+    let k = w.satchel_holds(i)[0].0;
+    let see = at(&mut w, k);
+    step(&mut w, see);
+    let (many, last, p) = (w.satchel_holds(i).len(), w.player.at(3).unwrap(), w.prompt.clone().unwrap());
+    let taken = w.floor.things.iter().find(|t| t.kind == ThingKind::Drop && !t.gone && (t.x, t.y) == (p.x, p.y)).unwrap().n;
+    step(&mut w, Input { use_: true, ..see });
+    assert_eq!((w.satchel_holds(i).len(), w.player.items.len(), w.player.at(3).map(|i| i as i32)), (many, 4, Some(taken)));
+    assert!(w.satchel_holds(i).iter().any(|h| w.floor.things[h.0].n == last as i32));
+}
+/// Whatever it is, all of it is inside the leather, and still in the place it was put in.
+#[test]
+fn nothing_sticks_out_through_the_leather() {
+    use gem_matter::{GRAIN, V, plan};
+    for item in Item::ALL.iter().copied() {
+        let mut w = lab(&[Item::Bomb, Item::Bomb, Item::Bomb, Item::Bomb, item, item, item, item, item, item, item, item, item, item, item, item]);
+        bag(&mut w);
+        let i = satchel(&w);
+        assert_eq!(w.satchel_holds(i).iter().map(|h| h.1).collect::<Vec<_>>(), (0..12).collect::<Vec<_>>(), "{item:?}");
+        let (_, at, turn) = w.goods_lie(i).unwrap();
+        let foot = at - turn.go(gem_core::lying::side(gem_matter::Figure::Satchel).mid);
+        for (k, _) in w.satchel_holds(i) {
+            let (f, at, t) = w.goods_lie(k).unwrap();
+            let mut parts = vec![];
+            gem_core::lying::posed(f, at, t, &mut parts);
+            for s in &plan(f).slots {
+                let q = turn.back(parts[s.part as usize].put(s.at) - V(foot.0, foot.1, 0.));
+                // Over the hem it may lean out.
+                assert!(q.2 > 0.03 && (q.2 > 0.2 || q.0.abs() < 0.465 + GRAIN && q.1.abs() < 0.62 + GRAIN), "{item:?} at {q:?}");
+            }
+        }
+    }
+}
 #[test]
 fn the_world_goes_on_and_it_weighs_where_it_stands() {
     let mut w = lab(&ALL);

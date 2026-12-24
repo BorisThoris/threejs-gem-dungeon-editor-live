@@ -61,8 +61,9 @@ pub(crate) struct Block { id: u32, at: V, turn: R, cuts: Slices, reach: f32, v: 
 struct Touch { r: V, n: V, deep: f32, jn: f32, back: f32, v: V, who: u32, rubs: f32 }
 
 pub(crate) const G: f32 = 14.;
-/// A grain of something made of bigger ones weighs so much more.
-fn big(p: &Plan) -> f32 { (p.grain / GRAIN).max(1.).powi(3) }
+/// A grain of something made of bigger ones weighs so much more. Of something made of finer ones it weighs less, by the face it
+/// covers: it is only a skin, and is no heavier for being looked at from near.
+fn big(p: &Plan) -> f32 { let k = p.grain / GRAIN; if k < 1. { k * k } else { k.powi(3) } }
 /// A turn about an axis, `s` seconds of `spin`.
 fn turned(spin: V, s: f32) -> R {
     let a = spin.len() * s;
