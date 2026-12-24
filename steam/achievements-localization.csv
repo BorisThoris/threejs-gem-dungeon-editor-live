@@ -1,0 +1,45 @@
+api_name,field,english
+ESCAPE,name,Out
+ESCAPE,description,Climb out of the dungeon with anything at all
+HAUL_FIFTEEN,name,Worth the Walk
+HAUL_FIFTEEN,description,Get out with fifteen gems or more
+WARDEN_ROUTED,name,It Bleeds
+WARDEN_ROUTED,description,Rout the Warden on the floor's own spikes
+SNARE_SPRUNG,name,Wire Work
+SNARE_SPRUNG,description,Catch the Warden in a snare you set yourself
+THIEF_CAUGHT,name,Not Today
+THIEF_CAUGHT,description,Catch the Cutpurse with your gem still on it
+NEST_EMPTIED,name,Reclaimed
+NEST_EMPTIED,description,Walk to the nest and take back what was stolen
+BAR_BROKEN,name,Shut Out
+BAR_BROKEN,description,Leave the Warden beating on a door you barred
+FLOOR_UNLIT,name,Dark Runner
+FLOOR_UNLIT,description,Take a whole floor without ever raising the lantern
+NO_LIVES_LOST,name,Unspent
+NO_LIVES_LOST,description,Escape without losing a single life
+ALL_DELVERS,name,All Five
+ALL_DELVERS,description,Escape the dungeon as every delver
+WALL_OPENED,name,Behind the Wall
+WALL_OPENED,description,Open a room the map does not show
+WARDEN_BOMBED,name,Fire and Iron
+WARDEN_BOMBED,description,Rout the Warden with a bomb
+FLOOR_LAST_BREATH,name,Last Breath
+FLOOR_LAST_BREATH,description,Leave a floor while it already knows where you are
+HARRIER_SPIKED,name,Spiked
+HARRIER_SPIKED,description,Bring the Harrier down on the floor's own spikes
+KEEPER_SLIPPED,name,Past the Keeper
+KEEPER_SLIPPED,description,Take the last stairs while the Keeper kneels
+ALL_DRAUGHTS_KNOWN,name,All Draughts Known
+ALL_DRAUGHTS_KNOWN,description,Name every potion and scroll in one run
+CROWN_BROKEN,name,Uncrowned
+CROWN_BROKEN,description,Put down the Crown Warden
+ARMOUR_UNTOUCHED,name,Not a Scratch
+ARMOUR_UNTOUCHED,description,Put down somebody in armour whom no blade or ball of yours has touched
+THREE_MEETINGS,name,Three Ways
+THREE_MEETINGS,description,Bring three different pairs of stuffs together in one fight
+CHARGE_TWO,name,Good Conductor
+CHARGE_TWO,description,"Strike two at once with one charge through the wet, and not yourself"
+FIRE_DOUSED,name,Doused
+FIRE_DOUSED,description,Put a fire out with water you let loose
+SIX_TRIED,name,Assayer
+SIX_TRIED,description,Try six different pairs of stuffs in one run

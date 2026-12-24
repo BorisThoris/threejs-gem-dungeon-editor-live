@@ -40,6 +40,8 @@ game would start without Steam.
 
 ## 3. Uploading
 
+Either by steamcmd, or in the browser: the command above also makes `release/gem-dungeon-<platform>.zip`, one for each depot.
+
 Install [steamcmd](https://developer.valvesoftware.com/wiki/SteamCMD), then from this directory:
 
 ```
@@ -68,7 +70,8 @@ Nothing of this counts until **Publish** has been pressed.
 ## 5. Achievements and statistics
 
 The game has twenty-two deeds. `Deed::info` in `crates/core/src/data.rs` is the list, with the Steam API name of each. Create these in
-**Steamworks > Stats & Achievements**. Each wants two icons, earned and unearned, 256x256.
+**Steamworks > Stats & Achievements**, by hand or on its page Bulk Import: `achievements-definitions.csv` first, then
+`achievements-localization.csv`. Compare their first line with what the page exports itself. Each wants two icons, earned and unearned, 256x256.
 
 | API name | Display name | What it is for |
 | --- | --- | --- |
@@ -133,6 +136,31 @@ Workshop's agreement, or nobody sees their item.
 What a stranger's file may do: it is one text of 16 KB at most, nothing else in the folder is opened, no link is followed, and there is nothing in it that could be carried
 out. A program beside the game builds it and lives with it for half a minute before the game takes it in. It is only met in the lab, which counts for no
 record, no deed, no save and no board.
+
+### The closed test, click by click
+
+1. After the fee: **Create new app**, a game, "Gem Dungeon". Note the app ID; its first depot is one higher.
+2. **SteamPipe > Depots.** First depot "Gem Dungeon Windows", system Windows, all languages, 64-bit. **Add new depot** "Gem Dungeon Linux", system Linux + SteamOS. Save.
+3. **Installation > General.** Install folder `Gem Dungeon`. Launch option 1: `Gem Dungeon.exe`, no arguments, Launch (Default), Windows. Launch option 2: `gem-dungeon`, no
+   arguments, Launch (Default), Linux + SteamOS. Save.
+4. **Installation > Linux Runtime.** Steam Linux Runtime 4.0.
+5. **All Associated Packages.** Both depots have to be in the package "Developer Comp", or a tester has nothing to download; in the beta-testing and the store package too.
+6. **Application > Steam Cloud.** Byte quota for each user 67108864, files 20. Leave Auto-Cloud empty. "Developers only" may stay ticked if it is offered.
+7. **Stats & Achievements.** The six statistics by hand (part 5), then the two files under Bulk Import. Icons can wait; the game does not need them.
+8. **Community > Rich Presence.** Upload `rich_presence.vdf`. **Steam Input:** template Gamepad.
+9. **Publish.** Look at the list of differences, then publish it. That makes nothing public: the store page and the release are other buttons.
+10. **SteamPipe > Builds.** Upload the zip of each depot, if this page offers it, and commit both as one build. Otherwise the upload of part 3.
+11. The same page: **Create new app branch** `closedtest`, with the password the owner chose, *before* a build is live on it. Then set the build live on `closedtest`.
+    Leave `default` empty, or testers do not need the password.
+12. A tester: Library > Gem Dungeon > Properties > Betas > type the password > choose `closedtest`.
+
+Who can test, and when:
+
+| Way | From when | For |
+| --- | --- | --- |
+| Users & Permissions: add them to the partner group, with no rights but this app | at once | one to a few trusted friends. They are in the company's group: take them out afterwards |
+| Keys of the kind "release state override" | asked for three weeks after the app was created at the earliest, if nothing was released yet; each request is looked at | a few friends, the clean way |
+| [Playtest](https://partner.steamgames.com/doc/features/playtest) | an app of its own with a small review and capsule pictures. Signing up needs a public store page; keys for it do not | strangers, later |
 
 ## 7. The store page
 

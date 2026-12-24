@@ -30,7 +30,7 @@ struct App {
     wall: SystemTime, hidden: bool, full: bool, focused: bool, /// The mouse is the player's head: held in the window and out of sight.
     grabbed: bool, tried: Option<Instant>, #[cfg(target_arch = "wasm32")] locked: bool,
     desk: Desk,
-    /// `--autoplay SECONDS`: the bot plays, then the program reports how it ran and closes.
+    /// `--autoplay SECONDS`: the bot plays without a sound, then the program reports how it ran and closes.
     auto: Option<Auto>,
     /// The pictures, until there is a card to put them on.
     atlas: Option<gem_art::Atlas>, /// Frames that have been shown.
@@ -117,7 +117,7 @@ impl App {
         // Nor to a window of the shop's own that comes up over the game.
         if self.desk.covered && !covered && g.world.is_some() && self.auto.is_none() { g.paused = true; self.hands.let_go(); }
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
-        self.sound.frame(g.world.as_ref(), g.view, &g.events, g.paused, g.settings.volume, g.settings.music, dt);
+        self.sound.frame(g.world.as_ref(), g.view, &g.events, g.paused, if self.auto.is_some() { 0. } else { g.settings.volume }, g.settings.music, dt);
         gfx.lens = g.lens();
         if let Err(e) = gfx.frame(g.world.as_ref(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings) { fail(&e); el.exit(); }
         if let Some((kind, seconds)) = gfx.pour() { self.sound.pour(kind, seconds); }
