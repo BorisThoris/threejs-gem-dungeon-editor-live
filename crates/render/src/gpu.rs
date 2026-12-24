@@ -23,6 +23,7 @@ pub struct Globals {
     pub sun: [f32; 4], pub sunlight: [f32; 4], pub fill: [f32; 4], pub zenith: [f32; 4], pub horizon: [f32; 4], pub disc: [f32; 4], pub moon: [f32; 4],
     pub under: [[f32; 4]; 4],
     pub wind: [f32; 4], pub fall: [f32; 4], pub soak: [f32; 4], pub warmth: [f32; 4],
+    pub crowns: [[f32; 4]; 32],
     pub fair: crate::palette::Tints, pub ill: crate::palette::Tints, pub omens: [f32; 4], pub falls: [[f32; 4]; 8],
 }
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -56,6 +57,9 @@ impl Late {
     pub fn wanted(self, sky: bool, high: bool) -> bool { match self { Late::Hand => true, Late::ComposeAbove | Late::Land => sky, _ => high } }
     /// Whether it is made while the title stands, if the yard comes next: what is long enough to be worth standing still for there.
     pub fn on_title(self) -> bool { matches!(self, Late::ComposeAbove | Late::Land) }
+    /// Whether such a floor is not shown before this one is there. The card and the two pours around it take longer than to make
+    /// what is short, which whoever sees the floor first waits for.
+    pub fn holds_up(self, sky: bool, high: bool) -> bool { self.on_title() && self.wanted(sky, high) }
     pub fn shader(self) -> (&'static str, &'static str) { SHADERS[match self { Late::Land => 0, Late::Hand => HAND, _ => ABOVE + self as usize }] }
 }
 
