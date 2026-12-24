@@ -17,27 +17,78 @@ const STRIDE: f32 = 4.;
 /// The furthest a look leaps.
 const LEAP: usize = 15;
 
+/// How far beside a column what it has counts for the light on another: `tone` goes no further on the way to the sun.
+const SHADES: usize = 8;
+/// How far the sun goes before all of it is lit anew, as the cosine: three degrees, less than one tone on nearly every grain.
+const TURNS: f32 = 0.99863;
+
+/// A row of columns, a bit for each.
+type Row = u128;
+const _: () = assert!(ACROSS == Row::BITS as usize);
+
 #[derive(Default)]
 pub struct Sheet { card: Vec<[u8; 4]>, /// By column: how far off along its own row the nearest cloud is.
-    aside: Vec<u8>, turn: usize, up: bool }
+    aside: Vec<u8>, turn: usize, up: bool,
+    /// What each column had when it was last looked at, its water with it, and where the sun stood for all of them.
+    had: Vec<u16>, load: Vec<u8>, to: V3,
+    /// By row: whose tones have to be worked out again, and who may be nearer to a cloud than it says, or further.
+    pale: Vec<Row>, far: Vec<Row> }
 impl Sheet {
     pub fn frame(&mut self, gpu: &Gpu, c: Option<&Clouds>, to: V3) {
         let Some(c) = c.filter(|c| !c.grains.is_empty()) else { self.up = false; return };
-        // All of it at once when somebody comes out under the sky.
-        let rows = if self.up { ROWS } else { self.turn = 0; self.card = vec![[0; 4]; WIDE * ACROSS]; self.aside = vec![0; ACROSS * ACROSS]; ACROSS };
-        self.up = true;
-        for y in self.turn..self.turn + rows { along(&c.grains[y * ACROSS..][..ACROSS], &mut self.aside[y * ACROSS..][..ACROSS]); }
-        for y in self.turn..self.turn + rows { for x in 0..ACROSS {
-            let mut t = column(&c.grains, c.load[y * ACROSS + x], x, y, to);
-            let off = leaps(&self.aside, x, y) << 4;
-            for t in &mut t { t[3] |= off; }
-            self.card[y * WIDE + x * 2..][..2].copy_from_slice(&t);
-            let i = y * ACROSS + x;
-            self.card[y * WIDE + ACROSS * 2 + x] = [if c.pours[i] { c.load[i] } else { 0 }, 0, 0, 0];
-        } }
-        gpu.send_clouds(self.turn, &self.card[self.turn * WIDE..(self.turn + rows) * WIDE]);
-        self.turn = (self.turn + rows) % ACROSS;
+        for (y, n) in self.follow(c, to) { gpu.send_clouds(y, &self.card[y * WIDE..(y + n) * WIDE]); }
     }
+    /// Brings the next rows up to the sky, and says which of them are not what they were: the first, and how many.
+    fn follow(&mut self, c: &Clouds, to: V3) -> Option<(usize, usize)> {
+        // All of it at once when somebody comes out under the sky.
+        let all = !self.up;
+        let rows = if all { ACROSS } else { ROWS };
+        if all { *self = Sheet { card: vec![[0; 4]; WIDE * ACROSS], aside: vec![0; ACROSS * ACROSS], had: c.grains.clone(), load: c.load.clone(), to, pale: vec![Row::MAX; ACROSS], far: vec![Row::MAX; ACROSS], turn: 0, up: true }; }
+        // At the start of a round, so that none is lit two ways.
+        if self.turn == 0 && self.to[0] * to[0] + self.to[1] * to[1] + self.to[2] * to[2] < TURNS { self.to = to; self.pale.fill(Row::MAX); }
+        if all { for y in 0..ACROSS { along(&c.grains[y * ACROSS..][..ACROSS], &mut self.aside[y * ACROSS..][..ACROSS]); } }
+        // Far enough ahead that whatever a row goes by has been looked at before its turn comes.
+        else { for y in self.turn..self.turn + rows { self.look(c, (y + LEAP) % ACROSS); } }
+        let mut sent = all;
+        for y in self.turn..self.turn + rows {
+            let (pale, far) = (std::mem::take(&mut self.pale[y]), std::mem::take(&mut self.far[y]));
+            let mut due = pale | far;
+            sent |= due != 0;
+            while due != 0 {
+                let x = due.trailing_zeros() as usize;
+                due &= due - 1;
+                let to = &mut self.card[y * WIDE + x * 2..][..2];
+                if pale >> x & 1 == 1 { for (t, new) in to.iter_mut().zip(column(&c.grains, c.load[y * ACROSS + x], x, y, self.to)) { *t = [new[0], new[1], new[2], new[3] | t[3] & 0xf0]; } }
+                if far >> x & 1 == 1 { let off = leaps(&self.aside, x, y) << 4; for t in to { t[3] = t[3] & 15 | off; } }
+            }
+            for x in 0..ACROSS {
+                let i = y * ACROSS + x;
+                let (falls, was) = (if c.pours[i] { c.load[i] } else { 0 }, &mut self.card[y * WIDE + ACROSS * 2 + x][0]);
+                if *was != falls { (*was, sent) = (falls, true); }
+            }
+        }
+        let first = self.turn;
+        self.turn = (first + rows) % ACROSS;
+        sent.then_some((first, rows))
+    }
+    /// What has changed in a row, and whom it counts for.
+    fn look(&mut self, c: &Clouds, y: usize) {
+        let at = y * ACROSS..(y + 1) * ACROSS;
+        // Whose grains are others, whose water is, and who has a cloud now and had none, or the other way round.
+        let (mut other, mut wet, mut came) = (0, 0, 0);
+        for (x, ((g, l), (had, load))) in c.grains[at.clone()].iter().zip(&c.load[at.clone()]).zip(self.had[at.clone()].iter_mut().zip(&mut self.load[at.clone()])).enumerate() {
+            if g != had { other |= 1 << x; if (*g == 0) != (*had == 0) { came |= 1 << x; } *had = *g; }
+            if l != load { *load = *l; if *g != 0 { wet |= 1 << x; } }
+        }
+        self.pale[y] |= wet;
+        if other != 0 { marks(&mut self.pale, other, y, SHADES); }
+        if came != 0 { along(&c.grains[at.clone()], &mut self.aside[at]); marks(&mut self.far, came, y, LEAP); }
+    }
+}
+/// Everybody no further than `r` from one of `who` in row `y`, over the edges too.
+fn marks(rows: &mut [Row], who: Row, y: usize, r: usize) {
+    let wide = (1..=r as u32).fold(who, |all, k| all | who.rotate_left(k) | who.rotate_right(k));
+    for k in 0..=2 * r { rows[(y + ACROSS - r + k) % ACROSS] |= wide; }
 }
 
 /// How far off the nearest cloud is along a row, which goes round.
@@ -107,6 +158,40 @@ mod tests {
             let c = column(&g, 0, x, y, to);
             for z in 0..14 { assert_eq!(c[z / 7][z % 7 / 2] >> (z % 7 % 2 * 4) & 15 != 0, g[y * ACROSS + x] >> z & 1 == 1); }
         }
+    }
+    /// However the sky has changed, by itself or all at once, a sheet that has followed it has what a new one has.
+    #[test]
+    fn a_sheet_that_has_followed_is_as_good_as_a_new_one() {
+        let to = [0.48, 0.36, 0.8];
+        let asks = |cover, falls| gem_core::clouds::Asks { clock: 0., wind: (0.5, 0.2), cover, falls };
+        let mut c = Clouds::new(asks(0.25, 0.), vec![], 0);
+        let mut s = Sheet::default();
+        assert_eq!(s.follow(&c, to), Some((0, ACROSS)));
+        let same = |s: &mut Sheet, c: &Clouds, what: &str| {
+            for _ in 0..2 * ACROSS / ROWS { s.follow(c, to); }
+            let mut new = Sheet::default();
+            new.follow(c, to);
+            assert!(s.card == new.card, "{what}");
+            assert!((0..ACROSS / ROWS).all(|_| s.follow(c, to).is_none()), "{what}: nothing more to send");
+        };
+        same(&mut s, &c, "nothing happened");
+        // One comes at a corner, one goes from the middle of a cloud, and one gets heavy.
+        c.grains[0] ^= 0x3f;
+        c.grains[ACROSS * ACROSS - 1] ^= 1;
+        let i = c.grains.iter().position(|g| *g != 0).unwrap();
+        c.grains[i] = 0;
+        let i = c.grains.iter().rposition(|g| g.count_ones() > 3).unwrap();
+        (c.load[i], c.pours[i]) = (200, true);
+        same(&mut s, &c, "a few columns");
+        for (k, falls) in [(0.5, 0.), (0.9, 1.), (0.2, 0.)] {
+            // It goes on while the sheet follows, and stops at any place of its round.
+            for k2 in 0..700 { c.step(asks(k, falls)); if k2 % 2 == 0 { s.follow(&c, to); } }
+            same(&mut s, &c, "a while of weather");
+        }
+        c = Clouds::new(asks(0.7, 1.), vec![], 0);
+        same(&mut s, &c, "another sky");
+        c.grains.fill(0);
+        same(&mut s, &c, "none");
     }
     /// A look that leaps must not leap over a cloud.
     #[test]
