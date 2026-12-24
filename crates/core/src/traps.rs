@@ -54,8 +54,9 @@ impl World {
         let (x, y, kind, state) = (t.x, t.y, t.kind, t.state);
         if state == DEAD { return self.trap_mended(i); }
         let on = |bx: f32, by: f32| (bx - x).abs() < 0.55 && (by - y).abs() < 0.55;
-        let me = on(self.player.x, self.player.y);
-        let trod = me || self.mobs.iter().any(|m| m.grounded() && on(m.x, m.y));
+        // Whoever is on another level, or in the air over it, does not tread on it.
+        let me = self.level_with(x, y) && self.player.vz == 0. && on(self.player.x, self.player.y);
+        let trod = me || self.mobs.iter().any(|m| m.grounded() && on(m.x, m.y) && self.mob_treads(m, x, y));
         let t = &mut self.floor.things[i];
         t.t += DT;
         match (kind, state) {
@@ -111,15 +112,8 @@ impl World {
         self.trap_bites(i);
     }
     /// Whether what lies on a tile is too much for a spring: rubble, ice, a suit of plates, or enough loose grains. What came off
-    /// a creature and is still worth something to it does not count, for it does not lie still.
-    fn trap_held(&self, x: f32, y: f32) -> bool {
-        let at = (x.floor() as i32, y.floor() as i32);
-        let here = |a: f32, b: f32| (a.floor() as i32, b.floor() as i32) == at;
-        if self.pools.on(at.0, at.1, |s| s.row().warmth.melts.is_some()) >= ICE { return true; }
-        if self.floor.things.iter().any(|t| !t.gone && t.kind == ThingKind::Rubble && here(t.x, t.y)) { return true; }
-        let bodies: f32 = self.lost.iter().filter(|l| l.rests && here(l.at.0, l.at.1)).map(|l| l.body.skin.iter().filter(|s| s.held).map(|s| s.stuff.row().edge).sum::<f32>()).filter(|w| *w >= HEAVY).sum();
-        bodies > 0. || self.grains.iter().filter(|g| g.mind == crate::ether::Mind::Lie && g.worth <= 0. && !g.iron && here(g.x, g.y)).map(|g| g.stuff.row().edge).sum::<f32>() >= WEIGHT
-    }
+    /// a creature and is still worth something to it does not count, for it does not lie still; nor does anybody alive.
+    fn trap_held(&self, x: f32, y: f32) -> bool { self.weight_lying(x.floor() as i32, y.floor() as i32, HEAVY, true) >= WEIGHT }
 
     // ------------------------------------------------------------ what it does
     /// Its teeth find anything with feet, if there are any left where the feet are.
@@ -139,9 +133,9 @@ impl World {
             n > all * FINDS
         });
         let (px, py) = (self.player.x, self.player.y);
-        if (px - x).abs() < 0.55 && (py - y).abs() < 0.55 && find(px, py) { self.struck("the floor's own spikes", x, y, crate::wounds::Strike::of(gem_matter::arms::Force::POINT, gem_matter::Stuff::Iron, 0.1)); }
+        if (px - x).abs() < 0.55 && (py - y).abs() < 0.55 && self.level_with(x, y) && find(px, py) { self.struck("the floor's own spikes", x, y, crate::wounds::Strike::of(gem_matter::arms::Force::POINT, gem_matter::Stuff::Iron, 0.1)); }
         let mut mobs = std::mem::take(&mut self.mobs);
-        for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).abs() < 0.6 && (m.y - y).abs() < 0.6 && find(m.x, m.y)) { self.trap(m, true); }
+        for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).abs() < 0.6 && (m.y - y).abs() < 0.6 && find(m.x, m.y)) { if self.mob_treads(m, x, y) { self.trap(m, true); } }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
     }

@@ -30,7 +30,7 @@ pub struct Game {
     pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
     pub alpha: f32, pub view: View, /// Plays by itself when set.
     pub bot: Option<Bot>,
-    store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, /// A run begins in the yard above and not on the first floor. Off until the place above is worth finding.
+    store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, /// A run begins in the yard above and not on the first floor. The shell sets it.
     pub hub: bool, home: gem_core::home::Home, dives: u32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
     pub tools: Tools,
     /// Whether runs are put on tape, and the one that is, or was last.

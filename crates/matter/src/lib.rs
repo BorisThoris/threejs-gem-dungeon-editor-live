@@ -8,8 +8,11 @@ pub mod anatomy;
 pub mod arms;
 pub mod bank;
 pub mod breaks;
+pub mod damp;
+pub mod bars;
 pub mod beings;
 pub mod deep;
+mod changers;
 pub mod bosses;
 pub mod delvers;
 pub mod doors;
@@ -27,6 +30,7 @@ pub mod rig;
 pub mod ring;
 pub mod sdf;
 pub mod sheet;
+pub mod swallows;
 pub mod slow;
 pub mod ores;
 mod space;
@@ -34,6 +38,7 @@ pub mod trial;
 pub mod vermin;
 pub mod green;
 mod holds;
+pub mod lay;
 mod cases;
 mod wonders;
 pub mod works;
@@ -173,6 +178,8 @@ figures! {
     Golem Clockwork Slime Gob
     /// What grows in the walls: see `gem_core::secrets`.
     OreIron OreGold OreCrystal
+    /// What an alcove is shut with; a pan that goes down with `Open`; and one unit of the chain from it, away along its face.
+    CageIron CageWood CageIce Pan Chain
 
     /// What somebody shut something up in, of oak, iron and stone. The lid is up with `Open`.
     Coffer Strongbox Tomb
@@ -190,6 +197,8 @@ figures! {
     Smith Lamplighter Watcher
     /// What is in their houses.
     Ledge Bed
+    /// Whose bodies change: slag that sets, crystal that grows, what has roots, and what is not a crate. See `changers`.
+    Cinder Prism Briar Mimic
     /// From here on they are sheets, and the first is the lab's: see `sheet`.
     Draft
     Wick
@@ -220,6 +229,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Golem | Clockwork | Slime | Gob => R::ID,
         Smith | Lamplighter | Watcher => R::ID,
         Olm | Chiton => R::ID,
+        Cinder | Prism | Briar | Mimic => R::ID,
         // Built facing y.
         _ => yaw(-std::f32::consts::FRAC_PI_2),
     });
@@ -239,6 +249,10 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Gob => beings::gob(m, act, t),
         Olm => deep::olm(m, act, t),
         Chiton => deep::chiton(m, act, t),
+        Cinder => changers::cinder::build(m, act, t),
+        Prism => changers::prism::build(m, act, t),
+        Briar => changers::briar::build(m, act, t),
+        Mimic => changers::mimic::build(m, act, t),
         Harrier => vermin::harrier(m, act, t),
         Rat => vermin::rat(m, act, t),
         Louse => vermin::louse(m, act, t),
@@ -257,6 +271,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
         Sluice | Post | Lamp | Cleat | Boards | Slab => holds::build(m, f, act, t),
+        CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
         Oak | Pine | Birch | Bush | Stump | Log => green::build(m, f),
@@ -346,6 +361,8 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
         (Walk, Smith | Lamplighter | Watcher) => (0.95, true),
         (Kneel, Smith) => (1.3, true),
         (Kneel, Lamplighter | Watcher) => (3., true),
+        (Sleep, Mimic) => (5., true),
+        (Rise, Mimic) => (0.9, false),
         (Attack, ArmPistol | ArmBlunderbuss) => (0.35, false),
         (Open, ArmPistol | ArmBlunderbuss) => (1.2, false),
         (Cast, ArmLantern) => (0.3, false),
