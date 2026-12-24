@@ -1,16 +1,19 @@
 //! Getting about: distance fields for pursuit and sound, straight lines for light, and circles sliding along walls.
 
+use crate::heights::{CLIMB, Feet, NOWHERE};
 use crate::map::{Floor, OPAQUE, ROUND, ROUND_R, SOLID};
+use std::sync::Arc;
 
 pub const FAR: u16 = u16::MAX;
 
 /// A distance field over the tile grid. One breadth-first pass answers "how far, and which way" for every body chasing
 /// the same target, so a floor full of pursuers costs one search. Buffers are reused; nothing allocates.
 #[derive(Default, Clone)]
-pub struct Field { pub d: Vec<u16>, q: Vec<u32>, w: usize }
+pub struct Field { pub d: Vec<u16>, q: Vec<u32>, w: usize, /// Where feet can go, on a floor where that is not everywhere. Sound has none.
+    pub feet: Option<Arc<Feet>> }
 
 impl Field {
-    pub fn new(f: &Floor) -> Self { let n = (f.w * f.h) as usize; Field { d: vec![FAR; n], q: vec![0; n], w: f.w as usize } }
+    pub fn new(f: &Floor) -> Self { let n = (f.w * f.h) as usize; Field { d: vec![FAR; n], q: vec![0; n], w: f.w as usize, feet: Feet::of(f) } }
 
     /// The source tile is always allowed. A floor's outer ring is always solid, so neighbours stay in range.
     pub fn flood(&mut self, x: f32, y: f32, blocked: &[bool], limit: u16) {
@@ -26,6 +29,11 @@ impl Field {
             head += 1;
             let n = self.d[i] + 1;
             if n > limit { break; }
+            // Walking leads there and back alike, so it does not matter that this goes from the end to the beginning.
+            if let Some(feet) = &self.feet {
+                for j in feet.0[i] { if j != NOWHERE && self.d[j as usize] == FAR && !blocked[j as usize] { self.d[j as usize] = n; self.q[tail] = j; tail += 1; } }
+                continue;
+            }
             for j in [i + 1, i.wrapping_sub(1), i + w, i.wrapping_sub(w)] {
                 if j < self.d.len() && self.d[j] == FAR && !blocked[j] { self.d[j] = n; self.q[tail] = j as u32; tail += 1; }
             }
@@ -47,29 +55,71 @@ impl Field {
         for dy in -1..=1 { for dx in -1..=1 {
             let v = get(dx, dy);
             if v == FAR || dx == 0 && dy == 0 || dx != 0 && dy != 0 && (get(dx, 0) == FAR || get(0, dy) == FAR) { continue; }
+            if let Some(feet) = &self.feet && !feet.leads(ty * w + tx, dx, dy) { continue; }
             if if up { v as i32 > best } else { (v as i32) < best } { best = v as i32; to = Some(((tx + dx) as f32 + 0.5, (ty + dy) as f32 + 0.5)); }
         } }
         to
     }
 }
 
-/// How far a ball flies from (x, y) along `angle` before a wall or a shut door stops it, at most `reach`.
-pub fn ray(f: &Floor, x: f32, y: f32, angle: f32, reach: f32) -> f32 {
+/// A point in space: x, y, and how high.
+pub type Point = (f32, f32, f32);
+/// The height of feet that are not on anything: neither ground nor roof stops them.
+pub const NO_FEET: f32 = f32::NAN;
+/// How high a line of sight or a blow is taken to be over the ground when nobody says.
+pub const WAIST: f32 = 0.9;
+
+/// How far a ball flies from (x, y) along `angle` before a wall or a shut door stops it, at most `reach`. It goes level, at the
+/// height of whoever stands there: `flight` is the same for one that does not.
+pub fn ray(f: &Floor, x: f32, y: f32, angle: f32, reach: f32) -> f32 { flight(f, (x, y, if f.tall { f.ground_at(x, y) + WAIST } else { 0. }), angle, 0., reach) }
+
+/// The same from a point in space, climbing `tilt` for each tile. Where there are levels, ground and ceiling stop it too.
+pub fn flight(f: &Floor, from: Point, angle: f32, tilt: f32, reach: f32) -> f32 {
+    let (x, y, z) = from;
     let (dx, dy) = (angle.cos(), angle.sin());
     let (mut tx, mut ty) = (x.floor() as i32, y.floor() as i32);
     let (ix, iy) = ((1. / dx).abs().min(1e9), (1. / dy).abs().min(1e9));
     let mut nx = if dx > 0. { tx as f32 + 1. - x } else { x - tx as f32 } * ix;
     let mut ny = if dy > 0. { ty as f32 + 1. - y } else { y - ty as f32 } * iy;
+    let mut was = 0.;
     loop {
         let d = nx.min(ny);
+        if f.tall && let Some(k) = meets(f, (ty * f.w + tx) as usize, (x, y, z), (dx, dy, tilt), was, d.min(reach)) { return k; }
         if d >= reach { return reach; }
+        was = d;
         if nx < ny { nx += ix; tx += if dx > 0. { 1 } else { -1 }; } else { ny += iy; ty += if dy > 0. { 1 } else { -1 }; }
         if tx < 0 || ty < 0 || tx >= f.w || ty >= f.h || f.flags[(ty * f.w + tx) as usize] & OPAQUE != 0 { return d; }
     }
 }
 
-/// Whether light travels from a to b. A grid walk; round furniture blocks by its own width when `props`.
+/// Where a line meets the ground or the ceiling of one tile, between `from` and `to` along it.
+fn meets(f: &Floor, i: usize, a: Point, v: Point, from: f32, to: f32) -> Option<f32> {
+    if i >= f.tiles.len() || !f.tiles[i].open() { return None; }
+    let z = |k: f32| a.2 + v.2 * k;
+    // The first place along it that is under so high a ground, or over so high a roof.
+    let first = |at: f32, h: f32, over: bool, to: f32| {
+        let bad = |k: f32| if over { z(k) > h + 1e-3 } else { z(k) < h - 1e-3 };
+        if bad(at) { Some(at) } else if bad(to) { Some((h - a.2) / v.2) } else { None }
+    };
+    let roof = first(from, f.ceil[i], true, to);
+    // Where the ground is not level it is looked at a little at a time, from just inside.
+    let ground = if f.lies_level(i) { first(from, f.ground[i], false, to) } else {
+        let n = ((to - from) * 8.).ceil().max(1.);
+        (0..n as i32).map(|k| from + (to - from) * (k as f32 + 0.5) / n).find(|&k| z(k) < f.ground_in(i, (a.0 + v.0 * k).clamp((i as i32 % f.w) as f32, (i as i32 % f.w) as f32 + 0.999) - (i as i32 % f.w) as f32, (a.1 + v.1 * k).clamp((i as i32 / f.w) as f32, (i as i32 / f.w) as f32 + 0.999) - (i as i32 / f.w) as f32) - 1e-3)
+    };
+    match (roof, ground) { (Some(p), Some(q)) => Some(p.min(q)), (p, q) => p.or(q) }
+}
+
+/// `sees` between two places on the ground, at the height of whoever stands there.
 pub fn clear(f: &Floor, ax: f32, ay: f32, bx: f32, by: f32, props: bool) -> bool {
+    let up = |x: f32, y: f32| if f.tall { f.ground_at(x, y) + WAIST } else { 0. };
+    sees(f, (ax, ay, up(ax, ay)), (bx, by, up(bx, by)), props)
+}
+
+/// Whether light travels from a to b: the one question of whether a point can be seen or hit from another. A grid walk; round
+/// furniture blocks by its own width when `props`. Heights count only where there are levels.
+pub fn sees(f: &Floor, a: Point, b: Point, props: bool) -> bool {
+    let ((ax, ay, az), (bx, by, bz)) = (a, b);
     let (mut x, mut y) = (ax.floor() as i32, ay.floor() as i32);
     let (ex, ey, dx, dy) = (bx.floor() as i32, by.floor() as i32, bx - ax, by - ay);
     let (sx, sy) = (if dx > 0. { 1 } else { -1 }, if dy > 0. { 1 } else { -1 });
@@ -78,10 +128,16 @@ pub fn clear(f: &Floor, ax: f32, ay: f32, bx: f32, by: f32, props: bool) -> bool
     let mut tx = if dx == 0. { 1e9 } else { (if dx > 0. { x as f32 + 1. - ax } else { ax - x as f32 }) * ix };
     let mut ty = if dy == 0. { 1e9 } else { (if dy > 0. { y as f32 + 1. - ay } else { ay - y as f32 }) * iy };
     let len2 = (dx * dx + dy * dy).max(1e-6);
+    let mut was = 0.;
     for _ in 0..128 {
+        if f.tall {
+            let to = tx.min(ty).min(1.);
+            if meets(f, (y * f.w + x) as usize, a, (dx, dy, bz - az), was, to).is_some() { return false; }
+            was = to;
+        }
         if x == ex && y == ey { return true; }
         if tx < ty { tx += ix; x += sx; } else { ty += iy; y += sy; }
-        if x == ex && y == ey { return true; }
+        if x == ex && y == ey { if f.tall { continue; } return true; }
         if x < 0 || y < 0 || x >= f.w || y >= f.h { return false; }
         let g = f.flags[(y * f.w + x) as usize];
         if g & OPAQUE != 0 { return false; }
@@ -95,12 +151,19 @@ pub fn clear(f: &Floor, ax: f32, ay: f32, bx: f32, by: f32, props: bool) -> bool
     false
 }
 
-/// Is a circle at (x, y) touching anything it may not stand in? Furniture is round-cornered, so bodies brush past it.
-pub fn bumps(f: &Floor, x: f32, y: f32, r: f32, blocked: &[bool]) -> bool {
+/// Is a circle at (x, y) touching anything it may not stand in? Furniture is round-cornered, so bodies brush past it. It stands
+/// on the ground there: `bumps_at` is for one that may not.
+pub fn bumps(f: &Floor, x: f32, y: f32, r: f32, blocked: &[bool]) -> bool { bumps_at(f, (x, y, if f.tall { f.ground_at(x, y) } else { 0. }), r, blocked) }
+/// The same for a body whose feet are so high: ground it would have to climb is a wall to it.
+pub fn bumps_at(f: &Floor, at: Point, r: f32, blocked: &[bool]) -> bool {
+    let (x, y, z) = at;
     for ty in (y - r).floor() as i32..=(y + r).floor() as i32 { for tx in (x - r).floor() as i32..=(x + r).floor() as i32 {
         if tx < 0 || ty < 0 || tx >= f.w || ty >= f.h { return true; }
         let i = (ty * f.w + tx) as usize;
-        if !blocked[i] { continue; }
+        if !blocked[i] {
+            if f.tall && f.walls_off(x.clamp(tx as f32, tx as f32 + 0.999), y.clamp(ty as f32, ty as f32 + 0.999), z) { return true; }
+            continue;
+        }
         if f.flags[i] & SOLID != 0 && f.flags[i] & OPAQUE == 0 && (x - tx as f32 - 0.5).hypot(y - ty as f32 - 0.5) > r + 0.4 { continue; }
         return true;
     } }
@@ -108,15 +171,21 @@ pub fn bumps(f: &Floor, x: f32, y: f32, r: f32, blocked: &[bool]) -> bool {
 }
 
 /// Slides a circle along the grid. Returns the new position and whether anything stopped it.
-pub fn slide(f: &Floor, mut x: f32, mut y: f32, dx: f32, dy: f32, r: f32, blocked: &[bool]) -> (f32, f32, bool) {
+pub fn slide(f: &Floor, x: f32, y: f32, dx: f32, dy: f32, r: f32, blocked: &[bool]) -> (f32, f32, bool) { slide_at(f, (x, y, if f.tall { f.ground_at(x, y) } else { 0. }), dx, dy, r, blocked, false) }
+/// The same from so high up. `careful`: it does not go over an edge.
+pub fn slide_at(f: &Floor, at: Point, dx: f32, dy: f32, r: f32, blocked: &[bool], careful: bool) -> (f32, f32, bool) {
+    let (mut x, mut y, mut z) = at;
     let steps = (dx.abs().max(dy.abs()) / 0.2).ceil().max(1.);
     let (sx, sy) = (dx / steps, dy / steps);
     // Something already overlapping (a door that shut on it, furniture it was thrown into) may always squeeze out.
-    let r = if bumps(f, x, y, r, blocked) { r * 0.3 } else { r };
+    let r = if bumps_at(f, at, r, blocked) { r * 0.3 } else { r };
     let mut hit = false;
+    let no = |x: f32, y: f32, z: f32| bumps_at(f, (x, y, z), r, blocked) || careful && f.tall && f.bears(x, y, z) < z - CLIMB - 1e-3;
     for _ in 0..steps as i32 {
-        if bumps(f, x + sx, y, r, blocked) { hit = true } else { x += sx }
-        if bumps(f, x, y + sy, r, blocked) { hit = true } else { y += sy }
+        if no(x + sx, y, z) { hit = true } else { x += sx }
+        if no(x, y + sy, z) { hit = true } else { y += sy }
+        // Up and down with the ground, but not off it.
+        if f.tall { let g = f.bears(x, y, z); if (g - z).abs() <= CLIMB + 1e-3 { z = g; } }
     }
     (x, y, hit)
 }

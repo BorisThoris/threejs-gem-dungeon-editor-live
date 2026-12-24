@@ -8,7 +8,7 @@ use gem_matter::{Figure, Stuff};
 fn lab() -> World { let mut w = World::lab(5); w.mobs.clear(); w.step(&Input::default()); w.events.clear(); w }
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&Input::default()); } }
 fn piece(w: &World, id: u32) -> Option<&Lost> { w.lost.iter().find(|l| l.id == id) }
-fn chains(w: &World) -> usize { w.lost.iter().filter(|l| l.figure == Figure::Chain).count() }
+fn chains(w: &World) -> usize { w.lost.iter().filter(|l| l.figure == Figure::Mooring).count() }
 
 #[test]
 fn loose_grains_of_it_lie_under_the_roof() {
@@ -156,7 +156,7 @@ fn a_chain_in_the_fire_gives() {
     let mut w = lab();
     let id = w.moor(8.5, 7.5, 0.);
     wait(&mut w, 6.);
-    let foot = w.lost.iter().find(|l| l.figure == Figure::Chain).unwrap().at;
+    let foot = w.lost.iter().find(|l| l.figure == Figure::Mooring).unwrap().at;
     let cold = w.chains_asked()[0];
     for _ in 0..12 { w.lab_light(foot.0, foot.1); wait(&mut w, 3.); }
     println!("asked {cold} cold and {:?} hot, {} chains, the boulder at {:?}", w.chains_asked(), chains(&w), piece(&w, id).map(|l| l.at));

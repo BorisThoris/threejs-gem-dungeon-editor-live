@@ -18,28 +18,34 @@ pub struct Ring {
     pub grit: f32,
     /// How hard a face it gives whatever meets it, 0 to 1: on cloth nothing rings.
     pub hard: f32,
+    /// How long it goes on when nothing holds it, whatever its size: how many times it swings before it is down to a third. Iron
+    /// and crystal go on by themselves, wood and stone hardly do.
+    pub own: f32,
+    /// How it catches on what it is dragged or bent along, 0 to 1: wood creaks, ash does not.
+    pub stick: f32,
 }
-const fn ring(timbre: Timbre, pitch: f32, decay: f32, grit: f32, hard: f32) -> Ring { Ring { timbre, pitch, decay, grit, hard } }
+const fn ring(timbre: Timbre, pitch: f32, decay: f32, grit: f32, hard: f32) -> Ring { Ring { timbre, pitch, decay, grit, hard, own: if hard < 0.2 { 2. } else { 28. }, stick: 0.2 } }
+impl Ring { const fn alone(self, own: f32, stick: f32) -> Ring { Ring { own, stick, ..self } } }
 
 impl Stuff {
     pub fn ring(self) -> Ring {
         use Stuff::*;
         match self {
-            Bone => ring(Timbre::Bone, 640., 0.07, 0.3, 0.6),
-            Iron => ring(Timbre::Iron, 620., 0.34, 0.05, 1.),
-            Flesh => ring(Timbre::Skin, 120., 0.07, 0.1, 0.15),
-            Cloth => ring(Timbre::Skin, 95., 0.05, 0.55, 0.05),
-            Wood => ring(Timbre::Wood, 215., 0.13, 0.2, 0.5),
-            Stone => ring(Timbre::Stone, 300., 0.09, 0.5, 0.9),
-            Gold => ring(Timbre::Bell, 1250., 0.6, 0., 0.7),
-            Gem => ring(Timbre::Crystal, 1480., 0.9, 0., 1.),
-            Ember => ring(Timbre::Stone, 420., 0.05, 0.9, 0.3),
-            Ether => ring(Timbre::Glass, 1760., 0.3, 0.3, 0.4),
-            Ash => ring(Timbre::Skin, 110., 0.04, 1., 0.1),
-            Clinker => ring(Timbre::Stone, 380., 0.06, 0.8, 0.8),
-            Lightstone => ring(Timbre::Stone, 880., 0.22, 0.25, 0.8),
-            Leaf => ring(Timbre::Skin, 130., 0.04, 0.9, 0.04),
-            Ice => ring(Timbre::Crystal, 1150., 0.12, 0.35, 0.8),
+            Bone => ring(Timbre::Bone, 640., 0.07, 0.3, 0.6).alone(14., 0.4),
+            Iron => ring(Timbre::Iron, 620., 0.34, 0.05, 1.).alone(450., 0.6),
+            Flesh => ring(Timbre::Skin, 120., 0.07, 0.1, 0.15).alone(2.5, 0.1),
+            Cloth => ring(Timbre::Skin, 95., 0.05, 0.55, 0.05).alone(2., 0.15),
+            Wood => ring(Timbre::Wood, 215., 0.13, 0.2, 0.5).alone(9., 0.8),
+            Stone => ring(Timbre::Stone, 300., 0.09, 0.5, 0.9).alone(28., 0.25),
+            Gold => ring(Timbre::Bell, 1250., 0.6, 0., 0.7).alone(380., 0.3),
+            Gem => ring(Timbre::Crystal, 1480., 0.9, 0., 1.).alone(320., 0.5),
+            Ember => ring(Timbre::Stone, 420., 0.05, 0.9, 0.3).alone(5., 0.),
+            Ether => ring(Timbre::Glass, 1760., 0.3, 0.3, 0.4).alone(160., 0.2),
+            Ash => ring(Timbre::Skin, 110., 0.04, 1., 0.1).alone(1.5, 0.),
+            Clinker => ring(Timbre::Stone, 380., 0.06, 0.8, 0.8).alone(18., 0.3),
+            Lightstone => ring(Timbre::Stone, 880., 0.22, 0.25, 0.8).alone(24., 0.35),
+            Leaf => ring(Timbre::Skin, 130., 0.04, 0.9, 0.04).alone(1.5, 0.1),
+            Ice => ring(Timbre::Crystal, 1150., 0.12, 0.35, 0.8).alone(60., 0.6),
             // What runs gives way; its splash is not a ring.
             _ if self.row().flow.is_some() => ring(Timbre::Skin, 150., 0.05, 0., 0.1),
             // What grows is soft, and rustles.

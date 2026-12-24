@@ -36,7 +36,7 @@ pub fn build(m: &mut Model, f: Figure) {
             for s in STAPLES { m.turn(PLATE.up(-0.6), Shape::Ring(0.085, 0.028), v(s.0, s.1, s.2), roll(FRAC_PI_2)).put(PLATE.up(-1.), Shape::Ball(v(0.09, 0.07, 0.07)), v(s.0 * 0.86, 0., s.2)); }
         }
         // Links, each through the next and a quarter turned against it, from a bolt in the ground.
-        Figure::Chain => {
+        Figure::Mooring => {
             let long = CHAIN / LINKS as f32;
             for k in 0..LINKS {
                 let (z, turn) = ((k as f32 + 0.5) * long, k as f32 * FRAC_PI_2);

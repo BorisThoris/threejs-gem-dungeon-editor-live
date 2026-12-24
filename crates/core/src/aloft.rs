@@ -34,14 +34,14 @@ pub(crate) fn drifts(l: &mut Lost, off: &V, yields: impl Fn(V) -> V, falls: f32,
 /// How high a grain of a chain is in its blueprint: 0 at the bolt.
 fn heights(p: &Plan) -> Vec<f32> {
     let mut parts = vec![];
-    pose(Figure::Chain, Act::Idle, 0., &mut parts);
+    pose(Figure::Mooring, Act::Idle, 0., &mut parts);
     p.slots.iter().map(|s| parts[s.part as usize].put(s.at).2).collect()
 }
 /// The places of a chain, by how high they are, in rows two grains high.
 fn rows() -> &'static (Vec<u8>, usize) {
     static ROWS: std::sync::OnceLock<(Vec<u8>, usize)> = std::sync::OnceLock::new();
     ROWS.get_or_init(|| {
-        let of: Vec<u8> = heights(plan(Figure::Chain)).iter().map(|z| (z.max(0.) / (GRAIN * 2.)) as u8).collect();
+        let of: Vec<u8> = heights(plan(Figure::Mooring)).iter().map(|z| (z.max(0.) / (GRAIN * 2.)) as u8).collect();
         let n = of.iter().copied().max().unwrap_or(0) as usize + 1;
         (of, n)
     })
@@ -49,7 +49,7 @@ fn rows() -> &'static (Vec<u8>, usize) {
 /// Whether these places of a chain still go from one end of it to the other.
 pub(crate) fn whole(p: &Plan, heap: &[usize]) -> bool {
     let (of, n) = rows();
-    std::ptr::eq(p, plan(Figure::Chain)) && heap.iter().any(|i| of[*i] == 0) && heap.iter().any(|i| of[*i] as usize + 2 >= *n)
+    std::ptr::eq(p, plan(Figure::Mooring)) && heap.iter().any(|i| of[*i] == 0) && heap.iter().any(|i| of[*i] as usize + 2 >= *n)
 }
 /// What a chain bears when it is pulled, in grains of stone, and the row where that is.
 pub(crate) fn bears(b: &Body) -> (f32, u8) {
@@ -94,7 +94,7 @@ impl World {
             // Bolted down a step further out, so that they lean against each other.
             let far = (CHAIN * CHAIN - to.2 * to.2).max(0.).sqrt();
             let at = V(to.0, to.1, 0.) + turn.go(V(s.0.signum(), 0., 0.)) * far;
-            self.lay_piece(Figure::Chain, at, gem_matter::yaw(0.));
+            self.lay_piece(Figure::Mooring, at, gem_matter::yaw(0.));
             let l = self.lost.last_mut().expect("just laid");
             l.rests = true;
             if let Some(q) = &mut l.shard { q.tie = Some(Tie { on, hook, ..Tie::from(at, to) }); }

@@ -40,10 +40,11 @@ pub struct Fx {
     bits: Vec<Bit>, rings: Vec<Ring>, pub flashes: Vec<Flash>, pub bolts: Vec<Bolt>, seed: u32, /// Height of the ground where the event being drawn happened.
     base: f32,
     pub trauma: f32, pub glare: f32, pub hurt: f32, /// A thing picked up: a breath of gold.
-    pub gain: f32,
+    pub gain: f32, /// Until the next breath that shows.
+    breathes: f32,
 }
 impl Default for Fx {
-    fn default() -> Self { Fx { bits: Vec::with_capacity(POOL), rings: Vec::with_capacity(64), flashes: Vec::with_capacity(16), bolts: Vec::with_capacity(16), seed: 0x9e3779b9, base: 0., gain: 0., trauma: 0., glare: 0., hurt: 0. } }
+    fn default() -> Self { Fx { bits: Vec::with_capacity(POOL), rings: Vec::with_capacity(64), flashes: Vec::with_capacity(16), bolts: Vec::with_capacity(16), seed: 0x9e3779b9, base: 0., gain: 0., trauma: 0., glare: 0., hurt: 0., breathes: 0. } }
 }
 
 /// What a burst is made of.
@@ -91,6 +92,15 @@ impl Fx {
     fn puff(&mut self, x: f32, y: f32, h: f32, size: f32, grow: f32, life: f32, alpha: f32, rgb: [u8; 3], rise: f32) {
         let (vx, vy, seed) = (self.span(-0.4, 0.4), self.span(-0.4, 0.4), self.unit());
         self.put(Bit { x, y, h, vx, vy, vh: rise, age: 0., life, size, grow, fall: 0., drag: 1.2, gain: 1., alpha, rgb, glow: false, smoke: true, seed, wander: 0., floor: 0. });
+    }
+    /// Whoever is cold can see it, every couple of seconds.
+    pub fn breath(&mut self, w: &gem_core::World, eye: [f32; 3], fwd: [f32; 3], dt: f32) {
+        let cold = w.player.wounds.of(gem_core::wounds::Ail::Chill);
+        if !w.player.wounds.shows(gem_core::wounds::Ail::Chill) { self.breathes = 0.6; return; }
+        self.breathes -= dt;
+        if self.breathes > 0. { return; }
+        self.breathes = 2.6;
+        for k in 0..3 { let d = 0.6 + 0.12 * k as f32; self.puff(eye[0] + fwd[0] * d, eye[1] + fwd[1] * d, eye[2] - 0.17 - self.base, 1.5, 3.5, 1.6, 0.2 + 0.25 * cold, [196, 214, 226], 0.12); }
     }
     fn ring(&mut self, x: f32, y: f32, from: f32, to: f32, life: f32, rgb: [u8; 3], gain: f32) { if self.rings.len() < 64 { self.rings.push(Ring { x, y, h: self.base + 0.03, from, to, age: 0., life, rgb, gain }); } }
     fn flash(&mut self, x: f32, y: f32, h: f32, r: f32, rgb: [f32; 3], life: f32) { if self.flashes.len() < 16 { self.flashes.push(Flash { x, y, h: h + self.base, r, rgb, age: 0., life }); } }
@@ -214,6 +224,7 @@ impl Fx {
             Ev::BossDead => { self.burst(EMBER, 200, x, y, 1.8, 7., 6.); self.burst(CHIP, 80, x, y, 2., 5., 7.); self.flash(x, y, 2., 12., [5., 2.4, 1.], 1.2); self.glare = 0.7; self.shake(1.); }
             Ev::CrownLoses => { self.burst(SPARK, 50, x, y, 2., 5., 4.); self.burst(EMBER, 40, x, y, 1.8, 3., 4.); self.flash(x, y, 2., 8., [2.6, 1.2, 0.4], 0.4); self.shake(0.6); }
             Ev::CrownReels => { self.burst(DUST, if n > 0.5 { 50 } else { 24 }, x, y, 0.2, 5., 1.8); self.burst(CHIP, if n > 0.5 { 40 } else { 10 }, x, y, 0.8, 4., 4.); self.shake(if n > 0.5 { 0.9 } else { 0.4 }); }
+            Ev::Knock => self.burst(SPARK, 3, x, y, e.h, 1.4, 0.8),
             Ev::WardenStep => { self.burst(DUST, 6, x, y, 0.05, 1.6, 0.8); self.shake(if n > 0.5 { 0.10 } else { 0.05 }); }
             Ev::WardenSpots => { self.ring(x, y, 0.3, 2.6, 0.5, [255, 70, 30], 1.6); self.shake(0.3); }
             // Dust from under it, before it comes.
@@ -233,12 +244,19 @@ impl Fx {
             Ev::Lands => { self.burst(DUST, 40, x, y, 0.5, 3., 1.6); self.burst(CHIP, 24, x, y, 0.4, 3., 3.); self.shake(0.8); }
             Ev::TrapBreaks | Ev::TrapJams | Ev::BarsGive => { self.burst(SPARK, 8, x, y, 0.3, 2.2, 2.); self.burst(DUST, 6, x, y, 0.2, 1.4, 0.8); self.shake(0.12); }
             Ev::PanMoves => self.burst(DUST, 8, x, y, 0.05, 1.1, 0.5),
+            Ev::Clatter if e.n != gem_core::beings::TREADS => { self.burst(DUST, 12, x, y, 0.1, 1.4, 1.2); self.burst(CHIP, 5, x, y, 0.5, 1.4, 1.6); }
+            Ev::Clatter => self.burst(DUST, 3, x, y, 0.05, 0.8, 0.4),
+            Ev::Seethe if e.n == gem_core::beings::TREADS => self.burst(EMBER, 2, x, y, 0.05, 0.8, 0.6),
+            Ev::Seethe if e.n == gem_core::beings::OWN => { self.burst(CHIP, 16, x, y, 0.6, 1.8, 1.8); self.burst(DUST, 12, x, y, 0.6, 1.4, 1.); self.shake(0.12); }
+            Ev::Seethe => { self.burst(EMBER, 18, x, y, 0.8, 2.4, 2.4); self.burst(SPARK, 10, x, y, 0.8, 3., 2.6); }
             Ev::BoneRise => { self.burst(DUST, 14, x, y, 0.1, 1.2, 1.2); self.burst(CHIP, 6, x, y, 0.1, 1.2, 2.6); }
             Ev::Reap => self.burst(LEAF, (4. + n * 0.6).min(30.) as usize, x, y, 0.35, 2., 2.2),
             Ev::Swell => self.ring(x, y, 0.2, SPORES, CAP_SWELLS, [240, 130, 90], 0.7),
             Ev::Burst => { self.burst(SPORE, 60, x, y, 0.5, 2.6, 1.); for _ in 0..12 { let (a, r) = (self.span(-PI, PI), self.span(0.1, 1.1)); self.puff(x + a.cos() * r, y + a.sin() * r, 0.4, 6., 15., 1.6, 0.6, [196, 150, 110], 0.25); } self.shake(0.08); }
             Ev::HarrierDive => self.ring(x, y, 1.1, 0.3, 0.5, [255, 90, 60], 1.2),
             Ev::BatsBurst => self.burst(DUST, 20, x, y, 1.9, 1.8, 0.),
+            // A drop out of the roof: a small ring where it went in, a few specks where it was stopped.
+            Ev::Drip => if e.n as usize == gem_matter::Stuff::Water as usize { self.ring(x, y, 0.04, 0.5, 0.8, [130, 190, 210], 0.3); } else { self.burst(WATER, 3, x, y, e.h.max(0.04), 0.5, 1.2); },
             Ev::ToadPlop => { self.burst(WATER, 14, x, y, 0.05, 1.6, 3.4); self.ring(x, y, 0.1, 1.2, 0.9, [130, 190, 210], 0.4); }
             Ev::ThiefTakes => self.burst(GEMLIT, 14, x, y, 0.8, 2.6, 2.),
             Ev::SentrySees => self.ring(x, y, 0.3, 1.4, 0.35, [255, 190, 80], 1.4),
