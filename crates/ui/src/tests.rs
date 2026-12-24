@@ -78,6 +78,15 @@ fn ctx(sc: &stage::Scene, w: f32, h: f32) -> Ctx<'_> {
     Ctx { w, h, time: 3., dt: 0.001, press: Press::default(), device: sc.device, world: sc.world.as_ref(), paused: sc.paused, view: View::default(), records: &sc.records, can_resume: true, version: "2.0.0", key_name: &stage::key_name, to_screen: &middle, can_exit: true, panel: sc.panel.as_ref(), tools: sc.panel.is_some() }
 }
 
+#[test]
+fn what_is_hard_is_stood_on() {
+    let mut w = scene("lost_told").world.unwrap();
+    for (s, says) in [(gem_matter::Stuff::Ice, "You stood on ice."), (gem_matter::Stuff::Oil, "You stood in lamp oil."), (gem_matter::Stuff::Water, "You stood in water.")] {
+        w.fate.losses.last_mut().unwrap().stood = Some(s);
+        assert!(crate::reckoning::cause(&w).contains(says), "{}", crate::reckoning::cause(&w));
+    }
+}
+
 /// A deed done with the last blow is said as the ending comes up. What ended the run, and what might have been done, are read all the same.
 #[test]
 fn nothing_covers_what_ended_the_run() {
@@ -468,7 +477,7 @@ fn every_page_of_the_bench_fits() {
             for _ in 0..b.sheet(&world).rows.len().max(1) {
                 let first = b.sheet(&world);
                 for _ in 0..80 { show(b.sheet(&world), &mut ui, &mut bad); b.turn(&mut world, 1); if b.sheet(&world) == first { break; } }
-                b.next_row();
+                b.next_row(&world);
             }
         }
         for t in &told {
@@ -543,6 +552,9 @@ fn the_handbook_is_leafed_through() {
     assert!(told(&acts).contains(&"page_warden".to_string()) && !told(&acts).contains(&"page_rat".to_string()), "{acts:?}");
     let t = told(&acts);
     for (i, a) in t.iter().enumerate() { assert!(!t[..i].contains(a), "{a} twice"); }
+    // Next to the creatures is what they leave on you.
+    let (ui, _) = with(vec![up(), right(), right(), down(), down()]);
+    assert!(shows(&ui, "Chilled") && shows(&ui, "drives it out"), "{:?}", ui.log.lines);
     // The first of the stuffs has been read before.
     let (_, acts) = with(vec![]);
     assert_eq!(told(&acts), Vec::<String>::new());

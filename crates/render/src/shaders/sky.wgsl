@@ -64,19 +64,24 @@ fn sunlit(at: vec3f, to: vec3f) -> f32 {
     }
     return 1.0;
 }
-/// How much of the sky is over a point, 0 to 1: day comes some way in under a roof and dies there.
+/// How much of the sky is over a point, 0 to 1: day comes some way in under a roof and dies there, step by step.
 fn opened(at: vec3f) -> f32 {
     let p = outside(at);
+    let t = vec2i(floor(p.xy)); let o = tile_at(t);
+    let roofed = o.r < 0.5 && !skyward(o) && p.z <= high(t, 0).y + 0.1;
     var much = 0.0;
     for (var k = 0; k < 9; k++) {
-        let t = vec2i(floor(p.xy + vec2f(f32(k % 3) - 1.0, f32(k / 3) - 1.0) * 1.6)); let o = tile_at(t);
+        // Under a roof each looks further out than the last, so that they do not all lose the sky at one line.
+        let far = select(1.6, 1.0 + 0.4 * f32(k * 4 % 9), roofed);
+        let t = vec2i(floor(p.xy + vec2f(f32(k % 3) - 1.0, f32(k / 3) - 1.0) * far)); let o = tile_at(t);
         if (skyward(o)) { much += 1.0; }
+        else if (roofed) { continue; }
         else if (o.r > 0.5) { if (clear_of(o, p.z) || p.z > top_of(t, o) - 0.08) { much += 1.0; } else { much += 0.25; } }
         else if (p.z > high(t, 0).y + 0.1) { much += 1.0; }
     }
     much /= 9.0;
-    let t = vec2i(floor(p.xy)); let o = tile_at(t);
-    if (o.r < 0.5 && !skyward(o) && p.z <= high(t, 0).y + 0.1) { return much * much * 1.2; }
+    // Out of the light an eye still makes out that there is something in there.
+    if (roofed) { return 0.14 + 0.8 * much; }
     return 0.45 + 0.55 * much;
 }
 
@@ -114,7 +119,7 @@ fn lanterns(eye: vec3f, way: vec3f) -> vec3f {
         let off = way * far - to;
         let size = max(0.34, far * 0.0035);
         if (dot(way, to) > 0.0 && max(length(off.xy), abs(off.z) * 0.75) < size) {
-            c += mix(vec3f(1.5, 0.52, 0.12), vec3f(1.9, 1.05, 0.36), step(off.z, -0.1 * size)) * smoothstep(1.0, 0.8, age);
+            c += mix(vec3f(2.4, 0.8, 0.16), vec3f(3.4, 1.7, 0.5), step(off.z, -0.1 * size)) * smoothstep(1.0, 0.8, age);
         }
     }
     return c;

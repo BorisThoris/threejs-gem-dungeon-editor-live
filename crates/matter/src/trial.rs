@@ -1,18 +1,24 @@
 //! Rows of the bank as somebody in the lab would have them. A world that has some says so for as long as its own rules run
 //! (`read`), and only on the thread they run on; everybody else goes on reading the bank as it is written. A run has none.
 
-use crate::{Stuff, bank::Row};
+use crate::bank::{MEETINGS, Meet, Row};
+use crate::Stuff;
 use std::cell::Cell;
 
 const N: usize = Stuff::ALL.len();
 /// The whole bank again, with some numbers changed. Each change leaves the one before it behind for good: some two kilobytes,
 /// and there is a hand behind every one of them.
 #[derive(Clone, Copy)]
-pub struct Rows(&'static [Row; N]);
+pub struct Rows(&'static [Row; N], &'static [Meeting]);
+pub type Meeting = (Stuff, Stuff, Meet);
 
 thread_local! { static NOW: Cell<Option<Rows>> = const { Cell::new(None) }; }
 #[inline]
 pub(crate) fn row(s: Stuff) -> Option<&'static Row> { NOW.get().map(|r| &r.0[s as usize]) }
+
+/// What two stuffs do where they meet, all of it.
+#[inline]
+pub fn meetings() -> &'static [Meeting] { NOW.get().map_or(&MEETINGS, |r| r.1) }
 
 /// While this lives, `Stuff::row` answers with these rows, or, for None, with the bank's own.
 #[must_use]
@@ -82,8 +88,9 @@ pub fn with(rows: Option<Rows>, s: Stuff, n: Number, to: f32) -> Option<Rows> {
     }
     for r in &mut all { if let Some(m) = r.warmth.melts { r.warmth.comes = r.warmth.comes.min(m.0 - 1.); } }
     // The same as it is written is no change at all.
-    if Stuff::ALL.iter().all(|s| all[*s as usize] == *s.written()) { return Some(Rows(plain())); }
-    Some(Rows(Box::leak(Box::new(all))))
+    let of = rows.map_or(&MEETINGS[..], |r| r.1);
+    if Stuff::ALL.iter().all(|s| all[*s as usize] == *s.written()) { return Some(Rows(plain(), of)); }
+    Some(Rows(Box::leak(Box::new(all)), of))
 }
 fn plain() -> &'static [Row; N] { static ALL: std::sync::OnceLock<[Row; N]> = std::sync::OnceLock::new(); ALL.get_or_init(|| Stuff::ALL.map(|s| *s.written())) }
 /// The next value up or down.
@@ -98,6 +105,54 @@ pub fn turned(rows: Option<Rows>, s: Stuff, n: Number, up: bool) -> Option<Rows>
 pub fn changes(rows: Option<Rows>) -> Vec<(Stuff, Number, f32)> {
     Stuff::ALL.into_iter().flat_map(|s| Number::ALL.into_iter().filter_map(move |n| { let now = n.of(seen(rows, s))?; (Some(now) != n.of(s.written())).then_some((s, n, now)) })).collect()
 }
+/// Whether the rules know what to do with that: a row of `MEETINGS` that means something.
+pub fn may(a: Stuff, b: Stuff, how: Meet) -> bool {
+    let (r, o) = (a.written(), b.written());
+    let runs = r.flow.is_some();
+    a != b && match how {
+        Meet::Quench => runs && b == Stuff::Ember, Meet::Light => b == Stuff::Ember && r.tinder > 0., Meet::Melt => b == Stuff::Ember && r.warmth.melts.is_some(),
+        // What comes of it lies there from then on, so it neither runs nor grows.
+        Meet::Set(into) => runs && into.written().flow.is_none() && into.written().grows.is_none() && into != Stuff::Ember && b != Stuff::Ember, Meet::Eat => runs && b != Stuff::Ember, Meet::Temper => r.warmth.takes > 0. && o.warmth.boils.is_some(), Meet::Feed => r.grows.is_some() && o.grows.is_none(),
+        // How tough it gets is `temper::quenched`, by how fast the bath takes heat.
+        Meet::Toughen => r.warmth.takes > 0. && crate::bank::quenches(b) > 0.,
+        // One pool over another, or through it.
+        Meet::Float | Meet::Foul => runs && o.flow.is_some() && b != Stuff::Ember,
+        Meet::Sicken | Meet::Mend => runs && b == Stuff::Flesh,
+        Meet::Cure => runs && o.flow.is_some(),
+        // No rule asks for these yet: whoever writes one says here what it takes.
+        Meet::Flash | Meet::Wake | Meet::Draw => false,
+    }
+}
+/// The two of them do that from now on, told from the side of the first, and nothing else; or None: nothing at all. None when
+/// the bank could not have been written so.
+pub fn meeting(rows: Option<Rows>, a: Stuff, b: Stuff, how: Option<Meet>) -> Option<Rows> {
+    let (all, was) = rows.map_or((plain(), &MEETINGS[..]), |r| (r.0, r.1));
+    let is = |m: &Meeting| (m.0, m.1) == (a, b) || (m.0, m.1) == (b, a);
+    // What melts melts.
+    if how.is_some_and(|h| !may(a, b, h)) || was.iter().any(|m| is(m) && m.2 == Meet::Melt && how != Some(Meet::Melt)) { return None; }
+    let mut new = was.to_vec();
+    match (new.iter().position(is), how) { (Some(i), Some(h)) => new[i] = (a, b, h), (Some(i), None) => { new.remove(i); } (None, Some(h)) => new.push((a, b, h)), (None, None) => {} }
+    let same = new.len() == MEETINGS.len() && MEETINGS.iter().all(|m| new.contains(m));
+    Some(Rows(all, if same { &MEETINGS } else { new.leak() }))
+}
+/// Whether anything is changed at all, for whoever keeps an answer of the bank's ready.
+pub fn on() -> bool { NOW.get().is_some() }
+/// Which of them are not as the bank has them, and what they do now.
+pub fn met(rows: Option<Rows>) -> Vec<(Stuff, Stuff, Option<Meet>)> {
+    let now = rows.map_or(&MEETINGS[..], |r| r.1);
+    let pair = |m: &Meeting, o: &Meeting| (m.0, m.1) == (o.0, o.1) || (m.0, m.1) == (o.1, o.0);
+    MEETINGS.iter().filter(|m| !now.iter().any(|o| pair(m, o))).map(|m| (m.0, m.1, None)).chain(now.iter().filter(|m| !MEETINGS.contains(m)).map(|m| (m.0, m.1, Some(m.2)))).collect()
+}
+/// In one word, and back.
+pub fn word(how: Option<Meet>) -> String { match how { None => "nothing".into(), Some(Meet::Set(s)) => format!("set:{}", s.written().name.replace(' ', "_")), Some(h) => format!("{h:?}").to_lowercase() } }
+pub fn said(w: &str) -> Option<Option<Meet>> {
+    if let Some(s) = w.strip_prefix("set:") { return crate::sheet::stuff(s).map(|s| Some(Meet::Set(s))); }
+    [None, Some(Meet::Quench), Some(Meet::Light), Some(Meet::Eat), Some(Meet::Temper), Some(Meet::Melt), Some(Meet::Feed), Some(Meet::Float), Some(Meet::Foul),
+        Some(Meet::Sicken), Some(Meet::Mend), Some(Meet::Cure), Some(Meet::Toughen)].into_iter().find(|h| word(*h) == w)
+}
+/// The row of `MEETINGS`, to paste.
+pub fn row_of(a: Stuff, b: Stuff, how: Meet) -> String { format!("({a:?}, {b:?}, Meet::{how:?}),") }
+
 /// The arm of `Stuff::written` that would make it so, to paste.
 pub fn printed(rows: Option<Rows>, s: Stuff) -> String {
     let mut t = format!("Stuff::{s:?} => const {{ &{:?} }},", seen(rows, s)).replace("inf", "f32::INFINITY");
@@ -145,6 +200,30 @@ mod tests {
         let rows = turned(turned(None, Stuff::Iron, Number::Edge, true), Stuff::Iron, Number::Edge, false);
         assert!(rows.is_some() && changes(rows).is_empty());
         assert_eq!(changes(with(None, Stuff::Oil, Number::Fuel, 9.)), [(Stuff::Oil, Number::Fuel, 9.)]);
+    }
+
+    #[test]
+    fn what_two_stuffs_do_can_be_tried_too() {
+        use crate::bank::meet;
+        let rows = meeting(None, Stuff::Oil, Stuff::Iron, Some(Meet::Eat));
+        assert_eq!(met(rows), [(Stuff::Oil, Stuff::Iron, Some(Meet::Eat))]);
+        {
+            let _it = read(rows);
+            assert_eq!((meet(Stuff::Oil, Stuff::Iron), meet(Stuff::Iron, Stuff::Oil), meet(Stuff::Bile, Stuff::Iron)), (Some((Meet::Eat, true)), Some((Meet::Eat, false)), Some((Meet::Eat, true))));
+        }
+        assert_eq!(meet(Stuff::Oil, Stuff::Iron), None);
+        // A number changed as well leaves it, and taken back it is the bank again.
+        let both = with(rows, Stuff::Iron, Number::Edge, 9.);
+        assert_eq!((met(both).len(), changes(both).len()), (1, 1));
+        assert!(met(meeting(both, Stuff::Iron, Stuff::Oil, None)).is_empty());
+        let less = meeting(None, Stuff::Ember, Stuff::Water, None);
+        assert_eq!(met(less), [(Stuff::Water, Stuff::Ember, None)]);
+        { let _it = read(less); assert_eq!(meet(Stuff::Water, Stuff::Ember), None); }
+        // What the rules would not know what to do with is not taken; what the bank has is all of it known.
+        for (a, b, h) in [(Stuff::Iron, Stuff::Bone, Meet::Eat), (Stuff::Water, Stuff::Ember, Meet::Light), (Stuff::Oil, Stuff::Water, Meet::Feed), (Stuff::Oil, Stuff::Oil, Meet::Eat), (Stuff::Slag, Stuff::Bone, Meet::Set(Stuff::Water))] { assert!(meeting(None, a, b, Some(h)).is_none(), "{a:?} {b:?} {h:?}"); }
+        assert!(meeting(None, Stuff::Ice, Stuff::Ember, None).is_none());
+        for m in MEETINGS { assert!(may(m.0, m.1, m.2), "{m:?}"); assert_eq!(said(&word(Some(m.2))), Some(Some(m.2))); }
+        assert_eq!((said("nothing"), said("set:water"), said("sing")), (Some(None), Some(Some(Meet::Set(Stuff::Water))), None));
     }
 
     #[test]

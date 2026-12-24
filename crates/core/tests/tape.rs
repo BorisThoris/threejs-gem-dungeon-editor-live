@@ -48,6 +48,33 @@ fn a_run_played_back_is_that_run() {
     assert_eq!(state(&again), state(&w));
 }
 
+/// The setting is not a button, and decides as much: turned in the middle of a run, and never said by an old tape.
+#[test]
+fn how_much_wounds_bite_is_on_the_tape() {
+    use gem_core::wounds::{Ail, Bites};
+    let play_with = |bites: [Bites; 2]| {
+        let mut w = RUN.world().unwrap();
+        let mut r = Recorder::new(RUN, &w).unwrap();
+        for n in 0..240 { w.set_bites(bites[(n >= 120) as usize]); let i = Input { mx: 1., sprint: true, ..Default::default() }; w.step(&i); w.events.clear(); r.step(&i, None, &w); }
+        r.close(&w);
+        r.tape().clone()
+    };
+    let turned = play_with([Bites::Light, Bites::Full]);
+    assert_eq!(turned.entries.iter().filter(|e| matches!(e, Entry::Between(Between::Wounds(_)))).count(), 2);
+    let (w, p) = play(&Tape::from_text(&turned.to_text()).unwrap());
+    assert_eq!((w.player.wounds.bites, p.parted()), (Bites::Full, None));
+    let off = play_with([Bites::Off; 2]);
+    assert!(!off.to_text().contains("wounds "), "what an old tape looks like");
+    let (w, p) = play(&off);
+    assert_eq!((w.player.wounds.bites, p.parted()), (Bites::Off, None));
+    // Whoever comes back hurt is hurt on the tape as well.
+    let hurt = RUN.world().unwrap().checkpoint().replace("wounds=0,0,0,0,0,0", "wounds=0.8,0,0,0,0.5,0");
+    let (t, w) = record(Start::From(hurt), 300);
+    assert!(w.player.wounds.of(Ail::Leg) > 0., "{:?}", w.player.wounds);
+    let (again, p) = play(&t);
+    assert_eq!((again.player.wounds.of(Ail::Leg), p.parted()), (w.player.wounds.of(Ail::Leg), None));
+}
+
 #[test]
 fn a_run_that_was_come_back_to_plays_back() {
     let mut w = World::new(31, Delver::ALL[1]);
@@ -129,6 +156,24 @@ fn a_run_begun_in_the_yard_plays_back() {
     let (again, p) = play(&read);
     assert!(p.parted().is_none());
     assert_eq!((state(&again), again.ways), (state(&w), w.ways));
+}
+
+/// What the people remember and what hangs in the house goes with the tape: without it the run would begin in another yard.
+#[test]
+fn a_run_begun_where_somebody_has_lived_plays_back() {
+    use gem_core::{Deed, home::Home, house::Shown};
+    let (home, shown) = (Home::from_text("above1 folk=smith:3:1 last=lost:2:1"), Shown { stuffs: 9, deeds: vec![Deed::Escape] });
+    assert!(home != Home::default());
+    let start = Start::Above { seed: 7, delver: Delver::ALL[0], open: 7 };
+    let mut w = start.world_as(home.clone(), shown.clone()).unwrap();
+    let mut r = Recorder::new(start, &w).unwrap();
+    for k in 0..600 { let i = Input { mx: 1., attack: k % 20 == 0, ..Default::default() }; w.step(&i); w.events.clear(); r.step(&i, None, &w); }
+    r.close(&w);
+    let read = Tape::from_text(&r.tape().to_text()).unwrap();
+    assert!((&read.home, &read.shown) == (&home, &shown));
+    let (again, p) = play(&read);
+    assert!(p.parted().is_none());
+    assert_eq!((state(&again), again.home), (state(&w), w.home));
 }
 
 /// One step given something else is caught at the first mark after it, and not at one before.

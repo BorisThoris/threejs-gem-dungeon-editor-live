@@ -1,6 +1,7 @@
 //! Rooms made of something (`crate::made`): which of the plain rooms with sleepers in them get to be one, and what is put
 //! there. The sleepers are the ones the floor had, so nobody is added. A room that will not take it is left as it was.
 
+mod plan;
 mod still;
 mod sump;
 mod reliquary;
@@ -30,15 +31,21 @@ impl Dresser<'_> {
             if self.p.f.made.len() >= own::MOST[self.depth.clamp(1, 3) as usize - 1] { break; }
             let biome = self.p.f.rooms[r].biome;
             let mut order: Vec<(f32, Made)> = vec![];
-            for m in Made::ALL { if self.p.f.made.iter().all(|o| o.what != m) { order.push((self.rng.unit() + if m.suits(biome) { 0.45 } else { 0. } + m.rare(), m)); } }
+            for m in crate::plans::may() { if self.p.f.made.iter().all(|o| o.what != m) { let die = if crate::plans::of(m).is_some() { self.own_die(r, m) } else { self.rng.unit() }; order.push((die + if m.suits(biome) { 0.45 } else { 0. } + m.rare(), m)); } }
             order.sort_by(|a, b| b.0.total_cmp(&a.0));
-            for (_, what) in order { if let Some((lies, smith)) = self.attempt(|s| s.fill(r, what).filter(|_| s.served(r))) { self.p.f.made.push(Making { what, room: r, lies, smith }); break; } }
+            for (_, what) in order {
+                let dice = self.rng.clone();
+                if let Some((lies, smith)) = self.attempt(|s| s.fill(r, what).filter(|_| s.served(r))) { self.p.f.made.push(Making { what, room: r, lies, smith }); break; }
+                if crate::plans::of(what).is_some() { self.rng = dice; }
+            }
         }
         // Slag stays one; water that was none is none again.
         for i in 0..trap.len() { if self.p.f.tiles[i] == Tile::Water { self.trap[i] = trap[i]; } }
         self.odd_jars();
         self.rng = after;
     }
+    /// A room out of a sheet brings its own die, so that one more of them is no other floor for any seed that does not get it.
+    fn own_die(&self, r: usize, m: Made) -> f32 { crate::rng::Rng::named(self.p.f.seed ^ (r as u32) << 16 ^ self.depth, m.name()).unit() }
     /// Does it, or leaves everything as it was.
     fn attempt<T>(&mut self, f: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
         let fires = |s: &Self| s.p.f.things.iter().filter(|t| t.kind == Brazier && t.on).map(|t| t.id).collect();
@@ -107,6 +114,7 @@ impl Dresser<'_> {
             Made::Still => self.still(r),
             Made::Sump => self.sump(r),
             Made::Reliquary => self.reliquary(r),
+            m => crate::plans::of(m).and_then(|p| self.planned(r, p)),
         }
     }
 

@@ -297,7 +297,7 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 32] = {
 };
 /// What happens where `a` and `b` touch, and whether `a` is the one the row is about.
 pub fn meet(a: Stuff, b: Stuff) -> Option<(Meet, bool)> {
-    MEETINGS.iter().find_map(|&(p, q, m)| if (p, q) == (a, b) { Some((m, true)) } else if (p, q) == (b, a) { Some((m, false)) } else { None })
+    crate::trial::meetings().iter().find_map(|&(p, q, m)| if (p, q) == (a, b) { Some((m, true)) } else if (p, q) == (b, a) { Some((m, false)) } else { None })
 }
 /// Whether a charge runs through it.
 pub fn carries(s: Stuff) -> bool { matches!(s, Stuff::Water | Stuff::Blood | Stuff::Bile
