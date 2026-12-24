@@ -243,7 +243,7 @@ macro_rules! numbers { ($($t:ident)+) => { $(impl Pack for $t {
     fn get(i: &mut In) -> Option<$t> { i.some().map($t::from_le_bytes) }
     fn shape(s: &mut Shape) { s.say(stringify!($t)); }
 })+ } }
-numbers!(u8 i8 u16 i16 u32 i32 u64);
+numbers!(u8 i8 u16 i16 u32 i32 u64 i64);
 impl Pack for f64 {
     fn put(&self, o: &mut Out) { o.0.extend(self.to_le_bytes()); }
     fn get(i: &mut In) -> Option<f64> { i.some().map(f64::from_le_bytes).filter(|n| n.is_finite()) }
