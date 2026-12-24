@@ -63,7 +63,7 @@ fn satchel(m: &mut Model) {
     for x in [-0.30, 0.30] {
         // The buckle that belongs to each, on the near side: a frame and its tongue.
         m.put(HIDE.up(-2.).pat(worn), block(0.045, 0.012, 0.06, 0.005), v(x, 0.545, 0.095));
-        let b = BRASS.up(-0.8).thin();
+        let b = BRASS.up(-1.7).thin();
         for (p, q) in [((-0.06, 0.055), (0.06, 0.055)), ((0.06, 0.055), (0.06, 0.125)), ((0.06, 0.125), (-0.06, 0.125)), ((-0.06, 0.125), (-0.06, 0.055)), ((0., 0.055), (0., 0.13))] { m.limb(b, v(x + p.0, 0.565, p.1), v(x + q.0, 0.565, q.1), 0.012, 0.012); }
     }
     // The strap it is carried by lies as it fell, from one side round to the other corner.
@@ -238,7 +238,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             m.limb(mt(WOOD, 0.4), v(0.28, 0.10, 0.), v(0.32, 0.12, 0.20), 0.035, 0.035);
         }
         Rattle => {
-            let bag = mat(LEATHER).up(0.2);
+            let bag = mat(LEATHER).up(-0.2).pat(worn);
             m.put(bag, ball(0.19, 0.18, 0.17), v(0., 0., 0.16)).join_limb(0.05, bag, v(0., 0., 0.28), v(0.02, 0., 0.40), 0.05, 0.09).join(0., mt(BONE, 0.), Shape::Ring(0.06, 0.025), v(0., 0., 0.32));
             for i in 0..4 { let a = i as f32 * 1.2 - 0.2; m.limb(PLATE.up(0.8).thin(), polar(a, 0.15, 0.24), polar(a, 0.25, 0.06), 0.03, 0.035); }
         }
@@ -255,8 +255,8 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         Ward => {
             m.put(mat(STONE).up(0.2).pat(pitted), block(0.17, 0.10, 0.27, 0.05), v(0., 0., 0.26)).join(0.03, stone.up(-0.3), Shape::Rock(v(0.26, 0.20, 0.09), 3), v(0., 0., 0.04));
             // The rune is ether let into the stone: it stands a hair out of it, and has light and dark like all else.
-            let rune = mat(ETHER).up(0.2).pat(pitted).glow(0.45);
-            for (a, b) in [((0., 0.18), (0., 0.45)), ((0., 0.45), (-0.11, 0.31)), ((0., 0.45), (0.11, 0.31)), ((-0.06, 0.20), (0.06, 0.20))] { m.limb(rune, v(a.0, 0.093, a.1), v(b.0, 0.093, b.1), 0.021, 0.017); }
+            let rune = mat(ETHER).up(-0.3).pat(|p| hash2((p.2 * 38.).floor() as i32, (p.0 * 38.).floor() as i32, 3) * 1.4 - 0.7).glow(0.4);
+            for (a, b) in [((0., 0.18), (0., 0.45)), ((0., 0.45), (-0.11, 0.31)), ((0., 0.45), (0.11, 0.31)), ((-0.06, 0.20), (0.06, 0.20))] { m.limb(rune, v(a.0, 0.096, a.1), v(b.0, 0.096, b.1), 0.026, 0.022); }
         }
         Gem => { m.within(v(0., 0., 0.38), yaw(t * TAU), |m| gem_stone(m, 0.25)); }
         Key => { m.within(v(0., 0., 0.30), yaw(t * TAU), |m| {
@@ -271,13 +271,14 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         Potion0 | Potion1 | Potion2 | Potion3 => {
             let kind = look(Potion0);
             // Fired clay whatever its colour, which is another on every run and says nothing about what a flask weighs.
-            let ink = [mt(LINEN, 0.4), mt(GOLD, 0.2), mt(VIOLET, 0.), mt(MOSS, 0.9)][kind as usize].of(Stuff::Brick).pat(thrown);
+            let ink = [mt(LINEN, -0.5), mt(GOLD, 0.2), mt(VIOLET, 0.), mt(MOSS, 0.9)][kind as usize].of(Stuff::Brick).pat(thrown);
             m.put(ink, orb(0.17), v(0., 0., 0.17)).join(0., mt(IRON, 1.), Shape::Cyl(0.065, 0.07, 0.01), v(0., 0., 0.37)).join(0., mt(IRON, 1.), Shape::Ring(0.07, 0.022), v(0., 0., 0.42));
             m.put(mt(DRAB, 0.6), Shape::Cyl(0.05, 0.05, 0.01), v(0., 0., 0.48));
         }
         Scroll => {
             let e = 0.24;
-            m.limb(mt(BONE, 0.2), v(-e, 0.02, 0.09), v(e, -0.03, 0.09), 0.085, 0.085);
+            // Paper, in layers, and brown at the edges.
+            m.limb(mt(BONE, -0.1).pat(|p| { let n = (p.1.atan2(p.0) * 2.5 + p.2 * 3.).floor() as i32; hash2(n, (p.2 * 14.).floor() as i32, 5) * 0.9 - 0.5 - if (p.2 * 31.).fract() < 0.12 { 0.5 } else { 0. } }), v(-e, 0.02, 0.09), v(e, -0.03, 0.09), 0.085, 0.085);
             for k in [-1., 1.] { m.limb(mt(WOOD, 0.4), v(e * k, 0.02 - 0.025 * (k + 1.), 0.09), v((e + 0.09) * k, 0.02 - 0.03 * (k + 1.), 0.09), 0.04, 0.045); }
             m.turn(mt(RED, 0.3), Shape::Cyl(0.095, 0.035, 0.), v(0., 0., 0.09), pitch(FRAC_PI_2));
             // A drop of wax on the band.

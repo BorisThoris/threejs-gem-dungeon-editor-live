@@ -29,7 +29,8 @@ fn satchel(w: &World) -> usize { w.floor.things.iter().find(|t| t.kind == ThingK
 fn off_and_on_again_everything_is_in_its_place() {
     let mut w = lab(&ALL);
     // One place in the belt and one in the satchel are empty.
-    for k in [2, 6] { step(&mut w, Input { aim: Some(0.), pitch: 0.2, slot: k + 1, toss: true, ..Default::default() }); }
+    for k in [2, 6] { step(&mut w, Input { aim: Some(std::f32::consts::PI), pitch: 0.2, slot: k + 1, toss: true, ..Default::default() }); }
+    look(&mut w, 0., 0.);
     let had = places(&w);
     bag(&mut w);
     assert!(!w.player.wears_satchel() && w.player.slots == 4 && w.player.items.len() == 3, "the belt stays");
@@ -63,6 +64,21 @@ fn what_one_points_at_is_taken_out_and_the_belt_goes_in() {
     bag(&mut w);
     assert_eq!(w.player.items.len(), ALL.len() - 1);
 }
+/// Looked over, it is no more in the way than anything else that lies there: what is thrown flies on.
+#[test]
+fn past_an_open_satchel_it_is_thrown() {
+    let mut w = lab(&ALL);
+    bag(&mut w);
+    let i = satchel(&w);
+    let many = w.satchel_holds(i).len();
+    let see = Input { aim: Some(0.), pitch: -(1.35f32 / 3.5).atan(), ..Default::default() };
+    step(&mut w, see);
+    assert!(!w.goes_in());
+    step(&mut w, Input { slot: 2, toss: true, ..see });
+    for _ in 0..180 { step(&mut w, see); }
+    let far = w.floor.things.iter().filter(|t| t.kind == ThingKind::Drop && !t.gone && t.n == Item::Bomb as i32).map(|t| t.x - w.player.x).fold(0., f32::max);
+    assert!(w.player.items.len() == 3 && w.satchel_holds(i).len() == many && far > 2.5, "it came down {far} off");
+}
 /// With a full belt one press still takes it, wherever on it the eyes are: what hung last goes in where it stood.
 #[test]
 fn a_full_belt_gives_one_thing_for_the_other() {
@@ -78,17 +94,19 @@ fn a_full_belt_gives_one_thing_for_the_other() {
             step(&mut w, Input { aim: Some(dy.atan2(dx) + side / far), pitch: ((m.2 - 1.35) / far).atan(), ..Default::default() });
             let said = w.prompt.clone().expect("something to do");
             // What stands before it may be met first, but it is always one of them.
-            assert!(said.ok && said.text.starts_with("Take ") && said.text.ends_with(" in"), "{}", said.text);
+            assert!(said.ok && said.text.starts_with("Take ") && said.text.contains(" for "), "{}", said.text);
         }
     }
     let k = w.satchel_holds(i)[0].0;
     let see = at(&mut w, k);
     step(&mut w, see);
-    let (many, last, p) = (w.satchel_holds(i).len(), w.player.at(3).unwrap(), w.prompt.clone().unwrap());
+    let (many, last, p) = (w.satchel_holds(i).len(), w.player.items.clone(), w.prompt.clone().unwrap());
     let taken = w.floor.things.iter().find(|t| t.kind == ThingKind::Drop && !t.gone && (t.x, t.y) == (p.x, p.y)).unwrap().n;
     step(&mut w, Input { use_: true, ..see });
-    assert_eq!((w.satchel_holds(i).len(), w.player.items.len(), w.player.at(3).map(|i| i as i32)), (many, 4, Some(taken)));
-    assert!(w.satchel_holds(i).iter().any(|h| w.floor.things[h.0].n == last as i32));
+    assert_eq!((w.satchel_holds(i).len(), w.player.items.len(), w.player.items.iter().any(|i| *i as i32 == taken)), (many, 4, true));
+    // The last on the belt that is another thing than the one taken stands there instead.
+    let back = *last.iter().rev().find(|i| **i as i32 != taken).unwrap();
+    assert!(w.satchel_holds(i).iter().any(|h| w.floor.things[h.0].n == back as i32 && h.1 == 0));
 }
 /// Whatever it is, all of it is inside the leather, and still in the place it was put in.
 #[test]

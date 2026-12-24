@@ -185,6 +185,8 @@ impl World {
         let far = |p: usize| (p / WIDE).abs_diff(near / WIDE) + (p % WIDE).abs_diff(near % WIDE);
         (0..WIDE * DEEP).filter(|p| !taken.contains(p)).min_by_key(|p| (far(*p), *p))
     }
+    /// Whether what leaves the hand now goes into an open satchel.
+    pub fn goes_in(&self) -> bool { self.satchel_looked_at().is_some() }
     /// Where what is in the hand would come to stand, if an open satchel is looked at. It may be full: then nowhere.
     pub(crate) fn satchel_shown(&self) -> Option<Option<(f32, f32)>> {
         let (i, near) = self.satchel_looked_at()?;
@@ -201,31 +203,39 @@ impl World {
         self.emit(Ev::Satchel, self.player.x, self.player.y, 2.);
         Some(String::new())
     }
-    /// What goes into the satchel for a thing that is taken out of it, when there is no room on the belt: what hangs last on that.
-    pub(crate) fn satchel_wants(&self, t: &Thing) -> Option<Item> {
+    /// Which place of the belt goes into the satchel for a thing that is taken out of it, when there is no other room: the last that
+    /// holds something else.
+    pub(crate) fn satchel_wants(&self, t: &Thing) -> Option<(usize, Item)> {
         if self.player.wears_satchel() || self.player.items.len() < self.player.slots { return None; }
         self.satchel_at(t.x, t.y)?;
-        self.player.at(BELT - 1)
+        let item = |k| Some((k, self.player.at(k)?));
+        (0..BELT).rev().filter_map(item).find(|o| o.1 as i32 != t.n).or_else(|| item(BELT - 1))
     }
     /// The one is taken and the other stands where it stood.
     pub(crate) fn satchel_trades(&mut self, k: usize) -> bool {
         let t = &self.floor.things[k];
         let (x, y) = (t.x, t.y);
-        if self.satchel_wants(t).is_none() { return false; }
+        let Some((from, _)) = self.satchel_wants(t) else { return false };
         let Some((i, place)) = self.satchel_at(x, y).and_then(|i| Some((i, self.satchel_place(i, x, y)?))) else { return false };
-        let Some(back) = self.player.take_from(BELT - 1) else { return false };
+        let Some(back) = self.player.take_from(from) else { return false };
         self.floor.things[k].gone = true;
         self.into_satchel(i, back, place);
         self.satchel_settles(i);
         true
     }
-    /// The open satchel under the eyes and within an arm's reach, and which of its places they are on.
+    /// Whether the leather holds it: an open satchel, or something that stands in one.
+    pub(crate) fn in_satchel(&self, i: usize) -> bool { let t = &self.floor.things[i]; t.kind == ThingKind::Satchel || self.satchel_at(t.x, t.y).is_some() }
+    /// The open satchel under the eyes and within an arm's reach, and which of its places they are on: that of what they meet in
+    /// it, which may be tall, or else of its bottom, or of its mouth.
     pub fn satchel_looked_at(&self) -> Option<(usize, usize)> {
-        let far = self.looked_at().filter(|d| *d < REACH)?;
+        if let Some(t) = self.satchel_points().map(|k| &self.floor.things[k]) && let Some(i) = self.satchel_at(t.x, t.y) { return Some((i, self.satchel_place(i, t.x, t.y)?)); }
+        let far = self.looked_at()?;
         let (s, c) = self.player.face.sin_cos();
-        let (x, y) = (self.player.x + c * far, self.player.y + s * far);
-        let i = self.satchel_at(x, y).filter(|_| self.level_with(x, y))?;
-        Some((i, self.satchel_place(i, x, y)?))
+        [0., MOUTH * 0.5, MOUTH].into_iter().map(|h| far * (1. - h / EYE_H)).filter(|d| *d < REACH).find_map(|d| {
+            let (x, y) = (self.player.x + c * d, self.player.y + s * d);
+            let i = self.satchel_at(x, y).filter(|_| self.level_with(x, y))?;
+            Some((i, self.satchel_place(i, x, y)?))
+        })
     }
     /// What in an open satchel the eyes are on: the first that they meet a grain of, or else the one that they go by the nearest.
     pub(crate) fn satchel_points(&self) -> Option<usize> {

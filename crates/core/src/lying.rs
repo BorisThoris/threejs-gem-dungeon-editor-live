@@ -230,7 +230,7 @@ impl World {
         }
         // Something heavy has come down beside them.
         for (x, y, loud) in std::mem::take(&mut self.sim.jolts) {
-            for (i, d) in self.goods_near(x, y, JOLT_FAR) { let a = { let t = &self.floor.things[i]; (t.y - y).atan2(t.x - x) }; let v = loud * JOLTS * (1. - d / JOLT_FAR); if v > JOLT_LEAST { self.goods_knocked(i, a, v * 0.4, v); } }
+            for (i, d) in self.goods_near(x, y, JOLT_FAR) { if self.in_satchel(i) { continue; } let a = { let t = &self.floor.things[i]; (t.y - y).atan2(t.x - x) }; let v = loud * JOLTS * (1. - d / JOLT_FAR); if v > JOLT_LEAST { self.goods_knocked(i, a, v * 0.4, v); } }
         }
         // Feet.
         let p = &self.player;
@@ -241,7 +241,7 @@ impl World {
             for (i, _) in self.goods_near(x, y, KICKS_WITHIN) {
                 let t = &self.floor.things[i];
                 // Nobody kicks what stands in a satchel, nor one that is full of things.
-                if t.kind == ThingKind::Satchel || self.satchel_at(t.x, t.y).is_some() { continue; }
+                if self.in_satchel(i) { continue; }
                 if (t.x - x) * vx + (t.y - y) * vy <= 0. { continue; }
                 let v = vx.hypot(vy).min(KICKS_MOST) * KICKS;
                 // Not quite the way the foot went, but off the side of it.
