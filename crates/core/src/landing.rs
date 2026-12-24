@@ -86,7 +86,7 @@ impl Floor {
     }
 
     /// Digs one, and puts in it what stands there.
-    fn lay_landing(&mut self) -> Option<Landing> {
+    pub(crate) fn lay_landing(&mut self) -> Option<Landing> {
         let fit = self.landing_fits()?;
         let (room, home, w) = (self.rooms.len(), self.room_of(self.start.0, self.start.1) as usize, self.w);
         let id = |t: (i32, i32)| (t.1 * w + t.0) as usize;

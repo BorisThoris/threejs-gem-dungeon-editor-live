@@ -2176,13 +2176,14 @@ pub mod paving {
     pub const LAP: i32 = 4;
     pub const TRIES: i32 = 9;
     /// How far flags lie up or down as they were laid: of a thousand, so many up to here.
-    pub const OUT: &[(i32, i32)] = &[(560, 0), (760, -1), (930, 1), (1000, -2)];
+    pub const OUT: &[(i32, i32)] = &[(400, 0), (560, -1), (700, 1), (790, -3), (870, 3), (930, -5), (970, 5), (1000, -7)];
     /// How near to a way from doorway to doorway the middle of a flag has to be, to be worn by it; and of a hundred ways, how many have to lead
     /// over it to take off each quarter.
-    /// Nothing is lower than `LOW`.
+    /// Nothing is lower than `LOW`, nor higher than `HIGH`.
     pub const TRACK: i32 = 14;
     pub const WORN: &[usize] = &[1, 34];
-    pub const LOW: i32 = 3;
+    pub const LOW: i32 = 8;
+    pub const HIGH: i32 = 6;
     /// The same in a passage, by how far it is from there to the walls on both sides.
     pub const MIDDLE: &[i32] = &[14, 22];
     /// How many tiles one looks each way to see where a passage goes.
@@ -2193,11 +2194,32 @@ pub mod paving {
     /// How thick stones are, from and to; how much of a corner may be off; and how deep a joint is.
     pub const THICK: (i32, i32) = (3, 6);
     pub const CORNER: i32 = 3;
-    pub const JOINT: i32 = 5;
+    pub const JOINT: i32 = 10;
+    /// A thin flag cracks if it is longer than so many tenths of its breadth, or lies where feet go; and there it crumbles where the rock is so
+    /// soft. How deep the ground lies that comes up where it was, and in a crack.
+    pub const SLENDER: i32 = 18;
+    pub const CRUMBLES: i32 = -2;
+    pub const EARTH: (i32, i32) = (-9, -8);
+    /// And how much darker than dry earth it is, in quarters of a step.
+    pub const DAMP: i32 = 5;
+    /// How much lighter feet rub a stone, in quarters of a step, for each quarter they take off.
+    pub const RUBBED: i32 = 1;
     /// How far a slab hangs at the most; how broad a joist and a beam are, and how far each reaches down.
     pub const SAGS: i32 = 2;
     pub const JOIST: (i32, i32) = (6, 3);
     pub const BEAM: (i32, i32) = (8, 5);
+    /// The quarry: how deep it goes, in grains; how thick its beds are, the thin ones and the thick; how far one is lighter or darker than
+    /// the next, in quarters of a step; and how far off its bed a stone was split, in grains down for sixteen along.
+    pub const QUARRY: i32 = 4096;
+    pub const THIN: (i32, i32) = (5, 17);
+    pub const BEDS: i32 = 4;
+    pub const DIPS: i32 = 4;
+    /// The chisel: how far one row of strokes is from the next, how long a stroke is, and of a hundred how many never bit.
+    pub const STROKES: i32 = 4;
+    pub const STROKE: i32 = 5;
+    pub const LIFTED: i32 = 35;
+    /// Of a hundred places how many are pitted, for every quarter the rock is darker.
+    pub const PITS: i32 = 5;
     /// The same of a rib, and of one that goes from pillar to pillar; how broad a boss is, and how much further down than the ribs it holds.
     pub const RIB: (i32, i32) = (8, 3);
     pub const GREAT: (i32, i32) = (10, 5);
@@ -3019,6 +3041,33 @@ pub mod odd {
 }
 
 /// What flies off what is struck: see `crate::flakes`.
+pub mod billows {
+    /// Tilefuls to a tileful's room as it comes out, and what share of its width it has in the first moment.
+    pub const DENSE: f32 = 0.9;
+    pub const STARTS: f32 = 0.6;
+    /// How much of what is wanting it swells in a second, and how many tiles more whatever is in it.
+    pub const SWELLS: f32 = 14.;
+    pub const SPREADS: f32 = 0.16;
+    /// The air takes its speed, so much of it a second; and how fast it goes up by itself, if it is what rises. Tiles a second.
+    pub const DRAG: f32 = 3.;
+    pub const RISES: f32 = 0.28;
+    pub const KEEPS_OFF: f32 = 2.5;
+    /// Seconds that it keeps all it has; and in which half of it goes after that, as a share of how long its stuff `lasts` in a room.
+    pub const HOLDS: f32 = 0.8;
+    pub const HALF: f32 = 0.31;
+    /// What has just burnt is finer than what has hung there for a while, and the same of it hides so much more; seconds in which that goes.
+    pub const FINE: f32 = 2.6;
+    pub const CLOTS: f32 = 2.5;
+    /// Tilefuls that are too little to hang together.
+    pub const LEAST: f32 = 0.03;
+    /// Up to this age it takes in more of the same, and the most of them there are.
+    pub const JOINS: f32 = 0.5;
+    pub const MOST: usize = 16;
+    /// Nobody has any of it right before their eyes, and beyond the second all of it. Tiles.
+    pub const PARTS: (f32, f32) = (0.4, 1.4);
+    /// How far ahead of the player the smoke of a shot comes out.
+    pub const MOUTH: f32 = 1.4;
+}
 pub mod flakes {
     /// Further from the player than this nobody says it.
     pub const SEEN: f32 = 16.;
@@ -3041,8 +3090,6 @@ pub mod flakes {
     /// The most of it that one tile takes, of a shot and of a bomb: the first is less than makes anybody cough.
     pub const POWDER_EACH: f32 = 0.35;
     pub const BOMB_EACH: f32 = 0.7;
-    /// Grains to a tileful, where it comes out and before it has spread.
-    pub const PUFFS: f32 = 800.;
     /// What a spore cap lets go; and the glass of a lantern, for which the bank has no row.
     pub const SPORES: [u8; 3] = [220, 172, 126];
     pub const PANE: [u8; 3] = [255, 226, 170];
@@ -3182,6 +3229,16 @@ pub mod drifts {
     pub const KICKED: f32 = 0.5;
     pub const KICK: f32 = 0.6;
     pub const FLUNG: usize = 40;
+    /// So much of it, in full cells, has one chip or splinter among it; how many a tile has at the most; and how far from the wall one
+    /// comes to lie, in tiles.
+    pub const CHIP: f32 = 0.2;
+    pub const CHIPS: u32 = 3;
+    pub const ROLLS: f32 = 0.6;
+    /// Creatures kick it on as well: from this fast on, in tiles a second, no higher over the ground than this, and no further from the
+    /// player, in tiles.
+    pub const KICK_RUNS: f32 = 2.8;
+    pub const KICK_LOW: f32 = 0.3;
+    pub const KICK_SEEN: f32 = 12.;
 }
 
 /// What ails walls and roofs, and what time has taken off them. The bounds are in `form.rs`.
@@ -3253,8 +3310,15 @@ pub mod picks {
 }
 
 pub mod save {
-    /// A run is kept as it stands, to the last bit. While this is off it is kept as the start of its floor, one line of text:
-    /// it goes on when `nothing_is_forgotten` (`tests/save.rs`) passes with nothing left out. `Game::keeps_all` asks it, and nobody else.
+    /// How hard a run is squeezed when it is written down, 1 to 10. At 3 it is a quarter smaller on an ordinary floor, but on the
+    /// fullest one takes three times as long. See `tests/save.rs`.
+    pub const SQUEEZE: u8 = 1;
+    /// The same of a place that sleeps: it is written once, when somebody has just gone, and there it is worth a seventh of the letters.
+    pub const SQUEEZE_ASLEEP: u8 = 6;
+    /// So many bytes of it are done in each picture.
+    pub const PIECE: usize = 128 << 10;
+    /// A run is kept as it stands, to the last bit. Where this is off it is kept as the start of its floor, one line of text. It may
+    /// be on only while `nothing_is_forgotten` (`tests/save.rs`) passes with nothing left out. `Game::keeps_all` asks it, and nobody else.
     pub const EXACT: bool = false;
 }
 
@@ -3334,10 +3398,7 @@ pub mod routes {
 }
 /// Parts of machines: see `crate::machines`.
 pub mod machines {
-    /// What must lie on a plate for it to go down, in grains of stone, and from what weight on one thing counts for that.
-    pub const PRESSES: f32 = 30.;
-    pub const PRESS_ONE: f32 = 200.;
-    /// How often it is looked at, in beats, and how long a plate takes to come up again.
+    /// How often it is looked at what lies on a plate, in beats, and how long one takes to come up again.
     pub const LOOKS: u32 = 8;
     pub const RISES: f32 = 0.3;
     /// Seconds to draw a bow, and how often its weight can do that on its way down.

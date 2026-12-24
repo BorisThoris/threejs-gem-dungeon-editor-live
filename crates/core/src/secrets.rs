@@ -524,27 +524,29 @@ impl World {
         let left = self.secrets.seams.iter().find(|s| s.thing == t.id)?.left / WORTH[Ore::Glim as usize];
         (left > 0.05).then(|| GLIM_SHINES * left.min(1.).sqrt())
     }
-    /// Bile at the foot of a wall climbs into the iron in it, and says nothing.
+    /// Bile at the foot of a wall climbs into the iron in it, and quicksilver into the gold, and neither says anything.
     fn eaten(&mut self) {
         for k in 0..self.secrets.seams.len() {
             let i = self.secrets.seams[k].thing;
             let Some(t) = self.floor.things.get(i) else { continue };
-            if t.gone || Ore::of(t) != Ore::Iron { continue; }
+            // The two that are metals: each has something that takes it out of the stone.
+            let (ore, of) = match Ore::of(t) { Ore::Iron => (Ore::Iron, Stuff::Iron), Ore::Gold => (Ore::Gold, Stuff::Gold), _ => continue };
+            if t.gone { continue; }
             let (tx, ty, x, y) = (t.x.floor() as i32, t.y.floor() as i32, t.x, t.y);
-            let eats = |s: Stuff| meet(s, Stuff::Iron) == Some((Meet::Eat, true));
+            let eats = |s: Stuff| meet(s, of) == Some((Meet::Eat, true));
             if self.pools.on(tx, ty, eats) < EATS_AT { continue; }
             let by = self.pools.cells.iter().find(|c| eats(c.stuff)).map(|c| c.stuff);
             self.pools.drain(tx, ty, 0.02, eats);
-            let slots = &plan(Ore::Iron.figure()).slots;
+            let slots = &plan(ore.figure()).slots;
             let mut p = self.unprop(i);
             // From the bottom up.
-            let mut low: Vec<usize> = (0..slots.len()).filter(|j| p.body.skin[*j].held && slots[*j].stuff == Stuff::Iron).collect();
-            let iron = slots.iter().filter(|s| s.stuff == Stuff::Iron).count().max(1);
+            let mut low: Vec<usize> = (0..slots.len()).filter(|j| p.body.skin[*j].held && slots[*j].stuff == of).collect();
+            let iron = slots.iter().filter(|s| s.stuff == of).count().max(1);
             let left = low.len().saturating_sub(EATS) as f32 / iron as f32;
             low.sort_by(|a, b| slots[*a].at.2.total_cmp(&slots[*b].at.2).then(a.cmp(b)));
-            for j in low.into_iter().take(EATS) { p.body.drop(&slots[j], j); p.body.gnawed(plan(Ore::Iron.figure()), j); }
+            for j in low.into_iter().take(EATS) { p.body.drop(&slots[j], j); p.body.gnawed(plan(ore.figure()), j); }
             self.props.push(p);
-            if let Some(s) = by { self.came(s, Stuff::Iron, x, y); }
+            if let Some(s) = by { self.came(s, of, x, y); }
             if left < LETS_GO { self.torn_out(i, BILE); }
         }
     }

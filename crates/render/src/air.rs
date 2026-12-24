@@ -5,7 +5,7 @@ use crate::gpu::{DEPTH, Gpu, Targets, adding, lamps};
 use std::cell::OnceCell;
 use wgpu::*;
 
-/// Pixels of the scene to one of the air's, each way. The shader has the same.
+/// The game's pixels to one of the air's, each way, however fine the scene is (`Way::sizes`).
 pub const COARSE: u32 = 2;
 /// How many specks are asked whether they are there.
 const SPECKS: u32 = 3000;
@@ -95,7 +95,7 @@ mod tests {
     #[test]
     fn the_shader_has_the_same_numbers() {
         let text = include_str!("shaders/air.wgsl");
-        for line in [format!("const COARSE: i32 = {COARSE};"), format!("const DAY: vec2f = vec2f({:?}, {:?});", DAY.0, DAY.1)] { assert!(text.contains(&line), "{line}"); }
+        for line in [format!("const DAY: vec2f = vec2f({:?}, {:?});", DAY.0, DAY.1)] { assert!(text.contains(&line), "{line}"); }
     }
     /// Steam whose grain was nothing just there was mixed as nothing over nothing, and the bloom made the whole sky of a room black of it.
     #[test]

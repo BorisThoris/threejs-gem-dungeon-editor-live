@@ -297,7 +297,7 @@ impl Fx {
             let u = b.age / b.life;
             if b.smoke {
                 let r = (b.size + b.grow * u) * PX;
-                out.push(mark(8, [b.x, b.y, b.h], [r, r], [b.seed, b.alpha * (1. - u) * (u * 12.).min(1.), r, r], b.rgb, b.gain, 1., LIT));
+                out.push(crate::billows::wisp([b.x, b.y, b.h], r, b.alpha * (1. - u) * (u * 12.).min(1.), far, b.seed, b.rgb));
                 continue;
             }
             let fade = if b.wander > 0. { (u * 4.).min((1. - u) * 3.).min(1.) } else { ((1. - u) * 2.).min(1.) };

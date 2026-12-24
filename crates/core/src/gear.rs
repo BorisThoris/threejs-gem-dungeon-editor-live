@@ -8,7 +8,8 @@ use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::DT;
 use crate::tuning::gear::*;
-use gem_matter::{Act, Figure, GRAIN, Part, Plan, Stuff, V, Zone, plan, pose, span, yaw};
+use gem_matter::{Act, Figure, GRAIN, Part, Plan, Slot, Stuff, V, Zone, plan, pose, span, yaw};
+use std::sync::OnceLock;
 
 #[derive(Clone, Debug)]
 pub struct Gear {
@@ -86,7 +87,7 @@ impl Gear {
             let mut b = Body::of(f, true, 0);
             only(&mut b, plan(f), |s| s.worn);
             let (p, gone) = (plan(f), b.plated.saturating_sub(n));
-            for i in chips(p, &b, gone) { b.drop(&p.slots[i], i); }
+            for i in chips(f, &b, gone) { b.drop(&p.slots[i], i); }
             (b.plated > 0).then_some((f, b))
         });
         g
@@ -95,8 +96,13 @@ impl Gear {
 fn only(b: &mut Body, p: &Plan, keep: impl Fn(&gem_matter::Slot) -> bool) { for (i, s) in p.slots.iter().enumerate() { if !keep(s) { b.drop(s, i); } } }
 fn mix(a: u32, b: u32) -> u32 { let h = (a ^ b.wrapping_mul(0x9e37_79b1)).wrapping_mul(0x85eb_ca6b); h ^ h >> 13 }
 fn unit(h: u32) -> f32 { (h >> 8) as f32 / (1 << 24) as f32 }
-/// The worn places of a figure, those that hold out longest first: plates go in flakes a few grains across.
-fn flakes(p: &Plan) -> Vec<usize> {
+/// The worn places of a figure, those that hold out longest first: plates go in flakes a few grains across. Always the same ones, so they
+/// are put in order once.
+fn flakes(f: Figure) -> &'static [usize] {
+    static ALL: [OnceLock<Vec<usize>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    ALL[f as usize].get_or_init(|| in_flakes(plan(f)))
+}
+fn in_flakes(p: &Plan) -> Vec<usize> {
     let k = 1. / (p.grain * 4.);
     let of = |i: usize| { let s = &p.slots[i]; let c = |v: f32| (v * k).floor() as i32 as u32; unit(mix(mix(mix(s.part as u32, c(s.at.0)), c(s.at.1)), c(s.at.2))) + 0.15 * unit(mix(i as u32, 7)) };
     let mut all: Vec<(f32, usize)> = (0..p.slots.len()).filter(|i| p.slots[*i].worn).map(|i| (of(i), i)).collect();
@@ -104,9 +110,9 @@ fn flakes(p: &Plan) -> Vec<usize> {
     all.into_iter().map(|a| a.1).collect()
 }
 /// What goes with the next `n` grains of iron off a suit: those, and the padding that flakes off among them.
-fn chips(p: &Plan, b: &Body, n: u32) -> Vec<usize> {
-    let mut iron = 0;
-    flakes(p).into_iter().rev().filter(|i| b.skin[*i].held).take_while(|i| { let go = iron < n; iron += p.slots[*i].plate() as u32; go }).collect()
+fn chips(f: Figure, b: &Body, n: u32) -> Vec<usize> {
+    let (p, mut iron) = (plan(f), 0);
+    flakes(f).iter().copied().rev().filter(|i| b.skin[*i].held).take_while(|i| { let go = iron < n; iron += p.slots[*i].plate() as u32; go }).collect()
 }
 /// How much of a figure would take the edge off a blade.
 fn hard(f: Figure) -> f32 { let s = &plan(f).slots; s.iter().filter(|s| turns(s.stuff)).count() as f32 / s.len().max(1) as f32 }
@@ -118,7 +124,7 @@ pub(crate) fn turns(s: Stuff) -> bool { s.row().edge >= Stuff::Iron.row().edge }
 pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
     let p = plan(f);
     let mut b = Body::of(f, true, rev);
-    let worn = flakes(p);
+    let worn = flakes(f);
     for &i in &worn[(worn.len() as f32 * g.armour()).ceil() as usize..] { b.drop(&p.slots[i], i); }
     // The fist is there for something else.
     if w == Some(Weapon::Found) { for (i, s) in p.slots.iter().enumerate().filter(|(_, s)| s.zone == Zone::Held) { b.drop(s, i); } return b; }
@@ -138,6 +144,25 @@ pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
     }
     b
 }
+/// Some of a figure's places by squares as wide as `within`, on the flat of what they are on: what is as near as that to a place is in one of
+/// the nine about it.
+struct Close { wide: f32, all: Vec<((u16, i32, i32), usize)> }
+impl Close {
+    fn of(p: &Plan, within: f32, of: impl Iterator<Item = usize>) -> Close {
+        // A little wider, so that no rounding puts a neighbour two squares off.
+        let mut c = Close { wide: within * 1.01, all: vec![] };
+        c.all = of.map(|i| (c.square(&p.slots[i]), i)).collect();
+        c.all.sort_unstable();
+        c
+    }
+    fn square(&self, s: &Slot) -> (u16, i32, i32) { (s.part, (s.at.0 / self.wide).floor() as i32, (s.at.2 / self.wide).floor() as i32) }
+    /// Whether one of those about a place, on the same part, `is` it.
+    fn any(&self, s: &Slot, is: impl Fn(usize) -> bool) -> bool {
+        let (part, x, z) = self.square(s);
+        (x - 1..=x + 1).any(|x| { let from = self.all.partition_point(|e| e.0 < (part, x, z - 1)); self.all[from..].iter().take_while(|e| e.0 <= (part, x, z + 1)).any(|e| is(e.1)) })
+    }
+}
+
 /// What use has done to the iron of a weapon, and what is bound to it, on `b`, which holds it as it was made.
 pub(crate) fn shows_use(b: &mut Body, f: Figure, w: Weapon, g: &Gear) {
     if g.dull[w as usize] <= 0. && g.bound.look(w) == 0 && !g.temper(w).any() { return; }
@@ -147,16 +172,20 @@ pub(crate) fn shows_use(b: &mut Body, f: Figure, w: Weapon, g: &Gear) {
     let at = |i: usize| parts[p.slots[i].part as usize].put(p.slots[i].at);
     let iron: Vec<usize> = (0..p.slots.len()).filter(|i| p.slots[*i].zone == Zone::Held || w == Weapon::Found).filter(|i| b.skin[*i].held && b.skin[*i].stuff == Stuff::Iron).collect();
     // An edge is where iron is thin, and does not face the way its flat does.
-    let thin = |i: usize| { let o = &p.slots[i]; iron.iter().map(|k| &p.slots[*k]).filter(|s| s.part == o.part && (s.at.0 - o.at.0).hypot(s.at.2 - o.at.2) < p.grain * 2.).all(|s| s.at.1.abs() < p.grain * 1.4) };
+    let thick = Close::of(p, p.grain * 2., iron.iter().copied().filter(|i| p.slots[*i].at.1.abs() >= p.grain * 1.4));
+    let thin = |i: usize| { let o = &p.slots[i]; !thick.any(o, |k| { let s = &p.slots[k]; (s.at.0 - o.at.0).hypot(s.at.2 - o.at.2) < p.grain * 2. }) };
     let mut edge: Vec<(u32, usize)> = iron.iter().copied().filter(|i| p.slots[*i].normal.1.abs() < 0.6 && thin(*i)).map(|i| (mix(i as u32, 91), i)).collect();
     edge.sort_unstable();
     if let Some((rgb, k)) = g.temper(w).tint() {
         // The colour runs along the edge, and fades into the flat.
-        for &i in &iron { let u = if edge.iter().any(|e| e.1 == i) { k * 1.4 } else { k * 0.6 }; let was = b.skin[i].rgb; b.skin[i].rgb = std::array::from_fn(|c| (was[c] as f32 + (rgb[c] as f32 - was[c] as f32) * u) as u8); }
+        let mut on = vec![false; p.slots.len()];
+        for e in &edge { on[e.1] = true; }
+        for &i in &iron { let u = if on[i] { k * 1.4 } else { k * 0.6 }; let was = b.skin[i].rgb; b.skin[i].rgb = std::array::from_fn(|c| (was[c] as f32 + (rgb[c] as f32 - was[c] as f32) * u) as u8); }
     }
     if g.bound.look(w) > 0 {
         // Bound on, it is wider than the edge it covers; the flat is the rest of the same iron.
-        let near = |i: usize| edge.iter().any(|e| p.slots[e.1].part == p.slots[i].part && (p.slots[e.1].at - p.slots[i].at).len() < p.grain * 3.5);
+        let edges = Close::of(p, p.grain * 3.5, edge.iter().map(|e| e.1));
+        let near = |i: usize| edges.any(&p.slots[i], |e| (p.slots[e].at - p.slots[i].at).len() < p.grain * 3.5);
         let blade = |i: usize| edge.iter().any(|e| p.slots[e.1].part == p.slots[i].part);
         let (mut rim, flat): (Vec<usize>, Vec<usize>) = iron.iter().copied().filter(|i| blade(*i)).partition(|i| near(*i));
         rim.sort_unstable_by_key(|i| (mix(*i as u32, 91), *i));
@@ -319,7 +348,7 @@ impl World {
         if all { lose = b.plated; }
         let (x, y) = (self.player.x, self.player.y);
         let (dx, dy) = { let d = (fx - x).hypot(fy - y).max(0.01); ((fx - x) / d, (fy - y) / d) };
-        for i in chips(p, &b, if all { u32::MAX } else { lose }) {
+        for i in chips(f, &b, if all { u32::MAX } else { lose }) {
             let s = b.drop(&p.slots[i], i);
             let (u, w, k) = (unit(mix(i as u32, 1)) - 0.5, unit(mix(i as u32, 2)) - 0.5, unit(mix(i as u32, 3)));
             let at = V(x + dx * 0.4 - dy * u * 0.6, y + dy * 0.4 + dx * u * 0.6, 0.55 + 0.6 * k);
@@ -373,4 +402,31 @@ fn slump(l: &mut crate::lost::Lost) {
     let turn = yaw(l.suit.unwrap_or(0.));
     for q in &mut l.parts { *q = Part { at: turn.go(q.at) + V(l.at.0, l.at.1, 0.), turn: turn.then(q.turn) }; }
     l.rests = l.t >= long;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only the squares about a place are gone through, and it comes to the same as asking all of them.
+    #[test]
+    fn what_is_close_on_a_blade_is_found_by_its_squares() {
+        let (mut found, mut asked) = (0, 0);
+        for &f in Figure::ALL {
+            let p = plan(f);
+            let held: Vec<usize> = (0..p.slots.len()).filter(|i| p.slots[*i].zone == Zone::Held && p.slots[*i].stuff == Stuff::Iron).collect();
+            for far in [2., 3.5] {
+                let some = |i: &usize| p.slots[*i].at.1.abs() >= p.grain * 1.4 || *i % 7 == 0;
+                let close = Close::of(p, p.grain * far, held.iter().copied().filter(some));
+                for i in &held {
+                    let o = &p.slots[*i];
+                    let near = |k: usize| { let s = &p.slots[k]; (s.at.0 - o.at.0).hypot(s.at.2 - o.at.2) < p.grain * far };
+                    let all = held.iter().copied().filter(some).filter(|k| p.slots[*k].part == o.part).any(near);
+                    assert_eq!(close.any(o, near), all, "{f:?}, place {i}, {far} grains");
+                    (found, asked) = (found + all as usize, asked + 1);
+                }
+            }
+        }
+        assert!(found > asked / 10 && found < asked, "{found} of {asked} have one near");
+    }
 }

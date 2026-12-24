@@ -8,6 +8,8 @@ use crate::level::{MAP, Program, Slab};
 use crate::grains::Dot;
 use crate::grass::Blade;
 use crate::hands::Grip;
+use crate::pages::{self, Pages};
+use crate::quality::Sizes;
 use crate::scene::{Glow, Stamp};
 use crate::streams::Skin;
 use bytemuck::{Pod, Zeroable};
@@ -89,6 +91,7 @@ pub struct Pipes {
 
 /// Everything sized by the window.
 pub struct Targets {
+    pub sizes: Sizes,
     /// The picture's size in its own pixels; how many of them, each way, one of the scene's covers, and how many of those one of the light's; the scene's size.
     pub size: (u32, u32), pub div: (u32, u32), pub grid: (u32, u32),
     pub color: TextureView, pub shape: TextureView, pub depth: TextureView, pub light: TextureView, pub scene: TextureView, pub bloom: [TextureView; 2],
@@ -108,7 +111,8 @@ pub struct Gpu {
     pub device: Device, pub queue: Queue, pub info: AdapterInfo,
     pub pipes: Pipes, group: BindGroupLayout, /// What bodies are posed from: see `grains`.
     pub bodies: BindGroupLayout, shared: BindGroupLayout, samplers: [Sampler; 2], blank: TextureView, /// Floors and ceilings, then walls: colour and shape of each.
-    surfaces: [TextureView; 4],
+    surfaces: [TextureView; 4], /// The stones that were laid one by one (`pages`), how many rows of cells there is room for, and what the scene is drawn with.
+    pages: ([Texture; 2], usize), pub to_draw: BindGroup,
     pub globals: Buffer, pub common: BindGroup, atlas: [TextureView; 2], sheet: TextureView, map: (TextureView, (u32, u32)), map_tex: Texture, ground: Texture,
     pub blades: (Buffer, u32), /// What is heaped on the floor, drawn as the floor is.
     pub heaps: (Buffer, u32),
@@ -119,18 +123,19 @@ pub struct Gpu {
 }
 
 /// Timestamps around the frame, read back now and then rather than every frame.
-pub struct Clock { pub set: QuerySet, resolve: Buffer, read: Buffer, state: std::sync::Arc<std::sync::atomic::AtomicU8>, wait: u32, pub ms: f32, period: f32 }
+pub struct Clock { pub set: QuerySet, resolve: Buffer, read: Buffer, state: std::sync::Arc<std::sync::atomic::AtomicU8>, wait: u32, pub ms: f32, /// The last measured, until it is taken.
+    pub new: Option<f32>, period: f32 }
 impl Clock {
     /// Whether this frame is one to measure.
     pub fn due(&mut self) -> bool {
         use std::sync::atomic::Ordering::*;
         if self.state.load(Acquire) == 2 {
-            if let Ok(v) = self.read.slice(..).get_mapped_range() { let t: [u64; 2] = bytemuck::pod_read_unaligned(&v[..16]); self.ms = t[1].saturating_sub(t[0]) as f32 * self.period / 1e6; }
+            if let Ok(v) = self.read.slice(..).get_mapped_range() { let t: [u64; 2] = bytemuck::pod_read_unaligned(&v[..16]); self.ms = t[1].saturating_sub(t[0]) as f32 * self.period / 1e6; self.new = Some(self.ms); }
             self.read.unmap();
             self.state.store(0, Release);
         }
         self.wait += 1;
-        if self.wait < 20 || self.state.load(Acquire) != 0 { return false; }
+        if self.wait < 10 || self.state.load(Acquire) != 0 { return false; }
         self.wait = 0;
         true
     }
@@ -210,6 +215,17 @@ fn shrunk(texels: Vec<[u8; 4]>, (mut w, mut h): (u32, u32), levels: u32, light: 
         let bytes: Vec<[u8; 4]> = px.iter().map(|p| p.map(|v| light.map_or_else(|| (v * 255.).round() as u8, |l| l.write(v)))).collect();
         out(level, (w, h), &bytes);
     }
+}
+
+fn paper(d: &Device, rows: usize) -> [Texture; 2] {
+    [TextureFormat::Rgba8UnormSrgb, TextureFormat::Rgba8Unorm].map(|format| d.create_texture(&TextureDescriptor {
+        label: Some("stones"), size: Extent3d { width: pages::WIDE as u32, height: (rows * pages::N + pages::SPARE) as u32, depth_or_array_layers: 1 }, mip_level_count: pages::LEVELS, sample_count: 1, dimension: TextureDimension::D2, format,
+        usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: None,
+    }))
+}
+fn reads(d: &Device, group: &BindGroupLayout, [a, b]: &[Texture; 2], blank: &TextureView) -> BindGroup {
+    let (a, b) = (view(a), view(b));
+    d.create_bind_group(&BindGroupDescriptor { label: Some("stones"), layout: group, entries: &[&a, &b, blank].iter().enumerate().map(|(i, v)| BindGroupEntry { binding: i as u32, resource: BindingResource::TextureView(v) }).collect::<Vec<_>>() })
 }
 
 /// An array of surfaces that repeat, with ever smaller copies for the distance.
@@ -406,6 +422,8 @@ impl Gpu {
         // The pools, a row that names their stuffs, and the tiles: one picture, for WebGL 2 lets a pipeline have no more than sixteen.
         let ground = image(d, &queue, "ground", crate::pools::WIDE as u32, (GAS + MAP) as u32, TextureFormat::Rgba8Unorm, &[]);
         let common = common(d, &shared, &globals, &pages, &ground, &sheet, &map.0, &samplers, &surfaces);
+        let stones = (paper(d, 1), 1);
+        let to_draw = reads(d, &group, &stones.0, &blank);
         let slabs = (vertices(d, 64), Default::default());
         let (blades, heaps) = ((vertices(d, 64), 0), (vertices(d, 64), 0));
         let instances = vertices(d, 1 << 19);
@@ -413,29 +431,29 @@ impl Gpu {
             set: d.create_query_set(&QuerySetDescriptor { label: None, ty: QueryType::Timestamp, count: 2 }),
             resolve: d.create_buffer(&BufferDescriptor { label: None, size: 256, usage: BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC, mapped_at_creation: false }),
             read: d.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false }),
-            state: Default::default(), wait: 0, ms: 0., period: queue.get_timestamp_period(),
+            state: Default::default(), wait: 0, ms: 0., new: None, period: queue.get_timestamp_period(),
         });
-        Gpu { texts, late: Default::default(), air: Default::default(), layout, info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, heaps, slabs, instances, hdr, range, clock, sim, device, queue }
+        Gpu { texts, late: Default::default(), air: Default::default(), layout, info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, pages: stones, to_draw, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, heaps, slabs, instances, hdr, range, clock, sim, device, queue }
     }
 
     /// `picture`: one of that size to go on drawing into, for a pour may be about to begin from what is in it.
-    pub fn targets(&self, (w, h): (u32, u32), div: (u32, u32), picture: Option<TextureView>) -> Targets {
+    pub fn targets(&self, sizes: Sizes, picture: Option<TextureView>) -> Targets {
         let d = &self.device;
-        let grid = (w.div_ceil(div.0), h.div_ceil(div.0));
+        let Sizes { picture: (w, h), grid, div, game, air, .. } = sizes;
         let target = |label, w, h, f| view(&texture(d, label, w, h, f, TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING));
         let (color, shape) = (target("colour", grid.0, grid.1, TextureFormat::Rgba8UnormSrgb), target("shape", grid.0, grid.1, TextureFormat::Rgba8Unorm));
         let depth = view(&texture(d, "depth", grid.0, grid.1, DEPTH, TextureUsages::RENDER_ATTACHMENT));
         let (light, scene) = (target("light", grid.0.div_ceil(div.1), grid.1.div_ceil(div.1), self.hdr), target("scene", grid.0, grid.1, self.hdr));
-        let bloom = [4, 16].map(|k| target("bloom", w.div_ceil(k), h.div_ceil(k), self.hdr));
+        let bloom = [4, 16].map(|k| target("bloom", game.0.div_ceil(k), game.1.div_ceil(k), self.hdr));
         let picture = picture.unwrap_or_else(|| target("picture", w, h, PICTURE));
-        let air = target("air", grid.0.div_ceil(crate::air::COARSE), grid.1.div_ceil(crate::air::COARSE), self.hdr);
+        let air = target("air", grid.0.div_ceil(air), grid.1.div_ceil(air), self.hdr);
         let bind = |a: &TextureView, b: &TextureView, c: &TextureView| d.create_bind_group(&BindGroupDescriptor { label: None, layout: &self.group, entries: &[a, b, c].map(BindingResource::TextureView).iter().enumerate().map(|(i, r)| BindGroupEntry { binding: i as u32, resource: r.clone() }).collect::<Vec<_>>() });
         let one = |a: &TextureView| bind(a, &self.blank, &self.blank);
         Targets {
             to_lay: bind(&air, &shape, &self.blank), air,
             to_light: bind(&color, &shape, &self.blank), to_compose: bind(&color, &shape, &light),
             to_bloom: [one(&scene), one(&bloom[0])], to_final: bind(&scene, &bloom[0], &bloom[1]), to_window: bind(&picture, &shape, &self.blank),
-            size: (w, h), div, grid, color, shape, depth, light, scene, bloom, picture,
+            sizes, size: (w, h), div, grid, color, shape, depth, light, scene, bloom, picture,
         }
     }
 
@@ -476,7 +494,7 @@ impl Gpu {
     /// Forgets the last scene: whatever is sent only when it changes would else stay for the next one. All fields are named here,
     /// so that a new one has to be thought of.
     pub fn wipe(&mut self) {
-        let Gpu { ground, blades, heaps, slabs, info: _, pipes: _, late: _, texts: _, air: _, layout: _, group: _, bodies: _, shared: _, samplers: _, blank: _, surfaces: _, globals: _, common: _, atlas: _, sheet: _, map: _, map_tex: _, instances: _, hdr: _, range: _, clock: _, sim: _, device: _, queue: _ } = self;
+        let Gpu { ground, blades, heaps, slabs, info: _, pipes: _, late: _, texts: _, air: _, layout: _, group: _, bodies: _, shared: _, samplers: _, blank: _, surfaces: _, pages: _, to_draw: _, globals: _, common: _, atlas: _, sheet: _, map: _, map_tex: _, instances: _, hdr: _, range: _, clock: _, sim: _, device: _, queue: _ } = self;
         (blades.1, heaps.1, slabs.1) = (0, 0, Default::default());
         let (w, h) = (ground.width() as usize, ground.height() as usize);
         self.send_ground(0, 0, &vec![0; w * h * 4], w, (w, h));
@@ -488,6 +506,25 @@ impl Gpu {
         self.queue.write_buffer(&self.slabs.0, 0, bytes);
         // `Level::build` has put them in this order.
         self.slabs.1 = Program::ALL.map(|k| slabs.partition_point(|s| s.program() < k) as u32..slabs.partition_point(|s| s.program() <= k) as u32);
+    }
+
+    /// What of the page is not as the card has it.
+    pub fn send_pages(&mut self, from: &mut Pages) {
+        static LIGHT: std::sync::OnceLock<Light> = std::sync::OnceLock::new();
+        if from.fresh.is_empty() { return; }
+        if from.rows() > self.pages.1 {
+            // With room for what comes, but never more than any card has.
+            let rows = from.rows().next_multiple_of(8).min(pages::MOST);
+            self.pages = (paper(&self.device, rows), rows);
+            self.to_draw = reads(&self.device, &self.group, &self.pages.0, &self.blank);
+            from.fresh.clone_from(&from.all);
+        }
+        for p in std::mem::take(&mut from.fresh) { for (k, to) in self.pages.0.iter().enumerate() {
+            let texels = (p.at.1..p.at.1 + p.size.1).flat_map(|v| from.sides[k][v * pages::WIDE + p.at.0..][..p.size.0].iter().copied()).collect();
+            let light = (k == 0).then(|| LIGHT.get_or_init(Light::new));
+            shrunk(texels, (p.size.0 as u32, p.size.1 as u32), pages::LEVELS, light, |level, (w, h), texels| self.queue.write_texture(TexelCopyTextureInfo { texture: to, mip_level: level, origin: Origin3d { x: p.at.0 as u32 >> level, y: p.at.1 as u32 >> level, z: 0 }, aspect: TextureAspect::All }, bytemuck::cast_slice(texels),
+                TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None }, Extent3d { width: w, height: h, depth_or_array_layers: 1 }));
+        } }
     }
 
     pub fn send_heaps(&mut self, slabs: &[Slab]) {
