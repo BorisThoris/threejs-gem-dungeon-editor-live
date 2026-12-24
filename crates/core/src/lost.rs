@@ -84,6 +84,8 @@ impl World {
             // A shield, or the end of the player's own blade: there is nothing in it for the purse, and it is left for whoever has a use for it.
             if l.t < crate::tuning::gear::SUIT_LASTS && l.owner == u32::MAX && (l.figure == Figure::Shield || l.suit.is_none()) && crate::ether::worth(l.figure) == 0. { k += 1; continue; }
             if l.t < if l.suit.is_some() { if l.rests && self.husk_wants(l) { 0. } else { crate::tuning::gear::SUIT_LASTS } } else if mine { LOST_LASTS } else if l.t > 1.5 && self.gathers(l.at.0, l.at.1) { 0. } else { crate::tuning::minds::LOOT_LASTS } { k += 1; continue; }
+            // A pick is wanted by whoever stands before a wall, and that may be much later.
+            if self.is_pick(&lost[k]) { lost[k].t = 0.; k += 1; continue; }
             let l = lost.swap_remove(k);
             self.crumble(&l);
         }
