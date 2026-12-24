@@ -52,7 +52,7 @@ pub struct Wits {
     /// What it is made of, for one that is made of what it drinks; whether any of that is ice, and whether most is.
     pub(crate) sap: Option<Stuff>, pub(crate) icy: bool, pub(crate) stiff: bool, /// Something else is in it still.
     pub(crate) mixed: bool, /// What has become of a body that changes. See `crate::changes`.
-    pub(crate) turn: crate::changes::Turn,
+    pub turn: crate::changes::Turn,
     pub(crate) wants: Option<usize>, pub(crate) looks_at: f32,
     /// What it has an appetite for just now; when it looks about again, bites again and cries out again; and until when it
     /// keeps what it has eaten. See `appetite`.

@@ -624,6 +624,29 @@ mod tests {
         assert_eq!(gem_core::Records::from_text(&at.open().store.get("records")).gems_ever, 8);
     }
 
+    /// Whoever had a run going in the build before this one, which kept the start of a floor and nothing else, goes on with all they had.
+    #[test]
+    fn a_run_of_the_build_before_comes_with_all_it_had() {
+        let (run, rec) = (include_str!("../../core/tests/saves/run-of-the-build-before.txt").trim(), include_str!("../../core/tests/saves/records-before-above.txt").trim());
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::from([("run".to_string(), run.to_string()), ("records".to_string(), rec.to_string())])));
+        let open = || { let mut g = Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), usize::MAX)); assert!(!g.ui.kept.is_empty(), "it is offered"); g.act(Action::Resume); g };
+        let had = |g: &Game| {
+            let (w, r) = (g.world.as_ref().expect("it can be read"), &g.records);
+            let p = &w.player;
+            assert_eq!((w.depth, p.lives, p.max_lives, p.gems, p.charges, p.ether, p.oil), (2, 2, 4, 3, 6, 37.5, 71.5));
+            assert_eq!(p.items, [Item::ALL[0], Item::ALL[1], Item::ALL[3]]);
+            assert_eq!([gem_matter::Stuff::Iron, gem_matter::Stuff::Bone].map(|s| p.craft.store.of(s)), [40, 10]);
+            assert!(p.wounds.any() && p.relics.len() == 1 && w.deeds.len() == 1 && w.stats.taken == 9);
+            assert_eq!((r.runs, r.escapes, r.best_haul, r.gems_ever, r.escaped_as.len()), (12, 3, 17, 140, 2));
+        };
+        let mut g = open();
+        had(&g);
+        assert_eq!(g.world.as_ref().unwrap().time, 0.);
+        g.leave();
+        assert!(all.borrow()["run"].starts_with("gem2 "), "and is kept as it stands from now on");
+        had(&open());
+    }
+
     /// A line that cannot be read is put aside and said, once; it is not offered, and not in the way.
     #[test]
     fn what_cannot_be_read_is_put_aside() {

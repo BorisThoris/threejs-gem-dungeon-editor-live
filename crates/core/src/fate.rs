@@ -79,8 +79,8 @@ pub struct Fate {
     /// A door the player could have barred behind them, when, and from which side; and who came through it after that.
     door: Option<(usize, f32, (f32, f32))>, through: Vec<(u32, f32)>,
 }
-crate::pack::pack!(Fate { losses, tried, help, acts, from, wake, lately, owed, cut, seared, blow, door, through });
-impl Fate { pub(crate) fn sane(&self, doors: usize) -> bool { self.lately.iter().all(|l| l.0 < MEETINGS.len()) && self.door.is_none_or(|d| d.0 < doors) } }
+crate::pack::pack!(Fate { losses, tried, help, acts, from, wake, here, fights, lately, owed, cut, seared, blow, door, through });
+impl Fate { pub(crate) fn sane(&self, doors: usize) -> bool { self.lately.iter().map(|l| l.0).chain(self.here.iter().map(|h| h.0)).all(|l| l < MEETINGS.len()) && self.door.is_none_or(|d| d.0 < doors) } }
 #[derive(Clone, Copy, Debug)]
 struct Blow { x: f32, y: f32, seared: bool, /// Lives there were.
     had: i32 }
