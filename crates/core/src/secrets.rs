@@ -10,6 +10,7 @@ use crate::data::roll_item;
 use crate::ether::Grain;
 use crate::map::*;
 use crate::nav::clear;
+use crate::place::Purpose;
 use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::heat::THAWS;
@@ -170,22 +171,31 @@ pub fn hide(f: &Floor, weak: &[Weak], busy: &[usize]) -> (Vec<Hollow>, Vec<Stowe
     let deepest = f.rooms.iter().map(|r| r.dist).max().unwrap_or(1).max(1) as f32;
     let mut lodes: Vec<Thing> = vec![];
     let turn = rng.int(0, 2) as usize;
+    let spot = |a: &Face| (a.wall.0 as f32 + 0.5, a.wall.1 as f32 + 0.5);
+    let bare = |lodes: &[Thing], a: &Face| {
+        let (x, y) = spot(a);
+        !busy.contains(&a.room) && hollows.iter().all(|h| (h.seam.0 - a.wall.0).abs().max((h.seam.1 - a.wall.1).abs()) > 2)
+            && lodes.iter().all(|t| (t.x - x).abs().max((t.y - y).abs()) >= SEAMS_APART as f32)
+    };
+    // Those who dug had found what there is, so up to half of it is where they were.
+    let mine = |lodes: &[Thing]| -> Vec<&Face> { let of = |r: usize| f.site(r).purpose == Purpose::Mine; if lodes.iter().filter(|t| of(t.room)).count() >= SEAMS[d] / 2 { vec![] } else { all.iter().filter(|a| of(a.room) && bare(lodes, a)).collect() } };
+    let mut lay = |lodes: &mut Vec<Thing>, ore: Ore, fit: Vec<&Face>| {
+        // Of those places, where the ground has most of what is in it.
+        let Some(a) = f.nature.pick(&mut rng, fit.iter().map(|a| (a.front.0 as f32 + 0.5, a.front.1 as f32 + 0.5)), crate::nature::figure_wants(ore.figure()), crate::tuning::nature::SEAMED).map(|i| fit[i]) else { return };
+        let ((x, y), (dx, dy)) = (spot(a), (a.out.0 as f32, a.out.1 as f32));
+        lodes.push(Thing { id: 0, kind: ThingKind::Ore, x: x + dx * 0.52, y: y + dy * 0.52, room: a.room, solid: false, on: false, state: 0, t: 0., n: ore as i32, v: 0, goods: Goods::None, puzzle: Puzzle::None, gone: false, face: dy.atan2(dx) });
+    };
     for k in 0..SEAMS[d] * 3 {
         if lodes.len() >= SEAMS[d] { break; }
         // The three that every floor has. The fourth is laid nowhere yet.
         let ore = Ore::ALL[(k + turn) % 3];
-        let there = |a: &&Face| {
-            let (x, y) = (a.wall.0 as f32 + 0.5, a.wall.1 as f32 + 0.5);
-            !busy.contains(&a.room) && belongs(f, ore, x, y, a.room, deepest)
-                && hollows.iter().all(|h| (h.seam.0 - a.wall.0).abs().max((h.seam.1 - a.wall.1).abs()) > 2)
-                && lodes.iter().all(|t| (t.x - x).abs().max((t.y - y).abs()) >= SEAMS_APART as f32)
-        };
-        // Of those places, where the ground has most of what is in it.
-        let fit: Vec<&Face> = all.iter().filter(there).collect();
-        let Some(a) = f.nature.pick(&mut rng, fit.iter().map(|a| (a.front.0 as f32 + 0.5, a.front.1 as f32 + 0.5)), crate::nature::figure_wants(ore.figure()), crate::tuning::nature::SEAMED).map(|i| fit[i]) else { continue };
-        let (dx, dy) = (a.out.0 as f32, a.out.1 as f32);
-        lodes.push(Thing { id: 0, kind: ThingKind::Ore, x: a.wall.0 as f32 + 0.5 + dx * 0.52, y: a.wall.1 as f32 + 0.5 + dy * 0.52, room: a.room, solid: false, on: false, state: 0, t: 0., n: ore as i32, v: 0, goods: Goods::None, puzzle: Puzzle::None, gone: false, face: dy.atan2(dx) });
+        let there: Vec<&Face> = all.iter().filter(|a| { let (x, y) = spot(a); bare(&lodes, a) && in_ground(f, ore, x, y, a.room, deepest) }).collect();
+        if there.is_empty() { continue; }
+        let dug = mine(&lodes);
+        lay(&mut lodes, ore, if dug.is_empty() { there } else { dug });
     }
+    // Where the ground has none for them, they had come upon some all the same. Not gold: that is nowhere near the way in.
+    if lodes.len() < SEAMS[d] && !lodes.iter().any(|t| f.site(t.room).purpose == Purpose::Mine) { let dug = mine(&lodes); lay(&mut lodes, Ore::ALL[turn % 2], dug); }
     (hollows, stowed, lodes)
 }
 /// The stone behind a face, with nothing open about it but what is in front of the face.
@@ -193,10 +203,9 @@ fn solid_but(f: &Floor, c: (i32, i32), a: &Face) -> bool {
     c.0 > 2 && c.1 > 2 && c.0 < f.w - 3 && c.1 < f.h - 3 && (0..9).all(|k| { let i = ((c.1 + k / 3 - 1) * f.w + c.0 + k % 3 - 1) as usize; !f.tiles[i].open() && f.door_at[i] < 0 }) && f.tiles[(a.wall.1 * f.w + a.wall.0) as usize] == Tile::Wall
 }
 /// Whether this is a place for such an ore: iron where it is or was hot, crystal by standing water, gold only far in, on the
-/// lower floors.
-pub fn belongs(f: &Floor, ore: Ore, x: f32, y: f32, room: usize, deepest: f32) -> bool {
-    // They knew why they dug there.
-    if f.site(room).purpose == crate::place::Purpose::Mine { return true; }
+/// lower floors. In a mine is whatever they dug for.
+pub fn belongs(f: &Floor, ore: Ore, x: f32, y: f32, room: usize, deepest: f32) -> bool { f.site(room).purpose == Purpose::Mine || in_ground(f, ore, x, y, room, deepest) }
+fn in_ground(f: &Floor, ore: Ore, x: f32, y: f32, room: usize, deepest: f32) -> bool {
     match ore {
         Ore::Iron => f.rooms[room].biome == Biome::Ember || f.things.iter().any(|t| t.kind == ThingKind::Forge && (t.x - x).hypot(t.y - y) < BY_HEAT),
         Ore::Crystal => { let r = BY_WATER as i32; (-r..=r).any(|b| (-r..=r).any(|a| (a as f32).hypot(b as f32) < BY_WATER && x + (a as f32) > 0. && y + (b as f32) > 0. && f.tile(x + a as f32, y + b as f32) == Tile::Water)) }
@@ -373,7 +382,7 @@ impl World {
 
     /// Whoever drew the floor knew what is not on the map, and it lies about where they drew.
     fn archive_knows(&mut self) {
-        let Some(room) = (0..self.floor.rooms.len()).find(|r| self.floor.site(*r).purpose == crate::place::Purpose::Archive) else { return };
+        let Some(room) = (0..self.floor.rooms.len()).find(|r| self.floor.site(*r).purpose == Purpose::Archive) else { return };
         let mut rng = Rng::named(self.floor.seed, &format!("archive{}", self.floor.depth));
         let bare = self.bare_floor(room);
         if self.secrets.hollows.is_empty() || bare.is_empty() { return; }
