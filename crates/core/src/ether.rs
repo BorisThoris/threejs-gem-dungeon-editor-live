@@ -1269,6 +1269,7 @@ impl World {
     }
     /// A thing that fire has had all of.
     pub(crate) fn burnt(&mut self, i: usize) {
+        self.snow_bared(i);
         if self.tree_burnt(i) { return; }
         let (x, y, kind) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y, t.kind) };
         // What hangs over something solid never stood in the way itself.

@@ -866,7 +866,7 @@ impl World {
         if self.floor.things[i].kind == ThingKind::Sluice { return self.store_opens(i, true); }
         if self.floor.things[i].kind == ThingKind::Wonder && self.wonder_struck(i, false) { return; }
         if self.floor.things[i].gone { return; }
-        self.snow_shaken(i, 1.);
+        self.snow_drops(i);
         let t = &mut self.floor.things[i];
         t.gone = true;
         let (x, y, room) = (t.x, t.y, t.room);

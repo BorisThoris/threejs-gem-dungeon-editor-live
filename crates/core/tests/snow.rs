@@ -179,3 +179,20 @@ fn a_blow_shakes_it_down_and_none_is_made_or_lost() {
     run(&mut w, 6.);
     assert!(w.snow_on(struck[0]).deep == 0 && !w.snow.caps.iter().any(|c| c.thing == struck[0]));
 }
+/// What is left of one that burnt down stands bare in the ring of its fire, until snow falls on that as well.
+#[test]
+fn what_burns_down_is_not_white_again() {
+    let mut w = World::lab_glade(3, COLD);
+    let d = glade::DELL;
+    (w.player.x, w.player.y) = (4., 40.);
+    let i = w.floor.add_thing(gem_core::map::ThingKind::Crate, d.0, d.1, 0).id;
+    w.lab_snow(0., 0.6, 0.6);
+    let mut t = 0.;
+    while !w.floor.things[i].gone { w.lab_light(d.0, d.1); run(&mut w, 1.); t += 1.; assert!(t < 90., "it never burns down"); }
+    w.fires.clear();
+    run(&mut w, 10.);
+    assert!(w.sky.lying > 0.3 && w.snow_over(d.0, d.1) == 0., "{} {}", w.sky.lying, w.snow_over(d.0, d.1));
+    w.sky.fix(Some(SNOWS));
+    run(&mut w, 40.);
+    assert!(w.snow_over(d.0, d.1) > 0.15, "{}", w.snow_over(d.0, d.1));
+}

@@ -233,27 +233,32 @@ impl World {
         }
     }
 
-    /// What the open sky has laid on a thing that nobody touched; none for what has no sky over it or stands on warm ground.
+    /// What the open sky has laid on a thing that nobody touched, or on what is left of it; none for what has no sky over it or stands on warm ground.
     fn cap_laid(&self, i: usize) -> Option<Flakes> {
-        let t = self.floor.things.get(i).filter(|t| !t.gone && self.sky.on && self.sky.over(self.floor.idx(t.x, t.y)))?;
+        let t = self.floor.things.get(i).filter(|t| self.sky.on && self.sky.over(self.floor.idx(t.x, t.y)))?;
         Some(Flakes { deep: if self.sky.hearth(t.x, t.y) > 0.1 { 0 } else { (self.sky.lying * FULL) as u8 }, ..Default::default() })
     }
     /// What lies on top of a thing.
     pub fn snow_on(&self, i: usize) -> Flakes {
         let Some(laid) = self.cap_laid(i) else { return Flakes::default() };
-        self.snow.caps.iter().find(|c| c.thing == i).map_or(if i < self.snow.known { laid } else { Flakes::default() }, |c| c.on)
+        self.snow.caps.iter().find(|c| c.thing == i).map_or(if i < self.snow.known && !self.floor.things[i].gone { laid } else { Flakes::default() }, |c| c.on)
     }
     /// The same for whoever only knows where it stands, 0 to 1.
     pub fn snow_over(&self, x: f32, y: f32) -> f32 {
         if !self.sky.on || self.sky.lying <= 0. && self.snow.caps.is_empty() || !self.sky.over(self.floor.idx(x, y)) || self.sky.hearth(x, y) > 0.1 { return 0.; }
-        let near = |c: &&Cap| { let t = &self.floor.things[c.thing]; !t.gone && (t.x - x).abs() < 0.3 && (t.y - y).abs() < 0.3 };
-        self.snow.caps.iter().find(near).map_or(self.sky.lying, |c| c.on.deep as f32 / FULL).min(1.)
+        let near = |c: &&Cap| { let t = &self.floor.things[c.thing]; (t.x - x).abs() < 0.3 && (t.y - y).abs() < 0.3 };
+        // Of two in one place the later one stands there.
+        self.snow.caps.iter().filter(near).max_by_key(|c| c.thing).map_or(self.sky.lying, |c| c.on.deep as f32 / FULL).min(1.)
     }
     fn cap_is(&mut self, i: usize, on: Flakes) { match self.snow.caps.iter_mut().find(|c| c.thing == i) { Some(c) => c.on = on, None => self.snow.caps.push(Cap { thing: i, on }) } }
+    /// It has none, though there be some all round: it is new there, or it has burnt down and this is what is left of it.
+    pub(crate) fn snow_bared(&mut self, i: usize) { if self.cap_laid(i).is_some_and(|l| l.deep > 0) { self.cap_is(i, Flakes::default()); } }
+    /// Nothing of it stands there any more: what lay on it comes down, and nobody has to remember it.
+    pub(crate) fn snow_drops(&mut self, i: usize) { self.snow_shaken(i, 1.); self.snow.caps.retain(|c| c.thing != i); }
     /// By the law of the ground, and only for what has not what all have: what a fire warms, what was struck, what came later.
     fn snow_on_things(&mut self, turn: usize, secs: f32) {
         let n = self.floor.things.len();
-        for i in self.snow.known.min(n)..n { if self.cap_laid(i).is_some_and(|l| l.deep > 0) { self.cap_is(i, Flakes::default()); } }
+        for i in self.snow.known.min(n)..n { if !self.floor.things[i].gone { self.snow_bared(i); } }
         self.snow.known = n;
         let (round, mut i) = (turn / SHARE, turn % SHARE);
         while i < n {
@@ -263,7 +268,7 @@ impl World {
             let Some(laid) = self.cap_laid(at) else { if let Some(k) = own { self.snow.caps.swap_remove(k); } continue };
             let (x, y) = (self.floor.things[at].x, self.floor.things[at].y);
             let more = self.about(x, y) - self.sky_air(x, y);
-            if own.is_none() && (more < 1. || laid.deep == 0) { continue; }
+            if own.is_none() && (more < 1. || laid.deep == 0 || self.floor.things[at].gone) { continue; }
             let much = if self.clouds.shed > 0. { self.clouds.falls_at(x, y) } else { 0. };
             let (falls, rains) = if self.sky.snows() { (much, 0.) } else { (0., much) };
             let to = after(own.map_or(laid, |k| self.snow.caps[k].on), self.sky.warm + more + BELOW * self.sky.hearth(x, y), falls, rains, 1., secs, whim(at, round));
