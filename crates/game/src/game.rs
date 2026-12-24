@@ -114,7 +114,7 @@ impl Game {
     pub fn lab(&mut self, seed: u32) {
         let mut w = World::lab_at(seed, self.tools.place);
         // What somebody has made of the bank they keep.
-        if self.lab { w.lab_rows(self.world.as_ref().and_then(|w| w.trial())); }
+        if self.lab && let Some(old) = &self.world { w.lab_rows(old.trial()); w.lab_drafts(old); }
         self.tools.seed = seed;
         self.lab_with(w);
     }
