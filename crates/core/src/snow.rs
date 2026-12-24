@@ -11,7 +11,7 @@
 
 use crate::state::*;
 use crate::ether::Grain;
-use crate::tuning::{DT, season::BELOW, sky::{COVERS, MELTS}, snow::*, wet::CELLS};
+use crate::tuning::{DT, season::BELOW, sky::{COVERS, FILLS, MELTS, PUDDLES}, snow::*, wet::{CELLS, DROP}};
 use gem_matter::Stuff;
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -35,11 +35,12 @@ pub struct Snow {
     pub caps: Vec<Cap>, /// So many things stood there when it was laid. On what came later none has fallen yet.
     known: usize, /// What lies on roofs has cells of its own.
     pub roofs: crate::roofs::Roofs, /// And what lies on loose bodies goes with them.
-    pub loads: Vec<crate::loads::Load>,
+    pub loads: Vec<crate::loads::Load>, /// Water that the ground had no room for and that has not come to a hollow yet, in full cells of a pool.
+    runs: f32,
 }
 // `rev` is for whoever draws it: see `past::takes_over`.
-crate::pack::pack!(Snow { w, h, cells, peak, all, open, wet, lee, turn, caps, known, roofs, loads } anew { rev: 0 });
-impl Snow { pub(crate) fn sane(&self, wide: i32, high: i32, things: usize) -> bool { self.known <= things && self.loads.iter().all(|l| l.sane()) && self.roofs.sane((wide / CELLS * (high / CELLS)) as usize) && self.caps.iter().all(|c| c.thing < things) && self.lee.len() == self.cells.len() && (self.cells.is_empty() || (self.w, self.h) == (wide, high) && self.cells.len() == (wide * high) as usize) } }
+crate::pack::pack!(Snow { w, h, cells, peak, all, open, wet, lee, turn, caps, known, roofs, loads, runs } anew { rev: 0 });
+impl Snow { pub(crate) fn sane(&self, wide: i32, high: i32, things: usize) -> bool { self.runs >= 0. && self.runs.is_finite() && self.known <= things && self.loads.iter().all(|l| l.sane()) && self.roofs.sane((wide / CELLS * (high / CELLS)) as usize) && self.caps.iter().all(|c| c.thing < things) && self.lee.len() == self.cells.len() && (self.cells.is_empty() || (self.w, self.h) == (wide, high) && self.cells.len() == (wide * high) as usize) } }
 
 /// The same for a cell every time, and another each round.
 pub(crate) fn whim(c: usize, round: usize) -> f32 { let h = (c as u32 ^ (round as u32).wrapping_mul(0x85eb_ca6b)).wrapping_mul(0x9e37_79b1); ((h ^ h >> 15).wrapping_mul(0x2c1b_3c6d) >> 8) as f32 / 16777216. }
@@ -207,16 +208,39 @@ impl World {
                 let (falls, rains) = if snows { (much, 0.) } else { (0., much) };
                 let warm = self.sky.warm + self.about(x, y) - self.sky_air(x, y) + BELOW * self.sky.hearth(x, y);
                 let to = if self.snow_floats(x, y) { Flakes::default() } else { after(f, warm, falls, rains, l as f32 / 100., secs, whim(c, round)) };
+                // Ground that is full of water drinks no more of it.
+                if to.wet == 255 && to.deep < f.deep { self.snow.runs += (f.deep - to.deep) as f32 / CRUMB * DROP; }
                 self.snow.set(c, to);
             }
             c += SHARE;
         }
+        self.melt_stands();
         self.snow_on_things(turn, secs);
         self.roofs_step(turn, secs);
         self.loads_step(turn, secs);
         let lying = (self.snow.all as f32 / FULL / self.snow.open as f32).min(1.);
         self.sky.lying = lying;
         self.snow.peak = self.snow.peak.max(lying);
+    }
+    /// What has melted and found no room in the ground comes to the hollows that rain fills too: to the more of them the more of
+    /// the land is wet. The snow that lay in one is water with it.
+    fn melt_stands(&mut self) {
+        if self.snow.runs <= 0. { return; }
+        // The last of it goes into the ground.
+        if self.snow.wet == 0 { self.snow.runs = 0.; return; }
+        let share = self.snow.wet as f32 / self.snow.open as f32;
+        let stands = Stuff::Water.row().flow.map_or(0., |f| f.stands);
+        if self.pools.cells.len() * 5 > PUDDLES * 4 { return; }
+        for _ in 0..FILLS {
+            let Some(at) = self.sky.hollow(share).filter(|_| self.snow.runs > 0.) else { return };
+            let (x, y) = self.pools.spot(at);
+            let has = match self.pools.at(x, y) { None => 0., Some((Stuff::Water, d)) => d, Some(_) => continue };
+            let more = (stands - has).min(stands * 0.2).min(self.snow.runs);
+            if more <= 0. || !self.pools.put(at, Stuff::Water, has + more) { continue; }
+            self.pools.run.came(Stuff::Water, more);
+            self.snow.runs += self.snow.cells[at as usize].deep as f32 / CRUMB * DROP - more;
+            self.snow.set(at as usize, Flakes::default());
+        }
     }
     /// Something tears at it or comes down on it, `r` round a point: up to `share` of what lies loose there flies, at that speed.
     /// What is packed holds, and more than can be in the air at once is pushed out to the rim.

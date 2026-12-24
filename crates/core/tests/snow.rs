@@ -28,6 +28,24 @@ fn it_falls_lies_where_it_stays_and_thaws_in_islands() {
     run(&mut w, 600.);
     assert_eq!((deep(&w), w.sky.lying), (0, 0.));
 }
+/// No rain falls, and there is water in the hollows all the same. It dries when the last snow has gone, and in frost there is none.
+#[test]
+fn what_melts_runs_together_in_the_hollows() {
+    let stands = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == gem_matter::Stuff::Water && { let (x, y) = w.pools.spot(c.at); w.floor.under_sky(x, y) && w.floor.tile(x, y) != gem_core::map::Tile::Water }).count();
+    let mut w = World::lab_glade(3, COLD);
+    (w.player.x, w.player.y) = (4., 40.);
+    w.lab_snow(0., 0.8, 0.8);
+    let before = stands(&w);
+    run(&mut w, 60.);
+    assert_eq!(stands(&w), before, "in frost nothing runs");
+    w.sky.fix(Some(THAW));
+    let (mut most, mut t) = (0, 0.);
+    while w.snow.all > 0 { run(&mut w, 5.); most = most.max(stands(&w)); t += 5.; assert!(t < 900., "it never goes"); }
+    println!("{before} cells of water before, {most} at the most, gone after {t} s");
+    assert!(most > before + 50, "{before} and then {most}");
+    run(&mut w, 300.);
+    assert!(stands(&w) <= before, "{}", stands(&w));
+}
 #[test]
 fn a_fire_in_january_melts_its_ring_and_warm_ground_never_whitens() {
     let mut w = World::lab_glade(3, COLD);
