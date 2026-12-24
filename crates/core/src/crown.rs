@@ -283,7 +283,7 @@ impl World {
         if m.body.cover(Zone::Heart) <= 0. && !m.body.skin.is_empty() { b.crown.spills = SPILLS; }
         if b.crown.by == Move::Ram { (b.crown.went, b.crown.met) = (Some(0.), false); self.emit(Ev::CrownReels, m.x, m.y, 0.); return; }
         self.emit(Ev::BossStrike, m.x, m.y, b.outer as u8 as f32);
-        if ((self.player.x - m.x).hypot(self.player.y - m.y) > b.radius) == b.outer { self.hurt("the Crown Warden", m.x, m.y); }
+        if ((self.player.x - m.x).hypot(self.player.y - m.y) > b.radius) == b.outer { self.struck("the Crown Warden", m.x, m.y, if b.crown.by == Move::Rake { m.strikes() } else { crate::wounds::Strike::QUAKE }); }
     }
     /// Which blow comes next, against somebody at a place.
     fn crown_chooses(&mut self, b: &mut Boss, m: &mut Mob, at: (f32, f32), even: bool) {
@@ -340,6 +340,6 @@ impl World {
         let went = b.crown.went.unwrap_or(0.) + step;
         b.crown.went = (went < RAM_GOES).then_some(went);
         let (dx, dy) = (self.player.x - m.x, self.player.y - m.y);
-        if !b.crown.met && dx.hypot(dy) < RAM_TOUCHES && angle_gap(dy.atan2(dx), b.crown.to) < 1.9 { b.crown.met = true; self.hurt("the Crown Warden", m.x, m.y); }
+        if !b.crown.met && dx.hypot(dy) < RAM_TOUCHES && angle_gap(dy.atan2(dx), b.crown.to) < 1.9 { b.crown.met = true; self.struck("the Crown Warden", m.x, m.y, m.strikes()); }
     }
 }

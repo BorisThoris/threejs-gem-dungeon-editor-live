@@ -1,18 +1,23 @@
 //! What the player has found out: the stuffs they have laid eyes on, the ways two of them can meet that they have seen come
-//! about, and the lines already said to them. It is kept with the machine's records and changes nothing in a run. What
+//! about, what else they have seen of stuffs and creatures (`crate::codex`), and the lines already said to them. It is kept with the machine's records and changes nothing in a run. What
 //! there is to find out is never written here: that is the bank, whatever it holds.
 
+use crate::appetite::{APPETITES, Food};
+use crate::codex::*;
 use crate::ether::Mind;
-use crate::map::Tile;
+use crate::map::{MobKind, Tile};
 use crate::nav::clear;
 use crate::state::*;
 use crate::tuning::{events::HEARS, learn::*};
-use gem_matter::{Meet, Stuff, bank::MEETINGS};
+use gem_matter::{Can, Meet, Stuff, bank::MEETINGS};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Learnt { pub stuffs: Vec<Stuff>, /// The two sides of a row of `MEETINGS`.
     pub met: Vec<(Stuff, Stuff)>, /// Lines that have been said, by names of the interface's own.
-    pub told: Vec<String> }
+    pub told: Vec<String>, /// What has been seen of a stuff, and in what kinds of place it was.
+    pub did: Vec<(Stuff, Trait)>, pub found: Vec<(Stuff, Place)>, /// What has been done to a creature, what one was seen to lose, and what it had for its dinner.
+    pub beasts: Vec<(MobKind, Done)>, pub lost: Vec<(MobKind, Can)>, pub ate: Vec<(MobKind, Food)>, /// Pairs that were tried and leave each other alone, as `answers::pair` puts them.
+    pub still: Vec<(Stuff, Stuff)> }
 
 /// The name of a stuff as one word, for a save: rows may be put in another order, names stay.
 pub(crate) fn word(s: Stuff) -> String { s.row().name.replace(' ', "_") }
@@ -21,7 +26,9 @@ pub(crate) fn stuff(w: &str) -> Option<Stuff> { Stuff::ALL.into_iter().find(|s| 
 impl Learnt {
     /// Looks about once, after the steps of a frame. True when there was something new.
     pub fn watch(&mut self, w: &World) -> bool {
-        let had = (self.stuffs.len(), self.met.len());
+        let had = self.size();
+        self.codex_watch(w);
+        for &p in &w.sim.answers.still { if !self.still.contains(&p) { self.still.push(p); } }
         for (i, (a, b, _)) in MEETINGS.iter().enumerate() { if w.met >> i & 1 == 1 && !self.met.contains(&(*a, *b)) {
             self.met.push((*a, *b));
             for s in [*a, *b] { self.see(s); }
@@ -38,14 +45,19 @@ impl Learnt {
             if w.player.ether > 0. { new.push(Stuff::Ether); }
             for s in new { self.see(s); }
         }
-        had != (self.stuffs.len(), self.met.len())
+        had != self.size()
     }
+    /// How much there is of each kind of thing known. Nothing is ever forgotten, so what is new is at the end of each.
+    pub fn size(&self) -> [usize; 8] { [self.stuffs.len(), self.met.len(), self.did.len(), self.found.len(), self.beasts.len(), self.lost.len(), self.ate.len(), self.still.len()] }
     fn see(&mut self, s: Stuff) { if !self.stuffs.contains(&s) { self.stuffs.push(s); } }
     pub fn told(&self, line: &str) -> bool { self.told.iter().any(|t| t == line) }
 
     pub(crate) fn to_text(&self) -> String {
         let list = |v: Vec<String>| v.join(",");
-        format!("stuffs={} met={} told={}", list(self.stuffs.iter().map(|s| word(*s)).collect()), list(self.met.iter().map(|(a, b)| format!("{}+{}", word(*a), word(*b))).collect()), list(self.told.clone()))
+        let two = |v: Vec<(String, String)>| v.into_iter().map(|(a, b)| format!("{a}+{b}")).collect::<Vec<_>>().join(",");
+        let codex = format!("did={} found={} beasts={} lost={} ate={}", two(self.did.iter().map(|d| (word(d.0), trait_word(d.1))).collect()), two(self.found.iter().map(|f| (word(f.0), place_word(f.1))).collect()),
+            two(self.beasts.iter().map(|b| (beast_word(b.0), done_word(b.1))).collect()), two(self.lost.iter().map(|l| (beast_word(l.0), l.1.name().into())).collect()), two(self.ate.iter().map(|a| (beast_word(a.0), food_word(a.1))).collect()));
+        format!("still={} stuffs={} met={} told={} {codex}", two(self.still.iter().map(|(a, b)| (word(*a), word(*b))).collect()), list(self.stuffs.iter().map(|s| word(*s)).collect()), list(self.met.iter().map(|(a, b)| format!("{}+{}", word(*a), word(*b))).collect()), list(self.told.clone()))
     }
     /// `get` finds the value of a key. What a bank no longer has is forgotten.
     pub(crate) fn from_text<'a>(get: impl Fn(&str) -> Option<&'a str>) -> Learnt {
@@ -53,6 +65,15 @@ impl Learnt {
         let mut l = Learnt::default();
         for s in words("stuffs").filter_map(stuff) { l.see(s); }
         for m in words("met").filter_map(|m| { let (a, b) = m.split_once('+')?; Some((stuff(a)?, stuff(b)?)) }) { if MEETINGS.iter().any(|r| (r.0, r.1) == m) && !l.met.contains(&m) { l.met.push(m); } }
+        fn all<T: PartialEq>(v: impl Iterator<Item = T>) -> Vec<T> { let mut l = vec![]; for n in v { if !l.contains(&n) { l.push(n); } } l }
+        let two = |key: &str| get(key).unwrap_or("").split(',').filter_map(|w| w.split_once('+')).collect::<Vec<_>>();
+        l.did = all(two("did").into_iter().filter_map(|(s, t)| Some((stuff(s)?, Trait::ALL.into_iter().find(|k| trait_word(*k) == t)?))).filter(|d| d.1.of(d.0)));
+        l.found = all(two("found").into_iter().filter_map(|(s, p)| Some((stuff(s)?, Place::all().find(|k| place_word(*k) == p)?))));
+        l.beasts = all(two("beasts").into_iter().filter_map(|(k, d)| Some((beast(k)?, Done::ALL.into_iter().find(|n| done_word(*n) == d)?))));
+        l.lost = all(two("lost").into_iter().filter_map(|(k, c)| Some((beast(k)?, Can::ALL.into_iter().find(|n| n.name() == c)?))));
+        l.ate = all(two("ate").into_iter().filter_map(|(k, f)| APPETITES.iter().find(|a| beast_word(a.who) == k && food_word(a.food) == f)).map(|a| (a.who, a.food)));
+        // What the bank has since found something for is no longer true.
+        for (a, b) in words("still").filter_map(|m| { let (a, b) = m.split_once('+')?; Some((stuff(a)?, stuff(b)?)) }) { let p = crate::answers::pair(a, b); if crate::answers::alone(a, b) && !l.still.contains(&p) { l.still.push(p); } }
         for t in words("told") { if !l.told(t) { l.told.push(t.into()); } }
         l
     }

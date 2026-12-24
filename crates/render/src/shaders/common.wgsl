@@ -21,7 +21,8 @@ struct Globals {
     movers: array<vec4f, 8>, // x, y, radius, height of bodies that throw shadows
     wet: vec4f,    // 1 while the inspector's lens is up; seconds since a charge ran through the pools;
                    // 1 when nothing is to stir; 1 when no light is to flicker, and 2 more for high contrast
-    air: vec4f,    // how thickly smoke is to be drawn, 0 when there is none; the time it drifts by
+    air: vec4f,    // how thickly smoke is to be drawn, 0 when there is none; the time it drifts by; how much of the day falls on the player;
+                   // how far the stars have turned
     // The sky, where there is one (sky.rs): all nothing below ground.
     sun: vec4f,      // which way the light comes from; 1 if there is a sky at all
     sunlight: vec4f, // its colour; how much of the sky is cloud
@@ -34,7 +35,15 @@ struct Globals {
     // The weather over the land (grass.rs): all nothing under a roof's floor and under a lens.
     wind: vec4f,     // which way it blows and how fast; how fast; how far its gusts have come
     fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
-    soak: vec4f,     // how wet the ground is; lightning; -; how much of the day it is
+    soak: vec4f,     // how wet the ground is; lightning; rime on what is out in the open; how much of the day it is
+    warmth: vec4f,   // the nearest place whose ground is warm from below: where, how far round, how much of it
+    // The colours of the land at this hour (palette.txt), where all is well and in the nearest place where it is not: see `tint`.
+    fair: array<vec4f, 48>,
+    ill: array<vec4f, 48>,
+    // What is out of the way (nights.rs), 0 to 1 each: a red moon, lights in the north, lanterns over the village, a rainbow.
+    omens: vec4f,
+    // Four falling stars: where from, and how bright, below 0 if it comes down to the ground; where to, and how far on it is.
+    falls: array<vec4f, 8>,
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;
@@ -123,6 +132,15 @@ fn blows_at(p: vec2f) -> vec2f {
     let to = g.wind.xy / g.wind.z;
     let s = dot(p, to) * 0.35 - g.wind.w;
     return g.wind.xy * (0.75 + 0.4 * sin(s) + 0.25 * sin(s * 2.3 + (p.y * to.x - p.x * to.y) * 0.2));
+}
+/// Grass that a gust lays over shows its pale side: how light a meadow is at a point, blades and ground alike, so that the wind is
+/// seen to cross a hillside.
+fn gleam(p: vec2f) -> f32 {
+    // The same front as in `blows_at`, narrower and with a ragged edge, and a fainter lull behind it.
+    let to = g.wind.xy / max(g.wind.z, 0.01);
+    let y = p.y * to.x - p.x * to.y;
+    let s = sin(dot(p, to) * 0.35 - g.wind.w + 0.5 * sin(y * 0.7 + 2.0) + 0.3 * sin(y * 1.7));
+    return 1.0 + s * s * s * select(0.3, 0.65, s > 0.0) * min(g.wind.z * 0.25, 1.0) * (1.0 - 0.7 * g.fall.w);
 }
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2627, 0.678, 0.0593)); }
 fn to_srgb(c: vec3f) -> vec3f { let x = max(c, vec3f(0.0)); return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308)); }
@@ -274,4 +292,71 @@ fn reach(a: vec3f, b: vec3f, most: f32) -> f32 {
         }
     }
     return 0.0;
+}
+
+// --- the colours of the land, by their names in palette.txt
+const SKY_TOP: i32 = 0;
+const SKY_MID: i32 = 1;
+const SKY_LOW: i32 = 2;
+const HAZE: i32 = 3;
+const GLOW: i32 = 4;
+const CLOUD_LIT: i32 = 5;
+const CLOUD_SHADE: i32 = 6;
+const CLOUD_HEAVY: i32 = 7;
+const CLOUD_RIM: i32 = 8;
+const RIDGE_NEAR: i32 = 9;
+const RIDGE_FAR: i32 = 10;
+const RIDGE_SNOW: i32 = 11;
+const SEA_DEEP: i32 = 12;
+const SEA_LIGHT: i32 = 13;
+const SUN: i32 = 14;
+const MOONLIGHT: i32 = 15;
+const SHADE: i32 = 16;
+const BOUNCE: i32 = 17;
+const MEADOW_DARK: i32 = 18;
+const MEADOW_LIGHT: i32 = 19;
+const LUSH_DARK: i32 = 20;
+const LUSH_LIGHT: i32 = 21;
+const DRY_DARK: i32 = 22;
+const DRY_LIGHT: i32 = 23;
+const WOOD_DARK: i32 = 24;
+const WOOD_LIGHT: i32 = 25;
+const LITTER_DARK: i32 = 26;
+const LITTER_LIGHT: i32 = 27;
+const SAND_DARK: i32 = 28;
+const SAND_LIGHT: i32 = 29;
+const ROCK_DARK: i32 = 30;
+const ROCK_LIGHT: i32 = 31;
+const MARSH_DARK: i32 = 32;
+const MARSH_LIGHT: i32 = 33;
+const PATH_DARK: i32 = 34;
+const PATH_LIGHT: i32 = 35;
+const WATER: i32 = 36;
+const OAK_DARK: i32 = 37;
+const OAK_LIGHT: i32 = 38;
+const PINE_DARK: i32 = 39;
+const PINE_LIGHT: i32 = 40;
+const BIRCH_DARK: i32 = 41;
+const BIRCH_LIGHT: i32 = 42;
+/// A colour at this hour, so much of it as in the place where something is wrong.
+fn tint(name: i32, blight: f32) -> vec4f { return mix(g.fair[name], g.ill[name], blight); }
+/// How warm the ground is from below, 0 to 1: no snow lies there and no rime.
+fn hearth(p: vec2f) -> f32 { return g.warmth.w * (1.0 - smoothstep(0.7, 1.0, distance(p, g.warmth.xy) / max(g.warmth.z, 0.01) + 0.08 * sin(p.x * 4.0 + 3.0 * sin(p.y * 3.0)))); }
+/// How wrong things are, 0 to 1: at a point of the land, and in the sky that way out from the eye.
+fn blight_at(p: vec2f) -> f32 { return 0.0; }
+fn blight_toward(way: vec3f) -> f32 { return 0.0; }
+/// What a meadow is coloured like at a point, for the ground and for the blades on it: lush in the hollows, yellower where it is
+/// dry. `broad` is `noise(at * 0.17 + 5.0)`, `fine` is a throw for the pixel or the blade, `k` from its dark tone to its light one.
+fn meadow(at: vec2f, broad_: f32, fine: f32, k: f32, b: f32) -> vec3f {
+    let broad = broad_ + 0.35 * (noise(at * 0.05 + 31.0) - 0.5);
+    let dry = floor(clamp((broad - 0.52) * 2.8 + (fine - 0.5) * 0.5, 0.0, 1.0) * 4.0 + 0.2) / 4.0;
+    let lush = floor(clamp((0.46 - broad) * 3.2 + (fine - 0.5) * 0.5, 0.0, 1.0) * 4.0 + 0.2) / 4.0;
+    let dark = mix(mix(tint(MEADOW_DARK, b), tint(LUSH_DARK, b), lush), tint(DRY_DARK, b), dry);
+    let light = mix(mix(tint(MEADOW_LIGHT, b), tint(LUSH_LIGHT, b), lush), tint(DRY_LIGHT, b), dry);
+    return mix(dark, light, k).rgb;
+}
+/// In so many steps, with the dither only close to where one ends and the next begins: flat tones, and a woven edge.
+fn stepped(v: f32, steps: f32, dots: f32) -> f32 {
+    let x = v * steps;
+    return (floor(x) + select(0.0, 1.0, clamp((fract(x) - 0.5) * 1.8 + 0.5, 0.0, 1.0) > dots)) / steps;
 }

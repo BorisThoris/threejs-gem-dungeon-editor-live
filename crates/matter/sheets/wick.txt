@@ -1,0 +1,27 @@
+# A dead one wound in lamp-soaked cloth. It goes by the oil in it, leaves that where it is cut through, and burns sooner than bare bones do.
+like Bonehand
+size 1.04
+wear cloth on Torso
+paint cloth on ArmL
+paint cloth on ArmR
+paint cloth on LegL
+paint cloth on LegR
+wear cloth on Head
+# The wrappings are black with it where it gathers.
+paint lamp_oil at 0.1,0,0.75 r 0.16
+paint lamp_oil at 0,0.12,0.12 r 0.13 both
+bleeds lamp_oil
+fuel 110
+who a wick
+hp 4
+speed 3.7
+slow 1
+reach 1.1
+flinch 0.9
+stride 0.6
+voice Slosh
+sleeps yes
+homes Timber,Bone,Moss
+most 0,1,2
+worth 10
+wide 0.42
