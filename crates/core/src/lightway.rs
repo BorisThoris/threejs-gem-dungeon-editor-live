@@ -123,6 +123,24 @@ mod tests {
         assert!((w.light_between(a, b)[0] - w.light_between(b, a)[0]).abs() < 1e-3);
         assert!(w.light_between(a, a.lerp(b, 0.5))[0] > last);
     }
+    /// The picture parts thick air about the player and never hides who stands within three tiles (`most_hid` in common.wgsl). So
+    /// nobody that near may lose sight of them for it, whoever comes to ask the air one day. Today no guard does.
+    #[test]
+    fn no_smoke_hides_the_player_from_a_guard_who_stands_by_them() {
+        let mut w = World::lab(5);
+        let (a, _) = row(&w);
+        (w.player.x, w.player.y) = (a.0, a.1);
+        w.mobs.clear();
+        for thick in [0., 1.] {
+            w.smoke.thick.fill(thick);
+            w.smoke.any = thick > 0.;
+            for d in [1., 2., 3.] {
+                let m = w.spawn(MobKind::Bonehand, a.0 + d, a.1).clone();
+                assert!(w.sees_player(&m, false), "{d} tiles off in smoke of {thick}");
+                w.mobs.clear();
+            }
+        }
+    }
     #[test]
     fn it_ends_at_what_is_solid() {
         let w = World::lab(5);

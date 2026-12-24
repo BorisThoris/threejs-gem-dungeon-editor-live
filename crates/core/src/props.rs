@@ -25,6 +25,7 @@ impl Prop {
         // What is in a wall does not come down with what was under it.
         if matches!(f, Figure::OreIron | Figure::OreCrystal | Figure::OreGold) { return; }
         if self.laid { return; }
+        if crate::cages::hangs(f) { return; }
         let (mut at, mut n) = ([0u16; 64], 0);
         for (s, slot) in self.body.skin.iter().zip(&gem_matter::plan(f).slots) { if s.held { at[(((height(slot, parts) + self.sunk).max(0.) / GRAIN) as usize).min(63)] += 1; } }
         let low = at.iter().position(|k| { n += k; n > PROP_FOOT }).unwrap_or(0);
@@ -36,6 +37,7 @@ impl Prop {
 /// What a thing that can be chipped is made to, and which way it stands: nothing carried down by hand stands quite straight.
 pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
     if is_trap(t.kind) { return crate::traps::figure(t).map(|f| (f, 0.)); }
+    if t.kind == ThingKind::Bars { return Some((crate::cages::made(t), t.face)); }
     Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (Figure::Tub, askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)),
         ThingKind::Sluice => (Figure::Sluice, t.face), ThingKind::Post => (Figure::Post, askew(t)), ThingKind::Lamppost => (Figure::Lamppost, t.face), ThingKind::Cleat => (Figure::Cleat, t.face), ThingKind::Boards => (Figure::Boards, t.face),
         ThingKind::Coffer => (crate::hoard::Case::of(t).figure(), t.face),
@@ -55,7 +57,7 @@ pub fn stand(t: &Thing, sunk: f32, parts: &mut Vec<Part>) -> Option<Figure> {
     // A lid that is up stays up.
     if t.kind == ThingKind::Coffer && t.on { pose(f, Act::Open, 1., parts); } else { pose(f, Act::Idle, 0., parts); }
     let sunk = if is_trap(t.kind) { crate::traps::stand(t, f, sunk, parts) } else { sunk };
-    for q in parts.iter_mut() { *q = Part { at: turn.go(q.at) + V(t.x, t.y, -sunk), turn: turn.then(q.turn) }; }
+    for q in parts.iter_mut() { *q = Part { at: turn.go(q.at) + V(t.x, t.y, crate::cages::lift(t) - sunk), turn: turn.then(q.turn) }; }
     Some(f)
 }
 pub fn askew(t: &Thing) -> f32 { t.face + ((t.id * 37 % 11) as f32 - 5.) * 0.05 }
@@ -94,6 +96,7 @@ impl World {
         let all = p.body.skin.len() as f32;
         let bite = if kind == ThingKind::Ore { crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize] * all } else { crate::shards::bites(f, all) };
         let share = (damage as f32 * bite / p.body.left.max(1) as f32).min(1.);
+        let share = if kind == ThingKind::Bars { crate::cages::bite(&self.floor.things[i], &p.body, damage) } else { share };
         let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, apart: kind != ThingKind::Ore, weight: 0, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
         if kind != ThingKind::Ore {
