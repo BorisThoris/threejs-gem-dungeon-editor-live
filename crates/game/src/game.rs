@@ -101,7 +101,9 @@ impl Game {
     fn roll(&mut self, start: Start) { if self.taping { self.tape = self.world.as_ref().and_then(|w| Recorder::new(start, w)); } }
     /// Shows a world that somebody else moves: its time stands still here, and whatever is in its `events` is seen and heard.
     pub fn watch(&mut self, w: World) { self.enter(w); self.tools.still = true; }
-    fn enter(&mut self, w: World) {
+    fn enter(&mut self, mut w: World) {
+        // The same floor again is not the one that has been drawn on.
+        if let Some(was) = &self.world { w.floor.comes_after(&was.floor); }
         self.tools.rest();
         self.tape = None;
         (self.dives, self.taken) = (w.ways.dives, w.stats.taken);
@@ -117,9 +119,7 @@ impl Game {
         self.tools.seed = seed;
         self.lab_with(w);
     }
-    pub(crate) fn lab_with(&mut self, mut w: World) {
-        // The same floor again goes under another number, or the renderer would take it for the one it has already drawn on.
-        if self.world.as_ref().is_some_and(|o| o.floor.seed == w.floor.seed) { w.floor.seed ^= 0x100_0000; }
+    pub(crate) fn lab_with(&mut self, w: World) {
         self.lab = true;
         self.enter(w);
     }
@@ -251,13 +251,13 @@ impl Game {
         while self.owed >= DT {
             self.owed -= DT;
             if let Some(b) = &mut self.bot { *p = b.play(w); }
-            let floor = (w.depth, w.cycle);
+            let floor = w.floor.place;
             if self.lab { self.tools.past.keep(w); }
             w.set_bites(self.settings.wounds);
             w.step(p);
             self.since += DT;
             // A new floor starts looking where its first room opens.
-            if floor != (w.depth, w.cycle) { *view = View { yaw: w.player.face, pitch: 0. }; }
+            if floor != w.floor.place { *view = View { yaw: w.player.face, pitch: 0. }; }
             if self.bot.is_some() {
                 *view = follow(*view, w.player.face);
             }

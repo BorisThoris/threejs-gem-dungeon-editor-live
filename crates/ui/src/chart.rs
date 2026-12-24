@@ -44,12 +44,13 @@ impl Chart {
     pub fn update(&mut self, w: &World, style: Style, k: i32, contrast: bool, out: &mut MapImage) {
         let mut h = 0xcbf29ce484222325u64;
         let mut eat = |v: u64| h = (h ^ v).wrapping_mul(0x100000001b3);
-        for v in [w.seed as u64, w.depth as u64, w.cycle as u64, k as u64, style as u64, dark(w) as u64, contrast as u64, w.player.room as u64] { eat(v); }
+        for v in [w.seed as u64, k as u64, style as u64, dark(w) as u64, contrast as u64, w.player.room as u64] { eat(v); }
         for r in &w.floor.rooms { eat(r.visited as u64 | (r.charted as u64) << 1); }
         for d in &w.floor.doors { eat(look(w, d) as u64 | ((d.open > 0. && d.kind == DoorKind::Crack) as u64) << 3); }
         eat(w.floor.opened.len() as u64);
         eat(w.streams.rev as u64);
-        eat(w.floor.seed as u64);
+        let of = w.floor.which();
+        for v in [of.seed as u64, of.place.0 as u64, of.anew as u64] { eat(v); }
         if h == self.key && out.w > 0 { return; }
         (self.key, self.k) = (h, k);
         self.draw(w, style, k, contrast, out);

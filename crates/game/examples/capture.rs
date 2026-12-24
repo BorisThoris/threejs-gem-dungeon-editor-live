@@ -262,7 +262,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 if let Some(m) = world.mobs.last_mut() { m.gone = false; }
             }
             "asleep" => for m in &mut world.mobs { m.set(Mode::Sleep); },
-            "rubble" => { world.floor.add_thing(gem_core::map::ThingKind::Rubble, n(1), n(2), 0); world.floor.seed ^= 1; }
+            "rubble" => { world.floor.add_thing(gem_core::map::ThingKind::Rubble, n(1), n(2), 0); world.floor.made_anew(); }
             "stain" => { let at = (world.player.x, world.player.y); assert!(world.lab_stain(w[1], n(2), at), "no stain called {}", w[1]); }
             "soak" | "dry" | "freeze" => {
                 use gem_core::soaking::Deed;
@@ -400,8 +400,8 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 input.power = true;
                 secs = 0.05;
             }
-            // Another seed, or the walls and the floor would not be looked at again.
-            "pond" => { for y in 0..3 { for x in 0..3 { let i = world.floor.idx(n(1) + x as f32 - 1., n(2) + y as f32 - 1.); world.floor.tiles[i] = gem_core::map::Tile::Water; } } world.floor.seed ^= 1; }
+            // Or the walls and the floor would not be looked at again.
+            "pond" => { for y in 0..3 { for x in 0..3 { let i = world.floor.idx(n(1) + x as f32 - 1., n(2) + y as f32 - 1.); world.floor.tiles[i] = gem_core::map::Tile::Water; } } world.floor.made_anew(); }
             "panel" => s.game.inspect(w.get(1) != Some(&"off")),
             "lens" => { s.game.inspect(true); s.game.set_lens(*gem_core::inspect::Lens::ALL.iter().find(|l| format!("{l:?}") == w[1]).unwrap_or_else(|| panic!("no lens called {}", w[1]))); }
             "set" => { let (on, k) = (w.get(2) != Some(&"off"), &mut s.game.settings); *match w[1] { "calm" => &mut k.calm, "flashes" => &mut k.flashes, "contrast" => &mut k.high_contrast, "captions" => &mut k.captions, "marks" => &mut k.marks, "touch" => &mut k.touch_controls, o => panic!("no setting called {o}") } = on; }

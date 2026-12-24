@@ -70,6 +70,7 @@ pub(crate) mod pack;
 pub mod past;
 pub mod play;
 pub mod place;
+pub mod places;
 pub mod props;
 pub mod damp;
 pub mod roots;

@@ -273,7 +273,7 @@ impl World {
         let made = Door { kind: DoorKind::Door, x, y, across: true, room: 0, other: 0, open: 0., locked: false, barred: true, grate_until: 0., jammed: false, seen: true, hits: 0, broken: false, wide: 2 };
         for k in 0..2 { let i = self.floor.idx(x as f32 + 0.5, (y + k) as f32 + 0.5); self.floor.door_at[i] = self.floor.doors.len() as _; self.floor.flags[i] |= crate::map::OPAQUE; }
         self.floor.doors.push(made);
-        self.floor.seed ^= 1;
+        self.floor.made_anew();
         self.sim.dirty = true;
     }
     /// A real floor with nobody on it, two steps in front of a door of this biome (seeds without one are passed over).

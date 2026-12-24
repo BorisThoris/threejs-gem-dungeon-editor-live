@@ -220,6 +220,7 @@ impl World {
     }
     /// What a save leaves out, out of what is in it.
     fn save_again(&mut self) -> Option<()> {
+        self.floor.place = crate::places::PlaceId::of(self.depth, self.cycle);
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
         crate::past::takes_over(self, [0; 12]);
