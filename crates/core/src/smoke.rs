@@ -331,16 +331,11 @@ impl World {
         let i = self.floor.idx(x, y);
         (0..KINDS).map(|k| { let v = of(k); if v == 0. { 0. } else { v * at(k, self.smoke.of_kind(k, i), high) } }).sum()
     }
-    /// Whether so much hangs between two places that neither is seen from the other.
-    pub fn gas_hides(&self, ax: f32, ay: f32, bx: f32, by: f32) -> bool {
-        if !self.smoke.any { return false; }
-        let far = (bx - ax).hypot(by - ay);
-        if far < VEIL_NEAR { return false; }
-        let n = (far * 2.).ceil();
-        let each = far / n;
-        let mut veil = 0.;
-        for k in 0..n as i32 { let u = (k as f32 + 0.5) / n; veil += each * self.gas_at(ax + (bx - ax) * u, ay + (by - ay) * u, EYES, |k| airs(k).hides); if veil >= VEIL { return true; } }
-        false
+    /// What all but the smoke takes of the light in a tile, `z` high in the world: see `air_takes`.
+    pub(crate) fn gas_takes(&self, i: usize, z: f32) -> f32 {
+        if !self.smoke.others { return 0.; }
+        let high = (z - self.floor.ground[i]) / ROOM;
+        (1..KINDS).map(|k| airs(k).hides * at(k, self.smoke.of_kind(k, i), high)).sum::<f32>() * crate::lightway::TAKES
     }
     /// Whether somebody who has to breathe, and has skin, would rather not stand there.
     pub(crate) fn gas_dreads(&self, m: &Mob, x: f32, y: f32) -> bool {

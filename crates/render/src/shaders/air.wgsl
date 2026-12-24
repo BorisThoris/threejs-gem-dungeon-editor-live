@@ -15,6 +15,8 @@ const GAS_RISES: vec4f = vec4f(0.7, 0.4, 0.4, 0.0);
 const GAS_DEEP: vec2f = vec2f(0.22, 0.75);
 const GAS_EDGE: f32 = 0.25;
 const GAS_ROOM: f32 = 2.6;
+/// What a tileful of each takes on a tile's length: `TAKES` in lightway.rs times what its row hides.
+const GAS_TAKES: vec4f = vec4f(0.9375, 0.28125, 0.375, 0.28125);
 /// How thick the others are at a point: steam, spores, poison fumes, foul air. Each keeps to its own height and reaches further
 /// up and down from there the more of it there is, as the rules have it (`smoke::at`).
 fn gas_at(p: vec3f) -> vec4f {
@@ -45,12 +47,13 @@ fn air_at(p: vec3f) -> Air {
         let much = gas_at(p);
         if (dot(much, vec4f(1.0)) > 0.004) {
             // Each has a grain of its own, so that nobody needs its colour: steam comes in rolls, fumes in threads that stand, foul air in
-            // thin beds that lie on each other. Spores are even, and the specks in them tell of them.
+            // thin beds that lie on each other. Spores are even, and the specks in them tell of them. A grain is 1 in the middle of
+            // all it can be, so that as much is hidden as the guards go by.
             let t = g.air.y;
             let roll = noise(p.xy * 1.7 + vec2f(p.z * 1.1 - t * 0.35, t * 0.2 - p.z * 1.6));
             let fine = noise(p.xy * 5.0 + vec2f(sin(p.z * 3.0 + t * 0.6), cos(p.z * 2.3 - t * 0.5)) * 0.35);
             let bed = sin(p.z * 26.0 + roll * 9.0 + t * 0.9);
-            let each = g.air.x * much * vec4f(1.7 * smoothstep(0.2, 0.75, roll * 0.7 + fine * 0.3), 0.3, 1.5 * smoothstep(0.5, 0.8, fine), 0.5 * smoothstep(-0.3, 0.9, bed) + 0.08);
+            let each = g.air.x * much * GAS_TAKES * vec4f(1.82 * smoothstep(0.2, 0.75, roll * 0.7 + fine * 0.3), 1.0, 3.65 * smoothstep(0.5, 0.8, fine), 1.79 * smoothstep(-0.3, 0.9, bed) + 0.29);
             let all = dot(each, vec4f(1.0));
             a = Air((a.rgb * a.thick + each.x * vec3f(0.8, 0.87, 0.92) + each.y * vec3f(0.85, 0.5, 0.22) + each.z * vec3f(0.5, 0.15, 0.85) + each.w * vec3f(0.52, 0.62, 0.14)) / (a.thick + all), a.thick + all);
         }
