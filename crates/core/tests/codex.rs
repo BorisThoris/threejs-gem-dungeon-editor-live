@@ -25,6 +25,16 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
     match (t, s) {
         (Trait::Fire, _) if s.row().flow.is_some() => { w.lab_light(9.5, 6.5); wait(w, l, 1.5); }
         (Trait::Fire, Stuff::Creeper | Stuff::Fungus) => { w.lab_light(9.5, 6.5); wait(w, l, 1.5); }
+        // Loose, it lies under the roof and out of the fire. In its vein, once somebody has been at that, it stays where the fire is.
+        (Trait::Fire, _) if s.rises() => {
+            let i = w.floor.add_thing(ThingKind::Ore, 9.5, 6.5, 0).id;
+            (w.floor.things[i].n, w.player.x, w.player.y, w.player.ready_at) = (3, 9.5, 7.6, 0.);
+            play(w, l, 0.8, Input { attack: true, pitch: -0.2, ..still });
+            wait(w, l, 1.);
+            assert!(!l.knows(s, t), "{s:?} has not been near a fire");
+            for _ in 0..20 { if l.knows(s, t) { break; } w.lab_pour(Stuff::Oil, 9.5, 6.5); w.lab_light(9.5, 6.5); wait(w, l, 2.); }
+            println!("{s:?} in a fire: heat {:?}", w.props.iter().map(|p| p.body.skin.iter().map(|s| s.heat).max()).max());
+        }
         // Whatever it is, as loose grains in a fire.
         (Trait::Fire, _) => {
             // There is no room for any in the bag, or it would go there.

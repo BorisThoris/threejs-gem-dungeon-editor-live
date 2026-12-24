@@ -162,3 +162,28 @@ fn a_chain_in_the_fire_gives() {
     println!("asked {cold} cold and {:?} hot, {} chains, the boulder at {:?}", w.chains_asked(), chains(&w), piece(&w, id).map(|l| l.at));
     assert!(w.chains_asked().iter().any(|a| *a > cold * 1.5) || w.chains_asked().len() < 2, "hot iron bears less");
 }
+
+/// Nothing in the dungeon asks whether it is this stuff: a crate, a table and a pillar made of it break, are blown about and
+/// come to lie, all under the roof.
+#[test]
+fn whatever_is_made_of_it_breaks_and_lies_under_the_roof() {
+    use gem_core::map::ThingKind;
+    for (kind, bombs) in [(ThingKind::Crate, 1), (ThingKind::Table, 1), (ThingKind::Pillar, 0), (ThingKind::Pillar, 4)] {
+        let mut w = lab();
+        (w.player.x, w.player.y) = (3.5, 3.5);
+        let i = if kind == ThingKind::Pillar { w.lab_pillar(9.5, 6.5); w.floor.things.iter().rposition(|t| t.kind == kind).unwrap() } else { w.lab_rest(kind, 9.5, 6.5) };
+        w.lab_made_of(i, Stuff::Lightstone);
+        w.step(&Input::default());
+        if bombs == 0 { w.lab_give(i); }
+        for k in 0..bombs { w.lab_bomb(8.7 + 1.6 * (k % 2) as f32, 6.5); wait(&mut w, 1.5); }
+        wait(&mut w, 25.);
+        let roof = |x: f32, y: f32| w.floor.ceil_at(x, y) - w.floor.ground_at(x, y);
+        let of: Vec<_> = w.lost.iter().filter(|l| l.shard.as_ref().is_some_and(|s| s.falls < 0.)).collect();
+        let loose: Vec<_> = w.grains.iter().filter(|g| g.stuff == Stuff::Lightstone).collect();
+        println!("{kind:?}, {bombs} bombs: gone {}, {} pieces {:?}, {} loose", w.floor.things[i].gone, of.len(), of.iter().map(|l| (l.at.2, l.rests)).collect::<Vec<_>>(), loose.len());
+        assert!(!of.is_empty() || !loose.is_empty(), "something came off it");
+        for l in &of { let up = l.at.2; assert!(l.rests && up.is_finite() && up < roof(l.at.0, l.at.1) && up > 1., "{kind:?} {:?} up to {up}", l.at); }
+        for g in &loose { assert!(g.h.is_finite() && g.h <= roof(g.x, g.y) + 0.05 && (g.mind != Mind::Lie || g.h > 1.), "{kind:?} at {}", g.h); }
+        w.audit().unwrap();
+    }
+}
