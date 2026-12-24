@@ -1138,6 +1138,21 @@ pub mod codex {
     pub const WIDE: f32 = 0.4;
 }
 
+/// What anybody may expect of a fight: see `crate::fair`.
+pub mod fair {
+    /// Further to the side than this nobody sees anything; and how near somebody there is a threat.
+    pub const SEEN: f32 = 0.8;
+    pub const LOOMS: f32 = 3.;
+    /// On the first floor of a first lap: so much longer is a blow from there drawn back for, and so long after one blow the next begins.
+    pub const GRACE: f32 = 0.6;
+    pub const TURNS: f32 = 1.5;
+    /// There, too, nobody but the Warden begins another blow for so long once a single life is left.
+    pub const SPARES: f32 = 8.;
+    /// How near anybody as tall as the player's eyes comes, how much further off the tallest stays, and how fast that is made good, a second.
+    pub const APART: f32 = 0.7;
+    pub const APART_MOST: f32 = 1.35;
+    pub const GIVES_WAY: f32 = 30.;
+}
 /// What is put near the way in of the first floor: see `crate::first`.
 pub mod first {
     /// Rooms away from the way in; how much of the dead man's suit is left; how far out of the way it may lie, in steps.
@@ -1925,6 +1940,42 @@ pub mod soaking {
     pub const LONG: u32 = 450;
     /// The share of what froze when it was full that comes off there and then, for what splits the worst.
     pub const BURSTS: f32 = 0.12;
+}
+
+/// How sound goes from tile to tile. See `crate::soundway`.
+pub mod soundway {
+    /// Specks a noise sends out, and how often each is thrown back.
+    pub const SPECKS: u32 = 64;
+    /// Tiles past which a noise gets half of them.
+    pub const LONG: f32 = 20.;
+    pub const BOUNCES: u32 = 6;
+    /// How far off its straight way back a rough face throws a speck, as a share of a right angle's length either way.
+    pub const ROUGH: f32 = 0.35;
+    /// Specks go level and real sound goes every way: the share of the faces they meet that such a one would.
+    pub const LEVEL: f32 = 0.785;
+    /// What clean air takes on a tile's length, as a power of e, and what the thickest smoke adds.
+    pub const AIR: [f32; 3] = [0.0002, 0.001, 0.008];
+    pub const SMOKE: [f32; 3] = [0.01, 0.06, 0.25];
+    /// What goes up into the open sky on a tile's length, and how low a roof counts at the least, in tiles.
+    pub const SKY: f32 = 0.25;
+    pub const LOW: f32 = 1.;
+    /// Tiles a second, a tile being 1.2 metres.
+    pub const FAST: f32 = 286.;
+    /// How thick the leaf of a door is, and what stands in a cracked wall's place, in tiles.
+    pub const LEAF: f32 = 0.1;
+    pub const CRACKED: f32 = 0.35;
+    /// How deep something has to lie to be the face that is met.
+    pub const LIES: f32 = 0.03;
+    /// What each band counts for in how loud something is to whoever listens.
+    pub const COUNTS: [f32; 3] = [0.25, 0.5, 0.25];
+    /// What is a third as loud seems so many tiles farther off.
+    pub const TILES: f32 = 5.;
+    /// How far the way there and back is followed for what a place answers.
+    pub const ANSWERS: f32 = 60.;
+    /// How far the player's ears are asked for: a great noise is heard all over a floor.
+    pub const EARSHOT: f32 = 110.;
+    /// What is lost on each tile round an edge that no speck went by, as a power of e.
+    pub const BENDS: [f32; 3] = [0.05, 0.12, 0.3];
 }
 
 /// Where one is safe. See `crate::haven`.

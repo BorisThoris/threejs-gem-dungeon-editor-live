@@ -365,6 +365,8 @@ pub enum Ev {
     LimbChips,
     /// And the last of it. n: 1 if it broke off whole.
     LimbGoes,
+    /// A blow is drawn back for where the player does not look. cells: whose.
+    Looms,
     Notice,
 }
 
