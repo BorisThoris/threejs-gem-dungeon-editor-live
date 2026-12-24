@@ -288,6 +288,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             }
             "cap" => { world.lab_cap(n(1), n(2)); }
             "open" => { let (x, y) = (world.player.x, world.player.y); let i = world.floor.things.iter().filter(|t| t.kind == gem_core::map::ThingKind::Sluice).min_by(|a, b| (a.x - x).hypot(a.y - y).total_cmp(&(b.x - x).hypot(b.y - y))).expect("a gate").id; world.lab_open(i); }
+            "undeck" => world.lab_undeck(n(1), n(2)),
             "hollow" => world.lab_hollow(n(1), n(2), n(3) as i32),
             "lamp" if w.len() > 2 => { world.lab_lamp((n(1), n(2)), (n(3), n(4))); }
             "post" => { world.lab_rest(gem_core::map::ThingKind::Post, n(1), n(2)); }

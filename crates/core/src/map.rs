@@ -166,6 +166,8 @@ pub struct Floor {
     pub plan: crate::place::Plan,
     /// It has edges, flights or decks, so heights count for feet, sight and shots. Built steps, a byte a tile, or empty. See `crate::heights`.
     pub tall: bool, pub treads: Vec<u8>,
+    /// What lies over the ground to walk on, which of them is over each tile (counted from 1, or no list at all), and what carries some of them up and down. See `crate::decks`.
+    pub decks: Vec<crate::decks::Deck>, pub deck_at: Vec<u16>, pub rafts: Vec<crate::decks::Raft>,
 }
 
 pub fn is_solid(k: ThingKind) -> bool {
@@ -271,22 +273,28 @@ impl Floor {
     pub(crate) fn careful(&self) -> Vec<bool> { self.flood(self.start, false, true).into_iter().map(|d| d < u16::MAX).collect() }
     /// `careful` never sets foot on a trap.
     fn flood(&self, from: (f32, f32), force: bool, careful: bool) -> Vec<u16> {
-        let mut out = vec![u16::MAX; self.tiles.len()];
+        let tiles = self.tiles.len();
+        let mut out = vec![u16::MAX; tiles + self.decks.len()];
         if careful { for t in &self.things { if is_trap(t.kind) { out[self.idx(t.x, t.y)] = u16::MAX - 1; } } }
         let s = self.idx(from.0, from.1);
         out[s] = 0;
         let mut q = VecDeque::from([s]);
         while let Some(i) = q.pop_front() {
+            let at = self.tile_of(i);
             for d in [1, -1, self.w, -self.w] {
-                let n = (i as i32 + d) as usize;
-                if out[n] != u16::MAX || self.flags[n] & SOLID != 0 { continue; }
-                if self.tall && self.feet(i, n) != crate::heights::Go::Walk { continue; }
-                let door = self.door_at[n];
-                if door >= 0 && !force && self.doors[door as usize].kind != DoorKind::Door && self.doors[door as usize].kind != DoorKind::Arch { continue; }
-                out[n] = out[i] + 1;
-                q.push_back(n);
+                let next = (at as i32 + d) as usize;
+                // The ground there, and a deck over it.
+                for n in std::iter::once(next).chain(self.deck_over(next).map(|k| tiles + k)) {
+                    if out[n] != u16::MAX || n < tiles && self.flags[n] & SOLID != 0 { continue; }
+                    if self.tall && self.feet(i, n) != crate::heights::Go::Walk { continue; }
+                    let door = self.door_at[next];
+                    if door >= 0 && !force && self.doors[door as usize].kind != DoorKind::Door && self.doors[door as usize].kind != DoorKind::Arch { continue; }
+                    out[n] = out[i] + 1;
+                    q.push_back(n);
+                }
             }
         }
+        out.truncate(tiles);
         for d in &mut out { if *d == u16::MAX - 1 { *d = u16::MAX; } }
         out
     }
@@ -418,5 +426,6 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
         nature: crate::nature::Nature::draw(seed, depth, w, h), over: vec![], soil: vec![],
         plan: Default::default(),
         tall: false, treads: vec![],
+        decks: vec![], deck_at: vec![], rafts: vec![],
     }
 }

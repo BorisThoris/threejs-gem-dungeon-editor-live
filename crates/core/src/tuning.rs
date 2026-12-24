@@ -718,6 +718,12 @@ pub mod frame {
     pub const HOLDS_CRUMBS: usize = 14;
     /// How far up the hole goes.
     pub const HOLE: (f32, f32) = (0.7, 1.3);
+    /// How many times what a plain slab of it would bear is borne by what is laid over the open, for the joists under it; and how
+    /// much of what it bears pressed it bears bent where it is laid in a bow.
+    pub const JOISTS: f32 = 44.;
+    /// How much of its weight and speed a landing bends what it is on.
+    pub const LANDING: f32 = 0.6;
+    pub const BOWED: f32 = 0.25;
 }
 /// What gets out of hand.
 pub mod events {
@@ -1631,6 +1637,8 @@ pub mod falls {
     pub const REACH_UP: f32 = 1.2;
     /// How far under and over the player's feet a creature's may be for a blow to land.
     pub const STRIKES: (f32, f32) = (-1.4, 1.7);
+    /// Steps between one tile of a deck coming down and the next.
+    pub const DECKS_EVERY: u32 = 6;
 }
 
 /// How damp bodies are: see `soaking`.
