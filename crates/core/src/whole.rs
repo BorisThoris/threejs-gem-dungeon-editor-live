@@ -161,7 +161,7 @@ impl World {
         yes({ let mut q = Player { items: p.items.clone(), gaps: p.gaps, slots: p.slots, ..Default::default() }; q.tidy_gaps(); q.gaps == p.gaps && q.places() <= q.slots })?;
         yes(self.mobs.iter().map(|m| (m.z, m.pz, m.vz)).chain([(p.z, p.pz, p.vz)]).all(|z| z.0.abs().max(z.1.abs()).max(z.2.abs()) < HIGH) && [0, n].contains(&f.treads.len()) && s.drips.sane(n))?;
         yes(f.decks.iter().all(|d| (d.tile as usize) < n && d.raft as usize <= f.rafts.len()) && [0, n].contains(&f.deck_at.len()) && f.deck_at.iter().all(|d| *d as usize <= f.decks.len()) && (f.decks.is_empty() || f.deck_at.len() == n))?;
-        yes(self.flies.sane(on))?;
+        yes(self.flies.sane(on) && f.walls.sane(w, h) && self.haven.leak.is_none_or(|l| on(l.0, l.1)))?;
         yes(self.snow.sane(w * CELLS, h * CELLS) && self.litter.sane(w * CELLS, h * CELLS) && self.leaves.sane(things) && self.slab.thing.is_none_or(|t| t < things) && (-1..rooms as i32).contains(&self.haven.room))?;
         yes([p.owed, p.gems, p.keys, p.kits, self.toll, self.stats.taken, self.stats.spent].iter().all(|n| n.abs() < 1_000_000))?;
         let items = crate::data::Item::ALL.len();
@@ -214,7 +214,7 @@ impl World {
     fn save_again(&mut self) -> Option<()> {
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
-        crate::past::takes_over(self, [0; 10]);
+        crate::past::takes_over(self, [0; 11]);
         self.smoke.next_again();
         let (f, s) = (&self.floor, &mut self.sim);
         // Sound goes over edges.
