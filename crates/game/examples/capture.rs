@@ -1,6 +1,7 @@
 //! Films the real game without a window, on the graphics card.
 //!
-//!     capture shot  <out.png> [--seed N] [--at SECONDS] [--size WxH] [--delver N] [--depth N] [--screen title|pause|satchel|map|handbook|options|play] [--no-hud]
+//!     capture shot  <out.png> [--seed N] [--at SECONDS] [--size WxH] [--delver N] [--depth N] [--screen title|pause|satchel|map|handbook|options|play|resume] [--no-hud]
+//!                       [--data <folder>]   (what is saved is kept there, and `title` and `resume` find it; without it nothing is)
 //!                       [--press "pause down down down accept beasts"]   (keys, once it has got there; any other word takes a picture called that on the way)
 //!     capture film  <out.mp4> [--seed N] [--from S] [--seconds S] [--size WxH] [--fps N]      (needs ffmpeg; h264_nvenc)
 //!     capture bench [--seconds S] [--size WxH]
@@ -47,7 +48,7 @@ fn told(w: &World) {
 
 /// The game as these words ask for it, before anything has been drawn.
 fn opened(a: &Args) -> Game {
-    let mut game = Game::new(&look::atlas(a.get("--from").map(std::path::Path::new)), Store::Nowhere);
+    let mut game = Game::new(&look::atlas(a.get("--from").map(std::path::Path::new)), a.get("--data").map_or(Store::Nowhere, |d| { std::fs::create_dir_all(d).unwrap(); Store::Folder(d.into()) }));
     game.settings.shake = !a.has("--steady");
     if a.0.first().is_some_and(|c| c == "lab") {
         let seed = a.num("--seed", 5.) as u32;
@@ -56,7 +57,7 @@ fn opened(a: &Args) -> Game {
             None => game.lab(seed),
         }
     }
-    else if a.get("--screen") != Some("title") {
+    else if !matches!(a.get("--screen"), Some("title" | "resume")) {
         game.bot = Some(Bot::new(!a.has("--direct")));
         game.start(Delver::ALL[a.num("--delver", 0.) as usize % Delver::ALL.len()], Some(a.num("--seed", 7.) as u32));
         let depth = a.num("--depth", 1.) as u32;
@@ -85,6 +86,8 @@ impl Studio {
     }
     /// Plays up to where the picture is wanted.
     fn wait(&mut self, a: &Args) {
+        // The title is up for a moment, and the first thing on it is to go on.
+        if a.get("--screen") == Some("resume") { for i in 0..60 { self.frame(1. / 60., Press { accept: i == 40, ..Default::default() }); } }
         for _ in 0..(a.num("--at", 6.) * 60.) as u32 { self.frame(1. / 60., Press::default()); }
         // By the keys anybody would press: the last two are rows of the pause menu.
         let pause = Press { pause: true, ..Default::default() };
@@ -493,6 +496,7 @@ fn main() {
                 for _ in 0..if k == "pause" || k == "accept" { 40 } else { 8 } { s.frame(1. / 60., Press::default()); }
             }
             s.save(&a.0[1]);
+            s.game.leave();
             let w = s.game.world.as_ref();
             println!("{} | {}", s.gfx.info(), w.map_or("title".into(), |w| format!("depth {} room {} {:?} lives {} gems {}", w.depth, w.player.room, w.phase, w.player.lives, w.player.gems)));
         }

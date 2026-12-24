@@ -16,6 +16,7 @@ use gem_matter::{Act, Can, Figure, Part, Stuff, V, Zone, pitch, plan, pose, yaw}
 use std::f32::consts::PI;
 use std::sync::OnceLock;
 
+use crate::pack::{In, Out, Pack, Shape};
 const F: Figure = Figure::Shield;
 
 /// One in the hand of a creature.
@@ -23,6 +24,13 @@ const F: Figure = Figure::Shield;
 pub struct Held { pub body: Body, /// 0 at its side .. 1 in front of it.
     pub up: f32, /// World time until which it has been driven aside, and when it last stopped something.
     pub aside: f32, pub(crate) took: f32 }
+crate::pack::pack!(Held { up, aside, took } body { body: Some(F) });
+/// The one on the player's arm. No other body is kept without saying whose it is.
+impl Pack for Option<Body> {
+    fn put(&self, o: &mut Out) { self.is_some().put(o); if let Some(b) = self { b.save_put(F, o); } }
+    fn get(i: &mut In) -> Option<Self> { Some(if bool::get(i)? { Some(Body::save_get(F, i)?) } else { None }) }
+    fn shape(s: &mut Shape) { s.named("shields::on the arm", Body::save_shape); }
+}
 impl Held {
     pub(crate) fn of(body: Body) -> Held { Held { body, up: 0., aside: 0., took: -1. } }
     pub(crate) fn whole() -> Held { Held::of(Body::of(F, true, 0)) }

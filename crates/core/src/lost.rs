@@ -22,6 +22,7 @@ pub struct Lost {
     pub suit: Option<f32>, /// A piece of a thing that was broken, and how it moves. See `shards`.
     pub shard: Option<Box<crate::shards::Shard>>,
 }
+crate::pack::pack!(Lost { id, figure, parts, at, v, spin, rests, t, owner, suit, shard } body { body: Some(*figure) });
 /// How far its lowest grain is above the floor.
 fn lowest(l: &Lost) -> f32 { let p = plan(l.figure); l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held).map(|(_, s)| l.parts[s.part as usize].put(s.at).2).fold(f32::MAX, f32::min) }
 /// Which way something heavy goes over, if what it stands on is not under its middle.

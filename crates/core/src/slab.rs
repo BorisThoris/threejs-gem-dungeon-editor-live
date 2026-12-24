@@ -17,6 +17,7 @@ pub type Heap = (Stuff, u16);
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Slab { /// Its place in `floor.things`, once it is laid.
     pub thing: Option<usize>, pub heaps: [Option<Heap>; 3], said: bool }
+crate::pack::pack!(Slab { thing, heaps, said });
 
 /// Where in a body a stuff could live, by what it is: what runs is blood, what grows is a skin, and what takes an edge is as good
 /// as bone. Nowhere for what burns by itself, or would not last there: flesh sickens of poison and uses up balm.

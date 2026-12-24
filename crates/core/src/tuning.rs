@@ -2130,3 +2130,9 @@ pub mod form {
     pub const TORN_LESS: f32 = 0.3;
     pub const TORN_DEEP: f32 = 0.26;
 }
+
+pub mod save {
+    /// A run is kept as it stands, to the last bit. While this is off it is kept as the start of its floor, one line of text:
+    /// it goes on when `nothing_is_forgotten` (`tests/save.rs`) passes with nothing left out. `Game::keeps_all` asks it, and nobody else.
+    pub const EXACT: bool = false;
+}

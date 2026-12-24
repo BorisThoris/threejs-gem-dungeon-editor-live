@@ -19,15 +19,19 @@ pub enum Sort { #[default] Bare, Grass, /// Grass with flowers in it. They open 
     Flowers, /// High, and in the shade.
     Fern, /// By the water.
     Reed }
+crate::pack::pack_enum!(Sort { Bare, Grass, Flowers, Fern, Reed });
 /// What grows on one tile: how high it stands, 0 to 1, how high it would, how trodden the ground is, and how black.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Tuft { pub sort: Sort, pub high: f32, pub full: f32, pub worn: f32, pub burnt: f32, /// How damp its ground is: low, or by water.
     pub damp: f32 }
+crate::pack::pack!(Tuft { sort, high, full, worn, burnt, damp });
 #[derive(Clone, Default)]
 pub struct Green { /// One for each tile of the floor, or none at all where nothing of the kind grows.
     pub tufts: Vec<Tuft>, /// Goes up whenever any of it looks otherwise.
     pub rev: u32, next: usize, under: usize, /// How green all of it is that no warm ground keeps so: `season::sward_at`.
     pub fresh: f32 }
+// `rev` is for whoever draws it: see `past::takes_over`.
+crate::pack::pack!(Green { tufts, next, under, fresh } anew { rev: 0 });
 
 fn dice(seed: u32, a: u32, b: u32) -> f32 { let h = (seed ^ a.wrapping_mul(0x85eb_ca6b) ^ b.wrapping_mul(0xc2b2_ae35)).wrapping_mul(0x9e37_79b1); let h = (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d); ((h ^ h >> 13) >> 8) as f32 / 16777216. }
 fn lumps(seed: u32, x: f32, y: f32) -> f32 {

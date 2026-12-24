@@ -279,6 +279,21 @@ impl World {
     }
     /// The power to hand, worked at once: whether anything came of it.
     pub fn lab_work(&mut self) -> bool { let n = self.events.len(); self.work(); self.events[n..].iter().any(|e| e.kind == crate::Ev::Worked) }
+    /// How much more of a stuff there is than when everything stood whole: what is kept, on its way and lying about, less what is
+    /// missing from the furniture and what is owed for mending it. No round of breaking and mending may make it more.
+    pub fn lab_ledger(&self, s: gem_matter::Stuff) -> i64 {
+        let has = |b: &crate::ether::Body| b.skin.iter().filter(|k| k.held && k.stuff == s).count() as i64;
+        let (mut had, mut has_now) = (0, 0);
+        for (i, t) in self.floor.things.iter().enumerate() {
+            let Some((f, _)) = crate::props::stance(t) else { continue };
+            let p = self.props.iter().find(|p| p.thing == i);
+            if p.is_none() && !t.gone { continue; }
+            had += gem_matter::plan(f).slots.iter().filter(|k| k.stuff == s).count() as i64;
+            if !t.gone { has_now += p.map_or(0, |p| has(&p.body)); }
+        }
+        let loose = self.grains.iter().filter(|g| g.stuff == s).count() as i64 + self.lost.iter().map(|l| has(&l.body)).sum::<i64>();
+        self.player.craft.store.of(s) as i64 + loose + has_now - had - self.sim.owing[s as usize] as i64
+    }
     /// So much of a stuff in the store, and an edge of it, or something it is wet with, on the weapon in hand.
     pub fn lab_store(&mut self, stuff: gem_matter::Stuff, n: u16) { self.player.craft.store.add(stuff, n); }
     pub fn lab_edge(&mut self, stuff: gem_matter::Stuff) {
