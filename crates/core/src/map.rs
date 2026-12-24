@@ -165,7 +165,8 @@ pub struct Thing {
     /// The way a wall-hung thing faces, out of its wall: 0 east, PI/2 south.
     pub face: f32,
 }
-pack!(Thing { id, kind, x, y, room, solid, on, state, t, n, v, goods, puzzle, gone, face });
+// Its number is its place among them: whoever reads a floor counts them (`Floor::count_things`).
+pack!(Thing { kind, x, y, room, solid, on, state, t, n, v, goods, puzzle, gone, face } anew { id: 0 });
 impl Thing {
     /// One step out of the wall it hangs on.
     pub fn out(&self) -> (f32, f32) { match (self.face / std::f32::consts::FRAC_PI_2).round() as i32 & 3 { 0 => (1., 0.), 1 => (0., 1.), 2 => (-1., 0.), _ => (0., -1.) } }
@@ -342,6 +343,8 @@ impl Floor {
         } }
     }
 
+    /// After it has been read: no save tells the number of a thing.
+    pub(crate) fn count_things(&mut self) { for (i, t) in self.things.iter_mut().enumerate() { t.id = i; } }
     pub fn add_thing(&mut self, kind: ThingKind, x: f32, y: f32, room: usize) -> &mut Thing {
         let id = self.things.len();
         let solid = is_solid(kind);

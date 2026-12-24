@@ -72,7 +72,7 @@ impl World {
         let mut o = Out(vec![], Some(vec![]));
         self.put(&mut o);
         let mut i = In::new(&o.0);
-        let w = World::get(&mut i);
+        let w = World::get(&mut i).map(|mut w| { w.floor.count_things(); w });
         let at = o.0.len() - i.left.len();
         let Some(mut w) = w else { return format!("it reads as far as {} (byte {at} of {})", o.1.iter().flatten().take_while(|m| m.0 <= at).last().map_or("nothing", |m| m.1), o.0.len()) };
         if w.save_sane().is_none() { return format!("whole.rs:{} says no", NO.load(std::sync::atomic::Ordering::Relaxed)); }
@@ -117,7 +117,8 @@ impl World {
         if of != format!("{:016x}", shape_asleep()) { return None; }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
         let mut i = In::new(&packed);
-        let l = Lifted::get(&mut i).filter(|_| i.left.is_empty() && !i.other)?;
+        let mut l = Lifted::get(&mut i).filter(|_| i.left.is_empty() && !i.other)?;
+        l.floor.count_things();
         if PlaceId::of(l.depth, self.cycle) != id || id == self.floor.place || self.asleep.places().any(|p| p == id) { return None; }
         let mut w = self.clone();
         w.place_lays(l);
@@ -162,7 +163,7 @@ impl World {
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
     pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) {
         let mut i = In::new(packed);
-        let w = World::get(&mut i);
+        let w = World::get(&mut i).map(|mut w| { w.floor.count_things(); w });
         let (done, other) = (i.left.is_empty(), i.other);
         (w.filter(|_| done && !other).and_then(|mut w| { w.save_sane()?; w.save_again()?; w.audit().ok()?; Some(w) }), other)
     }
@@ -189,7 +190,7 @@ impl World {
         yes(f.room_at.iter().all(|r| (-2..rooms as i32).contains(&(*r as i32))) && f.door_at.iter().all(|d| (-1..f.doors.len() as i32).contains(&(*d as i32))))?;
         yes(f.rooms.iter().enumerate().all(|(i, r)| r.id == i && r.w > 0 && r.h > 0 && r.w <= w && r.h <= h && tile(r.x, r.y) && tile(r.x + r.w - 1, r.y + r.h - 1) && tile(r.cx, r.cy) | (r.cx.abs() < 1000 && r.cy.abs() < 1000) && r.links.iter().all(|l| *l < rooms)))?;
         yes(f.doors.iter().all(|d| d.room < rooms && d.other < rooms && (1..=512).contains(&d.wide) && d.tiles().into_iter().all(|(x, y)| x > 0 && y > 0 && x < w - 1 && y < h - 1)))?;
-        yes(f.things.iter().enumerate().all(|(i, t)| t.id == i && on(t.x, t.y) && room(t.room as i32)))?;
+        yes(f.things.iter().all(|t| on(t.x, t.y) && room(t.room as i32)))?;
         yes(f.spawns.iter().all(|s| on(s.x, s.y) && s.room < rooms) && f.opened.iter().all(|i| *i < n))?;
         yes(on(f.start.0, f.start.1) && on(f.exit.0, f.exit.1) && f.exit_room < rooms)?;
         yes(f.made.iter().all(|m| m.room < rooms && m.smith.is_none_or(|t| t < things) && m.lies.iter().all(|l| on(l.x, l.y) && l.from.is_none_or(|t| t < things))))?;
