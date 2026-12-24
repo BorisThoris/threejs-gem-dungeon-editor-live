@@ -9,13 +9,13 @@ use crate::ether::Grain;
 use crate::pieces::{Joint as Meets, Kind, Piece};
 use crate::state::*;
 use crate::traces::Trace;
-use crate::tuning::{seeps::*, wet::CELLS};
+use crate::tuning::{heaps::HIGH, seeps::*, wet::{CELLS, DROP}};
 use gem_matter::Stuff;
 use gem_matter::damp::Damp;
 use gem_matter::joint::{Joint, Side};
 use std::collections::BTreeMap;
 
-/// A tile of a wall and the side of it that something has got at, and how much of that at each of its cells, from 0 to 1.
+/// A tile of a wall and the side of it that something has got at; and of each of its cells whether it has, or how much, 0 to 1.
 type Foot = ((i32, i32), usize);
 type Along = [f32; CELLS as usize];
 
@@ -40,37 +40,42 @@ impl World {
         // Water needs longer. Every wall has its turn, and what is damp then counts as having been so since the last.
         let turn = self.sim.beat / SEEPS_EVERY % TURNS;
         for &c in &self.traces.cells {
-            let much = self.traces.level(Trace::Damp, c);
-            if much < DAMP_IS { continue; }
-            for (f, k) in self.feet_at(c) { if (f.0.0 * 7 + f.0.1 * 13) as u32 % TURNS == turn { feet.entry(f).or_default()[k] = much as f32 / 255.; } }
+            if self.traces.level(Trace::Damp, c) < DAMP_IS { continue; }
+            for (f, k) in self.feet_at(c) { if (f.0.0 * 7 + f.0.1 * 13) as u32 % TURNS == turn { feet.entry(f).or_default()[k] = 1.; } }
         }
         for (f, wet) in feet { self.wall_washes(f, wet); }
     }
 
-    /// Every joint of a wall whose damp comes from that side of it: with what its years have made of it, how damp it is on both
-    /// sides, and the share of its length that `at` says anything of.
+    /// How damp each cell is at the foot of a wall.
+    fn damp_along(&self, ((x, y), side): Foot) -> Along {
+        let d = SIDES[side];
+        std::array::from_fn(|k| {
+            let at = |c: i32, d: i32| if d == 0 { c * CELLS + k as i32 } else { c * CELLS + if d > 0 { CELLS } else { -1 } };
+            let much = self.traces.level(Trace::Damp, (at(y, d.1) * self.traces.w + at(x, d.0)) as u32);
+            if much < DAMP_IS { 0. } else { much as f32 / 255. }
+        })
+    }
+    /// Every joint of a wall whose damp comes from that side of it, with what its years have made of it, how damp both its sides are
+    /// where the wall is wettest under it, and the share of its length that `at` says anything of.
     fn joints_over(&self, ((x, y), side): Foot, at: &Along) -> Vec<(Meets, Joint, Side, Side, f32)> {
+        let wet = self.damp_along(((x, y), side));
         let foot = self.floor.ground_at(x as f32 + 0.5 + SIDES[side].0 as f32, y as f32 + 0.5 + SIDES[side].1 as f32);
         let (fx, fy) = (x as f32, y as f32);
         let s = self.floor.stands_in([fx - 0.5, fy - 0.5, foot], [fx + 1.5, fy + 1.5, foot + HIGHEST], false);
         let (on, along) = if SIDES[side].0 != 0 { (0, 1) } else { (1, 0) };
         // How far in from the face it still gets.
         let near = |p: &Piece| { let face = [fx, fy][on] + if SIDES[side].0 + SIDES[side].1 > 0 { 1. } else { 0. }; p.from[on] < face + 0.01 && p.to[on] > face - 0.01 };
-        // The mean of the cells a stretch lies over, and none past the ends of the wall's tile.
-        let over = |from: f32, to: f32| {
-            let c = |k: usize| [fx, fy][along] + k as f32 / CELLS as f32;
-            let of = |k: usize| (to.min(c(k + 1)) - from.max(c(k))).max(0.);
-            // One that stands on end is as wet as where it stands.
-            if to - from < 0.02 { return at[(((from + to) / 2. - c(0)) * CELLS as f32).clamp(0., CELLS as f32 - 1.) as usize]; }
-            (0..CELLS as usize).map(|k| of(k) * at[k]).sum::<f32>() / (to - from)
-        };
-        let damp = |p: &Piece| (p.of, from_ground(over(p.from[along], p.to[along]).max(self.floor.wet_ground(x, y)), p.of, (p.from[2] + p.to[2]) / 2. - foot));
+        // Which cells a joint lies over, and none past the ends of the wall's tile. One that stands on end is over one.
+        let cell = |v: f32| (((v - [fx, fy][along]) * CELLS as f32).floor().max(0.) as usize).min(CELLS as usize - 1);
+        let over = |j: &Meets| cell(j.from[along] + 0.01)..=cell(j.upto[along] - 0.01).max(cell(j.from[along] + 0.01));
         self.floor.aged(&s).into_iter().zip(&s.joints).filter_map(|(a, j)| {
             let (p, q) = (s.piece(j.of)?, s.piece(j.to?)?);
             // It is told of from both sides, and in the tile where it lies.
             let mid = [0, 1].map(|k| ((j.from[k] + j.upto[k]) / 2.).floor() as i32);
             if p.id > q.id || mid[along] != [x, y][along] || p.kind != Kind::Laid || q.kind != Kind::Laid || !near(p) || !near(q) { return None; }
-            Some((*j, a?, damp(p), damp(q), over(j.from[along], j.upto[along])))
+            let much = over(j).map(|k| wet[k]).fold(self.floor.wet_ground(x, y), f32::max);
+            let damp = |p: &Piece| (p.of, from_ground(much, p.of, (j.from[2] + j.upto[2]) / 2. - foot));
+            Some((*j, a?, damp(p), damp(q), over(j).map(|k| (at[k] > 0.) as u32 as f32).sum::<f32>() / over(j).count() as f32))
         }).collect()
     }
     /// It has frozen before a wall that was damp: once, and as far along it as there is rime.
@@ -89,15 +94,18 @@ impl World {
         let i = (y * self.floor.w + x) as usize;
         if self.floor.bed_at(i, self.floor.faced(i)).is_none_or(|b| b.soaks().washes * secs < LEAST) { return; }
         let mut went: Option<(Stuff, f32)> = None;
-        for (j, mut k, a, b, _) in self.joints_over(f, &wet) {
-            let Some((s, by)) = k.washes(a, b, secs).filter(|w| w.1 >= LEAST) else { continue };
+        for (j, mut k, a, b, share) in self.joints_over(f, &wet) {
+            let Some((s, by)) = k.washes(a, b, secs).map(|w| (w.0, w.1 * share)).filter(|w| w.1 >= LEAST) else { continue };
             let by = self.joint_opens(&j, by);
-            if by > 0. { went = Some((s, went.map_or(0., |w| w.1) + by * j.area() * BED)); }
+            if by > 0. { went = Some((s, went.map_or(0., |w| w.1) + by * j.area() * j.wide)); }
         }
         let Some((s, much)) = went else { return };
         let (d, rgb) = (SIDES[side], s.rgb().unwrap_or([200; 3]));
-        for n in 0..((much / GRAIN_IS).round() as u32).min(FALLS) {
-            let u = (n as f32 + 0.5) / FALLS as f32;
+        // Less than a whole grain is one now and then.
+        let whim = |n: i32| gem_matter::hash2(x * 31 + n, y, self.sim.beat);
+        let falls = (much / (DROP * HIGH / (CELLS * CELLS) as f32) + whim(0)) as i32;
+        let at_u: Vec<f32> = (0..falls).map(|n| whim(n + 1)).collect();
+        for u in at_u {
             let at = |c: i32, d: i32, u: f32| c as f32 + if d > 0 { 1.06 } else if d < 0 { -0.06 } else { u };
             let (gx, gy) = (at(x, d.0, u), at(y, d.1, u));
             self.free(Grain::dust(gx, gy, self.floor.ground_at(gx, gy) + 0.2, (d.0 as f32 * 0.2, d.1 as f32 * 0.2, 0.), s, rgb));
@@ -107,9 +115,13 @@ impl World {
     pub(crate) fn wall_wedged(&mut self, p: [f32; 3], out: (f32, f32)) {
         let p = [p[0] - out.0 * IN, p[1] - out.1 * IN, p[2]];
         if !self.wall_gives(p[0].floor() as i32, p[1].floor() as i32) { return; }
+        // Which way goes into the wall: how thick it is there does not count.
+        let on = (out.0.abs() < 0.5) as usize;
         let s = self.floor.stands_in(p.map(|v| v - ROOT_AT), p.map(|v| v + ROOT_AT), false);
         let off = |j: &Meets| (0..3).map(|k| (j.from[k] - p[k]).max(p[k] - j.upto[k]).max(0.).powi(2)).sum::<f32>();
         let near = self.floor.aged(&s).into_iter().zip(&s.joints).filter_map(|(a, j)| Some((a?, *j, off(j)))).filter(|j| j.2 < ROOT_AT * ROOT_AT).min_by(|a, b| a.2.total_cmp(&b.2));
-        if let Some((mut k, j, _)) = near { let by = k.wedged(WEDGES); if by >= LEAST { self.joint_opens(&j, by); } }
+        // Of the whole of a joint a length of root presses only on as much as it is long.
+        let of = |j: &Meets| (gem_matter::roots::LONG / (0..3).filter(|k| *k != crate::pieces::axis(j.side as usize)).map(|k| if k == on { 0. } else { j.upto[k] - j.from[k] }).fold(0.01, f32::max)).min(1.);
+        if let Some((mut k, j, _)) = near { let by = k.wedged(WEDGES * of(&j)); if by >= LEAST { self.joint_opens(&j, by); } }
     }
 }

@@ -2073,18 +2073,16 @@ pub mod seeps {
     pub const DAMP_IS: u8 = 96;
     pub const RIMED: u8 = 128;
     /// No joint is touched for less than this much of it.
-    pub const LEAST: f32 = 0.01;
-    /// In tiles: the highest that damp climbs in anything, and how much bed there is in a tile of joint.
+    pub const LEAST: f32 = 0.004;
+    /// In tiles: the highest that damp climbs in anything.
     pub const HIGHEST: f32 = 1.9;
-    pub const BED: f32 = 0.05;
-    /// A grain of what comes out of the joints, in cubic tiles, and as many as fall at once.
-    pub const GRAIN_IS: f32 = 0.0004;
-    pub const FALLS: u32 = 6;
-    /// So full a root is as thick as it gets. That far into the stone and that far about it looks for a joint, and widens it by so much.
+    /// So full a root is as thick as it gets, and so dry it has shrunk again. That far into the stone and that far about it looks for a joint, and widens it by so
+    /// much if it lies along all of it.
     pub const SWOLLEN: f32 = 0.9;
+    pub const SHRUNK: f32 = 0.55;
     pub const IN: f32 = 0.12;
     pub const ROOT_AT: f32 = 0.2;
-    pub const WEDGES: f32 = 0.12;
+    pub const WEDGES: f32 = 0.08;
 }
 /// How whoever built a place cut and set its stones: see `crate::bond`. In grains, but for `out`, which is in quarters of one.
 pub mod bond {

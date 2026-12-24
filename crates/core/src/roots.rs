@@ -13,7 +13,7 @@ use crate::state::*;
 use crate::damp::Damp;
 use crate::tuning::damp::{DAMP, DRY, FULL};
 use crate::tuning::roots::*;
-use crate::tuning::seeps::SWOLLEN;
+use crate::tuning::seeps::{SHRUNK, SWOLLEN};
 use crate::tuning::{DT, EYE_H, noise};
 use gem_matter::bank::ALIGHT;
 use gem_matter::roots::{Bead, LENGTHS, girth, lay, lengths};
@@ -31,14 +31,15 @@ pub struct Run {
     /// The lengths that hang together with its foot; what the skin of each was last coloured for.
     joined: u8, /// No water comes to it from its foot, for there is a cut somewhere on the way.
     severed: bool, shown: [u8; LENGTHS], /// The lengths that stood in something when it was last looked at, and those that stood in poison.
-    stood: (u8, u8),
+    stood: (u8, u8), /// The lengths that are as thick as they get, or were and have not shrunk since.
+    swollen: u8,
     pub gone: bool, awake: bool, /// How it swings, if it hangs: how far to each side, and how fast.
     pub sway: (f32, f32), pull: (f32, f32),
 }
-crate::pack::pack!(Run { f, way, ground, room, up, grips, sap, bad, cold, joined, severed, shown, stood, gone, awake, sway, pull } body { body: Some(*f) });
+crate::pack::pack!(Run { f, way, ground, room, up, grips, sap, bad, cold, joined, severed, shown, stood, swollen, gone, awake, sway, pull } body { body: Some(*f) });
 impl Run {
     fn new(f: Figure, way: [Bead; LENGTHS + 1], up: Option<(u32, u8)>, room: i16, ground: f32, grips: u8) -> Run {
-        Run { f, way, ground, room, up, grips, body: Body::default(), sap: [DAMP; LENGTHS], bad: [0.; LENGTHS], cold: [0.; LENGTHS], joined: 0xff, severed: false, shown: [0; LENGTHS], stood: (0, 0), gone: false, awake: false, sway: (0., 0.), pull: (0., 0.) }
+        Run { f, way, ground, room, up, grips, body: Body::default(), sap: [DAMP; LENGTHS], bad: [0.; LENGTHS], cold: [0.; LENGTHS], joined: 0xff, severed: false, shown: [0; LENGTHS], stood: (0, 0), swollen: 0, gone: false, awake: false, sway: (0., 0.), pull: (0., 0.) }
     }
     pub fn mid(&self) -> V { self.way[LENGTHS / 2].at }
     /// It is held only at its foot.
@@ -360,9 +361,12 @@ impl World {
             }
             r.set(k, d);
         }
-        // As thick as it gets, against the stone it is grown to.
-        let r = &self.roots.runs[i];
-        for k in (0..LENGTHS).filter(|k| was_sap[*k] < SWOLLEN && r.sap[*k] >= SWOLLEN && r.grips >> k & 1 == 1 && whole[*k]).collect::<Vec<_>>() {
+        // As thick as it gets, against the stone it is grown to. What that did in years long ago the stone knows itself.
+        let r = &mut self.roots.runs[i];
+        let had = r.swollen;
+        for k in 0..LENGTHS { if r.sap[k] >= SWOLLEN { r.swollen |= 1 << k; } else if r.sap[k] < SHRUNK { r.swollen &= !(1 << k); } }
+        let grew = r.swollen & !had & r.grips;
+        for k in (0..LENGTHS).filter(|k| secs < YEARS && grew >> k & 1 == 1 && whole[*k]) {
             let (b, g) = { let r = &self.roots.runs[i]; (r.way[k], r.ground) };
             if b.out.2.abs() < 0.5 { self.wall_wedged([b.at.0, b.at.1, b.at.2 + g], (b.out.0, b.out.1)); }
         }
