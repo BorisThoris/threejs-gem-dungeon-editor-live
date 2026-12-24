@@ -15,8 +15,9 @@ use crate::tuning::damp::{DAMP, DRY, FULL};
 use crate::tuning::roots::*;
 use crate::tuning::{DT, EYE_H, noise};
 use gem_matter::bank::ALIGHT;
+use gem_matter::damp::harms;
 use gem_matter::roots::{Bead, LENGTHS, girth, lay, lengths};
-use gem_matter::{Figure, NONE, Part, Stuff, V, plan};
+use gem_matter::{Figure, Meet, NONE, Part, Stuff, V, meet, plan};
 
 #[derive(Clone, Debug)]
 pub struct Run {
@@ -298,14 +299,14 @@ impl World {
         if r.sway.0.abs() + r.sway.1.abs() + r.pull.0.abs() + r.pull.1.abs() < 0.004 { (r.sway, r.pull) = ((0., 0.), (0., 0.)); }
     }
     /// The lengths that stand in something, and those that stand in poison, a bit each.
-    fn root_stood(&self, i: usize) -> (u8, u8) { (0..LENGTHS).fold((0, 0), |m, k| self.root_stands_in(i, k).map_or(m, |s| (m.0 | 1 << k, m.1 | (foul(s.0) as u8) << k))) }
+    fn root_stood(&self, i: usize) -> (u8, u8) { (0..LENGTHS).fold((0, 0), |m, k| self.root_stands_in(i, k).map_or(m, |s| (m.0 | 1 << k, m.1 | (harms(s.0) as u8) << k))) }
     /// What length `k` of it stands in.
     fn root_stands_in(&self, i: usize, k: usize) -> Option<(Stuff, f32, f32)> {
         let r = &self.roots.runs[i];
         if r.gone { return None; }
         let b = &r.way[k];
         if b.at.2 > 0.4 { return None; }
-        let drinks = |s: &(Stuff, f32, f32)| matches!(s.0, Stuff::Water | Stuff::Bile | Stuff::Venom | Stuff::Blood);
+        let drinks = |s: &(Stuff, f32, f32)| s.0 == Stuff::Water || meet(s.0, Stuff::Water) == Some((Meet::Foul, true));
         // Its own sap may lie between it and the water.
         [0.12, 0.35].into_iter().map(|d| (b.at.0 + b.out.0 * d, b.at.1 + b.out.1 * d)).find_map(|(x, y)| self.pools.at(x, y).map(|p| (p.0, x, y)).or((self.floor.tile(x, y) == Tile::Water).then_some((Stuff::Water, x, y))).filter(drinks))
     }
@@ -332,7 +333,7 @@ impl World {
         for k in 0..LENGTHS {
             let Some((s, x, y)) = self.root_stands_in(i, k) else { continue };
             if self.root_lost(i, k) { continue; }
-            let foul = foul(s);
+            let foul = harms(s);
             wets[k] = Some(Damp { wet: FULL, bad: if foul { 1. } else { 0. }, cold: 0. });
             if self.roots.runs[i].sap[k] < 0.97 || foul {
                 // A pool with a bottom of its own never runs out.
@@ -476,8 +477,6 @@ impl World {
         out.extend(near.into_iter().take(LIGHTS).map(|n| n.1));
     }
 }
-/// What kills whatever drinks it.
-fn foul(s: Stuff) -> bool { matches!(s, Stuff::Bile | Stuff::Venom) }
 fn r_out(r: &Run, k: usize) -> V { r.way[k].out }
 fn by_fire(p: V, x: f32, y: f32) -> bool { p.2 < FIRE_H && (p.0 - x).hypot(p.1 - y) < FIRE_R }
 /// How much of one of its lengths is left.
