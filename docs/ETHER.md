@@ -272,6 +272,8 @@ white. In the middle of the screen one voice speaks at a time; "One voice at a t
 
 **The Reaper** comes at 6.5 tiles a second and gets faster while it is out, to 8.4 after two minutes, just past a sprint: running buys time, leaving is the answer (`reaper_speed`). **Test players** live in `play/`: a style is a list of habits (`Piece`), each a small piece of code that proposes errands or acts by reflex, and all of them play through `Input` like anybody. `cargo run --release -p gem_core --example sweep -- --styles plain --runs 400` says how runs end, what killed, and what was used; `--with` and `--without` a habit on the same seeds is how its worth is measured.
 
+**Where one is safe** (`haven.rs`). No room is marked as safe; every room is asked the same question. Is it shut, so that no air gets out? Is it lit by a fire the player has lit, trimmed or worked at? Is it dry? Is there no foe in it? When all four have held for five seconds, nothing that hunts comes in. The Warden listens and goes by, no Husk gets up, and nothing done in there raises the alarm, except taking a gem. If the door, the fire or the floor fails, it goes on for four seconds and says why; a foe inside ends it at once. A leaf does not count as shut while somebody who hunts is at it; planks do. A Ward Stone stands in for the door, the fire and the dry floor. Time goes on, so the Reaper still comes, through the wall too. The dungeon's own fires burn low and count for nothing until somebody sees to them, so no room is safe as found unless a Ward Stone lies in it.
+
 **Seeing what a change did.** The same program gives the same picture to the byte, so `scripts/eyes.mjs` compares a fixed set of scenes
 with another commit's and lets nothing off. A run is a tape: how it began and what was done to it at each step (`gem_core::tape`), with
 sums every 60 steps that say where another build parts from it. It can be played, compared and filmed. `--example floors` draws a floor
@@ -289,6 +291,8 @@ view, or a statue at arm's length would take half the room. Along the leaf of a 
 the other, and never through. The lamp hangs ahead and to the left of the eye and is drawn back, as a hand would be,
 from a wall or a shut door (`hangs`). Eight bodies throw shadows, and who lives counts more than rubble (`ALIVE` in
 `cast.rs`), since a fight is read by the shadows of who fights.
+
+**Water and burnt floors.** Standing water mirrors what is in the picture, darker and tinted by the water, most at a flat angle. Long slow swells break it into streaks. A creature moving through it leaves rings. A floor of what chars, by the bank, burns to black scales with a brown rim and a little ash; any other only gets sooty. Nothing about this is kept in the World.
 
 **The least light.** Every grain holds a little ether, and that glimmers in the grain's own colour, too faintly for any but an eye
 that has no other light. It is in the picture alone: no rule counts it, and nobody is found by it.
