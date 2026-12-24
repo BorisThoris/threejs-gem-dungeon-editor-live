@@ -27,9 +27,11 @@ impl World {
         let _ = write!(o, " paid={}", self.sim.commission.is_some_and(|c| c.paid) as u8);
         let _ = write!(o, " {}", self.fate.to_text());
         let _ = write!(o, " owed={}", self.player.owed);
+        if !self.sim.fell.is_empty() { let _ = write!(o, " fell={}", self.sim.fell); }
         let _ = write!(o, " {}", self.sky.to_text());
         o += &self.ways.to_text();
         o += &self.odds.to_text();
+        let _ = write!(o, " {}", self.player.wounds.to_text());
         self.sim.checkpoint = o;
     }
     /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
@@ -59,6 +61,7 @@ impl World {
         p.gear = crate::gear::Gear::from_text(get(s, "dull"), get(s, "plates"), get(s, "cracked"));
         p.gear.bound = crate::craft::Bound::from_text(get(s, "edges"), get(s, "coats"));
         p.craft = crate::craft::Craft::from_text(get(s, "store"), get(s, "power"));
+        p.wounds = crate::wounds::Wounds::from_text(get(s, "wounds"));
         p.items = ids(s, "items", Item::from_index);
         p.items.truncate(p.slots);
         p.gaps = num(s, "gaps").unwrap_or(0);
@@ -80,6 +83,7 @@ impl World {
         (w.home, w.shown) = (home, shown);
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
         w.events.clear();
+        w.fallen = get(s, "fell").map_or(vec![], |t| crate::ground::from_text(t, depth));
         w.enter(depth);
         if num::<u8>(s, "paid") == Some(1) { if let Some(c) = &mut w.sim.commission { c.paid = true; } w.write_checkpoint(); }
         Some(w)
