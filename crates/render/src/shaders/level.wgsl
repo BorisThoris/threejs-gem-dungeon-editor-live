@@ -124,13 +124,28 @@ fn foam(color: vec3f, near: f32, q: vec2f) -> vec3f { return select(color, color
 fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
 
 /// Where on the page of `pages` a slab marked `PAGED` has its grains (t0: colour, t1: lean and glow), all in grains: from which corner on, how many
-/// each way, how far from there this place is, and which way it is seen squeezed.
+/// each way, how far from there this place is, and which way it is seen squeezed. `open_`: what lies beside it there is beside it here.
 const ACROSS: u32 = 85u;
-struct Mine { from_: vec2f, size: vec2f, at: vec2f, along: vec2f, turned: bool }
-fn cell_of(m: Mid, along: vec2f) -> Mine {
+struct Mine { from_: vec2f, size: vec2f, at: vec2f, along: vec2f, turned: bool, open_: bool }
+fn mine_of(m: Mid, along: vec2f) -> Mine {
     let code = u32(max(m.base, 0.0)); let cell = code / 64u; let turned = (code & 1u) == 1u;
-    let size = m.size * GRAINS; let at = m.uv * size;
-    return Mine(vec2f(f32(cell % ACROSS) * GRAINS, f32(cell / ACROSS) * GRAINS + f32((code / 2u) & 31u)), select(size, size.yx, turned), select(at, at.yx, turned), select(along, along.yx, turned), turned);
+    let size = m.size * GRAINS; let at = m.uv * size; let kind = m.meta_.x & 15u;
+    return Mine(vec2f(f32(cell % ACROSS) * GRAINS, f32(cell / ACROSS) * GRAINS + f32((code / 2u) & 31u)), select(size, size.yx, turned), select(at, at.yx, turned), select(along, along.yx, turned), turned, kind < 2u && (code & 63u) == 0u);
+}
+/// How far along, in grains, one sees past the edge of a stone down into a joint, or past a high stone's onto a low one: the first grain whose
+/// height the look comes down to. What stands out furthest lies in the plane of the slab.
+const HIGHEST: f32 = 0.75;
+const SUNK: f32 = 2.75;
+fn sunk_to(mine: Mine, look: vec3f, w: Way) -> vec2f {
+    let by = vec2f(dot(look, w.side), -dot(look, w.top)) / max(-dot(look, w.out_), 0.001);
+    let slant = by * min(1.0, 5.0 / max(length(by), 0.001));
+    var deep = 0.0;
+    for (var i = 0; i < 12; i++) {
+        let high = textureLoad(t1, vec2i(floor(mine.from_ + mine.at + slant * deep)), 0).b * 63.75 - 16.0;
+        if (HIGHEST - high <= deep) { break; }
+        deep += SUNK / 11.0;
+    }
+    return slant * min(deep, SUNK);
 }
 
 @fragment fn fs(m: Mid) -> Surface {
@@ -159,7 +174,9 @@ fn cell_of(m: Mid, along: vec2f) -> Mine {
     let uv = select(flat_uv, wall_uv + vec2f(0.0, select(m.base, LOWEST, laid(layer)) / 8.0), wall);
     var color = vec3f(0.0); var aux = vec4f(0.0);
     let paged = (m.meta_.x & 128u) != 0u;
-    let mine = cell_of(m, s.along * vec2f(side.x + side.y, 1.0));
+    let mine = mine_of(m, s.along * vec2f(side.x + side.y, 1.0));
+    var into = vec2f(0.0);
+    if (paged && mine.open_ && s.fine < 1.2) { into = sunk_to(mine, m.at - g.eye.xyz, w); }
     // What hangs under a roof has no foot for anything to climb.
     if (paged && wall) { here.base = m.at.z - 9.0; }
     for (var k = 0; k < s.looks; k++) {
@@ -167,7 +184,8 @@ fn cell_of(m: Mid, along: vec2f) -> Mine {
         if (paged) {
             // Never over the edge of its cell, however small a copy it is taken from.
             let in_ = min(0.5 * max(s.fine, 1.0), 1.5); let page = vec2f(textureDimensions(t0));
-            let p = (mine.from_ + clamp(mine.at + mine.along * ((f32(k) + 0.5) / f32(s.looks) - 0.5), vec2f(in_), mine.size - in_)) / page;
+            let on = mine.at + into + mine.along * ((f32(k) + 0.5) / f32(s.looks) - 0.5);
+            let p = (mine.from_ + select(clamp(on, vec2f(in_), mine.size - in_), on, mine.open_)) / page;
             let px = vec2f(s.fine / page.x, 0.0); let py = vec2f(0.0, s.fine / page.y);
             color += textureSampleGrad(t0, chunky, p, px, py).rgb; aux += textureSampleGrad(t1, chunky, p, px, py);
         }

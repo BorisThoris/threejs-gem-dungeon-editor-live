@@ -1,10 +1,12 @@
 //! What floors and roofs that were laid stone by stone look like, a texel for every grain: its colour out of its stuff and its lean out of
-//! the heights about it, both as `paving` in core tells them. Nothing here is thought up. A tile has one cell of the page, a beam as
-//! many side by side as it is long, and `fs` in level.wgsl reads them where a slab is marked `PAGED`.
+//! the heights about it, both as `paving` in core tells them. Nothing here is thought up. A room lies on the page as it lies on the
+//! floor, a cell to a tile, so that a joint can be looked into from the next one; a beam has as many side by side as it is long. `fs` in
+//! level.wgsl reads them where a slab is marked `PAGED`.
 
 use gem_core::map::Floor;
 use gem_core::paving::{Bed, Grain, TILE};
-use gem_matter::Stuff;
+use gem_core::tuning::paving::JOINT;
+use gem_matter::{GRAIN, Stuff};
 use gem_matter::lay::{self, Laid, Lies, Of};
 use std::collections::{BTreeSet, HashMap};
 
@@ -18,18 +20,27 @@ pub const WIDE: usize = ACROSS * N;
 /// How many ever smaller copies there are, itself among them: a cell of 24 goes down to one of 3.
 pub const LEVELS: u32 = 4;
 
+/// What the ground's own height is written as, in quarters of a grain.
+const LEVEL: f32 = 64.;
+
 /// A place on the page: which cell, from which of its rows on, and whether it lies there turned, its length along the page.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Cell { pub cell: u32, pub row: u32, pub turned: bool }
 impl Cell { pub fn code(self) -> f32 { (self.cell * 64 + self.row * 2 + self.turned as u32) as f32 } }
+
+/// A part of the page: its first cell, from which tile on, and how many each way.
+#[derive(Clone, Copy)]
+struct Block { cell: usize, from: (i32, i32), size: (usize, usize) }
 
 /// What a tile was when its stones were last looked at. As long as that is so of a whole room, they are the same.
 #[derive(Clone, Copy, PartialEq, Default)]
 struct Was { ground: f32, ceil: f32, open: bool, wall: bool, tile: u8 }
 
 #[derive(Default)]
-pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, beams: Vec<(usize, Bed, u32)>, /// How many cells are given away.
-    given: usize, /// Colour, then lean and glow, row after row of cells.
+pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where the first tile of a room's floor and roof lies.
+    rooms: HashMap<(bool, usize), Block>, beams: Vec<(usize, Bed, u32)>, /// How many rows of cells are in use.
+    rows: usize, /// What is given away in blocks: the row of cells they begin in, how far along they are, and how many rows they take.
+    shelf: (usize, usize, usize), /// Colour, then lean and glow, row after row of cells.
     pub sides: [Vec<[u8; 4]>; 2], /// Which rows of cells the card does not have as they are.
     pub fresh: BTreeSet<usize> }
 
@@ -39,27 +50,30 @@ fn of(g: &Grain) -> Lies {
 }
 
 impl Pages {
-    pub fn rows(&self) -> usize { self.given.div_ceil(ACROSS) }
+    pub fn rows(&self) -> usize { self.rows }
     /// Where the floor of a tile is on the page, or the roof over it. None: nobody laid any there.
     pub(crate) fn at(&self, roof: bool, x: i32, y: i32) -> Option<Cell> { self.of.get(&(roof, x, y)).map(|c| Cell { cell: *c, row: 0, turned: false }) }
     /// Every beam, and the first cell of it. Its rows there are one side of it from the top down, what is under it, and the other side.
     pub(crate) fn beams(&self) -> impl Iterator<Item = (&Bed, u32)> { self.beams.iter().map(|b| (&b.1, b.2)) }
 
-    /// So many cells side by side, or none if the page is full.
-    fn give(&mut self, n: usize) -> Option<u32> {
-        if n > ACROSS { return None; }
-        let first = if self.given % ACROSS + n > ACROSS { self.given.next_multiple_of(ACROSS) } else { self.given };
-        if first + n > ACROSS * MOST { return None; }
-        self.given = first + n;
-        let all = self.rows() * WIDE * N;
+    /// So many cells side by side and so many rows of them, or none if the page is full.
+    fn give(&mut self, w: usize, h: usize) -> Option<usize> {
+        if w > ACROSS { return None; }
+        let (mut row, mut along, mut tall) = self.shelf;
+        if along + w > ACROSS || h > tall && along > 0 { (row, along, tall) = (row + tall, 0, 0); }
+        tall = tall.max(h);
+        if row + tall > MOST { return None; }
+        self.shelf = (row, along + w, tall);
+        self.rows = row + tall;
+        let all = self.rows * WIDE * N;
         for s in &mut self.sides { if s.len() < all { s.resize(all, [0; 4]); } }
-        Some(first as u32)
+        Some(row * ACROSS + along)
     }
     fn put(&mut self, cell: usize, (u, v): (usize, usize), g: &Laid) {
         let k = (cell / ACROSS * N + v) * WIDE + cell % ACROSS * N + u;
         let lean = |k: f32| ((k * 16.).round() * 8. + 128.).clamp(0., 255.) as u8;
         self.sides[0][k] = [g.rgb[0], g.rgb[1], g.rgb[2], 255];
-        self.sides[1][k] = [lean(g.normal[0]), lean(g.normal[1]), 0, (g.glow * 15.).round() as u8 * 17];
+        self.sides[1][k] = [lean(g.normal[0]), lean(g.normal[1]), (g.out / GRAIN * 4. + LEVEL).round().clamp(0., 255.) as u8, (g.glow * 15.).round() as u8 * 17];
     }
 
     /// Looks again at every room of which anything is not as it was. `new`: this is another floor.
@@ -88,19 +102,22 @@ impl Pages {
             let (u, v) = ((x - x0) as usize * N, (y - y0) as usize * N);
             for (k, g) in page.iter().enumerate() { all[(v + k / N) * w + u + k % N] = Some(of(g)); }
             if roof { for b in f.overhead(x, y) { if b.beam && !beams.contains(&b) { beams.push(b); } } }
-            tiles.push((x, y, u, v));
+            tiles.push((x, y));
         } }
-        for (x, y, u, v) in tiles {
-            let Some(cell) = self.of.get(&(roof, x, y)).copied().or_else(|| self.give(1)) else { continue };
-            self.of.insert((roof, x, y), cell);
-            self.fresh.insert(cell as usize / ACROSS);
-            for b in 0..N { for a in 0..N {
-                let Some(g) = all[(v + b) * w + u + a] else { continue };
-                // Up is north on a floor and on a roof.
-                let near = |i: i32, j: i32| { let (p, q) = ((u + a) as i32 + i, (v + b) as i32 - j); if p < 0 || q < 0 || p >= w as i32 || q >= h as i32 { g.high } else { all[q as usize * w + p as usize].map_or(g.high, |n| n.high) } };
-                self.put(cell as usize, (a, b), &lay::seen(g, near));
-            } }
-        }
+        if tiles.is_empty() { return; }
+        let size = ((x1 - x0) as usize, (y1 - y0) as usize);
+        let Some(block) = self.rooms.get(&(roof, r)).copied().or_else(|| self.give(size.0, size.1).map(|cell| Block { cell, from: (x0, y0), size })) else { return };
+        self.rooms.insert((roof, r), block);
+        for (x, y) in tiles { self.of.insert((roof, x, y), (block.cell + (y - block.from.1) as usize * ACROSS + (x - block.from.0) as usize) as u32); }
+        self.fresh.extend((0..block.size.1).map(|k| block.cell / ACROSS + k));
+        // Where nobody laid any it is as deep as a joint, for the smaller copies take in what is beside them.
+        let none = of(&Grain { high: -JOINT as i8, tone: 0, of: None });
+        for v in 0..h { for u in 0..w {
+            let g = all[v * w + u].unwrap_or(none);
+            // Up is north on a floor and on a roof.
+            let near = |i: i32, j: i32| { let (p, q) = (u as i32 + i, v as i32 - j); if p < 0 || q < 0 || p >= w as i32 || q >= h as i32 { g.high } else { all[q as usize * w + p as usize].map_or(g.high, |n| n.high) } };
+            self.put(block.cell + v / N * ACROSS + u / N, (u % N, v % N), &lay::seen(g, near));
+        } }
         if !roof { return; }
         // What is still there keeps its place.
         self.beams.retain(|b| b.0 != r || beams.contains(&b.1));
@@ -109,7 +126,7 @@ impl Pages {
     fn beam(&mut self, r: usize, b: Bed) {
         let size = [b.to[0] - b.from[0], b.to[1] - b.from[1]];
         let long = size[along(&b)];
-        let Some(first) = self.give((long as usize).div_ceil(N)) else { return };
+        let Some(first) = self.give((long as usize).div_ceil(N), 1).map(|c| c as u32) else { return };
         self.beams.push((r, b, first));
         self.fresh.insert(first as usize / ACROSS);
         let (broad, deep) = (size[1 - along(&b)], b.thick);

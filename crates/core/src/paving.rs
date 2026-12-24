@@ -239,7 +239,8 @@ fn seen(b: &Bed, u: i32, v: i32) -> Grain {
     let off = die((l > r) as i32 + 2 * (n > s) as i32, CORNER + 1).min(wide.min(deep) / 4);
     let corner = (l - 1).min(r) + (n - 1).min(s) - off;
     if edge < 0 || corner < 0 { return GAP; }
-    let round = [edge.min(corner) == 0, b.worn > 0 && edge.min(corner) <= 1].into_iter().filter(|r| *r).count() as i32;
+    let rim = edge.min(corner);
+    let round = (2 - rim).max(0) + (b.worn > 0 && rim < 3) as i32;
     let tilt = ((die(5, 5) - 2) * (l - r) / wide + (die(6, 5) - 2) * (n - s) / deep) / 2;
     // It was split along a bed of the rock, and nearly true to it: over the face one comes down a bed or two.
     let down = die(7, QUARRY) + ((die(8, 2 * DIPS + 1) - DIPS) * l + (die(9, 2 * DIPS + 1) - DIPS) * n) / 16;

@@ -2013,7 +2013,7 @@ pub mod paving {
     /// How thick stones are, from and to; how much of a corner may be off; and how deep a joint is.
     pub const THICK: (i32, i32) = (3, 6);
     pub const CORNER: i32 = 3;
-    pub const JOINT: i32 = 5;
+    pub const JOINT: i32 = 8;
     /// How far a slab hangs at the most; how broad a joist and a beam are, and how far each reaches down.
     pub const SAGS: i32 = 2;
     pub const JOIST: (i32, i32) = (6, 3);
