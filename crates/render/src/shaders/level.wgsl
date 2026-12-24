@@ -570,9 +570,11 @@ fn lying(at: vec3f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
             o.over = 0.5 + 0.45 * floor(depth * 4.0 + dots) / 4.0;
             let thin = more.r > 0.5;
             let wave = q / GRAINS * vec2f(3.1, 4.3);
-            let drift = select(0.0, time * 0.5, thin);
+            // Water that stands in a heap to the top stirs as well.
+            let drift = select(0.0, time * 0.5, thin || more.a > 0.0);
             let h = ripple(wave, drift);
-            o.n = normalize(vec3f(h - ripple(wave + vec2f(0.13, 0.0), drift), h - ripple(wave + vec2f(0.0, 0.13), drift), select(1.6, 5.0, thin)));
+            let stirs = h - vec2f(ripple(wave + vec2f(0.13, 0.0), drift), ripple(wave + vec2f(0.0, 0.13), drift));
+            o.n = normalize(vec3f(stirs, select(1.6, 5.0, thin)));
             o.color = mix(floor_ * 0.4, ink * ao * select(0.8, 0.62, thin) * (0.8 + 0.4 * noise(q * 0.17 + 3.0)), o.over);
             // Where it heaves it catches what light there is, in short broken lines.
             let line = abs(fract(h * 2.6) - 0.5);
@@ -603,7 +605,7 @@ fn lying(at: vec3f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
                     o.color *= 1.0 - 0.5 * smoothstep(0.02, 0.3, wet);
                     let film = smoothstep(0.75, 0.95, wet);
                     o.color = mix(o.color, o.color * 0.75 + vec3f(0.006, 0.01, 0.012), film);
-                    o.n = normalize(mix(o.n, vec3f(lean + 0.12 * (vec2f(noise(q * 0.15 + time * 0.3), noise(q * 0.15 + 19.0 - time * 0.3)) - 0.5), 1.4), film * 0.8));
+                    o.n = normalize(mix(o.n, vec3f(lean + 0.3 * stirs, 1.4), film * 0.8));
                     o.gloss = max(o.gloss, film);
                 }
             }
