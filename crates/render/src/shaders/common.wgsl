@@ -202,10 +202,16 @@ fn snow_in(at: vec2f) -> vec3f {
 fn tile_at(t: vec2i) -> vec4f { return textureLoad(ground, clamp(t, vec2i(0), vec2i(g.out_.zw) - 1) + vec2i(0, i32(CELLS) * MAP + 1), 0); }
 
 /// Two heights out of a picture of a floor with slopes or levels: 0 ground and ceiling, 1 the top of what is solid or roofed, and the corner
-/// north-west of the tile. Sixteen bits each, in 256ths of a unit, from 64 below. There is room for pictures 2 and 3.
+/// north-west of the tile. Sixteen bits each, in 256ths of a unit, from 64 below. Pictures 2 and 3 are `roof_snow`.
 fn high(t: vec2i, k: i32) -> vec2f {
     let v = round(textureLoad(ground, clamp(t, vec2i(0), vec2i(MAP - 1)) + vec2i(k * MAP, (i32(CELLS) + 1) * MAP + 1), 0) * 255.0);
     return v.xz + v.yw / 256.0 - 64.0;
+}
+/// Snow on a roof, as `snow_in` for the ground: `texel` in roofs.rs has the depths, half a byte to a cell.
+fn roof_snow(at: vec2f) -> vec3f {
+    let t = vec2i(floor(at)); let q = vec2u(fract(at) * CELLS); let k = q.y * 4u + q.x;
+    let v = textureLoad(ground, clamp(t, vec2i(0), vec2i(MAP - 1)) + vec2i((2 + i32(k >> 3u)) * MAP, (i32(CELLS) + 1) * MAP + 1), 0);
+    return vec3f(f32((u32(v[(k & 7u) >> 1u] * 255.0 + 0.5) >> ((k & 1u) * 4u)) & 15u) / 15.0, 0.0, 0.2);
 }
 /// A tile in units, whatever its heights are written in. Where there is a sky the ceiling is far above 90.
 struct Cell { solid: bool, ground: f32, ceil: f32, over: f32, stuff: f32, slack: f32 } // slack: how far its top may be from level; over: the outside top of rock and roofs; stuff: the top of round furniture, 0 for none

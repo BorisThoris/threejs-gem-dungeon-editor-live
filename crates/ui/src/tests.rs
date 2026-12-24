@@ -177,6 +177,8 @@ fn using_and_moving_from_the_satchel() {
     use stage::*;
     let (_, acts) = drive("pause", vec![down(), ok(), right(), ok(), ok()]);
     assert_eq!(acts, vec![Action::UseItem(1), Action::Pause(false)]);
+    let (_, acts) = drive("pause", vec![down(), ok(), right(), ok(), right(), right(), ok()]);
+    assert_eq!(acts, vec![Action::Toss(1), Action::Pause(false)]);
     let (_, acts) = drive("pause", vec![down(), ok(), ok(), right(), ok(), right(), right(), ok()]);
     assert_eq!(acts, vec![Action::Swap(0, 2)]);
 }

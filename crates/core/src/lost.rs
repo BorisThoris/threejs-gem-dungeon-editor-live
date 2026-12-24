@@ -28,7 +28,7 @@ crate::pack::pack!(Lost { id, figure, parts, at, v, spin, rests, t, owner, suit,
 /// How far its lowest grain is above the floor.
 fn lowest(l: &Lost) -> f32 { let p = plan(l.figure); l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held).map(|(_, s)| l.parts[s.part as usize].put(s.at).2).fold(f32::MAX, f32::min) }
 /// Whether it is mostly what somebody had in hand, and not somebody.
-fn arms(l: &Lost) -> bool { let held = l.body.skin.iter().zip(&plan(l.figure).slots).filter(|(s, at)| s.held && at.zone == gem_matter::Zone::Held).count(); held * 2 > l.body.left as usize }
+fn arms(l: &Lost) -> bool { if crate::takes::only_arms(l.figure) { return true; } let held = l.body.skin.iter().zip(&plan(l.figure).slots).filter(|(s, at)| s.held && at.zone == gem_matter::Zone::Held).count(); held * 2 > l.body.left as usize }
 /// Which way something heavy goes over, if what it stands on is not under its middle.
 fn topples(l: &Lost) -> Option<V> {
     let p = plan(l.figure);

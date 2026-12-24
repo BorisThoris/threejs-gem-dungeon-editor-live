@@ -218,12 +218,12 @@ fn talkers(seed: u32) -> World {
 ///     quality N (0: it chooses for itself; 1 the finest .. 3 the coarsest step)
 ///     sharp N (0: it chooses for itself; 1 every pixel of the picture, 2 half as many each way, 3 a third, 4 as coarse as the art)
 ///     gas Damp X Y MUCH [EACH] (tilefuls let out into the air, so much to a tile)
-///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | asleep (all of them) | rubble X Y | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | jar Venom X Y (Balm, Void) | made SEED still (on a real floor from here on, in the first such room) | coat (poison on the blade) | ill N [me] (so much poison in everybody who can have it, 0 to 1, or in you) | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
+///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | asleep (all of them) | rubble X Y | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | spring X Y MUCH (water wells up there from now on, so many full cells a second) | sink X Y W H DEEP (that much of the floor lies so much lower) | jar Venom X Y (Balm, Void) | made SEED still (on a real floor from here on, in the first such room) | coat (poison on the blade) | ill N [me] (so much poison in everybody who can have it, 0 to 1, or in you) | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
 ///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | give X Y (that pillar goes) | gives N (so many ahead, the nearest first) | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall) | hall SEED Library|Court|.. (a real floor from here on, just inside its first room of that purpose or shape)
 ///     walls Stone 1 (the lab's room from here on, with a wall of that biome so many tiles thick across it, at x 7) | blocks X Y FROM TO (out of that tile of it, between two heights)
 ///     cage SEED Iron|Wood|Ice (on a real floor from here on, before an alcove behind bars of that; says where they and the pan are)
 ///     thin SEED (on a real floor from here on, before its first thin ground)
-///     stain Brittle|Frost|Char|Rust|Eaten 0.8 (everybody, and furniture nearer than three tiles, as if that had been done to them) | thing Crate|Barrel|Table|Statue|Urn X Y
+///     stain Brittle|Frost|Char|Rust|Eaten 0.8 (everybody, and furniture nearer than three tiles, as if that had been done to them) | thing Crate|Barrel|Table|Statue|Urn|Spikes X Y
 ///     soak Water|Oil|Blood|Bile X Y [H] (what stands there, up to that height) | dry X Y [H] | freeze X Y [H] | leaf X Y (a door that stands by itself)
 ///     secret SEED hollow|flame|Slip|ice|iron|crystal|gold|Statue|Pillar|Crate|Barrel|Charred|Bled|Disarmed|Eaten|Dug (on a real floor from here on, before the first of those) | odd SEED evening|mousehole|bakery|snore|cupboard|lake|kitchen|supper|queue|brittle|cloud|exchange|tabletop (the same with one of those, finished or not) | stand F S (F forward and S to the right of where one stands)
 ///     house N (the place above from here on, and the house there with N stuffs known)
@@ -244,6 +244,7 @@ fn talkers(seed: u32) -> World {
 ///     dark (every light there is goes out, the lantern too)
 ///     pair SEED (on a real first floor from here on, beside the two who talk) | line N (until somebody is in the middle of the Nth line from now, for 90 s at most)
 ///     goods gem|key|charges|NUMBER X Y H (a loose thing let go that high over the floor; a number is that item)
+///     raise X Y H (that tile of ground is so high: to look down from) | rots X Y SHARE (the roof there bears that share of what it did) | leans X Y BY (it falls to the east, so much a tile)
 ///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there) | hour H (so late, and it goes on)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
@@ -272,6 +273,10 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "walk" => (secs, input.mx, input.my) = (n(3), n(1), n(2)),
             "run" => (secs, input.mx, input.my, input.sprint) = (n(3), n(1), n(2), true),
             "use" => (secs, input.use_) = (0.017, true),
+            // What hangs in that place of the belt, thrown or laid down. `has Bomb Snare` fills it first.
+            "toss" => (secs, input.slot, input.toss) = (0.017, n(1) as u8, true),
+            "has" => world.player.items = w[1..].iter().map(|n| *gem_core::Item::ALL.iter().find(|i| format!("{i:?}") == *n).unwrap_or_else(|| panic!("no item called {n}"))).collect(),
+            "raise" => s.game.ui.raised = w.get(1).and_then(|v| v.parse::<usize>().ok()).map(|v| v - 1),
             "draw" => { world.equip(gem_core::Weapon::Pistol); secs = 0.8; }
             "shoot" => (secs, input.attack) = (1.3, true),
             "hold" => (held, awake) = (true, w.get(1) == Some(&"awake")),
@@ -296,7 +301,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 assert!(world.lab_damp(deed, n(k), n(k + 1), 0.7, high) > 0, "nothing stands there: {line:?}");
             }
             "leaf" => world.lab_leaf(n(1), n(2)),
-            "thing" => { use gem_core::map::ThingKind::*; let k = [Crate, Barrel, Table, Brazier, Statue, Urn, Dart, Ward, Font, Sac, Bomb].into_iter().find(|k| format!("{k:?}") == w[1]).expect("a thing"); world.floor.add_thing(k, n(2), n(3), 0).on = k == Brazier; }
+            "thing" => { use gem_core::map::ThingKind::*; let k = [Crate, Barrel, Table, Brazier, Statue, Urn, Dart, Ward, Font, Sac, Bomb, Spikes].into_iter().find(|k| format!("{k:?}") == w[1]).expect("a thing"); world.floor.add_thing(k, n(2), n(3), 0).on = k == Brazier; }
             "till" => { mode = Some(w[1].to_string()); secs = 20.; }
             "roll" => { rolling = true; if reel.is_none() { reel = Some(Reel::new(s, &format!("{dir}/{}.mp4", w[1]), 60.)); } }
             "rest" => rolling = false,
@@ -319,6 +324,8 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "found" => { let f = *gem_matter::Figure::ALL.iter().find(|f| format!("{f:?}") == w[1]).expect("a figure"); world.lab_found(f, (n(2), n(3)), n(4), n(5)); }
             "strip" => { let of: Vec<_> = gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))).collect(); for m in &mut world.mobs { m.strip(&of); } }
             "pour" => world.lab_pour(stuff(1), n(2), n(3)),
+            "spring" => world.lab_spring(n(1), n(2), n(3)),
+            "sink" => world.lab_pit(n(1) as i32, n(2) as i32, n(3) as i32, n(4) as i32, n(5)),
             "gas" => world.lab_gas(stuff(1), n(2), n(3), n(4), if w.len() > 5 { n(5) } else { 1. }),
             "light" => world.lab_light(n(1), n(2)),
             "made" => { *world = gem_core::World::lab_room(n(1) as u32, gem_core::made::Made::named(w[2]).expect("a room made of something")); s.game.view.yaw = world.player.face; }
@@ -428,6 +435,9 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "hour" => world.sky.wait_till(n(1)),
             "night" => world.sky.night_fixed = Some(*gem_core::nights::Night::ALL.iter().find(|k| format!("{k:?}") == w[1]).expect("Quiet, Falling, Red, Lights or Lanterns")),
             "lies" => world.lab_snow(n(1), n(2), n(2)),
+            "heave" => { let i = world.floor.idx(n(1), n(2)); world.floor.ground[i] = n(3); world.floor.opened.push(i); }
+            "rots" => world.lab_rots(n(1), n(2), n(3)),
+            "leans" => world.lab_leans(n(1), n(2), n(3)),
             "thaw" => world.lab_snow(n(1), n(2), n(3)),
             "year" => world.lab_year(n(1)),
             "bolt" => world.lab_bolt(n(1), n(2)),

@@ -14,7 +14,7 @@ fn a_joint_is_as_old_from_either_side() {
     for s in 0..4 {
         let w = World::new(seed(s), Delver::ALL[0]);
         for (x, y) in walls(&w.floor, 41) {
-            let all = w.floor.stands_in([x as f32 - 1., y as f32 - 1., -4.], [x as f32 + 2., y as f32 + 2., 12.], false);
+            let all = w.floor.stands_in([x as f32 - 3., y as f32 - 3., -4.], [x as f32 + 4., y as f32 + 4., 12.], false);
             let (one, many) = (tile(&w.floor, x, y), w.floor.aged(&all));
             for (j, a) in one.joints.iter().zip(w.floor.aged(&one)) {
                 let told = |of: Id, to: Id| all.joints.iter().position(|k| k.of == of && k.to == Some(to) && k.from == j.from && k.upto == j.upto).map(|i| many[i]);
@@ -36,6 +36,7 @@ fn water_and_not_chance_makes_a_wall_old() {
     for s in 0..10 { for depth in 1..=tuning::FLOORS {
         let mut f = map::Floor::generate(seed(s), depth, map::Options::default());
         f.walls.may = masonry::may_open(&f).into();
+        f.walls.plots = bond::plots(&f);
         for (x, y) in walls(&f, 17) {
             let t = tile(&f, x, y);
             let now = std::time::Instant::now();

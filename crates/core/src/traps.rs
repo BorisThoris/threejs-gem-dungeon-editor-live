@@ -119,7 +119,8 @@ impl World {
     }
     /// Whether what lies on a tile is too much for a spring: rubble, ice, a suit of plates, or enough loose grains. What came off
     /// a creature and is still worth something to it does not count, for it does not lie still; nor does anybody alive.
-    fn trap_held(&self, x: f32, y: f32) -> bool { self.weight_lying(x.floor() as i32, y.floor() as i32, HEAVY, true) >= WEIGHT }
+    /// Things that are too light one by one do it together, once they weigh what somebody does who treads on it.
+    fn trap_held(&self, x: f32, y: f32) -> bool { let on = |from| self.weight_lying(x.floor() as i32, y.floor() as i32, from, true); on(HEAVY) >= WEIGHT || on(0.) >= crate::tuning::cages::YOU }
 
     // ------------------------------------------------------------ what it does
     /// Whether the player's feet are on it. Whoever is on another level, or in the air over it, does not tread on it.

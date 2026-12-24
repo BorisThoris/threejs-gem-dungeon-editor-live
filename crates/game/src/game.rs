@@ -170,11 +170,13 @@ impl Game {
         let now = w.save_exact();
         if now == self.saved && !self.no_room { return; }
         self.saved = now;
-        if self.store.put("run", &self.saved) { return; }
-        // The start of the floor is a line or two. If there is no room for that either, nothing is better than what was there:
-        // it is from before whatever has just happened.
-        if self.saved.is_empty() || !self.store.put("run", &w.checkpoint_now()) { self.store.put("run", ""); }
-        if !std::mem::replace(&mut self.no_room, true) { self.ui.say("There is no room to keep all of this run. Leave, and you begin this floor again."); }
+        if self.store.put("run", &self.saved) { self.no_room = false; return; }
+        // The start of the floor is a line or two. If there is no room for that either, what was written last stays: it takes back
+        // what has happened since, and that is better than no run.
+        let floor = !self.saved.is_empty() && self.store.put("run", &w.checkpoint_now());
+        if !std::mem::replace(&mut self.no_room, true) {
+            self.ui.say(if floor { "There is no room to keep all of this run. Leave, and you begin this floor again." } else { "Your run could not be written down. It will be tried again. If you leave before that, you come back to what was written last." });
+        }
     }
     /// Writes the run down if it is time: see `keep`.
     fn save_due(&mut self) {
@@ -233,9 +235,10 @@ impl Game {
             let (s, c) = view.yaw.sin_cos();
             *p = Input {
                 mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, shove: p.shove | h.shove, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
-                bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, power: p.power | h.power,
+                bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, power: p.power | h.power,
             };
-        } else { *p = Input::default(); }
+        // What was thrown out of the satchel's window goes all the same, to where the eyes were left.
+        } else { *p = if p.toss { Input { slot: p.slot, toss: true, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { Input::default() }; }
         if self.lab { let mut p = std::mem::take(&mut self.pending); self.hand(&mut p); self.pending = p; }
         let (Some(w), p, view) = (&mut self.world, &mut self.pending, &mut self.view) else { return };
         // A blow that lands holds the world still for a moment.
@@ -345,6 +348,8 @@ impl Game {
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
             (Action::UseItem(i), Some(w)) => { let e = w.use_item(i); if !e.is_empty() { self.ui.say(&e); } self.events.append(&mut w.events); }
+            // From the hand, as from the belt: it goes with the next step.
+            (Action::Toss(i), _) => (self.pending.slot, self.pending.toss) = (i as u8 + 1, true),
             (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
             (Action::Equip(k), Some(w)) => { let e = w.equip(k); if !e.is_empty() { self.ui.say(&e); } }
@@ -377,6 +382,8 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Snuff) => Between::Snuff,
         Action::Work(Work::Mould(s)) => Between::Mould(*s),
         Action::Work(Work::Heat) => Between::Heat,
+        // It is one step's intent like any other, and on the tape as that.
+        Action::Toss(_) => return None,
         Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) => return None,
     })
 }
@@ -485,6 +492,8 @@ mod tests {
                 200 => g.act(Action::Swap(0, 1)),
                 300 => { g.act(Action::Pause(true)); g.act(Action::Equip(Weapon::Pistol)); }
                 310 => { g.act(Action::UseItem(1)); g.act(Action::Pause(false)); }
+                330 => { g.act(Action::Pause(true)); g.act(Action::Toss(0)); g.act(Action::Pause(false)); }
+                333 => assert!(g.world.as_ref().unwrap().lost.iter().any(|l| l.goods().is_some()), "it is out of the window and in the air"),
                 _ => {}
             }
         }
@@ -709,7 +718,29 @@ mod tests {
         }
     }
 
-    /// Put away in the yard and under it, a run goes on from there; and the gems of each way down are counted once.
+    /// And where nothing at all can be written, the run that was written last is still one, until there is room again.
+    #[test]
+    fn where_nothing_can_be_written_the_last_run_stays() {
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let open = || Game { exact: true, ..Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), usize::MAX)) };
+        let mut g = open();
+        g.start(Delver::ALL[0], Some(7));
+        play(&mut g, 60);
+        g.leave();
+        let last = all.borrow()["run"].clone();
+        g.store = Store::Small(all.clone(), 10);
+        play(&mut g, 60 * 11);
+        assert!(all.borrow()["run"] == last && g.no_room, "it is still there");
+        let mut o = open();
+        o.act(Action::Resume);
+        assert!((o.world.as_ref().unwrap().time - 1.).abs() < 0.1, "and it is a run: {}", o.world.as_ref().unwrap().time);
+        g.store = Store::Small(all.clone(), usize::MAX);
+        play(&mut g, 60 * 11);
+        assert!(all.borrow()["run"].starts_with("gem2 ") && all.borrow()["run"] != last && !g.no_room, "and tried again");
+    }
+
+    /// Put away in the yard and under it, a run goes on from there; and the gems of each way down are counted once. Where places stay,
+    /// the second way down is on the same run.
     #[test]
     fn the_yard_is_kept_too() {
         let at = Away::new("yard");
@@ -744,8 +775,9 @@ mod tests {
         let mut o3 = at.again();
         assert!(o3.world.as_ref().unwrap().is_above());
         dives(&mut o3);
-        assert_eq!((o3.records.runs, o3.records.gems_ever, o3.records.counted), (2, 5, 0));
-        o3.world.as_mut().unwrap().stats.taken = 3;
+        let stay = gem_core::tuning::places::STAY;
+        assert_eq!((o3.records.runs, o3.records.gems_ever, o3.records.counted), if stay { (1, 0, 0) } else { (2, 5, 0) });
+        o3.world.as_mut().unwrap().stats.taken = if stay { 8 } else { 3 };
         play(&mut o3, 2);
         o3.leave();
         let mut o4 = at.again();
@@ -753,7 +785,7 @@ mod tests {
         (w.player.lives, w.phase) = (0, Phase::Lost);
         // It waits a moment first, as after every coming back.
         play(&mut o4, 90);
-        assert_eq!((o4.records.runs, o4.records.gems_ever), (2, 8));
+        assert_eq!((o4.records.runs, o4.records.gems_ever), (if stay { 1 } else { 2 }, 8));
         assert_eq!(gem_core::Records::from_text(&at.open().store.get("records")).gems_ever, 8);
     }
 
@@ -777,7 +809,7 @@ mod tests {
             let mut g = open();
             had(&g);
             g.leave();
-            assert!(all.borrow()["run"].starts_with(if exact { "gem2 " } else { "gem1 " }));
+            assert!(all.borrow()["run"].starts_with(if exact || gem_core::tuning::save::EXACT { "gem2 " } else { "gem1 " }));
             had(&open());
         }
     }

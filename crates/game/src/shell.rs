@@ -93,6 +93,8 @@ impl App {
         self.game.ui.drawn = gfx.drawn();
         self.hands.read_fingers(&mut self.game.ui, k);
         for t in self.hands.tools.drain(..) { self.game.tool(t); }
+        if !self.game.playing() { self.hands.puts_back(); }
+        self.game.ui.raised = self.hands.raised();
         let (input, mut press, look) = self.hands.take(dt, &self.game.settings);
         press.pointer = self.hands.mouse.map(|m| (m.0 * k.0, m.1 * k.1)).filter(|_| !self.grabbed);
         self.game.frame(dt, &crate::game::Hands { input, look, press, device: self.hands.device, ui, to_ui: &|x, y, h| gfx.to_ui(x, y, h), key_name: &keys::name });

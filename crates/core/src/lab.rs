@@ -150,6 +150,20 @@ impl World {
     /// What holds up a roof is cut through at the foot.
     pub fn lab_give(&mut self, i: usize) { self.undermined(i, None); self.give_way(i); }
     pub fn lab_break(&mut self, i: usize) { self.smash(i); }
+    /// The roof over the room there has rotted: it bears that share of what it was built to.
+    pub fn lab_rots(&mut self, x: f32, y: f32, share: f32) {
+        let Some(k) = self.frame_at(self.floor.idx(x, y)) else { return };
+        for b in &mut self.building.frames[k].bays { b.rots(share); }
+        self.building.frames[k].still = false;
+    }
+    /// The roof over the room there leans to the east, by so much a tile.
+    pub fn lab_leans(&mut self, x: f32, y: f32, by: f32) {
+        let f = &mut self.floor;
+        let room = f.room_at[f.idx(x, y)];
+        let all: Vec<usize> = (0..f.tiles.len()).filter(|i| f.room_at[*i] == room && f.tiles[*i].open() && f.ceil[*i] < crate::land::SKY).collect();
+        let last = all.iter().map(|i| *i as i32 % f.w).max().unwrap_or(0);
+        for i in all { f.over[i] = f.ceil[i] + 0.4 + by * (last - i as i32 % f.w) as f32; f.opened.push(i); }
+    }
     /// A blow on it from the west, as with a sword.
     pub fn lab_chip(&mut self, i: usize) {
         let t = &self.floor.things[i];
@@ -176,7 +190,7 @@ impl World {
     /// A charge comes down there, from nobody.
     pub fn lab_arc(&mut self, x: f32, y: f32) { self.arc(x, y); }
     /// What the player carries, in whatever state it is wanted.
-    pub fn lab_gear(&mut self, dull: f32, plates: bool, cracked: bool) { self.player.gear = crate::gear::Gear::worn_to(dull, plates, cracked); }
+    pub fn lab_gear(&mut self, dull: f32, plates: bool, cracked: bool) { self.lays_found(None); self.player.gear = crate::gear::Gear::worn_to(dull, plates, cracked); }
     /// What is the matter with the player, just so bad, whatever the setting would make of it.
     pub fn lab_wound(&mut self, a: crate::wounds::Ail, much: f32) { self.wound_is(a, much); }
     /// And nothing at all.

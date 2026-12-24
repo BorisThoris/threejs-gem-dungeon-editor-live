@@ -268,7 +268,7 @@ impl World {
     /// Whether enough cold there to freeze anything at once would freeze something.
     pub(crate) fn would_freeze(&self, x: f32, y: f32, r: f32) -> bool {
         let n = (r * CELLS as f32).ceil() as i32;
-        let room = self.pools.cells.len() < POOLS_MAX;
+        let room = self.pools.room(Stuff::Ice);
         (-n..=n).any(|j| (-n..=n).any(|i| self.frosts(x, y, r, i, j).is_some_and(|c| c.2.row().warmth.freezes.is_some() && (room || !c.3))))
     }
     /// How warm it is for something that lies on the floor here.
