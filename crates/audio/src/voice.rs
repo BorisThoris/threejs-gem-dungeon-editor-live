@@ -2,6 +2,7 @@
 //! Every one-shot is a few of these stacked; every note of the score is one or two. A `Tone` is the recipe, a `Voice`
 //! is the recipe being played, and a `Pool` is a fixed set of them that never allocates and never clicks.
 
+use crate::shower::Shower;
 use crate::dsp::*;
 
 /// Strikeable things, as the frequencies they ring at. Ratio, loudness, length relative to the first.
@@ -46,6 +47,8 @@ pub enum Src {
     Grit(f32),
     /// The ether: a cloud of tiny glass grains, all of them notes of one chord.
     Dust(Cloud),
+    /// Fibres, grit, splinters, bubbles: many small breaks.
+    Shower(Shower),
 }
 
 /// A cloud wanders from one rung to another of a ladder made of its chord, one octave every four rungs, over the length
@@ -73,13 +76,16 @@ pub struct Tone {
     pub at: f32, pub pan: f32, pub send: f32,
     /// Vibrato: Hz and semitones.
     pub vib: (f32, f32),
+    /// For what is struck: seconds the two are against each other, 0 for a tap that is over at once, and how many times it swings by
+    /// itself (`Ring::own`), 0 for as long as `d` says.
+    pub tap: f32, pub own: f32,
     /// How far pitch and timing may wander from one playing to the next.
     pub loose: f32,
 }
 /// The blank recipe that patches are written against.
 pub const T: Tone = Tone {
     src: Src::Sine, f: 440., to: 0., slide: 0.05, a: 0.001, h: 0., d: 0.2, amp: 0.5, pass: None, c: 1000., cto: 0., ct: 0.1, q: 0.7,
-    drive: 0., crush: 0., at: 0., pan: 0., send: 1., vib: (0., 0.), loose: 0.02,
+    drive: 0., crush: 0., at: 0., pan: 0., send: 1., vib: (0., 0.), tap: 0., own: 0., loose: 0.02,
 };
 
 /// Where and how loudly a tone is heard.
@@ -190,7 +196,11 @@ impl Voice {
             Src::Strike(body, bright) => for (i, (ratio, loud, long)) in body.parts().into_iter().enumerate() {
                 let f = t.f * ratio * (1. + dice.bi() * t.loose * 0.15);
                 let on = loud > 0. && f < sr * 0.45;
-                let fall = fall(t.d * long, 1. / sr);
+                // By itself it goes on for so many swings; what holds it takes from every partial alike.
+                let long = if t.own > 0. { 1. / (f / (t.own * 6.9) + 1. / t.d) } else { t.d * long };
+                let fall = fall(long, 1. / sr);
+                // What is quicker than the touch itself is not set going; and what is higher gets out of it better.
+                let loud = if t.tap > 0. { loud * ratio.sqrt() / (1. + (f * t.tap * 1.25).powi(2)) } else { loud };
                 let (s, c) = (f / sr * std::f32::consts::TAU).sin_cos();
                 // Starting on the zero crossing: a strike with no step in it.
                 self.re[i] = if on { loud * (0.25 + 0.75 * bright).powf(i as f32 * 0.6) * dice.jit(t.loose * 3.) } else { 0. };
@@ -216,7 +226,7 @@ impl Voice {
                 self.w = n;
                 self.last = 0.;
             }
-            Src::Dust(_) => { self.re = [0.; PARTS]; self.im = [0.; PARTS]; }
+            Src::Dust(_) | Src::Shower(_) => { self.re = [0.; PARTS]; self.im = [0.; PARTS]; }
             _ => {}
         }
     }
@@ -265,8 +275,8 @@ impl Voice {
                 let odds = (rate * dt * 4294967296.) as u32;
                 for x in b { *x = if self.dice.next() < odds { self.dice.bi() * 4. } else { 0. }; }
             }
-            Src::Strike(..) | Src::Dust(_) => {
-                if let Src::Dust(c) = t.src { self.grain(c, age, sr); }
+            Src::Strike(..) | Src::Dust(_) | Src::Shower(_) => {
+                match t.src { Src::Dust(c) => self.grain(c, age, sr), Src::Shower(s) => self.shed(s, age, sr), _ => {} }
                 for x in b {
                     // Eight small rotations; kept as whole-array passes so they become vector instructions.
                     let (re, im) = (self.re, self.im);
@@ -317,14 +327,35 @@ impl Voice {
         let amp = (0.65 + 0.75 * self.dice.unit()) * exp2(0.4 * (900. / f).log2());
         // The thicker they fall the shorter they ring, so that none is cut off while it can be heard.
         let ring = c.ring.min(5. / rate.max(1.)) * self.dice.jit(0.3);
+        self.pebble(f, amp, ring, [(1., 1., 1.), (2.32, 0.4, 0.45)], sr);
+    }
+    /// Strikes one pair of partials, each a pitch, a loudness and a length against the grain's.
+    fn pebble(&mut self, f: f32, amp: f32, ring: f32, parts: [(f32, f32, f32); 2], sr: f32) {
         let energy = |k: usize| self.re[k] * self.re[k] + self.im[k] * self.im[k];
         let at = (0..PARTS).step_by(2).min_by(|&a, &b| energy(a).total_cmp(&energy(b))).unwrap_or(0);
-        for (part, (ratio, loud, long)) in [(1., 1., 1.), (2.32, 0.4, 0.45)].into_iter().enumerate() {
+        for (part, (ratio, loud, long)) in parts.into_iter().enumerate() {
             let k = at + part;
             let heard = f * ratio < sr * 0.45;
             let (fall, (s, co)) = (fall(ring * long, 1. / sr), (f * ratio / sr * std::f32::consts::TAU).sin_cos());
             (self.re[k], self.im[k], self.co[k], self.si[k]) = (if heard { amp * loud } else { 0. }, 0., co * fall, s * fall);
         }
+    }
+
+    /// The next of a shower when its time has come; `p` is how long that is.
+    fn shed(&mut self, s: Shower, age: f32, sr: f32) {
+        let step = BLOCK as f32 / sr;
+        if s.up > 0. {
+            let m = exp2(s.up * step / s.ring);
+            for i in 0..PARTS {
+                let (long, turn) = (self.co[i].hypot(self.si[i]), self.si[i].atan2(self.co[i]) * m);
+                (self.co[i], self.si[i]) = (long * turn.cos(), long * turn.sin());
+            }
+        }
+        self.p -= step;
+        if self.p > 0. || age >= s.secs { return; }
+        let (g, wait) = s.next(age / s.secs, &mut self.dice);
+        self.p = (self.p + wait).max(0.);
+        self.pebble(g.f * self.t.f / s.lo, g.amp, g.ring, g.parts, sr);
     }
 
     fn run(&mut self, bus: &mut Bus, sr: f32) {
@@ -385,6 +416,7 @@ fn calm(t: &Tone, at: &Place, sr: f32) -> bool {
         Src::Choir(_) => 5500.,
         // The highest grain a cloud can strike, and its glassy partial.
         Src::Dust(c) => midi(rung(&c.chord, c.from.max(c.to) + 1.6) + 12. + c.warp).min(9000.) * 2.32,
+        Src::Shower(s) => s.hi.max(s.lo) * s.ratio.max(1.),
         Src::Fm(ratio, index, _) => f * (1. + ratio * (index + 2.)),
         Src::Noise | Src::Grit(_) if t.pass == Some(Pass::Band) => t.c.max(t.cto) * 2.5,
         _ => f32::INFINITY,

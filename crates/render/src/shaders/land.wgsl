@@ -86,6 +86,9 @@ fn shore(m: Mid, by: u32, e: vec4f, ao: f32) -> Seen {
     // Which way it really faces, for rock that is not square to the tiles.
     var facing = cross(dpdx(m.at), dpdy(m.at));
     facing = facing * sign(dot(facing, g.eye.xyz - m.at)) / max(length(facing), 1e-9);
+    // Holes in it have a page, and that has to know here how it is squeezed.
+    let uv = on_wall(m.at, w.out_, LOWEST); let size = vec2f(textureDimensions(wall_color));
+    let fine = squeeze(dpdx(uv) * size, dpdy(uv) * size).fine;
     var s = Seen(vec3f(0.0), w.out_, 0.0, 0.0, false);
     if (kind == 6u) { s = shore(m, by, e, ao); }
     else {
@@ -96,7 +99,8 @@ fn shore(m: Mid, by: u32, e: vec4f, ao: f32) -> Seen {
             s.color = on.rgb; s.gloss = on.gloss;
             if (!wall) { s.n = normalize(s.n + vec3f(on.lean, 0.0)); }
         }
-        if (wall) { let k = broken(m.at, w.out_, s.color, s.n); s.color = k.color; s.n = k.n; }
+        // Earth and rock are stone inside.
+        if (wall) { let k = broken(m.at, w.out_, 1, vec2f(fine / size.x, 0.0), vec2f(0.0, fine / size.y), s.color, s.n); s.color = k.color; s.n = k.n; }
         if (kind == 1u) { s.color *= 0.8; }
         if (wall || kind == 1u) { s.color = sooted(m, wall, w, e.w, ao, s.color).rgb; }
         s.color *= ao;

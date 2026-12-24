@@ -776,4 +776,44 @@ Drop "
 ttuttvv
 tttttvv
 .ttvvv."
+Blood "
+...b...
+..cb...
+..cbb..
+.cbbbb.
+.cbbbe.
+.bbbbe.
+..bee.."
+Cold "
+...l...
+.l.l.l.
+..lll..
+lllwlll
+..lll..
+.l.l.l.
+...l..."
+Burn "
+..o....
+..oo.o.
+.ooo.oo
+.oyoooo
+ooyyoyo
+oyywyyo
+.oywyo."
+ArmHurt "
+.pp....
+pppp..o
+.pp..o.
+.pp...o
+.ppppp.
+..ppppp
+......."
+LegHurt "
+..pp...
+..pp..o
+..pp.o.
+..pp..o
+..pp...
+..pppp.
+..ppppp"
 }

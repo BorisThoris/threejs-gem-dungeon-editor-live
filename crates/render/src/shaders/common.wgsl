@@ -194,7 +194,7 @@ fn cell_at(t: vec2i) -> Cell { return cell_of(t, tile_at(t)); }
 fn cell_of(t: vec2i, o: vec4f) -> Cell {
     var c: Cell;
     c.solid = o.r > 0.5; c.slack = 0.02;
-    if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = o.g * 8.0; return c; }
+    if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = select(0.0, c.ground + o.g * 8.0, o.g > 0.0); return c; }
     let h = high(t, 0);
     c.ground = h.x; c.ceil = h.y; c.over = h.x;
     if (c.solid || c.ceil < 90.0) { c.over = high(t, 1).x; }
@@ -322,9 +322,9 @@ const BIRCH_DARK: i32 = 41;
 const BIRCH_LIGHT: i32 = 42;
 /// A colour at this hour, so much of it as in the place where something is wrong.
 fn tint(name: i32, blight: f32) -> vec4f { return mix(g.fair[name], g.ill[name], blight); }
-/// How wrong things are, 0 to 1: at a point of the land, and in the sky that way out from the eye.
 /// How warm the ground is from below, 0 to 1: no snow lies there and no rime.
 fn hearth(p: vec2f) -> f32 { return step(0.01, g.warmth.z) * (1.0 - smoothstep(0.7, 1.0, distance(p, g.warmth.xy) / max(g.warmth.z, 0.01) + 0.08 * sin(p.x * 4.0 + 3.0 * sin(p.y * 3.0)))); }
+/// How wrong things are, 0 to 1: at a point of the land, and in the sky that way out from the eye.
 fn blight_at(p: vec2f) -> f32 { return 0.0; }
 fn blight_toward(way: vec3f) -> f32 { return 0.0; }
 /// What was green, by the time of the year: straw when it has been cold for days, but not on warm ground (`World::green_fresh`).

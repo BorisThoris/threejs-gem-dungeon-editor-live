@@ -79,7 +79,7 @@ fn snowy(s: vec3f) -> vec3f {
     return mix(vec3f(0.83, 0.87, 0.92), mix(ice, vec3f(0.42, 0.47, 0.54), 0.5), clamp(0.2 * s.y + 0.15 * s.z + 0.6 * smoothstep(0.7, 0.95, s.z), 0.0, 1.0));
 }
 /// The same as `lies` on what somebody built, in short: the dungeon is drawn by the program this is in, and has to pay for it.
-fn laid(rgb: vec3f, p: vec3f, up: f32) -> Lies {
+fn lies_built(rgb: vec3f, p: vec3f, up: f32) -> Lies {
     let c = cell_at(vec2i(floor(p.xy)));
     if (!c.solid && c.ceil < 90.0 && p.z < c.ceil) { return Lies(rgb, 0.0, vec2f(0.0)); }
     let q = floor(p.xy * 16.0); let at = (q + 0.5) / 16.0;
