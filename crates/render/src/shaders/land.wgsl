@@ -50,6 +50,8 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
             dark = MEADOW_DARK;
         }
         case 5u: { dark = MARSH_DARK; light = 0.8 + 0.4 * broad; }
+        // Turned earth, in rows: the path's, dark from below.
+        case 7u: { much = floor(clamp(abs(fract(at.y * 2.0) - 0.5) * 1.4 + fine * 0.45, 0.0, 1.0) * 4.0) * 0.25; light = 0.5; }
         default: {}
     }
     return mix(tint(dark, b), tint(dark + 1, b), much).rgb * light;
@@ -87,8 +89,7 @@ fn shore(m: Mid, by: u32, e: vec4f, ao: f32) -> Seen {
     let wall = kind >= 2u && kind <= 5u;
     let w = way_of(kind); let e = edges(m); let ao = dark(by, wall, e);
     // Which way it really faces, for rock that is not square to the tiles.
-    var facing = cross(dpdx(m.at), dpdy(m.at));
-    facing = facing * sign(dot(facing, g.eye.xyz - m.at)) / max(length(facing), 1e-9);
+    let facing = faces(m.real);
     // Holes in it have a page, and that has to know here how it is squeezed.
     let uv = on_wall(m.at, w.out_, LOWEST); let size = vec2f(textureDimensions(wall_color));
     let fine = squeeze(dpdx(uv) * size, dpdy(uv) * size).fine;

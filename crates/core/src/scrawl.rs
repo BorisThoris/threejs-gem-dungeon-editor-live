@@ -16,6 +16,7 @@ use gem_matter::{Figure, Meet, Stuff, plan};
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 struct Is { loose: bool, stands: bool, worn: bool }
 type Room = [Is; Stuff::ALL.len()];
+const NOTHING: Room = [Is { loose: false, stands: false, worn: false }; Stuff::ALL.len()];
 
 /// The stuffs a figure has enough of to matter, with or without what it wears.
 fn mostly(f: Figure, clad: bool) -> impl Iterator<Item = Stuff> {
@@ -98,7 +99,7 @@ fn all(room: &Room, pick: usize) -> Vec<String> {
 
 impl World {
     fn stuffs_of(&self, room: usize) -> Room {
-        let mut r = Room::default();
+        let mut r = NOTHING;
         let f = &self.floor;
         let within = |x: f32, y: f32| f.room_of(x, y) == room as i32;
         for p in [&self.pools, &self.growth] { for c in &p.cells { let (x, y) = p.spot(c.at); if within(x, y) { r[c.stuff as usize].loose = true; } } }
@@ -121,7 +122,7 @@ impl World {
 mod tests {
     use super::*;
 
-    fn room(put: &[(Stuff, fn(&mut Is))]) -> Room { let mut r = Room::default(); for (s, f) in put { f(&mut r[*s as usize]); } r }
+    fn room(put: &[(Stuff, fn(&mut Is))]) -> Room { let mut r = NOTHING; for (s, f) in put { f(&mut r[*s as usize]); } r }
     const LOOSE: fn(&mut Is) = |i| i.loose = true;
     const WORN: fn(&mut Is) = |i| i.worn = true;
 
@@ -135,7 +136,7 @@ mod tests {
             let r = room(&[(a, LOOSE), (b, LOOSE), (Stuff::Ember, LOOSE)]);
             assert!(all(&r, pick).iter().any(|s| *s == line(a, b, how, false, pick)), "{a:?} {b:?}");
         } } }
-        assert!(all(&Room::default(), 0).is_empty());
+        assert!(all(&NOTHING, 0).is_empty());
         // What only stands about says nothing: neither can get to the other.
         assert!(all(&room(&[(Stuff::Iron, WORN), (Stuff::Stone, WORN)]), 0).is_empty());
     }

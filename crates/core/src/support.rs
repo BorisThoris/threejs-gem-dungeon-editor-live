@@ -18,11 +18,14 @@ pub enum Load { Roof, /// One of the floor's things.
     Hangs(usize), /// The floor itself, on this tile.
     Boards(usize), /// The roof over this tile: it rests on nothing in the list, but on all of its `frame`.
     Bay(usize) }
+crate::pack::pack_enum!(Load { Roof, Hangs(n), Boards(n), Bay(n) });
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum On { Thing(usize), /// A tile of wall, and what it has still to take before it lets go.
     Wall(usize, f32) }
+crate::pack::pack_enum!(On { Thing(n), Wall(n, left) });
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Rest { pub load: Load, pub on: On }
+crate::pack::pack!(Rest { load, on });
 
 /// Holds up anything at all.
 fn holds_up(k: ThingKind) -> bool { holds_roof(k) || matches!(k, ThingKind::Cleat | ThingKind::Boards) }
@@ -171,7 +174,7 @@ impl World {
         if (self.player.x - x).hypot(self.player.y - y) < r && !self.floor.sheltered(self.player.x, self.player.y, self.player.z) {
             // A roof is stone, and there is more of it than of whatever hangs.
             let (weight, of) = if damage >= crate::tuning::building::ROOF_HURTS { (3., gem_matter::Stuff::Stone) } else { (2., gem_matter::Stuff::Iron) };
-            self.struck(says, x, y, crate::wounds::Strike::of(gem_matter::arms::Force { weight, ..gem_matter::arms::Force::BLUNT }, of, 1.7));
+            self.felled_on(says, x, y, crate::wounds::Strike::of(gem_matter::arms::Force { weight, ..gem_matter::arms::Force::BLUNT }, of, 1.7));
         }
         let mut mobs = std::mem::take(&mut self.mobs);
         // Nothing about it is sharp.

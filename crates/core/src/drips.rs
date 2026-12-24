@@ -17,6 +17,10 @@ use gem_matter::{Stuff, plan};
 pub struct Spot { pub at: usize, pub x: f32, pub y: f32, pub h: f32, pub every: u32 }
 #[derive(Clone, Default, Debug)]
 pub struct Drips { pub spots: Vec<Spot>, of: Option<(u32, u32, u32)> }
+crate::pack::pack!(Spot { at, x, y, h, every });
+crate::pack::pack!(Drips { spots, of });
+impl Drips { /// Its tiles are among so many, and it drips now and then.
+    pub(crate) fn sane(&self, tiles: usize) -> bool { self.spots.iter().all(|s| s.at < tiles && s.every > 0) } }
 
 /// How damp the roof over a tile is, 0 to 1; of a wall, that beside the dampest of the tiles it faces. The one place that says so,
 /// until what is built keeps its own damp. What drinks lets little hang: that is how hard a face it has.
@@ -34,7 +38,7 @@ pub fn roof_damp(f: &Floor, i: usize) -> f32 {
         let j = ((y + dy) * f.w + x + dx) as usize;
         if f.tiles[j] == Tile::Water && f.room_at[j] == f.room_at[i] { wet += 1. / (1 + far) as f32; }
     } }
-    (wet / FULL).min(1.) * crate::tread::faced(f.built_at(i)).ring().hard
+    (wet / FULL).min(1.) * f.faced(i).ring().hard
 }
 /// Every place that drips on a floor.
 pub fn spots(f: &Floor) -> Vec<Spot> {
@@ -104,9 +108,17 @@ mod tests {
         for _ in 0..(secs * 60.) as usize { w.events.clear(); w.mobs.clear(); w.step(&Input::default()); let beat = w.sim.beat; out.extend(w.events.iter().filter(|e| e.kind == Ev::Drip).map(|e| (beat, *e))); }
         out
     }
-    fn cistern() -> World { let mut w = World::lab_room(3, Made::Cistern); w.mobs.clear(); w }
+    /// One that was built: a cave has no biome's boards for a roof.
+    fn cistern() -> World {
+        let mut w = (3..40).map(|seed| World::lab_room(seed, Made::Cistern)).find(|w| w.floor.made.iter().all(|m| w.floor.site(m.room).shape != crate::place::Shape::Cave)).expect("one that was built");
+        w.mobs.clear();
+        w
+    }
     /// A place that drips near the player, over dry ground or over water.
     fn near(w: &World, wet: bool) -> Option<Spot> { spots(&w.floor).into_iter().filter(|s| (w.floor.tiles[s.at] == Tile::Water) == wet && (s.x - w.player.x).hypot(s.y - w.player.y) < NEAR - 2.).min_by_key(|s| s.every) }
+
+    /// The first cistern that drips on dry ground near the player, for not all do.
+    fn beside_water() -> (World, Spot) { (3..40).find_map(|k| { let mut w = World::lab_room(k, Made::Cistern); w.mobs.clear(); near(&w, false).map(|s| (w, s)) }).expect("one over dry ground") }
 
     #[test]
     fn a_place_drips_nearly_on_the_beat_and_always_there() {
@@ -135,8 +147,9 @@ mod tests {
         // Boards drink what stone lets hang.
         let mut f = cistern().floor;
         let s = spots(&f)[0].at;
-        let (stone, r) = (roof_damp(&f, s), f.room_at[s] as usize);
-        f.rooms[r].biome = Biome::Timber;
+        let stone = roof_damp(&f, s);
+        assert!(f.built_at(s) != Biome::Timber);
+        f.plan.tiles[s] = crate::place::Blend::of(Biome::Timber);
         assert!(roof_damp(&f, s) < stone * 0.7);
     }
     #[test]
@@ -206,8 +219,7 @@ mod tests {
     /// A fire right under a drip hisses at most: only what somebody pours puts it out.
     #[test]
     fn a_drip_puts_no_fire_out() {
-        let mut w = cistern();
-        let s = near(&w, false).expect("one over dry ground");
+        let (mut w, s) = beside_water();
         assert!(w.ignite(s.x, s.y, 9999.), "it burns there");
         let at = (s.x.floor() as i32, s.y.floor() as i32);
         let fell = drops(&mut w, s.every as f32 / 60. * 8.).iter().filter(|d| (d.1.x - s.x).hypot(d.1.y - s.y) < 0.05).count();
@@ -234,8 +246,7 @@ mod tests {
     /// Whoever stands still under a drip beside a sleeper is not given away by it, on any floor; and somebody awake is told.
     #[test]
     fn a_drop_on_the_player_wakes_no_sleeper_beside_them() {
-        let mut w = cistern();
-        let s = near(&w, false).expect("one over dry ground");
+        let (mut w, s) = beside_water();
         let put = |w: &mut World| (w.player.x, w.player.y, w.player.px, w.player.py) = (s.x, s.y, s.x, s.y);
         put(&mut w);
         let round: Vec<(f32, f32)> = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().filter(|o| w.floor.tile(s.x + o.0, s.y + o.1).open()).collect();

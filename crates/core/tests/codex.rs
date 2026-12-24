@@ -25,6 +25,16 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
     match (t, s) {
         (Trait::Fire, _) if s.row().flow.is_some() => { w.lab_light(9.5, 6.5); wait(w, l, 1.5); }
         (Trait::Fire, Stuff::Creeper | Stuff::Fungus) => { w.lab_light(9.5, 6.5); wait(w, l, 1.5); }
+        // Loose, it lies under the roof and out of the fire. In its vein, once somebody has been at that, it stays where the fire is.
+        (Trait::Fire, _) if s.rises() => {
+            let i = w.floor.add_thing(ThingKind::Ore, 9.5, 6.5, 0).id;
+            (w.floor.things[i].n, w.player.x, w.player.y, w.player.ready_at) = (3, 9.5, 7.6, 0.);
+            play(w, l, 0.8, Input { attack: true, pitch: -0.2, ..still });
+            wait(w, l, 1.);
+            assert!(!l.knows(s, t), "{s:?} has not been near a fire");
+            for _ in 0..20 { if l.knows(s, t) { break; } w.lab_pour(Stuff::Oil, 9.5, 6.5); w.lab_light(9.5, 6.5); wait(w, l, 2.); }
+            println!("{s:?} in a fire: heat {:?}", w.props.iter().map(|p| p.body.skin.iter().map(|s| s.heat).max()).max());
+        }
         // Whatever it is, as loose grains in a fire.
         (Trait::Fire, _) => {
             // There is no room for any in the bag, or it would go there.
@@ -49,6 +59,7 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
         // Something it does not grow on, or it would be gone before it had lain.
         (Trait::Stills, _) => { w.lab_store(Stuff::Stone, 9999); for k in 0..60 { lay(w, Stuff::Stone, 9.4 + k as f32 * 0.003, 6.5, 0.); } wait(w, l, 4.); }
         (Trait::Shines | Trait::Runs | Trait::Heaps, _) => wait(w, l, 1.),
+        (Trait::Airs, _) => { w.lab_gas(s, 9.5, 6.5, 1., 0.5); wait(w, l, 0.3); }
         (Trait::Cracks, _) => {
             let who = MOBS.into_iter().filter(|k| ether::parts(*k)).max_by_key(|k| gem_matter::plan(ether::figure(*k)).slots.iter().filter(|p| p.stuff == s).count()).unwrap();
             w.lab_beast(who, 9.5, 6.5);
@@ -59,26 +70,37 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
             assert!(Weapon::Sword.info().damage < s.row().cracks && Weapon::Pistol.info().damage >= s.row().cracks);
             w.equip(Weapon::Sword);
             (w.player.x, w.player.y, w.player.ready_at) = (9.5, 7.7, 0.);
-            play(w, l, 0.8, Input { attack: true, pitch: -0.1, ..still });
+            // It may have it on in some places only: up and down until one is met.
+            for k in 0..12 { if l.knows(s, Trait::Blade) { break; } w.player.ready_at = 0.; play(w, l, 0.8, Input { attack: true, pitch: 0.2 - k as f32 * 0.1, ..still }); }
             assert!(l.knows(s, Trait::Blade) && !l.knows(s, t), "{:?}", l.did);
             w.equip(Weapon::Pistol);
             (w.player.x, w.player.y, w.player.charges, w.player.ready_at) = (9.5, 9., 9, 0.);
-            play(w, l, 0.8, Input { attack: true, pitch: -0.1, ..still });
+            for k in 0..12 { if l.knows(s, t) { break; } (w.player.ready_at, w.player.charges) = (0., 9); play(w, l, 0.8, Input { attack: true, pitch: 0.1 - k as f32 * 0.05, ..still }); }
         }
         (Trait::Hones, _) => { w.equip(Weapon::Sword); w.lab_store(s, 900); w.floor.add_thing(ThingKind::Anvil, 9.5, 6.5, 0); w.player.x = 9.5; w.player.y = 7.4; for k in 0..60 { w.player.lives = 9; w.step(&Input { use_: k % 20 == 10, pitch: -0.4, ..still }); l.watch(w); w.events.clear(); } }
         (Trait::Blade | Trait::Ball, _) => {
             let ball = t == Trait::Ball;
             w.equip(if ball { Weapon::Pistol } else { Weapon::Sword });
             let far = if ball { 2.5 } else { 1.1 };
-            // On somebody made of it, or in a piece of furniture, or a wall.
+            // On somebody made of it, or in a piece of furniture, or a wall, or on what grows over that.
             match s {
+                Stuff::Bark => {
+                    *w = World::lab_roots(5);
+                    w.player.safe_until = 0.;
+                    w.equip(Weapon::Sword);
+                    // One at the height of a chest, from its own side of the wall.
+                    let b = w.roots.runs.iter().filter(|r| r.f == gem_matter::Figure::Root).flat_map(|r| r.way[1..7].iter()).find(|b| b.out.2.abs() < 0.5 && (0.8..1.5).contains(&b.at.2)).copied().expect("a root on a wall");
+                    (w.player.x, w.player.y, w.player.ready_at) = (b.at.0 + b.out.0 * 0.8, b.at.1 + b.out.1 * 0.8, 0.);
+                    play(w, l, 0.8, Input { attack: true, aim: Some((-b.out.1).atan2(-b.out.0)), pitch: ((b.at.2 - (tuning::EYE_H - 0.1)) / 0.8).atan(), ..still });
+                    return;
+                }
                 Stuff::Iron | Stuff::Bone => { dummy(w, 9.5, 6.5, s == Stuff::Iron); (w.player.x, w.player.y) = (9.5, 6.5 + far); }
                 Stuff::Wood => { let i = w.floor.things.iter().position(|t| t.kind == ThingKind::Table).unwrap(); let (x, y) = (w.floor.things[i].x, w.floor.things[i].y); (w.player.x, w.player.y) = (x, y + far); }
                 Stuff::Stone => { w.lab_pillar(9.5, 6.5); (w.player.x, w.player.y) = (9.5, 6.5 + far); }
                 // What is in a wall is hewn out of it, and what grows on a bush is cut: whatever stands there with this in it.
                 _ if s.row().flow.is_none() && s.row().grows.is_none() => {
                     let has = |kind: ThingKind, n: i32| { let o = map::Thing { kind, n, face: -1.6, ..w.floor.things[0].clone() }; props::stance(&o).is_some_and(|f| gem_matter::plan(f.0).slots.iter().any(|p| p.stuff == s)) };
-                    let (kind, n) = [(ThingKind::Ore, 0), (ThingKind::Ore, 1), (ThingKind::Ore, 2), (ThingKind::Bush, 0), (ThingKind::Lodestone, 0)].into_iter().find(|o| has(o.0, o.1)).unwrap_or_else(|| panic!("nothing stands there with {s:?} in it"));
+                    let (kind, n) = [(ThingKind::Ore, 0), (ThingKind::Ore, 1), (ThingKind::Ore, 2), (ThingKind::Ore, 3), (ThingKind::Bush, 0), (ThingKind::Lodestone, 0)].into_iter().find(|o| has(o.0, o.1)).unwrap_or_else(|| panic!("nothing stands there with {s:?} in it"));
                     let i = w.floor.add_thing(kind, 9.5, 6.5, 0).id;
                     (w.floor.things[i].n, w.player.x, w.player.y) = (n, 9.5, 6.5 + far);
                     for k in 0..40 { if l.knows(s, t) { break; } (w.player.ready_at, w.player.charges) = (0., 9); play(w, l, 0.7, Input { attack: true, pitch: 0.1 - (k % 20) as f32 * 0.04, ..still }); }
@@ -164,7 +186,7 @@ fn a_dinner_is_seen_by_whoever_is_there() {
 fn nothing_is_found_out_behind_a_wall() {
     let (mut w, mut l) = (room(), Learnt::default());
     (w.player.x, w.player.y) = (2.5, 11.4);
-    for y in 2..12 { let i = (y * w.floor.w + 4) as usize; w.floor.tiles[i] = map::Tile::Wall; }
+    for y in 2..12 { let i = (y * w.floor.w + 4) as usize; w.floor.tiles[i] = map::Tile::Wall; w.floor.flags[i] = map::SOLID | map::OPAQUE; }
     dummy(&mut w, 9.5, 6.5, true);
     w.lab_pour(Stuff::Oil, 9.5, 6.5);
     w.lab_light(9.5, 6.5);
@@ -425,7 +447,7 @@ fn everybody_and_everything_there_is_has_a_page() {
         assert!(ether::parts(k) || a.organs.is_empty() && a.bleeds.is_none() && !a.hard, "{k:?} is missing from `parts`");
         for o in a.organs { assert!(all.lost.contains(&(k, o.can)), "{k:?} {:?}", o.can); }
     }
-    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void Sand Gravel Earth) {
+    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void Glimmer Lightstone Bark Sap Sand Gravel Earth) {
         assert!(all.stuffs.contains(&s), "{s:?}");
         // A row of the bank that nothing is made of yet.
         if !codex::there(s) { println!("no page yet: {s:?}"); continue; }

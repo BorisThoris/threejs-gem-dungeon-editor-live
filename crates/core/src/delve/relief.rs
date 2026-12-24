@@ -3,6 +3,7 @@
 
 use super::layout::Plot;
 use crate::map::{Biome, DOOR_H, DoorKind, Floor, RoomKind, STEP, Tile, ThingKind};
+use crate::place::Shape;
 use crate::rng::Rng;
 use RoomKind::*;
 use ThingKind::*;
@@ -53,7 +54,7 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
 
     let mut q = vec![0i32; n];
     for r in 0..f.rooms.len() {
-        let (kind, biome) = (f.rooms[r].kind, f.rooms[r].biome);
+        let kind = f.rooms[r].kind;
         let m = &f.rooms[r];
         let all: Vec<usize> = (m.y..m.y + m.h).flat_map(|y| (m.x..m.x + m.w).map(move |x| (y * wide + x) as usize)).filter(|&i| f.room_at[i] == r as i16).collect();
         let (hall, lying) = (all.len() > HALL, m.w >= m.h);
@@ -66,8 +67,11 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
         let lie = if f.made_of(r).is_some_and(|m| m.sinks()) { Lie::Well } else { lie };
         // One that goes round something is too narrow for a well with a brim that wide, and what is let into it needs one.
         let brim = if f.made_of(r).is_some_and(|m| m.sinks()) && all.iter().all(|&i| rim[i] < 3) { 1 } else { 2 };
+        // What lies low has to have somewhere low to lie, and what must not come to it stands on the level.
+        let bed = f.made.iter().find(|m| m.room == r && m.what.hollows()).and_then(|m| Some((m.what, m.lies.first()?))).map(|(m, l)| (m, l.x as i32, l.y as i32));
         for &i in &all {
             let (rim, deep) = (rim[i], deep[i]);
+            if let Some(b) = bed { q[i] = -b.0.hollow(i as i32 % wide - b.1, i as i32 / wide - b.2); continue; }
             q[i] = match kind {
                 Normal | Treasure => match lie {
                     Lie::Level => 0,
@@ -89,7 +93,7 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
         for &i in &all {
             let (x, y) = (i as i32 % f.w, i as i32 / f.w);
             let vault = (LOW + (rim[i] - 1) as f32 * 0.5).min(top);
-            let mut c = match biome {
+            let mut c = match f.built_at(i) {
                 _ if hall || matches!(kind, Shrine | Exit | Arena) => if rim[i] < 3 { LOW } else { vault.max(top - 0.5) },
                 // Never touched by a mason.
                 Biome::Moss => { let mut h = Rng::new(salt ^ (y / 2 * 512 + x / 2) as u32); vault.min(top) - h.int(0, 2) as f32 * 0.25 }
@@ -141,6 +145,10 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
     }
     for &i in &open { f.ground[i] = q[i] as f32 * STEP; }
     for &i in &open { f.ceil[i] = if f.door_at[i] >= 0 { if f.doors[f.door_at[i] as usize].kind == DoorKind::Arch { ARCH } else { DOOR_H } } else if f.room_at[i] >= 0 { f.ceil[i].max(f.ground[i] + HEAD) } else { f.ceil[i] + f.ground[i].max(0.) }; }
+    // Where nobody built, the ground lies as it likes, with dice of its own.
+    for r in 0..f.rooms.len() {
+        if f.site(r).shape == Shape::Cave && matches!(f.rooms[r].kind, Normal | Treasure) { let salt = Rng::named(f.seed, &format!("cave{}:{r}", f.depth)).next(); super::caves::shape(f, r, super::caves::PLAIN, salt); }
+    }
     clad(f);
 }
 

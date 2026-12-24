@@ -195,9 +195,12 @@ impl Ui {
             if hit.go { if held { self.nav.sounds.push(3); } else { self.nav.sounds.push(1); acts.push(Action::Equip(a)); } }
         }
         arms.top(3.);
-        pen.line(arms.top(12.), Al::Left, "Relics", GOLD, On::Shade);
+        // A pair of which one has neither half is not told: that there is one is for the finding.
+        let some = |pair: Pair| pair.of().iter().any(|r| p.relics.contains(r));
+        let head = arms.top(12.);
+        if Pair::ALL.iter().any(|&q| some(q)) { pen.line(head, Al::Left, "Relics", GOLD, On::Shade); }
         let ph = ((arms.h + 2.) / 3.).clamp(24., 36.).floor();
-        for (i, &pair) in Pair::ALL.iter().enumerate() {
+        for (i, &pair) in Pair::ALL.iter().enumerate().filter(|(_, q)| some(**q)) {
             let at = arms.top(ph);
             let at = r(at.x, at.y, at.w, ph - 2.);
             let hit = self.nav.item(PAIRS + i as Id, at, None);
@@ -211,8 +214,7 @@ impl Ui {
             }
             let words = r(at.x + 58., at.y + ((at.h - 20.) / 2.).floor(), at.w - 62., 20.);
             pen.line(r(words.x, words.y, words.w, 9.), Al::Left, pair.name(), if whole { GOLD } else { DIM }, On::Shade);
-            let n = pair.of().iter().filter(|r| p.relics.contains(r)).count();
-            pen.line(r(words.x, words.y + 11., words.w, 9.), Al::Left, ["neither half", "one half of two", "whole"][n], if whole { TEAL } else { FAINT }, On::Shade);
+            pen.line(r(words.x, words.y + 11., words.w, 9.), Al::Left, if whole { "whole" } else { "one half of two" }, if whole { TEAL } else { FAINT }, On::Shade);
             if hit.on {
                 let of = pair.of();
                 let mut text = String::new();
@@ -392,7 +394,10 @@ impl Ui {
         let cols = if tall { 2 } else { 1 };
         let cw = (legend.w / cols as f32).floor();
         let mut n = 0;
-        let cell = |n: usize| r(legend.x + 6. + (n % cols) as f32 * cw, legend.y + 3. + (n / cols) as f32 * 13., cw - 8., 11.);
+        let grounds: Vec<_> = gem_core::nature::Bent::ALL.into_iter().filter(|b| self.chart.ground[*b as usize] && !chart::dark(w)).collect();
+        // Closer together when there is much to explain, sooner than leave some of it out.
+        let pitch = ((legend.h - 14.) / ((keys.len() + doors.len() + grounds.len()).div_ceil(cols).max(2) - 1) as f32).floor().clamp(10., 13.);
+        let cell = |n: usize| r(legend.x + 6. + (n % cols) as f32 * cw, legend.y + 3. + (n / cols) as f32 * pitch, cw - 8., 11.);
         let fits = |n: usize| cell(n).bottom() <= legend.bottom() + 1.;
         for (i, name) in keys { if !fits(n) { break; } let c = cell(n); pen.icon(i, c.x, c.y + 1.); pen.line(r(c.x + 13., c.y, c.w - 13., 9.), Al::Left, name, BROWN, On::Bare); n += 1; }
         for name in doors {
@@ -405,6 +410,13 @@ impl Ui {
                 if on { pen.rect(r(c.x + 1. + x as f32, c.y + 2. + y as f32, 1., 1.), match name { "Locked" => [160, 92, 20, 255], "Barred" => [120, 40, 30, 255], _ => [60, 56, 74, 255] }); }
             } }
             pen.line(r(c.x + 13., c.y, c.w - 13., 9.), Al::Left, name, BROWN, On::Bare);
+            n += 1;
+        }
+        for b in grounds {
+            if !fits(n) { break; }
+            let c = cell(n);
+            for i in 0..90i32 { if chart::hatch(b, 1., i % 10, i / 10) { let k = chart::hatched(b); pen.rect(r(c.x + (i % 10) as f32, c.y + (i / 10) as f32, 1., 1.), [k[0], k[1], k[2], 255]); } }
+            pen.line(r(c.x + 13., c.y, c.w - 13., 9.), Al::Left, chart::ground_name(b), BROWN, On::Bare);
             n += 1;
         }
         pen.dy = 0.;

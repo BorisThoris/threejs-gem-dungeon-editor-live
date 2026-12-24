@@ -100,13 +100,14 @@ fn whoever_walks_into_the_rot_walks_into_a_meal() {
     assert!(kinds(&w, MobKind::Rat) > 1 && kinds(&w, MobKind::Louse) > 0);
     w.floor.rooms[r].visited = false;
     // Out of the way, where coming in does not count.
-    let (had, blood) = (w.growth.cells.clone(), w.pools.cells.iter().filter(|c| { let p = w.pools.spot(c.at); w.floor.room_of(p.0, p.1) == r as i32 }).count());
+    let (had, blood) = (w.growth.cells.clone(), w.pools.cells.iter().filter(|c| { let p = w.pools.spot(c.at); w.floor.room_of(p.0, p.1) == r as i32 }).map(|c| (c.at, c.stuff, c.deep)).collect::<Vec<_>>());
     let at = (w.player.x, w.player.y);
     (w.player.x, w.player.y) = w.floor.start;
     wait(&mut w, 20.);
     let here = |p: (f32, f32)| w.floor.room_of(p.0, p.1) == r as i32;
     assert!(w.growth.cells.iter().filter(|c| here(w.growth.spot(c.at))).all(|c| had.contains(c)), "it grew");
-    assert_eq!(w.pools.cells.iter().filter(|c| here(w.pools.spot(c.at))).count(), blood, "it dried");
+    // There may be more: spikes come up in there all the same, and what ambles onto them runs out.
+    assert!(blood.len() > 3 && blood.iter().all(|b| w.pools.cells.iter().any(|c| (c.at, c.stuff) == (b.0, b.1) && c.deep >= b.2 - 1e-4)), "it dried");
     assert!(w.mobs.iter().all(|m| !here((m.x, m.y)) || m.maw.is_empty()), "somebody ate");
     (w.player.x, w.player.y) = at;
     let mut busy = false;

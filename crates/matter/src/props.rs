@@ -73,7 +73,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         }
         Stand => {
             m.put(mt(WOOD, -0.4), Shape::Cone(0.30, 0.22, 0.07), v(0., 0., 0.07)).join(0., mt(WOOD, -0.2), Shape::Cyl(0.10, 0.28, 0.01), v(0., 0., 0.35)).join(0., mt(WOOD, 0.3), Shape::Cyl(0.32, 0.04, 0.02), v(0., 0., 0.66));
-            m.put(mt(RED, -0.3), Shape::Cloth(Cloth { h: 0.30, top: 0.33, hem: 0.36, flat: 1., folds: 8., deep: 0.03, rag: 0., ..Cloth::PLAIN }), v(0., 0., 0.74));
+            m.put(mt(RED, -1.4), Shape::Cloth(Cloth { h: 0.30, top: 0.33, hem: 0.36, flat: 1., folds: 8., deep: 0.03, rag: 0., ..Cloth::PLAIN }), v(0., 0., 0.74));
             m.put(BRASS, Shape::Ring(0.345, 0.018), v(0., 0., 0.73));
         }
         Plinth => {
@@ -287,7 +287,8 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             for i in 0..7 {
                 let x = -0.30 + 0.10 * i as f32;
                 let w = |z: f32| 0.05 + 0.045 * (t * TAU - x * 5. - z * 2.5).sin() * z;
-                let tone = mt(RED, if i == 0 || i == 6 { -1.2 } else { -0.2 });
+                // Old wine: in the light of a lamp a purer red is louder than what burns.
+                let tone = mt(RED, if i == 0 || i == 6 { -2.1 } else { -1.4 });
                 let long = 1.05 - if i % 2 == 1 { 0.12 } else { 0. } - 0.10 * (3i32 - i).abs() as f32 * 0.5;
                 let q = |u: f32| v(x, 0.05 + w(u), 1.99 - long * u);
                 m.limb(tone, q(0.), q(0.5), 0.056, 0.056).join_limb(0., tone, q(0.5), q(1.), 0.056, 0.05);

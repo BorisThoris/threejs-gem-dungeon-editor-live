@@ -4,12 +4,11 @@
 
 use crate::fx::{Mark, ground};
 use crate::gpu::Gpu;
-use crate::level::{MAP, SUNK, solid};
+use crate::level::{MAP, solid};
 use crate::lens;
 use gem_core::World;
 use gem_core::inspect::Lens;
 use gem_core::traces::Trace;
-use gem_core::map::Tile;
 use gem_core::tuning::wet::CELLS;
 use gem_matter::{Meet, Stuff, bank::{MEETINGS, carries, rests, sears, slick}};
 
@@ -151,7 +150,7 @@ impl Pools {
         // Not through the ice on it, though.
         let mut runs = vec![None; (wide * high) as usize];
         for c in &w.pools.cells { runs[c.at as usize] = Some(carries(c.stuff) || c.under.is_some_and(|u| carries(u.0))); }
-        let wet = |c: i32| runs[c as usize].unwrap_or_else(|| w.floor.tiles[(c / wide / CELLS * w.floor.w + c % wide / CELLS) as usize] == Tile::Water);
+        let wet = |c: i32| runs[c as usize].unwrap_or_else(|| w.watery((c % wide) as f32 / CELLS as f32 + 0.1, (c / wide) as f32 / CELLS as f32 + 0.1));
         let (cx, cy) = ((x * CELLS as f32) as i32, (y * CELLS as f32) as i32);
         let near = (-1..=1).flat_map(|b| (-1..=1).map(move |a| (cx + a, cy + b))).filter(|c| c.0 >= 0 && c.1 >= 0 && c.0 < wide && c.1 < high).map(|c| c.1 * wide + c.0).find(|c| wet(*c));
         let Some(first) = near else { return };
@@ -190,14 +189,18 @@ fn on_open(f: gem_core::snow::Flakes, l: gem_core::litter::Fallen) -> (u8, u8) {
 
 /// What grows in a cell, in one number: four thicknesses to a stuff, and 0 for nothing.
 fn growing(c: &gem_core::wet::Cell) -> u8 { (c.stuff as u8 + 1) * 4 + (c.deep * 4.).ceil().clamp(1., 4.) as u8 - 1 }
-/// Rings go out from whatever wades through standing water, for as long as it moves. The player's come with each step (`fx.rs`).
+/// Rings go out from whatever wades through water, for as long as it moves: each from where it was when the ring began, as
+/// high as its feet are, and no further than the water goes. The player's come with each step (`fx.rs`).
 pub fn wakes(w: &World, to: &mut Vec<Mark>) {
     const LASTS: f32 = 1.1;
-    for m in w.mobs.iter().filter(|m| m.moving && !m.gone && m.h < 0.2 && w.floor.tile(m.x, m.y) == Tile::Water && w.pools.at(m.x, m.y).is_none()) {
+    let bare = |x: f32, y: f32| w.wades(x, y);
+    for m in w.mobs.iter().filter(|m| m.moving && !m.gone && m.h < 0.2 && bare(m.x, m.y)) {
         for k in 0..2 {
             let u = (w.time / LASTS + m.id as f32 * 0.37 + k as f32 * 0.5).fract();
-            let r = 0.18 + 0.75 * (1. - (1. - u) * (1. - u));
-            to.push(ground(9, m.x, m.y, w.floor.ground_at(m.x, m.y) - SUNK + 0.02, r + 0.1, [r, 0.03 + 0.05 * (1. - u), 1., 0.], [130, 190, 210], 0.35, 1. - u));
+            let (r, ago) = (0.25 + 0.6 * (1. - (1. - u) * (1. - u)), u * LASTS / gem_core::tuning::DT);
+            let (x, y) = (m.x - (m.x - m.px) * ago, m.y - (m.y - m.py) * ago);
+            if ![(r, 0.), (-r, 0.), (0., r), (0., -r)].iter().all(|o| bare(x + o.0, y + o.1)) { continue; }
+            to.push(ground(9, x, y, w.floor.ground_at(m.x, m.y) + w.stream_deep(m.x, m.y) + 0.02, r + 0.1, [r, 0.02 + 0.03 * (1. - u), 1., 0.], [130, 190, 210], 0.3, (u * 6.).min(1. - u)));
         }
     }
 }
@@ -252,13 +255,17 @@ mod tests {
         w.mobs[0].moving = true;
         wakes(&w, &mut to);
         assert!(to.is_empty(), "on dry stone");
-        let i = w.floor.idx(9.5, 7.);
-        w.floor.tiles[i] = Tile::Water;
+        for (x, y) in (8..11).flat_map(|x| (5..9).map(move |y| (x, y))) { let i = w.floor.idx(x as f32, y as f32); w.floor.tiles[i] = gem_core::map::Tile::Water; }
+        w.mobs[0].py = w.mobs[0].y - 0.01;
         wakes(&w, &mut to);
         assert_eq!(to.len(), 2);
+        assert!(to.iter().all(|r| r.pos[1] <= w.mobs[0].y) && to.iter().any(|r| r.pos[1] < w.mobs[0].y - 0.1), "they stay where they began");
         w.mobs[0].moving = false;
         wakes(&w, &mut to);
         assert_eq!(to.len(), 2, "it stands still");
+        (w.mobs[0].moving, w.mobs[0].x) = (true, 8.1);
+        wakes(&w, &mut to);
+        assert_eq!(to.len(), 2, "none goes over the edge");
     }
 
     /// By colour alone some would look alike, so whatever lies on a floor has a pattern too, and what does different things has another.

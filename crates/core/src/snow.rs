@@ -6,7 +6,6 @@
 //! `Sky::lying` is how deep it lies all over: what counts on floors below, where the clock goes on, and what a save has. When
 //! the land is opened the cells are laid by it.
 
-use crate::map::*;
 use crate::state::*;
 use crate::ether::Grain;
 use crate::tuning::{DT, season::BELOW, sky::{COVERS, MELTS}, snow::*, wet::CELLS};
@@ -14,6 +13,7 @@ use gem_matter::Stuff;
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Flakes { pub deep: u8, pub wet: u8, pub packed: u8 }
+crate::pack::pack!(Flakes { deep, wet, packed });
 
 #[derive(Clone, Default)]
 pub struct Snow {
@@ -25,6 +25,9 @@ pub struct Snow {
     /// How much of what falls stays in a cell, 100 for a middling one.
     lee: Vec<u8>, turn: usize,
 }
+// `rev` is for whoever draws it: see `past::takes_over`.
+crate::pack::pack!(Snow { w, h, cells, peak, all, open, wet, lee, turn } anew { rev: 0 });
+impl Snow { pub(crate) fn sane(&self, wide: i32, high: i32) -> bool { self.lee.len() == self.cells.len() && (self.cells.is_empty() || (self.w, self.h) == (wide, high) && self.cells.len() == (wide * high) as usize) } }
 
 /// The same for a cell every time, and another each round.
 fn whim(c: usize, round: usize) -> f32 { let h = (c as u32 ^ (round as u32).wrapping_mul(0x85eb_ca6b)).wrapping_mul(0x9e37_79b1); ((h ^ h >> 15).wrapping_mul(0x2c1b_3c6d) >> 8) as f32 / 16777216. }
@@ -143,7 +146,7 @@ impl World {
         }
     }
     /// Snow does not lie on what runs.
-    fn snow_floats(&self, x: f32, y: f32) -> bool { match self.pools.at(x, y) { Some((s, _)) => s.row().warmth.melts.is_none(), None => self.floor.tile(x, y) == Tile::Water } }
+    fn snow_floats(&self, x: f32, y: f32) -> bool { match self.pools.at(x, y) { Some((s, _)) => s.row().warmth.melts.is_none(), None => self.watery(x, y) } }
     /// How deep it lies at a point, 0 to 1.
     pub fn snow_at(&self, x: f32, y: f32) -> f32 { (self.snow.at(x, y).deep as f32 / FULL).min(1.) }
     /// How wet with melt the ground, or what lies on it, is there, 0 to 1. What rain has done is `Sky::soaked`.
@@ -153,17 +156,20 @@ impl World {
 
     pub(crate) fn snow_step(&mut self) {
         if !self.sky.on || self.snow.open == 0 { return; }
-        let (falls, rains) = (self.sky.snow, self.sky.rain);
+        // Out of the cloud over each place. Where nothing falls anywhere, nobody has to ask.
+        let (shed, snows) = (self.clouds.shed > 0., self.sky.snows());
         // Nothing lies, falls or runs: it is asleep.
-        if self.snow.all == 0 && self.snow.wet == 0 && falls <= 0. { if self.snow.peak > 0. { self.snow.peak = 0.; self.sky.lying = 0.; } return; }
+        if self.snow.all == 0 && self.snow.wet == 0 && !(shed && snows) { if self.snow.peak > 0. { self.snow.peak = 0.; self.sky.lying = 0.; } return; }
         let turn = self.snow.turn;
         self.snow.turn = turn.wrapping_add(1);
         let secs = SHARE as f32 * DT;
         let (round, mut c) = (turn / SHARE, turn % SHARE);
         while c < self.snow.cells.len() {
             let (f, l) = (self.snow.cells[c], self.snow.lee[c]);
-            if l > 0 && (falls > 0. || f.deep > 0 || f.wet > 0) {
+            if l > 0 && (shed && snows || f.deep > 0 || f.wet > 0) {
                 let (x, y) = self.pools.spot(c as u32);
+                let much = if shed { self.clouds.falls_at(x, y) } else { 0. };
+                let (falls, rains) = if snows { (much, 0.) } else { (0., much) };
                 let warm = self.sky.warm + self.about(x, y) - self.sky_air(x, y) + BELOW * self.sky.hearth(x, y);
                 let to = if self.snow_floats(x, y) { Flakes::default() } else { after(f, warm, falls, rains, l as f32 / 100., secs, whim(c, round)) };
                 self.snow.set(c, to);

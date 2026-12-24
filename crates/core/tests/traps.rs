@@ -37,9 +37,9 @@ fn pin(w: &mut World, s: f32, e: Ev) -> usize {
     }
     n
 }
-/// Until whatever is coming down has come down: a pillar that falls on somebody says nothing about a trap.
+/// Until whatever is coming down has come down: a pillar, a wall or the roof over it that falls on somebody says nothing about a trap.
 fn settle(w: &mut World) {
-    for _ in 0..20 { if w.building.falls.is_empty() && w.lost.iter().all(|l| l.rests) { return; } pin(w, 0.5, Ev::RoofFall); }
+    for _ in 0..60 { if w.building.falls.is_empty() && w.floor.walls.quiet() && w.building.frames.iter().all(|f| f.still) && w.lost.iter().all(|l| l.rests) { return; } pin(w, 0.5, Ev::RoofFall); }
 }
 fn dead(w: &World, id: u32) -> bool { w.mobs.iter().find(|m| m.id == id).is_none_or(|m| m.gone || m.mode == Mode::Dead) }
 fn guard(w: &mut World, x: f32, y: f32) -> u32 { w.lab_guard(x, y, false) }
@@ -88,6 +88,50 @@ fn the_warden_is_routed_by_two_bites_of_the_same_spikes() {
         step(&mut w, &Input::default());
     }
     assert!(fled && w.deeds.contains(&Deed::Routed));
+}
+
+/// Teeth that are in somebody do nothing more to them until they are out, whoever it is.
+#[test]
+fn whoever_stands_still_on_spikes_is_bitten_once_and_then_let_go() {
+    let (mut w, i) = room(ThingKind::Spikes);
+    put(&mut w, AT.0, AT.1);
+    assert_eq!(pin(&mut w, 3.2, Ev::Hurt), 1);
+    assert_eq!((w.floor.things[i].state, w.floor.things[i].on), (2, true), "they are still in");
+    assert_eq!(pin(&mut w, 0.3, Ev::SpikesArm), 1, "worked loose, and set off again by the same feet");
+    assert_eq!(w.trap_underfoot().map(|t| t.id), Some(i));
+    assert_eq!(pin(&mut w, 3., Ev::Hurt), 1);
+    let (mut w, _) = room(ThingKind::Spikes);
+    w.lab_beast(MobKind::Warden, AT.0, AT.1);
+    assert_eq!(pin(&mut w, 3.2, Ev::WardenStagger), 1);
+    // A pit with teeth in it is no worse.
+    let (mut w, _) = room(ThingKind::Flag);
+    put(&mut w, AT.0, AT.1);
+    assert_eq!(pin(&mut w, 3.2, Ev::Hurt), 1);
+}
+#[test]
+fn whoever_gets_off_spikes_is_rid_of_them_and_they_take_the_next() {
+    let (mut w, i) = room(ThingKind::Spikes);
+    put(&mut w, AT.0, AT.1);
+    assert_eq!(pin(&mut w, 0.5, Ev::Hurt), 1);
+    assert!(w.notice.starts_with("Keep moving"), "{}", w.notice);
+    put(&mut w, 3.5, 10.5);
+    assert_eq!(pin(&mut w, 0.1, Ev::Hurt), 0);
+    assert!(w.trap_underfoot().is_none() && !w.floor.things[i].on);
+    let g = guard(&mut w, AT.0, AT.1);
+    pin(&mut w, 0.1, Ev::Kill);
+    assert!(dead(&w, g), "they are out, and he walks into them");
+}
+#[test]
+fn whoever_does_not_stop_on_spikes_is_not_bitten() {
+    let (mut w, _) = room(ThingKind::Spikes);
+    put(&mut w, AT.0 - 1.5, AT.1);
+    let (mut armed, mut hurt) = (0, 0);
+    for _ in 0..90 {
+        w.events.clear();
+        step(&mut w, &Input { mx: 1., aim: Some(0.), ..Default::default() });
+        for e in &w.events { armed += (e.kind == Ev::SpikesArm) as u32; hurt += (e.kind == Ev::Hurt) as u32; }
+    }
+    assert!(w.player.x > AT.0 + 0.6 && (armed, hurt) == (1, 0), "at {}, {armed} armed, {hurt} hurt", w.player.x);
 }
 
 // ---------------------------------------------------------------- broken

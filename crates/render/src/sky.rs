@@ -19,9 +19,27 @@ pub struct Day {
     pub tints: palette::Tints,
 }
 
-impl Default for Day { fn default() -> Day { let o = [0.; 3]; Day { to: o, light: o, fill: o, top: o, low: o, sun: o, moon: o, stars: 0., cloud: 0., tints: [[0.; 4]; palette::ROOM] } } }
+/// Under the ground: no light and no sky, but earth has its colour there too (`EARTH` in level.rs).
+impl Default for Day { fn default() -> Day { let o = [0.; 3]; Day { to: o, light: o, fill: o, top: o, low: o, sun: o, moon: o, stars: 0., cloud: 0., tints: palette::stuff() } } }
 fn ramp(a: f32, b: f32, v: f32) -> f32 { let k = ((v - a) / (b - a)).clamp(0., 1.); k * k * (3. - 2. * k) }
 
+/// The lights that fall, as the shader has them: where from and how bright, where to and how far on. One that comes down is
+/// below 0, and its tail ends where the thing itself is seen from here.
+pub fn falls(w: &gem_core::World, eye: V3, ground: impl Fn(f32, f32) -> f32) -> [[f32; 4]; 8] {
+    let mut out = [[0.; 4]; 8];
+    for (k, l) in w.falling().iter().take(4).enumerate() {
+        let (mut to, mut t, mut bright) = (l.to, l.t, l.bright);
+        if l.real {
+            let Some((x, y, h, _)) = w.star_at() else { continue };
+            let d = [x - eye[0], y - eye[1], h + ground(x, y) - eye[2]];
+            let far = d[0].hypot(d[1]).hypot(d[2]).max(0.1);
+            (to, t, bright) = ((d[0] / far, d[1] / far, d[2] / far), 1., -bright);
+        }
+        else { bright *= (t * 8.).min((1. - t) * 5.).clamp(0.02, 1.); }
+        (out[k * 2], out[k * 2 + 1]) = ([l.from.0, l.from.1, l.from.2, bright], [to.0, to.1, to.2, t]);
+    }
+    out
+}
 /// What is up there now and then: a red moon, lights in the north, lanterns, a rainbow, 0 to 1 each.
 pub fn omens(s: &gem_core::sky::Sky) -> [f32; 4] {
     use gem_core::nights::Night;
@@ -75,6 +93,13 @@ mod tests {
         let mut noon = day(12., 0.);
         noon.redden(0.);
         assert_eq!(noon.light, day(12., 0.).light);
+    }
+    /// Earth comes through walls down there, and a place without a sky still has to say what colour it is.
+    #[test]
+    fn earth_has_a_colour_under_the_ground() {
+        let (below, noon) = (Day::default().tints, day(12., 0.).tints);
+        for name in ["path_dark", "path_light"] { let k = palette::NAMES.iter().position(|n| n.0 == name).unwrap(); assert!(below[k] == noon[k] && below[k][0] > 0.05, "{name}: {:?}", below[k]); }
+        assert_eq!((below[palette::SUN], below[palette::SKY_TOP]), ([0.; 4], [0.; 4]));
     }
     /// Night is dark, noon is bright, and nothing jumps when the sun hands over to the moon.
     #[test]

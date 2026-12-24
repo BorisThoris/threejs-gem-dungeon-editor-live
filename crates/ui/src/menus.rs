@@ -108,10 +108,14 @@ impl Ui {
                 pen.icon(Icon::ArrowR, x + push - 10., ty);
                 if tall { pen.icon(Icon::ArrowL, x + b + 6., ty); }
             }
-            // Until a save holds more than the start of the floor.
+            // Where the run stands that is gone on with.
             if i == 0 {
                 let at = if cols > 1 { r(x + push, y + step - 9., 140., 8.) } else { let x = x + push + b + 16.; r(x, y, ctx.w - x - 4., step) };
-                pen.line(at, Al::Left, "starts the floor again", DIM, On::World);
+                // Where a phone is too narrow for that, the lives stand under the place.
+                match self.kept.split_once(", ").filter(|_| pen.measure(false, &self.kept) > at.w) {
+                    Some((place, lives)) => for (k, part) in [place, lives].into_iter().enumerate() { pen.line(r(at.x, at.y + (at.h / 2.).floor() - 9. + k as f32 * 9., at.w, 9.), Al::Left, part, DIM, On::World); },
+                    None => { pen.line(at, Al::Left, &self.kept, DIM, On::World); }
+                }
             }
             pen.alpha = 1.;
             col = (col + 1) % cols;

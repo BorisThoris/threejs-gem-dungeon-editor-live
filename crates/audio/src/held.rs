@@ -10,7 +10,8 @@ mod open;
 #[repr(usize)]
 pub enum Hum {
     /// The room itself. x: biome.
-    Air,
+    Air, /// The same for what begins next to it, where there is any of that.
+    Air2,
     /// Braziers and torches.
     Fire, Water,
     /// x: 0 about its business .. 1 coming for you.
@@ -35,8 +36,8 @@ pub enum Hum {
     /// Out of doors (`open`). x: how hard it blows; how hard it falls; 0 by day and 1 by night.
     Wind, Rain, Small,
 }
-pub const HUMS: usize = 30;
-pub const ALL: [Hum; HUMS] = [Hum::Air, Hum::Fire, Hum::Water, Hum::Warden, Hum::Wisp, Hum::Sentry, Hum::Reaper, Hum::Heart, Hum::Fuse, Hum::Bats, Hum::Moth, Hum::Arena, Hum::Crown, Hum::Ward,
+pub const HUMS: usize = 31;
+pub const ALL: [Hum; HUMS] = [Hum::Air, Hum::Air2, Hum::Fire, Hum::Water, Hum::Warden, Hum::Wisp, Hum::Sentry, Hum::Reaper, Hum::Heart, Hum::Fuse, Hum::Bats, Hum::Moth, Hum::Arena, Hum::Crown, Hum::Ward,
     Hum::Bones, Hum::Bones2, Hum::Bones3, Hum::Wings, Hum::Purse, Hum::Claws, Hum::Keeper, Hum::Blaze, Hum::Crawl, Hum::Crawl2, Hum::Crawl3, Hum::Husk, Hum::Settle,
     Hum::Wind, Hum::Rain, Hum::Small];
 
@@ -109,7 +110,7 @@ impl State {
         self.timer = (0.3 + 1.4 * self.dice.unit()) / rate.max(0.01);
         true
     }
-    fn place(&self, gain: f32, wet: f32) -> Place { Place { gain: self.now.gain * gain, pan: self.now.pan, cut: self.now.cut, wet } }
+    fn place(&self, gain: f32, wet: f32) -> Place { Place { gain: self.now.gain * gain, pan: self.now.pan, cut: self.now.cut, wet, late: 0. } }
 }
 
 /// Something that knocks as it goes: a run of small ones, spawned in the creature's own place.
@@ -127,7 +128,7 @@ fn voice(h: Hum, s: &mut State, b: &mut Buf, sr: f32, pool: &mut Pool, chord: &[
     let hz = |m: f32| midi(m) / sr;
     match h {
         Hum::Wind => open::wind(s, b, sr), Hum::Rain => open::rain(s, b, sr), Hum::Small => open::small(s, b, sr, pool),
-        Hum::Air => {
+        Hum::Air | Hum::Air2 => {
             let a = &AIR[(x + 0.5).clamp(0., 5.) as usize];
             let (u, v) = (s.sway(0, 0.071, sr), s.sway(1, 0.113, sr));
             s.f[0].set(a[0] * (0.8 + 0.4 * u), a[1], sr);

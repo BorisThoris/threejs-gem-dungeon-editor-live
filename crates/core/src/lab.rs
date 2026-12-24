@@ -48,6 +48,24 @@ impl World {
         w.sim.checkpoint.clear();
         w
     }
+    /// The same room built as the Moss is, with nothing in it but two braziers, and roots over its walls and roof.
+    pub fn lab_roots(seed: u32) -> World {
+        let mut f = Floor::lab(seed);
+        f.rooms[0].biome = Biome::Moss;
+        f.rooms[0].name = "The Root Room";
+        f.things.retain(|t| t.kind == ThingKind::Brazier);
+        for (i, t) in f.things.iter_mut().enumerate() { t.id = i; }
+        f.spawns.clear();
+        // Water in one corner, so that one sees what they are after.
+        for y in 2..4 { for x in 12..16 { let i = (y * f.w + x) as usize; f.tiles[i] = Tile::Water; } }
+        let mut w = World::lab_on(f);
+        w.roots_lab();
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
+        w.player.weapons = crate::data::Weapon::ALL.to_vec();
+        w.player.face = -std::f32::consts::FRAC_PI_2;
+        w.sim.checkpoint.clear();
+        w
+    }
     /// A floor as it is when somebody first comes down to it.
     pub fn lab_on(f: Floor) -> World { let mut w = World::new(f.seed, crate::data::Delver::ALL[0]); w.depth = f.depth; w.sim.lab = true; w.open(f); w }
     /// A room made of something, off a floor the dungeon would really have, with nobody on it but who belongs there. Seeds are
@@ -72,6 +90,17 @@ impl World {
         (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1);
         (p.lives, p.max_lives, p.charges, p.face) = (9, 9, 12, (mid.1 - at.1).atan2(mid.0 - at.0));
         p.weapons = crate::data::Weapon::ALL.to_vec();
+        w.sim.checkpoint.clear();
+        w
+    }
+    /// A cave by itself, looking to where one sees most of it.
+    pub fn lab_cave(f: Floor) -> World {
+        let mut w = World::lab_on(f);
+        let (f, (x, y)) = (&w.floor, w.floor.start);
+        let sum = |a: f32| (-4..=4).map(|k| { let a = a + k as f32 * 0.16; (1..80).take_while(|d| f.tile(x + a.cos() * *d as f32 * 0.25, y + a.sin() * *d as f32 * 0.25).open()).count() }).sum::<usize>();
+        let face = (0..32).map(|k| k as f32 * std::f32::consts::TAU / 32.).max_by_key(|a| sum(*a)).unwrap();
+        (w.player.lives, w.player.max_lives, w.player.charges, w.player.face) = (9, 9, 12, face);
+        w.player.weapons = crate::data::Weapon::ALL.to_vec();
         w.sim.checkpoint.clear();
         w
     }
@@ -171,9 +200,14 @@ impl World {
     /// Pours something out where the inspector points.
     pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) {
         if stuff.row().grows.is_some() { self.growth_sow(stuff, x, y, 14.); }
+        else if crate::smoke::only_air(stuff) { self.gas_pour(stuff, x, y, 6., 0.9); }
         else if stuff.row().flow.is_none() { for k in 0..12 { let a = k as f32 * 2.4; let to = (x + a.cos() * 0.15, y + a.sin() * 0.15); let (x, y) = if self.floor.tile(to.0, to.1).open() { to } else { (x, y) }; self.free(crate::ether::Grain::new(x, y, 0.1, (0., 0., 0.), [187, 166, 127], stuff, crate::ether::Mind::Fly).worthy(0.01)); } }
         else { self.pour(stuff, x, y, 6.); }
     }
+    /// Lets so many tilefuls of what hangs in the air out there, `each` to a tile at most.
+    pub fn lab_gas(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32, much: f32, each: f32) { self.gas_pour(stuff, x, y, much, each); }
+    /// Takes a door off its hinges.
+    pub fn lab_off_hinges(&mut self, door: usize) { self.burst(door, 0.); }
     /// A light over the floor there that chills what is under it.
     pub fn lab_wisp(&mut self, x: f32, y: f32) -> u32 { self.spawn(MobKind::Wisp, x, y).id }
     /// Fire on the player's blade.
@@ -195,10 +229,34 @@ impl World {
     }
     /// Lays a bomb that is about to go off.
     pub fn lab_bomb(&mut self, x: f32, y: f32) { let t = self.floor.add_thing(ThingKind::Bomb, x, y, 0); (t.on, t.t) = (true, 0.3); }
+    /// A noise, heard so far off.
+    pub fn lab_noise(&mut self, x: f32, y: f32, r: f32) { self.noise(x, y, r, false); }
+    /// One loose grain in the air, as a blow would leave it.
+    pub fn lab_spilt(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32, worth: f32) { let g = crate::ether::Grain::new(x, y, 0.3, (0., 0., 0.), crate::tries::tint(stuff, self.grains.len()), stuff, crate::ether::Mind::Fly).worthy(worth); self.free(g); }
     /// Sets a spore cap down.
     pub fn lab_cap(&mut self, x: f32, y: f32) -> usize { let i = self.floor.add_thing(ThingKind::Sporecap, x, y, 0).id; self.sim.caps.push(i); i }
     /// What is across a doorway: planks, a grate for so long, or neither.
     pub fn lab_bar(&mut self, door: usize, planks: bool, grate: f32) { let until = if grate > 0. { self.time + grate } else { 0. }; let d = &mut self.floor.doors[door]; (d.barred, d.grate_until) = (planks, until); self.sim.dirty = true; }
+    /// One loose grain, let go of at that height.
+    pub fn lab_mote(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32, h: f32) { self.free(crate::ether::Grain::new(x, y, h, (0., 0., 0.), [207, 157, 180], stuff, crate::ether::Mind::Fly).worthy(0.01)); }
+    /// A whole figure as a piece, with its foot at that height.
+    pub fn lab_piece(&mut self, f: gem_matter::Figure, x: f32, y: f32, h: f32) -> u32 { self.lay_piece(f, gem_matter::V(x, y, h), gem_matter::yaw(0.)) }
+    /// From here on this is the lab, wherever it is: with the laws that are only tried there.
+    pub fn lab_laws(&mut self) { self.sim.lab = true; }
+    /// The land as one finds it who comes up now.
+    pub fn lab_land_again(&mut self) { self.sky_lay(); self.stars_lay(); }
+    /// A star comes down there, under whatever sky there is.
+    pub fn lab_star(&mut self, x: f32, y: f32) { self.star_comes(x, y); }
+    /// What a whole figure weighs, in grains of stone.
+    pub fn lab_weighs(f: gem_matter::Figure) -> f32 { crate::shards::weight(f, &crate::ether::Body::of(f, true, 0)) }
+    /// How much of what they bear lies on the chains there are.
+    pub fn chains_asked(&self) -> Vec<f32> { self.lost.iter().filter_map(|l| Some(l.shard.as_ref()?.tie?.asked)).collect() }
+    /// The chain of that number comes off its bolt and what it held.
+    pub fn lab_unchain(&mut self, n: usize) {
+        let Some(k) = self.lost.iter().enumerate().filter(|(_, l)| l.shard.as_ref().is_some_and(|s| s.tie.is_some())).map(|(k, _)| k).nth(n) else { return };
+        let on = self.lost.swap_remove(k).shard.and_then(|s| s.tie).expect("it had one").on;
+        self.unmoored(on);
+    }
     /// Stands a pillar somewhere.
     pub fn lab_pillar(&mut self, x: f32, y: f32) -> usize { self.lab_rest(ThingKind::Pillar, x, y) }
     /// A door of planks that stands by itself, seen from the west or the east.
@@ -268,6 +326,21 @@ impl World {
     }
     /// The power to hand, worked at once: whether anything came of it.
     pub fn lab_work(&mut self) -> bool { let n = self.events.len(); self.work(); self.events[n..].iter().any(|e| e.kind == crate::Ev::Worked) }
+    /// How much more of a stuff there is than when everything stood whole: what is kept, on its way and lying about, less what is
+    /// missing from the furniture and what is owed for mending it. No round of breaking and mending may make it more.
+    pub fn lab_ledger(&self, s: gem_matter::Stuff) -> i64 {
+        let has = |b: &crate::ether::Body| b.skin.iter().filter(|k| k.held && k.stuff == s).count() as i64;
+        let (mut had, mut has_now) = (0, 0);
+        for (i, t) in self.floor.things.iter().enumerate() {
+            let Some((f, _)) = crate::props::stance(t) else { continue };
+            let p = self.props.iter().find(|p| p.thing == i);
+            if p.is_none() && !t.gone { continue; }
+            had += gem_matter::plan(f).slots.iter().filter(|k| k.stuff == s).count() as i64;
+            if !t.gone { has_now += p.map_or(0, |p| has(&p.body)); }
+        }
+        let loose = self.grains.iter().filter(|g| g.stuff == s).count() as i64 + self.lost.iter().map(|l| has(&l.body)).sum::<i64>();
+        self.player.craft.store.of(s) as i64 + loose + has_now - had - self.sim.owing[s as usize] as i64
+    }
     /// So much of a stuff in the store, and an edge of it, or something it is wet with, on the weapon in hand.
     pub fn lab_store(&mut self, stuff: gem_matter::Stuff, n: u16) { self.player.craft.store.add(stuff, n); }
     pub fn lab_edge(&mut self, stuff: gem_matter::Stuff) {
@@ -295,6 +368,7 @@ impl World {
                 "ice" => { let z = w.secrets.frozen.first()?; (z.at, z.room) }
                 "iron" | "crystal" | "gold" => thing(w.secrets.seams.iter().find(|s| format!("{:?}", crate::secrets::Ore::of(&f.things[s.thing])).to_lowercase() == what)?.thing),
                 "Statue" | "Pillar" | "Crate" | "Barrel" => thing(w.secrets.stowed.iter().find(|s| format!("{:?}", f.things[s.thing].kind) == what && !matches!(s.what, crate::secrets::What::Slip(_)))?.thing),
+                "Mouth" => { let m = w.secrets.mouth?; (m.lip(), m.room) }
                 // What leads to one from next door: a giant's rib through the wall, a light of the dark roof.
                 "Stray" => { let m = w.wonder.as_ref()?; thing(f.things.iter().find(|t| t.kind == ThingKind::Wonder && t.room != m.room)?.id) }
                 "Glint" => { let m = w.wonder.as_ref()?; let p = *m.lights.iter().find(|p| f.room_of(p.0, p.1) != m.room as i32)?; (p, f.room_of(p.0, p.1) as usize) }
