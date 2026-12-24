@@ -3,7 +3,7 @@
 use gem_core::paving::TILE;
 use gem_core::map::*;
 use gem_core::*;
-use gem_core::tuning::EYE_H;
+use gem_core::tuning::{EYE_H, FLOORS};
 use gem_matter::Figure;
 
 fn open(w: &World, x: i32, y: i32) -> bool { w.floor.tile(x as f32 + 0.5, y as f32 + 0.5).open() }
@@ -138,10 +138,6 @@ fn no_way_that_is_dug_leads_past_a_lock() {
 #[test]
 fn a_blow_that_does_nothing_says_so() {
     let mut w = with_pick(Biome::Stone, 1);
-    (w.player.x, w.player.y) = (4.5, 8.5);
-    w.step(&Input { aim: Some(0.), pitch: -1.1, attack: true, ..Default::default() });
-    go(&mut w, &Input { aim: Some(0.), pitch: -1.1, ..Default::default() }, 0.8);
-    assert!(w.notice.contains("rock under this"), "{}", w.notice);
     w.floor.walls.may.fill(None);
     (w.player.x, w.player.y) = (6.4, 8.5);
     blow(&mut w, 8.5, 1.3);
@@ -156,6 +152,37 @@ fn it_is_heard() {
     w.player.x = 6.4;
     for _ in 0..3 { blow(&mut w, 4.5, 1.3); }
     assert!(w.mobs[0].mode != Mode::Sleep, "slept through it");
+}
+
+/// Between two rows of something it goes where one looks, and what stands there stays whole; what is in the way does not.
+#[test]
+fn a_blow_at_the_floor_does_not_sweep() {
+    for (dx, dy, whole) in [(1., 1.2, true), (1., -1.2, true), (1., 0., false)] {
+        let mut w = World::new(seed(3), Delver::ALL[0]);
+        w.lab_pick();
+        let (x, y) = stands_on(3, &w).unwrap();
+        (w.player.x, w.player.y) = (x, y);
+        w.floor.add_thing(ThingKind::Crate, x + dx, y + dy, 0);
+        let left = |w: &World| { let i = w.floor.things.iter().rposition(|t| t.kind == ThingKind::Crate && t.x == x + dx && t.y == y + dy); i.map(|i| (w.floor.things[i].gone, w.prop(i).map(|p| p.body.left))) };
+        down(&mut w, 1.);
+        assert_eq!(left(&w).is_some_and(|l| !l.0 && l.1.is_none()), whole, "{dx} {dy}: {:?}", left(&w));
+        assert_eq!(slab(&w, x + 1., y).is_some(), whole, "{dx} {dy}");
+    }
+}
+
+/// Down as well as along; and it wears the point.
+#[test]
+fn a_floor_is_heard_too() {
+    let mut w = World::new(seed(3), Delver::ALL[0]);
+    w.lab_pick();
+    let (x, y) = stands_on(3, &w).unwrap();
+    w.mobs.clear();
+    (w.player.x, w.player.y, w.player.lives) = (x, y, 9);
+    let id = w.lab_guard(x - 2., y, false);
+    w.mobs[0].set(Mode::Sleep);
+    for _ in 0..3 { w.player.ready_at = 0.; let i = Input { aim: Some(0.), pitch: -0.9, ..Default::default() }; w.step(&Input { attack: true, ..i }); go(&mut w, &i, 0.75); }
+    assert!(w.mobs.iter().any(|m| m.id == id && m.mode != Mode::Sleep), "slept through it");
+    assert!(w.player.gear.dull[Weapon::Found as usize] > 0.);
 }
 
 /// A roof picked at gives in the end, and not at the first blow.
@@ -197,4 +224,118 @@ fn one_lies_in_a_mine() {
     } }
     println!("{picks} picks on {floors} floors, {mines} with a mine");
     assert!(mines > 5);
+}
+
+fn slab(w: &World, x: f32, y: f32) -> Option<&Thing> { w.floor.things.iter().find(|t| t.kind == ThingKind::Slab && t.x == x && t.y == y) }
+/// One blow at the floor, so far before the feet, looking east.
+fn down(w: &mut World, far: f32) {
+    let i = Input { aim: Some(0.), pitch: -((EYE_H - 0.1) / far).atan(), ..Default::default() };
+    w.player.ready_at = 0.;
+    w.player.lives = 9;
+    w.mobs.clear();
+    w.step(&Input { attack: true, ..i });
+    go(w, &i, 0.75);
+}
+/// Somewhere on a real floor with level ground before it, and nothing on that.
+fn stands_on(n: u32, w: &World) -> Option<(f32, f32)> {
+    let f = &w.floor;
+    let lies = |x: i32, y: i32| w.lost.iter().any(|l| (l.at.0 - x as f32 - 0.5).abs() < 1.5 && (l.at.1 - y as f32 - 0.5).abs() < 1.5);
+    let free = |x: i32, y: i32| !lies(x, y) && { let i = (y * f.w + x) as usize; f.tiles[i] == Tile::Floor && f.room_at[i] >= 0 && f.rooms[f.room_at[i] as usize].kind == RoomKind::Normal && f.flags[i] & (SOLID | OPAQUE) == 0 && f.door_at[i] < 0 && f.ground[i] == 0. && w.pools.at(x as f32 + 0.5, y as f32 + 0.5).is_none() && !f.things.iter().any(|t| !t.gone && (t.x - x as f32 - 0.5).hypot(t.y - y as f32 - 0.5) < 1.2) };
+    let all: Vec<(i32, i32)> = (3..f.h - 3).flat_map(|y| (3..f.w - 3).map(move |x| (x, y))).filter(|p| (0..3).all(|k| free(p.0 + k, p.1))).collect();
+    (!all.is_empty()).then(|| all[n as usize * 7919 % all.len()]).map(|p| (p.0 as f32 + 0.5, p.1 as f32 + 0.5))
+}
+
+/// Through the floor, in as many blows as a wall of the same would take, with a warning; and whoever goes down it is on their
+/// feet below, and can go on from there.
+#[test]
+fn a_floor_is_dug_through() {
+    let (mut through, mut refused, mut iron) = (0, 0, 0);
+    for n in 0..40 {
+        let mut w = World::new(seed(n), Delver::ALL[0]);
+        w.mobs.clear();
+        w.lab_pick();
+        let Some((x, y)) = stands_on(n, &w) else { continue };
+        (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
+        let depth = w.depth;
+        let (mut blows, mut said) = (0, false);
+        while slab(&w, x + 1., y).is_none_or(|t| t.state < 2) && blows < 40 {
+            (w.player.x, w.player.y) = (x, y);
+            down(&mut w, 1.);
+            blows += 1;
+            said |= w.notice.contains("hollow");
+            if slab(&w, x + 1., y).is_none() { break; }
+            if w.notice.contains("rings on iron") { break; }
+            assert!(slab(&w, x + 1., y).is_none_or(|t| t.state < 2) || said, "seed {n}: nobody heard it coming");
+        }
+        if slab(&w, x + 1., y).is_none() { refused += 1; assert!(w.notice.contains("trodden") || w.notice.contains("laid to stay"), "{}", w.notice); continue; }
+        if w.notice.contains("rings on iron") { iron += 1; for _ in 0..12 { down(&mut w, 1.); } assert!(slab(&w, x + 1., y).unwrap().state == 0); continue; }
+        // Rock takes sixteen, and what is softer fewer.
+        assert!((4..=20).contains(&blows), "seed {n}: {blows} blows");
+        go(&mut w, &Input::default(), 1.5);
+        assert_eq!(slab(&w, x + 1., y).unwrap().state, 3, "seed {n}");
+        assert_eq!(w.depth, depth, "whoever stands beside it stays");
+        w.audit().unwrap();
+        let use_ = Input { aim: Some(0.), pitch: -0.8, use_: true, ..Default::default() };
+        for _ in 0..90 { if w.depth > depth { break; } w.step(&Input { use_: false, ..use_ }); w.step(&use_); }
+        assert_eq!(w.depth, depth + 1, "seed {n}: {:?}", w.prompt);
+        assert!(w.player.owed > 0, "seed {n}: the toll is still asked for");
+        println!("seed {n}: owes {} of {}, {blows} blows, {} dull", w.player.owed, w.toll, w.player.gear.dull[Weapon::Found as usize]);
+        w.way_on().unwrap();
+        w.audit().unwrap();
+        through += 1;
+    }
+    println!("{through} through, {refused} refused, {iron} met by iron");
+    assert!(through >= 20, "{through}");
+}
+
+/// Under one's own feet: it cracks, it can be stepped off, and who does not goes down.
+#[test]
+fn who_digs_under_themselves_goes_down_with_it() {
+    for steps_off in [true, false] {
+        let (mut w, x, y) = (0..40).find_map(|n| { let mut w = World::new(seed(n), Delver::ALL[0]); w.mobs.clear(); w.lab_pick(); let (x, y) = stands_on(n, &w)?; (w.player.x, w.player.y, w.player.px, w.player.py) = (x + 0.6, y, x + 0.6, y); down(&mut w, 0.7); slab(&w, x + 1., y)?; Some((w, x, y)) }).unwrap();
+        let mut cracked = false;
+        for _ in 0..40 {
+            if w.depth > 1 { break; }
+            let state = slab(&w, x + 1., y).unwrap().state;
+            cracked |= state > 0;
+            if state > 0 && steps_off { break; }
+            (w.player.x, w.player.y) = (x + 0.6, y);
+            down(&mut w, 0.7);
+        }
+        if steps_off { (w.player.x, w.player.y) = (x, y); go(&mut w, &Input::default(), 3.); assert_eq!(w.depth, 1); } else { assert_eq!(w.depth, 2); }
+        assert!(cracked || !steps_off);
+    }
+}
+
+/// Never where it would cut something off, by a stair, or in a room that shuts; and not on the last floor.
+#[test]
+fn some_ground_was_laid_to_stay() {
+    let mut w = World::new(seed(1), Delver::ALL[0]);
+    w.mobs.clear();
+    w.lab_pick();
+    let s = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs).map(|t| { let o = t.out(); (t.x + o.0 * 1.2, t.y + o.1 * 1.2) }).unwrap();
+    (w.player.x, w.player.y) = s;
+    for _ in 0..4 { down(&mut w, 0.5); (w.player.x, w.player.y) = s; }
+    assert!(w.floor.things.iter().all(|t| !gem_core::ground::dug(t)), "{}", w.notice);
+    let mut w = World::lab_on(Floor::generate(seed(2), FLOORS, Options::default()));
+    w.depth = FLOORS;
+    w.mobs.clear();
+    w.lab_pick();
+    let (x, y) = stands_on(2, &w).unwrap();
+    (w.player.x, w.player.y) = (x, y);
+    down(&mut w, 1.);
+    assert!(w.notice.contains("nothing but rock"), "{}", w.notice);
+}
+
+/// A hole half dug is half dug after a save.
+#[test]
+fn a_pit_is_kept() {
+    let (mut w, x, y) = (0..40).find_map(|n| { let mut w = World::new(seed(n), Delver::ALL[0]); w.mobs.clear(); w.lab_pick(); let (x, y) = stands_on(n, &w)?; (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y); for _ in 0..6 { down(&mut w, 1.); (w.player.x, w.player.y) = (x, y); } slab(&w, x + 1., y)?; Some((w, x, y)) }).unwrap();
+    let mut again = World::save_unpack(&w.save_pack()).0.expect("a save");
+    let (a, b) = (slab(&w, x + 1., y).unwrap(), slab(&again, x + 1., y).unwrap());
+    println!("{} {} {} {}", a.t, b.t, w.floor.ground_at(x + 1., y), again.floor.ground_at(x + 1., y));
+    assert!(a.t > 0.2 && a.t == b.t && w.floor.ground_at(x + 1., y) < 0. && w.floor.ground_at(x + 1., y) == again.floor.ground_at(x + 1., y));
+    down(&mut w, 1.);
+    down(&mut again, 1.);
+    assert_eq!(slab(&w, x + 1., y).unwrap().t, slab(&again, x + 1., y).unwrap().t);
 }
