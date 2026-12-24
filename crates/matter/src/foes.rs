@@ -143,13 +143,18 @@ pub(crate) const RIM: Mat = STEEL.up(-0.1);
 /// The lantern makes fire of any rust there is: little of it, and dark.
 const SCALE: Mat = mt(RUST, -1.5);
 fn pits(p: V) -> f32 { let a = (p.1 * 31. + p.2 * 17.).sin() * (p.2 * 37. - p.0 * 23.).sin(); if a > 0.86 { -0.8 } else if a < -0.93 { 0.5 } else { 0. } }
+/// What goes under iron: quilted, and gone the brown of old leather. The stitches run up and down and round.
+const PADDING: Mat = mt(LEATHER, -0.2).pat(quilt);
+fn quilt(p: V) -> f32 { if (p.2 * 52.).sin() > 0.72 || (p.1.atan2(p.0) * 7.).sin() > 0.86 { -1.1 } else { 0. } }
 /// The same bones in the armour of a gaoler's man. It was made for somebody with flesh on him, so it stands off them, and
-/// hangs on them by next to nothing. Every plate is a shell of its own, with bone to be seen between them.
+/// hangs on them by next to nothing. Every plate is a shell of its own, with his padding to be seen between them, and bone
+/// where there never was any.
 pub fn ironhand(m: &mut Model, act: Act, t: f32) {
     let (p, heap) = deadman(act, t);
     let j = MINER.joints(&p);
     bones(m, &p, &j, &[skull, helmet], falchion);
     let band = DULL.up(-0.5);
+    padding(m, &j);
     m.wear(|m| {
         // Breast and back, open down the sides where the straps were.
         m.within(j.chest + j.spine.go(v(0.01, 0., -0.13)), j.spine, |m| {
@@ -175,6 +180,22 @@ pub fn ironhand(m: &mut Model, act: Act, t: f32) {
         }
     });
     m.heap(heap);
+}
+/// A coat without a front to it under the breast and back, a sleeve to each elbow and a roll of it round each thigh. Every piece
+/// is tied on by itself, and stays where it is when the iron over it goes.
+fn padding(m: &mut Model, j: &Joints) {
+    m.wear(|m| {
+        m.within(j.chest + j.spine.go(v(0.01, 0., -0.13)), j.spine, |m| {
+            m.put(PADDING, ball(0.222, 0.232, 0.262), v(0., 0., -0.01)).cut(VOID, block(0.5, 0.5, 0.2, 0.), v(0., 0., 0.34)).cut(VOID, block(0.5, 0.5, 0.1, 0.), v(0., 0., -0.32));
+        });
+        for (i, y) in [(0, -1.), (1, 1.)] {
+            let (elbow, _) = joint(j.shoulder[i], j.hand[i], (0.335, 0.335), v(-0.7, 0.8 * y, -0.4));
+            m.limb(PADDING.thin(), j.shoulder[i].lerp(elbow, 0.3), j.shoulder[i].lerp(elbow, 0.92), 0.075, 0.068);
+            let hip = j.hips + v(0., y * 0.09, 0.);
+            let (knee, _) = joint(hip, j.foot[i], LEG, v(1., 0.2 * y, 0.));
+            m.limb(PADDING.thin(), hip.lerp(knee, 0.35), hip.lerp(knee, 0.8), 0.075, 0.07);
+        }
+    });
 }
 /// Low in the crown, long in the neck, with a brow over the slit and a jaw under it. The slit goes in as far as the bone: his
 /// own eyes look out of the dark.

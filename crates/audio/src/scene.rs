@@ -247,7 +247,7 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     let mut put = |h: Hum, l: Level| join(&mut held[h as usize], l);
     // Out of doors it is the wind that is never quiet. Under a roof up there it is still to be heard, from outside.
     let (sky, out) = (&w.sky, w.floor.under_sky(p.x, p.y));
-    put(Hum::Air, Level { gain: if out { 0.06 } else { 0.42 }, pan: 0., cut: 20000., x: biome as f32 });
+    put(Hum::Air, Level { gain: if out { 0.06 } else { 0.42 * (1. - 0.7 * w.haven.level) }, pan: 0., cut: 20000., x: biome as f32 });
     if sky.on {
         let (all, cut) = if out { (1., 20000.) } else { (0.45, 800.) };
         let hard = (sky.wind / 7.).clamp(0., 1.);
@@ -354,8 +354,9 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     ears.chase = if chased { 1.2 } else { (ears.chase - dt).max(0.) };
     ears.fight = if fought { 2.5 } else { (ears.fight - dt).max(0.) };
     let heat = heat_band(w.heat) as f32 / 4.;
+    let quiet = w.haven.holds && ears.chase <= 0. && ears.fight <= 0.;
     let rage = w.boss.as_ref().is_some_and(|b| b.hp * 2 <= b.max);
-    s.cue = Cue { piece: if w.boss.is_some() { Piece::Boss } else if w.sky.on && w.is_above() { Piece::Above(if sky.rain > 0.25 { 3 } else if sky.night() { 2 } else if (7.5..16.5).contains(&sky.hour) { 0 } else { 1 }) } else { Piece::Floor(w.depth.min(4) as u8) }, tension: (w.alarm / ALARM_MAX * 0.85).max(heat).clamp(0., 1.), chase: ears.chase > 0., fight: ears.fight > 0., rage };
+    s.cue = Cue { piece: if w.boss.is_some() { Piece::Boss } else if w.sky.on && w.is_above() { Piece::Above(if sky.rain > 0.25 { 3 } else if sky.night() { 2 } else if (7.5..16.5).contains(&sky.hour) { 0 } else { 1 }) } else if quiet { Piece::Haven(1 + (w.haven.level * 2.99) as u8, w.depth.min(4) as u8) } else { Piece::Floor(w.depth.min(4) as u8) }, tension: if quiet { 0. } else { (w.alarm / ALARM_MAX * 0.85).max(heat).clamp(0., 1.) }, chase: ears.chase > 0., fight: ears.fight > 0., rage };
     s
 }
 

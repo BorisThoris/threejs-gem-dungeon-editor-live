@@ -206,12 +206,20 @@ fn main() {
             save(&dir, name, &out);
             println!("    {name}: most voices {most}");
         }
+        // A roof that warned, and holds.
+        {
+            let mut a = Audio::new(SR, 7);
+            a.apply(Cmd::Scene(base));
+            let mut out = vec![];
+            for (ev, force, secs) in [(Ev::Creak, 1.2 / gem_audio::touch::GIVES, 2.), (Ev::Holds, 0.5, 3.)] { a.apply(Cmd::Play { ev, n: Touch { on: Stuff::Stone, by: Stuff::Stone, size: 0.9, force, ..Touch::default() }.pack(), at: HERE }); seconds(&mut a, &mut out, secs); }
+            save(&dir, "roof_warns_and_holds", &out);
+        }
         // What it says on its way: five stuffs, each further and further gone.
         for s in [Stuff::Wood, Stuff::Iron, Stuff::Stone, Stuff::Gem, Stuff::Ice] {
             let mut a = Audio::new(SR, 7);
             a.apply(Cmd::Scene(base));
             let mut out = vec![];
-            for gone in [0.4, 0.6, 0.8, 0.99] { a.apply(Cmd::Play { ev: Ev::Groan, n: Touch { on: s, by: Stuff::Stone, force: gone, ..Touch::default() }.pack(), at: HERE }); seconds(&mut a, &mut out, 2.); }
+            for gone in [0.4, 0.6, 0.8, 0.95] { a.apply(Cmd::Play { ev: Ev::Groan, n: Touch { on: s, by: Stuff::Stone, force: gone, ..Touch::default() }.pack(), at: HERE }); seconds(&mut a, &mut out, 2.); }
             save(&dir, &format!("groan_{s:?}").to_lowercase(), &out);
         }
     }
