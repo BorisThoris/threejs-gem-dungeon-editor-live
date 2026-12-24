@@ -7,6 +7,7 @@ use crate::building::Chip;
 use crate::ether::Mind;
 use crate::tuning::mouth::*;
 
+fn some(is: impl Fn(Stuff) -> bool) -> Vec<Stuff> { Stuff::ALL.into_iter().filter(|s| is(*s)).collect() }
 /// What it is about a stuff that one likes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Likes { Burns, Hard, Rings }
@@ -17,8 +18,10 @@ impl Likes {
         let r = s.row();
         r.flow.is_none() && s != Stuff::Ether && match self { Likes::Burns => r.tinder >= BURNS, Likes::Hard => r.edge >= HARD, Likes::Rings => s.ring().decay >= RINGS }
     }
-    /// Something of what can be gathered that it takes, or that it does not: what it hums like, and what lies before it.
-    fn one(self, taken: bool, rng: &mut Rng) -> Stuff { let of: Vec<Stuff> = Stuff::ALL.into_iter().filter(|s| s.hone().is_some() && self.takes(*s) == taken).collect(); *rng.pick(&of) }
+    /// What it hums like: something that can be gathered and that it takes.
+    fn like(self, rng: &mut Rng) -> Stuff { *rng.pick(&some(|s| s.hone().is_some() && self.takes(s))) }
+    /// What lies before it: cheap dead stuff that it does not take, and that nobody gathers on the way there.
+    fn refused(self, rng: &mut Rng) -> Stuff { *rng.pick(&some(|s| { let r = s.row(); !self.takes(s) && s.hone().is_none() && r.flow.is_none() && r.grows.is_none() && r.glow == 0 && r.edge <= 1. && r.warmth.comes <= gem_matter::bank::AIR })) }
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Mouth {
@@ -45,18 +48,18 @@ impl World {
         let Some(a) = all.into_iter().find(|a| !busy.contains(&a.room) && !self.wondrous(a.room) && s.hollows.iter().all(|h| far(h.seam, a.wall) >= APART)
             && s.seams.iter().all(|t| { let t = &self.floor.things[t.thing]; far((t.x.floor() as i32, t.y.floor() as i32), a.wall) > 2 })) else { return };
         let likes = *rng.pick(&Likes::ALL);
-        let m = Mouth { seam: a.wall, out: a.out, room: a.room, likes, like: likes.one(true, &mut rng), purse: PURSE, had: 0, hums: -99., spat: -99. };
+        let m = Mouth { seam: a.wall, out: a.out, room: a.room, likes, like: likes.like(&mut rng), purse: PURSE, had: 0, hums: -99., spat: -99. };
         // The lips of it are worn, and before them lies what it would not have.
         let side = SIDES.iter().position(|s| *s == a.out).unwrap_or(0) as u8;
         let (c, g) = (m.lip(), self.floor.ground_at(a.front.0 as f32 + 0.5, a.front.1 as f32 + 0.5));
         for k in 0..6 { self.building.mark(a.wall.0, a.wall.1, Chip { side, along: 0.5 + 0.03 * (k % 2) as f32, h: g + 0.12 + 0.09 * k as f32, r: 0.10 - 0.008 * k as f32 }); }
-        let stuff = likes.one(false, &mut rng);
+        let stuff = likes.refused(&mut rng);
         for _ in 0..LITTER {
             let (d, b) = (rng.between(REACH + 0.1, REACH + 0.5), rng.between(-0.5, 0.5));
             let (x, y) = (c.0 + a.out.0 as f32 * d + a.out.1 as f32 * b, c.1 + a.out.1 as f32 * d + a.out.0 as f32 * b);
             if self.shut(x, y, 0.) { continue; }
             let v = rng.int(-14, 14);
-            let rgb = stuff.hone().map_or([120, 112, 100], |h| h.rgb).map(|c| (c as i32 + v).clamp(0, 255) as u8);
+            let rgb = DULL.map(|c| (c as i32 + v).clamp(0, 255) as u8);
             self.free(Grain::dust(x, y, 0.1, (0., 0., 0.), stuff, rgb));
         }
         self.secrets.mouth = Some(m);

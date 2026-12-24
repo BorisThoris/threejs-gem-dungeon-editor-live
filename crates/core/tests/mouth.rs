@@ -59,7 +59,10 @@ fn it_hums_like_something_it_takes_and_what_it_refused_lies_before_it() {
         let near: Vec<Stuff> = w.grains.iter().filter(|g| (g.x - c.0).hypot(g.y - c.1) < t::REACH + 1.).map(|g| g.stuff).collect();
         assert!(near.len() >= t::LITTER / 2 && near.iter().all(|s| !m.likes.takes(*s)), "{near:?} before one that likes {:?}", m.likes);
         w.events.clear();
-        step(&mut w, 1.);
+        step(&mut w, 4.);
+        // Whoever walks up to it does not carry the hint away.
+        let left = w.grains.iter().filter(|g| (g.x - c.0).hypot(g.y - c.1) < t::REACH + 1. && !m.likes.takes(g.stuff)).count();
+        assert!(left * 2 > near.len(), "seed {s}: {left} of {} still lie there", near.len());
         assert!(w.events.iter().any(|e| e.kind == Ev::Hum && e.n == m.like as usize as f32), "seed {s}: nothing heard");
     }
 }

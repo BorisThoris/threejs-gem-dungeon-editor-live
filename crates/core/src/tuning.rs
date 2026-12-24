@@ -1304,7 +1304,8 @@ pub mod mouth {
     pub const HEARD: f32 = 5.;
     pub const HUMS_EVERY: f32 = 5.;
     /// Grains of what it would not have, before it.
-    pub const LITTER: usize = 40;
+    pub const LITTER: usize = 70;
+    pub const DULL: [u8; 3] = [150, 142, 128];
 }
 
 /// How often a night is one of these. The rest are quiet; so is any after one that was not. See `nights.rs`.
