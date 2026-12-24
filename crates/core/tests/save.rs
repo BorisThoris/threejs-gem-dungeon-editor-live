@@ -132,6 +132,13 @@ fn nothing_is_forgotten() {
     for _ in 0..4 { let _ = w.lab_harm(Harm::Blunt, 3, 0., None, &a); }
     for k in 0..200 { w.step(&Input { mx: 0., my: -1., attack: k % 40 == 20, aim: Some(-1.57), ..Default::default() }); }
     on("a chipped wall", w, &|w| !w.building.marked.is_empty());
+    // One gem that has come to lie, and a flask and a key on their way down.
+    let mut w = World::lab(4);
+    w.lab_goods(ThingKind::Gem, 7.5, 5.5, 0.8, gem_matter::V::default());
+    for _ in 0..240 { w.step(&Input::default()); }
+    for (k, x) in [(ThingKind::Drop, 9.5), (ThingKind::Key, 11.5)] { w.lab_goods(k, x, 5.5, 1.2, gem_matter::V(0.5, 0., 0.)); }
+    for _ in 0..6 { w.step(&Input::default()); }
+    on("a gem that lies, a flask and a key that fall", w, &|w| !w.lying.is_empty() && w.lost.iter().filter(|l| l.goods().is_some()).count() == 2);
     for burns in [false, true] {
         let mut w = World::lab_door(3, Biome::Timber);
         let (f, p) = (w.player.face, (w.player.x, w.player.y));
@@ -664,6 +671,16 @@ fn nothing_is_forgotten() {
 }
 
 /// What the place above remembers is kept beside the run and is newer than it: whoever has cleared it does not get it back from a save.
+/// In the middle of a storm, with a fire under it: clouds that pour, are charged, and are warm in one place.
+#[test]
+fn clouds_are_taken_up_as_they_hung() {
+    let storm = sky::Weather { hour: 13., cloud: 0.95, rain: 0.9, snow: 0., mist: 0., wind: 3., warm: 12. };
+    let mut w = World::lab_glade(3, storm);
+    let full = |w: &World| w.clouds.pours.contains(&true) && w.clouds.charge.iter().any(|c| *c > 0) && w.clouds.warm.iter().any(|c| *c > 0);
+    for k in 0..7200 { if k % 60 == 0 { w.lab_light(20.5, 20.5); } if k > 1200 && full(&w) { break; } w.step(&Input::default()); }
+    assert!(full(&w), "no storm to put away");
+    plays_on(w, 40., "a storm over a fire", |_, k| about(k));
+}
 #[test]
 fn what_is_kept_of_the_place_above_goes_before_what_a_save_says() {
     let mut w = World::above(7, Delver::ALL[0]);

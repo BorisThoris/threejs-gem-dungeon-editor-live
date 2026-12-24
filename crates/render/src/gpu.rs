@@ -23,6 +23,7 @@ pub struct Globals {
     pub sun: [f32; 4], pub sunlight: [f32; 4], pub fill: [f32; 4], pub zenith: [f32; 4], pub horizon: [f32; 4], pub disc: [f32; 4], pub moon: [f32; 4],
     pub under: [[f32; 4]; 4],
     pub wind: [f32; 4], pub fall: [f32; 4], pub soak: [f32; 4], pub warmth: [f32; 4],
+    pub clouds: [f32; 4],
     pub crowns: [[f32; 4]; 32],
     pub fair: crate::palette::Tints, pub ill: crate::palette::Tints, pub omens: [f32; 4], pub falls: [[f32; 4]; 8],
 }
@@ -37,10 +38,10 @@ pub const PICTURE: TextureFormat = TextureFormat::Rgba8Unorm;
 macro_rules! wgsl { ($($f:literal),+) => { concat!($(include_str!(concat!("shaders/", $f, ".wgsl")), "\n"),+) } }
 /// Name, source, and the entry points a pipeline uses; the tests translate the same list to GLSL.
 pub const SHADERS: [(&str, &str); 17] = [
-    ("level", wgsl!("common", "weather", "level", "land")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "level_floor", "reach", "light")), ("compose", wgsl!("common", "roof", "compose")),
+    ("level", wgsl!("common", "weather", "level", "land", "rock")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "level_floor", "reach", "light")), ("compose", wgsl!("common", "roof", "compose")),
     ("fx", wgsl!("common", "level_floor", "reach", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
     ("grass", wgsl!("common", "grass")), ("air", wgsl!("common", "level_floor", "reach", "air")),
-    ("compose above", wgsl!("common", "sky", "weather", "above", "compose")),
+    ("compose above", wgsl!("common", "clouds", "sky", "weather", "above", "compose")),
     ("light high", wgsl!("common", "high_floor", "reach", "light")), ("fx high", wgsl!("common", "high_floor", "reach", "fx")),
     ("air high", wgsl!("common", "high_floor", "reach", "air")),
 ];
@@ -48,19 +49,20 @@ pub const SHADERS: [(&str, &str); 17] = [
 /// that walks to a lamp (`reach.wgsl`), for floors with great heights.
 const ABOVE: usize = SHADERS.len() - 4;
 /// The programs that not every floor is drawn with, and that of the hands, which are not there at the title (`Renderer::prepare`).
-/// What draws open country is one of them, though its text is that of "level".
+/// What draws open country is one of them, and what draws caves, though their text is that of "level".
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Late { ComposeAbove, LightHigh, FxHigh, AirHigh, Land, Hand }
+pub enum Late { ComposeAbove, LightHigh, FxHigh, AirHigh, Land, Hand, Cave }
 impl Late {
-    pub const ALL: [Late; 6] = [Late::ComposeAbove, Late::LightHigh, Late::FxHigh, Late::AirHigh, Late::Land, Late::Hand];
-    /// Whether a floor with a sky over it, or with great heights, is drawn with this one.
-    pub fn wanted(self, sky: bool, high: bool) -> bool { match self { Late::Hand => true, Late::ComposeAbove | Late::Land => sky, _ => high } }
+    pub const ALL: [Late; 7] = [Late::ComposeAbove, Late::LightHigh, Late::FxHigh, Late::AirHigh, Late::Land, Late::Hand, Late::Cave];
+    /// Whether a floor with a sky over it, or with great heights, is drawn with this one. Neither says whether it has caves, so theirs
+    /// is made when the first of them is drawn.
+    pub fn wanted(self, sky: bool, high: bool) -> bool { match self { Late::Hand => true, Late::ComposeAbove | Late::Land => sky, Late::Cave => false, _ => high } }
     /// Whether it is made while the title stands, if the yard comes next: what is long enough to be worth standing still for there.
     pub fn on_title(self) -> bool { matches!(self, Late::ComposeAbove | Late::Land) }
     /// Whether such a floor is not shown before this one is there. The card and the two pours around it take longer than to make
     /// what is short, which whoever sees the floor first waits for.
     pub fn holds_up(self, sky: bool, high: bool) -> bool { self.on_title() && self.wanted(sky, high) }
-    pub fn shader(self) -> (&'static str, &'static str) { SHADERS[match self { Late::Land => 0, Late::Hand => HAND, _ => ABOVE + self as usize }] }
+    pub fn shader(self) -> (&'static str, &'static str) { SHADERS[match self { Late::Land | Late::Cave => 0, Late::Hand => HAND, _ => ABOVE + self as usize }] }
 }
 
 /// Likewise one of those that pour ether, which look after themselves.
@@ -141,6 +143,8 @@ fn view(t: &Texture) -> TextureView { t.create_view(&TextureViewDescriptor::defa
 const TILES: usize = crate::pools::WIDE + 1;
 /// And the one where the heights do: see `highs` in common.wgsl.
 const HIGHS: usize = TILES + MAP;
+/// And where the clouds do.
+const CLOUDS: usize = HIGHS + MAP;
 fn send(q: &Queue, t: &Texture, w: u32, h: u32, rgba: &[u8]) {
     if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize { return; }
     q.write_texture(t.as_image_copy(), &rgba[..(w * h * 4) as usize], TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None }, Extent3d { width: w, height: h, depth_or_array_layers: 1 });
@@ -250,13 +254,13 @@ fn holding(d: &Device, layout: &PipelineLayout, m: &ShaderModule, hdr: TextureFo
         multisample: MultisampleState::default(), multiview_mask: None, cache: None,
     })
 }
-/// What draws the slabs: `fs` what is built, `fs_land` open country.
+/// What draws the slabs: `fs` what is built, `fs_land` open country, `fs_cave` rock nobody cut.
 fn laying(d: &Device, layout: &PipelineLayout, m: &ShaderModule, entry: &str) -> RenderPipeline {
     let plain = |format| Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL });
     d.create_render_pipeline(&RenderPipelineDescriptor {
         label: Some(entry), layout: Some(layout),
         vertex: VertexState { module: m, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[Some(VertexBufferLayout { array_stride: size_of::<Slab>() as u64, step_mode: VertexStepMode::Instance,
-            attributes: &vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint8x4, 3 => Sint16x4, 4 => Snorm8x4, 5 => Snorm8x4] })] },
+            attributes: &vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint8x4, 3 => Sint16x4, 4 => Snorm8x4, 5 => Snorm8x4, 6 => Snorm8x4, 7 => Snorm8x4] })] },
         fragment: Some(FragmentState { module: m, entry_point: Some(entry), compilation_options: Default::default(), targets: &[plain(TextureFormat::Rgba8UnormSrgb), plain(TextureFormat::Rgba8Unorm)] }),
         primitive: PrimitiveState::default(),
         depth_stencil: Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(true), depth_compare: Some(CompareFunction::LessEqual), stencil: StencilState::default(), bias: DepthBiasState::default() }),
@@ -272,6 +276,7 @@ impl Gpu {
             let m = d.create_shader_module(ShaderModuleDescriptor { label: Some(name), source: ShaderSource::Wgsl(crate::source(name, text).into()) });
             match which {
                 Late::Land => laying(d, layout, &m, "fs_land"),
+                Late::Cave => laying(d, layout, &m, "fs_cave"),
                 Late::ComposeAbove => composing(d, layout, name, &m, self.hdr),
                 Late::LightHigh => lamps(d, layout, "light", &m, self.hdr),
                 Late::FxHigh => effects(d, layout, &m, self.hdr),
@@ -280,7 +285,7 @@ impl Gpu {
             }
         })
     }
-    pub fn slabs_by(&self, which: Program) -> &RenderPipeline { match which { Program::Built => &self.pipes.level, Program::Land => self.late(Late::Land) } }
+    pub fn slabs_by(&self, which: Program) -> &RenderPipeline { match which { Program::Built => &self.pipes.level, Program::Land => self.late(Late::Land), Program::Cave => self.late(Late::Cave) } }
     /// The first of `these` that is still to be made.
     pub fn to_make(&self, these: impl Fn(Late) -> bool) -> Option<Late> { Late::ALL.into_iter().find(|k| these(*k) && self.late[*k as usize].get().is_none()) }
     pub fn new(adapter: &Adapter, device: Device, queue: Queue, out: TextureFormat, sheet: (u32, u32, &[u8]), atlas: &Atlas) -> Gpu {
@@ -367,7 +372,7 @@ impl Gpu {
         let map_tex = image(d, &queue, "ui map", 1, 1, TextureFormat::Rgba8Unorm, &[0; 4]);
         let map = (view(&map_tex), (1, 1));
         // The pools, a row that names their stuffs, and the tiles: one picture, for WebGL 2 lets a pipeline have no more than sixteen.
-        let ground = image(d, &queue, "ground", crate::pools::WIDE as u32, (HIGHS + MAP) as u32, TextureFormat::Rgba8Unorm, &[]);
+        let ground = image(d, &queue, "ground", crate::pools::WIDE as u32, (CLOUDS + gem_core::clouds::ACROSS) as u32, TextureFormat::Rgba8Unorm, &[]);
         let common = common(d, &shared, &globals, &pages, &ground, &sheet, &map.0, &samplers, &surfaces);
         let slabs = (vertices(d, 64), Default::default());
         let blades = (vertices(d, 64), 0);
@@ -409,6 +414,9 @@ impl Gpu {
 
     /// What is out of the walls: beside the tiles.
     pub fn send_marks(&self, texels: &[[u8; 4]]) { use crate::marks::{TALL, WIDE}; self.send_ground(MAP, TILES, bytemuck::cast_slice(texels), WIDE, (WIDE, TALL)); }
+
+    /// Whole rows of the clouds, from this one on.
+    pub fn send_clouds(&self, row: usize, texels: &[[u8; 4]]) { use crate::clouds::WIDE; self.send_ground(0, CLOUDS + row, bytemuck::cast_slice(texels), WIDE, (WIDE, texels.len() / WIDE)); }
 
     /// Part of the picture of what lies on the floor: `texels` starts at its first and goes on for whole rows of `row`.
     pub fn send_ground(&self, x: usize, y: usize, texels: &[u8], row: usize, (w, h): (usize, usize)) {

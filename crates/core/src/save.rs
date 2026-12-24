@@ -30,6 +30,7 @@ impl World {
         if !self.sim.fell.is_empty() { let _ = write!(o, " fell={}", self.sim.fell); }
         let _ = write!(o, " {}", self.sky.to_text());
         o += &self.snow.to_text();
+        o += &self.clouds.to_text();
         o += &self.ways.to_text();
         o += &self.odds.to_text();
         let _ = write!(o, " {}", self.player.wounds.to_text());
@@ -125,6 +126,7 @@ impl World {
         w.fate = crate::fate::Fate::from_text(get(s, "fate"), get(s, "tried"));
         w.sky = crate::sky::Sky::from_text(get(s, "sky"), w.seed);
         w.snow = crate::snow::Snow::from_text(get(s, "snow"));
+        w.clouds.blown(get(s, "clouds"));
         w.ways = crate::ways::Ways::from_text(get(s, "ways"));
         w.ways.above |= depth == 0;
         (w.home, w.shown) = above.unwrap_or_default();
