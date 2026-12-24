@@ -18,6 +18,10 @@ const TALL: f32 = 2.66;
 const LIFTS: f32 = 3.;
 /// What is left of that where it is no hotter than smoke.
 const COOL: f32 = 0.1;
+/// How much of its way the air it mixes with takes from it while it lives.
+const DRAGS: f32 = 0.4;
+/// So little of the way above `DARK` that nothing of a grain is left.
+const GONE: f32 = 0.1;
 /// A wide flame gives its gas in puffs, a small one flutters: so many a second, by the root of how wide it is.
 const PUFFS: f32 = 1.5;
 /// How much less gas comes between two puffs.
@@ -29,10 +33,10 @@ const MOST: usize = 200;
 const TONGUE: f32 = 0.1;
 /// How large its grains are beside any other: at the root, where the gas is dense and they touch, and at the tip.
 const DENSE: f32 = 1.75;
-const THIN: f32 = 0.6;
+const THIN: f32 = 0.2;
 /// How far a puff leans to the side it broke out on, for its height, and how far a draught of 1 bends it.
 const LEANS: f32 = 0.1;
-const BENDS: f32 = 0.95;
+const BENDS: f32 = 1.4;
 /// How much hotter it is in its middle than at the rim, in degrees.
 const HEART: f32 = 150.;
 /// A turn that never comes back to where it has been: what breaks out next does so as far as may be from the last.
@@ -100,7 +104,7 @@ impl Flames {
             let rgb = f.of.body(f.start, k).map(srgb);
             // What is hotter shines through what is cooler and stands before it.
             let at = g.at + V(f.at[0], f.at[1], f.at[2]) + to * (k * f.wide * 0.8);
-            out.push(dot(at, GRAIN * size * f.grown * (THIN + (DENSE - THIN) * k.powf(0.8)), (i % 2) as u32, rgb, 240, n, OF_FLAME, 0));
+            out.push(dot(at, GRAIN * size * f.grown * (THIN + (DENSE - THIN) * k.powf(0.7)), (i % 2) as u32, rgb, 240, n, OF_FLAME, 0));
         }
     }
 }
@@ -171,9 +175,9 @@ impl Flame {
         let (mut now, mut mid) = (0., (0., 0.));
         self.gas.retain_mut(|g| {
             g.warm -= g.cools * dt;
-            if g.warm <= DARK { return false; }
             let k = (g.warm - DARK) / (self.start - DARK).max(1.);
-            g.v = g.v + V(0., 0., LIFTS * (COOL + (1.15 - COOL) * k) - down) * dt;
+            if k <= GONE { return false; }
+            g.v = g.v + V(0., 0., LIFTS * (COOL + (1.15 - COOL) * k) - down - g.v.2 * DRAGS / life) * dt;
             // The air about it carries it along the further the higher it is.
             let bends = |z: f32| tall * (z / tall).clamp(0., 1.6).powf(1.5);
             let was = bends(g.at.2);
@@ -239,6 +243,7 @@ mod tests {
         let mut f = Flames::default();
         let s = Source { draught: (0.8, 0.), ..torch() };
         for _ in 0..200 { f.begin(); f.burn(&s, 1. / 60.); }
+        println!("drawn {}", f.light(5).unwrap().1.0);
         assert!(f.light(5).unwrap().1.0 > 0.04);
         f.begin(); f.begin();
         assert!(f.light(5).is_none());
@@ -255,7 +260,7 @@ mod tests {
                 f.burn(&s, 1. / 60.);
                 if i % 30 != 0 { continue; }
                 let g = &f.0[0];
-                let mut h: Vec<(f32, f32)> = g.gas.iter().map(|q| { let k = ((q.warm - DARK) / (g.start - DARK)).clamp(0., 1.); (q.at.2, GRAIN * g.grown * (THIN + (DENSE - THIN) * k.powf(0.8)) * 1.22) }).collect();
+                let mut h: Vec<(f32, f32)> = g.gas.iter().map(|q| { let k = ((q.warm - DARK) / (g.start - DARK)).clamp(0., 1.); (q.at.2, GRAIN * g.grown * (THIN + (DENSE - THIN) * k.powf(0.7)) * 1.22) }).collect();
                 h.sort_by(|a, b| a.0.total_cmp(&b.0));
                 let half = h[h.len() * 9 / 10].0 / 2.;
                 let mut top = 0.;
