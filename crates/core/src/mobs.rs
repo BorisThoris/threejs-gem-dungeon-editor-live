@@ -480,7 +480,8 @@ impl World {
                 m.timer -= DT;
                 if m.timer < 0. {
                     let a = self.rng().between(-PI, PI);
-                    (m.gone, m.x, m.y, m.h) = (false, px + a.cos() * 7., py + a.sin() * 7., 4.);
+                    (m.gone, m.h) = (false, 4.);
+                    (m.x, m.y) = self.floor.within(px + a.cos() * 7., py + a.sin() * 7.);
                     (m.px, m.py) = (m.x, m.y);
                     m.set(Mode::Seek);
                     self.emit(Ev::HarrierCome, m.x, m.y, 0.);

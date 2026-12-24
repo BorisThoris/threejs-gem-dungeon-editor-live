@@ -147,7 +147,7 @@ impl World {
     /// Pours something out where the inspector points.
     pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) {
         if stuff.row().grows.is_some() { self.growth_sow(stuff, x, y, 14.); }
-        else if stuff.row().flow.is_none() { for k in 0..12 { let a = k as f32 * 2.4; self.free(crate::ether::Grain::new(x + a.cos() * 0.15, y + a.sin() * 0.15, 0.1, (0., 0., 0.), [187, 166, 127], stuff, crate::ether::Mind::Fly).worthy(0.01)); } }
+        else if stuff.row().flow.is_none() { for k in 0..12 { let a = k as f32 * 2.4; let to = (x + a.cos() * 0.15, y + a.sin() * 0.15); let (x, y) = if self.floor.tile(to.0, to.1).open() { to } else { (x, y) }; self.free(crate::ether::Grain::new(x, y, 0.1, (0., 0., 0.), [187, 166, 127], stuff, crate::ether::Mind::Fly).worthy(0.01)); } }
         else { self.pour(stuff, x, y, 6.); }
     }
     /// A light over the floor there that chills what is under it.
@@ -190,7 +190,7 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y) = (x, y);
         w.player.face = if d.across { 0f32.atan2(d.center().0 - x) } else { (d.center().1 - y).atan2(0.) };
-        (w.player.lives, w.player.charges) = (9, 12);
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.sim.checkpoint.clear();
         w
     }
@@ -203,7 +203,7 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y) = (k.x as f32 + 0.5 + s.0 as f32 * n, k.y as f32 + 0.5 + s.1 as f32 * n);
         w.player.face = (-s.1 as f32).atan2(-s.0 as f32);
-        (w.player.lives, w.player.charges) = (9, 12);
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.sim.checkpoint.clear();
         w
     }
@@ -229,7 +229,7 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y, w.player.face) = (best.1, best.2, best.3);
         (w.player.px, w.player.py) = (best.1, best.2);
-        (w.player.lives, w.player.charges) = (9, 12);
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.sim.checkpoint.clear();
         w
     }
@@ -287,7 +287,7 @@ impl World {
             .min_by(|a, b| { let k = |p: &(f32, f32)| ((p.0 - at.0).hypot(p.1 - at.1) - off).abs(); k(a).total_cmp(&k(b)) }).unwrap_or(f.start);
         (self.player.x, self.player.y, self.player.px, self.player.py) = (spot.0, spot.1, spot.0, spot.1);
         self.player.face = (at.1 - spot.1).atan2(at.0 - spot.0);
-        (self.player.lives, self.player.charges) = (9, 12);
+        (self.player.lives, self.player.max_lives, self.player.charges) = (9, 9, 12);
         self.sim.checkpoint.clear();
     }
     /// A real floor with an odd place on it, finished or not, and nobody about but who belongs to it. Says where to look, or why

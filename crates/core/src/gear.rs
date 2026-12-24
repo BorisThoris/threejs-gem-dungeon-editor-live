@@ -207,6 +207,13 @@ impl World {
         slump(&mut l);
         self.lost.push(l);
     }
+    /// For the lab: that share of a figure's plates lies there. False if it wears none.
+    pub fn lab_suit(&mut self, f: Figure, share: f32, x: f32, y: f32) -> bool {
+        let n = (plan(f).slots.iter().filter(|s| s.worn).count() as f32 * share) as u32;
+        let Some((f, b)) = Gear::from_text(None, Some(&format!("{f:?}:{n}")), None).plates else { return false };
+        self.lay_suit(f, b, (x, y), 0., 9.);
+        true
+    }
     /// They come down as whoever was in them does.
     pub(crate) fn suit_falls(&mut self, l: &mut crate::lost::Lost) {
         slump(l);
