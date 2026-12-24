@@ -339,6 +339,15 @@ impl Form {
     }
 }
 
+/// A tile of wall that earth has come through: the open tile before it, on which side of that (west, north, east, south), and
+/// whether it is the middle of the hole.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Torn { pub x: i32, pub y: i32, pub side: usize, pub middle: bool }
+/// Where earth has come through on a floor as it begins. Where, and not how anything leans, so the rules may ask it.
+pub fn torn(f: &Floor) -> Vec<Torn> {
+    Form::of(f).bites.iter().filter(|b| b.1.torn).map(|(i, b)| Torn { x: i / 4 % f.w, y: i / 4 / f.w, side: (i % 4) as usize, middle: b.middle }).collect()
+}
+
 /// How old a room is, 1 for the oldest. Whoever knows better one day says it here, and nowhere else. The body of a house was there before its wings; what is only dug was dug from the stairs on.
 pub fn age(f: &Floor, r: usize) -> f32 {
     let (wing, wings) = (f.site(r).wing as usize, f.plan.wings.len());
