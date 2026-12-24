@@ -8,6 +8,8 @@ pub mod anatomy;
 pub mod arms;
 pub mod bank;
 pub mod breaks;
+pub mod damp;
+pub mod bars;
 pub mod beings;
 pub mod deep;
 mod changers;
@@ -28,6 +30,7 @@ pub mod rig;
 pub mod ring;
 pub mod sdf;
 pub mod sheet;
+pub mod swallows;
 pub mod slow;
 pub mod ores;
 mod space;
@@ -35,6 +38,7 @@ pub mod trial;
 pub mod vermin;
 pub mod green;
 mod holds;
+pub mod lay;
 mod cases;
 mod wonders;
 pub mod works;
@@ -174,6 +178,8 @@ figures! {
     Golem Clockwork Slime Gob
     /// What grows in the walls: see `gem_core::secrets`.
     OreIron OreGold OreCrystal
+    /// What an alcove is shut with; a pan that goes down with `Open`; and one unit of the chain from it, away along its face.
+    CageIron CageWood CageIce Pan Chain
 
     /// What somebody shut something up in, of oak, iron and stone. The lid is up with `Open`.
     Coffer Strongbox Tomb
@@ -265,6 +271,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
         Sluice | Post | Lamp | Cleat | Boards | Slab => holds::build(m, f, act, t),
+        CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
         Oak | Pine | Birch | Bush | Stump | Log => green::build(m, f),
