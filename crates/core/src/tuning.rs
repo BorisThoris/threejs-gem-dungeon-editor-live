@@ -1433,6 +1433,8 @@ pub mod green {
     pub const SPARKS: f32 = 0.35;
     /// How readily grass hands on fire, against oil: the shortest, and what the highest has over that.
     pub const CATCHES: (f32, f32) = (0.08, 0.2);
+    /// How damp a tile is for each unit it lies below what is round it.
+    pub const HOLLOWS: f32 = 1.4;
 }
 
 /// Odd places, one to a run at most: `odd.rs`.
