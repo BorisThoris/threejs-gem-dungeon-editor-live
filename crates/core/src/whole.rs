@@ -161,6 +161,7 @@ impl World {
         yes({ let mut q = Player { items: p.items.clone(), gaps: p.gaps, slots: p.slots, ..Default::default() }; q.tidy_gaps(); q.gaps == p.gaps && q.places() <= q.slots })?;
         yes(self.mobs.iter().map(|m| (m.z, m.pz, m.vz)).chain([(p.z, p.pz, p.vz)]).all(|z| z.0.abs().max(z.1.abs()).max(z.2.abs()) < HIGH) && [0, n].contains(&f.treads.len()) && s.drips.sane(n))?;
         yes(f.decks.iter().all(|d| (d.tile as usize) < n && d.raft as usize <= f.rafts.len()) && [0, n].contains(&f.deck_at.len()) && f.deck_at.iter().all(|d| *d as usize <= f.decks.len()) && (f.decks.is_empty() || f.deck_at.len() == n))?;
+        yes(self.flies.sane(on) && f.walls.sane(w, h) && self.haven.leak.is_none_or(|l| on(l.0, l.1)))?;
         yes(self.snow.sane(w * CELLS, h * CELLS) && self.litter.sane(w * CELLS, h * CELLS) && self.leaves.sane(things) && self.slab.thing.is_none_or(|t| t < things) && (-1..rooms as i32).contains(&self.haven.room))?;
         yes([p.owed, p.gems, p.keys, p.kits, self.toll, self.stats.taken, self.stats.spent].iter().all(|n| n.abs() < 1_000_000))?;
         let items = crate::data::Item::ALL.len();
@@ -180,7 +181,7 @@ impl World {
         yes([0, rooms].contains(&self.life.climes.len()) && self.life.cries.iter().all(|c| near(c.x, c.y) && c.about.is_none_or(|a| near(a.0, a.1))))?;
         yes(self.mobs.iter().enumerate().all(|(i, m)| self.mobs[..i].iter().all(|o| o.id != m.id)))?;
         let below = self.fallen.iter().filter_map(|f| if let crate::ground::What::Piece(l) = &f.what { Some(&**l) } else { None });
-        yes(self.fallen.len() < 1000 && self.lost.len() < 1000 && self.lost.iter().chain(below).all(|l| l.id < s.next_id && l.shard.as_ref().is_none_or(|q| q.kin() < s.next_id) && on(l.at.0, l.at.1) && l.parts.len() == gem_matter::plan(l.figure).parts && l.body.skin.len() == gem_matter::plan(l.figure).slots.len() && l.shard.as_ref().is_none_or(|s| s.sane(l))))?;
+        yes(self.fallen.len() < 1000 && self.lost.len() < 1000 && self.lost.iter().chain(below).all(|l| l.id < s.next_id && on(l.at.0, l.at.1) && l.parts.len() == gem_matter::plan(l.figure).parts && l.body.skin.len() == gem_matter::plan(l.figure).slots.len() && l.shard.as_ref().is_none_or(|s| s.sane(l))))?;
         yes(self.fires.iter().all(|f| tile(f.x, f.y)) && s.noises.iter().all(|n| on(n.x, n.y)) && s.glows.iter().all(|g| on(g.0, g.1)))?;
         yes(self.props.iter().all(|q| q.body.skin.len() == crate::props::stance(&f.things[q.thing]).map_or(0, |s| gem_matter::plan(s.0).slots.len())) && self.props.iter().enumerate().all(|(i, q)| self.props[..i].iter().all(|o| o.thing != q.thing)))?;
         let b = &self.building;
@@ -201,7 +202,8 @@ impl World {
         yes(self.codex.sane() && s.rounds.len() <= crate::folk::PEOPLE.len() && s.rounds.iter().all(|r| r.0.0 < n || r.0.0 == usize::MAX))?;
         yes(self.odds.here.as_ref().is_none_or(|h| on(h.at.0, h.at.1) && h.rooms.iter().all(|r| *r < rooms)))?;
         yes([0, n].contains(&self.green.tufts.len()) && self.sky.sane(n, n * (CELLS * CELLS) as usize))?;
-        yes(s.rife.sane(rooms, doors) && s.felled.iter().all(|p| p.0 < things && on(p.1.0, p.1.1)) && s.gaps.iter().all(|k| cell(&(k.x, k.y)) && room(k.room as i32)) && s.iced.iter().all(|d| d.0 < doors) && s.drawn.iter().all(|t| *t < things))?;
+        yes(s.rife.sane(rooms, doors) && s.felled.iter().all(|p| p.0 < things && on(p.1.0, p.1.1)) && s.gaps.iter().all(|k| cell(&(k.x, k.y)) && room(k.room as i32)) && s.iced.iter().all(|d| d.0 < doors))?;
+        yes(self.lying.iter().all(|l| l.sane(things)) && self.lost.iter().filter_map(|l| l.goods()).all(|t| t < things) && self.fallen.iter().all(|f| !matches!(&f.what, crate::ground::What::Piece(l) if l.goods().is_some())))?;
 
         yes(s.door_shut_at.len() == f.doors.len() && s.wards.iter().all(|r| r.0 < rooms) && s.plate_under.is_none_or(|t| t < things) && s.caps.iter().all(|t| *t < things))?;
         yes(self.arena.as_ref().is_none_or(|a| room(a.room) && on(a.x, a.y) && a.arms < 100))?;
@@ -213,7 +215,7 @@ impl World {
     fn save_again(&mut self) -> Option<()> {
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
-        crate::past::takes_over(self, [0; 10]);
+        crate::past::takes_over(self, [0; 11]);
         self.smoke.lie_again(self.floor.tiles.len(), self.floor.w as usize)?;
         let (f, s) = (&self.floor, &mut self.sim);
         // Sound goes over edges.
