@@ -281,18 +281,3 @@ fn every_tree_comes_down() {
     }
     assert!(fine, "see above");
 }
-#[test]
-fn zz_probe() {
-    use gem_core::map::ThingKind::{Birch, Oak};
-    for kind in [Birch, Oak] {
-        let mut w = World::lab_glade(1, FAIR);
-        let i = w.floor.add_thing(kind, 22.5, 26.5, 0).id;
-        w.floor.things[i].solid = true;
-        for n in 0..17 {
-            (w.player.x, w.player.y, w.player.face, w.player.lives) = (22.5, 27.7, -std::f32::consts::FRAC_PI_2, 9);
-            w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() });
-            run(&mut w, 1.2, Input::default());
-            println!("ZZ {kind:?} {n}: {:?} hones {:?} trunk {:?}", w.prop(i).map(|p| (p.body.left, p.strain, p.body.damped(), p.body.dampness())), w.player.gear.bound.edges, trunk(&w).map(|t| t.0));
-        }
-    }
-}
