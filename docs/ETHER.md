@@ -236,6 +236,8 @@ first: it bubbles where it lies low, and a lantern's flame turns blue up to five
 cracked wall, for that would give a hidden way away. The Sump is a room with foul air in a hollow (`Made::hollow`) and a flame on the level beside it;
 the dresser follows the air in its head (`comes_to`) and leaves the room out if it would reach the flame by itself. `relief` shapes the ground after the
 rooms are filled, so whoever fills one may not ask how high a tile lies.
+Whoever looks for the player looks through the same air: `air_hides` in `lightway.rs` adds up what `air_takes` says on the way and loses them once two
+thirds of the light are gone (`tuning::gas::VEIL`), never within three tiles. How much each gas takes is its row's `hides`; `air.wgsl` has the same numbers.
 
 **Hands.** A place to work an edge lists its jobs (`World::bench`), and `work_bench` is the only way to do one of them by name; the table in the ui
 and the tape both go through it. Use does the job itself when there is only one, and asks when there is a choice. Every row of `Hone` is plainly
