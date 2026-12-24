@@ -62,8 +62,7 @@ pub struct Scene {
     stumps: Vec<Stump>,
     offers: (u32, u32, usize, usize, [Option<Relic>; 3], Option<Weapon>),
     lights: Vec<Light>,
-    pub(crate) nights: crate::flies::Night, /// The light of loose things that lie still: those near each other are one, under the number of the first.
-    gleams: Vec<(u64, Shine, V)>,
+    pub(crate) nights: crate::flies::Night,
 }
 
 /// Bodies are told apart by number; these keep furniture and lost weapons clear of the creatures'.
@@ -129,7 +128,6 @@ impl Scene {
         self.doors(s, atlas, m);
         for b in &fx.bolts { m.put(Pose { glow: 0.2, ..still(Figure::DartBolt, [b.x, b.y, b.h], b.dir) }); }
         self.burning(s, fx);
-        self.gleam(s);
         if let Some(w) = s.world {
             self.night(s, w, m);
             self.shining(s, w);
@@ -494,12 +492,11 @@ impl Scene {
         out.body(0, what, &Body::default(), g, 0., 0., |parts, _| lying::posed(what, at, turn, parts));
         self.glints(s, what, at, turn, g);
         let l = Rest::whole(what).shines();
-        if l.glow <= 0. || far >= GLEAMS_FAR { return; }
-        let mid = V(at.0, at.1, at.2 + g);
-        match self.gleams.iter_mut().find(|o| (o.2 - mid).len() < GLEAMS_AS_ONE) {
-            Some(o) => { o.2 = o.2 + (mid - o.2) * (l.all() / (o.1.all() + l.all())); o.1.add(&l); }
-            None => self.gleams.push(((PROPS | t.id as u32) as u64, l, mid)),
-        }
+        if l.glow <= 0. || far >= 10. { return; }
+        // Several on one plinth are one light.
+        let key = (PROPS | t.id as u32) as u64;
+        if let Some(o) = self.glowing.last_mut().filter(|o| o.0 == key) { return o.1.add(&l); }
+        self.glowing.push((key, l, [at.0, at.1, at.2 + g + GLOWS_OVER]));
     }
     /// A loose thing throws back the light that falls on it, by the faces it has and what they are of.
     fn glints(&mut self, s: &Shot, f: Figure, at: V, turn: gem_matter::R, g: f32) {
@@ -526,18 +523,6 @@ impl Scene {
         let p = best.1 + to.norm() * 0.06;
         let size = 2. + 5. * best.0;
         self.marks.push(mark(7, [p.0, p.1, p.2], [(size + 2.) / 32.; 2], [size, 0., 0., 0.], [255, 255, 255], 2.4, best.0.sqrt(), 0));
-    }
-    /// What lies about shines on what is round it: the nearest few, for each light asks for shadows. It stands a little over
-    /// them, or it would only light the floor beneath.
-    fn gleam(&mut self, s: &Shot) {
-        let mut all = std::mem::take(&mut self.gleams);
-        let far = |at: V| (at.0 - s.cam.eye[0]).hypot(at.1 - s.cam.eye[1]);
-        all.sort_by(|a, b| far(a.2).total_cmp(&far(b.2)).then(a.0.cmp(&b.0)));
-        for (_, l, at) in all.iter().take(GLEAMS_MOST) {
-            let k = (l.glow / GLEAMS_FULL).min(1.).sqrt() * (1. - far(*at) / GLEAMS_FAR).max(0.);
-            let top = l.rgb.iter().fold(1e-6f32, |a, c| a.max(*c));
-            self.glow(s, [at.0, at.1, at.2 + GLEAMS_OVER], GLEAMS_REACH, l.rgb.map(|c| c / top * GLEAMS * k), 0.12);
-        }
     }
 
     /// A star that opens and closes now and then.
@@ -775,17 +760,9 @@ fn foot(t: &Thing, level: &Level) -> f32 {
     if is_hung(t.kind) { let o = t.out(); level.ground_at(t.x + o.0 * 0.5, t.y + o.1 * 0.5) } else { level.ground_at(t.x, t.y) } }
 
 
-/// Those that lie so near each other light as one, in tiles; how far over them that light stands; how far off a glint is seen,
-/// and from how near to the mirror's way it begins.
-const GLEAMS_AS_ONE: f32 = 1.5;
-const GLEAMS_OVER: f32 = 0.55;
-/// So many of these lights at most, how far off they have faded away, how far each reaches, in tiles, how much glow makes a
-/// whole one, in grains that shine as hard as they can, and how bright that is. `light.wgsl` leaves a tenth of it so near.
-const GLEAMS_MOST: usize = 4;
-const GLEAMS_FAR: f32 = 10.;
-const GLEAMS_REACH: f32 = 2.4;
-const GLEAMS_FULL: f32 = 100.;
-const GLEAMS: f32 = 9.;
+/// How far over a loose thing its light stands, in tiles: in the middle of it, it would only light the floor beneath. How far
+/// off a glint is seen, and from how near to the mirror's way it begins.
+const GLOWS_OVER: f32 = 0.14;
 const GLINTS_FAR: f32 = 9.;
 const GLINTS_FROM: f32 = 0.985;
 /// What shines at least so much, by its row in the bank, has faces that throw light back.
