@@ -10,6 +10,7 @@ use crate::ui::Ui;
 use crate::*;
 use gem_core::codex::Trait;
 use gem_core::tries::MOBS;
+use gem_core::wounds::Ail;
 use gem_matter::{Stuff, bank};
 
 pub use gem_matter::bank::{fact, name};
@@ -37,13 +38,16 @@ pub fn says(s: Stuff) -> Vec<(Trait, String)> {
     t
 }
 
-/// The two parts of it.
+/// The three parts of it: stuffs, creatures, and what a blow leaves on whoever takes it.
 const TABS: Id = 900;
+const PARTS: [&str; 3] = ["Stuffs", "Creatures", "Wounds"];
 #[derive(Default)]
-pub struct Codex { beasts: bool, sel: [usize; 2], /// The page that is up, and for whom and how much knowledge it was written.
+pub struct Codex { part: usize, sel: [usize; 3], /// The page that is up, and for whom and how much knowledge it was written.
     page: Option<((Topic, [usize; 8]), Page)>, /// Looked at since this began, for where the records are not kept.
     read: Vec<String> }
-fn topics(beasts: bool) -> Vec<Topic> { if beasts { MOBS.into_iter().filter(|k| gem_core::codex::has_page(*k)).map(Topic::Beast).collect() } else { Stuff::ALL.into_iter().filter(|s| gem_core::codex::there(*s)).map(Topic::Stuff).collect() } }
+fn topics(part: usize) -> Vec<Topic> {
+    match part { 0 => Stuff::ALL.into_iter().filter(|s| gem_core::codex::there(*s)).map(Topic::Stuff).collect(), 1 => MOBS.into_iter().filter(|k| gem_core::codex::has_page(*k)).map(Topic::Beast).collect(), _ => Ail::ALL.map(Topic::Ail).to_vec() }
+}
 const ROW: f32 = 17.;
 const GAP: f32 = 4.;
 
@@ -57,23 +61,25 @@ impl Ui {
 
         let tabs = room.top(19.);
         room.top(GAP);
-        let half = ((tabs.w - 6.) / 2.).floor();
-        for (i, what) in ["Stuffs", "Creatures"].into_iter().enumerate() {
-            let at = r(tabs.x + i as f32 * (half + 6.), tabs.y, half, 18.);
+        let third = ((tabs.w - 12.) / 3.).floor();
+        for (i, what) in PARTS.into_iter().enumerate() {
+            let at = r(tabs.x + i as f32 * (third + 6.), tabs.y, third, 18.);
             let hit = self.nav.item(TABS + i as Id, at, None);
-            let mine = self.codex.beasts == (i == 1);
-            let all = topics(i == 1);
+            let mine = self.codex.part == i;
+            let all = topics(i);
             pen.nine(if mine { Nine::ButtonOn } else { Nine::Button }, at, WHITE);
             if pen.contrast { pen.rect(at.inset(2.), if mine { [70, 46, 0, 255] } else { INK }); }
             if hit.on { self.brackets(pen, at); }
-            pen.line(at.pad(8., 5.), Al::Mid, &format!("{what}, {} of {}", all.iter().filter(|t| t.known(known)).count(), all.len()), if mine { PALE } else { DIM }, On::Shade);
+            // Where there is no room for the count there is for the name.
+            let count = format!("{what}, {} of {}", all.iter().filter(|t| t.known(known)).count(), all.len());
+            pen.line(at.pad(8., 5.), Al::Mid, if pen.width(&count) > at.w - 34. { what } else { &count }, if mine { PALE } else { DIM }, On::Shade);
             if all.iter().any(|t| new(&self.codex, *t)) { pen.icon(Icon::Star, at.right() - 16., at.y + 5.); }
             // Keys turn to it by lighting it; a pointer has to press.
-            if (hit.go || hit.on && !self.nav.pointing) && !mine { self.codex.beasts = i == 1; self.nav.sounds.push(1); (self.scroll, self.scroll_to) = (0., 0.); }
+            if (hit.go || hit.on && !self.nav.pointing) && !mine { self.codex.part = i; self.nav.sounds.push(1); (self.scroll, self.scroll_to) = (0., 0.); }
         }
 
-        let all = topics(self.codex.beasts);
-        let part = self.codex.beasts as usize;
+        let part = self.codex.part;
+        let all = topics(part);
         let side = if wide { room.left(150.) } else { room.top((room.h * 0.36).round()) };
         if wide { room.left(8.); } else { room.top(6.); }
         let view = r(side.x, side.y, side.w - 6., side.h);
@@ -90,8 +96,8 @@ impl Ui {
             let known = t.known(known);
             let up = self.codex.sel[part] == i;
             pen.nine(Nine::Slot, at, if known { WHITE } else { [170, 170, 180, 255] });
-            if let (true, Topic::Stuff(s)) = (known, t) { dab(pen, at.x + 5., at.y + 4., *s); } else { pen.icon(if known { Icon::Dot } else { Icon::Question }, at.x + 6., at.y + 4.); }
-            pen.line(r(at.x + 19., at.y + 4., at.w - 32., 9.), Al::Left, &if known { t.name() } else { "Not met yet".into() }, if !known { FAINT } else if up { GOLD } else { TEXT }, On::Shade);
+            if let (true, Topic::Stuff(s)) = (known, t) { dab(pen, at.x + 5., at.y + 4., *s); } else if let (true, Topic::Ail(a)) = (known, t) { pen.icon(crate::strip::ail_look(*a).0, at.x + 6., at.y + 4.); } else { pen.icon(if known { Icon::Dot } else { Icon::Question }, at.x + 6., at.y + 4.); }
+            pen.line(r(at.x + 19., at.y + 4., at.w - 32., 9.), Al::Left, &if known { t.name() } else { t.unknown().into() }, if !known { FAINT } else if up { GOLD } else { TEXT }, On::Shade);
             if new(&self.codex, *t) { pen.icon(Icon::Star, at.right() - 12., at.y + 3.); }
             if up { pen.nine(Nine::Focus, at, WHITE); }
         }
@@ -110,9 +116,13 @@ impl Ui {
     fn codex_page(&mut self, ctx: &Ctx, pen: &mut Pen, mut room: R, t: Topic) {
         let known = &ctx.records.learnt;
         if !t.known(known) {
-            pen.line(room.top(LINE), Al::Left, "Not met yet", DIM, On::Shade);
+            pen.line(room.top(LINE), Al::Left, t.unknown(), DIM, On::Shade);
             room.top(GAP);
-            let what = if matches!(t, Topic::Stuff(_)) { "Whatever you see lying, running or growing down there has a page here. What it does goes on the page once you have seen it do it." } else { "Whoever you come across has a page here. What they are made of, and what they cannot do without, you find out as you deal with them." };
+            let what = match t {
+                Topic::Stuff(_) => "Whatever you see lying, running or growing down there has a page here. What it does goes on the page once you have seen it do it.",
+                Topic::Beast(_) => "Whoever you come across has a page here. What they are made of, and what they cannot do without, you find out as you deal with them.",
+                Topic::Ail(_) => "Whatever a blow, a fire or the cold can leave on you has a page here, once it has: what it does to you, and what helps.",
+            };
             pen.para(room, Al::Left, what, FAINT, On::Shade);
             return;
         }
@@ -127,6 +137,7 @@ impl Ui {
         }
         let mut head = room.top(13.);
         if let Topic::Stuff(s) = t { dab(pen, head.x, head.y, s); head.left(14.); }
+        if let Topic::Ail(a) = t { pen.icon(crate::strip::ail_look(a).0, head.x, head.y); head.left(12.); }
         pen.line(head, Al::Left, &t.name(), GOLD, On::Shade);
         room.top(2.);
         for (i, p) in page.says.iter().enumerate() {
@@ -147,7 +158,7 @@ mod tests {
     /// A row that stays "Not met yet" for ever would be a promise nobody keeps.
     #[test]
     fn whoever_only_the_lab_has_is_not_in_the_book() {
-        let all = topics(true);
+        let all = topics(1);
         assert!(!all.contains(&Topic::Beast(gem_core::map::MobKind::Draft)) && all.contains(&Topic::Beast(gem_core::map::MobKind::Wick)));
     }
 
@@ -162,7 +173,7 @@ mod tests {
             let (pw, ph) = if iw > 420. { (iw - 158., ih) } else { (iw, ih - (ih * 0.36).round() - 6.) };
             let mut quads = vec![];
             let pen = Pen::new(&mut quads, false);
-            for t in topics(false).into_iter().chain(topics(true)) {
+            for t in (0..PARTS.len()).flat_map(topics) {
                 let tw = pw - 16. - if matches!(t, Topic::Beast(_)) { figures::W as f32 + 8. } else { 0. };
                 let p = t.page(&all);
                 let tall = 15. + p.says.iter().map(|s| pen.height(s, tw) + GAP).sum::<f32>() + LINE;

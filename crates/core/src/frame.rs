@@ -218,20 +218,30 @@ impl World {
         let mut frames = std::mem::take(&mut self.building.frames);
         let mut goes = vec![];
         for f in frames.iter_mut().filter(|f| !f.still) {
+            let mut ends = None;
             let mut most = 0f32;
             for _ in 0..ROUNDS { most = f.round(); }
             let mut busy = most > 2e-3;
-            for b in f.bays.iter_mut().filter(|b| !b.gone) {
+            for k in 0..f.bays.len() {
+                if f.bays[k].gone { continue; }
+                let b = &mut f.bays[k];
                 if b.shaken > 0. { b.shaken = (b.shaken - SHAKES_OUT * DT).max(0.); busy = true; }
                 let over = b.share() - 1.;
                 if over <= 0. { b.over = 0.; continue; }
                 busy = true;
                 // While the weight is still finding its way there may be too much of it for a moment.
                 b.over += DT;
-                if b.over < FINDS { continue; }
+                if b.over < FINDS || !self.sim.beat.is_multiple_of(LOOKS) { continue; }
+                let b = *b;
                 if self.building.falls.iter().any(|q| q.load == Load::Bay(b.tile)) { continue; }
-                // Far over it goes as soon as is fair; a little over it takes its time, and may yet be let off.
-                let at = self.time + ROOF_WARNS + (SLOW / over).min(SLOWEST);
+                // It gives no warning unless it would come down: with the weight where that ends up, and what shook it gone by.
+                let ends = ends.get_or_insert_with(|| { let mut g = f.clone(); for _ in 0..SETTLES { if g.round() < 1e-3 { break; } } g });
+                let over = |secs: f32| Bay { shaken: (b.shaken - SHAKES_OUT * secs).max(0.), ..ends.bays[k] }.share() - 1.;
+                let soon = over(ROOF_WARNS);
+                if soon <= SURELY { continue; }
+                // Far over it goes as soon as is fair; a little over it takes its time.
+                let slow = (SLOW / soon).min(SLOWEST);
+                let at = self.time + ROOF_WARNS + if over(ROOF_WARNS + slow) > SURELY { slow } else { 0. };
                 let first = !self.building.falls.iter().any(|q| matches!(q.load, Load::Bay(_)));
                 let (x, y) = ((b.tile % w) as f32 + 0.5, (b.tile / w) as f32 + 0.5);
                 self.building.falls.push(Fall { thing: usize::MAX, x, y, at, load: Load::Bay(b.tile), loose: false });
@@ -284,8 +294,9 @@ impl World {
         self.crushes(x, y, BAY_R, ROOF_HURTS, "a roof you brought down");
         for i in 0..self.floor.things.len() { let t = &self.floor.things[i]; if !t.gone && is_breakable(t.kind) && !is_hung(t.kind) && self.floor.idx(t.x, t.y) == tile { self.smash(i); } }
         self.traps_crushed(x, y, BAY_R);
+        self.ground_blown(x, y, BAY_R);
         self.rain(x, y, 0.6, self.floor.ground[tile] + 1.5, BAY_CRUMBS);
-        if self.floor.tiles[tile] == Tile::Floor && self.floor.flags[tile] & SOLID == 0 && !self.floor.things.iter().any(|t| !t.gone && self.floor.idx(t.x, t.y) == tile) {
+        if self.floor.tiles[tile] == Tile::Floor && self.floor.flags[tile] & SOLID == 0 && !self.floor.things.iter().any(|t| !t.gone && t.kind != ThingKind::Scale && self.floor.idx(t.x, t.y) == tile) {
             let room = self.floor.room_at[tile].max(0) as usize;
             self.floor.add_thing(ThingKind::Rubble, x, y, room);
         }

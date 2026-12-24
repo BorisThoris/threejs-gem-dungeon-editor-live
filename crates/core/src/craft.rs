@@ -54,8 +54,8 @@ fn list(all: impl Iterator<Item = String>) -> String { let v: Vec<String> = all.
 
 impl Bound {
     pub(crate) fn brought(k: &crate::data::Kit) -> Bound { let mut b = Bound::default(); b.edges[Weapon::Sword as usize] = k.edge.map(|stuff| Edge { stuff, left: EDGE_TAKES }); b }
-    /// Seconds from one swing of it to the next.
-    pub fn takes(&self, w: Weapon) -> f32 { w.info().windup + w.info().recovery * self.hone(w).map_or(1., |h| h.heft) }
+    /// Seconds from one swing of it to the next, for an arm so many times as slow as a whole one.
+    pub fn takes(&self, w: Weapon, slow: f32) -> f32 { w.info().windup + w.info().recovery * self.hone(w).map_or(1., |h| h.heft) * slow }
     pub fn hone(&self, w: Weapon) -> Option<&'static Hone> { self.edges[w as usize].and_then(|e| e.stuff.hone()) }
     /// Changes whenever what a blade looks like does, and fits in 18 bits.
     pub(crate) fn look(&self, w: Weapon) -> u32 {
@@ -165,8 +165,12 @@ impl World {
     /// put out, as ever; an anvil that can do nothing yet with what has been gathered is still worth a look at what it would take.
     pub fn bench_asks(&self) -> Option<Bench> {
         let b = self.bench()?;
+        // Whoever bleeds has something else to do with the coals.
+        if b.coals && self.sears_here() { return None; }
         let edge = self.player.gear.bound.edges[self.player.weapon as usize].is_some();
         let n = b.jobs.iter().filter(|j| j.can.is_ok() && match j.work { Work::Snuff => false, Work::Bind(_) => !(b.coals && edge && self.forge().is_none()), Work::Mend { .. } => true }).count();
+        // A fire nobody has seen to is trimmed first, if there is nothing else to be done at it.
+        if n == 0 && self.fire_low() { return None; }
         // A gun has no edge to look anything up for.
         (n > 1 || !b.coals && self.player.weapon.info().balls == 0 && (n == 0 || edge)).then_some(b)
     }
@@ -186,6 +190,7 @@ impl World {
         if let Some(e) = self.player.gear.bound.edges[w].take() { let over = e.left.saturating_sub(self.player.craft.store.room(e.stuff)); self.player.craft.store.add(e.stuff, e.left); self.edge_dust(e.stuff, over, x, y, self.player.face); }
         if !self.player.craft.store.spend(s, EDGE_TAKES) { return; }
         self.player.gear.bound.edges[w] = Some(Edge { stuff: s, left: EDGE_TAKES });
+        self.sees_to_fire();
         self.codex_saw(s, crate::codex::Trait::Hones, x, y);
         self.events.push(Event { kind: Ev::Bound, x, y, h: 1., n: s as usize as f32, ..Default::default() });
         self.noise(x, y, crate::tuning::noise::HIT, true);

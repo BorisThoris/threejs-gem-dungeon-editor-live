@@ -66,6 +66,9 @@ const HEAD_ROWS: u32 = 4;
 const SKIN_ROWS: u32 = 256;
 /// Of those, what only the player's hands may have: both, a shove, and the weapon just put away. They have no look to fall back on.
 const HELD_ROWS: u32 = 32;
+// Who has which bits of a figure's flags. Ask team skin11 before you take a new one. 1 dead, 2 holes, 4 in the hand, 8 charred; 4 to 7 how sick,
+// in 16 steps (flux3, not in yet); 8 to 15 how wet; 16 to 23 how far it wakes (glow9, not in yet); 24 to 31 a tree's leaf, 0 for nothing
+// said (tree13, not in yet).
 const DEAD: u32 = 1;
 const HOLES: u32 = 2;
 const HAND: u32 = 4;
@@ -321,10 +324,11 @@ impl Grains {
     }
 
     /// Fire that burns where it was lit and never spreads: torches and braziers. `w` across, `h` tall.
-    pub fn flame(&mut self, at: V3, w: f32, h: f32, count: usize, time: f32, seed: f32, fwd: V3, lean: (f32, f32)) {
+    pub fn flame(&mut self, at: V3, w: f32, h: f32, count: usize, time: f32, seed: f32, fwd: V3, lean: (f32, f32), sways: f32) {
         const HEAT: [[u8; 3]; 5] = [[0x7f, 0x24, 0x31], [0xc9, 0x36, 0x1f], [0xf0, 0x70, 0x1f], [0xff, 0xae, 0x3b], [0xff, 0xe3, 0x8a]];
         let n = V(-fwd[0], -fwd[1], 0.3).norm();
         let sway = (time * 2.3 + seed).sin() * 0.3 + (time * 5.1 + seed * 2.).sin() * 0.2;
+        let sway = sway * sways;
         for i in 0..count {
             let (a, b, c) = (whim(i), whim(i * 7 + 3), whim(i * 13 + 5));
             let age = (time * (1.1 + 0.8 * b) + c + seed).fract();

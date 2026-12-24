@@ -138,7 +138,7 @@ pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
 impl World {
     // ------------------------------------------------------------ the edge
     /// A blade is about to land. Until `wear`, `carve` cuts with the edge it has and says what it met.
-    pub(crate) fn bare(&mut self) { self.sim.edge = Some((self.bites(), 0.)); }
+    pub(crate) fn bare(&mut self) { self.sim.edge = Some((self.bites(), 0.)); self.sim.force = Some(self.wields()); }
     /// It has met something that does not come apart.
     pub(crate) fn rang(&mut self, f: Figure) {
         if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(hard(f)); }
@@ -146,6 +146,7 @@ impl World {
     }
     /// The blow is over. `any`: it met something; if it did not, a wall may have been in the way.
     pub(crate) fn wear(&mut self, any: bool) {
+        self.sim.force = None;
         let Some((_, met)) = self.sim.edge.take() else { return };
         let (x, y, a, w) = (self.player.x, self.player.y, self.player.face, self.player.weapon);
         if !any { return; }
@@ -178,6 +179,7 @@ impl World {
     pub(crate) fn mend_at(&mut self, takes: i32) {
         self.player.ether -= takes as f32;
         self.mend_gear();
+        self.sees_to_fire();
         self.say("The ether runs into it and sets. As good as new.");
     }
     pub(crate) fn mend_gear(&mut self) {

@@ -41,7 +41,7 @@ impl Ui {
         let tw: f32 = parts.iter().map(|(i, s)| pen.icon_size(*i).0 + 4. + pen.width(s)).sum::<f32>() + 14. * (parts.len() - 1) as f32;
         let mut x = (cx - tw / 2.).round();
         for (i, s) in &parts { let (iw, ih) = pen.icon_size(*i); pen.icon(*i, x, y + ((8. - ih) / 2.).round()); x += iw + 4.; x += pen.text(x, y, s, TEXT, On::Bare) + 14.; }
-        if w.toll > 0 { pen.line(r(0., y + 16., ctx.w, 9.), Al::Mid, &format!("The door here asks {} gems.", w.toll), ORANGE, On::Bare); }
+        if w.toll > 0 { pen.line(r(0., y + 16., ctx.w, 9.), Al::Mid, &if p.owed > 0 { format!("The door here asks {}, and {} of that is owed from above.", w.toll, p.owed) } else { format!("The door here asks {} gems.", w.toll) }, ORANGE, On::Bare); }
         pen.alpha = if w.phase_t > 0.8 { ease((w.phase_t - 0.8) / 0.3) * 0.9 } else { 0. };
         let hint = if ctx.device == Device::Touch { "Tap to go on" } else { "Go on" };
         let g = bind_glyph(pen, ctx, s, Bind::Use, 0., 0., false);
