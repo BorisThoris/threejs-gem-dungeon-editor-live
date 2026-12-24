@@ -36,6 +36,8 @@ pub struct Player {
     pub gear: crate::gear::Gear,
     /// What is the matter with them, besides the hearts that are gone.
     pub wounds: crate::wounds::Wounds,
+    /// What they are made of, where it is not flesh.
+    pub limbs: crate::limbs::Limbs,
     /// What has been gathered to work with, and the power to hand.
     pub craft: crate::craft::Craft,
     /// The satchel. The first four are the belt.
@@ -179,11 +181,18 @@ pub struct World {
     pub clouds: crate::clouds::Clouds,
     /// The hour and the weather: see `crate::sky`.
     pub sky: crate::sky::Sky,
+    /// What of it lies on the ground.
+    pub snow: crate::snow::Snow,
+    /// How the leaves are on what is rooted here.
+    pub leaves: crate::season::Leaves, /// And how those lie that they have let go.
+    pub litter: crate::litter::Litter,
     /// Grass, and what is rooted in the open.
     pub green: crate::green::Green,
     /// How safe it is where the player is: see `crate::haven`.
     pub haven: crate::haven::Haven,
     /// How this run goes between the place above and what is under it.
+    /// What lies open at a rest.
+    pub slab: crate::slab::Slab,
     pub ways: crate::ways::Ways,
     /// What those above remember.
     pub home: crate::home::Home,
@@ -352,6 +361,12 @@ pub enum Ev {
     Land,
     /// Something that runs has fallen a long way and landed. n: on which Stuff. cells: which Stuff it is. h: how high, if on somebody.
     Drip,
+    /// A stuff takes a place in the player. n: how much of a whole one. cells: the `Place`, and the stuff above it. For the next two as well.
+    LimbSets,
+    /// Some of it comes off again. n: the share that is left.
+    LimbChips,
+    /// And the last of it. n: 1 if it broke off whole.
+    LimbGoes,
     Notice,
 }
 
