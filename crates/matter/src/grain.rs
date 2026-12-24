@@ -172,7 +172,7 @@ pub async fn blueprint(f: Figure) -> Blueprint {
 }
 
 /// The same all the way through: broken, it shows more of itself and not that it was a shell.
-pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Pine | Figure::Birch | Figure::Stump | Figure::Log) }
+pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Pine | Figure::Birch | Figure::Stump | Figure::Log | Figure::Block) }
 /// How much further apart the grains inside are than those on the face: near enough to be neighbours.
 const CORE: f32 = 1.68;
 /// Grains inside what is solid, in even rows shifted by half, coloured as stone is where nobody has touched it.

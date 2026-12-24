@@ -21,6 +21,7 @@ mod lens;
 mod level;
 mod look;
 mod marks;
+mod masonry;
 mod broke;
 pub mod palette;
 mod haze;
