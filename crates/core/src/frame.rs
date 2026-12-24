@@ -37,6 +37,8 @@ crate::pack::pack!(Bay { tile, near, joins, bends, bears, shaken, over, gone, he
 pub enum Lies { Snow, Ground, Other }
 impl Lies { pub const KINDS: usize = 3; }
 impl Bay {
+    /// How many times what it weighs itself is on it, with that.
+    pub(crate) fn laden(&self) -> f32 { if self.gone { 0. } else { self.heft as f32 / BAY as f32 } }
     pub(crate) fn rots(&mut self, share: f32) { self.bears = (self.bears as f32 * share).max(1.) as i32; }
     /// Something heavy came down on it.
     pub(crate) fn struck(&mut self, by: f32) { self.shaken = (self.shaken + by / grains(self.bears)).min(SHAKEN_MOST); }
@@ -265,6 +267,8 @@ impl World {
         if (b.laid[what as usize] - on).abs() <= BAY / 100 { return; }
         b.laid[what as usize] = on;
         (b.heft, f.still) = (BAY + b.laid.iter().sum::<i32>(), false);
+        // Under twice its own weight no sound joist is asked too much, and nobody has to look.
+        if b.heft > BAY * 2 || self.building.beams.iter().any(|q| q.room == self.floor.room_at[tile] as usize) { self.beams_laden(tile); }
     }
     /// Something pushes at the roof over a tile for a moment, up or down, with so much in `sum`'s units. It feels that as it feels a blow.
     pub fn roof_pushed(&mut self, tile: usize, by: i32) {
