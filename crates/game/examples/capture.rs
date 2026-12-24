@@ -357,7 +357,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "blocks" => world.lab_blocks_out(n(1) as i32, n(2) as i32, n(3), n(4)),
             "weak" => { *world = gem_core::World::lab_weak(n(1) as u32); s.game.view.yaw = world.player.face; }
             "pair" => { *world = talkers(n(1) as u32); s.game.view.yaw = world.player.face; told(world); }
-            "line" => { lines = n(1) as usize; secs = 90.; }
+            "line" => { (lines, secs) = (n(1) as usize, 90.); last = s.game.ears.as_ref().and_then(|e| Some(e.now(world)?.0.text.clone())).unwrap_or_default(); }
             "cage" => { *world = caged(n(1) as u32, stuff(2)); s.game.view.yaw = world.player.face; told(world); }
             "thin" => { *world = gem_core::World::lab_ground(n(1) as u32); s.game.view.yaw = world.player.face; told(world); }
             "hall" => { *world = gem_core::World::lab_hall(n(1) as u32, w[2]); s.game.view.yaw = world.player.face; let r = &world.floor.rooms[world.floor.room_of(world.player.x, world.player.y).max(0) as usize]; println!("seed {} depth {} {} ({}x{}), {:?}", world.seed, world.depth, r.name, r.w, r.h, world.floor.site(r.id)); }

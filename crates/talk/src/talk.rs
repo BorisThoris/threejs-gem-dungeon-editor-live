@@ -150,11 +150,11 @@ impl Talk {
         let Some(l) = &mut self.now else { return false };
         let full: Vec<char> = l.text.chars().collect();
         let left = l.spoken(t).max(1);
+        l.end = t;
+        if left >= full.len().saturating_sub(2) { return false; }
         // Nobody answers what was not finished.
         let who = l.who;
         self.cues.retain(|c| c.not != Some(who) || c.due <= t);
-        l.end = t;
-        if left >= full.len().saturating_sub(2) { return false; }
         // They had only drawn breath: nothing was said, and nothing is written.
         if left < HEARD { self.now = None; return false; }
         let part: String = full[..left].iter().collect();
@@ -168,8 +168,8 @@ impl Talk {
         if self.room == 0 { self.hushes += 1; return; }
         let row = &RULES[r].row;
         if self.talking(t) && let Some(now) = &self.now {
-            // Nobody cuts off themselves.
-            if row.haste > now.haste && now.who != self.folk[who].who && (now.haste < 1. || t - now.at >= HAS) { self.cut(t); }
+            // Small talk gives way at once. A warning is let have its moment, and nobody cuts off their own.
+            if row.haste > now.haste && (now.haste < 1. || now.who != self.folk[who].who && t - now.at >= HAS) { self.cut(t); }
             else if now.end + 0.1 - c.since < STALE { let due = now.end + 0.1; self.push(due, c.since, &c.on, c.not, c.way); return; }
             else { self.hushes += 1; return; }
         }
