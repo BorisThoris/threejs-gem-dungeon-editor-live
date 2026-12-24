@@ -744,3 +744,24 @@ fn the_same_air_does_the_same() {
     };
     assert!(run() == run());
 }
+
+/// The meadow burns at one side of the land, or foul air is let out there: what gets to the edge does not come out on the other.
+#[test]
+fn air_ends_at_the_edge_of_the_land() {
+    let land = World::lab_land(7);
+    let wide = land.floor.w;
+    let mut open: Vec<(i32, i32)> = (0..land.floor.tiles.len()).filter(|i| land.floor.tiles[*i].open()).map(|i| (i as i32 % wide, i as i32 / wide)).collect();
+    open.sort_by_key(|p| std::cmp::Reverse(*p));
+    let at = |p: (i32, i32)| (p.0 as f32 + 0.5, p.1 as f32 + 0.5);
+    for foul in [false, true] {
+        let mut w = land.clone();
+        if foul { let (x, y) = at(open[0]); put(&mut w, Stuff::Damp, x, y, 40., 1.); } else { for p in open.iter().take(40) { let (x, y) = at(*p); w.lab_light(x, y); } }
+        let (mut last, mut over) = (0, 0);
+        for _ in 0..160 {
+            wait(&mut w, 0.25);
+            for i in w.smoke.tiles() { let x = *i as i32 % wide; last = last.max(x); over += (x < wide / 2) as u32; }
+        }
+        assert_eq!(last, wide - 1, "it never got to the edge, and this shows nothing");
+        assert_eq!(over, 0, "it came out on the other side");
+    }
+}

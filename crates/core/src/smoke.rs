@@ -169,7 +169,7 @@ pub(crate) fn keeps_to_itself(f: &Floor) -> bool {
         while n < there.len() {
             let i = there[n];
             n += 1;
-            for j in [i - 1, i + 1, i - w, i + w] {
+            for j in f.beside(i) {
                 let far = ((j % w) as f32 + 0.5 - l.x).hypot((j / w) as f32 + 0.5 - l.y);
                 if far < GATHERS && f.tiles[j].open() && f.flags[j] & OPAQUE == 0 && !std::mem::replace(&mut been[j], true) { there.push(j); }
             }
@@ -207,10 +207,10 @@ impl World {
 
     /// By room, how many doors of it stand open and walls of it are down: fresh air comes in that way.
     fn gas_aired(&self) -> Vec<f32> {
-        let (f, w) = (&self.floor, self.floor.w as usize);
+        let f = &self.floor;
         let mut ways = vec![0.; f.rooms.len()];
         let mut way = |tiles: &[usize]| {
-            let mut to: Vec<i16> = tiles.iter().flat_map(|&i| [i, i - 1, i + 1, i - w, i + w]).filter(|j| f.tiles[*j].open()).map(|j| f.room_at[j]).collect();
+            let mut to: Vec<i16> = tiles.iter().flat_map(|&i| std::iter::once(i).chain(f.beside(i))).filter(|j| f.tiles[*j].open()).map(|j| f.room_at[j]).collect();
             to.sort_unstable();
             to.dedup();
             // Floor that has only sunk has the same room all round it.
@@ -234,7 +234,7 @@ impl World {
             let i = edge.swap_remove(next);
             let room = (each - self.smoke.of_kind(k, i)).max(0.);
             left -= self.smoke.put(k, i, left.min(room));
-            for j in [i - 1, i + 1, i - w, i + w] { if !been.contains(&j) && self.airy(j) { been.push(j); edge.push(j); } }
+            for j in self.floor.beside(i) { if !been.contains(&j) && self.airy(j) { been.push(j); edge.push(j); } }
         }
         self.smoke.rev += 1;
     }
@@ -305,7 +305,7 @@ impl World {
     /// Once every so many steps: to where there is less, down if it does not rise, and out through the cracks.
     fn gas_moves(&mut self) {
         let secs = SMOKE_EVERY as f32 * DT;
-        let (mut s, w) = (std::mem::take(&mut self.smoke), self.floor.w as usize);
+        let mut s = std::mem::take(&mut self.smoke);
         let n = s.n();
         let had = s.on.len();
         let there: [bool; KINDS] = std::array::from_fn(|k| s.on.iter().any(|i| s.thick[k * n + *i as usize] > 0.));
@@ -317,17 +317,16 @@ impl World {
                     let all = s.thick[k * n + i];
                     if all <= 0. { continue; }
                     s.lose(k, i, all);
-                    let to: Vec<usize> = [i - 1, i + 1, i - w, i + w].into_iter().filter(|j| self.airy(*j) && !self.gas_kept(*j)).collect();
+                    let to: Vec<usize> = self.floor.beside(i).filter(|j| self.airy(*j) && !self.gas_kept(*j)).collect();
                     for j in &to { let got = s.put(k, *j, all / to.len() as f32) as f64; s.came[k] -= got; s.lost[k] -= got; }
                 }
             }
         }
         for l in 0..s.on.len() {
             let i = s.on[l] as usize;
-            let round = [i - 1, i + 1, i - w, i + w];
             if !self.airy(i) { continue; }
             if self.gas_kept(i) { continue; }
-            for j in round {
+            for j in self.floor.beside(i) {
                 if !self.airy(j) || self.gas_kept(j) { continue; }
                 let down = self.floor.ground[i] - self.floor.ground[j];
                 for k in (0..KINDS).filter(|k| there[*k]) {
@@ -392,7 +391,7 @@ impl World {
         let mid = |i: usize| ((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
         let (mut been, mut k) = (vec![(first, 0usize)], 0);
         while k < been.len() && been.len() < OUT_OVER {
-            for j in [been[k].0 - 1, been[k].0 + 1, been[k].0 - w, been[k].0 + w] {
+            for j in self.floor.beside(been[k].0) {
                 let (x, y) = mid(j);
                 if !self.airy(j) || been.iter().any(|b| b.0 == j) || crate::nav::bumps(&self.floor, x, y, r, &self.sim.walk) { continue; }
                 let (bad, shuns) = (self.gas_dreads(m, x, y), self.dreads(m, x, y));
@@ -515,7 +514,7 @@ impl World {
             k += 1;
             most = most.max(burns(i) / TELLS_ALL * (1.2 - far / TELLS_FAR));
             if far + 1. > TELLS_FAR { continue; }
-            for j in [i - 1, i + 1, i - w, i + w] { if (self.airy(j) || under(j)) && !been.iter().any(|b| b.0 == j) { been.push((j, far + 1.)); } }
+            for j in self.floor.beside(i) { if (self.airy(j) || under(j)) && !been.iter().any(|b| b.0 == j) { been.push((j, far + 1.)); } }
         }
         self.smoke.tells = most.min(1.);
         // Whatever is being read is read first.
@@ -539,7 +538,7 @@ impl World {
     /// A flame at a height. If the air there burns, all of it goes that hangs together.
     pub(crate) fn gas_spark(&mut self, x: f32, y: f32, high: f32, by: Spark) -> bool {
         if !self.smoke.burns || self.gas_fuel(x, y, high) < LIGHTS { return false; }
-        let (first, w) = (self.floor.idx(x, y), self.floor.w as usize);
+        let first = self.floor.idx(x, y);
         let mut s = std::mem::take(&mut self.smoke);
         let mut been = vec![(first, 0u32)];
         let mut k = 0;
@@ -550,7 +549,7 @@ impl World {
             let mut fuel = 0.;
             for g in (0..KINDS).filter(|g| airs(*g).fuel > 0.) { let much = s.of_kind(g, i); if much > 0. { fuel += much * airs(g).fuel; kinds[g] = true; s.lose(g, i, much); } }
             if k < FLASH_MOST { s.front.push(Front { at: i, due: self.time + round.saturating_sub(FLASH_FIRST) as f32 / FLASH_RUNS, fuel, by, from: (x, y) }); }
-            for j in [i - 1, i + 1, i - w, i + w] {
+            for j in self.floor.beside(i) {
                 let much: f32 = (0..KINDS).filter(|g| airs(*g).fuel > 0.).map(|g| s.of_kind(g, j)).sum();
                 if much > 0. && self.airy(j) && !been.iter().any(|b| b.0 == j) { been.push((j, round + 1)); }
             }
