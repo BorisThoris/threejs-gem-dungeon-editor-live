@@ -675,7 +675,7 @@ impl World {
         while k < lost.len() {
             let Some(s) = lost[k].shard.as_ref() else { k += 1; continue };
             let lasts = if s.rooted { f32::INFINITY } else if s.mass < SMALL { LASTS.0 } else { LASTS.1 };
-            if lost[k].t < lasts || crate::remains::charred(&lost[k].body) { k += 1; continue; }
+            if lost[k].t < lasts || !self.sim.beat.is_multiple_of(30) || crate::remains::charred(&lost[k].body) { k += 1; continue; }
             let l = lost.swap_remove(k);
             self.shard_crumbles(l);
         }

@@ -16,7 +16,7 @@ pub struct Gear {
     pub dull: [f32; Weapon::ALL.len()],
     /// What was taken off somebody dead: his blueprint, and a body that holds only what he wore.
     pub plates: Option<(Figure, Body)>,
-    /// The lantern's glass is cracked, and oil comes out of it. Oil on its way to the floor.
+    /// The lantern's glass is cracked, and what is in it comes out. How much of that is on its way to the floor.
     pub cracked: bool, drip: f32,
     /// What is in it, or was last.
     pub fuel: Stuff,
@@ -29,7 +29,10 @@ pub struct Gear {
     /// What is bound to each weapon's edge, over the iron, and what it is wet with.
     pub bound: crate::craft::Bound,
 }
-impl Default for Gear { fn default() -> Gear { Gear { dull: Default::default(), plates: None, cracked: false, drip: 0., fuel: Stuff::Oil, bound: Default::default() } } }
+/// As it was made: whole, and with oil in the lantern.
+impl Default for Gear {
+    fn default() -> Gear { Gear { dull: Default::default(), plates: None, cracked: false, drip: 0., fuel: Stuff::Oil, blades: Default::default(), shield: None, raise: 0., loads_until: 0., bound: Default::default() } }
+}
 impl Gear {
     /// What a delver comes down with.
     pub(crate) fn brought(k: &crate::data::Kit) -> Gear { Gear { cracked: k.cracked, bound: crate::craft::Bound::brought(k), ..Default::default() } }
