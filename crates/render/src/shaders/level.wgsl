@@ -541,6 +541,8 @@ fn lying(at: vec3f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
     if (water) { what *= vec4f(frozen(what.x), frozen(what.y), frozen(what.z), frozen(what.w)); }
     let deep = vec4f(a.g, b.g, d.g, e.g);
     let struck = step(vec4f(0.5), vec4f(a.b, b.b, d.b, e.b));
+    // What is missing to the next depth, of twelve, is how full of water a heap is, in fifteenths.
+    let soaked = clamp((floor(ceil(deep * 12.0 - 0.02) * 21.25) - deep * 255.0) / 15.0, vec4f(0.0), vec4f(1.0));
     let near = vec4f((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
     let still = g.wet.z > 0.5; let plain = g.wet.w >= 1.5; let even = still || g.wet.w - select(0.0, 2.0, plain) > 0.5;
     let time = select(g.eye.w, 0.0, still);
@@ -595,6 +597,14 @@ fn lying(at: vec3f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
                     o.color *= 0.2 + 0.5 * smoothstep(0.22, 0.72, b);
                     o.n = normalize(vec3f(lean + 5.0 * (b - vec2f(solid(l + vec3f(0.42, 0.0, 0.0)), solid(l + vec3f(0.0, 0.42, 0.0)))), 1.2));
                     o.over = step(dots, inside * 5.0);
+                } else {
+                    // Damp it is dark, and where water stands in it to the top that shines between the grains.
+                    let wet = dot(near * step(vec4f(0.5), what), soaked) / max(dot(near, step(vec4f(0.5), what)), 0.01);
+                    o.color *= 1.0 - 0.5 * smoothstep(0.02, 0.3, wet);
+                    let film = smoothstep(0.75, 0.95, wet);
+                    o.color = mix(o.color, o.color * 0.75 + vec3f(0.006, 0.01, 0.012), film);
+                    o.n = normalize(mix(o.n, vec3f(lean + 0.12 * (vec2f(noise(q * 0.15 + time * 0.3), noise(q * 0.15 + 19.0 - time * 0.3)) - 0.5), 1.4), film * 0.8));
+                    o.gloss = max(o.gloss, film);
                 }
             }
             // It stands a little proud of the stone: a lip that catches the light, and a dark line under it.

@@ -12,9 +12,9 @@ use crate::land::Soil;
 use crate::map::{Floor, ThingKind, Tile, is_trap};
 use crate::state::*;
 use crate::tuning::drifts::*;
-use crate::tuning::heaps::{HIGH, LEAST};
+use crate::tuning::heaps::{HEAPS_MAX, HIGH, LEAST};
 use crate::tuning::ether::GRAINS_MAX;
-use crate::tuning::wet::{CELLS, DROP, POOLS_MAX};
+use crate::tuning::wet::{CELLS, DROP};
 use crate::heft::whole;
 use gem_matter::{Figure, Stuff};
 use crate::ether::{Grain, Mind};
@@ -57,7 +57,7 @@ impl Share {
         let warm = self.of.row().warmth.comes;
         much.iter().enumerate().filter(|(_, m)| **m >= LEAST).map(|(k, deep)| {
             let (x, y) = (tx * CELLS + k as i32 % CELLS, ty * CELLS + k as i32 / CELLS);
-            Cell { at: (y * f.w * CELLS + x) as u32, stuff: self.of, deep: *deep, warm, under: None }
+            Cell { at: (y * f.w * CELLS + x) as u32, stuff: self.of, deep: *deep, warm, under: None, wet: 0. }
         }).collect()
     }
     /// The larger bits on it: chips of stone, brick and bone, and splinters, each out of a place in the face of the wall above.
@@ -208,7 +208,7 @@ impl World {
     /// The share of a tile is real from now on, if there is room for it among the cells and the loose grains.
     fn crumbs_real(&mut self, tile: usize, buried: bool) {
         let Some(k) = self.floor.crumbs.place(tile) else { return };
-        if self.pools.cells.len() + (CELLS * CELLS) as usize > POOLS_MAX / 2 || self.grains.len() > GRAINS_MAX / 2 { return; }
+        if self.pools.heaps() + (CELLS * CELLS) as usize > HEAPS_MAX / 4 || self.grains.len() > GRAINS_MAX / 2 { return; }
         let s = self.floor.crumbs.lie.remove(k);
         self.floor.crumbs.rev += 1;
         // Under what has come down on it nobody tells a chip from the rest.

@@ -83,15 +83,15 @@ fn snowy(s: vec3f) -> vec3f {
 fn lies_built(rgb: vec3f, p: vec3f, out_: vec3f, under: f32) -> Lies {
     // Under a roof there is none, whatever lies on the wall: that goes by what is before the face.
     let to = p + out_ * 0.02; var c = cell_at(vec2i(floor(to.xy)));
-    if (!c.solid && c.ceil < 90.0 && to.z < c.ceil) { return Lies(rgb, 0.0, vec2f(0.0)); }
+    if (!c.solid && c.ceil < 90.0 && to.z < c.ceil + 0.1) { return Lies(rgb, 0.0, vec2f(0.0)); }
     // What hangs over an edge lies on the wall, a little way in.
     let up = select(0.4, 1.0, out_.z > 0.5); let hung = under < 0.4;
     let by = select(to.xy, p.xy - out_.xy * 0.2, hung);
     if (hung) { c = cell_at(vec2i(floor(by))); }
     let q = floor(by * 16.0); let at = (q + 0.5) / 16.0;
-    // The cells under a roof are the floor's, so on top of one it is only drawn, as deep as it lies on the whole. Rock and walls have their own.
-    var s = vec3f(g.fall.w * (1.0 - hearth(at)), 0.0, 0.2);
-    if (c.solid || c.ceil > 90.0) { s = snow_in(at); }
+    // The cells under a roof are the floor's, and what lies on it has others. Rock and walls have their own.
+    var s = vec3f(0.0);
+    if (c.solid || c.ceil > 90.0) { s = snow_in(at); } else { s = roof_snow(at); }
     let deep = heaped(select(q, vec2f(q.x + q.y, 3.0), hung), s, 1.0);
     if (hung && floor(under * 16.0) / 16.0 < 0.4 * deep - 0.03) { return Lies(snowy(s), 0.0, vec2f(0.0)); }
     // It lies on top of things, and a wall has only the wet of it.
@@ -105,6 +105,8 @@ const LEAVES = array<vec3f, 4>(vec3f(0.202, 0.216, 0.054), vec3f(0.287, 0.093, 0
 fn lies(rgb: vec3f, p: vec3f, before: vec3f, up: f32) -> Lies {
     var o = Lies(rgb, 0.0, vec2f(0.0));
     if (!under_open(before)) { return o; }
+    // Out in the open over a tile with a roof is on top of it.
+    let here = tile_at(vec2i(floor(before.xy))); let roofed = here.r < 0.5 && !skyward(here);
     let q = floor(p.xy * 16.0); let at = (q + 0.5) / 16.0; let broad = noise(q * 0.2);
     // The next texel towards the eye: where snow ends there, one sees its side; where it begins behind bare ground, the ground is in its shade.
     let to = round(normalize(g.eye.xy - p.xy + vec2f(1e-4, 0.0)));
@@ -116,7 +118,8 @@ fn lies(rgb: vec3f, p: vec3f, before: vec3f, up: f32) -> Lies {
         if (k == 2 && deep <= 0.07) { break; }
         let r = q + select(vec2f(0.0), select(-to, to, deep > 0.07), k == 1);
         let way = select(vec2f(0.0), select(vec2f(0.0, 1.0), vec2f(1.0, 0.0), k < 4) * (f32(k % 2) * 2.0 - 1.0), k > 1);
-        let there = snow_in((r + 0.5) / 16.0 + way * 0.2);
+        var there = vec3f(0.0);
+        if (roofed) { there = roof_snow((r + 0.5) / 16.0 + way * 0.2); } else { there = snow_in((r + 0.5) / 16.0 + way * 0.2); }
         if (k > 1) { lean -= way * there.x; continue; }
         let d = heaped(r, there, up);
         if (k == 0) { s = there; deep = d; } else { next = d; }
