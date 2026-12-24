@@ -101,9 +101,10 @@ fn lies_built(rgb: vec3f, p: vec3f, out_: vec3f, under: f32) -> Lies {
 }
 /// Leaves as they lie: `HUES` in tuning.rs.
 const LEAVES = array<vec3f, 4>(vec3f(0.202, 0.216, 0.054), vec3f(0.287, 0.093, 0.019), vec3f(0.617, 0.352, 0.034), vec3f(0.238, 0.042, 0.018));
-fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
+/// `before`: a little way out from the face. A wall lies just where two tiles meet, and which one `p` is in would be chance.
+fn lies(rgb: vec3f, p: vec3f, before: vec3f, up: f32) -> Lies {
     var o = Lies(rgb, 0.0, vec2f(0.0));
-    if (!under_open(p)) { return o; }
+    if (!under_open(before)) { return o; }
     let q = floor(p.xy * 16.0); let at = (q + 0.5) / 16.0; let broad = noise(q * 0.2);
     // The next texel towards the eye: where snow ends there, one sees its side; where it begins behind bare ground, the ground is in its shade.
     let to = round(normalize(g.eye.xy - p.xy + vec2f(1e-4, 0.0)));
