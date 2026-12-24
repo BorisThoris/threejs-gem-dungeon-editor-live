@@ -16,6 +16,7 @@ pub use crate::bond::axis as along;
 /// The ways out of a piece: the four `SIDES`, up and down.
 pub const UP: usize = 4;
 pub const DOWN: usize = 5;
+pub(crate) fn back(d: usize) -> usize { match d { UP => DOWN, DOWN => UP, d => (d + 2) % 4 } }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Id(u64);
@@ -23,6 +24,8 @@ impl Id {
     fn new(x: i32, y: i32, layer: u32, n: u32) -> Id { Id((y as u64 & 0xf_ffff) << 44 | (x as u64 & 0xf_ffff) << 24 | (layer as u64) << 20 | n as u64) }
     /// Nobody laid it: it is what the floor was dug into, below it, over it, beside it and off its map.
     pub fn ground(self) -> bool { matches!((self.0 >> 20 & 15) as u32, BELOW | ABOVE | INSIDE | OUTSIDE) }
+    /// Whose stone it is, and its number there. None: it is no stone of a wall.
+    pub(crate) fn stone(self) -> Option<(i32, i32, u16)> { (self.0 >> 20 & 15 == 0).then_some(((self.0 >> 24 & 0xf_ffff) as i32, (self.0 >> 44 & 0xf_ffff) as i32, self.0 as u16)) }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -49,7 +52,8 @@ impl Piece {
 pub struct Joint { pub of: Id, pub side: u8, /// What is there. None: air, and this is a face one can see.
     pub to: Option<Id>, pub from: [f32; 3], pub upto: [f32; 3], /// How wide it is.
     pub wide: f32, /// 0 is as good as it was laid, 1 cracked through: then it bears nothing.
-    pub open: f32 }
+    pub open: f32, /// Somebody has touched one of the two, and `open` is all there is to say. Otherwise its years are still to be asked: see `Floor::aged`.
+    pub kept: bool }
 impl Joint {
     pub fn area(&self) -> f32 { (0..3).filter(|k| *k != axis(self.side as usize)).map(|k| self.upto[k] - self.from[k]).product() }
 }
@@ -98,16 +102,18 @@ impl Floor {
     /// The tiles of wall that something hangs on.
     fn hung(&self) -> Vec<(i32, i32)> { self.things.iter().filter(|t| is_hung(t.kind)).map(|t| { let o = t.out(); ((t.x - o.0 * 0.5).floor() as i32, (t.y - o.1 * 0.5).floor() as i32) }).collect() }
     /// What a stone is joined to, and where it can be seen.
-    fn joined(&self, yard: &mut Yard, s: &Stone, to: &mut Vec<Joint>) {
+    fn joined(&self, meets: &[Meet], s: &Stone, to: &mut Vec<Joint>) {
         let (id, own) = (Id::new(s.x, s.y, 0, s.key as u32), WAYS[self.walls.plots[(s.y * self.w + s.x) as usize].way as usize].joint);
-        let cracked = |a: (i32, i32, u16), side: usize, b: Option<(i32, i32, u16)>| self.walls.at(a.0, a.1).and_then(|w| w.block(a.2)).is_some_and(|k| k.cracked(side, b.map(|b| ((b.0 - a.0) as i8, (b.1 - a.1) as i8, b.2))));
-        for Meet { side, to: next, from, upto } in yard.meets(s) {
+        let told = |a: (i32, i32, u16), side: usize, b: Option<(i32, i32, u16)>| self.walls.at(a.0, a.1)?.block(a.2)?.open(side, b.map(|b| ((b.0 - a.0) as i8, (b.1 - a.1) as i8, b.2)));
+        for &Meet { side, to: next, from, upto } in meets {
             let (from, upto, d) = (from.map(|v| v as f32 * GRAIN), upto.map(|v| v as f32 * GRAIN), side as usize);
-            let open = |b| if cracked((s.x, s.y, s.key), d, b) { 1. } else { 0. };
+            // Whichever of the two is kept knows.
+            let me = (s.x, s.y, s.key);
+            let open = told(me, d, next).or_else(|| told(next?, back(d), Some(me)));
             if let Some(o) = next && self.walls.at(o.0, o.1).is_none_or(|w| w.block(o.2).is_some_and(|b| b.there)) {
                 // As wide as whoever of the two worked the rougher made it.
                 let wide = own.max(WAYS[self.walls.plots[(o.1 * self.w + o.0) as usize].way as usize].joint) as f32 * GRAIN;
-                to.push(Joint { of: id, side, to: Some(Id::new(o.0, o.1, 0, o.2 as u32)), from, upto, wide, open: open(next) });
+                to.push(Joint { of: id, side, to: Some(Id::new(o.0, o.1, 0, o.2 as u32)), from, upto, wide, open: open.unwrap_or(0.), kept: open.is_some() });
                 continue;
             }
             // Just over there, whatever that is: where another was is nothing.
@@ -115,8 +121,23 @@ impl Floor {
             let mut m = [0, 1, 2].map(|i| (from[i] + upto[i]) / 2.);
             m[k] += if on { 0.01 } else { -0.01 };
             let there = if next.is_some() { None } else { self.mass(m).map(|q| q.id) };
-            to.push(Joint { of: id, side, to: there, from, upto, wide: if there.is_some() { own as f32 * GRAIN } else { 0. }, open: if there.is_some() { open(None) } else { 0. } });
+            to.push(Joint { of: id, side, to: there, from, upto, wide: if there.is_some() { own as f32 * GRAIN } else { 0. }, open: if there.is_some() { open.unwrap_or(0.) } else { 0. }, kept: open.is_some() });
         }
+    }
+    /// All that each of some stones meets, and how far open every such joint is by now.
+    pub(crate) fn years(&self, yard: &mut Yard, own: &[Stone]) -> Vec<Vec<(Meet, f32)>> {
+        let mut near: Vec<Stone> = own.to_vec();
+        let mut had: std::collections::HashSet<(i32, i32, u16)> = own.iter().map(|s| (s.x, s.y, s.key)).collect();
+        let (mut all, mut of) = (Stands::default(), vec![]);
+        for s in own {
+            let meets = yard.meets(s);
+            for (x, y, key) in meets.iter().filter_map(|m| m.to) { if had.insert((x, y, key)) { near.extend(yard.reach(x, y).iter().find(|o| (o.x, o.y, o.key) == (x, y, key))); } }
+            self.joined(&meets, s, &mut all.joints);
+            of.push(meets);
+        }
+        all.pieces = near.iter().filter_map(|s| self.cut(s, &[])).collect();
+        let mut open = self.aged(&all).into_iter().zip(&all.joints).map(|(a, j)| a.map_or(j.open, |a| a.open));
+        of.into_iter().map(|m| m.into_iter().zip(open.by_ref()).collect()).collect()
     }
     /// What is at a point that nobody has laid piece by piece: a deck, the ground, what is over a roof, and the inside of a hill.
     fn mass(&self, p: [f32; 3]) -> Option<Piece> {
@@ -148,18 +169,21 @@ impl Floor {
     }
     /// What stands at a point of the floor, and what that is joined to. None: air. Rock and earth say what they are and no joints yet.
     pub fn stands_at(&self, p: [f32; 3]) -> Option<(Piece, Vec<Joint>)> {
+        let mut yard = Yard::new(self);
+        let (q, s) = self.piece_at(&mut yard, p, &self.hung())?;
+        let mut all = vec![];
+        if let Some(s) = s { self.joined(&yard.meets(&s), &s, &mut all); }
+        Some((q, all))
+    }
+    /// The same without its joints, for whoever asks about many points at once; and as a stone, if it is one of a wall.
+    pub(crate) fn piece_at(&self, yard: &mut Yard, p: [f32; 3], hung: &[(i32, i32)]) -> Option<(Piece, Option<Stone>)> {
         let (x, y) = (p[0].floor() as i32, p[1].floor() as i32);
         if let Some((lo, hi)) = self.built(x, y) {
-            let (mut yard, g) = (Yard::new(self), p.map(|v| (v / GRAIN).floor() as i32));
-            if let Some(s) = yard.reach(x, y).iter().find(|s| (0..3).all(|k| g[k] >= s.from[k] && g[k] < s.to[k])).copied() {
-                let q = self.cut(&s, &self.hung())?;
-                let mut all = vec![];
-                self.joined(&mut yard, &s, &mut all);
-                return Some((q, all));
-            }
+            let g = p.map(|v| (v / GRAIN).floor() as i32);
+            if let Some(s) = yard.reach(x, y).iter().find(|s| (0..3).all(|k| g[k] >= s.from[k] && g[k] < s.to[k])).copied() { return Some((self.cut(&s, hung)?, Some(s))); }
             if p[2] >= lo && p[2] < hi { return None; }
         }
-        self.mass(p).map(|q| (q, vec![]))
+        self.mass(p).map(|q| (q, None))
     }
     /// What stands in a box of the floor. It is worked out anew for whoever asks: ask once, by the room or the tile, and keep it
     /// for as long as `walls.rev` and `walls.wears` stay as they are. `mass`: rock, earth and decks too, a cube at a time.
@@ -173,7 +197,7 @@ impl Floor {
                 if !into(s.from.map(|v| v as f32 * GRAIN), s.to.map(|v| v as f32 * GRAIN)) || !had.insert((s.x, s.y, s.key)) { continue; }
                 let Some(q) = self.cut(&s, &hung) else { continue };
                 all.pieces.push(q);
-                self.joined(&mut yard, &s, &mut all.joints);
+                self.joined(&yard.meets(&s), &s, &mut all.joints);
             }
             if !mass { continue; }
             let built = self.built(x, y);

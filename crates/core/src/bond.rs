@@ -72,7 +72,7 @@ pub fn plots(f: &Floor) -> Vec<Plot> {
     let grains = |h: f32| (h * TILE as f32).round() as i32;
     let near = |i: usize, all: bool| (-1..=1).flat_map(move |b| (-1..=1).map(move |a| (a, b))).filter(move |d| (d.0 != 0 || d.1 != 0) && (all || d.0 == 0 || d.1 == 0))
         .map(move |d| (i as i32 % f.w + d.0, i as i32 / f.w + d.1)).filter(|p| p.0 >= 0 && p.1 >= 0 && p.0 < f.w && p.1 < f.h).map(|p| (p.1 * f.w + p.0) as usize);
-    let way = |i: usize| match f.near_at(i) { _ if f.faced(i) == Stuff::Wood => 4, _ if f.bare(i) => 2, Biome::Moss | Biome::Bone => 2, Biome::Cistern | Biome::Ember => 0, _ => 1 };
+    let way = |i: usize| match f.near_at(i) { _ if f.faced(i) == Stuff::Wood => 4, _ if f.bare(i) => 2, _ if f.faced(i) == Stuff::Brick => 3, Biome::Moss | Biome::Bone => 2, _ => 1 };
     let mut all: Vec<Plot> = (0..f.tiles.len()).map(|i| {
         if f.tiles[i].open() { return Plot { is: Is::Room, ..Plot::default() }; }
         if f.tiles[i] != Tile::Wall { return Plot::default(); }
