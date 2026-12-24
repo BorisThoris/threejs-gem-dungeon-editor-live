@@ -147,9 +147,13 @@ fn the_warden_climbs_back() {
     let mut w = thin(1);
     let (i, x, y) = slabs(&w)[0];
     w.lab_beast(MobKind::Warden, x, y);
+    // One that has been hurt has a body to lose.
+    w.mobs[0].strip(&[gem_matter::Zone::ArmL]);
+    assert!(!w.mobs[0].body.skin.is_empty());
     for _ in 0..1200 { if state(&w, i) == HOLE { break; } let m = &mut w.mobs[0]; (m.x, m.y) = (x, y); w.step(&Input::default()); }
     steps(&mut w, 0.2);
     assert!(w.mobs[0].gone && w.fallen.iter().all(|f| !matches!(f.what, What::Mob { .. })));
+    w.audit().unwrap();
     steps(&mut w, gem_core::tuning::WARDEN_RETURNS + 1.);
     assert!(!w.mobs[0].gone && w.mobs[0].mode != Mode::Dead, "gone {}, {:?} at {:?}, player at {:?}, {:?}, {}, holes {}", w.mobs[0].gone, w.mobs[0].mode, (w.mobs[0].x, w.mobs[0].y), (w.player.x, w.player.y), w.phase, w.notice, slabs(&w).iter().filter(|s| state(&w, s.0) == HOLE).count());
 }
@@ -247,4 +251,20 @@ fn it_carries_a_rat_for_good_and_nobody_on_two_legs() {
     println!("a slab bears {bears:.0}; you {you:.0}, {all:.0?}");
     assert!(all[0].1 > 0. && all[0].1 < bears, "a rat");
     assert!(you > bears && all[1..].iter().all(|(_, n)| *n > bears), "the rest");
+}
+
+/// Whoever comes down has room to get up in: nobody of the floor below stands over them, the Warden least of all.
+#[test]
+fn nobody_stands_where_one_lands() {
+    use gem_core::tuning::ground::{FROM_FOES, FROM_WARDEN};
+    for seed in 0..16 {
+        let mut w = thin(seed * 97 + 1);
+        let (_, x, y) = slabs(&w)[0];
+        for _ in 0..1200 { if w.depth > 1 { break; } put(&mut w, x, y); w.step(&Input::default()); }
+        assert_eq!((w.depth, w.phase), (2, Phase::Descend), "seed {}", w.seed);
+        for _ in 0..600 { if w.phase == Phase::Play { break; } w.step(&Input::default()); }
+        let near = |warden: bool| w.mobs.iter().filter(|m| !m.gone && (m.kind == MobKind::Warden) == warden).map(|m| (m.x - w.player.x).hypot(m.y - w.player.y)).fold(f32::MAX, f32::min);
+        println!("seed {}: the Warden {:.1} away, the next {:.1}", w.seed, near(true), near(false));
+        assert!(near(true) > FROM_WARDEN - 0.5 && near(false) > FROM_FOES - 0.5, "seed {}: {:.1}, {:.1}", w.seed, near(true), near(false));
+    }
 }

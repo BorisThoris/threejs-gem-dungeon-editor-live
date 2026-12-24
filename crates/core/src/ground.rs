@@ -186,6 +186,9 @@ impl World {
             // The Warden finds a way back up. It always does.
             if m.kind == MobKind::Warden {
                 m.set(Mode::Dead);
+                // Its body went down with it, and it comes back in another.
+                let rev = std::mem::take(&mut m.body).rev;
+                m.body.rev = rev;
                 self.sim.warden.back_at = self.time + crate::tuning::WARDEN_RETURNS;
                 self.sim.warden.learned = true;
                 self.sim.dirty = true;
