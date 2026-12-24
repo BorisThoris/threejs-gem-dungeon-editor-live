@@ -2032,6 +2032,8 @@ pub mod paving {
     pub const SLENDER: i32 = 18;
     pub const CRUMBLES: i32 = -2;
     pub const EARTH: (i32, i32) = (-9, -8);
+    /// And how much darker than dry earth it is, in quarters of a step.
+    pub const DAMP: i32 = 7;
     /// How much lighter feet rub a stone, in quarters of a step, for each quarter they take off.
     pub const RUBBED: i32 = 1;
     /// How far a slab hangs at the most; how broad a joist and a beam are, and how far each reaches down.

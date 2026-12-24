@@ -124,6 +124,24 @@ fn beams_go_over_every_pillar() {
     println!("{n} pillars");
     assert!(n > 20);
 }
+/// Where the roof steps up, whatever ends there ends on a beam.
+#[test]
+fn no_joist_ends_in_the_air() {
+    let mut n = 0;
+    each(true, |f, x, y, all| for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        let up = |a: i32, b: i32| f.ceil[(b * f.w + a) as usize];
+        if f.room_at[(y * f.w + x) as usize] < 0 || f.overhead(x + dx, y + dy).is_empty() || up(x + dx, y + dy) <= up(x, y) + 0.1 || f.room_at[((y + dy) * f.w + x + dx) as usize] != f.room_at[(y * f.w + x) as usize] { continue; }
+        n += 1;
+        // One grain in from the edge, all along it.
+        for k in 0..TILE {
+            let u = match dx { 1 => x * TILE + TILE - 2, -1 => x * TILE + 1, _ => x * TILE + k };
+            let v = match dy { 1 => y * TILE + TILE - 2, -1 => y * TILE + 1, _ => y * TILE + k };
+            assert!(all.iter().any(|b| b.beam && b.holds(u, v)), "{x} {y} {dx} {dy} {k}");
+        }
+    });
+    println!("{n} tiles by an edge");
+    assert!(n > 50);
+}
 #[test]
 fn the_finer_the_masons_the_more_stone_is_overhead() {
     let mut n = BTreeMap::new();

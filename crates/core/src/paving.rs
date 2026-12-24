@@ -169,7 +169,7 @@ impl<'a> Lay<'a> {
     fn bed(&self, (from, to): ([i32; 2], [i32; 2]), up: impl Fn(u32) -> i32, thick: i32, of: Stuff, cut: Cut) -> Bed {
         let beam = cut != Cut::Flat;
         let (a, b) = (self.turn(from), self.turn(to));
-        let id = (beam as u32) << 31 | (a[1] as u32) << 15 | a[0] as u32;
+        let id = (beam as u32) << 31 | matches!(cut, Cut::Along(1)) as u32 * (1 << 30) | (a[1] as u32) << 15 | a[0] as u32;
         let (laid, worn) = (up(hash(a[0], a[1], 0, self.salt)), if self.roof { 0 } else { self.worn([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]) });
         let up = (laid - worn).max(-LOW);
         let cut = match cut { Cut::Along(k) if self.turned => Cut::Along(1 - k), c => c };
@@ -299,6 +299,17 @@ impl<'a> Lay<'a> {
         let size = match (self.way, beam) { (Way::Joists, false) => JOIST, (Way::Joists, true) => BEAM, (_, false) => RIB, _ => GREAT };
         [at - size.0 / 2, at + size.0 / 2 - 1].iter().all(|x| self.level(tile(x.div_euclid(TILE))) == Some(own)).then_some(size)
     }
+    /// Where the roof goes up beside a tile somebody had to bear that edge: a beam lies under it, from wall to wall, and what crosses it ends on it. Its middle
+    /// line and which size it has, on either side of a tile that has one.
+    fn kerbs(&self, side: usize, t: [i32; 2], own: i32) -> Vec<(i32, (i32, i32))> {
+        let on = |k: i32, by: i32| { let mut q = t; (q[1 - side], q[side]) = (k, t[side] + by); self.level(q) };
+        let up = |by: i32| {
+            let all = |way: i32| (0..).map(move |n| t[1 - side] + way * n).take_while(|k| on(*k, 0) == Some(own)).any(|k| on(k, by).is_some_and(|l| l > own));
+            all(1) || all(-1)
+        };
+        let (broad, deep) = if self.way == Way::Joists { BEAM } else { GREAT };
+        [(-1, t[side] * TILE + broad / 2), (1, (t[side] + 1) * TILE - broad / 2)].into_iter().filter(|e| up(e.0)).map(|e| (e.1, (broad, deep - side as i32))).collect()
+    }
     /// How deep the boss is where two such lines cross, if both are there.
     fn boss(&self, x: i32, y: i32, own: i32) -> Option<i32> {
         let mut deep = 0;
@@ -324,11 +335,13 @@ impl<'a> Lay<'a> {
                 v += broad;
             }
         }
-        for side in 0..2 { for at in &lines[side] {
+        for side in 0..2 {
+          let kerbs = self.kerbs(side, t, own);
+          for (at, kerb) in lines[side].iter().map(|l| (l, None)).chain(kerbs.iter().map(|k| (&k.0, Some(k.1)))) {
             let run = 1 - side;
-            let Some((broad, deep)) = self.bears(side, *at, t[run], own) else { continue };
+            let Some((broad, deep)) = kerb.or_else(|| self.bears(side, *at, t[run], own)) else { continue };
             if t[side] < (at - broad / 2).div_euclid(TILE) || t[side] > (at + broad / 2 - 1).div_euclid(TILE) { continue; }
-            let same = |k: i32| self.bears(side, *at, k, own) == Some((broad, deep));
+            let same = |k: i32| if kerb.is_some() { let mut q = t; q[run] = k; self.level(q) == Some(own) } else { self.bears(side, *at, k, own) == Some((broad, deep)) };
             let mut lay = |p: i32, q: i32| {
                 let (mut a, mut b) = (t[run], t[run]);
                 while a * TILE > p && same(a - 1) { a -= 1; }
@@ -339,7 +352,7 @@ impl<'a> Lay<'a> {
             };
             if self.way == Way::Joists { lay(i32::MIN / 2, i32::MAX / 2); continue; }
             // Of stone it is as many wedges as it takes from boss to boss.
-            let cross: Vec<i32> = lines[run].iter().copied().filter(|c| (if side == 0 { self.boss(*at, *c, own) } else { self.boss(*c, *at, own) }).is_some()).collect();
+            let cross: Vec<i32> = lines[run].iter().copied().filter(|c| kerb.is_none() && (if side == 0 { self.boss(*at, *c, own) } else { self.boss(*c, *at, own) }).is_some()).collect();
             let mut ends: Vec<i32> = cross.iter().flat_map(|c| [c - BOSS / 2, c + BOSS / 2]).collect();
             for k in (t[run] * TILE).div_euclid(WEDGE) - 3..=((t[run] + 1) * TILE).div_euclid(WEDGE) + 3 {
                 let j = k * WEDGE + within(hash(k, *at, side as i32, self.salt ^ 0x53), 2 * WEDGE_STRAY + 1) - WEDGE_STRAY;
@@ -347,7 +360,8 @@ impl<'a> Lay<'a> {
             }
             ends.sort_unstable();
             for e in ends.windows(2).filter(|e| e[1] > t[run] * TILE && e[0] < (t[run] + 1) * TILE && e[1] > e[0]) { if !cross.contains(&(e[0] + BOSS / 2)) { lay(e[0], e[1]); } }
-        } }
+          }
+        }
         if self.way != Way::Joists { for x in &lines[0] { for y in &lines[1] {
             let ([a, b], half) = ([x, y], BOSS / 2);
             if (0..2).any(|k| [*a, *b][k] + half <= t[k] * TILE || [*a, *b][k] - half >= (t[k] + 1) * TILE) { continue; }
@@ -411,7 +425,7 @@ fn seen(b: &Bed, u: i32, v: i32) -> Grain {
     let off = die((l > r) as i32 + 2 * (n > s) as i32, CORNER + 1).min(wide.min(deep) / 4);
     let corner = (l - 1).min(r) + (n - 1).min(s) - off;
     // What has come up into the gap is the ground it lay on.
-    let earth = |high: i32| Grain { high: high as i8, tone: (within(hash(u / 2, v / 2, 0, 98), 5) - 2) as i8, of: Some((b.id, Stuff::Earth)) };
+    let earth = |high: i32| Grain { high: high as i8, tone: (within(hash(u / 2, v / 2, 0, 98), 3) + within(hash(u, v, 0, 98), 3) - DAMP) as i8, of: Some((b.id, Stuff::Earth)) };
     if b.still == Still::Gone { return earth(EARTH.0 + within(hash(u / 3, v / 3, 0, 99), 3)); }
     if edge < 0 || corner < 0 { return GAP; }
     // It broke across its shorter side, near the middle, for there it is weakest; and one half has sunk.
