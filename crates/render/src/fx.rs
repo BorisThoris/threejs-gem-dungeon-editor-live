@@ -150,15 +150,16 @@ impl Fx {
             }
             Ev::DryFire => { self.spray(SPARK, 3, x, y, 1.2, 0., PI, 1.2, 1.); cam.recoil(0.25); }
             Ev::Draw => cam.knock += 0.05,
-            Ev::Charges => { self.gain = 0.8; self.burst(GOLD, 8, x, y, 0.4, 1.2, 1.8); }
             Ev::Shove => { cam.recoil(-0.6); self.burst(DUST, 8, x, y, 0.3, 3., 0.8); }
             // What comes off a body are its own grains. Only iron strikes sparks.
             Ev::Hit | Ev::BarHit => { if e.kind == Ev::BarHit || e.mob == Some(gem_core::map::MobKind::Warden) { self.burst(SPARK, 4, x, y, 0.9, 5., 3.); } self.shake(0.22); cam.recoil(0.35); }
             Ev::Kill | Ev::BoneDown | Ev::HarrierDown => { self.burst(DUST, 10, x, y, 0.3, 1.6, 1.); self.shake(0.25); }
             Ev::Hurt => { self.burst(BLOOD, 18, x, y, 0.9, 2.8, 3.2); self.hurt = 1.; self.shake(0.55); cam.recoil(-1.2); cam.knock += if self.unit() < 0.5 { 1. } else { -1. }; }
             Ev::Die => { self.burst(BLOOD, 30, x, y, 0.8, 2.4, 3.); self.hurt = 1.; self.shake(0.8); }
-            Ev::Gem | Ev::Vein | Ev::PuzzleWon => { self.gain = 1.; self.burst(GEMLIT, 20, x, y, 0.5, 2.4, 2.4); self.ring(x, y, 0.1, 1.3, 0.4, [110, 230, 255], 1.2); self.flash(x, y, 0.6, 3.4, [0.3, 1.3, 1.5], 0.35); if e.kind == Ev::Vein { self.burst(CHIP, 14, x, y, 1.1, 2.4, 2.); self.shake(0.15); } }
-            Ev::Key | Ev::ItemGet | Ev::Buy | Ev::Unlock | Ev::WeaponGet => { self.gain = 1.; self.burst(GOLD, 12, x, y, 0.7, 1.8, 2.2); self.flash(x, y, 0.7, 2.4, [1.2, 0.9, 0.4], 0.25); }
+            // Nothing was struck. It passes close before the eyes, and its own light with it.
+            Ev::Gem => { self.gain = 1.; self.flash(x, y, 0.6, 2.2, [0.25, 1., 1.15], 0.3); }
+            Ev::Vein | Ev::PuzzleWon => { self.gain = 1.; self.burst(GEMLIT, 20, x, y, 0.5, 2.4, 2.4); self.ring(x, y, 0.1, 1.3, 0.4, [110, 230, 255], 1.2); self.flash(x, y, 0.6, 3.4, [0.3, 1.3, 1.5], 0.35); if e.kind == Ev::Vein { self.burst(CHIP, 14, x, y, 1.1, 2.4, 2.); self.shake(0.15); } }
+            Ev::Buy | Ev::Unlock | Ev::WeaponGet => { self.gain = 1.; self.burst(GOLD, 12, x, y, 0.7, 1.8, 2.2); self.flash(x, y, 0.7, 2.4, [1.2, 0.9, 0.4], 0.25); }
             Ev::Chest => { self.burst(GOLD, 24, x, y, 0.5, 1.6, 3.4); self.burst(DUST, 8, x, y, 0.5, 1.4, 1.); self.flash(x, y, 0.8, 3.6, [1.5, 1.1, 0.45], 0.5); }
             Ev::RelicGet | Ev::Read | Ev::DeedDone => { for k in 0..20 { let a = tau(k, 20); self.spray(MAGIC, 1, x + a.cos() * 0.6, y + a.sin() * 0.6, 0.1, a + 1.6, 0.1, 1.4, 1.8); } self.ring(x, y, 0.2, 1.6, 0.6, [170, 140, 255], 1.); self.flash(x, y, 0.8, 3.6, [0.7, 0.6, 1.5], 0.5); }
             Ev::Drink => self.burst(MAGIC, 12, x, y, 1.2, 0.9, 1.2),

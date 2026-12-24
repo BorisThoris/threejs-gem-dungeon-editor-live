@@ -1,6 +1,7 @@
 //! Films the real game without a window, on the graphics card.
 //!
-//!     capture shot  <out.png> [--seed N] [--at SECONDS] [--size WxH] [--delver N] [--depth N] [--screen title|pause|satchel|map|handbook|options|play] [--no-hud]
+//!     capture shot  <out.png> [--seed N] [--at SECONDS] [--size WxH] [--delver N] [--depth N] [--screen title|pause|satchel|map|handbook|options|play|resume] [--no-hud]
+//!                       [--data <folder>]   (what is saved is kept there, and `title` and `resume` find it; without it nothing is)
 //!                       [--press "pause down down down accept beasts"]   (keys, once it has got there; any other word takes a picture called that on the way)
 //!     capture film  <out.mp4> [--seed N] [--from S] [--seconds S] [--size WxH] [--fps N]      (needs ffmpeg; h264_nvenc)
 //!     capture bench [--seconds S] [--size WxH]
@@ -47,7 +48,7 @@ fn told(w: &World) {
 
 /// The game as these words ask for it, before anything has been drawn.
 fn opened(a: &Args) -> Game {
-    let mut game = Game::new(&look::atlas(a.get("--from").map(std::path::Path::new)), Store::Nowhere);
+    let mut game = Game::new(&look::atlas(a.get("--from").map(std::path::Path::new)), a.get("--data").map_or(Store::Nowhere, |d| { std::fs::create_dir_all(d).unwrap(); Store::Folder(d.into()) }));
     game.settings.shake = !a.has("--steady");
     if a.0.first().is_some_and(|c| c == "lab") {
         let seed = a.num("--seed", 5.) as u32;
@@ -56,7 +57,7 @@ fn opened(a: &Args) -> Game {
             None => game.lab(seed),
         }
     }
-    else if a.get("--screen") != Some("title") {
+    else if !matches!(a.get("--screen"), Some("title" | "resume")) {
         game.bot = Some(Bot::new(!a.has("--direct")));
         game.start(Delver::ALL[a.num("--delver", 0.) as usize % Delver::ALL.len()], Some(a.num("--seed", 7.) as u32));
         let depth = a.num("--depth", 1.) as u32;
@@ -85,6 +86,8 @@ impl Studio {
     }
     /// Plays up to where the picture is wanted.
     fn wait(&mut self, a: &Args) {
+        // The title is up for a moment, and the first thing on it is to go on.
+        if a.get("--screen") == Some("resume") { for i in 0..60 { self.frame(1. / 60., Press { accept: i == 40, ..Default::default() }); } }
         for _ in 0..(a.num("--at", 6.) * 60.) as u32 { self.frame(1. / 60., Press::default()); }
         // By the keys anybody would press: the last two are rows of the pause menu.
         let pause = Press { pause: true, ..Default::default() };
@@ -212,7 +215,8 @@ fn caged(seed: u32, of: gem_matter::Stuff) -> World {
 ///     gems N (that many in the purse: a Warden on its rounds knocks once for each, 2.2 s later)
 ///     glade|grove|above SEED [DIVES] (a clearing, the same with trees, the whole land; after so many times below, when the light blinds for a moment) | wood SEED N (the clearing with N trees in rows, every look of every kind) | trees N (how many grains all trees in sight may come to; 0 as always) | sky HOUR CLOUD RAIN SNOW MIST WIND WARM (from here on) | night Quiet|Falling|Red|Lights|Lanterns | lies SOAKED SNOW | thaw SOAKED SNOW ONCE (so deep now, and so deep it was) | year Y (0 the middle of spring, 1 summer, 2 autumn, 3 winter) | warms X Y R (ground that is warm from below) | bolt X Y | fell X Y A (the tree nearest to there, that way)
 ///     dark (every light there is goes out, the lantern too)
-///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there)
+///     goods gem|key|charges|NUMBER X Y H (a loose thing let go that high over the floor; a number is that item)
+///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there) | hour H (so late, and it goes on)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
@@ -288,6 +292,12 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "coat" => world.lab_coat(),
             "ill" => if w.get(2) == Some(&"me") { world.lab_ill_me(n(1)); } else { world.lab_ill(n(1)); },
             "bomb" => world.lab_bomb(n(1), n(2)),
+            "goods" => {
+                use gem_core::map::ThingKind::*;
+                let (kind, k) = match w[1] { "gem" => (Gem, 0), "key" => (Key, 0), "charges" => (Charges, 2), v => (Drop, v.parse().unwrap_or_else(|_| panic!("goods gem|key|charges|NUMBER X Y H, in {line:?}"))) };
+                let i = world.lab_goods(kind, n(2), n(3), n(4), gem_matter::V::default());
+                if k > 0 { world.floor.things[i].n = k; }
+            }
             "pillar" => { world.lab_pillar(n(1), n(2)); }
             "moor" => { world.moor(n(1), n(2), n(3)); }
             "star" => world.lab_star(n(1), n(2)),
@@ -357,6 +367,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             }
             "sky" => world.sky.fix(Some(gem_core::sky::Weather { hour: n(1), cloud: n(2), rain: n(3), snow: n(4), mist: n(5), wind: n(6), warm: n(7) })),
             "warms" => world.sky_warms(n(1), n(2), n(3)),
+            "hour" => world.sky.wait_till(n(1)),
             "night" => world.sky.night_fixed = Some(*gem_core::nights::Night::ALL.iter().find(|k| format!("{k:?}") == w[1]).expect("Quiet, Falling, Red, Lights or Lanterns")),
             "lies" => world.lab_snow(n(1), n(2), n(2)),
             "thaw" => world.lab_snow(n(1), n(2), n(3)),
@@ -499,6 +510,7 @@ fn main() {
                 for _ in 0..if k == "pause" || k == "accept" { 40 } else { 8 } { s.frame(1. / 60., Press::default()); }
             }
             s.save(&a.0[1]);
+            s.game.leave();
             let w = s.game.world.as_ref();
             println!("{} | {}", s.gfx.info(), w.map_or("title".into(), |w| format!("depth {} room {} {:?} lives {} gems {}", w.depth, w.player.room, w.phase, w.player.lives, w.player.gems)));
         }

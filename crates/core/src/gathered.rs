@@ -14,11 +14,15 @@ use gem_matter::{Figure, Part, V, plan, pose};
 pub struct Beam { pub from: V, pub to: V, /// 0 to 1.
     pub much: f32, /// It falls on the ground, and not on a wall.
     pub down: bool }
+crate::pack::pack!(Beam { from, to, much, down });
 /// Where it has lain, how high over the ground, and for how long: seconds, of as much as there can be.
 #[derive(Clone, Copy, Debug)]
 struct Spot { x: f32, y: f32, lay: f32, much: f32 }
+crate::pack::pack!(Spot { x, y, lay, much });
 #[derive(Clone, Default, Debug)]
 pub struct Gathered { pub beams: Vec<Beam>, spots: Vec<Spot>, turn: u32 }
+crate::pack::pack!(Gathered { beams, spots, turn });
+impl Gathered { pub(crate) fn sane(&self, on: impl Fn(f32, f32) -> bool) -> bool { self.beams.iter().all(|b| on(b.to.0, b.to.1)) && self.spots.iter().all(|s| on(s.x, s.y)) } }
 
 /// How much of a figure as it was made gathers light: most have nothing of the kind, and are not asked again.
 fn can(f: Figure) -> bool {

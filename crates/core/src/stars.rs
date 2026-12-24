@@ -16,6 +16,7 @@ use std::f32::consts::TAU;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Falling { pub from: (f32, f32, f32), pub to: (f32, f32, f32), pub t: f32, pub bright: f32, /// It is coming down.
     pub real: bool }
+crate::pack::pack!(Falling { from, to, t, bright, real });
 
 #[derive(Clone, Default, Debug)]
 pub struct Stars {
@@ -32,11 +33,19 @@ pub struct Stars {
     /// The piece it is, and of which night.
     pub lies: Option<(u32, u32)>,
 }
+// Until it is down it is as it was made: `again`.
+crate::pack::pack!(Stars { lights, lasts, was, comes, had, lies } anew { body: None });
+impl Stars {
+    pub(crate) fn sane(&self, on: impl Fn(f32, f32) -> bool) -> bool { self.lights.len() == self.lasts.len() && self.lights.len() <= AT_ONCE && self.lasts.iter().all(|s| *s > 0.) && self.comes.is_none_or(|c| on(c.0, c.1) && (0. ..=COMES).contains(&c.2)) }
+    pub(crate) fn again(&mut self) { self.body = self.comes.map(|_| Box::new(fresh())); }
+}
 
 fn dice(seed: u32, night: u32, k: u32) -> f32 { gem_matter::hash(seed ^ night.wrapping_mul(0x9e37_79b1) ^ k.wrapping_mul(0x85eb_ca6b)) }
-/// How much of the time from noon to noon is over.
 /// All of it that takes warmth is as hot as it can be without burning.
 fn glows(b: &mut Body) { for i in 0..b.skin.len() { if b.skin[i].held && b.skin[i].stuff.row().warmth.takes > 0. { let frail = b.skin[i].frail; b.warms(i, ALIGHT, frail); } } }
+/// One that comes down, on its way.
+fn fresh() -> Body { let mut b = Body::whole(Figure::Fallen); glows(&mut b); b }
+/// How much of the time from noon to noon is over.
 fn gone(hour: f32) -> f32 { (hour - 12.).rem_euclid(24.) / 24. }
 /// When in a night something falls: between nine in the evening and four.
 fn when(seed: u32, night: u32, k: u32) -> f32 { 0.375 + 0.29 * dice(seed, night, k * 7 + 1) }
@@ -111,9 +120,7 @@ impl World {
     }
     /// It is on its way: a light like the others at first, only that it does not go out.
     pub(crate) fn star_comes(&mut self, x: f32, y: f32) {
-        let mut b = Body::whole(Figure::Fallen);
-        glows(&mut b);
-        (self.stars.comes, self.stars.body) = (Some((x, y, 0.)), Some(Box::new(b)));
+        (self.stars.comes, self.stars.body) = (Some((x, y, 0.)), Some(Box::new(fresh())));
         let (to, e) = (V(x - self.player.x, y - self.player.y, 0.), self.empty_sky());
         if self.stars.lights.len() >= AT_ONCE { self.stars.lights.remove(0); self.stars.lasts.remove(0); }
         self.stars.lights.push(Falling { from: (e[0], e[1], e[2]), to: norm(to), t: 0., bright: 1., real: true });

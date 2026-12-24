@@ -20,6 +20,7 @@ pub struct Tie { /// The bolt in the ground.
     pub end: V, /// How hard it is pulled, in what a grain of stone weighs.
     pub pull: f32, /// How much of what it bears lies on it, 0 to 1.
     pub asked: f32 }
+crate::pack::pack!(Tie { at, on, hook, end, pull, asked });
 
 impl Tie { pub(crate) fn from(at: V, end: V) -> Tie { Tie { at, on: u32::MAX, hook: 0, end, pull: 0., asked: 0. } } }
 

@@ -22,6 +22,23 @@ pub struct Day {
 impl Default for Day { fn default() -> Day { let o = [0.; 3]; Day { to: o, light: o, fill: o, top: o, low: o, sun: o, moon: o, stars: 0., cloud: 0., tints: [[0.; 4]; palette::ROOM] } } }
 fn ramp(a: f32, b: f32, v: f32) -> f32 { let k = ((v - a) / (b - a)).clamp(0., 1.); k * k * (3. - 2. * k) }
 
+/// The lights that fall, as the shader has them: where from and how bright, where to and how far on. One that comes down is
+/// below 0, and its tail ends where the thing itself is seen from here.
+pub fn falls(w: &gem_core::World, eye: V3, ground: impl Fn(f32, f32) -> f32) -> [[f32; 4]; 8] {
+    let mut out = [[0.; 4]; 8];
+    for (k, l) in w.falling().iter().take(4).enumerate() {
+        let (mut to, mut t, mut bright) = (l.to, l.t, l.bright);
+        if l.real {
+            let Some((x, y, h, _)) = w.star_at() else { continue };
+            let d = [x - eye[0], y - eye[1], h + ground(x, y) - eye[2]];
+            let far = d[0].hypot(d[1]).hypot(d[2]).max(0.1);
+            (to, t, bright) = ((d[0] / far, d[1] / far, d[2] / far), 1., -bright);
+        }
+        else { bright *= (t * 8.).min((1. - t) * 5.).clamp(0.02, 1.); }
+        (out[k * 2], out[k * 2 + 1]) = ([l.from.0, l.from.1, l.from.2, bright], [to.0, to.1, to.2, t]);
+    }
+    out
+}
 /// What is up there now and then: a red moon, lights in the north, lanterns, a rainbow, 0 to 1 each.
 pub fn omens(s: &gem_core::sky::Sky) -> [f32; 4] {
     use gem_core::nights::Night;

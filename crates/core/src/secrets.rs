@@ -27,6 +27,7 @@ pub enum What { Gem, /// One more than the floor needs.
     Bones,
     /// Says where there is something to see: see `wonders`.
     Word }
+crate::pack::pack_enum!(What { Gem, Key, Item(n), Charges(n), Slip(n), Bones, Word });
 
 /// A room for nobody behind one thickness of wall. It is on no map, and nothing leads on from it.
 #[derive(Clone, Debug)]
@@ -36,6 +37,7 @@ pub struct Hollow {
     /// What has run into it.
     pub took: Vec<(Stuff, f32)>, pub open: bool, rung: f32, seeps: f32,
 }
+crate::pack::pack!(Hollow { seam, out, room, cells, holds, took, open, rung, seeps });
 impl Hollow {
     /// Where the crack is, at the foot of the wall.
     pub fn crack(&self) -> (f32, f32) { (self.seam.0 as f32 + 0.5 + self.out.0 as f32 * 0.56, self.seam.1 as f32 + 0.5 + self.out.1 as f32 * 0.56) }
@@ -46,9 +48,11 @@ impl Hollow {
 /// Something inside a thing. It is in no list of things until it is out.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Stowed { pub thing: usize, pub what: What }
+crate::pack::pack!(Stowed { thing, what });
 /// Ore in a wall, and the ether still in it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Seam { pub thing: usize, pub left: f32 }
+crate::pack::pack!(Seam { thing, left });
 /// What a seam is of, by a thing's `n`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ore { Iron, Crystal, Gold, Light }
@@ -61,12 +65,14 @@ impl Ore {
 /// Something in old ice, half out of it, on a tile of standing water. It is no thing of the floor's until the ice is gone.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Frozen { pub at: (f32, f32), pub room: usize, pub what: What }
+crate::pack::pack!(Frozen { at, room, what });
 
 #[derive(Clone, Default, Debug)]
 pub struct Secrets {
     pub hollows: Vec<Hollow>, pub stowed: Vec<Stowed>, pub seams: Vec<Seam>, pub scenes: Vec<Scene>,
     pub frozen: Vec<Frozen>,
 }
+crate::pack::pack!(Secrets { hollows, stowed, seams, scenes, frozen });
 impl Secrets {
     pub fn inside(&self, thing: usize) -> Option<What> { self.stowed.iter().find(|s| s.thing == thing).map(|s| s.what) }
     /// Nothing in a room that tells something changes until somebody has seen it.
@@ -370,7 +376,10 @@ impl World {
     pub(crate) fn leave(&mut self, what: What, x: f32, y: f32, room: usize) {
         let (kind, n) = match what { What::Gem => (ThingKind::Gem, 0), What::Key => (ThingKind::Key, 0), What::Item(n) => (ThingKind::Drop, n), What::Charges(n) => (ThingKind::Charges, n), What::Slip(n) => (ThingKind::Slip, n as i32),
             What::Word => (ThingKind::Slip, -1), What::Bones => return };
-        self.floor.add_thing(kind, x, y, room).n = n;
+        let t = self.floor.add_thing(kind, x, y, room);
+        t.n = n;
+        let i = t.id;
+        self.goods_fall(i, crate::tuning::lying::FROM_BOX, gem_matter::V::default());
     }
     /// Whoever wrote it down knew where it was.
     pub(crate) fn reads_slip(&mut self, i: usize) {
