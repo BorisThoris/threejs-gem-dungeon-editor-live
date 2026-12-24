@@ -159,6 +159,8 @@ impl Shard {
     pub(crate) fn woken(&mut self) { if !self.rooted { self.still = 0.; } }
     fn yields(&self, j: V) -> V { self.turn.go(self.ease.go(self.turn.back(j))) }
     pub(crate) fn wakes(&mut self) { self.still = 0.; }
+    /// How hard it pulls down with all that lies on it, against how much there is of it: 1, but for what has light stone in it.
+    fn pull(&self) -> f32 { let (load, stuff) = self.laden.iter().fold((self.falls * self.mass, self.mass), |a, q| (a.0 + q.1, a.1 + q.1.abs())); load / stuff }
     /// How a push at its edge turns it.
     pub(crate) fn turns(&self, j: V) -> V { self.yields(j) }
     /// How high the top of it is over its middle.
@@ -803,7 +805,8 @@ impl World {
             self.shard_crumbles(l);
         }
     }
-    /// What lay on something that is gone, whatever took it, is on the move again.
+    /// What lay on something that is gone, whatever took it, is on the move again. What pulls upwards is not held from below:
+    /// `gets_up` asks that.
     fn shards_drop(&self, lost: &mut [Lost]) {
         let g = |l: &Lost| self.floor.ground_at(l.at.0, l.at.1);
         let lies = |l: &Lost, s: &Shard| {
@@ -824,7 +827,7 @@ impl World {
                 }
             }))
         };
-        let off: Vec<usize> = lost.iter().enumerate().filter(|(_, l)| l.rests && l.shard.as_ref().is_some_and(|s| !s.rooted && s.hinge.is_none() && !lies(l, s))).map(|(k, _)| k).collect();
+        let off: Vec<usize> = lost.iter().enumerate().filter(|(_, l)| l.rests && l.shard.as_ref().is_some_and(|s| !s.rooted && s.hinge.is_none() && s.pull() > HANGS && !lies(l, s))).map(|(k, _)| k).collect();
         for k in off { lost[k].rests = false; if let Some(s) = &mut lost[k].shard { s.woken(); } }
     }
     /// Never more than there is room for: whatever is smallest of those that lie there is crumbs, or else of all.
@@ -996,8 +999,7 @@ impl World {
         // The longer it has been at it, the sooner it lies.
         if touching { let tired = 1. - (l.t * 0.02).min(0.08); (l.v, l.spin) = (l.v * (0.992 * tired), l.spin * (0.975 * tired)); }
         // By a chain that is taut it lies as it would on something, and so does what has the air to lie on: with all that is on it.
-        let (load, stuff) = s.laden.iter().fold((s.falls * s.mass, s.mass), |a, q| (a.0 + q.1, a.1 + q.1.abs()));
-        touching |= s.moored > 0 && load < 0. || (load / stuff).abs() < HANGS;
+        touching |= s.moored > 0 && s.pull() < 0. || s.pull().abs() < HANGS;
         let slow = l.v.dot(l.v) + l.spin.dot(l.spin) * s.reach * s.reach < 0.05;
         s.still = if slow && touching { s.still + DT } else { 0. };
         // A corner in a wall can keep one trembling for ever; it is given so long.
