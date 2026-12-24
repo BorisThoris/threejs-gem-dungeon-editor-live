@@ -87,7 +87,7 @@ impl World {
     pub fn resume(text: &str) -> Option<World> { World::resume_with(text, None) }
     /// The same, in a place above that has seen something already. That is kept beside the run, and what is kept there is newer.
     pub fn resume_as(text: &str, home: crate::home::Home, shown: crate::house::Shown) -> Option<World> { World::resume_with(text, Some((home, shown))) }
-    fn resume_with(text: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> { if text.starts_with("gem2 ") { World::save_read(text, above) } else { World::resume_floor(text, above) } }
+    fn resume_with(text: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> { if text.starts_with("gem2 ") || text.starts_with("gem3 ") { World::save_read(text, above) } else { World::resume_floor(text, above) } }
     pub(crate) fn resume_floor(text: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> {
         let s = text.trim();
         if !s.starts_with("gem1 ") { return None; }

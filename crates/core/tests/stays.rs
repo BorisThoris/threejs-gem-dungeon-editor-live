@@ -128,3 +128,53 @@ fn a_tape_says_that_places_stay() {
     assert_eq!((p.parted(), again.ways.stays), (None, true));
     assert_eq!(again.asleep.places().collect::<Vec<_>>(), w.asleep.places().collect::<Vec<_>>());
 }
+
+/// Taken up again, a run has the places it had, and what happens in them is the same.
+#[test]
+fn a_save_keeps_the_places_that_sleep() {
+    let mut w = begun(8, true);
+    for by in [2, 0] { takes(&mut w, by); plays(&mut w, 6.); if by == 2 { w.lab_up(); arrives(&mut w); } }
+    assert_eq!((w.phase, w.depth), (Phase::Play, 1));
+    let text = w.save_exact();
+    assert!(text.starts_with("gem3 "));
+    let t = std::time::Instant::now();
+    let mut back = World::resume(&text).expect("it reads back");
+    println!("{} letters for three places, read in {:.0} ms", text.len(), t.elapsed().as_secs_f64() * 1e3);
+    assert_eq!(back.asleep.places().collect::<Vec<_>>(), w.asleep.places().collect::<Vec<_>>());
+    assert_eq!(back.save_exact(), text, "written again it is the same line");
+    let mut both = |go: &dyn Fn(&mut World)| { go(&mut w); go(&mut back); assert_eq!(w.save_differs(&back), None, "on floor {}", w.depth); };
+    both(&|w| { w.lab_up(); arrives(w); });
+    both(&|w| takes(w, 2));
+    both(&|w| plays(w, 10.));
+}
+
+/// One that does not read is as its seed makes it, and the rest of the run is there.
+#[test]
+fn a_place_that_does_not_read_falls_alone() {
+    let mut w = begun(8, true);
+    for by in [2, 0] { takes(&mut w, by); if by == 2 { w.lab_up(); arrives(&mut w); } }
+    let text = w.save_exact();
+    let words: Vec<&str> = text.splitn(6, ' ').collect();
+    let sealed = |asleep: String| {
+        let sum = [words[1], words[3], &asleep, words[5]].iter().flat_map(|w| w.bytes()).fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+        format!("gem3 {} {sum:016x} {} {asleep} {}", words[1], words[3], words[5])
+    };
+    assert_eq!(sealed(words[4].into()), text);
+    // Of another build; cut short; under another's name; the same one twice; and nothing at all.
+    let each: Vec<Vec<&str>> = words[4].split(',').map(|l| l.splitn(3, ':').collect()).collect();
+    let [a, b] = &each[..] else { panic!("two sleep") };
+    let (first, second) = (a.join(":"), b.join(":"));
+    for (bad, left) in [(format!("{}:0123456789abcdef:{}", a[0], a[2]), 1), (format!("{}:{}:{}", a[0], a[1], &a[2][..a[2].len() / 2]), 1), (format!("{}:{}:{}", b[0], a[1], a[2]), 1), (second.clone(), 1), ("x".into(), 1), (first, 2)] {
+        let back = World::resume(&sealed(format!("{bad},{second}"))).expect("the run is there");
+        assert_eq!((back.asleep.places().count(), back.save_differs(&w)), (left, None));
+    }
+}
+
+/// Where only the start of the floor is kept, the run knows that its places stay, though none is written.
+#[test]
+fn the_start_of_a_floor_says_that_places_stay() {
+    let mut w = begun(8, true);
+    takes(&mut w, 0);
+    let back = World::resume(&w.checkpoint_now()).expect("a floor's start");
+    assert!(back.ways.stays && back.asleep.places().count() == 0);
+}

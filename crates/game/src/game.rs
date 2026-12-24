@@ -169,7 +169,7 @@ impl Game {
         if self.store.put("run", &self.saved) { return; }
         // The start of the floor is a line or two. If there is no room for that either, nothing is better than what was there:
         // it is from before whatever has just happened.
-        if !self.saved.starts_with("gem2 ") || !self.store.put("run", &w.checkpoint_now()) { self.store.put("run", ""); }
+        if self.saved.is_empty() || !self.store.put("run", &w.checkpoint_now()) { self.store.put("run", ""); }
         if !std::mem::replace(&mut self.no_room, true) { self.ui.say("There is no room to keep all of this run. Leave, and you begin this floor again."); }
     }
     /// Writes the run down if it is time: see `keep`.

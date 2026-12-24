@@ -39,10 +39,12 @@ macro_rules! sorted {
     (place { $($(#[$d:meta])* $p:ident: $t:ty),* $(,)? } run { $($r:ident),* $(,)? }) => {
         /// A place that nobody is in: all there is of it, as they left it.
         #[derive(Clone)]
-        pub struct Lifted { pub(crate) floor: Floor, $($(#[$d])* pub(crate) $p: $t,)* pub(crate) own: Own, pub(crate) sim: Box<Hidden> }
+        pub struct Lifted { pub(crate) floor: Floor, $($(#[$d])* pub(crate) $p: $t,)* pub(crate) own: Own, pub(crate) sim: Box<Hidden>,
+            /// It as text, once somebody has asked: nothing in it changes until it is laid again.
+            pub(crate) text: std::sync::OnceLock<String> }
         impl Lifted {
             /// Nowhere: what the world holds while its place is elsewhere.
-            fn bare() -> Lifted { Lifted { floor: blank(0, 0, 1, 1, vec![]), $($p: Default::default(),)* own: Own::default(), sim: Default::default() } }
+            fn bare() -> Lifted { Lifted { floor: blank(0, 0, 1, 1, vec![]), $($p: Default::default(),)* own: Own::default(), sim: Default::default(), text: Default::default() } }
         }
         impl World {
             /// Puts the place that is here where that one is, and that one here.
@@ -76,10 +78,17 @@ sorted! {
     }
 }
 
+crate::pack::pack!(Lifted {
+    floor, depth, dwell, alarm, heat, toll, warden_says, prompt, mapped, grains, fires, pools, lost, lying, stores, growth, roots, life, mobs, lights,
+    secrets, hoard, wonder, arena, boss, memory, tread, traces, hems, smoke, green, haven, landing, flies, slab, streams, sky, clouds, snow, leaves, litter,
+    stars, gathered, own, sim,
+} on floor { building, props } anew { text: Default::default() });
+
 /// What is a place's of things that are otherwise the run's: the keys to its doors, what it had for
 /// barring them, whether the lamp was kept up in it, and the odd place that lies on it.
 #[derive(Clone, Default)]
 pub(crate) struct Own { pub keys: i32, pub kits: i32, pub floor_lamp: bool, pub here: Option<crate::odd::Here> }
+crate::pack::pack!(Own { keys, kits, floor_lamp, here });
 impl Own {
     fn trades(&mut self, p: &mut Player, s: &mut Stats, o: &mut crate::odd::Odds) {
         swap(&mut p.keys, &mut self.keys);
