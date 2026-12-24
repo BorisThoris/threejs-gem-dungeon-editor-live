@@ -50,12 +50,12 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
         (Trait::Stills, _) => { w.lab_store(Stuff::Stone, 9999); for k in 0..60 { lay(w, Stuff::Stone, 9.4 + k as f32 * 0.003, 6.5, 0.); } wait(w, l, 4.); }
         (Trait::Shines | Trait::Runs, _) => wait(w, l, 1.),
         (Trait::Cracks, _) => {
-            let who = MOBS.into_iter().filter(|k| ether::parts(*k)).max_by_key(|k| gem_matter::plan(ether::figure(*k)).slots.iter().filter(|p| p.stuff == s).count()).unwrap();
+            // Not whoever has only begun to grow its plates: a blade finds the way between them.
+            let who = MOBS.into_iter().filter(|k| ether::parts(*k) && !gem_matter::anatomy(ether::figure(*k)).plates).max_by_key(|k| gem_matter::plan(ether::figure(*k)).slots.iter().filter(|p| p.stuff == s).count()).unwrap();
             w.lab_beast(who, 9.5, 6.5);
             let m = w.mobs.last_mut().unwrap();
             m.set(Mode::Stagger);
-            // Enough to stand all of it, and not so much that a light blow is too small a share of it to touch one grain.
-            (m.timer, m.hp, m.max_hp) = (99., 90, 90);
+            (m.timer, m.hp, m.max_hp) = (99., 900, 900);
             // A light blow goes into it and cracks nothing.
             assert!(Weapon::Sword.info().damage < s.row().cracks && Weapon::Pistol.info().damage >= s.row().cracks);
             w.equip(Weapon::Sword);
