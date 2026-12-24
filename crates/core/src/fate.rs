@@ -57,7 +57,7 @@ pub struct Fate {
     /// The latest, oldest first, `LOSSES` at most.
     pub losses: Vec<Loss>,
     /// Rows of `MEETINGS` that have come about by the player's own doing, a bit each.
-    pub tried: u64,
+    pub tried: u128,
     /// At the end of a run that was lost, the best first.
     pub help: Vec<Help>,
     // --- of this floor and this moment: a `checkpoint` leaves these out ---
@@ -71,7 +71,7 @@ pub struct Fate {
     fights: Vec<(f32, f32)>,
     /// Those that were of a fight, and when last.
     lately: Vec<(usize, f32)>, /// Rows not paid for yet.
-    owed: u64,
+    owed: u128,
     /// Whom a blade or a ball has struck.
     cut: Vec<u32>,
     /// The next blow is one that iron does not stop. A blow that has not been looked into.

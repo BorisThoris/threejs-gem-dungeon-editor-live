@@ -1,0 +1,99 @@
+//! Fire on the blade in hand. What burns there is a film along it: what it was dipped in, or no more than the fat and soot any blade
+//! has. It takes fire where it touched some, the fire goes along it both ways, and each place burns until its film is gone, so it
+//! goes out first where it was lit. `Player::blade_lit_until` is when the last of it does, and only follows from this.
+
+use crate::Weapon;
+use crate::craft::flares;
+use crate::state::*;
+use crate::tuning::{DT, ether::BLADE_BURNS, heat::BLADE_CREEPS};
+use gem_matter::{Figure, Slot, Stuff, Zone, plan};
+use std::{borrow::Cow, sync::OnceLock};
+
+/// So many places there are along a blade, from the guard to the tip.
+pub const LONG: usize = 12;
+/// Brought nearer by more seconds than this at once, the end of it is no rain but something that put it out.
+const OUT: f32 = 0.2;
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Blaze { /// Seconds that the film on each place would still burn; which of them are alight, by bits; and how far the fire is on its way to the next.
+    pub left: [f32; LONG], pub lit: u16, creeps: f32, /// The end of it as it was worked out last, to tell when something else has brought that nearer.
+    ends: f32, /// What was in hand when it caught. Changed for another, that one's coat is not what burns.
+    on: Weapon }
+crate::pack::pack!(Blaze { left, lit, creeps, ends, on });
+
+impl Blaze {
+    fn is_lit(&self, i: usize) -> bool { self.lit >> i & 1 == 1 }
+    /// Which places of that weapon have burnt bare while the rest still burns, by bits.
+    pub fn bare(&self, w: Weapon) -> u16 { if self.lit == 0 || self.on != w { 0 } else { (0..LONG).filter(|i| self.left[*i] <= 0.).fold(0, |b, i| b | 1 << i) } }
+    /// Seconds until there is no more fire on it.
+    fn lasts(&self) -> f32 {
+        (0..LONG).filter(|i| self.left[*i] > 0.).filter_map(|i| {
+            let far = (0..LONG).filter(|k| self.is_lit(*k)).map(|k| k.abs_diff(i)).min()?;
+            Some(self.left[i] + (far as f32 * BLADE_CREEPS - self.creeps).max(0.))
+        }).fold(0., f32::max)
+    }
+}
+
+impl crate::gear::Gear {
+    /// Which place along what burns every slot of a figure is at: the blade of an arm, or the thing off the floor itself.
+    pub fn along(&self, f: Figure, w: Weapon) -> Cow<'static, [u8]> { match &self.piece { Some(k) if w == Weapon::Found => Cow::Owned(k.along()), _ => Cow::Borrowed(along(f)) } }
+}
+impl Player {
+    /// What burns on the blade in hand: what it was dipped in, or the fat of whatever it has been through.
+    pub fn blade_film(&self) -> Stuff { self.gear.bound.coats[self.weapon as usize].map(|c| c.stuff).filter(|s| flares(*s)).unwrap_or(Stuff::Tallow) }
+}
+
+/// Which place along its blade every slot of an arm is at, `NONE` for what is no part of that.
+pub const NONE: u8 = u8::MAX;
+pub fn along(f: Figure) -> &'static [u8] {
+    static ALL: [OnceLock<Vec<u8>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    ALL[f as usize].get_or_init(|| {
+        let p = plan(f);
+        let mut parts = vec![];
+        gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut parts);
+        let at = |s: &Slot| parts[s.part as usize].put(s.at);
+        let iron = |s: &&Slot| s.zone == Zone::Held && s.stuff == Stuff::Iron;
+        let (mut hand, mut n) = (gem_matter::V::default(), 0.);
+        for s in p.slots.iter().filter(|s| s.zone != Zone::Held && s.stuff == Stuff::Flesh) { hand = hand + at(s); n += 1.; }
+        let hand = hand * (1. / f32::max(n, 1.));
+        let far = |s: &Slot| (at(s) - hand).len();
+        let (a, b) = p.slots.iter().filter(iron).map(far).fold((f32::MAX, 0f32), |(a, b), d| (a.min(d), b.max(d)));
+        p.slots.iter().map(|s| if iron(&s) { (((far(s) - a) / (b - a).max(1e-3) * LONG as f32) as u8).min(LONG as u8 - 1) } else { NONE }).collect()
+    })
+}
+
+impl World {
+    /// Something hot touches the blade, `at` so far along it: 0 at the guard, 1 at the tip.
+    pub(crate) fn blade_catches(&mut self, at: f32) {
+        let from = ((at.clamp(0., 1.) * LONG as f32) as usize).min(LONG - 1);
+        let all = BLADE_BURNS * self.burns_on();
+        let b = &mut self.player.gear.blaze;
+        // As long as ever until the last of it is out, wherever it was lit.
+        b.left = [all - from.max(LONG - 1 - from) as f32 * BLADE_CREEPS; LONG];
+        if b.lit == 0 { (b.creeps, b.on) = (0., self.player.weapon); }
+        b.lit |= 1 << from;
+        b.ends = self.time + b.lasts();
+        self.player.blade_lit_until = b.ends;
+    }
+    /// The film burns down, and the fire goes on to where there is some.
+    pub(crate) fn blaze_step(&mut self) {
+        if self.player.gear.blaze.lit == 0 { return; }
+        let (time, w) = (self.time, self.player.weapon as usize);
+        let p = &mut self.player;
+        let b = &mut p.gear.blaze;
+        // Rain takes from all of it, and water or a haft that is gone puts it out.
+        let early = b.ends - p.blade_lit_until;
+        if early > DT * 0.5 { for l in &mut b.left { *l = (*l - early).max(0.); } }
+        // Put out, it leaves on the blade what has not burnt.
+        if p.blade_lit_until <= time && early > OUT { *b = Blaze::default(); return; }
+        b.creeps += DT;
+        if b.creeps >= BLADE_CREEPS { b.creeps -= BLADE_CREEPS; let next = b.lit | b.lit << 1 | b.lit >> 1; for i in 0..LONG { if next >> i & 1 == 1 && b.left[i] > 0. { b.lit |= 1 << i; } } }
+        for i in 0..LONG { if b.is_lit(i) { b.left[i] = (b.left[i] - DT).max(0.); if b.left[i] == 0. { b.lit &= !(1 << i); } } }
+        if b.lit != 0 { b.ends = time + b.lasts(); p.blade_lit_until = b.ends; return; }
+        let own = b.on == p.weapon;
+        *b = Blaze::default();
+        p.blade_lit_until = p.blade_lit_until.min(time);
+        let Some(c) = p.gear.bound.coats[w].filter(|c| own && flares(c.stuff)) else { return };
+        p.gear.bound.coats[w] = None;
+        self.say(format!("{} has burnt off the blade.", crate::craft::capital(c.stuff.row().name)));
+    }
+}

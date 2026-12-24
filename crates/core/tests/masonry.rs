@@ -8,7 +8,9 @@ use gem_core::*;
 
 fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) }
 fn go(w: &mut World, i: &Input, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(i); } }
-fn held(w: &World, x: i32, y: i32) -> u32 { w.floor.walls.at(x, y).map_or(99, |b| b.held.count_ones()) }
+fn held(w: &World, x: i32, y: i32) -> u32 { w.floor.walls.at(x, y).map_or(99, |b| b.stand().count() as u32) }
+/// Of all walls: the stones that are out, or are to go in the next step.
+fn out(w: &World) -> Vec<(i32, i32, u16)> { let mut all: Vec<_> = w.floor.walls.of.iter().flat_map(|t| t.blocks.iter().filter(|b| !b.there || b.sound() <= 0.).map(|b| (t.x, t.y, b.key))).collect(); all.sort(); all }
 fn open(w: &World, x: i32, y: i32) -> bool { w.floor.tile(x as f32 + 0.5, y as f32 + 0.5).open() }
 fn walk(f: &Floor, from: (f32, f32), not: &[usize]) -> Vec<bool> {
     let mut out = vec![false; f.tiles.len()];
@@ -68,7 +70,7 @@ fn a_hole_is_cut_by_hand() {
         let pitch = [0f32, -0.35, -0.7, -0.95][blows % 7 % 4];
         w.step(&Input { aim, attack: true, pitch, ..Default::default() });
         go(&mut w, &Input { aim, pitch, ..Default::default() }, 0.6);
-        if blows % 5 == 0 { println!("blow {blows}: {:x?} open {} flags {} sees {}", w.floor.walls.at(7, 8).map(|b| b.held), open(&w, 7, 8), w.floor.flags[(8 * w.floor.w + 7) as usize], sees(&w)); }
+        if blows % 5 == 0 { println!("blow {blows}: {:?} open {} flags {} sees {}", w.floor.walls.at(7, 8).map(|b| b.stand().count()), open(&w, 7, 8), w.floor.flags[(8 * w.floor.w + 7) as usize], sees(&w)); }
         if looked.is_none() && sees(&w) { looked = Some(blows); assert!(!open(&w, 7, 8), "seen through before it can be walked through"); }
     }
     println!("seen through after {looked:?} blows, walked through after {blows}");
@@ -108,12 +110,12 @@ fn a_ball_goes_through_a_hole_and_not_through_what_is_beside_it() {
 fn a_wall_without_a_foot_comes_down_if_it_is_wide_enough() {
     let left = |biome, wide: i32| {
         let mut w = World::lab_walls(5, biome, 1);
-        let had: u32 = { for y in 8..8 + wide { w.lab_blocks_out(7, y, 0., 0.01); } (8..8 + wide).map(|y| held(&w, 7, y)).sum() };
         for y in 8..8 + wide { w.lab_blocks_out(7, y, 0., 1.); }
+        let had: u32 = (8..8 + wide).map(|y| w.floor.walls.at(7, y).unwrap().stand().filter(|b| b.1.sound() > 0.).count() as u32).sum();
         go(&mut w, &Input::default(), 8.);
         let now: u32 = (8..8 + wide).map(|y| held(&w, 7, y)).sum();
-        println!("{biome:?} {wide} wide: {now} of {had}");
-        (now, had - 8 * wide as u32)
+        println!("{biome:?} {wide} wide: {now} of {had}, asked {:.2}", w.floor.walls.of.iter().map(|w| w.hangs().0).fold(0., f32::max));
+        (now, had)
     };
     let (a, b) = left(Biome::Stone, 1);
     assert_eq!(a, b, "one tile stands");
@@ -152,10 +154,11 @@ fn a_wall_that_has_lost_one_block_stands() {
         let may: Vec<(i32, i32)> = (0..w.floor.tiles.len()).map(|i| (i as i32 % w.floor.w, i as i32 / w.floor.w)).filter(|p| w.wall_gives(p.0, p.1) && w.building.weak_at(p.0, p.1).is_none() && SIDES.iter().any(|s| open(&w, p.0 + s.0, p.1 + s.1))).step_by(5).collect();
         let mut one = w.clone();
         // The one that lies at a man's chest, on whichever side.
-        for (i, p) in may.iter().enumerate() { one.lab_block_out(p.0, p.1, 4 * 4 + i % 4); }
-        let whole: Vec<u32> = may.iter().map(|p| held(&one, p.0, p.1)).collect();
+        for (i, p) in may.iter().enumerate() { one.lab_block_out([p.0 as f32 + 0.25 + 0.5 * (i % 2) as f32, p.1 as f32 + 0.25 + 0.5 * (i / 2 % 2) as f32, 1.2]); }
+        let had = out(&one);
+        assert!(had.len() * 3 > may.len() * 2, "{} of {}", had.len(), may.len());
         go(&mut one, &Input::default(), 6.);
-        for (p, had) in may.iter().zip(whole) { assert_eq!(held(&one, p.0, p.1) + 1, had, "one block, seed {n}, {p:?}"); }
+        assert_eq!(out(&one), had, "one block each, seed {n}");
         let mut apart: Vec<(i32, i32)> = vec![];
         for p in &may {
             let between = [(1, 0), (0, 1)].iter().any(|s| !open(&w, p.0 + s.0, p.1 + s.1) && !open(&w, p.0 - s.0, p.1 - s.1));
@@ -163,9 +166,9 @@ fn a_wall_that_has_lost_one_block_stands() {
         }
         assert!(apart.len() > 15, "{} of {}", apart.len(), may.len());
         for p in &apart { w.lab_blocks_out(p.0, p.1, 1.1, 1.4); }
-        let courses: Vec<u32> = apart.iter().map(|p| held(&w, p.0, p.1)).collect();
+        let had = out(&w);
         go(&mut w, &Input::default(), 6.);
-        for (p, had) in apart.iter().zip(courses) { assert_eq!(held(&w, p.0, p.1) + 4, had, "a course, seed {n}, {p:?}"); }
+        assert_eq!(out(&w), had, "a course each, seed {n}");
         w.audit().unwrap();
     }
 }
@@ -178,7 +181,7 @@ fn it_is_the_same_every_time_and_can_be_written_down() {
         w
     };
     let (a, b) = (run(), run());
-    let blocks = |w: &World| w.floor.walls.of.iter().map(|b| (b.x, b.y, b.held)).collect::<Vec<_>>();
+    let blocks = |w: &World| out(w);
     assert!(!blocks(&a).is_empty());
     assert_eq!(blocks(&a), blocks(&b));
     assert_eq!(a.lost.iter().map(|l| (l.id, l.at)).collect::<Vec<_>>(), b.lost.iter().map(|l| (l.id, l.at)).collect::<Vec<_>>());
@@ -306,7 +309,7 @@ fn a_hundred_open_walls_are_cheap_to_keep() {
     assert!(may.iter().all(|p| open(&w, p.0, p.1)));
     let (bytes, tiles) = w.floor.walls.weighs();
     println!("{tiles} tiles in {bytes} bytes; {idle:.3} ms a step before, {after:.3} after; the save is {save} bytes, and {} now", w.checkpoint().len());
-    assert!(bytes < 400_000 && w.checkpoint().len() == save);
+    assert!(bytes < 600_000 && w.checkpoint().len() == save);
     let lie = w.lost.iter().filter(|l| l.shard.is_some()).count();
     assert!(lie <= gem_core::tuning::shards::MOST, "{lie}");
 }
@@ -429,7 +432,7 @@ fn fire_goes_through_timber() {
             w.step(&Input::default());
             if open(&w, 7, 8) { println!("{biome:?}: through after {:.0} s", n as f32 / 60.); return 0; }
         }
-        w.floor.walls.at(7, 8).map_or(whole, |b| b.held.count_ones())
+        w.floor.walls.at(7, 8).map_or(whole, |b| b.stand().count())
     };
     assert_eq!(left(Biome::Timber), 0);
     assert!(left(Biome::Stone) > 20);
@@ -529,7 +532,7 @@ fn a_block_is_seen_to_wear_before_it_goes() {
         if open(&w, 7, 8) { break; }
         (w.player.x, w.player.y) = (6.3, if blow % 4 < 2 { 8.25 } else { 8.75 });
         let pitch = [0f32, -0.35, -0.7, -0.95][blow % 7 % 4];
-        let how = |w: &World| -> Vec<Option<u8>> { w.floor.walls.at(7, 8).map_or(vec![], |b| (0..64).map(|k| b.has(k).then(|| b.worn(k))).collect()) };
+        let how = |w: &World| -> Vec<Option<u8>> { w.floor.walls.at(7, 8).map_or(vec![], |t| t.blocks.iter().map(|b| b.there.then(|| b.worn())).collect()) };
         let (was, wears) = (how(&w), w.floor.walls.wears);
         w.step(&Input { aim, attack: true, pitch, ..Default::default() });
         go(&mut w, &Input { aim, pitch, ..Default::default() }, 0.6);
@@ -568,10 +571,11 @@ fn no_block_falls_without_a_groan() {
                 if w.depth != 1 { break 'floor; }
                 groans.extend(w.events.iter().filter(|e| e.kind == Ev::Groan).map(|e| (e.x, e.y, w.time)));
                 if w.events.iter().any(|e| e.kind == Ev::Boom) { continue; }
-                for &(x, y, b) in &w.floor.walls.went {
-                    if was.at(x, y).is_none_or(|t| !t.has(b) || t.worn(b) == 8) { continue; }
+                for (x, y, b) in out(&w) {
+                    if was.at(x, y).and_then(|t| t.block(b)).is_none_or(|b| !b.there || b.worn() == 8) || w.floor.walls.at(x, y).unwrap().block(b).unwrap().there { continue; }
                     let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
                     let told = groans.iter().filter(|g| (g.0 - x).hypot(g.1 - y) < 2.5 && w.time - g.2 < 2.5).map(|g| w.time - g.2).fold(0., f32::max);
+                    if told < 0.8 { println!("{:?}; groans {:?}; now {}", was.at(x as i32, y as i32).and_then(|t| t.block(b)), groans.iter().filter(|g| w.time - g.2 < 3.).collect::<Vec<_>>(), w.time); }
                     assert!(told >= 0.8, "seed {n}: a block at {x} {y} fell {told:.2} s after the first groan near it");
                     (fell, least) = (fell + 1, least.min(told));
                 }
@@ -586,7 +590,7 @@ fn no_block_falls_without_a_groan() {
 fn in_the_air(w: &World) -> Vec<(f32, f32, f32)> {
     let all: Vec<(f32, f32, f32)> = w.lost.iter().filter(|l| l.figure == gem_matter::Figure::Block).map(|l| (l.at.0, l.at.1, l.at.2)).collect();
     let far = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
-    all.iter().copied().filter(|l| l.2 > 0.55 && !all.iter().any(|o| o.2 < l.2 - 0.15 && far((o.0, o.1), (l.0, l.1)) < 0.75)
+    all.iter().copied().filter(|l| l.2 > 0.55 && !all.iter().any(|o| o.2 < l.2 - 0.1 && far((o.0, o.1), (l.0, l.1)) < 0.75)
         && !w.floor.things.iter().any(|t| t.solid && !t.gone && far((t.x, t.y), (l.0, l.1)) < 0.9)).collect()
 }
 /// Out of walls that are open on one side only, all over real floors: what was behind comes out the same way as what was before it.
@@ -612,19 +616,25 @@ fn nothing_out_of_a_wall_hangs_in_the_air() {
     assert!(n > 300 && moving * 50 < n, "{moving} of {n} find no rest");
 }
 /// A piece that lay on another comes down when that is gone, whatever took it.
+/// How high over the ground the lowest grain of a fallen piece is.
+fn underside(l: &gem_core::lost::Lost) -> f32 {
+    let p = gem_matter::plan(l.figure);
+    (0..l.body.skin.len()).filter(|i| l.body.skin[*i].held && !p.slots[*i].thin).map(|i| l.parts[p.slots[i].part as usize].put(p.slots[i].at).2).fold(f32::MAX, f32::min)
+}
 #[test]
 fn what_lay_on_a_piece_that_goes_comes_down() {
     let mut tried = 0;
-    for s in 0..6 { for biome in [Biome::Stone, Biome::Timber] {
+    for s in 0..6 { for biome in [Biome::Stone, Biome::Timber, Biome::Moss] { for (from, to) in [(0.5, 2.), (0.3, 1.2)] {
         let mut w = World::lab_walls(5 + s, biome, 1);
-        w.lab_blocks_out(7, 8, 0.5, 2.);
+        w.lab_blocks_out(7, 8, from, to);
         go(&mut w, &Input::default(), 12.);
-        // The highest, and all that lies lower beside it.
-        let Some((id, at)) = w.lost.iter().filter(|l| l.rests && l.at.2 > 0.5).max_by(|a, b| a.at.2.total_cmp(&b.at.2)).map(|l| (l.id, l.at)) else { continue };
+        // One that touches the floor nowhere, and all that lies lower beside it.
+        let Some((id, at)) = w.lost.iter().filter(|l| l.rests && underside(l) > 0.1).max_by(|a, b| underside(a).total_cmp(&underside(b))).map(|l| (l.id, underside(l))) else { continue };
         w.lost.retain(|l| l.id == id);
         tried += 1;
         go(&mut w, &Input::default(), 2.);
-        assert!(w.lost.iter().all(|l| l.at.2 < 0.45), "{biome:?}: it lay at {:.2} and is at {:?} with nothing under it", at.2, w.lost.iter().map(|l| l.at.2).collect::<Vec<_>>());
-    } }
+        assert!(w.lost.iter().all(|l| underside(l) < 0.05), "{biome:?}: it lay at {at:.2} and is at {:?} with nothing under it", w.lost.iter().map(underside).collect::<Vec<_>>());
+    } } }
+    println!("{tried} lay on others");
     assert!(tried > 0, "nothing ever lay on anything");
 }

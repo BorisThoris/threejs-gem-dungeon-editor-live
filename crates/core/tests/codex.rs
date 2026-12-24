@@ -55,6 +55,18 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
         (Trait::Slick, _) => { (w.player.x, w.player.y) = (9.5, 7.2); play(w, l, 0.6, Input { my: -1., ..still }); }
         (Trait::Hushes, _) => { (w.player.x, w.player.y) = (9.5, 7.2); play(w, l, 0.6, Input { my: -1., ..still }); }
         (Trait::Freezes, _) => { w.lab_wisp(9.5, 6.5); wait(w, l, 6.); }
+        // Water enough about it and it would burst first; it has lain here dry.
+        // It is only found where something slaked.
+        (Trait::Bakes, Stuff::Lime) => {
+            w.lab_pour(Stuff::Quicklime, 9.5, 6.5);
+            wait(w, l, 1.);
+            for _ in 0..3 { w.lab_pour(Stuff::Water, 9.5, 6.5); wait(w, l, 4.); }
+            // Slag would only set in what is left of the water.
+            wait(w, l, 60.);
+            // No fire on the floor is hot enough for it, but slag is that lies against it.
+            for _ in 0..180 { if l.knows(s, t) { break; } w.lab_pour(Stuff::Slag, 9.5, 6.5); wait(w, l, 1.); }
+        }
+        (Trait::Bakes, _) => for _ in 0..40 { if l.knows(s, t) { break; } w.lab_pour(Stuff::Oil, 9.5, 5.3); w.lab_light(9.5, 5.5); wait(w, l, 2.); },
         (Trait::Melts, _) => { w.lab_light(9.5, 5.5); wait(w, l, 15.); }
         // Something it does not grow on, or it would be gone before it had lain.
         (Trait::Stills, _) => { w.lab_store(Stuff::Stone, 9999); for k in 0..60 { lay(w, Stuff::Stone, 9.4 + k as f32 * 0.003, 6.5, 0.); } wait(w, l, 4.); }
@@ -461,7 +473,7 @@ fn everybody_and_everything_there_is_has_a_page() {
         assert!(ether::parts(k) || a.organs.is_empty() && a.bleeds.is_none() && !a.hard, "{k:?} is missing from `parts`");
         for o in a.organs { assert!(all.lost.contains(&(k, o.can)), "{k:?} {:?}", o.can); }
     }
-    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void Glimmer Lightstone Bark Sap Sand Gravel Earth Clay Brick Lime) {
+    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void Glimmer Lightstone Bark Sap Sand Gravel Earth Clay Brick Lime Quicklime) {
         assert!(all.stuffs.contains(&s), "{s:?}");
         // A row of the bank that nothing is made of yet.
         if !codex::there(s) { println!("no page yet: {s:?}"); continue; }

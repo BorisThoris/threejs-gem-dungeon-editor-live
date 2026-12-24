@@ -13,8 +13,8 @@ use gem_matter::{Figure, Meet, Stuff, Zone, anatomy, meet, plan, trial};
 use std::sync::OnceLock;
 
 /// Which stuffs do that to flesh, a bit for each. The bank is read once, when this is compiled.
-const fn to_flesh(how: u8) -> u64 {
-    let (mut is, mut i) = (0, 0);
+const fn to_flesh(how: u8) -> u128 {
+    let (mut is, mut i) = (0u128, 0);
     while i < MEETINGS.len() {
         let (a, b, m) = MEETINGS[i];
         if b as u8 == Stuff::Flesh as u8 && matches!((m, how), (Meet::Sicken, 0) | (Meet::Mend, 1)) { is |= 1 << a as u8; }
@@ -22,8 +22,8 @@ const fn to_flesh(how: u8) -> u64 {
     }
     is
 }
-const SICKENS: u64 = to_flesh(0);
-const MENDS: u64 = to_flesh(1);
+const SICKENS: u128 = to_flesh(0);
+const MENDS: u128 = to_flesh(1);
 /// Whether flesh sickens of it, and whether it closes flesh. The lab may have it otherwise for now.
 pub fn sickens(s: Stuff) -> bool { if trial::on() { meet(s, Stuff::Flesh) == Some((Meet::Sicken, true)) } else { SICKENS >> s as u8 & 1 > 0 } }
 pub fn mends(s: Stuff) -> bool { if trial::on() { meet(s, Stuff::Flesh) == Some((Meet::Mend, true)) } else { MENDS >> s as u8 & 1 > 0 } }
@@ -214,7 +214,7 @@ impl World {
         if was <= 0. { self.came(Stuff::Venom, Stuff::Flesh, x, y); }
         if was < WARNS && self.player.ill >= WARNS { self.emit(Ev::Sicken, x, y, 1.); self.say("Poison. Get out of it: time or clean water will see to the rest."); }
         // A life, and never the last one.
-        if self.player.ill >= MOST && self.player.lives > 1 && self.time >= self.player.safe_until && self.phase == Phase::Play { self.player.ill = AFTER; self.emit(Ev::Sicken, x, y, 1.); self.lose(1, by, x, y); }
+        if self.player.ill >= MOST && self.player.lives > 1 && self.time >= self.player.safe_until && self.phase == Phase::Play { self.player.ill = AFTER; self.emit(Ev::Sicken, x, y, 1.); self.lose(1, by, Stuff::Venom, x, y); }
     }
     /// So much balm gets into the player: against poison first, and what is over goes towards a life they have lost.
     pub(crate) fn soothe_me(&mut self, much: f32) {

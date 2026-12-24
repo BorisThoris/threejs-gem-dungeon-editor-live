@@ -159,6 +159,29 @@ fn hot_iron_can_be_held_and_water_makes_it_brittle() {
     let l = *w.player.limbs.of(Place::Hands).unwrap();
     assert!(l.heat == 0. && l.frail > 0., "{l:?}");
 }
+/// Legs that do not burn walk through a fire until they glow: iron for a moment, stone for longer, and wood, flesh or what is left of a
+/// thin shell not at all. It is said before it hurts.
+#[test]
+fn legs_of_stone_stand_in_a_fire_longer_than_legs_of_iron() {
+    let bears = |s: Option<(Stuff, f32)>| {
+        let mut w = alone();
+        if let Some((s, share)) = s { w.lab_limb(Place::Legs, s, share); }
+        let (lives, mut warned) = (w.player.lives, None);
+        for k in 0..60 * 12 {
+            let (x, y) = (w.player.x, w.player.y);
+            w.lab_light(x, y);
+            step(&mut w, Input::default());
+            if w.notice.contains("has come through") && warned.is_none() { warned = Some(k as f32 * DT); }
+            if w.player.lives < lives { return (k as f32 * DT, warned); }
+        }
+        (12., warned)
+    };
+    let (flesh, wood, iron, stone, gem) = (bears(None).0, bears(Some((Stuff::Wood, 1.))).0, bears(Some((Stuff::Iron, 1.))), bears(Some((Stuff::Stone, 1.))), bears(Some((Stuff::Gem, 1.))));
+    assert!((wood - flesh).abs() < 0.1 && (bears(Some((Stuff::Iron, 0.4))).0 - flesh).abs() < 0.1, "flesh {flesh}, wood {wood}");
+    assert!(iron.0 > flesh + 0.8 && iron.0 < 3. && stone.0 > iron.0 * 2. && gem.0 > stone.0, "flesh {flesh}, iron {iron:?}, stone {stone:?}, gem {gem:?}");
+    assert!(iron.1.unwrap() < iron.0 - 0.4 && stone.1.unwrap() < stone.0 - 1., "iron {iron:?}, stone {stone:?}");
+}
+
 #[test]
 fn brittle_it_comes_off_whole_and_nothing_is_made_of_it() {
     let mut w = alone();

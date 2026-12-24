@@ -87,7 +87,7 @@ impl World {
     pub fn resume(text: &str) -> Option<World> { World::resume_with(text, None) }
     /// The same, in a place above that has seen something already. That is kept beside the run, and what is kept there is newer.
     pub fn resume_as(text: &str, home: crate::home::Home, shown: crate::house::Shown) -> Option<World> { World::resume_with(text, Some((home, shown))) }
-    fn resume_with(text: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> { if text.starts_with("gem2 ") { World::save_read(text, above) } else { World::resume_floor(text, above) } }
+    fn resume_with(text: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> { if text.starts_with("gem2 ") || text.starts_with("gem3 ") { World::save_read(text, above) } else { World::resume_floor(text, above) } }
     pub(crate) fn resume_floor(text: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> {
         let s = text.trim();
         if !s.starts_with("gem1 ") { return None; }
@@ -137,14 +137,14 @@ impl World {
         w.snow = crate::snow::Snow::from_text(get(s, "snow"));
         w.clouds.blown(get(s, "clouds"));
         w.stars.had = get(s, "star").and_then(|v| v.parse().ok()).unwrap_or(0);
-        w.ways = crate::ways::Ways::from_text(get(s, "ways"));
+        w.ways = crate::ways::Ways::from_text(get(s, "ways"), get(s, "stays") == Some("1"));
         w.ways.above |= depth == 0;
         (w.home, w.shown) = above.unwrap_or_default();
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
         w.events.clear();
         w.fallen = get(s, "fell").map_or(vec![], |t| crate::ground::from_text(t, depth));
         w.landing.due = num::<u8>(s, "landing") == Some(1);
-        w.enter(depth);
+        w.arrives(depth, depth);
         if num::<u8>(s, "paid") == Some(1) { if let Some(c) = &mut w.sim.commission { c.paid = true; } w.write_checkpoint(); }
         Some(w)
     }
@@ -152,13 +152,13 @@ impl World {
 
 impl Records {
     pub fn to_text(&self) -> String {
-        format!("rec1 runs={} escapes={} haul={} deepest={} fastest={} gems={} as={} deeds={} last={} counted={} open={} odds={} {}", self.runs, self.escapes, self.best_haul, self.deepest, self.fastest, self.gems_ever, list(&self.escaped_as, |d| d as usize), list(&self.deeds, |d| d as usize), self.last_delver.map_or(-1, |d| d as i32), self.counted, self.open, self.odd.to_text(), self.learnt.to_text())
+        format!("rec1 runs={} escapes={} haul={} deepest={} fastest={} gems={} as={} deeds={} last={} counted={} open={} odds={} said={} {}", self.runs, self.escapes, self.best_haul, self.deepest, self.fastest, self.gems_ever, list(&self.escaped_as, |d| d as usize), list(&self.deeds, |d| d as usize), self.last_delver.map_or(-1, |d| d as i32), self.counted, self.open, self.odd.to_text(), self.said, self.learnt.to_text())
     }
     pub fn from_text(s: &str) -> Records {
         if !s.trim().starts_with("rec1") { return Records::default(); }
         Records {
             runs: num(s, "runs").unwrap_or(0), escapes: num(s, "escapes").unwrap_or(0), best_haul: num(s, "haul").unwrap_or(0), deepest: num(s, "deepest").unwrap_or(0), fastest: num(s, "fastest").unwrap_or(0.),
-            gems_ever: num(s, "gems").unwrap_or(0), escaped_as: ids(s, "as", Delver::from_index), deeds: ids(s, "deeds", Deed::from_index), last_delver: num::<usize>(s, "last").and_then(Delver::from_index), counted: num(s, "counted").unwrap_or(0), learnt: crate::learn::Learnt::from_text(|k| get(s, k)), open: num::<u8>(s, "open").unwrap_or(0) & 7,
+            gems_ever: num(s, "gems").unwrap_or(0), escaped_as: ids(s, "as", Delver::from_index), deeds: ids(s, "deeds", Deed::from_index), last_delver: num::<usize>(s, "last").and_then(Delver::from_index), counted: num(s, "counted").unwrap_or(0), learnt: crate::learn::Learnt::from_text(|k| get(s, k)), open: num::<u8>(s, "open").unwrap_or(0) & 7, said: get(s, "said").unwrap_or_default().to_string(),
             odd: get(s, "odds").and_then(crate::odd::Known::from_text).unwrap_or_default(),
         }
     }

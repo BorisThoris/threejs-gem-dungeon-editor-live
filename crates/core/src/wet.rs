@@ -6,9 +6,10 @@ use crate::ether::{Grain, Mind};
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::DT;
+use crate::tuning::heat::{BAKED_COOLS, BURSTS, BURST_STEAMS, FIRE_FADES};
 use crate::tuning::wet::*;
 use crate::flow::Why;
-use gem_matter::{Meet, Stuff, bank::{AIR, sears}, meet};
+use gem_matter::{Meet, Stuff, bank::{AIR, ALIGHT, degrees, sears}, meet};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cell { /// Which cell: `y * width + x`, in cells.
@@ -124,7 +125,7 @@ impl Pools {
     /// Whether its own books agree with each other.
     pub(crate) fn audit(&self) -> Result<(), String> {
         for (i, c) in self.cells.iter().enumerate() {
-            let most = c.stuff.row().flow.map_or(c.stuff.row().grows.is_some() as u8 as f32, |f| f.stands);
+            let most = c.stuff.row().flow.map_or(1., |f| f.stands);
             if self.place(c.at) != Some(i) { return Err(format!("pool {i} is not where it says: {c:?}")); }
             if !(c.deep > 0. && c.deep <= most + 1e-4) { return Err(format!("pool {i} is {c:?}, and {:?} stands {most}", c.stuff)); }
         }
@@ -167,15 +168,18 @@ impl World {
             let i = self.pools.next % self.pools.cells.len();
             self.pools.next = i + 1;
             let c = self.pools.cells[i];
-            let Some(flow) = c.stuff.row().flow else { continue };
-            if !self.floor.made.is_empty() || !self.secrets.scenes.is_empty() { let (x, y) = self.pools.spot(c.at); if self.kept(x, y) { continue; } }
             let secs = self.pools.cells.len() as f32 / n as f32 * DT;
+            // What is hard only ever grows warm.
+            let Some(flow) = c.stuff.row().flow else { self.bakes(i, secs); continue };
+            if !self.floor.made.is_empty() || !self.secrets.scenes.is_empty() { let (x, y) = self.pools.spot(c.at); if self.kept(x, y) { continue; } }
             // What lies on something else dries as what is left of it: a film on water lasts.
             let deep = if c.under.is_none() { c.deep - secs * flow.stands / flow.lasts } else { let d = c.deep * (1. - (secs / flow.lasts).min(1.)); if d < 0.005 { 0. } else { d } };
             self.pools.run.went(c.stuff, c.deep - deep.max(0.), Why::Dried);
             if deep <= 0. { self.pools.take(i); continue; }
             self.pools.cells[i].deep = deep;
-            self.thaw(i, secs);
+            // Ice over water may be gone after this, and another cell in its place.
+            if c.stuff.row().warmth.bakes.is_some() { self.bakes(i, secs); } else { self.thaw(i, secs); }
+            if let Some(i) = self.pools.place(c.at) { self.slakes(i, secs); }
             self.pools.wake(c.at);
             if sears(c.stuff) { let (x, y) = self.pools.spot(c.at); self.ignite_by(x, y, 0., crate::blame::Spark::Slag); }
         }
@@ -209,6 +213,53 @@ impl World {
         self.turns(i, to, (w.takes * secs).min(1.));
         // By a fire, and not only because the air is warmer than ice.
         if to > air + 1. && !self.pools.at(x, y).is_some_and(|p| p.0 == c.stuff) { self.came(c.stuff, Stuff::Ember, x, y); }
+    }
+    /// What a cell of the floor has from the fires beside it and from what glows against it, in degrees.
+    fn fired(&self, at: u32) -> f32 {
+        let (x, y) = self.pools.spot(at);
+        let off = |t: i32, p: f32| (t as f32 - p).max(p - t as f32 - 1.).max(0.);
+        let fires = self.fires.iter().filter(|f| f.heat > 0.35).map(|f| degrees(ALIGHT) - off(f.x, x).hypot(off(f.y, y)) * FIRE_FADES);
+        let glows = (0..4).filter_map(|d| self.pools.place(self.pools.beside(at, d)?)).map(|i| self.pools.cells[i].stuff).filter(|s| sears(*s)).map(|s| s.row().warmth.comes);
+        fires.chain(glows).fold(self.sky_air(x, y), f32::max)
+    }
+    /// What bakes grows hot beside a fire, as slowly as its row says, and in the end it is that instead. While water is in it, it
+    /// grows no hotter than water does, and there it bursts.
+    fn bakes(&mut self, i: usize, secs: f32) {
+        let c = self.pools.cells[i];
+        let Some((at, long, into)) = c.stuff.row().warmth.bakes else { return };
+        let (to, by) = (self.fired(c.at), (at - AIR) / long * secs);
+        if to <= AIR + 1. && c.warm <= AIR + 1. { return; }
+        let boils = Stuff::Water.row().warmth.boils.unwrap_or(f32::MAX);
+        if to > boils && c.warm >= boils - by && c.warm < at && self.heap_soaked(c.at) {
+            // What is loose is blown about by it, and what is hard only waits until it is dry.
+            if gem_matter::bank::rests(c.stuff).is_some() { self.bursts(c.at); }
+            return;
+        }
+        let warm = c.warm + (to - c.warm).clamp(-by * BAKED_COOLS, by);
+        self.pools.cells[i].warm = warm;
+        if warm < at { return; }
+        self.pools.cells[i].stuff = into;
+        self.pools.rev += 1;
+        self.pools.run.went(c.stuff, c.deep, Why::Turned);
+        self.pools.run.came(into, c.deep);
+        let (x, y) = self.pools.spot(c.at);
+        self.codex_saw(c.stuff, crate::codex::Trait::Bakes, x, y);
+    }
+    /// Steam goes out of a cell and takes some of it along: that flies as grains, and lies again as what it was.
+    fn bursts(&mut self, at: u32) {
+        let (x, y) = self.pools.spot(at);
+        let Some(c) = self.pools.place(at).map(|i| self.pools.cells[i]) else { return };
+        let n = ((c.deep / DROP) as u32).min(BURSTS);
+        if let Some(i) = self.pools.place(at) { self.pools.cells[i].warm = AIR; }
+        let rgb = c.stuff.rgb().unwrap_or([200; 3]);
+        self.pools.lift(at, n as f32 * DROP);
+        for k in 0..n {
+            let (a, v) = (whim(at + k) * std::f32::consts::TAU, whim(at ^ (k + 1) << 8));
+            self.free(Grain::dust(x, y, c.deep * crate::tuning::heaps::HIGH + 0.05, (a.cos() * (0.5 + v), a.sin() * (0.5 + v), 1.4 + 1.4 * v), c.stuff, rgb));
+        }
+        let went = self.pools.drain(x as i32, y as i32, BURST_STEAMS, gem_matter::damp::wets);
+        self.gas_steam(x, y, went);
+        self.steam(x, y);
     }
     /// The one way anything on the floor grows warmer or colder. Says whether it has frozen.
     fn turns(&mut self, i: usize, to: f32, k: f32) -> bool {

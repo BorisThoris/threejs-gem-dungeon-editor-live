@@ -12,7 +12,7 @@ use crate::level::Level;
 use bytemuck::{Pod, Zeroable};
 use gem_core::map::MobKind;
 use gem_core::places::PlaceId;
-use gem_core::{Ev, Event, LightKind, World};
+use gem_core::{Ev, Event, World};
 use gem_core::props::stance;
 use gem_matter::Stuff as Stuffs;
 use gem_matter::{Act, Part, bank::sears, pose, yaw};
@@ -276,12 +276,6 @@ impl Ether {
                 }
             }
         }
-        for l in w.lights.iter().filter(|l| matches!(l.kind, LightKind::Torch | LightKind::Brazier) && near(l.x, l.y)) {
-            let (rate, wide) = if l.kind == LightKind::Torch { (24., 0.035) } else { (55., 0.14) };
-            let n = self.due(rate, dt);
-            let g = now.level.ground_at(l.x, l.y);
-            self.spray(n, [l.x, l.y, g + l.h - 0.05], wide, 0.15, 0.2, Kind::Flame, &FIRE, 0.9, (0.6, 1.1));
-        }
         for m in w.mobs.iter().filter(|m| !m.gone && m.body.hot > 0 && near(m.x, m.y)) {
             let size = gem_matter::plan(m.figure()).size;
             let g = now.level.ground_at(m.x, m.y);
@@ -306,15 +300,6 @@ impl Ether {
                 self.spray(1, [t.x + at.0, t.y + at.1, g + at.2 - p.sunk], 0.03, if ember { 0.8 } else { 0.25 }, if ember { 1.6 } else { 0.35 }, if ember { Kind::Spark } else { Kind::Flame }, &FIRE, 1., (0.7, 1.5));
             }
             self.parts = parts;
-        }
-        if w.player.blade_lit_until > w.time {
-            let n = self.due(36., dt);
-            let c = now.cam;
-            for _ in 0..n {
-                let (r, u) = (self.span(0.22, 0.34), self.span(-0.15, 0.2));
-                let at = std::array::from_fn(|i| c.eye[i] + c.fwd[i] * 0.75 + c.right[i] * r + c.up[i] * u);
-                self.spray(1, at, 0.01, 0.1, 0.4, Kind::Flame, &FIRE, 0.9, (0.4, 0.8));
-            }
         }
     }
 

@@ -150,6 +150,13 @@ impl World {
     /// What holds up a roof is cut through at the foot.
     pub fn lab_give(&mut self, i: usize) { self.undermined(i, None); self.give_way(i); }
     pub fn lab_break(&mut self, i: usize) { self.smash(i); }
+    /// A blow on it from the west, as with a sword.
+    pub fn lab_chip(&mut self, i: usize) {
+        let t = &self.floor.things[i];
+        use gem_matter::V;
+        let cut = crate::ether::Cut::Blade { eye: V(t.x - 1., t.y, 0.8), normal: V(0.4, 0., 1.).norm() };
+        self.chip(i, 1, 0., cut);
+    }
     /// Sets another one down, awake or not, for as often as somebody wants to try.
     pub fn lab_guard(&mut self, x: f32, y: f32, clad: bool) -> u32 { let m = self.spawn(MobKind::Bonehand, x, y); m.clad = clad; m.id }
     /// Puts a whole shield in somebody's hand, up: the player's own, or that of the creature with this id.
@@ -169,7 +176,7 @@ impl World {
     /// A charge comes down there, from nobody.
     pub fn lab_arc(&mut self, x: f32, y: f32) { self.arc(x, y); }
     /// What the player carries, in whatever state it is wanted.
-    pub fn lab_gear(&mut self, dull: f32, plates: bool, cracked: bool) { self.player.gear = crate::gear::Gear::worn_to(dull, plates, cracked); }
+    pub fn lab_gear(&mut self, dull: f32, plates: bool, cracked: bool) { self.lays_found(None); self.player.gear = crate::gear::Gear::worn_to(dull, plates, cracked); }
     /// What is the matter with the player, just so bad, whatever the setting would make of it.
     pub fn lab_wound(&mut self, a: crate::wounds::Ail, much: f32) { self.wound_is(a, much); }
     /// And nothing at all.
@@ -219,7 +226,7 @@ impl World {
     /// A light over the floor there that chills what is under it.
     pub fn lab_wisp(&mut self, x: f32, y: f32) -> u32 { self.spawn(MobKind::Wisp, x, y).id }
     /// Fire on the player's blade.
-    pub fn lab_blade(&mut self) { self.light_blade(); }
+    pub fn lab_blade(&mut self) { self.light_blade(1.); }
     /// The iron in hand so hot, in the steps of a grain, and as it was forged.
     pub fn lab_heat(&mut self, heat: f32) { let w = self.player.weapon as usize; (self.player.gear.irons.heat[w], self.player.gear.irons.temper[w]) = (heat, Default::default()); }
     /// Sets fire to a tile.

@@ -26,7 +26,7 @@ pub enum Place { Own, Made(Made), Kind(RoomKind), /// The country over the dunge
     Elder, /// A room of the Moss with roots over it.
     Roots }
 impl Place {
-    pub const ALL: [Place; 34] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
+    pub const ALL: [Place; 35] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
         Place::Kind(Start), Place::Kind(Exit), Place::Kind(Normal), Place::Kind(Treasure), Place::Kind(Shop), Place::Kind(Shrine), Place::Kind(Vault), Place::Kind(Arena), Place::Kind(Memory), Place::Kind(Ledger), Place::Kind(Trap), Place::Kind(Secret), Place::Kind(Boss),
         Place::Land,
         Place::Made(Made::Still),
@@ -35,6 +35,7 @@ impl Place {
         Place::Made(Made::Draft),
         Place::Made(Made::Washhouse), Place::Levels,
         Place::Cavern, Place::Ravine, Place::Roots, Place::Falls,
+        Place::Made(Made::Limepit),
     ] };
     pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase(), Place::Land => "land".into(), Place::Levels => "levels".into(), Place::Falls => "falls".into(), Place::Elder => "elder".into(), Place::Cavern => "cavern".into(), Place::Ravine => "ravine".into(), Place::Odd(o) => format!("odd-{}", o.row().name), Place::Roots => "roots".into() } }
     pub fn named(s: &str) -> Option<Place> { Place::ALL.into_iter().find(|p| p.name() == s).or_else(|| s.strip_prefix("odd-").and_then(crate::odd::Odd::named).map(Place::Odd)) }
@@ -212,7 +213,9 @@ impl World {
                     (w.floor.tiles[i], w.floor.flags[i]) = (Tile::Wall, SOLID | OPAQUE);
                     w.floor.made_anew();
                 }
-                "blocks" => w.walls_from(v)?,
+                "stones" => w.walls_from(v)?,
+                "joint" => w.joint_from(v)?,
+                "blocks" => w.walls_from_halves(v)?,
                 "gone" => { let i: usize = v.parse().ok()?; let t = w.floor.things.get_mut(i)?; t.gone = true; let (x, y, solid) = (t.x, t.y, t.solid); if solid { w.unblock(x, y); } }
                 "now" => { let n = nums(v)?; let [i, on, k, state] = n[..] else { return None }; let t = w.floor.things.get_mut(i as usize)?; (t.on, t.n, t.state) = (on > 0., k as i32, state as u8); }
                 "thing" => {

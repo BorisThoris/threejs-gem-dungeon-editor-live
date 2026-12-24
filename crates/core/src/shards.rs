@@ -140,6 +140,8 @@ impl Shard {
     }
     /// It strikes nobody until it has lain.
     pub(crate) fn spares(&mut self) { self.struck = true; }
+    /// The player threw it: it is their blow, and does not fall on them.
+    pub(crate) fn sent_by_you(&mut self) { self.yours = true; }
     /// Whatever happens to it, it stays whole and is there.
     fn keeps(&self) -> bool { self.goods.is_some() }
     /// Where it is on its way down: going over, about to break, or one of several that broke off together.
@@ -541,6 +543,7 @@ impl World {
     pub(crate) fn blasted(&mut self, i: usize, from: (f32, f32)) -> bool {
         let t = &self.floor.things[i];
         let d = (t.x - from.0).hypot(t.y - from.1).max(0.5);
+        self.snow_shaken(i, 1.);
         let roof = self.frame_on(i).unwrap_or(0.);
         let p = self.unprop(i);
         let Some((f, _)) = crate::props::stance(&self.floor.things[i]) else { self.props.push(p); return false };
@@ -636,6 +639,8 @@ impl World {
     /// That piece was knocked out by a blow. It will not break into others any more: leant on or struck, it is dust. And it costs
     /// nobody a heart who struck it, until it has lain.
     pub(crate) fn shard_spent(&mut self, k: usize) { if let Some(s) = &mut self.lost[k].shard { (s.worn, s.yours) = (WEARS + 1, true); } }
+    /// It came down after what somebody knocked out, and costs them no heart either until it has lain.
+    pub(crate) fn shard_theirs(&mut self, k: usize) { if let Some(s) = &mut self.lost[k].shard { s.yours = true; } }
     /// A bay of the roof over a tile, whose underside was at `top`: one slab of what that is built of, in time to be down when
     /// whoever is under it is struck.
     pub(crate) fn slab_falls(&mut self, x: f32, y: f32, top: f32, tile: usize) {
@@ -700,8 +705,11 @@ impl World {
         let t = &self.floor.things[i];
         let Some((f, face)) = crate::props::stance(t) else { return };
         let (x, y) = (t.x, t.y);
-        let mut p = self.unprop(i);
+        let p = self.unprop(i);
         if (p.body.left as f32) < p.body.skin.len() as f32 * 0.55 { self.props.push(p); return; }
+        self.props.push(p);
+        self.snow_shaken(i, 1.);
+        let mut p = self.unprop(i);
         let mut parts = vec![];
         crate::props::stand(&self.floor.things[i], p.sunk, &mut parts);
         let a = self.dice(i as u32).between(-3.1, 3.1);
@@ -1037,7 +1045,7 @@ impl World {
         // Ground that drops or rises under its middle does not move it.
         l.at.2 += g - self.floor.ground_at(l.at.0, l.at.1);
         // The longer it has been at it, the sooner it lies.
-        if touching { let tired = 1. - (l.t * 0.02).min(0.08); (l.v, l.spin) = (l.v * (0.992 * tired), l.spin * (0.975 * tired)); }
+        if touching { let tired = (1. - (l.t * 0.02).min(0.08)) * if s.yours && s.keeps() { crate::tuning::tossing::STAYS } else { 1. }; (l.v, l.spin) = (l.v * (0.992 * tired), l.spin * (0.975 * tired)); }
         // By a chain that is taut it lies as it would on something, and so does what has the air to lie on: with all that is on it.
         touching |= s.moored > 0 && s.pull() < 0. || s.pull().abs() < HANGS;
         let slow = l.v.dot(l.v) + l.spin.dot(l.spin) * s.reach * s.reach < 0.05;
