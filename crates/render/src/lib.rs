@@ -147,6 +147,11 @@ impl Renderer {
         more
     }
 
+    /// Whether the picture stands: none is being poured into another.
+    pub fn settled(&self) -> bool { !self.ether.pouring() }
+    /// Makes one of the programs only the land needs, which takes a phone about a second. Says whether there was one.
+    pub fn ahead(&mut self) -> bool { self.gpu.ahead() }
+
     /// The step that suits this device and how long to be content with it, once that is settled and while it is what is drawn.
     pub fn found(&self) -> Option<(usize, f32)> { self.pace.found().filter(|f| f.0 == self.step) }
     /// Begins with what was found the last time. Before the first frame.

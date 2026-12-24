@@ -32,8 +32,12 @@ struct App {
     auto: Option<Auto>,
     /// The pictures, until there is a card to put them on.
     atlas: Option<gem_art::Atlas>, /// Frames that have been shown.
-    shown: u32,
+    shown: u32, /// Seconds the title has stood there and nobody has touched anything.
+    #[cfg(target_arch = "wasm32")] still: f32,
 }
+/// So long nobody may have touched anything before the title keeps the page for something that is only wanted later.
+#[cfg(target_arch = "wasm32")]
+const STILL: f32 = 0.5;
 struct Auto { until: f32, ran: f32, frames: u32, worst: f32, busy: f32 }
 
 impl App {
@@ -116,7 +120,11 @@ impl App {
             gfx.work = now.elapsed().as_secs_f32();
             if self.shown == 0 { uncover(); }
             // What could wait, one a frame. Then the figures, if nobody else is building them: a little of one in every frame.
-            let more = self.shown < 2 || gfx.prepare();
+            let mut more = self.shown < 2 || gfx.prepare();
+            // The land's own programs, one at a time while somebody looks at the title: each keeps the page for a while, and after it
+            // there is time again for a press to be heard. Never while something is chosen, and none for who goes on below.
+            if more || !g.yard_next() || !gfx.settled() || !self.hands.fingers.is_empty() { self.still = 0.; } else { self.still += dt.min(0.05); }
+            if self.still > STILL { self.still = 0.; more = gfx.ahead(); }
             // What the page makes itself is a little of every frame and lasts a minute on a slow machine: that is no excuse.
             gfx.loading = more || help::coming() && !gem_matter::all_made();
             if self.shown < 2 || !more { if !help::coming() { let from = Instant::now(); gem_matter::warm_while(|| from.elapsed() < Duration::from_millis(4)); } }
@@ -196,6 +204,8 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
+        #[cfg(target_arch = "wasm32")]
+        if matches!(e, WindowEvent::KeyboardInput { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } | WindowEvent::Touch(_)) { self.still = 0.; }
         match e {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) => if let Some(Ok(g)) = &mut *self.gfx.borrow_mut() { if s.width > 0 && s.height > 0 { g.resize(s.width, s.height); } },
@@ -336,7 +346,7 @@ pub fn run() {
     let full = false;
     #[allow(unused_mut)]
     let mut app = App {
-        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, auto, atlas: Some(atlas), shown: 0,
+        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, auto, atlas: Some(atlas), shown: 0, #[cfg(target_arch = "wasm32")] still: 0.,
         #[cfg(feature = "steam")] steam: crate::steam::Steam::start(),
     };
     #[cfg(target_arch = "wasm32")]

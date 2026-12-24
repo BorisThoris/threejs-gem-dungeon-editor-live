@@ -224,6 +224,13 @@ impl Gpu {
             }),
         }
     }
+    /// What only the land is drawn with and is made while the title stands: whether it is there, and what makes it. Only the
+    /// largest belong here: the title stands still for each.
+    fn on_title(&self) -> [(bool, fn(&Gpu)); 2] {
+        [(self.land.get().is_some(), |g| { g.slabs_by(Program::Land); }), (self.above.get().is_some(), |g| { g.compose_above(); })]
+    }
+    /// Makes one of these ahead of time, for which the page stands still. Says whether there was one to make.
+    pub fn ahead(&self) -> bool { self.on_title().into_iter().find(|p| !p.0).map(|p| p.1(self)).is_some() }
     /// Puts the picture together on the land. Whoever calls it first waits for it.
     pub fn compose_above(&self) -> &RenderPipeline {
         self.above.get_or_init(|| {
