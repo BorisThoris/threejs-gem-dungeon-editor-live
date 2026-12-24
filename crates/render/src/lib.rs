@@ -9,6 +9,7 @@
 
 mod air;
 mod camera;
+mod caves;
 mod crowns;
 mod ether;
 #[cfg(feature = "look")]
@@ -25,6 +26,7 @@ mod look;
 mod marks;
 mod masonry;
 mod broke;
+mod clouds;
 pub mod palette;
 mod haze;
 pub mod laid;
@@ -66,7 +68,7 @@ pub struct Renderer {
     w: u32, h: u32, scale: u32, ui_scale: u32, hand: f32,
     /// How many grains the trees in sight may come to; 0 is what is right for this card.
     pub wood: u32,
-    atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32,
+    atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, clouds: clouds::Sheet, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
     pub lens: Lens, /// Which of `STEPS` the scene is drawn at, and who chooses while the player does not.
@@ -136,8 +138,8 @@ impl Renderer {
         let targets = gpu.targets(size, STEPS[0].div, None);
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
-            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
-            ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
+            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
+            ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
             step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., wood: 0, loading: false, idle: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0.,
         };
@@ -200,6 +202,9 @@ impl Renderer {
         }
     }
 
+    /// How crooked the building is drawn, 0 to 1 of what it is. For looking at.
+    pub fn crooked(&mut self, by: f32) { self.level.less = 1. - by; }
+
     pub fn info(&self) -> String {
         let i = &self.gpu.info;
         let gpu = self.gpu.clock.as_ref().map_or(String::new(), |c| format!(", gpu {:.3} ms", c.ms));
@@ -261,9 +266,20 @@ impl Renderer {
         let fresh = self.level.update(floor);
         if fresh { self.gpu.send_highs(&self.level.highs); }
         let hazy = self.haze.follow(world, &mut self.level, fresh);
-        self.broke.follow(world.map(|w| &w.building), floor, fresh || new);
+        self.broke.follow(world.map(|w| &w.building), floor, self.level.form(), fresh || new);
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
 
+        // What a shot throws up comes off the wall where it is drawn.
+        let moved: Vec<Event>;
+        let events = if events.iter().any(|e| e.kind == gem_core::Ev::Puff) {
+            let l = &self.level;
+            moved = events.iter().map(|e| if e.kind != gem_core::Ev::Puff { *e } else {
+                let g = l.ground_at(e.x, e.y);
+                let [x, y] = l.moved([e.x, e.y, g + e.h]);
+                Event { x, y, h: e.h + g - l.ground_at(x, y), ..*e }
+            }).collect();
+            &moved
+        } else { events };
         self.grains.wood = if self.wood == 0 { STEPS[self.step].wood } else { self.wood };
         self.grains.begin(dt, self.lens);
         for e in events {
@@ -335,6 +351,10 @@ impl Renderer {
         // It is over in a second and a half; without flashes, and by less motion, there is none of it.
         if !self.bare { self.dazzled = sky::blink(self.dazzled, dt, self.ether.pouring()); }
         let dazzle = if up.is_some() && settings.flashes && !settings.calm { self.dazzled * self.dazzled * 1.8 * world.map_or(0., |w| w.sky.light()) } else { 0. };
+        self.clouds.frame(&self.gpu, world.map(|w| &w.clouds), day.to);
+        // Whoever wants nothing to stir sees them hang where they were when that began.
+        let drift = world.map_or((0., 0.), |w| w.clouds.drift);
+        if !settings.calm || up.is_none() { self.drift = drift; }
         let gloom = world.map_or(0., |w| ((w.player.gloom_until - w.time) * 0.5).clamp(0., 1.));
         let last = world.map_or(0., |w| if w.player.lives == 1 { 0.32 + 0.16 * (time * 4.2).sin() } else { 0. });
         let hurt = self.fx.hurt.max(last);
@@ -358,7 +378,9 @@ impl Renderer {
             air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, self.outside, world.map_or(0., |w| w.hour()) / 24. * std::f32::consts::TAU],
             sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, !self.level.highs.is_empty() as u8 as f32), moon: c3(day.moon, self.level.top),
             under: self.scene.under,
-            wind, fall, soak, warmth, crowns: world.map_or([[0.; 4]; 32], |w| crowns::near(w, &self.level, eye, day.to)),
+            wind, fall, soak, warmth,
+            clouds: [self.drift.0, self.drift.1, world.map_or(0., |w| w.clouds.shed), 0.],
+            crowns: world.map_or([[0.; 4]; 32], |w| crowns::near(w, &self.level, eye, day.to)),
             fair: day.tints, ill: day.tints, omens, falls: world.map_or([[0.; 4]; 8], |w| sky::falls(w, eye, |x, y| self.level.ground_at(x, y))),
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
@@ -540,7 +562,7 @@ mod tests {
         use crate::gpu::Globals;
         use std::mem::offset_of;
         macro_rules! at { ($($f:ident),+) => { vec![$((stringify!($f).trim_end_matches('_'), offset_of!(Globals, $f))),+] } }
-        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, crowns, fair, ill, omens, falls);
+        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, clouds, crowns, fair, ill, omens, falls);
         let module = naga::front::wgsl::parse_str(include_str!("shaders/common.wgsl")).unwrap();
         let (members, span) = module.types.iter().find_map(|(_, t)| match &t.inner { naga::TypeInner::Struct { members, span } if t.name.as_deref() == Some("Globals") => Some((members, *span)), _ => None }).unwrap();
         let theirs: Vec<(&str, usize)> = members.iter().map(|m| (m.name.as_deref().unwrap().trim_end_matches('_'), m.offset as usize)).collect();
@@ -628,13 +650,13 @@ mod tests {
     /// What is made late is found by its place at the end of the list.
     #[test]
     fn what_is_made_late_is_last_in_the_list() {
-        assert_eq!(Late::ALL.map(|k| k.shader().0), ["compose above", "light high", "fx high", "air high", "level", "hand"]);
-        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5]);
-        assert_eq!(Late::ALL.map(|k| k.wanted(true, false)), [true, false, false, false, true, true]);
-        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false]);
+        assert_eq!(Late::ALL.map(|k| k.shader().0), ["compose above", "light high", "fx high", "air high", "level", "hand", "level"]);
+        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5, 6]);
+        assert_eq!(Late::ALL.map(|k| k.wanted(true, false)), [true, false, false, false, true, true, false]);
+        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false, false]);
         // The yard waits for the two long ones and for nothing else, a high hall for none.
-        assert_eq!(Late::ALL.map(|k| k.holds_up(true, true)), [true, false, false, false, true, false]);
-        assert_eq!(Late::ALL.map(|k| k.holds_up(false, true)), [false; 6]);
+        assert_eq!(Late::ALL.map(|k| k.holds_up(true, true)), [true, false, false, false, true, false, false]);
+        assert_eq!(Late::ALL.map(|k| k.holds_up(false, true)), [false; 7]);
     }
 
     /// In the browser on Windows a program takes Direct3D the longer to make the more there is of it written out; how long its text is
@@ -646,7 +668,7 @@ mod tests {
         const LIMIT: usize = 10_000;
         // Those that were over it already, as big as they were. They may shrink, as they all did when noise asked for its four corners at once.
         // The land has 31 580 since it has a sky with stars, northern lights, lanterns and a rainbow in it, and had 23 862 before.
-        let known = |name: &str, entry: &str| match (name, entry) { ("level", "fs" | "fs_land") => 40_000, ("ether pour", "vs") => 24_000, ("compose above", "fs") => 33_000, _ => LIMIT };
+        let known = |name: &str, entry: &str| match (name, entry) { ("level", "fs" | "fs_land" | "fs_cave") => 40_000, ("ether pour", "vs") => 24_000, ("compose above", "fs") => 33_000, _ => LIMIT };
         let sizes: Vec<_> = translated().into_iter().map(|(name, entry, text)| (name, entry, written_out(&text))).collect();
         // Seen with `-- --nocapture`.
         for (name, entry, n) in &sizes { println!("{n:6} {name}/{entry}"); }

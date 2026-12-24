@@ -178,6 +178,7 @@ impl World {
             player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], lying: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             codex: Default::default(),
             slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), haven: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), stars: Default::default(), gathered: Default::default(), snow: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), flies: Default::default(), sim: Hidden::default(),
+            clouds: Default::default(),
         };
         w.sim.lore_seed = seed;
         w.know(Item::Bomb);
@@ -244,6 +245,7 @@ impl World {
         self.pools = crate::wet::Pools::dry(&self.floor, self.pools.rev);
         self.senses_open();
         self.sky_lay();
+        self.clouds_lay();
         self.snow_lay();
         self.leaves_lay();
         self.litter_lay();
@@ -497,6 +499,7 @@ impl World {
         self.ether_step();
         self.why_mark("body heat");
         self.senses_step();
+        self.clouds_step();
         self.poison_step();
         self.wilful_step();
         self.lode_step();

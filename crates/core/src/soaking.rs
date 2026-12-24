@@ -47,7 +47,7 @@ impl Pack for Damps {
     fn get(i: &mut In) -> Option<Damps> {
         let ((who, awake), all) = (<(Option<Figure>, bool)>::get(i)?, Vec::<Damp>::get(i)?);
         let of = who.map(patches);
-        (all.len() == of.map_or(0, |p| p.stuff.len())).then_some(Damps { all, of, awake })
+        (all.len() == of.map_or(0, |p| p.stuff.len()) && (of.is_some() || !awake)).then_some(Damps { all, of, awake })
     }
     fn shape(s: &mut Shape) { s.named("soaking::Damps who awake all", |s| { <(Option<Figure>, bool)>::shape(s); Vec::<Damp>::shape(s); }); }
 }
