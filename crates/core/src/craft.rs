@@ -169,6 +169,8 @@ impl World {
         if b.coals && self.sears_here() { return None; }
         let edge = self.player.gear.bound.edges[self.player.weapon as usize].is_some();
         let n = b.jobs.iter().filter(|j| j.can.is_ok() && match j.work { Work::Snuff => false, Work::Bind(_) => !(b.coals && edge && self.forge().is_none()), Work::Mend { .. } => true }).count();
+        // A fire nobody has seen to is trimmed first, if there is nothing else to be done at it.
+        if n == 0 && self.fire_low() { return None; }
         // A gun has no edge to look anything up for.
         (n > 1 || !b.coals && self.player.weapon.info().balls == 0 && (n == 0 || edge)).then_some(b)
     }
@@ -188,6 +190,7 @@ impl World {
         if let Some(e) = self.player.gear.bound.edges[w].take() { let over = e.left.saturating_sub(self.player.craft.store.room(e.stuff)); self.player.craft.store.add(e.stuff, e.left); self.edge_dust(e.stuff, over, x, y, self.player.face); }
         if !self.player.craft.store.spend(s, EDGE_TAKES) { return; }
         self.player.gear.bound.edges[w] = Some(Edge { stuff: s, left: EDGE_TAKES });
+        self.sees_to_fire();
         self.codex_saw(s, crate::codex::Trait::Hones, x, y);
         self.events.push(Event { kind: Ev::Bound, x, y, h: 1., n: s as usize as f32, ..Default::default() });
         self.noise(x, y, crate::tuning::noise::HIT, true);

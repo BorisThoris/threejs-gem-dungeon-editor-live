@@ -75,6 +75,8 @@ pub struct Mob {
     pub tx: f32, pub ty: f32, pub timer: f32, pub wounds: i32, pub flag: bool, pub wits: crate::minds::Wits,
     /// Grains it has eaten or is carrying, whose they are until it lets them fall; and 0 to 1, how much light.
     pub maw: Vec<crate::ether::Grain>, pub fed: f32,
+    /// What it holds in front of itself.
+    pub shield: Option<crate::shields::Held>,
     /// What it is like, what it wants and what it has noticed. See `life`.
     pub soul: crate::life::Soul,
 }
@@ -177,6 +179,8 @@ pub struct World {
     pub sky: crate::sky::Sky,
     /// Grass, and what is rooted in the open.
     pub green: crate::green::Green,
+    /// How safe it is where the player is: see `crate::haven`.
+    pub haven: crate::haven::Haven,
     /// How this run goes between the place above and what is under it.
     pub ways: crate::ways::Ways,
     /// What those above remember.
@@ -256,6 +260,9 @@ pub enum Ev {
     Blocked, /// And comes apart.
     Splits, /// A blade breaks. n: how much of it is left.
     Snaps,
+    /// A blow is felt through iron, and what is under it breaks. n: how much arrived, 0 to 1. cells: how many grains.
+    Crunch, /// A point meets whole iron square on, and slides off. n: how much was stopped.
+    Skids,
     /// Something is on the blade that was not. n: which Stuff.
     Bound,
     /// The last of it is off again. n: which Stuff. cells: how many grains went at once.
@@ -327,6 +334,10 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// A room has become safe; is about to be so no longer; and is not.
+    HavenHolds,
+    HavenWavers,
+    HavenGoes,
     /// The Warden knocks on its own iron, once for each gem the player has. n: which knock this is, from 1. cells: of how many.
     Knock,
     /// The player has tried two stuffs on each other, and they leave each other alone. n and cells: which.
