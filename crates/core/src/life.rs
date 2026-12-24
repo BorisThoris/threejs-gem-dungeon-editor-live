@@ -26,6 +26,7 @@ pub struct Temper {
     /// How much it wants of what there is; how much it minds being come upon in its own place; how much it likes company.
     pub greedy: f32, pub jealous: f32, pub friendly: f32,
 }
+crate::pack::pack!(Temper { bold, curious, fierce, wits, patient, loyal, greedy, jealous, friendly });
 impl Default for Temper { fn default() -> Temper { Temper { bold: 0.5, curious: 0.5, fierce: 0.5, wits: 0.5, patient: 0.5, loyal: 0.5, greedy: 0.5, jealous: 0.5, friendly: 0.5 } } }
 impl Temper {
     /// By dice of its own, so that nobody else's fall otherwise for it.
@@ -49,6 +50,7 @@ pub struct Soul {
     /// Where it belongs, if anywhere, and whom it goes with.
     pub home: Option<(f32, f32)>, pub with: Option<u32>,
 }
+crate::pack::pack!(Soul { temper, hungry, tired, afraid, aim, since, thinks_at, mark, home, with });
 
 /// What the floor knows of its own life.
 #[derive(Clone, Debug, Default)]
@@ -58,6 +60,7 @@ pub struct Life {
     /// What has been cried out in this step, for whoever is near enough to hear and knows what it means.
     pub cries: Vec<herd::Cry>,
 }
+crate::pack::pack!(Life { climes, cries });
 
 impl World {
     /// A floor has just been opened, and everybody it was drawn with is on it.
