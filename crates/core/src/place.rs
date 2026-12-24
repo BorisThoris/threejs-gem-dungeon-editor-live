@@ -72,8 +72,8 @@ impl Blend {
 }
 impl Biome { pub const ALL: [Biome; 6] = [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone]; }
 
-/// Squares to a tile in which a border is drawn: as many as a wall or a floor has of its own (`gem_art::PPU`).
-pub const FINE: f32 = 32.;
+/// Squares to a tile in which a border is drawn: the grains a wall or a floor is laid of.
+pub const FINE: f32 = 1. / gem_matter::GRAIN;
 // `common.wgsl` has the same two.
 fn hash(x: f32, y: f32) -> f32 {
     let q = [x, y, x].map(|v| (v * 0.1031).rem_euclid(1.));
@@ -87,7 +87,7 @@ pub(crate) fn noise(x: f32, y: f32) -> f32 {
     mix(mix(hash(i, j), hash(i + 1., j), u), mix(hash(i, j + 1.), hash(i + 1., j + 1.), u), v)
 }
 /// How ragged a border is in one of those squares, 0.1 to 0.9: past this much of the second of two, it is the second. `level.wgsl` has the same.
-pub fn ragged(x: f32, y: f32) -> f32 { 0.1 + 0.4 * noise(x * 0.045, y * 0.045) + 0.35 * noise(x * 0.17, y * 0.17) + 0.05 * hash(x, y) }
+pub fn ragged(x: f32, y: f32) -> f32 { 0.1 + 0.4 * noise(x * 0.06, y * 0.06) + 0.35 * noise(x * 0.227, y * 0.227) + 0.05 * hash(x, y) }
 
 /// Rooms that belong together. The first of a floor's wings is the body of the house, which the others open off.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]

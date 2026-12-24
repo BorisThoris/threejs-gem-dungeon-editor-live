@@ -43,7 +43,7 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
     return o;
 }
 /// How ragged a border is: `place::ragged` says the same.
-fn ragged(p: vec2f) -> f32 { return 0.1 + 0.4 * noise(p * 0.045) + 0.35 * noise(p * 0.17) + 0.05 * hash(p); }
+fn ragged(p: vec2f) -> f32 { return 0.1 + 0.4 * noise(p * 0.06) + 0.35 * noise(p * 0.227) + 0.05 * hash(p); }
 /// Dark gathers where surfaces meet.
 fn nook(d: f32, depth: f32) -> f32 { return mix(depth, 1.0, smoothstep(0.0, 0.6, d)); }
 fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) + noise(p * 1.9 - vec2f(t * 0.5, t * 0.6)) * 0.5; }
@@ -109,24 +109,23 @@ fn foam(color: vec3f, near: f32, q: vec2f) -> vec3f { return select(color, color
     var at = m.at;
     let water = kind == 6u;
     if (water) { at = at + vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
-    let flat_uv = on_flat(at);
-    // Laid walls go by the height of the world, as their blocks do; pictures stand on the ground before them.
-    let wall_uv = on_wall(at, out_, select(m.base, LOWEST, laid(layer)));
+    let flat_uv = on_flat(at); let wall_uv = on_wall(at, out_, 0.0);
     let size = select(vec2f(textureDimensions(flat_color)), vec2f(textureDimensions(wall_color)), wall);
-    let uv = select(flat_uv, wall_uv, wall);
     // Derivatives of both, whatever the kind: they must not depend on a branch.
     let s = squeeze(select(dpdx(flat_uv), dpdx(wall_uv), wall) * size, select(dpdy(flat_uv), dpdy(wall_uv), wall) * size);
     let gx = vec2f(s.fine / size.x, 0.0); let gy = vec2f(0.0, s.fine / size.y);
     // Which of the two that meet here, square by square, and a dark line where they do. `Floor::laid_at` goes by the same.
     var layer = i32(m.meta_.y & 15u); var seam = 1.0;
     if (any(m.ends > vec4f(0.0))) {
-        let p = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * PPU);
-        let c = select(m.uv, vec2f(fract((p.x + 0.5) / PPU * (side.x + side.y)), 0.0), wall);
-        let on = select((p + 0.5) / PPU - floor(m.at.xy), c, wall || water);
+        let p = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * GRAINS);
+        let c = select(m.uv, vec2f(fract((p.x + 0.5) / GRAINS * (side.x + side.y)), 0.0), wall);
+        let on = select((p + 0.5) / GRAINS - floor(m.at.xy), c, wall || water);
         let more = mix(mix(m.ends.x, m.ends.y, on.x), mix(m.ends.z, m.ends.w, on.x), on.y) - ragged(p);
         if (more > 0.0) { layer = i32(m.meta_.y >> 4u); }
         if (abs(more) < 0.02) { seam = 0.62; }
     }
+    // Laid walls go by the height of the world, as their blocks do; pictures stand on the ground before them.
+    let uv = select(flat_uv, wall_uv + vec2f(0.0, select(m.base, LOWEST, laid(layer)) / 8.0), wall);
     var color = vec3f(0.0); var aux = vec4f(0.0);
     for (var k = 0; k < s.looks; k++) {
         let q = uv + s.along / size * ((f32(k) + 0.5) / f32(s.looks) - 0.5);

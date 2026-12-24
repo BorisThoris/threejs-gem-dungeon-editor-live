@@ -114,6 +114,16 @@ fn a_wall_is_faced_with_what_lies_before_it() {
     assert!(both > 20);
 }
 
+/// The picture draws a border by the same sums as a foot and a pick go by.
+#[test]
+fn the_shader_has_the_same_ragged_line() {
+    let (ours, theirs) = (include_str!("../src/place.rs"), include_str!("../../render/src/shaders/level.wgsl"));
+    let told = |s: &str| { let l = s.lines().find(|l| l.contains("fn ragged")).unwrap(); let l = &l[l.find('{').unwrap()..]; l.replace("x * ", "p * ").replace(", y * 0.06", "").replace(", y * 0.227", "").replace("(x, y)", "(p)").replace("return ", "").replace(';', "") };
+    assert_eq!(told(ours), told(theirs));
+    assert!(theirs.contains("const GRAINS: f32 = 24.0;"));
+    assert_eq!(gem_core::place::FINE.round(), 24.);
+}
+
 /// What there is loose at the borders of a floor nobody has set foot on, and how much of it.
 #[test]
 fn borders_have_a_life_of_their_own_and_keep_it_to_themselves() {

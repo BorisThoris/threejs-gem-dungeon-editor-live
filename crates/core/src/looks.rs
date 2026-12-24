@@ -5,11 +5,11 @@ use crate::map::Floor;
 use gem_matter::lay::Side;
 
 impl Floor {
-    /// Of paving or of a ceiling, at a point in the world.
-    pub fn look_at(&self, _side: Side, x: f32, y: f32) -> usize { self.built_at(self.idx(x, y)) as usize }
+    /// Of paving or of a ceiling, at a point in the world. What hangs over a place is as what is laid there.
+    pub fn look_at(&self, _side: Side, x: f32, y: f32) -> usize { self.laid_at(x, y) as usize }
     /// Of a wall, at a point on its face, `z` high in the world. `out` is the way it faces, one step along x or y. A wall goes by the ground
     /// before it, so the two sides of one need not be alike.
-    pub fn look_of(&self, x: f32, y: f32, _z: f32, out: (i32, i32)) -> usize { self.built_at(self.idx(x + out.0 as f32 * 0.5, y + out.1 as f32 * 0.5)) as usize }
+    pub fn look_of(&self, x: f32, y: f32, z: f32, out: (i32, i32)) -> usize { self.faced_at(x, y, z, out) as usize }
 }
 
 #[cfg(test)]
