@@ -65,17 +65,19 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
             w.lab_beast(who, 9.5, 6.5);
             let m = w.mobs.last_mut().unwrap();
             m.set(Mode::Stagger);
-            (m.timer, m.hp, m.max_hp) = (99., 900, 900);
+            // Enough to live through all of it, and not so much that a blow takes four grains off the tip of an arm.
+            (m.timer, m.hp, m.max_hp) = (99., 90, 90);
+            let hold = |w: &mut World| if let Some(m) = w.mobs.last_mut() { m.set(Mode::Stagger); (m.timer, m.x, m.y) = (99., 9.5, 6.5); };
             // A light blow goes into it and cracks nothing.
             assert!(Weapon::Sword.info().damage < s.row().cracks && Weapon::Pistol.info().damage >= s.row().cracks);
             w.equip(Weapon::Sword);
             (w.player.x, w.player.y, w.player.ready_at) = (9.5, 7.7, 0.);
             // It may have it on in some places only: up and down until one is met.
-            for k in 0..12 { if l.knows(s, Trait::Blade) { break; } w.player.ready_at = 0.; play(w, l, 0.8, Input { attack: true, pitch: 0.2 - k as f32 * 0.1, ..still }); }
-            assert!(l.knows(s, Trait::Blade) && !l.knows(s, t), "{:?}", l.did);
+            for k in 0..12 { if l.knows(s, Trait::Blade) { break; } hold(w); w.player.ready_at = 0.; play(w, l, 0.8, Input { attack: true, pitch: 0.2 - k as f32 * 0.1, ..still }); }
+            assert!(l.knows(s, Trait::Blade) && !l.knows(s, t), "{s:?} on {who:?}: {:?}", l.did);
             w.equip(Weapon::Pistol);
             (w.player.x, w.player.y, w.player.charges, w.player.ready_at) = (9.5, 9., 9, 0.);
-            for k in 0..12 { if l.knows(s, t) { break; } (w.player.ready_at, w.player.charges) = (0., 9); play(w, l, 0.8, Input { attack: true, pitch: 0.1 - k as f32 * 0.05, ..still }); }
+            for k in 0..12 { if l.knows(s, t) { break; } hold(w); (w.player.ready_at, w.player.charges) = (0., 9); play(w, l, 0.8, Input { attack: true, pitch: 0.1 - k as f32 * 0.05, ..still }); }
         }
         (Trait::Hones, _) => { w.equip(Weapon::Sword); w.lab_store(s, 900); w.floor.add_thing(ThingKind::Anvil, 9.5, 6.5, 0); w.player.x = 9.5; w.player.y = 7.4; for k in 0..60 { w.player.lives = 9; w.step(&Input { use_: k % 20 == 10, pitch: -0.4, ..still }); l.watch(w); w.events.clear(); } }
         (Trait::Blade | Trait::Ball, _) => {
