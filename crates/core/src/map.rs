@@ -108,6 +108,8 @@ pub enum ThingKind {
     Keepsake,
     /// A bare board on a wall, and what somebody sleeps on: see `house`.
     Ledge, Bed,
+    /// Three stuffs lie open on it: see `crate::slab`.
+    Bench,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -181,7 +183,8 @@ pub fn is_solid(k: ThingKind) -> bool {
         | Jar | Lodestone
         | Post | Lamppost
         | Coffer
-        | Wonder | Oak | Pine | Birch)
+        | Wonder | Oak | Pine | Birch
+        | Bench)
 }
 pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask
     | ThingKind::Post | ThingKind::Lamppost

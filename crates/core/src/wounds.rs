@@ -140,15 +140,16 @@ impl World {
 
     /// A blow that got to the player, having taken `n` hearts: what it leaves behind.
     pub(crate) fn wounded(&mut self, s: &Strike, n: i32, fx: f32, fy: f32) {
+        // Whether there is flesh there to be hurt is no matter of the setting.
+        let at = self.limb_hit(s, fx, fy);
+        if self.limb_struck(at, s, n, fx, fy) { return; }
         let (p, f) = (&self.player, &s.force);
-        let (sharp, low) = (f.edge + f.point, s.h < LOW);
-        // The weapon is in the right hand. What came from nowhere in particular came from in front.
-        let side = if (fx, fy) == (p.x, p.y) { 0. } else { ((fy - p.y).atan2(fx - p.x) - p.face).sin() };
+        let sharp = f.edge + f.point;
         // Iron that stopped the blow stopped what is sharp about it, and not all of the weight.
         let (cuts, jars) = if n > 0 { (sharp * (1. - 0.5 * p.gear.armour()), f.blunt) } else { (0., (f.blunt + sharp * EDGE_JARS) * THROUGH_IRON) };
         let jars = jars * (f.weight / STUNS).min(1.);
         self.ails(Ail::Bleed, cuts);
-        if low { self.ails(Ail::Leg, (jars + cuts * HAMSTRINGS).min(1.)); } else { self.ails(Ail::Arm, jars * if side < -0.3 { FAR_SIDE } else { 1. }); }
+        if at == gem_matter::Zone::LegL { self.ails(Ail::Leg, (jars + cuts * HAMSTRINGS).min(1.)); } else { self.ails(Ail::Arm, jars * if at == gem_matter::Zone::ArmL { FAR_SIDE } else { 1. }); }
     }
 
     /// Every step: what the place does to the player, what the wounds do, and what is left of them.
@@ -194,7 +195,7 @@ impl World {
         let (x, y, o) = (self.player.x, self.player.y, self.player.wounds);
         let much = o.of(Ail::Bleed);
         if !o.shows(Ail::Bleed) { return; }
-        if self.sim.beat.is_multiple_of(DRIP_EVERY) { self.pour(Stuff::Blood, x, y, DRIP * much); }
+        if self.sim.beat.is_multiple_of(DRIP_EVERY) { let s = self.player.limbs.bleeds(); self.pour(s, x, y, DRIP * much); }
         if o.bites != Bites::Full { return; }
         let w = &mut self.player.wounds;
         w.bled = (w.bled + much * DT).min(BLEEDS_OUT);
