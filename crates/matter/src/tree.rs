@@ -362,10 +362,11 @@ fn bush(seed: u32) -> Tree {
     lay(seed, s, SHRUB, Some(q))
 }
 
-/// Whether a figure is grown, and how.
+/// Whether a figure is grown, and how: by which rules, and from which seed. The seed is written here and not made of the figure's
+/// number, or every figure put in before it would grow another tree, which takes other blows to fell.
 fn how(f: Figure) -> Option<(fn(u32) -> Tree, u32)> {
     use Figure::*;
-    Some(match f { Oak => (oak, 1), Oak1 => (oak, 2), Oak2 => (oak, 3), Pine => (pine, 1), Pine1 => (pine, 2), Birch => (birch, 1), Birch1 => (birch, 2), Bush => (bush, 5), _ => return None })
+    Some(match f { Oak => (oak, 1008), Oak1 => (oak, 1985), Oak2 => (oak, 2931), Pine => (pine, 977), Pine1 => (pine, 1985), Birch => (birch, 1008), Birch1 => (birch, 1954), Bush => (bush, 4885), _ => return None })
 }
 pub fn is(f: Figure) -> bool { how(f).is_some() }
 /// The `v`th of its kind.
@@ -382,7 +383,7 @@ const PARTS: usize = 24;
 /// is how far it is from there. Its parts at rest are in `rest`.
 pub(crate) async fn blueprint(f: Figure) -> Option<Blueprint> {
     let (grow, seed) = how(f)?;
-    let t = grow(seed * 977 + 31 * (f as u32 & 1));
+    let t = grow(seed);
     crate::slow::breath().await;
     let nodes = &t.bones.nodes;
     // A pine has many boughs: those that leave the trunk after one another go together.
