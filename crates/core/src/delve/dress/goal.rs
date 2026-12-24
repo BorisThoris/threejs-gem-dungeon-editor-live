@@ -41,6 +41,9 @@ pub fn ways(f: &Floor, r: usize) -> Vec<Way> {
     }).collect()
 }
 
+/// How near a fire may be to something: nothing that burns is on any of the eight tiles about it.
+fn by(k: ThingKind) -> f32 { if matches!(k, Barrel | Crate | Table | Shelf | Cask | Sac | Jar | Banner | Web) { 1.5 } else { 0.9 } }
+
 /// Room for a brazier: dry ground off the doorstep where it parts nothing from anything and leaves no gap one tile wide, and has no
 /// company that burns.
 fn fits(f: &Floor, x: i32, y: i32, r: usize) -> bool {
@@ -53,7 +56,7 @@ fn fits(f: &Floor, x: i32, y: i32, r: usize) -> bool {
     // As the dresser's `parts` and `roomy`: one stretch of open ground about it, and beyond each open side more of it.
     let ends = (0..8).filter(|&k| open[k] && !open[(k + 1) % 8] && (k % 2 == 0 || open[k - 1])).count();
     ends <= 1 && (0..4).any(|k| open[k * 2]) && (0..4).all(|k| !open[k * 2] || bare(RING[k * 2].0 * 2, RING[k * 2].1 * 2))
-        && !f.things.iter().any(|t| near(t.x, t.y, if matches!(t.kind, Barrel | Crate | Table | Shelf | Cask | Sac | Jar | Banner | Web) { 2.3 } else { 0.9 }))
+        && !f.things.iter().any(|t| near(t.x, t.y, by(t.kind)))
         && !f.spawns.iter().any(|s| near(s.x, s.y, 1.2)) && !f.doors.iter().any(|d| d.tiles().any(|p| near(p.0 as f32 + 0.5, p.1 as f32 + 0.5, 2.5)))
 }
 
@@ -62,7 +65,7 @@ fn hangs(f: &Floor, x: i32, y: i32, k: usize) -> bool {
     let (d, c) = (DIRS[k], (x as f32 + 0.5, y as f32 + 0.5));
     // Wall on either side of it too, so that it is on no corner and no doorpost.
     (-1..=1).all(|n| !f.tiles[f.idx(c.0 - (d.0 + d.1 * n) as f32, c.1 - (d.1 + d.0 * n) as f32)].open())
-        && !f.things.iter().any(|t| (t.x - c.0).hypot(t.y - c.1) < if matches!(t.kind, Barrel | Crate | Table | Shelf | Cask | Sac | Jar | Banner | Web) { 2.3 } else { 0.9 })
+        && !f.things.iter().any(|t| (t.x - c.0).hypot(t.y - c.1) < by(t.kind))
 }
 
 /// Lights them on a floor that is done and chosen, so that everything else on it is what it was without. A room made of something has
