@@ -1117,6 +1117,10 @@ pub mod limbs {
     pub const SPENT: f32 = 0.06;
     /// The share that fire takes off what burns, each time it burns the player.
     pub const SCORCHED: f32 = 0.2;
+    /// So much of a leg has to be there still to keep the fire it stands in from the flesh; and from this heat on, half of what sears,
+    /// it is felt.
+    pub const BEARS: f32 = 0.5;
+    pub const TELLS: f32 = 40.;
     /// Seconds of warning before two stuffs in one body do anything to it.
     pub const WARNS: f32 = 6.;
     /// How far a charge jumps to metal, in tiles.
