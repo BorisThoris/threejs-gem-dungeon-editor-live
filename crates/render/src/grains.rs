@@ -163,7 +163,7 @@ fn seen_past(all: &[(f32, f32, f32)]) -> Vec<f32> {
 #[derive(Clone, Copy)]
 struct Seen { share: f32, gives: f32, left: f32, of: (u32, u32) }
 /// Whatever stands before it, a tree keeps this much of its share: with less of it its trunk is a few big squares.
-const KEEPS: f32 = 0.12;
+const KEEPS: f32 = 0.11;
 impl Seen { fn part(&self, k: f32) -> f32 { self.share * (1. - self.gives * (1. - (k * self.left).max(KEEPS))) } }
 /// How much of their share they may have, so that all in sight stay under `most`, as far as those hard by leave room for it.
 fn spare(all: &[Seen], most: f32) -> f32 {
