@@ -117,6 +117,10 @@ impl Shard {
         Some((Shard { mass, base, turn: frame, ease: undone(R(m.0 * k, m.1 * k, m.2 * k)), hull: far, lo, hi, cuts: Slices { along, of }, reach: reach.sqrt(), hinge: None, rooted: false, still: 0., worn: 0, leant: 0., struck: false, yours: false, kin: 0, due: None, of: b.mostly(f) }, mid))
     }
     /// What a push of `j` at its edge does to how it turns.
+    /// It hangs by nothing any more, so all of it is where it is.
+    pub(crate) fn hinge_free(&self) -> bool { self.hinge.is_none() }
+    pub(crate) fn far(&self) -> f32 { self.reach }
+    pub(crate) fn woken(&mut self) { if !self.rooted { self.still = 0.; } }
     fn yields(&self, j: V) -> V { self.turn.go(self.ease.go(self.turn.back(j))) }
     /// How high the top of it is over its middle.
     fn top(&self) -> f32 { self.hull.iter().map(|h| self.turn.go(*h).2).fold(0., f32::max) }
@@ -514,6 +518,8 @@ impl World {
             None if t.kind == ThingKind::Urn => { gem_matter::pose(Figure::Urn, gem_matter::Act::Idle, 0., &mut parts); for q in &mut parts { *q = Part { at: yaw(face).go(q.at) + V(x, y, 0.), turn: yaw(face).then(q.turn) }; } Figure::Urn }
             None => return,
         };
+        let up = self.floor.foot_of(t) - self.floor.ground_at(x, y);
+        for p in &mut parts { p.at.2 += up; }
         let mut b = match k { Some(k) => { let p = &mut self.props[k]; let rev = p.body.rev; std::mem::replace(&mut p.body, Body::of(f, false, rev)) } None => Body::of(f, true, 0) };
         let push = from.map_or(V::default(), |(fx, fy)| { let d = (x - fx).hypot(y - fy).max(0.1); V((x - fx) / d, (y - fy) / d, 0.6) * (BLOWN / d.max(0.6)) });
         let all: Vec<usize> = held(&b).collect();
@@ -691,7 +697,8 @@ impl World {
                 let mut meets = |n: V, deep: f32, v: V, who: u32| if deep > 0. { on.push(Touch { r, n, deep, jn: 0., back: 0., v, who }) };
                 let (i, open) = { let i = self.floor.idx(p.0, p.1); (i, self.floor.tiles[i].open() && self.floor.flags[i] & OPAQUE == 0) };
                 if open { let top = self.floor.ceil_at(p.0, p.1) - g; if p.2 > top { meets(V(0., 0., -1.), p.2 - top, V::default(), u32::MAX); } let low = self.floor.ground_at(p.0, p.1) - g; if low - p.2 < 0.45 { meets(V(0., 0., 1.), low + GRAIN * 0.5 - p.2, V::default(), u32::MAX); } else if self.floor.tall && let Some((n, deep)) = self.out_of_ledge(p, l.at, i, g) { meets(n, deep, V::default(), u32::MAX); } }
-                else if let Some((n, deep)) = self.out_of_stone(p, l.at, i) { meets(n, deep, V::default(), u32::MAX); }
+                if open && self.floor.tall && let Some((n, deep)) = self.out_of_deck(p, l.at, i, g) { meets(n, deep, V::default(), u32::MAX); }
+                if !open && let Some((n, deep)) = self.out_of_stone(p, l.at, i) { meets(n, deep, V::default(), u32::MAX); }
                 for b in &blocks {
                     if let Some((deep, n)) = b.holds(p + V(0., 0., g - b.g)) { if deep < 0.3 { meets(n, deep, b.v, b.id); } }
                 }
@@ -762,6 +769,7 @@ impl World {
         let Some(s) = &l.shard else { return };
         let (how, mass, x, y, of) = (s.of.breaks(), s.mass, l.at.0, l.at.1, s.of);
         let loud = speed * (mass / LIGHT).sqrt();
+        if self.floor.tall { let place = self.floor.place(at.0, at.1, at.2 + self.floor.ground_at(x, y)); self.deck_struck(place, mass, speed); }
         if loud > 1.4 {
             self.events.push(Event { kind: Ev::PieceDown, x: at.0, y: at.1, h: at.2.max(0.05), n: of as usize as f32 + (speed * 0.1).min(0.99), cells: mass as u64, mob: None });
             if loud > 4. { self.noise(x, y, crate::tuning::noise::HIT, false); }
@@ -783,14 +791,23 @@ impl World {
     /// What breaks off a piece you set going was set going by you as well.
     fn still_yours(&mut self, first: usize, yours: bool) { if yours { for s in self.lost[first..].iter_mut().filter_map(|l| l.shard.as_mut()) { s.yours = true; } } }
 
+    /// The same for a point inside a deck: up out of it, or down if it came from under it.
+    fn out_of_deck(&self, p: V, from: V, i: usize, g: f32) -> Option<(V, f32)> {
+        let (under, top) = self.floor.deck_faces(self.floor.deck_over(i)?);
+        let (under, top) = (under - g, top - g + GRAIN * 0.5);
+        if p.2 <= under || p.2 >= top { return None; }
+        Some(if from.2 * 2. > under + top { (V(0., 0., 1.), top - p.2) } else { (V(0., 0., -1.), p.2 - under) })
+    }
     /// Whoever is under it as it comes down.
     fn shard_strikes(&mut self, l: &mut Lost) {
         let Some(s) = &l.shard else { return };
         if s.struck || s.mass < HURTS { return; }
-        let on = |x: f32, y: f32, r: f32, tall: f32| {
+        // Its height counts from the ground it is over, theirs from the world's.
+        let g = self.floor.ground_at(l.at.0, l.at.1);
+        let on = |x: f32, y: f32, z: f32, r: f32, tall: f32| {
             let q = V(x, y, 0.) - V(l.at.0, l.at.1, 0.);
             if q.0.hypot(q.1) > s.reach + r { return None; }
-            (1..=6).map(|k| V(x, y, tall * k as f32 / 6.)).find_map(|p| {
+            (1..=6).map(|k| V(x, y, z - g + tall * k as f32 / 6.)).find_map(|p| {
                 let c = s.turn.back(p - l.at);
                 let far = c - each(each(c, s.lo, f32::max), s.hi, f32::min);
                 let v = l.v + l.spin.cross(p - l.at);
@@ -800,13 +817,13 @@ impl World {
         let (x, y) = (l.at.0, l.at.1);
         let harm = |v: f32| ((s.mass / WHOLE).sqrt() * v * 1.6).round().clamp(1., 8.) as i32;
         let mut struck = false;
-        if !s.yours && on(self.player.x, self.player.y, 0.2, 1.6).is_some_and(|v| s.mass * v > HURTS_YOU) {
+        if !s.yours && on(self.player.x, self.player.y, self.player.z, 0.2, 1.6).is_some_and(|v| s.mass * v > HURTS_YOU) {
             struck = true;
             self.hurt(match s.of.breaks() { Breaks::Blocks => "falling stone", Breaks::Splinters => "falling timber", _ => "something that fell" }, x, y);
         }
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| m.fightable() && !m.gone && m.mode != Mode::Dead && m.h < 1.2 && !matches!(m.kind, MobKind::Warden | MobKind::Crown)) {
-            let Some(v) = on(m.x, m.y, m.girth().max(0.15), 1.5) else { continue };
+            let Some(v) = on(m.x, m.y, m.z, m.girth().max(0.15), 1.5) else { continue };
             struck = true;
             self.wound(m, harm(v), (m.y - y).atan2(m.x - x), 0.4, Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) });
         }
@@ -851,34 +868,36 @@ impl World {
             let (at, id) = (l.at, l.id);
             let Some(s) = &mut l.shard else { continue };
             let g = self.floor.ground_at(at.0, at.1);
-            if s.hinge.is_some() || !l.rests && l.v.len() > 1. || at.2 + s.top() < g + STEPS { continue; }
+            if s.hinge.is_some() || !l.rests && l.v.len() > 1. { continue; }
             let near = |x: f32, y: f32| (x - at.0).hypot(y - at.1) < s.reach + 0.4;
             // How far out of it, and which way, somebody of that width and height has to go. What is all over their head is in nobody's way.
-            let out = |s: &Shard, x: f32, y: f32, r: f32, tall: f32| {
-                let low = g + 0.15;
-                let c = s.turn.back(V(x, y, at.2.clamp(low, (g + tall).max(low))) - at);
+            let out = |s: &Shard, x: f32, y: f32, z: f32, r: f32, tall: f32| {
+                // Its height counts from the ground it is over, theirs from the world's.
+                let foot = z - g;
+                if at.2 + s.top() < foot + STEPS { return None; }
+                let c = s.turn.back(V(x, y, at.2.clamp(foot + 0.15, foot + tall.max(0.15))) - at);
                 let q = each(each(c, s.lo, f32::max), s.hi, f32::min);
                 let d = s.turn.go(c - q);
                 let far = d.0.hypot(d.1);
-                if d.2 < -0.05 && at.2 > g + tall || d.2.abs() > 0.3 || far > r { return None; }
+                if d.2 < -0.05 && at.2 > foot + tall || d.2.abs() > 0.3 || far > r { return None; }
                 if far > 1e-3 { return Some((d.0 / far, d.1 / far, r - far)); }
                 let d = (x - at.0).hypot(y - at.1).max(1e-3);
                 Some(((x - at.0) / d, (y - at.1) / d, 0.06))
             };
             let mut push = V::default();
             let mut leant = false;
-            let (px, py, tall) = (self.player.x, self.player.y, TALL);
-            if near(px, py) && let Some((nx, ny, deep)) = out(s, px, py, crate::tuning::PLAYER_R * 0.8, tall) {
+            let (px, py, pz, tall) = (self.player.x, self.player.y, self.player.z, TALL);
+            if near(px, py) && let Some((nx, ny, deep)) = out(s, px, py, pz, crate::tuning::PLAYER_R * 0.8, tall) {
                 let to = (px + nx * deep.min(0.08), py + ny * deep.min(0.08));
                 if !nav::bumps_at(&self.floor, (to.0, to.1, self.player.z), crate::tuning::PLAYER_R * 0.9, crate::heights::HEAD, &self.sim.walk) { (self.player.x, self.player.y) = to; }
             }
             // Held between it and a wall one does not move, and leans on it all the same: it counts where one wants to go.
-            if near(px, py) && let Some((nx, ny, _)) = out(s, px, py, crate::tuning::PLAYER_R * 1.4, tall) {
+            if near(px, py) && let Some((nx, ny, _)) = out(s, px, py, pz, crate::tuning::PLAYER_R * 1.4, tall) {
                 let into = -(self.sim.wants.0 * nx + self.sim.wants.1 * ny);
                 if into > 0.3 { (leant, s.yours) = (true, true); push = push - V(nx, ny, 0.) * into.min(3.); }
             }
             for m in self.mobs.iter_mut().filter(|m| m.h < 0.4 && !m.gone && !matches!(m.mode, Mode::Dead | Mode::Sleep | Mode::Away) && near(m.x, m.y)) {
-                let Some((nx, ny, deep)) = out(s, m.x, m.y, m.girth().max(0.15), plan(m.figure()).size.1) else { continue };
+                let Some((nx, ny, deep)) = out(s, m.x, m.y, m.z, m.girth().max(0.15), plan(m.figure()).size.1) else { continue };
                 let to = (m.x + nx * deep.min(0.05), m.y + ny * deep.min(0.05));
                 if !nav::bumps_at(&self.floor, (to.0, to.1, m.z), 0.2, crate::heights::HEAD, &self.sim.walk) { (m.x, m.y) = to; }
                 if m.moving { leant = true; push = push - V(nx, ny, 0.) * 1.5; }
