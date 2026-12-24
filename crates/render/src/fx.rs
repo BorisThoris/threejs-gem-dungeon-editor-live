@@ -172,6 +172,8 @@ impl Fx {
                 let r = 0.22 * s;
                 self.puff(x + a.cos() * r, y + a.sin() * r, 0.08 + 0.05 * k as f32, 4.5 * s, 17. * s, 1.2 + 0.5 * s, 0.85, [206, 214, 222], 0.7 + 0.8 * s);
             },
+            // A wisp, if it was warm at all.
+            Ev::Nearly => { if n > 0.05 && n < 1.5 { self.puff(x, y, 0.08, 2., 7. + 5. * n, 0.7 + 0.4 * n, 0.25 + 0.3 * n, [206, 214, 222], 0.6); } }
             // The air over it falls and lies there.
             Ev::Freeze => for _ in 0..4 { let (a, r) = (self.span(-PI, PI), self.span(0.2, 0.9)); self.puff(x + a.cos() * r, y + a.sin() * r, 0.06, 3., 11., 1.3, 0.35, [186, 214, 228], 0.05); },
             Ev::IceBreaks => self.shake(0.06),
@@ -190,7 +192,7 @@ impl Fx {
             Ev::CrownReels => self.shake(if n > 0.5 { 0.9 } else { 0.4 }),
             Ev::WardenStep => { self.shake(if n > 0.5 { 0.10 } else { 0.05 }); }
             Ev::WardenSpots => { self.ring(x, y, 0.3, 2.6, 0.5, [255, 70, 30], 1.6); self.shake(0.3); }
-            Ev::Toll => self.shake(0.2),
+            Ev::Toll if n > 0.5 => self.shake(0.2),
             Ev::WardenSwing | Ev::KeeperSwing | Ev::BoneSwing => self.shake(0.2),
             Ev::WardenStagger | Ev::KeeperKneels => self.shake(0.35),
             Ev::WardenRout => { self.burst(EMBER, 60, x, y, 1.4, 4., 4.); self.flash(x, y, 1.6, 6., [2.6, 0.9, 0.3], 0.5); self.shake(0.5); }

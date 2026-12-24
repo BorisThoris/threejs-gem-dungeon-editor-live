@@ -146,6 +146,8 @@ pub struct Floor {
     pub opened: Vec<usize>, pub start: (f32, f32), pub exit: (f32, f32), pub exit_room: usize, pub toll: i32, pub free_gems: i32,
     /// Rooms made of something: see `crate::made`.
     pub made: Vec<crate::made::Making>,
+    /// What the ground is like: see `crate::nature`.
+    pub nature: crate::nature::Nature,
     /// Only where there is a sky, empty below: the top of what is over a roofed tile, and what the ground is. See `crate::land`.
     pub over: Vec<f32>, pub soil: Vec<crate::land::Soil>,
     /// What it was built as, room by room: see `crate::place`.
@@ -203,7 +205,10 @@ impl Floor {
     }
 
     pub fn ceil_at(&self, x: f32, y: f32) -> f32 { self.ceil[self.idx(x, y)] }
-    pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.ground[self.idx(x, y)] }
+    pub fn ground_at(&self, x: f32, y: f32) -> f32 {
+        let i = self.idx(x, y);
+        if self.slopes(i) { crate::land::rise(self.corners(x.floor() as i32, y.floor() as i32), x - x.floor(), y - y.floor()) } else { self.ground[i] }
+    }
 
     /// The best of several layouts, every one of which passes its own audit. See `delve`.
     pub fn generate(seed: u32, depth: u32, opts: Options) -> Floor { crate::delve::floor(seed, depth, opts) }
@@ -380,7 +385,8 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
     let n = (w * h) as usize;
     Floor {
         seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
-        spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![], over: vec![], soil: vec![],
+        spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![],
+        nature: crate::nature::Nature::draw(seed, depth, w, h), over: vec![], soil: vec![],
         plan: Default::default(),
     }
 }

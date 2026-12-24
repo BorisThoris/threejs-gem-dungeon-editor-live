@@ -135,6 +135,8 @@ impl World {
                 Ev::WardenStagger | Ev::KeeperKneels => self.stirs(at, 24., 1.6),
                 Ev::CrownReels => { self.stirs(at, 80., 3.5); if e.n > 0.5 { self.breaks_out(at, 2., 120, 3.); } }
                 Ev::BossDead => self.stirs(at, 120., 4.),
+                Ev::Nearly if !(0.05..=1.5).contains(&e.n) => { let of = Stuff::ALL.get(e.cells as usize).copied().filter(|s| s.row().flow.is_some()).unwrap_or(Stuff::Water); self.flies_off(of, colour(of), 3, (e.x, e.y, 0.1), None, 0.6, 0.8); }
+                Ev::Toll if e.n <= 0.5 => {}
                 Ev::BatsBurst | Ev::Toll => self.trickles((e.x, e.y, 2.2), 24),
                 Ev::Hollow | Ev::Draft => self.trickles((e.x, e.y, if e.h > 0. { e.h } else { 0.8 }), (14. * e.n.clamp(0.4, 1.)) as u32),
                 Ev::WallOpen | Ev::WallFall | Ev::RoofFall => { self.breaks_out(at, DOOR_H, FALLS, 1.6); self.stirs(at, 60., 1.6); }
@@ -169,12 +171,14 @@ mod tests {
     #[test]
     fn one_number_says_it_all() {
         for (k, of) in Stuff::ALL.into_iter().enumerate() {
-            let f = Flakes { of, rgb: [k as u8, 255, 7], lost: 1 + k as u32 * 700, speed: 0.1 * k as f32, up: 12.7 - 0.1 * k as f32, how: [How::Broken, How::Raised, How::Glowing][k % 3] };
+            let f = Flakes { of, rgb: [k as u8, 255, 7], lost: (1 + k as u32 * 700).min(MOST), speed: 0.1 * k as f32, up: 12.7 - 0.1 * k as f32, how: [How::Broken, How::Raised, How::Glowing][k % 3] };
             let g = Flakes::of(f.pack()).unwrap();
             assert!((f.speed - g.speed).abs() + (f.up - g.up).abs() < 0.01);
             assert_eq!(Flakes { speed: 0., up: 0., ..f }, Flakes { speed: 0., up: 0., ..g });
         }
         assert_eq!(Flakes::of(63), None);
+        let much = Flakes { of: Stuff::Stone, rgb: [0; 3], lost: MOST * 9, speed: 99., up: 99., how: How::Broken };
+        assert_eq!(Flakes::of(much.pack()).map(|f| (f.of, f.lost, f.how)), Some((Stuff::Stone, MOST, How::Broken)), "too much is cut short, and spoils nothing beside it");
     }
 
     /// A blade in a barrel gets wood out of it and nothing else, away from whoever struck, and no more than was in it.

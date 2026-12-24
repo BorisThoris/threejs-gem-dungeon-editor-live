@@ -131,7 +131,8 @@ pub struct World {
     pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
     pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// What is held back behind gates.
     pub stores: Vec<crate::store::Store>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
-    pub met: u64, /// What went down before the player did, and lies on the floor below.
+    pub met: u64, /// What stuffs and creatures have done in front of the player.
+    pub codex: crate::codex::Seen, /// What went down before the player did, and lies on the floor below.
     pub fallen: Vec<crate::ground::Fallen>, /// What grows, in cells like the pools'.
     pub growth: crate::wet::Pools,
     /// What the floor knows of its own life: see `life`.
@@ -300,6 +301,12 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// The player has tried two stuffs on each other, and they leave each other alone. n and cells: which.
+    Idle,
+    /// They would have done something. n: how nearly it was warm enough, 0 to 1, or 2 for too little. cells: the second of them.
+    Nearly,
+    /// A roof that had cracked has found its rest, and holds. n: its Stuff.
+    Holds,
     /// Grains fly off something, and are not kept. n: which way, or over 9 for every way. cells: a `flakes::Flakes`.
     Off,
     Notice,
