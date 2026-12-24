@@ -160,7 +160,7 @@ impl Drifts {
                 let Some(p) = as_one(&all, x, y, *w, *h) else { continue };
                 for b in 0..*h { for a in 0..*w { all[((y + b) * N + x + a) as usize] = None; } }
                 let c = p.stands;
-                let g = if tilts.is_some() { c.iter().sum::<f32>() / 4. } else { ground };
+                let g = tilts.map_or(ground, |own| [(x, y), (x + w, y), (x, y + h), (x + w, y + h)].map(|c| gem_core::land::rise(own, c.0 as f32 / N as f32, c.1 as f32 / N as f32)).iter().sum::<f32>() / 4.);
                 // How much it falls to the east and to the south, for the light.
                 let byte = |v: f32, n: i32| (v * (N as f32 / n as f32) / 1.5 * 127.).round().clamp(-127., 127.) as i8;
                 let (e, s) = ([0, 0, 2, 2].map(|k| byte(c[k] - c[k + 1], *w)), [0, 1, 0, 1].map(|k| byte(c[k] - c[k + 2], *h)));
