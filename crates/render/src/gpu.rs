@@ -55,6 +55,11 @@ impl Late {
     /// Whether a floor with a sky over it, or with great heights, is drawn with this one. Neither says whether it has caves, so theirs
     /// is made when the first of them is drawn.
     pub fn wanted(self, sky: bool, high: bool) -> bool { match self { Late::Hand => true, Late::ComposeAbove | Late::Land => sky, Late::Cave => false, _ => high } }
+    /// Whether it is made while the title stands, if the yard comes next: what is long enough to be worth standing still for there.
+    pub fn on_title(self) -> bool { matches!(self, Late::ComposeAbove | Late::Land) }
+    /// Whether such a floor is not shown before this one is there. The card and the two pours around it take longer than to make
+    /// what is short, which whoever sees the floor first waits for.
+    pub fn holds_up(self, sky: bool, high: bool) -> bool { self.on_title() && self.wanted(sky, high) }
     pub fn shader(self) -> (&'static str, &'static str) { SHADERS[match self { Late::Land | Late::Cave => 0, Late::Hand => HAND, _ => ABOVE + self as usize }] }
 }
 
@@ -277,8 +282,8 @@ impl Gpu {
         })
     }
     pub fn slabs_by(&self, which: Program) -> &RenderPipeline { match which { Program::Built => &self.pipes.level, Program::Land => self.late(Late::Land), Program::Cave => self.late(Late::Cave) } }
-    /// Which of those that such a floor is drawn with is still to be made.
-    pub fn to_make(&self, sky: bool, high: bool) -> Option<Late> { Late::ALL.into_iter().find(|k| k.wanted(sky, high) && self.late[*k as usize].get().is_none()) }
+    /// The first of `these` that is still to be made.
+    pub fn to_make(&self, these: impl Fn(Late) -> bool) -> Option<Late> { Late::ALL.into_iter().find(|k| these(*k) && self.late[*k as usize].get().is_none()) }
     pub fn new(adapter: &Adapter, device: Device, queue: Queue, out: TextureFormat, sheet: (u32, u32, &[u8]), atlas: &Atlas) -> Gpu {
         let d = &device;
         // Light adds up past white. Where half floats cannot be blended into, eight bits hold a quarter of the range each.

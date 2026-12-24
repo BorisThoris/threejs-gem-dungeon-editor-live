@@ -792,7 +792,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
         Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.on as u8 as f32) },
         Wonder if t.n > 0 => still(gem_core::wonders::part(t), at, t.face),
         Coffer => open(gem_core::hoard::Case::of(t).figure(), t.on as u8 as f32),
-        Post => still(Figure::Post, at, askew), Cleat => still(Figure::Cleat, at, t.face), Boards => still(Figure::Boards, at, t.face),
+        Post => still(Figure::Post, at, askew), Cleat => still(Figure::Cleat, at, t.face), Boards => still(Figure::Boards, at, t.face), Bench => still(Figure::Bench, at, t.face),
         Lamp => Pose { dead: !t.on, ..still(Figure::Lamp, [t.x, t.y, t.t - 1.15], t.face) },
         Lamppost => Pose { dead: !t.on, ..still(Figure::Lamppost, at, t.face) },
         Bomb if !t.on => still(Figure::Bomb, at, t.face),

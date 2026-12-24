@@ -244,6 +244,7 @@ impl World {
             froze += self.chill(cx, cy, FROST, (FREEZES * secs).min(1.)) as u32;
         } }
         self.growth_chill(x, y, r, secs);
+        self.snow_chill(x, y, r, secs);
         if froze > 0 && self.time >= self.sim.frost_at { self.sim.frost_at = self.time + 0.5; self.emit(Ev::Freeze, x, y, froze as f32); }
         froze > 0
     }

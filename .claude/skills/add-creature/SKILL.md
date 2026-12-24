@@ -4,6 +4,9 @@ description: Put a new creature or enemy in Gem Dungeon, or any new sound or eve
 ---
 # Add a creature
 
+Begin with `cargo run -p gem_core --example make -- creature lamp_man like Golem` (`--dry` only says what it would write): it sets the new
+one up in every place it has to be named in. What follows is what to decide then, and what it leaves out.
+
 The common way is a row, as `Golem`, `Clockwork` and `Slime` are: `nature` in `crates/core/src/beings.rs` says how it lives,
 `anatomy` in `crates/matter/src/anatomy.rs` what it can lose, and it thinks with `bonehand` in `mobs.rs`. Write a mind of its
 own only if a row will not do. What it weighs, how it sounds, what burns, cracks or conducts on it follows from its grains and
