@@ -13,6 +13,7 @@ pub enum Air { Damp, Warm, Dark, /// How much it moves.
 impl Air { pub const ALL: [Air; 10] = { use Air::*; [Damp, Warm, Dark, Draught, Rot, Ether, Charge, Loose, Loud, Crowd] }; }
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Clime(pub [f32; 10]);
+crate::pack::pack_tuple!(Clime 0 a);
 impl Clime { pub fn of(&self, a: Air) -> f32 { self.0[a as usize] } }
 
 impl World {

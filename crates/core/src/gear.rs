@@ -27,6 +27,7 @@ pub struct Gear {
     /// What is bound to each weapon's edge, over the iron, and what it is wet with.
     pub bound: crate::craft::Bound,
 }
+crate::pack::pack!(Gear { dull, plates, cracked, drip, blades, shield, raise, loads_until, bound });
 impl Gear {
     /// What a delver comes down with.
     pub(crate) fn brought(k: &crate::data::Kit) -> Gear { Gear { cracked: k.cracked, bound: crate::craft::Bound::brought(k), ..Default::default() } }

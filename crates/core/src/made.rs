@@ -29,6 +29,7 @@ pub enum Made { /// Sleepers lying in black water, and a dry way round them.
     Draft,
     Washhouse,
 }
+crate::pack::pack_enum!(Made { Cistern, Oilstore, Smithy, Nest, Kitchen, Overgrown, Rot, Still, Sump, Reliquary, Sluice, Slagvault, Draft, Washhouse });
 impl Made {
     pub const ALL: [Made; 11] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot,
         Made::Sluice, Made::Slagvault,
@@ -84,9 +85,11 @@ impl Made {
 pub struct Lie { pub stuff: Stuff, pub x: f32, pub y: f32, /// In full cells.
     pub much: f32, /// The thing it runs out of, which keeps it so.
     pub from: Option<usize> }
+crate::pack::pack!(Lie { stuff, x, y, much, from });
 #[derive(Clone, Debug)]
 pub struct Making { pub what: Made, pub room: usize, pub lies: Vec<Lie>, /// Which of the floor's spawns wears its armour.
     pub smith: Option<usize> }
+crate::pack::pack!(Making { what, room, lies, smith });
 
 impl Floor {
     pub fn made_of(&self, room: usize) -> Option<Made> { self.made.iter().find(|m| m.room == room).map(|m| m.what) }

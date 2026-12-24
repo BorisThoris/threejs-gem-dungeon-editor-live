@@ -14,6 +14,7 @@ use gem_matter::Stuff;
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Flakes { pub deep: u8, pub wet: u8, pub packed: u8 }
+crate::pack::pack!(Flakes { deep, wet, packed });
 
 #[derive(Clone, Default)]
 pub struct Snow {
@@ -25,6 +26,9 @@ pub struct Snow {
     /// How much of what falls stays in a cell, 100 for a middling one.
     lee: Vec<u8>, turn: usize,
 }
+// `rev` is for whoever draws it: see `past::takes_over`.
+crate::pack::pack!(Snow { w, h, cells, peak, all, open, wet, lee, turn } anew { rev: 0 });
+impl Snow { pub(crate) fn sane(&self, wide: i32, high: i32) -> bool { self.lee.len() == self.cells.len() && (self.cells.is_empty() || (self.w, self.h) == (wide, high) && self.cells.len() == (wide * high) as usize) } }
 
 /// The same for a cell every time, and another each round.
 fn whim(c: usize, round: usize) -> f32 { let h = (c as u32 ^ (round as u32).wrapping_mul(0x85eb_ca6b)).wrapping_mul(0x9e37_79b1); ((h ^ h >> 15).wrapping_mul(0x2c1b_3c6d) >> 8) as f32 / 16777216. }

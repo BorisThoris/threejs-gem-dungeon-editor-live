@@ -12,6 +12,7 @@ use crate::tuning::minds::*;
 /// stands in water has none.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Scent { at: (f32, f32), stayed: f32 }
+crate::pack::pack!(Scent { at, stayed });
 impl Scent {
     /// How far off it can be smelt.
     pub fn reach(&self) -> f32 { (self.stayed * SCENT_GROWS).min(SCENT_FAR) }
@@ -29,7 +30,14 @@ pub struct Gropes {
     /// Rounds it has made; tiles more until it lets go of the wall; for how long something has been in its way.
     rounds: u32, leaves: Option<u32>, balked: f32,
 }
+crate::pack::pack!(Gropes { knew, on, sniffs_at, to, way, walls, began, rounds, leaves, balked });
 const WAYS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+
+impl Gropes {
+    pub(crate) fn sane(&self, near: impl Fn(f32, f32) -> bool) -> bool {
+        self.way < 4 && self.began.is_none_or(|b| b.2 < 4) && self.knew.is_none_or(|k| near(k.0, k.1)) && self.to.into_iter().chain(self.began.map(|b| (b.0, b.1))).all(|t| near(t.0 as f32, t.1 as f32))
+    }
+}
 
 impl World {
     /// Once in a step.

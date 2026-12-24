@@ -163,3 +163,14 @@ fn a_hot_arm_lights_oil_and_is_quenched_by_water() {
     for _ in 0..((WARNS + 1.5) / DT) as u32 { let hot = w.player.limbs.of(Place::Hands).unwrap().frail == 0.; if hot { w.lab_limb_is(Place::Hands, 200., 0.); } step(&mut w, Input::default()); }
     assert!(w.player.lives == lives && w.player.limbs.of(Place::Hands).unwrap().frail > 0.);
 }
+#[test]
+fn a_slab_has_its_back_to_the_wall_it_stands_at_however_long_that_is() {
+    // The room goes from 2 to 17 across and from 2 to 12 down.
+    for (x, y, wall) in [(16.5, 7.5, (1., 0.)), (2.5, 7.5, (-1., 0.)), (9.5, 2.5, (0., -1.)), (9.5, 11.5, (0., 1.))] {
+        let mut w = World::lab(5);
+        w.lab_slab(x, y, &[]);
+        let t = w.floor.things.iter().find(|t| t.kind == ThingKind::Bench).unwrap();
+        assert!(!w.floor.tiles[w.floor.idx(x + wall.0, y + wall.1)].open(), "no wall at {wall:?} of {x} {y}");
+        assert!(t.face.cos() * wall.0 + t.face.sin() * wall.1 < -0.99, "at {x} {y} it looks along {}", t.face);
+    }
+}
