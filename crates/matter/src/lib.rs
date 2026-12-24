@@ -34,6 +34,7 @@ pub mod trial;
 pub mod vermin;
 pub mod green;
 mod holds;
+pub mod lay;
 mod cases;
 mod wonders;
 pub mod works;
