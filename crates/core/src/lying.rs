@@ -238,7 +238,10 @@ impl World {
                 let v = vx.hypot(vy).min(KICKS_MOST) * KICKS;
                 // Not quite the way the foot went, but off the side of it.
                 let a = (vy + (t.y - y) * KICKS_ASIDE).atan2(vx + (t.x - x) * KICKS_ASIDE);
-                if self.goods_knocked(i, a, v, KICKS_UP) { self.goods_ring(i, v); }
+                if !self.goods_knocked(i, a, v, KICKS_UP) { continue; }
+                self.goods_ring(i, v);
+                // A foot nudges it, and that hurts nobody: not whoever it was, nor when it comes back off a wall.
+                if let Some(s) = self.lost.iter_mut().find(|l| l.goods() == Some(i)).and_then(|l| l.shard.as_mut()) { s.spares(); }
             }
         }
         self.lying.retain(|l| self.floor.things.get(l.thing).is_some_and(|t| !t.gone));
