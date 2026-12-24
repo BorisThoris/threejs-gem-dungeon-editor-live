@@ -175,6 +175,7 @@ impl World {
     }
     /// Nothing else has its mind, and the roof over it is cracking: out from under it, to the nearest place where it is not.
     pub(crate) fn steps_out(&mut self, m: &mut Mob) -> bool {
+        if m.rooted() { return false; }
         if self.building.falls.is_empty() || !m.walks() || m.blind() || m.h > 0.4 || !m.fightable() || !matches!(m.mode, Mode::Idle | Mode::Wander) || !self.overhung(m.x, m.y) { return false; }
         let (x, y, first) = (m.x, m.y, m.id % 8);
         let to = (1..=8).flat_map(|k| (0..8).map(move |a| (k as f32 * 0.5, (a + first) as f32 * PI / 4.))).map(|(d, a)| (x + a.cos() * d, y + a.sin() * d))
