@@ -845,6 +845,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
         // What was under the slab.
         Flag if t.state == 2 => Pose { at: [at[0], at[1], at[2] - 0.12], ..open(Figure::Spikes, 1.) },
         Dart => open(Figure::DartPlate, (t.state > 0) as u8 as f32), Plate => open(Figure::Plate, t.on as u8 as f32), Chest => open(Figure::Chest, t.on as u8 as f32),
+        Brazier if gem_core::house::no_coals(t) => still(Figure::Basket, at, t.face),
         Brazier => Pose { dead: !t.on, ..still(Figure::Brazier, at, t.face) }, Font => Pose { dead: t.on, ..still(Figure::Font, at, t.face) },
         Torch => still(Figure::Torch, at, t.face),
         // Its chain runs in a groove to the bars it lifts.

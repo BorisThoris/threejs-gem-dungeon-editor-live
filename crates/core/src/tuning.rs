@@ -1764,6 +1764,8 @@ pub mod secrets {
     pub const FOLLOWED_SINGED: f32 = 0.85;
     pub const FOLLOWED_EATEN: f32 = 0.7;
     pub const FOLLOWED_RUNS: f32 = 4.;
+    /// Seconds after anything else was said before a word is said of them.
+    pub const FOLLOWED_WAITS: f32 = 6.;
     /// Gems hidden on one floor, at most. The way down never counts on them.
     pub const GEMS: usize = 2;
     /// Tiles between two hollows, and how far beyond one there is somewhere else that is on the map.

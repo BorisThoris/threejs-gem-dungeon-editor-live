@@ -99,11 +99,12 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             }
             m.put(mt(DRAB, -1.), Shape::Cyl(0.32, 0.03, 0.02), v(0., 0., 0.03));
         }
-        Brazier => {
+        // The basket is one that nobody has put coals in.
+        Brazier | Basket => {
             for i in 0..3 { let a = i as f32 * TAU / 3. + 0.5; m.limb(PLATE.up(-0.2), polar(a, 0.12, 0.55), polar(a, 0.33, 0.03), 0.045, 0.035); }
             m.put(PLATE.up(-0.3), Shape::Ring(0.22, 0.022), v(0., 0., 0.26));
             m.put(PLATE.up(0.2), Shape::Cone(0.17, 0.35, 0.13), v(0., 0., 0.62)).join(0., PLATE.up(0.7), Shape::Ring(0.34, 0.038), v(0., 0., 0.75)).cut(SHADE, Shape::Cone(0.10, 0.31, 0.10), v(0., 0., 0.74));
-            for i in 0..9u32 { let a = i as f32 * 2.4; m.put(if m.lit && i % 3 != 0 { mat(FIRE).up(-0.6).glow(0.9) } else { mt(BLACK, 1.5) }, Shape::Rock(v(0.09, 0.09, 0.08), i), polar(a, 0.05 + 0.024 * i as f32, 0.74)); }
+            for i in 0..if f == Basket { 0 } else { 9u32 } { let a = i as f32 * 2.4; m.put(if m.lit && i % 3 != 0 { mat(FIRE).up(-0.6).glow(0.9) } else { mt(BLACK, 1.5) }, Shape::Rock(v(0.09, 0.09, 0.08), i), polar(a, 0.05 + 0.024 * i as f32, 0.74)); }
             if m.flames && m.lit { flame(m, v(0., 0., 0.76), 1., t); }
         }
         Font => {

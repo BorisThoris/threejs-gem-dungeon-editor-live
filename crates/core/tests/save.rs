@@ -490,10 +490,10 @@ fn nothing_is_forgotten() {
     let mut w = World::above(7, Delver::ALL[0]);
     (w.home.folk[0], w.home.last) = (home::Regard { met: true, told: true, dealt: true, sore: 2 }, Some(home::Last { fate: home::Fate::Lost, depth: 3, who: Delver::ALL[1] }));
     w.home.gone = vec![home::Gone { end: w.home.last.unwrap(), by: Some(Stuff::Bone) }];
-    w.shown = house::Shown { stuffs: 9, deeds: vec![Deed::ALL[0]] };
+    w.shown = house::Shown { meetings: 9, deeds: vec![Deed::ALL[0]] };
     w.sky.wait_till(12.);
     for _ in 0..200 { w.step(&Input::default()); }
-    on("people above", w, &|w| w.home.folk[0].met && w.shown.stuffs == 9 && w.sky.ahead > 0. && w.mobs.iter().filter(|m| folk::is(m.kind)).count() > 1);
+    on("people above", w, &|w| w.home.folk[0].met && w.shown.meetings == 9 && w.sky.ahead > 0. && w.mobs.iter().filter(|m| folk::is(m.kind)).count() > 1);
     // Iron in blood, which has been answered once and is not said again; a roof that cracked and held.
     let mut w = World::lab(5);
     w.mobs.clear();
@@ -761,15 +761,15 @@ fn clouds_are_taken_up_as_they_hung() {
 fn what_is_kept_of_the_place_above_goes_before_what_a_save_says() {
     let mut w = World::above(7, Delver::ALL[0]);
     w.home.folk[0].met = true;
-    w.shown.stuffs = 9;
+    w.shown.meetings = 9;
     let text = w.save_exact();
     let own = World::resume(&text).unwrap();
-    assert_eq!((own.home.folk[0].met, own.shown.stuffs), (true, 9), "nobody says otherwise");
+    assert_eq!((own.home.folk[0].met, own.shown.meetings), (true, 9), "nobody says otherwise");
     let mut home = home::Home::default();
     home.folk[1].sore = 2;
     for text in [text.clone(), of_another_build(&text)] {
-        let r = World::resume_as(&text, home.clone(), house::Shown { stuffs: 4, deeds: vec![] }).unwrap();
-        assert_eq!((&r.home, r.shown.stuffs), (&home, 4));
+        let r = World::resume_as(&text, home.clone(), house::Shown { meetings: 4, deeds: vec![] }).unwrap();
+        assert_eq!((&r.home, r.shown.meetings), (&home, 4));
     }
 }
 

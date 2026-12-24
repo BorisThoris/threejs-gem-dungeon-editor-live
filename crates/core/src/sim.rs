@@ -294,6 +294,7 @@ impl World {
             (self.secrets, self.hoard, self.wonder, self.odds.here) = (Default::default(), vec![], None, None);
             self.folk_settle();
             self.hooks_turn();
+            self.house_wants();
         }
         self.support_settles();
         self.flow_stills();
@@ -1043,6 +1044,7 @@ impl World {
         let p = &self.player;
         let after = |cost: i32| if self.toll > 0 && p.gems - cost < self.toll && p.gems >= self.toll { " (leaves you short for the door)" } else { "" };
         let full = p.items.len() >= p.slots;
+        if let Some(says) = self.house_says(t) { return Some((says.into(), false)); }
         Some(match t.kind {
             Gem => ("Take the gem".into(), true),
             Vein if self.sees_veins() => ("Pry a gem out of the vein".into(), true),

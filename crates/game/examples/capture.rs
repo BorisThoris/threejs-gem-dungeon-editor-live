@@ -361,7 +361,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "stand" => { let (d, side) = (n(1), n(2)); let p = &mut world.player; let (s, c) = p.face.sin_cos(); (p.x, p.y) = (p.x + c * d - s * side, p.y + s * d + c * side); let at = (p.x, p.y); world.lab_stand(at.0, at.1); }
             "wisp" => { world.lab_wisp(n(1), n(2)); }
             // The yard from here on, with every way out open, and the house as it is with so many stuffs known and every deed done.
-            "house" => *world = World::above_as(5, Delver::ALL[0], 7, Default::default(), gem_core::house::Shown { stuffs: n(1) as usize, deeds: gem_core::Deed::ALL.to_vec() }),
+            "house" => *world = World::above_as(5, Delver::ALL[0], 7, Default::default(), gem_core::house::Shown { meetings: n(1) as usize, deeds: gem_core::Deed::ALL.to_vec() }),
             // The yard after so many dives. Every third came back, and each of the others was lost to something else.
             "gone" => {
                 use gem_core::{home::{Fate, Gone, Home, Last}, hooks::HOOKS};
