@@ -10,8 +10,8 @@ use crate::land::Soil;
 use crate::map::{Floor, ThingKind, Tile, is_trap};
 use crate::state::*;
 use crate::tuning::drifts::*;
-use crate::tuning::heaps::{HIGH, LEAST};
-use crate::tuning::wet::{CELLS, DROP, POOLS_MAX};
+use crate::tuning::heaps::{HEAPS_MAX, HIGH, LEAST};
+use crate::tuning::wet::{CELLS, DROP};
 use gem_matter::Stuff;
 use gem_matter::bank::rests;
 use std::collections::VecDeque;
@@ -66,14 +66,16 @@ impl Lies {
         let mut first: Vec<_> = self.todo.drain(..).collect();
         first.sort_by(|a, b| self.at(*b).total_cmp(&self.at(*a)).then(a.cmp(b)));
         self.todo.extend(first);
+        // One corner of a cell is as far from the next as any other two.
+        let falls = [1f32, 1f32.hypot(1.)].map(|far| far / CELLS as f32 * self.steep);
         while let Some((x, y)) = self.todo.pop_front() {
             let h = self.at((x, y));
             for (a, b) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
                 if !open(x + a, y + b) { continue; }
                 for (c, d) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                     let to = (x + a + c, y + b + d);
-                    let far = ((to.0 - x) as f32).hypot((to.1 - y) as f32) / CELLS as f32;
-                    if far > 0. { self.put(to, h - far * self.steep); }
+                    let far = (to.0 - x).abs() + (to.1 - y).abs();
+                    if far > 0 { self.put(to, h - falls[far as usize - 1]); }
                 }
             }
         }
@@ -91,7 +93,7 @@ impl Crumbs {
         let open = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w * CELLS && y < f.h * CELLS && !clear[id(x / CELLS, y / CELLS)];
         let steep = rests(Stuff::Gravel).expect("it lies in heaps") * DRAWN;
         let (mut lies, mut keep) = (Lies::new(f.w, f.h, steep), Lies::new(f.w, f.h, 1.));
-        let (mut shed, mut yard) = (std::collections::BTreeMap::new(), crate::bond::Yard::new(f));
+        let (mut shed, mut yard) = (std::collections::BTreeMap::new(), crate::bond::Yard::whole(f));
         let mut of = vec![Stuff::Gravel; f.tiles.len()];
 
         for y in 0..f.h { for x in 0..f.w {
@@ -140,7 +142,7 @@ impl World {
     /// The share of a tile is real from now on, if there is room for it among the cells.
     fn crumbs_real(&mut self, tile: usize) {
         let Some(k) = self.floor.crumbs.place(tile) else { return };
-        if self.pools.cells.len() + (CELLS * CELLS) as usize > POOLS_MAX / 2 { return; }
+        if self.pools.heaps() + (CELLS * CELLS) as usize > HEAPS_MAX / 4 { return; }
         let s = self.floor.crumbs.lie.remove(k);
         self.floor.crumbs.rev += 1;
         let (tx, ty) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);

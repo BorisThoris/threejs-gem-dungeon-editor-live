@@ -63,15 +63,19 @@ impl World {
     }
 }
 
+/// What goes by numbers of its own: pools, growth, smoke, how many cells there are of the first two, and the blocks of the walls.
+type Lies = (u32, u32, u32, usize, u32);
+
 /// The faces of a floor as sound meets them, and what the last noise left. Kept from one noise to the next.
 #[derive(Clone, Default)]
 pub struct Soundway {
-    of: (Which, i32, usize), lies: (u32, u32, u32, usize),
+    of: (Which, i32, usize), lies: Lies,
     /// By tile: what a wall keeps of what it throws back and of what gets through, and what floor and roof take on a tile's length, bare and
     /// as it now is; all as powers of e.
     back: Vec<Bands>, thru: Vec<Bands>, bare: Vec<Bands>, takes: Vec<Bands>, /// What its own floor would take of whatever meets it.
     bed: Vec<Bands>, /// How much of a cell of floor counts for a tile of way there.
-    low: Vec<f32>,
+    low: Vec<f32>, /// How high its roof was then.
+    high: Vec<f32>,
     marks: Vec<Mark>, been: Vec<u32>, more: Vec<Speck>, /// What the marks were made of, if they are `keeps`'s.
     kept: Option<Kept>,
     /// Sums over a cast for `answers`: way gone, what was lost on it, and what came back to where it was made.
@@ -82,7 +86,7 @@ pub struct Soundway {
 
 /// All that a cast goes by, besides what `looks` sees for itself.
 #[derive(Clone, PartialEq, Default)]
-struct Kept { at: [u32; 4], of: (Which, i32, usize), lies: (u32, u32, u32, usize), /// By tile: whether it is open, and whether it stops sight.
+struct Kept { at: [u32; 4], of: (Which, i32, usize), lies: Lies, /// By tile: whether it is open, and whether it stops sight.
     tiles: Vec<u8>, /// What stands in each tile of a door.
     doors: Vec<(usize, u8, u32, u32)> }
 
@@ -105,8 +109,10 @@ impl Soundway {
         let f = &w.floor;
         let of = (f.which(), f.w, f.opened.len());
         if self.of != of || self.bare.len() != f.tiles.len() { self.of = of; self.builds(f); self.lies.3 = usize::MAX; }
-        let lies = (w.pools.rev, w.growth.rev, w.smoke.rev, w.pools.cells.len() + w.growth.cells.len());
+        let lies = (w.pools.rev, w.growth.rev, w.smoke.rev, w.pools.cells.len() + w.growth.cells.len(), f.walls.rev);
         if self.lies == lies { return; }
+        // Another block out of the wall over a gap, and the gap is higher.
+        if self.lies.4 != lies.4 { for i in 0..f.tiles.len() { if self.high[i] != f.ceil[i] { self.builds_at(f, i); } } }
         self.lies = lies;
         self.takes.copy_from_slice(&self.bare);
         // What lies on the floor is what is met there, a cell at a time.
@@ -121,25 +127,27 @@ impl Soundway {
     fn builds(&mut self, f: &Floor) {
         let n = f.tiles.len();
         for v in [&mut self.back, &mut self.thru, &mut self.bare, &mut self.takes, &mut self.bed] { v.clear(); v.resize(n, [0.; 3]); }
-        self.low = vec![0.; n];
+        (self.low, self.high) = (vec![0.; n], vec![0.; n]);
         self.marks = vec![NONE; n];
         self.been.clear();
-        for i in 0..n {
-            let b = f.built_at(i);
-            let wall = f.faced(i);
-            if f.tiles[i].open() {
-                let sky = f.ceil[i] >= crate::land::SKY;
-                // Sound that goes every way meets the floor once in four times the height, and the roof as often.
-                let low = 0.25 / (f.ceil[i] - f.ground[i]).clamp(LOW, 9.);
-                let floor = if f.tiles[i] == Tile::Water { Stuff::Water } else { crate::tread::laid(b).0 }.swallows();
-                let roof = wall.swallows();
-                self.low[i] = low / (CELLS * CELLS) as f32;
-                self.bed[i] = floor.map(power);
-                for k in 0..3 { self.bare[i][k] = AIR[k] + power(floor[k]) * low + if sky { SKY } else { power(roof[k]) * low }; }
-            }
-            // A crack is thin wherever it stands; whatever else is a wall is a tile thick.
-            (self.back[i], self.thru[i]) = (wall.swallows().map(|s| power(s) * LEVEL), wall.muffles());
+        for i in 0..n { self.builds_at(f, i); }
+    }
+    fn builds_at(&mut self, f: &Floor, i: usize) {
+        self.high[i] = f.ceil[i];
+        let b = f.built_at(i);
+        let wall = f.faced(i);
+        if f.tiles[i].open() {
+            let sky = f.ceil[i] >= crate::land::SKY;
+            // Sound that goes every way meets the floor once in four times the height, and the roof as often.
+            let low = 0.25 / (f.ceil[i] - f.ground[i]).clamp(LOW, 9.);
+            let floor = if f.tiles[i] == Tile::Water { Stuff::Water } else { crate::tread::laid(b).0 }.swallows();
+            let roof = wall.swallows();
+            self.low[i] = low / (CELLS * CELLS) as f32;
+            self.bed[i] = floor.map(power);
+            for k in 0..3 { self.bare[i][k] = AIR[k] + power(floor[k]) * low + if sky { SKY } else { power(roof[k]) * low }; }
         }
+        // A crack is thin wherever it stands; whatever else is a wall is a tile thick.
+        (self.back[i], self.thru[i]) = (wall.swallows().map(|s| power(s) * LEVEL), wall.muffles());
     }
     /// What is lost of what a face throws back, and of what goes on through it.
     fn meets(&self, w: &World, i: usize) -> (Bands, Bands) {
@@ -411,6 +419,28 @@ mod tests {
             }
         }
         assert!(edge > 10, "{edge} noises got to it");
+    }
+    /// A gap is higher when another block over it goes, and whoever has listened all the while hears it as whoever comes back to a save does.
+    #[test]
+    fn a_gap_that_widens_sounds_the_same_to_whoever_loads_it() {
+        let mut w = World::lab_walls(5, Biome::Stone, 1);
+        let (x, y, i) = (7, 8, w.floor.idx(7.5, 8.5));
+        let falls = |w: &mut World, from: f32, to: f32| { w.lab_blocks_out(x, y, from, to); for _ in 0..90 { w.step(&crate::state::Input::default()); } };
+        falls(&mut w, 0., 1.9);
+        assert!(w.floor.tiles[i].open(), "a gap");
+        let (mut s, mut kept) = (Soundway::default(), Soundway::default());
+        let hears = |s: &Soundway| (s.takes.iter().map(|t| t.map(f32::to_bits)).collect::<Vec<_>>(), s.marks.iter().map(|m| (m.lost.map(f32::to_bits), m.far.to_bits())).collect::<Vec<_>>());
+        s.sends(&w, 5.5, 8.5, 60., SPECKS);
+        kept.keeps(&w, 5.5, 8.5, 60., SPECKS);
+        let (high, opened, was) = (w.floor.ceil[i], w.floor.opened.len(), s.takes[i]);
+        falls(&mut w, 1.9, high + 0.3);
+        assert!(w.floor.ceil[i] > high && w.floor.opened.len() == opened, "it is higher and nothing else has opened: {high} {}", w.floor.ceil[i]);
+        let back = World::save_unpack(&w.save_pack()).0.unwrap();
+        let mut new = Soundway::default();
+        new.sends(&back, 5.5, 8.5, 60., SPECKS);
+        s.sends(&w, 5.5, 8.5, 60., SPECKS);
+        kept.keeps(&w, 5.5, 8.5, 60., SPECKS);
+        assert!(s.takes[i] != was && hears(&s) == hears(&new) && hears(&kept) == hears(&new));
     }
     #[test]
     fn what_gets_there_gets_back_the_same_way() {

@@ -135,6 +135,8 @@ pub struct Below(pub Option<((u32, u32, Options), Drawing)>);
 /// By a thread of its own; or, where there are none, by the steps of the world, a breath in each.
 pub enum Drawing { Beside(std::thread::JoinHandle<Floor>), Between(std::sync::Mutex<gem_matter::slow::Slow<Floor>>), Done(Box<Floor>) }
 impl Drawing {
+    /// The floor itself, whenever it is asked for: it is waited for, so that everybody has the same answer at the same step.
+    fn made(self) -> Option<Drawing> { self.done().map(|f| Drawing::Done(f.into())) }
     fn on(&mut self) { if let Drawing::Between(f) = self && let Some(f) = f.get_mut().ok().and_then(|f| f.step()) { *self = Drawing::Done(Box::new(f)); } }
     fn done(self) -> Option<Floor> { match self { Drawing::Beside(t) => t.join().ok(), Drawing::Between(f) => f.into_inner().ok().map(|f| f.finish()), Drawing::Done(f) => Some(*f) } }
 }
@@ -327,6 +329,13 @@ impl World {
     fn look_below(&mut self) {
         if let Some((_, f)) = &mut self.sim.below.0 { return f.on(); }
         if self.player.room == self.floor.exit_room as i32 { self.draws_below(); }
+    }
+    /// The next floor down, as it will be.
+    pub(crate) fn below(&mut self) -> Option<&Floor> {
+        self.draws_below();
+        let (of, d) = self.sim.below.0.take()?;
+        self.sim.below.0 = d.made().map(|d| (of, d));
+        match &self.sim.below.0 { Some((_, Drawing::Done(f))) => Some(f), _ => None }
     }
     pub(crate) fn draws_below(&mut self) {
         if self.depth >= FLOORS || self.sim.below.0.is_some() { return; }
@@ -748,6 +757,7 @@ impl World {
         self.mobs = mobs;
         // Furniture breaks, and what is in it falls out. A flame does not stop a blade.
         let mut stopped = any;
+        let digs = if shove { None } else { self.digs_down(reach) };
         for i in 0..self.floor.things.len() {
             if crate::elder::is_elder(self.floor.things[i].kind) { if !shove && self.elder_struck(i, face, reach.min(2.), damage, thrust, lit) { (any, stopped) = (true, true); } continue; }
             let t = &self.floor.things[i];
@@ -756,7 +766,7 @@ impl World {
             if t.gone || !(flame || hard && (is_breakable(t.kind) || lit && ether::flammable(t.kind))) || !self.level_with_thing(t) { continue; }
             let (dx, dy) = (t.x - x, t.y - y);
             let a = dy.atan2(dx);
-            if dx.hypot(dy) - 0.3 >= reach.min(2.) || angle_gap(a, face) >= arc.to_radians() { continue; }
+            if dx.hypot(dy) - 0.3 >= reach.min(2.) || angle_gap(a, face) >= arc.to_radians() || digs.is_some_and(|far| self.beside_the_pit(far, dx, dy)) { continue; }
             any = true;
             stopped |= !flame;
             if flame && shove { self.spill(i, a); }

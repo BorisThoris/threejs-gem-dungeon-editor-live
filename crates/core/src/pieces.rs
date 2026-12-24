@@ -9,7 +9,7 @@
 use crate::bond::{self, Is, Meet, Stone, TILE, Yard, by_tile, dice, stands_out, without};
 use crate::map::{Floor, is_hung};
 use crate::paving::{Cut, Lay};
-use crate::tuning::bond::WAYS;
+use crate::tuning::bond::{WAYS, Way};
 use gem_matter::{GRAIN, Stuff};
 
 pub use crate::bond::axis as along;
@@ -135,6 +135,14 @@ impl<'a> Paver<'a> {
     }
 }
 
+/// How far round its edges a stone is worn.
+fn worn(s: &Stone, way: &Way) -> f32 { (2 + dice(s.own, 20, way.corner + 1)) as f32 * GRAIN / 4. }
+/// What is off one of its corners: as much off a small one as looks right on it.
+fn chip(s: &Stone, way: &Way, c: usize) -> f32 {
+    let most = ((0..3).map(|k| s.to[k] - s.from[k]).min().unwrap_or(0) / 3).min(way.corner);
+    dice(s.own, 24 + c as i32, most * 4 + 1) as f32 * (GRAIN / 4.)
+}
+
 impl Floor {
     fn inside(&self, x: i32, y: i32) -> bool { x >= 0 && y >= 0 && x < self.w && y < self.h }
     /// A stone as whoever cut it cut that one, and as it is now. None: it is out.
@@ -146,10 +154,7 @@ impl Floor {
         let even = s.tiles().any(|t| hung.contains(&t));
         let part = GRAIN / 4.;
         let out = [0, 1, 2, 3].map(|d| { let v = stands_out(way, s.own, d); (if even { v.clamp(-1, 0) } else { v }) as f32 * part });
-        let edge = (2 + dice(s.own, 20, way.corner + 1)) as f32 * part;
-        // As much off a small one as looks right on it.
-        let most = ((0..3).map(|k| s.to[k] - s.from[k]).min().unwrap_or(0) / 3).min(way.corner);
-        let chips = [0, 1, 2, 3, 4, 5, 6, 7].map(|c| dice(s.own, 24 + c, most * 4 + 1) as f32 * part);
+        let (edge, chips) = (worn(s, way), [0, 1, 2, 3, 4, 5, 6, 7].map(|c| chip(s, way, c)));
         let firm = !s.tiles().any(|t| self.walls.may.get((t.1 * self.w + t.0) as usize).is_some_and(|g| g.is_some()));
         let kind = if self.bare(i) { Kind::Rock } else { Kind::Laid };
         Some(Piece { id: Id::new(s.x, s.y, 0, s.key as u32), kind, of: block.map_or_else(|| self.faced(i), |b| b.of), from: s.from.map(|v| v as f32 * GRAIN), to: s.to.map(|v| v as f32 * GRAIN), out, edge, chips, turn: 0., rise: 0., sound: block.map_or(1., |b| b.sound()), firm })
@@ -162,6 +167,8 @@ impl Floor {
         let i = (y * self.w + x) as usize;
         let (own, joint) = (yard.reach(x, y), WAYS[self.walls.plots[i].way as usize].joint as f32 * GRAIN);
         let edges = [x * TILE, y * TILE];
+        // A stone is of what its own tile is faced with, and most of them are of this one.
+        let faced = self.faced(i);
         [0, 1, 2, 3].map(|side| {
             let (k, on) = along(side);
             let (mut of, mut much) = (None, 0.);
@@ -170,17 +177,20 @@ impl Floor {
                 let (from, to) = (s.from[1 - k].max(edges[1 - k]), s.to[1 - k].min(edges[1 - k] + TILE));
                 if from >= to { continue; }
                 let (wide, high) = ((to - from) as f32 * GRAIN, (s.to[2] - s.from[2]) as f32 * GRAIN);
-                let Some(p) = self.cut(s, &[]) else {
-                    of = of.or(crate::crumbs::crumbles(self.faced(i)));
+                let home = (s.y * self.w + s.x) as usize;
+                let kept = self.walls.at(s.x, s.y).map(|w| w.block(s.key).filter(|b| b.there).map(|b| b.of));
+                let Some(is) = kept.unwrap_or_else(|| Some(if home == i { faced } else { self.faced(home) })) else {
+                    of = of.or(crate::crumbs::crumbles(faced));
                     much += wide * high * (s.to[k] - s.from[k]) as f32 * GRAIN;
                     continue;
                 };
-                if p.of == Stuff::Wood { (of, much) = (Some(Stuff::Earth), much + (wide + high) * joint * SIFTS * PLANK); continue; }
-                of = of.or(crate::crumbs::crumbles(p.of));
+                if is == Stuff::Wood { (of, much) = (Some(Stuff::Earth), much + (wide + high) * joint * SIFTS * PLANK); continue; }
+                of = of.or(crate::crumbs::crumbles(is));
+                let (way, edge) = { let w = &WAYS[self.walls.plots[home].way as usize]; (w, worn(s, w)) };
                 // An edge worn round is a square less a quarter of a circle, and a corner that is off a pyramid.
-                much += (1. - std::f32::consts::FRAC_PI_4) * p.edge * p.edge * 2. * (wide + high);
+                much += (1. - std::f32::consts::FRAC_PI_4) * edge * edge * 2. * (wide + high);
                 let here = |c: usize| if c >> (1 - k) & 1 == 1 { s.to[1 - k] == to } else { s.from[1 - k] == from };
-                much += (0..8).filter(|c| (c >> k & 1 == 1) == on && here(*c)).map(|c| p.chips[c].powi(3) / 6.).sum::<f32>();
+                much += (0..8).filter(|c| (c >> k & 1 == 1) == on && here(*c)).map(|c| chip(s, way, c).powi(3) / 6.).sum::<f32>();
             }
             of.map(|s| (s, much))
         })

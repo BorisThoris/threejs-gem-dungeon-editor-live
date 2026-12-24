@@ -183,7 +183,7 @@ mod tests {
     /// Ten minutes of floors left alone: as wet at the end as after two, no fire out that nobody touched, and never more than a puddle.
     #[test]
     fn a_floor_left_alone_is_not_flooded_and_its_fires_burn_on() {
-        let (mut floors, mut fell) = (0, 0);
+        let (mut floors, mut fell, mut places) = (0, 0, 0);
         for seed in 0..40 {
             if floors == 3 { break; }
             let f = Floor::generate(seed, 2, Options::default());
@@ -196,8 +196,11 @@ mod tests {
             let at = w.free_near(s.x + 1.5, s.y);
             (w.player.x, w.player.y, w.player.px, w.player.py) = (at.0, at.1, at.0, at.1);
             let all = spots(&w.floor);
+            places += all.len();
             // Cells that a drop could have wetted: a stain about the foot of one.
             let mine = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Water && { let p = w.pools.spot(c.at); all.iter().any(|s| (s.x - p.0).hypot(s.y - p.1) < 1.5) }).count();
+            // Some of it may stand in what lies there anyway.
+            let had = mine(&w);
             let (mut wet, mut hissed) = (vec![], 0);
             for _ in 0..10 {
                 for _ in 0..3600 {
@@ -209,12 +212,12 @@ mod tests {
                 }
                 wet.push(mine(&w));
             }
-            eprintln!("seed {seed}: {} places, cells wet by the minute {wet:?}, fires put out {hissed}", all.len());
+            eprintln!("seed {seed}: {} places, {had} cells wet before, by the minute {wet:?}, fires put out {hissed}", all.len());
             // Over ground that leans it takes some minutes to have run where it runs, and then it is no more.
-            assert!(wet[9] <= wet[4] + 4 && wet[9] <= 6 * all.len(), "{wet:?}");
+            assert!(wet[9] <= wet[4] + 4 && wet[9] <= had + 6 * all.len(), "{had} {wet:?}");
             assert_eq!(hissed, 0);
         }
-        assert!(floors == 3 && fell > 300, "{floors} {fell}");
+        assert!(floors == 3 && fell > 15 * places, "{floors} {fell} from {places}");
     }
     /// A fire right under a drip hisses at most: only what somebody pours puts it out.
     #[test]
