@@ -1045,7 +1045,7 @@ impl World {
         self.mobs = mobs;
 
         if self.mobs.iter().filter(|m| m.kind == MobKind::Husk && m.mode != Mode::Dead).count() >= HUSKS_MAX { return; }
-        let Some((x, y)) = self.sim.crowd.iter().find(|c| c.worth >= HUSK_WORTH && !self.ends_who_rises(c.x, c.y)).map(|c| (c.x, c.y)) else { return };
+        let Some((x, y)) = self.sim.crowd.iter().find(|c| c.worth >= HUSK_WORTH && !self.ends_who_rises(c.x, c.y) && !self.in_haven(c.x, c.y)).map(|c| (c.x, c.y)) else { return };
         self.sim.crowd.clear();
         // It is paid for by those who get up, whatever becomes of it, or the same ones could do it for ever.
         let mut cost = 0.;

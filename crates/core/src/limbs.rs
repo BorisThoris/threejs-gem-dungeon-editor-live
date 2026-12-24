@@ -259,6 +259,7 @@ impl World {
     pub(crate) fn hold_in_coals(&mut self) {
         let Some(l) = &mut self.player.limbs.0[Place::Hands as usize] else { return };
         l.heat = ALIGHT as f32;
+        self.sees_to_fire();
         let (x, y) = (self.player.x, self.player.y);
         self.emit(Ev::BladeLit, x, y, 0.);
         self.say("You feel nothing. It glows to the elbow, and will light what it touches.");
@@ -315,6 +316,7 @@ impl World {
         let Some((s, n, ether, true)) = self.moulds() else { return };
         if !self.player.craft.store.spend(s, n) { return; }
         self.player.ether -= ether as f32;
+        self.sees_to_fire();
         let (new, x, y) = (self.player.limbs.of(Place::Hands).is_none(), self.player.x, self.player.y);
         self.player.limbs.0[Place::Hands as usize] = Some(Limb { heat: SEARING as f32 - 1., ..Limb::new(s, TAKES) });
         self.limb_said(Ev::LimbSets, Place::Hands, s, 1.);
