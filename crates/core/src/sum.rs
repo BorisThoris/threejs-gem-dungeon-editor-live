@@ -22,22 +22,25 @@ pub fn stiff(times: f32) -> i32 { (times * JOINT as f32).round() as i32 }
 /// stiffly it is joined to what never gives, and how far it is bent.
 #[derive(Clone, Copy, Debug)]
 pub struct Piece { pub weighs: i32, pub near: [(u32, i32); 6], pub firm: i32, pub bends: i32, /// Where it goes if nothing at all holds it.
-    pub adrift: i32, /// How far it went in the last round.
+    pub adrift: i32, /// Which of the others in the list beside them it is joined to as well, from and to: a stone may touch twenty.
+    pub more: (u32, u32), /// How far it went in the last round.
     pub went: i32 }
 impl Piece {
-    pub const fn new(weighs: i32, bends: i32) -> Piece { Piece { weighs, near: [(NONE, 0); 6], firm: 0, bends, adrift: bends, went: 0 } }
+    pub const fn new(weighs: i32, bends: i32) -> Piece { Piece { weighs, near: [(NONE, 0); 6], firm: 0, bends, adrift: bends, more: (0, 0), went: 0 } }
 }
 
 /// At most so many rounds, each piece in its turn and at once in its place; no more once none went as far as `quiet`. Says how
 /// far the one did in the last of them that went furthest.
-pub fn rounds(all: &mut [Piece], n: usize, quiet: i32) -> i32 {
+pub fn rounds(all: &mut [Piece], n: usize, quiet: i32) -> i32 { rounds_with(all, &[], n, quiet) }
+/// The same for pieces with more beside them than one on every side: those are in a list of their own.
+pub fn rounds_with(all: &mut [Piece], beside: &[(u32, i32)], n: usize, quiet: i32) -> i32 {
     let mut most = 0;
     for _ in 0..n {
         most = 0;
         for k in 0..all.len() {
             let p = all[k];
             let (mut pulls, mut stiff) = (p.weighs as i64 * JOINT as i64, p.firm as i64);
-            for (o, j) in p.near { if o != NONE { (pulls, stiff) = (pulls + j as i64 * all[o as usize].bends as i64, stiff + j as i64); } }
+            for &(o, j) in p.near.iter().chain(&beside[p.more.0 as usize..p.more.1 as usize]) { if o != NONE { (pulls, stiff) = (pulls + j as i64 * all[o as usize].bends as i64, stiff + j as i64); } }
             let to = if stiff > 0 { (pulls / stiff).clamp(-MOST, MOST) as i32 } else { p.adrift };
             let by = to - p.bends;
             // Half as far again as the mark, for it is on its way there with all the others. One off is there, or it would go to and
