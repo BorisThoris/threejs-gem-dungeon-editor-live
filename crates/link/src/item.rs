@@ -11,16 +11,16 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Held { mx: i16, my: i16, /// Quarter turns up or down.
     pitch: i16, /// Of a whole turn. Nought when there is no aim.
-    aim: u16, /// The buttons, one bit each, then the belt slot, then whether there is an aim.
-    down: u16 }
+    aim: u16, /// The buttons, one bit each, then the belt slot, then whether there is an aim. What is new goes above that.
+    down: u32 }
 const BUTTONS: u32 = 11;
-const AIMS: u16 = 1 << 14;
+const AIMS: u32 = 1 << 14;
 impl From<&Input> for Held {
     fn from(i: &Input) -> Held {
         // Every field by name: a new one that does not travel would be a party that parts.
         let Input { mx, my, pitch, aim, sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, slot, power } = *i;
         let part = |v: f32| (v.max(-1.).min(1.) * 32767.).round() as i16;
-        let down = [sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, power].iter().enumerate().fold((slot.min(4) as u16) << BUTTONS, |n, (k, on)| n | (*on as u16) << k);
+        let down = [sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, power].iter().enumerate().fold((slot.min(4) as u32) << BUTTONS, |n, (k, on)| n | (*on as u32) << k);
         let aim = aim.filter(|a| a.is_finite());
         Held { mx: part(mx), my: part(my), pitch: part(pitch / FRAC_PI_2), aim: aim.map_or(0, |a| (a.rem_euclid(TAU) / TAU * 65536.).round() as u32 as u16), down: down | if aim.is_some() { AIMS } else { 0 } }
     }
@@ -72,7 +72,8 @@ pub fn write<'a>(items: impl Iterator<Item = &'a Item>, room: usize, o: &mut Out
             let (h, w) = (&i.held, &was.held);
             let what = [(MX, h.mx != w.mx), (MY, h.my != w.my), (PITCH, h.pitch != w.pitch), (AIM, h.aim != w.aim), (DOWN, h.down != w.down), (DID, !i.does.is_empty()), (NOTE, i.note != was.note)].iter().fold(0, |n, (b, on)| if *on { n | b } else { n });
             o.n8(what);
-            for (b, v) in [(MX, h.mx as u16), (MY, h.my as u16), (PITCH, h.pitch as u16), (AIM, h.aim), (DOWN, h.down)] { if what & b != 0 { o.n16(v); } }
+            for (b, v) in [(MX, h.mx as u16), (MY, h.my as u16), (PITCH, h.pitch as u16), (AIM, h.aim)] { if what & b != 0 { o.n16(v); } }
+            if what & DOWN != 0 { o.count(h.down); }
             if what & DID != 0 { o.n8(i.does.len().min(DOES) as u8); for b in i.does.iter().take(DOES) { o.text(&b.text()); } }
             if what & NOTE != 0 { o.n8(match i.note { Note::Plays => 0, Note::Still => 1, Note::Goes => 2, Note::Comes(d) => 3 + d as u8 }); }
             if o.0.len() > full { o.0.truncate(from); break; }
@@ -103,7 +104,7 @@ pub fn read(i: &mut In) -> Option<Vec<Item>> {
         if what & MY != 0 { h.my = i.n16()? as i16; }
         if what & PITCH != 0 { h.pitch = i.n16()? as i16; }
         if what & AIM != 0 { h.aim = i.n16()?; }
-        if what & DOWN != 0 { h.down = i.n16()?; }
+        if what & DOWN != 0 { h.down = i.count()?; }
         if !h.real() { return None; }
         if what & DID != 0 {
             let n = i.n8()? as usize;
