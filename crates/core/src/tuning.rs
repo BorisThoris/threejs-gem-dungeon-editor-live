@@ -734,8 +734,9 @@ pub mod minds {
     pub const CLUB_TRIES: f32 = 4.;
     pub const CLUB_AGAIN: f32 = 6.;
     pub const CLUB_GRAINS: usize = 170;
-    /// Less than this much of what its hand is made for is no weapon.
-    pub const STUMP: f32 = 0.35;
+    /// Less than this much of what its hand is made for is no weapon. With just so much it is not `able::UNARMED` any more, and
+    /// the far end of a snapped sword is a little over it.
+    pub const STUMP: f32 = 0.32;
     /// How long the weapon of one who is dead lies there whole for others to take.
     pub const LOOT_LASTS: f32 = 45.;
     /// How much of a blow plates on straps take, and how much more it does where they are gone.
@@ -1159,7 +1160,7 @@ pub mod able {
     /// Less of its heart than this and it ends; it sees less than this and is blind; its weapon is less than this and is none.
     pub const BEATS: f32 = 0.2;
     pub const BLIND: f32 = 0.33;
-    pub const UNARMED: f32 = 0.2;
+    pub const UNARMED: f32 = 0.15;
 }
 
 /// What a hand can do in the lab. See `crate::tries`.
@@ -2907,8 +2908,6 @@ pub mod drifts {
     /// How many tiles of the oldest wall have shed a stone since they were last swept, and how big those are, in cubic tiles.
     pub const SHED: f32 = 1.;
     pub const STONE: [f32; 2] = [0.005, 0.12];
-    /// How much of the earth that came through a hole in a wall still lies there, by how big the hole is.
-    pub const COMES: f32 = 0.3;
     /// No higher than a hand, in tiles: feet, shots and whoever hides know nothing of it.
     pub const HAND: f32 = 0.25;
 }
