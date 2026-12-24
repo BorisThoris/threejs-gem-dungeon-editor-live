@@ -17,8 +17,8 @@ const LIFTS: f32 = 3.;
 /// A wide flame gives its gas in puffs, a small one flutters: so many a second, by the root of how wide it is.
 const PUFFS: f32 = 1.5;
 /// How many grains one the size of a torch's is made of, and the most any is.
-const GRAINS: f32 = 95.;
-const MOST: f32 = 250.;
+const GRAINS: f32 = 125.;
+const MOST: f32 = 290.;
 /// How much hotter it is in its middle than at the rim, in degrees.
 const HEART: f32 = 150.;
 /// A turn that never comes back to where it has been: what breaks out next does so as far as may be from the last.
@@ -75,7 +75,7 @@ impl Flames {
             let k = ((g.warm - DARK) / (f.start - DARK)).clamp(0., 1.2);
             // One grain of it is thinner than the whole flame, and of a deeper colour than the light they give together: least blue.
             let c = f.of.rgb(g.warm);
-            let rgb = [c[0], c[1].powf(1.15), c[2].powi(2)].map(|c| srgb((c * (0.3 + 0.8 * k)).min(1.)));
+            let rgb = [c[0], c[1].powf(1.15), c[2].powi(2)].map(|c| srgb((c * (0.16 + 0.94 * k)).min(1.)));
             out.push(dot(g.at + V(f.at[0], f.at[1], f.at[2]), GRAIN * (0.75 + 0.55 * k.min(1.)), (i % 2) as u32, rgb, 240, n, 0, 0));
         }
     }
@@ -106,11 +106,11 @@ impl Flame {
             let at = if s.bed.is_empty() { V(a.cos(), a.sin(), 0.) * (wide * u.sqrt()) } else { s.bed[(u * s.bed.len() as f32) as usize % s.bed.len()] };
             // Air gets at the rim of it first, and what is in the middle stays hot for longest.
             let rim = (at.0.hypot(at.1) / wide).min(1.);
-            let lasts = life * (0.55 + 0.75 * (n * 0.7549).fract()) * (1.15 - 0.45 * rim);
-            self.gas.push(Gas { at, v: drift + V(0., 0., 0.15), warm: self.start + HEART * (1. - rim), cools: (self.start + HEART * (1. - rim) - DARK) / lasts });
+            let lasts = life * (0.62 + 0.4 * (n * 0.7549).fract()) * (1.12 - 0.42 * rim);
+            self.gas.push(Gas { at, v: drift + V(0., 0., 0.1), warm: self.start + HEART * (1. - rim), cools: (self.start + HEART * (1. - rim) - DARK) / lasts });
         }
         let pull = V(s.draught.0, s.draught.1, -0.35 * s.draught.0.hypot(s.draught.1)) * (1.9 * tall / (life * life));
-        let draws = (1.5 / life * dt).min(1.);
+        let draws = (2.6 / life * dt).min(1.);
         let (mut now, mut mid) = (0., (0., 0.));
         self.gas.retain_mut(|g| {
             g.warm -= g.cools * dt;
