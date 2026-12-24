@@ -2,8 +2,8 @@
 // ground, with `above.wgsl` for the land.
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return full(i); }
 /// The light on a pixel. Where light is coarser than the scene: that of the first of the places round it that is on the same
-/// surface and faces the same way, so that nothing shines through an edge. First of all where the middle of its texel is, so that a
-/// texel has one light all over, as if it had been asked for itself.
+/// surface and faces the same way, so that nothing shines through an edge. Where the scene is finer than the art, first of all where the
+/// middle of its texel is, so that a texel has one light all over, as if it had been asked for itself.
 fn light_on(px: vec2i, far: f32, n: vec3f, p: vec3f) -> vec4f {
     let k = i32(g.fine.w);
     if (k == 1) { return textureLoad(t2, px, 0); }
@@ -11,7 +11,7 @@ fn light_on(px: vec2i, far: f32, n: vec3f, p: vec3f) -> vec4f {
     let q = place((vec3f(texel_of(p, n)) + 0.5) / PPU);
     let mid = vec2i(floor(((q.xy / q.w * vec2f(0.5, -0.5) + 0.5) * g.size.xy - 0.5) / f32(k) + 0.5));
     let most = vec2i(textureDimensions(t2)) - 1;
-    for (var i = -1; i < 4; i++) {
+    for (var i = select(0, -1, g.clouds.w > 1.0); i < 4; i++) {
         let to = select(own + vec2i(i & 1, i >> 1u) * off, mid, i < 0);
         if (any(to < vec2i(0)) || any(to > most)) { continue; }
         let s = textureLoad(t1, min(to * k, vec2i(g.size.xy) - 1), 0);
