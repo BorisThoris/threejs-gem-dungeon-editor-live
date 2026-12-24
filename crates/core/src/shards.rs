@@ -606,7 +606,7 @@ impl World {
     pub(crate) fn leaves_stump(&mut self, i: usize) {
         let t = &self.floor.things[i];
         let (Some((f, face)), rooted) = (crate::props::stance(t), in_stone(t.kind) || crate::green::is_tree(t.kind)) else { return };
-        if t.kind == ThingKind::Ore { return; } // kind: what a seam is worth is paid out where it is torn out, and must not lie there again.
+        if crate::map::is_set(t.kind) { return; } // kind: what a seam is worth is paid out where it is torn out, and must not lie there again.
         let Some(k) = self.props.iter().position(|p| p.thing == i && p.body.left > 0) else { return };
         let (mut b, sunk) = { let p = &mut self.props[k]; let rev = p.body.rev; (std::mem::replace(&mut p.body, Body::of(f, false, rev)), p.sunk) };
         let mut parts = vec![];
@@ -674,7 +674,7 @@ impl World {
     /// A thing goes to pieces where it stands, all that is left of it, away from `from`.
     pub(crate) fn falls_apart(&mut self, i: usize, from: Option<(f32, f32)>) {
         let t = &self.floor.things[i];
-        if t.kind == ThingKind::Ore { return; } // kind: what a seam is worth is paid out where it is torn out, and must not lie there again.
+        if crate::map::is_set(t.kind) { return; } // kind: what a seam is worth is paid out where it is torn out, and must not lie there again.
         let (x, y, face) = (t.x, t.y, crate::props::stance(t).map_or(t.face, |s| s.1));
         let mut parts = vec![];
         let k = self.props.iter().position(|p| p.thing == i);

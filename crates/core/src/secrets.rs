@@ -239,7 +239,7 @@ fn glims(f: &Floor, weak: &[Weak], hollows: &[Hollow], lodes: &[Thing], busy: &[
         let Some(a) = all.iter().filter(|a| a.room == *r).min_by_key(off) else { dark += 1; continue };
         dark = 0;
         let (dx, dy) = (a.out.0 as f32, a.out.1 as f32);
-        out.push(Thing { id: 0, kind: ThingKind::Ore, x: a.wall.0 as f32 + 0.5 + dx * 0.52, y: a.wall.1 as f32 + 0.5 + dy * 0.52, room: *r, solid: false, on: false, state: 0, t: 0., n: Ore::Glim as i32, v: 0, goods: Goods::None, puzzle: Puzzle::None, gone: false, face: dy.atan2(dx) });
+        out.push(Thing { id: 0, kind: ThingKind::Glim, x: a.wall.0 as f32 + 0.5 + dx * 0.52, y: a.wall.1 as f32 + 0.5 + dy * 0.52, room: *r, solid: false, on: false, state: 0, t: 0., n: Ore::Glim as i32, v: 0, goods: Goods::None, puzzle: Puzzle::None, gone: false, face: dy.atan2(dx) });
     }
     out
 }
@@ -503,12 +503,12 @@ impl World {
     /// All of it comes out at once.
     pub(crate) fn torn_out(&mut self, i: usize, share: f32) {
         self.yields(i, 0., share);
-        if Ore::of(&self.floor.things[i]) == Ore::Glim { self.say("The light in the wall goes out. It has burned since the place was built."); }
+        if self.floor.things[i].kind == ThingKind::Glim { self.say("The light in the wall goes out. It has burned since the place was built."); }
         self.smash(i);
     }
     /// How far a light in a wall shines: by the ether still behind it. None for what is no light.
     pub(crate) fn glim_light(&self, t: &Thing) -> Option<f32> {
-        if t.kind != ThingKind::Ore || Ore::of(t) != Ore::Glim { return None; }
+        if t.kind != ThingKind::Glim { return None; }
         let left = self.secrets.seams.iter().find(|s| s.thing == t.id)?.left / WORTH[Ore::Glim as usize];
         (left > 0.05).then(|| GLIM_SHINES * left.min(1.).sqrt())
     }
