@@ -241,3 +241,46 @@ fn a_heap_covers_what_is_low_behind_it() {
     assert!(hit(0, map::MobKind::Rat) && !hit(2, map::MobKind::Rat), "a rat");
     assert!(hit(0, map::MobKind::Bonehand) && hit(2, map::MobKind::Bonehand), "whoever stands higher");
 }
+
+/// A fire that is kept up beside a heap of clay bakes what is near it, and that stays brick when the fire is long out.
+#[test]
+fn clay_beside_a_long_fire_is_brick_for_good() {
+    let mut w = bare();
+    w.lab_pour(Stuff::Clay, 9.5, 6.5);
+    wait(&mut w, 4.);
+    let burn = |w: &mut World, secs: usize| for _ in 0..secs { if w.fires.is_empty() { w.lab_pour(Stuff::Oil, 9.5, 5.); w.lab_light(9.5, 5.); } wait(w, 1.); };
+    let all = w.pools.all_of(Stuff::Clay);
+    burn(&mut w, 15);
+    assert_eq!(w.pools.all_of(Stuff::Brick), 0., "it takes longer");
+    burn(&mut w, 75);
+    let (brick, clay) = (w.pools.all_of(Stuff::Brick), w.pools.all_of(Stuff::Clay));
+    println!("{all} of clay: {brick} is brick, {clay} is not");
+    assert!(brick > 0.5 && clay > 0. && (brick + clay - all).abs() < 0.02, "{brick} {clay} {all}");
+    for s in [Stuff::Clay, Stuff::Brick] { balanced(&w, s); }
+    let lie = |w: &World| { let mut v: Vec<_> = w.pools.cells.iter().filter(|c| c.stuff == Stuff::Brick).map(|c| (c.at, c.deep.to_bits())).collect(); v.sort(); v };
+    let was = lie(&w);
+    // It stands there as high as the clay did, and is walked on.
+    let (x, y) = w.pools.spot(was[0].0);
+    assert!(w.heaped(x, y) > 0. && w.underfoot(x, y).stuff == Stuff::Brick);
+    for _ in 0..3 { w.lab_pour(Stuff::Water, 9.5, 5.); wait(&mut w, 10.); }
+    assert_eq!(lie(&w), was, "neither water nor time makes clay of it");
+}
+
+/// While water stands about it on every side but the fire's, it only bursts.
+#[test]
+fn wet_clay_in_a_fire_bursts() {
+    let mut w = bare();
+    w.lab_pour(Stuff::Clay, 9.5, 6.5);
+    wait(&mut w, 4.);
+    let mut flew = 0;
+    for k in 0..90 {
+        if w.fires.is_empty() { w.lab_pour(Stuff::Oil, 9.5, 5.); w.lab_light(9.5, 5.); }
+        if k % 10 == 0 { for (x, y) in [(9.5, 8.2), (8.1, 6.3), (10.9, 6.3)] { w.lab_pour(Stuff::Water, x, y); } }
+        wait(&mut w, 1.);
+        flew += w.grains.iter().filter(|g| g.stuff == Stuff::Clay).count();
+    }
+    println!("{flew} grains flew, {} is brick", w.pools.all_of(Stuff::Brick));
+    assert!(flew > 0, "none of it came off");
+    assert!(w.pools.all_of(Stuff::Brick) < 0.5, "{}", w.pools.all_of(Stuff::Brick));
+    balanced(&w, Stuff::Clay);
+}

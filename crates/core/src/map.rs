@@ -126,6 +126,10 @@ pub enum ThingKind {
     Elder,
     /// What people planted, and what they built to grow it by (`crate::garden`).
     Cabbage, Herbs, Sunflower, Beans, Trellis, Well, Wicket,
+    /// A light in a wall, set there by those who built the place: crystal over a vein, with a crumb of ether behind it. No seam, and nobody's ore.
+    Glim,
+    /// For the lamp of somebody who went down. `on`: it is back. `n`: which of `Home::gone` (`crate::hooks`).
+    Hook,
 }
 pack_enum!(ThingKind {
     Gem, Chest, Key, Brazier, Torch, Pillar, Barrel, Crate, Urn, Statue, Table, Shelf, Bones, Rubble, Web, Mushroom, Banner, Spikes, Dart, Flag,
@@ -136,7 +140,8 @@ pack_enum!(ThingKind {
     Coffer, Wonder, Oak, Pine, Birch, Bush, Stump, Log, Slab, Bars, Scale, Jar, Lodestone,
     Keepsake, Ledge, Bed, Lamppost, Bench, Scuttle,
     Elder,
-    Cabbage, Herbs, Sunflower, Beans, Trellis, Well, Wicket,
+    Cabbage, Herbs, Sunflower, Beans, Trellis, Well, Wicket, Glim,
+    Hook,
 });
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -242,16 +247,18 @@ pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, 
     | ThingKind::Wonder
     | ThingKind::Elder | ThingKind::Well) }
 /// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
-pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore
+pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore | ThingKind::Glim
     | ThingKind::Sluice | ThingKind::Cleat
-    | ThingKind::Ledge) }
+    | ThingKind::Ledge | ThingKind::Hook) }
 pub fn is_trap(k: ThingKind) -> bool { matches!(k, ThingKind::Spikes | ThingKind::Dart | ThingKind::Flag) }
 /// Somebody will want to lay a hand on it, so there must be somewhere to stand.
 fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | Key | Stand | Shopkeeper | Font | Lectern | Plate | Plinth | Stairs | Nest | Vein | Writing) }
 /// Comes apart under a blade or a ball, a little at a time.
 pub fn takes_blows(k: ThingKind) -> bool { is_breakable(k) || in_stone(k) || k == ThingKind::Elder }
 /// Stone, or in it: a blade has to be aimed at it, and only what breaks walls breaks it at once.
-pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Ore) }
+pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue) || is_set(k) }
+/// Set in a wall and not standing before it: it is worked out of there, and what it is worth comes out with it.
+pub fn is_set(k: ThingKind) -> bool { matches!(k, ThingKind::Ore | ThingKind::Glim) }
 /// Has the roof on it, and brings it down.
 pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Post) }
 pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || crate::garden::is_garden(k) || matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap

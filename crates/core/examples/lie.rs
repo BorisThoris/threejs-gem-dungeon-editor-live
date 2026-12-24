@@ -1,5 +1,5 @@
 //! How the floors would lie under the yard in one world, what a place weighs, and what the ground between them costs to work out
-//! from the seed: `cargo run --release -p gem_core --example lie -- [how many seeds] [part: lie, weigh, runs, step]`.
+//! from the seed: `cargo run --release -p gem_core --example lie -- [how many seeds] [part: lie, weigh, runs, step, sleeps]`.
 //! It measures and changes nothing. Built for `wasm32-wasip1` it runs in node, and `sum` lines have to be the same there.
 use gem_core::land::{LAND, YARD, YARD_H};
 use gem_core::map::*;
@@ -272,6 +272,23 @@ fn step() {
     println!("  one swap: {:.2} us", best(9, || for _ in 0..1000 { std::mem::swap(&mut a, &mut b); std::hint::black_box(&mut a); }));
 }
 
+/// What a run holds whose places stay: after the yard and three floors, bots having played on each.
+fn sleeps() {
+    for seed in 1..=4 {
+        let start = HELD.load(Relaxed);
+        let mut w = World::above(seed, Delver::ALL[0]);
+        w.set_stays(true);
+        let (mut bot, mut said, mut last) = (gem_core::bot::Bot::new(true), String::new(), w.floor.place);
+        for _ in 0..60 * 60 * 8 {
+            let i = bot.play(&w);
+            w.step(&i);
+            w.events.clear();
+            if w.floor.place != last { last = w.floor.place; said += &format!(" {:.1}", (HELD.load(Relaxed) - start) as f64 / 1e6); }
+            if w.asleep.places().count() == 4 || matches!(w.phase, gem_core::Phase::Won | gem_core::Phase::Lost) { break; }
+        }
+        println!("sleeps: seed {seed}, {} places asleep and floor {} awake; MB held at each arrival:{said}", w.asleep.places().count(), w.depth);
+    }
+}
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let many = a.get(1).map_or(200, |s| s.parse().unwrap());
@@ -281,4 +298,5 @@ fn main() {
     if on("weigh") { weigh(); }
     if on("runs") { ground(); }
     if on("step") { step(); }
+    if on("sleeps") { sleeps(); }
 }

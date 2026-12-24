@@ -20,7 +20,7 @@ use crate::heft::whole;
 use gem_matter::{Figure, Stuff};
 use crate::ether::{Grain, Mind};
 use crate::wet::Cell;
-use gem_matter::bank::rests;
+use gem_matter::bank::{rests, stands_up};
 use gem_matter::{GRAIN, lay};
 use std::collections::VecDeque;
 
@@ -205,12 +205,12 @@ impl World {
         self.floor.crumbs = if self.floor.is_land() || !self.floor.plan.tiles.is_empty() { Crumbs::of(&self.floor) } else { Default::default() };
         self.floor.crumbs.rev = rev;
     }
-    /// Where something that rests has come to lie on crumbs they are touched, and one heap with it. `buried`: so much came down there
+    /// Where something that stands up from the floor has come to lie on crumbs they are touched, and one heap with it. `buried`: so much came down there
     /// that no chip of them is to be seen.
     pub(crate) fn crumbs_covered(&mut self, buried: bool) {
         if self.floor.crumbs.lie.is_empty() || self.floor.crumbs.seen == Some(self.pools.rev) { return; }
         let (across, wide) = (self.floor.w * CELLS, self.floor.w);
-        let mut under: Vec<usize> = self.pools.cells.iter().filter(|c| rests(c.stuff).is_some()).map(|c| (c.at as i32 / across / CELLS * wide + c.at as i32 % across / CELLS) as usize).filter(|t| self.floor.crumbs.on(*t).is_some()).collect();
+        let mut under: Vec<usize> = self.pools.cells.iter().filter(|c| stands_up(c.stuff)).map(|c| (c.at as i32 / across / CELLS * wide + c.at as i32 % across / CELLS) as usize).filter(|t| self.floor.crumbs.on(*t).is_some()).collect();
         under.sort_unstable();
         under.dedup();
         // What that adds may lie on the next tile's: the step after this one finds it.

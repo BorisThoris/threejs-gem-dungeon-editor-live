@@ -12,6 +12,7 @@ mod camera;
 mod caves;
 mod crowns;
 mod ether;
+mod flame;
 #[cfg(feature = "look")]
 pub mod fresh;
 mod fx;
@@ -332,16 +333,15 @@ impl Renderer {
         self.outside += (outside - self.outside) * if new { 1. } else { 1. - (-dt * 6.).exp() };
         if self.grass.frame(world, &self.level, eye, dt) { self.gpu.send_blades(&self.grass.blades, &self.grass.anew); }
         if let Some(w) = world.filter(|w| w.floor.under_sky(eye[0], eye[1])) { let l = &self.level; self.fx.open_air(w, eye, dt, |x, y| l.ground_at(x, y)); }
-        else { self.fx.air(&mix, eye[0] - 8., eye[1] - 8., 16., 16., dt); }
-        self.fx.ground(floor, [eye[0], eye[1]], dt);
-        if let Some(w) = world { self.fx.breath(w, eye, self.cam.fwd, dt); }
+        else { self.fx.motes(world, floor, [eye[0], eye[1]], dt); }
+        if let Some(w) = world { self.fx.glints(w, [eye[0], eye[1]], dt); self.fx.breath(w, eye, self.cam.fwd, dt); }
         self.fx.step(dt, floor, time);
         self.streams.frame(&self.gpu, world, &mut self.fx, eye, dt);
         self.pools.frame(&self.gpu, floor, world, self.lens, dt);
         self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
         if let Some(w) = world { pools::wakes(w, &mut self.scene.marks); }
         if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
-        self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_at(x, y)));
+        self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_over(x, y)));
         self.fx.draw(&mut self.scene.marks, &self.cam);
 
         let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, ui, ui_scale: self.ui_scale as f32, calm: settings.calm, weak: settings.touch_controls, struck: &self.pools.sparks, broke: &self.broke.bits, dt };

@@ -54,7 +54,7 @@ fn drip(on: usize) -> Vec<f32> {
     let mut b = vec![0.; SR as usize];
     a.render(&mut b);
     // Of water, and of the middle size.
-    a.apply(Cmd::Play { ev: Ev::Drip, n: (on | (gem_matter::Stuff::Water as usize) << 6 | 8 << 12) as f32, at: HERE });
+    a.apply(Cmd::Play { ev: Ev::Drip, n: (on | (gem_matter::Stuff::Water as usize) << 7 | 8 << 14) as f32, at: HERE });
     a.render(&mut b);
     b
 }

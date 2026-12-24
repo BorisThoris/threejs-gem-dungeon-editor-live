@@ -12,7 +12,7 @@ use gem_core::places::Which;
 use gem_core::tuning::heaps::HIGH;
 use gem_core::tuning::wet::CELLS;
 use gem_matter::GRAIN;
-use gem_matter::bank::rests;
+use gem_matter::bank::stands_up;
 use std::collections::BTreeMap;
 
 /// Seconds between looks, while something slides.
@@ -87,7 +87,7 @@ impl Heaps {
         }
         (self.key, self.crumbs, self.since) = (key, crumbs, 0.);
         let mut now = self.lies.clone();
-        if let Some(w) = w { for c in w.pools.cells.iter().filter(|c| rests(c.stuff).is_some()) { now[c.at as usize] = c.deep * HIGH; } }
+        if let Some(w) = w { for c in w.pools.cells.iter().filter(|c| stands_up(c.stuff)) { now[c.at as usize] = c.deep * HIGH; } }
         let was = std::mem::replace(&mut self.cells, now);
         if fresh { self.tiles.clear(); }
         // A cell has a say in the corners of those about it, and in how the light falls one further.
@@ -225,7 +225,7 @@ mod tests {
             assert_eq!(bits - h.bits.len(), s.bits(&w.floor).len(), "seed {seed}: the grains have them now");
             assert!(!h.untouched(x, y));
             // Laid tile by tile it is as if it had been laid at once.
-            w.pools.cells.iter_mut().filter(|c| rests(c.stuff).is_some()).for_each(|c| c.deep *= 0.5);
+            w.pools.cells.iter_mut().filter(|c| stands_up(c.stuff)).for_each(|c| c.deep *= 0.5);
             h.follow(&w.floor, Some(&w), Some(&form), &biomes, 1.);
             let mut again = Heaps::default();
             again.follow(&w.floor, Some(&w), Some(&form), &biomes, 1.);
