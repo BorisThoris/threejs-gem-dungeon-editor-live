@@ -148,7 +148,8 @@ impl World {
         let (px, py) = (self.player.x, self.player.y);
         let mut bit = false;
         if (px - x).abs() < 0.55 && (py - y).abs() < 0.55 && self.level_with(x, y) && find(px, py) {
-            bit = true;
+            // Whoever cannot be hurt just now has nothing in them yet, and is not let go for it.
+            bit = self.time >= self.player.safe_until;
             let hurt = self.struck("the floor's own spikes", x, y, crate::wounds::Strike::of(gem_matter::arms::Force::POINT, gem_matter::Stuff::Iron, 0.1));
             if hurt && self.phase == Phase::Play && self.floor.things[i].kind == ThingKind::Spikes { self.say("Keep moving. They need a moment to come up."); }
         }
