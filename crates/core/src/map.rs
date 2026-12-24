@@ -276,6 +276,11 @@ impl Floor {
     pub fn idx(&self, x: f32, y: f32) -> usize { (y.floor() as i32 * self.w + x.floor() as i32).clamp(0, self.w * self.h - 1) as usize }
     /// The nearest place that is on the map at all, for whoever goes over walls.
     pub fn within(&self, x: f32, y: f32) -> (f32, f32) { (x.clamp(0.1, self.w as f32 - 0.1), y.clamp(0.1, self.h as f32 - 0.1)) }
+    /// The tiles beside one: west, east, north and south, as far as there are any: air gets to the edge of the land, where nobody can walk.
+    pub(crate) fn beside(&self, i: usize) -> impl Iterator<Item = usize> + use<> {
+        let (w, h, x, y) = (self.w, self.h, i as i32 % self.w, i as i32 / self.w);
+        [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)].into_iter().filter(move |(x, y)| (0..w).contains(x) && (0..h).contains(y)).map(move |(x, y)| (y * w + x) as usize)
+    }
     #[inline]
     pub fn tile(&self, x: f32, y: f32) -> Tile { self.tiles[self.idx(x, y)] }
     pub fn room_of(&self, x: f32, y: f32) -> i32 { self.room_at[self.idx(x, y)] as i32 }

@@ -236,7 +236,7 @@ impl Soundway {
             if run + seems(&lost) > reach { continue; }
             let (x, y) = (i as i32 % f.w, i as i32 / f.w);
             for (x, y) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
-                // The land is open right up to its edge, and there is nothing beyond that.
+                // Over the land it goes on where nobody can walk, right up to the edge, and there is nothing beyond that.
                 if x < 0 || y < 0 || x >= f.w || y >= f.h { continue; }
                 let j = (y * f.w + x) as usize;
                 // Of a wall a tile thick nothing is left that counts. A shut door takes its share where it is come to.
