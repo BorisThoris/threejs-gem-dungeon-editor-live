@@ -179,6 +179,7 @@ impl World {
     pub(crate) fn mend_at(&mut self, takes: i32) {
         self.player.ether -= takes as f32;
         self.mend_gear();
+        self.sees_to_fire();
         self.say("The ether runs into it and sets. As good as new.");
     }
     pub(crate) fn mend_gear(&mut self) {

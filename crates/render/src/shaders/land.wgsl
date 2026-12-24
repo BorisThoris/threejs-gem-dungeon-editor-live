@@ -56,7 +56,7 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
 
 /// Which way ground nobody laid faces.
 fn lies_to(m: Mid, wall: bool, w: Way, facing: vec3f) -> vec3f {
-    if (m.meta_.x == 1u) { let q = floor(m.at.xy * 3.0); return normalize(vec3f(hash(q) - 0.5, hash(q + 9.0) - 0.5, -1.2)); }
+    if ((m.meta_.x & 15u) == 1u) { let q = floor(m.at.xy * 3.0); return normalize(vec3f(hash(q) - 0.5, hash(q + 9.0) - 0.5, -1.2)); }
     // A hillside takes the light as one, however it is cut.
     if (!wall) { return normalize(vec3f(m.lean, 1.0)); }
     if (m.size.y < 0.35) { return normalize(w.out_ * 0.25 + vec3f(0.0, 0.0, 1.0)); }
@@ -82,7 +82,7 @@ fn shore(m: Mid, by: u32, e: vec4f, ao: f32) -> Seen {
 }
 
 @fragment fn fs_land(m: Mid) -> Surface {
-    let kind = m.meta_.x; let by = m.meta_.z;
+    let kind = m.meta_.x & 15u; let by = m.meta_.z;
     let wall = kind >= 2u && kind <= 5u;
     let w = way_of(kind); let e = edges(m); let ao = dark(by, wall, e);
     // Which way it really faces, for rock that is not square to the tiles.
