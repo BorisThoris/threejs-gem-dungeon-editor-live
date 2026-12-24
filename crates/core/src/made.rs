@@ -28,15 +28,17 @@ pub enum Made { /// Sleepers lying in black water, and a dry way round them.
     /// From here on they are sheets, and the first is the lab's: see `crate::plans`.
     Draft,
     Washhouse,
+    Limepit,
 }
-crate::pack::pack_enum!(Made { Cistern, Oilstore, Smithy, Nest, Kitchen, Overgrown, Rot, Still, Sump, Reliquary, Sluice, Slagvault, Draft, Washhouse });
+crate::pack::pack_enum!(Made { Cistern, Oilstore, Smithy, Nest, Kitchen, Overgrown, Rot, Still, Sump, Reliquary, Sluice, Slagvault, Draft, Washhouse, Limepit });
 impl Made {
-    pub const ALL: [Made; 12] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot,
+    pub const ALL: [Made; 13] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot,
         Made::Sluice, Made::Slagvault,
         Made::Still,
         Made::Sump,
         // `Reliquary` is not built yet: whoever builds it puts it here, and in `Place::ALL`.
         Made::Washhouse,
+        Made::Limepit,
     ];
     pub fn name(self) -> &'static str { match self { Made::Cistern => "cistern", Made::Oilstore => "oilstore", Made::Smithy => "smithy", Made::Nest => "nest", Made::Kitchen => "kitchen", Made::Overgrown => "overgrown", Made::Rot => "rot",
         Made::Sluice => "sluice", Made::Slagvault => "slagvault",

@@ -46,6 +46,7 @@ fn line(a: Stuff, b: Stuff, how: Meet, who: bool, pick: usize) -> String {
             Meet::Float => format!("Pour {a} on him and it stays on top. Then think about your lamp."),
             Meet::Foul => format!("{ca} in him goes all through him. He is no better for it."),
             Meet::Smother => format!("Whatever burns on him, {a} will put a stop to it."),
+            Meet::Slake(_) => format!("He lies in {a}. Tip some {b} over him, and stand well back."),
             Meet::Sicken => format!("A little {a} on the blade first. Then keep away, and count."),
             Meet::Mend => format!("Do not spill {a} near him. It mends him as well as you."),
             Meet::Cure => format!("The {b} was working on him until he fell in the {a}."),
@@ -69,6 +70,7 @@ fn line(a: Stuff, b: Stuff, how: Meet, who: bool, pick: usize) -> String {
         Meet::Flash => format!("No {b} by the {a}. The last man to try it is on the ceiling."),
         Meet::Wake => format!("Bent it, threw it by the {b}, and the {a} straightened itself."),
         Meet::Draw => format!("My {b} went across the room to the {a}, and I had hold of it."),
+        Meet::Slake(into) => of(&[format!("Keep the {b} away from the {a}. It wants no spark."), format!("They limed him with {a}, and it came through the roof on him. Now it is {}, and he is not there.", name(into))]),
         Meet::Smother => of(&[format!("No water left. {ca} on the {b} did as well."), format!("Keep some {a} by the {b}. It does not steam and it does not run away.")]),
         Meet::Foul => of(&[format!("Do not drink here. {ca} got in the {b}, and there is no getting it out."), format!("One drop of {a}, and all the {b} is as bad.")]),
     }

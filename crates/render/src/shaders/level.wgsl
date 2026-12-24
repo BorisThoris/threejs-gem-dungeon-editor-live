@@ -537,6 +537,13 @@ fn lying(at: vec2f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
                 o.over = 1.0;
                 o.color = ink * ao * (0.6 + 0.6 * r);
                 o.n = normalize(vec3f(lean + fract(r * vec2f(7.0, 31.0)) - 0.5, 1.4));
+                if (more.a > 0.97) {
+                    // Lumps with dark folds between them, each lit on its own side, and their dust thinning out over the floor.
+                    let l = q * 0.42 + 11.0; let b = noise(l);
+                    o.color *= 0.2 + 0.5 * smoothstep(0.22, 0.72, b);
+                    o.n = normalize(vec3f(lean + 5.0 * (b - vec2f(noise(l + vec2f(0.42, 0.0)), noise(l + vec2f(0.0, 0.42)))), 1.2));
+                    o.over = step(dots, inside * 5.0);
+                }
             }
             // It stands a little proud of the stone: a lip that catches the light, and a dark line under it.
             else if (inside < 0.05) { o.color *= 0.62; } else if (inside < 0.11) { o.color = o.color * 1.5 + vec3f(0.012); }

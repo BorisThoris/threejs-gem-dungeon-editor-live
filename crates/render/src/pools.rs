@@ -12,7 +12,7 @@ use gem_core::litter::Fallen;
 use gem_core::snow::Flakes;
 use gem_core::traces::Trace;
 use gem_core::tuning::wet::CELLS;
-use gem_matter::{Meet, Stuff, bank::{MEETINGS, MOST, carries, sears, slick, stands_up}};
+use gem_matter::{Meet, Stuff, bank::{MEETINGS, MOST, carries, lumpy, sears, slick, stands_up}};
 
 /// Cells across the picture, and down.
 pub const WIDE: usize = MAP * CELLS as usize;
@@ -241,8 +241,8 @@ fn weave(s: Stuff) -> u8 {
     let eats = MEETINGS.iter().any(|m| m.0 == s && m.2 == Meet::Eat);
     if sears(s) { 3 } else if eats { if carries(s) { 4 } else { 6 } } else if slick(s) { if carries(s) { 7 } else { 1 } } else if carries(s) { 2 } else { 5 }
 }
-/// How big the grains of what heaps are, by how hard they are: 0 for what does not, and from there up in eighties.
-fn coarse(s: Stuff) -> u8 { if stands_up(s) { (s.row().edge / 2.).clamp(1., 3.) as u8 * 80 } else { 0 } }
+/// How big the grains of what heaps are, by how hard they are: 0 for what does not, from there up in eighties, and 255 for lumps.
+fn coarse(s: Stuff) -> u8 { if lumpy(s) { 255 } else if stands_up(s) { (s.row().edge / 2.).clamp(1., 3.) as u8 * 80 } else { 0 } }
 /// The row under the cells, for one lens.
 fn names(lens: Lens) -> Vec<[u8; 4]> {
     let (mut row, mut grown) = (vec![[0; 4]; WIDE], vec![]);

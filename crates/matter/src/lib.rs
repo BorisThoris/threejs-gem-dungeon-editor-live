@@ -108,6 +108,7 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Clay,
     Brick,
     Lime,
+    Quicklime,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]

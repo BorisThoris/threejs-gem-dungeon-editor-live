@@ -168,16 +168,19 @@ impl World {
             let i = self.pools.next % self.pools.cells.len();
             self.pools.next = i + 1;
             let c = self.pools.cells[i];
-            let Some(flow) = c.stuff.row().flow else { continue };
-            if !self.floor.made.is_empty() || !self.secrets.scenes.is_empty() { let (x, y) = self.pools.spot(c.at); if self.kept(x, y) { continue; } }
             let secs = self.pools.cells.len() as f32 / n as f32 * DT;
+            // What is hard only ever grows warm.
+            let Some(flow) = c.stuff.row().flow else { self.bakes(i, secs); continue };
+            if !self.floor.made.is_empty() || !self.secrets.scenes.is_empty() { let (x, y) = self.pools.spot(c.at); if self.kept(x, y) { continue; } }
             // What lies on something else dries as what is left of it: a film on water lasts.
             let deep = if c.under.is_none() { c.deep - secs * flow.stands / flow.lasts } else { let d = c.deep * (1. - (secs / flow.lasts).min(1.)); if d < 0.005 { 0. } else { d } };
             self.pools.run.went(c.stuff, c.deep - deep.max(0.), Why::Dried);
             if deep <= 0. { self.pools.take(i); continue; }
             self.pools.cells[i].deep = deep;
             self.thaw(i, secs);
-            self.bakes(i, secs);
+            // Each of them may leave nothing there, and then another cell has its number.
+            if let Some(i) = self.pools.place(c.at) { self.bakes(i, secs); }
+            if let Some(i) = self.pools.place(c.at) { self.slakes(i, secs); }
             self.pools.wake(c.at);
             if sears(c.stuff) { let (x, y) = self.pools.spot(c.at); self.ignite_by(x, y, 0., crate::blame::Spark::Slag); }
         }
@@ -228,7 +231,11 @@ impl World {
         let (to, by) = (self.fired(c.at), (at - AIR) / long * secs);
         if to <= AIR + 1. && c.warm <= AIR + 1. { return; }
         let boils = Stuff::Water.row().warmth.boils.unwrap_or(f32::MAX);
-        if to > boils && c.warm >= boils - by && c.warm < at && self.heap_soaked(c.at) { return self.bursts(c.at); }
+        if to > boils && c.warm >= boils - by && c.warm < at && self.heap_soaked(c.at) {
+            // What is loose is blown about by it, and what is hard only waits until it is dry.
+            if gem_matter::bank::rests(c.stuff).is_some() { self.bursts(c.at); }
+            return;
+        }
         let warm = c.warm + (to - c.warm).clamp(-by, by);
         self.pools.cells[i].warm = warm;
         if warm < at { return; }

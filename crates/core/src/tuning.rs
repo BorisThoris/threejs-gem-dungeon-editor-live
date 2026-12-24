@@ -2817,6 +2817,28 @@ pub mod heaps {
     pub const ROOF: f32 = 2.4;
 }
 
+/// What grows hot where it is wetted (`slake.rs`).
+pub mod slake {
+    /// How far off along a heap it feels what wets it, in cells: less than water creeps, so the heart of a big heap stays dry.
+    pub const REACH: usize = 3;
+    /// How much hotter it grows in a second, and which share of that it loses again when it is dry, in degrees.
+    pub const HEATS: f32 = 240.;
+    pub const COOLS: f32 = 0.4;
+    /// It steams from here on, lights what is near and burns whoever stands in it from here on, and here it is done.
+    pub const STEAMS: f32 = 100.;
+    pub const GLOWS: f32 = 300.;
+    pub const DONE: f32 = 600.;
+    /// How warm what is left lies there.
+    pub const LEAVES: f32 = 90.;
+    /// And how much of its height: it falls to powder.
+    pub const SINKS: f32 = 0.7;
+    /// Cells' worth of what wets it that go up in steam for a full cell of it.
+    pub const DRINKS: f32 = 0.3;
+    /// How wet a body has to be to set it off with its feet, over how damp it is by itself, and how far off that is, in tiles.
+    pub const FEET: f32 = 0.02;
+    pub const TREADS: f32 = 0.2;
+}
+
 /// Earth against old walls outdoors, and roads worn hollow (`banks.rs`).
 pub mod banks {
     /// How high it lies against a wall on level ground, in tiles, and how much higher for a tile that the ground above climbs.

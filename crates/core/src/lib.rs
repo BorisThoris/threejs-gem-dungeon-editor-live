@@ -99,6 +99,7 @@ pub mod wet;
 mod whole;
 pub mod limbs;
 pub mod slab;
+pub mod slake;
 pub mod within;
 pub mod wounds;
 pub mod sky;

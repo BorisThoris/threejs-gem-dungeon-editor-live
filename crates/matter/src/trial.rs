@@ -120,6 +120,8 @@ pub fn may(a: Stuff, b: Stuff, how: Meet) -> bool {
         Meet::Cure => runs && o.flow.is_some(),
         Meet::Flash => b == Stuff::Ember && r.airs.is_some_and(|a| a.fuel > 0.),
         Meet::Smother => crate::bank::rests(a).is_some() && b == Stuff::Ember,
+        // It turns where it lies in its heap.
+        Meet::Slake(into) => crate::bank::rests(a).is_some() && crate::damp::wets(b) && into.written().flow.is_none() && into.written().grows.is_none() && into != Stuff::Ember,
         // No rule asks for these yet: whoever writes one says here what it takes.
         Meet::Wake | Meet::Draw => false,
     }
@@ -145,8 +147,9 @@ pub fn met(rows: Option<Rows>) -> Vec<(Stuff, Stuff, Option<Meet>)> {
     MEETINGS.iter().filter(|m| !now.iter().any(|o| pair(m, o))).map(|m| (m.0, m.1, None)).chain(now.iter().filter(|m| !MEETINGS.contains(m)).map(|m| (m.0, m.1, Some(m.2)))).collect()
 }
 /// In one word, and back.
-pub fn word(how: Option<Meet>) -> String { match how { None => "nothing".into(), Some(Meet::Set(s)) => format!("set:{}", s.written().name.replace(' ', "_")), Some(h) => format!("{h:?}").to_lowercase() } }
+pub fn word(how: Option<Meet>) -> String { match how { None => "nothing".into(), Some(Meet::Set(s)) => format!("set:{}", s.written().name.replace(' ', "_")), Some(Meet::Slake(s)) => format!("slake:{}", s.written().name.replace(' ', "_")), Some(h) => format!("{h:?}").to_lowercase() } }
 pub fn said(w: &str) -> Option<Option<Meet>> {
+    if let Some(s) = w.strip_prefix("slake:") { return crate::sheet::stuff(s).map(|s| Some(Meet::Slake(s))); }
     if let Some(s) = w.strip_prefix("set:") { return crate::sheet::stuff(s).map(|s| Some(Meet::Set(s))); }
     [None, Some(Meet::Quench), Some(Meet::Light), Some(Meet::Eat), Some(Meet::Temper), Some(Meet::Melt), Some(Meet::Feed), Some(Meet::Float), Some(Meet::Foul),
         Some(Meet::Sicken), Some(Meet::Mend), Some(Meet::Cure), Some(Meet::Flash), Some(Meet::Smother)].into_iter().find(|h| word(*h) == w)
