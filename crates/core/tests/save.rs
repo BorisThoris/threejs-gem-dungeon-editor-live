@@ -83,6 +83,13 @@ fn it_plays_on_the_same() {
         let (mut seen, mut taken, mut played) = ([0; 11], 0, 0.);
         let mut run = |w: World, minutes: f32, crown: bool| { let (n, s) = along(w, true, minutes, crown, &mut seen); taken += n; played += s; };
         for seed in (0..8).filter(|s| s % 4 == t) { run(World::new(seed * 7919 + 5, Delver::ALL[seed as usize % Delver::ALL.len()]), 6., true); }
+        // Luck brings no Harrier down in every set of runs.
+        let mut w = World::new(t + 40, Delver::ALL[2]);
+        let id = w.lab_beast(MobKind::Harrier, w.player.x + 1.5, w.player.y);
+        let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+        m.set(Mode::Down);
+        (m.h, m.timer) = (0., 1.6);
+        run(w, 1., true);
         // From the place above; the Crown Chamber, and a second time round.
         run(World::above(t, Delver::ALL[1]), 2., true);
         let mut w = World::new(t, Delver::ALL[0]);
