@@ -167,7 +167,7 @@ impl World {
         self.building.mark(m.x, m.y, Chip { side: m.side, along: m.along, h: g + h, r });
         // Half a ball of it is out of there, back towards whoever struck.
         let at = if s.0 != 0 { (m.x as f32 + 0.5 + s.0 as f32 * 0.53, m.y as f32 + m.along) } else { (m.x as f32 + m.along, m.y as f32 + 0.5 + s.1 as f32 * 0.53) };
-        let ((of, rgb), way) = (self.faces(at.0, at.1), (s.1 as f32).atan2(s.0 as f32));
+        let ((of, rgb), way) = (self.wall_of(at.0, at.1, h, s), (s.1 as f32).atan2(s.0 as f32));
         self.flies_off(of, rgb, (2.1 * (r / gem_matter::GRAIN).powi(3)) as u32, (at.0, at.1, h), Some(way), 1. + 0.3 * force, 0.9);
         self.strikes_fire(of, (at.0, at.1, h), Some(way), (0.05 * force).max(crate::tuning::flakes::DULL_RING));
         self.strain(m.x, m.y, (-s.0, -s.1), force);
@@ -282,12 +282,18 @@ impl World {
 
     /// Stone that was up to `top` high comes down over `r` about a place, as loose grains worth nothing.
     pub(crate) fn rain(&mut self, x: f32, y: f32, r: f32, top: f32, n: usize) {
+        use gem_matter::{GRAIN, lay};
+        // From as high as the roof, unless a wall has just stood there: that comes down from its core.
+        let roof = top >= self.floor.ceil_at(x, y) - 0.01 && !self.sim.gaps.iter().any(|w| (w.x, w.y) == (x.floor() as i32, y.floor() as i32));
         for _ in 0..n {
             let (a, d, h, out, k) = { let g = self.rng(); (g.between(-std::f32::consts::PI, std::f32::consts::PI), g.unit().sqrt() * r, g.unit(), g.between(0.2, 1.6), g.between(0.55, 1.1)) };
             let to = (x + a.cos() * d, y + a.sin() * d);
             if !self.floor.tile(to.0, to.1).open() { continue; }
             let stuff = crate::tread::faced(self.floor.built_at(self.floor.idx(to.0, to.1)));
-            let rgb = stuff.hone().filter(|_| stuff != Stuff::Stone).map_or([118., 108., 100.], |h| h.rgb.map(|c| c as f32)).map(|c: f32| (c * k) as u8);
+            // Where it is shown as it was laid, it comes down in the colours that were seen there, or lay behind them; `k` is how much of the light it takes.
+            let look = self.floor.look_at(lay::Side::Ceiling, to.0, to.1);
+            let was = if roof { lay::flat(lay::Side::Ceiling, look, to.0, to.1, 0) } else { lay::page(look, lay::Deep::Core).at((to.0 / GRAIN) as i32, (h * top / GRAIN) as i32) };
+            let rgb = if lay::laid(look) { was.rgb.map(|c| c as f32) } else { stuff.hone().filter(|_| stuff != Stuff::Stone).map_or([118., 108., 100.], |h| h.rgb.map(|c| c as f32)) }.map(|c: f32| (c * k) as u8);
             self.free(crate::ether::Grain::dust(to.0, to.1, (h * top).max(0.05), (a.cos() * out, a.sin() * out, 0.), stuff, rgb));
         }
     }

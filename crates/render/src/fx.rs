@@ -212,10 +212,15 @@ impl Fx {
             Ev::GroundGives => self.shake(0.4),
             Ev::Lands => self.shake(0.8),
             Ev::TrapBreaks | Ev::TrapJams | Ev::BarsGive => self.shake(0.12),
+            Ev::Seethe if e.n == gem_core::beings::TREADS => self.burst(EMBER, 2, x, y, 0.05, 0.8, 0.6),
+            Ev::Seethe if e.n == gem_core::beings::OWN => self.shake(0.12),
+            Ev::Seethe => { self.burst(EMBER, 18, x, y, 0.8, 2.4, 2.4); self.burst(SPARK, 10, x, y, 0.8, 3., 2.6); }
             Ev::Swell => self.ring(x, y, 0.2, SPORES, CAP_SWELLS, [240, 130, 90], 0.7),
             Ev::Burst => self.shake(0.08),
             Ev::HarrierDive => self.ring(x, y, 1.1, 0.3, 0.5, [255, 90, 60], 1.2),
             Ev::ToadPlop => self.ring(x, y, 0.1, 1.2, 0.9, [130, 190, 210], 0.4),
+            // A drop out of the roof: a small ring where it went in.
+            Ev::Drip if e.n as usize == gem_matter::Stuff::Water as usize => self.ring(x, y, 0.04, 0.5, 0.8, [130, 190, 210], 0.3),
             Ev::ThiefTakes => self.burst(GEMLIT, 14, x, y, 0.8, 2.6, 2.),
             Ev::SentrySees => self.ring(x, y, 0.3, 1.4, 0.35, [255, 190, 80], 1.4),
             Ev::SentryAlarm => { self.ring(x, y, 0.3, 7.5, 0.7, [255, 90, 40], 2.); self.flash(x, y, 1.7, 7., [2.4, 0.8, 0.25], 0.5); }

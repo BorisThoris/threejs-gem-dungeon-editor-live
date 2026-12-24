@@ -18,7 +18,7 @@ use gem_matter::{Act, Part, bank::sears, pose, yaw};
 #[path = "swarm.rs"]
 mod swarm;
 #[path = "flies.rs"]
-mod flies;
+pub mod flies;
 use swarm::{Birth, Kind, Swarm};
 use gem_ui::{Screen, UiFrame};
 use std::f32::consts::PI;
@@ -68,7 +68,8 @@ pub struct Now<'a> {
     pub flame: Option<(f32, f32)>, pub ui: &'a UiFrame, /// Picture pixels to an interface pixel.
     pub ui_scale: f32, pub calm: bool, /// A machine that would rather move blocks of four.
     pub weak: bool, /// Where a charge is running through the wet.
-    pub struck: &'a [(f32, f32)], pub dt: f32,
+    pub struck: &'a [(f32, f32)], /// What came out of the walls just now.
+    pub broke: &'a [crate::broke::Bit], pub dt: f32,
 }
 
 // ------------------------------------------------------------------ motes
@@ -398,6 +399,8 @@ impl Ether {
                 self.spray(n, [e.x, e.y, g + e.h], 0.16, 1.9, 1.3, if sears(s) { Kind::Spark } else { Kind::Crumb }, &kinds, 1., (0.45, 0.8));
             },
             // What comes off anything.
+            // Of a wall its own grains fly, each from where it lay, and none twice.
+            Ev::Off if e.n < gem_core::flakes::EVERY_WAY - 0.5 && now.broke.iter().any(|b| (b.at[0] - e.x).hypot(b.at[1] - e.y) < 0.3) && !gem_core::flakes::Flakes::of(e.cells).is_some_and(|f| f.how == gem_core::flakes::How::Glowing) => {}
             Ev::Off => if let Some(f) = gem_core::flakes::Flakes::of(e.cells) {
                 let mut out = std::mem::take(&mut self.flies);
                 flies::fly(&f, e.n, [e.x, e.y, g + e.h], now.calm, &mut || self.unit(), &mut out);
@@ -422,6 +425,20 @@ impl Ether {
         }
     }
 
+    /// Grains out of a wall, away from it: every one, or evenly fewer when they are more than an eye can count. What hangs together
+    /// flies as one.
+    fn fly(&mut self, bits: &[crate::broke::Bit]) {
+        const MOST: u32 = 1500;
+        let share = bits.len() as u32 / MOST + 1;
+        for b in bits.iter().filter(|b| b.with % share == 0) {
+            let dice = |k: u32| ((b.with ^ k.wrapping_mul(0x9e37_79b1)).wrapping_mul(0x85eb_ca6b) >> 16) as f32 / 65536.;
+            let (q, k) = (dice(1) * std::f32::consts::TAU, 0.5 + 1.5 * dice(2));
+            let (v, up, life) = ([q.cos() * dice(3), q.sin() * dice(3)], 0.9 * dice(4), 2.5 + 2.5 * dice(5));
+            let at = [b.at[0] + b.out[0] * gem_matter::GRAIN, b.at[1] + b.out[1] * gem_matter::GRAIN, b.at[2]];
+            self.sow(Birth { at, v: [v[0] + b.out[0] * k, v[1] + b.out[1] * k, up], rgb: b.rgb, kind: Kind::Crumb, heat: 0., life });
+            if self.unit() < b.of.ring().grit * 0.08 { self.sow(Birth { at, v: [b.out[0] * 0.4, b.out[1] * 0.4, 0.2], rgb: b.rgb, kind: Kind::Smoke, heat: 0., life: 1.1 }); }
+        }
+    }
     /// Whether one picture is on its way into another.
     pub fn pouring(&self) -> bool { self.pour.is_some() }
 
@@ -429,6 +446,7 @@ impl Ether {
     /// Everything that is not drawing. Call after the scene has been put together.
     pub fn frame(&mut self, gpu: &Gpu, targets: &Targets, now: &Now, events: &[Event]) {
         self.clock += now.dt;
+        self.fly(now.broke);
         // Long before a clock in 32 bits grows coarse.
         if self.clock > 9000. { self.clock = 0.; self.ball.at = -9.; self.world.clear(); self.glass.clear(); }
         if self.vats.as_ref().is_none_or(|v| (v.size, v.div) != (targets.size, targets.div)) { self.vats = Some(self.vats(gpu, targets)); self.pour = None; }

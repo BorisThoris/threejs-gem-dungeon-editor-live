@@ -8,7 +8,7 @@ use crate::ether::Skin;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::flakes::*;
-use gem_matter::{Figure, Stuff, anatomy, bank::sears};
+use gem_matter::{Figure, Stuff, anatomy, bank::sears, lay::{self, Side}};
 
 /// Grains on their way off something.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -60,8 +60,20 @@ impl Tally {
 const _: () = assert!(Stuff::ALL.len() <= 32);
 
 impl World {
-    /// What a wall or ceiling is of at a place, and its colour there. The one place that knows it.
-    pub fn faces(&self, x: f32, y: f32) -> (Stuff, [u8; 3]) { let s = crate::tread::faced(self.floor.built_at(self.floor.idx(x, y))); (s, colour(s)) }
+    /// What a wall is of behind its face, `h` above the ground before it, and its colour there. `out` is the way that face looks.
+    pub(crate) fn wall_of(&self, x: f32, y: f32, h: f32, out: (i32, i32)) -> (Stuff, [u8; 3]) {
+        let high = self.floor.ground_at(x + out.0 as f32 * 0.6, y + out.1 as f32 * 0.6) + h;
+        let l = lay::wall(self.floor.look_of(x, y, high, out), lay::along(out, x, y), high, 1);
+        (l.stuff(), l.rgb)
+    }
+    /// The same of whatever is there: the ceiling over an open place, and of a wall the side the player is on.
+    pub(crate) fn built_of(&self, x: f32, y: f32, h: f32) -> (Stuff, [u8; 3]) {
+        if self.floor.tile(x, y).open() { let l = lay::flat(Side::Ceiling, self.floor.look_at(Side::Ceiling, x, y), x, y, 1); return (l.stuff(), l.rgb); }
+        let to = (self.player.x - x, self.player.y - y);
+        let near = |s: &(i32, i32)| s.0 as f32 * to.0 + s.1 as f32 * to.1;
+        let out = crate::building::SIDES.into_iter().filter(|s| self.floor.tile(x + s.0 as f32, y + s.1 as f32).open()).max_by(|a, b| near(a).total_cmp(&near(b))).unwrap_or((1, 0));
+        self.wall_of(x, y, h, out)
+    }
 
     /// So many grains of a stuff fly off at a place, `way` or every way, and are not kept.
     #[allow(clippy::too_many_arguments)]
@@ -87,11 +99,11 @@ impl World {
         self.off(Flakes { of, rgb: colour(of), lost: much.ceil() as u32, speed, up: if g.wet.is_some() { speed * 1.6 } else { speed * 0.5 }, how }, (at.0, at.1, 0.05), None);
     }
     /// Dust off a wall or a ceiling, that falls.
-    fn trickles(&mut self, at: (f32, f32, f32), n: u32) { let (of, rgb) = self.faces(at.0, at.1); self.off(Flakes { of, rgb, lost: n, speed: 0.6, up: 0., how: How::Raised }, at, None); }
+    fn trickles(&mut self, at: (f32, f32, f32), n: u32) { let (of, rgb) = self.built_of(at.0, at.1, at.2); self.off(Flakes { of, rgb, lost: n, speed: 0.6, up: 0., how: How::Raised }, at, None); }
     /// So much of what the place is built of breaks out from the floor up to `top`.
     fn breaks_out(&mut self, at: (f32, f32), top: f32, n: u32, speed: f32) {
-        let (of, rgb) = self.faces(at.0, at.1);
-        for k in 0..3 { self.flies_off(of, rgb, n / 3, (at.0, at.1, top * (k as f32 + 0.5) / 3.), None, speed, speed * 0.8); }
+        // Not all of it is of one stuff, so it is asked in more than one place.
+        for k in 0..6 { let h = top * (k as f32 + 0.5) / 6.; let (of, rgb) = self.built_of(at.0 + 0.3 * (k as f32 - 2.5) / 2.5, at.1, h); self.flies_off(of, rgb, n / 6, (at.0, at.1, h), None, speed, speed * 0.8); }
     }
 
     /// A blow that got through to the player: drops of what runs in people, back towards where it came from.
@@ -131,6 +143,11 @@ impl World {
                 }
                 Ev::TrapBreaks | Ev::TrapJams => { let of = Figure::ALL.get(e.n as usize).map_or(Stuff::Iron, |f| crate::groan::mostly(*f)); self.strikes_fire(of, (e.x, e.y, 0.2), None, 0.15); self.stirs(at, 10., 1.); }
                 Ev::BarsGive => self.strikes_fire(Stuff::Iron, (e.x, e.y, 0.9), None, 0.3),
+                Ev::Land => self.stirs(at, 6. * e.n.clamp(0.5, 6.), 1.2),
+                Ev::Knock => self.strikes_fire(Stuff::Iron, (e.x, e.y, e.h), None, 0.1),
+                Ev::Clatter => if e.n == crate::beings::TREADS { self.stirs(at, 4., 0.6) } else { self.flies_off(Stuff::Wood, colour(Stuff::Wood), 14, (e.x, e.y, 0.5), None, 1.2, 1.); },
+                Ev::Seethe if e.n == crate::beings::OWN => self.flies_off(Stuff::Clinker, colour(Stuff::Clinker), 24, (e.x, e.y, 0.6), None, 1.3, 1.2),
+                Ev::Drip if e.n as usize != Stuff::Water as usize => if let Some(of) = Stuff::ALL.get(e.cells as usize) { self.flies_off(*of, colour(*of), 3, (e.x, e.y, e.h.max(0.04)), None, 0.4, 0.8); },
                 Ev::Lands | Ev::BossStrike => { self.stirs(at, 120., 3.); self.flies_off(Stuff::Stone, colour(Stuff::Stone), 40, (e.x, e.y, 0.1), None, 4., 3.); }
                 Ev::WardenStagger | Ev::KeeperKneels => self.stirs(at, 24., 1.6),
                 Ev::CrownReels => { self.stirs(at, 80., 3.5); if e.n > 0.5 { self.breaks_out(at, 2., 120, 3.); } }
@@ -140,7 +157,7 @@ impl World {
                 Ev::BatsBurst | Ev::Toll => self.trickles((e.x, e.y, 2.2), 24),
                 Ev::Hollow | Ev::Draft => self.trickles((e.x, e.y, if e.h > 0. { e.h } else { 0.8 }), (14. * e.n.clamp(0.4, 1.)) as u32),
                 Ev::WallOpen | Ev::WallFall | Ev::RoofFall => { self.breaks_out(at, DOOR_H, FALLS, 1.6); self.stirs(at, 60., 1.6); }
-                Ev::Vein => { let (of, rgb) = self.faces(e.x, e.y); self.flies_off(of, rgb, 60, (e.x, e.y, 1.1), None, 1.8, 1.4); }
+                Ev::Vein => { let (of, rgb) = self.built_of(e.x, e.y, 1.1); self.flies_off(of, rgb, 60, (e.x, e.y, 1.1), None, 1.8, 1.4); }
                 Ev::IceBreaks => self.flies_off(Stuff::Ice, colour(Stuff::Ice), (e.n * 4.) as u32, (e.x, e.y, e.h.max(0.06)), None, 2., 2.),
                 Ev::Reap => {
                     let of = if self.floor.under_sky(e.x, e.y) { Stuff::Leaf } else { self.growth.at(e.x, e.y).map_or(Stuff::Creeper, |g| g.0) };
@@ -198,6 +215,32 @@ mod tests {
             assert_eq!(most.1.of, stuff, "{kind:?}");
             assert!(off.iter().filter(|o| o.1.how == How::Broken).map(|o| o.1.lost as u64).sum::<u64>() <= took, "{kind:?}");
             assert_eq!(off.iter().any(|o| o.1.how == How::Glowing), stuff == Stuff::Stone, "iron strikes fire on stone and not on wood");
+        }
+    }
+
+    /// A blow on a wall gives what lies in it there: in a room of bones mostly bone, in a mine wood, and iron strikes fire only on the hard.
+    #[test]
+    fn a_wall_gives_what_it_is_built_of() {
+        for (biome, most) in [(Biome::Timber, Stuff::Wood), (Biome::Stone, Stuff::Stone), (Biome::Bone, Stuff::Bone)] {
+            let mut w = World::lab(5);
+            w.mobs.clear();
+            for r in &mut w.floor.rooms { r.biome = biome; }
+            let (mut n, mut of) = (0, 0);
+            for along in 0..20 { for up in 1..12 {
+                let i = w.floor.idx(w.player.x, w.player.y) as i32;
+                let (y, mut x) = (i / w.floor.w, i % w.floor.w);
+                while w.floor.tiles[(y * w.floor.w + x) as usize].open() { x -= 1; }
+                w.events.clear();
+                let m = crate::building::Meets { x, y, side: 0, along: along as f32 / 20., far: 1. };
+                (w.player.x, w.player.y) = (x as f32 + 2., y as f32 + 0.5);
+                w.mar(m, up as f32 * 0.2, 2.);
+                let off = offs(&w);
+                let f = off.iter().find(|o| o.1.how == How::Broken).expect("something came out").1;
+                assert_eq!(off.iter().any(|o| o.1.how == How::Glowing), f.of.ring().hard >= STRIKES, "{:?}", f.of);
+                n += 1;
+                of += (f.of == most) as i32;
+            } }
+            assert!(of * 2 > n, "{biome:?}: {of} of {n} were {most:?}");
         }
     }
 
