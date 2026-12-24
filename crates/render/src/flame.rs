@@ -20,7 +20,7 @@ const PUFFS: f32 = 1.5;
 const GRAINS: f32 = 125.;
 const MOST: f32 = 290.;
 /// How much hotter it is in its middle than at the rim, in degrees.
-const HEART: f32 = 330.;
+const HEART: f32 = 150.;
 /// A turn that never comes back to where it has been: what breaks out next does so as far as may be from the last.
 const ROUND: f32 = 2.399_963;
 const SHARE: f32 = 0.618_034;
@@ -75,7 +75,7 @@ impl Flames {
             let k = ((g.warm - DARK) / (f.start - DARK)).clamp(0., 1.2);
             // One grain of it is thinner than the whole flame, and of a deeper colour than the light they give together: least blue.
             let c = f.of.rgb(g.warm);
-            let rgb = [c[0], c[1].powf(1.9), c[2].powi(2)].map(|c| srgb((c * (0.16 + 0.94 * k)).min(1.)));
+            let rgb = [c[0], c[1].powf(1.5), c[2].powi(2)].map(|c| srgb((c * (0.16 + 0.94 * k)).min(1.)));
             out.push(dot(g.at + V(f.at[0], f.at[1], f.at[2]), GRAIN * (0.75 + 0.55 * k.min(1.)), (i % 2) as u32, rgb, 240, n, 0, 0));
         }
     }
@@ -87,7 +87,8 @@ impl Flame {
         let tall = TALL * (wide * wide * much * (0.15 + 0.85 * s.air)).powf(0.4);
         // As long as it takes to get up there.
         let life = (2. * tall / LIFTS).sqrt();
-        self.start = self.of.with(s.air);
+        // What a flame is said to burn at is the middle of what it goes through: where it breaks out it is hotter.
+        self.start = DARK + (self.of.with(s.air) - DARK) * 1.55;
         let many = (GRAINS * (wide / 0.1) * (tall / 0.42).sqrt()).min(MOST) * s.fine;
         // Gas gathers under the flame until there is enough of it, and then goes up together.
         let was = self.puff;
