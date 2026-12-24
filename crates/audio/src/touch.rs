@@ -71,6 +71,7 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
         }
         // How big it is, it says by what it weighs or by how high it is.
         Ev::Groan => Touch { on: *Stuff::ALL.get(e.n as usize)?, by: Stuff::Stone, size: if e.cells > 0 { crate::heap::weighs(e.cells as f32) } else { size(e.h) }, force: e.n.fract(), ..Touch::default() },
+        Ev::Holds => Touch { on: *Stuff::ALL.get(e.n as usize)?, by: Stuff::Stone, size: 0.9, force: 0.5, ..Touch::default() },
         // Force is how long it has: a quarter of a second to each of its fifteen steps.
         Ev::Creak => Touch { on: (e.cells as usize).checked_sub(1).and_then(|s| Stuff::ALL.get(s)).copied().unwrap_or(Stuff::Wood), size: if e.cells > 0 { 0.9 } else { 0.5 }, force: e.n / GIVES, ..Touch::default() },
         Ev::PillarGives => {
@@ -83,6 +84,7 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
             let by = w.lost.iter().find(|l| (l.at.0 - e.x).hypot(l.at.1 - e.y) < 0.3).map_or(Stuff::Iron, |l| l.body.mostly(l.figure));
             Touch { by, size: 0.35, force: 0.5, ..here() }
         }
+        Ev::Idle => Touch { by: *Stuff::ALL.get(e.n as usize)?, on: *Stuff::ALL.get(e.cells as usize)?, ..Touch::default() },
         _ => return None,
     }.pack())
 }
@@ -113,6 +115,13 @@ pub fn strike(k: &mut Kit, t: Touch, g: f32, at: f32) {
     if t.state == State::Hollow { k.t(Tone { f: f * 0.62, to: f * 0.5, slide: 0.05, d: 0.09 + 0.12 * t.size, amp: 0.55 * g, at, send: 0.8, loose: 0.03, ..T }); }
     let crumbs = on.grit * if t.state == State::Cracked { 1.7 } else { 1. };
     if crumbs > 0.08 { k.grit(90. + 260. * crumbs, 1300. + 1500. * on.hard, 0.01 + 0.05 * crumbs * t.size, 0.05 + 0.12 * t.size, 0.55 * g * crumbs.min(1.), at + 0.004); }
+}
+/// The one and then the other, each with a hand on it: two knocks that go nowhere.
+pub fn dull(k: &mut Kit, t: Touch) {
+    for (i, s) in [t.by, t.on].into_iter().enumerate() {
+        let r = s.ring();
+        k.hit(body(r.timbre), (r.pitch * 0.5).clamp(90., 900.), 0.12, (r.decay * 0.25).clamp(0.03, 0.07), 0.5 - 0.12 * i as f32, 0.13 * i as f32);
+    }
 }
 /// What runs, trodden on or fallen into: thick stuff is duller and slower.
 fn splash(k: &mut Kit, s: Stuff, g: f32, at: f32) {
@@ -247,6 +256,14 @@ pub fn groan(k: &mut Kit, t: Touch) {
         }
     }
     if r.grit > 0.1 { k.grit(30. + 110. * gone, 1500., 0.1 + 0.25 * gone, 0.3, 0.5 * g * r.grit.max(0.3), 0.1); }
+}
+/// It has found its rest: one low knock where it seats itself, a second after it, and what still trickles.
+pub fn settles(k: &mut Kit, t: Touch) {
+    let r = t.on.ring();
+    let low = exp2(0.8 - 1.6 * t.size);
+    k.hit(body(r.timbre), r.pitch * 0.7 * low, 0.6, r.decay, 0.5, 0.);
+    k.hit(body(r.timbre), r.pitch * 0.55 * low, 0.4, r.decay * 1.3, 0.35, 0.28);
+    k.grit(40., 1400., 0.12, 0.9, 0.3 * r.grit.max(0.3), 0.35);
 }
 /// It has had too much, and this is how long it lasts: slow at first, then crack upon crack, and the last where it goes.
 pub fn gives(k: &mut Kit, t: Touch) {

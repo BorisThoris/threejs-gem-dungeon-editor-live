@@ -231,6 +231,8 @@ impl Bot {
     }
 
     fn straight(&self, w: &World, b: (f32, f32)) -> bool {
+        // Over an edge is no short cut.
+        if w.floor.tall { return crate::mobs::open_line(&w.floor, (w.player.x, w.player.y), b, PLAYER_R, &self.walk); }
         (1..=5).all(|k| { let u = k as f32 / 5.; let (x, y) = (w.player.x + (b.0 - w.player.x) * u, w.player.y + (b.1 - w.player.y) * u); !nav::bumps(&w.floor, x, y, PLAYER_R, &self.walk) })
     }
 
@@ -292,3 +294,20 @@ impl Bot {
 }
 
 impl Bot { pub fn goal_text(&self, w: &World) -> String { self.goal.map_or("none".into(), |g| format!("{:?} {} at {:.1},{:.1} dist {}", g.what, match g.what { What::Thing(t) => format!("{:?}", w.floor.things[t].kind), _ => String::new() }, g.x, g.y, self.to.at(w.player.x, w.player.y))) } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_short_cut_leads_over_an_edge() {
+        let mut w = World::lab_levels(7);
+        let mut b = Bot::new(true);
+        b.walk = vec![false; w.floor.tiles.len()];
+        w.lab_stand(12.5, 3.5);
+        assert!(b.straight(&w, (16.5, 3.5)), "along the gallery");
+        assert!(!b.straight(&w, (12.5, 7.5)), "down off it");
+        w.lab_stand(12.5, 7.5);
+        assert!(!b.straight(&w, (12.5, 3.5)), "nor up onto it");
+    }
+}

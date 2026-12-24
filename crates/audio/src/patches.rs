@@ -41,12 +41,15 @@ pub fn manner(ev: Ev) -> Manner {
         Hollow => (7, 8., 0.35),
         Shift => (6, 6., 0.),
         Seep => (4, 5., 0.),
+        Idle | Nearly => (5, 5., 0.),
         Toll => (9, 60., 0.6),
         Flood => (7, 9., 0.35),
         Creak => (5, 6., 0.1),
         Consumed => (3, 5., 0.),
         Reap | Swell => (4, 5., 0.),
         Burst => (5, 7., 0.),
+        Sicken | Soothe | Cough | Wake | Devour => (5, 6., 0.),
+        Flash => (7, 14., 0.4),
         WardenSpots => (9, 9., 0.6),
         Shoot => (9, 12., 0.6),
         Hurt | Die => (9, 0., 0.7),
@@ -67,7 +70,7 @@ pub fn manner(ev: Ev) -> Manner {
         Step => (2, 4., 0.),
         Tread => (3, 4.5, 0.),
         Land => (5, 6., 0.),
-        Groan => (5, 6., 0.),
+        Groan | Holds => (5, 6., 0.),
         // Never the voices of a blow, and the fall itself has the music's place already.
         PieceDown => (4, 7., 0.),
         RatSqueak | ToadCroak | ToadPlop | BatsStir | WispCalls | Splash => (4, 5., 0.),
@@ -166,6 +169,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Tread => touch::foot(k, Touch::of(m.n)),
         WardenStep => touch::foot(k, Touch::of(m.n)),
         Groan => touch::groan(k, Touch::of(m.n)),
+        Holds => touch::settles(k, Touch::of(m.n)),
         PieceDown => touch::lands(k, Touch::of(m.n), m.run),
         Splash => touch::foot(k, Touch::of(m.n)),
 
@@ -618,6 +622,13 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         // Leaves and stalks, and no iron in it.
         Reap => { k.hiss(Band, 2600., 900., 0.8, 0.004, 0.16, 0.3); k.grit(90., 3400., 0.1, 0.25, 0.2, 0.01); }
         Swell => { k.t(Tone { f: 90., to: 210., slide: 0.6, a: 0.08, d: 0.6, amp: 0.3, ..T }); k.grit(40., 700., 0.3, 0.5, 0.2, 0.05); }
+        // A wet catch in a throat, and a breath let go.
+        Sicken => { k.t(Tone { f: 170., to: 70., slide: 0.3, a: 0.02, d: 0.35, amp: 0.35, ..T }); k.grit(26., 520., 0.05, 0.3, 0.3, 0.02); }
+        Soothe => { k.hiss(Band, 700., 1500., 0.7, 0.12, 0.5, 0.2); k.hit(Crystal, 880., 0.3, 0.1, 0.12, 0.08); }
+        Cough => { for i in 0..2 { k.t(Tone { src: Noise, pass: Some(Band), c: 900., cto: 420., ct: 0.08, q: 0.8, a: 0.004, d: 0.1, amp: 0.4, at: 0.17 * i as f32, ..T }); } }
+        Flash => { let g = 0.5 + 0.5 * (m.n / 30.).clamp(0., 1.); k.thump(90., 32., 0.25, 0.9 * g); k.hiss(Band, 500., 1900., 0.7, 0.03, 0.6, 0.7 * g); }
+        Wake => { k.hit(Iron, 540., 0.6, 0.12, 0.35, 0.); k.t(Tone { f: 210., to: 330., slide: 0.25, a: 0.03, d: 0.3, amp: 0.2, ..T }); }
+        Devour => { k.t(Tone { f: 95., to: 38., slide: 0.4, a: 0.06, d: 0.4, amp: 0.45, ..T }); k.hiss(Low, 420., 120., 0.7, 0.1, 0.35, 0.3); }
         Burst => { k.thump(150., 60., 0.1, 0.4); k.hiss(Band, 1400., 420., 0.8, 0.01, 0.7, 0.5); }
         IceBreaks => {
             let g = 0.6 + 0.4 * (m.n / 40.).clamp(0., 1.);
@@ -731,17 +742,22 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.t(Tone { src: Noise, pass: Some(Low), c: 300., cto: 190., ct: 0.2, q: 1.8, a: 0.03, h: 0.08, d: 0.16, amp: 0.7, ..T }); k.thump(120., 62., 0.12, 0.45);
             if m.n > 0.5 { for (i, f) in [1480., 1130., 1610., 980.].into_iter().enumerate() { k.hit(if i % 2 == 0 { Crystal } else { Iron }, f, 0.5, 0.13, 0.3 / (1. + 0.4 * i as f32), 0.13 + 0.075 * i as f32); } }
         }
-        // It runs in, and drips a long way down behind the stone.
         // The stroke, the hum an octave under it, and a third that is a little flat, which is how one knows a bell.
+        // Only the hum of it, when something else was loud.
+        Toll if m.n < 0.5 => for (n, d, g) in [(33., 6., 0.3), (45., 5., 0.2), (48., 4., 0.09)] { k.hit(Bell, midi(n), 0.12, d, g, 0.25); },
         Toll => {
             k.hit(Iron, 210., 0.7, 0.5, 0.35, 0.); k.thump(74., 40., 0.6, 0.6);
             for (n, d, g) in [(33., 9., 0.5), (45., 7., 0.4), (48., 5.5, 0.26), (52., 4.5, 0.18), (57., 3.5, 0.14)] { k.hit(Bell, midi(n), 0.35, d, g, 0.01); }
             if m.n > 1. { k.hit(Bell, midi(46.), 0.4, 6., 0.3, 0.2); }
         }
+        // It runs in, and drips a long way down behind the stone.
         Seep => {
             k.t(Tone { src: Noise, pass: Some(Band), c: 900., cto: 520., ct: 0.5, q: 3., a: 0.12, h: 0.2, d: 0.4, amp: 0.3, ..T });
             for i in 0..3 { let f = 420. + 260. * k.roll(); k.t(Tone { f, to: f * 1.8, slide: 0.05, a: 0.004, d: 0.09, amp: 0.22, at: 0.1 + 0.17 * i as f32, loose: 0.08, ..T }); }
         }
+        // Two stuffs and nothing between them; or not quite nothing.
+        Idle => touch::dull(k, Touch::of(m.n)),
+        Nearly => if m.n < 1.5 { let g = 0.12 + 0.3 * m.n.max(0.); k.hiss(High, 3400., 5200., 0.8, 0.01, 0.16 + 0.2 * m.n.max(0.), g); } else { for i in 0..2 { let f = 620. - 170. * i as f32; k.t(Tone { f, to: f * 1.7, slide: 0.03, d: 0.06, amp: 0.2, at: 0.09 * i as f32, loose: 0.1, ..T }); } },
         BoneSwing => { k.whoosh(650., 1900., 0.11, 0.7); for i in 0..2 { k.hit(Bone, 760., 0.6, 0.07, 0.26, i as f32 * 0.05); } }
         BoneDown => { for i in 0..8 { let f = 1100. - 90. * i as f32; k.hit(Bone, f, 0.6, 0.09, 0.3, i as f32 * (0.035 + 0.006 * i as f32)); } k.thump(140., 60., 0.14, 0.4); k.grit(70., 1700., 0.2, 0.3, 0.4, 0.1); }
         HarrierCome => { shriek(k, 1050., 1650., 0.35, 0.3, 0.); shriek(k, 1500., 1150., 0.3, 0.2, 0.34); flaps(k, 5, 0.09, 0.4); }

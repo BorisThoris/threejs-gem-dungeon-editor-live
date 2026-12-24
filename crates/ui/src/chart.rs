@@ -2,7 +2,7 @@
 
 use crate::MapImage;
 use gem_core::map::{Door, DoorKind, RoomKind, ThingKind, Tile};
-use gem_core::{Relic, World};
+use gem_core::World;
 
 /// Light on dark for the corner, ink on parchment for the full sheet.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -99,7 +99,7 @@ impl Chart {
         } } }
 
         let ink = |c: [u8; 3], d: [u8; 3]| if style == Style::Sheet { d } else { c };
-        for d in f.doors.iter().filter(|d| door_known(w, d) && d.kind != DoorKind::Crack) {
+        for d in f.doors.iter().filter(|d| door_known(w, d) && !matches!(d.kind, DoorKind::Crack | DoorKind::Arch)) {
             let what = look(w, d);
             if what == DoorLook::Open {
                 let (c, m) = (ink([148, 108, 62], [150, 96, 52]), (k - 1) / 2);
@@ -142,7 +142,7 @@ pub fn signs(w: &World, mut each: impl FnMut(Sign)) {
             if let Some(icon) = icon && !under { each(Sign { icon, x, y, n: 0, faint: used || v == 1 }); }
         }
         if r.marked { each(Sign { icon: MMark, x: r.x as f32 + 1.5, y: r.y as f32 + 1.5, n: 0, faint: false }); }
-        if r.felt && w.player.relics.contains(&Relic::Rod) && let Some(d) = w.floor.doors.iter().find(|d| d.kind == DoorKind::Crack && d.room == r.id && d.open <= 0.) {
+        if r.felt && let Some(d) = w.floor.doors.iter().find(|d| d.kind == DoorKind::Crack && d.room == r.id && d.open <= 0.) {
             let c = d.center();
             each(Sign { icon: MDraft, x: c.0, y: c.1, n: 0, faint: false });
         }

@@ -98,6 +98,10 @@ pub enum ThingKind {
     /// Bars across an alcove, solid until they are out of the way, and a pan in the floor that lifts them while enough lies on
     /// it: see `crate::cages`. `n` of a scale is the bars it lifts; `v` of bars says what they are made of.
     Bars, Scale,
+    /// Sealed, and good for one blow: `n` is the `Stuff` in it.
+    Jar,
+    /// It draws what is loose: see `lode`.
+    Lodestone,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -142,6 +146,8 @@ pub struct Floor {
     pub opened: Vec<usize>, pub start: (f32, f32), pub exit: (f32, f32), pub exit_room: usize, pub toll: i32, pub free_gems: i32,
     /// Rooms made of something: see `crate::made`.
     pub made: Vec<crate::made::Making>,
+    /// What the ground is like: see `crate::nature`.
+    pub nature: crate::nature::Nature,
     /// Only where there is a sky, empty below: the top of what is over a roofed tile, and what the ground is. See `crate::land`.
     pub over: Vec<f32>, pub soil: Vec<crate::land::Soil>,
     /// What it was built as, room by room: see `crate::place`.
@@ -155,6 +161,7 @@ pub struct Floor {
 pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;
     matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac
+        | Jar | Lodestone
         | Post
         | Coffer
         | Wonder | Oak | Pine | Birch)
@@ -175,15 +182,17 @@ pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKin
 /// Has the roof on it, and brings it down.
 pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Post) }
 pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
+    | ThingKind::Jar | ThingKind::Lodestone
     | ThingKind::Sluice | ThingKind::Cleat
     | ThingKind::Coffer
     | ThingKind::Wonder) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
 
+/// Nothing in play sets these since the relics that did are gone; the type goes too once every branch that passes it is in.
 #[derive(Clone, Copy, Default, PartialEq)]
-pub struct Options { /// Foreman's Tally: more paying rooms.
-    pub tally: bool, /// The Full Count: the vault is a hoard.
+pub struct Options { /// More paying rooms.
+    pub tally: bool, /// The vault is a hoard.
     pub hoard: bool }
 
 impl Floor {
@@ -201,7 +210,10 @@ impl Floor {
     }
 
     pub fn ceil_at(&self, x: f32, y: f32) -> f32 { self.ceil[self.idx(x, y)] }
-    pub fn ground_at(&self, x: f32, y: f32) -> f32 { let i = self.idx(x, y); if self.treads.is_empty() { self.ground[i] } else { self.ground_in(i, x - x.floor(), y - y.floor()) } }
+    pub fn ground_at(&self, x: f32, y: f32) -> f32 {
+        let i = self.idx(x, y);
+        if self.treads.is_empty() && self.soil.is_empty() { self.ground[i] } else { self.ground_in(i, x - x.floor(), y - y.floor()) }
+    }
 
     /// The best of several layouts, every one of which passes its own audit. See `delve`.
     pub fn generate(seed: u32, depth: u32, opts: Options) -> Floor { crate::delve::floor(seed, depth, opts) }
@@ -385,7 +397,8 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
     let n = (w * h) as usize;
     Floor {
         seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
-        spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![], over: vec![], soil: vec![],
+        spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![],
+        nature: crate::nature::Nature::draw(seed, depth, w, h), over: vec![], soil: vec![],
         plan: Default::default(),
         tall: false, treads: vec![],
         decks: vec![], deck_at: vec![], rafts: vec![],

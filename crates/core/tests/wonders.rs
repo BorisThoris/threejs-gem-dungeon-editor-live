@@ -16,7 +16,7 @@ fn go(w: &mut World, i: Input, s: f32) {
 
 #[test]
 fn a_run_has_one_at_most_and_most_have_one() {
-    let (runs, mut have, mut by, mut words) = (90, 0, [0; 3], 0);
+    let (runs, mut have, mut by, mut words, mut odd) = (90u32, 0, [0; 3], 0, 0);
     for s in 0..runs {
         let mut n = 0;
         for d in 1..=tuning::FLOORS {
@@ -32,10 +32,13 @@ fn a_run_has_one_at_most_and_most_have_one() {
             words += told;
         }
         assert!(n <= 1, "seed {s}: {n}");
+        let other = World::new(seed(s), Delver::ALL[0]).odds.draw.what.is_some();
+        assert!(!other || n == 0, "seed {s} has both");
+        odd += other as u32;
         have += n;
     }
-    println!("{have} of {runs} runs have one: {by:?} (bell, giant, stars); {words} told of in a coffer");
-    assert!(have * 2 > runs && by.iter().all(|k| *k > runs as usize / 20), "{have} {by:?}");
+    println!("{have} of {runs} runs have one: {by:?} (bell, giant, stars), and {odd} an odd place; {words} told of in a coffer");
+    assert!((have + odd) * 2 > runs && by.iter().all(|k| *k > runs as usize / 20), "{have} {by:?}");
 }
 
 #[test]
@@ -72,10 +75,11 @@ fn the_bell_says_what_is_hollow_and_the_second_time_only_where_you_are() {
 fn the_roof_is_a_map_for_whoever_puts_the_lamp_down() {
     let (mut w, _) = World::lab_secret(3, "Stars");
     let room = w.wonder.as_ref().unwrap().room;
+    let roof = w.wonder.as_ref().unwrap().lights[0];
     let far = w.floor.rooms.iter().filter(|r| r.kind != RoomKind::Secret).map(|r| r.id).collect::<Vec<_>>();
     w.player.lamp_up = true;
     go(&mut w, Input::default(), 5.);
-    assert!(w.player.room == room as i32 && !w.mapped && !w.wonder_shines());
+    assert!(w.player.room == room as i32 && !w.mapped && !w.wonder_shines(roof));
     // Something burns in there, and it says so.
     w.player.lamp_up = false;
     let (r, x, y) = (w.floor.rooms[room].clone(), w.player.x, w.player.y);
@@ -89,7 +93,7 @@ fn the_roof_is_a_map_for_whoever_puts_the_lamp_down() {
     let o = (o.x + o.w / 2, o.y + o.h / 2);
     w.fires.push(Fire { x: o.0, y: o.1, heat: 1., fuel: 99. });
     go(&mut w, Input::default(), 1.);
-    assert!(w.wonder_shines() && !w.mapped);
+    assert!(w.wonder_shines(roof) && !w.mapped);
     go(&mut w, Input::default(), 4.);
     assert!(w.mapped && far.iter().all(|r| w.floor.rooms[*r].charted));
 }
@@ -124,4 +128,33 @@ fn a_letter_says_where() {
     for _ in 0..6 { go(&mut w, Input { use_: true, ..Default::default() }, 0.4); }
     assert!(w.hoard.iter().find(|h| h.thing == c.thing).unwrap().holds.is_empty());
     assert!(w.floor.rooms[room].marked && w.floor.rooms[room].charted);
+}
+
+/// Whoever looks and listens is led there without the letter.
+#[test]
+fn each_is_heard_or_seen_from_elsewhere() {
+    let (mut hints, mut all) = ([0; 3], [0; 3]);
+    for s in 0..90 { for d in 1..=tuning::FLOORS {
+        let mut w = on(s, d);
+        let Some(m) = w.wonder.clone() else { continue };
+        let beside = |x: f32, y: f32| w.floor.room_of(x, y) != m.room as i32;
+        all[m.what as usize] += 1;
+        hints[m.what as usize] += match m.what {
+            Wonder::Stars => m.lights.iter().any(|p| beside(p.0, p.1)),
+            Wonder::Giant => w.floor.things.iter().any(|t| t.kind == ThingKind::Wonder && beside(t.x, t.y)),
+            Wonder::Bell => {
+                w.mobs.clear();
+                w.events.clear();
+                w.lab_bomb(w.floor.start.0, w.floor.start.1 + 0.2);
+                w.player.safe_until = 99.;
+                go(&mut w, Input::default(), 4.);
+                let hum = w.events.iter().filter(|e| e.kind == Ev::Toll).count();
+                // Once, however much is loud at the same time, and that is not ringing it.
+                assert!(hum <= 1 && w.wonder.as_ref().unwrap().rung == 0);
+                hum == 1
+            }
+        } as i32;
+    } }
+    println!("led to from elsewhere: {hints:?} of {all:?}");
+    assert!((0..3).all(|k| hints[k] * 3 >= all[k] * 2), "{hints:?} of {all:?}");
 }

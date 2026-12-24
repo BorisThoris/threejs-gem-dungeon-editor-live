@@ -1,7 +1,7 @@
 // Pixels that know where they were born, where they are going and when they get there. Written once; the rest is this formula.
 struct Air {
     now: vec4f,   // the ether's own clock; picture pixels to an interface pixel; how thick the dust is; seconds since the last shot
-    shot: vec4f,  // where it left the gun
+    shot: vec4f,  // where it left the gun; the upper edge of the status strip, in picture pixels
     way: vec4f,   // where it went; how far
 }
 @group(2) @binding(0) var<uniform> air: Air;
@@ -74,14 +74,18 @@ fn square(at: vec3f, px: f32, i: u32, size: vec2f) -> vec4f {
     // The way bows, and a thread twists as it is drawn out.
     let twist = sin(u * 9.0 + v.a.w * 40.0) * 28.0 * (1.0 - k) * k;
     let z = mix(select(p0.z, p1.z, from_ui), select(p1.z, p0.z, to_ui), k);
-    let at = vec3f(mix(p0.xy, p1.xy, k) + across * v.p.w * sin(k * 3.14159265) + normalize(across + vec2f(0.001, 0.0)) * twist, max(z, 0.12));
+    var at = vec3f(mix(p0.xy, p1.xy, k) + across * v.p.w * sin(k * 3.14159265) + normalize(across + vec2f(0.001, 0.0)) * twist, max(z, 0.12));
+    // The strip can be read through all of it: a grain runs along above its edge, and goes in only where it belongs.
+    let apart = min(select(1e6, abs(at.x - p0.x), from_ui), select(1e6, abs(at.x - p1.x), to_ui)) / air.now.y;
+    let rim = air.shot.w - (1.0 + 7.0 * hash(vec2f(v.a.w * 13.0, v.b.w * 91.0))) * air.now.y;
+    at.y = mix(at.y, min(at.y, rim), smoothstep(5.0, 16.0, apart));
     let w0 = select(texel / p0.z, air.now.y, from_ui); let w1 = select(texel / p1.z, air.now.y, to_ui);
     var inside = select(select(0.0, k, to_ui), 1.0 - k, from_ui);
     if (from_ui && to_ui) { inside = 1.0; }
     var color = v.color.rgb;
     if ((v.meta_.w & 1u) != 0u) { color = mix(color, ETHER * (0.75 + 0.35 * max(color.r, max(color.g, color.b))), smoothstep(0.15, 0.75, u)); }
     if ((v.meta_.w & 2u) != 0u) { color = mix(ETHER * (0.8 + 0.3 * v.color.g), color, smoothstep(0.3, 0.95, u)); }
-    o.clip = square(at, min(mix(w0, w1, k), 9.0), i, size);
+    o.clip = square(at, min(mix(w0, w1, k), 2.0 * air.now.y), i, size);
     o.color = vec4f(color, v.color.a); o.at = vec4f(at.z, inside, 1.0, 0.0);
     return o;
 }

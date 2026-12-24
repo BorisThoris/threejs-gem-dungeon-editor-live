@@ -10,7 +10,7 @@ use crate::map::*;
 use crate::nav::{self, FAR, clear};
 use crate::sim::angle_gap;
 use crate::state::*;
-use crate::tuning::ether::HUSK_GIVES_UP;
+use crate::tuning::ether::{DEAD_LEAVE, HUSK_GIVES_UP};
 use crate::tuning::*;
 use std::f32::consts::PI;
 
@@ -35,6 +35,7 @@ impl World {
     pub(crate) fn mobs_step(&mut self) {
         let mut mobs = std::mem::take(&mut self.mobs);
         self.muster(&mobs);
+        self.scent_step();
         for m in &mut mobs {
             (m.px, m.py) = (m.x, m.y);
             if m.mode != Mode::Dead && (m.falling() || self.being_held(m)) { continue; }
@@ -42,7 +43,7 @@ impl World {
             m.t += DT;
             m.since += DT;
             m.wits.wore = m.wits.wore.max(m.armour());
-            if self.quenches(m) || self.steps_out(m) {
+            if self.quenches(m) || self.steps_out(m) || self.poison_rules(m) {
             } else if m.mode != Mode::Dead {
                 match m.kind {
                     MobKind::Warden => self.warden(m),
@@ -74,11 +75,13 @@ impl World {
             m.room = self.floor.room_of(m.x, m.y);
         }
         self.appetite_ends(&mut mobs);
+        // Of what comes apart there is nothing left but its pieces, once they lie. The Warden and the Crown are not done yet.
+        mobs.retain(|m| m.mode != Mode::Dead || m.t < DEAD_LEAVE || !crate::ether::parts(m.kind) || m.body.skin.is_empty() || m.body.left > 0 || matches!(m.kind, MobKind::Warden | MobKind::Crown));
         // Bodies do not stack.
-        for i in 0..mobs.len() { for j in i + 1..mobs.len() {
+        let stands = |m: &Mob| (crate::beings::made(m.kind) || matches!(m.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Husk)) && !matches!(m.mode, Mode::Dead | Mode::Sleep);
+        let up: Vec<usize> = (0..mobs.len()).filter(|i| stands(&mobs[*i])).collect();
+        for (n, &i) in up.iter().enumerate() { for &j in &up[n + 1..] {
             let (a, b) = (&mobs[i], &mobs[j]);
-            let stands = |m: &Mob| (crate::beings::made(m.kind) || matches!(m.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Husk)) && !matches!(m.mode, Mode::Dead | Mode::Sleep);
-            if !stands(a) || !stands(b) { continue; }
             let (dx, dy) = (b.x - a.x, b.y - a.y);
             let d = dx.hypot(dy);
             if d > 0.7 || d < 1e-4 || self.floor.tall && (a.z - b.z).abs() > 1. { continue; }
@@ -96,7 +99,7 @@ impl World {
         let (dx, dy) = (to.0 - m.x, to.1 - m.y);
         let d = dx.hypot(dy);
         if d < 0.05 { return false; }
-        let step = (speed * DT).min(d);
+        let step = (speed * m.pace() * DT).min(d);
         let hit = self.mob_slides(m, dx / d * step, dy / d * step, r, true);
         // Turn, rather than snap.
         let want = dy.atan2(dx);
@@ -335,7 +338,7 @@ impl World {
         if self.time < self.sim.warden.beat_at { return; }
         self.sim.warden.beat_at = self.time + 1.2;
         let cell = self.floor.idx(at.0, at.1);
-        let Some(i) = self.floor.doors.iter().position(|d| d.tiles().iter().any(|t| (t.1 * self.floor.w + t.0) as usize == cell)) else { return };
+        let Some(i) = self.floor.doors.iter().position(|d| d.tiles().any(|t| (t.1 * self.floor.w + t.0) as usize == cell)) else { return };
         let (cx, cy) = self.floor.doors[i].center();
         self.floor.doors[i].hits += 1;
         let (hits, barred) = (self.floor.doors[i].hits, self.floor.doors[i].barred);
@@ -372,10 +375,10 @@ impl World {
             Mode::Rise if husk && !m.enough() => if m.t > HUSK_GIVES_UP { self.fall(m); m.set(Mode::Dead); m.hp = 0; self.emit(Ev::BoneDown, m.x, m.y, 0.); },
             Mode::Rise => if m.t > 0.9 { m.set(Mode::Chase); m.timer = 6.; },
             Mode::Chase => {
-                if self.sees_player(m, true) { m.timer = 6.; } else { m.timer -= DT; }
+                if self.sees_player(m, true) { m.timer = 6.; if !m.blind() { m.wits.gropes.knew = Some((self.player.x, self.player.y)); } } else { m.timer -= DT; }
                 if m.timer < 0. { m.set(Mode::Idle); return; }
                 // Bones on oil.
-                if m.legs() > 0.5 && !crate::beings::legless(m.figure()) && self.pools.at(m.x, m.y).is_some_and(|(s, d)| gem_matter::bank::slick(s) && d > 0.1 && m.sap() != Some(s)) && self.rng().chance(crate::tuning::wet::SLIPS * DT) { m.set(Mode::Stagger); m.timer = 0.7; return; }
+                if m.legs() > 0.5 && !crate::beings::legless(m.figure()) && self.pools.at(m.x, m.y).is_some_and(|(s, d)| gem_matter::bank::slick(s) && d > 0.1 && m.sap() != Some(s) && self.rng().chance(crate::tuning::wet::SLIPS * gem_matter::bank::slides(s) * DT)) { m.set(Mode::Stagger); m.timer = 0.7; return; }
                 if self.arms_itself(m, d, speed) { return; }
                 if m.blind() && !self.sees_player(m, false) { return self.gropes(m, speed); }
                 if d < reach && self.sees_player(m, false) { m.face = dir; self.draws_back(m); return; }
@@ -428,6 +431,11 @@ impl World {
         }
         m.x += m.face.cos() * 6. * DT;
         m.y += m.face.sin() * 6. * DT;
+        // Walls do not stop them, but there is nothing past the rim: there they turn back, as light does off a mirror.
+        let (w, h) = (self.floor.w as f32 - 0.5, self.floor.h as f32 - 0.5);
+        if m.x < 0.5 && m.face.cos() < 0. || m.x > w && m.face.cos() > 0. { m.face = PI - m.face; }
+        if m.y < 0.5 && m.face.sin() < 0. || m.y > h && m.face.sin() > 0. { m.face = -m.face; }
+        (m.x, m.y) = (m.x.clamp(0.5, w), m.y.clamp(0.5, h));
         m.face += (self.time * 7.).sin() * 0.06;
         m.h += DT * 0.8;
         if m.t > 3.5 { (m.gone, m.mode) = (true, Mode::Dead); }
@@ -685,6 +693,8 @@ impl World {
         let carrying = m.kind == MobKind::Cutpurse && m.lets_go();
         self.fate_down(m);
         self.fall(m);
+        self.codex_died(m);
+        self.poison_ends(m);
         m.set(Mode::Dead);
         m.hp = 0;
         if !self.sim.wild { self.stats.kills += 1; self.emit(Ev::Kill, m.x, m.y, 0.); }
