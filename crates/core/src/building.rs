@@ -196,7 +196,7 @@ impl World {
         let h = (EYE_H - 0.1 + self.sim.pitch.tan() * m.far).clamp(0.1, 2.4);
         let (hx, hy) = (x + face.cos() * (m.far - 0.05), y + face.sin() * (m.far - 0.05));
         self.mar(m, h, damage as f32);
-        self.codex_saw(gem_matter::Stuff::Stone, crate::codex::Trait::Blade, hx, hy);
+        self.codex_saw(self.floor.faced(self.floor.idx(hx + face.cos() * 0.1, hy + face.sin() * 0.1)), crate::codex::Trait::Blade, hx, hy);
         // Stone all the way: nothing is harder on an edge.
         if let Some(e) = &mut self.sim.edge { e.1 = 1.; }
         self.events.push(Event { kind: Ev::Clang, x: hx, y: hy, n: 0.25, h, ..Default::default() });
@@ -297,7 +297,7 @@ impl World {
             // Where it is shown as it was laid, it comes down in the colours that were seen there, or lay behind them; `k` is how much of the light it takes.
             let look = self.floor.look_at(lay::Side::Ceiling, to.0, to.1);
             let was = if roof { lay::flat(lay::Side::Ceiling, look, to.0, to.1, 0) } else { lay::page(look, lay::Deep::Core).at((to.0 / GRAIN) as i32, (h * top / GRAIN) as i32) };
-            let rgb = if lay::laid(look) { was.rgb.map(|c| c as f32) } else { stuff.hone().filter(|_| stuff != Stuff::Stone).map_or([118., 108., 100.], |h| h.rgb.map(|c| c as f32)) }.map(|c: f32| (c * k) as u8);
+            let rgb = if lay::laid(look) { was.rgb.map(|c| c as f32) } else { stuff.rgb().filter(|_| stuff != Stuff::Stone).map_or([118., 108., 100.], |c| c.map(|c| c as f32)) }.map(|c: f32| (c * k) as u8);
             self.free(crate::ether::Grain::dust(to.0, to.1, (h * top).max(0.05), (a.cos() * out, a.sin() * out, 0.), stuff, rgb));
         }
     }

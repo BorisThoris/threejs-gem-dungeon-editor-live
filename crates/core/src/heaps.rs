@@ -11,7 +11,7 @@ use crate::tuning::heaps::*;
 use crate::tuning::wet::CELLS;
 use crate::wet::Cell;
 use gem_matter::Stuff;
-use gem_matter::bank::{rests, slumps};
+use gem_matter::bank::{grip, grip_wet, rests, slumps};
 use gem_matter::damp::wets;
 
 /// So many times at the most everything is looked at that slides, before a floor begins.
@@ -67,6 +67,15 @@ impl World {
             false
         })
     }
+
+    /// How well a foot holds at a point, by what lies there and whether that is wet through.
+    pub(crate) fn grips(&self, x: f32, y: f32) -> f32 {
+        let Some((s, _)) = self.pools.at(x, y) else { return 1. };
+        if grip_wet(s) < grip(s) && self.heap_soaked(self.pools.cell(x, y)) { grip_wet(s) } else { grip(s) }
+    }
+
+    /// How far that is from holding, beside oil: 0 where one stands fast.
+    pub(crate) fn slides_at(&self, x: f32, y: f32) -> f32 { (1. - self.grips(x, y)) / (1. - grip(Stuff::Oil)) }
 
     /// What is too steep in one cell slides to the lowest beside it. Says whether there may be more.
     pub(crate) fn heap_slides(&mut self, at: u32, steep: f32) -> bool {

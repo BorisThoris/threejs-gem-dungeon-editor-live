@@ -531,6 +531,7 @@ impl World {
     fn move_player(&mut self, input: &Input) {
         let (time, band) = (self.time, self.band());
         let held = self.root_drags(self.player.x, self.player.y);
+        let holds = self.grips(self.player.x, self.player.y);
         let p = &mut self.player;
         (p.px, p.py) = (p.x, p.y);
         p.act_t += DT;
@@ -551,7 +552,6 @@ impl World {
         let (gait, ground) = (p.wounds.gait(p.sprinting), if mired { MIRE } else { 1. } * if wet { 0.85 } else { 1. });
         if gait < ground { speed *= gait / ground; }
         self.sim.wants = (mx * speed, my * speed);
-        let holds = self.pools.at(p.x, p.y).map_or(1., |(s, _)| gem_matter::bank::grip(s));
         if time < self.sim.reels_until { speed *= crate::tuning::falls::REELING; }
         // Nothing to push off from in the air, whatever lies under it.
         let grip = (FOOTING * DT * if p.vz != 0. { crate::tuning::falls::STEERS } else { holds }).min(1.);

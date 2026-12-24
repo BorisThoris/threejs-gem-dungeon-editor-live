@@ -5,7 +5,8 @@ use gem_core::tuning::{heaps::HIGH, wet::CELLS};
 use gem_core::*;
 use gem_matter::{Stuff, bank::rests};
 
-const HEAPS: [Stuff; 3] = [Stuff::Sand, Stuff::Gravel, Stuff::Earth];
+/// The flattest first.
+const HEAPS: [Stuff; 4] = [Stuff::Sand, Stuff::Clay, Stuff::Gravel, Stuff::Earth];
 fn bare() -> World { let mut w = World::lab(5); w.mobs.clear(); (w.player.x, w.player.y) = (3.5, 10.5); w }
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&Input { aim: Some(0.), ..Default::default() }); w.audit().unwrap(); } }
 fn balanced(w: &World, s: Stuff) { let (is, owed) = (w.pools.all_of(s), w.pools.owed(s)); assert!((is - owed).abs() < 0.02 + owed * 0.001, "{s:?}: {is} there, {owed} in the books"); }
@@ -32,7 +33,7 @@ fn a_heap_lies_as_steep_as_its_stuff_rests_and_no_steeper() {
         balanced(&w, s);
         high.push(top);
     }
-    assert!(high[0] < high[1] && high[1] < high[2], "sand lies flattest and earth steepest: {high:?}");
+    assert!(high.windows(2).all(|h| h[0] < h[1]), "sand lies flattest and earth steepest: {high:?}");
 }
 
 #[test]
