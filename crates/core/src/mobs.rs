@@ -274,7 +274,11 @@ impl World {
                 if d < reach + 0.25 && angle_gap(dir, m.face) < 1.1 && self.sees_player(m, false) { let had = self.player.lives; self.struck("the Warden", m.x, m.y, m.strikes()); if self.player.lives < had { self.warden_struck(); } }
             } return; }
             Mode::Attack => { if m.t > 0.9 { if away { let (x, y) = self.far_room(); self.send_warden(m, x, y); } else { m.set(Mode::Chase); } } return; }
-            Mode::Stagger => { if m.t > m.timer { self.sim.warden.braced_until = time + 6.; self.send_warden(m, self.player.x, self.player.y); } return; }
+            Mode::Stagger => { if m.t > m.timer {
+                self.sim.warden.braced_until = time + 6.;
+                // The floor's teeth do not tell it where anybody is.
+                if std::mem::take(&mut m.flag) { m.set(Mode::Wander); (m.tx, m.ty, m.timer) = (m.x, m.y, 0.); } else { self.send_warden(m, self.player.x, self.player.y); }
+            } return; }
             Mode::Flee => {
                 self.aim_field(m);
                 if !self.follow(m, Way::ToTarget, 6.2, WARDEN_R) || m.t > 14. || (m.tx - m.x).hypot(m.ty - m.y) < 1.5 { self.warden_forgets(m); }
@@ -685,6 +689,7 @@ impl World {
         match m.kind {
             MobKind::Warden => {
                 self.sim.warden.away_until = 0.;
+                m.flag = false;
                 if shoved && self.time > self.sim.warden.braced_until && !matches!(m.mode, Mode::Stagger | Mode::Flee) {
                     m.set(Mode::Stagger);
                     m.timer = WARDEN_STAGGER;
@@ -707,10 +712,16 @@ impl World {
                 if self.time < self.sim.warden.bit_until || m.mode == Mode::Flee { return; }
                 self.sim.warden.bit_until = self.time + 1.6;
                 self.sim.warden.wounds += 1;
+                let (knew, face) = (m.mode != Mode::Wander, m.face);
                 self.wound(m, 2, m.face + PI, 0., Cut::Ball { eye: V(m.x, m.y, 0.05), dir: V(1., 0., 0.) });
                 if m.mode == Mode::Dead { return; }
                 if self.sim.warden.wounds >= 2 { if spikes { self.deed(Deed::Routed); } self.rout(m); }
-                else { m.set(Mode::Stagger); m.timer = 1.6; self.emit(Ev::WardenStagger, m.x, m.y, 0.); }
+                else {
+                    m.set(Mode::Stagger);
+                    m.timer = 1.6;
+                    if spikes && !knew { (m.flag, m.face) = (true, face); }
+                    self.emit(Ev::WardenStagger, m.x, m.y, 0.);
+                }
             }
             MobKind::Harrier => { if spikes { self.deed(Deed::Spiked); } self.die(m); }
             _ => self.die(m),
