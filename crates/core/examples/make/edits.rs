@@ -4,7 +4,7 @@
 use gem_matter::bank::MEETINGS;
 use gem_matter::{Meet, Stuff, sheet, trial};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const BODIES: &str = "crates/matter/src/lib.rs";
 const BANK: &str = "crates/matter/src/bank.rs";
@@ -53,7 +53,7 @@ impl Src {
     /// The source this was built from, or the one it is run in.
     pub fn here() -> Src {
         let from = std::env::current_dir().unwrap_or_default();
-        let root = from.ancestors().find(|d| d.join(BANK).is_file()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")));
+        let root = from.ancestors().find(|d| d.join(BANK).is_file()).map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap().to_path_buf());
         Src { root, was: BTreeMap::new(), now: BTreeMap::new() }
     }
     fn file(&mut self, at: &str) -> Result<&mut String, String> {
