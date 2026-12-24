@@ -1490,11 +1490,11 @@ impl World {
             let t = &self.floor.things[i];
             if t.gone { continue; }
             let (x, y) = (t.x, t.y);
-            // Whoever is on another level is not on it, nor within reach.
-            let mine = self.level_with(x, y);
+            // Whoever is on another level is not on it, nor within reach. The height there is dear: only what is near asks for it.
+            let near = |w: &World| (w.player.x - x).hypot(w.player.y - y) < 0.75 && w.level_with(x, y);
             match t.kind {
-                Charges => if mine && self.player.charges < CHARGES_MAX && (self.player.x - x).hypot(self.player.y - y) < 0.75 { let n = t.n; self.floor.things[i].gone = true; self.add_charges(n); }
-                Slip => if mine && (self.player.x - x).hypot(self.player.y - y) < 0.75 { self.reads_slip(i); }
+                Charges => if self.player.charges < CHARGES_MAX && near(self) { let n = t.n; self.floor.things[i].gone = true; self.add_charges(n); }
+                Slip => if near(self) { self.reads_slip(i); }
                 Spikes | Flag | Dart => self.trap_step(i),
                 Bomb if t.on => {
                     let t = &mut self.floor.things[i];
