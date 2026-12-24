@@ -366,8 +366,8 @@ mod tests {
     const W: usize = 40;
     fn bridge(n: usize, stuff: Stuff, f: impl Fn(usize) -> f32) -> Vec<Board> { (0..n).map(|k| Board { tile: 5 * W + 5 + k, stuff, thick: 0.25, left: 1., heat: 0, frail: 0, rests: [k == 0, k == n - 1, false, false], lies: false, load: f(k) }).collect() }
     fn most(b: &[Board]) -> f32 { Frame::over(W, b).bays.iter().map(Bay::share).fold(0., f32::max) }
-    /// What a delver weighs, about.
-    const BODY: f32 = 4000.;
+    /// What the Vagrant weighs as they come down, about: see `heft`.
+    const BODY: f32 = 5700.;
 
     #[test]
     fn a_deck_bears_by_its_stuff_and_its_length() {

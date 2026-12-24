@@ -26,6 +26,7 @@ pub mod falls;
 pub mod heights;
 pub mod levels;
 mod heat;
+pub mod heft;
 pub mod map;
 pub mod events;
 pub mod flow;

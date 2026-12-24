@@ -4,23 +4,23 @@
 //! any more goes by `decks_step`.
 
 use crate::frame::{Board, Frame};
+use crate::map::is_hung;
 use crate::state::*;
 use crate::tuning::{DT, falls::DECKS_EVERY, frame::*};
 
-impl Mob {
-    /// What there is of it, in grains of stone.
-    pub(crate) fn weighs(&self) -> f32 { if self.body.skin.is_empty() { crate::shards::made_weight(self.figure()) } else { crate::shards::weight(self.figure(), &self.body) } }
-}
 impl World {
     /// A bridge as it is now, and all that is on it.
     fn boards_of(&self, span: u16) -> Vec<Board> {
         let f = &self.floor;
         let on = |tile: usize| {
             let k = f.tiles.len() + f.deck_over(tile).unwrap_or(0);
-            let me = if self.player_place() == k && self.player.vz == 0. { DELVER_WEIGHS } else { 0. };
-            // A piece that has come down on it, by where its middle is.
-            let lies: f32 = self.lost.iter().filter_map(|l| l.shard.as_ref().filter(|s| s.hinge_free() && l.v.len() < 1. && f.place(l.at.0, l.at.1, l.at.2 + f.ground_at(l.at.0, l.at.1)) == k).map(|s| s.mass)).sum();
-            me + lies + self.mobs.iter().filter(|m| !m.gone && !m.flies() && m.vz == 0. && self.mob_place(m) == k).map(Mob::weighs).sum::<f32>()
+            let me = if self.player_place() == k && self.player.vz == 0. { self.player.heft(self.delver) } else { 0. };
+            // What has come down on it, by where its middle is, be it a piece of a roof or a sword.
+            let lies: f32 = self.lost.iter().filter(|l| l.shard.as_ref().is_none_or(|s| s.hinge_free()) && (l.rests || l.v.len() < 1.)).filter(|l| f.place(l.at.0, l.at.1, l.at.2 + f.ground_at(l.at.0, l.at.1)) == k).map(|l| l.shard.as_ref().map_or_else(|| crate::shards::weight(l.figure, &l.body), |s| s.mass)).sum();
+            // What stands on it. Its own planks have their foot under its face, and are the deck.
+            let top = f.deck_over(tile).map_or(f32::MAX, |d| f.deck_faces(d).1);
+            let stands: f32 = f.things.iter().filter(|t| !t.gone && f.idx(t.x, t.y) == tile && !is_hung(t.kind) && f.foot_of(t) > top - 0.01).map(|t| self.thing_heft(t)).sum();
+            me + lies + stands + self.mobs.iter().filter(|m| !m.gone && !m.flies() && m.vz == 0. && self.mob_place(m) == k).map(Mob::heft).sum::<f32>()
         };
         f.decks.iter().enumerate().filter(|(_, d)| d.span == span && d.raft == 0).map(|(k, d)| {
             let tile = d.tile as usize;
@@ -78,6 +78,19 @@ impl World {
         for s in p.body.skin.iter_mut().skip(keep) { s.held = false; }
         p.body.left = p.body.skin.iter().filter(|s| s.held).count() as u32;
         self.props.push(p);
+    }
+    /// What stands there is set down as one thing at another place, so high, as if it had been carried there.
+    pub fn lab_set_down(&mut self, i: usize, x: f32, y: f32, z: f32) {
+        let body = self.unprop(i).body;
+        let mut parts = vec![];
+        let Some(figure) = crate::props::stand(&self.floor.things[i], 0., &mut parts) else { return };
+        let (up, id) = (z - self.floor.ground_at(x, y), self.sim.next_id);
+        let t = &mut self.floor.things[i];
+        t.gone = true;
+        let (at, by) = (gem_matter::V(x, y, up), gem_matter::V(x - t.x, y - t.y, up));
+        for p in &mut parts { p.at = p.at + by; }
+        self.sim.next_id += 1;
+        self.lost.push(crate::lost::Lost { id, figure, body, parts, at, v: Default::default(), spin: Default::default(), rests: true, t: 0., owner: u32::MAX, suit: None, shard: None });
     }
     fn middle(&self, tile: usize) -> (f32, f32) { let w = self.floor.w as usize; ((tile % w) as f32 + 0.5, (tile / w) as f32 + 0.5) }
 }
