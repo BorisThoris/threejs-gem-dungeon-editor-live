@@ -235,9 +235,10 @@ impl Game {
             let (s, c) = view.yaw.sin_cos();
             *p = Input {
                 mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, shove: p.shove | h.shove, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
-                bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, power: p.power | h.power,
+                bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, power: p.power | h.power,
             };
-        } else { *p = Input::default(); }
+        // What was thrown out of the satchel's window goes all the same, to where the eyes were left.
+        } else { *p = if p.toss { Input { slot: p.slot, toss: true, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { Input::default() }; }
         if self.lab { let mut p = std::mem::take(&mut self.pending); self.hand(&mut p); self.pending = p; }
         let (Some(w), p, view) = (&mut self.world, &mut self.pending, &mut self.view) else { return };
         // A blow that lands holds the world still for a moment.
@@ -347,6 +348,8 @@ impl Game {
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
             (Action::UseItem(i), Some(w)) => { let e = w.use_item(i); if !e.is_empty() { self.ui.say(&e); } self.events.append(&mut w.events); }
+            // From the hand, as from the belt: it goes with the next step.
+            (Action::Toss(i), _) => (self.pending.slot, self.pending.toss) = (i as u8 + 1, true),
             (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
             (Action::Equip(k), Some(w)) => { let e = w.equip(k); if !e.is_empty() { self.ui.say(&e); } }
@@ -379,6 +382,8 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Snuff) => Between::Snuff,
         Action::Work(Work::Mould(s)) => Between::Mould(*s),
         Action::Work(Work::Heat) => Between::Heat,
+        // It is one step's intent like any other, and on the tape as that.
+        Action::Toss(_) => return None,
         Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) => return None,
     })
 }
@@ -473,6 +478,8 @@ mod tests {
                 200 => g.act(Action::Swap(0, 1)),
                 300 => { g.act(Action::Pause(true)); g.act(Action::Equip(Weapon::Pistol)); }
                 310 => { g.act(Action::UseItem(1)); g.act(Action::Pause(false)); }
+                330 => { g.act(Action::Pause(true)); g.act(Action::Toss(0)); g.act(Action::Pause(false)); }
+                333 => assert!(g.world.as_ref().unwrap().lost.iter().any(|l| l.goods().is_some()), "it is out of the window and in the air"),
                 _ => {}
             }
         }

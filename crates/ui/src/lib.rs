@@ -156,7 +156,8 @@ pub enum Action {
     Start { delver: Delver, seed: Option<u32> }, Resume, Pause(bool), Quit, Exit,
     /// At a forge, an anvil or lit coals: one of the things `World::bench` lists.
     Work(gem_core::craft::Work),
-    UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>),
+    UseItem(usize), /// Out of that place of the satchel, to where the player looks.
+    Toss(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>),
     /// At the crossroads: face the Crown Warden, or go round again at double the danger. Also offered after winning.
     FaceCrown, ContinueCycle,
     /// At the crossroads: leave now with the haul, which is a win.

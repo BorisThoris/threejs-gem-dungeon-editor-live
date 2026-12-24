@@ -220,7 +220,7 @@ fn talkers(seed: u32) -> World {
 ///     walls Stone 1 (the lab's room from here on, with a wall of that biome so many tiles thick across it, at x 7) | blocks X Y FROM TO (out of that tile of it, between two heights)
 ///     cage SEED Iron|Wood|Ice (on a real floor from here on, before an alcove behind bars of that; says where they and the pan are)
 ///     thin SEED (on a real floor from here on, before its first thin ground)
-///     stain Brittle|Frost|Char|Rust|Eaten 0.8 (everybody, and furniture nearer than three tiles, as if that had been done to them) | thing Crate|Barrel|Table|Statue|Urn X Y
+///     stain Brittle|Frost|Char|Rust|Eaten 0.8 (everybody, and furniture nearer than three tiles, as if that had been done to them) | thing Crate|Barrel|Table|Statue|Urn|Spikes X Y
 ///     soak Water|Oil|Blood|Bile X Y [H] (what stands there, up to that height) | dry X Y [H] | freeze X Y [H] | leaf X Y (a door that stands by itself)
 ///     secret SEED hollow|flame|Slip|ice|iron|crystal|gold|Statue|Pillar|Crate|Barrel|Charred|Bled|Disarmed|Eaten|Dug (on a real floor from here on, before the first of those) | odd SEED evening|mousehole|bakery|snore|cupboard|lake|kitchen|supper|queue|brittle|cloud|exchange|tabletop (the same with one of those, finished or not) | stand F S (F forward and S to the right of where one stands)
 ///     house N (the place above from here on, and the house there with N stuffs known)
@@ -269,6 +269,10 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "walk" => (secs, input.mx, input.my) = (n(3), n(1), n(2)),
             "run" => (secs, input.mx, input.my, input.sprint) = (n(3), n(1), n(2), true),
             "use" => (secs, input.use_) = (0.017, true),
+            // What hangs in that place of the belt, thrown or laid down. `has Bomb Snare` fills it first.
+            "toss" => (secs, input.slot, input.toss) = (0.017, n(1) as u8, true),
+            "has" => world.player.items = w[1..].iter().map(|n| *gem_core::Item::ALL.iter().find(|i| format!("{i:?}") == *n).unwrap_or_else(|| panic!("no item called {n}"))).collect(),
+            "raise" => s.game.ui.raised = w.get(1).and_then(|v| v.parse::<usize>().ok()).map(|v| v - 1),
             "draw" => { world.equip(gem_core::Weapon::Pistol); secs = 0.8; }
             "shoot" => (secs, input.attack) = (1.3, true),
             "hold" => (held, awake) = (true, w.get(1) == Some(&"awake")),
@@ -293,7 +297,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 assert!(world.lab_damp(deed, n(k), n(k + 1), 0.7, high) > 0, "nothing stands there: {line:?}");
             }
             "leaf" => world.lab_leaf(n(1), n(2)),
-            "thing" => { use gem_core::map::ThingKind::*; let k = [Crate, Barrel, Table, Brazier, Statue, Urn, Dart, Ward, Font, Sac, Bomb].into_iter().find(|k| format!("{k:?}") == w[1]).expect("a thing"); world.floor.add_thing(k, n(2), n(3), 0).on = k == Brazier; }
+            "thing" => { use gem_core::map::ThingKind::*; let k = [Crate, Barrel, Table, Brazier, Statue, Urn, Dart, Ward, Font, Sac, Bomb, Spikes].into_iter().find(|k| format!("{k:?}") == w[1]).expect("a thing"); world.floor.add_thing(k, n(2), n(3), 0).on = k == Brazier; }
             "till" => { mode = Some(w[1].to_string()); secs = 20.; }
             "roll" => { rolling = true; if reel.is_none() { reel = Some(Reel::new(s, &format!("{dir}/{}.mp4", w[1]), 60.)); } }
             "rest" => rolling = false,

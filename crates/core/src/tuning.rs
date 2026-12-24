@@ -389,6 +389,31 @@ pub mod lying {
     pub const LOOKS_EVERY: u32 = 64;
     pub const BESIDE: i32 = 8;
 }
+/// What is thrown or put down out of the satchel: see `crate::tossing`.
+pub mod tossing {
+    /// How far off the feet a hand lays something down, in tiles, and how near them at the least.
+    pub const ARM: f32 = 1.25;
+    pub const FEET: f32 = 0.35;
+    /// How far before the eyes it leaves the hand that throws, and how high that is; and how high the one that lays down.
+    pub const HAND: f32 = 0.35;
+    pub const HIGH: f32 = 1.15;
+    pub const LAID: f32 = 0.2;
+    /// Tiles a second of what weighs as much as `lying::LIGHT`: with all one has, and over the ground when a place is meant that is
+    /// looked at. How far off that may be, and how much of the way is made in the air: the rest it slides.
+    pub const THROWS: f32 = 9.;
+    pub const LOBS: f32 = 5.;
+    pub const SHORT: f32 = 0.95;
+    pub const FAR: f32 = 6.;
+    /// What is thrown with care loses this share of its way with every step that it touches something: flasks are round.
+    pub const STAYS: f32 = 0.8;
+    /// It rises no higher than this over the hand: there are lintels, and lamps on chains.
+    pub const RISES: f32 = 0.45;
+    /// The least it is in the air, in seconds; how much over the line of the eyes it goes when they are on nothing near; and how
+    /// fast it turns, in radians a second.
+    pub const UP: f32 = 0.35;
+    pub const LIFT: f32 = 0.2;
+    pub const TURNS: f32 = 6.;
+}
 pub mod shards {
     /// How many there may be at once, and how many grains it takes to be one.
     pub const MOST: usize = 40;

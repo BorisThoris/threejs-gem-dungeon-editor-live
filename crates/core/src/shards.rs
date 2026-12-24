@@ -140,6 +140,8 @@ impl Shard {
     }
     /// It strikes nobody until it has lain.
     pub(crate) fn spares(&mut self) { self.struck = true; }
+    /// The player threw it: it is their blow, and does not fall on them.
+    pub(crate) fn sent_by_you(&mut self) { self.yours = true; }
     /// Whatever happens to it, it stays whole and is there.
     fn keeps(&self) -> bool { self.goods.is_some() }
     /// Where it is on its way down: going over, about to break, or one of several that broke off together.
@@ -1043,7 +1045,7 @@ impl World {
         // Ground that drops or rises under its middle does not move it.
         l.at.2 += g - self.floor.ground_at(l.at.0, l.at.1);
         // The longer it has been at it, the sooner it lies.
-        if touching { let tired = 1. - (l.t * 0.02).min(0.08); (l.v, l.spin) = (l.v * (0.992 * tired), l.spin * (0.975 * tired)); }
+        if touching { let tired = (1. - (l.t * 0.02).min(0.08)) * if s.yours && s.keeps() { crate::tuning::tossing::STAYS } else { 1. }; (l.v, l.spin) = (l.v * (0.992 * tired), l.spin * (0.975 * tired)); }
         // By a chain that is taut it lies as it would on something, and so does what has the air to lie on: with all that is on it.
         touching |= s.moored > 0 && s.pull() < 0. || s.pull().abs() < HANGS;
         let slow = l.v.dot(l.v) + l.spin.dot(l.spin) * s.reach * s.reach < 0.05;
