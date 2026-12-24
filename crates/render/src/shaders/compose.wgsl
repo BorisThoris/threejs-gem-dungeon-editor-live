@@ -21,21 +21,30 @@ fn shown(lamps: vec3f, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3
     // Beyond the lamp: only enough to doubt what you see.
     let faint = g.amb.rgb * (0.6 + 0.4 * n.z + 0.35 * max(dot(n, to_eye), 0.0)) * exp(-away * g.amb.a);
     let day = daylight(p, n, faint);
-    return vec4f(color.rgb * (band(lamplight(light, day.sky) * day.lamp, dots) + day.light) + color.rgb * glow_of(color.a) * 2.6, day.sky);
+    var lamp = lamplight(light, day.sky) * day.lamp; var open = day.light;
+    if (ABOVE) {
+        // An eye takes for white what throws everything back, and sees only a tint of the lamp on it. What is that bright is held
+        // back early, or all its hollows would drown in white.
+        let white = white_of(color.rgb);
+        if (white > 0.0) {
+            lamp = mix(lamp, vec3f(max(lamp.r, max(lamp.g, lamp.b))) * vec3f(1.0, 0.92, 0.80), 0.65 * white);
+            lamp = mix(lamp, rolled(lamp, 0.3, 0.6), white); open = mix(open, rolled(open, 0.8, 0.5), white);
+        }
+    }
+    return vec4f(color.rgb * (band(lamp, dots) + open) + color.rgb * glow_of(color.a) * 2.6, day.sky);
 }
 /// The least there is to see by, whatever has gone out. Every grain holds a little ether, and that glimmers in the grain's own
 /// colour, too faintly for any but an eye that has no other light. No rule counts it, and nobody is found by it.
-const LEAST: f32 = 0.030;
 /// So far off, in tiles, all of it is seen; and by there no more than a trace, for the big shapes.
 const LEAST_NEAR: f32 = 2.0;
 const LEAST_FAR: f32 = 11.0;
 const LEAST_TRACE: f32 = 0.12;
-fn least(c: vec3f, color: vec3f, px: vec2i, p: vec3f, n: vec3f, to_eye: vec3f, away: f32, thick: f32, dots: f32) -> vec3f {
+fn least(c: vec3f, color: vec3f, px: vec2i, p: vec3f, n: vec3f, to_eye: vec3f, away: f32, dots: f32) -> vec3f {
     let own = max(luma(color), 0.002); let now = luma(c);
     // The way a surface faces is what tells a wall from a floor and a step from its edge; what faces down has least.
     let shape = 0.22 + 0.42 * max(n.z, 0.0) + 0.42 * max(dot(n, to_eye), 0.0) + 0.1 * min(n.z, 0.0);
     // Pale stuff more than soot. Smoke, steam and the like take little of it close by, and more further off.
-    let want = LEAST * shape * (0.25 + 2.4 * pow(own, 0.7)) * mix(1.0, LEAST_TRACE, smoothstep(LEAST_NEAR, LEAST_FAR, away)) * (1.0 - 0.65 * thick * smoothstep(3.0, 7.0, away)) * (0.92 + 0.16 * dots);
+    let want = LEAST * shape * (0.25 + 2.4 * pow(own, 0.7)) * mix(1.0, LEAST_TRACE, smoothstep(LEAST_NEAR, LEAST_FAR, away)) * (0.92 + 0.16 * dots);
     // Only what is darker than that is raised, and only up to it: where there is light nothing changes.
     if (now >= want) { return c; }
     return c + mix(vec3f(0.85, 1.0, 1.2), color / own, 0.8) * max(want * (1.0 - 0.6 * cornered(px, p, n, away)) - now, 0.0);
@@ -89,7 +98,7 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
     if (bare && !ABOVE) { return vec4f(0.0, 0.0, 0.0, 1.0); }
     let ahead = ray(at.xy); let way = normalize(ahead);
     var p = g.eye.xyz + way * 200.0; var n = vec3f(0.0); let grid = bayer(px); var away = 200.0; var dots = grid;
-    var lit = vec3f(0.0); var slant = 0.0; var lamps = vec4f(0.0); var sky = 0.0; var veiled = 0.0;
+    var lit = vec3f(0.0); var slant = 0.0; var lamps = vec4f(0.0); var sky = 0.0;
     let gloss = gloss_of(color.a);
     // By how it shines: from 4 of 15 stone that is damp, from 7 a pool (or iron), 15 standing water.
     var wet = false; var pool = false; var water = false; var lie = vec4f(0.0); var out_way = way; var up = way;
@@ -142,40 +151,8 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
         if (water) { lit = in_water(lit, back, lamps * g.out_.y, slant, abs(lie.w) < 0.045, out_way, sky); }
         c = far_off(lit, p, away, sky);
     }
-    // The lantern's beam hangs in the dust: a soft cone, streaked where the dust is thicker. It is dust near the lamp that shows:
-    // in a great room, with no wall to cut the beam short, all of it would stand there as a lit block, so the deeper the view the less of it.
-    let beam_ = beam(way); let cone = select(beam_ * beam_ * dust(sky), 0.0, bare) * g.hand_color[0].a;
-    if (cone > 0.01) {
-        let end = min(away, 11.0);
-        var dust = 0.0;
-        for (var k = 0; k < 5; k++) {
-            let s = (f32(k) + grid) / 5.0;
-            let q = g.eye.xyz + way * end * s;
-            let thick = noise(q.xy * 0.9 + vec2f(q.z * 1.3 + g.eye.w * 0.11, g.eye.w * 0.07)) * noise(q.xy * 3.1 - vec2f(g.eye.w * 0.2, q.z * 2.7));
-            dust += thick * exp(-s * end * 0.5) * smoothstep(0.3, 1.5, s * end);
-        }
-        let glow = dust / 5.0 * end * mix(0.28, 0.05, smoothstep(3.0, 12.0, away)) * cone * g.hand_color[1].a;
-        c += vec3f(1.0, 0.6, 0.27) * (floor(glow * 200.0 + grid) / 200.0) * 0.4;
-    }
-    if (g.air.x > 0.0 && !bare) {
-        // Smoke: what is behind it goes grey and then goes, in rolls that are as coarse as everything else.
-        let end = min(away, 14.0);
-        var thick = 0.0;
-        for (var k = 0; k < 6; k++) {
-            let q = g.eye.xyz + way * end * (f32(k) + grid) / 6.0;
-            let s = smoke_at(q);
-            if (s > 0.004) { thick += s * (0.35 + 1.3 * noise(q.xy * 1.3 + vec2f(q.z * 2.0 - g.air.y * 0.16, g.air.y * 0.11))); }
-        }
-        let much = 1.0 - exp(-thick * end / 6.0 * 0.75 * g.air.x);
-        let veil = floor(much * 10.0 + grid) / 10.0;
-        // However thick, it leaves half of what is a few steps off: nobody is blind in it either.
-        veiled = min(veil, mix(0.5, 0.88, smoothstep(4.0, 10.0, away)));
-        // It is seen by whatever light there is behind it and round it.
-        let light = min(light_at(px).rgb * g.out_.y, vec3f(1.2));
-        c = mix(c, g.amb.rgb * 0.25 + vec3f(0.007, 0.005, 0.004) + light * vec3f(0.066, 0.05, 0.038), veiled);
-    }
     c = weathered(c, px, p, n, way, away);
     // Under the open sky the night has its own light.
-    if (!bare && sky < 1.0) { c = mix(least(c, color.rgb, px, p, n, -way, away, veiled, dots), c, sky); }
+    if (!bare && sky < 1.0) { c = mix(least(c, color.rgb, px, p, n, -way, away, dots), c, sky); }
     return vec4f(c / g.out_.y, 1.0);
 }

@@ -39,8 +39,11 @@ pub struct Game {
     pub tools: Tools,
     /// Whether runs are put on tape, and the one that is, or was last.
     taping: bool, tape: Option<Recorder>, /// The day whose dungeon this is, as long as the run counts.
-    day: Option<u32>, /// The step of drawing that was found for this device, and the patience with it.
-    step: Option<(usize, f32)>,
+    day: Option<u32>,
+    /// A run has been begun or come back to, and the shell has yet to ask whether its floor can be drawn.
+    pub entered: bool, /// The step of drawing that was found for this device, and the patience with it.
+    step: Option<(usize, f32)>, /// Whether the run that is saved goes on below ground.
+    below: bool,
 }
 
 impl Game {
@@ -52,12 +55,14 @@ impl Game {
         if saved.is_empty() { settings.calm = web_sys::window().and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten()).is_some_and(|m| m.matches()); }
         crate::keys::fill(&mut settings.keys);
         let saved = store.get("run");
-        let saved = if World::resume(&saved).is_some() { saved } else { String::new() };
+        let kept = World::resume(&saved);
+        let below = kept.as_ref().is_some_and(|w| !w.is_above());
+        let saved = if kept.is_some() { saved } else { String::new() };
         let step = store.get("step").split_once(' ').and_then(|(s, p)| Some((s.parse().ok()?, p.parse().ok()?)));
         Game {
             world: None, ui: Ui::new(atlas), out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, hub: false, dives: 0, lab: false, tools: Tools::default(),
-            taping: false, tape: None, day: None, step,
+            taping: false, tape: None, day: None, entered: false, step, below,
         }
     }
 
@@ -104,13 +109,14 @@ impl Game {
     }
     fn roll(&mut self, start: Start) { if self.taping { self.tape = self.world.as_ref().and_then(|w| Recorder::new(start, w)); } }
     /// Shows a world that somebody else moves: its time stands still here, and whatever is in its `events` is seen and heard.
-    pub fn watch(&mut self, w: World) { self.enter(w); self.tools.still = true; }
+    pub fn watch(&mut self, w: World) { self.enter(w); (self.tools.still, self.entered) = (true, false); }
     fn enter(&mut self, w: World) {
         self.tools.rest();
         (self.tape, self.day) = (None, None);
         (self.counted, self.dives) = (w.stats.taken, w.ways.dives);
         self.view = View { yaw: w.player.face, pitch: 0. };
         (self.world, self.paused, self.owed, self.held, self.over, self.pending) = (Some(w), false, 0., 0., false, Input::default());
+        (self.entered, self.ui.wait) = (!self.lab, false);
         self.save();
     }
     /// The room for trying things in. It leaves no trace: no run is counted, and the one that is saved stays saved.
@@ -129,6 +135,9 @@ impl Game {
         self.lab = true;
         self.enter(w);
     }
+    /// At the title: whether what most will choose there leads to the yard, a new run or the one that is saved.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(crate) fn yard_next(&self) -> bool { self.world.is_none() && self.out.screen == gem_ui::Screen::Title && self.hub && (self.saved.is_empty() || !self.below) }
     /// How finely this device can draw, as the renderer has found out, and how long to be content with that. The player's own choice is a setting.
     pub(crate) fn keep_step(&mut self, found: (usize, f32)) {
         if self.step == Some(found) || self.step.is_none() && found.0 == 0 { return; }
@@ -144,6 +153,7 @@ impl Game {
         // At the title there is nothing to save, and what is saved stays: only `Quit` and the end of a run clear it.
         let Some(w) = &self.world else { return };
         let now = w.checkpoint();
+        self.below = !w.is_above();
         if now != self.saved { self.saved = now.to_string(); self.store.put("run", &self.saved); }
     }
 
@@ -169,7 +179,7 @@ impl Game {
     fn step(&mut self, dt: f32, hands: &Hands) {
         let playing = self.playing();
         let Some(w) = &mut self.world else { return };
-        if self.paused { return; }
+        if self.paused || self.ui.wait { return; }
         let view = &mut self.view;
         if playing && self.bot.is_none() && w.player.act != Act::Dead {
             view.yaw = (view.yaw + hands.look.0).rem_euclid(std::f32::consts::TAU);
@@ -308,6 +318,8 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Mend { .. }) => Between::Mend,
         Action::Work(Work::Bind(s)) => Between::Bind(*s),
         Action::Work(Work::Snuff) => Between::Snuff,
+        Action::Work(Work::Mould(s)) => Between::Mould(*s),
+        Action::Work(Work::Heat) => Between::Heat,
         Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) => return None,
     })
 }
@@ -451,6 +463,28 @@ mod tests {
         assert_eq!(Game::new(&gem_art::Atlas::load(), Store::Nowhere).kept_step(), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
+    /// The land's programs are made ahead at the title for who is about to see it, and for nobody else.
+    #[test]
+    fn the_title_knows_whether_the_yard_is_next() {
+        let dir = std::env::temp_dir().join(format!("gem-dungeon-next-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Opened anew, with the title on the screen.
+        let open = |hub: bool| { let mut g = Game::new(&gem_art::Atlas::load(), Store::Folder(dir.clone())); g.hub = hub; for _ in 0..3 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); } assert_eq!(g.out.screen, gem_ui::Screen::Title); g };
+        assert!(open(true).yard_next() && !open(false).yard_next());
+        // A run that is saved in the yard goes on there, and one below ground does not.
+        for (hub, next) in [(true, true), (false, false)] {
+            let mut g = open(hub);
+            g.start(Delver::ALL[0], Some(7));
+            assert!(!g.yard_next(), "in a run nothing is next");
+            g.leave();
+            assert_eq!(g.world.as_ref().unwrap().is_above(), hub);
+            let g = open(true);
+            assert!(!g.saved.is_empty());
+            assert_eq!(g.yard_next(), next);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     /// What was found out and what was said outlive the program, from a run; and from the lab neither does.
     #[test]
     fn what_was_learnt_is_there_next_time() {
@@ -497,6 +531,22 @@ mod tests {
         g.start(Delver::ALL[0], Some(8));
         let f = &g.world.as_ref().unwrap().floor;
         assert_eq!(f.flags[f.idx(64.5, 52.5)] & gem_core::map::SOLID, 0, "it is back in its niche");
+    }
+
+    /// Whoever begins or comes back to a run whose floor cannot be drawn yet looks at the card that names it, and misses nothing.
+    #[test]
+    fn time_waits_behind_the_card() {
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        g.start(Delver::ALL[0], Some(7));
+        assert!(std::mem::take(&mut g.entered), "the shell is not told");
+        g.ui.wait = true;
+        for _ in 0..30 { g.frame(1. / 60., &hands(Input::default(), (0.1, 0.))); }
+        assert!(g.out.screen == gem_ui::Screen::Floor && g.world.as_ref().unwrap().time == 0. && !g.entered);
+        g.ui.wait = false;
+        for _ in 0..30 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); }
+        assert!(g.out.screen == gem_ui::Screen::Play && g.world.as_ref().unwrap().time > 0.4);
+        g.lab(5);
+        assert!(!g.entered, "the lab has no card");
     }
 
     /// The lab with nobody in it, so nothing but the test holds the clock.
