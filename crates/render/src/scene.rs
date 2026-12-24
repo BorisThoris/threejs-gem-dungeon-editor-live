@@ -67,6 +67,7 @@ pub struct Scene {
 const PROPS: u32 = 1 << 30;
 pub(crate) const LOST: u32 = 1 << 29;
 pub(crate) const LEAVES: u32 = 1 << 28;
+const SHIELDS: u32 = 1 << 27;
 
 /// Light on the hand that holds it, before the lamp's own strength.
 const IN_HAND: f32 = 0.085;
@@ -255,6 +256,7 @@ impl Scene {
             if let Some(w) = s.world { out.wet = if m.body.damped() { 0. } else { w.tread.wet(m.id) }; }
             out.sick = m.body.ill;
             out.body(m.id, m.figure(), &m.body, g, flash, warn, |parts, spare| { m.stand(s.alpha, parts, spare); if close { self.near.note(m.id, m.figure(), &m.body, parts, g, casts); } }); }
+        if let Some(h) = &m.shield { out.body(SHIELDS | m.id, Figure::Shield, &h.body, g, 0., 0., |parts, spare| m.stand_shield(s.alpha, parts, spare)); }
         let up = (1. - m.h * 0.2).max(0.3) * if m.body.skin.is_empty() { 1. } else { (m.body.left as f32 / m.body.skin.len() as f32).sqrt() };
         if up > 0.05 { self.shade(x, y, g, r * up * 1.2, 0.6 * up); }
         if dead { return; }
@@ -418,7 +420,7 @@ impl Scene {
                 Pillar => 0.62, Barrel => 0.52, Crate => 0.6, Urn => 0.42, Statue => 0.58, Table => 0.62, Lectern => 0.45, Charges => 0.25, Stand => 0.55, Plinth => 0.58, Nest => 0.6, Rattle => 0.2,
                 Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35,
                 Jar => 0.3, Lodestone => 0.5,
-                Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post => 0.3, Lamp => 0.45,
+                Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post | Lamppost => 0.3, Lamp => 0.45,
                 Coffer => 0.55, Wonder => 0.7, Oak | Pine | Birch => 0.5, Bush => 0.6, Stump => 0.4, _ => 0.,
             };
             if r > 0. { self.shade(x, y, g, r, 0.55); }
@@ -788,8 +790,9 @@ fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
         Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.on as u8 as f32) },
         Wonder if t.n > 0 => still(gem_core::wonders::part(t), at, t.face),
         Coffer => open(gem_core::hoard::Case::of(t).figure(), t.on as u8 as f32),
-        Post => still(Figure::Post, at, askew), Cleat => still(Figure::Cleat, at, t.face), Boards => still(Figure::Boards, at, t.face),
+        Post => still(Figure::Post, at, askew), Cleat => still(Figure::Cleat, at, t.face), Boards => still(Figure::Boards, at, t.face), Bench => still(Figure::Bench, at, t.face),
         Lamp => Pose { dead: !t.on, ..still(Figure::Lamp, [t.x, t.y, t.t - 1.15], t.face) },
+        Lamppost => Pose { dead: !t.on, ..still(Figure::Lamppost, at, t.face) },
         Bomb if !t.on => still(Figure::Bomb, at, t.face),
         Oak | Pine | Birch | Bush | Stump | Log => { let Some((f, face)) = stance(t) else { return }; Pose { dead: t.kind == Stump && t.n == 1, ..still(f, at, face) } }
         Ore => still(gem_core::secrets::Ore::of(t).figure(), at, t.face), Slip => still(Figure::Scroll, at, askew),

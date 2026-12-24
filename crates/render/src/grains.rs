@@ -172,17 +172,16 @@ impl Grains {
     }
 
     /// What the player holds: `f` posed in the eye's own space, moved by `shift`, carried along with the eye and drawn
-    /// in front of everything, its iron as hot as `hot` says, 0 to 1. `body`: what is left of it. Says where its fire is, in the eye's space, if it has one.
-    pub fn held(&mut self, f: Figure, body: &Body, act: Act, t: f32, shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32) -> Option<V> {
+    /// in front of everything, its iron as hot as `hot` says, 0 to 1. `body`: what is left of it. Says where on the screen its fire is, -1 to 1 to the right and up, if it has one.
+    pub fn held(&mut self, f: Figure, body: &Body, act: Act, t: f32, shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32) -> Option<(f32, f32)> {
         let mut one = std::mem::take(&mut self.one);
         pose(f, act, t, &mut one);
-        // Framed for a view 640 wide at 430 pixels a unit; a wider or narrower view keeps them where they were on the screen.
-        let (sx, sy) = (cam.tan.0 * 430. / 320., cam.tan.1 * 430. / 180.);
+        let fit = crate::hands::Fit::of(f, cam.tan);
         let [e, r, u, w] = [cam.eye, cam.right, cam.up, cam.fwd].map(|v| V(v[0], v[1], v[2]));
-        let go = |v: V| w * v.0 + r * (v.1 * sx) + u * (v.2 * sy);
+        let go = |v: V| { let v = fit.put(v); w * v.0 + r * v.1 + u * v.2 };
         let from = self.parts.len() as u32;
         self.parts.extend(one.iter().map(|p| Part { at: e + go(p.at + shift), turn: gem_matter::R(go(p.turn.0), go(p.turn.1), go(p.turn.2)) }));
-        let fire = plan(f).flame.and_then(|(k, v)| one.get(k as usize).map(|p| p.put(v) + shift));
+        let fire = plan(f).flame.and_then(|(k, v)| one.get(k as usize).map(|p| p.put(v) + shift)).filter(|v| v.0 > 0.05).map(|v| fit.seen(v));
         self.one = one;
         let skin = self.skin(HELD | f as u32, f, body);
         self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., flash: 0., glow, cut: 99., flags: HAND });
