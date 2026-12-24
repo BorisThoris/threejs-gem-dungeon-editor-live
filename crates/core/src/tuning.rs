@@ -1957,6 +1957,17 @@ pub mod masonry {
     pub const HEAD: f32 = 1.75;
     pub const SEEN: (f32, f32) = (0.25, 2.5);
 }
+/// How whoever built a place cut and set its stones: see `crate::pieces`. In units.
+pub mod pieces {
+    pub struct Hand { /// The furthest a face stands out, and sits back. Most do far less.
+        pub out: f32, pub back: f32, /// How wide a joint is, from and to; how far round the edges are worn, and how much of a corner may be off.
+        pub joint: (f32, f32), pub edge: (f32, f32), pub chip: f32, /// How often a corner is off, and how far a stone is turned, in radians.
+        pub chips: f32, pub turn: f32 }
+    /// Squared stone, whatever stones there were, and wood.
+    pub const ASHLAR: Hand = Hand { out: 0.06, back: 0.04, joint: (0.02, 0.045), edge: (0.02, 0.06), chip: 0.12, chips: 0.18, turn: 0.015 };
+    pub const RUBBLE: Hand = Hand { out: 0.11, back: 0.09, joint: (0.04, 0.09), edge: (0.05, 0.12), chip: 0.18, chips: 0.45, turn: 0.05 };
+    pub const PLANKS: Hand = Hand { out: 0.03, back: 0.03, joint: (0., 0.03), edge: (0.01, 0.03), chip: 0.08, chips: 0.08, turn: 0. };
+}
 /// The few who live above: see `crate::folk`.
 pub mod folk {
     /// Tiles in a second, going about their day and running; for how long they run, and how far off is enough.
@@ -2762,6 +2773,36 @@ pub mod flakes {
     /// What a spore cap lets go; and the glass of a lantern, for which the bank has no row.
     pub const SPORES: [u8; 3] = [220, 172, 126];
     pub const PANE: [u8; 3] = [255, 226, 170];
+}
+
+/// Who sings out of doors: see `song`. Hours of the day, seconds, tiles.
+pub mod song {
+    /// When the first and the last begin, when the first and the last go to roost, and between which hours the morning's zeal goes.
+    pub const DAWN: (f32, f32) = (4.6, 6.2);
+    pub const DUSK: (f32, f32) = (18.5, 20.4);
+    pub const LULL: (f32, f32) = (7.5, 10.);
+    /// How much of the morning's zeal there is in the evening, and at noon.
+    pub const EVENING: f32 = 0.75;
+    pub const NOON: f32 = 0.35;
+    /// Degrees at which the last one is silent and the first is quite at ease; and how fast it blows when it is no longer worth it.
+    pub const COLD: (f32, f32) = (2., 8.);
+    pub const GALE: (f32, f32) = (3.5, 7.);
+    /// The share of trees with a bird in them, and with an owl.
+    pub const BIRDS: f32 = 0.35;
+    pub const OWLS: f32 = 0.03;
+    /// How far off one is heard at all.
+    pub const FAR: f32 = 30.;
+    /// Seconds between two times that one may sing.
+    pub const EVERY: (f32, f32) = (6., 17.);
+    /// Whoever moves this near its trunk silences it, and for so many seconds; so does a noise that goes this far, all the way it goes.
+    pub const UNDER: f32 = 3.5;
+    pub const QUIET: (f32, f32) = (9., 22.);
+    pub const FRIGHTS: f32 = 7.;
+    /// How high it sits, and the steps between two looks.
+    pub const PERCH: f32 = 3.2;
+    pub const TICK: u32 = 12;
+    /// The song that is an owl's: those before it are for the day.
+    pub const OWL: u8 = 5;
 }
 
 /// What pours and heaps (`heaps.rs`).

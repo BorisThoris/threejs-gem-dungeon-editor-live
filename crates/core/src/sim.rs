@@ -13,7 +13,7 @@ use crate::tuning::{*, building::{DOOR_BLAST, WALL_REACH}};
 #[derive(Default, Clone)]
 pub struct Hidden {
     pub rng: Option<Rng>,
-    pub drips: crate::drips::Drips,
+    pub drips: crate::drips::Drips, pub songs: crate::song::Songs,
     /// Where bodies may not stand; the same with bars and grates ignored; where the Warden will not go; where sound stops.
     /// What hangs in the air about the player: see `blind`.
     pub scent: crate::blind::Scent, /// Until when nobody else begins a blow on the first floor: see `fair`.
@@ -110,7 +110,7 @@ crate::pack::pack!(Hidden {
     wards, warden, bought, heat_band, lab, books_used, draft_at, next_id, plate_under, door_shut_at, beat_t, same_side, lure_key, nest_rev, lore_seed, checkpoint,
     pitch, swing_tilt, stolen, pulled, told_husk, edge, told_dull, coming, pieces, doused, sparks, hiss_at, frost_at, beat, sink, to_errand, errand_key,
     caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, jolts, wants, sprung, rained, buried, scent, soothes_at, bursts, commission, rounds, answers,
-    drips, reels_until, closes, force, fell, falls_free, fell_on, used, spans_ask, felt, rung, live, fist, brews, turn_at, told_pull,
+    drips, songs, reels_until, closes, force, fell, falls_free, fell_on, used, spans_ask, felt, rung, live, fist, brews, turn_at, told_pull,
 } anew {
     // Filled for each noise before anybody asks it. `World::save_again` gives it its size.
     ear: Field::default(),

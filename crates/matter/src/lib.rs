@@ -47,6 +47,7 @@ pub mod elder;
 pub mod garden;
 mod holds;
 pub mod roots;
+pub mod joint;
 pub mod lay;
 mod cases;
 mod wonders;

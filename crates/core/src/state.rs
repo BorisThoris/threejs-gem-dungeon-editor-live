@@ -416,6 +416,8 @@ pub enum Ev {
     Drip,
     /// Grains fly off something, and are not kept. n: which way, or over 9 for every way. cells: a `flakes::Flakes`.
     Off,
+    /// A bird sings in its tree. n: which song. cells: its pitch of 64, and which way it says it this time. See `song`.
+    Sings,
     /// A stuff takes a place in the player. n: how much of a whole one. cells: the `Place`, and the stuff above it. For the next two as well.
     LimbSets,
     /// Some of it comes off again. n: the share that is left.

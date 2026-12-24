@@ -125,7 +125,7 @@ impl Scene {
             self.prints(s, w);
             m.free(&w.grains, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
         }
-        self.furniture(s, atlas, fx, m);
+        self.furniture(s, atlas, m);
         self.standing(s, m);
         self.doors(s, atlas, m);
         for b in &fx.bolts { m.put(Pose { glow: 0.2, ..still(Figure::DartBolt, [b.x, b.y, b.h], b.dir) }); }
@@ -424,7 +424,7 @@ impl Scene {
     }
 
     /// What lies flat, what moves, and the shadows and gleams of all of it.
-    fn furniture(&mut self, s: &Shot, atlas: &Atlas, fx: &mut Fx, out: &mut Grains) {
+    fn furniture(&mut self, s: &Shot, atlas: &Atlas, out: &mut Grains) {
         use ThingKind::*;
         let f = s.floor;
         let eye = s.cam.eye;
