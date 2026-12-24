@@ -103,8 +103,8 @@ impl Ears {
         if key != self.floor { self.seem.clear(); self.walk = Field::new(f); self.floor = key; self.asks = 0.; }
         self.stale = 0.1;
         // What would get from here to there gets from there to here: one noise at the ears answers for all others.
-        // With as many specks as a near one has: it is asked ten times a second, and by things close by.
-        self.way.sends(w, x, y, EARSHOT, SPECKS);
+        // With as many specks as a near one has: it is asked ten times a second, and by things close by. What is the same is kept.
+        self.way.keeps(w, x, y, EARSHOT, SPECKS);
         self.seem.resize(f.tiles.len(), (0., 0.));
         for (was, now) in self.seem.iter_mut().zip(self.way.ways()) {
             let Some(now) = now else { *was = (0., 0.); continue };
