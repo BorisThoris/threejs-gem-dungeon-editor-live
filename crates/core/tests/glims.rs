@@ -7,7 +7,7 @@ use gem_core::{Delver, Input, LightKind, World};
 
 fn glims(w: &World) -> Vec<usize> { w.floor.things.iter().filter(|t| !t.gone && t.kind == ThingKind::Glim).map(|t| t.id).collect() }
 
-/// Where one comes in or in the next room, where one goes down or in the room before, and never three dark rooms in a row between.
+/// Where one comes in or in the next room (where a run begins, by the third), where one goes down or in the room before, and never three dark rooms in a row between.
 #[test]
 fn no_floor_is_without_them() {
     let (mut floors, mut lit, mut rooms, mut near, mut ends) = (0, 0, 0, 0, 0);
@@ -18,7 +18,8 @@ fn no_floor_is_without_them() {
         let way = way_down(&w.floor);
         let has: Vec<bool> = way.iter().map(|r| all.iter().any(|&i| w.floor.things[i].room == *r)).collect();
         floors += 1; lit += all.len(); rooms += way.len();
-        near += has.iter().take(2).any(|h| *h) as u32;
+        // Where a run begins none may be in view, so there it is one room later.
+        near += has.iter().take(if depth == 1 { 3 } else { 2 }).any(|h| *h) as u32;
         ends += has.iter().rev().take(2).any(|h| *h) as u32;
         // Never two in view at once, wherever one stands, and none from where a run begins.
         let f = &w.floor;
