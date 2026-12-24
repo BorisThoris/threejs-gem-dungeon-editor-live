@@ -145,11 +145,12 @@ impl World {
             Load::Roof | Load::Bay(_) => {}
             Load::Hangs(i) => {
                 if self.floor.things[i].gone { return; }
-                let lit = self.floor.things[i].kind == ThingKind::Lamp && self.floor.things[i].on;
+                let (lit, fed) = { let t = &self.floor.things[i]; (t.on, self.feeds_on(t)) };
                 self.crushes(f.x, f.y, LAMP_R, LAMP_HURTS, "what hung over you");
                 self.smash(i);
                 self.rouse_about(f.x, f.y);
-                if lit { self.pour(gem_matter::Stuff::Oil, f.x, f.y, LAMP_OIL); self.ignite(f.x, f.y, 0.); }
+                // What fed its flame runs out, lit or not; if it was, whatever is there and burns catches.
+                if let Some((s, much)) = fed { self.pour(s, f.x, f.y, much); if lit { self.ignite(f.x, f.y, 0.); } }
             }
             Load::Boards(i) => {
                 // What was only boards is a hole a step deep, and what stood on them is in it.
@@ -180,7 +181,7 @@ impl World {
             let roof = damage >= crate::tuning::building::ROOF_HURTS;
             if m.kind == MobKind::Warden { if roof { self.trap(m, false); } }
             else if m.kind == MobKind::Crown { if roof && self.time > self.sim.buried { self.sim.buried = self.time + 2.; self.crown_buried(m); } }
-            else if m.fightable() || m.kind == MobKind::Rat { self.wound(m, damage, (m.y - y).atan2(m.x - x), 0.2, Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) }); }
+            else if m.fightable() { self.wound(m, damage, (m.y - y).atan2(m.x - x), 0.2, Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) }); }
         }
         self.sim.force = None;
         mobs.append(&mut self.mobs);
