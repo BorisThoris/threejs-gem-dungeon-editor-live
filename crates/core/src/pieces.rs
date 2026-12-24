@@ -8,7 +8,7 @@
 
 use crate::bond::{self, Is, Meet, Stone, TILE, Yard, by_tile, dice, stands_out, without};
 use crate::map::{Floor, is_hung};
-use crate::paving::{Cut, Lay};
+use crate::paving::{Cut, Lay, Still};
 use crate::tuning::bond::{WAYS, Way};
 use gem_matter::{GRAIN, Stuff};
 
@@ -117,7 +117,8 @@ impl<'a> Paver<'a> {
             beds
         };
         let level = if roof { f.ceil[i] } else { f.ground[i] };
-        beds.into_iter().map(|b| {
+        // Where a flag has crumbled there is only the ground.
+        beds.into_iter().filter(|b| b.still != Still::Gone).map(|b| {
             // What bears hangs under the slabs, and they lie on it.
             let (lo, hi) = if !roof || b.cut != Cut::Flat { (-b.thick, 0) } else { (0, b.thick) };
             Paved { from: [b.from[0], b.from[1], lo], to: [b.to[0], b.to[1], hi], level, up: if b.cut == Cut::Flat { b.up } else { 0 }, of: b.of, id: Id((b.id as u64) << 24 | (if roof { OVER } else { FLAG } as u64) << 20) }
@@ -160,41 +161,39 @@ impl Floor {
         let kind = if self.bare(i) { Kind::Rock } else { Kind::Laid };
         Some(Piece { id: Id::new(s.x, s.y, 0, s.key as u32), kind, of: block.map_or_else(|| self.faced(i), |b| b.of), from: s.from.map(|v| v as f32 * GRAIN), to: s.to.map(|v| v as f32 * GRAIN), out, edge, chips, turn: 0., rise: 0., sound: block.map_or(1., |b| b.sound()), firm })
     }
-    /// What is off a wall on each of its four `SIDES`, for a tile of it, in cubic tiles, and of what: worn edges, corners and whole
+    /// What is off a wall on one of its four `SIDES`, for a tile of it, in cubic tiles, and of what: worn edges, corners and whole
     /// stones. Behind planks is earth, and that is what comes through where they do not meet.
-    pub(crate) fn shed(&self, yard: &mut Yard, x: i32, y: i32) -> [Option<(Stuff, f32)>; 4] {
+    pub(crate) fn shed(&self, yard: &mut Yard, x: i32, y: i32, side: usize) -> Option<(Stuff, f32)> {
         use crate::tuning::drifts::{PLANK, SIFTS};
-        if self.built(x, y).is_none() { return [None; 4]; }
+        if self.built(x, y).is_none() { return None; }
         let i = (y * self.w + x) as usize;
         let (own, joint) = (yard.reach(x, y), WAYS[self.walls.plots[i].way as usize].joint as f32 * GRAIN);
         let edges = [x * TILE, y * TILE];
         // A stone is of what its own tile is faced with, and most of them are of this one.
         let faced = self.faced(i);
-        [0, 1, 2, 3].map(|side| {
-            let (k, on) = along(side);
-            let (mut of, mut much) = (None, 0.);
-            for s in own.iter().filter(|s| if on { s.to[k] == edges[k] + TILE } else { s.from[k] == edges[k] }) {
-                // What lies in the next tile too comes down there.
-                let (from, to) = (s.from[1 - k].max(edges[1 - k]), s.to[1 - k].min(edges[1 - k] + TILE));
-                if from >= to { continue; }
-                let (wide, high) = ((to - from) as f32 * GRAIN, (s.to[2] - s.from[2]) as f32 * GRAIN);
-                let home = (s.y * self.w + s.x) as usize;
-                let kept = self.walls.at(s.x, s.y).map(|w| w.block(s.key).filter(|b| b.there).map(|b| b.of));
-                let Some(is) = kept.unwrap_or_else(|| Some(if home == i { faced } else { self.faced(home) })) else {
-                    of = of.or(crate::crumbs::crumbles(faced));
-                    much += wide * high * (s.to[k] - s.from[k]) as f32 * GRAIN;
-                    continue;
-                };
-                if is == Stuff::Wood { (of, much) = (Some(Stuff::Earth), much + (wide + high) * joint * SIFTS * PLANK); continue; }
-                of = of.or(crate::crumbs::crumbles(is));
-                let (way, edge) = { let w = &WAYS[self.walls.plots[home].way as usize]; (w, worn(s, w)) };
-                // An edge worn round is a square less a quarter of a circle, and a corner that is off a pyramid.
-                much += (1. - std::f32::consts::FRAC_PI_4) * edge * edge * 2. * (wide + high);
-                let here = |c: usize| if c >> (1 - k) & 1 == 1 { s.to[1 - k] == to } else { s.from[1 - k] == from };
-                much += (0..8).filter(|c| (c >> k & 1 == 1) == on && here(*c)).map(|c| chip(s, way, c).powi(3) / 6.).sum::<f32>();
-            }
-            of.map(|s| (s, much))
-        })
+        let (k, on) = along(side);
+        let (mut of, mut much) = (None, 0.);
+        for s in own.iter().filter(|s| if on { s.to[k] == edges[k] + TILE } else { s.from[k] == edges[k] }) {
+            // What lies in the next tile too comes down there.
+            let (from, to) = (s.from[1 - k].max(edges[1 - k]), s.to[1 - k].min(edges[1 - k] + TILE));
+            if from >= to { continue; }
+            let (wide, high) = ((to - from) as f32 * GRAIN, (s.to[2] - s.from[2]) as f32 * GRAIN);
+            let home = (s.y * self.w + s.x) as usize;
+            let kept = self.walls.at(s.x, s.y).map(|w| w.block(s.key).filter(|b| b.there).map(|b| b.of));
+            let Some(is) = kept.unwrap_or_else(|| Some(if home == i { faced } else { self.faced(home) })) else {
+                of = of.or(crate::crumbs::crumbles(faced));
+                much += wide * high * (s.to[k] - s.from[k]) as f32 * GRAIN;
+                continue;
+            };
+            if is == Stuff::Wood { (of, much) = (Some(Stuff::Earth), much + (wide + high) * joint * SIFTS * PLANK); continue; }
+            of = of.or(crate::crumbs::crumbles(is));
+            let (way, edge) = { let w = &WAYS[self.walls.plots[home].way as usize]; (w, worn(s, w)) };
+            // An edge worn round is a square less a quarter of a circle, and a corner that is off a pyramid.
+            much += (1. - std::f32::consts::FRAC_PI_4) * edge * edge * 2. * (wide + high);
+            let here = |c: usize| if c >> (1 - k) & 1 == 1 { s.to[1 - k] == to } else { s.from[1 - k] == from };
+            much += (0..8).filter(|c| (c >> k & 1 == 1) == on && here(*c)).map(|c| chip(s, way, c).powi(3) / 6.).sum::<f32>();
+        }
+        of.map(|s| (s, much))
     }
     /// The tiles of wall that something hangs on.
     fn hung(&self) -> Vec<(i32, i32)> { self.things.iter().filter(|t| is_hung(t.kind)).map(|t| { let o = t.out(); ((t.x - o.0 * 0.5).floor() as i32, (t.y - o.1 * 0.5).floor() as i32) }).collect() }
@@ -236,7 +235,7 @@ impl Floor {
             of.push(meets);
         }
         all.pieces = near.iter().filter_map(|s| self.cut(s, &[])).collect();
-        let mut open = self.aged(&all).into_iter().zip(&all.joints).map(|(a, j)| a.map_or(j.open, |a| a.open));
+        let mut open = self.aged_in(yard, &all).into_iter().zip(&all.joints).map(|(a, j)| a.map_or(j.open, |a| a.open));
         of.into_iter().map(|m| m.into_iter().zip(open.by_ref()).collect()).collect()
     }
     /// What is at a point that nobody has laid piece by piece: a deck, the ground, what is over a roof, and the inside of a hill.
@@ -288,7 +287,7 @@ impl Floor {
         }
         let near = Paver::new(self).near(p);
         // A joist is let into the beam it crosses: there it is the beam.
-        if let Some(b) = near.iter().map(|b| b.piece()).filter(|b| b.holds(p)).min_by(|a, b| a.from[2].total_cmp(&b.from[2])) { return Some((b, None)); }
+        if let Some(b) = near.iter().map(|b| b.piece()).filter(|b| b.holds(p)).min_by(|a, b| a.from[2].total_cmp(&b.from[2]).then(a.id.cmp(&b.id))) { return Some((b, None)); }
         let mut q = self.mass(p)?;
         // The ground begins under the flag, and the rock over the slab.
         for b in near.iter().map(|b| b.piece()) { if b.from[2] > p[2] { q.to[2] = q.to[2].min(b.from[2]); } else { q.from[2] = q.from[2].max(b.to[2]); } }
@@ -314,6 +313,12 @@ impl Floor {
             let at = if on { me.to[k] } else { me.from[k] };
             (from[k], upto[k]) = (at, at);
             let mut left = vec![(from, upto)];
+            // Where it is let into something deeper it is that which meets the rest.
+            if side != DOWN { for o in near.iter().filter(|o| o.from[2] < me.from[2] && if on { o.from[k] < at && at <= o.to[k] } else { o.from[k] <= at && at < o.to[k] }) {
+                let (mut a, mut b) = (o.from, o.to);
+                (a[k], b[k]) = (at, at);
+                left = left.into_iter().flat_map(|l| without(l, (a, b), k)).collect();
+            } }
             for o in near.iter().filter(|o| (if on { o.from[k] } else { o.to[k] }) == at) {
                 let (mut a, mut b) = (o.from, o.to);
                 (a[k], b[k]) = (at, at);

@@ -66,9 +66,10 @@ impl Floor {
     }
     /// What has become of every joint of `s`, in their order, by the time somebody comes. None: it is no joint, but a face, or
     /// goes into rock. Both pieces of one are told the same.
-    pub fn aged(&self, s: &Stands) -> Vec<Option<Joint>> {
+    pub fn aged(&self, s: &Stands) -> Vec<Option<Joint>> { self.aged_in(&mut Yard::new(self), s) }
+    /// The same for whoever has laid out some of its stones already.
+    pub(crate) fn aged_in(&self, yard: &mut Yard, s: &Stands) -> Vec<Option<Joint>> {
         let mut places: HashMap<(i32, i32), Place> = HashMap::new();
-        let mut yard = Yard::new(self);
         let ids: HashMap<_, _> = s.pieces.iter().map(|p| (p.id, p)).collect();
         s.joints.iter().map(|j| {
             let a = **ids.get(&j.of)?;
@@ -78,7 +79,7 @@ impl Floor {
                     let k = axis(j.side as usize);
                     let mut m = [0, 1, 2].map(|i| (j.from[i] + j.upto[i]) / 2.);
                     m[k] += if j.side as usize == UP || (j.side as usize) < UP && SIDES[j.side as usize].0 + SIDES[j.side as usize].1 > 0 { 0.01 } else { -0.01 };
-                    self.piece_at(&mut yard, m, &[])?.0
+                    self.piece_at(yard, m, &[])?.0
                 }
             };
             if a.kind != Kind::Laid || b.kind != Kind::Laid { return None; }

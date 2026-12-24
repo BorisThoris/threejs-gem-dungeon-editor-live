@@ -37,6 +37,17 @@ fn every_meeting_is_noticed_when_it_comes_about() {
             assert!(l.met.contains(&(a, b)), "{a:?} and {b:?}: {l:?}");
             continue;
         }
+        if b == Stuff::Gold {
+            // Nobody who walks about has gold as low as a pool is: it is in a wall.
+            let (mut w, at) = World::lab_secret(2, "gold");
+            let i = w.secrets.seams.iter().map(|s| s.thing).find(|i| (w.floor.things[*i].x, w.floor.things[*i].y) == at).unwrap();
+            let o = w.floor.things[i].out();
+            wait(&mut w, &mut l, 0.5);
+            assert!(!l.met.contains(&(a, b)), "before there is any: {l:?}");
+            for _ in 0..6 { w.lab_pour(a, at.0 + o.0 * 0.3, at.1 + o.1 * 0.3); wait(&mut w, &mut l, 1.); }
+            assert!(l.met.contains(&(a, b)), "{a:?} and {b:?}: {l:?}");
+            continue;
+        }
         w.lab_pour(a, 9.5, 6.5);
         wait(&mut w, &mut l, 0.5);
         assert!(l.stuffs.contains(&a) && l.met.is_empty(), "{a:?} by itself: {l:?}");

@@ -64,41 +64,44 @@ fn frost_opens_a_wall_that_was_wet() {
     assert!(once.0 > 2 && once.1 > 0.05 && once.1 < 0.3 && twice.1 > once.1 * 1.5);
 }
 
-/// What frost has opened holds its stones less: whoever strikes low there has one out with fewer blows. A way through the wall is
-/// no less work for it, for what is in the way of that lies higher than the damp climbs.
+/// What frost has opened holds its stones less: whoever strikes low there does more with a blow, and has a stone out sooner. The
+/// puddle has to have gone first, for ice does not lie where water stands and only what is damp before it freezes.
 #[test]
 fn a_wall_that_froze_gives_sooner_at_its_foot() {
-    let blows = |frosts: usize, pitch: f32| {
+    let struck = |frosts: usize| {
         let mut w = World::lab_walls(5, Biome::Stone, 1);
         w.fires.clear();
         (w.player.x, w.player.y) = (3.5, 4.5);
         let was = open(&w);
         for _ in 0..frosts {
-            for y in [9., 9.5, 10.] { w.lab_pour(Stuff::Water, 6.6, y); }
-            wait(&mut w, 2.);
-            for y in [9.2, 9.8] { w.lab_pour(Stuff::Ice, 6.4, y); }
-            wait(&mut w, 180.);
+            for y in [9.2, 9.8] { w.lab_pour(Stuff::Water, 6.7, y); }
+            wait(&mut w, 1.);
+            for _ in 0..300 { if w.pools.cells.iter().any(|c| w.pools.spot(c.at).0 > 6.4) { wait(&mut w, 1.); } }
+            for y in [9., 9.5, 10.] { w.lab_pour(Stuff::Ice, 6.7, y); }
+            wait(&mut w, 8.);
+            for _ in 0..60 { if !(w.pools.cells.is_empty() && w.traces.cells.is_empty()) { wait(&mut w, 5.); } }
         }
         let now = opened(&w, &was);
-        let (most, high) = now.iter().fold((0f32, 0f32), |m, j| (m.0.max(j.2), m.1.max(j.1)));
-        // Of all stones, how high those lie that are out.
-        let out = |w: &World| w.floor.walls.of.iter().flat_map(|t| t.blocks.iter().filter(|b| !b.there).map(|b| b.span())).collect::<Vec<_>>();
+        // The stone that is struck, and what holds it.
+        let (p, js) = w.floor.stands_at([7.05, 9.5, 0.3]).unwrap();
+        let held = js.iter().filter(|j| j.to.is_some()).map(|j| j.area() * (1. - j.open)).sum::<f32>();
+        let left = |w: &World| w.floor.walls.at(7, 9).and_then(|t| t.blocks.iter().find(|b| b.span() == (p.from[2], p.to[2]) && b.from[1] as f32 / 24. == p.from[1]).map(|b| if b.there { b.sound() } else { 0. })).unwrap_or(1.);
         w.player.weapon = Weapon::Sword;
-        let mut n = 0;
-        while out(&w).is_empty() && n < 60 {
+        let (mut n, mut first) = (0, 0.);
+        while left(&w) > 0. && n < 20 {
             n += 1;
             (w.player.x, w.player.y) = (6.3, 9.5);
-            let i = Input { aim: Some(0.), pitch, attack: true, ..Default::default() };
+            let i = Input { aim: Some(0.), pitch: -1., attack: true, ..Default::default() };
             w.step(&i);
             for _ in 0..((Weapon::Sword.info().recovery + 0.1) * 60.) as u32 { w.player.lives = 9; w.step(&Input { attack: false, ..i }); }
+            if n == 1 { first = 1. - left(&w); }
         }
-        println!("frozen {frosts} times, struck at {pitch}: {} joints {most:.2} open and up to {high:.2} high; {n} blows, out {:?}", now.len(), out(&w));
-        n
+        println!("frozen {frosts} times: {} joints open, up to {:.2}; the stone struck is held by {held:.2}, the first blow took {first:.3} of it, out after {n}", now.len(), now.iter().fold(0f32, |m, j| m.max(j.2)));
+        (held, first, n)
     };
-    let at = |pitch: f32| [0, 1, 2, 4, 6].map(|n| blows(n, pitch));
-    let (_high, _mid, foot) = (at(-0.35), at(-0.7), at(-1.));
-    println!("the first stone at the foot: {foot:?}");
-    assert!(foot[0] < 60 && foot[4] < foot[0] && foot.windows(2).all(|n| n[1] <= n[0]), "{foot:?}");
+    let all = [0, 1, 3, 6].map(struck);
+    assert!(all.windows(2).all(|a| a[1].0 < a[0].0 && a[1].1 > a[0].1 && a[1].2 <= a[0].2), "{all:?}");
+    assert!(all[0].2 < 20 && all[3].2 < all[0].2, "{all:?}");
 }
 
 /// A root that drinks its fill swells, and the joint it lies over gives way. At rest it does nothing.

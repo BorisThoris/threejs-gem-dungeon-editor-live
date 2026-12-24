@@ -84,6 +84,8 @@ fn shore(m: Mid, by: u32, e: vec4f, ao: f32) -> Seen {
     return Seen(sand, vec3f(0.0, 0.0, 1.0), 0.3 * (1.0 - dry), 0.0, false);
 }
 
+/// Big soft patches of wear, so an eight-tile pattern never reads as one.
+fn worn(m: Mid, wall: bool, side: vec3f) -> f32 { return 0.82 + 0.36 * noise(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * 0.6 + 7.0); }
 @fragment fn fs_land(m: Mid) -> Surface {
     let kind = m.meta_.x & 15u; let by = m.meta_.z;
     let wall = kind >= 2u && kind <= 5u;

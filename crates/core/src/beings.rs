@@ -160,7 +160,7 @@ impl World {
             if g.mind != crate::ether::Mind::Lie || g.stuff != stuff || g.pinned || (g.x - m.x).hypot(g.y - m.y) > HEAP_REACH { k += 1; continue; }
             self.lift(k);
             self.grains.swap_remove(k);
-            of.push(Skin { rgb: g.rgb, stuff, held: true, heat: (g.heat * 255.) as u8, glow: 0, frail: 0, worth: g.worth });
+            of.push(Skin { rgb: g.rgb, stuff, held: true, heat: (g.heat * 255.) as u8, glow: 0, frail: 0, worth: g.worth.max(0.) });
         }
         // Lighter than what it was: it can be seen which limb is new. Broken furniture keeps its own colour.
         let own: Vec<[u8; 3]> = heap.map_or(vec![], |f| plan(f).slots.iter().filter(|s| s.stuff == stuff).map(|s| s.rgb).collect());

@@ -1,6 +1,7 @@
 //! The run itself, one fixed step at a time: the delver, what they touch, and what the floor does about it.
 //! What lives down there is in `mobs.rs`.
 
+use crate::ahead::{Ahead, Known, Next};
 use crate::data::*;
 use crate::ether::{self, Cut};
 use crate::map::*;
@@ -131,14 +132,14 @@ crate::pack::pack!(Hidden {
 });
 /// A floor that is being drawn. A copy of the world draws its own.
 #[derive(Default)]
-pub struct Below(pub Option<((u32, u32, Options), Drawing)>);
+pub struct Below(pub Option<(Next, Drawing)>);
 /// By a thread of its own; or, where there are none, by the steps of the world, a breath in each.
-pub enum Drawing { Beside(std::thread::JoinHandle<Floor>), Between(std::sync::Mutex<gem_matter::slow::Slow<Floor>>), Done(Box<Floor>) }
+pub enum Drawing { Beside(std::thread::JoinHandle<Ahead>), Between(std::sync::Mutex<gem_matter::slow::Slow<Ahead>>), Done(Box<Ahead>) }
 impl Drawing {
     /// The floor itself, whenever it is asked for: it is waited for, so that everybody has the same answer at the same step.
     fn made(self) -> Option<Drawing> { self.done().map(|f| Drawing::Done(f.into())) }
     fn on(&mut self) { if let Drawing::Between(f) = self && let Some(f) = f.get_mut().ok().and_then(|f| f.step()) { *self = Drawing::Done(Box::new(f)); } }
-    fn done(self) -> Option<Floor> { match self { Drawing::Beside(t) => t.join().ok(), Drawing::Between(f) => f.into_inner().ok().map(|f| f.finish()), Drawing::Done(f) => Some(*f) } }
+    fn done(self) -> Option<Ahead> { match self { Drawing::Beside(t) => t.join().ok(), Drawing::Between(f) => f.into_inner().ok().map(|f| f.finish()), Drawing::Done(f) => Some(*f) } }
 }
 impl Clone for Below { fn clone(&self) -> Below { Below(None) } }
 #[derive(Clone, Copy)]
@@ -201,21 +202,22 @@ impl World {
     pub(crate) fn arrives(&mut self, from: u32, depth: u32) {
         self.depth = depth;
         if self.ways.stays && let Some(l) = self.wakes(crate::places::PlaceId::of(depth, self.cycle)) { return self.comes_back(l, from); }
+        let mut known = None;
         let floor = if depth == 0 { Floor::land(crate::land::LAND) } else if depth > FLOORS { Floor::crown_chamber(self.seed) } else {
-            match self.sim.below.0.take() { Some((of, made)) if of == (self.seed, depth, Options::default()) => made.done(), _ => None }.unwrap_or_else(|| Floor::generate(self.seed, depth, Options::default()))
+            match self.sim.below.0.take() { Some((n, made)) if (n.seed, n.depth, n.cycle) == (self.seed, depth, self.cycle) => made.done(), _ => None }.map_or_else(|| Floor::generate(self.seed, depth, Options::default()), |a| { known = Some(a.known); a.floor })
         };
-        self.open(floor);
+        self.opens(floor, known);
     }
     /// Sets the world up on a floor that is drawn.
-    pub(crate) fn open(&mut self, floor: Floor) {
+    pub(crate) fn open(&mut self, floor: Floor) { self.opens(floor, None); }
+    fn opens(&mut self, floor: Floor, known: Option<Known>) {
         let depth = self.depth;
         self.floor = self.cut_ways(floor);
         self.floor.place = crate::places::PlaceId::of(depth, self.cycle);
         self.landing_dig();
         if depth > 0 { crate::support::rig(&mut self.floor); }
+        let (crumbs, off) = self.floor.finds_out(known);
         self.building = crate::building::Building::of(&self.floor, self.building.rev);
-        self.floor.walls.may = crate::masonry::may_open(&self.floor);
-        self.floor.walls.plots = crate::bond::plots(&self.floor);
         for d in &self.floor.doors { if d.kind == DoorKind::Crack || d.kind == DoorKind::Vault || d.kind == DoorKind::Door {
             let solid = if d.kind == DoorKind::Crack { SOLID } else { 0 };
             for (x, y) in d.tiles() { self.floor.flags[(y * self.floor.w + x) as usize] |= OPAQUE | solid; }
@@ -273,7 +275,7 @@ impl World {
         self.growth = crate::wet::Pools::dry(&self.floor, self.growth.rev);
         self.roots = Default::default();
         self.stores_fill();
-        self.lay_out();
+        self.lay_out(crumbs);
         self.landing_lays();
         self.picks_lay();
         self.growth_lay();
@@ -300,7 +302,7 @@ impl World {
         self.flow_stills();
         self.ground_lay();
         self.cages_lay();
-        self.machines_lay();
+        self.machines_lay(off);
         self.warden_gone_gives();
         if depth > FLOORS {
             let hp = BOSS_HP * power(self.cycle);
@@ -327,22 +329,26 @@ impl World {
     /// Drawing a floor takes several frames, so the next one is begun beside the game when the player finds the way down.
     /// A floor is its seed and options and nothing else: whether this is done, or when it is ready, changes nothing.
     fn look_below(&mut self) {
+        let stair = self.player.room == self.floor.exit_room as i32;
+        // Begun for somebody who breaks through the floor, and now they come to the stair after all.
+        if stair && self.depth > 0 && self.sim.below.0.as_ref().is_some_and(|(n, _)| !n.stair) { self.sim.below.0 = None; }
         if let Some((_, f)) = &mut self.sim.below.0 { return f.on(); }
-        if self.player.room == self.floor.exit_room as i32 { self.draws_below(); }
+        if stair { self.draws_below(true); }
     }
     /// The next floor down, as it will be.
     pub(crate) fn below(&mut self) -> Option<&Floor> {
-        self.draws_below();
+        self.draws_below(false);
         let (of, d) = self.sim.below.0.take()?;
         self.sim.below.0 = d.made().map(|d| (of, d));
-        match &self.sim.below.0 { Some((_, Drawing::Done(f))) => Some(f), _ => None }
+        match &self.sim.below.0 { Some((_, Drawing::Done(f))) => Some(&f.floor), _ => None }
     }
-    pub(crate) fn draws_below(&mut self) {
+    /// `stair`: for somebody who goes down by it, and not through the floor.
+    pub(crate) fn draws_below(&mut self, stair: bool) {
         if self.depth >= FLOORS || self.sim.below.0.is_some() { return; }
-        let of = (self.seed, self.depth + 1, Options::default());
+        let of = self.next_down(stair);
         // The web has one thread.
-        let beside = if cfg!(target_arch = "wasm32") { None } else { std::thread::Builder::new().spawn(move || Floor::generate(of.0, of.1, of.2)).ok() };
-        self.sim.below.0 = Some((of, beside.map_or_else(|| Drawing::Between(gem_matter::slow::Slow::new(crate::delve::draw(of.0, of.1, of.2)).into()), Drawing::Beside)));
+        let beside = if cfg!(target_arch = "wasm32") { None } else { std::thread::Builder::new().spawn(move || gem_matter::slow::now(crate::ahead::draws(of))).ok() };
+        self.sim.below.0 = Some((of, beside.map_or_else(|| Drawing::Between(gem_matter::slow::Slow::new(crate::ahead::draws(of)).into()), Drawing::Beside)));
     }
 
     pub(crate) fn spawn(&mut self, kind: MobKind, x: f32, y: f32) -> &mut Mob {
@@ -522,7 +528,7 @@ impl World {
             s.to_player.flood_from(at, &s.walk, nav::FAR - 1);
         }
         self.why_mark("building");
-        if !self.landing_waits() { self.mobs_step(); self.life_step(); }
+        if !self.landing_waits() { self.mobs_step(); self.crumbs_kicked(); self.life_step(); }
         self.why_mark("creatures");
         self.ether_step();
         self.why_mark("body heat");
@@ -539,6 +545,7 @@ impl World {
         if self.phase == Phase::Play { self.prompt = self.target().map(|t| t.1); }
         self.fate_step();
         self.flakes_step(said);
+        self.crumbs_covered(false);
         self.why_mark("the rest");
         self.why_end();
     }
@@ -1363,7 +1370,7 @@ impl World {
     fn ledger_sum(&self, room: usize) -> i32 { self.floor.things.iter().filter(|t| t.room == room && t.kind == ThingKind::Plate && t.puzzle == Puzzle::Ledger && t.on).map(|t| t.n).sum() }
 
     // ------------------------------------------------------------ going down, and out
-    fn descend(&mut self) {
+    pub(crate) fn descend(&mut self) {
         let (x, y) = (self.player.x, self.player.y);
         if self.depth == FLOORS { self.deed(Deed::Slipped); }
         if heat_band(self.heat) == 4 { self.deed(Deed::LastBreath); }

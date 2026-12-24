@@ -104,14 +104,16 @@ impl Floor {
 
 impl World {
     /// Before anybody has set foot on the floor.
-    pub(crate) fn lay_out(&mut self) {
-        self.crumbs_lie();
+    pub(crate) fn lay_out(&mut self, crumbs: crate::crumbs::Crumbs) {
+        self.crumbs_lie(crumbs);
         if self.floor.is_land() { for (s, x, y, much) in crate::land::HEAPS { self.pour(s, x, y, much); } self.mounds_lie(); }
         else { self.earth_came(); }
         for m in self.floor.made.clone() {
             for l in &m.lies { if crate::smoke::only_air(l.stuff) { self.gas_pour(l.stuff, l.x, l.y, l.much, crate::tuning::gas::SUMP_EACH); } else { self.pour(l.stuff, l.x, l.y, l.much); } }
             if let Some(m) = m.smith.and_then(|i| self.mobs.get_mut(i)) { m.clad = true; }
         }
+        // What one tile adds may lie on the next.
+        for _ in 0..8 { self.crumbs_covered(true); }
     }
     /// Nothing dries where nobody has been: it is as it was left until somebody sees it.
     pub(crate) fn kept(&self, x: f32, y: f32) -> bool { let r = self.floor.room_of(x, y); r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() || self.untold(x, y) }
