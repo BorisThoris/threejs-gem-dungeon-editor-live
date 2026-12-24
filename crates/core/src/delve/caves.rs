@@ -59,6 +59,12 @@ impl Hall {
     }
 }
 
+/// Says of a room that nobody built it, whatever its ground is like.
+pub fn rock(f: &mut Floor, r: usize) {
+    if f.soil.is_empty() { f.soil = vec![Soil::Built; f.tiles.len()]; }
+    for i in 0..f.tiles.len() { if f.room_at[i] == r as i16 && f.tiles[i].open() { f.soil[i] = Soil::Rock; } }
+}
+
 /// Gives a room of a finished floor the lie of a cavern. Its doorways stay level with one another, and what water there is
 /// lies at one height, for it is all the same water.
 pub fn shape(f: &mut Floor, r: usize, bounds: Bounds, salt: u32) {
@@ -118,9 +124,8 @@ pub fn shape(f: &mut Floor, r: usize, bounds: Bounds, salt: u32) {
     }
     let roof = hall.eased(&want, SAG);
     // Said to be grown, it is drawn as it lies and not tile by tile.
-    if f.soil.is_empty() { f.soil = vec![Soil::Built; n]; }
+    rock(f, r);
     for &i in &hall.all {
-        f.soil[i] = Soil::Rock;
         f.ground[i] = lie[i] as f32 / FINE as f32;
         f.ceil[i] = roof[i].max(lie[i] + HEAD) as f32 / FINE as f32;
     }
