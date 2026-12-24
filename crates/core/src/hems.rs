@@ -13,6 +13,9 @@ use gem_matter::{Meet, Stuff, bank::sears, meet};
 pub struct Hems { /// Where something comes up out of the ground: the tile, what, and how much of it stands there.
     pub seeps: Vec<(u32, Stuff, f32)>, /// Where what has gone hard is still hot underneath.
     pub steams: Vec<(f32, f32)> }
+crate::pack::pack!(Hems { seeps, steams });
+impl Hems { /// Its tiles are among so many, and what steams is on the floor.
+    pub(crate) fn sane(&self, tiles: usize, on: impl Fn(f32, f32) -> bool) -> bool { self.seeps.iter().all(|s| (s.0 as usize) < tiles) && self.steams.iter().all(|s| on(s.0, s.1)) } }
 
 /// What there is loose in a place that is built like this, what there is most of first.
 pub fn sheds(b: Biome) -> &'static [Stuff] {

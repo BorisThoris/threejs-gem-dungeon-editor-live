@@ -126,7 +126,9 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
             var on = Glance(px, p, n, away, 1.0); var by = lamps.rgb; var from_ = to_eye;
             if (k == 1) {
                 if (!pool && !water) { break; }
-                seen = glance(p, up, select(dots, 0.5, water), water);
+                // Feet stand as high as the ground round water, and that lies `SUNK` over it (land.rs). So it mirrors from up there, or
+                // whoever wades has a gap between them and their picture.
+                seen = glance(p + way * select(0.0, 0.12 / min(way.z, -0.05), water), up, select(dots, 0.5, water), water);
                 if (seen.much <= 0.0) { break; }
                 on = seen; by = light_at(seen.px).rgb; from_ = -up;
             }

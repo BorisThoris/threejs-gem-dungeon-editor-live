@@ -15,7 +15,7 @@ use crate::state::*;
 use gem_matter::{Figure, Stuff, anatomy};
 use std::sync::OnceLock;
 
-/// What has become of one. A creature uses the lines that are its own. A save is the start of a floor, where none of this has happened yet.
+/// What has become of one. A creature uses the lines that are its own.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Turn {
     /// Cinder: how much of it has set, 0 to 1.
@@ -29,6 +29,7 @@ pub struct Turn {
     /// Mimic: it has been seen for what it is.
     pub known: bool,
 }
+crate::pack::pack!(Turn { set, legs, arms, fire, grows_at, cracks_at, root, root_at, known });
 /// Those that are to be met with, one to a line.
 const KINDS: &[MobKind] = &[
     MobKind::Cinder,

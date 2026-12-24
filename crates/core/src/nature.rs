@@ -138,6 +138,7 @@ fn mid_of(square: i32) -> f32 { (square * ACROSS) as f32 + ACROSS as f32 / 2. }
 /// Four numbers from 0 to 255 for every square of `ACROSS` tiles, in the order of `Bent`.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Nature { pub w: i32, pub h: i32, pub cells: Vec<[u8; 4]> }
+crate::pack::pack!(Nature { w, h, cells });
 impl Nature {
     /// For a place so many tiles across and down that has no rooms to go by. A floor that has is laid by `Ground::lay`.
     pub fn draw(seed: u32, depth: u32, w: i32, h: i32) -> Nature {

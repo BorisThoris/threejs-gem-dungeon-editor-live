@@ -17,6 +17,10 @@ use gem_matter::{Stuff, plan};
 pub struct Spot { pub at: usize, pub x: f32, pub y: f32, pub h: f32, pub every: u32 }
 #[derive(Clone, Default, Debug)]
 pub struct Drips { pub spots: Vec<Spot>, of: Option<(u32, u32, u32)> }
+crate::pack::pack!(Spot { at, x, y, h, every });
+crate::pack::pack!(Drips { spots, of });
+impl Drips { /// Its tiles are among so many, and it drips now and then.
+    pub(crate) fn sane(&self, tiles: usize) -> bool { self.spots.iter().all(|s| s.at < tiles && s.every > 0) } }
 
 /// How damp the roof over a tile is, 0 to 1; of a wall, that beside the dampest of the tiles it faces. The one place that says so,
 /// until what is built keeps its own damp. What drinks lets little hang: that is how hard a face it has.
