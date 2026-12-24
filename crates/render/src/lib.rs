@@ -385,9 +385,9 @@ impl Renderer {
         Ok(())
     }
 
-    /// Whether something is still to be made before this floor can be drawn. Whoever shows it for the first time shows the dark card
+    /// Whether something long is still to be made before this floor can be drawn. Whoever shows it for the first time shows the dark card
     /// until it is not (`gem_ui::Ui::wait`).
-    pub fn lacks(&self, f: &Floor) -> bool { self.gpu.to_make(|_| true).is_some() && { let (sky, high) = (f.is_land(), Level::wide(f)); self.gpu.to_make(|k| k.wanted(sky, high)).is_some() } }
+    pub fn lacks(&self, f: &Floor) -> bool { self.gpu.to_make(|_| true).is_some() && { let (sky, high) = (f.is_land(), Level::wide(f)); self.gpu.to_make(|k| k.holds_up(sky, high)).is_some() } }
 
     /// Makes the programs that not every floor is drawn with (`gpu::Late`) while nothing moves that could stumble: behind the dark card
     /// that names a floor, and the longest at the title while it is `idle`. One at a time, with a breath between them and never in a
@@ -633,6 +633,9 @@ mod tests {
         assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5]);
         assert_eq!(Late::ALL.map(|k| k.wanted(true, false)), [true, false, false, false, true, true]);
         assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false]);
+        // The yard waits for the two long ones and for nothing else, a high hall for none.
+        assert_eq!(Late::ALL.map(|k| k.holds_up(true, true)), [true, false, false, false, true, false]);
+        assert_eq!(Late::ALL.map(|k| k.holds_up(false, true)), [false; 6]);
     }
 
     /// In the browser on Windows a program takes Direct3D the longer to make the more there is of it written out; how long its text is

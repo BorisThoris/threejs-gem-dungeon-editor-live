@@ -184,6 +184,13 @@ pub const THINGS: &[(ThingKind, Look)] = { use ThingKind::*; &[
     (Keepsake, small("...o...|...o...|.xxxxx.|.x...x.|.x.+.x.|.x...x.|.xxxxx.", GOLD[4])),
     (Ledge, small(".......|.......|xxxxxxx|xxxxxxx|.o...o.|.......|.......", WOOD[4])),
     (Bed, small(".xxxxx.|.xoooxx|.xxxxxx|.xxxxxx|.xxxxxx|.xxxxxx|.xxxxx.", LINEN[2])),
+    (Cabbage, small(".......|..xxx..|.x.x.x.|.xxxxx.|.x.x.x.|..xxx..|.......", MOSS[5])),
+    (Herbs, small("x..x..x|x..x..x|.x.x.x.|..xxx..|..ooo..|.ooooo.|.......", VIOLET[4])),
+    (Sunflower, small(".x.x.x.|..xxx..|.xxoxx.|..xxx..|.x.x.x.|...o...|...o...", GOLD[4])),
+    (Beans, small("...x...|..xxx..|..x.x..|.xx.xx.|.x...x.|xx...xx|x.....x", MOSS[4])),
+    (Trellis, small("x.x.x.x|xxxxxxx|x.x+x.x|xxxxxxx|x+x.x.x|xxxxxxx|x.x.x.x", RED[5])),
+    (Well, big("..xxx..|.xxxxx.|xxxxxxx|.x...x.|.x.+.x.|.xxxxx.|.xxxxx.", BLUE[4])),
+    (Wicket, small("x.x.x.x|xxxxxxx|x.x.x.x|x.x.x.x|x.x.x.x|xxxxxxx|x.....x", WOOD[5])),
 ] };
 const fn mob(k: MobKind, l: char, c: u32) -> (MobKind, Look) { (k, Look { letter: Some(l), ..big(ROUND_ART, c) }) }
 /// Every kind of creature, each with a letter of its own.
