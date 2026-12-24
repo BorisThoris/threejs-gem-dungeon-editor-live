@@ -275,6 +275,8 @@ figures! {
     Scuttle
     /// A board on a wall with a hook in it, and the same with somebody's lamp on that.
     Hook HookLamp
+    /// What a miner digs with, by itself.
+    WPick
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
