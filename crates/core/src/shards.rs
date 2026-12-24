@@ -33,7 +33,8 @@ pub struct Shard {
 }
 /// A tree with the last of its trunk under it: it turns about that, slowly at first.
 #[derive(Clone, Copy)]
-struct Hinge { at: V, axis: V, far: f32, lean: f32, v: f32 }
+struct Hinge { at: V, axis: V, far: f32, lean: f32, v: f32, /// Seconds until its foot is ground away. Till then only as much of its weight tips it as that has let go of.
+    foot: f32 }
 /// So many boxes one behind the other are near enough to the shape of anything here: a pillar has a foot, a shaft and a head.
 #[derive(Clone, Copy)]
 pub(crate) struct Slices { along: usize, of: [(V, V); SLICES] }
@@ -430,7 +431,7 @@ impl World {
         let at = V(mid.0 + to.0 * reach, mid.1 + to.1 * reach, h);
         let far = (l.at - at).len();
         let (x, y, stuff, mass) = (l.at.0, l.at.1, l.body.mostly(f), l.shard.as_ref().map_or(0., |s| s.mass));
-        if let Some(s) = &mut l.shard { s.hinge = Some(Hinge { at, axis: V(-to.1, to.0, 0.), far, lean: 0., v: v.max(0.05) }); }
+        if let Some(s) = &mut l.shard { s.hinge = Some(Hinge { at, axis: V(-to.1, to.0, 0.), far, lean: 0., v: v.max(0.05), foot: 0. }); }
         self.events.push(Event { kind: Ev::Groan, x, y, h, n: stuff as usize as f32 + 0.95, cells: mass as u64, mob: None });
     }
 
@@ -536,7 +537,10 @@ impl World {
         // A bite out of the side of it that was struck, right across.
         let bite: Vec<usize> = held(&p.body).filter(|k| { let q = spot(pl, &parts, *k) - V(x, y, 0.42); let k = q.0 * to.0 + q.1 * to.1; q.2.abs() < 0.1 + 0.25 * (-k).max(0.) }).collect();
         self.crumbs(&mut p.body, pl, &parts, &bite, V(-to.0, -to.1, 0.3), CRUMBS);
-        self.topple(f, &mut p.body, &parts, yaw(face), (0.42, V(x, y, 0.), 0.2), to, 0.5);
+        let first = self.lost.len();
+        self.topple(f, &mut p.body, &parts, yaw(face), (0.42, V(x, y, 0.), 0.2), to, 0.);
+        let foot = std::env::var("TIP").map_or(GRINDS, |v| v.parse().unwrap());
+        for h in self.lost[first..].iter_mut().filter_map(|l| l.shard.as_mut()?.hinge.as_mut()) { h.foot = foot; }
         self.props.push(p);
     }
 
@@ -662,7 +666,8 @@ impl World {
         let mut s = l.shard.take()?;
         if let Some(mut h) = s.hinge.take() {
             // Upside down, a pendulum: the further over, the faster.
-            h.v += 1.1 * G / h.far.max(0.2) * (h.lean + 0.02).sin() * DT;
+            h.foot = (h.foot - DT).max(0.);
+            h.v += 1.1 * G / h.far.max(0.2) * (h.lean + 0.02).sin() * (1. - h.foot / std::env::var("TIP").map_or(GRINDS, |v| v.parse::<f32>().unwrap()).max(0.001)) * DT;
             let a = h.v * DT;
             h.lean += a;
             let r = turned(h.axis, a);
@@ -670,7 +675,7 @@ impl World {
             s.turn = r.then(s.turn);
             (l.spin, l.v) = (h.axis * h.v, h.axis.cross(l.at - h.at) * h.v);
             let hits = s.hull.iter().map(|q| l.at + s.turn.go(*q)).any(|p| p.2 < h.at.2 - 0.12 && p.2 < 0.03 || self.stone_at(p));
-            if h.lean < LETS_GO && !hits { s.hinge = Some(h); }
+            if h.lean < LETS_GO && !hits { s.hinge = Some(h); } else { eprintln!("LETS GO {} lean {:.2} hits {hits}", l.id, h.lean); }
             l.shard = Some(s);
             l.poses();
             return None;

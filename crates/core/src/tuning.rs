@@ -354,6 +354,8 @@ pub mod shards {
     pub const WITH_BLOW: f32 = 0.6;
     pub const DOWNHILL: f32 = 1.6;
     pub const BY_NOTCH: f32 = 0.2;
+    /// Seconds that the crushed foot of something undermined grinds before the thing goes over: time to look up and step aside.
+    pub const GRINDS: f32 = 0.5;
     /// How far over it is, in radians, when it lets go of what it stood on.
     pub const LETS_GO: f32 = 0.9;
     /// Nothing falls faster than this in here.
