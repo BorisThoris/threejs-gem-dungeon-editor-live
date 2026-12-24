@@ -140,7 +140,7 @@ impl World {
             }
         }
         b.warm = warm;
-        out.roasts /= b.clad.max(1) as f32;
+        out.roasts /= b.plates.max(1) as f32;
         out
     }
 
@@ -192,6 +192,9 @@ impl World {
         let (x, y) = (self.player.x, self.player.y);
         if self.player.blade_lit_until <= self.time { self.emit(Ev::BladeLit, x, y, 0.); }
         self.player.blade_lit_until = self.time + crate::tuning::ether::BLADE_BURNS * self.burns_on();
+        // Hot again, it is as tough as it was.
+        let w = self.player.weapon;
+        self.player.gear.blades[w as usize].brittle = false;
     }
     /// Whether the blade lights what it cuts.
     pub(crate) fn blade_sears(&self) -> bool { self.player.blade_heat(self.time) >= BLADE_SEARS }
@@ -208,7 +211,7 @@ impl World {
         else if !hot && self.poison_at(tx, ty, false) > 0. { self.dip(tx, ty); }
         else if self.doused_at(tx, ty) {
             let rinsed = self.rinse(tx, ty);
-            if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); }
+            if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); self.blade_quenched(); }
             else if !rinsed { let (s, k) = (self.blade_is(), self.player.blade_heat(self.time)); self.tries(s, Stuff::Water, Lacks::Heat(k / BLADE_SEARS), tx, ty); }
         }
         else if hot { self.touch_off(tx, ty, Spark::You); if let Some((s, _)) = self.pools.at(tx, ty).filter(|p| alone(Stuff::Ember, p.0)) { self.tries(Stuff::Ember, s, Lacks::Much, tx, ty); } }

@@ -171,6 +171,14 @@ impl Delver {
 ids!(Deed { Escape, Haul, Routed, Wirework, NotToday, Reclaimed, ShutOut, DarkRunner, Unspent, EveryDelver, ThroughWall, Bombed, LastBreath, Spiked, Slipped, EveryDraught, Crowned,
     Unscathed, ThreeWays, Conductor, Doused, Assayer });
 impl Deed {
+    /// Whoever it cannot be told without. Until the player has met them it is not told.
+    pub fn about(self) -> Option<crate::map::MobKind> {
+        use crate::map::MobKind::*;
+        match self {
+            Deed::Routed | Deed::Wirework | Deed::ShutOut | Deed::Bombed => Some(Warden), Deed::NotToday | Deed::Reclaimed => Some(Cutpurse),
+            Deed::Spiked => Some(Harrier), Deed::Slipped => Some(Keeper), Deed::Crowned => Some(Crown), _ => None,
+        }
+    }
     /// Name, what it is for, and the Steam achievement it reports as.
     pub fn info(self) -> (&'static str, &'static str, &'static str) {
         [

@@ -195,11 +195,11 @@ fn clear_of(o: vec4f, z: f32) -> bool { return g.disc.w > 0.5 && o.a < 0.998 && 
 /// Whether an open tile there has the sky over it.
 fn skyward(o: vec4f) -> bool { return g.disc.w > 0.5 && o.r < 0.5 && (u32(round(o.b * 255.0)) & 64u) != 0u; }
 /// Whether a ray goes through a tile between two heights with nothing in its way.
-fn passes(o: vec4f, low: f32, top: f32) -> bool {
+fn free_of(o: vec4f, low: f32, top: f32) -> bool {
     if (!clear_of(o, low)) { return false; }
     if (o.r > 0.5) { return g.sun.w > 0.5; }
-    let b = u32(round(o.b * 255.0));
-    return (b & 64u) != 0u || top < f32(b & 63u) * 0.5 - 2.0;
+    let b = round(o.b * 255.0);
+    return fract(b / 128.0) >= 0.5 || top < fract(b / 64.0) * 32.0 - 2.0;
 }
 /// How high the ceiling of a tile is.
 fn lid(t: vec2i) -> f32 { if (g.disc.w > 0.5) { return high(t, 0).y; } return tile_at(t).b * 8.0; }
@@ -226,78 +226,40 @@ fn smoke_at(p: vec3f) -> f32 {
     return thick * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, under));
 }
 
-/// How much of a light gets past something round that stands on the way, 0 to 1. `c` is its middle and `d` the light, both from the
-/// point that is lit; `top` its height. The edge is as soft as a flame is wide, and softer the nearer it stands to the flame.
-/// What stands close to the light hides no more than `most` for each tile it is away: a lamp in the hand would lose half the room.
-fn past(c: vec2f, d: vec3f, z: f32, top: f32, most: f32) -> f32 {
-    let flat2 = max(dot(d.xy, d.xy), 1e-6);
-    let k = dot(c, d.xy) / flat2;
-    if (k <= 0.0 || k >= 1.0) { return 1.0; }
-    let soft = min(0.03 + 0.2 * k, 0.15);
-    let wide = min(0.35, most * (1.0 - k) * sqrt(flat2));
-    let side = smoothstep(wide - soft, wide + soft, length(c - d.xy * k));
-    return max(side, smoothstep(top - soft, top + soft * 0.5, z + d.z * k));
+/// What mist takes on a tile's length, `z` high over ground that is `on` high: it lies low, thick over water and hollows and thin on the hills.
+fn mist_at(z: f32, on: f32) -> f32 { return 0.085 * g.fall.z * exp(-0.7 * max(z - on - 0.2, 0.0) - 0.14 * max(on - g.zenith.w, 0.0)); }
+/// How high the ground of a tile is, whatever its heights are written in.
+fn foot(t: vec2i) -> f32 { if (g.disc.w > 0.5) { return high(t, 0).x; } return tile_at(t).a * 8.0 - 2.0; }
+/// What nobody is ever without: the eye's own least light. How it falls on things is `least` in compose.wgsl.
+const LEAST: f32 = 0.030;
+/// Whoever breathes and moves in thick air parts it about them: how much of it is left so far from the eye, and how much of it
+/// there is on all the way to there, against air that nobody stands in.
+fn parted(s: f32) -> f32 { return smoothstep(0.8, 5.0, s); }
+fn parted_to(s: f32) -> f32 { let x = clamp((s - 0.8) / 4.2, 0.0, 1.0); return (4.2 * x * x * x * (1.0 - 0.5 * x) + max(s - 5.0, 0.0)) / max(s, 0.1); }
+/// Dark, never blind: however thick the air is, it hides nothing within reach of a blade (`VEIL_NEAR`, as for the guards), no more than
+/// a third of what stands within a few steps, and further off no more than four fifths.
+fn most_hid(away: f32) -> f32 { return mix(0.32 * smoothstep(0.8, 3.0, away), 0.8, smoothstep(4.0, 12.0, away)); }
+/// What of something at `p` gets to the eye through the air, by two looks on the way: for what is drawn after the air is.
+fn gets_here(p: vec3f) -> f32 {
+    if (g.air.x <= 0.0 && g.fall.z <= 0.0) { return 1.0; }
+    var took = 0.0; let on = foot(vec2i(floor(p.xy)));
+    for (var k = 0; k < 2; k++) {
+        let q = mix(g.eye.xyz, p, 0.25 + 0.5 * f32(k));
+        took += takes_in(tile_at(vec2i(floor(q.xy))), vec2i(floor(q.xy)), q.z) * g.air.x + mist_at(q.z, on);
+    }
+    let away = distance(p, g.eye.xyz);
+    return max(exp(-took * 0.5 * away * parted_to(away)), 1.0 - most_hid(away));
 }
 
-/// How much light gets from b to a: a walk over the tile grid, the one the rules use (`nav::clear`), with height added:
-/// a ray also has to pass under every lintel, under a door that is only part way up, and over low furniture. `most`: see `past`.
-fn reach(a: vec3f, b: vec3f, most: f32) -> f32 {
-    var left = 1.0;
-    let d = b - a;
-    let len = max(length(d.xy), 1e-3);
-    var t = vec2i(floor(a.xy));
-    let e = vec2i(floor(b.xy));
-    let grace = select(0.0, 1.05 / len, tile_at(t).r > 0.5);
-    let inv = 1.0 / max(abs(d.xy), vec2f(1e-5));
-    let st = select(vec2i(-1), vec2i(1), d.xy > vec2f(0.0));
-    let f = a.xy - vec2f(t);
-    var next = select(f, 1.0 - f, d.xy > vec2f(0.0)) * inv;
-    let wide = g.disc.w > 0.5;
-    // The far side of a pillar's own tile is in its shadow too.
-    let own = tile_at(t);
-    let mid = vec2f(t) + 0.5 - a.xy;
-    // The ground and the ceiling where we begin.
-    var h = vec2f(own.a * 8.0 - 2.0, own.b * 8.0);
-    if (wide && own.r < 0.5) { h = high(t, 0); }
-    if (own.g > 0.0 && own.r < 0.5 && length(mid) > 0.46 && a.z < h.x + own.g * 8.0) { left = past(mid, d, a.z, h.x + own.g * 8.0, most); }
-    // From the leaf of a shut door light goes along it, over the door's other tiles, as long as it stays on one side of its middle.
-    let from_t = t;
-    let side = (a.xy - vec2f(t) - 0.5) * (b.xy - vec2f(t) - 0.5);
-    let leaf = own.r < 0.5 && a.z > h.y + 0.05 && h.y < 7.9;
-    // Written out and not by `cell_at`: most of what a frame costs is spent here, and on a floor without great heights a step is one look.
-    for (var i = 0; i < 40; i++) {
-        if (t.x == e.x && t.y == e.y) { return left; }
-        var u = next.x;
-        if (next.x < next.y) { t.x += st.x; next.x += inv.x; } else { u = next.y; t.y += st.y; next.y += inv.y; }
-        if (u >= 1.0) { return left; }
-        let o = tile_at(t);
-        if (u <= grace) { continue; }
-        let out_u = min(min(next.x, next.y), 1.0);
-        let z = a.z + d.z * u; let z_out = a.z + d.z * out_u;
-        var top = o.b * 8.0 + 0.05; var stuff = o.g * 8.0;
-        if (wide) {
-            if (passes(o, min(z, z_out), max(z, z_out))) { continue; }
-            // Of what is solid the top, of what is open the ground and the ceiling: one call, for each is written out in full.
-            let there = high(t, select(0, 1, o.r > 0.5));
-            if (o.r > 0.5) { if (g.sun.w < 0.5 || z < there.x) { return 0.0; } continue; }
-            // A rise in the ground is in the way too.
-            if (z < there.x - 0.45) { return 0.0; }
-            top = there.y + 0.05; stuff += there.x;
-        }
-        else if (o.r > 0.5) { if (g.sun.w < 0.5 || z < o.a * 8.0 - 2.0) { return 0.0; } continue; }
-        // A ledge is a wall to what comes from below it. What the ground does on a floor without any never is.
-        else if (min(z, a.z + d.z * out_u) < o.a * 8.0 - 2.35) { return 0.0; }
-        else { stuff += o.a * 8.0 - 2.0; }
-        if (z > top || z_out > top) {
-            if (leaf && ((t.y == from_t.y && side.y > 0.0) || (t.x == from_t.x && side.x > 0.0))) { continue; }
-            return 0.0;
-        }
-        if (o.g > 0.0) {
-            left *= past(vec2f(t) + 0.5 - a.xy, d, a.z, stuff, most);
-            if (left < 0.01) { return 0.0; }
-        }
-    }
-    return 0.0;
+const TAKES: f32 = 0.75;
+/// What the air of a tile takes from light on one tile's length, `under` its ceiling: `World::air_takes` says the same.
+fn takes_under(o: vec4f, under: f32) -> f32 {
+    let much = o.r * 2.2174;
+    return TAKES * much * much * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, under));
+}
+fn takes_in(o: vec4f, t: vec2i, z: f32) -> f32 {
+    if (o.r > 0.5 || o.r <= 0.0) { return 0.0; }
+    return takes_under(o, lid(t) - z);
 }
 
 // --- the colours of the land, by their names in palette.txt
