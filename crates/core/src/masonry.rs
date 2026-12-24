@@ -23,7 +23,7 @@ const FACE: f32 = (BLOCK / GRAIN) * (BLOCK / GRAIN);
 /// The ways out of a block: the four `SIDES`, up and down.
 const UP: usize = 4;
 const DOWN: usize = 5;
-fn back(d: usize) -> usize { match d { UP => DOWN, DOWN => UP, d => (d + 2) % 4 } }
+pub(crate) fn back(d: usize) -> usize { match d { UP => DOWN, DOWN => UP, d => (d + 2) % 4 } }
 
 /// A tile of wall in blocks. Block `k` is in course `k / 4`; the first bit of `k` is its east half, the second its south half.
 #[derive(Clone, Debug)]
@@ -67,6 +67,10 @@ impl Wall {
     fn last(&self) -> usize { ((((self.hi - LOWEST) / BLOCK).ceil() as usize).max(1) - 1).min(COURSES - 1) }
     /// From where to where a course reaches, as far as it can be seen.
     pub fn span(&self, course: usize) -> (f32, f32) { let z = LOWEST + course as f32 * BLOCK; (z.max(self.lo), (z + BLOCK).min(self.hi)) }
+    /// Whether the joint of a block on one of its six sides is cracked through.
+    pub(crate) fn cracked(&self, k: usize, d: usize) -> bool { self.cut[d] >> k & 1 == 1 }
+    /// How much of a block is whole, 0 to 1.
+    pub(crate) fn whole(&self, k: usize) -> f32 { self.sound[k] }
     pub fn has(&self, k: usize) -> bool { self.held >> k & 1 == 1 }
     pub fn stuff(&self, k: usize) -> Stuff { self.stuffs[k] }
     /// How far gone a block is, for whoever draws it: 0 whole, 8 all but out.
@@ -226,25 +230,38 @@ pub(crate) fn ahead(f: &Floor, x: f32, y: f32, angle: f32, reach: f32) -> Option
     None
 }
 
-impl World {
-    /// The blocks of a tile of wall, laid if this is the first that anything has bitten out of it.
-    pub(crate) fn wall_laid(&mut self, x: i32, y: i32) -> usize {
-        if let Some(k) = self.floor.walls.nth(x, y) { return k; }
-        let f = &self.floor;
+/// A tile of wall as it stands before anything has bitten it: the one place that says how it is laid, for whoever asks what
+/// stands there (`pieces`) and for the blocks it is made into by the first blow. It goes by the floor alone.
+pub(crate) fn fresh(f: &Floor, x: i32, y: i32) -> Wall {
+    // From the rooms about it as they were built. What has come about since says nothing of how it was laid, or a blow at one
+    // wall would make the next one another; only what no room was beside goes by the walls it has been bared between.
+    let reach = |built: bool| {
         let (mut lo, mut hi) = (f32::MAX, f32::MIN);
         for b in -1..=1 { for a in -1..=1 {
             let (p, q) = (x + a, y + b);
             if (a, b) == (0, 0) || p < 0 || q < 0 || p >= f.w || q >= f.h { continue; }
             let i = (q * f.w + p) as usize;
-            if f.tiles[i].open() && f.walls.at(p, q).is_none() { (lo, hi) = (lo.min(f.ground[i]), hi.max(f.ceil[i])); }
-            else if let Some(w) = f.walls.at(p, q) { (lo, hi) = (lo.min(w.lo), hi.max(w.hi)); }
+            if !built { if let Some(w) = f.walls.at(p, q) { (lo, hi) = (lo.min(w.lo), hi.max(w.hi)); } }
+            else if f.tiles[i].open() && f.walls.at(p, q).is_none() { (lo, hi) = (lo.min(f.ground[i]), hi.max(f.ceil[i])); }
         } }
-        if lo > hi { (lo, hi) = (0., DOOR_H); }
-        let hi = hi.min(LOWEST + COURSES as f32 * BLOCK);
-        let of = f.faced((y * f.w + x) as usize);
-        let mut w = Wall { x, y, lo: lo.max(LOWEST), hi, of, stuffs: vec![of; ALL], held: 0, cut: [0; 6], sound: vec![1.; ALL], shove: vec![(0., 0.); ALL], more: vec![0.; ALL], bare: false, roof: None, extra: 0., hang: vec![0.; ALL], asks: 0., busy: true };
-        for c in w.courses() { w.held |= 15 << (c * 4); }
-        let (wide, tiles) = (f.w, f.tiles.len());
+        (lo, hi)
+    };
+    let (mut lo, mut hi) = reach(true);
+    if lo > hi { (lo, hi) = reach(false); }
+    if lo > hi { (lo, hi) = (0., DOOR_H); }
+    let hi = hi.min(LOWEST + COURSES as f32 * BLOCK);
+    let of = f.faced((y * f.w + x) as usize);
+    let mut w = Wall { x, y, lo: lo.max(LOWEST), hi, of, stuffs: vec![of; ALL], held: 0, cut: [0; 6], sound: vec![1.; ALL], shove: vec![(0., 0.); ALL], more: vec![0.; ALL], bare: false, roof: None, extra: 0., hang: vec![0.; ALL], asks: 0., busy: true };
+    for c in w.courses() { w.held |= 15 << (c * 4); }
+    w
+}
+
+impl World {
+    /// The blocks of a tile of wall, laid if this is the first that anything has bitten out of it.
+    pub(crate) fn wall_laid(&mut self, x: i32, y: i32) -> usize {
+        if let Some(k) = self.floor.walls.nth(x, y) { return k; }
+        let w = fresh(&self.floor, x, y);
+        let (wide, tiles) = (self.floor.w, self.floor.tiles.len());
         let walls = &mut self.floor.walls;
         walls.of.push(w);
         walls.rev += 1;

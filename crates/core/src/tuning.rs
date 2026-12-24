@@ -2008,6 +2008,17 @@ pub mod masonry {
     pub const HEAD: f32 = 1.75;
     pub const SEEN: (f32, f32) = (0.25, 2.5);
 }
+/// How whoever built a place cut and set its stones: see `crate::pieces`. In units.
+pub mod pieces {
+    pub struct Hand { /// The furthest a face stands out, and sits back. Most do far less.
+        pub out: f32, pub back: f32, /// How wide a joint is, from and to; how far round the edges are worn, and how much of a corner may be off.
+        pub joint: (f32, f32), pub edge: (f32, f32), pub chip: f32, /// How often a corner is off, and how far a stone is turned, in radians.
+        pub chips: f32, pub turn: f32 }
+    /// Squared stone, whatever stones there were, and wood.
+    pub const ASHLAR: Hand = Hand { out: 0.06, back: 0.04, joint: (0.02, 0.045), edge: (0.02, 0.06), chip: 0.12, chips: 0.18, turn: 0.015 };
+    pub const RUBBLE: Hand = Hand { out: 0.11, back: 0.09, joint: (0.04, 0.09), edge: (0.05, 0.12), chip: 0.18, chips: 0.45, turn: 0.05 };
+    pub const PLANKS: Hand = Hand { out: 0.03, back: 0.03, joint: (0., 0.03), edge: (0.01, 0.03), chip: 0.08, chips: 0.08, turn: 0. };
+}
 /// The few who live above: see `crate::folk`.
 pub mod folk {
     /// Tiles in a second, going about their day and running; for how long they run, and how far off is enough.
