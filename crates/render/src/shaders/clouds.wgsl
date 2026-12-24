@@ -30,7 +30,7 @@ fn showers(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
     let to = atan2(way.y, way.x);
     let streak = hash(floor(vec2f(to * 160.0, way.z * 9.0 + g.horizon.w * 1.4)));
     let thick = (1.0 - smoothstep(0.18, 0.4, way.z)) * (1.0 - exp(-much / 10.0 * max(end - 40.0, 0.0) * 0.012 * (0.55 + 0.9 * streak)));
-    return mix(under, mix(tint(CLOUD_HEAVY, blight).rgb, tint(CLOUD_SHADE, blight).rgb, 0.3) * (1.0 - 0.3 * g.clouds.z), floor(thick * 8.0 + dots) / 8.0 * 0.85);
+    return mix(under, tint(CLOUD_HEAVY, blight).rgb, floor(thick * 8.0 + dots) / 8.0 * 0.85);
 }
 fn tone_at(c: vec3i) -> f32 { return f32((grains_at(c) >> (u32(c.z % 7) * 4u)) & 15u); }
 /// The clouds in a direction, before what is behind them.
@@ -54,7 +54,7 @@ fn clouded(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
         let tone = (half >> (u32(cell.z % 7) * 4u)) & 15u;
         if (tone > 0u) {
             // A grain is a ball a little too big for its place, none quite in the middle of it, cut off where the next one begins.
-            let own = hash(vec2f(cell.xy & vec2i(127)) + f32(cell.z) * 17.0);
+            let own = fract(dot(vec3f(cell & vec3i(127)), vec3f(0.618, 0.3247, 0.7549)));
             let o = vec3f(cell) + 0.5 + (fract(own * vec3f(1.0, 57.0, 131.0)) - 0.5) * 0.3 - from_; let k = dot(o, way);
             let d = 0.62 - (dot(o, o) - k * k);
             if (d > 0.0) {
@@ -91,7 +91,7 @@ fn clouded(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
 fn cloud_shade(p: vec3f) -> f32 {
     let to = g.sun.xyz / max(g.sun.z, 0.2);
     // The rim of a shadow is mixed, as the steps of light are.
-    let rim = (bayer(vec2i(floor(p.xy * 8.0))) - 0.5) * PUFF * 0.8;
+    let rim = (hash(floor(p.xy * 8.0)) - 0.5) * PUFF * 0.8;
     let at = (p.xy + to.xy * (LOFT + PUFF - p.z) + rim - g.clouds.xy) / PUFF;
     return select(1.0, 0.42, (grains_at(vec3i(vec2i(floor(at)), 0)) & 0x0fffffffu) != 0u);
 }
