@@ -280,6 +280,14 @@ pub enum Ev {
     /// Bars are down, or up, for good. n: which Stuff. And a pan sinks (n: 1) or comes up again (0).
     BarsGive,
     PanMoves,
+    /// Slag that walks. This and the next three as the three before.
+    Seethe,
+    /// Crystal that walks.
+    Shiver,
+    /// What has roots.
+    Rustle,
+    /// What was a crate.
+    Clatter,
     /// A wall is struck and there is nothing behind it. n: 1 on the place, less beside it.
     Hollow,
     /// Furniture or stone is jogged. n: 1 if something in it moves. cells: its Figure.
@@ -318,6 +326,8 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// The Warden knocks on its own iron, once for each gem the player has. n: which knock this is, from 1. cells: of how many.
+    Knock,
     /// The player has tried two stuffs on each other, and they leave each other alone. n and cells: which.
     Idle,
     /// They would have done something. n: how nearly it was warm enough, 0 to 1, or 2 for too little. cells: the second of them.
@@ -326,6 +336,8 @@ pub enum Ev {
     Holds,
     /// Somebody came down off something. `n` is how fast, after whatever was soft there.
     Land,
+    /// Something that runs has fallen a long way and landed. n: on which Stuff. cells: which Stuff it is. h: how high, if on somebody.
+    Drip,
     Notice,
 }
 

@@ -96,7 +96,7 @@ pub enum ThingKind {
     /// Thin ground, one to a tile: see `crate::ground`. `state`: 0 sound to look at, 1 cracked, 2 going, 3 a hole. `t`: what it can still take.
     Slab,
     /// Bars across an alcove, solid until they are out of the way, and a pan in the floor that lifts them while enough lies on
-    /// it: see `crate::cages`. `n` of a scale is the bars it lifts; `v` of bars says what they are made of.
+    /// it: see `crate::cages`. `n` of a scale is the bars it lifts; `n` of bars what they are made of.
     Bars, Scale,
     /// Sealed, and good for one blow: `n` is the `Stuff` in it.
     Jar,
@@ -137,6 +137,8 @@ pub enum MobKind { Warden, Harrier, Bonehand, Rat, Moth, Bats, Toad, Cutpurse, S
     Olm, Chiton,
     /// The few who live above: see `crate::folk`.
     Smith, Lamplighter, Watcher,
+    /// See `crate::changes`.
+    Cinder, Prism, Briar, Mimic,
     /// From here on they are sheets, and the first is the lab's: see `crate::kept`.
     Draft,
     Wick,
@@ -170,6 +172,7 @@ pub struct Floor {
 
 pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;
+    if k == Bars { return true; }
     matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac
         | Jar | Lodestone
         | Post
@@ -194,7 +197,7 @@ pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKin
 pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Post) }
 pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
     | ThingKind::Jar | ThingKind::Lodestone
-    | ThingKind::Sluice | ThingKind::Cleat
+    | ThingKind::Sluice | ThingKind::Cleat | ThingKind::Bars
     | ThingKind::Coffer
     | ThingKind::Wonder
     | ThingKind::Ledge | ThingKind::Bed) }
@@ -260,6 +263,8 @@ impl Floor {
     /// Everywhere feet can go from the way in; `force` also breaks locks and cracked walls.
     pub fn reachable(&self, force: bool) -> Vec<bool> { self.flood(self.start, force, false).into_iter().map(|d| d < u16::MAX).collect() }
 
+    /// Everywhere without breaking a lock or setting foot on a trap.
+    pub(crate) fn careful(&self) -> Vec<bool> { self.flood(self.start, false, true).into_iter().map(|d| d < u16::MAX).collect() }
     /// `careful` never sets foot on a trap.
     fn flood(&self, from: (f32, f32), force: bool, careful: bool) -> Vec<u16> {
         let tiles = self.tiles.len();

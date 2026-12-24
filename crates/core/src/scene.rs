@@ -6,6 +6,7 @@ use crate::ether::{Body, lean};
 use crate::learn::{stuff, word};
 use crate::made::Made;
 use crate::map::*;
+use crate::soaking::{damp_from, damp_text, patch_of};
 use crate::stain::{stain_from, stain_text};
 use crate::state::*;
 use crate::tries::{MOBS, spread, tint};
@@ -35,12 +36,12 @@ impl Place {
 fn nums(s: &str) -> Option<Vec<f32>> { s.split(',').map(|n| n.parse::<f32>().ok().filter(|n| n.is_finite())).collect() }
 
 /// What is different about a body from one of its kind that nothing has happened to: runs of places that are empty, or of
-/// another stuff, or hot, or brittle, or with something on them: `stuff*heat!frail~stains`.
-fn body_text(f: Figure, b: &Body) -> String {
+/// another stuff, or hot, or brittle, or with something on them: `stuff*heat!frail~stains^damp`.
+pub(crate) fn body_text(f: Figure, b: &Body) -> String {
     let new = &lean(f).skin;
     let mut out: Vec<(usize, usize, String)> = vec![];
     for (i, (s, n)) in b.skin.iter().zip(new).enumerate() {
-        let (h, on) = (s.heat / 8 * 8, stain_text(b.stain(i)));
+        let (h, on) = (s.heat / 8 * 8, stain_text(b.stain(i)) + &damp_text(b, i));
         let is = if !s.held { "-".into() } else if s.stuff == n.stuff && h == 0 && s.frail == 0 && on.is_empty() { continue } else {
             let (heat, frail) = (if h > 0 { format!("*{h}") } else { String::new() }, if s.frail > 0 { format!("!{}", s.frail) } else { String::new() });
             format!("{}{heat}{frail}{on}", word(s.stuff))
@@ -49,9 +50,10 @@ fn body_text(f: Figure, b: &Body) -> String {
     }
     if out.is_empty() { "whole".into() } else { out.iter().map(|(at, n, is)| format!("{at}+{n}:{is}")).collect::<Vec<_>>().join("/") }
 }
-fn body_from(f: Figure, t: &str) -> Option<Body> {
+pub(crate) fn body_from(f: Figure, t: &str) -> Option<Body> {
     let mut b = Body::of(f, true, 0);
     let p = plan(f);
+    let mut damp = std::collections::BTreeMap::new();
     for run in t.split('/').filter(|_| t != "whole") {
         let (at, is) = run.split_once(':')?;
         let (at, n) = at.split_once('+')?;
@@ -59,6 +61,8 @@ fn body_from(f: Figure, t: &str) -> Option<Body> {
         if at.checked_add(n)? > b.skin.len() { return None; }
         for i in at..at + n {
             if is == "-" { b.drop(&p.slots[i], i); continue; }
+            let (is, wet) = match is.split_once('^') { Some((is, d)) => (is, Some(damp_from(d)?)), None => (is, None) };
+            if let Some(d) = wet { damp.insert(patch_of(f, i), d); }
             let (is, on) = match is.split_once('~') { Some((is, on)) => (is, stain_from(on)?), None => (is, Default::default()) };
             let (is, frail) = match is.split_once('!') { Some((is, n)) => (is, n.parse::<u8>().ok()?), None => (is, 0) };
             let (s, heat) = match is.split_once('*') { Some((s, h)) => (stuff(s)?, h.parse::<u8>().ok()?), None => (stuff(is)?, 0) };
@@ -68,6 +72,7 @@ fn body_from(f: Figure, t: &str) -> Option<Body> {
             b.stain_with(i, on);
         }
     }
+    if !damp.is_empty() { b.dampen(f, |i, _, was| damp.get(&patch_of(f, i)).copied().unwrap_or(was)); }
     Some(b)
 }
 

@@ -152,14 +152,20 @@ See `crown.rs`.
 **The place above.** `land.rs` draws the country over the dungeon as an ordinary `Floor` at depth 0, with a sky for a ceiling and a `Soil` for
 each tile. `ways.rs` owns the ways between above and below: which stair leads where, what a dive takes along (`go_under`), and which walls
 of the yard have been opened (`Records.open`). A stair leads up only in a run that has a place above. The first dive keeps the run's seed;
-every later one is a new dungeon with starting gear. Runs begin in the yard only when `Game.hub` is set, which it is not yet. `?yard` on the page
-and `--yard` on the desktop set it for whoever wants to walk there now.
+every later one is a new dungeon with starting gear. Runs begin in the yard (`Game.hub`, set by the shell). `?dungeon` on the page and
+`--dungeon` on the desktop begin on the first floor instead, as a run that plays by itself does unless `yard` is asked for.
 
 **What stands about is solid,** and comes down by what it is made of. After a cut the sim floods from where a thing touches the floor, a wall
 or the roof; what is no longer joined to that falls as one stiff piece with its own weight and spin, and so does whatever stands over a
 place too thin to carry it. A piece breaks again where it lands, by its stuff: stone into blocks, wood along its length, crystal to shards,
 while iron stays whole. Then it lies until something strikes it. Only what was cut is ever asked, and only so much breaks in one step
 (`shards.rs`, `tuning::shards`). What a thing does follows from its grains, never from which kind of thing it is.
+
+**Levels.** A floor may have levels. Every tile has its ground: level, a slope, or a flight of steps, and one function
+says how high it is anywhere (`heights.rs`). Feet follow it up or down by at most 0.4. What is higher is a wall, and
+what is lower is an edge that one goes over. Off an edge everybody falls by the same sum (`falls.rs`). What it costs
+goes by the speed they land with, and what they land on takes some of it off: water, growth, a body. Sight, shots and
+light meet the same ground, so a ledge hides who is under it. So far only the lab's `levels` hall has them.
 
 **A roof** is bays, one over each tile, joined to each other, to the walls, and by beams to the pillars (`frame.rs`). The weight goes down by
 whatever is stiffest. Each bay and pillar was made for what it bore when the place was built, and for some more; take a pillar away, or half of
@@ -227,6 +233,12 @@ dry, and further with the wind. Trees are figures of Wood and Leaf in coarser gr
 own for falling: they are cut like furniture and go over by `shards` when what is left cannot carry them, and what stood crooked when it
 was whole stands until it is cut. All of it is under the open sky only.
 
+**Green and wind above.** Each tile of open ground has one tuft: its sort, how high it stands, and how worn, burnt and
+damp it is. Damp comes from hollows, water and shade, and makes grass higher and deeper in colour. The gust that bends
+the blades also lightens them and the ground under them, so its front is seen to cross a hillside. After a cold, still
+night rime lies on what is under the open sky. `World::sky_warms` names ground that is warm from below: neither snow
+nor rime lies there.
+
 **Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one
 must be added to `Lesson::all()`, which is what the layout test reads. Urgent ones go first and lapse after 4 seconds; the rest wait up to
 25. Every `self.say("...")` in `core/src` is read by `ui/src/tests/words.rs` and must fit the smallest window. A thing has one name everywhere.
@@ -255,6 +267,14 @@ from above with all that is on it. `look <checkout> <room, biome, creature or th
 the same words. At the crosshair armour answers with bars and a lost limb with a broken ring.
 
 **Light comes from matter.** How much a body gives is counted from the grains it still holds: those that glow, are hot enough to shine, or burn (`shine.rs`). Cut them out or douse them and the room is darker by as much. A Warden's light is only for the eye; by the Crown's and a sac's the player is seen, and less so as they lose it. The renderer adds up to twelve small lights for whatever else shines, which no rule goes by (`lit.rs`). Eight bodies throw shadows, as tall and as wide as what is left of them (`cast.rs`).
+
+**What is in the way of light.** Light goes through the room tile by tile, over the ground and under every lintel
+(`reach`). What is round and stands on the way hides as much of a light as it is wide, and its shadow is softer the
+nearer it stands to the flame. What stands close to the lamp in the hand hides no more than about 16 degrees of the
+view, or a statue at arm's length would take half the room. Along the leaf of a shut door light goes from one half to
+the other, and never through. The lamp hangs ahead and to the left of the eye and is drawn back, as a hand would be,
+from a wall or a shut door (`hangs`). Eight bodies throw shadows, and who lives counts more than rubble (`ALIVE` in
+`cast.rs`), since a fight is read by the shadows of who fights.
 
 **The least light.** Every grain holds a little ether, and that glimmers in the grain's own colour, too faintly for any but an eye
 that has no other light. It is in the picture alone: no rule counts it, and nobody is found by it.
