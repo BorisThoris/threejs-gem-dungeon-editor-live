@@ -104,7 +104,11 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     /// Stone broken small.
     Gravel,
     /// What everything that grew has left behind.
-    Earth }
+    Earth,
+    Clay,
+    Brick,
+    Lime,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]

@@ -6,7 +6,7 @@ use crate::land::Soil;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::{DT, senses::*, snow::{KICKS, PRESSES, WADED}};
-use gem_matter::{Act, Can, Figure, Stuff, Zone, anatomy, bank::rests, plan, pose};
+use gem_matter::{Act, Can, Figure, Stuff, Zone, anatomy, bank::stands_up, plan, pose};
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 
@@ -83,7 +83,7 @@ pub fn laid(b: Biome) -> (Stuff, bool) {
 }
 
 /// What the walls of a biome are faced with.
-fn faced(b: Biome) -> Stuff { if b == Biome::Timber { Stuff::Wood } else { Stuff::Stone } }
+pub(crate) fn faced(b: Biome) -> Stuff { match b { Biome::Timber => Stuff::Wood, Biome::Cistern | Biome::Ember => Stuff::Brick, Biome::Stone | Biome::Moss | Biome::Bone => Stuff::Stone } }
 impl Floor {
     /// Rock that nobody laid or faced with anything: open ground of a cave, or what stands with nothing but that round it.
     pub(crate) fn bare(&self, i: usize) -> bool {
@@ -107,7 +107,7 @@ impl World {
         let dry = Ground { stuff, hollow, cracked, wet: None };
         match self.pools.at(x, y) {
             // Hard enough to stand on is ground of its own.
-            Some((s, _)) if s.row().warmth.melts.is_some() || rests(s).is_some() => Ground { stuff: s, hollow: self.watery(x, y), ..dry },
+            Some((s, _)) if s.row().warmth.melts.is_some() || stands_up(s) => Ground { stuff: s, hollow: self.watery(x, y), ..dry },
             Some((s, deep)) if deep > 0.03 => Ground { wet: Some(s), ..dry },
             _ if self.watery(x, y) => Ground { wet: Some(Stuff::Water), ..dry },
             // What grows thick is what the foot comes down on.
@@ -123,7 +123,7 @@ impl World {
     }
     /// Whoever goes through something has it on their soles, wherever between two steps it lay. Whether there is any.
     fn soaks_sole(&mut self, who: u32, x: f32, y: f32) -> bool {
-        let on = match self.pools.at(x, y) { Some((s, deep)) => (deep > 0.03 && s.row().warmth.melts.is_none() && !gem_matter::bank::sears(s)).then_some(s), None => self.watery(x, y).then_some(Stuff::Water) };
+        let on = match self.pools.at(x, y) { Some((s, deep)) => (deep > 0.03 && s.row().flow.is_some() && s.row().warmth.melts.is_none() && !gem_matter::bank::sears(s)).then_some(s), None => self.watery(x, y).then_some(Stuff::Water) };
         if let Some(s) = on { self.tread.walker(who).sole = Some((s, 1.)); }
         on.is_some()
     }

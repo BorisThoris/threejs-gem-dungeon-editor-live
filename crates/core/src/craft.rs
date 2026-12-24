@@ -36,6 +36,19 @@ impl Store {
     pub(crate) fn add(&mut self, s: Stuff, n: u16) { self.0[s as usize] += n.min(self.room(s)); }
     /// All of `n` or nothing.
     pub(crate) fn spend(&mut self, s: Stuff, n: u16) -> bool { let had = self.of(s); if had >= n { self.0[s as usize] = had - n; } had >= n }
+    /// How much there is for a work that takes `n` of it: of the stuff itself, and if that is not enough, but some, of what makes it up.
+    pub fn towards(&self, s: Stuff, n: u16) -> u16 { let had = self.of(s); had + if had < n { self.fills(s, n) } else { 0 } }
+    /// Only where that would not do it by itself.
+    fn fills(&self, s: Stuff, n: u16) -> u16 { s.made_up().map_or(0, |o| self.of(o)).min(n) }
+    /// `n` for such a work, its own first, or nothing. Says how much of each went.
+    pub(crate) fn pays(&mut self, s: Stuff, n: u16) -> Option<[(Stuff, u16); 2]> {
+        if self.towards(s, n) < n { return None; }
+        let own = self.of(s).min(n);
+        let o = s.made_up().unwrap_or(s);
+        self.0[s as usize] -= own;
+        self.0[o as usize] -= n - own;
+        Some([(s, own), (o, n - own)])
+    }
     pub(crate) fn count() -> [u32; Stuff::ALL.len()] { [0; Stuff::ALL.len()] }
     pub(crate) fn clear(&mut self) { *self = Store::default(); }
 }
@@ -55,6 +68,8 @@ crate::pack::pack!(Bound { edges, coats });
 
 /// How much of it a blade takes up, in full cells.
 fn takes(s: Stuff) -> f32 { if sickens(s) { crate::tuning::poison::COAT } else { DIP_TAKES } }
+/// Whether an edge of it may have something harder in it. Never the other way about: that would be a worse edge than it says.
+fn edge_filled(s: Stuff) -> bool { s.made_up().is_some_and(|o| o.row().edge > s.row().edge) }
 /// Whether a blade comes out of it wet with something worth having there.
 pub fn coats(s: Stuff) -> bool { s.row().flow.is_some() && (flares(s) || eats(s) || sickens(s)) }
 fn flares(s: Stuff) -> bool { meet(s, Stuff::Ember) == Some((Meet::Light, true)) }
@@ -139,7 +154,7 @@ impl World {
     // ------------------------------------------------------------ binding
     /// How much there is of a stuff for the blade in hand: what is kept, and what is left of it on the edge, for that comes off
     /// again.
-    pub fn to_hand(&self, s: Stuff) -> u16 { self.player.craft.store.of(s) + self.on_edge(s) }
+    pub fn to_hand(&self, s: Stuff) -> u16 { let (on, store) = (self.on_edge(s), &self.player.craft.store); on + if edge_filled(s) && store.of(s) + on > 0 { store.towards(s, EDGE_TAKES.saturating_sub(on)) } else { store.of(s) } }
     fn on_edge(&self, s: Stuff) -> u16 { let p = &self.player; p.gear.bound.edges[p.weapon as usize].filter(|e| e.stuff == s).map_or(0, |e| e.left) }
     /// Whether a stuff would go on the blade in hand, and what is wrong if not.
     fn binds(&self, s: Stuff) -> Result<(), String> {
@@ -205,7 +220,8 @@ impl World {
     fn bind(&mut self, s: Stuff) {
         let (x, y, w) = (self.player.x, self.player.y, self.player.weapon as usize);
         if let Some(e) = self.player.gear.bound.edges[w].take() { let over = e.left.saturating_sub(self.player.craft.store.room(e.stuff)); self.player.craft.store.add(e.stuff, e.left); self.edge_dust(e.stuff, over, x, y, self.player.face); }
-        if !self.player.craft.store.spend(s, EDGE_TAKES) { return; }
+        let store = &mut self.player.craft.store;
+        if !(store.spend(s, EDGE_TAKES) || edge_filled(s) && store.pays(s, EDGE_TAKES).is_some()) { return; }
         self.player.gear.bound.edges[w] = Some(Edge { stuff: s, left: EDGE_TAKES });
         self.sees_to_fire();
         self.codex_saw(s, crate::codex::Trait::Hones, x, y);
@@ -357,7 +373,7 @@ impl World {
 pub(crate) fn capital(s: &str) -> String { let mut c = s.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }
 
 /// The colour of a stuff by itself, for an edge of it and what comes off that.
-pub fn edge_rgb(s: Stuff) -> [u8; 3] { s.hone().map(|h| h.rgb).or(s.row().flow.map(|f| f.rgb)).or(s.row().grows.map(|g| g.rgb)).unwrap_or([150, 156, 166]) }
+pub fn edge_rgb(s: Stuff) -> [u8; 3] { s.rgb().unwrap_or([150, 156, 166]) }
 
 /// Repaints the blade of a hand with what is bound to it. `edge`: the places along it, in an order that is the same every
 /// time; `flat`: all the rest of its iron.

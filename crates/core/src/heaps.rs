@@ -11,7 +11,7 @@ use crate::tuning::heaps::*;
 use crate::tuning::wet::CELLS;
 use crate::wet::Cell;
 use gem_matter::Stuff;
-use gem_matter::bank::{rests, slumps};
+use gem_matter::bank::{grip, grip_wet, rests, slumps, stands_up};
 use gem_matter::damp::wets;
 
 /// So many times at the most everything is looked at that slides, before a floor begins.
@@ -24,10 +24,10 @@ impl World {
     /// How high the top of a cell is: its ground, and what is heaped on that.
     fn heap_top(&self, at: u32) -> f32 {
         let (x, y) = self.pools.spot(at);
-        self.floor.bare_at(x, y) + self.pools.place(at).map(|i| self.pools.cells[i]).filter(|c| rests(c.stuff).is_some()).map_or(0., |c| c.deep * HIGH)
+        self.floor.bare_at(x, y) + self.pools.place(at).map(|i| self.pools.cells[i]).filter(|c| stands_up(c.stuff)).map_or(0., |c| c.deep * HIGH)
     }
     /// How high what is heaped at a point lies over the ground, in tiles.
-    pub fn heaped(&self, x: f32, y: f32) -> f32 { self.pools.at(x, y).filter(|p| rests(p.0).is_some()).map_or(0., |p| p.1 * HIGH) }
+    pub fn heaped(&self, x: f32, y: f32) -> f32 { self.pools.at(x, y).filter(|p| stands_up(p.0)).map_or(0., |p| p.1 * HIGH) }
 
     /// The earth that has come through torn walls lies before them as a floor begins, and has long since come to rest.
     pub(crate) fn earth_came(&mut self) {
@@ -54,7 +54,7 @@ impl World {
     }
 
     /// Whether water is so near in a heap that it has crept in: along it, up to `CREEPS` cells.
-    fn heap_soaked(&self, at: u32) -> bool {
+    pub(crate) fn heap_soaked(&self, at: u32) -> bool {
         (0..4).any(|d| {
             let mut to = at;
             for _ in 0..CREEPS {
@@ -67,6 +67,15 @@ impl World {
             false
         })
     }
+
+    /// How well a foot holds at a point, by what lies there and whether that is wet through.
+    pub(crate) fn grips(&self, x: f32, y: f32) -> f32 {
+        let Some((s, _)) = self.pools.at(x, y) else { return 1. };
+        if grip_wet(s) < grip(s) && self.heap_soaked(self.pools.cell(x, y)) { grip_wet(s) } else { grip(s) }
+    }
+
+    /// How far that is from holding, beside oil: 0 where one stands fast.
+    pub(crate) fn slides_at(&self, x: f32, y: f32) -> f32 { (1. - self.grips(x, y)) / (1. - grip(Stuff::Oil)) }
 
     /// What is too steep in one cell slides to the lowest beside it. Says whether there may be more.
     pub(crate) fn heap_slides(&mut self, at: u32, steep: f32) -> bool {
@@ -94,5 +103,24 @@ impl World {
         // Whatever leant on it may follow.
         for d in 0..4 { if let Some(b) = self.pools.beside(at, d) && self.pools.place(b).is_some_and(|i| rests(self.pools.cells[i].stuff).is_some()) { self.pools.wake(b); } }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nobody_stands_fast_on_wet_clay() {
+        for s in [Stuff::Clay, Stuff::Earth] {
+            let mut w = World::lab(5);
+            w.mobs.clear();
+            w.pour(s, 9.5, 6.5, 12.);
+            assert_eq!((w.grips(9.5, 6.5), w.slides_at(9.5, 6.5)), (1., 0.), "dry {s:?}");
+            // Water stands all round the foot of it.
+            for k in 0..8 { let a = k as f32 * std::f32::consts::FRAC_PI_4; w.pour(Stuff::Water, 9.5 + a.cos() * 0.8, 6.5 + a.sin() * 0.8, 6.); }
+            let on: Vec<f32> = w.pools.cells.iter().filter(|c| c.stuff == s).map(|c| w.pools.spot(c.at)).map(|p| w.grips(p.0, p.1)).collect();
+            assert!(!on.is_empty() && on.iter().any(|g| *g < 1.) == (s == Stuff::Clay), "{s:?}: {on:?}");
+        }
     }
 }

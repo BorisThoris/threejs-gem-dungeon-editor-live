@@ -83,7 +83,7 @@ fn on(w: &World) -> Option<crate::craft::Edge> { w.player.gear.bound.edges[w.pla
 /// What is on the blade is worth, counting an edge that is nearly gone as gone.
 fn now(w: &World, plate: f32) -> f32 { worth(w, on(w).filter(|e| e.left > EDGE_TAKES / 4).and_then(|e| e.stuff.hone()), plate) }
 /// There is enough of it for a whole edge, with what is left of one on the blade.
-fn enough(w: &World, s: Stuff) -> bool { w.player.craft.store.of(s) + on(w).filter(|e| e.stuff == s).map_or(0, |e| e.left) >= EDGE_TAKES }
+fn enough(w: &World, s: Stuff) -> bool { w.to_hand(s) >= EDGE_TAKES }
 /// The stuffs that would be better than what is on the blade, best first.
 fn better(w: &World) -> Vec<(Stuff, f32)> {
     let plate = plated(w);

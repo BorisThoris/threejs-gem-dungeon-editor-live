@@ -55,6 +55,8 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
         (Trait::Slick, _) => { (w.player.x, w.player.y) = (9.5, 7.2); play(w, l, 0.6, Input { my: -1., ..still }); }
         (Trait::Hushes, _) => { (w.player.x, w.player.y) = (9.5, 7.2); play(w, l, 0.6, Input { my: -1., ..still }); }
         (Trait::Freezes, _) => { w.lab_wisp(9.5, 6.5); wait(w, l, 6.); }
+        // Water enough about it and it would burst first; it has lain here dry.
+        (Trait::Bakes, _) => for _ in 0..40 { if l.knows(s, t) { break; } w.lab_pour(Stuff::Oil, 9.5, 5.3); w.lab_light(9.5, 5.5); wait(w, l, 2.); },
         (Trait::Melts, _) => { w.lab_light(9.5, 5.5); wait(w, l, 15.); }
         // Something it does not grow on, or it would be gone before it had lain.
         (Trait::Stills, _) => { w.lab_store(Stuff::Stone, 9999); for k in 0..60 { lay(w, Stuff::Stone, 9.4 + k as f32 * 0.003, 6.5, 0.); } wait(w, l, 4.); }
@@ -94,6 +96,18 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
                     let b = w.roots.runs.iter().filter(|r| r.f == gem_matter::Figure::Root).flat_map(|r| r.way[1..7].iter()).find(|b| b.out.2.abs() < 0.5 && (0.8..1.5).contains(&b.at.2)).copied().expect("a root on a wall");
                     (w.player.x, w.player.y, w.player.ready_at) = (b.at.0 + b.out.0 * 0.8, b.at.1 + b.out.1 * 0.8, 0.);
                     play(w, l, 0.8, Input { attack: true, aim: Some((-b.out.1).atan2(-b.out.0)), pitch: ((b.at.2 - (tuning::EYE_H - 0.1)) / 0.8).atan(), ..still });
+                    return;
+                }
+                // A wall of it, and of lime what lies between its stones: wherever along it, high or low, a blow comes down on some.
+                Stuff::Brick | Stuff::Lime => {
+                    *w = World::lab_walls(5, if s == Stuff::Brick { map::Biome::Cistern } else { map::Biome::Stone }, 1);
+                    w.player.safe_until = 0.;
+                    w.equip(if ball { Weapon::Pistol } else { Weapon::Sword });
+                    let on = |k: usize| (8.1 + (k % 20) as f32 * 0.04, -((k / 20) as f32) * 0.05);
+                    let k = (0..400).find(|k| { let (y, pitch) = on(*k); w.floor.shows_at(6.95, y, tuning::EYE_H - 0.1 + pitch.tan() * 0.7, (-1, 0)) == s }).expect("there is some in reach");
+                    let (y, pitch) = on(k);
+                    (w.player.x, w.player.y, w.player.ready_at, w.player.charges) = (6.3, y, 0., 9);
+                    play(w, l, 0.7, Input { attack: true, aim: Some(0.), pitch, ..still });
                     return;
                 }
                 Stuff::Iron | Stuff::Bone => { dummy(w, 9.5, 6.5, s == Stuff::Iron); (w.player.x, w.player.y) = (9.5, 6.5 + far); }
@@ -449,7 +463,7 @@ fn everybody_and_everything_there_is_has_a_page() {
         assert!(ether::parts(k) || a.organs.is_empty() && a.bleeds.is_none() && !a.hard, "{k:?} is missing from `parts`");
         for o in a.organs { assert!(all.lost.contains(&(k, o.can)), "{k:?} {:?}", o.can); }
     }
-    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void Glimmer Lightstone Bark Sap Sand Gravel Earth) {
+    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void Glimmer Lightstone Bark Sap Sand Gravel Earth Clay Brick Lime) {
         assert!(all.stuffs.contains(&s), "{s:?}");
         // A row of the bank that nothing is made of yet.
         if !codex::there(s) { println!("no page yet: {s:?}"); continue; }

@@ -405,7 +405,9 @@ fn every_kind_of_wall_has_its_price() {
     let of = |b: Biome| all.iter().find(|a| a.0 == b).unwrap().1;
     assert!(all.iter().all(|a| a.1.0 >= 8), "a door is quicker: {all:?}");
     assert!((18..=32).contains(&of(Biome::Timber).0) && of(Biome::Timber).0 < of(Biome::Stone).0, "wood is cut through before stone breaks: {all:?}");
-    for b in [Biome::Stone, Biome::Timber] {
+    // Brick is sooner broken than stone, and no softer than timber.
+    for b in [Biome::Cistern, Biome::Ember] { let k = of(b).0 as f32 / of(Biome::Stone).0 as f32; assert!(k < 0.95 && of(b).0 > of(Biome::Timber).0, "{b:?} {k}: {all:?}"); }
+    for b in [Biome::Stone, Biome::Timber, Biome::Cistern] {
         let axe = price(b, Weapon::Axe);
         assert!(axe.1 < of(b).1, "{b:?}: {axe:?} by axe, {:?} by sword", of(b));
     }

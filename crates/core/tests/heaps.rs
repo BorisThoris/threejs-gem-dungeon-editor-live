@@ -5,7 +5,8 @@ use gem_core::tuning::{heaps::HIGH, wet::CELLS};
 use gem_core::*;
 use gem_matter::{Stuff, bank::rests};
 
-const HEAPS: [Stuff; 3] = [Stuff::Sand, Stuff::Gravel, Stuff::Earth];
+/// The flattest first.
+const HEAPS: [Stuff; 4] = [Stuff::Sand, Stuff::Clay, Stuff::Gravel, Stuff::Earth];
 fn bare() -> World { let mut w = World::lab(5); w.mobs.clear(); (w.player.x, w.player.y) = (3.5, 10.5); w }
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&Input { aim: Some(0.), ..Default::default() }); w.audit().unwrap(); } }
 fn balanced(w: &World, s: Stuff) { let (is, owed) = (w.pools.all_of(s), w.pools.owed(s)); assert!((is - owed).abs() < 0.02 + owed * 0.001, "{s:?}: {is} there, {owed} in the books"); }
@@ -32,7 +33,7 @@ fn a_heap_lies_as_steep_as_its_stuff_rests_and_no_steeper() {
         balanced(&w, s);
         high.push(top);
     }
-    assert!(high[0] < high[1] && high[1] < high[2], "sand lies flattest and earth steepest: {high:?}");
+    assert!(high.windows(2).all(|h| h[0] < h[1]), "sand lies flattest and earth steepest: {high:?}");
 }
 
 #[test]
@@ -177,4 +178,46 @@ fn a_heap_covers_what_is_low_behind_it() {
     println!("{:?}", [0, 2].map(|n| [map::MobKind::Rat, map::MobKind::Bonehand].map(|k| hit(n, k))));
     assert!(hit(0, map::MobKind::Rat) && !hit(2, map::MobKind::Rat), "a rat");
     assert!(hit(0, map::MobKind::Bonehand) && hit(2, map::MobKind::Bonehand), "whoever stands higher");
+}
+
+/// A fire that is kept up beside a heap of clay bakes what is near it, and that stays brick when the fire is long out.
+#[test]
+fn clay_beside_a_long_fire_is_brick_for_good() {
+    let mut w = bare();
+    w.lab_pour(Stuff::Clay, 9.5, 6.5);
+    wait(&mut w, 4.);
+    let burn = |w: &mut World, secs: usize| for _ in 0..secs { if w.fires.is_empty() { w.lab_pour(Stuff::Oil, 9.5, 5.); w.lab_light(9.5, 5.); } wait(w, 1.); };
+    let all = w.pools.all_of(Stuff::Clay);
+    burn(&mut w, 15);
+    assert_eq!(w.pools.all_of(Stuff::Brick), 0., "it takes longer");
+    burn(&mut w, 75);
+    let (brick, clay) = (w.pools.all_of(Stuff::Brick), w.pools.all_of(Stuff::Clay));
+    println!("{all} of clay: {brick} is brick, {clay} is not");
+    assert!(brick > 0.5 && clay > 0. && (brick + clay - all).abs() < 0.02, "{brick} {clay} {all}");
+    for s in [Stuff::Clay, Stuff::Brick] { balanced(&w, s); }
+    let lie = |w: &World| { let mut v: Vec<_> = w.pools.cells.iter().filter(|c| c.stuff == Stuff::Brick).map(|c| (c.at, c.deep.to_bits())).collect(); v.sort(); v };
+    let was = lie(&w);
+    // It stands there as high as the clay did, and is walked on.
+    let (x, y) = w.pools.spot(was[0].0);
+    assert!(w.heaped(x, y) > 0. && w.underfoot(x, y).stuff == Stuff::Brick);
+    for _ in 0..3 { w.lab_pour(Stuff::Water, 9.5, 5.); wait(&mut w, 10.); }
+    assert_eq!(lie(&w), was, "neither water nor time makes clay of it");
+}
+
+/// While water stands about it, it only bursts.
+#[test]
+fn wet_clay_in_a_fire_bursts() {
+    let mut w = bare();
+    w.lab_pour(Stuff::Clay, 9.5, 6.5);
+    wait(&mut w, 4.);
+    let mut flew = 0;
+    for k in 0..90 {
+        if w.fires.is_empty() { w.lab_pour(Stuff::Oil, 9.5, 5.); w.lab_light(9.5, 5.); }
+        if k % 10 == 0 { w.lab_pour(Stuff::Water, 9.5, 8.2); }
+        wait(&mut w, 1.);
+        flew += w.grains.iter().filter(|g| g.stuff == Stuff::Clay).count();
+    }
+    assert!(flew > 0, "none of it came off");
+    assert!(w.pools.all_of(Stuff::Brick) < 0.5, "{}", w.pools.all_of(Stuff::Brick));
+    balanced(&w, Stuff::Clay);
 }
