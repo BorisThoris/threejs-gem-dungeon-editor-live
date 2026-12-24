@@ -15,7 +15,7 @@ use gem_core::map::{Door, DoorKind, Floor, Goods, MobKind, Puzzle, Thing, ThingK
 use gem_core::nav::clear;
 use gem_core::props::{askew, stance, stand};
 use gem_core::doors::{figure, hang};
-use gem_core::{Ev, Event, Item, Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::{*, growth::CAP_SWELLS, building::ROOF_WARNS}};
+use gem_core::{Item, Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::{*, growth::CAP_SWELLS, building::ROOF_WARNS}};
 use gem_core::ether::Body;
 use gem_core::shine::{Rest, Shine, share, strength};
 use gem_core::tuning::wet::BARREL_HOLDS;
@@ -57,7 +57,6 @@ pub struct Scene {
     keys: Vec<u64>, /// Seconds since each room was last in sight, and how often that was asked.
     unseen: Vec<f32>, asked: usize, /// Doors between the eye and each room.
     deep: Vec<u8>, /// What burning left of a barrel (false) or a crate (true).
-    stumps: Vec<Stump>,
     offers: (u32, u32, usize, usize, [Option<Relic>; 3], Option<Weapon>),
     lights: Vec<Light>,
 }
@@ -70,26 +69,8 @@ const LEAVES: u32 = 1 << 28;
 /// Light on the hand that holds it, before the lamp's own strength.
 const IN_HAND: f32 = 0.085;
 
-/// What burning left of a barrel or a crate, and when its embers are out. That is not known until it is first drawn.
-#[derive(Clone, Copy)]
-struct Stump { x: f32, y: f32, crate_: bool, dies: Option<f32> }
-/// So many seconds after the fire.
-const EMBERS_LAST: f32 = 25.;
-impl Stump {
-    /// Of a room that burnt long ago.
-    fn old((x, y, crate_): (f32, f32, bool)) -> Stump { Stump { x, y, crate_, dies: Some(f32::MIN) } }
-    fn out(&self, now: f32) -> bool { self.dies.is_some_and(|t| now >= t) }
-    fn pose(&self, now: f32, g: f32) -> Pose { Pose { dead: self.out(now), ..still(if self.crate_ { Figure::CrateStump } else { Figure::BarrelStump }, [self.x, self.y, g], 0.) } }
-}
-
 impl Scene {
-    pub fn forget(&mut self) { self.unseen.clear(); self.stumps.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); }
-    /// Barrels and crates burn down to a stump. Smashing one leaves none, so only the event can tell.
-    pub fn note(&mut self, events: &[Event]) {
-        for e in events.iter().filter(|e| e.kind == Ev::Consumed) {
-            for kind in [ThingKind::Barrel, ThingKind::Crate] { if e.n == kind as usize as f32 { self.stumps.push(Stump { x: e.x, y: e.y, crate_: kind == ThingKind::Crate, dies: None }); } }
-        }
-    }
+    pub fn forget(&mut self) { self.unseen.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); }
 
     fn put(&mut self, r: Rect, pos: V3, turn: f32, size: f32, l: Look) {
         if l.show <= 0. || r.w == 0 { return; }
@@ -302,19 +283,15 @@ impl Scene {
         // The lens draws some of them by themselves.
         let load = out.looks_at_load();
         if load { for k in &mut self.keys { mix(k, 113); } }
-        // One whose embers have just gone out has its room drawn again, once.
-        for t in &mut self.stumps { t.dies.get_or_insert(s.time + EMBERS_LAST); let r = f.room_of(t.x, t.y).max(0) as usize; mix(&mut self.keys[r], 77 + t.out(s.time) as u64); }
         self.look_about(s);
         let (ex, ey) = (s.cam.eye[0], s.cam.eye[1]);
-        let (stumps, unseen) = (&self.stumps, &self.unseen);
-        let old: Vec<_> = s.world.iter().flat_map(|w| &w.secrets.scenes).flat_map(|s| &s.stumps).map(|t| Stump::old(*t)).collect();
+        let unseen = &self.unseen;
         for (i, r) in f.rooms.iter().enumerate() {
             let mid = [r.x as f32 + r.w as f32 * 0.5, r.y as f32 + r.h as f32 * 0.5, 1.4];
             let round = (r.w as f32).hypot(r.h as f32) * 0.5;
             if (mid[0] - ex).hypot(mid[1] - ey) - round > s.cam.reach() { continue; }
             out.room(i, self.keys[i], unseen[i] < 0.6, |to| {
                 for (_, t) in f.things.iter().enumerate().filter(|(k, t)| t.room == i && !hid(t) && s.world.is_none_or(|w| w.prop(*k).is_none() && !(load && bears_roof(w, *k, t)))) { dress(t, s.level, veins, to); }
-                for t in stumps.iter().chain(&old) { if f.room_of(t.x, t.y).max(0) as usize == i { to.push(t.pose(s.time, s.level.ground_at(t.x, t.y))); } }
             });
         }
         // A doorway shows from both its sides, so it stands by itself.

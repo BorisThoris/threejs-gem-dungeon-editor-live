@@ -92,9 +92,10 @@ impl World {
         for l in lost.iter_mut().filter(|l| beat.wrapping_add(l.id * 7) % EVERY == 0) {
             let (x, y) = (l.at.0, l.at.1);
             let by = if l.rests { self.fierce(x, y) } else { None };
-            if by.is_none() && l.body.warm == 0 || l.rests && self.doused_at(x, y) && self.quench(&mut l.body, x, y, 0.1) { continue; }
+            if by.is_none() && l.body.warm == 0 && l.body.hot == 0 || l.rests && self.doused_at(x, y) && self.quench(&mut l.body, x, y, 0.1) { continue; }
             let s = self.soak(l.figure, &mut l.body, &l.parts, by, false, EVERY as f32 * DT);
-            if l.rests && s.low { self.touch_off(x, y, Spark::Stray); }
+            let coals = self.coals(l, by.is_some());
+            if l.rests && s.low || coals { self.touch_off(x, y, Spark::Stray); }
         }
         lost.append(&mut self.lost);
         self.lost = lost;

@@ -301,7 +301,7 @@ impl World {
         let p = plan(f);
         if of.len() < LEAST { self.crumbs(b, p, parts, of, v, 1.); return None; }
         let mut body = Body::of(f, false, 0);
-        for &i in of { let s = b.drop(&p.slots[i], i); body.put(p, i, s); body.inherits(b, i); }
+        for &i in of { let s = b.drop(&p.slots[i], i); body.put(p, i, s); body.inherits(b, i); if s.heat > gem_matter::bank::ALIGHT { body.light(i); } }
         let (mut s, mid) = Shard::of(f, &body, of, parts, frame)?;
         s.worn = worn;
         let id = self.sim.next_id;
@@ -435,9 +435,11 @@ impl World {
     }
 
     /// What is left of a thing that is no longer that thing: it stays where it is, in the way as far as it is high.
-    pub(crate) fn leaves_stump(&mut self, i: usize) {
+    pub(crate) fn leaves_stump(&mut self, i: usize) { let k = self.floor.things[i].kind; self.leaves(i, in_stone(k) || crate::green::is_tree(k)); }
+    /// The same; `rooted`: what of it is on the floor is fast there, until somebody leans on it.
+    pub(crate) fn leaves(&mut self, i: usize, rooted: bool) {
         let t = &self.floor.things[i];
-        let (Some((f, face)), rooted) = (crate::props::stance(t), in_stone(t.kind) || crate::green::is_tree(t.kind)) else { return };
+        let Some((f, face)) = crate::props::stance(t) else { return };
         if t.kind == ThingKind::Ore { return; }
         let Some(k) = self.props.iter().position(|p| p.thing == i && p.body.left > 0) else { return };
         let (mut b, sunk) = { let p = &mut self.props[k]; let rev = p.body.rev; (std::mem::replace(&mut p.body, Body::of(f, false, rev)), p.sunk) };
@@ -445,6 +447,7 @@ impl World {
         crate::props::stand(&self.floor.things[i], sunk, &mut parts);
         let all: Vec<usize> = held(&b).collect();
         for heap in heaps(plan(f), &all) {
+            let rooted = rooted && (sunk == 0. || crate::remains::lies(heap.iter().map(|k| spot(plan(f), &parts, *k).2).fold(f32::MAX, f32::min)));
             if let Some(k) = self.cast(f, &mut b, &parts, yaw(face), &heap, V::default(), V::default(), 1) { let l = &mut self.lost[k]; l.rests = rooted; if let Some(s) = &mut l.shard { s.rooted = rooted; } }
         }
     }

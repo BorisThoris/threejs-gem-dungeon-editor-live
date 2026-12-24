@@ -182,6 +182,10 @@ impl Body {
     pub(crate) fn douse(&mut self) { for i in 0..self.skin.len() { if self.skin[i].heat > ALIGHT { self.skin[i].heat = 0; self.singe(i, 0.8); } } self.hot = 0; }
     /// A place goes black, that much of the way, and stays so.
     fn singe(&mut self, i: usize, by: f32) { let was = self.stain(i); self.stain_with(i, gem_matter::looks::Stain { char: was.char + ((255 - was.char) as f32 * by).ceil() as u8, ..was }); }
+    /// A coal that burns no more: black, and as hot as it still is.
+    pub(crate) fn goes_out(&mut self, i: usize) { self.hot = self.hot.saturating_sub(1); self.singe(i, 0.8); }
+    /// Burnt black through and through.
+    pub(crate) fn chars(&mut self, i: usize) { self.singe(i, 1.); }
     /// What no longer hangs on the heart, in `out`.
     pub(crate) fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
         // One bit for each place that is held and not yet reached: all of a big one fits where the processor is quickest.
@@ -1112,6 +1116,7 @@ impl World {
     /// A thing that fire has had all of.
     pub(crate) fn burnt(&mut self, i: usize) {
         if self.tree_burnt(i) { return; }
+        self.leaves_remains(i);
         let (x, y, kind) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y, t.kind) };
         // What hangs over something solid never stood in the way itself.
         if self.floor.things[i].solid { self.unblock(x, y); }

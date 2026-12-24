@@ -502,6 +502,15 @@ pub mod learn {
 }
 
 
+/// What a fire leaves: see `crate::remains`.
+pub mod remains {
+    /// A coal by itself loses so many steps of the bank's in a second, and of that so much less with others all round it.
+    pub const COALS_COOL: f32 = 11.;
+    pub const KEEP_WARM: f32 = 0.6;
+    /// How high the black ends of what burnt long ago stand at least, and how much higher some do.
+    pub const STANDS: (f32, f32) = (0.1, 0.42);
+}
+
 /// Warmth as a thing that moves: see `crate::heat`. How each stuff takes it is in `gem_matter::bank`.
 pub mod heat {
     /// A body that is hot or in the fire is worked out once in so many steps.
