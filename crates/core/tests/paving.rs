@@ -6,10 +6,18 @@ use std::collections::BTreeMap;
 
 /// Every tile that was laid, on some floors, with what lies there.
 fn each(roof: bool, mut look: impl FnMut(&Floor, i32, i32, Vec<Bed>)) {
-    for seed in 0..40u32 { let f = Floor::generate(seed.wrapping_mul(0x9e37_79b1), seed % 3 + 1, Options::default()); for y in 0..f.h { for x in 0..f.w {
-        let all = if roof { f.overhead(x, y) } else { f.flags(x, y) };
-        if !all.is_empty() { look(&f, x, y, all); }
-    } } }
+    for seed in 0..40u32 { let f = Floor::generate(seed.wrapping_mul(0x9e37_79b1), seed % 3 + 1, Options::default()); for r in 0..f.rooms.len() {
+        let own: Vec<(i32, i32)> = (0..f.w * f.h).filter(|i| f.room_at[*i as usize] == r as i16).map(|i| (i % f.w, i / f.w)).collect();
+        let Some(lay) = own.iter().find_map(|p| f.laid(p.0, p.1, roof)) else { continue };
+        for (x, y) in own { let all = lay.beds(x, y); if !all.is_empty() { look(&f, x, y, all); } }
+    } }
+}
+/// One tile asked by itself says what the room says.
+#[test]
+fn a_tile_alone_is_as_in_its_room() {
+    let mut n = 0;
+    for roof in [false, true] { each(roof, |f, x, y, all| if (x * 7 + y * 13) % 29 == 0 { n += 1; assert_eq!(if roof { f.overhead(x, y) } else { f.flags(x, y) }, all); }); }
+    assert!(n > 1000);
 }
 
 #[test]
@@ -29,14 +37,14 @@ fn a_floor_has_no_gap_and_no_stone_on_another() {
 }
 #[test]
 fn whichever_tile_is_asked_a_stone_is_the_same() {
-    for roof in [false, true] { each(roof, |f, x, y, all| for b in all {
+    for roof in [false, true] { each(roof, |f, x, y, all| { let mut lay = None; for b in all {
         for (a, c) in [(b.from[0], b.from[1]), (b.to[0] - 1, b.from[1]), (b.from[0], b.to[1] - 1), (b.to[0] - 1, b.to[1] - 1)] {
             let (a, c) = (a.div_euclid(TILE), c.div_euclid(TILE));
-            let there = if roof { f.overhead(a, c) } else { f.flags(a, c) };
+            let there = lay.get_or_insert_with(|| f.laid(x, y, roof).unwrap()).beds(a, c);
             // A beam lies on the edge of two tiles, and is over both.
             assert!(there.contains(&b), "seed {} depth {}: {b:?} from {x},{y} is not at {a},{c}: {there:?}", f.seed, f.depth);
         }
-    }); }
+    } }); }
 }
 #[test]
 fn flags_are_of_unlike_sizes_and_none_is_a_sliver() {
@@ -98,8 +106,50 @@ fn beams_go_over_every_pillar() {
     each(true, |f, x, y, all| for t in f.things.iter().filter(|t| holds_roof(t.kind) && f.idx(t.x, t.y) == (y * f.w + x) as usize) {
         n += 1;
         let (u, v) = (x * TILE + TILE / 2, y * TILE + TILE / 2);
-        assert_eq!(all.iter().filter(|b| b.beam && b.holds(u, v)).count(), 2, "{:?} at {x},{y}: {all:?}", t.kind);
+        assert!(all.iter().any(|b| b.beam && b.holds(u, v)), "{:?} at {x},{y}: {all:?}", t.kind);
     });
     println!("{n} pillars");
     assert!(n > 20);
+}
+#[test]
+fn the_finer_the_masons_the_more_stone_is_overhead() {
+    let mut n = BTreeMap::new();
+    for seed in 0..60 { let f = Floor::generate(seed, seed % 3 + 1, Options::default()); for r in &f.rooms {
+        let stones: Vec<Bed> = (r.y..r.y + r.h).flat_map(|y| (r.x..r.x + r.w).map(move |x| (x, y))).flat_map(|(x, y)| f.overhead(x, y)).collect();
+        if stones.is_empty() || f.room_at[(r.y * f.w + r.x) as usize] != r.id as i16 { continue; }
+        let way = f.roof_way(r.id);
+        *n.entry((format!("{way:?}"), f.depth)).or_insert(0) += 1;
+        assert!(stones.iter().all(|b| b.of != gem_matter::Stuff::Wood || way == Way::Joists));
+        assert!(way != Way::Joists || stones.iter().all(|b| b.cut != Cut::Boss));
+    } }
+    println!("{n:?}");
+}
+#[test]
+fn no_two_stones_have_the_same_name() {
+    for roof in [false, true] {
+        let mut names = BTreeMap::new();
+        let mut of = (0, 0);
+        each(roof, |f, _, _, all| {
+            if of != (f.seed, f.depth) { names.clear(); of = (f.seed, f.depth); }
+            for b in all { let had = *names.entry(b.id).or_insert(b); assert_eq!(had, b); }
+        });
+    }
+}
+#[test]
+fn feet_go_round_what_stands_there() {
+    let (mut n, mut bends) = (0, 0);
+    for seed in 0..60 { let f = Floor::generate(seed, seed % 3 + 1, Options::default()); for r in &f.rooms {
+        let Some(l) = (r.y..r.y + r.h).flat_map(|y| (r.x..r.x + r.w).map(move |x| (x, y))).find(|p| f.room_at[(p.1 * f.w + p.0) as usize] == r.id as i16 && !f.flags(p.0, p.1).is_empty()).and_then(|(x, y)| f.laid(x, y, false)) else { continue };
+        for w in l.ways() {
+            n += 1;
+            bends += (w.len() > 4) as i32;
+            // From the first step inside to the last.
+            for s in w[1..w.len() - 1].windows(2) { for k in 0..=50 {
+                let p = [0, 1].map(|i| (s[0][i] as f32 + (s[1][i] - s[0][i]) as f32 * k as f32 / 50.) / TILE as f32);
+                assert!(!f.things.iter().any(|t| matches!(t.kind, ThingKind::Pillar | ThingKind::Table | ThingKind::Statue) && (t.x.floor(), t.y.floor()) == (p[0].floor(), p[1].floor())), "seed {seed}: {p:?}");
+            } }
+        }
+    } }
+    println!("{n} ways, {bends} go round something");
+    assert!(n > 200 && bends > 20);
 }

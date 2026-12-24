@@ -1994,6 +1994,23 @@ pub mod paving {
     pub const SAGS: i32 = 2;
     pub const JOIST: (i32, i32) = (6, 3);
     pub const BEAM: (i32, i32) = (8, 5);
+    /// The same of a rib, and of one that goes from pillar to pillar; how broad a boss is, and how much further down than the ribs it holds.
+    pub const RIB: (i32, i32) = (8, 3);
+    pub const GREAT: (i32, i32) = (10, 5);
+    pub const BOSS: i32 = 14;
+    pub const BOSS_DOWN: i32 = 1;
+    /// How long the wedges of a rib are, and how far a joint strays.
+    pub const WEDGE: i32 = 16;
+    pub const WEDGE_STRAY: i32 = 3;
+    /// How much is off a rib by its edges, from the outside in; and off a boss, out to so many halves of a grain from its middle, and at its rim.
+    pub const MOULD: &[i32] = &[6, 3, 1];
+    pub const TURNED: &[(i32, i32)] = &[(5, 0), (8, 5), (11, 1)];
+    pub const TURNED_RIM: i32 = 4;
+    /// From what depth on masons were finer, and how many tiles a flat vault reaches from wall to wall.
+    pub const DEEP: u32 = 3;
+    pub const REACHES: i32 = 14;
+    /// How far feet keep from what they go round.
+    pub const ROUND: i32 = 8;
 }
 /// The few who live above: see `crate::folk`.
 pub mod folk {
