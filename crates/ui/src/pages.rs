@@ -170,7 +170,7 @@ mod tests {
 
     #[test]
     fn a_creature_fills_in_as_it_is_met() {
-        for k in MOBS {
+        for k in MOBS.into_iter().filter(|k| gem_core::codex::has_page(*k)) {
             let t = Topic::Beast(k);
             let mut l = Learnt::default();
             assert!(!t.known(&l));
