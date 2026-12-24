@@ -2738,9 +2738,9 @@ pub mod odd {
 }
 /// What ails walls and roofs, and what time has taken off them. The bounds are in `form.rs`.
 pub mod form {
-    /// How much younger than the oldest room the youngest is, and how old one has to be to have any faults of its own.
-    pub const YOUNG: f32 = 0.5;
-    pub const NEW: f32 = 0.65;
+    /// How much younger than the oldest room the youngest is, and how old one that is looked after has to be to have any faults.
+    pub const YOUNG: f32 = 0.35;
+    pub const NEW: f32 = 0.75;
     /// How far a roof of timber hangs when it has all it stands, as `frame` reckons.
     pub const HANGS: f32 = 8.;
     /// Ground is so many tiles deep, and a wall so many long, that no more of either pushes any harder.
@@ -2749,18 +2749,24 @@ pub mod form {
     /// Less strain than this does nothing; more than that, and the walls give as well as the roof.
     pub const QUIET: f32 = 0.35;
     pub const GIVES: f32 = 0.8;
+    /// So much of what it may hang any roof does by now, however little it bears.
+    pub const TIRED: f32 = 0.6;
     /// So much ground behind a wall for its age pushes it in. Nearly every wall has some, and most stand it.
     pub const PUSHED: f32 = 0.85;
     /// How far the end of a beam has settled at most, in 254ths.
-    pub const SETTLED: f32 = 22.;
+    pub const SETTLED: f32 = 60.;
     /// How many of the edges that stick out are knocked about where all is old, and how deep, in 254ths.
-    pub const NICKED: f32 = 0.6;
-    pub const NICK: [f32; 2] = [14., 34.];
+    pub const NICKED: f32 = 0.95;
+    pub const NICK: [f32; 2] = [22., 46.];
     /// How many tiles of wall have a course that has shifted, how high a course is, and how far it went.
-    pub const SHIFTED: f32 = 0.05;
+    pub const SHIFTED: f32 = 0.16;
+    /// How many pieces of the cornice are gone though nothing lies there, how many corners are filled, and how far a stretch of wall may have gone down, in 256ths.
+    pub const FALLEN: f32 = 0.16;
+    pub const FILLED: f32 = 0.7;
+    pub const SUNK: i32 = 52;
     pub const COURSE: f32 = 0.25;
-    pub const COURSE_IN: f32 = 0.09;
-    pub const COURSE_OUT: f32 = 0.035;
+    pub const COURSE_IN: f32 = 0.15;
+    pub const COURSE_OUT: f32 = 0.05;
     /// A piece of the cornice: how high, and how deep the hole is.
     pub const CORNICE: f32 = 0.27;
     pub const CORNICE_DEEP: f32 = 0.11;
