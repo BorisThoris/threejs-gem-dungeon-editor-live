@@ -68,6 +68,16 @@ fn lightning_runs_through_the_wet_and_spares_whoever_had_no_warning() {
     assert!(w.events.iter().any(|e| e.kind == Ev::Thunder) && w.sky.flash == 1.);
 }
 #[test]
+fn rime_comes_only_after_a_cold_still_night_and_warm_ground_is_where_it_was_said() {
+    let at = |hour, warm, wind| World::lab_glade(3, Weather { hour, warm, wind, cloud: 0., rain: 0., snow: 0., mist: 0. });
+    let rime = |hour, warm, wind| at(hour, warm, wind).sky.rime();
+    assert!(rime(6., -2., 0.5) > 0.9 && rime(13., -2., 0.5) == 0. && rime(6., 9., 0.5) == 0. && rime(6., -2., 6.) == 0.);
+    let mut w = at(6., -2., 0.5);
+    w.sky_warms(20., 20., 2.);
+    w.sky_warms(30., 20., 3.);
+    assert!(w.sky.hearth(20., 20.) == 1. && w.sky.hearth(31., 20.) == 1. && w.sky.hearth(25., 20.) == 0.);
+}
+#[test]
 fn below_there_is_no_weather_and_the_clock_goes_on() {
     // Beside the same floor without any: water that lies there may run and spread by itself.
     let [rain, none] = [Some(RAIN), None].map(|sky| {
