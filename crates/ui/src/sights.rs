@@ -41,6 +41,11 @@ impl Ui {
             pen.cut_to(sh.fade_h, r(0., 0., wide, foot), red(-a.sin()));
             pen.cut_to(sh.fade_h_back, r(ctx.w - wide, 0., wide, foot), red(a.sin()));
         }
+        // A blow on its way from where nobody looks: a pale arc on its side, wider as it comes.
+        for m in w.mobs.iter().filter(|m| m.mode == gem_core::Mode::Windup && w.looms(m)) {
+            let k = (m.t / 0.25).min(1.);
+            for (dot, c) in [(5., fade(INK, 0.5 * k)), (2., fade([255, 214, 120, 255], k))] { arc(pen, ((ctx.w / 2.).round(), (ctx.h / 2.).round()), 56., bearing(ctx, w, m.x, m.y), 0.15 + 0.35 * k, dot, c); }
+        }
         // A blow: a red arc on the side it came from, or all round when it came from everywhere.
         if h.hurt < 1.1 {
             let k = 1. - smooth((h.hurt - 0.35) / 0.75);

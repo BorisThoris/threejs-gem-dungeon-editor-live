@@ -185,8 +185,8 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         let b = blows_at(p.xy);
         let own = hash(vec2f(f32(j), 7.0));
         p += vec3f(b * (sways * up * up + 0.004 * sin(g.eye.w * (4.0 + 3.0 * own) + own * 40.0) * min(up, 1.0)), 0.0);
-        if (n.z > 0.3 && own < g.fall.w * 1.2) { rgb = vec3f(0.86, 0.89, 0.95); }
         rgb *= 1.0 - 0.2 * g.soak.x;
+        if (n.z > 0.3 && own < g.fall.w * 1.2) { rgb = vec3f(0.92, 0.94, 0.965); }
     }
     if ((flags & 8u) != 0u) { rgb *= 0.2; }
     if (p.z > bitcast<f32>(h2.z)) { return o; }
@@ -238,9 +238,9 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         let there = 1.0 - smoothstep(reach - 4.0, reach + 0.01, distance(p, g.eye.xyz));
         let breath = select(0.8 + 0.2 * sin(g.eye.w * 1.3 - p.z * 1.1 + f32(j % 7u) * 0.35), 1.0, g.wet.z > 0.5);
         // No two of them are as bright, and by day it is a green stain in the bark and no more.
-        let own = 0.35 + 0.65 * hash(vec2f(f32(j), 13.0));
-        let lit = (0.25 + 0.75 * there * awake) * breath * own * (1.0 - smoothstep(0.15, 0.55, g.soak.w));
-        rgb *= 0.3 + 0.7 * lit;
+        let own = 0.6 + 0.4 * hash(vec2f(f32(j), 13.0));
+        let lit = (0.3 + 0.7 * there * awake) * breath * own * (1.0 - smoothstep(0.15, 0.55, g.soak.w));
+        rgb *= 0.3 + 0.7 * sqrt(lit);
         glow *= lit;
     }
     // A leaf is no piece of a surface that has to stay closed where it tilts away.

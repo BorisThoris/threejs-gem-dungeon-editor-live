@@ -23,6 +23,7 @@ mod lens;
 mod level;
 mod look;
 mod marks;
+mod masonry;
 mod broke;
 pub mod palette;
 mod haze;
@@ -72,7 +73,8 @@ pub struct Renderer {
     step: usize, pace: Pace, /// Seconds the program itself worked on the last frame, where the shell can tell.
     pub work: f32, /// And how long it is since the one before it, uncut; 0 where that is what `frame` is told.
     pub gap: f32, /// Whether figures or programs are still being made, for which no frame is blamed.
-    pub loading: bool,
+    pub loading: bool, /// Whether the title may keep the page a while: the yard comes next, and nobody touches anything.
+    pub idle: bool,
     grass: grass::Grass, /// Whether this frame has a sky: then the picture is put together by the longer of the two.
     under_sky: bool, /// 0 to 1: how much of the day falls on what the player holds.
     outside: f32, /// Eyes used to the dark, in the first moment under the sky: 1 and then less.
@@ -137,7 +139,7 @@ impl Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
-            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., wood: 0, loading: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0.,
+            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., wood: 0, loading: false, idle: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0.,
         };
         r.offscreen();
         // In a browser what the title does not show is made while it is shown.
@@ -382,26 +384,30 @@ impl Renderer {
         Ok(())
     }
 
-    /// Whether something is still to be made before this floor can be drawn. Whoever shows it for the first time shows the dark card
+    /// Whether something long is still to be made before this floor can be drawn. Whoever shows it for the first time shows the dark card
     /// until it is not (`gem_ui::Ui::wait`).
-    pub fn lacks(&self, f: &Floor) -> bool { self.gpu.to_make(true, true).is_some() && self.gpu.to_make(f.is_land(), Level::wide(f)).is_some() }
+    pub fn lacks(&self, f: &Floor) -> bool { self.gpu.to_make(|_| true).is_some() && { let (sky, high) = (f.is_land(), Level::wide(f)); self.gpu.to_make(|k| k.holds_up(sky, high)).is_some() } }
 
     /// Makes the programs that not every floor is drawn with (`gpu::Late`) while nothing moves that could stumble: behind the dark card
-    /// that names a floor. One at a time, with a breath between them and never in a pour. Whoever puts the card away before the
-    /// last is made waits for the rest behind it. Returns whether the card stands alone until then.
+    /// that names a floor, and the longest at the title while it is `idle`. One at a time, with a breath between them and never in a
+    /// pour. Whoever puts the card away before the last is made waits for the rest behind it. Returns whether the card stands alone
+    /// until then.
     fn ahead(&mut self, screen: Screen, sky: bool, dt: f32) -> bool {
-        const BREATH: f32 = 0.1;
+        // At the title a press must have time to be heard between two of them.
+        const BREATH: (f32, f32) = (0.1, 0.5);
         self.breath += dt;
-        if screen != Screen::Floor { return false; }
+        let title = screen == Screen::Title && self.idle;
+        if screen != Screen::Floor && !title { return false; }
         let high = !self.level.highs.is_empty();
-        let Some(next) = self.gpu.to_make(sky, high) else { return false };
-        if !self.ether.pouring() && self.breath > BREATH {
+        let these = |k: Late| if title { k.on_title() } else { k.wanted(sky, high) };
+        let Some(next) = self.gpu.to_make(these) else { return false };
+        if !self.ether.pouring() && self.breath > if title { BREATH.1 } else { BREATH.0 } {
             self.gpu.late(next);
             self.breath = 0.;
-            // A long frame that says nothing about the card.
-            self.pace.rest();
+            // A long frame that says nothing about the card. The title goes on being judged, or its step would come in the yard.
+            if !title { self.pace.rest(); }
         }
-        self.gpu.to_make(sky, high).is_some()
+        !title && self.gpu.to_make(these).is_some()
     }
 
     fn record(&mut self, window: &TextureView, at: [u64; 5], mut n: [u32; 5]) {
@@ -625,6 +631,10 @@ mod tests {
         assert_eq!(Late::ALL.map(|k| k.shader().0), ["compose above", "light high", "fx high", "air high", "level", "hand"]);
         assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5]);
         assert_eq!(Late::ALL.map(|k| k.wanted(true, false)), [true, false, false, false, true, true]);
+        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false]);
+        // The yard waits for the two long ones and for nothing else, a high hall for none.
+        assert_eq!(Late::ALL.map(|k| k.holds_up(true, true)), [true, false, false, false, true, false]);
+        assert_eq!(Late::ALL.map(|k| k.holds_up(false, true)), [false; 6]);
     }
 
     /// In the browser on Windows a program takes Direct3D the longer to make the more there is of it written out; how long its text is

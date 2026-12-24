@@ -39,14 +39,16 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
     if is_trap(t.kind) { return crate::traps::figure(t).map(|f| (f, 0.)); }
     if t.kind == ThingKind::Bars { return Some((crate::cages::made(t), t.face)); }
     Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (Figure::Tub, askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)),
-        ThingKind::Sluice => (Figure::Sluice, t.face), ThingKind::Post => (Figure::Post, askew(t)), ThingKind::Lamppost => (Figure::Lamppost, t.face), ThingKind::Cleat => (Figure::Cleat, t.face), ThingKind::Boards => (Figure::Boards, t.face),
+        ThingKind::Sluice => (Figure::Sluice, t.face), ThingKind::Post => (Figure::Post, askew(t)), ThingKind::Lamppost => (Figure::Lamppost, t.face), ThingKind::Cleat => (Figure::Cleat, t.face), ThingKind::Boards => (Figure::Boards, t.face), ThingKind::Bench => (Figure::Bench, t.face),
         ThingKind::Coffer => (crate::hoard::Case::of(t).figure(), t.face),
         // The bell gives nothing away: see `wonder_struck`.
         ThingKind::Wonder if t.n > 0 => (crate::wonders::part(t), t.face),
         ThingKind::Oak => (gem_matter::tree::look(Figure::Oak, t.v), t.face), ThingKind::Pine => (gem_matter::tree::look(Figure::Pine, t.v), t.face), ThingKind::Birch => (gem_matter::tree::look(Figure::Birch, t.v), t.face), ThingKind::Bush => (Figure::Bush, t.face), ThingKind::Stump => (Figure::Stump, t.face), ThingKind::Log => (Figure::Log, t.face),
-        ThingKind::Statue => (Figure::Statue, t.face), ThingKind::Ore => (crate::secrets::Ore::of(t).figure(), t.face), ThingKind::Sporecap => (Figure::Sporecap, askew(t)), 
-        ThingKind::Elder => (crate::elder::figure(t), t.face),
+        ThingKind::Cabbage => (Figure::Cabbage, t.face), ThingKind::Herbs => (Figure::Herbs, t.face),
+        ThingKind::Sunflower => (if t.v == 1 { Figure::SunflowerLow } else { Figure::Sunflower }, t.face), ThingKind::Beans => (Figure::Beans, t.face), ThingKind::Trellis => (Figure::Trellis, t.face), ThingKind::Well => (Figure::Well, t.face), ThingKind::Wicket => (Figure::Wicket, t.face),
+        ThingKind::Statue => (Figure::Statue, t.face), ThingKind::Ore => (crate::secrets::Ore::of(t).figure(), t.face), ThingKind::Sporecap => (Figure::Sporecap, askew(t)),
         ThingKind::Lodestone => (Figure::Lodestone, askew(t)),
+        ThingKind::Elder => (crate::elder::figure(t), t.face),
         ThingKind::Ledge => (Figure::Ledge, t.face), ThingKind::Bed => (Figure::Bed, t.face),
         _ => return None })
 }
@@ -115,6 +117,8 @@ impl World {
         let ball = matches!(cut, Cut::Ball { .. });
         if kind == ThingKind::Ore { self.dug(i, &p.body, ball); } else if self.secrets.inside(i).is_some() || self.coffer_full(i) { self.jogs(i); }
         self.props.push(p);
+        // One so old is never used up: it loses what is cut off it, and stands.
+        if kind == ThingKind::Elder { return self.elder_opens(i); }
         if falls && !holds_roof(kind) { self.leaves_stump(i); }
         if falls { match kind { k if holds_roof(k) => self.give_way(i), ThingKind::Ore => self.torn_out(i, if ball { crate::tuning::secrets::BALL } else { crate::tuning::secrets::BLADE }), _ => self.smash(i) } }
     }
@@ -163,6 +167,7 @@ impl World {
 
     /// Barrels with holes in them run out, and what stands in a fire burns where the fire is.
     pub(crate) fn props_step(&mut self) {
+        self.elders_burn();
         let mut props = std::mem::take(&mut self.props);
         props.retain(|p| !self.floor.things[p.thing].gone);
         let mut ash = vec![];
@@ -172,6 +177,7 @@ impl World {
             if let Some((f, _)) = stance(t) { props.push(Prop::new(i, f, holds(t))); }
         } }
         for p in &mut props {
+            if self.floor.things[p.thing].kind == ThingKind::Elder { continue; }
             let (x, y, turn) = { let t = &self.floor.things[p.thing]; (t.x, t.y, self.sim.beat.wrapping_add(t.id as u32 * 5)) };
             if p.sunk < p.rests { p.speed += PROP_FALLS * DT; p.sunk = (p.sunk + p.speed * DT).min(p.rests); } else { p.speed = 0.; }
             if turn % PROP_BURNS == 0 && (p.body.hot > 0 || p.body.warm > 0 || self.hot(x, y)) { self.scorch(p, x, y, turn); }

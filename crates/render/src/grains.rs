@@ -80,8 +80,9 @@ const HOLES: u32 = 2;
 const HAND: u32 = 4;
 /// From here up, how sick with poison, 0 to 15.
 const SICK: u32 = 4;
-/// And from here up, how wet it is, 0 to 255; and then how wide awake what shines in it is.
+/// And from here up, how wet it is, 0 to 255.
 const WET: u32 = 8;
+/// How wide awake what shines in it is, 0 to 15.
 const WAKES: u32 = 16;
 /// How much less wide than the rest the grains of a trunk are, in thirtieths: four bits, as the last has. The four under `WET` are the poison's.
 const SLIM: u32 = 20;
@@ -95,7 +96,7 @@ struct Card { slots: Texture, rows: u32, bones: Texture, heads: Texture, skins: 
 #[derive(Default)]
 pub struct Grains {
     lens: Lens, pub live: Vec<Dot>,
-    one: Vec<Part>, pub spare: [Vec<Part>; 2], blows: Vec<(V, f32)>,
+    one: Vec<Part>, rest: Rest, pub spare: [Vec<Part>; 2], blows: Vec<(V, f32)>,
     figs: Vec<Option<Fig>>, slots: Vec<[u32; 4]>, sent: usize,
     rooms: Vec<Set>, items: Vec<Item>, parts: Vec<Part>, bones: Vec<[f32; 4]>, heads: Vec<[u32; 4]>,
     rows: Vec<Row>, /// What `state::texel` says of every place.
@@ -103,7 +104,8 @@ pub struct Grains {
     /// How much of a roof the next thing has on it, if it is one that stands; no lens but one asks.
     pub load: Option<f32>,
     /// How wet the next body is, 0 to 1.
-    pub wet: f32, /// The same for poison: in the next body.
+    pub wet: f32,
+    /// The same for poison: in the next body.
     pub sick: f32,
     /// How many grains all trees and bushes in sight may come to, those hard by aside; 0 is as many as at the best step.
     pub wood: u32,
@@ -113,7 +115,7 @@ pub struct Grains {
 
 fn is_stem(s: &Slot) -> bool { s.part == 0 && !s.thin && !s.core }
 fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
-/// 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. Even along any row of slots.
+/// Of loose grains, 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. For bodies see `gem_matter::thin`.
 fn rank(i: usize) -> u32 { (i as u32).wrapping_mul(0x9e37_79b1) >> 30 }
 fn gloss(s: Stuff) -> u8 { s.row().gloss }
 /// Over the four bits of gloss: whether its light answers whoever is near, and how much bigger than the rest it is, in quarters.
@@ -183,12 +185,25 @@ fn spare(all: &[Seen], most: f32) -> f32 {
 /// How many of a thing's grains are drawn at this distance: 0 a quarter, 1 half, 3 all. The web, and WebGL2 most of all,
 /// has less to spend.
 fn keep(far: f32) -> u32 { let (half, quarter) = if cfg!(target_arch = "wasm32") { (3., 6.) } else { (4.5, 9.) }; if far > quarter { 0 } else if far > half { 1 } else { 3 } }
+/// Figures at rest, each posed the first time it is asked for: a gem that turns in the air is the same gem every frame. With each
+/// goes whose parts they are, as in `Fig`: the lab's draft has others as soon as it is changed.
+#[derive(Default)]
+struct Rest(Vec<(usize, Vec<Part>)>);
+impl Rest {
+    fn of(&mut self, f: Figure) -> &[Part] {
+        let (k, of) = (f as usize, std::ptr::from_ref(plan(f)) as usize);
+        if self.0.len() <= k { self.0.resize_with(Figure::ALL.len().max(k + 1), Default::default); }
+        let had = &mut self.0[k];
+        if had.0 != of { had.0 = of; pose(f, Act::Idle, 0., &mut had.1); }
+        &had.1
+    }
+}
 /// Puts a figure together somewhere, after what `out` has.
-fn stand(p: &Pose, one: &mut Vec<Part>, out: &mut Vec<Part>) {
-    pose(p.f, p.act, p.t, one);
+fn stand(p: &Pose, rest: &mut Rest, one: &mut Vec<Part>, out: &mut Vec<Part>) {
+    let parts = if p.act == Act::Idle && p.t == 0. { rest.of(p.f) } else { pose(p.f, p.act, p.t, one); &one[..] };
     let turn = yaw(p.face);
     let turn = R(turn.0 * p.size, turn.1 * p.size, turn.2 * p.size);
-    out.extend(one.iter().map(|q| Part { at: turn.go(q.at) + V(p.at[0], p.at[1], p.at[2]), turn: turn.then(q.turn) }));
+    out.extend(parts.iter().map(|q| Part { at: turn.go(q.at) + V(p.at[0], p.at[1], p.at[2]), turn: turn.then(q.turn) }));
 }
 fn item(p: &Pose, parts: (u32, u32)) -> Item {
     Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., ground: p.at[2], own: None, flash: p.flash, glow: p.glow, cut: p.cut, flags: (if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD }) | leafy(p.leaf) }
@@ -237,7 +252,7 @@ impl Grains {
     /// Anything else that moves.
     pub fn put(&mut self, p: Pose) {
         let from = self.parts.len() as u32;
-        stand(&p, &mut self.one, &mut self.parts);
+        stand(&p, &mut self.rest, &mut self.one, &mut self.parts);
         self.items.push(item(&p, (from, self.parts.len() as u32)));
     }
 
@@ -264,14 +279,15 @@ impl Grains {
         if self.figs.len() <= k { self.figs.resize_with(Figure::ALL.len().max(k + 1), || None); }
         let of = std::ptr::from_ref(plan(f)) as usize;
         if self.figs[k].as_ref().is_none_or(|g| g.of != of) {
-            let slots = &plan(f).slots;
-            let mut order: Vec<u32> = (0..slots.len() as u32).collect();
-            // Past the last of them is what is never drawn.
-            let rank = |i: u32| if buried(f, &slots[i as usize]) { 5 } else if slots[i as usize].core { 4 } else { rank(i as usize) };
+            let (slots, thin) = (&plan(f).slots, &plan(f).thin);
+            // What is inside comes last, and past the last of them is what is never drawn.
+            let (mut order, never): (Vec<u32>, Vec<u32>) = thin.order.iter().map(|i| *i as u32).partition(|i| !buried(f, &slots[*i as usize]));
             // What is grown is drawn by any number of them, of its trunk by more.
             if gem_matter::tree::is(f) { order.sort_by_key(|&i| (slots[i as usize].core, (i.wrapping_mul(0x9e37_79b1) as f32 / if is_stem(&slots[i as usize]) { STEM } else { 1. }) as u32, i)); }
-            // Of the first of them, the first sixteenth again stands for all.
-            else { order.sort_by_key(|&i| rank(i) << 2 | (whim(i as usize) * 4096.) as u32 & 3); }
+            let all = order.len() as u32;
+            let face = order.iter().filter(|i| !slots[**i as usize].core).count() as u32;
+            let few = thin.order[..thin.few].iter().filter(|i| !buried(f, &slots[**i as usize])).count() as u32;
+            order.extend(never);
             // In its old place if it goes in there, else after the rest.
             let old = self.figs[k].as_ref().filter(|g| g.room as usize >= slots.len()).map(|g| (g.at, g.room));
             let (at, room) = old.unwrap_or((self.slots.len() as u32, slots.len() as u32));
@@ -283,10 +299,9 @@ impl Grains {
                 let n = s.normal;
                 self.slots[at as usize + j] = [q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16 | if s.thin { THIN } else { 0 }, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32 | shape(s)) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (s.glow as u32) << 24];
             }
-            let n = [0, 1, 3].map(|r| order.iter().filter(|&&i| rank(i) <= r).count() as u32);
-            let all = order.iter().filter(|&&i| rank(i) <= 4).count() as u32;
             let shell = slots.iter().filter(|s| !s.core).count() as u32;
             let trunk = slots.iter().filter(|s| is_stem(s)).count() as u32;
+            let n = [few, few.max(face / 2), face];
             self.figs[k] = Some(Fig { of, room, at, shell, trunk, n, all, to });
         }
         self.figs[k].as_ref().expect("made above")
@@ -450,7 +465,7 @@ impl Grains {
         (set.key, set.items, set.parts) = (key, Vec::with_capacity(wanted.len()), vec![]);
         for p in &wanted {
             let from = set.parts.len() as u32;
-            stand(p, &mut self.one, &mut set.parts);
+            stand(p, &mut self.rest, &mut self.one, &mut set.parts);
             set.items.push(item(p, (from, set.parts.len() as u32)));
         }
         set.bones = set.parts.iter().flat_map(|p| { let (r, a) = (p.turn, p.at); [[r.0.0, r.0.1, r.0.2, a.0], [r.1.0, r.1.1, r.1.2, a.1], [r.2.0, r.2.1, r.2.2, a.2]] }).collect();
@@ -522,7 +537,7 @@ impl Grains {
             let few = far > BIG_FEW;
             let level = if open && !few { 3 } else { level };
             let (at, n) = (fig.at, if few { fig.n[0] / 4 } else if open { fig.all } else { fig.n[level.min(2) as usize] });
-            let mut wide = match level { _ if few => 3.7, 0 => 2., 1 => 1.42, _ => 1. };
+            let mut wide = if few { 3.7 } else { gem_matter::thin::WIDER[level.min(2) as usize] };
             let (mut n, mut flags) = (n, it.flags);
             if grown(f) {
                 let part = parts.next().unwrap_or(1.);
@@ -584,12 +599,12 @@ impl Grains {
             self.sent = used;
         }
         // Only rows that differ from what the card has: props that stand still cost nothing to send again.
-        let n = self.bones.len().div_ceil(WIDE as usize).max(1) * WIDE as usize;
-        self.bones.resize(n, [0.; 4]);
-        send_changed(q, &c.bones, bytemuck::cast_slice(&self.bones), &mut self.had_bones);
-        let n = self.heads.len().div_ceil(WIDE as usize) * WIDE as usize;
-        self.heads.resize(n, [0; 4]);
-        send_changed(q, &c.heads, bytemuck::cast_slice(&self.heads), &mut self.had_heads);
+        let used = [self.bones.len(), self.heads.len()].map(|n| n * 16);
+        self.bones.resize(self.bones.len().next_multiple_of(WIDE as usize), [0.; 4]);
+        self.heads.resize(self.heads.len().next_multiple_of(WIDE as usize), [0; 4]);
+        for (t, now, used, had) in [(&c.bones, bytemuck::cast_slice(&self.bones), used[0], &mut self.had_bones), (&c.heads, bytemuck::cast_slice(&self.heads), used[1], &mut self.had_heads)] {
+            changed(now, used, had, |(x, y), (w, h), bytes| put_box(q, t, (x, y), (w, h), bytes, 16));
+        }
         // Rows beside each other go as one: it is the asking that is dear, not the bytes.
         let mut to = 0;
         while let Some(from) = self.dirty.iter().copied().filter(|r| *r >= to).min() {
@@ -603,25 +618,35 @@ impl Grains {
     pub fn card(&self) -> Option<&BindGroup> { self.card.as_ref().map(|c| &c.group) }
 }
 
-/// Sends the rows of `now` that are not what `had` says the texture holds, and remembers them.
-fn send_changed(q: &wgpu::Queue, t: &Texture, now: &[u8], had: &mut Vec<u8>) {
-    let row = (WIDE * 16) as usize;
+/// Finds what of the first `used` bytes of `now`, which is whole rows, is not what `had` says the texture holds; says it to
+/// `send` box by box (corner, size, and the bytes of it), and remembers it. Rows that changed beside each other go as one: it is the
+/// asking that is dear. One that changed by itself, as in nearly every frame, goes from its first new texel to its last.
+fn changed(now: &[u8], used: usize, had: &mut Vec<u8>, mut send: impl FnMut((u32, u32), (u32, u32), &[u8])) {
+    const TEXEL: usize = 16;
+    const ROW: usize = WIDE as usize * TEXEL;
+    let row = |k: usize| k * ROW..((k + 1) * ROW).min(used);
+    let same = |k: usize| had.get(row(k)).is_some_and(|h| h == &now[row(k)]);
+    let rows = used.div_ceil(ROW);
     let mut k = 0;
-    while k * row < now.len() {
-        let same = |k: usize| had.get(k * row..(k + 1) * row).is_some_and(|h| h == &now[k * row..(k + 1) * row]);
+    while k < rows {
         if same(k) { k += 1; continue; }
         let from = k;
-        while k * row < now.len() && !same(k) { k += 1; }
-        put_rows(q, t, from as u32, &now[from * row..k * row], 16);
+        while k < rows && !same(k) { k += 1; }
+        if k - from > 1 { send((0, from as u32), (WIDE, (k - from) as u32), &now[from * ROW..k * ROW]); continue; }
+        let (now, old) = (&now[row(from)], had.get(from * ROW..).unwrap_or(&[]));
+        let new = |i: &usize| old.get(i * TEXEL..(i + 1) * TEXEL) != Some(&now[i * TEXEL..(i + 1) * TEXEL]);
+        let n = now.len() / TEXEL;
+        let (a, b) = ((0..n).find(new).unwrap_or(0), (0..n).rfind(new).unwrap_or(n - 1) + 1);
+        send((a as u32, from as u32), ((b - a) as u32, 1), &now[a * TEXEL..b * TEXEL]);
     }
     had.clear();
-    had.extend_from_slice(now);
+    had.extend_from_slice(&now[..used]);
 }
 /// Sends whole rows of a texture `WIDE` texels across, starting at row `from`.
-fn put_rows(q: &wgpu::Queue, t: &Texture, from: u32, bytes: &[u8], texel: u32) {
-    let rows = bytes.len() as u32 / (WIDE * texel);
-    if rows == 0 { return; }
-    q.write_texture(wgpu::TexelCopyTextureInfo { texture: t, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: from, z: 0 }, aspect: wgpu::TextureAspect::All }, bytes, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(WIDE * texel), rows_per_image: None }, wgpu::Extent3d { width: WIDE, height: rows, depth_or_array_layers: 1 });
+fn put_rows(q: &wgpu::Queue, t: &Texture, from: u32, bytes: &[u8], texel: u32) { put_box(q, t, (0, from), (WIDE, bytes.len() as u32 / (WIDE * texel)), bytes, texel); }
+fn put_box(q: &wgpu::Queue, t: &Texture, (x, y): (u32, u32), (w, h): (u32, u32), bytes: &[u8], texel: u32) {
+    if w == 0 || h == 0 { return; }
+    q.write_texture(wgpu::TexelCopyTextureInfo { texture: t, mip_level: 0, origin: wgpu::Origin3d { x, y, z: 0 }, aspect: wgpu::TextureAspect::All }, bytes, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * texel), rows_per_image: None }, wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 });
 }
 
 /// What a closed door shows, `open` of the way up.
@@ -630,6 +655,7 @@ pub fn lifted(f: Figure, at: V3, face: f32, open: f32) -> Pose { Pose { at: [at[
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gem_matter::sheet;
     /// Two surfaces in one plane fight over every pixel of it.
     #[test]
     fn a_doorway_leaves_the_walls_of_the_passage_alone() {
@@ -692,6 +718,49 @@ mod tests {
             }
         }
         assert!(g.items.len() == 40 && all.iter().all(|&k| k == 1));
+    }
+    /// Whatever is sent, the card ends with what it should have, and a frame in which one thing moved sends little.
+    #[test]
+    fn the_card_has_what_was_worked_out() {
+        const ROW: usize = WIDE as usize * 16;
+        let mut card = vec![0u8; ROW * 4];
+        let mut had = vec![];
+        let mut go = |now: &[u8]| {
+            let (mut sent, mut whole) = (0, now.to_vec());
+            whole.resize(now.len().next_multiple_of(ROW), 0);
+            changed(&whole, now.len(), &mut had, |(x, y), (w, h), bytes| {
+                assert_eq!(bytes.len(), (w * h * 16) as usize);
+                for r in 0..h as usize { let (to, w) = ((y as usize + r) * ROW + x as usize * 16, w as usize * 16); card[to..to + w].copy_from_slice(&bytes[r * w..(r + 1) * w]); }
+                sent += bytes.len();
+            });
+            assert!(card[..now.len()] == *now);
+            sent
+        };
+        // Seven texels, one row and a bit, three rows and a bit, exactly two; growing and shrinking.
+        let make = |texels: usize, salt: usize| (0..texels * 16).map(|i| (i * 7 + i / 251 + salt) as u8).collect::<Vec<_>>();
+        for (n, salt) in [(7, 0), (3000, 1), (7, 1), (3000, 2), (7000, 3), (4096, 3), (4096, 4), (20, 4), (7000, 3)] { go(&make(n, salt)); }
+        let mut now = make(7000, 3);
+        assert_eq!(go(&now), 0, "nothing moved");
+        for i in [5000 * 16 + 3, 5010 * 16] { now[i] ^= 255; }
+        assert_eq!(go(&now), 11 * 16);
+        // The first change in one row and in the next: both rows, whole.
+        for i in [100 * 16, 2100 * 16] { now[i] ^= 255; }
+        assert_eq!(go(&now), 2 * ROW);
+    }
+    /// What stands still is posed once, and still is what it was changed to in the lab.
+    #[test]
+    fn a_draft_that_changes_stands_as_it_is_now() {
+        let mut rest = Rest::default();
+        let mut stands = |text: Option<&str>| {
+            sheet::show(text.map(|t| &*Box::leak(Box::new(sheet::Sheet::read(t).unwrap()))));
+            let mut now = vec![];
+            pose(Figure::Draft, Act::Idle, 0., &mut now);
+            assert_eq!(rest.of(Figure::Draft), now);
+            now
+        };
+        let nobody = stands(None);
+        assert_ne!(stands(Some("like Bonehand\nsize 0.7")), stands(Some("like Bonehand\nsize 1.3")));
+        assert_eq!(stands(None), nobody);
     }
     #[test]
     fn a_lens_has_a_row_for_what_was_never_hit() {

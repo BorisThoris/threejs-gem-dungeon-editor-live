@@ -2,7 +2,7 @@
 //! each of them is follows from its number and the clock, so nothing is kept. A few of the nearest light what they pass, and a
 //! swarm lights the ground under it as one lamp that swells and sinks with them. None of these lights throws a shadow anybody would miss.
 
-use crate::fx::{ground, mark};
+use crate::fx::mark;
 use crate::grains::{Grains, Pose, still};
 use crate::scene::{Scene, Shot};
 use gem_core::World;
@@ -31,6 +31,9 @@ pub fn blink(t: f32) -> f32 { if !(0. ..SHINES).contains(&t) { 0. } else { ramp(
 pub struct Night { /// How wide awake each elder is, by its place in the floor's list.
     wakes: Vec<(usize, f32)>, near: Vec<([f32; 4], f32)> }
 
+impl Night { /// How wide awake one was when it was last looked at.
+    pub(crate) fn awake(&self, i: usize) -> f32 { self.wakes.iter().find(|a| a.0 == i).map_or(0., |a| a.1) } }
+
 impl Scene {
     /// Everything that shines by itself out there after dark.
     pub(crate) fn night(&mut self, s: &Shot, w: &World, m: &mut Grains) {
@@ -51,8 +54,6 @@ impl Scene {
             *a += (want - *a) * (1. - (-s.dt * if want > *a { 0.9 } else { 0.35 }).exp());
             let a = *a;
             if w.prop(i).is_none() { m.put(Pose { ..still(figure(t), [t.x, t.y, g], t.face) }); m.wakes(a); }
-            // The crown keeps the sky off the ground under it.
-            if (t.x - eye[0]).hypot(t.y - eye[1]) < 40. { self.marks.push(ground(1, t.x, t.y, g + 0.02, 5.6, [5.6, 5.6, 0., 0.], [0, 0, 0], 0., 0.34)); }
             let dark = 1. - ramp(0.15, 0.6, w.sky.light());
             if dark < 0.05 { continue; }
             // What shines in the bark is on all sides of it, so the light stands off it on the side one comes from.
