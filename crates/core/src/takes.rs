@@ -157,8 +157,10 @@ fn words(iron: f32, haft: bool, head: (f32, f32), long: f32, k: Force, thrust: b
 /// Whether there is enough of it for a hand to hold; a rag is nothing.
 pub(crate) fn firm(b: &Body) -> bool { b.skin.iter().filter(|s| s.held && s.stuff.row().edge > Stuff::Cloth.row().edge).count() >= LEAST }
 fn worth(b: &Body) -> f32 { b.skin.iter().filter(|s| s.held).map(|s| s.worth).sum() }
+/// Whether that is a weapon and nothing besides, with nobody drawn at the end of it.
+pub(crate) fn only_arms(f: Figure) -> bool { matches!(f, Figure::WSword | Figure::WSpear | Figure::WAxe | Figure::WPick) }
 /// Whether what lies there as this figure can be a weapon at all: a creature's, by what it holds, or one that is nothing else.
-pub(crate) fn holdable(f: Figure) -> bool { !gem_matter::bulky(f) && f != Figure::Shield && (gem_matter::wields(f) || matches!(f, Figure::WSword | Figure::WSpear | Figure::WAxe | Figure::WPick)) }
+pub(crate) fn holdable(f: Figure) -> bool { !gem_matter::bulky(f) && f != Figure::Shield && (gem_matter::wields(f) || only_arms(f)) }
 /// Whether that is all there is of it here, and no arm is still at the end of it.
 pub(crate) fn apart(f: Figure, b: &Body) -> bool { !gem_matter::wields(f) || plan(f).slots.iter().zip(&b.skin).all(|(s, k)| !k.held || s.zone == Zone::Held) }
 
