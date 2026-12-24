@@ -1779,6 +1779,87 @@ pub mod hems {
     pub const HEARD: f32 = 10.;
 }
 
+/// What creeps over the walls: see `crate::roots`.
+pub mod roots {
+    /// Runs there may ever be on a floor.
+    pub const RUNS_MAX: usize = 240;
+    /// Roots that begin along one tile of wall where there are as many as there can be, and how near two of them begin.
+    pub const EVERY_WALL: f32 = 0.42;
+    pub const APART: f32 = 0.8;
+    /// From how many tiles off they make for water, and how many there are where there is none, of those beside it.
+    pub const SMELLS: f32 = 5.;
+    pub const PARCHED: f32 = 0.12;
+    /// How far its middle is from the stone, of its own thickness.
+    pub const SITS: f32 = 0.45;
+    /// How much its way changes with each length, and how a joint between blocks draws it.
+    pub const WANDERS: f32 = 0.24;
+    pub const SEAMS: f32 = 0.4;
+    /// How strongly it comes back to the way it was bound for.
+    pub const HOMES: f32 = 0.34;
+    /// Nothing thinner has side roots.
+    pub const THINNEST: f32 = 0.034;
+    /// How often a run under the roof has a vine on it, and how high over the floor that ends.
+    pub const VINES: f32 = 0.4;
+    pub const CLEARS: f32 = 1.75;
+    /// A root is looked at once in so many steps, and only while something is going on in it.
+    pub const LOOKS: u32 = 12;
+    /// Looks at the most, before anybody comes, until what stands in water is as full as it gets.
+    pub const SETTLES: usize = 160;
+    /// How long each of those is, in seconds. One in which less than so much changes in a second is at rest.
+    pub const YEARS: f32 = 1.;
+    pub const RESTS: f32 = 0.005;
+    /// What one that stands in a pool takes out of it for each look.
+    pub const DRINKS: f32 = 0.012;
+    /// The share of a run's grains that a blow is worth for each point of its harm.
+    pub const BITE: f32 = 0.12;
+    /// How near a line of sight has to come to one for a blade to meet it.
+    pub const NEAR: f32 = 0.3;
+    /// Cells of sap for the water that a cut lets out of a length.
+    pub const DROPS: f32 = 3.;
+    /// How far from the middle of a burning tile, and how high, fire reaches one.
+    pub const FIRE_R: f32 = 0.85;
+    pub const FIRE_H: f32 = 1.3;
+    /// For each look: how likely bark and wood that burn are gone, and how likely each sets light to a neighbour.
+    pub const BARK_GOES: f32 = 0.07;
+    pub const WOOD_GOES: f32 = 0.018;
+    pub const SPREADS: f32 = 0.3;
+    /// Grains that grow again for each look on one that has all the water it can hold.
+    pub const GROWS: usize = 2;
+    /// A length with less of itself than this is a gap.
+    pub const GAP: f32 = 0.3;
+    /// Burning runs that light a place, at most.
+    pub const LIGHTS: usize = 5;
+}
+/// What water does to a stuff that takes it in (see `damp`).
+pub mod damp {
+    /// How full it is in damp earth, and in a pool.
+    pub const DAMP: f32 = 0.7;
+    pub const FULL: f32 = 1.;
+    /// The share of the gap that is closed in a second where water comes; what is lost in a second where none does.
+    pub const RISES: f32 = 0.5;
+    pub const DRIES: f32 = 0.028;
+    /// Below this it is dry and brittle; below that it lets go of what it grew to.
+    pub const DRY: f32 = 0.28;
+    pub const LETS_GO: f32 = 0.06;
+    /// How much thinner it is without water, and thicker with all it can hold.
+    pub const SHRINKS: f32 = 0.24;
+    pub const SWELLS: f32 = 0.25;
+    /// How much more a blow breaks of what is dry, and of what is frozen.
+    pub const DRY_BITE: f32 = 1.5;
+    pub const FROZEN_BITE: f32 = 4.;
+    /// The share of its water that a cut lets out.
+    pub const BLEEDS: f32 = 0.35;
+    /// Water that fire drives out in a second, and how dry it has to be to burn.
+    pub const STEAMS: f32 = 0.16;
+    pub const BURNS: f32 = 0.34;
+    /// Frost it takes in for each second of cold, how fast that leaves it, and from where on it is frozen.
+    pub const CHILLS: f32 = 0.7;
+    pub const THAWS: f32 = 0.03;
+    pub const FROZEN: f32 = 0.5;
+    /// How bad what it drank has to be to kill it, and how much of that is gone in a second.
+    pub const KILLS: f32 = 0.45;
+    pub const MENDS: f32 = 0.01;
+}
 /// Walls in blocks: see `crate::masonry`. What they bear is the bank's.
 pub mod masonry {
     /// A block takes so much of the root of what its stuff bears pressed and pulled: two good blows of a sword for one of

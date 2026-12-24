@@ -198,7 +198,7 @@ impl Learnt {
             for f in &w.fires { mark(Stuff::Ember, Trait::Sears, f.x as f32 + 0.5, f.y as f32 + 0.5); }
             if turn == 0 {
                 // Whoever burns, and whatever is hot enough to.
-                let bodies = w.mobs.iter().map(|m| (m.x, m.y, &m.body)).chain(w.props.iter().map(|p| { let t = &w.floor.things[p.thing]; (t.x, t.y, &p.body) })).chain(w.lost.iter().map(|l| (l.at.0, l.at.1, &l.body)));
+                let bodies = w.mobs.iter().map(|m| (m.x, m.y, &m.body)).chain(w.props.iter().map(|p| { let t = &w.floor.things[p.thing]; (t.x, t.y, &p.body) })).chain(w.lost.iter().map(|l| (l.at.0, l.at.1, &l.body))).chain(w.roots.runs.iter().filter(|r| !r.gone).map(|r| { let p = r.mid(); (p.0, p.1, &r.body) }));
                 for (x, y, b) in bodies.filter(|b| b.2.hot > 0 || b.2.warm > 0) {
                     let mut hot = [false; Stuff::ALL.len()];
                     for s in b.skin.iter().filter(|s| s.held && s.heat >= SEARING) { hot[s.stuff as usize] |= s.stuff.row().tinder == 0. || s.heat > ALIGHT; }

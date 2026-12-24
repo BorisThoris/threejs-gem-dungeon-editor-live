@@ -198,7 +198,7 @@ impl Body {
     /// A place goes black, that much of the way, and stays so.
     /// It goes out where it is, and is black from then on if it burnt.
     pub(crate) fn chars(&mut self, i: usize, black: bool) { let s = &mut self.skin[i]; if s.heat > ALIGHT { self.hot = self.hot.saturating_sub(1); } s.heat = 0; if black { self.singe(i, 1.); } self.touch(i); }
-    fn singe(&mut self, i: usize, by: f32) { let was = self.stain(i); self.stain_with(i, gem_matter::looks::Stain { char: was.char + ((255 - was.char) as f32 * by).ceil() as u8, ..was }); }
+    pub(crate) fn singe(&mut self, i: usize, by: f32) { let was = self.stain(i); self.stain_with(i, gem_matter::looks::Stain { char: was.char + ((255 - was.char) as f32 * by).ceil() as u8, ..was }); }
     /// What no longer hangs on the heart, in `out`.
     pub(crate) fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
         // One bit for each place that is held and not yet reached: all of a big one fits where the processor is quickest.
@@ -579,7 +579,7 @@ impl World {
         // One that runs closes behind an edge, but where it has set.
         let melt = anatomy(f).sets;
         let mut binds = [1.; 5];
-        if gem_matter::solid(f) { use gem_matter::breaks::Breaks::*; (binds[Splinters as usize], binds[Rings as usize]) = crate::tuning::shards::BINDS; }
+        if gem_matter::closes(f) { use gem_matter::breaks::Breaks::*; (binds[Splinters as usize], binds[Rings as usize]) = crate::tuning::shards::BINDS; }
         if share < 1. && (blow.built || big || b.worn > 0 || solid || melt || b.damped()) {
             s.order[..n].sort_unstable();
             let (mut left, mut k) = (budget, 0);
@@ -852,6 +852,7 @@ impl World {
         self.flow_step();
         self.growth_step();
         self.hems_step();
+        self.roots_step();
         self.green_step();
         self.flies_step();
         self.why_mark("pools");

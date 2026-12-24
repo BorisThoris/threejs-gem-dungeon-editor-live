@@ -405,7 +405,7 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, lying: _, stores, met: _, fallen, growth: _, life, sky, stars, gathered: _, snow: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
+    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, lying: _, stores, met: _, fallen, growth: _, roots, life, sky, stars, gathered: _, snow: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
         clouds,
         hems,
         lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke, codex: _, ways, flies, sim: s, slab } = w;
@@ -533,6 +533,12 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
         part("litter", &|h| if sky.on { h.n(w.litter.all); }),
         part("clouds", &|h| { for g in &clouds.grains { h.n(*g as u64); } for l in &clouds.load { h.n(*l as u64); } for c in clouds.charge.iter().chain(&clouds.warm) { h.n(*c as u64); } h.n(clouds.air as u64); h.f(&[clouds.waits()]); h.f(&[clouds.drift.0, clouds.drift.1]); }),
         part("green", &|h| for t in &green.tufts { h.n(t.sort as u64); h.f(&[t.high, t.full, t.worn, t.burnt]); }),
+        part("roots", &|h| for r in &roots.runs {
+            h.i(&[r.f as i32, r.room as i32, r.grips as i32]); h.b(&[r.gone]);
+            for b in &r.way { h.f(&[b.at.0, b.at.1, b.at.2, b.thick]); }
+            h.f(&r.sap); h.f(&r.bad); h.f(&r.cold); h.f(&[r.sway.0, r.sway.1]);
+            h.body(&r.body);
+        }),
         part("trials", &|h| {
             if let Some(a) = &w.arena { h.f(&[a.x, a.y, a.from, a.until, a.angle, a.inner, a.outer]); h.i(&[a.arms as i32, a.room]); }
             if let Some(m) = &w.memory { h.i(&[m.room, m.show, m.expect as i32]); h.i(&m.order); h.f(&[m.t]); h.b(&[m.playing]); }

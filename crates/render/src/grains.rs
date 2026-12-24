@@ -255,6 +255,8 @@ impl Grains {
     pub fn wakes(&mut self, k: f32) { if let Some(i) = self.items.last_mut() { i.flags |= ((k.clamp(0., 1.) * 15.).round() as u32) << WAKES; } }
     /// How far the leaves of the last of them are through their year: see `Pose::leaf`.
     pub fn leafs(&mut self, k: f32) { if let Some(i) = self.items.last_mut() { i.flags = i.flags & !(255 << LEAF) | leafy(k); } }
+    /// The last of them reaches so far round its own middle, which is not where its first part is.
+    pub fn spans(&mut self, mid: V, r: f32) { if let Some(i) = self.items.last_mut() { (i.mid, i.r) = (mid, r); } }
     /// Anything else that moves.
     pub fn put(&mut self, p: Pose) {
         let from = self.parts.len() as u32;

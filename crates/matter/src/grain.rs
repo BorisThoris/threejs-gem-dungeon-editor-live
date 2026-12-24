@@ -99,7 +99,7 @@ pub(crate) async fn sculpted(f: Figure) -> Blueprint {
     // Whoever is talked to is looked in the face: as fine as the marks painted on it.
     let faced = matches!(f, Figure::Smith | Figure::Lamplighter | Figure::Watcher);
     // What lies open on the bench looks as loose as on the floor, where a grain is drawn no wider than it is.
-    let grain = if near_eye { GRAIN * 0.3 } else if f == Figure::Bench { GRAIN / crate::COVER } else if faced { GRAIN * 0.6 } else { GRAIN * crate::green::coarse(f) };
+    let grain = if near_eye { GRAIN * 0.3 } else if f == Figure::Bench { GRAIN / crate::COVER } else if faced { GRAIN * 0.6 } else if crate::roots::is_run(f) { GRAIN * crate::roots::FINE } else { GRAIN * crate::green::coarse(f) };
     let gap = grain * SPACING / k;
     let all: Vec<u16> = (0..m.groups.len() as u16).collect();
     let balls: Vec<(V, f32)> = m.spheres().collect();
@@ -185,7 +185,7 @@ pub(crate) async fn sculpted(f: Figure) -> Blueprint {
 }
 
 /// The same all the way through: broken, it shows more of itself and not that it was a shell.
-pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Oak1 | Figure::Oak2 | Figure::Pine | Figure::Pine1 | Figure::Birch | Figure::Birch1 | Figure::Stump | Figure::Log | Figure::Block | Figure::Boulder | Figure::Fallen) }
+pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Oak1 | Figure::Oak2 | Figure::Pine | Figure::Pine1 | Figure::Birch | Figure::Birch1 | Figure::Stump | Figure::Log | Figure::Block | Figure::Boulder | Figure::Fallen) || crate::roots::is_run(f) }
 /// How much further apart the grains inside are than those on the face: near enough to be neighbours.
 const CORE: f32 = 1.68;
 /// Grains inside what is solid, in even rows shifted by half, coloured as stone is where nobody has touched it.
@@ -200,12 +200,13 @@ async fn fill(m: &Model, all: &[u16], k: f32, gap: f32, first: &[usize], slots: 
         let (d, _, id) = m.dist(at, all);
         if d > -0.75 * gap { continue; }
         let p = &m.prims[id as usize];
-        let stuff = p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(Stuff::Stone);
+        // Bark is only ever the skin of wood.
+        let stuff = p.mat.stuff.map(|s| if s == Stuff::Bark { Stuff::Wood } else { s }).or_else(|| stuff_of(p.mat.ramp)).unwrap_or(Stuff::Stone);
         // Leaves have air between them.
         if stuff == Stuff::Leaf { continue; }
         let (part, own) = place(p, first[id as usize], p.r.back(at - p.t));
         // Paler than the face, which is dark with handling, and no two grains of it quite alike.
-        let ramp = p.mat.ramp;
+        let ramp = if p.mat.stuff == Some(Stuff::Bark) { WOOD } else { p.mat.ramp };
         let light = (ramp.len() as f32 * 0.62 + hash2(x + 40 * z, y, 7) * 1.6 - 0.8).clamp(0., ramp.len() as f32 - 1.) as usize;
         slots.push(Slot { part, at: own * k, normal: V::default(), rgb: bytes(ramp[light]), stuff, glow: 0, zone: p.zone, worn: false, over: p.over, core: true, big: 1., thin: false });
         spots.push(at);

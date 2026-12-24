@@ -115,7 +115,7 @@ impl Stuff {
     /// What it does with light that falls on it: more than 0 lets it through and draws it together, less throws it back as a
     /// mirror does. Iron would, if any here were ever without rust.
     pub const fn gathers(self) -> f32 { match self { Stuff::Gem => 1., Stuff::Ice => 0.7, Stuff::Gold => -0.8, _ => 0. } }
-    pub const ALL: [Stuff; 30] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
+    pub const ALL: [Stuff; 32] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
         Clinker, Leaf,
         Venom,
         Balm,
@@ -125,6 +125,8 @@ impl Stuff {
         Void,
         Glimmer,
         Lightstone,
+        Bark,
+        Sap,
     ] };
     /// What the rules read: the row as it is written here, or as the lab would have it (`trial`).
     #[inline]
@@ -164,6 +166,9 @@ impl Stuff {
             Stuff::Glimmer => const { &Row { glow: 150, stirs: 0.75, ..dry("glimmer", 1., 1., 0.4, 2) } },
             // Which way it falls is in what it bears: see `breaks`. For the rest it is a stone, and a soft one.
             Stuff::Lightstone => const { &Row { cracks: 4, glow: 12, warmth: holds(0.12, 0.3), ..dry("light stone", 6., 4., 0., 3) } },
+            Stuff::Bark => const { &dry("bark", 1.6, 1.2, 0.4, 0) },
+            // It creeps, and is long in drying.
+            Stuff::Sap => const { &wet("sap", 0.6, 13, 0, Flow { lasts: 150., stands: 0.8, fuel: 3., rgb: [168, 104, 30] }) },
         }
     }
 }
@@ -266,7 +271,7 @@ pub fn name(s: Stuff) -> &'static str { if s == Stuff::Ember { "fire" } else { s
 /// A row of `MEETINGS`, as a sentence.
 pub fn fact(i: usize) -> String { let (a, b, how) = MEETINGS[i]; how.says(a, b) }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 33] = {
+pub const MEETINGS: [(Stuff, Stuff, Meet); 34] = {
     use Stuff::*;
     [
         (Water, Ember, Meet::Quench),
@@ -303,6 +308,7 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 33] = {
         (Lightstone, Water, Meet::Temper),
         // Old boards, in the damp.
         (Fungus, Wood, Meet::Feed),
+        (Sap, Ember, Meet::Light),
     ]
 };
 /// What happens where `a` and `b` touch, and whether `a` is the one the row is about.
@@ -319,6 +325,8 @@ pub const fn grip(s: Stuff) -> f32 {
         Stuff::Stone | Stuff::Lightstone | Stuff::Clinker | Stuff::Wood | Stuff::Bone | Stuff::Iron | Stuff::Gold | Stuff::Gem => 1.,
         Stuff::Cloth | Stuff::Flesh | Stuff::Ash | Stuff::Ember | Stuff::Creeper | Stuff::Fungus | Stuff::Leaf | Stuff::Glimmer => 1.,
         Stuff::Water | Stuff::Blood | Stuff::Bile | Stuff::Slag | Stuff::Ether => 1.,
+        // Bark is rough, and sap sticks.
+        Stuff::Bark | Stuff::Sap => 1.,
         // A salve: it gives a little.
         Stuff::Balm => 0.6,
         Stuff::Venom | Stuff::Damp | Stuff::Wilful | Stuff::Lode | Stuff::Void => 1.,
@@ -331,7 +339,7 @@ pub fn slick(s: Stuff) -> bool { grip(s) < 1. }
 /// Whether the first comes to lie on the second when both run.
 pub fn rides(a: Stuff, b: Stuff) -> bool { matches!(meet(a, b), Some((Meet::Float | Meet::Foul, true))) }
 /// How many cells of floor (a quarter of a tile) it runs in a second where the floor falls away. 0: it lies where it is.
-pub fn runs(s: Stuff) -> f32 { match s { Stuff::Water => 15., Stuff::Oil | Stuff::Bile | Stuff::Venom => 7.5, Stuff::Blood | Stuff::Slag | Stuff::Balm => 5., Stuff::Tallow => 2., _ => 0. } }
+pub fn runs(s: Stuff) -> f32 { match s { Stuff::Water => 15., Stuff::Oil | Stuff::Bile | Stuff::Venom => 7.5, Stuff::Blood | Stuff::Slag | Stuff::Balm => 5., Stuff::Tallow => 2., Stuff::Sap => 1.5, _ => 0. } }
 /// Whether it breaks when what lies over it is struck hard, though nothing has touched it.
 pub fn brittle(s: Stuff) -> bool { use crate::breaks::Breaks::*; matches!(s.breaks(), Blocks | Shatters) }
 /// How much of the weight of a blow a grain of it takes up, 0 to 1: what is soft gives, and what is hard hands it on. An edge

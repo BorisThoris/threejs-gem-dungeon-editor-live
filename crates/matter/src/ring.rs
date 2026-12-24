@@ -36,6 +36,7 @@ impl Stuff {
             Flesh => ring(Timbre::Skin, 120., 0.07, 0.1, 0.15).alone(2.5, 0.1),
             Cloth => ring(Timbre::Skin, 95., 0.05, 0.55, 0.05).alone(2., 0.15),
             Wood => ring(Timbre::Wood, 215., 0.13, 0.2, 0.5).alone(9., 0.8),
+            Bark => ring(Timbre::Wood, 175., 0.1, 0.45, 0.4).alone(8., 0.7),
             Stone => ring(Timbre::Stone, 300., 0.09, 0.5, 0.9).alone(28., 0.25),
             Gold => ring(Timbre::Bell, 1250., 0.6, 0., 0.7).alone(380., 0.3),
             Gem => ring(Timbre::Crystal, 1480., 0.9, 0., 1.).alone(320., 0.5),

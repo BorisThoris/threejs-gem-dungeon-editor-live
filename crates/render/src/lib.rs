@@ -35,6 +35,7 @@ mod places;
 mod cast;
 mod lit;
 mod quality;
+mod roots;
 mod scene;
 mod sky;
 mod state;

@@ -68,6 +68,8 @@ pub mod past;
 pub mod play;
 pub mod place;
 pub mod props;
+pub mod damp;
+pub mod roots;
 pub mod salvage;
 mod scrawl;
 pub mod satchel;

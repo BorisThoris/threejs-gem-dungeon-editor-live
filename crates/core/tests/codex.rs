@@ -82,8 +82,18 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
             let ball = t == Trait::Ball;
             w.equip(if ball { Weapon::Pistol } else { Weapon::Sword });
             let far = if ball { 2.5 } else { 1.1 };
-            // On somebody made of it, or in a piece of furniture, or a wall.
+            // On somebody made of it, or in a piece of furniture, or a wall, or on what grows over that.
             match s {
+                Stuff::Bark => {
+                    *w = World::lab_roots(5);
+                    w.player.safe_until = 0.;
+                    w.equip(Weapon::Sword);
+                    // One at the height of a chest, from its own side of the wall.
+                    let b = w.roots.runs.iter().filter(|r| r.f == gem_matter::Figure::Root).flat_map(|r| r.way[1..7].iter()).find(|b| b.out.2.abs() < 0.5 && (0.8..1.5).contains(&b.at.2)).copied().expect("a root on a wall");
+                    (w.player.x, w.player.y, w.player.ready_at) = (b.at.0 + b.out.0 * 0.8, b.at.1 + b.out.1 * 0.8, 0.);
+                    play(w, l, 0.8, Input { attack: true, aim: Some((-b.out.1).atan2(-b.out.0)), pitch: ((b.at.2 - (tuning::EYE_H - 0.1)) / 0.8).atan(), ..still });
+                    return;
+                }
                 Stuff::Iron | Stuff::Bone => { dummy(w, 9.5, 6.5, s == Stuff::Iron); (w.player.x, w.player.y) = (9.5, 6.5 + far); }
                 Stuff::Wood => { let i = w.floor.things.iter().position(|t| t.kind == ThingKind::Table).unwrap(); let (x, y) = (w.floor.things[i].x, w.floor.things[i].y); (w.player.x, w.player.y) = (x, y + far); }
                 Stuff::Stone => { w.lab_pillar(9.5, 6.5); (w.player.x, w.player.y) = (9.5, 6.5 + far); }
@@ -437,7 +447,7 @@ fn everybody_and_everything_there_is_has_a_page() {
         assert!(ether::parts(k) || a.organs.is_empty() && a.bleeds.is_none() && !a.hard, "{k:?} is missing from `parts`");
         for o in a.organs { assert!(all.lost.contains(&(k, o.can)), "{k:?} {:?}", o.can); }
     }
-    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void Glimmer Lightstone) {
+    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void Glimmer Lightstone Bark Sap) {
         assert!(all.stuffs.contains(&s), "{s:?}");
         // A row of the bank that nothing is made of yet.
         if !codex::there(s) { println!("no page yet: {s:?}"); continue; }
