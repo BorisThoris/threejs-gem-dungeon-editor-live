@@ -334,13 +334,17 @@ fn it_sends_runners_after_you_and_stops() {
 #[test]
 fn it_never_bars_the_way() {
     let mut n = 0;
-    for seed in 0..200u32 { for depth in 1..=3 {
+    for seed in 0..300u32 { for depth in 1..=3 {
         let mut w = World::lab_on(Floor::generate(seed * 7919, depth, Options::default()));
-        let Some(m) = w.mobs.iter().find(|m| m.kind == MobKind::Briar) else { continue };
+        // They share the floors with many others: where the dice brought none, one is put down by the same rule.
+        if !w.mobs.iter().any(|m| m.kind == MobKind::Briar) && !w.lab_settles(MobKind::Briar) { continue; }
+        let m = w.mobs.iter().find(|m| m.kind == MobKind::Briar).unwrap();
         n += 1;
         let (id, foot) = (m.id, (m.x, m.y));
         let room = m.room;
-        assert!(w.floor.rooms[room as usize].kind == RoomKind::Normal && nature(MobKind::Briar).unwrap().homes.contains(&w.floor.rooms[room as usize].biome));
+        // A room can be of more than one kind of place: enough of it is like where it lives.
+        let like: f32 = nature(MobKind::Briar).unwrap().homes.iter().map(|b| w.floor.site(room as usize).blend.share(*b)).sum();
+        assert!(w.floor.rooms[room as usize].kind == RoomKind::Normal && like > gem_core::tuning::beings::AT_HOME, "{seed} {depth}: {like}");
         for _ in 0..30 { w.player.lives = 9; w.step(&Input::default()); }
         // All of the room is grown over, and all of that is given time to be its own.
         for y in 0..w.floor.h { for x in 0..w.floor.w { let (x, y) = (x as f32 + 0.5, y as f32 + 0.5); if w.floor.room_of(x, y) == room && w.floor.tile(x, y).open() { w.lab_pour(Stuff::Creeper, x, y); } } }
@@ -358,7 +362,7 @@ fn it_never_bars_the_way() {
         while let Some(i) = todo.pop() { for k in near(i) { if safe(k) && !seen[k] { seen[k] = true; todo.push(k); } } }
         assert!(outs.iter().all(|i| seen[*i]), "seed {seed}, floor {depth}: it stands in the way");
     } }
-    println!("{n} of them on 600 floors");
+    println!("{n} of them on 900 floors");
     assert!(n > 20, "{n}");
 }
 

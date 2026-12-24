@@ -120,7 +120,7 @@ impl World {
         if kind == ThingKind::Ore { self.dug(i, &p.body, ball); } else if self.secrets.inside(i).is_some() || self.coffer_full(i) { self.jogs(i); }
         self.props.push(p);
         // One so old is never used up: it loses what is cut off it, and stands.
-        if kind == ThingKind::Elder { return self.elder_opens(i); }
+        if kind == ThingKind::Elder { return self.elder_opens(i); } // kind: only an elder tree has a hollow that opens, and no other is never used up.
         if falls && !holds_roof(kind) { self.leaves_stump(i); }
         if falls { match kind { k if holds_roof(k) => self.give_way(i), ThingKind::Ore => self.torn_out(i, if ball { crate::tuning::secrets::BALL } else { crate::tuning::secrets::BLADE }), _ => self.smash(i) } }
     }
@@ -179,7 +179,7 @@ impl World {
             if let Some((f, _)) = stance(t) { props.push(Prop::new(i, f, holds(t))); }
         } }
         for p in &mut props {
-            if self.floor.things[p.thing].kind == ThingKind::Elder { continue; }
+            if self.floor.things[p.thing].kind == ThingKind::Elder { continue; } // kind: `elders_burn` has burnt it already, slower and never to ash.
             let (x, y, turn) = { let t = &self.floor.things[p.thing]; (t.x, t.y, self.sim.beat.wrapping_add(t.id as u32 * 5)) };
             if p.sunk < p.rests { p.speed += PROP_FALLS * DT; p.sunk = (p.sunk + p.speed * DT).min(p.rests); } else { p.speed = 0.; }
             if turn % PROP_BURNS == 0 && (p.body.hot > 0 || p.body.warm > 0 || self.hot(x, y)) { self.scorch(p, x, y, turn); }

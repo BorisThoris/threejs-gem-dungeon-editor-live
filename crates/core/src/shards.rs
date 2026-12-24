@@ -161,6 +161,8 @@ impl Shard {
     pub(crate) fn wakes(&mut self) { self.still = 0.; }
     /// How hard it pulls down with all that lies on it, against how much there is of it: 1, but for what has light stone in it.
     fn pull(&self) -> f32 { let (load, stuff) = self.laden.iter().fold((self.falls * self.mass, self.mass), |a, q| (a.0 + q.1, a.1 + q.1.abs())); load / stuff }
+    /// Whether it goes up with all that lies on it, and `id` is some of that.
+    pub fn carries(&self, id: u32) -> bool { self.pull() < 0. && self.laden.iter().any(|q| q.0 == id) }
     /// How a push at its edge turns it.
     pub(crate) fn turns(&self, j: V) -> V { self.yields(j) }
     /// How high the top of it is over its middle.
@@ -189,6 +191,9 @@ impl Slices {
         Slices { along: 2, of }
     }
 }
+/// What is asked of two that are in each other: the outermost points of one, how much of it falls, and which way it pulls with all
+/// that lies on it.
+struct Edge { hull: Vec<V>, falls: f32, pull: f32 }
 impl Block {
     /// How deep inside it a point is, and the shortest way out.
     fn holds(&self, p: V) -> Option<(f32, V)> {
@@ -206,6 +211,17 @@ impl Block {
             (0..SLICES).any(|o| inside(o, to))
         };
         (0..6).filter(|k| !blocked(*k)).map(|k| ways[k]).min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+    /// Whether any of the points `hull` of `o` is in this one and gets out of it upwards.
+    fn lifts(&self, o: &Block, hull: &[V]) -> bool { hull.iter().any(|q| self.holds(o.at + o.turn.go(*q) + V(0., 0., o.g - self.g)).is_some_and(|(_, n)| n.2 > 0.3)) }
+    /// Of two that got into each other so that each would lift the other, the lower one lies under it and is not lifted: or both
+    /// would go up together with nothing under them.
+    fn bears(&self, hull: &[V], o: &Block, its: &[V]) -> bool { (self.at.2 + self.g, self.id) < (o.at.2 + o.g, o.id) && o.lifts(self, hull) && self.lifts(o, its) }
+    /// Whether this one, that goes up, has got into one that goes down and is the higher of the two already: they are on their way
+    /// out of each other, and neither keeps the other.
+    fn past(&self, hull: &[V], o: &Block, its: &[V]) -> bool {
+        let has = |a: &Block, b: &Block, hull: &[V]| hull.iter().any(|q| a.holds(b.at + b.turn.go(*q) + V(0., 0., b.g - a.g)).is_some());
+        self.at.2 + self.g > o.at.2 + o.g && has(o, self, hull) && has(self, o, its)
     }
 }
 impl Lost {
@@ -756,7 +772,7 @@ impl World {
         if self.sim.beat.is_multiple_of(ASKS_EVERY) { self.shards_drop(lost); }
         if lost.iter().any(|l| l.shard.as_ref().is_some_and(|s| !l.rests || s.due.is_some())) {
             let g = |w: &World, x: f32, y: f32| w.floor.ground_at(x, y);
-            let mut blocks: Vec<Block> = lost.iter().filter_map(|l| l.shard.as_ref().filter(|s| s.hinge.is_none() && s.tie.is_none()).map(|s| s.block(l.id, l.at, l.v, g(self, l.at.0, l.at.1)))).collect();
+            let (mut blocks, edges) = self.shard_blocks(lost);
             let near = |x: f32, y: f32| lost.iter().any(|l| l.shard.is_some() && !l.rests && (l.at.0 - x).abs().max((l.at.1 - y).abs()) < 2.5);
             for t in self.floor.things.iter().filter(|t| t.solid && !t.gone && near(t.x, t.y)) {
                 let (r, h) = crate::props::stance(t).map_or((0.36, 0.8), |(f, _)| { let s = plan(f).size; ((s.0 * 0.45).min(0.4), s.1) });
@@ -774,7 +790,7 @@ impl World {
             for (k, l) in lost.iter_mut().enumerate().filter(|(_, l)| l.shard.is_some()) {
                 l.t += DT;
                 if l.rests { continue; }
-                if let Some((at, speed)) = self.shard_moves(l, &blocks, &mut woken) { hard.push((k, at, speed)); }
+                if let Some((at, speed)) = self.shard_moves(l, (&blocks, &edges), &mut woken) { hard.push((k, at, speed)); }
                 self.shard_strikes(l);
             }
             // Of all that touched something at rest, only the hardest knock moves it.
@@ -805,9 +821,14 @@ impl World {
             self.shard_crumbles(l);
         }
     }
+    /// All that others can lie on, and the outermost points of each in the same order: of two that are in each other it is asked
+    /// which is the lower.
+    fn shard_blocks(&self, lost: &[Lost]) -> (Vec<Block>, Vec<Edge>) {
+        lost.iter().filter_map(|l| l.shard.as_ref().filter(|s| s.hinge.is_none() && s.tie.is_none()).map(|s| (s.block(l.id, l.at, l.v, self.floor.ground_at(l.at.0, l.at.1)), Edge { hull: s.hull.clone(), falls: s.falls, pull: s.pull() }))).unzip()
+    }
     /// What lay on something that is gone, whatever took it, is on the move again. What pulls upwards is not held from below, `gets_up`
     /// asks that, and what hangs in chains needs nothing under it.
-    fn shards_drop(&self, lost: &mut [Lost]) {
+    fn shards_drop(&mut self, lost: &mut [Lost]) {
         let g = |l: &Lost| self.floor.ground_at(l.at.0, l.at.1);
         let lies = |l: &Lost, s: &Shard| {
             let g0 = g(l);
@@ -828,7 +849,19 @@ impl World {
             }))
         };
         let off: Vec<usize> = lost.iter().enumerate().filter(|(_, l)| l.rests && l.shard.as_ref().is_some_and(|s| !s.rooted && s.hinge.is_none() && s.tie.is_none() && s.moored == 0 && s.pull() > HANGS && !lies(l, s))).map(|(k, _)| k).collect();
-        for k in off { lost[k].rests = false; if let Some(s) = &mut lost[k].shard { s.woken(); } }
+        if off.is_empty() { return; }
+        // That was a look at what is right under it. One can also be wedged against the rock or hang over a trunk that
+        // leans: whether it moves is for the rule to say by which it came to lie, or it would be woken for ever.
+        let (blocks, edges) = self.shard_blocks(lost);
+        for k in off {
+            let l = &mut lost[k];
+            let body = std::mem::take(&mut l.body);
+            let mut tried = l.clone();
+            l.body = body;
+            for _ in 0..TRIES { self.shard_moves(&mut tried, (&blocks, &edges), &mut vec![]); }
+            let pull = l.shard.as_ref().map_or(1., |s| s.pull());
+            if tried.v.len() > FALLS_AT * pull.clamp(0.1, 1.) { l.rests = false; if let Some(s) = &mut l.shard { s.woken(); } }
+        }
     }
     /// Never more than there is room for: whatever is smallest of those that lie there is crumbs, or else of all.
     pub(crate) fn shards_trim(&mut self) {
@@ -905,7 +938,8 @@ impl World {
             if (o.at + V(0., 0., go - g) - l.at).len() > q.reach + s.reach + 0.1 { continue; }
             let b = q.block(o.id, o.at, o.v, go);
             let on = up.iter().any(|p| b.holds(*p + V(0., 0., g - go)).is_some_and(|(_, n)| n.2 < 0.)) || q.hull.iter().any(|h| own.holds(o.at + q.turn.go(*h) + V(0., 0., go - g) - near).is_some_and(|(_, n)| n.2 > 0.));
-            if !on { continue; }
+            // What it has come up through is under it.
+            if !on || q.falls > 0. && own.past(&s.hull, &b, &q.hull) { continue; }
             // What stands fast, or lies under the roof itself.
             if q.rooted || q.tie.is_some() || q.falls <= 0. { return None; }
             over.push(o.id);
@@ -916,7 +950,7 @@ impl World {
     fn shard_crumbles(&mut self, mut l: Lost) { let all: Vec<usize> = held(&l.body).collect(); let f = l.figure; self.crumbs(&mut l.body, plan(f), &l.parts, &all, V::default(), CRUMBS * 0.5); }
 
     /// One of them for one step. Says where it hit something hard, and how fast it was going there.
-    fn shard_moves(&mut self, l: &mut Lost, blocks: &[Block], woken: &mut Vec<(u32, V, bool)>) -> Option<(V, f32)> {
+    fn shard_moves(&mut self, l: &mut Lost, (blocks, edges): (&[Block], &[Edge]), woken: &mut Vec<(u32, V, bool)>) -> Option<(V, f32)> {
         let g = self.floor.ground_at(l.at.0, l.at.1);
         let id = l.id;
         let mut s = l.shard.take()?;
@@ -938,7 +972,11 @@ impl World {
         }
         let mut hard: Option<(V, f32)> = None;
         // Only what it could reach in this step.
-        let blocks: Vec<&Block> = blocks.iter().filter(|b| b.id != id && !s.laden.iter().any(|q| q.0 == b.id) && (b.kin == 0 || b.kin != s.kin || l.t > PARTS_IN) && { let d = b.at + V(0., 0., b.g - g) - l.at; d.len() < b.reach + s.reach + 0.2 }).collect();
+        let (own, pull) = (s.block(id, l.at, l.v, g), s.pull());
+        let blocks: Vec<(&Block, bool)> = blocks.iter().enumerate().filter(|(_, b)| b.id != id && !s.laden.iter().any(|q| q.0 == b.id) && (b.kin == 0 || b.kin != s.kin || l.t > PARTS_IN) && { let d = b.at + V(0., 0., b.g - g) - l.at; d.len() < b.reach + s.reach + 0.2 })
+            .filter(|(k, b)| edges.get(*k).is_none_or(|e| !(s.falls > 0. && e.falls > 0. && own.bears(&s.hull, b, &e.hull) || pull < 0. && e.pull > 0. && own.past(&s.hull, b, &e.hull) || pull > 0. && e.pull < 0. && b.past(&e.hull, &own, &s.hull))))
+            // What goes up and is higher than this lifts nothing of it.
+            .map(|(k, b)| (b, pull > 0. && b.at.2 + b.g > l.at.2 + g && edges.get(k).is_some_and(|e| e.pull < 0.))).collect();
         const PARTS: usize = 2;
         let dt = DT / PARTS as f32;
         let mut touching = false;
@@ -957,11 +995,11 @@ impl World {
                 let p = l.at + r;
                 let mut meets = |n: V, deep: f32, v: V, who: u32, rubs: f32| if deep > 0. { on.push(Touch { r, n, deep, jn: 0., back: 0., v, who, rubs }) };
                 let (i, open) = { let i = self.floor.idx(p.0, p.1); (i, self.floor.tiles[i].open() && self.floor.flags[i] & shut == 0) };
-                if open { let top = self.floor.ceil_at(p.0, p.1) - g; if p.2 > top { meets(V(0., 0., -1.), p.2 - top, V::default(), u32::MAX, RUBS); } let low = self.floor.ground_at(p.0, p.1) - g; if low - p.2 < 0.45 { meets(V(0., 0., 1.), low + GRAIN * 0.5 - p.2, V::default(), u32::MAX, RUBS); } else if self.floor.tall && let Some((n, deep)) = self.out_of_ledge(p, l.at, i, g) { meets(n, deep, V::default(), u32::MAX, RUBS); } }
+                if open { let top = self.floor.ceil_at(p.0, p.1) - g; if p.2 > top { let (n, deep) = self.out_of_rim(p, l.at, i, g).filter(|r| r.1 < p.2 - top).unwrap_or((V(0., 0., -1.), p.2 - top)); meets(n, deep, V::default(), u32::MAX, RUBS); } let low = self.floor.ground_at(p.0, p.1) - g; if low - p.2 < 0.45 { meets(V(0., 0., 1.), low + GRAIN * 0.5 - p.2, V::default(), u32::MAX, RUBS); } else if self.floor.tall && let Some((n, deep)) = self.out_of_ledge(p, l.at, i, g) { meets(n, deep, V::default(), u32::MAX, RUBS); } }
                 if open && self.floor.tall && let Some((n, deep)) = self.out_of_deck(p, l.at, i, g) { meets(n, deep, V::default(), u32::MAX, RUBS); }
                 if !open && let Some((n, deep)) = self.out_of_stone(p, l.at, i, shut) { meets(n, deep, V::default(), u32::MAX, RUBS); }
-                for b in &blocks {
-                    if let Some((deep, n)) = b.holds(p + V(0., 0., g - b.g)) { if deep < 0.3 { meets(n, deep, b.v, b.id, b.rubs); } }
+                for (b, no_lift) in &blocks {
+                    if let Some((deep, n)) = b.holds(p + V(0., 0., g - b.g)) { if deep < 0.3 && !(*no_lift && n.2 > 0.3) { meets(n, deep, b.v, b.id, b.rubs); } }
                 }
             }
             touching |= !on.is_empty();
@@ -1016,6 +1054,13 @@ impl World {
     fn out_of_ledge(&self, p: V, from: V, i: usize, g: f32) -> Option<(V, f32)> {
         let (u, v, w) = (p.0 - p.0.floor(), p.1 - p.1.floor(), self.floor.w);
         let open = |j: i32| { let j = (i as i32 + j) as usize; self.floor.tiles.get(j).is_some_and(|t| t.open()) && self.floor.ground[j] - g < p.2 + 0.05 };
+        [(1. - u, V(1., 0., 0.), 1), (u, V(-1., 0., 0.), -1), (1. - v, V(0., 1., 0.), w), (v, V(0., -1., 0.), -w)].into_iter()
+            .filter(|c| open(c.2) && (from - p).dot(c.1) > 0.).min_by(|a, b| a.0.total_cmp(&b.0)).map(|c| (c.1, c.0))
+    }
+    /// And for a point in the roof beside a hole in it: the nearest side over which the roof is higher than that.
+    fn out_of_rim(&self, p: V, from: V, i: usize, g: f32) -> Option<(V, f32)> {
+        let (u, v, w) = (p.0 - p.0.floor(), p.1 - p.1.floor(), self.floor.w);
+        let open = |j: i32| { let j = (i as i32 + j) as usize; self.floor.tiles.get(j).is_some_and(|t| t.open()) && self.floor.ceil[j] - g > p.2 + 0.05 };
         [(1. - u, V(1., 0., 0.), 1), (u, V(-1., 0., 0.), -1), (1. - v, V(0., 1., 0.), w), (v, V(0., -1., 0.), -w)].into_iter()
             .filter(|c| open(c.2) && (from - p).dot(c.1) > 0.).min_by(|a, b| a.0.total_cmp(&b.0)).map(|c| (c.1, c.0))
     }

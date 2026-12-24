@@ -1314,7 +1314,7 @@ impl World {
                 let n = match cold(n) { Some(0.) => p.near[n as usize][self.sim.beat as usize / 6 % 6], _ => n };
                 let Some(t) = cold(n) else { continue };
                 // Packed under iron it gets little air.
-                let t = if p.slots[n as usize].worn { t * crate::tuning::blows::AIRLESS } else { t };
+                let t = if p.slots[n as usize].worn && b.plated > 0 { t * crate::tuning::blows::AIRLESS } else { t };
                 let t = if b.damped() { t * b.damp(n as usize).burns(b.skin[n as usize].stuff) } else { t };
                 if self.rng().chance(t * CATCHES) { b.light(n as usize); }
             }

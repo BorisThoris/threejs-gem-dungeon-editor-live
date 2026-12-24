@@ -480,10 +480,11 @@ impl Gpu {
         self.slabs.1 = Program::ALL.map(|k| slabs.partition_point(|s| s.program() < k) as u32..slabs.partition_point(|s| s.program() <= k) as u32);
     }
 
-    pub fn send_blades(&mut self, blades: &[Blade]) {
-        let bytes: &[u8] = bytemuck::cast_slice(blades);
-        if self.blades.0.size() < bytes.len() as u64 { self.blades.0 = vertices(&self.device, bytes.len()); }
-        if !bytes.is_empty() { self.queue.write_buffer(&self.blades.0, 0, bytes); }
+    /// `anew`: which of them the card does not have yet.
+    pub fn send_blades(&mut self, blades: &[Blade], anew: &[std::ops::Range<usize>]) {
+        let all: &[u8] = bytemuck::cast_slice(blades);
+        if self.blades.0.size() < all.len() as u64 { self.blades.0 = vertices(&self.device, all.len()); }
+        for a in anew.iter().filter(|a| !a.is_empty()) { self.queue.write_buffer(&self.blades.0, (a.start * size_of::<Blade>()) as u64, bytemuck::cast_slice(&blades[a.clone()])); }
         self.blades.1 = blades.len() as u32;
     }
 

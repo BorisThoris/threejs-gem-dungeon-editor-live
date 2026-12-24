@@ -410,7 +410,7 @@ fn nothing_is_forgotten() {
     on("poison at work", w, &|w| w.player.ill > 0. && w.pools.cells.iter().any(|c| c.stuff == Stuff::Venom));
     // One that has lost its head, and feels its way about.
     let mut w = World::lab(5);
-    w.floor.things.clear();
+    (w.floor.things, w.floor.made) = Default::default();
     w.mobs.clear();
     w.lab_beast(MobKind::Bonehand, 9.5, 5.);
     let m = &mut w.mobs[0];

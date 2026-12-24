@@ -87,6 +87,12 @@ fn a_ravine_is_walked_from_end_to_end_and_has_a_place_for_its_bridge() {
     }
 }
 
+/// Outside the four walls of the room it is part of.
+fn behind(f: &Floor, i: usize) -> bool {
+    let (m, x, y) = (&f.rooms[f.room_at[i] as usize], i as i32 % f.w, i as i32 / f.w);
+    x < m.x || y < m.y || x >= m.x + m.w || y >= m.y + m.h
+}
+
 #[test]
 fn a_cave_on_a_real_floor_lies_like_one_and_the_rooms_round_it_stay_built() {
     use gem_core::land::Soil;
@@ -97,8 +103,10 @@ fn a_cave_on_a_real_floor_lies_like_one_and_the_rooms_round_it_stay_built() {
         let w = f.w as usize;
         let cave = |r: usize| f.site(r).shape == Shape::Cave && matches!(f.rooms[r].kind, RoomKind::Normal | RoomKind::Treasure);
         for i in open(&f) {
-            let grown = f.room_at[i] >= 0 && cave(f.room_at[i] as usize);
-            assert_eq!(f.soil.get(i).copied().unwrap_or_default() == Soil::Rock, grown, "seed {seed} depth {depth}: {},{}", i % w, i / w);
+            let rock = f.soil.get(i) == Some(&Soil::Rock);
+            // A room is a cave or it is built; what rock there is about a built one lies behind its walls.
+            if f.room_at[i] >= 0 { assert_eq!(rock, cave(f.room_at[i] as usize) || behind(&f, i), "seed {seed} depth {depth}: {},{}", i % w, i / w); }
+            assert!(!rock || f.door_at[i] < 0, "a doorway nobody made");
             if f.door_at[i] >= 0 { assert_eq!(f.ground[i], 0., "a doorway off the level"); }
         }
         for r in 0..f.rooms.len() { if cave(r) {
@@ -110,4 +118,75 @@ fn a_cave_on_a_real_floor_lies_like_one_and_the_rooms_round_it_stay_built() {
     } }
     // Small ones between many doors have little room to lie high or low in.
     assert!(caves >= 60 && lean * 10 >= caves * 8, "{lean} of {caves} caves have a high and a low");
+}
+
+#[test]
+fn a_mason_stops_and_the_hill_goes_on() {
+    let (mut floors, mut broken, mut lean, mut rock) = (0, 0, 0, 0);
+    for seed in 0..60 { for depth in 1..=3 {
+        let f = Floor::generate(seed, depth, Options::default());
+        rock += !f.soil.is_empty() as i32;
+        let w = f.w as usize;
+        let reach = f.reachable(true);
+        let mut some = false;
+        for r in 0..f.rooms.len() {
+            let bay: Vec<usize> = open(&f).into_iter().filter(|&i| f.room_at[i] == r as i16 && behind(&f, i)).collect();
+            if bay.is_empty() { continue; }
+            // Broad enough to go in by, big enough to stand in, and not a hole in the next wall.
+            let mouth = bay.iter().filter(|&&i| [i + 1, i - 1, i + w, i - w].iter().any(|&j| f.room_at[j] == r as i16 && !behind(&f, j))).count();
+            assert!(mouth >= 3 && bay.len() >= 9, "seed {seed} depth {depth} room {r}: {mouth} of {}", bay.len());
+            assert!(bay.iter().all(|&i| f.tiles[i] == Tile::Floor));
+            // One goes in, and all the way to the back of it.
+            assert!(bay.iter().all(|&i| f.flags[i] & SOLID == 0 && reach[i] || f.things.iter().any(|t| t.solid && f.idx(t.x, t.y) == i)), "seed {seed} depth {depth} room {r}: nobody gets in");
+            let g: Vec<f32> = bay.iter().map(|&i| f.ground[i]).collect();
+            lean += g.iter().any(|h| (h - g[0]).abs() > 0.1) as i32;
+            (broken, some) = (broken + 1, true);
+        }
+        floors += some as i32;
+    } }
+    println!("{broken} rooms break into rock, on {floors} of 180 floors; {lean} of them are not level; {rock} floors have rock somewhere");
+    assert!(floors >= 90 && lean * 10 >= broken * 9);
+}
+
+#[test]
+fn a_way_dug_by_hand_is_so_from_end_to_end_and_bends() {
+    use gem_core::land::Soil;
+    // How often a way turns, for how many of its tiles: where of four tiles about a corner one or three are open.
+    let mut ways = [(0, 0, 0); 2];
+    for seed in 0..60 { for depth in 1..=3 {
+        let f = Floor::generate(seed, depth, Options::default());
+        let w = f.w as usize;
+        let way = |i: usize| f.tiles[i].open() && f.room_at[i] < 0 && f.door_at[i] < 0;
+        let mut seen = vec![false; f.tiles.len()];
+        for from in open(&f) {
+            if !way(from) || seen[from] { continue; }
+            seen[from] = true;
+            let mut all = vec![from];
+            let mut k = 0;
+            while k < all.len() { for j in [all[k] + 1, all[k] - 1, all[k] + w, all[k] - w] { if way(j) && !seen[j] { seen[j] = true; all.push(j); } } k += 1; }
+            let dug = all.iter().filter(|&&i| f.soil.get(i) == Some(&Soil::Rock)).count();
+            assert!(dug == 0 || dug == all.len(), "seed {seed} depth {depth}: {dug} of {} tiles by {},{}", all.len(), from % w, from / w);
+            let turns = all.iter().flat_map(|&i| [i, i + 1, i + w, i + w + 1]).filter(|&c| [c, c - 1, c - w, c - w - 1].iter().filter(|&&j| f.tiles[j].open()).count() % 2 == 1).count();
+            let n = &mut ways[(dug > 0) as usize];
+            *n = (n.0 + 1, n.1 + all.len(), n.2 + turns);
+        }
+    } }
+    let [built, dug] = ways.map(|n| n.2 as f32 / n.1 as f32);
+    println!("(ways, tiles, turns) built and dug: {ways:?}, turns to a tile {built:.2} and {dug:.2}");
+    assert!(ways[1].0 >= 180 && dug > built * 1.5);
+}
+
+#[test]
+fn nobody_hangs_anything_on_bare_rock() {
+    use gem_core::land::Soil;
+    let mut torches = 0;
+    for seed in 0..60 { for depth in 1..=3 {
+        let f = Floor::generate(seed, depth, Options::default());
+        for t in f.things.iter().filter(|t| f.soil.get(f.idx(t.x, t.y)) == Some(&Soil::Rock)) {
+            assert!(!matches!(t.kind, ThingKind::Banner | ThingKind::Shelf | ThingKind::Lamp | ThingKind::Cleat), "seed {seed} depth {depth}: {:?} at {},{}", t.kind, t.x, t.y);
+            torches += (t.kind == ThingKind::Torch) as i32;
+        }
+    } }
+    // A torch in a crack is another thing: somebody has to see.
+    assert!(torches > 0);
 }

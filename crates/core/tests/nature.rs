@@ -121,7 +121,8 @@ fn a_floor_is_wet_here_and_hot_there() {
 /// Each number is how much more of it, on a scale of 0 to 1, than where the same thing might have been on the same floor.
 #[test]
 fn everything_is_where_the_ground_is_for_it() {
-    let all = total(each(400, |s, d| leaning(&opened(s, d))));
+    // Some of these rooms are on one floor in twenty: of fewer floors than this the numbers are half chance.
+    let all = total(each(1600, |s, d| leaning(&opened(s, d))));
     for (k, m) in &all { println!("{k:28} {:+.3}  ({})", m.mean(), m.n); }
     for (k, least) in [("cistern wet", 0.06), ("smithy hot", 0.05), ("smithy ore", 0.05), ("kitchen hot", 0.1), ("overgrown wet", 0.08), ("rot wet", 0.1), ("nest ether", 0.1), ("Cistern wet", 0.12), ("Moss wet", 0.08), ("Ember hot", 0.15), ("Stone ore", 0.08), ("Bone ether", 0.03),
         ("water wet", 0.15), ("mushroom wet", 0.1), ("creeper wet", 0.15), ("vein ore", 0.15), ("seam ore", 0.05), ("wisp ether", 0.08), ("barrel of water wet", 0.1), ("barrel of lamp oil hot", 0.1)] {
