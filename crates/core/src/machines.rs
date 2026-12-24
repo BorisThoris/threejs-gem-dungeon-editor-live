@@ -13,13 +13,14 @@
 //! it is. Of a tile of chain: `state` is `DEAD` when it is broken.
 
 use crate::building::SIDES;
+use crate::crumbs::{Crumbs, Off};
 use crate::ether::Body;
 use crate::map::*;
 use crate::shards::{weight, whole};
 use crate::state::*;
 use crate::traps::DEAD;
 use crate::tuning::{DT, machines::*, noise, traps::{DART_ARMS, HEAVY, QUIVER, ROW}};
-use gem_matter::{Figure, Stuff, V, Zone, machines::{BOLT_H, LINKS}, plan};
+use gem_matter::{Figure, Stuff, V, Zone, machines::{BOLT_H, LINKS}, plan, slow};
 use std::f32::consts::FRAC_PI_2;
 
 /// What a bow is doing. `traps::DEAD` is 3.
@@ -89,7 +90,8 @@ impl World {
     // ------------------------------------------------------------ how they are put together
     /// A bow for every plate that was laid without one. A plate that no wall can shoot at is moved a step or two, to where one can; and if
     /// there is no such place it goes, for nothing on a floor only looks like a trap.
-    pub(crate) fn machines_lay(&mut self) {
+    /// `off` is what came off the walls, as it was found out for the crumbs that lie there by now.
+    pub(crate) fn machines_lay(&mut self, mut off: Off) {
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             let was = (t.x, t.y);
@@ -101,7 +103,7 @@ impl World {
             self.machine_for(i);
         }
         // What came off the walls lies beside a chain, and not over it.
-        if self.floor.things.iter().any(|t| t.kind == ThingKind::Line) { self.crumbs_lie(); }
+        if self.floor.things.iter().any(|t| t.kind == ThingKind::Line) { let all = slow::now(Crumbs::lay(&self.floor, &mut off)); self.crumbs_lie(all); }
     }
     /// The nearest place in the same room where a plate has a wall to be shot at from. There is bare floor all round it, so whoever sees it
     /// can still go past.

@@ -339,3 +339,25 @@ fn a_pit_is_kept() {
     down(&mut again, 1.);
     assert_eq!(slab(&w, x + 1., y).unwrap().t, slab(&again, x + 1., y).unwrap().t);
 }
+
+/// Nothing but the pick, from the first floor to the last, with everybody there who is there: it can be done, it takes blows for
+/// every floor, and wherever it ends one can still go on. What that is worth is asked by `--example falls -- 60 pick`.
+#[test]
+fn all_the_way_down_with_a_pick() {
+    let (mut down, mut blows, runs) = (0, 0, 8);
+    for n in 0..runs {
+        let mut w = World::new(seed(n), Delver::ALL[0]);
+        w.lab_pick();
+        let mut d = gem_core::play::dig::Digger::new(false);
+        while w.depth < FLOORS && !matches!(w.phase, Phase::Lost | Phase::Won) && w.time < 600. {
+            let (i, depth) = (d.play(&w), w.depth);
+            w.step(&i);
+            w.events.clear();
+            if w.depth > depth { w.way_on().unwrap(); w.audit().unwrap(); }
+        }
+        println!("seed {n}: {:?} floor {} after {:.0} s in all, {} blows, {} places that did not give, {:.2} dull, {} hearts, owes {} of {}, {}", w.phase, w.depth, w.stats.seconds, d.blows, d.refused, w.player.gear.dull[Weapon::Found as usize], w.player.lives, w.player.owed, w.toll, w.ended_by);
+        if w.depth == FLOORS { (down, blows) = (down + 1, blows + d.blows); }
+    }
+    assert!(down * 4 >= runs * 3, "only {down} of {runs} got down");
+    assert!(blows >= down * 2 * 6, "{blows} blows for {down} times two floors");
+}

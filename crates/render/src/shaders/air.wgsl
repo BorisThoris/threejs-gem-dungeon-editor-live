@@ -1,17 +1,17 @@
 // Light seen in the air. What the air of a tile takes from light (`takes_in`) is what one sees there: there is no other rule for a
-// halo, a shaft or a beam. First into a picture of its own, half as large as the scene: a veil (what the air hides, and the little
+// halo, a shaft or a beam. First into a picture of its own, half as large as the game's own pixels make it: a veil (what the air hides, and the little
 // it shows without a lamp), then lamp by lamp. Then laid over the finished scene, with specks where thick air is lit.
 // t0: the air, when it is laid; t1: shape
 struct In { @location(0) at: vec4f, @location(1) color: vec4f, @location(2) box: vec4f } // as in light.wgsl
 struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, either) at: vec4f, @location(1) @interpolate(flat, either) color: vec4f }
 
 /// Pixels of the scene to one of the air's, each way.
-const COARSE: i32 = 2;
+fn coarse() -> i32 { return i32(g.gas.z); }
 /// By so much light from the sky a lamp in the air begins to be lost in the day, and is.
 const DAY: vec2f = vec2f(0.1, 0.28);
 /// On the coarsest step (quality.rs) four neighbours look at four depths, not sixteen at sixteen, and lamps far off are not seen in the
 /// air. What hides is the same on every step.
-fn cheap() -> bool { return g.fine.z > 1.5; }
+fn cheap() -> bool { return g.gas.w > 0.5; }
 /// Which of its depths a pixel looks at, 0 to 1.
 fn turn(p: vec2i) -> f32 { if (cheap()) { return (f32((p.x & 1) * 2 + ((p.x ^ p.y) & 1)) + 0.5) / 4.0; } return bayer(p); }
 /// Even the cleanest air shows something close to a flame.
@@ -90,7 +90,7 @@ const PAST_HANDS: f32 = 0.0205;
 /// What the air hides on the way out from the eye, in a, which clean air does not; and what it shows by the light that is everywhere.
 @fragment fn veil(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let half_ = vec2i(at.xy);
-    let see = sees(half_ * COARSE + 1);
+    let see = sees(half_ * coarse() + coarse() / 2);
     let end = min(see.w, select(16.0, 42.0, g.fall.z > 0.0));
     var sum = 0.0; var hue = vec3f(0.0);
     for (var k = 0; k < 6; k++) {
@@ -119,7 +119,7 @@ const FAR_LAMP: f32 = 24.0;
 /// neighbours look at sixteen, and `lay` evens them out.
 @fragment fn lamp(m: Mid) -> @location(0) vec4f {
     let half_ = vec2i(m.clip.xy);
-    let see = sees(half_ * COARSE + 1);
+    let see = sees(half_ * coarse() + coarse() / 2);
     let to = m.at.xyz - g.eye.xyz;
     let near = dot(to, see.xyz);
     let off2 = max(dot(to, to) - near * near, 0.0);
@@ -154,7 +154,7 @@ const FAR_LAMP: f32 = 24.0;
 
 /// Whether a pixel of the small picture looks about as far as that.
 fn alike(q: vec2i, own: f32) -> bool {
-    let f = far_of(textureLoad(t1, clamp(q, vec2i(0), vec2i(textureDimensions(t0)) - 1) * COARSE + 1, 0));
+    let f = far_of(textureLoad(t1, clamp(q, vec2i(0), vec2i(textureDimensions(t0)) - 1) * coarse() + coarse() / 2, 0));
     return abs(select(f, g.fwd.w, f <= 0.0) - own) < 0.3 + own * 0.12;
 }
 /// Over the scene, one pixel to a pixel: what the sixteen next to it saw that look as far as it does, in steps.
@@ -166,7 +166,7 @@ fn alike(q: vec2i, own: f32) -> bool {
     // Any four by four next to each other look at all sixteen depths. By an edge the four slide over to this pixel's own side, or
     // some depths would be missing there and a dark line stand beside every pillar.
     let wide = select(4, 2, cheap());
-    var first = (px - 1) / COARSE - select(1, 0, cheap());
+    var first = (px - coarse() / 2) / coarse() - select(1, 0, cheap());
     if (!cheap()) {
         let side = vec4<bool>(alike(first + vec2i(0, 1), own), alike(first + vec2i(3, 1), own), alike(first + vec2i(1, 0), own), alike(first + vec2i(1, 3), own));
         if (side.x != side.y) { first.x += select(2, -2, side.x); }
@@ -175,7 +175,7 @@ fn alike(q: vec2i, own: f32) -> bool {
     var sum = vec4f(0.0); var all = 0.0;
     for (var k = 0; k < wide * wide; k++) {
         let q = clamp(first + vec2i(k % wide, k / wide), vec2i(0), most);
-        let f = far_of(textureLoad(t1, q * COARSE + 1, 0));
+        let f = far_of(textureLoad(t1, q * coarse() + coarse() / 2, 0));
         let there = select(f, g.fwd.w, f <= 0.0);
         let w = 0.002 + exp(-abs(there - own) / (0.08 + own * 0.06));
         sum += sound(textureLoad(t0, q, 0)) * w; all += w;
@@ -210,8 +210,8 @@ struct Speck { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, e
     var o: Speck;
     let at = place(p);
     let mid = vec2f(at.x, -at.y) / max(at.w, 0.01);
-    // One pixel, on the picture's own grid.
-    let px = (floor((mid * 0.5 + 0.5) * g.size.xy) + corner(i)) / g.size.xy * 2.0 - 1.0;
+    // As small as can be, on the picture's own grid.
+    let px = (floor((mid * 0.5 + 0.5) * g.size.xy) + corner(i) * speck_wide()) / g.size.xy * 2.0 - 1.0;
     o.clip = select(vec4f(2.0, 2.0, 0.0, 1.0), vec4f(px.x, -px.y, PAST_HANDS, 1.0), at.w > 0.3);
     o.p = p; o.z = at.w; o.one = fract(seed.x * 57.0 + seed.y * 13.0);
     return o;
@@ -221,7 +221,7 @@ struct Speck { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, e
     let far = far_of(textureLoad(t1, px, 0));
     if (far > 0.0 && m.z > far) { discard; }
     // A few, and only where there is light in the air for them.
-    let c = sound(textureLoad(t0, min(px / COARSE, vec2i(textureDimensions(t0)) - 1), 0)).rgb;
+    let c = sound(textureLoad(t0, min(px / coarse(), vec2i(textureDimensions(t0)) - 1), 0)).rgb;
     let lit = smoothstep(0.03, 0.3, luma(c) * g.out_.y);
     if (m.one > 0.09 * lit * min(air_at(m.p, CLEAN).thick * 4.0, 1.0)) { discard; }
     let own = 0.5 + 1.1 * hash(vec2f(m.one, 3.1));
