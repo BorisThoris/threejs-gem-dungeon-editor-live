@@ -102,7 +102,7 @@ pub struct Slot {
     pub over: Zone,
     /// Inside what is solid all through: it has no face (`normal` is nothing) and is seen only where it has been broken open.
     pub core: bool,
-    /// So much wider than the figure's other grains.
+    /// So much wider than the figure's other grains. A leaf below one is a needle.
     pub big: f32,
     /// A leaf or a twig: seen from both sides, and light comes through a leaf.
     pub thin: bool,

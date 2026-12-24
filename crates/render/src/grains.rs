@@ -110,7 +110,8 @@ fn gloss(s: Stuff) -> u8 { s.row().gloss }
 /// Over the four bits of gloss: whether its light answers whoever is near, and how much bigger than the rest it is, in quarters.
 /// The top bit of a slot's second number, over the number of its part: a leaf or a twig, seen from both sides.
 const THIN: u32 = 1 << 31;
-fn shape(s: &Slot) -> u32 { ((s.stuff.row().stirs > 0.) as u32) << 4 | (((s.big - 1.) * 4.).round() as u32).min(7) << 5 }
+/// Its last three bits: how much wider it is, in quarters; the last of them all is a needle.
+fn shape(s: &Slot) -> u32 { ((s.stuff.row().stirs > 0.) as u32) << 4 | if s.thin && s.big < 1. && s.stuff == Stuff::Leaf { 7 } else { (((s.big - 1.) * 4.).round() as u32).min(6) } << 5 }
 /// The half of a doorway's stones that stands inside the passage, a tile from its middle, lies in the plane of the walls
 /// there or a hair behind it, and would show through them in broken lines. The half towards the room stays.
 fn buried(f: Figure, s: &Slot) -> bool { f == Figure::Frame && (0.96..1.09).contains(&s.at.0.abs()) && s.at.1 < 0.02 }

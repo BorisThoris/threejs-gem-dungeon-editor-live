@@ -33,6 +33,8 @@ pub struct Bark { pub ramp: Ramp, pub twig: Ramp, pub ridges: f32, pub deep: f32
     pub flare: f32, pub high: f32, /// How coarse it is, against others.
     pub big: f32 }
 
+/// How wide a leaf is that is a needle: `Slot::big` below one, and then it is long and points the way it faces.
+pub const NEEDLE: f32 = 0.75;
 /// A grain of bark.
 pub const FINE: f32 = 1.3 / 24.;
 const GAP: f32 = 1.12;
@@ -239,12 +241,14 @@ fn leaf(seed: u32, nodes: &[Node], l: &mut Laying, rings: &[std::ops::Range<usiz
             let each = q.each - (dice.roll() * 0.5 * q.each as f32) as usize;
             // Fine and many at the rim of a spray, where they are seen against the sky; few and coarse in its heart.
             let rim = far + b.2 * b.2 > 0.3;
-            let (each, big) = if rim { (each + each / 3, 1.) } else { (each.div_ceil(2), q.big + 0.25) };
+            let needles = q.big < 1.;
+            let (each, big) = if rim { (each + each / 3, q.big.min(1.)) } else { (each.div_ceil(2), if needles { q.big } else { q.big + 0.25 }) };
             for _ in 0..each {
                 let o = dice.ball();
                 let p = at + v(o.0, o.1, o.2 * 0.55 + q.hang * 0.6 * (o.0 * o.0 + o.1 * o.1)) * q.tuft;
                 if p.2 < 0.15 { continue; }
-                let normal = (lean + o * 0.5 + dice.ball() * 0.35).norm();
+                // A needle points away from its twig and on along it, a leaf lies to the light.
+                let normal = if needles { (out * 0.7 + b * 0.8 + o * 0.8 + v(0., 0., 0.15)).norm() } else { (lean + o * 0.5 + dice.ball() * 0.35).norm() };
                 let j = l.put(Laid { at: p, normal, node: i as u32, rgb: [0; 3], stuff: Stuff::Leaf, big, thin: true, zone: Zone::Loose, core: false });
                 own.push(((p.2 - mid.2) / wide.max(0.05), tone));
                 if let Some(c) = cell(p) { thick[c] += 1.; }
@@ -326,10 +330,11 @@ fn oak(seed: u32) -> Tree {
     lay(seed, s, OAK, Some(BROAD))
 }
 fn pine(seed: u32) -> Tree {
-    let o = [Order { many: 65, long: (0.29, 0.06), down: (0.31, 0.15, 0.025), round: (0.2, 0.09), bends: (0.09, 0.05), from: 0.23, ring: 5, flat: 0. }, Order { many: 7, long: (0.46, 0.08), down: (0.14, 0.12, 0.02), round: (0.5, 0.02), bends: (-0.3, 0.05), from: 0.25, ring: 1, flat: 0.9 }];
+    let o = [Order { many: 60, long: (0.31, 0.045), down: (0.3, 0.17, 0.015), round: (0.2, 0.05), bends: (0.05, 0.035), from: 0.2, ring: 6, flat: 0. }, Order { many: 7, long: (0.46, 0.08), down: (0.14, 0.12, 0.02), round: (0.5, 0.02), bends: (-0.3, 0.05), from: 0.25, ring: 1, flat: 0.9 }];
     let mut s = habit(seed, 7.4, 0.17, v(0.04, 0., 0.), |u| (1. - u) * 0.95 + 0.06, &o);
     s.thicken(0.0115);
-    let q = Leaves { ramp: PINE_LEAF, apart: 0.27, wide: (0.18, 0.3), flat: 0.6, tufts: 5, each: 8, tuft: 0.14, hang: -1.1, big: 1.25, on: 7 };
+    // Tiers: what hangs on a bough lies as flat as it does, and there is air down to the next.
+    let q = Leaves { ramp: PINE_LEAF, apart: 0.24, wide: (0.18, 0.28), flat: 0.22, tufts: 5, each: 9, tuft: 0.12, hang: -0.45, big: NEEDLE, on: 7 };
     lay(seed, s, PINE, Some(q))
 }
 fn birch(seed: u32) -> Tree {
