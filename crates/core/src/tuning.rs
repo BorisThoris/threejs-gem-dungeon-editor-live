@@ -1781,6 +1781,8 @@ pub mod secrets {
     /// How far such a light shines, in tiles, and how many rooms on the way down may be without one between two that have.
     pub const GLIM_SHINES: f32 = 5.4;
     pub const GLIMS_APART: usize = 1;
+    /// Tiles from which one counts as in view: no two are, from anywhere.
+    pub const GLIM_SEEN: i32 = 16;
     pub const BLADE: f32 = 1.;
     pub const BALL: f32 = 0.6;
     pub const BILE: f32 = 0.5;
