@@ -256,25 +256,6 @@ impl Fx {
     /// Something is about to burn: a thread of smoke.
     pub fn smoulders(&mut self, x: f32, y: f32, h: f32, k: f32, dt: f32) { if self.unit() < (9. + 14. * k) * dt { self.puff(x, y, h, 0.4, 1.2, 1.8, 0.14 + 0.16 * k, [92, 88, 90], 0.8); } }
 
-    /// What hangs in the air of a place, kept topped up around the view.
-    pub fn air(&mut self, mix: &gem_core::place::Blend, x0: f32, y0: f32, w: f32, h: f32, dt: f32) {
-        use gem_core::map::Biome::*;
-        let mut left = self.unit();
-        let biome = gem_core::map::Biome::ALL.into_iter().find(|b| { left -= mix.share(*b); left < 0. }).unwrap_or(Stone);
-        let (rate, rgb, glow, gain, rise, wander) = match biome {
-            Timber | Stone => (26., [200, 184, 160], false, 0.9, 0.02, 0.5),
-            Moss => (24., [150, 230, 120], true, 0.35, 0.06, 0.8),
-            Cistern => (20., [140, 200, 210], false, 0.8, -0.05, 0.4),
-            Ember => (30., [255, 120, 40], true, 0.9, 0.35, 1.2),
-            Bone => (26., [190, 186, 180], false, 0.9, -0.12, 0.6),
-        };
-        if self.unit() > rate * dt || self.bits.len() > POOL / 2 { return; }
-        let (x, y, h, life) = (x0 + self.unit() * w, y0 + self.unit() * h, self.span(0.1, 2.8), self.span(4., 9.));
-        let gain = gain * self.span(0.5, 1.2);
-        let seed = self.unit();
-        self.put(Bit { x, y, h, vx: 0., vy: 0., vh: rise, age: 0., life, size: 0.6, grow: 0., fall: 0., drag: 0.4, gain, alpha: 0.7, rgb, glow, smoke: false, seed, wander, floor: 0. });
-    }
-
     pub fn step(&mut self, dt: f32, f: &Floor, time: f32) {
         self.trauma = (self.trauma - dt * 1.7).max(0.);
         self.glare = (self.glare - dt * 5.).max(0.);
