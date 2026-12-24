@@ -34,7 +34,7 @@ pub struct Game {
     pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
     pub alpha: f32, pub view: View, /// Plays by itself when set.
     pub bot: Option<Bot>,
-    store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, /// A run begins in the yard above and not on the first floor. Off until the place above is worth finding.
+    store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, /// A run begins in the yard above and not on the first floor. The shell sets it.
     pub hub: bool, home: gem_core::home::Home, dives: u32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
     pub tools: Tools,
     /// Whether runs are put on tape, and the one that is, or was last.
@@ -201,6 +201,7 @@ impl Game {
             if let Some(b) = &mut self.bot { *p = b.play(w); }
             let floor = (w.depth, w.cycle);
             if self.lab { self.tools.past.keep(w); }
+            w.set_bites(self.settings.wounds);
             w.step(p);
             // A new floor starts looking where its first room opens.
             if floor != (w.depth, w.cycle) { *view = View { yaw: w.player.face, pitch: 0. }; }
@@ -311,7 +312,7 @@ fn assist(w: &World, yaw: f32) -> f32 {
 
 fn settings_text(s: &Settings) -> String {
     let b = |v: bool| v as u8;
-    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} quality={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.quality,
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality,
         s.keys.map(|k| k.to_string()).join(","))
 }
 fn settings_from(t: &str) -> Settings {
@@ -323,6 +324,7 @@ fn settings_from(t: &str) -> Settings {
             "shake" => s.shake = on, "flashes" => s.flashes = on, "toggle_sprint" => s.toggle_sprint = on, "captions" => s.captions = on, "contrast" => s.high_contrast = on,
             "scale" => s.ui_scale = n.unwrap_or(1.).clamp(1., 2.) as u32, "fullscreen" => s.fullscreen = on, "touch" => s.touch_controls = on,
             "fov" => s.fov = n.unwrap_or(s.fov).clamp(70., 110.), "turn" => s.sensitivity = n.unwrap_or(s.sensitivity).clamp(0.2, 3.), "invert" => s.invert_y = on, "bob" => s.bob = on, "calm" => s.calm = on, "marks" => s.marks = on,
+            "wounds" => s.wounds = gem_core::wounds::Bites::ALL.into_iter().find(|b| b.word().eq_ignore_ascii_case(v)).unwrap_or_default(),
             "quality" => s.quality = n.unwrap_or(0.).clamp(0., (gem_ui::QUALITY.len() - 1) as f32) as u32,
             "keys" => for (to, k) in s.keys.iter_mut().zip(v.split(',')) { *to = k.parse().unwrap_or(0); },
             _ => {}
@@ -336,9 +338,9 @@ mod tests {
     use super::*;
     #[test]
     fn settings_survive_the_trip() {
-        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, quality: 2, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
+        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
         assert_eq!(settings_from(&settings_text(&s)), s);
-        assert_eq!(settings_from("rubbish volume=NaN scale=900 quality=77 keys=x"), Settings { ui_scale: 2, quality: gem_ui::QUALITY.len() as u32 - 1, ..Settings::default() });
+        assert_eq!(settings_from("rubbish volume=NaN scale=900 quality=77 wounds=dire keys=x"), Settings { ui_scale: 2, quality: gem_ui::QUALITY.len() as u32 - 1, ..Settings::default() });
         assert_eq!(settings_from("set1 volume=0.8").quality, 0, "what was kept before there was a choice is left to the renderer");
     }
 
@@ -403,7 +405,8 @@ mod tests {
         assert_eq!(g.world.as_ref().unwrap().depth, 2, "it is to get down a stair");
         let t = same(&mut g);
         println!("{} steps, {} bytes", t.steps(), t.to_text().len());
-        assert_eq!(t.entries.iter().filter(|e| matches!(e, Entry::Between(_))).count(), 3);
+        // The three from the satchel, and before them how much of a wound is felt.
+        assert_eq!(t.entries.iter().filter(|e| matches!(e, Entry::Between(_))).count(), 4);
         g.act(Action::Resume);
         for _ in 0..200 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); }
         assert!(matches!(same(&mut g).start, Start::From(_)));

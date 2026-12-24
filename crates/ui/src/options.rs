@@ -20,17 +20,18 @@ impl Bind {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Quality, Key(usize), Reset }
-const ROWS: [Row; 41] = [
+enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Wounds, Quality, Key(usize), Reset }
+const ROWS: [Row; 43] = [
     Row::Head("Sound"), Row::Slide(0), Row::Slide(1), Row::Switch(2),
     Row::Head("Sight"), Row::Switch(14), Row::Slide(10), Row::Switch(11), Row::Switch(15), Row::Switch(3), Row::Switch(4), Row::Switch(5), Row::Scale, Row::Switch(7),
     Row::Quality,
     Row::Head("Hands"), Row::Slide(12), Row::Switch(13), Row::Switch(8), Row::Switch(9),
+    Row::Head("Harm"), Row::Wounds,
     Row::Head("Keys"), Row::Key(0), Row::Key(1), Row::Key(2), Row::Key(3), Row::Key(4), Row::Key(5), Row::Key(6), Row::Key(7), Row::Key(8), Row::Key(9), Row::Key(10), Row::Key(11), Row::Key(12), Row::Key(13), Row::Key(14), Row::Key(15), Row::Key(16), Row::Key(17), Row::Key(18),
     Row::Reset,
 ];
 /// Name, and what it does, by id.
-const WORDS: [(&str, &str); 17] = [
+const WORDS: [(&str, &str); 18] = [
     ("Volume", "Everything you hear."),
     ("Music", "What plays under the dark."),
     ("Captions", "Writes out the sounds that matter, and where they came from."),
@@ -47,6 +48,7 @@ const WORDS: [(&str, &str); 17] = [
     ("Look upside down", "Up looks down, and down looks up."),
     ("Reduced motion", "Pictures fade instead of pouring. What is spilt, and the bar below, hold still."),
     ("Blow marks", "The crosshair tells armour from flesh, and shows a limb giving way."),
+    ("Wounds", "What a blow leaves behind. Light passes soon and never costs a life. Full lasts."),
     ("Picture", "Automatic draws less when frames come late. Rules and light that warns stay the same."),
 ];
 
@@ -127,13 +129,27 @@ impl Ui {
                     pen.line(right, Al::Right, if s.ui_scale > 1 { "Large" } else { "Normal" }, TEXT, On::Shade);
                     if hit.on { let w = pen.width(if s.ui_scale > 1 { "Large" } else { "Normal" }); pen.icon(if s.ui_scale > 1 { Icon::ArrowL } else { Icon::ArrowR }, right.right() - w - 9., right.y + 5.); }
                 }
-                Row::Quality => {
+                Row::Wounds => {
+                    use gem_core::wounds::Bites;
                     let hit = begin(self, pen, 16, WORDS[16].0, true);
+                    let at = s.wounds as i32;
+                    // A press goes round; a push stops at the ends.
+                    let to = if hit.go { (at + 1) % 3 } else { (at + hit.by).clamp(0, 2) };
+                    if to != at { s.wounds = Bites::ALL[to as usize]; self.nav.sounds.push(hit.go as u8); }
+                    if hit.on { about.push_str(WORDS[16].1); }
+                    if !shown { continue; }
+                    let word = s.wounds.word();
+                    pen.line(r(right.x, right.y, right.w - 9., right.h), Al::Right, word, TEXT, On::Shade);
+                    if hit.on && to > 0 { pen.icon(Icon::ArrowL, right.right() - pen.width(word) - 18., right.y + 5.); }
+                    if hit.on && to < 2 { pen.icon(Icon::ArrowR, right.right() - 5., right.y + 5.); }
+                }
+                Row::Quality => {
+                    let hit = begin(self, pen, 17, WORDS[17].0, true);
                     let n = QUALITY.len() as u32;
                     // Pressed, it goes round, so that a finger comes to all of them.
                     if hit.go { s.quality = (s.quality + 1) % n; self.nav.sounds.push(1); }
                     if hit.by != 0 { s.quality = (s.quality as i32 + hit.by).clamp(0, n as i32 - 1) as u32; self.nav.sounds.push(0); }
-                    if hit.on { about.push_str(WORDS[16].1); }
+                    if hit.on { about.push_str(WORDS[17].1); }
                     if !shown { continue; }
                     let name = QUALITY[s.quality.min(n - 1) as usize];
                     pen.line(right, Al::Right, name, TEXT, On::Shade);
