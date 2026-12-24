@@ -29,7 +29,7 @@ impl World {
         if !watched && !m.wits.turn.known && home && d < STALKS && self.sees_player(m, false) {
             let to = (self.player.x, self.player.y);
             let face = m.face;
-            if crate::mobs::open_line(&self.floor, (m.x, m.y), to, 0.3, &self.sim.walk) { self.go(m, to, SHUFFLES, 0.36); }
+            if crate::mobs::open_line(&self.floor, m.feet_at(), to, 0.3, &self.sim.walk) { self.go(m, to, SHUFFLES, 0.36); }
             m.face = face;
             m.v += (m.x - m.px).hypot(m.y - m.py);
             if m.v > STEP { m.v = 0.; self.being_says(m, crate::beings::TREADS); }

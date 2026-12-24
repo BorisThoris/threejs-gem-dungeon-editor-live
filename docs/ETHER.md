@@ -173,12 +173,16 @@ what is lower is an edge that one goes over. Off an edge everybody falls by the 
 goes by the speed they land with, and what they land on takes some of it off: water, growth, a body. Sight, shots and
 light meet the same ground, so a ledge hides who is under it. So far only the lab's `levels` hall has them.
 
+**Decks** (`decks.rs`). A deck is something to walk on with room under it: planks, or a slab of stone, tile by tile. It hides, stops shots and shelters from what falls, from above and from below alike. What it bears is the roof's own sum (`frame.rs`, `spans.rs`): it is bent by its own weight and by all that is on it, each by its grains (`heft.rs`), and holds by its stuff, its thickness, and what blades, fire and frost have left of its boards. Asked too much it creaks and the worst tile breaks into its pieces; what then hangs on nothing follows.
+
 **A roof** is bays, one over each tile, joined to each other, to the walls, and by beams to the pillars (`frame.rs`). The weight goes down by
 whatever is stiffest. Each bay and pillar was made for what it bore when the place was built, and for some more; take a pillar away, or half of
 it, and the rest is asked for more. What is asked too much cracks, warns and comes down, one bay at a time, 1.5 seconds or more after the first warning, the furthest gone first, and then the rest may hold.
 Nothing is reckoned until something is cut or struck, and only in that room.
 A bay that has warned is asked again when its time is up. If what fell beside it took weight off, it holds, closes its crack and keeps
 the seam. A noise adds to the load for a moment, and fells only what was cut or overburdened.
+
+**When a roof speaks.** A roof speaks only when it means it: before a bay warns, the frame is solved to where its weight comes to rest, without the shaking of the moment. And what is cut nearly through is frayed: a layer of grains with less than a sixth of it left bears nothing, whatever its stuff.
 
 **What comes down is heard as what it is.** Each piece that lands sends `PieceDown` with its stuff, speed and weight; the ear adds what it falls
 on, and `touch::lands` makes the sound of the two. `audio/src/heap.rs` lets the hardest be heard every 55 ms and makes one rattle of the rest, so
@@ -219,6 +223,8 @@ large. The interface stays sharp at all of them. Unless the player has chosen on
 is taken back, and a finer one is tried again ever more seldom. On the RT7 tablet a frame of the boss room takes 56 ms at full, 33 at lighter and
 23 at coarse.
 
+**The first seconds** are judged in windows of one second instead of two, so a weak card has its step within a few seconds. While programs are still being made, or helpers are making the figures, no frame is blamed, for that costs a fast machine frames too; but only for ten seconds of it, so that a slow one is not left waiting. The step that was found is kept with the settings (`step`, and how long to be content with it) and the next visit begins there. A finer one is still tried, after two minutes of good play at the latest, so a bad day is forgotten.
+
 **What runs, and what rests on what.** Fluids go by `Floor::ground`, the heights the eye sees. Within five tiles of a step down the floor
 falls towards it, and on the level a pool lies as it was poured. A cell holds two layers: the bank's `Float` and `Foul` rows say what lies
 on what and what spreads through it. Only cells with somewhere to go are awake, at most 320 a turn. `Pools::owed` keeps the books: what is
@@ -230,6 +236,8 @@ before anybody came is down already. Rooms nobody has seen are kept: nothing in 
 
 **What is left standing.** Leaning counts by where the player wants to go (`Sim::wants`), not by how fast they still move: held between a piece and
 a wall one does not move at all. A stump that is leant on for `GIVES` seconds comes off its root and is a piece like any other, so nothing broken shuts a way.
+
+**What falls is seen to fall.** The rules move a piece 60 times a second, and the picture is drawn in between: `shards/rubble.rs` remembers where everything in `lost` was a step ago, and `lost_parts` gives its place between then and now, also over an edge of the floor. What breaks off a piece in the middle of a step starts from where that piece was. The shadow it casts (`cast.rs`) goes by the same places. Under each piece the floor is dark a hand beyond its edge (`lost_patch`, mark 12 in `fx.wgsl`), fainter and wider the higher the piece is, so that what is too low to cast a shadow still lies on the floor. No rule goes by any of this.
 
 **A newcomer's first floor.** On the first floor of a first lap the Warden keeps to its own room for two minutes, unless it hears the player or
 a gem is taken. When it has struck twice, or left one life, it turns away for a while. Further down, and on later laps, it does neither. What
@@ -272,6 +280,8 @@ white. In the middle of the screen one voice speaks at a time; "One voice at a t
 
 **The Reaper** comes at 6.5 tiles a second and gets faster while it is out, to 8.4 after two minutes, just past a sprint: running buys time, leaving is the answer (`reaper_speed`). **Test players** live in `play/`: a style is a list of habits (`Piece`), each a small piece of code that proposes errands or acts by reflex, and all of them play through `Input` like anybody. `cargo run --release -p gem_core --example sweep -- --styles plain --runs 400` says how runs end, what killed, and what was used; `--with` and `--without` a habit on the same seeds is how its worth is measured.
 
+**Where one is safe** (`haven.rs`). No room is marked as safe; every room is asked the same question. Is it shut, so that no air gets out? Is it lit by a fire the player has lit, trimmed or worked at? Is it dry? Is there no foe in it? When all four have held for five seconds, nothing that hunts comes in. The Warden listens and goes by, no Husk gets up, and nothing done in there raises the alarm, except taking a gem. If the door, the fire or the floor fails, it goes on for four seconds and says why; a foe inside ends it at once. A leaf does not count as shut while somebody who hunts is at it; planks do. A Ward Stone stands in for the door, the fire and the dry floor. Time goes on, so the Reaper still comes, through the wall too. The dungeon's own fires burn low and count for nothing until somebody sees to them, so no room is safe as found unless a Ward Stone lies in it.
+
 **Seeing what a change did.** The same program gives the same picture to the byte, so `scripts/eyes.mjs` compares a fixed set of scenes
 with another commit's and lets nothing off. A run is a tape: how it began and what was done to it at each step (`gem_core::tape`), with
 sums every 60 steps that say where another build parts from it. It can be played, compared and filmed. `--example floors` draws a floor
@@ -290,6 +300,8 @@ the other, and never through. The lamp hangs ahead and to the left of the eye an
 from a wall or a shut door (`hangs`). Eight bodies throw shadows, and who lives counts more than rubble (`ALIVE` in
 `cast.rs`), since a fight is read by the shadows of who fights.
 
+**Water and burnt floors.** Standing water mirrors what is in the picture, darker and tinted by the water, most at a flat angle. Long slow swells break it into streaks. A creature moving through it leaves rings. A floor of what chars, by the bank, burns to black scales with a brown rim and a little ash; any other only gets sooty. Nothing about this is kept in the World.
+
 **The least light.** Every grain holds a little ether, and that glimmers in the grain's own colour, too faintly for any but an eye
 that has no other light. It is in the picture alone: no rule counts it, and nobody is found by it.
 
@@ -306,6 +318,8 @@ lap the Warden does not heed it either for the first two minutes, unless somethi
 **Odd places** (`odd.rs`). A run has a wonder, an odd place or neither, never two. What it has is drawn once, as the run begins, from the seed and from what the player has found before (`Known`, in the records). It goes with the run into its save (`odd=`, `knew=`) and onto its tape (`Start::Knowing`). A typed seed ignores the record. Each finished place adds one chance in eight, up to a half. Once eight stand, one not yet found counts double, and three runs without one make the fourth certain. The last three found are left out. A place is a row in `Odd::row` (weight, floors, `lay`, `step`) and a file in `odd/`; until its row is `ready`, only the lab shows it (`odd SEED name`). Its rooms are plain ones that nobody has to pass through, with two ways out or one that cannot shut. No coffer, tale or hollow is put in them.
 
 **The land, and how high it is.** `core/src/country.rs` alone says how high the country is at a point, and where its stream, its rises, its dips and its hollows are. `land.rs` builds on it: it makes tiles of it and sets the yard, the village and the cave there. Whoever wants a place up there takes it from these two and keeps no number of its own. Open ground that nobody has levelled runs from corner to corner (`Floor::slopes`, `corners`), and `rise` splits a tile in the same two halves as the renderer, so feet are where the eye sees them. Tiles whose heights differ by no more than `SLOPE` (0.4) meet in one corner; across more than that there is an edge. Below ground a floor has no `soil`, and so no slopes.
+
+**The yard in its hill.** `core/src/earth.rs` lays earth against the yard before `settle`, so feet, sight and grass know it as ground like any other: a bank to the south and west, the hill to the north, and in the east a low wall that holds a terrace one looks over at the lake. It comes down to the yard's level at the cracked stones, the statue and the store. The yard's wall is two stones thick, but for the cracked length; `gone` says how much of it is down at a point, and `rubble_top` how high each quarter of a tile stands. Where earth lies deep (`rich`) the meadow stays green, with a bare patch here and there; the road on the bank is mostly grown over. Moss is sown as Creeper at walls that look north. Numbers: `tuning::earth`.
 
 **The colours of the country above** stand in one file, `palette.txt`: a row for each thing (sky, haze, clouds, sun, shade, meadow, rock), a column for each part of the day, and between two columns they run into each other. Sky, light, haze, ground and grass all read it through `tint(name, blight)`, so a new hour or a sick place is a matter of rows, not of shaders. The sun and the moon light the land from where they stand, shade is blue from above and takes the ground's colour from below, and lamplight ends sooner under an open sky. Some nights differ, by the seed and the day: a red moon that colours clouds and mountains too, lights in the north, lanterns over the village; after rain there can be a rainbow. Whoever comes up out of the dungeon by day is dazzled for a second and a half, unless flashes are off or less motion is asked for. The whole sky is one function, `beyond(eye, way, dots, sea)`, with one caller. By hand still: every colour in the file, which nights come, the ridges, the grade over the land (`above` in `look.rs`), and the leaves, which have no row yet.
 
