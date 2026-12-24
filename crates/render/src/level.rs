@@ -17,12 +17,14 @@ use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
 /// * `meta[3]`: 0 for most. Of ceilings, 1..=96 how much is asked of the roof, for the lens, 100..=103 a crack that opens, 110 one that has closed, and 120 where it is broken. 126 a raw face, where a block is out of a wall (`masonry`), 127 on a wall or underfoot is earth that has come through a wall (`EARTH`). Over 127 it is drawn by `fs_land` (`program`). 253 rock of
 ///   a cave, drawn by `fs_cave`. 128..=238 is wild ground, and `meta[1]` and the rest of
 ///   this byte say which soils meet there: there are 7, so it gets no higher. 239..=252 are free.
-/// * `pos[3]` of open country underfoot (kind 0, wild): how rich the soil is, 0 to 1 (soil18, not in yet). Of a wall of the yard: the yard's own level (soil18, not in yet).
+/// * `meta[3]` of a built wall that is whole, under 100: how far it has gone down and how it ends, see `settled`.
+/// * `pos[3]` of a ceiling: on which sides it is cracked, see `Laid`. Of open country underfoot (kind 0, wild): how rich the soil is, 0 to 1 (soil18, not in yet). Of a wall of the yard: the yard's own level (soil18, not in yet).
 /// * `lift`: how much higher each corner is, in 512ths, first the two with the smaller y (on a wall: its top), of each two first the one further west (on a wall: north or west). An odd one is of a corner that may slip.
 /// * Locations of an instance: 0 `pos`, 1 `size`, 2 `meta`, 3 `lift`, 4 and 5 `lean`, 6 and 7 `nudge`, 8 `ends`. Between the stages: 0 `at`,
 ///   1 `uv`, 2 `meta`, 3 `size`, 4 `base`, 5 `lean`, 6 `real`, 7 `ends`.
 /// * `lean` of a built wall, which has no slope: how far a band's top lies below the wall's top (east), and its foot above the wall's foot
 ///   (south), for the dark in the corners.
+/// * `lean` of a built ceiling: how far its picture lies beside its place, east and south, in one and a halves.
 /// * `nudge`: how far each corner is moved east and south, in 254ths of a tile, for what is not square (`Form`).
 #[derive(Clone, Copy, Pod, Zeroable, Default)]
 #[repr(C)]
@@ -195,7 +197,52 @@ fn settled(form: &Form, f: &Floor, x: i32, y: i32, k: usize) -> u8 {
     let own = form.sunk(x, y, k);
     let (a, b) = [(-1, 0), (0, -1), (1, 0), (0, 1)][k];
     let from = |s: i32| { let (p, q) = if k % 2 == 0 { (x, y + s) } else { (x + s, y) }; !solid(f, p, q) && solid(f, p + a, q + b) && form.sunk(p, q, k).abs_diff(own) > 1 };
-    own.min(13) + 14 * (from(-1) as u8 | (from(1) as u8) << 1)
+    let ends = [-1, 1].map(|s| gives_up(f, x, y, k, s));
+    own.min(13) + 14 * if ends[0] || ends[1] { 3 + (ends[0] as u8 | (ends[1] as u8) << 1) } else { from(-1) as u8 | (from(1) as u8) << 1 }
+}
+/// Does the wall on side `k` of a tile end there, at its lower end or its upper (-1, 1), where whoever built it gave up, with only the
+/// hill beyond?
+fn gives_up(f: &Floor, x: i32, y: i32, k: usize, s: i32) -> bool {
+    let (a, b) = [(-1, 0), (0, -1), (1, 0), (0, 1)][k];
+    let (p, q) = if k % 2 == 0 { (x, y + s) } else { (x + s, y) };
+    let rock = |x: i32, y: i32| !solid(f, x, y) && !f.soil.is_empty() && f.soil[(y * f.w + x) as usize] == Soil::Rock;
+    rock(p + a, q + b) && !solid(f, p, q)
+}
+/// The stones that stand out of the end of a wall nobody finished: each course ends where it ends, and further on at the foot. Where a
+/// body goes past, none is longer than a wall may come into a room.
+fn teeth(slabs: &mut Vec<Slab>, (x, y): (i32, i32), k: usize, n: usize, low: f32, high: f32, biome: u8) {
+    const COURSE: f32 = 0.3125;
+    const THICK: f32 = 0.24;
+    let along = k % 2;
+    let e = spot(x, y, EDGES[k].0[n]);
+    let (into, on) = (if k < 2 { -1. } else { 1. }, if n == 0 { -1. } else { 1. });
+    let any = |c: i32| ((e.0 as u32).wrapping_mul(0x9e37_79b1) ^ (e.1 as u32).wrapping_mul(0x85eb_ca6b) ^ (c as u32).wrapping_mul(0xc2b2_ae35)).wrapping_mul(0x27d4_eb2f) >> 24;
+    let (first, last) = ((low / COURSE).floor() as i32, (high / COURSE).ceil() as i32);
+    for c in first..last {
+        let (from, to) = (snap((c as f32 * COURSE).max(low)), snap(((c + 1) as f32 * COURSE).min(high)));
+        let up = from - low;
+        let most = if to - low < 0.98 { 0.3 } else if to - low < gem_core::form::CHEST + 0.6 { gem_core::form::OUT as f32 / UNIT } else { 0.24 };
+        let long = most * any(c) as f32 / 255.;
+        if long < 0.05 || to < from + 0.05 { continue; }
+        // `t` along the wall and past its end, `d` into it.
+        let at = |t: f32, d: f32| { let mut p = [e.0 as f32, e.1 as f32]; p[1 - along] += t * on; p[along] += d * into; p };
+        let size = to - from;
+        let mut face = |kind: usize, a: [f32; 2], b: [f32; 2], raw: u8| {
+            let p = [a[0].min(b[0]), a[1].min(b[1])];
+            slabs.push(Slab { pos: [p[0], p[1], from, low], size: [(a[0] - b[0]).abs() + (a[1] - b[1]).abs(), size], meta: [WALL + kind as u8, biome, 0, raw], ..Default::default() });
+        };
+        face(k, at(0., 0.), at(long, 0.), 0);
+        face((k + 2) % 4, at(0., THICK), at(long, THICK), RAW);
+        // Which way its end looks.
+        let end = match (along, n) { (0, 0) => 3, (0, _) => 1, (_, 0) => 2, _ => 0 };
+        face(end, at(long, 0.), at(long, THICK), RAW);
+        let (a, b) = (at(0., 0.), at(long, THICK));
+        let p = [a[0].min(b[0]), a[1].min(b[1])];
+        for (kind, z) in [(FLOOR, to), (CEILING, from)] {
+            if kind == CEILING && up < 0.05 { continue; }
+            slabs.push(Slab { pos: [p[0], p[1], z, if kind == CEILING { 0. } else { z }], size: [(a[0] - b[0]).abs(), (a[1] - b[1]).abs()], meta: [kind, biome + if kind == CEILING { CEILINGS * 17 } else { 0 }, 0, RAW], ..Default::default() });
+        }
+    }
 }
 /// What fills corner `c` of a tile from one wall across to the other, `wide` along both. It ends within the walls or on them, which
 /// go on behind it.
@@ -509,6 +556,8 @@ impl Level {
                     // Along the wall: are the next tiles over walls that turn a corner here?
                     let (sx, sy) = (dy.abs(), dx.abs());
                     face(low, high, solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1 | 4 | 8, settled(form, f, x, y, k));
+                    let ways = [-1, 1].map(|s| gives_up(f, x, y, k, s));
+                    for n in 0..2 { if ways[n] { teeth(&mut self.slabs, (x, y), k, n, low[n], high[n], both(two, 0)); } }
                 } else {
                     let next = lie(a, b);
                     let up = EDGES[k].1.map(|c| next[c]);
@@ -898,6 +947,32 @@ mod tests {
     }
 
     #[test]
+    fn a_wall_nobody_finished_ends_in_teeth_and_stops_nobody() {
+        let (mut ends, mut long) = (0, 0f32);
+        for (seed, depth) in (1..30).flat_map(|s| [1, 2, 4].map(|d| (s, d))) {
+            let f = Floor::generate(seed, depth, Default::default());
+            for y in 1..f.h - 1 { for x in 1..f.w - 1 { for k in 0..4 { for (n, s) in [-1, 1].into_iter().enumerate() {
+                let (a, b) = [(-1, 0), (0, -1), (1, 0), (0, 1)][k];
+                if solid(&f, x, y) || !solid(&f, x + a, y + b) || !gives_up(&f, x, y, k, s) { continue; }
+                let mut to = vec![];
+                let low = f.ground[(y * f.w + x) as usize];
+                teeth(&mut to, (x, y), k, n, low, f.ceil[(y * f.w + x) as usize], 0);
+                if ends % 12 == 0 { println!("teeth: chunk {seed} {depth} 0, tile {x} {y} side {k} end {s}"); }
+                ends += 1;
+                let e = spot(x, y, EDGES[k].0[n]);
+                for t in &to { for p in drawn(t) {
+                    let out = [p[0] - e.0 as f32, p[1] - e.1 as f32][1 - k % 2] * s as f32;
+                    long = long.max(out);
+                    let body = p[2] > low + 0.98 && p[2] < low + gem_core::form::CHEST;
+                    assert!(out > -0.001 && out <= 0.301 && (!body || out <= 0.121), "seed {seed}: a stone stands {out} into the way at {p:?}");
+                } }
+            } } } }
+        }
+        println!("{ends} ends, the longest stone {long}");
+        assert!(ends > 40 && long > 0.2, "{ends} {long}");
+    }
+
+    #[test]
     fn the_roof_reaches_every_wall() {
         let mut gone = 0;
         for (seed, depth) in (1..40).flat_map(|s| [2, 5].map(|d| (s, d))) {
@@ -956,7 +1031,7 @@ mod tests {
             bent += l.slabs.len();
         }
         println!("slabs a floor at depth 3: {} straight, {} crooked, {} bytes each", flat / 39, bent / 39, size_of::<Slab>());
-        assert!(bent * 100 < flat * 125, "{flat} {bent}");
+        assert!(bent * 100 < flat * 130, "{flat} {bent}");
     }
 
     #[test]
