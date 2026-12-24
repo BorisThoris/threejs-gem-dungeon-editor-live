@@ -105,6 +105,12 @@ impl Piece {
         };
         Some(Piece { figure, body, is, like, stuff, grip, force: k, at, iron: ends, fist, haft })
     }
+    /// Which place of a fire along it every slot is at: along its iron, or along the far half of what has none.
+    pub(crate) fn along(&self) -> Vec<u8> {
+        let from = if self.iron.0 < 1. { self.iron.0 } else { 0.5 };
+        let long = (self.iron.1 - from).max(1e-3);
+        self.at.iter().map(|a| if *a < from { crate::blaze::NONE } else { (((a - from) / long * crate::blaze::LONG as f32) as u8).min(crate::blaze::LONG as u8 - 1) }).collect()
+    }
     /// Whether it goes end first.
     pub fn thrusts(&self) -> bool { self.like == Weapon::Spear }
     pub fn force(&self) -> Force { self.force }
@@ -149,12 +155,14 @@ fn words(iron: f32, haft: bool, head: (f32, f32), long: f32, k: Force, thrust: b
     }
 }
 /// Whether there is enough of it for a hand to hold; a rag is nothing.
-fn firm(b: &Body) -> bool { b.skin.iter().filter(|s| s.held && s.stuff.row().edge > Stuff::Cloth.row().edge).count() >= LEAST }
+pub(crate) fn firm(b: &Body) -> bool { b.skin.iter().filter(|s| s.held && s.stuff.row().edge > Stuff::Cloth.row().edge).count() >= LEAST }
 fn worth(b: &Body) -> f32 { b.skin.iter().filter(|s| s.held).map(|s| s.worth).sum() }
+/// Whether that is a weapon and nothing besides, with nobody drawn at the end of it.
+pub(crate) fn only_arms(f: Figure) -> bool { matches!(f, Figure::WSword | Figure::WSpear | Figure::WAxe | Figure::WPick) }
 /// Whether what lies there as this figure can be a weapon at all: a creature's, by what it holds, or one that is nothing else.
-fn holdable(f: Figure) -> bool { !gem_matter::bulky(f) && f != Figure::Shield && (gem_matter::wields(f) || matches!(f, Figure::WSword | Figure::WSpear | Figure::WAxe)) }
+pub(crate) fn holdable(f: Figure) -> bool { !gem_matter::bulky(f) && f != Figure::Shield && (gem_matter::wields(f) || only_arms(f)) }
 /// Whether that is all there is of it here, and no arm is still at the end of it.
-fn apart(f: Figure, b: &Body) -> bool { !gem_matter::wields(f) || plan(f).slots.iter().zip(&b.skin).all(|(s, k)| !k.held || s.zone == Zone::Held) }
+pub(crate) fn apart(f: Figure, b: &Body) -> bool { !gem_matter::wields(f) || plan(f).slots.iter().zip(&b.skin).all(|(s, k)| !k.held || s.zone == Zone::Held) }
 
 impl Player {
     /// What the weapon in hand is good for: the five are what they are, and what was found is what its grains make it.
@@ -303,7 +311,9 @@ impl World {
         Ok(())
     }
     /// For the lab: a whole weapon on the floor there, or as much of it as is left (`from`..`to` of its length).
-    pub fn lab_found(&mut self, figure: Figure, (from, to): (f32, f32), x: f32, y: f32) -> u32 {
+    pub fn lab_found(&mut self, figure: Figure, part: (f32, f32), x: f32, y: f32) -> u32 { self.lies_found(figure, part, x, y) }
+    /// The same, for whoever left one there.
+    pub(crate) fn lies_found(&mut self, figure: Figure, (from, to): (f32, f32), x: f32, y: f32) -> u32 {
         let (mut body, p) = (Body::of(figure, true, 0), plan(figure));
         if gem_matter::wields(figure) { for (i, s) in p.slots.iter().enumerate() { if s.zone != Zone::Held { body.drop(s, i); } } }
         let whole = Piece::of(figure, body.clone()).expect("a weapon");

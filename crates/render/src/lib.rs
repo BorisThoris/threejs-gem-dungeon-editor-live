@@ -12,6 +12,7 @@ mod camera;
 mod caves;
 mod crowns;
 mod ether;
+mod flame;
 #[cfg(feature = "look")]
 pub mod fresh;
 mod fx;
@@ -37,6 +38,7 @@ mod places;
 mod cast;
 mod lit;
 mod quality;
+mod roofs;
 mod roots;
 mod scene;
 mod sky;
@@ -72,7 +74,7 @@ pub struct Renderer {
     w: u32, h: u32, scale: u32, ui_scale: u32, hand: f32,
     /// How many grains the trees in sight may come to; 0 is what is right for this card.
     pub wood: u32,
-    atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, clouds: clouds::Sheet, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
+    atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, clouds: clouds::Sheet, scene: Scene, grains: Grains, fx: Fx, pools: Pools, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
     pub lens: Lens, /// Which of `STEPS` the scene is drawn at, and who chooses while the player does not.
@@ -147,7 +149,7 @@ impl Renderer {
         let targets = gpu.targets(size, STEPS[0].div, None);
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
-            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
+            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), roofs: Default::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(), streams: Default::default(),
             step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
@@ -263,6 +265,8 @@ impl Renderer {
         if world.is_none() && self.title.is_none() {
             let mut f = Floor::generate(7, 3, Options::default());
             for d in &mut f.doors { if d.kind != gem_core::map::DoorKind::Crack { d.open = 1.; } }
+            f.walls.plots = gem_core::bond::plots(&f);
+            f.crumbs = gem_core::crumbs::Crumbs::of(&f);
             let path = camera::wander(&f);
             self.title = Some((f, path));
         }
@@ -282,7 +286,7 @@ impl Renderer {
         self.level.tall(!self.gpu.low());
         let (new, changed) = self.level.build(floor);
         if changed { self.gpu.send_slabs(&self.level.slabs); }
-        if self.level.heaps.follow(world, &self.level.biomes, dt) { self.gpu.send_heaps(&self.level.heaps.slabs); }
+        if let Some(slabs) = self.level.loose(world, floor, dt) { self.gpu.send_heaps(&slabs); }
         if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.under_sky { self.under_sky = floor.is_land(); self.dazzled = (self.under_sky && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.under_sky { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
         let fresh = self.level.update(floor);
         if fresh { self.gpu.send_highs(&self.level.highs); self.grass.ground(); }
@@ -332,16 +336,16 @@ impl Renderer {
         self.outside += (outside - self.outside) * if new { 1. } else { 1. - (-dt * 6.).exp() };
         if self.grass.frame(world, &self.level, eye, dt) { self.gpu.send_blades(&self.grass.blades, &self.grass.anew); }
         if let Some(w) = world.filter(|w| w.floor.under_sky(eye[0], eye[1])) { let l = &self.level; self.fx.open_air(w, eye, dt, |x, y| l.ground_at(x, y)); }
-        else { self.fx.air(&mix, eye[0] - 8., eye[1] - 8., 16., 16., dt); }
-        self.fx.ground(floor, [eye[0], eye[1]], dt);
-        if let Some(w) = world { self.fx.breath(w, eye, self.cam.fwd, dt); }
+        else { self.fx.motes(world, floor, [eye[0], eye[1]], dt); }
+        if let Some(w) = world { self.fx.glints(w, [eye[0], eye[1]], dt); self.fx.breath(w, eye, self.cam.fwd, dt); }
         self.fx.step(dt, floor, time);
         self.streams.frame(&self.gpu, world, &mut self.fx, eye, dt);
         self.pools.frame(&self.gpu, world, self.lens, dt);
+        if let Some(card) = self.roofs.follow(world, dt) { self.gpu.send_roofs(card); }
         self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
         if let Some(w) = world { pools::wakes(w, &mut self.scene.marks); }
         if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
-        self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_at(x, y)));
+        self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_over(x, y)));
         self.fx.draw(&mut self.scene.marks, &self.cam);
 
         let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, ui, ui_scale: self.ui_scale as f32, calm: settings.calm, weak: settings.touch_controls, struck: &self.pools.sparks, broke: &self.broke.bits, dt };
@@ -404,7 +408,7 @@ impl Renderer {
             air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, self.outside, world.map_or(0., |w| w.hour()) / 24. * std::f32::consts::TAU],
             sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, !self.level.highs.is_empty() as u8 as f32), moon: c3(day.moon, self.level.top),
             under: self.scene.under,
-            wind, fall, soak, warmth, gas: [self.haze.others as u8 as f32, 0., 0., 0.],
+            wind, fall, soak, warmth, gas: [self.haze.others as u8 as f32, (self.pools.lies || fall[3] > 0. || soak[0] > 0.) as u8 as f32, 0., 0.],
             clouds: [self.drift.0, self.drift.1, world.map_or(0., |w| w.clouds.shed), 0.],
             crowns: world.map_or([[0.; 4]; 32], |w| crowns::near(w, &self.level, eye, day.to, STEPS[self.step].crowns)),
             fair: day.tints, ill: day.tints, omens, falls: world.map_or([[0.; 4]; 8], |w| sky::falls(w, eye, |x, y| self.level.ground_at(x, y))),

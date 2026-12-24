@@ -185,7 +185,7 @@ impl Ui {
             let held = p.weapon == a;
             let k = p.gear.info(a);
             pen.nine(Nine::Slot, at, WHITE);
-            pen.sprite_in(self.art.weapon(p.gear.like(a)), r(at.x + 2., at.y + 1., 34., at.h - 2.), if held { WHITE } else { [170, 162, 174, 255] });
+            pen.sprite_in(self.art.held(&p.gear, a), r(at.x + 2., at.y + 1., 34., at.h - 2.), if held { WHITE } else { [170, 162, 174, 255] });
             // A long name in a narrow rack leaves room for the tick, and not for the words after it.
             let wide = pen.width(k.name) <= at.w - 87.;
             pen.line(r(at.x + 38., at.y, at.w - if wide { 87. } else { 52. }, at.h), Al::Left, k.name, if held { PALE } else { TEXT }, On::Shade);
@@ -255,15 +255,19 @@ impl Ui {
             if known && charge != Charge::Plain && !matches!(info.family, Family::Bomb) { mid.top(3.); pen.para(mid, Al::Mid, note, DIM, On::Shade); }
             if self.satchel.pick == Some(i) {
                 let b = mid.foot(bh);
-                let bw = ((b.w - 8.) / 2.).floor();
+                // The three of them in a row, or the third over the others where words want more room than that.
+                let row = b.w >= 146.;
+                let bw = if row { (b.w - 8.) / 3. } else { (b.w - 4.) / 2. }.floor();
+                let over = if row { r(b.x + (bw + 4.) * 2., b.y, bw, bh) } else { let u = mid.foot(bh + 3.); r(u.x, u.y, u.w, bh) };
                 let verb = match info.family { Family::Potion => "Drink", Family::Scroll => "Read", _ => "Set down" };
                 if self.button(pen, DO, r(b.x, b.y, bw, bh), verb, true) { acts.push(Action::UseItem(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
-                else if self.button(pen, DO + 1, r(b.x + bw + 8., b.y, bw, bh), "Move", true) { self.satchel.moving = Some(i); self.satchel.pick = None; self.nav.focus = i as Id; }
+                else if self.button(pen, DO + 1, r(b.x + bw + 4., b.y, bw, bh), "Move", true) { self.satchel.moving = Some(i); self.satchel.pick = None; self.nav.focus = i as Id; }
+                else if self.button(pen, DO + 2, over, if w.lays_it() { "Lay down" } else { "Throw" }, true) { acts.push(Action::Toss(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
             }
         } else if let Some((name, line, text, c)) = seen {
             if let Some(a) = shown {
                 // At twice the size where there is a hand's breadth to spare.
-                let s = self.art.weapon(p.gear.like(a));
+                let s = self.art.held(&p.gear, a);
                 let k = if mid.h > 220. && s.w as f32 * 2. <= mid.w { 2. } else { 1. };
                 let show = mid.top(s.h as f32 * k + 10.);
                 pen.cut_to(pen.sheet.glow, show.center(100., show.h + 8.), [255, 180, 100, 50]);

@@ -218,7 +218,8 @@ fn dies(w: &mut World, x: f32, y: f32, clad: bool) {
         if w.lost.iter().all(|l| l.limp.is_none()) { break; }
         for m in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead) { m.set(Mode::Stagger); (m.timer, m.x, m.y) = (9., 3.5, 3.5); }
         (w.player.lives, w.player.ether) = (9, tuning::ether::ETHER_MAX);
-        w.step(&Input { aim: Some(-UP), ..Default::default() });
+        // Looked at, it is grains as soon as it has been seen.
+        w.step(&Input { aim: Some(UP), ..Default::default() });
     }
     place(w, was.0, was.1);
 }

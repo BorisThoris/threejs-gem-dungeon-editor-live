@@ -115,7 +115,6 @@ pub struct Grains {
 }
 
 fn is_stem(s: &Slot) -> bool { s.part == 0 && !s.thin && !s.core }
-fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
 /// Of loose grains, 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. For bodies see `gem_matter::thin`.
 fn rank(i: usize) -> u32 { (i as u32).wrapping_mul(0x9e37_79b1) >> 30 }
 fn gloss(s: Stuff) -> u8 { s.row().gloss }
@@ -127,7 +126,7 @@ fn shape(s: &Slot) -> u32 { ((s.stuff.row().stirs > 0.) as u32) << 4 | if s.thin
 /// The half of a doorway's stones that stands inside the passage, a tile from its middle, lies in the plane of the walls
 /// there or a hair behind it, and would show through them in broken lines. The half towards the room stays.
 fn buried(f: Figure, s: &Slot) -> bool { f == Figure::Frame && (0.96..1.09).contains(&s.at.0.abs()) && s.at.1 < 0.02 }
-fn dot(at: V, side: f32, rank: u32, rgb: [u8; 3], glow: u8, n: V, burn: u8, gloss: u8) -> Dot {
+pub(crate) fn dot(at: V, side: f32, rank: u32, rgb: [u8; 3], glow: u8, n: V, burn: u8, gloss: u8) -> Dot {
     let q = |v: f32| (v * 512.) as u16;
     let b = |v: f32| (v * 127. + 127.) as u8;
     Dot { at: [q(at.0), q(at.1), q(at.2 + 8.), (side * 4096.) as u16 & 16383 | (rank << 14) as u16], rgb: [rgb[0], rgb[1], rgb[2], glow], face: [b(n.0), b(n.1), b(n.2), burn << 4 | gloss] }
@@ -206,10 +205,9 @@ fn stand(p: &Pose, rest: &mut Rest, one: &mut Vec<Part>, out: &mut Vec<Part>) {
     let turn = R(turn.0 * p.size, turn.1 * p.size, turn.2 * p.size);
     out.extend(parts.iter().map(|q| Part { at: turn.go(q.at) + V(p.at[0], p.at[1], p.at[2]), turn: turn.then(q.turn) }));
 }
-/// How a thing gives with the wind; or, below 0, how deep snow lies on what only stands there. A fire keeps its own clear.
-fn sways_or_bears(it: &Item, snow: &impl Fn(f32, f32) -> f32) -> f32 {
-    let sways = gem_matter::green::sways(it.f);
-    if sways > 0. || !it.stands || matches!(it.f, Figure::Brazier | Figure::Torch) { sways } else { -snow(it.mid.0, it.mid.1) }
+/// How a thing gives with the wind, which is far less than 1, and in the whole part how deep snow lies on what only stands there, in hundredths.
+fn sways_and_bears(it: &Item, snow: &impl Fn(f32, f32) -> f32) -> f32 {
+    gem_matter::green::sways(it.f) + if it.stands { (snow(it.mid.0, it.mid.1) * 100.).round() } else { 0. }
 }
 fn item(p: &Pose, parts: (u32, u32)) -> Item {
     Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., ground: p.at[2], own: None, stands: false, flash: p.flash, glow: p.glow, cut: p.cut, flags: (if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD }) | leafy(p.leaf) }
@@ -287,6 +285,9 @@ impl Grains {
         self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., own: None, stands: false, flash: 0., glow, cut: 99., flags: HAND });
         fire
     }
+
+    /// Where a place in one of the parts of what was `held` last is, in the world.
+    pub fn in_hand(&self, part: u16, at: V) -> V { self.items.last().and_then(|i| self.parts.get(i.parts.0 as usize + part as usize)).map_or(V::default(), |p| p.put(at)) }
 
     /// Puts a figure's slots on the card the first time it is seen: those that show from afar first.
     fn fig(&mut self, f: Figure) -> &Fig {
@@ -448,27 +449,6 @@ impl Grains {
         }
     }
 
-    /// Fire that burns where it was lit and never spreads: torches and braziers. `w` across, `h` tall.
-    pub fn flame(&mut self, at: V3, w: f32, h: f32, count: usize, time: f32, seed: f32, fwd: V3, lean: (f32, f32), sways: f32) {
-        const HEAT: [[u8; 3]; 5] = [[0x7f, 0x24, 0x31], [0xc9, 0x36, 0x1f], [0xf0, 0x70, 0x1f], [0xff, 0xae, 0x3b], [0xff, 0xe3, 0x8a]];
-        let n = V(-fwd[0], -fwd[1], 0.3).norm();
-        let sway = (time * 2.3 + seed).sin() * 0.3 + (time * 5.1 + seed * 2.).sin() * 0.2;
-        let sway = sway * sways;
-        for i in 0..count {
-            let (a, b, c) = (whim(i), whim(i * 7 + 3), whim(i * 13 + 5));
-            let age = (time * (1.1 + 0.8 * b) + c + seed).fract();
-            let heat = (1. - age) * (0.7 + 0.45 * whim(i * 3 + 1));
-            // Broad at the foot, then drawn up into tongues.
-            let r = w * a.sqrt() * (1. - age * 0.75) * (0.55 + 0.45 * (age * 5.).min(1.));
-            let t = a * 91. + age * 1.2;
-            let up = age * h * (0.55 + 0.6 * b * (1. - a * 0.5));
-            let p = V(at[0] + t.cos() * r + sway * age * w * 0.8, at[1] + t.sin() * r + sway * age * w * 0.5, at[2] + up);
-            // What draws it draws the tips of it furthest.
-            let p = p + V(lean.0, lean.1, -0.35 * lean.0.hypot(lean.1)) * (age.powf(1.3) * h * 0.95);
-            self.live.push(dot(p, GRAIN * (1.15 - 0.45 * age), if i % 2 == 0 { 0 } else { 1 }, HEAT[((heat * 5.) as usize).min(4)], 240, n, 0, 0));
-        }
-    }
-
     /// Sees to it that room `i` stands as `key` says it should; `dress` names everything in it. Posed only when it changes.
     pub fn room(&mut self, i: usize, key: u64, seen: bool, dress: impl FnOnce(&mut Vec<Pose>)) {
         if self.rooms.len() <= i { self.rooms.resize_with(i + 1, Set::default); }
@@ -554,7 +534,8 @@ impl Grains {
             let level = if open && !few { 3 } else { level };
             let (at, n) = (fig.at, if few { fig.n[0] / 4 } else if open { fig.all } else { fig.n[level.min(2) as usize] });
             let mut wide = if few { 3.7 } else { gem_matter::thin::WIDER[level.min(2) as usize] };
-            let (mut n, mut flags) = (n, it.flags);
+            // What is solid shows its inside there, and not the back of the far face.
+            let (mut n, mut flags) = (n, if open { it.flags & !HOLES } else { it.flags });
             if grown(f) {
                 let part = parts.next().unwrap_or(1.);
                 let (all, shell, trunk) = it.own.unwrap_or((fig.all, fig.shell, fig.trunk));
@@ -568,8 +549,7 @@ impl Grains {
                 [b(blow.0.0), b(blow.0.1), b(blow.0.2), b(blow.1)],
                 [b(it.flash), b(it.glow), b(it.cut), flags],
                 // Only what is held needs to know how hot it is, and only what is not how tall.
-                // What does not sway may have snow on it: that is how much, below 0.
-                [b(side), b(if it.flags & HAND != 0 { it.hot } else { plan(f).size.1 }), b(sways_or_bears(&it, &snow)), b(it.ground)],
+                [b(side), b(if it.flags & HAND != 0 { it.hot } else { plan(f).size.1 }), b(sways_and_bears(it, &snow)), b(it.ground)],
             ]);
             total += n;
         }
@@ -831,14 +811,13 @@ mod tests {
         assert_eq!(wrong(&b, i), 0, "grains of the last run's barrel in this one's");
     }
 
-    /// What stands in the snow has it on top. What walks shakes it off, and a fire keeps its own clear.
+    /// What stands in the snow has it on top, as much as the rules say; what walks shakes it off. Both that and the wind go in one number.
     #[test]
     fn snow_lies_on_what_only_stands() {
-        let p = |f| still(f, [3., 4., 0.], 0.);
         let snow = |x: f32, _: f32| if x < 5. { 0.6 } else { 0. };
-        let bears = |f, stands| sways_or_bears(&Item { stands, ..item(&p(f), (0, 0)) }, &snow);
-        assert_eq!([bears(Figure::Barrel, true), bears(Figure::Barrel, false), bears(Figure::Brazier, true)], [-0.6, 0., 0.]);
-        assert!(bears(Figure::Oak, true) > 0.);
+        let bears = |f, stands| sways_and_bears(&Item { stands, ..item(&still(f, [3., 4., 0.], 0.), (0, 0)) }, &snow);
+        assert_eq!([bears(Figure::Barrel, true), bears(Figure::Barrel, false)], [60., 0.]);
+        for f in Figure::ALL.iter().copied() { let v = gem_matter::green::sways(f); assert!((0. ..0.5).contains(&v) && (bears(f, true).fract() - v).abs() < 1e-5, "{f:?}"); }
     }
 
     #[test]

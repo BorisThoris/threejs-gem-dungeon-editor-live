@@ -75,7 +75,7 @@ fn every_button_is_tall_enough_for_a_finger() {
 }
 fn middle(_: f32, _: f32, _: f32) -> (f32, f32) { (180., 150.) }
 fn ctx(sc: &stage::Scene, w: f32, h: f32) -> Ctx<'_> {
-    Ctx { w, h, time: 3., dt: 0.001, press: Press::default(), device: sc.device, world: sc.world.as_ref(), paused: sc.paused, view: View::default(), records: &sc.records, can_resume: true, version: "2.0.0", key_name: &stage::key_name, to_screen: &middle, can_exit: true, panel: sc.panel.as_ref(), tools: sc.panel.is_some() }
+    Ctx { speech: None, w, h, time: 3., dt: 0.001, press: Press::default(), device: sc.device, world: sc.world.as_ref(), paused: sc.paused, view: View::default(), records: &sc.records, can_resume: true, version: "2.0.0", key_name: &stage::key_name, to_screen: &middle, can_exit: true, panel: sc.panel.as_ref(), tools: sc.panel.is_some() }
 }
 
 #[test]
@@ -177,6 +177,8 @@ fn using_and_moving_from_the_satchel() {
     use stage::*;
     let (_, acts) = drive("pause", vec![down(), ok(), right(), ok(), ok()]);
     assert_eq!(acts, vec![Action::UseItem(1), Action::Pause(false)]);
+    let (_, acts) = drive("pause", vec![down(), ok(), right(), ok(), right(), right(), ok()]);
+    assert_eq!(acts, vec![Action::Toss(1), Action::Pause(false)]);
     let (_, acts) = drive("pause", vec![down(), ok(), ok(), right(), ok(), right(), right(), ok()]);
     assert_eq!(acts, vec![Action::Swap(0, 2)]);
 }

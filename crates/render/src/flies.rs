@@ -121,7 +121,6 @@ impl Scene {
                 let e = (far * 0.0026).max(0.021);
                 self.marks.push(mark(0, at, [e, e], [1., 0., 0., 0.], rgb, 7. * lit, fades, 0));
                 if lamps == 0 { continue; }
-                if far < 24. { let e = 0.10 + 0.13 * lit; self.marks.push(mark(6, at, [e, e], [e, e, 0., 0.], rgb, 1.1 * lit, fades * (1. - ramp(15., 24., far)), 0)); }
                 if far < 9. { near.push(([at[0], at[1], at[2], lit * (1. - ramp(6., 9., far))], far)); }
                 // Over still water there are two of each.
                 if tile == Tile::Water || far < 22. { self.mirrored(s, w, at, rgb, lit * fades); }
@@ -156,7 +155,6 @@ impl Scene {
         let back = 0.25 + 0.65 * (1. - (-dz / d)).powi(3);
         let sway = if s.still { 0. } else { (s.time * 1.7 + x * 5. + y * 3.).sin() * 0.03 };
         self.marks.push(mark(0, [x + s.cam.right[0] * sway, y + s.cam.right[1] * sway, h + 0.03], [0.016, 0.03], [1., 0., 0., 0.], rgb, 4.5 * lit * back, 1., 0));
-        self.marks.push(mark(6, [x, y, h + 0.04], [0.07, 0.16], [0.07, 0.16, 0., 0.], rgb, 0.7 * lit * back, 1., 0));
     }
 }
 fn open(w: &World, x: f32, y: f32) -> Option<Tile> { if x < 0. || y < 0. || x >= w.floor.w as f32 || y >= w.floor.h as f32 { return None; } Some(w.floor.tile(x, y)).filter(|t| t.open()) }

@@ -11,7 +11,8 @@ use crate::state::*;
 use crate::tuning::secrets::*;
 use gem_matter::bank::ALIGHT;
 use gem_matter::temper::{Temper, quenched};
-use gem_matter::{Act, Figure, GRAIN, Part, Stuff, V, Zone, anatomy, plan, pose, pitch, yaw};
+use gem_matter::{Act, Figure, GRAIN, Meet, Part, Stuff, V, Zone, anatomy, meet, plan, pose, pitch, yaw};
+use std::f32::consts::{FRAC_PI_2, PI};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tale { /// A fire has been through it, and had everything.
@@ -20,8 +21,9 @@ pub enum Tale { /// A fire has been through it, and had everything.
     Disarmed, /// Iron that has stood too near what eats it.
     Eaten, /// Somebody knew about the wall, and did not get through.
     Dug, /// Two blades out of the same fire, each beside the tub it was cooled in.
-    Cooled }
-crate::pack::pack_enum!(Tale { Charred, Bled, Disarmed, Eaten, Dug, Cooled });
+    Cooled, /// Whoever went down last and did not come up, as that left them.
+    Followed }
+crate::pack::pack_enum!(Tale { Charred, Bled, Disarmed, Eaten, Dug, Cooled, Followed });
 
 #[derive(Clone, Debug)]
 pub struct Scene {
@@ -268,6 +270,58 @@ impl World {
         self.secrets.scenes.push(s);
     }
 
+    /// The one who was lost on this floor the last time somebody went down lies on it, wherever that is now, until the next has been.
+    /// What they had on them is gone: they are there to be seen, and to show what ended them.
+    pub(super) fn tell_followed(&mut self) {
+        use crate::home::{Fate, Gone, Last};
+        let Some(&Gone { end: Last { fate: Fate::Lost, depth, who }, by }) = self.home.gone.last() else { return };
+        if !self.ways.above || depth != self.floor.depth || self.cycle > 0 { return; }
+        let mut rng = Rng::named(self.floor.seed, &format!("followed{depth}"));
+        let mut rooms: Vec<usize> = self.floor.rooms.iter().filter(|r| !matches!(r.kind, RoomKind::Start | RoomKind::Shop | RoomKind::Vault | RoomKind::Secret | RoomKind::Arena) && self.floor.made_of(r.id).is_none() && !self.wondrous(r.id) && !self.secrets.scenes.iter().any(|s| s.room == r.id)).map(|r| r.id).collect();
+        rng.shuffle(&mut rooms);
+        // Rather a room with nothing else to it.
+        rooms.sort_by_key(|r| self.floor.rooms[*r].kind != RoomKind::Normal);
+        let f = crate::heft::figure(who);
+        let slots = &plan(f).slots;
+        let (mut parts, mut body) = (vec![], Body::of(f, true, 0));
+        pose(f, Act::Dead, 1., &mut parts);
+        let lies: Vec<V> = body.skin.iter().zip(slots).filter(|(s, _)| s.held).map(|(_, s)| parts[s.part as usize].put(s.at)).collect();
+        let low = lies.iter().map(|p| p.2).fold(f32::MAX, f32::min);
+        let mid = lies.iter().fold(V::default(), |a, p| a + *p) * (1. / lies.len().max(1) as f32);
+        // Room to lie down in, whole, with a lantern beside them.
+        let found = rooms.into_iter().find_map(|room| {
+            let mut fit: Vec<(f32, f32, f32)> = self.bare_floor(room).into_iter().flat_map(|(x, y)| [0., FRAC_PI_2, PI, -FRAC_PI_2].map(|a| (x, y, a))).collect();
+            rng.shuffle(&mut fit);
+            fit.into_iter().find(|&(x, y, a)| { let lay = yaw(a); lies.iter().all(|p| { let q = lay.go(*p - mid); !self.shut(x + q.0, y + q.1, 0.) && self.floor.room_of(x + q.0, y + q.1) == room as i32 }) }).map(|at| (room, at))
+        });
+        let Some((room, (x, y, turn))) = found else { return };
+        // Nothing in it is worth anything, and the lantern is out.
+        for s in &mut body.skin { (s.worth, s.glow) = (0., 0); }
+        let ends = by.unwrap_or(Stuff::Blood);
+        if ends == Stuff::Ash {
+            for i in 0..slots.len() { body.singe(i, FOLLOWED_SINGED); }
+            self.chars(x, y, crate::tuning::senses::CHARS, 255.);
+        }
+        // It ate of them what it eats of anything.
+        for (i, s) in slots.iter().enumerate() {
+            let hole = gem_matter::sdf::hash2((s.at.0 * 9.).floor() as i32 + s.part as i32 * 31, (s.at.1 * 9.).floor() as i32 * 57 + (s.at.2 * 9.).floor() as i32, 3);
+            if hole < FOLLOWED_EATEN && meet(ends, s.stuff) == Some((Meet::Eat, true)) { body.drop(s, i); }
+            // Nor does the player get any of it into the store.
+            else { self.sim.owing[s.stuff as usize] += 1; }
+        }
+        // What runs is still there. Anything harder let their own run.
+        self.pour(if ends.row().flow.is_some() && !gem_matter::bank::sears(ends) { ends } else if ends == Stuff::Ash { Stuff::Ash } else { Stuff::Blood }, x, y, FOLLOWED_RUNS);
+        let lay = yaw(turn);
+        let to = V(x, y, GRAIN * 0.5 - low);
+        for p in &mut parts { *p = Part { at: lay.go(p.at - V(mid.0, mid.1, 0.)) + to, turn: lay.then(p.turn) }; }
+        let id = self.sim.next_id;
+        self.sim.next_id += 1;
+        self.lost.push(Lost { id, figure: f, body, parts, at: V(x, y, mid.2 + to.2), v: V::default(), spin: V::default(), rests: true, t: -crate::tuning::first::WAITS, owner: u32::MAX, suit: None, shard: None, wear: None, limp: None });
+        let mut s = Scene::new(Tale::Followed, room, (x, y));
+        s.lost = Some(id);
+        self.secrets.scenes.push(s);
+    }
+
     /// It is all as it was left until somebody comes in.
     pub(super) fn tales_step(&mut self) {
         for k in 0..self.secrets.scenes.len() {
@@ -276,6 +330,7 @@ impl World {
             let (tale, room, at, from, who, lost) = (s.tale, s.room, s.at, s.from, s.who, s.lost);
             let seen = self.floor.rooms[room].visited;
             self.secrets.scenes[k].seen = seen;
+            if seen && tale == Tale::Followed && let Some(g) = self.home.gone.last() { self.say(format!("Somebody came this far before you, and no further. A {}.", g.end.who.info().name.to_lowercase())); }
             if let Some(l) = lost.and_then(|id| self.lost.iter_mut().find(|l| l.id == id)) { l.t = l.t.min(0.); }
             let Some(m) = who.and_then(|id| self.mobs.iter_mut().find(|m| m.id == id)) else { continue };
             if seen { if tale == Tale::Bled { m.body.leak = 40.; } }

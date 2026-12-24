@@ -24,6 +24,8 @@ fn step(w: &mut World, others: &mut [World], i: &Input, k: u32, what: &str) {
         o.step(i);
         assert_eq!(told(w), told(o), "{what}, the {n}th taken up, {k} steps on: something else happened. {:?}", w.save_differs(o));
         if k.is_multiple_of(40) && let Some(d) = w.save_differs(o) { panic!("{what}, the {n}th taken up, {k} steps on: {d}"); }
+        // What the save does not write is asked by the tape, which knows nothing of saves.
+        if k.is_multiple_of(40) { for (a, b) in tape::sums(w).iter().zip(tape::sums(o)) { assert_eq!(*a, b, "{what}, the {n}th taken up, {k} steps on"); } }
         if k.is_multiple_of(200) && let Err(e) = o.audit() { panic!("{what}, {k} steps on: {e}"); }
     }
 }
@@ -129,10 +131,15 @@ fn roots_are_kept_as_they_are() {
 }
 
 #[test]
-#[ignore = "exact save is off: seven of its set-ups no longer come about as they say"]
 fn nothing_is_forgotten() {
     let (mut done, mut wrong) = (0, vec![]);
-    let mut on = |what: &str, w: World, is: &dyn Fn(&World) -> bool| { if !is(&w) { wrong.push(what.to_string()); } plays_on(w, 25., what, |_, k| about(k)); done += 1; };
+    let mut on = |what: &str, w: World, is: &dyn Fn(&World) -> bool| {
+        if !is(&w) { wrong.push(what.to_string()); }
+        // All that is wrong is said at once.
+        let plays = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { plays_on(w, 25., what, |_, k| about(k)); }));
+        if let Err(e) = plays { wrong.push(e.downcast_ref::<String>().cloned().unwrap_or_else(|| what.into())); }
+        done += 1;
+    };
     // A barrel with a hole in it, which runs out; one with oil; a wall with marks; a creeper alight.
     let mut w = World::lab(3);
     for (x, n) in [(5.5, 1), (8.5, 2)] { let a = aim(&w, x, 5.5, 0.4); w.lab_put(Put::Thing(ThingKind::Barrel, n), false, &a).unwrap(); }
@@ -140,12 +147,17 @@ fn nothing_is_forgotten() {
     for x in [5.5, 8.5] { for h in [0.3, 0.4, 0.5] { let a = aim(&w, x, 5.5, h); let _ = w.lab_harm(Harm::Pierce, 3, 0., None, &a); } }
     for _ in 0..30 { w.step(&Input::default()); }
     on("a barrel with a hole", w, &|w| w.props.iter().any(|p| p.holds.is_some() && p.hole != (0., 0.)));
+    // Snow all over, and a barrel that was struck has none of it.
+    let mut w = World::lab_glade(3, gem_core::sky::Weather { hour: 12., cloud: 0.5, rain: 0., snow: 0., mist: 0., wind: 1., warm: -5. });
+    let b = w.floor.add_thing(ThingKind::Barrel, w.player.x + 3., w.player.y, 0).id;
+    w.lab_snow(0., 0.6, 0.6);
+    w.lab_chip(b);
+    w.step(&Input::default());
+    on("a barrel with its snow shaken off", w, &|w| w.snow.caps.len() == 1);
     // Where two kinds of place meet, and something comes up there.
     let w = (0..40).map(|k| World::new(k, Delver::ALL[0])).find(|w| !w.hems.seeps.is_empty()).expect("a border that seeps");
     on("a border that seeps", w, &|w| !w.hems.seeps.is_empty() && !w.floor.plan.tiles.is_empty());
-    let mut w = World::lab(4);
-    let a = aim(&w, 9., 0., 1.2);
-    for _ in 0..4 { let _ = w.lab_harm(Harm::Blunt, 3, 0., None, &a); }
+    let mut w = World::lab_door(3, Biome::Timber);
     for k in 0..200 { w.step(&Input { mx: 0., my: -1., attack: k % 40 == 20, aim: Some(-1.57), ..Default::default() }); }
     on("a chipped wall", w, &|w| !w.building.marked.is_empty());
     // One gem that has come to lie, and a flask and a key on their way down.
@@ -329,10 +341,10 @@ fn nothing_is_forgotten() {
     let id = w.lab_beast(MobKind::Bats, 2.5, 5.5);
     w.step(&Input::default());
     if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) { (m.v, m.face, m.t) = (1., std::f32::consts::PI, 0.); m.mode = Mode::Flee; }
-    for _ in 0..90 { w.step(&Input::default()); }
-    on("bats over the edge", w.clone(), &|w| w.mobs.iter().any(|m| m.id == id && m.x < 0. && !m.gone));
-    for _ in 0..200 { w.step(&Input::default()); }
-    on("bats gone over the edge", w, &|w| w.mobs.iter().all(|m| m.id != id || m.gone));
+    for _ in 0..30 { w.step(&Input::default()); }
+    on("bats at the rim", w.clone(), &|w| w.mobs.iter().any(|m| m.id == id && m.x < 1. && !m.gone));
+    for _ in 0..250 { w.step(&Input::default()); }
+    on("bats that are gone", w, &|w| w.mobs.iter().all(|m| m.id != id || m.gone));
     let mut w = World::above(3, Delver::ALL[0]);
     for k in 0..200 { w.step(&about(k)); }
     on("the yard", w, &|w| w.is_above() && !w.floor.soil.is_empty());
@@ -401,11 +413,12 @@ fn nothing_is_forgotten() {
         if met.iter().all(|m| *m) { break; }
     }
     let never: Vec<&str> = moments.iter().zip(met).filter(|m| !m.1).map(|m| m.0.0).collect();
-    // Poison: in a guard who bleeds it, in a rat, in you and on your blade; a jar of it just broken, and balm beside.
+    // Poison: in a Harrier, in a rat, but in no guard, who is bone; in you and on your blade; a jar of it just broken, and balm beside.
     let mut w = World::lab(5);
     w.mobs.clear();
     w.lab_guard(9.5, 5.5, true);
     w.lab_beast(MobKind::Rat, 7.5, 5.5);
+    w.lab_beast(MobKind::Harrier, 11.5, 5.5);
     let jar = w.lab_jar(Stuff::Venom, 6.5, 6.5);
     w.lab_pour(Stuff::Balm, 11.5, 7.5);
     w.lab_coat();
@@ -464,8 +477,33 @@ fn nothing_is_forgotten() {
     // Rain on a wood that burns.
     let mut w = World::lab_glade(3, sky::Weather { hour: 15., cloud: 1., rain: 1., wind: 5., warm: 12., ..Default::default() });
     w.lab_light(w.player.x + 3., w.player.y);
+    w.lab_pour(Stuff::Water, w.player.x, w.player.y + 2.);
     for k in 0..200 { w.player.lives = 9; w.step(&about(k)); }
     on("a glade in the rain", w, &|w| w.sky.on && w.sky.soaked > 0. && !w.pools.cells.is_empty() && w.green.tufts.iter().any(|t| t.high > 0. && t.worn > 0.));
+    // A blade alight from the tip on; a dart in the air; crumbs along a wall that somebody has blown at; and two who stand guard and talk.
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let k = w.player.weapon as usize;
+    w.player.gear.bound.coats[k] = Some(craft::Coat { stuff: Stuff::Oil, left: 1 });
+    w.lab_blade();
+    for _ in 0..30 { w.step(&Input::default()); }
+    on("a blade alight", w, &|w| (1..blaze::LONG as u32).contains(&w.player.gear.blaze.lit.count_ones()));
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    for t in &mut w.floor.things { if t.kind != ThingKind::Brazier { t.gone = true; } }
+    let i = w.floor.add_thing(ThingKind::Dart, 9.5, 7.5, 0).id;
+    (w.player.x, w.player.y) = (9.5, 10.5);
+    (w.floor.things[i].state, w.floor.things[i].t) = (1, 0.);
+    for _ in 0..60 { if !w.darts().is_empty() { break; } w.step(&Input::default()); }
+    on("a dart in the air", w, &|w| !w.darts().is_empty());
+    let mut w = World::new(7, Delver::ALL[0]);
+    let (had, at) = (w.floor.crumbs.lie.len(), w.floor.crumbs.lie[0].tile as i32);
+    w.lab_bomb((at % w.floor.w) as f32 + 0.5, (at / w.floor.w) as f32 + 0.5);
+    for _ in 0..200 { w.step(&Input::default()); }
+    on("crumbs that were blown at", w, &|w| (1..had).contains(&w.floor.crumbs.lie.len()));
+    let mut w = (0..40).map(|seed| World::new(seed, Delver::ALL[0])).find(|w| w.pair.is_some()).expect("two who stand guard");
+    for _ in 0..200 { w.step(&Input::default()); }
+    on("two who talk", w, &|w| w.pair.is_some());
     // What a creature has on its mind.
     use life::{drives, herd, senses};
     let mut w = World::lab(5);
@@ -489,18 +527,20 @@ fn nothing_is_forgotten() {
     // The people above on their way at noon, one of them hurt, and a dive they have heard of.
     let mut w = World::above(7, Delver::ALL[0]);
     (w.home.folk[0], w.home.last) = (home::Regard { met: true, told: true, dealt: true, sore: 2 }, Some(home::Last { fate: home::Fate::Lost, depth: 3, who: Delver::ALL[1] }));
+    w.home.gone = vec![home::Gone { end: w.home.last.unwrap(), by: Some(Stuff::Bone) }];
     w.shown = house::Shown { stuffs: 9, deeds: vec![Deed::ALL[0]] };
     w.sky.wait_till(12.);
     for _ in 0..200 { w.step(&Input::default()); }
     on("people above", w, &|w| w.home.folk[0].met && w.shown.stuffs == 9 && w.sky.ahead > 0. && w.mobs.iter().filter(|m| folk::is(m.kind)).count() > 1);
-    // Iron in blood, which has been answered once and is not said again; a roof that cracked and held.
+    // Bone in blood, which has been answered once and is not said again; a roof that cracked and held.
     let mut w = World::lab(5);
     w.mobs.clear();
     (w.player.x, w.player.y) = (9.5, 8.5);
+    w.lab_edge(Stuff::Bone);
     w.lab_pour(Stuff::Blood, 9.5, 7.3);
     for k in 0..80 { w.step(&Input { attack: k == 0, aim: Some(-std::f32::consts::FRAC_PI_2), pitch: -((EYE_H - 0.1) / 1.2).atan(), ..Default::default() }); }
     (w.building.held, w.building.eased) = (vec![w.floor.idx(9.5, 5.5)], w.time);
-    on("iron tried in blood", w, &|w| w.notice.contains("leave each other alone") && w.building.held.len() == 1);
+    on("bone tried in blood", w, &|w| w.notice.contains("leave each other alone") && w.building.held.len() == 1);
     // Somebody soaked and somebody frozen, a barrel full of oil, and what has been cut off the one that is wet.
     let mut w = World::lab(5);
     w.mobs.clear();
@@ -544,9 +584,13 @@ fn nothing_is_forgotten() {
     for _ in 0..60 * 200 { w.player.lives = 9; w.events.clear(); w.step(&Input::default()); if let Some(e) = w.events.iter().find(|e| e.kind == Ev::Knock) { heard = e.n; } if heard == 4. { break; } }
     on("the Warden at its fourth knock of nine", w, &|_| heard == 4.);
     // A drop on its way down from the roof of a cistern.
-    let mut w = World::lab_room(3, made::Made::Cistern);
     let falls = |w: &World| w.grains.iter().any(|g| g.stuff == Stuff::Water && g.h > 0.5 && g.vh < 0.);
-    for _ in 0..60 * 60 { if falls(&w) { break; } w.player.lives = 9; w.step(&Input::default()); }
+    let w = (3..40).find_map(|seed| {
+        let mut w = World::lab_room(seed, made::Made::Cistern);
+        w.mobs.clear();
+        for _ in 0..60 * 20 { if falls(&w) { return Some(w); } w.step(&Input::default()); }
+        None
+    }).expect("a cistern that drips where one stands");
     on("a drop from the roof", w, &falls);
     // The ground has gone, with somebody hurt, a gem and a piece of somebody on it, and none of them has landed yet; and the player after them.
     let mut w = (1..200).map(|s| World::new(s, Delver::ALL[0])).find(|w| w.floor.things.iter().filter(|t| t.kind == ThingKind::Slab).count() > 1).expect("one in two hundred has some");
@@ -585,10 +629,10 @@ fn nothing_is_forgotten() {
     let mut w = World::lab_levels(7);
     w.lab_beast(MobKind::Bonehand, 14.5, 3.5);
     w.lab_stand(12.5, 3.5);
-    for _ in 0..27 { w.step(&Input { my: 1., aim: Some(std::f32::consts::FRAC_PI_2), ..Default::default() }); }
+    for _ in 0..46 { w.step(&Input { my: 1., aim: Some(std::f32::consts::FRAC_PI_2), ..Default::default() }); }
     on("in the air off a gallery", w.clone(), &|w| w.floor.tall && !w.floor.treads.is_empty() && w.player.vz < 0. && w.player.z > 0.5 && w.mobs.iter().any(|m| m.z > 1.));
     for _ in 0..60 { if w.player.vz == 0. { break; } w.step(&Input::default()); }
-    on("just come down", w, &|w| w.player.vz == 0. && w.player.z == 0.);
+    on("just come down", w, &|w| w.player.vz == 0. && w.player.z < 0.);
     // Bars that a weight on the pan has begun to lift.
     let (mut w, bars, pan) = World::lab_cage(5, Stuff::Iron);
     (w.player.x, w.player.y) = (7.5, 5.5);
@@ -607,7 +651,8 @@ fn nothing_is_forgotten() {
     let a = (0..16).map(|k| k as f32 * std::f32::consts::TAU / 16.).find(|a| nav::ray(&w.floor, t.x, t.y, *a, 1.4) >= 1.3 && w.floor.tile(t.x + a.cos() * 1.1, t.y + a.sin() * 1.1).open()).expect("room in front of him");
     (w.player.x, w.player.y) = (t.x + a.cos() * 1.1, t.y + a.sin() * 1.1);
     for o in &mut w.floor.things { if o.kind == ThingKind::Stand { o.gone = true; } }
-    w.lab_store(w.wanted().expect("he wants something").stuff, 60);
+    let of = w.wanted().expect("he wants something");
+    w.lab_store(of.stuff, of.grains as u16);
     for k in 0..6 { w.step(&Input { aim: Some(a + std::f32::consts::PI), use_: k == 3, ..Default::default() }); }
     on("a commission that is paid", w, &|w| w.wanted().is_none() && w.player.gems > 0);
     // A wall with a hole in it: what is over it hangs, and then comes down.
@@ -647,7 +692,7 @@ fn nothing_is_forgotten() {
     // One that a bath has made hard, and one that is in the fire.
     let mut w = World::lab(5);
     w.mobs.clear();
-    w.player.weapons = Weapon::ALL.to_vec();
+    w.player.weapons = Weapon::MADE.to_vec();
     (w.player.x, w.player.y) = (9.5, 8.5);
     let i = w.floor.add_thing(ThingKind::Brazier, 9.5, 7.4, 0).id;
     w.floor.things[i].on = true;
@@ -724,7 +769,7 @@ fn nothing_is_forgotten() {
     on("a landing with its coal burnt", w, &|w| w.floor.things.iter().any(|t| t.kind == ThingKind::Scuttle && t.n == 0) && w.haven.level > 0.);
     println!("{done} set-ups");
     assert!(never.is_empty(), "a fall without these: {never:?}");
-    assert!(wrong.is_empty(), "these do not stand as they say: {wrong:?}");
+    assert!(wrong.is_empty(), "these do not stand as they say, or are not kept: {wrong:#?}");
 }
 
 /// A stream with a slick alight on it, slag thrown in for a dam and a crate on its way; and the one on the land, crossed on foot.
@@ -842,16 +887,17 @@ fn a_damaged_save_is_no_save() {
     let w = a_run(5, 60.);
     let text = w.save_exact();
     assert!(World::resume(&text).is_some());
+    let all: Vec<char> = text.chars().collect();
     let mut r = rng::Rng::new(9);
     for k in 0..600 {
-        let n = if k < 40 { text.len() - 1 - k } else { r.int(0, text.len() as i32 - 1) as usize };
-        assert!(World::resume(&text[..n]).is_none(), "cut to {n} of {}", text.len());
+        let n = if k < 40 { all.len() - 1 - k } else { r.int(0, all.len() as i32 - 1) as usize };
+        assert!(World::resume(&all[..n].iter().collect::<String>()).is_none(), "cut to {n} of {}", all.len());
     }
     for k in 0..1500 {
-        let at = if k < 60 { k } else { r.int(0, text.len() as i32 - 1) as usize };
-        let mut b = text.clone().into_bytes();
-        b[at] = if b[at] == b'7' { b'8' } else { b'7' };
-        assert!(World::resume(std::str::from_utf8(&b).unwrap()).is_none(), "another letter at {at}");
+        let at = if k < 60 { k } else { r.int(0, all.len() as i32 - 1) as usize };
+        let mut b = all.clone();
+        b[at] = if b[at] == '7' { '8' } else { '7' };
+        assert!(World::resume(&b.iter().collect::<String>()).is_none(), "another letter at {at}");
     }
     assert!(World::resume(&format!("{text}x")).is_none() && World::resume(&text.replace("gem2 ", "gem3 ")).is_none());
 }
@@ -1000,7 +1046,7 @@ fn a_save_is_small_and_quick() {
     }
     worst.player.lives = 90;
     for k in 0..20 { worst.step(&about(k)); }
-    for (what, w, most) in [("just begun", World::new(5, Delver::ALL[0]), 60_000), ("an ordinary floor", a_run(5, 120.), 500_000), ("a wrecked one", wrecked, 700_000), ("the worst", worst, 1_500_000)] {
+    for (what, w, most) in [("just begun", World::new(5, Delver::ALL[0]), 60_000), ("an ordinary floor", a_run(5, 120.), 200_000), ("a wrecked one", wrecked, 280_000), ("the worst", worst, 600_000)] {
         let start = World::new(5, Delver::ALL[0]).checkpoint().to_string();
         let ms = |f: &mut dyn FnMut()| (0..7).map(|_| { let t = Instant::now(); f(); t.elapsed().as_secs_f32() * 1e3 }).fold(f32::MAX, f32::min);
         let (mut packed, mut text, mut read) = (vec![], String::new(), None);
@@ -1009,9 +1055,9 @@ fn a_save_is_small_and_quick() {
         let c = ms(&mut || read = World::save_unpack(&packed).0);
         let read = read.unwrap_or_else(|| panic!("{what} does not read back: {}", w.save_why_not()));
         assert_eq!(w.save_differs(&read), None, "{what}");
-        println!("{what}: {} grains, {} wet, {} grown, {} mobs; {} bytes, {} letters; packed in {a:.2} ms, squeezed in {b:.2}, read in {c:.2}", w.grains.len(), w.pools.cells.len(), w.growth.cells.len(), w.mobs.len(), packed.len(), text.len());
+        println!("{what}: {} grains, {} wet, {} grown, {} mobs; {} bytes, {} letters; packed in {a:.2} ms, squeezed in {b:.2}, read in {c:.2}", w.grains.len(), w.pools.cells.len(), w.growth.cells.len(), w.mobs.len(), packed.len(), text.chars().count());
         println!("  of that: {:?}", w.save_sizes().into_iter().take(7).collect::<Vec<_>>());
-        assert!(text.len() < most, "{what}: {} letters", text.len());
+        assert!(text.chars().count() < most, "{what}: {} letters", text.chars().count());
         assert!(w.grains.len() <= GRAINS_MAX);
     }
 }

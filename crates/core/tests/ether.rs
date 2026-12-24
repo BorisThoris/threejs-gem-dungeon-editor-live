@@ -574,13 +574,13 @@ fn what_you_look_at_starts_coming_in_half_a_second() {
     (w.mobs[0].hp, w.mobs[0].max_hp) = (1, 1);
     w.equip(Weapon::Pistol);
     strike(&mut w);
-    // Whoever was struck down goes down first, and lies there to be seen.
-    until_grains(&mut w);
     let all = w.loose().0;
     let reeling = |w: &World| w.grains.iter().filter(|g| g.mind == ether::Mind::Reel).count();
     still(&mut w, 0.3);
     assert!(reeling(&w) * 100 < all, "first it falls");
-    still(&mut w, 0.3);
+    // Whoever was struck down lies there to be seen, and then is grains.
+    until_grains(&mut w);
+    still(&mut w, 0.6);
     assert!(reeling(&w) * 20 > all, "{} of {all} after 0.6 s", reeling(&w));
     still(&mut w, 1.4);
     println!("{} of {all} left after 2 s", w.loose().0);

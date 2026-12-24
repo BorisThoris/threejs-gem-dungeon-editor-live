@@ -111,6 +111,7 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Clay,
     Brick,
     Lime,
+    Quicklime,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -201,7 +202,7 @@ figures! {
     Spikes DartPlate Plate Web Snare Rattle Bomb Ward Gem Key Oil Charges Scroll
     WSword WSpear WAxe WPistol WBlunderbuss RChit RHook RGlove RFlint RCant RCut
     DartBolt ArenaArm
-    Torch Banner Shelf Vein TorchStub BarrelStump CrateStump
+    Torch Banner Shelf Vein TorchStub
     /// What rooms made of something are furnished with. A cauldron tips over with `Open`, the way it faces.
     Forge Anvil Tub Cask Cauldron Sac
     /// What holds something back or up. A sluice's gate goes up with `Open`; it is lit when what is behind it is.
@@ -274,6 +275,10 @@ figures! {
     Wick
     /// Of coal; empty with `Dead`.
     Scuttle
+    /// What a miner digs with, by itself.
+    WPick
+    /// A board on a wall with a hook in it, and the same with somebody's lamp on that.
+    Hook HookLamp
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -348,7 +353,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Block => holds::stones(m),
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
         RootGreat | Root | Rootlet | Vine => roots::build(m, f),
-        Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost => holds::build(m, f, act, t),
+        Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost | Hook | HookLamp => holds::build(m, f, act, t),
         CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),

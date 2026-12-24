@@ -111,6 +111,7 @@ impl World {
         self.player.blade_lit_until = self.player.blade_lit_until.min(self.time - crate::tuning::heat::BLADE_COOLS).max(0.);
         self.came(Stuff::Iron, bath, x, y);
         self.events.push(Event { kind: Ev::Tempered, x, y, h: 0.3, n: t.word() as f32, cells: bath as u64, mob: None });
+        if bath == Stuff::Water { self.gas_steam(x, y, BATH_TAKES); }
         self.noise(x, y, crate::tuning::noise::HIT, true);
         let bath = bath.row().name;
         if t.hard() { self.say(format!("The {bath} screams. The edge comes out pale and hard: it bites deeper, and it chips.")); } else { self.say(format!("The {bath} hardly hisses. The edge comes out blue and tough: it chips less.")); }

@@ -170,10 +170,10 @@ impl World {
     /// Which way one looks there.
     pub(crate) fn landing_faces(&self) -> Option<f32> { self.landing.on.then_some(self.landing.face) }
     /// Down the stair, with a landing at the foot of it if there is rock for one. Whoever is on the player's heels gets as far as the door.
-    pub(crate) fn landing_due(&mut self) {
+    pub(crate) fn landing_due(&self) -> Landing {
         let (x, y) = (self.player.x, self.player.y);
         let after = self.mobs.iter().any(|m| m.fightable() && !m.gone && matches!(m.mode, Mode::Chase | Mode::Windup | Mode::Attack) && (m.x - x).hypot(m.y - y) < ON_HEELS);
-        self.landing = Landing { due: true, knocks: if after { KNOCKS } else { 0 }, ..Landing::default() };
+        Landing { due: true, knocks: if after { KNOCKS } else { 0 }, ..Landing::default() }
     }
     /// The lower door has not been opened yet: down there it is as if nobody had come.
     pub fn landing_waits(&self) -> bool { self.landing.on && !self.landing.left }

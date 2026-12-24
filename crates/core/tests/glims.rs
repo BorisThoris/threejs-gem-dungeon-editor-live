@@ -1,13 +1,13 @@
-//! The lights in the walls that never burn out: every floor has them where they are needed, and breaking one is for good.
+//! The lights in the walls that never burn out: every floor has them where they are needed, never two in view at once, and breaking one is for good.
 
 use gem_core::map::ThingKind;
-use gem_core::secrets::{Ore, way_down};
+use gem_core::secrets::way_down;
 use gem_core::tuning::{FLOORS, secrets as t};
 use gem_core::{Delver, Input, LightKind, World};
 
-fn glims(w: &World) -> Vec<usize> { w.floor.things.iter().filter(|t| !t.gone && t.kind == ThingKind::Ore && Ore::of(t) == Ore::Glim).map(|t| t.id).collect() }
+fn glims(w: &World) -> Vec<usize> { w.floor.things.iter().filter(|t| !t.gone && t.kind == ThingKind::Glim).map(|t| t.id).collect() }
 
-/// Where one comes in or in the next room, where one goes down or in the room before, and never three dark rooms in a row between.
+/// Where one comes in or in the next room (where a run begins, by the third), where one goes down or in the room before, and never three dark rooms in a row between.
 #[test]
 fn no_floor_is_without_them() {
     let (mut floors, mut lit, mut rooms, mut near, mut ends) = (0, 0, 0, 0, 0);
@@ -18,8 +18,18 @@ fn no_floor_is_without_them() {
         let way = way_down(&w.floor);
         let has: Vec<bool> = way.iter().map(|r| all.iter().any(|&i| w.floor.things[i].room == *r)).collect();
         floors += 1; lit += all.len(); rooms += way.len();
-        near += has.iter().take(2).any(|h| *h) as u32;
+        // Where a run begins none may be in view, so there it is one room later.
+        near += has.iter().take(if depth == 1 { 3 } else { 2 }).any(|h| *h) as u32;
         ends += has.iter().rev().take(2).any(|h| *h) as u32;
+        // Never two in view at once, wherever one stands, and none from where a run begins.
+        let f = &w.floor;
+        let shows = |i: usize, x: f32, y: f32| { let q = &f.things[i]; let o = q.out(); let (a, b) = (q.x + o.0 * 0.48, q.y + o.1 * 0.48); (a - x).abs().max((b - y).abs()) <= t::GLIM_SEEN as f32 && gem_core::nav::clear(f, x, y, a, b, false) };
+        for n in (0..f.tiles.len()).filter(|n| f.tiles[*n].open()) {
+            let (x, y) = ((n as i32 % f.w) as f32 + 0.5, (n as i32 / f.w) as f32 + 0.5);
+            let seen = all.iter().filter(|i| shows(**i, x, y)).count();
+            assert!(seen < 2, "seed {seed} floor {depth}: {seen} in view from {x} {y}");
+        }
+        if depth == 1 { assert!(!all.iter().any(|i| shows(*i, f.start.0, f.start.1)), "seed {seed}: one is in view where the run begins"); }
         // It hangs on a wall, and somebody can stand before it.
         for &i in &all { let q = &w.floor.things[i]; let o = q.out(); assert!(!w.floor.tile(q.x - o.0 * 0.1, q.y - o.1 * 0.1).open() && w.floor.tile(q.x + o.0 * 0.6, q.y + o.1 * 0.6).open(), "seed {seed} floor {depth}"); }
     } }

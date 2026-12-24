@@ -197,20 +197,24 @@ fn a_heap_bears_feet_and_stops_what_flies_into_it() {
 /// Real earth lies before torn walls when a floor begins: at rest, as high as a knee or a hip, and in nobody's way.
 #[test]
 fn earth_that_came_through_a_wall_lies_there_and_shuts_no_way() {
-    let (mut heaps, mut tall, mut high, mut torn) = (0, 0, vec![], 0);
+    let (mut heaps, mut tall, mut high, mut torn, mut covered) = (0, 0, vec![], 0, 0);
     for seed in 1..25 { for depth in 1..4 {
         let mut f = Floor::generate(seed, depth, Default::default());
-        torn += form::torn(&f).len();
+        let holes = form::torn(&f);
+        torn += holes.len();
         let was = heights::Feet::of(&{ f.tall = true; f.clone() }).unwrap();
         let w = World::lab_on(f);
+        // The earth is where the hole is, and nowhere else is any drawn.
+        covered += holes.iter().filter(|t| { let (u, v) = [(0.12, 0.5), (0.5, 0.12), (0.88, 0.5), (0.5, 0.88)][t.side]; w.heaped(t.x as f32 + u, t.y as f32 + v) > 0.12 }).count();
         let on: Vec<f32> = (0..w.floor.tiles.len()).map(|i| { let (x, y) = ((i as i32 % w.floor.w) as f32, (i as i32 / w.floor.w) as f32); (0..16).map(|k| { let p = (x + (k % 4) as f32 / 4. + 0.12, y + (k / 4) as f32 / 4. + 0.12); w.floor.ground_at(p.0, p.1) - w.floor.bare_at(p.0, p.1) }).fold(0., f32::max) }).collect();
         let top = on.iter().copied().fold(0., f32::max);
         if top > 0.25 { heaps += 1; high.push(top); tall += Floor::generate(seed, depth, Default::default()).tall as i32; }
         assert!(heights::Feet::of(&w.floor).unwrap().ways == was.ways, "seed {seed} depth {depth}: a way is shut");
     } }
     high.sort_by(f32::total_cmp);
-    println!("{torn} tiles torn; earth over .25 on {heaps} of 72 floors, {tall} of them with levels; {:?} high", (high.first(), high.get(high.len() / 2), high.last()));
+    println!("{torn} tiles torn, {covered} with earth before them; earth over .25 on {heaps} of 72 floors, {tall} of them with levels; {:?} high", (high.first(), high.get(high.len() / 2), high.last()));
     assert!(heaps > 10 && *high.last().unwrap() > 0.5);
+    assert!(covered * 2 > torn, "{covered} of {torn}");
 }
 
 /// On a floor without levels a ball goes where it is pointed, high or low, but not through a heap at a rat behind it.
@@ -234,4 +238,47 @@ fn a_heap_covers_what_is_low_behind_it() {
     println!("{:?}", [0, 2].map(|n| [map::MobKind::Rat, map::MobKind::Bonehand].map(|k| hit(n, k))));
     assert!(hit(0, map::MobKind::Rat) && !hit(2, map::MobKind::Rat), "a rat");
     assert!(hit(0, map::MobKind::Bonehand) && hit(2, map::MobKind::Bonehand), "whoever stands higher");
+}
+
+/// A fire that is kept up beside a heap of clay bakes what is near it, and that stays brick when the fire is long out.
+#[test]
+fn clay_beside_a_long_fire_is_brick_for_good() {
+    let mut w = bare();
+    w.lab_pour(Stuff::Clay, 9.5, 6.5);
+    wait(&mut w, 4.);
+    let burn = |w: &mut World, secs: usize| for _ in 0..secs { if w.fires.is_empty() { w.lab_pour(Stuff::Oil, 9.5, 5.); w.lab_light(9.5, 5.); } wait(w, 1.); };
+    let all = w.pools.all_of(Stuff::Clay);
+    burn(&mut w, 15);
+    assert_eq!(w.pools.all_of(Stuff::Brick), 0., "it takes longer");
+    burn(&mut w, 75);
+    let (brick, clay) = (w.pools.all_of(Stuff::Brick), w.pools.all_of(Stuff::Clay));
+    println!("{all} of clay: {brick} is brick, {clay} is not");
+    assert!(brick > 0.5 && clay > 0. && (brick + clay - all).abs() < 0.02, "{brick} {clay} {all}");
+    for s in [Stuff::Clay, Stuff::Brick] { balanced(&w, s); }
+    let lie = |w: &World| { let mut v: Vec<_> = w.pools.cells.iter().filter(|c| c.stuff == Stuff::Brick).map(|c| (c.at, c.deep.to_bits())).collect(); v.sort(); v };
+    let was = lie(&w);
+    // It stands there as high as the clay did, and is walked on.
+    let (x, y) = w.pools.spot(was[0].0);
+    assert!(w.heaped(x, y) > 0. && w.underfoot(x, y).stuff == Stuff::Brick);
+    for _ in 0..3 { w.lab_pour(Stuff::Water, 9.5, 5.); wait(&mut w, 10.); }
+    assert_eq!(lie(&w), was, "neither water nor time makes clay of it");
+}
+
+/// While water stands about it on every side but the fire's, it only bursts.
+#[test]
+fn wet_clay_in_a_fire_bursts() {
+    let mut w = bare();
+    w.lab_pour(Stuff::Clay, 9.5, 6.5);
+    wait(&mut w, 4.);
+    let mut flew = 0;
+    for k in 0..90 {
+        if w.fires.is_empty() { w.lab_pour(Stuff::Oil, 9.5, 5.); w.lab_light(9.5, 5.); }
+        if k % 10 == 0 { for (x, y) in [(9.5, 8.2), (8.1, 6.3), (10.9, 6.3)] { w.lab_pour(Stuff::Water, x, y); } }
+        wait(&mut w, 1.);
+        flew += w.grains.iter().filter(|g| g.stuff == Stuff::Clay).count();
+    }
+    println!("{flew} grains flew, {} is brick", w.pools.all_of(Stuff::Brick));
+    assert!(flew > 0, "none of it came off");
+    assert!(w.pools.all_of(Stuff::Brick) < 0.5, "{}", w.pools.all_of(Stuff::Brick));
+    balanced(&w, Stuff::Clay);
 }

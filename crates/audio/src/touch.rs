@@ -28,18 +28,23 @@ pub struct Touch {
     pub mail: f32,
 }
 impl Default for Touch { fn default() -> Self { Touch { on: Stuff::Stone, by: Stuff::Cloth, state: State::Whole, size: 0.5, force: 0.5, mail: 0. } } }
+/// The float a touch is written over: its last 26 bits are free.
+const PLAIN: f32 = 2.;
 impl Touch {
-    /// As a whole number that a float holds exactly: 24 bits of it, and its sign for the last three states.
+    /// In the bits of a float, for a number of 26 bits is more than one holds exactly: what comes out is 2 or more, or for the last
+    /// three states -2 or less, and never nothing or without end.
     pub fn pack(self) -> f32 {
         let q = |v: f32, n: f32| (v.clamp(0., 1.) * n).round() as u32;
-        let n = (q(self.force, 15.) | q(self.size, 15.) << 4 | (self.state as u32 & 3) << 8 | q(self.mail, 3.) << 10 | (self.on as u32 & 63) << 12 | (self.by as u32 & 63) << 18) as f32;
+        let n = q(self.force, 15.) | q(self.size, 15.) << 4 | (self.state as u32 & 3) << 8 | q(self.mail, 3.) << 10 | (self.on as u32 & 127) << 12 | (self.by as u32 & 127) << 19;
+        let n = f32::from_bits(PLAIN.to_bits() | n);
         if self.state as u32 > 3 { -n } else { n }
     }
     /// Any number at all is something.
     pub fn of(n: f32) -> Touch {
-        let k = n.abs() as u32;
-        let stuff = |i: u32| Stuff::ALL[(i & 63) as usize % Stuff::ALL.len()];
-        Touch { force: (k & 15) as f32 / 15., size: (k >> 4 & 15) as f32 / 15., state: STATES[((k >> 8 & 3) as usize + if n.is_sign_negative() { 4 } else { 0 }).min(STATES.len() - 1)], mail: (k >> 10 & 3) as f32 / 3., on: stuff(k >> 12), by: stuff(k >> 18) }
+        // A number nobody packed is taken as it stands.
+        let k = if n.abs() < PLAIN { n.abs() as u32 } else { n.to_bits() & (1 << 26) - 1 };
+        let stuff = |i: u32| Stuff::ALL[(i & 127) as usize % Stuff::ALL.len()];
+        Touch { force: (k & 15) as f32 / 15., size: (k >> 4 & 15) as f32 / 15., state: STATES[((k >> 8 & 3) as usize + if n.is_sign_negative() { 4 } else { 0 }).min(STATES.len() - 1)], mail: (k >> 10 & 3) as f32 / 3., on: stuff(k >> 12), by: stuff(k >> 19) }
     }
 }
 /// How big something a unit across, or as tall as that, is for the ear.
@@ -126,8 +131,9 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
 pub(crate) fn body(t: Timbre) -> Body {
     match t { Timbre::Bell => Body::Bell, Timbre::Crystal => Body::Crystal, Timbre::Glass => Body::Glass, Timbre::Wood => Body::Wood, Timbre::Stone => Body::Stone, Timbre::Iron => Body::Iron, Timbre::Bone => Body::Bone, Timbre::Skin => Body::Skin }
 }
-/// Whether it gives way under what falls on it. Some of what once ran has gone hard, and that is stone.
-fn runs(s: Stuff) -> bool { s.row().flow.is_some() && s.row().warmth.melts.is_none() && s.ring().hard < 0.5 }
+/// Whether it closes over what falls into it. Some of what once ran has gone hard, and that is stone; and what lies in heaps only
+/// takes the blow.
+pub(crate) fn runs(s: Stuff) -> bool { s.row().flow.is_some() && s.row().warmth.melts.is_none() && s.ring().hard < 0.5 && gem_matter::bank::rests(s).is_none() }
 /// How thick a slab of roof is, in tiles, and how many grains fill a tile.
 const SLAB: f32 = 0.35;
 const GRAINS: f32 = 1. / (gem_matter::GRAIN * gem_matter::GRAIN * gem_matter::GRAIN);
@@ -365,6 +371,7 @@ mod tests {
     #[test]
     fn what_has_gone_hard_is_not_splashed_in() {
         assert!(!runs(Stuff::Clinker) && !runs(Stuff::Ice) && runs(Stuff::Slag) && runs(Stuff::Water));
+        assert!([Stuff::Sand, Stuff::Gravel, Stuff::Earth].iter().all(|s| !runs(*s)), "nothing splashes in a heap");
     }
 
     #[test]

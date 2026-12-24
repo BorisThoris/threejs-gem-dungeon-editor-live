@@ -151,7 +151,7 @@ impl World {
             to.on = !to.on;
             let (x, y, up) = (to.x, to.y, to.on);
             m.set(Mode::Idle);
-            return self.emit(if up { Ev::LampUp } else { Ev::LampDown }, x, y, 1.);
+            return if up { self.emit(Ev::LampUp, x, y, 1.) } else { self.goes_out(x, y, 1.) };
         }
         self.folk_hearth(m, t);
         m.set(match t.does { Does::Works => Mode::Kneel, Does::Stands => Mode::Idle, Does::Sleeps => Mode::Sleep });
@@ -172,7 +172,7 @@ impl World {
         let Some(i) = self.floor.things.iter().position(|t| t.kind == ThingKind::Brazier && !t.gone && (t.x, t.y) == HEARTH) else { return };
         if self.floor.things[i].on == up { return; }
         self.floor.things[i].on = up;
-        self.emit(if up { Ev::Ignite } else { Ev::LampDown }, HEARTH.0, HEARTH.1, 1.);
+        if up { self.emit(Ev::Ignite, HEARTH.0, HEARTH.1, 1.) } else { self.goes_out(HEARTH.0, HEARTH.1, 1.) }
     }
     /// Along the way to where they are going, each with a field of their own: it is worked out once, and again only when a wall goes.
     fn folk_walks(&mut self, m: &mut Mob, who: usize, to: (f32, f32)) -> bool {
@@ -268,7 +268,7 @@ impl World {
     fn folk_news(&self, dealt: bool) -> String {
         let l = self.home.last.expect("asked for");
         let who = l.who.info().name.trim_start_matches("The ").to_lowercase();
-        let floor = ["the first floor", "the second floor", "the third floor", "the last room"][(l.depth.clamp(1, 4) - 1) as usize];
+        let floor = l.floor();
         match l.fate {
             Fate::Lost => format!("\u{201c}A {who} went down before you, as far as {floor}. {}\u{201d}", if dealt { "I left a light on. I still do." } else { "Nobody came up." }),
             Fate::Out => format!("\u{201c}A {who} walked out of there with full pockets. {}\u{201d}", if dealt { "I had stopped counting on it." } else { "It can be done, then." }),

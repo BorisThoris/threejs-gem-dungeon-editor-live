@@ -8,7 +8,7 @@ use crate::state::*;
 use gem_matter::Figure;
 use std::sync::OnceLock;
 
-fn figure(d: Delver) -> Figure { match d { Delver::Vagrant => Figure::Vagrant, Delver::Robber => Figure::Robber, Delver::Ratcatcher => Figure::Ratcatcher, Delver::Courier => Figure::Courier, Delver::Pilgrim => Figure::Pilgrim } }
+pub(crate) fn figure(d: Delver) -> Figure { match d { Delver::Vagrant => Figure::Vagrant, Delver::Robber => Figure::Robber, Delver::Ratcatcher => Figure::Ratcatcher, Delver::Courier => Figure::Courier, Delver::Pilgrim => Figure::Pilgrim } }
 /// A figure as it was made. Asked every few steps, so it is counted once.
 pub fn whole(f: Figure) -> f32 {
     static ALL: [OnceLock<f32>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];

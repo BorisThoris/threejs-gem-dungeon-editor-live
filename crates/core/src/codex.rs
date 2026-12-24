@@ -28,7 +28,8 @@ pub enum Trait { /// What it does to an edge, and whether a ball does better.
     Cracks, Hones, /// It lies in pools, and that is all there is to say of it.
     Runs, /// What it is when it hangs in the air.
     Airs, /// It lies in heaps, and slides where one is too steep.
-    Heaps }
+    Heaps, /// Fire makes something else of it, for good.
+    Bakes }
 /// Whether anything there is has some of it in its blueprint.
 fn built(s: Stuff) -> bool {
     static OF: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
@@ -52,7 +53,7 @@ pub fn there(s: Stuff) -> bool { built(s) || walls(s) || s.row().flow.is_some() 
 /// The rows of `MEETINGS` a page has something to say about: what the stuff is in, and what leaves it behind.
 pub fn concerns(s: Stuff, row: &(Stuff, Stuff, Meet)) -> bool { row.0 == s || row.1 == s || matches!(row.2, Meet::Set(_)) && s == crate::tuning::flow::CRUST }
 impl Trait {
-    pub const ALL: [Trait; 16] = { use Trait::*; [Blade, Ball, Fire, Sears, Carries, Slick, Melts, Freezes, Hushes, Shines, Stills, Cracks, Hones, Runs, Airs, Heaps] };
+    pub const ALL: [Trait; 17] = { use Trait::*; [Blade, Ball, Fire, Sears, Carries, Slick, Melts, Freezes, Hushes, Shines, Stills, Cracks, Hones, Runs, Airs, Heaps, Bakes] };
     /// Whether there is anything of the kind to say of a stuff.
     pub fn of(self, s: Stuff) -> bool {
         let k = s.row();
@@ -65,6 +66,7 @@ impl Trait {
             Trait::Runs => k.flow.is_some() && !Trait::ALL.into_iter().any(|t| !matches!(t, Trait::Runs | Trait::Airs) && t.of(s)),
             Trait::Airs => k.airs.is_some(),
             Trait::Heaps => bank::rests(s).is_some(),
+            Trait::Bakes => k.warmth.bakes.is_some(),
         }
     }
     /// Whether anybody could ever find it out. Only a body cracks, and none is made of some that would; and what runs cannot be
@@ -74,6 +76,8 @@ impl Trait {
         let made = || { let mut v = vec![false; Stuff::ALL.len()]; for k in MOBS.into_iter().filter(|k| parts(*k)) { for p in &plan(figure(k)).slots { v[p.stuff as usize] = true; } } v };
         self.of(s) && match self {
             Trait::Cracks => BODIES.get_or_init(made)[s as usize],
+            // Only what lies on the floor is ever in a fire: in heaps, or left where something slaked.
+            Trait::Bakes => bank::rests(s).is_some() || bank::MEETINGS.iter().any(|m| m.2 == gem_matter::Meet::Slake(s)),
             Trait::Blade | Trait::Ball if walls(s) => true,
             Trait::Blade | Trait::Ball => s.row().flow.is_none() && built(s) || s.row().warmth.melts.is_some(),
             _ => true,
