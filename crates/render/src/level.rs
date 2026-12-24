@@ -829,11 +829,13 @@ mod tests {
             (at, ((z + (s.lift[c] >> 1) as f32 / FINE) * 65536.).round() as i32, s.nudge[c])
         })
     }
+    /// From one corner of the grid to the next. What lies further back, in a hole, is for `a_hole_in_a_wall_is_closed_all_round`.
+    fn in_place(s: &Slab) -> bool { s.pos[0].fract() == 0. && s.pos[1].fract() == 0. && s.size[0] == 1. && ((WALL..WATER).contains(&s.meta[0]) || s.size[1] == 1.) }
     /// Whatever ends at a corner at some height ends in the same place, and where the way of the corner bends every face is
     /// cut. So no light comes between two of them.
     fn gap(slabs: &[Slab]) -> Option<String> {
         let mut at: BTreeMap<(i32, i32), BTreeMap<i32, [i8; 2]>> = BTreeMap::new();
-        let whole = |s: &&Slab| s.pos[0].fract() == 0. && s.pos[1].fract() == 0. && s.size[0] == 1. && ((WALL..WATER).contains(&s.meta[0]) || s.size[1] == 1.);
+        let whole = |s: &&Slab| in_place(s);
         for s in slabs.iter().filter(whole) { for (c, z, n) in ends(s) { let was = *at.entry(c).or_default().entry(z).or_insert(n); if was != n { return Some(format!("two ends at {c:?} {z}: {was:?} {n:?}")); } } }
         for s in slabs.iter().filter(whole).filter(|s| (WALL..WATER).contains(&s.meta[0])) {
             let e = ends(s);
@@ -865,10 +867,10 @@ mod tests {
             assert_eq!(gap(&l.slabs), None, "seed {seed} depth {depth}");
             crooked += l.slabs.iter().filter(|s| s.nudge != [[0; 2]; 4]).count();
             if seed == 1 {
-                // A face out of its place is seen.
-                let i = l.slabs.iter().position(|s| s.size[0] == 1. && s.nudge[0] != [0; 2] && (WALL..WATER).contains(&s.meta[0])).unwrap();
-                l.slabs[i].nudge[0][0] ^= 1;
-                assert!(gap(&l.slabs).is_some());
+                // A face out of its place is seen, whichever it is; but for the few with a corner that nothing else touches.
+                let all: Vec<usize> = (0..l.slabs.len()).filter(|&i| { let s = &l.slabs[i]; in_place(s) && s.nudge[0] != [0; 2] && (WALL..WATER).contains(&s.meta[0]) }).step_by(3).collect();
+                let seen = all.iter().filter(|&&i| { l.slabs[i].nudge[0][0] ^= 1; let seen = gap(&l.slabs).is_some(); l.slabs[i].nudge[0][0] ^= 1; seen }).count();
+                assert!(all.len() > 20 && seen * 100 >= all.len() * 95, "depth {depth}: {seen} of {} are seen", all.len());
                 l.less = 0.5;
                 l.build(&f);
                 assert_eq!(gap(&l.slabs), None, "half as crooked");
