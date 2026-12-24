@@ -23,7 +23,7 @@ pub const HALL: usize = 200;
 enum Lie { Level, Well, Mound, Stage, Drop }
 
 /// Steps outwards from `seeds` over the tiles `on` allows. The seeds count as `first`.
-fn spread(w: usize, n: usize, seeds: Vec<usize>, first: i32, on: impl Fn(usize) -> bool) -> Vec<i32> {
+pub(crate) fn spread(w: usize, n: usize, seeds: Vec<usize>, first: i32, on: impl Fn(usize) -> bool) -> Vec<i32> {
     let mut d = vec![0; n];
     for &i in &seeds { d[i] = first; }
     let mut q = seeds;

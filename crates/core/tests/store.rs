@@ -177,7 +177,8 @@ fn what_is_let_out_finds_the_low_ground() {
             w.mobs.clear();
             let g = gate(&w);
             let (t, s) = (w.floor.things[g].clone(), w.stores.iter().find(|s| s.gate == g).unwrap().stuff);
-            let sill = { let o = t.out(); w.floor.ground_at(t.x + o.0 * 0.5, t.y + o.1 * 0.5) };
+            // In a cave the hollow is where the gate is: there it is the level of the doorways that nothing is to come up to.
+            let sill = { let o = t.out(); w.floor.ground_at(t.x + o.0 * 0.5, t.y + o.1 * 0.5) }.max(0.);
             let deepest = (0..w.floor.tiles.len()).filter(|&i| w.floor.room_at[i] == t.room as i16 && w.floor.tiles[i] == Tile::Floor).map(|i| w.floor.ground[i]).fold(9., f32::min);
             w.lab_open(g);
             let had = w.pools.all_of(s);
