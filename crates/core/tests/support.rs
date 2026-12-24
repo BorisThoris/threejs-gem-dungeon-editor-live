@@ -34,6 +34,16 @@ fn a_cut_rope_lets_the_lamp_down_on_who_is_under_it() {
 }
 
 #[test]
+fn a_lamp_that_is_out_spills_its_oil_and_sets_nothing_alight() {
+    let mut w = bare();
+    let (lamp, cleat) = w.lab_lamp((9.5, 7.5), (9.5, 2.02));
+    w.floor.things[lamp].on = false;
+    w.lab_break(cleat);
+    wait(&mut w, 4.);
+    assert!(w.floor.things[lamp].gone && w.fires.is_empty() && w.pools.all_of(Stuff::Oil) > 0.);
+}
+
+#[test]
 fn a_burnt_rope_does_as_well_and_so_does_a_burnt_post() {
     let mut w = bare();
     let (lamp, _) = w.lab_lamp((9.5, 7.5), (9.5, 2.02));

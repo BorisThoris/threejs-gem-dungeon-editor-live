@@ -29,9 +29,11 @@ impl World {
         let _ = write!(o, " owed={}", self.player.owed);
         if !self.sim.fell.is_empty() { let _ = write!(o, " fell={}", self.sim.fell); }
         let _ = write!(o, " {}", self.sky.to_text());
+        o += &self.snow.to_text();
         o += &self.ways.to_text();
         o += &self.odds.to_text();
         let _ = write!(o, " {}", self.player.wounds.to_text());
+        let _ = write!(o, " shield={} blades={}", crate::shields::to_text(self.player.gear.shield.as_ref()), self.player.gear.blades_text());
         self.sim.checkpoint = o;
     }
     /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
@@ -69,6 +71,8 @@ impl World {
         if p.places() > p.slots { p.gaps = 0; }
         p.known = ids(s, "known", Item::from_index);
         p.relics = ids(s, "relics", Relic::from_index);
+        p.gear.shield = get(s, "shield").and_then(crate::shields::from_text);
+        p.gear.blades_from(get(s, "blades").unwrap_or(""));
         let charge = ids(s, "charge", |n| [Charge::Blessed, Charge::Plain, Charge::Cursed].into_iter().find(|c| *c as usize == n));
         if charge.len() == w.lore.charge.len() { w.lore.charge = charge; }
         w.deeds = ids(s, "deeds", Deed::from_index);
@@ -78,6 +82,7 @@ impl World {
         w.sim.stolen = num::<f32>(s, "stolen").filter(|n| n.is_finite()).unwrap_or(0.).clamp(0., 100.);
         w.fate = crate::fate::Fate::from_text(get(s, "fate"), get(s, "tried"));
         w.sky = crate::sky::Sky::from_text(get(s, "sky"), w.seed);
+        w.snow = crate::snow::Snow::from_text(get(s, "snow"));
         w.ways = crate::ways::Ways::from_text(get(s, "ways"));
         w.ways.above |= depth == 0;
         (w.home, w.shown) = (home, shown);

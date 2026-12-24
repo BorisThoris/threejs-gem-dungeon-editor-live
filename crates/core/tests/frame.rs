@@ -174,7 +174,8 @@ fn what_warns_falls_or_is_seen_to_hold() {
             said += w.events.iter().filter(|e| e.kind == Ev::Holds).count();
             w.events.clear();
         }
-        assert!(!warned.is_empty() && w.building.falls.is_empty(), "{gone:?}");
+        assert!(w.building.falls.is_empty(), "{gone:?}");
+        assert_eq!(warned.is_empty(), w.building.fallen.is_empty(), "{gone:?}: a roof that warns comes down, if not all of it");
         for i in &warned { assert!(w.building.fallen.contains(i) || w.building.held.contains(i), "{gone:?}: nobody knows about {i}"); }
         assert_eq!(said > 0, !w.building.held.is_empty(), "{gone:?}");
         let text = w.lab_text(5, gem_core::scene::Place::Own);
@@ -182,7 +183,8 @@ fn what_warns_falls_or_is_seen_to_hold() {
         println!("{gone:?}: {} warned, {} down, held {:?}, said {said}", warned.len(), w.building.fallen.len(), w.building.held);
         (held, fell) = (held + w.building.held.len(), fell + w.building.fallen.len());
     }
-    assert!(held > 0 && fell > 0, "both happen: {held} and {fell}");
+    println!("{held} held, {fell} fell");
+    assert!(fell > 0);
 }
 
 /// Noise brings down what is about to come down anyway, and nothing else.
@@ -237,4 +239,26 @@ fn a_great_hall_comes_down() {
     wait(&mut w, 8.);
     assert!(w.building.falls.is_empty(), "it comes to rest");
     w.audit().unwrap();
+}
+
+/// Wherever somebody lights a bomb by a pillar on a real floor: either nothing is said of the roof, or some of it comes down.
+#[test]
+fn a_bomb_by_a_pillar_never_cries_wolf() {
+    let (mut said, mut quiet, mut wolf) = (0, 0, vec![]);
+    // In the first, a player saw one that cried and nothing came: in the shop, from between the pillar and the wall.
+    for (seed, step) in [(829_854u32, 1), (7, 5)] {
+        let f = Floor::generate(seed, 1, Options::default());
+        let all: Vec<(f32, f32)> = f.things.iter().filter(|t| !t.gone && holds_roof(t.kind)).map(|t| (t.x, t.y)).step_by(step).collect();
+        for (x, y) in all { for (dx, dy) in [(0.8, 0.), (-0.8, 0.), (0., 0.8), (0., -0.8), (1.5, 0.), (-1.5, 0.), (0., 1.5), (0., -1.5)] {
+            if !f.tile(x + dx, y + dy).open() { continue; }
+            let mut w = World::lab_on(f.clone());
+            w.mobs.clear();
+            w.lab_bomb(x + dx, y + dy);
+            let mut warned = false;
+            for _ in 0..480 { w.player.lives = 9; w.events.clear(); w.step(&Input::default()); warned |= w.building.falls.iter().any(|f| matches!(f.load, Load::Bay(_))); }
+            match (warned, w.building.fallen.len()) { (true, 0) => wolf.push((seed, x, y, dx, dy)), (true, _) => said += 1, (false, n) => { quiet += 1; assert_eq!(n, 0); } }
+        } }
+    }
+    println!("{said} warned and fell, {quiet} said nothing, for nothing: {} {:?}", wolf.len(), wolf.iter().take(8).collect::<Vec<_>>());
+    assert!(said > 0 && wolf.is_empty());
 }

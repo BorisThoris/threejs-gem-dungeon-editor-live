@@ -22,24 +22,30 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     if (d2 > r * r) { discard; }
     let l = normalize(to);
     let wrap = 0.12;
-    let facing = max((dot(n, l) + wrap) / (1.0 + wrap), 0.0);
-    let gloss = gloss_of(textureLoad(t0, px, 0).a);
+    let own = textureLoad(t0, px, 0);
+    // Into snow light goes some way and comes out on every side: how it stands to the lamp hardly matters.
+    let white = white_of(own.rgb);
+    var facing = max((dot(n, l) + wrap) / (1.0 + wrap), 0.0);
+    if (white > 0.0) { facing = mix(facing, max((dot(n, l) + 0.4) / 1.4, 0.0), white); }
+    let gloss = gloss_of(own.a);
     if (facing <= 0.0 && gloss < 0.1) { discard; }
     // A soft edge: a few rays to different parts of the flame.
     let from_ = p + n * vec3f(0.1, 0.1, 0.02);
-    let across = normalize(vec2f(-to.y, to.x) + vec2f(1e-4, 0.0)) * abs(m.color.a);
-    // The lamp in the hand is told by the sign.
-    let most = select(9.0, 0.14, m.color.a < 0.0);
+    let across = normalize(vec2f(-to.y, to.x) + vec2f(1e-4, 0.0)) * abs(m.color.a) * (1.0 + 3.0 * white);
+    // Light creeps on in snow, so no shadow on it has a sharp edge.
+    let shift = (bayer3(texel_of(p, n)) - 0.5) * white;
     let rays = i32(g.size.w);
+    // The lamp in the hand is where the air is parted.
+    let clear = select(1.0, parted_to(sqrt(d2)), m.color.a < 0.0);
     var open = 0.0;
     for (var k = 0; k < rays; k++) {
-        let f = (f32(k) + 0.5) / f32(rays) * 2.0 - 1.0;
-        open += reach(from_, vec3f(m.at.xy + across * f, m.at.z), most);
+        let f = (f32(k) + 0.5 + shift) / f32(rays) * 2.0 - 1.0;
+        // What the air on the way keeps is seen there: air.wgsl.
+        let got = passes(from_, vec3f(m.at.xy + across * f, m.at.z), most_of(m.color.a));
+        open += got.x * exp(-got.y * clear);
     }
     open /= f32(rays);
     if (open <= 0.0) { discard; }
-    // Smoke round what is lit, and round the flame, keeps some of it.
-    if (g.air.x > 0.0) { open *= 1.0 - 0.6 * g.air.x * clamp(max(smoke_at(p), 0.6 * smoke_at(m.at.xyz)), 0.0, 1.0); }
     let flat2 = max(dot(to.xy, to.xy), 1e-4);
     for (var k = 0; k < 8; k++) {
         let b = g.movers[k];
@@ -53,7 +59,8 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
             let two = g.under[k / 2];
             let own = select(two.xy, two.zw, k % 2 == 1);
             let soft = 0.04 + abs(m.color.a) * u;
-            let wide = min(b.z, most * (1.0 - u) * sqrt(flat2));
+            // As with what stands (`past`): close to the lamp in the hand a body hides no more than that allows.
+            let wide = min(b.z, most_of(m.color.a) * (1.0 - u) * sqrt(flat2));
             if (h > own.x) { open *= 1.0 - own.y * (1.0 - smoothstep(wide - soft, wide + soft, length(c - to.xy * u))); }
         }
     }
@@ -62,7 +69,30 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     // A lamp in the hand would burn out whatever comes close to it; eyes would have narrowed.
     let held = select(0.12 + 0.88 * smoothstep(0.2, 2.6, sqrt(d2)), 0.22 + 0.78 * smoothstep(0.5, 9.5, sqrt(d2)), m.color.a < 0.0);
     let half_ = normalize(l + normalize(g.eye.xyz - p));
-    let spec = pow(max(dot(n, half_), 0.0), 8.0 + 60.0 * gloss) * gloss * 1.4;
-    return vec4f(m.color.rgb * select(1.0, 0.8 + (1.1 + 2.2 * smoothstep(3.0, 11.0, sqrt(d2))) * g.hand_color[0].a * beam(normalize(p - g.eye.xyz)), m.color.a < 0.0) * held * (facing + spec) * fade * open / g.out_.y,
-        luma(m.color.rgb) * held * spec * fade * open / g.out_.y);
+    var spec = pow(max(dot(n, half_), 0.0), 8.0 + 60.0 * gloss) * gloss * 1.4;
+    // Wet ground is grains, some coarse and most fine, and each lies a little its own way: the few that happen to face half way
+    // between lamp and eye throw the flame back whole, near as pale as its core. Between a lamp and the eye there are more of those
+    // than to the sides, and so it makes a street by itself. Further off, where many grains share a pixel, it shows what they come
+    // to together: how many of them lie the way it takes. Some lie any way at all and are rounder and duller, or a lamp in the hand,
+    // which shines from where one looks, would find none; snow has none of those. Pools and glaze are smooth: they mirror (compose.wgsl).
+    var street = 0.0; var pale = 0.0;
+    if (n.z > 0.75 && gloss > 0.12 && gloss < 0.45) {
+        let coarse = floor(p.xy * PPU * 0.5);
+        let grain = select(floor(p.xy * PPU), coarse + 0.5, hash(coarse + 17.0) > 0.72);
+        let lies = (vec2f(hash(grain), hash(grain + 41.3)) + vec2f(hash(grain + 7.9), hash(grain + 83.1)) - 1.0) * 0.46;
+        let own = hash(grain + 5.7);
+        let any_way = gloss > 0.28 && hash(grain + 63.0) > select(0.9, 0.7, m.color.a < 0.0);
+        let up = 0.1 + 0.9 * sqrt(hash(grain + 7.9)); let round = TAU * hash(grain);
+        let face = select(normalize(n + vec3f(lies, 0.0)), vec3f(vec2f(cos(round), sin(round)) * sqrt(1.0 - up * up), up), any_way);
+        let one = smoothstep(0.4, 0.8, pow(max(dot(face, half_), 0.0), select(200.0, 60.0, any_way))) * (0.25 + 1.5 * own * own) * select(1.0, 0.45, any_way);
+        let slope = half_.xy / max(half_.z, 0.05) - n.xy / n.z;
+        let away = distance(p, g.eye.xyz);
+        let many = select(smoothstep(3.0, 8.0, away), smoothstep(7.0, 11.0, away), any_way);
+        street = mix(one, 0.09 * exp(-dot(slope, slope) * 14.0), many) * gloss * 45.0;
+        pale = mix(select(0.15 + 0.6 * own, 0.2 * own, any_way), 0.6, many);
+    }
+    let warm = m.color.rgb * select(1.0, 0.8 + (1.1 + 2.2 * smoothstep(3.0, 11.0, sqrt(d2))) * g.hand_color[0].a * beam(normalize(p - g.eye.xyz)), m.color.a < 0.0);
+    let back = mix(warm, vec3f(max(warm.r, max(warm.g, warm.b))), pale);
+    return vec4f((warm * (facing + spec) + back * street) * held * fade * open / g.out_.y,
+        luma(m.color.rgb) * held * (spec + street) * fade * open / g.out_.y);
 }

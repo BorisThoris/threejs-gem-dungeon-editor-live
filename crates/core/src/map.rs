@@ -102,6 +102,8 @@ pub enum ThingKind {
     Jar,
     /// It draws what is loose: see `lode`.
     Lodestone,
+    /// A lantern on a post by a road. `on` is the only word on whether it burns; it hangs out over the side it faces.
+    Lamppost,
     /// Hung up at home for something that was done. `n`: which `Deed`.
     Keepsake,
     /// A bare board on a wall, and what somebody sleeps on: see `house`.
@@ -168,6 +170,8 @@ pub struct Floor {
     pub walls: crate::masonry::Walls,
     /// It has edges, flights or decks, so heights count for feet, sight and shots. Built steps, a byte a tile, or empty. See `crate::heights`.
     pub tall: bool, pub treads: Vec<u8>,
+    /// What lies over the ground to walk on, which of them is over each tile (counted from 1, or no list at all), and what carries some of them up and down. See `crate::decks`.
+    pub decks: Vec<crate::decks::Deck>, pub deck_at: Vec<u16>, pub rafts: Vec<crate::decks::Raft>,
 }
 
 pub fn is_solid(k: ThingKind) -> bool {
@@ -175,12 +179,12 @@ pub fn is_solid(k: ThingKind) -> bool {
     if k == Bars { return true; }
     matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac
         | Jar | Lodestone
-        | Post
+        | Post | Lamppost
         | Coffer
         | Wonder | Oak | Pine | Birch)
 }
 pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask
-    | ThingKind::Post
+    | ThingKind::Post | ThingKind::Lamppost
     | ThingKind::Wonder) }
 /// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
 pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore
@@ -197,12 +201,18 @@ pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKin
 pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Post) }
 pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
     | ThingKind::Jar | ThingKind::Lodestone
-    | ThingKind::Sluice | ThingKind::Cleat | ThingKind::Bars
+    | ThingKind::Sluice | ThingKind::Cleat | ThingKind::Lamppost | ThingKind::Bars
     | ThingKind::Coffer
     | ThingKind::Wonder
     | ThingKind::Ledge | ThingKind::Bed) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
+/// Burns in something made for it, whoever lit it.
+pub fn is_hearth(t: &Thing) -> bool { matches!(t.kind, ThingKind::Brazier | ThingKind::Forge | ThingKind::Cauldron) && t.on }
+/// The `state` of a hearth the player has seen to. The dungeon's own burn low until then.
+pub const TENDED: u8 = 1;
+/// Burns, and the player has lit it, trimmed it or worked at it.
+pub fn is_kept_fire(t: &Thing) -> bool { is_hearth(t) && t.state == TENDED }
 
 /// Nothing in play sets these since the relics that did are gone; the type goes too once every branch that passes it is in.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -267,22 +277,28 @@ impl Floor {
     pub(crate) fn careful(&self) -> Vec<bool> { self.flood(self.start, false, true).into_iter().map(|d| d < u16::MAX).collect() }
     /// `careful` never sets foot on a trap.
     fn flood(&self, from: (f32, f32), force: bool, careful: bool) -> Vec<u16> {
-        let mut out = vec![u16::MAX; self.tiles.len()];
+        let tiles = self.tiles.len();
+        let mut out = vec![u16::MAX; tiles + self.decks.len()];
         if careful { for t in &self.things { if is_trap(t.kind) { out[self.idx(t.x, t.y)] = u16::MAX - 1; } } }
         let s = self.idx(from.0, from.1);
         out[s] = 0;
         let mut q = VecDeque::from([s]);
         while let Some(i) = q.pop_front() {
+            let at = self.tile_of(i);
             for d in [1, -1, self.w, -self.w] {
-                let n = (i as i32 + d) as usize;
-                if out[n] != u16::MAX || self.flags[n] & SOLID != 0 { continue; }
-                if self.tall && self.feet(i, n) != crate::heights::Go::Walk { continue; }
-                let door = self.door_at[n];
-                if door >= 0 && !force && self.doors[door as usize].kind != DoorKind::Door && self.doors[door as usize].kind != DoorKind::Arch { continue; }
-                out[n] = out[i] + 1;
-                q.push_back(n);
+                let next = (at as i32 + d) as usize;
+                // The ground there, and a deck over it.
+                for n in std::iter::once(next).chain(self.deck_over(next).map(|k| tiles + k)) {
+                    if out[n] != u16::MAX || n < tiles && self.flags[n] & SOLID != 0 { continue; }
+                    if self.tall && self.feet(i, n) != crate::heights::Go::Walk { continue; }
+                    let door = self.door_at[next];
+                    if door >= 0 && !force && self.doors[door as usize].kind != DoorKind::Door && self.doors[door as usize].kind != DoorKind::Arch { continue; }
+                    out[n] = out[i] + 1;
+                    q.push_back(n);
+                }
             }
         }
+        out.truncate(tiles);
         for d in &mut out { if *d == u16::MAX - 1 { *d = u16::MAX; } }
         out
     }
@@ -415,5 +431,6 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
         plan: Default::default(),
         walls: Default::default(),
         tall: false, treads: vec![],
+        decks: vec![], deck_at: vec![], rafts: vec![],
     }
 }
