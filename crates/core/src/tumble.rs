@@ -173,9 +173,9 @@ impl Limp {
                     let (mut deep, mut n) = (g.2 - p.2, v(0., 0., 1.));
                     for (at, r) in &under { let d = p - *at; let far = d.len(); if r - far > deep && far > 1e-4 { (deep, n) = (r - far, (d * (1. / far) + v(0., 0., 0.5)).norm()); } }
                     if deep <= 0. { continue; }
-                    // It is stopped; and what was in there already comes out slowly, and not with a leap.
+                    // It is stopped; and what was in there already comes out slowly, however many corners of it are in there, and not with a leap.
                     let (before, arm) = (was.put(*q), p - l.at);
-                    let press = deep.min((before - p).dot(n).max(0.) + EASES * h) / l.gives(arm, n);
+                    let press = ((before - p).dot(n) + EASES * h).clamp(0., deep) / l.gives(arm, n);
                     l.shift(arm, n * press);
                     // What lies on something does not slide on it for nothing.
                     let p = l.put(*q);
