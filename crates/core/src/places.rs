@@ -107,7 +107,7 @@ sorted_hidden! {
         walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, ear, to_errand, player_key, target_key, lure_key, nest_rev, errand_key, rounds,
         drips, songs, scent, noises, used, spans_ask, lamp_for, wards, warden, told_pull, told_husk, bought, heat_band, commission, rife, turn_at,
         draft_at, plate_under, door_shut_at, beat_t, same_side, live, heaps, crowd, spot, view, coming, salvaging, owing, pieces, feet, doused, sparks,
-        hiss_at, frost_at, felled, buried, stumps, trail, folk, caps, rot, glows, bitten, wild, bursts, gaps, iced, jolts, sprung, rained,
+        hiss_at, frost_at, felled, buried, stumps, trail, folk, caps, rot, glows, bitten, wild, bursts, gaps, iced, jolts, sprung, rained, darts, quivers,
     }
     run {
         books_used, lore_seed, stolen, why, trial, lab, draft, room, falls_free, closes, below, answers,

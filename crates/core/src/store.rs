@@ -35,7 +35,7 @@ impl World {
         self.floor.things[i].on = true;
         self.props.retain(|p| p.thing != i);
         let (x, y, room) = { let t = &self.floor.things[i]; (t.x, t.y, t.room) };
-        if broken { self.events.push(Event { kind: Ev::Smash, x, y, cells: Figure::Sluice as u64 + 1, ..Default::default() }); }
+        if broken { self.flies_off(Stuff::Wood, crate::flakes::colour(Stuff::Wood), 200, (x, y, 0.6), None, 2.4, 1.4); self.events.push(Event { kind: Ev::Smash, x, y, cells: Figure::Sluice as u64 + 1, ..Default::default() }); }
         self.emit(Ev::Flood, x, y, s as usize as f32);
         self.noise(x, y, HEARD, true);
         self.flow_frees(room);

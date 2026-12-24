@@ -652,9 +652,12 @@ impl World {
         let first = self.sim.pieces.len() as u32;
         if room { for (mid, w) in mid.iter().zip(&way) { self.sim.pieces.push(Piece { at: *mid, v: V(w.0, w.1, w.2), spin: w.3, t: 0., broken: false, done: false }); } }
         let within = self.within(blow.at.0, blow.at.1);
+        let mut unkept = crate::flakes::Tally::default();
+        // What the blow met first, and was stopped by.
+        let met = off.iter().find(|o| o.1).map(|o| b.skin[o.0].stuff);
         for (i, a) in &off {
             // Furniture is worth nothing to anybody: some of it lies there, and the rest is only seen to fly.
-            if blow.built && whim(*i ^ 0x33) > CRUMBS { continue; }
+            if blow.built && whim(*i ^ 0x33) > CRUMBS { unkept.add(&b.skin[*i]); continue; }
             let (at, s, mid, w) = (at(*i), b.skin[*i], mid[*a as usize], way[*a as usize]);
             let r = at - mid;
             let spin = w.3.cross(r);
@@ -668,6 +671,9 @@ impl World {
         s.warm = warm;
         let tilt = self.sim.swing_tilt;
         let at = mid[(n > 0) as usize];
+        let (spot, back) = ((at.0, at.1, at.2), (push.1).atan2(push.0) + std::f32::consts::PI);
+        self.off_all(&unkept, spot, (-push.0 * 1.6, -push.1 * 1.6, 1.3));
+        if let Some(s) = met.filter(|_| stopped > 0.25 || blow.built) { self.strikes_fire(s, spot, Some(back), stopped.max(crate::tuning::flakes::DULL_RING)); }
         self.prism_rings(f, at, stopped, blow.who);
         if stopped > 0.25 { self.events.push(Event { kind: Ev::Clang, x: at.0, y: at.1, h: at.2, n: stopped, cells: off.len() as u64, mob: blow.who.map(|w| w.0) }); }
         if !done && s.broke.len() >= HEARD { self.events.push(Event { kind: Ev::Crunch, x: place.0, y: place.1, h: place.2, n: self.sim.felt, cells: s.broke.len() as u64, mob: blow.who.map(|w| w.0) }); }

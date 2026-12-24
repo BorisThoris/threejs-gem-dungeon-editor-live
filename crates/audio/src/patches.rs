@@ -87,7 +87,7 @@ pub fn manner(ev: Ev) -> Manner {
         // Never the voices of a blow, and the fall itself has the music's place already.
         PieceDown | ComesApart => (4, 7., 0.),
         RatSqueak | ToadCroak | ToadPlop | BatsStir | WispCalls | Splash => (4, 5., 0.),
-        EnterRoom | Notice | MothSettles | Draft => (1, 4., 0.),
+        EnterRoom | Notice | MothSettles | Draft | Off => (1, 4., 0.),
         Drip => (1, 5., 0.),
         Sings => (1, 11., 0.),
         _ => (5, 5.5, 0.),
@@ -920,6 +920,8 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             if near > 0.9 { k.hiss(High, 2400., 900., 0.7, 0.001, 0.12, 0.6); k.thump(120., 30., 0.5, 1.); }
             for i in 0..4 { let w = 0.35 * i as f32 + 0.2 * k.roll(); k.t(Tone { src: Noise, pass: Some(Low), c: 260. * near + 90., cto: 60., ct: 1.6, q: 0.8, a: 0.05 + 0.1 * i as f32, h: 0.3, d: 1.5, amp: near * (0.9 - 0.18 * i as f32), at: at + w, ..T }); }
         }
+        // What breaks says so itself; this is only what flies.
+        Off => {}
         Notice => k.t(Tone { src: Noise, pass: Some(Band), c: 3200., q: 1.2, a: 0.006, d: 0.035, amp: 0.1, ..T }),
     }
 }
@@ -1034,5 +1036,5 @@ pub fn pour(kind: u8, s: f32, chord: [f32; 4], back: bool, k: &mut Kit) {
 pub fn every() -> impl Iterator<Item = Ev> {
     const { assert!(size_of::<Ev>() == 1) };
     // Safety: a fieldless enum with no explicit numbers counts up from 0, and `Notice` is the last of them.
-    (0..=Ev::Notice as u8).map(|i| unsafe { std::mem::transmute::<u8, Ev>(i) }).filter(|e| *e != Ev::Grain)
+    (0..=Ev::Notice as u8).map(|i| unsafe { std::mem::transmute::<u8, Ev>(i) }).filter(|e| !matches!(e, Ev::Grain | Ev::Off))
 }

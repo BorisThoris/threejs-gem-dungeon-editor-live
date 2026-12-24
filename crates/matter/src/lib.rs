@@ -200,7 +200,7 @@ figures! {
     Spikes DartPlate Plate Web Snare Rattle Bomb Ward Gem Key Oil Charges Scroll
     WSword WSpear WAxe WPistol WBlunderbuss RChit RHook RGlove RFlint RCant RCut
     DartBolt ArenaArm
-    Torch Banner Shelf Vein TorchStub BarrelStump CrateStump
+    Torch Banner Shelf Vein TorchStub
     /// What rooms made of something are furnished with. A cauldron tips over with `Open`, the way it faces.
     Forge Anvil Tub Cask Cauldron Sac
     /// What holds something back or up. A sluice's gate goes up with `Open`; it is lit when what is behind it is.

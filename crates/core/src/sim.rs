@@ -96,6 +96,8 @@ pub struct Hidden {
     pub rounds: Vec<((usize, u32), Field)>,
     /// Dart plates that somebody other than the player has trodden on.
     pub sprung: Vec<usize>,
+    /// Darts in the air, and how many have come out for each plate.
+    pub darts: Vec<crate::darts::Dart>, pub quivers: Vec<(usize, u8)>,
     /// What had come down onto this floor when it was opened, as a save says it.
     pub fell: String,
     /// Only for comparing: see `World::lab_falls_free`.
@@ -109,7 +111,7 @@ crate::pack::pack!(Hidden {
     rng, walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, player_key, target_key, noises, stride, loud_at, struck, still, lamp_for,
     wards, warden, bought, heat_band, lab, books_used, draft_at, next_id, plate_under, door_shut_at, beat_t, same_side, lure_key, nest_rev, lore_seed, checkpoint,
     pitch, swing_tilt, stolen, pulled, told_husk, edge, told_dull, coming, pieces, doused, sparks, hiss_at, frost_at, beat, sink, to_errand, errand_key,
-    caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, jolts, wants, sprung, rained, buried, scent, soothes_at, bursts, commission, rounds, answers,
+    caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, jolts, wants, sprung, darts, quivers, rained, buried, scent, soothes_at, bursts, commission, rounds, answers,
     drips, songs, reels_until, closes, force, fell, falls_free, fell_on, used, spans_ask, felt, rung, live, fist, brews, turn_at, told_pull,
 } anew {
     // Filled for each noise before anybody asks it. `World::save_again` gives it its size.
@@ -248,6 +250,8 @@ impl World {
         self.props.clear();
         self.slab = Default::default();
         self.lost.clear();
+        self.sim.darts.clear();
+        self.sim.quivers.clear();
         self.lying.clear();
         self.pools = crate::wet::Pools::dry(&self.floor, self.pools.rev);
         // Before anybody asks what is wet: till then it is the water of the floor before.
@@ -463,6 +467,7 @@ impl World {
         let _rows = gem_matter::trial::read(self.sim.trial);
         self.shown();
         self.why_begin();
+        let said = self.events.len();
         self.phase_t += DT;
         match self.phase {
             Phase::Play => {}
@@ -526,6 +531,7 @@ impl World {
         self.light_up();
         if self.phase == Phase::Play { self.prompt = self.target().map(|t| t.1); }
         self.fate_step();
+        self.flakes_step(said);
         self.why_mark("the rest");
         self.why_end();
     }
@@ -600,7 +606,7 @@ impl World {
         let gloomy = time < self.player.gloom_until;
         if input.lamp {
             if gloomy { self.say("The lantern will not catch. Find a lit brazier."); }
-            else if self.player.lamp_up { self.player.lamp_up = false; self.player.raise = 0.; self.emit(Ev::LampDown, x, y, 0.); }
+            else if self.player.lamp_up { self.player.lamp_up = false; self.player.raise = 0.; self.goes_out(x, y, 0.); }
             else if self.player.oil < RAISE_OIL { self.say("Too little in the lantern to raise it."); self.emit(Ev::Deny, x, y, 0.); }
             else { self.player.lamp_up = true; self.player.raise = 0.; self.player.oil -= RAISE_OIL; self.emit(Ev::LampUp, x, y, 0.); }
         }
@@ -792,6 +798,7 @@ impl World {
         self.emit(Ev::Shoot, x, y, self.player.weapon as usize as f32);
         self.noise(x, y, w.noise, true);
         self.gas_muzzle();
+        if !ether { let far = crate::nav::ray(&self.floor, x, y, face, 1.2); self.gas_pour(gem_matter::Stuff::Ash, x + face.cos() * far * 0.9, y + face.sin() * far * 0.9, crate::tuning::flakes::POWDER * if w.balls > 1 { 1.7 } else { 1. }, crate::tuning::flakes::POWDER_EACH); }
         // Where the charge comes down is settled before the ball has killed whoever stands there.
         let charge = ether.then(|| self.comes_down(x, y, face));
         let mut mobs = std::mem::take(&mut self.mobs);
@@ -827,7 +834,7 @@ impl World {
                 if let Some(d) = meet(t.x, t.y, 0.38).filter(|d| lined(if tall { self.floor.foot_of(t) } else { 0. }, *d - if t.kind == ThingKind::Torch && mob.is_none() { 0.2 } else { 0. }, far, mob.is_none() && thing.is_none()) && !behind(if is_hung(t.kind) { nav::WAIST } else { LOW_MIDDLE }, *d)) { (far, mob, thing) = (d, None, Some(i)); }
             }
             let mound = if tall || mob.is_some() || thing.is_some() { None } else { self.floor.mound_ahead((x, y, eye), a, tilt, far) };
-            if let Some(d) = mound { self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h: 0.02, ..Default::default() }); continue; }
+            if let Some(d) = mound { self.flies_off(gem_matter::Stuff::Earth, crate::flakes::colour(gem_matter::Stuff::Earth), 26, (x + dx * d, y + dy * d, 0.02), Some(a + std::f32::consts::PI), 1.4, 1.6); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h: 0.02, ..Default::default() }); continue; }
             // Whoever is behind a piece has it in front of them.
             let shard = self.shard_ahead(a, far);
             if let Some((k, d)) = shard { let h = (EYE_H - 0.1 + self.sim.pitch.tan() * d).clamp(0.05, 2.5); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.shard_cut(k, w.damage, a, cut); continue; }
@@ -916,6 +923,7 @@ impl World {
         if self.time < self.player.safe_until || self.phase != Phase::Play { return false; }
         if self.shielded(&s, fx, fy) { return false; }
         let n = self.turned_aside(power(self.cycle).min(self.player.lives), fx, fy);
+        if n > 0 { self.bleeds_out(n, fx, fy); }
         self.lose(n, by, fx, fy);
         self.wounded(&s, n, fx, fy);
         true
@@ -978,8 +986,10 @@ impl World {
         let Some((Target::Thing(i), _)) = self.target() else { return };
         (self.floor.things[i].on, self.floor.things[i].state) = (false, 0);
         let (x, y) = (self.floor.things[i].x, self.floor.things[i].y);
-        self.emit(Ev::LampDown, x, y, 1.);
+        self.goes_out(x, y, 1.);
     }
+    /// A flame has been put out, and its wick or its coals smoke.
+    pub(crate) fn goes_out(&mut self, x: f32, y: f32, n: f32) { self.emit(Ev::LampDown, x, y, n); self.gas_pour(gem_matter::Stuff::Ash, x, y, crate::tuning::flakes::WICK * (1. + n), 1.); }
     /// The thing Use would act on, and what the prompt says about it.
     pub(crate) fn target(&self) -> Option<(Target, Prompt)> {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
@@ -1010,7 +1020,7 @@ impl World {
             let d = (l.at.0 - x).hypot(l.at.1 - y);
             let off = turn(l.at.0, l.at.1, d);
             if d > USE_REACH || off > 1.1 || !self.level_with(l.at.0, l.at.1) { continue; }
-            if let Some(text) = self.offers_suit(l) { offer(d + off * 1.4 - 0.3, Target::Suit(l.id), text.into(), l.at.0, l.at.1, true); }
+            if let Some(text) = self.offers_suit(l).or_else(|| self.offers_dart(l)) { offer(d + off * 1.4 - 0.3, Target::Suit(l.id), text.into(), l.at.0, l.at.1, true); }
         }
         for (i, dr) in self.floor.doors.iter().enumerate() {
             let c = dr.center();
@@ -1213,7 +1223,7 @@ impl World {
             Brazier => {
                 let lit = !t.on;
                 (self.floor.things[i].on, self.floor.things[i].state) = (lit, if lit { TENDED } else { 0 });
-                self.emit(if lit { Ev::LampUp } else { Ev::LampDown }, x, y, 1.);
+                if lit { self.emit(Ev::LampUp, x, y, 1.); } else { self.goes_out(x, y, 1.); }
             }
             Font => {
                 self.floor.things[i].on = true;
@@ -1542,6 +1552,7 @@ impl World {
                 _ => {}
             }
         }
+        self.darts_step();
         if plate != self.sim.plate_under { self.sim.plate_under = plate; if let Some(i) = plate { self.tread(i); } }
     }
 
@@ -1594,6 +1605,7 @@ impl World {
 
     pub(crate) fn boom(&mut self, x: f32, y: f32) {
         self.emit(Ev::Boom, x, y, BOMB_RADIUS);
+        self.gas_pour(gem_matter::Stuff::Ash, x, y, crate::tuning::flakes::BOMB_SMOKE, crate::tuning::flakes::BOMB_EACH);
         self.shatter(x, y, BOMB_RADIUS);
         self.chars(x, y, BOMB_RADIUS * 0.6, 255.);
         self.noise(x, y, noise::BOMB, false);

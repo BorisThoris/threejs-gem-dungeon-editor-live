@@ -332,9 +332,8 @@ impl Renderer {
         self.outside += (outside - self.outside) * if new { 1. } else { 1. - (-dt * 6.).exp() };
         if self.grass.frame(world, &self.level, eye, dt) { self.gpu.send_blades(&self.grass.blades, &self.grass.anew); }
         if let Some(w) = world.filter(|w| w.floor.under_sky(eye[0], eye[1])) { let l = &self.level; self.fx.open_air(w, eye, dt, |x, y| l.ground_at(x, y)); }
-        else { self.fx.air(&mix, eye[0] - 8., eye[1] - 8., 16., 16., dt); }
-        self.fx.ground(floor, [eye[0], eye[1]], dt);
-        if let Some(w) = world { self.fx.breath(w, eye, self.cam.fwd, dt); }
+        else { self.fx.motes(world, floor, [eye[0], eye[1]], dt); }
+        if let Some(w) = world { self.fx.glints(w, [eye[0], eye[1]], dt); self.fx.breath(w, eye, self.cam.fwd, dt); }
         self.fx.step(dt, floor, time);
         self.streams.frame(&self.gpu, world, &mut self.fx, eye, dt);
         self.pools.frame(&self.gpu, world, self.lens, dt);

@@ -1579,6 +1579,9 @@ pub mod traps {
     /// How far a dart flies, how high, and what it does to furniture.
     pub const ROW: f32 = 12.;
     pub const DART_H: f32 = 1.;
+    /// Tiles a second that it flies, and how many there are behind a wall.
+    pub const DART_FLIES: f32 = 26.;
+    pub const QUIVER: u8 = 6;
     pub const DART_CHIPS: i32 = 1;
 }
 /// Alcoves behind bars: see `crate::cages`.
@@ -2837,6 +2840,36 @@ pub mod odd {
     pub const DRY: u32 = 3;
     /// How many of the last found are not drawn again yet.
     pub const LAST: usize = 3;
+}
+
+/// What flies off what is struck: see `crate::flakes`.
+pub mod flakes {
+    /// Further from the player than this nobody says it.
+    pub const SEEN: f32 = 16.;
+    /// As hard as this, and iron strikes fire on it (`Ring::hard`); and how many filings the hardest blow gives.
+    pub const STRIKES: f32 = 0.9;
+    pub const FILINGS: f32 = 70.;
+    /// How hard the least blow counts that strikes fire at all.
+    pub const DULL_RING: f32 = 0.35;
+    /// Grains of a wall or a roof that comes down, beyond those that stay.
+    pub const FALLS: u32 = 360;
+    /// Drops of blood to a life lost.
+    pub const BLEEDS: u32 = 26;
+    /// Tilefuls of smoke that a charge of powder makes, a bomb, and a flame that is put out; and of steam a drop on something hot, and
+    /// water that is as warm as it can be without boiling.
+    pub const POWDER: f32 = 0.34;
+    pub const BOMB_SMOKE: f32 = 4.;
+    pub const WICK: f32 = 0.15;
+    pub const DROP_STEAM: f32 = 0.12;
+    pub const WISP: f32 = 0.12;
+    /// The most of it that one tile takes, of a shot and of a bomb: the first is less than makes anybody cough.
+    pub const POWDER_EACH: f32 = 0.35;
+    pub const BOMB_EACH: f32 = 0.7;
+    /// Grains to a tileful, where it comes out and before it has spread.
+    pub const PUFFS: f32 = 800.;
+    /// What a spore cap lets go; and the glass of a lantern, for which the bank has no row.
+    pub const SPORES: [u8; 3] = [220, 172, 126];
+    pub const PANE: [u8; 3] = [255, 226, 170];
 }
 
 /// Who sings out of doors: see `song`. Hours of the day, seconds, tiles.
