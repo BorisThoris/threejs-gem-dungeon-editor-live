@@ -54,12 +54,14 @@ impl World {
     /// tried from this one on until there is one.
     pub fn lab_room(seed: u32, what: crate::made::Made) -> World {
         let of = |f: &Floor| f.made.iter().find(|m| m.what == what).map(|m| m.room);
-        let (f, r) = (0..600).find_map(|k: u32| { let f = Floor::generate(seed.wrapping_add(k / 3), k % 3 + 1, Options::default()); let r = of(&f)?; Some((f, r)) }).unwrap_or_else(|| panic!("no floor has {what:?}: does its room ever get filled?"));
+        let (f, r) = if what == crate::made::Made::Draft { let f = crate::plans::lab_floor(seed); let r = of(&f).expect("it was drawn for that"); (f, r) } else { (0..600).find_map(|k: u32| { let f = Floor::generate(seed.wrapping_add(k / 3), k % 3 + 1, Options::default()); let r = of(&f)?; Some((f, r)) }).unwrap_or_else(|| panic!("no floor has {what:?}: does its room ever get filled?")) };
         let mut w = World::lab_on(f);
         w.mobs.retain(|m| m.room == r as i32 && m.kind != MobKind::Warden && !crate::beings::made(m.kind));
         // Just inside a door, looking at what it is made of: the door from which that is in sight, and nearest.
         let f = &w.floor;
         let wet: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Water).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).collect();
+        // A room with nothing wet or lying in it is looked at in its middle.
+        let wet = if wet.is_empty() { (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).collect() } else { wet };
         let mid = f.made.iter().find(|m| m.what == what).and_then(|m| m.lies.first()).map_or_else(|| (wet.iter().map(|p| p.0).sum::<f32>() / wet.len() as f32, wet.iter().map(|p| p.1).sum::<f32>() / wet.len() as f32), |l| (l.x, l.y));
         let inside = |p: &(f32, f32)| { let i = f.idx(p.0, p.1); f.room_at[i] == r as i16 && f.flags[i] & SOLID == 0 };
         let ways = f.doors.iter().filter(|d| d.kind != DoorKind::Crack).flat_map(|d| { let (x, y) = d.center(); [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].map(|(a, b)| (x + a, y + b)) }).filter(inside);

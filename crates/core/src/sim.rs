@@ -63,6 +63,9 @@ pub struct Hidden {
     /// When it may be said again that balm is at work.
     pub soothes_at: f32, /// Where a jar of poison has burst in this step.
     pub bursts: Vec<(f32, f32)>,
+    /// What the lab's own creature is. None in a run.
+    pub draft: Option<&'static gem_matter::sheet::Sheet>, /// ...and its own room.
+    pub room: Option<&'static crate::plans::Plan>,
 
     /// What is on its way to the store; walls that came down here; doors frozen shut, and until when; and what Draw has called.
     pub salvaging: crate::craft::Store, /// And what Mend has made that nobody has paid for, on this floor.
@@ -156,7 +159,7 @@ impl World {
         self.sim = Hidden {
             rng: Some(Rng::named(self.seed, &format!("play{depth}:{}", self.cycle))), dirty: true, books_used: old.books_used, lore_seed: old.lore_seed, stolen: old.stolen,
             to_player: f(), to_target: f(), to_lure: f(), to_nest: f(), ear: f(), to_errand: f(), errand_key: (usize::MAX, 0), next_id: 1, door_shut_at: vec![0.; self.floor.doors.len()],
-            player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), why: old.why, trial: old.trial, ..Default::default()
+            player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), why: old.why, trial: old.trial, draft: old.draft, room: old.room, ..Default::default()
         };
         let p = &mut self.player;
         (p.x, p.y) = self.floor.start;
@@ -360,6 +363,7 @@ impl World {
     pub fn step(&mut self, input: &Input) {
         let input = &input.sane();
         let _rows = gem_matter::trial::read(self.sim.trial);
+        self.shown();
         self.why_begin();
         self.phase_t += DT;
         match self.phase {

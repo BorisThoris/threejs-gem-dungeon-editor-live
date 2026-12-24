@@ -136,7 +136,11 @@ pub enum MobKind { Warden, Harrier, Bonehand, Rat, Moth, Bats, Toad, Cutpurse, S
     /// They were here first. One hunts by what it hears and feels, the other grazes on what the walls are made of.
     Olm, Chiton,
     /// The few who live above: see `crate::folk`.
-    Smith, Lamplighter, Watcher }
+    Smith, Lamplighter, Watcher,
+    /// From here on they are sheets, and the first is the lab's: see `crate::kept`.
+    Draft,
+    Wick,
+}
 #[derive(Clone, Copy, Debug)]
 pub struct Spawn { pub kind: MobKind, pub x: f32, pub y: f32, pub room: usize }
 
