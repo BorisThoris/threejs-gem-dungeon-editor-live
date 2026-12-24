@@ -155,10 +155,11 @@ impl World {
         yes(f.made.iter().all(|m| m.room < rooms && m.smith.is_none_or(|t| t < things) && m.lies.iter().all(|l| on(l.x, l.y) && l.from.is_none_or(|t| t < things))))?;
         yes(f.nature.cells.is_empty() || f.nature.w > 0 && f.nature.h > 0 && f.nature.cells.len() as i64 == f.nature.w as i64 * f.nature.h as i64)?;
 
-        yes((0..=FLOORS + 1).contains(&self.depth) && self.ways.sane() && self.depth == f.depth && s.rng.is_some() && self.cycle < 1000)?;
+        yes((0..=FLOORS + 1).contains(&self.depth) && self.ways.sane() && self.depth == f.depth && s.rng.is_some() && self.cycle <= 9999)?;
         yes(on(p.x, p.y) && on(p.px, p.py) && f.tile(p.x, p.y).open() && room(p.room) && p.vx.abs().max(p.vy.abs()) < HIGH)?;
         yes((1..100).contains(&p.lives) && (1..100).contains(&p.max_lives) && p.slots <= 16 && p.items.len() <= p.slots && p.weapons.contains(&p.weapon) && (0..=CHARGES_MAX).contains(&p.charges))?;
         yes({ let mut q = Player { items: p.items.clone(), gaps: p.gaps, slots: p.slots, ..Default::default() }; q.tidy_gaps(); q.gaps == p.gaps && q.places() <= q.slots })?;
+        yes(self.mobs.iter().map(|m| (m.z, m.pz, m.vz)).chain([(p.z, p.pz, p.vz)]).all(|z| z.0.abs().max(z.1.abs()).max(z.2.abs()) < HIGH) && [0, n].contains(&f.treads.len()) && s.drips.sane(n))?;
         yes([p.owed, p.gems, p.keys, p.kits, self.toll, self.stats.taken, self.stats.spent].iter().all(|n| n.abs() < 1_000_000))?;
         let items = crate::data::Item::ALL.len();
         yes([self.lore.unknown.len(), self.lore.tint.len(), self.lore.charge.len()] == [items; 3] && s.heat_band < HEAT_BANDS.len())?;
@@ -170,13 +171,14 @@ impl World {
         yes(self.mobs.iter().all(|m| near(m.x, m.y) && near(m.px, m.py) && on(m.tx, m.ty)))?;
         yes(self.mobs.iter().all(|m| room(m.room) && m.id < s.next_id && (m.gone || m.mode == Mode::Dead || m.maw.len() < GRAINS_MAX)))?;
         yes(self.mobs.iter().all(|m| m.wits.wants.is_none_or(|t| t < things) && m.wits.want.is_none_or(|a| a.row < crate::appetite::APPETITES.len() && on(a.x, a.y))))?;
-        yes(self.mobs.iter().all(|m| m.wits.water.into_iter().chain(m.wits.balm).chain(m.wits.heard).all(|p| on(p.0, p.1))))?;
+        yes(self.mobs.iter().all(|m| m.wits.water.into_iter().chain(m.wits.balm).chain(m.wits.heard).chain(m.wits.turn.fire).chain(m.wits.turn.root).all(|p| on(p.0, p.1))))?;
         yes(self.mobs.iter().all(|m| m.soul.home.into_iter().chain(m.soul.mark.map(|k| (k.x, k.y))).all(|p| near(p.0, p.1))))?;
         yes(self.mobs.iter().all(|m| m.wits.gropes.sane(near)) && s.bursts.iter().all(|b| on(b.0, b.1)))?;
         yes(self.mobs.iter().map(|m| m.body.ill).chain([p.ill]).all(|n| (0. ..=crate::tuning::poison::MOST).contains(&n)) && (0. ..=crate::tuning::poison::HEART).contains(&p.mends))?;
         yes([0, rooms].contains(&self.life.climes.len()) && self.life.cries.iter().all(|c| near(c.x, c.y) && c.about.is_none_or(|a| near(a.0, a.1))))?;
         yes(self.mobs.iter().enumerate().all(|(i, m)| self.mobs[..i].iter().all(|o| o.id != m.id)))?;
-        yes(self.lost.len() < 1000 && self.lost.iter().all(|l| l.id < s.next_id && l.shard.as_ref().is_none_or(|q| q.kin() < s.next_id) && on(l.at.0, l.at.1) && l.parts.len() == gem_matter::plan(l.figure).parts && l.body.skin.len() == gem_matter::plan(l.figure).slots.len() && l.shard.as_ref().is_none_or(|s| s.sane(l))))?;
+        let below = self.fallen.iter().filter_map(|f| if let crate::ground::What::Piece(l) = &f.what { Some(&**l) } else { None });
+        yes(self.fallen.len() < 1000 && self.lost.len() < 1000 && self.lost.iter().chain(below).all(|l| l.id < s.next_id && l.shard.as_ref().is_none_or(|q| q.kin() < s.next_id) && on(l.at.0, l.at.1) && l.parts.len() == gem_matter::plan(l.figure).parts && l.body.skin.len() == gem_matter::plan(l.figure).slots.len() && l.shard.as_ref().is_none_or(|s| s.sane(l))))?;
         yes(self.fires.iter().all(|f| tile(f.x, f.y)) && s.noises.iter().all(|n| on(n.x, n.y)) && s.glows.iter().all(|g| on(g.0, g.1)))?;
         yes(self.props.iter().all(|q| q.body.skin.len() == crate::props::stance(&f.things[q.thing]).map_or(0, |s| gem_matter::plan(s.0).slots.len())) && self.props.iter().enumerate().all(|(i, q)| self.props[..i].iter().all(|o| o.thing != q.thing)))?;
         let b = &self.building;
@@ -211,7 +213,8 @@ impl World {
         crate::past::takes_over(self, [0; 6]);
         self.smoke.next_again();
         let (f, s) = (&self.floor, &mut self.sim);
-        s.ear = crate::nav::Field::new(f);
+        // Sound goes over edges.
+        s.ear = crate::nav::Field { feet: None, ..crate::nav::Field::new(f) };
         s.to_player.again(f, &s.walk, s.player_key.1 == s.rev);
         s.to_target.again(f, if s.target_key.2 { &s.thru } else { &s.shun }, s.target_key.1 == s.rev);
         s.to_lure.again(f, &s.walk, s.lure_key.1 == s.rev);

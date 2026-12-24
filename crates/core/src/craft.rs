@@ -58,8 +58,8 @@ fn list(all: impl Iterator<Item = String>) -> String { let v: Vec<String> = all.
 
 impl Bound {
     pub(crate) fn brought(k: &crate::data::Kit) -> Bound { let mut b = Bound::default(); b.edges[Weapon::Sword as usize] = k.edge.map(|stuff| Edge { stuff, left: EDGE_TAKES }); b }
-    /// Seconds from one swing of it to the next.
-    pub fn takes(&self, w: Weapon) -> f32 { w.info().windup + w.info().recovery * self.hone(w).map_or(1., |h| h.heft) }
+    /// Seconds from one swing of it to the next, for an arm so many times as slow as a whole one.
+    pub fn takes(&self, w: Weapon, slow: f32) -> f32 { w.info().windup + w.info().recovery * self.hone(w).map_or(1., |h| h.heft) * slow }
     pub fn hone(&self, w: Weapon) -> Option<&'static Hone> { self.edges[w as usize].and_then(|e| e.stuff.hone()) }
     /// Changes whenever what a blade looks like does, and fits in 18 bits.
     pub(crate) fn look(&self, w: Weapon) -> u32 {
@@ -170,6 +170,8 @@ impl World {
     /// put out, as ever; an anvil that can do nothing yet with what has been gathered is still worth a look at what it would take.
     pub fn bench_asks(&self) -> Option<Bench> {
         let b = self.bench()?;
+        // Whoever bleeds has something else to do with the coals.
+        if b.coals && self.sears_here() { return None; }
         let edge = self.player.gear.bound.edges[self.player.weapon as usize].is_some();
         let n = b.jobs.iter().filter(|j| j.can.is_ok() && match j.work { Work::Snuff => false, Work::Bind(_) => !(b.coals && edge && self.forge().is_none()), Work::Mend { .. } => true }).count();
         // A gun has no edge to look anything up for.

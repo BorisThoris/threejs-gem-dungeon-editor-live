@@ -333,6 +333,9 @@ pack_tuple!(R 0 a 1 b 2 c);
 pack!(Part { at, turn });
 use gem_matter::looks::Stain;
 pack!(Stain { char, eaten, rust, rime });
+use gem_matter::{arms::Force, damp::Damp};
+pack!(Force { edge, point, blunt, weight });
+pack!(Damp { wet, cold, of, with, share });
 pack_all!(Stuff Figure);
 pack_enum!(Act { Idle, Walk, Attack, Stagger, Dead, Sleep, Rise, Carry, Kneel, Cast, Dive, Down, Under, Stir, Fly, Open });
 

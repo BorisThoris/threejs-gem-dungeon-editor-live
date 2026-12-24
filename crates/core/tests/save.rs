@@ -449,6 +449,115 @@ fn nothing_is_forgotten() {
     for k in 0..80 { w.step(&Input { attack: k == 0, aim: Some(-std::f32::consts::FRAC_PI_2), pitch: -((EYE_H - 0.1) / 1.2).atan(), ..Default::default() }); }
     (w.building.held, w.building.eased) = (vec![w.floor.idx(9.5, 5.5)], w.time);
     on("iron tried in blood", w, &|w| w.notice.contains("leave each other alone") && w.building.held.len() == 1);
+    // Somebody soaked and somebody frozen, a barrel full of oil, and what has been cut off the one that is wet.
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    for (x, deed) in [(9.5, soaking::Deed::Soak(Stuff::Water)), (12.5, soaking::Deed::Freeze)] { w.lab_beast(MobKind::Bonehand, x, 6.); assert!(w.lab_damp(deed, x, 6., 0.4, 1.2) > 0); }
+    let i = w.lab_rest(ThingKind::Barrel, 6.5, 6.5);
+    let of = w.floor.things[i].id;
+    assert!(w.lab_damp(soaking::Deed::Soak(Stuff::Oil), 6.5, 6.5, 0.4, 9.) > 0);
+    for _ in 0..40 {
+        w.player.lives = 9;
+        w.step(&Input::default());
+        if w.lost.iter().any(|l| l.body.damped()) { break; }
+        let (x, y) = (w.mobs[0].x, w.mobs[0].y);
+        for h in 1..16 { let a = aim(&w, x, y, h as f32 * 0.1); if w.lab_harm(Harm::Cut, 3, 1.2, Some(Zone::ArmR), &a).is_ok() { break; } }
+    }
+    on("wet, frozen and full of oil", w, &|w| w.mobs.iter().filter(|m| m.body.damped() && m.body.dampens()).count() > 1 && w.lost.iter().any(|l| l.body.damped()) && w.prop(of).is_some_and(|p| p.body.damped()));
+    // Everything that can be the matter with the player, on the full setting.
+    let mut w = World::lab(5);
+    w.set_bites(wounds::Bites::Full);
+    for (a, much) in wounds::Ail::ALL.into_iter().zip([0.9, 0.7, 0.5, 0.8, 0.6]) { w.lab_wound(a, much); }
+    for k in 0..90 { w.player.lives = 9; w.step(&about(k)); }
+    on("wounded all over", w, &|w| w.player.wounds.bites == wounds::Bites::Full && wounds::Ail::ALL.iter().all(|a| w.player.wounds.of(*a) > 0.));
+    // A cinder that has half set; and what the others have in mind who change.
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.lab_beast(MobKind::Cinder, 9.5, 6.);
+    for k in 0..240 { w.player.lives = 9; if k % 20 == 0 { let (x, y) = (w.mobs[0].x, w.mobs[0].y); w.lab_pour(Stuff::Water, x, y); } w.step(&Input::default()); if w.mobs[0].wits.turn.set > 0.1 { break; } }
+    w.lab_light(12.5, 6.5);
+    w.step(&Input::default());
+    on("a cinder that sets", w, &|w| w.mobs.iter().any(|m| (0.01..1.).contains(&m.wits.turn.set)) && !w.fires.is_empty());
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    for (k, x) in [(MobKind::Prism, 6.5), (MobKind::Briar, 9.5), (MobKind::Mimic, 12.5), (MobKind::Wick, 14.5)] { w.lab_beast(k, x, 5.5); }
+    for k in 0..60 { w.player.lives = 90; w.step(&about(k)); }
+    let at = w.time;
+    for m in &mut w.mobs { let t = &mut m.wits.turn; (t.grows_at, t.cracks_at, t.root, t.root_at, t.known) = (at + 3., at + 1., Some((8.5, 8.5)), at + 2., true); }
+    on("a prism, a briar, a mimic and a wick", w, &|w| w.mobs.len() == 4 && w.mobs.iter().all(|m| m.wits.turn.known && m.wits.turn.root.is_some()));
+    // The Warden in the middle of counting.
+    let mut w = World::new(1, Delver::ALL[0]);
+    w.player.gems = 9;
+    let mut heard = 0.;
+    for _ in 0..60 * 200 { w.player.lives = 9; w.events.clear(); w.step(&Input::default()); if let Some(e) = w.events.iter().find(|e| e.kind == Ev::Knock) { heard = e.n; } if heard == 4. { break; } }
+    on("the Warden at its fourth knock of nine", w, &|_| heard == 4.);
+    // A drop on its way down from the roof of a cistern.
+    let mut w = World::lab_room(3, made::Made::Cistern);
+    let falls = |w: &World| w.grains.iter().any(|g| g.stuff == Stuff::Water && g.h > 0.5 && g.vh < 0.);
+    for _ in 0..60 * 60 { if falls(&w) { break; } w.player.lives = 9; w.step(&Input::default()); }
+    on("a drop from the roof", w, &falls);
+    // The ground has gone, with somebody hurt, a gem and a piece of somebody on it, and none of them has landed yet; and the player after them.
+    let mut w = (1..200).map(|s| World::new(s, Delver::ALL[0])).find(|w| w.floor.things.iter().filter(|t| t.kind == ThingKind::Slab).count() > 1).expect("one in two hundred has some");
+    w.mobs.clear();
+    let slabs: Vec<(usize, f32, f32)> = w.floor.things.iter().filter(|t| t.kind == ThingKind::Slab).map(|t| (t.id, t.x, t.y)).collect();
+    let (i, x, y) = slabs[0];
+    w.lab_beast(MobKind::Bonehand, x, y);
+    w.step(&Input::default());
+    let id = w.mobs[0].id;
+    let gone = |w: &World| ground::open(&w.floor.things[i]);
+    let mut on_it = false;
+    for k in 0..1200 {
+        if gone(&w) && !w.fallen.is_empty() { break; }
+        if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id && !m.gone) { (m.x, m.y, m.hp) = (x, y, 60); m.set(Mode::Stagger); m.timer = 99.; }
+        if !on_it {
+            let (px, py) = (w.player.x, w.player.y);
+            (w.player.x, w.player.y) = (x + 1.2, y);
+            for h in 1..16 { let a = aim(&w, x, y, h as f32 * 0.1); if w.lab_harm(Harm::Cut, 1, 1.2, Some(Zone::ArmR), &a).is_ok() { break; } }
+            (w.player.x, w.player.y) = (px, py);
+            if let Some(l) = w.lost.first_mut() { let by = V(x - l.at.0, y - l.at.1, 0.); for p in &mut l.parts { p.at = p.at + by; } l.at = l.at + by; on_it = true; let mut t = w.floor.things[i].clone(); (t.id, t.kind, t.n, t.state) = (w.floor.things.len(), ThingKind::Gem, 1, 0); w.floor.things.push(t); }
+        }
+        w.player.lives = 9;
+        w.step(&if k % 2 == 0 { Input::default() } else { Input { aim: Some(1.), ..Default::default() } });
+    }
+    use ground::What;
+    let has = |w: &World| [w.fallen.iter().any(|f| matches!(&f.what, What::Mob { body, .. } if !body.skin.is_empty())), w.fallen.iter().any(|f| matches!(f.what, What::Thing(ThingKind::Gem, _))), w.fallen.iter().any(|f| matches!(f.what, What::Piece(_)))];
+    println!("fallen: {:?}", w.fallen);
+    on("what the ground took with it", w.clone(), &|w| has(w) == [true; 3]);
+    let (j, x, y) = *slabs.iter().rfind(|s| !ground::open(&w.floor.things[s.0])).expect("some of it still stands");
+    for _ in 0..1200 { if w.floor.things[j].state == ground::GOING { break; } w.player.lives = 9; (w.player.x, w.player.y) = (x, y); w.step(&Input::default()); }
+    let mut below = 0;
+    let end = plays_on(w.clone(), 12., "the ground going under the player", |w, _| { below = w.depth; Input::default() });
+    assert!((below, end.phase) == (2, Phase::Play) && end.mobs.iter().any(|m| m.kind == MobKind::Bonehand && m.hp < m.max_hp || !m.body.skin.is_empty()), "nobody fell: {below}");
+    on("the ground going under the player", w, &|w| w.depth == 1 && w.floor.things[j].state == ground::GOING && has(w) == [true; 3]);
+    // Off a gallery, and somebody else on it.
+    let mut w = World::lab_levels(7);
+    w.lab_beast(MobKind::Bonehand, 14.5, 3.5);
+    w.lab_stand(12.5, 3.5);
+    for _ in 0..27 { w.step(&Input { my: 1., aim: Some(std::f32::consts::FRAC_PI_2), ..Default::default() }); }
+    on("in the air off a gallery", w.clone(), &|w| w.floor.tall && !w.floor.treads.is_empty() && w.player.vz < 0. && w.player.z > 0.5 && w.mobs.iter().any(|m| m.z > 1.));
+    for _ in 0..60 { if w.player.vz == 0. { break; } w.step(&Input::default()); }
+    on("just come down", w, &|w| w.player.vz == 0. && w.player.z == 0.);
+    // Bars that a weight on the pan has begun to lift.
+    let (mut w, bars, pan) = World::lab_cage(5, Stuff::Iron);
+    (w.player.x, w.player.y) = (7.5, 5.5);
+    for _ in 0..200 { w.step(&Input::default()); if w.floor.things[bars].t > 0. { break; } }
+    on("somebody on the pan", w, &|w| w.floor.things[pan].state > 0 || w.floor.things[bars].t > 0.);
+    // Snow, and a place that the ground keeps free of it.
+    let mut w = World::lab_glade(3, sky::Weather { hour: 12., cloud: 1., snow: 1., warm: -6., ..Default::default() });
+    let (x, y) = (w.player.x, w.player.y);
+    w.sky_warms(x + 2., y, 3.);
+    for k in 0..200 { w.step(&about(k)); }
+    on("a warm place in the snow", w, &|w| w.sky.hearth(x + 2., y) > 0.);
+    // The shopkeeper has had what he was short of, and has paid.
+    let mut w = World::new(404, Delver::Vagrant);
+    w.mobs.clear();
+    let t = w.floor.things.iter().find(|t| t.kind == ThingKind::Shopkeeper).expect("a shop").clone();
+    let a = (0..16).map(|k| k as f32 * std::f32::consts::TAU / 16.).find(|a| nav::ray(&w.floor, t.x, t.y, *a, 1.4) >= 1.3 && w.floor.tile(t.x + a.cos() * 1.1, t.y + a.sin() * 1.1).open()).expect("room in front of him");
+    (w.player.x, w.player.y) = (t.x + a.cos() * 1.1, t.y + a.sin() * 1.1);
+    for o in &mut w.floor.things { if o.kind == ThingKind::Stand { o.gone = true; } }
+    w.lab_store(w.wanted().expect("he wants something").stuff, 60);
+    for k in 0..6 { w.step(&Input { aim: Some(a + std::f32::consts::PI), use_: k == 3, ..Default::default() }); }
+    on("a commission that is paid", w, &|w| w.wanted().is_none() && w.player.gems > 0);
     println!("{done} set-ups");
     assert!(never.is_empty(), "a fall without these: {never:?}");
     assert!(wrong.is_empty(), "these do not stand as they say: {wrong:?}");
@@ -693,4 +802,11 @@ fn a_save_is_small_and_quick() {
         assert!(text.len() < most, "{what}: {} letters", text.len());
         assert!(w.grains.len() <= GRAINS_MAX);
     }
+}
+
+#[test]
+fn zz_line() {
+    let mut line = World::new(11, Delver::ALL[0]).checkpoint().to_string();
+    for (key, is) in [("depth", "2"), ("items", "0,1,3"), ("known", "0,3"), ("charges", "6"), ("lives", "2"), ("max", "4"), ("gems", "3"), ("taken", "9"), ("spent", "6"), ("oil", "71.5"), ("ether", "37.5"), ("relics", "1"), ("store", "Iron:40,Bone:10"), ("deeds", "1"), ("wounds", "0.5,0,0.25,0,0.3,1.5")] { line = line.split(' ').map(|p| match p.split_once('=') { Some((k, _)) if k == key => format!("{k}={is}"), _ => p.to_string() }).collect::<Vec<_>>().join(" "); }
+    println!("LINE {}", World::resume(&line).unwrap().checkpoint());
 }

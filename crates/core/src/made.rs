@@ -24,19 +24,25 @@ pub enum Made { /// Sleepers lying in black water, and a dry way round them.
     /// Where the rare things are kept: a stone that draws, a jar that must not be opened.
     Reliquary, /// A gate with water behind it, over a hollow where they sleep, and a cask of oil to go on top.
     Sluice, /// The same with slag behind it, and a tub to make a way over that.
-    Slagvault }
-crate::pack::pack_enum!(Made { Cistern, Oilstore, Smithy, Nest, Kitchen, Overgrown, Rot, Still, Sump, Reliquary, Sluice, Slagvault });
+    Slagvault,
+    /// From here on they are sheets, and the first is the lab's: see `crate::plans`.
+    Draft,
+    Washhouse,
+}
+crate::pack::pack_enum!(Made { Cistern, Oilstore, Smithy, Nest, Kitchen, Overgrown, Rot, Still, Sump, Reliquary, Sluice, Slagvault, Draft, Washhouse });
 impl Made {
-    pub const ALL: [Made; 10] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot,
+    pub const ALL: [Made; 11] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot,
         Made::Sluice, Made::Slagvault,
         Made::Still,
         // `Sump` and `Reliquary` are not built yet: whoever builds one puts it here, and in `Place::ALL`.
+        Made::Washhouse,
     ];
     pub fn name(self) -> &'static str { match self { Made::Cistern => "cistern", Made::Oilstore => "oilstore", Made::Smithy => "smithy", Made::Nest => "nest", Made::Kitchen => "kitchen", Made::Overgrown => "overgrown", Made::Rot => "rot",
         Made::Sluice => "sluice", Made::Slagvault => "slagvault",
         Made::Still => "still",
         Made::Sump => "sump",
         Made::Reliquary => "reliquary",
+        m => crate::plans::name(m).expect("whatever is not named here is a sheet"),
     } }
     pub fn named(s: &str) -> Option<Made> { Made::ALL.into_iter().find(|m| m.name() == s) }
     /// Said once, on the way in: what it is, and a little of what that means.
@@ -54,6 +60,7 @@ impl Made {
             Made::Reliquary => "Dust and nails are creeping over the floor to that stone. And something here is stoppered very tight.",
             Made::Sluice => "A gate in the wall, and it weeps. Whatever is behind it would find them where they lie.",
             Made::Slagvault => "An iron tap, too hot to touch, and a crust under it where it has run before.",
+            m => crate::plans::of(m).map_or("", |p| p.line),
         }
     }
     /// Where it is most at home. Elsewhere it turns up less often.
@@ -64,10 +71,11 @@ impl Made {
             Made::Still => matches!(b, Timber | Bone),
             Made::Sump => matches!(b, Cistern | Stone),
             Made::Reliquary => matches!(b, Stone | Ember),
+            m => crate::plans::of(m).is_some_and(|p| p.suits.contains(&b)),
         }
     }
     /// Some need more of a room than others, and are asked for sooner.
-    pub(crate) fn rare(self) -> f32 { match self { Made::Smithy => 0.6, Made::Cistern => 0.3, _ => 0. } }
+    pub(crate) fn rare(self) -> f32 { match self { Made::Smithy => 0.6, Made::Cistern => 0.3, m => crate::plans::of(m).map_or(0., |p| p.rare) } }
     /// Its floor goes down in the middle, for what is let into it.
     pub fn sinks(self) -> bool { matches!(self, Made::Sluice | Made::Slagvault) }
 }
@@ -130,6 +138,6 @@ impl World {
         for m in mobs.iter_mut().filter(|m| m.fightable() && m.h < 1. && (m.x - x).hypot(m.y - y) < BURSTS) { self.wound(m, 1, (m.y - y).atan2(m.x - x), 0.3, Cut::None); }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if (self.player.x - x).hypot(self.player.y - y) < BURSTS { self.hurt("a sac that burst too near", x, y); }
+        if (self.player.x - x).hypot(self.player.y - y) < BURSTS { self.struck_and("a sac that burst too near", x, y, crate::wounds::Strike::SPLASH, crate::wounds::Ail::Burn, crate::tuning::wounds::BILE_BURNS); }
     }
 }

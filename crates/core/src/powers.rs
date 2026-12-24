@@ -45,7 +45,7 @@ impl Cold { /// Of the power.
     fn set(at: Spot) -> Cold { Cold { at, r: SET_REACH, arm: f32::MAX } } }
 
 /// The stuff most of a thing is made of, of those that are kept.
-fn made_of(f: Figure) -> Option<Stuff> {
+pub(crate) fn made_of(f: Figure) -> Option<Stuff> {
     let mut n = Store::count();
     for s in &plan(f).slots { if s.stuff.hone().is_some() { n[s.stuff as usize] += 1; } }
     (0..n.len()).max_by_key(|i| (n[*i], usize::MAX - i)).filter(|i| n[*i] > 0).map(|i| Stuff::ALL[i])
@@ -187,6 +187,7 @@ impl World {
         m.body.leak = 0.;
         for i in 0..m.body.skin.len() { let s = m.body.skin[i]; if s.held && meet(s.stuff, Stuff::Water) == Some((Meet::Temper, true)) { m.body.warms(i, 0, BRITTLE); } }
         for i in 0..m.body.skin.len() { m.body.rime(p, i, true); }
+        self.change_chilled(m);
         // The Warden and the Crown have braced themselves against worse.
         if !matches!(m.kind, MobKind::Warden | MobKind::Crown) && m.mode != Mode::Sleep { self.lets_go(m); m.reel(SET_STUNS); }
     }
@@ -289,7 +290,7 @@ impl World {
             self.free(s.loose(x, y, 0.6 + (i % 11) as f32 * 0.08, (dx / d * 2.5 - dy * u, dy / d * 2.5 + dx * u, 1.5), m.kind == MobKind::Warden));
         }
         if light {
-            (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, dx / d * (d - 0.9), dy / d * (d - 0.9), 0.2, &self.sim.walk);
+            self.mob_slides(m, dx / d * (d - 0.9), dy / d * (d - 0.9), 0.2, false);
             m.reel(0.8);
         }
     }
