@@ -1633,7 +1633,7 @@ impl World {
             else if is_breakable(t.kind) || t.kind == ThingKind::Boards { self.smashed(i, Some((x, y))); }
             else if holds_roof(t.kind) || in_stone(t.kind) {
                 if !clear(&self.floor, x, y, t.x, t.y, false) { continue; }
-                if t.kind == ThingKind::Ore { self.torn_out(i, crate::tuning::secrets::BOMB); continue; }
+                if is_set(t.kind) { self.torn_out(i, crate::tuning::secrets::BOMB); continue; }
                 let roof = holds_roof(t.kind);
                 if !self.blasted(i, (x, y)) { continue; }
                 // What nothing rests on is no longer that thing at once, and gives up what was in it.
@@ -1747,12 +1747,12 @@ impl World {
                 ThingKind::Font if is_hearth(t) => (0.35, 5.5, LightKind::Brazier),
                 ThingKind::Font if !t.on => (0.8, 3.6, LightKind::Font),
                 ThingKind::Ward => (0.4, 5., LightKind::Ward),
-                ThingKind::Ore => { let Some(r) = self.glim_light(t) else { continue }; (1.6, r, LightKind::Glim) }
+                ThingKind::Glim => { let Some(r) = self.glim_light(t) else { continue }; (1.6, r, LightKind::Glim) }
                 ThingKind::Bomb if t.on => (0.3, 2.4, LightKind::Bomb),
                 _ => continue,
             };
             // Torches hang on a wall face; their light starts just in front of it.
-            let off = if matches!(t.kind, ThingKind::Torch | ThingKind::Stairs | ThingKind::Ore) { let o = t.out(); (o.0 * 0.25, o.1 * 0.25) } else if t.kind == ThingKind::Lamppost { (t.face.cos() * 0.42, t.face.sin() * 0.42) } else { (0., 0.) };
+            let off = if matches!(t.kind, ThingKind::Torch | ThingKind::Stairs | ThingKind::Glim) { let o = t.out(); (o.0 * 0.25, o.1 * 0.25) } else if t.kind == ThingKind::Lamppost { (t.face.cos() * 0.42, t.face.sin() * 0.42) } else { (0., 0.) };
             out.push(Light { x: t.x + off.0, y: t.y + off.1, h, radius, kind });
         }
         // The nearest few flames speak for the rest.

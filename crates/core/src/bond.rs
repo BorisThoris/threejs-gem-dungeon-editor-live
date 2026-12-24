@@ -66,6 +66,8 @@ pub fn stands_out(way: &Way, own: u32, side: usize) -> i32 {
     if dice(own, side as i32 * 4 + 2, 2) == 0 { v } else { -v.min(BACK) }
 }
 
+/// The first of the two ways in which rock lies that was dug into.
+pub const ROCK: u8 = 5;
 /// What stands in every tile, for `Walls` to keep from the day the floor is made.
 pub fn plots(f: &Floor) -> Vec<Plot> {
     if f.is_land() { return vec![]; }

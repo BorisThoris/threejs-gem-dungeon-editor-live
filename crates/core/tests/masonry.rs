@@ -616,19 +616,25 @@ fn nothing_out_of_a_wall_hangs_in_the_air() {
     assert!(n > 300 && moving * 50 < n, "{moving} of {n} find no rest");
 }
 /// A piece that lay on another comes down when that is gone, whatever took it.
+/// How high over the ground the lowest grain of a fallen piece is.
+fn underside(l: &gem_core::lost::Lost) -> f32 {
+    let p = gem_matter::plan(l.figure);
+    (0..l.body.skin.len()).filter(|i| l.body.skin[*i].held && !p.slots[*i].thin).map(|i| l.parts[p.slots[i].part as usize].put(p.slots[i].at).2).fold(f32::MAX, f32::min)
+}
 #[test]
 fn what_lay_on_a_piece_that_goes_comes_down() {
     let mut tried = 0;
-    for s in 0..6 { for biome in [Biome::Stone, Biome::Timber] {
+    for s in 0..6 { for biome in [Biome::Stone, Biome::Timber, Biome::Moss] { for (from, to) in [(0.5, 2.), (0.3, 1.2)] {
         let mut w = World::lab_walls(5 + s, biome, 1);
-        w.lab_blocks_out(7, 8, 0.5, 2.);
+        w.lab_blocks_out(7, 8, from, to);
         go(&mut w, &Input::default(), 12.);
-        // The highest, and all that lies lower beside it.
-        let Some((id, at)) = w.lost.iter().filter(|l| l.rests && l.at.2 > 0.5).max_by(|a, b| a.at.2.total_cmp(&b.at.2)).map(|l| (l.id, l.at)) else { continue };
+        // One that touches the floor nowhere, and all that lies lower beside it.
+        let Some((id, at)) = w.lost.iter().filter(|l| l.rests && underside(l) > 0.1).max_by(|a, b| underside(a).total_cmp(&underside(b))).map(|l| (l.id, underside(l))) else { continue };
         w.lost.retain(|l| l.id == id);
         tried += 1;
         go(&mut w, &Input::default(), 2.);
-        assert!(w.lost.iter().all(|l| l.at.2 < 0.45), "{biome:?}: it lay at {:.2} and is at {:?} with nothing under it", at.2, w.lost.iter().map(|l| l.at.2).collect::<Vec<_>>());
-    } }
+        assert!(w.lost.iter().all(|l| underside(l) < 0.05), "{biome:?}: it lay at {at:.2} and is at {:?} with nothing under it", w.lost.iter().map(underside).collect::<Vec<_>>());
+    } } }
+    println!("{tried} lay on others");
     assert!(tried > 0, "nothing ever lay on anything");
 }

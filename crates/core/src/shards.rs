@@ -606,7 +606,7 @@ impl World {
     pub(crate) fn leaves_stump(&mut self, i: usize) {
         let t = &self.floor.things[i];
         let (Some((f, face)), rooted) = (crate::props::stance(t), in_stone(t.kind) || crate::green::is_tree(t.kind)) else { return };
-        if t.kind == ThingKind::Ore { return; } // kind: what a seam is worth is paid out where it is torn out, and must not lie there again.
+        if crate::map::is_set(t.kind) { return; } // kind: what a seam is worth is paid out where it is torn out, and must not lie there again.
         let Some(k) = self.props.iter().position(|p| p.thing == i && p.body.left > 0) else { return };
         let (mut b, sunk) = { let p = &mut self.props[k]; let rev = p.body.rev; (std::mem::replace(&mut p.body, Body::of(f, false, rev)), p.sunk) };
         let mut parts = vec![];
@@ -634,6 +634,8 @@ impl World {
     /// That piece was knocked out by a blow. It will not break into others any more: leant on or struck, it is dust. And it costs
     /// nobody a heart who struck it, until it has lain.
     pub(crate) fn shard_spent(&mut self, k: usize) { if let Some(s) = &mut self.lost[k].shard { (s.worn, s.yours) = (WEARS + 1, true); } }
+    /// It came down after what somebody knocked out, and costs them no heart either until it has lain.
+    pub(crate) fn shard_theirs(&mut self, k: usize) { if let Some(s) = &mut self.lost[k].shard { s.yours = true; } }
     /// A bay of the roof over a tile, whose underside was at `top`: one slab of what that is built of, in time to be down when
     /// whoever is under it is struck.
     pub(crate) fn slab_falls(&mut self, x: f32, y: f32, top: f32, tile: usize) {
@@ -674,7 +676,7 @@ impl World {
     /// A thing goes to pieces where it stands, all that is left of it, away from `from`.
     pub(crate) fn falls_apart(&mut self, i: usize, from: Option<(f32, f32)>) {
         let t = &self.floor.things[i];
-        if t.kind == ThingKind::Ore { return; } // kind: what a seam is worth is paid out where it is torn out, and must not lie there again.
+        if crate::map::is_set(t.kind) { return; } // kind: what a seam is worth is paid out where it is torn out, and must not lie there again.
         let (x, y, face) = (t.x, t.y, crate::props::stance(t).map_or(t.face, |s| s.1));
         let mut parts = vec![];
         let k = self.props.iter().position(|p| p.thing == i);

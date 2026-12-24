@@ -97,6 +97,27 @@ mod tests {
         let text = include_str!("shaders/air.wgsl");
         for line in [format!("const COARSE: i32 = {COARSE};"), format!("const DAY: vec2f = vec2f({:?}, {:?});", DAY.0, DAY.1)] { assert!(text.contains(&line), "{line}"); }
     }
+    /// Steam whose grain was nothing just there was mixed as nothing over nothing, and the bloom made the whole sky of a room black of it.
+    #[test]
+    fn whatever_hangs_in_the_air_is_mixed_in_without_dividing_by_nothing() {
+        use naga::{BinaryOperator, Expression, Literal, MathFunction};
+        let module = naga::front::wgsl::parse_str(concat!(include_str!("shaders/common.wgsl"), "\n", include_str!("shaders/high_floor.wgsl"), "\n", include_str!("shaders/reach.wgsl"), "\n", include_str!("shaders/air.wgsl"))).unwrap();
+        for name in ["mixed", "air_at", "gas_at", "smoke_at"] {
+            let of = &module.functions.iter().find(|(_, f)| f.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("no {name}")).1.expressions;
+            let more = |e| matches!(of[e], Expression::Literal(Literal::F32(v)) if v > 0.);
+            for (_, e) in of.iter() {
+                let Expression::Binary { op: BinaryOperator::Divide, right, .. } = *e else { continue };
+                let mut by = right;
+                while let Expression::Splat { value, .. } = of[by] { by = value; }
+                let safe = more(by) || matches!(of[by], Expression::Constant(_)) || matches!(of[by], Expression::Math { fun: MathFunction::Max, arg, arg1: Some(b), .. } if more(arg) || more(b));
+                assert!(safe, "{name} divides by what can be nothing: {:?}", of[by]);
+            }
+        }
+        // And whoever reads a pixel for its neighbours too takes none that is no number.
+        for (text, reads) in [(include_str!("shaders/air.wgsl"), "textureLoad(t0"), (include_str!("shaders/bloom.wgsl"), "box4(at, ")] {
+            for line in text.lines().filter(|l| l.contains(reads)) { assert!(line.contains("sound("), "{line}"); }
+        }
+    }
     /// Light in the air goes with the morning and comes with the evening, a little at a time, and by day it costs nothing.
     #[test]
     fn by_day_a_lamp_is_not_seen_in_the_air_and_it_fades_before_it_is_left_out() {

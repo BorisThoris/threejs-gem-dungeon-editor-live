@@ -741,8 +741,9 @@ pub mod minds {
     pub const CLUB_TRIES: f32 = 4.;
     pub const CLUB_AGAIN: f32 = 6.;
     pub const CLUB_GRAINS: usize = 170;
-    /// Less than this much of what its hand is made for is no weapon.
-    pub const STUMP: f32 = 0.35;
+    /// Less than this much of what its hand is made for is no weapon. With just so much it is not `able::UNARMED` any more, and
+    /// the far end of a snapped sword is a little over it.
+    pub const STUMP: f32 = 0.32;
     /// How long the weapon of one who is dead lies there whole for others to take.
     pub const LOOT_LASTS: f32 = 45.;
     /// How much of a blow plates on straps take, and how much more it does where they are gone.
@@ -816,8 +817,7 @@ pub mod frame {
     pub const SHORED: f32 = 0.55;
     /// The same for a pillar: what it was made for is so much of what crushes it.
     pub const SAFE: f32 = 0.25;
-    /// How far past the mark each round goes, how many rounds there are in a step, and in the first reckoning at most.
-    pub const EAGER: f32 = 1.6;
+    /// How many rounds there are in a step, and in the first reckoning at most.
     pub const ROUNDS: usize = 6;
     pub const SETTLES: usize = 400;
     /// Seconds a bay has to have been over before it is going.
@@ -1167,7 +1167,7 @@ pub mod able {
     /// Less of its heart than this and it ends; it sees less than this and is blind; its weapon is less than this and is none.
     pub const BEATS: f32 = 0.2;
     pub const BLIND: f32 = 0.33;
-    pub const UNARMED: f32 = 0.2;
+    pub const UNARMED: f32 = 0.15;
 }
 
 /// What a hand can do in the lab. See `crate::tries`.
@@ -1987,20 +1987,22 @@ pub mod stream {
 pub mod masonry {
     /// A block takes so much of the root of what its stuff bears pressed and pulled: two good blows of a sword for one of
     /// stone in a whole wall. So much of that is left to one that nothing holds.
-    pub const TOUGH: f32 = 1. / 90.;
+    pub const TOUGH: f32 = 1. / 139.;
     pub const ALONE: f32 = 0.3;
-    /// So many blocks at the most feel one blow.
-    pub const OUT_OF: usize = 2;
+    /// So much of a wall at the most feels one blow, in blocks of half a tile each way.
+    pub const OUT_OF: f32 = 4.;
+    /// So many seconds after a blow, and so near to it, what comes down is still the work of whoever struck.
+    pub const AT_IT: f32 = 4.;
+    pub const AT_IT_R: f32 = 2.;
     /// A bomb, in the same measure, right beside it.
-    pub const BLAST: f32 = 24.;
+    pub const BLAST: f32 = 16.;
     /// What is left of a stuff's strength where two of its blocks meet.
     pub const MORTAR: f32 = 0.8;
     /// What the roof puts on each block at the top, in grains of stone, as it was built: a good bay's worth over the four.
     pub const ROOF: f32 = 1200.;
-    /// How much stiffer they are one on the other than side by side; how far past the mark each round goes; how many there are in
+    /// How much stiffer they are one on the other than side by side; how many rounds there are in
     /// a step, and at once when something has gone.
     pub const STIFF: f32 = 12.;
-    pub const EAGER: f32 = 1.5;
     pub const ROUNDS: usize = 6;
     pub const SETTLES: usize = 24;
     /// Seconds a joint stands being asked too much, and between one that goes and the next.
@@ -2027,13 +2029,13 @@ pub mod masonry {
     /// The same for what hangs and is about to fall: that is always said, once for all that goes together.
     pub const SAYS_AGAIN: f32 = 0.4;
     /// What cuts a block through, in what a grain of its stuff costs an edge: wood is sooner cut than broken, stone never.
-    pub const CUTS: f32 = 1.;
+    pub const CUTS: f32 = 0.8;
     /// How high over the ground flames eat a wall; how much of a block of what burns best goes in a second; every so many steps.
     pub const FLAME: f32 = 2.;
     pub const BURNS: f32 = 0.35;
     pub const BURNS_EVERY: u32 = 15;
-    /// So many pieces lie so near each other; any more there go to bits.
-    pub const HEAP: usize = 2;
+    /// So much of a wall, in blocks of half a tile each way, lies so near together; any more there goes to bits.
+    pub const HEAP: f32 = 2.;
     pub const HEAP_R: f32 = 0.8;
     /// Pieces that come out in one step.
     pub const OUTS: usize = 3;
@@ -2043,8 +2045,6 @@ pub mod masonry {
     /// How far a stone may reach into a tile that is open, and how wide a gap is to see through, in grains.
     pub const TOOTH: i32 = 3;
     pub const LOOKS: i32 = 6;
-    /// However small one is, it stands as much as so large a part of half a tile each way.
-    pub const SMALLEST: f32 = 0.2;
 }
 /// What the years before anybody came did to what was built: see `crate::age`.
 pub mod age {
@@ -2093,12 +2093,15 @@ pub mod bond {
         pub joint: i32, pub jump: i32, pub corner: i32, /// Of a thousand so many stand out so far at most, from the commonest on. As many sit back, but none further than `BACK`.
         pub out: &'static [(u32, i32)] }
     /// Cut stone, stone squared by the hammer, whatever lay about, brick, and beams.
-    pub const WAYS: [Way; 5] = [
+    /// And rock that somebody dug into, by turns, so that the next tile's is another's.
+    pub const WAYS: [Way; 7] = [
         Way { seed: 1, splits: &[&[12, 12], &[14, 10], &[10, 14], &[13, 11]], head: &[&[14, 10]], long: 22, stray: 60, least: 12, lap: 5, joint: 1, jump: 0, corner: 1, out: &[(800, 1), (1000, 2)] },
         Way { seed: 2, splits: &[&[10, 14], &[8, 9, 7], &[6, 10, 8], &[13, 11], &[9, 5, 10], &[15, 9], &[7, 7, 10]], head: &[&[14, 10], &[8, 6, 10], &[5, 9, 10]], long: 21, stray: 88, least: 6, lap: 4, joint: 1, jump: 34, corner: 2, out: &[(620, 2), (880, 4), (975, 7), (1000, 10)] },
         Way { seed: 3, splits: &[&[7, 9, 8], &[10, 6, 8], &[5, 8, 11], &[12, 12], &[6, 6, 5, 7], &[9, 15]], head: &[&[8, 6, 10], &[6, 8, 10], &[5, 9, 10]], long: 17, stray: 96, least: 5, lap: 3, joint: 2, jump: 46, corner: 3, out: &[(520, 3), (830, 5), (965, 8), (1000, 11)] },
         Way { seed: 4, splits: &[&[4, 4, 4, 4, 4, 4]], head: &[&[4, 5, 5, 5, 5]], long: 22, stray: 18, least: 4, lap: 2, joint: 1, jump: 0, corner: 1, out: &[(850, 1), (985, 2), (1000, 5)] },
         Way { seed: 5, splits: &[&[12, 12], &[14, 10], &[10, 14]], head: &[&[14, 10]], long: 30, stray: 70, least: 10, lap: 6, joint: 1, jump: 0, corner: 1, out: &[(900, 1), (1000, 2)] },
+        Way { seed: 6, splits: &[&[12, 12], &[14, 10], &[10, 14], &[8, 16]], head: &[&[14, 10], &[8, 6, 10]], long: 17, stray: 96, least: 6, lap: 3, joint: 1, jump: 0, corner: 3, out: &[(520, 3), (830, 5), (965, 8), (1000, 11)] },
+        Way { seed: 7, splits: &[&[12, 12], &[14, 10], &[10, 14], &[8, 16]], head: &[&[14, 10], &[8, 6, 10]], long: 17, stray: 96, least: 6, lap: 3, joint: 1, jump: 0, corner: 3, out: &[(520, 3), (830, 5), (965, 8), (1000, 11)] },
     ];
     pub const BACK: i32 = 6;
     /// The tile's height in which doors end, and how high in it.
