@@ -131,7 +131,7 @@ fn there_is_never_more_of_it_than_can_be_looked_after() {
 }
 
 /// Whether somebody across the room has seen the player yet, in so many seconds.
-fn seen(w: &World) -> bool { !w.gas_hides(9.5, 3.5, w.player.x, w.player.y) }
+fn seen(w: &World) -> bool { !w.air_hides((w.player.x, w.player.y, w.player.z + 1.25), (9.5, 3.5, w.floor.ground_at(9.5, 3.5) + 1.2)) }
 #[test]
 fn steam_hides_and_then_it_does_not() {
     let mut w = room();

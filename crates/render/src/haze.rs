@@ -75,6 +75,17 @@ mod tests {
         let r: Vec<String> = (1..5).map(|k| format!("{:?}", airs(k).rises)).collect();
         for says in [format!("GAS_RISES: vec4f = vec4f({});", r.join(", ")), format!("GAS_DEEP: vec2f = vec2f({:?}, {:?});", DEEP.0, DEEP.1), format!("GAS_EDGE: f32 = {EDGE:?};"), format!("GAS_ROOM: f32 = {ROOM:?};")] { assert!(text.contains(&says), "{says}"); }
     }
+    /// What is hidden from the player is hidden from the guards: `World::air_takes`.
+    #[test]
+    fn the_picture_hides_as_much_as_the_rules_do() {
+        use gem_core::{lightway::{MIST, MIST_DEEP, MIST_THINS, TAKES}, smoke::airs};
+        let (air, common) = (include_str!("shaders/air.wgsl"), include_str!("shaders/common.wgsl"));
+        let said = |text: &str, from: &str| -> Vec<f32> { text.split_once(from).expect(from).1.split_once(';').unwrap().0.trim_end_matches(')').split(',').map(|v| v.trim().parse().unwrap()).collect() };
+        for (k, v) in said(air, "GAS_TAKES: vec4f = vec4f(").iter().enumerate() { assert!((v - TAKES * airs(k + 1).hides).abs() < 1e-4, "{}: {v}", airs(k + 1).name); }
+        assert!((said(common, "const TAKES: f32 = ")[0] - TAKES * airs(0).hides).abs() < 1e-4);
+        let says = format!("return {MIST:?} * g.fall.z * exp(-{:?} * max(z - on - {MIST_DEEP:?}, 0.0) - {:?} * max(on - g.zenith.w, 0.0));", MIST_THINS.0, MIST_THINS.1);
+        assert!(common.contains(&says), "{says}");
+    }
 
     #[test]
     fn what_else_hangs_there_is_sent_when_it_moves_and_wiped_when_it_is_gone() {

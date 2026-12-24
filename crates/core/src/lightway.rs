@@ -3,9 +3,11 @@
 //! in the rules; `passes` in `common.wgsl` is the same one for the eye. Furniture and bodies are not in the way here: who
 //! cares about those asks `nav::clear` as well.
 
-use crate::land::SKY;
+use crate::land::{SEA, SKY};
 use crate::map::*;
+use crate::smoke::airs;
 use crate::state::World;
+use crate::tuning::gas::{VEIL, VEIL_NEAR};
 use gem_matter::V;
 
 /// What stopped it.
@@ -16,20 +18,52 @@ pub enum Meets { /// It got as far as was asked, or left the map.
 pub struct Lightway { pub end: V, pub meets: Meets, /// The share of its red, green and blue that gets there.
     pub left: [f32; 3] }
 
-/// What a tile full of smoke takes on one tile's length, as a power of e.
-pub const TAKES: f32 = 0.75;
+/// What a tile full of something takes on one tile's length, as a power of e, if its row says that it hides all there is.
+pub const TAKES: f32 = 0.9375;
+/// What the thickest mist takes, low over the ground by the sea; how fast that goes with the height over the ground, and with how high
+/// the ground is; and up to where it is as thick as it gets. `mist_at` in `common.wgsl` is the same.
+pub const MIST: f32 = 0.085;
+pub const MIST_THINS: (f32, f32) = (0.7, 0.14);
+pub const MIST_DEEP: f32 = 0.2;
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) }
 
 impl World {
     /// What the air of a tile takes from light on one tile's length, `z` high in the world: a power of e for each colour.
     pub fn air_takes(&self, i: usize, z: f32) -> [f32; 3] {
-        if !self.smoke.any { return [0.; 3]; }
-        let thick = self.smoke.thick.get(i).copied().unwrap_or(0.);
-        if thick <= 0. { return [0.; 3]; }
+        [self.smoke_takes(i, z) + self.gas_takes(i, z) + self.mist_takes(i, z); 3]
+    }
+    fn smoke_takes(&self, i: usize, z: f32) -> f32 {
+        let thick = if self.smoke.any { self.smoke.of_kind(0, i) } else { 0. };
+        if thick <= 0. { return 0.; }
         // It hangs under the ceiling and comes lower the more of it there is.
         let much = thick.sqrt();
-        [TAKES * thick * (1. - smooth(0.25 + 0.9 * much, 0.7 + 1.9 * much, self.floor.ceil[i] - z)); 3]
+        TAKES * airs(0).hides * thick * (1. - smooth(0.25 + 0.9 * much, 0.7 + 1.9 * much, self.floor.ceil[i] - z))
+    }
+    fn misty(&self) -> bool { self.sky.on && self.sky.mist > 0. }
+    fn mist_takes(&self, i: usize, z: f32) -> f32 {
+        if !self.misty() { return 0.; }
+        let on = self.floor.ground[i];
+        MIST * self.sky.mist * (-MIST_THINS.0 * (z - on - MIST_DEEP).max(0.) - MIST_THINS.1 * (on - SEA).max(0.)).exp()
+    }
+    /// Whether the air hides the player's face from somebody's eyes. It is what the player has before them on the same way, parted
+    /// about them as in the picture (`parted` in `common.wgsl`), but that the picture always leaves a trace of who stands there
+    /// (`most_hid`). To be asked last: it goes all the way there.
+    pub fn air_hides(&self, face: (f32, f32, f32), eyes: (f32, f32, f32)) -> bool {
+        if !self.smoke.any && !self.misty() { return false; }
+        let (a, b) = (V(face.0, face.1, face.2), V(eyes.0, eyes.1, eyes.2));
+        let far = (b.0 - a.0).hypot(b.1 - a.1);
+        if far <= VEIL_NEAR { return false; }
+        let n = (far * 2.).ceil();
+        let (each, most) = (far / n, -(1. - VEIL).ln());
+        let mut took = 0.;
+        for k in 0..n as i32 {
+            let u = (k as f32 + 0.5) / n;
+            let p = a.lerp(b, u);
+            took += self.air_takes(self.floor.idx(p.0, p.1), p.2)[1] * smooth(0.8, 5., far * u) * each;
+            if took >= most { return true; }
+        }
+        false
     }
 
     /// From a point, as high as the land is high, along a way one long, no further than `far`.
@@ -124,7 +158,7 @@ mod tests {
         assert!(w.light_between(a, a.lerp(b, 0.5))[0] > last);
     }
     /// The picture parts thick air about the player and never hides who stands within three tiles (`most_hid` in common.wgsl). So
-    /// nobody that near may lose sight of them for it, whoever comes to ask the air one day. Today no guard does.
+    /// nobody that near may lose sight of them for it.
     #[test]
     fn no_smoke_hides_the_player_from_a_guard_who_stands_by_them() {
         let mut w = World::lab(5);
@@ -140,6 +174,53 @@ mod tests {
                 w.mobs.clear();
             }
         }
+    }
+    /// How far off a guard still sees the player, up to five tiles, with `hung` in the air everywhere. The same with their places changed.
+    fn seen_from(w: &mut World, hung: impl Fn(&mut World)) -> Vec<bool> {
+        let (a, b) = row(w);
+        (1..=5).map(|d| {
+            let from = |w: &mut World, me: V, x: f32| {
+                w.mobs.clear();
+                (w.player.x, w.player.y, w.player.z) = (me.0, me.1, w.floor.ground_at(me.0, me.1));
+                let m = w.spawn(MobKind::Bonehand, x, me.1).clone();
+                hung(w);
+                w.sees_player(&m, false)
+            };
+            let (one, other) = (from(w, a, a.0 + d as f32), from(w, b, b.0 - d as f32));
+            assert_eq!(one, other, "{d} tiles off, from one side and from the other");
+            one
+        }).collect()
+    }
+    #[test]
+    fn whatever_hangs_thick_between_them_hides_the_player_from_a_guard_and_never_within_three_tiles() {
+        let mut w = World::lab(5);
+        assert_eq!(seen_from(&mut w, |_| ()), [true; 5]);
+        let n = w.floor.tiles.len();
+        for (k, name) in crate::smoke::HANGS.iter().enumerate() {
+            let seen = |w: &mut World, much: f32| seen_from(w, |w| {
+                w.smoke.thick.fill(0.);
+                w.smoke.thick[k * n..(k + 1) * n].fill(much);
+                (w.smoke.any, w.smoke.others) = (true, k > 0);
+            });
+            let (thick, thin) = (seen(&mut w, 1.), seen(&mut w, 0.1));
+            assert!(thick[..3].iter().all(|s| *s) && thin.iter().all(|s| *s), "{name:?}: {thick:?}, a little of it {thin:?}");
+            // Smoke and steam hide on five tiles; the others take more of the way than that.
+            assert_eq!(thick[4], airs(k).hides < 0.5, "{name:?}");
+        }
+    }
+    /// Mist lies low and is thin: at the height of a face the most the weather has takes a thirtieth on a tile, so nobody is lost in it
+    /// as near as creatures look. It counts all the same, and would hide if there were ever so much more of it.
+    #[test]
+    fn mist_counts_and_is_too_thin_to_hide_in() {
+        let of = |mist: f32| World::lab_glade(3, crate::sky::Weather { hour: 12., warm: 14., mist, ..Default::default() });
+        let (clear, mut w) = (of(0.), of(1.));
+        let (x, y) = (w.player.x, w.player.y);
+        let (i, on) = (w.floor.idx(x, y), w.floor.ground_at(x, y));
+        assert!(clear.air_takes(i, on + 1.) == [0.; 3] && w.air_takes(i, on + 0.1)[0] > w.air_takes(i, on + 1.25)[0] && w.air_takes(i, on + 1.25)[0] > 0.);
+        let hides = |w: &World, d: f32| w.air_hides((x, y, on + 1.25), (x, y - d, on + 1.25));
+        assert!(!hides(&w, 12.));
+        w.sky.mist = 12.;
+        assert!(hides(&w, 12.) && !hides(&w, 3.));
     }
     #[test]
     fn it_ends_at_what_is_solid() {

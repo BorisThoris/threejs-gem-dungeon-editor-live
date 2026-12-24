@@ -128,7 +128,8 @@ impl World {
     pub(crate) fn sees_player(&self, m: &Mob, props: bool) -> bool {
         let p = &self.player;
         // Their eyes, and the player's face: over an edge that is what shows.
-        !self.green_veils(m.x, m.y) && (!m.blind() || (m.x - p.x).hypot(m.y - p.y) < crate::tuning::minds::FEELS) && nav::sees(&self.floor, (m.x, m.y, m.z + m.h + 1.2), (p.x, p.y, p.z + EYE_H - 0.1), props) && !self.gas_hides(m.x, m.y, self.player.x, self.player.y)
+        let (eyes, face) = ((m.x, m.y, m.z + m.h + 1.2), (p.x, p.y, p.z + EYE_H - 0.1));
+        !self.green_veils(m.x, m.y) && (!m.blind() || (m.x - p.x).hypot(m.y - p.y) < crate::tuning::minds::FEELS) && nav::sees(&self.floor, eyes, face, props) && !self.air_hides(face, eyes)
     }
 
     pub(crate) fn amble(&mut self, m: &mut Mob, speed: f32, r: f32) {

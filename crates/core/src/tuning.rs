@@ -1610,9 +1610,9 @@ pub mod gas {
     /// Under plates it takes longer to come in.
     pub const PLATES_KEEP: f32 = 0.55;
 
-    /// So much of what hides, along a line, in tiles of the thickest, and nothing is seen through it; nearer than that it is.
-    pub const VEIL: f32 = 1.1;
-    pub const VEIL_NEAR: f32 = 1.5;
+    /// Whoever looks for the player loses them where the air on the way takes this share of the light; nearer than that they never do.
+    pub const VEIL: f32 = 0.67;
+    pub const VEIL_NEAR: f32 = 3.;
 
     /// What takes fire takes it from so much on; and it is damped by as much steam as there is.
     pub const LIGHTS: f32 = 0.12;
