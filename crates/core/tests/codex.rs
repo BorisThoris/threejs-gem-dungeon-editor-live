@@ -54,7 +54,8 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
             w.lab_beast(who, 9.5, 6.5);
             let m = w.mobs.last_mut().unwrap();
             m.set(Mode::Stagger);
-            (m.timer, m.hp, m.max_hp) = (99., 900, 900);
+            // Enough to stand all of it, and not so much that a light blow is too small a share of it to touch one grain.
+            (m.timer, m.hp, m.max_hp) = (99., 90, 90);
             // A light blow goes into it and cracks nothing.
             assert!(Weapon::Sword.info().damage < s.row().cracks && Weapon::Pistol.info().damage >= s.row().cracks);
             w.equip(Weapon::Sword);
