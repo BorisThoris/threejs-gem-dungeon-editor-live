@@ -60,6 +60,8 @@ pub struct Scene {
     stumps: Vec<Stump>,
     offers: (u32, u32, usize, usize, [Option<Relic>; 3], Option<Weapon>),
     lights: Vec<Light>,
+    /// How many lights what is small and shines by night may have: `Step::small`.
+    pub small: usize,
     pub(crate) nights: crate::flies::Night,
 }
 
