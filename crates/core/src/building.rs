@@ -8,7 +8,7 @@ use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::{EYE_H, building::*, frame::LOOSENS};
 use crate::support::{Load, On, Rest, rests};
-use gem_matter::{Figure, Stuff};
+use gem_matter::Stuff;
 
 /// The four faces of a wall, by the way they look out: east, south, west, north.
 pub const SIDES: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
@@ -185,7 +185,8 @@ impl World {
         }
         // Who looks down strikes the floor, if that comes before the wall or the door.
         let hole = crate::masonry::ahead(&self.floor, x, y, face, reach);
-        if let Some((tx, ty)) = self.floor_ahead(reach) && hole.is_none_or(|m| (tx - x).hypot(ty - y) < m.far) { return false; }
+        if let Some((tx, ty)) = self.floor_ahead(reach) && hole.is_none_or(|m| (tx - x).hypot(ty - y) < m.far) { self.floor_rung(tx, ty, damage); return false; }
+        if self.roof_hewn(damage, reach) { return true; }
         if let Some(i) = self.meets_door(x, y, face, reach) {
             if self.player.blade_lit_until > self.time { let far = nav::ray(&self.floor, x, y, face, reach) + 0.1; self.ignite_by(x + face.cos() * far, y + face.sin() * far, 0., crate::blame::Spark::You); }
             let cut = self.aimed(face, thrust);
@@ -195,13 +196,17 @@ impl World {
         let Some(m) = hole.or_else(|| meets(&self.floor, x, y, face, reach)) else { return false };
         let h = (EYE_H - 0.1 + self.sim.pitch.tan() * m.far).clamp(0.1, 2.4);
         let (hx, hy) = (x + face.cos() * (m.far - 0.05), y + face.sin() * (m.far - 0.05));
-        self.mar(m, h, damage as f32);
-        let of = self.floor.shows_at(hx, hy, self.floor.ground_at(hx, hy) + h, SIDES[m.side as usize]);
-        self.codex_saw(of, crate::codex::Trait::Blade, hx, hy);
+        // How deep it goes is for what the wall is made of; what the blow itself meets is the grain there, and that may be mortar.
+        let of = self.floor.walls.at(m.x, m.y).map_or_else(|| self.floor.faced((m.y * self.floor.w + m.x) as usize), |w| w.of);
+        let met = self.floor.shows_at(hx, hy, self.floor.ground_at(hx, hy) + h, SIDES[m.side as usize]);
+        // What is cracked already asks for no point.
+        let goes = if self.building.weak_at(m.x, m.y).is_some() { self.digs_into(of).max(1.) } else { self.digs_into(of) };
+        self.mar(m, h, damage as f32 * goes);
+        self.codex_saw(met, crate::codex::Trait::Blade, hx, hy);
         // Stone all the way: nothing is harder on an edge.
         if let Some(e) = &mut self.sim.edge { e.1 = 1.; }
-        self.events.push(Event { kind: Ev::Clang, x: hx, y: hy, n: 0.25, h, ..Default::default() });
-        self.events.push(Event { kind: Ev::Chip, x: hx, y: hy, n: Figure::Pillar as usize as f32, h, cells: damage as u64 * 40, mob: None });
+        self.dug_at(m.x, m.y, of);
+        self.struck_stuff(met, hx, hy, h, damage);
         true
     }
 
