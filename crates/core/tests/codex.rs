@@ -165,7 +165,7 @@ fn a_dinner_is_seen_by_whoever_is_there() {
 fn nothing_is_found_out_behind_a_wall() {
     let (mut w, mut l) = (room(), Learnt::default());
     (w.player.x, w.player.y) = (2.5, 11.4);
-    for y in 2..12 { let i = (y * w.floor.w + 4) as usize; w.floor.tiles[i] = map::Tile::Wall; }
+    for y in 2..12 { let i = (y * w.floor.w + 4) as usize; w.floor.tiles[i] = map::Tile::Wall; w.floor.flags[i] = map::SOLID | map::OPAQUE; }
     dummy(&mut w, 9.5, 6.5, true);
     w.lab_pour(Stuff::Oil, 9.5, 6.5);
     w.lab_light(9.5, 6.5);

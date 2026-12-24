@@ -117,8 +117,9 @@ pub fn may(a: Stuff, b: Stuff, how: Meet) -> bool {
         Meet::Float | Meet::Foul => runs && o.flow.is_some() && b != Stuff::Ember,
         Meet::Sicken | Meet::Mend => runs && b == Stuff::Flesh,
         Meet::Cure => runs && o.flow.is_some(),
+        Meet::Flash => b == Stuff::Ember && r.airs.is_some_and(|a| a.fuel > 0.),
         // No rule asks for these yet: whoever writes one says here what it takes.
-        Meet::Flash | Meet::Wake | Meet::Draw => false,
+        Meet::Wake | Meet::Draw => false,
     }
 }
 /// The two of them do that from now on, told from the side of the first, and nothing else; or None: nothing at all. None when

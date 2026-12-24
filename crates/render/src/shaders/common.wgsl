@@ -188,7 +188,8 @@ fn passes(o: vec4f, low: f32, top: f32) -> bool {
     let b = u32(round(o.b * 255.0));
     return (b & 64u) != 0u || top < f32(b & 63u) * 0.5 - 2.0;
 }
-/// How high the ceiling of a tile is.
+/// How high the ground of an open tile is where it is level, and the ceiling of any.
+fn foot_of(t: vec2i) -> f32 { if (g.disc.w > 0.5) { return high(t, 0).x; } return tile_at(t).a * 8.0 - 2.0; }
 fn lid(t: vec2i) -> f32 { if (g.disc.w > 0.5) { return high(t, 0).y; } return tile_at(t).b * 8.0; }
 /// How high the ground is at a point, slopes and all: `rise` in land.rs.
 fn ground_in(p: vec2f) -> f32 {
@@ -231,7 +232,7 @@ fn gas_at(p: vec3f) -> vec4f {
         much += v * v * near; all += near;
     }
     much /= max(all, 0.05);
-    let high = (p.z - cell_at(vec2i(floor(p.xy))).ground) / GAS_ROOM;
+    let high = (p.z - foot_of(vec2i(floor(p.xy)))) / GAS_ROOM;
     return much * clamp((vec4f(GAS_DEEP.x) + GAS_DEEP.y * much - abs(vec4f(high) - GAS_RISES)) / GAS_EDGE, vec4f(0.0), vec4f(1.0));
 }
 

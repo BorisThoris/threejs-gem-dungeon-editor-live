@@ -23,38 +23,12 @@ fn shown(lamps: vec3f, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3
     let day = daylight(p, n, faint);
     return vec4f(color.rgb * (band(lamplight(light, day.sky) * day.lamp, dots) + day.light) + color.rgb * glow_of(color.a) * 2.6, day.sky);
 }
-/// What hangs in the air besides smoke, over what is there already. Each kind has a grain of its own, so that nobody needs its
-/// colour: steam comes in rolls, spores in specks, fumes in threads that stand, foul air in thin beds that lie on each other.
-fn gases(under: vec3f, px: vec2i, way: vec3f, away: f32) -> vec3f {
-    let end = min(away, 14.0); let t = g.air.y;
-    var sum = vec4f(0.0);
-    for (var k = 0; k < 8; k++) {
-        let q = g.eye.xyz + way * end * (f32(k) + bayer(px)) / 8.0;
-        let much = gas_at(q);
-        if (much.x + much.y + much.z + much.w < 0.004) { continue; }
-        let roll = noise(q.xy * 1.7 + vec2f(q.z * 1.1 - t * 0.35, t * 0.2 - q.z * 1.6)) * 0.7 + noise(q.xy * 4.3 + vec2f(q.z * 3.7 - t * 0.7, q.z * 2.0)) * 0.3;
-        let thread = noise(q.xy * 5.5 + vec2f(sin(q.z * 3.0 + t * 0.6), cos(q.z * 2.3 - t * 0.5)) * 0.35);
-        let bed = sin(q.z * 26.0 + noise(q.xy * 1.4 + t * 0.12) * 9.0 + t * 0.9);
-        sum += much * vec4f(1.7 * smoothstep(0.2, 0.75, roll), 0.16, 1.5 * smoothstep(0.5, 0.8, thread), 0.5 * smoothstep(-0.3, 0.9, bed) + 0.08);
-    }
-    // Specks: one here and there in the air near by, each where it is and not where the pixel is.
-    var specks = 0.0;
-    for (var k = 0; k < 4; k++) {
-        let far = 0.9 + f32(k) * 0.9;
-        if (far > away) { break; }
-        let q = g.eye.xyz + way * far + vec3f(t * 0.05, -t * 0.03, -t * 0.06);
-        let s = floor(q * 130.0 / far);
-        let here = gas_at(g.eye.xyz + way * far).y;
-        if (here > 0.02 && hash(s.xy + vec2f(s.z * 13.7, s.z * 5.1)) > 1.0 - 0.03 * sqrt(here)) { specks = 1.0; }
-    }
-    sum *= end / 8.0 * g.air.x;
+/// What hangs in the air besides smoke, over what is there already: so much of each kind on the way.
+fn gases(under: vec3f, px: vec2i, sum: vec4f, specks: f32, light: vec3f) -> vec3f {
     let all = sum.x + sum.y + sum.z + sum.w;
-    if (all < 0.002 && specks == 0.0) { return under; }
-    let light = min(light_at(px).rgb * g.out_.y, vec3f(1.2)) + g.amb.rgb * 0.6 + 0.02;
     let tint = (sum.x * vec3f(0.42, 0.47, 0.5) + sum.y * vec3f(0.36, 0.2, 0.09) + sum.z * vec3f(0.17, 0.045, 0.3) + sum.w * vec3f(0.2, 0.24, 0.045)) / max(all, 0.002);
     let veil = floor((1.0 - exp(-all)) * 12.0 + bayer(px)) / 12.0;
-    let c = mix(under, light * tint, min(veil, 0.84));
-    return mix(c, light * vec3f(0.95, 0.5, 0.2), specks * (0.45 + 0.4 * g.air.x));
+    return mix(mix(under, light * tint, min(veil, 0.84)), light * vec3f(0.95, 0.5, 0.2), specks * (0.45 + 0.4 * g.air.x));
 }
 /// The least there is to see by, whatever has gone out. Every grain holds a little ether, and that glimmers in the grain's own
 /// colour, too faintly for any but an eye that has no other light. No rule counts it, and nobody is found by it.
@@ -173,22 +147,40 @@ fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
         c += vec3f(1.0, 0.6, 0.27) * (floor(glow * 200.0 + bayer(px)) / 200.0) * 0.4;
     }
     if (g.air.x > 0.0 && !bare) {
-        // Smoke: what is behind it goes grey and then goes, in rolls that are as coarse as everything else.
-        let end = min(away, 14.0);
-        var thick = 0.0;
-        for (var k = 0; k < 6; k++) {
-            let q = g.eye.xyz + way * end * (f32(k) + bayer(px)) / 6.0;
+        // Smoke: what is behind it goes grey and then goes, in rolls that are as coarse as everything else. The others have a grain
+        // of their own each, so that nobody needs their colour: steam comes in rolls, spores in specks, fumes in threads that
+        // stand, foul air in thin beds that lie on each other.
+        let end = min(away, 14.0); let t = g.air.y; let others = g.soak.z > 0.5;
+        let steps = select(6.0, 8.0, others);
+        var thick = 0.0; var sum = vec4f(0.0); var specks = 0.0;
+        for (var k = 0.0; k < steps; k += 1.0) {
+            let q = g.eye.xyz + way * end * (k + bayer(px)) / steps;
             let s = smoke_at(q);
-            if (s > 0.004) { thick += s * (0.35 + 1.3 * noise(q.xy * 1.3 + vec2f(q.z * 2.0 - g.air.y * 0.16, g.air.y * 0.11))); }
+            var gas = vec4f(0.0);
+            if (others) { gas = gas_at(q); }
+            let any = gas.x + gas.y + gas.z + gas.w > 0.004;
+            if (s <= 0.004 && !any) { continue; }
+            let roll = noise(q.xy * 1.3 + vec2f(q.z * 2.0 - t * 0.16, t * 0.11));
+            if (s > 0.004) { thick += s * (0.35 + 1.3 * roll); }
+            if (!any) { continue; }
+            let fine = noise(q.xy * 5.0 + vec2f(sin(q.z * 3.0 + t * 0.6), cos(q.z * 2.3 - t * 0.5)) * 0.35);
+            let bed = sin(q.z * 26.0 + roll * 9.0 + t * 0.9);
+            sum += gas * vec4f(1.7 * smoothstep(0.2, 0.75, roll * 0.7 + fine * 0.3), 0.16, 1.5 * smoothstep(0.5, 0.8, fine), 0.5 * smoothstep(-0.3, 0.9, bed) + 0.08);
+            // Specks: one here and there in the air near by, each where it is and not where the pixel is.
+            let far = max(round(end * (k + 0.5) / steps / 0.9), 1.0) * 0.9;
+            if (gas.y > 0.02 && far < min(away, 4.0)) {
+                let at = floor((g.eye.xyz + way * far + vec3f(t * 0.05, -t * 0.03, -t * 0.06)) * 130.0 / far);
+                if (hash(at.xy + vec2f(at.z * 13.7, at.z * 5.1)) > 1.0 - 0.03 * sqrt(gas.y)) { specks = 1.0; }
+            }
         }
-        let much = 1.0 - exp(-thick * end / 6.0 * 0.75 * g.air.x);
+        let much = 1.0 - exp(-thick * end / steps * 0.75 * g.air.x);
         let veil = floor(much * 10.0 + bayer(px)) / 10.0;
         // However thick, it leaves half of what is a few steps off: nobody is blind in it either.
         veiled = min(veil, mix(0.5, 0.88, smoothstep(4.0, 10.0, away)));
         // It is seen by whatever light there is behind it and round it.
         let light = min(light_at(px).rgb * g.out_.y, vec3f(1.2));
         c = mix(c, g.amb.rgb * 0.25 + vec3f(0.007, 0.005, 0.004) + light * vec3f(0.066, 0.05, 0.038), veiled);
-        if (g.soak.z > 0.5) { c = gases(c, px, way, away); }
+        if (others) { c = gases(c, px, sum * end / steps * g.air.x, specks, light + g.amb.rgb * 0.6 + 0.02); }
     }
     c = weathered(c, px, p, n, way, away);
     // Under the open sky the night has its own light.
