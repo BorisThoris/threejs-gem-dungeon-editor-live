@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Builds one platform and lays out what Steam uploads, in release/<platform>/: the game, Steam's library, the licences. Then looks at it.
+// Builds one platform and lays out what Steam uploads, in release/<platform>/: the game, Steam's library, the licences. Then looks at it, and
+// makes a zip of it.
 //   node scripts/package-steam.mjs windows    on Windows, or on Linux with the libraries that $MSVC64 names (vc, ucrt, um)
 //   node scripts/package-steam.mjs linux      on Linux
 //   node scripts/package-steam.mjs macos      only on a Mac; $SIGN_AS is the Developer ID, $NOTARY a stored notarytool profile
@@ -126,6 +127,20 @@ if (name === 'windows') {
 const tried = name === here ? spawnSync(exe, ['--referee', '1', '1'], { input: 'no tape', encoding: 'utf8', timeout: 60000, cwd: os.tmpdir() }) : null;
 if (tried && tried.stdout.trim() !== 'wrong') wrong.push(`it does not start: ${tried.error ?? tried.stderr}`);
 for (const f of all) { const s = fs.statSync(path.join(out, f)); if (s.isFile()) console.log(`[steam] ${name}/${f}  ${(s.size / 1048576).toFixed(1)} MB`); }
+// The same as one file, for the page in the browser that takes builds: what is in it lies at the top, and Linux is told what may be started.
+if (!wrong.length && name !== 'macos') {
+    const zip = path.join(root, 'release', `gem-dungeon-${name}.zip`);
+    run('python3', ['-c', `
+import os, sys, zipfile
+out, to, exe = sys.argv[1:]
+with zipfile.ZipFile(to, 'w', zipfile.ZIP_DEFLATED) as z:
+    for f in sorted(os.listdir(out)):
+        i = zipfile.ZipInfo.from_file(os.path.join(out, f), f)
+        i.create_system, i.compress_type, i.external_attr = 3, zipfile.ZIP_DEFLATED, (0o100755 if f == exe else 0o100644) << 16
+        with open(os.path.join(out, f), 'rb') as r: z.writestr(i, r.read())
+`, out, zip, kind.as]);
+    console.log(`[steam] ${path.relative(root, zip)}  ${(fs.statSync(zip).size / 1048576).toFixed(1)} MB`);
+}
 for (const w of wrong) console.error(`[steam] WRONG: ${w}`);
 console.log(`[steam] ${name} ${version}: ${wrong.length ? 'not fit to upload' : `looked at${tried ? ' and begun once' : ', not begun: that takes ' + name}`}`);
 process.exitCode = wrong.length ? 1 : 0;
