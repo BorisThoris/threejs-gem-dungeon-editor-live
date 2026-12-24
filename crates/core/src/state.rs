@@ -181,6 +181,8 @@ pub struct World {
     pub green: crate::green::Green,
     /// How safe it is where the player is: see `crate::haven`.
     pub haven: crate::haven::Haven,
+    /// The room between this floor and the one above: see `crate::landing`.
+    pub landing: crate::landing::Landing,
     /// How this run goes between the place above and what is under it.
     pub ways: crate::ways::Ways,
     /// What those above remember.

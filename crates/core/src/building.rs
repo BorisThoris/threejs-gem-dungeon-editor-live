@@ -104,7 +104,7 @@ pub fn weak_spots(f: &Floor) -> Vec<Weak> {
     }
     let stone = |x: i32, y: i32| inside(x, y) && f.tiles[id(x, y)] == Tile::Wall && !keep[id(x, y)]
         && (-1..=1).all(|b| (-1..=1).all(|a| { let i = id(x + a, y + b); f.tiles[i] != Tile::Void && f.door_at[i] < 0 }));
-    let shut = |r: i16| r >= 0 && matches!(f.rooms[r as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss);
+    let shut = |r: i16| r >= 0 && matches!(f.rooms[r as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss | RoomKind::Landing);
     let ground = |x: i32, y: i32| inside(x, y) && { let i = id(x, y); f.tiles[i].open() && f.flags[i] & SOLID == 0 && reach[i] && !shut(f.room_at[i]) };
     // From an open tile at `p`, `thick` stones and an open tile again, along `d`; nothing open to either side of them.
     let through = |p: (i32, i32), d: (i32, i32)| -> Option<i32> {

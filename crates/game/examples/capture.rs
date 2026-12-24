@@ -204,7 +204,7 @@ fn caged(seed: u32, of: gem_matter::Stuff) -> World {
 ///     slow (the clock runs 4 times slower, then 16, then as in life)
 ///     first SEED (the first floor of a first descent, before the plates that lie there)
 ///     device Keyboard|Pad|Touch (what the prompts speak of, and what is drawn for fingers) | use | press up|down|left|right|accept|back|bag (in a menu)
-///     ground Moss N (from here on in the Nth plain room of that biome, off real floors) | chunk SEED DEPTH ROOM, or X0 Y0 X1 Y1 (that much of a real floor and nothing else; tiles, the last one in)
+///     ground Moss N (from here on in the Nth plain room of that biome, off real floors) | chunk SEED DEPTH ROOM, or X0 Y0 X1 Y1 (that much of a real floor and nothing else; tiles, the last one in) | landing SEED DEPTH (the landing over that floor)
 ///     show Warden|Table|.. (alone in the Assay Room, before you; an underscore is a space) | bank Iron edge 9 (that number of the bank, in this lab only)
 ///     gems N (that many in the purse: a Warden on its rounds knocks once for each, 2.2 s later)
 ///     glade|grove|above SEED [DIVES] (a clearing, the same with trees, the whole land; after so many times below, when the light blinds for a moment) | sky HOUR CLOUD RAIN SNOW MIST WIND WARM (from here on) | night Quiet|Falling|Red|Lights|Lanterns | lies SOAKED SNOW | warms X Y R (ground that is warm from below) | bolt X Y | fell X Y A (the tree nearest to there, that way)
@@ -375,6 +375,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 if w.len() > 3 { assert!(s.game.tools.bench.set(s.game.world.as_mut().unwrap(), page, &w[2].replace('_', " "), &w[3].replace('_', " ")), "no such row: {line:?}"); }
             }
             "ground" => { let w = look::ground(look::biome(w[1]), w.get(2).map_or(0, |_| n(2) as usize)); s.game.view.yaw = w.player.face; look::enter(world, w); told(world); }
+            "landing" => { let w = gem_core::World::lab_landing(n(1) as u32, n(2) as u32); s.game.view.yaw = w.player.face; look::enter(world, w); told(world); println!("landing {:?}", world.landing); }
             "chunk" => { let w = look::chunk(n(1) as u32, n(2) as u32, &(3..w.len()).map(|i| n(i) as i32).collect::<Vec<_>>()); s.game.view.yaw = w.player.face; look::enter(world, w); told(world); }
             "show" => { let (w, pitch) = look::show(&w[1].replace('_', " ")); (s.game.view.yaw, s.game.view.pitch) = (w.player.face, pitch); look::enter(world, w); }
             "bank" => look::bank(world, stuff(1), w[2], n(3)),

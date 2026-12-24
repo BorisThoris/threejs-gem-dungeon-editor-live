@@ -24,7 +24,8 @@ pub const RELIEF: f32 = 0.75;
 pub const DOOR_H: f32 = 2.6;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum RoomKind { Start, Exit, Normal, Treasure, Shop, Shrine, Vault, Arena, Memory, Ledger, Trap, Secret, Boss }
+pub enum RoomKind { Start, Exit, Normal, Treasure, Shop, Shrine, Vault, Arena, Memory, Ledger, Trap, Secret, Boss, /// Between two floors: see `crate::landing`.
+    Landing }
 /// In the same order as the art's floor_*, wall_* and top_* surfaces.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Biome { Timber, Stone, Moss, Cistern, Ember, Bone }
@@ -108,6 +109,8 @@ pub enum ThingKind {
     Keepsake,
     /// A bare board on a wall, and what somebody sleeps on: see `house`.
     Ledge, Bed,
+    /// Of coal, for one fire. `n`: how many are left in it.
+    Scuttle,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -179,7 +182,7 @@ pub fn is_solid(k: ThingKind) -> bool {
         | Jar | Lodestone
         | Post | Lamppost
         | Coffer
-        | Wonder | Oak | Pine | Birch)
+        | Wonder | Oak | Pine | Birch | Scuttle)
 }
 pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask
     | ThingKind::Post | ThingKind::Lamppost
@@ -206,7 +209,8 @@ pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || matches!
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
 /// Burns in something made for it, whoever lit it.
-pub fn is_hearth(t: &Thing) -> bool { matches!(t.kind, ThingKind::Brazier | ThingKind::Forge | ThingKind::Cauldron) && t.on }
+/// A font has one under it only where somebody has lit one.
+pub fn is_hearth(t: &Thing) -> bool { matches!(t.kind, ThingKind::Brazier | ThingKind::Forge | ThingKind::Cauldron) && t.on || t.kind == ThingKind::Font && t.state == TENDED }
 /// The `state` of a hearth the player has seen to. The dungeon's own burn low until then.
 pub const TENDED: u8 = 1;
 /// Burns, and the player has lit it, trimmed it or worked at it.

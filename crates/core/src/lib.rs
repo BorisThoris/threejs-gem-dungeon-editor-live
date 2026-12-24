@@ -23,6 +23,7 @@ pub mod fate;
 pub mod ground;
 pub mod growth;
 pub mod haven;
+pub mod landing;
 pub mod decks;
 pub mod falls;
 pub mod heights;
