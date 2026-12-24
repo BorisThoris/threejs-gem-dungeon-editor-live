@@ -244,6 +244,24 @@ impl Fx {
             Ev::Grind => { self.burst(DUST, 4, x, y, 0.05, 1., 0.5); self.shake(0.08); }
             Ev::Ratchet if e.n == gem_core::beings::OWN => self.burst(SPARK, 14, x, y, 1.2, 2.4, 1.6),
             Ev::Slosh if e.n != gem_core::beings::TREADS => self.burst(WATER, 14, x, y, 0.3, 2.2, 2.),
+            // The floor heaves where a root is about to come up, as far round as it will strike and for as long as there is; and then
+            // it is there. The ring lies where it says, though that be underfoot; whoever stands on it and looks ahead has dust
+            // before their eyes. What is torn up is grains, and in the world.
+            Ev::Rustle if e.h == 0. => {
+                use gem_core::tuning::changes::briar::{ROOT_REACH, ROOT_TELL};
+                if n == gem_core::beings::OWN {
+                    self.ring(e.x, e.y, 0.1, ROOT_REACH, ROOT_TELL, [255, 196, 84], 2.);
+                    self.ring(e.x, e.y, ROOT_REACH * 0.9, ROOT_REACH, ROOT_TELL, [255, 170, 70], 1.6);
+                    if own { self.shake(0.35); }
+                    for _ in 0..7 { let (a, b, h) = (self.span(-0.4, 0.4), self.span(-0.4, 0.4), self.span(0.1, 0.8)); self.puff(x + a, y + b, h, 5., 9., ROOT_TELL * 1.3, 0.9, [128, 106, 82], 0.7); }
+                } else {
+                    // What came up are grains; this is the dust of it.
+                    for _ in 0..4 { self.puff(x, y, 0.3, 6., 10., 0.7, 0.9, [128, 106, 82], 1.); }
+                    self.shake(if own { 0.3 } else { 0.1 });
+                }
+            }
+            Ev::Rustle if n == gem_core::beings::STRIKES => self.burst(LEAF, 10, x, y, 0.8, 2.6, 1.2),
+            Ev::Rustle => self.burst(LEAF, 5, x, y, 0.8, 0.9, 0.6),
             Ev::GroundCracks => { self.burst(DUST, 6 + (n * 14.) as usize, x, y, 0.35, 1.2, 0.8); self.burst(CHIP, 3 + (n * 6.) as usize, x, y, 0.3, 1.2, 1.6); self.shake(0.05 + 0.15 * n); }
             Ev::GroundGives => { for _ in 0..5 { let (a, b) = (self.span(-0.5, 0.5), self.span(-0.5, 0.5)); self.puff(x + a, y + b, 0.1, 8., 12., 1.6, 0.6, [120, 112, 104], 0.4); } self.burst(CHIP, 26, x, y, 0.45, 2.2, 2.4); self.shake(0.4); }
             Ev::Lands => { self.burst(DUST, 40, x, y, 0.5, 3., 1.6); self.burst(CHIP, 24, x, y, 0.4, 3., 3.); self.shake(0.8); }

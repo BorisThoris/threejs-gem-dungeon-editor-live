@@ -406,6 +406,7 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
         (Idle, Clockwork) => (4., true),
         (Idle, Golem) => (2.4, true),
         (Idle, Slime) => (1.6, true),
+        (Idle, Briar) => (3.2, true),
         (Idle | Down | Sleep, Smith | Lamplighter | Watcher) => (3.2, true),
         (Walk, Smith | Lamplighter | Watcher) => (0.95, true),
         (Kneel, Smith) => (1.3, true),

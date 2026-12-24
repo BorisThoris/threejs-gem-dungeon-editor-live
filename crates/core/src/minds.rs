@@ -170,6 +170,7 @@ impl World {
 
     /// Alight, with water near, there is nothing else on its mind.
     pub(crate) fn quenches(&mut self, m: &mut Mob) -> bool {
+        if m.rooted() { return false; }
         if !m.burning() || !m.walks() || m.h > 0.4 || !matches!(m.mode, Mode::Wander | Mode::Seek | Mode::Chase | Mode::Idle | Mode::Flee) { m.wits.water = None; return false; }
         if (self.sim.beat.wrapping_add(m.id * 7)) % 15 == 0 { m.wits.water = self.water_near(m); }
         let Some(to) = m.wits.water else { return false };
@@ -178,6 +179,7 @@ impl World {
     }
     /// Nothing else has its mind, and the roof over it is cracking: out from under it, to the nearest place where it is not.
     pub(crate) fn steps_out(&mut self, m: &mut Mob) -> bool {
+        if m.rooted() { return false; }
         if self.building.falls.is_empty() || !m.walks() || m.blind() || m.h > 0.4 || !m.fightable() || !matches!(m.mode, Mode::Idle | Mode::Wander) || !self.overhung(m.x, m.y) { return false; }
         let (x, y, first) = (m.x, m.y, m.id % 8);
         let to = (1..=8).flat_map(|k| (0..8).map(move |a| (k as f32 * 0.5, (a + first) as f32 * PI / 4.))).map(|(d, a)| (x + a.cos() * d, y + a.sin() * d))

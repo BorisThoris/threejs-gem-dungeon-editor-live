@@ -732,7 +732,14 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             _ => { k.hiss(Band, 380., 1500., 1.1, 0.25, 0.7, 0.45); k.creak(34., 60., 420., 0.5, 0.2, 0.05); for i in 0..4 { let f = 150. + 130. * k.roll(); k.t(Tone { f, to: f * 1.8, slide: 0.05, a: 0.004, d: 0.1, amp: 0.2, at: 0.1 + 0.13 * i as f32, ..T }); } }
         },
         Shiver => { k.hit(Crystal, midi(79.), 0.5, 0.6, 0.2, 0.); }
-        Rustle => { k.grit(70., 1900., 0.2, 0.3, 0.4, 0.); }
+        Rustle => match m.n as i32 {
+            // Stems through the air, or a root through the floor: dry wood, and what it throws up.
+            1 => { k.whoosh(520., 2400., 0.12, 0.8); k.hit(Bone, 240., 0.5, 0.09, 0.4, 0.03); k.grit(110., 2200., 0.12, 0.3, 0.5, 0.05); k.thump(120., 48., 0.2, 0.5); }
+            2 => { k.creak(90., 34., 700., 0.7, 0.35, 0.); for i in 0..6 { let f = 420. - 45. * i as f32; k.hit(Bone, f, 0.4, 0.08, 0.3, 0.06 + 0.07 * i as f32); } k.grit(80., 1800., 0.4, 0.6, 0.5, 0.1); }
+            // The floor heaves for as long as this lasts.
+            3 => { k.grit(55., 800., 0.6, 0.3, 0.7, 0.); k.creak(38., 92., 620., 0.6, 0.35, 0.); k.thump(58., 74., 0.5, 0.45); }
+            _ => { k.grit(60., 2400., 0.35, 0.35, 0.4, 0.); k.creak(60., 48., 900., 0.4, 0.16, 0.12); }
+        },
         Clatter => match m.n as i32 {
             // One corner after the other.
             4 => { k.hit(Bone, 190., 0.5, 0.07, 0.3, 0.); k.hit(Bone, 230., 0.5, 0.06, 0.2, 0.09); k.grit(50., 700., 0.1, 0.1, 0.2, 0.); }
