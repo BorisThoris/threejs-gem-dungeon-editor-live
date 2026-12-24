@@ -87,7 +87,9 @@ impl Game {
         self.records.last_delver = Some(delver);
         self.store.put("records", &self.records.to_text());
         let start = if !typed { Start::Knowing { seed, delver, open: self.hub.then_some(self.records.open), known: self.records.odd.clone() } } else if self.hub { Start::Above { seed, delver, open: self.records.open } } else { Start::New { seed, delver } };
-        self.enter(start.world_as(self.home.clone(), Shown::of(&self.records)).expect("a run that is begun has nothing to misread"));
+        let mut w = start.world_as(self.home.clone(), Shown::of(&self.records)).expect("a run that is begun has nothing to misread");
+        w.set_stays(gem_core::tuning::places::STAY);
+        self.enter(w);
         self.roll(start);
     }
     /// Puts every run on tape, from the next one that is begun or come back to: a tape has to begin where its run does. Never the
@@ -167,7 +169,7 @@ impl Game {
         if self.store.put("run", &self.saved) { return; }
         // The start of the floor is a line or two. If there is no room for that either, nothing is better than what was there:
         // it is from before whatever has just happened.
-        if !self.saved.starts_with("gem2 ") || !self.store.put("run", &w.checkpoint_now()) { self.store.put("run", ""); }
+        if self.saved.is_empty() || !self.store.put("run", &w.checkpoint_now()) { self.store.put("run", ""); }
         if !std::mem::replace(&mut self.no_room, true) { self.ui.say("There is no room to keep all of this run. Leave, and you begin this floor again."); }
     }
     /// Writes the run down if it is time: see `keep`.
@@ -276,10 +278,14 @@ impl Game {
         if !self.lab && (self.records.learnt.watch(w) | self.records.odd.watch(w)) { w.shown = Shown::of(&self.records); self.store.put("records", &self.records.to_text()); }
         if !self.lab && w.ways.above && (w.ways.dives != self.dives || w.ways.open & !self.records.open != 0) {
             if w.ways.dives != self.dives {
-                // The one before is over: what was brought up from it is counted, and the next begins with nothing.
-                self.records.gems_ever += (self.taken - self.records.counted).max(0) as u32;
-                (self.dives, self.records.counted) = (w.ways.dives, w.stats.taken);
-                self.records.runs += 1;
+                // The one before is over: what was brought up from it is counted, and the next begins with nothing. Where what is
+                // left stays, only the first time down begins a run.
+                if !w.ways.stays || self.dives == 0 {
+                    self.records.gems_ever += (self.taken - self.records.counted).max(0) as u32;
+                    self.records.counted = w.stats.taken;
+                    self.records.runs += 1;
+                }
+                self.dives = w.ways.dives;
             }
             self.records.open |= w.ways.open;
             self.store.put("records", &self.records.to_text());

@@ -2983,6 +2983,12 @@ pub mod form {
     pub const TORN_DEEP: f32 = 0.26;
 }
 
+/// The world as one place and not as floors that come and go.
+pub mod places {
+    /// A place stays as it was left for as long as the run lasts. It goes on when a run is kept with all its places: see `save::EXACT`.
+    pub const STAY: bool = false;
+}
+
 /// What digs: see `crate::picks`.
 pub mod picks {
     /// The share of a blow that has to be point.

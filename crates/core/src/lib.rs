@@ -75,6 +75,7 @@ pub mod past;
 pub mod play;
 pub mod place;
 pub mod places;
+pub mod stays;
 pub mod props;
 mod remains;
 pub mod damp;
