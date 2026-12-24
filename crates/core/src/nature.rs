@@ -95,7 +95,7 @@ impl Ground {
         let hot = fades(apart(p, self.hearth), HEARTH[self.nth]);
         let (wet, hot) = (wet * (1. - SHUTS * hot * hot), hot * (1. - SHUTS * wet * wet));
         let ore = self.lodes.iter().map(|l| fades(beside(p, l).0, LODE)).fold(0., f32::max);
-        let ether = self.wells.iter().map(|w| fades(apart(p, *w), WELL)).fold(0., f32::max);
+        let ether = self.wells.iter().map(|w| fades(apart(p, *w), WELL[self.nth])).fold(0., f32::max);
         [wet, hot, ore * (1. - SHUTS * wet.max(hot) * wet.max(hot)), ether]
     }
     /// The same for a cell of the grid.

@@ -872,9 +872,9 @@ pub mod nature {
     /// Seams of ore that cross a floor, and how wide the rock is good on either side.
     pub const LODES: [usize; 3] = [2, 2, 3];
     pub const LODE: f32 = 0.34;
-    /// Places where ether comes up, and how far about them it is in everything.
+    /// Places where ether comes up, and how far about them it is in everything: further where there is only one.
     pub const WELLS: [usize; 3] = [1, 2, 2];
-    pub const WELL: f32 = 0.75;
+    pub const WELL: [f32; 3] = [0.84, 0.75, 0.75];
     /// How much of the one is left where the other is all there is.
     pub const SHUTS: f32 = 0.85;
     /// As much of both as this, and they are at each other.
