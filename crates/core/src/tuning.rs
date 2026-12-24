@@ -3053,6 +3053,14 @@ pub mod song {
 pub mod heaps {
     /// How high a full cell of it stands, in tiles.
     pub const HIGH: f32 = 1.;
+    /// So many full cells of it may lie on each other in one, if the roof lets them; and so many cells may have some of it.
+    pub const TALL: f32 = 8.;
+    pub const HEAPS_MAX: usize = 16384;
+    /// How many units a full cell has. An amount is always a whole number of them, and `TALL` cells of them are still exact in an
+    /// `f32`: whatever slides from one cell to another, no unit comes or goes.
+    pub const UNITS: f32 = 1048576.;
+    /// How many cells that slide get a look each time what runs does. The rest wait.
+    pub const AWAKE: usize = 640;
     /// The least that slides, in full cells: less than that stays, or a heap would never come to rest.
     pub const LEAST: f32 = 0.004;
     /// How far water creeps into a heap from its foot, in cells.
@@ -3084,6 +3092,34 @@ pub mod slake {
     /// How wet a body has to be to set it off with its feet, over how damp it is by itself, and how far off that is, in tiles.
     pub const FEET: f32 = 0.02;
     pub const TREADS: f32 = 0.2;
+}
+
+/// Water in what heaps. See `crate::sands`.
+pub mod sands {
+    /// So full of water it holds together as well as it ever does.
+    pub const DAMP: f32 = 0.1;
+    /// What of its water is free to run, beyond the share it keeps, before it counts as standing in it; and how far over that
+    /// water what lies there bears nothing either, in tiles.
+    pub const FREE: f32 = 0.05;
+    pub const FRINGE: f32 = 0.06;
+    /// How much steeper it rests frozen, when it was damp.
+    pub const FROZEN: f32 = 4.;
+    /// The share of what it can hold that never runs out of it again, and has to dry.
+    pub const KEEPS: f32 = 0.2;
+    /// How much higher the water in it has to stand than what lies beside it before it runs out there, in tiles.
+    pub const SEEPS: f32 = 0.05;
+    /// The least that goes from one cell to the next, in full cells.
+    pub const LEAST: f32 = 0.0005;
+    /// How many cells are asked in a step whether they dry.
+    pub const DRIES: usize = 16;
+    /// In how many steps all are asked once whether they bake or slake.
+    pub const TURNS: usize = 16;
+    /// How near under its top water stands in sand that a foot or a stone goes into, how deep that has to lie, how fast it goes
+    /// down, in tiles a second, and what of the sand's depth stays under it.
+    pub const CRUST: f32 = 0.15;
+    pub const LIES: f32 = 0.3;
+    pub const SINKS: f32 = 0.25;
+    pub const FLOOR: f32 = 0.1;
 }
 
 /// Earth against old walls outdoors, and roads worn hollow (`banks.rs`).
@@ -3229,6 +3265,12 @@ pub mod layers {
     pub const SEAM_GAPS: i32 = -300;
     /// Flint: from band to band, how thick one is, and how long its pieces are; a piece is missing where the wave is under the last.
     pub const FLINT: (i32, i32, i32, i32) = (96, 16, 160, -350);
+    /// Caverns in the limestone: how far it is from one bend to the next, how wide they are, in 1024ths of the wave they follow, and by
+    /// how much more or less. How high the highest reach up and down from the middle of the bed, in hundredths of its thickness; and
+    /// how deep a stream stands in those.
+    pub const CAVES: (i32, i32, i32) = (1280, 130, 90);
+    pub const CAVE_HIGH: i32 = 42;
+    pub const STREAM: i32 = 20;
     /// How much of the sand stands in water, from its foot up; and how wet it is where it only seeps, of 255.
     pub const HANGS: i32 = 48;
     pub const DAMP: u8 = 64;
