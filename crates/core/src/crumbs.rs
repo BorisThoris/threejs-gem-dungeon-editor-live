@@ -14,6 +14,7 @@ use crate::tuning::heaps::{HEAPS_MAX, HIGH, LEAST};
 use crate::tuning::wet::{CELLS, DROP};
 use gem_matter::Stuff;
 use gem_matter::bank::rests;
+use gem_matter::slow::{self, breath};
 use std::collections::VecDeque;
 
 /// Corners of cells in a tile, each way.
@@ -82,9 +83,16 @@ impl Lies {
     }
 }
 
+/// What has come off the walls of a floor, by the tile of wall and the side of it. To know that every stone has to be laid, so it is
+/// asked once, however often things are moved about on the floor before it opens.
+#[derive(Default)]
+pub struct Off(std::collections::HashMap<(i32, i32, usize), Option<(Stuff, f32)>>);
+
 impl Crumbs {
     /// All that lies on a floor as it begins.
-    pub fn of(f: &Floor) -> Crumbs {
+    pub fn of(f: &Floor) -> Crumbs { slow::now(Crumbs::lay(f, &mut Off::default())) }
+    /// The same, for whoever has to stop part-way, or knows already what has come `off`.
+    pub async fn lay(f: &Floor, off: &mut Off) -> Crumbs {
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         let solid = |x: i32, y: i32| x < 0 || y < 0 || x >= f.w || y >= f.h || !f.tiles[id(x, y)].open();
         // Doorways, steps, water and whatever has to be seen in the floor stay clear.
@@ -93,10 +101,12 @@ impl Crumbs {
         let open = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w * CELLS && y < f.h * CELLS && !clear[id(x / CELLS, y / CELLS)];
         let steep = rests(Stuff::Gravel).expect("it lies in heaps") * DRAWN;
         let (mut lies, mut keep) = (Lies::new(f.w, f.h, steep), Lies::new(f.w, f.h, 1.));
-        let (mut shed, mut yard) = (std::collections::BTreeMap::new(), crate::bond::Yard::whole(f));
+        let mut yard = if off.0.is_empty() { crate::bond::Yard::lay(f).await } else { crate::bond::Yard::new(f) };
         let mut of = vec![Stuff::Gravel; f.tiles.len()];
 
-        for y in 0..f.h { for x in 0..f.w {
+        for y in 0..f.h {
+            if y % 16 == 0 { breath().await; }
+            for x in 0..f.w {
             if clear[id(x, y)] { continue; }
             let mut most = 0.;
             for (k, (ends, (dx, dy))) in WAYS.into_iter().enumerate() {
@@ -108,7 +118,7 @@ impl Crumbs {
                     continue;
                 }
                 // Houses in the open are not built of pieces yet: there it goes by their years.
-                let known = if f.is_land() { Some((Stuff::Gravel, YARD)) } else { shed.entry((a, b)).or_insert_with(|| f.shed(&mut yard, a, b))[k] };
+                let known = if f.is_land() { Some((Stuff::Gravel, YARD)) } else { *off.0.entry((a, b, k)).or_insert_with(|| f.shed(&mut yard, a, b, k)) };
                 let Some((stuff, much)) = known else { continue };
                 if much > most { (most, of[id(x, y)]) = (much, stuff); }
                 for s in 0..=CELLS {
@@ -118,7 +128,11 @@ impl Crumbs {
                 }
             }
         } }
-        for l in [&mut lies, &mut keep] { l.settle(open); }
+        breath().await;
+        lies.settle(open);
+        breath().await;
+        keep.settle(open);
+        breath().await;
 
         let mut all = Crumbs::default();
         for y in 0..f.h { for x in 0..f.w {
@@ -132,11 +146,15 @@ impl Crumbs {
     }
 }
 
+impl Floor {
+    /// A room set up by hand: nothing lies there.
+    pub(crate) fn swept(&self) -> bool { !self.is_land() && self.plan.tiles.is_empty() }
+}
 impl World {
-    /// What came off the walls lies there as a floor begins. A room set up by hand is swept.
-    pub(crate) fn crumbs_lie(&mut self) {
+    /// What came off the walls lies there as a floor begins, unless it is swept.
+    pub(crate) fn crumbs_lie(&mut self, all: Crumbs) {
         let rev = self.floor.crumbs.rev + 1;
-        self.floor.crumbs = if self.floor.is_land() || !self.floor.plan.tiles.is_empty() { Crumbs::of(&self.floor) } else { Default::default() };
+        self.floor.crumbs = if self.floor.swept() { Default::default() } else { all };
         self.floor.crumbs.rev = rev;
     }
     /// The share of a tile is real from now on, if there is room for it among the cells.
