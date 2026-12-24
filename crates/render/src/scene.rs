@@ -61,6 +61,7 @@ pub struct Scene {
     stumps: Vec<Stump>,
     offers: (u32, u32, usize, usize, [Option<Relic>; 3], Option<Weapon>),
     lights: Vec<Light>,
+    pub(crate) nights: crate::flies::Night,
 }
 
 /// Bodies are told apart by number; these keep furniture and lost weapons clear of the creatures'.
@@ -85,7 +86,7 @@ impl Stump {
 }
 
 impl Scene {
-    pub fn forget(&mut self) { self.unseen.clear(); self.stumps.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); }
+    pub fn forget(&mut self) { self.unseen.clear(); self.stumps.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.nights = Default::default(); }
     /// Barrels and crates burn down to a stump. Smashing one leaves none, so only the event can tell.
     pub fn note(&mut self, events: &[Event]) {
         for e in events.iter().filter(|e| e.kind == Ev::Consumed) {
@@ -127,6 +128,7 @@ impl Scene {
         for b in &fx.bolts { m.put(Pose { glow: 0.2, ..still(Figure::DartBolt, [b.x, b.y, b.h], b.dir) }); }
         self.burning(s, fx);
         if let Some(w) = s.world {
+            self.night(s, w, m);
             self.shining(s, w);
             self.casts.pick(&self.near.seen, &self.glows, s.cam.eye, s.dt, &mut self.movers, &mut self.under);
             self.warnings(s, w, m);
@@ -155,10 +157,13 @@ impl Scene {
     fn broken(&mut self, s: &Shot, w: &World, out: &mut Grains) {
         for p in &w.props {
             let t = &w.floor.things[p.thing];
-            let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], if gem_core::green::is_tree(t.kind) { 4.2 } else { 1.6 })) else { continue };
+            let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], if gem_core::elder::is_elder(t.kind) { 11. } else if gem_core::green::is_tree(t.kind) { 8.5 } else { 1.6 })) else { continue };
             let (id, g) = (PROPS | p.thing as u32, foot(t, s.level));
             out.load = Some(w.roof_on(p.thing));
             out.body(id, f, &p.body, g, 0., 0., |parts, _| { stand(t, p.sunk, parts); self.near.note(id, f, &p.body, parts, g, false); });
+            if gem_core::elder::is_elder(t.kind) { out.wakes(self.nights.awake(p.thing)); }
+            // One that has been struck is as green as those nobody has touched.
+            out.leafs(1.);
             out.load = None;
             // It shines by what is in it.
             if let (Some(n), Some(_)) = (self.near.seen.last_mut().filter(|n| n.id == id), p.holds) { let (l, k) = (&mut n.is.shine, (p.left / BARREL_HOLDS).min(1.)); l.glow *= k; l.rgb = l.rgb.map(|c| c * k); }
@@ -638,7 +643,7 @@ impl Scene {
 
     fn lamp_at(&self, s: &Shot) -> V3 { let c = s.cam; let (x, y) = hangs(s.floor, c.eye[0], c.eye[1], c.yaw); [x, y, c.eye[2] - 0.3] }
 
-    fn glow(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32) {
+    pub(crate) fn glow(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32) {
         if self.glows.len() >= MAX_LIGHTS { return; }
         if let Some(cover) = s.cam.cover(at, r) { self.glows.push(Glow { at: [at[0], at[1], at[2], r], color: [c[0], c[1], c[2], size], cover }); }
     }

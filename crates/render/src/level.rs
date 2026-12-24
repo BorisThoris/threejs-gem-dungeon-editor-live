@@ -452,6 +452,12 @@ impl Level {
                 } else { self.texels[y as usize * MAP + x as usize][2] = eighth(g + d.open * DOOR_H); }
             }
         }
+        for t in f.things.iter().filter(|t| !t.gone && gem_core::elder::is_elder(t.kind)) { for i in f.elder_covers(t) {
+            if f.flags[i] & ROUND == 0 { continue; }
+            let texel = &mut self.texels[(i / f.w as usize) * MAP + i % f.w as usize];
+            texel[1] = 255;
+            if wide { texel[3] = texel[3].max(top(f.ground[i] + 8.)); }
+        } }
         // A hole in a wall is an opening over a sill.
         for w in &f.walls.of {
             let i = (w.y * f.w + w.x) as usize;
@@ -466,7 +472,7 @@ impl Level {
         for t in f.things.iter().filter(|t| !t.gone) {
             let i = f.idx(t.x, t.y);
             if f.flags[i] & ROUND == 0 { continue; }
-            let h = match t.kind { k if gem_core::green::is_tree(k) => 3., ThingKind::Pillar => 8., ThingKind::Statue | ThingKind::Forge => 2., ThingKind::Cask | ThingKind::Barrel | ThingKind::Crate => 1., _ => continue };
+            let h = match t.kind { k if gem_core::green::is_tree(k) => 5., ThingKind::Pillar => 8., ThingKind::Statue | ThingKind::Forge => 2., ThingKind::Cask | ThingKind::Barrel | ThingKind::Crate => 1., _ => continue };
             let texel = &mut self.texels[(t.y as usize) * MAP + t.x as usize];
             texel[1] = eighth(h).max(1);
             if wide { texel[3] = texel[3].max(top(f.ground[i] + h)); }
