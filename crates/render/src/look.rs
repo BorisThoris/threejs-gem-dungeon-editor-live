@@ -25,6 +25,8 @@ pub fn burn(k: LightKind) -> Burn {
         LightKind::Sac => b(0.42, 0.95, 0.16, 3.4, 0.25, 0.22, 0.4),
         LightKind::Glow => b(0.28, 0.9, 0.72, 2.6, 0.25, 0.08, 0.15),
         LightKind::Day => b(0.72, 0.86, 1.0, 5., 0.1, 0., 0.),
+        // It neither wavers nor smokes: nobody is to take it for a torch.
+        LightKind::Glim => b(0.3, 0.8, 0.95, 4.2, 0.12, 0., 0.12),
         LightKind::Glass => b(1.0, 0.6, 0.27, 6.5, 0.08, 0.03, 0.0),
         LightKind::Boss => b(1.0, 0.3, 0.1, 3.0, 0.3, 0.12, 0.2),
         LightKind::Bomb => b(1.0, 0.45, 0.12, 5.5, 0.05, 0.5, 0.4),

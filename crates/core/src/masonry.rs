@@ -142,10 +142,17 @@ impl Walls {
 /// can already walk to, and nothing else: no doorway, nothing at the rim of the map, and nothing beside a room that locks, hides
 /// or shuts somebody in. All of them at once let nobody past anything.
 pub fn may_open(f: &Floor) -> Vec<Option<f32>> {
-    let (w, reach) = (f.w, f.reachable(false));
     let mut out = vec![None; f.tiles.len()];
+    let all: Vec<(i32, i32)> = (2..f.h - 2).flat_map(|y| (2..f.w - 2).map(move |x| (x, y))).collect();
+    may_too(f, &mut out, &all);
+    out
+}
+/// The same for some tiles, and for a floor somebody has dug in: what has opened since is ground like any other, so the rock
+/// behind it may open next, and a way goes on as far as the rock does.
+fn may_too(f: &Floor, out: &mut [Option<f32>], some: &[(i32, i32)]) {
+    let (w, reach) = (f.w, f.reachable(false));
     // Houses in the open are not built of blocks yet: see `gem_render`, which draws them another way.
-    if f.is_land() { return out; }
+    if f.is_land() { return; }
     let shut = |r: i16| r >= 0 && matches!(f.rooms[r as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss);
     // What cannot fall off a wall holds it up, and nothing comes down near the stair.
     let mut keep = vec![false; f.tiles.len()];
@@ -154,9 +161,10 @@ pub fn may_open(f: &Floor) -> Vec<Option<f32>> {
         let (x, y) = ((t.x - o.0 * 0.5).floor() as i32, (t.y - o.1 * 0.5).floor() as i32);
         for y in y - r..=y + r { for x in x - r..=x + r { if x >= 0 && y >= 0 && x < w && y < f.h { keep[(y * w + x) as usize] = true; } } }
     }
-    for y in 2..f.h - 2 { for x in 2..w - 2 {
+    for &(x, y) in some {
+        if x < 2 || y < 2 || x >= w - 2 || y >= f.h - 2 { continue; }
         let i = (y * w + x) as usize;
-        // Behind most walls is rock. That is wall when it comes to it, and never opens itself: one digs a niche, and no way.
+        if out[i].is_some() { continue; }
         let fine = |j: usize| f.door_at[j] < 0 && (!f.tiles[j].open() || reach[j] || f.flags[j] & SOLID != 0) && !shut(f.room_at[j]);
         if f.tiles[i] != Tile::Wall || keep[i] || !(-1..=1).all(|b| (-1..=1).all(|a| fine((i as i32 + b * w + a) as usize))) { continue; }
         // No higher than a step from anything beside it that is open, or may be.
@@ -165,8 +173,7 @@ pub fn may_open(f: &Floor) -> Vec<Option<f32>> {
         for d in [1, -1, w, -w] { let j = (i as i32 + d) as usize; let g = if f.tiles[j].open() { Some(f.ground[j]) } else { out[j] }; way |= f.tiles[j].open() && f.flags[j] & (SOLID | OPAQUE) != SOLID; if let Some(g) = g { (low, high) = (low.max(g - STEP), high.min(g + STEP)); } }
         if low > high || !way { continue; }
         out[i] = Some(0f32.clamp(low, high));
-    } }
-    out
+    }
 }
 /// Nothing opens onto the dark: the rock about a tile that is about to open is wall from now on.
 pub fn walled_about(f: &mut Floor, x: i32, y: i32) {
@@ -299,10 +306,10 @@ impl World {
         near.sort();
         // What one does not take up goes on into the next.
         let mut left = force;
-        for (_, k) in near {
+        for (out, (_, k)) in (1..).zip(near) {
             let edge = self.floor.walls.of[n].stuffs[k].row().edge * CUTS;
             left -= self.wall_harm(n, k, left, edge, (s.0 as f32, s.1 as f32));
-            if left <= 0. { break; }
+            if left <= 0. || out == OUT_OF { break; }
         }
     }
     /// A block takes harm, and is on its way `to` when it has had enough: it breaks, or is cut through if that takes less, which is
@@ -633,6 +640,9 @@ impl World {
         self.wall_under(x, y);
         walled_about(&mut self.floor, x, y);
         self.floor.open_up(x, y, room, ground);
+        let mut may = std::mem::take(&mut self.floor.walls.may);
+        may_too(&self.floor, &mut may, &[(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
+        self.floor.walls.may = may;
         self.wall_roofs(n);
         self.sim.gaps.push(Weak { x, y, room, ground, left: 0. });
         self.sim.dirty = true;
@@ -725,7 +735,7 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y, w.player.face) = (5.5, 8.5, 0.);
         (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
-        w.player.weapons = crate::data::Weapon::ALL.to_vec();
+        w.player.weapons = crate::data::Weapon::MADE.to_vec();
         w.sim.checkpoint.clear();
         w.building.weak.clear();
         w

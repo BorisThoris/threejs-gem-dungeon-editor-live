@@ -205,6 +205,11 @@ pub fn barrel(act: Act, t: f32) -> (V, R) {
     let (a, b) = (AIMED[a], AIMED[b]);
     (a.0.lerp(b.0, u), aim(a.1.lerp(b.1, u), a.2.lerp(b.2, u)))
 }
+/// The frame of what the right arm holds, for something else to be put there: its place, and its flat, its thickness and its length.
+pub fn grip(f: Figure, act: Act, t: f32) -> (V, R) {
+    let h = swing(match f { Figure::ArmSpear => &SPEAR, Figure::ArmAxe => &AXE, _ => &SWORD }, act, t);
+    (place(f) + h.at, aim(h.dir, h.edge))
+}
 fn gun(m: &mut Model, big: bool, act: Act, t: f32) {
     let (at, g) = barrel(act, t);
     m.on(Zone::Held).within(at, g, |m| if big { blunderbuss(m, 1.05) } else { pistol(m, 1.) });

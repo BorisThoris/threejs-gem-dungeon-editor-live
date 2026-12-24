@@ -66,12 +66,12 @@ fn mean(of: impl Fn(u32) -> f32) -> f32 { (0..SEEDS).map(of).sum::<f32>() / SEED
 fn main() {
     print!("blows to kill, standing still\n{:<13}", "");
     for w in WHO { print!("{:>10}", w.0); }
-    for &arm in Weapon::ALL { print!("\n{:<13}", format!("{arm:?}")); for who in WHO { print!("{:>10.2}", mean(|s| blows(s, who, arm))); } }
+    for &arm in Weapon::MADE { print!("\n{:<13}", format!("{arm:?}")); for who in WHO { print!("{:>10.2}", mean(|s| blows(s, who, arm))); } }
     print!("\n\nfighting back: blows / hearts lost / seconds\n{:<13}", "");
     for w in &WHO[..3] { print!("{:>22}", w.0); }
-    for &arm in Weapon::ALL { print!("\n{:<13}", format!("{arm:?}")); for who in &WHO[..3] { let f = |k: usize| mean(|s| fight(s, *who, arm)[k]); print!("{:>22}", format!("{:.2} / {:.2} / {:.1}", f(0), f(1), f(2))); } }
+    for &arm in Weapon::MADE { print!("\n{:<13}", format!("{arm:?}")); for who in &WHO[..3] { let f = |k: usize| mean(|s| fight(s, *who, arm)[k]); print!("{:>22}", format!("{:.2} / {:.2} / {:.1}", f(0), f(1), f(2))); } }
     println!("\n\nin plate with a shield up, awake: blows until the first one is through / until he is dead");
-    for &arm in Weapon::ALL { println!("{:<13}{:>6.2} / {:.2}", format!("{arm:?}"), mean(|s| behind(s, arm).0), mean(|s| behind(s, arm).1)); }
+    for &arm in Weapon::MADE { println!("{:<13}{:>6.2} / {:.2}", format!("{arm:?}"), mean(|s| behind(s, arm).0), mean(|s| behind(s, arm).1)); }
 }
 /// He stands behind his shield and is struck from the front, and nobody is clever about it.
 fn behind(seed: u32, arm: Weapon) -> (f32, f32) {

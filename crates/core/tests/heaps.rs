@@ -96,6 +96,62 @@ fn nobody_is_held_by_a_heap() {
     assert!(w.player.y < 4.5, "at {}", w.player.y);
 }
 
+/// Seconds to walk straight from one place to within a step and a half of another, for the player or a Bonehand after them.
+/// None if they are not there after thrice as long as it takes over bare ground.
+fn walks(w: &World, bone: bool, from: (f32, f32), to: (f32, f32)) -> Option<f32> {
+    let mut w = w.clone();
+    let id = w.lab_beast(map::MobKind::Bonehand, from.0, from.1);
+    if !bone { w.mobs.clear(); }
+    let me = if bone { to } else { from };
+    (w.player.x, w.player.y, w.player.px, w.player.py) = (me.0, me.1, me.0, me.1);
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let d = dx.hypot(dy);
+    for k in 0..(d * 60.) as u32 {
+        w.player.lives = 9;
+        let at = if bone {
+            // The player keeps still, and is known to be there.
+            (w.player.x, w.player.y, w.player.vx, w.player.vy) = (to.0, to.1, 0., 0.);
+            let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+            if matches!(m.mode, Mode::Sleep) { m.set(Mode::Chase); }
+            m.timer = 9.;
+            (m.x, m.y)
+        } else { (w.player.x, w.player.y) };
+        if (at.0 - to.0).hypot(at.1 - to.1) < 1.5 { return Some(k as f32 / 60.); }
+        let go = if bone { (0., 0.) } else { ((to.0 - at.0) / d, (to.1 - at.1) / d) };
+        w.step(&Input { mx: go.0, my: go.1, aim: Some(dy.atan2(dx)), ..Default::default() });
+    }
+    None
+}
+
+/// Heaps lie where walls are, so they are met in corners and in passages, where there is no way round them.
+#[test]
+fn nobody_is_caught_by_a_heap_in_a_corner_or_a_passage() {
+    let corner: [((f32, f32), (f32, f32)); 4] = [((2.5, 8.5), (2.5, 2.5)), ((8.5, 2.5), (2.5, 2.5)), ((7.5, 7.5), (2.5, 2.5)), ((2.5, 6.5), (6.5, 2.5))];
+    let passage: [((f32, f32), (f32, f32)); 4] = [((5.5, 6.5), (13.5, 6.5)), ((5.5, 7.5), (13.5, 7.5)), ((5.5, 6.5), (13.5, 7.5)), ((5.5, 7.), (13.5, 7.))];
+    for tall in [false, true] { for (place, heap, ways) in [("corner", (2.4, 2.4), corner), ("passage", (9.5, 6.3), passage), ("passage", (9.5, 7.), passage)] {
+        let mut f = Floor::lab(5);
+        f.things.clear();
+        f.spawns.clear();
+        if place == "passage" { for y in 2..12 { for x in 5..14 { if y != 6 && y != 7 { let i = (y * f.w + x) as usize; (f.tiles[i], f.room_at[i], f.flags[i]) = (Tile::Wall, -1, map::SOLID | map::OPAQUE); } } } }
+        let mut bare = World::lab_on(f);
+        bare.mobs.clear();
+        bare.floor.tall = tall;
+        let mut w = bare.clone();
+        (w.player.x, w.player.y) = (15.5, 10.5);
+        for _ in 0..5 { w.lab_pour(Stuff::Earth, heap.0, heap.1); wait(&mut w, 1.); }
+        wait(&mut w, 8.);
+        let top = w.floor.ground_at(heap.0, heap.1) - w.floor.bare_at(heap.0, heap.1);
+        assert!(top > 0.4, "{place}: only {top} high");
+        for (a, b) in ways { for (from, to) in [(a, b), (b, a)] { for bone in [false, true] {
+            let who = if bone { "a Bonehand" } else { "the player" };
+            let (free, over) = (walks(&bare, bone, from, to), walks(&w, bone, from, to));
+            println!("{place} {top:.2} high, levels {tall}: {who} {from:?} to {to:?} in {over:?}, bare {free:?}");
+            let (free, over) = (free.unwrap_or_else(|| panic!("{who} does not cross the bare {place}")), over.unwrap_or_else(|| panic!("{who} is caught in the {place}, {from:?} to {to:?}")));
+            assert!(over < free * 2. + 0.5, "{who} in the {place}, {from:?} to {to:?}: {over} for {free}");
+        } } }
+    } }
+}
+
 /// Nothing says so anywhere: the fire makes the hole, the barrel runs out of it, and what runs out lies on the fire.
 #[test]
 fn a_barrel_of_sand_that_burns_puts_the_fire_out() {
@@ -141,20 +197,24 @@ fn a_heap_bears_feet_and_stops_what_flies_into_it() {
 /// Real earth lies before torn walls when a floor begins: at rest, as high as a knee or a hip, and in nobody's way.
 #[test]
 fn earth_that_came_through_a_wall_lies_there_and_shuts_no_way() {
-    let (mut heaps, mut tall, mut high, mut torn) = (0, 0, vec![], 0);
+    let (mut heaps, mut tall, mut high, mut torn, mut covered) = (0, 0, vec![], 0, 0);
     for seed in 1..25 { for depth in 1..4 {
         let mut f = Floor::generate(seed, depth, Default::default());
-        torn += form::torn(&f).len();
+        let holes = form::torn(&f);
+        torn += holes.len();
         let was = heights::Feet::of(&{ f.tall = true; f.clone() }).unwrap();
         let w = World::lab_on(f);
+        // The earth is where the hole is, and nowhere else is any drawn.
+        covered += holes.iter().filter(|t| { let (u, v) = [(0.12, 0.5), (0.5, 0.12), (0.88, 0.5), (0.5, 0.88)][t.side]; w.heaped(t.x as f32 + u, t.y as f32 + v) > 0.12 }).count();
         let on: Vec<f32> = (0..w.floor.tiles.len()).map(|i| { let (x, y) = ((i as i32 % w.floor.w) as f32, (i as i32 / w.floor.w) as f32); (0..16).map(|k| { let p = (x + (k % 4) as f32 / 4. + 0.12, y + (k / 4) as f32 / 4. + 0.12); w.floor.ground_at(p.0, p.1) - w.floor.bare_at(p.0, p.1) }).fold(0., f32::max) }).collect();
         let top = on.iter().copied().fold(0., f32::max);
         if top > 0.25 { heaps += 1; high.push(top); tall += Floor::generate(seed, depth, Default::default()).tall as i32; }
         assert!(heights::Feet::of(&w.floor).unwrap().ways == was.ways, "seed {seed} depth {depth}: a way is shut");
     } }
     high.sort_by(f32::total_cmp);
-    println!("{torn} tiles torn; earth over .25 on {heaps} of 72 floors, {tall} of them with levels; {:?} high", (high.first(), high.get(high.len() / 2), high.last()));
+    println!("{torn} tiles torn, {covered} with earth before them; earth over .25 on {heaps} of 72 floors, {tall} of them with levels; {:?} high", (high.first(), high.get(high.len() / 2), high.last()));
     assert!(heaps > 10 && *high.last().unwrap() > 0.5);
+    assert!(covered * 2 > torn, "{covered} of {torn}");
 }
 
 /// On a floor without levels a ball goes where it is pointed, high or low, but not through a heap at a rat behind it.

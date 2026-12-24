@@ -304,12 +304,12 @@ fn blows(a: Weapon, d: f32) -> u32 {
 }
 #[test]
 #[ignore = "a measurement"]
-fn how_many_blows() { for a in Weapon::ALL { println!("Briar {a:?} {}", blows(*a, if a.info().balls > 0 { 3. } else { 1.2 })); } }
+fn how_many_blows() { for a in Weapon::MADE { println!("Briar {a:?} {}", blows(*a, if a.info().balls > 0 { 3. } else { 1.2 })); } }
 #[test]
 fn plain_fighting_works_too() {
     let n = blows(Weapon::Sword, 1.2);
     assert!((4..=9).contains(&n), "{n}");
-    for a in Weapon::ALL { let n = blows(*a, if a.info().balls > 0 { 3. } else { 1.2 }); assert!(n <= 14, "{a:?} {n}"); }
+    for a in Weapon::MADE { let n = blows(*a, if a.info().balls > 0 { 3. } else { 1.2 }); assert!(n <= 14, "{a:?} {n}"); }
 }
 
 // ------------------------------------------------------------ how far it goes
@@ -364,7 +364,10 @@ fn it_never_bars_the_way() {
         assert!(w.floor.rooms[room as usize].kind == RoomKind::Normal && like > gem_core::tuning::beings::AT_HOME, "{seed} {depth}: {like}");
         for _ in 0..30 { w.player.lives = 9; w.step(&Input::default()); }
         // All of the room is grown over, and all of that is given time to be its own.
-        for y in 0..w.floor.h { for x in 0..w.floor.w { let (x, y) = (x as f32 + 0.5, y as f32 + 0.5); if w.floor.room_of(x, y) == room && w.floor.tile(x, y).open() { w.lab_pour(Stuff::Creeper, x, y); } } }
+        // From its foot outwards, for in a large room no floor holds as much growth as that.
+        let mut all: Vec<(f32, f32)> = (0..w.floor.w * w.floor.h).map(|i| ((i % w.floor.w) as f32 + 0.5, (i / w.floor.w) as f32 + 0.5)).filter(|p| w.floor.room_of(p.0, p.1) == room && w.floor.tile(p.0, p.1).open()).collect();
+        all.sort_by(|a, b| far(*a, foot).total_cmp(&far(*b, foot)));
+        for (x, y) in all { w.lab_pour(Stuff::Creeper, x, y); }
         for _ in 0..40 { w.player.lives = 9; w.step(&Input::default()); }
         let b = w.mobs.iter().find(|m| m.id == id).unwrap();
         assert!((b.x, b.y) == foot && b.grown() > 100, "{seed} {depth}: {:?} from {foot:?}, {}", (b.x, b.y), b.grown());

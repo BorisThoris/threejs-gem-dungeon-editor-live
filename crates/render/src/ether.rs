@@ -11,6 +11,7 @@ use crate::gpu::{DEPTH, Gpu, PICTURE, Targets, Waits};
 use crate::level::Level;
 use bytemuck::{Pod, Zeroable};
 use gem_core::map::MobKind;
+use gem_core::places::PlaceId;
 use gem_core::{Ev, Event, LightKind, World};
 use gem_core::props::stance;
 use gem_matter::Stuff as Stuffs;
@@ -39,7 +40,7 @@ impl Manner {
 }
 /// What a picture was of, as far as pouring goes.
 #[derive(Clone, Copy, PartialEq, Debug)]
-struct Shown { screen: Screen, floor: Option<(u32, u32, u32)> }
+struct Shown { screen: Screen, floor: Option<(u32, PlaceId)> }
 
 fn manner(a: Shown, b: Shown, calm: bool) -> Option<Manner> {
     use Screen::*;
@@ -479,7 +480,7 @@ impl Ether {
         if self.clock > 9000. { self.clock = 0.; self.ball.at = -9.; self.world.clear(); self.glass.clear(); }
         if self.vats.as_ref().is_none_or(|v| (v.size, v.div) != (targets.size, targets.div)) { self.vats = Some(self.vats(gpu, targets)); self.pour = None; }
 
-        let shown = Shown { screen: now.ui.screen, floor: now.world.map(|w| (w.seed, w.cycle, w.depth)) };
+        let shown = Shown { screen: now.ui.screen, floor: now.world.map(|w| (w.seed, w.floor.place)) };
         if shown.floor != self.was.floor { self.world.clear(); self.glass.clear(); }
         if let Some(how) = manner(self.was, shown, now.calm) {
             self.begin(how, targets.size, now);
@@ -602,7 +603,7 @@ mod tests {
     #[test]
     fn every_change_has_its_manner() {
         use Screen::*;
-        let (none, one, two) = (None, Some((7, 0, 1)), Some((7, 0, 2)));
+        let (none, one, two) = (None, Some((7, PlaceId(1))), Some((7, PlaceId(2))));
         let m = |a, fa, b, fb| manner(Shown { screen: a, floor: fa }, Shown { screen: b, floor: fb }, false);
         assert_eq!(m(Boot, none, Boot, none), None);
         assert_eq!(m(Play, one, Play, one), None);

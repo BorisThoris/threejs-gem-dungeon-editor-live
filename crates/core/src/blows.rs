@@ -12,7 +12,7 @@ use gem_matter::bank::{brittle, soaks};
 use gem_matter::{Can, Figure, Slot, Stuff, V, Zone, anatomy, plan};
 
 /// The arm that holds a weapon, as it is drawn.
-pub fn arm(w: Weapon) -> Figure { match w { Weapon::Sword => Figure::ArmSword, Weapon::Spear => Figure::ArmSpear, Weapon::Axe => Figure::ArmAxe, Weapon::Pistol => Figure::ArmPistol, Weapon::Blunderbuss => Figure::ArmBlunderbuss } }
+pub fn arm(w: Weapon) -> Figure { match w { Weapon::Sword => Figure::ArmSword, Weapon::Spear => Figure::ArmSpear, Weapon::Axe => Figure::ArmAxe, Weapon::Pistol => Figure::ArmPistol, Weapon::Blunderbuss => Figure::ArmBlunderbuss, Weapon::Found => Figure::ArmSword } }
 /// So narrow a blow goes end first, half of it in degrees.
 const THRUST: f32 = 40.;
 
@@ -22,7 +22,7 @@ impl World {
         let (w, g) = (self.player.weapon, &self.player.gear);
         if w.info().balls > 0 { return Force::POINT; }
         let p = plan(arm(w));
-        let f = force(p, |i| (p.slots[i].zone == Zone::Held && g.there(w, i)).then(|| p.slots[i].stuff), w.info().arc < THRUST).unwrap_or(Force::BLUNT);
+        let f = self.player.found().map(|k| k.force()).or_else(|| force(p, |i| (p.slots[i].zone == Zone::Held && g.there(w, i)).then(|| p.slots[i].stuff), w.info().arc < THRUST)).unwrap_or(Force::BLUNT);
         // What is bound over the edge is what lands, and stone is a hammer.
         let hone = g.bound.hone(w);
         Force { weight: f.weight * self.heft(), ..f.dulled(if hone.is_some_and(|h| h.blunt) { 0. } else { self.bites() }) }

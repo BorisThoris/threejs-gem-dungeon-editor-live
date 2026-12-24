@@ -326,6 +326,7 @@ mod tests {
     fn it_happens_where_you_look() {
         let mut g = game(Store::Nowhere);
         g.lab(5);
+        let was = g.world.as_ref().unwrap().floor.which();
         run(&mut g, 0.1);
         press(&mut g, Tool::Hold);
         let look = |g: &mut Game, x: f32, y: f32| { let p = &g.world.as_ref().unwrap().player; let (dx, dy) = (x - p.x, y - p.y); (g.view.yaw, g.view.pitch) = (dy.atan2(dx), (-EYE_H).atan2(dx.hypot(dy))); };
@@ -362,7 +363,7 @@ mod tests {
         assert_eq!(g.world.as_ref().unwrap().mobs.len(), n + 2);
         press(&mut g, Tool::Over);
         assert_eq!((g.world.as_ref().unwrap().mobs.len(), g.tools.still), (1, false));
-        assert_ne!(g.world.as_ref().unwrap().floor.seed, 5, "or the renderer keeps the old floor's stains");
+        assert_ne!(g.world.as_ref().unwrap().floor.which(), was, "or the renderer keeps the old floor's stains");
     }
 
     /// The brush is in the hand: a blow paints and strikes nothing, the wheel turns the row; let go, it is a blow again.
@@ -416,7 +417,7 @@ mod tests {
             let mut g = game(Store::Nowhere);
             g.lab_place(5, at);
             run(&mut g, 0.1);
-            let of = |g: &Game| { let f = &g.world.as_ref().unwrap().floor; (f.tiles.clone(), f.things.len(), f.seed) };
+            let of = |g: &Game| { let f = &g.world.as_ref().unwrap().floor; (f.tiles.clone(), f.things.len(), f.which()) };
             let was = of(&g);
             for _ in 0..2 {
                 let old = of(&g);
