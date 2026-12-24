@@ -113,6 +113,7 @@ impl World {
                 f.flags[i] = 0;
                 if k == 0 { (f.tiles[i], f.room_at[i], f.ceil[i], f.ground[i]) = (Tile::Floor, Spot::Yard as i16, land::SKY, land::YARD_H); }
             } }
+            f.raise_lodge();
             f.raise_house(&self.shown);
             f.start = if dives == 0 { START } else { WAYS[by] };
             return f;

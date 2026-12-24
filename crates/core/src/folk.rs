@@ -8,6 +8,7 @@
 //! They deal in stuffs and not in gems. Iron worn off a blade is put back as iron, by the grain.
 
 use crate::home::Fate;
+use crate::house::HEARTH;
 use crate::map::*;
 use crate::nav::{FAR, Field, clear};
 use crate::sim::angle_gap;
@@ -44,7 +45,7 @@ pub static PEOPLE: [Person; 3] = [
     },
     Person {
         kind: MobKind::Lamplighter, key: "lamplighter", name: "Bram", looks: "the lamplighter", trade: Trade::Oil, takes: |s| s.row().tinder > 0. && s.row().flow.is_none() && s.row().grows.is_none(), word: "anything that burns",
-        day: &[turn(5.5, (29.5, 49.5), (28.5, 48.5), Does::Works), turn(12., (43.5, 51.5), (47., 50.), Does::Stands), turn(16., (70.5, 48.5), (76., 46.), Does::Works), turn(20., (82.5, 72.5), (81.5, 71.5), Does::Sleeps)],
+        day: &[turn(5.5, (29.5, 49.5), (28.5, 48.5), Does::Works), turn(12., (43.5, 51.5), (47., 50.), Does::Stands), turn(16., (70.5, 48.5), (76., 46.), Does::Works), turn(19.5, (81.7, 73.7), HEARTH, Does::Stands), turn(0.5, (82.6, 73.2), HEARTH, Does::Sleeps)],
         hello: "\u{201c}You are a long way from the gate. Bram. I burn wood down for oil, if you have some.\u{201d}",
         idle: &["\u{201c}Dry wood, then damp, then green. Never the other way about.\u{201d}", "\u{201c}People lived here once. They took their roofs with them.\u{201d}", "\u{201c}I light nothing by day. Who would see it?\u{201d}"],
     },
@@ -122,6 +123,7 @@ impl World {
             if !self.folk_walks(m, who, t.at) { m.face = eased(m.face, (t.faces.1 - m.y).atan2(t.faces.0 - m.x)); }
             return;
         }
+        self.folk_hearth(m, t);
         m.set(match t.does { Does::Works => Mode::Kneel, Does::Stands => Mode::Idle, Does::Sleeps => Mode::Sleep });
         // Who has been hurt turns their back.
         m.face = eased(m.face, if sore && sees { dir + std::f32::consts::PI } else { (t.faces.1 - m.y).atan2(t.faces.0 - m.x) });
@@ -131,6 +133,16 @@ impl World {
             let beats = |t: f32| (t / long - STRIKES).floor();
             if m.t > long && beats(m.t) != beats(m.t - DT) { self.events.push(Event { kind: Ev::Clang, x: t.faces.0, y: t.faces.1, h: 0.75, n: 0.2, ..Default::default() }); }
         }
+    }
+    /// Who comes home for the evening lights the fire there, and who lies down puts it out. If it goes out before that they see to it.
+    fn folk_hearth(&mut self, m: &Mob, t: &Turn) {
+        if m.kind != MobKind::Lamplighter || t.does == Does::Works || (t.at.0 - HEARTH.0).hypot(t.at.1 - HEARTH.1) > 3. { return; }
+        let up = t.does == Does::Stands;
+        if m.t % SEES_TO < SEES_TO - DT { return; }
+        let Some(i) = self.floor.things.iter().position(|t| t.kind == ThingKind::Brazier && !t.gone && (t.x, t.y) == HEARTH) else { return };
+        if self.floor.things[i].on == up { return; }
+        self.floor.things[i].on = up;
+        self.emit(if up { Ev::Ignite } else { Ev::LampDown }, HEARTH.0, HEARTH.1, 1.);
     }
     /// Along the way to where they are going, each with a field of their own: it is worked out once, and again only when a wall goes.
     fn folk_walks(&mut self, m: &mut Mob, who: usize, to: (f32, f32)) -> bool {

@@ -51,21 +51,49 @@ pub fn stands(k: usize) -> (f32, f32, f32) {
     (x + out.0 * 0.11 - out.1 * along, y + out.1 * 0.11 + out.0 * along, face)
 }
 
+/// The lamplighter's: its walls, its door, the gap in its west wall, and the fire indoors.
+pub const LODGE: (i32, i32, i32, i32) = (79, 70, 6, 6);
+pub const WINDOW: (i32, i32) = (79, 72);
+pub const HEARTH: (f32, f32) = (81.5, 72.5);
+
 impl Floor {
+    /// Four walls and a roof on them, as high as a room below. Its door is open to the weather.
+    fn roofed(&mut self, (x0, y0, w, h): (i32, i32, i32, i32), door: (i32, i32)) -> f32 {
+        let floor = self.ground[(door.1 * self.w + door.0) as usize];
+        for y in y0..y0 + h { for x in x0..x0 + w {
+            let g = self.ground[(y * self.w + x) as usize];
+            let side = x == x0 || x == x0 + w - 1 || y == y0 || y == y0 + h - 1;
+            if side && (x, y) != door { self.wall(x, y, g.min(floor) - 0.25, floor + 2.8); } else { self.plot(x, y, Spot::Village, g, floor + 2.5); }
+        } }
+        floor
+    }
+    /// Where one of the people lives. The light in the window is the fire's, so it is dark when that is out.
+    pub(crate) fn raise_lodge(&mut self) {
+        let floor = self.roofed(LODGE, (82, 75));
+        self.plot(WINDOW.0, WINDOW.1, Spot::Village, floor + 0.9, floor + 2.);
+        // Light goes through it, and nobody.
+        self.flags[(WINDOW.1 * self.w + WINDOW.0) as usize] = SOLID;
+        // He keeps what grows from standing in the light.
+        let before = (WINDOW.0 as f32, WINDOW.1 as f32 + 0.5);
+        for t in &mut self.things { if t.kind == ThingKind::Bush && t.x < before.0 && (t.x - before.0).hypot(t.y - before.1) < 4. { t.gone = true; } }
+        let room = Spot::Village as usize;
+        self.add_thing(ThingKind::Brazier, HEARTH.0, HEARTH.1, room);
+        self.add_thing(ThingKind::Bed, 83.55, 72.1, room).face = std::f32::consts::FRAC_PI_2;
+        self.add_thing(ThingKind::Table, 80.5, 74.5, room);
+        self.add_thing(ThingKind::Shelf, 82.5, 71.02, room).face = std::f32::consts::FRAC_PI_2;
+    }
     pub(crate) fn raise_house(&mut self, s: &Shown) {
         let (x0, y0, w, h) = HOUSE;
         let stage = s.stage();
         if stage > 0 {
-            let top = [0., 1.4, 2.8, 2.8][stage];
-            let at = |x: i32, y: i32| (y * W + x) as usize;
-            const W: i32 = crate::land::W;
-            let floor = self.ground[at(DOOR.0, DOOR.1)];
-            for y in y0..y0 + h { for x in x0..x0 + w {
-                let i = at(x, y);
-                let side = x == x0 || x == x0 + w - 1 || y == y0 || y == y0 + h - 1;
-                if side && (x, y) != DOOR { self.wall(x, y, self.ground[i].min(floor) - 0.25, floor + top); }
-                else if stage > 2 { let g = self.ground[i]; self.plot(x, y, Spot::Village, g, floor + 2.5); }
-            } }
+            if stage > 2 { self.roofed(HOUSE, DOOR); } else {
+                let at = |x: i32, y: i32| (y * crate::land::W + x) as usize;
+                let floor = self.ground[at(DOOR.0, DOOR.1)];
+                for y in y0..y0 + h { for x in x0..x0 + w {
+                    let side = x == x0 || x == x0 + w - 1 || y == y0 || y == y0 + h - 1;
+                    if side && (x, y) != DOOR { self.wall(x, y, self.ground[at(x, y)].min(floor) - 0.25, floor + [0., 1.4, 2.8][stage]); }
+                } }
+            }
             let room = Spot::Village as usize;
             self.add_thing(ThingKind::Brazier, x0 as f32 + 1.5, y0 as f32 + 3.5, room).on = true;
             if stage > 1 { self.add_thing(ThingKind::Table, x0 as f32 + 4.5, y0 as f32 + 3.5, room); }
