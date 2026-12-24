@@ -224,6 +224,7 @@ fn talkers(seed: u32) -> World {
 ///     stain Brittle|Frost|Char|Rust|Eaten 0.8 (everybody, and furniture nearer than three tiles, as if that had been done to them) | thing Crate|Barrel|Table|Statue|Urn|Spikes X Y
 ///     soak Water|Oil|Blood|Bile X Y [H] (what stands there, up to that height) | dry X Y [H] | freeze X Y [H] | leaf X Y (a door that stands by itself)
 ///     secret SEED hollow|flame|Slip|ice|iron|crystal|gold|Statue|Pillar|Crate|Barrel|Charred|Bled|Disarmed|Eaten|Dug (on a real floor from here on, before the first of those) | odd SEED evening|mousehole|bakery|snore|cupboard|lake|kitchen|supper|queue|brittle|cloud|exchange|tabletop (the same with one of those, finished or not) | stand F S (F forward and S to the right of where one stands)
+///     writing SEED DEPTH (before the first writing on that floor) | speak STUFF (before the smith, after that ended somebody); `use` for the words
 ///     house N (the place above from here on, and the house there with N stuffs known)
 ///     crown SEED (the Crown Chamber from here on) | unhang Heart,ArmL,.. (what the Crown wears over that is shot off)
 ///     open (the nearest gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y
@@ -400,6 +401,30 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 let gone = (0..(n(1) as usize).min(HOOKS)).map(|k| { let by = [Some(Bone), None, Some(Ash), Some(Iron), None, Some(Venom), Some(Stone), None, Some(Bile)][k]; Gone { end: Last { fate: if by.is_some() { Fate::Lost } else { Fate::Out }, depth: 1 + k as u32 % 4, who: Delver::ALL[k % 5] }, by } }).collect();
                 *world = World::above_as(5, Delver::ALL[0], 0, Home { gone, ..Default::default() }, Default::default());
                 s.game.view.yaw = world.player.face;
+            }
+            // Before the first writing on that floor, with nobody about; `use` reads it.
+            "writing" => {
+                let mut on = World::new(n(1) as u32, Delver::ALL[0]);
+                if n(2) > 1. { on.lab_asks(n(2) as u32, None); }
+                on.mobs.clear();
+                let (at, o) = on.floor.things.iter().find(|t| t.kind == gem_core::map::ThingKind::Writing && !t.gone).map(|t| ((t.x, t.y), t.out())).expect("nobody wrote anything there");
+                on.lab_stand(at.0 + o.0 * 1.1, at.1 + o.1 * 1.1);
+                *world = on;
+                s.game.view.yaw = (-o.1).atan2(-o.0);
+                world.player.face = s.game.view.yaw;
+            }
+            // In front of the smith by day, after somebody was ended by that; `use` has him speak of it.
+            "speak" => {
+                use gem_core::home::{Fate, Gone, Home, Last};
+                let end = Last { fate: Fate::Lost, depth: 2, who: Delver::ALL[0] };
+                let mut home = Home { last: Some(end), gone: vec![Gone { end, by: Some(stuff(1)) }], ..Default::default() };
+                home.folk[0].met = true;
+                *world = World::above_as(7, Delver::ALL[0], 7, home, Default::default());
+                let (x, y, face) = world.mobs.iter().find(|m| m.kind == gem_core::folk::PEOPLE[0].kind).map(|m| (m.x, m.y, m.face)).expect("the smith is up");
+                let at = (0..16).map(|k| face + k as f32 * 0.4).map(|a| (x + a.cos() * 1.3, y + a.sin() * 1.3)).find(|p| { let k = world.floor.idx(p.0, p.1); world.floor.tiles[k].open() && world.floor.flags[k] & gem_core::map::SOLID == 0 }).expect("room to stand");
+                world.lab_stand(at.0, at.1);
+                s.game.view.yaw = (y - at.1).atan2(x - at.0);
+                world.player.face = s.game.view.yaw;
             }
             // The second floor of that seed after a rest where that was taken, and the place on it that asks for it a few steps ahead.
             "asks" => {
