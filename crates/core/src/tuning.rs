@@ -3294,8 +3294,15 @@ pub mod picks {
 }
 
 pub mod save {
-    /// A run is kept as it stands, to the last bit. While this is off it is kept as the start of its floor, one line of text:
-    /// it goes on when `nothing_is_forgotten` (`tests/save.rs`) passes with nothing left out. `Game::keeps_all` asks it, and nobody else.
+    /// How hard a run is squeezed when it is written down, 1 to 10. At 3 it is a quarter smaller on an ordinary floor, but on the
+    /// fullest one takes three times as long. See `tests/save.rs`.
+    pub const SQUEEZE: u8 = 1;
+    /// The same of a place that sleeps: it is written once, when somebody has just gone, and there it is worth a seventh of the letters.
+    pub const SQUEEZE_ASLEEP: u8 = 6;
+    /// So many bytes of it are done in each picture.
+    pub const PIECE: usize = 128 << 10;
+    /// A run is kept as it stands, to the last bit. Where this is off it is kept as the start of its floor, one line of text. It may
+    /// be on only while `nothing_is_forgotten` (`tests/save.rs`) passes with nothing left out. `Game::keeps_all` asks it, and nobody else.
     pub const EXACT: bool = false;
 }
 
