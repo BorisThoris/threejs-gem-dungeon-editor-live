@@ -196,7 +196,7 @@ impl World {
     fn poison_player(&mut self) {
         let (x, y) = (self.player.x, self.player.y);
         let thick = (self.poison_at(x, y, false) / SEEN).min(1.);
-        if thick > 0. { let n = self.sips(x, y, sickens, (STEEPS * thick * DT).min(MOST - self.player.ill)); if n > 0. { self.poison_me(n, "poison, a little at a time"); } }
+        if thick > 0. { let n = self.sips(x, y, sickens, (STEEPS * thick * (1. + GAPES_MORE * self.open_wound()) * DT).min(MOST - self.player.ill)); if n > 0. { self.poison_me(n, "poison, a little at a time"); } }
         else if self.player.ill > 0. { let p = &mut self.player; p.ill = (p.ill - WEARS * DT).max(0.); if self.doused_at(x, y) { self.player.ill = (self.player.ill - WASHES * DT).max(0.); } }
         if self.pools.on(x as i32, y as i32, mends) > 0. {
             // From round about first, so that they go on standing in it. No more than there is a use for. Whoever is whole and well uses up none.

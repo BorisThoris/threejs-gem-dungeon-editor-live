@@ -133,8 +133,7 @@ puts all of it back.
 **What the world tells of itself.** Every stuff has a ring (`Stuff::ring`: timbre, pitch, decay, grit, hardness), and a sound is two
 rings, a size and a state (whole, cracked, hollow, dragged), packed into the event's one number by `audio/touch.rs`. Feet are events
 (`tread.rs`): the stride goes by height, a missing foot makes a limp, and soles carry what they stood in. `traces.rs` keeps char, damp
-and frost in the pools' cells; char stays as long as the floor does, and a room that burnt long ago has it from the start. `smoke.rs`
-holds smoke by tile and changes no rule. `groan.rs` lists whatever is under strain; anything new that can wear out belongs in
+and frost in the pools' cells; char stays as long as the floor does, and a room that burnt long ago has it from the start. `groan.rs` lists whatever is under strain; anything new that can wear out belongs in
 `strains()`. The renderer only reads: traces share the blue byte of the ground picture with the charge, growth has alpha, and smoke is
 the red of open tiles.
 
@@ -152,14 +151,20 @@ See `crown.rs`.
 **The place above.** `land.rs` draws the country over the dungeon as an ordinary `Floor` at depth 0, with a sky for a ceiling and a `Soil` for
 each tile. `ways.rs` owns the ways between above and below: which stair leads where, what a dive takes along (`go_under`), and which walls
 of the yard have been opened (`Records.open`). A stair leads up only in a run that has a place above. The first dive keeps the run's seed;
-every later one is a new dungeon with starting gear. Runs begin in the yard only when `Game.hub` is set, which it is not yet. `?yard` on the page
-and `--yard` on the desktop set it for whoever wants to walk there now.
+every later one is a new dungeon with starting gear. Runs begin in the yard (`Game.hub`, set by the shell). `?dungeon` on the page and
+`--dungeon` on the desktop begin on the first floor instead, as a run that plays by itself does unless `yard` is asked for.
 
 **What stands about is solid,** and comes down by what it is made of. After a cut the sim floods from where a thing touches the floor, a wall
 or the roof; what is no longer joined to that falls as one stiff piece with its own weight and spin, and so does whatever stands over a
 place too thin to carry it. A piece breaks again where it lands, by its stuff: stone into blocks, wood along its length, crystal to shards,
 while iron stays whole. Then it lies until something strikes it. Only what was cut is ever asked, and only so much breaks in one step
 (`shards.rs`, `tuning::shards`). What a thing does follows from its grains, never from which kind of thing it is.
+
+**Levels.** A floor may have levels. Every tile has its ground: level, a slope, or a flight of steps, and one function
+says how high it is anywhere (`heights.rs`). Feet follow it up or down by at most 0.4. What is higher is a wall, and
+what is lower is an edge that one goes over. Off an edge everybody falls by the same sum (`falls.rs`). What it costs
+goes by the speed they land with, and what they land on takes some of it off: water, growth, a body. Sight, shots and
+light meet the same ground, so a ledge hides who is under it. So far only the lab's `levels` hall has them.
 
 **A roof** is bays, one over each tile, joined to each other, to the walls, and by beams to the pillars (`frame.rs`). The weight goes down by
 whatever is stiffest. Each bay and pillar was made for what it bore when the place was built, and for some more; take a pillar away, or half of
@@ -187,6 +192,18 @@ goes on into whoever eats there, and fouls water and blood. A blade drawn throug
 Balm closes flesh and is used up by it, and balm and poison are spent on each other; it is a little slick underfoot. A jar of balm is worth one
 heart, and nothing to whoever is whole. You are warned before poison costs a heart, and it never takes the last one. The Still is a room of
 sleepers, sealed jars, a leak and a flame.
+
+**What hangs in the air** is one field by tile (`smoke.rs`), and what each kind is stands in the bank (`Row::airs`): smoke is ash, steam water, spores
+fungus, fumes poison, and foul air a stuff of its own. How far each rises, spreads, hides, chokes, scalds or burns, and how long it lasts, is a number
+in its row; a new gas is a row and a place at the end of `HANGS`, and no rule names one. It goes where there is less of it, down steps if it does not
+rise, round corners, through open doors and out by the cracks. Whoever puts some in or takes some out does it through `air_add`, `air_take`, `air_of`,
+`air_of_at` and `air_spent`. Poison is never made here either: what goes up as fumes is gone from the floor, and what is breathed in from the air. Lungs
+are asked by figure, so bones breathe nothing, and a creature shut in with foul air clears it. Whoever stands in bad air with nothing else to do walks
+out by the shortest way, through more of it if they must. Air that burns goes off as far as it hangs together, and steam damps it. It gives itself away
+first: it bubbles where it lies low, and a lantern's flame turns blue up to five tiles off, round corners and under a shut door, but never through a
+cracked wall, for that would give a hidden way away. The Sump is a room with foul air in a hollow (`Made::hollow`) and a flame on the level beside it;
+the dresser follows the air in its head (`comes_to`) and leaves the room out if it would reach the flame by itself. `relief` shapes the ground after the
+rooms are filled, so whoever fills one may not ask how high a tile lies.
 
 **Hands.** A place to work an edge lists its jobs (`World::bench`), and `work_bench` is the only way to do one of them by name; the table in the ui
 and the tape both go through it. Use does the job itself when there is only one, and asks when there is a choice. Every row of `Hone` is plainly
@@ -227,6 +244,12 @@ dry, and further with the wind. Trees are figures of Wood and Leaf in coarser gr
 own for falling: they are cut like furniture and go over by `shards` when what is left cannot carry them, and what stood crooked when it
 was whole stands until it is cut. All of it is under the open sky only.
 
+**Green and wind above.** Each tile of open ground has one tuft: its sort, how high it stands, and how worn, burnt and
+damp it is. Damp comes from hollows, water and shade, and makes grass higher and deeper in colour. The gust that bends
+the blades also lightens them and the ground under them, so its front is seen to cross a hillside. After a cold, still
+night rime lies on what is under the open sky. `World::sky_warms` names ground that is warm from below: neither snow
+nor rime lies there.
+
 **Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one
 must be added to `Lesson::all()`, which is what the layout test reads. Urgent ones go first and lapse after 4 seconds; the rest wait up to
 25. Every `self.say("...")` in `core/src` is read by `ui/src/tests/words.rs` and must fit the smallest window. A thing has one name everywhere.
@@ -256,10 +279,22 @@ the same words. At the crosshair armour answers with bars and a lost limb with a
 
 **Light comes from matter.** How much a body gives is counted from the grains it still holds: those that glow, are hot enough to shine, or burn (`shine.rs`). Cut them out or douse them and the room is darker by as much. A Warden's light is only for the eye; by the Crown's and a sac's the player is seen, and less so as they lose it. The renderer adds up to twelve small lights for whatever else shines, which no rule goes by (`lit.rs`). Eight bodies throw shadows, as tall and as wide as what is left of them (`cast.rs`).
 
+**What is in the way of light.** Light goes through the room tile by tile, over the ground and under every lintel
+(`reach`). What is round and stands on the way hides as much of a light as it is wide, and its shadow is softer the
+nearer it stands to the flame. What stands close to the lamp in the hand hides no more than about 16 degrees of the
+view, or a statue at arm's length would take half the room. Along the leaf of a shut door light goes from one half to
+the other, and never through. The lamp hangs ahead and to the left of the eye and is drawn back, as a hand would be,
+from a wall or a shut door (`hangs`). Eight bodies throw shadows, and who lives counts more than rubble (`ALIVE` in
+`cast.rs`), since a fight is read by the shadows of who fights.
+
 **The least light.** Every grain holds a little ether, and that glimmers in the grain's own colour, too faintly for any but an eye
 that has no other light. It is in the picture alone: no rule counts it, and nobody is found by it.
 
 **The flames under the map are the alarm.** The words beside them are heat: time on the floor plus half the alarm. They give way while something is after the player, unless the floor is awake. Above ground there is neither, and `rouse` does nothing.
+
+**An alarm is not a sound.** A moth at the lamp, a wisp and a sentry tell the Warden where the player is, up to sixty
+steps off, and nobody else takes any notice: no bed wakes, no bat stirs, no bell hums. On the first floor of a first
+lap the Warden does not heed it either for the first two minutes, unless something has been taken.
 
 **What was done to a body stays on it.** Burnt, eaten, rusted and frosted are kept beside its grains and are not their colour, so one can go without taking another with it; a body nothing has happened to keeps nothing. They change only how it looks. How each looks comes from the stuff (`gem_matter::looks`), and the renderer adds the inside wherever a neighbour is gone.
 
@@ -272,6 +307,8 @@ that has no other light. It is in the picture alone: no rule counts it, and nobo
 **The colours of the country above** stand in one file, `palette.txt`: a row for each thing (sky, haze, clouds, sun, shade, meadow, rock), a column for each part of the day, and between two columns they run into each other. Sky, light, haze, ground and grass all read it through `tint(name, blight)`, so a new hour or a sick place is a matter of rows, not of shaders. The sun and the moon light the land from where they stand, shade is blue from above and takes the ground's colour from below, and lamplight ends sooner under an open sky. Some nights differ, by the seed and the day: a red moon that colours clouds and mountains too, lights in the north, lanterns over the village; after rain there can be a rainbow. Whoever comes up out of the dungeon by day is dazzled for a second and a half, unless flashes are off or less motion is asked for. The whole sky is one function, `beyond(eye, way, dots, sea)`, with one caller. By hand still: every colour in the file, which nights come, the ridges, the grade over the land (`above` in `look.rs`), and the leaves, which have no row yet.
 
 **How height is written for the card.** The floor's map has one texel to a tile. Below ground it holds heights in 8 bits, over 8 tiles. A floor that needs more also gets `highs`: two texels to a tile, each height in 16 bits, in 256ths of a tile from 64 below. The first has the ground and the ceiling, the second the top of what is over the tile and the height of its north-west corner. `high` in `common.wgsl` reads them. On such a floor the map's own texel answers most steps of a ray in one look: how high what stands there reaches, in eighths rounded up, and whether the sky is over it. Under the sky it also has the foot of a cone that holds all the land round about, so a ray to the sun can jump and need not go tile by tile (`cones` in `level.rs`, `sunlit` in `sky.wgsl`). Loops over tiles ask `tile_at` and `high`, never `cell_at`: that made the boss room's frame 0.65 ms where it is 0.36. In a slab's last byte 128 and up is wild soil and nothing else. What is to be seen of a roof stays under that: `BROKEN` (120) is a bay that has come down, 1 to `MOST` (96) is how much the lens for loads says it bears. When a fallen bay was 255, it was drawn as wild ground.
+
+**Wounds.** A blow leaves more than the life it took, and what it leaves follows from what it was: an edge opens you, a weight shakes the arm or the leg it lands on, fire burns, ice chills. Plates stop the blood and not all of the jar. Blood you lose is blood on the floor, rats come to it, and poison gets in quicker where it gets out. Each wound costs a little, passes by itself, and is helped by what lies about: cloth binds, a brazier sears at a price, fire warms, water cools, rest steadies. Light never costs a life; full may, but never the last; off is the game without any of it. The setting is on the tape.
 
 ## 3. What comes of it
 

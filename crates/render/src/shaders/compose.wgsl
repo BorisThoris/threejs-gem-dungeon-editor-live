@@ -150,7 +150,7 @@ fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
         // Smoke: what is behind it goes grey and then goes, in rolls that are as coarse as everything else. The others have a grain
         // of their own each, so that nobody needs their colour: steam comes in rolls, spores in specks, fumes in threads that
         // stand, foul air in thin beds that lie on each other.
-        let end = min(away, 14.0); let t = g.air.y; let others = g.soak.z > 0.5;
+        let end = min(away, 14.0); let t = g.air.y; let others = g.gas.x > 0.5;
         let steps = select(6.0, 8.0, others);
         var thick = 0.0; var sum = vec4f(0.0); var specks = 0.0;
         for (var k = 0.0; k < steps; k += 1.0) {
