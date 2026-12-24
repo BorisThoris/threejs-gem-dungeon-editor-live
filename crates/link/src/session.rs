@@ -104,14 +104,14 @@ pub struct Session<W> {
     far: u32, /// The last step of this machine's own that the host has.
     acked: u32, came_at: u64, bye: bool, /// Turns in which everybody is still to be told who is there.
     rolls: u32, saves: u32, marks: VecDeque<Mark>, waits: Option<(u64, u8)>, told: Vec<Told>,
-    room: Vec<u8>, _w: std::marker::PhantomData<fn() -> W>,
+    room: Vec<u8>, wrong: Option<W>,
 }
 
 impl<W: Party> Session<W> {
     fn begin(who: Me, me: usize, stage: Stage) -> Session<W> {
         Session { me, host: 0, reign: 0, secret: 0, who, stage, to: Peer::default(), opens: Opens::default(), rests: false, ready: false, seats: [const { None }; SEATS], streams: Default::default(), now: 0, was: 0, turns: 0, no: 0, cur: 0, base: 0,
             delay: DELAY, hold: Input::default(), todo: VecDeque::new(), gauge: Gauge::default(), usual: None, calm: 0, calm_for: CALM, grown: 0, shrunk: None, since: 0, lost: false, load: None, got: Got::default(), fails: 0, far: 0, acked: 0, came_at: 0, bye: false, rolls: 0, saves: 0,
-            marks: VecDeque::new(), waits: None, told: vec![], room: vec![], _w: std::marker::PhantomData }
+            marks: VecDeque::new(), waits: None, told: vec![], room: vec![], wrong: None }
     }
     /// The first of a party, in a world that has them at seat 0 and nobody else.
     pub fn host(who: Me) -> Session<W> {
@@ -285,6 +285,9 @@ impl<W: Party> Session<W> {
     pub fn delay(&self) -> u32 { self.delay }
     /// Everything stands still because these seats, a bit each, are not heard, for so many milliseconds.
     pub fn waits(&self) -> Option<(u8, u64)> { self.waits.map(|(since, who)| (who, self.now - since)) }
+    /// The world that went wrong here and was replaced, with all it knows of how it came to that: for whoever looks for the fault.
+    /// The last one is kept until it is asked for.
+    pub fn went_wrong(&mut self) -> Option<W> { self.wrong.take() }
     /// How much of the save that brings the world is here, 0 to 1. None when none is on its way.
     pub fn loads(&self) -> Option<f32> { self.load.as_ref().map(|l| l.has.iter().filter(|h| **h).count() as f32 / l.has.len().max(1) as f32) }
     /// How fast the shell's clock should go, about 1: so nobody runs ahead of the others and has to stop for them.

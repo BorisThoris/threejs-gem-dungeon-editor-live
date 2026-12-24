@@ -138,7 +138,7 @@ impl<W: Party> Session<W> {
         let Some(l) = self.load.take() else { return };
         match self.reads(&l) {
             Some(w) => {
-                *world = Some(w);
+                self.wrong = world.replace(w).or(self.wrong.take());
                 went.anew = true;
                 self.starts_after(l.step);
                 // One's own part too, if it is the host that says what happened in it.

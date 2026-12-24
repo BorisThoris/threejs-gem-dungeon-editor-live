@@ -134,6 +134,8 @@ fn two_worlds_that_part_are_mended_by_the_hosts() {
     // The one it happened to knows what was different. Its world has gone on as long as the save took, and nobody has waited.
     assert!(r.all[2].told.iter().any(|t| matches!(t, Told::Parted { parts, .. } if parts == &["all"])), "{:?}", r.all[2].told);
     assert!(!r.all[0].was_told(&Told::Away(seat)));
+    let (wrong, right) = (r.all[2].s.went_wrong().expect("it is kept to be looked at"), r.all[2].world.as_ref().unwrap());
+    assert!(wrong.all != right.all && wrong.steps > at);
     r.run(5., &mut fidgets);
     assert_eq!(r.all[0].told.iter().filter(|t| matches!(t, Told::Parted { .. })).count(), 1);
     same(&mut r);
