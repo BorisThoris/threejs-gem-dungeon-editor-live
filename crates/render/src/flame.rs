@@ -17,8 +17,8 @@ const LIFTS: f32 = 3.;
 /// A wide flame gives its gas in puffs, a small one flutters: so many a second, by the root of how wide it is.
 const PUFFS: f32 = 1.5;
 /// How many grains one the size of a torch's is made of, and the most any is.
-const GRAINS: f32 = 125.;
-const MOST: f32 = 290.;
+const GRAINS: f32 = 100.;
+const MOST: f32 = 235.;
 /// How much hotter it is in its middle than at the rim, in degrees.
 const HEART: f32 = 150.;
 /// A turn that never comes back to where it has been: what breaks out next does so as far as may be from the last.
@@ -112,7 +112,7 @@ impl Flame {
             let at = if s.bed.is_empty() { V(a.cos(), a.sin(), 0.) * (wide * u.sqrt()) } else { s.bed[(u * s.bed.len() as f32) as usize % s.bed.len()] };
             // Air gets at the rim of it first, and what is in the middle stays hot for longest.
             let rim = (at.0.hypot(at.1) / wide).min(1.);
-            let lasts = life * (0.62 + 0.4 * (n * 0.7549).fract()) * (1.12 - 0.42 * rim);
+            let lasts = life * (0.82 + 0.5 * (n * 0.7549).fract()) * (1.12 - 0.42 * rim);
             self.gas.push(Gas { at, v: drift + V(0., 0., 0.1), warm: self.start + HEART * (1. - rim), cools: (self.start + HEART * (1. - rim) - DARK) / lasts });
         }
         let pull = V(s.draught.0, s.draught.1, -0.35 * s.draught.0.hypot(s.draught.1)) * (1.9 * tall / (life * life));
