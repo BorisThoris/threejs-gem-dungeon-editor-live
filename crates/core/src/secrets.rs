@@ -230,13 +230,16 @@ fn glims(f: &Floor, weak: &[Weak], hollows: &[Hollow], lodes: &[Thing], busy: &[
     let way = way_down(f);
     let mut out: Vec<Thing> = vec![];
     let mut dark = GLIMS_APART;
+    let stands = |a: &Face| (a.front.0 as f32 + 0.5, a.front.1 as f32 + 0.5);
     for (k, r) in way.iter().enumerate() {
         let ends = k == 0 || k + 1 == way.len();
         if !ends && (dark < GLIMS_APART || busy.contains(r)) { dark += 1; continue; }
         // Near the middle of a wall, where it shows from most of the room.
         let q = &f.rooms[*r];
         let off = |a: &&Face| ((a.front.0 - q.x - q.w / 2).abs().min((a.front.1 - q.y - q.h / 2).abs()), a.wall.0 + a.wall.1 * f.w);
-        let Some(a) = all.iter().filter(|a| a.room == *r).min_by_key(off) else { dark += 1; continue };
+        // And where none of the others is in sight: two at once are more light than a way needs, and each costs a weak device dear.
+        let alone = |a: &&Face| { let (x, y) = stands(a); out.iter().all(|o| { let d = o.out(); !clear(f, x, y, o.x + d.0 * 0.5, o.y + d.1 * 0.5, false) }) };
+        let Some(a) = all.iter().filter(|a| a.room == *r).filter(alone).min_by_key(off) else { dark += 1; continue };
         dark = 0;
         let (dx, dy) = (a.out.0 as f32, a.out.1 as f32);
         out.push(Thing { id: 0, kind: ThingKind::Glim, x: a.wall.0 as f32 + 0.5 + dx * 0.52, y: a.wall.1 as f32 + 0.5 + dy * 0.52, room: *r, solid: false, on: false, state: 0, t: 0., n: Ore::Glim as i32, v: 0, goods: Goods::None, puzzle: Puzzle::None, gone: false, face: dy.atan2(dx) });

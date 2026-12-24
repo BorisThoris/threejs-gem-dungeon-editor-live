@@ -1,4 +1,4 @@
-//! The lights in the walls that never burn out: every floor has them where they are needed, and breaking one is for good.
+//! The lights in the walls that never burn out: every floor has them where they are needed, none in sight of another, and breaking one is for good.
 
 use gem_core::map::ThingKind;
 use gem_core::secrets::way_down;
@@ -20,6 +20,9 @@ fn no_floor_is_without_them() {
         floors += 1; lit += all.len(); rooms += way.len();
         near += has.iter().take(2).any(|h| *h) as u32;
         ends += has.iter().rev().take(2).any(|h| *h) as u32;
+        // None is in sight of another: whoever stands before one sees no second.
+        let before = |i: usize| { let q = &w.floor.things[i]; let o = q.out(); (q.x + o.0 * 0.5, q.y + o.1 * 0.5) };
+        for (n, &i) in all.iter().enumerate() { for &k in &all[..n] { let (a, b) = (before(i), before(k)); assert!(!gem_core::nav::clear(&w.floor, a.0, a.1, b.0, b.1, false), "seed {seed} floor {depth}: {a:?} and {b:?} see each other"); } }
         // It hangs on a wall, and somebody can stand before it.
         for &i in &all { let q = &w.floor.things[i]; let o = q.out(); assert!(!w.floor.tile(q.x - o.0 * 0.1, q.y - o.1 * 0.1).open() && w.floor.tile(q.x + o.0 * 0.6, q.y + o.1 * 0.6).open(), "seed {seed} floor {depth}"); }
     } }
