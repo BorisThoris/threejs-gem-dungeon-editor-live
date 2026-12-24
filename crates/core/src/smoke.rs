@@ -31,7 +31,7 @@ impl World {
         for p in self.props.iter().filter(|p| p.body.hot > 0) { let t = &self.floor.things[p.thing]; gives(t.x, t.y, (p.body.hot as f32 / 400.).min(0.7)); }
         if s.any {
             let (w, f) = (self.floor.w as usize, &self.floor);
-            let open = |i: usize| f.tiles[i].open() && f.flags[i] & OPAQUE == 0;
+            let open = |i: usize| f.flags[i] & OPAQUE == 0;
             let keep = 0.5f32.powf(secs / SMOKE_HALF);
             s.any = false;
             for i in w..s.thick.len() - w {

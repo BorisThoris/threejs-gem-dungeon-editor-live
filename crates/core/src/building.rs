@@ -41,13 +41,14 @@ pub struct Building {
     /// The highest `rev` of any door's body that is gone: the next one goes on from there, so that whoever drew the old one sees it.
     pub leaf_rev: u32, /// What rests on what: see `support`.
     pub rests: Vec<Rest>, /// The roofs somebody has touched, and the tiles that have none any more: see `frame`.
-    pub frames: Vec<crate::frame::Frame>, pub fallen: Vec<usize>, /// Tiles whose roof has cracked and held after all, and when one last did.
+    pub frames: Vec<crate::frame::Frame>, /// The same for the decks somebody can stand on.
+    pub spans: Vec<crate::frame::Frame>, pub fallen: Vec<usize>, /// Tiles whose roof has cracked and held after all, and when one last did.
     pub held: Vec<usize>, pub eased: f32, pub crashed: f32,
 }
 // Both are for whoever draws them, and begin again, as the `rev` of every body does.
 crate::pack::pack_on!(Building on floor { marked, weak, falls, next, rests, frames, fallen, held, eased, crashed } with { leaves } anew { rev: 0, leaf_rev: 0 });
 impl Building {
-    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], fallen: vec![], held: vec![], eased: -9., crashed: 0. } }
+    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], spans: vec![], fallen: vec![], held: vec![], eased: -9., crashed: 0. } }
     pub(crate) fn sane(&self) -> bool { self.next < MARKED_MAX }
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
 
@@ -147,9 +148,6 @@ pub fn weak_spots(f: &Floor) -> Vec<Weak> {
 }
 
 impl Floor {
-    pub(crate) fn nearest_room(&self, x: i32, y: i32) -> usize {
-        self.rooms.iter().min_by_key(|r| { let (dx, dy) = ((r.x - x).max(x - r.x - r.w + 1).max(0), (r.y - y).max(y - r.y - r.h + 1).max(0)); dx * dx + dy * dy }).map_or(0, |r| r.id)
-    }
     /// The one way a wall stops being one. Feet, eyes, light, sound and the map all go by the tiles and the flags; whoever
     /// has worked something out from them compares the length of `opened`.
     pub(crate) fn open_up(&mut self, x: i32, y: i32, room: i16, ground: f32) {
@@ -172,6 +170,7 @@ impl World {
         let g = self.floor.ground_at((m.x + s.0) as f32 + 0.5, (m.y + s.1) as f32 + 0.5);
         self.building.mark(m.x, m.y, Chip { side: m.side, along: m.along, h: g + h, r: (CHIP * force.cbrt()).min(CHIP_MOST) });
         self.strain(m.x, m.y, (-s.0, -s.1), force);
+        if self.building.weak_at(m.x, m.y).is_none() && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force); }
     }
 
     /// A blade that found nobody finds the building: a pillar in front of it, or the wall.
@@ -184,15 +183,16 @@ impl World {
             self.chip(i, damage, face, cut);
             return true;
         }
+        // Who looks down strikes the floor, if that comes before the wall or the door.
+        let hole = crate::masonry::ahead(&self.floor, x, y, face, reach);
+        if let Some((tx, ty)) = self.floor_ahead(reach) && hole.is_none_or(|m| (tx - x).hypot(ty - y) < m.far) { return false; }
         if let Some(i) = self.meets_door(x, y, face, reach) {
             if self.player.blade_lit_until > self.time { let far = nav::ray(&self.floor, x, y, face, reach) + 0.1; self.ignite_by(x + face.cos() * far, y + face.sin() * far, 0., crate::blame::Spark::You); }
             let cut = self.aimed(face, thrust);
             self.batter(i, damage, face, cut);
             return true;
         }
-        // It has come down on the floor before it got there.
-        if self.floor_ahead(reach).is_some() { return false; }
-        let Some(m) = meets(&self.floor, x, y, face, reach) else { return false };
+        let Some(m) = hole.or_else(|| meets(&self.floor, x, y, face, reach)) else { return false };
         let h = (EYE_H - 0.1 + self.sim.pitch.tan() * m.far).clamp(0.1, 2.4);
         let (hx, hy) = (x + face.cos() * (m.far - 0.05), y + face.sin() * (m.far - 0.05));
         self.mar(m, h, damage as f32);
@@ -213,6 +213,7 @@ impl World {
             let far = (cx - x).hypot(cy - y);
             if far < radius && self.floor.tile(cx, cy).open() && !is_wall(&self.floor, bx + s.0, by + s.1) && nav::clear(&self.floor, x, y, cx, cy, true) { hit.push((bx, by, k as u8, 1. - far / radius)); }
         } } } }
+        let all = hit.clone();
         for (bx, by, side, near) in hit {
             // Low down, where it lay, and ragged.
             for _ in 0..BLAST_CHIPS {
@@ -224,6 +225,8 @@ impl World {
             let s = SIDES[side as usize];
             self.strain(bx, by, (-s.0, -s.1), BLAST * near);
         }
+        let mut blown = vec![];
+        for (bx, by, ..) in all { if !blown.contains(&(bx, by)) && self.building.weak_at(bx, by).is_none() && self.wall_gives(bx, by) { blown.push((bx, by)); self.wall_blown(bx, by, x, y, radius); } }
     }
 
     /// A wall that is cracked through takes harm, and comes down when it has had enough; what is over goes `on` into the
@@ -235,6 +238,7 @@ impl World {
         self.building.weak[k].left -= force;
         if self.building.weak[k].left > 0. { return; }
         let w = self.building.weak.swap_remove(k);
+        self.wall_under(x, y);
         self.floor.open_up(x, y, w.room, w.ground);
         self.sim.gaps.push(w);
         self.sim.dirty = true;
@@ -243,9 +247,8 @@ impl World {
         let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
         self.emit(Ev::WallFall, cx, cy, 0.);
         self.noise(cx, cy, FALL_HEARD, true);
-        self.rain(cx, cy, 0.45, w.ground + DOOR_H, WALL_CRUMBS);
-        let room = if w.room >= 0 { w.room as usize } else { self.floor.nearest_room(x, y) };
-        self.floor.add_thing(ThingKind::Rubble, cx, cy, room);
+        self.rain(cx, cy, 0.45, w.ground + DOOR_H, WALL_CRUMBS / 3);
+        if self.floor.is_land() { self.floor.add_thing(ThingKind::Rubble, cx, cy, w.room.max(0) as usize); } else { self.wall_bursts(x, y, on); }
         self.hollow_opens(x, y);
         if w.left < 0. { self.strain(x + on.0, y + on.1, on, -w.left); }
     }

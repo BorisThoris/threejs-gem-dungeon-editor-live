@@ -41,6 +41,8 @@ crate::pack::pack!(Hollow { seam, out, room, cells, holds, took, open, rung, see
 impl Hollow {
     /// Where the crack is, at the foot of the wall.
     pub fn crack(&self) -> (f32, f32) { (self.seam.0 as f32 + 0.5 + self.out.0 as f32 * 0.56, self.seam.1 as f32 + 0.5 + self.out.1 as f32 * 0.56) }
+    /// Whether a wall is so near that it sounds hollow. Such a wall gives nothing but at the seam.
+    pub fn beside(&self, x: i32, y: i32) -> bool { (self.seam.0 - x).abs().max((self.seam.1 - y).abs()) <= 1 || self.cells.iter().any(|c| (c.0 - x).abs() + (c.1 - y).abs() <= 1) }
     fn has(&self, s: Stuff) -> f32 { self.took.iter().filter(|t| t.0 == s).map(|t| t.1).sum() }
 }
 /// Something inside a thing. It is in no list of things until it is out.
@@ -273,7 +275,7 @@ impl World {
             let h = &self.secrets.hollows[k];
             if h.open { continue; }
             let own = h.seam == (x, y);
-            if !own && (h.seam.0 - x).abs().max((h.seam.1 - y).abs()) > 1 && !h.cells.iter().any(|c| (c.0 - x).abs() + (c.1 - y).abs() == 1) { continue; }
+            if !h.beside(x, y) { continue; }
             let (crack, seam, quiet) = (h.crack(), h.seam, self.time - h.rung < 0.15);
             let at = if own { crack } else { (x as f32 + 0.5, y as f32 + 0.5) };
             if !quiet {
@@ -307,6 +309,7 @@ impl World {
     }
     /// Which way the air goes here, and how much of it, 0 to 1: into the nearest crack that has a hole behind it.
     pub fn draught(&self, x: f32, y: f32) -> (f32, f32) {
+        if let Some(way) = self.haven_leaks(x, y) { return way; }
         self.secrets.hollows.iter().filter(|h| !h.open).filter_map(|h| {
             let c = h.crack();
             let (dx, dy) = (c.0 - x, c.1 - y);

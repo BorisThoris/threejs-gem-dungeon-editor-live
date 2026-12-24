@@ -260,6 +260,8 @@ impl World {
         self.emit(Ev::Descend, x, y, self.depth as f32);
         let n = HURTS.min(self.player.lives - 1);
         self.lose(n, "a fall", x, y);
+        // The floor meets the legs first.
+        self.wounded(&crate::wounds::Strike::QUAKE, n, x, y);
         self.player.owed = if self.sim.falls_free { 0 } else { self.toll };
         self.fallen.push(Fallen { depth: self.depth + 1, x, y, what: What::You });
         self.enter(self.depth + 1);

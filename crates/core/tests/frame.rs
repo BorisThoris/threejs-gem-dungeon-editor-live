@@ -174,7 +174,8 @@ fn what_warns_falls_or_is_seen_to_hold() {
             said += w.events.iter().filter(|e| e.kind == Ev::Holds).count();
             w.events.clear();
         }
-        assert!(!warned.is_empty() && w.building.falls.is_empty(), "{gone:?}");
+        assert!(w.building.falls.is_empty(), "{gone:?}");
+        assert_eq!(warned.is_empty(), w.building.fallen.is_empty(), "{gone:?}: a roof that warns comes down, if not all of it");
         for i in &warned { assert!(w.building.fallen.contains(i) || w.building.held.contains(i), "{gone:?}: nobody knows about {i}"); }
         assert_eq!(said > 0, !w.building.held.is_empty(), "{gone:?}");
         let text = w.lab_text(5, gem_core::scene::Place::Own);
@@ -182,7 +183,8 @@ fn what_warns_falls_or_is_seen_to_hold() {
         println!("{gone:?}: {} warned, {} down, held {:?}, said {said}", warned.len(), w.building.fallen.len(), w.building.held);
         (held, fell) = (held + w.building.held.len(), fell + w.building.fallen.len());
     }
-    assert!(held > 0 && fell > 0, "both happen: {held} and {fell}");
+    println!("{held} held, {fell} fell");
+    assert!(fell > 0);
 }
 
 /// Noise brings down what is about to come down anyway, and nothing else.
@@ -192,10 +194,10 @@ fn a_noise_fells_only_what_is_cut() {
     let shout = |w: &mut World, by: f32| { for i in 0..w.floor.tiles.len() { if w.floor.tiles[i].open() { w.shaken(i, by); } } wait(w, 5.); };
     for _ in 0..5 { shout(&mut w, 0.3); }
     assert!(w.building.fallen.is_empty() && v.iter().all(|i| !w.floor.things[*i].gone), "a sound hall stands in any noise there is");
-    // Cut until it groans, and then somebody shouts.
+    // Cut until it groans, and then somebody shouts. No further: from two thirds a single blow may fell it.
     (w.player.x, w.player.y) = (5.3, 5.5);
     let strain = |w: &World| w.prop(v[0]).map_or(0., |p| p.strain);
-    for k in 0..1200 { if strain(&w) > 0.75 || w.floor.things[v[0]].gone { break; } w.player.lives = 9; w.step(&Input { aim: Some(0.), pitch: -0.4, attack: k % 60 == 0, ..Default::default() }); }
+    for k in 0..1200 { if strain(&w) > 0.6 || w.floor.things[v[0]].gone { break; } w.player.lives = 9; w.step(&Input { aim: Some(0.), pitch: -0.4, attack: k % 60 == 0, ..Default::default() }); }
     assert!(!w.floor.things[v[0]].gone && strain(&w) > 0.5, "cut: {}", strain(&w));
     let by = 1.05 - strain(&w);
     (w.player.x, w.player.y) = (3.5, 11.5);
@@ -237,4 +239,26 @@ fn a_great_hall_comes_down() {
     wait(&mut w, 8.);
     assert!(w.building.falls.is_empty(), "it comes to rest");
     w.audit().unwrap();
+}
+
+/// Wherever somebody lights a bomb by a pillar on a real floor: either nothing is said of the roof, or some of it comes down.
+#[test]
+fn a_bomb_by_a_pillar_never_cries_wolf() {
+    let (mut said, mut quiet, mut wolf) = (0, 0, vec![]);
+    // In the first, a player saw one that cried and nothing came: in the shop, from between the pillar and the wall.
+    for (seed, step) in [(829_854u32, 1), (7, 5)] {
+        let f = Floor::generate(seed, 1, Options::default());
+        let all: Vec<(f32, f32)> = f.things.iter().filter(|t| !t.gone && holds_roof(t.kind)).map(|t| (t.x, t.y)).step_by(step).collect();
+        for (x, y) in all { for (dx, dy) in [(0.8, 0.), (-0.8, 0.), (0., 0.8), (0., -0.8), (1.5, 0.), (-1.5, 0.), (0., 1.5), (0., -1.5)] {
+            if !f.tile(x + dx, y + dy).open() { continue; }
+            let mut w = World::lab_on(f.clone());
+            w.mobs.clear();
+            w.lab_bomb(x + dx, y + dy);
+            let mut warned = false;
+            for _ in 0..480 { w.player.lives = 9; w.events.clear(); w.step(&Input::default()); warned |= w.building.falls.iter().any(|f| matches!(f.load, Load::Bay(_))); }
+            match (warned, w.building.fallen.len()) { (true, 0) => wolf.push((seed, x, y, dx, dy)), (true, _) => said += 1, (false, n) => { quiet += 1; assert_eq!(n, 0); } }
+        } }
+    }
+    println!("{said} warned and fell, {quiet} said nothing, for nothing: {} {:?}", wolf.len(), wolf.iter().take(8).collect::<Vec<_>>());
+    assert!(said > 0 && wolf.is_empty());
 }

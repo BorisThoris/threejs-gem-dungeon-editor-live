@@ -66,7 +66,7 @@ impl World {
         // There, or as near as it can come: a blow at that, whoever it may be.
         let wide = r > 0.35;
         let there = (at.0 - m.x).hypot(at.1 - m.y) < if wide { m.girth() + 0.6 } else { m.reaches(m.best()).near * 0.9 };
-        let goes = !there && if !wide { self.errand(m, at, speed) } else if crate::mobs::open_line(&self.floor, (m.x, m.y), at, r, &self.sim.walk) { self.go(m, at, speed, r); true } else { false };
+        let goes = !there && if !wide { self.errand(m, at, speed) } else if crate::mobs::open_line(&self.floor, m.feet_at(), at, r, &self.sim.walk) { self.go(m, at, speed, r); true } else { false };
         if !goes { m.wits.gropes.knew = None; if there || wide { m.wits.heard = Some(at); } }
     }
     /// What it had to go by is used up. If there is nothing more, it searches again from here.
