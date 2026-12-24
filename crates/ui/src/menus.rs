@@ -246,18 +246,19 @@ impl Ui {
         pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT);
         let have = |d: &Deed| ctx.records.deeds.contains(d);
         let mut room = self.window(ctx, pen, 580., 400., "Deeds");
-        let done = Deed::ALL.iter().filter(|d| have(d)).count();
-        pen.line(room.top(11.), Al::Mid, &format!("{done} of {} done. They change nothing down there.", Deed::ALL.len()), DIM, On::Shade);
+        let done = ctx.records.deeds.len();
+        let all: Vec<Deed> = Deed::ALL.iter().copied().filter(|d| have(d) || d.about().is_none_or(|k| ctx.records.learnt.did(k, gem_core::codex::Done::Seen))).collect();
+        pen.line(room.top(11.), Al::Mid, &format!("{done} done. They change nothing down there."), DIM, On::Shade);
         room.top(3.);
         let view = r(room.x, room.y, room.w - 6., room.h);
         let cols = if view.w > 420. { 2 } else { 1 };
         let cw = ((view.w - (cols - 1) as f32 * 8.) / cols as f32).floor();
         let tw = cw - 32.;
-        let rh = Deed::ALL.iter().map(|d| pen.height(d.info().1, tw)).fold(0., f32::max) + 21.;
-        let full = Deed::ALL.len().div_ceil(cols) as f32 * rh;
+        let rh = all.iter().map(|d| pen.height(d.info().1, tw)).fold(0., f32::max) + 21.;
+        let full = all.len().div_ceil(cols) as f32 * rh;
         let off = self.scrolled(ctx, view, full);
         pen.clip = Some(view.moved(0., pen.dy));
-        for (i, d) in Deed::ALL.iter().enumerate() {
+        for (i, d) in all.iter().enumerate() {
             let (name, what, _) = d.info();
             let got = have(d);
             let at = r(view.x + (i % cols) as f32 * (cw + 8.), view.y + (i / cols) as f32 * rh - off, cw, rh - 3.);
@@ -284,7 +285,7 @@ impl Ui {
         let rows = [
             ("Descents", k.runs.to_string()), ("Came back", k.escapes.to_string()), ("Best haul", some(k.best_haul > 0, plural(k.best_haul, "gem", "gems"))),
             ("Deepest floor", some(k.deepest > 0, if k.deepest > 3 { "the Crown Chamber".into() } else { k.deepest.to_string() })),
-            ("Fastest escape", some(k.fastest > 0., clock(k.fastest))), ("Gems ever lifted", k.gems_ever.to_string()), ("Deeds", format!("{} of {}", k.deeds.len(), Deed::ALL.len())),
+            ("Fastest escape", some(k.fastest > 0., clock(k.fastest))), ("Gems ever lifted", k.gems_ever.to_string()), ("Deeds", k.deeds.len().to_string()),
         ];
         let step = ((room.h - 72. - bh) / rows.len() as f32).clamp(12., 15.).floor();
         for (i, (a, b)) in rows.iter().enumerate() {
