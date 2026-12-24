@@ -53,7 +53,7 @@ pub struct Ears { /// How sound gets to them, from every place on the floor.
     /// Frames until the loose grains are gone through again, and the tiles round the player they are sorted into.
     sift: u32, tiles: Vec<Heap>, corner: (i32, i32), fallen: Heap, /// Where most of the creeping ones are, and where the falling ones have just come to rest.
     swarms: [Heap; 3], rain: Heap, /// What the place answers, and which faces of it first.
-    around: Room, faces: [answers::Echo; TAPS], /// What each room answers by itself, how much of the floor could not be seen through then, and seconds until it is asked again.
+    around: Room, air: around::Air, faces: [answers::Echo; TAPS], /// What each room answers by itself, how much of the floor could not be seen through then, and seconds until it is asked again.
     says: Vec<Room>, shut: usize, asks: f32, /// Wind, leaves and crickets, where there is a sky.
     outside: Outside }
 
@@ -124,7 +124,7 @@ impl Ears {
         let shut = self.deaf.iter().filter(|d| **d).count();
         self.asks -= 0.1;
         if self.asks <= 0. || shut != self.shut { (self.asks, self.shut, self.says) = (ASKS, shut, answers::rooms(f).iter().map(answers::tuned).collect()); }
-        self.around = around::around(f, &self.walk, usize::try_from(f.room_of(x, y)).ok(), &self.says);
+        self.around = around::around(&mut self.air, f, &self.walk, usize::try_from(f.room_of(x, y)).ok(), &self.says);
         self.faces = answers::faces(f, x, y);
     }
 
