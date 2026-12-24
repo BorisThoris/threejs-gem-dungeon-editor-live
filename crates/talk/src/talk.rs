@@ -128,7 +128,12 @@ impl Talk {
 
     fn push(&mut self, due: f64, since: f64, on: &str, not: Option<Who>, way: Option<usize>) { self.nth += 1; self.cues.push(Cue { due, nth: self.nth, since, on: on.into(), not, way }); }
     /// Something has happened that somebody may have a word for.
-    pub fn cue(&mut self, t: f64, on: &str) { self.upto(t); self.answer(Cue { due: t, nth: 0, since: t, on: on.into(), not: None, way: None }); }
+    pub fn cue(&mut self, t: f64, on: &str) {
+        self.upto(t);
+        // Whoever has been seen, nobody asks who that may be.
+        if on == "saw" { self.cues.retain(|c| c.on != "ours" && c.on != "drag"); }
+        self.answer(Cue { due: t, nth: 0, since: t, on: on.into(), not: None, way: None });
+    }
     /// Whatever was to be said before `t` is.
     pub fn upto(&mut self, t: f64) {
         while let Some(i) = (0..self.cues.len()).filter(|i| self.cues[*i].due < t).min_by(|a, b| { let (a, b) = (&self.cues[*a], &self.cues[*b]); a.due.total_cmp(&b.due).then(a.nth.cmp(&b.nth)) }) { let c = self.cues.remove(i); self.answer(c); }

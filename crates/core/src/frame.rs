@@ -23,15 +23,21 @@ pub struct Bay {
     pub tile: usize,
     /// The bays beside it, west, east, north, south; or the wall; and how stiffly it is joined to each.
     near: [u32; 4], joins: [i32; 4], /// Its own weight and what lies on it, in units: see `sum`.
-    heft: i32,
+    heft: i32, /// How much of that lies on it, by `Lies`.
+    laid: [i32; Lies::KINDS],
     /// How far it hangs, and how far it may.
     pub bends: i32, bears: i32, /// What a blow or a blast has shaken into it and is on its way out.
     shaken: f32, /// For how long it has been asked too much.
     over: f32,
     pub gone: bool,
 }
-crate::pack::pack!(Bay { tile, near, joins, bends, bears, shaken, over, gone, heft });
+crate::pack::pack!(Bay { tile, near, joins, bends, bears, shaken, over, gone, heft, laid });
+/// What can lie on a roof. Each is told by itself, and the bay bears all of them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lies { Snow, Ground, Other }
+impl Lies { pub const KINDS: usize = 3; }
 impl Bay {
+    pub(crate) fn rots(&mut self, share: f32) { self.bears = (self.bears as f32 * share).max(1.) as i32; }
     /// Something heavy came down on it.
     pub(crate) fn struck(&mut self, by: f32) { self.shaken = (self.shaken + by / grains(self.bears)).min(SHAKEN_MOST); }
     /// How much of what it bears is asked of it. Over 1 it is going.
@@ -77,7 +83,7 @@ impl Frame {
         for i in 0..f.tiles.len() {
             if f.room_at[i] != room || !f.tiles[i].open() || f.door_at[i] >= 0 || f.ceil[i] >= crate::land::SKY { continue; }
             at[i] = bays.len() as u32;
-            bays.push(Bay { tile: i, near: [NONE; 4], joins: [JOINT; 4], heft: BAY, bends: 0, bears: BAY, shaken: 0., over: 0., gone: fallen.contains(&i) });
+            bays.push(Bay { tile: i, near: [NONE; 4], joins: [JOINT; 4], heft: BAY, laid: [0; Lies::KINDS], bends: 0, bears: BAY, shaken: 0., over: 0., gone: fallen.contains(&i) });
         }
         for b in &mut bays { b.near = [b.tile - 1, b.tile + 1, b.tile - w, b.tile + w].map(|i| at[i]); }
         let mut posts = vec![];
@@ -121,7 +127,7 @@ impl Frame {
     pub(crate) fn over(w: usize, boards: &[Board]) -> Frame {
         let mut bays: Vec<Bay> = boards.iter().map(|b| {
             let near = [b.tile - 1, b.tile + 1, b.tile - w, b.tile + w].map(|i| boards.iter().position(|o| o.tile == i).map_or(NONE, |k| k as u32));
-            Bay { tile: b.tile, near, joins: std::array::from_fn(|d| if near[d] != NONE || b.rests[d] { JOINT } else { 0 }), heft: units(b.weighs()), bends: 0, bears: units(b.bears()).max(1), shaken: 0., over: 0., gone: false }
+            Bay { tile: b.tile, near, joins: std::array::from_fn(|d| if near[d] != NONE || b.rests[d] { JOINT } else { 0 }), heft: units(b.weighs()), laid: [0; Lies::KINDS], bends: 0, bears: units(b.bears()).max(1), shaken: 0., over: 0., gone: false }
         }).collect();
         // One that lies on the ground is not bent by what is beside it.
         for (b, on) in bays.iter_mut().zip(boards) { if on.lies { (b.near, b.joins) = ([NONE; 4], [stiff(PILLAR); 4]); } }
@@ -250,11 +256,21 @@ impl World {
         }
         on.map(|on| on.min(i32::MAX as i64) as i32)
     }
-    /// So much lies on the roof over a tile, in `sum`'s units, beside what that weighs itself: whatever stands under it bears that too.
-    pub fn roof_laden(&mut self, tile: usize, on: i32) {
+    /// So much of a kind lies on the roof over a tile, all in all and in `sum`'s units: whatever stands under it bears that too.
+    /// Less than a hundredth more or less of what a bay weighs is not worth a word.
+    pub fn roof_laden(&mut self, tile: usize, what: Lies, on: i32) {
         let Some(k) = self.frame_at(tile) else { return };
         let f = &mut self.building.frames[k];
-        if let Some(b) = f.bays.iter_mut().find(|b| b.tile == tile && !b.gone && b.heft != BAY + on) { (b.heft, f.still) = (BAY + on, false); }
+        let Some(b) = f.bays.iter_mut().find(|b| b.tile == tile && !b.gone) else { return };
+        if (b.laid[what as usize] - on).abs() <= BAY / 100 { return; }
+        b.laid[what as usize] = on;
+        (b.heft, f.still) = (BAY + b.laid.iter().sum::<i32>(), false);
+    }
+    /// Something pushes at the roof over a tile for a moment, up or down, with so much in `sum`'s units. It feels that as it feels a blow.
+    pub fn roof_pushed(&mut self, tile: usize, by: i32) {
+        let Some(k) = self.frame_at(tile) else { return };
+        let Some(bears) = self.building.frames[k].bays.iter().find(|b| b.tile == tile && !b.gone).map(|b| b.bears) else { return };
+        self.bay_shaken(tile, by.abs() as f32 / bears.max(1) as f32);
     }
     /// What the slabs over a tile lay on is gone, a joist or a rib: they come down, and warn first as any roof does.
     pub fn bay_unheld(&mut self, tile: usize) {
@@ -375,6 +391,8 @@ impl World {
         // One crash for all that come down together.
         if self.time - self.building.crashed > CRASH_EVERY { self.building.crashed = self.time; self.emit(Ev::RoofFall, x, y, 1.); self.noise(x, y, ROOF_HEARD, true); }
         self.crushes(x, y, BAY_R, ROOF_HURTS, "a roof you brought down");
+        // What lay on it comes after it.
+        self.roof_opens(tile);
         // A deck takes the blow for what is under it, and is gone with it.
         if self.floor.deck_over(tile).is_some() { self.deck_breaks(tile); return; }
         for i in 0..self.floor.things.len() { let t = &self.floor.things[i]; if !t.gone && is_breakable(t.kind) && !is_hung(t.kind) && self.floor.idx(t.x, t.y) == tile { self.smash(i); } }

@@ -2,6 +2,7 @@
 //! by the laws it goes on under when somebody is there (`gem_matter::joint`), with the water there is at that place. So it is
 //! worked out for whoever asks, the same every time, and nothing of it is kept until somebody changes it.
 
+use crate::bond::Yard;
 use crate::building::SIDES;
 use crate::drips::roof_damp;
 use crate::map::{Biome, Floor, Tile};
@@ -24,19 +25,26 @@ impl Floor {
         if of == Stuff::Wood || self.bare(i) { return None; }
         Some(if matches!(self.near_at(i), Biome::Moss | Biome::Bone) { Stuff::Clay } else { Stuff::Lime })
     }
+    /// How wet the ground is that a wall stands in, 0 to 1: by the water there was before anybody built, and moss holds some of its
+    /// own. It is what has loosened its joints, and it can be seen at the foot of it.
+    pub fn wet_ground(&self, x: i32, y: i32) -> f32 {
+        let at = |x: i32, y: i32| (x >= 0 && y >= 0 && x < self.w && y < self.h).then(|| (y * self.w + x) as usize);
+        let Some(i) = at(x, y) else { return 0. };
+        if SIDES.iter().filter_map(|s| at(x + s.0, y + s.1)).any(|j| self.tiles[j] == Tile::Water) { return 1. }
+        let moss = self.near_at(i) == Biome::Moss;
+        ((self.nature.at(x as f32 + 0.5, y as f32 + 0.5, Bent::Wet) - DAMP_FROM) / (1. - DAMP_FROM)).max(if moss { MOSS_DAMP } else { 0. })
+    }
     fn gets_at(&self, x: i32, y: i32) -> Place {
         let i = (y * self.w + x) as usize;
         let at = |x: i32, y: i32| (x >= 0 && y >= 0 && x < self.w && y < self.h).then(|| (y * self.w + x) as usize);
-        let (mut foot, mut top, mut pool) = (f32::MAX, f32::MIN, false);
+        let (mut foot, mut top) = (f32::MAX, f32::MIN);
         for j in SIDES.iter().filter_map(|s| at(x + s.0, y + s.1)).filter(|j| self.tiles[*j].open()) {
             (foot, top) = (foot.min(self.ground[j]), top.max(self.ceil[j]));
-            pool |= self.tiles[j] == Tile::Water;
         }
         let (mx, my) = (x as f32 + 0.5, y as f32 + 0.5);
         let moss = self.near_at(i) == Biome::Moss;
-        let ground = if pool { 1. } else { ((self.nature.at(mx, my, Bent::Wet) - DAMP_FROM) / (1. - DAMP_FROM)).max(if moss { MOSS_DAMP } else { 0. }) };
         Place {
-            foot, top, ground, roof: roof_damp(self, i), years: YEARS / self.depth.max(1) as f32,
+            foot, top, ground: self.wet_ground(x, y), roof: roof_damp(self, i), years: YEARS / self.depth.max(1) as f32,
             // Cold comes down the way one came in, and no further.
             frost: self.depth == 1 && (mx - self.start.0).hypot(my - self.start.1) < FROST_REACH,
             seed: moss.then_some(Stuff::Creeper),
@@ -54,6 +62,7 @@ impl Floor {
     /// goes into rock. Both pieces of one are told the same.
     pub fn aged(&self, s: &Stands) -> Vec<Option<Joint>> {
         let mut places: HashMap<(i32, i32), Place> = HashMap::new();
+        let mut yard = Yard::new(self);
         let ids: HashMap<_, _> = s.pieces.iter().map(|p| (p.id, p)).collect();
         s.joints.iter().map(|j| {
             let a = **ids.get(&j.of)?;
@@ -63,7 +72,7 @@ impl Floor {
                     let k = axis(j.side as usize);
                     let mut m = [0, 1, 2].map(|i| (j.from[i] + j.upto[i]) / 2.);
                     m[k] += if j.side as usize == UP || (j.side as usize) < UP && SIDES[j.side as usize].0 + SIDES[j.side as usize].1 > 0 { 0.01 } else { -0.01 };
-                    self.stands_at(m)?.0
+                    self.piece_at(&mut yard, m, &[])?.0
                 }
             };
             if a.kind != Kind::Laid || b.kind != Kind::Laid { return None; }
@@ -87,8 +96,8 @@ impl Floor {
                 k.grows(at.seed.or(by.seed), p, q, GREEN_YEAR * years);
                 k.draws(p, q, GREEN_YEAR * years);
             }
-            // And what has been done to it since.
-            k.open = k.open.max(j.open);
+            // And what has been done to it since, if anybody has.
+            if j.kept { k.open = j.open; if let Some(g) = &mut k.grown { g.1 = g.1.min(k.open); } }
             Some(k)
         }).collect()
     }

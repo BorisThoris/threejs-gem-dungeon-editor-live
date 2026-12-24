@@ -109,7 +109,7 @@ impl Lesson {
                 Bind::Sprint => "Run: the Warden is slower. Then hide with the lantern lowered, or bar a door behind you.",
                 Bind::Bar => "Go through a door and bar it. Planks hold the Warden for a while.",
                 Bind::Shove => "Shove, and win yourself room to swing.",
-                Bind::Slot1 => "The first four things in your satchel hang on your belt, each with a button of its own.",
+                Bind::Slot1 => "The first four things in your satchel hang on your belt, each with a button of its own. Held a moment and let go, it throws what hangs there, or lays it at your feet.",
                 Bind::NextWeapon => "You carry more than one weapon, and can change when you like.",
                 _ => "",
             },

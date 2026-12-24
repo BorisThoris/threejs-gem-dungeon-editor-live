@@ -137,9 +137,11 @@ fn a_save_keeps_the_places_that_sleep() {
     assert_eq!((w.phase, w.depth), (Phase::Play, 1));
     let text = w.save_exact();
     assert!(text.starts_with("gem3 "));
+    // A browser keeps five million for all there is.
+    assert!(text.chars().count() < 300_000);
     let t = std::time::Instant::now();
     let mut back = World::resume(&text).expect("it reads back");
-    println!("{} letters for three places, read in {:.0} ms", text.len(), t.elapsed().as_secs_f64() * 1e3);
+    println!("{} letters for three places, read in {:.0} ms", text.chars().count(), t.elapsed().as_secs_f64() * 1e3);
     assert_eq!(back.asleep.places().collect::<Vec<_>>(), w.asleep.places().collect::<Vec<_>>());
     assert_eq!(back.save_exact(), text, "written again it is the same line");
     let mut both = |go: &dyn Fn(&mut World)| { go(&mut w); go(&mut back); assert_eq!(w.save_differs(&back), None, "on floor {}", w.depth); };
@@ -164,7 +166,7 @@ fn a_place_that_does_not_read_falls_alone() {
     let each: Vec<Vec<&str>> = words[4].split(',').map(|l| l.splitn(3, ':').collect()).collect();
     let [a, b] = &each[..] else { panic!("two sleep") };
     let (first, second) = (a.join(":"), b.join(":"));
-    for (bad, left) in [(format!("{}:0123456789abcdef:{}", a[0], a[2]), 1), (format!("{}:{}:{}", a[0], a[1], &a[2][..a[2].len() / 2]), 1), (format!("{}:{}:{}", b[0], a[1], a[2]), 1), (second.clone(), 1), ("x".into(), 1), (first, 2)] {
+    for (bad, left) in [(format!("{}:0123456789abcdef:{}", a[0], a[2]), 1), (format!("{}:{}:{}", a[0], a[1], &a[2][..a[2].len() / 6 * 3]), 1), (format!("{}:{}:{}", b[0], a[1], a[2]), 1), (second.clone(), 1), ("x".into(), 1), (first, 2)] {
         let back = World::resume(&sealed(format!("{bad},{second}"))).expect("the run is there");
         assert_eq!((back.asleep.places().count(), back.save_differs(&w)), (left, None));
     }

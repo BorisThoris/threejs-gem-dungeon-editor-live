@@ -25,9 +25,11 @@ const MOST: usize = 24 << 20;
 /// How hard it is squeezed, 1 to 10. At 3 it is a quarter smaller on an ordinary floor, but on the fullest one takes three times
 /// as long, and that would be seen. See `tests/save.rs`.
 const SQUEEZE: u8 = 1;
+/// The same of a place that sleeps: it is written once, when somebody has just gone, and there it is worth a seventh of the letters.
+const SQUEEZE_ASLEEP: u8 = 6;
 /// Nothing is as high up as this, or as quick.
 const HIGH: f32 = 1e4;
-/// How far over the edge of the floor somebody may have flown.
+/// How far past the rim of the floor what somebody has on their mind, or cries about, may lie.
 const FLOWN: f32 = 24.;
 
 /// What is not a type, but has a number in a save that means something only as long as these stand as they do.
@@ -37,27 +39,35 @@ fn shape_asleep() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *SHAPE
 fn shape_of<T: Pack>() -> u64 { fnv(format!("{:x} {CELLS} {HEAPS} {:?} {:?}", Shape::of::<T>(), gem_matter::bank::MEETINGS, crate::appetite::APPETITES).bytes()) }
 fn fnv(all: impl Iterator<Item = u8>) -> u64 { all.fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)) }
 
-const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-/// Three bytes are four letters.
+/// The first of the letters a save is written in: the 32,768 from here on, 15 bits each. A browser gives a page room for so many
+/// letters, whatever they are, and there are no gaps, no spaces and no halves of letters among these.
+const LETTER: u32 = 0x3400;
+/// The first letter says how many bits of the last one are nothing.
 fn letters(b: &[u8]) -> String {
-    let mut o = Vec::with_capacity(b.len().div_ceil(3) * 4);
-    for c in b.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        o.extend((0..=c.len()).map(|k| LETTERS[(n >> (18 - 6 * k) & 63) as usize]));
+    let mut o = String::with_capacity((b.len() * 8 / 15 + 2) * 3);
+    let mut put = |n: u32| o.push(char::from_u32(LETTER + n).expect("it is a letter"));
+    put((15 - b.len() as u32 % 15 * 8 % 15) % 15);
+    let (mut left, mut n) = (0u32, 0);
+    for b in b {
+        (left, n) = (left << 8 | *b as u32, n + 8);
+        if n >= 15 { n -= 15; put(left >> n); left &= (1 << n) - 1; }
     }
-    String::from_utf8(o).expect("they are letters")
+    if n > 0 { put(left << (15 - n)); }
+    o
 }
 fn bytes(s: &str) -> Option<Vec<u8>> {
-    let mut back = [64u8; 256];
-    for (i, c) in LETTERS.iter().enumerate() { back[*c as usize] = i as u8; }
-    let mut o = Vec::with_capacity(s.len() / 4 * 3 + 2);
-    for c in s.as_bytes().chunks(4) {
-        if c.len() == 1 { return None; }
-        let mut n = 0;
-        for (k, c) in c.iter().enumerate() { let v = back[*c as usize]; if v > 63 { return None; } n |= (v as u32) << (18 - 6 * k); }
-        o.extend(&n.to_be_bytes()[1..c.len()]);
+    let mut all = s.chars().map(|c| (c as u32).checked_sub(LETTER).filter(|n| *n < 1 << 15));
+    let none = all.next()??;
+    if none > 14 { return None; }
+    let mut o = Vec::with_capacity(s.len() / 3 * 15 / 8);
+    let (mut left, mut n) = (0u32, 0);
+    for c in all {
+        (left, n) = (left << 15 | c?, n + 15);
+        while n >= 8 { n -= 8; o.push((left >> n) as u8); left &= (1 << n) - 1; }
     }
-    Some(o)
+    // Eight bits and more of nothing have been taken for one that is there.
+    if none >= 8 { (left, n) = (left | (o.pop()? as u32) << n, n + 8); }
+    (none == n && left == 0).then_some(o)
 }
 
 /// The line of `save_sane` that said no last, for `save_why_not`.
@@ -107,7 +117,7 @@ impl World {
         self.asleep.0.iter().map(|l| &**l.text.get_or_init(|| {
             let mut o = Out(Vec::with_capacity(1 << 20), None);
             l.put(&mut o);
-            format!("{}:{:016x}:{}", l.floor.place.0, shape_asleep(), letters(&miniz_oxide::deflate::compress_to_vec(&o.0, SQUEEZE)))
+            format!("{}:{:016x}:{}", l.floor.place.0, shape_asleep(), letters(&miniz_oxide::deflate::compress_to_vec(&o.0, SQUEEZE_ASLEEP)))
         })).collect::<Vec<_>>().join(",")
     }
     /// One of them back, if it is one that this world can have. It is looked at as the world itself is, with somebody standing in it.
@@ -263,7 +273,7 @@ impl World {
         self.floor.place = crate::places::PlaceId::of(self.depth, self.cycle);
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
-        crate::past::takes_over(self, [0; 12]);
+        crate::past::takes_over(self, [0; 13]);
         self.smoke.lie_again(self.floor.tiles.len(), self.floor.w as usize)?;
         self.stars.again();
         let (f, s) = (&self.floor, &mut self.sim);
@@ -280,5 +290,23 @@ impl World {
         for g in self.grains.iter().filter(|g| g.mind == Mind::Lie) { heaps[self.heap_at(g.x, g.y)] += 1; }
         self.sim.heaps = heaps;
         Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn letters_are_the_bytes_they_were_made_of() {
+        for n in 0..70usize {
+            for fill in [0u8, 255, 0x5a] {
+                let b: Vec<u8> = (0..n).map(|k| fill ^ (k as u8).wrapping_mul(if fill == 0x5a { 37 } else { 0 })).collect();
+                let t = letters(&b);
+                assert_eq!(bytes(&t).as_deref(), Some(&b[..]), "{n} bytes");
+                assert_eq!(t.chars().count(), 1 + (n * 8).div_ceil(15));
+                assert!(t.chars().all(|c| c.len_utf16() == 1 && !c.is_whitespace()));
+            }
+        }
+        for bad in ["", "A", "\u{3407}", "\u{340f}\u{3400}", "\u{3400}\u{3400}", "\u{3407}\u{3401}"] { assert_eq!(bytes(bad), None, "{bad:?}"); }
     }
 }
