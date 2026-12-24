@@ -21,8 +21,14 @@ pub struct Landing {
     pub above: usize, pub below: usize, /// Where the floor itself begins, on the other side of that.
     pub under: (f32, f32), /// The door below has been opened.
     pub left: bool,
-    arrive: (f32, f32), face: f32, /// Seconds until whoever came after the player is heard at the door above, and how many knocks are left of it.
+    arrive: (f32, f32), face: f32, /// Where a slab is laid, once the floor has its furniture.
+    slab: (f32, f32), /// Seconds until whoever came after the player is heard at the door above, and how many knocks are left of it.
     knocks_in: f32, knocks: u8,
+}
+crate::pack::pack!(Landing { due, on, room, above, below, under, left, arrive, face, slab, knocks_in, knocks });
+impl Landing {
+    /// For a save that somebody has made up.
+    pub(crate) fn sane(&self, on: impl Fn(f32, f32) -> bool) -> bool { [self.under, self.arrive, self.slab].iter().all(|p| on(p.0, p.1)) && self.knocks <= KNOCKS }
 }
 /// What a cold hearth can be lit with.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -126,7 +132,7 @@ impl Floor {
         (self.things[font].on, self.things[font].state) = (true, FROZEN);
         (self.things[coal].n, self.things[water].n) = (1, 1);
         let (a, b) = (fit.mid(LANE, DEEP - 1), fit.mid(LANE + 1, DEEP - 1));
-        Some(Landing { on: true, room, above, below, under: self.start, arrive: ((a.0 + b.0) / 2., (a.1 + b.1) / 2.), face: high, ..Landing::default() })
+        Some(Landing { on: true, room, above, below, under: self.start, arrive: ((a.0 + b.0) / 2., (a.1 + b.1) / 2.), face: high, slab: fit.mid(WIDE - 1, DEEP - 2), ..Landing::default() })
     }
 }
 
@@ -146,6 +152,8 @@ impl World {
         let was = std::mem::take(&mut self.landing);
         if was.due && let Some(l) = self.floor.lay_landing() { self.landing = Landing { knocks: was.knocks, knocks_in: COMES_AFTER, ..l }; }
     }
+    /// One slab, on the tile that is kept for it: see `crate::slab`.
+    pub(crate) fn landing_lays(&mut self) { if self.landing.on { let (x, y) = self.landing.slab; self.slab_lays(x, y); } }
     /// After everything on the floor has its place, with nobody at the foot of the stair: that is where one arrives.
     pub(crate) fn landing_opens(&mut self) {
         if !self.landing.on { return; }

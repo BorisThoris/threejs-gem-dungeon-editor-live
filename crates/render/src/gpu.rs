@@ -23,6 +23,7 @@ pub struct Globals {
     pub sun: [f32; 4], pub sunlight: [f32; 4], pub fill: [f32; 4], pub zenith: [f32; 4], pub horizon: [f32; 4], pub disc: [f32; 4], pub moon: [f32; 4],
     pub under: [[f32; 4]; 4],
     pub wind: [f32; 4], pub fall: [f32; 4], pub soak: [f32; 4], pub warmth: [f32; 4],
+    pub crowns: [[f32; 4]; 32],
     pub fair: crate::palette::Tints, pub ill: crate::palette::Tints, pub omens: [f32; 4], pub falls: [[f32; 4]; 8],
 }
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -54,6 +55,11 @@ impl Late {
     pub const ALL: [Late; 6] = [Late::ComposeAbove, Late::LightHigh, Late::FxHigh, Late::AirHigh, Late::Land, Late::Hand];
     /// Whether a floor with a sky over it, or with great heights, is drawn with this one.
     pub fn wanted(self, sky: bool, high: bool) -> bool { match self { Late::Hand => true, Late::ComposeAbove | Late::Land => sky, _ => high } }
+    /// Whether it is made while the title stands, if the yard comes next: what is long enough to be worth standing still for there.
+    pub fn on_title(self) -> bool { matches!(self, Late::ComposeAbove | Late::Land) }
+    /// Whether such a floor is not shown before this one is there. The card and the two pours around it take longer than to make
+    /// what is short, which whoever sees the floor first waits for.
+    pub fn holds_up(self, sky: bool, high: bool) -> bool { self.on_title() && self.wanted(sky, high) }
     pub fn shader(self) -> (&'static str, &'static str) { SHADERS[match self { Late::Land => 0, Late::Hand => HAND, _ => ABOVE + self as usize }] }
 }
 
@@ -275,8 +281,8 @@ impl Gpu {
         })
     }
     pub fn slabs_by(&self, which: Program) -> &RenderPipeline { match which { Program::Built => &self.pipes.level, Program::Land => self.late(Late::Land) } }
-    /// Which of those that such a floor is drawn with is still to be made.
-    pub fn to_make(&self, sky: bool, high: bool) -> Option<Late> { Late::ALL.into_iter().find(|k| k.wanted(sky, high) && self.late[*k as usize].get().is_none()) }
+    /// The first of `these` that is still to be made.
+    pub fn to_make(&self, these: impl Fn(Late) -> bool) -> Option<Late> { Late::ALL.into_iter().find(|k| these(*k) && self.late[*k as usize].get().is_none()) }
     pub fn new(adapter: &Adapter, device: Device, queue: Queue, out: TextureFormat, sheet: (u32, u32, &[u8]), atlas: &Atlas) -> Gpu {
         let d = &device;
         // Light adds up past white. Where half floats cannot be blended into, eight bits hold a quarter of the range each.

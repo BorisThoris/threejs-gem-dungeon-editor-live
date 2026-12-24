@@ -17,6 +17,7 @@ pub struct Knocks {
     /// Since when there have been more gems, or fewer, than it told; and until when it does not count merely because it stands still.
     news: Option<f32>, rests: f32,
 }
+crate::pack::pack!(Knocks { told, of, done, next, news, rests });
 
 /// Seconds from the `n`th knock to the one after it.
 fn gap(n: i32) -> f32 { if n % 5 == 0 { FIVES } else { APART } }

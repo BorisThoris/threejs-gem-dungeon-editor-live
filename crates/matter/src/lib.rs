@@ -23,6 +23,7 @@ pub mod guns;
 pub mod hands;
 pub mod husk;
 pub mod looks;
+pub mod thin;
 pub mod palette;
 pub mod parcel;
 pub mod props;
@@ -32,12 +33,17 @@ pub mod sdf;
 pub mod shields;
 pub mod sheet;
 pub mod swallows;
+pub mod muffles;
 pub mod slow;
 pub mod ores;
 mod space;
 pub mod trial;
 pub mod vermin;
 pub mod green;
+pub mod grow;
+pub mod tree;
+pub mod elder;
+pub mod garden;
 mod holds;
 pub mod lay;
 mod cases;
@@ -82,7 +88,9 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     /// Stone that draws whatever is loose, and iron most.
     Lode,
     /// It lives on what it touches, and starves without.
-    Void }
+    Void,
+    /// What lives in the bark of very old trees and on what lies under them. It shines, and more when it is stirred.
+    Glimmer }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]
@@ -106,6 +114,10 @@ pub struct Slot {
     pub over: Zone,
     /// Inside what is solid all through: it has no face (`normal` is nothing) and is seen only where it has been broken open.
     pub core: bool,
+    /// So much wider than the figure's other grains. A leaf below one is a needle.
+    pub big: f32,
+    /// A leaf or a twig: seen from both sides, and light comes through a leaf.
+    pub thin: bool,
 }
 impl Slot {
     /// Worn, and it stops things: iron is armour, and the padding under it is not. Only its own stuff ever takes a worn place.
@@ -122,7 +134,15 @@ pub struct Plan {
     /// Neighbours on the surface and under it, for heat and for holding together: both name each other, `NONE` fills up the rest.
     /// Following them gets from any slot to any other.
     pub near: Vec<[u16; 6]>,
+    /// Of what has limbs that fork: which section each slot belongs to, and the sections, the one in the ground first and every other
+    /// after the one it stands on. Nothing for the rest.
+    pub of: Vec<u16>, pub sections: Vec<Section>,
+    /// In what order they are given up from afar.
+    pub thin: thin::Thin,
 }
+/// A slice across a limb: the next one towards the ground (`NONE`: that is it), which way the limb runs there, and in which part's space.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Section { pub towards: u16, pub axis: V, pub part: u16 }
 pub const NONE: u16 = u16::MAX;
 
 /// Where a part is, in the figure's own space, standing at 0. The axes of `turn` may be a little longer or shorter than
@@ -208,8 +228,18 @@ figures! {
     Smith Lamplighter Watcher
     /// What is in their houses.
     Ledge Bed
+    /// A slab at a rest, with three stuffs lying open on it.
+    Bench
     /// Whose bodies change: slag that sets, crystal that grows, what has roots, and what is not a crate. See `changers`.
     Cinder Prism Briar Mimic
+    /// Two stones of a wall side by side, along x, their middle at the origin's height and half: see `gem_core::masonry`.
+    Block
+    /// Older than anything else on the land: see `elder`.
+    ElderBroad
+    /// More of the same, no two alike: see `tree`.
+    Oak1 Oak2 Pine1 Birch1
+    /// What people planted: see `garden`.
+    Cabbage Herbs Sunflower Beans Trellis Well Wicket SunflowerLow
     /// From here on they are sheets, and the first is the lab's: see `sheet`.
     Draft
     Wick
@@ -281,16 +311,21 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         Shield => shields::build(m, act, t),
         ArmShield => { m.within(hands::place(f), R::ID, |m| hands::shield(m, act, t)); }
-        Forge | Anvil | Tub | Cask | Cauldron | Sac | Scuttle => works::build(m, f, act, t),
+        Forge | Anvil | Tub | Cask | Cauldron | Sac | Scuttle | Bench => works::build(m, f, act, t),
         JarVenom | JarBalm | JarVoid => works::jar(m, f),
         Lodestone => works::lodestone(m),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
+        Block => holds::stones(m),
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
         Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost => holds::build(m, f, act, t),
         CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
-        Oak | Pine | Birch | Bush | Stump | Log => green::build(m, f),
+        Stump | Log => green::build(m, f),
+        // Grown, and not put together: `tree::blueprint`.
+        Oak | Pine | Birch | Oak1 | Oak2 | Pine1 | Birch1 | Bush => {}
+        ElderBroad => elder::build(m, f),
+        Cabbage | Herbs | Sunflower | SunflowerLow | Beans | Trellis | Well | Wicket => garden::build(m, f),
         _ => props::build(m, f, act, t),
     }
 }
@@ -426,10 +461,12 @@ mod tests {
         for &f in Figure::ALL {
             let p = plan(f);
             assert!(p.slots.iter().all(|s| (s.part as usize) < p.parts), "{f:?}: a slot on no part");
+            // An elder tree is that big; nothing else is.
+            let far = if elder::is(f) { 13. } else { 9. };
             for act in ACTS { for i in 0..=12 {
                 pose(f, act, i as f32 / 12., &mut out);
                 assert_eq!(out.len(), p.parts, "{f:?} {act:?}");
-                assert!(out.iter().all(|q| [q.at, q.turn.0, q.turn.1, q.turn.2].iter().all(|v| v.len().is_finite() && v.len() < 9.)), "{f:?} {act:?} {i}: a part flew off");
+                assert!(out.iter().all(|q| [q.at, q.turn.0, q.turn.1, q.turn.2].iter().all(|v| v.len().is_finite() && v.len() < far)), "{f:?} {act:?} {i}: a part flew off");
             } }
         }
     }
@@ -440,7 +477,7 @@ mod tests {
             let p = plan(f);
             assert!(p.slots.iter().any(|s| s.zone == Zone::Heart), "{f:?} has no heart");
             assert_eq!(p.near.len(), p.slots.len());
-            assert!(p.slots.len() < NONE as usize);
+            assert!(p.slots.len() < NONE as usize, "{f:?} has {} grains", p.slots.len());
             let (mut seen, mut todo, mut n) = (vec![false; p.slots.len()], vec![0usize], 1);
             seen[0] = true;
             while let Some(i) = todo.pop() {
@@ -464,7 +501,7 @@ mod tests {
     /// However often the work is put down, and whoever takes it up again, the figure is the one that is made in one go.
     #[test]
     fn made_in_pieces_it_is_the_same_figure() {
-        let told = |b: &grain::Blueprint| (format!("{:?}", b.plan.slots), b.plan.near.clone(), format!("{:?} {:?} {:?} {:?}", b.plan.parts, b.plan.size, b.plan.flame, b.rest));
+        let told = |b: &grain::Blueprint| (format!("{:?}", b.plan.slots), b.plan.near.clone(), b.plan.thin.order.clone(), b.plan.thin.few, format!("{:?} {:?} {:?} {:?}", b.plan.parts, b.plan.size, b.plan.flame, b.rest));
         // Enough goes at it to put down every one of them, and now and then somebody cannot wait.
         let mut goes = 0;
         loop {

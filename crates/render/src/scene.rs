@@ -61,6 +61,7 @@ pub struct Scene {
     stumps: Vec<Stump>,
     offers: (u32, u32, usize, usize, [Option<Relic>; 3], Option<Weapon>),
     lights: Vec<Light>,
+    pub(crate) nights: crate::flies::Night,
 }
 
 /// Bodies are told apart by number; these keep furniture and lost weapons clear of the creatures'.
@@ -85,7 +86,7 @@ impl Stump {
 }
 
 impl Scene {
-    pub fn forget(&mut self) { self.unseen.clear(); self.stumps.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); }
+    pub fn forget(&mut self) { self.unseen.clear(); self.stumps.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.nights = Default::default(); }
     /// Barrels and crates burn down to a stump. Smashing one leaves none, so only the event can tell.
     pub fn note(&mut self, events: &[Event]) {
         for e in events.iter().filter(|e| e.kind == Ev::Consumed) {
@@ -127,6 +128,7 @@ impl Scene {
         for b in &fx.bolts { m.put(Pose { glow: 0.2, ..still(Figure::DartBolt, [b.x, b.y, b.h], b.dir) }); }
         self.burning(s, fx);
         if let Some(w) = s.world {
+            self.night(s, w, m);
             self.shining(s, w);
             self.casts.pick(&self.near.seen, &self.glows, s.cam.eye, s.dt, &mut self.movers, &mut self.under);
             self.warnings(s, w, m);
@@ -155,10 +157,13 @@ impl Scene {
     fn broken(&mut self, s: &Shot, w: &World, out: &mut Grains) {
         for p in &w.props {
             let t = &w.floor.things[p.thing];
-            let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], if gem_core::green::is_tree(t.kind) { 4.2 } else { 1.6 })) else { continue };
+            let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], if gem_core::elder::is_elder(t.kind) { 11. } else if gem_core::green::is_tree(t.kind) { 8.5 } else { 1.6 })) else { continue };
             let (id, g) = (PROPS | p.thing as u32, foot(t, s.level));
             out.load = Some(w.roof_on(p.thing));
             out.body(id, f, &p.body, g, 0., 0., |parts, _| { stand(t, p.sunk, parts); self.near.note(id, f, &p.body, parts, g, false); });
+            if gem_core::elder::is_elder(t.kind) { out.wakes(self.nights.awake(p.thing)); }
+            // One that has been struck is as green as those nobody has touched.
+            out.leafs(1.);
             out.load = None;
             // It shines by what is in it.
             if let (Some(n), Some(_)) = (self.near.seen.last_mut().filter(|n| n.id == id), p.holds) { let (l, k) = (&mut n.is.shine, (p.left / BARREL_HOLDS).min(1.)); l.glow *= k; l.rgb = l.rgb.map(|c| c * k); }
@@ -420,7 +425,7 @@ impl Scene {
                 Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35,
                 Jar => 0.3, Lodestone => 0.5, Scuttle => 0.45,
                 Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post | Lamppost => 0.3, Lamp => 0.45,
-                Coffer => 0.55, Wonder => 0.7, Oak | Pine | Birch => 0.5, Bush => 0.6, Stump => 0.4, _ => 0.,
+                Coffer => 0.55, Wonder => 0.7, Oak | Pine | Birch => 0.5, Bush => 0.6, Stump => 0.4, Cabbage | Herbs => 0.24, Sunflower => 0.18, Beans => 0.5, Trellis => 0.3, Well => 0.62, _ => 0.,
             };
             if r > 0. { self.shade(x, y, g, r, 0.55); }
             // Whole ones have no body to ask.
@@ -640,7 +645,7 @@ impl Scene {
 
     fn lamp_at(&self, s: &Shot) -> V3 { let c = s.cam; let (x, y) = hangs(s.floor, c.eye[0], c.eye[1], c.yaw); [x, y, c.eye[2] - 0.3] }
 
-    fn glow(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32) {
+    pub(crate) fn glow(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32) {
         if self.glows.len() >= MAX_LIGHTS { return; }
         if let Some(cover) = s.cam.cover(at, r) { self.glows.push(Glow { at: [at[0], at[1], at[2], r], color: [c[0], c[1], c[2], size], cover }); }
     }
@@ -791,11 +796,11 @@ fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
         Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.on as u8 as f32) },
         Wonder if t.n > 0 => still(gem_core::wonders::part(t), at, t.face),
         Coffer => open(gem_core::hoard::Case::of(t).figure(), t.on as u8 as f32),
-        Post => still(Figure::Post, at, askew), Cleat => still(Figure::Cleat, at, t.face), Boards => still(Figure::Boards, at, t.face),
+        Post => still(Figure::Post, at, askew), Cleat => still(Figure::Cleat, at, t.face), Boards => still(Figure::Boards, at, t.face), Bench => still(Figure::Bench, at, t.face),
         Lamp => Pose { dead: !t.on, ..still(Figure::Lamp, [t.x, t.y, t.t - 1.15], t.face) },
         Lamppost => Pose { dead: !t.on, ..still(Figure::Lamppost, at, t.face) },
         Bomb if !t.on => still(Figure::Bomb, at, t.face),
-        Oak | Pine | Birch | Bush | Stump | Log => { let Some((f, face)) = stance(t) else { return }; Pose { dead: t.kind == Stump && t.n == 1, ..still(f, at, face) } }
+        Oak | Pine | Birch | Bush | Stump | Log | Cabbage | Herbs | Sunflower | Beans | Trellis | Well | Wicket => { let Some((f, face)) = stance(t) else { return }; Pose { dead: t.kind == Stump && t.n == 1, ..still(f, at, face) } }
         Ore => still(gem_core::secrets::Ore::of(t).figure(), at, t.face), Slip => still(Figure::Scroll, at, askew),
         Nest => {
             for k in 0..t.n.clamp(0, 5) { let (a, d) = (k as f32 * 2.4, 0.09 * k as f32); to.push(still(Figure::Gem, [at[0] + a.cos() * d, at[1] + a.sin() * d, at[2] + 0.2], a)); }
@@ -821,6 +826,37 @@ mod tests {
         assert!(!Stump { dies: None, ..t }.pose(1e6, 0.).dead, "nobody has seen it burn yet");
     }
 
+    /// The light of the lamp in the hand on the wall before one, as `light.wgsl` adds it up and with its numbers, from three steps off to
+    /// as near as a body gets, looked at straight and aslant. A tenth less is no more than one step of the paint.
+    #[test]
+    fn a_wall_under_the_nose_is_as_bright_as_three_steps_off() {
+        let shader = include_str!("shaders/light.wgsl");
+        let number = |name: &str| -> f32 { shader.split_once(&format!("const {name}: f32 = ")).and_then(|(_, r)| r.split_once(';')).and_then(|(v, _)| v.parse().ok()).expect(name) };
+        let (least, off, near, gone) = (number("HELD_LEAST"), number("HANGS_OFF"), number("HANGS_NEAR"), number("HANGS_FAR"));
+        assert!(shader.contains("max(0.22 + 0.78 * smoothstep(0.5, 9.5, sqrt(d2)), HELD_LEAST)") && shader.contains("max(HANGS_OFF * (1.0 - smoothstep(HANGS_NEAR, HANGS_FAR, sqrt(d2))) - dot(to, n), 0.0)"));
+        let mut f = Floor::generate(1, 1, Default::default());
+        f.flags.fill(0);
+        for y in 0..f.h { f.flags[(y * f.w + 10) as usize] = SOLID | OPAQUE; }
+        // The wall's face is at 11, and he looks at it along -x, turned by so much.
+        let light = |away: f32, turn: f32, r: f32| {
+            let (x, y) = (11. + away, 8.5);
+            let at = hangs(&f, x, y, std::f32::consts::PI + turn);
+            let to = [at.0 - 11., at.1 - (y - away * turn.tan()), -0.3];
+            let d = dot(to, to).sqrt();
+            let ramp = |a: f32, b: f32| { let s = ((d - a) / (b - a)).clamp(0., 1.); s * s * (3. - 2. * s) };
+            let nx = to[0].max(off * (1. - ramp(near, gone)));
+            let facing = (nx / (nx * nx + to[1] * to[1] + to[2] * to[2]).sqrt() + 0.12) / 1.12;
+            let k = d * d / (r * r);
+            facing * (0.22 + 0.78 * ramp(0.5, 9.5)).max(least) * (1. - k) * (1. - k) / (1. + 2.5 * k)
+        };
+        for r in [8., 12., 15.75] { for turn in [-0.5, 0., 0.5] {
+            let far = light(3., turn, r);
+            for k in 0..=54 {
+                let away = PLAYER_R + 0.01 + k as f32 * 0.05;
+                assert!(light(away, turn, r) >= far * 0.89, "{away} off, turned {turn}: {} and not {far}", light(away, turn, r));
+            }
+        } }
+    }
     /// As near to a shut door as anybody can stand, whichever way it lies and from both sides: the lamp stays on his side of it, what
     /// he looks at is lit and what is behind it is not.
     #[test]
