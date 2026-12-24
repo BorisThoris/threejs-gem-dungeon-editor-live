@@ -28,14 +28,15 @@ pub struct Run {
     /// How full of water each length is, how bad that is, and how frozen: 0 to 1.
     pub sap: [f32; LENGTHS], pub bad: [f32; LENGTHS], pub cold: [f32; LENGTHS],
     /// The lengths that hang together with its foot; what the skin of each was last coloured for.
-    joined: u8, shown: [u8; LENGTHS], /// The lengths that stood in something when it was last looked at, and those that stood in poison.
+    joined: u8, /// No water comes to it from its foot, for there is a cut somewhere on the way.
+    severed: bool, shown: [u8; LENGTHS], /// The lengths that stood in something when it was last looked at, and those that stood in poison.
     stood: (u8, u8),
     pub gone: bool, awake: bool, /// How it swings, if it hangs: how far to each side, and how fast.
     pub sway: (f32, f32), pull: (f32, f32),
 }
 impl Run {
     fn new(f: Figure, way: [Bead; LENGTHS + 1], up: Option<(u32, u8)>, room: i16, ground: f32, grips: u8) -> Run {
-        Run { f, way, ground, room, up, grips, body: Body::default(), sap: [DAMP; LENGTHS], bad: [0.; LENGTHS], cold: [0.; LENGTHS], joined: 0xff, shown: [0; LENGTHS], stood: (0, 0), gone: false, awake: false, sway: (0., 0.), pull: (0., 0.) }
+        Run { f, way, ground, room, up, grips, body: Body::default(), sap: [DAMP; LENGTHS], bad: [0.; LENGTHS], cold: [0.; LENGTHS], joined: 0xff, severed: false, shown: [0; LENGTHS], stood: (0, 0), gone: false, awake: false, sway: (0., 0.), pull: (0., 0.) }
     }
     pub fn mid(&self) -> V { self.way[LENGTHS / 2].at }
     /// It is held only at its foot.
@@ -316,7 +317,8 @@ impl World {
         // What there is to drink: at its foot, or in the run it grows out of.
         let foot = self.root_foot(i);
         let (mut wants, mut brings) = (DAMP, 0.);
-        if let Some((u, k)) = self.roots.runs[i].up { if foot { let u = &self.roots.runs[u as usize]; let on = u.joined >> k & 1 == 1; (wants, brings) = (if on { u.sap[k as usize] } else { 0. }, u.bad[k as usize]); } else { wants = 0.; } }
+        let mut fed = foot;
+        if let Some((u, k)) = self.roots.runs[i].up && foot { let u = &self.roots.runs[u as usize]; fed = !u.severed && u.joined >> k & 1 == 1; (wants, brings) = (u.sap[k as usize], u.bad[k as usize]); }
         // It drinks wherever it stands in something, and most of them do that with their tips.
         let mut wets: [Option<Damp>; LENGTHS] = [None; LENGTHS];
         self.roots.runs[i].stood = self.root_stood(i);
@@ -335,12 +337,15 @@ impl World {
         let kids: Vec<(usize, Damp)> = self.roots.runs.iter().enumerate().filter(|(_, c)| !c.gone && c.up.is_some_and(|u| u.0 == i as u32)).filter(|(j, _)| !self.root_lost(*j, 0)).map(|(_, c)| (c.up.expect("it has one").1 as usize, c.damp(0))).collect();
         let whole: [bool; LENGTHS] = std::array::from_fn(|k| !self.root_lost(i, k));
         let r = &mut self.roots.runs[i];
+        r.severed = !fed;
         let (was_sap, was_bad, was_cold) = (r.sap, r.bad, r.cold);
         for k in 0..LENGTHS {
-            let joined = r.joined >> k & 1 == 1 && (k > 0 || foot);
+            let joined = fed && r.joined >> k & 1 == 1;
             let from = if k == 0 { Damp { wet: wants, bad: brings, cold: 0. } } else { Damp { wet: was_sap[k - 1], bad: was_bad[k - 1], cold: 0. } };
             let mut d = r.damp(k).passes(r.stuff(), joined.then_some(from), secs);
             if whole[k] {
+                // Cut off, all of it dries, and what water is left still goes from one length to the next.
+                if !joined && if k == 0 { foot } else { whole[k - 1] } { d = d.draws(r.stuff(), from, secs); }
                 if let Some(w) = wets[k] { d = d.draws(r.stuff(), w, secs); }
                 if k + 1 < LENGTHS && whole[k + 1] { d = d.draws(r.stuff(), Damp { wet: was_sap[k + 1], bad: was_bad[k + 1], cold: was_cold[k + 1] }, secs); }
                 for (_, c) in kids.iter().filter(|c| c.0 == k) { d = d.draws(r.stuff(), *c, secs); }

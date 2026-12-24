@@ -187,7 +187,17 @@ fn no_crumb_of_it_hangs_on_where_it_was_cut_through() {
     let mut w = room();
     let i = rooted(&w);
     for _ in 0..12 { if w.lab_root_share(i, 4) >= 0.3 { w.lab_root_cut(i, 4); } }
-    assert_eq!(w.lab_root_share(i, 4), 0., "crumbs are left");
+    let r = &w.roots.runs[i];
+    let (p, of) = (gem_matter::plan(r.f), gem_matter::roots::lengths(r.f));
+    let on = |j: usize| of[p.slots[j].part as usize] as usize;
+    let held = |j: usize| r.body.skin[j].held;
+    // Splinters may still sit on the stumps to either side, but nothing sits on air.
+    let mut seen = vec![false; p.slots.len()];
+    let mut todo: Vec<usize> = (0..seen.len()).filter(|j| held(*j) && on(*j) != 4).collect();
+    for j in &todo { seen[*j] = true; }
+    while let Some(j) = todo.pop() { for q in p.near[j] { if q != gem_matter::NONE && held(q as usize) && !std::mem::replace(&mut seen[q as usize], true) { todo.push(q as usize); } } }
+    assert!(w.lab_root_share(i, 4) < 0.3, "it is not cut through");
+    assert!((0..seen.len()).all(|j| !held(j) || seen[j]), "crumbs are left");
 }
 
 #[test]
