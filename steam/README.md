@@ -59,7 +59,7 @@ Nothing of this counts until **Publish** has been pressed.
    last fullscreen; F11 toggles.
 2. **Installation > Linux Runtime.** Steam Linux Runtime **4.0**. A build made on Ubuntu 24.04 wants a newer C library than 3.0 has; the packaging
    script says which.
-3. **Cloud.** 64 MB and 20 files for each user. **No Auto-Cloud paths:** the game writes its cloud itself, because it asks the player before one of two runs is lost,
+3. **Cloud.** For the first round of testing 0 bytes and 0 files: the cloud has never met Steam. After that 64 MB and 20 files for each user. **No Auto-Cloud paths:** the game writes its cloud itself, because it asks the player before one of two runs is lost,
    and Auto-Cloud on the same files would undo that. Settings stay on their machine.
 4. **Steam Input.** The template **Gamepad**. Every menu works from the pad.
 5. **Community > Rich Presence.** Upload `rich_presence.vdf`.
@@ -145,7 +145,8 @@ record, no deed, no save and no board.
    arguments, Launch (Default), Linux + SteamOS. Save.
 4. **Installation > Linux Runtime.** Steam Linux Runtime 4.0.
 5. **All Associated Packages.** Both depots have to be in the package "Developer Comp", or a tester has nothing to download; in the beta-testing and the store package too.
-6. **Application > Steam Cloud.** Byte quota for each user 67108864, files 20. Leave Auto-Cloud empty. "Developers only" may stay ticked if it is offered.
+6. **Application > Steam Cloud.** First round: byte quota 0, files 0, so that nobody's saves hang on what has never been tried; the board of the day
+   has no entries then, for tapes go through the cloud. Second round: 67108864 and 20. Leave Auto-Cloud empty in both. "Developers only" may stay ticked if it is offered.
 7. **Stats & Achievements.** The six statistics by hand (part 5), then the two files under Bulk Import. Icons can wait; the game does not need them.
 8. **Community > Rich Presence.** Upload `rich_presence.vdf`. **Steam Input:** template Gamepad.
 9. **Publish.** Look at the list of differences, then publish it. That makes nothing public: the store page and the release are other buttons.

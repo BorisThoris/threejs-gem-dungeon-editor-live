@@ -121,6 +121,8 @@ fn the_board_shows_who_has_told_the_truth() {
     bo.score(&b, 99, &tape);
     desk.place.score(&b, gems, "tape1\nrubbish");
     g.world = None;
+    // The page of the run that is over goes away first.
+    for _ in 0..3 { frame(&mut g); }
     g.ui.show_today();
     for _ in 0..3000 { frame(&mut g); desk.frame(1. / 60., &mut g); if !g.ui.today.rows.is_empty() && g.ui.today.rows.iter().all(|r| r.proof != Proof::Waiting) { break; } std::thread::sleep(std::time::Duration::from_millis(5)); }
     let rows: Vec<_> = g.ui.today.rows.iter().map(|r| (r.place, r.name.as_str(), r.gems, r.me, r.proof)).collect();

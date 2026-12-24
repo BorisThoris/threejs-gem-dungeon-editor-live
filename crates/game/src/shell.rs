@@ -30,13 +30,14 @@ struct App {
     wall: SystemTime, hidden: bool, full: bool, focused: bool, /// The mouse is the player's head: held in the window and out of sight.
     grabbed: bool, tried: Option<Instant>, #[cfg(target_arch = "wasm32")] locked: bool,
     desk: Desk,
-    /// `--autoplay SECONDS`: the bot plays without a sound, then the program reports how it ran and closes.
+    /// `--autoplay SECONDS`: the bot plays without a sound, then the program reports how it ran and closes. With `--paced` it keeps sixty
+    /// frames a second by its own clock and does not wait for the screen: for measuring where nobody sees the window.
     auto: Option<Auto>,
     /// The pictures, until there is a card to put them on.
     atlas: Option<gem_art::Atlas>, /// Frames that have been shown.
     shown: u32,
 }
-struct Auto { until: f32, ran: f32, frames: u32, worst: f32, busy: f32 }
+struct Auto { paced: bool, until: f32, ran: f32, frames: u32, worst: f32, busy: f32 }
 
 impl App {
     fn frame(&mut self, el: &ActiveEventLoop) {
@@ -135,6 +136,7 @@ impl App {
             a.frames += 1;
             if a.ran > 2. { a.worst = a.worst.max(dt); }
             a.busy += now.elapsed().as_secs_f32();
+            if a.paced { if a.frames == 1 { gfx.unwaiting(); } std::thread::sleep(Duration::from_secs_f32(1. / 60.).saturating_sub(now.elapsed())); }
             if a.ran > a.until {
                 log(&format!("autoplay: {} frames in {:.1}s, {:.2} ms of work each, worst gap {:.1} ms | {}", a.frames, a.ran, a.busy * 1000. / a.frames as f32, a.worst * 1000., gfx.info()));
                 if let Some(w) = &g.world { log(&format!("autoplay: seed {} depth {} {:?} gems {} lives {}", w.seed, w.depth, w.phase, w.player.gems, w.player.lives)); }
@@ -325,7 +327,7 @@ pub fn run() {
     #[cfg(not(target_arch = "wasm32"))]
     for _ in 0..3 { std::thread::spawn(|| gem_matter::warm(Duration::MAX)); }
     let atlas = gem_art::Atlas::load();
-    let auto = flag("autoplay").map(|s| Auto { until: s.parse().unwrap_or(20.), ran: 0., frames: 0, worst: 0., busy: 0. });
+    let auto = flag("autoplay").map(|s| Auto { paced: flag("paced").is_some(), until: s.parse().unwrap_or(20.), ran: 0., frames: 0, worst: 0., busy: 0. });
     let store = if auto.is_some() { Store::Nowhere } else { Store::open() };
     let mut desk = Desk::new(platform::start(&arguments()), env!("CARGO_PKG_VERSION"));
     desk.begin(&store);

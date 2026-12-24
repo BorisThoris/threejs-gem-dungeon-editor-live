@@ -665,7 +665,7 @@ fn with_a_pad_in_hand_nothing_asks_for_a_key() {
         ui.pad = kind;
         let mut out = UiFrame::default();
         stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
-        if sc.name.starts_with("options") || sc.name.starts_with("inspect") { continue; } // Where keys are bound, and a panel that only a key opens.
+        if sc.name.starts_with("options") || sc.name.starts_with("inspect") || sc.name.starts_with("bench") { continue; } // Where keys are bound, and the tools that only a key opens.
         ui.log = Log::default();
         ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
         for (_, _, s) in &ui.log.lines { assert!(!s.split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "Esc" | "Enter" | "Tab" | "Space" | "Shift" | "WASD" | "key" | "mouse" | "click")) || s.contains("key") && !s.to_lowercase().contains("press"), "{} on {kind:?}: {s}", sc.name); }
