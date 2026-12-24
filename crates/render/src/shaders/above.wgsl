@@ -25,8 +25,6 @@ fn daylight(p: vec3f, n: vec3f, faint: vec3f) -> Day {
 /// Under the open sky nothing throws a lamp's light back: it ends sooner, and has an edge.
 /// It is a flame's light too, so that green by night is not the green of noon.
 fn lamplight(l: vec3f, sky: f32) -> vec3f { return l * mix(vec3f(1.0), vec3f(0.72, 0.5, 0.34) * smoothstep(0.03, 0.42, luma(l)), sky); }
-/// Nor is there dust for a beam to hang in.
-fn dust(sky: f32) -> f32 { return 1.0 - min(sky, 1.0); }
 /// What there is on a way where the picture has nothing: the sky, or as much of it as gets to a place.
 fn open_air(way: vec3f, bare: bool, sky: f32, dots: f32) -> vec3f { return beyond(g.eye.xyz, way, dots, bare) * select(sky * 0.8, 1.0, bare); }
 /// Standing water has the sky in it, more the flatter one looks, and the sun itself.

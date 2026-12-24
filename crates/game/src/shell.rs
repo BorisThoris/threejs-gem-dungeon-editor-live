@@ -112,7 +112,16 @@ impl App {
         if let Some(s) = &self.steam { s.run(); }
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
         self.sound.frame(g.world.as_ref(), g.view, &g.events, g.paused, g.settings.volume, g.settings.music, dt);
+        // A floor that cannot be drawn yet is announced by the card between floors, and time stands still behind it. What was on the
+        // screen stays for this frame, since the menu that was left is what has been drawn for it.
+        let entered = std::mem::take(&mut g.entered);
+        if entered || g.ui.wait {
+            g.ui.wait = g.world.as_ref().is_some_and(|w| gfx.lacks(&w.floor));
+            if entered && g.ui.wait { return; }
+        }
         gfx.lens = g.lens();
+        #[cfg(target_arch = "wasm32")]
+        { gfx.idle = self.still > STILL; }
         if let Err(e) = gfx.frame(g.world.as_ref(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings) { fail(&e); el.exit(); }
         if let Some((kind, seconds)) = gfx.pour() { self.sound.pour(kind, seconds); }
         #[cfg(target_arch = "wasm32")]
@@ -120,11 +129,10 @@ impl App {
             gfx.work = now.elapsed().as_secs_f32();
             if self.shown == 0 { uncover(); }
             // What could wait, one a frame. Then the figures, if nobody else is building them: a little of one in every frame.
-            let mut more = self.shown < 2 || gfx.prepare();
-            // The land's own programs, one at a time while somebody looks at the title: each keeps the page for a while, and after it
-            // there is time again for a press to be heard. Never while something is chosen, and none for who goes on below.
-            if more || !g.yard_next() || !gfx.settled() || !self.hands.fingers.is_empty() { self.still = 0.; } else { self.still += dt.min(0.05); }
-            if self.still > STILL { self.still = 0.; more = gfx.ahead(); }
+            let more = self.shown < 2 || gfx.prepare();
+            // The land's longest programs are made while somebody only looks at the title, for each keeps the page a while: never while
+            // something is chosen, and none for who goes on below.
+            if more || !g.yard_next() || !self.hands.fingers.is_empty() { self.still = 0.; } else { self.still += dt.min(0.05); }
             // What the page makes itself is a little of every frame and lasts a minute on a slow machine: that is no excuse.
             gfx.loading = more || help::coming() && !gem_matter::all_made();
             if self.shown < 2 || !more { if !help::coming() { let from = Instant::now(); gem_matter::warm_while(|| from.elapsed() < Duration::from_millis(4)); } }
