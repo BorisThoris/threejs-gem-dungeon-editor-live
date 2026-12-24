@@ -1123,6 +1123,8 @@ pub mod gas {
     /// into so many tiles.
     pub const FUMES: f32 = 0.7;
     pub const POURS_OVER: usize = 90;
+    /// Over how many tiles somebody who cannot breathe looks for air they can.
+    pub const OUT_OVER: usize = 160;
     /// Tilefuls of steam that a cell's worth of water makes.
     pub const STEAM: f32 = 1.5;
     /// What a cap lets out, in tilefuls, how much of that to a tile, and how much there has to be for the puff to be felt.

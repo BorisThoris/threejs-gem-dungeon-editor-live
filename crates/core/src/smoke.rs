@@ -348,6 +348,28 @@ impl World {
         let high = head(m);
         self.gas_at(x, y, high, |k| airs(k).chokes + sickens(k) as u8 as f32) > BAD || self.gas_at(x, y, high, |k| airs(k).scalds) > SCALDS_FROM
     }
+    /// The next step out of it for somebody who stands in it: the way to the nearest tile they would not shun, round whatever
+    /// stands there. It goes through more of it if it has to, and through nothing else that they dread.
+    pub(crate) fn gas_out(&self, m: &Mob, r: f32) -> Option<(f32, f32)> {
+        let (first, w) = (self.floor.idx(m.x, m.y), self.floor.w as usize);
+        let mid = |i: usize| ((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
+        let (mut been, mut k) = (vec![(first, 0usize)], 0);
+        while k < been.len() && been.len() < OUT_OVER {
+            for j in [been[k].0 - 1, been[k].0 + 1, been[k].0 - w, been[k].0 + w] {
+                let (x, y) = mid(j);
+                if !self.airy(j) || been.iter().any(|b| b.0 == j) || crate::nav::bumps(&self.floor, x, y, r, &self.sim.walk) { continue; }
+                let (bad, shuns) = (self.gas_dreads(m, x, y), self.dreads(m, x, y));
+                if shuns && !bad { continue; }
+                been.push((j, k));
+                if bad { continue; }
+                let mut at = been.len() - 1;
+                while been[at].1 != 0 { at = been[at].1; }
+                return Some(mid(been[at].0));
+            }
+            k += 1;
+        }
+        None
+    }
     /// How fast somebody goes who has just coughed.
     pub(crate) fn gas_slows(&self, m: &Mob) -> f32 { if self.time < m.lungs.slow_until { SLOWED } else { 1. } }
 
@@ -447,7 +469,8 @@ impl World {
         let burns = |i: usize| (0..KINDS).filter(|k| airs(*k).fuel > 0.).map(|k| self.smoke.of_kind(k, i)).sum::<f32>();
         // Nearly always there is none of it about, and the list of tiles that have any says so.
         if !self.smoke.on.iter().any(|i| { let i = *i as usize; ((i % w) as f32 + 0.5 - x).abs() + ((i / w) as f32 + 0.5 - y).abs() < TELLS_FAR + 1. && burns(i) > 0. }) { return; }
-        // The way air goes: round a corner too, and not through a wall.
+        // The way air goes: round a corner too, and under a door that is shut, but not through a wall, cracked or not.
+        let under = |i: usize| self.floor.doors.get(self.floor.door_at[i] as usize).is_some_and(|d| d.kind != DoorKind::Crack);
         let first = self.floor.idx(x, y);
         let (mut most, mut been, mut k) = (0f32, vec![(first, 0f32)], 0);
         while k < been.len() {
@@ -455,7 +478,7 @@ impl World {
             k += 1;
             most = most.max(burns(i) / TELLS_ALL * (1.2 - far / TELLS_FAR));
             if far + 1. > TELLS_FAR { continue; }
-            for j in [i - 1, i + 1, i - w, i + w] { if self.airy(j) && !been.iter().any(|b| b.0 == j) { been.push((j, far + 1.)); } }
+            for j in [i - 1, i + 1, i - w, i + w] { if (self.airy(j) || under(j)) && !been.iter().any(|b| b.0 == j) { been.push((j, far + 1.)); } }
         }
         self.smoke.tells = most.min(1.);
         // Whatever is being read is read first.

@@ -36,7 +36,7 @@ impl World {
             m.t += DT;
             m.since += DT;
             m.wits.wore = m.wits.wore.max(m.armour());
-            if self.quenches(m) || self.steps_out(m) || self.poison_rules(m) {
+            if self.quenches(m) || self.steps_out(m) || self.airs_out(m) || self.poison_rules(m) {
             } else if m.mode != Mode::Dead {
                 match m.kind {
                     MobKind::Warden => self.warden(m),

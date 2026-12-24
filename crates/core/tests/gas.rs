@@ -524,6 +524,28 @@ fn a_hollow_to_walk_out_of(w: &World, seed: u32) {
     let needs = |t: &&Thing| !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Chest | ThingKind::Vein | ThingKind::Stairs | ThingKind::Plinth | ThingKind::Nest);
     if let Some(t) = w.floor.things.iter().filter(needs).find(|t| (t.x as i32 - cx).abs().max((t.y as i32 - cy).abs()) <= 3 && t.room == r) { panic!("{seed}: a {:?} lies in it", t.kind); }
 }
+/// Whoever breathes, and has nothing else to do, does not stay in it: they find their way out by themselves.
+#[test]
+fn whoever_breathes_gets_out_of_it() {
+    let (mut longest, mut coughs) = (0f32, 0);
+    for (k, mut w) in sumps().into_iter().enumerate() { dark(&mut w); w.mobs.clear(); let (x, y, _) = lie(&w); for kind in [MobKind::Rat, MobKind::Cutpurse, MobKind::Stoat] {
+        let mut w = w.clone();
+        let id = w.lab_beast(kind, x, y);
+        for m in &mut w.mobs { m.gone = false; m.set(Mode::Wander); }
+        let mut out = None;
+        for s in 0..60 * 15 {
+            w.player.lives = 9;
+            w.events.clear();
+            w.step(&Input::default());
+            coughs += w.events.iter().filter(|e| e.kind == Ev::Cough && e.mob.is_some()).count();
+            let m = w.mobs.iter().find(|m| m.id == id).expect("nobody dies of it");
+            if !w.dreads(m, m.x, m.y) { out = Some(s as f32 / 60.); break; }
+        }
+        longest = longest.max(out.unwrap_or_else(|| { let m = &w.mobs[0]; panic!("{k}: a {kind:?} is still in it, {:?} at {} {} of {x} {y}", m.mode, m.x, m.y) }));
+    } }
+    println!("GAS whoever breathes is out of it after {longest} s at the most, and {coughs} coughs in all");
+    assert!(longest < 8.);
+}
 /// Whoever is down there walks out of the door on their own feet, and so does a guard after them.
 #[test]
 fn the_hollow_is_walked_out_of() {
@@ -545,7 +567,11 @@ fn the_hollow_is_walked_out_of() {
         while let Some(&b) = back.get(way.last().unwrap()).filter(|b| *b != way.last().unwrap()) { way.push(b); }
         way.reverse();
         stand(&mut w, x, y);
-        w.lab_guard(x + 0.6, y, false);
+        // Beside them, where nothing stands.
+        let beside = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].map(|d| (x + d.0, y + d.1)).into_iter().find(|p| { let i = w.floor.idx(p.0, p.1); w.floor.tiles[i].open() && w.floor.flags[i] & SOLID == 0 }).unwrap();
+        w.lab_guard(beside.0, beside.1, false);
+        // It has seen them already: this asks for its feet, not its ears.
+        w.mobs[0].set(Mode::Chase);
         let id = w.mobs[0].id;
         let (from, mut came) = ((x, y), 0f32);
         for t in &way {
@@ -564,7 +590,7 @@ fn the_hollow_is_walked_out_of() {
         assert!(came > 3.5, "{k}: the guard got {came} tiles out of it");
     }
 }
-/// From its door the room says what it is, and the lantern says it again before the air there could catch, on the straight way in.
+/// It is heard, from the door unless that is very far off, and the lantern says it again before the air there could catch, on the straight way in.
 #[test]
 fn the_sump_tells_of_itself_long_before_it_can_catch() {
     let (mut least, mut n) = (f32::MAX, 0);
@@ -591,20 +617,32 @@ fn the_sump_tells_of_itself_long_before_it_can_catch() {
             let mid = |t: (i32, i32)| (t.0 as f32 + 0.5, t.1 as f32 + 0.5);
             // A cracked lantern is the first that could: any air near it that burns, at either of its heights.
             let catches = |w: &World, (x, y): (f32, f32)| [(0., 0.), (WARNS, 0.), (-WARNS, 0.), (0., WARNS), (0., -WARNS)].iter().any(|d| nav::clear(&w.floor, x, y, x + d.0, y + d.1, false) && [0.2, EYES - 0.1].iter().any(|h| w.air_of_at(Stuff::Damp, x + d.0, y + d.1, *h) > LIGHTS));
+            // They come up to it from outside, where a door is still shut.
+            let (inside, wide) = (back[&door], w.floor.w);
+            let out: Vec<(i32, i32)> = (1..=2).map(|n| (door.0 + (door.0 - inside.0) * n, door.1 + (door.1 - inside.1) * n)).take_while(|t| w.floor.tiles[(t.1 * wide + t.0) as usize].open()).collect();
+            let mut told = None;
+            for (n, t) in out.iter().enumerate().rev() {
+                stand(&mut w, mid(*t).0, mid(*t).1);
+                for _ in 0..18 { w.player.lives = 9; w.step(&Input::default()); }
+                assert!(!catches(&w, mid(*t)), "{k}: it could catch outside the door {door:?}");
+                if told.is_none() && w.air_tells() > TELLS_SAID { told = Some(-(n as f32 + 1.)); }
+            }
             // At the door it is heard and seen at once, and nothing can catch yet.
             stand(&mut w, mid(door).0, mid(door).1);
             w.events.clear();
             for _ in 0..90 { w.player.lives = 9; w.step(&Input::default()); }
-            assert!(saw(&w, Ev::Bubble) >= 2, "{k}: nothing is heard at the door {door:?}, the air is at {x} {y}");
+            // In a great hall the door may be too far off; then it is heard on the way, and before the flame says anything.
+            let near = (mid(door).0 - x).hypot(mid(door).1 - y) < BUBBLES_FAR - 2.;
+            assert!(!near || saw(&w, Ev::Bubble) >= 2, "{k}: nothing is heard at the door {door:?}, the air is at {x} {y}");
             assert!(!catches(&w, mid(door)), "{k}: it could catch in the door {door:?}, the air is at {x} {y}");
-            let (mut at, mut gone, mut told) = (door, 0., (w.air_tells() > TELLS_SAID).then_some(0.));
+            let (mut at, mut gone, mut told) = (door, 0., told.or((w.air_tells() > TELLS_SAID).then_some(0.)));
             while at != first {
                 at = back[&at];
                 gone += 1.;
                 stand(&mut w, mid(at).0, mid(at).1);
                 // As long as it takes to walk there.
                 for _ in 0..18 { w.player.lives = 9; w.step(&Input::default()); }
-                if told.is_none() && w.air_tells() > TELLS_SAID { told = Some(gone); }
+                if told.is_none() && w.air_tells() > TELLS_SAID { told = Some(gone); assert!(saw(&w, Ev::Bubble) > 0, "{k}: seen before it was heard, from {door:?}"); }
                 if catches(&w, mid(at)) { break; }
             }
             let told = told.unwrap_or_else(|| panic!("{k}: the flame never changed on the way from {door:?}"));
