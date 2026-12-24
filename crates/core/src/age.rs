@@ -2,6 +2,7 @@
 //! by the laws it goes on under when somebody is there (`gem_matter::joint`), with the water there is at that place. So it is
 //! worked out for whoever asks, the same every time, and nothing of it is kept until somebody changes it.
 
+use crate::bond::Yard;
 use crate::building::SIDES;
 use crate::drips::roof_damp;
 use crate::map::{Biome, Floor, Tile};
@@ -61,6 +62,7 @@ impl Floor {
     /// goes into rock. Both pieces of one are told the same.
     pub fn aged(&self, s: &Stands) -> Vec<Option<Joint>> {
         let mut places: HashMap<(i32, i32), Place> = HashMap::new();
+        let mut yard = Yard::new(self);
         let ids: HashMap<_, _> = s.pieces.iter().map(|p| (p.id, p)).collect();
         s.joints.iter().map(|j| {
             let a = **ids.get(&j.of)?;
@@ -70,7 +72,7 @@ impl Floor {
                     let k = axis(j.side as usize);
                     let mut m = [0, 1, 2].map(|i| (j.from[i] + j.upto[i]) / 2.);
                     m[k] += if j.side as usize == UP || (j.side as usize) < UP && SIDES[j.side as usize].0 + SIDES[j.side as usize].1 > 0 { 0.01 } else { -0.01 };
-                    self.stands_at(m)?.0
+                    self.piece_at(&mut yard, m, &[])?.0
                 }
             };
             if a.kind != Kind::Laid || b.kind != Kind::Laid { return None; }
@@ -94,8 +96,8 @@ impl Floor {
                 k.grows(at.seed.or(by.seed), p, q, GREEN_YEAR * years);
                 k.draws(p, q, GREEN_YEAR * years);
             }
-            // And what has been done to it since.
-            k.open = k.open.max(j.open);
+            // And what has been done to it since, if anybody has.
+            if j.kept { k.open = j.open; if let Some(g) = &mut k.grown { g.1 = g.1.min(k.open); } }
             Some(k)
         }).collect()
     }

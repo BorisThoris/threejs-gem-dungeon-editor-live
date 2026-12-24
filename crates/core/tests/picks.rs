@@ -1,5 +1,6 @@
 //! What digs, and what comes of it.
 
+use gem_core::paving::TILE;
 use gem_core::map::*;
 use gem_core::*;
 use gem_core::tuning::{EYE_H, FLOORS};
@@ -33,8 +34,11 @@ fn through(w: &mut World, x: i32, y: i32, most: u32) -> Option<u32> {
         if open(w, x, y) { return Some(n); }
         w.player.x = x as f32 - 0.6;
         // Where there is something left.
-        let at = (0..8).map(|k| (k / 2, k % 2)).find(|(c, s)| w.floor.walls.at(x, y).is_none_or(|b| { let j = ((3 - c) + 2) * 4 + s * 2; b.has(j) || b.has(j + 1) })).unwrap_or((0, 0));
-        blow(w, y as f32 + 0.25 + 0.5 * at.1 as f32, 1.7 - 0.45 * at.0 as f32);
+        let t = TILE as f32;
+        let at = w.floor.walls.at(x, y).and_then(|b| w.floor.walls.left(b).map(|q| ((q.from[1] as f32 / t).max(y as f32), (q.to[1] as f32 / t).min(y as f32 + 1.), q.from[2] as f32 / t, q.to[2] as f32 / t))
+            .filter(|q| q.1 - q.0 > 0.05 && q.3 > STEP + 0.05 && q.2 < 1.75).max_by(|a, b| a.2.total_cmp(&b.2).then(b.0.total_cmp(&a.0))));
+        let (y, z) = at.map_or((y as f32 + 0.25, 1.7), |q| ((q.0 + q.1) / 2., ((q.2 + q.3) / 2.).clamp(0.3, 1.7)));
+        blow(w, y, z);
     }
     None
 }

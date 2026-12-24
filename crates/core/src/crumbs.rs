@@ -1,12 +1,11 @@
 //! What has come off the walls and lies along their feet. Nobody rolls for it: the edges of the stones above are worn round and
-//! their corners knocked off (`pieces.rs`), a course or a cornice has come down (`form.rs`), earth sifts in between planks, and as
-//! much as is missing there lies below. How much that is says how high it lies, and how steeply it rests says how far it reaches,
+//! their corners knocked off, whole blocks are out (`pieces.rs`), earth sifts in between planks, and as much as is missing there
+//! lies below. How much that is says how high it lies, and how steeply it rests says how far it reaches,
 //! so in a corner lies what came off two walls. It is worked out as a floor begins, and costs no step after that.
 //!
 //! As long as nobody touches it, it is no more than a hand high and feet, sight and shots pass over it. Whatever throws it about
 //! makes it real first: the share of that tile goes into the cells of `heaps.rs`, and from then on it is a heap like any other.
 
-use crate::form::Form;
 use crate::land::Soil;
 use crate::map::{Floor, ThingKind, Tile, is_trap};
 use crate::state::*;
@@ -54,8 +53,6 @@ pub fn crumbles(s: Stuff) -> Option<Stuff> { if rests(s).is_some() { Some(s) } e
 
 /// How high so much lies against a wall, all along it: a wedge.
 fn wedge(area: f32, steep: f32) -> f32 { (2. * steep * area).sqrt() }
-/// And in one place: half a cone.
-fn cone(much: f32, steep: f32) -> f32 { (6. * much * steep * steep / std::f32::consts::PI).cbrt() }
 
 /// Heights at the corners of all cells.
 struct Lies { w: i32, h: Vec<f32>, steep: f32, todo: VecDeque<(i32, i32)> }
@@ -86,7 +83,6 @@ impl Lies {
 impl Crumbs {
     /// All that lies on a floor as it begins.
     pub fn of(f: &Floor) -> Crumbs {
-        let form = Form::of(f);
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         let solid = |x: i32, y: i32| x < 0 || y < 0 || x >= f.w || y >= f.h || !f.tiles[id(x, y)].open();
         // Doorways, steps, water and whatever has to be seen in the floor stay clear.
@@ -95,7 +91,7 @@ impl Crumbs {
         let open = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w * CELLS && y < f.h * CELLS && !clear[id(x / CELLS, y / CELLS)];
         let steep = rests(Stuff::Gravel).expect("it lies in heaps") * DRAWN;
         let (mut lies, mut keep) = (Lies::new(f.w, f.h, steep), Lies::new(f.w, f.h, 1.));
-        let mut shed = std::collections::BTreeMap::new();
+        let (mut shed, mut yard) = (std::collections::BTreeMap::new(), crate::bond::Yard::new(f));
         let mut of = vec![Stuff::Gravel; f.tiles.len()];
 
         for y in 0..f.h { for x in 0..f.w {
@@ -110,22 +106,14 @@ impl Crumbs {
                     continue;
                 }
                 // Houses in the open are not built of pieces yet: there it goes by their years.
-                let known = if f.is_land() { Some((Stuff::Gravel, YARD)) } else { shed.entry((a, b)).or_insert_with(|| f.shed(a, b))[k] };
-                let Some((stuff, mut much)) = known else { continue };
-                // A course or a cornice that is out: as high as the hole is where it is highest, and as deep.
-                if let Some(b) = form.bite(x, y, k).filter(|b| !b.torn) {
-                    let high = ends.map(|(p, q)| { let z = |tag: u32| form.more(x + p, y + q).iter().find(|m| m.tag == tag).map(|m| m.z); z(b.tag).map_or(0., |from| z(b.tag + 1).unwrap_or(form.knots(x + p, y + q)[2]) - from) }).into_iter().fold(0., f32::max);
-                    much += high * b.back.max(0.);
-                }
+                let known = if f.is_land() { Some((Stuff::Gravel, YARD)) } else { shed.entry((a, b)).or_insert_with(|| f.shed(&mut yard, a, b))[k] };
+                let Some((stuff, much)) = known else { continue };
                 if much > most { (most, of[id(x, y)]) = (much, stuff); }
                 for s in 0..=CELLS {
                     // Off two walls at once.
                     let turns = s == 0 && solid(x - dy.abs(), y - dx.abs()) || s == CELLS && solid(x + dy.abs(), y + dx.abs());
                     lies.put(along(s), wedge(if turns { much * 2. } else { much }, steep).min(HAND));
                 }
-            }
-            for (p, q) in [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)] {
-                if let Some(n) = form.nick(p, q) { let wide = n.wide(); lies.put((p * CELLS, q * CELLS), cone(wide * wide / 2. * (n.to - n.from), steep).min(HAND)); }
             }
         } }
         for l in [&mut lies, &mut keep] { l.settle(open); }

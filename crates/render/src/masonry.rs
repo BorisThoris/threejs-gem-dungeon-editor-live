@@ -2,9 +2,11 @@
 //! wall's own look on the outside and broken stone within.
 
 use crate::level::{CEILING, CEILINGS, FLOOR, Slab, WALL, both, solid};
+use gem_core::bond::{Flat, TILE, axis, without};
 use gem_core::building::SIDES;
 use gem_core::map::Floor;
-use gem_core::masonry::{BLOCK, Wall};
+use gem_core::masonry::{Into, Wall};
+use gem_matter::GRAIN;
 
 /// Marks a face that was inside until somebody broke it. The other marks are listed in level.wgsl, at `meta_`.
 pub(crate) const RAW: u8 = 126;
@@ -12,70 +14,74 @@ pub(crate) const RAW: u8 = 126;
 /// What is left of that tile of wall, if a block is out of it. Until then it is drawn as it always was, blows or no blows.
 pub fn bitten(f: &Floor, x: i32, y: i32) -> Option<&Wall> {
     if f.walls.of.is_empty() { return None; }
-    f.walls.at(x, y).filter(|w| f.tiles[(y * f.w + x) as usize].open() || w.courses().any(|c| (0..4).any(|j| !w.has(c * 4 + j))))
+    f.walls.at(x, y).filter(|w| f.tiles[(y * f.w + x) as usize].open() || f.walls.bitten(w))
+}
+const UP: usize = 4;
+const DOWN: usize = 5;
+/// The side of a box that looks that way.
+fn side(from: [i32; 3], to: [i32; 3], d: usize) -> Flat { let ((k, on), mut a, mut b) = (axis(d), from, to); let at = if on { to[k] } else { from[k] }; (a[k], b[k]) = (at, at); (a, b) }
+/// What of a flat piece none of those boxes lies against on that side of it.
+fn bare(face: Flat, by: &[Flat], d: usize) -> Vec<Flat> {
+    let (k, on) = axis(d);
+    let at = face.0[k];
+    by.iter().filter(|b| if on { b.0[k] <= at && b.1[k] > at } else { b.0[k] < at && b.1[k] >= at }).fold(vec![face], |all, b| all.into_iter().flat_map(|l| without(l, *b, k)).collect())
 }
 
 /// `biome`: whose look it has.
 pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
-    let (first, last) = (*w.courses().start(), *w.courses().end());
     let id = |x: i32, y: i32| (y * f.w + x) as usize;
+    let g = |v: i32| v as f32 * GRAIN;
+    let grains = |h: f32| (h / GRAIN).round() as i32;
     let open = f.tiles[id(w.x, w.y)].open();
-    for j in 0..4usize {
-        let (x, y) = (w.x as f32 + (j & 1) as f32 * BLOCK, w.y as f32 + (j >> 1) as f32 * BLOCK);
-        let has = |c: usize| w.has(c * 4 + j);
-        let mut lies = |kind: u8, layer: u8, z: f32, raw: u8| slabs.push(Slab { pos: [x, y, z, z], size: [BLOCK; 2], meta: [kind, layer, 0, raw], ..Default::default() });
-        for c in first..=last {
-            let (low, high) = w.span(c);
-            if has(c) {
-                if c > first && !has(c - 1) { lies(CEILING, CEILINGS + biome, low, RAW); }
-                if c < last && !has(c + 1) { lies(FLOOR, biome, high, RAW); }
-            } else {
-                if c == first && !open { lies(FLOOR, biome, low, RAW); }
-                if c == last { lies(CEILING, CEILINGS + biome, high, RAW); }
-            }
+    // The part of each stone that is in this tile: the rest of it is drawn with the next.
+    let tile = |x: i32, y: i32, lo: i32, hi: i32| ([x * TILE, y * TILE, lo], [x * TILE + TILE, y * TILE + TILE, hi]);
+    let all = tile(w.x, w.y, grains(w.lo), grains(w.hi));
+    let within = |w: &Wall| -> Vec<Flat> { let t = tile(w.x, w.y, i32::MIN, i32::MAX); f.walls.left(w).map(|b: &Into| ([0, 1, 2].map(|k| (b.from[k] as i32).max(t.0[k])), [0, 1, 2].map(|k| (b.to[k] as i32).min(t.1[k])))).collect() };
+    let own = within(w);
+    let lies = |(a, b): Flat, up: bool, slabs: &mut Vec<Slab>| { let (kind, layer, z) = if up { (FLOOR, biome, g(a[2])) } else { (CEILING, CEILINGS + biome, g(a[2])) }; slabs.push(Slab { pos: [g(a[0]), g(a[1]), z, z], size: [g(b[0] - a[0]), g(b[1] - a[1])], meta: [kind, layer, 0, RAW], ..Default::default() }); };
+    for b in &own {
+        if b.1[2] < all.1[2] { for l in bare(side(b.0, b.1, UP), &own, UP) { lies(l, true, slabs); } }
+        if b.0[2] > all.0[2] { for l in bare(side(b.0, b.1, DOWN), &own, DOWN) { lies(l, false, slabs); } }
+    }
+    // Where they are gone at the bottom and at the top.
+    if !open { for l in bare(side(all.0, all.1, DOWN), &own, UP) { lies(l, true, slabs); } }
+    for l in bare(side(all.0, all.1, UP), &own, DOWN) { lies(l, false, slabs); }
+    for (d, s) in SIDES.into_iter().enumerate() {
+        let ((k, on), (a, b)) = (axis(d), (w.x + s.0, w.y + s.1));
+        let edge = side(all.0, all.1, d);
+        // On the outside it goes by the ground before it, as `level` has it for a wall that is whole.
+        let (layer, mix) = if solid(f, a, b) { (biome, [0; 4]) } else { let (two, m) = f.border(id(a, b)); let (p, q) = [(0, 2), (0, 1), (1, 3), (2, 3)][d]; (both(two, 0), [m[p], m[q], m[p], m[q]]) };
+        let mut face = |kind: usize, l: Flat, base: f32, by: u8, raw: u8| if l.1[2] > l.0[2] {
+            let (layer, ends) = if raw == 0 { (layer, mix) } else { (biome, [0; 4]) };
+            slabs.push(Slab { pos: [g(l.0[0]), g(l.0[1]), g(l.0[2]), base], size: [g(l.1[1 - k] - l.0[1 - k]), g(l.1[2] - l.0[2])], meta: [WALL + kind as u8, layer, by, raw], ends, ..Default::default() });
+        };
+        // Inside the tile: whatever nothing lies against.
+        for o in own.iter().filter(|o| side(o.0, o.1, d).0[k] != edge.0[k]) { for l in bare(side(o.0, o.1, d), &own, d) { face(d, l, w.lo, 0, RAW); } }
+        let at_edge = |all: &[Flat]| all.iter().filter(|o| if on { o.1[k] == edge.0[k] } else { o.0[k] == edge.0[k] }).copied().collect::<Vec<_>>();
+        if let Some(o) = bitten(f, a, b) {
+            let over = within(o);
+            for l in at_edge(&own) { for l in bare(side(l.0, l.1, d), &over, d) { face(d, l, w.lo, 0, RAW); } }
+            continue;
         }
-        for (d, s) in SIDES.into_iter().enumerate() {
-            let out = if s.0 != 0 { (j & 1 == 1) == (s.0 > 0) } else { (j >> 1 == 1) == (s.1 > 0) };
-            let across = j ^ if s.0 != 0 { 1 } else { 2 };
-            let (a, b) = (w.x + s.0, w.y + s.1);
-            // The plane between it and what is beside it, and the way along that.
-            let at = [x + (s.0 > 0) as u8 as f32 * BLOCK, y + (s.1 > 0) as u8 as f32 * BLOCK];
-            // On the outside it goes by the ground before it, as `level` has it for a wall that is whole.
-            let (layer, mix) = if solid(f, a, b) { (biome, [0; 4]) } else { let (two, m) = f.border(id(a, b)); let (p, q) = [(0, 2), (0, 1), (1, 3), (2, 3)][d]; (both(two, 0), [m[p], m[q], m[p], m[q]]) };
-            let mut face = |kind: usize, from: f32, to: f32, base: f32, by: u8, raw: u8| if to > from + 0.005 {
-                let (layer, ends) = if raw == 0 { (layer, mix) } else { (biome, [0; 4]) };
-                slabs.push(Slab { pos: [at[0], at[1], from, base], size: [BLOCK, to - from], meta: [WALL + kind as u8, layer, by, raw], ends, ..Default::default() });
-            };
-            let beside = if out { bitten(f, a, b) } else { Some(w) };
-            if let Some(o) = beside {
-                for c in (first..=last).filter(|c| has(*c) && !o.has(c * 4 + across)) { let (low, high) = w.span(c); face(d, low, high, w.lo, 0, RAW); }
-                continue;
-            }
-            if solid(f, a, b) {
-                // The end of the wall that nobody has touched.
-                for c in (first..=last).filter(|c| !has(*c)) { let (low, high) = w.span(c); face((d + 2) % 4, low, high, w.lo, 0, RAW); }
-                continue;
-            }
-            let (ground, ceil) = (f.ground[id(a, b)], f.ceil[id(a, b)]);
-            // What stands next to each other in one piece, as far as it can be seen from there: as the wall was.
-            let half = if s.0 != 0 { j >> 1 } else { j & 1 };
-            let (sx, sy) = (s.1.abs(), s.0.abs());
-            let turns = if half == 0 { solid(f, a - sx, b - sy) as u8 } else { (solid(f, a + sx, b + sy) as u8) << 1 };
-            let mut c = first;
-            while c <= last {
-                let (low, high) = w.span(c);
-                if !has(c) {
-                    // From in there: the floor and the roof outside have an edge.
-                    face((d + 2) % 4, low, high.min(ground), w.lo, 0, RAW);
-                    face((d + 2) % 4, low.max(ceil), high, w.lo, 0, RAW);
-                    c += 1;
-                    continue;
-                }
-                while c < last && has(c + 1) { c += 1; }
-                let (from, to) = (low.max(ground), w.span(c).1.min(ceil));
-                face(d, from, to, ground, turns | ((to >= ceil - 0.01) as u8) << 2 | ((from <= ground + 0.01) as u8) << 3, 0);
-                c += 1;
-            }
+        let gone = bare(edge, &own, (d + 2) % 4);
+        if solid(f, a, b) {
+            // The end of the wall that nobody has touched.
+            for l in gone { face((d + 2) % 4, l, w.lo, 0, RAW); }
+            continue;
+        }
+        let (ground, ceil) = (f.ground[id(a, b)], f.ceil[id(a, b)]);
+        let between = |l: Flat, lo: i32, hi: i32| { let (mut a, mut b) = l; (a[2], b[2]) = (a[2].max(lo), b[2].min(hi)); (a, b) };
+        for l in &gone {
+            // From in there: the floor and the roof outside have an edge.
+            face((d + 2) % 4, between(*l, i32::MIN, grains(ground)), w.lo, 0, RAW);
+            face((d + 2) % 4, between(*l, grains(ceil), i32::MAX), w.lo, 0, RAW);
+        }
+        // The rest in as few pieces as may be, for it is as the wall was.
+        let (sx, sy) = (s.1.abs(), s.0.abs());
+        for l in gone.iter().fold(vec![between(edge, grains(ground), grains(ceil))], |all, h| all.into_iter().flat_map(|l| without(l, *h, k)).collect()) {
+            let at = |v: i32| if v == edge.0[1 - k] { solid(f, a - sx, b - sy) as u8 } else { 0 } | if v == edge.1[1 - k] { (solid(f, a + sx, b + sy) as u8) << 1 } else { 0 };
+            let (from, to) = (g(l.0[2]), g(l.1[2]));
+            face(d, l, ground, at(l.0[1 - k]) | at(l.1[1 - k]) | ((to >= ceil - 0.03) as u8) << 2 | ((from <= ground + 0.03) as u8) << 3, 0);
         }
     }
 }
@@ -105,7 +111,7 @@ mod tests {
         // And where heights are written wide, because there is a hall on the floor: the sill for ground, the edge above for ceiling.
         let far = w.floor.idx(3.5, 3.5);
         w.floor.ceil[far] = 9.;
-        let (from, to) = w.floor.walls.at(7, 8).unwrap().hole().unwrap();
+        let (from, to) = w.floor.walls.hole(w.floor.walls.at(7, 8).unwrap()).unwrap();
         let mut l = Level::default();
         l.build(&w.floor);
         l.update(&w.floor);

@@ -13,6 +13,8 @@ const FINGER: f32 = 0.0075;
 const STICK: (f32, f32) = (3.4, 2.1);
 /// Seconds the right stick is held in before that is a mark and not the map.
 const MARKS: f32 = 0.35;
+/// Seconds a button of the belt is held before letting go of it throws what hangs there: anything shorter uses it.
+pub const HOLDS: f32 = 0.22;
 /// How far a thumb travels for full speed, in interface pixels.
 const STICK_REACH: f32 = 30.;
 /// A finger on the glass: where it landed, and where it is.
@@ -31,7 +33,8 @@ pub struct Hands {
     pub tools: Vec<gem_ui::Tool>,
     pub device: Device, running: bool,
     pad: Option<Gilrs>, pad_stick: (f32, f32), pad_aim: (f32, f32), pad_run: bool, pad_power: bool, pad_repeat: f32, /// How long the right stick has been pressed in, until that has meant something.
-    pad_map: Option<f32>,
+    pad_map: Option<f32>, /// The button of the belt that is down, and for how long.
+    belt: Option<(u8, f32)>,
 }
 
 impl Hands {
@@ -39,7 +42,7 @@ impl Hands {
     pub fn new() -> Hands {
         Hands {
             held: vec![], press: Press::default(), shot: Input::default(), look: (0., 0.), wheel: 0., mouse: None, mouse_held: [false; 2], fingers: vec![], touch: Input::default(), tools: vec![], device: Device::Keyboard, running: false,
-            pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_power: false, pad_repeat: 0., pad_map: None,
+            pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_power: false, pad_repeat: 0., pad_map: None, belt: None,
         }
     }
 
@@ -47,7 +50,8 @@ impl Hands {
 
     pub fn key(&mut self, k: KeyCode, pressed: bool, repeat: bool, s: &Settings, listening: bool) {
         use KeyCode::*;
-        if !pressed { self.held.retain(|h| *h != k); return; }
+        let slot = |k| [Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4].iter().position(|b| keys::code(k) == Some(s.keys[*b as usize])).map(|n| n as u8 + 1);
+        if !pressed { self.held.retain(|h| *h != k); if let Some(n) = slot(k) { self.belt_up(n); } return; }
         self.device = Device::Keyboard;
         let p = &mut self.press;
         if listening && !repeat && k != Escape { p.raw_key = keys::code(k); return; }
@@ -75,7 +79,7 @@ impl Hands {
         i.drop_key |= is(Bind::DropKey);
         i.next |= is(Bind::NextWeapon);
         i.power |= is(Bind::Power);
-        for (n, b) in [Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4].into_iter().enumerate() { if is(b) { i.slot = n as u8 + 1; } }
+        if let Some(n) = slot(k) { self.belt_down(n); }
         if is(Bind::Sprint) { self.running = !self.running; }
     }
 
@@ -104,7 +108,10 @@ impl Hands {
         match phase {
             Started => { self.fingers.push(Finger { id, from: (x, y), at: (x, y), on: None, fresh: true, last: (x, y) }); self.press.down_now = true; self.press.held = true; }
             Moved => for f in self.fingers.iter_mut().filter(|f| f.id == id) { f.at = (x, y); },
-            Ended | Cancelled => { self.fingers.retain(|f| f.id != id); self.press.up_now = true; self.press.held = !self.fingers.is_empty(); }
+            Ended | Cancelled => {
+                if let Some(Touch::Slot(n)) = self.fingers.iter().find(|f| f.id == id).and_then(|f| f.on) { if phase == Ended { self.belt_up(n + 1); } else { self.puts_back(); } }
+                self.fingers.retain(|f| f.id != id); self.press.up_now = true; self.press.held = !self.fingers.is_empty();
+            }
         }
     }
 
@@ -112,7 +119,7 @@ impl Hands {
     pub fn read_fingers(&mut self, ui: &mut Ui, k: (f32, f32)) {
         if self.device != Device::Touch { return; }
         let mut t = Input::default();
-        let (mut lit, mut stick) = (vec![], None);
+        let (mut lit, mut stick, mut slot) = (vec![], None, None);
         for f in &mut self.fingers {
             let (from, at) = ((f.from.0 * k.0, f.from.1 * k.1), (f.at.0 * k.0, f.at.1 * k.1));
             if f.fresh {
@@ -120,7 +127,7 @@ impl Hands {
                 f.on = ui.touch_at(from.0, from.1);
                 let p = &mut self.press;
                 match f.on {
-                    Some(Touch::Use) => t.use_ = true, Some(Touch::Shove) => t.shove = true, Some(Touch::Lamp) => t.lamp = true, Some(Touch::Bar) => t.bar = true, Some(Touch::Next) => t.next = true, Some(Touch::Mark) => t.mark = true, Some(Touch::DropKey) => t.drop_key = true, Some(Touch::Slot(n)) => t.slot = n + 1,
+                    Some(Touch::Use) => t.use_ = true, Some(Touch::Shove) => t.shove = true, Some(Touch::Lamp) => t.lamp = true, Some(Touch::Bar) => t.bar = true, Some(Touch::Next) => t.next = true, Some(Touch::Mark) => t.mark = true, Some(Touch::DropKey) => t.drop_key = true, Some(Touch::Slot(n)) => slot = Some(n + 1),
                     Some(Touch::Run) => self.running = !self.running,
                     Some(Touch::Pause) => p.pause = true, Some(Touch::Map) => p.map = true, Some(Touch::Bag) => p.inventory = true, Some(Touch::Tool(t)) => self.tools.push(t),
                     _ => {}
@@ -144,6 +151,7 @@ impl Hands {
                 None => {}
             }
         }
+        if let Some(n) = slot { self.belt_down(n); }
         t.sprint = self.running;
         if self.running { lit.push(Touch::Run); }
         ui.touch_held(&lit);
@@ -151,7 +159,7 @@ impl Hands {
         self.touch = t;
     }
 
-    pub fn let_go(&mut self) { self.held.clear(); self.fingers.clear(); self.mouse_held = [false; 2]; self.press.held = false; self.pad_stick = (0., 0.); self.pad_run = false; self.pad_power = false; self.pad_map = None; self.running = false; }
+    pub fn let_go(&mut self) { self.held.clear(); self.fingers.clear(); self.mouse_held = [false; 2]; self.press.held = false; self.pad_stick = (0., 0.); self.pad_run = false; self.pad_power = false; self.pad_map = None; self.running = false; self.belt = None; }
 
     /// A button on the pad goes down. The same table as `gem_ui::pad_button`, from the other side; no button waits for
     /// another, so whatever is held for running or aiming takes nothing away.
@@ -170,13 +178,25 @@ impl Hands {
             Button::RightThumb => self.pad_map = Some(0.),
             Button::Select => p.inventory = true,
             Button::Start => p.pause = true,
-            Button::DPadUp => { p.up = true; i.slot = 1; }
-            Button::DPadRight => { p.right = true; i.slot = 2; }
-            Button::DPadDown => { p.down = true; i.slot = 3; }
-            Button::DPadLeft => { p.left = true; i.slot = 4; }
+            Button::DPadUp => { p.up = true; self.belt_down(1); }
+            Button::DPadRight => { p.right = true; self.belt_down(2); }
+            Button::DPadDown => { p.down = true; self.belt_down(3); }
+            Button::DPadLeft => { p.left = true; self.belt_down(4); }
             _ => {}
         }
     }
+    fn pad_release(&mut self, b: Button) { if let Some(n) = [Button::DPadUp, Button::DPadRight, Button::DPadDown, Button::DPadLeft].iter().position(|q| *q == b) { self.belt_up(n as u8 + 1); } }
+
+    // ------------------------------------------------------------ the belt
+    /// A second button while one is down: the first has been let go of as far as anybody can tell.
+    fn belt_down(&mut self, n: u8) { if let Some((was, _)) = self.belt && was != n { self.belt_up(was); } self.belt = Some((n, 0.)); }
+    /// Pressed and let go it is used. Held, it was up in the hand, and is thrown.
+    fn belt_up(&mut self, n: u8) { if let Some((_, t)) = self.belt.take_if(|b| b.0 == n) { (self.shot.slot, self.shot.toss) = (n, t >= HOLDS); } }
+    /// What is up in the hand now, by its place on the belt, counted from 0.
+    pub fn raised(&self) -> Option<usize> { self.belt.filter(|b| b.1 >= HOLDS).map(|b| b.0 as usize - 1) }
+    /// Whatever is held is put back, and nothing comes of it: a menu is open, and its buttons are the same ones.
+    pub fn puts_back(&mut self) { self.belt = None; }
+
     /// What is still down: running, the power, and the stick that is a map when it is clicked and a mark when it is held.
     fn pad_holds(&mut self, run: bool, power: bool, stick: bool, dt: f32) {
         self.pad_run = run;
@@ -190,7 +210,7 @@ impl Hands {
     fn poll_pad(&mut self, dt: f32) {
         let Some(mut g) = self.pad.take() else { return };
         while let Some(e) = g.next_event() {
-            match e.event { EventType::ButtonPressed(b, _) => self.pad_press(b), EventType::AxisChanged(_, v, _) if v.abs() > 0.5 => self.device = Device::Pad, _ => {} }
+            match e.event { EventType::ButtonPressed(b, _) => self.pad_press(b), EventType::ButtonReleased(b, _) => self.pad_release(b), EventType::AxisChanged(_, v, _) if v.abs() > 0.5 => self.device = Device::Pad, _ => {} }
         }
         // The pad in use is whichever is pushed hardest.
         (self.pad_stick, self.pad_aim) = ((0., 0.), (0., 0.));
@@ -220,6 +240,7 @@ impl Hands {
     /// Everything the hands did since the last frame. Movement is relative to the view: x to the right, y backwards. The
     /// third part is how far the view turns, right and up.
     pub fn take(&mut self, dt: f32, s: &Settings) -> (Input, Press, (f32, f32)) {
+        if let Some(b) = &mut self.belt { b.1 += dt; }
         self.poll_pad(dt);
         let mut i = std::mem::take(&mut self.shot);
         let axis = |a, b| self.down(s, b) as u8 as f32 - self.down(s, a) as u8 as f32;
@@ -242,7 +263,7 @@ impl Hands {
             }
             Device::Touch => {
                 let t = std::mem::take(&mut self.touch);
-                i = Input { attack: t.attack, shove: t.shove, use_: t.use_, lamp: t.lamp, bar: t.bar, next: t.next, mark: t.mark, drop_key: t.drop_key, slot: t.slot, mx: t.mx, my: t.my, sprint: t.sprint, power: t.power, ..i };
+                i = Input { attack: t.attack, shove: t.shove, use_: t.use_, lamp: t.lamp, bar: t.bar, next: t.next, mark: t.mark, drop_key: t.drop_key, mx: t.mx, my: t.my, sprint: t.sprint, power: t.power, ..i };
             }
             Device::Keyboard => {}
         }
@@ -270,6 +291,37 @@ mod tests {
     /// It, and nothing else but what is held anyway.
     fn only(b: Bind, held: &[Bind], i: &Input, p: &Press, on: &str) { for o in Bind::ALL { assert_eq!(did(o, i, p), o == b || held.contains(&o), "{on}: {b:?} and {o:?}"); } }
     fn hands() -> Hands { let mut h = Hands::new(); h.pad = None; h }
+    fn on_belt(b: Bind) -> bool { matches!(b, Bind::Slot1 | Bind::Slot2 | Bind::Slot3 | Bind::Slot4) }
+    /// The third place of the belt, by key, by pad and by finger.
+    #[test]
+    fn a_tap_on_the_belt_uses_and_a_hold_throws_whichever_hands_it_is() {
+        let s = Settings { touch_controls: true, ..settings() };
+        let w = gem_core::World::lab(5);
+        let mut ui = Ui::new(&gem_art::Atlas::load());
+        let (mut out, records) = (UiFrame::default(), gem_core::Records::default());
+        for _ in 0..2 { ui.frame(&gem_ui::Ctx { speech: None, w: 640., h: 360., time: 1., dt: 0.01, press: Press::default(), device: Device::Touch, world: Some(&w), paused: false, view: Default::default(), records: &records, can_resume: false, version: "", key_name: &keys::name, to_screen: &|_, _, _| (0., 0.), can_exit: false, panel: None, tools: false }, &mut s.clone(), &mut out); }
+        let t = *ui.touch_regions().iter().find(|t| t.what == Touch::Slot(2)).unwrap();
+        let (x, y) = (t.x + t.w / 2., t.y + t.h / 2.);
+        let key = keys::key(s.keys[Bind::Slot3 as usize]).unwrap();
+        for hand in 0..3 { for (held, comes) in [(0.05, false), (0.5, true)] {
+            let mut h = hands();
+            match hand { 0 => h.key(key, true, false, &s, false), 1 => h.pad_press(Button::DPadDown), _ => { h.finger(1, x, y, winit::event::TouchPhase::Started); h.read_fingers(&mut ui, (1., 1.)); } }
+            let i = h.take(held, &s).0;
+            assert_eq!((i.slot, h.raised()), (0, comes.then_some(2)), "nothing is done while it is down: {hand}");
+            match hand { 0 => h.key(key, false, false, &s, false), 1 => h.pad_release(Button::DPadDown), _ => h.finger(1, x, y, winit::event::TouchPhase::Ended) }
+            h.read_fingers(&mut ui, (1., 1.));
+            let i = h.take(0.01, &s).0;
+            assert_eq!((i.slot, i.toss, h.raised()), (3, comes, None), "{hand}, held for {held}");
+            assert_eq!(h.take(0.01, &s).0.slot, 0, "once");
+        } }
+        // A menu that opens meanwhile has it put back.
+        let mut h = hands();
+        h.key(key, true, false, &s, false);
+        h.take(0.5, &s);
+        h.puts_back();
+        h.key(key, false, false, &s, false);
+        assert_eq!(h.take(0.01, &s).0.slot, 0);
+    }
     fn settings() -> Settings { let mut s = Settings::default(); keys::fill(&mut s.keys); s }
 
     #[test]
@@ -280,6 +332,8 @@ mod tests {
             let key = |b: Bind| keys::key(s.keys[b as usize]).expect("a key");
             if run { h.key(key(Bind::Sprint), true, false, &s, false); h.take(0.01, &s); }
             h.key(key(b), true, false, &s, false);
+            // The belt answers when it is let go of.
+            if on_belt(b) { h.key(key(b), false, false, &s, false); }
             let (i, p, _) = h.take(0.01, &s);
             only(b, if run { &[Bind::Sprint] } else { &[] }, &i, &p, "keys");
         } }
@@ -300,6 +354,7 @@ mod tests {
                 PadButton::LeftStick => { h.pad_stick = match b { Bind::Up => (0., -1.), Bind::Down => (0., 1.), Bind::Left => (-1., 0.), _ => (1., 0.) }; let (i, p, _) = h.take(0.01, &s); only(b, if run { &[Bind::Sprint] } else { &[] }, &i, &p, "pad"); continue; }
             };
             h.pad_press(button);
+            if on_belt(b) { h.pad_release(button); }
             let hold = pad_button(b) == PadButton::RightHold;
             for _ in 0..if hold { 40 } else { 1 } { h.pad_holds(run, b == Bind::Power, hold, 0.01); }
             let (i, p, _) = h.take(0.01, &s);
@@ -340,6 +395,7 @@ mod tests {
                 h.read_fingers(&mut ui, (1., 1.));
                 let (dx, dy) = match b { Bind::Up => (0., -20.), Bind::Down => (0., 20.), Bind::Left => (-20., 0.), Bind::Right => (20., 0.), _ => (0., 0.) };
                 if on == Touch::Stick { h.finger(1, x + dx, y + dy, winit::event::TouchPhase::Moved); h.read_fingers(&mut ui, (1., 1.)); }
+                if on_belt(b) { h.finger(1, x, y, winit::event::TouchPhase::Ended); }
                 let (i, p, _) = h.take(0.01, &s);
                 only(b, if run { &[Bind::Sprint] } else { &[] }, &i, &p, &format!("fingers at {cw}x{ch}"));
             } }
