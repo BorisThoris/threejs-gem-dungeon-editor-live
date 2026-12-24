@@ -1,52 +1,74 @@
 # Shipping to Steam
 
-Everything here is the mechanical side of a Steam release. It cannot be run
-until the Steamworks side exists: an app ID, three depot IDs, and a partner
-account with upload rights. Replace every `REPLACE_*` in the `.vdf` files
-first.
+A list to go through from top to bottom. The first part only the owner can do. Nothing here has ever been run against Steam: what a signed-in
+client is needed for is written and compiled, and part 6 says how to try it. Look at the linked page before relying on a number; they
+were read on 24 December 2026.
 
-## 1. What to upload
+## 1. What only the owner can do, in this order
 
-`cargo build -p gem_dungeon --profile ship --features steam`, then `node scripts/package-steam.mjs`, which puts the
-executable, the Steam library it links and the licences into `release/<platform>/`. Each platform is built on itself.
+| # | What | How long | Where |
+| --- | --- | --- | --- |
+| 1 | Pay the fee for this game: $100, not refunded, credited back once it has earned $1,000. The partner account is there already; its one app credit went to another game | minutes, and it starts the 21 days of step 9 | [App fee](https://partner.steamgames.com/doc/gettingstarted/appfee) |
+| 2 | See that contracts, bank, tax and identity stand for this account | nothing, if they do; days, if not | [Onboarding](https://partner.steamgames.com/doc/gettingstarted/onboarding) |
+| 3 | Look whether the name "Gem Dungeon" is free on Steam. Nobody has looked | minutes; settle it before any art is made | the shop's own search |
+| 4 | Create the app. Write down the **app ID** and the **depot IDs** for Windows and Linux, and put them in place of every `REPLACE_*` in `steam/*.vdf` | minutes | [Steamworks](https://partner.steamgames.com) |
+| 5 | Say where music, art and texts come from, and answer the two surveys. A draft of both is in `STORE.md` | an hour | [Content survey](https://partner.steamgames.com/doc/gettingstarted/contentsurvey) |
+| 6 | Price, release date, and the shop's pictures (part 7) | | |
+| 7 | Hand in the store page | 3 to 5 working days; hand it in 7 before it is needed. A link to another shop gets it sent back | [Releasing](https://partner.steamgames.com/doc/store/releasing) |
+| 8 | Make "Coming soon" public | at least 2 weeks before release; the date is fixed for the last 2 | [Coming soon](https://partner.steamgames.com/doc/store/coming_soon) |
+| 9 | Hand in the build. Say in the notes how a reviewer gets to what the page promises | plan for 14 working days. Release is 21 days after step 1 at the earliest | [Review](https://partner.steamgames.com/doc/store/review_process) |
+| 10 | Press Release, and confirm it on the phone | | |
 
-| Platform | Upload from | Launch executable |
-| --- | --- | --- |
-| Windows | `release/windows/` | `Gem Dungeon.exe` |
-| Linux (incl. Steam Deck) | `release/linux/` | `gem-dungeon` |
-| macOS | `release/macos/` | `gem-dungeon` |
+For trying things out the owner also needs a second Steam account on a second machine, with a key for the game, and a Steam Deck.
 
-The executable carries all its art and sound; there are no other files.
+## 2. Building
 
-## 2. Uploading
+One command each. It builds, puts everything into `release/<platform>/`, looks at it, and says what is wrong with it.
 
-Install [steamcmd](https://developer.valvesoftware.com/wiki/SteamCMD), then
-from this directory:
+| Platform | Command | Where | Launch executable |
+| --- | --- | --- | --- |
+| Windows | `node scripts/package-steam.mjs windows` | Windows, or Linux with the 64-bit libraries of MSVC in `~/msvc64` | `Gem Dungeon.exe` |
+| Linux and Steam Deck | `node scripts/package-steam.mjs linux` | Linux | `gem-dungeon` |
+| macOS | `node scripts/package-steam.mjs macos` | only on a Mac | `Gem Dungeon.app` |
+
+**macOS is not in the first release.** The bundle, its rights and its signature are written and have never been run. It needs a Mac, an Apple
+developer account ($99 a year) and [notarizing](https://partner.steamgames.com/doc/store/application/platforms); then put a name for it in place
+of `REPLACE_BUNDLE_ID` in `Info.plist` and take the comment off its line in `app_build.vdf`.
+
+The executable carries all its art and sound. Beside it lie Steam's library and `licences.txt`. **`steam_appid.txt` must never ship:** with it the
+game would start without Steam.
+
+## 3. Uploading
+
+Install [steamcmd](https://developer.valvesoftware.com/wiki/SteamCMD), then from this directory:
 
 ```
 steamcmd +login <partner-account> +run_app_build "$(pwd)/app_build.vdf" +quit
 ```
 
-`app_build.vdf` names the three depots; each `depot_*.vdf` says which
-folder to upload. The build lands on the `internal` branch. Promote it to
-`default` in the Steamworks build page once it has been tested.
+The build lands on the branch `internal`, which has to be made first (Steamworks > SteamPipe > Builds). Promote it to `default` on the same page once
+part 6 has been gone through on it.
 
-## 3. Launch options (Steamworks > Installation > General)
+## 4. Settings in Steamworks
 
-One per platform, the executable above, no arguments. The game opens in a window and remembers whether it was last
-fullscreen; F11 toggles.
+Nothing of this counts until **Publish** has been pressed.
 
-## 4. Steam Deck
+1. **Installation > General.** One launch option for each platform, the executable above, no arguments. The game opens in a window and remembers whether it was
+   last fullscreen; F11 toggles.
+2. **Installation > Linux Runtime.** Steam Linux Runtime **4.0**. A build made on Ubuntu 24.04 wants a newer C library than 3.0 has; the packaging
+   script says which.
+3. **Cloud.** 64 MB and 20 files for each user. **No Auto-Cloud paths:** the game writes its cloud itself, because it asks the player before one of two runs is lost,
+   and Auto-Cloud on the same files would undo that. Settings stay on their machine.
+4. **Steam Input.** The template **Gamepad**. Every menu works from the pad.
+5. **Community > Rich Presence.** Upload `rich_presence.vdf`.
+6. **Stats & Achievements.** Part 5. The boards of the daily dungeon make themselves, one a day and version.
+7. **Workshop**, when it is wanted. Tick "Enable ISteamUGC for file transfer"; visibility "Developers Only" until it has been tried;
+   [everybody only after its own checklist](https://partner.steamgames.com/doc/features/workshop/implementation).
 
-- Set the Steam Input template to **Gamepad**. Every menu works from the pad.
-- 1280 x 800 is exactly twice the game's own 640 x 400, so pixels stay square.
-- A seed is the one thing that asks for digits; Steam's on-screen keyboard covers it, and it is optional.
-- Everything runs on the game's own clock, which stops when the window loses focus or the Deck sleeps.
+## 5. Achievements and statistics
 
-## 5. Achievements
-
-The game has twenty-two deeds and reports each the first time it is earned. `Deed::info` in `crates/core/src/data.rs` is
-the list, with the Steam API name of each. Create these in **Steamworks > Stats & Achievements**:
+The game has twenty-two deeds. `Deed::info` in `crates/core/src/data.rs` is the list, with the Steam API name of each. Create these in
+**Steamworks > Stats & Achievements**. Each wants two icons, earned and unearned, 256x256.
 
 | API name | Display name | What it is for |
 | --- | --- | --- |
@@ -73,8 +95,6 @@ the list, with the Steam API name of each. Create these in **Steamworks > Stats 
 | `FIRE_DOUSED` | Doused | Put a fire out with water you let loose |
 | `SIX_TRIED` | Assayer | Try six different pairs of stuffs in one run |
 
-Each also wants a 64x64 icon, earned and unearned.
-
 And these statistics, on the same page, each with the default 0 and set by the client. `Count::info` in
 `crates/game/src/platform/mod.rs` is the list; a test holds both tables to the program.
 
@@ -87,15 +107,68 @@ And these statistics, on the same page, each with the default 0 and set by the c
 | `DEEPEST` | INT | Deepest floor |
 | `FASTEST` | INT | Fastest escape, in seconds |
 
-They are sent by `crates/game/src/platform/steam.rs`, which is compiled in only with `--features steam` and does nothing when the
-Steam client is not running. For testing outside Steam, put the app ID in a `steam_appid.txt` beside the executable.
+What is earned while Steam is away is sent the next time it is there. The lab, `--autoplay` and `--inspect` never start Steam.
 
-## 6. Store page checklist
+## 6. To be tried with a signed-in client
 
-- Capsule art: header 460x215, small 231x87, main 616x353, vertical
-  374x448, library 600x900 and 3840x1240 hero. Nothing exists yet.
-- Five screenshots at 1920x1080: `cargo run -p gem_dungeon --release --example capture -- shot out.png --seed N --at S`.
-- A 30-60 s trailer: the same tool's `film`.
-- Short description, about-this-game copy, system requirements (any
-  Direct3D 12 or Vulkan GPU; 1 GB RAM; 50 MB disk).
-- Demo apps on Steam are separate app IDs attached to the main app.
+None of this has been run. To begin without the shop, build with `--features steam`, put the app ID in a `steam_appid.txt` beside the executable, and
+start it with the client running. Without it everything is played by a stand-in (`crates/game/src/platform/alone.rs`), which the tests use.
+
+| Try | Needs | Right when |
+| --- | --- | --- |
+| Starting with Steam, without it, and with it but offline | one account | the game plays the same each time |
+| A deed done offline, then a start with Steam | one | it is unlocked |
+| The friends list | two | it says "On floor 2 with 7 gems", not "#Below" |
+| Records and a run on two machines | one, two machines | records of both are there; of two runs the game asks which |
+| Cloud switched off | one | it plays, and nothing is asked |
+| The dungeon of the day, to its end | two | both are on the board, and each sees a star beside the other after a while |
+| Inviting, joining with the game open, joining with it closed | two | both are in the lobby. **Playing together is not in the game yet** |
+| A creature from the Workshop | one | "By others" shows it beside "Who goes down?", and it is met in the lab |
+| The overlay over a run | one | the game waits |
+
+A creature or room for the Workshop is a folder with `creature.txt` or `room.txt` in it (like those in `crates/matter/sheets` and `crates/core/rooms`) and is
+uploaded with `steamcmd +login <account> +workshop_build_item "$(pwd)/workshop_item.vdf" +quit`. The game has no button for that. Whoever uploads must have accepted the
+Workshop's agreement, or nobody sees their item.
+
+What a stranger's file may do: it is one text of 16 KB at most, nothing else in the folder is opened, no link is followed, and there is nothing in it that could be carried
+out. A program beside the game builds it and lives with it for half a minute before the game takes it in. It is only met in the lab, which counts for no
+record, no deed, no save and no board.
+
+## 7. The store page
+
+Words are in `STORE.md`. The pictures, all still to be made
+([store](https://partner.steamgames.com/doc/store/assets/standard), [library](https://partner.steamgames.com/doc/store/assets/libraryassets)):
+
+| Picture | Size |
+| --- | --- |
+| Header capsule | 920x430 |
+| Small capsule | 462x174 |
+| Main capsule | 1232x706 |
+| Vertical capsule | 748x896 |
+| Library capsule | 600x900 |
+| Library hero | 3840x1240 |
+| Library logo | 1280x720 |
+| Library header | 920x430 |
+| Five screenshots | 1920x1080: `cargo run -p gem_dungeon --release --example capture -- shot out.png --seed N --at S` |
+| Trailer | 30 to 60 s: the same tool's `film` |
+
+A demo is an app of its own, free, once the main page is public ([demos](https://partner.steamgames.com/doc/store/application/demos)). So is a
+[playtest](https://partner.steamgames.com/doc/features/playtest), the best way to try playing together with strangers. The next
+[Next Fest](https://partner.steamgames.com/doc/marketing/upcoming_events) is 14 to 21 June 2027, once for each game.
+
+## 8. Steam Deck, point by point
+
+["Verified"](https://partner.steamgames.com/doc/steamdeck/compat) is Valve's word to give, after the build review and by itself. Until then the page does not say it.
+
+| Asked for | Here | Known from |
+| --- | --- | --- |
+| Everything by pad, without setting anything up | Every menu, and the seed has a pad of digits | tests of the interface |
+| The buttons of the pad in hand | Xbox, PlayStation, Nintendo and Deck names; keys are never shown to a pad | a test that draws every screen at 640x400 |
+| Letters of 9 pixels at least, 12 advised, at 1280x800 | Small letters are 5 high and drawn twice as large: 10. "Interface size" makes them larger | arithmetic; **to be seen on one** |
+| 1280x800 filled | exactly twice 640x400 | the same test |
+| 30 frames a second | | **only on a real one** |
+| No launcher, no warnings | there is none | |
+| Sleeping and waking | a run pauses when the machine slept, the window lost the focus, the pad went or the overlay came | a test of the clock; **the sleep itself only on a real one** |
+| Quitting cleanly | saves are written as one goes, and once more on the way out | **only on a real one** |
+| Text entry | digits by the game's own pad | |
+| Runs on SteamOS | the Linux build | **only on a real one** |
