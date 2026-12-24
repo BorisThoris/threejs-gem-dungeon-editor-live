@@ -34,7 +34,8 @@ struct App {
     atlas: Option<gem_art::Atlas>, /// Frames that have been shown.
     shown: u32, /// Seconds the title has stood there and nobody has touched anything.
     #[cfg(target_arch = "wasm32")] still: f32, /// How long there has been a picture; a long frame counts for little.
-    #[cfg(target_arch = "wasm32")] stood: f32,
+    #[cfg(target_arch = "wasm32")] stood: f32, /// Whether the room behind the title is drawn. No menu lets it through, but by it the title finds out how finely to draw.
+    #[cfg(target_arch = "wasm32")] room: bool,
 }
 /// So long nobody may have touched anything before the title keeps the page for something that is only wanted later.
 #[cfg(target_arch = "wasm32")]
@@ -58,10 +59,19 @@ impl App {
         if crate::card::card() != crate::card::Card::Here { *slot = None; }
         let gfx = match &mut *slot { Some(Ok(g)) => g, Some(Err(e)) => { fail(e); el.exit(); return; } None => return };
         #[cfg(target_arch = "wasm32")]
-        { gfx.unseen = self.game.world.is_none() && self.stood < SEEN; gfx.yard = self.game.yard_first(); }
+        {
+            let g = &self.game;
+            (gfx.unseen, gfx.yard) = (g.world.is_none() && self.stood < SEEN, g.yard_first());
+            // The room behind the title comes when nobody waits for anything: the title seen, its figures and the long programs made.
+            // Where there are no helpers it is built at once, for the first floor needs the same figures.
+            self.room |= if self.shown == 0 { !help::coming() }
+                else { !gfx.unseen && gem_matter::FIRST.iter().all(|f| gem_matter::is_made(*f)) && (!g.yard_first() || self.still > STILL && !gfx.owes()) };
+            gfx.plain = !self.room;
+            if self.shown == 0 && gfx.plain && g.world.is_none() { gfx.meanwhile(); }
+        }
         // What the first picture shows is on its way: better the loading page than half a second of nothing for each figure.
         #[cfg(target_arch = "wasm32")]
-        if self.shown == 0 && help::coming() && let Some(f) = gem_matter::FIRST.iter().rev().find(|f| !gem_matter::is_made(**f)) {
+        if self.shown == 0 && self.game.world.is_some() && help::coming() && let Some(f) = gem_matter::FIRST.iter().rev().find(|f| !gem_matter::is_made(**f)) {
             // Meanwhile what could wait is made, and then figures from the other end of the list.
             if !gfx.prepare() { gem_matter::plan(*f); }
             return;
@@ -357,7 +367,7 @@ pub fn run() {
     let full = false;
     #[allow(unused_mut)]
     let mut app = App {
-        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, auto, atlas: Some(atlas), shown: 0, #[cfg(target_arch = "wasm32")] still: 0., #[cfg(target_arch = "wasm32")] stood: 0.,
+        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, auto, atlas: Some(atlas), shown: 0, #[cfg(target_arch = "wasm32")] still: 0., #[cfg(target_arch = "wasm32")] stood: 0., #[cfg(target_arch = "wasm32")] room: false,
         #[cfg(feature = "steam")] steam: crate::steam::Steam::start(),
     };
     #[cfg(target_arch = "wasm32")]
