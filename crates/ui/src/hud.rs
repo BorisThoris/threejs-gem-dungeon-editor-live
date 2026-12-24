@@ -380,7 +380,7 @@ fn subtitle(ctx: &Ctx, pen: &mut Pen, l: &crate::Speech, touch: bool) {
     let text = format!("{}: {}", l.who, l.text);
     let most = if touch { 210f32 } else { 300. }.min(ctx.w - 24.);
     let h = pen.height(&text, most);
-    pen.para(r(((ctx.w - most) / 2.).round(), crate::strip::lay(ctx).y - 12. - h, most, h), Al::Mid, &text, if l.near { PALE } else { TEXT }, On::Strip);
+    pen.para(r(((ctx.w - most) / 2.).round(), ctx.h - crate::strip(ctx.w) - 12. - h, most, h), Al::Mid, &text, if l.near { PALE } else { TEXT }, On::Strip);
 }
 
 /// An arrowhead of whole pixels pointing along `face`, edged in ink.

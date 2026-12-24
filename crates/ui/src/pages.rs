@@ -94,7 +94,7 @@ fn made(k: MobKind, l: &Learnt) -> &'static Makeup {
 pub fn does(c: Can) -> (&'static str, &'static str) {
     match c {
         Can::See => ("sees", "is blind"), Can::Walk => ("walks", "has to crawl"), Can::Grip => ("holds", "can hold nothing"),
-        Can::Strike => ("strikes", "has nothing to strike with"), Can::Fly => ("flies", "comes down"), Can::Claw => ("claws", "can only ram you"),
+        Can::Strike => ("strikes", "has nothing to strike with"), Can::Fly => ("flies", "comes down"), Can::Claw => ("claws", "can only ram you"), Can::Talk => ("talks", "says no more"),
     }
 }
 fn limbs(of: &[Zone], can: Can) -> &'static str {

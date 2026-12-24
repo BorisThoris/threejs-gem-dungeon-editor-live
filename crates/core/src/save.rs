@@ -98,7 +98,7 @@ impl Records {
         if !s.trim().starts_with("rec1") { return Records::default(); }
         Records {
             runs: num(s, "runs").unwrap_or(0), escapes: num(s, "escapes").unwrap_or(0), best_haul: num(s, "haul").unwrap_or(0), deepest: num(s, "deepest").unwrap_or(0), fastest: num(s, "fastest").unwrap_or(0.),
-            gems_ever: num(s, "gems").unwrap_or(0), escaped_as: ids(s, "as", Delver::from_index), deeds: ids(s, "deeds", Deed::from_index), last_delver: num::<usize>(s, "last").and_then(Delver::from_index), learnt: crate::learn::Learnt::from_text(|k| get(s, k)), open: num::<u8>(s, "open").unwrap_or(0) & 7, said: get(s, "said").to_string(),
+            gems_ever: num(s, "gems").unwrap_or(0), escaped_as: ids(s, "as", Delver::from_index), deeds: ids(s, "deeds", Deed::from_index), last_delver: num::<usize>(s, "last").and_then(Delver::from_index), learnt: crate::learn::Learnt::from_text(|k| get(s, k)), open: num::<u8>(s, "open").unwrap_or(0) & 7, said: get(s, "said").unwrap_or_default().to_string(),
             odd: get(s, "odds").and_then(crate::odd::Known::from_text).unwrap_or_default(),
         }
     }

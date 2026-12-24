@@ -27,14 +27,15 @@ pub struct Scene {
     pub held: [Level; HUMS], pub room: Room, /// What the nearest faces give back first.
     pub taps: [Tap; TAPS], pub cue: Cue, /// gem_core::map::Biome as a number.
     pub biome: u8, pub alarm: f32, /// How full the player is of ether, 0..1.
-    pub ether: f32,
+    pub ether: f32, /// How much is being said by the ear, 0..1: whatever lies under a voice makes room for it.
+    pub speech: f32,
     /// The world is running: false when paused, or when there is none.
     pub live: bool, /// Music stands behind a door while the game waits.
     pub paused: bool, pub volume: f32, pub music: f32,
 }
 impl Scene {
     pub fn empty() -> Scene {
-        Scene { held: [OFF; HUMS], room: Room { t60: 1., damp: 4000., wet: 0.5, low: 1. }, taps: [Tap::default(); TAPS], cue: Cue { piece: Piece::Title, tension: 0., chase: false, fight: false, rage: false }, biome: 1, alarm: 0., ether: 0., live: false, paused: false, volume: 1., music: 1. }
+        Scene { held: [OFF; HUMS], room: Room { t60: 1., damp: 4000., wet: 0.5, low: 1. }, taps: [Tap::default(); TAPS], cue: Cue { piece: Piece::Title, tension: 0., chase: false, fight: false, rage: false }, biome: 1, alarm: 0., ether: 0., speech: 0., live: false, paused: false, volume: 1., music: 1. }
     }
 }
 

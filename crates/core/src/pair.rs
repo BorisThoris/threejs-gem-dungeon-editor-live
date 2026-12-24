@@ -46,7 +46,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::map::Delver;
+    use crate::Delver;
 
     /// The first floor of so many runs on which they are, if there is one.
     fn floor(seed: u32) -> Option<World> {

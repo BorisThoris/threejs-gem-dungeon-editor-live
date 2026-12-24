@@ -97,6 +97,8 @@ impl Ears {
         let Some(ids) = w.pair.filter(|_| w.phase == Phase::Play) else { return };
         let who: [Option<&Mob>; 2] = ids.map(|id| w.mobs.iter().find(|m| m.id == id && !m.gone && m.mode != Mode::Dead));
         self.steps += 1;
+        // Come back to a floor where one of them had fallen already: that is no news.
+        if self.steps == 1 { for k in 0..2 { if who[k].is_none() { self.was[k].dead = true; self.talk.folk[1 - k].learns(Fact::MeAlone, Val::Yes, t, Sense::Sight); } } }
         let (px, py) = (w.player.x, w.player.y);
         if self.steps % 20 == 1 {
             let had = self.hears;

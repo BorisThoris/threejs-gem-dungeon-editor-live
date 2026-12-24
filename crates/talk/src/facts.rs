@@ -4,7 +4,7 @@
 use gem_core::life::senses::Sense;
 
 /// Everybody who has words. The rest have noises.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 pub enum Who { Nine, Four, Shopkeeper, Orra, Pell, Courier }
 impl Who {
     pub const ALL: [Who; 6] = [Who::Nine, Who::Four, Who::Shopkeeper, Who::Orra, Who::Pell, Who::Courier];

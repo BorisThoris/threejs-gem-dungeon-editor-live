@@ -19,7 +19,7 @@ fn main() {
         let (mut told, mut floor, mut stood) = (0, 0, 0.);
         for _ in 0..60 * 60 * 25 {
             let mut i = bot.play(&w);
-            if listens && stood < 60. && ears.now(&w).is_some() && w.mobs.iter().filter(|m| w.paired(m)).all(|m| m.mode == gem_core::Mode::Idle) { (i, stood) = (Default::default(), stood + gem_core::DT); }
+            if listens && stood < 60. && ears.now(&w).is_some() && w.mobs.iter().filter(|m| w.paired(m)).all(|m| m.mode == gem_core::Mode::Idle) { (i, stood) = (Default::default(), stood + gem_core::tuning::DT); }
             w.step(&i);
             ears.step(&w);
             if w.depth != floor { floor = w.depth; println!("-- floor {floor}{}", if w.pair.is_some() { ", and they are on it" } else { "" }); }
