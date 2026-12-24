@@ -46,25 +46,26 @@ pub const SHADERS: [(&str, &str); 17] = [
 /// From here on they are made late (`Gpu::late`): what puts the picture together where there is a sky, which is long, and then all
 /// that walks to a lamp (`reach.wgsl`), for floors with great heights.
 const ABOVE: usize = SHADERS.len() - 4;
-/// The programs that not every floor is drawn with. What draws open country is one of them, though its text is that of "level".
+/// The programs that not every floor is drawn with, and that of the hands, which are not there at the title (`Renderer::prepare`).
+/// What draws open country is one of them, though its text is that of "level".
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Late { ComposeAbove, LightHigh, FxHigh, AirHigh, Land }
+pub enum Late { ComposeAbove, LightHigh, FxHigh, AirHigh, Land, Hand }
 impl Late {
-    pub const ALL: [Late; 5] = [Late::ComposeAbove, Late::LightHigh, Late::FxHigh, Late::AirHigh, Late::Land];
+    pub const ALL: [Late; 6] = [Late::ComposeAbove, Late::LightHigh, Late::FxHigh, Late::AirHigh, Late::Land, Late::Hand];
     /// Whether a floor with a sky over it, or with great heights, is drawn with this one.
-    pub fn wanted(self, sky: bool, high: bool) -> bool { if matches!(self, Late::ComposeAbove | Late::Land) { sky } else { high } }
-    pub fn shader(self) -> (&'static str, &'static str) { SHADERS[if self == Late::Land { 0 } else { ABOVE + self as usize }] }
+    pub fn wanted(self, sky: bool, high: bool) -> bool { match self { Late::Hand => true, Late::ComposeAbove | Late::Land => sky, _ => high } }
+    pub fn shader(self) -> (&'static str, &'static str) { SHADERS[match self { Late::Land => 0, Late::Hand => HAND, _ => ABOVE + self as usize }] }
 }
 
-/// A pipeline that is made when it is first drawn with, or before that in a quiet moment (`Renderer::prepare`).
-pub type Late = std::cell::LazyCell<RenderPipeline, Box<dyn FnOnce() -> RenderPipeline>>;
+/// Likewise one of those that pour ether, which look after themselves.
+pub type Waits = std::cell::LazyCell<RenderPipeline, Box<dyn FnOnce() -> RenderPipeline>>;
 
-/// Its place in that list.
+/// Its place in `SHADERS`.
 const HAND: usize = 8;
 
 pub struct Pipes {
     pub level: RenderPipeline, pub grain: RenderPipeline, pub body: RenderPipeline, pub sprite: RenderPipeline, pub light: RenderPipeline, pub compose: RenderPipeline, pub fx: RenderPipeline,
-    pub pick: RenderPipeline, pub down: RenderPipeline, pub finish: RenderPipeline, pub ui: RenderPipeline, pub hand: Late, pub window: RenderPipeline,
+    pub pick: RenderPipeline, pub down: RenderPipeline, pub finish: RenderPipeline, pub ui: RenderPipeline, pub window: RenderPipeline,
     pub grass: RenderPipeline,
     /// Light in the air: see `air`.
     pub air: crate::air::Pipes,
@@ -230,6 +231,16 @@ fn effects(d: &Device, layout: &PipelineLayout, m: &ShaderModule, hdr: TextureFo
     adding(d, layout, "fx", ["vs", "fs"], m, hdr, (size_of::<Mark>(), &vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Unorm8x4, 4 => Uint8x4]), BlendFactor::OneMinusSrcAlpha, Some(behind))
 }
 
+fn holding(d: &Device, layout: &PipelineLayout, m: &ShaderModule, hdr: TextureFormat) -> RenderPipeline {
+    d.create_render_pipeline(&RenderPipelineDescriptor {
+        label: Some("hand"), layout: Some(layout),
+        vertex: VertexState { module: m, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[Some(VertexBufferLayout { array_stride: size_of::<Grip>() as u64, step_mode: VertexStepMode::Instance, attributes: &vertex_attr_array![0 => Float32x4, 1 => Uint16x4, 2 => Float32x4] })] },
+        fragment: Some(FragmentState { module: m, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[Some(ColorTargetState { format: hdr, blend: None, write_mask: ColorWrites::ALL })] }),
+        primitive: PrimitiveState::default(),
+        depth_stencil: Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(false), depth_compare: Some(CompareFunction::Always), stencil: StencilState::default(), bias: DepthBiasState::default() }),
+        multisample: MultisampleState::default(), multiview_mask: None, cache: None,
+    })
+}
 /// What draws the slabs: `fs` what is built, `fs_land` open country.
 fn laying(d: &Device, layout: &PipelineLayout, m: &ShaderModule, entry: &str) -> RenderPipeline {
     let plain = |format| Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL });
@@ -256,6 +267,7 @@ impl Gpu {
                 Late::LightHigh => lamps(d, layout, "light", &m, self.hdr),
                 Late::FxHigh => effects(d, layout, &m, self.hdr),
                 Late::AirHigh => lamps(d, layout, "air lamp", &m, self.hdr),
+                Late::Hand => holding(d, layout, &m, self.hdr),
             }
         })
     }
@@ -285,13 +297,12 @@ impl Gpu {
         let m = |k: usize| m[k].as_ref().expect("all but the hand's");
         let depth = |write, compare| Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(write), depth_compare: Some(compare), stencil: StencilState::default(), bias: DepthBiasState::default() });
         // The names of both ends of it, "vs/fs", or only the second where the first is `vs`.
-        fn make(d: &Device, layout: &PipelineLayout, label: &str, m: &ShaderModule, entry: &str, buffers: &[Option<VertexBufferLayout>], targets: &[Option<ColorTargetState>], depth_stencil: Option<DepthStencilState>) -> RenderPipeline { let (vs, entry) = entry.split_once('/').unwrap_or(("vs", entry)); d.create_render_pipeline(&RenderPipelineDescriptor {
-            label: Some(label), layout: Some(layout),
+        let pipe = |label: &str, m: &ShaderModule, entry: &str, buffers: &[Option<VertexBufferLayout>], targets: &[Option<ColorTargetState>], depth_stencil| { let (vs, entry) = entry.split_once('/').unwrap_or(("vs", entry)); d.create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some(label), layout: Some(&layout),
             vertex: VertexState { module: m, entry_point: Some(vs), compilation_options: Default::default(), buffers },
             fragment: Some(FragmentState { module: m, entry_point: Some(entry), compilation_options: Default::default(), targets }),
             primitive: PrimitiveState::default(), depth_stencil, multisample: MultisampleState::default(), multiview_mask: None, cache: None,
-        }) }
-        let pipe = |label: &str, m: &ShaderModule, entry: &str, buffers: &[Option<VertexBufferLayout>], targets: &[Option<ColorTargetState>], depth_stencil| make(d, &layout, label, m, entry, buffers, targets, depth_stencil);
+        }) };
         let plain = |format| Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL });
         let blend = |format, src, dst| { let c = BlendComponent { src_factor: src, dst_factor: dst, operation: BlendOperation::Add }; Some(ColorTargetState { format, blend: Some(BlendState { color: c, alpha: BlendComponent { src_factor: BlendFactor::One, dst_factor: dst, operation: BlendOperation::Add } }), write_mask: ColorWrites::ALL }) };
         let inst = |stride: usize, attributes| Some(VertexBufferLayout { array_stride: stride as u64, step_mode: VertexStepMode::Instance, attributes });
@@ -308,10 +319,10 @@ impl Gpu {
         });
         let pipes = Pipes { body,
             air: crate::air::Pipes {
-                veil: pipe("air veil", &m[12], "veil", &[], &[plain(hdr)], None),
-                lamp: lamps(d, &layout, "air lamp", &m[12], hdr),
-                lay: pipe("air lay", &m[12], "vs_lay/lay", &[], &[blend(hdr, BlendFactor::One, BlendFactor::OneMinusSrcAlpha)], depth(false, CompareFunction::Less)),
-                speck: pipe("air speck", &m[12], "vs_speck/speck", &[], &[blend(hdr, BlendFactor::One, BlendFactor::One)], depth(false, CompareFunction::Less)),
+                veil: pipe("air veil", m(12), "veil", &[], &[plain(hdr)], None),
+                lamp: lamps(d, &layout, "air lamp", m(12), hdr),
+                lay: pipe("air lay", m(12), "vs_lay/lay", &[], &[blend(hdr, BlendFactor::One, BlendFactor::OneMinusSrcAlpha)], depth(false, CompareFunction::Less)),
+                speck: pipe("air speck", m(12), "vs_speck/speck", &[], &[blend(hdr, BlendFactor::One, BlendFactor::One)], depth(false, CompareFunction::Less)),
             },
             grass: pipe("grass", m(11), "fs", &[inst(size_of::<Blade>(), &vertex_attr_array![0 => Float32x4, 1 => Unorm8x4, 2 => Unorm8x4])], &gbuffer, depth(true, CompareFunction::Less)),
             level: laying(d, &layout, m(0), "fs"),
@@ -320,12 +331,6 @@ impl Gpu {
             light: lamps(d, &layout, "light", m(2), hdr),
             compose: composing(d, &layout, "compose", m(3), hdr),
             fx: effects(d, &layout, m(4), hdr),
-            // At the title there are no hands.
-            hand: Late::new({ let (d, layout) = (d.clone(), layout.clone()); Box::new(move || {
-                let grips = Some(VertexBufferLayout { array_stride: size_of::<Grip>() as u64, step_mode: VertexStepMode::Instance, attributes: &vertex_attr_array![0 => Float32x4, 1 => Uint16x4, 2 => Float32x4] });
-                let depth = DepthStencilState { format: DEPTH, depth_write_enabled: Some(false), depth_compare: Some(CompareFunction::Always), stencil: StencilState::default(), bias: DepthBiasState::default() };
-                make(&d, &layout, "hand", &module(&d, HAND), "fs", &[grips], &[Some(ColorTargetState { format: hdr, blend: None, write_mask: ColorWrites::ALL })], Some(depth))
-            }) }),
             pick: pipe("bloom pick", m(5), "pick", &[], &[plain(hdr)], None),
             down: pipe("bloom down", m(5), "down", &[], &[plain(hdr)], None),
             finish: pipe("final", m(6), "fs", &[], &[plain(PICTURE)], None),

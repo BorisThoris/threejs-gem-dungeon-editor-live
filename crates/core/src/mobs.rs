@@ -41,7 +41,6 @@ impl World {
                 match m.kind {
                     MobKind::Warden => self.warden(m),
                     MobKind::Bonehand | MobKind::Husk => self.bonehand(m),
-                    MobKind::Golem | MobKind::Clockwork | MobKind::Slime | MobKind::Gob => self.bonehand(m),
                     MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton => self.small_life(m),
                     MobKind::Moth => self.moth(m),
                     MobKind::Bats => self.bats(m),
@@ -54,6 +53,8 @@ impl World {
                     MobKind::Reaper => self.reaper(m),
                     MobKind::Crown => {}
                     MobKind::Smith | MobKind::Lamplighter | MobKind::Watcher => self.folk_step(m),
+                    // Whoever is only a row or a sheet.
+                    _ => self.bonehand(m),
                 }
             } else if m.kind == MobKind::Warden && self.time > self.sim.warden.back_at {
                 (m.x, m.y) = self.far_room();
@@ -480,7 +481,8 @@ impl World {
                 m.timer -= DT;
                 if m.timer < 0. {
                     let a = self.rng().between(-PI, PI);
-                    (m.gone, m.x, m.y, m.h) = (false, px + a.cos() * 7., py + a.sin() * 7., 4.);
+                    (m.gone, m.h) = (false, 4.);
+                    (m.x, m.y) = self.floor.within(px + a.cos() * 7., py + a.sin() * 7.);
                     (m.px, m.py) = (m.x, m.y);
                     m.set(Mode::Seek);
                     self.emit(Ev::HarrierCome, m.x, m.y, 0.);
@@ -630,7 +632,8 @@ impl World {
     /// A blow (`damage` above 0) or a shove (0) from the direction `angle`, `push` tiles back.
     pub(crate) fn wound(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
         if m.mode == Mode::Dead || m.mode == Mode::Down && crate::folk::is(m.kind) { return; }
-        self.emit(Ev::Hit, m.x, m.y, damage as f32);
+        let met = self.met(m, damage, &cut).pack();
+        self.events.push(Event { kind: Ev::Hit, x: m.x, y: m.y, n: damage as f32, cells: met, ..Default::default() });
         if damage > 0 { self.fate_cut(m, cut); }
         if m.kind == MobKind::Keeper { return; }
         m.hurt_until = self.time + 0.14;

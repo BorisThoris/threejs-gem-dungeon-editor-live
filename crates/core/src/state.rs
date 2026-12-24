@@ -184,7 +184,7 @@ pub struct World {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Event { pub kind: Ev, pub x: f32, pub y: f32, pub n: f32,
     /// For things made of grains: the height it happened at, how many it happened to (for `Grain`, its colour as 0xRRGGBB;
-    /// for `Smash`, one more than the `Figure` that broke), and whose they were.
+    /// for `Smash`, one more than the `Figure` that broke, and its n two more than what that was of), and whose they were.
     pub h: f32, pub cells: u64, pub mob: Option<MobKind> }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, Default)]
 pub enum Ev {
@@ -296,6 +296,8 @@ pub enum Ev {
     CrownReels,
     /// A piece of something comes down on what is there. n: its Stuff, and after the point its speed in tens. cells: what it weighs.
     PieceDown,
+    /// A thing or a piece of one comes apart. n: its Stuff. cells: what it weighed.
+    ComesApart,
     /// A great bell is struck. n: how often it has been.
     Toll,
     /// Somebody cries out to its own. n: which `life::herd::Word`.
@@ -330,6 +332,10 @@ pub struct Input {
     pub slot: u8,
     /// Down for as long as the button is: a tap works the power to hand, and holding brings the next.
     pub power: bool,
+}
+impl Input {
+    /// The same, where a number that is none counts for nothing.
+    pub(crate) fn sane(&self) -> Input { let n = |v: f32| if v.is_finite() { v } else { 0. }; Input { mx: n(self.mx), my: n(self.my), pitch: n(self.pitch), aim: self.aim.filter(|a| a.is_finite()), ..*self } }
 }
 impl Default for Input {
     fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, shove: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, power: false } }
