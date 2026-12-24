@@ -296,7 +296,10 @@ nor rime lies there.
 follows from the clock, and only warmth, the length of the days and how wet the weather is may read it: grass goes to straw because it was cold,
 and stays green on ground that is warm from below. Snow (`snow.rs`) lies by the cell, sixteen to a tile, each with its depth, the water in it and how
 packed it is: feet press it, warmth melts it from the thin places on, frost sets what is wet to a slick glaze, and a bomb or a fall throws
-it up. Leaves (`litter.rs`) lie in the same cells: the wind carries them while they are dry, they rot, they burn, and a foot in them is
+it up. The tops of walls and rock have cells like the ground. On a thing or a tree it lies by the same law (`World::snow_on`): one nobody touched has
+what the open sky laid all over, and nothing is kept for it. Only one that a fire warms, that was struck, or that came later has a `Cap` of its own, until
+it has come to the same as the rest again. `snow_shaken` is for whoever knocks a thing: what lay loose on it comes down as crumbs of ice and is snow on the
+ground. It is drawn on the grains that face up, so it goes with them. On roofs it is still only drawn. Leaves (`litter.rs`) lie in the same cells: the wind carries them while they are dry, they rot, they burn, and a foot in them is
 heard. A save keeps only how much snow there was, so it is laid afresh, without the feet that went through it; leaves follow from the days there have been. Below ground there is none of it.
 
 **Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one

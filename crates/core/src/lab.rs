@@ -150,6 +150,13 @@ impl World {
     /// What holds up a roof is cut through at the foot.
     pub fn lab_give(&mut self, i: usize) { self.undermined(i, None); self.give_way(i); }
     pub fn lab_break(&mut self, i: usize) { self.smash(i); }
+    /// A blow on it from the west, as with a sword.
+    pub fn lab_chip(&mut self, i: usize) {
+        let t = &self.floor.things[i];
+        use gem_matter::V;
+        let cut = crate::ether::Cut::Blade { eye: V(t.x - 1., t.y, 0.8), normal: V(0.4, 0., 1.).norm() };
+        self.chip(i, 1, 0., cut);
+    }
     /// Sets another one down, awake or not, for as often as somebody wants to try.
     pub fn lab_guard(&mut self, x: f32, y: f32, clad: bool) -> u32 { let m = self.spawn(MobKind::Bonehand, x, y); m.clad = clad; m.id }
     /// Puts a whole shield in somebody's hand, up: the player's own, or that of the creature with this id.

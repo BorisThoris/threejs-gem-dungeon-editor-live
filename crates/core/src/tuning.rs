@@ -2594,6 +2594,12 @@ pub mod snow {
     pub const KICKS: (f32, f32, f32) = (0.2, 0.25, 1.3);
     /// What comes down hard throws up so much of it, and at this part of its speed.
     pub const LANDS: (f32, f32) = (0.7, 0.45);
+    /// How much of what lies on a thing a blow on it shakes off, and how fast that goes; and how much of the ground under a crown its boughs come to.
+    pub const JOLTED: f32 = 0.6;
+    /// Where it is so much over freezing no snow was ever left on a thing.
+    pub const KEEPS_OFF: f32 = 20.;
+    pub const SHAKEN: f32 = 0.9;
+    pub const BOUGHS: f32 = 0.3;
     /// What is left on a way that people have gone all day.
     pub const WAYS: f32 = 0.3;
 }

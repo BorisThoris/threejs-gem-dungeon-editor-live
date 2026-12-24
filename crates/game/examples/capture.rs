@@ -219,7 +219,7 @@ fn caged(seed: u32, of: gem_matter::Stuff) -> World {
 ///     ground Moss N (from here on in the Nth plain room of that biome, off real floors) | chunk SEED DEPTH ROOM, or X0 Y0 X1 Y1 (that much of a real floor and nothing else; tiles, the last one in) | landing SEED DEPTH (the landing over that floor)
 ///     show Warden|Table|.. (alone in the Assay Room, before you; an underscore is a space) | bank Iron edge 9 (that number of the bank, in this lab only)
 ///     gems N (that many in the purse: a Warden on its rounds knocks once for each, 2.2 s later)
-///     glade|grove|above SEED [DIVES] (a clearing, the same with trees, the whole land; after so many times below, when the light blinds for a moment) | wood SEED N (the clearing with N trees in rows, every look of every kind) | trees N (how many grains all trees in sight may come to; 0 as always) | sky HOUR CLOUD RAIN SNOW MIST WIND WARM (from here on) | night Quiet|Falling|Red|Lights|Lanterns | lies SOAKED SNOW | thaw SOAKED SNOW ONCE (so deep now, and so deep it was) | year Y (0 the middle of spring, 1 summer, 2 autumn, 3 winter) | warms X Y R (ground that is warm from below) | bolt X Y | fell X Y A (the tree nearest to there, that way)
+///     glade|grove|above SEED [DIVES] (a clearing, the same with trees, the whole land; after so many times below, when the light blinds for a moment) | wood SEED N (the clearing with N trees in rows, every look of every kind) | trees N (how many grains all trees in sight may come to; 0 as always) | sky HOUR CLOUD RAIN SNOW MIST WIND WARM (from here on) | night Quiet|Falling|Red|Lights|Lanterns | lies SOAKED SNOW | thaw SOAKED SNOW ONCE (so deep now, and so deep it was) | year Y (0 the middle of spring, 1 summer, 2 autumn, 3 winter) | warms X Y R (ground that is warm from below) | bolt X Y | chip X Y (a blow on the thing nearest to there) | fell X Y A (the tree nearest to there, that way)
 ///     dark (every light there is goes out, the lantern too)
 ///     goods gem|key|charges|NUMBER X Y H (a loose thing let go that high over the floor; a number is that item)
 ///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there) | hour H (so late, and it goes on)
@@ -385,6 +385,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "thaw" => world.lab_snow(n(1), n(2), n(3)),
             "year" => world.lab_year(n(1)),
             "bolt" => world.lab_bolt(n(1), n(2)),
+            "chip" => { let i = world.floor.things.iter().filter(|t| !t.gone && gem_core::props::stance(t).is_some()).min_by(|a, b| { let d = |t: &gem_core::map::Thing| (t.x - n(1)).hypot(t.y - n(2)); d(a).total_cmp(&d(b)) }).expect("a thing").id; world.lab_chip(i); secs = 0.15; }
             "fell" => { let p = (n(1), n(2)); let i = (0..world.floor.things.len()).filter(|i| gem_core::green::is_tree(world.floor.things[*i].kind)).min_by(|a, b| { let d = |i: usize| { let t = &world.floor.things[i]; (t.x - p.0).hypot(t.y - p.1) }; d(*a).total_cmp(&d(*b)) }).expect("a tree"); world.lab_fell(i, n(3)); }
             "dark" => world.lab_dark(),
             "blade" => world.lab_blade(),

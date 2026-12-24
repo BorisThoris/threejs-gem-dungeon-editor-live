@@ -6,7 +6,7 @@ use crate::ether::{Blow, Body, Cut};
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::DT;
-use crate::tuning::{shards::KNOCKS, wet::*};
+use crate::tuning::{shards::KNOCKS, snow::JOLTED, wet::*};
 use gem_matter::{Act, GRAIN, Figure, Part, Stuff, V, Zone, pose, yaw};
 
 #[derive(Clone)]
@@ -104,6 +104,7 @@ impl World {
         let (x, y, kind) = (t.x, t.y, t.kind);
         let Some((f, _)) = stance(t) else { if kind != ThingKind::Wonder || !self.wonder_struck(i, true) { self.smash(i); } return };
         if t.gone || kind == ThingKind::Sluice && t.on || self.building.falls.iter().any(|f| f.thing == i) { return; }
+        self.snow_shaken(i, JOLTED);
         let mut p = self.unprop(i);
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;

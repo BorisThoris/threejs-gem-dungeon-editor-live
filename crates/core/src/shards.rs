@@ -541,6 +541,7 @@ impl World {
     pub(crate) fn blasted(&mut self, i: usize, from: (f32, f32)) -> bool {
         let t = &self.floor.things[i];
         let d = (t.x - from.0).hypot(t.y - from.1).max(0.5);
+        self.snow_shaken(i, 1.);
         let roof = self.frame_on(i).unwrap_or(0.);
         let p = self.unprop(i);
         let Some((f, _)) = crate::props::stance(&self.floor.things[i]) else { self.props.push(p); return false };
@@ -700,8 +701,11 @@ impl World {
         let t = &self.floor.things[i];
         let Some((f, face)) = crate::props::stance(t) else { return };
         let (x, y) = (t.x, t.y);
-        let mut p = self.unprop(i);
+        let p = self.unprop(i);
         if (p.body.left as f32) < p.body.skin.len() as f32 * 0.55 { self.props.push(p); return; }
+        self.props.push(p);
+        self.snow_shaken(i, 1.);
+        let mut p = self.unprop(i);
         let mut parts = vec![];
         crate::props::stand(&self.floor.things[i], p.sunk, &mut parts);
         let a = self.dice(i as u32).between(-3.1, 3.1);

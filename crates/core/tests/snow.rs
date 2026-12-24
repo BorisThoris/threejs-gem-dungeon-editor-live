@@ -105,3 +105,144 @@ fn below_there_is_none() {
     run(&mut w, 5.);
     assert!(w.snow.cells.is_empty() && w.snow_at(w.player.x, w.player.y) == 0.);
 }
+
+/// A barrel with nothing near it, a fire beside another, and a tree: where they stand in the glade, with snow on all of it.
+fn stood(secs: f32) -> (World, [usize; 3]) {
+    use gem_core::map::ThingKind;
+    let mut w = World::lab_glade(3, COLD);
+    let d = glade::DELL;
+    (w.player.x, w.player.y) = (4., 40.);
+    let far = w.floor.add_thing(ThingKind::Barrel, d.0 - 5., d.1, 0).id;
+    let near = w.floor.add_thing(ThingKind::Barrel, d.0 + 1.2, d.1, 0).id;
+    let tree = w.floor.add_thing(ThingKind::Oak, d.0 - 5., d.1 + 6., 0).id;
+    w.lab_snow(0., 0.6, 0.6);
+    run(&mut w, secs);
+    (w, [far, near, tree])
+}
+/// All of it there is: on the ground, on what is not like the rest, and in the air.
+fn all(w: &World) -> u64 { w.snow.all + 24 * w.grains.iter().filter(|g| g.stuff == gem_matter::Stuff::Ice).count() as u64 }
+
+#[test]
+fn it_lies_on_what_nobody_touched_and_is_kept_nowhere() {
+    let (mut w, [far, near, tree]) = stood(6.);
+    assert!(w.snow.caps.is_empty(), "{:?}", w.snow.caps);
+    let on = [far, near, tree].map(|i| w.snow_on(i).deep);
+    assert!(on.iter().all(|d| *d > 80), "{on:?}");
+    // What comes later has none yet, and gets it as it falls.
+    let late = w.floor.add_thing(gem_core::map::ThingKind::Crate, w.floor.things[far].x, w.floor.things[far].y - 2., 0).id;
+    run(&mut w, 5.);
+    assert_eq!(w.snow_on(late).deep, 0);
+    w.sky.fix(Some(SNOWS));
+    run(&mut w, 30.);
+    assert!(w.snow_on(late).deep > 20, "{:?}", w.snow_on(late));
+}
+#[test]
+fn a_fire_beside_a_barrel_bares_its_top_and_no_other() {
+    let (mut w, [far, near, _]) = stood(1.);
+    let was = w.snow_on(far).deep;
+    let d = glade::DELL;
+    for _ in 0..15 { w.lab_light(d.0, d.1); run(&mut w, 2.); }
+    println!("{was}, by the fire {:?}, away from it {:?}, kept for {}", w.snow_on(near), w.snow_on(far), w.snow.caps.len());
+    assert!(w.snow_on(near).deep < was / 3 && w.snow_on(far).deep.abs_diff(was) < 12);
+    // It stays bare when the fire is out, until snow falls.
+    w.fires.clear();
+    run(&mut w, 20.);
+    assert!(w.snow_on(near).deep < was / 3);
+}
+#[test]
+fn a_blow_shakes_it_down_and_none_is_made_or_lost() {
+    // A crate, for what runs out of a struck barrel takes the snow it runs over. And the same glade where nobody strikes anything.
+    let go = || {
+        let (mut w, [far, _, tree]) = stood(1.);
+        let i = w.floor.add_thing(gem_core::map::ThingKind::Crate, w.floor.things[far].x, w.floor.things[far].y - 3., 0).id;
+        w.lab_snow(0., 0.6, 0.6);
+        (w, [i, tree])
+    };
+    let ((mut w, struck), (mut calm, _)) = (go(), go());
+    let mut fell = 0;
+    for i in struck {
+        let (was, before) = (w.snow_on(i).deep, all(&w));
+        w.lab_chip(i);
+        let (left, flies) = (w.snow_on(i).deep, w.grains.iter().filter(|g| g.stuff == gem_matter::Stuff::Ice).count());
+        fell += all(&w) - before;
+        run(&mut w, 8.);
+        run(&mut calm, 8.);
+        println!("{was} to {left}, {flies} fly, {fell} came down in all, {} more lies than where nobody struck", all(&w) as i64 - all(&calm) as i64);
+        assert!(left < was / 2 && flies > 0 && fell > 0);
+        assert_eq!(all(&w), all(&calm) + fell);
+    }
+    // What was shaken off is off in a save as well, to the last bit.
+    let back = World::save_unpack(&w.save_pack()).0.expect("a save that reads");
+    assert!(!w.snow.caps.is_empty() && back.snow.caps == w.snow.caps, "{:?}", w.save_differs(&back));
+    // Broken, it has none, and nobody remembers it.
+    w.lab_break(struck[0]);
+    run(&mut w, 6.);
+    assert!(w.snow_on(struck[0]).deep == 0 && !w.snow.caps.iter().any(|c| c.thing == struck[0]));
+}
+/// What is left of one that burnt down stands bare in the ring of its fire, until snow falls on that as well.
+#[test]
+fn what_burns_down_is_not_white_again() {
+    let mut w = World::lab_glade(3, COLD);
+    let d = glade::DELL;
+    (w.player.x, w.player.y) = (4., 40.);
+    let i = w.floor.add_thing(gem_core::map::ThingKind::Crate, d.0, d.1, 0).id;
+    w.lab_snow(0., 0.6, 0.6);
+    let mut t = 0.;
+    while !w.floor.things[i].gone { w.lab_light(d.0, d.1); run(&mut w, 1.); t += 1.; assert!(t < 90., "it never burns down"); }
+    w.fires.clear();
+    run(&mut w, 10.);
+    assert!(w.sky.lying > 0.3 && w.snow_over(d.0, d.1) == 0., "{} {}", w.sky.lying, w.snow_over(d.0, d.1));
+    w.sky.fix(Some(SNOWS));
+    run(&mut w, 40.);
+    assert!(w.snow_over(d.0, d.1) > 0.15, "{}", w.snow_over(d.0, d.1));
+}
+/// By the hand of the player, and not only by the lab's.
+#[test]
+fn a_sword_in_a_trunk_brings_it_down() {
+    let mut w = World::lab_glade(3, COLD);
+    let d = glade::DELL;
+    let tree = w.floor.add_thing(gem_core::map::ThingKind::Pine, d.0, d.1, 0).id;
+    w.lab_snow(0., 0.6, 0.6);
+    w.equip(gem_core::Weapon::Sword);
+    w.lab_stand(d.0, d.1 + 1.25);
+    w.player.face = -std::f32::consts::FRAC_PI_2;
+    let was = w.snow_on(tree).deep;
+    for _ in 0..90 { w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() }); }
+    assert!(w.snow_on(tree).deep < was / 2, "{was} {:?}, {:?}", w.snow_on(tree), w.prop(tree).map(|p| p.body.left));
+}
+/// Felled, a tree lets all of it go, and what is left where it stood is bare.
+#[test]
+fn a_tree_that_goes_over_lets_it_all_go() {
+    let (mut w, [_, _, tree]) = stood(1.);
+    assert!(w.snow_on(tree).deep > 80);
+    let before = all(&w);
+    w.lab_fell(tree, 0.);
+    assert!(w.snow_on(tree).deep == 0 && all(&w) > before + 2000, "{:?}, {before} {}", w.snow_on(tree), all(&w));
+    run(&mut w, 12.);
+    let at = (w.floor.things[tree].x, w.floor.things[tree].y);
+    assert_eq!(w.snow_over(at.0, at.1), 0., "{:?}", w.floor.things[tree].kind);
+}
+/// Nothing is remembered on the land for what only stands there, however far one walks; and what burns there is bare from the start.
+#[test]
+fn a_walk_over_the_land_leaves_nothing_to_remember() {
+    let mut w = World::lab_land(7);
+    w.sky.fix(Some(COLD));
+    let there = w.floor.things.len();
+    w.lab_snow(0., 0.7, 0.7);
+    for k in 0..60 * 60 { let a = (k / 600) as f32; w.step(&Input { mx: a.sin(), my: -a.cos(), ..Default::default() }); }
+    let caps: Vec<_> = w.snow.caps.iter().map(|c| w.floor.things[c.thing].kind).collect();
+    println!("{there} things and {} after, kept for {}: {caps:?}", w.floor.things.len(), caps.len());
+    assert!(there > 300 && caps.len() < 20, "{caps:?}");
+}
+#[test]
+fn a_brazier_that_burns_is_never_white() {
+    let mut w = World::lab_glade(3, COLD);
+    let d = glade::DELL;
+    let i = w.floor.add_thing(gem_core::map::ThingKind::Brazier, d.0, d.1, 0).id;
+    w.floor.things[i].on = true;
+    run(&mut w, 1.);
+    w.lab_snow(0., 0.6, 0.6);
+    assert_eq!(w.snow_on(i).deep, 0);
+    run(&mut w, 10.);
+    assert_eq!(w.snow_on(i).deep, 0);
+}

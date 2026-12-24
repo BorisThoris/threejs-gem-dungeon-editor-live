@@ -873,8 +873,9 @@ impl World {
     pub(crate) fn smashed(&mut self, i: usize, by: Option<(f32, f32)>) {
         if self.floor.things[i].kind == ThingKind::Sluice { return self.store_opens(i, true); }
         if self.floor.things[i].kind == ThingKind::Wonder && self.wonder_struck(i, false) { return; }
+        if self.floor.things[i].gone { return; }
+        self.snow_drops(i);
         let t = &mut self.floor.things[i];
-        if t.gone { return; }
         t.gone = true;
         let (x, y, room) = (t.x, t.y, t.room);
         let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, ThingKind::Tub => crate::props::tub(t), ThingKind::Cask => gem_matter::Figure::Cask, ThingKind::Sac => gem_matter::Figure::Sac, ThingKind::Sporecap => gem_matter::Figure::Sporecap,
