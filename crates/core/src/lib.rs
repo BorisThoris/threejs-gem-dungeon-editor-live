@@ -22,6 +22,7 @@ mod first;
 pub mod fate;
 pub mod ground;
 pub mod growth;
+pub mod haven;
 pub mod falls;
 pub mod heights;
 pub mod levels;

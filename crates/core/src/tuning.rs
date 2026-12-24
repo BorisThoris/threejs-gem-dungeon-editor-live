@@ -1648,6 +1648,21 @@ pub mod soaking {
     pub const BURSTS: f32 = 0.12;
 }
 
+/// Where one is safe. See `crate::haven`.
+pub mod haven {
+    /// Seconds a room has to be as it should before it holds, and how long it goes on once it is not.
+    pub const TAKES: f32 = 5.;
+    pub const FAILS: f32 = 4.;
+    /// In steps.
+    pub const ASKED_EVERY: u32 = 15;
+    /// Full cells of what runs, of which a tile has sixteen: from so many the floor is not dry.
+    pub const PUDDLE: f32 = 10.;
+    /// Tiles from a door at which somebody who is after the player is at it.
+    pub const AT_THE_DOOR: f32 = 4.;
+    /// How far a sound made inside carries, against the same one anywhere else.
+    pub const HUSHES: f32 = 0.35;
+}
+
 /// Odd places, one to a run at most: `odd.rs`.
 pub mod odd {
     /// The share of runs for each finished place, and the most of them all: the other half keep a wonder.
