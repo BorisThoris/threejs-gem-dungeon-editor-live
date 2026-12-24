@@ -43,6 +43,10 @@ pub struct Hidden {
     pub edge: Option<(f32, f32)>, pub told_dull: bool,
     /// What kind of blow is landing, while one of the player's is. See `crate::blows`.
     pub force: Option<gem_matter::arms::Force>,
+    /// How much of the last one arrived under the iron it met, 0 to 1.
+    pub felt: f32,
+    /// How much of what a creature's weapon has just struck was as hard as itself. Until when there is a charge in which cells.
+    pub rung: f32, pub live: (f32, std::collections::BTreeSet<u32>),
     /// Grains lying in each eighth of a tile, tiles where the wandering ones are (how many, what they come to), and scratch.
     pub heaps: Vec<u16>, pub crowd: Vec<ether::Crowd>, /// By tile: its place in `crowd` and one, and whether the player sees it (0 not asked, 1 no, 2 yes).
     pub spot: Vec<u16>, pub view: Vec<u8>, /// What the grains on their way to the purse come to.
@@ -210,6 +214,8 @@ impl World {
             // Some pools have a light over them, and those are cold.
             let kind = if s.kind == MobKind::Toad && (s.x as u32 * 5 + s.y as u32 * 11).wrapping_add(self.seed) % 3 == 0 { MobKind::Wisp } else { s.kind };
             self.spawn(kind, s.x, s.y).clad = clad;
+            let shield = self.dealt_shield(clad, s.x, s.y);
+            if let Some(m) = self.mobs.last_mut() { m.shield = shield; }
         }
         self.growth = crate::wet::Pools::dry(&self.floor, self.growth.rev);
         self.stores_fill();
@@ -281,7 +287,8 @@ impl World {
             id, kind, x, y, px: x, py: y, h: 0., z, pz: z, vz: 0., stood: (x, y), face: if matches!(kind, MobKind::Keeper | MobKind::Crown) { 1.57 } else { face }, mode, t: 0., hp, max_hp: hp,
             moving: false, hurt_until: 0., since: 1., room: self.floor.room_of(x, y), gone: matches!(kind, MobKind::Harrier | MobKind::Cutpurse), v: if kind == MobKind::Sentry { face } else { 0. },
             clad: false, body: ether::Body::default(), was: Default::default(), tx: x, ty: y, timer: 0., wounds: 0, flag: false, wits: Default::default(),
-            maw: vec![], fed: 0., soul: crate::life::Soul { temper: crate::life::Temper::born(self.seed, self.depth, id), ..Default::default() },
+            maw: vec![], fed: 0.,
+            shield: None, soul: crate::life::Soul { temper: crate::life::Temper::born(self.seed, self.depth, id), ..Default::default() },
         });
         self.mobs.last_mut().unwrap()
     }
@@ -601,6 +608,7 @@ impl World {
             self.sim.struck = false;
             if shove { p.act = Act::Shove; p.shove_at = time + SHOVE_WINDUP + SHOVE_RECOVERY * sore; }
             else { p.act = Act::Attack; p.ready_at = time + p.gear.bound.takes(p.weapon, slow); }
+            if !shove { p.gear.loads_until = if p.weapon.info().balls > 0 { p.ready_at } else { 0. }; }
         }
         let p = &self.player;
         let due = match p.act { Act::Attack => p.act_t >= p.weapon.info().windup, Act::Shove => p.act_t >= SHOVE_WINDUP, _ => false };
@@ -614,7 +622,7 @@ impl World {
         }
         if input.slot > 0 { let e = self.use_item(input.slot as usize - 1); if !e.is_empty() { self.say(e); self.emit(Ev::Deny, x, y, 0.); } }
         if input.mark && self.player.room >= 0 { let r = &mut self.floor.rooms[self.player.room as usize]; r.marked = !r.marked; }
-        if input.drop_key && self.player.keys == 0 { self.lay_down(); }
+        if input.drop_key && self.player.keys == 0 && !self.lay_shield() { self.lay_down(); }
         if input.drop_key && self.player.keys > 0 {
             self.player.keys -= 1;
             let (dx, dy) = self.free_near(x, y);
@@ -631,6 +639,7 @@ impl World {
         if !shove && p.weapon.info().balls > 0 { return self.shoot(); }
         let (x, y, face, w) = (p.x, p.y, p.face, p.weapon.info());
         let (reach, arc, damage) = if shove { (SHOVE_REACH, SHOVE_ARC, 0) } else { (w.reach, w.arc, w.damage + self.cuts()) };
+        let (reach, damage) = if shove { (reach, damage) } else { self.with_what_is_left(reach, damage) };
         self.emit(if shove { Ev::Shove } else { Ev::Swing }, x, y, self.player.weapon as usize as f32);
         self.noise(x, y, noise::SWING, true);
         // Right to left and down, never twice the same.
@@ -650,11 +659,12 @@ impl World {
             any = true;
             // Something so big is struck where one looks, and not in the middle.
             let a = if gem_matter::bulky(m.figure()) { face } else { dy.atan2(dx) };
-            let cut = if shove { Cut::None } else { self.aimed_at(a, thrust, m.z) };
+            // An edge sweeps across all of it; a point goes where it is pointed.
+            let cut = if shove { Cut::None } else { self.aimed_at(if thrust { face } else { a }, thrust, m.z) };
             self.wound(m, damage, a, if shove { 1.6 } else { 0.35 * self.heft() }, cut);
             if !shove { self.coat_lands(m, lit); } else { self.cold_touch(m); }
             if !ether::parts(m.kind) { self.rang(m.figure()); }
-            if !shove { self.codex_struck(m); }
+            if shove { self.shield_shoves(m, a); } else { self.charge_climbs(m); self.codex_struck(m); }
             fire |= !shove && m.burning();
             if lit { self.kindle(m, 0.9); }
         }
@@ -952,7 +962,7 @@ impl World {
                 Some(Service::Powder(p)) => Some(self.powder_says(p)),
                 Some(Service::Name(i)) => Some((format!("Have him name your {} ({NAME_PRICE} gem)", self.plain_name(i)), p.gems >= NAME_PRICE)),
                 Some(Service::Lift(i)) => Some((format!("Have him lift the curse from your {} ({LIFT_PRICE} gems)", self.plain_name(i)), p.gems >= LIFT_PRICE)),
-                Some(Service::Mend(what)) => Some((format!("Have him mend {what} ({} gem)", gear::MEND_PRICE), p.gems >= gear::MEND_PRICE)),
+                Some(Service::Mend(what)) => Some((format!("Have him mend {what} ({} gem{})", self.mend_price(), if self.mend_price() > 1 { "s" } else { "" }), p.gems >= self.mend_price())),
                 None => None,
             }),
             _ => return None,
@@ -1115,7 +1125,7 @@ impl World {
                 Some(Service::Powder(_)) => self.powder_sold(),
                 Some(Service::Name(item)) => { self.spend(NAME_PRICE); self.know(item); let n = item.info().name; self.say(format!("He turns it over once. \u{201c}{n}.\u{201d}")); }
                 Some(Service::Lift(item)) => { self.spend(LIFT_PRICE); let c = &mut self.lore.charge[item as usize]; *c = c.lifted(); self.say("The curse lets go of it."); }
-                Some(Service::Mend(_)) => { self.spend(gear::MEND_PRICE); self.mend_gear(); self.say("He mends it without looking up."); }
+                Some(Service::Mend(_)) => { let n = self.mend_price(); self.spend(n); self.mend_gear(); self.say("He mends it without looking up."); }
                 None => {}
             },
             _ => {}
