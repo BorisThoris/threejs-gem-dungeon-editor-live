@@ -51,7 +51,7 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Roofs | what a roof stands on, and how much of what it can bear is asked of it | `core/src/frame.rs`, `tuning::frame` |
 | Falling apart | pieces of what stood about: how they come loose, fall, break and lie | `core/src/shards.rs`, `matter/src/breaks.rs` |
 | People | those who live above: where the hour has them, what they deal in, who hurt them | `core/src/folk.rs`, `matter/src/folk.rs` |
-| Home | what the place above remembers, as one line of text; the house that shows the records | `core/src/home.rs`, `house.rs` |
+| Home | what the place above remembers, as one line of text; the house that shows the records; the hooks that show who came back | `core/src/home.rs`, `house.rs`, `hooks.rs` |
 | The place above | the country, its ways down and up, what a dive takes along | `core/src/land.rs`, `core/src/ways.rs` |
 | Inspector | what is under a line of sight, and the colours the lens shows | `core/src/inspect.rs` |
 | Assay Room | one of everything, a workbench, and why it happened | `core/src/lab.rs`, `bench.rs`, `tries.rs`, `why.rs`, `scene.rs` |
@@ -199,7 +199,7 @@ the seam. A noise adds to the load for a moment, and fells only what was cut or 
 
 **A blow one cannot see.** A blow drawn back outside the player's view (`fair.rs`, `World::looms`) makes a sound of its own, `Ev::Looms`, and a pale arc on its side; the red arc then follows whoever struck, and a caption has an arrow for everything that is not underfoot. On the first floor of a first lap such a blow takes `GRACE` longer, Bonehands and their like begin `TURNS` apart, and at one life left they hold off for `SPARES`. They stop at the sill of the shop; the Warden does not. Whoever is as tall as the player's eyes keeps `APART`; where it cannot give way, the player does. When the Warden pulls the ether out of the glass, that is said.
 
-**What the player is made of.** A stuff can take one of four places in the player: the left hand, the legs, the skin, the blood (`limbs.rs`). There is no list of what each does; the bank is asked. How heavy it is says how hard a shove lands and how far one is heard, whether it holds heat says whether it can be held in the coals, what eats it eats it there as well, and what runs in the veins is what runs out when one is opened, so poison finds nothing to go round with in oil. Flesh is always beneath: a limb wears down grain by grain, the grains lie on the floor, and whoever has lost an arm of iron has an arm. Iron that goes from the coals into water is brittle for a while, and a heavy blow takes it off whole. The arm is cast, filled up and heated at the forge's table. With a shield up it is the shield that lands. Two stuffs in one body meet by the same table as anywhere (`within.rs`), after six seconds of warning, and the slate names both. On a slab (`slab.rs`) three stuffs lie open: one is taken, looking down, ahead or up chooses its place, and the rest is dust; a handful thrown on it changes what lies there. It is all in the save and on the tape, and a save from before is flesh. No floor lays a slab yet.
+**What the player is made of.** A stuff can take one of four places in the player: the left hand, the legs, the skin, the blood (`limbs.rs`). There is no list of what each does; the bank is asked. How heavy it is says how hard a shove lands and how far one is heard, whether it holds heat says whether it can be held in the coals, what eats it eats it there as well, and what runs in the veins is what runs out when one is opened, so poison finds nothing to go round with in oil. Flesh is always beneath: a limb wears down grain by grain, the grains lie on the floor, and whoever has lost an arm of iron has an arm. Iron that goes from the coals into water is brittle for a while, and a heavy blow takes it off whole. Legs that hold heat and are at least half there walk through fire and slag until they sear by themselves (`legs_bear`): iron for a second and a half, stone for four, gemstone for ten. The arm is cast, filled up and heated at the forge's table. With a shield up it is the shield that lands. Two stuffs in one body meet by the same table as anywhere (`within.rs`), after six seconds of warning, and the slate names both. On a slab (`slab.rs`) three stuffs lie open: one is taken, looking down, ahead or up chooses its place, and the rest is dust; a handful thrown on it changes what lies there. It is all in the save and on the tape, and a save from before is flesh. Every landing has a slab (`landing_lays`).
 
 **Nothing counts what is hidden.** The handbook, the deeds, the records and the end of a run say how many one has found, never how many there are. What has not been met has no row in the handbook, for rows can be counted too; an empty part says what will come there. A deed about somebody (`Deed::about`) has a row once that somebody has been met, or once it is done. The satchel tells of a pair of relics from the first half on, and not before.
 
@@ -581,7 +581,7 @@ Three things are kept, each a line of text of its own (`game/src/store.rs`). Not
 |---|---|---|---|
 | the run (`run`) | the start of the floor you are on: the delver, what they carry, the seed | when a floor is entered | death, escape, or giving up |
 | the records (`records`) | runs, escapes, deeds, the handbook, which ways out of the yard are open | the first run | only when the player clears them |
-| the place above (`above`) | which of the people there have met you, what they think of you, how the last dive went, and what a hidden place was changed to | the first change made to it | with the records, and not before |
+| the place above (`above`) | which of the people there have met you, what they think of you, how the last dive went, how the last nine ended, and what a hidden place was changed to | the first change made to it | with the records, and not before |
 
 **What survives a death:** the records and the place above, whole. **What does not:** everything the delver had on them, and the floors
 below, which are drawn anew. Nothing in the first makes the second easier: whoever goes down has what they always started with.
@@ -604,6 +604,12 @@ This is today's rule, and no part of it changes until the choices below are made
   he comes home, which is the light in his window. Hurt, he lights nothing, and the road stays dark (`folk_lamp`, `folk_hearth`).
 - *The house is not kept, it follows.* It stands as high as the handbook is full, and has one thing on its wall for each deed. Both are in
   the records already, so there is nothing about it to save, to lose or to have twice.
+- *There is a hook for everybody who went down* (`hooks.rs`), up to nine of them on the wall by the gate, and then the oldest comes down. Whoever
+  came back has hung their lamp up again. Whoever did not has a bare hook, and its board has turned to the stuff that ended them. For that every
+  loss of a life names a stuff (`World::lose`). It is written as `gone=lost:2:0:bone`: how it ended, how deep, who, and by what.
+- *The last one lost lies below* (`Tale::Followed`, `secrets/tales.rs`), on the floor they got to, for the next run only. The floor is drawn
+  anew as always, and they are laid on it by dice of their own, so nothing else on it moves. What a fire ended is black, what bile ended has
+  holes where there was iron, what ran is still about them. There is nothing to be had from them.
 - *What was found stays found.* A discovery is a name in a list, in the records. It is never taken back, and never counts as a number that grows.
 - Places nobody is near are not worked out step by step. People are put where the hour says they would be.
 

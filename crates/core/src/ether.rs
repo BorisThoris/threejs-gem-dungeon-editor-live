@@ -1261,7 +1261,7 @@ impl World {
         for (x, y, by) in next { self.ignite_by(x as f32 + 0.5, y as f32 + 0.5, 0., by); }
         self.forget_sparks();
 
-        if self.burns(self.player.x, self.player.y) { let (x, y) = (self.player.x, self.player.y); let slag = !self.fires.iter().any(|f| (f.x, f.y) == (x as i32, y as i32)); self.sear(if slag { "slag, underfoot" } else { self.lit_by(x.floor() as i32, y.floor() as i32).says() }, x, y); }
+        if self.burns(self.player.x, self.player.y) && !self.legs_bear() { let (x, y) = (self.player.x, self.player.y); let slag = !self.fires.iter().any(|f| (f.x, f.y) == (x as i32, y as i32)); self.sear(if slag { "slag, underfoot" } else { self.lit_by(x.floor() as i32, y.floor() as i32).says() }, x, y); }
         if self.fires.is_empty() { return; }
         // Loose grains on a hot tile take the heat, each as its stuff does.
         let beat = self.sim.beat as usize;

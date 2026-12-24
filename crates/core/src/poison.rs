@@ -214,7 +214,7 @@ impl World {
         if was <= 0. { self.came(Stuff::Venom, Stuff::Flesh, x, y); }
         if was < WARNS && self.player.ill >= WARNS { self.emit(Ev::Sicken, x, y, 1.); self.say("Poison. Get out of it: time or clean water will see to the rest."); }
         // A life, and never the last one.
-        if self.player.ill >= MOST && self.player.lives > 1 && self.time >= self.player.safe_until && self.phase == Phase::Play { self.player.ill = AFTER; self.emit(Ev::Sicken, x, y, 1.); self.lose(1, by, x, y); }
+        if self.player.ill >= MOST && self.player.lives > 1 && self.time >= self.player.safe_until && self.phase == Phase::Play { self.player.ill = AFTER; self.emit(Ev::Sicken, x, y, 1.); self.lose(1, by, Stuff::Venom, x, y); }
     }
     /// So much balm gets into the player: against poison first, and what is over goes towards a life they have lost.
     pub(crate) fn soothe_me(&mut self, much: f32) {
