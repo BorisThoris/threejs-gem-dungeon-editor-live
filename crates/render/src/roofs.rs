@@ -2,7 +2,7 @@
 //! tile, half a byte to a cell for how deep it is. `roof_snow` in common.wgsl reads it.
 
 use crate::level::MAP;
-use gem_core::{World, map::Which, roofs::Roof, tuning::snow::FULL};
+use gem_core::{World, places::Which, roofs::Roof, tuning::snow::FULL};
 
 #[derive(Default)]
 pub struct Roofs { card: Vec<[u8; 4]>, rev: Option<(Which, u32)>, wait: f32 }

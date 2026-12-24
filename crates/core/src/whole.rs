@@ -263,7 +263,7 @@ impl World {
         self.floor.place = crate::places::PlaceId::of(self.depth, self.cycle);
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
-        crate::past::takes_over(self, [0; 12]);
+        crate::past::takes_over(self, [0; 13]);
         self.smoke.lie_again(self.floor.tiles.len(), self.floor.w as usize)?;
         self.stars.again();
         let (f, s) = (&self.floor, &mut self.sim);
