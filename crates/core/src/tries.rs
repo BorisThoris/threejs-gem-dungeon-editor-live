@@ -25,8 +25,9 @@ pub enum Put { /// And whether it died in its armour.
     Thing(ThingKind, i32), /// A wall that is cracked through.
     Weak }
 /// Every creature there is.
-pub const MOBS: [MobKind; 27] = { use MobKind::*; [Bonehand, Warden, Harrier, Rat, Moth, Bats, Toad, Cutpurse, Sentry, Keeper, Reaper, Crown, Wisp, Husk, Louse, Stoat, Golem, Clockwork, Slime, Gob, Olm, Chiton,
+pub const MOBS: [MobKind; 31] = { use MobKind::*; [Bonehand, Warden, Harrier, Rat, Moth, Bats, Toad, Cutpurse, Sentry, Keeper, Reaper, Crown, Wisp, Husk, Louse, Stoat, Golem, Clockwork, Slime, Gob, Olm, Chiton,
     Smith, Lamplighter, Watcher,
+    Cinder, Prism, Briar, Mimic,
     Draft,
     Wick,
 ] };
@@ -34,8 +35,9 @@ pub const MOBS: [MobKind; 27] = { use MobKind::*; [Bonehand, Warden, Harrier, Ra
 /// put it at the end up there. The lab then has it.
 pub const fn listed(k: MobKind) -> usize { use MobKind::*; match k { Bonehand => 0, Warden => 1, Harrier => 2, Rat => 3, Moth => 4, Bats => 5, Toad => 6, Cutpurse => 7, Sentry => 8, Keeper => 9, Reaper => 10, Crown => 11, Wisp => 12, Husk => 13, Louse => 14, Stoat => 15, Golem => 16, Clockwork => 17, Slime => 18, Gob => 19, Olm => 20, Chiton => 21,
     Smith => 22, Lamplighter => 23, Watcher => 24,
-    Draft => 25,
-    Wick => 26,
+    Cinder => 25, Prism => 26, Briar => 27, Mimic => 28,
+    Draft => 29,
+    Wick => 30,
 } }
 /// Furniture and traps that stand by themselves. Whatever belongs to a puzzle, a shop or a stair does not.
 pub const THINGS: [(ThingKind, i32); 42] = { use ThingKind::*; [

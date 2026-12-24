@@ -11,6 +11,7 @@ pub mod bot;
 pub mod building;
 pub mod codex;
 pub mod cages;
+pub mod changes;
 pub mod craft;
 pub mod crown;
 pub mod data;

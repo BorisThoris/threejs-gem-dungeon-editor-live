@@ -208,6 +208,7 @@ impl Scene {
         let r = match m.kind {
             Warden | Keeper => 0.6, Bonehand | Husk => 0.4, Cutpurse => 0.34, Harrier => 0.6, Golem => 0.7, Clockwork => 0.45, Slime => 0.65, Gob => 0.36,
             Smith | Lamplighter | Watcher => 0.4,
+            Cinder | Prism | Mimic => 0.5, Briar => 0.6,
             Reaper => 0.5, Crown => 1., Sentry => 0.36, Rat | Toad | Louse | Stoat => 0.24, Olm => 0.4, Chiton => 0.32, Moth | Wisp => 0.18, Bats => 0.42,
             k => gem_core::kept::kept(k).map_or(0.45, |b| b.wide),
         };
@@ -242,6 +243,7 @@ impl Scene {
         if up > 0.05 { self.shade(x, y, g, r * up * 1.2, 0.6 * up); }
         if dead { return; }
         if m.kind == Warden { fx.embers(x, y, g + 1.9, 5. * share(m.figure(), &m.body), s.dt); }
+        if let Some(k) = m.molten().filter(|k| *k > 0.1) { fx.embers(x, y, g + m.h + 1.3, 3. * k, s.dt); }
         if m.kind == Harrier && matches!(m.mode, Mode::Windup | Mode::Attack) {
             let k = if m.mode == Mode::Windup { (m.t / 1.5).min(1.) } else { 1. };
             self.marks.push(ground(9, m.tx, m.ty, g + 0.03, 1.1, [1.1 - 0.5 * k, 0.05, 1., 0.], [255, 80, 50], 1.3, 0.4 + 0.5 * k));

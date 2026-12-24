@@ -22,6 +22,7 @@ pub fn figure(kind: MobKind) -> Figure {
         Golem => Figure::Golem, Clockwork => Figure::Clockwork, Slime => Figure::Slime, Gob => Figure::Gob,
         Smith => Figure::Smith, Lamplighter => Figure::Lamplighter, Watcher => Figure::Watcher,
         Olm => Figure::Olm, Chiton => Figure::Chiton,
+        Cinder => Figure::Cinder, Prism => Figure::Prism, Briar => Figure::Briar, Mimic => Figure::Mimic,
         k => crate::kept::figure(k).expect("whoever is not named here is a sheet") }
 }
 /// The same in the armour it died in, if it has that on.
@@ -33,11 +34,12 @@ fn knits(kind: MobKind) -> bool { parts(kind) && !crate::folk::is(kind) && kind 
 /// What is left of its heat when it is fixed to a body: what burns goes out, and only what holds warmth keeps any.
 fn kept(s: Stuff, heat: u8) -> u8 { if heat > ALIGHT || s.row().warmth.takes <= 0. { 0 } else { heat } }
 /// Whether it can take fire. The Wardens are iron, and what fire there is in them is their own.
-pub fn burnable(kind: MobKind) -> bool { parts(kind) && !matches!(kind, MobKind::Warden | MobKind::Crown) && !anatomy(figure(kind)).hard }
+pub fn burnable(kind: MobKind) -> bool { parts(kind) && !matches!(kind, MobKind::Warden | MobKind::Crown) && !anatomy(figure(kind)).hard && !crate::changes::fireproof(kind) }
 /// Ether in a whole creature. The Warden's keeps little, or it would be a well.
 fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::Rat | Figure::Louse => 2., Figure::Stoat => 4., Figure::Harrier => 16., Figure::Bonehand | Figure::Ironhand | Figure::Cutpurse => 12.,
     Figure::Golem => 20., Figure::Clockwork => 8., Figure::Slime => 12., Figure::Gob => 5.,
-    Figure::Olm => 8., Figure::Chiton => 4., f => crate::kept::worth(f) } }
+    Figure::Olm => 8., Figure::Chiton => 4.,
+    Figure::Cinder => 14., Figure::Prism => 12., Figure::Briar => 10., Figure::Mimic => 12., f => crate::kept::worth(f) } }
 /// What a fire may take from the player: never anything a floor needs. (A chest is wood too.)
 pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Barrel | Crate | Table | Shelf | Banner | Web | Tub | Cask | Sac | Sporecap
     | Sluice | Post | Cleat | Boards
@@ -379,7 +381,7 @@ impl Mob {
     /// Without most of a head there is nothing to see with.
     pub fn blind(&self) -> bool { self.can(Can::See) < crate::tuning::able::BLIND }
     /// How fast it still goes, 0.35 to 1: on one leg it limps, and on none it drags itself along.
-    pub fn legs(&self) -> f32 { (0.35 + 0.65 * self.can(Can::Walk)) * self.pep() }
+    pub fn legs(&self) -> f32 { (0.35 + 0.65 * self.can(Can::Walk)) * self.pep() * self.wits.turn.pace() }
     /// How much longer a blow takes with what arms it has: 1 to 1.7.
     pub fn arms(&self) -> f32 { 1.7 - 0.7 * (self.can(Can::Grip) * 0.4 + self.can(Can::Strike) * 0.6) }
     /// Takes whole places off it, for whoever wants to see it without them. What was there is gone, not on the floor.
@@ -449,7 +451,7 @@ impl World {
         match cut {
             Cut::None => {}
             // What does not flinch is bitten where it is struck: round and deep by a ball, long and shallow by an edge.
-            _ if blow.built || big => {
+            _ if blow.built || big || anatomy(f).sets => {
                 let (eye, line, flat) = match cut { Cut::Ball { eye, dir } => (eye, dir, None), Cut::Blade { eye, normal } => (eye, V(push.0, push.1, 0.), Some(normal)), Cut::None => unreachable!() };
                 let off = |i: usize| { let d = less(at(i), eye); let k = dot(d, line); (match flat { Some(n) => dot(d, n).abs(), None => (dot(d, d) - k * k).max(0.).sqrt() }, dot(d, d)) };
                 // Where on so much of it an edge lands is where it is looked at, and not whatever of it is nearest.
@@ -473,18 +475,20 @@ impl World {
         let keen = self.sim.edge.map_or(1., |e| e.0);
         let hammer = self.hammers();
         let solid = anatomy(f).hard;
+        // One that runs closes behind an edge, but where it has set.
+        let melt = anatomy(f).sets;
         let mut binds = [1.; 5];
         if gem_matter::solid(f) { use gem_matter::breaks::Breaks::*; (binds[Splinters as usize], binds[Rings as usize]) = crate::tuning::shards::BINDS; }
-        if share < 1. && (blow.built || big || b.worn > 0 || solid) {
+        if share < 1. && (blow.built || big || b.worn > 0 || solid || melt) {
             s.order[..n].sort_unstable();
             let (mut left, mut k) = (budget, 0);
             while k < n && left > 0. {
                 let i = s.order[k] as u32 as usize;
-                let hard = if slots[i].worn || blow.built || solid || big {
+                let hard = if slots[i].worn || blow.built || solid || big || melt && !gem_matter::bank::sears(skin[i].stuff) {
                     let r = skin[i].stuff.row();
                     let cracks = if r.cracks > 0 && blow.weight >= r.cracks { CRACKED } else { 1. };
                     if skin[i].frail > 0 { BRITTLE_COSTS } else if matches!(cut, Cut::Ball { .. }) { (r.ball * cracks / keen).max(1.) } else if hammer { (r.ball * cracks).max(1.) } else { (r.edge * cracks / keen).max(1.) }
-                } else { 1. };
+                } else if melt { crate::tuning::changes::cinder::CLOSES } else { 1. };
                 // One inside stands for more than itself; and what is the same all through closes on a blade, if it is timber or iron.
                 let hard = if blow.built { hard * binds[skin[i].stuff.breaks() as usize] * if slots[i].core { crate::tuning::shards::CORE_WEIGHS } else { 1. } } else { hard };
                 left -= hard;
@@ -594,7 +598,7 @@ impl World {
     }
 
     /// Whatever a creature still holds drops where it stands.
-    pub(crate) fn fall(&mut self, m: &mut Mob) { if m.body.skin.is_empty() || m.body.left > 0 { self.cleave(m, 1., 0, Cut::Ball { eye: V(m.x, m.y, m.h + 0.8), dir: V(0., 0., 1.) }, (0., 0.), true); }
+    pub(crate) fn fall(&mut self, m: &mut Mob) { self.change_falls(m); if m.body.skin.is_empty() || m.body.left > 0 { self.cleave(m, 1., 0, Cut::Ball { eye: V(m.x, m.y, m.h + 0.8), dir: V(0., 0., 1.) }, (0., 0.), true); }
         // What does not come apart has no grains to leave: if heat, ice or a coat gave it a skin, that goes with it.
         if !parts(m.kind) { m.body = Body { rev: m.body.rev + 1, ..Body::default() }; }
         m.body.leak = 0.; self.appetite_drops(m); }

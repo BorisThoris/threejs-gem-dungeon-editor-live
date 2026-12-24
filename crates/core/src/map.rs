@@ -137,6 +137,8 @@ pub enum MobKind { Warden, Harrier, Bonehand, Rat, Moth, Bats, Toad, Cutpurse, S
     Olm, Chiton,
     /// The few who live above: see `crate::folk`.
     Smith, Lamplighter, Watcher,
+    /// See `crate::changes`.
+    Cinder, Prism, Briar, Mimic,
     /// From here on they are sheets, and the first is the lab's: see `crate::kept`.
     Draft,
     Wick,

@@ -1176,6 +1176,60 @@ pub mod passage {
     /// Alarm that goes down ahead of whoever owes, for every gem of it.
     pub const OWED_ROUSES: f32 = 0.25;
 }
+/// Bodies that change: see `crate::changes`.
+pub mod changes {
+    /// How many of them there may be on the first, second and third floor, all kinds together.
+    pub const MOST: [usize; 3] = [1, 2, 2];
+    pub mod cinder {
+        /// The share of it that sets at a look in something wet, and in the cold; and all at once under the power. The cells of
+        /// water that the whole of it uses up.
+        pub const SETS: f32 = 0.05;
+        pub const CHILLS: f32 = 0.025;
+        pub const CHILLED: f32 = 0.45;
+        pub const USES: f32 = 4.;
+        /// The share that runs again at a look: in a fire, on slag, and from its own heart.
+        pub const FIRE_MELTS: f32 = 0.04;
+        pub const SLAG_MELTS: f32 = 0.025;
+        pub const HEART_MELTS: f32 = 0.004;
+        /// Set through more than this it does not bend. Past this share it does not bleed; before, so many drops at most.
+        pub const STATUE: f32 = 0.7;
+        pub const CLOTS: f32 = 0.4;
+        pub const LEAKS: f32 = 10.;
+        /// Set feet light nothing, and a set arm throws nothing: from this share on.
+        pub const STEPS_LIGHT: f32 = 0.6;
+        /// What stiff legs take off its pace, and stiff arms put on the time it draws back for.
+        pub const LEGS_LOSE: f32 = 0.7;
+        pub const ARMS_LOSE: f32 = 0.8;
+        /// How stiff it is before it looks for a fire, and when it has had enough of one; how far it sees one; and how much further
+        /// off than it can hit somebody has to be.
+        pub const SEEKS: f32 = 0.3;
+        pub const SOFT: f32 = 0.05;
+        pub const FIRE_SEEN: f32 = 7.;
+        pub const THROAT: f32 = 0.6;
+        /// Cells of slag that its blow leaves where it falls, and that lie where it has died. Drops a cut throws.
+        pub const SPLASH: f32 = 2.5;
+        pub const PUDDLE: f32 = 6.;
+        pub const SPRAY: usize = 6;
+        /// What a grain that runs costs a blow, where flesh costs 1; and the share of it that breaks off in one lump.
+        pub const CLOSES: f32 = 5.;
+        pub const LUMP: f32 = 0.12;
+    }
+    pub mod prism {}
+    pub mod briar {}
+    pub mod mimic {
+        /// How near somebody comes before it opens; from how near it comes after them, how fast and how far from where it was; tiles to a knock.
+        pub const SPRINGS: f32 = 1.05;
+        pub const STALKS: f32 = 6.;
+        pub const SHUFFLES: f32 = 0.9;
+        pub const STRAYS: f32 = 3.;
+        pub const STEP: f32 = 0.3;
+        /// How far to either side of where they look it counts as seen, in radians.
+        pub const WATCHED: f32 = 1.05;
+        /// A noise that carries this far makes it jump, if it is half as near as that.
+        pub const JUMPS_AT: f32 = 8.;
+    }
+}
+
 
 /// What is there to be found by whoever looks. See `crate::secrets`.
 pub mod secrets {

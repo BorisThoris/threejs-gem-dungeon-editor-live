@@ -280,6 +280,14 @@ pub enum Ev {
     /// Bars are down, or up, for good. n: which Stuff. And a pan sinks (n: 1) or comes up again (0).
     BarsGive,
     PanMoves,
+    /// Slag that walks. This and the next three as the three before.
+    Seethe,
+    /// Crystal that walks.
+    Shiver,
+    /// What has roots.
+    Rustle,
+    /// What was a crate.
+    Clatter,
     /// A wall is struck and there is nothing behind it. n: 1 on the place, less beside it.
     Hollow,
     /// Furniture or stone is jogged. n: 1 if something in it moves. cells: its Figure.
