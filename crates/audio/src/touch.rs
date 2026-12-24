@@ -4,6 +4,7 @@
 
 use crate::dsp::{Pass::*, exp2};
 use crate::patches::Kit;
+use crate::shower::{S, Shower, rain};
 use crate::voice::{Body, Src::*, T, Tone};
 use gem_core::{Ev, Event, World, groan};
 use gem_matter::{Figure, Stuff, plan, ring::{Ring, Timbre}};
@@ -193,7 +194,7 @@ pub fn scrape(k: &mut Kit, t: Touch, secs: f32) {
     if by.hard > 0.8 { k.hit(body(by.timbre), by.pitch * 1.6, 0.3, 0.12, 0.12 * g, secs * 0.3); }
     // Slow and dry it catches and lets go again.
     let stick = (on.stick * by.stick).sqrt() * (1.3 - 0.9 * t.force);
-    if stick > 0.35 { crate::shower::rain(k, crate::shower::Shower { rate: 20. + 40. * t.force, end: 24. + 60. * t.force, secs: secs * 0.8, lo: by.pitch * exp2(0.8 - 1.2 * t.size), hi: by.pitch * exp2(2.2 - 1.2 * t.size), ring: 0.03, second: 0.6, beat: 0.85, ..crate::shower::S }, 0.9 * g * stick, secs * 0.1, 0.); }
+    if stick > 0.35 { rain(k, Shower { rate: 20. + 40. * t.force, end: 24. + 60. * t.force, secs: secs * 0.8, lo: by.pitch * exp2(0.8 - 1.2 * t.size), hi: by.pitch * exp2(2.2 - 1.2 * t.size), ring: 0.03, second: 0.6, beat: 0.85, ..S }, 0.9 * g * stick, secs * 0.1, 0.); }
     mail(k, t.mail, g, t.size);
 }
 
@@ -266,37 +267,48 @@ fn plunge(k: &mut Kit, t: Touch, g: f32, clatter: bool) {
     }
 }
 
-/// On its way to coming down; `force` is how far, 0 to 1. What bends creaks, what is brittle ticks, what rings sings; what is big does
-/// it low. The further gone the louder it is, and the more there is of it at once.
+/// How far gone something is when it begins to creak, and when its cracks begin to run together.
+const CREAKS: f32 = 0.5;
+const RUNS: f32 = 0.9;
+/// How much a stuff has to catch on itself to creak: what catches less grinds.
+const CATCHES: f32 = 0.45;
+/// On its way to coming down; `force` is how far, 0 to 1. First it only ticks, and lets a little sand go. Then what catches on itself
+/// creaks, what does not grinds, and what rings sings two notes that beat. At the last its cracks run together, and whoever hears that
+/// has no time left. What is big does it low.
 pub fn groan(k: &mut Kit, t: Touch) {
     let (r, gone) = (t.on.ring(), t.force);
     let g = 0.2 + 0.7 * gone * gone.sqrt();
     let low = exp2(0.8 - 1.6 * t.size);
-    match r.timbre {
-        Timbre::Wood | Timbre::Iron => {
-            let f = r.pitch * 0.24 * low;
-            k.creak(f, f * (1.2 + 0.5 * gone), r.pitch * 2.6 * low, 0.18 + 0.36 * gone, if r.timbre == Timbre::Wood { 1.2 } else { 0.75 } * g, 0.);
-            for i in 0..1 + (2.4 * gone) as i32 { let up = 1.2 + 0.5 * k.roll(); k.hit(body(r.timbre), r.pitch * up * low, 0.4 + 0.4 * gone, r.decay, 0.42 * g, 0.18 + 0.13 * i as f32 + 0.1 * gone); }
-        }
-        Timbre::Crystal | Timbre::Glass | Timbre::Bell => {
+    let f = r.pitch * low;
+    for i in 0..1 + (2.4 * gone) as i32 { let (up, at) = (1.1 + 0.6 * k.roll(), (0.05 + 0.24 * i as f32) * (0.7 + 0.6 * k.roll())); k.hit(body(r.timbre), f * up, 0.4 + 0.4 * gone, r.decay * 0.8, 0.5 * g, at); }
+    if r.grit > 0.1 { k.grit(30. + 110. * gone, 1500., 0.1 + 0.25 * gone, 0.3, 0.5 * g * r.grit.max(0.3), 0.1); }
+    if gone >= CREAKS {
+        // 0 where it begins, 1 at the end.
+        let more = (gone - CREAKS) / (1. - CREAKS);
+        if matches!(r.timbre, Timbre::Crystal | Timbre::Glass | Timbre::Bell) {
             // Two of it a hair apart: the closer to the end, the wider and the quicker they beat.
-            for f in [1., 1.004 + 0.02 * gone] { k.t(Tone { f: r.pitch * 0.5 * f * low, a: 0.12, h: 0.3, d: 0.5, amp: 0.11 * g, vib: (5. + 6. * gone, 0.12 * gone), send: 1.4, ..T }); }
-            for i in 0..1 + (3.4 * gone) as i32 { let up = 1.6 + 0.8 * k.roll(); k.hit(body(r.timbre), r.pitch * up * low, 0.8, 0.09, 0.3 * g, 0.28 - 0.05 * gone + 0.09 * i as f32); }
-        }
-        _ => {
-            k.t(Tone { src: Noise, pass: Some(Low), c: 140. * low, cto: (200. + 200. * gone) * low, ct: 0.4, q: 2., a: 0.06, h: 0.15 + 0.4 * gone, d: 0.25, amp: 0.75 * g, ..T });
-            for i in 0..1 + (3.4 * gone) as i32 { let f = r.pitch * (0.9 + 0.6 * k.roll()) * low; k.hit(body(r.timbre), f, 0.5 + 0.4 * gone, r.decay * 0.7, 0.5 * g, 0.1 + (0.17 - 0.07 * gone) * i as f32); }
+            for f in [f * 0.5, f * (0.502 + 0.01 * gone)] { k.t(Tone { f, a: 0.12, h: 0.3, d: 0.5, amp: 0.12 * g, vib: (5. + 6. * gone, 0.12 * gone), send: 1.4, ..T }); }
+        } else if r.stick >= CATCHES {
+            // It slips and catches, quicker as it goes; the second begins before the first is done.
+            for i in 0..1 + (1.6 * more) as i32 {
+                let (up, at) = (0.9 + 0.35 * k.roll(), 0.32 * i as f32);
+                rain(k, Shower { rate: 16. + 10. * more, end: 34. + 40. * more, secs: 0.4 + 0.25 * more, lo: f * up, hi: f * 2.8 * up, ring: 0.03, second: 0.7, beat: 0.92, ..S }, 1.5 * r.stick * g, at, 0.);
+            }
+        } else {
+            k.t(Tone { src: Noise, pass: Some(Low), c: 140. * low, cto: (200. + 200. * gone) * low, ct: 0.4, q: 2., a: 0.06, h: 0.15 + 0.4 * gone, d: 0.25, amp: 0.8 * g, ..T });
         }
     }
-    if r.grit > 0.1 { k.grit(30. + 110. * gone, 1500., 0.1 + 0.25 * gone, 0.3, 0.5 * g * r.grit.max(0.3), 0.1); }
+    if gone >= RUNS { rain(k, Shower { rate: 9., end: 90., secs: 0.8, lo: f * 1.5, hi: (r.pitch * 7.).min(9000.), ring: 0.02 + 0.06 * r.decay, ..S }, 1.4 * g, 0.1, 0.); }
 }
-/// It has found its rest: one low knock where it seats itself, a second after it, and what still trickles.
+/// It has found its rest: it comes down on what bears it, once and low, breathes out, and the last sand trickles. Nothing in it creaks
+/// and nothing rises, so that nobody takes it for the warning.
 pub fn settles(k: &mut Kit, t: Touch) {
     let r = t.on.ring();
-    let low = exp2(0.8 - 1.6 * t.size);
-    k.hit(body(r.timbre), r.pitch * 0.7 * low, 0.6, r.decay, 0.5, 0.);
-    k.hit(body(r.timbre), r.pitch * 0.55 * low, 0.4, r.decay * 1.3, 0.35, 0.28);
-    k.grit(40., 1400., 0.12, 0.9, 0.3 * r.grit.max(0.3), 0.35);
+    let f = r.pitch * exp2(0.6 - 1.6 * t.size);
+    k.t(Tone { f: 96. - 30. * t.size, to: 52. - 12. * t.size, slide: 0.09, a: 0.004, d: 0.35, amp: 0.7, send: 0.8, ..T });
+    k.hit(body(r.timbre), f, 0.5, r.decay * 1.2, 0.8, 0.);
+    k.t(Tone { src: Noise, pass: Some(Low), c: 620., cto: 150., ct: 0.45, q: 0.8, a: 0.05, h: 0.05, d: 0.5, amp: 0.45, at: 0.07, send: 0.8, ..T });
+    if r.grit > 0.1 { rain(k, Shower { rate: 60., end: 4., secs: 1.1, lo: r.pitch * 1.6, hi: (r.pitch * 7.).min(9000.), ring: 0.014, ratio: 2., second: 0.4, tilt: 1.6, ..S }, 0.8 * r.grit.sqrt(), 0.25, 0.); }
 }
 /// It has had too much, and this is how long it lasts: slow at first, then crack upon crack, and the last where it goes.
 pub fn gives(k: &mut Kit, t: Touch) {
