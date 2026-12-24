@@ -62,6 +62,8 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
 }
 
 impl Hud {
+    #[cfg(test)]
+    pub fn captioned(&self) -> Vec<&str> { self.captions.iter().map(|c| c.text).collect() }
     pub fn events(&mut self, w: &World, events: &[Event]) {
         for e in events {
             match e.kind { Ev::Hurt => (self.hurt, self.hurt_at) = (0., (e.x, e.y)), Ev::Hit => self.hit = 0., Ev::Kill => self.kill = 0., _ => {} }
@@ -73,7 +75,7 @@ impl Hud {
             if e.kind == Ev::PieceDown && (e.cells as f32) < tuning::shards::LIGHT { continue; }
             let text = match e.kind {
                 Ev::Toll if e.n < 0.5 => "a hum, low, in the stone",
-                Ev::ComesApart => match gem_matter::Stuff::ALL.get(e.n as usize).map(|s| s.breaks()) { Some(Breaks::Blocks) => "stone breaking", Some(Breaks::Splinters) => "wood breaking", Some(Breaks::Shatters) => "something shattering", _ => text },
+                Ev::ComesApart => match gem_matter::Stuff::ALL.get(e.n as usize).map(|s| s.breaks()) { _ if e.n as usize == gem_matter::Stuff::Bone as usize => "bone breaking", Some(Breaks::Blocks) => "stone breaking", Some(Breaks::Splinters) => "wood breaking", Some(Breaks::Shatters) => "something shattering", _ => text },
                 _ => text,
             };
             // The same sound again only moves its line.
