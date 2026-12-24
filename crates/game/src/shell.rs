@@ -32,8 +32,12 @@ struct App {
     auto: Option<Auto>,
     /// The pictures, until there is a card to put them on.
     atlas: Option<gem_art::Atlas>, /// Frames that have been shown.
-    shown: u32,
+    shown: u32, /// Seconds the title has stood there and nobody has touched anything.
+    #[cfg(target_arch = "wasm32")] still: f32,
 }
+/// So long nobody may have touched anything before the title keeps the page for something that is only wanted later.
+#[cfg(target_arch = "wasm32")]
+const STILL: f32 = 0.5;
 struct Auto { until: f32, ran: f32, frames: u32, worst: f32, busy: f32 }
 
 impl App {
@@ -108,7 +112,16 @@ impl App {
         if let Some(s) = &self.steam { s.run(); }
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
         self.sound.frame(g.world.as_ref(), g.view, &g.events, g.paused, g.settings.volume, g.settings.music, dt);
+        // A floor that cannot be drawn yet is announced by the card between floors, and time stands still behind it. What was on the
+        // screen stays for this frame, since the menu that was left is what has been drawn for it.
+        let entered = std::mem::take(&mut g.entered);
+        if entered || g.ui.wait {
+            g.ui.wait = g.world.as_ref().is_some_and(|w| gfx.lacks(&w.floor));
+            if entered && g.ui.wait { return; }
+        }
         gfx.lens = g.lens();
+        #[cfg(target_arch = "wasm32")]
+        { gfx.idle = self.still > STILL; }
         if let Err(e) = gfx.frame(g.world.as_ref(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings) { fail(&e); el.exit(); }
         if let Some((kind, seconds)) = gfx.pour() { self.sound.pour(kind, seconds); }
         #[cfg(target_arch = "wasm32")]
@@ -116,8 +129,17 @@ impl App {
             gfx.work = now.elapsed().as_secs_f32();
             if self.shown == 0 { uncover(); }
             // What could wait, one a frame. Then the figures, if nobody else is building them: a little of one in every frame.
-            if self.shown < 2 || !gfx.prepare() { if !help::coming() { let from = Instant::now(); gem_matter::warm_while(|| from.elapsed() < Duration::from_millis(4)); } }
+            let more = self.shown < 2 || gfx.prepare();
+            // The land's longest programs are made while somebody only looks at the title, for each keeps the page a while: never while
+            // something is chosen, and none for who goes on below.
+            if more || !g.yard_next() || !self.hands.fingers.is_empty() { self.still = 0.; } else { self.still += dt.min(0.05); }
+            // What the page makes itself is a little of every frame and lasts a minute on a slow machine: that is no excuse.
+            gfx.loading = more || help::coming() && !gem_matter::all_made();
+            if self.shown < 2 || !more { if !help::coming() { let from = Instant::now(); gem_matter::warm_while(|| from.elapsed() < Duration::from_millis(4)); } }
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        { gfx.loading = !gem_matter::all_made(); }
+        if let Some(f) = gfx.found() { g.keep_step(f); }
         self.shown = self.shown.saturating_add(1);
 
         if let Some(a) = &mut self.auto {
@@ -160,6 +182,7 @@ impl ApplicationHandler for App {
         { if again { crate::card::taken(); } else { crate::card::listen(); } }
         self.window = Some(window.clone());
         let slot = self.gfx.clone();
+        let found = self.game.kept_step();
         let atlas = self.atlas.take().unwrap_or_else(gem_art::Atlas::load);
         let make = async move {
             #[cfg(target_arch = "wasm32")]
@@ -174,7 +197,7 @@ impl ApplicationHandler for App {
             };
             let size = window.inner_size();
             let made = match surface {
-                Ok(s) => { let (w, h, px) = Ui::sheet(); Renderer::with_atlas(&instance, Some(s), size.width.max(1), size.height.max(1), (w, h, &px), atlas).await }
+                Ok(s) => { let (w, h, px) = Ui::sheet(); Renderer::with_atlas(&instance, Some(s), size.width.max(1), size.height.max(1), (w, h, &px), atlas).await.map(|mut r| { if let Some(f) = found { r.recall(f); } r }) }
                 Err(e) => Err(e.to_string()),
             };
             *slot.borrow_mut() = Some(made);
@@ -189,6 +212,8 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
+        #[cfg(target_arch = "wasm32")]
+        if matches!(e, WindowEvent::KeyboardInput { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } | WindowEvent::Touch(_)) { self.still = 0.; }
         match e {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) => if let Some(Ok(g)) = &mut *self.gfx.borrow_mut() { if s.width > 0 && s.height > 0 { g.resize(s.width, s.height); } },
@@ -312,8 +337,8 @@ pub fn run() {
     let mut game = Game::new(&atlas, if auto.is_some() { Store::Nowhere } else { Store::open() });
     // `--lab [seed]`: the room for trying things in, with the inspector open; `--lab-room NAME`: one of the dungeon's own (see `scene::Place::name`); `--lab-scene TEXT`: one that was kept, as it was printed. `--inspect`: the same panel in any run. F1 shuts it and opens it.
     if flag("inspect").is_some() { game.inspect(true); }
-    // `--yard`: runs begin above, as they will once that is switched on for everybody.
-    game.hub = flag("yard").is_some();
+    // Runs begin in the yard above. `--dungeon`: on the first floor, as a run that plays by itself does unless `--yard` is asked for.
+    game.hub = if auto.is_some() { flag("yard").is_some() } else { flag("dungeon").is_none() };
     let room = flag("lab-room").and_then(|s| gem_core::scene::Place::named(&s));
     if flag("lab-scene").is_some_and(|t| game.lab_scene(&t)) { game.inspect(true); }
     else if let Some(what) = room {
@@ -329,7 +354,7 @@ pub fn run() {
     let full = false;
     #[allow(unused_mut)]
     let mut app = App {
-        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, auto, atlas: Some(atlas), shown: 0,
+        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, auto, atlas: Some(atlas), shown: 0, #[cfg(target_arch = "wasm32")] still: 0.,
         #[cfg(feature = "steam")] steam: crate::steam::Steam::start(),
     };
     #[cfg(target_arch = "wasm32")]

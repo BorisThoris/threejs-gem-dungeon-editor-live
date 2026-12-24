@@ -95,10 +95,11 @@ pub(crate) async fn sculpted(f: Figure) -> Blueprint {
     figure(&mut m, f, act, t);
     m.seal();
     let k = scale(f);
-    let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmShove);
+    let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmShove | Figure::ArmShield);
     // Whoever is talked to is looked in the face: as fine as the marks painted on it.
     let faced = matches!(f, Figure::Smith | Figure::Lamplighter | Figure::Watcher);
-    let grain = if near_eye { GRAIN * 0.3 } else if faced { GRAIN * 0.6 } else { GRAIN * crate::green::coarse(f) };
+    // What lies open on the bench looks as loose as on the floor, where a grain is drawn no wider than it is.
+    let grain = if near_eye { GRAIN * 0.3 } else if f == Figure::Bench { GRAIN / crate::COVER } else if faced { GRAIN * 0.6 } else { GRAIN * crate::green::coarse(f) };
     let gap = grain * SPACING / k;
     let all: Vec<u16> = (0..m.groups.len() as u16).collect();
     let balls: Vec<(V, f32)> = m.spheres().collect();
@@ -174,13 +175,17 @@ pub(crate) async fn sculpted(f: Figure) -> Blueprint {
     breath().await;
     let bigs: Vec<f32> = slots.iter().map(|s| s.big).collect();
     let near = neighbours(&spots, &plate, gap, &bigs).await;
+    let turned: Vec<crate::R> = m.prims.iter().flat_map(|p| std::iter::repeat_n(p.r, parts_of(&p.shape))).collect();
+    let faces: Vec<V> = slots.iter().map(|s| turned[s.part as usize].go(s.normal)).collect();
+    let of: Vec<Option<u16>> = slots.iter().map(|s| (!s.core).then_some(s.part)).collect();
+    let thin = if near_eye { crate::thin::all(&of) } else { crate::thin::thin(&spots, &faces, &of, gap).await };
     // It is kept for good, so it keeps no room to grow in.
     slots.shrink_to_fit();
-    Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near, of: vec![], sections: vec![] }, rest }
+    Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near, thin, of: vec![], sections: vec![] }, rest }
 }
 
 /// The same all the way through: broken, it shows more of itself and not that it was a shell.
-pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Oak1 | Figure::Oak2 | Figure::Pine | Figure::Pine1 | Figure::Birch | Figure::Birch1 | Figure::Stump | Figure::Log) }
+pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Oak1 | Figure::Oak2 | Figure::Pine | Figure::Pine1 | Figure::Birch | Figure::Birch1 | Figure::Stump | Figure::Log | Figure::Block) }
 /// How much further apart the grains inside are than those on the face: near enough to be neighbours.
 const CORE: f32 = 1.68;
 /// Grains inside what is solid, in even rows shifted by half, coloured as stone is where nobody has touched it.

@@ -150,7 +150,7 @@ fn what_falls_on_somebody_hurts() {
     let hp = w.mobs[0].hp;
     w.lab_bomb(7., 7.5);
     let mut hit = false;
-    for _ in 0..85 { w.player.lives = 9; (w.player.x, w.player.y) = (3.5, 10.5); w.mobs[0].set(Mode::Sleep); (w.mobs[0].x, w.mobs[0].y) = (10., 7.5); w.step(&Input::default()); hit |= w.mobs[0].hp < hp; }
+    for _ in 0..180 { w.player.lives = 9; (w.player.x, w.player.y) = (3.5, 10.5); w.mobs[0].set(Mode::Sleep); (w.mobs[0].x, w.mobs[0].y) = (10., 7.5); w.events.clear(); w.step(&Input::default()); if w.events.iter().any(|e| e.kind == Ev::RoofFall) { break; } hit |= w.mobs[0].hp < hp; }
     assert!(hit, "it fell on him before the roof did");
 }
 

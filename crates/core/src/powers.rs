@@ -44,7 +44,7 @@ impl Cold { /// Of the power.
     fn set(at: Spot) -> Cold { Cold { at, r: SET_REACH, arm: f32::MAX } } }
 
 /// The stuff most of a thing is made of, of those that are kept.
-fn made_of(f: Figure) -> Option<Stuff> {
+pub(crate) fn made_of(f: Figure) -> Option<Stuff> {
     let mut n = Store::count();
     for s in &plan(f).slots { if s.stuff.hone().is_some() { n[s.stuff as usize] += 1; } }
     (0..n.len()).max_by_key(|i| (n[*i], usize::MAX - i)).filter(|i| n[*i] > 0).map(|i| Stuff::ALL[i])
@@ -186,6 +186,7 @@ impl World {
         m.body.leak = 0.;
         for i in 0..m.body.skin.len() { let s = m.body.skin[i]; if s.held && meet(s.stuff, Stuff::Water) == Some((Meet::Temper, true)) { m.body.warms(i, 0, BRITTLE); } }
         for i in 0..m.body.skin.len() { m.body.rime(p, i, true); }
+        self.change_chilled(m);
         // The Warden and the Crown have braced themselves against worse.
         if !matches!(m.kind, MobKind::Warden | MobKind::Crown) && m.mode != Mode::Sleep { self.lets_go(m); m.reel(SET_STUNS); }
     }
@@ -288,7 +289,7 @@ impl World {
             self.free(s.loose(x, y, 0.6 + (i % 11) as f32 * 0.08, (dx / d * 2.5 - dy * u, dy / d * 2.5 + dx * u, 1.5), m.kind == MobKind::Warden));
         }
         if light {
-            (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, dx / d * (d - 0.9), dy / d * (d - 0.9), 0.2, &self.sim.walk);
+            self.mob_slides(m, dx / d * (d - 0.9), dy / d * (d - 0.9), 0.2, false);
             m.reel(0.8);
         }
     }
@@ -387,20 +388,24 @@ impl World {
         let (x, y) = (self.sim.gaps[i].x, self.sim.gaps[i].y);
         let on = |a: f32, b: f32| (a - x as f32 - 0.5).abs().max((b - y as f32 - 0.5).abs()) < 1.;
         if on(self.player.x, self.player.y) || self.mobs.iter().any(|m| !m.gone && on(m.x, m.y)) { return Err("Not with somebody standing in it.".into()); }
-        if self.floor.things.iter().any(|t| lies_on(t, x, y) && t.kind != ThingKind::Rubble) || self.lost.iter().any(|l| on(l.at.0, l.at.1)) { return Err("Something lies in the way of it.".into()); }
+        if self.floor.things.iter().any(|t| lies_on(t, x, y) && t.kind != ThingKind::Rubble) || self.lost.iter().any(|l| l.figure != gem_matter::Figure::Block && on(l.at.0, l.at.1)) { return Err("Something lies in the way of it.".into()); }
         Ok(())
     }
     /// A wall that came down goes up again as cracked as it was, so whoever is behind it can still come through.
     fn mend_gap(&mut self, i: usize) {
         let (x, y) = (self.sim.gaps[i].x, self.sim.gaps[i].y);
+        let on = |a: f32, b: f32| (a - x as f32 - 0.5).abs().max((b - y as f32 - 0.5).abs()) < 1.;
         let k = (y * self.floor.w + x) as usize;
         self.sim.owing[Stuff::Stone as usize] += GAP_OWES;
+        // Its own stones go back into it.
+        self.lost.retain(|l| l.figure != gem_matter::Figure::Block || !on(l.at.0, l.at.1));
         for t in &mut self.floor.things { if lies_on(t, x, y) { t.gone = true; } }
         let mut w = self.sim.gaps.swap_remove(i);
         w.left = WALL_STANDS * GAP_STANDS;
         self.building.weak.push(w);
         self.building.rev += 1;
         self.clear_tile(x, y);
+        self.wall_forget(x, y);
         self.floor.close_up(k);
         self.sim.dirty = true;
     }

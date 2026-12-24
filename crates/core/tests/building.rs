@@ -145,13 +145,14 @@ fn a_cracked_wall_comes_down_and_everybody_knows() {
     assert!(seen > 20, "{seen}");
 }
 
-/// Bombs and blows anywhere at all: only what was cracked, or has a hollow behind it, ever opens.
+/// Bombs and blows anywhere at all: only what was cracked, has a hollow behind it, or may be opened (see `masonry`) ever does.
 #[test]
 fn nothing_else_ever_opens() {
     for n in 0..40 {
         let mut w = World::new(seed(n) ^ 77, Delver::ALL[n as usize % Delver::ALL.len()]);
         let was = w.floor.tiles.clone();
         let weak: Vec<usize> = w.building.weak.iter().map(|k| (k.y * w.floor.w + k.x) as usize).collect();
+        let may = w.floor.walls.may.clone();
         let hollow: Vec<usize> = w.secrets.hollows.iter().flat_map(|h| h.cells.iter().chain([&h.seam])).map(|c| (c.1 * w.floor.w + c.0) as usize).collect();
         let open: Vec<usize> = (0..was.len()).filter(|i| was[*i].open()).collect();
         for k in 0..open.len() / 3 {
@@ -160,7 +161,17 @@ fn nothing_else_ever_opens() {
             (b.on, b.t) = (true, 0.01);
             if k % 8 == 0 { w.player.lives = 9; w.player.gems = 0; w.step(&Input::default()); w.events.clear(); }
         }
-        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || weak.contains(&i) || hollow.contains(&i), "seed {n}: {i} opened"); }
+        // A third of the floor may miss one of them: those get a bomb of their own.
+        for _ in 0..4 {
+            for i in weak.iter().filter(|i| !w.floor.tiles[**i].open()).copied().collect::<Vec<_>>() {
+                for d in gem_core::building::SIDES {
+                    let (x, y) = ((i as i32 % w.floor.w + d.0) as f32 + 0.5, (i as i32 / w.floor.w + d.1) as f32 + 0.5);
+                    if w.floor.tile(x, y).open() { w.lab_bomb(x, y); }
+                }
+            }
+            for _ in 0..30 { w.player.lives = 9; w.player.gems = 0; w.step(&Input::default()); w.events.clear(); }
+        }
+        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || !w.floor.tiles[i].open() && !was[i].open() || weak.contains(&i) || hollow.contains(&i) || !may[i].is_nan(), "seed {n}: {i} opened"); }
         // Those that had too little of it get theirs from right beside them.
         for _ in 0..4 { for i in weak.iter().map(|i| *i as i32) { for j in [i - 1, i + 1, i - w.floor.w, i + w.floor.w] {
             if w.floor.tiles[i as usize].open() || !w.floor.tiles[j as usize].open() { continue; }
@@ -169,7 +180,7 @@ fn nothing_else_ever_opens() {
             w.player.lives = 9;
             w.step(&Input::default());
         } } }
-        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || weak.contains(&i) || hollow.contains(&i), "seed {n}: {i} opened"); }
+        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || !w.floor.tiles[i].open() && !was[i].open() || weak.contains(&i) || hollow.contains(&i) || !may[i].is_nan(), "seed {n}: {i} opened"); }
         assert!(weak.iter().all(|i| w.floor.tiles[*i].open()), "and every one of those can");
         w.audit().unwrap();
     }

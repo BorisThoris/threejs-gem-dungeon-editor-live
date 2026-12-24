@@ -7,6 +7,7 @@
 //! 4. bloom and the grade, then the interface, still at that size: the picture,
 //! 5. a whole-number upscale to the window.
 
+mod air;
 mod camera;
 mod crowns;
 mod ether;
@@ -22,8 +23,11 @@ mod lens;
 mod level;
 mod look;
 mod marks;
+mod masonry;
+mod broke;
 pub mod palette;
 mod haze;
+pub mod laid;
 mod pools;
 mod places;
 mod cast;
@@ -39,8 +43,8 @@ use gem_art::Atlas;
 use gem_core::inspect::Lens;
 use gem_core::map::{Biome, Floor, Options};
 use gem_core::{Event, View, World};
-use gem_ui::{Settings, Tex, UiFrame};
-use gpu::{Globals, Gpu, Targets, UiQuad};
+use gem_ui::{Screen, Settings, Tex, UiFrame};
+use gpu::{Globals, Gpu, Late, Targets, UiQuad};
 use grains::Grains;
 use hands::Hands;
 use level::Level;
@@ -62,17 +66,20 @@ pub struct Renderer {
     w: u32, h: u32, scale: u32, ui_scale: u32, hand: f32,
     /// How many grains the trees in sight may come to; 0 is what is right for this card.
     pub wood: u32,
-    atlas: Atlas, level: Level, marks: marks::Marks, haze: haze::Haze, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32,
+    atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32,
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
     pub lens: Lens, /// Which of `STEPS` the scene is drawn at, and who chooses while the player does not.
     step: usize, pace: Pace, /// Seconds the program itself worked on the last frame, where the shell can tell.
     pub work: f32, /// And how long it is since the one before it, uncut; 0 where that is what `frame` is told.
-    pub gap: f32,
+    pub gap: f32, /// Whether figures or programs are still being made, for which no frame is blamed.
+    pub loading: bool, /// Whether the title may keep the page a while: the yard comes next, and nobody touches anything.
+    pub idle: bool,
     grass: grass::Grass, /// Whether this frame has a sky: then the picture is put together by the longer of the two.
     under_sky: bool, /// 0 to 1: how much of the day falls on what the player holds.
     outside: f32, /// Eyes used to the dark, in the first moment under the sky: 1 and then less.
-    dazzled: f32,
+    dazzled: f32, /// Whether it shows nothing of the floor, for that cannot be drawn yet (see `ahead`), and how long nothing was made.
+    bare: bool, breath: f32,
 }
 
 /// Window pixels to one of the game's. `hand` is how many of them make one pixel of a page on a screen held in the hand,
@@ -129,10 +136,10 @@ impl Renderer {
         let targets = gpu.targets(size, STEPS[0].div, None);
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
-            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
+            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
-            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., wood: 0, under_sky: false, outside: 0., dazzled: 0.,
+            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., wood: 0, loading: false, idle: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0.,
         };
         r.offscreen();
         // In a browser what the title does not show is made while it is shown.
@@ -144,8 +151,17 @@ impl Renderer {
     /// Makes one more of the pipelines that were left for later, which may take as long as a frame. Says whether there was one.
     pub fn prepare(&mut self) -> bool {
         let more = self.ether.prepare();
-        if !more { std::cell::LazyCell::force(&self.gpu.pipes.hand); }
+        if !more { self.gpu.late(Late::Hand); }
         more
+    }
+
+    /// The step that suits this device and how long to be content with it, once that is settled and while it is what is drawn.
+    pub fn found(&self) -> Option<(usize, f32)> { self.pace.found().filter(|f| f.0 == self.step) }
+    /// Begins with what was found the last time. Before the first frame.
+    pub fn recall(&mut self, found: (usize, f32)) {
+        self.pace.recall(found);
+        self.step = self.pace.step();
+        self.targets = self.gpu.targets(self.targets.size, STEPS[self.step].div, None);
     }
 
     fn offscreen(&mut self) {
@@ -195,6 +211,7 @@ impl Renderer {
         // While one picture turns into another nothing is as usual, and what is being poured must stay the size it is.
         let pouring = self.ether.pouring();
         if pouring || chosen > 0 { self.pace.rest(); }
+        self.pace.loading(self.loading);
         let step = self.pace.frame(gap, self.work);
         let step = (chosen as usize).checked_sub(1).unwrap_or(step).min(STEPS.len() - 1);
         // GEM_QUALITY=1 and up draws as if the player had chosen it, for pictures and for timing.
@@ -216,6 +233,8 @@ impl Renderer {
         self.ui_scale = settings.ui_scale.max(1);
 
         // --- what there is to see
+        // The title's floor is one of the dungeon's, but nobody has cut an alcove into it.
+        if self.on_title != world.is_none() { self.level.at(f32::NEG_INFINITY); }
         if self.on_title != world.is_none() { self.on_title = world.is_none(); self.fx.clear(); self.cam.forget(); self.hands.forget(); }
         if world.is_none() && self.title.is_none() {
             let mut f = Floor::generate(7, 3, Options::default());
@@ -242,6 +261,7 @@ impl Renderer {
         let fresh = self.level.update(floor);
         if fresh { self.gpu.send_highs(&self.level.highs); }
         let hazy = self.haze.follow(world, &mut self.level, fresh);
+        self.broke.follow(world.map(|w| &w.building), floor, fresh || new);
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
 
         self.grains.wood = if self.wood == 0 { STEPS[self.step].wood } else { self.wood };
@@ -253,6 +273,7 @@ impl Renderer {
             self.grains.blow(e, ground);
             if let (gem_core::Ev::Arc, Some(w)) = (e.kind, world) { self.pools.strike(w, e.x, e.y); }
         }
+        self.cam.calm = settings.calm;
         match (world, &title) {
             (Some(w), _) => self.cam.follow(w, view, alpha, dt, settings.bob),
             (None, Some((f, path))) => self.cam.stroll(f, path, self.time, dt),
@@ -275,15 +296,17 @@ impl Renderer {
         if self.grass.frame(world, &self.level, eye, dt) { self.gpu.send_blades(&self.grass.blades); }
         if let Some(w) = world.filter(|w| w.floor.under_sky(eye[0], eye[1])) { let l = &self.level; self.fx.open_air(w, eye, dt, |x, y| l.ground_at(x, y)); }
         else { self.fx.air(biome, eye[0] - 8., eye[1] - 8., 16., 16., dt); }
+        if let Some(w) = world { self.fx.breath(w, eye, self.cam.fwd, dt); }
         self.fx.step(dt, floor, time);
         self.pools.frame(&self.gpu, world, self.lens, dt);
         self.scene.note(events);
         self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
+        if let Some(w) = world { pools::wakes(w, &mut self.scene.marks); }
         if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
         self.grains.end(&self.gpu, &self.cam);
         self.fx.draw(&mut self.scene.marks, &self.cam);
 
-        let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, ui, ui_scale: self.ui_scale as f32, calm: settings.calm, weak: settings.touch_controls, struck: &self.pools.sparks, dt };
+        let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, ui, ui_scale: self.ui_scale as f32, calm: settings.calm, weak: settings.touch_controls, struck: &self.pools.sparks, broke: &self.broke.bits, dt };
         self.ether.frame(&self.gpu, &self.targets, &now, events);
 
         // --- one buffer for every instance
@@ -302,15 +325,16 @@ impl Renderer {
         self.gpu.send_instances(&self.bytes);
         if self.map_version != Some(ui.map.version) { self.map_version = Some(ui.map.version); self.gpu.send_map(ui.map.w, ui.map.h, &ui.map.rgba); }
 
+        self.bare = self.ahead(ui.screen, floor.is_land(), dt);
         let g = &self.grade;
-        let [wind, fall, soak] = grass::weather(world, self.lens, settings.calm, settings.flashes);
+        let [wind, fall, soak, warmth] = grass::weather(world, self.lens, settings.calm, settings.flashes);
         let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), world.map_or(0.25, |w| w.sky.cloud)));
         self.under_sky = up.is_some();
         let mut day = up.unwrap_or_default();
         let omens = world.filter(|_| up.is_some()).map_or([0.; 4], |w| sky::omens(&w.sky));
         day.redden(omens[0]);
         // It is over in a second and a half; without flashes, and by less motion, there is none of it.
-        self.dazzled = sky::blink(self.dazzled, dt, self.ether.pouring());
+        if !self.bare { self.dazzled = sky::blink(self.dazzled, dt, self.ether.pouring()); }
         let dazzle = if up.is_some() && settings.flashes && !settings.calm { self.dazzled * self.dazzled * 1.8 * world.map_or(0., |w| w.sky.light()) } else { 0. };
         let gloom = world.map_or(0., |w| ((w.player.gloom_until - w.time) * 0.5).clamp(0., 1.));
         let last = world.map_or(0., |w| if w.player.lives == 1 { 0.32 + 0.16 * (time * 4.2).sin() } else { 0. });
@@ -335,7 +359,7 @@ impl Renderer {
             air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, self.outside, world.map_or(0., |w| w.hour()) / 24. * std::f32::consts::TAU],
             sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, !self.level.highs.is_empty() as u8 as f32), moon: c3(day.moon, self.level.top),
             under: self.scene.under,
-            wind, fall, soak, crowns: world.map_or([[0.; 4]; 32], |w| crowns::near(w, &self.level, eye, day.to, STEPS[self.step].crowns)),
+            wind, fall, soak, warmth, crowns: world.map_or([[0.; 4]; 32], |w| crowns::near(w, &self.level, eye, day.to, STEPS[self.step].crowns)),
             fair: day.tints, ill: day.tints, omens, falls: [[0.; 4]; 8],
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
@@ -361,7 +385,35 @@ impl Renderer {
         Ok(())
     }
 
-    fn record(&mut self, window: &TextureView, at: [u64; 5], n: [u32; 5]) {
+    /// Whether something is still to be made before this floor can be drawn. Whoever shows it for the first time shows the dark card
+    /// until it is not (`gem_ui::Ui::wait`).
+    pub fn lacks(&self, f: &Floor) -> bool { self.gpu.to_make(|_| true).is_some() && { let (sky, high) = (f.is_land(), Level::wide(f)); self.gpu.to_make(|k| k.wanted(sky, high)).is_some() } }
+
+    /// Makes the programs that not every floor is drawn with (`gpu::Late`) while nothing moves that could stumble: behind the dark card
+    /// that names a floor, and the longest at the title while it is `idle`. One at a time, with a breath between them and never in a
+    /// pour. Whoever puts the card away before the last is made waits for the rest behind it. Returns whether the card stands alone
+    /// until then.
+    fn ahead(&mut self, screen: Screen, sky: bool, dt: f32) -> bool {
+        // At the title a press must have time to be heard between two of them.
+        const BREATH: (f32, f32) = (0.1, 0.5);
+        self.breath += dt;
+        let title = screen == Screen::Title && self.idle;
+        if screen != Screen::Floor && !title { return false; }
+        let high = !self.level.highs.is_empty();
+        let these = |k: Late| if title { k.on_title() } else { k.wanted(sky, high) };
+        let Some(next) = self.gpu.to_make(these) else { return false };
+        if !self.ether.pouring() && self.breath > if title { BREATH.1 } else { BREATH.0 } {
+            self.gpu.late(next);
+            self.breath = 0.;
+            // A long frame that says nothing about the card. The title goes on being judged, or its step would come in the yard.
+            if !title { self.pace.rest(); }
+        }
+        !title && self.gpu.to_make(these).is_some()
+    }
+
+    fn record(&mut self, window: &TextureView, at: [u64; 5], mut n: [u32; 5]) {
+        if self.bare { (n[1], n[2]) = (0, 0); }
+        let high = !self.level.highs.is_empty();
         let timed = self.gpu.clock.as_mut().is_some_and(|c| c.due());
         let (g, t) = (&self.gpu, &self.targets);
         let mut e = g.device.create_command_encoder(&CommandEncoderDescriptor::default());
@@ -390,15 +442,17 @@ impl Renderer {
             }
             if n[0] > 0 { p.set_pipeline(&g.pipes.sprite); p.set_vertex_buffer(0, g.instances.slice(..at[0])); p.draw(0..6, 0..n[0]); draws += 1; }
             if g.blades.1 > 0 { p.set_pipeline(&g.pipes.grass); p.set_vertex_buffer(0, g.blades.0.slice(..)); p.draw(0..12, 0..g.blades.1); draws += 1; }
-            for k in level::Program::ALL { let own = &g.slabs.1[k as usize]; if !own.is_empty() { p.set_pipeline(g.slabs_by(k)); p.set_vertex_buffer(0, g.slabs.0.slice(..)); p.draw(0..6, own.clone()); draws += 1; } }
+            for k in level::Program::ALL.into_iter().filter(|_| !self.bare) { let own = &g.slabs.1[k as usize]; if !own.is_empty() { p.set_pipeline(g.slabs_by(k)); p.set_vertex_buffer(0, g.slabs.0.slice(..)); p.draw(0..6, own.clone()); draws += 1; } }
         }
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("light"), color_attachments: &[clear(&t.light, black)], ..Default::default() });
             p.set_bind_group(0, &g.common, &[]);
             p.set_bind_group(1, &t.to_light, &[]);
-            p.set_pipeline(&g.pipes.light);
-            if n[1] > 0 { p.set_vertex_buffer(0, g.instances.slice(at[0]..at[1])); p.draw(0..6, 0..n[1]); draws += 1; }
+            if n[1] > 0 { p.set_pipeline(if high { g.late(Late::LightHigh) } else { &g.pipes.light }); p.set_vertex_buffer(0, g.instances.slice(at[0]..at[1])); p.draw(0..6, 0..n[1]); draws += 1; }
         }
+        // Under a lens there is no air to see.
+        let much = if self.lens == Lens::Off && !self.bare { air::much() } else { air::Much::Off };
+        if much != air::Much::Off { draws += air::gather(&mut e, g, t, if high { g.late(Late::AirHigh) } else { &g.pipes.air.lamp }, g.instances.slice(at[0]..at[1]), n[1]); }
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor {
                 label: Some("scene"), color_attachments: &[clear(&t.scene, black)],
@@ -406,12 +460,15 @@ impl Renderer {
             });
             p.set_bind_group(0, &g.common, &[]);
             p.set_bind_group(1, &t.to_compose, &[]);
-            p.set_pipeline(if self.under_sky { g.compose_above() } else { &g.pipes.compose });
-            p.draw(0..3 * 2, 0..1);
-            draws += 1;
-            if n[2] > 0 { p.set_pipeline(&g.pipes.fx); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
+            if !self.bare {
+                p.set_pipeline(if self.under_sky { g.late(Late::ComposeAbove) } else { &g.pipes.compose });
+                p.draw(0..3 * 2, 0..1);
+                draws += 1;
+            }
+            if much != air::Much::Off { draws += air::lay(&mut p, g, t, much); }
+            if n[2] > 0 { p.set_pipeline(if high { g.late(Late::FxHigh) } else { &g.pipes.fx }); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
             draws += self.ether.in_world(&mut p);
-            if n[3] > 0 { p.set_pipeline(&g.pipes.hand); p.set_vertex_buffer(0, g.instances.slice(at[2]..at[3])); p.draw(0..6, 0..n[3]); draws += 1; }
+            if n[3] > 0 { p.set_pipeline(g.late(Late::Hand)); p.set_vertex_buffer(0, g.instances.slice(at[2]..at[3])); p.draw(0..6, 0..n[3]); draws += 1; }
         }
         let steps = [(&g.pipes.pick, 0, 0), (&g.pipes.down, 1, 1)];
         for (pipe, from, to) in steps {
@@ -475,6 +532,7 @@ impl Renderer {
 
 #[cfg(test)]
 mod tests {
+    use super::gpu::Late;
     use std::collections::HashMap;
 
     /// What the program writes and what the shaders read is one list: another order still compiles, and draws nonsense.
@@ -483,7 +541,7 @@ mod tests {
         use crate::gpu::Globals;
         use std::mem::offset_of;
         macro_rules! at { ($($f:ident),+) => { vec![$((stringify!($f).trim_end_matches('_'), offset_of!(Globals, $f))),+] } }
-        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, crowns, fair, ill, omens, falls);
+        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, crowns, fair, ill, omens, falls);
         let module = naga::front::wgsl::parse_str(include_str!("shaders/common.wgsl")).unwrap();
         let (members, span) = module.types.iter().find_map(|(_, t)| match &t.inner { naga::TypeInner::Struct { members, span } if t.name.as_deref() == Some("Globals") => Some((members, *span)), _ => None }).unwrap();
         let theirs: Vec<(&str, usize)> = members.iter().map(|m| (m.name.as_deref().unwrap().trim_end_matches('_'), m.offset as usize)).collect();
@@ -519,6 +577,8 @@ mod tests {
                 let mut out = String::new();
                 let mut w = glsl::Writer::new(&mut out, &module, &info, &options, &pipeline, naga::proc::BoundsCheckPolicies::default()).unwrap_or_else(|e| panic!("{name}/{}: {e}", entry.name));
                 w.write().unwrap_or_else(|e| panic!("{name}/{}: {e}", entry.name));
+                // GEM_GLSL=folder keeps them, for whoever wants to time a compiler on one.
+                if let Ok(dir) = std::env::var("GEM_GLSL") { std::fs::write(format!("{dir}/{name}.{}.glsl", entry.name), &out).unwrap(); }
                 all.push((name, entry.name.clone(), out));
             }
         }
@@ -566,10 +626,19 @@ mod tests {
         assert_eq!((written_out(once), written_out(twice)), (16, 32));
     }
 
+    /// What is made late is found by its place at the end of the list.
+    #[test]
+    fn what_is_made_late_is_last_in_the_list() {
+        assert_eq!(Late::ALL.map(|k| k.shader().0), ["compose above", "light high", "fx high", "air high", "level", "hand"]);
+        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5]);
+        assert_eq!(Late::ALL.map(|k| k.wanted(true, false)), [true, false, false, false, true, true]);
+        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false]);
+    }
+
     /// In the browser on Windows a program takes Direct3D the longer to make the more there is of it written out; how long its text is
     /// says little. Measured on 23 December 2026 on a 9950X3D with WebGL2: under 8 000 no more than 0.4 s, 30 000 about 2.5 s, 48 000 some 4 to 10 s
     /// and 61 000 up to 18 s, and nobody sees a picture before that. Whoever comes over the limit calls what is long from one
-    /// place instead of two, or gives it a shader of its own that is made when it is first wanted (`Gpu::compose_above`).
+    /// place instead of two, or gives it a shader of its own that is made when it is first wanted (`Gpu::late`).
     #[test]
     fn no_shader_takes_direct3d_long() {
         const LIMIT: usize = 10_000;

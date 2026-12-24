@@ -26,7 +26,8 @@ pub struct Tuft { pub sort: Sort, pub high: f32, pub full: f32, pub worn: f32, p
 #[derive(Clone, Default)]
 pub struct Green { /// One for each tile of the floor, or none at all where nothing of the kind grows.
     pub tufts: Vec<Tuft>, /// Goes up whenever any of it looks otherwise.
-    pub rev: u32, next: usize, under: usize }
+    pub rev: u32, next: usize, under: usize, /// How green all of it is that no warm ground keeps so: `season::sward_at`.
+    pub fresh: f32 }
 
 fn dice(seed: u32, a: u32, b: u32) -> f32 { let h = (seed ^ a.wrapping_mul(0x85eb_ca6b) ^ b.wrapping_mul(0xc2b2_ae35)).wrapping_mul(0x9e37_79b1); let h = (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d); ((h ^ h >> 13) >> 8) as f32 / 16777216. }
 fn lumps(seed: u32, x: f32, y: f32) -> f32 {
@@ -39,7 +40,6 @@ fn lumps(seed: u32, x: f32, y: f32) -> f32 {
 
 pub fn is_tree(k: ThingKind) -> bool { matches!(k, ThingKind::Oak | ThingKind::Pine | ThingKind::Birch) }
 /// Everything that is a thing and grew.
-/// What stands by its own roots.
 pub fn is_wood(k: ThingKind) -> bool { is_tree(k) || matches!(k, ThingKind::Bush | ThingKind::Stump | ThingKind::Log) }
 
 impl Floor {
@@ -83,7 +83,7 @@ impl Floor {
     pub(crate) fn plant_land(&mut self, seed: u32) {
         let soil = self.soil.clone();
         let (w, woods) = (self.w, Floor::woods(seed));
-        self.plant(seed, 1., |x, y| match soil[(y as i32 * w + x as i32) as usize] { Soil::Wood => 0.35 + 0.65 * woods(x, y), Soil::Meadow => 0.3 * (woods(x, y) - 0.3).max(0.02), Soil::Marsh => 0.15, Soil::Rock => 0.08, _ => 0. });
+        self.plant(seed, 1., |x, y| if crate::country::bare(x, y) { 0. } else { match soil[(y as i32 * w + x as i32) as usize] { Soil::Wood => 0.35 + 0.65 * woods(x, y), Soil::Meadow => 0.3 * (woods(x, y) - 0.3).max(0.02), Soil::Marsh => 0.15, Soil::Rock => 0.08, _ => 0. } });
     }
     /// How a wood lies over open ground, for whoever has no better idea: thick here and there, clear between.
     pub fn woods(seed: u32) -> impl Fn(f32, f32) -> f32 { move |x, y| ((lumps(seed ^ 0x51, x / 9., y / 9.) - 0.42) * 3.2).clamp(0., 1.).max(0.06) }
@@ -92,7 +92,7 @@ impl Floor {
 impl World {
     /// Grass where the sky is open. It is higher away from where people walk, and by water it is reeds.
     pub(crate) fn green_lay(&mut self) {
-        self.green = Green { rev: self.green.rev + 1, under: usize::MAX, ..Default::default() };
+        self.green = Green { rev: self.green.rev + 1, under: usize::MAX, fresh: crate::season::sward_at(self.sky.days(), 0.), ..Default::default() };
         if !self.sky.on { return; }
         let (f, seed) = (&self.floor, self.floor.seed ^ 0x6a55);
         let mut all = vec![Tuft::default(); f.tiles.len()];
@@ -105,12 +105,13 @@ impl World {
             if matches!(soil, Soil::Built | Soil::Path) || matches!(soil, Soil::Rock | Soil::Shore) && !near(1) && k < 0.9 { continue; }
             let shade = shade || soil == Soil::Wood && m > 0.6;
             let sort = if (near(1) || soil == Soil::Marsh && n > 0.55) && m > 0.35 { Sort::Reed } else if shade && m > 0.45 { Sort::Fern } else if n > 0.6 && !shade { Sort::Flowers } else if n + 0.2 * k > 0.2 { Sort::Grass } else { Sort::Bare };
-            // Low ground is damp and so is what lies by water, and grass gets higher there.
-            let (mut sum, mut many) = (0., 0.);
-            for b in -2..=2 { for a in -2..=2 { let p = (x + a as f32 * 1.5, y + b as f32 * 1.5); if f.tile(p.0, p.1).open() { (sum, many) = (sum + f.ground_at(p.0, p.1), many + 1.); } } }
-            let hollow = if many > 0. { sum / many - f.ground[i] } else { 0. };
+            // Low ground is damp and so is what lies by water, and a hilltop is dry.
+            // A cliff near by says no more than a bank does.
+            let (mut sum, mut many, here) = (0., 0., f.ground_at(x, y));
+            for b in -2..=2 { for a in -2..=2 { let p = (x + a as f32 * 1.5, y + b as f32 * 1.5); if f.tile(p.0, p.1).open() { (sum, many) = (sum + (f.ground_at(p.0, p.1) - here).clamp(-0.5, 0.5), many + 1.); } } }
+            let hollow = if many > 0. { sum / many } else { 0. };
             let damp = (0.35 + 0.4 * (n - 0.5) + hollow * HOLLOWS + if near(1) { 0.5 } else if near(3) { 0.3 } else { 0. } + if shade { 0.15 } else { 0. }).clamp(0., 1.);
-            let full = match sort { Sort::Bare => 0., Sort::Grass => (0.25 + 0.6 * n * (0.7 + 0.3 * k) + 0.7 * (damp - 0.5).max(0.)).min(1.), Sort::Flowers => 0.35 + 0.2 * k, Sort::Fern => 0.6 + 0.2 * k, Sort::Reed => 0.8 + 0.2 * k };
+            let full = match sort { Sort::Bare => 0., Sort::Grass => (0.1 + 0.35 * n * (0.7 + 0.3 * k) + 0.55 * damp).min(1.), Sort::Flowers => 0.35 + 0.2 * k, Sort::Fern => 0.6 + 0.2 * k, Sort::Reed => 0.8 + 0.2 * k };
             all[i] = Tuft { sort, high: full, full, worn: 0., burnt: 0., damp };
         }
         self.green.tufts = all;
@@ -129,18 +130,22 @@ impl World {
     /// How much is left of a footstep.
     pub(crate) fn green_hush(&self, x: f32, y: f32) -> f32 { 1. - HUSH * self.tuft(x, y).high }
     /// How dry everything out here is: 0 in the wet, 1 after a fair day.
-    fn dry(&self) -> f32 { ((0.5 - self.sky.soaked) * 2.5).clamp(0., 1.) * (1. - self.sky.lying) }
+    fn dry(&self, x: f32, y: f32) -> f32 { ((0.5 - self.sky.soaked) * 2.5).clamp(0., 1.) * (1. - self.snow_at(x, y)) }
+    /// How green what grows is there, 0 straw to 1.
+    pub fn green_fresh(&self, x: f32, y: f32) -> f32 { self.green.fresh.max(KEPT_GREEN * self.sky.hearth(x, y)) }
     /// How long what grows on a tile would burn, in seconds.
     pub(crate) fn green_fuel(&self, tx: i32, ty: i32) -> f32 {
         if self.green.tufts.is_empty() { return 0.; }
         let t = self.tuft(tx as f32 + 0.5, ty as f32 + 0.5);
         let wood = if self.trees_on(tx, ty).next().is_some() { TREE_BURNS } else { 0. };
-        wood.max(if t.high > 0.12 { GRASS_BURNS * t.high * self.dry() } else { 0. })
+        let dry = self.dry(tx as f32 + 0.5, ty as f32 + 0.5);
+        wood.max(if t.high > 0.12 { GRASS_BURNS * t.high * dry } else { 0. }).max(self.litter_fuel(tx, ty) * dry)
     }
     /// Grass does not hand on fire as readily as oil: green grass hardly at all, dry grass well enough.
     pub(crate) fn green_slows(&self, tx: i32, ty: i32) -> f32 { if self.green.tufts.is_empty() { return 1.; } let t = self.tuft(tx as f32 + 0.5, ty as f32 + 0.5); if t.sort == Sort::Bare { 1. } else { CATCHES.0 + CATCHES.1 * t.high } }
     fn trees_on(&self, tx: i32, ty: i32) -> impl Iterator<Item = usize> + '_ { self.floor.things.iter().filter(move |t| !t.gone && is_tree(t.kind) && t.x.floor() as i32 == tx && t.y.floor() as i32 == ty).map(|t| t.id) }
     pub(crate) fn green_burnt(&mut self, tx: i32, ty: i32) {
+        self.litter_burnt(tx, ty);
         if self.green.tufts.is_empty() { return; }
         let i = self.floor.idx(tx as f32 + 0.5, ty as f32 + 0.5);
         let t = &mut self.green.tufts[i];
@@ -149,9 +154,10 @@ impl World {
     /// Somebody bites it off. Says how much there was.
     pub fn green_graze(&mut self, x: f32, y: f32, by: f32) -> f32 {
         if self.green.tufts.is_empty() { return 0.; }
-        let i = self.floor.idx(x, y);
+        let (i, snow) = (self.floor.idx(x, y), self.snow_at(x, y));
         let t = &mut self.green.tufts[i];
-        let had = t.high.min(by);
+        // Under snow there is little to be had.
+        let had = t.high.min(by * (1. - 0.8 * snow));
         t.high -= had;
         if had > 0. { self.green.rev += 1; }
         had
@@ -194,16 +200,20 @@ impl World {
         if i != self.green.under { self.green.under = i; let (x, y) = (self.player.x, self.player.y); self.green_trod(x, y, 1.); }
         // A few tiles a step come on by as much as they have in the time since they were last looked at.
         let n = self.green.tufts.len();
+        if self.green.next + GROWN_AT_ONCE >= n { self.green.fresh = crate::season::sward_at(self.sky.days(), 0.); }
         let secs = n as f32 / GROWN_AT_ONCE as f32 * DT;
         let much = secs * (1. + self.sky.soaked) * if self.sky.warm > 4. { 1. } else { 0.1 };
         for _ in 0..GROWN_AT_ONCE {
             self.green.next = (self.green.next + 1) % n;
+            // Straw does not grow, and what is left of it in winter lies low.
+            let (x, y) = ((self.green.next as i32 % self.floor.w) as f32 + 0.5, (self.green.next as i32 / self.floor.w) as f32 + 0.5);
+            let fresh = self.green_fresh(x, y);
             let t = &mut self.green.tufts[self.green.next];
             if t.sort == Sort::Bare { continue; }
             let was = (t.high * 16.) as i32;
             t.worn = (t.worn - secs / WORN_LASTS).max(0.);
             t.burnt = (t.burnt - much / BURNT_LASTS).max(0.);
-            t.high = (t.high + much / GROWS * (1. - 0.6 * t.burnt)).min(t.full * (1. - t.worn)).max(0.);
+            t.high = (t.high + much / GROWS * (1. - 0.6 * t.burnt) * fresh).min(t.full * (1. - t.worn) * (0.55 + 0.45 * fresh)).max(0.);
             if (t.high * 16.) as i32 != was { self.green.rev += 1; }
         }
         self.trees_burn();
@@ -223,7 +233,7 @@ impl World {
             let mut g = Grain::dust(x, y, 2., ((tx - x) * 0.8, (ty - y) * 0.8, 0.8), Stuff::Leaf, [240, 120, 40]);
             g.heat = 1.;
             self.free(g);
-            if r(3) < SPARKS * self.dry() && clear(&self.floor, x, y, tx, ty, false) { let by = self.lit_by(f.x, f.y); self.ignite_by(tx, ty, 0., by); }
+            if r(3) < SPARKS * self.dry(x, y) && clear(&self.floor, x, y, tx, ty, false) { let by = self.lit_by(f.x, f.y); self.ignite_by(tx, ty, 0., by); }
         }
     }
 

@@ -120,6 +120,27 @@ fn a_slope_draws_a_falling_tree_down_it() {
     assert!(west(slope) > west(flat) + 0.05 && slope.0 < -0.3, "{flat:?}, {slope:?}");
 }
 #[test]
+fn no_tree_hides_the_stream_or_the_first_look_at_the_lake() {
+    for seed in [1, 7, 61] {
+        let w = World::lab_land(seed);
+        let grown: Vec<_> = w.floor.things.iter().filter(|t| gem_core::green::is_tree(t.kind) || t.kind == ThingKind::Bush).map(|t| (t.x, t.y)).collect();
+        assert!(grown.len() > 40, "{}", grown.len());
+        for (x, y) in grown {
+            assert!((x - 77.).hypot(y - 18.5) >= 5. && !((65. ..77.).contains(&x) && (49. ..56.).contains(&y)), "seed {seed}: {x} {y}");
+            assert!(gem_core::country::STREAM.iter().all(|p| (p.0 - x).hypot(p.1 - y) >= 2.), "seed {seed}: {x} {y}");
+        }
+    }
+}
+#[test]
+fn a_meadow_in_midwinter_is_low_and_pale_but_not_over_warm_ground() {
+    let mut w = World::lab_glade(3, FAIR);
+    let was = grass(&w);
+    w.sky_warms(22.5, 26.5, 3.);
+    w.lab_year(3.2);
+    run(&mut w, 60., Input::default());
+    assert!(w.green_fresh(10.5, 26.5) < 0.2 && w.green_fresh(22.5, 26.5) > 0.8 && grass(&w) < was * 0.8, "{} {} {was} to {}", w.green_fresh(10.5, 26.5), w.green_fresh(22.5, 26.5), grass(&w));
+}
+#[test]
 fn grass_is_higher_where_it_is_damp() {
     let w = World::lab_land(7);
     let mean = |lo: f32, hi: f32| { let all: Vec<f32> = w.green.tufts.iter().filter(|t| t.sort == Sort::Grass && (lo..hi).contains(&t.damp)).map(|t| t.full).collect(); assert!(all.len() > 30, "{} from {lo} to {hi}", all.len()); all.iter().sum::<f32>() / all.len() as f32 };
@@ -161,14 +182,15 @@ fn grass_is_mown_and_trodden_and_grows_again() {
 fn dry_grass_burns_with_the_wind_and_wet_grass_does_not() {
     let burnt = |seed, w: Weather, soaked: f32| { let mut g = World::lab_glade(seed, w); g.sky.soaked = soaked; (g.player.x, g.player.y) = (4., 40.); g.player.lives = 9; g.lab_light(22.5, 26.5); let mut most = 0; for _ in 0..60 { run(&mut g, 1., Input::default()); most = most.max(g.fires.len()); } (g.green.tufts.iter().filter(|t| t.burnt > 0.).count(), most) };
     let (mut calm, mut windy, mut wet) = (0, 0, 0);
-    for seed in 0..6 {
+    // How far one fire gets is luck; what wind does to it shows over many.
+    for seed in 0..18 {
         let (a, b, c) = (burnt(seed, FAIR, 0.), burnt(seed, Weather { wind: 6., ..FAIR }, 0.), burnt(seed, FAIR, 1.));
         println!("calm {a:?} windy {b:?} wet {c:?}");
         calm += a.0; windy += b.0; wet += c.0;
     }
-    assert!(calm > 12 && windy > calm && wet <= 6, "{calm} {windy} {wet}");
+    assert!(calm > 36 && windy > calm && wet <= 18, "{calm} {windy} {wet}");
     // A meadow does not all go at once, nor every time.
-    assert!(calm < 6 * 400, "{calm}");
+    assert!(calm < 18 * 400, "{calm}");
 }
 #[test]
 fn a_tree_that_burns_leaves_a_black_stump_or_falls() {

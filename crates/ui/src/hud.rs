@@ -12,8 +12,11 @@ use gem_core::map::MobKind;
 use gem_core::tuning::{self, ALARM_MAX};
 use gem_core::{Charge, Ev, Event, Mode};
 use gem_matter::breaks::Breaks;
+use std::borrow::Cow;
 
-struct Caption { ev: Ev, text: &'static str, x: f32, y: f32, t: f32 }
+/// Nearer than this a sound has no side.
+const UNDERFOOT: f32 = 0.5;
+struct Caption { ev: Ev, text: Cow<'static, str>, x: f32, y: f32, t: f32 }
 
 pub struct Hud {
     captions: Vec<Caption>, pub clock: f32,
@@ -22,15 +25,17 @@ pub struct Hud {
     /// Seconds since each of these happened.
     pub gems_t: f32, pub lives_t: f32, pub grin: f32, pub hurt: f32, pub hit: f32, pub kill: f32,
     /// Where the last blow came from, and where whoever is hunting you was last.
-    pub hurt_at: (f32, f32), pub hunter: (f32, f32),
+    pub hurt_at: (f32, f32), pub hunter: (f32, f32), /// Whose blow that was, if whoever dealt it stands there.
+    pub hurt_by: Option<u32>,
     /// How far down the lines at the top of the screen reach, for whatever comes under them.
     pub low: f32, /// How much of a fire is close by, 0..=1.
     pub warm: f32, /// Where the inspector starts, or the way into it.
-    pub panel_y: f32,
+    pub panel_y: f32, /// The wound last heard of, and how long ago.
+    pub ail: Option<(gem_core::wounds::Ail, f32)>,
 }
 
 impl Default for Hud {
-    fn default() -> Hud { Hud { captions: vec![], clock: 0., met: false, oil: 0., gems: 0, lives: 0, chase: 0., gems_t: 9., lives_t: 9., grin: 9., hurt: 9., hit: 9., kill: 9., hurt_at: (0., 0.), hunter: (0., 0.), low: 8., warm: 0., panel_y: 8. } }
+    fn default() -> Hud { Hud { captions: vec![], clock: 0., met: false, oil: 0., gems: 0, lives: 0, chase: 0., gems_t: 9., lives_t: 9., grin: 9., hurt: 9., hit: 9., kill: 9., hurt_at: (0., 0.), hunter: (0., 0.), hurt_by: None, low: 8., warm: 0., panel_y: 8., ail: None } }
 }
 
 /// What a sound says when captions are on, and how far off it still deserves a line.
@@ -44,17 +49,22 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         WispCalls => ("a voice, calling", 24.), Draft => ("a draft, whistling", 8.), Dart => ("a dart, loosed", 12.), SpikesArm => ("spikes grinding", 6.), FlagCrack => ("the floor cracks", 6.),
         BarHit => ("planks splintering", 40.), GrateDrop => ("a grate slams", 30.), GrateLift => ("a grate lifts", 14.), BombTick => ("a fuse, hissing", 14.), Boom => ("an explosion", 99.), DoorFall => ("a door falling in", 20.), WallFall | RoofFall => ("stone coming down", 24.), PillarGives => ("stone groaning overhead", 16.), Echo => ("a clatter, far off", 99.),
         SnareSprung => ("a wire snaps tight", 40.), BossStrike => ("the floor is struck", 99.), CrownLoses => ("a great plate, falling", 99.), CrownReels => ("something huge, dragging stone", 99.), HeatUp => ("the whole floor shifts", 99.), HuskRise => ("something wet stands up", 16.), Knit => ("a wound closing", 8.), Ignite => ("fire taking hold", 14.), Freeze => ("water, creaking", 8.), IceBreaks => ("ice breaking", 12.), Pull => ("the Warden, breathing in", 6.),
+        Wound => ("your own breath, catching", 2.), Eased => ("your breath, easing", 2.),
         Holds => ("the roof, settling", 12.),
         PieceDown => ("something heavy coming down", 14.), ComesApart => ("something breaking", 14.),
         Sicken => ("somebody retching", 8.), Soothe => ("a wound closing", 8.), Cough => ("coughing", 10.), Flash => ("the air going off", 40.),
         Wake => ("iron straightening itself", 12.), Devour => ("something being swallowed", 8.),
         Groan => ("something creaks, giving way", 8.),
+        Knock => ("a knock on iron", 99.),
         Tread => ("footsteps, after you", 9.),
         Swell => ("something stretching", 6.), Burst => ("a soft burst", 12.),
         Grind => ("stone, going over stone", 14.), Ratchet => ("clockwork, ticking", 12.), Slosh => ("something wet, dragging itself", 9.),
         GroundCracks => ("the ground, cracking", 9.), GroundGives => ("ground falling in", 24.), TrapBreaks => ("a trap, coming apart", 8.), TrapJams => ("a trap, straining", 8.), BarsGive => ("bars giving", 14.), PanMoves => ("a weight on stone", 9.),
         Cry => ("a small cry", 9.), Click => ("clicking, and then a silence", 12.), Clamp => ("a shell, shutting on stone", 7.), Thunder => ("thunder", 60.),
-        Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.),
+        HavenHolds => ("the noise of the floor, shut out", 9.), HavenWavers => ("a flame, guttering", 9.),
+        Seethe => ("slag, spitting", 11.), Shiver => ("glass, singing under its breath", 12.), Rustle => ("dry stems, moving", 9.), Clatter => ("boards, knocking together", 9.),
+        Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Crunch => ("something breaking under iron", 10.), Skids => ("a point, sliding off iron", 10.), Blocked => ("a shield, taking a blow", 10.), Splits => ("boards, splitting", 12.), Snaps => ("a blade, snapping", 12.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.),
+        Looms => ("a blow drawn back", 8.),
         Toll => ("a great bell", 99.),
         Flood => ("a gate gives, and something is coming", 30.), Creak => ("wood, straining", 12.),
         _ => return None,
@@ -63,10 +73,10 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
 
 impl Hud {
     #[cfg(test)]
-    pub fn captioned(&self) -> Vec<&str> { self.captions.iter().map(|c| c.text).collect() }
+    pub fn captioned(&self) -> Vec<&str> { self.captions.iter().map(|c| &*c.text).collect() }
     pub fn events(&mut self, w: &World, events: &[Event]) {
         for e in events {
-            match e.kind { Ev::Hurt => (self.hurt, self.hurt_at) = (0., (e.x, e.y)), Ev::Hit => self.hit = 0., Ev::Kill => self.kill = 0., _ => {} }
+            match e.kind { Ev::Hurt => (self.hurt, self.hurt_at, self.hurt_by) = (0., (e.x, e.y), w.mobs.iter().find(|m| !m.gone && (m.x - e.x).hypot(m.y - e.y) < 0.2).map(|m| m.id)), Ev::Hit => self.hit = 0., Ev::Kill => self.kill = 0., Ev::Wound => self.ail = gem_core::wounds::Ail::ALL.get(e.cells as usize).map(|a| (*a, 0.)), _ => {} }
             let Some((text, far)) = caption(e.kind).or((e.kind == Ev::Shift && e.n > 0.5).then_some(("something loose inside", 6.))) else { continue };
             if (e.x - w.player.x).hypot(e.y - w.player.y) > far { continue; }
             // Whoever minds its own business may walk about.
@@ -78,6 +88,8 @@ impl Hud {
                 Ev::ComesApart => match gem_matter::Stuff::ALL.get(e.n as usize).map(|s| s.breaks()) { _ if e.n as usize == gem_matter::Stuff::Bone as usize => "bone breaking", Some(Breaks::Blocks) => "stone breaking", Some(Breaks::Splinters) => "wood breaking", Some(Breaks::Shatters) => "something shattering", _ => text },
                 _ => text,
             };
+            // The Warden's count is counted along.
+            let text = if e.kind == Ev::Knock { Cow::Owned(format!("{text}: {}", e.n as u32)) } else { Cow::Borrowed(text) };
             // The same sound again only moves its line.
             if let Some(c) = self.captions.iter_mut().find(|c| c.ev == e.kind) { (c.text, c.x, c.y, c.t) = (text, e.x, e.y, c.t.min(0.3)); continue; }
             if self.captions.len() >= 4 { self.captions.remove(0); }
@@ -151,7 +163,7 @@ pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f3
 /// How much of a swing or a shove is still to recover, 1 to 0.
 pub fn recovering(w: &World, shove: bool) -> f32 {
     let p = &w.player;
-    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY) } else { (p.ready_at - w.time, p.gear.bound.takes(p.weapon)) };
+    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY * p.wounds.soreness()) } else { (p.ready_at - w.time, p.gear.bound.takes(p.weapon, p.wounds.slowness())) };
     (left / full).clamp(0., 1.)
 }
 /// Where the corner map sits.
@@ -176,6 +188,8 @@ impl Ui {
         let (p, dt) = (&w.player, ctx.dt);
         let h = &mut self.hud;
         h.clock += dt;
+        // The arc goes with whoever struck, who does not stand still either.
+        if let Some(m) = h.hurt_by.and_then(|id| w.mobs.iter().find(|m| m.id == id && !m.gone)) { h.hurt_at = (m.x, m.y); }
         for t in [&mut h.gems_t, &mut h.lives_t, &mut h.grin, &mut h.hurt, &mut h.hit, &mut h.kill] { *t += dt; }
         // The first look at a run is not a change: nothing jumps.
         if !std::mem::replace(&mut h.met, true) { (h.gems, h.lives, h.oil, h.gems_t, h.lives_t, h.grin) = (p.gems, p.lives, p.oil, 9., 9., 9.); }
@@ -300,7 +314,7 @@ impl Ui {
         pen.layer();
         if let Some(q) = &w.prompt {
             // Where there is a choice, Use asks.
-            let asks = w.bench_asks().filter(|b| b.jobs.iter().any(|j| j.can.is_ok() && j.work != gem_core::craft::Work::Snuff)).map(|_| gem_core::Prompt { text: "Choose what to do with your edge".into(), ..q.clone() });
+            let asks = w.bench_asks().filter(|b| b.jobs.iter().any(|j| j.can.is_ok() && j.work != gem_core::craft::Work::Snuff)).map(|b| gem_core::Prompt { text: if b.jobs.iter().any(|j| j.can.is_ok() && matches!(j.work, gem_core::craft::Work::Mould(_) | gem_core::craft::Work::Heat)) { "Choose: an edge, or an arm" } else { "Choose what to do with your edge" }.into(), ..q.clone() });
             // Never over a face.
             let faced = w.mobs.iter().any(|m| gem_core::folk::is(m.kind) && (m.x - q.x).hypot(m.y - q.y) < 0.3);
             self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), aside, if faced { ctx.h * 0.2 } else { 19. });
@@ -348,23 +362,34 @@ impl Ui {
         pen.para(r(b.x + 6. + lead, ty, tw + 1., n as f32 * LINE), Al::Left, &q.text, if q.ok { TEXT } else { DIM }, On::Shade);
     }
 
+    /// Each with the side it came from. Only what is underfoot has none.
     fn captions(&mut self, ctx: &Ctx, w: &World, pen: &mut Pen, mut y: f32, dt: f32) {
         for c in &mut self.hud.captions {
             c.t += dt;
             pen.alpha = ease(c.t / 0.15) * (1. - smooth((c.t - 2.) / 0.5));
-            let (dx, dy) = (c.x - w.player.x, c.y - w.player.y);
-            let tw = pen.width(c.text);
+            let far = (c.x - w.player.x).hypot(c.y - w.player.y);
+            let tw = pen.width(&c.text);
             pen.nine(Nine::Tag, r(ctx.w - 6. - tw - 20., y, tw + 20., 13.), WHITE);
             // Up is ahead of you, down is behind.
-            let a = bearing(ctx, w, c.x, c.y);
-            let icon = if dx.hypot(dy) < 1.5 { Icon::Dot } else if a.sin().abs() > a.cos().abs() { if a.sin() > 0. { Icon::ArrowR } else { Icon::ArrowL } } else if a.cos() > 0. { Icon::ArrowU } else { Icon::ArrowD };
+            let icon = side(bearing(ctx, w, c.x, c.y), far);
             pen.icon_mid(icon, r(ctx.w - 18., y, 11., 13.), WHITE);
-            pen.text(ctx.w - 6. - tw - 16., y + 3., c.text, TEXT, On::Shade);
+            pen.text(ctx.w - 6. - tw - 16., y + 3., &c.text, TEXT, On::Shade);
             pen.alpha = 1.;
             y += 14.;
         }
         self.hud.captions.retain(|c| c.t < 2.5);
     }
+}
+
+/// The arrow for something that lies that way, by `bearing`, and so far off.
+fn side(a: f32, far: f32) -> Icon {
+    if far < UNDERFOOT { Icon::Dot } else if a.sin().abs() > a.cos().abs() { if a.sin() > 0. { Icon::ArrowR } else { Icon::ArrowL } } else if a.cos() > 0. { Icon::ArrowU } else { Icon::ArrowD }
+}
+#[test]
+fn what_strikes_from_behind_has_an_arrow() {
+    use std::f32::consts::PI;
+    assert!(side(PI, 1.1) == Icon::ArrowD && side(-PI / 2., 0.8) == Icon::ArrowL && side(0., 9.) == Icon::ArrowU);
+    assert!(side(PI, 0.1) == Icon::Dot, "what is underfoot has no side");
 }
 
 /// An arrowhead of whole pixels pointing along `face`, edged in ink.

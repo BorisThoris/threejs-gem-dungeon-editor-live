@@ -54,8 +54,8 @@ fn list(all: impl Iterator<Item = String>) -> String { let v: Vec<String> = all.
 
 impl Bound {
     pub(crate) fn brought(k: &crate::data::Kit) -> Bound { let mut b = Bound::default(); b.edges[Weapon::Sword as usize] = k.edge.map(|stuff| Edge { stuff, left: EDGE_TAKES }); b }
-    /// Seconds from one swing of it to the next.
-    pub fn takes(&self, w: Weapon) -> f32 { w.info().windup + w.info().recovery * self.hone(w).map_or(1., |h| h.heft) }
+    /// Seconds from one swing of it to the next, for an arm so many times as slow as a whole one.
+    pub fn takes(&self, w: Weapon, slow: f32) -> f32 { w.info().windup + w.info().recovery * self.hone(w).map_or(1., |h| h.heft) * slow }
     pub fn hone(&self, w: Weapon) -> Option<&'static Hone> { self.edges[w as usize].and_then(|e| e.stuff.hone()) }
     /// Changes whenever what a blade looks like does, and fits in 18 bits.
     pub(crate) fn look(&self, w: Weapon) -> u32 {
@@ -80,7 +80,11 @@ impl Bound {
 pub enum Work { /// Runs so much ether into whatever is nicked or cracked.
     Mend { what: &'static str, takes: i32 }, /// Puts a stuff on the blade in hand, in the place of what is there.
     Bind(Stuff), /// Puts the coals out.
-    Snuff }
+    Snuff,
+    /// Casts an arm of it, or fills up what is missing of one. See `crate::limbs`.
+    Mould(Stuff),
+    /// Holds a hand that does not burn in the fire.
+    Heat }
 /// One of them, and what stands in its way.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Job { pub work: Work, pub can: Result<(), String> }
@@ -158,6 +162,7 @@ impl World {
         }
         jobs.extend(Stuff::ALL.into_iter().filter(|s| s.hone().is_some()).map(|s| Job { work: Work::Bind(s), can: self.binds(s) }));
         if coals { jobs.push(Job { work: Work::Snuff, can: Ok(()) }); }
+        jobs.extend(self.limb_jobs(coals));
         Some(Bench { coals, jobs })
     }
     /// Whether Use has more than one thing to do here, so that somebody ought to be asked: two things that could go on or be
@@ -165,8 +170,12 @@ impl World {
     /// put out, as ever; an anvil that can do nothing yet with what has been gathered is still worth a look at what it would take.
     pub fn bench_asks(&self) -> Option<Bench> {
         let b = self.bench()?;
+        // Whoever bleeds has something else to do with the coals.
+        if b.coals && self.sears_here() { return None; }
         let edge = self.player.gear.bound.edges[self.player.weapon as usize].is_some();
-        let n = b.jobs.iter().filter(|j| j.can.is_ok() && match j.work { Work::Snuff => false, Work::Bind(_) => !(b.coals && edge && self.forge().is_none()), Work::Mend { .. } => true }).count();
+        let n = b.jobs.iter().filter(|j| j.can.is_ok() && match j.work { Work::Snuff => false, Work::Bind(_) => !(b.coals && edge && self.forge().is_none()), Work::Mend { .. } | Work::Mould(_) | Work::Heat => true }).count();
+        // A fire nobody has seen to is trimmed first, if there is nothing else to be done at it.
+        if n == 0 && self.fire_low() { return None; }
         // A gun has no edge to look anything up for.
         (n > 1 || !b.coals && self.player.weapon.info().balls == 0 && (n == 0 || edge)).then_some(b)
     }
@@ -174,7 +183,7 @@ impl World {
     pub fn work_bench(&mut self, work: Work) -> Result<(), String> {
         let job = self.bench().and_then(|b| b.jobs.into_iter().find(|j| j.work == work)).ok_or("Not here.")?;
         job.can?;
-        match work { Work::Mend { takes, .. } => self.mend_at(takes), Work::Bind(s) => self.bind(s), Work::Snuff => self.snuff() }
+        match work { Work::Mend { takes, .. } => self.mend_at(takes), Work::Bind(s) => self.bind(s), Work::Snuff => self.snuff(), Work::Mould(_) => self.mould(), Work::Heat => self.hold_in_coals() }
         self.prompt = self.target().map(|t| t.1);
         Ok(())
     }
@@ -186,12 +195,13 @@ impl World {
         if let Some(e) = self.player.gear.bound.edges[w].take() { let over = e.left.saturating_sub(self.player.craft.store.room(e.stuff)); self.player.craft.store.add(e.stuff, e.left); self.edge_dust(e.stuff, over, x, y, self.player.face); }
         if !self.player.craft.store.spend(s, EDGE_TAKES) { return; }
         self.player.gear.bound.edges[w] = Some(Edge { stuff: s, left: EDGE_TAKES });
+        self.sees_to_fire();
         self.codex_saw(s, crate::codex::Trait::Hones, x, y);
         self.events.push(Event { kind: Ev::Bound, x, y, h: 1., n: s as usize as f32, ..Default::default() });
         self.noise(x, y, crate::tuning::noise::HIT, true);
     }
     /// What comes off an edge lies on the floor as what it was.
-    fn edge_dust(&mut self, s: Stuff, n: u16, x: f32, y: f32, a: f32) {
+    pub(crate) fn edge_dust(&mut self, s: Stuff, n: u16, x: f32, y: f32, a: f32) {
         let rgb = edge_rgb(s);
         for k in 0..n {
             let (u, v) = { let r = self.rng(); (r.between(-1., 1.), r.unit()) };
@@ -203,7 +213,7 @@ impl World {
     /// How well the blade in hand bites, against iron as good as new.
     pub(crate) fn bites(&self) -> f32 { let p = &self.player; p.gear.bound.hone(p.weapon).map_or_else(|| p.gear.keen(p.weapon), |h| h.bite) }
     /// Whether the blow that is landing is a hammer's, whatever swung it.
-    pub(crate) fn hammers(&self) -> bool { self.sim.edge.is_some() && self.player.gear.bound.hone(self.player.weapon).is_some_and(|h| h.blunt) }
+    pub(crate) fn hammers(&self) -> bool { self.sim.fist || self.sim.edge.is_some() && self.player.gear.bound.hone(self.player.weapon).is_some_and(|h| h.blunt) }
     /// The weight of what is in hand: 1 for iron. How long it takes to come back, and how far it throws.
     pub(crate) fn heft(&self) -> f32 { self.player.gear.bound.hone(self.player.weapon).map_or(1., |h| h.heft) }
     /// How much more harm a blow does.
@@ -335,7 +345,7 @@ impl World {
 pub(crate) fn capital(s: &str) -> String { let mut c = s.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }
 
 /// The colour of a stuff by itself, for an edge of it and what comes off that.
-pub fn edge_rgb(s: Stuff) -> [u8; 3] { s.hone().map(|h| h.rgb).or(s.row().flow.map(|f| f.rgb)).unwrap_or([150, 156, 166]) }
+pub fn edge_rgb(s: Stuff) -> [u8; 3] { s.hone().map(|h| h.rgb).or(s.row().flow.map(|f| f.rgb)).or(s.row().grows.map(|g| g.rgb)).unwrap_or([150, 156, 166]) }
 
 /// Repaints the blade of a hand with what is bound to it. `edge`: the places along it, in an order that is the same every
 /// time; `flat`: all the rest of its iron.

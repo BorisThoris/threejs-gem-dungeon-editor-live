@@ -16,6 +16,8 @@ pub struct Player {
     pub x: f32, pub y: f32, pub px: f32, pub py: f32,
     /// Speed over the ground, in units a second. It builds and dies quickly, not at once.
     pub vx: f32, pub vy: f32,
+    /// How high the feet are in the world, one step ago too, how fast that grows, and where they were when it was last asked.
+    pub z: f32, pub pz: f32, pub vz: f32, pub stood: (f32, f32),
     pub face: f32, pub moving: bool, pub sprinting: bool,
     pub act: Act, /// Seconds since `act` began.
     pub act_t: f32, /// World times when the next swing and the next shove are allowed.
@@ -32,6 +34,10 @@ pub struct Player {
     pub sees: f32,
     /// What is wearing out: edges, plates, the lantern's glass.
     pub gear: crate::gear::Gear,
+    /// What is the matter with them, besides the hearts that are gone.
+    pub wounds: crate::wounds::Wounds,
+    /// What they are made of, where it is not flesh.
+    pub limbs: crate::limbs::Limbs,
     /// What has been gathered to work with, and the power to hand.
     pub craft: crate::craft::Craft,
     /// The satchel. The first four are the belt.
@@ -55,6 +61,8 @@ pub struct Mob {
     pub id: u32, pub kind: MobKind, pub x: f32, pub y: f32, pub px: f32, pub py: f32,
     /// Height off the ground, for things that fly.
     pub h: f32,
+    /// As the player's: how high what it stands on is in the world, one step ago, and how fast that changes.
+    pub z: f32, pub pz: f32, pub vz: f32, pub stood: (f32, f32),
     pub face: f32, pub mode: Mode, /// Seconds since `mode` began.
     pub t: f32,
     pub hp: i32, pub max_hp: i32, pub moving: bool, /// World time until which it flashes from a blow.
@@ -69,6 +77,8 @@ pub struct Mob {
     pub tx: f32, pub ty: f32, pub timer: f32, pub wounds: i32, pub flag: bool, pub wits: crate::minds::Wits,
     /// Grains it has eaten or is carrying, whose they are until it lets them fall; and 0 to 1, how much light.
     pub maw: Vec<crate::ether::Grain>, pub fed: f32,
+    /// What it holds in front of itself.
+    pub shield: Option<crate::shields::Held>,
     /// What it is like, what it wants and what it has noticed. See `life`.
     pub soul: crate::life::Soul,
 }
@@ -117,7 +127,8 @@ pub struct Light { pub x: f32, pub y: f32, pub h: f32, pub radius: f32, pub kind
 pub enum LightKind { Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Shop, Font, Boss, Bomb, Fire, /// Bile, through the skin of what holds it.
     Sac, /// What grows and shines, or what has eaten it.
     Glow, /// What falls down a stair from outside.
-    Day }
+    Day, /// Oil behind glass, out of the wind.
+    Glass }
 
 #[derive(Clone)]
 pub struct World {
@@ -168,11 +179,20 @@ pub struct World {
     pub smoke: crate::smoke::Smoke,
     /// The hour and the weather: see `crate::sky`.
     pub sky: crate::sky::Sky,
+    /// What of it lies on the ground.
+    pub snow: crate::snow::Snow,
+    /// How the leaves are on what is rooted here.
+    pub leaves: crate::season::Leaves, /// And how those lie that they have let go.
+    pub litter: crate::litter::Litter,
     /// Grass, and what is rooted in the open.
     pub green: crate::green::Green,
+    /// How safe it is where the player is: see `crate::haven`.
+    pub haven: crate::haven::Haven,
     /// Who shines there at dusk.
     pub flies: crate::flies::Flies,
     /// How this run goes between the place above and what is under it.
+    /// What lies open at a rest.
+    pub slab: crate::slab::Slab,
     pub ways: crate::ways::Ways,
     /// What those above remember.
     pub home: crate::home::Home,
@@ -245,7 +265,15 @@ pub enum Ev {
     Flood, /// Something with more on it than it holds. n: in how many seconds it goes. cells: one more than its Stuff, or 0 for wood.
     Creak, /// Something grown is cut down. n: how many cells.
     Reap, /// A spore cap has felt somebody, and then it goes.
-    Swell, Burst,
+    Swell, Burst, /// Something is the matter with the player. n: how bad it is by now, 0 to 1. cells: which `Ail`.
+    Wound, /// And no longer. cells: as `Wound`.
+    Eased, /// A shield stops a blow. n: how much of it is left.
+    Blocked, /// And comes apart.
+    Splits, /// A blade breaks. n: how much of it is left.
+    Snaps,
+    /// A blow is felt through iron, and what is under it breaks. n: how much arrived, 0 to 1. cells: how many grains.
+    Crunch, /// A point meets whole iron square on, and slides off. n: how much was stopped.
+    Skids,
     /// Something is on the blade that was not. n: which Stuff.
     Bound,
     /// The last of it is off again. n: which Stuff. cells: how many grains went at once.
@@ -271,6 +299,14 @@ pub enum Ev {
     /// Bars are down, or up, for good. n: which Stuff. And a pan sinks (n: 1) or comes up again (0).
     BarsGive,
     PanMoves,
+    /// Slag that walks. This and the next three as the three before.
+    Seethe,
+    /// Crystal that walks.
+    Shiver,
+    /// What has roots.
+    Rustle,
+    /// What was a crate.
+    Clatter,
     /// A wall is struck and there is nothing behind it. n: 1 on the place, less beside it.
     Hollow,
     /// Furniture or stone is jogged. n: 1 if something in it moves. cells: its Figure.
@@ -309,12 +345,30 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// A room has become safe; is about to be so no longer; and is not.
+    HavenHolds,
+    HavenWavers,
+    HavenGoes,
+    /// The Warden knocks on its own iron, once for each gem the player has. n: which knock this is, from 1. cells: of how many.
+    Knock,
     /// The player has tried two stuffs on each other, and they leave each other alone. n and cells: which.
     Idle,
     /// They would have done something. n: how nearly it was warm enough, 0 to 1, or 2 for too little. cells: the second of them.
     Nearly,
     /// A roof that had cracked has found its rest, and holds. n: its Stuff.
     Holds,
+    /// Somebody came down off something. `n` is how fast, after whatever was soft there.
+    Land,
+    /// Something that runs has fallen a long way and landed. n: on which Stuff. cells: which Stuff it is. h: how high, if on somebody.
+    Drip,
+    /// A stuff takes a place in the player. n: how much of a whole one. cells: the `Place`, and the stuff above it. For the next two as well.
+    LimbSets,
+    /// Some of it comes off again. n: the share that is left.
+    LimbChips,
+    /// And the last of it. n: 1 if it broke off whole.
+    LimbGoes,
+    /// A blow is drawn back for where the player does not look. cells: whose.
+    Looms,
     Notice,
 }
 

@@ -15,6 +15,8 @@ pub struct Bot {
     think: u32, goal: Option<Goal>, given_up: Vec<(usize, f32)>, since: f32, last: (f32, f32), stuck: f32, dodge: f32, bombed: f32,
     /// Leaves with exactly the toll when false; otherwise clears what it can reach first.
     pub greedy: bool,
+    /// Goes down through thin ground wherever there is some and it can bear the fall.
+    pub falls: bool,
     pub why: &'static str,
     /// What this one does besides getting through. Nothing, unless it was asked for.
     pub habits: Habits,
@@ -40,7 +42,8 @@ impl Bot {
         self.soft.clone_from(&self.walk);
         for t in f.things.iter().filter(|t| !t.gone) {
             let i = f.idx(t.x, t.y);
-            if crate::traps::live(t) || t.kind == ThingKind::Plate && t.puzzle == Puzzle::Memory { self.soft[i] = true; }
+            if crate::ground::open(t) { self.walk[i] = true; }
+            if crate::traps::live(t) || t.kind == ThingKind::Slab || t.kind == ThingKind::Plate && t.puzzle == Puzzle::Memory { self.soft[i] = true; }
         }
         for t in &w.fires { self.soft[(t.y * f.w + t.x) as usize] = true; }
         for c in w.pools.cells.iter().filter(|c| gem_matter::bank::sears(c.stuff)) { let (x, y) = w.pools.spot(c.at); self.soft[f.idx(x, y)] = true; }
@@ -61,6 +64,11 @@ impl Bot {
     fn choose(&mut self, w: &World) -> Option<Goal> {
         let (p, time) = (&w.player, w.time);
         self.given_up.retain(|g| g.1 > time);
+        if self.falls && p.lives > 1 {
+            let thin: Vec<(usize, f32, f32, bool)> = w.floor.things.iter().filter(|t| t.kind == ThingKind::Slab && !t.gone).map(|t| (t.id, t.x, t.y, crate::ground::open(t))).collect();
+            let near = thin.into_iter().map(|t| (self.route(w, t.1, t.2), t)).filter(|t| t.0 != FAR).min_by_key(|t| t.0);
+            if let Some((_, (id, x, y, open))) = near { return Some(Goal { what: What::Thing(id), x, y, near: if open { 1.2 } else { 0.25 } }); }
+        }
         let kept = w.mobs.iter().find(|m| m.kind == MobKind::Keeper);
         let bombs = p.items.iter().filter(|i| **i == Item::Bomb).count();
         let ready = p.gems >= w.toll && (kept.is_none() || bombs > 0 || kept.is_some_and(|m| m.mode == Mode::Kneel));
@@ -88,7 +96,7 @@ impl Bot {
             if best.is_none_or(|b| d < b.0) { best = Some((d, Goal { what: What::Thing(t.id), x: t.x, y: t.y, near })); }
         }
         // Iron off the dead is worth a few steps, not a journey.
-        if p.gear.armour() < 0.5 { for l in w.lost.iter().filter(|l| l.suit.is_some() && l.rests) {
+        if p.gear.armour() < 0.5 { for l in w.lost.iter().filter(|l| l.suit.is_some() && l.rests && l.body.worn > 0) {
             // For another's cut its own have to come off, and would be the next to lie there.
             if p.gear.plates.as_ref().is_some_and(|m| m.0 != l.figure && l.body.worn as f32 <= l.body.clad as f32 * (p.gear.armour() + 0.25)) { continue; }
             let d = self.route(w, l.at.0, l.at.1);
@@ -131,7 +139,7 @@ impl Bot {
         let mut i = Input::default();
         let p = &w.player;
         if w.phase != Phase::Play { return i; }
-        if self.depth != (w.depth, w.cycle) || self.to.d.len() != w.floor.tiles.len() { *self = Bot { habits: self.habits.again(), greedy: self.greedy, depth: (w.depth, w.cycle), to: Field::new(&w.floor), last: (p.x, p.y), ..Default::default() }; }
+        if self.depth != (w.depth, w.cycle) || self.to.d.len() != w.floor.tiles.len() { *self = Bot { habits: self.habits.again(), greedy: self.greedy, falls: self.falls, depth: (w.depth, w.cycle), to: Field::new(&w.floor), last: (p.x, p.y), ..Default::default() }; }
         if let Some(b) = &w.boss { return self.duel(w, b); }
 
         // --- keep breathing
@@ -152,7 +160,8 @@ impl Bot {
         } else if p.weapon != edge { i.next = true; } }
         if p.act != Act::Attack && p.act != Act::Shove && !shot {
             for k in [MobKind::Bonehand, MobKind::Husk, MobKind::Cutpurse, MobKind::Harrier, MobKind::Warden,
-                MobKind::Golem, MobKind::Clockwork, MobKind::Slime, MobKind::Gob].into_iter().chain(crate::kept::homely()) { if let Some((d, m)) = near(k) {
+                MobKind::Golem, MobKind::Clockwork, MobKind::Slime, MobKind::Gob,
+                MobKind::Cinder, MobKind::Prism, MobKind::Briar, MobKind::Mimic].into_iter().chain(crate::kept::homely()) { if let Some((d, m)) = near(k) {
                 let a = (m.y - p.y).atan2(m.x - p.x);
                 if !sees(m) || m.h > 1. { continue; }
                 // Not with that.
@@ -231,6 +240,8 @@ impl Bot {
     }
 
     fn straight(&self, w: &World, b: (f32, f32)) -> bool {
+        // Over an edge is no short cut.
+        if w.floor.tall { return crate::mobs::open_line(&w.floor, (w.player.x, w.player.y, w.player.z), b, PLAYER_R, &self.walk); }
         (1..=5).all(|k| { let u = k as f32 / 5.; let (x, y) = (w.player.x + (b.0 - w.player.x) * u, w.player.y + (b.1 - w.player.y) * u); !nav::bumps(&w.floor, x, y, PLAYER_R, &self.walk) })
     }
 
@@ -292,3 +303,20 @@ impl Bot {
 }
 
 impl Bot { pub fn goal_text(&self, w: &World) -> String { self.goal.map_or("none".into(), |g| format!("{:?} {} at {:.1},{:.1} dist {}", g.what, match g.what { What::Thing(t) => format!("{:?}", w.floor.things[t].kind), _ => String::new() }, g.x, g.y, self.to.at(w.player.x, w.player.y))) } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_short_cut_leads_over_an_edge() {
+        let mut w = World::lab_levels(7);
+        let mut b = Bot::new(true);
+        b.walk = vec![false; w.floor.tiles.len()];
+        w.lab_stand(12.5, 3.5);
+        assert!(b.straight(&w, (16.5, 3.5)), "along the gallery");
+        assert!(!b.straight(&w, (12.5, 7.5)), "down off it");
+        w.lab_stand(12.5, 7.5);
+        assert!(!b.straight(&w, (12.5, 3.5)), "nor up onto it");
+    }
+}
