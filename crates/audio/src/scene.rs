@@ -11,8 +11,8 @@ use crate::score::{Cue, Piece};
 use crate::voice::Place;
 use gem_core::map::{Floor, MobKind, OPAQUE, ThingKind, Tile};
 use gem_core::nav::{self, Field};
-use gem_core::soundway::{Soundway, fan};
-use gem_core::tuning::soundway::{EARSHOT, FAST};
+use gem_core::soundway::Soundway;
+use gem_core::tuning::soundway::{EARSHOT, FAST, SPECKS};
 use gem_core::tuning::{ALARM_MAX, ether::ETHER_MAX, BOMB_FUSE, SENTRY_PATIENCE, heat_band};
 use gem_core::ether::Mind;
 use gem_matter::Stuff;
@@ -103,7 +103,8 @@ impl Ears {
         if key != self.floor { self.seem.clear(); self.walk = Field::new(f); self.floor = key; self.asks = 0.; }
         self.stale = 0.1;
         // What would get from here to there gets from there to here: one noise at the ears answers for all others.
-        self.way.sends(w, x, y, EARSHOT, fan(EARSHOT));
+        // With as many specks as a near one has: it is asked ten times a second, and by things close by.
+        self.way.sends(w, x, y, EARSHOT, SPECKS);
         self.seem.resize(f.tiles.len(), (0., 0.));
         for (was, now) in self.seem.iter_mut().zip(self.way.ways()) {
             let Some(now) = now else { *was = (0., 0.); continue };
@@ -127,9 +128,12 @@ impl Ears {
         let (dx, dy) = (x - self.at.0, y - self.at.1);
         let d = dx.hypot(dy);
         // What is in a wall or a post is heard from beside it, and a place on an edge from both of its sides.
-        let near = [(0., 0.), (0.6, 0.), (-0.6, 0.), (0., 0.6), (0., -0.6)].map(|o| (self.way.heard(f, x + o.0, y + o.1), self.seem.get(f.idx(x + o.0, y + o.1)).copied().unwrap_or_default()));
+        const BESIDE: [(f32, f32); 5] = [(0., 0.), (0.6, 0.), (-0.6, 0.), (0., 0.6), (0., -0.6)];
+        let near = BESIDE.map(|o| (self.way.heard(f, x + o.0, y + o.1), self.seem.get(f.idx(x + o.0, y + o.1)).copied().unwrap_or_default()));
         let h = near.iter().min_by(|a, b| a.0.far.total_cmp(&b.0.far)).unwrap_or(&near[0]).0;
-        let straight = d < 0.8 || nav::clear(f, self.at.0, self.at.1, x, y, false);
+        // And a wall is in sight if a face of it is.
+        let sight = |o: &(f32, f32)| nav::clear(f, self.at.0, self.at.1, x + o.0, y + o.1, false);
+        let straight = d < 0.8 || if f.tile(x, y).open() { sight(&BESIDE[0]) } else { BESIDE[1..].iter().any(|o| f.tile(x + o.0, y + o.1).open() && sight(o)) };
         let rock = !straight && d * ROCK.0 + ROCK.1 < h.far;
         // Where it seems to come from is the middle of all the ways there. The less they agree, the less it has a side.
         let (mut bx, mut by, mut all) = (0., 0., 1e-6);
