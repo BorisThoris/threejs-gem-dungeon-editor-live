@@ -18,7 +18,7 @@ use std::sync::OnceLock;
 pub struct Patches { of: Vec<u16>, pub stuff: Vec<Stuff>, places: Vec<Vec<u16>>, touch: Vec<(u16, u16)> }
 pub fn patches(f: Figure) -> &'static Patches {
     static ALL: [OnceLock<Patches>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
-    ALL[f as usize].get_or_init(|| {
+    let make = || {
         let p = plan(f);
         let mut seen: BTreeMap<(u16, u8, [i16; 3]), u16> = BTreeMap::new();
         let mut out = Patches { of: Vec::with_capacity(p.slots.len()), stuff: vec![], places: vec![], touch: vec![] };
@@ -32,7 +32,8 @@ pub fn patches(f: Figure) -> &'static Patches {
         out.touch.sort_unstable();
         out.touch.dedup();
         out
-    })
+    };
+    match gem_matter::sheet::of(f) { Some(s) => s.keep(9, make), None => ALL[f as usize].get_or_init(make) }
 }
 
 /// How damp a body is, if it is not at rest.
@@ -75,7 +76,8 @@ impl Body {
     /// kept from then on, until all of it is at rest again. Which places froze just now.
     pub(crate) fn dampen(&mut self, f: Figure, by: impl Fn(usize, Stuff, Damp) -> Damp) -> Vec<usize> {
         let p = patches(f);
-        if self.damps.of.is_none() { self.damps = Damps { all: p.stuff.iter().map(|s| Damp::rest(*s)).collect(), of: Some(p), awake: false }; }
+        // A creature on a sheet can be drawn anew, and then its patches are others.
+        if self.damps.of.is_none_or(|o| !std::ptr::eq(o, p)) { self.damps = Damps { all: p.stuff.iter().map(|s| Damp::rest(*s)).collect(), of: Some(p), awake: false }; }
         let mut froze = vec![];
         for (n, s) in p.stuff.iter().enumerate() {
             let was = self.damps.all[n];

@@ -41,7 +41,6 @@ impl World {
                 match m.kind {
                     MobKind::Warden => self.warden(m),
                     MobKind::Bonehand | MobKind::Husk => self.bonehand(m),
-                    MobKind::Golem | MobKind::Clockwork | MobKind::Slime | MobKind::Gob => self.bonehand(m),
                     MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton => self.small_life(m),
                     MobKind::Moth => self.moth(m),
                     MobKind::Bats => self.bats(m),
@@ -53,6 +52,9 @@ impl World {
                     MobKind::Keeper => self.keeper(m),
                     MobKind::Reaper => self.reaper(m),
                     MobKind::Crown => {}
+                    MobKind::Smith | MobKind::Lamplighter | MobKind::Watcher => self.folk_step(m),
+                    // Whoever is only a row or a sheet.
+                    _ => self.bonehand(m),
                 }
             } else if m.kind == MobKind::Warden && self.time > self.sim.warden.back_at {
                 (m.x, m.y) = self.far_room();
@@ -420,6 +422,11 @@ impl World {
         }
         m.x += m.face.cos() * 6. * DT;
         m.y += m.face.sin() * 6. * DT;
+        // Walls do not stop them, but there is nothing past the rim: there they turn back, as light does off a mirror.
+        let (w, h) = (self.floor.w as f32 - 0.5, self.floor.h as f32 - 0.5);
+        if m.x < 0.5 && m.face.cos() < 0. || m.x > w && m.face.cos() > 0. { m.face = PI - m.face; }
+        if m.y < 0.5 && m.face.sin() < 0. || m.y > h && m.face.sin() > 0. { m.face = -m.face; }
+        (m.x, m.y) = (m.x.clamp(0.5, w), m.y.clamp(0.5, h));
         m.face += (self.time * 7.).sin() * 0.06;
         m.h += DT * 0.8;
         if m.t > 3.5 { (m.gone, m.mode) = (true, Mode::Dead); }
@@ -474,7 +481,8 @@ impl World {
                 m.timer -= DT;
                 if m.timer < 0. {
                     let a = self.rng().between(-PI, PI);
-                    (m.gone, m.x, m.y, m.h) = (false, px + a.cos() * 7., py + a.sin() * 7., 4.);
+                    (m.gone, m.h) = (false, 4.);
+                    (m.x, m.y) = self.floor.within(px + a.cos() * 7., py + a.sin() * 7.);
                     (m.px, m.py) = (m.x, m.y);
                     m.set(Mode::Seek);
                     self.emit(Ev::HarrierCome, m.x, m.y, 0.);
@@ -623,8 +631,9 @@ impl World {
     // ------------------------------------------------------------ being hurt
     /// A blow (`damage` above 0) or a shove (0) from the direction `angle`, `push` tiles back.
     pub(crate) fn wound(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
-        if m.mode == Mode::Dead { return; }
-        self.emit(Ev::Hit, m.x, m.y, damage as f32);
+        if m.mode == Mode::Dead || m.mode == Mode::Down && crate::folk::is(m.kind) { return; }
+        let met = self.met(m, damage, &cut).pack();
+        self.events.push(Event { kind: Ev::Hit, x: m.x, y: m.y, n: damage as f32, cells: met, ..Default::default() });
         if damage > 0 { self.fate_cut(m, cut); }
         if m.kind == MobKind::Keeper { return; }
         m.hurt_until = self.time + 0.14;
@@ -635,7 +644,9 @@ impl World {
         let had = m.hp.max(1);
         let throw = (angle.cos(), angle.sin());
         let frozen = self.being_struck(m, damage, &cut);
+        let dealt = damage > 0 && !matches!(cut, Cut::None);
         let done = self.cleave(m, damage as f32 / had as f32 * CUT_SHARE, damage, cut, throw, m.kind == MobKind::Cutpurse || frozen);
+        if dealt && crate::folk::is(m.kind) { self.folk_minds(m); }
         // A body with next to nothing left is not one.
         if done || !m.stands_up() { self.why_ends(m, done); return self.die(m); }
         if self.being_splits(m, damage, &cut, throw) { return; }
@@ -649,6 +660,7 @@ impl World {
                 } else if matches!(m.mode, Mode::Wander | Mode::Seek) { let (x, y) = (self.player.x, self.player.y); self.send_warden(m, x, y); m.face = angle + PI; }
             }
             MobKind::Bonehand | MobKind::Husk => m.reel(if damage == 0 { 1.2 } else { 0.4 }),
+            MobKind::Smith | MobKind::Lamplighter | MobKind::Watcher => self.folk_struck(m),
             // What it does not feel does not stop it.
             k => if let Some(n) = crate::beings::nature(k).filter(|_| damage == 0 || m.hp < had) { if damage > 0 { self.being_holed(m); } m.reel(n.flinch * if damage == 0 { 1.2 } else { 0.4 }); },
         }
@@ -674,9 +686,11 @@ impl World {
     }
 
     pub(crate) fn die(&mut self, m: &mut Mob) {
+        if crate::folk::is(m.kind) { return self.folk_falls(m); }
         let carrying = m.kind == MobKind::Cutpurse && m.lets_go();
         self.fate_down(m);
         self.fall(m);
+        self.codex_died(m);
         self.poison_ends(m);
         m.set(Mode::Dead);
         m.hp = 0;

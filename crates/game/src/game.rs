@@ -4,6 +4,7 @@
 use crate::store::Store;
 use crate::tools::Tools;
 use gem_core::bot::Bot;
+use gem_core::house::Shown;
 use gem_core::craft::Work;
 use gem_core::map::MobKind;
 use gem_core::tape::{Between, Recorder, Start, Tape, follow};
@@ -30,7 +31,7 @@ pub struct Game {
     pub alpha: f32, pub view: View, /// Plays by itself when set.
     pub bot: Option<Bot>,
     store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, /// A run begins in the yard above and not on the first floor. Off until the place above is worth finding.
-    pub hub: bool, dives: u32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
+    pub hub: bool, home: gem_core::home::Home, dives: u32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
     pub tools: Tools,
     /// Whether runs are put on tape, and the one that is, or was last.
     taping: bool, tape: Option<Recorder>,
@@ -48,7 +49,7 @@ impl Game {
         let saved = if World::resume(&saved).is_some() { saved } else { String::new() };
         Game {
             world: None, ui: Ui::new(atlas), out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
-            store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, hub: false, dives: 0, lab: false, tools: Tools::default(),
+            home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, hub: false, dives: 0, lab: false, tools: Tools::default(),
             taping: false, tape: None,
         }
     }
@@ -66,7 +67,7 @@ impl Game {
         self.records.last_delver = Some(delver);
         self.store.put("records", &self.records.to_text());
         let start = if !typed { Start::Knowing { seed, delver, open: self.hub.then_some(self.records.open), known: self.records.odd.clone() } } else if self.hub { Start::Above { seed, delver, open: self.records.open } } else { Start::New { seed, delver } };
-        self.enter(start.world().expect("a run that is begun has nothing to misread"));
+        self.enter(start.world_as(self.home.clone(), Shown::of(&self.records)).expect("a run that is begun has nothing to misread"));
         self.roll(start);
     }
     /// Puts every run on tape, from the next one that is begun or come back to: a tape has to begin where its run does. Never the
@@ -92,7 +93,7 @@ impl Game {
     pub fn lab(&mut self, seed: u32) {
         let mut w = World::lab_at(seed, self.tools.place);
         // What somebody has made of the bank they keep.
-        if self.lab { w.lab_rows(self.world.as_ref().and_then(|w| w.trial())); }
+        if self.lab && let Some(old) = &self.world { w.lab_rows(old.trial()); w.lab_drafts(old); }
         self.tools.seed = seed;
         self.lab_with(w);
     }
@@ -194,12 +195,13 @@ impl Game {
         self.alpha = (self.owed / DT).clamp(0., 1.);
         if self.held > 0. || self.tools.still { self.alpha = 1.; }
 
-        if !self.lab && (self.records.learnt.watch(w) | self.records.odd.watch(w)) { self.store.put("records", &self.records.to_text()); }
+        if !self.lab && (self.records.learnt.watch(w) | self.records.odd.watch(w)) { w.shown = Shown::of(&self.records); self.store.put("records", &self.records.to_text()); }
         if !self.lab && w.ways.above && (w.ways.dives != self.dives || w.ways.open & !self.records.open != 0) {
             if w.ways.dives != self.dives { (self.dives, self.counted) = (w.ways.dives, w.stats.taken); self.records.runs += 1; }
             self.records.open |= w.ways.open;
             self.store.put("records", &self.records.to_text());
         }
+        if !self.lab && w.ways.above && w.home != self.home { self.home = w.home.clone(); self.store.put("above", &self.home.to_text()); }
         let ended = !self.lab && matches!(w.phase, Phase::Won | Phase::Lost);
         if ended && !self.over {
             for d in self.records.finish(w, self.counted) { self.asks.push(Ask::Deed(d)); self.ui.say(&format!("Deed done: {}", d.info().0)); }
@@ -216,7 +218,7 @@ impl Game {
             // The lab only ever leads back to itself, or out.
             (Action::Start { .. }, Some(_)) if self.lab => self.again(),
             (Action::Start { delver, seed }, _) => self.start(delver, seed),
-            (Action::Resume, _) => if let Some(w) = World::resume(&self.saved) { let from = self.saved.clone(); self.lab = false; self.enter(w); self.roll(Start::From(from)); },
+            (Action::Resume, _) => if let Some(w) = World::resume_as(&self.saved, self.home.clone(), Shown::of(&self.records)) { let from = self.saved.clone(); self.lab = false; self.enter(w); self.roll(Start::From(from)); },
             (Action::Pause(on), _) => self.paused = on,
             (Action::Quit, _) => {
                 // Walking away from a run in progress ends it; the summary screen has already done so.
@@ -230,7 +232,7 @@ impl Game {
             }
             (Action::Exit, _) => self.asks.push(Ask::Exit),
             (Action::SettingsChanged, _) => { crate::keys::fill(&mut self.settings.keys); self.store.put("settings", &settings_text(&self.settings)); self.asks.push(Ask::Settings); }
-            (Action::ClearRecords, _) => { self.records = Records::default(); self.store.put("records", ""); }
+            (Action::ClearRecords, _) => { self.records = Records::default(); self.store.put("records", ""); self.home = Default::default(); self.store.put("above", ""); if let Some(w) = &mut self.world { w.home = Default::default(); } }
             // The lab leaves no trace, not even of having been told.
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
@@ -272,7 +274,7 @@ fn between(a: &Action) -> Option<Between> {
 fn assist(w: &World, yaw: f32) -> f32 {
     let p = &w.player;
     let turn = |x: f32, y: f32| ((y - p.y).atan2(x - p.x) - yaw + 3. * std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-    w.mobs.iter().filter(|m| m.fightable() && m.kind != MobKind::Keeper && (m.x - p.x).hypot(m.y - p.y) < 12.).map(|m| turn(m.x, m.y)).filter(|a| a.abs() < 0.12).min_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or(0.)
+    w.mobs.iter().filter(|m| m.fightable() && m.kind != MobKind::Keeper && !gem_core::folk::is(m.kind) && (m.x - p.x).hypot(m.y - p.y) < 12.).map(|m| turn(m.x, m.y)).filter(|a| a.abs() < 0.12).min_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or(0.)
 }
 
 fn settings_text(s: &Settings) -> String {

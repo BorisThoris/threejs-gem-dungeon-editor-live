@@ -1,6 +1,6 @@
 //! What soaking, drying and freezing do to whatever stands about, with no question asked of what it is.
 
-use gem_core::map::ThingKind;
+use gem_core::map::{MobKind, ThingKind};
 use gem_core::soaking::Deed;
 use gem_core::*;
 use gem_matter::Stuff;
@@ -98,4 +98,15 @@ fn a_scene_keeps_how_damp_things_are() {
     let (new, seed, at) = World::lab_read(&text).expect("it reads what it wrote");
     assert_eq!(new.lab_text(seed, at), text);
     assert!(new.mobs[0].body.dampness()[0] > 0.5);
+}
+/// One drawn on a sheet is made of the same stuffs, and nobody had to say so.
+#[test]
+fn a_creature_from_a_sheet_is_soaked_and_split_like_any_other() {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.lab_beast(MobKind::Wick, AT.0, AT.1);
+    for d in [Deed::Soak(Stuff::Water), Deed::Freeze] { assert!(w.lab_damp(d, AT.0, AT.1, 0.7, 9.) == 1); }
+    let [wet, _, cold] = w.dampness_at(AT.0, AT.1);
+    assert!(wet > 0.2 && cold > 0.4, "wet {wet} cold {cold}");
+    go(&mut w, 1.);
 }

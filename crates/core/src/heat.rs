@@ -3,6 +3,7 @@
 //! takes warmth and what it turns into is in the bank, and what two do when they meet is in its table: here they are brought
 //! together. Nothing is asked that is not hot, cold, or beside something that is.
 
+use crate::answers::{Lacks, alone};
 use crate::blame::Spark;
 use crate::ether::{Body, Cut, Grain, burnable, figure, parts};
 use crate::map::*;
@@ -19,7 +20,7 @@ use std::sync::OnceLock;
 /// the blueprint does not say.
 fn under(f: Figure) -> &'static [u16] {
     static ALL: [OnceLock<Vec<u16>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
-    ALL[f as usize].get_or_init(|| {
+    let make = || {
         const NEAR: f32 = 0.12;
         let slots = &plan(f).slots;
         if !slots.iter().any(|s| s.worn) { return vec![]; }
@@ -35,7 +36,8 @@ fn under(f: Figure) -> &'static [u16] {
             let round = (-1..=1).flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| [c[0] + x, c[1] + y, c[2] + z])));
             round.filter_map(|c| own.get(&c)).flatten().map(|j| { let d = at[*j as usize] - at[i]; (d.dot(d), *j) }).filter(|d| d.0 < NEAR * NEAR).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(NONE, |d| d.1)
         }).collect()
-    })
+    };
+    match gem_matter::sheet::of(f) { Some(s) => s.keep(2, make), None => ALL[f as usize].get_or_init(make) }
 }
 
 /// What a body stands in that heats it, and how far up.
@@ -204,9 +206,13 @@ impl World {
         if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(); }
         // Poison goes through the water it is in.
         else if !hot && self.poison_at(tx, ty, false) > 0. { self.dip(tx, ty); }
-        else if self.doused_at(tx, ty) { self.rinse(tx, ty); if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); } }
-        else if hot { self.touch_off(tx, ty, Spark::You); }
-        else { self.rinse(tx, ty); self.dip(tx, ty); }
+        else if self.doused_at(tx, ty) {
+            let rinsed = self.rinse(tx, ty);
+            if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); }
+            else if !rinsed { let (s, k) = (self.blade_is(), self.player.blade_heat(self.time)); self.tries(s, Stuff::Water, Lacks::Heat(k / BLADE_SEARS), tx, ty); }
+        }
+        else if hot { self.touch_off(tx, ty, Spark::You); if let Some((s, _)) = self.pools.at(tx, ty).filter(|p| alone(Stuff::Ember, p.0)) { self.tries(Stuff::Ember, s, Lacks::Much, tx, ty); } }
+        else if !self.rinse(tx, ty) || self.pools.at(tx, ty).is_some_and(|p| crate::craft::coats(p.0)) { self.dip(tx, ty); }
     }
     /// Where a line from the player's eye comes down on the floor, if it does within `reach` and nothing is in the way.
     pub(crate) fn floor_ahead(&self, reach: f32) -> Option<(f32, f32)> {
@@ -224,6 +230,7 @@ impl World {
         let mut froze = 0;
         for j in -n..=n { for i in -n..=n {
             let Some((cx, cy, stuff, bare)) = self.frosts(x, y, r, i, j) else { continue };
+            if bare { self.codex_saw(stuff, crate::codex::Trait::Freezes, cx, cy); }
             if bare { let (_, ice) = stuff.row().warmth.freezes.expect("it runs"); froze += self.pools.skin_over(cx, cy, ice) as u32; continue; }
             froze += self.chill(cx, cy, FROST, (FREEZES * secs).min(1.)) as u32;
         } }
@@ -272,6 +279,7 @@ impl World {
             let deep = self.pools.at(cx, cy).map_or(0., |p| p.1);
             let over = self.floor.tile(cx, cy) == Tile::Water;
             let n = if over { 0 } else { (deep / DROP) as u32 };
+            if let Some(s) = self.pools.at(cx, cy) { self.codex_saw(s.0, crate::codex::Trait::Blade, cx, cy); }
             let c = self.pools.lift(at, if over { deep } else { n as f32 * DROP });
             many += n.max(1);
             let a = (cy - y).atan2(cx - x);

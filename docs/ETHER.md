@@ -50,6 +50,8 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Flow | what runs, what rests on what, gates and what is behind them | `core/src/flow.rs`, `store.rs`, `support.rs`, `events.rs`, `matter/src/holds.rs` |
 | Roofs | what a roof stands on, and how much of what it can bear is asked of it | `core/src/frame.rs`, `tuning::frame` |
 | Falling apart | pieces of what stood about: how they come loose, fall, break and lie | `core/src/shards.rs`, `matter/src/breaks.rs` |
+| People | those who live above: where the hour has them, what they deal in, who hurt them | `core/src/folk.rs`, `matter/src/folk.rs` |
+| Home | what the place above remembers, as one line of text; the house that shows the records | `core/src/home.rs`, `house.rs` |
 | The place above | the country, its ways down and up, what a dive takes along | `core/src/land.rs`, `core/src/ways.rs` |
 | Inspector | what is under a line of sight, and the colours the lens shows | `core/src/inspect.rs` |
 | Assay Room | one of everything, a workbench, and why it happened | `core/src/lab.rs`, `bench.rs`, `tries.rs`, `why.rs`, `scene.rs` |
@@ -163,11 +165,15 @@ while iron stays whole. Then it lies until something strikes it. Only what was c
 whatever is stiffest. Each bay and pillar was made for what it bore when the place was built, and for some more; take a pillar away, or half of
 it, and the rest is asked for more. What is asked too much cracks, warns and comes down, one bay at a time, 1.5 seconds or more after the first warning, the furthest gone first, and then the rest may hold.
 Nothing is reckoned until something is cut or struck, and only in that room.
+A bay that has warned is asked again when its time is up. If what fell beside it took weight off, it holds, closes its crack and keeps
+the seam. A noise adds to the load for a moment, and fells only what was cut or overburdened.
 
 **What comes down is heard as what it is.** Each piece that lands sends `PieceDown` with its stuff, speed and weight; the ear adds what it falls
 on, and `touch::lands` makes the sound of the two. `audio/src/heap.rs` lets the hardest be heard every 55 ms and makes one rattle of the rest, so
 that a falling hall is a few sounds. Groans say how near the end a thing is, by the strain the rules keep, and a warning (`Creak`, `PillarGives`)
 lasts exactly as long as there is time to get out.
+
+**What breaks is heard breaking.** One voice, a shower, strikes again and again, and the stuff says with what: fibres for wood, blocks and grit for stone, splinters that tinkle for ice and gem, a single ping for iron. Boards creak before they go, a hollow under them answers, and pieces fall for as long as the height takes. Doors, lids, blows and falling walls go the same way: by what they are of now, what they weigh and how fast they go. So a crate that has turned to ice shatters, and nobody had to say so.
 
 **Whoever has lost what they saw with** goes by the rest (`blind.rs`). A noise comes first. Without one it goes to where it last knew somebody to be
 and strikes at that, touches what is within reach of its body, and every 2.5 s smells the air: whoever stays within 1.2 tiles spreads a scent that
@@ -191,10 +197,6 @@ the Warden's room.
 
 **Getting up again has its price.** A husk pays 0.3 of the ether in the free pieces under it each time it rises (`HUSK_RISES_FOR`), so nothing gets
 up for ever. None rises on a live trap or a hot tile. What has come apart leaves the list of creatures ten seconds after it died; its pieces stay.
-
-**Seeing what a change did.** The same program gives the same picture to the byte, so `scripts/eyes.mjs` compares a fixed set of scenes with another
-commit's and lets nothing off. A run is a tape: how it began and what was done to it at each step (`gem_core::tape`), with sums every 60 steps that
-say where another build parts from it. It can be played, compared and filmed. `--example floors` draws a floor from above with all that is on it.
 
 **Three steps of drawing** (`render/src/quality.rs`): full; lighter, with light at half the size; coarse, with the whole scene in pixels twice as
 large. The interface stays sharp at all of them. Unless the player has chosen one, the time between frames decides: a step down that buys nothing
@@ -238,6 +240,8 @@ A film is enough for the player to slide on; a guard goes over only where it is 
 `core/src/satchel.rs` turns one into the other. Text over the room is drawn `On::Strip`; a test holds it to 4.5 to 1 over
 white. In the middle of the screen one voice speaks at a time; "One voice at a time" in `ui/src/hud.rs` decides whose turn it is.
 
+**Wares.** Relics, delvers and the shop work on matter: what a relic does to a thing is asked of the bank or of an anatomy (`core/src/wares.rs`). Only the Warden, the Keeper and the Crown are named, where the shopkeeper leaves them out of his count and where a Warden's plates come loose. Gleaner's Hook: an edge or a dip lasts twice as long and a mend takes half; of poison it only holds more, for what gets into somebody is never more than was on the floor. Drowned Man's Glove: a shove is cold, so it freezes water, puts fire out and makes hot iron brittle. Flint Pommel: a blow on what is hard throws a spark. Glove and pommel together: the spark splits what the cold has hold of. Chit and hook together: a chest also holds an edge of what you have least of. Once a floor the shopkeeper asks for 150 grains of one stuff and pays 2 gems. He asks only for what an edge can be made of and what twice as much of can be had there on foot, without a key or a bomb. What comes loose is a share by how the stuff breaks (`breaks()`): stone goes to blocks and leaves one grain in twenty-five.
+
 **Traps** are bodies. Spikes, false flags and dart plates have a figure and a stuff like any furniture (`traps.rs`), and get a body only once somebody touches them. A blade reaches one when the player looks down at it; balls, bombs, falling roofs, bile and heat do what the bank says. One that has lost enough is dead and gives its iron. Enough weight on it, from rubble, ice, set slag or a suit of plates, holds it down for as long as it lies there. A dart flies along its row, stops in the first thing in its way, and takes fire with it. No run is ever a dead end (`passage.rs`): `World::way_on` says whether the stair can still be reached and paid for, a door asks no more than the floor still holds, and what it lets off is owed (`player.owed`, in the save) and added at the next.
 
 **The Reaper** comes at 6.5 tiles a second and gets faster while it is out, to 8.4 after two minutes, just past a sprint: running buys time, leaving is the answer (`reaper_speed`). **Test players** live in `play/`: a style is a list of habits (`Piece`), each a small piece of code that proposes errands or acts by reflex, and all of them play through `Input` like anybody. `cargo run --release -p gem_core --example sweep -- --styles plain --runs 400` says how runs end, what killed, and what was used; `--with` and `--without` a habit on the same seeds is how its worth is measured.
@@ -252,9 +256,22 @@ the same words. At the crosshair armour answers with bars and a lost limb with a
 
 **Light comes from matter.** How much a body gives is counted from the grains it still holds: those that glow, are hot enough to shine, or burn (`shine.rs`). Cut them out or douse them and the room is darker by as much. A Warden's light is only for the eye; by the Crown's and a sac's the player is seen, and less so as they lose it. The renderer adds up to twelve small lights for whatever else shines, which no rule goes by (`lit.rs`). Eight bodies throw shadows, as tall and as wide as what is left of them (`cast.rs`).
 
+**The least light.** Every grain holds a little ether, and that glimmers in the grain's own colour, too faintly for any but an eye
+that has no other light. It is in the picture alone: no rule counts it, and nobody is found by it.
+
+**The flames under the map are the alarm.** The words beside them are heat: time on the floor plus half the alarm. They give way while something is after the player, unless the floor is awake. Above ground there is neither, and `rouse` does nothing.
+
 **What was done to a body stays on it.** Burnt, eaten, rusted and frosted are kept beside its grains and are not their colour, so one can go without taking another with it; a body nothing has happened to keeps nothing. They change only how it looks. How each looks comes from the stuff (`gem_matter::looks`), and the renderer adds the inside wherever a neighbour is gone.
 
+**A wonder is known of before it is seen.** The bell hums when anything on its floor is loud, one of the giant's ribs has come through into the next room, and the crack the crystals grew in runs on over the rooms beside it. Whoever reads the roof is also shown which room a secret one lies behind.
+
 **Odd places** (`odd.rs`). A run has a wonder, an odd place or neither, never two. What it has is drawn once, as the run begins, from the seed and from what the player has found before (`Known`, in the records). It goes with the run into its save (`odd=`, `knew=`) and onto its tape (`Start::Knowing`). A typed seed ignores the record. Each finished place adds one chance in eight, up to a half. Once eight stand, one not yet found counts double, and three runs without one make the fourth certain. The last three found are left out. A place is a row in `Odd::row` (weight, floors, `lay`, `step`) and a file in `odd/`; until its row is `ready`, only the lab shows it (`odd SEED name`). Its rooms are plain ones that nobody has to pass through, with two ways out or one that cannot shut. No coffer, tale or hollow is put in them.
+
+**The land, and how high it is.** `core/src/country.rs` alone says how high the country is at a point, and where its stream, its rises, its dips and its hollows are. `land.rs` builds on it: it makes tiles of it and sets the yard, the village and the cave there. Whoever wants a place up there takes it from these two and keeps no number of its own. Open ground that nobody has levelled runs from corner to corner (`Floor::slopes`, `corners`), and `rise` splits a tile in the same two halves as the renderer, so feet are where the eye sees them. Tiles whose heights differ by no more than `SLOPE` (0.4) meet in one corner; across more than that there is an edge. Below ground a floor has no `soil`, and so no slopes.
+
+**The colours of the country above** stand in one file, `palette.txt`: a row for each thing (sky, haze, clouds, sun, shade, meadow, rock), a column for each part of the day, and between two columns they run into each other. Sky, light, haze, ground and grass all read it through `tint(name, blight)`, so a new hour or a sick place is a matter of rows, not of shaders. The sun and the moon light the land from where they stand, shade is blue from above and takes the ground's colour from below, and lamplight ends sooner under an open sky. Some nights differ, by the seed and the day: a red moon that colours clouds and mountains too, lights in the north, lanterns over the village; after rain there can be a rainbow. Whoever comes up out of the dungeon by day is dazzled for a second and a half, unless flashes are off or less motion is asked for. The whole sky is one function, `beyond(eye, way, dots, sea)`, with one caller. By hand still: every colour in the file, which nights come, the ridges, the grade over the land (`above` in `look.rs`), and the leaves, which have no row yet.
+
+**How height is written for the card.** The floor's map has one texel to a tile. Below ground it holds heights in 8 bits, over 8 tiles. A floor that needs more also gets `highs`: two texels to a tile, each height in 16 bits, in 256ths of a tile from 64 below. The first has the ground and the ceiling, the second the top of what is over the tile and the height of its north-west corner. `high` in `common.wgsl` reads them. On such a floor the map's own texel answers most steps of a ray in one look: how high what stands there reaches, in eighths rounded up, and whether the sky is over it. Under the sky it also has the foot of a cone that holds all the land round about, so a ray to the sun can jump and need not go tile by tile (`cones` in `level.rs`, `sunlit` in `sky.wgsl`). Loops over tiles ask `tile_at` and `high`, never `cell_at`: that made the boss room's frame 0.65 ms where it is 0.36. In a slab's last byte 128 and up is wild soil and nothing else. What is to be seen of a roof stays under that: `BROKEN` (120) is a bay that has come down, 1 to `MOST` (96) is how much the lens for loads says it bears. When a fallen bay was 255, it was drawn as wild ground.
 
 ## 3. What comes of it
 
@@ -266,6 +283,12 @@ None of these were written as such:
   water strikes everyone who stands in it, you among them.
 - A guard who has lost its falchion goes back for it. Stand on the oil between them.
 
+**Every try answers.** When the player's own hand brings two stuffs together and nothing comes of it, `World::tries` (`core/src/answers.rs`) says so: two dull knocks, first the one stuff and then the other, each time; a line once a run ("Bone and blood leave each other alone."); and a sentence on both pages of the handbook, kept with the records. If the bank has a row for the two and it was only too cold or too little, there is a wisp or a drop instead, and the line says what was wanting; that is not news for the handbook. Whether two stuffs leave each other alone is asked of the bank (`answers::alone`), so a new row takes the pair out of the list, and out of old records as well. It hears of a blade swung low onto what lies there, of bile on a body without iron, and of what runs out of something the player has holed. New ways to bring stuffs together call `tries` where nothing came of it.
+
+**The handbook is a codex.** The world marks what stuffs and creatures do in front of the player (`World.codex`), `Learnt` keeps it with the records, and a page says only what has been seen, in words read off the bank, the blueprints, the anatomy and the appetites. No rule asks what is known: it pays in what is shown. `World::codex_here` says what would work on what is under the crosshair, and the interface says it to whoever has found it out.
+
+Bats go through walls, but not off the map: at the rim they turn back.
+
 ## 4. What protects the run
 
 - Doors, stairs, chests, keys and everything a floor needs are not made of anything a blow can take (`flammable`,
@@ -273,6 +296,12 @@ None of these were written as such:
 - Grains of furniture and drops of fluid are worth nothing, so nothing can be farmed.
 - The floors themselves are drawn exactly as before; armour is put on after (`World::enter`).
 - `tests/playthrough.rs` finishes whole runs by bot after every change.
+
+**Playing at random.** `examples/fuzz.rs` plays the rules with random input, odd habits, lab deeds, and saves that
+somebody has been at, until something breaks. After every step `play/check.rs` asks what must always hold: every
+number is a number, everybody is on the map, nobody has more lives than there is room for, and no list grows past its
+bound. The same seed must play the same way twice. A failure is shrunk to a short list of deeds that anybody can play
+again. A save that says what cannot be is refused.
 
 ## 5. What it may cost
 
@@ -308,7 +337,7 @@ In the web build the rules are compiled at speed level 2, everything else but th
 
 On the web the game has two ways to the graphics card (`card.rs`). Android is asked for WebGL 2 first, because the one tablet measured (RT7, Mali-G57) runs at 30 frames a second on it and 18 on WebGPU; everywhere else WebGPU goes first. `?webgl` and `?webgpu` force one. When the browser takes a WebGL context away the game stands still, and when it gives it back the renderer is made anew. A lost WebGPU device is not handled.
 
-Direct3D writes a function out wherever it is called, so in the browser on Windows a shader costs by its size once written out, not by its text. `compose` is therefore made twice: a short one for floors with a roof, at the start, and one for the land, when somebody first comes out there. All WebGL 2 programs together took 7.2 s there instead of 24.5 s (23 December 2026, RTX 3090, median of 3), before the ground's own programs were made shorter by a third. A test holds the sizes.
+**Two programs put the picture together.** `compose.wgsl` is one text for both. `above.wgsl` with `sky.wgsl` and `weather.wgsl` answers its questions on the land, `roof.wgsl` below ground, so the dungeon's program carries no sky. Direct3D writes every call out where it stands, so copies make a browser slow to start; but length is not all of it. On 23 December 2026 (Windows, WebGL 2, RTX 3090, a busy PC, medians of 5) the shorter land program took 2.4 s to prepare where the longer took 6.1, and `reach` with its wide heights cost 0.14 s in the lamps' light and 0.2 s in `fx` without adding much text. So a change to these programs is timed there. `no_shader_takes_direct3d_long` counts it: 10,000 for a program, the dungeon's too (8,063); 25,000 for the land's (23,862); 40,000 for `level` (38,384); 24,000 for the pouring of ether (22,646). These limits only go down. Two things keep them low: `noise` asks for its four corners at once, and a pixel and what it mirrors are lit from one place in the text, in a loop of two. With the first split, before the hills, all WebGL 2 programs together took 7.2 s there instead of 24.5 s.
 
 ## 6. What comes next
 
@@ -337,3 +366,60 @@ the same harm as before, to the grain, and the older tests were not changed to p
   is written only in the lab. The Bank page changes a row for the lab alone (`matter/src/trial.rs`) and prints it to paste. A set-up
   is one line of text (`scene.rs`): keep it on a shelf, or start with `--lab-scene "lab1 .."`. A new stuff is on every page by itself;
   a new creature needs a place in `tries::MOBS`, and the compiler asks for it. `capture lab` draws all of it.
+
+**Creatures and rooms from sheets.** A creature can be a text file in `crates/matter/sheets`: which body it is like,
+then strokes in order (`paint`, `wear`, `bare`, `belong`, `cut`, `bear`), what its parts can do, what it bleeds and
+runs on, and its numbers. A room can be a text file in `crates/core/rooms`: `put`, `lie` and `clad` lines with where
+and near what. `sheet.rs`, `kept.rs` and `plans.rs` read them, and a wrong line is refused by its number. The first of
+each, the draft, belongs to the lab: its pages write that text, so what is tried and what is kept are one thing, and
+scenes carry it. `KEPT` lists who comes into runs. A sheet's room brings its own die, so a new one changes only the
+floors that get it. `examples/make` puts a new name everywhere the compiler and the tests ask for it.
+
+## 9. What lasts, what resets, what is saved
+
+Three things are kept, each a line of text of its own (`game/src/store.rs`). Nothing else outlives a step.
+
+| kept | what is in it | begins | ends |
+|---|---|---|---|
+| the run (`run`) | the start of the floor you are on: the delver, what they carry, the seed | when a floor is entered | death, escape, or giving up |
+| the records (`records`) | runs, escapes, deeds, the handbook, which ways out of the yard are open | the first run | only when the player clears them |
+| the place above (`above`) | which of the people there have met you, what they think of you, how the last dive went, and what a hidden place was changed to | the first change made to it | with the records, and not before |
+
+**What survives a death:** the records and the place above, whole. **What does not:** everything the delver had on them, and the floors
+below, which are drawn anew. Nothing in the first makes the second easier: whoever goes down has what they always started with.
+This is today's rule, and no part of it changes until the choices below are made.
+
+**The place above**
+- It is the same country for everybody: `land.rs` draws it, and only what differs from that is written down.
+- *Ways stay open.* A wall that was broken out of the yard is open for good.
+- *What has a row stays as it was left.* What was opened, drained, healed or felled at a hidden place is a fact: a name and a number
+  from 0 to 255, where 0 is how the land is drawn and is not written down. Each fact has a row in the table of those places, and
+  what has no row there is not kept. A death takes none of them back. Dug ground and trees felled anywhere would be a list of
+  their own, with a limit; there is none yet.
+- *Everything else is put back.* What is broken, burnt or spilt stays so until the next time somebody goes below. When they come up
+  it is mended, or a new one stands there. So nothing without a row can be lost, and nothing can be farmed. A row must not give
+  something each time it is changed and changed back.
+- *People are not lost either.* Whoever is hurt goes down, not dead, and is on their feet after the next dive. They do remember who
+  did it. The dislike wears off, one dive at a time, and what was done for them does not. Nothing a run needs is theirs to refuse: the way
+  down is open whatever they think.
+- *The house is not kept, it follows.* It stands as high as the handbook is full, and has one thing on its wall for each deed. Both are in
+  the records already, so there is nothing about it to save, to lose or to have twice.
+- *What was found stays found.* A discovery is a name in a list, in the records. It is never taken back, and never counts as a number that grows.
+- Places nobody is near are not worked out step by step. People are put where the hour says they would be.
+
+**How it is written**
+- Only differences, by name: `folk=smith:3:1` and never "the fourth one". A name is never used again for something else.
+- A line begins with its version (`above1`). A key nobody knows is passed over, one that is missing is as it was at the beginning, and
+  a number out of bounds is brought back inside them. A save from before there was an above is a save where nothing happened yet.
+- There is an end to it: every list is a list of things that exist, each at most once, so the line cannot grow without limit.
+- What moves from the delver to the house, or back, is written on both sides in the same step, so that nothing can be had twice by
+  closing the window.
+
+**Choices that would change how one gets on.** None is made here. Until it is, the game does what the second column says.
+
+| choice | today | recommended | where it is decided |
+|---|---|---|---|
+| taking something down from above | nothing: the starting gear | one thing from the house for each dive, gone if you die | `World::carried` in `ways.rs` |
+| coming up in the middle of a dive | the dive is over, and what was carried is gone at the next one | the same, but one thing may be left in the house | `World::go_up` in `ways.rs` |
+| gems brought up | they are not money above | the same: people trade in stuffs, and gems stay the game below | `Person::has` and `pay` in `folk.rs` |
+| after an escape | the summary, then the title | the summary, then the yard, with something of it in the house | the buttons of `ending` in `ui/src/cards.rs` |
