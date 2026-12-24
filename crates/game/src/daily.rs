@@ -3,6 +3,8 @@
 //!
 //! A tape says what was pressed, not who pressed it. That somebody played well can be proved, that no program did it for them cannot.
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::aside::{Aside, Done};
 use gem_core::tape::{Entry, Player, Start, Tape};
 use gem_core::rng::Rng;
 use gem_core::{Delver, Phase};
@@ -40,7 +42,7 @@ pub enum Verdict { /// It was played again, and that is what came of it.
     Unsure }
 
 /// Plays a stranger's tape. The rules were not written against whoever makes one up by hand, and a fault in them ends the program: so this
-/// is only for a program of its own, `referee`, that nobody misses.
+/// is only for a program of its own (`aside`).
 pub fn judge(day: u32, gems: i32, text: &str) -> Verdict {
     if text.len() > LETTERS { return Verdict::Wrong("too long"); }
     let Some(t) = Tape::from_text(text) else { return Verdict::Wrong("no tape") };
@@ -61,64 +63,34 @@ pub fn judge(day: u32, gems: i32, text: &str) -> Verdict {
 
 /// How this program is asked to be a referee, and to nothing else: the day and the haul follow, and the tape comes in at the door.
 pub const ASKED: &str = "--referee";
-/// The other half of `Referee`, before anything of the game is begun. True when that was what was asked.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn referee(args: &[String]) -> bool {
-    use std::io::Read;
-    let [what, day, gems] = args else { return false };
-    if what != ASKED { return false; }
-    let mut text = String::new();
-    let read = std::io::stdin().take(LETTERS as u64 + 1).read_to_string(&mut text).is_ok();
-    let (Ok(day), Ok(gems), true) = (day.parse(), gems.parse(), read) else { return true };
-    println!("{}", match judge(day, gems, &text) { Verdict::Right => "right", Verdict::Unsure => "unsure", Verdict::Wrong(_) => "wrong" });
-    true
+pub fn answer(day: &str, gems: &str, tape: &str) -> &'static str {
+    let (Ok(day), Ok(gems)) = (day.parse(), gems.parse()) else { return "wrong" };
+    match judge(day, gems, tape) { Verdict::Right => "right", Verdict::Unsure => "unsure", Verdict::Wrong(_) => "wrong" }
 }
 
 /// Seconds a tape may take. A long run is a minute's work.
 #[cfg(not(target_arch = "wasm32"))]
 const PATIENCE: f32 = 180.;
-/// Has one tape after another played by a program of its own, while the game goes on. If it falls over, takes for ever or eats up its
-/// memory, that is all that happens, and the tape is a wrong one.
+/// Has one tape after another played, each by a program of its own. If one falls over or never ends, the tape is a wrong one.
 #[cfg(not(target_arch = "wasm32"))]
-pub struct Referee { by: std::path::PathBuf, wait: std::collections::VecDeque<(u64, u32, i32, String)>, at: Option<(u64, std::process::Child, std::time::Instant)> }
+pub struct Referee { by: std::path::PathBuf, wait: std::collections::VecDeque<(u64, u32, i32, String)>, at: Option<(u64, Aside)> }
 #[cfg(not(target_arch = "wasm32"))]
 impl Referee {
-    /// `by`: this program, wherever it lies.
     pub fn new(by: std::path::PathBuf) -> Referee { Referee { by, wait: Default::default(), at: None } }
     pub fn ask(&mut self, id: u64, day: u32, gems: i32, tape: String) { self.wait.push_back((id, day, gems, tape)); }
+    /// Another board is looked at.
+    pub fn forget(&mut self) { self.wait.clear(); self.at = None; }
     /// Once a frame: what has been decided since.
     pub fn turn(&mut self) -> Option<(u64, Verdict)> {
-        if let Some((id, child, since)) = &mut self.at {
-            let id = *id;
-            match child.try_wait() {
-                Ok(None) if since.elapsed().as_secs_f32() < PATIENCE => return None,
-                Ok(Some(_)) => {
-                    use std::io::Read;
-                    let mut said = String::new();
-                    if let Some(o) = &mut child.stdout { let _ = o.take(64).read_to_string(&mut said); }
-                    self.at = None;
-                    return Some((id, match said.trim() { "right" => Verdict::Right, "unsure" => Verdict::Unsure, "wrong" => Verdict::Wrong("it does not play"), _ => Verdict::Wrong("it breaks the rules") }));
-                }
-                _ => { self.stop(); return Some((id, Verdict::Wrong("it never ends"))); }
-            }
+        if let Some((id, a)) = &mut self.at {
+            let (id, done) = (*id, a.turn()?);
+            self.at = None;
+            return Some((id, match done {
+                Done::Said(s) => match s.as_str() { "right" => Verdict::Right, "unsure" => Verdict::Unsure, _ => Verdict::Wrong("it does not play") },
+                Done::Fell => Verdict::Wrong("it breaks the rules"), Done::Late => Verdict::Wrong("it never ends"),
+            }));
         }
         let (id, day, gems, tape) = self.wait.pop_front()?;
-        match self.begin(day, gems, tape) { Ok(c) => { self.at = Some((id, c, std::time::Instant::now())); None } Err(_) => Some((id, Verdict::Unsure)) }
+        match Aside::begin(&self.by, &[ASKED, &day.to_string(), &gems.to_string()], tape, PATIENCE) { Ok(a) => { self.at = Some((id, a)); None } Err(_) => Some((id, Verdict::Unsure)) }
     }
-    fn begin(&self, day: u32, gems: i32, tape: String) -> std::io::Result<std::process::Child> {
-        use std::io::Write;
-        use std::process::{Command, Stdio};
-        let mut c = Command::new(&self.by);
-        c.args([ASKED, &day.to_string(), &gems.to_string()]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-        // No black window of its own.
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
-        let mut child = c.spawn()?;
-        // It reads as slowly as it likes; the game does not wait for it.
-        if let Some(mut to) = child.stdin.take() { std::thread::spawn(move || { let _ = to.write_all(tape.as_bytes()); }); }
-        Ok(child)
-    }
-    fn stop(&mut self) { if let Some((_, mut c, _)) = self.at.take() { let _ = c.kill(); let _ = c.wait(); } }
 }
-#[cfg(not(target_arch = "wasm32"))]
-impl Drop for Referee { fn drop(&mut self) { self.stop(); } }

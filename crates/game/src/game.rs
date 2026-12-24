@@ -24,7 +24,8 @@ pub struct Hands<'a> {
 pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed), /// Of the runs of two machines this one's goes on, or the other's.
     Which { here: bool }, /// The dungeon of the day has been got out of.
     Score { day: u32, gems: i32, tape: String }, /// Go down into it: only the shell knows what day it is.
-    Today, /// Something for whoever is at the keyboard to copy.
+    Today, /// Into the lab with something a stranger made.
+    Visit(usize), /// Something for whoever is at the keyboard to copy.
     Print(String) }
 
 pub struct Game {
@@ -118,6 +119,8 @@ impl Game {
         self.tools.seed = seed;
         self.lab_with(w);
     }
+    /// A lab with something in it that a stranger has made.
+    pub fn visit(&mut self, w: World) { self.lab_with(w); }
     pub(crate) fn lab_with(&mut self, mut w: World) {
         // The same floor again goes under another number, or the renderer would take it for the one it has already drawn on.
         if self.world.as_ref().is_some_and(|o| o.floor.seed == w.floor.seed) { w.floor.seed ^= 0x100_0000; }
@@ -235,7 +238,7 @@ impl Game {
         self.save();
     }
 
-    fn act(&mut self, a: Action) {
+    pub fn act(&mut self, a: Action) {
         let does = self.tape.as_ref().and_then(|_| between(&a));
         match (a, &mut self.world) {
             // The lab only ever leads back to itself, or out.
@@ -260,6 +263,7 @@ impl Game {
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
             (Action::Today, _) => self.asks.push(Ask::Today),
+            (Action::Visit(n), _) => self.asks.push(Ask::Visit(n)),
             (Action::Which { here }, _) => self.asks.push(Ask::Which { here }),
             (Action::UseItem(i), Some(w)) => { let e = w.use_item(i); if !e.is_empty() { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
@@ -294,7 +298,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Mend { .. }) => Between::Mend,
         Action::Work(Work::Bind(s)) => Between::Bind(*s),
         Action::Work(Work::Snuff) => Between::Snuff,
-        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today => return None,
+        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) => return None,
     })
 }
 

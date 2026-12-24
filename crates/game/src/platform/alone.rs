@@ -13,7 +13,7 @@ struct Lobby { places: usize, open: bool, /// In the order they came. The first 
 #[derive(Default)]
 struct Person { name: String, told: Vec<Told>, deeds: Vec<Deed>, counts: Vec<(Count, i32)>, doing: Doing, kept: BTreeMap<String, String> }
 #[derive(Default)]
-struct All { boards: BTreeMap<String, Vec<(Who, i32, u64)>>, tapes: BTreeMap<u64, String>, people: BTreeMap<u64, Person>, lobbies: BTreeMap<u64, Lobby>, next: u64 }
+struct All { others: Vec<(u64, std::path::PathBuf)>, boards: BTreeMap<String, Vec<(Who, i32, u64)>>, tapes: BTreeMap<u64, String>, people: BTreeMap<u64, Person>, lobbies: BTreeMap<u64, Lobby>, next: u64 }
 
 /// Everybody who can find each other.
 #[derive(Clone, Default)]
@@ -31,6 +31,8 @@ impl Town {
     pub fn done(&self, who: Who) -> Vec<Deed> { self.0.borrow().people.get(&who.0).map(|p| p.deeds.clone()).unwrap_or_default() }
     pub fn count(&self, who: Who, what: Count) -> i32 { self.0.borrow().people.get(&who.0).and_then(|p| p.counts.iter().find(|c| c.0 == what)).map_or(0, |c| c.1) }
     pub fn doing(&self, who: Who) -> Doing { self.0.borrow().people.get(&who.0).map(|p| p.doing.clone()).unwrap_or_default() }
+    /// As if everybody had subscribed to these.
+    pub fn lay_out(&self, others: Vec<(u64, std::path::PathBuf)>) { self.0.borrow_mut().others = others; }
     /// As if they had taken up an invitation, or been handed a line on the keyboard.
     pub fn tell(&self, who: Who, what: Told) { self.0.borrow_mut().tell(who, what); }
 }
@@ -117,6 +119,7 @@ impl Platform for Alone {
     fn kept(&self, name: &str) -> Option<String> { self.town.0.borrow().people.get(&self.me.0)?.kept.get(name).cloned() }
     fn keep(&mut self, name: &str, text: &str) -> bool { self.company && self.town.0.borrow_mut().people.get_mut(&self.me.0).map(|p| p.kept.insert(name.into(), text.into())).is_some() }
     fn now(&self) -> u64 { web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
+    fn others(&self) -> Vec<(u64, std::path::PathBuf)> { self.town.0.borrow().others.clone() }
     fn boards(&self) -> bool { self.company }
     fn score(&mut self, board: &str, score: i32, tape: &str) {
         let mut all = self.town.0.borrow_mut();

@@ -103,6 +103,9 @@ pub trait Platform {
     /// Asks for a tape: `Told::Tape`.
     fn tape(&mut self, id: TapeId);
 
+    /// What has been subscribed to in the Workshop and lies here ready, and where.
+    fn others(&self) -> Vec<(u64, std::path::PathBuf)>;
+
     /// Asks for a line of text on the screen, for whoever holds no keyboard. False when there is no such thing, and then no `Typed` comes.
     fn write(&mut self, what: &str, now: &str, most: u32) -> bool;
     /// The pad in hand, where it is known better than the pad itself tells: Steam hands every pad on as one of Microsoft's.
@@ -193,9 +196,9 @@ pub struct Desk { pub guests: Guests, /// Two programs may play together when th
     pub asked: Option<(Join, Option<Who>)>, /// The shop's window lies over the game.
     pub covered: bool, /// Two runs, until the player has said which.
     two: Option<Two>, /// Where play stood when it was last sent: when that changes, it is time again.
-    stood: Option<(bool, u32, bool)>, day: Day }
+    stood: Option<(bool, u32, bool)>, day: Day, #[cfg(not(target_arch = "wasm32"))] shelf: crate::workshop::Shelf }
 impl Desk {
-    pub fn new(place: Box<dyn Platform>, rules: &str) -> Desk { Desk { guests: Guests::default(), rules: rules.into(), place, wait: 0., asked: None, covered: false, two: None, stood: None, day: Day::default() } }
+    pub fn new(place: Box<dyn Platform>, rules: &str) -> Desk { Desk { guests: Guests::default(), rules: rules.into(), place, wait: 0., asked: None, covered: false, two: None, stood: None, day: Day::default(), #[cfg(not(target_arch = "wasm32"))] shelf: Default::default() } }
     /// Before the game reads its store: what was played elsewhere is fetched.
     pub fn begin(&mut self, store: &crate::store::Store) { self.two = cloud::begin(store, &mut *self.place); }
     /// Puts the question to the player, if there is one.
@@ -219,6 +222,8 @@ impl Desk {
         if let Ok(mut g) = self.guests.lock() { *g = self.place.members(); }
         self.day(&told, g);
         self.wait -= dt;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.others(g);
         if self.wait <= 0. {
             self.wait = LOOK;
             self.place.deeds(&g.records.deeds);
@@ -236,6 +241,17 @@ impl Desk {
 /// The dungeon of the day, as far as the board is known.
 #[derive(Default)]
 struct Day { open: bool, day: u32, rows: Vec<Score>, #[cfg(not(target_arch = "wasm32"))] referee: Option<daily::Referee> }
+#[cfg(not(target_arch = "wasm32"))]
+impl Desk {
+    fn others(&mut self, g: &mut Game) {
+        for a in &g.asks.clone() { if let crate::game::Ask::Visit(n) = a && let Some(w) = self.shelf.world(*n) { g.visit(w); } }
+        // Not beside a run: trying one takes a core for some seconds.
+        if g.world.is_some() { return; }
+        let new = self.wait <= 0.;
+        if new { self.shelf.there(&self.place.others()); }
+        if self.shelf.turn(&crate::aside::myself()) || new { g.ui.guests = self.shelf.guests(); }
+    }
+}
 impl Desk {
     pub fn today(&self) -> u32 { daily::day(self.place.now()) }
     fn day(&mut self, told: &[Told], g: &mut Game) {
@@ -243,8 +259,10 @@ impl Desk {
         let open = g.ui.today_open();
         if open && !std::mem::replace(&mut self.day.open, open) {
             let day = self.today();
-            if day != self.day.day { self.day.rows.clear(); }
+            self.day.rows.clear();
             self.day.day = day;
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(r) = &mut self.day.referee { r.forget(); }
             let ((y, m, d), played, t) = (daily::date(day), g.played(day), &mut g.ui.today);
             const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
             (t.date, t.delver, t.played) = (format!("{d} {} {y}", MONTHS[m as usize - 1]), daily::of(day).1, played);
@@ -265,8 +283,7 @@ impl Desk {
             Told::Tape(id, tape) => match (tape, self.day.rows.iter().position(|r| r.tape == Some(*id))) {
                 #[cfg(not(target_arch = "wasm32"))]
                 (Some(tape), Some(k)) => {
-                    let by = std::env::var_os("GEM_DUNGEON_REFEREE").map(Into::into).or_else(|| std::env::current_exe().ok()).unwrap_or_default();
-                    self.day.referee.get_or_insert_with(|| daily::Referee::new(by)).ask(id.0, self.day.day, self.day.rows[k].score, tape.clone());
+                    self.day.referee.get_or_insert_with(|| daily::Referee::new(crate::aside::myself())).ask(id.0, self.day.day, self.day.rows[k].score, tape.clone());
                 }
                 (_, Some(k)) => if let Some(r) = t.rows.get_mut(k) { r.proof = Proof::Unsure; },
                 _ => {}

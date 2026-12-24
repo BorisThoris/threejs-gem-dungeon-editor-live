@@ -91,7 +91,7 @@ fn frame(g: &mut Game) { g.frame(1. / 60., &Hands { input: Input::default(), loo
 /// From the title to the board, with a liar on it: played by the game itself and not by the rules alone.
 #[test]
 fn the_board_shows_who_has_told_the_truth() {
-    unsafe { std::env::set_var("GEM_DUNGEON_REFEREE", env!("CARGO_BIN_EXE_gem_dungeon")); }
+    unsafe { std::env::set_var("GEM_DUNGEON_ASIDE", env!("CARGO_BIN_EXE_gem_dungeon")); }
     let town = Town::default();
     let (ann, mut bo) = (town.person("Ann"), town.person("Bo"));
     let at = std::env::temp_dir().join(format!("gem-dungeon-day-{}", std::process::id()));

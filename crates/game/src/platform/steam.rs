@@ -193,6 +193,10 @@ impl Platform for Steam {
         written && self.kept(name).as_deref() == Some(text)
     }
     fn now(&self) -> u64 { self.client.utils().get_server_real_time() as u64 }
+    fn others(&self) -> Vec<(u64, std::path::PathBuf)> {
+        let u = self.client.ugc();
+        u.subscribed_items(false).into_iter().filter(|i| { let s = u.item_state(*i); s.contains(s::ItemState::INSTALLED) && !s.intersects(s::ItemState::NEEDS_UPDATE | s::ItemState::DOWNLOADING) }).filter_map(|i| Some((i.0, u.item_install_info(i)?.folder.into()))).collect()
+    }
     fn boards(&self) -> bool { true }
     fn score(&mut self, board: &str, score: i32, tape: &str) {
         // Shared files go through the cloud: whoever has switched that off is on the board without proof, so not at all.

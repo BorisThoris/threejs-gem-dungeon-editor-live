@@ -107,7 +107,7 @@ impl App {
             Ask::Settings => {}
             Ask::Print(t) => log(t),
             // The desk reads the records, where what was done without anybody listening stands as well.
-            Ask::Deed(_) | Ask::Which { .. } | Ask::Score { .. } | Ask::Today => {}
+            Ask::Deed(_) | Ask::Which { .. } | Ask::Score { .. } | Ask::Today | Ask::Visit(_) => {}
         } }
         if let Some(here) = g.asks.iter().find_map(|a| if let Ask::Which { here } = a { Some(*here) } else { None }) { self.desk.which(here, g); }
         if g.asks.contains(&Ask::Today) { let day = self.desk.today(); g.today(day); }
@@ -319,7 +319,7 @@ pub fn run() {
     #[cfg(target_arch = "wasm32")]
     if web_sys::window().is_none() { return; }
     #[cfg(not(target_arch = "wasm32"))]
-    if crate::daily::referee(&arguments()) { return; }
+    if crate::aside::asked(&arguments()) { return; }
     let el = EventLoop::new().expect("an event loop");
     #[cfg(not(target_arch = "wasm32"))]
     for _ in 0..3 { std::thread::spawn(|| gem_matter::warm(Duration::MAX)); }

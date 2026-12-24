@@ -3,6 +3,8 @@
 
 pub mod card;
 pub mod cloud;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod aside;
 pub mod daily;
 pub mod game;
 pub mod hands;
@@ -11,6 +13,8 @@ pub mod mouse;
 pub mod platform;
 pub mod shell;
 pub mod store;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod workshop;
 pub mod tools;
 
 pub use shell::run;

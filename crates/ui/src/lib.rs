@@ -38,11 +38,13 @@ mod tests;
 mod touch;
 mod glyphs;
 mod ui;
+mod guests;
 mod today;
 mod which;
 
 pub use hud::{PadButton, pad_button};
 pub use glyphs::PadKind;
+pub use guests::{Guest, Taken};
 pub use today::{Proof, Row, Today};
 pub use which::run_line;
 pub use icons::Icon;
@@ -167,5 +169,6 @@ pub enum Action {
     /// Play a small interface sound: 0 move, 1 accept, 2 back, 3 refused.
     Sound(u8), /// Of two runs on two machines, the one of this machine goes on, or the other.
     Which { here: bool }, /// Down into the dungeon of the day.
-    Today,
+    Today, /// Into the lab, to see that one of what others have made.
+    Visit(usize),
 }

@@ -132,6 +132,7 @@ impl Platform for Lame {
     fn write(&mut self, _: &str, _: &str, _: u32) -> bool { false }
     fn now(&self) -> u64 { 0 }
     fn boards(&self) -> bool { false }
+    fn others(&self) -> Vec<(u64, std::path::PathBuf)> { vec![] }
     fn score(&mut self, _: &str, _: i32, _: &str) {}
     fn scores(&mut self, _: &str) {}
     fn tape(&mut self, _: gem_dungeon::platform::TapeId) {}

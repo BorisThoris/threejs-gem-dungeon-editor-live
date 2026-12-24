@@ -17,7 +17,7 @@ use crate::*;
 use gem_core::Phase;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Naming, Chart, Abandon, Floor, Cross, End, Which, Today }
+pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Naming, Chart, Abandon, Floor, Cross, End, Which, Today, Guests }
 
 pub struct Ui {
     pub(crate) art: Art, pub(crate) nav: Nav,
@@ -41,7 +41,8 @@ pub struct Ui {
     pub(crate) before: Records,
     /// What there is to choose between, and that the player would rather say later.
     pub(crate) two: Option<[String; 2]>, pub(crate) later: bool, /// The dungeon of the day.
-    pub today: crate::Today, /// What kind of pad the prompts are drawn for.
+    pub today: crate::Today, /// What others have made. Without any there is no way to that page.
+    pub guests: Vec<crate::Guest>, /// What kind of pad the prompts are drawn for.
     pub pad: crate::PadKind,
     /// The first press of a button that asks twice.
     pub(crate) sure: bool,
@@ -63,7 +64,7 @@ impl Ui {
             knowhow: Default::default(), codex: Default::default(),
             chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(),
             forge: Default::default(), power: Default::default(),
-            listen: None, swapped: String::new(), before: Records::default(), two: None, later: false, today: Default::default(), pad: Default::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., #[cfg(test)] log: Default::default(),
+            listen: None, swapped: String::new(), before: Records::default(), two: None, later: false, today: Default::default(), guests: vec![], pad: Default::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., #[cfg(test)] log: Default::default(),
         }
     }
     /// The interface's texture: width, height, RGBA. Texel (0,0) is solid white. Sample with nearest; alpha is straight.
@@ -162,6 +163,7 @@ impl Ui {
             Screen::Floor => self.floor_card(ctx, settings, &mut pen),
             Screen::Cross => self.crossroads(ctx, &mut pen, &mut acts),
             Screen::End => self.ending(ctx, &mut pen, &mut acts),
+            Screen::Guests => self.guests_page(ctx, &mut pen, &mut acts),
             Screen::Today => self.today_page(ctx, &mut pen, &mut acts),
             Screen::Which => self.which(ctx, &mut pen, &mut acts),
         }
@@ -172,7 +174,7 @@ impl Ui {
         if let Some(at) = self.nav.pressed { self.chosen = Some(at); }
         out.focus = self.chosen.unwrap_or((ctx.w / 2., ctx.h / 2.));
         out.screen = match self.top() {
-            Screen::Title | Screen::Which => crate::Screen::Title, Screen::Choose | Screen::Today => crate::Screen::Choose, Screen::Deeds | Screen::Handbook => crate::Screen::Deeds, Screen::Records => crate::Screen::Records, Screen::Options => crate::Screen::Options,
+            Screen::Title | Screen::Which => crate::Screen::Title, Screen::Choose | Screen::Today | Screen::Guests => crate::Screen::Choose, Screen::Deeds | Screen::Handbook => crate::Screen::Deeds, Screen::Records => crate::Screen::Records, Screen::Options => crate::Screen::Options,
             Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming | Screen::Forge => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon => crate::Screen::Pause,
             Screen::Floor => crate::Screen::Floor, Screen::Cross => crate::Screen::Crossroads,
             Screen::End => if ctx.world.is_some_and(|w| w.phase == Phase::Won) { crate::Screen::Won } else { crate::Screen::Lost },
