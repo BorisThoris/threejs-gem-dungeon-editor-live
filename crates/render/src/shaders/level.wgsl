@@ -5,7 +5,7 @@ struct In {
     @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 512ths; the odd ones are of corners that may slip
     @location(4) east: vec4f, @location(5) south: vec4f, // how steeply the ground falls that way at each corner, in one and a halves
     @location(6) north: vec4f, @location(7) under: vec4f, // how far each corner is moved east and south, in halves: of a wall, first its top
-    @location(2) meta_: vec4u, // kind in & 15, 32 if its layer chars and 64 if the one it turns into does (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer and in the high half the one it turns into, neighbours, of a wall under 100 what `settled` says, 253 what fs_cave draws, else over 127 what fs_land draws, 127 earth that has come through a wall, 126 what was inside a wall until somebody broke that (masonry.rs), or of a ceiling: 120 broken open, 100 to 103 a crack that opens, 110 one that has closed, or 1 to 96 how much is asked of it
+    @location(2) meta_: vec4u, // kind in & 15, 128 if pos.w says where on the page it is, 32 if its layer chars and 64 if the one it turns into does (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer and in the high half the one it turns into, neighbours, of a wall under 100 what `settled` says, 253 what fs_cave draws, else over 127 what fs_land draws, 127 earth that has come through a wall, 126 what was inside a wall until somebody broke that (masonry.rs), or of a ceiling: 120 broken open, 100 to 103 a crack that opens, 110 one that has closed, or 1 to 96 how much is asked of it
     @location(8) ends: vec4f, // how far it has, at each corner
 }
 struct Mid {
@@ -123,6 +123,16 @@ fn foam(color: vec3f, near: f32, q: vec2f) -> vec3f { return select(color, color
 /// Whether it was inside a wall until somebody broke that.
 fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
 
+/// Where on the page of `pages` a slab marked `PAGED` has its grains (t0: colour, t1: lean and glow), all in grains: from which corner on, how many
+/// each way, how far from there this place is, and which way it is seen squeezed.
+const ACROSS: u32 = 85u;
+struct Mine { from_: vec2f, size: vec2f, at: vec2f, along: vec2f, turned: bool }
+fn cell_of(m: Mid, along: vec2f) -> Mine {
+    let code = u32(max(m.base, 0.0)); let cell = code / 64u; let turned = (code & 1u) == 1u;
+    let size = m.size * GRAINS; let at = m.uv * size;
+    return Mine(vec2f(f32(cell % ACROSS) * GRAINS, f32(cell / ACROSS) * GRAINS + f32((code / 2u) & 31u)), select(size, size.yx, turned), select(at, at.yx, turned), select(along, along.yx, turned), turned);
+}
+
 @fragment fn fs(m: Mid) -> Surface {
     let kind = m.meta_.x & 15u; let by = m.meta_.z; let time = g.eye.w;
     let wall = kind >= 2u && kind <= 5u;
@@ -148,13 +158,26 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
     // Laid walls go by the height of the world, as their blocks do; pictures stand on the ground before them.
     let uv = select(flat_uv, wall_uv + vec2f(0.0, select(m.base, LOWEST, laid(layer)) / 8.0), wall);
     var color = vec3f(0.0); var aux = vec4f(0.0);
+    let paged = (m.meta_.x & 128u) != 0u;
+    let mine = cell_of(m, s.along * vec2f(side.x + side.y, 1.0));
+    // What hangs under a roof has no foot for anything to climb.
+    if (paged && wall) { here.base = m.at.z - 9.0; }
     for (var k = 0; k < s.looks; k++) {
         let q = uv + s.along / size * ((f32(k) + 0.5) / f32(s.looks) - 0.5);
-        if (wall) { color += textureSampleGrad(wall_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(wall_aux, chunky, q, layer, gx, gy); }
+        if (paged) {
+            // Never over the edge of its cell, however small a copy it is taken from.
+            let in_ = min(0.5 * max(s.fine, 1.0), 1.5); let page = vec2f(textureDimensions(t0));
+            let p = (mine.from_ + clamp(mine.at + mine.along * ((f32(k) + 0.5) / f32(s.looks) - 0.5), vec2f(in_), mine.size - in_)) / page;
+            let px = vec2f(s.fine / page.x, 0.0); let py = vec2f(0.0, s.fine / page.y);
+            color += textureSampleGrad(t0, chunky, p, px, py).rgb; aux += textureSampleGrad(t1, chunky, p, px, py);
+        }
+        else if (wall) { color += textureSampleGrad(wall_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(wall_aux, chunky, q, layer, gx, gy); }
         else { color += textureSampleGrad(flat_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(flat_aux, chunky, q, layer, gx, gy); }
     }
     color *= seam / f32(s.looks); aux /= f32(s.looks);
     var t = vec3f(aux.rg * 2.0 - 1.0, 0.0);
+    // To the right and up on the page is not so on what is drawn from it turned, or from the other end.
+    if (paged) { t = vec3f(select(vec2f(t.x * (side.x + side.y), t.y), -t.yx, mine.turned), 0.0); }
     t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
     // Light falls on it as it stands: what leans back is brighter, what hangs over is darker.
     let facet = faces(m.real);
@@ -206,9 +229,9 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
     let ao = dark(by, wall, e);
     if (wall) {
         // Damp climbs from the floor.
-        if (g.sun.w < 0.5 || (by & 8u) != 0u) { color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, e.w)); }
+        if (!paged && (g.sun.w < 0.5 || (by & 8u) != 0u)) { color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, e.w)); }
         // Behind earth there is only more of it.
-        if (!earth && !raw(m)) { let k = broken(m.at, out_, layer, gx, gy, color, n); color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole; }
+        if (!earth && !raw(m) && !paged) { let k = broken(m.at, out_, layer, gx, gy, color, n); color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole; }
     }
     if (raw(m)) {
         // No face was ever dressed there. Pale and rough, and darker towards the edges of each stone.
@@ -219,7 +242,7 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
         glow = 0.0; gloss = 0.02;
     }
     if (kind == 1u) { color *= 0.8; }
-    if (wall || kind == 1u) { let k = sooted(m, wall, w, e.w, ao, color); color = k.rgb; gloss *= k.a; glow *= k.a; }
+    if (wall || kind == 1u) { let k = sooted(m, wall, w, select(e.w, 2.0, paged), ao, color); color = k.rgb; gloss *= k.a; glow *= k.a; }
     // A crack where it is on its way down, wider step by step; one that closed again leaves a hair of it in a pale seam.
     if (kind == 1u && m.meta_.w >= 100u && m.meta_.w <= 110u) {
         let p = floor(m.at.xy * GRAINS); let q = p / GRAINS;

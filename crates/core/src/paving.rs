@@ -28,8 +28,9 @@ impl Bed {
 /// What is seen of one grain: how high its face is in quarters, of what it is, and whose. None: a joint. Its colour is its stuff's; whatever
 /// else one sees of it is its height.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Grain { pub high: i8, pub of: Option<(u32, Stuff)> }
-const GAP: Grain = Grain { high: -JOINT as i8, of: None };
+pub struct Grain { pub high: i8, /// How light or dark the rock is there, in quarters of a step: see `rock`.
+    pub tone: i8, pub of: Option<(u32, Stuff)> }
+const GAP: Grain = Grain { high: -JOINT as i8, tone: 0, of: None };
 
 fn hash(a: i32, b: i32, c: i32, salt: u32) -> u32 {
     let mut x = (a as u32).wrapping_mul(0x9e37_79b1) ^ (b as u32).wrapping_mul(0x85eb_ca77).rotate_left(9) ^ (c as u32).wrapping_mul(0xc2b2_ae3d).rotate_left(17) ^ salt.wrapping_mul(0x27d4_eb2f);
@@ -215,10 +216,21 @@ fn off((a, b): &([i32; 2], [i32; 2]), u: i32, v: i32) -> i64 {
     q[0] * q[0] + q[1] * q[1]
 }
 
-/// How high a grain of a face is, by its stone's edges: a joint all round, a rim worn round, corners off, and a face dressed a little out of true.
+/// The rock of the quarry, `deep` grains down in it: it lies there in beds, dark ones and light ones, thick and thin, and what is dark is
+/// soft. In quarters of a step, -4 to 4.
+fn rock(deep: i32) -> i32 {
+    let bed = |thick: i32, salt: u32| {
+        let (k, r) = (deep.div_euclid(thick), deep.rem_euclid(thick));
+        let (a, b) = (within(hash(k, 0, 0, salt), 2 * BEDS + 1) - BEDS, within(hash(k + 1, 0, 0, salt), 2 * BEDS + 1) - BEDS);
+        a * (thick - r) + b * r
+    };
+    (bed(THIN.0, 0x71) / THIN.0 + bed(THIN.1, 0x72) / THIN.1).div_euclid(2)
+}
+/// A grain of a face. How high it is comes of what was done to the stone: a joint all round, a rim worn round, corners off, a face
+/// dressed a little out of true with the strokes of the chisel in it, until feet have rubbed them off, and pits where the rock is soft.
 fn seen(b: &Bed, u: i32, v: i32) -> Grain {
     let of = Some((b.id, b.of));
-    if b.beam { return Grain { high: b.up as i8, of }; }
+    if b.beam { return Grain { high: b.up as i8, tone: 0, of }; }
     let (wide, deep) = (b.to[0] - b.from[0], b.to[1] - b.from[1]);
     let (l, r, n, s) = (u - b.from[0], b.to[0] - 1 - u, v - b.from[1], b.to[1] - 1 - v);
     let die = |k: i32, n: i32| within(hash(b.id as i32, k, 0, 95), n);
@@ -229,7 +241,15 @@ fn seen(b: &Bed, u: i32, v: i32) -> Grain {
     if edge < 0 || corner < 0 { return GAP; }
     let round = [edge.min(corner) == 0, b.worn > 0 && edge.min(corner) <= 1].into_iter().filter(|r| *r).count() as i32;
     let tilt = ((die(5, 5) - 2) * (l - r) / wide + (die(6, 5) - 2) * (n - s) / deep) / 2;
-    Grain { high: (b.up + tilt - round).max(-LOW) as i8, of }
+    // It was split along a bed of the rock, and nearly true to it: over the face one comes down a bed or two.
+    let down = die(7, QUARRY) + ((die(8, 2 * DIPS + 1) - DIPS) * l + (die(9, 2 * DIPS + 1) - DIPS) * n) / 16;
+    let tone = rock(down);
+    // The mason went over it in rows, one way, and set the chisel anew after every stroke.
+    let (row, on) = if die(10, 2) == 0 { (l + n / 3, n) } else { (n + l / 3, l) };
+    let stroke = row.rem_euclid(STROKES) == 0 && within(hash(b.id as i32, row.div_euclid(STROKES), (on + die(11, 64)) / STROKE, 96), 100) >= LIFTED;
+    let dressed = stroke && b.worn == 0 && edge > 0;
+    let pit = tone < 0 && within(hash(u / 2, v / 2, 0, 97), 100) < -tone * PITS;
+    Grain { high: (b.up + tilt - round - dressed as i32 - pit as i32).max(-LOW) as i8, tone: tone as i8, of }
 }
 
 impl Floor {

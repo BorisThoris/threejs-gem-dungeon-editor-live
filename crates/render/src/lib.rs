@@ -32,6 +32,7 @@ mod clouds;
 pub mod palette;
 mod haze;
 pub mod laid;
+mod pages;
 mod pools;
 mod places;
 mod cast;
@@ -281,7 +282,7 @@ impl Renderer {
         }
         self.level.tall(!self.gpu.low());
         let (new, changed) = self.level.build(floor);
-        if changed { self.gpu.send_slabs(&self.level.slabs); }
+        if changed { self.gpu.send_slabs(&self.level.slabs); self.gpu.send_pages(&mut self.level.pages); }
         if self.level.heaps.follow(world, &self.level.biomes, dt) { self.gpu.send_heaps(&self.level.heaps.slabs); }
         if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.under_sky { self.under_sky = floor.is_land(); self.dazzled = (self.under_sky && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.under_sky { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
         let fresh = self.level.update(floor);
@@ -519,7 +520,7 @@ impl Renderer {
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment { view: &t.depth, depth_ops: Some(Operations { load: LoadOp::Clear(1.), store: StoreOp::Store }), stencil_ops: None }), ..Default::default()
             });
             p.set_bind_group(0, &g.common, &[]);
-            p.set_bind_group(1, &t.to_bloom[0], &[]);
+            p.set_bind_group(1, &g.to_draw, &[]);
             // Bodies first, then pictures: what stands in front of the floor saves shading the floor behind it.
             p.set_pipeline(&g.pipes.grain);
             let live = self.grains.live.len() as u32;

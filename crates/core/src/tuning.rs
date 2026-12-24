@@ -2018,6 +2018,18 @@ pub mod paving {
     pub const SAGS: i32 = 2;
     pub const JOIST: (i32, i32) = (6, 3);
     pub const BEAM: (i32, i32) = (8, 5);
+    /// The quarry: how deep it goes, in grains; how thick its beds are, the thin ones and the thick; how far one is lighter or darker than
+    /// the next, in quarters of a step; and how far off its bed a stone was split, in grains down for sixteen along.
+    pub const QUARRY: i32 = 4096;
+    pub const THIN: (i32, i32) = (5, 17);
+    pub const BEDS: i32 = 4;
+    pub const DIPS: i32 = 4;
+    /// The chisel: how far one row of strokes is from the next, how long a stroke is, and of a hundred how many never bit.
+    pub const STROKES: i32 = 4;
+    pub const STROKE: i32 = 5;
+    pub const LIFTED: i32 = 35;
+    /// Of a hundred places how many are pitted, for every quarter the rock is darker.
+    pub const PITS: i32 = 5;
 }
 /// The few who live above: see `crate::folk`.
 pub mod folk {

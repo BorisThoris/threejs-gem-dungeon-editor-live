@@ -289,21 +289,10 @@ fn make(side: Side, look: usize, deep: Deep) -> Page {
     let at = |u: i32, v: i32| &bits[(v.rem_euclid(ROUND) * ROUND + u.rem_euclid(ROUND)) as usize];
     let mut steps: Vec<i32> = Vec::with_capacity(n * n);
     let mut leans: Vec<[f32; 3]> = Vec::with_capacity(n * n);
-    let top = |b: &Bit| b.of.mat(deep).ramp.len() as i32 * 2 - 2;
     for i in 0..n * n {
         let (u, v) = ((i % n) as i32, (i / n) as i32);
-        let b = at(u, v);
-        let high = |a: i32, c: i32| at(u + a, v + c).high.clamp(b.high - 3., b.high + 3.);
-        let (x, y) = ((high(-1, 0) - high(1, 0)) * 0.42, (high(0, -1) - high(0, 1)) * 0.42);
-        let long = (x * x + y * y + 1.).sqrt();
-        let lean = [x / long, y / long, 1. / long];
-        // What lies deeper than all about it is dark. More counts from above, where the light is.
-        let sunk: f32 = [(-1, 0), (1, 0), (0, -1), (0, 1), (-3, -3), (3, -3), (-3, 3), (3, 3), (0, 5)].iter().map(|&(a, c)| (at(u + a, v + c).high - b.high).clamp(-1., 6.)).sum::<f32>() / 9.;
-        // Light comes from above and the left, so what stands out throws its shade below and to the right.
-        let shade = if cast { (at(u - 1, v).high.max(at(u, v + 1).high).max(at(u - 1, v + 1).high) - b.high - 0.9).clamp(0., 2.) } else { 0. };
-        let lip = lean[0] * -0.45 + lean[1] * 0.75;
-        let light = b.tone + b.of.mat(deep).bias + 1.5 + lip * 1.35 - sunk * 0.45 - shade * 0.5 + b.high.min(10.) * 0.02;
-        steps.push(((light * 2.).round() as i32).clamp(0, top(b)));
+        let (step, lean) = lit(at(u, v), deep, |a, c| at(u + a, v + c).high, if cast { Sky::Cast } else { Sky::Picture });
+        steps.push(step);
         leans.push(lean);
     }
     // No grain stands alone: one whose shade nobody beside it has takes the one most of them do.
@@ -323,13 +312,46 @@ fn make(side: Side, look: usize, deep: Deep) -> Page {
         }
     }
     Page(bits.iter().zip(steps).zip(leans).map(|((b, s), normal)| {
-        let r = b.of.mat(deep).ramp;
-        let (p, q) = (r[s as usize / 2], r[(s as usize).div_ceil(2)]);
-        // Half a step is half-way between two colours of the ramp.
-        let rgb = [16, 8, 0].map(|k| (((p >> k & 255) + (q >> k & 255)).div_ceil(2)) as u8);
-        Laid { of: b.of, stone: b.stone, rgb, normal, out: b.high * GRAIN * 0.25, glow: b.of.glow() }
+        Laid { of: b.of, stone: b.stone, rgb: hue(b.of, deep, s), normal, out: b.high * GRAIN * 0.25, glow: b.of.glow() }
     }).collect())
 }
+/// Half a step is half-way between two colours of the ramp.
+fn hue(of: Of, deep: Deep, step: i32) -> [u8; 3] {
+    let r = of.mat(deep).ramp;
+    let (p, q) = (r[step as usize / 2], r[(step as usize).div_ceil(2)]);
+    [16, 8, 0].map(|k| (((p >> k & 255) + (q >> k & 255)).div_ceil(2)) as u8)
+}
+/// What light is in the colour already. Pictures have some that comes from above and the left, and what is cast has its shade too;
+/// real stones have none but what the open sky of the room leaves in their joints, for lamps do the rest.
+#[derive(Clone, Copy, PartialEq)]
+enum Sky { Picture, Cast, Real }
+/// Which half step of its ramp a grain has, and how it leans. `near`: how high the grains about it are, to the right and up.
+fn lit(b: &Bit, deep: Deep, near: impl Fn(i32, i32) -> f32, sky: Sky) -> (i32, [f32; 3]) {
+    let mat = b.of.mat(deep);
+    let high = |a: i32, c: i32| near(a, c).clamp(b.high - 3., b.high + 3.);
+    let (x, y) = ((high(-1, 0) - high(1, 0)) * 0.42, (high(0, -1) - high(0, 1)) * 0.42);
+    let long = (x * x + y * y + 1.).sqrt();
+    let lean = [x / long, y / long, 1. / long];
+    // What lies deeper than all about it is dark. More counts from above, where the light is.
+    let sunk: f32 = [(-1, 0), (1, 0), (0, -1), (0, 1), (-3, -3), (3, -3), (-3, 3), (3, 3), (0, 5)].iter().map(|&(a, c)| (near(a, c) - b.high).clamp(-1., 6.)).sum::<f32>() / 9.;
+    // Light comes from above and the left, so what stands out throws its shade below and to the right.
+    let shade = if sky == Sky::Cast { (near(-1, 0).max(near(0, 1)).max(near(-1, 1)) - b.high - 0.9).clamp(0., 2.) } else { 0. };
+    let lip = if sky == Sky::Real { 0. } else { lean[0] * -0.45 + lean[1] * 0.75 };
+    let light = b.tone + mat.bias + 1.5 + lip * 1.35 - sunk * 0.45 - shade * 0.5 + b.high.min(10.) * 0.02;
+    (((light * 2.).round() as i32).clamp(0, mat.ramp.len() as i32 * 2 - 2), lean)
+}
+
+/// A grain of something that lies there in truth, and in no picture: of what it is, how high it lies in grains, and how light its stuff is there.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Lies { pub of: Of, pub high: f32, pub tone: f32 }
+/// What is seen of it. `near`: how high the grains about it are, so many to the right and up.
+pub fn seen(g: Lies, near: impl Fn(i32, i32) -> f32) -> Laid {
+    let b = Bit { of: g.of, stone: 0, high: g.high, tone: g.tone };
+    let (step, normal) = lit(&b, Deep::Face, near, Sky::Real);
+    Laid { of: g.of, stone: 0, rgb: hue(g.of, Deep::Face, step), normal, out: g.high * GRAIN, glow: g.of.glow() }
+}
+/// A squared beam `half` as wide as that is twice: the grain `along` it and `d` across from its middle. `id`: out of which tree.
+pub fn beam(along: i32, d: f32, half: f32, id: i32) -> Lies { let b = looks::beam(along, d, half, 0., id); Lies { of: b.of, high: b.high, tone: b.tone } }
 
 #[cfg(test)]
 mod tests {
