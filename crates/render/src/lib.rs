@@ -9,6 +9,7 @@
 
 mod air;
 mod camera;
+mod caves;
 mod crowns;
 mod ether;
 #[cfg(feature = "look")]
@@ -201,6 +202,9 @@ impl Renderer {
         }
     }
 
+    /// How crooked the building is drawn, 0 to 1 of what it is. For looking at.
+    pub fn crooked(&mut self, by: f32) { self.level.less = 1. - by; }
+
     pub fn info(&self) -> String {
         let i = &self.gpu.info;
         let gpu = self.gpu.clock.as_ref().map_or(String::new(), |c| format!(", gpu {:.3} ms", c.ms));
@@ -262,9 +266,20 @@ impl Renderer {
         let fresh = self.level.update(floor);
         if fresh { self.gpu.send_highs(&self.level.highs); }
         let hazy = self.haze.follow(world, &mut self.level, fresh);
-        self.broke.follow(world.map(|w| &w.building), floor, fresh || new);
+        self.broke.follow(world.map(|w| &w.building), floor, self.level.form(), fresh || new);
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
 
+        // What a shot throws up comes off the wall where it is drawn.
+        let moved: Vec<Event>;
+        let events = if events.iter().any(|e| e.kind == gem_core::Ev::Puff) {
+            let l = &self.level;
+            moved = events.iter().map(|e| if e.kind != gem_core::Ev::Puff { *e } else {
+                let g = l.ground_at(e.x, e.y);
+                let [x, y] = l.moved([e.x, e.y, g + e.h]);
+                Event { x, y, h: e.h + g - l.ground_at(x, y), ..*e }
+            }).collect();
+            &moved
+        } else { events };
         self.grains.wood = if self.wood == 0 { STEPS[self.step].wood } else { self.wood };
         self.grains.begin(dt, self.lens);
         for e in events {
@@ -629,13 +644,13 @@ mod tests {
     /// What is made late is found by its place at the end of the list.
     #[test]
     fn what_is_made_late_is_last_in_the_list() {
-        assert_eq!(Late::ALL.map(|k| k.shader().0), ["compose above", "light high", "fx high", "air high", "level", "hand"]);
-        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5]);
-        assert_eq!(Late::ALL.map(|k| k.wanted(true, false)), [true, false, false, false, true, true]);
-        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false]);
+        assert_eq!(Late::ALL.map(|k| k.shader().0), ["compose above", "light high", "fx high", "air high", "level", "hand", "level"]);
+        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5, 6]);
+        assert_eq!(Late::ALL.map(|k| k.wanted(true, false)), [true, false, false, false, true, true, false]);
+        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false, false]);
         // The yard waits for the two long ones and for nothing else, a high hall for none.
-        assert_eq!(Late::ALL.map(|k| k.holds_up(true, true)), [true, false, false, false, true, false]);
-        assert_eq!(Late::ALL.map(|k| k.holds_up(false, true)), [false; 6]);
+        assert_eq!(Late::ALL.map(|k| k.holds_up(true, true)), [true, false, false, false, true, false, false]);
+        assert_eq!(Late::ALL.map(|k| k.holds_up(false, true)), [false; 7]);
     }
 
     /// In the browser on Windows a program takes Direct3D the longer to make the more there is of it written out; how long its text is
@@ -647,7 +662,7 @@ mod tests {
         const LIMIT: usize = 10_000;
         // Those that were over it already, as big as they were. They may shrink, as they all did when noise asked for its four corners at once.
         // The land has 31 580 since it has a sky with stars, northern lights, lanterns and a rainbow in it, and had 23 862 before.
-        let known = |name: &str, entry: &str| match (name, entry) { ("level", "fs" | "fs_land") => 40_000, ("ether pour", "vs") => 24_000, ("compose above", "fs") => 33_000, _ => LIMIT };
+        let known = |name: &str, entry: &str| match (name, entry) { ("level", "fs" | "fs_land" | "fs_cave") => 40_000, ("ether pour", "vs") => 24_000, ("compose above", "fs") => 33_000, _ => LIMIT };
         let sizes: Vec<_> = translated().into_iter().map(|(name, entry, text)| (name, entry, written_out(&text))).collect();
         // Seen with `-- --nocapture`.
         for (name, entry, n) in &sizes { println!("{n:6} {name}/{entry}"); }
