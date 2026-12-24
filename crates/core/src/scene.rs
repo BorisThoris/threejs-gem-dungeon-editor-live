@@ -206,7 +206,8 @@ impl World {
                     if !on(&w, x, y) || !w.floor.tile(x, y).open() { return None; }
                     let i = w.floor.idx(x, y);
                     w.building.weak.push(crate::building::Weak { x: x as i32, y: y as i32, room: w.floor.room_at[i], ground: w.floor.ground[i], left });
-                    (w.floor.tiles[i], w.floor.flags[i], w.floor.seed) = (Tile::Wall, SOLID | OPAQUE, w.floor.seed.wrapping_add(0x1_0000));
+                    (w.floor.tiles[i], w.floor.flags[i]) = (Tile::Wall, SOLID | OPAQUE);
+                    w.floor.made_anew();
                 }
                 "blocks" => w.walls_from(v)?,
                 "gone" => { let i: usize = v.parse().ok()?; let t = w.floor.things.get_mut(i)?; t.gone = true; let (x, y, solid) = (t.x, t.y, t.solid); if solid { w.unblock(x, y); } }

@@ -6,6 +6,7 @@ use bytemuck::{Pod, Zeroable};
 use gem_core::World;
 use gem_core::green::{Sort, Tuft};
 use gem_core::inspect::Lens;
+use gem_core::places::Which;
 use std::ops::Range;
 
 #[derive(Clone, Copy, Pod, Zeroable, Debug, PartialEq)]
@@ -45,7 +46,7 @@ struct Laid { tile: (i32, i32), from: From, /// Its blades among all of them. So
 
 #[derive(Default)]
 pub struct Grass { pub blades: Vec<Blade>, /// Which of them are others than before.
-    pub anew: Vec<Range<usize>>, laid: Vec<Laid>, all: bool, rev: u32, eye: [f32; 2], since: f32, seed: u32 }
+    pub anew: Vec<Range<usize>>, laid: Vec<Laid>, all: bool, rev: u32, eye: [f32; 2], since: f32, of: Which }
 impl Grass {
     /// The blades stay till the next frame: it has to see that there were any, or the card keeps them.
     pub fn forget(&mut self) { self.rev = u32::MAX; self.since = EVERY; self.all = true; }
@@ -56,14 +57,14 @@ impl Grass {
         self.anew.clear();
         let Some(w) = w.filter(|w| !w.green.tufts.is_empty()) else { let had = !self.blades.is_empty(); self.blades.clear(); self.laid.clear(); return had };
         self.since += dt;
-        let whole = self.seed != w.floor.seed || self.blades.is_empty() || (eye[0] - self.eye[0]).hypot(eye[1] - self.eye[1]) > MOVED;
+        let whole = self.of != w.floor.which() || self.blades.is_empty() || (eye[0] - self.eye[0]).hypot(eye[1] - self.eye[1]) > MOVED;
         if !whole && (w.green.rev == self.rev && !self.all || self.since < EVERY) { return false; }
         (self.rev, self.since) = (w.green.rev, 0.);
         if whole || self.all || !self.mend(w, level) { self.lay(w, level, [eye[0], eye[1]]); }
         !self.anew.is_empty()
     }
     fn lay(&mut self, w: &World, level: &Level, eye: [f32; 2]) {
-        (self.eye, self.seed, self.all) = (eye, w.floor.seed, false);
+        (self.eye, self.of, self.all) = (eye, w.floor.which(), false);
         self.blades.clear();
         self.laid.clear();
         let f = &w.floor;

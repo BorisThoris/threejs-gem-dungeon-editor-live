@@ -202,6 +202,7 @@ impl World {
     pub(crate) fn open(&mut self, floor: Floor) {
         let depth = self.depth;
         self.floor = self.cut_ways(floor);
+        self.floor.place = crate::places::PlaceId::of(depth, self.cycle);
         self.landing_dig();
         if depth > 0 { crate::support::rig(&mut self.floor); }
         self.building = crate::building::Building::of(&self.floor, self.building.rev);
