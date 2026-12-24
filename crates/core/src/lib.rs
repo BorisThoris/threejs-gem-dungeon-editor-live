@@ -93,6 +93,7 @@ pub mod store;
 pub mod stress;
 pub mod traps;
 pub mod darts;
+pub mod machines;
 pub mod support;
 pub mod takes;
 pub mod tape;

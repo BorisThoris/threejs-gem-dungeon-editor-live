@@ -14,6 +14,7 @@ fn room(kind: ThingKind) -> (World, usize) {
     let mut w = World::lab(5);
     w.mobs.clear();
     let i = w.floor.add_thing(kind, AT.0, AT.1, 0).id;
+    if kind == ThingKind::Dart { assert!(w.machine_for(i), "no wall to shoot from"); }
     put(&mut w, 3.5, 10.5);
     // Nobody can be hurt in the first moments of a run.
     w.player.safe_until = 0.;
@@ -259,6 +260,14 @@ fn a_load_of_stone_holds_it_down_until_it_is_gone() {
         assert_eq!(pin(&mut w, 4., Ev::TrapJams), 1, "{kind:?} says so, once");
         assert!(!dead(&w, g) && w.floor.things[i].on, "{kind:?} strains");
         pin(&mut w, 30., Ev::Kill);
+        // Whoever stands on a plate that is down holds it there as well as the stone did: it takes a step.
+        if kind == ThingKind::Dart {
+            assert!(!dead(&w, g));
+            w.mobs.iter_mut().find(|m| m.id == g).unwrap().y -= 1.;
+            pin(&mut w, 2.5, Ev::Kill);
+            w.mobs.iter_mut().find(|m| m.id == g).unwrap().y += 1.;
+            pin(&mut w, 1., Ev::Kill);
+        }
         assert!(dead(&w, g), "{kind:?} goes off when the stone has gone to dust");
     }
 }
@@ -424,20 +433,24 @@ fn the_last_line_says_who_set_the_dart_off() {
 #[test]
 fn the_wire_comes_out_of_a_dead_plate_once() {
     let (mut w, i) = room(ThingKind::Dart);
+    // Beside the row, or the dart has them, and lies at their feet.
+    let to = std::f32::consts::FRAC_PI_2;
     before(&mut w, Weapon::Axe);
-    put(&mut w, AT.0 - 0.9, AT.1);
+    put(&mut w, AT.0, AT.1 - 0.9);
+    w.player.face = to;
     let offered = |w: &World| w.prompt.as_ref().is_some_and(|p| p.text == "Take the wire out of it");
-    step(&mut w, &Input { aim: Some(0.), ..Default::default() });
+    step(&mut w, &Input { aim: Some(to), ..Default::default() });
     assert!(!offered(&w), "not while it is set");
     heap(&mut w, Stuff::Stone, AT.0, AT.1, 60);
     // Somebody with room for more stone would have it all up again at a look.
     w.lab_store(Stuff::Stone, 9999);
     pin(&mut w, 0.5, Ev::Kill);
     w.floor.things[i].state = 1;
-    pin(&mut w, 1., Ev::TrapJams);
+    // The bow has to be drawn again before it strains at it.
+    pin(&mut w, 3., Ev::TrapJams);
     assert!(offered(&w), "held down, it can be taken apart");
     w.player.items.clear();
-    for _ in 0..3 { step(&mut w, &Input { aim: Some(0.), use_: true, ..Default::default() }); step(&mut w, &Input { aim: Some(0.), ..Default::default() }); }
+    for _ in 0..3 { step(&mut w, &Input { aim: Some(to), use_: true, ..Default::default() }); step(&mut w, &Input { aim: Some(to), ..Default::default() }); }
     assert_eq!(w.player.items.iter().filter(|k| **k == Item::Snare).count(), 1);
     assert!(!offered(&w) && !live(&w.floor.things[i]));
     // Whole or not, it is a stone in the floor from now on.
@@ -462,12 +475,16 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
         let stood = |w: &mut World| -> Vec<bool> {
             put(w, whole.player.x, whole.player.y);
             w.fires.clear();
-            let on: Vec<u32> = traps.iter().map(|t| guard(w, t.1, t.2)).collect();
+            // Two may stand in the way of one dart: those plates are tried one by one.
+            let alone = |t: &(usize, f32, f32, ThingKind)| t.3 == ThingKind::Dart;
+            let was = w.clone();
+            let on: Vec<Option<u32>> = traps.iter().map(|t| (!alone(t)).then(|| guard(w, t.1, t.2))).collect();
             pin(w, 1.2, Ev::Kill);
-            on.iter().map(|g| !dead(w, *g)).collect()
+            traps.iter().zip(on).map(|(t, g)| match g { Some(g) => !dead(w, g), None => { let mut w = was.clone(); let g = guard(&mut w, t.1, t.2); pin(&mut w, 1.2, Ev::Kill); !dead(&w, g) } }).collect()
         };
         let bare = stood(&mut whole.clone());
-        let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 0.6, Ev::Kill); stood(&mut w) };
+        // The stone sets off every dart there is as it lands, and those have to be out of the air.
+        let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 2., Ev::Kill); stood(&mut w) };
         // A bomb fells pillars too: nobody is set down until those have landed.
         let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 4.5, Ev::Boom); settle(&mut w); let up = stood(&mut w); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
         let mut w = whole.clone();
@@ -476,6 +493,7 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
             let k = [(-1.2, 0.), (1.2, 0.), (0., -1.2), (0., 1.2)].into_iter().map(|o: (f32, f32)| (t.1 + o.0, t.2 + o.1)).find(|p| { let k = w.floor.idx(p.0, p.1); w.floor.tiles[k] == Tile::Floor && w.floor.flags[k] & (SOLID | OPAQUE) == 0 });
             let Some(p) = k else { continue };
             w.player.face = (t.2 - p.1).atan2(t.1 - p.0);
+            if !w.player.weapons.contains(&Weapon::Axe) { w.player.weapons.push(Weapon::Axe); }
             w.player.weapon = Weapon::Axe;
             count[3] += (0..12).any(|_| { put(&mut w, p.0, p.1); blow(&mut w, DOWN); w.floor.things[t.0].state == DEAD }) as usize;
         }

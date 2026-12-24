@@ -429,6 +429,9 @@ pub enum Ev {
     LimbGoes,
     /// A blow is drawn back for where the player does not look. cells: whose.
     Looms,
+    /// A bow in a wall. n: 0 its weight starts to draw it, 1 it is caught by its latch or something is laid in or taken out, 2 it goes with
+    /// nothing in it, 3 its weight is wound up by hand.
+    BowDraws,
     Notice,
 }
 

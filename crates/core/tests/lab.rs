@@ -122,7 +122,7 @@ fn everything_can_be_set_down_and_lived_with() {
         let mut w = bare();
         let (things, at) = (w.floor.things.len(), aim(&w, 9.5, 4.5, 0.5));
         w.lab_do(|w| w.lab_put(p, true, &at)).unwrap_or_else(|e| panic!("{}: {e}", p.name()));
-        assert!(w.mobs.len() == 1 || w.floor.things.len() == things + 1 || w.building.weak.len() == 1, "{}", p.name());
+        assert!(w.mobs.len() == 1 || w.floor.things.len() > things || w.building.weak.len() == 1, "{}", p.name());
         run(&mut w, 240);
         if p == Put::Weak {
             // It is a wall until it is hit hard enough, and then it is not.

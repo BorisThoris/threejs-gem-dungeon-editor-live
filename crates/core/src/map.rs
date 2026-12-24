@@ -126,6 +126,8 @@ pub enum ThingKind {
     Elder,
     /// What people planted, and what they built to grow it by (`crate::garden`).
     Cabbage, Herbs, Sunflower, Beans, Trellis, Well, Wicket,
+    /// Parts of a machine: see `crate::machines`. A bow in a wall, `v` its darts; the weight that draws it; a tile of chain in the floor.
+    Wallbow, Sinker, Line,
 }
 pack_enum!(ThingKind {
     Gem, Chest, Key, Brazier, Torch, Pillar, Barrel, Crate, Urn, Statue, Table, Shelf, Bones, Rubble, Web, Mushroom, Banner, Spikes, Dart, Flag,
@@ -137,6 +139,7 @@ pack_enum!(ThingKind {
     Keepsake, Ledge, Bed, Lamppost, Bench, Scuttle,
     Elder,
     Cabbage, Herbs, Sunflower, Beans, Trellis, Well, Wicket,
+    Wallbow, Sinker, Line,
 });
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -242,7 +245,10 @@ pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, 
 /// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
 pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore
     | ThingKind::Sluice | ThingKind::Cleat
+    | ThingKind::Wallbow | ThingKind::Sinker
     | ThingKind::Ledge) }
+/// Let into the floor: it neither stands nor lies there, and is struck by who looks down at it.
+pub fn in_floor(k: ThingKind) -> bool { is_trap(k) || k == ThingKind::Line }
 pub fn is_trap(k: ThingKind) -> bool { matches!(k, ThingKind::Spikes | ThingKind::Dart | ThingKind::Flag) }
 /// Somebody will want to lay a hand on it, so there must be somewhere to stand.
 fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | Key | Stand | Shopkeeper | Font | Lectern | Plate | Plinth | Stairs | Nest | Vein | Writing) }
@@ -258,6 +264,7 @@ pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || crate::g
     | ThingKind::Coffer
     | ThingKind::Wonder
     | ThingKind::Ledge | ThingKind::Bed
+    | ThingKind::Wallbow | ThingKind::Sinker
     | ThingKind::Elder) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }

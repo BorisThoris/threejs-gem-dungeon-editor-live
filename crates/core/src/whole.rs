@@ -204,7 +204,7 @@ impl World {
         yes((self.traces.w, self.traces.h) == (w * CELLS, h * CELLS))?;
         yes(self.streams.sane(w, h) && f.springs.iter().all(|s| s.x > 0 && s.y > 0 && s.x < w - 1 && s.y < h - 1 && (1..=16).contains(&s.wide)))?;
         let doors = f.doors.len();
-        yes(self.hoard.iter().all(|c| c.thing < things && f.things[c.thing].kind == crate::map::ThingKind::Coffer) && s.sprung.iter().all(|t| *t < things) && s.quivers.iter().all(|q| q.0 < things) && s.darts.iter().all(|d| d.sane(f.w as f32, f.h as f32)) && self.fate.sane(doors))?;
+        yes(self.hoard.iter().all(|c| c.thing < things && f.things[c.thing].kind == crate::map::ThingKind::Coffer) && s.sprung.iter().all(|t| *t < things) && s.darts.iter().all(|d| d.sane(f.w as f32, f.h as f32)) && self.fate.sane(doors))?;
         yes(self.wonder.as_ref().is_none_or(|m| m.room < rooms && on(m.at.0, m.at.1) && m.lights.iter().all(|l| on(l.0, l.1))))?;
         yes(self.codex.sane() && s.rounds.len() <= crate::folk::PEOPLE.len() && s.rounds.iter().all(|r| r.0.0 < n || r.0.0 == usize::MAX))?;
         yes(self.odds.here.as_ref().is_none_or(|h| on(h.at.0, h.at.1) && h.rooms.iter().all(|r| *r < rooms)))?;

@@ -236,7 +236,7 @@ impl World {
         self.noise(x, y, crate::tuning::noise::HIT, true);
     }
     /// It is out of the hand: the last thing with an edge comes to it instead.
-    fn unhands(&mut self) -> Option<(Piece, Wear)> {
+    pub(crate) fn unhands(&mut self) -> Option<(Piece, Wear)> {
         let piece = self.player.gear.piece.take()?;
         let wear = self.player.gear.wear_of_found();
         self.player.weapons.retain(|w| *w != Weapon::Found);

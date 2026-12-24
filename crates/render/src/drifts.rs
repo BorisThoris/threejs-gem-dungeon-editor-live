@@ -7,7 +7,7 @@
 use crate::level::{CRUMBS, TURNED, EARTH, EDGES, FLOOR, Slab, solid};
 use gem_core::land::Soil;
 use gem_core::form::{Form, UNIT, age};
-use gem_core::map::{Floor, ThingKind, Tile, is_trap};
+use gem_core::map::{Floor, ThingKind, Tile, in_floor};
 use gem_core::rng::Rng;
 use gem_core::tuning::drifts::*;
 use gem_matter::Stuff;
@@ -56,7 +56,7 @@ impl Drifts {
     pub fn build(&mut self, f: &Floor, form: &Form, biomes: &[u8], slabs: &mut Vec<Slab>) {
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         let mut bare: Vec<bool> = (0..f.tiles.len()).map(|i| f.tiles[i] != Tile::Floor || f.door_at[i] >= 0 || f.steps_in(i).is_some() || f.slopes(i) && !f.is_land() || f.ground[i] >= f.ceil[i]).collect();
-        for t in &f.things { if is_trap(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice) { bare[f.idx(t.x, t.y)] = true; } }
+        for t in &f.things { if in_floor(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice) { bare[f.idx(t.x, t.y)] = true; } }
         let open = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w * N && y < f.h * N && !bare[id(x / N, y / N)];
         let [mut earth, mut chips, mut keep] = [rests(Stuff::Earth).unwrap() * DRAWN, rests(Stuff::Sand).unwrap() * DRAWN, 1.].map(|s| Lies::new(f.w, f.h, s));
 

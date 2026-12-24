@@ -1,0 +1,71 @@
+//! Parts that machines are put together from: what is pulled, what pulls, and what holds until it is let go. As in `props`: x is
+//! right, y towards the viewer, z up. What hangs on a wall stays off the floor, or it would be taken to stand on it.
+
+use crate::palette::*;
+use crate::sdf::*;
+use crate::{Act, Figure, Stuff, Zone};
+
+/// How long an arm of the bow is, and the string from its tip to the middle. Neither ever gets longer: the arms bend as far as the
+/// string asks them to.
+const ARM: f32 = 0.33;
+const STRING: f32 = 0.325;
+/// Where the arms are let into the stock, and how far behind that the string is, slack and drawn.
+const AT: f32 = 0.30;
+const SLACK: f32 = 0.057;
+const DRAWN: f32 = 0.24;
+/// How high the bolt lies, and how far out of the wall the middle of it is when the bow is drawn.
+pub const BOLT_H: f32 = 1.;
+pub const BOLT_OUT: f32 = 0.32;
+/// How high the weight hangs when it is wound up, and how far it can go down.
+const WOUND: f32 = 1.22;
+const GOES: f32 = 0.92;
+/// Links to one length of the chain in the floor.
+pub const LINKS: usize = 6;
+
+pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
+    let open = if act == Act::Open { t.clamp(0., 1.) } else { 0. };
+    match f {
+        // A bow of ash across an oak stock, shut into an iron plate in the wall, with a box over it for the bolts to come. `Open` is how
+        // far it is drawn.
+        Figure::Wallbow => {
+            let (oak, z) = (mt(WOOD, -0.5), BOLT_H - 0.03);
+            m.put(PLATE.up(-0.2), block(0.12, 0.025, 0.26, 0.01), v(0., 0.02, z + 0.06));
+            m.put(oak, block(0.045, 0.17, 0.035, 0.01), v(0., 0.20, z - 0.055)).put(PLATE.up(0.4), block(0.06, 0.035, 0.05, 0.01), v(0., AT, z - 0.045));
+            for x in [-0.06, 0.06] { m.put(oak.up(0.4), block(0.014, 0.10, 0.13, 0.), v(x, 0.17, z + 0.17)); }
+            // The latch, and the rod the chain in the floor pulls it down by.
+            m.put(STEEL, block(0.022, 0.03, 0.045, 0.005), v(0., 0.06, z - 0.11)).limb(PLATE.up(0.8), v(0., 0.05, z - 0.14), v(0., 0.05, 0.13), 0.022, 0.022).put(STEEL, Shape::Ring(0.035, 0.018), v(0., 0.06, 0.13));
+            let back = SLACK + (DRAWN - SLACK) * open;
+            let sin = (ARM * ARM + back * back - STRING * STRING) / (2. * back * ARM);
+            let (dx, dy) = (ARM * (1. - sin * sin).sqrt(), -ARM * sin);
+            for s in [-1., 1.] { m.limb(mt(WOOD, 1.), v(0., AT, z), v(s * dx, AT + dy, z), 0.036, 0.022); }
+            m.on(Zone::Held);
+            for s in [-1., 1.] { m.limb(mt(LINEN, 0.6).thin(), v(0., AT - back, z), v(s * dx, AT + dy, z), 0.018, 0.018); }
+        }
+        // A stone on a chain that goes over a wheel; the wheel's axle ends over the bow beside it. `Open` is how far the stone is down.
+        Figure::Sinker => {
+            let top = WOUND + 0.26;
+            m.put(PLATE.up(-0.2), block(0.075, 0.025, 0.12, 0.01), v(0., 0.02, top)).limb(PLATE.up(0.3), v(0., 0.03, top), v(0., 0.16, top), 0.028, 0.022);
+            m.turn(BRASS.up(-0.4), Shape::Ring(0.062, 0.022), v(0., 0.11, top), roll(std::f32::consts::FRAC_PI_2));
+            m.limb(PLATE.up(0.8), v(-0.02, 0.11, top), v(-0.34, 0.11, top), 0.02, 0.02).limb(PLATE.up(0.8), v(-0.34, 0.11, top), v(-0.40, 0.09, BOLT_H + 0.2), 0.02, 0.02);
+            // The two sides of the loop. The stone hangs on the outer one.
+            for y in [0.05, 0.17] { m.limb(STEEL.pat(|p| if (p.2 * 12.).fract().abs() < 0.5 { 0.5 } else { -0.9 }), v(0., y, top), v(0., y, 0.24), 0.02, 0.02); }
+            m.on(Zone::Heart).put(mt(STONE, 0.2), block(0.062, 0.055, 0.10, 0.015), v(0., 0.18, WOUND - GOES * open)).put(PLATE.up(0.4), block(0.066, 0.06, 0.016, 0.), v(0., 0.18, WOUND - GOES * open));
+        }
+        // One tile of the chain that goes from a plate to what it lets go, in its groove.
+        Figure::Line => {
+            m.put(PLATE.up(-1.6), block(0.055, 0.50, 0.008, 0.), v(0., 0., 0.008));
+            for i in 0..LINKS { let y = -0.417 + 0.1667 * i as f32; m.put(STEEL.up(0.2).of(Stuff::Iron), if i % 2 == 0 { block(0.035, 0.07, 0.012, 0.01) } else { block(0.014, 0.07, 0.024, 0.01) }, v(0., y, 0.024)); }
+        }
+        // The same where it turns: in from behind, round a pin, and out to the right.
+        Figure::LineBend => {
+            m.put(PLATE.up(-1.6), block(0.055, 0.28, 0.008, 0.), v(0., -0.22, 0.008)).put(PLATE.up(-1.6), block(0.22, 0.055, 0.008, 0.), v(0.28, 0., 0.008));
+            for i in 0..LINKS {
+                let far = -0.417 + 0.1667 * i as f32;
+                let (long, wide) = if i % 2 == 0 { (block(0.035, 0.07, 0.012, 0.01), block(0.07, 0.035, 0.012, 0.01)) } else { (block(0.014, 0.07, 0.024, 0.01), block(0.07, 0.014, 0.024, 0.01)) };
+                if far < 0. { m.put(STEEL.up(0.2), long, v(0., far, 0.024)); } else { m.put(STEEL.up(0.2), wide, v(far, 0., 0.024)); }
+            }
+            m.put(BRASS.up(-0.4), Shape::Cyl(0.05, 0.03, 0.01), v(0.05, -0.05, 0.03));
+        }
+        other => unreachable!("no model for {other:?}"),
+    }
+}
