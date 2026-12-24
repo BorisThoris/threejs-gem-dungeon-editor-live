@@ -194,6 +194,8 @@ impl Fx {
                 let r = 0.22 * s;
                 self.puff(x + a.cos() * r, y + a.sin() * r, 0.08 + 0.05 * k as f32, 4.5 * s, 17. * s, 1.2 + 0.5 * s, 0.85, [206, 214, 222], 0.7 + 0.8 * s);
             },
+            // A wisp, if it was warm at all, and a drop or two.
+            Ev::Nearly => { if n > 0.05 && n < 1.5 { self.puff(x, y, 0.08, 2., 7. + 5. * n, 0.7 + 0.4 * n, 0.25 + 0.3 * n, [206, 214, 222], 0.6); } if n <= 0.05 || n > 1.5 { self.burst(WATER, 3, x, y, 0.1, 0.8, 1.); } }
             // The air over it falls and lies there.
             Ev::Freeze => for _ in 0..4 { let (a, r) = (self.span(-PI, PI), self.span(0.2, 0.9)); self.puff(x + a.cos() * r, y + a.sin() * r, 0.06, 3., 11., 1.3, 0.35, [186, 214, 228], 0.05); },
             Ev::IceBreaks => { self.burst(ICE, (8. + n * 0.5).min(40.) as usize, x, y, 0.08, 2.6, 2.8); self.shake(0.06); }
@@ -216,7 +218,7 @@ impl Fx {
             Ev::WardenStep => { self.burst(DUST, 6, x, y, 0.05, 1.6, 0.8); self.shake(if n > 0.5 { 0.10 } else { 0.05 }); }
             Ev::WardenSpots => { self.ring(x, y, 0.3, 2.6, 0.5, [255, 70, 30], 1.6); self.shake(0.3); }
             // Dust from under it, before it comes.
-            Ev::Toll => { self.shake(0.2); for _ in 0..10 { self.puff(x, y, 3., 2., 7., 1.6, 0.3, [132, 124, 114], 0.2); } }
+            Ev::Toll if n > 0.5 => { self.shake(0.2); for _ in 0..10 { self.puff(x, y, 3., 2., 7., 1.6, 0.3, [132, 124, 114], 0.2); } }
             Ev::Hollow => for _ in 0..(3. * n) as u32 { self.puff(x, y, e.h, 2., 6., 1.1, 0.35, [132, 124, 114], 0.25); },
             Ev::Shift => self.burst(DUST, 5, x, y, 0.1, 0.9, 0.5),
             Ev::Gather => self.burst(DUST, 10, x, y, 0.1, 1.2, 0.5),

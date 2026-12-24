@@ -131,7 +131,8 @@ pub struct World {
     pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
     pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// What is held back behind gates.
     pub stores: Vec<crate::store::Store>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
-    pub met: u64, /// What went down before the player did, and lies on the floor below.
+    pub met: u64, /// What stuffs and creatures have done in front of the player.
+    pub codex: crate::codex::Seen, /// What went down before the player did, and lies on the floor below.
     pub fallen: Vec<crate::ground::Fallen>, /// What grows, in cells like the pools'.
     pub growth: crate::wet::Pools,
     /// What the floor knows of its own life: see `life`.
@@ -171,6 +172,10 @@ pub struct World {
     pub green: crate::green::Green,
     /// How this run goes between the place above and what is under it.
     pub ways: crate::ways::Ways,
+    /// What those above remember.
+    pub home: crate::home::Home,
+    /// What there is to show for it, up there. The shell says so: it follows from the records.
+    pub shown: crate::house::Shown,
     pub(crate) sim: crate::sim::Hidden,
 }
 
@@ -178,7 +183,7 @@ pub struct World {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Event { pub kind: Ev, pub x: f32, pub y: f32, pub n: f32,
     /// For things made of grains: the height it happened at, how many it happened to (for `Grain`, its colour as 0xRRGGBB;
-    /// for `Smash`, one more than the `Figure` that broke), and whose they were.
+    /// for `Smash`, one more than the `Figure` that broke, and its n two more than what that was of), and whose they were.
     pub h: f32, pub cells: u64, pub mob: Option<MobKind> }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, Default)]
 pub enum Ev {
@@ -290,6 +295,8 @@ pub enum Ev {
     CrownReels,
     /// A piece of something comes down on what is there. n: its Stuff, and after the point its speed in tens. cells: what it weighs.
     PieceDown,
+    /// A thing or a piece of one comes apart. n: its Stuff. cells: what it weighed.
+    ComesApart,
     /// A great bell is struck. n: how often it has been.
     Toll,
     /// Somebody cries out to its own. n: which `life::herd::Word`.
@@ -302,6 +309,12 @@ pub enum Ev {
     Thunder,
     /// The Warden knocks on its own iron, once for each gem the player has. n: which knock this is, from 1. cells: of how many.
     Knock,
+    /// The player has tried two stuffs on each other, and they leave each other alone. n and cells: which.
+    Idle,
+    /// They would have done something. n: how nearly it was warm enough, 0 to 1, or 2 for too little. cells: the second of them.
+    Nearly,
+    /// A roof that had cracked has found its rest, and holds. n: its Stuff.
+    Holds,
     Notice,
 }
 
