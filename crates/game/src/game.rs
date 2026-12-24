@@ -170,11 +170,13 @@ impl Game {
         let now = w.save_exact();
         if now == self.saved && !self.no_room { return; }
         self.saved = now;
-        if self.store.put("run", &self.saved) { return; }
-        // The start of the floor is a line or two. If there is no room for that either, nothing is better than what was there:
-        // it is from before whatever has just happened.
-        if self.saved.is_empty() || !self.store.put("run", &w.checkpoint_now()) { self.store.put("run", ""); }
-        if !std::mem::replace(&mut self.no_room, true) { self.ui.say("There is no room to keep all of this run. Leave, and you begin this floor again."); }
+        if self.store.put("run", &self.saved) { self.no_room = false; return; }
+        // The start of the floor is a line or two. If there is no room for that either, what was written last stays: it takes back
+        // what has happened since, and that is better than no run.
+        let floor = !self.saved.is_empty() && self.store.put("run", &w.checkpoint_now());
+        if !std::mem::replace(&mut self.no_room, true) {
+            self.ui.say(if floor { "There is no room to keep all of this run. Leave, and you begin this floor again." } else { "Your run could not be written down. It will be tried again. If you leave before that, you come back to what was written last." });
+        }
     }
     /// Writes the run down if it is time: see `keep`.
     fn save_due(&mut self) {
@@ -694,7 +696,29 @@ mod tests {
         }
     }
 
-    /// Put away in the yard and under it, a run goes on from there; and the gems of each way down are counted once.
+    /// And where nothing at all can be written, the run that was written last is still one, until there is room again.
+    #[test]
+    fn where_nothing_can_be_written_the_last_run_stays() {
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let open = || Game { exact: true, ..Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), usize::MAX)) };
+        let mut g = open();
+        g.start(Delver::ALL[0], Some(7));
+        play(&mut g, 60);
+        g.leave();
+        let last = all.borrow()["run"].clone();
+        g.store = Store::Small(all.clone(), 10);
+        play(&mut g, 60 * 11);
+        assert!(all.borrow()["run"] == last && g.no_room, "it is still there");
+        let mut o = open();
+        o.act(Action::Resume);
+        assert!((o.world.as_ref().unwrap().time - 1.).abs() < 0.1, "and it is a run: {}", o.world.as_ref().unwrap().time);
+        g.store = Store::Small(all.clone(), usize::MAX);
+        play(&mut g, 60 * 11);
+        assert!(all.borrow()["run"].starts_with("gem2 ") && all.borrow()["run"] != last && !g.no_room, "and tried again");
+    }
+
+    /// Put away in the yard and under it, a run goes on from there; and the gems of each way down are counted once. Where places stay,
+    /// the second way down is on the same run.
     #[test]
     fn the_yard_is_kept_too() {
         let at = Away::new("yard");
@@ -729,8 +753,9 @@ mod tests {
         let mut o3 = at.again();
         assert!(o3.world.as_ref().unwrap().is_above());
         dives(&mut o3);
-        assert_eq!((o3.records.runs, o3.records.gems_ever, o3.records.counted), (2, 5, 0));
-        o3.world.as_mut().unwrap().stats.taken = 3;
+        let stay = gem_core::tuning::places::STAY;
+        assert_eq!((o3.records.runs, o3.records.gems_ever, o3.records.counted), if stay { (1, 0, 0) } else { (2, 5, 0) });
+        o3.world.as_mut().unwrap().stats.taken = if stay { 8 } else { 3 };
         play(&mut o3, 2);
         o3.leave();
         let mut o4 = at.again();
@@ -738,7 +763,7 @@ mod tests {
         (w.player.lives, w.phase) = (0, Phase::Lost);
         // It waits a moment first, as after every coming back.
         play(&mut o4, 90);
-        assert_eq!((o4.records.runs, o4.records.gems_ever), (2, 8));
+        assert_eq!((o4.records.runs, o4.records.gems_ever), (if stay { 1 } else { 2 }, 8));
         assert_eq!(gem_core::Records::from_text(&at.open().store.get("records")).gems_ever, 8);
     }
 
@@ -762,7 +787,7 @@ mod tests {
             let mut g = open();
             had(&g);
             g.leave();
-            assert!(all.borrow()["run"].starts_with(if exact { "gem2 " } else { "gem1 " }));
+            assert!(all.borrow()["run"].starts_with(if exact || gem_core::tuning::save::EXACT { "gem2 " } else { "gem1 " }));
             had(&open());
         }
     }
