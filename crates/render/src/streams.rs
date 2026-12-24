@@ -3,7 +3,7 @@
 //! when the water finds another way and lie on the card otherwise (`stream.wgsl`). Where there are none, nothing is drawn.
 
 use crate::fx::Fx;
-use crate::gpu::{Gpu, vertices};
+use crate::gpu::{Gpu, Late, vertices};
 use bytemuck::{Pod, Zeroable};
 use gem_core::World;
 use gem_core::land::SKY;
@@ -145,10 +145,10 @@ impl Streams {
         let Some(all) = self.all.as_ref().filter(|_| self.tops > 0) else { return 0 };
         p.set_vertex_buffer(0, all.slice(..));
         let mut n = 1;
-        if self.soaked > 0 { p.set_pipeline(&g.pipes.soak); p.draw(0..6, 0..self.soaked); n += 1; }
-        p.set_pipeline(&g.pipes.stream);
+        if self.soaked > 0 { p.set_pipeline(g.late(Late::Soak)); p.draw(0..6, 0..self.soaked); n += 1; }
+        p.set_pipeline(g.late(Late::Stream));
         p.draw(0..6, self.soaked..self.soaked + self.tops);
-        if self.falls > 0 { let from = self.soaked + self.tops; p.set_pipeline(&g.pipes.fall); p.draw(0..6 * BENDS, from..from + self.falls); n += 1; }
+        if self.falls > 0 { let from = self.soaked + self.tops; p.set_pipeline(g.late(Late::Fall)); p.draw(0..6 * BENDS, from..from + self.falls); n += 1; }
         n
     }
 }

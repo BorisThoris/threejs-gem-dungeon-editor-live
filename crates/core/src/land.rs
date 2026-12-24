@@ -24,6 +24,8 @@ const EASY: f32 = 0.38;
 /// The highest and lowest anything of the land can be: to that height the sun is followed.
 pub const LOWEST: f32 = -1.75;
 pub const HIGHEST: f32 = 24.;
+/// About where the lanterns stand along the southern road: each comes to the nearest free place beside it.
+const LANTERNS: [(f32, f32); 2] = [(74.5, 70.), (84.5, 69.)];
 /// Which country it is. There is one.
 pub const LAND: u32 = 61;
 
@@ -195,11 +197,14 @@ impl Floor {
         f.build_village();
         f.build_tower();
         f.roads();
+        f.heap_earth();
         f.settle();
         let (x, y) = country::STREAM[0];
         f.springs.push(crate::stream::Spring { x: x as i32 - 1, y: y as i32, wide: 2, high: None });
         f.furnish();
+        f.strew();
         f.plant_land(seed);
+        f.light_roads();
         f.start = START;
         (f.exit, f.exit_room) = (WAYS[0], Spot::Gate as usize);
         f.measure();
@@ -222,8 +227,9 @@ impl Floor {
         let (x0, y0, w, h) = YARD;
         let g = YARD_H;
         for y in y0 - 1..=y0 + h { for x in x0 - 1..=x0 + w {
-            if x < x0 || y < y0 || x == x0 + w || y == y0 + h { self.wall(x, y, g - 1., g + 2.75 + if (x + y) % 2 == 0 { 0.5 } else { 0. }); } else { self.plot(x, y, Spot::Yard, g, SKY); }
+            if x < x0 || y < y0 || x == x0 + w || y == y0 + h { self.wall(x, y, g - 1., g + 2.75); } else { self.plot(x, y, Spot::Yard, g, SKY); }
         } }
+        for y in y0 - 2..=y0 + h + 1 { for x in x0 - 2..=x0 + w + 1 { if crate::earth::walled(x, y) { self.wall(x, y, g - 1., g + crate::earth::top(self.seed, x, y)); } } }
         for y in y0 - 7..y0 { for x in 51..=60 {
             let tower = !(53..=58).contains(&x);
             if (54..=57).contains(&x) && y > y0 - 5 { self.plot(x, y, Spot::Gate, g, g + 3.); self.over[(y * self.w + x) as usize] = g + 4.; } else { self.wall(x, y, g - 1., g + if tower { 4.75 } else { 4. }); }
@@ -315,7 +321,7 @@ impl Floor {
     }
     /// Trodden ways from one place to the next. Nobody walks them now, and they still go where they went.
     fn roads(&mut self) {
-        let roads: [&[(f32, f32)]; 4] = [&[(56., 22.), (55., 29.), (47., 36.), (44., 43.), (43.5, 50.), (46., 59.), (55., 60.), (58., 63.), (66., 62.), (71., 69.), (79., 68.5), (86., 71.), (86.5, 73.5), (91., 73.5)], &[(86.5, 73.5), (87., 78.), (91., 82.)], &[(66., 62.), (69., 55.), (71., 46.), (72., 38.), (80., 34.), (93.5, 35.5)], &[(43.5, 50.), (34., 51.), (24., 47.), (14., 50.)]];
+        let roads: [&[(f32, f32)]; 4] = [&[(56., 22.), (55., 29.), (47., 36.), (44., 43.), (43.5, 50.), (46., 59.), (55., 61.), (58., 63.), (66., 62.), (71., 69.), (79., 68.5), (86., 71.), (86.5, 73.5), (91., 73.5)], &[(86.5, 73.5), (87., 78.), (91., 82.)], &[(66., 62.), (69., 55.), (71., 46.), (72., 38.), (80., 34.), (93.5, 35.5)], &[(43.5, 50.), (34., 51.), (24., 47.), (14., 50.)]];
         for (a, b) in roads.iter().flat_map(|r| r.windows(2)).map(|p| (p[0], p[1])) {
             let n = ((b.0 - a.0).hypot(b.1 - a.1) * 3.) as i32;
             for k in 0..=n {
@@ -323,7 +329,11 @@ impl Floor {
                 let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
                 let off = (lumps(self.seed ^ 10, x as i32, y as i32, 5.) - 0.5) * 2.4;
                 for (dx, dy) in [(0., 0.), (0.6, 0.6)] {
-                    let i = self.idx(x + off + dx, y + off * 0.6 + dy);
+                    let (x, y) = (x + off + dx, y + off * 0.6 + dy);
+                    let y = y + crate::earth::round(self.seed, x.floor() as i32, y.floor() as i32) as f32;
+                    // On the side of a bank there is room for one behind the other, and turf has taken some of that.
+                    if crate::earth::regrown(self.seed, x.floor() as i32, y.floor() as i32, dx > 0.) { continue; }
+                    let i = self.idx(x, y);
                     if self.tiles[i] == Tile::Floor && self.ceil[i] >= SKY && self.soil[i] != Soil::Built { self.soil[i] = Soil::Path; }
                 }
             }
@@ -366,6 +376,23 @@ impl Floor {
         for (x, y) in [STATUE, (49.5, 53.5)] { self.add_thing(Statue, x, y, yard); }
         self.add_thing(Table, 49.5, 47.5, yard);
         self.add_thing(Anvil, 61.5, 47.5, yard);
+    }
+
+    /// A lantern here and there beside the southern road, never on it. Last of all, so that nothing older gets another number.
+    fn light_roads(&mut self) {
+        for (x, y) in LANTERNS {
+            let free = |f: &Floor, x: f32, y: f32| { let i = f.idx(x, y); f.tiles[i] == Tile::Floor && f.flags[i] == 0 && f.under_sky(x, y) && !f.things.iter().any(|t| (t.x - x).hypot(t.y - y) < 0.8) };
+            let path = |f: &Floor, x: f32, y: f32| f.soil_at(x, y) == Soil::Path;
+            let mut best: Option<(f32, f32, f32, f32)> = None;
+            for b in -8..=8 { for a in -8..=8 {
+                let (px, py) = (x.floor() + a as f32 + 0.5, y.floor() + b as f32 + 0.5);
+                if path(self, px, py) || !free(self, px, py) { continue; }
+                let Some((dx, dy)) = [(1., 0.), (0., 1.), (-1., 0.), (0., -1.)].into_iter().find(|d| path(self, px + d.0, py + d.1)) else { continue };
+                let far = (px - x).hypot(py - y);
+                if best.is_none_or(|b| far < b.0) { best = Some((far, px, py, f32::atan2(dy, dx))); }
+            } }
+            if let Some((_, px, py, face)) = best { let room = self.room_of(px, py).max(0) as usize; self.add_thing(ThingKind::Lamppost, px, py, room).face = face; }
+        }
     }
 
     /// Every room's box, round the tiles that are its own.

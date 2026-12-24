@@ -240,12 +240,13 @@ impl World {
         let me = !self.sim.wild && stands(self.player.x, self.player.y);
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| hit.contains(&m.id)) {
-            let iron = m.armour() > 0.2 || m.kind == MobKind::Warden || m.wired();
+            let iron = m.armour() > 0.2 || m.kind == MobKind::Warden || m.wired() || !m.disarmed() && m.hand_leads();
             self.wound(m, if iron { ARC_IRON } else { ARC_HURTS }, (m.y - ay).atan2(m.x - ax), 0.1, crate::ether::Cut::None);
             self.being_shorts(m);
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
+        self.sim.live = (self.time + crate::tuning::snaps::LIVE, lit.clone());
         if me { self.sear("your own shot, through the wet", ax, ay); }
     }
     /// How long what lies on a tile would burn, in seconds.
