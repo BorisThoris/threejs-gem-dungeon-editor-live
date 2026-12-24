@@ -288,6 +288,7 @@ impl Renderer {
             &moved
         } else { events };
         self.grains.wood = if self.wood == 0 { STEPS[self.step].wood } else { self.wood };
+        self.scene.small = STEPS[self.step].small;
         self.grains.begin(dt, self.lens);
         for e in events {
             self.fx.event(e, floor, &mut self.cam);
@@ -391,7 +392,7 @@ impl Renderer {
             under: self.scene.under,
             wind, fall, soak, warmth, gas: [self.haze.others as u8 as f32, 0., 0., 0.],
             clouds: [self.drift.0, self.drift.1, world.map_or(0., |w| w.clouds.shed), 0.],
-            crowns: world.map_or([[0.; 4]; 32], |w| crowns::near(w, &self.level, eye, day.to)),
+            crowns: world.map_or([[0.; 4]; 32], |w| crowns::near(w, &self.level, eye, day.to, STEPS[self.step].crowns)),
             fair: day.tints, ill: day.tints, omens, falls: world.map_or([[0.; 4]; 8], |w| sky::falls(w, eye, |x, y| self.level.ground_at(x, y))),
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));

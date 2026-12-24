@@ -8,14 +8,16 @@
 pub struct Step { /// Pixels of the picture to one of the scene's, and of those to one of the light's, each way.
     pub div: (u32, u32), /// Rays to a flame, for the soft edge of a shadow.
     pub rays: f32, /// Grains that all trees and bushes in sight may come to, those hard by aside.
-    pub wood: u32 }
+    pub wood: u32, /// The nearest crowns, and no more of them, throw a shade.
+    pub crowns: usize, /// Lights of what is small and shines by night: how they are shared out is in `flies.rs`.
+    pub small: usize }
 const WEB: bool = cfg!(target_arch = "wasm32");
 /// From the best to the cheapest: as many as the player can choose from.
 pub const STEPS: [Step; gem_ui::QUALITY.len() - 1] = [
-    Step { div: (1, 1), rays: if WEB { 2. } else { 4. }, wood: if WEB { 60_000 } else { 220_000 } },
+    Step { div: (1, 1), rays: if WEB { 2. } else { 4. }, wood: if WEB { 60_000 } else { 220_000 }, crowns: 16, small: 12 },
     // Light is by far the dearest: every flame walks the floor plan again from each pixel it can reach.
-    Step { div: (1, 2), rays: 2., wood: if WEB { 30_000 } else { 220_000 } },
-    Step { div: (2, 1), rays: 2., wood: if WEB { 30_000 } else { 90_000 } },
+    Step { div: (1, 2), rays: 2., wood: if WEB { 30_000 } else { 220_000 }, crowns: 16, small: 12 },
+    Step { div: (2, 1), rays: 2., wood: if WEB { 30_000 } else { 90_000 }, crowns: 4, small: 2 },
 ];
 
 /// Seconds of play that are judged together, and the fewest frames.

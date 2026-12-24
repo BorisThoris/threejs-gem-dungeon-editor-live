@@ -2,6 +2,7 @@
 //! each of them is follows from its number and the clock, so nothing is kept. A few of the nearest light what they pass, and a
 //! swarm lights the ground under it as one lamp that swells and sinks with them. None of these lights throws a shadow anybody would miss.
 
+use crate::crowns::drawn_in;
 use crate::fx::mark;
 use crate::grains::{Grains, Pose, still};
 use crate::scene::{Scene, Shot};
@@ -19,8 +20,13 @@ const SHINES: f32 = 1.5;
 const ROOM: f32 = 1.5;
 /// Not seen from further off than this one by one.
 const FAR: f32 = 34.;
-/// So many of them light what is round them, and so many swarms do.
-const LAMPS: usize = 7;
+/// Of so many small lights in all: how many an elder has, how many swarms have one, and how many single flies. With next to none a
+/// swarm lights the ground as a whole and its flies are bare points.
+fn shared(small: usize) -> (usize, usize, usize) {
+    let elder = small.div_ceil(2).min(2);
+    let swarms = (small - elder).min(3);
+    (elder, swarms, small - elder - swarms)
+}
 
 fn part(i: u32, k: u32) -> f32 { let h = (i.wrapping_mul(0x9e37_79b1) ^ k.wrapping_mul(0x85eb_ca6b)).wrapping_mul(0x2c1b_3c6d); let h = (h ^ h >> 13).wrapping_mul(0x297a_2d39); ((h ^ h >> 16) >> 8) as f32 / 16_777_216. }
 fn ramp(a: f32, b: f32, v: f32) -> f32 { let k = ((v - a) / (b - a)).clamp(0., 1.); k * k * (3. - 2. * k) }
@@ -29,7 +35,8 @@ pub fn blink(t: f32) -> f32 { if !(0. ..SHINES).contains(&t) { 0. } else { ramp(
 
 #[derive(Default)]
 pub struct Night { /// How wide awake each elder is, by its place in the floor's list.
-    wakes: Vec<(usize, f32)>, near: Vec<([f32; 4], f32)> }
+    wakes: Vec<(usize, f32)>, near: Vec<([f32; 4], f32)>, /// Of swarms: where, how far it reaches and how bright it is; how far off.
+    grounds: Vec<([f32; 5], f32)> }
 
 impl Night { /// How wide awake one was when it was last looked at.
     pub(crate) fn awake(&self, i: usize) -> f32 { self.wakes.iter().find(|a| a.0 == i).map_or(0., |a| a.1) } }
@@ -44,6 +51,9 @@ impl Scene {
 
     fn elders(&mut self, s: &Shot, w: &World, m: &mut Grains) {
         let eye = s.cam.eye;
+        let lamps = shared(self.small).0;
+        // How far off the nearest is, and the next.
+        let (first, next) = w.floor.things.iter().filter(|t| is_elder(t.kind) && !t.gone).map(|t| (t.x - eye[0]).hypot(t.y - eye[1])).fold((f32::MAX, f32::MAX), |(a, b), d| if d < a { (d, a) } else { (a, b.min(d)) });
         for (i, t) in w.floor.things.iter().enumerate().filter(|(_, t)| is_elder(t.kind) && !t.gone) {
             let g = s.level.ground_at(t.x, t.y);
             // Whoever comes near wakes it; it goes to sleep again in its own time.
@@ -55,20 +65,26 @@ impl Scene {
             let a = *a;
             if w.prop(i).is_none() { m.put(Pose { ..still(figure(t), [t.x, t.y, g], t.face) }); m.wakes(a); }
             let dark = 1. - ramp(0.15, 0.6, w.sky.light());
-            if dark < 0.05 { continue; }
+            // Only the nearest lights anything, less and less on the way to the next, and none from afar.
+            let away = (t.x - eye[0]).hypot(t.y - eye[1]);
+            let shows = (1. - ramp(FAR * 0.7, FAR, away)) * drawn_in(away, next);
+            if dark < 0.05 || away > first || shows <= 0. { continue; }
             // What shines in the bark is on all sides of it, so the light stands off it on the side one comes from.
             let to = ((eye[1] - t.y).atan2(eye[0] - t.x), 1.75);
-            let much = dark * (0.12 + 0.6 * a) * if s.still { 1. } else { 1. + 0.08 * (s.time * 0.9).sin() };
-            for (off, h) in [(0.75, 1.1), (-0.75, 2.2)] { self.glow(s, [t.x + (to.0 + off).cos() * to.1, t.y + (to.0 + off).sin() * to.1, g + h], 5.5, [0.50 * much, 0.82 * much, 0.26 * much], 0.05); }
+            let much = shows * dark * (0.12 + 0.6 * a) * if s.still { 1. } else { 1. + 0.08 * (s.time * 0.9).sin() };
+            for (off, h) in [(0.75, 1.1), (-0.75, 2.2)].into_iter().take(lamps) { self.glow(s, [t.x + (to.0 + off).cos() * to.1, t.y + (to.0 + off).sin() * to.1, g + h], 5.5, [0.50 * much, 0.82 * much, 0.26 * much], 0.05); }
         }
     }
 
     fn swarms(&mut self, s: &Shot, w: &World) {
         let eye = s.cam.eye;
         let calm = if s.still { 0.35 } else { 1. };
+        let (_, swarms, lamps) = shared(self.small);
         let walkers: Vec<(f32, f32)> = w.mobs.iter().filter(|m| !m.gone && m.h < 1.5 && (m.x - eye[0]).hypot(m.y - eye[1]) < 20.).map(|m| (m.x, m.y)).chain([(eye[0], eye[1])]).collect();
         let mut near = std::mem::take(&mut self.nights.near);
         near.clear();
+        let mut grounds = std::mem::take(&mut self.nights.grounds);
+        grounds.clear();
         for (n, f) in w.flies.swarms.iter().enumerate() {
             let away = (f.x - eye[0]).hypot(f.y - eye[1]);
             if f.shines() < 0.5 || away - f.r > FAR || !s.cam.sees([f.x, f.y, s.level.ground_at(f.x, f.y) + 1.5], f.r + 3.) { continue; }
@@ -104,19 +120,24 @@ impl Scene {
                 // However far off, it is a point one can see.
                 let e = (far * 0.0026).max(0.021);
                 self.marks.push(mark(0, at, [e, e], [1., 0., 0., 0.], rgb, 7. * lit, fades, 0));
+                if lamps == 0 { continue; }
                 if far < 24. { let e = 0.10 + 0.13 * lit; self.marks.push(mark(6, at, [e, e], [e, e, 0., 0.], rgb, 1.1 * lit, fades * (1. - ramp(15., 24., far)), 0)); }
-                if far < 9. { near.push(([at[0], at[1], at[2], lit], far)); }
+                if far < 9. { near.push(([at[0], at[1], at[2], lit * (1. - ramp(6., 9., far))], far)); }
                 // Over still water there are two of each.
                 if tile == Tile::Water || far < 22. { self.mirrored(s, w, at, rgb, lit * fades); }
             }
             if away < 22. && sum > 0.5 {
                 let k = (sum / 40.).min(1.6) * (1. - ramp(14., 22., away));
-                self.glow(s, [f.x + 1.8 * (eye[0] - f.x) / away.max(1.8), f.y + 1.8 * (eye[1] - f.y) / away.max(1.8), s.level.ground_at(f.x, f.y) + 1.5], f.r + 1., [0.30 * k, 0.42 * k, 0.09 * k], 0.05);
+                grounds.push(([f.x + 1.8 * (eye[0] - f.x) / away.max(1.8), f.y + 1.8 * (eye[1] - f.y) / away.max(1.8), s.level.ground_at(f.x, f.y) + 1.5, f.r + 1., k], away));
             }
         }
+        grounds.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let next = grounds.get(swarms).map_or(f32::MAX, |a| a.1);
+        for (at, away) in grounds.iter().take(swarms) { let k = at[4] * drawn_in(*away, next); self.glow(s, [at[0], at[1], at[2]], at[3], [0.30 * k, 0.42 * k, 0.09 * k], 0.05); }
         near.sort_by(|a, b| a.1.total_cmp(&b.1));
-        for (at, _) in near.iter().take(LAMPS) { let k = at[3]; self.glow(s, [at[0], at[1], at[2]], 1.3, [0.42 * k, 0.60 * k, 0.12 * k], 0.); }
-        self.nights.near = near;
+        let next = near.get(lamps).map_or(f32::MAX, |a| a.1);
+        for (at, far) in near.iter().take(lamps) { let k = at[3] * drawn_in(*far, next); self.glow(s, [at[0], at[1], at[2]], 1.3, [0.42 * k, 0.60 * k, 0.12 * k], 0.); }
+        (self.nights.near, self.nights.grounds) = (near, grounds);
     }
 
     /// Where the eye sees a light a second time, on the skin of still water between the two.
@@ -143,6 +164,15 @@ fn open(w: &World, x: f32, y: f32) -> Option<Tile> { if x < 0. || y < 0. || x >=
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Never more than there may be, however few that is, and none jumps when another takes its place.
+    #[test]
+    fn small_lights_are_shared_out() {
+        for n in 0..20 { let (a, b, c) = shared(n); assert_eq!(a + b + c, n); }
+        assert_eq!((shared(12), shared(2), shared(0)), ((2, 3, 7), (1, 1, 0), (0, 0, 0)));
+        // Two at 6 and at 9 that change places while one walks: the one that goes is out before the other is in.
+        for k in 0..=300 { let (a, b) = (6. + k as f32 * 0.01, 9. - k as f32 * 0.01); if (a - b).abs() < 0.02 { assert!(drawn_in(a, b) < 0.01 && drawn_in(b, a) < 0.01); } }
+        assert!(drawn_in(3., f32::MAX) == 1. && drawn_in(3., 9.) == 1.);
+    }
     #[test]
     fn one_shines_and_goes_out_and_never_jumps() {
         assert!(blink(0.) == 0. && blink(0.3) > 0.9 && blink(SHINES) == 0. && blink(3.) == 0.);
