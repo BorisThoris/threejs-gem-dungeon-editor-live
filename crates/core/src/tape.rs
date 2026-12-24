@@ -557,6 +557,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.i(&[s.heat_band as i32, s.next_id as i32, s.same_side as i32, s.lore_seed as i32, s.beat as i32, s.sink as i32]);
             h.t(&(s.plate_under, s.edge));
             for (of, n) in s.salvaging.all() { h.i(&[of as i32, n as i32]); }
+            for d in &s.darts { h.f(&d.sums()); }
             for n in s.owing.iter() { h.n(*n as u64); }
             // What the shopkeeper is short of says what he pays for later.
             if let Some(c) = &s.commission { h.i(&[c.stuff as i32, c.grains as i32, c.gems]); h.b(&[c.paid]); }

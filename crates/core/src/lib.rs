@@ -89,6 +89,7 @@ pub mod state;
 pub mod store;
 pub mod stress;
 pub mod traps;
+pub mod darts;
 pub mod support;
 pub mod tape;
 pub mod tries;

@@ -36,7 +36,7 @@ impl Why {
     }
 }
 
-/// The name of a variant as words: "BarrelStump" is a barrel stump, "Rubble2" is rubble, "WSword" a sword.
+/// The name of a variant as words: "TorchStub" is a torch stub, "Rubble2" is rubble, "WSword" a sword.
 pub fn plain(v: &dyn std::fmt::Debug) -> String {
     let v = format!("{v:?}");
     let v: Vec<char> = v.chars().filter(|c| c.is_alphabetic()).collect();
@@ -161,7 +161,7 @@ mod tests {
         }
         let words = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_lowercase() || c == ' ') && s.split(' ').all(|t| t.len() > 1);
         for f in Figure::ALL { assert!(words(&plain(f)), "{f:?}: {}", plain(f)); }
-        assert_eq!([plain(&Figure::BarrelStump), plain(&Figure::Rubble2), plain(&Figure::WSword), creature(MobKind::Bonehand)], ["barrel stump", "rubble", "sword", "Bonehand"]);
+        assert_eq!([plain(&Figure::TorchStub), plain(&Figure::Rubble2), plain(&Figure::WSword), creature(MobKind::Bonehand)], ["torch stub", "rubble", "sword", "Bonehand"]);
         for (k, f) in Figure::ALL.iter().enumerate() {
             let says = w.reads(&Event { kind: Ev::Smash, cells: k as u64 + 1, ..Default::default() }).unwrap();
             assert!(!says.contains(&format!("{f:?}")), "{says}");

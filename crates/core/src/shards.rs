@@ -85,7 +85,7 @@ fn undone(m: R) -> R {
 
 impl Shard {
     /// Works out how what is held of a body moves, posed as `parts` says. `frame`: how the thing it is of stood.
-    fn of(f: Figure, b: &Body, held: &[usize], parts: &[Part], frame: R) -> Option<(Shard, V)> {
+    pub(crate) fn of(f: Figure, b: &Body, held: &[usize], parts: &[Part], frame: R) -> Option<(Shard, V)> {
         let p = plan(f);
         // Every grain is gone through once for each of three things, and a falling hall has many thousands: so nothing is asked twice.
         let big = big(p);

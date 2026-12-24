@@ -25,13 +25,13 @@ pub struct Scene {
     pub tale: Tale, pub room: usize, /// Where it ends, and where it comes from.
     pub at: (f32, f32), pub from: (f32, f32), /// Whom it is about, and what they lost.
     pub who: Option<u32>, pub lost: Option<u32>,
-    /// Tiles that are burnt, and what stood there: a crate, or a barrel.
-    pub char: Vec<(i32, i32)>, pub stumps: Vec<(f32, f32, bool)>,
+    /// Tiles that are burnt.
+    pub char: Vec<(i32, i32)>,
     /// Somebody has been in. Until then it stays as it was left.
     pub seen: bool,
 }
-crate::pack::pack!(Scene { tale, room, at, from, who, lost, char, stumps, seen });
-impl Scene { fn new(tale: Tale, room: usize, at: (f32, f32)) -> Scene { Scene { tale, room, at, from: at, who: None, lost: None, char: vec![], stumps: vec![], seen: false } } }
+crate::pack::pack!(Scene { tale, room, at, from, who, lost, char, seen });
+impl Scene { fn new(tale: Tale, room: usize, at: (f32, f32)) -> Scene { Scene { tale, room, at, from: at, who: None, lost: None, char: vec![], seen: false } } }
 
 
 impl World {
@@ -70,9 +70,10 @@ impl World {
         if burnt.iter().filter(|i| self.floor.things[**i].solid).count() < 3 { return false; }
         let mut s = Scene::new(Tale::Charred, room, (0., 0.));
         for i in burnt {
-            let (x, y, kind) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y, t.kind) };
+            // It was cold long ago.
+            if matches!(self.floor.things[i].kind, ThingKind::Barrel | ThingKind::Crate) { self.burnt_down(i, false); self.props.retain(|p| p.thing != i); }
+            let (x, y) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y) };
             if self.floor.things[i].solid { self.unblock(x, y); }
-            if matches!(kind, ThingKind::Barrel | ThingKind::Crate) { s.stumps.push((x, y, kind == ThingKind::Crate)); }
             for d in SIDES.into_iter().chain([(0, 0)]) {
                 let c = (x.floor() as i32 + d.0, y.floor() as i32 + d.1);
                 if self.floor.tile(c.0 as f32 + 0.5, c.1 as f32 + 0.5) == Tile::Floor && self.floor.room_of(c.0 as f32 + 0.5, c.1 as f32 + 0.5) == room as i32 && !s.char.contains(&c) { s.char.push(c); }

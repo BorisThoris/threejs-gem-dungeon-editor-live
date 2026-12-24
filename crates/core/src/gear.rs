@@ -251,6 +251,7 @@ impl World {
     }
     pub(crate) fn put_on(&mut self, id: u32) {
         if self.lost.iter().any(|l| l.id == id && l.figure == Figure::Shield) { return self.take_shield(id); }
+        if self.lost.iter().any(|l| l.id == id && l.figure == Figure::DartBolt) { return self.take_dart(id); }
         let Some(k) = self.lost.iter().position(|l| l.id == id) else { return };
         if self.player.gear.plates.as_ref().is_some_and(|p| p.0 != self.lost[k].figure) { self.lay_down(); }
         let mut l = self.lost.swap_remove(k);

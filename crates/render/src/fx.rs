@@ -33,20 +33,18 @@ struct Bit { x: f32, y: f32, h: f32, vx: f32, vy: f32, vh: f32, age: f32, life: 
 struct Ring { x: f32, y: f32, h: f32, from: f32, to: f32, age: f32, life: f32, rgb: [u8; 3], gain: f32 }
 #[derive(Clone, Copy)]
 pub struct Flash { pub x: f32, pub y: f32, pub h: f32, pub r: f32, pub rgb: [f32; 3], pub age: f32, pub life: f32 }
-#[derive(Clone, Copy)]
-pub struct Bolt { pub x: f32, pub y: f32, pub h: f32, pub dir: f32, left: f32 }
 
 const POOL: usize = 3000;
 
 pub struct Fx {
-    bits: Vec<Bit>, rings: Vec<Ring>, pub flashes: Vec<Flash>, pub bolts: Vec<Bolt>, seed: u32, /// Height of the ground where the event being drawn happened.
+    bits: Vec<Bit>, rings: Vec<Ring>, pub flashes: Vec<Flash>, seed: u32, /// Height of the ground where the event being drawn happened.
     base: f32,
     pub trauma: f32, pub glare: f32, pub hurt: f32, /// A thing picked up: a breath of gold.
     pub gain: f32, /// Until the next breath that shows.
     breathes: f32,
 }
 impl Default for Fx {
-    fn default() -> Self { Fx { bits: Vec::with_capacity(POOL), rings: Vec::with_capacity(64), flashes: Vec::with_capacity(16), bolts: Vec::with_capacity(16), seed: 0x9e3779b9, base: 0., gain: 0., trauma: 0., glare: 0., hurt: 0., breathes: 0. } }
+    fn default() -> Self { Fx { bits: Vec::with_capacity(POOL), rings: Vec::with_capacity(64), flashes: Vec::with_capacity(16), seed: 0x9e3779b9, base: 0., gain: 0., trauma: 0., glare: 0., hurt: 0., breathes: 0. } }
 }
 
 /// What a burst is made of.
@@ -64,7 +62,7 @@ impl Fx {
         (self.seed >> 8) as f32 / 16_777_216.
     }
     fn span(&mut self, a: f32, b: f32) -> f32 { a + (b - a) * self.unit() }
-    pub fn clear(&mut self) { self.bits.clear(); self.rings.clear(); self.flashes.clear(); self.bolts.clear(); }
+    pub fn clear(&mut self) { self.bits.clear(); self.rings.clear(); self.flashes.clear(); }
 
     fn put(&mut self, mut b: Bit) { if self.bits.len() < POOL { b.h += self.base; b.floor += self.base; self.bits.push(b); } }
     /// `n` bits thrown out from a point: `out` sideways speed, `up` upward speed.
@@ -151,7 +149,6 @@ impl Fx {
             Ev::DoorShut | Ev::Bar | Ev::Unbar => self.shake(0.07),
             Ev::GrateDrop | Ev::GrateBreak | Ev::DoorFall => self.shake(0.35),
             Ev::SpikesUp => self.shake(0.1),
-            Ev::Dart => if self.bolts.len() < 16 { self.bolts.push(Bolt { x, y, h: self.base + 1., dir: n, left: if e.cells > 0 { e.cells as f32 / 100. } else { 14. } }); },
             Ev::FlagFall => self.shake(0.2),
             Ev::Boom => {
                 self.ring(x, y, 0.4, n, 0.28, [255, 190, 110], 3.);
@@ -284,8 +281,6 @@ impl Fx {
         self.rings.retain(|r| r.age < r.life);
         for l in &mut self.flashes { l.age += dt; }
         self.flashes.retain(|l| l.age < l.life);
-        for b in &mut self.bolts { let d = 26. * dt; b.x += b.dir.cos() * d; b.y += b.dir.sin() * d; b.left -= d; if !f.tile(b.x + b.dir.cos() * 0.3, b.y).open() { b.left = 0.; } }
-        self.bolts.retain(|b| b.left > 0.);
     }
 
     pub fn draw(&self, out: &mut Vec<Mark>, cam: &Camera) {

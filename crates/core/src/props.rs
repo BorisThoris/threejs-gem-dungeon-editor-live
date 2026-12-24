@@ -15,11 +15,12 @@ pub struct Prop { /// Its place in `floor.things`.
     pub holds: Option<Stuff>, pub left: f32, pub hole: (f32, f32), /// How far it has come down since its feet went, how far it will, and how fast it is going.
     pub sunk: f32, rests: f32, speed: f32, /// How much of what it bears was asked of it when it was last cut.
     pub strain: f32, /// Let into the floor: it neither stands nor falls.
-    laid: bool }
-crate::pack::pack_on!(Prop on floor { thing, holds, left, hole, sunk, rests, speed, strain, laid } body { body: stood(floor, thing) });
+    laid: bool, /// Places that its own ash lies over.
+    ash: u32 }
+crate::pack::pack_on!(Prop on floor { thing, holds, left, hole, sunk, rests, speed, strain, laid, ash } body { body: stood(floor, thing) });
 fn stood(f: &Floor, thing: &usize) -> Option<Figure> { f.things.get(*thing).and_then(stance).map(|s| s.0) }
 impl Prop {
-    pub(crate) fn new(thing: usize, f: Figure, holds: Option<Stuff>) -> Prop { Prop { thing, body: Body::of(f, true, 0), holds, left: if holds.is_some() { BARREL_HOLDS } else { 0. }, hole: (0., 0.), sunk: 0., rests: 0., speed: 0., strain: 0., laid: crate::traps::laid(f) } }
+    pub(crate) fn new(thing: usize, f: Figure, holds: Option<Stuff>) -> Prop { Prop { thing, body: Body::of(f, true, 0), holds, left: if holds.is_some() { BARREL_HOLDS } else { 0. }, hole: (0., 0.), sunk: 0., rests: 0., speed: 0., strain: 0., laid: crate::traps::laid(f), ash: 0 } }
     /// As it was made, but for what has run out of it.
     pub(crate) fn make_whole(&mut self, f: Figure) { (self.body, self.hole, self.sunk, self.rests, self.speed, self.strain) = (Body::of(f, true, self.body.rev), (0., 0.), 0., 0., 0., 0.); }
     /// It rests on the lowest of what is left of it, as `parts` has it stand now. A splinter or two will not carry it.
@@ -53,6 +54,12 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
         ThingKind::Elder => (crate::elder::figure(t), t.face),
         ThingKind::Ledge => (Figure::Ledge, t.face), ThingKind::Bed => (Figure::Bed, t.face),
         _ => return None })
+}
+/// Whether its own ash lies over a place before the fire is through with it. Ragged, for no two staves burn alike: one roll to a hand's breadth.
+fn in_ash(slot: &gem_matter::Slot, parts: &[Part], sunk: f32) -> bool {
+    let q = parts[slot.part as usize].put(slot.at);
+    let rag = ((q.0 * 9.).floor() as i32 * 31 + (q.1 * 9.).floor() as i32 * 17).rem_euclid(13) as f32 / 13.;
+    q.2 + sunk < FIRE_LEAVES.0 + FIRE_LEAVES.1 * rag * rag
 }
 fn height(slot: &gem_matter::Slot, parts: &[Part]) -> f32 { parts[slot.part as usize].put(slot.at).2 }
 /// Poses it where it is, `sunk` lower than it was put there.
@@ -128,6 +135,26 @@ impl World {
         if falls { match kind { k if holds_roof(k) => self.give_way(i), ThingKind::Ore => self.torn_out(i, if ball { crate::tuning::secrets::BALL } else { crate::tuning::secrets::BLADE }), _ => self.smash(i) } }
     }
 
+    /// What fire leaves of a thing: the feet of its wood, black, and all that does not burn, glowing if that was just now. It lies there in
+    /// pieces from then on.
+    pub(crate) fn burnt_down(&mut self, i: usize, just_now: bool) {
+        let t = &self.floor.things[i];
+        if t.kind == ThingKind::Coffer { return; } // kind: what a coffer comes to when it burns is `coffer_bursts`'
+        let Some((f, _)) = stance(t) else { return };
+        let mut p = self.unprop(i);
+        let mut parts = vec![];
+        stand(&self.floor.things[i], p.sunk, &mut parts);
+        for (k, slot) in gem_matter::plan(f).slots.iter().enumerate() {
+            let s = p.body.skin[k];
+            if !s.held { continue; }
+            if s.stuff.row().tinder > 0. { if in_ash(slot, &parts, p.sunk) { p.body.chars(k, true); } else { p.body.drop(slot, k); } }
+            else if just_now && s.stuff.row().warmth.takes > 0. { p.body.warms(k, gem_matter::bank::ALIGHT, 0); }
+        }
+        let any = p.body.left > 0;
+        self.props.push(p);
+        if any { self.falls_apart(i, None); }
+    }
+
     /// What was in a thing that is gone, all at once.
     pub(crate) fn spill_out(&mut self, i: usize) {
         let t = &self.floor.things[i];
@@ -153,12 +180,15 @@ impl World {
         if !hot { self.sim.pose = parts; return; }
         if p.body.hot < 40 {
             // Wherever the feet are now: the lowest that still will burn.
-            let will = |i: &usize| { let s = &p.body.skin[*i]; s.held && s.heat <= 200 && s.stuff.row().tinder > 0. };
+            let will = |i: &usize| { let s = &p.body.skin[*i]; s.held && s.heat <= 200 && s.stuff.row().tinder > 0. && p.body.stain(*i).char < 255 };
             let low = (0..plan.slots.len()).filter(will).map(|i| height(&plan.slots[i], &parts)).fold(f32::MAX, f32::min);
             let lit: Vec<usize> = (0..plan.slots.len()).filter(will).filter(|i| height(&plan.slots[*i], &parts) < low + 0.09).step_by(3).take(40).collect();
             for i in lit { p.body.light(i); }
         }
-        self.catch(plan, &mut p.body);
+        let ash: Vec<bool> = if gem_matter::green::coarse(f) > 1. { vec![] } else { plan.slots.iter().map(|s| in_ash(s, &parts, p.sunk)).collect() };
+        self.catch_in(plan, &mut p.body, &ash);
+        // What lies in ash burns no further, so that is not what it waits for.
+        p.ash = ash.iter().zip(&p.body.skin).filter(|(a, s)| **a && s.held).count() as u32;
         p.settle(f, &parts);
         if turn % (PROP_BURNS * 3) == 0 {
             let to = self.within(x, y);
@@ -186,7 +216,7 @@ impl World {
             let (x, y, turn) = { let t = &self.floor.things[p.thing]; (t.x, t.y, self.sim.beat.wrapping_add(t.id as u32 * 5)) };
             if p.sunk < p.rests { p.speed += PROP_FALLS * DT; p.sunk = (p.sunk + p.speed * DT).min(p.rests); } else { p.speed = 0.; }
             if turn % PROP_BURNS == 0 && (p.body.hot > 0 || p.body.warm > 0 || self.hot(x, y)) { self.scorch(p, x, y, turn); }
-            if p.body.hot > 0 && (p.body.left as f32) < p.body.skin.len() as f32 * PROP_ASH { ash.push(p.thing); continue; }
+            if p.body.hot > 0 && (p.body.left.saturating_sub(p.ash) as f32) < p.body.skin.len() as f32 * PROP_ASH { ash.push(p.thing); continue; }
             // Fire is not a hole, but it makes one.
             if p.hole == (0., 0.) { if p.holds.is_some() && p.body.left * 10 < p.body.skin.len() as u32 * 8 { p.hole = (x, y); } else { continue; } }
             let Some(s) = p.holds.filter(|_| p.left > 0.) else { continue };

@@ -1276,6 +1276,7 @@ impl World {
     /// A thing that fire has had all of.
     pub(crate) fn burnt(&mut self, i: usize) {
         if self.tree_burnt(i) { return; }
+        self.burnt_down(i, true);
         let (x, y, kind) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y, t.kind) };
         // What hangs over something solid never stood in the way itself.
         if self.floor.things[i].solid { self.unblock(x, y); }
@@ -1310,7 +1311,10 @@ impl World {
     }
 
     /// Every grain that burns tries those beside it, and may be done.
-    pub(crate) fn catch(&mut self, p: &Plan, b: &mut Body) {
+    pub(crate) fn catch(&mut self, p: &Plan, b: &mut Body) { self.catch_in(p, b, &[]); }
+    /// The same where ash lies over some of it: that burns black, and no further.
+    pub(crate) fn catch_in(&mut self, p: &Plan, b: &mut Body, ash: &[bool]) {
+        let ashy = |i: usize| ash.get(i).is_some_and(|a| *a);
         for i in 0..p.slots.len() {
             let s = b.skin[i];
             if !s.held || s.heat <= 200 { continue; }
@@ -1322,9 +1326,9 @@ impl World {
                 // Packed under iron it gets little air.
                 let t = if p.slots[n as usize].worn && b.plated > 0 { t * crate::tuning::blows::AIRLESS } else { t };
                 let t = if b.damped() { t * b.damp(n as usize).burns(b.skin[n as usize].stuff) } else { t };
-                if self.rng().chance(t * CATCHES) { b.light(n as usize); }
+                if self.rng().chance(t * CATCHES) && !(ashy(n as usize) && b.stain(n as usize).char == 255) { b.light(n as usize); }
             }
-            if self.rng().chance(BURNS_OUT) { b.drop(&p.slots[i], i); for n in p.near[i] { b.singe(n as usize, 0.35); } }
+            if self.rng().chance(BURNS_OUT) { if ashy(i) { b.chars(i, true); continue; } b.drop(&p.slots[i], i); for n in p.near[i] { b.singe(n as usize, 0.35); } }
         }
     }
     /// What nothing holds up any more falls straight down.

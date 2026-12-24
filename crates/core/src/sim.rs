@@ -96,6 +96,8 @@ pub struct Hidden {
     pub rounds: Vec<((usize, u32), Field)>,
     /// Dart plates that somebody other than the player has trodden on.
     pub sprung: Vec<usize>,
+    /// Darts in the air, and how many have come out for each plate.
+    pub darts: Vec<crate::darts::Dart>, pub quivers: Vec<(usize, u8)>,
     /// What had come down onto this floor when it was opened, as a save says it.
     pub fell: String,
     /// Only for comparing: see `World::lab_falls_free`.
@@ -109,7 +111,7 @@ crate::pack::pack!(Hidden {
     rng, walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, player_key, target_key, noises, stride, loud_at, struck, still, lamp_for,
     wards, warden, bought, heat_band, lab, books_used, draft_at, next_id, plate_under, door_shut_at, beat_t, same_side, lure_key, nest_rev, lore_seed, checkpoint,
     pitch, swing_tilt, stolen, pulled, told_husk, edge, told_dull, coming, pieces, doused, sparks, hiss_at, frost_at, beat, sink, to_errand, errand_key,
-    caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, jolts, wants, sprung, rained, buried, scent, soothes_at, bursts, commission, rounds, answers,
+    caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, jolts, wants, sprung, darts, quivers, rained, buried, scent, soothes_at, bursts, commission, rounds, answers,
     drips, songs, reels_until, closes, force, fell, falls_free, fell_on, used, spans_ask, felt, rung, live, fist, brews, turn_at, told_pull,
 } anew {
     // Filled for each noise before anybody asks it. `World::save_again` gives it its size.
@@ -247,6 +249,8 @@ impl World {
         self.props.clear();
         self.slab = Default::default();
         self.lost.clear();
+        self.sim.darts.clear();
+        self.sim.quivers.clear();
         self.lying.clear();
         self.pools = crate::wet::Pools::dry(&self.floor, self.pools.rev);
         // Before anybody asks what is wet: till then it is the water of the floor before.
@@ -1007,7 +1011,7 @@ impl World {
             let d = (l.at.0 - x).hypot(l.at.1 - y);
             let off = turn(l.at.0, l.at.1, d);
             if d > USE_REACH || off > 1.1 || !self.level_with(l.at.0, l.at.1) { continue; }
-            if let Some(text) = self.offers_suit(l) { offer(d + off * 1.4 - 0.3, Target::Suit(l.id), text.into(), l.at.0, l.at.1, true); }
+            if let Some(text) = self.offers_suit(l).or_else(|| self.offers_dart(l)) { offer(d + off * 1.4 - 0.3, Target::Suit(l.id), text.into(), l.at.0, l.at.1, true); }
         }
         for (i, dr) in self.floor.doors.iter().enumerate() {
             let c = dr.center();
@@ -1534,6 +1538,7 @@ impl World {
                 _ => {}
             }
         }
+        self.darts_step();
         if plate != self.sim.plate_under { self.sim.plate_under = plate; if let Some(i) = plate { self.tread(i); } }
     }
 

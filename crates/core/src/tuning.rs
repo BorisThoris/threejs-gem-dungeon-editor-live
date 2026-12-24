@@ -280,6 +280,8 @@ pub mod wet {
     /// Fire goes one grain further in so many steps, and leaves nothing worth the name of what is down to this share.
     pub const PROP_BURNS: u32 = 14;
     pub const PROP_ASH: f32 = 0.2;
+    /// Fire leaves the lowest of what stood in it: so much of all of it, in tiles, and so much more of some.
+    pub const FIRE_LEAVES: (f32, f32) = (0.1, 0.36);
     /// So many grains will not carry a piece of furniture; and how it comes down when its feet are gone, tiles a second each second.
     pub const PROP_FOOT: u16 = 24;
     pub const PROP_FALLS: f32 = 6.;
@@ -1513,6 +1515,9 @@ pub mod traps {
     /// How far a dart flies, how high, and what it does to furniture.
     pub const ROW: f32 = 12.;
     pub const DART_H: f32 = 1.;
+    /// Tiles a second that it flies, and how many there are behind a wall.
+    pub const DART_FLIES: f32 = 26.;
+    pub const QUIVER: u8 = 6;
     pub const DART_CHIPS: i32 = 1;
 }
 /// Alcoves behind bars: see `crate::cages`.
