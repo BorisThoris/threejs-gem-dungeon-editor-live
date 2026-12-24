@@ -403,7 +403,7 @@ pub mod bags {
     pub const OUT: f32 = 0.95;
     pub const REACH: f32 = 1.7;
     /// How near the line of the eyes goes by the middle of what is pointed at.
-    pub const POINTS: f32 = 0.2;
+    pub const POINTS: f32 = 0.27;
 }
 pub mod tossing {
     /// How far off the feet a hand lays something down, in tiles, and how near them at the least.
@@ -433,6 +433,8 @@ pub mod tossing {
     pub const EVERY: usize = 2;
     pub const LONGEST: usize = 120;
     pub const SHOWN: [u8; 3] = [214, 204, 184];
+    /// Nearer than this to who throws, in tiles, none is shown.
+    pub const CLEAR: f32 = 1.4;
     pub const RING: usize = 12;
     pub const ROUND: f32 = 0.2;
 }

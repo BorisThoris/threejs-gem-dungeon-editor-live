@@ -242,17 +242,17 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         WBlunderbuss => { m.within(v(-0.26, 0.05, 0.17), aim(v(0.9, 0., 0.34), v(0.3, 0., -0.9)), |m| crate::guns::blunderbuss(m, 1.05)); }
         WSpear => { m.within(v(-0.16, 0.05, 0.26), aim(v(0.8, 0., 0.42), SOUTH), spear); }
         Satchel => {
-            let hide = HIDE.pat(|p| if (p.0 * 9.).sin() * (p.1 * 7.).sin() > 0.75 { -0.5 } else { 0. });
+            let hide = HIDE.up(-1.).pat(|p| if (p.0 * 9.).sin() * (p.1 * 7.).sin() > 0.75 { -0.5 } else { 0. });
             // A box of leather without a lid, wide enough for three rows of four.
-            m.put(hide, block(0.68, 0.53, 0.15, 0.05), v(0., 0., 0.155)).cut(HIDE.up(-1.3), block(0.63, 0.48, 0.20, 0.02), v(0., 0., 0.26));
+            m.put(hide, block(0.68, 0.53, 0.15, 0.05), v(0., 0., 0.155)).cut(HIDE.up(-1.8), block(0.63, 0.48, 0.20, 0.02), v(0., 0., 0.26));
             // Its rim is sewn, and two straps come up over the front of it.
-            for y in [-0.505, 0.505] { m.put(HIDE.up(1.), block(0.68, 0.028, 0.02, 0.01), v(0., y, 0.31)); }
-            for x in [-0.655, 0.655] { m.put(HIDE.up(1.), block(0.028, 0.53, 0.02, 0.01), v(x, 0., 0.31)); }
-            for x in [-0.32, 0.32] { m.put(HIDE.up(0.7), block(0.05, 0.02, 0.13, 0.005), v(x, 0.545, 0.17)).put(BRASS, block(0.065, 0.025, 0.04, 0.005), v(x, 0.555, 0.2)); }
+            for y in [-0.505, 0.505] { m.put(HIDE.up(-0.3), block(0.68, 0.028, 0.02, 0.01), v(0., y, 0.31)); }
+            for x in [-0.655, 0.655] { m.put(HIDE.up(-0.3), block(0.028, 0.53, 0.02, 0.01), v(x, 0., 0.31)); }
+            for x in [-0.32, 0.32] { m.put(HIDE.up(-0.6), block(0.05, 0.02, 0.13, 0.005), v(x, 0.545, 0.17)).put(BRASS, block(0.065, 0.025, 0.04, 0.005), v(x, 0.555, 0.2)); }
             // The flap lies behind it, and the strap it is carried by beside that.
-            m.turn(hide.up(-0.3), block(0.62, 0.20, 0.022, 0.01), v(0., -0.72, 0.07), roll(0.18));
-            for x in [-0.32, 0.32] { m.turn(HIDE.up(0.7), block(0.05, 0.20, 0.012, 0.005), v(x, -0.72, 0.1), roll(0.18)); }
-            for x in [-1., 1.] { m.turn(HIDE.up(0.4), block(0.03, 0.30, 0.02, 0.005), v(0.72 * x, -0.1, 0.03), yaw(0.12 * x)); }
+            m.turn(hide.up(-0.2), block(0.62, 0.20, 0.022, 0.01), v(0., -0.72, 0.07), roll(0.18));
+            for x in [-0.32, 0.32] { m.turn(HIDE.up(-0.6), block(0.05, 0.20, 0.012, 0.005), v(x, -0.72, 0.1), roll(0.18)); }
+            for x in [-1., 1.] { m.turn(HIDE.up(-0.7), block(0.03, 0.30, 0.02, 0.005), v(0.72 * x, -0.1, 0.03), yaw(0.12 * x)); }
         }
         WPick => { m.within(v(-0.14, 0.05, 0.10), aim(v(0.62, 0., 0.7), v(0.7, 0., -0.6)), crate::foes::pick); }
         WAxe => { m.within(v(-0.20, 0.05, 0.10), aim(v(0.62, 0., 0.7), v(0.7, 0., -0.6)), axe); }
