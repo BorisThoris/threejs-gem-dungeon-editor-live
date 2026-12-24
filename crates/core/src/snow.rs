@@ -33,19 +33,38 @@ pub struct Snow {
     /// How much of what falls stays in a cell, 100 for a middling one.
     lee: Vec<u8>, turn: usize, /// Of things, those that have not what all have.
     pub caps: Vec<Cap>, /// So many things stood there when it was laid. On what came later none has fallen yet.
-    known: usize,
+    known: usize, /// What lies on roofs has cells of its own.
+    pub roofs: crate::roofs::Roofs,
 }
 // `rev` is for whoever draws it: see `past::takes_over`.
-crate::pack::pack!(Snow { w, h, cells, peak, all, open, wet, lee, turn, caps, known } anew { rev: 0 });
-impl Snow { pub(crate) fn sane(&self, wide: i32, high: i32, things: usize) -> bool { self.known <= things && self.caps.iter().all(|c| c.thing < things) && self.lee.len() == self.cells.len() && (self.cells.is_empty() || (self.w, self.h) == (wide, high) && self.cells.len() == (wide * high) as usize) } }
+crate::pack::pack!(Snow { w, h, cells, peak, all, open, wet, lee, turn, caps, known, roofs } anew { rev: 0 });
+impl Snow { pub(crate) fn sane(&self, wide: i32, high: i32, things: usize) -> bool { self.known <= things && self.roofs.sane((wide / CELLS * (high / CELLS)) as usize) && self.caps.iter().all(|c| c.thing < things) && self.lee.len() == self.cells.len() && (self.cells.is_empty() || (self.w, self.h) == (wide, high) && self.cells.len() == (wide * high) as usize) } }
 
 /// The same for a cell every time, and another each round.
-fn whim(c: usize, round: usize) -> f32 { let h = (c as u32 ^ (round as u32).wrapping_mul(0x85eb_ca6b)).wrapping_mul(0x9e37_79b1); ((h ^ h >> 15).wrapping_mul(0x2c1b_3c6d) >> 8) as f32 / 16777216. }
+pub(crate) fn whim(c: usize, round: usize) -> f32 { let h = (c as u32 ^ (round as u32).wrapping_mul(0x85eb_ca6b)).wrapping_mul(0x9e37_79b1); ((h ^ h >> 15).wrapping_mul(0x2c1b_3c6d) >> 8) as f32 / 16777216. }
 /// In whole units, right on the average.
-fn whole(v: f32, dice: f32) -> u8 { (v + dice).floor().clamp(0., 255.) as u8 }
+pub(crate) fn whole(v: f32, dice: f32) -> u8 {
+    // The two are never added up: next to a big one a dice just short of 1 is 1, and there would be snow out of nothing.
+    let low = v.floor();
+    (low + (v - low + dice >= 1.) as u8 as f32).clamp(0., 255.) as u8
+}
 
 impl Snow {
     fn cell(&self, x: f32, y: f32) -> Option<usize> { let (cx, cy) = ((x * CELLS as f32).floor() as i32, (y * CELLS as f32).floor() as i32); (cx >= 0 && cy >= 0 && cx < self.w && cy < self.h).then_some((cy * self.w + cx) as usize) }
+    /// The same, if snow can lie there.
+    pub(crate) fn cell_in(&self, x: f32, y: f32) -> Option<usize> { self.cell(x, y).filter(|c| self.lee[*c] > 0) }
+    /// So much more in a cell, or as much of it as there is room for: says how much that was.
+    pub(crate) fn takes(&mut self, c: usize, much: u32) -> u32 {
+        let f = self.cells[c];
+        let more = much.min(255 - f.deep as u32);
+        self.set(c, Flakes { deep: f.deep + more as u8, ..f });
+        more
+    }
+    /// The sky has got in there.
+    pub(crate) fn opens(&mut self, tile: usize, wide: i32) {
+        let (x, y) = (tile as i32 % wide * CELLS, tile as i32 / wide * CELLS);
+        for c in (0..CELLS * CELLS).map(|k| ((y + k / CELLS) * self.w + x + k % CELLS) as usize) { if self.lee[c] == 0 { (self.lee[c], self.open) = (100, self.open + 1); } }
+    }
     pub fn at(&self, x: f32, y: f32) -> Flakes { self.cell(x, y).and_then(|c| self.cells.get(c)).copied().unwrap_or_default() }
     fn set(&mut self, c: usize, to: Flakes) {
         let was = self.cells[c];
@@ -56,7 +75,7 @@ impl Snow {
         self.cells[c] = to;
     }
     /// Whether there is any, or the water of any, anywhere.
-    pub fn lies(&self) -> bool { self.all > 0 || self.wet > 0 }
+    pub fn lies(&self) -> bool { self.all > 0 || self.wet > 0 || !self.roofs.all.is_empty() }
     /// How far out of the wind a cell is: 1 for a middling one, more in a hollow.
     pub(crate) fn shelter(&self, c: usize) -> f32 { self.lee.get(c).map_or(1., |l| *l as f32 / 100.).max(0.3) }
     /// A foot comes down there.
@@ -75,7 +94,7 @@ impl Snow {
 pub fn shown(f: Flakes) -> u8 { f.deep.div_ceil(17) << 4 | (f.wet >> 6) << 2 | f.packed >> 6 }
 
 /// One cell, `secs` later. `warm` degrees there; `falls` so much snow and `rains` so much rain, 0 to 1; `lee` of what falls stays.
-fn after(f: Flakes, warm: f32, falls: f32, rains: f32, lee: f32, secs: f32, dice: f32) -> Flakes {
+pub(crate) fn after(f: Flakes, warm: f32, falls: f32, rains: f32, lee: f32, secs: f32, dice: f32) -> Flakes {
     let (mut deep, mut wet, mut packed) = (f.deep as f32, f.wet as f32, f.packed as f32);
     if falls > 0. && warm < STAYS {
         let new = falls * secs * FULL / COVERS * lee;
@@ -102,7 +121,7 @@ impl World {
     /// The land has been opened: what snow there is, is laid where it would have stayed.
     pub(crate) fn snow_lay(&mut self) {
         let (peak, rev, f) = (self.snow.peak, self.snow.rev.wrapping_add(1), &self.floor);
-        self.snow = Snow { peak, rev, ..Default::default() };
+        self.snow = Snow { peak, rev, roofs: crate::roofs::Roofs::none(self.snow.roofs.rev.wrapping_add(1)), ..Default::default() };
         if !self.sky.on { return; }
         let (w, h) = (f.w * CELLS, f.h * CELLS);
         // How much lower a tile lies than what is round it: that is where it blows to.
@@ -128,6 +147,7 @@ impl World {
         s.cells = vec![Flakes::default(); s.lee.len()];
         self.snow_as(self.sky.lying);
         self.caps_lay();
+        self.roofs_lay();
     }
     /// So deep all over, by where it stays and how much of it has gone since `peak`.
     fn snow_as(&mut self, lying: f32) {
@@ -172,7 +192,7 @@ impl World {
         // Out of the cloud over each place. Where nothing falls anywhere, nobody has to ask.
         let (shed, snows) = (self.clouds.shed > 0., self.sky.snows());
         // Nothing lies, falls or runs: it is asleep.
-        if self.snow.all == 0 && self.snow.wet == 0 && !(shed && snows) { if self.snow.peak > 0. { self.snow.peak = 0.; self.sky.lying = 0.; } self.snow.caps.clear(); self.snow.known = self.floor.things.len(); return; }
+        if !self.snow.lies() && !(shed && snows) { if self.snow.peak > 0. { self.snow.peak = 0.; self.sky.lying = 0.; } self.snow.caps.clear(); self.snow.known = self.floor.things.len(); return; }
         let turn = self.snow.turn;
         self.snow.turn = turn.wrapping_add(1);
         let secs = SHARE as f32 * DT;
@@ -190,6 +210,7 @@ impl World {
             c += SHARE;
         }
         self.snow_on_things(turn, secs);
+        self.roofs_step(turn, secs);
         let lying = (self.snow.all as f32 / FULL / self.snow.open as f32).min(1.);
         self.sky.lying = lying;
         self.snow.peak = self.snow.peak.max(lying);
@@ -230,8 +251,21 @@ impl World {
         let n = on.len() as u32;
         for (k, c) in on.iter().enumerate() {
             let more = much * (k as u32 + 1) / n - much * k as u32 / n;
-            let f = self.snow.cells[*c];
-            self.snow.set(*c, Flakes { deep: (f.deep as u32 + more).min(255) as u8, ..f });
+            self.snow_piles(*c, more);
+        }
+    }
+    /// So much comes down on one cell. What has no room on it rolls off to the nearest that has, on the same ground or the same rock.
+    fn snow_piles(&mut self, c: usize, much: u32) {
+        let mut much = much - self.snow.takes(c, much);
+        let open = |w: &World, c: usize| { let (x, y) = w.pools.spot(c as u32); w.floor.tile(x, y).open() };
+        let (here, (x, y)) = (open(self, c), (c as i32 % self.snow.w, c as i32 / self.snow.w));
+        for r in 1..=ROLLS {
+            for (a, b) in (-r..=r).flat_map(|b| (-r..=r).map(move |a| (a, b))).filter(|(a, b)| a.abs().max(b.abs()) == r) {
+                if much == 0 { return; }
+                if x + a < 0 || y + b < 0 || x + a >= self.snow.w || y + b >= self.snow.h { continue; }
+                let to = ((y + b) * self.snow.w + x + a) as usize;
+                if self.snow.lee[to] > 0 && open(self, to) == here { much -= self.snow.takes(to, much); }
+            }
         }
     }
 
@@ -320,9 +354,9 @@ impl World {
         let Some(c) = self.snow.cell(x, y).filter(|c| self.snow.lee.get(*c).is_some_and(|l| *l > 0)) else { return false };
         let f = self.snow.cells[c];
         if self.snow_floats(x, y) || f.deep == 0 && self.sky.warm + self.about(x, y) - self.sky_air(x, y) + BELOW * self.sky.hearth(x, y) >= STAYS { return false; }
-        let deep = f.deep as f32 + CRUMB;
         // It lies loose on what is packed.
-        self.snow.set(c, Flakes { deep: deep.min(255.) as u8, packed: (f.packed as f32 * f.deep as f32 / deep) as u8, ..f });
+        self.snow.set(c, Flakes { packed: (f.packed as f32 * f.deep as f32 / (f.deep as f32 + CRUMB)) as u8, ..f });
+        self.snow_piles(c, CRUMB as u32);
         true
     }
     /// `secs` of something cold at a point: what is wet there sets.
@@ -344,5 +378,6 @@ impl World {
         for c in 0..self.snow.cells.len() { self.snow.set(c, Flakes::default()); }
         self.snow_as(lying);
         self.caps_lay();
+        self.roofs_lay();
     }
 }

@@ -29,7 +29,7 @@ pub struct Sheet { card: Vec<[u8; 4]>, /// By column: how far off along its own 
     aside: Vec<u8>, turn: usize, up: bool,
     /// What each column had when it was last looked at, its water with it, and where the sun stood for all of them.
     had: Vec<u16>, load: Vec<u8>, to: V3, /// How far off the columns are that the light on one goes by, with the sun there.
-    by: Vec<(i32, i32)>,
+    by: Vec<(i32, i32)>, way: Way,
     /// By row: whose tones have to be worked out again, and who may be nearer to a cloud than it says, or further.
     pale: Vec<Row>, far: Vec<Row> }
 impl Sheet {
@@ -42,9 +42,9 @@ impl Sheet {
         // All of it at once when somebody comes out under the sky.
         let all = !self.up;
         let rows = if all { ACROSS } else { ROWS };
-        if all { *self = Sheet { card: vec![[0; 4]; WIDE * ACROSS], aside: vec![0; ACROSS * ACROSS], had: c.grains.clone(), load: c.load.clone(), to, by: goes_by(to), pale: vec![Row::MAX; ACROSS], far: vec![Row::MAX; ACROSS], turn: 0, up: true }; }
+        if all { *self = Sheet { card: vec![[0; 4]; WIDE * ACROSS], aside: vec![0; ACROSS * ACROSS], had: c.grains.clone(), load: c.load.clone(), to, by: goes_by(to), way: Way::to(to), pale: vec![Row::MAX; ACROSS], far: vec![Row::MAX; ACROSS], turn: 0, up: true }; }
         // At the start of a round, so that none is lit two ways.
-        if self.turn == 0 && self.to[0] * to[0] + self.to[1] * to[1] + self.to[2] * to[2] < TURNS { (self.to, self.by) = (to, goes_by(to)); self.pale.fill(Row::MAX); }
+        if self.turn == 0 && self.to[0] * to[0] + self.to[1] * to[1] + self.to[2] * to[2] < TURNS { (self.to, self.by, self.way) = (to, goes_by(to), Way::to(to)); self.pale.fill(Row::MAX); }
         if all { for y in 0..ACROSS { along(&c.grains[y * ACROSS..][..ACROSS], &mut self.aside[y * ACROSS..][..ACROSS]); } }
         // Far enough ahead that whatever a row goes by has been looked at before its turn comes.
         else { for y in self.turn..self.turn + rows { self.look(c, (y + LEAP) % ACROSS); } }
@@ -57,7 +57,7 @@ impl Sheet {
                 let x = due.trailing_zeros() as usize;
                 due &= due - 1;
                 let to = &mut self.card[y * WIDE + x * 2..][..2];
-                if pale >> x & 1 == 1 { for (t, new) in to.iter_mut().zip(column(&c.grains, c.load[y * ACROSS + x], x, y, self.to)) { *t = [new[0], new[1], new[2], new[3] | t[3] & 0xf0]; } }
+                if pale >> x & 1 == 1 { for (t, new) in to.iter_mut().zip(column(&c.grains, c.load[y * ACROSS + x], x, y, &self.way)) { *t = [new[0], new[1], new[2], new[3] | t[3] & 0xf0]; } }
                 if far >> x & 1 == 1 { let off = leaps(&self.aside, x, y) << 4; for t in to { t[3] = t[3] & 15 | off; } }
             }
             for x in 0..ACROSS {
@@ -112,50 +112,113 @@ fn leaps(aside: &[u8], x: usize, y: usize) -> u8 {
     best
 }
 
-fn held(g: &[u16], x: i32, y: i32, z: i32) -> bool {
-    let n = ACROSS as i32 - 1;
-    (0..LAYERS as i32).contains(&z) && g[(y & n) as usize * ACROSS + (x & n) as usize] >> z & 1 == 1
+/// The places asked for shade on the way to the sun, and overhead.
+const TO_SUN: usize = 6;
+const OVERHEAD: usize = 4;
+/// Which grain each of those is in, by where the way begins: every axis goes by itself, so it is worked out once for each place on it.
+#[derive(Default)]
+struct Way { to: V3, x: Vec<[u8; TO_SUN]>, y: Vec<[u8; TO_SUN]>, /// A bit for the layer, none where that is above the sky or under it.
+    z: Vec<[u16; TO_SUN]>, over: Vec<[u16; OVERHEAD]> }
+impl Way {
+    fn to(to: V3) -> Way {
+        let at = |from: usize, way: f32, k: usize| (from as f32 + 0.5 + way * ((k + 1) as f32 * STRIDE / PUFF)).floor() as i32;
+        let side = |way: f32| (0..ACROSS).map(|v| std::array::from_fn(|k| (at(v, way, k) & (ACROSS as i32 - 1)) as u8)).collect();
+        let layer = |z: i32| if (0..LAYERS as i32).contains(&z) { 1 << z } else { 0 };
+        Way { to, x: side(to[0]), y: side(to[1]), z: (0..LAYERS).map(|z| std::array::from_fn(|k| layer(at(z, to[2], k)))).collect(), over: (0..LAYERS).map(|z| std::array::from_fn(|k| layer(at(z, 1., k)))).collect() }
+    }
 }
+/// How far a grain bulges along an axis, by who stands beside it there: a bit each for one and two before it, one and two behind.
+const BULGES: [f32; 16] = {
+    let (mut out, mut i) = ([0f32; 16], 0);
+    while i < 16 {
+        if i & 1 == 0 { out[i] -= 0.7; }
+        if i & 2 == 0 { out[i] -= 1.; }
+        if i & 4 == 0 { out[i] += 0.7; }
+        if i & 8 == 0 { out[i] += 1.; }
+        i += 1;
+    }
+    out
+};
 /// The tones of one column. The water it carries darkens it, most at the foot.
-fn column(g: &[u16], load: u8, x: usize, y: usize, to: V3) -> [[u8; 4]; 2] {
+fn column(g: &[u16], load: u8, x: usize, y: usize, way: &Way) -> [[u8; 4]; 2] {
     let mut out = [[0u8; 4]; 2];
-    let (x, y) = (x as i32, y as i32);
+    let of = |x: usize, y: usize| g[y % ACROSS * ACROSS + x % ACROSS];
+    let own = of(x, y) & ((1u32 << LAYERS) - 1) as u16;
+    let beside = |a: usize, b: usize| [of(x + ACROSS - a, y + ACROSS - b), of(x + ACROSS - 2 * a, y + ACROSS - 2 * b), of(x + a, y + b), of(x + 2 * a, y + 2 * b)];
+    let (we, ns) = (beside(1, 0), beside(0, 1));
     // One with nothing at all beside it is too thin to be seen: it would hang there like a ball.
-    let n = ACROSS as i32 - 1;
-    if [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|(a, b)| g[((y + b) & n) as usize * ACROSS + ((x + a) & n) as usize] == 0) { return out; }
-    for z in (0..LAYERS as i32).filter(|z| held(g, x, y, *z)) {
+    if own == 0 || we[0] | we[2] | ns[0] | ns[2] == 0 { return out; }
+    let sun: [u16; TO_SUN] = std::array::from_fn(|k| of(way.x[x][k] as usize, way.y[y][k] as usize));
+    // From below there is only what comes through: the thicker it is there, the darker. That gives an underside its hollows.
+    let thick = (0..9).map(|k| of(x + ACROSS + k % 3 - 1, y + ACROSS + k / 3 - 1).count_ones()).sum::<u32>() as f32 / 9.;
+    let through = 0.6 * (-0.16 * thick).exp();
+    let mut left = own;
+    while left != 0 {
+        let z = left.trailing_zeros() as usize;
+        left &= left - 1;
         // Kept as its root: an eye tells the dark ones apart better than the light.
-        let t = 1 + ((tone(g, (x, y, z), to) * (1. - load as f32 / 255. * (0.6 - 0.04 * z as f32))).sqrt() * 14. + 0.5) as u8;
-        let (half, k) = (z as usize / 7, z as usize % 7);
+        let t = 1 + ((tone(own, (&we, &ns), &sun, z, through, way) * (1. - load as f32 / 255. * (0.6 - 0.04 * z as f32))).sqrt() * 14. + 0.5) as u8;
+        let (half, k) = (z / 7, z % 7);
         out[half][k / 2] |= t << (k % 2 * 4);
     }
     out
 }
 /// 0 to 1: which way the cloud bulges at a grain, and how much of it is between there and the sun, and overhead.
-fn tone(g: &[u16], (x, y, z): (i32, i32, i32), to: V3) -> f32 {
-    let mut out = [0f32; 3];
-    for k in 0..3 { for s in [-1, 1] { for (far, much) in [(1, 0.7), (2, 1.)] {
-        let mut e = [0; 3];
-        e[k] = s * far;
-        if !held(g, x + e[0], y + e[1], z + e[2]) { out[k] += s as f32 * much; }
-    } } }
+fn tone(own: u16, (we, ns): (&[u16; 4], &[u16; 4]), sun: &[u16; TO_SUN], z: usize, through: f32, way: &Way) -> f32 {
+    let who = |of: &[u16; 4]| (0..4).fold(0, |all, k| all | (of[k] >> z & 1) << k) as usize;
+    let up = (own as u32) << 2 >> z;
+    let out = [BULGES[who(we)], BULGES[who(ns)], BULGES[(up >> 1 & 1 | (up & 1) << 1 | (up >> 3 & 1) << 2 | (up >> 4 & 1) << 3) as usize]];
     let l = out.iter().map(|v| v * v).sum::<f32>().sqrt().max(0.5);
-    let at = |k: f32, way: V3| held(g, (x as f32 + 0.5 + way[0] * k).floor() as i32, (y as f32 + 0.5 + way[1] * k).floor() as i32, (z as f32 + 0.5 + way[2] * k).floor() as i32);
-    let deep = (1..7).filter(|k| at(*k as f32 * STRIDE / PUFF, to)).count() as f32;
-    let over = (1..5).filter(|k| at(*k as f32 * STRIDE / PUFF, [0., 0., 1.])).count() as f32;
-    let faces = (out[0] * to[0] + out[1] * to[1] + out[2] * to[2]) / l;
-    // From below there is only what comes through: the thicker it is there, the darker. That gives an underside its hollows.
-    if !held(g, x, y, z - 1) {
-        let n = ACROSS as i32 - 1;
-        let thick = (0..9).map(|k| g[((y + k / 3 - 1) & n) as usize * ACROSS + ((x + k % 3 - 1) & n) as usize].count_ones()).sum::<u32>() as f32 / 9.;
-        return (0.6 * (-0.16 * thick).exp() + 0.2 * faces.max(0.)).clamp(0., 1.);
-    }
+    let faces = (out[0] * way.to[0] + out[1] * way.to[1] + out[2] * way.to[2]) / l;
+    if up >> 1 & 1 == 0 { return (through + 0.2 * faces.max(0.)).clamp(0., 1.); }
+    let deep = (0..TO_SUN).filter(|k| sun[*k] & way.z[z][*k] != 0).count() as f32;
+    let over = (0..OVERHEAD).filter(|k| own & way.over[z][*k] != 0).count() as f32;
     (0.68 + 0.4 * faces + 0.08 * out[2] / l - 0.06 * deep - 0.07 * over).clamp(0., 1.)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn held(g: &[u16], x: i32, y: i32, z: i32) -> bool {
+        let n = ACROSS as i32 - 1;
+        (0..LAYERS as i32).contains(&z) && g[(y & n) as usize * ACROSS + (x & n) as usize] >> z & 1 == 1
+    }
+    /// `column` asked grain by grain, as it is meant.
+    fn slowly(g: &[u16], load: u8, x: usize, y: usize, to: V3) -> [[u8; 4]; 2] {
+        let mut out = [[0u8; 4]; 2];
+        let (x, y) = (x as i32, y as i32);
+        // One with nothing at all beside it is too thin to be seen: it would hang there like a ball.
+        let n = ACROSS as i32 - 1;
+        if [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|(a, b)| g[((y + b) & n) as usize * ACROSS + ((x + a) & n) as usize] == 0) { return out; }
+        for z in (0..LAYERS as i32).filter(|z| held(g, x, y, *z)) {
+            // Kept as its root: an eye tells the dark ones apart better than the light.
+            let t = 1 + ((tone(g, (x, y, z), to) * (1. - load as f32 / 255. * (0.6 - 0.04 * z as f32))).sqrt() * 14. + 0.5) as u8;
+            let (half, k) = (z as usize / 7, z as usize % 7);
+            out[half][k / 2] |= t << (k % 2 * 4);
+        }
+        out
+    }
+    /// 0 to 1: which way the cloud bulges at a grain, and how much of it is between there and the sun, and overhead.
+    fn tone(g: &[u16], (x, y, z): (i32, i32, i32), to: V3) -> f32 {
+        let mut out = [0f32; 3];
+        for k in 0..3 { for s in [-1, 1] { for (far, much) in [(1, 0.7), (2, 1.)] {
+            let mut e = [0; 3];
+            e[k] = s * far;
+            if !held(g, x + e[0], y + e[1], z + e[2]) { out[k] += s as f32 * much; }
+        } } }
+        let l = out.iter().map(|v| v * v).sum::<f32>().sqrt().max(0.5);
+        let at = |k: f32, way: V3| held(g, (x as f32 + 0.5 + way[0] * k).floor() as i32, (y as f32 + 0.5 + way[1] * k).floor() as i32, (z as f32 + 0.5 + way[2] * k).floor() as i32);
+        let deep = (1..7).filter(|k| at(*k as f32 * STRIDE / PUFF, to)).count() as f32;
+        let over = (1..5).filter(|k| at(*k as f32 * STRIDE / PUFF, [0., 0., 1.])).count() as f32;
+        let faces = (out[0] * to[0] + out[1] * to[1] + out[2] * to[2]) / l;
+        // From below there is only what comes through: the thicker it is there, the darker. That gives an underside its hollows.
+        if !held(g, x, y, z - 1) {
+            let n = ACROSS as i32 - 1;
+            let thick = (0..9).map(|k| g[((y + k / 3 - 1) & n) as usize * ACROSS + ((x + k % 3 - 1) & n) as usize].count_ones()).sum::<u32>() as f32 / 9.;
+            return (0.6 * (-0.16 * thick).exp() + 0.2 * faces.max(0.)).clamp(0., 1.);
+        }
+        (0.68 + 0.4 * faces + 0.08 * out[2] / l - 0.06 * deep - 0.07 * over).clamp(0., 1.)
+    }
     #[test]
     fn what_faces_the_sun_is_lighter_than_what_does_not_and_no_grain_is_lost() {
         let mut g = vec![0u16; ACROSS * ACROSS];
@@ -164,9 +227,31 @@ mod tests {
         let t = |x, y, z| tone(&g, (x, y, z), to);
         assert!(t(8, 4, 8) > 0.9 && t(8, 4, 4) > t(0, 4, 4) + 0.3 && t(4, 4, 8) > t(4, 4, 0) + 0.3, "{} {} {} {} {}", t(8, 4, 8), t(8, 4, 4), t(0, 4, 4), t(4, 4, 8), t(4, 4, 0));
         for (x, y) in [(0, 0), (4, 4), (8, 2), (20, 20)] {
-            let c = column(&g, 0, x, y, to);
+            let c = column(&g, 0, x, y, &Way::to(to));
             for z in 0..14 { assert_eq!(c[z / 7][z % 7 / 2] >> (z % 7 % 2 * 4) & 15 != 0, g[y * ACROSS + x] >> z & 1 == 1); }
         }
+    }
+    /// Every tone is the one that asking for each grain by itself gives, wherever the sun is.
+    #[test]
+    fn tables_give_the_same_tones() {
+        let mut lit = 0;
+        for (k, cover) in [0.1, 0.35, 0.6, 0.95].into_iter().enumerate() {
+            let c = Clouds::new(gem_core::clouds::Asks { clock: k as f64 * 700., wind: (0.5, 0.2), cover, falls: 0. }, vec![], 0);
+            for s in 0..9 {
+                let (a, up) = (s as f32 * 0.7 + k as f32, [1f32, 0.8, 0.31, 0.02, 0., 0.5, 0.6, -0.2, 0.9][s]);
+                let flat = (1. - up * up).max(0.).sqrt();
+                // Along the axes too: there a place on the way stays where it began, or falls just on an edge.
+                let to = match s { 0 => [0., 0., 1.], 1 => [[1., 0., 0.], [-1., 0., 0.], [0., 1., 0.], [0., -1., 0.]][k], 2 => [-0.8, 0., 0.6], _ => [a.cos() * flat, a.sin() * flat, up] };
+                let way = Way::to(to);
+                for i in 0..ACROSS * ACROSS {
+                    let (x, y, load) = (i % ACROSS, i / ACROSS, (i * 7 % 256) as u8);
+                    let new = column(&c.grains, load, x, y, &way);
+                    assert_eq!(new, slowly(&c.grains, load, x, y, to), "{x} {y} with the sun at {to:?}");
+                    lit += (new != [[0; 4]; 2]) as u32;
+                }
+            }
+        }
+        assert!(lit > 100_000, "{lit}");
     }
     /// However the sky has changed, by itself or all at once, a sheet that has followed it has what a new one has.
     #[test]

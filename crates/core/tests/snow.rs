@@ -246,3 +246,102 @@ fn a_brazier_that_burns_is_never_white() {
     run(&mut w, 10.);
     assert_eq!(w.snow_on(i).deep, 0);
 }
+/// The glade in the frost with so much snow on all of it, and the tile in the middle of its shed.
+fn shed(lying: f32) -> (World, usize) {
+    let mut w = World::lab_glade(3, COLD);
+    (w.player.x, w.player.y) = (4., 40.);
+    w.lab_snow(0., lying, lying);
+    let i = w.floor.idx(glade::SHED.0, glade::SHED.1);
+    (w, i)
+}
+fn on_roofs(w: &World) -> u64 { w.snow.roofs.all.iter().map(|r| r.deep() as u64).sum() }
+#[test]
+fn a_roof_has_its_own_and_the_floor_below_has_none() {
+    let (mut w, i) = shed(0.6);
+    run(&mut w, 5.);
+    let s = glade::SHED;
+    assert!((w.roof_snow(i) - 0.6).abs() < 0.12 && w.snow_at(s.0, s.1) == 0., "{}", w.roof_snow(i));
+    // It falls there, and is kept in a save.
+    w.sky.fix(Some(SNOWS));
+    run(&mut w, 30.);
+    assert!(w.roof_snow(i) > 0.75, "{}", w.roof_snow(i));
+    let back = World::save_unpack(&w.save_pack()).0.expect("a save that reads");
+    assert!(back.snow.roofs.all == w.snow.roofs.all && w.save_differs(&back).is_none());
+    // Gone, it is kept nowhere, and the roof is as light as it was.
+    w.sky.fix(Some(Weather { warm: 25., ..THAW }));
+    let mut t = 0;
+    while !w.snow.roofs.all.is_empty() { run(&mut w, 10.); t += 1; assert!(t < 60, "{}", w.roof_snow(i)); }
+}
+#[test]
+fn a_fire_in_the_room_thaws_the_roof_over_it() {
+    let (mut w, i) = shed(0.6);
+    let s = glade::SHED;
+    let far = w.floor.idx(12.5, 12.5);
+    for _ in 0..20 { w.lab_light(s.0, s.1); run(&mut w, 2.); }
+    println!("over the fire {}, over the corner {}", w.roof_snow(i), w.roof_snow(far));
+    assert!(w.roof_snow(i) < 0.1 && w.roof_snow(far) > 0.5);
+}
+/// A sound roof bears a winter like any other. A rotten one stood until it snowed.
+#[test]
+fn a_deep_winter_brings_a_rotten_shed_down() {
+    let s = glade::SHED;
+    let down = |lying: f32, share: f32| { let (mut w, _) = shed(lying); w.lab_rots(s.0, s.1, share); run(&mut w, 25.); (w.building.fallen.len(), w) };
+    let shares: Vec<_> = { let (mut w, _) = shed(0.); run(&mut w, 1.); w.roof_shares(s.0, s.1).iter().map(|b| b.1).collect() };
+    println!("asked of the bays without snow: {:?}", shares.iter().fold(0f32, |a, b| a.max(*b)));
+    assert_eq!((down(0., 0.47).0, down(1., 1.).0), (0, 0));
+    let (n, w) = down(1., 0.47);
+    println!("{n} bays came down");
+    assert!(n > 0);
+    let back = World::save_unpack(&w.save_pack()).0.expect("a save that reads");
+    assert!(w.save_differs(&back).is_none() && back.floor.under_sky((w.building.fallen[0] as i32 % w.floor.w) as f32 + 0.5, (w.building.fallen[0] as i32 / w.floor.w) as f32 + 0.5));
+    // Where one was, one sees the sky, and what lay on it lies in there. What the slab threw at the floor beside it has melted.
+    let mean = |i: usize| (0..16).map(|k| w.snow_at((i as i32 % w.floor.w) as f32 + (k % 4) as f32 / 4. + 0.1, (i as i32 / w.floor.w) as f32 + (k / 4) as f32 / 4. + 0.1)).sum::<f32>() / 16.;
+    for i in &w.building.fallen {
+        println!("{} of what lay there lies in the hole", mean(*i));
+        assert!(w.sky.over(*i) && w.roof_snow(*i) == 0. && mean(*i) > 0.4);
+    }
+}
+#[test]
+fn off_a_steep_roof_it_goes_at_once_and_all_of_it_is_there() {
+    for lying in [0.6, 1.] {
+        let (mut w, i) = shed(lying);
+        let s = glade::SHED;
+        let (ground, roofs) = (w.snow.all, on_roofs(&w));
+        run(&mut w, 5.);
+        assert_eq!((w.snow.all, on_roofs(&w)), (ground, roofs), "off a level one it does not");
+        w.lab_leans(s.0, s.1, 0.8);
+        run(&mut w, 60.);
+        println!("{roofs} on the roof, then {}; {ground} on the ground, then {}", on_roofs(&w), w.snow.all);
+        assert!(lying > 0.9 || w.roof_snow(i) < 0.1);
+        assert_eq!(all(&w) + on_roofs(&w), ground + roofs);
+    }
+}
+/// As deep as it goes and trodden to ice, which no weather does.
+#[test]
+fn every_roof_of_the_land_bears_the_most_there_can_be() {
+    let mut w = World::lab_land(7);
+    w.sky.fix(Some(COLD));
+    w.lab_snow(0., 1., 1.);
+    for r in &mut w.snow.roofs.all { for f in &mut r.on { (f.deep, f.packed) = (255, 255); } }
+    run(&mut w, 30.);
+    let most = w.snow.roofs.all.iter().map(|r| { let (x, y) = ((r.tile as i32 % w.floor.w) as f32 + 0.5, (r.tile as i32 / w.floor.w) as f32 + 0.5); w.roof_shares(x, y).iter().fold(0f32, |a, b| a.max(b.1)) }).fold(0f32, f32::max);
+    println!("the most that is asked of a bay: {most}");
+    assert!(most < 1. && w.building.fallen.is_empty());
+    let built = w.snow.roofs.all.iter().filter(|r| w.floor.soil[r.tile as usize] == gem_core::land::Soil::Built);
+    println!("{} built, {} of them steep", built.clone().count(), built.filter(|r| w.floor.pitch(r.tile as usize).0 >= gem_core::tuning::snow::STEEP).count());
+}
+#[test]
+fn a_winter_on_the_roofs_of_the_land_brings_nothing_down() {
+    let mut w = World::lab_land(7);
+    w.sky.fix(Some(COLD));
+    let t = std::time::Instant::now();
+    w.lab_snow(0., 1., 1.);
+    let laid = t.elapsed();
+    let (many, was) = (w.snow.roofs.all.len(), on_roofs(&w));
+    run(&mut w, 30.);
+    println!("{many} tiles of roof with snow, laid in {laid:?} with all the rest; {was} on them and {} after", on_roofs(&w));
+    println!("{} came down and {} will", w.building.fallen.len(), w.building.falls.len());
+    assert!(many > 100 && w.building.fallen.is_empty() && w.building.falls.is_empty());
+    // A lantern under a low one thaws a little of it.
+    assert!(on_roofs(&w) <= was && on_roofs(&w) > was * 99 / 100);
+}

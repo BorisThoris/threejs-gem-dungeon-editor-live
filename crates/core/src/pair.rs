@@ -19,8 +19,9 @@ impl World {
         let mut dice = Rng::named(self.seed, &format!("pair:{}", self.cycle));
         if *dice.pick(&FLOORS) != self.depth { return; }
         let is = |room: i32| usize::try_from(room).ok().map(|r| self.floor.rooms[r].kind);
-        // Not out of a fight that is laid for somebody.
-        let lies = |m: &&Mob| m.kind == MobKind::Bonehand && m.mode == Mode::Sleep && !m.gone && is(m.room) != Some(RoomKind::Arena);
+        // Not out of a fight that is laid for somebody, and a smith stays with the forge.
+        let smiths: Vec<u32> = self.floor.made.iter().filter_map(|m| self.mobs.get(m.smith?)).map(|m| m.id).collect();
+        let lies = |m: &&Mob| m.kind == MobKind::Bonehand && m.mode == Mode::Sleep && !m.gone && is(m.room) != Some(RoomKind::Arena) && !smiths.contains(&m.id);
         let there: Vec<&Mob> = self.mobs.iter().filter(lies).collect();
         let off = self.pair_off_way(&there.iter().map(|m| (m.x, m.y)).collect::<Vec<_>>());
         let mut pairs = vec![];

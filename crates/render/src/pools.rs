@@ -24,6 +24,8 @@ const ROW: usize = 3;
 const GROWERS: usize = ROW * MOST;
 /// Depths told apart. Few, so that drying seldom crosses from one to the next.
 const DEPTHS: f32 = 12.;
+/// So many steps of wet there are between two of them. `level.wgsl` reads them back.
+const WET: f32 = 15.;
 /// Seconds between looks at how deep things are, while no cell comes or goes.
 const LOOK: f32 = 0.25;
 /// The same for snow, which is slow and lies everywhere at once.
@@ -102,7 +104,9 @@ impl Pools {
                 let stands = c.stuff.row().flow.map_or(1., |f| f.stands);
                 // What lies thin on something else is as good as that deep.
                 let below = c.under.map_or(0., |u| 0.7 * u.1 / u.0.row().flow.map_or(1., |f| f.stands));
-                [c.stuff as u8 + 1, (((c.deep / stands).max(below) * DEPTHS).ceil().clamp(1., DEPTHS) * 255. / DEPTHS) as u8, left_here(w, c.at), 0]
+                // How wet it is, if it heaps, is what is missing to the next depth.
+                let wet = (gem_core::sands::full(c) * WET).round() as u8;
+                [c.stuff as u8 + 1, (((c.deep / stands).max(below) * DEPTHS).ceil().clamp(1., DEPTHS) * 255. / DEPTHS) as u8 - wet, left_here(w, c.at), 0]
             };
             // First what has been left there, so that whatever lies on it goes over it.
             for c in &w.traces.cells {
