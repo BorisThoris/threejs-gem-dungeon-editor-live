@@ -40,7 +40,8 @@ pub struct Game {
     taping: bool, tape: Option<Recorder>,
     /// A run has been begun or come back to, and the shell has yet to ask whether its floor can be drawn.
     pub entered: bool, /// The step of drawing that was found for this device, and the patience with it.
-    step: Option<(usize, f32)>,
+    step: Option<(usize, f32)>, /// Whether the run that is saved goes on below ground.
+    below: bool,
 }
 
 impl Game {
@@ -54,6 +55,7 @@ impl Game {
         let saved = store.get("run");
         let (mut ui, kept) = (Ui::new(atlas), World::resume(&saved));
         if let Some(w) = &kept { ui.kept = format!("{}, {} {}", w.place().0, w.player.lives, if w.player.lives == 1 { "life" } else { "lives" }); }
+        let below = kept.as_ref().is_some_and(|w| !w.is_above());
         // What cannot be read is put aside, the last one only, for whoever may find out why. It is never a run again.
         if kept.is_none() && !saved.is_empty() {
             store.put("run", "");
@@ -65,7 +67,7 @@ impl Game {
         Game {
             world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, exact: false, hub: false, dives: 0, taken: 0, lab: false, tools: Tools::default(),
-            taping: false, tape: None, entered: false, step,
+            taping: false, tape: None, entered: false, step, below,
         }
     }
 
@@ -120,6 +122,9 @@ impl Game {
         self.lab = true;
         self.enter(w);
     }
+    /// At the title: whether what most will choose there leads to the yard, a new run or the one that is saved.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(crate) fn yard_next(&self) -> bool { self.world.is_none() && self.out.screen == gem_ui::Screen::Title && self.hub && (self.saved.is_empty() || !self.below) }
     /// How finely this device can draw, as the renderer has found out, and how long to be content with that. The player's own choice is a setting.
     pub(crate) fn keep_step(&mut self, found: (usize, f32)) {
         if self.step == Some(found) || self.step.is_none() && found.0 == 0 { return; }
@@ -135,6 +140,7 @@ impl Game {
         if self.lab { return; }
         // At the title there is nothing to save, and what is saved stays: only `Quit` and the end of a run clear it.
         let Some(w) = &self.world else { return };
+        self.below = !w.is_above();
         let now = if self.exact { w.save_exact() } else { w.save() };
         if now == self.saved && !self.no_room { return; }
         self.saved = now;
@@ -462,6 +468,28 @@ mod tests {
         let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
         g.keep_step((2, 30.));
         assert_eq!(Game::new(&gem_art::Atlas::load(), Store::Nowhere).kept_step(), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+    /// The land's programs are made ahead at the title for who is about to see it, and for nobody else.
+    #[test]
+    fn the_title_knows_whether_the_yard_is_next() {
+        let dir = std::env::temp_dir().join(format!("gem-dungeon-next-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Opened anew, with the title on the screen.
+        let open = |hub: bool| { let mut g = Game::new(&gem_art::Atlas::load(), Store::Folder(dir.clone())); g.hub = hub; for _ in 0..3 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); } assert_eq!(g.out.screen, gem_ui::Screen::Title); g };
+        assert!(open(true).yard_next() && !open(false).yard_next());
+        // A run that is saved in the yard goes on there, and one below ground does not.
+        for (hub, next) in [(true, true), (false, false)] {
+            let mut g = open(hub);
+            g.start(Delver::ALL[0], Some(7));
+            assert!(!g.yard_next(), "in a run nothing is next");
+            g.leave();
+            assert_eq!(g.world.as_ref().unwrap().is_above(), hub);
+            let g = open(true);
+            assert!(!g.saved.is_empty());
+            assert_eq!(g.yard_next(), next);
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
     /// What was found out and what was said outlive the program, from a run; and from the lab neither does.
