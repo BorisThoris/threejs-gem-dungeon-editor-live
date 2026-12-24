@@ -4,14 +4,21 @@
 //! end of a lock-free queue, and renders just as well into a file. In between, `scene` turns a world into what can be
 //! heard of it from where the player stands.
 
+pub mod answers;
+mod drop;
 pub mod dsp;
 mod hall;
+pub mod heap;
 pub mod held;
+pub mod knock;
 pub mod mixer;
 mod output;
 pub mod patches;
 mod queue;
 mod rate;
+pub mod taps;
+pub mod touch;
+pub mod shower;
 pub mod scene;
 pub mod score;
 pub mod voice;
@@ -26,7 +33,9 @@ use voice::{HERE, Place};
 #[derive(Default)]
 pub struct Listener { ears: Ears, /// When each kind last sounded, by `Ev as usize`, on `clock`.
     last: Vec<f32>, clock: f32, pour: Option<(u8, f32)>, /// Ether on its way into the purse: how much, where from, and seconds since it began.
-    purse: Option<(f32, f32, f32, f32)> }
+    purse: Option<(f32, f32, f32, f32)>, /// Pieces of things that have come down.
+    heap: heap::Heap, /// And that have come apart.
+    breaking: heap::Heap }
 impl Listener {
     /// Sounds with the next frame, so that the very first pour finds the instrument awake and its volume known.
     pub fn pour(&mut self, kind: u8, seconds: f32) { self.pour = Some((kind, seconds)); }
@@ -45,7 +54,19 @@ impl Listener {
         let mut handful = None;
         if let Some(p) = &mut self.purse { p.3 += dt; if p.3 >= 0.15 { handful = Some(Event { kind: Ev::Unravel, n: p.0, x: p.1, y: p.2, ..Default::default() }); self.purse = None; } }
         if world.is_none() { self.purse = None; }
-        for e in events.iter().filter(|e| !matches!(e.kind, Ev::Unravel | Ev::Grain)).chain(&handful) {
+        if let Some(w) = world {
+            let hear = |x: f32, y: f32| { let at = self.ears.hear(&w.floor, x, y, patches::manner(Ev::PieceDown).reach); Place { gain: at.gain.min(1.), ..at } };
+            for e in events {
+                let heap = match e.kind { Ev::PieceDown => &mut self.heap, Ev::ComesApart => &mut self.breaking, _ => continue };
+                let at = hear(e.x, e.y);
+                if at.gain >= 0.004 && let Some(n) = touch::heard(w, e) { heap.add(touch::Touch::of(n), at); }
+            }
+            let slides = self.heap.slides(w, if paused { 0. } else { dt }, hear);
+            self.heap.next(dt, heap::APART, |t, at| send(Cmd::Play { ev: Ev::PieceDown, n: t.pack(), at }));
+            self.breaking.next(dt, heap::BREAKS, |t, at| send(Cmd::Play { ev: Ev::ComesApart, n: t.pack(), at }));
+            if let Some((t, at)) = slides { send(Cmd::Play { ev: Ev::PieceDown, n: t.pack(), at }); }
+        } else { (self.heap, self.breaking) = Default::default(); }
+        for e in events.iter().filter(|e| !matches!(e.kind, Ev::Unravel | Ev::Grain | Ev::PieceDown | Ev::ComesApart)).chain(&handful) {
             let m = patches::manner(e.kind);
             let at = match world { Some(w) if m.reach > 0. => self.ears.hear(&w.floor, e.x, e.y, m.reach), _ => HERE };
             if at.gain < 0.004 { continue; }
@@ -54,13 +75,14 @@ impl Listener {
             if self.last.len() <= i { self.last.resize(i + 1, -1.); }
             let since = self.clock - self.last[i];
             // Steam comes off a whole pool at once, and barrels go over in rows.
-            let gap = match e.kind { Ev::Quench => 0.2, Ev::Pour => 0.1, Ev::ToadCroak | Ev::RatSqueak | Ev::BoneRise => 0., _ => 0.02 };
+            let gap = match e.kind { Ev::Quench => 0.2, Ev::Pour => 0.1, Ev::ToadCroak | Ev::RatSqueak | Ev::BoneRise | Ev::Tread | Ev::Groan | Ev::Drip => 0., _ => 0.02 };
             if since < gap { continue; }
             self.last[i] = self.clock;
             // A nick is not a limb.
             let size = if e.kind == Ev::Shed { 0.55 + 0.45 * (e.cells as f32 / 300.).min(1.) } else { 1. };
-            let n = match e.kind { Ev::Pour => patches::much(e.n, e.cells as f32 / 30.), Ev::Chip => patches::much(e.n, e.cells as f32 / 120.), Ev::Clink => patches::much(e.n, e.cells as f32 / 100.), _ => e.n };
-            send(Cmd::Play { ev: e.kind, n, at: Place { gain: at.gain.min(1.) * size, ..at } });
+            let touch = world.and_then(|w| touch::heard(w, e));
+            let n = match e.kind { Ev::Pour => patches::much(e.n, e.cells as f32 / 30.), Ev::Clink => patches::much(e.n, e.cells as f32 / 100.), _ => e.n };
+            send(Cmd::Play { ev: e.kind, n: touch.unwrap_or(n), at: Place { gain: at.gain.min(1.) * size, ..at } });
         }
     }
 }

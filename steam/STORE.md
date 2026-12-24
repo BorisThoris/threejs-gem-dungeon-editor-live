@@ -77,12 +77,13 @@ hiding a room.
 
 **Five ways to go down.**
 
-A Vagrant with nothing and no debts. A Tomb Robber who opens with two gems
-on a floor that already knows them. A Ratcatcher who knows every device on
-sight and has one life fewer. A Courier with a relic nobody else starts
-with and a smaller satchel. A
-Pilgrim with four lives, whom the dungeon minds twice as much. None of
-them is the easy one, and all of them are there from the first run.
+A Vagrant with nothing and no debts. A Tomb Robber with a gemstone edge,
+a lantern that leaks and a floor that already knows them. A Ratcatcher
+who knows every device on sight and has one life fewer. A Courier with a
+relic nobody else starts with and a smaller satchel. A Pilgrim with four
+lives and the knack of mending, whom the dungeon minds twice as much.
+None of them is the easy one, and all of them are there from the first
+run.
 
 ## Features list (short bullets for the page)
 
@@ -108,7 +109,7 @@ them is the easy one, and all of them are there from the first run.
   round at double the danger for anyone who does
 - Thirteen items whose names are hidden and whose blessings are not
 - Five delvers, all available from the first run
-- Seventeen deeds, and a seed on every run so you can walk the same dungeon again
+- Twenty-two deeds, and a seed on every run so you can walk the same dungeon again
 - Full gamepad support, key rebinding, captions, and high-contrast marks
 - Verified on a 1280x800 screen for Steam Deck
 

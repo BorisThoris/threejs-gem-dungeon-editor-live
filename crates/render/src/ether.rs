@@ -7,7 +7,7 @@
 //! swarm: simulated on the card alone (swarm.rs), and born here.
 
 use crate::camera::{Camera, V3};
-use crate::gpu::{DEPTH, Gpu, PICTURE, Targets};
+use crate::gpu::{DEPTH, Gpu, Late, PICTURE, Targets};
 use crate::level::Level;
 use bytemuck::{Pod, Zeroable};
 use gem_core::map::MobKind;
@@ -66,7 +66,8 @@ pub struct Now<'a> {
     pub flame: Option<(f32, f32)>, pub ui: &'a UiFrame, /// Picture pixels to an interface pixel.
     pub ui_scale: f32, pub calm: bool, /// A machine that would rather move blocks of four.
     pub weak: bool, /// Where a charge is running through the wet.
-    pub struck: &'a [(f32, f32)], pub dt: f32,
+    pub struck: &'a [(f32, f32)], /// What came out of the walls just now.
+    pub broke: &'a [crate::broke::Bit], pub dt: f32,
 }
 
 // ------------------------------------------------------------------ motes
@@ -148,14 +149,15 @@ struct AirData { now: [f32; 4], shot: [f32; 4], way: [f32; 4] }
 struct Pour { how: Manner, t: f32, seed: f32, sink: [f32; 4], block: u32, /// Whether what was on the screen has been put by yet.
     kept: bool }
 /// The picture before, and the one being poured.
-struct Vats { size: (u32, u32), old: TextureView, poured: TextureView, mixing: BindGroup, back: BindGroup }
+struct Vats { size: (u32, u32), div: (u32, u32), old: TextureView, poured: TextureView, mixing: BindGroup, back: BindGroup }
 /// The last ball fired: when, from where, which way, how far.
 struct Ball { at: f32, from: V3, way: V3, far: f32 }
 
 pub struct Ether {
-    pour_pipe: RenderPipeline, deep_pipe: RenderPipeline, copy_pipe: RenderPipeline, world_pipe: RenderPipeline, dust_pipe: RenderPipeline, glass_pipe: RenderPipeline,
+    pour_pipe: RenderPipeline, deep_pipe: RenderPipeline, copy_pipe: RenderPipeline, world_pipe: RenderPipeline, dust_pipe: Late, glass_pipe: Late,
     pour_group: BindGroupLayout, pour_data: Buffer, air_data: Buffer, air: BindGroup, vats: Option<Vats>,
-    world: Ring, glass: Ring, swarm: Option<Swarm>, clock: f32, seed: u32, ball: Ball, lamp: f32, parts: Vec<Part>,
+    world: Ring, glass: Ring, swarm: Option<Swarm>, /// The swarm, while it is being made.
+    growing: Option<swarm::Growing>, prepared: usize, clock: f32, seed: u32, ball: Ball, lamp: f32, parts: Vec<Part>,
     was: Shown, pour: Option<Pour>,
     /// Stops a pour at this share of its way, for pictures and for timing.
     pub hold: Option<f32>, /// The pour that has just begun, until somebody asks: its kind and its seconds.
@@ -164,7 +166,16 @@ pub struct Ether {
 
 const DUST: u32 = if cfg!(target_arch = "wasm32") { 500 } else { 1400 };
 
+fn module(d: &Device, k: usize) -> ShaderModule { d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(crate::source(SHADERS[k].0, SHADERS[k].1).into()) }) }
+
 impl Ether {
+    /// Makes one of the things that could wait. Says whether there was one. Until the swarm is there, motes stand in.
+    pub fn prepare(&mut self) -> bool {
+        if let Some(g) = &mut self.growing { if let Some(s) = gem_matter::slow::poll(g.as_mut()) { (self.swarm, self.growing) = (s, None); } return true; }
+        let next = [&self.dust_pipe, &self.glass_pipe].into_iter().nth(self.prepared).map(std::cell::LazyCell::force);
+        self.prepared += next.is_some() as usize;
+        next.is_some()
+    }
     pub fn new(gpu: &Gpu) -> Ether {
         let d = &gpu.device;
         let uniform = |binding| BindGroupLayoutEntry { binding, visibility: ShaderStages::VERTEX_FRAGMENT, ty: BindingType::Buffer { ty: BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None };
@@ -174,18 +185,21 @@ impl Ether {
         let (shared, group) = (gpu.pipes.window.get_bind_group_layout(0), gpu.pipes.window.get_bind_group_layout(1));
         let layout = |groups: &[Option<&BindGroupLayout>]| d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: groups, immediate_size: 0 });
         let (pours, airs, copies) = (layout(&[Some(&shared), Some(&group), Some(&pour_group)]), layout(&[Some(&shared), Some(&group), Some(&air_group)]), layout(&[Some(&shared), Some(&group)]));
-        let m: [ShaderModule; 5] = std::array::from_fn(|k| d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(SHADERS[k].1.into()) }));
-        let attributes = vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Unorm8x4, 4 => Uint8x4];
-        let mote = [Some(VertexBufferLayout { array_stride: size_of::<Mote>() as u64, step_mode: VertexStepMode::Instance, attributes: &attributes })];
+        let m: [ShaderModule; 3] = std::array::from_fn(|k| module(d, k));
+        const ATTRIBUTES: [VertexAttribute; 5] = vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Unorm8x4, 4 => Uint8x4];
+        const MOTE: [Option<VertexBufferLayout>; 1] = [Some(VertexBufferLayout { array_stride: size_of::<Mote>() as u64, step_mode: VertexStepMode::Instance, attributes: &ATTRIBUTES })];
         // Quads as strips of four; a whole picture as two triangles, like everywhere else. Only what is in the scene has depth.
-        let pipe = |label: &str, layout: &PipelineLayout, m: &ShaderModule, (vs, fs): (&str, &str), buffers: &[Option<VertexBufferLayout>], topology, scene: bool| d.create_render_pipeline(&RenderPipelineDescriptor {
+        fn make(d: &Device, hdr: TextureFormat, label: &str, layout: &PipelineLayout, m: &ShaderModule, (vs, fs): (&str, &str), buffers: &[Option<VertexBufferLayout>], topology: PrimitiveTopology, scene: bool) -> RenderPipeline { d.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some(label), layout: Some(layout),
             vertex: VertexState { module: m, entry_point: Some(vs), compilation_options: Default::default(), buffers },
-            fragment: Some(FragmentState { module: m, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(ColorTargetState { format: if scene { gpu.hdr } else { PICTURE }, blend: scene.then_some(BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: ColorWrites::ALL })] }),
+            fragment: Some(FragmentState { module: m, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(ColorTargetState { format: if scene { hdr } else { PICTURE }, blend: scene.then_some(BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: ColorWrites::ALL })] }),
             primitive: PrimitiveState { topology, ..Default::default() },
             depth_stencil: scene.then(|| DepthStencilState { format: DEPTH, depth_write_enabled: Some(false), depth_compare: Some(CompareFunction::LessEqual), stencil: StencilState::default(), bias: DepthBiasState::default() }),
             multisample: MultisampleState::default(), multiview_mask: None, cache: None,
-        });
+        }) }
+        let pipe = |label: &str, layout: &PipelineLayout, m: &ShaderModule, entries: (&str, &str), buffers: &[Option<VertexBufferLayout>], topology, scene: bool| make(d, gpu.hdr, label, layout, m, entries, buffers, topology, scene);
+        // Dust hangs in a lantern's light, and nothing crosses the glass, until somebody is down there.
+        let late = |label: &'static str, entries: (&'static str, &'static str), motes: bool, scene: bool| { let (d, hdr, layout, m) = (d.clone(), gpu.hdr, airs.clone(), m[1].clone()); Late::new(Box::new(move || make(&d, hdr, label, &layout, &m, entries, if motes { &MOTE } else { &[] }, PrimitiveTopology::TriangleStrip, scene))) };
         let (strip, list) = (PrimitiveTopology::TriangleStrip, PrimitiveTopology::TriangleList);
         let buffer = |label, size: usize| d.create_buffer(&BufferDescriptor { label: Some(label), size: size as u64, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST, mapped_at_creation: false });
         let (pour_data, air_data) = (buffer("pour", size_of::<PourData>()), buffer("air", size_of::<AirData>()));
@@ -193,10 +207,10 @@ impl Ether {
         Ether {
             pour_pipe: pipe("pour", &pours, &m[0], ("vs", "fs"), &[], strip, false), deep_pipe: pipe("deep", &pours, &m[0], ("deep", "dark"), &[], list, false),
             copy_pipe: pipe("copy", &copies, &m[2], ("vs", "fs"), &[], list, false),
-            world_pipe: pipe("motes", &airs, &m[1], ("vs", "world"), &mote, strip, true), dust_pipe: pipe("dust", &airs, &m[1], ("dust", "world"), &[], strip, true),
-            glass_pipe: pipe("motes in the glass", &airs, &m[1], ("vs", "glass"), &mote, strip, false),
+            world_pipe: pipe("motes", &airs, &m[1], ("vs", "world"), &MOTE, strip, true), dust_pipe: late("dust", ("dust", "world"), false, true),
+            glass_pipe: late("motes in the glass", ("vs", "glass"), true, false),
             air: d.create_bind_group(&BindGroupDescriptor { label: Some("air"), layout: &air_group, entries: &[BindGroupEntry { binding: 0, resource: air_data.as_entire_binding() }] }),
-            pour_group, pour_data, air_data, vats: None, world: Ring::new(d, many), glass: Ring::new(d, few), swarm: Swarm::new(gpu, [&m[3], &m[4]]), clock: 0., seed: 0x2545_f491, ball: Ball { at: -9., from: [0.; 3], way: [1., 0., 0.], far: 0. }, lamp: 0., parts: vec![],
+            pour_group, pour_data, air_data, vats: None, world: Ring::new(d, many), glass: Ring::new(d, few), swarm: None, growing: Some(Swarm::grow(gpu, module)), prepared: 0, clock: 0., seed: 0x2545_f491, ball: Ball { at: -9., from: [0.; 3], way: [1., 0., 0.], far: 0. }, lamp: 0., parts: vec![],
             was: Shown { screen: Screen::Boot, floor: None }, pour: None, hold: None, begun: None,
         }
     }
@@ -254,7 +268,20 @@ impl Ether {
             let n = self.due(f.heat * 90., dt);
             self.spray(n, [x, y, g + 0.02], 0.4, 0.3, 0.3, Kind::Flame, &FIRE, 1., (1.4, 2.6));
             let n = self.due(f.heat * 5., dt);
-            if !now.calm { self.spray(n, [x, y, g + 0.3], 0.3, 1.2, 2.4, Kind::Spark, &FIRE, 1., (1.2, 2.4)); }
+            if !now.calm { self.spray(n, [x, y, g + 0.3], 0.3, 1.2, 2.4, Kind::Spark, &FIRE, 1., (2.8, 4.6)); }
+        }
+        // What stands out of the Crown's open breast.
+        if let Some(a) = w.arena.as_ref().filter(|a| w.boss.is_some() && w.time >= a.from) {
+            for k in 0..a.arms {
+                let (s, c) = (a.angle + k as f32 * std::f32::consts::TAU / a.arms as f32).sin_cos();
+                for _ in 0..self.due((a.outer - a.inner) * 420., dt) {
+                    let r = self.span(a.inner, a.outer);
+                    let (x, y, up) = (a.x + c * r, a.y + s * r, self.unit() * self.span(0.1, 1.1));
+                    if !w.floor.tile(x, y).open() { continue; }
+                    let ember = self.unit() < 0.05 && !now.calm;
+                    self.spray(1, [x, y, now.level.ground_at(x, y) + up], 0.1, 0.25, if ember { 2. } else { 0.4 }, if ember { Kind::Spark } else { Kind::Flame }, &FIRE, 1., (0.5, 1.1));
+                }
+            }
         }
         for l in w.lights.iter().filter(|l| matches!(l.kind, LightKind::Torch | LightKind::Brazier) && near(l.x, l.y)) {
             let (rate, wide) = if l.kind == LightKind::Torch { (24., 0.035) } else { (55., 0.14) };
@@ -351,7 +378,7 @@ impl Ether {
                 self.send(End::World(at), glass(a.lives), Stuff { rgb, glow: 0.8, life, wait, size: 2 }, Bend { pop: [0., 0., 0.3], bend, turns: Turn::Never });
             },
             Ev::ItemGet | Ev::Key => {
-                let slot = now.world.map_or(0, |w| w.player.items.len().clamp(1, 4) - 1);
+                let slot = now.world.map_or(0, |w| { let p = &w.player; p.items.iter().rposition(|i| *i as usize == e.n as usize).map_or(0, |k| p.place(k).min(3)) });
                 let to = if e.kind == Ev::Key { a.gems } else { a.belt[slot] };
                 self.stream(26, End::World([e.x, e.y, g + 0.6]), glass(to), &BRASS, 0.12, Stuff { life: 0.5, glow: 0.8, ..BIT }, Bend { pop: [0.35; 3], bend: 0.2, turns: Turn::Never });
             }
@@ -359,9 +386,9 @@ impl Ether {
                 let (v, right, up, life, rgb) = (self.ball(2.4), self.span(-0.9, 0.9), self.span(0., 2.4), self.span(3., 6.), self.one(&STONE));
                 self.sow(Birth { at: [e.x + side.0 * right, e.y + side.1 * right, g + up], v: [v[0] - cam.fwd[0], v[1] - cam.fwd[1], v[2].abs() * 0.8], rgb, kind: Kind::Crumb, heat: 0., life });
             },
-            // A ball meets wall or furniture at height `n`.
+            // A ball meets wall or furniture at height `h`.
             Ev::Puff => {
-                let at = [e.x - cam.fwd[0] * 0.05, e.y - cam.fwd[1] * 0.05, g + e.n];
+                let at = [e.x - cam.fwd[0] * 0.05, e.y - cam.fwd[1] * 0.05, g + e.h];
                 self.spray(12, at, 0.04, 2.6, 0.5, Kind::Spark, &FIRE, 1., (0.3, 0.7));
                 self.spray(14, at, 0.06, 1.6, 0.8, Kind::Crumb, &STONE, 0., (2., 4.));
                 self.spray(10, at, 0.08, 0.3, 0.2, Kind::Smoke, &SOOT, 0., (0.8, 1.5));
@@ -389,11 +416,21 @@ impl Ether {
             Ev::Clang => self.spray((14. + 66. * e.n) as usize, [e.x - cam.fwd[0] * 0.15, e.y - cam.fwd[1] * 0.15, g + e.h], 0.05, 1.8 + 2.6 * e.n, 1.1, Kind::Spark, &STEEL, 1., (0.4, 1.)),
             Ev::Disarm => self.spray(110, [e.x - cam.fwd[0] * 0.15, e.y - cam.fwd[1] * 0.15, g + e.h], 0.1, 4., 1.6, Kind::Spark, &STEEL, 1., (0.6, 1.4)),
             // Out of furniture: crumbs of its own colours, back towards whoever struck it.
+            // Of a wall, its own grains fly, and no others.
+            Ev::Chip if now.broke.iter().any(|b| (b.at[0] - e.x).hypot(b.at[1] - e.y) < 0.7) => {}
             Ev::Chip => if let Some(p) = Figure::ALL.get(e.n as usize).map(|f| gem_matter::plan(*f)).filter(|p| !p.slots.is_empty()) {
                 let n = (e.cells as usize / 5).clamp(12, 70);
                 for _ in 0..n {
                     let (b, v, life, rgb) = (self.ball(0.1), self.ball(1.7), self.span(2.5, 5.), self.of(p, e.h));
                     self.sow(Birth { at: [e.x + b[0], e.y + b[1], g + e.h + b[2]], v: [v[0] - cam.fwd[0] * 1.1, v[1] - cam.fwd[1] * 1.1, v[2].abs() + 0.9], rgb, kind: Kind::Crumb, heat: 0., life });
+                }
+            },
+            // And off what lands: every way, and in its own colour.
+            Ev::PieceDown => if let Some(s) = Stuffs::ALL.get(e.n as usize) {
+                let dust = gem_core::groan::crumb(*s);
+                for _ in 0..(e.cells as usize / 8).clamp(6, 60) {
+                    let (b, v, life, k) = (self.ball(0.1), self.ball(1.7), self.span(2.5, 5.), self.span(0.8, 1.25));
+                    self.sow(Birth { at: [e.x + b[0], e.y + b[1], g + e.h + b[2].abs()], v: [v[0], v[1], v[2].abs() + 0.6], rgb: dust.map(|c| (c as f32 * k) as u8), kind: Kind::Crumb, heat: 0., life });
                 }
             },
             // Something that runs gets out. Drops of it: they are pool by the time they have landed.
@@ -421,13 +458,26 @@ impl Ether {
         }
     }
 
+    /// Grains out of a wall, away from it: every one, or evenly fewer when they are more than an eye can count.
+    fn fly(&mut self, bits: &[crate::broke::Bit]) {
+        const MOST: usize = 1500;
+        for i in 0..bits.len().min(MOST) {
+            let b = bits[if bits.len() > MOST { i * bits.len() / MOST } else { i }];
+            let (v, k, life) = (self.ball(1.1), self.span(0.5, 2.), self.span(2.5, 5.));
+            self.sow(Birth { at: [b.at[0] + b.out[0] * gem_matter::GRAIN, b.at[1] + b.out[1] * gem_matter::GRAIN, b.at[2]], v: [v[0] + b.out[0] * k, v[1] + b.out[1] * k, v[2].abs() * 0.8], rgb: b.rgb, kind: Kind::Crumb, heat: 0., life });
+        }
+    }
+    /// Whether one picture is on its way into another.
+    pub fn pouring(&self) -> bool { self.pour.is_some() }
+
     // -------------------------------------------------------------- once a frame
     /// Everything that is not drawing. Call after the scene has been put together.
     pub fn frame(&mut self, gpu: &Gpu, targets: &Targets, now: &Now, events: &[Event]) {
         self.clock += now.dt;
+        self.fly(now.broke);
         // Long before a clock in 32 bits grows coarse.
         if self.clock > 9000. { self.clock = 0.; self.ball.at = -9.; self.world.clear(); self.glass.clear(); }
-        if self.vats.as_ref().is_none_or(|v| v.size != targets.size) { self.vats = Some(self.vats(gpu, targets)); self.pour = None; }
+        if self.vats.as_ref().is_none_or(|v| (v.size, v.div) != (targets.size, targets.div)) { self.vats = Some(self.vats(gpu, targets)); self.pour = None; }
 
         let shown = Shown { screen: now.ui.screen, floor: now.world.map(|w| (w.seed, w.cycle, w.depth)) };
         if shown.floor != self.was.floor { self.world.clear(); self.glass.clear(); }
@@ -447,7 +497,9 @@ impl Ether {
         let ([x, y, z], [u, v, t]) = (self.ball.from, self.ball.way);
         let shot = ([x, y, z, self.clock - self.ball.at], [u, v, t, self.ball.far]);
         if let Some(s) = &mut self.swarm { s.frame(gpu, now.cam.eye, now.dt, self.clock, shot); }
-        gpu.queue.write_buffer(&self.air_data, 0, bytemuck::bytes_of(&AirData { now: [self.clock, now.ui_scale, self.lamp, self.clock - self.ball.at], shot: [x, y, z, 0.], way: [u, v, t, self.ball.far] }));
+        let (w, h) = (targets.size.0 as f32, targets.size.1 as f32);
+        let rim = h - gem_ui::strip(w / now.ui_scale) * now.ui_scale;
+        gpu.queue.write_buffer(&self.air_data, 0, bytemuck::bytes_of(&AirData { now: [self.clock, now.ui_scale, self.lamp, self.clock - self.ball.at], shot: [x, y, z, rim], way: [u, v, t, self.ball.far] }));
     }
 
     fn begin(&mut self, how: Manner, (w, h): (u32, u32), now: &Now) {
@@ -479,7 +531,7 @@ impl Ether {
         let v = |binding, v| BindGroupEntry { binding, resource: BindingResource::TextureView(v) };
         let mixing = d.create_bind_group(&BindGroupDescriptor { label: Some("pour"), layout: &self.pour_group, entries: &[BindGroupEntry { binding: 0, resource: self.pour_data.as_entire_binding() }, v(1, &old), v(2, &t.picture)] });
         let back = d.create_bind_group(&BindGroupDescriptor { label: Some("poured"), layout: &gpu.pipes.window.get_bind_group_layout(1), entries: &[v(0, &poured), v(1, &t.shape), v(2, &t.shape)] });
-        Vats { size: t.size, old, poured, mixing, back }
+        Vats { size: t.size, div: t.div, old, poured, mixing, back }
     }
 
     // -------------------------------------------------------------- drawing

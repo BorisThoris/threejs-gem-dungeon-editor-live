@@ -1,6 +1,11 @@
 //! Rooms made of something (`crate::made`): which of the plain rooms with sleepers in them get to be one, and what is put
 //! there. The sleepers are the ones the floor had, so nobody is added. A room that will not take it is left as it was.
 
+mod plan;
+mod still;
+mod sump;
+mod reliquary;
+
 use super::*;
 use crate::made::{Lie, Made, Making};
 use crate::tuning::made as own;
@@ -26,14 +31,21 @@ impl Dresser<'_> {
             if self.p.f.made.len() >= own::MOST[self.depth.clamp(1, 3) as usize - 1] { break; }
             let biome = self.p.f.rooms[r].biome;
             let mut order: Vec<(f32, Made)> = vec![];
-            for m in Made::ALL { if self.p.f.made.iter().all(|o| o.what != m) { order.push((self.rng.unit() + if m.suits(biome) { 0.45 } else { 0. } + m.rare(), m)); } }
+            for m in crate::plans::may() { if self.p.f.made.iter().all(|o| o.what != m) { let die = if crate::plans::of(m).is_some() { self.own_die(r, m) } else { self.rng.unit() }; order.push((die + if m.suits(biome) { 0.45 } else { 0. } + m.rare(), m)); } }
             order.sort_by(|a, b| b.0.total_cmp(&a.0));
-            for (_, what) in order { if let Some((lies, smith)) = self.attempt(|s| s.fill(r, what).filter(|_| s.served(r))) { self.p.f.made.push(Making { what, room: r, lies, smith }); break; } }
+            for (_, what) in order {
+                let dice = self.rng.clone();
+                if let Some((lies, smith)) = self.attempt(|s| s.fill(r, what).filter(|_| s.served(r))) { self.p.f.made.push(Making { what, room: r, lies, smith }); break; }
+                if crate::plans::of(what).is_some() { self.rng = dice; }
+            }
         }
         // Slag stays one; water that was none is none again.
         for i in 0..trap.len() { if self.p.f.tiles[i] == Tile::Water { self.trap[i] = trap[i]; } }
+        self.odd_jars();
         self.rng = after;
     }
+    /// A room out of a sheet brings its own die, so that one more of them is no other floor for any seed that does not get it.
+    fn own_die(&self, r: usize, m: Made) -> f32 { crate::rng::Rng::named(self.p.f.seed ^ (r as u32) << 16 ^ self.depth, m.name()).unit() }
     /// Does it, or leaves everything as it was.
     fn attempt<T>(&mut self, f: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
         let fires = |s: &Self| s.p.f.things.iter().filter(|t| t.kind == Brazier && t.on).map(|t| t.id).collect();
@@ -97,7 +109,13 @@ impl Dresser<'_> {
     }
 
     fn fill(&mut self, r: usize, what: Made) -> Filled {
-        match what { Made::Cistern => self.cistern(r), Made::Oilstore => self.oilstore(r), Made::Smithy => self.smithy(r), Made::Nest => self.nest(r), Made::Kitchen => self.kitchen(r), Made::Overgrown => self.overgrown(r), Made::Rot => self.rot(r) }
+        match what { Made::Cistern => self.cistern(r), Made::Oilstore => self.oilstore(r), Made::Smithy => self.smithy(r), Made::Nest => self.nest(r), Made::Kitchen => self.kitchen(r), Made::Overgrown => self.overgrown(r), Made::Rot => self.rot(r),
+            Made::Sluice => self.gated(r, Stuff::Water, Cask), Made::Slagvault => self.gated(r, Stuff::Slag, Tub),
+            Made::Still => self.still(r),
+            Made::Sump => self.sump(r),
+            Made::Reliquary => self.reliquary(r),
+            m => crate::plans::of(m).and_then(|p| self.planned(r, p)),
+        }
     }
 
     /// Water under the sleepers and about them, as much as leaves a dry way to everything else.
@@ -201,6 +219,24 @@ impl Dresser<'_> {
             let from = (blood.x as i32, blood.y as i32);
             for t in s.spots(r, 2, |_, x, y| -(apart((x, y), from) - 1.5).abs()).into_iter().take(2) { s.put(r, Bones, t.0, t.1); }
             Some((vec![blood], None))
+        }))
+    }
+
+    /// A gate in a wall near the sleepers, with `stuff` behind it and a little of what has come of that before under it, and by
+    /// another wall something else to go with it.
+    fn gated(&mut self, r: usize, stuff: Stuff, with: ThingKind) -> Filled {
+        let walls = self.spots(r, 5, |s, x, y| if s.walls_by(x, y) == 1 { 6. } else { -20. } - (s.abed(r, x, y) - 3.).abs());
+        walls.into_iter().find_map(|(x, y)| self.attempt(|s| {
+            let (dx, dy) = s.off_wall(x, y)?;
+            let side = DIRS.iter().position(|d| *d == (dx, dy))?;
+            if !s.bare(x - dx, y - dy, side) { return None; }
+            let i = { let t = s.hang(r, Sluice, x - dx, y - dy, side); t.n = stuff as i32; t.id };
+            let under = s.lie(r, if gem_matter::bank::sears(stuff) { Stuff::Clinker } else { stuff }, own::WEPT, (x, y), None)?;
+            debug_assert_eq!(s.p.f.things[i].kind, Sluice);
+            let at = s.spots(r, 3, |s, a, b| s.walls_by(a, b) as f32 * 2. - (apart((a, b), (x, y)) - 3.5).abs());
+            let (i, (a, b)) = s.stand_at(r, with, at)?;
+            if let Some(d) = s.off_wall(a, b) { s.turn(i, d); }
+            Some((vec![under], None))
         }))
     }
 

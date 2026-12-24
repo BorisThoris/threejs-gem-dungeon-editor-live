@@ -2,6 +2,10 @@
 //! `World` to a `Scene`, a small plain value that crosses to the audio callback once a frame and that tests can write
 //! by hand.
 
+#[path = "around.rs"]
+pub mod around;
+use crate::answers;
+use crate::taps::{TAPS, Tap};
 use crate::held::{HUMS, Hum, Level, OFF};
 use crate::score::{Cue, Piece};
 use crate::voice::Place;
@@ -14,11 +18,14 @@ use gem_core::{LightKind, Mode, Phase, View, World};
 
 /// The room's own sound: seconds to die away, the corner its walls damp above, and how much of it there is.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Room { pub t60: f32, pub damp: f32, pub wet: f32 }
+pub struct Room { pub t60: f32, pub damp: f32, pub wet: f32, /// Seconds that what is low takes: walls of board keep it, walls of stone do not.
+    pub low: f32 }
+impl Default for Room { fn default() -> Room { around::OPEN } }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Scene {
-    pub held: [Level; HUMS], pub room: Room, pub cue: Cue, /// gem_core::map::Biome as a number.
+    pub held: [Level; HUMS], pub room: Room, /// What the nearest faces give back first.
+    pub taps: [Tap; TAPS], pub cue: Cue, /// gem_core::map::Biome as a number.
     pub biome: u8, pub alarm: f32, /// How full the player is of ether, 0..1.
     pub ether: f32,
     /// The world is running: false when paused, or when there is none.
@@ -27,7 +34,7 @@ pub struct Scene {
 }
 impl Scene {
     pub fn empty() -> Scene {
-        Scene { held: [OFF; HUMS], room: Room { t60: 1., damp: 4000., wet: 0.5 }, cue: Cue { piece: Piece::Title, tension: 0., chase: false, fight: false, rage: false }, biome: 1, alarm: 0., ether: 0., live: false, paused: false, volume: 1., music: 1. }
+        Scene { held: [OFF; HUMS], room: Room { t60: 1., damp: 4000., wet: 0.5, low: 1. }, taps: [Tap::default(); TAPS], cue: Cue { piece: Piece::Title, tension: 0., chase: false, fight: false, rage: false }, biome: 1, alarm: 0., ether: 0., live: false, paused: false, volume: 1., music: 1. }
     }
 }
 
@@ -36,7 +43,9 @@ impl Scene {
 pub struct Ears { walk: Field, deaf: Vec<bool>, floor: (u32, u32, i32), stale: f32, chase: f32, fight: f32, at: (f32, f32), yaw: f32,
     /// Frames until the loose grains are gone through again, and the tiles round the player they are sorted into.
     sift: u32, tiles: Vec<Heap>, corner: (i32, i32), fallen: Heap, /// Where most of the creeping ones are, and where the falling ones have just come to rest.
-    swarms: [Heap; 3], rain: Heap }
+    swarms: [Heap; 3], rain: Heap, /// What the place answers, and which faces of it first.
+    around: Room, faces: [answers::Echo; TAPS], /// What each room answers by itself, how much of the floor could not be seen through then, and seconds until it is asked again.
+    says: Vec<Room>, shut: usize, asks: f32 }
 
 /// Some grains in one place: how many, the middle of them, and the share that the lantern holds still.
 #[derive(Clone, Copy, Default, Debug)]
@@ -51,6 +60,8 @@ impl Heap {
 const SLICES: u32 = 12;
 const WIDE: i32 = 23;
 
+/// Seconds between two times that every room is asked what it answers, if nothing has opened or shut.
+const ASKS: f32 = 3.;
 /// How far down a corridor anything can be heard at all, in tiles.
 const EARSHOT: u16 = 44;
 
@@ -61,11 +72,17 @@ impl Ears {
         self.stale -= dt;
         let key = (f.seed, f.depth, f.w);
         if self.stale > 0. && key == self.floor { return; }
-        if key != self.floor { self.walk = Field::new(f); self.floor = key; }
+        if key != self.floor { self.walk = Field::new(f); self.floor = key; self.asks = 0.; }
         self.stale = 0.1;
         self.deaf.clear();
         self.deaf.extend(f.flags.iter().map(|g| g & OPAQUE != 0));
         self.walk.flood(x, y, &self.deaf, EARSHOT);
+        // It goes over the whole floor: when a door moves or a wall falls, and now and then for what has been carried about.
+        let shut = self.deaf.iter().filter(|d| **d).count();
+        self.asks -= 0.1;
+        if self.asks <= 0. || shut != self.shut { (self.asks, self.shut, self.says) = (ASKS, shut, answers::rooms(f).iter().map(answers::tuned).collect()); }
+        self.around = around::around(f, &self.walk, usize::try_from(f.room_of(x, y)).ok(), &self.says);
+        self.faces = answers::faces(f, x, y);
     }
 
     /// How something at (x, y) reaches the player: straight, round corners and down passages, or through stone.
@@ -164,9 +181,10 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     ears.attend(f, p.x, p.y, view.yaw, dt);
 
     let here = usize::try_from(p.room).ok().and_then(|i| f.rooms.get(i));
-    let (biome, area) = here.map_or((1, 14.), |r| (r.biome as u8, (r.w * r.h) as f32));
+    let biome = here.map_or(1, |r| r.biome as u8);
     s.biome = biome;
-    s.room = room(biome, area);
+    s.room = ears.around;
+    s.taps = ears.faces.map(|e| { let [_, mid, high] = e.left; Tap { late: e.late, gain: mid, pan: if e.from.is_nan() { 0. } else { 0.8 * (e.from - ears.yaw).sin() }, cut: 1500. + 9000. * (high / mid.max(1e-3)).min(1.).powi(2) } });
     s.alarm = w.alarm;
     s.ether = (p.ether / ETHER_MAX).clamp(0., 1.);
     s.live = playing;
@@ -178,7 +196,18 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
 
     let held = &mut s.held;
     let mut put = |h: Hum, l: Level| join(&mut held[h as usize], l);
-    put(Hum::Air, Level { gain: 0.42, pan: 0., cut: 20000., x: biome as f32 });
+    // Out of doors it is the wind that is never quiet. Under a roof up there it is still to be heard, from outside.
+    let (sky, out) = (&w.sky, w.floor.under_sky(p.x, p.y));
+    put(Hum::Air, Level { gain: if out { 0.06 } else { 0.42 }, pan: 0., cut: 20000., x: biome as f32 });
+    if sky.on {
+        let (all, cut) = if out { (1., 20000.) } else { (0.45, 800.) };
+        let hard = (sky.wind / 7.).clamp(0., 1.);
+        put(Hum::Wind, Level { gain: all * (0.16 + 0.5 * hard) * (1. - 0.4 * sky.lying), pan: 0., cut, x: hard });
+        if sky.rain > 0.02 { put(Hum::Rain, Level { gain: all * (0.15 + 0.45 * sky.rain), pan: 0., cut, x: sky.rain }); }
+        // Nothing sings in the rain or the cold.
+        let sings = (1. - 2.5 * sky.rain) * (1. - sky.snow) * ((sky.warm - 2.) / 6.).clamp(0., 1.);
+        if sings > 0.05 { put(Hum::Small, Level { gain: all * 0.6 * sings, pan: 0., cut, x: sky.night() as u8 as f32 }); }
+    }
     for l in &w.lights {
         if (l.x - p.x).abs().max((l.y - p.y).abs()) > 12. { continue; }
         match l.kind {
@@ -209,6 +238,7 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
         match t.kind {
             ThingKind::Cauldron if t.on => { let l = ears.level(f, t.x, t.y, 2.8, 0.34, 0.); put(Hum::Water, Level { cut: l.cut.min(520.), ..l }); put(Hum::Fire, ears.level(f, t.x, t.y, 2., 0.3, 0.)); }
             ThingKind::Sac => { let l = ears.level(f, t.x, t.y, 2.4, 0.26, 0.); put(Hum::Water, Level { cut: l.cut.min(900.), ..l }); }
+            ThingKind::Sluice if w.stores.iter().any(|s| s.gate == t.id && s.left > 0. && s.from.is_some_and(|at| w.time >= at)) => put(Hum::Water, ears.level(f, t.x, t.y, 5., 0.7, 0.)),
             ThingKind::Forge if t.on => put(Hum::Blaze, ears.level(f, t.x, t.y, 3., 0.3, 0.)),
             _ => {}
         }
@@ -252,7 +282,7 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
             }
             MobKind::Harrier if !idle => { fought |= d < 12.; danger = danger.max(0.5 - d / 20.); put(Hum::Wings, ears.level(f, m.x, m.y, 6., 0.65, 0.)); }
             MobKind::Cutpurse if !idle => put(Hum::Purse, ears.level(f, m.x, m.y, 5., if m.moving { 0.5 } else { 0. }, 0.)),
-            MobKind::Rat | MobKind::Louse | MobKind::Stoat => put(Hum::Claws, ears.level(f, m.x, m.y, 2.6, if m.moving { 0.3 } else { 0. }, 0.)),
+            MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton => put(Hum::Claws, ears.level(f, m.x, m.y, 2.6, if m.moving { 0.3 } else { 0. }, 0.)),
             MobKind::Keeper => { fought |= d < 7. && m.mode != Mode::Kneel; put(Hum::Keeper, ears.level(f, m.x, m.y, 4.5, 0.6, 0.)); }
             _ => {}
         }
@@ -276,13 +306,14 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     ears.fight = if fought { 2.5 } else { (ears.fight - dt).max(0.) };
     let heat = heat_band(w.heat) as f32 / 4.;
     let rage = w.boss.as_ref().is_some_and(|b| b.hp * 2 <= b.max);
-    s.cue = Cue { piece: if w.boss.is_some() { Piece::Boss } else { Piece::Floor(w.depth.min(4) as u8) }, tension: (w.alarm / ALARM_MAX * 0.85).max(heat).clamp(0., 1.), chase: ears.chase > 0., fight: ears.fight > 0., rage };
+    s.cue = Cue { piece: if w.boss.is_some() { Piece::Boss } else if w.sky.on && w.is_above() { Piece::Above(if sky.rain > 0.25 { 3 } else if sky.night() { 2 } else if (7.5..16.5).contains(&sky.hour) { 0 } else { 1 }) } else { Piece::Floor(w.depth.min(4) as u8) }, tension: (w.alarm / ALARM_MAX * 0.85).max(heat).clamp(0., 1.), chase: ears.chase > 0., fight: ears.fight > 0., rage };
     s
 }
 
-/// Size and stuff of a room, as reverberation.
+/// Size and stuff of a room by nothing but a number for each: for tests, and for sounds that are in no world.
 pub fn room(biome: u8, area: f32) -> Room {
     let size = (area.max(4.).sqrt() / 14.).clamp(0.2, 1.4);
     let (long, damp, wet) = match biome { 0 => (0.55, 2600., 0.34), 2 => (0.8, 2000., 0.36), 3 => (3., 4600., 0.75), 4 => (1.3, 2400., 0.45), 5 => (1.7, 5200., 0.55), _ => (1.5, 4200., 0.55) };
-    Room { t60: long * (0.35 + 0.75 * size), damp, wet: wet * (0.75 + 0.25 * size) }
+    let t60 = long * (0.35 + 0.75 * size);
+    Room { t60, damp, wet: wet * (0.75 + 0.25 * size), low: t60 }
 }

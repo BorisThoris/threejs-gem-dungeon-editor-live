@@ -17,7 +17,7 @@ fn draw(c: &mut Canvas, f: Figure, w: &View, x: i32, y: i32) {
     for (i, s) in plan(f).slots.iter().enumerate() {
         let part = &w.parts[s.part as usize];
         let at = part.put(s.at);
-        if !(w.keep)(i, at) { continue; }
+        if s.core || !(w.keep)(i, at) { continue; }
         let (p, n) = (turn.go(at), turn.go(part.face(s.normal)));
         // The eye is a little above the middle of things and near: it sees the tops.
         let eye = v(0., 2.2, 1.5);
@@ -50,7 +50,7 @@ fn arms(dir: &Path, f: Figure) {
         let (x0, y0) = (i as i32 % 3 * 640, i as i32 / 3 * 540);
         let mut depth = vec![f32::MAX; 640 * 360];
         for q in 0..640 * 360 { let k = (y0 as usize + q / 640) * 1920 + x0 as usize + q % 640; c.px[k] = if (q / 640 + q % 640) % 40 == 0 { [40, 38, 50, 255] } else { [36, 34, 45, 255] }; }
-        for s in &plan(f).slots {
+        for s in plan(f).slots.iter().filter(|s| !s.core) {
             let part = &parts[s.part as usize];
             let (at, n) = (part.put(s.at), part.face(s.normal));
             let face = -n.dot(at.norm());
@@ -82,11 +82,12 @@ pub fn sheet(dir: &Path, name: &str) {
         Figure::Husk => &[(Act::Sleep, 0.), (Act::Rise, 0.25), (Act::Rise, 0.45), (Act::Walk, 0.1), (Act::Attack, 0.33), (Act::Attack, 0.5), (Act::Dead, 0.4), (Act::Dead, 1.)],
         Figure::Cutpurse => &[(Act::Walk, 0.1), (Act::Walk, 0.6), (Act::Carry, 0.3), (Act::Stagger, 0.), (Act::Dead, 0.4), (Act::Dead, 1.)],
         Figure::Harrier => &[(Act::Idle, 0.), (Act::Idle, 0.5), (Act::Dive, 0.), (Act::Down, 0.5), (Act::Dead, 1.)],
-        Figure::Crown => &[(Act::Cast, 0.), (Act::Stagger, 0.5), (Act::Dead, 0.4), (Act::Dead, 1.)],
+        Figure::Crown => &[(Act::Attack, 0.45), (Act::Attack, 0.55), (Act::Cast, 0.45), (Act::Cast, 0.6), (Act::Dive, 0.4), (Act::Dive, 0.6), (Act::Stagger, 0.5), (Act::Dead, 1.)],
         Figure::Bat => &[(Act::Idle, 0.), (Act::Fly, 0.), (Act::Fly, 0.5)],
         Figure::Vagrant | Figure::Robber | Figure::Ratcatcher | Figure::Courier | Figure::Pilgrim => &[(Act::Dead, 0.3), (Act::Dead, 1.)],
-        Figure::Rat | Figure::Louse | Figure::Stoat => &[(Act::Walk, 0.), (Act::Walk, 0.5)],
+        Figure::Rat | Figure::Louse | Figure::Stoat | Figure::Olm | Figure::Chiton => &[(Act::Walk, 0.), (Act::Walk, 0.5)],
         Figure::Toad => &[(Act::Under, 0.)],
+        Figure::Smith | Figure::Lamplighter | Figure::Watcher => &[(Act::Walk, 0.1), (Act::Walk, 0.6), (Act::Kneel, 0.1), (Act::Kneel, 0.6), (Act::Kneel, 0.72), (Act::Sleep, 0.), (Act::Stagger, 0.3), (Act::Down, 0.5)],
         _ => &[(Act::Open, 0.5), (Act::Open, 1.)],
     };
     let size = plan(f).size;

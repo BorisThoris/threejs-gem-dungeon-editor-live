@@ -9,12 +9,13 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     return o;
 }
 @fragment fn fs(m: Mid) -> @location(0) vec4f {
-    let px = vec2i(m.clip.xy);
+    // One pixel of the scene stands for as many as the light is coarser by.
+    let px = vec2i(m.clip.xy) * i32(g.fine.w);
     let shape = textureLoad(t1, px, 0);
     let far = far_of(shape);
     if (far <= 0.0) { discard; } // nothing was drawn here
     let n = normal_of(shape);
-    let p = (vec3f(texel_of(g.eye.xyz + ray(m.clip.xy) * far, n)) + 0.5) / PPU;
+    let p = (vec3f(texel_of(g.eye.xyz + ray(vec2f(px) + 0.5) * far, n)) + 0.5) / PPU;
     let to = m.at.xyz - p;
     let r = m.at.w;
     let d2 = dot(to, to);
@@ -27,14 +28,18 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     // A soft edge: a few rays to different parts of the flame.
     let from_ = p + n * vec3f(0.1, 0.1, 0.02);
     let across = normalize(vec2f(-to.y, to.x) + vec2f(1e-4, 0.0)) * abs(m.color.a);
+    // The lamp in the hand is told by the sign.
+    let most = select(9.0, 0.14, m.color.a < 0.0);
     let rays = i32(g.size.w);
     var open = 0.0;
     for (var k = 0; k < rays; k++) {
         let f = (f32(k) + 0.5) / f32(rays) * 2.0 - 1.0;
-        open += reach(from_, vec3f(m.at.xy + across * f, m.at.z));
+        open += reach(from_, vec3f(m.at.xy + across * f, m.at.z), most);
     }
     open /= f32(rays);
     if (open <= 0.0) { discard; }
+    // Smoke round what is lit, and round the flame, keeps some of it.
+    if (g.air.x > 0.0) { open *= 1.0 - 0.6 * g.air.x * clamp(max(smoke_at(p), 0.6 * smoke_at(m.at.xyz)), 0.0, 1.0); }
     let flat2 = max(dot(to.xy, to.xy), 1e-4);
     for (var k = 0; k < 8; k++) {
         let b = g.movers[k];
@@ -43,15 +48,19 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
         // A body never shades itself, nor a light it carries.
         if (dot(c, c) < b.z * b.z * 1.9 || distance(b.xy, m.at.xy) < b.z + 0.4) { continue; }
         let u = dot(c, to.xy) / flat2;
-        if (u > 0.0 && u < 1.0 && mix(p.z, m.at.z, u) < b.w) {
+        let h = mix(p.z, m.at.z, u);
+        if (u > 0.0 && u < 1.0 && h < b.w) {
+            let two = g.under[k / 2];
+            let own = select(two.xy, two.zw, k % 2 == 1);
             let soft = 0.04 + abs(m.color.a) * u;
-            open *= smoothstep(b.z - soft, b.z + soft, length(c - to.xy * u));
+            let wide = min(b.z, most * (1.0 - u) * sqrt(flat2));
+            if (h > own.x) { open *= 1.0 - own.y * (1.0 - smoothstep(wide - soft, wide + soft, length(c - to.xy * u))); }
         }
     }
     let k = d2 / (r * r);
     let fade = (1.0 - k) * (1.0 - k) / (1.0 + 2.5 * k);
     // A lamp in the hand would burn out whatever comes close to it; eyes would have narrowed.
-    let held = select(0.12 + 0.88 * smoothstep(0.2, 2.6, sqrt(d2)), 0.22 + 0.78 * smoothstep(0.5, 5.5, sqrt(d2)), m.color.a < 0.0);
+    let held = select(0.12 + 0.88 * smoothstep(0.2, 2.6, sqrt(d2)), 0.22 + 0.78 * smoothstep(0.5, 9.5, sqrt(d2)), m.color.a < 0.0);
     let half_ = normalize(l + normalize(g.eye.xyz - p));
     let spec = pow(max(dot(n, half_), 0.0), 8.0 + 60.0 * gloss) * gloss * 1.4;
     return vec4f(m.color.rgb * select(1.0, 0.8 + (1.1 + 2.2 * smoothstep(3.0, 11.0, sqrt(d2))) * g.hand_color[0].a * beam(normalize(p - g.eye.xyz)), m.color.a < 0.0) * held * (facing + spec) * fade * open / g.out_.y,

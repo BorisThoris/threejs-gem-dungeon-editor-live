@@ -12,7 +12,7 @@ struct Mid {
     @location(4) @interpolate(flat, either) meta_: vec4u, @location(5) z: f32,
 }
 /// Kinds that lie on a level plane; the rest face the eye.
-fn level(kind: u32) -> bool { return kind == 1u || kind == 2u || kind == 4u || kind == 5u || kind == 9u; }
+fn level(kind: u32) -> bool { return kind == 1u || kind == 2u || kind == 4u || kind == 5u || kind == 9u || kind == 10u; }
 
 @vertex fn vs(@builtin(vertex_index) i: u32, v: In) -> Mid {
     var o: Mid;
@@ -42,7 +42,7 @@ fn gap(a: f32, b: f32) -> f32 { let d = fract((a - b) / TAU + 0.5) - 0.5; return
 
 @fragment fn fs(m: Mid) -> @location(0) vec4f {
     let px = vec2i(m.clip.xy);
-    let light = textureLoad(t2, px, 0).rgb * g.out_.y;
+    let light = light_at(px).rgb * g.out_.y;
     let far = far_of(textureLoad(t1, px, 0));
     let time = g.eye.w;
     let screen_dots = bayer(px);
@@ -95,7 +95,7 @@ fn gap(a: f32, b: f32) -> f32 { let d = fract((a - b) / TAU + 0.5) - 0.5; return
                     if (off < 1.0 && drop < 1.0) {
                         let dust = 0.45 + 0.9 * noise(w.xy * 2.6 + vec2f(time * 0.3, w.z * 5.0 - time * 0.2));
                         let body = (1.0 - off * off) * (1.0 - drop * drop) * (1.0 - r / p.z) * dust;
-                        if (body > 0.02) { a += body * reach(from_ + w, from_ + vec3f(cos(p.x), sin(p.x), 0.0) * 0.1); }
+                        if (body > 0.02) { a += body * reach(from_ + w, from_ + vec3f(cos(p.x), sin(p.x), 0.0) * 0.1, 9.0); }
                     }
                 }
                 a *= max(s1 - s0, 0.0) / f32(n) * 0.9;
@@ -127,6 +127,12 @@ fn gap(a: f32, b: f32) -> f32 { let d = fract((a - b) / TAU + 0.5) - 0.5; return
             a = floor(clamp((1.0 - length(c) / p.z) * 1.7 - puff * 0.8, 0.0, 1.0) * p.y * 5.0 + screen_dots) / 5.0;
             a *= clamp((far - m.z) / 0.25 + 0.5, 0.0, 1.0) * clamp(m.z * 2.0 - 0.4, 0.0, 1.0);
             add = 0.0;
+        }
+        case 10u: {                                                            // the mark of a sole: p way it points, half its length
+            let dir = vec2f(cos(p.x), sin(p.x));
+            let u = dot(q, dir) / p.y; let v = dot(q, vec2f(-dir.y, dir.x)) / p.y;
+            let ball = length(vec2f((u - 0.35) / 0.62, v / 0.44)); let heel = length(vec2f((u + 0.68) / 0.3, v / 0.32));
+            a = select(0.0, 1.0, min(ball, heel) + 0.35 * hash(floor(spot * PPU)) < 1.05); add = 0.0;
         }
         default: {                                                             // 9: a thin ring: p radius, width, fraction drawn
             let turn = fract((atan2(q.y, q.x) + TAU * 0.25) / TAU);

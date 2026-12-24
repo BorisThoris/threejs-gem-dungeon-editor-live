@@ -130,21 +130,24 @@ fn every_piece_plays_and_none_drowns_the_rest() {
 
 #[test]
 fn walls_and_distance_tell() {
-    let w = World::new(5, Delver::Vagrant);
-    let (f, p) = (&w.floor, &w.player);
-    let mut ears = Ears::default();
-    listen(&w, View::default(), &mut ears, DT);
-    let (mut open, mut shut, mut last) = (0, 0, f32::MAX);
-    for d in 1..5 { let q = ears.hear(f, p.x + d as f32 * 0.5, p.y, 5.); if nav::clear(f, p.x, p.y, p.x + d as f32 * 0.5, p.y, false) { assert!(q.gain < last); last = q.gain; } }
-    for y in 0..f.h { for x in 0..f.w {
-        let (ex, ey) = (x as f32 + 0.5, y as f32 + 0.5);
-        let d = (ex - p.x).hypot(ey - p.y);
-        if !f.tiles[(y * f.w + x) as usize].open() || d > 14. { continue; }
-        let q = ears.hear(f, ex, ey, 6.);
-        assert!((0. ..=1.).contains(&q.gain) && q.cut > 100. && q.pan.abs() < 1.);
-        if nav::clear(f, p.x, p.y, ex, ey, false) { open += 1; assert!(q.cut >= 1900.); } else { shut += 1; assert!(q.cut < 5000. && q.gain < 0.76); }
-    } }
-    assert!(open > 20 && shut > 20, "{open} {shut}");
+    let (mut open, mut shut) = (0, 0);
+    for seed in 5..9 {
+        let w = World::new(seed, Delver::Vagrant);
+        let (f, p) = (&w.floor, &w.player);
+        let mut ears = Ears::default();
+        listen(&w, View::default(), &mut ears, DT);
+        let mut last = f32::MAX;
+        for d in 1..5 { let q = ears.hear(f, p.x + d as f32 * 0.5, p.y, 5.); if nav::clear(f, p.x, p.y, p.x + d as f32 * 0.5, p.y, false) { assert!(q.gain < last); last = q.gain; } }
+        for y in 0..f.h { for x in 0..f.w {
+            let (ex, ey) = (x as f32 + 0.5, y as f32 + 0.5);
+            let d = (ex - p.x).hypot(ey - p.y);
+            if !f.tiles[(y * f.w + x) as usize].open() || d > 14. { continue; }
+            let q = ears.hear(f, ex, ey, 6.);
+            assert!((0. ..=1.).contains(&q.gain) && q.cut > 100. && q.pan.abs() < 1.);
+            if nav::clear(f, p.x, p.y, ex, ey, false) { open += 1; assert!(q.cut >= 1900.); } else { shut += 1; assert!(q.cut < 5000. && q.gain < 0.76); }
+        } }
+    }
+    assert!(open > 80 && shut > 80, "{open} {shut}");
 }
 
 #[test]
@@ -394,4 +397,49 @@ fn a_recording_is_exact_and_repeatable() {
     assert!((a.len() as i32 - 44100 * 2 * 10).abs() <= 4, "{}", a.len());
     assert!(rms(&a) > 0.005);
     assert!(a == take());
+}
+
+/// Under the sky there is little music, much of it nothing, and it is never louder than a floor's.
+#[test]
+fn what_is_played_above_is_quiet_and_leaves_off() {
+    for hour in 0..4 {
+        let mut a = Audio::new(SR, 5 + hour as u32);
+        a.apply(Cmd::Scene(Scene { music: 1., cue: Cue { piece: Piece::Above(hour), tension: 0., chase: false, fight: false, rage: false }, ..scene() }));
+        let (played, rest) = (hear(&mut a, 22.), { hear(&mut a, 9.); hear(&mut a, 18.) });
+        let db = |b: &[f32]| 20. * rms(b).max(1e-9).log10();
+        println!("above {hour}: {:.1} dB, then {:.1} dB", db(&played), db(&rest));
+        assert!((-50. ..-24.).contains(&db(&played)) && db(&rest) < db(&played) - 12.);
+    }
+}
+#[test]
+fn wind_rain_and_what_sings_are_heard_and_do_not_shout() {
+    for (hum, x) in [(Hum::Wind, 0.2), (Hum::Wind, 1.), (Hum::Rain, 0.2), (Hum::Rain, 1.), (Hum::Small, 0.), (Hum::Small, 1.)] {
+        let mut a = Audio::new(SR, 9);
+        let mut held = [OFF; HUMS];
+        held[hum as usize] = Level { gain: 0.6, x, ..OFF };
+        a.apply(Cmd::Scene(Scene { held, ..scene() }));
+        let b = hear(&mut a, 20.);
+        sound(&b);
+        let r = 20. * rms(&b).log10();
+        println!("{hum:?} {x}: {r:.1} dB, peak {:.2}", peak(&b));
+        assert!((-62. ..-18.).contains(&r), "{hum:?} {x} at {r} dB");
+    }
+}
+
+/// Somebody goes through thin ground, and is heard to land on the floor below.
+#[test]
+fn a_landing_is_heard() {
+    let thin = |w: &World| w.floor.things.iter().find(|t| t.kind == ThingKind::Slab).map(|t| (t.x, t.y));
+    let mut w = (1..200).map(|s| World::new(s, Delver::ALL[0])).find(|w| thin(w).is_some()).expect("one in two hundred has some");
+    let (x, y) = thin(&w).unwrap();
+    w.mobs.clear();
+    (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
+    let (mut ears, mut heard) = (Listener::default(), vec![]);
+    for _ in 0..60 * 20 {
+        w.step(&Default::default());
+        let events = std::mem::take(&mut w.events);
+        ears.frame(Some(&w), View::default(), &events, false, 1., 1., DT, |c| if let Cmd::Play { ev: Ev::Lands, at, .. } = c { heard.push((w.depth, at.gain)); });
+        if w.depth > 1 { break; }
+    }
+    assert!(matches!(heard[..], [(2, gain)] if gain > 0.5), "{heard:?}");
 }

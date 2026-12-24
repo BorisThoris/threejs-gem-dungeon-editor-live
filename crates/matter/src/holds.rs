@@ -1,0 +1,74 @@
+//! What holds something back, or up. As in `props`: x is right, y towards the viewer, z up.
+
+use crate::palette::*;
+use crate::sdf::*;
+use crate::{Act, Figure};
+use std::f32::consts::{FRAC_PI_2, TAU};
+
+/// The run of the grain in a board.
+fn boards(p: V) -> f32 { hash2((p.0 * 5.).floor() as i32, 0, 21) * 0.8 - 0.4 + if (p.2 * 7. + p.0 * 3.).sin() > 0.86 { -0.7 } else { 0. } }
+
+pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
+    use Figure::*;
+    let open = if act == Act::Open { smooth(0., 1., t) } else { 0. };
+    match f {
+        // A gate of oak in a frame of stone, strapped with iron, and the wheel that lifts it.
+        Sluice => {
+            let stone = mt(STONE, -0.3);
+            for x in [-0.46, 0.46] { m.put(stone, block(0.08, 0.10, 0.68, 0.015), v(x, 0.05, 0.68)); }
+            m.put(stone.up(0.4), block(0.56, 0.13, 0.09, 0.02), v(0., 0.06, 1.42)).put(stone.up(-0.5), block(0.50, 0.12, 0.05, 0.015), v(0., 0.06, 0.05));
+            m.put(if m.lit { mat(FIRE).up(-0.2).glow(1.) } else { mt(BLUE, -0.8).spec(3.) }, block(0.40, 0.03, 0.64, 0.), v(0., 0.0, 0.72));
+            m.within(v(0., 0.075, 0.62 * open), R::ID, |m| {
+                for i in 0..4 { m.put(mat(WOOD).up(-0.3 + 0.25 * (i % 2) as f32).pat(boards), block(0.092, 0.03, 0.61, 0.008), v(-0.288 + 0.192 * i as f32, 0., 0.72)); }
+                for z in [0.30, 1.10] { m.put(PLATE.up(0.5), block(0.385, 0.045, 0.045, 0.01), v(0., 0.01, z)); }
+            });
+            m.limb(PLATE.up(0.2), v(0., 0.08, 1.42), v(0., 0.25, 1.42), 0.04, 0.035);
+            m.within(v(0., 0.24, 1.42), pitch(open * 4.), |m| {
+                m.turn(PLATE.up(1.), Shape::Ring(0.17, 0.028), v(0., 0., 0.), roll(FRAC_PI_2));
+                for a in [0., TAU / 6., TAU / 3.] { m.limb(PLATE.up(0.7), v(a.cos() * 0.17, 0., a.sin() * 0.17), v(-a.cos() * 0.17, 0., -a.sin() * 0.17), 0.02, 0.02); }
+            });
+        }
+        // A trunk under a beam, with a brace each way, and wedges at the foot.
+        Post => {
+            let wood = mat(WOOD).up(-0.1).pat(|p| if (p.2 * 3. + p.0 * 9.).sin() > 0.8 { -0.8 } else { 0. });
+            m.put(wood, Shape::Cyl(0.11, 1.42, 0.01), v(0., 0., 1.42)).put(wood.up(0.5), block(0.62, 0.11, 0.09, 0.015), v(0., 0., 2.88));
+            for k in [-1., 1.] { m.limb(wood.up(0.3), v(0., 0., 2.30), v(0.48 * k, 0., 2.84), 0.055, 0.055).put(wood.up(-0.7), block(0.10, 0.08, 0.05, 0.01), v(0.14 * k, 0.03, 0.05)); }
+            m.put(PLATE.up(0.4), Shape::Cyl(0.125, 0.03, 0.), v(0., 0., 1.05));
+            // The roof has begun to come through.
+            for i in 0..5u32 { m.put(mt(STONE, -0.4), Shape::Rock(v(0.10, 0.09, 0.05), i), v(-0.44 + 0.22 * i as f32, 0.05 * (i % 2) as f32, 2.985)); }
+        }
+        // An iron hoop on three chains and a rope, with pots of oil alight on it. The hoop hangs at 0.
+        Lamp => {
+            m.put(PLATE.up(0.3), Shape::Ring(0.36, 0.035), v(0., 0., 0.));
+            for i in 0..3 { let a = i as f32 * TAU / 3. + 0.4; m.limb(PLATE.up(0.8), v(a.cos() * 0.36, a.sin() * 0.36, 0.), v(0., 0., 0.52), 0.017, 0.02); }
+            for i in 0..5 {
+                let a = i as f32 * TAU / 5.;
+                let (x, y) = (a.cos() * 0.36, a.sin() * 0.36);
+                m.put(BRASS, Shape::Cone(0.045, 0.075, 0.045), v(x, y, 0.05));
+                m.put(if m.lit { mat(FIRE).glow(1.) } else { mt(BLACK, 1.4) }, Shape::Rock(v(0.038, 0.038, 0.06), i as u32), v(x, y, 0.13));
+            }
+            m.limb(mt(BONE, -1.3), v(0., 0., 0.50), v(0., 0., 1.60), 0.026, 0.026);
+        }
+        // Two horns of oak on an iron plate, the rope wound on them in a figure of eight and gone up the wall.
+        Cleat => {
+            let rope = |up: f32| mt(BONE, -1.1 + up);
+            m.put(PLATE, block(0.10, 0.025, 0.20, 0.01), v(0., 0.02, 1.15)).put(mt(WOOD, 0.4), block(0.05, 0.06, 0.05, 0.01), v(0., 0.08, 1.15)).limb(mt(WOOD, 0.4), v(-0.05, 0.13, 0.95), v(0.05, 0.13, 1.35), 0.035, 0.035);
+            for i in 0..4 { let z = 1.03 + 0.08 * i as f32; m.limb(rope(0.3 * (i % 2) as f32), v(-0.11, 0.14, z - 0.04), v(0.11, 0.14, z + 0.04), 0.028, 0.028); }
+            m.turn(rope(0.1), Shape::Ring(0.12, 0.028), v(0., 0.12, 0.86), roll(FRAC_PI_2));
+            m.limb(rope(0.2), v(0.06, 0.12, 1.20), v(0.02, 0.05, 2.95), 0.024, 0.024);
+        }
+        // Dressed below, as whoever stood under it knew it, and rough where nobody ever saw it.
+        Slab => {
+            let stone = mt(STONE, -0.2);
+            m.put(stone.pat(|p| if (p.0 * 2. + 0.5).fract().abs() < 0.06 || (p.1 * 2. + 0.5).fract().abs() < 0.06 { -1.2 } else { 0. }), block(0.47, 0.46, 0.07, 0.03), v(0., 0., 0.08));
+            for (x, y, r) in [(-0.2, 0.15, 0.2), (0.22, -0.2, 0.17), (0.15, 0.25, 0.14), (-0.25, -0.25, 0.15)] { m.put(stone.up(-0.6), ball(r, r, 0.09), v(x, y, 0.15)); }
+        }
+        // Four planks on two joists, laid flush, and no two of one age.
+        Boards => {
+            for y in [-0.32, 0.32] { m.put(mt(WOOD, -1.2), block(0.495, 0.05, 0.03, 0.), v(0., y, 0.0)); }
+            for i in 0..4 { m.put(mat(WOOD).up([0.1, -0.5, 0.4, -0.2][i]).pat(|p| if (p.1 * 6. + p.0 * 20.).sin() > 0.85 { -0.8 } else { 0. }), block(0.117, 0.495, 0.022, 0.006), v(-0.372 + 0.248 * i as f32, 0., 0.045)); }
+            for x in [-0.372, 0.124] { for y in [-0.32, 0.32] { m.dot(v(x, y, 0.067), v(0., 0., 1.), 0x2a2624, 0.); } }
+        }
+        other => unreachable!("no model for {other:?}"),
+    }
+}

@@ -1,11 +1,14 @@
-// The floor itself: walls, paving, ceilings and water, one instance per rectangle, built once.
+// The floor itself: walls, paving, ceilings and water, one instance per rectangle, built once. `fs` draws what is built, below and
+// above; open country has `fs_land` in land.wgsl. Whatever both do stands here, once. Which draws what: `Slab::program`.
 struct In {
     @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
-    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, spare
+    @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 512ths; the odd ones are of corners that may slip
+    @location(4) east: vec4f, @location(5) south: vec4f, // how steeply the ground falls that way at each corner, in one and a halves
+    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, over 127 what fs_land draws, or of a ceiling: 120 broken open, 100 to 103 a crack that opens, 110 one that has closed, or 1 to 96 how much is asked of it
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
-    @location(2) @interpolate(flat, either) meta_: vec4u, @location(3) @interpolate(flat, either) size: vec2f, @location(4) @interpolate(flat, either) base: f32,
+    @location(2) @interpolate(flat, either) meta_: vec4u, @location(3) @interpolate(flat, either) size: vec2f, @location(4) @interpolate(flat, either) base: f32, @location(5) lean: vec2f,
 }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 
@@ -15,17 +18,24 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
     let e = g.eye.xyz - at;
     // Seen from behind: nothing to draw.
     var away = false;
+    // A face with a corner that slips may be seen from a little behind where it stood.
+    let slack = select(0.0, 1.5, any((v.lift & vec4i(1)) != vec4i(0)));
     switch v.meta_.x {
-        case 0u, 6u: { away = e.z < 0.0; } case 1u: { away = e.z > 0.0; }
-        case 2u: { away = e.x < 0.0; } case 3u: { away = e.y < 0.0; }
-        case 4u: { away = e.x > 0.0; } default: { away = e.y > 0.0; }
+        case 0u, 6u: { away = e.z < 0.0 && all(v.lift / 2 == vec4i(0)); } case 1u: { away = e.z > 0.0; }
+        case 2u: { away = e.x < -slack; } case 3u: { away = e.y < -slack; }
+        case 4u: { away = e.x > slack; } default: { away = e.y > slack; }
     }
     switch v.meta_.x {
         case 2u, 4u: { at.y += c.x * v.size.x; at.z += (1.0 - c.y) * v.size.y; }
         case 3u, 5u: { at.x += c.x * v.size.x; at.z += (1.0 - c.y) * v.size.y; }
         default: { at.x += c.x * v.size.x; at.y += c.y * v.size.y; }
     }
+    let k = u32(c.x + 2.0 * c.y);
+    // Where rock ends nothing is square: a corner that is marked has slipped a little, for all who draw to it alike.
+    if ((v.lift[k] & 1) != 0) { let q = round(at.xy); at.x += (hash(q + 3.0) - 0.5) * 0.62; at.y += (hash(q + 71.0) - 0.5) * 0.62; }
+    at.z += f32(v.lift[k] >> 1u) / 256.0;
     var o: Mid;
+    o.lean = vec2f(v.east[k], v.south[k]) * 1.5;
     o.clip = place(at); o.at = at; o.uv = c; o.meta_ = v.meta_; o.size = v.size; o.base = v.pos.w;
     if (away) { o.clip = vec4f(0.0, 0.0, 0.0, 1.0); }
     return o;
@@ -34,23 +44,71 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 fn nook(d: f32, depth: f32) -> f32 { return mix(depth, 1.0, smoothstep(0.0, 0.6, d)); }
 fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) + noise(p * 1.9 - vec2f(t * 0.5, t * 0.6)) * 0.5; }
 
+/// Outwards, and to the right and up as someone facing the surface sees it.
+struct Way { out_: vec3f, side: vec3f, top: vec3f }
+fn way_of(kind: u32) -> Way {
+    if (kind == 1u) { return Way(vec3f(0.0, 0.0, -1.0), vec3f(1.0, 0.0, 0.0), vec3f(0.0, -1.0, 0.0)); }
+    if (kind < 2u || kind > 5u) { return Way(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), vec3f(0.0, -1.0, 0.0)); }
+    let a = f32(kind - 2u);
+    let out_ = vec3f(select(0.0, 1.0 - a, a == 0.0 || a == 2.0), select(0.0, 2.0 - a, a == 1.0 || a == 3.0), 0.0);
+    return Way(out_, vec3f(out_.y, -out_.x, 0.0), vec3f(0.0, 0.0, 1.0));
+}
+/// How far a point is from the left, the right, the upper and the lower edge of its rectangle.
+fn edges(m: Mid) -> vec4f { return vec4f(m.uv.x * m.size.x, (1.0 - m.uv.x) * m.size.x, m.uv.y * m.size.y, (1.0 - m.uv.y) * m.size.y); }
+/// Big soft patches of wear, so an eight-tile pattern never reads as one.
+fn worn(m: Mid, wall: bool, side: vec3f) -> f32 { return 0.82 + 0.36 * noise(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * 0.6 + 7.0); }
+/// How dark it is there for what stands round it.
+fn dark(by: u32, wall: bool, e: vec4f) -> f32 {
+    let l = e.x; let r = e.y; let u = e.z; let d = e.w;
+    var ao = 1.0;
+    if ((by & 1u) != 0u) { ao *= nook(l, 0.5); }
+    if ((by & 2u) != 0u) { ao *= nook(r, 0.5); }
+    if ((by & 4u) != 0u) { ao *= nook(u, 0.5); }
+    if ((by & 8u) != 0u) { ao *= nook(d, 0.5); }
+    if (!wall) {
+        if ((by & 5u) == 0u && (by & 16u) != 0u) { ao *= nook(max(l, u), 0.6); }
+        if ((by & 6u) == 0u && (by & 32u) != 0u) { ao *= nook(max(r, u), 0.6); }
+        if ((by & 9u) == 0u && (by & 64u) != 0u) { ao *= nook(max(l, d), 0.6); }
+        if ((by & 10u) == 0u && (by & 128u) != 0u) { ao *= nook(max(r, d), 0.6); }
+    }
+    return ao;
+}
+/// Its colour under soot and rime, and how much of its shine is left. `d`: how far it is from the foot of the wall.
+fn sooted(m: Mid, wall: bool, w: Way, d: f32, ao: f32, under: vec3f) -> vec4f {
+    // Soot climbs the wall over whatever burnt at its foot, and spreads on the ceiling above.
+    let p = floor(select(m.at.xy, vec2f(dot(m.at, w.side), m.at.z), wall) * GRAINS);
+    let left = left_at(m.at.xy + w.out_.xy * 0.12);
+    let high = select(0.72, 1.25 - 0.62 * d, wall);
+    let soot = steps(left.x * high - 0.12 - 0.5 * (noise(p * vec2f(0.19, select(0.19, 0.07, wall))) - 0.3), bayer(vec2i(p)));
+    var color = under * mix(vec3f(1.0), vec3f(0.16, 0.13, 0.15), soot);
+    if (wall && left.y > 0.0) {
+        let k = left.y * (1.0 - smoothstep(0.1, 0.55, d)) - 0.55 * noise(p * 0.4) - 0.12;
+        if (k > 0.0) { color = mix(color, RIME * ao, 0.55); }
+    }
+    return vec4f(color, 1.0 - soot);
+}
+/// Standing water: which way its waves lean at a place, and how high they are there.
+fn waves(q: vec2f) -> vec4f {
+    let e = 0.15; let time = g.eye.w;
+    let h0 = ripple(q, time);
+    return vec4f(normalize(vec3f((h0 - ripple(q + vec2f(e, 0.0), time)) * 0.9, (h0 - ripple(q + vec2f(0.0, e), time)) * 0.9, 1.0)), h0);
+}
+/// How near the nearest edge is that water laps at.
+fn lap(by: u32, e: vec4f) -> f32 { return min(min(select(9.0, e.x, (by & 1u) != 0u), select(9.0, e.y, (by & 2u) != 0u)), min(select(9.0, e.z, (by & 4u) != 0u), select(9.0, e.w, (by & 8u) != 0u))); }
+/// Foam where it laps at an edge.
+fn foam(color: vec3f, near: f32, q: vec2f) -> vec3f { return select(color, color * 2.0 + vec3f(0.03, 0.05, 0.05), near < 0.05 + 0.06 * noise(q * 2.0 + g.eye.w * 0.5)); }
+
 @fragment fn fs(m: Mid) -> Surface {
     let kind = m.meta_.x; let by = m.meta_.z; let time = g.eye.w;
     let layer = i32(m.meta_.y);
     let wall = kind >= 2u && kind <= 5u;
-    // Outwards, and to the right as someone facing the surface sees it.
-    var out_ = vec3f(0.0, 0.0, 1.0); var side = vec3f(1.0, 0.0, 0.0); var top = vec3f(0.0, -1.0, 0.0);
-    if (kind == 1u) { out_ = vec3f(0.0, 0.0, -1.0); }
-    if (wall) {
-        let a = f32(kind - 2u);
-        out_ = vec3f(select(0.0, 1.0 - a, a == 0.0 || a == 2.0), select(0.0, 2.0 - a, a == 1.0 || a == 3.0), 0.0);
-        side = vec3f(out_.y, -out_.x, 0.0); top = vec3f(0.0, 0.0, 1.0);
-    }
+    let w = way_of(kind); let out_ = w.out_; let side = w.side; let top = w.top;
     var at = m.at;
     let water = kind == 6u;
     if (water) { at = at + vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
-    let flat_uv = vec2f(at.x, at.y) / 8.0;
-    let wall_uv = vec2f(dot(at, side) / 8.0, -(at.z - m.base) * PPU / f32(textureDimensions(wall_color).y));
+    let flat_uv = on_flat(at);
+    // Laid walls go by the height of the world, as their blocks do; pictures stand on the ground before them.
+    let wall_uv = on_wall(at, out_, select(m.base, LOWEST, laid(layer)));
     let size = select(vec2f(textureDimensions(flat_color)), vec2f(textureDimensions(wall_color)), wall);
     let uv = select(flat_uv, wall_uv, wall);
     // Derivatives of both, whatever the kind: they must not depend on a branch.
@@ -66,52 +124,89 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     var t = vec3f(aux.rg * 2.0 - 1.0, 0.0);
     t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
     var n = normalize(side * t.x + top * t.y + out_ * t.z);
+    if (!wall && kind != 1u && any(m.lean != vec2f(0.0))) { n = normalize(n + vec3f(m.lean, 0.0)); }
     var glow = aux.a; var gloss = 0.06;
-
-    // Big soft patches of wear, so an eight-tile pattern never reads as one.
-    color *= 0.82 + 0.36 * noise(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * 0.6 + 7.0);
-    let l = m.uv.x * m.size.x; let r = (1.0 - m.uv.x) * m.size.x; let u = m.uv.y * m.size.y; let d = (1.0 - m.uv.y) * m.size.y;
-    var ao = 1.0;
-    if ((by & 1u) != 0u) { ao *= nook(l, 0.5); }
-    if ((by & 2u) != 0u) { ao *= nook(r, 0.5); }
-    if ((by & 4u) != 0u) { ao *= nook(u, 0.5); }
-    if ((by & 8u) != 0u) { ao *= nook(d, 0.5); }
-    if (!wall) {
-        if ((by & 5u) == 0u && (by & 16u) != 0u) { ao *= nook(max(l, u), 0.6); }
-        if ((by & 6u) == 0u && (by & 32u) != 0u) { ao *= nook(max(r, u), 0.6); }
-        if ((by & 9u) == 0u && (by & 64u) != 0u) { ao *= nook(max(l, d), 0.6); }
-        if ((by & 10u) == 0u && (by & 128u) != 0u) { ao *= nook(max(r, d), 0.6); }
-    } else {
+    color *= worn(m, wall, side);
+    let e = edges(m);
+    let ao = dark(by, wall, e);
+    if (wall) {
         // Damp climbs from the floor.
-        color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, d));
-        let k = broken(m.at, out_, color, n);
+        color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, e.w));
+        let k = broken(m.at, out_, layer, gx, gy, color, n);
         color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole;
     }
     if (kind == 1u) { color *= 0.8; }
+    if (wall || kind == 1u) { let k = sooted(m, wall, w, e.w, ao, color); color = k.rgb; gloss *= k.a; glow *= k.a; }
+    // A crack where it is on its way down, wider step by step; one that closed again leaves a hair of it in a pale seam.
+    if (kind == 1u && m.meta_.w >= 100u && m.meta_.w <= 110u) {
+        let p = floor(m.at.xy * GRAINS); let q = p / GRAINS;
+        let bent = q + 0.5 * vec2f(noise(q * 3.1), noise(q * 3.1 + 17.0)) + 0.1 * vec2f(noise(q * 11.0), noise(q * 11.0 + 5.0));
+        let off = min(abs(fract(bent.x * 0.9 + bent.y * 0.35) - 0.5), abs(fract(bent.y * 0.8 - bent.x * 0.3 + 0.2) - 0.5));
+        if (m.meta_.w == 110u) { if (off < 0.014) { color *= 0.2; gloss = 0.0; } else if (off < 0.075) { color = mix(color, vec3f(0.5, 0.47, 0.42), 0.35 + 0.35 * hash(p)); gloss = 0.0; } }
+        else {
+            let wide = 0.02 + 0.018 * f32(m.meta_.w - 100u);
+            if (off < wide) { color *= 0.06; glow = 0.0; gloss = 0.0; }
+            else if (off < wide + 0.025) { color *= 1.7; }
+        }
+    }
+    // Over a hole in the roof is what the house stands under: rough, and next to black.
+    if (kind == 1u && m.meta_.w == 120u) {
+        let p = floor(m.at.xy * GRAINS);
+        color *= 0.1 + 0.22 * floor(noise(p * 0.17) * 4.0) / 4.0; gloss = 0.0; glow = 0.0;
+        n = normalize(n + vec3f(noise(p * 0.3) - 0.5, noise(p * 0.3 + 9.0) - 0.5, 0.0) * 1.6);
+    }
     color *= ao;
     if (water) {
         let q = floor(m.at.xy * PPU) / PPU * vec2f(2.1, 2.9);
-        let e = 0.15;
-        let h0 = ripple(q, time);
-        n = normalize(vec3f((h0 - ripple(q + vec2f(e, 0.0), time)) * 0.9, (h0 - ripple(q + vec2f(0.0, e), time)) * 0.9, 1.0));
-        color = color * vec3f(0.16, 0.3, 0.36) + vec3f(0.001, 0.005, 0.007);
-        // Foam where it laps at an edge.
-        let lap = min(min(select(9.0, l, (by & 1u) != 0u), select(9.0, r, (by & 2u) != 0u)), min(select(9.0, u, (by & 4u) != 0u), select(9.0, d, (by & 8u) != 0u)));
-        if (lap < 0.05 + 0.06 * noise(q * 2.0 + time * 0.5)) { color = color * 2.0 + vec3f(0.03, 0.05, 0.05); }
+        let v = waves(q);
+        n = v.xyz;
+        color = foam(color * vec3f(0.16, 0.3, 0.36) + vec3f(0.001, 0.005, 0.007), lap(by, e), q);
         gloss = 1.0; glow = 0.0;
     }
     var marked = false;
+    // The lens has it: each bay by what is asked of it, with the joints between them dark.
+    if (kind == 1u && m.meta_.w > 0u && m.meta_.w <= 96u) {
+        let k = f32(m.meta_.w) / 96.0;
+        color = to_linear(asked(k)) * select(0.35, 1.0, min(min(e.x, e.y), min(e.z, e.w)) > 0.04); marked = true; glow = 1.0;
+    }
+    return covered(m, wall, w, ao, Seen(color, n, gloss, glow, marked));
+}
+
+/// What a surface is before anything lies on it.
+struct Seen { color: vec3f, n: vec3f, gloss: f32, glow: f32, marked: bool }
+/// Whatever lies and grows on it, and out.
+fn covered(m: Mid, wall: bool, w: Way, ao: f32, s: Seen) -> Surface {
+    let kind = m.meta_.x; let water = kind == 6u;
+    var color = s.color; var n = s.n; var gloss = s.gloss; var glow = s.glow; var marked = s.marked;
     if (!wall && kind != 1u) {
         let l = lying(m.at.xy, water, color, ao);
         if (l.is) {
             color = l.color; glow = l.glow; gloss = max(l.gloss, 0.06); n = normalize(mix(n, l.n, l.over)); marked = l.marked;
-        } else { color *= 1.0 - 0.38 * l.over; }
+        } else {
+            color *= 1.0 - 0.38 * l.over;
+            if (!water) {
+                let p = floor(m.at.xy * GRAINS); let dots = bayer(vec2i(p));
+                let rough = noise(p * 0.21) * 0.7 + hash(p) * 0.3;
+                // Wet a while ago: darker, and it still shines.
+                let damp = steps(l.left.z * 1.25 - 0.45 * rough, dots);
+                color *= 1.0 - 0.42 * damp; gloss = max(gloss, 0.42 * damp);
+                // Burnt: black in the middle, ragged at the edge, with the grey of ash in the cracks of it.
+                let char_ = steps(l.left.x * 1.9 - 0.85 * noise(p * 0.21) - 0.15 * hash(p), dots);
+                let ash = select(0.0, 0.022, hash(p + 3.0) > 0.93) * ao;
+                color = mix(color, color * vec3f(0.11, 0.09, 0.115) + ash, char_); gloss *= 1.0 - char_; glow *= 1.0 - char_;
+                // Frost: needles that run out from the cold, thinner the further they get.
+                if (l.left.y > 0.0) {
+                    let bent = p + 7.0 * vec2f(noise(p * 0.13), noise(p * 0.13 + 11.0));
+                    let needle = min(abs(fract((bent.x + bent.y) * 0.11) - 0.5), abs(fract((bent.x - bent.y) * 0.13) - 0.5));
+                    if (needle < 0.2 * l.left.y - 0.12 * rough || l.left.y - 0.7 * rough > 0.62) { color = mix(color, RIME * ao, 0.25 + 0.4 * l.left.y); gloss = max(gloss, 0.2); }
+                }
+            }
+        }
     }
     if (kind != 1u && !water) {
         // On the floor by where it is, up a wall by what grows at its foot, as high as that is thick.
-        var v = grown(m.at.xy, m.at.xy, 0.0, color, ao);
-        if (wall) { v = grown(m.at.xy + out_.xy * 0.13, vec2f(dot(m.at, side), m.at.z), 0.1 + 0.36 * max(m.at.z - m.base, 0.0), color, ao); }
-        if (v.is) { color = v.color; glow = v.glow; gloss = 0.06; n = normalize(n + (side * v.n.x + top * v.n.y) * 0.9); marked = v.marked; }
+        let v = grown(m.at.xy + select(vec2f(0.0), w.out_.xy * 0.13, wall), select(m.at.xy, vec2f(dot(m.at, w.side), m.at.z), wall), select(0.0, 0.1 + 0.36 * max(m.at.z - m.base, 0.0), wall), color, ao);
+        if (v.is) { color = v.color; glow = v.glow; gloss = 0.06; n = normalize(n + (w.side * v.n.x + w.top * v.n.y) * 0.9); marked = v.marked; }
     }
     var o: Surface;
     o.color = vec4f(color, select(pack_alpha(glow, gloss), pack_marked(1.0, 0.0), marked));
@@ -119,6 +214,21 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     return o;
 }
 
+/// `ramp` in lens.rs: 0 blue, through green and yellow, 1 red.
+fn asked(k: f32) -> vec3f {
+    var s = array<vec3f, 5>(vec3f(0.14, 0.27, 0.75), vec3f(0.12, 0.67, 0.75), vec3f(0.27, 0.82, 0.31), vec3f(1.0, 0.82, 0.16), vec3f(1.0, 0.16, 0.12));
+    let u = clamp(k, 0.0, 1.0) * 4.0; let i = min(i32(u), 3);
+    return mix(s[i], s[i + 1], u - f32(i));
+}
+const RIME: vec3f = vec3f(0.2, 0.28, 0.34);
+/// In four steps, like everything that lies on stone here.
+fn steps(k: f32, dots: f32) -> f32 { return clamp(floor(clamp(k * 1.6, 0.0, 1.0) * 4.0 + dots) / 4.0, 0.0, 1.0); }
+/// What has been left on the floor in a cell: char, frost, damp. `left_here` in pools.rs puts it together.
+fn left(a: f32) -> vec3f { let k = u32(a * 255.0 + 0.5); return vec3f(f32(k & 7u) / 7.0, f32((k >> 3u) & 3u) / 3.0, f32((k >> 5u) & 3u) / 3.0); }
+fn left_at(at: vec2f) -> vec3f {
+    let c = at * CELLS - 0.5; let i = vec2i(floor(c)); let f = c - floor(c);
+    return mix(mix(left(pool(i).b), left(pool(i + vec2i(1, 0)).b), f.x), mix(left(pool(i + vec2i(0, 1)).b), left(pool(i + vec2i(1, 1)).b), f.x), f.y);
+}
 /// What grows here, over whatever else there is. `at`: where its foot is; `up`: where on the surface; `lack`: how much
 /// thinner it is than at its foot. Clumps two grains across, light over dark, so it never looks laid on.
 fn grown(at: vec2f, up: vec2f, lack: f32, under: vec3f, ao: f32) -> Lying {
@@ -162,10 +272,20 @@ fn grown(at: vec2f, up: vec2f, lack: f32, under: vec3f, ao: f32) -> Lying {
     return o;
 }
 
+/// Which walls are laid grain by grain, how high the lowest course is, and which of its layers is so many grains in: `lay.rs` has the same.
+fn laid(layer: i32) -> bool { return layer == 1; }
+const LOWEST: f32 = -1.0;
+fn band_of(grains: f32) -> i32 { return select(select(select(0, 1, grains >= 1.0), 2, grains >= 6.0), 3, grains >= 18.0); }
+/// Where on its page a place is: on a wall that faces `out_` and whose lowest row is at `foot`, and on paving or a ceiling.
+fn on_wall(at: vec3f, out_: vec3f, foot: f32) -> vec2f { return vec2f(dot(at.xy, vec2f(out_.y, -out_.x)), foot - at.z) / 8.0; }
+fn on_flat(at: vec3f) -> vec2f { return at.xy / 8.0; }
+/// What a wall is of so many grains behind its face, by what the place is built of (the layers are the biomes in order).
+fn inner(built: i32, uv: vec2f, gx: vec2f, gy: vec2f, grains: f32) -> vec3f { return textureSampleGrad(wall_color, chunky, uv, built + 6 * band_of(max(grains, 1.0)), gx, gy).rgb; }
+
 /// What has been done to the wall here. `marks.rs` writes it: a solid tile's red says how cracked it is, its blue which of
 /// the rows of holes beside the tile map is its own.
 struct Broken { color: vec3f, n: vec3f, whole: f32 }
-fn broken(at: vec3f, out_: vec3f, color: vec3f, n: vec3f) -> Broken {
+fn broken(at: vec3f, out_: vec3f, built: i32, gx: vec2f, gy: vec2f, color: vec3f, n: vec3f) -> Broken {
     var o: Broken;
     o.color = color; o.n = n; o.whole = 1.0;
     let t = vec2i(floor(at.xy - out_.xy * 0.5));
@@ -189,24 +309,37 @@ fn broken(at: vec3f, out_: vec3f, color: vec3f, n: vec3f) -> Broken {
     let own = vec2i(MAP + (row % 24) * 16, i32(CELLS) * MAP + 1 + row / 24);
     let side = select(select(1, 3, out_.y < 0.0), select(0, 2, out_.x < 0.0), abs(out_.x) > 0.5);
     let along = p.x - select(f32(t.x), f32(t.y), abs(out_.x) > 0.5);
-    let rough = (noise(q * 0.45) - 0.5) * 0.7 + (hash(q) - 0.5) * 0.2;
+    // It breaks along the line that `lay::rough` has for it, which stands in every layer behind a face.
+    let uv = on_wall(at, out_, LOWEST);
+    let rough = textureSampleLevel(wall_aux, chunky, uv, built + 6, 0.0).b - 0.5;
     // The deepest of the holes it is in.
-    var deep = -1.0; var off = vec2f(0.0);
+    var deep = -1.0; var off = vec2f(0.0); var grains = 0.0; var half = 1.0;
     for (var i = 0; i < 16; i++) {
         let c = textureLoad(ground, own + vec2i(i, 0), 0);
         if (c.b == 0.0) { break; }
         if (i32(c.a * 255.0 + 0.5) / 64 != side) { continue; }
         let d = (vec2f(along, p.y) - vec2f(c.r, c.g * 8.0 - 1.0)) / (c.b * 0.5);
-        let e = 1.0 - length(d) + rough * 0.6;
-        if (e > deep) { deep = e; off = d; }
+        let e = 1.0 - length(d) + rough * 0.9;
+        if (e > deep) { deep = e; off = d; half = c.b * 0.5 * GRAINS; }
+        if (e > 0.0) { grains = max(grains, min(ceil(sqrt(min(e, 1.0)) * c.b * GRAINS), 12.0)); }
     }
-    if (deep > 0.0) {
-        // Hollow: it leans to its middle on every side, and is darker the further in and the nearer under its upper lip.
-        let dark = clamp(deep * 1.5 + max(off.y, 0.0) * 0.8 + 0.25, 0.0, 1.0);
-        o.color = color * mix(0.7, 0.09, floor(dark * 4.0 + 0.5) / 4.0) * (0.75 + 0.5 * hash(q + 5.0));
-        o.n = normalize(out_ - (across * off.x + vec3f(0.0, 0.0, off.y)) * 0.9);
-        o.whole = 0.0;
-    } else if (deep > -0.2) { o.color = color * 1.35 + vec3f(0.006); o.whole = 0.4; }
+    if (deep <= -0.12) { return o; }
+    // Inside it is what lies there. On its lip and on what came loose the stone is fresh.
+    let on = off.y < -0.3 && hash(floor(q / vec2f(2.0, 1.0)) + 71.0) > 0.45 + 0.5 * (off.y + 1.0);
+    let in_ = inner(built, uv, gx, gy, select(grains, 1.0, on || deep <= 0.0));
+    if (deep <= 0.0) { o.color = mix(color * 1.2, in_, 0.3); o.whole = 0.4; return o; }
+    o.whole = 0.0;
+    if (on) { o.color = in_ * (0.55 + 0.5 * hash(q + 13.0)); o.n = normalize(out_ + vec3f(0.0, 0.0, 1.2)); return o; }
+    // The light comes from above and before it. How far below its upper rim a grain lies, and how far over its lower one: what
+    // is further in than it is below the rim has no light, and the ledge at the bottom has most of it.
+    let rim = sqrt(max(1.0 - off.x * off.x, 0.0));
+    let below = (rim - off.y) * half; let over = (rim + off.y) * half;
+    var lit = 0.4;
+    if (below < grains * 0.4) { lit = 0.04; } else if (below < grains * 0.85) { lit = 0.12; } else if (grains > 5.0) { lit = 0.22; }
+    if (below > grains * 0.6) { if (over < 2.2) { lit = 1.4; } else if (over < 3.6) { lit = 0.5; } }
+    o.color = in_ * lit;
+    // Its floor faces out of the wall; only its sides lean, so that no middle stands out round.
+    o.n = normalize(out_ - (across * off.x + vec3f(0.0, 0.0, off.y)) * select(0.9, 0.25, off.y < 0.0) * smoothstep(0.55, 0.9, length(off)));
     return o;
 }
 
@@ -226,17 +359,20 @@ fn squeeze(dx: vec2f, dy: vec2f) -> Look {
 }
 
 /// What lies on the floor here. `over`: how wholly it covers; where nothing lies, how damp the stone beside it is.
-struct Lying { is: bool, color: vec3f, n: vec3f, glow: f32, gloss: f32, over: f32, marked: bool }
+struct Lying { is: bool, color: vec3f, n: vec3f, glow: f32, gloss: f32, over: f32, marked: bool, left: vec3f }
 const GRAINS: f32 = 24.0; // to a tile
 fn pool(c: vec2i) -> vec4f { return textureLoad(ground, clamp(c, vec2i(0), vec2i(i32(CELLS) * MAP - 1)), 0) * vec4f(255.0, 1.0, 1.0, 1.0); }
 fn name_of(stuff: f32, k: i32) -> vec4f { return textureLoad(ground, vec2i(i32(stuff - 0.5) * 3 + k, i32(CELLS) * MAP), 0); }
 
-/// Stripes for what is slick, dots for what carries a charge, a mesh for what sets fire and squares for what eats.
+/// Stripes for what is slick, broken ones if it carries a charge as well, dots for what carries a charge, a mesh for what sets fire, squares for what eats and bars for what bears a foot.
 fn weave(q: vec2f, how: f32) -> bool {
-    let k = i32(how * 4.0 + 0.5); let p = vec2i(q);
+    let k = i32(how * 255.0 / 36.0 + 0.5); let p = vec2i(q);
     if (k == 1) { return (p.x + p.y) % 6 < 2; }
     if (k == 2) { return p.x % 6 < 2 && (p.y + (p.x / 6 % 2) * 3) % 6 < 2; }
     if (k == 3) { return p.x % 7 < 2 || p.y % 7 < 2; }
+    if (k == 5) { return p.y % 6 < 2; }
+    if (k == 6) { return (p.x * p.x + p.y * p.y) % 9 < 3; }
+    if (k == 7) { return (p.x + p.y) % 6 < 2 && p.x % 6 < 4; }
     return k == 4 && (p.x / 4 + p.y / 4) % 2 == 0;
 }
 
@@ -250,10 +386,11 @@ fn lying(at: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
     let i = vec2i(floor(c)); let f = c - floor(c);
     let a = pool(i); let b = pool(i + vec2i(1, 0)); let d = pool(i + vec2i(0, 1)); let e = pool(i + vec2i(1, 1));
     var what = round(vec4f(a.r, b.r, d.r, e.r));
+    o.left = mix(mix(left(a.b), left(b.b), f.x), mix(left(d.b), left(e.b), f.x), f.y);
     // On standing water nothing lies but what is frozen.
     if (water) { what *= vec4f(frozen(what.x), frozen(what.y), frozen(what.z), frozen(what.w)); }
     let deep = vec4f(a.g, b.g, d.g, e.g);
-    let struck = vec4f(a.b, b.b, d.b, e.b);
+    let struck = step(vec4f(0.5), vec4f(a.b, b.b, d.b, e.b));
     let near = vec4f((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
     let still = g.wet.z > 0.5; let plain = g.wet.w >= 1.5; let even = still || g.wet.w - select(0.0, 2.0, plain) > 0.5;
     let time = select(g.eye.w, 0.0, still);

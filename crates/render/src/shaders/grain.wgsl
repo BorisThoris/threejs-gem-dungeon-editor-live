@@ -9,7 +9,8 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 
 // Every figure's slots (place, part, normal, gloss, colour, glow); where each part is this frame, three rows of a matrix;
-// four texels for each thing drawn, after a first four that say how many there are; and the skins of touched bodies.
+// four texels for each thing drawn, after a first four that say how many there are; and the skins of touched bodies, as
+// `state.rs` has them.
 @group(2) @binding(0) var slots: texture_2d<u32>;
 @group(2) @binding(1) var bones: texture_2d<f32>;
 @group(2) @binding(2) var heads: texture_2d<u32>;
@@ -103,10 +104,16 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     var rgb = vec3f(f32(s.w & 255u), f32((s.w >> 8u) & 255u), f32((s.w >> 16u) & 255u)) / 255.0;
     var glow = f32(s.w >> 24u) / 255.0;
     var heat = 0u;
+    var gloss = (s.z >> 24u) & 15u;
+    var holds = false;
     if (h0.w != 0xffffffffu) {
-        let q = textureLoad(skins, texel(h0.w + j), 0).x;
+        let both = textureLoad(skins, texel(h0.w + j), 0).xy;
+        let q = both.x;
         if ((q >> 31u) == 0u) { return o; }
         rgb = vec3f(f32(q & 255u), f32((q >> 8u) & 255u), f32((q >> 16u) & 255u)) / 255.0;
+        gloss = both.y & 15u;
+        glow = f32((both.y >> 4u) & 255u) / 255.0;
+        holds = ((both.y >> 12u) & 1u) != 0u;
         heat = ((q >> 24u) & 127u) * 2u;
         let h = shines(rgb, f32(heat));
         rgb = h.rgb;
@@ -123,12 +130,28 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let ay = r1.xyz;
     let az = r2.xyz;
     var p = vec3f(r0.w, r1.w, r2.w) + ax * local.x + ay * local.y + az * local.z;
-    var n = normalize(ax * normal.x + ay * normal.y + az * normal.z);
+    // Inside what is solid: it has no face of its own, and where it is broken open it is rough.
+    let core = dot(normal, normal) < 0.01;
+    let rough = vec3f(hash(vec2f(f32(j), 1.7)), hash(vec2f(f32(j), 5.3)), hash(vec2f(f32(j), 9.1))) - 0.5;
+    let own = select(normal, rough, core);
+    var n = normalize(ax * own.x + ay * own.y + az * own.z);
     let h1 = head(lo, 1u);
     let h2 = head(lo, 2u);
     let h3 = head(lo, 3u);
     let flags = h2.w;
+    let sways = bitcast<f32>(h3.z);
+    if (sways > 0.0) {
+        // A tree gives with the wind, more the higher up, and its leaves do not all go at once.
+        let up = max(p.z - bitcast<f32>(h3.w), 0.0);
+        let b = blows_at(p.xy);
+        let own = hash(vec2f(f32(j), 7.0));
+        p += vec3f(b * (sways * up * up + 0.004 * sin(g.eye.w * (4.0 + 3.0 * own) + own * 40.0) * min(up, 1.0)), 0.0);
+        if (n.z > 0.3 && own < g.fall.w * 1.2) { rgb = vec3f(0.86, 0.89, 0.95); }
+        rgb *= 1.0 - 0.2 * g.soak.x;
+    }
+    if ((flags & 8u) != 0u) { rgb *= 0.2; }
     if (p.z > bitcast<f32>(h2.z)) { return o; }
+    if (core) { n = normalize(n + 1.2 * normalize(g.eye.xyz - p)); }
     if (dot(n, g.eye.xyz - p) <= 0.0) {
         // Through a hole the far side shows from inside, in the dark.
         if ((flags & 2u) == 0u) { return o; }
@@ -153,10 +176,20 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         // What is held sits right against the lantern: darker stuff, and only the flame itself shining, or it all burns to white.
         rgb *= 0.55;
         glow = select(glow * 0.3, glow * 0.55, glow > 0.8);
-        // Iron that has been through fire: gloss 7 is iron, and nothing else is.
-        if (((s.z >> 24u) & 15u) == 7u) { let h = shines(rgb, bitcast<f32>(h3.y)); rgb = h.rgb; glow = max(glow, h.glow * 0.6); }
+        // What in it holds warmth, and has been through fire.
+        if (holds) { let h = shines(rgb, bitcast<f32>(h3.y)); rgb = h.rgb; glow = max(glow, h.glow * 0.6); }
     }
-    var o2 = square(i, p, n, bitcast<f32>(h3.x), rgb, glow, burn, (s.z >> 24u) & 15u, f32(j), 1e4);
+    // Sick with poison: some of its grains show violet.
+    let sick = f32((flags >> 4u) & 15u) / 15.0;
+    if (hash(vec2f(f32(j), 7.0)) < sick * 0.7) { rgb = mix(rgb, vec3f(116.0, 52.0, 150.0) / 255.0, 0.65); }
+    // Wet through: darker, and it shines. It dries from the top, and the last of it is low down, where it runs to.
+    let wet = f32((flags >> 8u) & 255u) / 255.0;
+    if (wet > 0.0 && burn == 0u) {
+        let high = (p.z - bitcast<f32>(h3.w)) / bitcast<f32>(h3.y);
+        let k = clamp((wet * 1.7 - high) * 3.0 - 0.5 * hash(vec2f(f32(j), 3.0)), 0.0, 1.0);
+        rgb *= 1.0 - 0.38 * k; gloss = max(gloss, u32(9.0 * k));
+    }
+    var o2 = square(i, p, n, bitcast<f32>(h3.x) * select(1.0, 1.65, core), rgb, glow, burn, gloss, f32(j), 1e4);
     // Under a lens a skin is what the lens says and nothing else.
     if (g.wet.x > 0.5 && h0.w != 0xffffffffu && (flags & 4u) == 0u) { o2.color.a = pack_marked(1.0, 0.0); }
     // What the player holds is in front of everything, walls too, but lit where it really is.

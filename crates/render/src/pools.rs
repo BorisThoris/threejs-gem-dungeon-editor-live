@@ -1,12 +1,13 @@
 //! What runs and lies on the floor, as the card sees it: a picture with a texel for every cell there could be, which the
 //! floor's own shader (`level.wgsl`) reads and gives its ragged edge. Under the cells is one row that says what each stuff
-//! looks like, straight from the bank. A frame sends only the corner of it that has changed, and mostly nothing has.
+//! looks like, straight from the bank. What the card has in blue is what has been left on the floor there: char, frost, damp. A frame sends only the corner of it that has changed, and mostly nothing has.
 
 use crate::gpu::Gpu;
 use crate::level::{MAP, solid};
 use crate::lens;
 use gem_core::World;
 use gem_core::inspect::Lens;
+use gem_core::traces::Trace;
 use gem_core::map::Tile;
 use gem_core::tuning::wet::CELLS;
 use gem_matter::{Meet, Stuff, bank::{MEETINGS, carries, sears, slick}};
@@ -29,8 +30,8 @@ type Patch = (usize, usize, usize, usize);
 
 #[derive(Default)]
 pub struct Pools {
-    /// What the card has, and what it should have. r: one more than the stuff, g: how deep, b: a charge runs through it,
-    /// a: what grows over it, as `growing` packs it.
+    /// What the card has, and what it should have. r: one more than the stuff, g: how deep, b: `left_here`, and `CHARGED` if a
+    /// charge runs through it, a: what grows over it, as `growing` packs it.
     card: Vec<[u8; 4]>, now: Vec<[u8; 4]>, wet: Vec<u32>, was: Vec<u32>,
     rev: u32, floor: (u32, u32), wait: f32, lens: Option<Lens>,
     /// Cells a charge is in, where they are, and for how long it has been.
@@ -53,7 +54,7 @@ impl Pools {
         let over = !self.struck.is_empty() && self.since > ARC;
         if over { self.struck.clear(); self.sparks.clear(); }
         let same = (rev, floor) == (self.rev, self.floor);
-        if same && !over && (self.wait > 0. || self.wet.is_empty()) { return None; }
+        if same && !over && (self.wait > 0. || self.wet.is_empty() && world.is_none_or(|w| w.traces.cells.is_empty())) { return None; }
         (self.rev, self.floor, self.wait) = (rev, floor, LOOK);
         self.write(world)
     }
@@ -69,8 +70,22 @@ impl Pools {
             let place = |x: i32, y: i32| (x >= 0 && y >= 0 && x < WIDE as i32 && y < WIDE as i32).then_some(y as usize * WIDE + x as usize);
             let texel = |c: &gem_core::wet::Cell| {
                 let stands = c.stuff.row().flow.map_or(1., |f| f.stands);
-                [c.stuff as u8 + 1, ((c.deep / stands * DEPTHS).ceil().clamp(1., DEPTHS) * 255. / DEPTHS) as u8, 0, 0]
+                // What lies thin on something else is as good as that deep.
+                let below = c.under.map_or(0., |u| 0.7 * u.1 / u.0.row().flow.map_or(1., |f| f.stands));
+                [c.stuff as u8 + 1, (((c.deep / stands).max(below) * DEPTHS).ceil().clamp(1., DEPTHS) * 255. / DEPTHS) as u8, left_here(w, c.at), 0]
             };
+            // First what has been left there, so that whatever lies on it goes over it.
+            for c in &w.traces.cells {
+                let (x, y, left) = (*c as i32 % across, *c as i32 / across, left_here(w, *c));
+                if left == 0 { continue; }
+                if let Some(i) = place(x, y) { self.now[i][2] = left; self.wet.push(i as u32); }
+                let edge = |v: i32| match v.rem_euclid(CELLS) { 0 => -1, k if k == CELLS - 1 => 1, _ => 0 };
+                for (dx, dy) in [(edge(x), 0), (0, edge(y)), (edge(x), edge(y))] {
+                    let (x, y) = (x + dx, y + dy);
+                    if (dx, dy) == (0, 0) || !solid(&w.floor, x.div_euclid(CELLS), y.div_euclid(CELLS)) { continue; }
+                    if let Some(i) = place(x, y) { self.now[i][2] = self.now[i][2].max(left); self.wet.push(i as u32); }
+                }
+            }
             // It lies right up to a wall, so the wall has it too: or the edge would be drawn where the wall begins.
             for c in &w.pools.cells {
                 let (x, y) = (c.at as i32 % across, c.at as i32 / across);
@@ -101,7 +116,7 @@ impl Pools {
                 for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] { if solid(&w.floor, (x + dx).div_euclid(CELLS), (y + dy).div_euclid(CELLS)) { put(x + dx, y + dy); } }
             } }
             for l in &mut self.lights { l.3 = l.3.min(1.); }
-            for c in &self.struck { if let Some(i) = place(*c as i32 % across, *c as i32 / across) { self.now[i][2] = 255; self.wet.push(i as u32); } }
+            for c in &self.struck { if let Some(i) = place(*c as i32 % across, *c as i32 / across) { self.now[i][2] |= CHARGED; self.wet.push(i as u32); } }
         }
         let mut patch: Option<Patch> = None;
         for i in self.was.iter().chain(&self.wet) {
@@ -121,7 +136,7 @@ impl Pools {
         if wide == 0 { return; }
         // Not through the ice on it, though.
         let mut runs = vec![None; (wide * high) as usize];
-        for c in &w.pools.cells { runs[c.at as usize] = Some(carries(c.stuff)); }
+        for c in &w.pools.cells { runs[c.at as usize] = Some(carries(c.stuff) || c.under.is_some_and(|u| carries(u.0))); }
         let wet = |c: i32| runs[c as usize].unwrap_or_else(|| w.floor.tiles[(c / wide / CELLS * w.floor.w + c % wide / CELLS) as usize] == Tile::Water);
         let (cx, cy) = ((x * CELLS as f32) as i32, (y * CELLS as f32) as i32);
         let near = (-1..=1).flat_map(|b| (-1..=1).map(move |a| (cx + a, cy + b))).filter(|c| c.0 >= 0 && c.1 >= 0 && c.0 < wide && c.1 < high).map(|c| c.1 * wide + c.0).find(|c| wet(*c));
@@ -149,17 +164,23 @@ impl Pools {
     }
 }
 
+/// What fire, cold and water have left in a cell, as `left` in the shader takes it apart: three bits of char, two of frost and
+/// two of damp. The top bit is `CHARGED`.
+fn left_here(w: &World, cell: u32) -> u8 { let k = |t| w.traces.level(t, cell); k(Trace::Char) >> 5 | k(Trace::Rime) >> 6 << 3 | k(Trace::Damp) >> 6 << 5 }
+/// A charge runs through the cell, in the same byte.
+const CHARGED: u8 = 128;
+
 /// What grows in a cell, in one number: four thicknesses to a stuff, and 0 for nothing.
 fn growing(c: &gem_core::wet::Cell) -> u8 { (c.stuff as u8 + 1) * 4 + (c.deep * 4.).ceil().clamp(1., 4.) as u8 - 1 }
 /// The pattern a stuff goes by where colour is not enough, as `weave` in the shader numbers them. The bank says which.
 fn weave(s: Stuff) -> u8 {
     let eats = MEETINGS.iter().any(|m| m.0 == s && m.2 == Meet::Eat);
-    if sears(s) { 3 } else if eats { 4 } else if slick(s) { 1 } else if carries(s) { 2 } else { 0 }
+    if sears(s) { 3 } else if eats { if carries(s) { 4 } else { 6 } } else if slick(s) { if carries(s) { 7 } else { 1 } } else if carries(s) { 2 } else { 5 }
 }
 /// The row under the cells, for one lens.
 fn names(lens: Lens) -> Vec<[u8; 4]> {
     let mut row = vec![[0; 4]; WIDE];
-    for (s, to) in Stuff::ALL.iter().zip(row.chunks_exact_mut(ROW)) {
+    for (s, to) in Stuff::ALL.iter().zip(row.as_chunks_mut::<ROW>().0) {
         let r = s.row();
         if let Some(g) = r.grows {
             to[0] = [g.rgb[0], g.rgb[1], g.rgb[2], g.light];
@@ -167,7 +188,7 @@ fn names(lens: Lens) -> Vec<[u8; 4]> {
         }
         let Some(f) = r.flow else { continue };
         to[0] = [f.rgb[0], f.rgb[1], f.rgb[2], r.glow];
-        to[1] = [r.gloss * 17, weave(*s) * 63, r.warmth.melts.is_some() as u8 * 255, 0];
+        to[1] = [r.gloss * 17, weave(*s) * 36, r.warmth.melts.is_some() as u8 * 255, 0];
         // Only a colour that stands for the stuff goes with its pattern.
         if let Some(c) = lens::pool(lens, *s) { to[2] = [c[0], c[1], c[2], if lens == Lens::Stuff { 255 } else { 190 }]; }
     }

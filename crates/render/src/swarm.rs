@@ -8,6 +8,7 @@
 use crate::camera::V3;
 use crate::gpu::{Gpu, Targets};
 use bytemuck::{Pod, Zeroable};
+use gem_matter::slow::breath;
 use std::collections::VecDeque;
 use wgpu::*;
 
@@ -39,6 +40,23 @@ pub struct Swarm {
     batches: VecDeque<(u32, u32, f32)>, longest: f32, time: f32, moved: (u32, u32), drawn: (u32, u32),
 }
 
+/// A swarm on its way.
+pub type Growing = std::pin::Pin<Box<dyn Future<Output = Option<Swarm>>>>;
+/// What the card did not refuse.
+fn taken<T>(d: &Device, make: impl FnOnce() -> T) -> Option<T> {
+    let scope = d.push_error_scope(ErrorFilter::Validation);
+    let made = make();
+    // Native answers at once; a browser's WebGPU answers later, and there it has been checked against the same rules.
+    let mut wait = std::pin::pin!(scope.pop());
+    if let Some(Some(e)) = gem_matter::slow::poll(wait.as_mut()) {
+        #[cfg(feature = "look")]
+        assert!(!crate::fresh::strict(), "the card refuses the swarm: {e}");
+        eprintln!("no swarm, motes instead: {e}");
+        return None;
+    }
+    Some(made)
+}
+
 const SEEDS: usize = 4096;
 /// What each pass draws into: moving on, sowing, naming. WebGPU and WebGL2 allow 32 bytes a pixel across a pass (see the test).
 fn passes(sim: TextureFormat) -> [&'static [TextureFormat]; 3] {
@@ -51,28 +69,21 @@ fn passes(sim: TextureFormat) -> [&'static [TextureFormat]; 3] {
 const SIZE: (u32, u32) = if cfg!(target_arch = "wasm32") { (256, 128) } else { (512, 256) };
 
 impl Swarm {
-    /// Nothing, where the card cannot keep grains, or will not take them: then the motes stand in, and the game goes on.
-    pub fn new(gpu: &Gpu, shaders: [&ShaderModule; 2]) -> Option<Swarm> {
+    /// A pipeline at a time. Nothing comes of it where the card cannot keep grains, or will not take them: then the motes
+    /// stand in, and the game goes on.
+    pub fn grow(gpu: &Gpu, module: fn(&Device, usize) -> ShaderModule) -> Growing {
         // GEM_SWARM=off or half tries the paths a weaker card takes, here; broken, a swarm the card refuses.
-        let format = match std::env::var("GEM_SWARM").as_deref() { Ok("off") => None, Ok("half") => gpu.sim.map(|_| TextureFormat::Rgba16Float), Ok("broken") => gpu.sim.map(|_| TextureFormat::Rgba32Uint), _ => gpu.sim }?;
-        let scope = gpu.device.push_error_scope(ErrorFilter::Validation);
-        let swarm = Swarm::make(gpu, shaders, format);
-        // Native answers at once; a browser's WebGPU answers later, and there it has been checked against the same rules.
-        let mut wait = std::pin::pin!(scope.pop());
-        if let std::task::Poll::Ready(Some(e)) = wait.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
-            eprintln!("no swarm, motes instead: {e}");
-            return None;
-        }
-        Some(swarm)
+        let format = match std::env::var("GEM_SWARM").as_deref() { Ok("off") => None, Ok("half") => gpu.sim.map(|_| TextureFormat::Rgba16Float), Ok("broken") => gpu.sim.map(|_| TextureFormat::Rgba32Uint), _ => gpu.sim };
+        let (d, hdr, layouts) = (gpu.device.clone(), gpu.hdr, [0, 1].map(|k| gpu.pipes.window.get_bind_group_layout(k)));
+        Box::pin(async move { Swarm::make(d, hdr, layouts, module, format?).await })
     }
-    fn make(gpu: &Gpu, shaders: [&ShaderModule; 2], format: TextureFormat) -> Swarm {
-        let d = &gpu.device;
+    async fn make(d: Device, hdr: TextureFormat, [shared, scene]: [BindGroupLayout; 2], module: fn(&Device, usize) -> ShaderModule, format: TextureFormat) -> Option<Swarm> {
+        let d = &d;
         let (wide, high) = SIZE;
         let tex = |binding| BindGroupLayoutEntry { binding, visibility: ShaderStages::VERTEX_FRAGMENT, ty: BindingType::Texture { sample_type: TextureSampleType::Float { filterable: false }, view_dimension: TextureViewDimension::D2, multisampled: false }, count: None };
         let uniform = BindGroupLayoutEntry { binding: 0, visibility: ShaderStages::VERTEX_FRAGMENT, ty: BindingType::Buffer { ty: BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None };
         let group = d.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some("swarm"), entries: &[uniform, tex(1), tex(2), tex(3)] });
         let only = d.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some("swarm seeds"), entries: &[uniform] });
-        let (shared, scene) = (gpu.pipes.window.get_bind_group_layout(0), gpu.pipes.window.get_bind_group_layout(1));
         let layout = |groups: &[Option<&BindGroupLayout>]| d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: groups, immediate_size: 0 });
         let (full, seeding) = (layout(&[Some(&shared), Some(&scene), Some(&group)]), layout(&[None, None, Some(&only)]));
         let targets = passes(format).map(|p| p.iter().map(|f| Some(ColorTargetState { format: *f, blend: None, write_mask: ColorWrites::ALL })).collect::<Vec<_>>());
@@ -86,27 +97,31 @@ impl Swarm {
         });
         let attributes = vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Unorm8x4, 3 => Uint32];
         let seed = VertexBufferLayout { array_stride: size_of::<Seed>() as u64, step_mode: VertexStepMode::Vertex, attributes: &attributes };
-        let [step, draw] = shaders;
         let make = |label, format| d.create_texture(&TextureDescriptor { label: Some(label), size: Extent3d { width: wide, height: high, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2, format, usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING, view_formats: &[], texture_binding_view_dimension: None }).create_view(&TextureViewDescriptor::default());
         let data = d.create_buffer(&BufferDescriptor { label: Some("swarm"), size: size_of::<Data>() as u64, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST, mapped_at_creation: false });
-        let what = make("swarm: what", TextureFormat::Rgba8Unorm);
-        let half = |k: u32| {
+        let half = |k: u32, what: &TextureView| {
             let (a, b) = (make(if k == 0 { "swarm a0" } else { "swarm a1" }, format), make(if k == 0 { "swarm b0" } else { "swarm b1" }, format));
             fn v(binding: u32, v: &TextureView) -> BindGroupEntry<'_> { BindGroupEntry { binding, resource: BindingResource::TextureView(v) } }
-            let read = d.create_bind_group(&BindGroupDescriptor { label: Some("swarm"), layout: &group, entries: &[BindGroupEntry { binding: 0, resource: data.as_entire_binding() }, v(1, &a), v(2, &b), v(3, &what)] });
+            let read = d.create_bind_group(&BindGroupDescriptor { label: Some("swarm"), layout: &group, entries: &[BindGroupEntry { binding: 0, resource: data.as_entire_binding() }, v(1, &a), v(2, &b), v(3, what)] });
             Half { a, b, read }
         };
-        let halves = [half(0), half(1)];
+        let (what, halves) = taken(d, || { let what = make("swarm: what", TextureFormat::Rgba8Unorm); let halves = [half(0, &what), half(1, &what)]; (what, halves) })?;
         let seeds_group = d.create_bind_group(&BindGroupDescriptor { label: Some("swarm seeds"), layout: &only, entries: &[BindGroupEntry { binding: 0, resource: data.as_entire_binding() }] });
-        Swarm {
-            step_pipe: pipe("swarm step", &full, step, ("whole", "advance"), &[], &targets[0], PrimitiveTopology::TriangleList, false),
-            draw_pipe: pipe("swarm", &full, draw, ("draw", "lit"), &[], &[Some(ColorTargetState { format: gpu.hdr, blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: ColorWrites::ALL })], PrimitiveTopology::TriangleStrip, true),
-            seed_pipe: pipe("swarm seeds", &seeding, draw, ("seed", "sown"), &[Some(seed.clone())], &targets[1], PrimitiveTopology::PointList, false),
-            name_pipe: pipe("swarm names", &seeding, draw, ("seed", "named"), &[Some(seed)], &targets[2], PrimitiveTopology::PointList, false),
+        let (step, draw) = (module(d, 3), module(d, 4));
+        breath().await;
+        let step_pipe = taken(d, || pipe("swarm step", &full, &step, ("whole", "advance"), &[], &targets[0], PrimitiveTopology::TriangleList, false))?;
+        breath().await;
+        let draw_pipe = taken(d, || pipe("swarm", &full, &draw, ("draw", "lit"), &[], &[Some(ColorTargetState { format: hdr, blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: ColorWrites::ALL })], PrimitiveTopology::TriangleStrip, true))?;
+        breath().await;
+        let seed_pipe = taken(d, || pipe("swarm seeds", &seeding, &draw, ("seed", "sown"), &[Some(seed.clone())], &targets[1], PrimitiveTopology::PointList, false))?;
+        breath().await;
+        let name_pipe = taken(d, || pipe("swarm names", &seeding, &draw, ("seed", "named"), &[Some(seed.clone())], &targets[2], PrimitiveTopology::PointList, false))?;
+        Some(Swarm {
+            step_pipe, draw_pipe, seed_pipe, name_pipe,
             seeds: d.create_buffer(&BufferDescriptor { label: Some("swarm seeds"), size: (SEEDS * size_of::<Seed>()) as u64, usage: BufferUsages::VERTEX | BufferUsages::COPY_DST, mapped_at_creation: false }),
             data, seeds_group, halves, what, wide, high, now: 0, next: 0, sown: 0, new: Vec::with_capacity(SEEDS), origin: [0.; 3], shift: [0.; 3], dt: 0.,
             batches: VecDeque::with_capacity(512), longest: 0., time: 0., moved: (0, 0), drawn: (0, 0),
-        }
+        })
     }
 
     pub fn birth(&mut self, b: &Birth) {

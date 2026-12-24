@@ -1,0 +1,234 @@
+//! The place above: that it can be walked, that the yard looks shut and is not, and that every way down goes down.
+
+use gem_core::land::*;
+use gem_core::map::*;
+use gem_core::tuning::DT;
+use gem_core::*;
+
+fn id(f: &Floor, p: (f32, f32)) -> usize { f.idx(p.0, p.1) }
+/// Everywhere feet can go from the start, with these things and walls out of the way.
+fn walked(f: &Floor, without: &[(f32, f32)]) -> Vec<u16> {
+    let mut f = f.clone();
+    for p in without { let i = id(&f, *p); f.flags[i] = 0; f.tiles[i] = Tile::Floor; }
+    f.steps(f.start)
+}
+fn stones() -> Vec<(f32, f32)> { CRACKED.iter().map(|c| (c.0 as f32 + 0.5, c.1 as f32 + 0.5)).collect() }
+
+#[test]
+fn the_ground_is_ground() {
+    let f = Floor::land(LAND);
+    let w = f.w as usize;
+    for i in 0..f.tiles.len() {
+        assert!((LOWEST..=HIGHEST).contains(&f.ground[i]), "{} at {},{}", f.ground[i], i % w, i / w);
+        if f.tiles[i] == Tile::Wall { assert!(f.ceil[i] <= HIGHEST + 0.001 && f.ceil[i] >= f.ground[i]); }
+        if !f.tiles[i].open() { continue; }
+        assert!(f.ceil[i] >= SKY || f.ceil[i] - f.ground[i] > 2. && f.over[i] > f.ceil[i], "no roof over {},{}", i % w, i / w);
+        for j in [i + 1, i + w] {
+            if f.tiles[j].open() { assert!((f.ground[i] - f.ground[j]).abs() <= SLOPE + 0.002, "steep at {},{}", i % w, i / w); }
+            if f.tiles[i] == Tile::Water && f.tiles[j] == Tile::Water { assert_eq!(f.ground[i], f.ground[j]); }
+        }
+    }
+    for r in &f.rooms { assert!(r.w > 0, "{} is nowhere", r.name); }
+}
+
+#[test]
+fn the_yard_is_shut_and_has_three_ways_out() {
+    let f = Floor::land(LAND);
+    let out = (40.5, 50.5);
+    let shut = walked(&f, &[]);
+    assert_eq!(shut[id(&f, out)], u16::MAX);
+    assert!(shut[id(&f, WAYS[0])] < 20, "the way down is {} steps off", shut[id(&f, WAYS[0])]);
+    for way in [stones()[..1].to_vec(), vec![STACKED[0]], vec![STATUE]] {
+        let d = walked(&f, &way);
+        for r in &f.rooms { assert!((0..f.tiles.len()).any(|i| f.room_at[i] == r.id as i16 && d[i] < u16::MAX), "{way:?} does not lead to {}", r.name); }
+        let lost = (0..f.tiles.len()).filter(|&i| f.tiles[i].open() && f.flags[i] & SOLID == 0 && d[i] == u16::MAX).count();
+        let all = d.iter().filter(|d| **d < u16::MAX).count();
+        assert!(all > 4000 && lost * 100 < all, "{lost} tiles cannot be got to, of {all}");
+        println!("{way:?}: {all} tiles; to the second way down {} steps; furthest {}", d[id(&f, WAYS[1])], d.iter().filter(|d| **d < u16::MAX).max().unwrap());
+    }
+}
+
+fn above() -> World { let mut w = World::above(7, Delver::ALL[0]); w.events.clear(); w }
+fn stand(w: &mut World, at: (f32, f32), to: (f32, f32)) { let p = &mut w.player; (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1); p.face = (to.1 - at.1).atan2(to.0 - at.0); }
+
+/// Towards it from where they stand now: what falls may have pushed them aside.
+fn facing(w: &World, to: (f32, f32)) -> Option<f32> { Some((to.1 - w.player.y).atan2(to.0 - w.player.x)) }
+
+#[test]
+fn the_hollow_behind_the_fall_is_dry_and_can_be_walked_to() {
+    let f = Floor::land(LAND);
+    let d = walked(&f, &[STATUE]);
+    let rim = f.ground_at(77., 21.5);
+    for y in 13..=14 { for x in 76..=79 {
+        let i = id(&f, (x as f32 + 0.5, y as f32 + 0.5));
+        assert!(country::behind(x, y) && f.ceil[i] < SKY && f.over[i] > f.ceil[i], "no roof at {x},{y}");
+        assert!(d[i] < u16::MAX, "no way to {x},{y}");
+        assert!((f.ground[i] - country::BEHIND_H).abs() < 0.01 && f.ground[i] > rim, "{} at {x},{y}, the rim is {rim}", f.ground[i]);
+    } }
+    // The stream's bed goes nowhere uphill.
+    let n = 200; let mut last = f32::MAX;
+    for k in 0..=n {
+        let t = k as f32 / n as f32 * 3.; let i = (t as usize).min(2); let (a, b) = (country::STREAM[i + 2], country::STREAM[i + 3]);
+        let g = f.ground[id(&f, (a.0 + (b.0 - a.0) * (t - i as f32), a.1 + (b.1 - a.1) * (t - i as f32)))];
+        if k > 40 { assert!(g <= last + 0.05, "uphill at {k}: {last} to {g}"); }
+        last = last.min(g).max(if k <= 40 { g } else { f32::MIN });
+    }
+}
+
+#[test]
+fn a_run_is_begun_in_a_few_strides() {
+    let mut w = above();
+    for k in 0..240 {
+        w.step(&Input { my: -1., aim: Some(-std::f32::consts::FRAC_PI_2), use_: k % 6 == 0 && w.prompt.as_ref().is_some_and(|p| p.ok), ..Default::default() });
+        if w.depth == 1 { println!("down in {:.1} s", k as f32 * DT); return; }
+    }
+    panic!("still above at {},{}: {:?}", w.player.x, w.player.y, w.prompt);
+}
+
+/// What anybody has from the first minute is enough: a blade, and patience. What breaks differs from seed to seed, and so does
+/// what is left lying in the gap.
+#[test]
+fn a_blade_opens_each_way_out() {
+    let ways = [((48.5, 49.5), stones()[0], (45.5, 49.5)), ((60.5, 56.4), STACKED[0], (60.5, 59.5)), ((63.4, 52.5), STATUE, (66.5, 52.5))];
+    let mut stuck = vec![];
+    for (from, at, beyond) in ways {
+        let mut took = vec![];
+        for seed in 1..=40 {
+            let mut w = World::above(seed, Delver::ALL[0]);
+            w.events.clear();
+            stand(&mut w, from, at);
+            let way = w.player.face;
+            let i = w.floor.idx(at.0, at.1);
+            let mut k = 0;
+            while w.floor.flags[i] & SOLID != 0 && k < 60 * 60 { let aim = facing(&w, at); w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); w.events.clear(); k += 1; }
+            if k == 60 * 60 { stuck.push(format!("seed {seed}: {at:?} holds")); continue; }
+            took.push(k as f32 * DT);
+            let off = |w: &World| (w.player.x - beyond.0).hypot(w.player.y - beyond.1);
+            // Six seconds: a stump has to be leaned on before it gives, and the slowest took 4.4.
+            // Straight on, and back to the middle of the gap when something pushes them out of it, as anybody would.
+            let (c, n) = (way.cos(), way.sin());
+            for _ in 0..360 {
+                let aside = ((at.1 - w.player.y) * c - (at.0 - w.player.x) * n).clamp(-0.5, 0.5);
+                w.step(&Input { mx: c - n * aside, my: n + c * aside, aim: Some(way), ..Default::default() });
+                w.events.clear();
+                if off(&w) < 0.8 { break; }
+            }
+            if off(&w) >= 1.5 { stuck.push(format!("seed {seed}: {at:?} is open, but stuck at {:.2},{:.2}", w.player.x, w.player.y)); }
+        }
+        took.sort_by(f32::total_cmp);
+        println!("{at:?} opens after {:?} to {:?} s, on {} of 40 seeds", took.first(), took.last(), took.len());
+    }
+    assert!(stuck.is_empty(), "{} of 120:\n{}", stuck.len(), stuck.join("\n"));
+}
+
+#[test]
+fn nothing_hurries_or_hunts_up_here() {
+    let mut w = above();
+    for _ in 0..60 * 120 { w.step(&Input::default()); }
+    assert!(w.heat == 0. && w.alarm == 0. && w.toll == 0 && w.phase == Phase::Play && w.stats.lives_lost == 0);
+    assert!(!w.mobs.iter().any(|m| matches!(m.kind, MobKind::Warden | MobKind::Harrier | MobKind::Cutpurse | MobKind::Reaper)));
+    let again = World::resume(w.checkpoint()).expect("a save from up here loads");
+    assert!(again.is_above());
+    assert!(w.floor.under_sky(START.0, START.1) && !w.floor.under_sky(WAYS[0].0, WAYS[0].1) && !World::new(3, Delver::ALL[0]).floor.under_sky(20., 20.));
+}
+
+/// Goes by a stair, as somebody standing at it would.
+fn take(w: &mut World, k: usize) {
+    let t = w.floor.things[k].clone();
+    let o = t.out();
+    stand(w, (t.x + o.0 * 1.2, t.y + o.1 * 1.2), (t.x, t.y));
+    let depth = w.depth;
+    for n in 0..240 { w.step(&Input { aim: Some(w.player.face), use_: n % 6 == 3, ..Default::default() }); if w.depth != depth { return; } }
+    panic!("the stair at {},{} on {depth} of {} does nothing: {:?}, {:?}", t.x, t.y, w.seed, w.prompt, w.player.act);
+}
+fn stair(w: &World, n: i32) -> usize { w.floor.things.iter().position(|t| t.kind == ThingKind::Stairs && t.n == n).unwrap_or_else(|| panic!("no stair {n} on {} of {}", w.depth, w.seed)) }
+
+/// Down each way and up it again: it comes out where it went in, and there is a way to the toll from wherever it comes in.
+#[test]
+fn each_way_goes_both_ways() {
+    use gem_core::ways::{DEEP, UP};
+    let mut near = vec![];
+    for seed in 1..=60 { for by in 0..WAYS.len() {
+        let mut w = World::above(seed, Delver::ALL[0]);
+        let k = stair(&w, by as i32);
+        take(&mut w, k);
+        assert_eq!(w.depth, DEEP[by]);
+        let f = &w.floor;
+        let steps = f.steps(w.floor.start);
+        assert!(steps[id(f, f.exit)] < u16::MAX, "seed {seed} way {by}: no way on");
+        if by > 0 {
+            assert_ne!(f.rooms[f.room_of(f.start.0, f.start.1) as usize].kind, RoomKind::Start);
+            let off = |m: &Mob| (m.x - f.start.0).hypot(m.y - f.start.1);
+            if let Some(m) = w.mobs.iter().find(|m| m.fightable() && off(m) < 5.) { panic!("seed {seed} way {by}: a {:?} waits {:.1} from the stair", m.kind, off(m)); }
+            near.extend(w.mobs.iter().filter(|m| m.kind == MobKind::Warden).map(|m| off(m) as i32));
+        }
+        let again = World::resume(w.checkpoint()).expect("loads");
+        assert_eq!((again.floor.start, again.ways, again.floor.things.len()), (w.floor.start, w.ways, w.floor.things.len()));
+        let k = stair(&w, UP + by as i32);
+        w.player.gems = 3;
+        take(&mut w, k);
+        assert!(w.is_above() && (w.player.x - WAYS[by].0).hypot(w.player.y - WAYS[by].1) < 0.5 && w.phase == Phase::Descend);
+        // A second time is another dungeon, with what one starts with.
+        let k = stair(&w, 0);
+        for _ in 0..240 { w.step(&Input::default()); }
+        take(&mut w, k);
+        assert!(w.seed != seed && w.player.gems == Delver::ALL[0].info().gems && w.ways.dives == 2);
+    } }
+    near.sort();
+    println!("tiles from the back stair to the Warden: {near:?}");
+    assert!(near[0] >= 12, "it is waiting at the back door: {near:?}");
+}
+
+/// What was opened stays open, through a dive and through a save.
+#[test]
+fn an_opened_wall_stays_open() {
+    let mut w = above();
+    stand(&mut w, (60.5, 56.4), STACKED[0]);
+    let aim = Some(w.player.face);
+    for k in 0..240 { w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); }
+    let k = stair(&w, 1);
+    take(&mut w, k);
+    let mut w = World::resume(w.checkpoint()).unwrap();
+    let k = stair(&w, gem_core::ways::UP + 1);
+    take(&mut w, k);
+    let d = w.floor.steps(START);
+    assert!(d[id(&w.floor, WAYS[1])] < u16::MAX, "the crates are back: {:?}", w.ways);
+}
+
+/// A floor of a run that did not begin above is just what it was.
+#[test]
+fn no_stair_goes_up_where_there_is_no_above() {
+    let w = World::new(5, Delver::ALL[0]);
+    assert_eq!(w.floor.things.iter().filter(|t| t.kind == ThingKind::Stairs).count(), 1);
+    assert!(!w.checkpoint().contains("ways="));
+}
+
+#[test]
+fn a_picture_of_it() {
+    let f = Floor::land(LAND);
+    for y in 0..f.h { println!("{}", (0..f.w).map(|x| { let i = (y * f.w + x) as usize; match f.tiles[i] { Tile::Void => ' ', Tile::Wall if f.soil[i] == Soil::Rock => '^', Tile::Wall => '#', Tile::Water => if f.flags[i] & SOLID != 0 { '=' } else { '~' }, _ if f.flags[i] & SOLID != 0 => 'o', _ if f.soil[i] == Soil::Path => ',', _ if f.ceil[i] < SKY => ':', _ => ['y', 'g', '.', 'w', 'f', 'l', 'v', 'm', 'c', 's'][f.room_at[i] as usize] } }).collect::<String>()); }
+}
+
+/// Whatever the statue breaks into, the way it stood in can be gone through.
+#[test]
+fn what_is_left_of_the_statue_is_not_in_the_way() {
+    for seed in 1..=40 {
+        let mut w = World::above(seed, Delver::ALL[0]);
+        stand(&mut w, (63.4, 52.5), STATUE);
+        let (aim, at) = (Some(w.player.face), w.floor.idx(STATUE.0, STATUE.1));
+        for k in 0..60 * 120 { if w.floor.flags[at] & SOLID == 0 { break; } let aim = facing(&w, STATUE); w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); }
+        // Whoever walks there keeps to the middle: the gap is hardly wider than they are.
+        for _ in 0..60 * 6 { if w.player.x > 65.5 { break; } w.step(&Input { mx: 1., my: (STATUE.1 - w.player.y).clamp(-0.5, 0.5), aim, ..Default::default() }); }
+        assert!(w.player.x > 65.5, "seed {seed}: stuck at {},{}", w.player.x, w.player.y);
+    }
+}
+
+/// A lit bomb, a scream of iron: down there the Warden would have the scent. Up here there is no Warden to have it.
+#[test]
+fn no_noise_rouses_anything_above_ground() {
+    let mut w = above();
+    w.player.items = vec![Item::Dread, Item::Rattle];
+    for place in 0..2 { w.use_item(place); }
+    assert!(w.player.items.is_empty() && w.alarm == 0., "{}", w.alarm);
+    assert!(!w.notice.contains("Warden has your scent"), "{}", w.notice);
+}

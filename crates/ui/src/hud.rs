@@ -11,8 +11,10 @@ use crate::*;
 use gem_core::map::MobKind;
 use gem_core::tuning::{self, ALARM_MAX};
 use gem_core::{Charge, Ev, Event, Mode};
+use gem_matter::breaks::Breaks;
+use std::borrow::Cow;
 
-struct Caption { ev: Ev, text: &'static str, x: f32, y: f32, t: f32 }
+struct Caption { ev: Ev, text: Cow<'static, str>, x: f32, y: f32, t: f32 }
 
 pub struct Hud {
     captions: Vec<Caption>, pub clock: f32,
@@ -25,11 +27,12 @@ pub struct Hud {
     /// How far down the lines at the top of the screen reach, for whatever comes under them.
     pub low: f32, /// How much of a fire is close by, 0..=1.
     pub warm: f32, /// Where the inspector starts, or the way into it.
-    pub panel_y: f32,
+    pub panel_y: f32, /// The wound last heard of, and how long ago.
+    pub ail: Option<(gem_core::wounds::Ail, f32)>,
 }
 
 impl Default for Hud {
-    fn default() -> Hud { Hud { captions: vec![], clock: 0., met: false, oil: 0., gems: 0, lives: 0, chase: 0., gems_t: 9., lives_t: 9., grin: 9., hurt: 9., hit: 9., kill: 9., hurt_at: (0., 0.), hunter: (0., 0.), low: 8., warm: 0., panel_y: 8. } }
+    fn default() -> Hud { Hud { captions: vec![], clock: 0., met: false, oil: 0., gems: 0, lives: 0, chase: 0., gems_t: 9., lives_t: 9., grin: 9., hurt: 9., hit: 9., kill: 9., hurt_at: (0., 0.), hunter: (0., 0.), low: 8., warm: 0., panel_y: 8., ail: None } }
 }
 
 /// What a sound says when captions are on, and how far off it still deserves a line.
@@ -38,26 +41,52 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
     Some(match e {
         WardenStep => ("heavy steps", 13.), WardenSpots => ("the Warden roars", 40.), WardenLoses => ("the Warden loses you", 40.), WardenSwing => ("iron swings", 8.), WardenReturns => ("something large stands up", 99.),
         SentrySees => ("a sentry hums at you", 14.), SentryAlarm => ("a sentry shrieks", 40.), BatsStir => ("wings shifting", 12.), BatsBurst => ("bats, all at once", 30.),
-        ThiefCome => ("small feet, running", 30.), ThiefTakes => ("a gem, going", 30.), ReaperComes => ("a scythe drags", 99.), HarrierCome => ("wingbeats overhead", 99.), HarrierDive => ("it dives", 20.),
-        BoneRise => ("bones getting up", 14.), BoneSwing => ("a pick swings", 8.), Gather => ("something draws itself together", 8.), KeeperSwing => ("a halberd turns", 10.), KeeperRises => ("the Keeper stands", 20.), RatSqueak => ("a rat squeals", 10.), ToadCroak => ("a toad croaks", 10.),
+        ThiefCome => ("small feet, running", 30.), ThiefTakes => ("a gem, taken", 30.), ReaperComes => ("a scythe drags", 99.), HarrierCome => ("wingbeats overhead", 99.), HarrierDive => ("it dives", 20.),
+        BoneRise => ("bones getting up", 14.), BoneSwing => ("a pick swings", 8.), Gather => ("something draws itself together", 8.), Hollow => ("a knock, and it is hollow", 8.), Seep => ("something running away behind stone", 6.), KeeperSwing => ("a halberd turns", 10.), KeeperRises => ("the Keeper stands", 20.), RatSqueak => ("a rat squeals", 10.), ToadCroak => ("a toad croaks", 10.),
         WispCalls => ("a voice, calling", 24.), Draft => ("a draft, whistling", 8.), Dart => ("a dart, loosed", 12.), SpikesArm => ("spikes grinding", 6.), FlagCrack => ("the floor cracks", 6.),
         BarHit => ("planks splintering", 40.), GrateDrop => ("a grate slams", 30.), GrateLift => ("a grate lifts", 14.), BombTick => ("a fuse, hissing", 14.), Boom => ("an explosion", 99.), DoorFall => ("a door falling in", 20.), WallFall | RoofFall => ("stone coming down", 24.), PillarGives => ("stone groaning overhead", 16.), Echo => ("a clatter, far off", 99.),
-        SnareSprung => ("a wire snaps tight", 40.), BossStrike => ("the floor is struck", 99.), HeatUp => ("the whole floor shifts", 99.), HuskRise => ("something wet stands up", 16.), Knit => ("a wound closing", 8.), Ignite => ("fire taking hold", 14.), Freeze => ("water, creaking", 8.), IceBreaks => ("ice breaking", 12.), Pull => ("the Warden, breathing in", 6.),
+        SnareSprung => ("a wire snaps tight", 40.), BossStrike => ("the floor is struck", 99.), CrownLoses => ("a great plate, falling", 99.), CrownReels => ("something huge, dragging stone", 99.), HeatUp => ("the whole floor shifts", 99.), HuskRise => ("something wet stands up", 16.), Knit => ("a wound closing", 8.), Ignite => ("fire taking hold", 14.), Freeze => ("water, creaking", 8.), IceBreaks => ("ice breaking", 12.), Pull => ("the Warden, breathing in", 6.),
+        Wound => ("your own breath, catching", 2.), Eased => ("your breath, easing", 2.),
+        Holds => ("the roof, settling", 12.),
+        PieceDown => ("something heavy coming down", 14.), ComesApart => ("something breaking", 14.),
+        Sicken => ("somebody retching", 8.), Soothe => ("a wound closing", 8.), Cough => ("coughing", 10.), Flash => ("the air going off", 40.),
+        Wake => ("iron straightening itself", 12.), Devour => ("something being swallowed", 8.),
+        Groan => ("something creaks, giving way", 8.),
+        Knock => ("a knock on iron", 99.),
+        Tread => ("footsteps, after you", 9.),
         Swell => ("something stretching", 6.), Burst => ("a soft burst", 12.),
         Grind => ("stone, going over stone", 14.), Ratchet => ("clockwork, ticking", 12.), Slosh => ("something wet, dragging itself", 9.),
+        GroundCracks => ("the ground, cracking", 9.), GroundGives => ("ground falling in", 24.), TrapBreaks => ("a trap, coming apart", 8.), TrapJams => ("a trap, straining", 8.), BarsGive => ("bars giving", 14.), PanMoves => ("a weight on stone", 9.),
+        Cry => ("a small cry", 9.), Click => ("clicking, and then a silence", 12.), Clamp => ("a shell, shutting on stone", 7.), Thunder => ("thunder", 60.),
         Seethe => ("slag, spitting", 11.), Shiver => ("glass, singing under its breath", 12.), Rustle => ("dry stems, moving", 9.), Clatter => ("boards, knocking together", 9.),
-        Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.), _ => return None,
+        Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.),
+        Toll => ("a great bell", 99.),
+        Flood => ("a gate gives, and something is coming", 30.), Creak => ("wood, straining", 12.),
+        _ => return None,
     })
 }
 
 impl Hud {
+    #[cfg(test)]
+    pub fn captioned(&self) -> Vec<&str> { self.captions.iter().map(|c| &*c.text).collect() }
     pub fn events(&mut self, w: &World, events: &[Event]) {
         for e in events {
-            match e.kind { Ev::Hurt => (self.hurt, self.hurt_at) = (0., (e.x, e.y)), Ev::Hit => self.hit = 0., Ev::Kill => self.kill = 0., _ => {} }
-            let Some((text, far)) = caption(e.kind) else { continue };
+            match e.kind { Ev::Hurt => (self.hurt, self.hurt_at) = (0., (e.x, e.y)), Ev::Hit => self.hit = 0., Ev::Kill => self.kill = 0., Ev::Wound => self.ail = gem_core::wounds::Ail::ALL.get(e.cells as usize).map(|a| (*a, 0.)), _ => {} }
+            let Some((text, far)) = caption(e.kind).or((e.kind == Ev::Shift && e.n > 0.5).then_some(("something loose inside", 6.))) else { continue };
             if (e.x - w.player.x).hypot(e.y - w.player.y) > far { continue; }
+            // Whoever minds its own business may walk about.
+            if e.kind == Ev::Tread && !w.mobs.iter().any(|m| m.id as u64 == e.cells && m.mode == gem_core::Mode::Chase) { continue; }
+            // Crumbs patter all the time.
+            if e.kind == Ev::PieceDown && (e.cells as f32) < tuning::shards::LIGHT { continue; }
+            let text = match e.kind {
+                Ev::Toll if e.n < 0.5 => "a hum, low, in the stone",
+                Ev::ComesApart => match gem_matter::Stuff::ALL.get(e.n as usize).map(|s| s.breaks()) { _ if e.n as usize == gem_matter::Stuff::Bone as usize => "bone breaking", Some(Breaks::Blocks) => "stone breaking", Some(Breaks::Splinters) => "wood breaking", Some(Breaks::Shatters) => "something shattering", _ => text },
+                _ => text,
+            };
+            // The Warden's count is counted along.
+            let text = if e.kind == Ev::Knock { Cow::Owned(format!("{text}: {}", e.n as u32)) } else { Cow::Borrowed(text) };
             // The same sound again only moves its line.
-            if let Some(c) = self.captions.iter_mut().find(|c| c.ev == e.kind) { (c.x, c.y, c.t) = (e.x, e.y, c.t.min(0.3)); continue; }
+            if let Some(c) = self.captions.iter_mut().find(|c| c.ev == e.kind) { (c.text, c.x, c.y, c.t) = (text, e.x, e.y, c.t.min(0.3)); continue; }
             if self.captions.len() >= 4 { self.captions.remove(0); }
             self.captions.push(Caption { ev: e.kind, text, x: e.x, y: e.y, t: 0. });
         }
@@ -66,14 +95,14 @@ impl Hud {
 
 /// A button on the pad, by its name on the glyph.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PadButton { A, B, X, Y, Lb, Rb, Lt, Rt, Up, Right, Down, Left, Start, Back, LeftStick, RightStick, LeftClick, /// The right bumper while the left one is held.
-    BothB }
+pub enum PadButton { A, B, X, Y, Lb, Rb, Lt, Rt, Up, Right, Down, Left, Start, Back, LeftStick, RightStick, LeftClick, /// The right stick pressed, and kept down.
+    RightHold }
 /// The pad layout every prompt assumes; the shell reads its pad through this too, so the two cannot disagree.
-/// Not binds: Start pauses, and pressing the right stick opens the map. In menus A accepts and B goes back.
+/// Not binds: Start pauses, and a click of the right stick opens the map. In menus A accepts and B goes back.
 pub fn pad_button(b: Bind) -> PadButton {
     use PadButton::*;
     match b {
-        Bind::Up | Bind::Down | Bind::Left | Bind::Right => LeftStick, Bind::Use => A, Bind::Attack => Rt, Bind::Shove => Lt, Bind::Lamp => X, Bind::Bar => B, Bind::Mark => BothB, Bind::Power => Rb,
+        Bind::Up | Bind::Down | Bind::Left | Bind::Right => LeftStick, Bind::Use => A, Bind::Attack => Rt, Bind::Shove => Lt, Bind::Lamp => X, Bind::Bar => B, Bind::Mark => RightHold, Bind::Power => Rb,
         Bind::Sprint => Lb, Bind::DropKey => LeftClick, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y,
     }
 }
@@ -97,7 +126,7 @@ pub fn pad_glyph(pen: &mut Pen, x: f32, y: f32, b: PadButton) -> f32 {
     match b {
         A => { face_button(pen, x, y, "A"); 11. } B => { face_button(pen, x, y, "B"); 11. } X => { face_button(pen, x, y, "X"); 11. } Y => { face_button(pen, x, y, "Y"); 11. }
         Lb => word(Nine::Pad, "LB"), Rb => word(Nine::Pad, "RB"), Lt => word(Nine::Trigger, "LT"), Rt => word(Nine::Trigger, "RT"),
-        LeftStick => { face_button(pen, x, y, "L"); 11. } RightStick => { face_button(pen, x, y, "R"); 11. } LeftClick => word(Nine::Pad, "L3"), BothB => { word(Nine::Pad, "LB"); pen.nine(Nine::Pad, r(x + 18., y, 17., 12.), WHITE); let w = pen.width("RB"); pen.text(x + 18. + ((17. - w) / 2.).ceil(), y + 2., "RB", WHITE, On::Bare); 35. }
+        LeftStick => { face_button(pen, x, y, "L"); 11. } RightStick => { face_button(pen, x, y, "R"); 11. } LeftClick => word(Nine::Pad, "L3"), RightHold => { word(Nine::Pad, "R3"); pen.text(x + 20., y + 2., "hold", TEXT, On::Shade); 20. + pen.width("hold") }
         Start => { pen.icon(Icon::PadStart, x, y + 2.); 13. } Back => { pen.icon(Icon::PadBack, x, y + 2.); 13. }
         Up | Right | Down | Left => {
             pen.icon(Icon::PadDpad, x, y + 1.);
@@ -109,7 +138,7 @@ pub fn pad_glyph(pen: &mut Pen, x: f32, y: f32, b: PadButton) -> f32 {
         }
     }
 }
-pub fn pad_width(b: PadButton) -> f32 { use PadButton::*; match b { Lb | Rb | Lt | Rt | LeftClick => 17., BothB => 35., Start | Back => 13., _ => 11. } }
+pub fn pad_width(b: PadButton) -> f32 { use PadButton::*; match b { Lb | Rb | Lt | Rt | LeftClick => 17., RightHold => 38., Start | Back => 13., _ => 11. } }
 /// Mouse buttons are drawn, not named: the shell calls them "Left mouse" and "Right mouse".
 fn mouse(name: &str) -> Option<Icon> { match name { "Left mouse" => Some(Icon::MouseL), "Right mouse" => Some(Icon::MouseR), _ => None } }
 
@@ -129,8 +158,7 @@ pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f3
 /// How much of a swing or a shove is still to recover, 1 to 0.
 pub fn recovering(w: &World, shove: bool) -> f32 {
     let p = &w.player;
-    let k = p.weapon.info();
-    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY) } else { (p.ready_at - w.time, k.windup + k.recovery) };
+    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY * p.wounds.soreness()) } else { (p.ready_at - w.time, p.gear.bound.takes(p.weapon, p.wounds.slowness())) };
     (left / full).clamp(0., 1.)
 }
 /// Where the corner map sits.
@@ -169,14 +197,18 @@ impl Ui {
         if let Some(at) = hunter { h.hunter = at; }
 
         self.marks.watch(w, &mut self.hints, dt);
+        if s.marks { self.knowhow.watch(w, &ctx.records.learnt, dt); }
         self.hunted(ctx, w, s, pen);
         self.sights(ctx, w, s, pen);
+        self.power.watch(w, dt);
+        self.power_sight(ctx, w, pen);
 
         // ---------------------------------------- top left: what is in your blood
         let (x, mut y) = (8., 8.);
         for (icon, name, until, full, c) in [(Icon::Swift, "Swift", p.swift_until, tuning::SWIFT_S, GOLD), (Icon::Mire, "Mired", p.mire_until, tuning::MIRE_S, [150, 200, 110, 255]), (Icon::Gloom, "Gloom", p.gloom_until, tuning::GLOOM_S, VIOLET)] {
             let left = until - w.time;
             if left <= 0. { continue; }
+            pen.rect(r(x - 4., y - 3., 76., 17.), fade(INK, 0.9));
             pen.icon(icon, x, y + 1.);
             pen.text(x + 12., y, name, c, On::World);
             pen.text(x + 44., y, &format!("{}s", left.ceil() as i32), TEXT, On::World);
@@ -191,61 +223,79 @@ impl Ui {
         // ---------------------------------------- top right: the map, the mood of the floor
         let map_at = corner(ctx);
         self.corner_map(ctx, w, s, pen, map, map_at);
-        let band = tuning::heat_band(w.heat);
         let mut y = map_at.bottom() + 5.;
-        // Six teeth for the alarm, filled from the left, and the same thing in words.
-        let teeth = (w.alarm.round() as i32).clamp(0, ALARM_MAX as i32);
-        for i in 0..ALARM_MAX as i32 { pen.icon(if i < teeth { Icon::HeatOn } else { Icon::HeatOff }, map_at.right() - 42. + i as f32 * 7., y); }
-        y += 11.;
-        let c = [DIM, TEXT, ORANGE, [250, 126, 84, 255], RED][band];
-        pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, &crate::satchel::heading(w.heat_name()), c, On::World);
-        y += LINE;
-        if !w.warden_says.is_empty() { pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, w.warden_says, if hunter.is_some() { RED } else { DIM }, On::World); }
-        y += LINE + 3.;
+        // Above ground there is no floor to rouse.
+        if !w.floor.is_land() {
+            let band = tuning::heat_band(w.heat);
+            // What the floor makes of you is beside the point while something has you, unless it is as bad.
+            let hunted = hunter.is_some() || w.mobs.iter().any(|m| !m.gone && m.fightable() && matches!(m.mode, Mode::Chase | Mode::Windup | Mode::Attack));
+            let mood = if hunted && band < 3 { String::new() } else { crate::satchel::heading(w.heat_name()) };
+            let c = [DIM, TEXT, ORANGE, [250, 126, 84, 255], RED][band];
+            let says = [(mood.as_str(), c), (w.warden_says, if hunter.is_some() { RED } else { DIM })].into_iter().filter(|l| !l.0.is_empty());
+            // Dark enough behind them that they read over any room, a white one too.
+            let wide = says.clone().map(|l| pen.width(l.0)).fold(42., f32::max);
+            pen.rect(r(map_at.right() - wide - 4., y - 2., wide + 7., 12. + LINE * says.clone().count() as f32), fade(INK, 0.9));
+            // Six flames for the alarm, filled from the left: how much noise it has heard, and how fast the Warden comes.
+            let lit = (w.alarm.round() as i32).clamp(0, ALARM_MAX as i32);
+            for i in 0..ALARM_MAX as i32 { pen.icon(if i < lit { Icon::HeatOn } else { Icon::HeatOff }, map_at.right() - 42. + i as f32 * 7., y); }
+            y += 11.;
+            for (line, c) in says { pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, line, c, On::World); y += LINE; }
+            y += 3.;
+        }
 
         // ---------------------------------------- top middle: which way, then whatever is trying to kill you by the clock
         self.compass(ctx, w, pen, r((ctx.w / 2.).round() - 66., 6., 132., 13.));
         let bw = if tall { ctx.w - 16. } else { (ctx.w - 330.).clamp(130., 240.) };
         let mut top = r(((ctx.w - bw) / 2.).round(), if tall { 118. } else { 29. }, bw, 30.);
         if let Some(b) = &w.boss {
-            pen.line(top.top(10.), Al::Mid, "The Crown Warden", PALE, On::World);
+            pen.line(top.top(10.), Al::Mid, "The Crown Warden", PALE, On::Strip);
             bar(pen, top.top(8.), b.hp as f32 / b.max.max(1) as f32, [196, 44, 48, 255]);
             top.top(3.);
             if b.warning {
-                pen.line(top.top(10.), Al::Mid, if b.outer { "Get in close" } else { "Get back" }, ORANGE, On::World);
+                pen.line(top.top(10.), Al::Mid, match b.crown.by { gem_core::minds::Move::Ram => "Step aside", _ if b.outer => "Get in close", _ => "Get back" }, ORANGE, On::Strip);
                 bar(pen, top.top(4.).pad((bw / 4.).round(), 0.), b.progress, ORANGE);
-            }
+            } else if w.mobs.iter().any(|m| m.kind == gem_core::map::MobKind::Crown && m.mode != gem_core::Mode::Dead && m.blind()) { pen.line(top.top(10.), Al::Mid, "It is feeling about for you", DIM, On::Strip); }
             top.top(4.);
         }
         if let Some(a) = &w.arena {
             let armed = w.time >= a.from;
-            pen.line(top.top(10.), Al::Mid, if armed { "Walk with the gap" } else { "The doors are down" }, PALE, On::World);
-            bar(pen, top.top(6.), if armed { (a.until - w.time) / (a.until - a.from).max(0.1) } else { 1. }, ORANGE);
+            // What lasts for as long as its fire does has no end to show.
+            let lasts = a.until == f32::MAX;
+            pen.line(top.top(10.), Al::Mid, if armed { "Walk with the gap" } else if lasts { "Fire is coming out of it" } else { "It begins to turn" }, PALE, On::Strip);
+            if !lasts { bar(pen, top.top(6.), if armed { (a.until - w.time) / (a.until - a.from).max(0.1) } else { 1. }, ORANGE); }
             top.top(4.);
         }
         if let Some(m) = &w.memory && m.room == p.room && !m.order.is_empty() {
             let line = if m.playing { "Watch the plates".to_string() } else { format!("Plate {} of {}", (m.expect + 1).min(m.order.len()), m.order.len()) };
-            pen.line(top.top(13.), Al::Mid, &line, VIOLET, On::World);
+            pen.line(top.top(13.), Al::Mid, &line, VIOLET, On::Strip);
         }
-        // The newest line of narration, up here where no hand can cover it.
+        // One voice at a time: what is happening now, then the newest line of narration, then what there is to learn. A
+        // clock over the player's head has the place to itself, and a lesson waits for it.
         let age = w.time - w.notice_at;
-        if !w.notice.is_empty() && (0. ..6.).contains(&age) {
-            let side = aside.max(map_at.w + if touch { 40. } else { 12. });
-            let nw = if tall { ctx.w - 24. } else { (ctx.w - side * 2.).min(320.) };
+        let quiet = w.notice.is_empty() || !(0. ..6.).contains(&age);
+        self.hints.hold = w.boss.is_some() || w.arena.is_some() || w.memory.as_ref().is_some_and(|m| m.room == p.room && !m.order.is_empty());
+        let (line, new) = self.hints.say(w, &ctx.records.learnt, ctx.records.runs, quiet, dt);
+        let line = line.map(|(l, k)| (l.to_string(), k));
+        let button = self.hints.button;
+        if let Some(id) = new { acts.push(Action::Told(id)); }
+        // Up here, where no hand can cover it.
+        let nw = if tall { ctx.w - 24. } else { (ctx.w - aside.max(map_at.w + if touch { 40. } else { 12. }) * 2.).min(320.) };
+        let said = r(((ctx.w - nw) / 2.).round(), top.y, nw, 0.);
+        if let Some((line, k)) = &line {
+            let nh = pen.height(line, nw);
+            pen.alpha = *k;
+            pen.para(R { h: nh, ..said }, Al::Mid, line, crate::matter::ETHER, On::Strip);
+            top.top(nh + 4.);
+            // The button it speaks of, under it.
+            if let Some(b) = button {
+                let gw = bind_glyph(pen, ctx, s, b, 0., 0., false);
+                if gw > 0. { bind_glyph(pen, ctx, s, b, ((ctx.w - gw) / 2.).round(), top.y, true); top.top(17.); }
+            }
+            pen.alpha = 1.;
+        } else if !quiet {
             let nh = pen.height(&w.notice, nw);
             pen.alpha = ease(age / 0.25) * (1. - smooth((age - 5.2) / 0.8));
-            pen.para(r(((ctx.w - nw) / 2.).round(), top.y, nw, nh), Al::Mid, &w.notice, TEXT, On::World);
-            pen.alpha = 1.;
-            top.top(nh + 4.);
-        }
-        let quiet = w.notice.is_empty() || !(0. ..6.).contains(&age);
-        let (line, new) = self.hints.say(w, &ctx.records.learnt, ctx.records.runs, quiet, dt);
-        if let Some(id) = new { acts.push(Action::Told(id)); }
-        if let Some((line, k)) = line {
-            let nw = if tall { ctx.w - 24. } else { (ctx.w - aside.max(map_at.w + if touch { 40. } else { 12. }) * 2.).min(320.) };
-            let nh = pen.height(line, nw);
-            pen.alpha = k;
-            pen.para(r(((ctx.w - nw) / 2.).round(), top.y, nw, nh), Al::Mid, line, crate::matter::ETHER, On::World);
+            pen.para(R { h: nh, ..said }, Al::Mid, &w.notice, TEXT, On::Strip);
             pen.alpha = 1.;
             top.top(nh + 4.);
         }
@@ -255,7 +305,13 @@ impl Ui {
         self.status(ctx, w, s, pen, touch);
         if touch { self.touch_overlay(ctx, w, pen); }
         pen.layer();
-        if let Some(q) = &w.prompt { self.prompt(ctx, s, pen, q, aside); }
+        if let Some(q) = &w.prompt {
+            // Where there is a choice, Use asks.
+            let asks = w.bench_asks().filter(|b| b.jobs.iter().any(|j| j.can.is_ok() && j.work != gem_core::craft::Work::Snuff)).map(|_| gem_core::Prompt { text: "Choose what to do with your edge".into(), ..q.clone() });
+            // Never over a face.
+            let faced = w.mobs.iter().any(|m| gem_core::folk::is(m.kind) && (m.x - q.x).hypot(m.y - q.y) < 0.3);
+            self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), aside, if faced { ctx.h * 0.2 } else { 19. });
+        }
     }
 
     fn corner_map(&mut self, ctx: &Ctx, w: &World, s: &Settings, pen: &mut Pen, map: &mut MapImage, at: R) {
@@ -283,14 +339,16 @@ impl Ui {
     }
 
     /// What Use would do, just under the crosshair.
-    fn prompt(&self, ctx: &Ctx, s: &Settings, pen: &mut Pen, q: &gem_core::Prompt, aside: f32) {
+    fn prompt(&self, ctx: &Ctx, s: &Settings, pen: &mut Pen, q: &gem_core::Prompt, aside: f32, under: f32) {
         let gw = if q.ok { bind_glyph(pen, ctx, s, Bind::Use, 0., 0., false) } else { 7. };
         let lead = if gw > 0. { gw + 5. } else { 0. };
         let most = (ctx.w - 24f32.max(aside * 2.)).min(290.) - lead - 12.;
         let mut tw = 0f32;
         let n = pen.wrap(&q.text, most, |l| tw = tw.max(pen.width(l)));
         let (bw, bh) = (tw + lead + 12., (n as f32 * LINE + 6.).max(17.));
-        let b = r(((ctx.w - bw) / 2.).round(), (ctx.h / 2.).round() + 19., bw, bh);
+        let b = r(((ctx.w - bw) / 2.).round(), (ctx.h / 2. + under).round(), bw, bh);
+        // What is refused is said in a dim colour, and the tag alone lets too much through for that.
+        pen.rect(b.inset(1.), fade(INK, 0.6));
         pen.nine(Nine::Tag, b, WHITE);
         let ty = b.y + ((bh - n as f32 * LINE) / 2.).floor() + 1.;
         if q.ok { bind_glyph(pen, ctx, s, Bind::Use, b.x + 6., b.y + ((bh - 13.) / 2.).floor(), true); } else { pen.icon(Icon::Cross, b.x + 6., b.y + (bh / 2.).floor() - 3.); }
@@ -302,13 +360,13 @@ impl Ui {
             c.t += dt;
             pen.alpha = ease(c.t / 0.15) * (1. - smooth((c.t - 2.) / 0.5));
             let (dx, dy) = (c.x - w.player.x, c.y - w.player.y);
-            let tw = pen.width(c.text);
+            let tw = pen.width(&c.text);
             pen.nine(Nine::Tag, r(ctx.w - 6. - tw - 20., y, tw + 20., 13.), WHITE);
             // Up is ahead of you, down is behind.
             let a = bearing(ctx, w, c.x, c.y);
             let icon = if dx.hypot(dy) < 1.5 { Icon::Dot } else if a.sin().abs() > a.cos().abs() { if a.sin() > 0. { Icon::ArrowR } else { Icon::ArrowL } } else if a.cos() > 0. { Icon::ArrowU } else { Icon::ArrowD };
             pen.icon_mid(icon, r(ctx.w - 18., y, 11., 13.), WHITE);
-            pen.text(ctx.w - 6. - tw - 16., y + 3., c.text, TEXT, On::Shade);
+            pen.text(ctx.w - 6. - tw - 16., y + 3., &c.text, TEXT, On::Shade);
             pen.alpha = 1.;
             y += 14.;
         }

@@ -1,0 +1,457 @@
+//! What is there and is not said. A hollow behind a wall, something inside something else, ore in the rock, and rooms where
+//! something has happened. Nothing here is a marker: each of them is in the world as it says it is, and can be found by
+//! striking, pushing, pouring, by watching a flame, or by looking at the map and wondering what is in between.
+//!
+//! All of it is drawn from the finished floor and a seed of its own, so a floor is the same with it or without, and nothing
+//! the way down asks for is ever in it.
+
+use crate::building::{SIDES, Weak};
+use crate::data::roll_item;
+use crate::ether::Grain;
+use crate::map::*;
+use crate::nav::clear;
+use crate::rng::Rng;
+use crate::state::*;
+use crate::tuning::heat::THAWS;
+use crate::tuning::secrets::*;
+use gem_matter::{Figure, Meet, Stuff, bank, meet, plan};
+
+mod tales;
+pub use tales::{Scene, Tale};
+
+/// What somebody put away.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum What { Gem, /// One more than the floor needs.
+    Key, Item(i32), Charges(i32), /// Says where a hollow is: which of `Secrets::hollows`.
+    Slip(usize), /// Only whoever was walled up there.
+    Bones,
+    /// Says where there is something to see: see `wonders`.
+    Word }
+
+/// A room for nobody behind one thickness of wall. It is on no map, and nothing leads on from it.
+#[derive(Clone, Debug)]
+pub struct Hollow {
+    pub seam: (i32, i32), /// From the seam into the room it can be struck from.
+    pub out: (i32, i32), pub room: usize, pub cells: Vec<(i32, i32)>, pub holds: What,
+    /// What has run into it.
+    pub took: Vec<(Stuff, f32)>, pub open: bool, rung: f32, seeps: f32,
+}
+impl Hollow {
+    /// Where the crack is, at the foot of the wall.
+    pub fn crack(&self) -> (f32, f32) { (self.seam.0 as f32 + 0.5 + self.out.0 as f32 * 0.56, self.seam.1 as f32 + 0.5 + self.out.1 as f32 * 0.56) }
+    fn has(&self, s: Stuff) -> f32 { self.took.iter().filter(|t| t.0 == s).map(|t| t.1).sum() }
+}
+/// Something inside a thing. It is in no list of things until it is out.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Stowed { pub thing: usize, pub what: What }
+/// Ore in a wall, and the ether still in it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Seam { pub thing: usize, pub left: f32 }
+/// What a seam is of, by a thing's `n`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ore { Iron, Crystal, Gold }
+impl Ore {
+    pub const ALL: [Ore; 3] = [Ore::Iron, Ore::Crystal, Ore::Gold];
+    pub fn of(t: &Thing) -> Ore { Ore::ALL[t.n.clamp(0, 2) as usize] }
+    pub fn figure(self) -> Figure { [Figure::OreIron, Figure::OreCrystal, Figure::OreGold][self as usize] }
+}
+
+/// Something in old ice, half out of it, on a tile of standing water. It is no thing of the floor's until the ice is gone.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Frozen { pub at: (f32, f32), pub room: usize, pub what: What }
+
+#[derive(Clone, Default, Debug)]
+pub struct Secrets {
+    pub hollows: Vec<Hollow>, pub stowed: Vec<Stowed>, pub seams: Vec<Seam>, pub scenes: Vec<Scene>,
+    pub frozen: Vec<Frozen>,
+}
+impl Secrets {
+    pub fn inside(&self, thing: usize) -> Option<What> { self.stowed.iter().find(|s| s.thing == thing).map(|s| s.what) }
+    /// Nothing in a room that tells something changes until somebody has seen it.
+    pub(crate) fn keeps(&self, room: i32) -> bool { self.scenes.iter().any(|s| !s.seen && s.room as i32 == room) }
+}
+
+/// The side of a wall that somebody can stand in front of.
+#[derive(Clone, Copy, Debug)]
+struct Face { wall: (i32, i32), out: (i32, i32), front: (i32, i32), room: usize }
+fn faces(f: &Floor, weak: &[Weak]) -> Vec<Face> {
+    let id = |x: i32, y: i32| (y * f.w + x) as usize;
+    let reach = f.reachable(false);
+    let mut held = vec![false; f.tiles.len()];
+    for t in f.things.iter().filter(|t| !t.gone) {
+        held[f.idx(t.x, t.y)] = true;
+        if is_hung(t.kind) { let o = t.out(); held[f.idx(t.x - o.0 * 0.55, t.y - o.1 * 0.55)] = true; }
+    }
+    let mut out = vec![];
+    for y in 3..f.h - 3 { for x in 3..f.w - 3 {
+        if f.tiles[id(x, y)] != Tile::Wall || held[id(x, y)] || weak.iter().any(|w| (w.x - x).abs().max((w.y - y).abs()) < 3) { continue; }
+        if (0..9).any(|k| f.door_at[id(x + k % 3 - 1, y + k / 3 - 1)] >= 0) { continue; }
+        for s in SIDES {
+            let i = id(x + s.0, y + s.1);
+            if f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || !reach[i] || held[i] || f.room_at[i] < 0 { continue; }
+            let room = f.room_at[i] as usize;
+            if matches!(f.rooms[room].kind, RoomKind::Normal | RoomKind::Treasure) { out.push(Face { wall: (x, y), out: s, front: (x + s.0, y + s.1), room }); }
+        }
+    } }
+    out
+}
+
+/// Where a floor is hollow, what is inside what, and what runs through its walls: the things of the seams are not on the floor
+/// yet. `busy`: rooms that have something else to say.
+pub fn hide(f: &Floor, weak: &[Weak], busy: &[usize]) -> (Vec<Hollow>, Vec<Stowed>, Vec<Thing>) {
+    let mut rng = Rng::named(f.seed, &format!("secret{}", f.depth));
+    let d = f.depth.clamp(1, 3) as usize - 1;
+    let id = |x: i32, y: i32| (y * f.w + x) as usize;
+    let mut all = faces(f, weak);
+    rng.shuffle(&mut all);
+
+    // Solid all round, so that nothing leads on from it and no room is let into another; and with a place that is on the map
+    // not far behind, so that the map has a thickness in it that wants explaining.
+    let solid = |x: i32, y: i32| x > 2 && y > 2 && x < f.w - 3 && y < f.h - 3 && (0..9).all(|k| { let i = id(x + k % 3 - 1, y + k / 3 - 1); !f.tiles[i].open() && f.door_at[i] < 0 });
+    let lies = crate::flow::lies(f);
+    let mut found: Vec<((bool, bool), Hollow)> = vec![];
+    for a in all.iter().filter(|a| f.made_of(a.room).is_none() && !busy.contains(&a.room)) {
+        let into = (-a.out.0, -a.out.1);
+        let first = (a.wall.0 + into.0, a.wall.1 + into.1);
+        if !solid_but(f, first, a) { continue; }
+        let mut cells = vec![first];
+        let side = (into.1, into.0);
+        if let Some(c) = [into, side, (-side.0, -side.1)].into_iter().map(|s| (first.0 + s.0, first.1 + s.1)).find(|c| solid(c.0, c.1)) { cells.push(c); }
+        let flanked = (2..=FLANKED).any(|k| { let (x, y) = (first.0 + into.0 * k, first.1 + into.1 * k); x > 0 && y > 0 && x < f.w && y < f.h && f.tiles[id(x, y)].open() });
+        if !flanked { continue; }
+        let flame = f.things.iter().any(|t| !t.gone && (t.kind == ThingKind::Torch || t.kind == ThingKind::Brazier && t.on) && (t.x - a.front.0 as f32 - 0.5).hypot(t.y - a.front.1 as f32 - 0.5) < DRAWS * 0.8);
+        // Where the floor falls away, what is spilt runs off before the crack has drawn it in, and tells nobody anything.
+        let runs = (0..9).any(|k| { let i = id(a.front.0 + k % 3 - 1, a.front.1 + k / 3 - 1); f.tiles[i].open() && !lies[i] });
+        found.push(((runs, !flame), Hollow { seam: a.wall, out: a.out, room: a.room, cells, holds: What::Bones, took: vec![], open: false, rung: -9., seeps: -9. }));
+    }
+    found.sort_by_key(|h| h.0);
+    let mut hollows: Vec<Hollow> = vec![];
+    for (_, h) in found { if hollows.len() < HOLLOWS[d] && hollows.iter().all(|o| (o.seam.0 - h.seam.0).abs().max((o.seam.1 - h.seam.1).abs()) >= APART) { hollows.push(h); } }
+
+    let mut gems = 0;
+    let mut stuff = |rng: &mut Rng, slips: usize| {
+        let r = rng.unit();
+        let gem = r < 0.3 && gems < GEMS;
+        gems += gem as usize;
+        if gem { What::Gem } else if r < 0.5 { What::Item(roll_item(rng, f.depth) as i32) } else if r < 0.78 { What::Charges(rng.int(1, 3)) } else if r < 0.9 && slips > 0 { What::Slip(rng.int(0, slips as i32 - 1) as usize) } else { What::Key }
+    };
+    for h in &mut hollows { h.holds = if rng.chance(0.15) { What::Bones } else { stuff(&mut rng, 0) }; }
+
+    // Inside what stands about: stone before wood, for wood is broken for its own sake.
+    let reach = f.reachable(false);
+    let by = |t: &Thing| SIDES.iter().any(|s| reach[f.idx(t.x + s.0 as f32, t.y + s.1 as f32)]);
+    let mut holders: Vec<&Thing> = f.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Statue | ThingKind::Pillar | ThingKind::Crate | ThingKind::Barrel) && f.rooms[t.room].kind == RoomKind::Normal && !busy.contains(&t.room) && by(t)).collect();
+    rng.shuffle(&mut holders);
+    holders.sort_by_key(|t| match t.kind { ThingKind::Statue => 0, ThingKind::Pillar if t.id % 3 == 0 => 0, ThingKind::Pillar => 2, _ => 1 });
+    let mut stowed: Vec<Stowed> = vec![];
+    for t in holders {
+        if stowed.len() >= STOWS[d] { break; }
+        // One of a kind to a room, and not two in two pillars side by side.
+        if stowed.iter().any(|s| { let o = &f.things[s.thing]; o.room == t.room || o.kind == t.kind && stowed.iter().filter(|s| f.things[s.thing].kind == t.kind).count() > 1 }) { continue; }
+        stowed.push(Stowed { thing: t.id, what: stuff(&mut rng, hollows.len()) });
+    }
+
+    // Ore has reasons to be where it is.
+    let deepest = f.rooms.iter().map(|r| r.dist).max().unwrap_or(1).max(1) as f32;
+    let mut lodes: Vec<Thing> = vec![];
+    let turn = rng.int(0, 2) as usize;
+    for k in 0..SEAMS[d] * 3 {
+        if lodes.len() >= SEAMS[d] { break; }
+        let ore = Ore::ALL[(k + turn) % 3];
+        let there = |a: &&Face| {
+            let (x, y) = (a.wall.0 as f32 + 0.5, a.wall.1 as f32 + 0.5);
+            !busy.contains(&a.room) && belongs(f, ore, x, y, a.room, deepest)
+                && hollows.iter().all(|h| (h.seam.0 - a.wall.0).abs().max((h.seam.1 - a.wall.1).abs()) > 2)
+                && lodes.iter().all(|t| (t.x - x).abs().max((t.y - y).abs()) >= SEAMS_APART as f32)
+        };
+        let Some(a) = all.iter().find(there) else { continue };
+        let (dx, dy) = (a.out.0 as f32, a.out.1 as f32);
+        lodes.push(Thing { id: 0, kind: ThingKind::Ore, x: a.wall.0 as f32 + 0.5 + dx * 0.52, y: a.wall.1 as f32 + 0.5 + dy * 0.52, room: a.room, solid: false, on: false, state: 0, t: 0., n: ore as i32, v: 0, goods: Goods::None, puzzle: Puzzle::None, gone: false, face: dy.atan2(dx) });
+    }
+    (hollows, stowed, lodes)
+}
+/// The stone behind a face, with nothing open about it but what is in front of the face.
+fn solid_but(f: &Floor, c: (i32, i32), a: &Face) -> bool {
+    c.0 > 2 && c.1 > 2 && c.0 < f.w - 3 && c.1 < f.h - 3 && (0..9).all(|k| { let i = ((c.1 + k / 3 - 1) * f.w + c.0 + k % 3 - 1) as usize; !f.tiles[i].open() && f.door_at[i] < 0 }) && f.tiles[(a.wall.1 * f.w + a.wall.0) as usize] == Tile::Wall
+}
+/// Whether this is a place for such an ore: iron where it is or was hot, crystal by standing water, gold only far in, on the
+/// lower floors.
+pub fn belongs(f: &Floor, ore: Ore, x: f32, y: f32, room: usize, deepest: f32) -> bool {
+    match ore {
+        Ore::Iron => f.rooms[room].biome == Biome::Ember || f.things.iter().any(|t| t.kind == ThingKind::Forge && (t.x - x).hypot(t.y - y) < BY_HEAT),
+        Ore::Crystal => { let r = BY_WATER as i32; (-r..=r).any(|b| (-r..=r).any(|a| (a as f32).hypot(b as f32) < BY_WATER && x + (a as f32) > 0. && y + (b as f32) > 0. && f.tile(x + a as f32, y + b as f32) == Tile::Water)) }
+        Ore::Gold => f.depth > 1 && f.rooms[room].dist as f32 >= deepest * FAR_IN,
+    }
+}
+/// What there is to be had out of a seam.
+fn rich(s: Stuff) -> bool { matches!(s, Stuff::Gold | Stuff::Gem) }
+/// Runs, and is not standing hard or on fire.
+fn runs(s: Stuff) -> bool { let r = s.row(); r.flow.is_some() && r.warmth.melts.is_none() && !bank::sears(s) }
+
+impl World {
+    /// Before anybody has set foot on the floor, and after everything else is where it belongs.
+    pub(crate) fn hide_secrets(&mut self) {
+        self.secrets = Secrets::default();
+        if self.depth > crate::tuning::FLOORS { return; }
+        self.tell_tales();
+        // Nor is anything walled up, stowed or dug for in an odd place: that has its own to tell.
+        let busy: Vec<usize> = self.secrets.scenes.iter().map(|s| s.room).chain(self.odds.here.iter().flat_map(|h| h.rooms.iter().copied())).collect();
+        let (hollows, stowed, lodes) = hide(&self.floor, &self.building.weak, &busy);
+        // Rock that has a hole behind it has a face there too.
+        for h in &hollows { for c in &h.cells { for k in 0..9 {
+            let i = ((c.1 + k / 3 - 1) * self.floor.w + c.0 + k % 3 - 1) as usize;
+            if self.floor.tiles[i] == Tile::Void { self.floor.tiles[i] = Tile::Wall; }
+        } } }
+        (self.secrets.hollows, self.secrets.stowed) = (hollows, stowed);
+        for t in lodes {
+            let id = self.floor.things.len();
+            self.secrets.seams.push(Seam { thing: id, left: WORTH[t.n as usize] });
+            self.floor.things.push(Thing { id, ..t });
+        }
+        self.tell_of_digging();
+        self.freeze_in();
+    }
+
+    // ------------------------------------------------------------ in the ice
+    /// Standing water with something in it that froze long ago, away from anything warm.
+    fn freeze_in(&mut self) {
+        let mut rng = Rng::named(self.floor.seed, &format!("ice{}", self.floor.depth));
+        let f = &self.floor;
+        let reach = f.reachable(false);
+        let mut wet: Vec<(f32, f32, usize)> = (0..f.tiles.len()).filter(|&i| f.tiles[i] == Tile::Water && reach[i] && f.room_at[i] >= 0).filter_map(|i| {
+            let (x, y, room) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5, f.room_at[i] as usize);
+            let warm = f.things.iter().any(|t| !t.gone && matches!(t.kind, ThingKind::Torch | ThingKind::Brazier | ThingKind::Cauldron | ThingKind::Forge) && (t.x - x).hypot(t.y - y) < THAWS + 1.);
+            let held = f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i) || self.mobs.iter().any(|m| m.walks() && (m.x - x).hypot(m.y - y) < ICE_R + 0.5);
+            (!warm && !held && f.rooms[room].kind == RoomKind::Normal && !self.secrets.keeps(room as i32)).then_some((x, y, room))
+        }).collect();
+        if wet.is_empty() || !rng.chance(ICED) { return; }
+        rng.shuffle(&mut wet);
+        let (x, y, room) = wet[0];
+        let gems = self.secrets.hollows.iter().map(|h| &h.holds).chain(self.secrets.stowed.iter().map(|s| &s.what)).filter(|w| **w == What::Gem).count();
+        let what = if gems < GEMS && rng.chance(0.4) { What::Gem } else if rng.chance(0.5) { What::Item(roll_item(&mut rng, self.floor.depth) as i32) } else { What::Key };
+        self.secrets.frozen.push(Frozen { at: (x, y), room, what });
+        let (k, n) = (1. / crate::tuning::wet::CELLS as f32, 8);
+        for j in -n..n { for i in -n..n {
+            let (cx, cy) = (x + (i as f32 + 0.5) * k, y + (j as f32 + 0.5) * k);
+            let ragged = ICE_R * (0.6 + 0.4 * self.pools.whim(cx, cy));
+            if (cx - x).hypot(cy - y) < ragged && self.floor.tile(cx, cy) == Tile::Water { self.pools.skin_over(cx, cy, Stuff::Ice); }
+        } }
+        self.stays_cold();
+    }
+    /// Old ice is cold right through, and no air thaws it: a flame has to. What was in it is out once none of it is left there.
+    fn stays_cold(&mut self) {
+        let ice = |s: Stuff| s.row().warmth.melts.is_some();
+        let mut k = 0;
+        while k < self.secrets.frozen.len() {
+            let f = self.secrets.frozen[k];
+            let warm = self.about(f.at.0, f.at.1) > bank::AIR;
+            let mut left = false;
+            for i in 0..self.pools.cells.len() {
+                let p = self.pools.spot(self.pools.cells[i].at);
+                let c = &mut self.pools.cells[i];
+                if !ice(c.stuff) { continue; }
+                let d = (p.0 - f.at.0).hypot(p.1 - f.at.1);
+                left |= d < ICE_HOLDS;
+                if !warm && d < ICE_R { c.warm = crate::tuning::heat::FROST; }
+            }
+            if left { k += 1; continue; }
+            self.secrets.frozen.swap_remove(k);
+            self.leave(f.what, f.at.0, f.at.1, f.room);
+        }
+    }
+
+    // ------------------------------------------------------------ hollow places
+    /// A wall has been struck. Beside a hollow it does not sound like stone, and on it the crack shows from then on.
+    pub(crate) fn raps(&mut self, x: i32, y: i32) {
+        for k in 0..self.secrets.hollows.len() {
+            let h = &self.secrets.hollows[k];
+            if h.open { continue; }
+            let own = h.seam == (x, y);
+            if !own && (h.seam.0 - x).abs().max((h.seam.1 - y).abs()) > 1 && !h.cells.iter().any(|c| (c.0 - x).abs() + (c.1 - y).abs() == 1) { continue; }
+            let (crack, seam, quiet) = (h.crack(), h.seam, self.time - h.rung < 0.15);
+            let at = if own { crack } else { (x as f32 + 0.5, y as f32 + 0.5) };
+            if !quiet {
+                self.secrets.hollows[k].rung = self.time;
+                self.events.push(Event { kind: Ev::Hollow, x: at.0, y: at.1, h: 1.1, n: if own { 1. } else { BESIDE }, ..Default::default() });
+                if own { self.rain(crack.0, crack.1, 0.2, 1.8, TRICKLE); }
+            }
+            if own && self.building.weak_at(x, y).is_none() {
+                let g = self.floor.ground_at(crack.0, crack.1);
+                self.building.weak.push(Weak { x: seam.0, y: seam.1, room: self.secrets.hollows[k].room as i16, ground: g, left: self.thin(k) });
+                self.building.rev += 1;
+            }
+        }
+    }
+    /// What the wall of a hollow still takes: less if somebody has been at it before.
+    fn thin(&self, k: usize) -> f32 { if self.secrets.scenes.iter().any(|s| s.tale == Tale::Dug && s.at == self.secrets.hollows[k].crack()) { THIN * 0.5 } else { THIN } }
+    /// A wall is down. If there was a hollow behind it, there is a hole there now, and what was in it.
+    pub(crate) fn hollow_opens(&mut self, x: i32, y: i32) {
+        let Some(k) = self.secrets.hollows.iter().position(|h| !h.open && h.seam == (x, y)) else { return };
+        self.secrets.hollows[k].open = true;
+        let h = self.secrets.hollows[k].clone();
+        let g = self.floor.ground_at(h.crack().0, h.crack().1);
+        for c in &h.cells { self.floor.open_up(c.0, c.1, h.room as i16, g); }
+        self.sim.dirty = true;
+        let c = h.cells[h.cells.len() - 1];
+        let (cx, cy) = (c.0 as f32 + 0.5, c.1 as f32 + 0.5);
+        let bones = self.floor.add_thing(ThingKind::Bones, cx, cy, h.room);
+        bones.v = (x + y) as u8 % 4;
+        self.leave(h.holds, cx, cy, h.room);
+        for (s, much) in h.took { self.pour(s, h.cells[0].0 as f32 + 0.5, h.cells[0].1 as f32 + 0.5, much); }
+    }
+    /// Which way the air goes here, and how much of it, 0 to 1: into the nearest crack that has a hole behind it.
+    pub fn draught(&self, x: f32, y: f32) -> (f32, f32) {
+        self.secrets.hollows.iter().filter(|h| !h.open).filter_map(|h| {
+            let c = h.crack();
+            let (dx, dy) = (c.0 - x, c.1 - y);
+            let d = dx.hypot(dy).max(0.05);
+            (d < DRAWS && clear(&self.floor, x, y, c.0, c.1, false)).then(|| (d, (dx / d * (1. - d / DRAWS).sqrt(), dy / d * (1. - d / DRAWS).sqrt())))
+        }).min_by(|a, b| a.0.total_cmp(&b.0)).map_or((0., 0.), |a| a.1)
+    }
+    /// What is spilt beside a crack runs to it and is gone: it is behind the wall.
+    fn seeps(&mut self) {
+        for k in 0..self.secrets.hollows.len() {
+            let h = &self.secrets.hollows[k];
+            if h.open { continue; }
+            let c = h.crack();
+            let room = TAKES - h.took.iter().map(|t| t.1).sum::<f32>();
+            if h.has(Stuff::Oil) >= BURSTS && self.hot(h.seam.0 as f32 + 0.5 + h.out.0 as f32, h.seam.1 as f32 + 0.5 + h.out.1 as f32) {
+                // It has found its own way in.
+                let (seam, out, first) = (h.seam, h.out, h.cells[0]);
+                let by = self.lit_by(seam.0 + out.0, seam.1 + out.1);
+                self.strain(seam.0, seam.1, (-out.0, -out.1), THIN);
+                self.ignite_by(first.0 as f32 + 0.5, first.1 as f32 + 0.5, 0., by);
+                continue;
+            }
+            if room <= 0. || self.pools.cells.is_empty() { continue; }
+            let mut near: Vec<(u32, Stuff, f32, f32)> = self.pools.cells.iter().filter(|p| runs(p.stuff)).filter_map(|p| { let s = self.pools.spot(p.at); let d = (s.0 - c.0).hypot(s.1 - c.1); (d < RUNS_FROM).then_some((p.at, p.stuff, p.deep, d)) }).collect();
+            near.retain(|n| { let s = self.pools.spot(n.0); clear(&self.floor, s.0, s.1, c.0, c.1, false) });
+            near.sort_by(|a, b| a.3.total_cmp(&b.3).then(a.0.cmp(&b.0)));
+            let mut sunk = 0.;
+            for (at, stuff, deep, d) in near {
+                if d < 0.42 {
+                    let n = deep.min(SINKS);
+                    self.pools.lift(at, n);
+                    sunk += n;
+                    match self.secrets.hollows[k].took.iter_mut().find(|t| t.0 == stuff) { Some(t) => t.1 += n, None => self.secrets.hollows[k].took.push((stuff, n)) }
+                } else {
+                    let (n, s) = (deep.min(RUNS), self.pools.spot(at));
+                    self.pools.lift(at, n);
+                    self.pour(stuff, c.0 + (s.0 - c.0) * 0.6, c.1 + (s.1 - c.1) * 0.6, n);
+                }
+            }
+            if sunk > 0. && self.time - self.secrets.hollows[k].seeps > 0.6 { self.secrets.hollows[k].seeps = self.time; self.emit(Ev::Seep, c.0, c.1, sunk); }
+        }
+    }
+
+    // ------------------------------------------------------------ inside things
+    /// A thing is knocked or pushed: what is loose in it says so. That there is nothing in it can be heard as well.
+    pub(crate) fn jogs(&mut self, i: usize) {
+        let t = &self.floor.things[i];
+        let (x, y) = (t.x, t.y);
+        let Some((f, _)) = crate::props::stance(t) else { return };
+        let full = self.secrets.inside(i).is_some_and(|w| !matches!(w, What::Slip(_))) || self.coffer_full(i);
+        self.events.push(Event { kind: Ev::Shift, x, y, h: 0.5, n: full as u8 as f32, cells: f as u64, mob: None });
+        self.coffer_knocked(i);
+    }
+    /// A shove that finds nobody tries what stands in front of the player.
+    pub(crate) fn heaves(&mut self, reach: f32) {
+        let (x, y, face) = (self.player.x, self.player.y, self.player.face);
+        let far = |t: &Thing| (t.x - x).hypot(t.y - y);
+        let near = self.floor.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Statue | ThingKind::Pillar | ThingKind::Crate | ThingKind::Barrel | ThingKind::Coffer) && far(t) - 0.4 < reach.min(1.4) && crate::sim::angle_gap((t.y - y).atan2(t.x - x), face) < 0.7).min_by(|a, b| far(a).total_cmp(&far(b)));
+        if let Some(i) = near.map(|t| t.id) { self.jogs(i); self.noise(x, y, crate::tuning::noise::WALK, true); }
+    }
+    pub(crate) fn leave(&mut self, what: What, x: f32, y: f32, room: usize) {
+        let (kind, n) = match what { What::Gem => (ThingKind::Gem, 0), What::Key => (ThingKind::Key, 0), What::Item(n) => (ThingKind::Drop, n), What::Charges(n) => (ThingKind::Charges, n), What::Slip(n) => (ThingKind::Slip, n as i32),
+            What::Word => (ThingKind::Slip, -1), What::Bones => return };
+        self.floor.add_thing(kind, x, y, room).n = n;
+    }
+    /// Whoever wrote it down knew where it was.
+    pub(crate) fn reads_slip(&mut self, i: usize) {
+        self.floor.things[i].gone = true;
+        if self.floor.things[i].n < 0 { return self.wonder_told(); }
+        let (x, y) = (self.floor.things[i].x, self.floor.things[i].y);
+        self.emit(Ev::Read, x, y, 0.);
+        let Some(h) = self.secrets.hollows.get(self.floor.things[i].n as usize) else { return };
+        let side = match h.out { (1, _) => "west", (-1, _) => "east", (_, 1) => "north", _ => "south" };
+        let room = h.room;
+        let r = &mut self.floor.rooms[room];
+        (r.charted, r.marked) = (true, true);
+        let name = r.name;
+        self.say(format!("A slip of paper. \"{name}, the {side} wall. Knock.\" You mark it on the map."));
+    }
+
+    // ------------------------------------------------------------ ore
+    /// So much of what was in a seam is out of it, some of it as anybody's ether and the rest lost.
+    fn yields(&mut self, i: usize, left: f32, share: f32) {
+        let Some(s) = self.secrets.seams.iter_mut().find(|s| s.thing == i) else { return };
+        let out = (s.left - left.max(0.)).max(0.) * share;
+        s.left = s.left.min(left.max(0.));
+        if out <= 0. { return; }
+        let t = &self.floor.things[i];
+        let (o, x, y, id) = (t.out(), t.x, t.y, t.id);
+        let n = (out / 0.2).ceil().clamp(1., 40.) as usize;
+        for k in 0..n {
+            let (u, v) = (gem_matter::sdf::hash2(k as i32, id as i32, 3), gem_matter::sdf::hash2(k as i32, id as i32, 4));
+            let (a, b) = ((u - 0.5) * 0.7, 0.8 + 0.7 * v);
+            let mut g = Grain::dust(x + o.0 * 0.2 + o.1 * a, y + o.1 * 0.2 + o.0 * a, b, (o.0 * (0.4 + u) + o.1 * a, o.1 * (0.4 + u) + o.0 * a, 0.6 + v), Stuff::Ether, [0x78, 0xf0, 0xdc]);
+            g.worth = out / n as f32;
+            self.free(g);
+        }
+    }
+    /// A seam has been bitten into, by `props`; `body` is what is left of it.
+    pub(crate) fn dug(&mut self, i: usize, body: &crate::ether::Body, ball: bool) {
+        let t = &self.floor.things[i];
+        let (ore, slots) = (Ore::of(t), &plan(Ore::of(t).figure()).slots);
+        let all = slots.iter().filter(|s| rich(s.stuff)).count().max(1);
+        let held = body.skin.iter().zip(slots).filter(|(s, p)| s.held && rich(p.stuff)).count();
+        let left = WORTH[ore as usize] * held as f32 / all as f32;
+        self.yields(i, left, if ball { BALL } else { BLADE });
+    }
+    /// All of it comes out at once.
+    pub(crate) fn torn_out(&mut self, i: usize, share: f32) { self.yields(i, 0., share); self.smash(i); }
+    /// Bile at the foot of a wall climbs into the iron in it, and says nothing.
+    fn eaten(&mut self) {
+        for k in 0..self.secrets.seams.len() {
+            let i = self.secrets.seams[k].thing;
+            let Some(t) = self.floor.things.get(i) else { continue };
+            if t.gone || Ore::of(t) != Ore::Iron { continue; }
+            let (tx, ty, x, y) = (t.x.floor() as i32, t.y.floor() as i32, t.x, t.y);
+            let eats = |s: Stuff| meet(s, Stuff::Iron) == Some((Meet::Eat, true));
+            if self.pools.on(tx, ty, eats) < EATS_AT { continue; }
+            let by = self.pools.cells.iter().find(|c| eats(c.stuff)).map(|c| c.stuff);
+            self.pools.drain(tx, ty, 0.02, eats);
+            let slots = &plan(Ore::Iron.figure()).slots;
+            let mut p = self.unprop(i);
+            // From the bottom up.
+            let mut low: Vec<usize> = (0..slots.len()).filter(|j| p.body.skin[*j].held && slots[*j].stuff == Stuff::Iron).collect();
+            let iron = slots.iter().filter(|s| s.stuff == Stuff::Iron).count().max(1);
+            let left = low.len().saturating_sub(EATS) as f32 / iron as f32;
+            low.sort_by(|a, b| slots[*a].at.2.total_cmp(&slots[*b].at.2).then(a.cmp(b)));
+            for j in low.into_iter().take(EATS) { p.body.drop(&slots[j], j); p.body.gnawed(plan(Ore::Iron.figure()), j); }
+            self.props.push(p);
+            if let Some(s) = by { self.came(s, Stuff::Iron, x, y); }
+            if left < LETS_GO { self.torn_out(i, BILE); }
+        }
+    }
+
+    pub(crate) fn secrets_step(&mut self) {
+        let beat = self.sim.beat;
+        if beat.is_multiple_of(SEEP_EVERY) { self.seeps(); self.tales_step(); self.stays_cold(); }
+        if beat.is_multiple_of(EATS_EVERY) { self.eaten(); }
+        // What was in a thing that is no more lies where it stood; paper does not come through a fire.
+        let mut k = 0;
+        while k < self.secrets.stowed.len() {
+            let s = self.secrets.stowed[k];
+            // Whoever clears a floor by hand clears these with it.
+            let Some(t) = self.floor.things.get(s.thing) else { self.secrets.stowed.swap_remove(k); continue };
+            if !t.gone { k += 1; continue; }
+            let (x, y, room) = (t.x, t.y, t.room);
+            self.secrets.stowed.swap_remove(k);
+            if !(matches!(s.what, What::Slip(_)) && self.hot(x, y)) { self.leave(s.what, x, y, room); }
+        }
+    }
+    /// Whether a room is as it was left: see `kept`.
+    pub(crate) fn untold(&self, x: f32, y: f32) -> bool { !self.secrets.scenes.is_empty() && self.secrets.keeps(self.floor.room_of(x, y)) }
+}
+

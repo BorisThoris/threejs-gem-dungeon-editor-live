@@ -3,6 +3,7 @@
 //! The lab, filled until nothing more fits, one kind of thing at a time and then all of them. Counted in time this thread
 //! has worked where the system says so, since the clock on the wall mostly measures the other programs.
 
+use gem_core::sky::Weather;
 use gem_core::{Input, Mode, World, tuning};
 use gem_core::stress::{Load, dust, flood, guards};
 use gem_matter::Stuff;
@@ -22,19 +23,28 @@ fn worked() -> f64 {
     START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1e3
 }
 
+const FAIR: Weather = Weather { hour: 12., cloud: 0.1, rain: 0., snow: 0., mist: 0., wind: 2., warm: 14. };
+fn above(how: Weather) -> World { let mut w = World::lab_land(7); w.sky.fix(Some(how)); w }
+
 fn main() {
     println!("{:<34}{:>9}{:>9}{:>9}   grains pools fires bodies", "one step, ms", "median", "99th", "worst");
-    let scenes: [(&str, fn(&mut World)); 10] = [
+    let scenes: [(&str, fn(&mut World)); 16] = [
         ("an empty room", |w| w.mobs.clear()),
         ("eight guards in armour, cut", guards),
         ("eight guards who stand in fire", |w| { guards(w); for m in &mut w.mobs { (m.hp, m.max_hp) = (900, 900); m.set(Mode::Stagger); m.timer = 99.; } for x in 0..15 { for _ in 0..4 { w.lab_pour(Stuff::Oil, 2.5 + x as f32, 7.5); } } w.lab_light(9.5, 7.5); }),
         ("a flooded floor", flood),
+        ("a flood on its way down", |w| { w.lab_hollow(9.5, 7., 4); for y in 0..10 { for x in 0..15 { w.lab_pour(if x % 3 == 0 { Stuff::Oil } else { Stuff::Water }, 2.5 + x as f32, 2.5 + y as f32); } } }),
         ("a floor of ice", |w| w.lab_load(Load::Ice)),
         ("a floor of burning oil", |w| w.lab_load(Load::BurningOil)),
         ("sixteen thousand grains", dust),
         ("overgrown, and all at their meal", grown),
         ("four pillars and their roof", |w| { w.mobs.clear(); for (x, y) in [(6.5, 5.5), (12.5, 5.5), (6.5, 9.5), (12.5, 9.5)] { w.lab_pillar(x, y); w.lab_bomb(x + 1., y); } }),
         ("all of it", |w| w.lab_load(Load::All)),
+        ("the land above, a fair day", |w| *w = above(FAIR)),
+        ("the land above, in heavy rain", |w| *w = above(Weather { rain: 1., cloud: 1., wind: 6., ..FAIR })),
+        ("the land above, in snow", |w| *w = above(Weather { snow: 1., cloud: 1., warm: -6., ..FAIR })),
+        ("dry grass on fire in the wind", |w| { *w = World::lab_glade(3, Weather { wind: 6., ..FAIR }); for k in 0..6 { w.lab_light(10.5 + 4. * k as f32, 26.5); } }),
+        ("four trees going over", |w| { *w = World::lab_grove(2, FAIR); let all: Vec<usize> = (0..w.floor.things.len()).filter(|i| gem_core::green::is_tree(w.floor.things[*i].kind)).take(4).collect(); for i in all { w.lab_fell(i, 0.5); } }),
     ];
     // The game does this behind its title.
     while !gem_matter::warm(std::time::Duration::MAX) {}
@@ -46,6 +56,8 @@ fn main() {
         for go in 0..4 {
             let mut w = made.map_or_else(|| World::lab(5), |m| World::lab_room(5, m));
             set(&mut w);
+            // Whatever is held back in there is let go.
+            if let Some(g) = w.floor.things.iter().position(|t| t.kind == gem_core::map::ThingKind::Sluice && t.room == w.player.room.max(0) as usize).or(w.stores.first().map(|s| s.gate)) { w.lab_open(g); }
             for k in 0..600 {
                 w.player.lives = 9;
                 let was = worked();
@@ -70,4 +82,3 @@ fn grown(w: &mut World) {
     use gem_core::map::MobKind::*;
     for k in 0..12 { w.lab_beast([Rat, Rat, Louse, Stoat][k % 4], 3.5 + k as f32, 4.5); }
 }
-fn oil(w: &mut World) { for y in 0..10 { for x in 0..15 { for _ in 0..2 { w.lab_pour(Stuff::Oil, 2.5 + x as f32, 2.5 + y as f32); } } } }

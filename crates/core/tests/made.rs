@@ -49,6 +49,9 @@ fn the_way_on_is_always_open_and_the_door_is_fair() {
         for c in &w.pools.cells {
             let (x, y) = w.pools.spot(c.at);
             let r = f.room_of(x, y);
+            // Blood that tells of something is not theirs, nor is old ice.
+            if w.secrets.frozen.iter().any(|z| z.room as i32 == r) && c.stuff == Stuff::Ice { continue; }
+            if w.secrets.scenes.iter().any(|s| s.room as i32 == r) && f.made_of(r as usize).is_none() { continue; }
             assert!(r >= 0 && f.made_of(r as usize).is_some(), "it ran out of the room; {at}");
             let i = f.idx(x, y);
             for d in &f.doors { let (a, b) = d.center(); assert!((a - x).hypot(b - y) > 1.5, "{:?} on the doorstep; {at}", c.stuff); }
@@ -220,6 +223,7 @@ fn kept_in(what: Made, s: f32) -> (World, u32, i32, f32) {
     let l = w.floor.made.iter().find(|m| m.what == what).unwrap().lies[0];
     let id = w.mobs.iter().find(|m| m.clad).expect("somebody in iron").id;
     w.mobs.retain(|m| m.id == id);
+    assert!(w.pools.cells.iter().filter(|c| c.stuff == l.stuff).map(|c| w.pools.spot(c.at)).any(|p| w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0), "somewhere to stand in it");
     let (hp, iron) = (w.mobs[0].hp, w.mobs[0].armour());
     // Beside what stands in the middle of it, on whichever side it runs to.
     let l = [(0.55, 0.), (-0.55, 0.), (0., 0.55), (0., -0.55)].map(|o| (l.x + o.0, l.y + o.1)).into_iter().find(|p| w.pools.at(p.0, p.1).is_some_and(|q| q.0 == l.stuff)).expect("it lies about there");
@@ -257,7 +261,7 @@ fn a_cauldron_goes_the_way_it_is_pushed_and_burns_there() {
     let (mut w, _) = room(Made::Kitchen);
     let pot = thing(&w, ThingKind::Cauldron);
     let t = at(&w, pot);
-    let a = (0..8).map(|k| k as f32 * 0.7854).find(|a| { let (x, y) = (t.0 + a.cos() * 1.5, t.1 + a.sin() * 1.5); w.floor.flags[w.floor.idx(x, y)] & SOLID == 0 && push(&mut w, pot, (x, y)) }).unwrap();
+    let a = (0..8).map(|k| k as f32 * std::f32::consts::FRAC_PI_4).find(|a| { let free = |d: f32| w.floor.flags[w.floor.idx(t.0 + a.cos() * d, t.1 + a.sin() * d)] & SOLID == 0; let (x, y) = (t.0 + a.cos() * 1.5, t.1 + a.sin() * 1.5); free(1.) && free(1.5) && push(&mut w, pot, (x, y)) }).unwrap();
     assert!(!w.floor.things[pot].on && deep(&w, Stuff::Tallow) > 20., "{}", deep(&w, Stuff::Tallow));
     wait(&mut w, 1.);
     assert!(w.fires.iter().any(|f| f.heat > 0.2 && (f.x as f32 + 0.5 - t.0) * a.cos() + (f.y as f32 + 0.5 - t.1) * a.sin() > 0.));
@@ -300,8 +304,8 @@ fn harm(seed: u32, what: Made, deed: impl Fn(&mut World) -> bool) -> Option<(usi
 fn asleep_near(w: &World, p: (f32, f32)) -> (f32, f32) { w.mobs.iter().map(|m| (m.x, m.y)).min_by(|a, b| (a.0 - p.0).hypot(a.1 - p.1).total_cmp(&(b.0 - p.0).hypot(b.1 - p.1))).unwrap() }
 #[test]
 fn one_push_in_the_kitchen_or_the_oil_store_reaches_who_sleeps_there() {
-    let kitchen: Vec<_> = (0..40).filter_map(|s| harm(s * 100, Made::Kitchen, |w| { let i = thing(w, ThingKind::Cauldron); let to = asleep_near(w, at(w, i)); push(w, i, to) })).collect();
-    let store: Vec<_> = (0..40).filter_map(|s| harm(s * 100, Made::Oilstore, |w| {
+    let kitchen: Vec<_> = (0..60).filter_map(|s| harm(s * 100, Made::Kitchen, |w| { let i = thing(w, ThingKind::Cauldron); let to = asleep_near(w, at(w, i)); push(w, i, to) })).collect();
+    let store: Vec<_> = (0..60).filter_map(|s| harm(s * 100, Made::Oilstore, |w| {
         let l = w.floor.made.iter().find(|m| m.what == Made::Oilstore).unwrap().lies.clone();
         let near = |w: &World, i: usize| { let p = at(w, i); (p.0 - l[0].x).hypot(p.1 - l[0].y) };
         let i = (0..w.floor.things.len()).filter(|&i| w.floor.things[i].kind == ThingKind::Brazier && w.floor.things[i].on).min_by(|a, b| near(w, *a).total_cmp(&near(w, *b))).unwrap();

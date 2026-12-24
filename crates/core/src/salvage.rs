@@ -34,7 +34,7 @@ impl World {
     /// Says whether it is about that.
     pub(crate) fn arms_itself(&mut self, m: &mut Mob, d: f32, speed: f32) -> bool {
         let made_to = gem_matter::wields(m.figure());
-        if !made_to || !m.disarmed() || m.can(Can::Grip) <= 0. || d <= BONE_CLAWS + 0.3 { return false; }
+        if !made_to || !m.disarmed() || m.can(Can::Grip) <= 0. || d <= BONE_CLAWS + 0.3 || self.untold(m.x, m.y) { return false; }
         let feels = if m.blind() { 1.2 } else { FETCHES };
         if let Some((i, far)) = self.mislaid(m).filter(|(_, far)| *far < feels) {
             let to = (self.lost[i].at.0, self.lost[i].at.1);
@@ -98,7 +98,7 @@ impl World {
             self.grasp(m, club);
         }
         self.sim.pose = pose;
-        let falls = prop.fell();
+        let falls = !self.stands_up(f, &prop.body);
         self.props.push(prop);
         if falls { self.smash(i); }
     }

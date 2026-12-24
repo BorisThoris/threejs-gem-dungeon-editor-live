@@ -30,24 +30,44 @@ struct App {
     #[cfg(feature = "steam")] steam: Option<crate::steam::Steam>,
     /// `--autoplay SECONDS`: the bot plays, then the program reports how it ran and closes.
     auto: Option<Auto>,
+    /// The pictures, until there is a card to put them on.
+    atlas: Option<gem_art::Atlas>, /// Frames that have been shown.
+    shown: u32,
 }
 struct Auto { until: f32, ran: f32, frames: u32, worst: f32, busy: f32 }
 
 impl App {
     fn frame(&mut self, el: &ActiveEventLoop) {
         let now = Instant::now();
-        let dt = (now - self.last).as_secs_f32().min(0.25);
+        let gap = (now - self.last).as_secs_f32();
+        let dt = gap.min(0.25);
         self.last = now;
+        #[cfg(target_arch = "wasm32")]
+        help::listened(dt);
         let mut slot = self.gfx.borrow_mut();
+        // The game stands still until there is a card to show it on again.
+        #[cfg(target_arch = "wasm32")]
+        if crate::card::card() != crate::card::Card::Here { *slot = None; }
         let gfx = match &mut *slot { Some(Ok(g)) => g, Some(Err(e)) => { fail(e); el.exit(); return; } None => return };
+        // What the first picture shows is on its way: better the loading page than half a second of nothing for each figure.
+        #[cfg(target_arch = "wasm32")]
+        if self.shown == 0 && help::coming() && let Some(f) = gem_matter::FIRST.iter().rev().find(|f| !gem_matter::is_made(**f)) {
+            // Meanwhile what could wait is made, and then figures from the other end of the list.
+            if !gfx.prepare() { gem_matter::plan(*f); }
+            return;
+        }
+        gfx.gap = gap;
         let Some(window) = &self.window else { return };
         let size = window.inner_size();
         if size.width == 0 || size.height == 0 { return; }
 
+        // The large interface is already twice the size.
+        gfx.hand(if self.hands.device == Device::Touch && self.game.settings.ui_scale < 2 { window.scale_factor() as f32 } else { 0. });
         let ui = gfx.ui_size(self.game.settings.ui_scale);
         let k = (ui.0 / size.width as f32, ui.1 / size.height as f32);
         #[cfg(target_arch = "wasm32")]
         { let (x, y) = crate::mouse::moved(); if self.grabbed && (x, y) != (0., 0.) { self.hands.turn(x, y); } }
+        self.game.ui.finger = 40. * window.scale_factor() as f32 * k.1;
         self.hands.read_fingers(&mut self.game.ui, k);
         for t in self.hands.tools.drain(..) { self.game.tool(t); }
         let (input, mut press, look) = self.hands.take(dt, &self.game.settings);
@@ -91,9 +111,14 @@ impl App {
         gfx.lens = g.lens();
         if let Err(e) = gfx.frame(g.world.as_ref(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings) { fail(&e); el.exit(); }
         if let Some((kind, seconds)) = gfx.pour() { self.sound.pour(kind, seconds); }
-        // The page has one thread: figures are sampled a few at a time, from the title on.
         #[cfg(target_arch = "wasm32")]
-        gem_matter::warm(Duration::from_millis(4));
+        {
+            gfx.work = now.elapsed().as_secs_f32();
+            if self.shown == 0 { uncover(); }
+            // What could wait, one a frame. Then the figures, if nobody else is building them: a little of one in every frame.
+            if self.shown < 2 || !gfx.prepare() { if !help::coming() { let from = Instant::now(); gem_matter::warm_while(|| from.elapsed() < Duration::from_millis(4)); } }
+        }
+        self.shown = self.shown.saturating_add(1);
 
         if let Some(a) = &mut self.auto {
             a.ran += dt;
@@ -112,7 +137,11 @@ impl App {
 
 impl ApplicationHandler for App {
     fn resumed(&mut self, el: &ActiveEventLoop) {
-        if self.window.is_some() { return; }
+        #[cfg(target_arch = "wasm32")]
+        let again = crate::card::card() == crate::card::Card::Back;
+        #[cfg(not(target_arch = "wasm32"))]
+        let again = false;
+        if self.window.is_some() && !again { return; }
         let attrs = Window::default_attributes().with_title("Gem Dungeon");
         #[cfg(not(target_arch = "wasm32"))]
         let attrs = attrs.with_inner_size(winit::dpi::LogicalSize::new(1280., 720.)).with_min_inner_size(winit::dpi::LogicalSize::new(480., 270.)).with_visible(false).with_window_icon(icon());
@@ -123,22 +152,29 @@ impl ApplicationHandler for App {
             let canvas = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("game")).and_then(|c| c.dyn_into::<web_sys::HtmlCanvasElement>().ok());
             attrs.with_canvas(canvas).with_prevent_default(true).with_focusable(true)
         };
-        let window = match el.create_window(attrs) { Ok(w) => Arc::new(w), Err(e) => { fail(&e.to_string()); el.exit(); return; } };
+        let window = match &self.window {
+            Some(w) => w.clone(),
+            None => match el.create_window(attrs) { Ok(w) => Arc::new(w), Err(e) => { fail(&e.to_string()); el.exit(); return; } },
+        };
+        #[cfg(target_arch = "wasm32")]
+        { if again { crate::card::taken(); } else { crate::card::listen(); } }
         self.window = Some(window.clone());
         let slot = self.gfx.clone();
+        let atlas = self.atlas.take().unwrap_or_else(gem_art::Atlas::load);
         let make = async move {
-            let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-            desc.backends = if cfg!(target_arch = "wasm32") { wgpu::Backends::BROWSER_WEBGPU | wgpu::Backends::GL } else { wgpu::Backends::DX12 | wgpu::Backends::VULKAN };
             #[cfg(target_arch = "wasm32")]
-            let instance = {
-                if flag("webgl").is_some() { desc.backends = wgpu::Backends::GL; }
-                wgpu::util::new_instance_with_webgpu_detection(desc).await
-            };
+            let (instance, surface) = crate::card::open(&window, flag("webgl").is_some(), flag("webgpu").is_some()).await;
             #[cfg(not(target_arch = "wasm32"))]
-            let instance = wgpu::Instance::new(desc.with_env());
+            let (instance, surface) = {
+                let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+                desc.backends = wgpu::Backends::DX12 | wgpu::Backends::VULKAN;
+                let i = wgpu::Instance::new(desc.with_env());
+                let s = i.create_surface(window.clone());
+                (i, s)
+            };
             let size = window.inner_size();
-            let made = match instance.create_surface(window.clone()) {
-                Ok(s) => { let (w, h, px) = Ui::sheet(); Renderer::new(&instance, Some(s), size.width.max(1), size.height.max(1), (w, h, &px)).await }
+            let made = match surface {
+                Ok(s) => { let (w, h, px) = Ui::sheet(); Renderer::with_atlas(&instance, Some(s), size.width.max(1), size.height.max(1), (w, h, &px), atlas).await }
                 Err(e) => Err(e.to_string()),
             };
             *slot.borrow_mut() = Some(made);
@@ -157,11 +193,13 @@ impl ApplicationHandler for App {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) => if let Some(Ok(g)) = &mut *self.gfx.borrow_mut() { if s.width > 0 && s.height > 0 { g.resize(s.width, s.height); } },
             WindowEvent::Occluded(o) => self.hidden = o,
-            WindowEvent::Focused(on) => if { self.focused = on; !on } {
+            WindowEvent::Focused(on) => {
+                self.focused = on;
+                if on { return; }
                 self.hands.let_go();
                 // Nobody should lose a life to a chat window.
                 if self.game.world.is_some() && self.auto.is_none() { self.game.paused = true; }
-            },
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(k) = event.physical_key else { return };
                 let down = event.state == ElementState::Pressed;
@@ -191,6 +229,8 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        #[cfg(target_arch = "wasm32")]
+        if crate::card::card() == crate::card::Card::Back { *self.gfx.borrow_mut() = None; self.resumed(el); }
         // A window nobody can see is never asked to paint, and the self-test runs in one.
         #[cfg(not(target_arch = "wasm32"))]
         if self.auto.is_some() { std::thread::sleep(Duration::from_millis(5)); el.set_control_flow(ControlFlow::Poll); self.frame(el); return; }
@@ -220,26 +260,60 @@ fn log(s: &str) {
     #[cfg(not(target_arch = "wasm32"))]
     println!("{s}");
 }
+/// The loading page goes when there is something behind it.
+#[cfg(target_arch = "wasm32")]
+fn uncover() { if let Some(e) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("load")) { e.set_class_name("gone"); } }
+
+/// Figures built beside the page. Its helpers are this same program in workers of the browser's: `index.html` starts them, asks each
+/// for every so-manieth figure and hands over what comes. Where there are none, the page does it by itself.
+#[cfg(target_arch = "wasm32")]
+mod help {
+    use std::cell::Cell;
+    use wasm_bindgen::prelude::wasm_bindgen;
+    /// How long the helpers may be silent before they are given up. What still comes from them is welcome.
+    const PATIENCE: f32 = 1.5;
+    // Seconds since the last word of theirs, while there are any.
+    thread_local! { static SILENT: Cell<Option<f32>> = const { Cell::new(None) }; }
+    /// Whether figures are still being built elsewhere.
+    pub fn coming() -> bool { SILENT.get().is_some_and(|t| t < PATIENCE) }
+    /// Every frame: the page has listened for another `dt`. A frame that took long counts for little, as it kept the page from hearing them.
+    pub fn listened(dt: f32) { SILENT.set(SILENT.get().map(|t| t + dt)); }
+    /// The page has helpers at work, or no longer has.
+    #[wasm_bindgen]
+    pub fn helped(yes: bool) { SILENT.set(yes.then_some(0.)); }
+    /// In a helper: the figure that is wanted `n`th. None when there are no more.
+    #[wasm_bindgen]
+    pub fn figure(n: usize) -> Option<Vec<u8>> { gem_matter::in_order().nth(n).map(gem_matter::parcel::pack) }
+    /// In the page: one has come.
+    #[wasm_bindgen]
+    pub fn figure_made(bytes: &[u8]) { if gem_matter::parcel::unpack(bytes).is_some() && SILENT.get().is_some() { helped(true); } }
+}
+
 /// The one failure a player can meet: no graphics device good enough.
 fn fail(why: &str) {
     log(&format!("Gem Dungeon cannot start: {why}"));
     #[cfg(target_arch = "wasm32")]
     if let Some(d) = web_sys::window().and_then(|w| w.document()) {
         let (Some(load), Some(note)) = (d.get_element_by_id("load"), d.get_element_by_id("note")) else { return };
-        load.set_class_name("");
+        load.set_class_name("lost");
         note.set_text_content(Some("This browser gave the dungeon no graphics to draw with. WebGL 2 or WebGPU is needed; hardware acceleration may be switched off."));
     }
 }
 
 pub fn run() {
+    // A helper of the page's is only asked for figures.
+    #[cfg(target_arch = "wasm32")]
+    if web_sys::window().is_none() { return; }
     let el = EventLoop::new().expect("an event loop");
     #[cfg(not(target_arch = "wasm32"))]
-    std::thread::spawn(|| while !gem_matter::warm(Duration::MAX) {});
+    for _ in 0..3 { std::thread::spawn(|| gem_matter::warm(Duration::MAX)); }
     let atlas = gem_art::Atlas::load();
     let auto = flag("autoplay").map(|s| Auto { until: s.parse().unwrap_or(20.), ran: 0., frames: 0, worst: 0., busy: 0. });
     let mut game = Game::new(&atlas, if auto.is_some() { Store::Nowhere } else { Store::open() });
     // `--lab [seed]`: the room for trying things in, with the inspector open; `--lab-room NAME`: one of the dungeon's own (see `scene::Place::name`); `--lab-scene TEXT`: one that was kept, as it was printed. `--inspect`: the same panel in any run. F1 shuts it and opens it.
     if flag("inspect").is_some() { game.inspect(true); }
+    // Runs begin in the yard above. `--dungeon`: on the first floor, as a run that plays by itself does unless `--yard` is asked for.
+    game.hub = if auto.is_some() { flag("yard").is_some() } else { flag("dungeon").is_none() };
     let room = flag("lab-room").and_then(|s| gem_core::scene::Place::named(&s));
     if flag("lab-scene").is_some_and(|t| game.lab_scene(&t)) { game.inspect(true); }
     else if let Some(what) = room {
@@ -255,7 +329,7 @@ pub fn run() {
     let full = false;
     #[allow(unused_mut)]
     let mut app = App {
-        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, auto,
+        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, auto, atlas: Some(atlas), shown: 0,
         #[cfg(feature = "steam")] steam: crate::steam::Steam::start(),
     };
     #[cfg(target_arch = "wasm32")]

@@ -56,9 +56,9 @@ fn warden(weapon: Weapon, pitch: f32) -> (u32, i32) {
 fn a_husk_as_it_rises() {
     for clad in [false, true] { for seed in 0..3 {
         let mut w = risen(clad, seed);
-        for t in 0..6 {
-            let Some(m) = w.mobs.iter().find(|m| m.kind == MobKind::Husk) else { println!("none"); break };
-                for _ in 0..60 { w.player.lives = 9; w.step(&Input { aim: Some(UP), ..Default::default() }); }
+        for _ in 0..6 {
+            if !w.mobs.iter().any(|m| m.kind == MobKind::Husk) { println!("none"); break }
+            for _ in 0..60 { w.player.lives = 9; w.step(&Input { aim: Some(UP), ..Default::default() }); }
         }
     } }
 }
@@ -161,8 +161,13 @@ fn what_throws_itself_can_be_stepped_out_of_the_way_of() {
 fn the_blind_go_by_what_they_hear() {
     let mut w = meet(MobKind::Bonehand, false, 5.);
     lose(&mut w, &[Zone::Head]);
+    // It feels its way, and that goes from where it faces.
+    w.mobs[0].face = UP;
     for _ in 0..120 { step(&mut w); }
-    assert!(far(&w) > 4.5, "it does not know that somebody stands there: {}", far(&w));
+    assert!(w.mobs[0].wits.heard.is_none() && far(&w) > 4.5, "it does not know that somebody stands there: {}", far(&w));
+    // It has gone some way meanwhile, and a swing carries five tiles.
+    let (x, y) = (w.mobs[0].x, w.mobs[0].y);
+    place(&mut w, x, y + 4.8);
     // A swing at nothing is heard.
     w.player.ready_at = 0.;
     w.step(&Input { aim: Some(-UP), attack: true, ..Default::default() });
@@ -242,7 +247,9 @@ fn a_husk_puts_on_what_lies_about() {
         until(&mut w, 60., |w| w.mobs.iter().any(|m| m.kind == MobKind::Husk && m.mode == Mode::Chase)).expect("something gets up");
         for _ in 0..180 { w.mobs.iter_mut().find(|m| m.kind == MobKind::Husk).unwrap().set(Mode::Stagger); step(&mut w); }
         for _ in 0..600 { place(&mut w, 15.5, 10.5); step(&mut w); }
-        assert!((all(&w) - had).abs() < 0.5, "{had} before, {} now", all(&w));
+        // Getting up has its price, and nothing else has.
+        let paid: f32 = w.events.iter().filter(|e| e.kind == Ev::HuskRise).map(|e| e.n).sum();
+        assert!(paid > 0. && (all(&w) + paid - had).abs() < 0.5, "{had} before, {} now, {paid} paid", all(&w));
         let m = w.mobs.iter().find(|m| m.kind == MobKind::Husk).unwrap();
         (m.armour(), m.can(Can::Strike))
     };
@@ -411,4 +418,27 @@ fn it_goes_round_slag_and_in_iron_round_bile() {
     let (n, iron) = crossed(Stuff::Bile, true);
     assert!(n <= 2 && iron > 0.99, "it eats iron: {n} steps, {iron} left");
     assert!(crossed(Stuff::Bile, false).0 > 5, "and nothing else");
+}
+
+#[test]
+fn bats_turn_back_at_the_rim() {
+    // Woken against each wall in turn: they go through it, and nothing is past it.
+    let f = World::lab(5).floor;
+    let (w, h) = (f.w as f32, f.h as f32);
+    let mut near = 0;
+    for seed in 0..12 { for (x, y) in [(2.5, h / 2.), (w - 2.5, h / 2.), (w / 2., 2.5), (w / 2., h - 2.5)] {
+        let mut lab = World::lab(seed);
+        lab.mobs.clear();
+        (lab.player.x, lab.player.y) = (w / 2., h / 2.);
+        let id = lab.lab_beast(MobKind::Bats, x, y);
+        lab.mobs[0].v = 0.99;
+        for _ in 0..60 * 5 {
+            lab.step(&Input::default());
+            let Some(m) = lab.mobs.iter().find(|m| m.id == id) else { break };
+            assert!(m.x > 0. && m.y > 0. && m.x < w && m.y < h, "seed {seed}: at {} {} of {w} {h}", m.x, m.y);
+            near += (m.x < 1. || m.y < 1. || m.x > w - 1. || m.y > h - 1.) as u32;
+        }
+        assert!(lab.mobs.iter().all(|m| m.id != id || m.gone), "seed {seed}: they go, as before");
+    } }
+    assert!(near > 0, "none of them ever got to the rim");
 }

@@ -1,7 +1,9 @@
 //! What there is: weapons, items, relics, delvers, deeds. Tables, not behaviour.
 
+use crate::powers::Power;
 use crate::rng::Rng;
 use crate::state::Lore;
+use gem_matter::Stuff;
 
 /// Declares a fieldless enum with `ALL` and `from_index`, so tables and saves can use plain numbers.
 macro_rules! ids {
@@ -54,10 +56,10 @@ impl Item {
             i("Scroll of Avarice", Scroll, false, "Gems, and the floor notices."),
             i("Scroll of Gloom", Scroll, true, "Your map and lantern go dark. A brazier clears it."),
             i("Scroll of Echoes", Scroll, false, "Something clatters far away, and the Warden goes to find it."),
-            i("Wire Snare", Device, false, "Set where you stand. Wounds and holds what walks into it. Or opens a vault, once."),
+            i("Wire Snare", Device, false, "Set where you stand. It wounds and holds what walks into it, or opens a vault, once."),
             i("Knot of Loose Iron", Device, true, "Lands loudly, and tells the floor exactly where it is."),
             i("Ward Stone", Device, false, "Keeps the Warden out of a room for half a minute."),
-            i("Black Powder Bomb", Bomb, false, "Three seconds. Cracked walls, vault doors and Keepers mind it."),
+            i("Black Powder Bomb", Bomb, false, "Three seconds. It opens cracked walls and vaults, and brings a Keeper to one knee."),
         ];
         &T[self as usize]
     }
@@ -105,28 +107,28 @@ pub fn roll_item(rng: &mut Rng, floor: u32) -> Item {
 }
 
 // ----------------------------------------------------------------- relics
-ids!(Relic { Chit, Tally, Rod, Hood, Cant, Cut });
+ids!(Relic { Chit, Hook, Glove, Flint, Cant, Cut });
 pub struct RelicInfo { pub name: &'static str, pub price: i32, pub blurb: &'static str }
 impl Relic {
     pub fn info(self) -> &'static RelicInfo {
         const T: [RelicInfo; 6] = [
             RelicInfo { name: "Assayer's Chit", price: 2, blurb: "Every chest gives up a second thing." },
-            RelicInfo { name: "Foreman's Tally", price: 2, blurb: "Plain rooms on later floors are more often paying ones." },
-            RelicInfo { name: "Sounding Rod", price: 3, blurb: "A cracked wall you have felt a draft at is marked on your map." },
-            RelicInfo { name: "Gutter Hood", price: 3, blurb: "Gem veins show a band earlier." },
+            RelicInfo { name: "Gleaner's Hook", price: 2, blurb: "An edge or a dip lasts twice as long, and a mend takes half." },
+            RelicInfo { name: "Drowned Man's Glove", price: 3, blurb: "Your shove is cold: it douses fire, freezes water, turns iron brittle." },
+            RelicInfo { name: "Flint Pommel", price: 3, blurb: "Striking iron, or harder, throws a spark. Mind your own feet." },
             RelicInfo { name: "Cutter's Cant", price: 4, blurb: "The shop shows you the third thing it was hiding." },
             RelicInfo { name: "Company Seal", price: 4, blurb: "Your iron key survives the lock." },
         ];
         &T[self as usize]
     }
 }
-/// Two relics make a pair, and a pair does a third thing nobody can buy.
-ids!(Pair { LongDark, FullCount, BooksBalance });
+// Two relics make a pair, and a pair does a third thing nobody can buy.
+ids!(Pair { ColdIron, FullCount, BooksBalance });
 impl Pair {
-    pub fn of(self) -> [Relic; 2] { match self { Pair::LongDark => [Relic::Rod, Relic::Hood], Pair::FullCount => [Relic::Chit, Relic::Tally], Pair::BooksBalance => [Relic::Cant, Relic::Cut] } }
-    pub fn name(self) -> &'static str { ["The Long Dark", "The Full Count", "The Books Balance"][self as usize] }
+    pub fn of(self) -> [Relic; 2] { match self { Pair::ColdIron => [Relic::Glove, Relic::Flint], Pair::FullCount => [Relic::Chit, Relic::Hook], Pair::BooksBalance => [Relic::Cant, Relic::Cut] } }
+    pub fn name(self) -> &'static str { ["Cold Iron", "The Full Count", "The Books Balance"][self as usize] }
     pub fn blurb(self) -> &'static str {
-        ["Cracked walls show in dim light, not only in darkness.", "Every vault from here down is a hoard.", "Once a run, the shop takes your iron key instead of gems."][self as usize]
+        ["What is brittle with cold flies apart under your spark.", "Every chest also holds an edge of what you have least of.", "Once a run, the shop takes your iron key instead of gems."][self as usize]
     }
     pub fn held(self, relics: &[Relic]) -> bool { self.of().iter().all(|r| relics.contains(r)) }
 }
@@ -145,23 +147,29 @@ pub struct DelverInfo {
     pub name: &'static str, pub blurb: &'static str, pub brings: &'static str, pub costs: &'static str,
     pub lives: i32, pub gems: i32, pub relics: &'static [Relic], pub items: &'static [Item], pub slots: usize,
     /// Added to every floor's starting alarm, and what each gem taken adds.
-    pub alarm: f32, pub gem_alarm: f32,
+    pub alarm: f32, pub gem_alarm: f32, pub kit: Kit,
 }
+/// Matter somebody comes down with, or without.
+pub struct Kit { /// Bound to the sword; and handfuls in the bag, in grains.
+    pub edge: Option<Stuff>, pub store: &'static [(Stuff, u16)], pub power: Power, pub ether: f32, /// The lantern's glass.
+    pub cracked: bool }
+const PLAIN: Kit = Kit { edge: None, store: &[], power: Power::Set, ether: 0., cracked: false };
 impl Delver {
     pub fn info(self) -> &'static DelverInfo {
         const T: [DelverInfo; 5] = [
-            DelverInfo { name: "Vagrant", blurb: "An iron sword and room to carry what you find.", brings: "Three lives, sixteen slots, no debts", costs: "Nothing, and nothing extra", lives: 3, gems: 0, relics: &[], items: &[], slots: 16, alarm: 0., gem_alarm: 1. },
-            DelverInfo { name: "Tomb Robber", blurb: "You have been down here before, and it remembers you.", brings: "The Assayer's Chit and two gems", costs: "Every floor is already stirring", lives: 3, gems: 2, relics: &[Relic::Chit], items: &[], slots: 16, alarm: 1., gem_alarm: 1. },
-            DelverInfo { name: "Ratcatcher", blurb: "You know what the wire is for. You have never been good at being hit.", brings: "A snare, a ward stone, every device known", costs: "Two lives instead of three", lives: 2, gems: 0, relics: &[], items: &[Item::Snare, Item::Wardstone], slots: 16, alarm: 0., gem_alarm: 1. },
-            DelverInfo { name: "Courier", blurb: "Fast hands, small bag.", brings: "The Cutter's Cant", costs: "Twelve slots instead of sixteen", lives: 3, gems: 0, relics: &[Relic::Cant], items: &[], slots: 12, alarm: 0., gem_alarm: 1. },
-            DelverInfo { name: "Pilgrim", blurb: "You are owed one mistake more than most, and the doors know it.", brings: "Four lives and the Gutter Hood", costs: "Every gem rouses the floor twice over", lives: 4, gems: 0, relics: &[Relic::Hood], items: &[], slots: 16, alarm: 0., gem_alarm: 2. },
+            DelverInfo { name: "Vagrant", blurb: "An iron sword and room to carry what you find.", brings: "Three lives, sixteen slots, no debts", costs: "Nothing, and nothing extra", lives: 3, gems: 0, relics: &[], items: &[], slots: 16, alarm: 0., gem_alarm: 1., kit: PLAIN },
+            DelverInfo { name: "Tomb Robber", blurb: "You have been down here before, and it remembers you.", brings: "A gemstone edge, and splinters for another", costs: "A cracked lantern, and floors already stirring", lives: 3, gems: 0, relics: &[], items: &[], slots: 16, alarm: 1., gem_alarm: 1., kit: Kit { edge: Some(Stuff::Gem), store: &[(Stuff::Gem, 200)], cracked: true, ..PLAIN } },
+            DelverInfo { name: "Ratcatcher", blurb: "You know what the wire is for. You have never been good at being hit.", brings: "A snare, a ward stone, every device known", costs: "Two lives instead of three", lives: 2, gems: 0, relics: &[], items: &[Item::Snare, Item::Wardstone], slots: 16, alarm: 0., gem_alarm: 1., kit: PLAIN },
+            DelverInfo { name: "Courier", blurb: "Fast hands, small satchel.", brings: "The Cutter's Cant", costs: "Twelve slots instead of sixteen", lives: 3, gems: 0, relics: &[Relic::Cant], items: &[], slots: 12, alarm: 0., gem_alarm: 1., kit: PLAIN },
+            DelverInfo { name: "Pilgrim", blurb: "You are owed one mistake more than most, and the doors know it.", brings: "Four lives, and Mend: iron and ether for two", costs: "Every gem rouses the floor twice over", lives: 4, gems: 0, relics: &[], items: &[], slots: 16, alarm: 0., gem_alarm: 2., kit: Kit { power: Power::Mend, store: &[(Stuff::Iron, 400)], ether: 40., ..PLAIN } },
         ];
         &T[self as usize]
     }
 }
 
 // ------------------------------------------------------------------ deeds
-ids!(Deed { Escape, Haul, Routed, Wirework, NotToday, Reclaimed, ShutOut, DarkRunner, Unspent, EveryDelver, ThroughWall, Bombed, LastBreath, Spiked, Slipped, EveryDraught, Crowned });
+ids!(Deed { Escape, Haul, Routed, Wirework, NotToday, Reclaimed, ShutOut, DarkRunner, Unspent, EveryDelver, ThroughWall, Bombed, LastBreath, Spiked, Slipped, EveryDraught, Crowned,
+    Unscathed, ThreeWays, Conductor, Doused, Assayer });
 impl Deed {
     /// Name, what it is for, and the Steam achievement it reports as.
     pub fn info(self) -> (&'static str, &'static str, &'static str) {
@@ -179,10 +187,15 @@ impl Deed {
             ("Behind the Wall", "Open a room the map does not show.", "WALL_OPENED"),
             ("Fire and Iron", "Rout the Warden with a bomb.", "WARDEN_BOMBED"),
             ("Last Breath", "Leave a floor while it already knows where you are.", "FLOOR_LAST_BREATH"),
-            ("Spiked", "Down the Harrier over something that bites.", "HARRIER_SPIKED"),
+            ("Spiked", "Bring the Harrier down on the floor's own spikes.", "HARRIER_SPIKED"),
             ("Past the Keeper", "Take the last stairs while the Keeper kneels.", "KEEPER_SLIPPED"),
             ("All Draughts Known", "Name every potion and scroll in one run.", "ALL_DRAUGHTS_KNOWN"),
             ("Uncrowned", "Put down the Crown Warden.", "CROWN_BROKEN"),
+            ("Not a Scratch", "Put down somebody in armour whom no blade or ball of yours has touched.", "ARMOUR_UNTOUCHED"),
+            ("Three Ways", "Bring three different pairs of stuffs together in one fight.", "THREE_MEETINGS"),
+            ("Good Conductor", "Strike two at once with one charge through the wet, and not yourself.", "CHARGE_TWO"),
+            ("Doused", "Put a fire out with water you let loose.", "FIRE_DOUSED"),
+            ("Assayer", "Try six different pairs of stuffs in one run.", "SIX_TRIED"),
         ][self as usize]
     }
 }
@@ -204,7 +217,7 @@ pub const WRITINGS: [&str; 20] = [
 /// Each floor's name and the only warning you get, by depth - 1.
 pub const FLOOR_LINES: [(&str, &str); 4] = [
     ("The Upper Galleries", "Small rooms, dry timber. It has not noticed you yet."),
-    ("The Rootwater Works", "Watchers on posts. Something small that counts your gems."),
-    ("The Ember Vault", "The braziers are the only reason a corner has anything in it. The stair is kept."),
+    ("The Rootwater Works", "Sentries on posts. Something small that counts your gems."),
+    ("The Ember Vault", "Dark, but for the braziers. The last stair has a Keeper."),
     ("The Crown Chamber", "Nothing here to steal but the way out."),
 ];

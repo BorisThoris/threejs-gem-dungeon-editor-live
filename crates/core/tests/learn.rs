@@ -30,6 +30,10 @@ fn every_meeting_is_noticed_when_it_comes_about() {
             (Stuff::Ember, Meet::Quench) => { w.lab_light(9.5, 5.5); w.lab_light(9.5, 6.5); }
             (Stuff::Ember, _) => w.lab_light(9.5, 6.5),
             (Stuff::Iron, _) => { w.lab_guard(9.5, 6.5, true); w.mobs[0].set(Mode::Stagger); }
+            // Flesh is not poured either: somebody lives in it, and lacks some, and what they lack lies about.
+            (Stuff::Flesh, Meet::Sicken | Meet::Mend) => { w.lab_pour(b, 9.5, 5.5); w.lab_beast(map::MobKind::Harrier, 9.5, 6.5); let m = &mut w.mobs[0]; m.gone = false; m.set(Mode::Stagger); (m.hp, m.max_hp) = (900, 900); m.strip(&[gem_matter::Zone::ArmL]); }
+            // Of two that undo each other it takes the more to be seen.
+            (_, Meet::Cure) => for _ in 0..3 { w.lab_pour(b, 9.5, 6.5) },
             _ => w.lab_pour(b, 9.5, 6.5),
         }
         // It takes a fire a while to get through ice.
@@ -53,7 +57,7 @@ fn what_happens_behind_a_wall_teaches_nobody() {
 
 #[test]
 fn what_was_learnt_outlives_the_run() {
-    let l = Learnt { stuffs: vec![Stuff::Oil, Stuff::Bile], met: vec![(Stuff::Bile, Stuff::Iron)], told: vec!["armour".into(), "bile+iron".into()] };
+    let l = Learnt { stuffs: vec![Stuff::Oil, Stuff::Bile], met: vec![(Stuff::Bile, Stuff::Iron)], told: vec!["armour".into(), "bile+iron".into()], ..Default::default() };
     let r = Records { runs: 3, learnt: l, ..Default::default() };
     assert_eq!(Records::from_text(&r.to_text()), r);
     // From before there was any of this, and from a bank that is not this one.

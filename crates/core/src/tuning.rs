@@ -77,6 +77,11 @@ pub const WARDEN_WINDUP: f32 = 0.5;
 pub const WARDEN_SIGHT: f32 = 8.5;
 pub const WARDEN_STAGGER: f32 = 3.5;
 pub const WARDEN_RETURNS: f32 = 60.;
+/// On the first floor it keeps to its own room so long, unless whoever came down rouses it or is heard.
+pub const WARDEN_KEEPS: f32 = 120.;
+/// There, too, it turns away when it has struck twice within `WARDEN_HUNT`, or when one life is left, and minds nothing for `WARDEN_TURNS`.
+pub const WARDEN_HUNT: f32 = 30.;
+pub const WARDEN_TURNS: f32 = 25.;
 pub const HARRIER_HP: i32 = 6;
 pub const HARRIER_SPEED: f32 = 7.;
 pub const HARRIER_TOUCH: f32 = 0.8;
@@ -87,7 +92,11 @@ pub const BONE_CLAWS: f32 = 0.8;
 pub const BONE_WINDUP: f32 = 0.5;
 /// Slower than a sprint and faster than a walk: catching it means running.
 pub const THIEF_SPEED: f32 = 6.;
+/// When it comes, and once it has been out for so many seconds: just past a sprint, so running buys time and nothing else.
 pub const REAPER_SPEED: f32 = 6.5;
+pub const REAPER_LAST: f32 = 8.4;
+pub const REAPER_CLIMBS: f32 = 120.;
+pub fn reaper_speed(out: f32) -> f32 { REAPER_SPEED + (REAPER_LAST - REAPER_SPEED) * (out / REAPER_CLIMBS).clamp(0., 1.) }
 pub const REAPER_TOUCH: f32 = 0.9;
 pub const KEEPER_REACH: f32 = 2.2;
 pub const KEEPER_KNEEL: f32 = 9.;
@@ -98,7 +107,6 @@ pub const SENTRY_PATIENCE: f32 = 0.9;
 /// It can only be hurt after a strike lands and before the next one is drawn.
 pub const BOSS_HP: i32 = 40;
 pub const BOSS_REWARD: i32 = 10;
-pub const BOSS_PERIOD: f32 = 4.;
 pub const BOSS_WARNING: f32 = 1.4;
 pub const BOSS_RADIUS: f32 = 3.6;
 pub const ARENA_WINDUP: f32 = 2.;
@@ -166,6 +174,10 @@ pub mod ether {
     pub const HUSK_WORTH: f32 = 6.;
     pub const HUSKS_MAX: usize = 3;
     pub const HUSK_HP: i32 = 5;
+    /// The share of their ether that getting up costs the pieces that do it: they do it a few times, and then lie.
+    pub const HUSK_RISES_FOR: f32 = 0.3;
+    /// Seconds until one that lies in pieces is no more than its pieces.
+    pub const DEAD_LEAVE: f32 = 10.;
     /// Seconds a rising Husk waits for enough of them to climb in.
     pub const HUSK_GIVES_UP: f32 = 6.;
     /// The share of a body it cannot do without.
@@ -217,8 +229,6 @@ pub mod gear {
     pub const WEAR: f32 = 0.04;
     pub const KEEN_LEAST: f32 = 0.5;
     pub const NICKS: u32 = 8;
-    /// A blade that meets nobody meets the wall behind them, this near.
-    pub const WALL_REACH: f32 = 1.1;
     /// How far gone an edge is before it is worth anybody's while, and the ether it takes from there and from a cracked glass.
     pub const MENDS_AT: f32 = 0.25;
     pub const EDGE_ETHER: f32 = 10.;
@@ -254,15 +264,13 @@ pub mod wet {
     /// Cells' worth in a barrel, and how much runs out of a hole in a second.
     pub const BARREL_HOLDS: f32 = 34.;
     pub const BARREL_RUNS: f32 = 6.;
+    /// And in a sealed jar.
+    pub const JAR_HOLDS: f32 = 10.;
     /// What a charge that runs through a pool does to whoever stands in it, and to whoever does so in iron.
     pub const ARC_HURTS: i32 = 1;
     pub const ARC_IRON: i32 = 3;
-    /// How much of its footing a foot has on something slick, and how likely in a second a skeleton is to go over on it.
-    pub const SLIDES: f32 = 0.16;
+    /// How likely in a second a skeleton is to go over on oil, and on the rest by `bank::slides`.
     pub const SLIPS: f32 = 0.7;
-    /// The share of a piece of furniture that one of damage takes out, if it were made of nothing much; and what it needs to stand.
-    pub const PROP_BITE: f32 = 0.16;
-    pub const PROP_STANDS: f32 = 0.6;
     /// Fire goes one grain further in so many steps, and leaves nothing worth the name of what is down to this share.
     pub const PROP_BURNS: u32 = 14;
     pub const PROP_ASH: f32 = 0.2;
@@ -293,17 +301,12 @@ pub mod building {
     pub const WALL_REACH: f32 = 1.6;
     pub const WALL_CRUMBS: usize = 220;
     pub const FALL_HEARD: f32 = 16.;
-    /// A pillar, across, for a blade; and how near a bomb has to be to take the legs from under what it holds.
-    /// As `wet::PROP_BITE`, for one that is a good deal thicker than furniture.
-    pub const PILLAR_BITE: f32 = 0.055;
+    /// A pillar, across, for a blade.
     pub const PILLAR_R: f32 = 0.42;
-    pub const PILLAR_BLAST: f32 = 2.2;
-    /// The roof over a pillar: how long it warns, how wide it falls, what it does to whoever is there, and how far it is heard.
+    /// A roof: how long it warns, what it does to whoever is there, and how far it is heard.
     pub const ROOF_WARNS: f32 = 1.5;
-    pub const ROOF_R: f32 = 1.8;
     pub const ROOF_HURTS: i32 = 6;
     pub const ROOF_HEARD: f32 = 22.;
-    pub const ROOF_CRUMBS: usize = 700;
     /// A door: what one of damage takes out of it if it were made of nothing much, what it needs to hang, and how many planks
     /// the rest of it goes in. How near a bomb takes it all at once, how long wood feeds a fire, and how often that goes on.
     pub const DOOR_BITE: f32 = 0.07;
@@ -318,9 +321,76 @@ pub mod building {
     pub const DOOR_LIFTS: f32 = crate::map::DOOR_H - 0.12;
 }
 
+/// Pieces of what has been broken, falling and lying. See `crate::shards`. What they weigh is in grains of stone.
+pub mod shards {
+    /// How many there may be at once, and how many grains it takes to be one.
+    pub const MOST: usize = 40;
+    /// How many of them may be on their way at once; and how many grains' worth of them breaks in one step.
+    pub const MOVING: usize = 24;
+    pub const BREAKS: usize = 1500;
+    pub const LEAST: usize = 40;
+    /// A grain inside a thing stands for so many on its face.
+    pub const CORE_WEIGHS: f32 = 3.;
+    /// What a blow still sends flying; what a whole pillar comes to; and what is small, and does not lie there long.
+    pub const LIGHT: f32 = 150.;
+    pub const WHOLE: f32 = 6000.;
+    pub const SMALL: f32 = 200.;
+    /// Grains that one of damage takes out of anything built, if it were made of nothing much.
+    pub const BITE: f32 = 360.;
+    /// And no more than this share of all there was of it.
+    pub const BITE_MOST: f32 = 0.16;
+    /// How much more it takes to cut timber that is solid than the same of it in boards; and iron.
+    pub const BINDS: (f32, f32) = (12., 3.);
+    /// How hard one of damage knocks against what is left, and a blast a tile off: as a weight that far out from its middle.
+    pub const KNOCKS: f32 = 1000.;
+    pub const BLAST_KNOCKS: f32 = 800_000.;
+    /// How much of its lean is left to what has a roof on its head.
+    pub const HELD: f32 = 0.3;
+    /// Less than this share of the whole asks nothing of what is under it.
+    pub const TRIFLE: f32 = 0.08;
+    /// How much further than it was made to it may lean.
+    pub const LEANS_ON: f32 = 1.3;
+    /// Which way a thing goes over that was cut through: how much the blow says, the slope, and the notch, against how far out it leaned.
+    pub const WITH_BLOW: f32 = 0.6;
+    pub const DOWNHILL: f32 = 1.6;
+    pub const BY_NOTCH: f32 = 0.2;
+    /// How far over it is, in radians, when it lets go of what it stood on.
+    pub const LETS_GO: f32 = 0.9;
+    /// Nothing falls faster than this in here.
+    pub const FASTEST: f32 = 9.;
+    /// How it bounces, from how fast, and how it grates along.
+    pub const BOUNCES: f32 = 0.6;
+    pub const RUBS: f32 = 0.55;
+    /// Seconds after which it lies, whatever it still wants.
+    pub const SETTLES: f32 = 8.;
+    /// Seconds of hardly moving after which it lies for good, until something strikes it.
+    pub const LIES: f32 = 0.25;
+    /// And in which those that broke apart are out of each other's way.
+    pub const PARTS_IN: f32 = 0.45;
+    /// Where it hits, so far round it is chips; into how many it may go at once, and how often over.
+    pub const CHIPS: f32 = 0.1;
+    pub const PIECES: usize = 10;
+    pub const WEARS: u8 = 2;
+    /// What is heavy enough to do harm, and how heavy times how fast it takes to cost you a life.
+    pub const HURTS: f32 = 250.;
+    pub const HURTS_YOU: f32 = 2500.;
+    /// How much room somebody needs over their feet.
+    pub const TALL: f32 = 1.5;
+    /// How high somebody steps without thinking of it; and seconds of leaning on it until it goes.
+    pub const STEPS: f32 = 0.38;
+    pub const GIVES: f32 = 1.6;
+    /// How fast a blast sends what lies next to it.
+    pub const BLOWN: f32 = 5.;
+    /// What weighs this much is not blown to pieces where it stands.
+    pub const STOUT: f32 = 1500.;
+    /// Seconds a small one lies there, and a big one.
+    pub const LASTS: (f32, f32) = (60., 400.);
+}
 
 /// Rooms made of something. See `crate::made`.
 pub mod made {
+    /// What lies under a gate from the start, in full cells.
+    pub const WEPT: f32 = 3.;
     /// How many there may be on each floor, by depth - 1, and how far from the way in the first may be, in rooms.
     pub const MOST: [usize; 3] = [1, 2, 2];
     pub const FROM: i32 = 2;
@@ -335,6 +405,12 @@ pub mod made {
     pub const RUN: f32 = 14.;
     pub const TRAIL: f32 = 5.;
     pub const BLOOD: f32 = 16.;
+    pub const VENOM: f32 = 11.;
+    /// And how far from any door whoever lies in it must be, in tiles times tiles.
+    pub const VENOM_OFF: i32 = 11;
+    /// Of so many urns one is a jar of balm and three are poison, if they stand this far from a door, in tiles times tiles.
+    pub const JARS_ONE_IN: u32 = 24;
+    pub const JARS_OFF: i32 = 9;
     /// Each patch of it, in cells: over the sleepers, and over the dead.
     pub const CREEPER: f32 = 180.;
     pub const FUNGUS: f32 = 50.;
@@ -351,7 +427,73 @@ pub mod made {
 }
 
 
+/// The Crown Warden: see `crate::crown`.
+pub mod crown {
+    /// How far from its middle a blade finds it, how far anybody is kept from there, and how far out its feet go.
+    pub const GIRTH: f32 = 0.9;
+    pub const STANDS: f32 = 0.95;
+    pub const FOOT: f32 = 1.45;
+    /// Seconds from one blow to the next with its fire starved, and with it fed.
+    pub const SLOWEST: f32 = 4.4;
+    pub const QUICKEST: f32 = 3.4;
+    /// What it is fed by the forge, and by each brazier. Together they are 1.
+    pub const FROM_FORGE: f32 = 0.6;
+    pub const FROM_BRAZIER: f32 = 0.1;
+    /// How far up it the slag's heat goes.
+    pub const STOKED: f32 = 2.4;
+    pub const FADES: f32 = 0.64;
+    /// Grains that find their place again each time, and how many steps are between.
+    pub const MENDS: usize = 8;
+    pub const MENDS_EVERY: u32 = 12;
+    /// Steps in which slag goes a cell further, and how far from the middle of the forge it comes out.
+    pub const RUNS_EVERY: u32 = 6;
+    pub const MOUTH: f32 = 0.6;
+    /// Slag that it throws after a blow with its breast open, in grains, and how many in a step.
+    pub const SPILLS: f32 = 110.;
+    pub const THROWS: usize = 4;
+    /// How far out the fire reaches that stands out of its open breast.
+    pub const BLAZES: f32 = 5.5;
+    /// A blow is over after so long; with one arm a sweep takes that much longer to raise.
+    pub const RECOVERS: f32 = 0.6;
+    pub const ONE_ARM: f32 = 0.6;
+    /// Head down: how long it is drawn back for, how fast it goes and how far, how wide it is, and how near is a hit.
+    pub const RAM_TELL: f32 = 1.2;
+    pub const RAM_SPEED: f32 = 12.;
+    pub const RAM_GOES: f32 = 7.5;
+    pub const RAM_WIDE: f32 = 0.8;
+    pub const RAM_TOUCHES: f32 = 1.2;
+    /// How fast whoever it runs into goes aside.
+    pub const THROWN: f32 = 12.;
+    /// From how far off it does that to somebody, and how often to somebody nearer.
+    pub const RAM_FROM: f32 = 2.8;
+    pub const RAMS_NEAR: f32 = 0.35;
+    /// How fast it drags itself back.
+    pub const DRAGS: f32 = 1.4;
+    /// Seconds it reels for: after a plate, against a wall, and under a pillar, which is longer than a roof takes to come down.
+    pub const FLINCHES: f32 = 0.7;
+    pub const DAZED: f32 = 1.4;
+    pub const STUNNED: f32 = 2.8;
+    pub const WALL_MARRED: f32 = 9.;
+    /// How long there is to see it come down.
+    pub const FALLS: f32 = 2.6;
+    /// What a bomb and a roof do to it.
+    pub const BLASTED: i32 = 6;
+    pub const BURIED: i32 = 10;
+    /// Seconds after which a plate lies as it lies.
+    pub const TOPPLES: f32 = 4.;
+    /// No plate of its that lies flat has its middle higher up than this.
+    pub const LIES: f32 = 0.6;
+    /// Fewer grains than this are not a plate.
+    pub const WHOLE: usize = 200;
+}
+
 /// Finding things out.
+pub mod answers {
+    /// Seconds before the same try rings again.
+    pub const AGAIN: f32 = 0.35;
+    /// How long what runs out of something the player has holed is their doing: a barrel is empty by then.
+    pub const RUNS: f32 = 12.;
+}
 pub mod learn {
     /// How near something has to happen to be noticed, in tiles.
     pub const NOTICES: f32 = 7.;
@@ -397,6 +539,21 @@ pub mod heat {
 }
 
 
+/// What stays on a body after it was done, 0 to 255. See `crate::stain`.
+pub mod stain {
+    /// How far round a grain that was eaten the others are, and the most that can come to.
+    pub const GNAWS: u8 = 90;
+    pub const GNAWED_MOST: u8 = 230;
+    /// How much iron rusts for each third of the way that it dries, in a fifth of a second in water, and the most there is of it.
+    pub const RUSTS: u8 = 60;
+    pub const SOAKS: u8 = 2;
+    pub const RUST_MOST: u8 = 230;
+    /// On the plate of one who was found long after something ate through it.
+    pub const EATEN_RUSTS: u8 = 190;
+    /// Frost that goes in a fifth of a second: it is gone a little before what it made brittle is not.
+    pub const THAWS: u8 = 3;
+}
+
 /// How creatures make do with what is left of them. See `crate::minds` and `crate::salvage`.
 pub mod minds {
     /// Below these they crawl, stay down, and cannot use an arm.
@@ -420,6 +577,18 @@ pub mod minds {
     pub const ONE_ARM_SPENT: f32 = 1.05;
     /// How near a blind one must be to know by itself that you are there.
     pub const FEELS: f32 = 0.9;
+    /// What it feels about it while it searches, beyond its own girth; for how long it does that, and how fast, as a share of how
+    /// fast it goes; and how long it pushes at what is in its way.
+    pub const FEELS_ROUND: f32 = 0.6;
+    pub const SEARCHES: f32 = 20.;
+    pub const GROPES: f32 = 0.6;
+    pub const BALKED: f32 = 0.7;
+    /// Whoever keeps within so many tiles can be smelt a little further off with every second, up to so far. How often one that
+    /// cannot see tries the air.
+    pub const SCENT_STAYS: f32 = 1.2;
+    pub const SCENT_GROWS: f32 = 0.25;
+    pub const SCENT_FAR: f32 = 9.;
+    pub const SNIFFS: f32 = 2.5;
     /// Less armour than this is none. How far off one without keeps, how long until it dares, and for how long it does.
     pub const SHORN: f32 = 0.3;
     pub const KEEPS_OFF: f32 = 2.7;
@@ -437,6 +606,8 @@ pub mod minds {
     /// On fire: how far off it sees water, and how fast it goes there.
     pub const WATER_SEEN: f32 = 7.;
     pub const BURNS_RUNS: f32 = 4.8;
+    /// How fast somebody at rest gets out from under a roof that cracks.
+    pub const STEPS_OUT: f32 = 2.4;
     /// Furniture: from how far it is seen to have a club in it, from how near it is broken up, how long that takes, how long it
     /// tries to get there, how long until it looks again, and how many grains it takes.
     pub const CLUB_SEEN: f32 = 6.;
@@ -454,6 +625,203 @@ pub mod minds {
     pub const OPEN_FEELS: f32 = 0.6;
     /// What the Warden's fist reaches.
     pub const WARDEN_FIST: f32 = 1.15;
+}
+/// Fluids that run, and what is let go to run.
+pub mod flow {
+    use gem_matter::Stuff;
+    /// Steps between one look at what is on its way and the next, and how many cells get one: the rest wait.
+    pub const EVERY: u32 = 4;
+    pub const AWAKE: usize = 320;
+    /// Tiles from a step down at which a level floor still falls towards it.
+    pub const RUNS: u8 = 5;
+    /// The share of what it stands at that stays behind as a film, and dries there.
+    pub const FILM: f32 = 0.12;
+    /// How deep what floats is when it has done spreading.
+    pub const SLICK: f32 = 0.03;
+    /// What slag is once it has met water, and how much of it makes a crust.
+    pub const CRUST: Stuff = Stuff::Clinker;
+    pub const CRUSTS: f32 = 0.05;
+}
+/// What is held back behind a gate.
+pub mod store {
+    /// In full cells: of water, and of slag, which cools nearly as fast as it comes. How many come in a second.
+    pub const HOLDS: f32 = 210.;
+    pub const HOLDS_SLAG: f32 = 180.;
+    pub const RUNS: f32 = 14.;
+    /// Steps from one gush to the next.
+    pub const LETS: u32 = 4;
+    /// Seconds from the wheel to the water, and how far that is heard.
+    pub const COMES: f32 = 1.2;
+    pub const HEARD: f32 = 10.;
+    /// Steps between drips while it is shut, and how much of a puddle they keep up.
+    pub const WEEPS: u32 = 90;
+    pub const WEPT: f32 = 1.5;
+}
+/// What rests on what.
+pub mod support {
+    /// How many of each a floor gets, how far apart, and how much room a lamp wants under the roof.
+    pub const LAMPS: usize = 2;
+    pub const POSTS: usize = 1;
+    pub const BOARDS: usize = 1;
+    pub const APART: i32 = 6;
+    pub const LAMP_ROOM: f32 = 3.25;
+    /// Tiles from a lamp to the wall its rope is made fast to.
+    pub const ROPE: i32 = 5;
+    /// What a wall can take before it shakes off what hangs on it: a blade does 1 to 3, a bomb close by about 9.
+    pub const SHAKES: f32 = 4.;
+    /// Seconds from when it gives to when it is down.
+    pub const DROPS_IN: f32 = 0.5;
+    pub const BOARDS_IN: f32 = 0.9;
+    pub const LAMP_R: f32 = 0.9;
+    pub const LAMP_HURTS: i32 = 3;
+    /// Full cells of oil in a lamp.
+    pub const LAMP_OIL: f32 = 7.;
+    /// How deep the hole is under boards.
+    pub const HOLE: f32 = 0.25;
+}
+/// Roofs, and what they stand on: see `crate::frame`.
+pub mod frame {
+    /// How stiff a pillar is, and a beam, where one bay to the next is 1.
+    pub const PILLAR: f32 = 40.;
+    pub const BEAM: f32 = 4.;
+    /// How many times its own load everything was built to bear; how much of that goes by what all of the roof bears, and not
+    /// by its own place; and what is left of it where the roof had to be shored up.
+    pub const MARGIN: f32 = 2.4;
+    pub const EVEN: f32 = 0.15;
+    pub const SHORED: f32 = 0.55;
+    /// The same for a pillar: what it was made for is so much of what crushes it.
+    pub const SAFE: f32 = 0.25;
+    /// How far past the mark each round goes, how many rounds there are in a step, and in the first reckoning at most.
+    pub const EAGER: f32 = 1.6;
+    pub const ROUNDS: usize = 6;
+    pub const SETTLES: usize = 400;
+    /// Seconds a bay has to have been over before it is going.
+    pub const FINDS: f32 = 0.3;
+    /// What a bay weighs, in grains of stone.
+    pub const BAY_WEIGHS: f32 = 4000.;
+    /// What is over by so much takes a second longer than it has to; and nothing takes longer than that.
+    pub const SLOW: f32 = 0.15;
+    pub const SLOWEST: f32 = 2.5;
+    /// A pillar asked for twice what it bears buckles in a third of a second.
+    pub const WEARS: f32 = 3.;
+    /// What a blast shakes into the roof over it, how far off, how fast that is gone, and the most there can be.
+    pub const BLAST_SHAKES: f32 = 0.7;
+    pub const BLAST_FAR: f32 = 4.;
+    pub const SHAKES_OUT: f32 = 0.3;
+    pub const SHAKEN_MOST: f32 = 1.;
+    /// Seconds before it lands that a slab lets go; how far about its middle it strikes; what flies off it.
+    pub const LOOSENS: f32 = 0.5;
+    pub const BAY_R: f32 = 0.75;
+    pub const BAY_CRUMBS: usize = 60;
+    pub const CRASH_EVERY: f32 = 0.35;
+    /// What trickles out of the crack of one that holds after all.
+    pub const HOLDS_CRUMBS: usize = 14;
+    /// How far up the hole goes.
+    pub const HOLE: (f32, f32) = (0.7, 1.3);
+}
+/// What gets out of hand.
+pub mod events {
+    /// Steps between looks, burning tiles that make a room burn, and full cells that put one under water.
+    pub const LOOKS: u32 = 20;
+    pub const BLAZE: u32 = 3;
+    pub const FLOODED: f32 = 20.;
+    /// How far fire that has just got into a room wakes whoever sleeps there.
+    pub const WAKES: f32 = 5.;
+    /// Tiles at which what happens in the next room is the player's business.
+    pub const HEARS: f32 = 14.;
+    /// Seconds before the next such line.
+    pub const AGAIN: f32 = 12.;
+}
+
+/// What hangs from a damp roof and falls: see `drips`.
+pub mod drips {
+    /// How far off open water still dampens a roof, in tiles, and how much of it, near, makes one as damp as it gets.
+    pub const REACH: i32 = 3;
+    pub const FULL: f32 = 4.;
+    /// The share of a roof as damp as that which drips; seconds between two drops of one place; the share of those it may be late.
+    pub const OFTEN: f32 = 0.06;
+    pub const EVERY: (f32, f32) = (2.6, 8.);
+    pub const WANDERS: f32 = 0.07;
+    /// How near the player it has to be, in tiles.
+    pub const NEAR: f32 = 14.;
+    /// Falling faster than this, whatever runs is heard as it lands: it has come from over anybody's head.
+    pub const LOUD: f32 = 6.8;
+    /// The same for whom it meets on its way: they are nearer to the roof.
+    pub const MEETS: f32 = 5.5;
+    /// Where so much of the same lies already, a drop out of the roof runs off between the stones: a puddle stays one.
+    pub const PUDDLE: f32 = 0.12;
+    /// How far off the middle of somebody a drop still meets them, and how far off that is heard: by whoever is awake a tile
+    /// away. A sleeper hears three quarters as far, which is nobody.
+    pub const WIDE: f32 = 0.28;
+    pub const HEARD: f32 = 1.3;
+}
+
+/// How hard a blow is for the ear: see `blow`. Weights are in grains of stone, speeds in tiles a second.
+pub mod blow {
+    /// How much louder twice the energy is, and how much is taken off for what is next to nothing.
+    pub const LOUDER: f32 = 0.075;
+    pub const FAINT: f32 = 0.2;
+    /// And no blow is fainter than this.
+    pub const LEAST: f32 = 0.05;
+    /// A ball of lead: its weight and its speed.
+    pub const BALL: (f32, f32) = (2., 60.);
+    /// Seconds a blade is on its way after it was drawn back.
+    pub const COMES: f32 = 0.1;
+    /// How hard a hand strikes, and what stands for a point of harm where nobody says what did it: its weight and its speed.
+    pub const HAND: f32 = 0.3;
+    pub const HARM: (f32, f32) = (60., 6.);
+}
+/// What the world shows and tells of itself: see `tread`, `traces`, `smoke` and `groan`.
+pub mod senses {
+    /// A step is this much of how tall somebody is; one onto a foot that is gone is this much of that.
+    pub const STRIDE: f32 = 0.5;
+    pub const HOBBLES: f32 = 0.55;
+    /// From this tall the ground shakes a little at every step.
+    pub const HEAVY: f32 = 2.;
+    /// How far apart the drags of one with no legs are.
+    pub const DRAGS: f32 = 0.7;
+    /// Steps that a wet sole still marks the floor, how many marks there may be, and how long one can be seen.
+    pub const SOLE_LASTS: f32 = 7.;
+    pub const PRINTS_MAX: usize = 96;
+    pub const PRINT_LASTS: f32 = 40.;
+    /// How long somebody who has stood in water is wet, and seconds between drips.
+    pub const SOAKED: f32 = 14.;
+    pub const DRIPS_EVERY: f32 = 0.9;
+    /// Traces are looked after in so many slices, one a step.
+    pub const SLICES: usize = 32;
+    /// How far round the middle of a burning tile it chars, in tiles, and how much more of it is black after a round.
+    pub const CHARS: f32 = 0.95;
+    pub const CHARRING: f32 = 26.;
+    /// What a pool leaves when it is gone, and what the frost leaves: seconds until it cannot be seen.
+    pub const DAMP_LASTS: f32 = 35.;
+    pub const RIME_LASTS: f32 = 9.;
+    /// How far past the ice the frost creeps, in tiles, and seconds it takes to get there.
+    pub const RIME_REACH: f32 = 0.8;
+    pub const RIME_TAKES: f32 = 3.;
+    /// Smoke moves so many steps apart. What a burning tile gives in a second, how much of a difference to the next tile is
+    /// made up in one move, and seconds until half of it has gone through the cracks.
+    pub const SMOKE_EVERY: u32 = 6;
+    pub const SMOKES: f32 = 0.9;
+    pub const SMOKE_SPREADS: f32 = 0.16;
+    pub const SMOKE_HALF: f32 = 9.;
+    /// How often the weak are asked, in steps; from how near they are heard; how worn a thing is before it says so; and seconds
+    /// between one creak and the next, at first and at the last.
+    pub const GROAN_EVERY: u32 = 12;
+    pub const GROAN_HEARD: f32 = 8.;
+    pub const GROANS_FROM: f32 = 0.3;
+    pub const GROAN_APART: (f32, f32) = (7., 1.4);
+}
+
+/// How the Warden counts: see `knocks`. Seconds.
+pub mod knocks {
+    /// From one knock to the next, and after every fifth, so that an ear can keep up with it.
+    pub const APART: f32 = 0.42;
+    pub const FIVES: f32 = 0.95;
+    /// After the player's gems are more or fewer, it lets this much pass and counts them again.
+    pub const HEARS_OF_IT: f32 = 2.2;
+    /// It does not count again for so long because it happens to stand still, or once it was kept from ending.
+    pub const RESTS: f32 = 20.;
+    pub const BROKEN_OFF: f32 = 6.;
 }
 
 /// What grows. Depths are 0 to 1, times in seconds, distances in tiles. See `growth`.
@@ -517,6 +885,73 @@ pub mod appetite {
 }
 
 
+/// What is the matter with the player. See `crate::wounds`.
+pub mod wounds {
+    /// How much of everything the light setting lets through.
+    pub const LIGHT: f32 = 0.5;
+    /// Seconds the worst of each lasts if nobody does anything about it, in the order of `Ail`.
+    pub const LASTS: [f32; 5] = [30., 12., 20., 14., 20.];
+    /// And so many times as long on the full one.
+    pub const LINGERS: f32 = 3.;
+    /// Less than this is a scratch: nobody shows it, or tears down a banner for it.
+    pub const SCRATCH: f32 = 0.1;
+
+    // What a blow comes to. Iron that stopped it lets so much of its weight through, and so much of what was sharp lands blunt.
+    pub const THROUGH_IRON: f32 = 0.6;
+    pub const EDGE_JARS: f32 = 0.3;
+    /// A blow this heavy shakes a limb as badly as can be, in the weights of `arms::Force`. Lower than this it finds the leg, and
+    /// what is sharp down there lames by so much. From the left the arm with the weapon has the whole body in front of it.
+    pub const STUNS: f32 = 1.5;
+    pub const LOW: f32 = 0.5;
+    pub const HAMSTRINGS: f32 = 0.6;
+    pub const FAR_SIDE: f32 = 0.4;
+    /// What fire leaves, and how much worse it is on skin that is burnt already. The last two: a bomb's flash, and bile.
+    pub const FIRE_BURNS: f32 = 0.6;
+    pub const TENDER: f32 = 1.6;
+    pub const FLASH_BURNS: f32 = 0.5;
+    pub const BILE_BURNS: f32 = 0.7;
+
+    // The cold: a share a second, and how far that goes.
+    pub const ICE_CHILLS: (f32, f32) = (0.12, 0.8);
+    pub const WATER_CHILLS: (f32, f32) = (0.06, 0.6);
+    pub const COLD_ONES_CHILL: (f32, f32) = (0.25, 1.);
+    /// How far past the edge of what it freezes a cold thing is felt.
+    pub const COLD_FELT: f32 = 0.6;
+
+    // What the worst of each does. A bad leg only tells in a sprint, a chill always; together they never cost more than this, so
+    // that whoever sprints still gets away: see `tests/invariants.rs`.
+    pub const LIMP: f32 = 0.15;
+    pub const STIFF: f32 = 0.08;
+    pub const WORST_GAIT: f32 = 0.85;
+    /// So much longer from one blow to the next, for a shaken arm and for cold hands; and how far off its line the arm carries it.
+    pub const SHAKEN: f32 = 0.35;
+    pub const NUMB: f32 = 0.2;
+    pub const WAVERS: f32 = 0.14;
+    /// Burnt hands are longer about the next shove.
+    pub const SORE: f32 = 0.6;
+    /// Steps between two drops, and how much of a cell one is.
+    pub const DRIP_EVERY: u32 = 24;
+    pub const DRIP: f32 = 0.2;
+    /// Seconds of the worst bleeding that cost a heart, on the full setting and never the last one; and how much it closes then.
+    pub const BLEEDS_OUT: f32 = 35.;
+    pub const CLOSES: f32 = 0.5;
+
+    // What helps, in seconds for the worst of it: a fire near by, a run, water or ice on a burn, and rest, after standing so long.
+    pub const FIRE_WARMS: f32 = 4.;
+    pub const RUN_WARMS: f32 = 8.;
+    pub const WATER_COOLS: f32 = 3.;
+    pub const REST_HEALS: f32 = 5.;
+    pub const REST_AFTER: f32 = 1.;
+    /// A burn does not heal this close to a fire.
+    pub const SMARTS: f32 = 2.;
+    /// How much a binding takes off a limb (a wound it shuts), how many grains of cloth make one, and from how far.
+    pub const SPLINTS: f32 = 0.6;
+    pub const RAGS: usize = 12;
+    pub const RAGS_REACH: f32 = 0.9;
+    /// What it costs to sear a wound shut.
+    pub const SEARING_BURNS: f32 = 0.5;
+}
+
 /// Where a body stops being able to. `crate::why` says them too.
 pub mod able {
     /// Less of its heart than this and it ends; it sees less than this and is blind; its weapon is less than this and is none.
@@ -540,6 +975,41 @@ pub mod lab {
     pub const HEAT_REACH: f32 = 0.2;
 }
 
+/// What the ground is like: see `crate::nature`.
+pub mod nature {
+    /// Tiles to a square of the map, and squares between two rolls.
+    pub const ACROSS: i32 = 4;
+    pub const KNOTS: i32 = 4;
+    /// From how much of something on a place is said to be that.
+    pub const MARKED: f32 = 0.6;
+}
+
+/// What is told to whoever has found it out. See `crate::codex`.
+pub mod codex {
+    /// It can do less of something than this and is seen to have lost it.
+    pub const LAME: f32 = 0.66;
+    /// How near a creature something that eats at it has to be to be worth a word; and how near what would take fire.
+    pub const AT_HAND: f32 = 3.;
+    pub const LIGHTS: f32 = 3.5;
+    /// How far off the line of a shot somebody may stand and be meant by it.
+    pub const WIDE: f32 = 0.4;
+}
+
+/// What is put near the way in of the first floor: see `crate::first`.
+pub mod first {
+    /// Rooms away from the way in; how much of the dead man's suit is left; how far out of the way it may lie, in steps.
+    pub const DOORS: i32 = 2;
+    pub const LEFT_OF_IT: f32 = 0.3;
+    pub const STREWN: f32 = 8.;
+    /// Seconds it lies there once its room has been entered, before the time any plates have begins.
+    pub const WAITS: f32 = 240.;
+}
+/// What is written on the walls: see `crate::scrawl`.
+pub mod scrawl {
+    /// The share of a thing a stuff has to be before anybody would write about it; and more letters than any line has.
+    pub const MATTERS: f32 = 0.12;
+    pub const LONGEST: usize = 110;
+}
 pub mod craft {
     /// Grains of one stuff that can be carried, how many an edge takes, and what mending something bigger does.
     pub const STORE_HOLDS: u16 = 600;
@@ -595,6 +1065,37 @@ pub mod craft {
 }
 
 
+/// The end of a run, and what is paid for trying things: see `crate::fate`.
+pub mod fate {
+    /// Lives lost that are remembered, and pieces of advice at the end.
+    pub const LOSSES: usize = 8;
+    pub const HELPS: usize = 2;
+    /// How far from where a blow came from whoever dealt it is, at most. Past what angle something is behind the player.
+    pub const SAME_SPOT: f32 = 0.15;
+    pub const BEHIND: f32 = 1.9;
+    /// Near enough to have been got to; and near enough to strike.
+    pub const WALKS: f32 = 3.5;
+    pub const THROAT: f32 = 3.;
+    /// Seconds for which plates have lain there; and between going through a door and being struck by who came after.
+    pub const LAIN: f32 = 3.;
+    pub const LET_IN: f32 = 8.;
+    /// Ether for all the ways there are of bringing two stuffs together, if somebody finds every one in a run: a life's worth.
+    pub const PURSE: usize = 100;
+    /// And for the first time of each: a longer table does not pay more in all.
+    pub const PAYS: f32 = (PURSE / gem_matter::bank::MEETINGS.len()) as f32;
+    /// How long, and how far about, what comes of something let loose is still the doing of whoever let it; and how many
+    /// such places are kept.
+    pub const WAKE_S: f32 = 8.;
+    pub const WAKE_R: f32 = 2.5;
+    pub const WAKES: usize = 16;
+    /// Seconds that count as one fight; how near to somebody who fights something has to come about to be of it; and
+    /// different things tried that are many.
+    pub const ONE_FIGHT: f32 = 20.;
+    pub const AMID: f32 = 3.;
+    pub const MANY: u32 = 6;
+}
+
+
 /// Those that are only rows. What each of them is like is in `crate::beings::nature` and in its anatomy; this is what the
 /// rules they share go by.
 pub mod beings {
@@ -629,11 +1130,198 @@ pub mod beings {
     pub const EATS_EDGE: f32 = 2.5;
     pub const SPLITS_APART: f32 = 0.45;
 }
+
+/// Relics that do something to matter, what delvers bring of it, and what the shopkeeper is short of.
+pub mod wares {
+    /// How many times as far a stuff goes with the hook.
+    pub const HOOK_GOES: u16 = 2;
+    /// A shove with the glove: how far ahead the cold is, how far about that place it goes, and how many seconds of cold it is.
+    pub const GLOVE_REACH: f32 = 1.3;
+    pub const GLOVE_WIDE: f32 = 1.1;
+    pub const GLOVE_SECS: f32 = 20.;
+    /// How far off a blow with the pommel puts its spark, and how far about it what is brittle splits.
+    pub const FLINT_REACH: f32 = 1.1;
+    pub const SPLIT_REACH: f32 = 1.1;
+    /// A commission: grains of one stuff, the gems for it, and how many times that much has to be on the floor before he asks. How
+    /// far down one looks to hand it over, when he could do something else.
+    pub const ASKS: u16 = 150;
+    pub const PAYS: i32 = 2;
+    pub const PLENTY: f32 = 2.;
+    pub const LOOKS_DOWN: f32 = -0.45;
+    /// The share of a thing that comes to hand when it is broken, by how its stuff breaks (measured on thirty runs, and the low
+    /// side of it); and of a body, but for its plate.
+    pub const BLOCKS: f32 = 0.04;
+    pub const RINGS: f32 = 0.07;
+    pub const SPLINTERS: f32 = 0.2;
+    pub const BODIES: f32 = 0.33;
+}
+
+/// Light out of matter, and what stands in its way. See `shine.rs`.
+pub mod shine {
+    /// How far a whole Warden and a full sac shine. What is left of either shines less far.
+    pub const WARDEN: f32 = 3.4;
+    pub const SAC: f32 = 4.;
+    /// With no more than this share of it left a light is out.
+    pub const GOES_OUT: f32 = 0.04;
+    /// A body's shadow is so many times as wide as its grains are from its middle on the average, and goes by all but this share of them for its height.
+    pub const REACHES: f32 = 0.85;
+    pub const STRAY: f32 = 0.04;
+}
+/// Ground that gives way: see `crate::ground`.
+pub mod ground {
+    /// Patches of it by depth - 1: none on the last floor, where there is nothing to fall to. And places that are tried.
+    pub const PATCHES: [usize; 3] = [1, 2, 0];
+    pub const TRIES: usize = 24;
+    /// Tiles from the way in.
+    pub const FROM_START: f32 = 6.;
+    /// How thick the slab is, in tiles: thin enough that it carries a rat for good, and not a person. Under just what it can
+    /// carry it lasts so many seconds, under more it goes as many times faster, up to `MOST` times.
+    pub const THICK: f32 = 0.13;
+    pub const LASTS: f32 = 6.;
+    pub const MOST: f32 = 6.;
+    /// It is weighed once in so many steps. It shows cracks when so much of it is used up, and once all is, it warns for so many seconds.
+    pub const EVERY: u32 = 8;
+    pub const CRACKS: f32 = 0.25;
+    pub const WARNS: f32 = 0.7;
+    /// What one of damage takes, what a bomb on top of it takes, and what a slab takes along of the ones it is joined to.
+    pub const BLOW: f32 = 0.12;
+    pub const BLAST: f32 = 2.2;
+    pub const PULLS: f32 = 0.3;
+    /// What comes down on it breaks it at once if its weight, times how fast it lands, is so many times what the slab carries.
+    pub const AT_ONCE: f32 = 6.;
+    /// How deep the hole looks.
+    pub const DEEP: f32 = 2.6;
+    /// Hearts it costs, and seconds nothing else can hurt you.
+    pub const HURTS: i32 = 1;
+    pub const LANDS_SAFE: f32 = 2.5;
+    pub const STUNS: f32 = 2.5;
+    /// Whoever is pushed is over the edge when it is this near.
+    pub const TIPS: f32 = 0.7;
+    /// Where you land is so far from the Warden, and from anybody else.
+    pub const FROM_WARDEN: f32 = 12.;
+    pub const FROM_FOES: f32 = 5.;
+    /// Pieces that are found again below, and the most a save says of what fell.
+    pub const PIECES: usize = 12;
+    pub const SAVED: usize = 40;
+}
+/// Traps as bodies: see `crate::traps`.
+pub mod traps {
+    /// The share of a trap a blow of 1 is measured by, before what its stuff costs; and the most any one blow takes.
+    pub const TRAP_BITE: f32 = 0.16;
+    pub const MOST: f32 = 0.95;
+    /// It is dead with fewer of its teeth than this, or less of its frame; and one that has no teeth, with less of its plate.
+    pub const TEETH: f32 = 0.35;
+    pub const FRAME: f32 = 0.4;
+    pub const PLATE: f32 = 0.68;
+    /// How far about a foot teeth count, and the share of them that must still be there to find it.
+    pub const FOOT: f32 = 0.28;
+    pub const FINDS: f32 = 0.4;
+    /// What must lie on it to hold it, in grains of stone. Any one thing counts from so much, for a dropped sword holds nothing
+    /// down, and neither does a skin of ice.
+    pub const WEIGHT: f32 = 30.;
+    pub const HEAVY: f32 = 1150.;
+    /// Seconds from the step to what comes of it: spikes, a false flag, a dart. How long spikes stay up, a flag's take between
+    /// two bites, and a dart plate until it is set again.
+    pub const SPIKES_ARM: f32 = 0.35;
+    pub const FLAG_ARMS: f32 = 0.5;
+    pub const DART_ARMS: f32 = 0.45;
+    pub const STAYS_UP: f32 = 1.;
+    pub const DART_SETS: f32 = 4.;
+    /// Beats from one bite of what eats it to the next, and grains to a bite.
+    pub const EATEN_EVERY: u32 = 12;
+    pub const EATS: usize = 6;
+    /// What a bomb beside it does, and what is left of that at the edge of the blast.
+    pub const BLOWN: f32 = 14.;
+    pub const EDGE_OF_IT: f32 = 0.3;
+    /// How far a dart flies, how high, and what it does to furniture.
+    pub const ROW: f32 = 12.;
+    pub const DART_H: f32 = 1.;
+    pub const DART_CHIPS: i32 = 1;
+}
+/// Alcoves behind bars: see `crate::cages`.
+pub mod cages {
+    /// How many floors look for a place for one, and little more than half of those find it; how far off the pan may be; and
+    /// how many places are tried.
+    pub const CHANCE: f32 = 0.9;
+    pub const PAN_REACH: i32 = 3;
+    pub const TRIES: usize = 60;
+    /// How often it is the stuff that goes with the room.
+    pub const SUITS: f32 = 0.7;
+    /// The share of whole bars that one of damage takes out, if they were made of nothing much; and how much less where the
+    /// stuff is as hard as a blade, until so much of it is brittle.
+    pub const BITE: f32 = 0.015;
+    pub const HARD: f32 = 0.1;
+    pub const BRITTLE_SHARE: f32 = 0.05;
+    /// What lies about them is looked at once in so many steps, and the pan is weighed as often.
+    pub const EVERY: u32 = 12;
+    pub const WEIGHS: u32 = 6;
+    /// Cells' worth of something on their tile that is enough to work on them; grains it eats each time, and how far up.
+    pub const LEAST: f32 = 0.5;
+    pub const GNAWS: usize = 24;
+    pub const GNAWS_TO: f32 = 1.3;
+    /// Cells' worth of water in bars of ice.
+    pub const MELTWATER: f32 = 1.5;
+    /// How high they go; the share of that a second, up and down; where they are out of the way; and how far they stir at each
+    /// notch of a pan that has not enough on it.
+    pub const HIGH: f32 = 2.25;
+    pub const RISES: f32 = 1.4;
+    pub const DROPS: f32 = 2.;
+    pub const CLEARS: f32 = 0.8;
+    pub const STIRS: f32 = 0.03;
+    /// Weights are in grains of stone, by `Stuff::weighs`. What lifts the bars, the share of it that keeps them up, and the least
+    /// a pan feels.
+    pub const LIFTS: f32 = 1200.;
+    pub const KEEPS: f32 = 0.9;
+    pub const FEELS: f32 = 35.;
+    /// The player, with nothing on; a full cell of what weighs as much as stone; and how much more there is in a heap than its skin of grains.
+    pub const YOU: f32 = 950.;
+    pub const CELL: f32 = 1430.;
+    pub const HEAP: f32 = 5.;
+    pub const HEARD: f32 = 7.;
+}
+/// What keeps a floor from ever being a dead end: see `crate::passage`.
+pub mod passage {
+    /// Alarm that goes down ahead of whoever owes, for every gem of it.
+    pub const OWED_ROUSES: f32 = 0.25;
+}
 /// Bodies that change: see `crate::changes`.
 pub mod changes {
     /// How many of them there may be on the first, second and third floor, all kinds together.
     pub const MOST: [usize; 3] = [1, 2, 2];
-    pub mod cinder {}
+    pub mod cinder {
+        /// The share of it that sets at a look in something wet, and in the cold; and all at once under the power. The cells of
+        /// water that the whole of it uses up.
+        pub const SETS: f32 = 0.05;
+        pub const CHILLS: f32 = 0.025;
+        pub const CHILLED: f32 = 0.45;
+        pub const USES: f32 = 4.;
+        /// The share that runs again at a look: in a fire, on slag, and from its own heart.
+        pub const FIRE_MELTS: f32 = 0.04;
+        pub const SLAG_MELTS: f32 = 0.025;
+        pub const HEART_MELTS: f32 = 0.004;
+        /// Set through more than this it does not bend. Past this share it does not bleed; before, so many drops at most.
+        pub const STATUE: f32 = 0.7;
+        pub const CLOTS: f32 = 0.4;
+        pub const LEAKS: f32 = 10.;
+        /// Set feet light nothing, and a set arm throws nothing: from this share on.
+        pub const STEPS_LIGHT: f32 = 0.6;
+        /// What stiff legs take off its pace, and stiff arms put on the time it draws back for.
+        pub const LEGS_LOSE: f32 = 0.7;
+        pub const ARMS_LOSE: f32 = 0.8;
+        /// How stiff it is before it looks for a fire, and when it has had enough of one; how far it sees one; and how much further
+        /// off than it can hit somebody has to be.
+        pub const SEEKS: f32 = 0.3;
+        pub const SOFT: f32 = 0.05;
+        pub const FIRE_SEEN: f32 = 7.;
+        pub const THROAT: f32 = 0.6;
+        /// Cells of slag that its blow leaves where it falls, and that lie where it has died. Drops a cut throws.
+        pub const SPLASH: f32 = 2.5;
+        pub const PUDDLE: f32 = 6.;
+        pub const SPRAY: usize = 6;
+        /// What a grain that runs costs a blow, where flesh costs 1; and the share of it that breaks off in one lump.
+        pub const CLOSES: f32 = 5.;
+        pub const LUMP: f32 = 0.12;
+    }
     pub mod prism {}
     pub mod briar {
         /// Tiles: how far the thick of its growth goes, how far any of it, and how many arms it has to begin with.
@@ -670,5 +1358,334 @@ pub mod changes {
         pub const STIRRED: f32 = 3.;
         pub const TURNS: f32 = 0.035;
     }
-    pub mod mimic {}
+    pub mod mimic {
+        /// How near somebody comes before it opens; from how near it comes after them, how fast and how far from where it was; tiles to a knock.
+        pub const SPRINGS: f32 = 1.05;
+        pub const STALKS: f32 = 6.;
+        pub const SHUFFLES: f32 = 0.9;
+        pub const STRAYS: f32 = 3.;
+        pub const STEP: f32 = 0.3;
+        /// How far to either side of where they look it counts as seen, in radians.
+        pub const WATCHED: f32 = 1.05;
+        /// A noise that carries this far makes it jump, if it is half as near as that.
+        pub const JUMPS_AT: f32 = 8.;
+    }
+}
+
+
+/// What is there to be found by whoever looks. See `crate::secrets`.
+pub mod secrets {
+    /// By depth - 1: hollow places, things inside things, seams in the walls, rooms that tell what happened.
+    pub const HOLLOWS: [usize; 3] = [1, 2, 2];
+    pub const STOWS: [usize; 3] = [2, 3, 3];
+    pub const SEAMS: [usize; 3] = [2, 3, 4];
+    pub const TALES: [usize; 3] = [1, 2, 2];
+    /// Gems hidden on one floor, at most. The way down never counts on them.
+    pub const GEMS: usize = 2;
+    /// Tiles between two hollows, and how far beyond one there is somewhere else that is on the map.
+    pub const APART: i32 = 8;
+    pub const FLANKED: i32 = 8;
+    /// What the thin wall of a hollow still takes once it has been struck, as `building::WALL_STANDS`.
+    pub const THIN: f32 = 8.;
+    /// A knock beside the place, against one on it.
+    pub const BESIDE: f32 = 0.45;
+    pub const TRICKLE: usize = 16;
+    /// How far off the air that goes into a crack still bends a flame.
+    pub const DRAWS: f32 = 3.2;
+    /// What lies within so far of a crack runs to it; how much a cell gives each time, looked at once in so many steps; and what goes in.
+    pub const RUNS_FROM: f32 = 1.8;
+    pub const RUNS: f32 = 0.05;
+    pub const SINKS: f32 = 0.10;
+    pub const SEEP_EVERY: u32 = 6;
+    pub const TAKES: f32 = 40.;
+    /// Oil behind a wall that fire brings down.
+    pub const BURSTS: f32 = 3.;
+    /// Ether in a seam of iron, of crystal and of gold, and how much of it each way of digging gets out.
+    pub const WORTH: [f32; 3] = [3., 4., 6.];
+    pub const BLADE: f32 = 1.;
+    pub const BALL: f32 = 0.6;
+    pub const BILE: f32 = 0.5;
+    pub const BOMB: f32 = 0.35;
+    /// The share of iron, crystal and gold in the rock that one of damage takes out: crystal is hard and there is little of it.
+    pub const SEAM_BITE: [f32; 3] = [0.07, 0.2, 0.08];
+    /// Iron lies near heat and crystal near standing water, within so many tiles. Gold lies this far along the way down, 0 to 1.
+    pub const BY_HEAT: f32 = 7.;
+    pub const BY_WATER: f32 = 4.;
+    pub const FAR_IN: f32 = 0.6;
+    pub const SEAMS_APART: i32 = 6;
+    /// Bile at the foot of a seam: enough to be at work, places it eats each time, how often, and the iron that holds the gold.
+    pub const EATS_AT: f32 = 0.3;
+    pub const EATS: usize = 14;
+    pub const EATS_EVERY: u32 = 12;
+    pub const LETS_GO: f32 = 0.35;
+    /// How often a floor with standing water has something frozen into it; how wide the ice is, and how near to the thing some must be left.
+    pub const ICED: f32 = 0.7;
+    pub const ICE_R: f32 = 1.3;
+    pub const ICE_HOLDS: f32 = 0.3;
+    /// Whoever a room tells of stays in it, though they wake, while the player is further off than this and has not been in.
+    pub const STAYS: f32 = 9.;
+}
+/// The few who live above: see `crate::folk`.
+pub mod folk {
+    /// Tiles in a second, going about their day and running; for how long they run, and how far off is enough.
+    pub const PACE: f32 = 1.5;
+    pub const RUNS: f32 = 3.;
+    pub const RUNS_FOR: f32 = 6.;
+    pub const RUNS_TO: f32 = 12.;
+    /// So near is there; so near they notice being looked at; and how long they wait for somebody in their way.
+    pub const THERE: f32 = 0.25;
+    pub const LOOKS: f32 = 3.;
+    pub const WAITS: f32 = 3.;
+    /// How far off they can be spoken to: from where a whole head is in sight, with room under it.
+    pub const TALKS: f32 = 2.4;
+    /// With less than this of their legs they sit down.
+    pub const SITS: f32 = 0.4;
+    /// What it takes to put one down.
+    pub const HP: i32 = 5;
+    /// Dives before a blow is forgotten, and from how far it is seen.
+    pub const SORE_MOST: u8 = 3;
+    pub const SEES_IT: f32 = 14.;
+    /// How far through its swing the hammer meets the anvil.
+    pub const STRIKES: f32 = 0.7;
+    /// Grains: of iron for a whole edge, of what burns for a measure of oil, and for a lantern's glass.
+    pub const EDGE_IRON: f32 = 120.;
+    pub const OIL_WOOD: u16 = 80;
+    pub const GLASS_TAKES: u16 = 40;
+}
+/// Poison and balm in the blood: see `poison`.
+pub mod poison {
+    /// Everything here is counted in full cells of it. The most that goes into one body, and how much of it can be seen on them.
+    pub const MOST: f32 = 1.;
+    pub const SHOWS: f32 = 0.12;
+    /// A creature is looked at once in so many steps. Standing in it takes so much in a second, and so many times as much more
+    /// when it is all wound; so many drops still to bleed count as that.
+    pub const EVERY: u32 = 12;
+    pub const TAKES: f32 = 1.2;
+    pub const GAPES_MORE: f32 = 2.;
+    pub const GAPES: f32 = 40.;
+    /// Harm in a second with the most there can be, and how much is over in a second: half of the most is just enough for a rat.
+    pub const HARMS: f32 = 0.25;
+    pub const WEARS: f32 = 0.03;
+    /// How much slower the worst of it makes them; how often they stop to retch, and for how long.
+    pub const SLOWS: f32 = 0.45;
+    pub const RETCH_EVERY: f32 = 3.5;
+    pub const RETCHES: f32 = 0.8;
+    /// What goes down with a mouthful that lay in it, and what one has in it whose blood it is.
+    pub const SUPS: f32 = 0.3;
+    pub const CARRIES: f32 = 0.35;
+    /// Of a dozen drops so many are poison, out of whoever is as ill as can be; the less there is in them the fewer.
+    pub const OF_A_DOZEN: f32 = 3.;
+    /// How near a jar is too near when it bursts, and what that puts on a creature and on you. A blade reaches further, just.
+    pub const SPLASHES: f32 = 0.95;
+    pub const SPLASH: f32 = 0.6;
+    pub const SPLASH_ME: f32 = 0.2;
+    /// Deeper than this it is seen for what it is, and gone round.
+    pub const SEEN: f32 = 0.2;
+    /// What a blade takes up of it, and gives away by thirds. More than of anything else, as the half of it is bled out again.
+    pub const COAT: f32 = 0.9;
+    /// The player: taken in a second from what they stand in, from when it is said, what is left after it has cost a life, and
+    /// how much clean water takes off in a second.
+    pub const STEEPS: f32 = 0.2;
+    pub const WARNS: f32 = 0.15;
+    pub const AFTER: f32 = 0.4;
+    pub const WASHES: f32 = 0.25;
+    /// Balm: how much of it goes into anybody in a second; what a life takes, which is what is in a jar less what dries
+    /// meanwhile; what a whole body takes to grow again, and a point of health.
+    pub const DRINKS: f32 = 2.5;
+    pub const HEART: f32 = 9.;
+    pub const BODY: f32 = 6.;
+    pub const HEALS: f32 = 1.5;
+    /// From how far off it is seen, and how fast they go to it.
+    pub const BALM_SEEN: f32 = 7.;
+    pub const SEEKS: f32 = 2.2;
+}
+/// What hangs in the air: see `smoke`.
+pub mod gas {
+}
+/// Iron that knows its shape: see `wilful`.
+pub mod wilful {
+}
+/// Stone that draws: see `lode`.
+pub mod lode {
+}
+/// What eats: see `void`.
+pub mod void {
+}
+pub mod hoard {
+    /// By depth - 1: coffers on a floor at most; and how often one that would fit is there.
+    pub const MOST: [usize; 3] = [1, 2, 2];
+    pub const CHANCE: f32 = 0.7;
+    /// Gems in all of them on one floor, at most. The way down never counts on them.
+    pub const GEMS: usize = 1;
+    /// Places in a room that are tried; and grains to a tile that somebody lost on the way.
+    pub const TRIES: usize = 6;
+    pub const TRAIL: usize = 3;
+    /// What must be left of a lock for it to hold.
+    pub const LOCK_HOLDS: f32 = 0.45;
+    /// Bile beside one: enough to be at work, how much of it goes each time, the places it eats, and how often.
+    pub const EATS_AT: f32 = 0.3;
+    pub const EATS_USES: f32 = 0.03;
+    pub const EATS: usize = 6;
+    pub const EATS_EVERY: u32 = 12;
+}
+
+pub mod wonders {
+    /// How wide a room must be to have something in it that is told of, and how high its roof goes.
+    pub const LEAST: i32 = 8;
+    pub const HIGH: f32 = 5.5;
+    /// How far from the middle of a room a bell may hang, and seconds in which another blow is the same stroke.
+    pub const OFF_MID: f32 = 2.;
+    pub const STILL_RINGS: f32 = 1.5;
+    /// Alarm for ringing it again.
+    pub const AGAIN: f32 = 1.;
+    /// Pairs of ribs behind a skull at most, and ribs at least. Bone that old is nearly stone: as `wet::PROP_BITE`.
+    pub const PAIRS: i32 = 5;
+    pub const RIBS: usize = 4;
+    /// Seconds in the dark until somebody sees what they are looking at.
+    pub const LOOKS_UP: f32 = 3.;
+    /// How loud something must be to make a bell hum anywhere on its floor (as in `noise`), and seconds until it does so again.
+    pub const HUMS_AT: f32 = 14.;
+    pub const HUMS_EVERY: f32 = 20.;
+    /// So many places next door are tried for the rib that has gone through the wall.
+    pub const STRAYS: usize = 6;
+}
+
+/// How often a night is one of these. The rest are quiet; so is any after one that was not. See `nights.rs`.
+pub mod nights {
+    pub const FALLING: f32 = 0.16;
+    pub const RED: f32 = 0.11;
+    pub const LIGHTS: f32 = 0.16;
+}
+/// The open sky and its weather. See `crate::sky`.
+pub mod sky {
+    /// Seconds in a day, the hour the first one begins at, and for how long it stays fair.
+    pub const DAY: f64 = 1200.;
+    pub const FIRST_HOUR: f32 = 10.;
+    pub const FAIR: f32 = 700.;
+    /// How the hours are spread over those seconds, from the first: day and evening go slowly, and a night is soon over.
+    pub const HOURS: [(f32, f32); 7] = [(0., FIRST_HOUR), (0.33, 16.5), (0.47, 18.), (0.6, 20.5), (0.8, 28.9), (0.9, 32.), (1., 24. + FIRST_HOUR)];
+    /// What share of a day a dive costs, besides the time it takes; the hour, just after sunrise, one comes up at who would come up at night twice running.
+    pub const DIVE: f64 = 0.12;
+    pub const EARLY: f32 = 6.1;
+    /// Seconds from one weather to the next.
+    pub const FRONT: f64 = 420.;
+    /// Degrees: over a whole day, between noon and midnight each way, and between a warm week and a cold one.
+    pub const MILD: f32 = 12.;
+    pub const SWING: f32 = 5.;
+    pub const SPELLS: f32 = 30.;
+    /// What there is to see by at night with no moon, and with one.
+    pub const NIGHT: f32 = 0.05;
+    pub const MOONLIT: f32 = 0.12;
+    /// How close gusts follow each other, in radians a tile.
+    pub const GUSTS: f32 = 0.35;
+    /// How uneven ground is that was drawn flat; the most cells rain stands in, how many it fills in a step, and the most of a shore that freezes.
+    pub const ROUGH: f32 = 0.16;
+    pub const PUDDLES: usize = 900;
+    pub const FILLS: usize = 6;
+    pub const SHORES: usize = 480;
+    /// Seconds of the hardest rain until the ground is full, and until it is dry again; the same for snow; what a warm degree melts in a second.
+    pub const SOAKS: f32 = 70.;
+    pub const DRIES: f32 = 260.;
+    pub const COVERS: f32 = 90.;
+    pub const MELTS: f32 = 0.0012;
+    /// Seconds of fuel that the hardest rain takes from a fire each second, and how often it looks at who burns.
+    pub const RAIN_TAKES: f32 = 1.6;
+    pub const RAIN_LOOKS: u32 = 15;
+    /// How much less far a noise carries.
+    pub const RAIN_HUSH: f32 = 0.4;
+    pub const SNOW_HUSH: f32 = 0.35;
+    /// How much more readily fire goes a tile, for each tile a second the wind blows that way.
+    pub const FANS: f32 = 0.3;
+    pub const FREEZES: f32 = -1.5;
+    /// Rain as hard as this has lightning in it; seconds between two looks at that; how far from the player it stays; how long what it hits burns.
+    pub const STORM: f32 = 0.7;
+    pub const BOLTS: f64 = 9.;
+    pub const SPARED: f32 = 7.;
+    pub const BOLT_BURNS: f32 = 6.;
+}
+
+/// What is rooted in the open. See `crate::green`.
+pub mod green {
+    /// Trees and bushes on one floor at most.
+    pub const TREES: usize = 170;
+    pub const BUSHES: usize = 100;
+    /// Seconds until grass is as high as it was, until a path is gone, and until burnt ground is green.
+    pub const GROWS: f32 = 420.;
+    pub const WORN_LASTS: f32 = 240.;
+    pub const BURNT_LASTS: f32 = 500.;
+    pub const GROWN_AT_ONCE: usize = 8;
+    /// How much one foot treads down.
+    pub const TREADS: f32 = 0.05;
+    /// Seconds of keeping still until one is part of it, and from how far off one is seen in none of it.
+    pub const STILL: f32 = 0.8;
+    pub const SEEN: f32 = 18.;
+    /// How much of a step the highest swallows; what a blade leaves, and how far it mows.
+    pub const HUSH: f32 = 0.45;
+    pub const STUBBLE: f32 = 0.12;
+    pub const MOWS: f32 = 2.;
+    /// Seconds: the highest and driest grass, and a tree.
+    pub const GRASS_BURNS: f32 = 3.2;
+    pub const TREE_BURNS: f32 = 16.;
+    /// How often a burning crown throws a spark, in steps, and how often that takes.
+    pub const SPARKS_EVERY: u32 = 40;
+    pub const SPARKS: f32 = 0.35;
+    /// How readily grass hands on fire, against oil: the shortest, and what the highest has over that.
+    pub const CATCHES: (f32, f32) = (0.08, 0.2);
+    /// How damp a tile is for each unit it lies below what is round it.
+    pub const HOLLOWS: f32 = 1.4;
+}
+
+/// Falling, and landing. See `falls`.
+pub mod falls {
+    /// How fast speed grows on the way down: as for everything else that is loose.
+    pub const FALLS: f32 = 14.;
+    /// Below this speed nobody feels it; and seconds of stagger for each unit over it.
+    pub const FEELS_IT: f32 = 4.7;
+    pub const STAGGERS: f32 = 0.16;
+    /// The square of the speed that costs nothing yet, and how much more of it costs a heart.
+    pub const TAKES_NONE: f32 = 104.;
+    pub const A_HEART: f32 = 35.;
+    /// What a heart is to a creature, in its own hit points.
+    pub const HEART_IS: f32 = 4.;
+    /// Tiles of a fall that water to wade in takes off it, a pool as deep as they get, what grows there, and a body.
+    pub const WATER_TAKES: f32 = 2.;
+    pub const POOL_TAKES: f32 = 0.5;
+    pub const GROWTH_TAKES: f32 = 0.8;
+    pub const BODY_TAKES: f32 = 1.;
+    /// How far landing is heard, by speed.
+    pub const LOUD: f32 = 0.9;
+    /// How much slower a staggered delver goes, and how little anybody steers in the air.
+    pub const REELING: f32 = 0.3;
+    pub const STEERS: f32 = 0.06;
+    /// Further than this in a step is not a fall but being set down.
+    pub const SET_DOWN: f32 = 3.;
+    /// How quickly what flies follows the ground under it.
+    pub const SOARS: f32 = 3.;
+    /// How much higher or lower a thing may lie and still be taken up or used.
+    pub const REACH_UP: f32 = 1.2;
+    /// How far under and over the player's feet a creature's may be for a blow to land.
+    pub const STRIKES: (f32, f32) = (-1.4, 1.7);
+}
+
+/// How damp bodies are: see `soaking`.
+pub mod soaking {
+    /// How wide a patch is that is kept as one, in grains.
+    pub const WIDE: f32 = 4.;
+    /// How long the lab leaves a thing in what it soaks it in, in fifths of a second.
+    pub const LONG: u32 = 450;
+    /// The share of what froze when it was full that comes off there and then, for what splits the worst.
+    pub const BURSTS: f32 = 0.12;
+}
+
+/// Odd places, one to a run at most: `odd.rs`.
+pub mod odd {
+    /// The share of runs for each finished place, and the most of them all: the other half keep a wonder.
+    pub const EACH: f32 = 1. / 8.;
+    pub const MOST: f32 = 0.5;
+    /// So many finished, and from then on one nobody has found counts so many times, and none in `DRY` runs is enough.
+    pub const MANY: usize = 8;
+    pub const UNMET: u32 = 2;
+    pub const DRY: u32 = 3;
+    /// How many of the last found are not drawn again yet.
+    pub const LAST: usize = 3;
 }
