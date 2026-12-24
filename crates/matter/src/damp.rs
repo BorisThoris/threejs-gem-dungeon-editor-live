@@ -28,9 +28,13 @@ pub struct Soaks {
     pub lives: bool,
     /// What it heals of, if there is plenty of it.
     pub feeds: Option<Stuff>,
+    /// How many tiles high water climbs in it by itself.
+    pub climbs: f32,
+    /// The share of it that water carries off in a second, if it lies between others as their bed and is full.
+    pub washes: f32,
 }
 /// Wet outside, and what a frost does to it.
-const fn film(frozen: f32, split: f32) -> Soaks { Soaks { rest: 0., holds: 0., drinks: 6., passes: 0., dries: 0.05, dry: 1., full: 1., frozen, split, swells: 0., fires: 0.3, lives: false, feeds: None } }
+const fn film(frozen: f32, split: f32) -> Soaks { Soaks { rest: 0., holds: 0., drinks: 6., passes: 0., dries: 0.05, dry: 1., full: 1., frozen, split, swells: 0., fires: 0.3, lives: false, feeds: None, climbs: 0., washes: 0. } }
 
 /// From here on it is frozen.
 pub const FROZEN: f32 = 0.5;
@@ -55,28 +59,28 @@ impl Stuff {
     pub const fn soaks(self) -> &'static Soaks {
         match self {
             // Dry it splits, wet it is tough, and frozen it splits all the more.
-            Stuff::Wood => const { &Soaks { rest: 0.2, holds: 0.9, drinks: 0.35, passes: 0.12, dries: 0.012, dry: 1.6, full: 0.75, frozen: 1.6, split: 2.6, swells: 0.08, fires: 0.55, lives: false, feeds: None } },
-            Stuff::Bone => const { &Soaks { rest: 0.2, holds: 0.25, drinks: 0.25, passes: 0.05, dries: 0.012, dry: 1.9, full: 1., frozen: 1.5, split: 2.4, swells: 0., fires: 0.7, lives: false, feeds: None } },
-            Stuff::Cloth => const { &Soaks { rest: 0.1, holds: 2.5, drinks: 1.6, passes: 0.6, dries: 0.02, dry: 1.1, full: 0.6, frozen: 2.5, split: 4., swells: 0., fires: 0.35, lives: false, feeds: None } },
-            Stuff::Flesh => const { &Soaks { rest: 0.6, holds: 0.3, drinks: 0.12, passes: 0.05, dries: 0.006, dry: 1.3, full: 1., frozen: 2., split: 2.6, swells: 0.06, fires: 0.95, lives: false, feeds: None } },
+            Stuff::Wood => const { &Soaks { rest: 0.2, holds: 0.9, drinks: 0.35, passes: 0.12, dries: 0.012, dry: 1.6, full: 0.75, frozen: 1.6, split: 2.6, swells: 0.08, fires: 0.55, lives: false, feeds: None, climbs: 0.5, washes: 0. } },
+            Stuff::Bone => const { &Soaks { rest: 0.2, holds: 0.25, drinks: 0.25, passes: 0.05, dries: 0.012, dry: 1.9, full: 1., frozen: 1.5, split: 2.4, swells: 0., fires: 0.7, lives: false, feeds: None, climbs: 0.3, washes: 0. } },
+            Stuff::Cloth => const { &Soaks { rest: 0.1, holds: 2.5, drinks: 1.6, passes: 0.6, dries: 0.02, dry: 1.1, full: 0.6, frozen: 2.5, split: 4., swells: 0., fires: 0.35, lives: false, feeds: None, climbs: 0.6, washes: 0. } },
+            Stuff::Flesh => const { &Soaks { rest: 0.6, holds: 0.3, drinks: 0.12, passes: 0.05, dries: 0.006, dry: 1.3, full: 1., frozen: 2., split: 2.6, swells: 0.06, fires: 0.95, lives: false, feeds: None, climbs: 0.2, washes: 0. } },
             // It takes little and slowly, and that little is what bursts it. Dry through, it crumbles.
-            Stuff::Stone | Stuff::Lightstone => const { &Soaks { rest: 0.05, holds: 0.06, drinks: 0.12, passes: 0.03, dries: 0.008, dry: 1.3, full: 1.1, frozen: 1.2, split: 6., swells: 0., fires: 1., lives: false, feeds: None } },
-            Stuff::Clinker => const { &Soaks { rest: 0., holds: 0.2, drinks: 0.5, passes: 0.1, dries: 0.012, dry: 1., full: 1.1, frozen: 1.3, split: 5., swells: 0., fires: 1., lives: false, feeds: None } },
-            Stuff::Ash => const { &Soaks { rest: 0., holds: 1.5, drinks: 2., passes: 0.5, dries: 0.01, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None } },
+            Stuff::Stone | Stuff::Lightstone => const { &Soaks { rest: 0.05, holds: 0.06, drinks: 0.12, passes: 0.03, dries: 0.008, dry: 1.3, full: 1.1, frozen: 1.2, split: 6., swells: 0., fires: 1., lives: false, feeds: None, climbs: 0.9, washes: 0. } },
+            Stuff::Clinker => const { &Soaks { rest: 0., holds: 0.2, drinks: 0.5, passes: 0.1, dries: 0.012, dry: 1., full: 1.1, frozen: 1.3, split: 5., swells: 0., fires: 1., lives: false, feeds: None, climbs: 1.2, washes: 1. / 20000. } },
+            Stuff::Ash => const { &Soaks { rest: 0., holds: 1.5, drinks: 2., passes: 0.5, dries: 0.01, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None, climbs: 0.5, washes: 1. / 60. } },
             // Water goes through sand and stays in earth.
-            Stuff::Sand => const { &Soaks { rest: 0.05, holds: 0.3, drinks: 1.5, passes: 0.6, dries: 0.012, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None } },
-            Stuff::Gravel => const { &Soaks { rest: 0., holds: 0.1, drinks: 1.5, passes: 0.8, dries: 0.02, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None } },
-            Stuff::Earth => const { &Soaks { rest: 0.2, holds: 0.4, drinks: 0.8, passes: 0.3, dries: 0.004, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None } },
+            Stuff::Sand => const { &Soaks { rest: 0.05, holds: 0.3, drinks: 1.5, passes: 0.6, dries: 0.012, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None, climbs: 0.4, washes: 1. / 300. } },
+            Stuff::Gravel => const { &Soaks { rest: 0., holds: 0.1, drinks: 1.5, passes: 0.8, dries: 0.02, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None, climbs: 0.05, washes: 0. } },
+            Stuff::Earth => const { &Soaks { rest: 0.2, holds: 0.4, drinks: 0.8, passes: 0.3, dries: 0.004, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None, climbs: 1.5, washes: 1. / 900. } },
             Stuff::Iron | Stuff::Wilful | Stuff::Lode => const { &film(1.5, 1.8) },
             Stuff::Gold => const { &film(1., 1.) },
             Stuff::Gem => const { &film(1.5, 2.) },
             Stuff::Ice => const { &film(1., 1.) },
             Stuff::Ember | Stuff::Ether => const { &film(1., 1.) },
-            Stuff::Creeper => const { &Soaks { rest: 0.7, holds: 0.8, drinks: 0.5, passes: 0.5, dries: 0.028, dry: 1.5, full: 0.9, frozen: 4., split: 4.5, swells: 0.25, fires: 0.95, lives: true, feeds: Some(Stuff::Water) } },
-            Stuff::Bark => const { &Soaks { rest: 0.7, holds: 0.8, drinks: 0.5, passes: 0.5, dries: 0.028, dry: 1.5, full: 1., frozen: 4., split: 4.5, swells: 0.25, fires: 0.95, lives: true, feeds: Some(Stuff::Water) } },
-            Stuff::Leaf => const { &Soaks { rest: 0.7, holds: 0.6, drinks: 0.6, passes: 0.5, dries: 0.03, dry: 2., full: 0.9, frozen: 4., split: 4.5, swells: 0.12, fires: 0.95, lives: true, feeds: Some(Stuff::Water) } },
+            Stuff::Creeper => const { &Soaks { rest: 0.7, holds: 0.8, drinks: 0.5, passes: 0.5, dries: 0.028, dry: 1.5, full: 0.9, frozen: 4., split: 4.5, swells: 0.25, fires: 0.95, lives: true, feeds: Some(Stuff::Water), climbs: 0.6, washes: 0. } },
+            Stuff::Bark => const { &Soaks { rest: 0.7, holds: 0.8, drinks: 0.5, passes: 0.5, dries: 0.028, dry: 1.5, full: 1., frozen: 4., split: 4.5, swells: 0.25, fires: 0.95, lives: true, feeds: Some(Stuff::Water), climbs: 1.0, washes: 0. } },
+            Stuff::Leaf => const { &Soaks { rest: 0.7, holds: 0.6, drinks: 0.6, passes: 0.5, dries: 0.03, dry: 2., full: 0.9, frozen: 4., split: 4.5, swells: 0.12, fires: 0.95, lives: true, feeds: Some(Stuff::Water), climbs: 0.3, washes: 0. } },
             // It lives on the dead and not on water.
-            Stuff::Fungus => const { &Soaks { rest: 0.6, holds: 1., drinks: 0.8, passes: 0.4, dries: 0.02, dry: 1.8, full: 0.9, frozen: 3., split: 3.5, swells: 0.2, fires: 0.9, lives: true, feeds: Some(Stuff::Blood) } },
+            Stuff::Fungus => const { &Soaks { rest: 0.6, holds: 1., drinks: 0.8, passes: 0.4, dries: 0.02, dry: 1.8, full: 0.9, frozen: 3., split: 3.5, swells: 0.2, fires: 0.9, lives: true, feeds: Some(Stuff::Blood), climbs: 0.5, washes: 0. } },
             // It lives on light: water only wets it.
             Stuff::Glimmer => const { &film(1., 1.) },
             // What runs is wet already, and foul air is no grain.
@@ -112,6 +116,13 @@ impl Damp {
     pub fn of(what: Stuff) -> Damp {
         let fouls = matches!(meet(what, Stuff::Water), Some((Meet::Foul, true)));
         Damp { wet: 1., cold: 0., of: if fouls { Stuff::Water } else { what }, with: what, share: if fouls { 1. } else { 0. } }
+    }
+    /// How damp a piece gets that stands `high` tiles over something this damp, if it is left alone for long. `from`: what that is of.
+    pub fn climbed(self, from: Stuff, s: Stuff, high: f32) -> Damp {
+        let r = s.soaks();
+        let much = if self.frozen() || r.climbs <= 0. { 0. } else { self.over(from) * (1. - high.max(0.) / r.climbs).max(0.) };
+        if much < LEAST { return Damp::rest(s); }
+        Damp { wet: r.rest + (1. - r.rest) * much, cold: 0., ..self }
     }
     pub fn dry(self, s: Stuff) -> bool { let r = s.soaks(); r.holds > 0. && self.wet < r.rest * DRY_AT }
     pub fn frozen(self) -> bool { self.cold > FROZEN }
