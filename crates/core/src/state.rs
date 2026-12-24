@@ -338,6 +338,8 @@ pub enum Ev {
     Land,
     /// Something that runs has fallen a long way and landed. n: on which Stuff. cells: which Stuff it is. h: how high, if on somebody.
     Drip,
+    /// A blow is drawn back for where the player does not look. cells: whose.
+    Looms,
     Notice,
 }
 

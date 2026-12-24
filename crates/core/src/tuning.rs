@@ -995,6 +995,21 @@ pub mod codex {
     pub const WIDE: f32 = 0.4;
 }
 
+/// What anybody may expect of a fight: see `crate::fair`.
+pub mod fair {
+    /// Further to the side than this nobody sees anything; and how near somebody there is a threat.
+    pub const SEEN: f32 = 0.8;
+    pub const LOOMS: f32 = 3.;
+    /// On the first floor of a first lap: so much longer is a blow from there drawn back for, and so long after one blow the next begins.
+    pub const GRACE: f32 = 0.6;
+    pub const TURNS: f32 = 1.5;
+    /// There, too, nobody but the Warden begins another blow for so long once a single life is left.
+    pub const SPARES: f32 = 8.;
+    /// How near anybody as tall as the player's eyes comes, how much further off the tallest stays, and how fast that is made good, a second.
+    pub const APART: f32 = 0.7;
+    pub const APART_MOST: f32 = 1.35;
+    pub const GIVES_WAY: f32 = 30.;
+}
 /// What is put near the way in of the first floor: see `crate::first`.
 pub mod first {
     /// Rooms away from the way in; how much of the dead man's suit is left; how far out of the way it may lie, in steps.
