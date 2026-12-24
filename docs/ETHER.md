@@ -182,6 +182,8 @@ Nothing is reckoned until something is cut or struck, and only in that room.
 A bay that has warned is asked again when its time is up. If what fell beside it took weight off, it holds, closes its crack and keeps
 the seam. A noise adds to the load for a moment, and fells only what was cut or overburdened.
 
+**When a roof speaks.** A roof speaks only when it means it: before a bay warns, the frame is solved to where its weight comes to rest, without the shaking of the moment. And what is cut nearly through is frayed: a layer of grains with less than a sixth of it left bears nothing, whatever its stuff.
+
 **What comes down is heard as what it is.** Each piece that lands sends `PieceDown` with its stuff, speed and weight; the ear adds what it falls
 on, and `touch::lands` makes the sound of the two. `audio/src/heap.rs` lets the hardest be heard every 55 ms and makes one rattle of the rest, so
 that a falling hall is a few sounds. Groans say how near the end a thing is, by the strain the rules keep, and a warning (`Creak`, `PillarGives`)
