@@ -158,6 +158,24 @@ fn a_run_begun_in_the_yard_plays_back() {
     assert_eq!((state(&again), again.ways), (state(&w), w.ways));
 }
 
+/// What the people remember and what hangs in the house goes with the tape: without it the run would begin in another yard.
+#[test]
+fn a_run_begun_where_somebody_has_lived_plays_back() {
+    use gem_core::{Deed, home::Home, house::Shown};
+    let (home, shown) = (Home::from_text("above1 folk=smith:3:1 last=lost:2:1"), Shown { stuffs: 9, deeds: vec![Deed::Escape] });
+    assert!(home != Home::default());
+    let start = Start::Above { seed: 7, delver: Delver::ALL[0], open: 7 };
+    let mut w = start.world_as(home.clone(), shown.clone()).unwrap();
+    let mut r = Recorder::new(start, &w).unwrap();
+    for k in 0..600 { let i = Input { mx: 1., attack: k % 20 == 0, ..Default::default() }; w.step(&i); w.events.clear(); r.step(&i, None, &w); }
+    r.close(&w);
+    let read = Tape::from_text(&r.tape().to_text()).unwrap();
+    assert!((&read.home, &read.shown) == (&home, &shown));
+    let (again, p) = play(&read);
+    assert!(p.parted().is_none());
+    assert_eq!((state(&again), again.home), (state(&w), w.home));
+}
+
 /// One step given something else is caught at the first mark after it, and not at one before.
 #[test]
 fn one_input_changed_is_caught_where_it_is() {

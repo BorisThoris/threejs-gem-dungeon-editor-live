@@ -8,6 +8,8 @@
 use crate::craft::Work;
 use crate::data::*;
 use crate::ether::{Body, Grain};
+use crate::home::Home;
+use crate::house::Shown;
 use crate::state::*;
 use crate::tuning::DT;
 use crate::wounds::Bites;
@@ -25,9 +27,17 @@ pub enum Start { New { seed: u32, delver: Delver }, /// In the yard, with these 
     Above { seed: u32, delver: Delver, open: u8 }, /// By somebody who has found odd places before; in the yard if there is an `open`.
     Knowing { seed: u32, delver: Delver, open: Option<u8>, known: crate::odd::Known }, /// The text of `World::checkpoint`.
     From(String) }
-impl Start { pub fn world(&self) -> Option<World> { match self { Start::New { seed, delver } => Some(World::new(*seed, *delver)), Start::Above { seed, delver, open } => Some(World::above_with(*seed, *delver, *open)), Start::From(text) => World::resume(text),
-    Start::Knowing { seed, delver, open: Some(open), known } => Some(World::above_knowing(*seed, *delver, *open, Some(known.clone()))),
-    Start::Knowing { seed, delver, open: None, known } => Some(World::knowing(*seed, *delver, Some(known.clone()))) } } }
+impl Start {
+    pub fn world(&self) -> Option<World> { self.world_as(Home::default(), Shown::default()) }
+    /// The same, in a place above that has seen something already.
+    pub fn world_as(&self, home: Home, shown: Shown) -> Option<World> { match self {
+        Start::New { seed, delver } => Some(World::new(*seed, *delver)),
+        Start::Above { seed, delver, open } => Some(World::above_as(*seed, *delver, *open, home, shown)),
+        Start::From(text) => World::resume_as(text, home, shown),
+        Start::Knowing { seed, delver, open: Some(open), known } => Some(World::raised(*seed, *delver, *open, Some(known.clone()), home, shown)),
+        Start::Knowing { seed, delver, open: None, known } => Some(World::knowing(*seed, *delver, Some(known.clone()))),
+    } }
+}
 
 /// What a menu does to the world, between two steps.
 #[derive(Clone, PartialEq, Debug)]
@@ -141,7 +151,8 @@ pub enum Entry { /// So many steps alike.
 
 /// How a run began and all that was done to it since.
 #[derive(Clone, PartialEq, Debug)]
-pub struct Tape { pub start: Start, /// Which count its marks were made by, and the names of the parts.
+pub struct Tape { pub start: Start, /// What the place above had seen by then. Nothing is said of it where there was nothing.
+    pub home: Home, pub shown: Shown, /// Which count its marks were made by, and the names of the parts.
     count: u32, pub parts: Vec<String>, pub entries: Vec<Entry> }
 
 /// Two runs were still alike after step `from`, and not after step `to`. A tape parted at step 0 was never the same world:
@@ -166,6 +177,10 @@ impl Tape {
         let mut o = format!("{HEAD}\n");
         let _ = match &self.start { Start::New { seed, delver } => writeln!(o, "new {seed} {}", *delver as usize), Start::Above { seed, delver, open } => writeln!(o, "above {seed} {} {open}", *delver as usize), Start::From(text) => writeln!(o, "from {text}"),
             Start::Knowing { seed, delver, open, known } => writeln!(o, "knowing {seed} {} {} {}", *delver as usize, open.map_or("-".into(), |n| n.to_string()), known.to_text()) };
+        if (&self.home, &self.shown) != (&Home::default(), &Shown::default()) {
+            let deeds: Vec<String> = self.shown.deeds.iter().map(|d| (*d as usize).to_string()).collect();
+            let _ = writeln!(o, "above1 stuffs={} deeds={} | {}", self.shown.stuffs, deeds.join(","), self.home.to_text());
+        }
         let _ = writeln!(o, "marks {} {}", self.count, self.parts.join("|"));
         let (mut was, mut saw) = (Given::default(), Look::Aim);
         for e in &self.entries {
@@ -198,8 +213,20 @@ impl Tape {
             ("from", s) => Start::From(s.into()),
             _ => return None,
         };
-        let (count, parts) = lines.next()?.strip_prefix("marks ")?.split_once(' ')?;
-        let mut t = Tape { start, count: count.parse().ok()?, parts: parts.split('|').map(String::from).collect(), entries: vec![] };
+        let mut line = lines.next()?;
+        let (mut home, mut shown) = (Home::default(), Shown::default());
+        if line.starts_with("above1 ") {
+            let (s, h) = line.split_once(" | ")?;
+            home = Home::from_text(h);
+            for (k, v) in s.split(' ').filter_map(|w| w.split_once('=')) { match k {
+                "stuffs" => shown.stuffs = v.parse().ok()?,
+                "deeds" => shown.deeds = v.split(',').filter_map(|d| Deed::from_index(d.parse().ok()?)).collect(),
+                _ => return None,
+            } }
+            line = lines.next()?;
+        }
+        let (count, parts) = line.strip_prefix("marks ")?.split_once(' ')?;
+        let mut t = Tape { start, home, shown, count: count.parse().ok()?, parts: parts.split('|').map(String::from).collect(), entries: vec![] };
         let (mut g, mut look) = (Given::default(), Look::Aim);
         for l in lines {
             t.entries.push(if let Some(s) = l.strip_prefix("do ") { Entry::Between(Between::read(s)?) } else if let Some(s) = l.strip_prefix('=') {
@@ -256,7 +283,7 @@ impl Recorder {
     /// `w` is what `start` has just made, before its first step. None in the lab, which writes the world in too many ways.
     pub fn new(start: Start, w: &World) -> Option<Recorder> {
         if w.sim.lab { return None; }
-        let mut r = Recorder { tape: Tape { start, count: COUNT, parts: sums(w).iter().map(|s| s.0.into()).collect(), entries: vec![] }, at: 0, eyes: Eyes::of(w), bites: UNSAID };
+        let mut r = Recorder { tape: Tape { start, home: w.home.clone(), shown: w.shown.clone(), count: COUNT, parts: sums(w).iter().map(|s| s.0.into()).collect(), entries: vec![] }, at: 0, eyes: Eyes::of(w), bites: UNSAID };
         r.mark(w);
         Some(r)
     }
@@ -291,7 +318,7 @@ pub struct Player { tape: Tape, next: usize, /// Of the steps alike at `next`, h
 impl Player {
     /// None when it does not begin with anything this build can make a world of.
     pub fn new(tape: &Tape) -> Option<(World, Player)> {
-        let mut w = tape.start.world()?;
+        let mut w = tape.start.world_as(tape.home.clone(), tape.shown.clone())?;
         let mut p = Player { tape: tape.clone(), next: 0, done: 0, at: 0, eyes: Eyes::of(&w), from: 0, parted: None };
         p.check(&w);
         w.set_bites(tape.entries.iter().find_map(|e| if let Entry::Between(Between::Wounds(b)) = e { Some(*b) } else { None }).unwrap_or(UNSAID));
@@ -371,7 +398,7 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, life, sky, green, player: p, mobs: _,
+    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, life, sky, green, home, shown: _, player: p, mobs: _,
         lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke: _, codex: _, ways, sim: s } = w;
     vec![
         part("run", &|h| {
@@ -380,6 +407,8 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.b(&[w.mapped, w.stats.floor_lamp, ways.above]);
             h.i(&[ways.by as i32, ways.dives as i32, ways.open as i32]);
             h.n(w.met);
+            // Only when there is something, so that a tape from before anybody lived above still holds.
+            if *home != Home::default() { h.t(home); }
             for c in &w.lore.charge { h.n(*c as u64); }
             for d in &w.deeds { h.n(*d as u64); }
             // What has been tried is not paid for again. How lives went is only told.

@@ -306,7 +306,7 @@ impl Renderer {
         let omens = world.filter(|_| up.is_some()).map_or([0.; 4], |w| sky::omens(&w.sky));
         day.redden(omens[0]);
         // It is over in a second and a half; without flashes, and by less motion, there is none of it.
-        self.dazzled = (self.dazzled - dt / 1.5).max(0.);
+        self.dazzled = sky::blink(self.dazzled, dt, self.ether.pouring());
         let dazzle = if up.is_some() && settings.flashes && !settings.calm { self.dazzled * self.dazzled * 1.8 * world.map_or(0., |w| w.sky.light()) } else { 0. };
         let gloom = world.map_or(0., |w| ((w.player.gloom_until - w.time) * 0.5).clamp(0., 1.));
         let last = world.map_or(0., |w| if w.player.lives == 1 { 0.32 + 0.16 * (time * 4.2).sin() } else { 0. });
