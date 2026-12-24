@@ -19,6 +19,8 @@ fn the_kitchen_garden_is_whole_and_can_be_walked() {
     let n = |k| f.things.iter().filter(|t| t.kind == k).count();
     println!("{} cabbages, {} herbs, {} sunflowers, {} beans, {} trellises", n(ThingKind::Cabbage), n(ThingKind::Herbs), n(ThingKind::Sunflower), n(ThingKind::Beans), n(ThingKind::Trellis));
     assert!(n(ThingKind::Cabbage) >= 32 && n(ThingKind::Herbs) == 24 && n(ThingKind::Sunflower) >= 15 && n(ThingKind::Trellis) == 4 && n(ThingKind::Well) == gem_core::tuning::garden::WELL_DUG as usize);
+    // And nothing else stands inside its walls.
+    for t in &f.things { let (a, b) = (t.x as i32 - KITCHEN_AT.0, t.y as i32 - KITCHEN_AT.1); assert!(is_garden(t.kind) || !((1..12).contains(&a) && (1..8).contains(&b)), "{:?} in the garden at {}, {}", t.kind, t.x, t.y); }
     // From outside to the well and to every bed, by the gate alone.
     let mut open = f.clone();
     for p in STACKED { let i = open.idx(p.0, p.1); open.flags[i] = 0; }
