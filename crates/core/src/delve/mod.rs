@@ -4,6 +4,7 @@
 //! `floor` draws several candidates from one seed and keeps the best that breaks no promise in `Floor::audit`. Everything here is integer or plain IEEE arithmetic on seeded rolls, so a seed is the same dungeon on
 //! every machine.
 
+pub mod caves;
 mod dress;
 pub mod halls;
 pub mod house;

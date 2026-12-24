@@ -9,6 +9,12 @@ use gem_core::masonry::{BLOCK, Wall};
 /// Marks a face that was inside until somebody broke it. The other marks are listed in level.wgsl, at `meta_`.
 const RAW: u8 = 126;
 
+/// What is left of that tile of wall, if a block is out of it. Until then it is drawn as it always was, blows or no blows.
+pub fn bitten(f: &Floor, x: i32, y: i32) -> Option<&Wall> {
+    if f.walls.of.is_empty() { return None; }
+    f.walls.at(x, y).filter(|w| f.tiles[(y * f.w + x) as usize].open() || w.courses().any(|c| (0..4).any(|j| !w.has(c * 4 + j))))
+}
+
 /// `biome`: whose look it has.
 pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
     let (first, last) = (*w.courses().start(), *w.courses().end());
@@ -40,7 +46,7 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
                 let (layer, ends) = if raw == 0 { (layer, mix) } else { (biome, [0; 4]) };
                 slabs.push(Slab { pos: [at[0], at[1], from, base], size: [BLOCK, to - from], meta: [WALL + kind as u8, layer, by, raw], ends, ..Default::default() });
             };
-            let beside = if out { f.walls.at(a, b) } else { Some(w) };
+            let beside = if out { bitten(f, a, b) } else { Some(w) };
             if let Some(o) = beside {
                 for c in (first..=last).filter(|c| has(*c) && !o.has(c * 4 + across)) { let (low, high) = w.span(c); face(d, low, high, w.lo, 0, RAW); }
                 continue;
