@@ -17,6 +17,11 @@ use std::f32::consts::PI;
 /// Whether a body of radius `r` can walk the straight line.
 pub(crate) fn open_line(f: &Floor, a: (f32, f32), b: (f32, f32), r: f32, blocked: &[bool]) -> bool {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    if f.tall {
+        let n = (dx.hypot(dy) / 0.15).ceil().max(1.);
+        let mut z = f.ground_at(a.0, a.1);
+        return (1..=n as i32).all(|k| { let u = k as f32 / n; let (x, y) = (a.0 + dx * u, a.1 + dy * u); let g = f.bears(x, y, z); let even = (g - z).abs() <= crate::heights::CLIMB + 1e-3; z = g; even && !nav::bumps_at(f, (x, y, z), r, blocked) });
+    }
     let n = (dx.hypot(dy) / 0.35).ceil().max(1.);
     (1..=n as i32).all(|k| { let u = k as f32 / n; !nav::bumps(f, a.0 + dx * u, a.1 + dy * u, r, blocked) })
 }
@@ -31,7 +36,7 @@ impl World {
         self.scent_step();
         for m in &mut mobs {
             (m.px, m.py) = (m.x, m.y);
-            if m.mode != Mode::Dead && self.being_held(m) { continue; }
+            if m.mode != Mode::Dead && (m.falling() || self.being_held(m)) { continue; }
             let (did, mode) = (m.act(), m.mode);
             m.t += DT;
             m.since += DT;
@@ -39,7 +44,7 @@ impl World {
             if self.quenches(m) || self.steps_out(m) || self.poison_rules(m) {
             } else if m.mode != Mode::Dead {
                 match m.kind {
-                    MobKind::Warden => self.warden(m),
+                    MobKind::Warden => { self.warden(m); self.knock_step(m); }
                     MobKind::Bonehand | MobKind::Husk => self.bonehand(m),
                     MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton => self.small_life(m),
                     MobKind::Moth => self.moth(m),
@@ -57,8 +62,9 @@ impl World {
                     _ => self.bonehand(m),
                 }
             } else if m.kind == MobKind::Warden && self.time > self.sim.warden.back_at {
+                m.gone = false;
                 (m.x, m.y) = self.far_room();
-                (m.px, m.py, m.hp) = (m.x, m.y, m.max_hp);
+                (m.px, m.py, m.hp, m.gone) = (m.x, m.y, m.max_hp, false);
                 self.warden_whole(m);
                 self.warden_forgets(m);
                 self.emit(Ev::WardenReturns, m.x, m.y, 0.);
@@ -79,10 +85,11 @@ impl World {
             let (a, b) = (&mobs[i], &mobs[j]);
             let (dx, dy) = (b.x - a.x, b.y - a.y);
             let d = dx.hypot(dy);
-            if d > 0.7 || d < 1e-4 { continue; }
+            if d > 0.7 || d < 1e-4 || self.floor.tall && (a.z - b.z).abs() > 1. { continue; }
             let push = (0.7 - d) * 0.12 / d;
-            for (k, s) in [(i, -1.), (j, 1.)] { let m = &mut mobs[k]; (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, dx * push * s, dy * push * s, 0.3, &self.sim.walk); }
+            for (k, s) in [(i, -1.), (j, 1.)] { self.mob_slides(&mut mobs[k], dx * push * s, dy * push * s, 0.3, true); }
         } }
+        for m in &mut mobs { self.mob_falls(m); }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
     }
@@ -94,8 +101,7 @@ impl World {
         let d = dx.hypot(dy);
         if d < 0.05 { return false; }
         let step = (speed * m.pace() * DT).min(d);
-        let hit;
-        (m.x, m.y, hit) = nav::slide(&self.floor, m.x, m.y, dx / d * step, dy / d * step, r, &self.sim.walk);
+        let hit = self.mob_slides(m, dx / d * step, dy / d * step, r, true);
         // Turn, rather than snap.
         let want = dy.atan2(dx);
         let gap = (want - m.face + PI).rem_euclid(PI * 2.) - PI;
@@ -115,9 +121,12 @@ impl World {
         match self.next(m, way, r) { Some(p) => { self.go(m, p, speed, r); true } None => false }
     }
 
-    pub(crate) fn to_player(&self, m: &Mob) -> (f32, f32) { let (dx, dy) = (self.player.x - m.x, self.player.y - m.y); (dx.hypot(dy), dy.atan2(dx)) }
-    pub(crate) fn sees_player(&self, m: &Mob, props: bool) -> bool { !self.green_veils(m.x, m.y) && (!m.blind() || (m.x - self.player.x).hypot(m.y - self.player.y) < crate::tuning::minds::FEELS) && clear(&self.floor, m.x, m.y, self.player.x, self.player.y, props)
-        && !self.veiled(m.x, m.y, self.player.x, self.player.y) }
+    pub(crate) fn to_player(&self, m: &Mob) -> (f32, f32) { let (dx, dy) = (self.player.x - m.x, self.player.y - m.y); (dx.hypot(dy).hypot((self.mob_above(m).abs() - 1.).max(0.)), dy.atan2(dx)) }
+    pub(crate) fn sees_player(&self, m: &Mob, props: bool) -> bool {
+        let p = &self.player;
+        // Their eyes, and the player's face: over an edge that is what shows.
+        !self.green_veils(m.x, m.y) && (!m.blind() || (m.x - p.x).hypot(m.y - p.y) < crate::tuning::minds::FEELS) && nav::sees(&self.floor, (m.x, m.y, m.z + m.h + 1.2), (p.x, p.y, p.z + EYE_H - 0.1), props) && !self.veiled(m.x, m.y, p.x, p.y)
+    }
 
     pub(crate) fn amble(&mut self, m: &mut Mob, speed: f32, r: f32) {
         m.timer -= DT;
@@ -640,7 +649,8 @@ impl World {
         let Some((damage, cut)) = self.fended(m, damage, angle, cut) else { return };
         m.hurt_until = self.time + 0.14;
         let push = if m.kind == MobKind::Crown { 0. } else { push };
-        (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, angle.cos() * push, angle.sin() * push, 0.3, &self.sim.walk);
+        self.mob_slides(m, angle.cos() * push, angle.sin() * push, 0.3, false);
+        self.ground_tips(m, angle, push);
         // Something asleep takes it badly.
         let damage = if m.mode == Mode::Sleep { damage * 3 } else { damage };
         let had = m.hp.max(1);

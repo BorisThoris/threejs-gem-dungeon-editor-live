@@ -301,6 +301,8 @@ impl World {
     /// The dell, looking at the fall from the bank of its pool.
     pub fn lab_falls(seed: u32) -> World {
         let mut w = World::lab_on(Floor::dell(seed));
+        // Whoever lives above has no house here.
+        w.mobs.clear();
         let p = &mut w.player;
         (p.x, p.y, p.px, p.py, p.face) = (12.4, 18.5, 12.4, 18.5, -std::f32::consts::FRAC_PI_2 + 0.1);
         (p.lives, p.max_lives, p.charges) = (9, 9, 12);

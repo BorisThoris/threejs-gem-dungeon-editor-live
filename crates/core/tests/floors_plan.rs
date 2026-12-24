@@ -29,6 +29,8 @@ fn every_kind_has_a_look() {
         assert_ne!(l.rgb, LOUD, "{k} looks like something nobody knows");
     }
     for (i, a) in THINGS.iter().enumerate() { for b in &THINGS[..i] { assert!(a.1.art != b.1.art && a.0 != b.0, "{:?} and {:?} look the same", a.0, b.0); } }
+    // Every letter can be drawn: one that is in neither table stops here.
+    for (_, l) in MOBS { Page::new(9, 9, LOUD).mark(l, 4, 4, 1); }
     for (i, a) in MOBS.iter().enumerate() { for b in &MOBS[..i] { assert!(a.1.letter != b.1.letter && a.0 != b.0, "{:?} and {:?} have one letter", a.0, b.0); } }
 }
 
