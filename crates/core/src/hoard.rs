@@ -59,6 +59,8 @@ impl Whose {
 pub struct Coffer { /// Its place in `floor.things`.
     pub thing: usize, pub whose: Whose, pub holds: Vec<What>, /// It has been knocked, and heard.
     pub known: bool }
+crate::pack::pack!(Coffer { thing, whose, holds, known });
+crate::pack::pack_all!(Whose);
 
 /// How a thing fares when what it is in is broken.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -119,11 +121,11 @@ impl World {
         let n = |of: &[ThingKind]| f.things.iter().filter(|t| !t.gone && t.room == r && of.contains(&t.kind)).count();
         let purpose = f.site(r).purpose;
         match whose {
-            Whose::Pedlar => n(&[Crate, Barrel, Shelf]) >= 2,
+            Whose::Pedlar => matches!(purpose, Purpose::Market | Purpose::Haven) || n(&[Crate, Barrel, Shelf]) >= 2,
             Whose::Thief => f.doors.iter().filter(|d| d.kind != DoorKind::Crack && (d.room == r || d.other == r)).count() == 1 || n(&[Nest]) > 0,
             Whose::Watch => matches!(purpose, Purpose::Barracks | Purpose::Armoury | Purpose::Prison) || self.mobs.iter().any(|m| m.room == r as i32 && matches!(m.kind, MobKind::Bonehand | MobKind::Sentry)),
-            Whose::Smith => n(&[Forge, Anvil]) > 0 || f.rooms[r].biome == Biome::Ember,
-            Whose::Dead => purpose == Purpose::Chapel || f.rooms[r].biome == Biome::Bone || n(&[Bones]) >= 2,
+            Whose::Smith => purpose == Purpose::Workshop || n(&[Forge, Anvil]) > 0 || f.rooms[r].biome == Biome::Ember,
+            Whose::Dead => matches!(purpose, Purpose::Chapel | Purpose::Shrine) || f.rooms[r].biome == Biome::Bone || n(&[Bones]) >= 2,
         }
     }
     /// A place against a wall with room to stand in front of it, where it is in nobody's way; and which way it faces.

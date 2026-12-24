@@ -55,7 +55,7 @@ pub fn right() -> Press { at(|p| p.right = true) }
 pub fn ok() -> Press { at(|p| p.accept = true) }
 
 fn some_records() -> Records {
-    Records { runs: 23, escapes: 4, best_haul: 17, deepest: 4, fastest: 1284., gems_ever: 188, escaped_as: vec![Delver::Vagrant, Delver::Courier, Delver::Pilgrim], deeds: vec![Deed::Escape, Deed::Haul, Deed::NotToday, Deed::ThroughWall], last_delver: Some(Delver::Robber),
+    Records { runs: 23, escapes: 4, best_haul: 17, deepest: 4, fastest: 1284., gems_ever: 188, escaped_as: vec![Delver::Vagrant, Delver::Courier, Delver::Pilgrim], deeds: vec![Deed::Escape, Deed::Haul, Deed::NotToday, Deed::ThroughWall], last_delver: Some(Delver::Robber), counted: 0,
         // A little of everything there is to find out, as an old hand's own save has it.
         learnt: Records::from_text("rec1 stuffs=bone,iron,cloth,flesh,ember,ether,ash,water,lamp_oil,tallow,slag,bile met=water+ember,lamp_oil+ember,slag+water told=pieces,wound_bleed,wound_chill,wound_burn,wound_arm,wound_leg,page_iron,page_bone,page_cloth,page_flesh \
             did=lamp_oil+slick,lamp_oil+fire,iron+blade,iron+fire,bone+blade,water+carries,slag+sears,flesh+fire found=lamp_oil+made_oilstore,lamp_oil+in_timber,water+bent_wet,water+in_cistern,iron+made_smithy,iron+in_ember,bone+in_bone \
@@ -113,7 +113,7 @@ pub fn scenes() -> Vec<Scene> {
         s("deeds", None, false, vec![down(), down(), ok(), down()]),
         s("handbook", None, false, vec![down(), down(), down(), ok(), down()]),
         Scene { device: Device::Touch, ..s("handbook_touch", Some(base()), true, vec![down(), down(), down(), ok()]) },
-        s("handbook_new", Some(base()), true, vec![down(), down(), down(), ok(), down(), down(), down(), down(), down(), down(), down()]),
+        s("handbook_new", Some(base()), true, vec![down(), down(), down(), ok()]),
         s("records", None, false, vec![up(), up(), up(), ok()]),
         s("options", None, false, vec![up(), up(), ok(), down()]),
         s("options_wounds", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 17]); k }),
@@ -121,7 +121,7 @@ pub fn scenes() -> Vec<Scene> {
         s("options_keys", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 18]); k.push(ok()); k }),
     ];
     let downs = |n: usize, mut to: Vec<Press>| { to.extend(vec![down(); n]); to };
-    for (name, n) in [("handbook_full", 19), ("handbook_oil", 13)] { v.push(s(name, Some(base()), true, downs(n, vec![down(), down(), down(), ok()]))); }
+    for (name, n) in [("handbook_full", 19), ("handbook_oil", 8)] { v.push(s(name, Some(base()), true, downs(n, vec![down(), down(), down(), ok()]))); }
     for (name, n) in [("handbook_beast", 1), ("handbook_beast_warden", 2), ("handbook_beast_full", 1), ("handbook_beast_rat", 4), ("handbook_beast_crown", 12)] { v.push(s(name, None, false, downs(n, vec![down(), down(), down(), ok(), up(), right()]))); }
     v.iter_mut().filter(|s| s.name.ends_with("_full") || s.name.ends_with("_crown")).for_each(|s| s.records.learnt = gem_core::learn::Learnt::everything());
     // What somebody knows, at the crosshair: what eats at a guard in armour, what would carry a shot to him and to them, what he
@@ -240,6 +240,11 @@ pub fn scenes() -> Vec<Scene> {
         v.push(Scene { device: Device::Pad, ..s("forge_coals", Some(w), true, vec![]) });
         let w = at_work(ThingKind::Anvil, &[(Wood, 20)]);
         v.push(s("forge_bare", Some(w), true, vec![down()]));
+        // At a forge, with as much iron as an arm takes and an iron hand gone cold and half eaten: the longest the list gets.
+        let mut w = at_work(ThingKind::Forge, &[(Iron, 400), (Bone, 412), (Wood, 200)]);
+        w.player.ether = 60.;
+        w.lab_limb(gem_core::limbs::Place::Hands, Iron, 0.4);
+        v.push(s("forge_arm", Some(w), true, vec![up(), up()]));
     }
     v.push(s("satchel_edge", Some(crafted()), true, { let mut k = vec![down(), ok()]; k.extend(vec![right(); 4]); k }));
 
@@ -401,6 +406,7 @@ pub fn play(ui: &mut Ui, sc: &mut Scene, w: f32, h: f32, out: &mut UiFrame, mut 
     let mut settings = sc.settings.clone();
     let mut acts = vec![];
     if let Some(t) = sc.toast { ui.say(t); }
+    ui.kept = "The Rootwater Works, 2 lives".into();
     if sc.name.starts_with("forge") { ui.open_forge(); }
     let world = &mut sc.world;
     let mut frame = |ui: &mut Ui, world: &Option<World>, events: &[Event], press: Press, t: f32, out: &mut UiFrame| {

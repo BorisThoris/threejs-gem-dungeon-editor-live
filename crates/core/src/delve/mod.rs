@@ -4,6 +4,7 @@
 //! `floor` draws several candidates from one seed and keeps the best that breaks no promise in `Floor::audit`. Everything here is integer or plain IEEE arithmetic on seeded rolls, so a seed is the same dungeon on
 //! every machine.
 
+pub mod caves;
 mod dress;
 pub mod halls;
 pub mod house;
@@ -13,11 +14,12 @@ pub mod prefabs;
 mod relief;
 mod score;
 pub mod shapes;
+pub mod trades;
 
 use crate::map::{Floor, Options};
 use crate::rng::Rng;
 use gem_matter::slow::{self, breath};
-pub use dress::lit;
+pub use dress::{goal, lit};
 pub(crate) use relief::clad;
 pub use score::{Metrics, measure, rate};
 
@@ -38,7 +40,7 @@ pub async fn draw(seed: u32, depth: u32, opts: Options) -> Floor {
         breath().await;
         made.sort_by(|a, b| b.0.total_cmp(&a.0));
         // Nearly always the first. An unlucky seed draws again; it never settles for a floor that breaks a promise.
-        if let Some((_, f)) = made.into_iter().find(|(_, f)| f.audit().is_ok()) { return f; }
+        if let Some((_, f)) = made.into_iter().map(|(n, mut f)| { goal::light(&mut f); (n, f) }).find(|(_, f)| f.audit().is_ok()) { return f; }
     }
 }
 

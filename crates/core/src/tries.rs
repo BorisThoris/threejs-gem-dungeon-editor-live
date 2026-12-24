@@ -40,7 +40,7 @@ pub const fn listed(k: MobKind) -> usize { use MobKind::*; match k { Bonehand =>
     Wick => 30,
 } }
 /// Furniture and traps that stand by themselves. Whatever belongs to a puzzle, a shop or a stair does not.
-pub const THINGS: [(ThingKind, i32); 48] = { use ThingKind::*; [
+pub const THINGS: [(ThingKind, i32); 55] = { use ThingKind::*; [
     (Barrel, 1), (Barrel, 2), (Barrel, 3), (Crate, 0), (Urn, 0), (Table, 0), (Shelf, 0), (Tub, 0), (Cask, 0), (Cauldron, 0), (Sac, 0), (Forge, 0), (Anvil, 0), (Brazier, 0),
     (Torch, 0), (Statue, 0), (Chest, 0), (Font, 0), (Bones, 0), (Rubble, 0), (Web, 0), (Mushroom, 0), (Banner, 0), (Spikes, 0), (Flag, 0), (Snare, 0), (Bomb, 0), (Charges, 6), (Sporecap, 0),
     (Bars, 0), (Bars, 1), (Bars, 2), (Scale, 0), (Dart, 0), (Slab, 0),
@@ -49,6 +49,7 @@ pub const THINGS: [(ThingKind, i32); 48] = { use ThingKind::*; [
     (Oak, 0), (Pine, 0), (Birch, 0), (Bush, 0), (Log, 0),
     (Jar, Stuff::Venom as i32),
     (Jar, Stuff::Balm as i32),
+    (Cabbage, 0), (Herbs, 0), (Sunflower, 0), (Beans, 0), (Trellis, 0), (Well, 0), (Wicket, 0),
 ] };
 impl Put {
     pub fn name(self) -> String {
@@ -149,6 +150,7 @@ impl World {
             for (at, deep) in cells { self.pools.lift(at, deep); if let Some(i) = self.pools.place(at) { let d = self.pools.cells[i].deep; self.pools.lift(at, d); } }
             let grown: Vec<(u32, f32)> = self.growth.cells.iter().filter(|c| { let p = self.growth.spot(c.at); near(p.0, p.1) }).map(|c| (c.at, c.deep)).collect();
             for (at, deep) in grown { self.growth.lift(at, deep); }
+            self.gas_wipe(near);
             self.fires.retain(|f| (f.x, f.y) != (x.floor() as i32, y.floor() as i32) && !near(f.x as f32 + 0.5, f.y as f32 + 0.5));
             return Ok(());
         };
@@ -165,6 +167,7 @@ impl World {
             self.pour(s, x, y, cells.max(1.) * f.stands);
             return Ok(());
         }
+        if crate::smoke::only_air(s) { self.gas_pour(s, x, y, (std::f32::consts::PI * r * r).max(1.), 1.); return Ok(()); }
         let n = ((r * r * FLOOR_GRAINS) as usize).clamp(3, DAB_MOST);
         for k in 0..n { let p = spread(k, n); self.lab_grain(s, k, (x + p.0 * r, y + p.1 * r, 0.05 + (k % 5) as f32 * 0.03), V(x, y, 0.)); }
         Ok(())

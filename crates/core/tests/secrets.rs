@@ -51,7 +51,9 @@ fn nothing_the_way_on_needs_is_hidden() {
     for w in worlds(SEEDS) {
         let g = Floor::generate(w.seed, w.depth, Default::default());
         let need = |f: &Floor| f.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Chest | ThingKind::Vein | ThingKind::Stairs | ThingKind::Plinth | ThingKind::Nest)).map(|t| (t.kind, t.x as i32, t.y as i32)).collect::<Vec<_>>();
-        assert_eq!(need(&w.floor), need(&g), "seed {} depth {}", w.seed, w.depth);
+        // But for what stands behind bars, which is over and above it as well.
+        let caged = |t: &(ThingKind, i32, i32)| t.0 == ThingKind::Chest && w.floor.things.iter().any(|b| b.kind == ThingKind::Bars && (b.x - 0.5 - t.1 as f32).abs() + (b.y - 0.5 - t.2 as f32).abs() < 1.1);
+        assert_eq!(need(&w.floor).into_iter().filter(|t| !caged(t)).collect::<Vec<_>>(), need(&g), "seed {} depth {}", w.seed, w.depth);
         assert_eq!((w.floor.toll, w.floor.free_gems), (g.toll, g.free_gems));
         // Whoever could walk somewhere still can, but where a post, a coffer or a wonder stands by itself, and nobody can walk into a hollow.
         let (a, b) = (w.floor.reachable(false), g.reachable(false));
@@ -174,7 +176,8 @@ fn most_hollows_drink_what_is_spilt_before_them() {
         let out = w.secrets.hollows[0].out;
         w.lab_pour(Stuff::Water, c.0 + out.0 as f32 * 0.8, c.1 + out.1 as f32 * 0.8);
         wait(&mut w, 8.);
-        w.secrets.hollows[0].took.iter().any(|t| t.0 == Stuff::Water && t.1 > 3.)
+        // Whoever waits on thin ground meanwhile is a floor further down.
+        w.secrets.hollows.first().is_some_and(|h| h.took.iter().any(|t| t.0 == Stuff::Water && t.1 > 3.))
     }).count();
     println!("{drank} of 40");
     assert!(drank >= 25, "{drank} of 40");
@@ -440,7 +443,9 @@ fn what_is_in_the_ice_comes_out_of_it() {
         assert!(w.floor.things.len() > things || w.floor.things.iter().any(|t| (t.x, t.y) == z.at), "nothing came of it");
     }
     println!("ice on {n} of {wet} floors with water");
-    assert!(n * 3 > wet);
+    // Over 240 seeds and three depths there was ice on 161 of 476 such floors at 9200c0d3, and on 158 of 472 once there was a Sump:
+    // about a third, so of these 60 it is now a few more than that and now a few less.
+    assert!(n * 4 >= wet, "{n} of {wet}");
 }
 
 /// Whoever takes all there is and starts the floor again has none of it, and it is all there again: nothing is had twice.

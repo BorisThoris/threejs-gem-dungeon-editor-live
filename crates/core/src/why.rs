@@ -109,13 +109,15 @@ impl World {
         let figure = |n: usize| gem_matter::Figure::ALL.get(n).map_or("it".into(), |f| plain(f));
         Some(match e.kind {
             Ev::Shed => format!("{who}: {} grains off", e.cells),
+            Ev::Crunch => format!("{who}: {:.0}% of the blow came through the iron, and {} grains broke under it", e.n * 100., e.cells),
+            Ev::Skids => format!("{who}: the point met whole iron and slid off"),
             Ev::Clang => format!("{who}: armour took {:.0}% of the blow", e.n * 100.),
             Ev::Chip => format!("{}: {} grains out", figure(e.n as usize), e.cells),
             Ev::Smash => format!("{} broke: its top is not joined to its foot any more", figure((e.cells as usize).wrapping_sub(1))),
             Ev::Ignite => format!("fire at {}, {}: fuel for {:.0} s", e.x as i32, e.y as i32, e.n),
             Ev::Consumed => "burnt to nothing".into(),
-            Ev::Disarm => "a weapon left its hand".into(),
-            Ev::Rearm => "picked its weapon up again".into(),
+            Ev::Disarm => "what it held left its hand".into(),
+            Ev::Rearm => "took something up from the floor".into(),
             Ev::Knit => "loose grains climbed back on".into(),
             Ev::HuskRise => "loose ether stood up as a Husk".into(),
             Ev::Pour => format!("{} runs out", gem_matter::Stuff::ALL.get(e.n as usize).map_or("something", |s| bank::name(*s))),
@@ -130,6 +132,9 @@ impl World {
             Ev::WallFall => "a cracked wall has had all it can take".into(),
             Ev::DoorFall => "a door fell in: too little of it left".into(),
             Ev::BladeLit => "your blade took fire".into(),
+            Ev::Flash => format!("the air went off, {:.0} tiles of it", e.n),
+            Ev::Bubble => "something bubbles up out of the low air".into(),
+            Ev::Cough => format!("{} cannot breathe this", if e.n > 0. { "you".into() } else { who }),
             Ev::Nick => format!("your edge is {:.0}% gone", e.n * 100.),
             _ => return None,
         })

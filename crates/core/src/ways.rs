@@ -25,7 +25,9 @@ pub struct Ways {
     /// By bits: the cracked wall, the crates and the statue are out of the way, and stay out of it.
     pub open: u8,
 }
+crate::pack::pack!(Ways { above, by, dives, open });
 impl Ways {
+    pub(crate) fn sane(&self) -> bool { (self.by as usize) < WAYS.len() && self.open < 8 }
     pub(crate) fn to_text(self) -> String { if self.above { format!(" ways={},{},{}", self.by, self.dives, self.open) } else { String::new() } }
     pub(crate) fn from_text(s: Option<&str>) -> Ways {
         let v: Vec<u32> = s.unwrap_or("").split(',').filter_map(|n| n.parse().ok()).collect();
@@ -175,6 +177,8 @@ impl World {
         self.enter(DEEP[by]);
         (self.phase, self.phase_t) = (Phase::Descend, 0.);
     }
+    /// Up by the way one came, from wherever one is.
+    pub fn lab_up(&mut self) { self.go_up(UP + self.ways.by as i32); }
     /// Up into the open, by the stair with this number.
     pub(crate) fn go_up(&mut self, n: i32) {
         self.home_hears(crate::home::Fate::Back);

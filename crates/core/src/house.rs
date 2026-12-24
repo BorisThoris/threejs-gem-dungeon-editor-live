@@ -17,6 +17,7 @@ pub const STANDS: [usize; 3] = [4, 8, 12];
 /// What there is to show for everything that was ever done.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Shown { pub stuffs: usize, pub deeds: Vec<Deed> }
+crate::pack::pack!(Shown { stuffs, deeds });
 impl Shown {
     pub fn of(r: &Records) -> Shown { Shown { stuffs: r.learnt.stuffs.len(), deeds: r.deeds.clone() } }
     /// How far the house has come, 0 to 3.

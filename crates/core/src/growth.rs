@@ -12,7 +12,7 @@ use crate::tuning::DT;
 use crate::tuning::growth::*;
 use crate::tuning::wet::CELLS;
 use gem_matter::bank::{Grows, MEETINGS};
-use gem_matter::{Can, Meet, Stuff, meet};
+use gem_matter::{Meet, Stuff, meet};
 use std::f32::consts::{PI, TAU};
 
 /// What `s` does where it has taken hold, if it is a stuff that does.
@@ -44,7 +44,7 @@ impl World {
     pub(crate) fn growth_burnt(&mut self, tx: i32, ty: i32) { self.growth.drain(tx, ty, f32::MAX, |s| meet(s, Stuff::Ember) == Some((Meet::Light, true))); }
 
     /// Whether anything could stand in a cell: open floor, and not behind what is shut.
-    fn growth_room(&self, x: f32, y: f32) -> bool {
+    pub(crate) fn growth_room(&self, x: f32, y: f32) -> bool {
         let t = self.floor.tile(x, y);
         if !t.open() || t == Tile::Water { return false; }
         let i = self.floor.idx(x, y);
@@ -69,6 +69,7 @@ impl World {
 
     /// What was growing before anybody came. The floor says where: by water, over cracks where it is damp, round mushrooms.
     pub(crate) fn growth_lay(&mut self) {
+        self.moss_lay();
         let damp = |w: &World, r: i32| r >= 0 && matches!(w.floor.rooms[r as usize].biome, Biome::Moss | Biome::Cistern);
         for m in self.floor.made.clone() { for l in &m.lies { self.growth_sow(l.stuff, l.x, l.y, l.much); } }
         for d in self.floor.doors.clone() {
@@ -249,13 +250,7 @@ impl World {
         let rgb = grows(Stuff::Fungus).map_or([200; 3], |g| g.rgb);
         for k in 0..26 { let a = k as f32 * 2.4; let v = 0.6 + 1.6 * (dice(k, self.sim.beat) % 100) as f32 / 100.; self.free(Grain::dust(x, y, 0.4, (a.cos() * v, a.sin() * v, 1.2 + v), Stuff::Fungus, rgb)); }
         let reached = |w: &World, a: f32, b: f32| (a - x).hypot(b - y) < SPORES && clear(&w.floor, x, y, a, b, false);
-        if reached(self, self.player.x, self.player.y) && self.phase == Phase::Play { self.player.mire_until = self.player.mire_until.max(self.time + CHOKES); self.say("Spores. Your chest shuts, and your legs with it."); }
-        for i in 0..self.mobs.len() {
-            let m = &self.mobs[i];
-            // Whoever has arms to swing loses its swing.
-            let swings = crate::ether::burnable(m.kind) && gem_matter::anatomy(m.figure()).organs.iter().any(|o| o.can == Can::Claw);
-            if swings && m.fightable() && !matches!(m.mode, Mode::Sleep | Mode::Rise) && m.h < 1. && reached(self, m.x, m.y) { self.mobs[i].reel(CHOKES * 0.6); }
-        }
+        if self.gas_cap(x, y) && self.phase == Phase::Play { self.player.mire_until = self.player.mire_until.max(self.time + CHOKES); self.say("Spores. Your chest shuts, and your legs with it."); }
         let lit = self.fires.iter().any(|f| reached(self, f.x as f32 + 0.5, f.y as f32 + 0.5)) || self.floor.things.iter().any(|t| is_alight(t) && !t.gone && reached(self, t.x, t.y)) || self.time < self.player.blade_lit_until && reached(self, self.player.x, self.player.y);
         if lit { for (a, b) in [(0., 0.), (1., 0.), (-1., 0.), (0., 1.), (0., -1.)] { if reached(self, x + a, y + b) { self.ignite_by(x + a, y + b, CAP_BURNS, Spark::Stray); } } }
         self.growth_sow(Stuff::Fungus, x, y, 7.);

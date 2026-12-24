@@ -117,8 +117,9 @@ pub fn may(a: Stuff, b: Stuff, how: Meet) -> bool {
         Meet::Float | Meet::Foul => runs && o.flow.is_some() && b != Stuff::Ember,
         Meet::Sicken | Meet::Mend => runs && b == Stuff::Flesh,
         Meet::Cure => runs && o.flow.is_some(),
+        Meet::Flash => b == Stuff::Ember && r.airs.is_some_and(|a| a.fuel > 0.),
         // No rule asks for these yet: whoever writes one says here what it takes.
-        Meet::Flash | Meet::Wake | Meet::Draw => false,
+        Meet::Wake | Meet::Draw => false,
     }
 }
 /// The two of them do that from now on, told from the side of the first, and nothing else; or None: nothing at all. None when
@@ -146,7 +147,7 @@ pub fn word(how: Option<Meet>) -> String { match how { None => "nothing".into(),
 pub fn said(w: &str) -> Option<Option<Meet>> {
     if let Some(s) = w.strip_prefix("set:") { return crate::sheet::stuff(s).map(|s| Some(Meet::Set(s))); }
     [None, Some(Meet::Quench), Some(Meet::Light), Some(Meet::Eat), Some(Meet::Temper), Some(Meet::Melt), Some(Meet::Feed), Some(Meet::Float), Some(Meet::Foul),
-        Some(Meet::Sicken), Some(Meet::Mend), Some(Meet::Cure)].into_iter().find(|h| word(*h) == w)
+        Some(Meet::Sicken), Some(Meet::Mend), Some(Meet::Cure), Some(Meet::Flash)].into_iter().find(|h| word(*h) == w)
 }
 /// The row of `MEETINGS`, to paste.
 pub fn row_of(a: Stuff, b: Stuff, how: Meet) -> String { format!("({a:?}, {b:?}, Meet::{how:?}),") }
@@ -227,11 +228,11 @@ mod tests {
     #[test]
     fn a_row_is_printed_as_it_would_be_written() {
         let t = printed(with(None, Stuff::Water, Number::Stands, 0.5), Stuff::Water);
-        assert_eq!(t, "Stuff::Water => const { &Row { name: \"water\", edge: 1.0, ball: 1.0, cracks: 0, tinder: 0.0, gloss: 14, glow: 0, flow: Some(Flow { lasts: 45.0, stands: 0.5, fuel: 0.0, rgb: [38, 62, 74] }), warmth: Warmth { comes: 12.0, takes: 0.03, passes: 0.0, melts: None, freezes: Some((0.0, Stuff::Ice)), boils: Some(100.0) }, grows: None, airs: Some(Airs { name: \"steam\", rises: 0.7, lasts: 3.5, spreads: 2.4, hides: 1.0, chokes: 0.0, scalds: 0.5, fuel: 0.0, rgb: [176, 186, 190] }) } },");
+        assert_eq!(t, "Stuff::Water => const { &Row { name: \"water\", edge: 1.0, ball: 1.0, cracks: 0, tinder: 0.0, gloss: 14, glow: 0, flow: Some(Flow { lasts: 45.0, stands: 0.5, fuel: 0.0, rgb: [38, 62, 74] }), warmth: Warmth { comes: 12.0, takes: 0.03, passes: 0.0, melts: None, freezes: Some((0.0, Stuff::Ice)), boils: Some(100.0) }, grows: None, stirs: 0.0, airs: Some(Airs { name: \"steam\", rises: 0.7, lasts: 3.5, spreads: 2.4, hides: 1.0, chokes: 0.0, scalds: 0.5, fuel: 0.0, rgb: [176, 186, 190] }) } },");
         assert!(printed(None, Stuff::Ice).contains("lasts: f32::INFINITY"));
         // That is Rust: what is pasted here is what `Stuff::Water` was printed as, but for the one number.
         use crate::bank::{Airs, Flow, Row, Warmth};
-        const PASTED: &Row = const { &Row { name: "water", edge: 1.0, ball: 1.0, cracks: 0, tinder: 0.0, gloss: 14, glow: 0, flow: Some(Flow { lasts: 45.0, stands: 0.35, fuel: 0.0, rgb: [38, 62, 74] }), warmth: Warmth { comes: 12.0, takes: 0.03, passes: 0.0, melts: None, freezes: Some((0.0, Stuff::Ice)), boils: Some(100.0) }, grows: None, airs: Some(Airs { name: "steam", rises: 0.7, lasts: 3.5, spreads: 2.4, hides: 1.0, chokes: 0.0, scalds: 0.5, fuel: 0.0, rgb: [176, 186, 190] }) } };
+        const PASTED: &Row = const { &Row { name: "water", edge: 1.0, ball: 1.0, cracks: 0, tinder: 0.0, gloss: 14, glow: 0, flow: Some(Flow { lasts: 45.0, stands: 0.35, fuel: 0.0, rgb: [38, 62, 74] }), warmth: Warmth { comes: 12.0, takes: 0.03, passes: 0.0, melts: None, freezes: Some((0.0, Stuff::Ice)), boils: Some(100.0) }, grows: None, stirs: 0.0, airs: Some(Airs { name: "steam", rises: 0.7, lasts: 3.5, spreads: 2.4, hides: 1.0, chokes: 0.0, scalds: 0.5, fuel: 0.0, rgb: [176, 186, 190] }) } };
         assert_eq!(PASTED, Stuff::Water.written());
     }
 }

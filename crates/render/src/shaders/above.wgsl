@@ -1,11 +1,5 @@
 // What `compose.wgsl` asks of the world on the land. The same for a floor with a roof is `roof.wgsl`.
 const ABOVE: bool = true;
-/// How much of the sun gets past the clouds: 1 where there is none in the way.
-fn cloud_shade(at: vec3f) -> f32 {
-    if (g.sunlight.w <= 0.02) { return 1.0; }
-    let edge = 0.62 - 0.3 * g.sunlight.w;
-    return 1.0 - 0.72 * smoothstep(edge, edge + 0.12, noise(at.xy * 0.045 - vec2f(g.horizon.w * 0.02, g.horizon.w * 0.007)));
-}
 /// The light there is without a lamp; how much of a lamp's one sees by it; how much of the sky is over the place.
 struct Day { light: vec3f, lamp: f32, sky: f32 }
 fn daylight(p: vec3f, n: vec3f, faint: vec3f) -> Day {
@@ -27,8 +21,10 @@ fn daylight(p: vec3f, n: vec3f, faint: vec3f) -> Day {
 fn lamplight(l: vec3f, sky: f32) -> vec3f { return l * mix(vec3f(1.0), vec3f(0.72, 0.5, 0.34) * smoothstep(0.03, 0.42, luma(l)), sky); }
 /// What there is on a way where the picture has nothing: the sky, or as much of it as gets to a place.
 fn open_air(way: vec3f, bare: bool, sky: f32, dots: f32) -> vec3f { return beyond(g.eye.xyz, way, dots, bare) * select(sky * 0.8, 1.0, bare); }
-/// The sun itself, in water.
-fn sun_in(way: vec3f) -> vec3f { return g.sunlight.rgb * step(0.985, dot(way, g.sun.xyz)) * 0.8; }
+/// Standing water has the sky in it, more the flatter one looks, and the sun itself.
+fn in_water(own: vec3f, back: vec3f, light: vec4f, slant: f32, turned: bool, way: vec3f, sky: f32) -> vec3f {
+    return mix(own, back, 0.12 + 0.75 * slant * slant * slant) + g.sunlight.rgb * step(0.985, dot(way, g.sun.xyz)) * 0.8 * sky;
+}
 /// Far things go the colour of the air. Under a roof the dark takes them.
 fn far_off(c: vec3f, p: vec3f, away: f32, sky: f32) -> vec3f {
     return mix(c, tint(HAZE, blight_at(p.xy)).rgb, (1.0 - exp(-away * 0.0065)) * smoothstep(0.1, 0.5, sky));

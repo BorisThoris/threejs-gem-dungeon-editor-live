@@ -5,9 +5,9 @@
 
 use crate::map::*;
 use crate::state::*;
-use crate::tuning::{DT, sky::*, wet::CELLS};
+use crate::tuning::{DT, clouds::SPARKS, sky::*, wet::CELLS};
 use gem_matter::{Meet, Stuff, bank::{AIR, sears}, meet};
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// Where a light in the sky stands, for a world where y runs south, and how much there is of it: 0 below the edge of the world.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -18,6 +18,7 @@ pub struct Shine { pub to: (f32, f32, f32), pub much: f32, pub rgb: [f32; 3] }
 pub struct Weather { pub hour: f32, pub cloud: f32, pub rain: f32, pub snow: f32, pub mist: f32, /// Tiles a second.
     pub wind: f32, /// Degrees.
     pub warm: f32 }
+crate::pack::pack!(Weather { hour, cloud, rain, snow, mist, wind, warm });
 
 #[derive(Clone, Debug, Default)]
 pub struct Sky {
@@ -31,7 +32,10 @@ pub struct Sky {
     /// The night with lanterns in it, plus one: see `nights.rs`.
     pub(crate) lanterns: u32,
     /// 0..24; 12 is noon. Then 0 to 1 each.
-    pub hour: f32, pub cloud: f32, pub rain: f32, pub snow: f32, pub mist: f32,
+    pub hour: f32, pub cloud: f32, /// What comes down round the player. Elsewhere it is another matter: see `World::rains_on`.
+    pub rain: f32, pub snow: f32, pub mist: f32,
+    /// How much rain and snow the weather is for. What does fall, and where, is for the clouds to say.
+    pub front: (f32, f32),
     /// How fast it blows, in tiles a second, the way it goes, and how far the gusts have come: see `gust`.
     pub wind: f32, pub blows: (f32, f32), pub drift: f32,
     /// Degrees in the shade, as `bank::AIR`.
@@ -46,6 +50,11 @@ pub struct Sky {
     pub hearths: Vec<(f32, f32, f32)>,
     /// Tiles with nothing over them; cells rain stands in, lowest first; and cells of standing water by a shore.
     open: Vec<bool>, hollows: Vec<u32>, shores: Vec<u32>, turn: usize,
+}
+crate::pack::pack!(Sky { on, seed, clock, ahead, out, late, lanterns, hour, cloud, rain, snow, mist, front, wind, blows, drift, warm, soaked, lying, flash, fixed, night_fixed, open, hollows, shores, hearths, turn });
+impl Sky {
+    /// For a floor of so many tiles, with so many cells for what is wet.
+    pub(crate) fn sane(&self, tiles: usize, cells: usize) -> bool { self.clock >= 0. && (self.open.len() == tiles || self.open.is_empty() && !self.on) && self.hollows.iter().chain(&self.shores).all(|c| (*c as usize) < cells) }
 }
 
 pub(crate) fn dice(seed: u32, a: u32, b: u32) -> f32 { let h = (seed ^ a.wrapping_mul(0x85eb_ca6b) ^ b.wrapping_mul(0xc2b2_ae35)).wrapping_mul(0x9e37_79b1); let h = (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d); ((h ^ h >> 13) >> 8) as f32 / 16777216. }
@@ -77,15 +86,17 @@ pub fn sun_way(hour: f32) -> (f32, f32, f32) { let a = (hour - 6.) / 12. * PI; n
 pub fn moon_way(hour: f32) -> (f32, f32, f32) { let a = (hour - 18.) / 12. * PI; norm((a.cos(), 0.6, a.sin())) }
 
 /// What the weather is at a time, for somebody who was there from the first.
-pub fn weather(seed: u32, clock: f64) -> Weather { weather_at(seed, clock, hour_at(clock), clock as f32) }
+pub fn weather(seed: u32, clock: f64, year: f32) -> Weather { weather_at(seed, clock, hour_at(clock), clock as f32, year) }
 /// The same at an hour, so many seconds after somebody first came out. Their first hours are fair, whatever the dice say.
-fn weather_at(seed: u32, clock: f64, hour: f32, since: f32) -> Weather {
+/// Spring and autumn are the wet ones; and in spring it comes down hard and is soon over.
+fn weather_at(seed: u32, clock: f64, hour: f32, since: f32, year: f32) -> Weather {
     let settled = over(0., FAIR, since);
     let front = slow(seed, 1, clock, FRONT) * 0.7 + slow(seed, 2, clock, FRONT / 3.) * 0.3;
     let cloud = 0.25 + (over(0.3, 0.62, front) - 0.25) * (0.2 + 0.8 * settled);
-    let falls = over(0.58, 0.8, front) * over(FAIR * 0.5, FAIR, since);
+    let turns = (year * FRAC_PI_2).cos();
+    let falls = over(0.58 - WETTER * turns.abs(), 0.8 - 2. * WETTER * turns.max(0.), front) * over(FAIR * 0.5, FAIR, since);
     let sun = ((hour - 9.) / 12. * PI).sin();
-    let warm = MILD + SWING * sun - 4. * cloud + (slow(seed, 3, clock, DAY * 1.6) - 0.5) * SPELLS * settled;
+    let warm = crate::season::warmth(year) + SWING * sun - 4. * cloud + (slow(seed, 3, clock, DAY * 1.6) - 0.5) * SPELLS * settled;
     let cold = 1. - over(0., 2., warm);
     let wind = 0.4 + 5. * front * front + 1.6 * slow(seed, 4, clock, 70.);
     // It lies where the night was still and the ground is wet, and goes when the sun is on it.
@@ -98,8 +109,8 @@ impl Sky {
     pub fn new(seed: u32) -> Sky { let mut s = Sky { seed, out: -1., late: -1., ..Default::default() }; s.read(); s }
     /// Sets what it is like from the clock, or from whoever has said.
     pub(crate) fn read(&mut self) {
-        let w = self.fixed.unwrap_or_else(|| weather_at(self.seed, self.clock, hour_at(self.clock + self.ahead), if self.out < 0. { 0. } else { (self.clock - self.out) as f32 }));
-        (self.hour, self.cloud, self.rain, self.snow, self.mist, self.wind, self.warm) = (w.hour, w.cloud, w.rain, w.snow, w.mist, w.wind, w.warm);
+        let w = self.fixed.unwrap_or_else(|| weather_at(self.seed, self.clock, hour_at(self.clock + self.ahead), if self.out < 0. { 0. } else { (self.clock - self.out) as f32 }, self.year()));
+        (self.hour, self.cloud, self.front, self.mist, self.wind, self.warm) = (w.hour, w.cloud, (w.rain, w.snow), w.mist, w.wind, w.warm);
         // It goes round slowly, and never quite the same way.
         let a = slow(self.seed, 6, self.clock, 400.) * TAU * 1.5;
         self.blows = (a.cos(), a.sin());
@@ -108,7 +119,7 @@ impl Sky {
     pub fn rime(&self) -> f32 {
         if !self.on { return 0.; }
         let early = over(1., 4., self.hour) * (1. - over(8., 10., self.hour));
-        early * (1. - over(0.5, 4., self.warm)) * (1. - 0.6 * self.cloud) * (1. - over(2.5, 5., self.wind)) * (1. - self.rain.max(self.snow))
+        early * (1. - over(0.5, 4., self.warm)) * (1. - 0.6 * self.cloud) * (1. - over(2.5, 5., self.wind)) * (1. - self.front.0.max(self.front.1))
     }
     /// How warm the ground is from below at a point, 0 to 1, by all the warm places there are.
     pub fn hearth(&self, x: f32, y: f32) -> f32 { self.hearths.iter().map(|h| 1. - over(0.7, 1., (h.0 - x).hypot(h.1 - y) / h.2.max(0.01))).fold(0., f32::max) }
@@ -131,6 +142,8 @@ impl Sky {
     pub fn fix(&mut self, w: Option<Weather>) { self.fixed = w; self.read(); }
     /// 0 in the dead of night to 1 at noon under a clear sky: what there is to see by.
     pub fn light(&self) -> f32 { let up = self.up(); (over(-0.12, 0.35, up) * (1. - 0.45 * self.cloud)).max(NIGHT + MOONLIT * over(-0.05, 0.3, -up) * (1. - self.cloud)) }
+    /// What falls now falls as snow.
+    pub fn snows(&self) -> bool { self.front.1 > self.front.0 || self.front == (0., 0.) && self.warm < 1. }
     pub fn night(&self) -> bool { self.up() < -0.02 }
     /// How high the sun is: -1 at midnight, 1 at noon.
     pub(crate) fn up(&self) -> f32 { ((self.hour - 6.) / 12. * PI).sin() }
@@ -217,7 +230,7 @@ impl World {
         (self.sky.blows.0 * k, self.sky.blows.1 * k)
     }
     /// How hard it rains on a point.
-    pub fn rains_on(&self, x: f32, y: f32) -> f32 { if self.sky.rain > 0. && self.sky.over(self.floor.idx(x, y)) { self.sky.rain } else { 0. } }
+    pub fn rains_on(&self, x: f32, y: f32) -> f32 { if self.sky.snows() { 0. } else { self.falls_on(x, y) } }
     /// How much daylight, or moonlight, there is at a point.
     pub fn sky_lights(&self, x: f32, y: f32) -> f32 { if self.sky.over(self.floor.idx(x, y)) { self.sky.light() } else { 0. } }
     /// How warm the air is where no fire is near.
@@ -226,21 +239,25 @@ impl World {
     pub(crate) fn sky_fans(&self, x: i32, y: i32, dx: i32, dy: i32) -> f32 {
         if !self.sky.on { return 1.; }
         let w = self.wind_at(x as f32 + 0.5, y as f32 + 0.5);
-        (1. + (w.0 * dx as f32 + w.1 * dy as f32) * FANS / (dx as f32).hypot(dy as f32)).clamp(0.15, 3.) * (1. - 0.8 * self.sky.rain)
+        (1. + (w.0 * dx as f32 + w.1 * dy as f32) * FANS / (dx as f32).hypot(dy as f32)).clamp(0.15, 3.) * (1. - 0.8 * self.rains_on(x as f32 + 0.5, y as f32 + 0.5))
     }
     /// How far a noise carries through the rain, or over snow.
-    pub(crate) fn sky_hushes(&self, x: f32, y: f32) -> f32 { if self.sky.on && self.sky.over(self.floor.idx(x, y)) { (1. - RAIN_HUSH * self.sky.rain) * (1. - SNOW_HUSH * self.sky.lying) } else { 1. } }
+    pub(crate) fn sky_hushes(&self, x: f32, y: f32) -> f32 { if self.sky.on && self.sky.over(self.floor.idx(x, y)) { (1. - RAIN_HUSH * self.rains_on(x, y)) * (1. - SNOW_HUSH * self.snow_at(x, y)) } else { 1. } }
 
     pub(crate) fn sky_step(&mut self) {
+        // Over the whole land, for the ground is one. Whoever is below has no clouds, and the weather goes on without them.
+        let shed = self.clouds.shed;
         let s = &mut self.sky;
+        let shed = if s.on { shed } else { (s.front.0 + s.front.1).min(1.) };
+        let (rain, snow) = if s.snows() { (0., shed) } else { (shed, 0.) };
         s.clock += DT as f64;
         s.flash = (s.flash - DT * 3.5).max(0.);
         s.read();
         s.drift = (s.drift + s.wind * GUSTS * DT) % (TAU * 10.);
         // What has fallen stays a while.
-        let melts = if s.lying > 0. { ((s.warm - 1.).max(0.) * MELTS + s.rain * 0.01) * DT } else { 0. };
-        s.soaked = (s.soaked + s.rain * DT / SOAKS + melts.min(s.lying) - (1. - s.rain).max(0.) * DT / DRIES).clamp(0., 1.);
-        s.lying = (s.lying + s.snow * DT / COVERS - melts).clamp(0., 1.);
+        let melts = if s.lying > 0. { ((s.warm - 1.).max(0.) * MELTS + rain * 0.01) * DT } else { 0. };
+        s.soaked = (s.soaked + rain * DT / SOAKS + melts.min(s.lying) - (1. - rain).max(0.) * DT / DRIES).clamp(0., 1.);
+        s.lying = (s.lying + snow * DT / COVERS - melts).clamp(0., 1.);
         if !s.on { return; }
         s.seen();
         self.rain_stands();
@@ -260,22 +277,26 @@ impl World {
             let at = self.sky.hollows[self.sky.turn];
             let (x, y) = self.pools.spot(at);
             match self.pools.at(x, y) {
+                // It has to fall there first, and does not where no cloud is.
+                _ if self.rains_on(x, y) <= 0. => {}
                 None => { self.pools.put(at, Stuff::Water, stands * 0.3); }
                 Some((Stuff::Water, d)) => { self.pools.put(at, Stuff::Water, (d + stands * 0.2).min(stands)); }
                 Some((s, d)) if sears(s) => { self.pools.lift(at, d); self.set_hard(at, match meet(s, Stuff::Water) { Some((Meet::Set(into), _)) => into, _ => Stuff::Stone }); self.came(s, Stuff::Water, x, y); }
                 Some((Stuff::Ice, _)) => {}
                 // It washes the rest away.
-                Some((_, d)) => { if self.sky.rain > 0. { self.pools.lift(at, d.min(0.08)); } }
+                Some((_, d)) => { self.pools.lift(at, d.min(0.08)); }
             }
         }
     }
     /// Whatever burns under it burns worse, and then not at all.
     fn rain_quenches(&mut self) {
-        let much = self.sky.rain.max(self.sky.snow * 0.3);
-        if much < 0.1 { return; }
+        if self.clouds.shed <= 0. { return; }
+        let snows = self.sky.snows();
+        let falls = |w: &World, x: f32, y: f32| { let k = w.falls_on(x, y); if snows { k * 0.3 } else { k } };
         for i in 0..self.fires.len() {
             let f = self.fires[i];
-            if f.fuel <= 0. || !self.sky.over((f.y * self.floor.w + f.x) as usize) { continue; }
+            let much = falls(self, f.x as f32 + 0.5, f.y as f32 + 0.5);
+            if f.fuel <= 0. || much < 0.1 { continue; }
             self.fires[i].fuel -= much * RAIN_TAKES * DT;
             if self.fires[i].fuel > 0. { continue; }
             // Put out, and not burnt out.
@@ -284,10 +305,10 @@ impl World {
             self.sim.doused.push((f.x, f.y));
             self.steam(f.x as f32 + 0.5, f.y as f32 + 0.5);
         }
-        if self.time < self.player.blade_lit_until && self.rains_on(self.player.x, self.player.y) > 0. { self.player.blade_lit_until -= much * 2. * DT; }
+        if self.time < self.player.blade_lit_until && self.rains_on(self.player.x, self.player.y) > 0. { self.player.blade_lit_until -= self.rains_on(self.player.x, self.player.y) * 2. * DT; }
         if !self.sim.beat.is_multiple_of(RAIN_LOOKS) { return; }
-        let wet = |w: &World, x: f32, y: f32| w.sky.over(w.floor.idx(x, y));
-        for i in 0..self.mobs.len() { let m = &self.mobs[i]; if m.body.hot > 0 && wet(self, m.x, m.y) { self.sim.rained += much; if self.sim.rained >= 2. { self.sim.rained = 0.; self.mobs[i].body.douse(); } } }
+        let wet = |w: &World, x: f32, y: f32| falls(w, x, y) > 0.1;
+        for i in 0..self.mobs.len() { let m = &self.mobs[i]; if m.body.hot > 0 && wet(self, m.x, m.y) { self.sim.rained += falls(self, self.mobs[i].x, self.mobs[i].y); if self.sim.rained >= 2. { self.sim.rained = 0.; self.mobs[i].body.douse(); } } }
         for i in 0..self.props.len() { let t = &self.floor.things[self.props[i].thing]; let (x, y) = (t.x, t.y); if self.props[i].body.hot > 0 && wet(self, x, y) && !self.hot(x, y) { self.props[i].body.douse(); } }
     }
     /// Still water by the land goes over with ice when it is cold enough for long enough. What thaws it is what thaws any.
@@ -302,16 +323,26 @@ impl World {
 
     /// In heavy weather it lightens now and then, and sometimes it comes down: on what stands highest, never by the player.
     fn sky_strikes(&mut self) {
-        if self.sky.rain < STORM { return; }
+        if self.sky.front.0 < STORM { return; }
         let (was, now) = (((self.sky.clock - DT as f64) / BOLTS) as u32, (self.sky.clock / BOLTS) as u32);
         if was == now { return; }
         let roll = dice(self.sky.seed, 11, now);
         if roll > 0.75 { return; }
+        if !self.clouds.charged() { return; }
         self.sky.flash = 1.;
-        let high: Vec<(f32, f32)> = self.floor.things.iter().filter(|t| !t.gone && tall(t.kind) && self.sky.over(self.floor.idx(t.x, t.y)) && (t.x - self.player.x).hypot(t.y - self.player.y) > SPARED).map(|t| (t.x, t.y)).collect();
-        if roll > 0.3 || high.is_empty() { self.emit(Ev::Thunder, self.player.x + 40., self.player.y, 0.); return; }
-        let (x, y) = high[(dice(self.sky.seed, 12, now) * high.len() as f32) as usize % high.len()];
+        // Out of a cloud that has enough, into whatever stands highest under it.
+        let Some((x, y)) = (roll <= 0.3).then(|| self.draws_bolt()).flatten() else { self.emit(Ev::Thunder, self.player.x + 40., self.player.y, 0.); return; };
+        self.clouds.spend(x, y);
         self.sky_bolt(x, y);
+    }
+    /// What the next stroke goes to: the highest thing in the open under a cloud that is charged enough, iron before wood. Never by the player.
+    fn draws_bolt(&self) -> Option<(f32, f32)> {
+        self.floor.things.iter().filter(|t| !t.gone && self.sky.over(self.floor.idx(t.x, t.y)) && (t.x - self.player.x).hypot(t.y - self.player.y) > SPARED && self.clouds.charge_at(t.x, t.y) >= SPARKS)
+            .filter_map(|t| {
+                let p = gem_matter::plan(crate::props::stance(t)?.0);
+                let iron = p.slots.iter().filter(|s| s.stuff == Stuff::Iron).count() as f32 / p.slots.len().max(1) as f32;
+                Some((self.floor.ground[self.floor.idx(t.x, t.y)] + p.size.1 + iron * IRON_DRAWS, (t.x, t.y)))
+            }).filter(|(high, _)| *high > 0.).max_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1)
     }
     /// It comes down there: what stands there burns, and it runs on through whatever is wet.
     pub(crate) fn sky_bolt(&mut self, x: f32, y: f32) {
@@ -319,16 +350,15 @@ impl World {
         self.emit(Ev::Thunder, x, y, 1.);
         self.noise(x, y, 40., false);
         self.ignite_by(x, y, BOLT_BURNS, crate::blame::Spark::Stray);
+        self.elder_bolt(x, y);
         // Nobody did that: it is not the player's kill, and it does the player no harm however far the water goes.
         let was = std::mem::replace(&mut self.sim.wild, true);
         self.arc(x, y);
         self.sim.wild = was;
     }
 }
-/// Higher than anybody's head.
-fn tall(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Pillar | ThingKind::Statue) }
 /// No ground is quite even.
-fn lumps(seed: u32, x: f32, y: f32) -> f32 {
+pub(crate) fn lumps(seed: u32, x: f32, y: f32) -> f32 {
     let at = |a: i32, b: i32| dice(seed, 0x51 ^ a as u32, b as u32);
     let (x, y) = (x * 0.7, y * 0.7);
     let (i, j, u, v) = (x.floor() as i32, y.floor() as i32, x.fract(), y.fract());
@@ -344,9 +374,10 @@ mod tests {
     fn the_first_hours_are_fair_and_every_weather_comes_in_time() {
         let (mut rain, mut snow, mut mist, mut storm, mut fair, n) = (0, 0, 0, 0, 0, 24 * 40);
         for seed in 0..12 {
-            for k in 0..60 { let w = weather(seed, k as f64 * 2.); assert!(w.rain + w.snow < 0.05 && w.cloud < 0.7, "{seed} {w:?}"); }
+            for k in 0..60 { let w = weather(seed, k as f64 * 2., 0.6); assert!(w.rain + w.snow < 0.05 && w.cloud < 0.7, "{seed} {w:?}"); }
             for k in 0..n {
-                let w = weather(seed, k as f64 * DAY / 24. + FAIR as f64);
+                let t = k as f64 * DAY / 24. + FAIR as f64;
+                let w = weather(seed, t, crate::season::year_at(t / DAY));
                 for v in [w.cloud, w.rain, w.snow, w.mist] { assert!((0. ..=1.).contains(&v), "{w:?}"); }
                 assert!((-20. ..32.).contains(&w.warm) && (0. ..9.).contains(&w.wind) && (0. ..24.).contains(&w.hour), "{w:?}");
                 (rain, snow, mist, storm, fair) = (rain + (w.rain > 0.3) as u32, snow + (w.snow > 0.3) as u32, mist + (w.mist > 0.4) as u32, storm + (w.rain > STORM) as u32, fair + (w.rain + w.snow < 0.05) as u32);
@@ -384,7 +415,7 @@ mod tests {
             let mut s = Sky::new(seed);
             s.clock = 377. * seed as f64;
             s.comes_out();
-            assert!((10. ..11.5).contains(&s.hour) && s.rain + s.snow < 0.01 && s.cloud < 0.5 && s.mist < 0.1, "{seed}: {:?}", weather(seed, s.clock));
+            assert!((10. ..11.5).contains(&s.hour) && s.rain + s.snow < 0.01 && s.cloud < 0.5 && s.mist < 0.1, "{seed}: {:?}", weather(seed, s.clock, s.year()));
             let (mut last, mut nights) = (false, 0);
             for k in 0..40 {
                 let was = s.clock + s.ahead;
@@ -408,8 +439,9 @@ mod tests {
     }
     #[test]
     fn nothing_jumps() {
-        let mut was = weather(5, 0.);
-        for k in 1..200_000 { let w = weather(5, k as f64 * 0.1); for (a, b) in [(w.cloud, was.cloud), (w.rain, was.rain), (w.snow, was.snow), (w.mist, was.mist), (w.wind / 5., was.wind / 5.), (w.warm / 20., was.warm / 20.)] { assert!((a - b).abs() < 0.02, "{k}: {was:?} {w:?}"); } was = w; }
+        let at = |t: f64| weather(5, t, crate::season::year_at(t / DAY));
+        let mut was = at(0.);
+        for k in 1..200_000 { let w = at(k as f64 * 0.1); for (a, b) in [(w.cloud, was.cloud), (w.rain, was.rain), (w.snow, was.snow), (w.mist, was.mist), (w.wind / 5., was.wind / 5.), (w.warm / 20., was.warm / 20.)] { assert!((a - b).abs() < 0.02, "{k}: {was:?} {w:?}"); } was = w; }
     }
     #[test]
     fn the_sun_comes_up_in_the_east_and_the_moon_when_it_is_down() {

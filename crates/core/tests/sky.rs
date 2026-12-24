@@ -104,3 +104,25 @@ fn whoever_comes_up_from_any_floor_leaves_its_secrets_there() {
         run(&mut World::lab_glade(seed, FAIR), 1.);
     }
 }
+/// What falls was up there, and a place without a cloud over it stays dry.
+#[test]
+fn rain_comes_out_of_the_cloud_overhead() {
+    let mut w = World::lab_glade(3, RAIN);
+    run(&mut w, 20.);
+    assert!(w.clouds.fell > 0 && w.clouds.shed > 0.);
+    // Nothing up there, nothing down here, whatever the weather is for.
+    w.clouds.pours.fill(false);
+    let n = w.floor.tiles.len() as i32;
+    assert!((0..n).all(|i| w.rains_on((i % w.floor.w) as f32 + 0.5, (i / w.floor.w) as f32 + 0.5) == 0.));
+}
+/// Whoever stands in the shed hears the shower on the roof and stays dry.
+#[test]
+fn a_shower_is_heard_under_a_roof_and_does_not_come_through() {
+    let mut w = World::lab_glade(3, RAIN);
+    (w.player.x, w.player.y) = glade::SHED;
+    run(&mut w, 1.);
+    assert!(w.clouds.falls_at(w.player.x, w.player.y) > 0.1 && w.sky.rain > 0.1 && w.rains_on(w.player.x, w.player.y) == 0., "{}", w.sky.rain);
+    w.sky.fix(Some(FAIR));
+    run(&mut w, 1.);
+    assert_eq!(w.sky.rain, 0.);
+}

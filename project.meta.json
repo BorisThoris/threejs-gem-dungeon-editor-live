@@ -206,10 +206,10 @@
   "analysisNotes": "A ground-up Rust rewrite as a Doom-style 2.5D pixel FPS: creatures and props posed from code and drawn pixel by pixel on the GPU, screens that pour into one another, generated floors, synthesised sound; native and WebAssembly from one codebase, deployed from main.",
   "git": {
     "branch": "ether-engine",
-    "head": "91c6a973",
-    "lastCommitDate": "2026-12-24T02:41:44+02:00",
-    "lastCommitSubject": "ETHER.md: green and wind above",
-    "commitCount": 1520,
+    "head": "e02e85e9e",
+    "lastCommitDate": "2026-12-24T03:46:37+02:00",
+    "lastCommitSubject": "Drops that fall into standing water are not lost, and two tests know of cages and thin ground",
+    "commitCount": 1781,
     "remote": "https://github.com/BorisThoris/threejs-gem-dungeon-editor-live.git"
   },
   "readme": {
