@@ -2609,6 +2609,8 @@ pub mod snow {
     pub const TRODDEN: f32 = 170.;
     /// Depth of a cell that a crumb of it in the air stands for, how many fly at once at the most, and what they look like.
     pub const CRUMB: f32 = 24.;
+    /// How many cells away what finds no room may roll.
+    pub const ROLLS: i32 = 10;
     pub const FLUNG: u32 = 240;
     pub const WHITE: [u8; 3] = [232, 238, 246];
     /// A foot that goes through this much of it, loose, throws some up: so far round, so much, and so fast.

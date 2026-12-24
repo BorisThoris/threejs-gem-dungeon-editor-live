@@ -251,8 +251,21 @@ impl World {
         let n = on.len() as u32;
         for (k, c) in on.iter().enumerate() {
             let more = much * (k as u32 + 1) / n - much * k as u32 / n;
-            let f = self.snow.cells[*c];
-            self.snow.set(*c, Flakes { deep: (f.deep as u32 + more).min(255) as u8, ..f });
+            self.snow_piles(*c, more);
+        }
+    }
+    /// So much comes down on one cell. What has no room on it rolls off to the nearest that has, on the same ground or the same rock.
+    fn snow_piles(&mut self, c: usize, much: u32) {
+        let mut much = much - self.snow.takes(c, much);
+        let open = |w: &World, c: usize| { let (x, y) = w.pools.spot(c as u32); w.floor.tile(x, y).open() };
+        let (here, (x, y)) = (open(self, c), (c as i32 % self.snow.w, c as i32 / self.snow.w));
+        for r in 1..=ROLLS {
+            for (a, b) in (-r..=r).flat_map(|b| (-r..=r).map(move |a| (a, b))).filter(|(a, b)| a.abs().max(b.abs()) == r) {
+                if much == 0 { return; }
+                if x + a < 0 || y + b < 0 || x + a >= self.snow.w || y + b >= self.snow.h { continue; }
+                let to = ((y + b) * self.snow.w + x + a) as usize;
+                if self.snow.lee[to] > 0 && open(self, to) == here { much -= self.snow.takes(to, much); }
+            }
         }
     }
 
@@ -341,9 +354,9 @@ impl World {
         let Some(c) = self.snow.cell(x, y).filter(|c| self.snow.lee.get(*c).is_some_and(|l| *l > 0)) else { return false };
         let f = self.snow.cells[c];
         if self.snow_floats(x, y) || f.deep == 0 && self.sky.warm + self.about(x, y) - self.sky_air(x, y) + BELOW * self.sky.hearth(x, y) >= STAYS { return false; }
-        let deep = f.deep as f32 + CRUMB;
         // It lies loose on what is packed.
-        self.snow.set(c, Flakes { deep: deep.min(255.) as u8, packed: (f.packed as f32 * f.deep as f32 / deep) as u8, ..f });
+        self.snow.set(c, Flakes { packed: (f.packed as f32 * f.deep as f32 / (f.deep as f32 + CRUMB)) as u8, ..f });
+        self.snow_piles(c, CRUMB as u32);
         true
     }
     /// `secs` of something cold at a point: what is wet there sets.
