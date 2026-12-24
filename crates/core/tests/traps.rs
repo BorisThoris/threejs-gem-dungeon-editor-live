@@ -37,9 +37,9 @@ fn pin(w: &mut World, s: f32, e: Ev) -> usize {
     }
     n
 }
-/// Until whatever is coming down has come down: a pillar that falls on somebody says nothing about a trap.
+/// Until whatever is coming down has come down: a pillar, a wall or the roof over it that falls on somebody says nothing about a trap.
 fn settle(w: &mut World) {
-    for _ in 0..20 { if w.building.falls.is_empty() && w.lost.iter().all(|l| l.rests) { return; } pin(w, 0.5, Ev::RoofFall); }
+    for _ in 0..60 { if w.building.falls.is_empty() && w.floor.walls.quiet() && w.building.frames.iter().all(|f| f.still) && w.lost.iter().all(|l| l.rests) { return; } pin(w, 0.5, Ev::RoofFall); }
 }
 fn dead(w: &World, id: u32) -> bool { w.mobs.iter().find(|m| m.id == id).is_none_or(|m| m.gone || m.mode == Mode::Dead) }
 fn guard(w: &mut World, x: f32, y: f32) -> u32 { w.lab_guard(x, y, false) }
