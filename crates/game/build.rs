@@ -14,4 +14,18 @@ fn main() {
         r.set_icon("../../build/icon.ico").set("ProductName", "Gem Dungeon").set("FileDescription", "Gem Dungeon");
         if let Err(e) = r.compile() { println!("cargo:warning=no icon: {e}"); }
     }
+    #[cfg(not(windows))]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") && let Err(e) = icon_from_elsewhere() { println!("cargo:warning=no icon: {e}"); }
+}
+
+/// Microsoft's own tool for it does not run here. The other one makes something the linker takes as well.
+#[cfg(not(windows))]
+fn icon_from_elsewhere() -> std::io::Result<()> {
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let icon = std::fs::canonicalize("../../build/icon.ico")?;
+    std::fs::write(out.join("icon.rc"), format!("1 ICON \"{}\"\n", icon.display()))?;
+    let done = std::process::Command::new("x86_64-w64-mingw32-windres").arg(out.join("icon.rc")).args(["-O", "coff", "-o"]).arg(out.join("icon.o")).status()?;
+    if !done.success() { return Err(std::io::Error::other("windres will not")); }
+    println!("cargo:rustc-link-arg-bins={}", out.join("icon.o").display());
+    Ok(())
 }
