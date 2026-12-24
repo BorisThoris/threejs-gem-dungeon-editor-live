@@ -23,7 +23,7 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     let some = thick(away);
     let stays = clamp((some - v.how.z) * 9.0, 0.0, 1.0);
     if (stays <= 0.0 || dot(d0, g.fwd.xyz) < -0.6) { return o; }
-    let high = v.at.w * stays * (1.0 - 0.6 * g.fall.w);
+    let high = v.at.w * stays * (1.0 - 0.6 * g.fall.w * (1.0 - hearth(foot.xy)));
     // How it hangs: of itself, with the wind, and away from whoever is in it.
     var lean = (v.how.xy * 2.0 - 1.0) * select(0.35, 0.95, sort == 1u);
     let blow = blows_at(foot.xy);
@@ -71,13 +71,13 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     let n = normalize(vec3f(-lean * 0.35, 1.0) - g.fwd.xyz * vec3f(0.35, 0.35, 0.0));
     var c = to_linear(v.look.rgb);
     if (!head) {
-        // The colours of the ground it stands on (`earth` in land.wgsl), so that a meadow goes on where its blades end.
+        // The colours of the ground it stands on (`earth` in land.wgsl), so that a meadow goes on where its blades end. A 0 stands on deep soil.
         let k = v.look.r * 0.85 + 0.15;
         let b = blight_at(foot.xy);
         // As the ground under it, and deeper and bluer where that is damp.
-        c = mix(meadow(foot.xy, noise(foot.xy * 0.17 + 5.0), v.look.g, k, b), mix(tint(LUSH_DARK, b), tint(LUSH_LIGHT, b), k).rgb, smoothstep(0.5, 0.9, v.look.b) * 0.8);
-        if (sort == 1u) { c = mix(tint(WOOD_DARK, b), tint(WOOD_LIGHT, b), k).rgb; }
-        if (sort == 2u) { c = mix(tint(MARSH_DARK, b), tint(MARSH_LIGHT, b), k).rgb; }
+        c = mix(meadow(foot.xy, noise(foot.xy * 0.17 + 5.0) - select(0.0, DEEP, v.look.g == 0.0), v.look.g, k, b), faded(mix(tint(LUSH_DARK, b), tint(LUSH_LIGHT, b), k).rgb, foot.xy, v.look.g, k, b), smoothstep(0.5, 0.9, v.look.b) * 0.8);
+        if (sort == 1u) { c = faded(mix(tint(WOOD_DARK, b), tint(WOOD_LIGHT, b), k).rgb, foot.xy, v.look.g, k, b); }
+        if (sort == 2u) { c = faded(mix(tint(MARSH_DARK, b), tint(MARSH_LIGHT, b), k).rgb, foot.xy, v.look.g, k, b); }
         c *= mix(1.0, gleam(foot.xy), select(1.0, 0.5, sort == 1u));
         if (sort == 5u) { c = vec3f(0.022, 0.019, 0.018); }
     }
@@ -94,7 +94,7 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     var c = m.color.rgb * mix(0.38, 1.1, k);
     // Snow, and before it rime, which begins at the tips; on warm ground there is neither.
     let cold = 1.0 - hearth(m.at);
-    c = mix(c, vec3f(0.72, 0.78, 0.88), (0.4 + 0.5 * step(0.55, m.up)) * g.fall.w * cold);
+    c = mix(c, vec3f(0.72, 0.78, 0.88), (0.08 + 0.72 * step(0.78, m.up)) * smoothstep(0.0, 0.35, snow_in(m.at).x));
     c = mix(c, vec3f(0.60, 0.70, 0.80), smoothstep(0.15, 0.95, m.up) * g.soak.z * 0.6 * cold);
     return Surface(vec4f(c, pack_alpha(0.0, 0.0)), pack_shape(normalize(m.shape.xyz), m.shape.w));
 }
