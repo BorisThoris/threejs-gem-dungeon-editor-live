@@ -49,7 +49,7 @@ impl World {
         w
     }
     /// A floor as it is when somebody first comes down to it.
-    pub fn lab_on(f: Floor) -> World { let mut w = World::new(f.seed, crate::data::Delver::ALL[0]); w.depth = f.depth; w.open(f); w.sim.lab = true; w }
+    pub fn lab_on(f: Floor) -> World { let mut w = World::new(f.seed, crate::data::Delver::ALL[0]); w.depth = f.depth; w.sim.lab = true; w.open(f); w }
     /// A room made of something, off a floor the dungeon would really have, with nobody on it but who belongs there. Seeds are
     /// tried from this one on until there is one.
     pub fn lab_room(seed: u32, what: crate::made::Made) -> World {
@@ -125,6 +125,12 @@ impl World {
     pub fn lab_guard(&mut self, x: f32, y: f32, clad: bool) -> u32 { let m = self.spawn(MobKind::Bonehand, x, y); m.clad = clad; m.id }
     /// What the player carries, in whatever state it is wanted.
     pub fn lab_gear(&mut self, dull: f32, plates: bool, cracked: bool) { self.player.gear = crate::gear::Gear::worn_to(dull, plates, cracked); }
+    /// What is the matter with the player, just so bad, whatever the setting would make of it.
+    pub fn lab_wound(&mut self, a: crate::wounds::Ail, much: f32) { self.wound_is(a, much); }
+    /// And nothing at all.
+    pub fn lab_well(&mut self) { for a in crate::wounds::Ail::ALL { self.wound_is(a, 0.); } }
+    /// From now on nothing a blow leaves lasts, not even until the end of the step: a drop of blood would be one too many.
+    pub fn lab_closes(&mut self) { self.sim.closes = true; }
     /// A gate opened from here.
     pub fn lab_open(&mut self, gate: usize) { self.store_opens(gate, false); }
     /// Something that holds something up. Says which thing it is.
@@ -149,7 +155,7 @@ impl World {
     /// Pours something out where the inspector points.
     pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) {
         if stuff.row().grows.is_some() { self.growth_sow(stuff, x, y, 14.); }
-        else if stuff.row().flow.is_none() { for k in 0..12 { let a = k as f32 * 2.4; self.free(crate::ether::Grain::new(x + a.cos() * 0.15, y + a.sin() * 0.15, 0.1, (0., 0., 0.), [187, 166, 127], stuff, crate::ether::Mind::Fly).worthy(0.01)); } }
+        else if stuff.row().flow.is_none() { for k in 0..12 { let a = k as f32 * 2.4; let to = (x + a.cos() * 0.15, y + a.sin() * 0.15); let (x, y) = if self.floor.tile(to.0, to.1).open() { to } else { (x, y) }; self.free(crate::ether::Grain::new(x, y, 0.1, (0., 0., 0.), [187, 166, 127], stuff, crate::ether::Mind::Fly).worthy(0.01)); } }
         else { self.pour(stuff, x, y, 6.); }
     }
     /// A light over the floor there that chills what is under it.
@@ -179,6 +185,15 @@ impl World {
     pub fn lab_bar(&mut self, door: usize, planks: bool, grate: f32) { let until = if grate > 0. { self.time + grate } else { 0. }; let d = &mut self.floor.doors[door]; (d.barred, d.grate_until) = (planks, until); self.sim.dirty = true; }
     /// Stands a pillar somewhere.
     pub fn lab_pillar(&mut self, x: f32, y: f32) -> usize { self.lab_rest(ThingKind::Pillar, x, y) }
+    /// A door of planks that stands by itself, seen from the west or the east.
+    pub fn lab_leaf(&mut self, x: f32, y: f32) {
+        let (x, y) = (x as i32, y as i32);
+        let made = Door { kind: DoorKind::Door, x, y, across: true, room: 0, other: 0, open: 0., locked: false, barred: true, grate_until: 0., jammed: false, seen: true, hits: 0, broken: false, wide: 2 };
+        for k in 0..2 { let i = self.floor.idx(x as f32 + 0.5, (y + k) as f32 + 0.5); self.floor.door_at[i] = self.floor.doors.len() as _; self.floor.flags[i] |= crate::map::OPAQUE; }
+        self.floor.doors.push(made);
+        self.floor.seed ^= 1;
+        self.sim.dirty = true;
+    }
     /// A real floor with nobody on it, two steps in front of a door of this biome (seeds without one are passed over).
     pub fn lab_door(seed: u32, biome: Biome) -> World {
         let (mut w, x, y, d) = (seed..seed + 40).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |k| (s, k))).find_map(|(s, depth)| {
@@ -192,7 +207,7 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y) = (x, y);
         w.player.face = if d.across { 0f32.atan2(d.center().0 - x) } else { (d.center().1 - y).atan2(0.) };
-        (w.player.lives, w.player.charges) = (9, 12);
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.sim.checkpoint.clear();
         w
     }
@@ -205,7 +220,7 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y) = (k.x as f32 + 0.5 + s.0 as f32 * n, k.y as f32 + 0.5 + s.1 as f32 * n);
         w.player.face = (-s.1 as f32).atan2(-s.0 as f32);
-        (w.player.lives, w.player.charges) = (9, 12);
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.sim.checkpoint.clear();
         w
     }
@@ -231,7 +246,7 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y, w.player.face) = (best.1, best.2, best.3);
         (w.player.px, w.player.py) = (best.1, best.2);
-        (w.player.lives, w.player.charges) = (9, 12);
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.sim.checkpoint.clear();
         w
     }
@@ -289,7 +304,7 @@ impl World {
             .min_by(|a, b| { let k = |p: &(f32, f32)| ((p.0 - at.0).hypot(p.1 - at.1) - off).abs(); k(a).total_cmp(&k(b)) }).unwrap_or(f.start);
         (self.player.x, self.player.y, self.player.px, self.player.py) = (spot.0, spot.1, spot.0, spot.1);
         self.player.face = (at.1 - spot.1).atan2(at.0 - spot.0);
-        (self.player.lives, self.player.charges) = (9, 12);
+        (self.player.lives, self.player.max_lives, self.player.charges) = (9, 9, 12);
         self.sim.checkpoint.clear();
     }
     /// A real floor with an odd place on it, finished or not, and nobody about but who belongs to it. Says where to look, or why
