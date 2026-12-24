@@ -120,10 +120,12 @@ impl World {
         let hold = |weighs: f32| (CARRIES / weighs.max(1.)).min(1.);
         let (x, y) = (self.player.x, self.player.y);
         if self.wades(x, y) { let v = self.current(x, y); (self.player.x, self.player.y, _) = crate::nav::slide(&self.floor, x, y, v.0 * TUGS * DT, v.1 * TUGS * DT, crate::tuning::PLAYER_R, &self.sim.walk); }
+        // Nobody is borne off either while a floor waits for its door to be opened.
+        let waits = self.landing_waits();
         for k in 0..self.mobs.len() {
             let m = &self.mobs[k];
             let (x, y) = (m.x, m.y);
-            if m.gone || m.h > 0.4 || !self.wades(x, y) { continue; }
+            if waits || m.gone || m.h > 0.4 || !self.wades(x, y) { continue; }
             let f = m.figure();
             let weighs = if m.body.skin.is_empty() { gem_matter::plan(f).slots.iter().map(|s| s.stuff.weighs()).sum::<f32>() } else { crate::shards::weight(f, &m.body) };
             let (v, by) = (self.current(x, y), hold(weighs) * DT);
