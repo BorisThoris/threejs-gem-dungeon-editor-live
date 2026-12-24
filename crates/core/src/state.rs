@@ -150,11 +150,12 @@ pub enum LightKind { Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Sho
     Sac, /// What grows and shines, or what has eaten it.
     Glow, /// What falls down a stair from outside.
     Day, /// Oil behind glass, out of the wind.
-    Glass }
+    Glass, /// Ether in the rock, through a cut stone. It never burns out.
+    Glim }
 pack_enum!(LightKind {
     Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Shop, Font, Boss, Bomb, Fire,
     Sac,
-    Glow, Day, Glass,
+    Glow, Day, Glass, Glim,
 });
 
 #[derive(Clone)]
@@ -392,6 +393,8 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// Hot iron has gone into a bath and come out something else. n: `Temper::word`. cells: the bath.
+    Tempered,
     /// A bubble of what lies low comes up through it and bursts. n: how thick it lies there, 0 to 1.
     Bubble,
     /// A crack hums like what it wants. n: that, as a `Stuff`.

@@ -65,7 +65,7 @@ impl World {
     pub fn lab_levels(seed: u32) -> World {
         let mut w = World::lab_on(Floor::lab_levels(seed));
         (w.player.lives, w.player.max_lives, w.player.charges, w.player.face) = (9, 9, 12, -std::f32::consts::FRAC_PI_2);
-        w.player.weapons = crate::data::Weapon::ALL.to_vec();
+        w.player.weapons = crate::data::Weapon::MADE.to_vec();
         w.sim.checkpoint.clear();
         w
     }

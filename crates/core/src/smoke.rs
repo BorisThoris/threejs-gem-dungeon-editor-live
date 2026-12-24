@@ -284,9 +284,15 @@ impl World {
 
     /// Whatever burns gives smoke; and if it is something that hangs in the air itself, that too.
     fn gas_comes(&mut self) {
-        if self.fires.is_empty() && self.mobs.iter().all(|m| !m.burning()) && self.props.iter().all(|p| p.body.hot == 0) && self.gathered_smokes().next().is_none() { return; }
+        if self.fires.is_empty() && self.mobs.iter().all(|m| !m.burning()) && self.props.iter().all(|p| p.body.hot == 0) && self.lamp_soots() <= 0. && self.gathered_smokes().next().is_none() { return; }
         let secs = SMOKE_EVERY as f32 * DT;
         let mut s = std::mem::take(&mut self.smoke);
+        // The lantern: its smoke, and what is in it if that hangs in the air. As much as goes up is gone from it.
+        if self.lamp_soots() > 0. {
+            let i = self.floor.idx(self.player.x, self.player.y);
+            s.put(0, i, self.lamp_soots() * SMOKES * secs);
+            for k in (1..KINDS).filter(|k| HANGS[*k] == self.player.gear.fuel) { let up = s.put(k, i, LAMP_FUMES * self.player.raise * secs); self.player.oil = (self.player.oil - up * HOLDS / crate::tuning::gear::OIL_POURS).max(0.); }
+        }
         for (x, y, k) in self.gathered_smokes() { let i = self.floor.idx(x, y); s.put(0, i, k * 0.5 * SMOKES * secs); }
         for f in self.fires.iter().filter(|f| f.heat > 0.) {
             let i = (f.y * self.floor.w + f.x) as usize;

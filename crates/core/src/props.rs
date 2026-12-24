@@ -15,18 +15,17 @@ pub struct Prop { /// Its place in `floor.things`.
     pub holds: Option<Stuff>, pub left: f32, pub hole: (f32, f32), /// How far it has come down since its feet went, how far it will, and how fast it is going.
     pub sunk: f32, rests: f32, speed: f32, /// How much of what it bears was asked of it when it was last cut.
     pub strain: f32, /// Let into the floor: it neither stands nor falls.
-    laid: bool, /// Places that its own ash lies over.
-    ash: u32 }
-crate::pack::pack_on!(Prop on floor { thing, holds, left, hole, sunk, rests, speed, strain, laid, ash } body { body: stood(floor, thing) });
+    laid: bool }
+crate::pack::pack_on!(Prop on floor { thing, holds, left, hole, sunk, rests, speed, strain, laid } body { body: stood(floor, thing) });
 fn stood(f: &Floor, thing: &usize) -> Option<Figure> { f.things.get(*thing).and_then(stance).map(|s| s.0) }
 impl Prop {
-    pub(crate) fn new(thing: usize, f: Figure, holds: Option<Stuff>) -> Prop { Prop { thing, body: Body::of(f, true, 0), holds, left: if holds.is_some() { BARREL_HOLDS } else { 0. }, hole: (0., 0.), sunk: 0., rests: 0., speed: 0., strain: 0., laid: crate::traps::laid(f), ash: 0 } }
+    pub(crate) fn new(thing: usize, f: Figure, holds: Option<Stuff>) -> Prop { Prop { thing, body: Body::of(f, true, 0), holds, left: if holds.is_some() { BARREL_HOLDS } else { 0. }, hole: (0., 0.), sunk: 0., rests: 0., speed: 0., strain: 0., laid: crate::traps::laid(f) } }
     /// As it was made, but for what has run out of it.
     pub(crate) fn make_whole(&mut self, f: Figure) { (self.body, self.hole, self.sunk, self.rests, self.speed, self.strain) = (Body::of(f, true, self.body.rev), (0., 0.), 0., 0., 0., 0.); }
     /// It rests on the lowest of what is left of it, as `parts` has it stand now. A splinter or two will not carry it.
     pub(crate) fn settle(&mut self, f: Figure, parts: &[Part]) {
         // What is in a wall does not come down with what was under it.
-        if matches!(f, Figure::OreIron | Figure::OreCrystal | Figure::OreGold | Figure::OreLight) { return; }
+        if matches!(f, Figure::OreIron | Figure::OreCrystal | Figure::OreGold | Figure::Glim | Figure::OreLight) { return; }
         if self.laid { return; }
         if crate::cages::hangs(f) { return; }
         let (mut at, mut n) = ([0u16; 64], 0);
@@ -41,7 +40,7 @@ impl Prop {
 pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
     if is_trap(t.kind) { return crate::traps::figure(t).map(|f| (f, 0.)); }
     if t.kind == ThingKind::Bars { return Some((crate::cages::made(t), t.face)); }
-    Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (Figure::Tub, askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)),
+    Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (tub(t), askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)),
         ThingKind::Sluice => (Figure::Sluice, t.face), ThingKind::Post => (Figure::Post, askew(t)), ThingKind::Lamppost => (Figure::Lamppost, t.face), ThingKind::Cleat => (Figure::Cleat, t.face), ThingKind::Boards => (Figure::Boards, t.face), ThingKind::Bench => (Figure::Bench, t.face),
         ThingKind::Coffer => (crate::hoard::Case::of(t).figure(), t.face),
         // The bell gives nothing away: see `wonder_struck`.
@@ -54,12 +53,6 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
         ThingKind::Elder => (crate::elder::figure(t), t.face),
         ThingKind::Ledge => (Figure::Ledge, t.face), ThingKind::Bed => (Figure::Bed, t.face),
         _ => return None })
-}
-/// Whether its own ash lies over a place before the fire is through with it. Ragged, for no two staves burn alike: one roll to a hand's breadth.
-fn in_ash(slot: &gem_matter::Slot, parts: &[Part], sunk: f32) -> bool {
-    let q = parts[slot.part as usize].put(slot.at);
-    let rag = ((q.0 * 9.).floor() as i32 * 31 + (q.1 * 9.).floor() as i32 * 17).rem_euclid(13) as f32 / 13.;
-    q.2 + sunk < FIRE_LEAVES.0 + FIRE_LEAVES.1 * rag * rag
 }
 fn height(slot: &gem_matter::Slot, parts: &[Part]) -> f32 { parts[slot.part as usize].put(slot.at).2 }
 /// Poses it where it is, `sunk` lower than it was put there.
@@ -77,12 +70,15 @@ pub fn askew(t: &Thing) -> f32 { t.face + ((t.id * 37 % 11) as f32 - 5.) * 0.05 
 pub fn jar(t: &Thing) -> Figure { match holds(t) { Some(Stuff::Balm) => Figure::JarBalm, Some(Stuff::Void) => Figure::JarVoid, _ => Figure::JarVenom } }
 /// How much there is in a thing that has not been touched.
 pub fn full(t: &Thing) -> f32 { if t.kind == ThingKind::Jar { JAR_HOLDS } else { BARREL_HOLDS } }
+/// `Thing::n` of a tub with lamp oil in it. Any other is full of water.
+pub const OILED: i32 = 2;
+pub fn tub(t: &Thing) -> Figure { if t.n == OILED { Figure::OilTub } else { Figure::Tub } }
 /// What a barrel's `n` is for it to hold this.
 pub const fn barrel_of(s: Stuff) -> i32 { 4 + s as i32 }
 /// What is in a barrel: `n` says (1 water, 2 lamp oil, 3 nothing, and `barrel_of` any other), or else a third of them are each. It cannot be seen.
 pub fn holds(t: &Thing) -> Option<Stuff> {
     // These say for themselves what is in them.
-    match t.kind { ThingKind::Tub => return Some(Stuff::Water), ThingKind::Cask => return Some(Stuff::Oil), ThingKind::Sac => return Some(Stuff::Bile), ThingKind::Barrel => {}
+    match t.kind { ThingKind::Tub => return Some(if t.n == OILED { Stuff::Oil } else { Stuff::Water }), ThingKind::Cask => return Some(Stuff::Oil), ThingKind::Sac => return Some(Stuff::Bile), ThingKind::Barrel => {}
         ThingKind::Jar => return Stuff::ALL.get(t.n as usize).copied().filter(|s| s.row().flow.is_some()),
         _ => return None }
     if t.n >= barrel_of(Stuff::ALL[0]) { return Stuff::ALL.get((t.n - barrel_of(Stuff::ALL[0])) as usize).copied().filter(|s| s.row().flow.is_some()); }
@@ -135,26 +131,6 @@ impl World {
         if falls { match kind { k if holds_roof(k) => self.give_way(i), ThingKind::Ore => self.torn_out(i, if ball { crate::tuning::secrets::BALL } else { crate::tuning::secrets::BLADE }), _ => self.smash(i) } }
     }
 
-    /// What fire leaves of a thing: the feet of its wood, black, and all that does not burn, glowing if that was just now. It lies there in
-    /// pieces from then on.
-    pub(crate) fn burnt_down(&mut self, i: usize, just_now: bool) {
-        let t = &self.floor.things[i];
-        if t.kind == ThingKind::Coffer { return; } // kind: what a coffer comes to when it burns is `coffer_bursts`'
-        let Some((f, _)) = stance(t) else { return };
-        let mut p = self.unprop(i);
-        let mut parts = vec![];
-        stand(&self.floor.things[i], p.sunk, &mut parts);
-        for (k, slot) in gem_matter::plan(f).slots.iter().enumerate() {
-            let s = p.body.skin[k];
-            if !s.held { continue; }
-            if s.stuff.row().tinder > 0. { if in_ash(slot, &parts, p.sunk) { p.body.chars(k, true); } else { p.body.drop(slot, k); } }
-            else if just_now && s.stuff.row().warmth.takes > 0. { p.body.warms(k, gem_matter::bank::ALIGHT, 0); }
-        }
-        let any = p.body.left > 0;
-        self.props.push(p);
-        if any { self.falls_apart(i, None); }
-    }
-
     /// What was in a thing that is gone, all at once.
     pub(crate) fn spill_out(&mut self, i: usize) {
         let t = &self.floor.things[i];
@@ -180,15 +156,12 @@ impl World {
         if !hot { self.sim.pose = parts; return; }
         if p.body.hot < 40 {
             // Wherever the feet are now: the lowest that still will burn.
-            let will = |i: &usize| { let s = &p.body.skin[*i]; s.held && s.heat <= 200 && s.stuff.row().tinder > 0. && p.body.stain(*i).char < 255 };
+            let will = |i: &usize| { let s = &p.body.skin[*i]; s.held && s.heat <= 200 && s.stuff.row().tinder > 0. };
             let low = (0..plan.slots.len()).filter(will).map(|i| height(&plan.slots[i], &parts)).fold(f32::MAX, f32::min);
             let lit: Vec<usize> = (0..plan.slots.len()).filter(will).filter(|i| height(&plan.slots[*i], &parts) < low + 0.09).step_by(3).take(40).collect();
             for i in lit { p.body.light(i); }
         }
-        let ash: Vec<bool> = if gem_matter::green::coarse(f) > 1. { vec![] } else { plan.slots.iter().map(|s| in_ash(s, &parts, p.sunk)).collect() };
-        self.catch_in(plan, &mut p.body, &ash);
-        // What lies in ash burns no further, so that is not what it waits for.
-        p.ash = ash.iter().zip(&p.body.skin).filter(|(a, s)| **a && s.held).count() as u32;
+        self.catch(plan, &mut p.body);
         p.settle(f, &parts);
         if turn % (PROP_BURNS * 3) == 0 {
             let to = self.within(x, y);
@@ -216,7 +189,7 @@ impl World {
             let (x, y, turn) = { let t = &self.floor.things[p.thing]; (t.x, t.y, self.sim.beat.wrapping_add(t.id as u32 * 5)) };
             if p.sunk < p.rests { p.speed += PROP_FALLS * DT; p.sunk = (p.sunk + p.speed * DT).min(p.rests); } else { p.speed = 0.; }
             if turn % PROP_BURNS == 0 && (p.body.hot > 0 || p.body.warm > 0 || self.hot(x, y)) { self.scorch(p, x, y, turn); }
-            if p.body.hot > 0 && (p.body.left.saturating_sub(p.ash) as f32) < p.body.skin.len() as f32 * PROP_ASH { ash.push(p.thing); continue; }
+            if p.body.hot > 0 && (p.body.left as f32) < p.body.skin.len() as f32 * PROP_ASH { ash.push(p.thing); continue; }
             // Fire is not a hole, but it makes one.
             if p.hole == (0., 0.) { if p.holds.is_some() && p.body.left * 10 < p.body.skin.len() as u32 * 8 { p.hole = (x, y); } else { continue; } }
             let Some(s) = p.holds.filter(|_| p.left > 0.) else { continue };

@@ -39,7 +39,11 @@ pub(crate) fn seen(w: &World) -> [u32; 12] { [w.pools.rev, w.growth.rev, w.build
 pub(crate) fn takes_over(w: &mut World, seen: [u32; 12]) {
     // It has only the room it needs, and growing it later would show.
     w.grains.reserve(crate::tuning::ether::GRAINS_MAX.saturating_sub(w.grains.len()));
+    goes_on(w, seen);
+    w.events.clear();
+}
+/// Whoever drew what was there before draws this too.
+pub(crate) fn goes_on(w: &mut World, seen: [u32; 12]) {
     // Whoever draws these goes by their number, and has seen higher ones. Bodies go with the clock: it has turned back.
     for (rev, seen) in [&mut w.pools.rev, &mut w.growth.rev, &mut w.building.rev, &mut w.smoke.rev, &mut w.traces.rev, &mut w.green.rev, &mut w.snow.rev, &mut w.litter.rev, &mut w.leaves.rev, &mut w.floor.walls.rev, &mut w.floor.walls.wears, &mut w.streams.rev].into_iter().zip(seen) { *rev = seen.max(*rev).wrapping_add(1); }
-    w.events.clear();
 }

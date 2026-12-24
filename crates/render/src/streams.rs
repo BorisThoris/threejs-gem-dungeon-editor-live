@@ -8,6 +8,7 @@ use bytemuck::{Pod, Zeroable};
 use gem_core::World;
 use gem_core::land::SKY;
 use gem_core::map::{Floor, Tile};
+use gem_core::places::Which;
 use gem_core::stream::{Fall, Reach};
 use gem_core::tuning::stream::FALLS;
 use gem_core::tuning::wet::CELLS;
@@ -27,7 +28,7 @@ const FAST: f32 = 4.;
 pub const BENDS: u32 = 10;
 
 #[derive(Default)]
-pub struct Streams { key: (u32, u32, u32, u32, u64), all: Option<Buffer>, /// How many of each kind there are, in this order.
+pub struct Streams { key: (Option<Which>, u32, u32, u64), all: Option<Buffer>, /// How many of each kind there are, in this order.
     pub soaked: u32, pub tops: u32, pub falls: u32 }
 
 const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
@@ -128,7 +129,7 @@ fn build(w: &World) -> [Vec<Skin>; 3] {
 impl Streams {
     pub fn frame(&mut self, gpu: &Gpu, world: Option<&World>, fx: &mut Fx, eye: [f32; 3], dt: f32) {
         let Some(w) = world.filter(|w| !w.streams.reaches.is_empty()) else { (self.soaked, self.tops, self.falls, self.key) = (0, 0, 0, Default::default()); return };
-        let key = (w.floor.seed, w.depth + 1, w.streams.rev, w.pools.rev, w.streams.adrift.iter().fold(0, |n, a| (n ^ (a.on as u64) << 8 ^ a.stuff as u64 ^ ((a.much * 8.) as u64) << 40).wrapping_mul(0x100_0000_01b3)));
+        let key = (Some(w.floor.which()), w.streams.rev, w.pools.rev, w.streams.adrift.iter().fold(0, |n, a| (n ^ (a.on as u64) << 8 ^ a.stuff as u64 ^ ((a.much * 8.) as u64) << 40).wrapping_mul(0x100_0000_01b3)));
         if self.key != key {
             self.key = key;
             let [a, b, c] = build(w);

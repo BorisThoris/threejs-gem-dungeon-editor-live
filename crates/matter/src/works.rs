@@ -54,10 +54,11 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             m.on(Zone::Torso);
         }
         // Half a tun, hooped, full to the brim: what is in it can be seen from across the room.
-        Tub => {
+        Tub | OilTub => {
             m.put(mat(WOOD).up(0.2).pat(staves), Shape::Cone(0.36, 0.43, 0.25), v(0., 0., 0.25)).cut(mat(WOOD).up(-1.4), Shape::Cyl(0.37, 0.08, 0.), v(0., 0., 0.49));
             for (z, r) in [(0.12, 0.385), (0.38, 0.425)] { m.put(PLATE.up(0.5), Shape::Cyl(r, 0.032, 0.01), v(0., 0., z)); }
-            let wet = |up: f32| mt(BLUE, up).spec(3.).glow(0.12).of(Stuff::Water);
+            let oil = f == OilTub;
+            let wet = |up: f32| if oil { mt(GOLD, up * 0.5 - 1.7).spec(3.5).of(Stuff::Oil) } else { mt(BLUE, up).spec(3.).glow(0.12).of(Stuff::Water) };
             m.put(wet(0.6), Shape::Cyl(0.375, 0.02, 0.), v(0., 0., 0.435)).put(wet(2.), Shape::Ring(0.14, 0.012), v(0.05, 0.03, 0.455)).put(wet(1.5), Shape::Ring(0.27, 0.012), v(0.02, 0., 0.455));
             m.limb(PLATE.up(0.9), v(0.30, 0.10, 0.40), v(0.46, 0.24, 1.02), 0.022, 0.022).join_limb(0., PLATE.up(0.9), v(0.46, 0.24, 1.02), v(0.52, 0.16, 1.02), 0.022, 0.022);
         }

@@ -120,7 +120,7 @@ impl World {
         let Some((s, mid)) = Shard::of(f, &body, &all, &parts, turn) else { return };
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        self.lost.push(Lost { id, figure: f, body, parts, at: mid, v, spin: V(0., v.0 * 2., 0.), rests: false, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)) });
+        self.lost.push(Lost { id, figure: f, body, parts, at: mid, v, spin: V(0., v.0 * 2., 0.), rests: false, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)), wear: None });
     }
 
     /// What Use says over one that lies there.

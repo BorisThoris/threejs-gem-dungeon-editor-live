@@ -183,7 +183,7 @@ impl World {
         if damage <= 0 || !anatomy(m.figure()).drinks { return false; }
         if m.stiff() { self.emit(Ev::IceBreaks, m.x, m.y, m.body.left as f32); return true; }
         // What is over the edge is what it meets, and iron if nothing is.
-        let edge = self.player.gear.bound.edges[self.player.weapon as usize].map_or(Stuff::Iron, |e| e.stuff);
+        let edge = self.blade_is();
         if let (Cut::Blade { .. }, Some(s)) = (cut, m.sap()) && meet(s, edge) == Some((Meet::Eat, true)) {
             if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(EATS_EDGE); }
             self.came(s, edge, m.x, m.y);

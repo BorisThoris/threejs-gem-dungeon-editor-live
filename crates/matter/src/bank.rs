@@ -99,6 +99,8 @@ pub struct Row {
     pub gloss: u8,
     /// Its light when it is a free grain, 0 to 255.
     pub glow: u8,
+    /// Seconds a splinter of it goes on shining after it broke off: what light was in it runs out. 0: there was none.
+    pub gleams: f32,
     pub flow: Option<Flow>,
     pub warmth: Warmth,
     pub grows: Option<Grows>,
@@ -108,14 +110,21 @@ pub struct Row {
     pub airs: Option<Airs>,
 }
 
-const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -> Row { Row { name, edge, ball, cracks: 0, tinder, gloss, glow: 0, flow: None, warmth: PLAIN, grows: None, stirs: 0., airs: None } }
-const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., cracks: 0, tinder, gloss, glow, flow: Some(flow), warmth: PLAIN, grows: None, stirs: 0., airs: None } }
+impl Row {
+    /// The light of a free grain of it, 0 to 255, `t` seconds after it came to rest or, in the air, after it broke off.
+    pub fn gleam(&self, t: f32) -> u8 { if self.gleams > 0. { self.glow.max((GLEAM * (1. - t / self.gleams).clamp(0., 1.)) as u8) } else { self.glow } }
+}
+/// How brightly a splinter gleams at first, 0 to 255: less than ether does.
+const GLEAM: f32 = 150.;
+
+const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -> Row { Row { name, edge, ball, cracks: 0, tinder, gloss, glow: 0, gleams: 0., flow: None, warmth: PLAIN, grows: None, stirs: 0., airs: None } }
+const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., cracks: 0, tinder, gloss, glow, gleams: 0., flow: Some(flow), warmth: PLAIN, grows: None, stirs: 0., airs: None } }
 
 impl Stuff {
     /// What it does with light that falls on it: more than 0 lets it through and draws it together, less throws it back as a
     /// mirror does. Iron would, if any here were ever without rust.
     pub const fn gathers(self) -> f32 { match self { Stuff::Gem => 1., Stuff::Ice => 0.7, Stuff::Gold => -0.8, _ => 0. } }
-    pub const ALL: [Stuff; 35] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
+    pub const ALL: [Stuff; 38] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
         Clinker, Leaf,
         Venom,
         Balm,
@@ -128,6 +137,9 @@ impl Stuff {
         Bark,
         Sap,
         Sand, Gravel, Earth,
+        Stuff::Clay,
+        Stuff::Brick,
+        Stuff::Lime,
     ] };
     /// What the rules read: the row as it is written here, or as the lab would have it (`trial`).
     #[inline]
@@ -141,7 +153,7 @@ impl Stuff {
             Stuff::Wood => const { &dry("wood", 1.3, 1., 0.6, 0) },
             Stuff::Stone => const { &Row { cracks: 4, warmth: holds(0.12, 0.3), ..dry("stone", 9., 6., 0., 1) } },
             Stuff::Gold => const { &Row { warmth: holds(0.45, 4.), ..dry("gold", 2.5, 2., 0., 11) } },
-            Stuff::Gem => const { &Row { cracks: 4, warmth: holds(0.05, 0.6), ..dry("gemstone", 12., 8., 0., 14) } },
+            Stuff::Gem => const { &Row { cracks: 4, gleams: 14., warmth: holds(0.05, 0.6), ..dry("gemstone", 12., 8., 0., 14) } },
             Stuff::Ember => const { &Row { glow: 0, warmth: Warmth { comes: 900., ..PLAIN }, ..dry("ember", 1., 1., 0., 0) } },
             Stuff::Ether => const { &Row { glow: 170, ..dry("ether", 1., 1., 0., 6) } },
             Stuff::Ash => const { &Row { airs: Some(Airs { name: "smoke", rises: 1., lasts: 9., spreads: 1.6, hides: 0.8, chokes: 0.4, scalds: 0., fuel: 0., rgb: [66, 58, 54] }), ..dry("ash", 1., 1., 0., 0) } },
@@ -174,6 +186,12 @@ impl Stuff {
             Stuff::Bark => const { &dry("bark", 1.6, 1.2, 0.4, 0) },
             // It creeps, and is long in drying.
             Stuff::Sap => const { &wet("sap", 0.6, 13, 0, Flow { lasts: 150., stands: 0.8, fuel: 3., rgb: [168, 104, 30] }) },
+            // Fine soil that water neither leaves nor gets through. It gives to a hand as long as it is damp.
+            Stuff::Clay => const { &Row { edge: 1.5, ball: 2.5, ..wet("clay", 0., 3, 0, Flow { lasts: f32::INFINITY, stands: 1., fuel: 0., rgb: [128, 98, 82] }) } },
+            // Clay out of the kiln: tiles and glaze are this with a skin. It has been through worse than a fire, so none cracks it.
+            Stuff::Brick => const { &Row { cracks: 3, warmth: holds(0.12, 0.2), ..dry("brick", 7., 5., 0., 1) } },
+            // What mortar and plaster are, and chalky rock.
+            Stuff::Lime => const { &Row { cracks: 2, warmth: holds(0.12, 0.2), ..dry("lime", 3., 3., 0., 0) } },
         }
     }
 }
@@ -211,6 +229,16 @@ impl Stuff {
     }
 }
 
+impl Stuff {
+    /// The colour of a lump of it, where it has one of its own.
+    pub fn rgb(self) -> Option<[u8; 3]> {
+        match self {
+            Stuff::Brick => Some([128, 78, 62]), Stuff::Lime => Some([222, 220, 206]),
+            _ => { let r = self.row(); self.hone().map(|h| h.rgb).or(r.flow.map(|f| f.rgb)).or(r.grows.map(|g| g.rgb)) }
+        }
+    }
+}
+
 /// What comes of two stuffs meeting. Open fire goes by `Ember`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Meet {
@@ -224,6 +252,8 @@ pub enum Meet {
     Eat,
     /// The first, if it is hot, is cold at once, with steam, and brittle for a while.
     Temper,
+    /// The first, hot but no longer glowing, cools slowly in the second and comes out tough.
+    Toughen,
     /// The first melts: into what, its row says.
     Melt,
     /// The first grows where the second is.
@@ -258,6 +288,7 @@ impl Meet {
             Meet::Set(into) => format!("{a} sets hard in {b}, as {}.", name(into)),
             Meet::Eat => format!("{a} eats {b}."),
             Meet::Temper => format!("{a}, hot, goes cold and brittle in {b}."),
+            Meet::Toughen => format!("{a}, hot but dark, goes tough in {b}."),
             Meet::Melt => format!("{a} melts by {b}."),
             Meet::Feed => format!("{a} grows on {b}."),
             Meet::Sicken => format!("{a} gets into {b} and keeps on hurting it."),
@@ -279,7 +310,7 @@ pub fn name(s: Stuff) -> &'static str { if s == Stuff::Ember { "fire" } else { s
 /// A row of `MEETINGS`, as a sentence.
 pub fn fact(i: usize) -> String { let (a, b, how) = MEETINGS[i]; how.says(a, b) }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 37] = {
+pub const MEETINGS: [(Stuff, Stuff, Meet); 40] = {
     use Stuff::*;
     [
         (Water, Ember, Meet::Quench),
@@ -312,6 +343,8 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 37] = {
         (Blood, Water, Meet::Foul),
         (Venom, Water, Meet::Foul),
         (Venom, Blood, Meet::Foul),
+        (Iron, Oil, Meet::Toughen),
+        (Iron, Tallow, Meet::Toughen),
         (Damp, Ember, Meet::Flash),
         (Lightstone, Water, Meet::Temper),
         // Old boards, in the damp.
@@ -320,6 +353,7 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 37] = {
         (Sand, Ember, Meet::Smother),
         (Gravel, Ember, Meet::Smother),
         (Earth, Ember, Meet::Smother),
+        (Clay, Ember, Meet::Smother),
     ]
 };
 /// What happens where `a` and `b` touch, and whether `a` is the one the row is about.
@@ -333,7 +367,7 @@ pub fn carries(s: Stuff) -> bool { matches!(s, Stuff::Water | Stuff::Blood | Stu
 pub const fn grip(s: Stuff) -> f32 {
     match s {
         Stuff::Oil | Stuff::Tallow | Stuff::Ice => 0.16,
-        Stuff::Stone | Stuff::Lightstone | Stuff::Clinker | Stuff::Wood | Stuff::Bone | Stuff::Iron | Stuff::Gold | Stuff::Gem => 1.,
+        Stuff::Stone | Stuff::Lime | Stuff::Brick | Stuff::Lightstone | Stuff::Clinker | Stuff::Wood | Stuff::Bone | Stuff::Iron | Stuff::Gold | Stuff::Gem => 1.,
         Stuff::Cloth | Stuff::Flesh | Stuff::Ash | Stuff::Ember | Stuff::Creeper | Stuff::Fungus | Stuff::Leaf | Stuff::Glimmer => 1.,
         Stuff::Water | Stuff::Blood | Stuff::Bile | Stuff::Slag | Stuff::Ether => 1.,
         // Bark is rough, and sap sticks.
@@ -342,9 +376,11 @@ pub const fn grip(s: Stuff) -> f32 {
         Stuff::Balm => 0.6,
         Stuff::Venom | Stuff::Damp | Stuff::Wilful | Stuff::Lode | Stuff::Void => 1.,
         // It gives under a foot, but nobody goes over on it.
-        Stuff::Sand | Stuff::Gravel | Stuff::Earth => 1.,
+        Stuff::Sand | Stuff::Gravel | Stuff::Earth | Stuff::Clay => 1.,
     }
 }
+/// The same when a heap of it is wet through: nobody stands fast on wet clay.
+pub fn grip_wet(s: Stuff) -> f32 { if s == Stuff::Clay { 0.5 } else { grip(s) } }
 /// How far it is from holding a foot, beside oil: 0 where one stands fast.
 pub fn slides(s: Stuff) -> f32 { (1. - grip(s)) / (1. - grip(Stuff::Oil)) }
 /// Whether a foot slides on it.
@@ -353,15 +389,17 @@ pub fn slick(s: Stuff) -> bool { grip(s) < 1. }
 pub fn rides(a: Stuff, b: Stuff) -> bool { matches!(meet(a, b), Some((Meet::Float | Meet::Foul, true))) }
 /// How many cells of floor (a quarter of a tile) it runs in a second where the floor falls away. 0: it lies where it is.
 pub fn runs(s: Stuff) -> f32 { match s { Stuff::Water => 15., Stuff::Oil | Stuff::Bile | Stuff::Venom => 7.5, Stuff::Blood | Stuff::Slag | Stuff::Balm => 5., Stuff::Tallow => 2., Stuff::Sap => 1.5, _ => 0. } }
+/// How fast it takes the heat out of what is put into it, 0 to 1. Fast makes iron hard and slowly makes it tough: see `temper`.
+pub fn quenches(s: Stuff) -> f32 { match s { Stuff::Water => 1., Stuff::Bile => 0.9, Stuff::Blood => 0.7, Stuff::Oil | Stuff::Venom | Stuff::Balm => 0.35, Stuff::Tallow => 0.2, _ => 0. } }
 /// How steeply a heap of it lies, in tiles up for a tile along, before more of it slides off. Nothing: it does not heap.
-pub fn rests(s: Stuff) -> Option<f32> { match s { Stuff::Sand => Some(0.6), Stuff::Gravel => Some(0.75), Stuff::Earth => Some(0.9), _ => None } }
+pub fn rests(s: Stuff) -> Option<f32> { match s { Stuff::Sand => Some(0.6), Stuff::Gravel => Some(0.75), Stuff::Earth => Some(0.9), Stuff::Clay => Some(0.7), _ => None } }
 /// Whether it breaks when what lies over it is struck hard, though nothing has touched it.
 pub fn brittle(s: Stuff) -> bool { use crate::breaks::Breaks::*; matches!(s.breaks(), Blocks | Shatters) }
 /// How much of the weight of a blow a grain of it takes up, 0 to 1: what is soft gives, and what is hard hands it on. An edge
 /// goes through it as through flesh.
 pub fn soaks(s: Stuff) -> f32 { match s { Stuff::Cloth => 1., Stuff::Flesh | Stuff::Fungus | Stuff::Creeper => 0.6, _ => 0. } }
-/// How steeply it rests when it is wet through, of how it does dry: earth runs, sand holds together, and gravel lets water by.
-pub fn slumps(s: Stuff) -> f32 { match s { Stuff::Earth => 0.35, Stuff::Sand => 1.4, _ => 1. } }
+/// How steeply it rests when it is wet through, of how it does dry: earth runs, sand holds together, clay is butter, and gravel lets water by.
+pub fn slumps(s: Stuff) -> f32 { match s { Stuff::Earth => 0.35, Stuff::Clay => 0.38, Stuff::Sand => 1.4, _ => 1. } }
 /// Whether it sets light to what it touches.
 pub fn sears(s: Stuff) -> bool { matches!(s, Stuff::Slag | Stuff::Ember) }
 

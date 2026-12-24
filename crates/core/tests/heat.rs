@@ -323,21 +323,3 @@ fn on_floors_as_they_are_dug_some_pools_have_a_cold_light_over_them() {
     println!("{lit} floors of 60 have one, and there are {toads} toads");
     assert!(lit > 3 && toads > lit);
 }
-
-/// What does not burn of a barrel lies there, glowing until it has cooled, with the black feet of its staves; and nothing higher up.
-#[test]
-fn a_burnt_barrel_leaves_its_hoops() {
-    let mut w = room();
-    let i = w.floor.add_thing(gem_core::map::ThingKind::Barrel, 9.5, 7.5, 0).id;
-    w.lab_light(9.5, 7.5);
-    for _ in 0..60 * 90 { if w.floor.things[i].gone { break; } step(&mut w); }
-    assert!(w.floor.things[i].gone, "it burns down");
-    let left = |w: &World| -> Vec<(Stuff, u8, u8)> { w.lost.iter().filter(|l| l.figure == gem_matter::Figure::Barrel).flat_map(|l| l.body.skin.iter().enumerate().filter(|(_, s)| s.held).map(|(k, s)| (s.stuff, s.heat, l.body.stain(k).char)).collect::<Vec<_>>()).collect() };
-    let iron = |w: &World| left(w).iter().filter(|s| s.0 == Stuff::Iron).map(|s| s.1).max();
-    let (all, most) = (gem_matter::plan(gem_matter::Figure::Barrel).slots.len(), left(&w));
-    assert!(most.len() > 40 && most.len() < all / 2, "{} of {all}", most.len());
-    assert!(most.iter().all(|s| s.0 != Stuff::Wood || s.2 > 200), "the wood is black");
-    assert!(iron(&w).is_some_and(|h| h > 150), "{:?}", iron(&w));
-    wait(&mut w, 60.);
-    assert!(iron(&w).is_some_and(|h| h < 60), "{:?}", iron(&w));
-}

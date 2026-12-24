@@ -215,6 +215,7 @@ impl World {
                 }
                 // Water spits when it boils. What goes up is steam, and in the air of the place.
                 Ev::Quench => self.flies_off(Stuff::Water, colour(Stuff::Water), 4 + (12. * e.n) as u32, (e.x, e.y, 0.05), None, 0.9, 1.8),
+                Ev::Tempered => { let of = Stuff::ALL[e.cells as usize]; self.flies_off(of, colour(of), 6 + e.n as u32 / 8, (e.x, e.y, e.h), None, 1.2, 1.6); }
                 Ev::Freeze => self.off(Flakes { of: Stuff::Ice, rgb: colour(Stuff::Ice), lost: 12 + (e.n * 2.).min(24.) as u32, speed: 0.5, up: 0.2, how: How::Broken }, (e.x, e.y, 0.06), None),
                 // Whatever it came up through.
                 Ev::Bubble => if let Some((of, _)) = self.pools.at(e.x, e.y) { self.flies_off(of, colour(of), 4, (e.x, e.y, 0.05), None, 0.4, 1.2); },

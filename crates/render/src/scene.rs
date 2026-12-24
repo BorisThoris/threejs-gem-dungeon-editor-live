@@ -13,6 +13,7 @@ use crate::grains::{Grains, Pose, lifted, still};
 use gem_art::{Atlas, Rect, Sprite};
 use gem_core::map::{Door, DoorKind, Floor, Goods, MobKind, OPAQUE, Puzzle, Thing, ThingKind, is_hung};
 use gem_core::nav::clear;
+use gem_core::places::Which;
 use gem_core::props::{askew, stance, stand};
 use gem_core::doors::{figure, hang};
 use gem_core::{Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::{*, growth::CAP_SWELLS, building::ROOF_WARNS}};
@@ -59,7 +60,7 @@ pub struct Scene {
     keys: Vec<u64>, /// Seconds since each room was last in sight, and how often that was asked.
     unseen: Vec<f32>, asked: usize, /// Doors between the eye and each room.
     deep: Vec<u8>, /// What burning left of a barrel (false) or a crate (true).
-    offers: (u32, u32, usize, usize, [Option<Relic>; 3], Option<Weapon>),
+    offers: (Option<Which>, usize, usize, [Option<Relic>; 3], Option<Weapon>),
     lights: Vec<Light>,
     /// How many lights what is small and shines by night may have: `Step::small`.
     pub small: usize,
@@ -305,15 +306,15 @@ impl Scene {
 
     /// What the shop is offering. Asked again only when something was bought or the floor changed.
     fn offers(&mut self, w: &World) {
-        let key = (w.floor.seed, w.depth, w.player.relics.len(), w.player.weapons.len());
-        if (self.offers.0, self.offers.1, self.offers.2, self.offers.3) == key { return; }
+        let key = (Some(w.floor.which()), w.player.relics.len(), w.player.weapons.len());
+        if (self.offers.0, self.offers.1, self.offers.2) == key { return; }
         let mut relics = [None; 3];
         let mut weapon = None;
         for t in &w.floor.things {
             if let Goods::Relic(n) = t.goods { if (n as usize) < 3 { relics[n as usize] = w.relic_on(t); } }
             if t.goods == Goods::Weapon { weapon = w.weapon_on(t); }
         }
-        self.offers = (key.0, key.1, key.2, key.3, relics, weapon);
+        self.offers = (key.0, key.1, key.2, relics, weapon);
     }
 
     /// Everything that stands still, room by room. Each room is put together again only when something in it has changed.
@@ -535,9 +536,9 @@ impl Scene {
         let what = match t.goods {
             Goods::None => return,
             Goods::Relic(_) if t.on => return,
-            Goods::Relic(n) => match self.offers.4.get(n as usize).copied().flatten() { Some(r) => Figure::RChit.look(r as usize), None => return },
+            Goods::Relic(n) => match self.offers.3.get(n as usize).copied().flatten() { Some(r) => Figure::RChit.look(r as usize), None => return },
             Goods::Bomb => Figure::Bomb, Goods::Oil => Figure::Oil,
-            Goods::Weapon => match self.offers.5 { Some(w) => Figure::WSword.look(w as usize), None => return },
+            Goods::Weapon => match self.offers.4 { Some(w) => Figure::WSword.look(w as usize), None => return },
         };
         let (at, turn) = lying::set_on(Figure::Stand, what, 0, 1, t.face);
         self.lies(s, t, what, V(t.x, t.y, 0.) + at, turn, g, far, out);
@@ -633,6 +634,8 @@ impl Scene {
             let lamp = l.kind == LightKind::Lamp;
             let mut b = burn(l.kind);
             b.color = b.color.map(|c| c * strength(l));
+            // It has the colour of what burns in it.
+            if let Some(w) = s.world.filter(|_| lamp) { let (own, oil) = (w.lamp_wick().rgb, gem_matter::light::wick(gem_matter::Stuff::Oil).map_or([1.; 3], |o| o.rgb)); for i in 0..3 { b.color[i] *= own[i] / oil[i]; } }
             if s.even { b.waver = 0.; } else if !lamp { b.waver *= sways(s, l.x, l.y); }
             // Air that burns turns the flame blue, a breath of it a little.
             if let (true, Some(t)) = (lamp, s.world.map(|w| w.air_tells()).filter(|t| *t > 0.)) { let top = b.color[0]; for (c, to) in b.color.iter_mut().zip([0.42, 0.62, 1.]) { *c += (to * top - *c) * t * 0.75; } }
@@ -848,7 +851,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
             open(Figure::Pan, t.state.min(3) as f32 / 3.)
         }
         Forge => Pose { dead: !t.on, ..still(Figure::Forge, at, t.face) }, Cauldron => Pose { dead: !t.on, ..open(Figure::Cauldron, !t.on as u8 as f32) },
-        Anvil => still(Figure::Anvil, at, askew), Tub => still(Figure::Tub, at, askew), Cask => still(Figure::Cask, at, t.face), Sac => still(Figure::Sac, at, askew), Sporecap if t.state == 0 => still(Figure::Sporecap, at, askew),
+        Anvil => still(Figure::Anvil, at, askew), Tub => still(gem_core::props::tub(t), at, askew), Cask => still(Figure::Cask, at, t.face), Sac => still(Figure::Sac, at, askew), Sporecap if t.state == 0 => still(Figure::Sporecap, at, askew),
         Jar => still(gem_core::props::jar(t), at, askew), Lodestone => still(Figure::Lodestone, at, askew),
         Ledge => still(Figure::Ledge, at, t.face), Bed => still(Figure::Bed, at, t.face), Scuttle => Pose { dead: t.n == 0, ..still(Figure::Scuttle, at, askew) },
         Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.on as u8 as f32) },

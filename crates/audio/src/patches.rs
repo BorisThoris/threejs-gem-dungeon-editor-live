@@ -42,6 +42,7 @@ pub fn manner(ev: Ev) -> Manner {
         Shift => (6, 6., 0.),
         Seep => (4, 5., 0.),
         Idle | Nearly => (5, 5., 0.),
+        Tempered => (8, 0., 0.3),
         Toll => (9, 60., 0.6),
         Hum => (3, 6., 0.2),
         Gulp => (5, 9., 0.1),
@@ -804,6 +805,14 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             for i in 0..3 { let f = 420. + 260. * k.roll(); k.t(Tone { f, to: f * 1.8, slide: 0.05, a: 0.004, d: 0.09, amp: 0.22, at: 0.1 + 0.17 * i as f32, loose: 0.08, ..T }); }
         }
         // Two stuffs and nothing between them; or not quite nothing.
+        // The faster the heat went, the louder and shorter; and then the iron says what it is now.
+        Tempered => {
+            let t = gem_matter::temper::Temper::from_word(m.n as u8);
+            let (up, on) = t.rings();
+            let fast = m.n / 100.;
+            k.hiss(High, 1800. + 2200. * fast, 6200., 0.8, 0.01, 1.3 - 0.8 * fast, 0.15 + 0.5 * fast);
+            k.hit(Iron, 880. * up, 0.8, 1.4 * on, 0.3, 0.45);
+        }
         Idle => touch::dull(k, Touch::of(m.n)),
         Nearly => if m.n < 1.5 { let g = 0.12 + 0.3 * m.n.max(0.); k.hiss(High, 3400., 5200., 0.8, 0.01, 0.16 + 0.2 * m.n.max(0.), g); } else { for i in 0..2 { let f = 620. - 170. * i as f32; k.t(Tone { f, to: f * 1.7, slide: 0.03, d: 0.06, amp: 0.2, at: 0.09 * i as f32, loose: 0.1, ..T }); } },
         BoneSwing => { k.whoosh(650., 1900., 0.11, 0.7); for i in 0..2 { k.hit(Bone, 760., 0.6, 0.07, 0.26, i as f32 * 0.05); } }

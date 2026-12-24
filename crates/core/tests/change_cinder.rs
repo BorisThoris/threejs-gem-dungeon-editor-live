@@ -55,7 +55,7 @@ fn unpond(w: &mut World, at: (f32, f32)) { let i = w.floor.idx(at.0, at.1); w.fl
 #[test]
 #[ignore = "a measurement"]
 fn how_many_blows() {
-    for a in Weapon::ALL {
+    for a in Weapon::MADE {
         let d = if a.info().balls > 0 { 3. } else { 1.2 };
         println!("{a:?}: hot {}, legs set and struck there {}, half set {}, a statue {}", blows(*a, d, None, |_| {}), blows(*a, d, Some(if d > 2. { -0.4 } else { -0.85 }), |w| wet(w, 0.7)), blows(*a, d, None, |w| wet(w, 1.2)), blows(*a, d, None, |w| { pond(w, AT); pin(w, 3.); }));
     }

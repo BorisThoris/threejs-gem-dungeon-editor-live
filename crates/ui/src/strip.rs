@@ -167,7 +167,7 @@ impl Ui {
         let (x, y) = l.arms;
         let well = r(x, y + 5., 40., 28.);
         pen.nine(Nine::Well, well, WHITE);
-        pen.sprite_in(self.art.weapon(p.weapon), well.inset(2.), if recovering(w, false) > 0. { [150, 140, 150, 255] } else { WHITE });
+        pen.sprite_in(self.art.weapon(p.gear.like(p.weapon)), well.inset(2.), if recovering(w, false) > 0. { [150, 140, 150, 255] } else { WHITE });
         let live = p.weapon.info().balls > 0;
         // How much edge is left on it, once some is gone.
         let dull = p.gear.dull[p.weapon as usize];
@@ -196,10 +196,10 @@ impl Ui {
             if ether { pen.icon(Icon::Drop, x + 47., y + 8.); } else { pen.icon(Icon::Shot, x + 46., y + 9.); }
             pen.title(r(x + 57., y + 5., 40., 14.), Al::Left, &shots.to_string(), if live { c } else { DIM });
         }
-        for (i, &a) in p.weapons.iter().take(5).enumerate() {
-            let (ax, ay) = (x + 45. + i as f32 * 11., y + 22.);
+        for (i, &a) in p.weapons.iter().take(6).enumerate() {
+            let (ax, ay) = (x + 45. + i as f32 * if p.weapons.len() > 5 { 9. } else { 11. }, y + 22.);
             let held = a == p.weapon;
-            pen.icon_tint([Icon::MiniSword, Icon::MiniSpear, Icon::MiniAxe, Icon::MiniPistol, Icon::MiniBlunder][a as usize], ax, ay, if held { WHITE } else { [182, 172, 188, 255] });
+            pen.icon_tint([Icon::MiniSword, Icon::MiniSpear, Icon::MiniAxe, Icon::MiniPistol, Icon::MiniBlunder][p.gear.like(a) as usize], ax, ay, if held { WHITE } else { [182, 172, 188, 255] });
             if held { pen.rect(r(ax, ay + 9., 8., 1.), GOLD); }
         }
 
@@ -271,7 +271,7 @@ impl Ui {
         let name = if chart::dark(w) { "Smothered" } else if raising { "Raising" } else if leaks { "Leaking" } else { BANDS[band].name };
         pen.text(x + 14., y - 17., name, if leaks { ORANGE } else if band == 4 { DIM } else { PALE }, On::Shade);
         let b = r(x + 14., y - 7., 62., 7.);
-        bar(pen, b, oil / OIL_MAX, if oil < 12. { RED } else if p.lamp_up { ORANGE } else { [150, 96, 52, 255] });
+        bar(pen, b, oil / OIL_MAX, if oil < 12. { RED } else if p.lamp_up && p.gear.fuel != gem_matter::Stuff::Oil { let [r, g, b] = w.lamp_wick().rgb.map(|c| (c.powf(0.45) * 230.) as u8); [r, g, b, 255] } else if p.lamp_up { ORANGE } else { [150, 96, 52, 255] });
         for k in &BANDS[..3] { pen.rect(r((b.x + 1. + 60. * k.at / OIL_MAX).round(), b.y + 1., 1., 5.), fade(INK, 0.8)); }
         if raising { pen.rect(r(b.x + 1., b.y + 5., (60. * p.raise).round(), 1.), WHITE); }
         // Nothing looks for anybody above ground.
