@@ -66,10 +66,10 @@ fn a_roof_is_a_hammer_too() {
     w.lab_guard(12.5, 7.5, true);
     (w.mobs[0].hp, w.mobs[0].max_hp) = (12, 12);
     w.mobs[0].strip(&[]);
-    // A bomb brings it down, and he walks in under it afterwards.
+    // A bomb brings it down, and he is under the first of it.
     let b = w.floor.add_thing(gem_core::map::ThingKind::Bomb, 7.5, 7.5, 0);
     (b.on, b.t) = (true, 0.01);
-    while !saw(&w, Ev::RoofFall) { w.mobs[0].set(Mode::Stagger); w.mobs[0].x = if saw(&w, Ev::PillarGives) || w.time > 0.5 { 9.6 } else { 12.5 }; w.events.clear(); w.step(&Input::default()); w.audit().unwrap(); }
+    while !saw(&w, Ev::RoofFall) { w.mobs[0].set(Mode::Stagger); if let Some(f) = w.building.falls.iter().min_by(|a, b| a.at.total_cmp(&b.at)) { (w.mobs[0].x, w.mobs[0].y) = (f.x, f.y); } w.events.clear(); w.step(&Input::default()); w.audit().unwrap(); }
     let n = |e: Ev| w.events.iter().find(|x| x.kind == e).map(|x| (x.n, x.cells));
     println!("clang {:?} crunch {:?}, iron {:.2}, head {:.2}, life {}", n(Ev::Clang), n(Ev::Crunch), left(&w, iron), left(&w, |s| s.zone == Zone::Head && !s.worn), w.mobs[0].hp);
     assert!(w.floor.things[i].gone && saw(&w, Ev::Crunch) && left(&w, iron) > 0.95);

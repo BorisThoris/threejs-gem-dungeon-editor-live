@@ -468,7 +468,7 @@ fn every_page_of_the_bench_fits() {
             for _ in 0..b.sheet(&world).rows.len().max(1) {
                 let first = b.sheet(&world);
                 for _ in 0..80 { show(b.sheet(&world), &mut ui, &mut bad); b.turn(&mut world, 1); if b.sheet(&world) == first { break; } }
-                b.next_row();
+                b.next_row(&world);
             }
         }
         for t in &told {
@@ -544,7 +544,7 @@ fn the_handbook_is_leafed_through() {
     let t = told(&acts);
     for (i, a) in t.iter().enumerate() { assert!(!t[..i].contains(a), "{a} twice"); }
     // Next to the creatures is what they leave on you.
-    let (ui, _) = with(vec![up(), right(), right(), down()]);
+    let (ui, _) = with(vec![up(), right(), right(), down(), down()]);
     assert!(shows(&ui, "Chilled") && shows(&ui, "drives it out"), "{:?}", ui.log.lines);
     // The first of the stuffs has been read before.
     let (_, acts) = with(vec![]);

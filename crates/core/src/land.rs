@@ -204,13 +204,13 @@ impl Floor {
         f
     }
 
-    fn plot(&mut self, x: i32, y: i32, spot: Spot, ground: f32, ceil: f32) {
+    pub(crate) fn plot(&mut self, x: i32, y: i32, spot: Spot, ground: f32, ceil: f32) {
         let i = (y * self.w + x) as usize;
         // What was over it stays over it.
         if ceil < SKY { self.over[i] = if self.tiles[i].open() { ceil + 0.75 } else { self.ceil[i].max(ceil + 0.5) }; }
         (self.tiles[i], self.flags[i], self.room_at[i], self.ground[i], self.ceil[i], self.soil[i]) = (Tile::Floor, 0, spot as i16, ground, ceil, Soil::Built);
     }
-    fn wall(&mut self, x: i32, y: i32, ground: f32, top: f32) {
+    pub(crate) fn wall(&mut self, x: i32, y: i32, ground: f32, top: f32) {
         let i = (y * self.w + x) as usize;
         (self.tiles[i], self.flags[i], self.room_at[i], self.ground[i], self.ceil[i], self.over[i], self.soil[i]) = (Tile::Wall, SOLID | OPAQUE, -1, ground, top, 0., Soil::Built);
     }
@@ -397,7 +397,7 @@ impl World {
     /// What this place is called, and the only warning you get.
     pub fn place(&self) -> (&'static str, &'static str) {
         if !self.is_above() { return crate::data::FLOOR_LINES[(self.depth as usize).clamp(1, 4) - 1]; }
-        (usize::try_from(self.player.room).ok().and_then(|r| self.floor.rooms.get(r)).map_or("Outside", |r| r.name), "Daylight.")
+        (usize::try_from(self.player.room).ok().and_then(|r| self.floor.rooms.get(r)).map_or("Outside", |r| r.name), if self.sky.night() { "Night, and open sky." } else { "Daylight." })
     }
     /// The hour of the day up here.
     pub fn hour(&self) -> f32 { self.sky.hour }

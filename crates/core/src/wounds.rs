@@ -122,6 +122,7 @@ impl World {
         let worse = if a == Ail::Burn && had > 0. { TENDER } else { 1. };
         self.player.wounds.fresh[a as usize] = true;
         self.wound_is(a, had + much * k * worse);
+        if self.sim.closes { self.wound_is(a, 0.); }
     }
     /// And less so. Says whether there was anything to ease.
     pub(crate) fn eases(&mut self, a: Ail, much: f32) -> bool {
@@ -199,6 +200,7 @@ impl World {
         w.bled = (w.bled + much * DT).min(BLEEDS_OUT);
         if w.bled < BLEEDS_OUT || self.player.lives <= 1 { return; }
         self.player.wounds.bled = 0.;
+        self.fate_lost(1, "a wound left open", x, y);
         self.player.lives -= 1;
         self.stats.lives_lost += 1;
         self.emit(Ev::Hurt, x, y, self.player.lives as f32);

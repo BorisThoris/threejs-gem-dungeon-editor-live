@@ -274,6 +274,8 @@ impl Ui {
         bar(pen, b, oil / OIL_MAX, if oil < 12. { RED } else if p.lamp_up { ORANGE } else { [150, 96, 52, 255] });
         for k in &BANDS[..3] { pen.rect(r((b.x + 1. + 60. * k.at / OIL_MAX).round(), b.y + 1., 1., 5.), fade(INK, 0.8)); }
         if raising { pen.rect(r(b.x + 1., b.y + 5., (60. * p.raise).round(), 1.), WHITE); }
+        // Nothing looks for anybody above ground.
+        if w.is_above() { return; }
         let (eye, word, c) = if p.exposure > 0.62 { (Icon::EyeOpen, "In plain sight", ORANGE) } else if p.exposure > 0.28 { (Icon::EyeHalf, "Half seen", TEXT) } else { (Icon::EyeShut, "Hidden", DIM) };
         pen.icon(eye, x - 1., y - 28.);
         pen.text(x + 14., y - 28., word, c, On::Shade);

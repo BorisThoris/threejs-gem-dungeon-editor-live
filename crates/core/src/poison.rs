@@ -9,7 +9,7 @@ use crate::state::*;
 use crate::tuning::poison::*;
 use crate::tuning::{DT, wet::DROP};
 use gem_matter::bank::MEETINGS;
-use gem_matter::{Figure, Meet, Stuff, Zone, anatomy, meet, plan};
+use gem_matter::{Figure, Meet, Stuff, Zone, anatomy, meet, plan, trial};
 use std::sync::OnceLock;
 
 /// Which stuffs do that to flesh, a bit for each. The bank is read once, when this is compiled.
@@ -24,9 +24,9 @@ const fn to_flesh(how: u8) -> u64 {
 }
 const SICKENS: u64 = to_flesh(0);
 const MENDS: u64 = to_flesh(1);
-/// Whether flesh sickens of it, and whether it closes flesh.
-pub fn sickens(s: Stuff) -> bool { SICKENS >> s as u8 & 1 > 0 }
-pub fn mends(s: Stuff) -> bool { MENDS >> s as u8 & 1 > 0 }
+/// Whether flesh sickens of it, and whether it closes flesh. The lab may have it otherwise for now.
+pub fn sickens(s: Stuff) -> bool { if trial::on() { meet(s, Stuff::Flesh) == Some((Meet::Sicken, true)) } else { SICKENS >> s as u8 & 1 > 0 } }
+pub fn mends(s: Stuff) -> bool { if trial::on() { meet(s, Stuff::Flesh) == Some((Meet::Mend, true)) } else { MENDS >> s as u8 & 1 > 0 } }
 
 impl Mob {
     /// Whether it lives, as far as poison and balm have to do with that, and has a body that can be ill: something runs in it
@@ -35,10 +35,12 @@ impl Mob {
     pub fn quick(&self) -> bool {
         static ALL: [OnceLock<bool>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
         let f = self.figure();
-        parts(self.kind) && *ALL[f as usize].get_or_init(|| match anatomy(f).bleeds {
+        // Kept for good, so it is the bank's own answer, whatever the lab is trying.
+        let make = || { let _bank = trial::read(None); match anatomy(f).bleeds {
             Some(s) => !sickens(s) && meet(s, Stuff::Water) == Some((Meet::Foul, true)),
             None => { let own = plan(f).slots.iter().filter(|s| !s.worn); let (n, flesh) = own.fold((0, 0), |a, s| (a.0 + 1, a.1 + (s.stuff == Stuff::Flesh) as usize)); flesh * 4 > n }
-        })
+        } };
+        parts(self.kind) && match gem_matter::sheet::of(f) { Some(s) => *s.keep(5, make), None => *ALL[f as usize].get_or_init(make) }
     }
     /// How much of its speed is left to it.
     pub(crate) fn pace(&self) -> f32 { 1. - SLOWS * self.body.ill.min(MOST) }

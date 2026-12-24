@@ -46,7 +46,7 @@ pub struct Codex { part: usize, sel: [usize; 3], /// The page that is up, and fo
     page: Option<((Topic, [usize; 8]), Page)>, /// Looked at since this began, for where the records are not kept.
     read: Vec<String> }
 fn topics(part: usize) -> Vec<Topic> {
-    match part { 0 => Stuff::ALL.into_iter().filter(|s| gem_core::codex::there(*s)).map(Topic::Stuff).collect(), 1 => MOBS.map(Topic::Beast).to_vec(), _ => Ail::ALL.map(Topic::Ail).to_vec() }
+    match part { 0 => Stuff::ALL.into_iter().filter(|s| gem_core::codex::there(*s)).map(Topic::Stuff).collect(), 1 => MOBS.into_iter().filter(|k| gem_core::codex::has_page(*k)).map(Topic::Beast).collect(), _ => Ail::ALL.map(Topic::Ail).to_vec() }
 }
 const ROW: f32 = 17.;
 const GAP: f32 = 4.;
@@ -154,6 +154,13 @@ fn dab(pen: &mut Pen, x: f32, y: f32, s: Stuff) { let c = figures::colour(s); le
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A row that stays "Not met yet" for ever would be a promise nobody keeps.
+    #[test]
+    fn whoever_only_the_lab_has_is_not_in_the_book() {
+        let all = topics(1);
+        assert!(!all.contains(&Topic::Beast(gem_core::map::MobKind::Draft)) && all.contains(&Topic::Beast(gem_core::map::MobKind::Wick)));
+    }
 
     /// With everything there is to know on it, the longest page still ends inside its frame, wherever it is drawn.
     #[test]

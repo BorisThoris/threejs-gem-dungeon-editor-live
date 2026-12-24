@@ -75,7 +75,7 @@ pub fn run(seed: u32, who: Delver) -> World {
     w.player.known = vec![Item::Bomb, Item::Healing, Item::Gloom];
     w.lore.charge[Item::Healing as usize] = Charge::Blessed;
     w.lore.charge[Item::Gloom as usize] = Charge::Cursed;
-    w.player.relics = vec![Relic::Chit, Relic::Rod, Relic::Tally];
+    w.player.relics = vec![Relic::Chit, Relic::Glove, Relic::Hook];
     w.player.weapons = vec![Weapon::Sword, Weapon::Spear, Weapon::Axe, Weapon::Pistol, Weapon::Blunderbuss];
     w.player.charges = 11;
     w.player.keys = 1;
@@ -151,6 +151,16 @@ pub fn scenes() -> Vec<Scene> {
     w.notice_at = w.time - 1.;
     v.push(s("hud", Some(w), false, vec![]));
 
+    // The longest thing the man with the counter says.
+    let mut w = base();
+    let (x, y) = (w.player.x, w.player.y);
+    w.prompt = Some(Prompt { text: "Have him mend your blade and the lantern (1 gem)\nLook down: give him 150 gemstone for 2 gems".into(), x, y, ok: true });
+    v.push(s("hud_counter", Some(w), false, vec![]));
+    let mut w = base();
+    let (x, y) = (w.player.x, w.player.y);
+    w.prompt = Some(Prompt { text: "A bomb for the Keeper: the 1 you have, and you owe 1. The floor will hear of it\nHe wants 150 gemstone too, for 2 gems. You have 120".into(), x, y, ok: true });
+    v.push(s("hud_counter_owes", Some(w), false, vec![]));
+
     let mut w = base();
     let t = w.time;
     w.player.gems = 6; w.player.lives = 1; w.player.oil = 9.; w.player.lamp_up = false; w.player.raise = 0.; w.player.exposure = 0.05;
@@ -159,8 +169,8 @@ pub fn scenes() -> Vec<Scene> {
     w.alarm = 6.; w.heat = 9.; w.warden_says = "The Warden has you";
     if let Some(m) = w.mobs.iter_mut().find(|m| m.kind == MobKind::Warden) { (m.mode, m.x, m.y) = (Mode::Chase, w.player.x - 4., w.player.y + 3.); }
     let (px, py) = (w.player.x, w.player.y);
-    w.prompt = Some(Prompt { text: "Foreman's Tally. Plain rooms on later floors are more often paying ones.: 2 gems (leaves you short for the door)".into(), x: px + 1., y: py, ok: true });
-    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every vault from here down holds five gems.".into();
+    w.prompt = Some(Prompt { text: "3 gems (leaves you short for the door): Drowned Man's Glove. Your shove is cold: it douses fire, freezes water, turns iron brittle.".into(), x: px + 1., y: py, ok: true });
+    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every chest also holds an edge of what you have least of.".into();
     w.notice_at = t;
     let mut c = s("hud_chased", Some(w), false, vec![]);
     c.settings.captions = true;
@@ -208,6 +218,8 @@ pub fn scenes() -> Vec<Scene> {
     let at_work = |kind: ThingKind, kept: &[(gem_matter::Stuff, u16)]| {
         let mut w = base();
         (w.player.weapon, w.player.ether) = (Weapon::Sword, 31.);
+        // Nothing but what is laid out here: whoever it is may have brought an edge, and stuff for another.
+        (w.player.craft.store, w.player.gear.bound) = Default::default();
         let (x, y) = (w.player.x + w.player.face.cos(), w.player.y + w.player.face.sin());
         for t in &mut w.floor.things { if (t.x - x).hypot(t.y - y) < 2. { t.gone = true; } }
         w.floor.add_thing(kind, x, y, 0).on = true;
@@ -372,9 +384,9 @@ pub fn scenes() -> Vec<Scene> {
     let mut w = base();
     let t = w.time;
     (w.player.swift_until, w.player.mire_until, w.player.gloom_until) = (t + 9., t + 5., t + 20.);
-    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every vault from here down holds five gems.".into();
+    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every chest also holds an edge of what you have least of.".into();
     w.notice_at = t;
-    w.prompt = Some(Prompt { text: "Foreman's Tally. Plain rooms on later floors are more often paying ones.: 2 gems (leaves you short for the door)".into(), x: 0., y: 0., ok: true });
+    w.prompt = Some(Prompt { text: "3 gems (leaves you short for the door): Drowned Man's Glove. Your shove is cold: it douses fire, freezes water, turns iron brittle.".into(), x: 0., y: 0., ok: true });
     v.push(Scene { panel: Some(Panel { look: None, inside: None, lens: Lens::Bonds, work: 0.42, bench: None }), ..s("inspect_run", Some(w), false, vec![]) });
     let _ = ThingKind::Gem;
     v
