@@ -240,11 +240,12 @@ fn miners_hat(m: &mut Model) {
     m.put(mt(RUST, -0.4).spec(1.), ball(0.22, 0.21, 0.15), v(-0.04, 0., 0.13)).cut(SHADE, block(0.4, 0.4, 0.2, 0.), v(0., 0., -0.09))
         .join_turn(0., mt(RUST, -0.7), Shape::Cyl(0.25, 0.018, 0.01), v(0., 0., 0.115), pitch(-0.05)).join_turn(0., STEEL.up(-0.6), Shape::Cyl(0.06, 0.05, 0.02), v(0.19, 0., 0.20), pitch(1.2));
 }
-fn pick(m: &mut Model) {
+/// One end of its head is a point, and the other a blade that lies across.
+pub(crate) fn pick(m: &mut Model) {
     m.limb(mt(WOOD, 0.4).thin(), v(0., 0., -0.36), v(0., 0., 0.62), 0.032, 0.032);
     let steel = STEEL.thin();
     m.limb(steel, v(0., 0., 0.60), v(0.20, 0., 0.57), 0.05, 0.04).join_limb(0.02, steel.up(0.8), v(0.20, 0., 0.57), v(0.36, 0., 0.46), 0.04, 0.01)
-        .join_limb(0.02, steel, v(0., 0., 0.60), v(-0.20, 0., 0.57), 0.05, 0.04).join_limb(0.02, steel, v(-0.20, 0., 0.57), v(-0.33, 0., 0.47), 0.04, 0.012);
+        .join_limb(0.02, steel, v(0., 0., 0.60), v(-0.20, 0., 0.57), 0.05, 0.04).join_turn(0.02, steel.up(0.5), block(0.075, 0.05, 0.014, 0.006), v(-0.26, 0., 0.53), pitch(-0.5));
 }
 /// Short, broad and badly kept.
 fn falchion(m: &mut Model) {

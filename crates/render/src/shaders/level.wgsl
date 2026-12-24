@@ -231,7 +231,7 @@ fn carved(mine: Mine, look: vec3f, under: f32) -> vec3f {
     if (into.z > 0.3 && !box) { let l = into.xy / max(length(into.xy), 0.001); n = normalize(out_ * 0.35 - side * l.x + top * l.y); color *= max(0.72 - 0.2 * into.z, 0.25); }
     var glow = aux.a; var gloss = 0.06;
     color *= worn(m, wall, side);
-    if (g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at + out_ * 0.02, select(1.0, 0.4, wall), select(9.0, m.uv.y * m.size.y, wall && (by & 4u) == 0u)); color = on.rgb; gloss = max(gloss, on.gloss); }
+    if (g.gas.y > 0.5 && g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at + out_ * 0.02, select(1.0, 0.4, wall), select(9.0, m.uv.y * m.size.y, wall && (by & 4u) == 0u)); color = on.rgb; gloss = max(gloss, on.gloss); }
     let e = edges(m);
     // Earth that has come through a wall, or lies at the foot of it, in the same grains as any other. Round the hole the ends of
     // what is broken still stick out, here further and there less.

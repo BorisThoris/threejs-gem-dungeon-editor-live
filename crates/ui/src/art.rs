@@ -7,7 +7,7 @@ pub struct Art {
     /// Facing the viewer, facing away, and lying down, by delver.
     pub front: [[Rect; 4]; 5], pub back: [[Rect; 4]; 5], pub fallen: [Rect; 5],
     pub crown: [Rect; 4], pub torch: [Rect; 6],
-    potion: [Rect; 4], scroll: Rect, devices: [Rect; 3], bomb: Rect, weapon: [Rect; 5], relic: [Rect; 6],
+    potion: [Rect; 4], scroll: Rect, devices: [Rect; 3], bomb: Rect, weapon: [Rect; 5], pick: Rect, relic: [Rect; 6],
     pub stairs: Rect, pub wall: Rect, pub floor: Rect,
 }
 const DELVERS: [Sprite; 5] = [Sprite::Vagrant, Sprite::Robber, Sprite::Ratcatcher, Sprite::Courier, Sprite::Pilgrim];
@@ -21,7 +21,7 @@ impl Art {
             front: DELVERS.map(|s| run(a, s, "idle", 2)), back: DELVERS.map(|s| run(a, s, "idle", 6)), fallen: DELVERS.map(|s| a.rect(s, anim(s, "dead"), 2, 3)),
             crown: run(a, Sprite::Crown, "idle", 0), torch: run(a, Sprite::Torch, "idle", 0),
             potion: std::array::from_fn(|v| a.rect(Sprite::Potion, v, 0, 0)), scroll: one(Sprite::Scroll), devices: [Sprite::Snare, Sprite::Rattle, Sprite::Ward].map(one), bomb: one(Sprite::Bomb),
-            weapon: [Sprite::WSword, Sprite::WSpear, Sprite::WAxe, Sprite::WPistol, Sprite::WBlunderbuss].map(one), relic: [Sprite::RChit, Sprite::RHook, Sprite::RGlove, Sprite::RFlint, Sprite::RCant, Sprite::RCut].map(one),
+            weapon: [Sprite::WSword, Sprite::WSpear, Sprite::WAxe, Sprite::WPistol, Sprite::WBlunderbuss].map(one), pick: one(Sprite::WPick), relic: [Sprite::RChit, Sprite::RHook, Sprite::RGlove, Sprite::RFlint, Sprite::RCant, Sprite::RCut].map(one),
             stairs: one(Sprite::Stairs), wall: one(Sprite::WallStone), floor: one(Sprite::FloorStone), 
         }
     }
@@ -33,6 +33,8 @@ impl Art {
         }
     }
     pub fn weapon(&self, w: Weapon) -> Rect { self.weapon[w as usize] }
+    /// What somebody has there: one off the floor as what it is most like.
+    pub fn held(&self, g: &gem_core::gear::Gear, w: Weapon) -> Rect { if w == Weapon::Found && g.piece.as_ref().is_some_and(|p| p.digs()) { self.pick } else { self.weapon(g.like(w)) } }
     pub fn relic(&self, r: Relic) -> Rect { self.relic[r as usize] }
 }
 /// Which frame of a loop shows at `t`.

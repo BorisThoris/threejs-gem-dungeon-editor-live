@@ -113,6 +113,8 @@ pub fn may(a: Stuff, b: Stuff, how: Meet) -> bool {
         Meet::Quench => runs && b == Stuff::Ember, Meet::Light => b == Stuff::Ember && r.tinder > 0., Meet::Melt => b == Stuff::Ember && r.warmth.melts.is_some(),
         // What comes of it lies there from then on, so it neither runs nor grows.
         Meet::Set(into) => runs && into.written().flow.is_none() && into.written().grows.is_none() && into != Stuff::Ember && b != Stuff::Ember, Meet::Eat => runs && b != Stuff::Ember, Meet::Temper => r.warmth.takes > 0. && o.warmth.boils.is_some(), Meet::Feed => r.grows.is_some() && o.grows.is_none(),
+        // How tough it gets is `temper::quenched`, by how fast the bath takes heat.
+        Meet::Toughen => r.warmth.takes > 0. && crate::bank::quenches(b) > 0.,
         // One pool over another, or through it.
         Meet::Float | Meet::Foul => runs && o.flow.is_some() && b != Stuff::Ember,
         Meet::Sicken | Meet::Mend => runs && b == Stuff::Flesh,
@@ -148,7 +150,7 @@ pub fn word(how: Option<Meet>) -> String { match how { None => "nothing".into(),
 pub fn said(w: &str) -> Option<Option<Meet>> {
     if let Some(s) = w.strip_prefix("set:") { return crate::sheet::stuff(s).map(|s| Some(Meet::Set(s))); }
     [None, Some(Meet::Quench), Some(Meet::Light), Some(Meet::Eat), Some(Meet::Temper), Some(Meet::Melt), Some(Meet::Feed), Some(Meet::Float), Some(Meet::Foul),
-        Some(Meet::Sicken), Some(Meet::Mend), Some(Meet::Cure), Some(Meet::Flash), Some(Meet::Smother)].into_iter().find(|h| word(*h) == w)
+        Some(Meet::Sicken), Some(Meet::Mend), Some(Meet::Cure), Some(Meet::Flash), Some(Meet::Toughen), Some(Meet::Smother)].into_iter().find(|h| word(*h) == w)
 }
 /// The row of `MEETINGS`, to paste.
 pub fn row_of(a: Stuff, b: Stuff, how: Meet) -> String { format!("({a:?}, {b:?}, Meet::{how:?}),") }
@@ -205,17 +207,17 @@ mod tests {
     #[test]
     fn what_two_stuffs_do_can_be_tried_too() {
         use crate::bank::meet;
-        let rows = meeting(None, Stuff::Oil, Stuff::Iron, Some(Meet::Eat));
-        assert_eq!(met(rows), [(Stuff::Oil, Stuff::Iron, Some(Meet::Eat))]);
+        let rows = meeting(None, Stuff::Oil, Stuff::Stone, Some(Meet::Eat));
+        assert_eq!(met(rows), [(Stuff::Oil, Stuff::Stone, Some(Meet::Eat))]);
         {
             let _it = read(rows);
-            assert_eq!((meet(Stuff::Oil, Stuff::Iron), meet(Stuff::Iron, Stuff::Oil), meet(Stuff::Bile, Stuff::Iron)), (Some((Meet::Eat, true)), Some((Meet::Eat, false)), Some((Meet::Eat, true))));
+            assert_eq!((meet(Stuff::Oil, Stuff::Stone), meet(Stuff::Stone, Stuff::Oil), meet(Stuff::Bile, Stuff::Iron)), (Some((Meet::Eat, true)), Some((Meet::Eat, false)), Some((Meet::Eat, true))));
         }
-        assert_eq!(meet(Stuff::Oil, Stuff::Iron), None);
+        assert_eq!(meet(Stuff::Oil, Stuff::Stone), None);
         // A number changed as well leaves it, and taken back it is the bank again.
         let both = with(rows, Stuff::Iron, Number::Edge, 9.);
         assert_eq!((met(both).len(), changes(both).len()), (1, 1));
-        assert!(met(meeting(both, Stuff::Iron, Stuff::Oil, None)).is_empty());
+        assert!(met(meeting(both, Stuff::Stone, Stuff::Oil, None)).is_empty());
         let less = meeting(None, Stuff::Ember, Stuff::Water, None);
         assert_eq!(met(less), [(Stuff::Water, Stuff::Ember, None)]);
         { let _it = read(less); assert_eq!(meet(Stuff::Water, Stuff::Ember), None); }
@@ -229,11 +231,11 @@ mod tests {
     #[test]
     fn a_row_is_printed_as_it_would_be_written() {
         let t = printed(with(None, Stuff::Water, Number::Stands, 0.5), Stuff::Water);
-        assert_eq!(t, "Stuff::Water => const { &Row { name: \"water\", edge: 1.0, ball: 1.0, cracks: 0, tinder: 0.0, gloss: 14, glow: 0, flow: Some(Flow { lasts: 45.0, stands: 0.5, fuel: 0.0, rgb: [38, 62, 74] }), warmth: Warmth { comes: 12.0, takes: 0.03, passes: 0.0, melts: None, freezes: Some((0.0, Stuff::Ice)), boils: Some(100.0) }, grows: None, stirs: 0.0, airs: Some(Airs { name: \"steam\", rises: 0.7, lasts: 3.5, spreads: 2.4, hides: 1.0, chokes: 0.0, scalds: 0.5, fuel: 0.0, rgb: [176, 186, 190] }) } },");
+        assert_eq!(t, "Stuff::Water => const { &Row { name: \"water\", edge: 1.0, ball: 1.0, cracks: 0, tinder: 0.0, gloss: 14, glow: 0, gleams: 0.0, flow: Some(Flow { lasts: 45.0, stands: 0.5, fuel: 0.0, rgb: [38, 62, 74] }), warmth: Warmth { comes: 12.0, takes: 0.03, passes: 0.0, melts: None, freezes: Some((0.0, Stuff::Ice)), boils: Some(100.0) }, grows: None, stirs: 0.0, airs: Some(Airs { name: \"steam\", rises: 0.7, lasts: 3.5, spreads: 2.4, hides: 1.0, chokes: 0.0, scalds: 0.5, fuel: 0.0, rgb: [176, 186, 190] }) } },");
         assert!(printed(None, Stuff::Ice).contains("lasts: f32::INFINITY"));
         // That is Rust: what is pasted here is what `Stuff::Water` was printed as, but for the one number.
         use crate::bank::{Airs, Flow, Row, Warmth};
-        const PASTED: &Row = const { &Row { name: "water", edge: 1.0, ball: 1.0, cracks: 0, tinder: 0.0, gloss: 14, glow: 0, flow: Some(Flow { lasts: 45.0, stands: 0.35, fuel: 0.0, rgb: [38, 62, 74] }), warmth: Warmth { comes: 12.0, takes: 0.03, passes: 0.0, melts: None, freezes: Some((0.0, Stuff::Ice)), boils: Some(100.0) }, grows: None, stirs: 0.0, airs: Some(Airs { name: "steam", rises: 0.7, lasts: 3.5, spreads: 2.4, hides: 1.0, chokes: 0.0, scalds: 0.5, fuel: 0.0, rgb: [176, 186, 190] }) } };
+        const PASTED: &Row = const { &Row { name: "water", edge: 1.0, ball: 1.0, cracks: 0, tinder: 0.0, gloss: 14, glow: 0, gleams: 0.0, flow: Some(Flow { lasts: 45.0, stands: 0.35, fuel: 0.0, rgb: [38, 62, 74] }), warmth: Warmth { comes: 12.0, takes: 0.03, passes: 0.0, melts: None, freezes: Some((0.0, Stuff::Ice)), boils: Some(100.0) }, grows: None, stirs: 0.0, airs: Some(Airs { name: "steam", rises: 0.7, lasts: 3.5, spreads: 2.4, hides: 1.0, chokes: 0.0, scalds: 0.5, fuel: 0.0, rgb: [176, 186, 190] }) } };
         assert_eq!(PASTED, Stuff::Water.written());
     }
 }

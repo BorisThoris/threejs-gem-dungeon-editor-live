@@ -50,6 +50,7 @@ sprites! {
     // In Weapon order, then in Relic order.
     WSword "w_sword" 1 STILL; WSpear "w_spear" 1 STILL; WAxe "w_axe" 1 STILL; WPistol "w_pistol" 1 STILL; WBlunderbuss "w_blunderbuss" 1 STILL;
     RChit "r_chit" 1 STILL; RHook "r_hook" 1 STILL; RGlove "r_glove" 1 STILL; RFlint "r_flint" 1 STILL; RCant "r_cant" 1 STILL; RCut "r_cut" 1 STILL;
+    WPick "w_pick" 1 STILL;
     // Flat on the floor, seen from above, at most one tile across; the anchor is the tile's centre.
     Flag "flag" 1 &[a("whole", 1, 1., true), a("cracked", 1, 1., true), a("fallen", 1, 1., true)];
     /// Glowing marks laid over a plate: four runes and the pips 1..=6.

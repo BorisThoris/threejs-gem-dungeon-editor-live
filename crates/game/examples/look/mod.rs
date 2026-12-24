@@ -41,9 +41,9 @@ pub fn list() {
 fn puts() -> impl Iterator<Item = (String, Put)> { MOBS.into_iter().map(|k| Put::Mob(k, false)).chain(THINGS.into_iter().map(|(k, n)| Put::Thing(k, n))).map(|p| (p.name(), p)) }
 pub fn biome(name: &str) -> Biome { BIOMES.into_iter().find(|b| format!("{b:?}").eq_ignore_ascii_case(name)).unwrap_or_else(|| wrong(format!("no biome called {name}"))) }
 
-/// Another world in the lab. The same floor again goes under another number, or the renderer would take it for the one it has drawn.
+/// Another world in the lab. The same floor again is not the one that has been drawn on.
 pub fn enter(w: &mut World, mut new: World) {
-    if w.floor.seed == new.floor.seed { new.floor.seed ^= 0x100_0000; }
+    new.floor.comes_after(&w.floor);
     *w = new;
 }
 

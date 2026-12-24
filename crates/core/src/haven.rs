@@ -98,11 +98,11 @@ impl World {
         f.things.iter().any(|t| t.room == room && !t.gone && is_kept_fire(t)) && !self.room_burns(room)
     }
     fn room_burns(&self, room: usize) -> bool { self.fires.iter().any(|k| k.heat > 0. && self.floor.room_at[(k.y * self.floor.w + k.x) as usize] == room as i16) }
-    /// Nothing stands or runs in it but a splash. What has set or is frozen is only floor.
+    /// Nothing stands or runs in it but a splash. What has set, is frozen or lies in heaps is only floor.
     pub fn room_dry(&self, room: usize) -> bool {
         let (f, r) = (&self.floor, &self.floor.rooms[room]);
         if (r.y..r.y + r.h).any(|y| (r.x..r.x + r.w).any(|x| { let i = (y * f.w + x) as usize; f.room_at[i] == room as i16 && f.tiles[i] == Tile::Water })) { return false; }
-        let runs = |s: Stuff| s.row().flow.is_some() && s.row().warmth.melts.is_none();
+        let runs = |s: Stuff| s.row().flow.is_some() && s.row().warmth.melts.is_none() && gem_matter::bank::rests(s).is_none();
         let wet: f32 = self.pools.cells.iter().filter(|c| runs(c.stuff)).filter(|c| { let (x, y) = self.pools.spot(c.at); f.room_of(x, y) == room as i32 }).map(|c| c.deep / c.stuff.row().flow.map_or(1., |f| f.stands)).sum();
         wet < PUDDLE
     }

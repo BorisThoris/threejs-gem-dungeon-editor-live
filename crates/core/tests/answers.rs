@@ -18,16 +18,26 @@ fn many(w: &World, e: Ev) -> usize { w.events.iter().filter(|x| x.kind == e).cou
 fn known(w: &World) -> Learnt { let mut l = Learnt::default(); l.watch(w); l }
 
 #[test]
-fn iron_in_blood_rings_every_time_and_is_said_once() {
+fn a_bone_edge_in_blood_rings_every_time_and_is_said_once() {
     let mut w = empty();
+    w.lab_edge(Stuff::Bone);
     w.lab_pour(Stuff::Blood, 9.5, 7.3);
     swing(&mut w, down(1.2));
     assert_eq!((many(&w, Ev::Idle), many(&w, Ev::Nearly), many(&w, Ev::Notice)), (1, 0, 1), "{}", w.notice);
-    assert_eq!(w.notice, "Iron and blood leave each other alone.");
-    assert_eq!(known(&w).still, [pair(Stuff::Blood, Stuff::Iron)]);
+    assert_eq!(w.notice, "Bone and blood leave each other alone.");
+    assert_eq!(known(&w).still, [pair(Stuff::Blood, Stuff::Bone)]);
     w.notice.clear();
     swing(&mut w, down(1.2));
     assert_eq!((many(&w, Ev::Idle), many(&w, Ev::Notice)), (1, 0));
+}
+
+/// Hot, blood would do something to it: so cold it is too cold, and not idle.
+#[test]
+fn cold_iron_in_blood_is_too_cold() {
+    let mut w = empty();
+    w.lab_pour(Stuff::Blood, 9.5, 7.3);
+    swing(&mut w, down(1.2));
+    assert_eq!((many(&w, Ev::Idle), many(&w, Ev::Nearly), &*w.notice), (0, 1, "The iron is cold, and the blood only runs off it."));
 }
 
 #[test]
@@ -115,7 +125,7 @@ fn the_bank_has_the_last_word_on_what_leaves_what_alone() {
     for a in Stuff::ALL { assert!(!alone(a, a)); for b in Stuff::ALL { assert_eq!(alone(a, b), alone(b, a)); } }
     assert!(!alone(Stuff::Ember, Stuff::Wood) && !alone(Stuff::Slag, Stuff::Iron) && alone(Stuff::Bile, Stuff::Bone));
     // It is kept with the records, and what has since got a row is forgotten.
-    let l = Learnt { still: vec![pair(Stuff::Iron, Stuff::Blood)], ..Default::default() };
+    let l = Learnt { still: vec![pair(Stuff::Bone, Stuff::Blood)], ..Default::default() };
     let r = Records { runs: 1, learnt: l, ..Default::default() };
     assert_eq!(Records::from_text(&r.to_text()), r);
     assert!(Records::from_text("rec1 runs=1 still=water+iron,cheese+iron").learnt.still.is_empty());
