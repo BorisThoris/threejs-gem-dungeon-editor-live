@@ -79,7 +79,7 @@ sorted! {
 }
 
 crate::pack::pack!(Lifted {
-    floor, depth, dwell, alarm, heat, toll, warden_says, prompt, mapped, grains, fires, pools, lost, lying, stores, growth, roots, life, mobs, lights,
+    floor, depth, dwell, alarm, heat, toll, warden_says, prompt, mapped, grains, fires, pair, pools, lost, lying, stores, growth, roots, life, mobs, lights,
     secrets, hoard, wonder, arena, boss, memory, tread, traces, hems, smoke, green, haven, landing, flies, slab, streams, sky, clouds, snow, leaves, litter,
     stars, gathered, own, sim,
 } on floor { building, props } anew { text: Default::default() });
