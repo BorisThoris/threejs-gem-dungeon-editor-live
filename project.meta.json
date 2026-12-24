@@ -1,7 +1,7 @@
 {
   "$schema": "./scripts/project.meta.schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-12-23T21:07:32.817Z",
+  "generatedAt": "2026-12-24T00:38:21.040Z",
   "generatedBy": "scripts/generate-project-meta.mjs",
   "identity": {
     "slug": "threejs-gem-dungeon-editor",
@@ -177,13 +177,13 @@
     "devDependencyCount": 2
   },
   "metrics": {
-    "sourceFiles": 30,
-    "testFiles": 7,
-    "sourceLines": 5825,
+    "sourceFiles": 32,
+    "testFiles": 8,
+    "sourceLines": 5914,
     "largestDirectories": [
       {
         "directory": "scripts",
-        "files": 29
+        "files": 31
       },
       {
         "directory": ".",
@@ -206,10 +206,10 @@
   "analysisNotes": "A ground-up Rust rewrite as a Doom-style 2.5D pixel FPS: creatures and props posed from code and drawn pixel by pixel on the GPU, screens that pour into one another, generated floors, synthesised sound; native and WebAssembly from one codebase, deployed from main.",
   "git": {
     "branch": "ether-engine",
-    "head": "6391e2cb",
-    "lastCommitDate": "2026-12-24T00:12:09+02:00",
-    "lastCommitSubject": "Write up roofs that hold and wonders that are heard of",
-    "commitCount": 1275,
+    "head": "91c6a973",
+    "lastCommitDate": "2026-12-24T02:41:44+02:00",
+    "lastCommitSubject": "ETHER.md: green and wind above",
+    "commitCount": 1520,
     "remote": "https://github.com/BorisThoris/threejs-gem-dungeon-editor-live.git"
   },
   "readme": {

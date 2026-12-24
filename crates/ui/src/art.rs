@@ -21,7 +21,7 @@ impl Art {
             front: DELVERS.map(|s| run(a, s, "idle", 2)), back: DELVERS.map(|s| run(a, s, "idle", 6)), fallen: DELVERS.map(|s| a.rect(s, anim(s, "dead"), 2, 3)),
             crown: run(a, Sprite::Crown, "idle", 0), torch: run(a, Sprite::Torch, "idle", 0),
             potion: std::array::from_fn(|v| a.rect(Sprite::Potion, v, 0, 0)), scroll: one(Sprite::Scroll), devices: [Sprite::Snare, Sprite::Rattle, Sprite::Ward].map(one), bomb: one(Sprite::Bomb),
-            weapon: [Sprite::WSword, Sprite::WSpear, Sprite::WAxe, Sprite::WPistol, Sprite::WBlunderbuss].map(one), relic: [Sprite::RChit, Sprite::RTally, Sprite::RRod, Sprite::RHood, Sprite::RCant, Sprite::RCut].map(one),
+            weapon: [Sprite::WSword, Sprite::WSpear, Sprite::WAxe, Sprite::WPistol, Sprite::WBlunderbuss].map(one), relic: [Sprite::RChit, Sprite::RHook, Sprite::RGlove, Sprite::RFlint, Sprite::RCant, Sprite::RCut].map(one),
             stairs: one(Sprite::Stairs), wall: one(Sprite::WallStone), floor: one(Sprite::FloorStone), 
         }
     }
