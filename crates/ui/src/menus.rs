@@ -108,10 +108,10 @@ impl Ui {
                 pen.icon(Icon::ArrowR, x + push - 10., ty);
                 if tall { pen.icon(Icon::ArrowL, x + b + 6., ty); }
             }
-            // Until a save holds more than the start of the floor.
+            // Where the run stands that is gone on with.
             if i == 0 {
                 let at = if cols > 1 { r(x + push, y + step - 9., 140., 8.) } else { let x = x + push + b + 16.; r(x, y, ctx.w - x - 4., step) };
-                pen.line(at, Al::Left, "starts the floor again", DIM, On::World);
+                pen.line(at, Al::Left, &self.kept, DIM, On::World);
             }
             pen.alpha = 1.;
             col = (col + 1) % cols;

@@ -12,6 +12,7 @@ use gem_matter::Stuff;
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Asks { /// No air gets out of it.
     pub shut: bool, pub lit: bool, pub dry: bool, pub empty: bool }
+crate::pack::pack!(Asks { shut, lit, dry, empty });
 impl Asks {
     pub fn all(self) -> bool { self.shut && self.lit && self.dry && self.empty }
 }
@@ -25,6 +26,7 @@ pub struct Haven {
     pub leak: Option<(f32, f32)>, /// It has been said on this floor what this is.
     pub told: bool,
 }
+crate::pack::pack!(Haven { room, level, holds, asks, leak, told });
 impl Default for Haven { fn default() -> Haven { Haven { room: -1, level: 0., holds: false, asks: Asks::default(), leak: None, told: false } } }
 impl Haven {
     /// It holds, and will not for much longer.

@@ -171,7 +171,7 @@ fn nothing_else_ever_opens() {
             }
             for _ in 0..30 { w.player.lives = 9; w.player.gems = 0; w.step(&Input::default()); w.events.clear(); }
         }
-        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || !w.floor.tiles[i].open() && !was[i].open() || weak.contains(&i) || hollow.contains(&i) || !may[i].is_nan(), "seed {n}: {i} opened"); }
+        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || !w.floor.tiles[i].open() && !was[i].open() || weak.contains(&i) || hollow.contains(&i) || may[i].is_some(), "seed {n}: {i} opened"); }
         // Those that had too little of it get theirs from right beside them.
         for _ in 0..4 { for i in weak.iter().map(|i| *i as i32) { for j in [i - 1, i + 1, i - w.floor.w, i + w.floor.w] {
             if w.floor.tiles[i as usize].open() || !w.floor.tiles[j as usize].open() { continue; }
@@ -180,7 +180,7 @@ fn nothing_else_ever_opens() {
             w.player.lives = 9;
             w.step(&Input::default());
         } } }
-        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || !w.floor.tiles[i].open() && !was[i].open() || weak.contains(&i) || hollow.contains(&i) || !may[i].is_nan(), "seed {n}: {i} opened"); }
+        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || !w.floor.tiles[i].open() && !was[i].open() || weak.contains(&i) || hollow.contains(&i) || may[i].is_some(), "seed {n}: {i} opened"); }
         assert!(weak.iter().all(|i| w.floor.tiles[*i].open()), "and every one of those can");
         w.audit().unwrap();
     }

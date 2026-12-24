@@ -104,6 +104,28 @@ pub struct Hidden {
     /// What came of nothing: see `crate::answers`.
     pub answers: crate::answers::Answers,
 }
+crate::pack::pack!(Hidden {
+    rng, walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, player_key, target_key, noises, stride, loud_at, struck, still, lamp_for,
+    wards, warden, bought, heat_band, lab, books_used, draft_at, next_id, plate_under, door_shut_at, beat_t, same_side, lure_key, nest_rev, lore_seed, checkpoint,
+    pitch, swing_tilt, stolen, pulled, told_husk, edge, told_dull, coming, pieces, doused, sparks, hiss_at, frost_at, beat, sink, to_errand, errand_key,
+    caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, drawn, wants, sprung, rained, buried, scent, soothes_at, bursts, commission, rounds, answers,
+    drips, reels_until, closes, force, fell, falls_free, fell_on, used, spans_ask, felt, rung, live, fist, brews, turn_at, told_pull,
+} anew {
+    // Filled for each noise before anybody asks it. `World::save_again` gives it its size.
+    ear: Field::default(),
+    // Counted out of the grains that lie, by `World::save_again`.
+    heaps: vec![],
+    // `ether::minds` empties these and fills them in every step, before anybody reads them; `mobs_step` does so with `folk`.
+    crowd: vec![], spot: vec![], view: vec![], feet: vec![], folk: vec![],
+    // Scratch: whoever reads one of these has just written it.
+    pose: vec![], spare: [vec![], vec![]], cut: Default::default(),
+    // The floor below is its seed and nothing else, and is drawn again when it is wanted.
+    below: Below(None),
+    // The lab's, and the lab is not saved.
+    why: None, trial: None, draft: None, room: None,
+    // Only for whoever draws what fell between two steps: what has no line in it is drawn where it is.
+    trail: Default::default(),
+});
 /// A floor that is being drawn. A copy of the world draws its own.
 #[derive(Default)]
 pub struct Below(pub Option<((u32, u32, Options), Drawing)>);
@@ -117,10 +139,12 @@ impl Clone for Below { fn clone(&self) -> Below { Below(None) } }
 #[derive(Clone, Copy)]
 pub struct Noise { pub x: f32, pub y: f32, pub r: f32, pub mine: bool, /// Not a sound: it is meant for the Warden, and nobody else takes any notice.
     pub alarm: bool }
+crate::pack::pack!(Noise { x, y, r, mine, alarm });
 #[derive(Clone, Default)]
 pub struct WardenMind { pub lured_until: f32, pub scent_at: f32, pub learned: bool, pub wounds: i32, pub back_at: f32, pub beat_at: f32, pub search: f32, pub kept_out: bool, pub braced_until: f32, pub bit_until: f32, /// When it last struck home and how often running, and until when it has turned away.
     pub struck_at: f32, pub struck: i32, pub away_until: f32,
     pub knocks: crate::knocks::Knocks }
+crate::pack::pack!(WardenMind { lured_until, scent_at, learned, wounds, back_at, beat_at, search, kept_out, braced_until, bit_until, struck_at, struck, away_until, knocks });
 
 pub fn angle_gap(a: f32, b: f32) -> f32 {
     let d = (a - b).rem_euclid(std::f32::consts::TAU);
@@ -152,7 +176,7 @@ impl World {
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             codex: Default::default(),
-            slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), haven: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), snow: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), sim: Hidden::default(),
+            slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), haven: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), snow: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), flies: Default::default(), sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
         w.know(Item::Bomb);
@@ -235,6 +259,7 @@ impl World {
         self.lay_out();
         self.growth_lay();
         self.green_lay();
+        self.flies_lay();
         self.appetite_people();
         self.life_lay();
         if depth > 0 {
@@ -389,7 +414,7 @@ impl World {
             s.walk[i] = g & SOLID != 0;
             s.deaf[i] = g & SOLID != 0 && g & OPAQUE != 0;
         }
-        if f.tall { let feet = crate::heights::Feet::of(f); for to in [&mut s.to_player, &mut s.to_target, &mut s.to_lure, &mut s.to_nest, &mut s.to_errand] { to.feet = feet.clone(); } }
+        if f.tall { let feet = crate::heights::Feet::of(f); for to in [&mut s.to_player, &mut s.to_target, &mut s.to_lure, &mut s.to_nest, &mut s.to_errand].into_iter().chain(s.rounds.iter_mut().map(|r| &mut r.1)) { to.feet = feet.clone(); } }
         s.thru.copy_from_slice(&s.walk);
         for d in &f.doors { for (x, y) in d.tiles() {
             let i = (y * f.w + x) as usize;
@@ -693,6 +718,7 @@ impl World {
         // Furniture breaks, and what is in it falls out. A flame does not stop a blade.
         let mut stopped = any;
         for i in 0..self.floor.things.len() {
+            if crate::elder::is_elder(self.floor.things[i].kind) { if !shove && self.elder_struck(i, face, reach.min(2.), damage, thrust, lit) { (any, stopped) = (true, true); } continue; }
             let t = &self.floor.things[i];
             let flame = is_alight(t);
             let (tx, ty, hangs) = (t.x, t.y, !is_breakable(t.kind));
@@ -763,6 +789,7 @@ impl World {
             }
             for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && (takes_blows(t.kind) || is_alight(t))) {
                 // A torch hangs on the very wall that stops the ball.
+                if crate::elder::is_elder(t.kind) { if let Some((_, d)) = self.elder_met(i, a, far + 0.6, 0.08) { (far, mob, thing) = (d, None, Some(i)); } continue; }
                 if let Some(d) = meet(t.x, t.y, 0.38).filter(|d| lined(if tall { self.floor.foot_of(t) } else { 0. }, *d - if t.kind == ThingKind::Torch && mob.is_none() { 0.2 } else { 0. }, far, mob.is_none() && thing.is_none())) { (far, mob, thing) = (d, None, Some(i)); }
             }
             let shard = if mob.is_none() && thing.is_none() { self.shard_ahead(a, far) } else { None };
@@ -1532,6 +1559,7 @@ impl World {
         self.frame_shaken(x, y, frame::BLAST_FAR, frame::BLAST_SHAKES);
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
+            if crate::elder::is_elder(t.kind) { if !t.gone { self.elder_blown(i, x, y, BOMB_RADIUS); } continue; }
             let d = (t.x - x).hypot(t.y - y);
             if t.gone || d > BOMB_RADIUS { continue; }
             // Not through a wall: there is something to lose.

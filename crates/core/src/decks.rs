@@ -19,9 +19,11 @@ pub const PLANKS: f32 = 0.067;
 pub struct Deck { pub tile: u32, pub top: f32, pub under: f32, pub stuff: Stuff, /// Which bridge or balcony it is part of: those hold each other up.
     pub span: u16, /// Which of `Floor::rafts` carries it, counted from 1; 0 is none.
     pub raft: u16 }
+crate::pack::pack!(Deck { tile, top, under, stuff, span, raft });
 /// Something that goes straight up and down with all the decks on it.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Raft { pub lift: f32, pub v: f32 }
+crate::pack::pack!(Raft { lift, v });
 
 impl Floor {
     /// The deck over a tile, if there is one.
