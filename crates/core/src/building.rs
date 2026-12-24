@@ -168,7 +168,13 @@ impl World {
     pub(crate) fn mar(&mut self, m: Meets, h: f32, force: f32) {
         let s = SIDES[m.side as usize];
         let g = self.floor.ground_at((m.x + s.0) as f32 + 0.5, (m.y + s.1) as f32 + 0.5);
-        self.building.mark(m.x, m.y, Chip { side: m.side, along: m.along, h: g + h, r: (CHIP * force.cbrt()).min(CHIP_MOST) });
+        let r = (CHIP * force.cbrt()).min(CHIP_MOST);
+        self.building.mark(m.x, m.y, Chip { side: m.side, along: m.along, h: g + h, r });
+        // Half a ball of it is out of there, back towards whoever struck.
+        let at = if s.0 != 0 { (m.x as f32 + 0.5 + s.0 as f32 * 0.53, m.y as f32 + m.along) } else { (m.x as f32 + m.along, m.y as f32 + 0.5 + s.1 as f32 * 0.53) };
+        let ((of, rgb), way) = (self.wall_of(at.0, at.1, h, s), (s.1 as f32).atan2(s.0 as f32));
+        self.flies_off(of, rgb, (2.1 * (r / gem_matter::GRAIN).powi(3)) as u32, (at.0, at.1, h), Some(way), 1. + 0.3 * force, 0.9);
+        self.strikes_fire(of, (at.0, at.1, h), Some(way), (0.05 * force).max(crate::tuning::flakes::DULL_RING));
         self.strain(m.x, m.y, (-s.0, -s.1), force);
         if self.building.weak_at(m.x, m.y).is_none() && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force); }
     }
@@ -265,6 +271,7 @@ impl World {
         let t = &self.floor.things[i];
         if t.gone { return; }
         let (x, y) = (t.x, t.y);
+        self.snow_drops(i);
         self.frame_at(self.floor.idx(x, y));
         self.pier_falls(i);
         self.leaves_stump(i);

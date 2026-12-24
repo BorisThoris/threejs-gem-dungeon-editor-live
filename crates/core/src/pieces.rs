@@ -123,6 +123,28 @@ impl Floor {
             Piece { id: Id::new(w.x, w.y, 0, k as u32), kind, of: w.stuff(k), from: [x, y, z.0], to: [x + BLOCK, y + BLOCK, z.1], out, edge, chips, turn, sound: w.whole(k), firm }
         }).collect()
     }
+    /// What is off a wall on each of its four `SIDES`, for a tile of it, in cubic tiles, and of what: worn edges, corners and whole
+    /// blocks. Behind planks is earth, and that is what comes through where they do not meet.
+    pub(crate) fn shed(&self, x: i32, y: i32) -> [Option<(Stuff, f32)>; 4] {
+        use crate::tuning::drifts::{PLANK, SIFTS};
+        let Some(w) = self.wall_there(x, y) else { return [None; 4] };
+        let own = self.cut(&w);
+        std::array::from_fn(|side| {
+            let (k, on) = (axis(side), ahead(side));
+            let mut much = 0.;
+            let mut of = None;
+            for p in own.iter().filter(|p| if on { p.to[k] > (if k == 0 { x } else { y }) as f32 + 0.99 } else { p.from[k] < (if k == 0 { x } else { y }) as f32 + 0.01 }) {
+                let (wide, high) = (p.to[1 - k] - p.from[1 - k], p.to[2] - p.from[2]);
+                of = of.or(crate::crumbs::crumbles(p.of));
+                if p.of == Stuff::Wood { let j = self.hand((y * self.w + x) as usize, p.of).joint; (of, much) = (Some(Stuff::Earth), much + (j.0 + j.1) / 2. * SIFTS * PLANK * high); continue; }
+                // An edge worn round is a square less a quarter of a circle, and a corner that is off a pyramid.
+                much += (1. - std::f32::consts::FRAC_PI_4) * p.edge * p.edge * 2. * (wide + high);
+                much += (0..8).filter(|c| (c >> k & 1 == 1) == on).map(|c| p.chips[c].powi(3) / 6.).sum::<f32>();
+            }
+            let blocks = w.courses().flat_map(|c| (0..4).map(move |j| c * 4 + j)).filter(|j| !w.has(*j) && (j >> k & 1 == 1) == on).count();
+            of.map(|s| (s, much + blocks as f32 * BLOCK * BLOCK * BLOCK))
+        })
+    }
     /// The joints of a wall's pieces. One is as wide on its one side as on its other.
     fn joined(&self, w: &Wall, own: &[Piece], only: Option<Id>, to: &mut Vec<Joint>) {
         let beside: Vec<Option<(Cow<'_, Wall>, Vec<Piece>)>> = SIDES.iter().map(|s| self.wall_there(w.x + s.0, w.y + s.1).map(|w| { let all = self.cut(&w); (w, all) })).collect();

@@ -161,6 +161,7 @@ impl World {
                 self.floor.sink(i, HOLE);
                 self.sim.dirty = true;
                 self.floor.things[f.thing].gone = true;
+                self.flies_off(gem_matter::Stuff::Wood, crate::flakes::colour(gem_matter::Stuff::Wood), 160, (f.x, f.y, 0.05), None, 1.6, 1.8);
                 self.events.push(Event { kind: Ev::Smash, x: f.x, y: f.y, cells: gem_matter::Figure::Boards as u64 + 1, ..Default::default() });
                 self.noise(f.x, f.y, crate::tuning::noise::SMASH, true);
                 for k in 0..self.floor.things.len() { let t = &self.floor.things[k]; if !t.gone && is_breakable(t.kind) && self.floor.idx(t.x, t.y) == i && !is_hung(t.kind) { self.smash(k); } }

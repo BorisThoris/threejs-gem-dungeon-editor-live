@@ -85,7 +85,7 @@ fn undone(m: R) -> R {
 
 impl Shard {
     /// Works out how what is held of a body moves, posed as `parts` says. `frame`: how the thing it is of stood.
-    fn of(f: Figure, b: &Body, held: &[usize], parts: &[Part], frame: R) -> Option<(Shard, V)> {
+    pub(crate) fn of(f: Figure, b: &Body, held: &[usize], parts: &[Part], frame: R) -> Option<(Shard, V)> {
         let p = plan(f);
         // Every grain is gone through once for each of three things, and a falling hall has many thousands: so nothing is asked twice.
         let big = big(p);
@@ -400,14 +400,16 @@ impl World {
         let Some(first) = of.first() else { return };
         let mid = spot(p, parts, *first);
         let within = self.within(mid.0, mid.1);
+        let mut unkept = crate::flakes::Tally::default();
         for &i in of {
             let s = b.drop(&p.slots[i], i);
             let w = |k: usize| ((i as u32 ^ (k as u32) << 13).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536.;
-            if s.worth <= 0. && w(1) > share { continue; }
+            if s.worth <= 0. && w(1) > share { unkept.add(&s); continue; }
             let at = spot(p, parts, i);
             let (x, y) = self.home(at.0, at.1, at.2, within);
             self.free(s.loose(x, y, at.2.max(GRAIN * 0.5), (v.0 + w(2) * 1.6 - 0.8, v.1 + w(3) * 1.6 - 0.8, v.2 + w(4) * 1.4), false));
         }
+        self.off_all(&unkept, (mid.0, mid.1, mid.2), (v.0, v.1, v.2 + 0.6));
     }
     /// These places of a body are a piece by themselves from now on. None if there is too little of it to be one.
     #[allow(clippy::too_many_arguments)]
@@ -539,6 +541,7 @@ impl World {
     pub(crate) fn blasted(&mut self, i: usize, from: (f32, f32)) -> bool {
         let t = &self.floor.things[i];
         let d = (t.x - from.0).hypot(t.y - from.1).max(0.5);
+        self.snow_shaken(i, 1.);
         let roof = self.frame_on(i).unwrap_or(0.);
         let p = self.unprop(i);
         let Some((f, _)) = crate::props::stance(&self.floor.things[i]) else { self.props.push(p); return false };
@@ -698,8 +701,11 @@ impl World {
         let t = &self.floor.things[i];
         let Some((f, face)) = crate::props::stance(t) else { return };
         let (x, y) = (t.x, t.y);
-        let mut p = self.unprop(i);
+        let p = self.unprop(i);
         if (p.body.left as f32) < p.body.skin.len() as f32 * 0.55 { self.props.push(p); return; }
+        self.props.push(p);
+        self.snow_shaken(i, 1.);
+        let mut p = self.unprop(i);
         let mut parts = vec![];
         crate::props::stand(&self.floor.things[i], p.sunk, &mut parts);
         let a = self.dice(i as u32).between(-3.1, 3.1);
@@ -1082,6 +1088,7 @@ impl World {
         if self.floor.tall { let place = self.floor.place(at.0, at.1, at.2 + self.floor.ground_at(x, y)); self.deck_struck(place, mass, speed); }
         // What somebody is after is small, and is heard as soon as it touches.
         if loud > 1.4 || s.keeps() && speed > crate::tuning::lying::HEARD {
+            self.flies_off(of, crate::flakes::colour(of), (loud * 8.).min(80.) as u32, (at.0, at.1, at.2.max(0.05)), None, 1.2, 0.8);
             self.events.push(Event { kind: Ev::PieceDown, x: at.0, y: at.1, h: at.2.max(0.05), n: of as usize as f32 + (speed * 0.1).min(0.99), cells: mass as u64, mob: None });
             self.snow_flung(at.0, at.1, (0.2 + 0.1 * loud).min(1.2), LANDS.0, (speed * LANDS.1).min(4.));
             if loud > 4. { self.sim.jolts.push((x, y, loud)); self.noise(x, y, crate::tuning::noise::HIT, false); }

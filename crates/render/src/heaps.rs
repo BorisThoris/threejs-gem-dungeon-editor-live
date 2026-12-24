@@ -8,7 +8,7 @@ use gem_core::map::Floor;
 use gem_core::places::Which;
 use gem_core::tuning::heaps::HIGH;
 use gem_core::tuning::wet::CELLS;
-use gem_matter::bank::rests;
+use gem_matter::bank::stands_up;
 use std::collections::BTreeMap;
 
 /// Seconds between looks, while something slides.
@@ -34,7 +34,7 @@ impl Heaps {
         if key == self.key && (self.since < LOOK || self.cells.is_empty()) { return false; }
         (self.key, self.since) = (key, 0.);
         let was = std::mem::take(&mut self.cells);
-        if let Some(w) = w { for c in w.pools.cells.iter().filter(|c| rests(c.stuff).is_some()) { self.cells.insert((c.at as i32 % w.pools.w, c.at as i32 / w.pools.w), c.deep * HIGH); } }
+        if let Some(w) = w { for c in w.pools.cells.iter().filter(|c| stands_up(c.stuff)) { self.cells.insert((c.at as i32 % w.pools.w, c.at as i32 / w.pools.w), c.deep * HIGH); } }
         if was == self.cells { return false; }
         self.slabs.clear();
         self.corners.clear();

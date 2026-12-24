@@ -7,7 +7,6 @@
 //! or its teeth are out and in somebody.
 //! `n` of a dart plate: 1 once the wire is out of it, and no mending puts it back.
 
-use crate::blame::Spark;
 use crate::ether::{Blow, Body, Cut};
 use crate::map::*;
 use crate::nav::clear;
@@ -105,7 +104,7 @@ impl World {
         if was { (t.on, t.t) = (false, 0.); return self.trap_arms(i); }
         t.t += DT;
         match kind {
-            ThingKind::Dart => { t.state = 2; self.loose_dart(i); }
+            ThingKind::Dart => { t.state = 2; let (x, y) = (t.x, t.y); let from = self.dart_from(x, y); self.dart_goes(i, from); }
             ThingKind::Flag => self.flag_falls(i),
             _ => { (t.state, t.t) = (2, 0.); self.emit(Ev::SpikesUp, x, y, 0.); self.noise(x, y, noise::DART, false); let bit = self.trap_bites(i); self.floor.things[i].on = bit; }
         }
@@ -162,7 +161,7 @@ impl World {
 
     /// Where a dart for the plate at (x, y) starts, and which way it goes: out of the wall that is further, of those with nothing
     /// standing between. With something on either side it comes from beside that, so no plate is harmless as it was laid.
-    fn dart_from(&self, x: f32, y: f32) -> (f32, f32) {
+    pub(crate) fn dart_from(&self, x: f32, y: f32) -> (f32, f32) {
         let look = |d: f32| {
             let (mut far, mut open, mut free) = (0., 0., true);
             while far < ROW && x + d * (far + 1.) > 1. && x + d * (far + 1.) < self.floor.w as f32 - 1. && self.floor.tile(x + d * (far + 1.), y).open() {
@@ -175,53 +174,6 @@ impl World {
         let (l, r) = (look(-1.), look(1.));
         if l.0 && !r.0 || l.0 == r.0 && l.1 > r.1 { (x - l.1, 0.) } else { (x + r.1, PI) }
     }
-    /// It crosses the plate's row and stops in the first thing that is in its way: somebody, a shut door, furniture, the far wall.
-    /// Through a fire, it takes that along.
-    fn loose_dart(&mut self, i: usize) {
-        let (x, y) = { let t = &self.floor.things[i]; (t.x, t.y) };
-        let (from, way) = self.dart_from(x, y);
-        let d = way.cos().signum();
-        let mut far = 0.;
-        let shut = |w: &World, far: f32| w.floor.flags[w.floor.idx(from + d * far, y)] & (SOLID | OPAQUE) != 0;
-        let mut stop = shut(self, 0.);
-        while !stop && far < ROW * 2. && self.floor.tile(from + d * (far + 1.), y).open() { far += 1.; stop = shut(self, far); }
-        // To the near side of what is in the way, or to the end of the last tile.
-        let mut flown = if stop { (far - 0.45).max(0.) } else { far + 0.5 };
-        let along = |bx: f32| (bx - from) * d;
-        let mine = |a: f32, flown: f32| a > -0.5 && a < flown;
-        let mut hit = None;
-        for (k, m) in self.mobs.iter().enumerate().filter(|(_, m)| m.grounded() && (m.y - y).abs() < 0.55) { if mine(along(m.x), flown) { (flown, hit) = (along(m.x).max(0.), Some(k)); } }
-        let me = (self.player.y - y).abs() < 0.5 && mine(along(self.player.x), flown);
-        if me { flown = along(self.player.x).max(0.); }
-        // A piece of something that lies in the row takes it for whoever is behind.
-        let high = |x: f32| V(x, y, self.floor.ground_at(x, y) + DART_H);
-        let piece = self.piece_between(high(from), high(from + d * flown), 0.);
-        if let Some((_, k)) = piece { flown *= k; }
-        let (me, hit) = (me && piece.is_none(), hit.filter(|_| piece.is_none()));
-        let burns = self.fires.iter().filter(|f| f.heat > 0.35 && f.y == y.floor() as i32 && (0. ..=flown + 0.5).contains(&along(f.x as f32 + 0.5))).min_by(|a, b| along(b.x as f32).total_cmp(&along(a.x as f32))).map(|f| self.lit_by(f.x, f.y));
-        self.events.push(Event { kind: Ev::Dart, x: from, y, n: way, h: DART_H, cells: (flown * 100.) as u64, mob: None });
-        self.noise(x, y, noise::DART, false);
-        let end = from + d * flown;
-        if me { self.struck(if self.sim.sprung.contains(&i) { "a dart that something else set off" } else { "a dart out of the wall" }, from, y, crate::wounds::Strike::of(gem_matter::arms::Force::POINT, gem_matter::Stuff::Iron, 1.)); self.dart_lights(end, y, burns); }
-        else if let Some(k) = hit {
-            let mut mobs = std::mem::take(&mut self.mobs);
-            if burns.is_some() { self.kindle(&mut mobs[k], DART_H); }
-            self.trap(&mut mobs[k], false);
-            mobs.append(&mut self.mobs);
-            self.mobs = mobs;
-            self.dart_lights(end, y, burns);
-        } else if let Some((k, _)) = piece {
-            self.dart_lights(end, y, burns);
-            self.shard_cut(k, DART_CHIPS, way, Cut::Ball { eye: V(from, y, DART_H), dir: V(d, 0., 0.) });
-        } else if stop {
-            let at = from + d * far;
-            self.dart_lights(at, y, burns);
-            let there = self.floor.things.iter().position(|t| !t.gone && takes_blows(t.kind) && self.floor.idx(t.x, t.y) == self.floor.idx(at, y));
-            if let Some(k) = there { self.chip(k, DART_CHIPS, way, Cut::Ball { eye: V(from, y, DART_H), dir: V(d, 0., 0.) }); }
-        }
-    }
-    fn dart_lights(&mut self, x: f32, y: f32, by: Option<Spark>) { if let Some(by) = by { self.ignite_by(x, y, 0., by); } }
-
     // ------------------------------------------------------------ what is done to it
     /// A blade that has met nothing else reaches a trap that is out, or one the player looks down at. Says whether it did. Ice
     /// over it is in the way.

@@ -167,11 +167,12 @@ pub struct World {
     pub dwell: f32,
     /// Pieces of creatures that belong to nobody yet, and what is burning.
     /// Every grain nobody holds.
-    pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
+    pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// Two who stand guard together, by id. See `pair`.
+    pub pair: Option<[u32; 2]>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
     pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// Loose things that have been moved, and how they lie.
     pub lying: Vec<crate::lying::Lies>, /// What is held back behind gates.
     pub stores: Vec<crate::store::Store>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
-    pub met: u64, /// What stuffs and creatures have done in front of the player.
+    pub met: u128, /// What stuffs and creatures have done in front of the player.
     pub codex: crate::codex::Seen, /// What went down before the player did, and lies on the floor below.
     pub fallen: Vec<crate::ground::Fallen>, /// What grows, in cells like the pools'.
     pub growth: crate::wet::Pools, /// What creeps over the walls.
@@ -234,6 +235,8 @@ pub struct World {
     /// What lies open at a rest.
     pub slab: crate::slab::Slab,
     pub ways: crate::ways::Ways,
+    /// The places that were left, and how: see `crate::stays`.
+    pub asleep: crate::stays::Asleep,
     /// Water that runs without end, and where it falls.
     pub streams: crate::stream::Streams,
     /// What those above remember.
@@ -244,10 +247,10 @@ pub struct World {
 }
 // What happened is told once, and whoever was to hear it has.
 pack!(World {
-    seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pools, lost, lying, stores, met, codex, home, shown,
+    seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pair, pools, lost, lying, stores, met, codex, home, shown,
     growth, hems, secrets, tread, traces, smoke, ways, fallen, roots, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, leaves, litter, haven, landing, slab, flies, streams,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
-} on floor { building, props } anew { events: vec![] });
+} on floor { building, props } anew { events: vec![], asleep: Default::default() });
 
 /// Something that happened, somewhere. `n` is a size, count or index where one makes sense.
 #[derive(Clone, Copy, Debug, Default)]
@@ -406,7 +409,8 @@ pub enum Ev {
     HavenWavers,
     HavenGoes,
     /// The Warden knocks on its own iron, once for each gem the player has. n: which knock this is, from 1. cells: of how many.
-    Knock,
+    Knock, /// Somebody speaks, a syllable at a time. Not of the simulation: whoever listens for the player puts it there. n: the note.
+    Speaks,
     /// The player has tried two stuffs on each other, and they leave each other alone. n and cells: which.
     Idle,
     /// They would have done something. n: how nearly it was warm enough, 0 to 1, or 2 for too little. cells: the second of them.
@@ -417,6 +421,8 @@ pub enum Ev {
     Land,
     /// Something that runs has fallen a long way and landed. n: on which Stuff. cells: which Stuff it is. h: how high, if on somebody.
     Drip,
+    /// Grains fly off something, and are not kept. n: which way, or over 9 for every way. cells: a `flakes::Flakes`.
+    Off,
     /// A bird sings in its tree. n: which song. cells: its pitch of 64, and which way it says it this time. See `song`.
     Sings,
     /// A stuff takes a place in the player. n: how much of a whole one. cells: the `Place`, and the stuff above it. For the next two as well.
@@ -468,5 +474,6 @@ pub struct Records {
     pub learnt: crate::learn::Learnt, /// The ways out of the yard that were ever opened: `Ways::open`.
     pub open: u8,
     /// Which odd places were found, and how long ago: a new run asks, so that it does not have the same again.
-    pub odd: crate::odd::Known,
+    pub odd: crate::odd::Known, /// What has been heard from those who have words, for `gem_talk::Said` to read. No spaces in it.
+    pub said: String,
 }
