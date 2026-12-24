@@ -69,9 +69,14 @@ fn a_thick_tree_takes_more_blows_than_a_slim_one() {
 }
 #[test]
 fn a_tree_that_is_cut_goes_over_and_leaves_its_stump() {
-    for (seed, blade) in [(1, true), (2, true), (3, false)] {
-        let (mut w, i) = before_a_tree(seed, 6..9);
-        let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
+    use gem_core::map::ThingKind::{Birch, Oak, Pine};
+    // By itself on open ground: beside another tree it would come to lean on that.
+    for (seed, kind, blade) in [(1, Birch, true), (2, Oak, true), (3, Pine, false)] {
+        let mut w = World::lab_glade(seed, FAIR);
+        let (x, y) = (22.5, 26.5);
+        let i = w.floor.add_thing(kind, x, y, 0).id;
+        w.floor.things[i].solid = true;
+        (w.player.x, w.player.y, w.player.face) = (x, y + 1.2, -std::f32::consts::FRAC_PI_2);
         w.player.weapon = if blade { Weapon::ALL[0] } else { *Weapon::ALL.iter().find(|k| k.info().balls > 0).unwrap() };
         w.player.charges = 99;
         let mut blows = 0;
@@ -266,4 +271,19 @@ fn every_tree_comes_down() {
         fine &= high < 1. && left * 2 > whole;
     }
     assert!(fine, "see above");
+}
+#[test]
+fn zz_probe() {
+    use gem_core::map::ThingKind::{Birch, Oak};
+    for kind in [Birch, Oak] {
+        let mut w = World::lab_glade(1, FAIR);
+        let i = w.floor.add_thing(kind, 22.5, 26.5, 0).id;
+        w.floor.things[i].solid = true;
+        for n in 0..17 {
+            (w.player.x, w.player.y, w.player.face, w.player.lives) = (22.5, 27.7, -std::f32::consts::FRAC_PI_2, 9);
+            w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() });
+            run(&mut w, 1.2, Input::default());
+            println!("ZZ {kind:?} {n}: {:?} hones {:?} trunk {:?}", w.prop(i).map(|p| (p.body.left, p.strain, p.body.damped(), p.body.dampness())), w.player.gear.bound.edges, trunk(&w).map(|t| t.0));
+        }
+    }
 }
