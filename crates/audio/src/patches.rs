@@ -29,7 +29,7 @@ pub fn manner(ev: Ev) -> Manner {
         Plated => (8, 0., 0.4),
         Crack | Whet => (7, 0., 0.2),
         Nick => (4, 5., 0.),
-        Bound | EdgeGoes | Worked => (7, 0., 0.1),
+        Bound | EdgeGoes | Worked | LimbSets | LimbChips | LimbGoes => (7, 0., 0.1),
         PowerTurns => (4, 0., 0.),
         Tried => (6, 0., 0.2),
         Clink => (2, 4., 0.),
@@ -52,6 +52,8 @@ pub fn manner(ev: Ev) -> Manner {
         Burst => (5, 7., 0.),
         Wound | Eased => (6, 0., 0.1),
         Blocked | Splits | Snaps => (7, 6., 0.2),
+        Crunch => (7, 6., 0.1),
+        Skids => (6, 6., 0.),
         Sicken | Soothe | Cough | Wake | Devour => (5, 6., 0.),
         Flash => (7, 14., 0.4),
         WardenSpots => (9, 9., 0.6),
@@ -870,7 +872,14 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Splits => { for i in 0..4 { let f = 210. + 130. * k.roll(); k.hit(Wood, f, 0.7, 0.14, 0.42, 0.03 * i as f32); } k.grit(50., 1500., 0.05, 0.25, 0.4, 0.); }
         // The ring of it stops short, and the rest rings on the floor.
         Snaps => { k.hit(Iron, 1900., 0.9, 0.09, 0.6, 0.); k.hit(Iron, 1240., 0.8, 0.7, 0.3, 0.18); iron_rain(k, 4, 0.06, 0.2, 0.18); }
+        // Bone, with iron and cloth between it and you: dull, close together, and lower the more of it there was.
+        Crunch => { let x = m.n.clamp(0., 1.); k.thump(150. - 50. * x, 52., 0.14, 0.5 + 0.4 * x); for i in 0..3 { let f = 520. - 140. * x + 160. * k.roll(); k.hit(Bone, f, 0.8, 0.07, 0.5, 0.014 + 0.021 * i as f32); } k.grit(70., 1100., 0.03, 0.12, 0.35, 0.02); }
+        // A point drawn across a plate, and off the end of it.
+        Skids => { k.hiss(Band, 2600., 5200., 3.2, 0.012, 0.16, 0.5); k.grit(190., 4600., 0.02, 0.15, 0.35, 0.); k.hit(Iron, 3150., 0.6, 0.42, 0.2, 0.12); }
         // Overhead it cracks and then rolls; a long way off it only rolls, and later.
+        LimbSets => { k.grit(120., 1500., 0.1, 0.6, 0.5, 0.); k.hit(Iron, 210., 0.9, 1.1, 0.6, 0.35); k.thump(90., 40., 0.3, 0.6); }
+        LimbChips => { k.hit(Iron, 480., 0.6, 0.25, 0.4, 0.); k.grit(90., 2400., 0.02, 0.15, 0.3, 0.); }
+        LimbGoes => { k.hit(Iron, 300., 0.9, 0.5, 0.6, 0.); iron_rain(k, 5, 0.06, 0.3, 0.25); }
         Thunder => {
             let (near, at) = if m.n > 0.5 { (1., 0.) } else { (0.45, 1.6) };
             if near > 0.9 { k.hiss(High, 2400., 900., 0.7, 0.001, 0.12, 0.6); k.thump(120., 30., 0.5, 1.); }

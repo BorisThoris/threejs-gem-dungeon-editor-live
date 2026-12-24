@@ -35,11 +35,13 @@ export function crates(metadata) {
 /** What a crate's sources read that cargo does not tell of: pictures, shared modules, another crate's files. `sources` is { file: text }. */
 export function reads(sources, list) {
   const found = [];
+  // A crate's own folder, or one that holds other crates, is on the way to something and not what is read.
+  const above = (p) => p === '.' || list.some((c) => c.dir !== p && within(c.dir, p));
   for (const [file, text] of Object.entries(sources)) {
     const crate = list.find((c) => within(file, c.dir));
     if (!crate) continue;
     const here = path.posix.dirname(file);
-    const add = (dir, to) => { const p = path.posix.join(dir, to).replace(/\/$/, ''); if (!p.startsWith('..')) found.push({ crate: crate.name, path: p }); };
+    const add = (dir, to) => { const p = path.posix.join(dir, to).replace(/\/$/, ''); if (!p.startsWith('..') && p !== crate.dir && !above(p)) found.push({ crate: crate.name, path: p }); };
     for (const line of text.split('\n')) {
       if (line.trimStart().startsWith('//')) continue;
       for (const [, name] of line.matchAll(/\bmod\s+(\w+)\s*;/g)) { add(here, `${name}.rs`); add(here, `${name}/mod.rs`); }
