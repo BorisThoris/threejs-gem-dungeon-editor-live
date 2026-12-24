@@ -47,6 +47,10 @@ fn main() {
         ("the land above, a fair day", |w| *w = above(FAIR)),
         ("the land above, in heavy rain", |w| *w = above(Weather { rain: 1., cloud: 1., wind: 6., ..FAIR })),
         ("the land above, in snow", |w| *w = above(Weather { snow: 1., cloud: 1., warm: -6., ..FAIR })),
+        ("the land above, snow at rest", |w| { *w = above(Weather { cloud: 0.2, warm: -6., ..FAIR }); w.lab_snow(0., 0.8, 0.8); }),
+        ("the land above, a thaw", |w| { *w = above(Weather { cloud: 0.8, warm: 5., ..FAIR }); w.lab_snow(0.6, 0.6, 0.9); }),
+        ("the land above, leaves at rest", |w| { *w = above(FAIR); w.lab_year(2.5); }),
+        ("the land above, leaves in the wind", |w| { *w = above(Weather { wind: 9., ..FAIR }); w.lab_year(2.4); }),
         ("dry grass on fire in the wind", |w| { *w = World::lab_glade(3, Weather { wind: 6., ..FAIR }); for k in 0..6 { w.lab_light(10.5 + 4. * k as f32, 26.5); } }),
         ("four trees going over", |w| { *w = World::lab_grove(2, FAIR); let all: Vec<usize> = (0..w.floor.things.len()).filter(|i| gem_core::green::is_tree(w.floor.things[*i].kind)).take(4).collect(); for i in all { w.lab_fell(i, 0.5); } }),
     ];

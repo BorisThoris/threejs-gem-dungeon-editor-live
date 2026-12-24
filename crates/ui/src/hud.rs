@@ -308,7 +308,7 @@ impl Ui {
         pen.layer();
         if let Some(q) = &w.prompt {
             // Where there is a choice, Use asks.
-            let asks = w.bench_asks().filter(|b| b.jobs.iter().any(|j| j.can.is_ok() && j.work != gem_core::craft::Work::Snuff)).map(|_| gem_core::Prompt { text: "Choose what to do with your edge".into(), ..q.clone() });
+            let asks = w.bench_asks().filter(|b| b.jobs.iter().any(|j| j.can.is_ok() && j.work != gem_core::craft::Work::Snuff)).map(|b| gem_core::Prompt { text: if b.jobs.iter().any(|j| j.can.is_ok() && matches!(j.work, gem_core::craft::Work::Mould(_) | gem_core::craft::Work::Heat)) { "Choose: an edge, or an arm" } else { "Choose what to do with your edge" }.into(), ..q.clone() });
             // Never over a face.
             let faced = w.mobs.iter().any(|m| gem_core::folk::is(m.kind) && (m.x - q.x).hypot(m.y - q.y) < 0.3);
             self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), aside, if faced { ctx.h * 0.2 } else { 19. });
