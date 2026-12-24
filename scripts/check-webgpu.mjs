@@ -2,7 +2,7 @@
 // Checks everything the built game asks of WebGPU, without WebGPU. A page plays itself with a stand-in that draws nothing and
 // writes down every call; the list is then made again on Google's Dawn, what Chrome has inside, on its backend that draws
 // nothing either. So shaders, pipelines against their layouts, vertex buffers, targets, bind groups and draws are all looked at.
-//   npm run check:webgpu [-- --seconds 12] [--port N]      after a build; plays dist/
+//   npm run check:webgpu [-- --seconds 12] [--port N]      after a build; plays dist/, and refuses an old one unless --as-built
 // No graphics card is used, and nothing is drawn in its place: Chrome is not even let near 3D.
 // It says nothing of how it looks or how fast it is, and Dawn here is not to the day the one in somebody's browser.
 import { spawn } from 'node:child_process';
@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from './browser-safety.mjs';
 import { dawn } from './dawn.mjs';
 import { freePort } from './free-port.mjs';
+import { mustBeFresh } from './fresh-dist.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (name, or) => { const i = process.argv.indexOf(name); return i < 0 ? or : process.argv[i + 1]; };
@@ -110,6 +111,7 @@ async function again(calls, adapter) {
 const adapter = await (await dawn()).requestAdapter();
 const limits = {};
 for (const k in adapter.limits) if (typeof adapter.limits[k] === 'number') limits[k] = adapter.limits[k];
+mustBeFresh(root);
 const server = spawn(process.execPath, [path.join(root, 'scripts/build-web.mjs'), '--no-build', '--serve', String(port)], { stdio: 'ignore', windowsHide: true });
 let browser, bad = true;
 try {

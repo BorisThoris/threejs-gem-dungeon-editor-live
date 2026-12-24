@@ -31,8 +31,8 @@ impl Haven {
     pub fn wavers(&self) -> bool { self.holds && !self.asks.all() }
 }
 
-/// Means harm, awake or not. A Reaper that has sat down has not come for anybody.
-fn foe(m: &Mob) -> bool { !m.gone && m.mode != Mode::Dead && (m.kind == MobKind::Sentry || m.kind == MobKind::Reaper && m.mode != Mode::Kneel || m.fightable() && !crate::appetite::small(m.kind)) }
+/// Means harm, awake or not. People do not, and a Reaper that has sat down has not come for anybody.
+fn foe(m: &Mob) -> bool { !m.gone && m.mode != Mode::Dead && (m.kind == MobKind::Sentry || m.kind == MobKind::Reaper && m.mode != Mode::Kneel || m.fightable() && !crate::folk::is(m.kind) && !crate::appetite::small(m.kind)) }
 /// Is after somebody now.
 fn hunts(m: &Mob) -> bool { foe(m) && matches!(m.mode, Mode::Chase | Mode::Windup | Mode::Attack) }
 
@@ -133,7 +133,8 @@ impl World {
         if h.holds != was.holds {
             self.sim.dirty = true;
             self.emit(if h.holds { Ev::HavenHolds } else { Ev::HavenGoes }, x, y, 0.);
-            if h.holds && !std::mem::replace(&mut self.haven.told, true) { self.say("You are safe in here while the door is shut and the fire burns. Stay too long, and something will come for you."); }
+            // Above, nothing comes.
+            if h.holds && !self.is_above() && !std::mem::replace(&mut self.haven.told, true) { self.say("You are safe in here while the door is shut and the fire burns. Stay too long, and something will come for you."); }
             if !h.holds && !h.asks.empty && h.room == here { self.say("You are not alone in here any more."); }
         }
         if h.wavers() && !was.wavers() && h.room == here {

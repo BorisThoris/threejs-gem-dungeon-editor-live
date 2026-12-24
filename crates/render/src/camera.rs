@@ -25,7 +25,8 @@ pub struct Camera {
     pub kick: f32, kick_v: f32, /// Knocked aside by a blow.
     pub knock: f32, dash: f32, fall: f32,
     /// How fast the view is turning, smoothed; the hands lag behind it.
-    pub swing: (f32, f32),
+    pub swing: (f32, f32), /// Nothing is added to the view that only moves it.
+    pub calm: bool,
 }
 
 impl Camera {
@@ -37,10 +38,11 @@ impl Camera {
     pub fn follow(&mut self, w: &World, view: View, alpha: f32, dt: f32, bob: bool) {
         let p = &w.player;
         let (x, y) = (mix(p.px, p.x, alpha), mix(p.py, p.y, alpha));
-        let ground = w.floor.ground_at(x, y);
+        let ground = if w.floor.tall { mix(p.pz, p.z, alpha) } else { w.floor.ground_at(x, y) };
         if !self.placed || (x - self.eye[0]).hypot(y - self.eye[1]) > 4. { (self.placed, self.ground, self.yaw, self.pitch, self.fall) = (true, ground, view.yaw, view.pitch, 0.); }
         let k = |rate: f32| 1. - (-dt * rate).exp();
-        self.ground += (ground - self.ground) * k(14.);
+        // Steps are smoothed over; a fall is not.
+        self.ground += (ground - self.ground) * k(if p.vz != 0. { 45. } else { 14. });
         if dt > 0. {
             let to = (turn(self.yaw, view.yaw) / dt, (view.pitch - self.pitch) / dt);
             self.swing.0 += (to.0.clamp(-9., 9.) - self.swing.0) * k(12.);
@@ -58,9 +60,11 @@ impl Camera {
         self.fall += ((p.act == Act::Dead) as u8 as f32 - self.fall) * k(3.5);
         let rock = if bob { self.gait } else { 0. };
         let s = (self.stride * TAU / 2.).sin();
-        self.eye = [x, y, self.ground + mix(EYE_H, 0.3, self.fall) + (s * s - 0.5) * 0.055 * rock];
+        // Down on the bad leg, every other step.
+        let limp = w.player.wounds.of(gem_core::wounds::Ail::Leg) * s.max(0.).powi(2) * if self.calm { 0. } else { rock };
+        self.eye = [x, y, self.ground + mix(EYE_H, 0.3, self.fall) + (s * s - 0.5) * 0.055 * rock - limp * 0.06];
         let side = if bob { p.vy * self.yaw.cos() - p.vx * self.yaw.sin() } else { 0. };
-        let lean = (self.stride * TAU / 2.).cos() * 0.0035 * rock + self.knock * 0.09 + self.fall * 0.5 + side * 0.0012;
+        let lean = (self.stride * TAU / 2.).cos() * 0.0035 * rock + limp * 0.02 + self.knock * 0.09 + self.fall * 0.5 + side * 0.0012;
         self.aim(self.yaw, self.pitch + self.kick, lean);
     }
 

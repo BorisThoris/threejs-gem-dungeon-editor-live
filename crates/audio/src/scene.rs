@@ -2,6 +2,10 @@
 //! `World` to a `Scene`, a small plain value that crosses to the audio callback once a frame and that tests can write
 //! by hand.
 
+#[path = "around.rs"]
+pub mod around;
+use crate::answers;
+use crate::taps::{TAPS, Tap};
 use crate::held::{HUMS, Hum, Level, OFF};
 use crate::score::{Cue, Piece};
 use crate::voice::Place;
@@ -14,11 +18,14 @@ use gem_core::{LightKind, Mode, Phase, View, World};
 
 /// The room's own sound: seconds to die away, the corner its walls damp above, and how much of it there is.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Room { pub t60: f32, pub damp: f32, pub wet: f32 }
+pub struct Room { pub t60: f32, pub damp: f32, pub wet: f32, /// Seconds that what is low takes: walls of board keep it, walls of stone do not.
+    pub low: f32 }
+impl Default for Room { fn default() -> Room { around::OPEN } }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Scene {
-    pub held: [Level; HUMS], pub room: Room, pub cue: Cue, /// gem_core::map::Biome as a number.
+    pub held: [Level; HUMS], pub room: Room, /// What the nearest faces give back first.
+    pub taps: [Tap; TAPS], pub cue: Cue, /// gem_core::map::Biome as a number.
     pub biome: u8, pub alarm: f32, /// How full the player is of ether, 0..1.
     pub ether: f32,
     /// The world is running: false when paused, or when there is none.
@@ -27,7 +34,7 @@ pub struct Scene {
 }
 impl Scene {
     pub fn empty() -> Scene {
-        Scene { held: [OFF; HUMS], room: Room { t60: 1., damp: 4000., wet: 0.5 }, cue: Cue { piece: Piece::Title, tension: 0., chase: false, fight: false, rage: false }, biome: 1, alarm: 0., ether: 0., live: false, paused: false, volume: 1., music: 1. }
+        Scene { held: [OFF; HUMS], room: Room { t60: 1., damp: 4000., wet: 0.5, low: 1. }, taps: [Tap::default(); TAPS], cue: Cue { piece: Piece::Title, tension: 0., chase: false, fight: false, rage: false }, biome: 1, alarm: 0., ether: 0., live: false, paused: false, volume: 1., music: 1. }
     }
 }
 
@@ -36,7 +43,9 @@ impl Scene {
 pub struct Ears { walk: Field, deaf: Vec<bool>, floor: (u32, u32, i32), stale: f32, chase: f32, fight: f32, at: (f32, f32), yaw: f32,
     /// Frames until the loose grains are gone through again, and the tiles round the player they are sorted into.
     sift: u32, tiles: Vec<Heap>, corner: (i32, i32), fallen: Heap, /// Where most of the creeping ones are, and where the falling ones have just come to rest.
-    swarms: [Heap; 3], rain: Heap }
+    swarms: [Heap; 3], rain: Heap, /// What the place answers, and which faces of it first.
+    around: Room, faces: [answers::Echo; TAPS], /// What each room answers by itself, how much of the floor could not be seen through then, and seconds until it is asked again.
+    says: Vec<Room>, shut: usize, asks: f32 }
 
 /// Some grains in one place: how many, the middle of them, and the share that the lantern holds still.
 #[derive(Clone, Copy, Default, Debug)]
@@ -51,6 +60,8 @@ impl Heap {
 const SLICES: u32 = 12;
 const WIDE: i32 = 23;
 
+/// Seconds between two times that every room is asked what it answers, if nothing has opened or shut.
+const ASKS: f32 = 3.;
 /// How far down a corridor anything can be heard at all, in tiles.
 const EARSHOT: u16 = 44;
 
@@ -61,11 +72,17 @@ impl Ears {
         self.stale -= dt;
         let key = (f.seed, f.depth, f.w);
         if self.stale > 0. && key == self.floor { return; }
-        if key != self.floor { self.walk = Field::new(f); self.floor = key; }
+        if key != self.floor { self.walk = Field::new(f); self.floor = key; self.asks = 0.; }
         self.stale = 0.1;
         self.deaf.clear();
         self.deaf.extend(f.flags.iter().map(|g| g & OPAQUE != 0));
         self.walk.flood(x, y, &self.deaf, EARSHOT);
+        // It goes over the whole floor: when a door moves or a wall falls, and now and then for what has been carried about.
+        let shut = self.deaf.iter().filter(|d| **d).count();
+        self.asks -= 0.1;
+        if self.asks <= 0. || shut != self.shut { (self.asks, self.shut, self.says) = (ASKS, shut, answers::rooms(f).iter().map(answers::tuned).collect()); }
+        self.around = around::around(f, &self.walk, usize::try_from(f.room_of(x, y)).ok(), &self.says);
+        self.faces = answers::faces(f, x, y);
     }
 
     /// How something at (x, y) reaches the player: straight, round corners and down passages, or through stone.
@@ -164,10 +181,10 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     ears.attend(f, p.x, p.y, view.yaw, dt);
 
     let here = usize::try_from(p.room).ok().and_then(|i| f.rooms.get(i));
-    let (biome, area) = here.map_or((1, 14.), |r| (r.biome as u8, (r.w * r.h) as f32));
+    let biome = here.map_or(1, |r| r.biome as u8);
     s.biome = biome;
-    // Out of doors nothing comes back but a little off the walls and the crags.
-    s.room = if f.under_sky(p.x, p.y) { Room { t60: 0.5, damp: 1800., wet: 0.1 } } else { room(biome, area) };
+    s.room = ears.around;
+    s.taps = ears.faces.map(|e| { let [_, mid, high] = e.left; Tap { late: e.late, gain: mid, pan: if e.from.is_nan() { 0. } else { 0.8 * (e.from - ears.yaw).sin() }, cut: 1500. + 9000. * (high / mid.max(1e-3)).min(1.).powi(2) } });
     s.alarm = w.alarm;
     s.ether = (p.ether / ETHER_MAX).clamp(0., 1.);
     s.live = playing;
@@ -294,9 +311,10 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     s
 }
 
-/// Size and stuff of a room, as reverberation.
+/// Size and stuff of a room by nothing but a number for each: for tests, and for sounds that are in no world.
 pub fn room(biome: u8, area: f32) -> Room {
     let size = (area.max(4.).sqrt() / 14.).clamp(0.2, 1.4);
     let (long, damp, wet) = match biome { 0 => (0.55, 2600., 0.34), 2 => (0.8, 2000., 0.36), 3 => (3., 4600., 0.75), 4 => (1.3, 2400., 0.45), 5 => (1.7, 5200., 0.55), _ => (1.5, 4200., 0.55) };
-    Room { t60: long * (0.35 + 0.75 * size), damp, wet: wet * (0.75 + 0.25 * size) }
+    let t60 = long * (0.35 + 0.75 * size);
+    Room { t60, damp, wet: wet * (0.75 + 0.25 * size), low: t60 }
 }

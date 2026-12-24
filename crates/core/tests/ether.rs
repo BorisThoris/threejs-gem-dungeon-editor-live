@@ -311,7 +311,7 @@ fn what_the_warden_took_is_not_left_behind_on_the_stairs() {
         let m = &mut w.mobs[0];
         (m.kind, m.hp, m.max_hp, m.x, m.y) = (MobKind::Warden, 99, 99, x + a.cos() * 2.6, y + a.sin() * 2.6);
         m.set(Mode::Chase);
-        (w.player.lives, w.player.ether) = (9, 50.);
+        (w.player.lives, w.player.max_lives, w.player.ether) = (9, 9, 50.);
         still(&mut w, 0.5);
         assert!(w.player.ether < 48.);
         w.phase = Phase::Crossroads;
