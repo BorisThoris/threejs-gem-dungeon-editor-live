@@ -274,10 +274,10 @@ figures! {
     Wick
     /// Of coal; empty with `Dead`.
     Scuttle
-    /// Parts of machines: see `machines`.
-    Wallbow Sinker Line LineBend
     /// What a miner digs with, by itself.
     WPick
+    /// Parts of machines: see `machines`.
+    Wallbow Sinker Line LineBend
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
