@@ -1,4 +1,4 @@
-//! Runs on tape: `record <file> [--seed N] [--delver N] [--steps N]` has the bot play one, `play <file> [--to STEP]` does it all
+//! Runs on tape: `record <file> [--seed N] [--delver N] [--steps N] [--yard]` has the bot play one, from the first floor or from the yard, `play <file> [--to STEP]` does it all
 //! again and says where it stands and where it parts from the tape, `compare <file> <file>` says where two of them part.
 
 use gem_core::bot::Bot;
@@ -9,10 +9,10 @@ use std::time::Instant;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let word = |i: usize| args.get(i).unwrap_or_else(|| stop("record <file> [--seed N] [--delver N] [--steps N] | play <file> [--to STEP] | compare <file> <file>"));
+    let word = |i: usize| args.get(i).unwrap_or_else(|| stop("record <file> [--seed N] [--delver N] [--steps N] [--yard] | play <file> [--to STEP] | compare <file> <file>"));
     let number = |name: &str, or: u32| args.iter().position(|a| a == name).map_or(or, |i| args.get(i + 1).and_then(|n| n.parse().ok()).unwrap_or_else(|| stop(&format!("{name} wants a number"))));
     match &word(0)[..] {
-        "record" => record(word(1), number("--seed", 7), number("--delver", 0), number("--steps", 5 * 60 * 60)),
+        "record" => record(word(1), number("--seed", 7), number("--delver", 0), number("--steps", 5 * 60 * 60), args.iter().any(|a| a == "--yard")),
         "play" => play(&load(word(1)), number("--to", u32::MAX)),
         "compare" => compare(&load(word(1)), &load(word(2))),
         what => stop(&format!("no such thing as {what}")),
@@ -23,10 +23,10 @@ fn load(file: &str) -> Tape { Tape::from_text(&std::fs::read_to_string(file).unw
 fn stands(w: &World) -> String { let p = &w.player; format!("{:?} on floor {} of cycle {} at {:.3},{:.3}, {:.1}s in, {} gems, {} lives, {} creatures, {} grains", w.phase, w.depth, w.cycle, p.x, p.y, w.time, p.gems, p.lives, w.mobs.len(), w.grains.len()) }
 fn parts(p: &Parted) -> String { if p.to == 0 { format!("before the first step: {}", p.parts.join(", ")) } else { format!("between step {} and step {} ({:.1}s to {:.1}s): {}", p.from, p.to, p.from as f32 * DT, p.to as f32 * DT, p.parts.join(", ")) } }
 
-fn record(file: &str, seed: u32, delver: u32, steps: u32) {
+fn record(file: &str, seed: u32, delver: u32, steps: u32, yard: bool) {
     let delver = Delver::from_index(delver as usize).unwrap_or_else(|| stop("no such delver"));
-    let start = Start::New { seed, delver };
-    let (mut w, mut bot) = (World::new(seed, delver), Bot::new(true));
+    let start = if yard { Start::Above { seed, delver, open: 0 } } else { Start::New { seed, delver } };
+    let (mut w, mut bot) = (start.world().expect("a run"), Bot::new(true));
     let mut r = Recorder::new(start, &w).expect("a run");
     let mut took = 0.;
     for _ in 0..steps {
