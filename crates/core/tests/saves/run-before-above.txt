@@ -1,0 +1,1 @@
+gem1 seed=1 cycle=0 depth=2 delver=1 lives=3 max=3 gems=0 oil=60 lamp=1 slots=16 weapon=0 weapons=0,3 items= known=12 relics=0 charge=0,0,0,0,2,1,1,2,0,2,1,0,1 deeds= taken=1 spent=0 lost=0 kills=0 rooms=6 seconds=23.799809 lore=1 books=0 charges=6 ether=0 stolen=0

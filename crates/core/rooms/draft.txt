@@ -1,0 +1,4 @@
+# The lab's own spare room: what the page `room` begins with, and where it keeps what was made there.
+line Somebody left this half furnished.
+put Tub, near sleeper 2, as tub
+put Table, by wall
