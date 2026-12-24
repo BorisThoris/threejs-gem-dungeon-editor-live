@@ -965,6 +965,48 @@ pub mod wounds {
     pub const SEARING_BURNS: f32 = 0.5;
 }
 
+/// What a stuff that has taken a place in the player costs, does and wears by. What it is like stands in the bank. See `crate::limbs`.
+pub mod limbs {
+    /// Grains in a whole limb, and the ether that makes them one. Below this share the mould fills it up again.
+    pub const TAKES: u16 = 400;
+    pub const ETHER: f32 = 30.;
+    pub const MENDS_UNDER: f32 = 0.75;
+    /// How much further the player is heard for a limb as heavy as a whole one of iron.
+    pub const CLANKS: f32 = 0.25;
+    /// The harm a fist does for each time it is as heavy as stone, and at the most.
+    pub const FIST: f32 = 0.7;
+    pub const FIST_MOST: i32 = 3;
+    /// The share of a limb that a blow of a sword's weight takes off it if it were as soft as flesh; and how much more off what
+    /// does not ring. From this weight on, what is brittle breaks off whole.
+    pub const CHIPS: f32 = 0.4;
+    pub const CRUMBLES: f32 = 2.;
+    pub const HEAVY: f32 = 1.5;
+    /// The share that is eaten by a splash, by a blow into somebody full of it, and in a second of standing in it.
+    pub const SPLASHED: f32 = 0.25;
+    pub const WETTED: f32 = 0.08;
+    pub const STEEPED: f32 = 0.1;
+    /// How much of the player's arms is covered by a whole skin of something.
+    pub const SKIN_COVERS: f32 = 0.6;
+    /// How far apart the three on a slab lie, the grains of a handful thrown on it, and of the dust each leaves. Looking lower or
+    /// higher than this (as a pitch) chooses the legs and the skin.
+    pub const HEAPS_APART: f32 = 0.3;
+    pub const HANDFUL: u16 = 100;
+    pub const CRUMBS: u16 = 40;
+    pub const LOOKS_DOWN: f32 = -0.75;
+    pub const LOOKS_UP: f32 = 0.1;
+    /// How much is spilt of what runs in the player when a blow opens them, for each heart it takes, in the measure of `World::pour`;
+    /// how far towards whoever struck; and the share of it that is gone with that.
+    pub const SPILLS: f32 = 0.5;
+    pub const SPURTS: f32 = 0.6;
+    pub const SPENT: f32 = 0.06;
+    /// The share that fire takes off what burns, each time it burns the player.
+    pub const SCORCHED: f32 = 0.2;
+    /// Seconds of warning before two stuffs in one body do anything to it.
+    pub const WARNS: f32 = 6.;
+    /// How far a charge jumps to metal, in tiles.
+    pub const JUMPS: f32 = 1.;
+}
+
 /// How a blow meets iron. What a weapon does is `gem_matter::arms`; what each stuff gives way to is in the bank.
 pub mod blows {
     /// With this share of it sharp a weapon cuts iron as well as it ever will.
