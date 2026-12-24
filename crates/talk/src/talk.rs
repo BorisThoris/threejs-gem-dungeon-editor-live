@@ -22,6 +22,8 @@ pub const AGAIN: f64 = 600.;
 /// Letters without which a line that was cut off is no line, and seconds that anything urgent is let have.
 const HEARD: usize = 9;
 const HAS: f64 = 0.8;
+/// Seconds of nothing after a talk before the next begins.
+const LANDS: f64 = 3.5;
 /// Those whose turn it could be are as good as each other within this much.
 const TIES: f32 = 0.25;
 
@@ -81,8 +83,8 @@ impl Talk {
     fn dice(&self, why: &str) -> Rng { Rng::named(self.seed, &format!("talk/{}/{why}", self.run)) }
     pub fn who(&mut self, who: Who) -> Option<&mut Speaker> { self.folk.iter_mut().find(|s| s.who == who) }
     pub fn talking(&self, t: f64) -> bool { self.now.as_ref().is_some_and(|l| t < l.end) }
-    /// Nothing is being said and nothing is about to be.
-    pub fn quiet(&self, t: f64) -> bool { !self.talking(t) && self.cues.is_empty() }
+    /// Nothing is being said, nothing is about to be, and the last of it has had time to land.
+    pub fn quiet(&self, t: f64) -> bool { !self.talking(t) && self.cues.is_empty() && self.done.last().is_none_or(|l| t - l.end > LANDS) }
 
     /// How good a thing this is to say for somebody now; nothing if it is not.
     fn score(&self, r: usize, s: &Speaker, t: f64, on: &str) -> Option<f32> {
@@ -148,6 +150,9 @@ impl Talk {
         let Some(l) = &mut self.now else { return false };
         let full: Vec<char> = l.text.chars().collect();
         let left = l.spoken(t).max(1);
+        // Nobody answers what was not finished.
+        let who = l.who;
+        self.cues.retain(|c| c.not != Some(who) || c.due <= t);
         l.end = t;
         if left >= full.len().saturating_sub(2) { return false; }
         // They had only drawn breath: nothing was said, and nothing is written.
@@ -163,7 +168,8 @@ impl Talk {
         if self.room == 0 { self.hushes += 1; return; }
         let row = &RULES[r].row;
         if self.talking(t) && let Some(now) = &self.now {
-            if row.haste > now.haste && (now.haste < 1. || t - now.at >= HAS) { self.cut(t); }
+            // Nobody cuts off themselves.
+            if row.haste > now.haste && now.who != self.folk[who].who && (now.haste < 1. || t - now.at >= HAS) { self.cut(t); }
             else if now.end + 0.1 - c.since < STALE { let due = now.end + 0.1; self.push(due, c.since, &c.on, c.not, c.way); return; }
             else { self.hushes += 1; return; }
         }

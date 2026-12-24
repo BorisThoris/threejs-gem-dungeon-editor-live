@@ -107,15 +107,15 @@ fn what_is_urgent_cuts_off_what_is_not() {
     let mut t = two(1);
     t.cue(0., "quiet");
     let first = t.now.clone().expect("something to say");
-    t.who(Who::Four).unwrap().learns(Fact::YouAt, Val::W("you"), 1., Sense::Sight);
-    t.cue(1., "saw");
+    t.who(Who::Four).unwrap().learns(Fact::YouAt, Val::W("you"), 0.6, Sense::Sight);
+    t.cue(0.6, "saw");
     assert_eq!(t.now.as_ref().unwrap().id(), "there");
     assert!(t.done[0].cut && t.done[0].text.ends_with('\u{2014}') && first.text.starts_with(t.done[0].text.trim_end_matches('\u{2014}')));
     // And what has waited too long is not said any more.
     let hushes = t.hushes;
-    t.who(Who::Four).unwrap().learns(Fact::YouLamp, Val::Yes, 1.1, Sense::Sight);
+    t.who(Who::Four).unwrap().learns(Fact::YouLamp, Val::Yes, 0.7, Sense::Sight);
     t.now.as_mut().unwrap().end = 9.;
-    t.cue(1.1, "dark");
+    t.cue(0.7, "dark");
     assert_eq!(t.hushes, hushes + 1);
 }
 
