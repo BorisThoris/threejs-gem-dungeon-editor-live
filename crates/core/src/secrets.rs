@@ -76,7 +76,7 @@ pub struct Secrets {
     pub hollows: Vec<Hollow>, pub stowed: Vec<Stowed>, pub seams: Vec<Seam>, pub scenes: Vec<Scene>,
     pub frozen: Vec<Frozen>, pub mouth: Option<Mouth>,
 }
-crate::pack::pack!(Secrets { hollows, stowed, seams, scenes, frozen });
+crate::pack::pack!(Secrets { hollows, stowed, seams, scenes, frozen, mouth });
 impl Secrets {
     pub fn inside(&self, thing: usize) -> Option<What> { self.stowed.iter().find(|s| s.thing == thing).map(|s| s.what) }
     /// Nothing in a room that tells something changes until somebody has seen it.

@@ -31,6 +31,8 @@ pub struct Mouth {
     pub purse: f32, pub had: u32,
     hums: f32, spat: f32,
 }
+crate::pack::pack_all!(Likes);
+crate::pack::pack!(Mouth { seam, out, room, likes, like, purse, had, hums, spat });
 impl Mouth {
     pub fn lip(&self) -> (f32, f32) { (self.seam.0 as f32 + 0.5 + self.out.0 as f32 * 0.6, self.seam.1 as f32 + 0.5 + self.out.1 as f32 * 0.6) }
 }
