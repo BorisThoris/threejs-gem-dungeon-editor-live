@@ -34,7 +34,7 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
     // Which two colours, the dark one first, how far from one to the other, and how light.
     var dark = PATH_DARK; var much = k; var light = 1.0;
     switch kind {
-        case 1u: { return meadow(at, broad - DEEP * rich, fine, k, b); }
+        case 1u: { return meadow(at, broad - DEEP * rich, fine, k, b) * gleam(at); }
         case 2u: { return mix(mix(tint(WOOD_DARK, b), tint(WOOD_LIGHT, b), k), mix(tint(LITTER_DARK, b), tint(LITTER_LIGHT, b), k), floor(clamp((broad - 0.4) * 2.6, 0.0, 1.0) * 3.0 + fine * 0.8) / 3.8).rgb; }
         case 3u: { dark = SAND_DARK; much = 0.35 + 0.65 * k * (0.7 + 0.3 * broad); }
         case 4u: {
@@ -89,12 +89,16 @@ fn shore(m: Mid, by: u32, e: vec4f, ao: f32) -> Seen {
     // Which way it really faces, for rock that is not square to the tiles.
     var facing = cross(dpdx(m.at), dpdy(m.at));
     facing = facing * sign(dot(facing, g.eye.xyz - m.at)) / max(length(facing), 1e-9);
+    // Holes in it have a page, and that has to know here how it is squeezed.
+    let uv = on_wall(m.at, w.out_, LOWEST); let size = vec2f(textureDimensions(wall_color));
+    let fine = squeeze(dpdx(uv) * size, dpdy(uv) * size).fine;
     var s = Seen(vec3f(0.0), w.out_, 0.0, 0.0, false);
     if (kind == 6u) { s = shore(m, by, e, ao); }
     else {
         s.color = lies(earth(m, wall, vec2f(dot(m.at, w.side), m.at.z), kind == 1u), m.at, select(1.0, 0.4, wall)).rgb * worn(m, wall, w.side);
         s.n = lies_to(m, wall, w, facing);
-        if (wall) { let k = broken(m.at, w.out_, s.color, s.n); s.color = k.color; s.n = k.n; }
+        // Earth and rock are stone inside.
+        if (wall) { let k = broken(m.at, w.out_, 1, vec2f(fine / size.x, 0.0), vec2f(0.0, fine / size.y), s.color, s.n); s.color = k.color; s.n = k.n; }
         if (kind == 1u) { s.color *= 0.8; }
         if (wall || kind == 1u) { s.color = sooted(m, wall, w, e.w, ao, s.color).rgb; }
         s.color *= ao;
