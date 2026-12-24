@@ -76,6 +76,14 @@ pub(crate) const LEAVES: u32 = 1 << 28;
 const SHIELDS: u32 = 1 << 27;
 /// And flames that are not drawn clear of those on things: the rules' lights, and heaps that burn.
 const UNSEEN: u64 = 1 << 40;
+/// And of a floor that burns, by its tile.
+const FLOOR: u64 = 1 << 31;
+/// How much of a tile that burns is alight at once, how far from its middle, how many of its grains a flame has there, and how many tiles
+/// may have that many.
+const TILE: f32 = 0.24;
+const TILE_WIDE: f32 = 0.42;
+const TILE_FINE: f32 = 0.42;
+const TILES_FINE: f32 = 9.;
 const LOOSE: u64 = 1 << 41;
 
 /// Light on the hand that holds it, before the lamp's own strength.
@@ -102,6 +110,7 @@ impl Scene {
         (self.movers, self.under) = ([[0.; 4]; 8], [[0.; 4]; 4]);
         self.near.begin();
         self.fires(s);
+        self.floor_fires(s, m);
         self.glowing.clear();
         if let Some(w) = s.world {
             // The player throws a shadow like anybody else, just not from the lamp in their own hand.
@@ -441,6 +450,7 @@ impl Scene {
                 // Pictures on the ground and on the walls.
                 Stairs => self.hang(atlas.rect(Sprite::Stairs, 0, 0, 0), x, y, g, t.face, PLAINLY),
                 Writing => self.hang(atlas.rect(Sprite::Writing, 0, 0, 0), x, y, g, t.face, PLAINLY),
+                Slab if gem_core::ground::dug(t) => {}
                 Slab if t.state < gem_core::ground::HOLE => self.lay(atlas.rect(Sprite::Flag, (t.state > 0) as usize, 0, 0), x, y, g, PLAINLY),
                 Flag => self.lay(atlas.rect(Sprite::Flag, t.state.min(2) as usize, 0, 0), x, y, g, PLAINLY),
                 Plate => self.plate(s, t, g, atlas),
@@ -448,7 +458,7 @@ impl Scene {
                 Bars if s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(still(gem_core::cages::made(t), [x, y, g + gem_core::cages::lift(t)], t.face)),
                 Banner => out.put(Pose { t: s.time * 0.35 + x, ..still(Figure::Banner, [x, y, g], t.face) }),
                 Shopkeeper => out.put(Pose { t: s.time * 0.6, ..still(Figure::Shopkeeper, [x, y, g], t.face) }),
-                _ if self.flames.has(t.id as u64) => self.flames.draw(t.id as u64, s.cam.fwd, 1., &mut out.live),
+                _ if self.flames.has(t.id as u64) => self.flames.draw(t.id as u64, s.cam.eye, 1., &mut out.live),
                 Vein if veins => { let o = t.out(); self.glint(s, x + o.0 * 0.2, y + o.1 * 0.2, g + 1.25, t.id, 0.55, 6., [130, 235, 255], 1.); }
                 // One that has been struck has a body, and is drawn with those.
                 Spikes if t.state >= 2 && s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(Pose { act: Act::Open, t: (t.t / 0.09).min(1.), ..still(Figure::Spikes, [x, y, g], 0.) }),
@@ -619,12 +629,28 @@ impl Scene {
             let mid = turn.go(mid);
             let at = [at[0] + mid.0, at[1] + mid.1, at[2] + if bed.is_empty() { 0.05 } else { mid.2 }];
             let fine = if far > 7. { 0.38 } else { 1. };
-            self.flames.burn(&Source { key: t.id as u64, fuel, air: s.world.map_or(1., |w| w.air_for(t.x, t.y)), at, bed: &self.bed, draught: drawn(s, t.x, t.y), restless: if s.even { 0. } else { sways(s, t.x, t.y) }, fine, gathers: 1. }, s.flames());
+            self.flames.burn(&Source { key: t.id as u64, fuel, air: s.world.map_or(1., |w| w.air_for(t.x, t.y)), at, bed: &self.bed, draught: drawn(s, t.x, t.y), restless: if s.even { 0. } else { sways(s, t.x, t.y) }, fine, row: 0 }, s.flames());
+        }
+    }
+    /// A floor that burns does so in tongues like anything else, of whatever lies on it. A great fire is drawn in fewer and larger grains.
+    fn floor_fires(&mut self, s: &Shot, out: &mut Grains) {
+        let Some(w) = s.world else { return };
+        let eye = s.cam.eye;
+        let near = |f: &&gem_core::Fire| (f.x as f32 + 0.5 - eye[0]).hypot(f.y as f32 + 0.5 - eye[1]) < 20.;
+        let fine = TILE_FINE * (TILES_FINE / w.fires.iter().filter(near).count().max(1) as f32).min(1.);
+        for f in w.fires.iter().filter(near) {
+            let (x, y) = (f.x as f32 + 0.5, f.y as f32 + 0.5);
+            let of = w.pools.at(x, y).map(|p| p.0).filter(|p| light::flame(*p).is_some()).unwrap_or(gem_matter::Stuff::Wood);
+            let key = FLOOR | (f.y * s.floor.w + f.x) as u64;
+            let at = [x, y, s.level.ground_at(x, y) + 0.03];
+            let fuel = burning::Fuel { of, much: TILE * f.heat.max(0.05), wide: TILE_WIDE, on: None };
+            self.flames.burn(&Source { key, fuel, air: w.air_for(x, y), at, bed: &[], draught: drawn(s, x, y), restless: if s.even { 0. } else { sways(s, x, y) }, fine, row: 0 }, s.flames());
+            if s.cam.sees([x, y, at[2] + 0.5], 1.) { self.flames.draw(key, eye, 1., &mut out.live); }
         }
     }
     /// The same for one whose flame is behind glass, or drawn by something else: how bright it is now, and where its middle is.
     fn unseen(&mut self, s: &Shot, key: u64, at: V3, wide: f32, restless: f32) -> (f32, (f32, f32)) {
-        self.flames.burn(&Source { key, fuel: burning::Fuel { of: gem_matter::Stuff::Oil, much: 1., wide, on: None }, air: 1., at, bed: &[], draught: (0., 0.), restless, fine: 0.25, gathers: 1. }, s.flames());
+        self.flames.burn(&Source { key, fuel: burning::Fuel { of: gem_matter::Stuff::Oil, much: 1., wide, on: None }, air: 1., at, bed: &[], draught: (0., 0.), restless, fine: 0.25, row: 0 }, s.flames());
         self.flames.light(key).unwrap_or((1., (0., 0.)))
     }
 
@@ -872,6 +898,13 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
         Dart => open(Figure::DartPlate, (t.state > 0) as u8 as f32), Plate => open(Figure::Plate, t.on as u8 as f32), Chest => open(Figure::Chest, t.on as u8 as f32),
         Brazier => Pose { dead: !t.on, ..still(Figure::Brazier, at, t.face) }, Font => Pose { dead: t.on, ..still(Figure::Font, at, t.face) },
         Torch => still(Figure::Torch, at, t.face),
+        Wallbow => {
+            // One lies before the string, and the rest over it.
+            let o = t.out();
+            for k in 0..t.v { let d = if k == 0 { gem_matter::machines::BOLT_OUT } else { gem_matter::machines::BOLT_OUT - 0.03 }; to.push(still(Figure::DartBolt, [at[0] + o.0 * d, at[1] + o.1 * d, at[2] + gem_matter::machines::BOLT_H + if k == 0 { 0. } else { 0.01 + 0.09 * k as f32 }], t.face)); }
+            open(Figure::Wallbow, gem_core::machines::drawn(t))
+        }
+        Sinker => open(Figure::Sinker, t.t), Line => still(gem_core::machines::made(t), at, t.face),
         // Its chain runs in a groove to the bars it lifts.
         Scale => {
             for k in 0..(t.t - 0.5).round().max(0.) as i32 { let d = 0.47 + k as f32; to.push(still(Figure::Chain, [at[0] + t.face.cos() * d, at[1] + t.face.sin() * d, at[2]], t.face)); }

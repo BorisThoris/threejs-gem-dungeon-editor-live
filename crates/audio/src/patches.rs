@@ -66,7 +66,7 @@ pub fn manner(ev: Ev) -> Manner {
         WardenSwing | WardenStagger | WardenRout | WardenLoses | WardenReturns | KeeperSwing | KeeperKneels | KeeperRises | BossStrike | BossBeat => (7, 8., 0.25),
         Grind | Ratchet | Slosh => (5, 7., 0.1),
         GroundGives | Lands => (7, 7., 0.25),
-        GroundCracks | TrapBreaks | TrapJams | BarsGive | PanMoves => (6, 6., 0.1),
+        GroundCracks | TrapBreaks | TrapJams | BarsGive | PanMoves | BowDraws => (6, 6., 0.1),
         Seethe | Shiver | Rustle | Clatter => (5, 7., 0.1),
         CrownLoses | CrownReels => (8, 9., 0.4),
         Cry | Click | Clamp => (4, 6., 0.),
@@ -80,7 +80,7 @@ pub fn manner(ev: Ev) -> Manner {
         SentryAlarm | HarrierCome | HarrierDive | SentrySees | BoneRise => (7, 7., 0.25),
         GrateDrop | GrateBreak | BarHit | Smash | BatsBurst | Rattle | Echo | WallOpen | WallFall | PillarGives | RoofFall | DoorFall | FlagFall | ArenaStart => (6, 7., 0.2),
         AlarmUp | HeatUp | FloorStart | Descend | DeedDone => (6, 0., 0.2),
-        Hit | Kill | HarrierDown | BoneDown | BoneSwing | Gather | Looms | ThiefCome | ThiefTakes | ThiefCaught | ThiefAway | SnareSprung | SpikesUp | Dart | Puff => (6, 6., 0.1),
+        Hit | Kill | HarrierDown | BoneDown | BoneSwing | Gather | Looms | Thrown | ThiefCome | ThiefTakes | ThiefCaught | ThiefAway | SnareSprung | SpikesUp | Dart | Puff => (6, 6., 0.1),
         Step => (2, 4., 0.),
         Tread => (3, 4.5, 0.),
         Land => (5, 6., 0.),
@@ -726,6 +726,13 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         // The spring pulls, and something holds it.
         TrapJams => { k.hit(Iron, 760., 0.7, 0.07, 0.35, 0.); k.creak(130., 95., 1100., 0.35, 0.35, 0.03); k.hit(Iron, 300., 0.8, 0.12, 0.35, 0.3); }
         BarsGive => { for i in 0..4 { let f = 480. + 210. * k.roll(); k.hit(Iron, f, 0.7, 0.2, 0.3, i as f32 * 0.07); } k.thump(120., 50., 0.2, 0.5); }
+        // The weight goes down a tooth at a time and the wood takes it; the latch catches; the string goes with nothing before it; the wheel by hand.
+        BowDraws => match m.n as i32 {
+            0 => { for i in 0..9 { k.hit(Iron, 1150. + 40. * i as f32, 0.35, 0.03, 0.18, 0.14 * i as f32); } k.creak(80., 150., 900., 1.2, 0.3, 0.05); }
+            1 => { k.hit(Iron, 900., 0.5, 0.04, 0.3, 0.); k.hit(Wood, 420., 0.4, 0.05, 0.25, 0.03); }
+            2 => { k.t(Tone { src: Pluck(0.9), f: 150., d: 0.3, amp: 0.4, ..T }); k.hit(Wood, 380., 0.6, 0.05, 0.3, 0.); }
+            _ => { for i in 0..5 { k.hit(Iron, 1000. + 90. * i as f32, 0.45, 0.04, 0.24, 0.09 * i as f32); } k.creak(120., 90., 1000., 0.4, 0.25, 0.); }
+        },
         PanMoves => { k.creak(if m.n > 0.5 { 90. } else { 60. }, if m.n > 0.5 { 60. } else { 90. }, 500., 0.3, 0.35, 0.); k.hit(Stone, 240., 0.8, 0.08, 0.45, 0.28); }
         Cry => { let p = match m.n as i32 { 0 => 1.25, 1 => 1., 2 => 0.8, 3 => 0.9, _ => 1.1 }; squeak(k, 1900. * p, 0.14, 0.); squeak(k, 2300. * p, 0.1, 0.12); }
         Click => { let (n, f) = match m.n as i32 { 0 => (3, 1700.), 1 => (6, 2300.), _ => (2, 700.) }; for i in 0..n { k.hit(Bone, f + 60. * i as f32, 0.4, 0.03, 0.3, 0.055 * i as f32); } }
@@ -773,6 +780,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         BoneRise => { for i in 0..7 { let f = 420. + 95. * i as f32; k.hit(Bone, f, 0.6, 0.08, 0.3, i as f32 * 0.07); } k.grit(80., 1300., 0.3, 0.3, 0.6, 0.); k.creak(38., 66., 900., 0.4, 0.2, 0.1); }
         // Bone dragged back over stone, and a breath held.
         // A creak and a rattle going up, then a held breath: over before the blow, and nothing else climbs like it.
+        Thrown => { k.whoosh(520., 1500., 0.11, 0.5); k.hiss(Low, 700., 300., 0.7, 0.002, 0.07, 0.2); }
         Looms => { for i in 0..4 { k.hit(Bone, 380. + 130. * i as f32, 0.6, 0.06, 0.4, i as f32 * 0.055); } k.grit(60., 1100., 0.25, 0.3, 0.45, 0.); k.whoosh(260., 620., 0.3, 0.55); }
         Gather => { k.whoosh(420., 180., 0.3, 0.45); k.grit(90., if m.n > 0.5 { 900. } else { 1500. }, 0.25, 0.2, 0.5, 0.); k.hit(Bone, 520., 0.5, 0.08, 0.35, 0.02); }
         // Stone with nothing behind it: low, and it goes on a moment, with crumbs running down inside. Beside the place only the low of it.

@@ -272,8 +272,44 @@ fn the_same_seed_is_the_same_floor_everywhere() {
         for s in &f.springs { eat(s.x as u32); eat(s.y as u32); }
         for m in &f.made { eat(m.what as u32); eat(m.room as u32); eat(m.smith.map_or(0, |i| i as u32 + 1)); for l in &m.lies { eat(l.stuff as u32); eat((l.x * 100.) as u32); eat((l.y * 100.) as u32); eat((l.much * 100.) as u32); } }
     } }
-    // Last taken anew for the tub of oil that a smithy has beside its water, which turns over what the barrels of that floor hold; all else is where it was.
-    assert_eq!(h, 0xb68d63ed, "{h:#010x}");
+    // Last taken anew for the eight ways a floor can lie.
+    assert_eq!(h, 0x0f8b890a, "{h:#010x}");
+}
+
+/// Somebody who comes back does not go the way they went: neither from one run to the next nor from one floor to the one below.
+#[test]
+fn a_floor_is_not_gone_through_like_the_last_one() {
+    use gem_core::delve::{Route, said};
+    for s in 0..200 { let r = [1, 2, 3].map(|d| said(seed(s), d, 0).route); assert!(r[0] != r[1] && r[1] != r[2] && r[0] != r[2], "seed {s}: {r:?}"); }
+    for d in 1..=FLOORS {
+        for r in Route::ALL { let n = (0..400).filter(|s| said(seed(*s), d, 0).route == r).count(); assert!(n > 20 || !r.fits(d), "{r:?} on {n} of 400 floors {d}"); }
+        // What stands on the shortest way, room by room.
+        let mut ways: std::collections::BTreeMap<String, u32> = Default::default();
+        for s in 0..200 {
+            let f = floor(seed(s), d, options(seed(s)));
+            let (mut from, mut q, mut k) = (vec![usize::MAX; f.rooms.len()], vec![f.exit_room], 0);
+            from[f.exit_room] = f.exit_room;
+            while k < q.len() { for &o in &f.rooms[q[k]].links { if from[o] == usize::MAX { from[o] = q[k]; q.push(o); } } k += 1; }
+            let (mut at, mut way) = (0, String::new());
+            while at != f.exit_room { at = from[at]; way += &format!("{:?} ", f.rooms[at].kind); }
+            *ways.entry(way).or_default() += 1;
+        }
+        let (way, most) = ways.iter().max_by_key(|w| w.1).unwrap();
+        println!("depth {d}: {} ways through 200 floors, the commonest {most} times: {way}", ways.len());
+        assert!(*most <= 70 && ways.len() >= 16, "depth {d}: {} ways, {most} times {way}", ways.len());
+    }
+}
+
+/// What a run is dealt it gets: a way that can never be laid would be passed over in silence, and nobody would miss it.
+#[test]
+fn every_way_through_can_be_laid_on_every_floor_it_is_dealt_to() {
+    use gem_core::delve::{Route, attempt, said};
+    for d in 1..=FLOORS { for r in Route::ALL.into_iter().filter(|r| r.fits(d)) {
+        let of: Vec<u32> = (0..).map(seed).filter(|s| said(*s, d, 0).route == r).take(30).collect();
+        let n = of.iter().filter(|s| attempt(**s, d, Options::default(), 0).is_some()).count();
+        println!("depth {d}: {r:?} {n} of 30");
+        assert!(n >= 15, "depth {d}: {r:?} was laid {n} times in 30");
+    } }
 }
 
 /// Where there is one thread, a floor is drawn between other things, and whoever comes for it early finishes it.

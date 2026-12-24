@@ -1,18 +1,17 @@
 //! What has come off the walls and lies along their feet. Nobody rolls for it: the edges of the stones above are worn round and
-//! their corners knocked off (`pieces.rs`), a course or a cornice has come down (`form.rs`), earth sifts in between planks, and as
-//! much as is missing there lies below. How much that is says how high it lies, and how steeply it rests says how far it reaches,
+//! their corners knocked off, whole blocks are out (`pieces.rs`), earth sifts in between planks, and as much as is missing there
+//! lies below. How much that is says how high it lies, and how steeply it rests says how far it reaches,
 //! so in a corner lies what came off two walls. It is worked out as a floor begins, and costs no step after that.
 //!
 //! As long as nobody touches it, it is no more than a hand high and feet, sight and shots pass over it. Whatever throws it about
 //! makes it real first: the share of that tile goes into the cells of `heaps.rs`, and from then on it is a heap like any other.
 
-use crate::form::Form;
 use crate::land::Soil;
-use crate::map::{Floor, ThingKind, Tile, is_trap};
+use crate::map::{Floor, ThingKind, Tile, in_floor};
 use crate::state::*;
 use crate::tuning::drifts::*;
-use crate::tuning::heaps::{HIGH, LEAST};
-use crate::tuning::wet::{CELLS, DROP, POOLS_MAX};
+use crate::tuning::heaps::{HEAPS_MAX, HIGH, LEAST};
+use crate::tuning::wet::{CELLS, DROP};
 use gem_matter::Stuff;
 use gem_matter::bank::rests;
 use std::collections::VecDeque;
@@ -54,8 +53,6 @@ pub fn crumbles(s: Stuff) -> Option<Stuff> { if rests(s).is_some() { Some(s) } e
 
 /// How high so much lies against a wall, all along it: a wedge.
 fn wedge(area: f32, steep: f32) -> f32 { (2. * steep * area).sqrt() }
-/// And in one place: half a cone.
-fn cone(much: f32, steep: f32) -> f32 { (6. * much * steep * steep / std::f32::consts::PI).cbrt() }
 
 /// Heights at the corners of all cells.
 struct Lies { w: i32, h: Vec<f32>, steep: f32, todo: VecDeque<(i32, i32)> }
@@ -69,14 +66,16 @@ impl Lies {
         let mut first: Vec<_> = self.todo.drain(..).collect();
         first.sort_by(|a, b| self.at(*b).total_cmp(&self.at(*a)).then(a.cmp(b)));
         self.todo.extend(first);
+        // One corner of a cell is as far from the next as any other two.
+        let falls = [1f32, 1f32.hypot(1.)].map(|far| far / CELLS as f32 * self.steep);
         while let Some((x, y)) = self.todo.pop_front() {
             let h = self.at((x, y));
             for (a, b) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
                 if !open(x + a, y + b) { continue; }
                 for (c, d) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                     let to = (x + a + c, y + b + d);
-                    let far = ((to.0 - x) as f32).hypot((to.1 - y) as f32) / CELLS as f32;
-                    if far > 0. { self.put(to, h - far * self.steep); }
+                    let far = (to.0 - x).abs() + (to.1 - y).abs();
+                    if far > 0 { self.put(to, h - falls[far as usize - 1]); }
                 }
             }
         }
@@ -86,16 +85,15 @@ impl Lies {
 impl Crumbs {
     /// All that lies on a floor as it begins.
     pub fn of(f: &Floor) -> Crumbs {
-        let form = Form::of(f);
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         let solid = |x: i32, y: i32| x < 0 || y < 0 || x >= f.w || y >= f.h || !f.tiles[id(x, y)].open();
         // Doorways, steps, water and whatever has to be seen in the floor stay clear.
         let mut clear: Vec<bool> = (0..f.tiles.len()).map(|i| f.tiles[i] != Tile::Floor || f.door_at[i] >= 0 || f.steps_in(i).is_some() || f.slopes(i) && !f.is_land() || f.ground[i] >= f.ceil[i]).collect();
-        for t in &f.things { if is_trap(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice) { clear[f.idx(t.x, t.y)] = true; } }
+        for t in &f.things { if in_floor(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice) { clear[f.idx(t.x, t.y)] = true; } }
         let open = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w * CELLS && y < f.h * CELLS && !clear[id(x / CELLS, y / CELLS)];
         let steep = rests(Stuff::Gravel).expect("it lies in heaps") * DRAWN;
         let (mut lies, mut keep) = (Lies::new(f.w, f.h, steep), Lies::new(f.w, f.h, 1.));
-        let mut shed = std::collections::BTreeMap::new();
+        let (mut shed, mut yard) = (std::collections::BTreeMap::new(), crate::bond::Yard::whole(f));
         let mut of = vec![Stuff::Gravel; f.tiles.len()];
 
         for y in 0..f.h { for x in 0..f.w {
@@ -110,22 +108,14 @@ impl Crumbs {
                     continue;
                 }
                 // Houses in the open are not built of pieces yet: there it goes by their years.
-                let known = if f.is_land() { Some((Stuff::Gravel, YARD)) } else { shed.entry((a, b)).or_insert_with(|| f.shed(a, b))[k] };
-                let Some((stuff, mut much)) = known else { continue };
-                // A course or a cornice that is out: as high as the hole is where it is highest, and as deep.
-                if let Some(b) = form.bite(x, y, k).filter(|b| !b.torn) {
-                    let high = ends.map(|(p, q)| { let z = |tag: u32| form.more(x + p, y + q).iter().find(|m| m.tag == tag).map(|m| m.z); z(b.tag).map_or(0., |from| z(b.tag + 1).unwrap_or(form.knots(x + p, y + q)[2]) - from) }).into_iter().fold(0., f32::max);
-                    much += high * b.back.max(0.);
-                }
+                let known = if f.is_land() { Some((Stuff::Gravel, YARD)) } else { shed.entry((a, b)).or_insert_with(|| f.shed(&mut yard, a, b))[k] };
+                let Some((stuff, much)) = known else { continue };
                 if much > most { (most, of[id(x, y)]) = (much, stuff); }
                 for s in 0..=CELLS {
                     // Off two walls at once.
                     let turns = s == 0 && solid(x - dy.abs(), y - dx.abs()) || s == CELLS && solid(x + dy.abs(), y + dx.abs());
                     lies.put(along(s), wedge(if turns { much * 2. } else { much }, steep).min(HAND));
                 }
-            }
-            for (p, q) in [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)] {
-                if let Some(n) = form.nick(p, q) { let wide = n.wide(); lies.put((p * CELLS, q * CELLS), cone(wide * wide / 2. * (n.to - n.from), steep).min(HAND)); }
             }
         } }
         for l in [&mut lies, &mut keep] { l.settle(open); }
@@ -152,7 +142,7 @@ impl World {
     /// The share of a tile is real from now on, if there is room for it among the cells.
     fn crumbs_real(&mut self, tile: usize) {
         let Some(k) = self.floor.crumbs.place(tile) else { return };
-        if self.pools.cells.len() + (CELLS * CELLS) as usize > POOLS_MAX / 2 { return; }
+        if self.pools.heaps() + (CELLS * CELLS) as usize > HEAPS_MAX / 4 { return; }
         let s = self.floor.crumbs.lie.remove(k);
         self.floor.crumbs.rev += 1;
         let (tx, ty) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);

@@ -24,7 +24,7 @@ use crate::rng::Rng;
 use gem_matter::slow::{self, breath};
 pub use dress::{goal, lit};
 pub use mingle::{beyond, palette};
-pub use mission::grid;
+pub use mission::{Route, grid, said};
 pub(crate) use relief::clad;
 pub use score::{Metrics, measure, rate};
 
@@ -56,7 +56,8 @@ async fn one(seed: u32, depth: u32, opts: Options, n: u32) -> Option<Floor> {
     breath().await;
     let ground = crate::nature::Ground::of(seed, depth);
     breath().await;
-    let m = (0..200).find_map(|_| mission::Mission::draft(depth, opts, &ground, &mut rng))?;
+    let said = mission::said(seed, depth, n);
+    let m = (0..200).find_map(|_| mission::Mission::draft(depth, opts, &ground, said, &mut rng))?;
     breath().await;
     let mut p = layout::build(seed, depth, m, &ground, &mut rng)?;
     breach::dig(&mut p, &mut Rng::named(seed, &format!("breach{depth}:{n}")));

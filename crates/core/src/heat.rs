@@ -52,7 +52,7 @@ pub(crate) struct Soaked { /// The share of a whole suit that sears what is unde
 impl Player {
     /// How hot the blade is: 1 while there is fire on it, and then less and less.
     pub fn blade_heat(&self, time: f32) -> f32 { self.blade_fire(time).max(self.gear.irons.heat[self.weapon as usize] / gem_matter::bank::ALIGHT as f32) }
-    fn blade_fire(&self, time: f32) -> f32 { if self.blade_lit_until <= 0. { 0. } else { ((self.blade_lit_until - time) / BLADE_COOLS + 1.).clamp(0., 1.) } }
+    pub(crate) fn blade_fire(&self, time: f32) -> f32 { if self.blade_lit_until <= 0. { 0. } else { ((self.blade_lit_until - time) / BLADE_COOLS + 1.).clamp(0., 1.) } }
 }
 
 impl World {
@@ -268,7 +268,7 @@ impl World {
     /// Whether enough cold there to freeze anything at once would freeze something.
     pub(crate) fn would_freeze(&self, x: f32, y: f32, r: f32) -> bool {
         let n = (r * CELLS as f32).ceil() as i32;
-        let room = self.pools.cells.len() < POOLS_MAX;
+        let room = self.pools.room(Stuff::Ice);
         (-n..=n).any(|j| (-n..=n).any(|i| self.frosts(x, y, r, i, j).is_some_and(|c| c.2.row().warmth.freezes.is_some() && (room || !c.3))))
     }
     /// How warm it is for something that lies on the floor here.

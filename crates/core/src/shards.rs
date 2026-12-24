@@ -140,6 +140,8 @@ impl Shard {
     }
     /// It strikes nobody until it has lain.
     pub(crate) fn spares(&mut self) { self.struck = true; }
+    /// The player threw it: it is their blow, and does not fall on them.
+    pub(crate) fn sent_by_you(&mut self) { self.yours = true; }
     /// Whatever happens to it, it stays whole and is there.
     fn keeps(&self) -> bool { self.goods.is_some() }
     /// Where it is on its way down: going over, about to break, or one of several that broke off together.
@@ -637,6 +639,8 @@ impl World {
     /// That piece was knocked out by a blow. It will not break into others any more: leant on or struck, it is dust. And it costs
     /// nobody a heart who struck it, until it has lain.
     pub(crate) fn shard_spent(&mut self, k: usize) { if let Some(s) = &mut self.lost[k].shard { (s.worn, s.yours) = (WEARS + 1, true); } }
+    /// It came down after what somebody knocked out, and costs them no heart either until it has lain.
+    pub(crate) fn shard_theirs(&mut self, k: usize) { if let Some(s) = &mut self.lost[k].shard { s.yours = true; } }
     /// A bay of the roof over a tile, whose underside was at `top`: one slab of what that is built of, in time to be down when
     /// whoever is under it is struck.
     pub(crate) fn slab_falls(&mut self, x: f32, y: f32, top: f32, tile: usize) {
@@ -775,7 +779,7 @@ impl World {
     pub(crate) fn shards_step(&mut self, lost: &mut Vec<Lost>) {
         self.chains_step(lost);
         self.leans_on(lost);
-        if self.sim.beat.is_multiple_of(ASKS_EVERY) { self.shards_drop(lost); }
+        if self.sim.beat.is_multiple_of(ASKS_EVERY) { self.shards_drop(lost); if self.pools.soaked() { for l in lost.iter_mut().filter(|l| l.rests) { self.sand_gives(l); } } }
         if lost.iter().any(|l| l.shard.as_ref().is_some_and(|s| !l.rests || s.due.is_some())) {
             let g = |w: &World, x: f32, y: f32| w.floor.ground_at(x, y);
             let (mut blocks, edges) = self.shard_blocks(lost);
@@ -985,6 +989,9 @@ impl World {
             .map(|(k, b)| (b, pull > 0. && b.at.2 + b.g > l.at.2 + g && edges.get(k).is_some_and(|e| e.pull < 0.))).collect();
         const PARTS: usize = 2;
         let dt = DT / PARTS as f32;
+        // In sand that is full of water it goes down slowly, and hardly any other way.
+        let sucks = self.sucks(s.of, l.at.0, l.at.1, s.foot() - l.at.2);
+        let sinks = sucks > 0. && l.at.2 - s.foot() < GRAIN;
         let mut touching = false;
         for _ in 0..PARTS {
             l.v.2 -= G * s.falls * dt;
@@ -1001,7 +1008,7 @@ impl World {
                 let p = l.at + r;
                 let mut meets = |n: V, deep: f32, v: V, who: u32, rubs: f32| if deep > 0. { on.push(Touch { r, n, deep, jn: 0., back: 0., v, who, rubs }) };
                 let (i, open) = { let i = self.floor.idx(p.0, p.1); (i, self.floor.tiles[i].open() && self.floor.flags[i] & shut == 0) };
-                if open { let top = self.floor.ceil_at(p.0, p.1) - g; if p.2 > top { let (n, deep) = self.out_of_rim(p, l.at, i, g).filter(|r| r.1 < p.2 - top).unwrap_or((V(0., 0., -1.), p.2 - top)); meets(n, deep, V::default(), u32::MAX, RUBS); } let low = self.floor.ground_at(p.0, p.1) - g; if low - p.2 < 0.45 { meets(V(0., 0., 1.), low + GRAIN * 0.5 - p.2, V::default(), u32::MAX, RUBS); } else if self.floor.tall && let Some((n, deep)) = self.out_of_ledge(p, l.at, i, g) { meets(n, deep, V::default(), u32::MAX, RUBS); } }
+                if open { let top = self.floor.ceil_at(p.0, p.1) - g; if p.2 > top { let (n, deep) = self.out_of_rim(p, l.at, i, g).filter(|r| r.1 < p.2 - top).unwrap_or((V(0., 0., -1.), p.2 - top)); meets(n, deep, V::default(), u32::MAX, RUBS); } let low = self.floor.ground_at(p.0, p.1) - g; let low = low - self.sucks(s.of, p.0, p.1, low - p.2); if low - p.2 < 0.45 { meets(V(0., 0., 1.), low + GRAIN * 0.5 - p.2, V::default(), u32::MAX, RUBS); } else if self.floor.tall && let Some((n, deep)) = self.out_of_ledge(p, l.at, i, g) { meets(n, deep, V::default(), u32::MAX, RUBS); } }
                 if open && self.floor.tall && let Some((n, deep)) = self.out_of_deck(p, l.at, i, g) { meets(n, deep, V::default(), u32::MAX, RUBS); }
                 if !open && let Some((n, deep)) = self.out_of_stone(p, l.at, i, shut) { meets(n, deep, V::default(), u32::MAX, RUBS); }
                 for (b, no_lift) in &blocks {
@@ -1030,6 +1037,7 @@ impl World {
             } }
             if l.spin.len() > 14. { l.spin = l.spin * (14. / l.spin.len()); }
             if l.v.len() > FASTEST { l.v = l.v * (FASTEST / l.v.len()); }
+            if sinks { l.v = V(l.v.0 * 0.8, l.v.1 * 0.8, l.v.2.max(-crate::tuning::sands::SINKS)); l.spin = l.spin * 0.8; }
             l.at = l.at + l.v * dt;
             s.turn = turned(l.spin, dt).then(s.turn);
             // What is too deep in something is moved out of it, and gets no speed from that.
@@ -1041,7 +1049,7 @@ impl World {
         // Ground that drops or rises under its middle does not move it.
         l.at.2 += g - self.floor.ground_at(l.at.0, l.at.1);
         // The longer it has been at it, the sooner it lies.
-        if touching { let tired = 1. - (l.t * 0.02).min(0.08); (l.v, l.spin) = (l.v * (0.992 * tired), l.spin * (0.975 * tired)); }
+        if touching { let tired = (1. - (l.t * 0.02).min(0.08)) * if s.yours && s.keeps() { crate::tuning::tossing::STAYS } else { 1. }; (l.v, l.spin) = (l.v * (0.992 * tired), l.spin * (0.975 * tired)); }
         // By a chain that is taut it lies as it would on something, and so does what has the air to lie on: with all that is on it.
         touching |= s.moored > 0 && s.pull() < 0. || s.pull().abs() < HANGS;
         let slow = l.v.dot(l.v) + l.spin.dot(l.spin) * s.reach * s.reach < 0.05;
@@ -1050,7 +1058,7 @@ impl World {
         let lies = s.still > LIES || touching && l.t > SETTLES;
         if lies { (l.rests, l.v, l.spin, s.struck, s.yours, l.t) = (true, V::default(), V::default(), false, false, 0.); }
         let i = self.floor.idx(l.at.0, l.at.1);
-        if !self.floor.tiles[i].open() || l.at.2 < -0.5 { let to = self.within(l.at.0, l.at.1); (l.at.0, l.at.1, l.at.2) = (to.0, to.1, l.at.2.max(0.2)); l.v = V::default(); }
+        if !self.floor.tiles[i].open() || l.at.2 < -0.5 - sucks { let to = self.within(l.at.0, l.at.1); (l.at.0, l.at.1, l.at.2) = (to.0, to.1, l.at.2.max(0.2)); l.v = V::default(); }
         l.shard = Some(s);
         l.poses();
         hard
@@ -1231,6 +1239,12 @@ impl World {
             if t.gone || p.strain <= 0. || p.body.left as usize >= p.body.skin.len() || p.strain + by <= 1. || (t.x - x).abs().max((t.y - y).abs()) > 0.5 { continue; }
             if !self.sim.felled.iter().any(|f| f.0 == p.thing) { self.sim.felled.push((p.thing, (t.x, t.y))); }
         }
+    }
+    /// What lies on sand that has gone quick goes down in it.
+    fn sand_gives(&self, l: &mut Lost) {
+        let Some(s) = l.shard.as_mut().filter(|s| !s.rooted && s.hinge.is_none() && s.tie.is_none()) else { return };
+        let sucks = self.sucks(s.of, l.at.0, l.at.1, 0.);
+        if sucks > 0. && l.at.2 - s.foot() > GRAIN * 2. - sucks { l.rests = false; s.still = 0.; }
     }
     /// A piece too high to step over is in the way of whoever walks. Leant on it slides, and one that has nowhere to go
     /// gives in the end: nobody is ever shut in by something they knocked down.

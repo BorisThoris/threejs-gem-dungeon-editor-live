@@ -17,7 +17,7 @@ use gem_matter::{Can, Stuff, Zone};
 
 /// Tiles, by the way sound goes, from which the player still hears them; how far apart two of them can talk; and how near the
 /// Warden has to be, out of sight, for the small talk to stop.
-const EARSHOT: u16 = 13;
+const EARSHOT: u16 = 24;
 const TOGETHER: f32 = 9.;
 const WARDEN_NEAR: f32 = 13.;
 /// Seconds between one bit of small talk and the next, at least and at most, and how many there are on a floor.

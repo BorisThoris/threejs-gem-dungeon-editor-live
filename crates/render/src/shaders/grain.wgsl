@@ -103,6 +103,8 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         o.color.a = pack_marked(1.0, 0.0);
         return o;
     }
+    // A spark is a speck however near it is. What a flame is made of is as large as it is, or its body would come apart close by.
+    if (v.face.w == 240u) { return square(i, p, n, side * 1.22, v.rgb.rgb, v.rgb.a, 0u, 0u, 0.0, 1e4, 0u); }
     return square(i, p, n, side * 1.22, v.rgb.rgb, v.rgb.a, v.face.w >> 4u, v.face.w & 15u, f32(v.at.x & 1023u) + f32(v.at.z & 1023u) * 0.37, select(select(1e4, 8.0, (v.face.w >> 4u) > 0u), 2.0, v.rgb.a > 0.5), 0u);
 }
 
@@ -192,7 +194,8 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     if (snow > 0.0 && !core && n.z > select(0.6, 0.3, sways > 0.0) && snow * n.z > 0.05 + 0.5 * hash(vec2f(f32(j), 7.0))) { rgb = vec3f(0.92, 0.94, 0.965); p.z += 0.06 * snow; }
     if ((flags & 8u) != 0u) { rgb *= 0.2; }
     if (p.z > bitcast<f32>(h2.z)) { return o; }
-    if (core) { n = normalize(n + 1.2 * normalize(g.eye.xyz - p)); }
+    // It is turned to whoever looks, lamp in hand, so it would outshine the face.
+    if (core) { n = normalize(n + 1.2 * normalize(g.eye.xyz - p)); rgb *= 0.55; }
     if (thin) {
         // A leaf has no back. What falls on its far side comes through it, yellower and less of it.
         if (dot(n, g.sun.xyz) < 0.0) { n = -n; rgb *= vec3f(1.05, 0.95, 0.5); }

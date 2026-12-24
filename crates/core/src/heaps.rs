@@ -11,7 +11,8 @@ use crate::tuning::heaps::*;
 use crate::tuning::wet::CELLS;
 use crate::wet::Cell;
 use gem_matter::Stuff;
-use gem_matter::bank::{grip, grip_wet, rests, slumps, stands_up};
+use crate::sands::whole;
+use gem_matter::bank::{grip, grip_wet, rests, stands_up};
 use gem_matter::damp::wets;
 
 /// So many times at the most everything is looked at that slides, before a floor begins.
@@ -26,6 +27,8 @@ impl World {
         let (x, y) = self.pools.spot(at);
         self.floor.bare_at(x, y) + self.pools.place(at).map(|i| self.pools.cells[i]).filter(|c| stands_up(c.stuff)).map_or(0., |c| c.deep * HIGH)
     }
+    /// How much of what heaps a cell has room for in all, in full cells: up to the roof, and no higher than `TALL`.
+    pub(crate) fn heap_room(&self, at: u32) -> f32 { let (x, y) = self.pools.spot(at); whole(((self.floor.ceil_at(x, y) - self.floor.bare_at(x, y)) / HIGH).clamp(0., TALL)) }
     /// How high what is heaped at a point lies over the ground, in tiles.
     pub fn heaped(&self, x: f32, y: f32) -> f32 { self.pools.at(x, y).filter(|p| stands_up(p.0)).map_or(0., |p| p.1 * HIGH) }
 
@@ -35,7 +38,7 @@ impl World {
         // A room set up by hand is swept.
         if f.plan.tiles.is_empty() { return; }
         let in_way: Vec<(f32, f32)> = f.doors.iter().flat_map(|d| d.tiles()).map(|(x, y)| (x as f32 + 0.5, y as f32 + 0.5))
-            .chain(f.things.iter().filter(|t| is_trap(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice)).map(|t| (t.x, t.y)))
+            .chain(f.things.iter().filter(|t| in_floor(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice)).map(|t| (t.x, t.y)))
             .chain((0..f.treads.len()).filter(|i| f.treads[*i] > 0).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5))).collect();
         let near = 0.5 / CELLS as f32;
         let from: Vec<(f32, f32, f32)> = crate::form::torn(f).into_iter().filter_map(|t| {
@@ -45,7 +48,7 @@ impl World {
             clear.then_some((x, y, COMES[!t.middle as usize]))
         }).collect();
         if from.is_empty() { return; }
-        for (x, y, much) in from { self.pour(Stuff::Earth, x, y, much); }
+        for (x, y, much) in from { self.pour_to(Stuff::Earth, x, y, much, 1.); }
         for _ in 0..RESTS {
             let lie: Vec<(u32, f32)> = self.pools.cells.iter().filter_map(|c| rests(c.stuff).map(|s| (c.at, s))).collect();
             if !lie.into_iter().fold(false, |more, (at, steep)| self.heap_slides(at, steep) || more) { break; }
@@ -54,17 +57,19 @@ impl World {
     }
 
     /// Whether water is so near in a heap that it has crept in: along it, up to `CREEPS` cells.
-    pub(crate) fn heap_soaked(&self, at: u32) -> bool {
-        (0..4).any(|d| {
+    pub(crate) fn heap_soaked(&self, at: u32) -> bool { self.heap_wet(at, CREEPS, wets).is_some() }
+    /// The nearest that `is` says yes to, along a heap and up to so many cells off: which, and where.
+    pub(crate) fn heap_wet(&self, at: u32, reach: usize, is: impl Fn(Stuff) -> bool) -> Option<(Stuff, u32)> {
+        (0..4).find_map(|d| {
             let mut to = at;
-            for _ in 0..CREEPS {
-                let Some(n) = self.pools.beside(to, d) else { return false };
-                if self.floor.tiles[self.pools.tile_of(n)] == Tile::Water { return true; }
-                let Some(i) = self.pools.place(n) else { return false };
-                if wets(self.pools.cells[i].stuff) { return true; }
+            for _ in 0..reach {
+                let n = self.pools.beside(to, d)?;
+                if self.floor.tiles[self.pools.tile_of(n)] == Tile::Water && is(Stuff::Water) { return Some((Stuff::Water, n)); }
+                let s = self.pools.cells[self.pools.place(n)?].stuff;
+                if is(s) { return Some((s, n)); }
                 to = n;
             }
-            false
+            None
         })
     }
 
@@ -80,14 +85,14 @@ impl World {
     /// What is too steep in one cell slides to the lowest beside it. Says whether there may be more.
     pub(crate) fn heap_slides(&mut self, at: u32, steep: f32) -> bool {
         let Some(c) = self.pools.place(at).map(|i| self.pools.cells[i]) else { return false };
-        let wet = self.heap_soaked(at);
-        let (top, step) = (self.heap_top(at), steep * if wet { slumps(c.stuff) } else { 1. } / CELLS as f32);
+        let top = self.heap_top(at);
         let open = |w: &World, n: u32| { let t = w.pools.tile_of(n); w.floor.tiles[t].open() && !w.pools.run.shut[t] };
-        let full = |w: &World, n: u32| w.pools.place(n).map(|i| w.pools.cells[i]).is_some_and(|o| !thin(&o) && (o.stuff != c.stuff || o.deep > 1. - LEAST));
+        let full = |w: &World, n: u32| w.pools.place(n).map(|i| w.pools.cells[i]).is_some_and(|o| !thin(&o) && (o.stuff != c.stuff || o.deep > w.heap_room(n) - LEAST));
         let down = (0..4).filter_map(|d| self.pools.beside(at, d)).filter(|n| open(self, *n) && !full(self, *n)).map(|n| (self.heap_top(n), n)).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let Some((low, n)) = down else { return false };
+        let step = steep * self.sand_lies(&c, low - top + c.deep * HIGH) / CELLS as f32;
         // Half of what is too much, for the other side grows by as much as this one loses.
-        let gives = ((top - low - step) / (2. * HIGH)).min(c.deep);
+        let gives = whole((top - low - step) / (2. * HIGH)).min(c.deep);
         if gives < LEAST { return false; }
         let (x, y) = self.pools.spot(n);
         let got = if self.floor.tile(x, y) == Tile::Water { self.pools.run.went(c.stuff, gives, Why::Sunk); gives } else {
@@ -95,10 +100,11 @@ impl World {
             let thin = self.pools.place(n).map(|i| self.pools.cells[i]).filter(thin);
             if let Some(o) = thin { self.pools.lift(n, o.deep); }
             let got = self.flow_enter(n, c.stuff, gives);
-            if let Some(o) = thin { self.pour(o.stuff, x, y, o.deep); }
+            if let Some(o) = thin { self.pools.run.came(o.stuff, o.deep); let left = self.flow_lay(o.stuff, x, y, o.deep, f32::MAX); self.pools.run.went(o.stuff, left, Why::Lost); }
             got
         };
         if got <= 0. { return false; }
+        self.sand_moves(at, n, got / c.deep);
         self.pools.draw(at, false, got);
         // Whatever leant on it may follow.
         for d in 0..4 { if let Some(b) = self.pools.beside(at, d) && self.pools.place(b).is_some_and(|i| rests(self.pools.cells[i].stuff).is_some()) { self.pools.wake(b); } }
