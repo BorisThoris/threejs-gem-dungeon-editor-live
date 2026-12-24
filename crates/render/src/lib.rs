@@ -76,6 +76,8 @@ pub struct Renderer {
     atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, clouds: clouds::Sheet, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
+    /// Grains to be seen and nothing else: see `Scene::shown`.
+    pub shown: Vec<gem_core::ether::Grain>,
     pub lens: Lens, /// Which of `STEPS` the scene is drawn at, and who chooses while the player does not.
     step: usize, pace: Pace, /// Seconds the program itself worked on the last frame, where the shell can tell.
     pub work: f32, /// And how long it is since the one before it, uncut; 0 where that is what `frame` is told.
@@ -150,7 +152,7 @@ impl Renderer {
         let mut r = Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., drift: (0., 0.), title: None, on_title: false,
-            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(), streams: Default::default(),
+            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
         };
         r.offscreen();
@@ -340,6 +342,7 @@ impl Renderer {
         self.fx.step(dt, floor, time);
         self.streams.frame(&self.gpu, world, &mut self.fx, eye, dt);
         self.pools.frame(&self.gpu, world, self.lens, dt);
+        std::mem::swap(&mut self.scene.shown, &mut self.shown);
         self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
         if let Some(w) = world { pools::wakes(w, &mut self.scene.marks); }
         if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }

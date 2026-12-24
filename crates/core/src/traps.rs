@@ -75,7 +75,7 @@ impl World {
             (Flag, 2) if trod && t.t > HOLDS => {
                 t.t = 0.;
                 let told = t.n > 0;
-                let held = self.trap_held(x, y);
+                let held = self.lies_heavy(x, y);
                 self.floor.things[i].n = held as i32;
                 if !held { self.trap_bites(i); } else if !told { self.emit(Ev::TrapJams, x, y, Figure::Spikes as usize as f32); }
             }
@@ -95,7 +95,7 @@ impl World {
         t.t -= DT;
         // Held, it only looks again now and then: that takes counting every grain.
         if was && self.sim.beat % 8 != 0 { return; }
-        if self.trap_held(x, y) {
+        if self.lies_heavy(x, y) {
             self.floor.things[i].on = true;
             if !was { let f = if kind == ThingKind::Dart { Figure::DartPlate } else { Figure::Spikes }; self.emit(Ev::TrapJams, x, y, f as usize as f32); self.noise(x, y, noise::HIT, false); }
             return;
@@ -120,7 +120,7 @@ impl World {
     /// Whether what lies on a tile is too much for a spring: rubble, ice, a suit of plates, or enough loose grains. What came off
     /// a creature and is still worth something to it does not count, for it does not lie still; nor does anybody alive.
     /// Things that are too light one by one do it together, once they weigh what somebody does who treads on it.
-    fn trap_held(&self, x: f32, y: f32) -> bool { let on = |from| self.weight_lying(x.floor() as i32, y.floor() as i32, from, true); on(HEAVY) >= WEIGHT || on(0.) >= crate::tuning::cages::YOU }
+    pub(crate) fn lies_heavy(&self, x: f32, y: f32) -> bool { let on = |from| self.weight_lying(x.floor() as i32, y.floor() as i32, from, true); on(HEAVY) >= WEIGHT || on(0.) >= crate::tuning::cages::YOU }
 
     // ------------------------------------------------------------ what it does
     /// Whether the player's feet are on it. Whoever is on another level, or in the air over it, does not tread on it.

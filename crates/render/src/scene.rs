@@ -67,6 +67,8 @@ pub struct Scene {
     /// How many lights what is small and shines by night may have: `Step::small`.
     pub small: usize,
     pub(crate) nights: crate::flies::Night,
+    /// Grains that are nowhere in the world: the way that something would take if it were thrown now.
+    pub shown: Vec<gem_core::ether::Grain>,
 }
 
 /// Bodies are told apart by number; these keep furniture and lost weapons clear of the creatures'.
@@ -111,6 +113,7 @@ impl Scene {
             self.broken(s, w, m);
             self.prints(s, w);
             m.free(&w.grains, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
+            m.free(&self.shown, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
         }
         self.furniture(s, atlas, m);
         self.standing(s, m);

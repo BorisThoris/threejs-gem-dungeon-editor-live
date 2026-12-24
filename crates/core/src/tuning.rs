@@ -413,6 +413,13 @@ pub mod tossing {
     pub const UP: f32 = 0.35;
     pub const LIFT: f32 = 0.2;
     pub const TURNS: f32 = 6.;
+    /// The dust that shows the way it would take: a grain for so many steps, no more steps than that, its colour, and how many lie
+    /// how far round the place it comes down on.
+    pub const EVERY: usize = 2;
+    pub const LONGEST: usize = 120;
+    pub const SHOWN: [u8; 3] = [214, 204, 184];
+    pub const RING: usize = 12;
+    pub const ROUND: f32 = 0.2;
 }
 pub mod shards {
     /// How many there may be at once, and how many grains it takes to be one.
