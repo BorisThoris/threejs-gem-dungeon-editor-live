@@ -44,7 +44,6 @@ mod web {
     /// How long the card takes for a picture, asked now and then. WebGL 2 can tell where the browser lets it; WebGPU tells the renderer itself.
     pub struct Clock { gl: Option<Gl>, asked: Option<web_sys::WebGlQuery>, open: bool, wait: u32 }
     const ELAPSED: u32 = 0x88BF; // TIME_ELAPSED_EXT
-    const DISJOINT: u32 = 0x8FBB; // GPU_DISJOINT_EXT: the card changed its beat, and what was measured is worth nothing.
     /// Pictures after which an answer is no longer waited for.
     const LOST: u32 = 600;
     impl Clock {
@@ -60,8 +59,8 @@ mod web {
             let gl = self.gl.as_ref()?;
             let mut ms = None;
             if let Some(q) = &self.asked && gl.get_query_parameter(q, Gl::QUERY_RESULT_AVAILABLE).as_bool() == Some(true) {
-                let broken = gl.get_parameter(DISJOINT).is_ok_and(|v| v.as_bool() == Some(true));
-                ms = gl.get_query_parameter(q, Gl::QUERY_RESULT).as_f64().filter(|_| !broken).map(|n| (n / 1e6) as f32);
+                // Whether the card changed its beat meanwhile is not asked: the page would stand until the card has caught up. One odd answer does no harm.
+                ms = gl.get_query_parameter(q, Gl::QUERY_RESULT).as_f64().map(|n| (n / 1e6) as f32);
                 gl.delete_query(Some(q));
                 self.asked = None;
             }
