@@ -191,6 +191,8 @@ fn light_never_takes_a_heart_and_full_never_the_last() {
         w.player.lives = 3;
         for _ in 0..240 { for a in Ail::ALL { w.lab_wound(a, 1.); } pace(&mut w, 1.); }
         assert_eq!((w.player.lives, w.phase), (least, Phase::Play), "{b:?}");
+        assert_eq!(w.fate.losses.iter().map(|l| l.lives).sum::<i32>(), w.stats.lives_lost, "each is in the reckoning");
+        assert!(w.fate.losses.iter().all(|l| l.by == "a wound left open"), "{:?}", w.fate.losses);
     }
 }
 #[test]

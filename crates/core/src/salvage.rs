@@ -39,7 +39,7 @@ impl World {
         if let Some((i, far)) = self.mislaid(m).filter(|(_, far)| *far < feels) {
             let to = (self.lost[i].at.0, self.lost[i].at.1);
             if far < PICKS_UP { m.face = (to.1 - m.y).atan2(to.0 - m.x); m.wits.wants = None; m.set(Mode::Kneel); return true; }
-            if crate::mobs::open_line(&self.floor, (m.x, m.y), to, 0.3, &self.sim.walk) { self.go(m, to, speed, 0.3); return true; }
+            if crate::mobs::open_line(&self.floor, (m.x, m.y, m.z), to, 0.3, &self.sim.walk) { self.go(m, to, speed, 0.3); return true; }
         }
         if m.blind() { return false; }
         // It looks round for furniture now and then, not all the time, and does not go on for ever about any of it.
@@ -64,6 +64,8 @@ impl World {
     /// Down for it, and up again with it, unless somebody has it off the floor first.
     pub(crate) fn stoops(&mut self, m: &mut Mob) {
         if m.t <= if m.wits.wants.is_some() { WRENCHES } else { STOOPS } { return; }
+        // One who has a weapon came for a shield, and somebody may have been quicker.
+        if self.takes_shield(m) || m.wits.wants.is_none() && !m.disarmed() { m.set(Mode::Chase); m.timer = 6.; return; }
         match m.wits.wants.take() {
             Some(i) => { m.wits.looks_at = self.time + CLUB_AGAIN; self.wrench(m, i); }
             None => if let Some((i, _)) = self.mislaid(m).filter(|(_, far)| *far < PICKS_UP + 0.3) { self.rearm(m, i); },

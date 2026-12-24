@@ -7,7 +7,7 @@
 //! swarm: simulated on the card alone (swarm.rs), and born here.
 
 use crate::camera::{Camera, V3};
-use crate::gpu::{DEPTH, Gpu, Late, PICTURE, Targets};
+use crate::gpu::{DEPTH, Gpu, PICTURE, Targets, Waits};
 use crate::level::Level;
 use bytemuck::{Pod, Zeroable};
 use gem_core::map::MobKind;
@@ -153,7 +153,7 @@ struct Vats { size: (u32, u32), div: (u32, u32), old: TextureView, poured: Textu
 struct Ball { at: f32, from: V3, way: V3, far: f32 }
 
 pub struct Ether {
-    pour_pipe: RenderPipeline, deep_pipe: RenderPipeline, copy_pipe: RenderPipeline, world_pipe: RenderPipeline, dust_pipe: Late, glass_pipe: Late,
+    pour_pipe: RenderPipeline, deep_pipe: RenderPipeline, copy_pipe: RenderPipeline, world_pipe: RenderPipeline, dust_pipe: Waits, glass_pipe: Waits,
     pour_group: BindGroupLayout, pour_data: Buffer, air_data: Buffer, air: BindGroup, vats: Option<Vats>,
     world: Ring, glass: Ring, swarm: Option<Swarm>, /// The swarm, while it is being made.
     growing: Option<swarm::Growing>, prepared: usize, clock: f32, seed: u32, ball: Ball, lamp: f32, parts: Vec<Part>, flies: Vec<Birth>,
@@ -198,7 +198,7 @@ impl Ether {
         }) }
         let pipe = |label: &str, layout: &PipelineLayout, m: &ShaderModule, entries: (&str, &str), buffers: &[Option<VertexBufferLayout>], topology, scene: bool| make(d, gpu.hdr, label, layout, m, entries, buffers, topology, scene);
         // Dust hangs in a lantern's light, and nothing crosses the glass, until somebody is down there.
-        let late = |label: &'static str, entries: (&'static str, &'static str), motes: bool, scene: bool| { let (d, hdr, layout, m) = (d.clone(), gpu.hdr, airs.clone(), m[1].clone()); Late::new(Box::new(move || make(&d, hdr, label, &layout, &m, entries, if motes { &MOTE } else { &[] }, PrimitiveTopology::TriangleStrip, scene))) };
+        let late = |label: &'static str, entries: (&'static str, &'static str), motes: bool, scene: bool| { let (d, hdr, layout, m) = (d.clone(), gpu.hdr, airs.clone(), m[1].clone()); Waits::new(Box::new(move || make(&d, hdr, label, &layout, &m, entries, if motes { &MOTE } else { &[] }, PrimitiveTopology::TriangleStrip, scene))) };
         let (strip, list) = (PrimitiveTopology::TriangleStrip, PrimitiveTopology::TriangleList);
         let buffer = |label, size: usize| d.create_buffer(&BufferDescriptor { label: Some(label), size: size as u64, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST, mapped_at_creation: false });
         let (pour_data, air_data) = (buffer("pour", size_of::<PourData>()), buffer("air", size_of::<AirData>()));

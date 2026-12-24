@@ -174,6 +174,10 @@ impl Fx {
             Ev::Disarm => { self.flash(x, y, e.h, 3., [6., 3.8, 1.6], 0.15); self.shake(0.2); }
             Ev::Whet => { self.burst(EMBER, 10, x, y, 0.9, 0.9, 1.2); self.flash(x, y, 0.9, 3., [2., 1.2, 0.5], 0.3); }
             Ev::Plated => { self.flash(x, y, e.h, 2., [4., 2.6, 1.1], 0.12); self.shake(0.35); cam.recoil(-0.8); }
+            // What comes off a shield or a blade comes off by itself. The player's own is felt.
+            Ev::Blocked => if e.mob.is_none() { self.shake(0.25); cam.recoil(-0.6); },
+            Ev::Splits => if e.mob.is_none() { self.shake(0.3); },
+            Ev::Snaps => { self.flash(x, y, e.h, 2.2, [5., 3.4, 1.5], 0.12); if e.mob.is_none() { self.shake(0.3); } }
             Ev::Crack => self.shake(0.12),
             Ev::Pour if n as usize != Stuffs::Slag as usize => if e.cells > 4 { self.ring(x, y, 0.1, 1., 0.5, [120, 150, 160], 0.3); }
             // Steam: it leaps up white, spreads under nothing and is gone.

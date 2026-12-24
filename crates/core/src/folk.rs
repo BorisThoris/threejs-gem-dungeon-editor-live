@@ -136,10 +136,10 @@ impl World {
         let (had, field) = &mut s.rounds[who];
         if *had != key { *had = key; field.flood(to.0, to.1, &s.walk, FAR - 1); }
         let pace = PACE * m.legs();
-        if (to.0 - m.x).hypot(to.1 - m.y) < 1.5 && crate::mobs::open_line(&self.floor, (m.x, m.y), to, 0.25, &self.sim.walk) { self.go(m, to, pace, 0.25); return true; }
+        if (to.0 - m.x).hypot(to.1 - m.y) < 1.5 && crate::mobs::open_line(&self.floor, m.feet_at(), to, 0.25, &self.sim.walk) { self.go(m, to, pace, 0.25); return true; }
         let field = &self.sim.rounds[who].1;
         let Some(a) = field.step(m.x, m.y, false) else { return false };
-        let b = field.step(a.0, a.1, false).filter(|b| crate::mobs::open_line(&self.floor, (m.x, m.y), *b, 0.25, &self.sim.walk));
+        let b = field.step(a.0, a.1, false).filter(|b| crate::mobs::open_line(&self.floor, m.feet_at(), *b, 0.25, &self.sim.walk));
         self.go(m, b.unwrap_or(a), pace, 0.25);
         true
     }

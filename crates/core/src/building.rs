@@ -37,11 +37,12 @@ pub struct Building {
     /// The highest `rev` of any door's body that is gone: the next one goes on from there, so that whoever drew the old one sees it.
     pub leaf_rev: u32, /// What rests on what: see `support`.
     pub rests: Vec<Rest>, /// The roofs somebody has touched, and the tiles that have none any more: see `frame`.
-    pub frames: Vec<crate::frame::Frame>, pub fallen: Vec<usize>, /// Tiles whose roof has cracked and held after all, and when one last did.
+    pub frames: Vec<crate::frame::Frame>, /// The same for the decks somebody can stand on.
+    pub spans: Vec<crate::frame::Frame>, pub fallen: Vec<usize>, /// Tiles whose roof has cracked and held after all, and when one last did.
     pub held: Vec<usize>, pub eased: f32, pub crashed: f32,
 }
 impl Building {
-    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], fallen: vec![], held: vec![], eased: -9., crashed: 0. } }
+    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], spans: vec![], fallen: vec![], held: vec![], eased: -9., crashed: 0. } }
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
 
     /// Another mark on a tile of wall. One in an old one makes that deeper; the longest untouched wall makes room for a new one.

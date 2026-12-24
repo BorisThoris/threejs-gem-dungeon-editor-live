@@ -93,7 +93,7 @@ impl World {
         self.off(Flakes { of: Stuff::Iron, rgb: colour(Stuff::Iron), lost: (FILINGS * k.clamp(0.1, 1.)) as u32, speed: 1.8 + 2.6 * k, up: 1.1, how: How::Glowing }, at, way);
     }
     /// What lies on the floor at a place goes up: dust where it is dry, drops where it is wet. `k` is how hard it was stirred.
-    fn stirs(&mut self, at: (f32, f32), k: f32, speed: f32) {
+    fn stirs_up(&mut self, at: (f32, f32), k: f32, speed: f32) {
         let g = self.underfoot(at.0, at.1);
         let (of, much, how) = match g.wet { Some(s) => (s, k, if sears(s) { How::Glowing } else { How::Broken }), None => (g.stuff, k * g.stuff.ring().grit, How::Raised) };
         self.off(Flakes { of, rgb: colour(of), lost: much.ceil() as u32, speed, up: if g.wet.is_some() { speed * 1.6 } else { speed * 0.5 }, how }, (at.0, at.1, 0.05), None);
@@ -122,41 +122,41 @@ impl World {
             let at = (e.x, e.y);
             if (e.x - self.player.x).hypot(e.y - self.player.y) > SEEN { continue; }
             match e.kind {
-                Ev::Step => if e.n > 0.5 { self.stirs(at, 6., 1.); },
-                Ev::Tread => self.stirs(at, 4. * e.n.abs(), 0.6),
-                Ev::Splash | Ev::ToadPlop => self.stirs(at, if e.kind == Ev::Splash { 12. } else { 24. }, 1.7),
-                Ev::WardenStep | Ev::Gather => self.stirs(at, 18., 1.3),
-                Ev::Kill | Ev::HarrierDown | Ev::BoneRise => self.stirs(at, 24., 1.4),
-                Ev::DoorOpen | Ev::DoorShut | Ev::Bar | Ev::Unbar => self.stirs(at, 14., 1.2),
-                Ev::DoorFall | Ev::GrateDrop | Ev::GrateBreak => { self.stirs(at, 50., 2.2); if e.kind != Ev::DoorFall { let on = self.underfoot(e.x, e.y).stuff; self.strikes_fire(on, (e.x, e.y, 0.1), None, 0.3); } }
+                Ev::Step => if e.n > 0.5 { self.stirs_up(at, 6., 1.); },
+                Ev::Tread => self.stirs_up(at, 4. * e.n.abs(), 0.6),
+                Ev::Splash | Ev::ToadPlop => self.stirs_up(at, if e.kind == Ev::Splash { 12. } else { 24. }, 1.7),
+                Ev::WardenStep | Ev::Gather => self.stirs_up(at, 18., 1.3),
+                Ev::Kill | Ev::HarrierDown | Ev::BoneRise => self.stirs_up(at, 24., 1.4),
+                Ev::DoorOpen | Ev::DoorShut | Ev::Bar | Ev::Unbar => self.stirs_up(at, 14., 1.2),
+                Ev::DoorFall | Ev::GrateDrop | Ev::GrateBreak => { self.stirs_up(at, 50., 2.2); if e.kind != Ev::DoorFall { let on = self.underfoot(e.x, e.y).stuff; self.strikes_fire(on, (e.x, e.y, 0.1), None, 0.3); } }
                 Ev::GrateLift => self.trickles((e.x, e.y, 1.8), 12),
-                Ev::SpikesUp | Ev::SnareSprung => self.stirs(at, 16., 1.5),
-                Ev::SpikesArm | Ev::Plate | Ev::SnareSet | Ev::Rattle | Ev::Shift | Ev::PanMoves => self.stirs(at, 8., 0.9),
+                Ev::SpikesUp | Ev::SnareSprung => self.stirs_up(at, 16., 1.5),
+                Ev::SpikesArm | Ev::Plate | Ev::SnareSet | Ev::Rattle | Ev::Shift | Ev::PanMoves => self.stirs_up(at, 8., 0.9),
                 Ev::Dart => self.trickles((e.x, e.y, 1.), 6),
-                Ev::FlagCrack | Ev::GroundCracks => { let k = if e.kind == Ev::FlagCrack { 0.5 } else { e.n }; self.flies_off(Stuff::Stone, colour(Stuff::Stone), 6 + (20. * k) as u32, (e.x, e.y, 0.05), None, 0.8, 1.2); self.stirs(at, 20. * k, 1.); }
-                Ev::FlagFall | Ev::GroundGives => { self.flies_off(Stuff::Stone, colour(Stuff::Stone), 70, (e.x, e.y, 0.05), None, 1.4, 1.8); self.stirs(at, 60., 1.4); }
+                Ev::FlagCrack | Ev::GroundCracks => { let k = if e.kind == Ev::FlagCrack { 0.5 } else { e.n }; self.flies_off(Stuff::Stone, colour(Stuff::Stone), 6 + (20. * k) as u32, (e.x, e.y, 0.05), None, 0.8, 1.2); self.stirs_up(at, 20. * k, 1.); }
+                Ev::FlagFall | Ev::GroundGives => { self.flies_off(Stuff::Stone, colour(Stuff::Stone), 70, (e.x, e.y, 0.05), None, 1.4, 1.8); self.stirs_up(at, 60., 1.4); }
                 // Somebody beats at a door: what the leaf is of, where the blow went in.
                 Ev::BarHit => {
                     let Some(d) = self.floor.doors.iter().min_by(|a, b| { let r = |d: &Door| { let c = d.center(); (c.0 - e.x).hypot(c.1 - e.y) }; r(a).total_cmp(&r(b)) }) else { continue };
                     let of = crate::groan::mostly(crate::doors::figure(&self.floor, d));
                     self.flies_off(of, colour(of), 40, (e.x, e.y, 1.1), None, 2.2, 1.);
                 }
-                Ev::TrapBreaks | Ev::TrapJams => { let of = Figure::ALL.get(e.n as usize).map_or(Stuff::Iron, |f| crate::groan::mostly(*f)); self.strikes_fire(of, (e.x, e.y, 0.2), None, 0.15); self.stirs(at, 10., 1.); }
+                Ev::TrapBreaks | Ev::TrapJams => { let of = Figure::ALL.get(e.n as usize).map_or(Stuff::Iron, |f| crate::groan::mostly(*f)); self.strikes_fire(of, (e.x, e.y, 0.2), None, 0.15); self.stirs_up(at, 10., 1.); }
                 Ev::BarsGive => self.strikes_fire(Stuff::Iron, (e.x, e.y, 0.9), None, 0.3),
-                Ev::Land => self.stirs(at, 6. * e.n.clamp(0.5, 6.), 1.2),
+                Ev::Land => self.stirs_up(at, 6. * e.n.clamp(0.5, 6.), 1.2),
                 Ev::Knock => self.strikes_fire(Stuff::Iron, (e.x, e.y, e.h), None, 0.1),
-                Ev::Clatter => if e.n == crate::beings::TREADS { self.stirs(at, 4., 0.6) } else { self.flies_off(Stuff::Wood, colour(Stuff::Wood), 14, (e.x, e.y, 0.5), None, 1.2, 1.); },
+                Ev::Clatter => if e.n == crate::beings::TREADS { self.stirs_up(at, 4., 0.6) } else { self.flies_off(Stuff::Wood, colour(Stuff::Wood), 14, (e.x, e.y, 0.5), None, 1.2, 1.); },
                 Ev::Seethe if e.n == crate::beings::OWN => self.flies_off(Stuff::Clinker, colour(Stuff::Clinker), 24, (e.x, e.y, 0.6), None, 1.3, 1.2),
                 Ev::Drip if e.n as usize != Stuff::Water as usize => if let Some(of) = Stuff::ALL.get(e.cells as usize) { self.flies_off(*of, colour(*of), 3, (e.x, e.y, e.h.max(0.04)), None, 0.4, 0.8); },
-                Ev::Lands | Ev::BossStrike => { self.stirs(at, 120., 3.); self.flies_off(Stuff::Stone, colour(Stuff::Stone), 40, (e.x, e.y, 0.1), None, 4., 3.); }
-                Ev::WardenStagger | Ev::KeeperKneels => self.stirs(at, 24., 1.6),
-                Ev::CrownReels => { self.stirs(at, 80., 3.5); if e.n > 0.5 { self.breaks_out(at, 2., 120, 3.); } }
-                Ev::BossDead => self.stirs(at, 120., 4.),
+                Ev::Lands | Ev::BossStrike => { self.stirs_up(at, 120., 3.); self.flies_off(Stuff::Stone, colour(Stuff::Stone), 40, (e.x, e.y, 0.1), None, 4., 3.); }
+                Ev::WardenStagger | Ev::KeeperKneels => self.stirs_up(at, 24., 1.6),
+                Ev::CrownReels => { self.stirs_up(at, 80., 3.5); if e.n > 0.5 { self.breaks_out(at, 2., 120, 3.); } }
+                Ev::BossDead => self.stirs_up(at, 120., 4.),
                 Ev::Nearly if !(0.05..=1.5).contains(&e.n) => { let of = Stuff::ALL.get(e.cells as usize).copied().filter(|s| s.row().flow.is_some()).unwrap_or(Stuff::Water); self.flies_off(of, colour(of), 3, (e.x, e.y, 0.1), None, 0.6, 0.8); }
                 Ev::Toll if e.n <= 0.5 => {}
                 Ev::BatsBurst | Ev::Toll => self.trickles((e.x, e.y, 2.2), 24),
                 Ev::Hollow | Ev::Draft => self.trickles((e.x, e.y, if e.h > 0. { e.h } else { 0.8 }), (14. * e.n.clamp(0.4, 1.)) as u32),
-                Ev::WallOpen | Ev::WallFall | Ev::RoofFall => { self.breaks_out(at, DOOR_H, FALLS, 1.6); self.stirs(at, 60., 1.6); }
+                Ev::WallOpen | Ev::WallFall | Ev::RoofFall => { self.breaks_out(at, DOOR_H, FALLS, 1.6); self.stirs_up(at, 60., 1.6); }
                 Ev::Vein => { let (of, rgb) = self.built_of(e.x, e.y, 1.1); self.flies_off(of, rgb, 60, (e.x, e.y, 1.1), None, 1.8, 1.4); }
                 Ev::IceBreaks => self.flies_off(Stuff::Ice, colour(Stuff::Ice), (e.n * 4.) as u32, (e.x, e.y, e.h.max(0.06)), None, 2., 2.),
                 Ev::Reap => {
@@ -170,10 +170,12 @@ impl World {
                 // At the wheel: off the edge, and off the stone.
                 Ev::Whet => { let f = self.player.face; let at = (e.x + f.cos() * 0.7, e.y + f.sin() * 0.7, 0.95); self.strikes_fire(Stuff::Iron, at, None, 0.4); self.flies_off(Stuff::Iron, colour(Stuff::Iron), 10, at, None, 0.6, 0.3); }
                 Ev::Crack => { let f = self.player.face; self.flies_off(Stuff::Gem, PANE, 30, (e.x + f.cos() * 0.6, e.y + f.sin() * 0.6, 1.), None, 1.2, 0.6); }
+                // A blade breaks across: iron torn from iron.
+                Ev::Snaps => self.strikes_fire(Stuff::Iron, (e.x, e.y, e.h), None, 0.4),
                 Ev::CrownLoses => self.strikes_fire(Stuff::Iron, (e.x, e.y, 2.), None, 1.),
                 Ev::Ratchet if e.n == crate::beings::OWN => self.strikes_fire(Stuff::Iron, (e.x, e.y, 1.2), None, 0.2),
                 Ev::Slosh if e.n != crate::beings::TREADS => { let of = anatomy(Figure::Slime).bleeds.unwrap_or(Stuff::Water); self.flies_off(of, colour(of), 20, (e.x, e.y, 0.3), None, 1.4, 1.4); }
-                Ev::Grind => { let own = e.n != crate::beings::TREADS; self.stirs(at, if own { 40. } else { 10. }, 1.2); if own { self.flies_off(Stuff::Stone, colour(Stuff::Stone), 20, (e.x, e.y, 0.4), None, 1.2, 1.); } }
+                Ev::Grind => { let own = e.n != crate::beings::TREADS; self.stirs_up(at, if own { 40. } else { 10. }, 1.2); if own { self.flies_off(Stuff::Stone, colour(Stuff::Stone), 20, (e.x, e.y, 0.4), None, 1.2, 1.); } }
                 _ => {}
             }
         }
