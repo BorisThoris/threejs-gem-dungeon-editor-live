@@ -104,9 +104,12 @@ pub(crate) fn bent(form: &Form, slabs: &mut Vec<Slab>, (x, y): (i32, i32), k: us
     let ends = EDGES[k].0.map(|c| spot(x, y, c));
     let (corners, knots) = (ends.map(|(a, b)| form.corner(a, b)), ends.map(|(a, b)| form.knots(a, b)));
     let (foot, head) = (corners.iter().any(|c| c.foot != c.belly), corners.iter().any(|c| c.belly != c.head));
+    let nicks = ends.map(|(a, b)| form.nick(a, b));
+    // The faces to either side of a knocked edge are cut alike.
+    let belly = foot || head || nicks.iter().any(|n| n.is_some());
     // The bends at each end, from the foot up. Those of one tag are the two ends of one cut.
     let ways = [0, 1].map(|n| {
-        let mut way: Vec<(f32, u32)> = [foot, foot || head, head].into_iter().enumerate().filter(|b| b.1).map(|(j, _)| (knots[n][j], j as u32)).chain(form.more(ends[n].0, ends[n].1).iter().map(|b| (b.z, b.tag))).filter(|b| b.0 > low[n] && b.0 < high[n]).collect();
+        let mut way: Vec<(f32, u32)> = [foot, belly, head].into_iter().enumerate().filter(|b| b.1).map(|(j, _)| (knots[n][j], j as u32)).chain(form.more(ends[n].0, ends[n].1).iter().map(|b| (b.z, b.tag))).filter(|b| b.0 > low[n] && b.0 < high[n]).collect();
         way.sort_by(|a, b| a.0.total_cmp(&b.0));
         way
     });
@@ -119,7 +122,6 @@ pub(crate) fn bent(form: &Form, slabs: &mut Vec<Slab>, (x, y): (i32, i32), k: us
     });
     // Earth may have come through the next tile of the same wall as well: then there is nothing between the two.
     let beside = [-1, 1].map(|s| if along == 0 { (x, y + s) } else { (x + s, y) });
-    let nicks = ends.map(|(a, b)| form.nick(a, b));
     let back = |n: [i8; 2]| { let mut n = n; n[along] = (n[along] as i32 + deep * into as i32) as i8; n };
     let at = [x as f32 + (k == 2) as u8 as f32, y as f32 + (k == 3) as u8 as f32];
     let far = |v: f32| (v / 6. * 127.).round().clamp(0., 127.) as i8;
@@ -796,11 +798,11 @@ mod tests {
             let all: Vec<(i32, i32)> = (1..w.floor.h - 1).flat_map(|y| (1..w.floor.w - 1).map(move |x| (x, y)))
                 .filter(|&(x, y)| w.wall_gives(x, y) && leans(x, y) > 1 && [(-1, 0), (1, 0), (0, -1), (0, 1)].iter().any(|d| !solid(&w.floor, x + d.0, y + d.1))).step_by(17).take(4).collect();
             for &(x, y) in &all {
-                let (before, ground) = (l.slabs.len(), w.floor.walls.rev);
+                let ground = w.floor.walls.rev;
                 let low = [(-1, 0), (1, 0), (0, -1), (0, 1)].iter().filter(|d| !solid(&w.floor, x + d.0, y + d.1)).map(|d| w.floor.ground[((y + d.1) * w.floor.w + x + d.0) as usize]).fold(f32::MAX, f32::min);
                 w.lab_blocks_out(x, y, low + 0.9, low + 1.6);
                 for _ in 0..40 { w.step(&Default::default()); }
-                assert!(l.build(&w.floor).1 && w.floor.walls.rev > ground && l.slabs.len() > before, "seed {seed}: nothing came out at {x} {y}");
+                assert!(l.build(&w.floor).1 && w.floor.walls.rev > ground && crate::masonry::bitten(&w.floor, x, y).is_some(), "seed {seed}: nothing came out at {x} {y}");
                 assert_eq!(gap(&l.slabs), None, "seed {seed} at {x} {y}");
                 for c in 0..4 { let (a, b) = spot(x, y, c); let c = l.form().unwrap().corner(a, b); assert!(c.plumb() && c.foot == [0; 2] && c.sag == 0, "seed {seed}: {a} {b} is crooked"); }
                 crooked += 1;

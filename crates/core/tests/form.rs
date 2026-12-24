@@ -116,7 +116,8 @@ fn earth_shows_in_the_tear_and_not_over_or_under_it() {
         let form = Form::of(&f);
         for y in 0..f.h { for x in 0..f.w { for k in 0..4 {
             let torn = form.bite(x, y, k).is_some_and(|b| b.torn);
-            let low = form.knots(x, y)[0].max(form.knots(x + 1, y + 1)[0]);
+            let ends = [[(0, 0), (0, 1)], [(0, 0), (1, 0)], [(1, 0), (1, 1)], [(0, 1), (1, 1)]][k];
+            let low = ends.iter().map(|e| form.knots(x + e.0, y + e.1)[0]).fold(f32::MIN, f32::max);
             assert_eq!(form.earth(x, y, k, low + 1.7), torn, "{x},{y} side {k}");
             assert!(!form.earth(x, y, k, low + 1.) && !form.earth(x, y, k, low + 2.4));
             tears += torn as i32;
