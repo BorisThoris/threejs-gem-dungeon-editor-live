@@ -16,6 +16,9 @@ pub struct Thin { pub order: Vec<u16>, pub few: usize }
 
 /// How alike two must face for one to stand for the other: a rounded edge does not cover the face beside it.
 const ALIKE: f32 = 0.8;
+/// A part of fewer grains than this gets no more places than are its share: a berry faces every way at once, and would else be
+/// drawn with nearly all it has, each as wide as the berry.
+const SMALL: usize = 60;
 
 #[derive(Clone, Copy, Default)]
 struct Grain { at: V, n: V, of: u16, i: u32 }
@@ -66,25 +69,33 @@ pub fn thin(at: &[V], n: &[V], of: &[Option<u16>], gap: f32) -> Thin {
         from.iter().copied().filter(|&i| { let free = !taken[i as usize]; if free { g.take(&grain(i), far, &mut taken); } free }).collect()
     };
     if !shown.is_empty() {
+        let part = |i: u32| of[i as usize].unwrap_or(0) as usize;
+        let mut size = vec![0; shown.iter().map(|i| part(*i) + 1).max().unwrap_or(0)];
+        for &i in &shown { size[part(i)] += 1; }
+        let mut used = vec![0; size.len()];
         let mut had = vec![false; at.len()];
-        // Within a step in no order that can be seen, so that any part of it is spread over the whole.
-        let mut add = |new: &[u32], order: &mut Vec<u16>| {
-            let from = order.len();
-            for &i in new { if !std::mem::replace(&mut had[i as usize], true) { order.push(i as u16); } }
-            order[from..].sort_unstable_by_key(|i| (*i as u32).wrapping_mul(0x9e37_79b1));
+        // Within a step in no order that can be seen, so that any part of it is spread over the whole. `far`: how far apart they are.
+        let mut add = |mut new: Vec<u32>, far: f32, order: &mut Vec<u16>| {
+            new.sort_unstable_by_key(|i| i.wrapping_mul(0x9e37_79b1));
+            for i in new {
+                let p = part(i);
+                if had[i as usize] || size[p] < SMALL && used[p] >= (size[p] as f32 / (far * far)) as usize { continue; }
+                (had[i as usize], used[p]) = (true, used[p] + 1);
+                order.push(i as u16);
+            }
         };
         // Who covers it is chosen first and in one go, which leaves the least open; the coarser steps are chosen from among them.
         let near = grid(&shown, gap * APART[2]);
         let cover = apart(&near, &shown, &[], gap * APART[2]);
         let wide = grid(&cover, gap * APART[0]);
-        for far in [APART[0], APART[1]] { add(&apart(&wide, &cover, &order, gap * far), &mut order); }
-        add(&cover, &mut order);
+        for far in [APART[0], APART[1]] { add(apart(&wide, &cover, &order, gap * far), far, &mut order); }
+        add(cover.clone(), APART[2], &mut order);
         few = order.len();
         let mut covers = vec![false; at.len()];
         for &i in &cover { covers[i as usize] = true; }
         let rest: Vec<u32> = shown.iter().copied().filter(|i| !covers[*i as usize]).collect();
-        add(&apart(&near, &rest, &[], gap * APART[3]), &mut order);
-        add(&shown, &mut order);
+        add(apart(&near, &rest, &[], gap * APART[3]), APART[3], &mut order);
+        add(shown, 1., &mut order);
     }
     order.extend((0..at.len()).filter(|i| of[*i].is_none()).map(|i| i as u16));
     Thin { order, few }
@@ -173,6 +184,17 @@ mod tests {
         }
         println!("{few} of {all}");
         assert!((0.2..0.34).contains(&(few as f32 / all as f32)), "{few} of {all}");
+    }
+    /// The berries on a bush are no redder from afar than they are close by.
+    #[test]
+    fn what_is_small_stays_small() {
+        let p = plan(Figure::Bush);
+        let mut size = vec![0; p.parts];
+        for s in &p.slots { size[s.part as usize] += 1; }
+        let small = |of: &[u16]| of.iter().filter(|i| size[p.slots[**i as usize].part as usize] < 60).count();
+        let (all, few) = (small(&p.thin.order), small(&p.thin.order[..p.thin.few]));
+        println!("{few} of {all} on small parts, {} of {} in all", p.thin.few, p.slots.len());
+        assert!(all > 20 && few > 0 && few * 3 <= all, "{few} of {all}");
     }
     /// What it costs, to be read and not held to: a machine is as busy as it is.
     #[test]
