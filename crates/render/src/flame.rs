@@ -18,8 +18,10 @@ const TALL: f32 = 2.66;
 const LIFTS: f32 = 3.;
 /// A wide flame gives its gas in puffs, a small one flutters: so many a second, by the root of how wide it is.
 const PUFFS: f32 = 1.5;
+/// How much less gas comes between two puffs.
+const FLUTTERS: f32 = 0.35;
 /// How many grains go through a tongue the size of a torch's while one of them lives, and the most there are of any flame.
-const GRAINS: f32 = 118.;
+const GRAINS: f32 = 104.;
 const MOST: usize = 200;
 /// How wide a tongue is that air comes to the middle of. What is wider burns in several.
 const TONGUE: f32 = 0.1;
@@ -154,7 +156,7 @@ impl Flame {
             let n = self.next;
             let g = &self.tongues[n as usize % many];
             // Between two puffs only a little comes, and in quite still air they are no puffs.
-            if g.puff > 0.62 && some(n, 0.7548) < 0.75 * s.restless.min(1.) || self.gas.len() >= MOST { continue; }
+            if g.puff > 0.62 && some(n, 0.7548) < FLUTTERS * s.restless.min(1.) || self.gas.len() >= MOST { continue; }
             let (a, u) = (n as f32 * ROUND, some(n, SHARE));
             let at = if g.from.is_empty() { V(g.at.0, g.at.1, 0.) + V(a.cos(), a.sin(), 0.) * (self.wide * u.sqrt()) } else { s.bed[g.from[(u * g.from.len() as f32) as usize % g.from.len()] as usize % s.bed.len()] };
             // Air gets at the rim of it first, and what is in the middle stays hot for longest.
@@ -173,10 +175,14 @@ impl Flame {
             if g.warm <= DARK { return false; }
             let k = (g.warm - DARK) / (self.start - DARK).max(1.);
             g.v = g.v + V(0., 0., LIFTS * (0.4 + 0.9 * k) - down) * dt;
+            // The air about it carries it along the further the higher it is.
+            let bends = |z: f32| tall * (z / tall).clamp(0., 1.6).powf(1.5);
+            let was = bends(g.at.2);
             g.at = g.at + g.v * dt;
+            let bend = bends(g.at.2);
+            (g.at.0, g.at.1) = (g.at.0 + g.lean.0 * (bend - was), g.at.1 + g.lean.1 * (bend - was));
             // To the middle of its tongue, which stands over its root, bends as it goes up, and comes nearer the others.
-            let h = (g.at.2 / tall).clamp(0., 1.6);
-            let (near, bend) = (if s.row > 0 { 1. } else { 1. - 0.35 * h.min(1.) }, tall * h.powf(1.5));
+            let near = if s.row > 0 { 1. } else { 1. - 0.35 * (g.at.2 / tall).clamp(0., 1.) };
             (g.at.0, g.at.1) = (g.at.0 + (g.over.0 * near + g.lean.0 * bend - g.at.0) * draws, g.at.1 + (g.over.1 * near + g.lean.1 * bend - g.at.1) * draws);
             now += k;
             mid = (mid.0 + g.at.0 * k, mid.1 + g.at.1 * k);
