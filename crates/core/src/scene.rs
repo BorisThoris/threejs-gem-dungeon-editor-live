@@ -6,6 +6,7 @@ use crate::ether::{Body, lean};
 use crate::learn::{stuff, word};
 use crate::made::Made;
 use crate::map::*;
+use crate::soaking::{damp_from, damp_text, patch_of};
 use crate::stain::{stain_from, stain_text};
 use crate::state::*;
 use crate::tries::{MOBS, spread, tint};
@@ -17,29 +18,32 @@ use std::fmt::Write;
 /// Where the lab is: the Assay Room, or one of the dungeon's own.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Place { Own, Made(Made), Kind(RoomKind), /// The country over the dungeon, from its yard.
-    Land, /// Two places nobody built: see `delve::caves`.
+    Land, /// A hall with a sunken floor and a gallery, for trying heights.
+    Levels, /// Two places nobody built: see `delve::caves`.
     Cavern, Ravine, /// One of the places a run has one of at most. It joins `ALL` once it can be laid; till then only its name finds it.
     Odd(crate::odd::Odd) }
 impl Place {
-    pub const ALL: [Place; 27] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
+    pub const ALL: [Place; 30] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
         Place::Kind(Start), Place::Kind(Exit), Place::Kind(Normal), Place::Kind(Treasure), Place::Kind(Shop), Place::Kind(Shrine), Place::Kind(Vault), Place::Kind(Arena), Place::Kind(Memory), Place::Kind(Ledger), Place::Kind(Trap), Place::Kind(Secret), Place::Kind(Boss),
         Place::Land,
         Place::Made(Made::Still),
+        Place::Made(Made::Draft),
+        Place::Made(Made::Washhouse), Place::Levels,
         Place::Cavern, Place::Ravine,
     ] };
-    pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase(), Place::Land => "land".into(), Place::Cavern => "cavern".into(), Place::Ravine => "ravine".into(), Place::Odd(o) => format!("odd-{}", o.row().name) } }
+    pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase(), Place::Land => "land".into(), Place::Levels => "levels".into(), Place::Cavern => "cavern".into(), Place::Ravine => "ravine".into(), Place::Odd(o) => format!("odd-{}", o.row().name) } }
     pub fn named(s: &str) -> Option<Place> { Place::ALL.into_iter().find(|p| p.name() == s).or_else(|| s.strip_prefix("odd-").and_then(crate::odd::Odd::named).map(Place::Odd)) }
 }
 
 fn nums(s: &str) -> Option<Vec<f32>> { s.split(',').map(|n| n.parse::<f32>().ok().filter(|n| n.is_finite())).collect() }
 
 /// What is different about a body from one of its kind that nothing has happened to: runs of places that are empty, or of
-/// another stuff, or hot, or brittle, or with something on them: `stuff*heat!frail~stains`.
-fn body_text(f: Figure, b: &Body) -> String {
+/// another stuff, or hot, or brittle, or with something on them: `stuff*heat!frail~stains^damp`.
+pub(crate) fn body_text(f: Figure, b: &Body) -> String {
     let new = &lean(f).skin;
     let mut out: Vec<(usize, usize, String)> = vec![];
     for (i, (s, n)) in b.skin.iter().zip(new).enumerate() {
-        let (h, on) = (s.heat / 8 * 8, stain_text(b.stain(i)));
+        let (h, on) = (s.heat / 8 * 8, stain_text(b.stain(i)) + &damp_text(b, i));
         let is = if !s.held { "-".into() } else if s.stuff == n.stuff && h == 0 && s.frail == 0 && on.is_empty() { continue } else {
             let (heat, frail) = (if h > 0 { format!("*{h}") } else { String::new() }, if s.frail > 0 { format!("!{}", s.frail) } else { String::new() });
             format!("{}{heat}{frail}{on}", word(s.stuff))
@@ -48,9 +52,10 @@ fn body_text(f: Figure, b: &Body) -> String {
     }
     if out.is_empty() { "whole".into() } else { out.iter().map(|(at, n, is)| format!("{at}+{n}:{is}")).collect::<Vec<_>>().join("/") }
 }
-fn body_from(f: Figure, t: &str) -> Option<Body> {
+pub(crate) fn body_from(f: Figure, t: &str) -> Option<Body> {
     let mut b = Body::of(f, true, 0);
     let p = plan(f);
+    let mut damp = std::collections::BTreeMap::new();
     for run in t.split('/').filter(|_| t != "whole") {
         let (at, is) = run.split_once(':')?;
         let (at, n) = at.split_once('+')?;
@@ -58,6 +63,8 @@ fn body_from(f: Figure, t: &str) -> Option<Body> {
         if at.checked_add(n)? > b.skin.len() { return None; }
         for i in at..at + n {
             if is == "-" { b.drop(&p.slots[i], i); continue; }
+            let (is, wet) = match is.split_once('^') { Some((is, d)) => (is, Some(damp_from(d)?)), None => (is, None) };
+            if let Some(d) = wet { damp.insert(patch_of(f, i), d); }
             let (is, on) = match is.split_once('~') { Some((is, on)) => (is, stain_from(on)?), None => (is, Default::default()) };
             let (is, frail) = match is.split_once('!') { Some((is, n)) => (is, n.parse::<u8>().ok()?), None => (is, 0) };
             let (s, heat) = match is.split_once('*') { Some((s, h)) => (stuff(s)?, h.parse::<u8>().ok()?), None => (stuff(is)?, 0) };
@@ -67,12 +74,13 @@ fn body_from(f: Figure, t: &str) -> Option<Body> {
             b.stain_with(i, on);
         }
     }
+    if !damp.is_empty() { b.dampen(f, |i, _, was| damp.get(&patch_of(f, i)).copied().unwrap_or(was)); }
     Some(b)
 }
 
 impl World {
     /// The lab, wherever it is to be.
-    pub fn lab_at(seed: u32, at: Place) -> World { match at { Place::Own => World::lab(seed), Place::Made(m) => World::lab_room(seed, m), Place::Kind(k) => World::lab_kind(seed, k), Place::Land => World::lab_land(seed), Place::Cavern => World::lab_cave(Floor::cavern(seed)), Place::Ravine => World::lab_cave(Floor::ravine(seed).0), Place::Odd(o) => World::lab_odd(seed, o).map_or_else(|_| World::lab(seed), |l| l.0) } }
+    pub fn lab_at(seed: u32, at: Place) -> World { match at { Place::Own => World::lab(seed), Place::Made(m) => World::lab_room(seed, m), Place::Kind(k) => World::lab_kind(seed, k), Place::Land => World::lab_land(seed), Place::Levels => World::lab_levels(seed), Place::Cavern => World::lab_cave(Floor::cavern(seed)), Place::Ravine => World::lab_cave(Floor::ravine(seed).0), Place::Odd(o) => World::lab_odd(seed, o).map_or_else(|_| World::lab(seed), |l| l.0) } }
     /// A room of a kind, off a floor the dungeon would really have, with nobody on it but who belongs there. You stand as far
     /// from its middle as the middle can be seen from.
     pub fn lab_kind(seed: u32, kind: RoomKind) -> World {
@@ -98,11 +106,16 @@ impl World {
 
     /// The set-up as it is now; `seed` and `at` are what it was made with.
     pub fn lab_text(&self, seed: u32, at: Place) -> String {
+        self.shown();
         let new = World::lab_at(seed, at);
+        self.shown();
         let (w, p) = (self, &self.player);
         let mut o = format!("lab1 at={} seed={seed} you={:.2},{:.2},{:.3}", at.name(), p.x, p.y, p.face);
         for (s, n, to) in trial::changes(self.sim.trial) { let _ = write!(o, " row={},{},{to}", word(s), n.name()); }
-        for i in w.floor.opened.iter().filter(|i| !w.building.fallen.contains(i)) { let _ = write!(o, " open={i}"); }
+        for (a, b, how) in trial::met(self.sim.trial) { let _ = write!(o, " meet={},{},{}", word(a), word(b), trial::word(how)); }
+        if w.sim.draft.is_some() { let _ = write!(o, " draft={}", w.draft_text().trim_end().replace(' ', "~").replace('\n', "|")); }
+        if w.sim.room.is_some() { let _ = write!(o, " room={}", w.plan_text().trim_end().replace(' ', "~").replace('\n', "|")); }
+        for i in w.floor.opened.iter().enumerate().filter(|(k, i)| w.floor.tiles[**i].open() && !w.building.fallen.contains(i) && !w.floor.opened[..*k].contains(i)).map(|k| k.1) { let _ = write!(o, " open={i}"); }
         for i in &w.building.fallen { let _ = write!(o, " bay={i}"); }
         for i in &w.building.held { let _ = write!(o, " scar={i}"); }
         for k in w.building.weak.iter().filter(|k| new.floor.tile(k.x as f32, k.y as f32).open()) { let _ = write!(o, " wall={},{},{:.2}", k.x, k.y, k.left); }
@@ -150,12 +163,19 @@ impl World {
         let words: Vec<(&str, &str)> = words.map(|w| w.split_once('=')).collect::<Option<_>>()?;
         let one = |k: &str| words.iter().find(|w| w.0 == k).map(|w| w.1);
         let (seed, at) = (one("seed")?.parse().ok()?, Place::named(one("at")?)?);
+        // Its room is drawn as it says, so that comes before the room.
+        if let Some(t) = one("room") { crate::plans::show(Some(Box::leak(Box::new(crate::plans::read(&(t.replace('~', " ").replace('|', "\n") + "\n")).ok()?)))); } else if at == Place::Made(Made::Draft) { crate::plans::show(None); }
         let mut w = World::lab_at(seed, at);
         let mut rows = None;
         for t in words.iter().filter(|w| w.0 == "row") { let v: Vec<&str> = t.1.split(',').collect(); let [s, n, to] = v[..] else { return None }; rows = trial::with(rows, stuff(s)?, trial::Number::named(n)?, to.parse().ok()?); }
+        for t in words.iter().filter(|w| w.0 == "meet") { let v: Vec<&str> = t.1.split(',').collect(); let [a, b, how] = v[..] else { return None }; rows = trial::meeting(rows, stuff(a)?, stuff(b)?, trial::said(how)?); }
         w.sim.trial = rows;
+        w.sim.room = one("room").and_then(|_| crate::plans::of(Made::Draft));
         let _rows = trial::read(rows);
+        if let Some(t) = one("draft") { w.lab_draft(&(t.replace('~', " ").replace('|', "\n") + "\n")).ok()?; }
+        w.shown();
         w.mobs.clear();
+        w.grains.clear();
         w.pools = crate::wet::Pools::dry(&w.floor, w.pools.rev);
         w.growth = crate::wet::Pools::dry(&w.floor, w.growth.rev);
         let all = w.floor.tiles.len();
@@ -163,7 +183,7 @@ impl World {
         for (k, v) in &words {
             match *k {
                 "you" => { let [x, y, face] = nums(v)?[..] else { return None }; if !on(&w, x, y) || !w.floor.tile(x, y).open() { return None; } let p = &mut w.player; (p.x, p.y, p.px, p.py, p.face) = (x, y, x, y, face); }
-                "open" => { let i: usize = v.parse().ok().filter(|i| *i < all)?; let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w); let k = w.building.weak.iter().position(|k| (k.x, k.y) == (x, y)); let (room, ground) = k.map_or((-1, 0.), |k| { let k = w.building.weak.swap_remove(k); (k.room, k.ground) }); if !w.floor.tiles[i].open() { w.floor.open_up(x, y, room, ground); } else { w.floor.opened.push(i); } }
+                "open" => { let i: usize = v.parse().ok().filter(|i| *i < all)?; let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w); let k = w.building.weak.iter().position(|k| (k.x, k.y) == (x, y)); let (room, ground) = k.map_or((-1, 0.), |k| { let k = w.building.weak.swap_remove(k); (k.room, k.ground) }); let crack = w.floor.doors.iter().position(|d| d.kind == DoorKind::Crack && d.tiles().any(|t| t == (x, y))); if !w.floor.tiles[i].open() || crack.is_some() { w.floor.open_up(x, y, room, ground); } else { w.floor.opened.push(i); } if let Some(d) = crack { (w.floor.doors[d].open, w.floor.doors[d].seen) = (1., true); } }
                 "scar" => { let i = v.parse::<usize>().ok().filter(|i| *i < all)?; if !w.building.held.contains(&i) { w.building.held.push(i); } }
                 "bay" => { let i = v.parse::<usize>().ok().filter(|i| *i < all && w.floor.tiles[*i].open())?; if !w.building.fallen.contains(&i) { w.building.fallen.push(i); w.floor.unroof(i); } }
                 "wall" => {
@@ -177,7 +197,7 @@ impl World {
                 "now" => { let n = nums(v)?; let [i, on, k, state] = n[..] else { return None }; let t = w.floor.things.get_mut(i as usize)?; (t.on, t.n, t.state) = (on > 0., k as i32, state as u8); }
                 "thing" => {
                     let (kind, rest) = v.split_once(',')?;
-                    let kind = crate::tries::THINGS.iter().map(|t| t.0).chain([ThingKind::Pillar, ThingKind::Gem, ThingKind::Drop, ThingKind::Rubble, ThingKind::Post, ThingKind::Lamp, ThingKind::Cleat, ThingKind::Boards]).find(|k| format!("{k:?}") == kind)?;
+                    let kind = crate::tries::THINGS.iter().map(|t| t.0).chain([ThingKind::Pillar, ThingKind::Gem, ThingKind::Drop, ThingKind::Rubble, ThingKind::Key, ThingKind::Rattle, ThingKind::Ward, ThingKind::Nest, ThingKind::Slip, ThingKind::Post, ThingKind::Lamp, ThingKind::Cleat, ThingKind::Boards]).find(|k| format!("{k:?}") == kind)?;
                     let [x, y, face, lit, n, state, gone, t] = nums(rest)?[..] else { return None };
                     if !on(&w, x, y) { return None; }
                     let (room, gone) = (w.floor.room_of(x, y).max(0) as usize, gone > 0.);
@@ -209,9 +229,9 @@ impl World {
                     let (x, y) = (n(x)?, n(y)?);
                     if !on(&w, x, y) { return None; }
                     let m = w.spawn(kind, x, y);
-                    (m.h, m.face, m.hp, m.max_hp, m.clad) = (n(h)?, n(face)?, hp.parse().ok()?, max.parse().ok()?, clad == "1");
+                    (m.h, m.face, m.hp, m.max_hp, m.clad) = (n(h)?, n(face)?, hp.parse::<i32>().ok()?.min(max.parse().ok()?), max.parse().ok()?, clad == "1");
                     if m.gone { m.gone = false; m.set(Mode::Seek); }
-                    if sleeps == "1" { m.set(Mode::Sleep); } else if kind == MobKind::Bonehand { m.set(Mode::Chase); m.timer = 9.; }
+                    if sleeps == "1" { m.set(Mode::Sleep); } else if m.mode == Mode::Sleep { m.set(Mode::Chase); m.timer = 9.; }
                     if body != "whole" { m.body = body_from(m.figure(), body)?; }
                 }
                 // Of the one just named; and the player's own.

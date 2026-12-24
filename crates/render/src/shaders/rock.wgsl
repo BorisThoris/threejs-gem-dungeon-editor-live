@@ -108,6 +108,9 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Seen {
     let w = way_of(kind); let out_ = w.out_; let side = w.side;
     let facet = faces(m.at);
     let e = edges(m); let ao = dark(by, wall, e);
+    // Holes in it have a page, and that has to know here how it is squeezed.
+    let uv = on_wall(m.at, out_, LOWEST); let size = vec2f(textureDimensions(wall_color));
+    let fine = squeeze(dpdx(uv) * size, dpdy(uv) * size).fine;
     var facing = select(facet, normalize(vec3f(m.lean, 1.0)), kind == 0u);
     var at = m.at; var dry = 0.0;
     if (wall) {
@@ -129,7 +132,7 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Seen {
     }
     var s = rock(i32(m.meta_.y) % 6, at, facing);
     if (!(water && dry > 0.0)) { s.color *= worn(m, wall, side); }
-    if (wall) { let k = broken(m.at, out_, s.color, s.n); s.color = k.color; s.n = k.n; s.glow *= k.whole; s.gloss *= k.whole; }
+    if (wall) { let k = broken(m.at, out_, 1, vec2f(fine / size.x, 0.0), vec2f(0.0, fine / size.y), s.color, s.n); s.color = k.color; s.n = k.n; s.glow *= k.whole; s.gloss *= k.whole; }
     if (kind == 1u) { s.color *= 0.8; }
     if (wall || kind == 1u) { let k = sooted(m, wall, w, e.w, ao, s.color); s.color = k.rgb; s.gloss *= k.a; s.glow *= k.a; }
     s.color *= ao;

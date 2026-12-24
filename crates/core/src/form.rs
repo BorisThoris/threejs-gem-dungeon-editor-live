@@ -98,6 +98,8 @@ impl Form {
             let roof = holds_roof(t.kind);
             if roof || is_hung(t.kind) || matches!(t.kind, ThingKind::Web | ThingKind::Bars | ThingKind::Sac) { pin(t.x.floor() as i32, t.y.floor() as i32, roof); }
         }
+        // Steps are cut to the walls beside them.
+        for i in 0..f.treads.len() { if f.treads[i] > 0 { pin(i as i32 % w, i as i32 / w, true); } }
         // Ground that nobody made, as `render/caves.rs` draws it. Its roof is its own.
         let wild = |x: i32, y: i32| !f.soil.is_empty() && f.soil[id(x, y)] != Soil::Built;
         form.bends(f, &shut);
