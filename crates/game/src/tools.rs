@@ -417,7 +417,7 @@ mod tests {
             let mut g = game(Store::Nowhere);
             g.lab_place(5, at);
             run(&mut g, 0.1);
-            let of = |g: &Game| { let f = &g.world.as_ref().unwrap().floor; (f.tiles.clone(), f.things.len(), f.seed) };
+            let of = |g: &Game| { let f = &g.world.as_ref().unwrap().floor; (f.tiles.clone(), f.things.len(), f.which()) };
             let was = of(&g);
             for _ in 0..2 {
                 let old = of(&g);
