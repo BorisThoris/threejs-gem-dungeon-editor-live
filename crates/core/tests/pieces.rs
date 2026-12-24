@@ -26,7 +26,13 @@ fn the_first_blow_changes_nothing_but_what_it_struck() {
             assert!(w.floor.walls.at(x, y).is_some());
             let now = tile(&w.floor, x, y);
             for (a, b) in was.pieces.iter().zip(&now.pieces) { assert_eq!(a, b, "seed {s} at {x} {y}"); }
-            for (a, b) in was.joints.iter().zip(&now.joints) { assert_eq!(a, b, "seed {s} at {x} {y}"); }
+            // What its years made of it is asked for in the one and written down in the other, to one in 65535.
+            let years = |t: &Stands| w.floor.aged(t).into_iter().zip(&t.joints).map(|(a, j)| a.map_or(j.open, |a| a.open)).collect::<Vec<_>>();
+            let (had, has) = (years(&was), years(&now));
+            for (k, (a, b)) in was.joints.iter().zip(&now.joints).enumerate() {
+                assert_eq!(a, &Joint { open: a.open, kept: a.kept, ..*b }, "seed {s} at {x} {y}");
+                assert!((had[k] - has[k]).abs() < 1e-4, "seed {s} at {x} {y}: {} {}", had[k], has[k]);
+            }
             assert_eq!((was.pieces.len(), was.joints.len()), (now.pieces.len(), now.joints.len()));
             n += 1;
         }

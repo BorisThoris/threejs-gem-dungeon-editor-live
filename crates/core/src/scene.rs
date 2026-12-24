@@ -209,6 +209,7 @@ impl World {
                     (w.floor.tiles[i], w.floor.flags[i], w.floor.seed) = (Tile::Wall, SOLID | OPAQUE, w.floor.seed.wrapping_add(0x1_0000));
                 }
                 "stones" => w.walls_from(v)?,
+                "joint" => w.joint_from(v)?,
                 "blocks" => w.walls_from_halves(v)?,
                 "gone" => { let i: usize = v.parse().ok()?; let t = w.floor.things.get_mut(i)?; t.gone = true; let (x, y, solid) = (t.x, t.y, t.solid); if solid { w.unblock(x, y); } }
                 "now" => { let n = nums(v)?; let [i, on, k, state] = n[..] else { return None }; let t = w.floor.things.get_mut(i as usize)?; (t.on, t.n, t.state) = (on > 0., k as i32, state as u8); }

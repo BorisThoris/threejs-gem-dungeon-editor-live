@@ -55,10 +55,11 @@ pub enum Of { Stone, Mortar, Earth, Pebble, Wood, /// Wood that has hung in the 
     Dark, /// Coals.
     Glow }
 impl Of {
-    /// The bank's word for it. It has none for mortar, brick, tile and earth yet: they are stone to the rules, as all of a wall was before.
+    /// The bank's word for it. Tile and glaze are brick with a skin; what grows on them is no more than a colour yet.
     pub fn stuff(self) -> Stuff {
         use Of::*;
-        match self { Wood | Oak | Split => Stuff::Wood, Iron | Rust => Stuff::Iron, Bronze | Verdigris => Stuff::Gold, Of::Bone => Stuff::Bone, Glow => Stuff::Ember, _ => Stuff::Stone }
+        match self { Wood | Oak | Split => Stuff::Wood, Iron | Rust => Stuff::Iron, Bronze | Verdigris => Stuff::Gold, Of::Bone => Stuff::Bone, Glow => Stuff::Ember,
+            Brick | Of::Clay | Tile | Glaze => Stuff::Brick, Mortar | Soot => Stuff::Lime, Of::Earth => Stuff::Earth, Stone | Pebble | Slime | Pale | Dark => Stuff::Stone }
     }
     /// What it gives off of its own colour.
     pub fn glow(self) -> f32 { if self == Of::Glow { 0.3 } else { 0. } }
@@ -421,7 +422,7 @@ mod tests {
         for (side, look) in [Side::Wall, Side::Floor, Side::Ceiling].into_iter().flat_map(|s| (0..LOOKS).map(move |l| (s, l))) { for deep in Deep::ALL {
             let p = leaf(side, look, deep);
             let of: std::collections::HashSet<Stuff> = p.all().iter().map(|g| g.stuff()).collect();
-            if deep == Deep::Face && side == Side::Wall { for s in [&[Stuff::Wood, Stuff::Iron, Stuff::Stone][..], &[Stuff::Stone], &[Stuff::Stone], &[Stuff::Stone, Stuff::Gold], &[Stuff::Iron, Stuff::Ember, Stuff::Stone], &[Stuff::Bone, Stuff::Stone]][look] { assert!(of.contains(s), "{look} has no {s:?}"); } }
+            if deep == Deep::Face && side == Side::Wall { for s in [&[Stuff::Wood, Stuff::Iron, Stuff::Stone][..], &[Stuff::Stone], &[Stuff::Stone], &[Stuff::Stone, Stuff::Gold, Stuff::Brick], &[Stuff::Iron, Stuff::Ember, Stuff::Brick, Stuff::Lime], &[Stuff::Bone, Stuff::Stone]][look] { assert!(of.contains(s), "{look} has no {s:?}"); } }
             for g in p.all() { let long: f32 = g.normal.iter().map(|k| k * k).sum(); assert!((long - 1.).abs() < 0.01 && g.out.is_finite()); }
             let colours: std::collections::HashSet<[u8; 3]> = p.all().iter().map(|g| g.rgb).collect();
             assert!(colours.len() <= 72, "{side:?} {look} {deep:?}: {} colours", colours.len());
