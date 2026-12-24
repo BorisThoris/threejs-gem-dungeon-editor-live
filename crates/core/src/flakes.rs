@@ -138,7 +138,7 @@ impl World {
                 Ev::DoorFall | Ev::GrateDrop | Ev::GrateBreak => { self.stirs_up(at, 50., 2.2); if e.kind != Ev::DoorFall { let on = self.underfoot(e.x, e.y).stuff; self.strikes_fire(on, (e.x, e.y, 0.1), None, 0.3); } }
                 Ev::GrateLift => self.trickles((e.x, e.y, 1.8), 12),
                 Ev::SpikesUp | Ev::SnareSprung => self.stirs_up(at, 16., 1.5),
-                Ev::SpikesArm | Ev::Plate | Ev::SnareSet | Ev::Rattle | Ev::Shift | Ev::PanMoves => self.stirs_up(at, 8., 0.9),
+                Ev::SpikesArm | Ev::Plate | Ev::SnareSet | Ev::Rattle | Ev::Shift | Ev::PanMoves | Ev::BowDraws => self.stirs_up(at, 8., 0.9),
                 Ev::Dart => self.trickles((e.x, e.y, 1.), 6),
                 Ev::FlagCrack | Ev::GroundCracks => { let k = if e.kind == Ev::FlagCrack { 0.5 } else { e.n }; self.flies_off(Stuff::Stone, colour(Stuff::Stone), 6 + (20. * k) as u32, (e.x, e.y, 0.05), None, 0.8, 1.2); self.stirs_up(at, 20. * k, 1.); }
                 Ev::FlagFall | Ev::GroundGives => { self.flies_off(Stuff::Stone, colour(Stuff::Stone), 70, (e.x, e.y, 0.05), None, 1.4, 1.8); self.stirs_up(at, 60., 1.4); }
