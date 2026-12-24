@@ -333,7 +333,7 @@ fn a_wall_that_goes_can_set_a_room_on_fire() {
 #[test]
 fn what_refuses_because_of_a_hollow_sounds_hollow() {
     let (mut hollow, mut sound) = (0, 0);
-    for n in 0..12u32 {
+    for n in 0..40u32 {
         let whole = World::lab_on(Floor::generate(seed(n), n % 3 + 1, Options::default()));
         let f = &whole.floor;
         let near = |x: i32, y: i32| whole.secrets.hollows.iter().any(|h| (h.seam.0 - x).abs().max((h.seam.1 - y).abs()) <= 3);

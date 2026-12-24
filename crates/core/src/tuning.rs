@@ -2123,6 +2123,8 @@ pub mod gas {
     pub const TRIED_FOR: f32 = 60.;
     pub const TRIED_STEP: f32 = 0.4;
     pub const SUMP_SAFE: f32 = 1.15;
+    /// How far from the bed it is followed once the floor is done, in tiles.
+    pub const GATHERS: f32 = 16.;
     /// Floor there has to be for it to thin out over before it is at the flame, in tiles.
     pub const SUMP_ROOM: usize = 64;
 }

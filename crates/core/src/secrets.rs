@@ -47,6 +47,9 @@ impl Hollow {
     pub fn crack(&self) -> (f32, f32) { (self.seam.0 as f32 + 0.5 + self.out.0 as f32 * 0.56, self.seam.1 as f32 + 0.5 + self.out.1 as f32 * 0.56) }
     /// Whether a wall is so near that it sounds hollow. Such a wall gives nothing but at the seam.
     pub fn beside(&self, x: i32, y: i32) -> bool { (self.seam.0 - x).abs().max((self.seam.1 - y).abs()) <= 1 || self.cells.iter().any(|c| (c.0 - x).abs() + (c.1 - y).abs() <= 1) }
+    /// How much more goes in, and whether anything does.
+    fn room_for(&self) -> f32 { TAKES - self.took.iter().map(|t| t.1).sum::<f32>() }
+    pub(crate) fn drinks(&self) -> bool { !self.open && self.room_for() > 0. }
     fn has(&self, s: Stuff) -> f32 { self.took.iter().filter(|t| t.0 == s).map(|t| t.1).sum() }
 }
 /// Something inside a thing. It is in no list of things until it is out.
@@ -132,7 +135,7 @@ pub fn hide(f: &Floor, weak: &[Weak], busy: &[usize]) -> (Vec<Hollow>, Vec<Stowe
         let flanked = (2..=FLANKED).any(|k| { let (x, y) = (first.0 + into.0 * k, first.1 + into.1 * k); x > 0 && y > 0 && x < f.w && y < f.h && f.tiles[id(x, y)].open() });
         if !flanked { continue; }
         let flame = f.things.iter().any(|t| !t.gone && (t.kind == ThingKind::Torch || t.kind == ThingKind::Brazier && t.on) && (t.x - a.front.0 as f32 - 0.5).hypot(t.y - a.front.1 as f32 - 0.5) < DRAWS * 0.8);
-        // Where the floor falls away, what is spilt runs off before the crack has drawn it in, and tells nobody anything.
+        // Where the floor falls away, some of what is spilt runs off before the crack has drawn it in, and tells less.
         let runs = (0..9).any(|k| { let i = id(a.front.0 + k % 3 - 1, a.front.1 + k / 3 - 1); f.tiles[i].open() && !lies[i] });
         found.push(((runs, !flame), Hollow { seam: a.wall, out: a.out, room: a.room, cells, holds: What::Bones, took: vec![], open: false, rung: -9., seeps: -9. }));
     }
@@ -222,6 +225,7 @@ impl World {
             if self.floor.tiles[i] == Tile::Void { self.floor.tiles[i] = Tile::Wall; }
         } } }
         (self.secrets.hollows, self.secrets.stowed) = (hollows, stowed);
+        self.flow_turns();
         for t in lodes {
             let id = self.floor.things.len();
             self.secrets.seams.push(Seam { thing: id, left: WORTH[t.n as usize] });
@@ -234,7 +238,7 @@ impl World {
     }
 
     // ------------------------------------------------------------ in the ice
-    /// Standing water with something in it that froze long ago, away from anything warm.
+    /// Standing water with something in it that froze long ago, away from anything warm. What the room is for is nothing to ice.
     fn freeze_in(&mut self) {
         let mut rng = Rng::named(self.floor.seed, &format!("ice{}", self.floor.depth));
         let f = &self.floor;
@@ -243,7 +247,7 @@ impl World {
             let (x, y, room) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5, f.room_at[i] as usize);
             let warm = f.things.iter().any(|t| !t.gone && matches!(t.kind, ThingKind::Torch | ThingKind::Brazier | ThingKind::Cauldron | ThingKind::Forge) && (t.x - x).hypot(t.y - y) < THAWS + 1.);
             let held = f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i) || self.mobs.iter().any(|m| m.walks() && (m.x - x).hypot(m.y - y) < ICE_R + 0.5);
-            (!warm && !held && f.rooms[room].kind == RoomKind::Normal && !self.secrets.keeps(room as i32)).then_some((x, y, room))
+            (!warm && !held && !self.secrets.keeps(room as i32)).then_some((x, y, room))
         }).collect();
         if wet.is_empty() || !rng.chance(ICED) { return; }
         rng.shuffle(&mut wet);
@@ -336,7 +340,7 @@ impl World {
             let h = &self.secrets.hollows[k];
             if h.open { continue; }
             let c = h.crack();
-            let room = TAKES - h.took.iter().map(|t| t.1).sum::<f32>();
+            let drinks = h.drinks();
             if h.has(Stuff::Oil) >= BURSTS && self.hot(h.seam.0 as f32 + 0.5 + h.out.0 as f32, h.seam.1 as f32 + 0.5 + h.out.1 as f32) {
                 // It has found its own way in.
                 let (seam, out, first) = (h.seam, h.out, h.cells[0]);
@@ -345,7 +349,7 @@ impl World {
                 self.ignite_by(first.0 as f32 + 0.5, first.1 as f32 + 0.5, 0., by);
                 continue;
             }
-            if room <= 0. || self.pools.cells.is_empty() { continue; }
+            if !drinks || self.pools.cells.is_empty() { continue; }
             let mut near: Vec<(u32, Stuff, f32, f32)> = self.pools.cells.iter().filter(|p| runs(p.stuff)).filter_map(|p| { let s = self.pools.spot(p.at); let d = (s.0 - c.0).hypot(s.1 - c.1); (d < RUNS_FROM).then_some((p.at, p.stuff, p.deep, d)) }).collect();
             near.retain(|n| { let s = self.pools.spot(n.0); clear(&self.floor, s.0, s.1, c.0, c.1, false) });
             near.sort_by(|a, b| a.3.total_cmp(&b.3).then(a.0.cmp(&b.0)));
@@ -362,6 +366,7 @@ impl World {
                     self.pour(stuff, c.0 + (s.0 - c.0) * 0.6, c.1 + (s.1 - c.1) * 0.6, n);
                 }
             }
+            if !self.secrets.hollows[k].drinks() { self.flow_turns(); }
             if sunk > 0. && self.time - self.secrets.hollows[k].seeps > 0.6 { self.secrets.hollows[k].seeps = self.time; self.emit(Ev::Seep, c.0, c.1, sunk); }
         }
     }

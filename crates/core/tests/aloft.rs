@@ -68,6 +68,8 @@ fn let_loose_it_goes_up_and_lies_under_the_roof() {
     let roof = w.floor.ceil_at(l.at.0, l.at.1) - w.floor.ground_at(l.at.0, l.at.1);
     println!("{low} to {} of {roof}", l.at.2);
     assert!(l.rests && l.at.2 > roof - 0.9);
+    // There is nothing under it, and it does not want anything under it.
+    for _ in 0..60 { wait(&mut w, 1. / 60.); assert!(piece(&w, id).unwrap().rests, "it finds no rest up there"); }
 }
 
 #[test]

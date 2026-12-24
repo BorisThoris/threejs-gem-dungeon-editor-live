@@ -21,7 +21,14 @@ fn down(w: &mut World) {
 }
 fn arrive(w: &mut World) { for _ in 0..400 { if w.phase != Phase::Descend { return; } step(w, Input::default()); } panic!("still on the stair") }
 fn seeds(n: u32) -> impl Iterator<Item = World> { (0..n).map(|s| { let mut w = World::new(s.wrapping_mul(0x9e37_79b1), Delver::ALL[0]); w.mobs.clear(); w.player.gems = 9; w }) }
-fn landed(n: u32) -> impl Iterator<Item = World> { seeds(n).map(|mut w| { down(&mut w); arrive(&mut w); w }).filter(|w| w.landing.on) }
+/// The first `n` that come down on a landing: not every floor has room for one, and which do changes whenever floors are drawn anew.
+fn landed(n: usize) -> impl Iterator<Item = World> { found(n, |w| { down(w); arrive(w); }) }
+/// The first `n` that are on a landing after `f`.
+fn found(n: usize, f: impl Fn(&mut World)) -> impl Iterator<Item = World> {
+    let all: Vec<_> = seeds(60).map(|mut w| { f(&mut w); w }).filter(|w| w.landing.on).take(n).collect();
+    assert_eq!(all.len(), n, "too few landings");
+    all.into_iter()
+}
 fn at(w: &World, k: ThingKind) -> usize { w.floor.things.iter().position(|t| t.kind == k && t.room == w.landing.room).unwrap() }
 /// In front of a thing, looking at it.
 fn before(w: &mut World, i: usize) {
@@ -151,17 +158,15 @@ fn wood_carried_down_burns_as_well() {
 /// The save is of the moment one came down: there is a landing again, with its coal, and nobody has more than they came with.
 #[test]
 fn it_is_there_again_after_a_save_and_gives_nothing_twice() {
-    let mut n = 0;
-    for mut w in seeds(6) {
+    for mut w in found(5, |w| {
         w.player.lives = w.player.max_lives - 1;
         // Nothing is left to pay with.
         w.player.gems = 1;
         for t in &mut w.floor.things { if t.kind != ThingKind::Stairs { t.gone = true; } }
         w.toll = 9;
-        down(&mut w);
-        arrive(&mut w);
-        if !w.landing.on { continue; }
-        n += 1;
+        down(w);
+        arrive(w);
+    }) {
         let (lives, toll, owed, start, tiles) = (w.player.lives, w.toll, w.player.owed, w.floor.start, w.floor.tiles.clone());
         assert!(owed > 0 && toll == w.floor.toll + owed, "a debt comes down by the stair");
         uses(&mut w, ThingKind::Font);
@@ -174,7 +179,6 @@ fn it_is_there_again_after_a_save_and_gives_nothing_twice() {
         assert_eq!(again.checkpoint(), w.checkpoint());
         leaves(&mut again);
     }
-    assert!(n > 3);
 }
 
 /// Whoever falls, and whoever begins, has none; nor has a save from before there were any.
@@ -190,7 +194,7 @@ fn only_the_stair_leads_to_one() {
 /// What was after the player is heard at the door above, and does not come through it.
 #[test]
 fn whoever_follows_is_heard() {
-    for after in [true, false] { for mut w in seeds(3) {
+    for after in [true, false] { for mut w in found(3, |w| {
         let t = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs).unwrap().clone();
         let (o, side) = (t.out(), (t.out().1, t.out().0));
         if after {
@@ -198,9 +202,9 @@ fn whoever_follows_is_heard() {
             for m in &mut w.mobs { (m.mode, m.gone) = (Mode::Chase, false); }
         }
         w.player.safe_until = f32::MAX;
-        down(&mut w);
-        arrive(&mut w);
-        if !w.landing.on { continue; }
+        down(w);
+        arrive(w);
+    }) {
         w.events.clear();
         wait(&mut w, 6.);
         assert_eq!(w.events.iter().filter(|e| e.kind == Ev::BarHit).count(), if after { KNOCKS as usize } else { 0 });
@@ -231,14 +235,11 @@ fn the_door_above_stays_shut() {
 
 #[test]
 fn a_bot_burns_it_for_what_it_needs() {
-    let mut n = 0;
     for mut w in landed(5) {
         w.player.lives = w.player.max_lives - 1;
         let mut bot = bot::Bot::default();
         let lives = w.player.lives;
         for _ in 0..60 * 40 { let i = bot.play(&w); step(&mut w, i); if !w.landing_waits() { break; } }
         assert!(!w.landing_waits() && w.player.lives == lives + 1, "seed {}: at {:?}, lives {}", w.seed, (w.player.x, w.player.y), w.player.lives);
-        n += 1;
     }
-    assert!(n > 2);
 }

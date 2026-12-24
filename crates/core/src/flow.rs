@@ -100,8 +100,9 @@ impl Pools {
     }
 }
 
-/// Which way every tile runs: down the step beside it, or to the nearest such within `RUNS` tiles on the level.
-fn falls(f: &Floor, shut: &[bool], still: &[usize]) -> Vec<u8> {
+/// Which way every tile runs: down the step beside it, or to the nearest such within `RUNS` tiles on the level. What drinks at
+/// the foot of a wall is as low as a step: `drinks` are the tiles before it.
+fn falls(f: &Floor, shut: &[bool], still: &[usize], drinks: &[usize]) -> Vec<u8> {
     let n = f.tiles.len();
     let mut to = vec![LIES; n];
     let next = |i: usize, d: usize| (i as i32 + SIDES[d].0 + SIDES[d].1 * f.w) as usize;
@@ -109,7 +110,7 @@ fn falls(f: &Floor, shut: &[bool], still: &[usize]) -> Vec<u8> {
     let mut q: Vec<(usize, u8)> = vec![];
     for i in (0..n).filter(|&i| open(i) && f.tiles[i] != Tile::Water) {
         let down = (0..4).filter(|&d| open(next(i, d)) && f.ground[next(i, d)] < f.ground[i] - 0.01).min_by(|a, b| f.ground[next(i, *a)].total_cmp(&f.ground[next(i, *b)]));
-        if let Some(d) = down { to[i] = d as u8; q.push((i, 1)); }
+        if let Some(d) = down { to[i] = d as u8; q.push((i, 1)); } else if drinks.contains(&i) { q.push((i, 1)); }
     }
     let mut k = 0;
     while k < q.len() {
@@ -118,7 +119,7 @@ fn falls(f: &Floor, shut: &[bool], still: &[usize]) -> Vec<u8> {
         if far >= RUNS { continue; }
         for d in 0..4 {
             let j = next(i, d);
-            if to[j] == LIES && open(j) && f.tiles[j] != Tile::Water && (f.ground[j] - f.ground[i]).abs() < 0.01 { to[j] = (d as u8 + 2) % 4; q.push((j, far + 1)); }
+            if to[j] == LIES && !drinks.contains(&j) && open(j) && f.tiles[j] != Tile::Water && (f.ground[j] - f.ground[i]).abs() < 0.01 { to[j] = (d as u8 + 2) % 4; q.push((j, far + 1)); }
         }
     }
     for &i in still { to[i] = LIES; }
@@ -133,7 +134,7 @@ fn closed(f: &Floor) -> Vec<bool> {
     on
 }
 /// For every tile, whether what is spilt there stays there, with nothing lower near by for it to run to.
-pub(crate) fn lies(f: &Floor) -> Vec<bool> { falls(f, &closed(f), &[]).into_iter().map(|to| to == LIES).collect() }
+pub(crate) fn lies(f: &Floor) -> Vec<bool> { falls(f, &closed(f), &[], &[]).into_iter().map(|to| to == LIES).collect() }
 
 impl World {
     /// Works out which way things run, if anything has changed that has to do with it.
@@ -142,11 +143,14 @@ impl World {
         if self.pools.run.key == Some(key) { return; }
         let f = &self.floor;
         let closed = closed(f);
+        let drinks: Vec<usize> = self.secrets.hollows.iter().filter(|h| h.drinks()).map(|h| f.idx((h.seam.0 + h.out.0) as f32, (h.seam.1 + h.out.1) as f32)).collect();
         let r = &mut self.pools.run;
-        (r.to, r.shut, r.key) = (falls(f, &closed, &r.still), closed, Some(key));
+        (r.to, r.shut, r.key) = (falls(f, &closed, &r.still, &drinks), closed, Some(key));
         // Whatever lay against what is gone.
         for k in 0..self.pools.cells.len() { let at = self.pools.cells[k].at; self.pools.wake(at); }
     }
+    /// Something has begun or ceased to drink, so the floor runs another way.
+    pub(crate) fn flow_turns(&mut self) { self.pools.run.key = None; }
     /// What lies there now stays there, whichever way the floor runs.
     pub(crate) fn flow_stills(&mut self) {
         let mut on: Vec<usize> = self.pools.cells.iter().map(|c| self.pools.tile_of(c.at)).collect();

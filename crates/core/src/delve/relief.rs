@@ -4,6 +4,7 @@
 use super::layout::Plot;
 use crate::land::Soil;
 use crate::map::{Biome, DOOR_H, DoorKind, Floor, RoomKind, STEP, Tile, ThingKind};
+use crate::place::Shape;
 use crate::rng::Rng;
 use RoomKind::*;
 use ThingKind::*;
@@ -23,7 +24,7 @@ pub const HALL: usize = 200;
 enum Lie { Level, Well, Mound, Stage, Drop }
 
 /// Steps outwards from `seeds` over the tiles `on` allows. The seeds count as `first`.
-fn spread(w: usize, n: usize, seeds: Vec<usize>, first: i32, on: impl Fn(usize) -> bool) -> Vec<i32> {
+pub(crate) fn spread(w: usize, n: usize, seeds: Vec<usize>, first: i32, on: impl Fn(usize) -> bool) -> Vec<i32> {
     let mut d = vec![0; n];
     for &i in &seeds { d[i] = first; }
     let mut q = seeds;
@@ -147,8 +148,9 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
     }
     for &i in &open { f.ground[i] = q[i] as f32 * STEP; }
     for &i in &open { f.ceil[i] = if f.door_at[i] >= 0 { if f.doors[f.door_at[i] as usize].kind == DoorKind::Arch { ARCH } else { DOOR_H } } else if f.room_at[i] >= 0 { f.ceil[i].max(f.ground[i] + HEAD) } else { f.ceil[i] + f.ground[i].max(0.) }; }
-    // Where nobody built, the ground lies as it likes, with dice of its own.
+    // Where nobody built, the ground lies as it likes, with dice of its own. What has its hollow made to order keeps it.
     for r in 0..f.rooms.len() {
+        if f.site(r).shape == Shape::Cave && f.made_of(r).is_some_and(|m| m.hollows()) { continue; }
         let on: Vec<bool> = (0..n).map(|i| rock[i] && f.room_at[i] == r as i16).collect();
         if on.contains(&true) { let salt = Rng::named(f.seed, &format!("cave{}:{r}", f.depth)).next(); super::caves::lie(f, on, Some(r), super::caves::PLAIN, salt); }
     }

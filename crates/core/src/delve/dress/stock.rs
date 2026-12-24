@@ -232,10 +232,20 @@ impl Dresser<'_> {
         }))
     }
 
+    /// By tile: how many steps it is, and one more, to where the ground of this room will sink if anything in it wants a hollow. See `relief`.
+    fn to_low(&self, r: usize) -> Vec<i32> {
+        let all = self.floor(r);
+        let clear = |&(x, y): &At, k: i32| (-k..=k).all(|b| (-k..=k).all(|a| self.inside(r, x + a, y + b)));
+        let low = |k: i32| all.iter().filter(|t| clear(t, k)).map(|t| self.at(t.0, t.1)).collect::<Vec<_>>();
+        let seeds = Some(low(2)).filter(|l| !l.is_empty()).unwrap_or_else(|| low(1));
+        crate::delve::relief::spread(self.p.f.w as usize, self.p.f.tiles.len(), seeds, 1, |i| self.p.f.room_at[i] == r as i16)
+    }
     /// A gate in a wall near the sleepers, with `stuff` behind it and a little of what has come of that before under it, and by
     /// another wall something else to go with it.
     fn gated(&mut self, r: usize, stuff: Stuff, with: ThingKind) -> Filled {
-        let walls = self.spots(r, 5, |s, x, y| if s.walls_by(x, y) == 1 { 6. } else { -20. } - (s.abed(r, x, y) - 3.).abs());
+        // In a room with aisles or stacks the ground sinks only where there is breadth for it, and what comes out has to find its way there.
+        let far = self.to_low(r);
+        let walls = self.spots(r, 5, |s, x, y| if s.walls_by(x, y) == 1 { 6. } else { -20. } - (s.abed(r, x, y) - 3.).abs() - (far[s.at(x, y)] as f32 - 4.).max(0.) * 2.);
         walls.into_iter().find_map(|(x, y)| self.attempt(|s| {
             let (dx, dy) = s.off_wall(x, y)?;
             let side = DIRS.iter().position(|d| *d == (dx, dy))?;

@@ -407,6 +407,12 @@ lie square: once one is out of a wall, that wall and the ends of what meets it s
 
 **No card before a run.** A run shows its first picture as soon as it can be drawn. Whoever presses before the title has made the yard's two long programs waits for them on the choosing screen. The card between floors stays.
 
+**Low places draw.** A crack in a wall that still has room is as low as a step: what is spilt near it runs there, unless a real step is nearer. Old ice lies in any standing water that is cold and undisturbed, whatever the room is for. No wonder is set down beside a wall that is cracked through. What rises, or hangs in chains, is not asked whether anything lies under it.
+
+**Teeth in the floor.** Spikes that come up under somebody who cannot be hurt just then have not gone in: they bite when that time is over, once, and then let go. The Warden, bitten while it was after nobody, walks on; the floor's teeth do not tell it where you are.
+
+**What a step costs.** What lies about is looked at every step, but how high the ground is under it is worked out only where the player is near enough for it to matter.
+
 **From afar** a figure is drawn with fewer and wider grains. Which ones is worked out once from where its grains lie (`matter/src/thin.rs`): first those that cover its surface evenly, part by part, then the rest. A plate never stands for what is under it, and a part of under 60 grains gets no more than its share. Rust starts in patches and leaves bare iron between them; it is darker than anything that glows. Still by hand: the distances and widths in `thin.rs` and the three rust colours.
 
 **Light in the air.** What the air of a tile takes from light is what one sees there; no halo, beam or shaft has a rule of its own. `passes` in `reach.wgsl` is the one walk from a point to a lamp: it says how much light gets by and how much the air took on the way. `light.wgsl`, `fx.wgsl` and `air.wgsl` all ask it. `air.wgsl` draws the air at half size, lamp by lamp, and lays it over the scene; smoke, mist and the lantern's beam are there and no longer in compose. `World::air_takes` holds the same number for the rules, but no guard asks it yet: they see through smoke. Whoever wires that in keeps to the picture: nothing is hidden within three tiles. The walk is made twice, with and without great heights (`high_floor.wgsl`, `level_floor.wgsl`): see "Programs made late". What draws the air is made right after the first picture, one program a frame, and then the air fades in over 0.6 s (`air::Pipes`). Whoever presses sooner than that is in the yard, for about a second, without its smoke and beams in the picture; the rules count the smoke all the while. In open country lamps count up to 60 tiles off. By day a lamp's light in the air is lost in the sky's (`air::glimmers`), and what is lost is not drawn; nor is the veil where nothing hides.
@@ -546,6 +552,8 @@ This is today's rule, and no part of it changes until the choices below are made
 - *People are not lost either.* Whoever is hurt goes down, not dead, and is on their feet after the next dive. They do remember who
   did it. The dislike wears off, one dive at a time, and what was done for them does not. Nothing a run needs is theirs to refuse: the way
   down is open whatever they think.
+- The road is lit by somebody: Bram walks from lantern to lantern at dusk and puts them out by day, and lights his own fire when
+  he comes home, which is the light in his window. Hurt, he lights nothing, and the road stays dark (`folk_lamp`, `folk_hearth`).
 - *The house is not kept, it follows.* It stands as high as the handbook is full, and has one thing on its wall for each deed. Both are in
   the records already, so there is nothing about it to save, to lose or to have twice.
 - *What was found stays found.* A discovery is a name in a list, in the records. It is never taken back, and never counts as a number that grows.

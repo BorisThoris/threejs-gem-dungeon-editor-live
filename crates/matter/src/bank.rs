@@ -259,7 +259,7 @@ impl Meet {
             Meet::Flash => format!("{a} goes off in {b}, all of it at once."),
             Meet::Wake => format!("{a}, warmed by {b}, goes back to the shape it was made in."),
             Meet::Draw => format!("{a} pulls {b} to itself from afar."),
-            Meet::Float => format!("{a} floats on {b}, and what burns still burns there."),
+            Meet::Float => format!("{a} floats on {b}, and still burns there."),
             Meet::Foul => format!("{a} spreads through {b} and fouls all of it."),
         };
         if let Some(c) = s.get_mut(..1) { c.make_ascii_uppercase(); }

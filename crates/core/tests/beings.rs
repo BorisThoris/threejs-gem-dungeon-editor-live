@@ -324,7 +324,9 @@ fn they_are_few_and_never_in_the_way() {
         let mine: Vec<&Mob> = w.mobs.iter().filter(|m| beings::made(m.kind)).collect();
         for m in &mine {
             let k = nature(m.kind).unwrap();
-            assert!(k.homes.contains(&w.floor.rooms[m.room as usize].biome) && w.floor.rooms[m.room as usize].kind == RoomKind::Normal);
+            // Enough of the room is like one of its homes, whatever else runs into it there.
+            let blend = w.floor.site(m.room as usize).blend;
+            assert!(k.homes.iter().map(|b| blend.share(*b)).sum::<f32>() > tuning::beings::AT_HOME && w.floor.rooms[m.room as usize].kind == RoomKind::Normal);
             assert!((m.x - w.floor.start.0).hypot(m.y - w.floor.start.1) >= 6. && !nav::clear(&w.floor, w.floor.start.0, w.floor.start.1, m.x, m.y, false));
             assert!(w.floor.flags[w.floor.idx(m.x, m.y)] & SOLID == 0);
             assert!(mine.iter().filter(|o| o.room == m.room).count() == 1);

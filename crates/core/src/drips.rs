@@ -114,20 +114,19 @@ mod tests {
         w.mobs.clear();
         w
     }
-    /// A place that drips near the player, over dry ground or over water.
-    fn near(w: &World, wet: bool) -> Option<Spot> { spots(&w.floor).into_iter().filter(|s| (w.floor.tiles[s.at] == Tile::Water) == wet && (s.x - w.player.x).hypot(s.y - w.player.y) < NEAR - 2.).min_by_key(|s| s.every) }
+    /// A place that drips near the player and not on them, over dry ground or over water that is not frozen.
+    fn near(w: &World, wet: bool) -> Option<Spot> { spots(&w.floor).into_iter().filter(|s| (w.floor.tiles[s.at] == Tile::Water) == wet && (!wet || w.underfoot(s.x, s.y).wet == Some(Stuff::Water)) && (1. ..NEAR - 2.).contains(&(s.x - w.player.x).hypot(s.y - w.player.y))).min_by_key(|s| s.every) }
 
-    /// The first cistern that drips on dry ground near the player, for not all do.
-    fn beside_water() -> (World, Spot) { (3..40).find_map(|k| { let mut w = World::lab_room(k, Made::Cistern); w.mobs.clear(); near(&w, false).map(|s| (w, s)) }).expect("one over dry ground") }
+    /// The first cistern that drips near the player over water, or over dry ground, for not all do.
+    fn dripping(wet: bool) -> (World, Spot) { (3..40).find_map(|k| { let mut w = World::lab_room(k, Made::Cistern); w.mobs.clear(); near(&w, wet).map(|s| (w, s)) }).expect("one that drips there") }
 
     #[test]
     fn a_place_drips_nearly_on_the_beat_and_always_there() {
-        let mut w = cistern();
-        let s = near(&w, true).expect("a cistern has a damp roof");
+        let (mut w, s) = dripping(true);
         let said: Vec<_> = drops(&mut w, 90.).into_iter().filter(|d| (d.1.x - s.x).hypot(d.1.y - s.y) < 0.05).collect();
         assert!(said.len() as f32 >= 90. * 60. / s.every as f32 - 2., "{} drops of {s:?}", said.len());
         for d in said.windows(2) { let gap = (d[1].0 - d[0].0) as f32 / s.every as f32; assert!((gap - 1.).abs() <= WANDERS + 0.02, "{gap}"); }
-        assert!(said.iter().all(|d| d.1.n as usize == Stuff::Water as usize && d.1.cells == Stuff::Water as u64 && d.1.h == 0.));
+        assert!(said.iter().all(|d| d.1.n as usize == Stuff::Water as usize && d.1.cells == Stuff::Water as u64 && d.1.h == 0.), "{said:?}");
     }
     /// It is no matter of what kind of room it is: open water under stone, and nothing without.
     #[test]
@@ -220,7 +219,7 @@ mod tests {
     /// A fire right under a drip hisses at most: only what somebody pours puts it out.
     #[test]
     fn a_drip_puts_no_fire_out() {
-        let (mut w, s) = beside_water();
+        let (mut w, s) = dripping(false);
         assert!(w.ignite(s.x, s.y, 9999.), "it burns there");
         let at = (s.x.floor() as i32, s.y.floor() as i32);
         let fell = drops(&mut w, s.every as f32 / 60. * 8.).iter().filter(|d| (d.1.x - s.x).hypot(d.1.y - s.y) < 0.05).count();
@@ -247,7 +246,7 @@ mod tests {
     /// Whoever stands still under a drip beside a sleeper is not given away by it, on any floor; and somebody awake is told.
     #[test]
     fn a_drop_on_the_player_wakes_no_sleeper_beside_them() {
-        let (mut w, s) = beside_water();
+        let (mut w, s) = dripping(false);
         let put = |w: &mut World| (w.player.x, w.player.y, w.player.px, w.player.py) = (s.x, s.y, s.x, s.y);
         put(&mut w);
         let round: Vec<(f32, f32)> = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().filter(|o| w.floor.tile(s.x + o.0, s.y + o.1).open()).collect();
