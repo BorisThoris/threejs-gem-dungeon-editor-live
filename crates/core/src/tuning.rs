@@ -1550,7 +1550,40 @@ pub mod changes {
         pub const CLOSES: f32 = 5.;
         pub const LUMP: f32 = 0.12;
     }
-    pub mod prism {}
+    pub mod prism {
+        /// Plates it has on when it is first met; and what a whole suit of them takes off its pace and off its arm.
+        pub const STARTS_WITH: usize = 2;
+        pub const HEAVY: f32 = 0.35;
+        /// How near loose ether has to lie to be stirred, how long it has lain there first, and how many grains at a time, ten
+        /// times a second.
+        pub const DRAWS: f32 = 2.2;
+        pub const LIES: f32 = 1.5;
+        pub const AT_ONCE: usize = 16;
+        /// How much of the brightness of what has just set goes, in each tenth of a second.
+        pub const DIMS: u8 = 16;
+        /// A plate with less of it left than this comes off at the next blow.
+        pub const BEARS: f32 = 0.65;
+        /// Seconds it stirs nothing: after a blow, and after a noise that went through it.
+        pub const STUNG: f32 = 1.2;
+        pub const SHAKEN: f32 = 3.;
+        /// What a noise loses with each tile it has walked, in the measure of `noise`; how much of it has to be left to take a
+        /// plate off, and how much for two; and how often. A gun does it from six tiles, a bomb from ten; blows never, nor feet, unless they come at a run in a whole suit of iron.
+        pub const FADES: f32 = 1.8;
+        pub const CRACKS: f32 = 15.;
+        pub const SHATTERS: f32 = 26.5;
+        pub const CRACKS_EVERY: f32 = 2.5;
+        /// And how long it reels, with plates on and without.
+        pub const REELS: f32 = 1.3;
+        pub const REELS_BARE: f32 = 0.7;
+        /// A plate rings from so much of a blow, and how far that is heard: less than would crack it.
+        pub const RINGS_FROM: f32 = 0.35;
+        pub const RING_HEARD: f32 = 12.;
+        /// Places a charge fills.
+        pub const FEEDS: usize = 300;
+        /// What its voice says besides what everybody's does: a plate is whole, and one has been struck.
+        pub const GROWN: f32 = 5.;
+        pub const RINGS: f32 = 6.;
+    }
     pub mod briar {
         /// Tiles: how far the thick of its growth goes, how far any of it, and how many arms it has to begin with.
         pub const FOOT: f32 = 1.3;

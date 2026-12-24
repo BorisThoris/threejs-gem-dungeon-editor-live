@@ -807,6 +807,7 @@ impl World {
             if let Some((k, d)) = shard { let h = (EYE_H - 0.1 + self.sim.pitch.tan() * d).clamp(0.05, 2.5); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.shard_cut(k, w.damage, a, cut); continue; }
             if mob.is_none() && thing.is_none() { self.trap_shot(w.damage, a, w.reach); self.ground_hewn(w.damage, w.reach); }
             if mob.is_none() && thing.is_none() { if let Some((fx, fy)) = self.floor_ahead(w.reach) { self.shatter(fx, fy, crate::tuning::heat::BALL_CRACKS); self.goods_shot(fx, fy, a); } }
+            if ether && mob.is_some_and(|i| self.prism_drinks(&mobs[i])) { continue; }
             if let Some(i) = mob { let cut = self.aimed_at(a, true, mobs[i].z); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
             else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) { let cut = self.aimed_at(a, true, self.floor.foot_of(&self.floor.things[i])); self.lets_out(); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
             // The ground, or the side of something higher: only what is marked on a wall is.

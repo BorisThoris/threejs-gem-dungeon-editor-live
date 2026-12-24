@@ -252,6 +252,7 @@ impl World {
         let me = !self.sim.wild && (stands(self.player.x, self.player.y) || self.draws_charge() && jumps());
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| hit.contains(&m.id)) {
+            if self.prism_feeds(m, 0.) { continue; }
             let iron = m.armour() > 0.2 || m.kind == MobKind::Warden || m.wired() || !m.disarmed() && m.hand_leads();
             self.wound(m, if iron { ARC_IRON } else { ARC_HURTS }, (m.y - ay).atan2(m.x - ax), 0.1, crate::ether::Cut::None);
             self.being_shorts(m);

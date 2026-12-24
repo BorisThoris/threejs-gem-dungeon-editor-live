@@ -242,6 +242,10 @@ impl Fx {
             Ev::WardenRout => { self.burst(EMBER, 60, x, y, 1.4, 4., 4.); self.flash(x, y, 1.6, 6., [2.6, 0.9, 0.3], 0.5); self.shake(0.5); }
             Ev::Grind if e.n != gem_core::beings::TREADS => { self.burst(DUST, 18, x, y, 0.2, 2.2, 1.); self.burst(CHIP, 8, x, y, 0.2, 1.6, 2.2); self.shake(0.45); }
             Ev::Grind => { self.burst(DUST, 4, x, y, 0.05, 1., 0.5); self.shake(0.08); }
+            // A plate goes to pieces: white, wide, and over the whole of it.
+            Ev::Shiver if e.n == gem_core::beings::OWN => { self.burst(PANE, 26, x, y, 1.1, 3.4, 2.4); self.burst(GEMLIT, 16, x, y, 1.1, 2.4, 1.6); self.ring(x, y, 0.2, 1.8, 0.35, [190, 250, 255], 1.6); self.flash(x, y, 1.1, 3.4, [1.6, 3.4, 3.6], 0.2); }
+            Ev::Shiver if e.n == gem_core::tuning::changes::prism::GROWN => { self.burst(GEMLIT, 18, x, y, 0.8, 0.8, 1.8); self.ring(x, y, 1.2, 0.2, 0.5, [120, 240, 255], 1.2); self.flash(x, y, 1., 3., [0.5, 2., 2.2], 0.5); }
+            Ev::Shiver if e.n == gem_core::tuning::changes::prism::RINGS => { self.burst(ICE, 8, x, y, e.h, 2.6, 1.4); self.ring(x, y, 0.2, 1.1, 0.3, [190, 250, 255], 1.); }
             Ev::Ratchet if e.n == gem_core::beings::OWN => self.burst(SPARK, 14, x, y, 1.2, 2.4, 1.6),
             Ev::Slosh if e.n != gem_core::beings::TREADS => self.burst(WATER, 14, x, y, 0.3, 2.2, 2.),
             // The floor heaves where a root is about to come up, as far round as it will strike and for as long as there is; and then

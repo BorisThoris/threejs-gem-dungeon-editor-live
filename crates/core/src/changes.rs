@@ -40,9 +40,10 @@ crate::pack::pack!(Turn { set, legs, arms, fire, grows_at, cracks_at, root, root
 const KINDS: &[MobKind] = &[
     MobKind::Cinder,
     MobKind::Briar,
+    MobKind::Prism,
 ];
 /// Those that are not whole yet, and are to be met with in the lab only. Whoever is done goes from here to `KINDS`.
-const WAIT: &[MobKind] = &[MobKind::Prism, MobKind::Mimic];
+const WAIT: &[MobKind] = &[MobKind::Mimic];
 /// Whether anybody can come across it in the dungeon.
 pub fn about(kind: MobKind) -> bool { !WAIT.contains(&kind) }
 /// What most of a piece of furniture is.
