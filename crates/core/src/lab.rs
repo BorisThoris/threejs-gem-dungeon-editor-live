@@ -28,8 +28,8 @@ impl Floor {
         f.add_thing(ThingKind::Barrel, OIL.0, OIL.1, 0).n = 2;
         f.add_thing(ThingKind::Crate, CRATE.0, CRATE.1, 0);
         f.add_thing(ThingKind::Table, TABLE.0, TABLE.1, 0);
-        f.add_thing(ThingKind::Brazier, FIRE.0, FIRE.1, 0).on = true;
-        f.add_thing(ThingKind::Brazier, 4.5, 6.5, 0).on = true;
+        // Somebody sees to these.
+        for (x, y) in [FIRE, (4.5, 6.5)] { let t = f.add_thing(ThingKind::Brazier, x, y, 0); (t.on, t.state) = (true, crate::map::TENDED); }
         f.spawns.push(Spawn { kind: MobKind::Bonehand, x: GUARD.0, y: GUARD.1, room: 0 });
         f
     }
