@@ -208,6 +208,7 @@ fn talkers(seed: u32) -> World {
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
 ///     shield [guards] (up, in the player's left hand and the lantern down; or in every guard's) | snap (the blade in hand is notched from end to end, and goes at the next knock on iron)
 ///     found WSword FROM TO X Y (a weapon on the floor there, or that much of its length, 0 to 1; `use` takes it up) | lay (what is held, or worn, is laid down)
+///     fells DX DY [PITCH] (the same on whoever is nearest, from so far beside them, wherever they have got to)
 ///     strikes X Y to-X to-Y [PITCH] | shoves .. (the player's own blow, as from there, while they look on from where they stand)
 ///     wound Bleed|Chill|Burn|Arm|Leg HOW (0 to 1)
 ///     slab [STUFF STUFF STUFF]
@@ -268,6 +269,11 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "hit" => (secs, input.attack) = (0.9, true),
             "strike" => (secs, input.attack) = (0.3, true),
             "shove" => (secs, input.shove) = (0.6, true),
+            "fells" => {
+                let up = world.mobs.iter().filter(|m| m.fightable()).map(|m| (m.x, m.y)).min_by(|a, b| { let d = |p: &(f32, f32)| (p.0 - world.player.x).hypot(p.1 - world.player.y); d(a).total_cmp(&d(b)) });
+                if let Some((x, y)) = up { world.lab_strikes((x + n(1), y + n(2)), (x, y), if w.len() > 3 { n(3) } else { -0.2 }, false); }
+                secs = 0.017;
+            }
             "strikes" | "shoves" => { world.lab_strikes((n(1), n(2)), (n(3), n(4)), if w.len() > 5 { n(5) } else { -0.2 }, w[0] == "shoves"); secs = 0.017; }
             "walk" => (secs, input.mx, input.my) = (n(3), n(1), n(2)),
             "run" => (secs, input.mx, input.my, input.sprint) = (n(3), n(1), n(2), true),

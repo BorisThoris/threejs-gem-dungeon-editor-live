@@ -674,7 +674,6 @@ impl World {
         let Some((damage, cut)) = self.fended(m, damage, angle, cut) else { return };
         m.hurt_until = self.time + 0.14;
         let push = if m.kind == MobKind::Crown { 0. } else { push };
-        if !m.rooted() { m.slips = (m.slips.0 + angle.cos() * push, m.slips.1 + angle.sin() * push); }
         self.ground_tips(m, angle, push);
         // Something asleep takes it badly.
         let damage = if m.mode == Mode::Sleep { damage * 3 } else { damage };
@@ -689,7 +688,7 @@ impl World {
         if dealt && crate::folk::is(m.kind) { self.folk_minds(m); }
         // A body with next to nothing left is not one.
         if done || !m.stands_up() { self.why_ends(m, done); self.die(m); return self.sends(m, angle, push, cut); }
-        if self.being_splits(m, damage, &cut, throw) { return; }
+        if self.being_splits(m, damage, &cut, throw) { return m.steps_back(angle, push); }
         match m.kind {
             MobKind::Warden => {
                 self.sim.warden.away_until = 0.;
@@ -705,6 +704,8 @@ impl World {
             // What it does not feel does not stop it.
             k => if let Some(n) = crate::beings::nature(k).filter(|_| shoved || m.hp < had) { if damage > 0 { self.being_holed(m); } m.reel(n.flinch * if shoved { 1.2 } else { 0.4 }); },
         }
+        // It is met where it stands, and goes from there.
+        m.steps_back(angle, push);
         if shoved || dealt { self.gives_way(m, angle, push, shoved, cut); }
     }
 

@@ -288,6 +288,13 @@ impl Limp {
 }
 
 impl Mob {
+    /// Pushed so far that way: it has yet to go there, and what it was doing runs into its first step.
+    pub(crate) fn steps_back(&mut self, angle: f32, push: f32) {
+        if self.rooted() { return; }
+        let did = self.act();
+        self.slips = (self.slips.0 + angle.cos() * push, self.slips.1 + angle.sin() * push);
+        if self.act().0 != did.0 { self.leave(did); }
+    }
     /// What a blow has done to how it holds itself, at the end of `stand`.
     pub(crate) fn sways(&self, ahead: f32, out: &mut [Part]) { if let Some(l) = &self.limp { l.bends(self.figure(), (1. - ahead) * DT, out); } }
 }

@@ -130,6 +130,26 @@ fn twelve_of_them_go_down_at_once_and_it_costs_little() {
         (bodies, took[30], took[57])
     };
     let (up, down) = (run(false, false, false), run(true, false, false));
+    // Nothing else goes on there: what is left between the two is the bodies.
+    let lying = |there: bool| {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        (w.player.x, w.player.y) = (3., 3.);
+        for i in 0..12 { w.lab_guard(5.5 + (i % 6) as f32 * 1.4, 5. + (i / 6) as f32 * 2., true); }
+        for m in &mut w.mobs { m.set(Mode::Rise); }
+        for n in 0..150 { w.step(&Input::default()); if n > 60 { still(&mut w); } }
+        for i in 0..12 { w.mobs[i].hp = 1; for _ in 0..30 { let (x, y) = (w.mobs[i].x, w.mobs[i].y); if w.mobs[i].mode == Mode::Dead { break; } w.lab_strikes((x, y + 0.9), (x, y), -0.2, false); } }
+        for _ in 0..300 { w.step(&Input::default()); if w.lost.iter().all(|l| l.rests) { break; } }
+        w.grains.clear();
+        w.mobs.clear();
+        w.lost.retain(|l| there && l.limp.is_some() && l.rests);
+        let n = w.lost.len();
+        let mut took: Vec<f64> = (0..60).map(|_| { w.grains.clear(); let t = std::time::Instant::now(); w.step(&Input::default()); t.elapsed().as_secs_f64() * 1e6 }).collect();
+        took.sort_by(f64::total_cmp);
+        (n, took[30])
+    };
+    let (with, none) = (lying(true), lying(false));
+    println!("{} bodies at rest: {:.1} us a step, and {:.1} without them", with.0, with.1, none.1);
     println!("the same with the bodies at rest: {:.3} ms", run(true, true, false).1);
     println!("what came off them, without the bodies: {:.3} ms", run(true, false, true).1);
     println!("twelve standing: {:.3} ms a step, at worst {:.3}; {} going down: {:.3}, at worst {:.3}", up.1, up.2, down.0, down.1, down.2);
