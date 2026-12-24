@@ -3,6 +3,7 @@
 pub mod answers;
 pub mod appetite;
 pub mod bench;
+pub mod beams;
 pub mod beings;
 pub mod blind;
 pub mod blame;

@@ -85,6 +85,8 @@ impl<'a> Lay<'a> {
     pub fn beds(&self, x: i32, y: i32) -> Vec<Bed> { let t = self.turn([x, y]); if self.level(t).is_none() { vec![] } else if self.roof { self.overhead(t) } else { self.floor(t) } }
     pub fn seen(&self, x: i32, y: i32) -> Vec<Grain> { page(&self.beds(x, y), x, y) }
     pub fn ways(&self) -> &[Vec<[i32; 2]>] { &self.ways }
+    /// Which side of the plan the slabs of the roof go along, from joist to joist.
+    pub fn across(&self) -> usize { self.turned as usize }
     fn turn(&self, p: [i32; 2]) -> [i32; 2] { if self.turned { [p[1], p[0]] } else { p } }
     /// How high the floor or the roof of a tile is, if it is one of this room's and was laid. Stones lie on one level only.
     fn level(&self, t: [i32; 2]) -> Option<i32> {

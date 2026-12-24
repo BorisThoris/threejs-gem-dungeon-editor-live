@@ -1968,6 +1968,11 @@ pub mod pieces {
     pub const RUBBLE: Hand = Hand { out: 0.11, back: 0.09, joint: (0.04, 0.09), edge: (0.05, 0.12), chip: 0.18, chips: 0.45, turn: 0.05 };
     pub const PLANKS: Hand = Hand { out: 0.03, back: 0.03, joint: (0., 0.03), edge: (0.01, 0.03), chip: 0.08, chips: 0.08, turn: 0. };
 }
+/// Joists, beams and ribs (`beams.rs`).
+pub mod beams {
+    /// How many times what lay on it each was made to bear, as `frame::MARGIN` for the roof.
+    pub const MARGIN: f32 = 2.4;
+}
 /// Floors and roofs, stone by stone (`paving.rs`). Lengths in grains, 24 to a tile; heights in quarters of one.
 pub mod paving {
     /// How broad the rows are in two tiles. No joint lies nearer than `SLIVER` to the middle, where a wall may stand, unless it is there.
