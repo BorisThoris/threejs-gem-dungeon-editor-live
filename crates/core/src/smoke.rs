@@ -123,7 +123,7 @@ fn goes(k: usize, a: f32, b: f32, down: f32, secs: f32) -> f32 {
 /// The most of a stuff that is ever over `to`, if so much of it is let out at `from` and left alone in its room: for whoever
 /// builds one and wants to know, before the `ground` is shaped. Nothing of it gets lost here, so it is never less than what comes to be.
 pub(crate) fn comes_to(f: &Floor, stuff: Stuff, from: (i32, i32), much: f32, each: f32, to: (i32, i32), ground: impl Fn(i32, i32) -> f32) -> f32 {
-    let (Some(k), w) = (kind_of(stuff), f.w as usize) else { return 0. };
+    let Some(k) = kind_of(stuff) else { return 0. };
     let at = |t: (i32, i32)| (t.1 * f.w + t.0) as usize;
     let r = f.room_at[at(from)];
     comes_over(f, k, (0..f.tiles.len()).filter(|&i| f.room_at[i] == r && f.tiles[i].open() && f.flags[i] & OPAQUE == 0).collect(), from, much, each, &[at(to)], ground)[0]

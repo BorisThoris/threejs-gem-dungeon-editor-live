@@ -191,7 +191,7 @@ fn plates_are_heard() {
     let wakes = |on: bool| (3..14).filter(|d| {
         let mut w = World::lab(5);
         if on { w.player.gear = dressed().player.gear.clone(); }
-        w.floor.things.clear();
+        (w.floor.things, w.floor.made) = Default::default();
         w.mobs.clear();
         w.player.lamp_up = false;
         (w.player.x, w.player.y) = (2.6, 10.5);
