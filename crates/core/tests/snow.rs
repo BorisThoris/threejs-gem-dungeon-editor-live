@@ -303,8 +303,9 @@ fn a_deep_winter_brings_a_rotten_shed_down() {
     assert!(on_loose(&w) > 0, "and the rest on the slabs");
 }
 fn on_loose(w: &World) -> u64 { w.snow.loads.iter().map(|l| l.much() as u64).sum() }
-/// In depths of a cell, as what is poured is as much ice as a crumb.
-fn in_rooms(w: &World) -> u64 { (w.pools.cells.iter().filter(|c| c.stuff == gem_matter::Stuff::Ice && { let (x, y) = w.pools.spot(c.at); !w.floor.under_sky(x, y) && w.floor.tile(x, y) != gem_core::map::Tile::Water }).map(|c| c.deep).sum::<f32>() / gem_core::tuning::wet::DROP * 24.).round() as u64 }
+/// In depths of a cell, as what is poured is as much ice as a crumb. What came in before the roof was open lies on under the sky;
+/// only the pond has ice of its own.
+fn in_rooms(w: &World) -> u64 { (w.pools.cells.iter().filter(|c| c.stuff == gem_matter::Stuff::Ice && { let (x, y) = w.pools.spot(c.at); w.floor.tile(x, y) != gem_core::map::Tile::Water }).map(|c| c.deep).sum::<f32>() / gem_core::tuning::wet::DROP * 24.).round() as u64 }
 #[test]
 fn what_lay_on_a_roof_comes_down_on_the_slab_and_goes_with_it() {
     let (mut w, _) = shed(1.);
@@ -318,7 +319,7 @@ fn what_lay_on_a_roof_comes_down_on_the_slab_and_goes_with_it() {
     assert!(on.iter().any(|d| *d > 0.2));
     let after = all(&w) + on_roofs(&w) + on_loose(&w) + in_rooms(&w);
     println!("{before} before, {after} after: {} on the loose, {} as ice in the room", on_loose(&w), in_rooms(&w));
-    assert!(before.abs_diff(after) < 100, "none is made or lost");
+    assert!(before.abs_diff(after) < 2, "none is made or lost, but for what comes of adding up fractions");
     let back = World::save_unpack(&w.save_pack()).0.expect("a save that reads");
     assert!(back.snow.loads == w.snow.loads && w.save_differs(&back).is_none());
     // More falls on it, and thaws.
