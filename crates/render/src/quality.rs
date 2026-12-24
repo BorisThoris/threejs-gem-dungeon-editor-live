@@ -85,6 +85,8 @@ const KEPT: f32 = 120.;
 
 /// A beat slower than this may be the card's and not the screen's, if nothing faster was ever seen.
 const SLOW_BEAT: f32 = 0.024;
+/// Less than this of a beat for the card, and whatever makes frames late, it is not that. A card with little to do also takes its time.
+const IDLE: f32 = 0.7;
 /// So many beats late, and with many steps to go one at a time would take too long.
 const FAR_OFF: f32 = 2.4;
 
@@ -104,12 +106,13 @@ pub struct Pace {
     risen: Option<f32>, patience: f32, /// Seconds left of the short windows.
     early: f32, /// Something is being made now, and the seconds left in which that excuses a late frame.
     loading: bool, excused: f32, /// Whether the screen's beat may still be only what this card can do, and the pace before that was looked into.
-    doubt: bool, asked: Option<f32>,
+    doubt: bool, asked: Option<f32>, /// Seconds the card itself took for a picture of late, 0 where it cannot tell.
+    pub card: f32,
 }
 
 impl Pace {
     /// Between step 0, the best, and `last`.
-    pub fn new(last: usize) -> Pace { Pace { step: 0, last, seen: Vec::with_capacity(256), secs: 0., rest: SETTLE, long: 0, beat: 1. / 30., short: 1., before: 0., late: 0, good: 0., from: None, wait: 0., longer: PATIENCE.0, risen: None, patience: PATIENCE.0, early: EARLY.1, loading: false, excused: EXCUSED, doubt: true, asked: None } }
+    pub fn new(last: usize) -> Pace { Pace { step: 0, last, seen: Vec::with_capacity(256), secs: 0., rest: SETTLE, long: 0, beat: 1. / 30., short: 1., before: 0., late: 0, good: 0., from: None, wait: 0., longer: PATIENCE.0, risen: None, patience: PATIENCE.0, early: EARLY.1, loading: false, excused: EXCUSED, doubt: true, asked: None, card: 0. } }
 
     /// What comes now is not play as usual: a floor being made, one picture poured into another, another size.
     pub fn rest(&mut self) { self.seen.clear(); self.secs = 0.; self.rest = self.rest.max(SETTLE); }
@@ -177,11 +180,12 @@ impl Pace {
         self.risen = self.risen.map(|t| t + secs).filter(|t| *t < PROOF);
         let slow = pace > self.beat * LATE;
         // Coarser pictures are no help to a slow processor, and finer ones no harm.
-        let busy = slow && work > pace * BUSY;
-        self.before = if work > pace * BUSY { 0. } else { pace };
+        let idle = self.card > 0. && self.card < self.beat * IDLE;
+        let busy = slow && (work > pace * BUSY || idle);
+        self.before = if work > pace * BUSY || idle { 0. } else { pace };
         // A steady 30 a second is the screen's own beat, or a card that just misses every other of 60. One look at the next step tells.
         if let Some(was) = self.asked.take() { if pace > was * 0.9 { self.go(self.step - 1); } return; }
-        if self.doubt && second && !slow && self.beat > SLOW_BEAT && work <= pace * BUSY && self.step < self.last {
+        if self.doubt && second && !slow && !idle && self.beat > SLOW_BEAT && work <= pace * BUSY && self.step < self.last {
             self.doubt = false;
             self.go(self.step + 1);
             self.asked = Some(pace);
@@ -327,6 +331,16 @@ mod tests {
         let (mut p, mut m, mut t, mut low) = (fresh(), Machine::new(16.67, [26.; 3], 26.), 0., 0.);
         while t < 3600. { let gap = m.gap(p.step); t += gap; if p.frame(gap, 0.) > 0 { low += gap; } }
         assert!(p.step == 0 && low < 120., "{low} s of an hour at less than the full picture, for nothing");
+    }
+    /// Something else keeps the machine busy, and every third frame is late for it. A card that can say it had little to do is left alone.
+    #[test]
+    fn a_card_that_says_it_was_idle_is_not_blamed() {
+        let run = |card: f32| {
+            let mut p = fresh();
+            (0..60 * 120).filter(|i| { p.card = card; p.frame(if i % 3 == 0 { 0.034 } else { 0.0167 }, 0.004) > 0 }).count()
+        };
+        assert_eq!(run(0.004), 0);
+        assert!(run(0.) > 100 && run(0.021) > 100, "who does not know, or was not idle, tries less");
     }
     #[test]
     fn hitches_and_hidden_pages_are_not_slowness() {

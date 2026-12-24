@@ -119,7 +119,7 @@ impl Renderer {
         let info = adapter.get_info();
         if info.device_type == DeviceType::Cpu { return Err(format!("{} draws on the processor; a graphics card is needed", info.name)); }
         let limits = Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
-        let features = adapter.features() & if cfg!(target_arch = "wasm32") { Features::empty() } else { Features::TIMESTAMP_QUERY };
+        let features = adapter.features() & Features::TIMESTAMP_QUERY;
         let (device, queue) = adapter.request_device(&DeviceDescriptor { label: Some("gem dungeon"), required_features: features, required_limits: limits, memory_hints: MemoryHints::Performance, ..Default::default() })
             .await.map_err(|e| format!("no graphics device: {e}"))?;
         let (w, h) = (w.max(1), h.max(1));
@@ -262,6 +262,7 @@ impl Renderer {
         }
         if pouring || self.ways.len() < 2 { self.pace.rest(); }
         self.pace.loading(self.loading);
+        self.pace.card = self.gpu.clock.as_ref().map_or(0., |c| c.ms / 1000.);
         let at = self.pace.frame(gap, self.work);
         if pouring { return; }
         Way { dot: self.dot, step: self.step } = self.ways[at];
