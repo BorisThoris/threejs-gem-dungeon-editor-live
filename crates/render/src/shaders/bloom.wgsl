@@ -8,7 +8,7 @@ fn box4(at: vec4f, scale: f32) -> vec4f {
     return (tap(uv + vec2f(-1.0, -1.0) * d) + tap(uv + vec2f(1.0, -1.0) * d) + tap(uv + vec2f(-1.0, 1.0) * d) + tap(uv + vec2f(1.0, 1.0) * d)) * 0.25;
 }
 @fragment fn pick(@builtin(position) at: vec4f) -> @location(0) vec4f {
-    let c = box4(at, 4.0 / g.fine.z);
+    let c = sound(box4(at, 4.0 / g.fine.z));
     let m = max(c.r, max(c.g, c.b)) * g.out_.y;
     // Lamplit stone is not hot: if it bled, a whole wall would lie as haze over whoever stands before it. By day nothing bleeds but the
     // sun and what glints: a bright sky would lay a veil over everything.
