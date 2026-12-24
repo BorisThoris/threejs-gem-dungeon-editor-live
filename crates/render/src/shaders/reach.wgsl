@@ -53,7 +53,7 @@ fn passes(a: vec3f, b: vec3f, most: f32) -> vec2f {
         let by = own.g > 0.0 && length(mid) > 0.46;
         leaf = a.z > h.y + 0.05 && h.y < 7.9;
         // The far side of a pillar's own tile is in its shadow too.
-        let stuff = select(0.0, h.x, HEIGHTS) + own.g * 8.0;
+        let stuff = h.x + own.g * 8.0;
         if (by && a.z < stuff) { left = past(mid, d, a.z, stuff, most); }
     }
     for (var i = 0; i < 40; i++) {
@@ -82,6 +82,9 @@ fn passes(a: vec3f, b: vec3f, most: f32) -> vec2f {
             top = there.y + 0.05; stuff += there.x;
         }
         else if (o.r > 0.5) { if (g.sun.w < 0.5 || z < o.a * 8.0 - 2.0) { return vec2f(0.0); } continue; }
+        // A ledge is a wall to what comes from below it. What the ground does on a floor without any never is.
+        else if (min(z, z_out) < o.a * 8.0 - 2.35) { return vec2f(0.0); }
+        else { stuff += o.a * 8.0 - 2.0; }
         if (z > top || z_out > top) {
             if (leaf && ((t.y == from_t.y && side.y > 0.0) || (t.x == from_t.x && side.x > 0.0))) { continue; }
             return vec2f(0.0);

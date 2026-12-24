@@ -23,7 +23,7 @@ fn a_new_creature_is_named_wherever_one_has_to_be() {
     s.creature("tin_man", Some("Golem")).unwrap();
     for (at, of) in [("crates/matter/src/lib.rs", "    LampMan\n    TinMan\n}"), ("crates/matter/src/sheet.rs", "LampMan \"lamp_man\"\n        TinMan \"tin_man\"\n    }"), ("crates/core/src/map.rs", "    LampMan,\n    TinMan,\n}"), ("crates/core/src/kept.rs", "    (MobKind::LampMan, Figure::LampMan),\n    (MobKind::TinMan, Figure::TinMan),\n]"), ("crates/core/src/tries.rs", "LampMan,\n    TinMan,\n] }")] {
         assert!(s.now[at].contains(of), "{at}: {:#?}", s.changed());
-        assert!(whole(&s.now[at]) || !whole(&std::fs::read_to_string(format!("{}/../../{at}", env!("CARGO_MANIFEST_DIR"))).unwrap()), "{at}");
+        assert!(whole(&s.now[at]) || !whole(&std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap().join(at)).unwrap()), "{at}");
     }
     // Their places in the list are where the list has them.
     let n = gem_core::tries::MOBS.len();
