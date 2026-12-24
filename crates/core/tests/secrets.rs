@@ -391,7 +391,8 @@ fn rooms_tell_the_truth_however_late_somebody_comes() {
 /// The guard with empty hands wants its weapon back.
 #[test]
 fn a_disarmed_guard_goes_for_what_was_taken() {
-    let (mut w, at) = World::lab_secret(1, "Disarmed");
+    // On a floor where whoever looks on does not stand in its way: it would strike at them first, with nothing in its hands.
+    let (mut w, at) = World::lab_secret(2, "Disarmed");
     let id = w.secrets.scenes.iter().find(|s| s.tale == Tale::Disarmed).unwrap().who.unwrap();
     wait(&mut w, 0.5);
     let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
