@@ -176,7 +176,7 @@ impl World {
     /// A charge comes down there, from nobody.
     pub fn lab_arc(&mut self, x: f32, y: f32) { self.arc(x, y); }
     /// What the player carries, in whatever state it is wanted.
-    pub fn lab_gear(&mut self, dull: f32, plates: bool, cracked: bool) { self.player.gear = crate::gear::Gear::worn_to(dull, plates, cracked); }
+    pub fn lab_gear(&mut self, dull: f32, plates: bool, cracked: bool) { self.lays_found(None); self.player.gear = crate::gear::Gear::worn_to(dull, plates, cracked); }
     /// What is the matter with the player, just so bad, whatever the setting would make of it.
     pub fn lab_wound(&mut self, a: crate::wounds::Ail, much: f32) { self.wound_is(a, much); }
     /// And nothing at all.

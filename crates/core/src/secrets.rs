@@ -230,13 +230,24 @@ fn glims(f: &Floor, weak: &[Weak], hollows: &[Hollow], lodes: &[Thing], busy: &[
     let way = way_down(f);
     let mut out: Vec<Thing> = vec![];
     let mut dark = GLIMS_APART;
+    // The tiles one sees a light there from.
+    let shown = |a: &Face| {
+        let (cx, cy) = a.front;
+        let (across, down) = ((cx - GLIM_SEEN).max(0)..(cx + GLIM_SEEN + 1).min(f.w), (cy - GLIM_SEEN).max(0)..(cy + GLIM_SEEN + 1).min(f.h));
+        down.flat_map(|y| across.clone().map(move |x| (x, y))).filter(|&(x, y)| f.tiles[(y * f.w + x) as usize].open() && clear(f, x as f32 + 0.5, y as f32 + 0.5, cx as f32 + 0.5, cy as f32 + 0.5, false)).map(|(x, y)| (y * f.w + x) as usize).collect::<Vec<_>>()
+    };
+    let mut seen = vec![false; f.tiles.len()];
     for (k, r) in way.iter().enumerate() {
         let ends = k == 0 || k + 1 == way.len();
         if !ends && (dark < GLIMS_APART || busy.contains(r)) { dark += 1; continue; }
         // Near the middle of a wall, where it shows from most of the room.
         let q = &f.rooms[*r];
         let off = |a: &&Face| ((a.front.0 - q.x - q.w / 2).abs().min((a.front.1 - q.y - q.h / 2).abs()), a.wall.0 + a.wall.1 * f.w);
-        let Some(a) = all.iter().filter(|a| a.room == *r).min_by_key(off) else { dark += 1; continue };
+        // And from nowhere is another in view with it, nor is it from where a run begins: two at once are more light than a way
+        // needs, and each costs a weak device dear.
+        let alone = |a: &&Face| { let from = shown(a); from.iter().all(|i| !seen[*i]) && !(f.depth == 1 && clear(f, f.start.0, f.start.1, a.front.0 as f32 + 0.5, a.front.1 as f32 + 0.5, false)) };
+        let Some(a) = all.iter().filter(|a| a.room == *r).filter(alone).min_by_key(off) else { dark += 1; continue };
+        for i in shown(a) { seen[i] = true; }
         dark = 0;
         let (dx, dy) = (a.out.0 as f32, a.out.1 as f32);
         out.push(Thing { id: 0, kind: ThingKind::Glim, x: a.wall.0 as f32 + 0.5 + dx * 0.52, y: a.wall.1 as f32 + 0.5 + dy * 0.52, room: *r, solid: false, on: false, state: 0, t: 0., n: Ore::Glim as i32, v: 0, goods: Goods::None, puzzle: Puzzle::None, gone: false, face: dy.atan2(dx) });

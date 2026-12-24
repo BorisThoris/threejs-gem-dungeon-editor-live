@@ -684,7 +684,10 @@ pub mod stain {
 /// How creatures make do with what is left of them. See `crate::minds` and `crate::salvage`.
 pub mod pair {
     /// The floors on which Nine and Four may stand, one of them drawn for a run; how far apart they are at most when they begin,
-    /// and how far they see somebody.
+    /// and how far they see somebody. So many tiles off the shortest way through is still by the way.
+    pub const OFF_WAY: u16 = 7;
+    /// And never so near to where one comes in, in tiles.
+    pub const FROM_START: f32 = 8.;
     pub const FLOORS: [u32; 5] = [1, 1, 2, 2, 3];
     pub const APART: f32 = 5.;
     pub const WATCHES: f32 = 9.;
@@ -1810,6 +1813,8 @@ pub mod secrets {
     /// How far such a light shines, in tiles, and how many rooms on the way down may be without one between two that have.
     pub const GLIM_SHINES: f32 = 5.4;
     pub const GLIMS_APART: usize = 1;
+    /// Tiles from which one counts as in view: no two are, from anywhere.
+    pub const GLIM_SEEN: i32 = 16;
     pub const BLADE: f32 = 1.;
     pub const BALL: f32 = 0.6;
     pub const BILE: f32 = 0.5;
@@ -2947,6 +2952,28 @@ pub mod heaps {
     /// None of it is let lie so near to a door, a trap or steps, in tiles, nor under a roof that is lower than this over the floor.
     pub const CLEAR: f32 = 2.2;
     pub const ROOF: f32 = 2.4;
+}
+
+/// What grows hot where it is wetted (`slake.rs`).
+pub mod slake {
+    /// How far off along a heap it feels what wets it, in cells: less than water creeps, so the heart of a big heap stays dry.
+    pub const REACH: usize = 3;
+    /// How much hotter it grows in a second, and which share of that it loses again when it is dry, in degrees.
+    pub const HEATS: f32 = 240.;
+    pub const COOLS: f32 = 0.4;
+    /// It steams from here on, lights what is near and burns whoever stands in it from here on, and here it is done.
+    pub const STEAMS: f32 = 100.;
+    pub const GLOWS: f32 = 300.;
+    pub const DONE: f32 = 600.;
+    /// How warm what is left lies there.
+    pub const LEAVES: f32 = 90.;
+    /// And how much of its height: it falls to powder.
+    pub const SINKS: f32 = 0.7;
+    /// Cells' worth of what wets it that go up in steam for a full cell of it.
+    pub const DRINKS: f32 = 0.3;
+    /// How wet a body has to be to set it off with its feet, over how damp it is by itself, and how far off that is, in tiles.
+    pub const FEET: f32 = 0.02;
+    pub const TREADS: f32 = 0.2;
 }
 
 /// Earth against old walls outdoors, and roads worn hollow (`banks.rs`).

@@ -130,6 +130,19 @@ fn nobody_is_cut_off_after_a_letter() {
 }
 
 #[test]
+fn who_has_been_seen_is_not_asked_after() {
+    for seed in 0..40 {
+        let mut t = two(seed);
+        for s in &mut t.folk { s.learns(Fact::YouNoise, Val::Yes, 0., Sense::Ear); }
+        t.cue(0.1, "heard");
+        // Before the shortest of them is over; once it is asked, it is asked.
+        t.cue(0.5, "saw");
+        t.upto(20.);
+        assert!(t.done.iter().all(|l| !l.id().starts_with("ours") && !l.id().starts_with("drag")), "{:?}", t.done.iter().map(|l| &l.text).collect::<Vec<_>>());
+    }
+}
+
+#[test]
 fn nobody_chats_while_the_warden_is_near() {
     for seed in 0..20 {
         let mut t = two(seed);

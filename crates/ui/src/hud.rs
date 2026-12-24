@@ -393,12 +393,14 @@ impl Ui {
     }
 }
 
+/// So high over the strip that it is clear of the face and of the crouch and what is set, which stand up from it.
+const ABOVE: f32 = 26.;
 /// What somebody says, low in the middle, over the strip.
 fn subtitle(ctx: &Ctx, pen: &mut Pen, l: &crate::Speech, touch: bool) {
     let text = format!("{}: {}", l.who, l.text);
     let most = if touch { 210f32 } else { 300. }.min(ctx.w - 24.);
     let h = pen.height(&text, most);
-    pen.para(r(((ctx.w - most) / 2.).round(), ctx.h - crate::strip(ctx.w) - 12. - h, most, h), Al::Mid, &text, if l.near { PALE } else { TEXT }, On::Strip);
+    pen.para(r(((ctx.w - most) / 2.).round(), ctx.h - crate::strip(ctx.w) - ABOVE - h, most, h), Al::Mid, &text, if l.near { PALE } else { TEXT }, On::Strip);
 }
 
 /// The arrow for something that lies that way, by `bearing`, and so far off.
