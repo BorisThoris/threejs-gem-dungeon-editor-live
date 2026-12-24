@@ -492,6 +492,7 @@ fn nothing_is_forgotten() {
     w.mobs.clear();
     for t in &mut w.floor.things { if t.kind != ThingKind::Brazier { t.gone = true; } }
     let i = w.floor.add_thing(ThingKind::Dart, 9.5, 7.5, 0).id;
+    assert!(w.machine_for(i), "no wall to shoot from");
     (w.player.x, w.player.y) = (9.5, 10.5);
     (w.floor.things[i].state, w.floor.things[i].t) = (1, 0.);
     for _ in 0..60 { if !w.darts().is_empty() { break; } w.step(&Input::default()); }
