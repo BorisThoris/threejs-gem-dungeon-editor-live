@@ -24,7 +24,7 @@ fn worked() -> f64 {
 
 fn main() {
     println!("{:<34}{:>9}{:>9}{:>9}   grains pools fires bodies", "one step, ms", "median", "99th", "worst");
-    let scenes: [(&str, fn(&mut World)); 11] = [
+    let scenes: [(&str, fn(&mut World)); 13] = [
         ("an empty room", |w| w.mobs.clear()),
         ("eight guards in armour, cut", guards),
         ("eight guards who stand in fire", |w| { guards(w); for m in &mut w.mobs { (m.hp, m.max_hp) = (900, 900); m.set(Mode::Stagger); m.timer = 99.; } for x in 0..15 { for _ in 0..4 { w.lab_pour(Stuff::Oil, 2.5 + x as f32, 7.5); } } w.lab_light(9.5, 7.5); }),
@@ -36,6 +36,8 @@ fn main() {
         ("overgrown, and all at their meal", grown),
         ("four pillars and their roof", |w| { w.mobs.clear(); for (x, y) in [(6.5, 5.5), (12.5, 5.5), (6.5, 9.5), (12.5, 9.5)] { w.lab_pillar(x, y); w.lab_bomb(x + 1., y); } }),
         ("all of it", |w| w.lab_load(Load::All)),
+        ("the land, its stream dried up", |w| { *w = World::lab_land(5); w.floor.springs.clear(); w.streams = Default::default(); }),
+        ("the land and its stream", |w| *w = World::lab_land(5)),
     ];
     // The game does this behind its title.
     while !gem_matter::warm(std::time::Duration::MAX) {}
