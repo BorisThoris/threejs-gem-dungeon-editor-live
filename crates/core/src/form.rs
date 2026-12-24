@@ -43,8 +43,9 @@ pub const BACK: [i32; 2] = [88, 50];
 pub const LOW: i32 = 38;
 pub const CHEST: f32 = 1.3;
 /// How far a ceiling may hang, and what stays over the ground.
-pub const SAG: i32 = 76;
-const ROOM: f32 = 2.5;
+pub const SAG: i32 = 110;
+/// A little more than stays free under a deck (`decks::HEADROOM`).
+pub const ROOM: f32 = 2.3;
 /// Ground of a cave that differs by more breaks off, and does not slope.
 const LIP: f32 = 0.4;
 /// What is so near to a face is on it.
@@ -149,16 +150,18 @@ impl Form {
             let pins: Vec<i32> = (run.from..=run.to).filter(|s| fixed[place(*s)]).collect();
             for s in run.from..=run.to {
                 let near = pins.iter().map(|p| (p - s).abs()).min().unwrap_or(EASE);
-                let k = ease(near, EASE) * (long + 1).min(6) / 6;
+                let k = ease(near, EASE) * (long + 1).min(4) / 4;
                 // Most in the middle of a stretch, and still a good deal at its ends.
                 let t = (s - run.from) * 256 / long.max(1);
                 let hump = 90 + 166 * (4 * t * (256 - t) / 256) / 256;
                 let (slip, swell) = (256 - ease((s - worst).abs(), SLIP), swell[(s - run.from) as usize]);
+                // Whatever else befell it, it was laid by eye.
+                let eye = line[(s - run.from) as usize] * room.map_or(100, |r| (ages[r] * 100.) as i32) / 100;
                 let [foot, belly, head] = match why {
-                    Cause::Thrust => [0, 18, 88],
-                    Cause::Earth => [38, 6, -30].map(|v| v * slip / 256 * swell.max(200) / 256),
+                    Cause::Thrust => [eye / 3 - 12, 10 + eye / 4, 88],
+                    Cause::Earth => { let by = [38, 6, -30].map(|v| v * slip / 256 * swell.max(200) / 256); let rest = 256 - slip; [by[0] + eye * rest / 640, by[1] + eye * rest / 1024, by[2] + eye * rest / 256] },
                     Cause::Water => [38, -30 * swell / 256, 70 * swell / 256].map(|v| v * hump / 256),
-                    _ => { let v = line[(s - run.from) as usize] * room.map_or(60, |r| (ages[r] * 100.) as i32) / 100; [v / 2, v / 2, v + 8] }
+                    _ => [eye * 2 / 5, eye / 5, eye],
                 };
                 let c = &mut form.at[place(s)];
                 if c.why == Cause::Dug { continue; }
@@ -271,10 +274,15 @@ impl Form {
             if held[i] { continue; }
             let round = [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)].map(|t| (shut(t.0, t.1), (t.1 * f.w + t.0) as usize));
             let open: Vec<usize> = round.iter().filter(|t| !t.0).map(|t| t.1).collect();
-            let Some(Ok(r)) = open.first().map(|i| usize::try_from(f.room_at[*i])) else { continue };
-            if matches!(self.rooms[r], Cause::True | Cause::Dug) || open.iter().any(|i| f.room_at[*i] != r as i16) { continue; }
-            let sag = if open.len() < 4 { let mut d = Rng::new((i as u32).wrapping_mul(0x9e37_79b1) ^ f.seed); d.next(); SETTLED * ages[r] * d.unit() }
-                else { SAG as f32 * (strain[r] * ages[r] / GIVES).min(1.) * open.iter().map(|i| hangs[*i]).sum::<f32>() / 4. / most[r].max(1e-3) };
+            let Some(first) = open.first().map(|i| f.room_at[*i]) else { continue };
+            if open.iter().any(|i| f.room_at[*i] != first) { continue; }
+            let mut d = Rng::new((i as u32).wrapping_mul(0x9e37_79b1) ^ f.seed);
+            d.next();
+            let r = usize::try_from(first).ok();
+            if r.is_some_and(|r| matches!(self.rooms[r], Cause::True | Cause::Dug)) { continue; }
+            // A passage has a beam to every tile, and each has gone its own way.
+            let old = r.map_or(1., |r| ages[r]);
+            let sag = if open.len() < 4 { SETTLED * old * d.unit() } else if let Some(r) = r { SAG as f32 * (strain[r] * old / GIVES).clamp(TIRED * old, 1.) * open.iter().map(|i| hangs[*i]).sum::<f32>() / 4. / most[r].max(1e-3) } else { SAG as f32 * (0.3 + 0.7 * d.unit()) };
             let free = open.iter().map(|&i| f.ceil[i] - f.ground[i] - ROOM).fold(f32::MAX, f32::min);
             self.at[i].sag = sag.min(free * UNIT).max(0.) as u8;
             if self.at[i].sag > 0 && self.at[i].why == Cause::True { self.at[i].why = Cause::Load; }
@@ -343,10 +351,11 @@ fn proud(f: &Floor, r: usize) -> bool {
 fn ails(f: &Floor, r: usize, push: f32, strain: f32) -> Cause {
     let m = &f.rooms[r];
     if f.site(r).shape == Shape::Cave { return Cause::Dug; }
-    if proud(f, r) { return Cause::True; }
+    // What is looked after stays as it was built, until it is too old for that.
+    if proud(f, r) && age(f, r) < NEW { return Cause::True; }
     let wet = (m.y..m.y + m.h).flat_map(|y| (m.x..m.x + m.w).map(move |x| (y * f.w + x) as usize)).filter(|&i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Water).count();
     if wet > 3 { return Cause::Water; }
-    if push >= PUSHED && push > strain { Cause::Earth } else if strain >= GIVES { Cause::Thrust } else if strain >= QUIET { Cause::Load } else if age(f, r) < NEW { Cause::True } else { Cause::Hand }
+    if push >= PUSHED && push > strain { Cause::Earth } else if strain >= GIVES { Cause::Thrust } else if strain >= QUIET { Cause::Load } else { Cause::Hand }
 }
 
 /// Every stretch of wall there is, in a fixed order.
@@ -387,8 +396,9 @@ fn lip(g: [f32; 4], dice: &mut Rng) -> [i8; 2] {
 
 /// A line drawn by eye: it goes off slowly, is noticed, and brought back.
 fn wander(dice: &mut Rng, long: i32) -> Vec<i32> {
-    const STEP: i32 = 5;
-    let marks: Vec<i32> = (0..long / STEP + 3).map(|k| if k % 2 == 0 { dice.int(0, 16) } else { dice.int(44, 80) }).collect();
+    const STEP: i32 = 4;
+    let turn = dice.int(0, 2);
+    let marks: Vec<i32> = (0..long / STEP + 3).map(|k| if (k + turn) % 2 == 0 { dice.int(-30, -14) } else { dice.int(66, 89) }).collect();
     let phase = dice.int(0, STEP * 2 - 1).min(STEP);
     (0..=long).map(|s| { let s = s + phase; let (k, t) = ((s / STEP) as usize, ease(s % STEP, STEP)); marks[k] + (marks[k + 1] - marks[k]) * t / 256 }).collect()
 }

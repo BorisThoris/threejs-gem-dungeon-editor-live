@@ -1,5 +1,5 @@
 //! Walls that are not straight: within their bounds, for a reason, and of no concern to the rules.
-use gem_core::form::{BACK, CHEST, Cause, Form, LOW, OUT, SAG, UNIT};
+use gem_core::form::{BACK, CHEST, Cause, Form, LOW, OUT, ROOM, SAG, UNIT};
 use gem_core::map::{Floor, holds_roof, is_hung};
 
 fn floors(seeds: u32) -> impl Iterator<Item = Floor> { (1..=seeds).flat_map(|s| (1..=gem_core::tuning::FLOORS).map(move |d| Floor::generate(s, d, Default::default()))) }
@@ -31,7 +31,7 @@ fn wrong(f: &Floor, form: &Form) -> Option<String> {
             }
         }
         if c.sag as i32 > SAG { return Some(format!("{x},{y} sags {}", c.sag)); }
-        for d in ROUND { if c.sag > 0 && open(f, x + d.0, y + d.1) { let i = ((y + d.1) * f.w + x + d.0) as usize; if f.ceil[i] - c.sag as f32 / UNIT - f.ground[i] < 2.499 { return Some(format!("no room for a head at {x},{y}")); } } }
+        for d in ROUND { if c.sag > 0 && open(f, x + d.0, y + d.1) { let i = ((y + d.1) * f.w + x + d.0) as usize; if f.ceil[i] - c.sag as f32 / UNIT - f.ground[i] < ROOM - 0.001 { return Some(format!("no room for a head at {x},{y}")); } } }
         if c.why == Cause::True && (c.sag > 0 || !c.plumb() || c.foot != [0; 2]) { return Some(format!("{x},{y} is crooked for no reason")); }
     } }
     None
@@ -55,7 +55,7 @@ fn what_hangs_hangs_on_something_and_ways_through_are_straight() {
 }
 
 #[test]
-fn true_rooms_are_true_and_there_are_enough_of_them() {
+fn true_rooms_are_true_and_there_are_few_of_them() {
     let mut count = std::collections::BTreeMap::new();
     let mut all = 0;
     for f in floors(60) {
@@ -70,7 +70,7 @@ fn true_rooms_are_true_and_there_are_enough_of_them() {
     }
     println!("of {all} rooms: {count:?}");
     let good = count["True"] * 100 / all;
-    assert!((20..=32).contains(&good), "{good} in a hundred are true");
+    assert!((1..=5).contains(&good), "{good} in a hundred are true");
 }
 
 #[test]

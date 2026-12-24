@@ -88,6 +88,8 @@ impl Form {
                         (low + TORN[0] + less * (0.3 + 0.5 * n), (low + TORN[1] - less * (1.3 - n)).min(high - 0.2 - less * 0.5), TORN_DEEP)
                     } else if fallen { (high - CORNICE, high + 9., CORNICE_DEEP) }
                     else { let z = low + COURSE * (2. + (n * ((high - low) / COURSE - 5.).max(0.)).floor()); (z, z + COURSE, if n < 0.4 { -COURSE_OUT } else { COURSE_IN * (0.5 + 0.5 * n) }) };
+                // Under a roof that hangs so low nothing came through.
+                if torn && to < from + 0.45 { continue; }
                 // Where a chest is, a hole may be no deeper than the wall may stand back.
                 let mut back = back;
                 if from < low + CHEST {
