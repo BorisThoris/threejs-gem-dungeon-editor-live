@@ -44,7 +44,7 @@ fn blows(a: Weapon, d: f32, shut: bool) -> u32 {
 
 #[test]
 #[ignore = "a measurement"]
-fn how_many_blows() { for a in Weapon::ALL { let d = if a.info().balls > 0 { 3. } else { 1.2 }; println!("{a:?}: awake {}, shut {}", blows(*a, d, false), blows(*a, d, true)); } }
+fn how_many_blows() { for a in Weapon::MADE { let d = if a.info().balls > 0 { 3. } else { 1.2 }; println!("{a:?}: awake {}, shut {}", blows(*a, d, false), blows(*a, d, true)); } }
 
 /// Looked at, it stays where it is for as long as you like. Behind your back it comes nearer, and knocks as it does.
 #[test]

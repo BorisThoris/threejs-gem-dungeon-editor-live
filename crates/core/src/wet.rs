@@ -6,7 +6,7 @@ use crate::ether::{Grain, Mind};
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::DT;
-use crate::tuning::heat::{BURSTS, BURST_STEAMS, FIRE_FADES};
+use crate::tuning::heat::{BAKED_COOLS, BURSTS, BURST_STEAMS, FIRE_FADES};
 use crate::tuning::wet::*;
 use crate::flow::Why;
 use gem_matter::{Meet, Stuff, bank::{AIR, ALIGHT, degrees, sears}, meet};
@@ -177,9 +177,8 @@ impl World {
             self.pools.run.went(c.stuff, c.deep - deep.max(0.), Why::Dried);
             if deep <= 0. { self.pools.take(i); continue; }
             self.pools.cells[i].deep = deep;
-            self.thaw(i, secs);
-            // Each of them may leave nothing there, and then another cell has its number.
-            if let Some(i) = self.pools.place(c.at) { self.bakes(i, secs); }
+            // Ice over water may be gone after this, and another cell in its place.
+            if c.stuff.row().warmth.bakes.is_some() { self.bakes(i, secs); } else { self.thaw(i, secs); }
             if let Some(i) = self.pools.place(c.at) { self.slakes(i, secs); }
             self.pools.wake(c.at);
             if sears(c.stuff) { let (x, y) = self.pools.spot(c.at); self.ignite_by(x, y, 0., crate::blame::Spark::Slag); }
@@ -236,7 +235,7 @@ impl World {
             if gem_matter::bank::rests(c.stuff).is_some() { self.bursts(c.at); }
             return;
         }
-        let warm = c.warm + (to - c.warm).clamp(-by, by);
+        let warm = c.warm + (to - c.warm).clamp(-by * BAKED_COOLS, by);
         self.pools.cells[i].warm = warm;
         if warm < at { return; }
         self.pools.cells[i].stuff = into;

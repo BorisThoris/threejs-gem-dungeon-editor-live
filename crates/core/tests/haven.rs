@@ -9,7 +9,6 @@ fn step(w: &mut World, i: Input) { w.player.safe_until = f32::MAX; w.step(&i); w
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { step(w, Input::default()); } }
 fn put(w: &mut World, x: f32, y: f32) { let p = &mut w.player; (p.x, p.y, p.px, p.py, p.vx, p.vy) = (x, y, x, y, 0., 0.); }
 fn wakes(w: &mut World, kind: MobKind, x: f32, y: f32, mode: Mode) -> usize { let id = w.lab_beast(kind, x, y); let i = w.mobs.iter().position(|m| m.id == id).unwrap(); let m = &mut w.mobs[i]; (m.gone, m.timer) = (false, 6.); m.set(mode); i }
-fn fire(w: &World, room: usize) -> usize { w.floor.things.iter().position(|t| t.room == room && t.kind == ThingKind::Brazier && t.on).expect("it was chosen for that") }
 fn door(w: &World, room: usize) -> usize { w.floor.doors.iter().position(|d| d.room == room && d.kind == DoorKind::Door).unwrap() }
 /// Outside a door, so many tiles from it.
 fn outside(w: &World, d: usize, far: f32) -> (f32, f32) {
@@ -30,7 +29,9 @@ fn havens(n: usize) -> Vec<(World, usize)> {
             && w.floor.doors.iter().filter(|d| d.room == r.id).all(|d| d.kind == DoorKind::Door && w.floor.tile(outside(w, w.floor.door_at[(d.y * w.floor.w + d.x) as usize] as usize, 1.5).0, outside(w, w.floor.door_at[(d.y * w.floor.w + d.x) as usize] as usize, 1.5).1).open());
         let r = w.floor.rooms.iter().find(|r| ok(&w, r))?.id;
         let f = &w.floor;
-        let (x, y) = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16 && f.flags[i] & SOLID == 0).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5))
+        // And on a bare floor: where earth lies no fire burns.
+        let lies: Vec<usize> = w.pools.cells.iter().map(|c| { let p = w.pools.spot(c.at); f.idx(p.0, p.1) }).collect();
+        let (x, y) = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16 && f.flags[i] & SOLID == 0 && !lies.contains(&i)).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5))
             .max_by(|a, b| { let k = |p: &(f32, f32)| f.doors.iter().filter(|d| d.room == r).map(|d| (d.center().0 - p.0).hypot(d.center().1 - p.1)).fold(9e9, f32::min); k(a).total_cmp(&k(b)) })?;
         put(&mut w, x, y);
         Some((w, r))
@@ -174,12 +175,24 @@ fn what_comes_in_the_end_comes_in() {
     panic!("came at {came:?} and never got there: {:?}, player {:?}, {:?}", w.haven, (w.player.x, w.player.y, w.time, w.phase), w.mobs.iter().map(|m| (m.kind, m.mode, m.x, m.y, m.v, m.gone)).collect::<Vec<_>>());
 }
 
+/// What lies in heaps is only floor, and what runs is not.
+#[test]
+fn a_room_with_earth_in_it_is_dry_and_one_with_water_is_not() {
+    for (s, dry) in [(Stuff::Earth, true), (Stuff::Gravel, true), (Stuff::Water, false)] {
+        let (mut w, r) = havens(1).remove(0);
+        let (x, y) = (w.player.x, w.player.y);
+        for _ in 0..8 { w.lab_pour(s, x, y); }
+        assert!(w.pools.cells.iter().any(|c| c.stuff == s && c.deep > 0.2), "{s:?} lies there");
+        assert_eq!(w.asks(r).dry, dry, "{s:?}");
+    }
+}
+
 /// The stone is the same rule by another way: it stands in for a door, a fire and a dry floor, but not for an empty room.
 #[test]
 fn a_ward_stone_answers_for_three_of_four() {
     let (mut w, r) = havens(1).remove(0);
-    let i = fire(&w, r);
-    w.floor.things[i].on = false;
+    // A large room has more than one fire.
+    for t in w.floor.things.iter_mut().filter(|t| t.room == r && is_kept_fire(t)) { t.on = false; }
     let d = door(&w, r);
     w.floor.doors[d].broken = true;
     wait(&mut w, 1.);

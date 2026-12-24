@@ -51,10 +51,10 @@ fn stripped() -> World { let mut w = prism(); naked(&mut w); w }
 #[test]
 #[ignore = "a measurement"]
 fn how_many_blows() {
-    for a in Weapon::ALL { println!("{a:?}: as met {}, bare {}, in all its plates {}", blows(*a, prism()), blows(*a, stripped()), blows(*a, suited())); }
+    for a in Weapon::MADE { println!("{a:?}: as met {}, bare {}, in all its plates {}", blows(*a, prism()), blows(*a, stripped()), blows(*a, suited())); }
     // What it would be with more or less life in it.
     let tough = |mut w: World, hp: i32| { (w.mobs[0].hp, w.mobs[0].max_hp) = (hp, hp); w };
-    for hp in 5..=11 { println!("{hp} lives, as met: {:?}; bare {:?}; in all its plates {:?}", Weapon::ALL.iter().map(|a| blows(*a, tough(prism(), hp))).collect::<Vec<_>>(), Weapon::ALL.iter().map(|a| blows(*a, tough(stripped(), hp))).collect::<Vec<_>>(), Weapon::ALL.iter().map(|a| blows(*a, tough(suited(), hp))).collect::<Vec<_>>()); }
+    for hp in 5..=11 { println!("{hp} lives, as met: {:?}; bare {:?}; in all its plates {:?}", Weapon::MADE.iter().map(|a| blows(*a, tough(prism(), hp))).collect::<Vec<_>>(), Weapon::ALL.iter().map(|a| blows(*a, tough(stripped(), hp))).collect::<Vec<_>>(), Weapon::ALL.iter().map(|a| blows(*a, tough(suited(), hp))).collect::<Vec<_>>()); }
     println!("a Bonehand, sword {}", blows(Weapon::Sword, with(MobKind::Bonehand)));
 }
 

@@ -28,6 +28,15 @@ fn every_meeting_is_noticed_when_it_comes_about() {
             assert!(l.met.contains(&(a, b)), "{a:?} and {b:?}: {l:?}");
             continue;
         }
+        if how == Meet::Toughen {
+            // Nobody but the player tempers anything.
+            w.lab_pour(b, 9.5, 8.3);
+            w.lab_heat(70.);
+            assert!(l.met.is_empty());
+            for k in 0..60 { w.player.lives = 9; w.step(&Input { attack: k == 0, aim: Some(-std::f32::consts::FRAC_PI_2), pitch: -((tuning::EYE_H - 0.1) / 1.2).atan(), ..Default::default() }); l.watch(&w); }
+            assert!(l.met.contains(&(a, b)), "{a:?} and {b:?}: {l:?}");
+            continue;
+        }
         w.lab_pour(a, 9.5, 6.5);
         wait(&mut w, &mut l, 0.5);
         assert!(l.stuffs.contains(&a) && l.met.is_empty(), "{a:?} by itself: {l:?}");

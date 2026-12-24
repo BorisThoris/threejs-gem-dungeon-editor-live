@@ -96,8 +96,8 @@ impl Lit {
         let far = |x: f32, y: f32| (x - eye[0]).powi(2) + (y - eye[1]).powi(2) > FAR * FAR;
         for g in &w.grains {
             if g.mind == Mind::Reel || far(g.x, g.y) { continue; }
-            if g.heat < 0.3 && g.stuff.row().glow == 0 { continue; }
-            put(V(g.x, g.y, g.h), Shine::loose(g.stuff, g.rgb, g.heat));
+            if g.heat < 0.3 && g.stuff.row().gleam(g.t) == 0 { continue; }
+            put(V(g.x, g.y, g.h), Shine::loose(g.stuff, g.rgb, g.heat, g.t));
         }
         for c in &w.pools.cells {
             let row = c.stuff.row();

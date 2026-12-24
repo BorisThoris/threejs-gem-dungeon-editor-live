@@ -130,8 +130,9 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
 pub(crate) fn body(t: Timbre) -> Body {
     match t { Timbre::Bell => Body::Bell, Timbre::Crystal => Body::Crystal, Timbre::Glass => Body::Glass, Timbre::Wood => Body::Wood, Timbre::Stone => Body::Stone, Timbre::Iron => Body::Iron, Timbre::Bone => Body::Bone, Timbre::Skin => Body::Skin }
 }
-/// Whether it gives way under what falls on it. Some of what once ran has gone hard, and that is stone.
-fn runs(s: Stuff) -> bool { s.row().flow.is_some() && s.row().warmth.melts.is_none() && s.ring().hard < 0.5 }
+/// Whether it closes over what falls into it. Some of what once ran has gone hard, and that is stone; and what lies in heaps only
+/// takes the blow.
+pub(crate) fn runs(s: Stuff) -> bool { s.row().flow.is_some() && s.row().warmth.melts.is_none() && s.ring().hard < 0.5 && gem_matter::bank::rests(s).is_none() }
 /// How thick a slab of roof is, in tiles, and how many grains fill a tile.
 const SLAB: f32 = 0.35;
 const GRAINS: f32 = 1. / (gem_matter::GRAIN * gem_matter::GRAIN * gem_matter::GRAIN);
@@ -369,6 +370,7 @@ mod tests {
     #[test]
     fn what_has_gone_hard_is_not_splashed_in() {
         assert!(!runs(Stuff::Clinker) && !runs(Stuff::Ice) && runs(Stuff::Slag) && runs(Stuff::Water));
+        assert!([Stuff::Sand, Stuff::Gravel, Stuff::Earth].iter().all(|s| !runs(*s)), "nothing splashes in a heap");
     }
 
     #[test]

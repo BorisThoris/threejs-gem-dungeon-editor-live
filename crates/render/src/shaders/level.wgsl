@@ -95,19 +95,29 @@ fn dark(by: u32, wall: bool, e: vec4f) -> f32 {
     }
     return ao;
 }
-/// Its colour under soot and rime, and how much of its shine is left. `d`: how far it is from the foot of the wall.
-fn sooted(m: Mid, wall: bool, w: Way, d: f32, ao: f32, under: vec3f) -> vec4f {
+/// How high water climbs in what each look is faced with. The bank says so: `Soaks::climbs`.
+const CLIMBS = array<f32, 6>(0.5, 0.9, 0.9, 1.2, 1.2, 0.9);
+struct Sooted { color: vec3f, bare: f32, damp: f32 }
+/// Its colour over the damp in it and under soot and rime, how much of its shine is left, and how wet it is. `d`: how far it is
+/// from the foot of the wall.
+fn sooted(m: Mid, wall: bool, w: Way, layer: i32, d: f32, ao: f32, under: vec3f) -> Sooted {
     // Soot climbs the wall over whatever burnt at its foot, and spreads on the ceiling above.
     let p = floor(select(m.at.xy, vec2f(dot(m.at, w.side), m.at.z), wall) * GRAINS);
     let left = left_at(m.at.xy + w.out_.xy * 0.12);
     let high = select(0.72, 1.25 - 0.62 * d, wall);
     let soot = steps(left.x * high - 0.12 - 0.5 * (noise(p * vec2f(0.19, select(0.19, 0.07, wall))) - 0.3), bayer(vec2i(p)));
-    var color = under * mix(vec3f(1.0), vec3f(0.16, 0.13, 0.15), soot);
+    // What is wet at its foot climbs in the wall, and stands there highest where it is wettest. Outdoors that is the rain.
+    var damp = 0.0;
+    if (wall) {
+        let wet = select(left.z, g.soak.x * f32((m.meta_.z >> 3u) & 1u), g.sun.w > 0.5);
+        damp = steps(wet * (1.0 - d / CLIMBS[min(layer, 5)]) * 0.9 - 0.3 * (noise(p * vec2f(0.13, 0.09)) - 0.35), bayer(vec2i(p))) * step(0.01, wet);
+    }
+    var color = under * (1.0 - 0.62 * damp) * mix(vec3f(1.0), vec3f(0.16, 0.13, 0.15), soot);
     if (wall && left.y > 0.0) {
         let k = left.y * (1.0 - smoothstep(0.1, 0.55, d)) - 0.55 * noise(p * 0.4) - 0.12;
         if (k > 0.0) { color = mix(color, RIME * ao, 0.55); }
     }
-    return vec4f(color, 1.0 - soot);
+    return Sooted(color, 1.0 - soot, damp);
 }
 /// Standing water: which way its waves lean at a place, and how high they are there.
 fn waves(q: vec2f) -> vec4f {
@@ -162,7 +172,7 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
     if (!wall && kind != 1u && any(m.lean != vec2f(0.0))) { n = normalize(n + vec3f(m.lean, 0.0)); }
     var glow = aux.a; var gloss = 0.06;
     color *= worn(m, wall, side);
-    if (g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at + out_ * 0.02, select(1.0, 0.4, wall), select(9.0, m.uv.y * m.size.y, wall && (by & 4u) == 0u)); color = on.rgb; gloss = max(gloss, on.gloss); }
+    if (g.gas.y > 0.5 && g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at + out_ * 0.02, select(1.0, 0.4, wall), select(9.0, m.uv.y * m.size.y, wall && (by & 4u) == 0u)); color = on.rgb; gloss = max(gloss, on.gloss); }
     let e = edges(m);
     // Earth that has come through a wall, or lies at the foot of it, in the same grains as any other. Round the hole the ends of
     // what is broken still stick out, here further and there less.
@@ -205,8 +215,6 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
     }
     let ao = dark(by, wall, e);
     if (wall) {
-        // Damp climbs from the floor.
-        if (g.sun.w < 0.5 || (by & 8u) != 0u) { color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, e.w)); }
         // Behind earth there is only more of it.
         if (!earth && !raw(m)) { let k = broken(m.at, out_, layer, gx, gy, color, n); color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole; }
     }
@@ -219,7 +227,7 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
         glow = 0.0; gloss = 0.02;
     }
     if (kind == 1u) { color *= 0.8; }
-    if (wall || kind == 1u) { let k = sooted(m, wall, w, e.w, ao, color); color = k.rgb; gloss *= k.a; glow *= k.a; }
+    if (wall || kind == 1u) { let k = sooted(m, wall, w, layer, e.w, ao, color); color = k.color; gloss = max(gloss, 0.08 * k.damp) * k.bare; glow *= k.bare; }
     // A crack where it is on its way down, wider step by step; one that closed again leaves a hair of it in a pale seam.
     if (kind == 1u && m.meta_.w >= 100u && m.meta_.w <= 110u) {
         let p = floor(m.at.xy * GRAINS); let q = p / GRAINS;

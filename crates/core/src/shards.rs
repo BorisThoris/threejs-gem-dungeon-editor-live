@@ -415,14 +415,14 @@ impl World {
         let p = plan(f);
         if of.len() < LEAST { self.crumbs(b, p, parts, of, v, 1.); return None; }
         let mut body = Body::of(f, false, 0);
-        for &i in of { let s = b.drop(&p.slots[i], i); body.put(p, i, s); body.inherits(b, i); }
+        for &i in of { let s = b.drop(&p.slots[i], i); body.put(p, i, s); body.inherits(b, i); if s.heat > gem_matter::bank::ALIGHT { body.light(i); } }
         let (mut s, mid) = Shard::of(f, &body, of, parts, frame)?;
         s.worn = worn;
         let id = self.sim.next_id;
         self.sim.next_id += 1;
         // What is a big thing hardly minds a blow that sends a small one flying.
         let k = (LIGHT / s.mass).clamp(0.12, 1.);
-        self.lost.push(Lost { id, figure: f, body, parts: parts.to_vec(), at: mid, v: V(v.0 * k, v.1 * k, v.2 * k), spin: spin * k, rests: false, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)) });
+        self.lost.push(Lost { id, figure: f, body, parts: parts.to_vec(), at: mid, v: V(v.0 * k, v.1 * k, v.2 * k), spin: spin * k, rests: false, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)), wear: None });
         Some(self.lost.len() - 1)
     }
 
@@ -434,7 +434,7 @@ impl World {
         s.goods = Some(i);
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        self.lost.push(Lost { id, figure, body, parts, at, v, spin, rests: false, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)) });
+        self.lost.push(Lost { id, figure, body, parts, at, v, spin, rests: false, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)), wear: None });
         true
     }
 
@@ -816,7 +816,7 @@ impl World {
             let lasts = if s.rooted || s.keeps() || s.tie.is_some() || s.moored > 0 { f32::INFINITY } else if s.mass < SMALL { LASTS.0 } else { LASTS.1 };
             // Up there it is out of sight.
             if s.falls < 0. && !lost[k].rests && lost[k].at.2 > crate::tuning::aloft::GONE { lost.swap_remove(k); continue; }
-            if lost[k].t < lasts { k += 1; continue; }
+            if lost[k].t < lasts || !self.sim.beat.is_multiple_of(30) || crate::remains::charred(&lost[k].body) { k += 1; continue; }
             let l = lost.swap_remove(k);
             self.shard_crumbles(l);
         }
@@ -1408,7 +1408,7 @@ impl World {
         (s.rooted, s.worn, s.tie) = (rooted > 0., worn as u8, tie);
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        self.lost.push(Lost { id, figure: f, body: b_, parts, at, v: V::default(), spin: V::default(), rests: true, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)) });
+        self.lost.push(Lost { id, figure: f, body: b_, parts, at, v: V::default(), spin: V::default(), rests: true, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)), wear: None });
         Some(())
     }
 }

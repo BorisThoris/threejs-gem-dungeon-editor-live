@@ -551,7 +551,7 @@ fn breaking_and_mending_never_pays() {
         let (mut had, mut sum, mut mended) = (400, all(&w), 0);
         let mut ledger = w.lab_ledger(s);
         for _ in 0..6 {
-            for _ in 0..if s == Stuff::Wood { 1 } else { 8 } { for k in 0..60 { step(&mut w, Input { attack: k == 0, aim: Some(a), pitch, ..Default::default() }); } }
+            for _ in 0..if s == Stuff::Wood { 1 } else { 12 } { for k in 0..60 { step(&mut w, Input { attack: k == 0, aim: Some(a), pitch, ..Default::default() }); } }
             // From a little way off, or it is in the way of itself.
             if s == Stuff::Stone { let (x, y) = (w.player.x, w.player.y); at(&mut w, x - a.cos(), y - a.sin()); look(&mut w, 3., a); }
             look(&mut w, 3., a);
@@ -786,6 +786,14 @@ fn use_asks_only_when_there_is_something_to_choose() {
     assert!(matches!(mend, Work::Mend { takes, .. } if takes > 0));
     w.work_bench(mend).unwrap();
     assert!(w.player.gear.dull[0] == 0. && w.player.ether < 90. && can(&w, mend).is_none());
+    // A bare blade can be held in them, so there are two things to do: Use asks, and does not put them out.
+    let b = w.bench_asks().expect("hold it in, or put them out");
+    assert!(can(&w, Work::Glow) == Some(Ok(())) && b.jobs.last().is_some_and(|j| j.work == Work::Snuff && j.can.is_ok()));
+    w.lab_edge(Stuff::Bone);
+    step(&mut w, Input::default());
+    assert!(w.bench_asks().is_none() && can(&w, Work::Glow).unwrap().is_err() && w.prompt.as_ref().unwrap().text.starts_with("Snuff"), "with an edge on Use does it");
+    w.player.gear.bound.edges[0] = None;
+    step(&mut w, Input::default());
     w.work_bench(Work::Snuff).unwrap();
     assert!(!w.floor.things[c].on && w.bench().is_none());
 }

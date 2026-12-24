@@ -106,7 +106,7 @@ fn shore(m: Mid, by: u32, e: vec4f, ao: f32) -> Seen {
         // Earth and rock are stone inside.
         if (wall) { let k = broken(m.at, w.out_, 1, vec2f(fine / size.x, 0.0), vec2f(0.0, fine / size.y), s.color, s.n); s.color = k.color; s.n = k.n; }
         if (kind == 1u) { s.color *= 0.8; }
-        if (wall || kind == 1u) { s.color = sooted(m, wall, w, e.w, ao, s.color).rgb; }
+        if (wall || kind == 1u) { s.color = sooted(m, wall, w, 1, e.w, ao, s.color).color; }
         s.color *= ao;
     }
     return covered(m, wall, w, ao, s);
