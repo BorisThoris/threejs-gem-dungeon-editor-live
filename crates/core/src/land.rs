@@ -24,6 +24,8 @@ const EASY: f32 = 0.38;
 /// The highest and lowest anything of the land can be: to that height the sun is followed.
 pub const LOWEST: f32 = -1.75;
 pub const HIGHEST: f32 = 24.;
+/// About where the lanterns stand along the southern road: each comes to the nearest free place beside it.
+const LANTERNS: [(f32, f32); 2] = [(74.5, 70.), (84.5, 69.)];
 /// Which country it is. There is one.
 pub const LAND: u32 = 61;
 
@@ -198,6 +200,7 @@ impl Floor {
         f.settle();
         f.furnish();
         f.plant_land(seed);
+        f.light_roads();
         f.start = START;
         (f.exit, f.exit_room) = (WAYS[0], Spot::Gate as usize);
         f.measure();
@@ -364,6 +367,23 @@ impl Floor {
         for (x, y) in [STATUE, (49.5, 53.5)] { self.add_thing(Statue, x, y, yard); }
         self.add_thing(Table, 49.5, 47.5, yard);
         self.add_thing(Anvil, 61.5, 47.5, yard);
+    }
+
+    /// A lantern here and there beside the southern road, never on it. Last of all, so that nothing older gets another number.
+    fn light_roads(&mut self) {
+        for (x, y) in LANTERNS {
+            let free = |f: &Floor, x: f32, y: f32| { let i = f.idx(x, y); f.tiles[i] == Tile::Floor && f.flags[i] == 0 && f.under_sky(x, y) && !f.things.iter().any(|t| (t.x - x).hypot(t.y - y) < 0.8) };
+            let path = |f: &Floor, x: f32, y: f32| f.soil_at(x, y) == Soil::Path;
+            let mut best: Option<(f32, f32, f32, f32)> = None;
+            for b in -8..=8 { for a in -8..=8 {
+                let (px, py) = (x.floor() + a as f32 + 0.5, y.floor() + b as f32 + 0.5);
+                if path(self, px, py) || !free(self, px, py) { continue; }
+                let Some((dx, dy)) = [(1., 0.), (0., 1.), (-1., 0.), (0., -1.)].into_iter().find(|d| path(self, px + d.0, py + d.1)) else { continue };
+                let far = (px - x).hypot(py - y);
+                if best.is_none_or(|b| far < b.0) { best = Some((far, px, py, f32::atan2(dy, dx))); }
+            } }
+            if let Some((_, px, py, face)) = best { let room = self.room_of(px, py).max(0) as usize; self.add_thing(ThingKind::Lamppost, px, py, room).face = face; }
+        }
     }
 
     /// Every room's box, round the tiles that are its own.

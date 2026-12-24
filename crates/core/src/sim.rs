@@ -758,6 +758,7 @@ impl World {
         let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, ThingKind::Tub => gem_matter::Figure::Tub, ThingKind::Cask => gem_matter::Figure::Cask, ThingKind::Sac => gem_matter::Figure::Sac, ThingKind::Sporecap => gem_matter::Figure::Sporecap,
             ThingKind::Jar => crate::props::jar(t), ThingKind::Lodestone => gem_matter::Figure::Lodestone, ThingKind::Lamp => gem_matter::Figure::Lamp,
             _ => crate::props::stance(t).map_or(gem_matter::Figure::Urn, |s| s.0) };
+        let lit = t.kind == ThingKind::Lamppost && std::mem::take(&mut t.on);
         let of = if t.kind == ThingKind::Bars { crate::cages::made(t) } else { of };
         let stores = matches!(t.kind, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn);
         let coffer = t.kind == ThingKind::Coffer;
@@ -767,6 +768,8 @@ impl World {
         let stuff = self.props.iter().find(|p| p.thing == id).map_or_else(|| crate::groan::mostly(of), |p| p.body.mostly(of));
         self.falls_apart(i, by);
         self.spill_out(i);
+        // The oil goes where the lantern goes.
+        if lit { self.ignite_by(x, y, crate::tuning::ether::SPILL_BURNS, crate::blame::Spark::You); }
         self.events.push(Event { kind: Ev::Smash, x, y, n: 2. + stuff as usize as f32, cells: of as u64 + 1, ..Default::default() });
         self.noise(x, y, noise::SMASH, true);
         if coffer { self.coffer_bursts(i, false); }
@@ -1561,7 +1564,9 @@ impl World {
         let mut out = std::mem::take(&mut self.lights);
         out.clear();
         if self.player.sees > 2.2 { out.push(Light { x: px, y: py, h: 0.9, radius: self.player.sees, kind: LightKind::Lamp }); }
-        let near = |x: f32, y: f32| (x - px).abs() < 24. && (y - py).abs() < 20.;
+        // Below, walls end what one sees long before that. In open country a fire is seen from as far off as things are drawn.
+        let (wide, deep) = if self.floor.is_land() { (60., 60.) } else { (24., 20.) };
+        let near = |x: f32, y: f32| (x - px).abs() < wide && (y - py).abs() < deep;
         for t in &self.floor.things {
             if t.gone || !near(t.x, t.y) { continue; }
             let (h, radius, kind) = match t.kind {
@@ -1570,6 +1575,7 @@ impl World {
                 ThingKind::Sac => { let Some(r) = crate::shine::sac_light(self.prop(t.id)) else { continue }; (0.6, r, LightKind::Sac) }
                 ThingKind::Torch => (1.5, 5.2, LightKind::Torch),
                 ThingKind::Stairs if t.n >= crate::ways::UP => (1.7, 6., LightKind::Day),
+                ThingKind::Lamppost if t.on => (2.0, 7., LightKind::Glass),
                 ThingKind::Lamp if t.on => (2.2, 5.2, LightKind::Torch),
                 ThingKind::Shopkeeper => (1.4, 6., LightKind::Shop),
                 ThingKind::Font if !t.on => (0.8, 3.6, LightKind::Font),
@@ -1578,7 +1584,7 @@ impl World {
                 _ => continue,
             };
             // Torches hang on a wall face; their light starts just in front of it.
-            let off = if matches!(t.kind, ThingKind::Torch | ThingKind::Stairs) { let o = t.out(); (o.0 * 0.25, o.1 * 0.25) } else { (0., 0.) };
+            let off = if matches!(t.kind, ThingKind::Torch | ThingKind::Stairs) { let o = t.out(); (o.0 * 0.25, o.1 * 0.25) } else if t.kind == ThingKind::Lamppost { (t.face.cos() * 0.42, t.face.sin() * 0.42) } else { (0., 0.) };
             out.push(Light { x: t.x + off.0, y: t.y + off.1, h, radius, kind });
         }
         // The nearest few flames speak for the rest.

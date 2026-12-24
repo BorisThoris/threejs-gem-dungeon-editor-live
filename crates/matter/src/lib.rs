@@ -193,6 +193,8 @@ figures! {
     JarVenom JarBalm JarVoid
     /// A standing stone with iron stuck all over it.
     Lodestone
+    /// A lantern on a post.
+    Lamppost
     /// The few who live above: see `folk`.
     Smith Lamplighter Watcher
     /// What is in their houses.
@@ -270,7 +272,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Lodestone => works::lodestone(m),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
-        Sluice | Post | Lamp | Cleat | Boards | Slab => holds::build(m, f, act, t),
+        Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost => holds::build(m, f, act, t),
         CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
