@@ -210,19 +210,20 @@ impl Ui {
         // Above ground there is no floor to rouse.
         if !w.floor.is_land() {
             let band = tuning::heat_band(w.heat);
-            // Dark enough behind them that they read over any room, a white one too.
-            let mood = crate::satchel::heading(w.heat_name());
-            let wide = pen.width(&mood).max(pen.width(w.warden_says)).max(42.);
-            pen.rect(r(map_at.right() - wide - 4., y - 2., wide + 7., if w.warden_says.is_empty() { 23. } else { 23. + LINE }), fade(INK, 0.9));
-            // Six teeth for the alarm, filled from the left, and the same thing in words.
-            let teeth = (w.alarm.round() as i32).clamp(0, ALARM_MAX as i32);
-            for i in 0..ALARM_MAX as i32 { pen.icon(if i < teeth { Icon::HeatOn } else { Icon::HeatOff }, map_at.right() - 42. + i as f32 * 7., y); }
-            y += 11.;
+            // What the floor makes of you is beside the point while something has you, unless it is as bad.
+            let hunted = hunter.is_some() || w.mobs.iter().any(|m| !m.gone && m.fightable() && matches!(m.mode, Mode::Chase | Mode::Windup | Mode::Attack));
+            let mood = if hunted && band < 3 { String::new() } else { crate::satchel::heading(w.heat_name()) };
             let c = [DIM, TEXT, ORANGE, [250, 126, 84, 255], RED][band];
-            pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, &mood, c, On::World);
-            y += LINE;
-            if !w.warden_says.is_empty() { pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, w.warden_says, if hunter.is_some() { RED } else { DIM }, On::World); }
-            y += LINE + 3.;
+            let says = [(mood.as_str(), c), (w.warden_says, if hunter.is_some() { RED } else { DIM })].into_iter().filter(|l| !l.0.is_empty());
+            // Dark enough behind them that they read over any room, a white one too.
+            let wide = says.clone().map(|l| pen.width(l.0)).fold(42., f32::max);
+            pen.rect(r(map_at.right() - wide - 4., y - 2., wide + 7., 12. + LINE * says.clone().count() as f32), fade(INK, 0.9));
+            // Six flames for the alarm, filled from the left: how much noise it has heard, and how fast the Warden comes.
+            let lit = (w.alarm.round() as i32).clamp(0, ALARM_MAX as i32);
+            for i in 0..ALARM_MAX as i32 { pen.icon(if i < lit { Icon::HeatOn } else { Icon::HeatOff }, map_at.right() - 42. + i as f32 * 7., y); }
+            y += 11.;
+            for (line, c) in says { pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, line, c, On::World); y += LINE; }
+            y += 3.;
         }
 
         // ---------------------------------------- top middle: which way, then whatever is trying to kill you by the clock
@@ -290,7 +291,9 @@ impl Ui {
         if let Some(q) = &w.prompt {
             // Where there is a choice, Use asks.
             let asks = w.bench_asks().filter(|b| b.jobs.iter().any(|j| j.can.is_ok() && j.work != gem_core::craft::Work::Snuff)).map(|_| gem_core::Prompt { text: "Choose what to do with your edge".into(), ..q.clone() });
-            self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), aside);
+            // Never over a face.
+            let faced = w.mobs.iter().any(|m| gem_core::folk::is(m.kind) && (m.x - q.x).hypot(m.y - q.y) < 0.3);
+            self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), aside, if faced { ctx.h * 0.2 } else { 19. });
         }
     }
 
@@ -319,14 +322,14 @@ impl Ui {
     }
 
     /// What Use would do, just under the crosshair.
-    fn prompt(&self, ctx: &Ctx, s: &Settings, pen: &mut Pen, q: &gem_core::Prompt, aside: f32) {
+    fn prompt(&self, ctx: &Ctx, s: &Settings, pen: &mut Pen, q: &gem_core::Prompt, aside: f32, under: f32) {
         let gw = if q.ok { bind_glyph(pen, ctx, s, Bind::Use, 0., 0., false) } else { 7. };
         let lead = if gw > 0. { gw + 5. } else { 0. };
         let most = (ctx.w - 24f32.max(aside * 2.)).min(290.) - lead - 12.;
         let mut tw = 0f32;
         let n = pen.wrap(&q.text, most, |l| tw = tw.max(pen.width(l)));
         let (bw, bh) = (tw + lead + 12., (n as f32 * LINE + 6.).max(17.));
-        let b = r(((ctx.w - bw) / 2.).round(), (ctx.h / 2.).round() + 19., bw, bh);
+        let b = r(((ctx.w - bw) / 2.).round(), (ctx.h / 2. + under).round(), bw, bh);
         // What is refused is said in a dim colour, and the tag alone lets too much through for that.
         pen.rect(b.inset(1.), fade(INK, 0.6));
         pen.nine(Nine::Tag, b, WHITE);
