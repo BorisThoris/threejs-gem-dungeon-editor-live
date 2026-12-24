@@ -23,7 +23,7 @@ fn sheet_of(f: Figure) -> Option<&'static Kept> { sheet::of(f).map(|s| s.keep(0,
 pub fn kept(k: MobKind) -> Option<&'static Kept> { figure(k).and_then(sheet_of) }
 pub(crate) fn worth(f: Figure) -> f32 { sheet_of(f).map_or(0., |k| k.worth) }
 /// Whether anybody can ever meet it: the draft is the lab's.
-pub fn abroad(k: MobKind) -> bool { k != MobKind::Draft }
+pub(crate) fn abroad(k: MobKind) -> bool { k != MobKind::Draft }
 /// Whoever a floor may have.
 pub(crate) fn homely() -> impl Iterator<Item = MobKind> { KEPT.iter().map(|k| k.0).filter(|k| abroad(*k)) }
 

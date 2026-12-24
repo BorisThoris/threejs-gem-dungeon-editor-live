@@ -43,7 +43,7 @@ const TABS: Id = 900;
 pub struct Codex { beasts: bool, sel: [usize; 2], /// The page that is up, and for whom and how much knowledge it was written.
     page: Option<((Topic, [usize; 8]), Page)>, /// Looked at since this began, for where the records are not kept.
     read: Vec<String> }
-fn topics(beasts: bool) -> Vec<Topic> { if beasts { MOBS.into_iter().filter(|k| gem_core::kept::abroad(*k)).map(Topic::Beast).collect() } else { Stuff::ALL.into_iter().filter(|s| gem_core::codex::there(*s)).map(Topic::Stuff).collect() } }
+fn topics(beasts: bool) -> Vec<Topic> { if beasts { MOBS.into_iter().filter(|k| gem_core::codex::has_page(*k)).map(Topic::Beast).collect() } else { Stuff::ALL.into_iter().filter(|s| gem_core::codex::there(*s)).map(Topic::Stuff).collect() } }
 const ROW: f32 = 17.;
 const GAP: f32 = 4.;
 
@@ -148,7 +148,7 @@ mod tests {
     #[test]
     fn whoever_only_the_lab_has_is_not_in_the_book() {
         let all = topics(true);
-        assert!(all.len() + 1 == MOBS.len() && !all.contains(&Topic::Beast(gem_core::map::MobKind::Draft)) && all.contains(&Topic::Beast(gem_core::map::MobKind::Wick)));
+        assert!(!all.contains(&Topic::Beast(gem_core::map::MobKind::Draft)) && all.contains(&Topic::Beast(gem_core::map::MobKind::Wick)));
     }
 
     /// With everything there is to know on it, the longest page still ends inside its frame, wherever it is drawn.

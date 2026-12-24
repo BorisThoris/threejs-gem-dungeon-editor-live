@@ -15,7 +15,7 @@ use gem_core::ether::{Body, Grain, Mind};
 use gem_core::inspect::Lens;
 use gem_core::map::DOOR_H;
 use gem_core::{Ev, Event, tuning::DT};
-use gem_matter::{Act, Figure, GRAIN, Part, Slot, Stuff, V, bank, plan, pose, yaw};
+use gem_matter::{Act, Figure, GRAIN, Part, R, Slot, Stuff, V, bank, plan, pose, yaw};
 
 /// One grain for `grain.wgsl`.
 #[derive(Clone, Copy, Pod, Zeroable, Default)]
@@ -33,8 +33,9 @@ const NEAR_EYE: f32 = 1.4;
 pub struct Pose { pub f: Figure, pub act: Act, pub t: f32, pub at: V3, pub face: f32, /// Towards white, and more light of its own than it has.
     pub flash: f32, pub glow: f32, /// Its fire is out.
     pub dead: bool, /// A lifted door is gone above the lintel.
-    pub cut: f32 }
-pub fn still(f: Figure, at: V3, face: f32) -> Pose { Pose { f, act: Act::Idle, t: 0., at, face, flash: 0., glow: 0., dead: false, cut: 99. } }
+    pub cut: f32, /// How big it is drawn, beside what it was made as.
+    pub size: f32 }
+pub fn still(f: Figure, at: V3, face: f32) -> Pose { Pose { f, act: Act::Idle, t: 0., at, face, flash: 0., glow: 0., dead: false, cut: 99., size: 1. } }
 
 /// Rows for figures nobody has touched, coloured for a lens; one does for all of a kind.
 const WHOLE: u32 = 1 << 31;
@@ -120,6 +121,7 @@ fn keep(far: f32) -> u32 { let (half, quarter) = if cfg!(target_arch = "wasm32")
 fn stand(p: &Pose, one: &mut Vec<Part>, out: &mut Vec<Part>) {
     pose(p.f, p.act, p.t, one);
     let turn = yaw(p.face);
+    let turn = R(turn.0 * p.size, turn.1 * p.size, turn.2 * p.size);
     out.extend(one.iter().map(|q| Part { at: turn.go(q.at) + V(p.at[0], p.at[1], p.at[2]), turn: turn.then(q.turn) }));
 }
 fn item(p: &Pose, parts: (u32, u32)) -> Item {
