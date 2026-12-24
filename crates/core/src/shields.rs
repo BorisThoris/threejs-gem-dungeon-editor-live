@@ -203,7 +203,7 @@ impl World {
     }
     /// A shove with one up is a harder one.
     pub(crate) fn shield_shoves(&mut self, m: &mut Mob, angle: f32) {
-        if !self.player.guards() || m.mode == Mode::Dead || m.kind == crate::map::MobKind::Keeper { return; }
+        if !self.player.guards() || m.mode == Mode::Dead || m.kind == crate::map::MobKind::Keeper || m.rooted() { return; }
         (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, angle.cos() * SHOVES, angle.sin() * SHOVES, 0.3, &self.sim.walk);
         if m.mode == Mode::Stagger { m.timer += SHOVES_FOR; }
     }

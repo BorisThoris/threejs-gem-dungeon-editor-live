@@ -125,7 +125,7 @@ impl World {
         for k in 0..self.mobs.len() {
             let m = &self.mobs[k];
             let (x, y) = (m.x, m.y);
-            if waits || m.gone || m.h > 0.4 || !self.wades(x, y) { continue; }
+            if waits || m.gone || m.rooted() || m.h > 0.4 || !self.wades(x, y) { continue; }
             let f = m.figure();
             let weighs = if m.body.skin.is_empty() { gem_matter::plan(f).slots.iter().map(|s| s.stuff.weighs()).sum::<f32>() } else { crate::shards::weight(f, &m.body) };
             let (v, by) = (self.current(x, y), hold(weighs) * DT);
