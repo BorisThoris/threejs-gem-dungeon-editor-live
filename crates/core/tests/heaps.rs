@@ -1,6 +1,6 @@
 //! What pours heaps up, slides where it is too steep, and none of it is lost.
 
-use gem_core::map::Tile;
+use gem_core::map::{Floor, Tile};
 use gem_core::tuning::{heaps::HIGH, wet::CELLS};
 use gem_core::*;
 use gem_matter::{Stuff, bank::rests};
@@ -59,6 +59,8 @@ fn water_makes_earth_slump_and_not_sand() {
         for k in 0..12 { if wet { let a = k as f32 * 0.52; w.lab_pour(Stuff::Water, 9.5 + a.cos() * 1.3, 6.5 + a.sin() * 1.3); } wait(&mut w, 0.5); }
         wait(&mut w, 4.);
         balanced(&w, s);
+        // Not what lies before a torn wall elsewhere.
+        w.pools.cells.retain(|c| { let k = CELLS as u32 * w.floor.w as u32; ((c.at % k) as f32 / CELLS as f32 - 9.5).hypot((c.at / k) as f32 / CELLS as f32 - 6.5) < 3. });
         shape(&w, s).1
     };
     let (dry, wet) = (wide(Stuff::Earth, false), wide(Stuff::Earth, true));
@@ -133,4 +135,46 @@ fn a_heap_bears_feet_and_stops_what_flies_into_it() {
     let mut high = 0f32;
     for _ in 0..150 { w.player.lives = 9; w.step(&Input { my: -1., aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() }); assert!((w.player.z - w.floor.ground_at(w.player.x, w.player.y)).abs() < 0.3); high = high.max(w.player.z - g); }
     assert!(high > top * 0.8 && w.player.y < 5., "up to {high} of {top}, at {}", w.player.y);
+}
+
+/// Real earth lies before torn walls when a floor begins: at rest, as high as a knee or a hip, and in nobody's way.
+#[test]
+fn earth_that_came_through_a_wall_lies_there_and_shuts_no_way() {
+    let (mut heaps, mut tall, mut high, mut torn) = (0, 0, vec![], 0);
+    for seed in 1..25 { for depth in 1..4 {
+        let mut f = Floor::generate(seed, depth, Default::default());
+        torn += form::torn(&f).len();
+        let was = heights::Feet::of(&{ f.tall = true; f.clone() }).unwrap();
+        let w = World::lab_on(f);
+        let on: Vec<f32> = (0..w.floor.tiles.len()).map(|i| { let (x, y) = ((i as i32 % w.floor.w) as f32, (i as i32 / w.floor.w) as f32); (0..16).map(|k| { let p = (x + (k % 4) as f32 / 4. + 0.12, y + (k / 4) as f32 / 4. + 0.12); w.floor.ground_at(p.0, p.1) - w.floor.bare_at(p.0, p.1) }).fold(0., f32::max) }).collect();
+        let top = on.iter().copied().fold(0., f32::max);
+        if top > 0.25 { heaps += 1; high.push(top); tall += Floor::generate(seed, depth, Default::default()).tall as i32; }
+        assert!(heights::Feet::of(&w.floor).unwrap().ways == was.ways, "seed {seed} depth {depth}: a way is shut");
+    } }
+    high.sort_by(f32::total_cmp);
+    println!("{torn} tiles torn; earth over .25 on {heaps} of 72 floors, {tall} of them with levels; {:?} high", (high.first(), high.get(high.len() / 2), high.last()));
+    assert!(heaps > 10 && *high.last().unwrap() > 0.5);
+}
+
+/// On a floor without levels a ball goes where it is pointed, high or low, but not through a heap at a rat behind it.
+#[test]
+fn a_heap_covers_what_is_low_behind_it() {
+    let hit = |much: usize, kind: map::MobKind| {
+        let mut w = bare();
+        assert!(!w.floor.tall);
+        for _ in 0..much { w.lab_pour(Stuff::Earth, 9.5, 6.5); wait(&mut w, 1.); }
+        wait(&mut w, 4.);
+        (w.player.x, w.player.y, w.player.charges) = (9.5, 10.5, 20);
+        w.player.weapon = data::Weapon::Pistol;
+        w.player.weapons = vec![data::Weapon::Pistol];
+        let id = w.lab_beast(kind, 9.5, 4.9);
+        let lives = |w: &World| w.mobs.iter().find(|m| m.id == id && m.fightable()).map_or(0, |m| m.hp);
+        let was = lives(&w);
+        w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() });
+        for _ in 0..4 { w.step(&Input { aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() }); }
+        lives(&w) < was
+    };
+    println!("{:?}", [0, 2].map(|n| [map::MobKind::Rat, map::MobKind::Bonehand].map(|k| hit(n, k))));
+    assert!(hit(0, map::MobKind::Rat) && !hit(2, map::MobKind::Rat), "a rat");
+    assert!(hit(0, map::MobKind::Bonehand) && hit(2, map::MobKind::Bonehand), "whoever stands higher");
 }

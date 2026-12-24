@@ -165,6 +165,7 @@ fn no_rule_asks_how_a_wall_leans() {
             if p.file_stem().unwrap() == "form" { continue; }
             if p.is_dir() { look(&p, seen); continue; }
             let text = std::fs::read_to_string(&p).unwrap();
+            let text = text.replace("form::torn(", "");
             assert!(!text.contains("form::") && !text.contains("Form::of"), "{} reads the form of the walls", p.display());
             *seen += 1;
         }
@@ -197,4 +198,16 @@ fn which_rooms() {
             println!("seed {} depth {} room {} {why:?} {:?} {:?} {}x{} | {} | {}", v[0], v[1], r.id, r.kind, r.biome, r.w, r.h, best.0, best.1);
         }
     }
+}
+
+#[test]
+fn the_rules_are_told_where_earth_came_through() {
+    let mut all = 0;
+    for f in floors(20) {
+        let form = Form::of(&f);
+        let torn = gem_core::form::torn(&f);
+        for t in &torn { assert!(open(&f, t.x, t.y) && form.bite(t.x, t.y, t.side).is_some_and(|b| b.torn), "{t:?}"); }
+        all += torn.len();
+    }
+    assert!(all > 100, "{all}");
 }

@@ -11,7 +11,8 @@ pub struct Bend { pub z: f32, pub off: [i8; 2], pub tag: u32 }
 /// A stretch of one face that lies deeper than the rest of it, or stands out: from the bend `tag` to the bend `tag` + 1.
 #[derive(Clone, Copy, Debug)]
 pub struct Bite { pub back: f32, pub tag: u32, /// The wall is through there, and what is behind it shows.
-    pub torn: bool }
+    pub torn: bool, /// Earth lies deepest there.
+    pub middle: bool }
 
 /// A piece knocked off an edge that sticks out, from one height to another, and how far in on both sides, in 254ths. The faces
 /// to either side end `wide` of a tile before the edge there.
@@ -100,7 +101,7 @@ impl Form {
                 // Two bends at a corner never lie on one another.
                 if cuts.iter().any(|(i, c)| self.knots[*i].iter().copied().chain(self.more.get(&(*i as i32)).into_iter().flatten().map(|b| b.z)).any(|z| (z - c.z).abs() < 0.02)) { continue; }
                 for (i, c) in cuts { let v = self.more.entry(i as i32).or_default(); v.push(c); v.sort_by(|a, b| a.z.total_cmp(&b.z)); }
-                self.bites.insert(i * 4 + k as i32, Bite { back, tag, torn });
+                self.bites.insert(i * 4 + k as i32, Bite { back, tag, torn, middle: middle == Some(true) });
             }
         } }
     }

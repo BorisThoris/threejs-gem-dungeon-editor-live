@@ -152,6 +152,9 @@ pub fn angle_gap(a: f32, b: f32) -> f32 {
     if d > std::f32::consts::PI { std::f32::consts::TAU - d } else { d }
 }
 
+/// How high the middle of what is low lies over its feet: a rat, a barrel.
+const LOW_MIDDLE: f32 = 0.35;
+
 impl World {
     pub fn new(seed: u32, delver: Delver) -> World {
         World::knowing(seed, delver, None)
@@ -807,18 +810,22 @@ impl World {
                 if (feet - eye + EYE_H - 0.1).abs() <= crate::heights::CLIMB { return d < if first { flat } else { far }; }
                 d < far && (-0.4..2.3).contains(&(eye + tilt * d - feet))
             };
+            // On one level what is heaped stops it nevertheless, if it lies between the eye and the middle of whom it is meant for.
+            let behind = |high: f32, d: f32| !tall && d > 0.2 && self.floor.mound_ahead((x, y, eye), a, (self.floor.ground_at(x + dx * d, y + dy * d) + high - eye) / d, d).is_some();
             // How far along the line a body of this width is met.
             let meet = |tx: f32, ty: f32, r: f32| { let (ux, uy) = (tx - x, ty - y); let along = ux * dx + uy * dy; let off = (ux * dy - uy * dx).abs(); (along > 0. && off < r).then(|| (along - (r * r - off * off).sqrt()).max(0.05)) };
             let (mut mob, mut thing) = (None, None);
             for (i, m) in mobs.iter().enumerate().filter(|(_, m)| m.fightable()) {
                 let r = match m.kind { MobKind::Warden | MobKind::Keeper => 0.6, MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Chiton => 0.3, MobKind::Crown => 1., _ => 0.42 };
-                if let Some(d) = meet(m.x, m.y, r).filter(|d| lined(m.z + if tall { m.h } else { 0. }, *d, far, mob.is_none())) { (far, mob) = (d, Some(i)); }
+                if let Some(d) = meet(m.x, m.y, r).filter(|d| lined(m.z + if tall { m.h } else { 0. }, *d, far, mob.is_none()) && !behind(if r < 0.4 { LOW_MIDDLE } else { nav::WAIST }, *d)) { (far, mob) = (d, Some(i)); }
             }
             for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && (takes_blows(t.kind) || is_alight(t))) {
                 // A torch hangs on the very wall that stops the ball.
                 if crate::elder::is_elder(t.kind) { if let Some((_, d)) = self.elder_met(i, a, far + 0.6, 0.08) { (far, mob, thing) = (d, None, Some(i)); } continue; }
-                if let Some(d) = meet(t.x, t.y, 0.38).filter(|d| lined(if tall { self.floor.foot_of(t) } else { 0. }, *d - if t.kind == ThingKind::Torch && mob.is_none() { 0.2 } else { 0. }, far, mob.is_none() && thing.is_none())) { (far, mob, thing) = (d, None, Some(i)); }
+                if let Some(d) = meet(t.x, t.y, 0.38).filter(|d| lined(if tall { self.floor.foot_of(t) } else { 0. }, *d - if t.kind == ThingKind::Torch && mob.is_none() { 0.2 } else { 0. }, far, mob.is_none() && thing.is_none()) && !behind(if is_hung(t.kind) { nav::WAIST } else { LOW_MIDDLE }, *d)) { (far, mob, thing) = (d, None, Some(i)); }
             }
+            let mound = if tall || mob.is_some() || thing.is_some() { None } else { self.floor.mound_ahead((x, y, eye), a, tilt, far) };
+            if let Some(d) = mound { self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h: 0.02, ..Default::default() }); continue; }
             // Whoever is behind a piece has it in front of them.
             let shard = self.shard_ahead(a, far);
             if let Some((k, d)) = shard { let h = (EYE_H - 0.1 + self.sim.pitch.tan() * d).clamp(0.05, 2.5); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.shard_cut(k, w.damage, a, cut); continue; }

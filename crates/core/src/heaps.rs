@@ -10,8 +10,12 @@ use crate::state::*;
 use crate::tuning::heaps::*;
 use crate::tuning::wet::CELLS;
 use crate::wet::Cell;
+use gem_matter::Stuff;
 use gem_matter::bank::{rests, slumps};
 use gem_matter::damp::wets;
+
+/// So many times at the most everything is looked at that slides, before a floor begins.
+const RESTS: usize = 600;
 
 /// Whether it is all of one thin stuff, that a heap can push aside.
 fn thin(c: &Cell) -> bool { wets(c.stuff) && c.under.is_none() }
@@ -24,6 +28,30 @@ impl World {
     }
     /// How high what is heaped at a point lies over the ground, in tiles.
     pub fn heaped(&self, x: f32, y: f32) -> f32 { self.pools.at(x, y).filter(|p| rests(p.0).is_some()).map_or(0., |p| p.1 * HIGH) }
+
+    /// The earth that has come through torn walls lies before them as a floor begins, and has long since come to rest.
+    pub(crate) fn earth_came(&mut self) {
+        let f = &self.floor;
+        // A room set up by hand is swept.
+        if f.plan.tiles.is_empty() { return; }
+        let in_way: Vec<(f32, f32)> = f.doors.iter().flat_map(|d| d.tiles()).map(|(x, y)| (x as f32 + 0.5, y as f32 + 0.5))
+            .chain(f.things.iter().filter(|t| is_trap(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice)).map(|t| (t.x, t.y)))
+            .chain((0..f.treads.len()).filter(|i| f.treads[*i] > 0).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5))).collect();
+        let near = 0.5 / CELLS as f32;
+        let from: Vec<(f32, f32, f32)> = crate::form::torn(f).into_iter().filter_map(|t| {
+            let (u, v) = [(near, 0.5), (0.5, near), (1. - near, 0.5), (0.5, 1. - near)][t.side];
+            let (x, y) = (t.x as f32 + u, t.y as f32 + v);
+            let clear = f.tile(x, y) == Tile::Floor && f.ceil_at(x, y) - f.ground_at(x, y) >= ROOF && in_way.iter().all(|p| (p.0 - x).hypot(p.1 - y) > CLEAR);
+            clear.then_some((x, y, COMES[!t.middle as usize]))
+        }).collect();
+        if from.is_empty() { return; }
+        for (x, y, much) in from { self.pour(Stuff::Earth, x, y, much); }
+        for _ in 0..RESTS {
+            let lie: Vec<(u32, f32)> = self.pools.cells.iter().filter_map(|c| rests(c.stuff).map(|s| (c.at, s))).collect();
+            if !lie.into_iter().fold(false, |more, (at, steep)| self.heap_slides(at, steep) || more) { break; }
+        }
+        self.mounds_lie();
+    }
 
     /// Whether water is so near in a heap that it has crept in: along it, up to `CREEPS` cells.
     fn heap_soaked(&self, at: u32) -> bool {

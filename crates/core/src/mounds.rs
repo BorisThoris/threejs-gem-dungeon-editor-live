@@ -3,6 +3,7 @@
 //! while something slides, and lies with the floor in between: `Floor::ground_at` has it in it, and `bare_at` has not.
 
 use crate::heights::HEAD;
+use crate::map::Floor;
 use crate::state::*;
 use crate::tuning::heaps::HIGH;
 use crate::tuning::wet::CELLS;
@@ -13,6 +14,8 @@ use std::collections::BTreeMap;
 const SIDE: i32 = CELLS + 1;
 /// Two cells whose ground differs by more than this have a ledge between them, and each heap ends at it.
 const LEDGE: f32 = 0.2;
+/// A line is looked at so often on its way, in tiles; and what lies no higher than that stops nothing.
+const STEP: f32 = 0.1;
 /// So many beats go by between two looks.
 const LOOKS: u32 = 5;
 
@@ -34,6 +37,15 @@ impl Mounds {
         (h(0, 0) * (1. - u) + h(1, 0) * u) * (1. - v) + (h(0, 1) * (1. - u) + h(1, 1) * u) * v
     }
     pub(crate) fn sane(&self, n: usize) -> bool { self.lie.iter().all(|l| (l.0 as usize) < n && l.1.iter().all(|h| (0. ..=HIGH).contains(h))) && self.lie.windows(2).all(|l| l[0].0 < l[1].0) }
+}
+
+impl Floor {
+    /// Where a line from a point in space, climbing `tilt` for each tile, goes into what is heaped, if it does before `reach`.
+    pub fn mound_ahead(&self, (x, y, z): crate::nav::Point, angle: f32, tilt: f32, reach: f32) -> Option<f32> {
+        if self.heaps.none() { return None; }
+        let (dx, dy) = (angle.cos(), angle.sin());
+        (1..(reach / STEP) as i32).map(|k| k as f32 * STEP).find(|d| { let (px, py) = (x + dx * d, y + dy * d); self.heaps.on(self.idx(px, py)) && z + tilt * d < self.ground_at(px, py) && self.ground_at(px, py) > self.bare_at(px, py) + STEP })
+    }
 }
 
 impl World {
