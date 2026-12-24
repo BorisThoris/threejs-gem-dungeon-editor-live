@@ -206,7 +206,7 @@ impl Floor {
         f
     }
 
-    fn plot(&mut self, x: i32, y: i32, spot: Spot, ground: f32, ceil: f32) {
+    pub(crate) fn plot(&mut self, x: i32, y: i32, spot: Spot, ground: f32, ceil: f32) {
         let i = (y * self.w + x) as usize;
         // What was over it stays over it.
         if ceil < SKY { self.over[i] = if self.tiles[i].open() { ceil + 0.75 } else { self.ceil[i].max(ceil + 0.5) }; }

@@ -87,11 +87,16 @@ impl World {
     /// The same, with these ways out of it open from another time.
     pub fn above_with(seed: u32, delver: Delver, open: u8) -> World { World::above_knowing(seed, delver, open, None) }
     /// The same for somebody who has found odd places before: see `crate::odd`.
-    pub fn above_knowing(seed: u32, delver: Delver, open: u8, known: Option<crate::odd::Known>) -> World {
+    pub fn above_knowing(seed: u32, delver: Delver, open: u8, known: Option<crate::odd::Known>) -> World { World::raised(seed, delver, open, known, Default::default(), Default::default()) }
+    /// The same, in a place that has seen something already, with this to show for it.
+    pub fn above_as(seed: u32, delver: Delver, open: u8, home: crate::home::Home, shown: crate::house::Shown) -> World { World::raised(seed, delver, open, None, home, shown) }
+    /// All of these.
+    pub(crate) fn raised(seed: u32, delver: Delver, open: u8, known: Option<crate::odd::Known>, home: crate::home::Home, shown: crate::house::Shown) -> World {
         let mut w = World::arriving(seed, delver, Floor::land(land::LAND));
         w.odds = crate::odd::Odds::begun(seed, known);
         w.depth = 0;
         w.ways = Ways { above: true, open: open & 7, ..Default::default() };
+        (w.home, w.shown) = (home, shown);
         let f = std::mem::replace(&mut w.floor, blank(0, 0, 1, 1, vec![]));
         w.open(f);
         w
@@ -108,6 +113,7 @@ impl World {
                 f.flags[i] = 0;
                 if k == 0 { (f.tiles[i], f.room_at[i], f.ceil[i], f.ground[i]) = (Tile::Floor, Spot::Yard as i16, land::SKY, land::YARD_H); }
             } }
+            f.raise_house(&self.shown);
             f.start = if dives == 0 { START } else { WAYS[by] };
             return f;
         }
@@ -136,6 +142,8 @@ impl World {
         }
         if self.ways.open != was { self.write_checkpoint(); }
     }
+    /// Whoever goes down, with what they take along: the first time and every other, what they always began with (`docs/ETHER.md` §9).
+    fn carried(&self) -> Player { World::arriving(self.seed, self.delver, blank(0, 0, 1, 1, vec![])).player }
     /// Down from above. The first time it is the run that was begun; after that, another one, from the beginning.
     pub(crate) fn go_under(&mut self, by: usize) {
         self.note_open();
@@ -143,10 +151,12 @@ impl World {
         if self.ways.dives > 0 {
             let seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223 + self.ways.dives);
             let fresh = World::arriving(seed, self.delver, blank(0, 0, 1, 1, vec![]));
-            (self.seed, self.cycle, self.stats, self.player, self.lore) = (seed, 0, fresh.stats, fresh.player, fresh.lore);
+            (self.seed, self.cycle, self.stats, self.lore) = (seed, 0, fresh.stats, fresh.lore);
             self.sim.lore_seed = seed;
             self.odds.again(seed);
         }
+        self.player = self.carried();
+        self.home_left();
         (self.ways.by, self.ways.dives) = (by as u8, self.ways.dives + 1);
         self.sky.goes_on();
         self.emit(Ev::Descend, self.player.x, self.player.y, 0.);
@@ -155,6 +165,7 @@ impl World {
     }
     /// Up into the open, by the stair with this number.
     pub(crate) fn go_up(&mut self, n: i32) {
+        self.home_hears(crate::home::Fate::Back);
         self.ways.by = (n - UP).clamp(0, WAYS.len() as i32 - 1) as u8;
         self.emit(Ev::Descend, self.player.x, self.player.y, self.depth as f32);
         self.enter(0);
