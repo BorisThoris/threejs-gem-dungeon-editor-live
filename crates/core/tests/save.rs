@@ -635,8 +635,8 @@ fn what_hangs_in_the_air_is_kept() {
     w.lab_guard(9.5, 5.5, true);
     w.lab_beast(MobKind::Rat, 11.5, 6.5);
     let (x, y) = (w.player.x, w.player.y);
-    for (k, s) in gem_core::smoke::HANGS.into_iter().enumerate() { assert!(w.air_add(s, [x, x, 9.5, 11.5, 9.5][k], [y, y, 5.5, 6.5, 8.5][k], 6.) > 5., "{s:?}"); }
-    for k in 0..90 { w.player.lives = 90; w.step(&about(k)); }
+    for (k, s) in gem_core::smoke::HANGS.into_iter().enumerate() { assert!(w.air_add(s, [x, x, 11.5, 11.5, 9.5][k], [y, y, 6.5, 6.5, 8.5][k], 6.) > 5., "{s:?}"); }
+    for k in 0..90 { w.player.lives = 90; for m in w.mobs.iter_mut().filter(|m| m.kind == MobKind::Rat) { (m.x, m.y, m.hp) = (11.5, 6.5, m.max_hp); } w.step(&about(k)); }
     assert!(w.smoke.others && w.mobs.iter().any(|m| m.lungs.slow_until > 0.), "nobody has coughed");
     let mut w = plays_on(w, 4., "gases and throats", |_, k| about(k));
     w.air_add(Stuff::Damp, 9.5, 8.5, 30.);

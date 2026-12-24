@@ -204,8 +204,16 @@ mod tests {
             });
             let (thick, thin) = (seen(&mut w, 1.), seen(&mut w, 0.1));
             assert!(thick[..3].iter().all(|s| *s) && thin.iter().all(|s| *s), "{name:?}: {thick:?}, a little of it {thin:?}");
-            // Smoke and steam hide on five tiles; the others take more of the way than that.
-            assert_eq!(thick[4], airs(k).hides < 0.5, "{name:?}");
+            // How far off that is, over more floor than the lab has free of things.
+            let on = w.floor.ground_at(9.5, 6.5);
+            let mut hides = |much: f32| {
+                w.smoke.thick.fill(0.);
+                w.smoke.thick[k * n..(k + 1) * n].fill(much);
+                (6..30).map(|d| d as f32 * 0.5).find(|d| w.air_hides((2.5, 6.5, on + 1.15), (2.5 + d, 6.5, on + 1.2)))
+            };
+            let (full, half) = (hides(1.), hides(0.5));
+            println!("{name:?} hides from {full:?} tiles on, and half as thick from {half:?}");
+            assert!(full.is_some_and(|d| d > 3. && d <= 7.) && half.is_none_or(|d| Some(d) >= full), "{name:?}: {full:?} {half:?}");
         }
     }
     /// Mist lies low and is thin: at the height of a face the most the weather has takes a thirtieth on a tile, so nobody is lost in it
