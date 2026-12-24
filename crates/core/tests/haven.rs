@@ -29,7 +29,9 @@ fn havens(n: usize) -> Vec<(World, usize)> {
             && w.floor.doors.iter().filter(|d| d.room == r.id).all(|d| d.kind == DoorKind::Door && w.floor.tile(outside(w, w.floor.door_at[(d.y * w.floor.w + d.x) as usize] as usize, 1.5).0, outside(w, w.floor.door_at[(d.y * w.floor.w + d.x) as usize] as usize, 1.5).1).open());
         let r = w.floor.rooms.iter().find(|r| ok(&w, r))?.id;
         let f = &w.floor;
-        let (x, y) = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16 && f.flags[i] & SOLID == 0).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5))
+        // And on a bare floor: where earth lies no fire burns.
+        let lies: Vec<usize> = w.pools.cells.iter().map(|c| { let p = w.pools.spot(c.at); f.idx(p.0, p.1) }).collect();
+        let (x, y) = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16 && f.flags[i] & SOLID == 0 && !lies.contains(&i)).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5))
             .max_by(|a, b| { let k = |p: &(f32, f32)| f.doors.iter().filter(|d| d.room == r).map(|d| (d.center().0 - p.0).hypot(d.center().1 - p.1)).fold(9e9, f32::min); k(a).total_cmp(&k(b)) })?;
         put(&mut w, x, y);
         Some((w, r))
