@@ -10,7 +10,8 @@ fn each(roof: bool, mut look: impl FnMut(&Floor, i32, i32, Vec<Bed>)) {
         let own: Vec<(i32, i32)> = (0..f.w * f.h).filter(|i| f.room_at[*i as usize] == r as i16).map(|i| (i % f.w, i / f.w)).collect();
         let Some(lay) = own.iter().find_map(|p| f.laid(p.0, p.1, roof)) else { continue };
         for (x, y) in own { let all = lay.beds(x, y); if !all.is_empty() { look(&f, x, y, all); } }
-    } }
+    }
+    for i in (0..f.w * f.h).filter(|i| f.room_at[*i as usize] < 0) { let (x, y) = (i % f.w, i / f.w); if let Some(l) = f.laid(x, y, roof) { look(&f, x, y, l.beds(x, y)); } } }
 }
 /// One tile asked by itself says what the room says.
 #[test]
@@ -65,7 +66,7 @@ fn flags_are_of_unlike_sizes_and_none_is_a_sliver() {
 fn a_floor_is_worn_where_ways_lead_and_never_by_much() {
     let (mut near, mut far) = ((0, 0), (0, 0));
     each(false, |f, x, y, _| {
-        let r = f.room_at[(y * f.w + x) as usize] as usize;
+        let Ok(r) = usize::try_from(f.room_at[(y * f.w + x) as usize]) else { return };
         let d = f.doors.iter().filter(|d| d.room == r || d.other == r).map(|d| { let c = d.center(); (c.0 - x as f32 - 0.5).hypot(c.1 - y as f32 - 0.5) }).fold(f32::MAX, f32::min);
         for g in f.flags_seen(x, y).iter().filter(|g| g.of.is_some()) {
             assert!((-LOW..=3).contains(&(g.high as i32)), "{g:?}");
@@ -152,4 +153,37 @@ fn feet_go_round_what_stands_there() {
     } }
     println!("{n} ways, {bends} go round something");
     assert!(n > 200 && bends > 20);
+}
+#[test]
+fn passages_are_laid_too() {
+    let mut n = (0, 0);
+    each(false, |f, x, y, _| n.0 += (f.room_at[(y * f.w + x) as usize] < 0) as i32);
+    each(true, |f, x, y, all| if f.room_at[(y * f.w + x) as usize] < 0 { n.1 += all.iter().any(|b| b.beam) as i32; });
+    println!("{} tiles of passage, {} under a joist or rib", n.0, n.1);
+    assert!(n.0 > 1000 && n.1 > 300);
+}
+#[test]
+fn every_step_of_a_flight_is_a_few_long_stones() {
+    let whole = Floor::generate(26, 3, Options::default());
+    let level = |x: i32, y: i32| (-2..=2).all(|b| (-2..=2).all(|a| !whole.flags(x + a, y + b).is_empty()));
+    let (x, y) = (0..whole.h).flat_map(|y| (0..whole.w).map(move |x| (x, y))).find(|p| level(p.0, p.1)).unwrap();
+    for up in 0..4u8 { for n in 1..=3u8 {
+        let mut f = whole.clone();
+        // Three abreast.
+        let abreast = |k: i32| if up < 2 { (x, y + k) } else { (x + k, y) };
+        for k in -1..=1 { let (a, b) = abreast(k); let i = (b * f.w + a) as usize; let low = f.ground[i]; f.lay_steps(i, gem_core::heights::Steps { up, n }, low); }
+        let mut stones = BTreeMap::new();
+        for k in -1..=1 {
+            let (a, b) = abreast(k);
+            let all = f.flags(a, b);
+            for v in b * TILE..(b + 1) * TILE { for u in a * TILE..(a + 1) * TILE { assert_eq!(all.iter().filter(|s| s.holds(u, v)).count(), 1, "{up} {n}: {u},{v} {all:?}"); } }
+            for s in all {
+                let (deep, long) = if up < 2 { (s.to[0] - s.from[0], s.to[1] - s.from[1]) } else { (s.to[1] - s.from[1], s.to[0] - s.from[0]) };
+                assert_eq!(deep, TILE / n as i32);
+                assert!(long >= SLIVER && s.up <= 0, "{s:?}");
+                stones.insert(s.id, s);
+            }
+        }
+        assert!((n as usize * 2..=n as usize * 4).contains(&stones.len()), "{up} {n}: {}", stones.len());
+    } }
 }

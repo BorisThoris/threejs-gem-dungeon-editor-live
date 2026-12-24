@@ -1991,6 +1991,13 @@ pub mod paving {
     pub const TRACK: i32 = 14;
     pub const WORN: &[usize] = &[1, 34];
     pub const LOW: i32 = 3;
+    /// The same in a passage, by how far it is from there to the walls on both sides.
+    pub const MIDDLE: &[i32] = &[14, 22];
+    /// How many tiles one looks each way to see where a passage goes.
+    pub const LOOKS: i32 = 7;
+    /// How long the stones of a step are, and how far a joint strays.
+    pub const TREAD: i32 = 34;
+    pub const TREAD_STRAY: i32 = 8;
     /// How thick stones are, from and to; how much of a corner may be off; and how deep a joint is.
     pub const THICK: (i32, i32) = (3, 6);
     pub const CORNER: i32 = 3;
