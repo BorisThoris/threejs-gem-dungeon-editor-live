@@ -52,8 +52,9 @@ pub fn stands(k: usize) -> (f32, f32, f32) {
     (x + out.0 * 0.11 - out.1 * along, y + out.1 * 0.11 + out.0 * along, face)
 }
 
-/// The lamplighter's: its walls, its door, the gap in its west wall, and the fire indoors.
+/// The lamplighter's: its walls, its door, which is on the path through the village (south of it the terrace stands), the gap in its west wall, and the fire indoors.
 pub const LODGE: (i32, i32, i32, i32) = (79, 70, 6, 6);
+pub const LODGE_DOOR: (i32, i32) = (84, 73);
 pub const WINDOW: (i32, i32) = (79, 72);
 pub const HEARTH: (f32, f32) = (81.5, 72.5);
 
@@ -66,11 +67,13 @@ impl Floor {
             let side = x == x0 || x == x0 + w - 1 || y == y0 || y == y0 + h - 1;
             if side && (x, y) != door { self.wall(x, y, g.min(floor) - 0.25, floor + 2.8); } else { self.plot(x, y, Spot::Village, g, floor + 2.5); }
         } }
+        // The way in goes up and down with the path before it.
+        self.soil[(door.1 * self.w + door.0) as usize] = crate::land::Soil::Path;
         floor
     }
     /// Where one of the people lives. The light in the window is the fire's, so it is dark when that is out.
     pub(crate) fn raise_lodge(&mut self) {
-        let floor = self.roofed(LODGE, (82, 75));
+        let floor = self.roofed(LODGE, LODGE_DOOR);
         self.plot(WINDOW.0, WINDOW.1, Spot::Village, floor + 0.9, floor + 2.);
         // Light goes through it, and nobody.
         self.flags[(WINDOW.1 * self.w + WINDOW.0) as usize] = SOLID;
