@@ -14,6 +14,7 @@ pub mod prefabs;
 mod relief;
 mod score;
 pub mod shapes;
+pub mod trades;
 
 use crate::map::{Floor, Options};
 use crate::rng::Rng;

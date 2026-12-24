@@ -330,6 +330,7 @@ impl World {
                 "ice" => { let z = w.secrets.frozen.first()?; (z.at, z.room) }
                 "iron" | "crystal" | "gold" => thing(w.secrets.seams.iter().find(|s| format!("{:?}", crate::secrets::Ore::of(&f.things[s.thing])).to_lowercase() == what)?.thing),
                 "Statue" | "Pillar" | "Crate" | "Barrel" => thing(w.secrets.stowed.iter().find(|s| format!("{:?}", f.things[s.thing].kind) == what && !matches!(s.what, crate::secrets::What::Slip(_)))?.thing),
+                "Mouth" => { let m = w.secrets.mouth?; (m.lip(), m.room) }
                 // What leads to one from next door: a giant's rib through the wall, a light of the dark roof.
                 "Stray" => { let m = w.wonder.as_ref()?; thing(f.things.iter().find(|t| t.kind == ThingKind::Wonder && t.room != m.room)?.id) }
                 "Glint" => { let m = w.wonder.as_ref()?; let p = *m.lights.iter().find(|p| f.room_of(p.0, p.1) != m.room as i32)?; (p, f.room_of(p.0, p.1) as usize) }

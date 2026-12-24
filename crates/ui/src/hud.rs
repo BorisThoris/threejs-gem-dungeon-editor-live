@@ -66,6 +66,7 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Crunch => ("something breaking under iron", 10.), Skids => ("a point, sliding off iron", 10.), Blocked => ("a shield, taking a blow", 10.), Splits => ("boards, splitting", 12.), Snaps => ("a blade, snapping", 12.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.),
         Looms => ("a blow drawn back", 8.),
         Toll => ("a great bell", 99.),
+        Hum => ("a crack in the wall, humming", 5.), Gulp => ("the wall, swallowing", 9.),
         Flood => ("a gate gives, and something is coming", 30.), Creak => ("wood, straining", 12.),
         _ => return None,
     })
@@ -85,6 +86,7 @@ impl Hud {
             if e.kind == Ev::PieceDown && (e.cells as f32) < tuning::shards::LIGHT { continue; }
             let text = match e.kind {
                 Ev::Toll if e.n < 0.5 => "a hum, low, in the stone",
+                Ev::Gulp if e.n < 0.5 => "the wall, spitting something out",
                 Ev::ComesApart => match gem_matter::Stuff::ALL.get(e.n as usize).map(|s| s.breaks()) { _ if e.n as usize == gem_matter::Stuff::Bone as usize => "bone breaking", Some(Breaks::Blocks) => "stone breaking", Some(Breaks::Splinters) => "wood breaking", Some(Breaks::Shatters) => "something shattering", _ => text },
                 _ => text,
             };

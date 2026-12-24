@@ -43,6 +43,8 @@ pub fn manner(ev: Ev) -> Manner {
         Seep => (4, 5., 0.),
         Idle | Nearly => (5, 5., 0.),
         Toll => (9, 60., 0.6),
+        Hum => (3, 6., 0.2),
+        Gulp => (5, 9., 0.1),
         Flood => (7, 9., 0.35),
         Creak => (5, 6., 0.1),
         Consumed => (3, 5., 0.),
@@ -779,6 +781,13 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.t(Tone { src: Noise, pass: Some(Low), c: 300., cto: 190., ct: 0.2, q: 1.8, a: 0.03, h: 0.08, d: 0.16, amp: 0.7, ..T }); k.thump(120., 62., 0.12, 0.45);
             if m.n > 0.5 { for (i, f) in [1480., 1130., 1610., 980.].into_iter().enumerate() { k.hit(if i % 2 == 0 { Crystal } else { Iron }, f, 0.5, 0.13, 0.3 / (1. + 0.4 * i as f32), 0.13 + 0.075 * i as f32); } }
         }
+        // As a piece of what it wants would ring if one had it by the ear, twice, and breathed on rather than struck.
+        Hum => {
+            let r = gem_matter::Stuff::ALL.get(m.n as usize).copied().unwrap_or(gem_matter::Stuff::Stone).ring();
+            for i in 0..2 { k.hit(crate::touch::body(r.timbre), r.pitch, 0.1, 0.5 + r.decay * 2., 0.16, 0.45 * i as f32); }
+        }
+        // Down, if it liked it; and up again if not.
+        Gulp => { let (a, b) = if m.n > 0.5 { (260., 90.) } else { (110., 300.) }; k.t(Tone { f: a, to: b, slide: 0.16, a: 0.01, d: 0.2, amp: 0.4, ..T }); }
         // The stroke, the hum an octave under it, and a third that is a little flat, which is how one knows a bell.
         // Only the hum of it, when something else was loud.
         Toll if m.n < 0.5 => for (n, d, g) in [(33., 6., 0.3), (45., 5., 0.2), (48., 4., 0.09)] { k.hit(Bell, midi(n), 0.12, d, g, 0.25); },

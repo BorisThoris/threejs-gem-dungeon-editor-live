@@ -48,7 +48,7 @@ impl Purpose {
             Purpose::Throne => "A hall built to make whoever came in feel small.",
             Purpose::Garden => "Somebody kept a garden down here, without any sun.",
             Purpose::Stores => "Stores, stacked for a siege that must have come.",
-            _ => "",
+            _ => crate::delve::trades::line(self),
         }
     }
 }
@@ -79,6 +79,8 @@ pub struct Plan { pub house: House, pub wings: Vec<Wing>, pub sites: Vec<Site> }
 crate::pack::pack!(Plan { house, wings, sites });
 
 impl Floor {
+    /// Whether nobody is to lie in wait there.
+    pub fn haven(&self, room: usize) -> bool { self.site(room).purpose == Purpose::Haven }
     /// What was meant by a room. Where nothing was, it is made of what its biome says and is for nothing.
     pub fn site(&self, room: usize) -> Site {
         let mut s = self.plan.sites.get(room).copied().unwrap_or_default();

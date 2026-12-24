@@ -16,7 +16,9 @@ use crate::tuning::heat::THAWS;
 use crate::tuning::secrets::*;
 use gem_matter::{Figure, Meet, Stuff, bank, meet, plan};
 
+mod mouth;
 mod tales;
+pub use mouth::{Likes, Mouth};
 pub use tales::{Scene, Tale};
 
 /// The number of a slip that has come down through a hole: neither a hollow here nor what the floor is known for.
@@ -72,7 +74,7 @@ crate::pack::pack!(Frozen { at, room, what });
 #[derive(Clone, Default, Debug)]
 pub struct Secrets {
     pub hollows: Vec<Hollow>, pub stowed: Vec<Stowed>, pub seams: Vec<Seam>, pub scenes: Vec<Scene>,
-    pub frozen: Vec<Frozen>,
+    pub frozen: Vec<Frozen>, pub mouth: Option<Mouth>,
 }
 crate::pack::pack!(Secrets { hollows, stowed, seams, scenes, frozen });
 impl Secrets {
@@ -187,6 +189,8 @@ fn solid_but(f: &Floor, c: (i32, i32), a: &Face) -> bool {
 /// Whether this is a place for such an ore: iron where it is or was hot, crystal by standing water, gold only far in, on the
 /// lower floors.
 pub fn belongs(f: &Floor, ore: Ore, x: f32, y: f32, room: usize, deepest: f32) -> bool {
+    // They knew why they dug there.
+    if f.site(room).purpose == crate::place::Purpose::Mine { return true; }
     match ore {
         Ore::Iron => f.rooms[room].biome == Biome::Ember || f.things.iter().any(|t| t.kind == ThingKind::Forge && (t.x - x).hypot(t.y - y) < BY_HEAT),
         Ore::Crystal => { let r = BY_WATER as i32; (-r..=r).any(|b| (-r..=r).any(|a| (a as f32).hypot(b as f32) < BY_WATER && x + (a as f32) > 0. && y + (b as f32) > 0. && f.tile(x + a as f32, y + b as f32) == Tile::Water)) }
@@ -219,6 +223,8 @@ impl World {
             self.floor.things.push(Thing { id, ..t });
         }
         self.tell_of_digging();
+        self.archive_knows();
+        self.lay_mouth(&busy);
         self.freeze_in();
     }
 
@@ -355,6 +361,16 @@ impl World {
         }
     }
 
+    /// Whoever drew the floor knew what is not on the map, and it lies about where they drew.
+    fn archive_knows(&mut self) {
+        let Some(room) = (0..self.floor.rooms.len()).find(|r| self.floor.site(*r).purpose == crate::place::Purpose::Archive) else { return };
+        let mut rng = Rng::named(self.floor.seed, &format!("archive{}", self.floor.depth));
+        let bare = self.bare_floor(room);
+        if self.secrets.hollows.is_empty() || bare.is_empty() { return; }
+        let (k, at) = (rng.int(0, self.secrets.hollows.len() as i32 - 1) as usize, *rng.pick(&bare));
+        self.leave(What::Slip(k), at.0, at.1, room);
+    }
+
     // ------------------------------------------------------------ inside things
     /// A thing is knocked or pushed: what is loose in it says so. That there is nothing in it can be heard as well.
     pub(crate) fn jogs(&mut self, i: usize) {
@@ -452,7 +468,7 @@ impl World {
 
     pub(crate) fn secrets_step(&mut self) {
         let beat = self.sim.beat;
-        if beat.is_multiple_of(SEEP_EVERY) { self.seeps(); self.tales_step(); self.stays_cold(); }
+        if beat.is_multiple_of(SEEP_EVERY) { self.seeps(); self.tales_step(); self.stays_cold(); self.mouth_step(); }
         if beat.is_multiple_of(EATS_EVERY) { self.eaten(); }
         // What was in a thing that is no more lies where it stood; paper does not come through a fire.
         let mut k = 0;

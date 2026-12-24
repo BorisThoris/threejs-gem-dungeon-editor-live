@@ -383,6 +383,10 @@ pub enum Ev {
     Thunder,
     /// A bubble of what lies low comes up through it and bursts. n: how thick it lies there, 0 to 1.
     Bubble,
+    /// A crack hums like what it wants. n: that, as a `Stuff`.
+    Hum,
+    /// It has been given something. n: 1 if it kept any of it, 0 if it had it back out.
+    Gulp,
     /// A room has become safe; is about to be so no longer; and is not.
     HavenHolds,
     HavenWavers,

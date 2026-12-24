@@ -2011,6 +2011,29 @@ pub mod clouds {
     pub const LOOKS: usize = 64;
 }
 
+/// Cracks that drink. See `crate::secrets::mouth`.
+pub mod mouth {
+    /// How likely a floor has one.
+    pub const CHANCE: f32 = 0.6;
+    /// Tiles from its lip within which what lies there is tried; and grains it swallows in one beat.
+    pub const REACH: f32 = 0.55;
+    pub const GULP: usize = 12;
+    /// What it likes by the bank's rows: `tinder`, `edge`, and how many seconds its ring lasts.
+    pub const BURNS: f32 = 0.5;
+    pub const HARD: f32 = 4.;
+    pub const RINGS: f32 = 0.3;
+    /// All the ether it has to give, as in `secrets::WORTH`; how much it gives at once, and for how many grains.
+    pub const PURSE: f32 = 5.;
+    pub const PAYS: f32 = 0.5;
+    pub const PER: u32 = 10;
+    /// Tiles from which it is heard, and seconds from one hum to the next.
+    pub const HEARD: f32 = 5.;
+    pub const HUMS_EVERY: f32 = 5.;
+    /// Grains of what it would not have, before it.
+    pub const LITTER: usize = 70;
+    pub const DULL: [u8; 3] = [150, 142, 128];
+}
+
 /// How often a night is one of these. The rest are quiet; so is any after one that was not. See `nights.rs`.
 pub mod nights {
     pub const FALLING: f32 = 0.16;

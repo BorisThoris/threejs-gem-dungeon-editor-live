@@ -351,7 +351,7 @@ impl World {
         let (d, start) = (self.depth, self.floor.start);
         let solid: Vec<bool> = self.floor.flags.iter().map(|f| f & SOLID != 0).collect();
         let f = &self.floor;
-        let busy = |r: &Room| full.contains(&r.id) || f.spawns.iter().any(|s| s.room == r.id && (matches!(s.kind, MobKind::Warden | MobKind::Keeper | MobKind::Sentry) || s.kind == MobKind::Bonehand && f.made_of(r.id).is_some()));
+        let busy = |r: &Room| full.contains(&r.id) || f.haven(r.id) || f.spawns.iter().any(|s| s.room == r.id && (matches!(s.kind, MobKind::Warden | MobKind::Keeper | MobKind::Sentry) || s.kind == MobKind::Bonehand && f.made_of(r.id).is_some()));
         let rooms: Vec<&Room> = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && (d > 1 || r.dist > 1) && n.homes.contains(&r.biome) && !busy(r)).collect();
         if rooms.is_empty() { return false; }
         let r = *rng.pick(&rooms);
