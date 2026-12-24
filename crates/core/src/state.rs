@@ -427,6 +427,8 @@ pub enum Ev {
     LimbGoes,
     /// A blow is drawn back for where the player does not look. cells: whose.
     Looms,
+    /// Something out of the satchel is thrown.
+    Thrown,
     Notice,
 }
 
@@ -443,6 +445,9 @@ pub struct Input {
     pub next: bool, pub prev: bool,
     /// 1..=4 to use that belt slot, 0 for none.
     pub slot: u8,
+    /// What is in that slot is thrown where the eyes are, or laid there within arm's reach, and not used. The slot may then be any
+    /// place of the satchel, counted from 1.
+    pub toss: bool,
     /// Down for as long as the button is: a tap works the power to hand, and holding brings the next.
     pub power: bool,
 }
@@ -451,7 +456,7 @@ impl Input {
     pub(crate) fn sane(&self) -> Input { let n = |v: f32| if v.is_finite() { v } else { 0. }; Input { mx: n(self.mx), my: n(self.my), pitch: n(self.pitch), aim: self.aim.filter(|a| a.is_finite()), ..*self } }
 }
 impl Default for Input {
-    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, shove: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, power: false } }
+    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, shove: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, power: false } }
 }
 
 /// Where the player's eyes are pointed. The shell owns it, so looking is as smooth as the screen; the rules only ever hear

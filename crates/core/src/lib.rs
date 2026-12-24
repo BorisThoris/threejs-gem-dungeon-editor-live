@@ -143,6 +143,7 @@ pub mod wilful;
 pub mod lode;
 pub mod void;
 pub mod lying;
+pub mod tossing;
 pub mod aloft;
 pub mod stars;
 pub mod gathered;

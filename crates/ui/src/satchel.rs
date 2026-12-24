@@ -255,10 +255,14 @@ impl Ui {
             if known && charge != Charge::Plain && !matches!(info.family, Family::Bomb) { mid.top(3.); pen.para(mid, Al::Mid, note, DIM, On::Shade); }
             if self.satchel.pick == Some(i) {
                 let b = mid.foot(bh);
-                let bw = ((b.w - 8.) / 2.).floor();
+                // The three of them in a row, or the third over the others where words want more room than that.
+                let row = b.w >= 146.;
+                let bw = if row { (b.w - 8.) / 3. } else { (b.w - 4.) / 2. }.floor();
+                let over = if row { r(b.x + (bw + 4.) * 2., b.y, bw, bh) } else { let u = mid.foot(bh + 3.); r(u.x, u.y, u.w, bh) };
                 let verb = match info.family { Family::Potion => "Drink", Family::Scroll => "Read", _ => "Set down" };
                 if self.button(pen, DO, r(b.x, b.y, bw, bh), verb, true) { acts.push(Action::UseItem(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
-                else if self.button(pen, DO + 1, r(b.x + bw + 8., b.y, bw, bh), "Move", true) { self.satchel.moving = Some(i); self.satchel.pick = None; self.nav.focus = i as Id; }
+                else if self.button(pen, DO + 1, r(b.x + bw + 4., b.y, bw, bh), "Move", true) { self.satchel.moving = Some(i); self.satchel.pick = None; self.nav.focus = i as Id; }
+                else if self.button(pen, DO + 2, over, if w.lays_it() { "Lay down" } else { "Throw" }, true) { acts.push(Action::Toss(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
             }
         } else if let Some((name, line, text, c)) = seen {
             if let Some(a) = shown {

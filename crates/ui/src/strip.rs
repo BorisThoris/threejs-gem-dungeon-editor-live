@@ -204,9 +204,13 @@ impl Ui {
         }
 
         for (i, at) in belt(ctx).iter().enumerate() {
-            pen.nine(Nine::Belt, *at, WHITE);
+            let up = self.raised == Some(i) && p.at(i).is_some();
+            pen.nine(Nine::Belt, *at, if up { GOLD } else { WHITE });
             if pen.contrast { pen.rect(at.inset(3.), INK); }
             let Some(item) = p.at(i) else { continue };
+            // Out of its loop and in the hand; and what letting go will do with it.
+            let at = &at.moved(0., if up { -7. } else { 0. });
+            if up { pen.line(r(at.mid().0 - 40., at.y - 22., 80., 9.), Al::Mid, if w.lays_it() { "Lay it down" } else { "Throw" }, PALE, On::Strip); }
             pen.sprite_mid(self.art.item(item, &w.lore), *at, WHITE);
             mark(pen, w.lore.charge[item as usize], at.right() - 9., at.bottom() - 9.);
         }
