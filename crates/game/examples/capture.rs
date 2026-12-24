@@ -190,6 +190,7 @@ fn caged(seed: u32, of: gem_matter::Stuff) -> World {
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
 ///     shield [guards] (up, in the player's left hand and the lantern down; or in every guard's) | snap (the blade in hand is notched from end to end, and goes at the next knock on iron)
 ///     found WSword FROM TO X Y (a weapon on the floor there, or that much of its length, 0 to 1; `use` takes it up) | lay (what is held, or worn, is laid down)
+///     strikes X Y to-X to-Y [PITCH] | shoves .. (the player's own blow, as from there, while they look on from where they stand)
 ///     wound Bleed|Chill|Burn|Arm|Leg HOW (0 to 1)
 ///     slab [STUFF STUFF STUFF]
 ///     limb Hands|Legs|Skin|Blood STUFF HOW (0 to 1) [HEAT (to 200) [SECONDS BRITTLE]]
@@ -246,6 +247,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "hit" => (secs, input.attack) = (0.9, true),
             "strike" => (secs, input.attack) = (0.3, true),
             "shove" => (secs, input.shove) = (0.6, true),
+            "strikes" | "shoves" => { world.lab_strikes((n(1), n(2)), (n(3), n(4)), if w.len() > 5 { n(5) } else { -0.2 }, w[0] == "shoves"); secs = 0.017; }
             "walk" => (secs, input.mx, input.my) = (n(3), n(1), n(2)),
             "use" => (secs, input.use_) = (0.017, true),
             "draw" => { world.equip(gem_core::Weapon::Pistol); secs = 0.8; }

@@ -701,7 +701,7 @@ impl World {
         if input.use_ { if let Some((what, prompt)) = self.target() { if prompt.ok { self.use_target(what); } else { self.emit(Ev::Deny, x, y, 0.); } } }
     }
 
-    fn strike(&mut self, shove: bool) {
+    pub(crate) fn strike(&mut self, shove: bool) {
         let p = &self.player;
         if !shove && p.weapon.info().balls > 0 { return self.shoot(); }
         let (x, y, face, w) = (p.x, p.y, p.face, *p.holds());
