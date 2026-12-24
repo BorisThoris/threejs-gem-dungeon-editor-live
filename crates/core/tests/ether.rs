@@ -566,12 +566,16 @@ fn a_sword_parts_a_body_along_its_swing() {
     assert!(over * 3 > gone.len() * 2, "{over} of {} are past the cut", gone.len());
 }
 
+/// Up to the step in which nobody lies there as a body any more: no longer than anybody would wait for it.
+fn until_grains(w: &mut World) { for _ in 0..60 * 4 { if w.lost.iter().all(|l| l.limp.is_none()) { return; } still(w, 0.017); } panic!("it still lies there"); }
 #[test]
 fn what_you_look_at_starts_coming_in_half_a_second() {
     let mut w = stage(1.8);
     (w.mobs[0].hp, w.mobs[0].max_hp) = (1, 1);
     w.equip(Weapon::Pistol);
     strike(&mut w);
+    // Whoever was struck down goes down first, and lies there to be seen.
+    until_grains(&mut w);
     let all = w.loose().0;
     let reeling = |w: &World| w.grains.iter().filter(|g| g.mind == ether::Mind::Reel).count();
     still(&mut w, 0.3);

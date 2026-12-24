@@ -3007,3 +3007,79 @@ pub mod layers {
     pub const TURF: i32 = 16;
     pub const EARTH: (i32, i32, i32) = (80, 28, 512);
 }
+/// Bodies that go down. See `tumble.rs`.
+pub mod tumble {
+    /// How fast anybody on their feet turns about, radians a second.
+    pub const HEELS: f32 = 18.;
+    /// How fast they fall, tiles a second squared: as everything that lies about does. A step is taken in so many parts.
+    pub const FALLS: f32 = 14.;
+    pub const PARTS: usize = 4;
+    /// Half as many are enough for whoever goes slower than this in every bone, tiles a second.
+    pub const SLOW: f32 = 1.6;
+    /// So many are on their way down at once. Whoever dies beyond that comes down as grains.
+    pub const AT_ONCE: usize = 12;
+    /// Less than this share of a figure is not a body. The blow that ends somebody takes this share of what they had left with it.
+    pub const A_BODY: f32 = 0.08;
+    pub const BITE: f32 = 0.08;
+    /// How fast the blow that ends it sends it, tiles a second, for each tile it would push the living; and the weight, in grains of
+    /// stone, of somebody it sends just so far.
+    pub const SENT: f32 = 8.;
+    pub const A_MAN: f32 = 2600.;
+    /// What one bone can take of it, tiles a second. The fastest a bone goes, and turns, in radians.
+    pub const FLUNG: f32 = 5.;
+    pub const FASTEST: f32 = 12.;
+    pub const WHIRLS: f32 = 10.;
+    /// How soon two bones stop swinging against each other, a second; and how much of a turn too far a joint gives back at once.
+    pub const STIFF: f32 = 9.;
+    pub const YIELDS: f32 = 0.35;
+    /// No bone is easier to turn than this, for its weight, tiles squared. What is in the ground already comes out at so many tiles a second.
+    pub const LEAST_ROUND: f32 = 0.004;
+    pub const EASES: f32 = 0.6;
+    /// How much of what presses it down keeps it from sliding.
+    pub const GRIPS: f32 = 0.7;
+    /// Slower than this, tiles a second, for so many seconds, and it lies: as much more again for each second it has been at it.
+    /// After so many it lies anyway.
+    pub const STILL: f32 = 0.22;
+    pub const LIES: f32 = 0.15;
+    pub const GIVES_UP: f32 = 2.4;
+    /// Whoever is struck dead leans over at so many radians a second at the least.
+    pub const LEANS: f32 = 0.7;
+    /// After so long the less it moves the longer it has been on its way down: so much of its speed goes, a second, for each second.
+    pub const TOPPLES: f32 = 0.7;
+    pub const TIRES: f32 = 8.;
+    /// For whoever is no taller than this, in tiles. It goes up by the root of how much taller somebody is.
+    pub const A_HEAD: f32 = 1.65;
+    /// How long it lies as it fell before it is grains, in seconds; and how long at the least, before the player's light has it.
+    pub const BODY_LIES: f32 = 8.;
+    pub const SEEN: f32 = 1.2;
+    /// Met by the ground this hard, tiles a second, plates are heard.
+    pub const THUDS: f32 = 2.;
+    /// Of those who lie there, how near, and how many bones of theirs, somebody falls on.
+    pub const NEAR: f32 = 2.;
+    pub const BED: usize = 24;
+    /// The living. How fast a push is gone over: this share of what is left of it, a second.
+    pub const SLIDES: f32 = 6.;
+    /// And no faster than feet go backwards, tiles a second.
+    pub const BACKS: f32 = 4.5;
+    /// How fast a blow sends the bone it meets, as if it were all of them, tiles a second; and how much of its strength a cut costs
+    /// somebody whom a shove costs all of it.
+    pub const KNOCKS: f32 = 1.3;
+    pub const BITES: f32 = 0.55;
+    /// The share of a stagger that goes by before strength comes back, over the rest of it.
+    pub const DAZED: f32 = 0.3;
+    /// However long that is, strength is back after so many seconds.
+    pub const REELS: f32 = 1.2;
+    /// Once it is all there, how fast it stands as it means to again, times a second.
+    pub const COMES_TO: f32 = 5.;
+    /// How hard muscles pull, and how hard it keeps over its feet without any: turns a second, in radians.
+    pub const PULLS: f32 = 18.;
+    pub const KEEPS: f32 = 7.;
+    /// How far over its middle a shove meets it.
+    pub const CHEST: f32 = 0.35;
+    /// A push of so many tiles is more than feet can catch, for somebody of a man's weight on two good legs; one they catch costs
+    /// the legs this share of what it costs the rest of them. While there is so much of it to go they step, and a step is so long.
+    pub const CATCHES: f32 = 1.75;
+    pub const KNEES: f32 = 0.3;
+    pub const STEPS: f32 = 0.12;
+    pub const STRIDE: f32 = 0.9;
+}

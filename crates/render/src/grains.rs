@@ -229,6 +229,8 @@ impl Grains {
     }
     pub fn looks_at_load(&self) -> bool { self.lens == Lens::Load }
     pub fn blow(&mut self, e: &Event, ground: f32) {
+        // Where the grains came off says better where it was struck than where whoever was struck stands.
+        if e.kind == Ev::Shed && let Some(b) = self.blows.iter_mut().find(|b| b.1 == 0. && (b.0.0 - e.x).hypot(b.0.1 - e.y) < 1.2) { b.0 = V(e.x, e.y, ground + e.h); return; }
         if matches!(e.kind, Ev::Hit | Ev::Shed) && self.blows.len() < 8 { self.blows.push((V(e.x, e.y, ground + if e.h > 0. { e.h } else { 1. }), 0.)); }
     }
 

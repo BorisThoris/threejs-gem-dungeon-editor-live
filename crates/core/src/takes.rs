@@ -189,7 +189,7 @@ impl Gear {
 
 impl World {
     /// Whether something on the floor would do for a weapon: it lies there by itself, cool enough to hold.
-    pub fn would_do(&self, l: &Lost) -> bool { l.suit.is_none() && l.shard.is_none() && holdable(l.figure) && l.body.hot == 0 && firm(&l.body) && apart(l.figure, &l.body) }
+    pub fn would_do(&self, l: &Lost) -> bool { l.suit.is_none() && l.shard.is_none() && l.limp.is_none() && holdable(l.figure) && l.body.hot == 0 && firm(&l.body) && apart(l.figure, &l.body) }
     /// Whether the player looks down at something on the floor.
     fn eyes_on(&self, l: &Lost) -> bool {
         let p = &self.player;

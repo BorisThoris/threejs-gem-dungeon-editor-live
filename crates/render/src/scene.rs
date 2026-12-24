@@ -237,7 +237,7 @@ impl Scene {
             return;
         }
         let dead = m.mode == Mode::Dead;
-        let flash = if s.time < m.hurt_until { 0.3 } else { 0. };
+        let flash = if s.time < m.hurt_until { 0.7 } else { 0. };
         // A blow about to land glimmers, so it can be read in the dark.
         let warn = if m.mode == Mode::Windup && m.kind != Sentry { 0.16 * (0.5 + 0.5 * (m.t * 30.).sin()) } else { 0. };
         if m.kind == Bats {

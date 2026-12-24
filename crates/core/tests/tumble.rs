@@ -1,0 +1,226 @@
+//! Whoever is struck down goes down as one body, from where they stood.
+
+use gem_core::map::MobKind;
+use gem_core::state::{Input, Mode};
+use gem_core::World;
+use gem_core::tuning::DT;
+use gem_matter::{Part, V, plan};
+
+/// One of them alone in the lab, up and about, with nobody near.
+fn alone(k: MobKind, clad: bool) -> World {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    (w.player.x, w.player.y) = (4., 4.);
+    if k == MobKind::Bonehand { w.lab_guard(9.5, 6., clad); } else { w.lab_beast(k, 9.5, 6.); }
+    for n in 0..150 { if n == 0 { w.mobs[0].set(Mode::Rise); } w.step(&Input::default()); if n > 60 { still(&mut w); } }
+    let p = plan(w.mobs[0].figure());
+    let now = stands(&w);
+    let high = p.slots.iter().map(|s| now[s.part as usize].put(s.at).2).fold(f32::MIN, f32::max);
+    assert!(high > p.size.1 * 0.7, "{k:?} does not stand: {high} of {}", p.size.1);
+    w
+}
+/// It stays where it is, and stands: never put back to the start of what it does, or it would stay in what it did before that.
+fn still(w: &mut World) { for m in w.mobs.iter_mut().filter(|m| !matches!(m.mode, Mode::Dead | Mode::Rise) && (m.mode != Mode::Stagger || m.t > m.timer - 0.1)) { m.reel(1.); } }
+fn stands(w: &World) -> Vec<Part> { let mut out = vec![]; w.mobs[0].stand(1., &mut out, &mut Default::default()); out }
+/// Struck from there until it is dead, and where its parts were just before the last blow.
+fn felled(w: &mut World, from: (f32, f32)) -> Vec<Part> {
+    // One blow is all it takes, so that there is all of it to see.
+    w.mobs[0].hp = 1;
+    for _ in 0..200 {
+        let was = stands(w);
+        let (x, y) = (w.mobs[0].x, w.mobs[0].y);
+        w.lab_strikes((x + from.0, y + from.1), (x, y), -0.2, false);
+        if w.mobs[0].mode == Mode::Dead { return was; }
+        w.step(&Input::default());
+        still(w);
+    }
+    panic!("{:?} does not die: {} left, {} hp", w.mobs[0].kind, w.mobs[0].body.left, w.mobs[0].hp);
+}
+fn body(w: &World) -> Option<&gem_core::lost::Lost> { w.lost.iter().find(|l| l.limp.is_some()) }
+
+const KINDS: [(MobKind, bool); 5] = [(MobKind::Bonehand, false), (MobKind::Bonehand, true), (MobKind::Golem, false), (MobKind::Stoat, false), (MobKind::Warden, false)];
+
+#[test]
+fn nobody_jumps_or_turns_about_as_they_die() {
+    for (k, clad) in KINDS { for from in [(0., 1.2), (-1.2, 0.), (1.2, 0.)] {
+        let mut w = alone(k, clad);
+        let was = felled(&mut w, from);
+        let l = body(&w).unwrap_or_else(|| panic!("{k:?} leaves no body"));
+        let p = plan(l.figure);
+        let mut before: Vec<V> = was.iter().map(|q| q.at).collect();
+        let ground = |w: &World, l: &gem_core::lost::Lost| V(0., 0., w.floor.ground_at(l.at.0, l.at.1));
+        // The blow pushes it a little way before it dies of it.
+        let far = |a: V, b: V| (a - b).len();
+        let first = l.parts.iter().zip(&before).map(|(a, b)| far(a.at, *b)).fold(0f32, f32::max);
+        assert!(first < 0.6, "{k:?} is {first} tiles from where it stood");
+        before = l.parts.iter().map(|q| q.at + ground(&w, l)).collect();
+        let mut turns: Vec<V> = l.parts.iter().map(|q| q.turn.0.norm()).collect();
+        let id = l.id;
+        for n in 0..200 {
+            w.step(&Input::default());
+            let Some(l) = w.lost.iter().find(|l| l.id == id && l.limp.is_some()) else { break };
+            for (i, q) in l.parts.iter().enumerate().filter(|(i, _)| p.slots.iter().zip(&l.body.skin).any(|(s, g)| s.part as usize == *i && g.held)) {
+                let (at, x) = (q.at + ground(&w, l), q.turn.0.norm());
+                assert!(far(at, before[i]) < 0.45, "{k:?}: part {i} goes {} tiles in step {n}", far(at, before[i]));
+                assert!(x.dot(turns[i]) > 0.9, "{k:?}: part {i} turns about in step {n}");
+                (before[i], turns[i]) = (at, x);
+            }
+        }
+    } }
+}
+
+#[test]
+fn a_body_lies_on_the_floor_and_hangs_together() {
+    for (k, clad) in KINDS {
+        let mut w = alone(k, clad);
+        felled(&mut w, (0., 1.2));
+        let id = body(&w).expect("a body").id;
+        let mut n = 0;
+        while !w.lost.iter().find(|l| l.id == id).expect("it lies there").rests { w.step(&Input::default()); n += 1; assert!(n < 300, "{k:?} does not come to rest"); }
+        let l = w.lost.iter().find(|l| l.id == id).unwrap();
+        let p = plan(l.figure);
+        let at: Vec<f32> = p.slots.iter().zip(&l.body.skin).filter(|(_, g)| g.held).map(|(s, _)| l.parts[s.part as usize].put(s.at).2).collect();
+        let (low, high) = at.iter().fold((f32::MAX, f32::MIN), |a, z| (a.0.min(*z), a.1.max(*z)));
+        let whole = plan(l.figure).size.1;
+        println!("{k:?} clad {clad}: lies after {:.2} s, {low:.3} to {high:.2}, stood {whole:.2}", n as f32 * DT);
+        let limp = l.limp.as_ref().unwrap();
+        println!("    fastest at the end {:.2}", limp.limbs.iter().map(|l| l.v.len()).fold(0f32, f32::max));
+        assert!(low > -0.12 && low < 0.1, "{k:?} lies at {low}");
+        assert!(high < whole * 0.75, "{k:?} is still {high} high of {whole}");
+        for (i, b) in l.limp.as_ref().unwrap().limbs.iter().enumerate() {
+            let Some(j) = b.on else { continue };
+            let a = l.limp.as_ref().unwrap().limbs[j as usize];
+            if a.mass <= 0. || b.mass <= 0. { continue; }
+            let gap = ((a.at + a.turn.go(b.there)) - (b.at + b.turn.go(b.here))).len();
+            assert!(gap < 0.06, "{k:?}: bone {i} is {gap} off its joint");
+        }
+        w.audit().unwrap();
+    }
+}
+
+#[test]
+fn a_body_goes_back_to_grains_and_leaves_its_plates_as_they_lay() {
+    let mut w = alone(MobKind::Bonehand, true);
+    felled(&mut w, (0., 1.2));
+    let (id, had) = (body(&w).expect("a body").id, w.lost.iter().find(|l| l.limp.is_some()).unwrap().body.worn);
+    while body(&w).is_some_and(|l| !l.rests) { w.step(&Input::default()); }
+    let lay = w.lost.iter().find(|l| l.id == id).unwrap().parts.clone();
+    for _ in 0..600 { w.step(&Input::default()); }
+    let l = w.lost.iter().find(|l| l.id == id).expect("the plates lie there");
+    assert!(l.limp.is_none() && l.rests && l.suit.is_some() && l.parts == lay && l.body.worn == had && l.body.left == had);
+    w.audit().unwrap();
+}
+
+/// `cargo test --release -p gem_core --test tumble twelve -- --nocapture`
+#[test]
+fn twelve_of_them_go_down_at_once_and_it_costs_little() {
+    let run = |dies: bool, lies: bool, gone: bool| {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        (w.player.x, w.player.y) = (3., 3.);
+        for i in 0..12 { w.lab_guard(5.5 + (i % 6) as f32 * 1.4, 5. + (i / 6) as f32 * 2., true); }
+        for m in &mut w.mobs { m.set(Mode::Rise); }
+        for n in 0..150 { w.step(&Input::default()); if n > 60 { still(&mut w); } }
+        if dies { for i in 0..12 { for _ in 0..30 { let (x, y) = (w.mobs[i].x, w.mobs[i].y); if w.mobs[i].mode == Mode::Dead { break; } w.lab_strikes((x, y + 0.9), (x, y), -0.2, false); } } }
+        if gone { w.lost.clear(); }
+        if lies { for l in &mut w.lost { l.rests = true; } }
+        let bodies = w.lost.iter().filter(|l| l.limp.is_some()).count();
+        let mut took: Vec<f64> = (0..60).map(|_| { let t = std::time::Instant::now(); w.step(&Input::default()); if !dies { still(&mut w); } t.elapsed().as_secs_f64() * 1e3 }).collect();
+        took.sort_by(f64::total_cmp);
+        (bodies, took[30], took[57])
+    };
+    let (up, down) = (run(false, false, false), run(true, false, false));
+    println!("the same with the bodies at rest: {:.3} ms", run(true, true, false).1);
+    println!("what came off them, without the bodies: {:.3} ms", run(true, false, true).1);
+    println!("twelve standing: {:.3} ms a step, at worst {:.3}; {} going down: {:.3}, at worst {:.3}", up.1, up.2, down.0, down.1, down.2);
+    assert!(down.0 >= 8);
+}
+
+#[test]
+fn a_shove_is_gone_over_and_not_jumped() {
+    for k in [MobKind::Bonehand, MobKind::Golem, MobKind::Warden] {
+        let mut w = alone(k, false);
+        println!("{k:?} weighs {:.0}", w.mobs[0].heft());
+        let (x, y) = (w.mobs[0].x, w.mobs[0].y);
+        w.lab_strikes((x, y + 1.2), (x, y), -0.2, true);
+        let (mut most, mut was, mut parts) = (0f32, (x, y), stands(&w));
+        for n in 0..120 {
+            w.step(&Input::default());
+            let m = &w.mobs[0];
+            most = most.max((m.x - was.0).hypot(m.y - was.1));
+            was = (m.x, m.y);
+            let now = stands(&w);
+            let jump = now.iter().zip(&parts).map(|(a, b)| (a.at - b.at).len()).fold(0f32, f32::max);
+            assert!(jump < 0.4, "{k:?}: a part of it goes {jump} tiles in step {n}");
+            parts = now;
+            if n < 45 { still(&mut w); }
+        }
+        assert!(most < 0.3, "{k:?} goes {most} tiles in one step");
+        assert!(w.mobs[0].limp.is_none(), "{k:?} never finds its feet");
+    }
+}
+
+#[test]
+fn somebody_who_is_falling_is_saved_as_they_fall() {
+    let mut w = alone(MobKind::Bonehand, true);
+    felled(&mut w, (0., 1.2));
+    for _ in 0..10 { w.step(&Input::default()); }
+    let mut o = World::save_unpack(&w.save_pack()).0.expect("it can be read");
+    for _ in 0..60 { w.step(&Input::default()); o.step(&Input::default()); }
+    let (a, b) = (body(&w).expect("a body"), body(&o).expect("a body"));
+    assert_eq!((a.at, &a.parts), (b.at, &b.parts));
+}
+
+#[test]
+fn a_shoved_guard_keeps_its_feet_on_the_floor() {
+    let mut w = alone(MobKind::Bonehand, true);
+    let (x, y) = (w.mobs[0].x, w.mobs[0].y);
+    w.lab_strikes((x, y + 1.2), (x, y), -0.2, true);
+    let b = gem_matter::bones::frame(w.mobs[0].figure());
+    let p = plan(w.mobs[0].figure());
+    for n in 0..60 {
+        w.step(&Input::default());
+        let m = &w.mobs[0];
+        let now = stands(&w);
+        let lowest = p.slots.iter().map(|s| now[s.part as usize].put(s.at).2).fold(f32::MAX, f32::min);
+        if n < 14 && let Some(l) = &m.limp {
+            println!("{n}: lowest {lowest:.2} firm {:.2} holds {:.2} act {:?}", l.firm, l.holds, m.act());
+            for (k, q) in l.limbs.iter().enumerate().filter(|(k, _)| *k == 0 || b.bones[*k].leg) { println!("    {k}: z {:.2} v {:.1} {:.1} {:.1} spin {:.1} down {:.2}", q.at.2, q.v.0, q.v.1, q.v.2, q.spin.len(), q.turn.2.2); }
+        }
+        assert!(lowest < 0.12, "its feet are {lowest} over the floor in step {n}");
+    }
+}
+
+#[test]
+fn a_body_that_lies_there_is_moved_by_a_push_and_comes_to_rest_again() {
+    let mut w = alone(MobKind::Bonehand, false);
+    felled(&mut w, (0., 1.2));
+    while body(&w).is_some_and(|l| !l.rests) { w.step(&Input::default()); }
+    let l = body(&w).expect("a body");
+    let (who, was) = (l.owner, l.at);
+    let push = V(1., 0., 0.4) * (l.limp.as_ref().unwrap().mass() * 5.);
+    assert!(w.body_pushed(who, V(was.0 - 0.3, was.1, w.floor.ground_at(was.0, was.1) + 0.1), push));
+    for _ in 0..240 { w.step(&Input::default()); }
+    let l = body(&w).expect("it is still a body");
+    assert!(l.rests && l.at.0 > was.0 + 0.3, "it went from {was:?} to {:?}", l.at);
+}
+
+/// Struck again and again from one place, at any height, until long after it is dead.
+#[test]
+fn nobody_who_is_struck_down_goes_up() {
+    for (k, clad) in KINDS { for from in [(0., -1.2), (1.2, 0.)] { for pitch in [0.1, 0., -0.1, -0.16, -0.3, -0.5] {
+        let mut w = alone(k, clad);
+        let tall = plan(w.mobs[0].figure()).size.1;
+        let (x, y) = (w.mobs[0].x, w.mobs[0].y);
+        (w.mobs[0].hp, w.mobs[0].max_hp) = (6, 6);
+        for n in 0..240 {
+            if n % 21 == 0 && n < 147 { w.lab_strikes((x + from.0, y + from.1), (x, y), pitch, false); }
+            w.step(&Input::default());
+            let living = w.mobs.iter().filter_map(|m| m.limp.as_ref()).map(|l| (l, "alive"));
+            for (l, what) in living.chain(w.lost.iter().filter_map(|l| l.limp.as_ref()).map(|l| (l, "dead"))) {
+                let high = l.limbs.iter().filter(|q| q.mass > 0.).map(|q| q.at.2).fold(f32::MIN, f32::max);
+                assert!(high < tall + 0.3, "{k:?} clad {clad}, {what}, struck from {from:?} at {pitch}: {high} high in step {n}: {:?}", l.limbs.iter().filter(|q| q.mass > 0.).map(|q| (q.mass, q.at, q.v)).collect::<Vec<_>>());
+            }
+        }
+    } } }
+}

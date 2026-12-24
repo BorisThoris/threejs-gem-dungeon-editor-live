@@ -9,6 +9,7 @@ pub mod anatomy;
 pub mod arms;
 pub mod bank;
 pub mod temper;
+pub mod bones;
 pub mod breaks;
 pub mod damp;
 pub mod bars;

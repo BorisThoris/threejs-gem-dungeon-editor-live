@@ -99,7 +99,7 @@ impl World {
             let k = 1. / dx.hypot(dy).max(0.3);
             let rng = self.rng();
             let (v, spin) = (V(dx * k * rng.between(1.4, 2.4), dy * k * rng.between(1.4, 2.4), rng.between(1., 2.2)), V(rng.between(-3., 3.), rng.between(-3., 3.), rng.between(-2., 2.)));
-            self.lost.push(Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner, suit: None, shard: None, wear: None });
+            self.lost.push(Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner, suit: None, shard: None, wear: None, limp: None });
         }
     }
     /// Its feet are in something, as `is` has it: they reach further out than its middle.

@@ -215,7 +215,9 @@ impl World {
     }
 
     // ------------------------------------------------------------ Draw
-    fn weapon_comes(&self, at: Spot, l: &crate::lost::Lost) -> bool { l.suit.is_none() && l.shard.is_none() && (l.at.0 - self.player.x).hypot(l.at.1 - self.player.y) >= 1.2 && (self.in_line(l.at.0, l.at.1, 0.9).is_some() || self.about_spot(at, l.at.0, l.at.1, DRAW_REACH)) }
+    fn weapon_comes(&self, at: Spot, l: &crate::lost::Lost) -> bool { l.suit.is_none() && l.shard.is_none() && l.limp.is_none() && (l.at.0 - self.player.x).hypot(l.at.1 - self.player.y) >= 1.2 && (self.in_line(l.at.0, l.at.1, 0.9).is_some() || self.about_spot(at, l.at.0, l.at.1, DRAW_REACH)) }
+    /// Somebody who went down there: they come apart, and what they wore lies on.
+    fn dead_comes(&self, at: Spot, l: &crate::lost::Lost) -> bool { l.limp.is_some() && (self.in_line(l.at.0, l.at.1, 0.9).is_some() || self.about_spot(at, l.at.0, l.at.1, DRAW_REACH)) }
     /// Small things that anybody may pick up.
     fn thing_comes(&self, at: Spot, i: usize) -> bool {
         let (t, px, py) = (&self.floor.things[i], self.player.x, self.player.y);
@@ -241,7 +243,7 @@ impl World {
         (off, p.slots.len() < DRAW_LIGHT && (self.player.x - m.x).hypot(self.player.y - m.y).max(0.1) > 1.)
     }
     fn would_draw(&self, at: Spot) -> bool {
-        self.lost.iter().any(|l| self.weapon_comes(at, l)) || (0..self.floor.things.len()).any(|i| self.thing_comes(at, i)) || self.hangs().is_some()
+        self.lost.iter().any(|l| self.weapon_comes(at, l) || self.dead_comes(at, l)) || (0..self.floor.things.len()).any(|i| self.thing_comes(at, i)) || self.hangs().is_some()
             || at.mob.and_then(|id| self.mobs.iter().find(|m| m.id == id)).is_some_and(|m| { let (off, light) = self.body_comes(m); light || !off.is_empty() })
             || self.runs(at).1 || self.would_reel((at.x, at.y), DRAW_REACH)
     }
@@ -263,6 +265,13 @@ impl World {
             let mut much: Vec<(Stuff, f32)> = vec![];
             for (cell, s, deep) in runs { self.pools.lift(cell, deep); match much.iter_mut().find(|m| m.0 == s) { Some(m) => m.1 += deep, None => much.push((s, deep)) } }
             for (s, n) in much { self.pour(s, at.x, at.y, n); self.events.push(Event { kind: Ev::Pour, x: at.x, y: at.y, h: 0.1, n: s as usize as f32, cells: n as u64, mob: None }); }
+        }
+        for k in (0..self.lost.len()).rev() {
+            if !self.dead_comes(at, &self.lost[k]) { continue; }
+            let mut l = self.lost.swap_remove(k);
+            let there = (l.at.0, l.at.1);
+            if self.sheds_body(&mut l) { self.lost.push(l); }
+            self.reel_in(there, DRAW_REACH);
         }
         self.reel_in((at.x, at.y), DRAW_REACH);
         if let Some(i) = self.hangs() {
