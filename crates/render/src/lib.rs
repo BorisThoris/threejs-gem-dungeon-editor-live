@@ -12,6 +12,7 @@ mod camera;
 mod caves;
 mod crowns;
 mod ether;
+mod flame;
 #[cfg(feature = "look")]
 pub mod fresh;
 mod fx;

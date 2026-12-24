@@ -642,6 +642,8 @@ pub mod heat {
     pub const STEAMS: f32 = 0.6;
     /// Seconds in which a blade cools once the fire on it is out, and how hot it must be to light what it cuts.
     pub const BLADE_COOLS: f32 = 8.;
+    /// Seconds that fire on a blade takes from one of its twelve places to the next.
+    pub const BLADE_CREEPS: f32 = 0.09;
     pub const BLADE_SEARS: f32 = 0.4;
     /// What the cold things freeze to, in degrees, and how fast: a share of the gap in a second.
     pub const FROST: f32 = -30.;

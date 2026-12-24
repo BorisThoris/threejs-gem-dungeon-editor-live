@@ -219,7 +219,7 @@ impl World {
     /// A light over the floor there that chills what is under it.
     pub fn lab_wisp(&mut self, x: f32, y: f32) -> u32 { self.spawn(MobKind::Wisp, x, y).id }
     /// Fire on the player's blade.
-    pub fn lab_blade(&mut self) { self.light_blade(); }
+    pub fn lab_blade(&mut self) { self.light_blade(1.); }
     /// The iron in hand so hot, in the steps of a grain, and as it was forged.
     pub fn lab_heat(&mut self, heat: f32) { let w = self.player.weapon as usize; (self.player.gear.irons.heat[w], self.player.gear.irons.temper[w]) = (heat, Default::default()); }
     /// Sets fire to a tile.
