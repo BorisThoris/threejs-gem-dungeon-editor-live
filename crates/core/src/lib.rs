@@ -33,6 +33,7 @@ pub mod heft;
 pub mod map;
 pub mod events;
 pub mod flow;
+pub mod form;
 pub mod frame;
 pub mod gear;
 pub mod inspect;

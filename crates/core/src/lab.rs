@@ -75,6 +75,17 @@ impl World {
         w.sim.checkpoint.clear();
         w
     }
+    /// A cave by itself, looking to where one sees most of it.
+    pub fn lab_cave(f: Floor) -> World {
+        let mut w = World::lab_on(f);
+        let (f, (x, y)) = (&w.floor, w.floor.start);
+        let sum = |a: f32| (-4..=4).map(|k| { let a = a + k as f32 * 0.16; (1..80).take_while(|d| f.tile(x + a.cos() * *d as f32 * 0.25, y + a.sin() * *d as f32 * 0.25).open()).count() }).sum::<usize>();
+        let face = (0..32).map(|k| k as f32 * std::f32::consts::TAU / 32.).max_by_key(|a| sum(*a)).unwrap();
+        (w.player.lives, w.player.max_lives, w.player.charges, w.player.face) = (9, 9, 12, face);
+        w.player.weapons = crate::data::Weapon::ALL.to_vec();
+        w.sim.checkpoint.clear();
+        w
+    }
     /// The Crown Chamber, with the fight about to begin.
     pub fn lab_crown(seed: u32, cycle: u32) -> World {
         let mut w = World::new(seed, crate::data::Delver::ALL[0]);

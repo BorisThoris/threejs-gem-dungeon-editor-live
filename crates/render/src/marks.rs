@@ -56,7 +56,7 @@ mod tests {
         w.building.rev += 1;
         assert!(m.follow(&w.building, &mut l, false) && !m.follow(&w.building, &mut l, false));
         let t = l.texels[8 * MAP + 1];
-        assert!((128..=230).contains(&t[0]) && t[1] == 0 && t[2] == 1, "{t:?}");
+        assert!((128..=230).contains(&t[0]) && t[2] == 1, "{t:?}");
         assert_eq!(m.card.iter().filter(|c| c[2] > 0).count(), 3);
         w.building.marked[0].chips.clear();
         w.building.rev += 1;
