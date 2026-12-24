@@ -963,6 +963,38 @@ pub mod wounds {
     pub const SEARING_BURNS: f32 = 0.5;
 }
 
+/// How a blow meets iron. What a weapon does is `gem_matter::arms`; what each stuff gives way to is in the bank.
+pub mod blows {
+    /// With this share of it sharp a weapon cuts iron as well as it ever will.
+    pub const CUTS_FROM: f32 = 0.8;
+    /// How many times heavier than a sword's blade still counts for more.
+    pub const HEAVIEST: f32 = 1.5;
+    /// How far round the place it lands it is felt, in tiles, and how far the padding there helps.
+    pub const FELT_ROUND: f32 = 0.24;
+    pub const PADS_ROUND: f32 = 0.14;
+    /// So many grains of padding there are all it can be, and take up this share of what comes through.
+    pub const PAD_FULL: f32 = 20.;
+    pub const PAD_TAKES: f32 = 0.5;
+    /// How readily it catches there, against the same stuff in the open.
+    pub const AIRLESS: f32 = 0.7;
+    /// The share of what is brittle there that breaks when all of a blow arrives: a bone breaks, and does not go to dust.
+    pub const BREAKS: f32 = 0.7;
+    /// How much of what arrives takes life as if there had been no iron, and how much longer all of it makes one reel, in seconds.
+    pub const BRUISES: f32 = 0.35;
+    pub const REELS: f32 = 0.7;
+    /// Fewer than this are not heard to break.
+    pub const HEARD: usize = 4;
+    /// How far from where it was aimed a point finds its way in, and how wide it is itself. So many grains of iron before it are none.
+    pub const SEEKS: f32 = 0.1;
+    pub const HEAD: f32 = 0.06;
+    pub const GAP: u32 = 1;
+    /// How much of what the same blow would take of him bare it takes between his plates: there is no room there to do more.
+    pub const NARROW: f32 = 0.85;
+    /// What whole iron costs a point that meets it square, times what it costs a ball; and from how much stopped it skids off.
+    pub const SQUARE: f32 = 8.;
+    pub const SKIDS: f32 = 0.6;
+}
+
 /// Where a body stops being able to. `crate::why` says them too.
 pub mod able {
     /// Less of its heart than this and it ends; it sees less than this and is blind; its weapon is less than this and is none.
@@ -984,6 +1016,55 @@ pub mod lab {
     /// Steps of the thermometer to each one of strength, and how far round the spot it goes in.
     pub const HEAT_STEPS: u8 = 12;
     pub const HEAT_REACH: f32 = 0.2;
+}
+
+/// What is held in front. See `crate::shields`.
+pub mod shields {
+    /// One in so many of those in armour has one.
+    pub const DEALT: u32 = 4;
+    /// How far up it has to be to stop anything, 0 to 1, and the seconds it takes to bring one up.
+    pub const UP: f32 = 0.6;
+    pub const RAISES: f32 = 0.25;
+    /// How far round a shove may come from and still find it, in radians; for how long that drives it aside, and a heavy blow.
+    pub const FRONT: f32 = 1.1;
+    pub const ASIDE: f32 = 1.8;
+    pub const REELS: f32 = 0.7;
+    pub const HEAVY: i32 = 4;
+    /// How thick the line of a blow is; so few places near it are a miss; and with fewer than this share filled it is a hole.
+    pub const LINE: f32 = 0.12;
+    pub const LEAST: u32 = 12;
+    pub const HOLE: f32 = 0.5;
+    /// What one of a blow's harm chops out of a whole one, before what it is made of is asked; what a creature's blow counts for;
+    /// and how much of one has to be left for it to hold together.
+    pub const BITE: f32 = 0.02;
+    pub const YOURS: f32 = 1.;
+    pub const STANDS: f32 = 0.35;
+    /// How much of an arm holds one up.
+    pub const HOLDS: f32 = 0.4;
+    /// How much further a shove goes behind one, in tiles, and how much longer it is felt. Seconds after a blow is stopped.
+    pub const SHOVES: f32 = 0.9;
+    pub const SHOVES_FOR: f32 = 0.6;
+    pub const SPARES: f32 = 0.3;
+    /// How far it turns to the side when it is down.
+    pub const SIDE_TURN: f32 = 1.2;
+}
+
+/// What breaks in the hand, and what goes up it. See `crate::snaps`.
+pub mod snaps {
+    /// So much of what a blade meets has to be as hard as itself; so much of a creature's has to be brittle.
+    pub const HARD: f32 = 0.5;
+    pub const FRAIL: f32 = 0.4;
+    /// How much of the iron is left on it, and how much of a weapon's reach is its length.
+    pub const STUMP: f32 = 0.3;
+    pub const SHORTER: f32 = 0.55;
+    /// Seconds under fire until a haft is through.
+    pub const HAFT_BURNS: f32 = 22.;
+    /// Ether to make one whole again, and to put a new haft on; how far gone a haft is before anybody would.
+    pub const WHOLE_ETHER: f32 = 18.;
+    pub const CHAR_ETHER: f32 = 8.;
+    pub const CHAR_MENDS: f32 = 0.25;
+    /// Seconds a charge is felt in what it ran through.
+    pub const LIVE: f32 = 2.5;
 }
 
 /// What the ground is like: see `crate::nature`.

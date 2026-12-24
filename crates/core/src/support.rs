@@ -173,6 +173,8 @@ impl World {
             self.struck(says, x, y, crate::wounds::Strike::of(gem_matter::arms::Force { weight, ..gem_matter::arms::Force::BLUNT }, of, 1.7));
         }
         let mut mobs = std::mem::take(&mut self.mobs);
+        // Nothing about it is sharp.
+        self.sim.force = Some(gem_matter::arms::Force::BLUNT);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).hypot(m.y - y) < r + if m.kind == MobKind::Crown { 1.2 } else { 0. }) {
             if self.floor.sheltered(m.x, m.y, m.z) { continue; }
             let roof = damage >= crate::tuning::building::ROOF_HURTS;
@@ -180,6 +182,7 @@ impl World {
             else if m.kind == MobKind::Crown { if roof && self.time > self.sim.buried { self.sim.buried = self.time + 2.; self.crown_buried(m); } }
             else if m.fightable() || m.kind == MobKind::Rat { self.wound(m, damage, (m.y - y).atan2(m.x - x), 0.2, Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) }); }
         }
+        self.sim.force = None;
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
     }
