@@ -29,7 +29,7 @@ fn a_touched_wall_is_as_old_as_it_was() {
         for (x, y) in may {
             let was = about(&w.floor, x, y);
             let had = open(&w.floor, &was);
-            let Some(j) = was.joints.iter().find(|j| j.to.is_some_and(|t| was.piece(t).is_some()) && was.piece(j.of).is_some_and(|p| p.mid()[0].floor() as i32 == x && p.mid()[1].floor() as i32 == y)) else { continue };
+            let Some(j) = was.joints.iter().find(|j| j.to.is_some_and(|t| was.piece(t).is_some_and(|p| p.edge > 0.)) && was.piece(j.of).is_some_and(|p| p.mid()[0].floor() as i32 == x && p.mid()[1].floor() as i32 == y)) else { continue };
             let (of, to, kept) = (j.of, j.to, w.floor.walls.of.len());
             let now = std::time::Instant::now();
             assert!(w.joint_opens(j, 0.125) > 0.1, "{j:?}");
@@ -102,7 +102,7 @@ fn an_opened_joint_is_in_the_save() {
         Some((at, w, p))
     }).unwrap();
     let was = about(&w.floor, x, y);
-    let j = *was.joints.iter().find(|j| j.to.is_some_and(|t| was.piece(t).is_some()) && was.piece(j.of).is_some_and(|p| p.mid()[0].floor() as i32 == x && p.mid()[1].floor() as i32 == y)).unwrap();
+    let j = *was.joints.iter().find(|j| j.to.is_some_and(|t| was.piece(t).is_some_and(|p| p.edge > 0.)) && was.piece(j.of).is_some_and(|p| p.mid()[0].floor() as i32 == x && p.mid()[1].floor() as i32 == y)).unwrap();
     w.joint_opens(&j, 0.25);
     let s = w.lab_text(5, at);
     assert_eq!(s.matches(" joint=").count(), 1, "{s}");
