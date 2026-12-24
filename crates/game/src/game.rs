@@ -778,9 +778,10 @@ mod tests {
             let w = g.world.as_mut().unwrap();
             w.player.gems += 50;
             w.lab_checkpoint();
+            play(&mut g, 1);
+            assert!(g.ui.says("could not be written down"), "it is said at once");
             play(&mut g, 60 * 12);
             assert_eq!(all.borrow()["run"], first, "what was there is still there");
-            assert!(g.ui.says("could not be written down"));
             let mut o = Game::new(&gem_art::Atlas::load(), shelf(usize::MAX));
             o.act(Action::Resume);
             assert_eq!(o.world.as_ref().unwrap().player.gems, had, "and it is a run");
