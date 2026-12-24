@@ -117,6 +117,7 @@ impl World {
             } }
             f.raise_lodge();
             f.raise_house(&self.shown);
+            f.hang_hooks(&self.home.gone);
             f.start = if dives == 0 { START } else { WAYS[by] };
             return f;
         }
@@ -181,7 +182,7 @@ impl World {
     pub fn lab_up(&mut self) { self.go_up(UP + self.ways.by as i32); }
     /// Up into the open, by the stair with this number.
     pub(crate) fn go_up(&mut self, n: i32) {
-        self.home_hears(crate::home::Fate::Back);
+        self.home_hears(crate::home::Fate::Back, None);
         self.ways.by = (n - UP).clamp(0, WAYS.len() as i32 - 1) as u8;
         self.emit(Ev::Descend, self.player.x, self.player.y, self.depth as f32);
         self.enter(0);

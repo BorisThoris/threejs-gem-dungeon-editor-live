@@ -99,6 +99,13 @@ fn dive(w: &mut World) {
     panic!("still above: {:?}", w.prompt);
 }
 
+/// To death, on the last life.
+fn burn(w: &mut World) {
+    w.player.lives = 1;
+    for _ in 0..60 * 6 { w.step(&Input::default()); }
+    for _ in 0..60 * 60 { if w.phase != Phase::Play { break; } w.player.lives = 1; let (x, y) = (w.player.x, w.player.y); w.lab_light(x, y); w.step(&Input::default()); }
+}
+
 /// The rule of `docs/ETHER.md` §9 as it stands: whoever goes down has their starting gear and nothing from the house. What is worn or
 /// spent is made good.
 #[test]
@@ -154,9 +161,7 @@ fn the_last_dive_is_spoken_of_once() {
 fn a_death_below_is_heard_of_above() {
     let mut w = above();
     dive(&mut w);
-    w.player.lives = 1;
-    for _ in 0..60 * 6 { w.step(&Input::default()); }
-    for _ in 0..60 * 60 { if w.phase != Phase::Play { break; } w.player.lives = 1; let (x, y) = (w.player.x, w.player.y); w.lab_light(x, y); w.step(&Input::default()); }
+    burn(&mut w);
     assert_eq!(w.phase, Phase::Lost);
     assert_eq!(w.home.last, Some(Last { fate: Fate::Lost, depth: 1, who: Delver::ALL[0] }));
     // Where there is no above nobody hears of anything.
@@ -304,4 +309,41 @@ fn the_road_is_dark_when_the_lamplighter_is_hurt() {
         idle(&mut w, 60 * 90);
         assert_eq!(posts(&w), if hurt { 0 } else { 2 }, "hurt: {hurt}");
     }
+}
+
+/// One hook for each who went down: a lamp that burns for whoever came back, and for whoever did not a bare one on a board of the
+/// stuff that ended them. It is there again from a line of text, no more than nine of it, and it gives the next one nothing.
+#[test]
+fn a_hook_by_the_gate_remembers_what_ended_whoever_went_down() {
+    use gem_core::hooks::HOOKS;
+    let up = |h: &Home| World::above_as(5, Delver::ALL[0], 0, Home::from_text(&h.to_text()), Default::default());
+    let hung = |w: &World| w.floor.things.iter().filter(|t| t.kind == ThingKind::Hook && !t.gone).map(|t| t.on).collect::<Vec<_>>();
+    let mut w = up(&Home::default());
+    assert!(hung(&w).is_empty(), "a hook for nobody");
+    // Burnt on the first floor.
+    dive(&mut w);
+    burn(&mut w);
+    assert_eq!(w.phase, Phase::Lost);
+    assert_eq!(w.home.gone.last().map(|g| (g.end.fate, g.end.depth, g.by)), Some((Fate::Lost, 1, Some(Stuff::Ash))));
+    // Up by the stair, down again and lost: that is one of them, and one hook.
+    let mut w = up(&w.home);
+    dive(&mut w);
+    w.lab_up();
+    assert_eq!(hung(&w), [false, true]);
+    w.phase = Phase::Play;
+    dive(&mut w);
+    burn(&mut w);
+    let w = up(&w.home);
+    assert_eq!(hung(&w), [false, false]);
+    let i = w.floor.things.iter().position(|t| t.kind == ThingKind::Hook).unwrap();
+    let of = |s: Stuff| w.prop(i).unwrap().body.skin.iter().filter(|k| k.stuff == s).count();
+    assert!(of(Stuff::Ash) > 50 && of(Stuff::Wood) == 0 && of(Stuff::Iron) > 0, "{} of ash, {} of wood", of(Stuff::Ash), of(Stuff::Wood));
+    assert_eq!((w.player.lives, &w.player.items), (World::above(5, Delver::ALL[0]).player.lives, &World::above(5, Delver::ALL[0]).player.items));
+    // The oldest comes down for the newest, also out of a text somebody has written.
+    let mut h = w.home.clone();
+    for k in 0..12 { h.gone.push(gem_core::home::Gone { end: Last { fate: Fate::Out, depth: k, who: Delver::ALL[0] }, by: None }); }
+    let w = up(&h);
+    assert_eq!((hung(&w).len(), w.home.gone[0].end.depth), (HOOKS, 3));
+    for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Hook) { assert!(w.floor.tile(t.x, t.y).open() && !w.floor.tile(t.x, t.y - 0.1).open(), "{} hangs in the air", t.n); }
+    for s in Stuff::ALL { let g = gem_core::home::Gone { end: Last { fate: Fate::Lost, depth: 2, who: Delver::ALL[4] }, by: Some(s) }; let h = Home { gone: vec![g], ..Default::default() }; assert_eq!(Home::from_text(&h.to_text()), h); }
 }

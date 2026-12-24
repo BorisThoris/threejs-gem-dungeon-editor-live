@@ -273,6 +273,8 @@ figures! {
     Wick
     /// Of coal; empty with `Dead`.
     Scuttle
+    /// A board on a wall with a hook in it, and the same with somebody's lamp on that.
+    Hook HookLamp
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -347,7 +349,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Block => holds::stones(m),
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
         RootGreat | Root | Rootlet | Vine => roots::build(m, f),
-        Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost => holds::build(m, f, act, t),
+        Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost | Hook | HookLamp => holds::build(m, f, act, t),
         CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),

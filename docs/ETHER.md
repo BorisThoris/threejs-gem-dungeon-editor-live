@@ -51,7 +51,7 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Roofs | what a roof stands on, and how much of what it can bear is asked of it | `core/src/frame.rs`, `tuning::frame` |
 | Falling apart | pieces of what stood about: how they come loose, fall, break and lie | `core/src/shards.rs`, `matter/src/breaks.rs` |
 | People | those who live above: where the hour has them, what they deal in, who hurt them | `core/src/folk.rs`, `matter/src/folk.rs` |
-| Home | what the place above remembers, as one line of text; the house that shows the records | `core/src/home.rs`, `house.rs` |
+| Home | what the place above remembers, as one line of text; the house that shows the records; the hooks that show who came back | `core/src/home.rs`, `house.rs`, `hooks.rs` |
 | The place above | the country, its ways down and up, what a dive takes along | `core/src/land.rs`, `core/src/ways.rs` |
 | Inspector | what is under a line of sight, and the colours the lens shows | `core/src/inspect.rs` |
 | Assay Room | one of everything, a workbench, and why it happened | `core/src/lab.rs`, `bench.rs`, `tries.rs`, `why.rs`, `scene.rs` |
@@ -562,7 +562,7 @@ Three things are kept, each a line of text of its own (`game/src/store.rs`). Not
 |---|---|---|---|
 | the run (`run`) | the start of the floor you are on: the delver, what they carry, the seed | when a floor is entered | death, escape, or giving up |
 | the records (`records`) | runs, escapes, deeds, the handbook, which ways out of the yard are open | the first run | only when the player clears them |
-| the place above (`above`) | which of the people there have met you, what they think of you, how the last dive went, and what a hidden place was changed to | the first change made to it | with the records, and not before |
+| the place above (`above`) | which of the people there have met you, what they think of you, how the last dive went, how the last nine ended, and what a hidden place was changed to | the first change made to it | with the records, and not before |
 
 **What survives a death:** the records and the place above, whole. **What does not:** everything the delver had on them, and the floors
 below, which are drawn anew. Nothing in the first makes the second easier: whoever goes down has what they always started with.
@@ -585,6 +585,9 @@ This is today's rule, and no part of it changes until the choices below are made
   he comes home, which is the light in his window. Hurt, he lights nothing, and the road stays dark (`folk_lamp`, `folk_hearth`).
 - *The house is not kept, it follows.* It stands as high as the handbook is full, and has one thing on its wall for each deed. Both are in
   the records already, so there is nothing about it to save, to lose or to have twice.
+- *There is a hook for everybody who went down* (`hooks.rs`), up to nine of them on the wall by the gate, and then the oldest comes down. Whoever
+  came back has hung their lamp up again. Whoever did not has a bare hook, and its board has turned to the stuff that ended them. For that every
+  loss of a life names a stuff (`World::lose`). It is written as `gone=lost:2:0:bone`: how it ended, how deep, who, and by what.
 - *What was found stays found.* A discovery is a name in a list, in the records. It is never taken back, and never counts as a number that grows.
 - Places nobody is near are not worked out step by step. People are put where the hour says they would be.
 

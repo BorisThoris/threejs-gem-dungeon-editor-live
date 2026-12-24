@@ -292,6 +292,7 @@ impl World {
         } else {
             (self.secrets, self.hoard, self.wonder, self.odds.here) = (Default::default(), vec![], None, None);
             self.folk_settle();
+            self.hooks_turn();
         }
         self.support_settles();
         self.flow_stills();
@@ -915,7 +916,7 @@ impl World {
         if self.time < self.player.safe_until || self.phase != Phase::Play { return false; }
         if self.shielded(&s, fx, fy) { return false; }
         let n = self.turned_aside(power(self.cycle).min(self.player.lives), fx, fy);
-        self.lose(n, by, fx, fy);
+        self.lose(n, by, s.stuff, fx, fy);
         self.wounded(&s, n, fx, fy);
         true
     }
@@ -929,20 +930,21 @@ impl World {
         self.sim.fell_on = self.time + crate::tuning::building::ONE_FALL;
         if self.shielded(&s, fx, fy) { return; }
         let n = self.turned_aside(1.min(self.player.lives), fx, fy);
-        self.lose(n, by, fx, fy);
+        self.lose(n, by, s.stuff, fx, fy);
         self.wounded(&s, n, fx, fy);
     }
     /// The same from what iron does not stop.
     pub(crate) fn sear(&mut self, by: &'static str, fx: f32, fy: f32) {
         if self.time < self.player.safe_until || self.phase != Phase::Play { return; }
         self.fate.seared = true;
-        self.lose(power(self.cycle).min(self.player.lives), by, fx, fy);
+        self.lose(power(self.cycle).min(self.player.lives), by, gem_matter::Stuff::Ash, fx, fy);
         self.ails(crate::wounds::Ail::Burn, crate::tuning::wounds::FIRE_BURNS);
         self.limbs_scorched();
     }
     /// By how one came down. Neither iron nor having just been hurt helps.
-    pub(crate) fn falls_hard(&mut self, hearts: i32) { if self.phase == Phase::Play { let n = hearts.min(self.player.lives); self.lose(n, "a long fall", self.player.x, self.player.y); } }
-    pub(crate) fn lose(&mut self, n: i32, by: &'static str, fx: f32, fy: f32) {
+    pub(crate) fn falls_hard(&mut self, hearts: i32) { if self.phase == Phase::Play { let n = hearts.min(self.player.lives); self.lose(n, "a long fall", gem_matter::Stuff::Stone, self.player.x, self.player.y); } }
+    /// `by` is how it is told, and `of` the stuff that did it.
+    pub(crate) fn lose(&mut self, n: i32, by: &'static str, of: gem_matter::Stuff, fx: f32, fy: f32) {
         self.fate_lost(n, by, fx, fy);
         let p = &mut self.player;
         p.lives -= n;
@@ -957,7 +959,7 @@ impl World {
             self.emit(Ev::Lose, x, y, 0.);
             self.ended_by = by;
             (self.phase, self.phase_t) = (Phase::Lost, 0.);
-            self.home_hears(crate::home::Fate::Lost);
+            self.home_hears(crate::home::Fate::Lost, Some(of));
         }
     }
 
@@ -995,7 +997,7 @@ impl World {
             let reach = if t.solid { USE_REACH + 0.15 } else if t.kind == ThingKind::Stairs { 1.6 } else { USE_REACH - 0.2 };
             let off = turn(t.x, t.y, d);
             // Many hang side by side, and only the one that is looked at is told of.
-            if d > reach || off > if t.kind == ThingKind::Keepsake { 0.45 } else { 1.1 } { continue; }
+            if d > reach || off > if t.kind == ThingKind::Hook { 0.12 } else if t.kind == ThingKind::Keepsake { 0.45 } else { 1.1 } { continue; }
             // What has nothing to do but be looked at stands behind everything else.
             if let Some((text, ok)) = self.describe(t) { offer(d + off * 1.4 - if t.solid { 0. } else { 0.3 } + if text == BARE_BENCH { 9. } else { 0. }, Target::Thing(t.id), text, t.x, t.y, ok); }
         }
@@ -1066,6 +1068,7 @@ impl World {
             Plinth if !t.on => (format!("Lift the {} gems", t.n), true),
             Writing => ("Read the wall".into(), true),
             Keepsake => { let d = Deed::from_index(t.n as usize)?.info(); (format!("{}. {}", d.0, d.1), false) }
+            Hook => (self.hook_says(t)?, false),
             Sluice => return self.store_line(t),
             Coffer => return self.coffer_line(t),
             Nest => if t.n > 0 { (format!("Take back {} stolen gem{}", t.n, if t.n > 1 { "s" } else { "" }), true) } else { return None },
@@ -1359,7 +1362,7 @@ impl World {
     pub(crate) fn win(&mut self) {
         (self.phase, self.phase_t) = (Phase::Won, 0.);
         self.slate_settles();
-        self.home_hears(crate::home::Fate::Out);
+        self.home_hears(crate::home::Fate::Out, None);
         self.deed(Deed::Escape);
         if self.player.gems >= 15 { self.deed(Deed::Haul); }
         if self.stats.lives_lost == 0 { self.deed(Deed::Unspent); }
@@ -1739,6 +1742,7 @@ impl World {
                 ThingKind::Torch => (1.5, 5.2, LightKind::Torch),
                 ThingKind::Stairs if t.n >= crate::ways::UP => (1.7, 6., LightKind::Day),
                 ThingKind::Lamppost if t.on => (2.0, 7., LightKind::Glass),
+                ThingKind::Hook if t.on && t.v == 1 => (1.7, 3.2, LightKind::Glass),
                 ThingKind::Lamp if t.on => (2.2, 5.2, LightKind::Torch),
                 ThingKind::Shopkeeper => (1.4, 6., LightKind::Shop),
                 ThingKind::Font if is_hearth(t) => (0.35, 5.5, LightKind::Brazier),

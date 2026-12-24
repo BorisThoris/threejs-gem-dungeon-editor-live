@@ -361,6 +361,14 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "wisp" => { world.lab_wisp(n(1), n(2)); }
             // The yard from here on, with every way out open, and the house as it is with so many stuffs known and every deed done.
             "house" => *world = World::above_as(5, Delver::ALL[0], 7, Default::default(), gem_core::house::Shown { stuffs: n(1) as usize, deeds: gem_core::Deed::ALL.to_vec() }),
+            // The yard after so many dives. Every third came back, and each of the others was lost to something else.
+            "gone" => {
+                use gem_core::{home::{Fate, Gone, Home, Last}, hooks::HOOKS};
+                use gem_matter::Stuff::*;
+                let gone = (0..(n(1) as usize).min(HOOKS)).map(|k| { let by = [Some(Bone), None, Some(Ash), Some(Iron), None, Some(Venom), Some(Stone), None, Some(Bile)][k]; Gone { end: Last { fate: if by.is_some() { Fate::Lost } else { Fate::Out }, depth: 1 + k as u32 % 4, who: Delver::ALL[k % 5] }, by } }).collect();
+                *world = World::above_as(5, Delver::ALL[0], 0, Home { gone, ..Default::default() }, Default::default());
+                s.game.view.yaw = world.player.face;
+            }
             "crown" => { *world = gem_core::World::lab_crown(n(1) as u32, 0); s.game.view.yaw = world.player.face; }
             "unhang" => for z in gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))) { world.lab_unhang(z); },
             "laws" => world.lab_laws(),

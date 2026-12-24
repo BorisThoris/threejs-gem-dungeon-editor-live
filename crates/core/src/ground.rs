@@ -264,7 +264,7 @@ impl World {
         let (x, y) = (self.player.x, self.player.y);
         self.emit(Ev::Descend, x, y, self.depth as f32);
         let n = HURTS.min(self.player.lives - 1);
-        self.lose(n, "a fall", x, y);
+        self.lose(n, "a fall", Stuff::Stone, x, y);
         // The floor meets the legs first.
         self.wounded(&crate::wounds::Strike::QUAKE, n, x, y);
         self.player.owed = if self.sim.falls_free { 0 } else { self.toll };

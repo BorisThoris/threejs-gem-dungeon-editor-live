@@ -268,7 +268,7 @@ impl World {
     fn folk_news(&self, dealt: bool) -> String {
         let l = self.home.last.expect("asked for");
         let who = l.who.info().name.trim_start_matches("The ").to_lowercase();
-        let floor = ["the first floor", "the second floor", "the third floor", "the last room"][(l.depth.clamp(1, 4) - 1) as usize];
+        let floor = l.floor();
         match l.fate {
             Fate::Lost => format!("\u{201c}A {who} went down before you, as far as {floor}. {}\u{201d}", if dealt { "I left a light on. I still do." } else { "Nobody came up." }),
             Fate::Out => format!("\u{201c}A {who} walked out of there with full pockets. {}\u{201d}", if dealt { "I had stopped counting on it." } else { "It can be done, then." }),
