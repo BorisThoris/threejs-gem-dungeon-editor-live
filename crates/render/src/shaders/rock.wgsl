@@ -122,12 +122,15 @@ fn notch(corner: vec2f, z: f32) -> f32 {
     return clamp(0.34 * (noise(vec2f(h * 1.7 + id, id)) - 0.42) + 0.12 * (noise(vec2f(h * 6.0 - id, id)) - 0.5), 0.0, 0.12); // deeper, and one looks into the shadow behind it
 }
 
-/// A cave has a program of its own, made when somebody first comes into one: it would not fit into that of what is built.
+/// A cave has a program of its own, made before the first floor with one is shown: it would not fit into that of what is built.
 @fragment fn fs_cave(m: Mid) -> Surface {
-    let kind = m.meta_.x; let by = m.meta_.z; let time = g.eye.w;
+    let kind = m.meta_.x & 15u; let by = m.meta_.z; let time = g.eye.w;
     let wall = kind >= 2u && kind <= 5u; let water = kind == 6u;
     let w = way_of(kind); let e = edges(m); let ao = dark(by, wall, e);
     let facet = faces(m.at);
+    // Holes in it have a page, and that has to know here how it is squeezed.
+    let uv = on_wall(m.at, w.out_, LOWEST); let size = vec2f(textureDimensions(wall_color));
+    let fine = squeeze(dpdx(uv) * size, dpdy(uv) * size).fine;
     var facing = select(facet, normalize(vec3f(m.lean, 1.0)), kind == 0u);
     var at = m.at; var dry = 0.0;
     if (wall) {
@@ -154,7 +157,7 @@ fn notch(corner: vec2f, z: f32) -> f32 {
         if (dry == 0.0) { at += vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
     }
     var s = rock(i32(m.meta_.y) % 6, at, facing);
-    if (wall) { let k = broken(m.at, w.out_, s.color, s.n); s.color = k.color; s.n = k.n; s.glow *= k.whole; s.gloss *= k.whole; }
+    if (wall) { let k = broken(m.at, w.out_, 1, vec2f(fine / size.x, 0.0), vec2f(0.0, fine / size.y), s.color, s.n); s.color = k.color; s.n = k.n; s.glow *= k.whole; s.gloss *= k.whole; }
     if (kind == 1u) { s.color *= 0.8; }
     if (wall || kind == 1u) { let k = sooted(m, wall, w, e.w, ao, s.color); s.color = k.rgb; s.gloss *= k.a; s.glow *= k.a; }
     s.color *= ao;

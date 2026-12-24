@@ -115,11 +115,11 @@ fn a_pause_holds_its_breath() {
 
 #[test]
 fn every_piece_plays_and_none_drowns_the_rest() {
-    let pieces = [Piece::Title, Piece::Floor(1), Piece::Floor(2), Piece::Floor(3), Piece::Boss, Piece::Won, Piece::Lost, Piece::Hush];
+    let pieces = [Piece::Title, Piece::Floor(1), Piece::Floor(2), Piece::Floor(3), Piece::Boss, Piece::Won, Piece::Lost, Piece::Hush, Piece::Haven(3, 1), Piece::Haven(1, 3)];
     let mut a = Audio::new(SR, 21);
-    for (i, piece) in pieces.into_iter().cycle().take(16).enumerate() {
-        let chase = i >= 8;
-        a.apply(Cmd::Scene(Scene { music: 1., cue: Cue { piece, tension: i as f32 / 16., chase, fight: i % 3 == 0, rage: chase }, ..scene() }));
+    for (i, piece) in pieces.into_iter().cycle().take(20).enumerate() {
+        let chase = i >= 10;
+        a.apply(Cmd::Scene(Scene { music: 1., cue: Cue { piece, tension: i as f32 / 20., chase, fight: i % 3 == 0, rage: chase }, ..scene() }));
         let b = hear(&mut a, 12.);
         sound(&b);
         let r = 20. * rms(&b).log10();
@@ -424,4 +424,22 @@ fn wind_rain_and_what_sings_are_heard_and_do_not_shout() {
         println!("{hum:?} {x}: {r:.1} dB, peak {:.2}", peak(&b));
         assert!((-62. ..-18.).contains(&r), "{hum:?} {x} at {r} dB");
     }
+}
+
+/// Somebody goes through thin ground, and is heard to land on the floor below.
+#[test]
+fn a_landing_is_heard() {
+    let thin = |w: &World| w.floor.things.iter().find(|t| t.kind == ThingKind::Slab).map(|t| (t.x, t.y));
+    let mut w = (1..200).map(|s| World::new(s, Delver::ALL[0])).find(|w| thin(w).is_some()).expect("one in two hundred has some");
+    let (x, y) = thin(&w).unwrap();
+    w.mobs.clear();
+    (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
+    let (mut ears, mut heard) = (Listener::default(), vec![]);
+    for _ in 0..60 * 20 {
+        w.step(&Default::default());
+        let events = std::mem::take(&mut w.events);
+        ears.frame(Some(&w), View::default(), &events, false, 1., 1., DT, |c| if let Cmd::Play { ev: Ev::Lands, at, .. } = c { heard.push((w.depth, at.gain)); });
+        if w.depth > 1 { break; }
+    }
+    assert!(matches!(heard[..], [(2, gain)] if gain > 0.5), "{heard:?}");
 }

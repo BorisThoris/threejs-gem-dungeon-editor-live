@@ -13,16 +13,20 @@ use gem_matter::{NONE, Plan, Slot, plan};
 /// `own`: the colour a grain that has left this place had under all of it, for whoever puts it in the same place elsewhere.
 #[derive(Clone, Copy, Default, Debug)]
 struct Mark { stain: Stain, own: Option<[u8; 3]> }
+crate::pack::pack!(Mark { stain, own });
 #[derive(Clone, Default, Debug)]
 pub struct Stains { marks: Vec<Mark>, /// There may be frost somewhere on it.
     cold: bool }
+crate::pack::pack!(Stains { marks, cold });
+impl Stains { /// Nothing at all is kept, or something for each place there is.
+    pub(crate) fn fits(&self, places: usize) -> bool { self.marks.is_empty() || self.marks.len() == places } }
 
 impl Body {
     pub fn stain(&self, i: usize) -> Stain { self.stains.marks.get(i).map_or(Stain::NONE, |m| m.stain) }
     /// Whether anything at all is kept for it.
     pub fn stained(&self) -> bool { !self.stains.marks.is_empty() }
     /// All that can be seen of a place, but for what is missing round it.
-    pub fn state(&self, i: usize) -> State { State { stain: self.stain(i), frail: self.skin[i].frail, raw: 0 } }
+    pub fn state(&self, i: usize) -> State { State { stain: self.stain(i), frail: self.skin[i].frail, raw: 0, damp: if self.damped() && self.skin[i].glow == 0 { self.damp(i).seen(self.skin[i].stuff) } else { Default::default() } } }
     pub(crate) fn stain_with(&mut self, i: usize, to: Stain) {
         if self.stain(i) == to || !self.skin.get(i).is_some_and(|s| s.held) { return; }
         if self.stains.marks.is_empty() { self.stains.marks.resize(self.skin.len(), Mark::default()); }
@@ -45,6 +49,7 @@ impl Body {
     }
     /// A place here has been filled out of the same place of another body: with it comes what was on it.
     pub(crate) fn inherits(&mut self, of: &Body, i: usize) {
+        self.stays_damp(of);
         let Some(Mark { stain, own: Some(own) }) = of.stains.marks.get(i).copied() else { return };
         self.skin[i].rgb = own;
         self.stain_with(i, stain);

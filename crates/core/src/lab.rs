@@ -28,8 +28,8 @@ impl Floor {
         f.add_thing(ThingKind::Barrel, OIL.0, OIL.1, 0).n = 2;
         f.add_thing(ThingKind::Crate, CRATE.0, CRATE.1, 0);
         f.add_thing(ThingKind::Table, TABLE.0, TABLE.1, 0);
-        f.add_thing(ThingKind::Brazier, FIRE.0, FIRE.1, 0).on = true;
-        f.add_thing(ThingKind::Brazier, 4.5, 6.5, 0).on = true;
+        // Somebody sees to these.
+        for (x, y) in [FIRE, (4.5, 6.5)] { let t = f.add_thing(ThingKind::Brazier, x, y, 0); (t.on, t.state) = (true, crate::map::TENDED); }
         f.spawns.push(Spawn { kind: MobKind::Bonehand, x: GUARD.0, y: GUARD.1, room: 0 });
         f
     }
@@ -49,7 +49,7 @@ impl World {
         w
     }
     /// A floor as it is when somebody first comes down to it.
-    pub fn lab_on(f: Floor) -> World { let mut w = World::new(f.seed, crate::data::Delver::ALL[0]); w.depth = f.depth; w.open(f); w.sim.lab = true; w }
+    pub fn lab_on(f: Floor) -> World { let mut w = World::new(f.seed, crate::data::Delver::ALL[0]); w.depth = f.depth; w.sim.lab = true; w.open(f); w }
     /// A room made of something, off a floor the dungeon would really have, with nobody on it but who belongs there. Seeds are
     /// tried from this one on until there is one.
     pub fn lab_room(seed: u32, what: crate::made::Made) -> World {
@@ -134,6 +134,22 @@ impl World {
     pub fn lab_break(&mut self, i: usize) { self.smash(i); }
     /// Sets another one down, awake or not, for as often as somebody wants to try.
     pub fn lab_guard(&mut self, x: f32, y: f32, clad: bool) -> u32 { let m = self.spawn(MobKind::Bonehand, x, y); m.clad = clad; m.id }
+    /// Puts a whole shield in somebody's hand, up: the player's own, or that of the creature with this id.
+    pub fn lab_shield(&mut self, id: Option<u32>) {
+        let mut h = crate::shields::Held::whole();
+        h.up = 1.;
+        match id { None => { (self.player.gear.shield, self.player.gear.raise) = (Some(h.body), 1.); (self.player.lamp_up, self.player.raise) = (false, 0.); } Some(id) => if let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) { m.shield = Some(h); } }
+    }
+    /// Makes the blade in hand go at the next knock on iron.
+    pub fn lab_worn_out(&mut self) { let w = self.player.weapon; self.player.gear.dull[w as usize] = 1.; }
+    /// Makes what a creature has in its hand brittle, as cold water does to hot iron.
+    pub fn lab_brittle(&mut self, id: u32) {
+        let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) else { return };
+        if m.body.skin.is_empty() { m.body = crate::ether::Body::of(m.figure(), true, 0); }
+        for (i, s) in gem_matter::plan(m.figure()).slots.iter().enumerate() { if s.zone == gem_matter::Zone::Held && s.stuff == gem_matter::Stuff::Iron { m.body.warms(i, 0, 250); } }
+    }
+    /// A charge comes down there, from nobody.
+    pub fn lab_arc(&mut self, x: f32, y: f32) { self.arc(x, y); }
     /// What the player carries, in whatever state it is wanted.
     pub fn lab_gear(&mut self, dull: f32, plates: bool, cracked: bool) { self.player.gear = crate::gear::Gear::worn_to(dull, plates, cracked); }
     /// What is the matter with the player, just so bad, whatever the setting would make of it.
@@ -196,6 +212,15 @@ impl World {
     pub fn lab_bar(&mut self, door: usize, planks: bool, grate: f32) { let until = if grate > 0. { self.time + grate } else { 0. }; let d = &mut self.floor.doors[door]; (d.barred, d.grate_until) = (planks, until); self.sim.dirty = true; }
     /// Stands a pillar somewhere.
     pub fn lab_pillar(&mut self, x: f32, y: f32) -> usize { self.lab_rest(ThingKind::Pillar, x, y) }
+    /// A door of planks that stands by itself, seen from the west or the east.
+    pub fn lab_leaf(&mut self, x: f32, y: f32) {
+        let (x, y) = (x as i32, y as i32);
+        let made = Door { kind: DoorKind::Door, x, y, across: true, room: 0, other: 0, open: 0., locked: false, barred: true, grate_until: 0., jammed: false, seen: true, hits: 0, broken: false, wide: 2 };
+        for k in 0..2 { let i = self.floor.idx(x as f32 + 0.5, (y + k) as f32 + 0.5); self.floor.door_at[i] = self.floor.doors.len() as _; self.floor.flags[i] |= crate::map::OPAQUE; }
+        self.floor.doors.push(made);
+        self.floor.seed ^= 1;
+        self.sim.dirty = true;
+    }
     /// A real floor with nobody on it, two steps in front of a door of this biome (seeds without one are passed over).
     pub fn lab_door(seed: u32, biome: Biome) -> World {
         let (mut w, x, y, d) = (seed..seed + 40).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |k| (s, k))).find_map(|(s, depth)| {
@@ -254,6 +279,21 @@ impl World {
     }
     /// The power to hand, worked at once: whether anything came of it.
     pub fn lab_work(&mut self) -> bool { let n = self.events.len(); self.work(); self.events[n..].iter().any(|e| e.kind == crate::Ev::Worked) }
+    /// How much more of a stuff there is than when everything stood whole: what is kept, on its way and lying about, less what is
+    /// missing from the furniture and what is owed for mending it. No round of breaking and mending may make it more.
+    pub fn lab_ledger(&self, s: gem_matter::Stuff) -> i64 {
+        let has = |b: &crate::ether::Body| b.skin.iter().filter(|k| k.held && k.stuff == s).count() as i64;
+        let (mut had, mut has_now) = (0, 0);
+        for (i, t) in self.floor.things.iter().enumerate() {
+            let Some((f, _)) = crate::props::stance(t) else { continue };
+            let p = self.props.iter().find(|p| p.thing == i);
+            if p.is_none() && !t.gone { continue; }
+            had += gem_matter::plan(f).slots.iter().filter(|k| k.stuff == s).count() as i64;
+            if !t.gone { has_now += p.map_or(0, |p| has(&p.body)); }
+        }
+        let loose = self.grains.iter().filter(|g| g.stuff == s).count() as i64 + self.lost.iter().map(|l| has(&l.body)).sum::<i64>();
+        self.player.craft.store.of(s) as i64 + loose + has_now - had - self.sim.owing[s as usize] as i64
+    }
     /// So much of a stuff in the store, and an edge of it, or something it is wet with, on the weapon in hand.
     pub fn lab_store(&mut self, stuff: gem_matter::Stuff, n: u16) { self.player.craft.store.add(stuff, n); }
     pub fn lab_edge(&mut self, stuff: gem_matter::Stuff) {

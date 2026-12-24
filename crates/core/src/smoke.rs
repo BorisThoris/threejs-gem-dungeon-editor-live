@@ -11,7 +11,10 @@ pub struct Smoke {
     pub thick: Vec<f32>, pub any: bool, /// Goes up whenever it moves.
     pub rev: u32, next: Vec<f32>, turn: u32,
 }
+// `rev` is for whoever draws it; `next` is written before it is read, and `World::save_again` gives it its size.
+crate::pack::pack!(Smoke { thick, any, turn } anew { rev: 0, next: vec![] });
 impl Smoke {
+    pub(crate) fn next_again(&mut self) { self.next = vec![0.; self.thick.len()]; }
     pub(crate) fn of(f: &Floor, rev: u32) -> Smoke { let n = f.tiles.len(); Smoke { thick: vec![0.; n], next: vec![0.; n], any: false, rev: rev + 1, turn: 0 } }
 }
 
@@ -28,7 +31,7 @@ impl World {
         for p in self.props.iter().filter(|p| p.body.hot > 0) { let t = &self.floor.things[p.thing]; gives(t.x, t.y, (p.body.hot as f32 / 400.).min(0.7)); }
         if s.any {
             let (w, f) = (self.floor.w as usize, &self.floor);
-            let open = |i: usize| f.tiles[i].open() && f.flags[i] & OPAQUE == 0;
+            let open = |i: usize| f.flags[i] & OPAQUE == 0;
             let keep = 0.5f32.powf(secs / SMOKE_HALF);
             s.any = false;
             for i in w..s.thick.len() - w {

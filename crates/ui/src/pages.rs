@@ -27,8 +27,6 @@ pub fn beast(k: MobKind) -> String { format!("{k:?}").to_lowercase() }
 impl Topic {
     pub fn name(self) -> String { match self { Topic::Stuff(s) => heading(name(s)), Topic::Beast(k) => heading(&beast(k)), Topic::Ail(a) => a.name().into() } }
     pub fn known(self, l: &Learnt) -> bool { match self { Topic::Stuff(s) => l.stuffs.contains(&s), Topic::Beast(k) => l.did(k, Done::Seen), Topic::Ail(a) => l.told(&Lesson::Hurt(a).id()) } }
-    /// What stands for its name until then.
-    pub fn unknown(self) -> &'static str { if matches!(self, Topic::Ail(_)) { "Not had yet" } else { "Not met yet" } }
     /// Its name in the records, once it has been looked at.
     pub fn id(self) -> String { match self { Topic::Stuff(s) => format!("page_{}", s.row().name.replace(' ', "_")), Topic::Beast(k) => format!("page_{}", beast(k)), Topic::Ail(a) => format!("page_{}", Lesson::Hurt(a).id()) } }
     pub fn page(self, l: &Learnt) -> Page { let mut p = match self { Topic::Stuff(s) => stuff(s, l), Topic::Beast(k) => creature(k, l), Topic::Ail(a) => Page { says: vec![wound(a).into()], more: false } }; p.says.retain(|s| !s.is_empty()); p }
@@ -191,7 +189,8 @@ mod tests {
         }
         // Not the same words for all of them.
         let all = Learnt::everything();
-        for (i, a) in MOBS.iter().enumerate() { for b in &MOBS[..i] { assert_ne!(text(Topic::Beast(*a), &all), text(Topic::Beast(*b), &all), "{a:?} {b:?}"); } }
+        let who: Vec<_> = MOBS.into_iter().filter(|k| gem_core::codex::has_page(*k)).collect();
+        for (i, a) in who.iter().enumerate() { for b in &who[..i] { assert_ne!(text(Topic::Beast(*a), &all), text(Topic::Beast(*b), &all), "{a:?} {b:?}"); } }
     }
 
     #[test]

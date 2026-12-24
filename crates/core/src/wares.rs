@@ -13,6 +13,7 @@ use gem_matter::{Stuff, breaks::Breaks, plan};
 /// What the shopkeeper would pay for on this floor. Which it is follows from the floor; only whether he has it is remembered.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Commission { pub stuff: Stuff, pub grains: u16, pub gems: i32, pub paid: bool }
+crate::pack::pack!(Commission { stuff, grains, gems, paid });
 
 impl World {
     pub(crate) fn has(&self, r: Relic) -> bool { self.player.relics.contains(&r) }

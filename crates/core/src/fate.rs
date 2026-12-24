@@ -31,6 +31,7 @@ pub struct Loss {
     /// What the player stood in, where that had to do with it: it burnt, or carried a charge, or was slippery.
     pub stood: Option<Stuff>,
 }
+crate::pack::pack!(Loss { by, depth, cycle, at, lives, iron, behind, past, stood });
 
 /// Something that was within reach at the last blow, and would have helped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +49,7 @@ pub enum Help {
     /// Set, on whoever it was; or on the fire.
     Still, Douse,
 }
+crate::pack::pack_enum!(Help { Drink, Wear, Charge(s), Burn(s), Bar, Still, Douse });
 
 /// Kept through the whole run, and in its save.
 #[derive(Clone, Debug, Default)]
@@ -58,12 +60,16 @@ pub struct Fate {
     pub tried: u64,
     /// At the end of a run that was lost, the best first.
     pub help: Vec<Help>,
-    // --- of this floor and this moment, and not saved ---
+    // --- of this floor and this moment: a `checkpoint` leaves these out ---
     /// What the player does is being done now; and events up to here were there before.
     acts: bool, from: usize,
     /// Where the player lately let something loose, and until when what comes of it there is theirs.
     wake: Vec<(f32, f32, f32)>,
-    /// Rows the player has brought about, and when last.
+    /// Rows the player has brought about in this step, and where.
+    here: Vec<(usize, f32, f32)>,
+    /// Where everybody who was fighting stood as this step began: some of them may not have lived to its end.
+    fights: Vec<(f32, f32)>,
+    /// Those that were of a fight, and when last.
     lately: Vec<(usize, f32)>, /// Rows not paid for yet.
     owed: u64,
     /// Whom a blade or a ball has struck.
@@ -73,9 +79,12 @@ pub struct Fate {
     /// A door the player could have barred behind them, when, and from which side; and who came through it after that.
     door: Option<(usize, f32, (f32, f32))>, through: Vec<(u32, f32)>,
 }
+crate::pack::pack!(Fate { losses, tried, help, acts, from, wake, here, fights, lately, owed, cut, seared, blow, door, through });
+impl Fate { pub(crate) fn sane(&self, doors: usize) -> bool { self.lately.iter().map(|l| l.0).chain(self.here.iter().map(|h| h.0)).all(|l| l < MEETINGS.len()) && self.door.is_none_or(|d| d.0 < doors) } }
 #[derive(Clone, Copy, Debug)]
 struct Blow { x: f32, y: f32, seared: bool, /// Lives there were.
     had: i32 }
+crate::pack::pack!(Blow { x, y, seared, had });
 
 /// One word that a save can hold, and back.
 fn pack(s: &str) -> String { s.chars().map(|c| match c { ' ' => '_', ',' => ';', '=' => '-', c if c.is_whitespace() => '_', c => c }).collect() }
@@ -105,6 +114,9 @@ impl Fate {
     /// Another floor: nothing on it has been done yet.
     pub(crate) fn lands(&mut self) { *self = Fate { losses: std::mem::take(&mut self.losses), tried: self.tried, owed: self.owed, from: usize::MAX, ..Default::default() }; }
 }
+
+/// Somebody is at it, or reeling from it.
+fn fights(m: &Mob) -> bool { m.fightable() && matches!(m.mode, Mode::Chase | Mode::Seek | Mode::Windup | Mode::Attack | Mode::Stagger) }
 
 impl World {
     // ------------------------------------------------------------ lives lost
@@ -237,7 +249,14 @@ impl World {
     /// What the player does begins, or is over. Whatever was let loose meanwhile is theirs for a while, where it was.
     pub(crate) fn fate_acts(&mut self, on: bool) {
         self.fate.acts = on;
-        if on { self.fate.from = self.events.len(); return; }
+        if on {
+            self.fate.from = self.events.len();
+            let mut at = std::mem::take(&mut self.fate.fights);
+            at.clear();
+            at.extend(self.mobs.iter().filter(|m| fights(m)).map(|m| (m.x, m.y)));
+            self.fate.fights = at;
+            return;
+        }
         let until = self.time + WAKE_S;
         let new = &self.events[self.fate.from.min(self.events.len())..];
         let at: Vec<(f32, f32)> = new.iter().filter(|e| matches!(e.kind, Ev::Smash | Ev::Pour | Ev::Chip | Ev::Ignite | Ev::Worked | Ev::Shed | Ev::BombLit) || e.kind == Ev::Hit && e.n > 0.).map(|e| (e.x, e.y)).collect();
@@ -262,7 +281,7 @@ impl World {
     /// A row of the bank has come about.
     pub(crate) fn fate_met(&mut self, row: usize, x: f32, y: f32) {
         if !self.fate_mine(x, y) { return; }
-        match self.fate.lately.iter_mut().find(|l| l.0 == row) { Some(l) => l.1 = self.time, None => self.fate.lately.push((row, self.time)) }
+        if !self.fate.here.iter().any(|h| h.0 == row && (h.1 - x).hypot(h.2 - y) < 0.5) { self.fate.here.push((row, x, y)); }
         if self.fate.tried >> row & 1 == 1 { return; }
         self.fate.tried |= 1 << row;
         self.fate.owed |= 1 << row;
@@ -278,9 +297,15 @@ impl World {
             if *how == Meet::Quench { self.deed(Deed::Doused); }
         }
         if self.fate.tries() >= MANY { self.deed(Deed::Assayer); }
+        // Only what came about beside somebody who was at it is of the fight.
         let time = self.time;
+        for (row, x, y) in std::mem::take(&mut self.fate.here) {
+            let near = |a: f32, b: f32| (a - x).hypot(b - y) < AMID;
+            if !self.fate.fights.iter().any(|f| near(f.0, f.1)) && !self.mobs.iter().any(|m| fights(m) && near(m.x, m.y)) { continue; }
+            match self.fate.lately.iter_mut().find(|l| l.0 == row) { Some(l) => l.1 = time, None => self.fate.lately.push((row, time)) }
+        }
         self.fate.lately.retain(|l| time - l.1 < ONE_FIGHT);
-        if self.fate.lately.len() >= 3 && !self.deeds.contains(&Deed::ThreeWays) && self.mobs.iter().any(|m| m.fightable() && matches!(m.mode, Mode::Chase | Mode::Seek | Mode::Windup | Mode::Attack | Mode::Stagger) && self.beside(m.x, m.y)) { self.deed(Deed::ThreeWays); }
+        if self.fate.lately.len() >= 3 && !self.deeds.contains(&Deed::ThreeWays) { self.deed(Deed::ThreeWays); }
     }
 
     // ------------------------------------------------------------ put down whole
@@ -293,6 +318,36 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What kills somebody in the step it comes about in was of the fight with them. Beside the body, later, it is of none.
+    #[test]
+    fn a_meeting_that_kills_is_of_the_fight() {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        let id = w.lab_guard(9.5, 5.5, false);
+        let row = |w: &mut World, k: usize, dies: bool| {
+            w.fate_acts(true);
+            w.fate_met(k, 9.5, 6.);
+            if dies {
+                let mut mobs = std::mem::take(&mut w.mobs);
+                for m in mobs.iter_mut().filter(|m| m.id == id) { w.die(m); }
+                mobs.append(&mut w.mobs);
+                w.mobs = mobs;
+            }
+            w.fate_acts(false);
+            w.fate_step();
+        };
+        for m in &mut w.mobs { m.set(Mode::Chase); }
+        row(&mut w, 0, false);
+        row(&mut w, 1, false);
+        let mut late = w.clone();
+        assert!(!w.deeds.contains(&Deed::ThreeWays));
+        row(&mut w, 2, true);
+        assert!(!w.mobs.iter().any(fights) && w.deeds.contains(&Deed::ThreeWays), "{:?}", w.deeds);
+        for m in &mut late.mobs { m.set(Mode::Dead); }
+        row(&mut late, 2, false);
+        assert!(!late.deeds.contains(&Deed::ThreeWays) && late.fate.tries() == 3, "{:?}", late.deeds);
+    }
 
     /// Something that comes to kill people later: it is told in whatever words it has, judged like the rest, and saved.
     #[test]

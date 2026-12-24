@@ -13,6 +13,7 @@ pub enum Sense { Sight, /// Out of the corner of an eye: only that something mov
     Edge, Ear, /// Through the ground.
     Foot, Nose, Warmth, Charge, Ether, Touch, /// Somebody else noticed it, and said so.
     Told }
+crate::pack::pack_enum!(Sense { Sight, Edge, Ear, Foot, Nose, Warmth, Charge, Ether, Touch, Told });
 /// How far each reaches, in tiles; 0 is a sense it has not got.
 #[derive(Clone, Copy, Debug)]
 pub struct Senses {
@@ -24,11 +25,13 @@ pub struct Senses {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Of { You, Beast(MobKind), Noise, Cry(crate::life::herd::Word) }
+crate::pack::pack_enum!(Of { You, Beast(k), Noise, Cry(w) });
 /// Something was there, then.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Mark { pub x: f32, pub y: f32, pub at: f32, pub by: Sense, pub of: Of, /// Whose id, if it was somebody.
     pub id: u32, /// 0 to 1: how sure it is of the place.
     pub sure: f32 }
+crate::pack::pack!(Mark { x, y, at, by, of, id, sure });
 /// Whoever might be noticed, as they are to somebody who does not know them.
 #[derive(Clone, Copy, Debug)]
 pub struct Quarry { pub x: f32, pub y: f32, pub of: Of, pub id: u32, pub moving: bool, /// How heavily it treads, 0 to 1; how lit it is, 0 to 1; whether it is warm.

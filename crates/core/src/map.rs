@@ -1,5 +1,6 @@
 //! One floor of the dungeon: a tile grid, the rooms on it, the doors between them and what stands inside.
 
+use crate::pack::{pack, pack_enum};
 use crate::tuning::{FLOORS, SPARE_GEMS, toll_for};
 use std::collections::VecDeque;
 
@@ -7,6 +8,7 @@ use std::collections::VecDeque;
 #[repr(u8)]
 pub enum Tile { #[default] Void, Wall, Floor, Water }
 impl Tile { #[inline] pub fn open(self) -> bool { self as u8 >= Tile::Floor as u8 } }
+pack_enum!(Tile { Void, Wall, Floor, Water });
 
 /// Cell flags: stops bodies...
 pub const SOLID: u8 = 1;
@@ -25,9 +27,11 @@ pub const DOOR_H: f32 = 2.6;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum RoomKind { Start, Exit, Normal, Treasure, Shop, Shrine, Vault, Arena, Memory, Ledger, Trap, Secret, Boss }
+pack_enum!(RoomKind { Start, Exit, Normal, Treasure, Shop, Shrine, Vault, Arena, Memory, Ledger, Trap, Secret, Boss });
 /// In the same order as the art's floor_*, wall_* and top_* surfaces.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Biome { Timber, Stone, Moss, Cistern, Ember, Bone }
+pack_enum!(Biome { Timber, Stone, Moss, Cistern, Ember, Bone });
 
 #[derive(Clone, Debug)]
 pub struct Room {
@@ -40,12 +44,14 @@ pub struct Room {
     /// Walked into; on the map without having been; marked by the player; a draft from a cracked wall was felt here.
     pub visited: bool, pub charted: bool, pub marked: bool, pub felt: bool,
 }
+pack!(Room { id, kind, cx, cy, x, y, w, h, dist, biome, links, name, visited, charted, marked, felt });
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DoorKind { Door, Vault, /// A wall until something breaks it.
     Crack,
     /// An opening with no leaf in it, `wide` tiles from side to side. Nothing shuts it: no trap room, arena or vault has one.
     Arch,
 }
+pack_enum!(DoorKind { Door, Vault, Crack, Arch });
 #[derive(Clone, Debug)]
 pub struct Door {
     pub kind: DoorKind,
@@ -60,6 +66,7 @@ pub struct Door {
     pub broken: bool, /// Tiles from side to side.
     pub wide: i32,
 }
+pack!(Door { kind, x, y, across, room, other, open, locked, barred, grate_until, jammed, seen, hits, broken, wide });
 impl Door {
     pub fn center(&self) -> (f32, f32) {
         let half = self.wide as f32 / 2.;
@@ -96,22 +103,43 @@ pub enum ThingKind {
     /// Thin ground, one to a tile: see `crate::ground`. `state`: 0 sound to look at, 1 cracked, 2 going, 3 a hole. `t`: what it can still take.
     Slab,
     /// Bars across an alcove, solid until they are out of the way, and a pan in the floor that lifts them while enough lies on
-    /// it: see `crate::cages`. `n` of a scale is the bars it lifts; `v` of bars says what they are made of.
+    /// it: see `crate::cages`. `n` of a scale is the bars it lifts; `n` of bars what they are made of.
     Bars, Scale,
     /// Sealed, and good for one blow: `n` is the `Stuff` in it.
     Jar,
     /// It draws what is loose: see `lode`.
     Lodestone,
+    /// A lantern on a post by a road. `on` is the only word on whether it burns; it hangs out over the side it faces.
+    Lamppost,
     /// Hung up at home for something that was done. `n`: which `Deed`.
     Keepsake,
     /// A bare board on a wall, and what somebody sleeps on: see `house`.
     Ledge, Bed,
+    /// Three stuffs lie open on it: see `crate::slab`.
+    Bench,
+    /// A tree that covers many tiles: see `crate::elder`.
+    Elder,
+    /// What people planted, and what they built to grow it by (`crate::garden`).
+    Cabbage, Herbs, Sunflower, Beans, Trellis, Well, Wicket,
 }
+pack_enum!(ThingKind {
+    Gem, Chest, Key, Brazier, Torch, Pillar, Barrel, Crate, Urn, Statue, Table, Shelf, Bones, Rubble, Web, Mushroom, Banner, Spikes, Dart, Flag,
+    Stand, Shopkeeper, Font, Lectern, Plate, Plinth, Stairs, Nest, Vein, Writing, Snare, Bomb, Rattle, Ward, Drop, Charges,
+    Forge, Anvil, Tub, Cask, Cauldron, Sac,
+    Sporecap,
+    Ore, Slip, Sluice, Post, Lamp, Cleat, Boards,
+    Coffer, Wonder, Oak, Pine, Birch, Bush, Stump, Log, Slab, Bars, Scale, Jar, Lodestone,
+    Keepsake, Ledge, Bed, Lamppost, Bench,
+    Elder,
+    Cabbage, Herbs, Sunflower, Beans, Trellis, Well, Wicket,
+});
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
     Relic(u8), Bomb, Oil, Weapon }
+pack_enum!(Goods { None, Relic(n), Bomb, Oil, Weapon });
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Puzzle { #[default] None, Memory, Ledger }
+pack_enum!(Puzzle { None, Memory, Ledger });
 #[derive(Clone, Debug)]
 pub struct Thing {
     pub id: usize, pub kind: ThingKind, pub x: f32, pub y: f32, pub room: usize, pub solid: bool,
@@ -123,6 +151,7 @@ pub struct Thing {
     /// The way a wall-hung thing faces, out of its wall: 0 east, PI/2 south.
     pub face: f32,
 }
+pack!(Thing { id, kind, x, y, room, solid, on, state, t, n, v, goods, puzzle, gone, face });
 impl Thing {
     /// One step out of the wall it hangs on.
     pub fn out(&self) -> (f32, f32) { match (self.face / std::f32::consts::FRAC_PI_2).round() as i32 & 3 { 0 => (1., 0.), 1 => (0., 1.), 2 => (-1., 0.), _ => (0., -1.) } }
@@ -137,12 +166,21 @@ pub enum MobKind { Warden, Harrier, Bonehand, Rat, Moth, Bats, Toad, Cutpurse, S
     Olm, Chiton,
     /// The few who live above: see `crate::folk`.
     Smith, Lamplighter, Watcher,
+    /// See `crate::changes`.
+    Cinder, Prism, Briar, Mimic,
     /// From here on they are sheets, and the first is the lab's: see `crate::kept`.
     Draft,
     Wick,
 }
+pack_enum!(MobKind {
+    Warden, Harrier, Bonehand, Rat, Moth, Bats, Toad, Cutpurse, Sentry, Keeper, Reaper, Crown, Wisp, Husk,
+    Louse, Stoat,
+    Golem, Clockwork, Slime, Gob, Olm, Chiton,
+    Smith, Lamplighter, Watcher, Cinder, Prism, Briar, Mimic, Draft, Wick,
+});
 #[derive(Clone, Copy, Debug)]
 pub struct Spawn { pub kind: MobKind, pub x: f32, pub y: f32, pub room: usize }
+pack!(Spawn { kind, x, y, room });
 
 #[derive(Clone, Debug)]
 pub struct Floor {
@@ -162,19 +200,34 @@ pub struct Floor {
     pub over: Vec<f32>, pub soil: Vec<crate::land::Soil>,
     /// What it was built as, room by room: see `crate::place`.
     pub plan: crate::place::Plan,
+    /// Walls that have been bitten into, block by block: see `crate::masonry`.
+    pub walls: crate::masonry::Walls,
+    /// It has edges, flights or decks, so heights count for feet, sight and shots. Built steps, a byte a tile, or empty. See `crate::heights`.
+    pub tall: bool, pub treads: Vec<u8>,
+    /// What lies over the ground to walk on, which of them is over each tile (counted from 1, or no list at all), and what carries some of them up and down. See `crate::decks`.
+    pub decks: Vec<crate::decks::Deck>, pub deck_at: Vec<u16>, pub rafts: Vec<crate::decks::Raft>,
 }
+// Whole, and not as what a seed draws: a build that draws floors otherwise spoils no save.
+pack!(Floor {
+    seed, depth, w, h, tiles, flags, room_at, door_at, ceil, ground, rooms, doors, things, spawns, opened, start, exit, exit_room, toll, free_gems,
+    made,
+    nature, plan, over, soil, tall, treads, walls, decks, deck_at, rafts,
+});
 
 pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;
+    if k == Bars { return true; }
     matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac
         | Jar | Lodestone
-        | Post
+        | Post | Lamppost
         | Coffer
-        | Wonder | Oak | Pine | Birch)
+        | Wonder | Oak | Pine | Birch
+        | Bench | Elder | Well)
 }
 pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask
-    | ThingKind::Post
-    | ThingKind::Wonder) }
+    | ThingKind::Post | ThingKind::Lamppost
+    | ThingKind::Wonder
+    | ThingKind::Elder | ThingKind::Well) }
 /// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
 pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore
     | ThingKind::Sluice | ThingKind::Cleat
@@ -183,19 +236,26 @@ pub fn is_trap(k: ThingKind) -> bool { matches!(k, ThingKind::Spikes | ThingKind
 /// Somebody will want to lay a hand on it, so there must be somewhere to stand.
 fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | Key | Stand | Shopkeeper | Font | Lectern | Plate | Plinth | Stairs | Nest | Vein | Writing) }
 /// Comes apart under a blade or a ball, a little at a time.
-pub fn takes_blows(k: ThingKind) -> bool { is_breakable(k) || in_stone(k) }
+pub fn takes_blows(k: ThingKind) -> bool { is_breakable(k) || in_stone(k) || k == ThingKind::Elder }
 /// Stone, or in it: a blade has to be aimed at it, and only what breaks walls breaks it at once.
 pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Ore) }
 /// Has the roof on it, and brings it down.
 pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Post) }
-pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
+pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || crate::garden::is_garden(k) || matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
     | ThingKind::Jar | ThingKind::Lodestone
-    | ThingKind::Sluice | ThingKind::Cleat
+    | ThingKind::Sluice | ThingKind::Cleat | ThingKind::Lamppost | ThingKind::Bars
     | ThingKind::Coffer
     | ThingKind::Wonder
-    | ThingKind::Ledge | ThingKind::Bed) }
+    | ThingKind::Ledge | ThingKind::Bed
+    | ThingKind::Elder) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
+/// Burns in something made for it, whoever lit it.
+pub fn is_hearth(t: &Thing) -> bool { matches!(t.kind, ThingKind::Brazier | ThingKind::Forge | ThingKind::Cauldron) && t.on }
+/// The `state` of a hearth the player has seen to. The dungeon's own burn low until then.
+pub const TENDED: u8 = 1;
+/// Burns, and the player has lit it, trimmed it or worked at it.
+pub fn is_kept_fire(t: &Thing) -> bool { is_hearth(t) && t.state == TENDED }
 
 /// Nothing in play sets these since the relics that did are gone; the type goes too once every branch that passes it is in.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -222,7 +282,7 @@ impl Floor {
     pub fn ceil_at(&self, x: f32, y: f32) -> f32 { self.ceil[self.idx(x, y)] }
     pub fn ground_at(&self, x: f32, y: f32) -> f32 {
         let i = self.idx(x, y);
-        if self.slopes(i) { crate::land::rise(self.corners(x.floor() as i32, y.floor() as i32), x - x.floor(), y - y.floor()) } else { self.ground[i] }
+        if self.treads.is_empty() && self.soil.is_empty() { self.ground[i] } else { self.ground_in(i, x - x.floor(), y - y.floor()) }
     }
 
     /// The best of several layouts, every one of which passes its own audit. See `delve`.
@@ -256,23 +316,32 @@ impl Floor {
     /// Everywhere feet can go from the way in; `force` also breaks locks and cracked walls.
     pub fn reachable(&self, force: bool) -> Vec<bool> { self.flood(self.start, force, false).into_iter().map(|d| d < u16::MAX).collect() }
 
+    /// Everywhere without breaking a lock or setting foot on a trap.
+    pub(crate) fn careful(&self) -> Vec<bool> { self.flood(self.start, false, true).into_iter().map(|d| d < u16::MAX).collect() }
     /// `careful` never sets foot on a trap.
     fn flood(&self, from: (f32, f32), force: bool, careful: bool) -> Vec<u16> {
-        let mut out = vec![u16::MAX; self.tiles.len()];
+        let tiles = self.tiles.len();
+        let mut out = vec![u16::MAX; tiles + self.decks.len()];
         if careful { for t in &self.things { if is_trap(t.kind) { out[self.idx(t.x, t.y)] = u16::MAX - 1; } } }
         let s = self.idx(from.0, from.1);
         out[s] = 0;
         let mut q = VecDeque::from([s]);
         while let Some(i) = q.pop_front() {
+            let at = self.tile_of(i);
             for d in [1, -1, self.w, -self.w] {
-                let n = (i as i32 + d) as usize;
-                if out[n] != u16::MAX || self.flags[n] & SOLID != 0 { continue; }
-                let door = self.door_at[n];
-                if door >= 0 && !force && self.doors[door as usize].kind != DoorKind::Door && self.doors[door as usize].kind != DoorKind::Arch { continue; }
-                out[n] = out[i] + 1;
-                q.push_back(n);
+                let next = (at as i32 + d) as usize;
+                // The ground there, and a deck over it.
+                for n in std::iter::once(next).chain(self.deck_over(next).map(|k| tiles + k)) {
+                    if out[n] != u16::MAX || n < tiles && self.flags[n] & SOLID != 0 { continue; }
+                    if self.tall && self.feet(i, n) != crate::heights::Go::Walk { continue; }
+                    let door = self.door_at[next];
+                    if door >= 0 && !force && self.doors[door as usize].kind != DoorKind::Door && self.doors[door as usize].kind != DoorKind::Arch { continue; }
+                    out[n] = out[i] + 1;
+                    q.push_back(n);
+                }
             }
         }
+        out.truncate(tiles);
         for d in &mut out { if *d == u16::MAX - 1 { *d = u16::MAX; } }
         out
     }
@@ -340,8 +409,8 @@ impl Floor {
         for i in (0..self.tiles.len()).filter(|&i| self.tiles[i].open()) {
             let (g, c) = (self.ground[i], self.ceil[i]);
             let bad = if self.door_at[i] >= 0 && (g != 0. || c != DOOR_H && (c < DOOR_H || self.doors[self.door_at[i] as usize].kind != DoorKind::Arch)) { "uneven doorway" }
-                else if g.abs() > RELIEF || c - g < 2.5 || c > 6. { "floor or ceiling out of bounds" }
-                else if [i + 1, i + w].iter().any(|&j| self.tiles[j].open() && (self.ground[j] - g).abs() > STEP) { "step too high" }
+                else if !self.tall && g.abs() > RELIEF || c - g < 2.2 || !self.tall && c - g < 2.5 || c > if self.tall { 7.9 } else { 6. } { "floor or ceiling out of bounds" }
+                else if !self.tall && [i + 1, i + w].iter().any(|&j| self.tiles[j].open() && (self.ground[j] - g).abs() > STEP) { "step too high" }
                 else if [i + 1, i + w].iter().any(|&j| self.tiles[i] == Tile::Water && self.tiles[j] == Tile::Water && self.ground[j] != g) { "sloping water" }
                 else { continue };
             return no(format!("{bad} at {},{}", i % w, i / w));
@@ -403,5 +472,8 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
         spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![],
         nature: crate::nature::Nature::draw(seed, depth, w, h), over: vec![], soil: vec![],
         plan: Default::default(),
+        walls: Default::default(),
+        tall: false, treads: vec![],
+        decks: vec![], deck_at: vec![], rafts: vec![],
     }
 }

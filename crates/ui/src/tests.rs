@@ -53,7 +53,7 @@ fn finger(h: f32) -> f32 { if h < 300. { 30. } else { 40. } }
 #[test]
 fn every_button_is_tall_enough_for_a_finger() {
     let (atlas, _) = stage::atlas();
-    for (w, h) in SIZES.into_iter().chain([(844., 393.), (540., 1170.)]) { for name in ["title", "choose", "seed", "options", "records", "pause", "abandon", "satchel", "naming", "crossroads", "won", "lost", "forge", "forge_coals"] {
+    for (w, h) in SIZES.into_iter().chain([(844., 393.), (540., 1170.)]) { for name in ["title", "choose", "seed", "options", "records", "pause", "abandon", "satchel", "naming", "crossroads", "won", "lost", "forge", "forge_coals", "forge_arm"] {
         let mut sc = scene(name);
         let mut ui = Ui::new(&atlas);
         ui.finger = finger(h);
@@ -76,6 +76,15 @@ fn every_button_is_tall_enough_for_a_finger() {
 fn middle(_: f32, _: f32, _: f32) -> (f32, f32) { (180., 150.) }
 fn ctx(sc: &stage::Scene, w: f32, h: f32) -> Ctx<'_> {
     Ctx { w, h, time: 3., dt: 0.001, press: Press::default(), device: sc.device, world: sc.world.as_ref(), paused: sc.paused, view: View::default(), records: &sc.records, can_resume: true, version: "2.0.0", key_name: &stage::key_name, to_screen: &middle, can_exit: true, panel: sc.panel.as_ref(), tools: sc.panel.is_some() }
+}
+
+#[test]
+fn what_is_hard_is_stood_on() {
+    let mut w = scene("lost_told").world.unwrap();
+    for (s, says) in [(gem_matter::Stuff::Ice, "You stood on ice."), (gem_matter::Stuff::Oil, "You stood in lamp oil."), (gem_matter::Stuff::Water, "You stood in water.")] {
+        w.fate.losses.last_mut().unwrap().stood = Some(s);
+        assert!(crate::reckoning::cause(&w).contains(says), "{}", crate::reckoning::cause(&w));
+    }
 }
 
 /// A deed done with the last blow is said as the ending comes up. What ended the run, and what might have been done, are read all the same.
@@ -526,7 +535,7 @@ fn a_blow_reads_by_its_shape() {
         at.sort();
         at
     };
-    let all = [shape("mark_armour", None, true), shape("mark_armour", Some(Ev::Hit), true), shape("mark_armour", Some(Ev::Clang), true), shape("mark_loose", None, true), shape("mark_gone", None, true)];
+    let all = [shape("mark_armour", None, true), shape("mark_armour", Some(Ev::Hit), true), shape("mark_armour", Some(Ev::Clang), true), shape("mark_armour", Some(Ev::Skids), true), shape("mark_armour", Some(Ev::Crunch), true), shape("mark_loose", None, true), shape("mark_gone", None, true)];
     for (i, a) in all.iter().enumerate() { for b in &all[..i] { assert_ne!(a, b, "{i}"); } }
     for (name, kind) in [("mark_armour", Some(Ev::Clang)), ("mark_gone", None)] { assert_eq!(shape(name, kind, false), all[0], "switched off, {name} says nothing"); }
 }
@@ -562,6 +571,70 @@ fn the_handbook_is_leafed_through() {
     ui.log = Log::default();
     ui.frame(&ctx(&sc, 360., 640.), &mut sc.settings.clone(), &mut out);
     assert!(ui.log.lines.iter().any(|l| l.2.starts_with("Made of")), "{:?}", ui.log.lines);
+}
+/// How much there still is to find is nobody's business: no screen counts it, and what has not been met has no row that could
+/// be counted instead.
+#[test]
+fn nothing_counts_what_is_hidden() {
+    use stage::*;
+    let (atlas, _) = atlas();
+    let shown = |name: &str, learnt: Option<gem_core::learn::Learnt>, deeds: Option<Vec<Deed>>, more: Vec<Press>| {
+        let mut sc = scene(name);
+        if let Some(l) = learnt { sc.records.learnt = l; }
+        if let Some(d) = deeds { sc.records.deeds = d; }
+        sc.script.extend(more);
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        // Tall enough for every row to be drawn.
+        play(&mut ui, &mut sc, 960., 540., &mut out, |_, _| {});
+        let rows = ui.nav.all().iter().filter(|n| n.0 < 100).count();
+        (ui.log.lines.iter().map(|l| l.2.clone()).collect::<Vec<String>>(), rows)
+    };
+    let share = |l: &String| { let w: Vec<&str> = l.split_whitespace().collect(); w.windows(3).any(|w| w[1] == "of" && [w[0], w[2]].iter().all(|n| n.chars().next().is_some_and(|c| c.is_ascii_digit()))) };
+    assert!(share(&"Stuffs, 3 of 27".to_string()));
+    for name in ["handbook", "handbook_new", "handbook_wounds", "handbook_beast", "deeds", "records"] { let (l, _) = shown(name, None, None, vec![]); assert!(!l.iter().any(share), "{name}: {l:?}"); }
+    let (l, _) = shown("lost_told", None, None, vec![]);
+    assert!(l.iter().any(|l| l.ends_with(" pairs") || l == "1 pair") && !l.iter().any(|l| l.contains("pair") && share(l)), "{l:?}");
+
+    // As many rows as there are things known, and with nothing known a line about what will come there.
+    let known = scene("handbook").records.learnt;
+    let (l, rows) = shown("handbook", None, None, vec![]);
+    assert_eq!(rows, known.stuffs.len());
+    assert!(l.contains(&format!("Stuffs, {rows}")), "{l:?}");
+    for (turn, says) in [(vec![], "Whatever you see"), (vec![right()], "Whoever you come"), (vec![right(), right()], "Whatever a blow")] {
+        let (l, rows) = shown("handbook_new", None, None, turn);
+        assert!(rows == 0 && l.iter().any(|l| l.starts_with(says)), "{says}: {rows}, {l:?}");
+    }
+
+    // A deed about somebody is told once that somebody has been met, or it is done.
+    let name = |d: Deed| d.info().0.to_string();
+    let (l, rows) = shown("deeds", Some(Default::default()), Some(vec![Deed::Spiked]), vec![]);
+    for d in Deed::ALL.iter().copied() { assert_eq!(l.contains(&name(d)), d.about().is_none() || d == Deed::Spiked, "{d:?}"); }
+    assert_eq!(rows, Deed::ALL.iter().filter(|d| d.about().is_none()).count() + 1);
+    let (_, rows) = shown("deeds", Some(gem_core::learn::Learnt::everything()), Some(vec![]), vec![]);
+    assert_eq!(rows, Deed::ALL.len());
+    // Whoever is named in one is whom it is about.
+    for d in Deed::ALL.iter().copied() { for k in gem_core::tries::MOBS {
+        let n = crate::satchel::heading(&crate::pages::beast(k));
+        if d.info().1.split(|c: char| !c.is_alphabetic()).any(|w| w == n) { assert!(d.about().is_some_and(|a| a == k || a == gem_core::map::MobKind::Crown), "{d:?} gives {n} away"); }
+    } }
+}
+/// The satchel tells of a pair of relics from the first half on, and not before.
+#[test]
+fn a_pair_is_told_once_there_is_half_of_it() {
+    let (atlas, _) = stage::atlas();
+    let told = |relics: Vec<Relic>| {
+        let mut sc = scene("satchel");
+        sc.world.as_mut().unwrap().player.relics = relics;
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
+        let l: Vec<String> = ui.log.lines.iter().map(|l| l.2.clone()).collect();
+        (Pair::ALL.iter().copied().filter(|p| l.iter().any(|l| l == p.name())).collect::<Vec<_>>(), l.iter().any(|l| l == "Relics"))
+    };
+    assert!(told(vec![]) == (vec![], false));
+    for &p in Pair::ALL {
+        for r in p.of() { assert!(told(vec![r]) == (vec![p], true), "{}", r.info().name); }
+        assert!(told(p.of().to_vec()) == (vec![p], true), "{}", p.name());
+    }
 }
 /// What is known is said where it would work, and with the marks off it is not.
 #[test]
@@ -604,6 +677,12 @@ fn the_table_at_the_anvil_asks_for_what_was_chosen() {
     // Leaving goes straight back to the game.
     assert_eq!(drive("forge", vec![Press { back: true, ..Press::default() }]).1, vec![Action::Pause(false)]);
     assert!(matches!(drive("forge_coals", vec![ok()]).1[..], [Action::Work(Work::Mend { .. })]));
+
+    // The arm stands under the edges, and the hand under that.
+    let arm = |k: usize| drive("forge_arm", { let mut v = vec![down(); k]; v.push(ok()); v }).1;
+    let edges = Stuff::ALL.into_iter().filter(|s| s.hone().is_some()).count();
+    assert_eq!(arm(edges), vec![Action::Work(Work::Mould(Stuff::Iron)), Action::Pause(false)]);
+    assert_eq!(arm(edges + 1), vec![Action::Work(Work::Heat), Action::Pause(false)]);
 
     let (atlas, _) = stage::atlas();
     for (w, h) in SIZES {

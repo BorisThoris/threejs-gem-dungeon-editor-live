@@ -38,10 +38,11 @@ impl Camera {
     pub fn follow(&mut self, w: &World, view: View, alpha: f32, dt: f32, bob: bool) {
         let p = &w.player;
         let (x, y) = (mix(p.px, p.x, alpha), mix(p.py, p.y, alpha));
-        let ground = w.floor.ground_at(x, y);
+        let ground = if w.floor.tall { mix(p.pz, p.z, alpha) } else { w.floor.ground_at(x, y) };
         if !self.placed || (x - self.eye[0]).hypot(y - self.eye[1]) > 4. { (self.placed, self.ground, self.yaw, self.pitch, self.fall) = (true, ground, view.yaw, view.pitch, 0.); }
         let k = |rate: f32| 1. - (-dt * rate).exp();
-        self.ground += (ground - self.ground) * k(14.);
+        // Steps are smoothed over; a fall is not.
+        self.ground += (ground - self.ground) * k(if p.vz != 0. { 45. } else { 14. });
         if dt > 0. {
             let to = (turn(self.yaw, view.yaw) / dt, (view.pitch - self.pitch) / dt);
             self.swing.0 += (to.0.clamp(-9., 9.) - self.swing.0) * k(12.);

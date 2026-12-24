@@ -10,7 +10,7 @@ use crate::place::{Purpose, Shape};
 use crate::rng::Rng;
 use crate::support::{Load, On, Rest};
 use crate::tuning::form::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 mod worn;
 pub use worn::{Bend, Bite, Nick};
@@ -98,6 +98,8 @@ impl Form {
             let roof = holds_roof(t.kind);
             if roof || is_hung(t.kind) || matches!(t.kind, ThingKind::Web | ThingKind::Bars | ThingKind::Sac) { pin(t.x.floor() as i32, t.y.floor() as i32, roof); }
         }
+        // Steps are cut to the walls beside them.
+        for i in 0..f.treads.len() { if f.treads[i] > 0 { pin(i as i32 % w, i as i32 / w, true); } }
         // Ground that nobody made, as `render/caves.rs` draws it. Its roof is its own.
         let wild = |x: i32, y: i32| !f.soil.is_empty() && f.soil[id(x, y)] != Soil::Built;
         form.bends(f, &shut);
@@ -206,6 +208,21 @@ impl Form {
         let (line, from, t) = (if down { x } else { y }.round() as i32, along.floor() as i32, along - along.floor());
         let [a, b] = [from, from + 1].map(|s| if down { self.offset(line, s, z) } else { self.offset(s, line, z) });
         [0, 1].map(|k| [x, y][k] + (a[k] as f32 + (b[k] as f32 - a[k] as f32) * t) / UNIT)
+    }
+    /// These tiles stand upright and square after all, and every wall that meets them does so there.
+    pub fn upright(mut self, tiles: &[(i32, i32)]) -> Form {
+        let wide = self.w + 1;
+        let corners: BTreeSet<i32> = tiles.iter().flat_map(|(x, y)| [0, 1, wide, wide + 1].map(|c| y * wide + x + c)).collect();
+        // A bite is cut at both of its ends, so it goes when one of them does.
+        let w = self.w;
+        self.bites.retain(|i, _| { let (x, y) = (i / 4 % w, i / 4 / w); let c = y * wide + x; ![[c, c + wide], [c, c + 1], [c + 1, c + wide + 1], [c + wide, c + wide + 1]][(i % 4) as usize].iter().any(|c| corners.contains(c)) });
+        for i in corners {
+            self.more.remove(&i);
+            self.nicks.remove(&i);
+            self.knots[i as usize][2] += hung(self.at[i as usize].sag);
+            self.at[i as usize] = Corner::default();
+        }
+        self
     }
     /// Less of it all, for looking at how much is enough. 0 to 1.
     pub fn scaled(mut self, by: f32) -> Form {

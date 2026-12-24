@@ -192,6 +192,10 @@ impl Fx {
             Ev::Whet => { self.burst(EMBER, 10, x, y, 0.9, 0.9, 1.2); self.burst(SPARK, 14, x, y, 1., 3., 2.); self.flash(x, y, 0.9, 3., [2., 1.2, 0.5], 0.3); }
             // Sparks where there would have been blood.
             Ev::Plated => { self.burst(SPARK, 22, x, y, e.h, 4., 3.); self.flash(x, y, e.h, 2., [4., 2.6, 1.1], 0.12); self.shake(0.35); cam.recoil(-0.8); }
+            // Splinters and a few sparks off the rim. The player's own is felt.
+            Ev::Blocked => { self.burst(SPARK, 8, x, y, e.h, 3., 2.); self.puff(x, y, e.h, 2., 5., 0.5, 0.4, [150, 128, 100], 0.25); if e.mob.is_none() { self.shake(0.25); cam.recoil(-0.6); } }
+            Ev::Splits => { self.burst(SPARK, 10, x, y, e.h, 3.5, 3.); for _ in 0..5 { self.puff(x, y, e.h, 2., 5., 0.7, 0.5, [150, 128, 100], 0.3); } if e.mob.is_none() { self.shake(0.3); } }
+            Ev::Snaps => { self.burst(SPARK, 26, x, y, e.h, 5., 4.); self.flash(x, y, e.h, 2.2, [5., 3.4, 1.5], 0.12); if e.mob.is_none() { self.shake(0.3); } }
             Ev::Crack => { self.burst(PANE, 14, x, y, 1.1, 2., 1.6); self.shake(0.12); }
             Ev::Rearm => self.burst(DUST, 6, x, y, e.h, 0.8, 0.5),
             Ev::Chip => for _ in 0..(e.cells / 40).clamp(2, 5) { self.puff(x, y, e.h, 2., 5., 0.55, 0.4, [150, 128, 100], 0.2); },
@@ -224,6 +228,7 @@ impl Fx {
             Ev::BossDead => { self.burst(EMBER, 200, x, y, 1.8, 7., 6.); self.burst(CHIP, 80, x, y, 2., 5., 7.); self.flash(x, y, 2., 12., [5., 2.4, 1.], 1.2); self.glare = 0.7; self.shake(1.); }
             Ev::CrownLoses => { self.burst(SPARK, 50, x, y, 2., 5., 4.); self.burst(EMBER, 40, x, y, 1.8, 3., 4.); self.flash(x, y, 2., 8., [2.6, 1.2, 0.4], 0.4); self.shake(0.6); }
             Ev::CrownReels => { self.burst(DUST, if n > 0.5 { 50 } else { 24 }, x, y, 0.2, 5., 1.8); self.burst(CHIP, if n > 0.5 { 40 } else { 10 }, x, y, 0.8, 4., 4.); self.shake(if n > 0.5 { 0.9 } else { 0.4 }); }
+            Ev::Knock => self.burst(SPARK, 3, x, y, e.h, 1.4, 0.8),
             Ev::WardenStep => { self.burst(DUST, 6, x, y, 0.05, 1.6, 0.8); self.shake(if n > 0.5 { 0.10 } else { 0.05 }); }
             Ev::WardenSpots => { self.ring(x, y, 0.3, 2.6, 0.5, [255, 70, 30], 1.6); self.shake(0.3); }
             // Dust from under it, before it comes.
@@ -243,12 +248,19 @@ impl Fx {
             Ev::Lands => { self.burst(DUST, 40, x, y, 0.5, 3., 1.6); self.burst(CHIP, 24, x, y, 0.4, 3., 3.); self.shake(0.8); }
             Ev::TrapBreaks | Ev::TrapJams | Ev::BarsGive => { self.burst(SPARK, 8, x, y, 0.3, 2.2, 2.); self.burst(DUST, 6, x, y, 0.2, 1.4, 0.8); self.shake(0.12); }
             Ev::PanMoves => self.burst(DUST, 8, x, y, 0.05, 1.1, 0.5),
+            Ev::Clatter if e.n != gem_core::beings::TREADS => { self.burst(DUST, 12, x, y, 0.1, 1.4, 1.2); self.burst(CHIP, 5, x, y, 0.5, 1.4, 1.6); }
+            Ev::Clatter => self.burst(DUST, 3, x, y, 0.05, 0.8, 0.4),
+            Ev::Seethe if e.n == gem_core::beings::TREADS => self.burst(EMBER, 2, x, y, 0.05, 0.8, 0.6),
+            Ev::Seethe if e.n == gem_core::beings::OWN => { self.burst(CHIP, 16, x, y, 0.6, 1.8, 1.8); self.burst(DUST, 12, x, y, 0.6, 1.4, 1.); self.shake(0.12); }
+            Ev::Seethe => { self.burst(EMBER, 18, x, y, 0.8, 2.4, 2.4); self.burst(SPARK, 10, x, y, 0.8, 3., 2.6); }
             Ev::BoneRise => { self.burst(DUST, 14, x, y, 0.1, 1.2, 1.2); self.burst(CHIP, 6, x, y, 0.1, 1.2, 2.6); }
             Ev::Reap => self.burst(LEAF, (4. + n * 0.6).min(30.) as usize, x, y, 0.35, 2., 2.2),
             Ev::Swell => self.ring(x, y, 0.2, SPORES, CAP_SWELLS, [240, 130, 90], 0.7),
             Ev::Burst => { self.burst(SPORE, 60, x, y, 0.5, 2.6, 1.); for _ in 0..12 { let (a, r) = (self.span(-PI, PI), self.span(0.1, 1.1)); self.puff(x + a.cos() * r, y + a.sin() * r, 0.4, 6., 15., 1.6, 0.6, [196, 150, 110], 0.25); } self.shake(0.08); }
             Ev::HarrierDive => self.ring(x, y, 1.1, 0.3, 0.5, [255, 90, 60], 1.2),
             Ev::BatsBurst => self.burst(DUST, 20, x, y, 1.9, 1.8, 0.),
+            // A drop out of the roof: a small ring where it went in, a few specks where it was stopped.
+            Ev::Drip => if e.n as usize == gem_matter::Stuff::Water as usize { self.ring(x, y, 0.04, 0.5, 0.8, [130, 190, 210], 0.3); } else { self.burst(WATER, 3, x, y, e.h.max(0.04), 0.5, 1.2); },
             Ev::ToadPlop => { self.burst(WATER, 14, x, y, 0.05, 1.6, 3.4); self.ring(x, y, 0.1, 1.2, 0.9, [130, 190, 210], 0.4); }
             Ev::ThiefTakes => self.burst(GEMLIT, 14, x, y, 0.8, 2.6, 2.),
             Ev::SentrySees => self.ring(x, y, 0.3, 1.4, 0.35, [255, 190, 80], 1.4),

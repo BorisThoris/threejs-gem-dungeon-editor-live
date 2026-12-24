@@ -413,7 +413,9 @@ macro_rules! all { ($of:ident: $($k:ident)*) => { { let _asks = |k: $of| match k
 #[test]
 fn everybody_and_everything_there_is_has_a_page() {
     let all = Learnt::everything();
-    for k in all!(MobKind: Warden Harrier Bonehand Rat Moth Bats Toad Cutpurse Sentry Keeper Reaper Crown Wisp Husk Louse Stoat Golem Clockwork Slime Gob Olm Chiton Smith Lamplighter Watcher Draft Wick) {
+    for k in all!(MobKind: Warden Harrier Bonehand Rat Moth Bats Toad Cutpurse Sentry Keeper Reaper Crown Wisp Husk Louse Stoat Golem Clockwork Slime Gob Olm Chiton Smith Lamplighter Watcher Cinder Prism Briar Mimic Draft Wick) {
+        // One that nobody can meet yet.
+        if !changes::about(k) { println!("no page yet: {k:?}"); continue; }
         assert_eq!(codex::has_page(k), !folk::is(k) && k != MobKind::Draft, "{k:?}");
         if k == MobKind::Draft { continue; }
         if folk::is(k) { assert!(MOBS.contains(&k) && !all.did(k, Done::Seen), "{k:?} is somebody, and in the book"); continue; }
@@ -423,7 +425,7 @@ fn everybody_and_everything_there_is_has_a_page() {
         assert!(ether::parts(k) || a.organs.is_empty() && a.bleeds.is_none() && !a.hard, "{k:?} is missing from `parts`");
         for o in a.organs { assert!(all.lost.contains(&(k, o.can)), "{k:?} {:?}", o.can); }
     }
-    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void) {
+    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void Glimmer) {
         assert!(all.stuffs.contains(&s), "{s:?}");
         // A row of the bank that nothing is made of yet.
         if !codex::there(s) { println!("no page yet: {s:?}"); continue; }

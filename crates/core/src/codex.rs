@@ -33,7 +33,7 @@ fn built(s: Stuff) -> bool {
     OF.get_or_init(|| { let mut v = vec![false; Stuff::ALL.len()]; for &f in gem_matter::Figure::ALL { for p in &plan(f).slots { v[p.stuff as usize] = true; } } v })[s as usize]
 }
 /// Whether a creature has a page. People have none: nobody takes notes on whom they talk to. Nor has whom only the lab has.
-pub fn has_page(k: MobKind) -> bool { !crate::folk::is(k) && crate::kept::abroad(k) }
+pub fn has_page(k: MobKind) -> bool { !crate::folk::is(k) && crate::changes::about(k) && crate::kept::abroad(k) }
 /// Whether there is any of it to be found. The bank may have a row before anything is made of it, and that has no page yet.
 pub fn there(s: Stuff) -> bool { built(s) || s.row().flow.is_some() || s.row().grows.is_some() || bank::MEETINGS.iter().any(|m| concerns(s, m)) }
 /// The rows of `MEETINGS` a page has something to say about: what the stuff is in, and what leaves it behind.
@@ -100,6 +100,14 @@ pub(crate) fn food_word(f: Food) -> String { match f { Food::Lying(s) | Food::Gr
 /// was done to it (`Done`), and rows of `APPETITES`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Seen { did: Vec<(u8, u8)>, deeds: Vec<(u8, u8)>, ate: Vec<u8> }
+crate::pack::pack!(Seen { did, deeds, ate });
+impl Seen {
+    /// Every number stands for something there is: `Learnt::codex_watch` does not ask.
+    pub(crate) fn sane(&self) -> bool {
+        let both = |v: &[(u8, u8)], a: usize, b: usize| v.iter().all(|p| (p.0 as usize) < a && (p.1 as usize) < b);
+        both(&self.did, Stuff::ALL.len(), Trait::ALL.len()) && both(&self.deeds, MOBS.len(), Done::ALL.len()) && self.ate.iter().all(|i| (*i as usize) < APPETITES.len())
+    }
+}
 
 /// What a creature is made of, off its blueprint.
 #[derive(Clone, Debug, Default)]
@@ -311,3 +319,22 @@ impl World {
 }
 /// Whether what is in a thing can be told by the look of it: every one of its kind holds the same.
 fn plain(t: &Thing) -> bool { let is = crate::props::holds(t); (1..=3).all(|n| crate::props::holds(&Thing { n, ..t.clone() }) == is) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A save can say anything, and `Learnt::codex_watch` looks these numbers up without asking.
+    #[test]
+    fn a_save_cannot_name_what_there_is_not() {
+        let back = |codex: Seen| { let mut w = World::new(3, crate::data::Delver::ALL[0]); w.codex = codex; World::save_unpack(&w.save_pack()).0 };
+        let (stuffs, traits, beasts, deeds, rows) = (Stuff::ALL.len() as u8, Trait::ALL.len() as u8, MOBS.len() as u8, Done::ALL.len() as u8, APPETITES.len() as u8);
+        let last = Seen { did: vec![(stuffs - 1, traits - 1)], deeds: vec![(beasts - 1, deeds - 1)], ate: vec![rows - 1] };
+        let w = back(last.clone()).expect("the last of each is one");
+        assert_eq!(w.codex, last);
+        Learnt::default().codex_watch(&w);
+        for did in [(stuffs, 0), (0, traits)] { assert!(back(Seen { did: vec![did], ..Default::default() }).is_none(), "{did:?}"); }
+        for deed in [(beasts, 0), (0, deeds)] { assert!(back(Seen { deeds: vec![deed], ..Default::default() }).is_none(), "{deed:?}"); }
+        assert!(back(Seen { ate: vec![rows], ..Default::default() }).is_none());
+    }
+}

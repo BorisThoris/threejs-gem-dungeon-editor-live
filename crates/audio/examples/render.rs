@@ -117,7 +117,7 @@ fn main() {
         for on in [Stuff::Flesh, Stuff::Bone, Stuff::Iron, Stuff::Stone, Stuff::Wood, Stuff::Ice] { for (q, by, force) in [("sword", Stuff::Iron, 0.6), ("axe", Stuff::Iron, 0.9), ("fist", Stuff::Flesh, 0.3)] { variants.push((format!("hit_{on:?}_{q}"), Ev::Hit, Touch { on, by, size: 0.4, force, ..Touch::default() }.pack(), 1, 1.)); } }
         for on in [Stuff::Wood, Stuff::Iron, Stuff::Stone] { variants.push((format!("lid_{on:?}"), Ev::Chest, Touch { on, by: Stuff::Iron, size: 0.5, force: 0.5, ..Touch::default() }.pack(), 1, 1.)); }
         for (on, by) in [(Stuff::Stone, Stuff::Stone), (Stuff::Stone, Stuff::Wood), (Stuff::Iron, Stuff::Stone), (Stuff::Wood, Stuff::Wood)] { variants.push((format!("drag_{by:?}_on_{on:?}"), Ev::PieceDown, Touch { on, by, state: State::Dragged, size: 0.7, force: 0.3, ..Touch::default() }.pack(), 1, 1.)); }
-        for (w, ev) in [("golem", Ev::Grind), ("clockwork", Ev::Ratchet), ("slime", Ev::Slosh)] { for n in 0..5 { variants.push((format!("{w}_{n}"), ev, n as f32, 1, 1.)); } }
+        for (w, ev) in [("golem", Ev::Grind), ("clockwork", Ev::Ratchet), ("slime", Ev::Slosh), ("cinder", Ev::Seethe)] { for n in 0..5 { variants.push((format!("{w}_{n}"), ev, n as f32, 1, 1.)); } }
         for n in [5., 40., 300.] { variants.push((format!("arc_{n}"), Ev::Arc, n, 1, 1.)); }
         for i in 0..=6 { variants.push((format!("gem_alarm{i}"), Ev::Gem, 1., 1, i as f32)); }
         for (name, ev, n, biome, alarm) in variants {
@@ -135,7 +135,7 @@ fn main() {
         let mut a = Audio::new(SR, 7);
         let mut out = vec![];
         for i in 0..10 { a.apply(Cmd::Scene(Scene { ether: i as f32 / 9., ..base })); a.apply(Cmd::Play { ev: Ev::Unravel, n: 4., at: HERE }); seconds(&mut a, &mut out, 0.45); }
-        for i in 0..6 { a.apply(Cmd::Scene(Scene { ether: 1. - i as f32 / 6., ..base })); a.apply(Cmd::Play { ev: Ev::Pull, n: 1.5, at: Place { gain: 0.8, pan: -0.85, cut: 9000., wet: 0.3 } }); seconds(&mut a, &mut out, 0.4); }
+        for i in 0..6 { a.apply(Cmd::Scene(Scene { ether: 1. - i as f32 / 6., ..base })); a.apply(Cmd::Play { ev: Ev::Pull, n: 1.5, at: Place { gain: 0.8, pan: -0.85, cut: 9000., wet: 0.3, late: 0. } }); seconds(&mut a, &mut out, 0.4); }
         seconds(&mut a, &mut out, 1.);
         save(&dir, "ether_fills_and_goes", &out);
         // Runs of the same: what a fight, a burst pool and a row of barrels send.
@@ -149,7 +149,7 @@ fn main() {
         // Ten seconds of a stream, a handful at a time, as the game sends it.
         let mut a = Audio::new(SR, 7);
         let mut out = vec![];
-        for i in 0..66 { a.apply(Cmd::Scene(Scene { ether: i as f32 / 66., ..base })); a.apply(Cmd::Play { ev: Ev::Unravel, n: 0.6, at: Place { gain: 0.8, pan: 0.3, cut: 20000., wet: 0.25 } }); seconds(&mut a, &mut out, 0.15); }
+        for i in 0..66 { a.apply(Cmd::Scene(Scene { ether: i as f32 / 66., ..base })); a.apply(Cmd::Play { ev: Ev::Unravel, n: 0.6, at: Place { gain: 0.8, pan: 0.3, cut: 20000., wet: 0.25, late: 0. } }); seconds(&mut a, &mut out, 0.15); }
         seconds(&mut a, &mut out, 1.);
         save(&dir, "ether_stream", &out);
     }
@@ -206,12 +206,20 @@ fn main() {
             save(&dir, name, &out);
             println!("    {name}: most voices {most}");
         }
+        // A roof that warned, and holds.
+        {
+            let mut a = Audio::new(SR, 7);
+            a.apply(Cmd::Scene(base));
+            let mut out = vec![];
+            for (ev, force, secs) in [(Ev::Creak, 1.2 / gem_audio::touch::GIVES, 2.), (Ev::Holds, 0.5, 3.)] { a.apply(Cmd::Play { ev, n: Touch { on: Stuff::Stone, by: Stuff::Stone, size: 0.9, force, ..Touch::default() }.pack(), at: HERE }); seconds(&mut a, &mut out, secs); }
+            save(&dir, "roof_warns_and_holds", &out);
+        }
         // What it says on its way: five stuffs, each further and further gone.
         for s in [Stuff::Wood, Stuff::Iron, Stuff::Stone, Stuff::Gem, Stuff::Ice] {
             let mut a = Audio::new(SR, 7);
             a.apply(Cmd::Scene(base));
             let mut out = vec![];
-            for gone in [0.4, 0.6, 0.8, 0.99] { a.apply(Cmd::Play { ev: Ev::Groan, n: Touch { on: s, by: Stuff::Stone, force: gone, ..Touch::default() }.pack(), at: HERE }); seconds(&mut a, &mut out, 2.); }
+            for gone in [0.4, 0.6, 0.8, 0.95] { a.apply(Cmd::Play { ev: Ev::Groan, n: Touch { on: s, by: Stuff::Stone, force: gone, ..Touch::default() }.pack(), at: HERE }); seconds(&mut a, &mut out, 2.); }
             save(&dir, &format!("groan_{s:?}").to_lowercase(), &out);
         }
     }

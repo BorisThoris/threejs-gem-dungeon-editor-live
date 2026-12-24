@@ -2,23 +2,33 @@
 //! `World` to a `Scene`, a small plain value that crosses to the audio callback once a frame and that tests can write
 //! by hand.
 
+#[path = "around.rs"]
+pub mod around;
+use crate::answers;
+use crate::taps::{TAPS, Tap};
 use crate::held::{HUMS, Hum, Level, OFF};
 use crate::score::{Cue, Piece};
 use crate::voice::Place;
 use gem_core::map::{Floor, MobKind, OPAQUE, ThingKind, Tile};
-use gem_core::nav::{self, FAR, Field};
+use gem_core::nav::{self, Field};
+use gem_core::soundway::Soundway;
+use gem_core::tuning::soundway::{EARSHOT, FAST, SPECKS};
 use gem_core::tuning::{ALARM_MAX, ether::ETHER_MAX, BOMB_FUSE, SENTRY_PATIENCE, heat_band};
 use gem_core::ether::Mind;
 use gem_matter::Stuff;
+use gem_matter::swallows::Bands;
 use gem_core::{LightKind, Mode, Phase, View, World};
 
 /// The room's own sound: seconds to die away, the corner its walls damp above, and how much of it there is.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Room { pub t60: f32, pub damp: f32, pub wet: f32 }
+pub struct Room { pub t60: f32, pub damp: f32, pub wet: f32, /// Seconds that what is low takes: walls of board keep it, walls of stone do not.
+    pub low: f32 }
+impl Default for Room { fn default() -> Room { around::OPEN } }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Scene {
-    pub held: [Level; HUMS], pub room: Room, pub cue: Cue, /// gem_core::map::Biome as a number.
+    pub held: [Level; HUMS], pub room: Room, /// What the nearest faces give back first.
+    pub taps: [Tap; TAPS], pub cue: Cue, /// gem_core::map::Biome as a number.
     pub biome: u8, pub alarm: f32, /// How full the player is of ether, 0..1.
     pub ether: f32,
     /// The world is running: false when paused, or when there is none.
@@ -27,16 +37,21 @@ pub struct Scene {
 }
 impl Scene {
     pub fn empty() -> Scene {
-        Scene { held: [OFF; HUMS], room: Room { t60: 1., damp: 4000., wet: 0.5 }, cue: Cue { piece: Piece::Title, tension: 0., chase: false, fight: false, rage: false }, biome: 1, alarm: 0., ether: 0., live: false, paused: false, volume: 1., music: 1. }
+        Scene { held: [OFF; HUMS], room: Room { t60: 1., damp: 4000., wet: 0.5, low: 1. }, taps: [Tap::default(); TAPS], cue: Cue { piece: Piece::Title, tension: 0., chase: false, fight: false, rage: false }, biome: 1, alarm: 0., ether: 0., live: false, paused: false, volume: 1., music: 1. }
     }
 }
 
-/// The player's ears: remembers how far sound has to walk, so it is worked out ten times a second and not per event.
+/// The player's ears. How sound gets to them is worked out ten times a second and not per event.
 #[derive(Default)]
-pub struct Ears { walk: Field, deaf: Vec<bool>, floor: (u32, u32, i32), stale: f32, chase: f32, fight: f32, at: (f32, f32), yaw: f32,
+pub struct Ears { /// How sound gets to them, from every place on the floor.
+    pub way: Soundway, /// Where each tile seems to be heard from, by the last few times together: nothing leaps from ear to ear.
+    seem: Vec<(f32, f32)>, /// The open ways to other rooms, whose answers come along them.
+    walk: Field, deaf: Vec<bool>, floor: (u32, u32, i32), stale: f32, chase: f32, fight: f32, at: (f32, f32), yaw: f32,
     /// Frames until the loose grains are gone through again, and the tiles round the player they are sorted into.
     sift: u32, tiles: Vec<Heap>, corner: (i32, i32), fallen: Heap, /// Where most of the creeping ones are, and where the falling ones have just come to rest.
-    swarms: [Heap; 3], rain: Heap }
+    swarms: [Heap; 3], rain: Heap, /// What the place answers, and which faces of it first.
+    around: Room, faces: [answers::Echo; TAPS], /// What each room answers by itself, how much of the floor could not be seen through then, and seconds until it is asked again.
+    says: Vec<Room>, shut: usize, asks: f32 }
 
 /// Some grains in one place: how many, the middle of them, and the share that the lantern holds still.
 #[derive(Clone, Copy, Default, Debug)]
@@ -51,47 +66,98 @@ impl Heap {
 const SLICES: u32 = 12;
 const WIDE: i32 = 23;
 
-/// How far down a corridor anything can be heard at all, in tiles.
-const EARSHOT: u16 = 44;
+/// Seconds between two times that every room is asked what it answers, if nothing has opened or shut.
+const ASKS: f32 = 3.;
+/// How many tiles down a passage another room still answers.
+const ANSWERS: u16 = 44;
+
+/// What gets here only by being thrown back or round a corner has lost its edge: the corner of what is left, and what is
+/// left of its loudness.
+const ROUND: (f32, f32) = (5200., 0.75);
+/// Straight through the rock: as far as so many times the way and so many tiles more, what is left of its loudness, and the
+/// corner. It is heard that way where every other is longer.
+const ROCK: (f32, f32, f32, f32) = (1.1, 12., 0.5, 500.);
+/// How much of where a tile seems to be heard from is the newest.
+const TURNS: f32 = 0.35;
+
+/// The corner, in Hz, of the voices' two soft poles that take as much more of each band than of the one below it as the way
+/// here has. In sight, only the edge goes.
+fn dulled(left: &Bands, straight: bool) -> f32 {
+    let of = |low: f32, high: f32, hz: f32| {
+        let r = (high / low.max(1e-6)).clamp(0., 1.).sqrt();
+        // (1 + u) / (1 + 16 u) = r, where u is the square of the lower band over the corner.
+        if r >= 0.999 { 20000. } else { hz / ((1. - r) / (16. * r - 1.).max(1e-3)).sqrt() }
+    };
+    let edge = of(left[1], left[2], 1000.);
+    if straight { edge } else { edge.min(of(left[0], left[1], 250.)) }.clamp(300., 20000.)
+}
 
 impl Ears {
-    fn attend(&mut self, f: &Floor, x: f32, y: f32, yaw: f32, dt: f32) {
+    fn attend(&mut self, w: &World, yaw: f32, dt: f32) {
+        let (f, x, y) = (&w.floor, w.player.x, w.player.y);
         self.at = (x, y);
         self.yaw = if yaw.is_finite() { yaw } else { 0. };
         self.stale -= dt;
         let key = (f.seed, f.depth, f.w);
         if self.stale > 0. && key == self.floor { return; }
-        if key != self.floor { self.walk = Field::new(f); self.floor = key; }
+        if key != self.floor { self.seem.clear(); self.walk = Field::new(f); self.floor = key; self.asks = 0.; }
         self.stale = 0.1;
+        // What would get from here to there gets from there to here: one noise at the ears answers for all others.
+        // With as many specks as a near one has: it is asked ten times a second, and by things close by.
+        self.way.sends(w, x, y, EARSHOT, SPECKS);
+        self.seem.resize(f.tiles.len(), (0., 0.));
+        for (was, now) in self.seem.iter_mut().zip(self.way.ways()) {
+            let Some(now) = now else { *was = (0., 0.); continue };
+            let k = if *was == (0., 0.) { 1. } else { TURNS };
+            *was = (was.0 + (now.0 - was.0) * k, was.1 + (now.1 - was.1) * k);
+        }
         self.deaf.clear();
         self.deaf.extend(f.flags.iter().map(|g| g & OPAQUE != 0));
-        self.walk.flood(x, y, &self.deaf, EARSHOT);
+        self.walk.flood(x, y, &self.deaf, ANSWERS);
+        // It goes over the whole floor: when a door moves or a wall falls, and now and then for what has been carried about.
+        let shut = self.deaf.iter().filter(|d| **d).count();
+        self.asks -= 0.1;
+        if self.asks <= 0. || shut != self.shut { (self.asks, self.shut, self.says) = (ASKS, shut, answers::rooms(f).iter().map(answers::tuned).collect()); }
+        self.around = around::around(f, &self.walk, usize::try_from(f.room_of(x, y)).ok(), &self.says);
+        self.faces = answers::faces(f, x, y);
     }
 
-    /// How something at (x, y) reaches the player: straight, round corners and down passages, or through stone.
+    /// How something at (x, y) reaches the player: straight, thrown back and round corners, or through what is shut.
     /// `reach` is the distance at which it has halved.
     pub fn hear(&self, f: &Floor, x: f32, y: f32, reach: f32) -> Place {
         let (dx, dy) = (x - self.at.0, y - self.at.1);
         let d = dx.hypot(dy);
+        // What is in a wall or a post is heard from beside it, and a place on an edge from both of its sides.
+        const BESIDE: [(f32, f32); 5] = [(0., 0.), (0.6, 0.), (-0.6, 0.), (0., 0.6), (0., -0.6)];
+        let near = BESIDE.map(|o| (self.way.heard(f, x + o.0, y + o.1), self.seem.get(f.idx(x + o.0, y + o.1)).copied().unwrap_or_default()));
+        let h = near.iter().min_by(|a, b| a.0.far.total_cmp(&b.0.far)).unwrap_or(&near[0]).0;
+        // And a wall is in sight if a face of it is.
+        let sight = |o: &(f32, f32)| nav::clear(f, self.at.0, self.at.1, x + o.0, y + o.1, false);
+        let straight = d < 0.8 || if f.tile(x, y).open() { sight(&BESIDE[0]) } else { BESIDE[1..].iter().any(|o| f.tile(x + o.0, y + o.1).open() && sight(o)) };
+        let rock = !straight && d * ROCK.0 + ROCK.1 < h.far;
+        // Where it seems to come from is the middle of all the ways there. The less they agree, the less it has a side.
+        let (mut bx, mut by, mut all) = (0., 0., 1e-6);
+        for (n, to) in near.iter().filter(|n| n.0.far.is_finite()) { let k = 1. / (1. + n.far - h.far); bx += to.0 * k; by += to.1 * k; all += k; }
+        // It is where it is if nothing is between; else it comes from the doorway, or from whatever threw it here.
+        let (ex, ey) = if straight || rock || h.far.is_infinite() { (dx, dy) } else { (bx / all * d, by / all * d) };
         // Which ear, and how far behind. Close enough to touch, a sound is all round you.
         let (sin, cos) = self.yaw.sin_cos();
         let near = d + 0.5;
-        let (ahead, side) = ((dx * cos + dy * sin) / near, (dy * cos - dx * sin) / near);
+        let (ahead, side) = ((ex * cos + ey * sin) / near, (ey * cos - ex * sin) / near);
         let (pan, behind) = (0.92 * side, (-ahead).max(0.));
-        let walk = [(0., 0.), (0.6, 0.), (-0.6, 0.), (0., 0.6), (0., -0.6)].iter().map(|o| self.walk.at(x + o.0, y + o.1)).min().unwrap_or(FAR);
-        let (far, cut, keep) = if d < 0.8 || nav::clear(f, self.at.0, self.at.1, x, y, false) {
-            (d, (22000. - 650. * d).max(9000.), 1.)
-        } else if walk != FAR {
-            // An open way round: it comes duller the more of its journey was corners.
-            let round = (walk as f32).max(d);
-            (round, 5200. / (1. + 0.09 * round), 0.75)
-        } else { (d * 1.25, 1500. / (1. + 0.14 * d), 0.5) };
+        let (far, cut, keep) = if rock { (d * ROCK.0 + ROCK.1, ROCK.3, ROCK.2) } else if h.far.is_infinite() { (d, 9000., 1.) } else {
+            // Of what the stuffs on its way have taken, `far` has how much, and the corner has how much more of the high.
+            let taken = dulled(&h.left, straight);
+            // The specks tell a place by its tile; how near it is within that, the ears know better.
+            if straight { (d + (h.far - h.late * FAST).max(0.), taken.min((22000. - 650. * d).max(9000.)), 1.) }
+            else { let run = h.far.max(d); (run, taken.min(ROUND.0 / (1. + 0.09 * run)), ROUND.1) }
+        };
         let q = far / reach.max(0.1);
         // The tail of the curve is brought down to nothing, so distant things leave rather than linger.
         let gain = keep / (1. + q * q) * (1. - (q / 5.).min(1.).powi(4));
         // Ears face forward: what is behind is duller and a little quieter. Through a wall there is less top to lose.
         let (gain, cut) = (gain * (1. - 0.28 * behind), cut * (1. - if keep == 1. { 0.78 } else { 0.4 } * behind));
-        Place { gain, pan, cut, wet: (0.16 + 0.035 * far + if keep < 1. { 0.12 } else { 0. }).min(0.8) }
+        Place { gain, pan, cut, wet: (0.16 + 0.035 * far + if keep < 1. { 0.12 } else { 0. }).min(0.8), late: if rock { d / FAST } else { h.late.min(far / FAST) } }
     }
 
     /// There may be sixteen thousand loose grains, so they are sorted by the tile in twelve slices, one a frame, and heard
@@ -161,13 +227,13 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     let (f, p) = (&w.floor, &w.player);
     let mut s = Scene::empty();
     let playing = w.phase == Phase::Play;
-    ears.attend(f, p.x, p.y, view.yaw, dt);
+    ears.attend(w, view.yaw, dt);
 
     let here = usize::try_from(p.room).ok().and_then(|i| f.rooms.get(i));
-    let (biome, area) = here.map_or((1, 14.), |r| (r.biome as u8, (r.w * r.h) as f32));
+    let biome = here.map_or(1, |r| r.biome as u8);
     s.biome = biome;
-    // Out of doors nothing comes back but a little off the walls and the crags.
-    s.room = if f.under_sky(p.x, p.y) { Room { t60: 0.5, damp: 1800., wet: 0.1 } } else { room(biome, area) };
+    s.room = ears.around;
+    s.taps = ears.faces.map(|e| { let [_, mid, high] = e.left; Tap { late: e.late, gain: mid, pan: if e.from.is_nan() { 0. } else { 0.8 * (e.from - ears.yaw).sin() }, cut: 1500. + 9000. * (high / mid.max(1e-3)).min(1.).powi(2) } });
     s.alarm = w.alarm;
     s.ether = (p.ether / ETHER_MAX).clamp(0., 1.);
     s.live = playing;
@@ -181,7 +247,7 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     let mut put = |h: Hum, l: Level| join(&mut held[h as usize], l);
     // Out of doors it is the wind that is never quiet. Under a roof up there it is still to be heard, from outside.
     let (sky, out) = (&w.sky, w.floor.under_sky(p.x, p.y));
-    put(Hum::Air, Level { gain: if out { 0.06 } else { 0.42 }, pan: 0., cut: 20000., x: biome as f32 });
+    put(Hum::Air, Level { gain: if out { 0.06 } else { 0.42 * (1. - 0.7 * w.haven.level) }, pan: 0., cut: 20000., x: biome as f32 });
     if sky.on {
         let (all, cut) = if out { (1., 20000.) } else { (0.45, 800.) };
         let hard = (sky.wind / 7.).clamp(0., 1.);
@@ -288,14 +354,16 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     ears.chase = if chased { 1.2 } else { (ears.chase - dt).max(0.) };
     ears.fight = if fought { 2.5 } else { (ears.fight - dt).max(0.) };
     let heat = heat_band(w.heat) as f32 / 4.;
+    let quiet = w.haven.holds && ears.chase <= 0. && ears.fight <= 0.;
     let rage = w.boss.as_ref().is_some_and(|b| b.hp * 2 <= b.max);
-    s.cue = Cue { piece: if w.boss.is_some() { Piece::Boss } else if w.sky.on && w.is_above() { Piece::Above(if sky.rain > 0.25 { 3 } else if sky.night() { 2 } else if (7.5..16.5).contains(&sky.hour) { 0 } else { 1 }) } else { Piece::Floor(w.depth.min(4) as u8) }, tension: (w.alarm / ALARM_MAX * 0.85).max(heat).clamp(0., 1.), chase: ears.chase > 0., fight: ears.fight > 0., rage };
+    s.cue = Cue { piece: if w.boss.is_some() { Piece::Boss } else if w.sky.on && w.is_above() { Piece::Above(if sky.rain > 0.25 { 3 } else if sky.night() { 2 } else if (7.5..16.5).contains(&sky.hour) { 0 } else { 1 }) } else if quiet { Piece::Haven(1 + (w.haven.level * 2.99) as u8, w.depth.min(4) as u8) } else { Piece::Floor(w.depth.min(4) as u8) }, tension: if quiet { 0. } else { (w.alarm / ALARM_MAX * 0.85).max(heat).clamp(0., 1.) }, chase: ears.chase > 0., fight: ears.fight > 0., rage };
     s
 }
 
-/// Size and stuff of a room, as reverberation.
+/// Size and stuff of a room by nothing but a number for each: for tests, and for sounds that are in no world.
 pub fn room(biome: u8, area: f32) -> Room {
     let size = (area.max(4.).sqrt() / 14.).clamp(0.2, 1.4);
     let (long, damp, wet) = match biome { 0 => (0.55, 2600., 0.34), 2 => (0.8, 2000., 0.36), 3 => (3., 4600., 0.75), 4 => (1.3, 2400., 0.45), 5 => (1.7, 5200., 0.55), _ => (1.5, 4200., 0.55) };
-    Room { t60: long * (0.35 + 0.75 * size), damp, wet: wet * (0.75 + 0.25 * size) }
+    let t60 = long * (0.35 + 0.75 * size);
+    Room { t60, damp, wet: wet * (0.75 + 0.25 * size), low: t60 }
 }
