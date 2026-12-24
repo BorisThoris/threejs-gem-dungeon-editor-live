@@ -110,7 +110,7 @@ impl World {
             for b in -2..=2 { for a in -2..=2 { let p = (x + a as f32 * 1.5, y + b as f32 * 1.5); if f.tile(p.0, p.1).open() { (sum, many) = (sum + f.ground_at(p.0, p.1), many + 1.); } } }
             let hollow = if many > 0. { sum / many - f.ground[i] } else { 0. };
             let damp = (0.35 + 0.4 * (n - 0.5) + hollow * HOLLOWS + if near(1) { 0.5 } else if near(3) { 0.3 } else { 0. } + if shade { 0.15 } else { 0. }).clamp(0., 1.);
-            let full = match sort { Sort::Bare => 0., Sort::Grass => (0.25 + 0.6 * n * (0.7 + 0.3 * k) + 0.4 * (damp - 0.5).max(0.)).min(1.), Sort::Flowers => 0.35 + 0.2 * k, Sort::Fern => 0.6 + 0.2 * k, Sort::Reed => 0.8 + 0.2 * k };
+            let full = match sort { Sort::Bare => 0., Sort::Grass => (0.25 + 0.6 * n * (0.7 + 0.3 * k) + 0.7 * (damp - 0.5).max(0.)).min(1.), Sort::Flowers => 0.35 + 0.2 * k, Sort::Fern => 0.6 + 0.2 * k, Sort::Reed => 0.8 + 0.2 * k };
             all[i] = Tuft { sort, high: full, full, worn: 0., burnt: 0., damp };
         }
         self.green.tufts = all;
