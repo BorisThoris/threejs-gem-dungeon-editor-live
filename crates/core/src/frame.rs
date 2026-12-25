@@ -383,7 +383,9 @@ impl World {
     pub(crate) fn bay_looses(&mut self, f: &Fall, tile: usize) {
         for b in self.building.frames.iter_mut().flat_map(|q| { q.still = false; &mut q.bays }).filter(|b| b.tile == tile) { b.gone = true; b.bends = 0; }
         let top = self.floor.ceil[tile];
+        self.beams_before(tile);
         self.building.fallen.push(tile);
+        self.beams_bared(tile);
         self.floor.unroof(tile);
         if let Some(k) = self.slab_falls(f.x, f.y, top, tile) { self.roof_rides(tile, k); }
         // What hung from it comes too.
@@ -411,12 +413,16 @@ impl World {
         }
     }
 }
+/// How far up the hole goes over a tile.
+fn hole(i: usize) -> f32 { HOLE.0 + (HOLE.1 - HOLE.0) * ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
 impl Floor {
     /// A tile has lost its ceiling, and there is broken stone and the dark over it. Whoever has a picture of the floor is told.
     pub(crate) fn unroof(&mut self, i: usize) {
-        self.ceil[i] += HOLE.0 + (HOLE.1 - HOLE.0) * ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536.;
+        self.ceil[i] += hole(i);
         self.opened.push(i);
     }
+    /// How high the roof was over a tile that has lost it.
+    pub fn roof_was(&self, i: usize) -> f32 { self.ceil[i] - hole(i) }
 }
 
 #[cfg(test)]

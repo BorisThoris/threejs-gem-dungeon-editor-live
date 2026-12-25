@@ -437,7 +437,7 @@ impl Level {
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
     pub fn build(&mut self, f: &Floor) -> (bool, bool) {
         let key = (Some(f.which()), f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count(),
-            self.over.iter().enumerate().fold(0u32, |a, (i, k)| if *k == 0 { a } else { a.wrapping_mul(0x0100_0193) ^ (i as u32) << 8 ^ *k as u32 }), f.walls.rev);
+            self.over.iter().enumerate().fold(self.pages.beamed, |a, (i, k)| if *k == 0 { a } else { a.wrapping_mul(0x0100_0193) ^ (i as u32) << 8 ^ *k as u32 }), f.walls.rev);
         if key == self.key && self.less == self.drawn { return (false, false); }
         let new = (key.0, key.1) != (self.key.0, self.key.1);
         self.key = key;
@@ -497,7 +497,8 @@ impl Level {
             if let Some(s) = steps { Self::flight(&mut self.slabs, s, (fx, fy), g, two, mix); }
             else { let page = self.pages.at(false, x, y).filter(|_| !wet); self.slabs.push(Slab { pos: [fx, fy, g, page.map_or(g, Cell::code)], size: [1., 1.], meta: [if wet { WATER } else { FLOOR | chars(two) | if page.is_some() { PAGED } else { 0 } }, both(two, 0), low, 0], ends: mix, nudge: round.map(|c| c.foot), ..if f.slopes(id(x, y)) { Slab { lift: lifts(g, lie(x, y)), lean: leans(f, x, y), ..Default::default() } } else { Default::default() } }); }
             if !bitten(x, y) { let page = self.pages.at(true, x, y).filter(|_| over(x, y) != BROKEN); self.slabs.push(Slab { pos: [fx, fy, snap(c), page.map_or(0., Cell::code)], size: [1., 1.], meta: [CEILING | if page.is_some() { PAGED } else { 0 }, both(two, CEILINGS), mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)], ends: mix, nudge: [0, 1, 2, 3].map(|c| { let (a, b) = spot(x, y, c); form.offset(a, b, roof[c]) }), ..Default::default() }); }
-            if over(x, y) == BROKEN && !bitten(x, y) { stubs(&mut self.slabs, f, x, y, |a, b| solid(f, a, b) || over(a, b) != BROKEN); }
+            // Where it is known which beams there were, those are drawn as they are.
+            if over(x, y) == BROKEN && !bitten(x, y) && !self.pages.knows(f.room_at[id(x, y)]) { stubs(&mut self.slabs, f, x, y, |a, b| solid(f, a, b) || over(a, b) != BROKEN); }
             // The faces of whatever stands around, seen from here: whole walls, risers, and the drop of a lower ceiling.
             for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
                 let (a, b) = (x + dx, y + dy);
@@ -587,9 +588,9 @@ impl Level {
         for h in &self.pages.hangs {
             let ([x0, y0], [x1, y1]) = (h.from.map(|v| v as f32 * GRAIN), h.to.map(|v| v as f32 * GRAIN));
             let i = f.idx((x0 + x1) / 2., (y0 + y1) / 2.);
-            if self.over.get(i) == Some(&BROKEN) { continue; }
-            let roof = snap(f.ceil[i]);
-            let (low, turned) = (roof - h.deep as f32 * GRAIN, h.along() == 1);
+            // It hangs where it did, whether there still is a roof on it or not.
+            let roof = snap(if self.over.get(i) == Some(&BROKEN) { f.roof_was(i) } else { f.ceil[i] });
+            let (low, turned) = (roof - h.deep as f32 * GRAIN, h.way == 1);
             // Of wood each face has rows of its own. Stone is looked at where it is on the roof's page, from the tile in which the face begins.
             let wood = h.wood.is_some();
             let of = if wood { gem_core::map::Biome::Timber } else { gem_core::map::Biome::Stone } as u8;
@@ -601,7 +602,10 @@ impl Level {
             let round = !wood && x1 - x0 == y1 - y0;
             let ([u0, v0], [u1, v1]) = (h.from, h.to);
             for (face, p, long, row, t) in [(0, [x1, y0], y1 - y0, 0, (u1 - 1, v0)), (2, [x0, y0], y1 - y0, h.deep + h.broad(), (u0, v0)), (1, [x0, y1], x1 - x0, 0, (u0, v1 - 1)), (3, [x0, y0], x1 - x0, h.deep + h.broad(), (u0, v0))] {
-                if !round && (face % 2 == 0) != turned { continue; }
+                // An end is seen where it was broken off, or where it is deeper than what goes on from there.
+                let end = !round && (face % 2 == 0) != turned;
+                if end && !h.ends[(face < 2) as usize] { continue; }
+                let row = if end && wood { 2 * h.deep + h.broad() } else { row };
                 let Some(c) = code(row, false, t.0, t.1) else { continue };
                 self.slabs.push(Slab { pos: [p[0], p[1], low, c], size: [long, roof - low], meta: [WALL + face | PAGED, of, 0, 0], ..Default::default() });
             }

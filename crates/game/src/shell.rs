@@ -144,7 +144,7 @@ impl App {
         if self.desk.covered && !covered && g.world.is_some() && self.auto.is_none() { g.paused = true; self.hands.let_go(); }
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
         self.sound.frame(g.world.as_ref(), g.view, &g.events, g.paused, if self.auto.is_some() { 0. } else { g.settings.volume }, g.settings.music, dt);
-        gfx.lens = g.lens();
+        (gfx.lens, gfx.shown) = (g.lens(), g.shown());
         #[cfg(target_arch = "wasm32")]
         { gfx.idle = self.still > STILL; }
         #[cfg(target_arch = "wasm32")]
