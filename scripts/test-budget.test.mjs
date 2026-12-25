@@ -11,10 +11,10 @@ test('a malformed or oversized allowance cannot fan out into more programs', () 
   }
 });
 
-test('only a full suite of the merge lane runs more programs, and never more than five', () => {
+test('only a full suite of the merge lane runs more programs, and never more than six', () => {
   assert.equal(side(1, true, '5', 'merge'), 5);
   assert.equal(side(1, true, '3', 'merge'), 3);
-  assert.equal(side(1, true, '99', 'merge'), 5);
+  assert.equal(side(1, true, '99', 'merge'), 6);
   for (const asked of [undefined, '', 'NaN', '0', '-1', '2.5']) assert.equal(side(2, true, asked, 'merge'), 2);
   assert.equal(side(2, false, '5', 'merge'), 2);
   for (const lane of [undefined, 'traps1']) assert.equal(side(1, true, '5', lane), 1);

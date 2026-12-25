@@ -305,6 +305,8 @@ pub(super) fn arrived(h: &mut Habits, w: &World, e: &Errand, i: &mut Input) {
         h.fire.bitten = Some(t.id);
         if neck(w, t.id) < NEARLY && !w.mobs.iter().any(|m| foe(m) && sleeps(m) && (m.x - t.x).hypotenuse(m.y - t.y) < UNDER) { i.aim = Some(aim); return; }
     }
+    // One blow at a time: what follows on in a chain cuts otherwise, and this has to be left standing by a neck.
+    if what == PILLAR && w.player.arms.beat > 0 { i.aim = Some(aim); return; }
     if thing.is_some_and(|t| !seen(w, t.x, t.y)) { return h.tire(e.piece, e.id, w, 20.); }
     if w.player.weapon.info().balls > 0 { (i.next, i.attack) = (true, false); return; }
     i.next = false;
