@@ -58,7 +58,7 @@ if (!plain) {
     const sys = meta.packages.find((p) => p.name === 'steamworks-sys');
     fs.copyFileSync(path.join(path.dirname(sys.manifest_path), 'lib/steam/redistributable_bin', kind.lib), lib);
 }
-const version = meta.packages.find((p) => p.name === 'gem_dungeon').version;
+const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 if (name === 'macos') {
     fs.mkdirSync(path.join(app, 'Resources'));
     // An icon of theirs is a few pictures behind a short word each; one of 512 is enough to make the others from.

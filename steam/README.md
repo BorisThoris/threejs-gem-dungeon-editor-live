@@ -23,7 +23,18 @@ For trying things out the owner also needs a second Steam account on a second ma
 
 ## 2. Building
 
-One command each. It builds, puts everything into `release/<platform>/`, looks at it, and says what is wrong with it.
+One command for a released version, in the Linux VM, with its commit:
+
+```
+node scripts/release-steam.mjs <commit>
+```
+
+It lays that commit out by itself, builds Windows and Linux, looks at both, begins the Linux game once, starts the Windows game in a window station where nobody
+sees or hears it, and puts `gem-dungeon-<version>-<platform>.zip`, `SHA256SUMS` and a `KEEP` that names the commit into
+`D:\agent-work\gem-dungeon\<date>-steam-packages`. It uploads nothing, writes over no zip that is there, and writes none at all if one of the two is not as it
+should be. `--dry` says what it would do, `--no-try` leaves the start on Windows out.
+
+One platform by itself, from what lies in the checkout, with the result in `release/<platform>/`:
 
 | Platform | Command | Where | Launch executable |
 | --- | --- | --- | --- |
@@ -40,7 +51,7 @@ game would start without Steam.
 
 ## 3. Uploading
 
-Either by steamcmd, or in the browser: the command above also makes `release/gem-dungeon-<platform>.zip`, one for each depot.
+In the browser: one zip for each depot, from the folder above. Or by steamcmd, out of `release/`.
 
 Install [steamcmd](https://developer.valvesoftware.com/wiki/SteamCMD), then from this directory:
 
@@ -59,7 +70,7 @@ Nothing of this counts until **Publish** has been pressed.
    last fullscreen; F11 toggles.
 2. **Installation > Linux Runtime.** Steam Linux Runtime **4.0**. A build made on Ubuntu 24.04 wants a newer C library than 3.0 has; the packaging
    script says which.
-3. **Cloud.** For the first round of testing 0 bytes and 0 files: the cloud has never met Steam. After that 64 MB and 20 files for each user. **No Auto-Cloud paths:** the game writes its cloud itself, because it asks the player before one of two runs is lost,
+3. **Cloud.** Off twice: `cloud::ON` in `crates/game/src/cloud.rs` is false, so the game keeps no save there whatever this page says, and for the first round of testing it says 0 bytes and 0 files. It has never met Steam. When it is to be tried, set `ON` and 64 MB and 20 files for each user. **No Auto-Cloud paths:** the game writes its cloud itself, because it asks the player before one of two runs is lost,
    and Auto-Cloud on the same files would undo that. Settings stay on their machine.
 4. **Steam Input.** The template **Gamepad**. Every menu works from the pad.
 5. **Community > Rich Presence.** Upload `rich_presence.vdf`.
@@ -122,7 +133,7 @@ start it with the client running. Without it everything is played by a stand-in 
 | Starting with Steam, without it, and with it but offline | one account | the game plays the same each time |
 | A deed done offline, then a start with Steam | one | it is unlocked |
 | The friends list | two | it says "On floor 2 with 7 gems", not "#Below" |
-| Records and a run on two machines | one, two machines | records of both are there; of two runs the game asks which |
+| Records and a run on two machines | one, two machines, and `cloud::ON` | records of both are there; of two runs the game asks which |
 | Cloud switched off | one | it plays, and nothing is asked |
 | The dungeon of the day, to its end | two | both are on the board, and each sees a star beside the other after a while |
 | Inviting, joining with the game open, joining with it closed | two | both are in the lobby. **Playing together is not in the game yet** |
@@ -146,7 +157,7 @@ record, no deed, no save and no board.
 4. **Installation > Linux Runtime.** Steam Linux Runtime 4.0.
 5. **All Associated Packages.** Both depots have to be in the package "Developer Comp", or a tester has nothing to download; in the beta-testing and the store package too.
 6. **Application > Steam Cloud.** First round: byte quota 0, files 0, so that nobody's saves hang on what has never been tried; the board of the day
-   has no entries then, for tapes go through the cloud. Second round: 67108864 and 20. Leave Auto-Cloud empty in both. "Developers only" may stay ticked if it is offered.
+   has no entries then, for tapes go through the cloud. Second round, with a build in which `cloud::ON` is true: 67108864 and 20. Leave Auto-Cloud empty in both. "Developers only" may stay ticked if it is offered.
 7. **Stats & Achievements.** The six statistics by hand (part 5), then the two files under Bulk Import. Icons can wait; the game does not need them.
 8. **Community > Rich Presence.** Upload `rich_presence.vdf`. **Steam Input:** template Gamepad.
 9. **Publish.** Look at the list of differences, then publish it. That makes nothing public: the store page and the release are other buttons.
