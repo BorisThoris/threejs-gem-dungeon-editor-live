@@ -1,0 +1,179 @@
+//! Every floor has its place in the one world under the yard, and any cell of that world says what stands in it.
+use gem_core::land::{LAND, YARD};
+use gem_core::{Delver, World};
+use gem_core::layers::{Bed, Layers};
+use gem_core::lie::*;
+use gem_core::map::*;
+use gem_core::tuning::lie::*;
+
+fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) }
+fn floors(seed: u32) -> Vec<Floor> { (1..=3).map(|d| Floor::generate(seed, d, Options::default())).chain([Floor::crown_chamber(seed)]).collect() }
+
+/// No two of them meet, there is ground over every ceiling, each way down is over the way in below, and there is a room to fall into
+/// under the yard.
+#[test]
+fn no_two_places_meet() {
+    let land = Floor::land(LAND);
+    for n in gem_asked::seeds(60) {
+        let fs = floors(seed(n));
+        let mut whole = Whole::new(seed(n), &land);
+        let lies: Vec<Lie> = fs.iter().map(|f| whole.hang(f)).collect();
+        let mut ceilings = std::collections::HashMap::new();
+        for (k, (f, l)) in fs.iter().zip(&lies).enumerate().rev() {
+            let mut near = i32::MAX;
+            for y in 0..f.h { for x in 0..f.w {
+                let i = (y * f.w + x) as usize;
+                if !f.tiles[i].open() { continue; }
+                let at = l.over(x, y);
+                assert_eq!(l.under(at.0, at.1), (x, y));
+                let (low, high) = (l.nought as f32 / 4. + f.ground[i], l.nought as f32 / 4. + f.ceil[i]);
+                if let Some(under) = ceilings.insert(at, high) { assert!(low - under >= 2., "seed {n}: floor {} is {} over what is below it", k + 1, low - under); }
+                let top = if land.inside(at.0, at.1) { land.ground[(at.1 * land.w + at.0) as usize] } else { -3.5 };
+                near = near.min(((top - high) * 4.) as i32);
+            } }
+            assert!(near >= COVER, "seed {n}: floor {} is {near} cells under the sky", k + 1);
+            if k > 0 { let e = fs[k - 1].exit; assert_eq!(lies[k - 1].over(e.0 as i32, e.1 as i32), l.over(f.start.0 as i32, f.start.1 as i32)); }
+        }
+        let dry = (YARD.1 + 1..YARD.1 + YARD.3 - 1).flat_map(|y| (YARD.0 + 1..YARD.0 + YARD.2 - 1).map(move |x| (x, y))).filter(|(x, y)| { let q = lies[0].under(*x, *y); fs[0].inside(q.0, q.1) && fs[0].tiles[(q.1 * fs[0].w + q.0) as usize] == Tile::Floor }).count();
+        assert!(dry >= LANDS, "seed {n}: {dry} tiles under the yard");
+    }
+}
+
+/// What the world says of a cell is what the floor there says of it, and where there is none, what the ground is made of.
+#[test]
+fn the_world_says_what_each_floor_says() {
+    let land = Floor::land(LAND);
+    for n in 0..4 {
+        let mut fs = floors(seed(n));
+        // One that somebody has gone into, and the others as they were drawn.
+        fs[0] = World::new(seed(n), Delver::ALL[0]).floor;
+        let mut whole = Whole::new(seed(n), &land);
+        let lies: Vec<Lie> = fs.iter().map(|f| whole.hang(f)).collect();
+        let all = std::iter::once((Lie::LAND, &land)).chain(lies.into_iter().zip(&fs));
+        let (mut airy, mut built, mut ground, mut built_at) = (0, 0, 0, [0; 5]);
+        let mut wrong: Vec<String> = vec![];
+        let mut yes = |ok: bool, what: &str, f: &Floor, at: (i32, i32, i32)| if !ok { wrong.push(format!("floor {} at {at:?}: {what}, {:?} from {} to {}", f.depth, f.tiles[(at.1 * f.w + at.0) as usize], f.ground[(at.1 * f.w + at.0) as usize], f.ceil[(at.1 * f.w + at.0) as usize])); };
+        for (l, f) in all {
+            for y in (0..f.h).step_by(3) { for x in (0..f.w).step_by(3) { for h in (-12..40).step_by(3) {
+                // The country says where the water of the lake and the sea stands and not how deep it is: down to the bed they differ.
+                if f.is_land() && matches!(f.tiles[(y * f.w + x) as usize], Tile::Water | Tile::Void) && h >= SEABED { continue; }
+                let at = l.over(x, y);
+                let (cx, cy, cz) = (at.0 * 4 + 1, at.1 * 4 + 2, l.nought + h);
+                let own = f.stands_at([x as f32 + 0.375, y as f32 + 0.625, h as f32 / 4. + 0.125]);
+                match whole.stands(cx, cy, cz) {
+                    Stands::Air(p) if p == f.place => { airy += 1; yes(own.as_ref().is_none_or(|o| !o.0.id.ground()), "air, and there is ground", f, (x, y, h)); }
+                    Stands::Built(p) if p == f.place => { built += 1; built_at[(f.depth as usize).min(4)] += 1; yes(own.is_some() || f.built_in(x, y).is_some(), "built, and there is nothing", f, (x, y, h)); }
+                    // Another floor lies there, which this one takes for rock.
+                    Stands::Air(_) | Stands::Built(_) => {}
+                    Stands::Ground(_) => { ground += 1; yes(own.is_some(), "ground, and there is nothing", f, (x, y, h)); }
+                }
+            } } }
+        }
+        assert!(wrong.is_empty(), "seed {n}, {} cells: {:#?}", wrong.len(), wrong.iter().step_by(wrong.len().div_ceil(24)).collect::<Vec<_>>());
+        println!("seed {n}: {airy} of air, {built} built {built_at:?}, {ground} of ground");
+        assert!(airy > 1000 && built > 500 && ground > 1000 && built_at[1..4].iter().all(|n| *n > 100), "each floor has its walls");
+        // Off every floor it is the formula and nothing else.
+        let l = Layers::new(seed(n));
+        for (x, y) in [(-200, -200), (900, 40), (30, 900)] { for z in -160..-16 { assert_eq!(whole.stands(x, y, z), Stands::Ground(l.ground_of(x, y, z))); } }
+    }
+}
+
+/// A column is the same as its cells, has no gaps, and from the yard down leads through the ground into the first floor.
+#[test]
+fn whoever_digs_in_the_yard_comes_out_below() {
+    let land = Floor::land(LAND);
+    for n in gem_asked::seeds(20) {
+        let fs = floors(seed(n));
+        let mut whole = Whole::new(seed(n), &land);
+        for f in &fs { whole.hang(f); }
+        let mut lands = 0;
+        for y in YARD.1 + 1..YARD.1 + YARD.3 - 1 { for x in YARD.0 + 1..YARD.0 + YARD.2 - 1 {
+            let runs = whole.column(x * 4 + 1, y * 4 + 1, -140, 40);
+            assert!(runs.first().unwrap().low == -140 && runs.last().unwrap().high == 40 && runs.windows(2).all(|r| r[0].high == r[1].low && r[0].is != r[1].is));
+            for r in &runs { for z in [r.low, r.high - 1] { assert_eq!(whole.stands(x * 4 + 1, y * 4 + 1, z), r.is); } }
+            let under: Vec<&Run> = runs.iter().rev().skip_while(|r| r.is == Stands::Air(land.place)).collect();
+            if let Some(k) = under.iter().position(|r| r.is == Stands::Air(fs[0].place)) { lands += 1; assert!(k > 0 && under[..k].iter().map(|r| r.high - r.low).sum::<i32>() >= COVER); }
+        } }
+        assert!(lands >= LANDS, "seed {n}: {lands}");
+    }
+}
+
+/// Where one can stand, whether the sky is over it, and what comes out where one digs: all three are what the cells say.
+#[test]
+fn a_place_is_asked_by_whoever_stands_in_it() {
+    let land = Floor::land(LAND);
+    for n in 0..6 {
+        let fs = floors(seed(n));
+        let mut whole = Whole::new(seed(n), &land);
+        let lies: Vec<Lie> = fs.iter().map(|f| whole.hang(f)).collect();
+        let (l, rock) = (Layers::new(seed(n)), |f: &Floor, p| whole.ground_of(f.place, p));
+        let mut dug = std::collections::HashSet::new();
+        for (f, lie) in fs.iter().zip(&lies) {
+            let (mut stood, mut shut) = (0, 0);
+            for y in 0..f.h { for x in 0..f.w {
+                let i = (y * f.w + x) as usize;
+                if !f.tiles[i].open() { continue; }
+                let (g, at) = (f.ground[i], lie.over(x, y));
+                let c = [at.0 * CELLS + 2, at.1 * CELLS + 2];
+                let z = lie.nought + ((g + 1.) * CELLS as f32) as i32;
+                assert!(!whole.sky_over(c[0], c[1], z), "there is a ceiling");
+                if let Some(z) = whole.footing(c[0], c[1], z) {
+                    stood += 1;
+                    assert!(whole.stands(c[0], c[1], z).open() && !whole.stands(c[0], c[1], z - 1).open());
+                    if f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && (z - lie.nought - (g * CELLS as f32).round() as i32).abs() > 1 { shut += 1; }
+                }
+                // Half a tile under the floor is the ground of the world there, whichever floor asks.
+                let under = rock(f, [x as f32 + 0.6, y as f32 + 0.6, g - 0.5]).expect("there is ground under it");
+                let w = lie.world_of([x as f32 + 0.6, y as f32 + 0.6, g - 0.5]).map(|v| (v * CELLS as f32).floor() as i32);
+                assert_eq!(under, l.ground_of(w[0], w[1], w[2]));
+                dug.insert(under.bed);
+            } }
+            assert!(stood > 200 && shut * 20 < stood, "seed {n}, floor {}: {shut} of {stood} stand elsewhere than on its ground", f.depth);
+        }
+        assert!(dug.len() >= 3, "seed {n}: what comes out is only {dug:?}");
+        // Out in the yard one stands on it, under the sky, and what comes out first is what lies on top there.
+        let (x, y) = (YARD.0 + 3, YARD.1 + 3);
+        let g = land.ground[(y * land.w + x) as usize];
+        let z = whole.footing(x * CELLS + 2, y * CELLS + 2, 60).expect("the yard is there");
+        assert!((z as f32 / CELLS as f32 - g).abs() < 0.3 && whole.sky_over(x * CELLS + 2, y * CELLS + 2, z) && !whole.sky_over(x * CELLS + 2, y * CELLS + 2, z - 1));
+        assert!(whole.ground_of(land.place, [x as f32 + 0.5, y as f32 + 0.5, g + 3.]).is_none(), "nobody digs in the air");
+    }
+}
+
+/// The quick way to ask for all that lies over a tile says what the slow one says, cell for cell, and ends where that ends.
+#[test]
+fn what_lies_over_a_tile_is_what_the_world_says_of_each_cell() {
+    let land = Floor::land(LAND);
+    let (mut met, mut sky, mut thick, mut took, mut many, mut higher) = ([0; 12], 0, 0, 0., 0, 0);
+    for n in 0..6 {
+        let fs = floors(seed(n));
+        let mut whole = Whole::new(seed(n), &land);
+        let lies: Vec<Lie> = fs.iter().map(|f| whole.hang(f)).collect();
+        for (l, f) in lies.iter().zip(&fs) {
+            let open: Vec<usize> = (0..f.tiles.len()).filter(|i| f.tiles[*i].open()).collect();
+            let t = std::time::Instant::now();
+            for i in &open { std::hint::black_box(whole.lies_over(f.place, *i, 0.25)); }
+            (took, many) = (took + t.elapsed().as_secs_f64(), many + open.len());
+            for i in open.into_iter().step_by(23) {
+                let over = whole.lies_over(f.place, i, 0.25);
+                let at = l.over(i as i32 % f.w, i as i32 / f.w);
+                let low = l.nought + ((f.ceil[i] + 0.25) * 4.).ceil() as i32;
+                // Where its own masonry is higher than the roof, the ground lies on that.
+                let mut z = over.first().map_or(low, |r| r.low);
+                for h in low..z { assert_eq!(whole.stands(at.0 * 4 + 2, at.1 * 4 + 2, h), Stands::Built(f.place), "seed {n}, floor {}, tile {i}: left out at {h}", f.depth); }
+                higher += (z > low) as usize;
+                for r in &over {
+                    assert_eq!(r.low, z, "there is a gap in it");
+                    met[Bed::ALL.iter().position(|b| *b == r.is.bed).unwrap()] += 1;
+                    for h in r.low..r.high { assert_eq!(whole.stands(at.0 * 4 + 2, at.1 * 4 + 2, h), Stands::Ground(r.is), "seed {n}, floor {}, tile {i}, at {h}", f.depth); }
+                    z = r.high;
+                }
+                let end = whole.stands(at.0 * 4 + 2, at.1 * 4 + 2, z);
+                assert!(!matches!(end, Stands::Ground(g) if !g.hollow), "seed {n}, floor {}, tile {i}: it goes on at {z} with {end:?}", f.depth);
+                (sky, thick) = (sky + matches!(end, Stands::Air(p) if p == land.place) as usize, thick + z - low);
+            }
+        }
+    }
+    println!("{:.2} ms for a thousand tiles; {} tiles thick on the average, {sky} times up to the sky, {higher} times over masonry; {:?}", took * 1e6 / many as f64, thick / 4, Bed::ALL.iter().zip(met).collect::<Vec<_>>());
+    assert!(sky > 0 && higher > 0 && met.iter().filter(|m| **m > 0).count() >= 8);
+}

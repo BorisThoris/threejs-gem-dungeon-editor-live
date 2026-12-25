@@ -149,8 +149,9 @@ fn chip(s: &Stone, way: &Way, c: usize) -> f32 {
     dice(s.own, 24 + c as i32, most * 4 + 1) as f32 * (GRAIN / 4.)
 }
 
+pub(crate) fn built_of(p: &bond::Plot) -> Option<(f32, f32)> { matches!(p.is, Is::Wall | Is::Under).then(|| (p.lo as f32 * GRAIN, p.hi as f32 * GRAIN)) }
 impl Floor {
-    fn inside(&self, x: i32, y: i32) -> bool { x >= 0 && y >= 0 && x < self.w && y < self.h }
+    pub fn inside(&self, x: i32, y: i32) -> bool { x >= 0 && y >= 0 && x < self.w && y < self.h }
     /// A stone as whoever cut it cut that one, and as it is now. None: it is out.
     fn cut(&self, s: &Stone, hung: &[(i32, i32)]) -> Option<Piece> {
         let i = (s.y * self.w + s.x) as usize;
@@ -169,7 +170,7 @@ impl Floor {
     /// stones. Behind planks is earth, and that is what comes through where they do not meet.
     pub(crate) fn shed(&self, yard: &mut Yard, x: i32, y: i32, side: usize) -> Option<(Stuff, f32)> {
         use crate::tuning::drifts::{PLANK, SIFTS};
-        if self.built(x, y).is_none() { return None; }
+        if self.built_in(x, y).is_none() { return None; }
         let i = (y * self.w + x) as usize;
         let (own, joint) = (yard.reach(x, y), WAYS[self.walls.plots[i].way as usize].joint as f32 * GRAIN);
         let edges = [x * TILE, y * TILE];
@@ -265,10 +266,9 @@ impl Floor {
         if p[2] < top { cube(INSIDE, f32::MIN, top) } else { None }
     }
     /// From how high to how high a tile is built of pieces, whether they are there or not.
-    fn built(&self, x: i32, y: i32) -> Option<(f32, f32)> {
+    pub fn built_in(&self, x: i32, y: i32) -> Option<(f32, f32)> {
         if !self.inside(x, y) { return None; }
-        let p = self.walls.plots.get((y * self.w + x) as usize)?;
-        matches!(p.is, Is::Wall | Is::Under).then(|| (p.lo as f32 * GRAIN, p.hi as f32 * GRAIN))
+        built_of(self.walls.plots.get((y * self.w + x) as usize)?)
     }
     /// What stands at a point of the floor, and what that is joined to. None: air. Rock and earth say what they are and no joints yet.
     pub fn stands_at(&self, p: [f32; 3]) -> Option<(Piece, Vec<Joint>)> {
@@ -284,7 +284,7 @@ impl Floor {
     /// The same without its joints, for whoever asks about many points at once; and as a stone, if it is one of a wall.
     pub(crate) fn piece_at(&self, yard: &mut Yard, p: [f32; 3], hung: &[(i32, i32)]) -> Option<(Piece, Option<Stone>)> {
         let (x, y) = (p[0].floor() as i32, p[1].floor() as i32);
-        if let Some((lo, hi)) = self.built(x, y) {
+        if let Some((lo, hi)) = self.built_in(x, y) {
             let g = p.map(|v| (v / GRAIN).floor() as i32);
             if let Some(s) = yard.reach(x, y).iter().find(|s| (0..3).all(|k| g[k] >= s.from[k] && g[k] < s.to[k])).copied() { return Some((self.cut(&s, hung)?, Some(s))); }
             if p[2] >= lo && p[2] < hi { return None; }
@@ -371,7 +371,7 @@ impl Floor {
             if !mass { continue; }
             // Rock and earth are told of from under the thickest flag and over the thickest slab of the tile.
             let (under, over) = own.iter().fold((f32::MAX, f32::MIN), |a, q| if q.id.layer() == FLAG { (a.0.smaller(q.from[2]), a.1) } else { (a.0, a.1.larger(q.to[2])) });
-            let built = self.built(x, y);
+            let built = self.built_in(x, y);
             let mut z = from[2];
             while z < to[2] {
                 if let Some((lo, hi)) = built && z >= lo && z < hi { z = hi; continue; }
