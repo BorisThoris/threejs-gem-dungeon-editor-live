@@ -272,8 +272,8 @@ fn the_same_seed_is_the_same_floor_everywhere() {
         for s in &f.springs { eat(s.x as u32); eat(s.y as u32); }
         for m in &f.made { eat(m.what as u32); eat(m.room as u32); eat(m.smith.map_or(0, |i| i as u32 + 1)); for l in &m.lies { eat(l.stuff as u32); eat((l.x * 100.) as u32); eat((l.y * 100.) as u32); eat((l.much * 100.) as u32); } }
     } }
-    // Last taken anew for the eight ways a floor can lie.
-    assert_eq!(h, 0x0f8b890a, "{h:#010x}");
+    // Last taken anew for the odd jars, of which one urn in 15 is one now.
+    assert_eq!(h, 0x191559f6, "{h:#010x}");
 }
 
 /// Somebody who comes back does not go the way they went: neither from one run to the next nor from one floor to the one below.
