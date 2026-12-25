@@ -104,6 +104,7 @@ fn leaning(w: &World) -> BTreeMap<String, More> {
 /// Every kind of ground is somewhere on nearly every floor, in part of it; and it is not the same everywhere.
 #[test]
 fn a_floor_is_wet_here_and_hot_there() {
+    if !gem_asked::all("shares of 300 floors") { return; }
     const N: u32 = 300;
     let floors = each(N, |s, d| { let f = Floor::generate(s, d, Options::default()); let n = f.rooms.len() as f32;
         (Bent::ALL.map(|b| (0..f.rooms.len()).filter(|&r| f.room_has(r, b) > MARKED).count() as f32 / n), f.nature.cells.iter().any(|c| c[0] as f32 > MEETS * 255. && c[1] as f32 > MEETS * 255.)) });
@@ -122,6 +123,7 @@ fn a_floor_is_wet_here_and_hot_there() {
 /// Each number is how much more of it, on a scale of 0 to 1, than where the same thing might have been on the same floor.
 #[test]
 fn everything_is_where_the_ground_is_for_it() {
+    if !gem_asked::all("means over 1600 floors") { return; }
     // Some of these rooms are on one floor in twenty: of fewer floors than this the numbers are half chance.
     let all = total(each(1600, |s, d| leaning(&opened(s, d))));
     for (k, m) in &all { println!("{k:28} {:+.3}  ({})", m.mean(), m.n); }
@@ -150,6 +152,7 @@ fn looks_for_water(f: &Floor, goal: &[usize], rng: &mut Rng, follows: bool) -> u
 }
 #[test]
 fn whoever_goes_where_it_is_wetter_finds_the_water() {
+    if !gem_asked::all("a mean over 400 floors") { return; }
     let by = each(400, |s, d| {
         let f = Floor::generate(s, d, Options::default());
         // The most water there is in one room, if that is any distance off.
@@ -176,6 +179,7 @@ fn whoever_goes_where_it_is_wetter_finds_the_water() {
 /// floors at 716f4d656: the stream and the forges had moved it since, before a floor had more than three ways to lie.
 #[test]
 fn there_is_as_much_of_everything_as_there_was() {
+    if !gem_asked::all("means over 2000 floors") { return; }
     const WERE: [(&str, [f64; 3], f64); 9] = [
         ("made", [0.502, 1.322, 1.938], 0.12), ("mobs", [14.98, 26.96, 28.39], 0.04), ("mob Bonehand", [4.98, 7.96, 10.68], 0.01), ("thing Vein", [2., 3., 4.], 0.01), ("thing Ore", [0.473, 2.341, 3.556], 0.15),
         ("mob Rat", [3.05, 4.46, 5.32], 0.08), ("mob Louse", [1.93, 3.13, 1.15], 0.25), ("thing Gem", [8.95, 11.04, 13.00], 0.03), ("thing Barrel", [14.44, 17.44, 18.48], 0.08),
@@ -199,7 +203,7 @@ fn there_is_as_much_of_everything_as_there_was() {
 #[test]
 fn what_the_builders_saw_is_what_is_under_the_floor() {
     let (mut off, mut n) = (0., 0.);
-    for k in 0..60 { for d in 1..=FLOORS {
+    for k in gem_asked::seeds(60) { for d in 1..=FLOORS {
         let (f, g) = (Floor::generate(seed(k), d, Options::default()), Ground::of(seed(k), d));
         assert_eq!(f.nature, Floor::generate(seed(k), d, Options::default()).nature);
         for r in &f.rooms {
@@ -211,7 +215,7 @@ fn what_the_builders_saw_is_what_is_under_the_floor() {
     } }
     // A square of the map is not where the middle of a room is, to the tile.
     println!("off by {:.3} on average", off / n);
-    assert!(off / n < 0.06);
+    if gem_asked::all("a mean over 60 seeds") { assert!(off / n < 0.06); }
 }
 #[test]
 fn a_stuff_nobody_has_told_the_ground_about_has_its_place_all_the_same() {
@@ -235,7 +239,7 @@ fn a_stuff_nobody_has_told_the_ground_about_has_its_place_all_the_same() {
 #[test]
 fn what_a_room_is_made_of_is_in_the_plan_and_goes_by_the_ground() {
     let (mut wet, mut dry) = ((0., 0), (0., 0));
-    for k in 0..60 { for d in 1..=FLOORS {
+    for k in gem_asked::seeds(60) { for d in 1..=FLOORS {
         let f = Floor::generate(seed(k), d, Options::default());
         for r in &f.rooms {
             let of = f.site(r.id).blend;
@@ -249,13 +253,14 @@ fn what_a_room_is_made_of_is_in_the_plan_and_goes_by_the_ground() {
     } }
     let (wet, dry) = (wet.0 / wet.1 as f32, dry.0 / dry.1 as f32);
     println!("a wet room that is not built for it is {wet:.2} so, and a dry one {dry:.2}");
-    assert!(wet > dry + 0.2);
+    if gem_asked::all("means over 60 seeds") { assert!(wet > dry + 0.2); }
 }
 
 /// `made_of` is told by hand which stuffs a kind of room has in it. This looks into the rooms: each of them must really be there, lying,
 /// standing, held in something or in the grains of what stands there.
 #[test]
 fn a_made_room_has_in_it_what_the_ground_was_asked_for() {
+    if !gem_asked::all("a share of the rooms of 200 floors") { return; }
     use gem_matter::{Figure, Stuff};
     let mut seen: BTreeMap<&str, (u32, BTreeMap<String, u32>)> = BTreeMap::new();
     for f in each(200, |s, d| Floor::generate(s, d, Options::default())).into_iter().flatten() { for m in &f.made {
