@@ -33,7 +33,7 @@ const MOST: usize = 200;
 const TONGUE: f32 = 0.1;
 /// So many places a tongue of a fire that is spread out stands for, and how wide that is.
 const APART: f32 = 2.2;
-const SPREAD: f32 = 0.12;
+const SPREAD: f32 = 0.11;
 /// So many grains go through a full tile of that, and so many of them never get into a tongue: they run low over what burns, and join the
 /// feet of the tongues. Where the gas has just come out it has no air yet: up to `FOOT` it is a thin blue lick.
 const SPREADS: f32 = 1500.;
@@ -120,8 +120,9 @@ impl Flames {
             let (mut side, mut shines) = (THIN + (DENSE - THIN) * k.powf(0.7), 240.);
             if f.spread {
                 let up = if g.lick { 0. } else { (g.at.2 / (FOOT * g.big)).clamp(0., 1.).powi(2) };
-                rgb = std::array::from_fn(|i| BLUE[i] + (rgb[i] - BLUE[i]) * up);
-                side = THIN + (FULL - THIN) * k.powf(0.7) * (0.5 + 0.5 * up);
+                // Mixed the two would be lilac: it is one or the other, and what has just caught shines little yet.
+                if up < 0.4 { rgb = BLUE; }
+                side = THIN + (FULL - THIN) * k.powf(0.35) * (0.7 + 0.3 * up);
                 shines = DIM + (240. - DIM) * up;
             }
             // What is hotter shines through what is cooler and stands before it.
@@ -214,7 +215,7 @@ impl Flame {
             self.gas.push(Gas { at, v: V(0., 0., 0.42), warm, cools: (warm - DARK) / lasts, over: g.at, lean, big: 0.55 + 0.45 * g.gives, lick: false });
         }
         let down = 0.65 * s.draught.0.hypot(s.draught.1) * tall / (life * life);
-        let draws = (if self.spread { 2. } else { 1.25 } / life * dt).min(1.);
+        let draws = (if self.spread { 2.6 } else { 1.25 } / life * dt).min(1.);
         let (mut now, mut mid) = (0., (0., 0.));
         self.gas.retain_mut(|g| {
             g.warm -= g.cools * dt;
@@ -333,6 +334,6 @@ mod tests {
         println!("in the middle {} high, at the edge {}; {many} grains, and {few} in a great fire", high[1], high[0]);
         assert!(high[0] > 0.05 && high[0] < high[1] * 0.6 && few * 3 < many && many < MOST * 3);
         // No grain of it is larger than one of the floor, and its foot is as fine as its tip.
-        assert!(FULL * 1.22 <= 1.001 && THIN + (FULL - THIN) * 0.5 < FULL * 0.7);
+        assert!(FULL * 1.22 <= 1.001 && THIN + (FULL - THIN) * 0.7 < FULL * 0.8);
     }
 }
