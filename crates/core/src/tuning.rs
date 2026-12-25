@@ -532,8 +532,9 @@ pub mod made {
     pub const VENOM: f32 = 11.;
     /// And how far from any door whoever lies in it must be, in tiles times tiles.
     pub const VENOM_OFF: i32 = 11;
-    /// Of so many urns one is a jar of balm and three are poison, if they stand this far from a door, in tiles times tiles.
-    pub const JARS_ONE_IN: u32 = 24;
+    /// Of so many urns one is a jar of balm, one of quicksilver and three are poison, if they stand this far from a door, in tiles times
+    /// tiles. With one in 15 there is a jar of poison on every twelfth floor or so.
+    pub const JARS_ONE_IN: u32 = 15;
     pub const JARS_OFF: i32 = 9;
     /// Each patch of it, in cells: over the sleepers, and over the dead.
     pub const CREEPER: f32 = 180.;
