@@ -82,7 +82,7 @@ const FLOOR: u64 = 1 << 31;
 /// have as many grains as they like.
 const TILE_WIDE: f32 = 0.29;
 const RIM: f32 = 0.18;
-const TILES_FINE: f32 = 4.5;
+const TILES_FINE: f32 = 5.;
 const LOOSE: u64 = 1 << 41;
 
 /// Light on the hand that holds it, before the lamp's own strength.

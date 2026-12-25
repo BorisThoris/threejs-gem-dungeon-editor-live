@@ -32,8 +32,8 @@ const MOST: usize = 200;
 /// How wide a tongue is that air comes to the middle of. What is wider burns in several.
 const TONGUE: f32 = 0.1;
 /// So many places a tongue of a fire that is spread out stands for, and how wide that is.
-const APART: f32 = 6.;
-const SPREAD: f32 = 0.125;
+const APART: f32 = 2.7;
+const SPREAD: f32 = 0.15;
 /// How large its grains are beside any other: at the root, where the gas is dense and they touch, and at the tip.
 const DENSE: f32 = 1.75;
 const THIN: f32 = 0.2;
