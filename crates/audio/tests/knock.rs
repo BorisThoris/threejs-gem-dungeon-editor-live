@@ -154,7 +154,7 @@ fn a_blow_and_a_break_tell_of_the_frost_in_it() {
         w.lab_bomb(7.5, 7.5);
         if let Some(d) = deed { assert!(w.lab_damp(d, 7., 6., 1., 9.) > 0 && w.lab_damp(d, 8.5, 7.5, 0.5, 9.) > 0); }
         let blow = told(&w, Event { kind: Ev::Hit, x: 7., y: 6., cells: Met { on: Stuff::Flesh, by: Stuff::Iron, force: 0.5 }.pack(), ..Default::default() }).state;
-        let broke = (0..900).find_map(|_| { w.events.clear(); w.step(&Input::default()); w.events.iter().find(|e| e.kind == Ev::ComesApart && (e.x - 8.5).hypot(e.y - 7.5) < 1.).copied() }).expect("the statue breaks");
+        let broke = (0..900).find_map(|_| { w.events.clear(); w.player.lives = 9; w.step(&Input::default()); w.events.iter().find(|e| e.kind == Ev::ComesApart && e.n as usize == Stuff::Stone as usize).copied() }).expect("the statue breaks");
         (blow, told(&w, broke).state)
     };
     assert_eq!((said(None), said(Some(Deed::Freeze))), ((State::Whole, State::Whole), (State::Frozen, State::Frozen)));
