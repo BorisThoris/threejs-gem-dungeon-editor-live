@@ -134,3 +134,86 @@ fn what_lies_loose_weighs_and_what_is_in_the_air_does_not() {
     println!("a bomb weighs {now}");
     assert!(now > 0. && (most - now).abs() < 1., "never twice at once: {most}");
 }
+
+/// What is shown before it is thrown is what it then does, up to where it first touches something.
+#[test]
+fn the_way_that_is_shown_is_the_way_it_flies() {
+    for item in [Item::Bomb, Item::Healing, Item::Mapping] { for (far, pitch) in [(2., 0.), (3.5, 0.), (5., 0.), (0., 0.1), (0., 0.4)] {
+        let mut w = lab(&[item]);
+        let pitch = if far > 0. { eyes(far) } else { pitch };
+        w.step(&Input { aim: Some(0.), pitch, ..Default::default() });
+        let before = gem_core::tape::sums(&w);
+        let shown = w.toss_shown(0);
+        assert!(gem_core::tape::sums(&w) == before && shown.len() > 5, "{item:?} at {far}: {} grains", shown.len());
+        w.step(&Input { aim: Some(0.), pitch, slot: 1, toss: true, ..Default::default() });
+        let mut way = vec![];
+        for _ in 0..180 { way.extend(w.lost.iter().map(|l| l.at)); w.step(&Input { aim: Some(0.), pitch, ..Default::default() }); }
+        let (ring, dust): (Vec<&ether::Grain>, Vec<&ether::Grain>) = shown.iter().partition(|g| g.h < gem_matter::GRAIN);
+        let off = |x: f32, y: f32, h: Option<f32>| way.iter().map(|p| (p.0 - x).hypot(p.1 - y).hypot(h.map_or(0., |h| p.2 - h))).fold(9., f32::min);
+        let worst = dust.iter().map(|g| off(g.x, g.y, Some(g.h))).fold(0., f32::max);
+        println!("{item:?} at {far} {pitch:.2}: {} grains, {worst:.3} off at the worst, a ring of {}", dust.len(), ring.len());
+        // Between two steps it is a tenth of a tile along at the most.
+        assert!(worst < 0.11, "{item:?} at {far}: {worst} off");
+        if far > 0. { let n = ring.len() as f32; let at = (ring.iter().map(|g| g.x).sum::<f32>() / n, ring.iter().map(|g| g.y).sum::<f32>() / n); assert!(off(at.0, at.1, None) < 0.15, "it never comes over the ring"); }
+    } }
+}
+/// A room to count in: two plates, and what they say so far.
+fn counting(items: &[Item]) -> World {
+    let mut w = lab(items);
+    for (k, y) in [(0, 7.5), (1, 4.5)] {
+        let i = w.floor.add_thing(ThingKind::Plate, AT.0, y, 0).id;
+        (w.floor.things[i].puzzle, w.floor.things[i].n) = (Puzzle::Ledger, k + 3);
+    }
+    run(&mut w, 0.5);
+    w
+}
+fn down(w: &World) -> Vec<bool> { w.floor.things.iter().filter(|t| t.kind == ThingKind::Plate).map(|t| t.on).collect() }
+#[test]
+fn a_plate_that_counts_feels_what_is_thrown_on_it_and_feet_still_have_the_last_word() {
+    for (items, heavy) in [(vec![Item::Bomb], true), (vec![Item::Rattle; 3], true), (vec![Item::Rattle], false), (vec![Item::Healing], false)] {
+        let mut w = counting(&items);
+        stand(&mut w, AT.0 - 1., AT.1);
+        for k in 0..items.len() { toss(&mut w, k as u8 + 1, 1.); run(&mut w, 0.7); }
+        run(&mut w, 2.);
+        assert_eq!(down(&w), [heavy, false], "{items:?}");
+        run(&mut w, 2.);
+        assert_eq!(down(&w), [heavy, false], "by lying there it says nothing more");
+        // Whoever steps on it turns it over, with all that lies there, and so any count can be reached.
+        for k in 0..3 {
+            stand(&mut w, AT.0, AT.1);
+            run(&mut w, 0.3);
+            assert_eq!(down(&w)[0], heavy ^ (k % 2 == 0), "{items:?}, step {k}");
+            stand(&mut w, AT.0 - 2., AT.1);
+            run(&mut w, 0.3);
+        }
+    }
+}
+/// The lectern has shown the order. One of the plates is trodden on by a bomb.
+#[test]
+fn a_plate_that_remembers_feels_it_too() {
+    for (first, right) in [(3, true), (4, false)] {
+        let mut w = counting(&[Item::Bomb]);
+        for t in w.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Plate) { t.puzzle = Puzzle::Memory; }
+        stand(&mut w, AT.0 - 1., AT.1);
+        run(&mut w, 0.1);
+        w.memory = Some(Memory { room: w.player.room, show: -1, playing: false, expect: 0, order: vec![first, 7 - first, first], t: 0. });
+        toss(&mut w, 1, 1.);
+        run(&mut w, 2.);
+        assert_eq!(w.memory.as_ref().map(|m| m.expect), right.then_some(1), "shown {first} first");
+    }
+}
+/// Weapons, shields and stones that lie about weigh there like anything else.
+#[test]
+fn whatever_lies_loose_presses_a_plate_down_if_it_is_heavy_enough() {
+    let (mut held, mut free) = (0, 0);
+    for f in [Figure::WSword, Figure::WSpear, Figure::WAxe, Figure::WPistol, Figure::WBlunderbuss, Figure::WPick, Figure::Shield] {
+        let mut w = counting(&[]);
+        w.lab_piece(f, AT.0, AT.1, 0.6);
+        run(&mut w, 4.);
+        let weighs = w.weight_lying(AT.0 as i32, AT.1 as i32, 0., true);
+        println!("{f:?}: {weighs}, down {:?}", down(&w));
+        assert_eq!(down(&w)[0], weighs >= 950., "{f:?} of {weighs}");
+        if down(&w)[0] { held += 1; } else { free += 1; }
+    }
+    assert!(held > 0 && free > 0, "{held} hold it and {free} do not");
+}
