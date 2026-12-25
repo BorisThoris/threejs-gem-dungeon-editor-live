@@ -176,7 +176,7 @@ pub const NONE: u16 = u16::MAX;
 pub struct Part { pub at: V, pub turn: R }
 impl Default for Part { fn default() -> Part { Part { at: V::default(), turn: R::ID } } }
 impl Part {
-    pub fn put(&self, p: V) -> V { self.at + self.turn.go(p) }
+    #[inline] pub fn put(&self, p: V) -> V { self.at + self.turn.go(p) }
     pub fn face(&self, n: V) -> V { self.turn.go(n).norm() }
 }
 
