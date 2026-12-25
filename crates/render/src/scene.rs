@@ -78,11 +78,12 @@ const SHIELDS: u32 = 1 << 27;
 const UNSEEN: u64 = 1 << 40;
 /// And of a floor that burns, by its tile.
 const FLOOR: u64 = 1 << 31;
-/// How wide a tongue is that stands in the middle of a floor that burns, how much there is of one at its very rim, and how many tiles may
-/// have as many grains as they like.
+/// How wide a tongue is that stands in the middle of a floor that burns, how much there is of one at its very rim, and how many tiles
+/// may have as many grains as they like, if they are no further than that.
 const TILE_WIDE: f32 = 0.29;
 const RIM: f32 = 0.18;
-const TILES_FINE: f32 = 5.;
+const TILES_FINE: f32 = 6.;
+const TILE_NEAR: f32 = 3.;
 const LOOSE: u64 = 1 << 41;
 
 /// Light on the hand that holds it, before the lamp's own strength.
@@ -633,15 +634,19 @@ impl Scene {
         }
     }
     /// A floor that burns does so in tongues like anything else, of whatever lies on it: they stand where that is, and are lower and thinner
-    /// towards the edge of it. A great fire has fewer of them to a tile.
+    /// towards the edge of it. What is further off has fewer and larger grains.
     fn floor_fires(&mut self, s: &Shot, out: &mut Grains) {
         let Some(w) = s.world else { return };
         let eye = s.cam.eye;
-        let near = |f: &&gem_core::Fire| (f.x as f32 + 0.5 - eye[0]).hypot(f.y as f32 + 0.5 - eye[1]) < 20.;
-        let fine = (TILES_FINE / w.fires.iter().filter(near).count().max(1) as f32).min(1.);
+        let far = |f: &gem_core::Fire| (f.x as f32 + 0.5 - eye[0]).hypot(f.y as f32 + 0.5 - eye[1]);
+        let near = |f: &&gem_core::Fire| far(f) < 20.;
+        // As many as can be told apart from here, and all of them together no more than there may be.
+        let told = |f: &gem_core::Fire| (TILE_NEAR / far(f).max(0.1)).min(1.);
+        let share = (TILES_FINE / w.fires.iter().filter(near).map(|f| told(f).powi(2)).sum::<f32>().max(0.1)).min(1.);
         const N: i32 = gem_core::tuning::wet::CELLS;
         let k = 1. / N as f32;
         for f in w.fires.iter().filter(near) {
+            let (fine, size) = (told(f).powi(2) * share, told(f).powf(-0.4));
             let (x, y) = (f.x as f32, f.y as f32);
             let lies = |i: i32, j: i32| w.pools.at(x + (i as f32 + 0.5) * k, y + (j as f32 + 0.5) * k).map(|p| p.0).filter(|p| light::flame(*p).is_some());
             let of = (0..N * N).find_map(|c| lies(c % N, c / N));
@@ -660,7 +665,7 @@ impl Scene {
             let at = [x, y, s.level.ground_at(x, y) + 0.03];
             let fuel = burning::Fuel { of: of.unwrap_or(gem_matter::Stuff::Wood), much: f.heat.max(0.05), wide: TILE_WIDE, on: None };
             self.flames.burn(&Source { key, fuel, air: w.air_for(x, y), at, bed: &self.bed, draught: drawn(s, x, y), restless: if s.even { 0. } else { sways(s, x, y) }, fine, row: 0, gives: &self.gives }, s.flames());
-            if s.cam.sees([x, y, at[2] + 0.5], 1.) { self.flames.draw(key, eye, 1., &mut out.live); }
+            if s.cam.sees([x, y, at[2] + 0.5], 1.) { self.flames.draw(key, eye, size, &mut out.live); }
         }
     }
     /// The same for one whose flame is behind glass, or drawn by something else: how bright it is now, and where its middle is.
