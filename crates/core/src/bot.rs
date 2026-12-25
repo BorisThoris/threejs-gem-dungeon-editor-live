@@ -69,6 +69,8 @@ impl Bot {
             let near = thin.into_iter().map(|t| (self.route(w, t.1, t.2), t)).filter(|t| t.0 != FAR).min_by_key(|t| t.0);
             if let Some((_, (id, x, y, open))) = near { return Some(Goal { what: What::Thing(id), x, y, near: if open { 1.2 } else { 0.25 } }); }
         }
+        // One fire's worth of coal, before the door below is opened: a life, or an edge.
+        if let Some(t) = w.hearth_wanted().map(|i| &w.floor.things[i]) { return Some(Goal { what: What::Thing(t.id), x: t.x, y: t.y, near: 1.3 }); }
         let kept = w.mobs.iter().find(|m| m.kind == MobKind::Keeper);
         let bombs = p.items.iter().filter(|i| **i == Item::Bomb).count();
         let ready = p.gems >= w.toll && (kept.is_none() || bombs > 0 || kept.is_some_and(|m| m.mode == Mode::Kneel));

@@ -136,13 +136,38 @@ fn a_cracked_wall_comes_down_and_everybody_knows() {
         }
         assert!(saw(&w, Ev::WallFall) && w.floor.opened == [i] && w.building.weak_at(weak.x, weak.y).is_none());
         // The next stone behind it, if there is one, and then through.
-        for _ in 0..12 { w.step(&Input { aim, attack: true, ..Default::default() }); go(&mut w, &Input { aim, mx: d.0 as f32, my: d.1 as f32, ..Default::default() }, 0.7); }
+        // Whoever a stone that comes down nudges aside walks to the middle of the opening again, as anybody would.
+        for _ in 0..12 {
+            w.step(&Input { aim, attack: true, ..Default::default() });
+            for _ in 0..42 {
+                let aside = |on: i32, at: f32, was: f32| if on != 0 { on as f32 } else { ((was - at) * 5.).clamp(-1., 1.) };
+                let i = Input { aim, mx: aside(d.0, w.player.x, x), my: aside(d.1, w.player.y, y), ..Default::default() };
+                go(&mut w, &i, 1.5 / 60.);
+            }
+        }
         let gone = (w.player.x - x) * d.0 as f32 + (w.player.y - y) * d.1 as f32;
         assert!(gone > 1.9, "seed {n}: only {gone} of the way through");
         assert!(gem_core::nav::clear(&w.floor, x, y, x + d.0 as f32 * 2., y + d.1 as f32 * 2., false), "and it can be seen through");
         w.audit().unwrap();
     }
     assert!(seen > 20, "{seen}");
+}
+
+/// Neither a wonder nor anything else that cannot be walked through is put before a wall that is cracked.
+#[test]
+fn nothing_stands_before_a_cracked_wall() {
+    let mut walls = 0;
+    for n in 0..150 {
+        let w = World::new(seed(n), Delver::ALL[0]);
+        for k in &w.building.weak { for s in SIDES {
+            let (x, y) = ((k.x + s.0) as f32 + 0.5, (k.y + s.1) as f32 + 0.5);
+            if !w.floor.tile(x, y).open() { continue; }
+            walls += 1;
+            let there = w.floor.things.iter().find(|t| t.solid && !t.gone && (t.x - x).abs().max((t.y - y).abs()) < 0.5).map(|t| t.kind);
+            assert_eq!(there, None, "seed {n}, before the wall at {} {}", k.x, k.y);
+        } }
+    }
+    assert!(walls > 300, "{walls}");
 }
 
 /// Bombs and blows anywhere at all: only what was cracked, has a hollow behind it, or may be opened (see `masonry`) ever does.
@@ -171,7 +196,7 @@ fn nothing_else_ever_opens() {
             }
             for _ in 0..30 { w.player.lives = 9; w.player.gems = 0; w.step(&Input::default()); w.events.clear(); }
         }
-        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || !w.floor.tiles[i].open() && !was[i].open() || weak.contains(&i) || hollow.contains(&i) || !may[i].is_nan(), "seed {n}: {i} opened"); }
+        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || !w.floor.tiles[i].open() && !was[i].open() || weak.contains(&i) || hollow.contains(&i) || may[i].is_some(), "seed {n}: {i} opened"); }
         // Those that had too little of it get theirs from right beside them.
         for _ in 0..4 { for i in weak.iter().map(|i| *i as i32) { for j in [i - 1, i + 1, i - w.floor.w, i + w.floor.w] {
             if w.floor.tiles[i as usize].open() || !w.floor.tiles[j as usize].open() { continue; }
@@ -180,7 +205,7 @@ fn nothing_else_ever_opens() {
             w.player.lives = 9;
             w.step(&Input::default());
         } } }
-        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || !w.floor.tiles[i].open() && !was[i].open() || weak.contains(&i) || hollow.contains(&i) || !may[i].is_nan(), "seed {n}: {i} opened"); }
+        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || !w.floor.tiles[i].open() && !was[i].open() || weak.contains(&i) || hollow.contains(&i) || may[i].is_some(), "seed {n}: {i} opened"); }
         assert!(weak.iter().all(|i| w.floor.tiles[*i].open()), "and every one of those can");
         w.audit().unwrap();
     }

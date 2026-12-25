@@ -18,11 +18,14 @@ pub enum Load { Roof, /// One of the floor's things.
     Hangs(usize), /// The floor itself, on this tile.
     Boards(usize), /// The roof over this tile: it rests on nothing in the list, but on all of its `frame`.
     Bay(usize) }
+crate::pack::pack_enum!(Load { Roof, Hangs(n), Boards(n), Bay(n) });
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum On { Thing(usize), /// A tile of wall, and what it has still to take before it lets go.
     Wall(usize, f32) }
+crate::pack::pack_enum!(On { Thing(n), Wall(n, left) });
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Rest { pub load: Load, pub on: On }
+crate::pack::pack!(Rest { load, on });
 
 /// Holds up anything at all.
 fn holds_up(k: ThingKind) -> bool { holds_roof(k) || matches!(k, ThingKind::Cleat | ThingKind::Boards) }
@@ -68,11 +71,11 @@ pub fn rig(f: &mut Floor) {
         } else if posts < POSTS && clear(f, -1..=1, false) {
             f.add_thing(ThingKind::Post, mid(x), mid(y), room as usize);
             (posts, used) = (posts + 1, [used, vec![(x, y)]].concat());
-        } else if lamps < LAMPS && f.ceil[id(x, y)] - ground >= LAMP_ROOM && clear(f, 0..=0, false) {
+        } else if lamps < LAMPS && !f.bare(id(x, y)) && f.ceil[id(x, y)] - ground >= LAMP_ROOM && clear(f, 0..=0, false) {
             // Its rope goes over a beam to a wall that can be got at, not too near.
             let mut walls: Vec<(i32, i32, usize)> = vec![];
             for q in y - ROPE..=y + ROPE { for p in x - ROPE..=x + ROPE { for (s, d) in crate::building::SIDES.iter().enumerate() {
-                if p < 2 || q < 2 || p >= f.w - 2 || q >= f.h - 2 || f.tiles[id(p, q)] != Tile::Floor || f.room_at[id(p, q)] != room || f.flags[id(p, q)] & SOLID != 0 || f.tiles[id(p - d.0, q - d.1)] != Tile::Wall || f.door_at[id(p, q)] >= 0 { continue; }
+                if p < 2 || q < 2 || p >= f.w - 2 || q >= f.h - 2 || f.tiles[id(p, q)] != Tile::Floor || f.room_at[id(p, q)] != room || f.flags[id(p, q)] & SOLID != 0 || f.tiles[id(p - d.0, q - d.1)] != Tile::Wall || f.bare(id(p, q)) || f.door_at[id(p, q)] >= 0 { continue; }
                 let far = ((p - x) as f32).hypot((q - y) as f32);
                 if far < 2.5 || f.things.iter().any(|t| (t.x - mid(p)).hypot(t.y - mid(q)) < 1.1) || !nav::clear(f, mid(x), mid(y), mid(p), mid(q), true) { continue; }
                 walls.push((p, q, s));
@@ -158,6 +161,7 @@ impl World {
                 self.floor.sink(i, HOLE);
                 self.sim.dirty = true;
                 self.floor.things[f.thing].gone = true;
+                self.flies_off(gem_matter::Stuff::Wood, crate::flakes::colour(gem_matter::Stuff::Wood), 160, (f.x, f.y, 0.05), None, 1.6, 1.8);
                 self.events.push(Event { kind: Ev::Smash, x: f.x, y: f.y, cells: gem_matter::Figure::Boards as u64 + 1, ..Default::default() });
                 self.noise(f.x, f.y, crate::tuning::noise::SMASH, true);
                 for k in 0..self.floor.things.len() { let t = &self.floor.things[k]; if !t.gone && is_breakable(t.kind) && self.floor.idx(t.x, t.y) == i && !is_hung(t.kind) { self.smash(k); } }

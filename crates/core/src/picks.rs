@@ -1,0 +1,197 @@
+//! What digs. A point that is swung goes into what breaks in blocks, as far as it is sharp and heavy; what splinters holds it
+//! fast, and what rings throws it back. So any weapon digs as well as its shape does (`gem_matter::arms`), and none is asked
+//! for by name. What comes out, and what comes down after it, is `masonry`; a roof that is struck is `frame`.
+
+use crate::map::*;
+use crate::state::*;
+use crate::tuning::{EYE_H, FLOORS, picks::*};
+use crate::lost::Lost;
+use crate::takes::{Piece, apart, firm, holdable};
+use gem_matter::{Figure, Stuff, arms::Force, breaks::Breaks};
+
+/// As far as it is a point, and by its weight.
+fn goes_in(f: Force) -> f32 { if f.point < POINTED { 0. } else { f.point * f.weight.max(0.).sqrt() } }
+
+impl Piece {
+    /// Whether it is a pick, to look at and to work with.
+    pub fn digs(&self) -> bool { !self.thrusts() && goes_in(self.force()) > 0. }
+}
+/// A room nobody gets into but by its own door.
+fn shuts(f: &Floor, i: usize) -> bool { f.room_at[i] >= 0 && matches!(f.rooms[f.room_at[i] as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss) }
+
+impl World {
+    /// How well what is in hand digs: 0 for a blade, about 1 for a pick with a good point.
+    pub fn digs(&self) -> f32 {
+        if self.sim.fist || self.player.holds().balls > 0 || self.player.thrusts() { return 0. }
+        goes_in(self.wields())
+    }
+    /// How far off the floor is that a point which digs is aimed at. Such a blow comes down there and does not sweep.
+    pub(crate) fn digs_down(&self, reach: f32) -> Option<f32> {
+        if self.digs() == 0. { return None; }
+        self.floor_ahead(reach).map(|(x, y)| (x - self.player.x).hypot(y - self.player.y))
+    }
+    /// Whether what stands so far from the player is out of the way of a blow that comes down `far` before them.
+    pub(crate) fn beside_the_pit(&self, far: f32, dx: f32, dy: f32) -> bool {
+        let (s, c) = self.player.face.sin_cos();
+        (dx * s - dy * c).abs() > ASIDE || dx * c + dy * s > far + ASIDE
+    }
+    /// Whether that would dig, if somebody took it up.
+    pub(crate) fn is_pick(&self, l: &Lost) -> bool {
+        l.suit.is_none() && l.shard.is_none() && holdable(l.figure) && firm(&l.body) && apart(l.figure, &l.body) && Piece::of(l.figure, l.body.clone()).is_some_and(|p| p.digs())
+    }
+    /// How many times as deep a blow goes into a wall of that as its harm alone would. An edge mostly slides on what has no
+    /// grain to cut.
+    pub(crate) fn digs_into(&self, of: Stuff) -> f32 {
+        let k = self.digs();
+        let breaks = of.bears().breaks;
+        if k == 0. { return if breaks == Breaks::Blocks { SLIDES } else { 1. }; }
+        match breaks { Breaks::Blocks | Breaks::Shatters | Breaks::Gives => 1. + k * GOES_IN, Breaks::Splinters => STICKS, Breaks::Rings => RINGS }
+    }
+    /// A blow with a point that digs has met wall of that stuff: says why, if nothing comes of it.
+    pub(crate) fn dug_at(&mut self, x: i32, y: i32, of: Stuff) {
+        if self.digs() == 0. { return; }
+        // It goes in instead of along, and that is easier on it.
+        if let Some(e) = &mut self.sim.edge { e.1 = KEEPS; }
+        if self.building.weak_at(x, y).is_some() { return; }
+        if !self.wall_gives(x, y) { return self.say("The point skids off. Too much rests on this for one block of it to come out."); }
+        match of.bears().breaks {
+            Breaks::Splinters => self.say("The point sticks in the wood. This wants an edge."),
+            Breaks::Rings => self.say("The iron throws the point back."),
+            _ => {}
+        }
+    }
+    /// Whoever looks up strikes the roof, if that comes before the wall. Says whether anything was met.
+    pub(crate) fn roof_hewn(&mut self, damage: i32, reach: f32) -> bool {
+        let (x, y, face, up) = (self.player.x, self.player.y, self.player.face, self.sim.pitch.tan());
+        if up < 0.05 || self.digs() == 0. { return false; }
+        let eye = self.player.z.max(self.floor.ground_at(x, y)) + EYE_H - 0.1;
+        // Along the line until it is over the ceiling there, or in a wall.
+        let Some((far, tx, ty)) = (0..).map(|k| k as f32 * 0.05).take_while(|d| *d < reach).map(|d| (d, x + face.cos() * d, y + face.sin() * d)).take_while(|p| self.floor.tile(p.1, p.2).open()).find(|p| eye + up * p.0 >= self.floor.ceil_at(p.1, p.2)) else { return false };
+        let i = self.floor.idx(tx, ty);
+        let (top, open) = (self.floor.ceil[i], self.floor.ceil[i] >= crate::land::SKY || self.building.fallen.contains(&i));
+        if open { return false; }
+        if top - eye > OVERHEAD || (top - eye).hypot(far) > reach + OVERHEAD / 2. { if up > 1.5 { self.say("The roof is out of reach."); } return false; }
+        // What hangs under the slabs is met first.
+        let beam = self.beam_over(tx, ty).map(|b| b.0);
+        let of = beam.unwrap_or(self.floor.faced(i));
+        let h = top - self.floor.ground[i];
+        if beam.is_some() { self.beam_worn(tx, ty, damage as f32 * self.digs_into(of) * ROOF); }
+        else if !self.bay_worn(i, damage as f32 * self.digs_into(of) * ROOF) { self.say("Rock, as far up as it goes. A crumb of it comes down."); }
+        if let Some(e) = &mut self.sim.edge { e.1 = KEEPS; }
+        self.struck_stuff(of, tx, ty, h - 0.05, damage);
+        self.rain(tx, ty, 0.2, h - 0.05, CRUMBS);
+        true
+    }
+    /// The floor under a point that digs. It gives as rock gives, until so little is left that it is thin ground like any other
+    /// (`ground`), and whoever stands on that goes down with it. Says whether the blow met
+    /// anything that is worth a sound.
+    pub(crate) fn floor_dug(&mut self, x: f32, y: f32, damage: i32) -> bool {
+        if self.digs() == 0. { return false; }
+        self.floor_struck(x, y, damage);
+        true
+    }
+    fn floor_struck(&mut self, x: f32, y: f32, damage: i32) {
+        let g = self.underfoot(x, y);
+        if g.wet.is_some() || self.pools.at(x, y).is_some_and(|p| p.1 > 0.05) { return self.say("The water takes the blow."); }
+        if let Some(e) = &mut self.sim.edge { e.1 = KEEPS; }
+        self.struck_stuff(g.stuff, x, y, 0.03, damage);
+        let at = self.floor.idx(x, y);
+        let slab = self.floor.things.iter().position(|t| t.kind == ThingKind::Slab && !t.gone && self.floor.idx(t.x, t.y) == at);
+        let slab = match slab {
+            Some(i) => i,
+            None => { if let Some(why) = self.stays_shut(at) { return self.say(why); } self.floor_begun(at) }
+        };
+        // What was built below against whoever comes from above is met half way.
+        if self.floor.things[slab].t >= HALF_WAY && self.shut_below(at) {
+            self.emit(Ev::Clang, x, y, 0.6);
+            return self.say("The point rings on iron. Somebody below has built against this.");
+        }
+        let (was, by) = (self.floor.things[slab].t, (damage as f32 * self.digs_into(g.stuff) / (crate::masonry::stands(g.stuff) * DEEP)).min(AT_MOST));
+        self.ground_dug(slab, by);
+        let now = self.floor.things[slab].t;
+        self.rain(x, y, 0.3, 0.3, CRUMBS / 2);
+        for (from, lower) in NOTCHES { if was < from && now >= from { self.pit_sinks(at, lower); } }
+        if was < HALF_WAY && now >= HALF_WAY && !self.shut_below(at) { self.say("It sounds hollow under the point."); }
+    }
+    /// Why nobody digs down there, if that is so.
+    fn stays_shut(&self, at: usize) -> Option<&'static str> {
+        let f = &self.floor;
+        if f.is_land() { return Some("The ground shuts again behind the point."); }
+        if self.depth == 0 || self.depth >= FLOORS { return Some("There is nothing but rock under this."); }
+        let (x, y) = (at as i32 % f.w, at as i32 / f.w);
+        let shut = shuts(f, at) || f.door_at[at] >= 0 || f.tiles[at] != Tile::Floor || f.deck_over(at).is_some();
+        // The stair is cut out of what is about it.
+        let stair = f.things.iter().any(|t| t.kind == ThingKind::Stairs && (t.x - x as f32 - 0.5).hypot(t.y - y as f32 - 0.5) < FROM_STAIRS);
+        if shut || stair { return Some("This was laid to stay. The point skids off."); }
+        // With this one open as well, everything can still be walked to.
+        let mut g = f.clone();
+        for t in f.things.iter().filter(|t| t.kind == ThingKind::Slab && !t.gone) { g.flags[f.idx(t.x, t.y)] |= SOLID; }
+        let before = g.careful();
+        g.flags[at] |= SOLID;
+        let after = g.careful();
+        if (0..before.len()).any(|i| i != at && before[i] && !after[i]) { return Some("Too much goes over this. It is trodden as hard as iron."); }
+        None
+    }
+    fn floor_begun(&mut self, at: usize) -> usize {
+        // It takes a while to draw what is below, so that is begun with the first blow.
+        self.draws_below(false);
+        let (w, room) = (self.floor.w as usize, self.floor.room_at[at].max(0) as usize);
+        let t = self.floor.add_thing(ThingKind::Slab, (at % w) as f32 + 0.5, (at / w) as f32 + 0.5, room);
+        t.n = crate::ground::DUG + at as i32;
+        let id = t.id;
+        self.sim.dirty = true;
+        self.floor.things.iter().position(|t| t.id == id).expect("it was put there")
+    }
+    /// Whether what lies under a tile is a room that locks, hides or shuts somebody in.
+    fn shut_below(&mut self, at: usize) -> bool {
+        let (x, y) = (at as i32 % self.floor.w, at as i32 / self.floor.w);
+        self.below().is_some_and(|f| x < f.w && y < f.h && shuts(f, (y * f.w + x) as usize))
+    }
+    /// The hole goes down a hand's breadth, where that leaves no step nobody can take.
+    fn pit_sinks(&mut self, at: usize, by: f32) {
+        let (f, w) = (&self.floor, self.floor.w);
+        let level = [1, -1, w, -w].iter().map(|d| (at as i32 + d) as usize).all(|j| !f.tiles[j].open() || (-0.01..=crate::map::STEP - by).contains(&(f.ground[j] - f.ground[at])));
+        if level { self.floor.sink(at, by); }
+    }
+    /// Sparks off what is hard, crumbs of what it is, and the sound of that.
+    pub(crate) fn struck_stuff(&mut self, of: Stuff, x: f32, y: f32, h: f32, damage: i32) {
+        let wood = of.bears().breaks == Breaks::Splinters;
+        if !wood && of.row().edge >= Stuff::Iron.row().edge { self.events.push(Event { kind: Ev::Clang, x, y, n: 0.25, h, ..Default::default() }); }
+        self.events.push(Event { kind: Ev::Chip, x, y, n: if wood { Figure::Crate } else { Figure::Pillar } as usize as f32, h, cells: damage.max(0) as u64 * 40, mob: None });
+    }
+
+    // ------------------------------------------------------------ where they lie
+    /// Whoever dug here left one behind: in each mine, and in some of the ways that were hacked through by hand.
+    pub(crate) fn picks_lay(&mut self) {
+        let f = &self.floor;
+        if self.depth == 0 || f.is_land() { return; }
+        let mut rng = crate::rng::Rng::named(f.seed, &format!("picks{}", f.depth));
+        let mut at = vec![];
+        for r in &f.rooms {
+            let mine = f.site(r.id).purpose == crate::place::Purpose::Mine;
+            let spots: Vec<(i32, i32)> = (0..f.tiles.len()).filter(|i| f.room_at[*i] == r.id as i16).map(|i| (i as i32 % f.w, i as i32 / f.w)).filter(|p| self.pick_fits(p.0, p.1)).collect();
+            let rock = spots.iter().any(|p| f.soil.get((p.1 * f.w + p.0) as usize) == Some(&crate::land::Soil::Rock));
+            // The dice fall for every room alike, so that one more mine moves no other pick.
+            let (dice, which) = (rng.unit(), rng.unit());
+            if spots.is_empty() || !(mine || rock && dice < IN_ROCK) { continue; }
+            let p = spots[((which * spots.len() as f32) as usize).min(spots.len() - 1)];
+            at.push((p.0 as f32 + 0.5, p.1 as f32 + 0.5));
+        }
+        for (x, y) in at { self.lies_found(Figure::WPick, (0., 1.), x, y); }
+    }
+    /// Open, dry and empty, with a wall beside it to have been leant on.
+    fn pick_fits(&self, x: i32, y: i32) -> bool {
+        let f = &self.floor;
+        let i = (y * f.w + x) as usize;
+        let shut = matches!(f.rooms[f.room_at[i] as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss | RoomKind::Shop);
+        !shut && f.tiles[i] == Tile::Floor && f.flags[i] & (SOLID | OPAQUE) == 0 && f.door_at[i] < 0
+            && [(1, 0), (0, 1), (-1, 0), (0, -1)].iter().any(|d| f.tiles[((y + d.1) * f.w + x + d.0) as usize] == Tile::Wall)
+            && !f.things.iter().any(|t| !t.gone && (t.x - x as f32 - 0.5).hypot(t.y - y as f32 - 0.5) < 0.8)
+    }
+    /// For the lab: a pick in hand, as whole as it was made.
+    pub fn lab_pick(&mut self) {
+        let id = self.lab_found(Figure::WPick, (0., 1.), self.player.x, self.player.y);
+        self.take_up(id);
+        self.player.ready_at = 0.;
+    }
+}

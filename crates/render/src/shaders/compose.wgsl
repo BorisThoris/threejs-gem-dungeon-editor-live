@@ -2,16 +2,20 @@
 // ground, with `above.wgsl` for the land.
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return full(i); }
 /// The light on a pixel. Where light is coarser than the scene: that of the first of the places round it that is on the same
-/// surface and faces the same way, so that nothing shines through an edge.
-fn light_on(px: vec2i, far: f32, n: vec3f) -> vec4f {
+/// surface and faces the same way, so that nothing shines through an edge. Where the scene is finer than the art, first of all where the
+/// middle of its texel is, so that a texel has one light all over, as if it had been asked for itself.
+fn light_on(px: vec2i, far: f32, n: vec3f, p: vec3f) -> vec4f {
     let k = i32(g.fine.w);
-    let own = px / k; let off = px - own * k;
-    if (off.x + off.y == 0) { return textureLoad(t2, own, 0); }
-    for (var i = 0; i < 4; i++) {
-        let to = vec2i(i & 1, i >> 1u) * off;
-        if (i > 0 && to.x + to.y == 0) { continue; }
-        let s = textureLoad(t1, (own + to) * k, 0);
-        if (abs(far_of(s) - far) < 0.03 + far * 0.03 && dot(normal_of(s), n) > 0.85) { return textureLoad(t2, own + to, 0); }
+    if (k == 1) { return textureLoad(t2, px, 0); }
+    let own = px / k; let off = min(px - own * k, vec2i(1));
+    let q = place((vec3f(texel_of(p, n)) + 0.5) / PPU);
+    let mid = vec2i(floor(((q.xy / q.w * vec2f(0.5, -0.5) + 0.5) * g.size.xy - 0.5) / f32(k) + 0.5));
+    let most = vec2i(textureDimensions(t2)) - 1;
+    for (var i = select(0, -1, g.clouds.w > 1.0); i < 4; i++) {
+        let to = select(own + vec2i(i & 1, i >> 1u) * off, mid, i < 0);
+        if (any(to < vec2i(0)) || any(to > most)) { continue; }
+        let s = textureLoad(t1, min(to * k, vec2i(g.size.xy) - 1), 0);
+        if (abs(far_of(s) - far) < 0.03 + far * 0.03 && dot(normal_of(s), n) > 0.85) { return textureLoad(t2, to, 0); }
     }
     return textureLoad(t2, own, 0);
 }
@@ -20,15 +24,16 @@ fn shown(lamps: vec3f, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3
     let light = rolled(lamps * g.out_.y, 2.8, 2.8);
     // Beyond the lamp: only enough to doubt what you see.
     let faint = g.amb.rgb * (0.6 + 0.4 * n.z + 0.35 * max(dot(n, to_eye), 0.0)) * exp(-away * g.amb.a);
-    let day = daylight(p, n, faint);
+    let day = daylight(p, n, faint, sheer(gloss_of(color.a), n));
     var lamp = lamplight(light, day.sky) * day.lamp; var open = day.light;
     if (ABOVE) {
         // An eye takes for white what throws everything back, and sees only a tint of the lamp on it. What is that bright is held
         // back early, or all its hollows would drown in white.
         let white = white_of(color.rgb);
         if (white > 0.0) {
-            lamp = mix(lamp, vec3f(max(lamp.r, max(lamp.g, lamp.b))) * vec3f(1.0, 0.92, 0.80), 0.65 * white);
-            lamp = mix(lamp, rolled(lamp, 0.3, 0.6), white); open = mix(open, rolled(open, 0.8, 0.5), white);
+            lamp = mix(lamp, vec3f(max(lamp.r, max(lamp.g, lamp.b))) * vec3f(1.0, 0.86, 0.66), 0.5 * white);
+            // Snow gives back four times what stone does, so an eye that is used to the snow sees a fire on it by how it falls off.
+            lamp = mix(lamp, rolled(lamp * 0.17, 0.3, 0.5), white); open = mix(open, rolled(open, 0.8, 0.5), white);
         }
     }
     return vec4f(color.rgb * (band(lamp, dots) + open) + color.rgb * glow_of(color.a) * 2.6, day.sky);
@@ -49,6 +54,9 @@ fn least(c: vec3f, color: vec3f, px: vec2i, p: vec3f, n: vec3f, to_eye: vec3f, a
     if (now >= want) { return c; }
     return c + mix(vec3f(0.85, 1.0, 1.2), color / own, 0.8) * max(want * (1.0 - 0.6 * cornered(px, p, n, away)) - now, 0.0);
 }
+/// How much of what is hot may bleed into its surroundings, for the bloom. A halo is as wide on the screen near by as far off, and so many
+/// hot grains a step away would lay a haze over the face they are in.
+fn bleeds(away: f32) -> f32 { return mix(0.15, 1.0, smoothstep(1.0, 3.5, away)); }
 /// What of the picture is met on a way: `much` of it, 0 if there is nothing.
 struct Glance { px: vec2i, p: vec3f, n: vec3f, away: f32, much: f32 }
 /// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself. In fewer and longer
@@ -108,9 +116,9 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
         p = g.eye.xyz + ahead * far;
         away = distance(p, g.eye.xyz);
         // The dither belongs to the texels. Where those are smaller than pixels it would only crawl, so it stops.
-        dots = mix(bayer3(texel_of(p, n)), 0.5, smoothstep(7.0, 10.0, away));
+        dots = mix(bayer3(texel_of(p, n)), 0.5, smoothstep(7.0, 10.0, away / finer()));
         let to_eye = normalize(g.eye.xyz - p);
-        lamps = light_on(px, far, n);
+        lamps = light_on(px, far, n, p);
         let lens = g.wet.x > 0.5;
         // The inspector's lens: its own colours, flat but for the way they face, and the rest of the world almost out.
         if (lens && glow_of(color.a) > 0.97) { return vec4f(color.rgb * (0.6 + 0.4 * max(dot(n, to_eye), 0.0)) / g.out_.y, 1.0); }
@@ -126,7 +134,9 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
             var on = Glance(px, p, n, away, 1.0); var by = lamps.rgb; var from_ = to_eye;
             if (k == 1) {
                 if (!pool && !water) { break; }
-                seen = glance(p, up, select(dots, 0.5, water), water);
+                // Feet stand as high as the ground round water, and that lies `SUNK` over it (land.rs). So it mirrors from up there, or
+                // whoever wades has a gap between them and their picture.
+                seen = glance(p + way * select(0.0, 0.12 / min(way.z, -0.05), water), up, select(dots, 0.5, water), water);
                 if (seen.much <= 0.0) { break; }
                 on = seen; by = light_at(seen.px).rgb; from_ = -up;
             }
@@ -154,5 +164,5 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
     c = weathered(c, px, p, n, way, away);
     // Under the open sky the night has its own light.
     if (!bare && sky < 1.0) { c = mix(least(c, color.rgb, px, p, n, -way, away, dots), c, sky); }
-    return vec4f(c / g.out_.y, 1.0);
+    return vec4f(c / g.out_.y, bleeds(away));
 }

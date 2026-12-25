@@ -23,6 +23,7 @@ gem_art = { workspace = true }
 gem_render = { workspace = true }
 gem_audio = { workspace = true }
 gem_ui = { workspace = true }
+gem_talk = { workspace = true }
 gilrs = "0.11.2"
 web-time = "1.1"
 
@@ -43,7 +44,7 @@ js-sys = "0.3"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 console_error_panic_hook = "0.1"
-web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "HtmlCanvasElement", "MouseEvent", "Storage", "Location", "MediaQueryList", "Navigator", "console", "Event"] }
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "HtmlCanvasElement", "WebGl2RenderingContext", "WebGlQuery", "MouseEvent", "Storage", "Location", "MediaQueryList", "Navigator", "console", "Event"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

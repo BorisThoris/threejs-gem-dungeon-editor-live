@@ -33,7 +33,8 @@ pub enum Op { Step(Input), Use(usize), Equip(usize), Swap(usize, usize), Guess([
     /// The lab's own functions, by number, with a stuff or a creature and a place.
     Raw(u8, usize, f32, f32),
     /// Goes to stand by a thing; breaks it outright; lays a bomb beside it. By its number, or what is left when that is taken round.
-    To(usize), Smash(usize), Blast(usize) }
+    To(usize), Smash(usize), Blast(usize), /// A pick in hand, and all the hearts there are.
+    Pick }
 
 /// Where a run begins.
 #[derive(Clone, Debug)]
@@ -51,12 +52,13 @@ pub enum Mode { /// The bot for a minute, then chaos, and so on, from the first 
     Raw, /// Whatever stands is brought down, by hand and by powder.
     Break, /// Saves that somebody has been at.
     Save, /// And lines of the lab's.
-    Scene }
+    Scene, /// Down through one floor after another with a pick, and into whatever else is in reach.
+    Dig }
 impl Mode {
-    pub const ALL: [Mode; 11] = [Mode::Mixed, Mode::Deep, Mode::Chaos, Mode::Odd, Mode::Habit, Mode::Bots, Mode::Lab, Mode::Raw, Mode::Break, Mode::Save, Mode::Scene];
+    pub const ALL: [Mode; 12] = [Mode::Mixed, Mode::Deep, Mode::Chaos, Mode::Odd, Mode::Habit, Mode::Bots, Mode::Lab, Mode::Raw, Mode::Break, Mode::Save, Mode::Scene, Mode::Dig];
     pub fn named(s: &str) -> Option<Mode> { Mode::ALL.into_iter().find(|m| format!("{m:?}").eq_ignore_ascii_case(s)) }
     /// How long a run of it is, in steps.
-    fn long(self) -> usize { match self { Mode::Mixed | Mode::Deep => 36_000, Mode::Bots => 90_000, Mode::Chaos | Mode::Odd => 12_000, Mode::Habit => 30_000, Mode::Lab | Mode::Raw => 4_000, Mode::Break => 9_000, Mode::Save | Mode::Scene => 150 } }
+    fn long(self) -> usize { match self { Mode::Mixed | Mode::Deep => 36_000, Mode::Bots => 90_000, Mode::Chaos | Mode::Odd | Mode::Dig => 12_000, Mode::Habit => 30_000, Mode::Lab | Mode::Raw => 4_000, Mode::Break => 9_000, Mode::Save | Mode::Scene => 150 } }
 }
 
 // ------------------------------------------------------------------ doing it
@@ -101,7 +103,11 @@ impl Play {
         // What has lost its hold and is still up there is read as down already, so then it is the second reading that has to be the same.
         let loose = self.w.building.rests.iter().any(|r| matches!(r.on, gem_core::support::On::Thing(i) if self.w.floor.things[i].gone));
         let (t, u) = if loose { let Some((v, ..)) = World::lab_read(&u) else { return Err(format!("the lab cannot read its own line: {u}")) }; (u, v.lab_text(self.seed, self.place)) } else { (t, u) };
-        if t.split(' ').count() != u.split(' ').count() || !t.split(' ').zip(u.split(' ')).all(|k| alike(k.0, k.1)) { let (a, b): (Vec<&str>, Vec<&str>) = (t.split(' ').collect(), u.split(' ').collect()); let k = (0..a.len().max(b.len())).find(|k| !alike(a.get(*k).unwrap_or(&""), b.get(*k).unwrap_or(&""))).unwrap_or(0); return Err(format!("the lab's line comes back another: {:.300} / {:.300}", a.get(k).unwrap_or(&"(end)"), b.get(k).unwrap_or(&"(end)"))); }
+        if t.split(' ').count() != u.split(' ').count() || !t.split(' ').zip(u.split(' ')).all(|k| alike(k.0, k.1)) { let (a, b): (Vec<&str>, Vec<&str>) = (t.split(' ').collect(), u.split(' ').collect()); let k = (0..a.len().max(b.len())).find(|k| !alike(a.get(*k).unwrap_or(&""), b.get(*k).unwrap_or(&""))).unwrap_or(0); let (a, b) = (a.get(k).unwrap_or(&"(end)"), b.get(k).unwrap_or(&"(end)"));
+            // A body can be a long word: from a little before where they part.
+            let same = a.chars().zip(b.chars()).take_while(|c| c.0 == c.1).count().saturating_sub(40);
+            let (of, a, b): (String, String, String) = (a.chars().take(30).collect(), a.chars().skip(same).take(200).collect(), b.chars().skip(same).take(200).collect());
+            return Err(format!("the lab's line comes back another: {of}, from {same}: {a} / {b}")); }
         Ok(t)
     }
     pub fn go(&mut self, op: &Op) -> Result<(), String> {
@@ -113,6 +119,7 @@ impl Play {
             Op::Swap(a, b) => w.swap(a, b),
             Op::Guess(g) => { let i = |k: usize| Item::ALL[k % Item::ALL.len()]; w.guess(&g.map(|(a, b)| (i(a), i(b)))); }
             Op::Cycle => w.continue_cycle(), Op::Crown => w.face_crown(), Op::Climb => w.climb_out(), Op::Key => w.player.keys += 1,
+            Op::Pick => { w.player.lives = w.player.max_lives; if w.player.gear.piece.as_ref().is_none_or(|p| !p.digs()) { w.lab_pick(); } w.equip(Weapon::Found); }
             Op::To(n) | Op::Smash(n) | Op::Blast(n) => {
                 let stands: Vec<usize> = w.floor.things.iter().filter(|t| !t.gone && (t.solid || matches!(t.kind, ThingKind::Cleat | ThingKind::Boards | ThingKind::Lamp))).map(|t| t.id).collect();
                 if stands.is_empty() { return Ok(()); }
@@ -182,6 +189,7 @@ impl Chaos {
         i.attack = self.r.chance(0.5); i.shove = self.r.chance(0.12); i.use_ = self.r.chance(0.5); i.lamp = self.r.chance(0.05); i.bar = self.r.chance(0.07); i.mark = self.r.chance(0.02);
         i.drop_key = self.r.chance(0.05); i.next = self.r.chance(0.1); i.prev = self.r.chance(0.05); i.power = self.r.chance(0.2);
         i.slot = if self.r.chance(0.06) { self.r.int(1, 6) as u8 } else { 0 };
+        i.toss = self.r.chance(0.4);
         if self.mode == Mode::Odd && self.r.chance(0.5) {
             match self.r.int(0, 5) { 0 => i.aim = Some(self.odd()), 1 => i.pitch = self.odd(), 2 => i.mx = self.odd(), 3 => i.my = self.odd(), 4 => i.slot = self.r.int(5, 255) as u8, _ => (i.mx, i.my) = (self.odd(), self.odd()) }
         }
@@ -220,6 +228,14 @@ impl Chaos {
             return Some(Op::Step(self.bot.play(w)));
         }
         if self.mode == Mode::Habit { return Some(self.habit(w)); }
+        if self.mode == Mode::Dig {
+            if self.count % 400 == 1 { return Some(Op::Pick); }
+            if self.left == 0 {
+                self.turn(w);
+                // Mostly it stands and digs, down more often than along or up, and long enough to get through.
+                if self.r.chance(0.7) { self.left = self.r.int(200, 900) as u32; self.beat = 2; self.now = Input { aim: Some(self.r.between(-3.2, 3.2)), pitch: if self.r.chance(0.8) { self.r.between(-1.3, -0.4) } else { self.r.between(-0.4, 1.) }, attack: true, use_: self.r.chance(0.3), ..Input::default() }; }
+            }
+        }
         if matches!(self.mode, Mode::Mixed | Mode::Deep) { self.bot_for -= 1; if self.bot_for < -900 { self.bot_for = 3600; } }
         if self.r.chance(0.008) { return Some(self.call()); }
         Some(Op::Step(self.hands(w)))
@@ -456,7 +472,7 @@ fn shrink(from: &Start, mut ops: Vec<Op>, bad: &Fault, until: Instant) -> Vec<Op
     }
     // And then what is pressed for nothing.
     let blank = Input::default();
-    let less: [fn(&mut Input, &Input); 12] = [|i, _| i.sprint = false, |i, _| i.attack = false, |i, _| i.shove = false, |i, _| i.use_ = false, |i, _| i.lamp = false, |i, _| i.bar = false, |i, _| i.power = false, |i, _| (i.next, i.prev, i.mark, i.drop_key) = (false, false, false, false), |i, b| i.slot = b.slot, |i, b| i.aim = b.aim, |i, b| i.pitch = b.pitch, |i, _| (i.mx, i.my) = (0., 0.)];
+    let less: [fn(&mut Input, &Input); 12] = [|i, _| i.sprint = false, |i, _| i.attack = false, |i, _| i.shove = false, |i, _| i.use_ = false, |i, _| i.lamp = false, |i, _| i.bar = false, |i, _| i.power = false, |i, _| (i.next, i.prev, i.mark, i.drop_key) = (false, false, false, false), |i, b| (i.slot, i.toss) = (b.slot, b.toss), |i, b| i.aim = b.aim, |i, b| i.pitch = b.pitch, |i, _| (i.mx, i.my) = (0., 0.)];
     for f in less {
         let mut size = ops.len().max(1);
         while size > 0 && Instant::now() < until {
@@ -474,7 +490,7 @@ fn told(ops: &[Op]) -> Vec<String> {
             if i.mx != 0. || i.my != 0. { v.push(format!("mx: {:?}, my: {:?}", i.mx, i.my)); }
             if i.pitch != 0. { v.push(format!("pitch: {:?}", i.pitch)); }
             if i.aim.is_some() { v.push(format!("aim: {:?}", i.aim)); }
-            for (n, b) in [("sprint", i.sprint), ("attack", i.attack), ("shove", i.shove), ("use_", i.use_), ("lamp", i.lamp), ("bar", i.bar), ("mark", i.mark), ("drop_key", i.drop_key), ("next", i.next), ("prev", i.prev), ("power", i.power)] { if b { v.push(format!("{n}: true")); } }
+            for (n, b) in [("sprint", i.sprint), ("attack", i.attack), ("shove", i.shove), ("use_", i.use_), ("lamp", i.lamp), ("bar", i.bar), ("mark", i.mark), ("drop_key", i.drop_key), ("next", i.next), ("prev", i.prev), ("power", i.power), ("toss", i.toss)] { if b { v.push(format!("{n}: true")); } }
             if i.slot > 0 { v.push(format!("slot: {}", i.slot)); }
             format!("step {{ {} }}", v.join(", "))
         }

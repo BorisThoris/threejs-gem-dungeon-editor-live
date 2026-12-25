@@ -8,7 +8,11 @@ use crate::platform::Platform;
 use crate::store::Store;
 use gem_core::home::Home;
 use gem_core::{Records, World, merge};
+use gem_talk::Said;
 
+/// Whether Steam is asked to keep anything of it. Not until two machines have tried it with a real account: a run lost is worse than one
+/// that stays where it is. The tests keep it with a stand-in, whatever this says.
+pub const ON: bool = false;
 /// What goes with the account, by its name in the `Store`.
 pub const KEYS: [&str; 3] = ["records", "above", "run"];
 const HEAD: &str = "cloud1";
@@ -57,7 +61,11 @@ fn settle(store: &Store, place: &mut dyn Platform, key: &str, take: bool) -> Opt
     }
     if key == "run" { return Some(Two { here, there }); }
     if !take { return None; }
-    let both = if key == "records" { merge::records(&Records::from_text(&was(store, key)), &Records::from_text(&here), &Records::from_text(&there)).to_text() } else { merge::home(&Home::from_text(&here), &Home::from_text(&there)).to_text() };
+    let both = if key == "records" {
+        let (ours, theirs) = (Records::from_text(&here), Records::from_text(&there));
+        let said = Said::read(&ours.said).with(Said::read(&theirs.said)).text();
+        Records { said, ..merge::records(&Records::from_text(&was(store, key)), &ours, &theirs) }.to_text()
+    } else { merge::home(&Home::from_text(&here), &Home::from_text(&there)).to_text() };
     store.put(key, &both);
     send(place, &both, Some(version(&there)));
     None

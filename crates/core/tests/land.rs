@@ -6,10 +6,10 @@ use gem_core::tuning::DT;
 use gem_core::*;
 
 fn id(f: &Floor, p: (f32, f32)) -> usize { f.idx(p.0, p.1) }
-/// Everywhere feet can go from the start, with these things and walls out of the way.
+/// Everywhere feet can go from the start, with these things and walls out of the way: a gap is as high as the yard, as the game leaves it.
 fn walked(f: &Floor, without: &[(f32, f32)]) -> Vec<u16> {
     let mut f = f.clone();
-    for p in without { let i = id(&f, *p); f.flags[i] = 0; f.tiles[i] = Tile::Floor; }
+    for p in without { let i = id(&f, *p); f.flags[i] = 0; if !f.tiles[i].open() { (f.tiles[i], f.ground[i]) = (Tile::Floor, YARD_H); } }
     f.steps(f.start)
 }
 fn stones() -> Vec<(f32, f32)> { CRACKED.iter().map(|c| (c.0 as f32 + 0.5, c.1 as f32 + 0.5)).collect() }
@@ -24,11 +24,64 @@ fn the_ground_is_ground() {
         if !f.tiles[i].open() { continue; }
         assert!(f.ceil[i] >= SKY || f.ceil[i] - f.ground[i] > 2. && f.over[i] > f.ceil[i], "no roof over {},{}", i % w, i / w);
         for j in [i + 1, i + w] {
-            if f.tiles[j].open() { assert!((f.ground[i] - f.ground[j]).abs() <= SLOPE + 0.002, "steep at {},{}", i % w, i / w); }
+            let at = |i: usize| ((i % w) as i32, (i / w) as i32);
+            if f.tiles[j].open() && !ravine::breaks(at(i), at(j)) { assert!((f.ground[i] - f.ground[j]).abs() <= SLOPE + 0.002, "steep at {},{}", i % w, i / w); }
             if f.tiles[i] == Tile::Water && f.tiles[j] == Tile::Water { assert_eq!(f.ground[i], f.ground[j]); }
         }
     }
     for r in &f.rooms { assert!(r.w > 0, "{} is nowhere", r.name); }
+}
+
+/// It is deep enough to walk under a bridge, both sides are level where one would rest, and from all of its floor one can walk out.
+#[test]
+fn nobody_who_falls_into_the_ravine_stays_there() {
+    let f = Floor::land(LAND);
+    let w = f.w as usize;
+    let deep: Vec<usize> = (0..f.tiles.len()).filter(|&i| f.tiles[i].open() && ravine::floor((i % w) as i32, (i / w) as i32).is_some()).collect();
+    let mut seen = vec![false; f.tiles.len()];
+    let mut to = vec![id(&f, (62.5, 38.5))];
+    while let Some(i) = to.pop() {
+        if std::mem::replace(&mut seen[i], true) { continue; }
+        for j in [i + 1, i - 1, i + w, i - w] { if f.tiles[j].open() && f.flags[j] & SOLID == 0 && (f.ground[j] - f.ground[i]).abs() <= SLOPE + 0.002 { to.push(j); } }
+    }
+    for &i in &deep { assert!(seen[i] || f.flags[i] & SOLID != 0, "no way out of {},{}", i % w, i / w); }
+    let ((_, top, _, bottom), high) = ravine::HEADS;
+    for y in top as i32..bottom as i32 {
+        let floor: Vec<i32> = (0..f.w).filter(|&x| ravine::floor(x, y).is_some()).collect();
+        for x in [floor[0] - 1, floor[floor.len() - 1] + 1] { assert!((f.ground[id(&f, (x as f32, y as f32))] - high).abs() < 0.35, "{x},{y} is no place for a bridge: {}", f.ground[id(&f, (x as f32, y as f32))]); }
+        for x in floor { assert!(high - f.ground[id(&f, (x as f32, y as f32))] > 2.45, "too low under a bridge at {x},{y}"); }
+    }
+}
+
+/// Off its rim one falls and is hurt no more than by a storey; up its side nobody gets; along its floor one walks out.
+#[test]
+fn off_the_rim_is_a_fall_and_the_way_out_is_on_foot() {
+    let go = |w: &mut World, to: (f32, f32), secs: f32| for _ in 0..(secs / DT) as i32 {
+        let (dx, dy) = (to.0 - w.player.x, to.1 - w.player.y);
+        if dx.hypot(dy) < 0.3 { break; }
+        let a = dy.atan2(dx);
+        w.step(&Input { mx: a.cos(), my: a.sin(), aim: Some(a), ..Default::default() });
+    };
+    let mut w = above();
+    w.mobs.clear();
+    let lives = w.player.lives;
+    let y = 24.5;
+    let deep = |w: &World| ravine::floor(w.player.x.floor() as i32, w.player.y.floor() as i32).is_some();
+    stand(&mut w, (58.5, y), (62., y));
+    for _ in 0..30 { w.step(&Input::default()); }
+    let rim = w.player.z;
+    let mut air = 0.;
+    for _ in 0..(3. / DT) as i32 {
+        w.step(&Input { mx: 1., aim: Some(0.), ..Default::default() });
+        if w.player.z > w.floor.ground_at(w.player.x, w.player.y) + 0.1 { air += DT; }
+        if deep(&w) && air > 0. && w.player.vz == 0. { break; }
+    }
+    println!("from {rim} to {} in {air} s, {} of {lives} lives left", w.player.z, w.player.lives);
+    assert!(deep(&w) && air > 0.3 && rim - w.player.z > 2.2, "no fall: {} at {},{}", w.player.z, w.player.x, w.player.y);
+    assert_eq!(w.player.lives, lives);
+    for x in [57., 67.] { go(&mut w, (x, y), 2.5); assert!(deep(&w), "climbed out at {},{}", w.player.x, w.player.y); }
+    for to in [(62., 25.5), (62.8, 29.), (62.2, 36.), (62.5, 39.5)] { go(&mut w, to, 6.); }
+    assert!(!deep(&w) && w.player.y > 38., "still in there, at {},{}", w.player.x, w.player.y);
 }
 
 #[test]
@@ -223,7 +276,17 @@ fn what_is_left_of_the_statue_is_not_in_the_way() {
     }
 }
 
-/// Lanterns stand beside the road, throw their light on it, and burn at night only.
+/// A lit bomb, a scream of iron: down there the Warden would have the scent. Up here there is no Warden to have it.
+#[test]
+fn no_noise_rouses_anything_above_ground() {
+    let mut w = above();
+    w.player.items = vec![Item::Dread, Item::Rattle];
+    for place in 0..2 { w.use_item(place); }
+    assert!(w.player.items.is_empty() && w.alarm == 0., "{}", w.alarm);
+    assert!(!w.notice.contains("Warden has your scent"), "{}", w.notice);
+}
+
+/// Lanterns stand beside the road, throw their light on it, and burn at night only: somebody comes and sees to them.
 #[test]
 fn a_lantern_stands_by_the_road_and_burns_at_night() {
     let mut w = World::lab_land(5);
@@ -234,22 +297,16 @@ fn a_lantern_stands_by_the_road_and_burns_at_night() {
     for &i in &posts { let t = &w.floor.things[i]; assert!(t.y >= 68., "{} {}", t.x, t.y); }
     let at = |hour: f32| gem_core::sky::Weather { hour, cloud: 0., rain: 0., snow: 0., mist: 0., wind: 0., warm: 10. };
     let (x, y) = (w.floor.things[posts[0]].x, w.floor.things[posts[0]].y);
-    (w.player.x, w.player.y) = (x + 3., y);
+    // Not looking his way: who is looked at stops and looks back.
+    (w.player.x, w.player.y, w.player.face) = (x + 3., y, std::f32::consts::FRAC_PI_2);
     let shines = |w: &World| w.lights.iter().any(|l| l.kind == LightKind::Glass);
-    w.sky.fix(Some(at(0.)));
-    for _ in 0..60 { w.step(&Input::default()); }
+    w.sky.fix(Some(at(19.)));
+    let until = |w: &mut World, on: bool| for _ in 0..60 * 90 { if posts.iter().all(|&i| w.floor.things[i].on == on) { break; } w.step(&Input::default()); };
+    until(&mut w, true);
+    w.step(&Input::default());
     assert!(posts.iter().all(|&i| w.floor.things[i].on) && shines(&w));
     w.sky.fix(Some(at(12.)));
-    for _ in 0..60 { w.step(&Input::default()); }
+    until(&mut w, false);
+    w.step(&Input::default());
     assert!(posts.iter().all(|&i| !w.floor.things[i].on) && !shines(&w));
-}
-
-/// A lit bomb, a scream of iron: down there the Warden would have the scent. Up here there is no Warden to have it.
-#[test]
-fn no_noise_rouses_anything_above_ground() {
-    let mut w = above();
-    w.player.items = vec![Item::Dread, Item::Rattle];
-    for place in 0..2 { w.use_item(place); }
-    assert!(w.player.items.is_empty() && w.alarm == 0., "{}", w.alarm);
-    assert!(!w.notice.contains("Warden has your scent"), "{}", w.notice);
 }

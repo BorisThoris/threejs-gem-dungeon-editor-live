@@ -15,7 +15,7 @@ fn hit(w: &World) -> bool { w.events.iter().any(|e| e.kind == Ev::Hurt) }
 /// Somebody after the player, who was in front of it when it lost its head, and is then somewhere else.
 fn blinded(kind: MobKind, then: (f32, f32)) -> World {
     let mut w = World::lab(5);
-    w.floor.things.clear();
+    (w.floor.things, w.floor.made) = Default::default();
     w.mobs.clear();
     w.lab_beast(kind, 9.5, 5.);
     let m = &mut w.mobs[0];

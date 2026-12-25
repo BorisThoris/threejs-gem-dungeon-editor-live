@@ -52,25 +52,32 @@ fn a_pillar_that_is_cut_leaves_its_load_to_the_others() {
 /// Nobody has touched it: no roof anywhere is asked for more than it bears, and nothing is worked out for it.
 #[test]
 fn no_floor_cracks_by_itself() {
-    let mut rooms = 0;
+    let (mut rooms, mut burnt) = (0, 0);
     for s in 0..40u32 { for d in 1..=6 {
         let f = Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Options::default());
         let mut w = World::lab_on(f);
         w.mobs.clear();
         for r in 0..w.floor.rooms.len() {
-            let Some(t) = w.floor.things.iter().find(|t| holds_roof(t.kind) && t.room == r) else { continue };
+            // A post that burnt before anybody came holds nothing: the roof it shored has long found its rest without it.
+            if let Some(t) = w.floor.things.iter().find(|t| holds_roof(t.kind) && t.room == r && t.gone) {
+                let most = w.roof_shares(t.x, t.y).iter().map(|b| b.1).fold(0., f32::max);
+                assert!(most > 0. && most < 0.95, "seed {s} floor {d} room {r}, without its post: {most}");
+                burnt += 1;
+            }
+            let Some(t) = w.floor.things.iter().find(|t| holds_roof(t.kind) && t.room == r && !t.gone) else { continue };
             // Somebody taps it, and that is all.
             let i = t.id;
             assert!(w.building.frames.iter().all(|f| f.room != r as i16));
             w.lab_frame(i);
-            let f = w.building.frames.last().unwrap();
+            let f = w.building.frames.iter().find(|f| f.room == r as i16).unwrap_or_else(|| panic!("seed {s} floor {d} room {r}: nothing rests on what stands there"));
             assert!(worst(f) < 0.95 && f.posts.iter().all(|p| f.asked(p) < 0.5), "seed {s} floor {d} room {r}: {}", worst(f));
             rooms += 1;
         }
         wait(&mut w, 1.);
         assert!(w.building.fallen.is_empty() && !w.building.falls.iter().any(|f| matches!(f.load, Load::Bay(_))), "seed {s} floor {d}");
     } }
-    assert!(rooms > 300, "{rooms}");
+    println!("{rooms} rooms, {burnt} with a post that burnt");
+    assert!(rooms > 300 && burnt > 0, "{rooms}, {burnt}");
 }
 
 /// The same shape under the same load, struck the same: what becomes of it is up to what it is made of.
@@ -261,4 +268,78 @@ fn a_bomb_by_a_pillar_never_cries_wolf() {
     }
     println!("{said} warned and fell, {quiet} said nothing, for nothing: {} {:?}", wolf.len(), wolf.iter().take(8).collect::<Vec<_>>());
     assert!(said > 0 && wolf.is_empty());
+}
+
+/// Whatever has been built is at rest: a roof that is asked says the same a minute later, and a wall that is laid out in blocks bears
+/// not a hair more than it was laid to.
+#[test]
+fn what_nobody_touches_does_not_move_at_all() {
+    let (mut roofs, mut walls, mut most) = (0, 0, 0f32);
+    for s in 0..40u32 { for d in 1..=3 {
+        let mut w = World::lab_on(Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Options::default()));
+        w.mobs.clear();
+        let holders: Vec<usize> = w.floor.things.iter().filter(|t| holds_roof(t.kind)).map(|t| t.id).collect();
+        for i in holders { w.lab_frame(i); }
+        // Every seventh wall that may be opened, with nothing taken out of it.
+        let may: Vec<usize> = (0..w.floor.tiles.len()).filter(|i| w.floor.walls.may.get(*i).is_some_and(|m| m.is_some())).step_by(7).collect();
+        for i in &may { w.lab_blocks_out(*i as i32 % w.floor.w, *i as i32 / w.floor.w, 0., 0.); }
+        let shares = |w: &World| w.building.frames.iter().flat_map(|f| f.bays.iter().map(|b| b.share())).collect::<Vec<_>>();
+        // A sound that shakes nothing wakes all of them.
+        for i in 0..w.floor.tiles.len() { if w.floor.tiles[i].open() { w.shaken(i, 0.); } }
+        let had = shares(&w);
+        wait(&mut w, 2.);
+        most = had.iter().zip(shares(&w)).fold(most, |m, (a, b)| m.max((a - b).abs()));
+        assert!(w.building.falls.is_empty() && w.building.fallen.is_empty() && w.building.held.is_empty(), "seed {s} floor {d}");
+        assert!(w.floor.walls.quiet() && w.floor.walls.of.iter().all(|b| b.leans() == 0), "seed {s} floor {d}: a wall leans");
+        (roofs, walls) = (roofs + w.building.frames.len(), walls + may.len());
+    } }
+    println!("{roofs} roofs, {walls} walls; the bay that changed most, by {most} of what it bears");
+    assert!(roofs > 150 && walls > 1000 && most < 0.01, "{roofs} {walls} {most}");
+}
+
+/// What lies on a roof is borne by what the roof stands on, the nearest most of all, and there can be too much of it.
+#[test]
+fn what_lies_on_a_roof_goes_down_by_what_holds_it() {
+    let (mut w, v) = hall();
+    w.lab_frame(v[0]);
+    let bears = |w: &World| v.map(|i| w.roof_on(i));
+    use gem_core::frame::Lies;
+    // Of two kinds, half each: neither takes the other's place.
+    let laid = |w: &mut World, tiles: f32| for y in 4..7 { for x in 5..8 { let i = (y * w.floor.w + x) as usize; let half = gem_core::sum::units(tiles * 6912.); w.roof_laden(i, Lies::Snow, half); w.roof_laden(i, Lies::Ground, half); } };
+    let was = bears(&w);
+    laid(&mut w, 0.25);
+    wait(&mut w, 3.);
+    let with = bears(&w);
+    println!("{was:?}, then {with:?}");
+    assert!(w.building.fallen.is_empty() && (0..4).all(|k| with[k] > was[k]) && (1..4).all(|k| with[k] - was[k] < (with[0] - was[0]) / 2.), "{was:?} {with:?}");
+    // And off it again.
+    laid(&mut w, 0.);
+    wait(&mut w, 3.);
+    assert!(bears(&w).iter().zip(was).all(|(a, b)| (a - b).abs() < 0.01), "{:?}", bears(&w));
+    laid(&mut w, 4.);
+    wait(&mut w, 8.);
+    assert!(!w.building.fallen.is_empty(), "four tiles of rock are too much for it");
+}
+
+/// A joist goes, and the slabs that lay on it: they and no others, and not before they have said so.
+#[test]
+fn slabs_that_lie_on_nothing_come_down_and_say_so_first() {
+    let (mut w, _) = hall();
+    let lost: Vec<usize> = (8..11).map(|x| (7 * w.floor.w + x) as usize).collect();
+    for i in &lost { w.bay_unheld(*i); }
+    let (mut said, mut fell) = (None, None);
+    for k in 0..480 {
+        w.player.lives = 9;
+        w.events.clear();
+        w.step(&Input::default());
+        if w.events.iter().any(|e| e.kind == Ev::Creak) { said.get_or_insert(k); }
+        if !w.building.fallen.is_empty() { fell.get_or_insert(k); }
+    }
+    let mut down = w.building.fallen.clone();
+    down.sort_unstable();
+    println!("said at {said:?}, down at {fell:?}: {down:?}");
+    assert_eq!(down, lost);
+    assert!(fell.unwrap() >= said.unwrap() + 60, "a second to get out from under it: {said:?} {fell:?}");
+    assert!(w.building.frames.iter().all(|f| f.still) && w.building.falls.is_empty());
+    w.audit().unwrap();
 }

@@ -52,7 +52,7 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         Wound => ("your own breath, catching", 2.), Eased => ("your breath, easing", 2.),
         Holds => ("the roof, settling", 12.),
         PieceDown => ("something heavy coming down", 14.), ComesApart => ("something breaking", 14.),
-        Sicken => ("somebody retching", 8.), Soothe => ("a wound closing", 8.), Cough => ("coughing", 10.), Flash => ("the air going off", 40.),
+        Sicken => ("somebody retching", 8.), Soothe => ("a wound closing", 8.), Cough => ("coughing", 10.), Flash => ("the air going off", 40.), Bubble => ("something bubbles, low down", 15.),
         Wake => ("iron straightening itself", 12.), Devour => ("something being swallowed", 8.),
         Groan => ("something creaks, giving way", 8.),
         Knock => ("a knock on iron", 99.),
@@ -65,7 +65,9 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         Seethe => ("slag, spitting", 11.), Shiver => ("glass, singing under its breath", 12.), Rustle => ("dry stems, moving", 9.), Clatter => ("boards, knocking together", 9.),
         Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Crunch => ("something breaking under iron", 10.), Skids => ("a point, sliding off iron", 10.), Blocked => ("a shield, taking a blow", 10.), Splits => ("boards, splitting", 12.), Snaps => ("a blade, snapping", 12.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.),
         Looms => ("a blow drawn back", 8.),
+        BowDraws => ("a bow, drawn in the wall", 10.),
         Toll => ("a great bell", 99.),
+        Hum => ("a crack in the wall, humming", 5.), Gulp => ("the wall, swallowing", 9.),
         Flood => ("a gate gives, and something is coming", 30.), Creak => ("wood, straining", 12.),
         _ => return None,
     })
@@ -84,7 +86,10 @@ impl Hud {
             // Crumbs patter all the time.
             if e.kind == Ev::PieceDown && (e.cells as f32) < tuning::shards::LIGHT { continue; }
             let text = match e.kind {
+                // Somebody at work, and no fight.
+                Ev::Clang if w.mobs.iter().any(|m| m.kind == gem_core::map::MobKind::Smith && (m.x - e.x).hypot(m.y - e.y) < 1.5 && m.mode == gem_core::Mode::Kneel) => "a hammer on an anvil",
                 Ev::Toll if e.n < 0.5 => "a hum, low, in the stone",
+                Ev::Gulp if e.n < 0.5 => "the wall, spitting something out",
                 Ev::ComesApart => match gem_matter::Stuff::ALL.get(e.n as usize).map(|s| s.breaks()) { _ if e.n as usize == gem_matter::Stuff::Bone as usize => "bone breaking", Some(Breaks::Blocks) => "stone breaking", Some(Breaks::Splinters) => "wood breaking", Some(Breaks::Shatters) => "something shattering", _ => text },
                 _ => text,
             };
@@ -139,7 +144,7 @@ pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f3
 /// How much of a swing or a shove is still to recover, 1 to 0.
 pub fn recovering(w: &World, shove: bool) -> f32 {
     let p = &w.player;
-    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY * p.wounds.soreness()) } else { (p.ready_at - w.time, p.gear.bound.takes(p.weapon, p.wounds.slowness())) };
+    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY * p.wounds.soreness()) } else { (p.ready_at - w.time, p.gear.bound.takes(p.weapon, p.holds(), p.wounds.slowness())) };
     (left / full).clamp(0., 1.)
 }
 /// Where the corner map sits.
@@ -183,6 +188,7 @@ impl Ui {
         if s.marks { self.knowhow.watch(w, &ctx.records.learnt, dt); }
         self.hunted(ctx, w, s, pen);
         self.sights(ctx, w, s, pen);
+        self.underfoot(ctx, w, pen);
         self.power.watch(w, dt);
         self.power_sight(ctx, w, pen);
 
@@ -286,14 +292,18 @@ impl Ui {
         if s.captions { self.captions(ctx, w, pen, if tall { y.max(top.y) } else { y }, dt); }
 
         self.status(ctx, w, s, pen, touch);
+        if s.subtitles && let Some(l) = &ctx.speech { subtitle(ctx, pen, l, touch); }
         if touch { self.touch_overlay(ctx, w, pen); }
         pen.layer();
         if let Some(q) = &w.prompt {
             // Where there is a choice, Use asks.
-            let asks = w.bench_asks().filter(|b| b.jobs.iter().any(|j| j.can.is_ok() && j.work != gem_core::craft::Work::Snuff)).map(|b| gem_core::Prompt { text: if b.jobs.iter().any(|j| j.can.is_ok() && matches!(j.work, gem_core::craft::Work::Mould(_) | gem_core::craft::Work::Heat)) { "Choose: an edge, or an arm" } else { "Choose what to do with your edge" }.into(), ..q.clone() });
-            // Never over a face.
-            let faced = w.mobs.iter().any(|m| gem_core::folk::is(m.kind) && (m.x - q.x).hypot(m.y - q.y) < 0.3);
-            self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), aside, if faced { ctx.h * 0.2 } else { 19. });
+            let asks = w.bench_asks().filter(|b| b.jobs.iter().any(|j| j.can.is_ok() && j.work != gem_core::craft::Work::Snuff)).map(|_| gem_core::Prompt { text: "Choose what to do here".into(), ..q.clone() });
+            // Never over a face: under the chin of whoever it is, as long as that is on the screen.
+            let under = w.mobs.iter().find(|m| gem_core::folk::is(m.kind) && (m.x - q.x).hypot(m.y - q.y) < 0.3).map_or(19., |m| {
+                let chin = w.floor.ground_at(m.x, m.y) + gem_matter::folk::chin(m.figure());
+                ((ctx.to_screen)(m.x, m.y, chin).1 + 4. - ctx.h / 2.).clamp(19., ctx.h * 0.3)
+            });
+            self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), aside, under);
         }
     }
 
@@ -340,21 +350,34 @@ impl Ui {
 
     /// Each with the side it came from. Only what is underfoot has none.
     fn captions(&mut self, ctx: &Ctx, w: &World, pen: &mut Pen, mut y: f32, dt: f32) {
+        let under = w.trap_underfoot().map(|t| (t.x, t.y));
         for c in &mut self.hud.captions {
             c.t += dt;
+            // What is said of a trap is said of the one you stand on, for as long as you do.
+            let text = if under == Some((c.x, c.y)) { Cow::Owned(format!("{}, under your feet", c.text)) } else { Cow::Borrowed(&*c.text) };
             pen.alpha = ease(c.t / 0.15) * (1. - smooth((c.t - 2.) / 0.5));
             let far = (c.x - w.player.x).hypot(c.y - w.player.y);
-            let tw = pen.width(&c.text);
+            let tw = pen.width(&text);
             pen.nine(Nine::Tag, r(ctx.w - 6. - tw - 20., y, tw + 20., 13.), WHITE);
             // Up is ahead of you, down is behind.
             let icon = side(bearing(ctx, w, c.x, c.y), far);
             pen.icon_mid(icon, r(ctx.w - 18., y, 11., 13.), WHITE);
-            pen.text(ctx.w - 6. - tw - 16., y + 3., &c.text, TEXT, On::Shade);
+            pen.text(ctx.w - 6. - tw - 16., y + 3., &text, TEXT, On::Shade);
             pen.alpha = 1.;
             y += 14.;
         }
         self.hud.captions.retain(|c| c.t < 2.5);
     }
+}
+
+/// So high over the strip that it is clear of the face and of the crouch and what is set, which stand up from it.
+const ABOVE: f32 = 26.;
+/// What somebody says, low in the middle, over the strip.
+fn subtitle(ctx: &Ctx, pen: &mut Pen, l: &crate::Speech, touch: bool) {
+    let text = format!("{}: {}", l.who, l.text);
+    let most = if touch { 210f32 } else { 300. }.min(ctx.w - 24.);
+    let h = pen.height(&text, most);
+    pen.para(r(((ctx.w - most) / 2.).round(), ctx.h - crate::strip(ctx.w) - ABOVE - h, most, h), Al::Mid, &text, if l.near { PALE } else { TEXT }, On::Strip);
 }
 
 /// The arrow for something that lies that way, by `bearing`, and so far off.

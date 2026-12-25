@@ -112,7 +112,7 @@ impl Bind {
 /// Kept between sessions. The interface edits it in place; the shell saves it when `Ui::frame` says it changed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
-    pub volume: f32, pub music: f32, pub shake: bool, pub flashes: bool, pub toggle_sprint: bool, pub captions: bool, pub high_contrast: bool,
+    pub volume: f32, pub music: f32, pub shake: bool, pub flashes: bool, pub toggle_sprint: bool, pub captions: bool, pub subtitles: bool, pub high_contrast: bool,
     /// 1 or 2: whole-pixel scales only.
     pub ui_scale: u32, pub fullscreen: bool, pub touch_controls: bool,
     /// One key code per `Bind`, as the shell numbers them.
@@ -125,16 +125,23 @@ pub struct Settings {
     pub marks: bool, /// How much a blow leaves on the player besides the heart it took.
     pub wounds: gem_core::wounds::Bites,
     /// Which of `QUALITY` the picture is drawn at.
-    pub quality: u32,
+    pub quality: u32, /// Which of `SHARP`.
+    pub sharp: u32,
 }
 /// How finely the scene is drawn: left to the renderer, then its steps from the best to the cheapest.
 pub const QUALITY: [&str; 4] = ["Automatic", "Full", "Lighter", "Coarse"];
+/// How many of the screen's pixels make one of the scene's, each way: left to the renderer, one, two, three, or as many as one of the art takes.
+pub const SHARP: [&str; 5] = ["Automatic", "Native", "Half", "Third", "Retro"];
 impl Default for Settings {
-    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; 19], fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0 } }
+    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; 19], fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0 } }
 }
 
 /// What the shell tells the interface each frame.
+/// What somebody is saying, and whether they are close by.
+#[derive(Clone, Copy, Debug)]
+pub struct Speech<'a> { pub who: &'a str, pub text: &'a str, pub near: bool }
 pub struct Ctx<'a> {
+    pub speech: Option<Speech<'a>>,
     /// Interface size in its own pixels: about 640 x 360, never less than 480 x 270.
     pub w: f32, pub h: f32, /// Seconds since the program started, and since last frame.
     pub time: f32, pub dt: f32,
@@ -160,7 +167,8 @@ pub enum Action {
     Start { delver: Delver, seed: Option<u32> }, Resume, Pause(bool), Quit, Exit,
     /// At a forge, an anvil or lit coals: one of the things `World::bench` lists.
     Work(gem_core::craft::Work),
-    UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>),
+    UseItem(usize), /// Out of that place of the satchel, to where the player looks.
+    Toss(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>),
     /// At the crossroads: face the Crown Warden, or go round again at double the danger. Also offered after winning.
     FaceCrown, ContinueCycle,
     /// At the crossroads: leave now with the haul, which is a win.

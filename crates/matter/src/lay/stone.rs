@@ -8,6 +8,15 @@ use super::*;
 const BAY: i32 = 96;
 /// Where a pier begins in its bay, how wide its short stones are, and how much further its long ones reach on either side.
 const PIER: (i32, i32, i32) = (24, 24, 5);
+/// How many courses a storey has, from its foot to its string course. A page holds two: the ground of the yard is one storey up,
+/// and a high hall shows the head of the second.
+const STOREY: i32 = 6;
+
+/// Which course of its storey a course is, and whether that is the upper one. What is over and under both counts as it lies.
+fn storey(c: i32) -> (i32, bool) {
+    let c = c.rem_euclid(ROUND / BLOCK);
+    if (BAND + 1..=BAND + STOREY).contains(&c) { (c - STOREY, true) } else { (c, false) }
+}
 
 /// The stone at a place: which one, where in it from its lower left, how big it is.
 #[derive(Clone, Copy)]
@@ -48,14 +57,15 @@ fn courses() -> &'static [[Vec<i32>; 2]; 16] {
     })
 }
 
-/// Where the stones of the string course begin. It is laid over piers and wall alike, of long stones of its own, whose joints
-/// keep away from those of the course on top of it.
-fn string() -> &'static [i32] {
-    static ALL: OnceLock<Vec<i32>> = OnceLock::new();
-    ALL.get_or_init(|| {
-        let over: Vec<i32> = (0..ROUND).filter(|u| block(*u, (BAND + 1) * BLOCK + 1).x == 0).collect();
+/// Where the stones of a string course begin, that of the upper storey or of the lower. It is laid over piers and wall alike, of
+/// long stones of its own, whose joints keep away from those of the course on top of it.
+fn string(upper: bool) -> &'static [i32] {
+    static ALL: OnceLock<[Vec<i32>; 2]> = OnceLock::new();
+    &ALL.get_or_init(|| [0, 1].map(|s| {
+        let on = BAND + 1 + s * STOREY;
+        let over: Vec<i32> = (0..ROUND).filter(|u| block(*u, on * BLOCK + 1).x == 0).collect();
         let mut best = (i32::MIN, vec![]);
-        for t in 0..400 {
+        for t in s * 400..(s + 1) * 400 {
             let mut row = vec![(dice(t, 0, 310) * 30.) as i32];
             while row[0] + ROUND - row[row.len() - 1] > 58 { row.push(row[row.len() - 1] + 26 + (dice(t, row.len() as i32, 311) * 31.) as i32); }
             if row[0] + ROUND - row[row.len() - 1] < 26 { continue; }
@@ -64,15 +74,16 @@ fn string() -> &'static [i32] {
             if good > best.0 { best = (good, row); }
         }
         best.1
-    })
+    }))[upper as usize]
 }
 
 pub(super) fn block(u: i32, v: i32) -> Block {
     let v = v.rem_euclid(ROUND);
     let (c, y) = (v / BLOCK, v % BLOCK);
     let u = u.rem_euclid(ROUND);
-    if c == BAND {
-        let row = string();
+    let (own, upper) = storey(c);
+    if own == BAND {
+        let row = string(upper);
         let k = row.iter().rposition(|f| u >= *f);
         let (from, k) = k.map_or((row[row.len() - 1] - ROUND, row.len() - 1), |k| (row[k], k));
         let to = if k + 1 < row.len() { if from < 0 { row[0] } else { row[k + 1] } } else if from < 0 { row[0] } else { row[0] + ROUND };
@@ -85,7 +96,7 @@ pub(super) fn block(u: i32, v: i32) -> Block {
     let number = |k: usize| (c * 32 + bay * 16 + k as i32) as u16 * 2 + 1;
     if x >= PIER.0 - r && x < PIER.0 + PIER.1 + r {
         // From an odd course to the one over it; but the first over the string course is by itself.
-        let (up, tall) = if c == BAND + 1 { (0, BLOCK) } else { ((c - 1).rem_euclid(2), 2 * BLOCK) };
+        let (up, tall) = if storey(c - 1).0 == BAND { (0, BLOCK) } else { ((c - 1).rem_euclid(2), 2 * BLOCK) };
         return Block { stone: number(0) - up as u16 * 64, x: x - PIER.0 + r, y: y + up * BLOCK, wide: PIER.1 + 2 * r, tall, pier: true };
     }
     let (x, bay) = if x < PIER.0 { (x + BAY, 1 - bay) } else { (x, bay) };
@@ -93,7 +104,7 @@ pub(super) fn block(u: i32, v: i32) -> Block {
     let k = row.iter().rposition(|f| x >= *f).unwrap_or(0).min(row.len() - 2);
     let b = Block { stone: (c * 32 + bay * 16 + k as i32 + 1) as u16 * 2 + 1, x: x - row[k], y, wide: row[k + 1] - row[k], tall: BLOCK, pier: false };
     // Now and then two thin ones lie where one would.
-    if b.wide > 17 && b.wide < 30 && c != PLINTH && dice(b.stone as i32, 0, 302) > 0.92 {
+    if b.wide > 17 && b.wide < 30 && own != PLINTH && dice(b.stone as i32, 0, 302) > 0.92 {
         let up = (y >= BLOCK / 2) as i32;
         return Block { stone: b.stone + up as u16, y: y - up * BLOCK / 2, tall: BLOCK / 2, ..b };
     }
@@ -126,7 +137,7 @@ fn joint(u: i32, v: i32) -> Bit {
 
 pub(super) fn face(u: i32, v: i32) -> Bit {
     let b = block(u, v);
-    let c = v.div_euclid(BLOCK);
+    let c = storey(v.div_euclid(BLOCK)).0;
     if let Some(b) = carved(u, v, &b) { return b; }
     let edge = b.edge();
     if edge <= 0 { return joint(u, v); }
@@ -157,7 +168,9 @@ pub(super) fn body(u: i32, v: i32) -> Bit {
 /// What a mason did to the face beyond dressing it: a string course on teeth, and slots down the piers. It is as deep as the
 /// face, and the stones it is cut in are those behind it.
 fn carved(u: i32, v: i32, b: &Block) -> Option<Bit> {
-    let (c, y) = (v.div_euclid(BLOCK), v.rem_euclid(BLOCK));
+    let ((c, upper), y) = (storey(v.div_euclid(BLOCK)), v.rem_euclid(BLOCK));
+    // How high in its storey.
+    let h = c * BLOCK + y;
     let tooth = |k: i32| dice(u.rem_euclid(ROUND) / 6, k, 71);
     let wear = noise(u, v, 30, 60, 72) - 0.5;
     let cut = |high: f32, tone: f32| Some(Bit { of: Of::Stone, stone: b.stone, high, tone });
@@ -170,27 +183,29 @@ fn carved(u: i32, v: i32, b: &Block) -> Option<Bit> {
             2..=7 if (1..=4).contains(&t) && tooth(0) > 0.025 => cut(out + if t == 1 || t == 4 || y == 2 { 4.2 } else { 5. } - chip, (tooth(1) - 0.5) * 0.9 + 0.2),
             2..=7 => cut(out + 0.6, -1.4), _ => cut(out + 0.4, -0.6 + wear) };
     }
-    // Down one pier runs a slot, from over its foot to under the teeth. That of the next was shorter, and has been walled up.
-    let (across, shut) = (u.rem_euclid(BAY) - PIER.0, u.rem_euclid(ROUND) >= BAY);
+    // Down one pier runs a slot, from over its foot to under the teeth. That of the next was shorter, and has been walled up;
+    // upstairs it is the other way round.
+    let (across, shut) = (u.rem_euclid(BAY) - PIER.0, (u.rem_euclid(ROUND) >= BAY) != upper);
     if !(8..=16).contains(&across) { return None; }
     let (from, to) = if shut { (4 * BLOCK - 3, 6 * BLOCK + 5) } else { ((PLINTH + 1) * BLOCK + 5, BAND * BLOCK - 5) };
-    if !(from..to).contains(&v) { return None; }
+    if !(from..to).contains(&h) { return None; }
     if shut {
         // Whatever stones were at hand, set in much mortar; one of them has dropped out.
-        let (row, y, a) = ((v - from) / 7, (v - from) % 7, across - 8);
-        let split = 3 + (dice(row, 0, 77) * 4.) as i32;
+        let (row, y, a) = ((h - from) / 7, (h - from) % 7, across - 8);
+        let seed = 77 + upper as u32;
+        let split = 3 + (dice(row, 0, seed) * 4.) as i32;
         let right = a > split;
         let gone = row == 3 && right;
         if gone { return cut(-1.5, -1.6); }
         if y == 0 || a == split && row != 1 { return Some(Bit { of: Of::Mortar, stone: 0, high: 0.6, tone: 0.1 + wear * 0.6 }); }
-        let own = dice(row * 2 + right as i32, 1, 77);
+        let own = dice(row * 2 + right as i32, 1, seed);
         return cut(1.4 + own - if y == 1 || y == 6 || a == 0 || a == 8 { 0.7 } else { 0. }, (own - 0.5) * 1.3 - 0.35 + wear * 0.8);
     }
     // Hacked out with a pick, slantwise, and sooted from whatever once burnt in it: the most under its head.
     let row = v + across / 2;
     let hit = dice(row.div_euclid(5), across / 5, 75) > 0.45;
     let mark = if !hit { 0. } else { match row.rem_euclid(5) { 0 => -0.8, 1 => 0.5, _ => 0. } };
-    let soot = ((v - from) as f32 / (to - from) as f32 * 1.5 - 0.6).clamp(0., 1.) * (0.6 + noise(u, v, 40, 24, 76));
+    let soot = ((h - from) as f32 / (to - from) as f32 * 1.5 - 0.6).clamp(0., 1.) * (0.6 + noise(u, v, 40, 24, 76));
     cut(if mark < 0. { 0. } else { 0.6 }, -0.7 + wear * 0.8 + mark - soot)
 }
 
@@ -240,23 +255,33 @@ mod tests {
         // Where each stone begins, course by course, of what stands between the piers.
         let row = |c: i32| -> Vec<i32> { (0..ROUND).filter(|u| { let b = block(*u, c * BLOCK + 1); b.x == 0 && !b.pier }).collect() };
         let mut long = std::collections::HashSet::new();
-        for c in (0..16).filter(|c| *c != BAND) {
+        for c in (0..16).filter(|c| storey(*c).0 != BAND) {
             for u in 0..ROUND { let b = block(u, c * BLOCK + 1); if !b.pier { assert!((12..=36).contains(&b.wide), "{} long", b.wide); long.insert(b.wide); } }
             let inner = |c: i32| -> Vec<i32> { row(c).into_iter().filter(|u| !block(u - 1, c * BLOCK + 1).pier).collect() };
             // What is under the string course is behind its teeth.
-            if c + 1 != BAND { for a in inner(c) { for b in inner((c + 1) % 16) { assert!((a - b).abs() >= BOND, "courses {c}: {a} over {b}"); } } }
+            if storey(c + 1).0 != BAND { for a in inner(c) { for b in inner((c + 1) % 16) { assert!((a - b).abs() >= BOND, "courses {c}: {a} over {b}"); } } }
         }
-        let string = row(BAND);
-        for a in &string { for b in row(BAND + 1) { assert!((a - b).abs() >= BOND, "the string course: {a} under {b}"); } }
-        assert!((3..=7).contains(&string.len()), "{string:?}");
+        for c in [BAND, BAND + STOREY] {
+            let string = row(c);
+            for a in &string { for b in row(c + 1) { assert!((a - b).abs() >= BOND, "string course {c}: {a} under {b}"); } }
+            assert!((3..=7).contains(&string.len()), "{string:?}");
+        }
         assert!(long.len() > 10, "{long:?}");
     }
     #[test]
+    fn the_yard_has_a_foot_and_a_string_course_of_its_own() {
+        let ground = ((3. - LOWEST) / GRAIN) as i32 / BLOCK;
+        assert_eq!((storey(ground), storey(ground + STOREY - 1)), ((PLINTH, true), (BAND, true)));
+    }
+    #[test]
     fn no_joint_runs_through_a_slot() {
-        let of = |bay: i32, v: i32, a: i32| page(1, Deep::Face).at(bay * BAY + PIER.0 + a, v);
-        for v in 45..75 { for a in 8..=16 { let g = of(0, v, a); assert!(g.of == Of::Stone && g.out < 0.02, "{a} {v}"); } }
-        // The next pier has none that is open: nearly all of it is filled again.
-        let filled = (45..75).flat_map(|v| (8..=16).map(move |a| (v, a))).filter(|(v, a)| of(1, *v, *a).out > 0.).count();
-        assert!(filled > 200 && filled < 270, "{filled}");
+        // Below it is the first pier that has an open one, above it the next.
+        for (up, bay) in [(0, 0), (STOREY * BLOCK, 1)] {
+            let of = |bay: i32, v: i32, a: i32| page(1, Deep::Face).at(bay * BAY + PIER.0 + a, v + up);
+            for v in 45..75 { for a in 8..=16 { let g = of(bay, v, a); assert!(g.of == Of::Stone && g.out < 0.02, "{a} {v}"); } }
+            // The other has none that is open: nearly all of it is filled again.
+            let filled = (45..75).flat_map(|v| (8..=16).map(move |a| (v, a))).filter(|(v, a)| of(1 - bay, *v, *a).out > 0.).count();
+            assert!(filled > 200 && filled < 270, "{filled}");
+        }
     }
 }

@@ -17,6 +17,7 @@ pub enum Move { /// With what is in its hand.
     Rake, /// Head down, with all of it.
     Ram, /// From the ground, at the ankles.
     Lunge }
+crate::pack::pack_enum!(Move { Blow, Rake, Ram, Lunge });
 /// How near it begins, how long it is drawn back for, how far it carries whoever does it, and how long they are open after.
 #[derive(Clone, Copy, Debug)]
 pub struct Reach { pub near: f32, pub tell: f32, pub dash: f32, pub spent: f32 }
@@ -47,17 +48,20 @@ pub struct Wits {
     /// Which way round it goes, how long it has been kept from where it wants to be, and until when it does not care.
     side: f32, balked: f32, driven_until: f32,
     /// Water it is running to, and balm. The furniture it means to have a piece of, and when it may look for another.
-    water: Option<(f32, f32)>, pub(crate) balm: Option<(f32, f32)>, /// Its works stand still until then; how long it has been cold. See `crate::beings`.
+    pub(crate) water: Option<(f32, f32)>, pub(crate) balm: Option<(f32, f32)>, /// Its works stand still until then; how long it has been cold. See `crate::beings`.
     pub(crate) still_until: f32, pub(crate) chill: f32,
     /// What it is made of, for one that is made of what it drinks; whether any of that is ice, and whether most is.
     pub(crate) sap: Option<Stuff>, pub(crate) icy: bool, pub(crate) stiff: bool, /// Something else is in it still.
     pub(crate) mixed: bool, /// What has become of a body that changes. See `crate::changes`.
-    pub(crate) turn: crate::changes::Turn,
+    pub turn: crate::changes::Turn,
     pub(crate) wants: Option<usize>, pub(crate) looks_at: f32,
     /// What it has an appetite for just now; when it looks about again, bites again and cries out again; and until when it
     /// keeps what it has eaten. See `appetite`.
     pub want: Option<crate::appetite::Want>, pub(crate) hungry_at: f32, pub(crate) bites_at: f32, pub(crate) squeals_at: f32, pub(crate) full_until: f32,
 }
+crate::pack::pack!(Wits {
+    by, landed, heard, gropes, wore, ran, dares_at, side, balked, driven_until, water, balm, still_until, chill, sap, icy, stiff, mixed, wants, looks_at,
+    want, hungry_at, bites_at, squeals_at, full_until, turn, grace });
 /// What everybody may know of everybody while they act.
 #[derive(Clone, Copy)]
 pub struct Folk { pub(crate) id: u32, pub(crate) kind: MobKind, pub(crate) x: f32, pub(crate) y: f32 }
@@ -129,9 +133,10 @@ impl World {
         let burns = m.fears_fire();
         if self.overhung(x, y) { return true; }
         if burns && self.hot(x, y) { return true; }
+        if self.gas_dreads(m, x, y) { return true; }
         if self.change_shuns(m, x, y) { return true; }
         let shock = self.shows_ether() && (self.player.x - x).hypot(self.player.y - y) < SHOCK_FEARED;
-        if shock && self.floor.tile(x, y) == Tile::Water { return true; }
+        if shock && self.watery(x, y) { return true; }
         if self.poison_at(x, y, false) > crate::tuning::poison::SEEN && m.quick() { return true; }
         let Some((s, deep)) = self.pools.at(x, y) else { return false };
         // What runs in it does it no harm.
@@ -148,8 +153,9 @@ impl World {
         let safe = |a: f32, far: f32| { let p = (m.x + a.cos() * far, m.y + a.sin() * far); !self.dreads(m, p.0, p.1) && !nav::bumps(&self.floor, p.0, p.1, r, &self.sim.walk) };
         if self.dreads(m, m.x, m.y) {
             // In it already: out by the shortest way, and of two the one that is nearer to where it was going.
-            for far in [0.4, 0.8, 1.3] { for k in [0., 1., -1., 2., -2., 3., -3., 4.] { let a = way + k * PI / 4.; if safe(a, far) { return Some((m.x + a.cos() * far, m.y + a.sin() * far)); } } }
-            return Some(to);
+            for far in [0.4, 0.8, 1.3] { for k in [0., 1., -1., 2., -2., 3., -3., 4.] { let a = way + k * PI / 4.; let p = (m.x + a.cos() * far, m.y + a.sin() * far); if safe(a, far) && crate::mobs::open_line(&self.floor, m.feet_at(), p, r, &self.sim.walk) { return Some(p); } } }
+            // No better air so near. With nothing else on its mind it goes to the nearest there is, through more of this.
+            return if matches!(m.mode, Mode::Idle | Mode::Wander) { self.gas_out(m, r).or(Some(to)) } else { Some(to) };
         }
         let far = dx.hypot(dy).min(LOOKS_AHEAD);
         let ahead = |a: f32| [0.15, 0.3, 0.6, 1.].iter().all(|k| !self.dreads(m, m.x + a.cos() * far * k, m.y + a.sin() * far * k));
@@ -166,6 +172,7 @@ impl World {
 
     /// Alight, with water near, there is nothing else on its mind.
     pub(crate) fn quenches(&mut self, m: &mut Mob) -> bool {
+        if m.rooted() { return false; }
         if !m.burning() || !m.walks() || m.h > 0.4 || !matches!(m.mode, Mode::Wander | Mode::Seek | Mode::Chase | Mode::Idle | Mode::Flee) { m.wits.water = None; return false; }
         if (self.sim.beat.wrapping_add(m.id * 7)) % 15 == 0 { m.wits.water = self.water_near(m); }
         let Some(to) = m.wits.water else { return false };
@@ -174,6 +181,7 @@ impl World {
     }
     /// Nothing else has its mind, and the roof over it is cracking: out from under it, to the nearest place where it is not.
     pub(crate) fn steps_out(&mut self, m: &mut Mob) -> bool {
+        if m.rooted() { return false; }
         if self.building.falls.is_empty() || !m.walks() || m.blind() || m.h > 0.4 || !m.fightable() || !matches!(m.mode, Mode::Idle | Mode::Wander) || !self.overhung(m.x, m.y) { return false; }
         let (x, y, first) = (m.x, m.y, m.id % 8);
         let to = (1..=8).flat_map(|k| (0..8).map(move |a| (k as f32 * 0.5, (a + first) as f32 * PI / 4.))).map(|(d, a)| (x + a.cos() * d, y + a.sin() * d))
@@ -182,10 +190,17 @@ impl World {
         self.go(m, to, STEPS_OUT * m.legs(), 0.2);
         true
     }
+    /// It cannot breathe where it is, and nothing keeps it there.
+    pub(crate) fn airs_out(&mut self, m: &mut Mob) -> bool {
+        if !matches!(m.mode, Mode::Idle | Mode::Wander) || !m.walks() || m.h > 0.4 || !m.fightable() || self.kept(m.x, m.y) || !self.gas_dreads(m, m.x, m.y) { return false; }
+        let here = (m.x, m.y);
+        self.go(m, here, STEPS_OUT * m.legs(), 0.2);
+        true
+    }
     fn water_near(&self, m: &Mob) -> Option<(f32, f32)> {
         let far = |p: &(f32, f32)| (p.0 - m.x).hypot(p.1 - m.y);
         let (x, y, n) = (m.x as i32, m.y as i32, WATER_SEEN as i32);
-        let tiles = (-n..=n).flat_map(|b| (-n..=n).map(move |a| (x + a, y + b))).filter(|t| t.0 > 0 && t.1 > 0 && t.0 < self.floor.w && t.1 < self.floor.h).map(|t| (t.0 as f32 + 0.5, t.1 as f32 + 0.5)).filter(|p| self.floor.tile(p.0, p.1) == Tile::Water);
+        let tiles = (-n..=n).flat_map(|b| (-n..=n).map(move |a| (x + a, y + b))).filter(|t| t.0 > 0 && t.1 > 0 && t.0 < self.floor.w && t.1 < self.floor.h).map(|t| (t.0 as f32 + 0.5, t.1 as f32 + 0.5)).filter(|p| self.watery(p.0, p.1));
         let pools = self.pools.cells.iter().filter(|c| c.deep > 0.2 && crate::wet::douses(c.stuff)).map(|c| self.pools.spot(c.at));
         let mut all: Vec<(f32, f32)> = tiles.chain(pools).filter(|p| far(p) < WATER_SEEN).collect();
         all.sort_by(|a, b| far(a).total_cmp(&far(b)));

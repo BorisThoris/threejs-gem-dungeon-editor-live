@@ -58,7 +58,7 @@ impl World {
         g.sky.fix(Some(w));
         g.mobs.clear();
         (g.player.lives, g.player.max_lives, g.player.charges) = (9, 9, 12);
-        g.player.weapons = crate::data::Weapon::ALL.to_vec();
+        g.player.weapons = crate::data::Weapon::MADE.to_vec();
         g.player.face = -std::f32::consts::FRAC_PI_2;
         g.sim.checkpoint.clear();
         g
@@ -67,6 +67,20 @@ impl World {
     pub fn lab_grove(seed: u32, w: Weather) -> World {
         let mut g = World::lab_glade(seed, w);
         g.open(Floor::grove(seed));
+        g.mobs.clear();
+        g.player.face = -std::f32::consts::FRAC_PI_2;
+        g
+    }
+    /// The glade with trees where they are wanted: every look of every kind, so many of them in rows, for whoever wants to see them.
+    pub fn lab_wood(seed: u32, many: usize) -> World {
+        let mut g = World::lab_glade(seed, Weather { hour: 10., cloud: 0.15, rain: 0., snow: 0., mist: 0., wind: 1., warm: 16. });
+        let mut f = Floor::glade(seed);
+        for (x, y, kind, v) in (0..many).map(|i| { let (k, r) = (i % 6, i / 6); (6.5 + k as f32 * 6. + (r % 2) as f32 * 3., 26.5 - r as f32 * 4.5, [ThingKind::Oak, ThingKind::Pine, ThingKind::Birch][(i + r) % 3], (i / 3) as u8) }) {
+            if !f.tile(x, y).open() || f.ceil[f.idx(x, y)] < SKY { continue; }
+            let t = f.add_thing(kind, x, y, 0);
+            (t.face, t.v) = (seed as f32 + x, v);
+        }
+        g.open(f);
         g.mobs.clear();
         g.player.face = -std::f32::consts::FRAC_PI_2;
         g

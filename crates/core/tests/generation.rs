@@ -97,6 +97,69 @@ fn rooms_stand_open_to_each_other() {
 }
 
 /// Two floors in three are somebody's house: a great room, and wings whose rooms hang together and were for something.
+/// A lantern does not find the end of a great room, so something burns there, whichever way one comes in.
+#[test]
+fn a_great_room_has_a_fire_to_walk_towards() {
+    use gem_core::delve::goal::{great, ways};
+    let (mut looks, mut lit) = ([0; 3], [0; 3]);
+    for k in 0..80 { for d in 1..=FLOORS {
+        let f = floor(seed(k), d, Options::default());
+        for r in f.rooms.iter().filter(|r| great(&f, r.id)) { for w in ways(&f, r.id) {
+            looks[d as usize - 1] += 1;
+            lit[d as usize - 1] += w.lit(&f, r.id) as u32;
+        } }
+    } }
+    println!("{lit:?} of {looks:?} ways into great rooms");
+    for d in 0..3 { assert!(looks[d] > 40 && lit[d] * 100 >= looks[d] * 95, "{lit:?} of {looks:?}"); }
+}
+/// And it shows from there: the lights of the world itself are asked, standing in the way in.
+#[test]
+fn the_fire_at_the_far_end_is_seen_from_the_way_in() {
+    use gem_core::{Input, LightKind, World, data::Delver, delve::goal::{great, ways}};
+    let (mut looks, mut seen) = (0, 0);
+    for k in 0..36 {
+        let mut w = World::new(seed(k), Delver::ALL[0]);
+        w.mobs.clear();
+        for r in (0..w.floor.rooms.len()).filter(|r| great(&w.floor, *r)).collect::<Vec<_>>() { for way in ways(&w.floor, r) {
+            let ((x, y), (fx, fy)) = (way.at, way.face);
+            let p = &mut w.player;
+            (p.x, p.y, p.px, p.py, p.face, p.lives) = (x, y, x, y, fy.atan2(fx), 9);
+            w.step(&Input { aim: Some(w.player.face), ..Default::default() });
+            looks += 1;
+            seen += w.lights.iter().any(|l| matches!(l.kind, LightKind::Torch | LightKind::Brazier) && (l.x - x) * fx + (l.y - y) * fy >= 6. && w.floor.room_of(l.x, l.y) == r as i32) as u32;
+        } }
+    }
+    println!("{seen} of {looks} ways into great rooms show a fire");
+    assert!(looks > 60 && seen * 100 >= looks * 95, "{seen} of {looks}");
+}
+/// An arch is a way in for the room on either side of it: both know of it, nothing stands in it or right before it, and nothing
+/// hangs where there is no wall.
+#[test]
+fn nothing_is_in_the_way_of_an_arch() {
+    let (mut arches, mut lone, mut inside, mut before, mut hung, mut mouths) = (0, 0, vec![], vec![], vec![], vec![]);
+    for k in 0..20 { for d in 1..=FLOORS {
+        let f = floor(seed(k), d, Options::default());
+        for a in f.doors.iter().filter(|a| a.kind == DoorKind::Arch) {
+            arches += 1;
+            lone += !f.doors.iter().any(|b| b.kind == DoorKind::Arch && (b.room, b.other) == (a.other, a.room)) as u32;
+            for (x, y) in a.tiles() {
+                let by = |dx: i32, dy: i32| f.things.iter().filter(move |t| (t.x.floor() as i32, t.y.floor() as i32) == (x + dx, y + dy));
+                inside.extend(by(0, 0).map(|t| (k, d, t.kind)));
+                for (dx, dy) in if a.across { [(1, 0), (-1, 0)] } else { [(0, 1), (0, -1)] } { before.extend(by(dx, dy).filter(|t| t.solid).map(|t| (k, d, t.kind))); }
+            }
+        }
+        // The one way in without a doorway: a den's own end of its passage.
+        for t in f.things.iter().filter(|t| t.solid && f.rooms[t.room].kind == RoomKind::Secret) {
+            if [(1., 0.), (0., 1.), (-1., 0.), (0., -1.)].iter().any(|o| { let i = f.idx(t.x + o.0, t.y + o.1); f.tiles[i].open() && f.room_at[i] < 0 }) { mouths.push((k, d, t.kind)); }
+        }
+        for t in f.things.iter().filter(|t| matches!(t.kind, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Vein | ThingKind::Writing | ThingKind::Sluice | ThingKind::Cleat | ThingKind::Ore)) {
+            let o = t.out();
+            if f.tiles[f.idx(t.x - o.0 * 0.1, t.y - o.1 * 0.1)].open() { hung.push((k, d, t.kind)); }
+        }
+    } }
+    println!("{arches} arches on 60 floors, {lone} known to one side only; in them {inside:?}; before them {before:?}; hung on nothing {hung:?}; in the mouth of a den {mouths:?}");
+    assert!(arches > 100 && lone == 0 && inside.is_empty() && before.is_empty() && hung.is_empty());
+}
 #[test]
 fn houses_have_wings() {
     use gem_core::place::{House, Purpose};
@@ -206,9 +269,47 @@ fn the_same_seed_is_the_same_floor_everywhere() {
         for (g, c) in f.ground.iter().zip(&f.ceil) { eat((g * 4.) as i32 as u32); eat((c * 100.) as u32); }
         for t in &f.things { eat(t.kind as u32); eat((t.x * 100.) as u32); eat((t.y * 100.) as u32); eat(t.n as u32 * 2 + t.on as u32); eat((t.face * 100.) as i32 as u32); }
         for m in &f.spawns { eat(m.kind as u32); eat((m.x * 100.) as u32); eat((m.y * 100.) as u32); }
+        for s in &f.springs { eat(s.x as u32); eat(s.y as u32); }
         for m in &f.made { eat(m.what as u32); eat(m.room as u32); eat(m.smith.map_or(0, |i| i as u32 + 1)); for l in &m.lies { eat(l.stuff as u32); eat((l.x * 100.) as u32); eat((l.y * 100.) as u32); eat((l.much * 100.) as u32); } }
     } }
-    assert_eq!(h, 0xb753a16d, "{h:#010x}");
+    // Last taken anew for the eight ways a floor can lie.
+    assert_eq!(h, 0x0f8b890a, "{h:#010x}");
+}
+
+/// Somebody who comes back does not go the way they went: neither from one run to the next nor from one floor to the one below.
+#[test]
+fn a_floor_is_not_gone_through_like_the_last_one() {
+    use gem_core::delve::{Route, said};
+    for s in 0..200 { let r = [1, 2, 3].map(|d| said(seed(s), d, 0).route); assert!(r[0] != r[1] && r[1] != r[2] && r[0] != r[2], "seed {s}: {r:?}"); }
+    for d in 1..=FLOORS {
+        for r in Route::ALL { let n = (0..400).filter(|s| said(seed(*s), d, 0).route == r).count(); assert!(n > 20 || !r.fits(d), "{r:?} on {n} of 400 floors {d}"); }
+        // What stands on the shortest way, room by room.
+        let mut ways: std::collections::BTreeMap<String, u32> = Default::default();
+        for s in 0..200 {
+            let f = floor(seed(s), d, options(seed(s)));
+            let (mut from, mut q, mut k) = (vec![usize::MAX; f.rooms.len()], vec![f.exit_room], 0);
+            from[f.exit_room] = f.exit_room;
+            while k < q.len() { for &o in &f.rooms[q[k]].links { if from[o] == usize::MAX { from[o] = q[k]; q.push(o); } } k += 1; }
+            let (mut at, mut way) = (0, String::new());
+            while at != f.exit_room { at = from[at]; way += &format!("{:?} ", f.rooms[at].kind); }
+            *ways.entry(way).or_default() += 1;
+        }
+        let (way, most) = ways.iter().max_by_key(|w| w.1).unwrap();
+        println!("depth {d}: {} ways through 200 floors, the commonest {most} times: {way}", ways.len());
+        assert!(*most <= 70 && ways.len() >= 16, "depth {d}: {} ways, {most} times {way}", ways.len());
+    }
+}
+
+/// What a run is dealt it gets: a way that can never be laid would be passed over in silence, and nobody would miss it.
+#[test]
+fn every_way_through_can_be_laid_on_every_floor_it_is_dealt_to() {
+    use gem_core::delve::{Route, attempt, said};
+    for d in 1..=FLOORS { for r in Route::ALL.into_iter().filter(|r| r.fits(d)) {
+        let of: Vec<u32> = (0..).map(seed).filter(|s| said(*s, d, 0).route == r).take(30).collect();
+        let n = of.iter().filter(|s| attempt(**s, d, Options::default(), 0).is_some()).count();
+        println!("depth {d}: {r:?} {n} of 30");
+        assert!(n >= 15, "depth {d}: {r:?} was laid {n} times in 30");
+    } }
 }
 
 /// Where there is one thread, a floor is drawn between other things, and whoever comes for it early finishes it.
@@ -226,4 +327,50 @@ fn a_floor_drawn_in_pieces_is_the_same_floor() {
         for _ in 0..n / 2 { assert!(early.step().is_none()); }
         assert!(format!("{:?}", early.finish()) == whole, "seed {s} depth {d} is another floor when it is wanted early");
     } }
+}
+
+/// All that is worked out of a floor before anybody is on it is the same whether that was done ahead of them, half of it, or not
+/// at all: whoever goes down finds the same world.
+#[test]
+fn a_floor_made_ready_ahead_opens_as_the_same_world() {
+    use gem_core::*;
+    let (mut took, mut n, mut crumbs) = ([std::time::Duration::ZERO; 2], 0, 0);
+    for s in 0..12 { for d in 0..FLOORS {
+        let mut one = World::new(seed(s), Delver::ALL[0]);
+        if d > 0 { one.lab_goes(d); }
+        let mut other = one.clone();
+        one.lab_ahead(None, false);
+        other.lab_ahead(Some(if s % 2 == 0 { usize::MAX } else { 3 + s as usize * 7 }), false);
+        for (k, w) in [&mut one, &mut other].into_iter().enumerate() { let t = std::time::Instant::now(); w.lab_goes(d + 1); if s % 2 == 0 { took[k] += t.elapsed(); } }
+        assert!(one.save_differs(&other).is_none(), "seed {s} depth {}: {:?}", d + 1, one.save_differs(&other));
+        for _ in 0..60 { for w in [&mut one, &mut other] { w.step(&Input::default()); } }
+        assert!(one.save_differs(&other).is_none(), "seed {s} depth {}, a second on: {:?}", d + 1, one.save_differs(&other));
+        crumbs += one.floor.crumbs.lie.len();
+        n += (s % 2 == 0) as u32;
+    } }
+    println!("{:?} to draw and open one, {:?} to open one that was ready", took[0] / n, took[1] / n);
+    assert!(crumbs > 0);
+}
+
+/// It is made ready for the way somebody comes. Down the stair there is a landing, under the gate the foot of a stair, and after
+/// a fall neither: on each of them the floor that was made ready is the one that opens, and nothing is worked out twice.
+#[test]
+fn every_way_down_finds_its_floor_ready() {
+    use gem_core::*;
+    let ways: [(&str, fn(&mut World)); 3] = [("the stair", |w| w.lab_descends()), ("a fall", |w| w.lab_goes(w.depth + 1)), ("the gate", |w| w.lab_under())];
+    let mut chains = 0;
+    for s in 0..6 { for (k, (name, go)) in ways.into_iter().enumerate() { for d in if k == 2 { 0..1 } else { 1..FLOORS } {
+        let mut one = if k == 2 { World::above(seed(s), Delver::ALL[0]) } else { World::new(seed(s), Delver::ALL[0]) };
+        if d > 1 { one.lab_goes(d); }
+        let mut other = one.clone();
+        other.lab_ahead(Some(usize::MAX), k == 0);
+        go(&mut one);
+        let before = ahead::fitted();
+        go(&mut other);
+        assert_eq!((other.depth, ahead::fitted()), (d + 1, before + 1), "seed {s}: by {name} nobody uses what was made ready for depth {}", d + 1);
+        assert!(one.save_differs(&other).is_none(), "seed {s} depth {} by {name}: {:?}", d + 1, one.save_differs(&other));
+        // Where there is a chain in the floor they were laid twice, and the second time nobody asked the walls again.
+        if other.floor.things.iter().any(|t| t.kind == map::ThingKind::Line) { chains += 1; assert_eq!(other.floor.crumbs.lie, crumbs::Crumbs::of(&other.floor).lie, "seed {s} depth {}", d + 1); }
+    } } }
+    assert!(chains > 0);
 }

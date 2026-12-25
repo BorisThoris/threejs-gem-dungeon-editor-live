@@ -37,11 +37,11 @@ fn fire(h: f32) -> vec3f {
         if (kind == 0u) { let warm = smoothstep(0.0, 0.3, heat); rgb = mix(rgb, fire(0.0), warm); own = mix(0.6 * (1.0 - u), 1.0, warm); } }
     else if (kind == 2u) { size = 0.55 + 0.75 * hash(vec2f(f32(slot % 251u), f32(slot % 83u))); }
     else if (kind == 0u) { rgb = fire((heat - 0.3) / 0.7); own = 1.0; }
-    else if (kind == 1u) { rgb = select(mix(vec3f(0.3, 0.27, 0.27), fire(heat * 2.0), smoothstep(0.08, 0.3, heat)), fire(heat), heat > 0.5); own = smoothstep(0.1, 0.4, heat); }
+    else if (kind == 1u) { rgb = select(mix(c.rgb, fire(heat * 2.0), smoothstep(0.08, 0.3, heat)), fire(heat), heat > 0.5); own = smoothstep(0.1, 0.4, heat); }
     let at = vec2f((q.x / q.w * 0.5 + 0.5) * g.size.x, (0.5 - q.y / q.w * 0.5) * g.size.y);
     // Specks stay specks up close: sparks 2 virtual pixels at most, flame 3, smoke 4. Crumbs are bits of a thing: some big, some small.
     let cap = select(select(select(3.0, 2.0, kind == 1u), 7.0, kind == 2u), 4.0, smoke);
-    let side = clamp(round(GRAIN * size * g.size.y * 0.5 / g.up.w / q.w), 1.0, cap);
+    let side = clamp(round(GRAIN * size * g.size.y * 0.5 / g.up.w / q.w), speck_wide(), cap * finer());
     let corner = floor(at - side * 0.5 + 0.5) + vec2f(f32(i & 1u), f32(i >> 1u)) * side;
     o.clip = vec4f(corner.x / g.size.x * 2.0 - 1.0, 1.0 - corner.y / g.size.y * 2.0, depth_of(q.w), 1.0);
     o.color = vec4f(rgb, own); o.at = vec2f(q.w, show);
@@ -50,7 +50,7 @@ fn fire(h: f32) -> vec3f {
 @fragment fn lit(m: Mid) -> @location(0) vec4f {
     let px = vec2i(m.clip.xy);
     let p = g.eye.xyz + ray(m.clip.xy) * m.at.x;
-    if (m.at.y * gets_here(p) <= bayer(px)) { discard; }
+    if (m.at.y * gets_here(p) <= bayer_big(px)) { discard; }
     let light = light_at(px).rgb * g.out_.y + g.amb.rgb * 0.6 + vec3f(1.0, 0.7, 0.4) * beam(normalize(p - g.eye.xyz)) * g.hand_color[0].a * 0.8 / (1.0 + m.at.x * 0.25);
     return vec4f(to_linear(m.color.rgb) * mix(light, vec3f(2.2), m.color.a) / g.out_.y, 1.0);
 }

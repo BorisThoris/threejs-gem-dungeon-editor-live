@@ -88,6 +88,8 @@ impl<'a> Pen<'a> {
         }
         self.out.push(Quad { x: q.x, y: q.y, w: q.w, h: q.h, src: s, color, tex });
     }
+    /// Hides the whole window, to the last of its pixels: `w` and `h` need not be whole numbers, and a line of the room would show beside them.
+    pub fn night(&mut self, w: f32, h: f32) { self.rect(r(0., 0., w.ceil(), h.ceil()), crate::menus::NIGHT); }
     pub fn rect(&mut self, to: R, c: Color) { self.quad(to, [1., 1., 1., 1.], c, Tex::Sheet); }
     pub fn cut(&mut self, c: Cut, x: f32, y: f32, tint: Color) { self.quad(r(x, y, c.w as f32, c.h as f32), c.src(), tint, Tex::Sheet); }
     pub fn cut_to(&mut self, c: Cut, to: R, tint: Color) { self.quad(to, c.src(), tint, Tex::Sheet); }

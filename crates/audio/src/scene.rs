@@ -6,11 +6,13 @@
 pub mod around;
 use crate::answers;
 use crate::taps::{TAPS, Tap};
+use crate::outside::Outside;
 use crate::held::{HUMS, Hum, Level, OFF};
 use crate::score::{Cue, Piece};
 use crate::voice::Place;
 use gem_core::map::{Floor, MobKind, OPAQUE, ThingKind, Tile};
 use gem_core::nav::{self, Field};
+use gem_core::places::Which;
 use gem_core::soundway::Soundway;
 use gem_core::tuning::soundway::{EARSHOT, FAST, SPECKS};
 use gem_core::tuning::{ALARM_MAX, ether::ETHER_MAX, BOMB_FUSE, SENTRY_PATIENCE, heat_band};
@@ -30,14 +32,15 @@ pub struct Scene {
     pub held: [Level; HUMS], pub room: Room, /// What the nearest faces give back first.
     pub taps: [Tap; TAPS], pub cue: Cue, /// gem_core::map::Biome as a number.
     pub biome: u8, pub alarm: f32, /// How full the player is of ether, 0..1.
-    pub ether: f32,
+    pub ether: f32, /// How much is being said by the ear, 0..1: whatever lies under a voice makes room for it.
+    pub speech: f32,
     /// The world is running: false when paused, or when there is none.
     pub live: bool, /// Music stands behind a door while the game waits.
     pub paused: bool, pub volume: f32, pub music: f32,
 }
 impl Scene {
     pub fn empty() -> Scene {
-        Scene { held: [OFF; HUMS], room: Room { t60: 1., damp: 4000., wet: 0.5, low: 1. }, taps: [Tap::default(); TAPS], cue: Cue { piece: Piece::Title, tension: 0., chase: false, fight: false, rage: false }, biome: 1, alarm: 0., ether: 0., live: false, paused: false, volume: 1., music: 1. }
+        Scene { held: [OFF; HUMS], room: Room { t60: 1., damp: 4000., wet: 0.5, low: 1. }, taps: [Tap::default(); TAPS], cue: Cue { piece: Piece::Title, tension: 0., chase: false, fight: false, rage: false }, biome: 1, alarm: 0., ether: 0., speech: 0., live: false, paused: false, volume: 1., music: 1. }
     }
 }
 
@@ -46,12 +49,13 @@ impl Scene {
 pub struct Ears { /// How sound gets to them, from every place on the floor.
     pub way: Soundway, /// Where each tile seems to be heard from, by the last few times together: nothing leaps from ear to ear.
     seem: Vec<(f32, f32)>, /// The open ways to other rooms, whose answers come along them.
-    walk: Field, deaf: Vec<bool>, floor: (u32, u32, i32), stale: f32, chase: f32, fight: f32, at: (f32, f32), yaw: f32,
+    walk: Field, deaf: Vec<bool>, floor: (Which, i32), stale: f32, chase: f32, fight: f32, at: (f32, f32), yaw: f32,
     /// Frames until the loose grains are gone through again, and the tiles round the player they are sorted into.
     sift: u32, tiles: Vec<Heap>, corner: (i32, i32), fallen: Heap, /// Where most of the creeping ones are, and where the falling ones have just come to rest.
     swarms: [Heap; 3], rain: Heap, /// What the place answers, and which faces of it first.
     around: Room, faces: [answers::Echo; TAPS], /// What each room answers by itself, how much of the floor could not be seen through then, and seconds until it is asked again.
-    says: Vec<Room>, shut: usize, asks: f32 }
+    says: Vec<Room>, shut: usize, asks: f32, /// Wind, leaves and crickets, where there is a sky.
+    outside: Outside }
 
 /// Some grains in one place: how many, the middle of them, and the share that the lantern holds still.
 #[derive(Clone, Copy, Default, Debug)]
@@ -66,6 +70,8 @@ impl Heap {
 const SLICES: u32 = 12;
 const WIDE: i32 = 23;
 
+/// How high a thing has to be for a yard's wall not to stand between, in tiles.
+const OVER: f32 = 2.4;
 /// Seconds between two times that every room is asked what it answers, if nothing has opened or shut.
 const ASKS: f32 = 3.;
 /// How many tiles down a passage another room still answers.
@@ -98,13 +104,13 @@ impl Ears {
         self.at = (x, y);
         self.yaw = if yaw.is_finite() { yaw } else { 0. };
         self.stale -= dt;
-        let key = (f.seed, f.depth, f.w);
+        let key = (f.which(), f.w);
         if self.stale > 0. && key == self.floor { return; }
         if key != self.floor { self.seem.clear(); self.walk = Field::new(f); self.floor = key; self.asks = 0.; }
         self.stale = 0.1;
         // What would get from here to there gets from there to here: one noise at the ears answers for all others.
-        // With as many specks as a near one has: it is asked ten times a second, and by things close by.
-        self.way.sends(w, x, y, EARSHOT, SPECKS);
+        // With as many specks as a near one has: it is asked ten times a second, and by things close by. What is the same is kept.
+        self.way.keeps(w, x, y, EARSHOT, SPECKS);
         self.seem.resize(f.tiles.len(), (0., 0.));
         for (was, now) in self.seem.iter_mut().zip(self.way.ways()) {
             let Some(now) = now else { *was = (0., 0.); continue };
@@ -122,9 +128,12 @@ impl Ears {
         self.faces = answers::faces(f, x, y);
     }
 
+    /// The same for what is `h` over the ground. Under the open sky what is high up is over every wall.
+    pub fn hear_at(&self, f: &Floor, x: f32, y: f32, h: f32, reach: f32) -> Place { self.reaches(f, x, y, reach, h >= OVER && f.under_sky(x, y) && f.under_sky(self.at.0, self.at.1)) }
     /// How something at (x, y) reaches the player: straight, thrown back and round corners, or through what is shut.
     /// `reach` is the distance at which it has halved.
-    pub fn hear(&self, f: &Floor, x: f32, y: f32, reach: f32) -> Place {
+    pub fn hear(&self, f: &Floor, x: f32, y: f32, reach: f32) -> Place { self.reaches(f, x, y, reach, false) }
+    fn reaches(&self, f: &Floor, x: f32, y: f32, reach: f32, clear: bool) -> Place {
         let (dx, dy) = (x - self.at.0, y - self.at.1);
         let d = dx.hypot(dy);
         // What is in a wall or a post is heard from beside it, and a place on an edge from both of its sides.
@@ -133,7 +142,7 @@ impl Ears {
         let h = near.iter().min_by(|a, b| a.0.far.total_cmp(&b.0.far)).unwrap_or(&near[0]).0;
         // And a wall is in sight if a face of it is.
         let sight = |o: &(f32, f32)| nav::clear(f, self.at.0, self.at.1, x + o.0, y + o.1, false);
-        let straight = d < 0.8 || if f.tile(x, y).open() { sight(&BESIDE[0]) } else { BESIDE[1..].iter().any(|o| f.tile(x + o.0, y + o.1).open() && sight(o)) };
+        let straight = clear || d < 0.8 || if f.tile(x, y).open() { sight(&BESIDE[0]) } else { BESIDE[1..].iter().any(|o| f.tile(x + o.0, y + o.1).open() && sight(o)) };
         let rock = !straight && d * ROCK.0 + ROCK.1 < h.far;
         // Where it seems to come from is the middle of all the ways there. The less they agree, the less it has a side.
         let (mut bx, mut by, mut all) = (0., 0., 1e-6);
@@ -145,7 +154,7 @@ impl Ears {
         let near = d + 0.5;
         let (ahead, side) = ((ex * cos + ey * sin) / near, (ey * cos - ex * sin) / near);
         let (pan, behind) = (0.92 * side, (-ahead).max(0.));
-        let (far, cut, keep) = if rock { (d * ROCK.0 + ROCK.1, ROCK.3, ROCK.2) } else if h.far.is_infinite() { (d, 9000., 1.) } else {
+        let (far, cut, keep) = if clear { (d, (22000. - 650. * d).max(9000.), 1.) } else if rock { (d * ROCK.0 + ROCK.1, ROCK.3, ROCK.2) } else if h.far.is_infinite() { (d, 9000., 1.) } else {
             // Of what the stuffs on its way have taken, `far` has how much, and the corner has how much more of the high.
             let taken = dulled(&h.left, straight);
             // The specks tell a place by its tile; how near it is within that, the ears know better.
@@ -218,6 +227,8 @@ impl Ears {
 fn join(a: &mut Level, b: Level) {
     let sum = a.gain + b.gain;
     if sum <= 1e-4 { return; }
+    // Silence is as bright as can be, and must not lend that to the first that is heard.
+    if a.gain <= 0. { *a = b; return; }
     // Squared, so the nearer of two keeps its direction.
     let w = b.gain * b.gain / (a.gain * a.gain + b.gain * b.gain);
     *a = Level { gain: a.gain.hypot(b.gain), pan: a.pan + (b.pan - a.pan) * w, cut: a.cut.max(b.cut * (b.gain / a.gain.max(1e-3)).min(1.)), x: if b.gain > a.gain { b.x } else { a.x } };
@@ -229,9 +240,8 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     let playing = w.phase == Phase::Play;
     ears.attend(w, view.yaw, dt);
 
-    let here = usize::try_from(p.room).ok().and_then(|i| f.rooms.get(i));
-    let biome = here.map_or(1, |r| r.biome as u8);
-    s.biome = biome;
+    let mix = f.mix_at(f.idx(p.x, p.y));
+    s.biome = mix.main() as u8;
     s.room = ears.around;
     s.taps = ears.faces.map(|e| { let [_, mid, high] = e.left; Tap { late: e.late, gain: mid, pan: if e.from.is_nan() { 0. } else { 0.8 * (e.from - ears.yaw).sin() }, cut: 1500. + 9000. * (high / mid.max(1e-3)).min(1.).powi(2) } });
     s.alarm = w.alarm;
@@ -247,15 +257,17 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     let mut put = |h: Hum, l: Level| join(&mut held[h as usize], l);
     // Out of doors it is the wind that is never quiet. Under a roof up there it is still to be heard, from outside.
     let (sky, out) = (&w.sky, w.floor.under_sky(p.x, p.y));
-    put(Hum::Air, Level { gain: if out { 0.06 } else { 0.42 * (1. - 0.7 * w.haven.level) }, pan: 0., cut: 20000., x: biome as f32 });
+    let loud = if out { 0. } else { 0.42 * (1. - 0.7 * w.haven.level) };
+    // As loud together as one of them alone.
+    let (one, other) = mix.pair();
+    for (h, b) in [(Hum::Air, one), (Hum::Air2, other)] { put(h, Level { gain: loud * mix.share(b).sqrt(), pan: 0., cut: 20000., x: b as u8 as f32 }); }
     if sky.on {
         let (all, cut) = if out { (1., 20000.) } else { (0.45, 800.) };
-        let hard = (sky.wind / 7.).clamp(0., 1.);
-        put(Hum::Wind, Level { gain: all * (0.16 + 0.5 * hard) * (1. - 0.4 * sky.lying), pan: 0., cut, x: hard });
+        ears.outside.attend(w, view.yaw, dt);
+        let o = ears.outside;
+        put(Hum::Wind, Level { gain: all * (0.14 + 0.5 * o.wind.min(1.2)) * (1. - 0.4 * sky.lying), pan: 0., cut, x: o.wind.min(1.) });
+        for (h, l) in [Hum::Leaves, Hum::Leaves2].into_iter().zip(o.leaves).chain([(Hum::Small, o.crickets)]) { if l.gain > 1e-3 { put(h, Level { gain: all * l.gain, cut, ..l }); } }
         if sky.rain > 0.02 { put(Hum::Rain, Level { gain: all * (0.15 + 0.45 * sky.rain), pan: 0., cut, x: sky.rain }); }
-        // Nothing sings in the rain or the cold.
-        let sings = (1. - 2.5 * sky.rain) * (1. - sky.snow) * ((sky.warm - 2.) / 6.).clamp(0., 1.);
-        if sings > 0.05 { put(Hum::Small, Level { gain: all * 0.6 * sings, pan: 0., cut, x: sky.night() as u8 as f32 }); }
     }
     for l in &w.lights {
         if (l.x - p.x).abs().max((l.y - p.y).abs()) > 12. { continue; }
@@ -354,9 +366,10 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     ears.chase = if chased { 1.2 } else { (ears.chase - dt).max(0.) };
     ears.fight = if fought { 2.5 } else { (ears.fight - dt).max(0.) };
     let heat = heat_band(w.heat) as f32 / 4.;
-    let quiet = w.haven.holds && ears.chase <= 0. && ears.fight <= 0.;
+    let landing = w.landing.on && p.room == w.landing.room as i32;
+    let quiet = (w.haven.holds || landing && w.landing_waits()) && ears.chase <= 0. && ears.fight <= 0.;
     let rage = w.boss.as_ref().is_some_and(|b| b.hp * 2 <= b.max);
-    s.cue = Cue { piece: if w.boss.is_some() { Piece::Boss } else if w.sky.on && w.is_above() { Piece::Above(if sky.rain > 0.25 { 3 } else if sky.night() { 2 } else if (7.5..16.5).contains(&sky.hour) { 0 } else { 1 }) } else if quiet { Piece::Haven(1 + (w.haven.level * 2.99) as u8, w.depth.min(4) as u8) } else { Piece::Floor(w.depth.min(4) as u8) }, tension: if quiet { 0. } else { (w.alarm / ALARM_MAX * 0.85).max(heat).clamp(0., 1.) }, chase: ears.chase > 0., fight: ears.fight > 0., rage };
+    s.cue = Cue { piece: if w.boss.is_some() { Piece::Boss } else if w.sky.on && w.is_above() { Piece::Above(if sky.front.0 > 0.25 { 3 } else if sky.night() { 2 } else if (7.5..16.5).contains(&sky.hour) { 0 } else { 1 }) } else if quiet { Piece::Haven(1 + (w.haven.level * 2.99) as u8 + (landing && w.haven.level >= 1.) as u8, w.depth.min(4) as u8) } else { Piece::Floor(w.depth.min(4) as u8) }, tension: if quiet { 0. } else { (w.alarm / ALARM_MAX * 0.85).max(heat).clamp(0., 1.) }, chase: ears.chase > 0., fight: ears.fight > 0., rage };
     s
 }
 

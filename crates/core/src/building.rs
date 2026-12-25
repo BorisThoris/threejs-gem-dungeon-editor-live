@@ -8,7 +8,7 @@ use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::{EYE_H, building::*, frame::LOOSENS};
 use crate::support::{Load, On, Rest, rests};
-use gem_matter::{Figure, Stuff};
+use gem_matter::Stuff;
 
 /// The four faces of a wall, by the way they look out: east, south, west, north.
 pub const SIDES: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
@@ -16,18 +16,22 @@ pub const SIDES: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 /// Something is out of a wall: which of the `SIDES`, how far along it (east or south, 0..1), how high in the world, how wide.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Chip { pub side: u8, pub along: f32, pub h: f32, pub r: f32 }
+crate::pack::pack!(Chip { side, along, h, r });
 /// One tile of wall with marks on it.
 #[derive(Clone, Debug, Default)]
 pub struct Marked { pub x: i32, pub y: i32, pub chips: Vec<Chip> }
+crate::pack::pack!(Marked { x, y, chips });
 /// A tile of wall that will not last. `left` of `WALL_STANDS` is what it can still take; `room` whose ground it will be, or
 /// -1, and `ground` how high that lies.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Weak { pub x: i32, pub y: i32, pub room: i16, pub ground: f32, pub left: f32 }
+crate::pack::pack!(Weak { x, y, room, ground, left });
 
 /// What has lost its hold, on its way: which thing that has to do with, and the world time when it lands.
 #[derive(Clone, Copy, Debug)]
 pub struct Fall { pub thing: usize, pub x: f32, pub y: f32, pub at: f32, pub load: Load, /// It has let go, and is in the air.
     pub loose: bool }
+crate::pack::pack!(Fall { thing, x, y, at, load, loose });
 
 #[derive(Default, Clone)]
 pub struct Building {
@@ -38,11 +42,15 @@ pub struct Building {
     pub leaf_rev: u32, /// What rests on what: see `support`.
     pub rests: Vec<Rest>, /// The roofs somebody has touched, and the tiles that have none any more: see `frame`.
     pub frames: Vec<crate::frame::Frame>, /// The same for the decks somebody can stand on.
-    pub spans: Vec<crate::frame::Frame>, pub fallen: Vec<usize>, /// Tiles whose roof has cracked and held after all, and when one last did.
+    pub spans: Vec<crate::frame::Frame>, /// The joists, beams and ribs under the roofs somebody has touched: see `beams`.
+    pub beams: Vec<crate::beams::Beams>, pub fallen: Vec<usize>, /// Tiles whose roof has cracked and held after all, and when one last did.
     pub held: Vec<usize>, pub eased: f32, pub crashed: f32,
 }
+// Both are for whoever draws them, and begin again, as the `rev` of every body does.
+crate::pack::pack_on!(Building on floor { marked, weak, falls, next, rests, frames, beams, spans, fallen, held, eased, crashed } with { leaves } anew { rev: 0, leaf_rev: 0 });
 impl Building {
-    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], spans: vec![], fallen: vec![], held: vec![], eased: -9., crashed: 0. } }
+    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], beams: vec![], spans: vec![], fallen: vec![], held: vec![], eased: -9., crashed: 0. } }
+    pub(crate) fn sane(&self) -> bool { self.next < MARKED_MAX }
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
 
     /// Another mark on a tile of wall. One in an old one makes that deeper; the longest untouched wall makes room for a new one.
@@ -104,7 +112,7 @@ pub fn weak_spots(f: &Floor) -> Vec<Weak> {
     }
     let stone = |x: i32, y: i32| inside(x, y) && f.tiles[id(x, y)] == Tile::Wall && !keep[id(x, y)]
         && (-1..=1).all(|b| (-1..=1).all(|a| { let i = id(x + a, y + b); f.tiles[i] != Tile::Void && f.door_at[i] < 0 }));
-    let shut = |r: i16| r >= 0 && matches!(f.rooms[r as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss);
+    let shut = |r: i16| r >= 0 && matches!(f.rooms[r as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss | RoomKind::Landing);
     let ground = |x: i32, y: i32| inside(x, y) && { let i = id(x, y); f.tiles[i].open() && f.flags[i] & SOLID == 0 && reach[i] && !shut(f.room_at[i]) };
     // From an open tile at `p`, `thick` stones and an open tile again, along `d`; nothing open to either side of them.
     let through = |p: (i32, i32), d: (i32, i32)| -> Option<i32> {
@@ -161,7 +169,13 @@ impl World {
     pub(crate) fn mar(&mut self, m: Meets, h: f32, force: f32) {
         let s = SIDES[m.side as usize];
         let g = self.floor.ground_at((m.x + s.0) as f32 + 0.5, (m.y + s.1) as f32 + 0.5);
-        self.building.mark(m.x, m.y, Chip { side: m.side, along: m.along, h: g + h, r: (CHIP * force.cbrt()).min(CHIP_MOST) });
+        let r = (CHIP * force.cbrt()).min(CHIP_MOST);
+        self.building.mark(m.x, m.y, Chip { side: m.side, along: m.along, h: g + h, r });
+        // Half a ball of it is out of there, back towards whoever struck.
+        let at = if s.0 != 0 { (m.x as f32 + 0.5 + s.0 as f32 * 0.53, m.y as f32 + m.along) } else { (m.x as f32 + m.along, m.y as f32 + 0.5 + s.1 as f32 * 0.53) };
+        let ((of, rgb), way) = (self.wall_of(at.0, at.1, h, s), (s.1 as f32).atan2(s.0 as f32));
+        self.flies_off(of, rgb, (2.1 * (r / gem_matter::GRAIN).powi(3)) as u32, (at.0, at.1, h), Some(way), 1. + 0.3 * force, 0.9);
+        self.strikes_fire(of, (at.0, at.1, h), Some(way), (0.05 * force).max(crate::tuning::flakes::DULL_RING));
         self.strain(m.x, m.y, (-s.0, -s.1), force);
         if self.building.weak_at(m.x, m.y).is_none() && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force); }
     }
@@ -170,7 +184,7 @@ impl World {
     pub(crate) fn hew(&mut self, damage: i32, reach: f32, thrust: bool) -> bool {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let far = nav::ray(&self.floor, x, y, face, reach + PILLAR_R);
-        let along = |t: &Thing| { let (dx, dy) = (t.x - x, t.y - y); let k = dx * face.cos() + dy * face.sin(); (k > 0. && k < far + if t.kind == ThingKind::Ore { 0.1 } else { 0. } && (dx * face.sin() - dy * face.cos()).abs() < PILLAR_R).then_some(k) };
+        let along = |t: &Thing| { let (dx, dy) = (t.x - x, t.y - y); let k = dx * face.cos() + dy * face.sin(); (k > 0. && k < far + if crate::map::is_set(t.kind) { 0.1 } else { 0. } && (dx * face.sin() - dy * face.cos()).abs() < PILLAR_R).then_some(k) };
         if let Some((i, _)) = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && (in_stone(t.kind) || holds_roof(t.kind))).filter_map(|(i, t)| Some((i, along(t)?))).min_by(|a, b| a.1.total_cmp(&b.1)) {
             let cut = self.aimed(face, thrust);
             self.chip(i, damage, face, cut);
@@ -178,7 +192,8 @@ impl World {
         }
         // Who looks down strikes the floor, if that comes before the wall or the door.
         let hole = crate::masonry::ahead(&self.floor, x, y, face, reach);
-        if let Some((tx, ty)) = self.floor_ahead(reach) && hole.is_none_or(|m| (tx - x).hypot(ty - y) < m.far) { return false; }
+        if let Some((tx, ty)) = self.floor_ahead(reach) && hole.is_none_or(|m| (tx - x).hypot(ty - y) < m.far) { return self.floor_dug(tx, ty, damage); }
+        if self.roof_hewn(damage, reach) { return true; }
         if let Some(i) = self.meets_door(x, y, face, reach) {
             if self.player.blade_lit_until > self.time { let far = nav::ray(&self.floor, x, y, face, reach) + 0.1; self.ignite_by(x + face.cos() * far, y + face.sin() * far, 0., crate::blame::Spark::You); }
             let cut = self.aimed(face, thrust);
@@ -188,12 +203,17 @@ impl World {
         let Some(m) = hole.or_else(|| meets(&self.floor, x, y, face, reach)) else { return false };
         let h = (EYE_H - 0.1 + self.sim.pitch.tan() * m.far).clamp(0.1, 2.4);
         let (hx, hy) = (x + face.cos() * (m.far - 0.05), y + face.sin() * (m.far - 0.05));
-        self.mar(m, h, damage as f32);
-        self.codex_saw(gem_matter::Stuff::Stone, crate::codex::Trait::Blade, hx, hy);
+        // How deep it goes is for what the wall is made of; what the blow itself meets is the grain there, and that may be mortar.
+        let of = self.floor.walls.at(m.x, m.y).map_or_else(|| self.floor.faced((m.y * self.floor.w + m.x) as usize), |w| w.of);
+        let met = self.floor.shows_at(hx, hy, self.floor.ground_at(hx, hy) + h, SIDES[m.side as usize]);
+        // What is cracked already asks for no point.
+        let goes = if self.building.weak_at(m.x, m.y).is_some() { self.digs_into(of).max(1.) } else { self.digs_into(of) };
+        self.mar(m, h, damage as f32 * goes);
+        self.codex_saw(met, crate::codex::Trait::Blade, hx, hy);
         // Stone all the way: nothing is harder on an edge.
         if let Some(e) = &mut self.sim.edge { e.1 = 1.; }
-        self.events.push(Event { kind: Ev::Clang, x: hx, y: hy, n: 0.25, h, ..Default::default() });
-        self.events.push(Event { kind: Ev::Chip, x: hx, y: hy, n: Figure::Pillar as usize as f32, h, cells: damage as u64 * 40, mob: None });
+        self.dug_at(m.x, m.y, of);
+        self.struck_stuff(met, hx, hy, h, damage);
         true
     }
 
@@ -252,6 +272,7 @@ impl World {
         let t = &self.floor.things[i];
         if t.gone { return; }
         let (x, y) = (t.x, t.y);
+        self.snow_drops(i);
         self.frame_at(self.floor.idx(x, y));
         self.pier_falls(i);
         self.leaves_stump(i);
@@ -286,11 +307,11 @@ impl World {
             let (a, d, h, out, k) = { let g = self.rng(); (g.between(-std::f32::consts::PI, std::f32::consts::PI), g.unit().sqrt() * r, g.unit(), g.between(0.2, 1.6), g.between(0.55, 1.1)) };
             let to = (x + a.cos() * d, y + a.sin() * d);
             if !self.floor.tile(to.0, to.1).open() { continue; }
-            let stuff = crate::tread::faced(self.floor.built_at(self.floor.idx(to.0, to.1)));
-            // Where it is shown as it was laid, it comes down in the colours that were seen there, or lay behind them; `k` is how much of the light it takes.
+            // Where it is shown as it was laid, it comes down of the stuff and in the colours that were seen there, or lay behind them; `k` is how much of the light it takes.
             let look = self.floor.look_at(lay::Side::Ceiling, to.0, to.1);
             let was = if roof { lay::flat(lay::Side::Ceiling, look, to.0, to.1, 0) } else { lay::page(look, lay::Deep::Core).at((to.0 / GRAIN) as i32, (h * top / GRAIN) as i32) };
-            let rgb = if lay::laid(look) { was.rgb.map(|c| c as f32) } else { stuff.hone().filter(|_| stuff != Stuff::Stone).map_or([118., 108., 100.], |h| h.rgb.map(|c| c as f32)) }.map(|c: f32| (c * k) as u8);
+            let stuff = if lay::laid(look) { was.stuff() } else { self.floor.faced(self.floor.idx(to.0, to.1)) };
+            let rgb = if lay::laid(look) { was.rgb.map(|c| c as f32) } else { stuff.rgb().filter(|_| stuff != Stuff::Stone).map_or([118., 108., 100.], |c| c.map(|c| c as f32)) }.map(|c: f32| (c * k) as u8);
             self.free(crate::ether::Grain::dust(to.0, to.1, (h * top).max(0.05), (a.cos() * out, a.sin() * out, 0.), stuff, rgb));
         }
     }

@@ -75,7 +75,7 @@ fn every_button_is_tall_enough_for_a_finger() {
 }
 fn middle(_: f32, _: f32, _: f32) -> (f32, f32) { (180., 150.) }
 fn ctx(sc: &stage::Scene, w: f32, h: f32) -> Ctx<'_> {
-    Ctx { w, h, time: 3., dt: 0.001, press: Press::default(), device: sc.device, world: sc.world.as_ref(), paused: sc.paused, view: View::default(), records: &sc.records, can_resume: true, version: "2.0.0", key_name: &stage::key_name, to_screen: &middle, can_exit: true, panel: sc.panel.as_ref(), tools: sc.panel.is_some() }
+    Ctx { speech: None, w, h, time: 3., dt: 0.001, press: Press::default(), device: sc.device, world: sc.world.as_ref(), paused: sc.paused, view: View::default(), records: &sc.records, can_resume: true, version: "2.0.0", key_name: &stage::key_name, to_screen: &middle, can_exit: true, panel: sc.panel.as_ref(), tools: sc.panel.is_some() }
 }
 
 #[test]
@@ -177,6 +177,8 @@ fn using_and_moving_from_the_satchel() {
     use stage::*;
     let (_, acts) = drive("pause", vec![down(), ok(), right(), ok(), ok()]);
     assert_eq!(acts, vec![Action::UseItem(1), Action::Pause(false)]);
+    let (_, acts) = drive("pause", vec![down(), ok(), right(), ok(), right(), right(), ok()]);
+    assert_eq!(acts, vec![Action::Toss(1), Action::Pause(false)]);
     let (_, acts) = drive("pause", vec![down(), ok(), ok(), right(), ok(), right(), right(), ok()]);
     assert_eq!(acts, vec![Action::Swap(0, 2)]);
 }
@@ -211,28 +213,29 @@ fn a_bound_key_trades_places() {
 fn how_fine_the_picture_is_can_be_chosen_with_anything() {
     use stage::*;
     let (atlas, _) = stage::atlas();
-    for device in [Device::Keyboard, Device::Pad, Device::Touch] {
+    for (device, row, of) in [Device::Keyboard, Device::Pad, Device::Touch].into_iter().flat_map(|d| [(d, "Picture", (|s| &mut s.quality) as fn(&mut Settings) -> &mut u32), (d, "Sharpness", |s| &mut s.sharp)]) {
+        let last = if row == "Picture" { QUALITY.len() } else { SHARP.len() } as u32 - 1;
         let mut sc = scene("options");
         let (mut ui, mut out, mut s) = (Ui::new(&atlas), UiFrame::default(), sc.settings.clone());
         // The way to this page is written for keys; for fingers the title stands two and two.
         stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
         sc.device = device;
         let mut press = |ui: &mut Ui, s: &mut Settings, press: Press| { ui.log = Log::default(); ui.frame(&Ctx { press, dt: 0.1, ..ctx(&sc, 640., 360.) }, s, &mut out) };
-        for _ in 0..40 { if s.quality == 0 { press(&mut ui, &mut s, down()); let was = s.clone(); press(&mut ui, &mut s, right()); if s.quality == 0 { s = was; } } }
-        assert_eq!(s.quality, 1, "{device:?}");
+        for _ in 0..40 { if *of(&mut s) == 0 { press(&mut ui, &mut s, down()); let was = s.clone(); press(&mut ui, &mut s, right()); if *of(&mut s) == 0 { s = was; } } }
+        assert_eq!(*of(&mut s), 1, "{device:?}");
         if device == Device::Touch {
             for _ in 0..20 { press(&mut ui, &mut s, Press::default()); }
-            let at = ui.log.lines.iter().find(|l| l.2 == "Picture").expect("the row is in view").0;
+            let at = ui.log.lines.iter().find(|l| l.2 == row).expect("the row is in view").0;
             let p = Press { pointer: Some((at.x + 20., at.y + at.h / 2.)), ..Press::default() };
-            for want in [2, 3, 0, 1] {
+            for want in (2..=last).chain([0, 1]) {
                 press(&mut ui, &mut s, Press { down_now: true, held: true, ..p });
                 press(&mut ui, &mut s, Press { up_now: true, ..p });
                 press(&mut ui, &mut s, Press::default());
-                assert_eq!(s.quality, want);
+                assert_eq!(*of(&mut s), want);
             }
         } else {
-            for want in [2, 3, 3] { press(&mut ui, &mut s, right()); assert_eq!(s.quality, want, "{device:?}"); }
-            for want in [2, 1, 0, 0] { press(&mut ui, &mut s, Press { left: true, ..Press::default() }); assert_eq!(s.quality, want, "{device:?}"); }
+            for want in (2..=last).chain([last]) { press(&mut ui, &mut s, right()); assert_eq!(*of(&mut s), want, "{device:?}"); }
+            for want in (0..last).rev().chain([0]) { press(&mut ui, &mut s, Press { left: true, ..Press::default() }); assert_eq!(*of(&mut s), want, "{device:?}"); }
         }
     }
 }
@@ -769,4 +772,34 @@ fn of_two_runs_one_is_picked_or_none() {
         for _ in 0..3 { go(&mut ui, Press::default()); }
         assert_eq!((ui.top() == crate::ui::Screen::Title, ui.two.is_some()), (true, want.is_none()));
     } }
+}
+
+/// Over a lit brazier with a bare blade there is more than one thing to do, and the prompt says so before anybody puts the fire
+/// out by mistake. With an edge bound there is only one, and the prompt names it.
+#[test]
+fn the_prompt_says_when_there_is_a_choice() {
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("satchel_use");
+    (sc.paused, sc.script) = (false, vec![]);
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py) = (9.5, 8.5, 9.5, 8.5);
+    let i = w.floor.add_thing(map::ThingKind::Brazier, 9.5, 7.4, 0).id;
+    (w.floor.things[i].on, w.floor.things[i].state) = (true, map::TENDED);
+    for (edge, says) in [(false, "Choose what to do here"), (true, "Snuff")] {
+        w.player.gear.bound.edges = Default::default();
+        if edge { w.lab_edge(gem_matter::Stuff::Bone); }
+        w.step(&Input { aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() });
+        assert!(w.prompt.is_some());
+        sc.world = Some(w.clone());
+        for (sw, sh) in SIZES { for device in [Device::Keyboard, Device::Pad, Device::Touch] {
+            sc.device = device;
+            let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+            ui.frame(&ctx(&sc, sw, sh), &mut sc.settings.clone(), &mut out);
+            assert!(ui.log.lines.iter().any(|l| l.2.contains(says)), "{sw}x{sh} {device:?} edge {edge}: {:?}", ui.log.lines.iter().map(|l| &l.2).collect::<Vec<_>>());
+            let bad = faults("the prompt", sw, sh, &ui.log, &out);
+            assert!(bad.is_empty(), "{}", bad.join("\n"));
+        } }
+    }
 }

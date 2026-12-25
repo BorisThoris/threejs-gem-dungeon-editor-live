@@ -14,12 +14,37 @@ fn every_meeting_is_noticed_when_it_comes_about() {
         let (mut w, mut l) = (room(), Learnt::default());
         if how == Meet::Temper {
             // Neither is poured: somebody wears iron or is made of stone, and stands in a fire, and then in water.
-            if a == Stuff::Stone { w.lab_beast(map::MobKind::Golem, 9.5, 6.5); } else { w.lab_guard(9.5, 6.5, true); }
+            match a {
+                Stuff::Stone => { w.lab_beast(map::MobKind::Golem, 9.5, 6.5); }
+                Stuff::Iron => { w.lab_guard(9.5, 6.5, true); }
+                // Nobody is made of the rest: a crate of it stands there.
+                _ => { w.lab_rest(map::ThingKind::Crate, 9.5, 6.5); let i = w.floor.things.len() - 1; w.lab_made_of(i, a); }
+            }
             let hold = |w: &mut World| for m in &mut w.mobs { m.set(Mode::Stagger); (m.timer, m.hp, m.max_hp, m.x, m.y) = (9., 900, 900, 9.5, 6.5); };
             w.lab_light(9.5, 6.5);
             for _ in 0..12 { hold(&mut w); wait(&mut w, &mut l, 0.25); }
             assert!(!l.met.contains(&(a, b)), "before there is any: {l:?}");
             for _ in 0..8 { hold(&mut w); w.lab_pour(b, 9.5, 6.5); wait(&mut w, &mut l, 0.25); }
+            assert!(l.met.contains(&(a, b)), "{a:?} and {b:?}: {l:?}");
+            continue;
+        }
+        if how == Meet::Toughen {
+            // Nobody but the player tempers anything.
+            w.lab_pour(b, 9.5, 8.3);
+            w.lab_heat(70.);
+            assert!(l.met.is_empty());
+            for k in 0..60 { w.player.lives = 9; w.step(&Input { attack: k == 0, aim: Some(-std::f32::consts::FRAC_PI_2), pitch: -((tuning::EYE_H - 0.1) / 1.2).atan(), ..Default::default() }); l.watch(&w); }
+            assert!(l.met.contains(&(a, b)), "{a:?} and {b:?}: {l:?}");
+            continue;
+        }
+        if b == Stuff::Gold {
+            // Nobody who walks about has gold as low as a pool is: it is in a wall.
+            let (mut w, at) = World::lab_secret(2, "gold");
+            let i = w.secrets.seams.iter().map(|s| s.thing).find(|i| (w.floor.things[*i].x, w.floor.things[*i].y) == at).unwrap();
+            let o = w.floor.things[i].out();
+            wait(&mut w, &mut l, 0.5);
+            assert!(!l.met.contains(&(a, b)), "before there is any: {l:?}");
+            for _ in 0..6 { w.lab_pour(a, at.0 + o.0 * 0.3, at.1 + o.1 * 0.3); wait(&mut w, &mut l, 1.); }
             assert!(l.met.contains(&(a, b)), "{a:?} and {b:?}: {l:?}");
             continue;
         }

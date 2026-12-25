@@ -1,47 +1,57 @@
 //! The floor's own shape: walls, paving, ceilings and water as one buffer of instances, and the small tile map that shadows
 //! are read from.
 
+use crate::masonry::RAW;
+use crate::pages::{BOX, Cell, PAGED};
 use bytemuck::{Pod, Zeroable};
+use gem_core::form::{Form, Nick, UNIT};
 use gem_core::heights::{RISER, Steps};
+use gem_core::paving::TILE;
 use gem_core::land::{SKY, Soil};
+use gem_matter::GRAIN;
 use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
+use gem_core::places::Which;
 
-/// One rectangle for `level.wgsl` and `land.wgsl`. `pos[3]` is the height of the ground its wall stands on.
+/// One rectangle for `level.wgsl`, `land.wgsl` and `rock.wgsl`. `pos[3]` is the height of the ground its wall stands on.
 ///
 /// Who has which bits, so that no two mean different things by one. Ask team skin11 before you take a new one.
-/// * `meta[0]`: the kind in `& 15`; 16 its foot stands in water; 32 its layer chars, by the bank; 64 so does its second layer (biome6, not in yet). 128 is free.
-/// * `meta[1]`, wild slabs apart: the layer in `& 15`: 0..=5 the looks, and `CEILINGS` more for ceilings. In `>> 4` the layer it runs into at a border (biome6, not in yet), to be looked at only where `ends` is not nought.
+/// * `meta[0]`: the kind in `& 15`; 16 its foot stands in water; 32 its layer chars, by the bank; 64 so does its second layer; 128 it is on the page of `pages`, and `pos[3]` says where.
+/// * `meta[1]`, wild slabs apart: the layer in `& 15`: 0..=5 the looks, and `CEILINGS` more for ceilings. In `>> 4` the layer it runs into at a border, to be looked at only where `ends` is not nought.
 /// * `meta[2]`: which neighbours stand higher.
-/// * `meta[3]`: 0 for most. Of ceilings, 1..=96 how much is asked of the roof, for the lens, 100..=103 a crack that opens, 110 one that has closed, and 120 where it is broken. Over 127 it is drawn by `fs_land` (`program`). 253 rock of
-///   a cave (caves8, not in yet), 126 a raw face, where a block is out of a wall (`masonry`): built, so under 128. 128..=238 is wild ground, and `meta[1]` and the rest of
+/// * `meta[3]`: 0 for most. Of ceilings, 1..=96 how much is asked of the roof, for the lens, 100..=103 a crack that opens, 110 one that has closed, and 120 where it is broken. 126 a raw face, where a block is out of a wall (`masonry`), 127 on a wall or underfoot is earth that has come through a wall (`EARTH`). Over 127 it is drawn by `fs_land` (`program`). 253 rock of
+///   a cave, drawn by `fs_cave`. 128..=238 is wild ground, and `meta[1]` and the rest of
 ///   this byte say which soils meet there: there are 7, so it gets no higher. 239..=252 are free.
 /// * `pos[3]` of open country underfoot (kind 0, wild): how rich the soil is, 0 to 1 (soil18, not in yet). Of a wall of the yard: the yard's own level (soil18, not in yet).
 /// * `lift`: how much higher each corner is, in 512ths, first the two with the smaller y (on a wall: its top), of each two first the one further west (on a wall: north or west). An odd one is of a corner that may slip.
 /// * Locations of an instance: 0 `pos`, 1 `size`, 2 `meta`, 3 `lift`, 4 and 5 `lean`, 6 and 7 `nudge`, 8 `ends`. Between the stages: 0 `at`,
 ///   1 `uv`, 2 `meta`, 3 `size`, 4 `base`, 5 `lean`, 6 `real`, 7 `ends`.
 /// * `lean` of a built wall, which has no slope: how far a band's top lies below the wall's top (east), and its foot above the wall's foot
-///   (south), for the dark in the corners (shape18, not in yet).
+///   (south), for the dark in the corners.
+/// * `nudge`: how far each corner is moved east and south, in 254ths of a tile, for what is not square (`Form`).
 #[derive(Clone, Copy, Pod, Zeroable, Default)]
 #[repr(C)]
 pub struct Slab { pub(crate) pos: [f32; 4], pub(crate) size: [f32; 2], /// Kind, layer, what is beside it, and whether it was inside until somebody broke it.
-    pub(crate) meta: [u8; 4], pub(crate) lift: [i16; 4], pub(crate) lean: [[i8; 4]; 2] }
+    pub(crate) meta: [u8; 4], pub(crate) lift: [i16; 4], pub(crate) lean: [[i8; 4]; 2], pub(crate) nudge: [[i8; 2]; 4], /// How far it is from the first of its two layers to the second at each corner of its tile, west before east and north before south, also where it is only a part of one.
+    pub(crate) ends: [u8; 4] }
+/// Both layers of a face in the one byte, the first in the low half. Open country packs that byte in its own way.
+pub(crate) fn both(two: (gem_core::map::Biome, gem_core::map::Biome), from: u8) -> u8 { (from + two.0 as u8) | (from + two.1 as u8) << 4 }
 
-/// Which program draws a slab: what somebody built, below as above, or open country and its water. They are sent and drawn in this order.
+/// Which program draws a slab: what somebody built, below as above, open country and its water, or rock nobody cut. They are sent and drawn in this order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Program { Built, Land }
-impl Program { pub const ALL: [Program; 2] = [Program::Built, Program::Land]; }
+pub enum Program { Built, Land, Cave }
+impl Program { pub const ALL: [Program; 3] = [Program::Built, Program::Land, Program::Cave]; }
 impl Slab {
-    pub fn program(&self) -> Program { if self.meta[3] > 127 { Program::Land } else { Program::Built } }
+    pub fn program(&self) -> Program { match self.meta[3] { crate::caves::CAVE => Program::Cave, 128.. => Program::Land, _ => Program::Built } }
 }
 
 const FINE: f32 = 256.;
 /// How steep the cones are that hold the land (`cones`).
 const CONE: f32 = 0.5;
 /// Heights that slopes are drawn between lie on 256ths, so that one corner is one point for whoever draws to it.
-fn snap(h: f32) -> f32 { (h * FINE).round() / FINE }
-fn lifts(from: f32, to: [f32; 4]) -> [i16; 4] { to.map(|h| ((h - from) * FINE).round().clamp(-32000., 32000.) as i16) }
+pub(crate) fn snap(h: f32) -> f32 { (h * FINE).round() / FINE }
+pub(crate) fn lifts(from: f32, to: [f32; 4]) -> [i16; 4] { to.map(|h| ((h - from) * FINE).round().clamp(-32000., 32000.) as i16) }
 /// Which way the ground faces at each corner of a tile, from the corners on both sides.
-fn leans(f: &Floor, x: i32, y: i32) -> [[i8; 4]; 2] {
+pub(crate) fn leans(f: &Floor, x: i32, y: i32) -> [[i8; 4]; 2] {
     let own = f.corners(x, y);
     let at = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)];
     // Over an edge the ground is another one, and has no say in how this lies.
@@ -81,7 +91,7 @@ fn facet(c: [f32; 4]) -> [[i8; 4]; 2] {
 }
 /// The face between two tiles whose corners do not meet, seen from the first, on its side `k`: from where to where, and its lifts. It
 /// goes no higher than the first one's roof.
-fn riser(own: [f32; 4], next: [f32; 4], k: usize, roof: f32) -> Option<(f32, f32, [i16; 4])> {
+pub(crate) fn riser(own: [f32; 4], next: [f32; 4], k: usize, roof: f32) -> Option<(f32, f32, [i16; 4])> {
     let (low, high) = (EDGES[k].0.map(|c| own[c]), EDGES[k].1.map(|c| next[c].min(roof)));
     let high = [high[0].max(low[0]), high[1].max(low[1])];
     if high[0] < low[0] + 0.005 && high[1] < low[1] + 0.005 { return None; }
@@ -89,8 +99,226 @@ fn riser(own: [f32; 4], next: [f32; 4], k: usize, roof: f32) -> Option<(f32, f32
     let (a, b) = (lifts(to, [high[0], high[1], 0., 0.]), lifts(from, [low[0], low[1], 0., 0.]));
     Some((from, to, [a[0], a[1], b[0], b[1]]))
 }
+/// The corner of the grid at one of the four corners of a tile.
+fn spot(x: i32, y: i32, c: usize) -> (i32, i32) { (x + (c & 1) as i32, y + (c >> 1) as i32) }
+/// A face on side `k` of a tile, from `low` to `high` at each of its ends, cut wherever one of its two corners bends. `meta`: of
+/// what sort it is. `less`: how much of it is not there at either end. `turns`: how far it has turned into the second of its layers at each of its ends.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn bent(form: &Form, slabs: &mut Vec<Slab>, (x, y): (i32, i32), k: usize, low: [f32; 2], high: [f32; 2], base: f32, meta: [u8; 4], turns: [u8; 2], less: [f32; 2]) {
+    if high[0] <= low[0] && high[1] <= low[1] { return; }
+    let ends = EDGES[k].0.map(|c| spot(x, y, c));
+    let (corners, knots) = (ends.map(|(a, b)| form.corner(a, b)), ends.map(|(a, b)| form.knots(a, b)));
+    let (foot, head) = (corners.iter().any(|c| c.foot != c.belly), corners.iter().any(|c| c.belly != c.head));
+    let nicks = ends.map(|(a, b)| form.nick(a, b));
+    // The faces to either side of a knocked edge are cut alike.
+    let belly = foot || head || nicks.iter().any(|n| n.is_some());
+    // The bends at each end, from the foot up. Those of one tag are the two ends of one cut.
+    let ways = [0, 1].map(|n| {
+        let mut way: Vec<(f32, u32)> = [foot, belly, head].into_iter().enumerate().filter(|b| b.1).map(|(j, _)| (knots[n][j], j as u32)).chain(form.more(ends[n].0, ends[n].1).iter().map(|b| (b.z, b.tag))).filter(|b| b.0 > low[n] && b.0 < high[n]).collect();
+        way.sort_by(|a, b| a.0.total_cmp(&b.0));
+        way
+    });
+    let bite = form.bite(x, y, k).filter(|_| meta[2] & 12 == 12);
+    let along = k % 2; // 0: the face runs south, 1: it runs east
+    let into = if k < 2 { -1. } else { 1. };
+    let deep = bite.map_or(0, |b| {
+        let most = ends.iter().flat_map(|e| ways.iter().flatten().map(|w| w.0).chain(high).map(|z| form.offset(e.0, e.1, z)[along] as i32 * into as i32)).max().unwrap_or(0);
+        ((b.back * UNIT).round() as i32).min(127 - most)
+    });
+    // Earth may have come through the next tile of the same wall as well: then there is nothing between the two.
+    let beside = [-1, 1].map(|s| if along == 0 { (x, y + s) } else { (x + s, y) });
+    let back = |n: [i8; 2]| { let mut n = n; n[along] = (n[along] as i32 + deep * into as i32) as i8; n };
+    let at = [x as f32 + (k == 2) as u8 as f32, y as f32 + (k == 3) as u8 as f32];
+    let far = |v: f32| (v / 6. * 127.).round().clamp(-127., 127.) as i8;
+    let put = |n: usize, z: f32| form.offset(ends[n].0, ends[n].1, z);
+    // What closes a bite above or below. It has no breadth of its own: what it has, its corners are moved by.
+    let shelf = |slabs: &mut Vec<Slab>, z: [f32; 2], up: bool| {
+        let (a, b) = (put(0, z[0]), put(1, z[1]));
+        let [t, u] = turns;
+        let (nudge, high, size, ends) = if along == 0 { ([a, back(a), b, back(b)], [z[0], z[0], z[1], z[1]], [0., 1.], [t, t, u, u]) } else { ([a, b, back(a), back(b)], [z[0], z[1], z[0], z[1]], [1., 0.], [t, u, t, u]) };
+        slabs.push(Slab { pos: [at[0], at[1], z[0], z[0]], size, meta: [if up { FLOOR } else { CEILING }, meta[1] + if up { 0 } else { CEILINGS * 17 }, 0, if bite.is_some_and(|b| b.raw) { RAW } else { 0 }], ends, lift: lifts(z[0], high), nudge, ..Default::default() });
+    };
+    let (mut now, mut next, mut inside) = (low, [0, 0], false);
+    loop {
+        let [a, b] = [0, 1].map(|n| ways[n].get(next[n]).copied());
+        let alone = |n: usize, tag: u32| !ways[1 - n][next[1 - n]..].iter().any(|b| b.1 == tag);
+        // Both ends go up together where they bend together, and else the lower one goes first.
+        let (go, tag) = match (a, b) {
+            (None, None) => ([true; 2], None),
+            (Some(a), Some(b)) if a.1 == b.1 => ([true; 2], Some(a.1)),
+            (Some(a), Some(b)) => if alone(0, a.1) && (!alone(1, b.1) || a.0 <= b.0) || !alone(1, b.1) { ([true, false], None) } else { ([false, true], None) },
+            (a, _) => ([a.is_some(), a.is_none()], None),
+        };
+        let done = a.is_none() && b.is_none();
+        let (lo, hi) = (now, [0, 1].map(|n| if done { high[n].max(now[n]) } else if go[n] { ways[n][next[n]].0 } else { now[n] }));
+        if hi[0] > lo[0] || hi[1] > lo[1] {
+            let (from, to) = (lo[0].min(lo[1]), hi[0].max(hi[1]));
+            let (t, u) = (lifts(to, [hi[0], hi[1], 0., 0.]), lifts(from, [lo[0], lo[1], 0., 0.]));
+            // How far it is from there to the top and the foot of the whole.
+            let tall = to - from;
+            let over = [far(high[0] - hi[0]), far(high[1] - hi[1]), far(high[0] - lo[0] - tall), far(high[1] - lo[1] - tall)];
+            let under = [far(hi[0] - low[0] - tall), far(hi[1] - low[1] - tall), far(lo[0] - low[0]), far(lo[1] - low[1])];
+            let mut s = Slab { pos: [at[0], at[1], from, base], size: [1., to - from], meta, lift: [t[0], t[1], u[0], u[1]], lean: [over, under], nudge: [put(0, hi[0]), put(1, hi[1]), put(0, lo[0]), put(1, lo[1])], ends: [turns[0], turns[1], turns[0], turns[1]] };
+            if let (true, Some(own)) = (inside, bite) {
+                s.pos[along] += deep as f32 * into / UNIT;
+                let open = [0, 1].map(|n| own.raw && form.bite(beside[n].0, beside[n].1, k).is_some_and(|b| b.raw && b.tag == own.tag) || own.torn && form.bite(beside[n].0, beside[n].1, k).is_some_and(|b| b.torn) && form.earth(beside[n].0, beside[n].1, k, (lo[n] + hi[n]) / 2.));
+                if own.torn {
+                    // Dark, and ragged, along whichever of its edges is one of the hole's.
+                    let of = |n: usize, tag: u32, or: f32| ways[n].iter().find(|b| b.1 == tag).map_or(or, |b| b.0);
+                    let (top, foot) = (of(0, own.tag + 1, to).max(of(1, own.tag + 1, to)), of(0, own.tag, from).min(of(1, own.tag, from)));
+                    s.meta = [s.meta[0], s.meta[1], !open[0] as u8 | (!open[1] as u8) << 1 | 12, EARTH];
+                    s.lean = [[far(top - to); 4], [far(from - foot); 4]];
+                }
+                if own.raw { s.meta[3] = RAW; }
+                for n in 0..2 {
+                    if hi[n] <= lo[n] || open[n] { continue; }
+                    let (a, b) = (put(n, hi[n]), put(n, lo[n]));
+                    // Across the face, and looking along it.
+                    let side = if along == 0 { 1 } else { 0 } + if (n == 0) == (deep > 0) { 0 } else { 2 };
+                    slabs.push(Slab { pos: [ends[n].0 as f32, ends[n].1 as f32, lo[n], base], size: [0., hi[n] - lo[n]], meta: [WALL + side, meta[1], 0, if own.raw { RAW } else { 0 }], nudge: [a, back(a), b, back(b)], ends: [turns[n]; 4], ..Default::default() });
+                }
+            }
+            if inside { slabs.push(s); } else { nicked(slabs, s, k, ends, nicks, lo, hi, less); }
+        }
+        if done {
+            // What is gone up to the roof leaves a strip that the roof does not reach.
+            if inside && deep > 0 { shelf(slabs, hi, false); }
+            break;
+        }
+        now = hi;
+        for n in 0..2 { next[n] += go[n] as usize; }
+        if let (Some(b), Some(tag)) = (bite, tag) && deep != 0 && (tag == b.tag || inside && tag == b.tag + 1) {
+            inside = !inside;
+            shelf(slabs, now, inside == (deep > 0));
+        }
+    }
+}
+/// Does the wall on side `k` of a tile end there, at its lower end or its upper (-1, 1), where whoever built it gave up, with only the
+/// hill beyond?
+fn gives_up(f: &Floor, x: i32, y: i32, k: usize, s: i32) -> bool {
+    let (a, b) = [(-1, 0), (0, -1), (1, 0), (0, 1)][k];
+    let (p, q) = if k % 2 == 0 { (x, y + s) } else { (x + s, y) };
+    let rock = |x: i32, y: i32| !solid(f, x, y) && !f.soil.is_empty() && f.soil[(y * f.w + x) as usize] == Soil::Rock;
+    rock(p + a, q + b) && !solid(f, p, q)
+}
+/// At which ends the wall on side `k` of a tile is drawn stone by stone: where it gives up, and no block or edge of it is gone. The
+/// rock beyond asks here too, for it starts behind those stones.
+pub(crate) fn toothed(form: &Form, f: &Floor, x: i32, y: i32, k: usize) -> [bool; 2] {
+    let (a, b) = [(-1, 0), (0, -1), (1, 0), (0, 1)][k];
+    let whole = f.steps_in((y * f.w + x) as usize).is_none() && [(x, y), (x + a, y + b)].iter().all(|t| crate::masonry::bitten(f, t.0, t.1).is_none()) && EDGES[k].0.iter().all(|c| { let (p, q) = spot(x, y, *c); form.nick(p, q).is_none() });
+    [-1, 1].map(|s| whole && gives_up(f, x, y, k, s))
+}
+/// How thick the skin of stones is that a mason has set before the hill.
+pub(crate) const SKIN: f32 = 0.24;
+/// The last tile of a wall nobody finished, stone by stone: each course of it ends where it ends, further on at the foot and short of
+/// the end under the roof, and where one is short the hill shows behind it. Where a body goes past, none stands out further than a
+/// wall may come into a room. `ends`: at which of its two ends it stops.
+#[allow(clippy::too_many_arguments)]
+fn unfinished(form: &Form, slabs: &mut Vec<Slab>, (x, y): (i32, i32), k: usize, ends: [bool; 2], low: f32, high: f32, base: f32, meta: [u8; 4], turns: [u8; 2]) {
+    const COURSE: f32 = 0.3125;
+    let along = k % 2;
+    let at = EDGES[k].0.map(|c| spot(x, y, c));
+    let into = if k < 2 { -1. } else { 1. };
+    let any = |c: i32, n: usize| (((at[n].0 as u32).wrapping_mul(0x9e37_79b1) ^ (at[n].1 as u32).wrapping_mul(0x85eb_ca6b) ^ (c as u32).wrapping_mul(0xc2b2_ae35)).wrapping_mul(0x27d4_eb2f) >> 24) as f32 / 255.;
+    // From where to where along the tile a course goes.
+    let reach = |c: i32| {
+        let (from, to) = (c as f32 * COURSE - low, (c + 1) as f32 * COURSE - low);
+        let most = if to < 0.98 { 0.3 } else if from < gem_core::form::CHEST + 0.6 { gem_core::form::OUT as f32 / UNIT } else { 0.24 };
+        let short = 0.15 + 0.6 * (from / (high - low)).clamp(0., 1.);
+        // It runs on a hair under the next tile of the wall, which is not cut where it is.
+        let by = |n: usize| if ends[n] { most - (most + short) * any(c, n) } else { 0.012 };
+        [-by(0), 1. + by(1)]
+    };
+    // Cut at every course, and wherever the end that goes on is bent.
+    let mut cuts: Vec<f32> = ((low / COURSE).floor() as i32 + 1..(high / COURSE).ceil() as i32).map(|c| c as f32 * COURSE).chain([low, high]).collect();
+    for n in 0..2 { cuts.extend(form.knots(at[n].0, at[n].1).into_iter().chain(form.more(at[n].0, at[n].1).iter().map(|b| b.z)).filter(|z| *z > low && *z < high)); }
+    cuts.sort_by(f32::total_cmp);
+    cuts.dedup_by(|a, b| *a - *b < 0.004);
+    let off = |t: f32, z: f32| { let (a, b) = (form.offset(at[0].0, at[0].1, z), form.offset(at[1].0, at[1].1, z)); let t = t.clamp(0., 1.); [0, 1].map(|j| (a[j] as f32 + (b[j] as f32 - a[j] as f32) * t).round() as i8) };
+    let place = |t: f32, d: f32| { let mut p = [at[0].0 as f32, at[0].1 as f32]; p[1 - along] += t; p[along] += d * into; p };
+    let far = |v: f32| (v / 6. * 127.).round().clamp(0., 127.) as i8;
+    // A piece of wall that looks out of the hill or into it, from `t[0]` to `t[1]`.
+    let upright = |slabs: &mut Vec<Slab>, t: [f32; 2], d: f32, z: [f32; 2], kind: usize, meta: [u8; 4]| if t[1] > t[0] + 0.005 {
+        let p = place(t[0], d);
+        slabs.push(Slab { pos: [p[0], p[1], z[0], base], size: [t[1] - t[0], z[1] - z[0]], meta: [WALL + kind as u8, meta[1], meta[2], meta[3]], lean: [[far(high - z[1]); 4], [far(z[0] - low); 4]], nudge: [off(t[0], z[1]), off(t[1], z[1]), off(t[0], z[0]), off(t[1], z[0])], ends: [turns[0], turns[1], turns[0], turns[1]], ..Default::default() });
+    };
+    // And one that lies: the top of a course, or the under side of one.
+    let shelf = |slabs: &mut Vec<Slab>, t: [f32; 2], z: f32, up: bool| if t[1] > t[0] + 0.005 {
+        let (a, b) = (place(t[0], 0.), place(t[1], SKIN));
+        let (o, u) = (off(t[0], z), off(t[1], z));
+        let nudge = if along == 0 { [o, o, u, u] } else { [o, u, o, u] };
+        slabs.push(Slab { pos: [a[0].min(b[0]), a[1].min(b[1]), z, if up { z } else { 0. }], size: [(a[0] - b[0]).abs(), (a[1] - b[1]).abs()], meta: [if up { FLOOR } else { CEILING }, meta[1] + if up { 0 } else { CEILINGS * 17 }, 0, RAW], nudge, ..Default::default() });
+    };
+    let raw = [0, meta[1], 0, RAW];
+    let mut under: Option<[f32; 2]> = None;
+    for z in cuts.windows(2).map(|z| [z[0], z[1]]) {
+        let t = reach(((z[0] + z[1]) / 2. / COURSE).floor() as i32);
+        upright(slabs, t, 0., z, k, meta);
+        for n in 0..2 {
+            if !ends[n] { continue; }
+            let short = if n == 0 { t[0] > 0. } else { t[1] < 1. };
+            let gap = if n == 0 { [t[0].min(0.), t[0].max(0.)] } else { [t[1].min(1.), t[1].max(1.)] };
+            upright(slabs, gap, SKIN, z, if short { k } else { (k + 2) % 4 }, raw);
+            // Its end, which looks along the wall.
+            let (p, e) = (place(t[n], 0.), place(t[n], SKIN));
+            let side = [[3, 1], [2, 0]][along][n];
+            let (a, b) = (off(t[n], z[1]), off(t[n], z[0]));
+            slabs.push(Slab { pos: [p[0].min(e[0]), p[1].min(e[1]), z[0], base], size: [SKIN, z[1] - z[0]], meta: [WALL + side, meta[1], 0, RAW], nudge: [a, a, b, b], ..Default::default() });
+            // Where the course below ends elsewhere, there is a step.
+            let was = under.map_or(n as f32, |u| u[n]);
+            let step = [was.min(t[n]), was.max(t[n])];
+            shelf(slabs, step, z[0], under.is_none() || (was < t[n]) == (n == 0));
+        }
+        under = Some(t);
+    }
+    // And the roof over whatever is short of it.
+    if let Some(t) = under { for n in 0..2 { if ends[n] { shelf(slabs, [t[n].min(n as f32), t[n].max(n as f32)], high, false); } } }
+}
+/// A face as it is, but for what is knocked off the edges at its ends: there it stops short, and a piece no wider than that turns
+/// inwards to where the other face's piece comes to meet it. `lo` and `hi`: from where to where it goes at each end.
+fn nicked(slabs: &mut Vec<Slab>, whole: Slab, k: usize, ends: [(i32, i32); 2], nicks: [Option<Nick>; 2], lo: [f32; 2], hi: [f32; 2], less: [f32; 2]) {
+    let along = k % 2;
+    // One that only touches the end of a nick with its point is whole.
+    let nicks = [0, 1].map(|n| nicks[n].filter(|c| lo[n] >= c.from && hi[n] <= c.to && (hi[n] > lo[n] || lo[n] > c.from && hi[n] < c.to)));
+    let [a, b] = [0, 1].map(|n| nicks[n].map_or(less[n], |c| c.wide()));
+    let between = |t: f32, v: [f32; 2]| v[0] + (v[1] - v[0]) * t;
+    let nudge = |t: f32, top: usize| [0, 1].map(|j| between(t, [whole.nudge[top][j] as f32, whole.nudge[top + 1][j] as f32]).round() as i8);
+    // The part of it from `t[0]` to `t[1]`, as shares of a tile.
+    let part = |t: [f32; 2], way: [[i8; 2]; 4]| {
+        let (up, down) = (t.map(|t| between(t, hi)), t.map(|t| between(t, lo)));
+        let (from, to) = (snap(down[0].min(down[1])), snap(up[0].max(up[1])));
+        let (u, d) = (lifts(to, [up[0], up[1], 0., 0.]), lifts(from, [down[0], down[1], 0., 0.]));
+        // As far from the top and the foot of the wall as before, though it may be less high.
+        let less = (whole.size[1] - (to - from)) / 6. * 127.;
+        let lean = [0, 1].map(|e| [0, 1, 2, 3].map(|c| { let v = whole.lean[e]; let top = c & 2; (between(t[c & 1], [v[top] as f32, v[top + 1] as f32]) + if (top == 0) == (e == 0) { 0. } else { less }).round().clamp(-127., 127.) as i8 }));
+        let mut s = Slab { size: [t[1] - t[0], to - from], lift: [u[0], u[1], d[0], d[1]], lean, nudge: way, ..whole };
+        s.pos[1 - along] += t[0];
+        s.pos[2] = from;
+        s
+    };
+    if a + b == 0. { slabs.push(whole); return; }
+    slabs.push(part([a, 1. - b], [nudge(a, 0), nudge(1. - b, 0), nudge(a, 2), nudge(1. - b, 2)]));
+    for n in 0..2 {
+        let Some(c) = nicks[n] else { continue };
+        let mut inwards = [0; 2];
+        inwards[along] = if k < 2 { -c.deep } else { c.deep };
+        inwards[1 - along] = if n == 0 { c.deep } else { -c.deep };
+        let bottom = |o: [i8; 2]| [o[0] + inwards[0], o[1] + inwards[1]];
+        let (t, at) = if n == 0 { ([0., a], a) } else { ([1. - b, 1.], 1. - b) };
+        let ways = [0, 2].map(|top| { let (edge, deep) = (nudge(at, top), bottom(whole.nudge[top + n])); if n == 0 { [deep, edge] } else { [edge, deep] } });
+        slabs.push(part(t, [ways[0][0], ways[0][1], ways[1][0], ways[1][1]]));
+        // What closes it above and below: from the edge as it was to where the face stops, and in.
+        for (top, z, is) in [(2, lo, lo[n] == c.from), (0, hi, hi[n] == c.to)] {
+            if !is { continue; }
+            let mut stop = nudge(at, top);
+            stop[1 - along] = (stop[1 - along] as f32 + (at - n as f32) * UNIT).round() as i8;
+            let (edge, deep) = (whole.nudge[top + n], bottom(whole.nudge[top + n]));
+            slabs.push(Slab { pos: [ends[n].0 as f32, ends[n].1 as f32, z[n], z[n]], size: [0.; 2], meta: [if top == 2 { FLOOR } else { CEILING }, whole.meta[1] + if top == 2 { 0 } else { CEILINGS * 17 }, 0, 0], ends: [whole.ends[n]; 4], lift: lifts(z[n], [z[n], between(at, z), z[n], z[n]]), nudge: [edge, stop, deep, deep], ..Default::default() });
+        }
+    }
+}
 /// On each side of a tile (west, north, east, south): its own corners there, and those of the next that meet them.
-const EDGES: [([usize; 2], [usize; 2]); 4] = [([0, 2], [1, 3]), ([0, 1], [2, 3]), ([1, 3], [0, 2]), ([2, 3], [0, 1])];
+pub(crate) const EDGES: [([usize; 2], [usize; 2]); 4] = [([0, 2], [1, 3]), ([0, 1], [2, 3]), ([1, 3], [0, 2]), ([2, 3], [0, 1])];
 
 /// Side of the tile map texture; every floor fits.
 pub const MAP: usize = 128;
@@ -100,31 +328,53 @@ pub use gem_core::land::SUNK;
 pub(crate) const FLOOR: u8 = 0;
 pub(crate) const CEILING: u8 = 1;
 pub(crate) const WALL: u8 = 2; // + 0 facing east, 1 south, 2 west, 3 north
-const WATER: u8 = 6;
+pub(crate) const WATER: u8 = 6;
 /// With the kind in `meta[0]`: its layer is of what chars, and so burns to black scales. So far floors have it, walls not yet.
 const CHARS: u8 = 32;
-fn chars(f: &Floor, i: usize) -> u8 { if gem_core::tread::laid(f.built_at(i)).0.looks().chars { CHARS } else { 0 } }
+fn chars(two: (gem_core::map::Biome, gem_core::map::Biome)) -> u8 { let k = |b| if gem_core::tread::laid(b).0.looks().chars { CHARS } else { 0 }; k(two.0) | k(two.1) << 1 }
 /// The array layer ceilings start at.
 pub const CEILINGS: u8 = 6;
 
 #[derive(Default)]
 pub struct Level {
-    key: (u32, u32, i32, usize, u32, u32), pub slabs: Vec<Slab>,
+    key: (Option<Which>, i32, usize, u32, u32), pub slabs: Vec<Slab>,
     /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture over its ground / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
     /// since sunken floors go below 0. Where heights are written wide: g on solid tiles that they are rough, b whether an open one slopes (128) and
     /// has the sky over it (64) and then the foot of its cone, else its ceiling, a the top of what is there, as `clear_of` in common.wgsl has it.
     pub texels: Vec<[u8; 4]>,
-    /// Heights with room, for floors that need it, else empty: two rows' halves of `MAP` each, as `high` in common.wgsl reads them.
-    pub highs: Vec<[u8; 4]>, /// How high anything on such a floor stands.
+    /// Heights with room, for floors that need it and for all while `tall`, else empty: two rows' halves of `MAP` each, as `high` in common.wgsl reads them.
+    pub highs: Vec<[u8; 4]>, /// Whether this floor needs it: see `wide`. And whether all are written so: see `tall`.
+    pub deep: bool, tall: bool, /// How high anything on such a floor stands.
     pub top: f32,
     pub biomes: Vec<u8>, pub ground: Vec<f32>, treads: Vec<u8>, /// Decks: over which tile, and how high.
     pub decks: Vec<(u32, f32)>, pub w: i32, pub h: i32, /// The corners of tiles that slope, if any do.
-    corners: Vec<[f32; 4]>,
+    corners: Vec<[f32; 4]>, /// Worked out once for a floor, and again when a wall comes to lie in blocks: those walls are `square`.
+    form: Option<Form>, square: Vec<(i32, i32)>, /// The highest the roof of a cave is drawn over each tile, for light; nothing where there is none.
+    lids: Vec<f32>, /// How much less crooked it is drawn than it is, 0 to 1. For looking at.
+    pub less: f32, drawn: f32,
     /// What is to be seen of the roof, by tile: `BROKEN` where it has come down, `SCAR` where it cracked and held,
     /// `CRACKS` and up to 3 more where it is on its way, or how much is asked of it, 1 to `MOST`.
     pub over: Vec<u8>,
+    /// What is heaped on the floor. Send its slabs when it says so.
+    pub heaps: crate::heaps::Heaps,
+    /// The stones of floors and roofs that were laid one by one, as the card has them.
+    pub pages: crate::pages::Pages,
     flags: Vec<u8>, open: u32, /// How far on the run was when last seen.
     time: f32,
+}
+
+/// How far the faces of a solid tile lean back at most, for the light that passes them (`past` in common.wgsl): the low three bits in
+/// twentieths of a tile, and a bit for each of west, east, north and south that has a face. Under 128, for over that it is rough.
+fn back(form: &Form, f: &Floor, x: i32, y: i32) -> u8 {
+    let mut most = 0;
+    let mut sides = 0;
+    for (k, (a, b, axis, way)) in [(x - 1, y, 0, 1), (x + 1, y, 0, -1), (x, y - 1, 1, 1), (x, y + 1, 1, -1)].into_iter().enumerate() {
+        if solid(f, a, b) { continue; }
+        sides |= 8 << k;
+        let (px, py) = (x + (k == 1) as i32, y + (k == 3) as i32);
+        for c in [form.corner(px, py), if axis == 0 { form.corner(px, py + 1) } else { form.corner(px + 1, py) }] { for v in [c.foot, c.belly, c.head] { most = most.max(v[axis] as i32 * way); } }
+    }
+    if most == 0 { 0 } else { sides | ((most * 20 + 253) / 254).min(7) as u8 }
 }
 
 /// A cracked wall nobody has broken is a wall in every way that can be seen.
@@ -137,9 +387,13 @@ pub fn solid(f: &Floor, x: i32, y: i32) -> bool {
 /// All under 128, which on the card is soil. In `over`: the roof over a tile is down. And the most that a lens may say of one that is not.
 pub const BROKEN: u8 = 120;
 pub const MOST: u8 = 96;
+/// Earth, where it has come through a wall. It is drawn with what is built, and says nothing of the soil.
+pub(crate) const EARTH: u8 = 127;
 /// A crack that opens, in four steps, and one that has closed.
 pub const CRACKS: u8 = 100;
 pub const SCAR: u8 = 110;
+/// From 128 on that byte says what soil it is, on the card as well.
+const _: () = assert!(BROKEN < 128 && MOST < CRACKS && CRACKS + 3 < SCAR && SCAR < BROKEN);
 /// What is left of the beams over a hole: they stick out of whatever edge of it still holds, each broken off where it would.
 fn stubs(to: &mut Vec<Slab>, f: &Floor, x: i32, y: i32, holds: impl Fn(i32, i32) -> bool) {
     const HALF: f32 = 0.07;
@@ -167,6 +421,9 @@ fn stubs(to: &mut Vec<Slab>, f: &Floor, x: i32, y: i32, holds: impl Fn(i32, i32)
 }
 
 impl Level {
+    /// Whether there is anything on a floor that nobody built, and so a slab for `fs_cave`.
+    pub fn dug(f: &Floor) -> bool { !f.is_land() && f.soil.iter().any(|s| *s != Soil::Built) }
+    pub fn has_cave(&self) -> bool { !self.lids.is_empty() }
     /// Whether a floor has heights that eight bits have no room for: see `highs`.
     pub fn wide(f: &Floor) -> bool { !f.soil.is_empty() || (0..f.tiles.len()).any(|i| f.tiles[i].open() && (f.ground[i] < -2. || f.ceil[i] > 8.)) }
     /// "Same seed" goes from one run into the next on the very same floor. Its clock starts again, and only that tells them
@@ -175,13 +432,21 @@ impl Level {
         if time < self.time { self.key = Default::default(); }
         self.time = time;
     }
+    /// Whether the heights of every floor are written wide, for want of what draws the others (`Gpu::low`). Before `build`.
+    pub fn tall(&mut self, all: bool) { if self.tall != all { self.tall = all; self.key.3 = !self.key.3; } }
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
     pub fn build(&mut self, f: &Floor) -> (bool, bool) {
-        let key = (f.seed, f.depth, f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count(),
+        let key = (Some(f.which()), f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count(),
             self.over.iter().enumerate().fold(0u32, |a, (i, k)| if *k == 0 { a } else { a.wrapping_mul(0x0100_0193) ^ (i as u32) << 8 ^ *k as u32 }), f.walls.rev);
-        if key == self.key { return (false, false); }
-        let new = (key.0, key.1, key.2) != (self.key.0, self.key.1, self.key.2);
+        if key == self.key && self.less == self.drawn { return (false, false); }
+        let new = (key.0, key.1) != (self.key.0, self.key.1);
         self.key = key;
+        // Blocks lie square. So a wall that has lost one, and what meets it, stands upright from then on.
+        let square: Vec<(i32, i32)> = f.walls.of.iter().filter(|w| crate::masonry::bitten(f, w.x, w.y).is_some()).map(|w| (w.x, w.y)).collect();
+        if new || self.less != self.drawn || self.form.is_none() || square != self.square {
+            self.form = Some(Form::of(f).upright(&square).scaled(1. - self.less));
+            (self.drawn, self.square) = (self.less, square);
+        }
         (self.w, self.h) = (f.w, f.h);
         self.flags.clear(); // so the tile map follows
         self.texels.clear();
@@ -193,48 +458,55 @@ impl Level {
         self.corners.clear();
         if !f.soil.is_empty() { self.corners.extend((0..f.tiles.len() as i32).map(|i| if f.slopes(i as usize) { f.corners(i % f.w, i / f.w).map(snap) } else { [f.ground[i as usize]; 4] })); }
         // Eight bits have room for so much, and most floors need no more.
-        let wide = Level::wide(f);
+        self.deep = Level::wide(f);
+        let wide = self.deep || self.tall;
         self.highs.clear();
         self.highs.resize(if wide { 2 * MAP * MAP } else { 0 }, [0; 4]);
         self.top = (0..f.tiles.len()).fold(0f32, |t, i| t.max(if !f.tiles[i].open() { f.ceil[i] } else { f.ground[i].max(f.over.get(i).copied().unwrap_or(0.)) }));
         self.biomes.clear();
         self.biomes.extend((0..f.tiles.len()).map(|i| f.built_at(i) as u8));
 
+        self.pages.follow(f, new);
         self.slabs.clear();
+        self.lids.clear();
         if f.is_land() { self.build_land(f); self.build_rubble_top(f); self.stone_decks(f); self.loosen(f); self.slabs.sort_by_key(Slab::program); return (new, true); }
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         // Where the ground, or the water, can be seen to be.
-        let ground = |x: i32, y: i32| f.ground[id(x, y)] - if f.tiles[id(x, y)] == Tile::Water { SUNK } else { 0. };
+        let ground = |x: i32, y: i32| snap(f.ground[id(x, y)] - if f.tiles[id(x, y)] == Tile::Water { SUNK } else { 0. });
         let lie = |x: i32, y: i32| if f.slopes(id(x, y)) { self.corners[id(x, y)] } else { [ground(x, y); 4] };
         let ceil = |x: i32, y: i32| f.ceil[id(x, y)];
         let over = |x: i32, y: i32| self.over.get(id(x, y)).copied().unwrap_or(0);
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
         // Walls that are not whole any more draw themselves.
-        let bitten = |x: i32, y: i32| !f.walls.of.is_empty() && f.walls.at(x, y).is_some();
-        for w in &f.walls.of { crate::masonry::blocks(f, w, self.biomes[id(w.x, w.y)], &mut self.slabs); }
+        let bitten = |x: i32, y: i32| crate::masonry::bitten(f, x, y).is_some();
+        for w in f.walls.of.iter().filter(|w| bitten(w.x, w.y)) { crate::masonry::blocks(f, w, self.biomes[id(w.x, w.y)], &mut self.slabs); }
+        let form = self.form.as_ref().unwrap();
+        let caves = crate::caves::Caves::of(f, form);
+        if Self::dug(f) { self.lids.extend((0..f.tiles.len()).map(|i| { let (x, y) = (i as i32 % f.w, i as i32 / f.w); if caves.has(x, y) { caves.top(x, y) } else { f.ceil[i] } })); }
         for y in 0..f.h { for x in 0..f.w {
             if solid(f, x, y) { continue; }
-            let (fx, fy, g, c, biome) = (x as f32, y as f32, ground(x, y), ceil(x, y), self.biomes[id(x, y)]);
+            if caves.has(x, y) { caves.build(x, y, self.biomes[id(x, y)], &lie, &mut self.slabs); continue; }
+            let (fx, fy, g, c) = (x as f32, y as f32, ground(x, y), ceil(x, y));
+            let (two, mix) = f.border(id(x, y));
             let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
             let wet = f.tiles[id(x, y)] == Tile::Water;
             let low = mask(&|a, b| solid(f, a, b) || ground(a, b) > g + 0.01);
+            let round = [0, 1, 2, 3].map(|c| { let (a, b) = spot(x, y, c); form.corner(a, b) });
+            let roof = [snap(c); 4];
             let steps = f.steps_in(id(x, y));
-            if let Some(s) = steps { Self::flight(&mut self.slabs, s, (fx, fy), g, biome); }
-            else { self.slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR | chars(f, id(x, y)) }, biome, low, 0], ..if f.slopes(id(x, y)) { Slab { lift: lifts(g, lie(x, y)), lean: leans(f, x, y), ..Default::default() } } else { Default::default() } }); }
-            if !bitten(x, y) { self.slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)], ..Default::default() }); }
+            if let Some(s) = steps { Self::flight(&mut self.slabs, s, (fx, fy), g, two, mix); }
+            else { let page = self.pages.at(false, x, y).filter(|_| !wet); self.slabs.push(Slab { pos: [fx, fy, g, page.map_or(g, Cell::code)], size: [1., 1.], meta: [if wet { WATER } else { FLOOR | chars(two) | if page.is_some() { PAGED } else { 0 } }, both(two, 0), low, 0], ends: mix, nudge: round.map(|c| c.foot), ..if f.slopes(id(x, y)) { Slab { lift: lifts(g, lie(x, y)), lean: leans(f, x, y), ..Default::default() } } else { Default::default() } }); }
+            if !bitten(x, y) { let page = self.pages.at(true, x, y).filter(|_| over(x, y) != BROKEN); self.slabs.push(Slab { pos: [fx, fy, snap(c), page.map_or(0., Cell::code)], size: [1., 1.], meta: [CEILING | if page.is_some() { PAGED } else { 0 }, both(two, CEILINGS), mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)], ends: mix, nudge: [0, 1, 2, 3].map(|c| { let (a, b) = spot(x, y, c); form.offset(a, b, roof[c]) }), ..Default::default() }); }
             if over(x, y) == BROKEN && !bitten(x, y) { stubs(&mut self.slabs, f, x, y, |a, b| solid(f, a, b) || over(a, b) != BROKEN); }
             // The faces of whatever stands around, seen from here: whole walls, risers, and the drop of a lower ceiling.
             for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
                 let (a, b) = (x + dx, y + dy);
-                let at = [fx + (dx > 0) as u8 as f32, fy + (dy > 0) as u8 as f32];
-                let own = lie(x, y);
-                let slabs = &mut self.slabs;
-                let mut face = |from: f32, to: f32, ends: u8, lift: [i16; 4]| if to > from + 0.005 {
-                    slabs.push(Slab { pos: [at[0], at[1], from, f.ground[id(x, y)]], size: [1., to - from], meta: [WALL + k as u8, biome, ends, 0], lift, ..Default::default() });
-                };
+                // Along the wall, the same above as below.
+                let turns = EDGES[k].0.map(|c| mix[c]);
+                let across = [turns[0], turns[1], turns[0], turns[1]];
                 let beside = if solid(f, a, b) { None } else { f.steps_in(id(a, b)) };
                 if steps.is_some() || beside.is_some() {
-                    // Along a flight the ground is as high as each step is, and so is the wall beside it.
+                    // Along a flight the ground is as high as each step is, and so is the wall beside it. All of it stands true: `Form` sees to that.
                     let n = steps.map_or(0, |s| s.n).max(beside.map_or(0, |s| s.n));
                     for k2 in 0..n {
                         let along = (k2 as f32 + 0.5) / n as f32;
@@ -245,24 +517,32 @@ impl Level {
                         if to <= from + 0.005 { continue; }
                         let (sx, sy) = (dy.abs() as f32, dx.abs() as f32);
                         let off = k2 as f32 / n as f32;
-                        slabs.push(Slab { pos: [fx + (dx > 0) as u8 as f32 + sx * off, fy + (dy > 0) as u8 as f32 + sy * off, from, from], size: [1. / n as f32, to - from], meta: [WALL + k as u8, biome, if solid(f, a, b) { 12 } else { 8 }, 0], ..Default::default() });
+                        self.slabs.push(Slab { pos: [fx + (dx > 0) as u8 as f32 + sx * off, fy + (dy > 0) as u8 as f32 + sy * off, from, from], size: [1. / n as f32, to - from], meta: [WALL + k as u8, both(two, 0), if solid(f, a, b) { 12 } else { 8 }, 0], ends: across, ..Default::default() });
                     }
-                    if !solid(f, a, b) && ceil(a, b) < c { slabs.push(Slab { pos: [fx + (dx > 0) as u8 as f32, fy + (dy > 0) as u8 as f32, ceil(a, b).max(g), g], size: [1., c - ceil(a, b).max(g)], meta: [WALL + k as u8, biome, 4, 0], ..Default::default() }); }
+                    if !solid(f, a, b) && ceil(a, b) < c { self.slabs.push(Slab { pos: [fx + (dx > 0) as u8 as f32, fy + (dy > 0) as u8 as f32, ceil(a, b).max(g), g], size: [1., c - ceil(a, b).max(g)], meta: [WALL + k as u8, both(two, 0), 4, 0], ends: across, ..Default::default() }); }
                     continue;
                 }
-                let foot = |from: f32| { let l = lifts(from, own); [0, 0, l[EDGES[k].0[0]], l[EDGES[k].0[1]]] };
+                let (own, ends, base) = (lie(x, y), EDGES[k].0, f.ground[id(x, y)]);
+                let (low, high) = (ends.map(|c| own[c]), ends.map(|c| roof[c]));
+                let mut face = |low: [f32; 2], high: [f32; 2], by: u8| bent(form, &mut self.slabs, (x, y), k, low, high, base, [WALL + k as u8, both(two, 0), by, 0], turns, [0.; 2]);
                 if bitten(x, y) || bitten(a, b) {
-                    if !solid(f, a, b) { face(g, ground(a, b).min(c), 8, [0; 4]); }
+                    if !solid(f, a, b) { let next = lie(a, b); face(low, [0, 1].map(|n| next[EDGES[k].1[n]].min(high[n])), 8); }
                 } else if solid(f, a, b) {
                     // Along the wall: are the next tiles over walls that turn a corner here?
                     let (sx, sy) = (dy.abs(), dx.abs());
-                    face(g, c, solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1 | 4 | 8, foot(g));
+                    let by = solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1 | 4 | 8;
+                    let ends = toothed(form, f, x, y, k);
+                    if ends[0] || ends[1] { unfinished(form, &mut self.slabs, (x, y), k, ends, low[0].min(low[1]), high[0].max(high[1]), base, [0, both(two, 0), by, 0], turns); }
+                    else { face(low, high, by); }
                 } else {
-                    if f.slopes(id(x, y)) || f.slopes(id(a, b)) { if let Some((from, to, lift)) = riser(own, lie(a, b), k, c) { face(from, to, 8, lift); } } else { face(g, ground(a, b).min(c), 8, [0; 4]); }
-                    face(ceil(a, b).max(g), c, 4, [0; 4]);
+                    let next = lie(a, b);
+                    let up = EDGES[k].1.map(|c| next[c]);
+                    face(low, [0, 1].map(|n| up[n].min(high[n])), 8);
+                    face(low.map(|l| snap(ceil(a, b)).max(l)), high, 4);
                 }
             }
         } }
+        self.beams(f);
         self.stone_decks(f);
         // What the roof stands on its pillars with.
         for t in &f.things { if let Some((from, to)) = gem_core::shards::pier(f, t) {
@@ -272,12 +552,13 @@ impl Level {
                 self.slabs.push(Slab { pos: [t.x + dx, t.y + dy, g + from, g], size: [HALF * 2., to - from], meta: [WALL + k as u8, biome, 4, 0], ..Default::default() });
             }
         } }
-        if !f.soil.is_empty() { self.loosen(f); }
+        self.loosen(f);
+        self.slabs.sort_by_key(Slab::program);
         (new, true)
     }
 
     /// The steps of a flight that lie in one tile: the top of each, and the riser up to it from the one before.
-    fn flight(to: &mut Vec<Slab>, s: Steps, (x, y): (f32, f32), middle: f32, biome: u8) {
+    fn flight(to: &mut Vec<Slab>, s: Steps, (x, y): (f32, f32), middle: f32, two: (gem_core::map::Biome, gem_core::map::Biome), mix: [u8; 4]) {
         let deep = 1. / s.n as f32;
         let along = s.up < 2;
         for k in 0..s.n {
@@ -287,13 +568,43 @@ impl Level {
             let (at, size) = if along { ([x + j * deep, y], [deep, 1.]) } else { ([x, y + j * deep], [1., deep]) };
             // Its back lies in the corner of the next.
             let back = [2u8, 1, 8, 4][s.up as usize];
-            to.push(Slab { pos: [at[0], at[1], h, h], size, meta: [FLOOR, biome, back, 0], ..Default::default() });
+            to.push(Slab { pos: [at[0], at[1], h, h], size, meta: [FLOOR | chars(two), both(two, 0), back, 0], ends: mix, ..Default::default() });
             if k == 0 { continue; }
             // Seen from below, looking the way the flight climbs: the same faces walls have.
             let face = [2u8, 0, 3, 1][s.up as usize];
             let edge = if s.up % 2 == 0 { j * deep } else { (j + 1.) * deep };
             let from = if along { [x + edge, y] } else { [x, y + edge] };
-            to.push(Slab { pos: [from[0], from[1], h - RISER, h - RISER], size: [1., RISER], meta: [WALL + face, biome, 8, 0], ..Default::default() });
+            // What it is there of the way across the tile, as the shader counts from corner to corner of all of it.
+            let at = |p: usize, q: usize| (mix[p] as f32 + (mix[q] as f32 - mix[p] as f32) * edge).round() as u8;
+            let (a, b) = if along { (at(0, 1), at(2, 3)) } else { (at(0, 2), at(1, 3)) };
+            let ends = [a, b, a, b];
+            to.push(Slab { pos: [from[0], from[1], h - RISER, h - RISER], size: [1., RISER], meta: [WALL + face, both(two, 0), 8, 0], ends, ..Default::default() });
+        }
+    }
+
+    /// What hangs under a roof, as the solid things they are: what is under each, both its sides, and of a boss all four.
+    fn beams(&mut self, f: &Floor) {
+        for h in &self.pages.hangs {
+            let ([x0, y0], [x1, y1]) = (h.from.map(|v| v as f32 * GRAIN), h.to.map(|v| v as f32 * GRAIN));
+            let i = f.idx((x0 + x1) / 2., (y0 + y1) / 2.);
+            if self.over.get(i) == Some(&BROKEN) { continue; }
+            let roof = snap(f.ceil[i]);
+            let (low, turned) = (roof - h.deep as f32 * GRAIN, h.along() == 1);
+            // Of wood each face has rows of its own. Stone is looked at where it is on the roof's page, from the tile in which the face begins.
+            let wood = h.wood.is_some();
+            let of = if wood { gem_core::map::Biome::Timber } else { gem_core::map::Biome::Stone } as u8;
+            let code = |row: i32, turned: bool, u: i32, v: i32| match h.wood {
+                Some(cell) => Some(Cell { cell, row: row as u32, turned }.code()),
+                None => self.pages.at(true, u.div_euclid(TILE), v.div_euclid(TILE)).map(|c| Cell { row: BOX + h.deep as u32, ..c }.code()),
+            };
+            if let Some(c) = code(h.deep, turned, h.from[0], h.from[1]) { self.slabs.push(Slab { pos: [x0, y0, low, c], size: [x1 - x0, y1 - y0], meta: [CEILING | PAGED, CEILINGS + of, 0, 0], ..Default::default() }); }
+            let round = !wood && x1 - x0 == y1 - y0;
+            let ([u0, v0], [u1, v1]) = (h.from, h.to);
+            for (face, p, long, row, t) in [(0, [x1, y0], y1 - y0, 0, (u1 - 1, v0)), (2, [x0, y0], y1 - y0, h.deep + h.broad(), (u0, v0)), (1, [x0, y1], x1 - x0, 0, (u0, v1 - 1)), (3, [x0, y0], x1 - x0, h.deep + h.broad(), (u0, v0))] {
+                if !round && (face % 2 == 0) != turned { continue; }
+                let Some(c) = code(row, false, t.0, t.1) else { continue };
+                self.slabs.push(Slab { pos: [p[0], p[1], low, c], size: [long, roof - low], meta: [WALL + face | PAGED, of, 0, 0], ..Default::default() });
+            }
         }
     }
 
@@ -302,7 +613,7 @@ impl Level {
         for s in &mut self.slabs { for k in 0..4 {
             let (a, b) = match s.meta[0] & 15 { FLOOR | CEILING | WATER => (k & 1, k >> 1), w if (w - WALL) % 2 == 0 => (0, k & 1), _ => (k & 1, 0) };
             // Blocks out of a broken wall are half a tile wide and have no corner of a tile's to slip.
-            s.lift[k] = s.lift[k] * 2 + (s.size[0] >= 1. && slips(f, s.pos[0] as i32 + a as i32, s.pos[1] as i32 + b as i32)) as i16;
+            s.lift[k] = s.lift[k] * 2 + (s.size[0] >= 1. && (s.meta[0] & PAGED == 0 || s.size == [1.; 2]) && slips(f, s.pos[0] as i32 + a as i32, s.pos[1] as i32 + b as i32)) as i16;
         } }
     }
 
@@ -360,7 +671,7 @@ impl Level {
                 // Turf on what somebody built.
                 let turf = (k == 1 || solid(f, x, y)) && f.turfed(x, y);
                 let (packed, spare, own) = if turf { let s = Soil::Meadow as u8; (s | s << 3 | (s & 3) << 6, s | s << 4, s) } else { (packed, spare, own) };
-                self.slabs.push(Slab { pos: [fx, fy, lo, if own != 0 && !wet { f.rich(x, y) } else { lo }], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR | if own == 0 && !wet { chars(f, i) } else { 0 } }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | (128 * (if wet { k == 0 } else { own != 0 }) as u8)], ..if sloped { Slab { lift: lifts(lo, hem), lean: if grown { facet(hem) } else { leans(f, x, y) }, ..Default::default() } } else { Default::default() } });
+                self.slabs.push(Slab { pos: [fx, fy, lo, if own != 0 && !wet { f.rich(x, y) } else { lo }], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR | if own == 0 && !wet { let b = f.built_at(i); chars((b, b)) } else { 0 } }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | (128 * (if wet { k == 0 } else { own != 0 }) as u8)], ..if sloped { Slab { lift: lifts(lo, hem), lean: if grown { facet(hem) } else { leans(f, x, y) }, ..Default::default() } } else { Default::default() } });
                 if hi < SKY {
                     let lower = ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (solid(f, x + d.0, y + d.1) as u8) << k);
                     self.slabs.push(Slab { pos: [fx, fy, hi, hi], size: [1., 1.], meta: [CEILING, if own == 0 { CEILINGS + biome } else { own | own << 3 | (own & 3) << 6 }, lower, if own == 0 { 0 } else { 128 | own | (own >> 2) << 3 | own << 4 }] , ..Default::default() });
@@ -383,6 +694,8 @@ impl Level {
                             (from.max(lo), top, lift)
                         };
                         if to <= from + 0.005 { continue; }
+                        // Whatever grows on it, ground that breaks off is rock below.
+                        let rock = if foot && rock != 0 && to - from > 0.7 { Soil::Rock as u8 } else { rock };
                         let (sx, sy) = (dy.abs(), dx.abs());
                         let turn = |x: i32, y: i32| over(x, y, lo) as u8;
                         let ends = if to - from < 0.35 { 0 } else { turn(x - sx, y - sy) | turn(x + sx, y + sy) << 1 | (foot as u8) << 3 | ((hi < SKY) as u8) << 2 };
@@ -431,14 +744,15 @@ impl Level {
         let lid = |h: f32| if h > 90. { 64 } else { ((h + 2.) * 2.).floor().clamp(0., 63.) as u8 };
         for y in 0..f.h.min(MAP as i32) { for x in 0..f.w.min(MAP as i32) {
             let i = (y * f.w + x) as usize;
-            self.texels[y as usize * MAP + x as usize] = if solid(f, x, y) { [255, 0, 0, 0] }
-                else if wide { [0, 0, f.slopes(i) as u8 * 128 + lid(f.ceil[i]), 0] } else { [0, 0, eighth(f.ceil[i]), ((f.ground[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] };
+            let ceil = self.lids.get(i).copied().unwrap_or(f.ceil[i]);
+            self.texels[y as usize * MAP + x as usize] = if solid(f, x, y) { [255, self.form.as_ref().map_or(0, |form| back(form, f, x, y)), 0, 0] }
+                else if wide { [0, 0, f.slopes(i) as u8 * 128 + lid(ceil), 0] } else { [0, 0, eighth(ceil), ((f.ground[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] };
             if wide {
                 let k = y as usize * 2 * MAP + x as usize;
                 let rough = solid(f, x, y) && f.soil.get(i).is_some_and(|s| *s != Soil::Built);
                 if rough { self.texels[y as usize * MAP + x as usize][1] = 255; }
                 let over = if rough { crown(f, x, y).iter().sum::<f32>() / 4. } else if solid(f, x, y) { f.ceil[i] } else { f.over.get(i).copied().unwrap_or(f.ceil[i]) };
-                self.highs[k] = two(f.ground[i], f.ceil[i]);
+                self.highs[k] = two(f.ground[i], ceil);
                 self.highs[k + MAP] = two(over, snap(f.corner(x, y)));
                 self.texels[y as usize * MAP + x as usize][3] = top(if solid(f, x, y) { over } else { f.ground[i] - 0.4 });
             }
@@ -452,10 +766,16 @@ impl Level {
                 } else { self.texels[y as usize * MAP + x as usize][2] = eighth(g + d.open * DOOR_H); }
             }
         }
+        for t in f.things.iter().filter(|t| !t.gone && gem_core::elder::is_elder(t.kind)) { for i in f.elder_covers(t) {
+            if f.flags[i] & ROUND == 0 { continue; }
+            let texel = &mut self.texels[(i / f.w as usize) * MAP + i % f.w as usize];
+            texel[1] = 255;
+            if wide { texel[3] = texel[3].max(top(f.ground[i] + 8.)); }
+        } }
         // A hole in a wall is an opening over a sill.
         for w in &f.walls.of {
             let i = (w.y * f.w + w.x) as usize;
-            if let Some((from, to)) = w.hole().filter(|_| !f.tiles[i].open() && f.flags[i] & gem_core::map::OPAQUE == 0) {
+            if let Some((from, to)) = f.walls.hole(w).filter(|_| !f.tiles[i].open() && f.flags[i] & gem_core::map::OPAQUE == 0) {
                 let at = w.y as usize * MAP + w.x as usize;
                 if wide {
                     self.highs[w.y as usize * 2 * MAP + w.x as usize] = two(from, to);
@@ -466,7 +786,7 @@ impl Level {
         for t in f.things.iter().filter(|t| !t.gone) {
             let i = f.idx(t.x, t.y);
             if f.flags[i] & ROUND == 0 { continue; }
-            let h = match t.kind { k if gem_core::green::is_tree(k) => 3., ThingKind::Pillar => 8., ThingKind::Statue | ThingKind::Forge => 2., ThingKind::Cask | ThingKind::Barrel | ThingKind::Crate => 1., _ => continue };
+            let h = match t.kind { k if gem_core::green::is_tree(k) => 5., ThingKind::Pillar => 8., ThingKind::Statue | ThingKind::Forge => 2., ThingKind::Cask | ThingKind::Barrel | ThingKind::Crate | ThingKind::Well => 1., _ => continue };
             let texel = &mut self.texels[(t.y as usize) * MAP + t.x as usize];
             texel[1] = eighth(h).max(1);
             if wide { texel[3] = texel[3].max(top(f.ground[i] + h)); }
@@ -475,6 +795,10 @@ impl Level {
         true
     }
 
+    /// How crooked the floor is.
+    pub fn form(&self) -> Option<&Form> { self.form.as_ref() }
+    /// Where a point on a wall is drawn, by where the rules have it.
+    pub fn moved(&self, p: [f32; 3]) -> [f32; 2] { self.form.as_ref().map_or([p[0], p[1]], |f| f.moved(p)) }
     /// How high the foot of a cone stands on each tile under the sky, so that nothing round about is out of it: `sunlit` in sky.wgsl.
     fn cones(&mut self) {
         let mut all: Vec<f32> = (0..MAP * MAP).map(|i| match self.texels[i] {
@@ -497,7 +821,19 @@ impl Level {
         for (t, h) in self.texels.iter_mut().zip(&all) { if t[0] < 128 && t[2] & 64 != 0 { t[2] = t[2] & 0xc0 | ((h + CONE * 1.42 + 2.) * 2.).ceil().clamp(0., 63.) as u8; } }
     }
 
-    pub fn ground_at(&self, x: f32, y: f32) -> f32 {
+    /// What lies loose on the floor, heaped or as it came off the walls, if any of it is another than before. Call it when the floor is built.
+    pub fn loose(&mut self, w: Option<&gem_core::World>, f: &Floor, dt: f32) -> Option<&Vec<Slab>> {
+        self.heaps.follow(f, w, self.form.as_ref(), &self.biomes, dt).then_some(&self.heaps.slabs)
+    }
+    /// Where whatever stands there is drawn: on the ground, or on what is heaped there.
+    pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.floor_at(x, y) + self.heaps.over(x, y) }
+    /// How much higher what came off the wall lies there than where the rules have feet.
+    pub fn drifted(&self, f: &Floor, x: f32, y: f32) -> f32 {
+        let over = self.heaps.over(x, y);
+        // The rules look at the shape of their heaps a few times a second. Nobody's eyes go down and up again in between.
+        if self.heaps.untouched(x, y) { over } else if over > gem_core::tuning::drifts::HAND { 0. } else { (over - (f.ground_at(x, y) - f.bare_at(x, y))).max(0.) }
+    }
+    fn floor_at(&self, x: f32, y: f32) -> f32 {
         let (u, v) = (x - x.floor(), y - y.floor());
         let (x, y) = (x.floor() as i32, y.floor() as i32);
         if x < 0 || y < 0 || x >= self.w || y >= self.h { return 0. }
@@ -510,6 +846,221 @@ impl Level {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
+
+    /// Every end of every edge, in whole numbers: the corner it belongs to, how high, and how far from it.
+    fn ends(s: &Slab) -> [((i32, i32), i32, [i8; 2]); 4] {
+        let k = s.meta[0];
+        std::array::from_fn(|c| {
+            let (a, b) = ((c & 1) as i32, (c >> 1) as i32);
+            let (x, y) = (s.pos[0] as i32, s.pos[1] as i32);
+            let (at, z) = if !(WALL..WATER).contains(&k) { ((x + a, y + b), s.pos[2]) } else { (if (k - WALL) % 2 == 0 { (x, y + a) } else { (x + a, y) }, s.pos[2] + (1 - b) as f32 * s.size[1]) };
+            (at, ((z + (s.lift[c] >> 1) as f32 / FINE) * 65536.).round() as i32, s.nudge[c])
+        })
+    }
+    /// From one corner of the grid to the next. What lies further back, in a hole, is for `a_hole_in_a_wall_is_closed_all_round`.
+    fn in_place(s: &Slab) -> bool { s.pos[0].fract() == 0. && s.pos[1].fract() == 0. && s.size[0] == 1. && ((WALL..WATER).contains(&s.meta[0]) || s.size[1] == 1.) }
+    /// Whatever ends at a corner at some height ends in the same place, and where the way of the corner bends every face is
+    /// cut. So no light comes between two of them.
+    fn gap(slabs: &[Slab]) -> Option<String> {
+        let mut at: BTreeMap<(i32, i32), BTreeMap<i32, [i8; 2]>> = BTreeMap::new();
+        let whole = |s: &&Slab| in_place(s);
+        for s in slabs.iter().filter(whole) { for (c, z, n) in ends(s) { let was = *at.entry(c).or_default().entry(z).or_insert(n); if was != n { return Some(format!("two ends at {c:?} {z}: {was:?} {n:?}")); } } }
+        for s in slabs.iter().filter(whole).filter(|s| (WALL..WATER).contains(&s.meta[0])) {
+            let e = ends(s);
+            for (top, foot) in [(e[0], e[2]), (e[1], e[3])] {
+                // Any end between these two has to lie on the line between them; if that leans, there must be none.
+                for (z, n) in at[&top.0].range(foot.1 + 1..top.1.max(foot.1 + 1)) { if top.2 != foot.2 || *n != top.2 { return Some(format!("an end at {:?} {z} in the way from {} to {}", top.0, foot.1, top.1)); } }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn no_light_comes_into_a_cave() {
+        for f in (0..60).flat_map(|s| [Floor::cavern(s), Floor::ravine(s).0]) {
+            let mut l = Level::default();
+            l.build(&f);
+            assert_eq!(gap(&l.slabs), None, "seed {}, {}", f.seed, f.rooms[0].name);
+            assert!(l.slabs.iter().all(|s| s.meta[3] == 253), "something built in a cave");
+        }
+    }
+
+    #[test]
+    fn no_light_comes_between_faces() {
+        let mut crooked = 0;
+        for (seed, depth) in (1..60).flat_map(|s| (1..=gem_core::tuning::FLOORS).map(move |d| (s, d))) {
+            let f = Floor::generate(seed, depth, Default::default());
+            let mut l = Level::default();
+            l.build(&f);
+            assert_eq!(gap(&l.slabs), None, "seed {seed} depth {depth}");
+            crooked += l.slabs.iter().filter(|s| s.nudge != [[0; 2]; 4]).count();
+            if seed == 1 {
+                // A face out of its place is seen, whichever it is; but for the few with a corner that nothing else touches.
+                let all: Vec<usize> = (0..l.slabs.len()).filter(|&i| { let s = &l.slabs[i]; in_place(s) && s.nudge[0] != [0; 2] && (WALL..WATER).contains(&s.meta[0]) }).collect();
+                // Sixty of them or more, wherever there are so many.
+                let all: Vec<usize> = all.iter().copied().step_by((all.len() / 60).clamp(1, 3)).collect();
+                let seen = all.iter().filter(|&&i| { l.slabs[i].nudge[0][0] ^= 1; let seen = gap(&l.slabs).is_some(); l.slabs[i].nudge[0][0] ^= 1; seen }).count();
+                assert!(all.len() > 20 && seen * 100 >= all.len() * 95, "depth {depth}: {seen} of {} are seen", all.len());
+                l.less = 0.5;
+                l.build(&f);
+                assert_eq!(gap(&l.slabs), None, "half as crooked");
+            }
+        }
+        assert!(crooked > 10_000, "{crooked}");
+    }
+
+    /// Blocks lie square. So where one is out, the wall about the hole stands upright, and what is crooked beside it still meets it.
+    #[test]
+    fn a_crooked_wall_that_comes_apart_leaves_no_gap() {
+        let mut crooked = 0;
+        for seed in 1..12 {
+            let mut w = gem_core::World::new(seed, gem_core::data::Delver::ALL[0]);
+            let mut l = Level::default();
+            l.build(&w.floor);
+            let form = l.form().unwrap();
+            let leans = |x: i32, y: i32| [0, 1, 2, 3].iter().filter(|c| { let (a, b) = spot(x, y, **c); !form.corner(a, b).plumb() || form.corner(a, b).foot != [0; 2] || form.nick(a, b).is_some() }).count();
+            let all: Vec<(i32, i32)> = (1..w.floor.h - 1).flat_map(|y| (1..w.floor.w - 1).map(move |x| (x, y)))
+                .filter(|&(x, y)| w.wall_gives(x, y) && leans(x, y) > 1 && [(-1, 0), (1, 0), (0, -1), (0, 1)].iter().any(|d| !solid(&w.floor, x + d.0, y + d.1))).step_by(17).take(4).collect();
+            for &(x, y) in &all {
+                let ground = w.floor.walls.rev;
+                let low = [(-1, 0), (1, 0), (0, -1), (0, 1)].iter().filter(|d| !solid(&w.floor, x + d.0, y + d.1)).map(|d| w.floor.ground[((y + d.1) * w.floor.w + x + d.0) as usize]).fold(f32::MAX, f32::min);
+                w.lab_blocks_out(x, y, low + 0.9, low + 1.6);
+                for _ in 0..40 { w.step(&Default::default()); }
+                assert!(l.build(&w.floor).1 && w.floor.walls.rev > ground && crate::masonry::bitten(&w.floor, x, y).is_some(), "seed {seed}: nothing came out at {x} {y}");
+                assert_eq!(gap(&l.slabs), None, "seed {seed} at {x} {y}");
+                for c in 0..4 { let (a, b) = spot(x, y, c); let c = l.form().unwrap().corner(a, b); assert!(c.plumb() && c.foot == [0; 2], "seed {seed}: {a} {b} is crooked"); }
+                crooked += 1;
+            }
+        }
+        assert!(crooked > 10, "{crooked}");
+    }
+
+    /// The four corners of a slab as they are drawn.
+    fn drawn(s: &Slab) -> [[f32; 3]; 4] {
+        std::array::from_fn(|c| {
+            let (a, b) = ((c & 1) as f32, (c >> 1) as f32);
+            let [x, y, z] = [s.pos[0], s.pos[1], s.pos[2] + (s.lift[c] >> 1) as f32 / FINE];
+            let p = match s.meta[0] { 2 | 4 => [x, y + a * s.size[0], z + (1. - b) * s.size[1]], 3 | 5 => [x + a * s.size[0], y, z + (1. - b) * s.size[1]], _ => [x + a * s.size[0], y + b * s.size[1], z] };
+            [p[0] + s.nudge[c][0] as f32 / UNIT, p[1] + s.nudge[c][1] as f32 / UNIT, p[2]]
+        })
+    }
+
+    #[test]
+    fn a_hole_in_a_wall_is_closed_all_round() {
+        let (mut holes, mut torn) = (0, 0);
+        for seed in 1..30 {
+            let mut l = Level::default();
+            l.build(&Floor::generate(seed, 2, Default::default()));
+            let key = |p: [f32; 3]| p.map(|v| (v * 1024.).round() as i32);
+            let (backs, rest): (Vec<&Slab>, Vec<&Slab>) = l.slabs.iter().filter(|s| s.nudge != [[0; 2]; 4] || s.size.contains(&0.) || s.pos[0].fract() + s.pos[1].fract() != 0.).partition(|s| (WALL..WATER).contains(&s.meta[0]) && s.size[0] == 1. && s.pos[0].fract() + s.pos[1].fract() != 0.);
+            let sides: Vec<[i32; 3]> = rest.iter().filter(|s| s.size[0] == 0. || s.size[1] == 0.).flat_map(|s| drawn(s)).map(key).collect();
+            for s in backs {
+                holes += 1;
+                torn += (s.meta[3] == EARTH) as i32;
+                for p in drawn(s).map(key) { assert!(sides.iter().any(|q| (0..3).all(|k| (q[k] - p[k]).abs() <= 1)), "seed {seed}: nothing meets the back of a hole at {:?}", p.map(|v| v as f32 / 1024.)); }
+            }
+        }
+        println!("{holes} pieces of wall out of their place on 29 floors, {torn} of them torn");
+        assert!(holes > 60 && torn > 5, "{holes} {torn}");
+    }
+
+    #[test]
+    fn a_wall_nobody_finished_ends_in_teeth_and_stops_nobody() {
+        let (mut ends, mut long) = (0, 0f32);
+        for (seed, depth) in (1..30).flat_map(|s| [1, 2, 4].map(|d| (s, d))) {
+            let f = Floor::generate(seed, depth, Default::default());
+            for y in 1..f.h - 1 { for x in 1..f.w - 1 { for k in 0..4 { for (n, s) in [-1, 1].into_iter().enumerate() {
+                let (a, b) = [(-1, 0), (0, -1), (1, 0), (0, 1)][k];
+                if solid(&f, x, y) || !solid(&f, x + a, y + b) || !gives_up(&f, x, y, k, s) { continue; }
+                let mut to = vec![];
+                let low = f.ground[(y * f.w + x) as usize];
+                let form = Form::of(&f);
+                unfinished(&form, &mut to, (x, y), k, [n == 0, n == 1], low, f.ceil[(y * f.w + x) as usize], low, [0; 4], [0; 2]);
+                // Where one sees it from: out in the room, and a little back along the wall.
+                let from = |out: i32, back: i32| (x - a * out - if k % 2 == 0 { 0 } else { s * back }, y - b * out - if k % 2 == 0 { s * back } else { 0 });
+                if (0..4).all(|o| (0..3).all(|v| { let (p, q) = from(o, v); !solid(&f, p, q) && f.soil.get((q * f.w + p) as usize) == Some(&Soil::Built) })) {
+                    let ((p, q), at) = (from(3, 1), (y * f.w + x) as usize);
+                    println!("teeth: {:?}|{seed} {depth} {}|at {p}.5 {q}.5; to {}.5 {}.5; pitch 0.05", f.rooms.get(f.room_at[at] as usize).map(|r| r.biome), f.room_at[at], x + a, y + b);
+                }
+                ends += 1;
+                let e = spot(x, y, EDGES[k].0[n]);
+                for t in &to { for p in drawn(t) {
+                    let out = [p[0] - e.0 as f32, p[1] - e.1 as f32][1 - k % 2] * s as f32;
+                    long = long.max(out);
+                    let body = p[2] > low + 0.98 && p[2] < low + gem_core::form::CHEST;
+                    assert!(out > -1.36 && out <= 0.301 && (!body || out <= 0.121), "seed {seed}: a stone stands {out} into the way at {p:?}");
+                } }
+            } } } }
+        }
+        println!("{ends} ends, the longest stone {long}");
+        assert!(ends > 40 && long > 0.2, "{ends} {long}");
+    }
+
+    #[test]
+    fn the_roof_reaches_every_wall() {
+        let mut gone = 0;
+        for (seed, depth) in (1..40).flat_map(|s| [2, 5].map(|d| (s, d))) {
+            let mut l = Level::default();
+            l.build(&Floor::generate(seed, depth, Default::default()));
+            let mut roofs: BTreeMap<(i32, i32), Vec<[[f32; 3]; 4]>> = BTreeMap::new();
+            for s in l.slabs.iter().filter(|s| s.meta[0] & 15 == CEILING) { roofs.entry((s.pos[0] as i32, s.pos[1] as i32)).or_default().push(drawn(s)); }
+            for s in l.slabs.iter().filter(|s| (WALL..WATER).contains(&s.meta[0]) && s.size[0] == 1. && s.meta[2] & 12 == 12 && s.meta[3] != EARTH) {
+                let c = drawn(s);
+                // Only what goes up all the way: nothing of the wall is over it.
+                if s.lean[0][0] != 0 || s.lean[0][1] != 0 || c[0][2] <= c[2][2] || c[1][2] <= c[3][2] { continue; }
+                // A course that stands out has the roof run on behind it.
+                let k = (s.meta[0] - WALL) as usize;
+                let back = (s.pos[k % 2] - s.pos[k % 2].round()) * if k < 2 { -1. } else { 1. };
+                if back < 0. { continue; }
+                gone += (back > 0.) as i32;
+                let on = |p: [f32; 3]| (-1..=1).flat_map(|a| (-1..=1).map(move |b| (a, b))).filter_map(|(a, b)| roofs.get(&(s.pos[0] as i32 + a, s.pos[1] as i32 + b))).flatten().any(|r| r.iter().any(|q| (0..3).all(|k| (q[k] - p[k]).abs() < 0.007)));
+                for p in [c[0], c[1]] { assert!(on(p), "seed {seed} depth {depth}: the roof ends before the wall at {p:?}"); }
+            }
+        }
+        println!("{gone} pieces of the cornice are gone on 78 floors");
+        assert!(gone > 100, "{gone}");
+    }
+
+    #[test]
+    fn what_is_knocked_off_an_edge_leaves_no_gap() {
+        let mut nicks = 0;
+        for seed in 1..30 {
+            let mut l = Level::default();
+            l.build(&Floor::generate(seed, 2, Default::default()));
+            let f = Floor::generate(seed, 2, Default::default());
+            // The courses of an unfinished wall are another matter.
+            let stops = |s: &Slab| { let k = (s.meta[0] - WALL) as usize; let (x, y) = if k % 2 == 0 { (s.pos[0] as i32 - (k == 2) as i32, (s.pos[1] + s.size[0] / 2.) as i32) } else { ((s.pos[0] + s.size[0] / 2.) as i32, s.pos[1] as i32 - (k == 3) as i32) }; [-1, 1].iter().any(|e| gives_up(&f, x, y, k, *e)) };
+            let narrow = |s: &&Slab| (WALL..WATER).contains(&s.meta[0]) && s.size[0] > 0. && s.size[0] < 0.4 && s.nudge != [[0; 2]; 4] && s.meta[3] != RAW && !stops(s);
+            let all: Vec<(usize, [[f32; 3]; 4])> = l.slabs.iter().enumerate().map(|(i, s)| (i, drawn(s))).collect();
+            for (i, s) in l.slabs.iter().enumerate().filter(|(_, s)| narrow(s)) {
+                nicks += 1;
+                // Each of its corners is a corner of two others at least: the rest of its face or the piece round the edge, and what closes it.
+                for p in drawn(s) {
+                    let met = all.iter().filter(|(k, c)| *k != i && c.iter().any(|q| (0..3).all(|j| (q[j] - p[j]).abs() < 0.007))).count();
+                    assert!(met > 1, "seed {seed}: only {met} meet a nick at {p:?}");
+                }
+            }
+        }
+        println!("{nicks} pieces knocked off edges on 29 floors");
+        assert!(nicks > 60, "{nicks}");
+    }
+
+    #[test]
+    fn a_bent_floor_costs_what_it_may() {
+        let (mut flat, mut bent) = (0, 0);
+        for seed in 1..40 {
+            let f = Floor::generate(seed, 3, Default::default());
+            let mut l = Level { less: 1., ..Default::default() };
+            l.build(&f);
+            flat += l.slabs.len();
+            l.less = 0.;
+            l.build(&f);
+            bent += l.slabs.len();
+        }
+        println!("slabs a floor at depth 3: {} straight, {} crooked, {} bytes each", flat / 39, bent / 39, size_of::<Slab>());
+        assert!(bent * 100 < flat * 130, "{flat} {bent}");
+    }
 
     #[test]
     fn nothing_stands_out_of_a_cone() {
@@ -532,18 +1083,26 @@ mod tests {
         let of = |f: &Floor| { let mut l = Level::default(); l.build(f); l.slabs.iter().map(|s| (s.program(), s.meta[0])).collect::<Vec<_>>() };
         let land = of(&Floor::land(gem_core::land::LAND));
         assert!(land.is_sorted_by_key(|s| s.0));
-        for k in Program::ALL { assert!(land.iter().any(|s| s.0 == k), "the land has none for {k:?}"); }
+        for k in [Program::Built, Program::Land] { assert!(land.iter().any(|s| s.0 == k), "the land has none for {k:?}"); }
+        // Nothing below ground asks for the program of open country, not even earth that has come through a wall.
+        let below: Vec<_> = (1..30).map(|seed| of(&Floor::generate(seed, 2, Default::default()))).collect();
+        assert!(below.iter().all(|f| f.is_sorted_by_key(|s| s.0) && f.iter().all(|s| s.0 != Program::Land)));
+        // Whoever digs a cave gets the third.
+        let mut f = Floor::generate(1, 2, Default::default());
+        f.soil = f.room_at.iter().map(|r| if *r == 2 { Soil::Rock } else { Soil::Built }).collect();
+        let dug = of(&f);
+        assert!(dug.is_sorted_by_key(|s| s.0) && dug.iter().any(|s| s.0 == Program::Cave) && dug.iter().all(|s| s.0 != Program::Land));
         assert!(land.iter().all(|s| s.1 != WATER || s.0 == Program::Land), "its water has a shore");
         assert!(of(&gem_core::World::lab(5).floor).iter().all(|s| s.0 == Program::Built));
     }
     /// Rays go through a tile on one look when `free_of` in common.wgsl says so, so that may never let them through anything.
     #[test]
     fn one_look_never_misses_what_is_in_the_way() {
-        for f in [Floor::land(gem_core::land::LAND), gem_core::World::lab(5).floor] {
+        for f in [Floor::land(gem_core::land::LAND), gem_core::World::lab(5).floor, Floor::generate(7, 3, Default::default())] {
             let mut l = Level::default();
+            l.tall(true);
             l.build(&f);
             l.update(&f);
-            if l.highs.is_empty() { continue; }
             let height = |t: [u8; 4], k: usize| u16::from_be_bytes([t[k], t[k + 1]]) as f32 / FINE - 64.;
             for y in 0..f.h as usize { for x in 0..f.w as usize {
                 let (t, k) = (l.texels[y * MAP + x], y * 2 * MAP + x);
@@ -559,6 +1118,22 @@ mod tests {
         }
     }
 
+    /// The same floor, once what draws it is there: laid again, and nobody takes it for a new one.
+    #[test]
+    fn heights_are_written_wide_only_until_they_need_not_be() {
+        // Every floor has a way somewhere that nobody built. This one is said to be built from end to end.
+        let mut f = Floor::generate(7, 3, Default::default());
+        f.soil.clear();
+        let mut l = Level::default();
+        l.tall(true);
+        assert_eq!(l.build(&f), (true, true));
+        assert!(l.update(&f) && !l.highs.is_empty() && !l.deep);
+        l.tall(true);
+        assert_eq!(l.build(&f), (false, false));
+        l.tall(false);
+        assert_eq!(l.build(&f), (false, true));
+        assert!(l.update(&f) && l.highs.is_empty());
+    }
     /// What a floor is laid with is said beside its kind, and only where it is of what chars.
     #[test]
     fn only_floors_that_char_burn_to_scales() {
@@ -567,9 +1142,10 @@ mod tests {
             let f = Floor::generate(seed, depth, Default::default());
             let mut l = Level::default();
             l.build(&f);
-            for s in l.slabs.iter().filter(|s| s.meta[0] & 15 == FLOOR && s.meta[3] == 0) {
-                let is = gem_core::tread::laid(f.built_at(f.idx(s.pos[0] + 0.5, s.pos[1] + 0.5))).0.looks().chars;
-                assert_eq!(s.meta[0] & CHARS != 0, is, "{:?}", s.meta);
+            for s in l.slabs.iter().filter(|s| s.meta[0] & 15 == FLOOR && s.meta[3] == 0 && s.size[0] * s.size[1] > 0.) {
+                let two = f.border(f.idx(s.pos[0] + s.size[0] * 0.5, s.pos[1] + s.size[1] * 0.5)).0;
+                let [is, next] = [two.0, two.1].map(|b| gem_core::tread::laid(b).0.looks().chars);
+                assert_eq!((s.meta[0] & CHARS != 0, s.meta[0] & CHARS << 1 != 0), (is, next), "{:?}", s.meta);
                 if is { chars += 1 } else { sooty += 1 }
             }
         }

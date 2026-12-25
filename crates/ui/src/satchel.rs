@@ -177,15 +177,15 @@ impl Ui {
         // Five to a rack at most; past three they stand closer.
         let rack = if p.weapons.len() > 3 { if ctx.h < 300. { 17. } else { 20. } } else { 24. };
         // For a finger as tall as leaves room for the relics.
-        let rack = if ctx.device == Device::Touch { ((arms.h - 87.) / p.weapons.len().clamp(1, 5) as f32).floor().clamp(rack, rack.max(self.thumb(ctx, 0.) + 2.)) } else { rack };
-        for (i, &a) in p.weapons.iter().enumerate().take(5) {
+        let rack = if ctx.device == Device::Touch { ((arms.h - 87.) / p.weapons.len().clamp(1, 6) as f32).floor().clamp(rack, rack.max(self.thumb(ctx, 0.) + 2.)) } else { rack };
+        for (i, &a) in p.weapons.iter().enumerate().take(6) {
             let at = arms.top(rack);
             let at = r(at.x, at.y, at.w, rack - 2.);
             let hit = self.nav.item(ARMS + i as Id, at, None);
             let held = p.weapon == a;
-            let k = a.info();
+            let k = p.gear.info(a);
             pen.nine(Nine::Slot, at, WHITE);
-            pen.sprite_in(self.art.weapon(a), r(at.x + 2., at.y + 1., 34., at.h - 2.), if held { WHITE } else { [170, 162, 174, 255] });
+            pen.sprite_in(self.art.held(&p.gear, a), r(at.x + 2., at.y + 1., 34., at.h - 2.), if held { WHITE } else { [170, 162, 174, 255] });
             // A long name in a narrow rack leaves room for the tick, and not for the words after it.
             let wide = pen.width(k.name) <= at.w - 87.;
             pen.line(r(at.x + 38., at.y, at.w - if wide { 87. } else { 52. }, at.h), Al::Left, k.name, if held { PALE } else { TEXT }, On::Shade);
@@ -255,15 +255,19 @@ impl Ui {
             if known && charge != Charge::Plain && !matches!(info.family, Family::Bomb) { mid.top(3.); pen.para(mid, Al::Mid, note, DIM, On::Shade); }
             if self.satchel.pick == Some(i) {
                 let b = mid.foot(bh);
-                let bw = ((b.w - 8.) / 2.).floor();
+                // The three of them in a row, or the third over the others where words want more room than that.
+                let row = b.w >= 146.;
+                let bw = if row { (b.w - 8.) / 3. } else { (b.w - 4.) / 2. }.floor();
+                let over = if row { r(b.x + (bw + 4.) * 2., b.y, bw, bh) } else { let u = mid.foot(bh + 3.); r(u.x, u.y, u.w, bh) };
                 let verb = match info.family { Family::Potion => "Drink", Family::Scroll => "Read", _ => "Set down" };
                 if self.button(pen, DO, r(b.x, b.y, bw, bh), verb, true) { acts.push(Action::UseItem(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
-                else if self.button(pen, DO + 1, r(b.x + bw + 8., b.y, bw, bh), "Move", true) { self.satchel.moving = Some(i); self.satchel.pick = None; self.nav.focus = i as Id; }
+                else if self.button(pen, DO + 1, r(b.x + bw + 4., b.y, bw, bh), "Move", true) { self.satchel.moving = Some(i); self.satchel.pick = None; self.nav.focus = i as Id; }
+                else if self.button(pen, DO + 2, over, if w.lays_it() { "Lay down" } else { "Throw" }, true) { acts.push(Action::Toss(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
             }
         } else if let Some((name, line, text, c)) = seen {
             if let Some(a) = shown {
                 // At twice the size where there is a hand's breadth to spare.
-                let s = self.art.weapon(a);
+                let s = self.art.held(&p.gear, a);
                 let k = if mid.h > 220. && s.w as f32 * 2. <= mid.w { 2. } else { 1. };
                 let show = mid.top(s.h as f32 * k + 10.);
                 pen.cut_to(pen.sheet.glow, show.center(100., show.h + 8.), [255, 180, 100, 50]);
@@ -394,7 +398,10 @@ impl Ui {
         let cols = if tall { 2 } else { 1 };
         let cw = (legend.w / cols as f32).floor();
         let mut n = 0;
-        let cell = |n: usize| r(legend.x + 6. + (n % cols) as f32 * cw, legend.y + 3. + (n / cols) as f32 * 13., cw - 8., 11.);
+        let grounds: Vec<_> = gem_core::nature::Bent::ALL.into_iter().filter(|b| self.chart.ground[*b as usize] && !chart::dark(w)).collect();
+        // Closer together when there is much to explain, sooner than leave some of it out.
+        let pitch = ((legend.h - 14.) / ((keys.len() + doors.len() + grounds.len()).div_ceil(cols).max(2) - 1) as f32).floor().clamp(10., 13.);
+        let cell = |n: usize| r(legend.x + 6. + (n % cols) as f32 * cw, legend.y + 3. + (n / cols) as f32 * pitch, cw - 8., 11.);
         let fits = |n: usize| cell(n).bottom() <= legend.bottom() + 1.;
         for (i, name) in keys { if !fits(n) { break; } let c = cell(n); pen.icon(i, c.x, c.y + 1.); pen.line(r(c.x + 13., c.y, c.w - 13., 9.), Al::Left, name, BROWN, On::Bare); n += 1; }
         for name in doors {
@@ -407,6 +414,13 @@ impl Ui {
                 if on { pen.rect(r(c.x + 1. + x as f32, c.y + 2. + y as f32, 1., 1.), match name { "Locked" => [160, 92, 20, 255], "Barred" => [120, 40, 30, 255], _ => [60, 56, 74, 255] }); }
             } }
             pen.line(r(c.x + 13., c.y, c.w - 13., 9.), Al::Left, name, BROWN, On::Bare);
+            n += 1;
+        }
+        for b in grounds {
+            if !fits(n) { break; }
+            let c = cell(n);
+            for i in 0..90i32 { if chart::hatch(b, 1., i % 10, i / 10) { let k = chart::hatched(b); pen.rect(r(c.x + (i % 10) as f32, c.y + (i / 10) as f32, 1., 1.), [k[0], k[1], k[2], 255]); } }
+            pen.line(r(c.x + 13., c.y, c.w - 13., 9.), Al::Left, chart::ground_name(b), BROWN, On::Bare);
             n += 1;
         }
         pen.dy = 0.;
@@ -433,11 +447,11 @@ fn bound(w: &World, a: Weapon) -> String {
 }
 /// A weapon in words and numbers, one to a line: as it is with what is bound to it.
 fn stats(w: &World, a: Weapon) -> String {
-    let (k, g) = (a.info(), &w.player.gear);
-    let (dull, takes, harm) = (g.dull[a as usize], g.bound.takes(a, 1.), k.damage + g.bound.hone(a).map_or(0, |h| h.cuts));
+    let (k, g) = (w.player.gear.info(a), &w.player.gear);
+    let (dull, takes, harm) = (g.dull[a as usize], g.bound.takes(a, k, 1.), k.damage + g.bound.hone(a).map_or(0, |h| h.cuts));
     let pace = match takes { t if t < 0.7 => "quick", t if t < 1. => "steady", _ => "slow" };
     let heard = format!("Heard {:.0} paces away", k.noise);
     if k.balls > 0 { return format!("Damage {}{}\nCarries {:.0} paces\nTakes powder, or {:.0} ether\nPace {pace}, {:.1}s\n{heard}", k.damage, if k.balls > 1 { format!(", {} balls", k.balls) } else { String::new() }, k.reach, gem_core::tuning::ether::ETHER_SHOT, takes); }
-    let edge = match dull { d if d <= 0. => "keen", d if d < gem_core::tuning::gear::MENDS_AT => "nicked", d if d < 1. => "going", _ => "blunt" };
+    let edge = match dull { _ if a == Weapon::Found && g.piece.as_ref().is_some_and(|p| !p.edged()) => "none", d if d <= 0. => "keen", d if d < gem_core::tuning::gear::MENDS_AT => "nicked", d if d < 1. => "going", _ => "blunt" };
     format!("Damage {}, edge {edge}\nReach {:.1} paces\nSweep {:.0} degrees\nPace {pace}, {:.1}s\n{heard}", harm, k.reach, k.arc * 2., takes)
 }

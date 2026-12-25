@@ -178,7 +178,7 @@ impl World {
             if sears(s.stuff) {
                 let q = pose[plan(m.figure()).slots[at].part as usize].put(plan(m.figure()).slots[at].at);
                 // Iron has been through it. And some of it goes where the blow went.
-                if self.sim.edge.is_some() { self.light_blade(); }
+                if self.sim.edge.is_some() { self.light_blade(0.8); }
                 let (x, y) = self.home(q.0, q.1, q.2, self.within(m.x, m.y));
                 if let Some(sap) = m.sap() { let rgb = sap.row().flow.map_or([0; 3], |f| f.rgb); for k in 0..SPRAY { let u = k as f32 / SPRAY as f32 - 0.5; self.free(Grain::dust(x, y, q.2, (way.0 * (1.6 + u) - way.1 * u * 2.4, way.1 * (1.6 + u) + way.0 * u * 2.4, 1.4 + 2. * (u * u)), sap, rgb)); } }
             } else {
@@ -226,6 +226,6 @@ impl World {
     /// Whether what lies here would set it.
     pub(super) fn cinder_shuns(&self, m: &Mob, x: f32, y: f32) -> bool {
         let Some(sap) = m.sap() else { return false };
-        match self.pools.at(x, y) { Some((s, deep)) => deep >= 0.1 && sets(sap, s).is_some(), None => self.floor.tile(x, y) == Tile::Water && sets(sap, Stuff::Water).is_some() }
+        match self.pools.at(x, y) { Some((s, deep)) => deep >= 0.1 && sets(sap, s).is_some(), None => self.watery(x, y) && sets(sap, Stuff::Water).is_some() }
     }
 }

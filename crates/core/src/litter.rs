@@ -14,10 +14,14 @@ use gem_matter::Stuff;
 /// How thick they lie, 0 to 255, and whose they are, by `HUES`.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Fallen { pub deep: u8, pub hue: u8 }
+crate::pack::pack!(Fallen { deep, hue });
 #[derive(Clone, Default)]
 pub struct Litter { pub w: i32, pub h: i32, /// Nothing at all where there is no sky.
     pub cells: Vec<Fallen>, /// Goes up when any of it can be seen to be different.
     pub rev: u32, pub all: u64, turn: usize }
+// `rev` is for whoever draws it: see `past::takes_over`.
+crate::pack::pack!(Litter { w, h, cells, all, turn } anew { rev: 0 });
+impl Litter { pub(crate) fn sane(&self, wide: i32, high: i32) -> bool { self.cells.is_empty() || (self.w, self.h) == (wide, high) && self.cells.len() == (wide * high) as usize } }
 
 impl Litter {
     fn cell(&self, x: f32, y: f32) -> Option<usize> { let (cx, cy) = ((x * CELLS as f32).floor() as i32, (y * CELLS as f32).floor() as i32); (cx >= 0 && cy >= 0 && cx < self.w && cy < self.h).then_some((cy * self.w + cx) as usize) }
@@ -76,7 +80,7 @@ impl World {
         self.litter.add(c, CLUMP, hue);
         true
     }
-    fn lies_open(&self, x: f32, y: f32) -> bool { self.floor.under_sky(x, y) && self.floor.tile(x, y) != Tile::Water && self.pools.at(x, y).is_none_or(|p| p.0.row().warmth.melts.is_some()) }
+    fn lies_open(&self, x: f32, y: f32) -> bool { self.floor.under_sky(x, y) && !self.watery(x, y) && self.pools.at(x, y).is_none_or(|p| p.0.row().warmth.melts.is_some() || gem_matter::bank::rests(p.0).is_some()) }
     pub(crate) fn litter_lands(&mut self, g: &Grain) -> bool { !self.litter.cells.is_empty() && g.heat <= 0. && self.litter_takes(g.x, g.y, hue_like(g.rgb)) }
     /// How thick they lie at a point, 0 to 1. Snow lies over them.
     pub fn litter_at(&self, x: f32, y: f32) -> f32 { self.litter.at(x, y).deep as f32 / 255. }

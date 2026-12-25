@@ -50,6 +50,8 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
             dark = MEADOW_DARK;
         }
         case 5u: { dark = MARSH_DARK; light = 0.8 + 0.4 * broad; }
+        // Turned earth, in rows: the path's, dark from below.
+        case 7u: { much = floor(clamp(abs(fract(at.y * 2.0) - 0.5) * 1.4 + fine * 0.45, 0.0, 1.0) * 4.0) * 0.25; light = 0.5; }
         default: {}
     }
     return mix(tint(dark, b), tint(dark + 1, b), much).rgb * light;
@@ -82,13 +84,14 @@ fn shore(m: Mid, by: u32, e: vec4f, ao: f32) -> Seen {
     return Seen(sand, vec3f(0.0, 0.0, 1.0), 0.3 * (1.0 - dry), 0.0, false);
 }
 
+/// Big soft patches of wear, so an eight-tile pattern never reads as one.
+fn worn(m: Mid, wall: bool, side: vec3f) -> f32 { return 0.82 + 0.36 * noise(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * 0.6 + 7.0); }
 @fragment fn fs_land(m: Mid) -> Surface {
     let kind = m.meta_.x & 15u; let by = m.meta_.z;
     let wall = kind >= 2u && kind <= 5u;
     let w = way_of(kind); let e = edges(m); let ao = dark(by, wall, e);
     // Which way it really faces, for rock that is not square to the tiles.
-    var facing = cross(dpdx(m.at), dpdy(m.at));
-    facing = facing * sign(dot(facing, g.eye.xyz - m.at)) / max(length(facing), 1e-9);
+    let facing = faces(m.real);
     // Holes in it have a page, and that has to know here how it is squeezed.
     let uv = on_wall(m.at, w.out_, LOWEST); let size = vec2f(textureDimensions(wall_color));
     let fine = squeeze(dpdx(uv) * size, dpdy(uv) * size).fine;
@@ -98,14 +101,14 @@ fn shore(m: Mid, by: u32, e: vec4f, ao: f32) -> Seen {
         s.color = earth(m, wall, vec2f(dot(m.at, w.side), m.at.z), kind == 1u) * worn(m, wall, w.side);
         s.n = lies_to(m, wall, w, facing);
         if (kind != 1u) {
-            let on = lies(s.color, m.at, select(1.0, 0.4, wall));
+            let on = lies(s.color, m.at, m.at + w.out_ * select(0.0, 0.05, wall), select(1.0, 0.4, wall));
             s.color = on.rgb; s.gloss = on.gloss;
             if (!wall) { s.n = normalize(s.n + vec3f(on.lean, 0.0)); }
         }
         // Earth and rock are stone inside.
         if (wall) { let k = broken(m.at, w.out_, 1, vec2f(fine / size.x, 0.0), vec2f(0.0, fine / size.y), s.color, s.n); s.color = k.color; s.n = k.n; }
         if (kind == 1u) { s.color *= 0.8; }
-        if (wall || kind == 1u) { s.color = sooted(m, wall, w, e.w, ao, s.color).rgb; }
+        if (wall || kind == 1u) { s.color = sooted(m, wall, w, 1, e.w, ao, s.color).color; }
         s.color *= ao;
     }
     return covered(m, wall, w, ao, s);

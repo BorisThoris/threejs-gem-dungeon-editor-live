@@ -16,6 +16,8 @@ const SEED: Id = 20;
 const GO: Id = 21;
 const TODAY: Id = 22;
 const GUESTS: Id = 23;
+/// What the button says once it has been pressed.
+const GOING: &str = "Going down";
 const PAD: Id = 40;
 /// Behind menus that have no dungeon behind them.
 pub const NIGHT: Color = [13, 11, 16, 255];
@@ -31,7 +33,7 @@ impl Ui {
     fn scene(&self, ctx: &Ctx, pen: &mut Pen, cx: f32, ground: f32) {
         let (w, h, t) = (ctx.w, ctx.h, ctx.time);
         let a = &self.art;
-        pen.rect(r(0., 0., w, h), NIGHT);
+        pen.night(w, h);
         let tile = |pen: &mut Pen, s: gem_art::Rect, y0: f32, y1: f32, c: Color| {
             if s.w == 0 || s.h == 0 { return; }
             let mut y = y0;
@@ -97,6 +99,7 @@ impl Ui {
         let step = ((ctx.h - 24. - y) / ALL.len().div_ceil(cols) as f32).min(if touch { self.thumb(ctx, 0.) + 1. } else if tall { 26. } else { 23. }).floor();
         let mut col = 0;
         for (i, name) in ALL.iter().enumerate() {
+            let name = if i == 0 && self.taken { "Going on" } else { name };
             if (i == 0 && !ctx.can_resume) || (i == 6 && !ctx.can_exit) { continue; }
             let k = self.come(i);
             let w = pen.measure(true, name);
@@ -110,10 +113,14 @@ impl Ui {
                 pen.icon(Icon::ArrowR, x + push - 10., ty);
                 if tall { pen.icon(Icon::ArrowL, x + b + 6., ty); }
             }
-            // Until a save holds more than the start of the floor.
+            // Where the run stands that is gone on with.
             if i == 0 {
                 let at = if cols > 1 { r(x + push, y + step - 9., 140., 8.) } else { let x = x + push + b + 16.; r(x, y, ctx.w - x - 4., step) };
-                pen.line(at, Al::Left, "starts the floor again", DIM, On::World);
+                // Where a phone is too narrow for that, the lives stand under the place.
+                match self.kept.split_once(", ").filter(|_| pen.measure(false, &self.kept) > at.w) {
+                    Some((place, lives)) => for (k, part) in [place, lives].into_iter().enumerate() { pen.line(r(at.x, at.y + (at.h / 2.).floor() - 9. + k as f32 * 9., at.w, 9.), Al::Left, part, DIM, On::World); },
+                    None => { pen.line(at, Al::Left, &self.kept, DIM, On::World); }
+                }
             }
             pen.alpha = 1.;
             col = (col + 1) % cols;
@@ -133,7 +140,7 @@ impl Ui {
     }
 
     pub(crate) fn choose(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
-        pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT);
+        pen.night(ctx.w, ctx.h);
         let tall = ctx.w < 460.;
         if self.choose.pad { return self.keypad(ctx, pen); }
         let erased = ctx.press.digit == Some(10) && !self.choose.seed.is_empty();
@@ -187,7 +194,9 @@ impl Ui {
             let hy = if tall { name.y + 1. } else { b.y - 13. };
             for l in 0..info.lives { pen.icon(Icon::Heart, hx + l as f32 * 10., hy); }
             if tall { name.w -= hearts + 4.; }
-            pen.line(name, if tall { Al::Left } else { Al::Mid }, info.name, if lit { PALE } else { DIM }, On::Shade);
+            // It says so on the card too: that may be what was pressed.
+            let off = lit && self.taken;
+            pen.line(name, if tall { Al::Left } else { Al::Mid }, if off { GOING } else { info.name }, if off { GOLD } else if lit { PALE } else { DIM }, On::Shade);
             let c = if lit { TEXT } else { DIM };
             pen.line(b.top(11.), Al::Left, "Brings", GOLD, On::Shade);
             let slot = b.top(most_b);
@@ -206,7 +215,8 @@ impl Ui {
         let ow = if self.guests.is_empty() { 0. } else { 100. };
         let x = (foot.x + (foot.w - sw - gw - tw - ow - 16.) / 2.).round();
         if self.button(pen, SEED, r(x, foot.y + 3., sw, bh), &label, true) { self.choose.pad = true; self.nav.enter(PAD); }
-        if self.button(pen, GO, r(x + sw + 8., foot.y + 3., gw, bh), "Go down", true) { go = true; }
+        let at = r(x + sw + 8., foot.y + 3., gw, bh);
+        if self.taken { self.pressed(pen, at, GOING); } else if self.button(pen, GO, at, "Go down", true) { go = true; }
         if self.boards && self.button(pen, TODAY, r(x + sw + gw + 16., foot.y + 3., tw, bh), "Today", true) { return self.open(Screen::Today); }
         if ow > 0. && self.button(pen, GUESTS, r(x + sw + gw + tw + 24., foot.y + 3., ow - 8., bh), "By others", true) { return self.open(Screen::Guests); }
         if go {
@@ -248,7 +258,7 @@ impl Ui {
     }
 
     pub(crate) fn deeds(&mut self, ctx: &Ctx, pen: &mut Pen) {
-        pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT);
+        pen.night(ctx.w, ctx.h);
         let have = |d: &Deed| ctx.records.deeds.contains(d);
         let mut room = self.window(ctx, pen, 580., 400., "Deeds");
         let done = ctx.records.deeds.len();
@@ -282,7 +292,7 @@ impl Ui {
     }
 
     pub(crate) fn records(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
-        pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT);
+        pen.night(ctx.w, ctx.h);
         let bh = self.thumb(ctx, 18.);
         let mut room = self.window(ctx, pen, 340., 232. + bh, "Records");
         let k = ctx.records;

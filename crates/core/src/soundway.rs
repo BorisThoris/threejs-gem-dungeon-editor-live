@@ -7,6 +7,7 @@
 
 use crate::groan::mostly;
 use crate::map::*;
+use crate::places::Which;
 use crate::state::World;
 use crate::tuning::{soundway::*, wet::CELLS};
 use gem_matter::Stuff;
@@ -52,7 +53,7 @@ impl World {
     /// What a wall or a shut door is to whatever wants to get through: sound, or a blast. Only for a tile that is `OPAQUE`.
     pub fn stands_at(&self, i: usize) -> Stands {
         let f = &self.floor;
-        let wall = crate::tread::faced(f.built_at(i));
+        let wall = f.faced(i);
         let Some(k) = usize::try_from(f.door_at[i]).ok().filter(|_| f.tiles[i].open()) else { return Stands { stuff: wall, thick: 1., hole: 0. } };
         let d = &f.doors[k];
         if d.kind == DoorKind::Crack { return Stands { stuff: wall, thick: CRACKED, hole: 0. }; }
@@ -62,21 +63,32 @@ impl World {
     }
 }
 
+/// What goes by numbers of its own: pools, growth, smoke, how many cells there are of the first two, and the blocks of the walls.
+type Lies = (u32, u32, u32, usize, u32);
+
 /// The faces of a floor as sound meets them, and what the last noise left. Kept from one noise to the next.
 #[derive(Clone, Default)]
 pub struct Soundway {
-    of: (u32, u32, i32, usize), lies: (u32, u32, u32, usize),
+    of: (Which, i32, usize), lies: Lies,
     /// By tile: what a wall keeps of what it throws back and of what gets through, and what floor and roof take on a tile's length, bare and
     /// as it now is; all as powers of e.
     back: Vec<Bands>, thru: Vec<Bands>, bare: Vec<Bands>, takes: Vec<Bands>, /// What its own floor would take of whatever meets it.
     bed: Vec<Bands>, /// How much of a cell of floor counts for a tile of way there.
-    low: Vec<f32>,
-    marks: Vec<Mark>, been: Vec<u32>, more: Vec<Speck>,
+    low: Vec<f32>, /// How high its roof was then.
+    high: Vec<f32>,
+    marks: Vec<Mark>, been: Vec<u32>, more: Vec<Speck>, /// What the marks were made of, if they are `keeps`'s.
+    kept: Option<Kept>,
     /// Sums over a cast for `answers`: way gone, what was lost on it, and what came back to where it was made.
     sums: bool, fan: u32, run: f32, lost: Bands, home: (f32, f32), came: f32, first: [Echo; 6],
     /// Set it, and every stretch is kept.
     pub drawn: Option<Vec<Leg>>,
 }
+
+/// All that a cast goes by, besides what `looks` sees for itself.
+#[derive(Clone, PartialEq, Default)]
+struct Kept { at: [u32; 4], of: (Which, i32, usize), lies: Lies, /// By tile: whether it is open, and whether it stops sight.
+    tiles: Vec<u8>, /// What stands in each tile of a door.
+    doors: Vec<(usize, u8, u32, u32)> }
 
 /// What is left as a power of e, of a share that is taken.
 fn power(share: f32) -> f32 { -(1. - share.min(0.95)).ln() }
@@ -95,10 +107,12 @@ impl Soundway {
     /// Looks at what the floor is made of, if that has changed since.
     pub fn looks(&mut self, w: &World) {
         let f = &w.floor;
-        let of = (f.seed, f.depth, f.w, f.opened.len());
+        let of = (f.which(), f.w, f.opened.len());
         if self.of != of || self.bare.len() != f.tiles.len() { self.of = of; self.builds(f); self.lies.3 = usize::MAX; }
-        let lies = (w.pools.rev, w.growth.rev, w.smoke.rev, w.pools.cells.len() + w.growth.cells.len());
+        let lies = (w.pools.rev, w.growth.rev, w.smoke.rev, w.pools.cells.len() + w.growth.cells.len(), f.walls.rev);
         if self.lies == lies { return; }
+        // Another block out of the wall over a gap, and the gap is higher.
+        if self.lies.4 != lies.4 { for i in 0..f.tiles.len() { if self.high[i] != f.ceil[i] { self.builds_at(f, i); } } }
         self.lies = lies;
         self.takes.copy_from_slice(&self.bare);
         // What lies on the floor is what is met there, a cell at a time.
@@ -113,25 +127,27 @@ impl Soundway {
     fn builds(&mut self, f: &Floor) {
         let n = f.tiles.len();
         for v in [&mut self.back, &mut self.thru, &mut self.bare, &mut self.takes, &mut self.bed] { v.clear(); v.resize(n, [0.; 3]); }
-        self.low = vec![0.; n];
+        (self.low, self.high) = (vec![0.; n], vec![0.; n]);
         self.marks = vec![NONE; n];
         self.been.clear();
-        for i in 0..n {
-            let b = f.built_at(i);
-            let wall = crate::tread::faced(b);
-            if f.tiles[i].open() {
-                let sky = f.ceil[i] >= crate::land::SKY;
-                // Sound that goes every way meets the floor once in four times the height, and the roof as often.
-                let low = 0.25 / (f.ceil[i] - f.ground[i]).clamp(LOW, 9.);
-                let floor = if f.tiles[i] == Tile::Water { Stuff::Water } else { crate::tread::laid(b).0 }.swallows();
-                let roof = wall.swallows();
-                self.low[i] = low / (CELLS * CELLS) as f32;
-                self.bed[i] = floor.map(power);
-                for k in 0..3 { self.bare[i][k] = AIR[k] + power(floor[k]) * low + if sky { SKY } else { power(roof[k]) * low }; }
-            }
-            // A crack is thin wherever it stands; whatever else is a wall is a tile thick.
-            (self.back[i], self.thru[i]) = (wall.swallows().map(|s| power(s) * LEVEL), wall.muffles());
+        for i in 0..n { self.builds_at(f, i); }
+    }
+    fn builds_at(&mut self, f: &Floor, i: usize) {
+        self.high[i] = f.ceil[i];
+        let b = f.built_at(i);
+        let wall = f.faced(i);
+        if f.tiles[i].open() {
+            let sky = f.ceil[i] >= crate::land::SKY;
+            // Sound that goes every way meets the floor once in four times the height, and the roof as often.
+            let low = 0.25 / (f.ceil[i] - f.ground[i]).clamp(LOW, 9.);
+            let floor = if f.tiles[i] == Tile::Water { Stuff::Water } else { crate::tread::laid(b).0 }.swallows();
+            let roof = wall.swallows();
+            self.low[i] = low / (CELLS * CELLS) as f32;
+            self.bed[i] = floor.map(power);
+            for k in 0..3 { self.bare[i][k] = AIR[k] + power(floor[k]) * low + if sky { SKY } else { power(roof[k]) * low }; }
         }
+        // A crack is thin wherever it stands; whatever else is a wall is a tile thick.
+        (self.back[i], self.thru[i]) = (wall.swallows().map(|s| power(s) * LEVEL), wall.muffles());
     }
     /// What is lost of what a face throws back, and of what goes on through it.
     fn meets(&self, w: &World, i: usize) -> (Bands, Bands) {
@@ -142,9 +158,23 @@ impl Soundway {
         (std::array::from_fn(|b| power(takes[b]) * LEVEL + power(thru[b])), thru.map(|t| -t.max(1e-9).ln()))
     }
 
+    /// As `sends`, but if nothing the last cast went by has changed since, its marks stay as they are: they would come out the same. For
+    /// whoever asks again and again from one place. Says whether anything was sent.
+    pub fn keeps(&mut self, w: &World, x: f32, y: f32, reach: f32, specks: u32) -> bool {
+        self.looks(w);
+        let f = &w.floor;
+        let mut now = Kept { at: [x.to_bits(), y.to_bits(), reach.to_bits(), specks], of: self.of, lies: self.lies, ..Default::default() };
+        now.tiles.extend(f.tiles.iter().zip(&f.flags).map(|(t, g)| t.open() as u8 | (g & OPAQUE != 0) as u8 * 2));
+        now.doors.extend((0..f.tiles.len()).filter(|i| f.door_at[*i] >= 0).map(|i| { let s = w.stands_at(i); (i, s.stuff as u8, s.thick.to_bits(), s.hole.to_bits()) }));
+        if self.drawn.is_none() && self.kept.as_ref() == Some(&now) { return false; }
+        self.sends(w, x, y, reach, specks);
+        self.kept = Some(now);
+        true
+    }
     /// A noise at a point that is heard as far as `reach` tiles off over open stone. What it leaves can be asked for with `heard`.
     pub fn sends(&mut self, w: &World, x: f32, y: f32, reach: f32, specks: u32) {
         self.looks(w);
+        self.kept = None;
         for i in self.been.drain(..) { self.marks[i as usize] = NONE; }
         if let Some(d) = &mut self.drawn { d.clear(); }
         (self.run, self.lost, self.home, self.came, self.first) = (0., [0.; 3], (x, y), 0., Default::default());
@@ -160,6 +190,7 @@ impl Soundway {
     fn goes(&mut self, w: &World, mut s: Speck, reach: f32) {
         let f = &w.floor;
         let (mut x, mut y) = (s.x.floor() as i32, s.y.floor() as i32);
+        if x < 0 || y < 0 || x >= f.w || y >= f.h { return; }
         let each = |d: f32| if d.abs() > 1e-6 { 1. / d.abs() } else { f32::INFINITY };
         let first = |p: f32, t: i32, d: f32| if d.abs() <= 1e-6 { f32::INFINITY } else { (if d > 0. { t as f32 + 1. - p } else { p - t as f32 }).max(0.) / d.abs() };
         loop {
@@ -233,7 +264,11 @@ impl Soundway {
             let lost = [m.lost[0] + took[0] + BENDS[0], m.lost[1] + took[1] + BENDS[1], m.lost[2] + took[2] + BENDS[2]];
             let run = m.run + 1.;
             if run + seems(&lost) > reach { continue; }
-            for j in [i + 1, i - 1, i + f.w as usize, i - f.w as usize] {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            for (x, y) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                // Over the land it goes on where nobody can walk, right up to the edge, and there is nothing beyond that.
+                if x < 0 || y < 0 || x >= f.w || y >= f.h { continue; }
+                let j = (y * f.w + x) as usize;
                 // Of a wall a tile thick nothing is left that counts. A shut door takes its share where it is come to.
                 if !f.tiles[j].open() { continue; }
                 let lost = if f.flags[j] & OPAQUE != 0 && f.flags[i] & OPAQUE == 0 { plus(&lost, &self.meets(w, j).1) } else { lost };
@@ -257,6 +292,8 @@ impl Soundway {
 
     /// What of the last noise gets to a point.
     pub fn heard(&self, f: &Floor, x: f32, y: f32) -> Heard {
+        // Past the edge it is as at the edge.
+        let (x, y) = f.within(x, y);
         let m = self.marks.get(f.idx(x, y)).copied().unwrap_or(NONE);
         if m.far == f32::INFINITY { return Heard { left: [0.; 3], far: f32::INFINITY, from: 0., late: f32::INFINITY, by: 0. }; }
         let left = left(&m.lost);
@@ -302,6 +339,108 @@ mod tests {
         let one = all(&mut s);
         s.sends(&w, 12.5, 4.5, 34., SPECKS);
         assert!(one == all(&mut s) && one == all(&mut Soundway::default()), "what the last noise left is still there");
+    }
+    /// Whoever keeps what the last noise left hears to the bit what they would hear by a new one, whatever has changed; and where nothing has, nothing is sent.
+    #[test]
+    fn what_is_kept_is_what_a_new_noise_would_leave() {
+        let (mut w, a, b) = door(false);
+        let mut s = Soundway::default();
+        let bits = |s: &Soundway| s.marks.iter().map(|m| (m.lost.map(f32::to_bits), m.run.to_bits(), m.far.to_bits(), m.dx.to_bits(), m.dy.to_bits(), m.out.0.to_bits(), m.out.1.to_bits())).collect::<Vec<_>>();
+        // `counts`: whether it is something a noise from there goes by.
+        let same = |s: &mut Soundway, w: &World, at: (f32, f32), what: &str, counts: bool| {
+            let was = bits(s);
+            assert_eq!(s.keeps(w, at.0, at.1, 60., SPECKS), counts, "{what}");
+            let mut new = Soundway::default();
+            new.sends(w, at.0, at.1, 60., SPECKS);
+            assert!(bits(s) == bits(&new), "{what}");
+            assert!(!counts || bits(s) != was, "{what}: it makes no difference");
+        };
+        same(&mut s, &w, a, "the first", true);
+        same(&mut s, &w, a, "nothing happened", false);
+        same(&mut s, &w, b, "from elsewhere", true);
+        same(&mut s, &w, a, "and back", true);
+        let k = (0..w.floor.doors.len()).min_by(|p, q| { let far = |k: &usize| { let c = w.floor.doors[*k].center(); (c.0 - a.0).hypot(c.1 - a.1) }; far(p).total_cmp(&far(q)) }).unwrap();
+        let mut leaf = w.leaf(k);
+        leaf.body.left = leaf.body.skin.len() as u32 * 3 / 5;
+        w.building.leaves.push(leaf);
+        same(&mut s, &w, a, "a hole in the leaf", true);
+        let i = w.floor.doors[k].tiles().map(|(x, y)| (y * w.floor.w + x) as usize).collect::<Vec<_>>();
+        for i in &i { w.floor.flags[*i] &= !OPAQUE; }
+        same(&mut s, &w, a, "the door opens", true);
+        w.lab_pour(Stuff::Water, a.0, a.1);
+        same(&mut s, &w, a, "something is spilt", true);
+        w.smoke.thick[w.floor.idx(a.0, a.1)] = 0.8;
+        (w.smoke.any, w.smoke.rev) = (true, w.smoke.rev + 1);
+        same(&mut s, &w, a, "smoke", true);
+        same(&mut s, &w, a, "nothing again", false);
+        // Another noise, or an answer asked for, leaves marks of its own.
+        s.sends(&w, b.0, b.1, 34., SPECKS);
+        same(&mut s, &w, a, "after another noise", true);
+        s.answers(&w, b.0, b.1, SPECKS);
+        same(&mut s, &w, a, "after an answer", true);
+    }
+    /// Open land ends at each of its edges: a noise there goes no further, and does not come in again on the other side.
+    #[test]
+    fn a_noise_ends_at_the_edge_of_the_land() {
+        let mut w = World::lab_land(7);
+        for i in 0..w.floor.tiles.len() { (w.floor.tiles[i], w.floor.flags[i], w.floor.door_at[i]) = (Tile::Floor, 0, -1); }
+        let (wide, high) = (w.floor.w as f32, w.floor.h as f32);
+        for (x, y) in [(0.5, high / 2.), (wide - 0.5, high / 2.), (wide / 2., 0.5), (wide / 2., high - 0.5), (0.5, 0.5), (wide - 0.5, 0.5), (0.5, high - 0.5), (wide - 0.5, high - 0.5)] {
+            // Few specks leave tiles between them for it to bend into.
+            for specks in [6, SPECKS] {
+                let mut s = Soundway::default();
+                s.sends(&w, x, y, 20., specks);
+                assert!(s.heard(&w.floor, x, y).far < 1.5, "{x} {y}");
+                for i in (0..s.marks.len()).filter(|i| s.marks[*i].far.is_finite()) {
+                    let at = ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5);
+                    assert!((at.0 - x).hypot(at.1 - y) < 21., "from {x} {y} it got to {at:?}");
+                }
+            }
+        }
+        // Beyond it is as on it, and not as at the other end of the next row.
+        let mut s = Soundway::default();
+        s.sends(&w, wide - 0.5, 9.5, 20., SPECKS);
+        assert!(s.heard(&w.floor, wide + 0.5, 9.5).far < 1.5 && s.heard(&w.floor, -0.5, 10.5).far.is_infinite());
+        // From off the land nothing goes anywhere.
+        s.sends(&w, wide / 2., high + 2., 20., SPECKS);
+        assert!(s.marks.iter().all(|m| m.far.is_infinite()));
+    }
+    /// And the land as it is, from all over it.
+    #[test]
+    fn a_noise_anywhere_on_the_land_comes_to_an_end() {
+        let (mut s, mut edge) = (Soundway::default(), 0);
+        for seed in [3, 7] {
+            let w = World::lab_land(seed);
+            let (f, wide, high) = (&w.floor, w.floor.w as usize, w.floor.h as usize);
+            let rim = |i: usize| i % wide == 0 || i % wide == wide - 1 || i / wide == 0 || i / wide == high - 1;
+            for i in (0..f.tiles.len()).filter(|i| f.tiles[*i].open() && (rim(*i) || i % wide % 6 == 3 && i / wide % 6 == 3)) {
+                s.sends(&w, (i % wide) as f32 + 0.5, (i / wide) as f32 + 0.5, 110., SPECKS);
+                edge += (0..f.tiles.len()).any(|i| rim(i) && s.marks[i].far.is_finite()) as u32;
+            }
+        }
+        assert!(edge > 10, "{edge} noises got to it");
+    }
+    /// A gap is higher when another block over it goes, and whoever has listened all the while hears it as whoever comes back to a save does.
+    #[test]
+    fn a_gap_that_widens_sounds_the_same_to_whoever_loads_it() {
+        let mut w = World::lab_walls(5, Biome::Stone, 1);
+        let (x, y, i) = (7, 8, w.floor.idx(7.5, 8.5));
+        let falls = |w: &mut World, from: f32, to: f32| { w.lab_blocks_out(x, y, from, to); for _ in 0..90 { w.step(&crate::state::Input::default()); } };
+        falls(&mut w, 0., 1.9);
+        assert!(w.floor.tiles[i].open(), "a gap");
+        let (mut s, mut kept) = (Soundway::default(), Soundway::default());
+        let hears = |s: &Soundway| (s.takes.iter().map(|t| t.map(f32::to_bits)).collect::<Vec<_>>(), s.marks.iter().map(|m| (m.lost.map(f32::to_bits), m.far.to_bits())).collect::<Vec<_>>());
+        s.sends(&w, 5.5, 8.5, 60., SPECKS);
+        kept.keeps(&w, 5.5, 8.5, 60., SPECKS);
+        let (high, opened, was) = (w.floor.ceil[i], w.floor.opened.len(), s.takes[i]);
+        falls(&mut w, 1.9, high + 0.3);
+        assert!(w.floor.ceil[i] > high && w.floor.opened.len() == opened, "it is higher and nothing else has opened: {high} {}", w.floor.ceil[i]);
+        let back = World::save_unpack(&w.save_pack()).0.unwrap();
+        let mut new = Soundway::default();
+        new.sends(&back, 5.5, 8.5, 60., SPECKS);
+        s.sends(&w, 5.5, 8.5, 60., SPECKS);
+        kept.keeps(&w, 5.5, 8.5, 60., SPECKS);
+        assert!(s.takes[i] != was && hears(&s) == hears(&new) && hears(&kept) == hears(&new));
     }
     #[test]
     fn what_gets_there_gets_back_the_same_way() {
@@ -356,7 +495,7 @@ mod tests {
         let w = World::lab(5);
         let f = &w.floor;
         let (mut room, mut faces, mut took) = (0f32, 0f32, 0f32);
-        let stone = crate::tread::faced(f.built_at(f.idx(9.5, 7.))).swallows()[1];
+        let stone = f.faced(f.idx(9.5, 7.)).swallows()[1];
         for i in (0..f.tiles.len()).filter(|i| f.tiles[*i].open()) {
             let h = f.ceil[i] - f.ground[i];
             let walls = [i + 1, i - 1, i + f.w as usize, i - f.w as usize].iter().filter(|j| !f.tiles[**j].open()).count() as f32 * h;

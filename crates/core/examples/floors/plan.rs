@@ -159,6 +159,7 @@ pub const THINGS: &[(ThingKind, Look)] = { use ThingKind::*; &[
     (Sac, big("...x...|..xxx..|.xx+xx.|.x+xxx.|.xxxxx.|..xxx..|.......", MOSS[5])),
     (Sporecap, big("..xxx..|.x+x+x.|xxxxxxx|x+xxx+x|...o...|...o...|..ooo..", RED[4])),
     (Ore, big("xx.....|xx..xx.|....xx.|.xx....|.xx..xx|.....xx|.......", GOLD[4])),
+    (Glim, big("...+...|..+x+..|.+xxx+.|+xxxxx+|.+xxx+.|..+x+..|...+...", BLUE[5])),
     (Slip, big(".xxxxx.|.xooox.|.xxxxx.|.xooox.|.xxxxx.|.xooxx.|.xxxxx.", LINEN[5])),
     (Sluice, big("xxxxxxx|x..x..x|xxxxxxx|x..x..x|xxxxxxx|.+.+.+.|+.+.+.+", BLUE[4])),
     (Post, small(".xxxxx.|...x...|...x...|...x...|...x...|...x...|..xxx..", WOOD[5])),
@@ -173,6 +174,7 @@ pub const THINGS: &[(ThingKind, Look)] = { use ThingKind::*; &[
     (Bush, small(".......|.......|..xxx..|.xxxxx.|xxxxxxx|xxxxxxx|.xxxxx.", MOSS[4])),
     (Stump, small(".......|.......|.......|..ooo..|.oxxxo.|.ooooo.|.ooooo.", WOOD[4])),
     (Log, small(".......|.......|xxxxxx.|xxxxxoo|xxxxxoo|xxxxxx.|.......", WOOD[4])),
+    (Elder, big("..xxx..|.xxxxx.|xxx+xxx|xx+o+xx|.xxoxx.|...o...|.ooooo.", BLUE[5])),
     (Slab, small("x.xxxxx|xx.xxxx|xx.x.xx|xxx..xx|xx.xx.x|x.xxxxx|xxxxxxx", STONE[4])),
     (Bars, big("x.x.x.x|xxxxxxx|x.x.x.x|x.x.x.x|xxxxxxx|x.x.x.x|x.x.x.x", IRON[4])),
     (Scale, small("xxxxxxx|x.....x|x.ooo.x|x.ooo.x|x.ooo.x|x.....x|xxxxxxx", IRON[5])),
@@ -181,8 +183,20 @@ pub const THINGS: &[(ThingKind, Look)] = { use ThingKind::*; &[
     (Coffer, big(".......|xxxxxxx|x.....x|xxx+xxx|xxx+xxx|xxxxxxx|.......", GOLD[3])),
     (Wonder, big("x.....x|.x...x.|..x+x..|...+...|..x+x..|.x...x.|x.....x", BONE[5])),
     (Keepsake, small("...o...|...o...|.xxxxx.|.x...x.|.x.+.x.|.x...x.|.xxxxx.", GOLD[4])),
+    (Scuttle, small(".......|..xxx..|.xoxox.|.xxoxx.|.xoxox.|..xxx..|.......", IRON[3])),
     (Ledge, small(".......|.......|xxxxxxx|xxxxxxx|.o...o.|.......|.......", WOOD[4])),
+    (Hook, small("..xxx..|..xxx..|...x...|...x...|.x.x...|.xxx...|.......", IRON[4])),
     (Bed, small(".xxxxx.|.xoooxx|.xxxxxx|.xxxxxx|.xxxxxx|.xxxxxx|.xxxxx.", LINEN[2])),
+    (Cabbage, small(".......|..xxx..|.x.x.x.|.xxxxx.|.x.x.x.|..xxx..|.......", MOSS[5])),
+    (Herbs, small("x..x..x|x..x..x|.x.x.x.|..xxx..|..ooo..|.ooooo.|.......", VIOLET[4])),
+    (Sunflower, small(".x.x.x.|..xxx..|.xxoxx.|..xxx..|.x.x.x.|...o...|...o...", GOLD[4])),
+    (Beans, small("...x...|..xxx..|..x.x..|.xx.xx.|.x...x.|xx...xx|x.....x", MOSS[4])),
+    (Trellis, small("x.x.x.x|xxxxxxx|x.x+x.x|xxxxxxx|x+x.x.x|xxxxxxx|x.x.x.x", RED[5])),
+    (Well, big("..xxx..|.xxxxx.|xxxxxxx|.x...x.|.x.+.x.|.xxxxx.|.xxxxx.", BLUE[4])),
+    (Wicket, small("x.x.x.x|xxxxxxx|x.x.x.x|x.x.x.x|x.x.x.x|xxxxxxx|x.....x", WOOD[5])),
+    (Wallbow, big("...x...|..xxx..|.x.x.x.|x..x..x|xxxxxxx|...x...|...x...", RED[4])),
+    (Sinker, small("...x...|...x...|...x...|..xxx..|..xxx..|..xxx..|.......", IRON[4])),
+    (Line, small(".......|.......|.......|x.x.x.x|.......|.......|.......", IRON[4])),
 ] };
 const fn mob(k: MobKind, l: char, c: u32) -> (MobKind, Look) { (k, Look { letter: Some(l), ..big(ROUND_ART, c) }) }
 /// Every kind of creature, each with a letter of its own.
@@ -476,7 +490,11 @@ impl Plan {
             Tile::Void => PAPER,
             Tile::Wall => if f.tiles.get(i + f.w as usize).is_some_and(|t| t.open()) { [105, 98, 118] } else { [52, 48, 62] },
             Tile::Water => STILL,
-            Tile::Floor => if f.room_at[i] < 0 { [96, 90, 84] } else { match f.rooms[f.room_at[i] as usize].biome { Biome::Timber => [128, 96, 66], Biome::Stone => [112, 112, 118], Biome::Moss => [84, 112, 78], Biome::Cistern => [78, 108, 118], Biome::Ember => [128, 78, 66], Biome::Bone => [136, 128, 108] } },
+            Tile::Floor => {
+                // So much of each as it is built like, there.
+                let mix = f.mix_at(i);
+                Biome::ALL.iter().fold([0; 3], |c: Rgb, b| { let of = match b { Biome::Timber => [128, 96, 66], Biome::Stone => [112, 112, 118], Biome::Moss => [84, 112, 78], Biome::Cistern => [78, 108, 118], Biome::Ember => [128, 78, 66], Biome::Bone => [136, 128, 108] }; std::array::from_fn(|k| c[k] + (of[k] as f32 * mix.share(*b)) as u8) })
+            }
         };
         if f.tiles[i].open() && !self.lit[i] { c = c.map(|v| (v as f32 * 0.5) as u8); }
         if f.tiles[i].open() && self.lit[i] { c[0] = c[0].saturating_add(30); c[1] = c[1].saturating_add(18); }
@@ -537,12 +555,12 @@ fn held(w: gem_core::secrets::What) -> String {
 /// Every name there could be, and what sort of thing goes by it.
 pub fn names() -> Vec<(&'static str, String)> {
     use gem_core::{scene::Place, secrets::Tale};
-    let mut out: Vec<(&'static str, String)> = Place::ALL.iter().filter_map(|p| match p { Place::Kind(k) => Some(("room", low(k))), Place::Made(m) => Some(("made", low(m))), Place::Own | Place::Land | Place::Levels | Place::Odd(_) => None }).collect();
+    let mut out: Vec<(&'static str, String)> = Place::ALL.iter().filter_map(|p| match p { Place::Kind(k) => Some(("room", low(k))), Place::Made(m) => Some(("made", low(m))), Place::Own | Place::Land | Place::Levels | Place::Falls | Place::Cavern | Place::Ravine | Place::Elder | Place::Roots | Place::Odd(_) => None }).collect();
     out.extend(THINGS.iter().map(|t| ("thing", low(t.0))));
     out.extend(MOBS.iter().map(|m| ("mob", low(m.0))));
     out.extend(Stuff::ALL.iter().filter(|s| s.row().flow.is_some() || s.row().grows.is_some()).map(|s| ("stuff", s.row().name.into())));
     out.extend(DOORS.iter().map(|d| ("door", low(d.0))));
-    out.extend([Tale::Charred, Tale::Bled, Tale::Disarmed, Tale::Eaten, Tale::Dug].map(|t| ("tale", low(t))));
+    out.extend([Tale::Charred, Tale::Bled, Tale::Disarmed, Tale::Eaten, Tale::Dug, Tale::Cooled, Tale::Followed].map(|t| ("tale", low(t))));
     out.extend([("stuff", "standing water"), ("wall", "cracked wall"), ("fire", "fire"), ("secret", "hollow"), ("secret", "stowed"), ("secret", "frozen")].map(|n| (n.0, n.1.into())));
     out
 }

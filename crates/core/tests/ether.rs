@@ -8,7 +8,7 @@ use gem_core::*;
 fn stage(d: f32) -> World {
     for seed in 0..300 {
         let mut w = World::new(seed, Delver::ALL[0]);
-        w.floor.things.clear();
+        (w.floor.things, w.floor.made) = Default::default();
         // Nor what `first` lays down there.
         w.lost.clear();
         let f = &w.floor;

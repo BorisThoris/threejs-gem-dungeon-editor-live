@@ -33,6 +33,7 @@ pub struct Limb { pub stuff: Stuff, /// Grains of it, of `TAKES`.
     pub left: u16, /// In the steps of `bank::degrees`, up to `ALIGHT`.
     pub heat: f32, /// Seconds for which it is still brittle.
     pub frail: f32 }
+crate::pack::pack!(Limb { stuff, left, heat, frail });
 impl Limb {
     pub fn new(stuff: Stuff, left: u16) -> Limb { Limb { stuff, left: left.clamp(1, TAKES), heat: 0., frail: 0. } }
     pub fn share(&self) -> f32 { self.left as f32 / TAKES as f32 }
@@ -48,6 +49,7 @@ fn holds_hot(s: Stuff) -> bool { let r = s.row(); r.warmth.takes > 0. && r.warmt
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Limbs([Option<Limb>; 4]);
+crate::pack::pack_tuple!(Limbs 0 a);
 impl Limbs {
     /// None for flesh.
     pub fn of(&self, p: Place) -> Option<&Limb> { self.0[p as usize].as_ref() }
@@ -212,7 +214,7 @@ impl World {
         let id = self.sim.next_id;
         self.sim.next_id += 1;
         let out = face - 1.2;
-        self.lost.push(crate::lost::Lost { id, figure: f, body, parts, at: sum * (1. / n.max(1) as f32), v: V(out.cos() * 1.4, out.sin() * 1.4, 2.2), spin: V(3., -2., 4.), rests: false, t: 0., owner: u32::MAX, suit: None, shard: None });
+        self.lost.push(crate::lost::Lost { id, figure: f, body, parts, at: sum * (1. / n.max(1) as f32), v: V(out.cos() * 1.4, out.sin() * 1.4, 2.2), spin: V(3., -2., 4.), rests: false, t: 0., owner: u32::MAX, suit: None, shard: None, wear: None });
         self.limb_said(Ev::LimbGoes, p, l.stuff, 1.);
         self.say(format!("The {} was brittle, and it is off at the shoulder. Your own arm is under it.", l.stuff.row().name));
     }
@@ -272,17 +274,29 @@ impl World {
         let (x, y, secs) = (self.player.x, self.player.y, EVERY as f32 * DT);
         let under = self.pools.at(x, y).filter(|p| p.1 > 0.1).map(|p| p.0);
         let (fierce, doused) = (self.fierce(x, y).is_some(), self.doused_at(x, y));
+        let mut said = None;
         for p in Place::ALL {
             let Some(l) = &mut self.player.limbs.0[p as usize] else { continue };
             let takes = l.stuff.row().warmth.takes;
             l.frail = (l.frail - secs).max(0.);
-            if p == Place::Legs && fierce && holds_hot(l.stuff) { l.heat += (ALIGHT as f32 - l.heat) * (takes * secs).min(1.); } else if l.heat > 0. { l.heat = (l.heat - (l.heat * takes * COOLS * secs).max(0.5)).max(0.); }
+            if p == Place::Legs && fierce && holds_hot(l.stuff) {
+                let was = l.heat;
+                l.heat += (ALIGHT as f32 - l.heat) * (takes * secs).min(1.);
+                if l.share() >= BEARS { said = if was <= 0. { Some((l.stuff, false)) } else if was < TELLS && l.heat >= TELLS { Some((l.stuff, true)) } else { said }; }
+            } else if l.heat > 0. { l.heat = (l.heat - (l.heat * takes * COOLS * secs).max(0.5)).max(0.); }
             if p != Place::Legs { continue; }
             let s = l.stuff;
             if doused { self.limb_quenched(p, x, y); }
             if let Some(u) = under && meet(u, s) == Some((Meet::Eat, true)) { self.limb_eaten(p, u, STEEPED * secs); }
         }
+        if let Some((s, soon)) = said {
+            let s = s.row().name;
+            self.say(if soon { format!("The heat has come through the {s}. Get out of it.") } else { format!("You stand in it to the knees. The {s} takes it, for now.") });
+        }
     }
+    /// Whether what the player stands on is hot and their legs do not mind yet: they are of something that only grows warm by it, there
+    /// is enough of it round the flesh, and it does not sear by itself so far. How long that is, is in the bank: iron takes warmth fast, stone does not.
+    pub(crate) fn legs_bear(&self) -> bool { self.player.limbs.of(Place::Legs).is_some_and(|l| holds_hot(l.stuff) && l.share() >= BEARS && !l.sears()) }
     /// Whether a charge that near would sooner go through the player than past them: metal draws it.
     pub(crate) fn draws_charge(&self) -> bool { self.player.limbs.all().any(|(p, l)| p != Place::Blood && l.stuff.breaks() == Breaks::Rings) }
 

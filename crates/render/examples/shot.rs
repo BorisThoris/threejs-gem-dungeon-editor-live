@@ -162,7 +162,7 @@ fn stage(name: &str, seed: u32) -> Option<World> {
             let (x, y) = stand(&w, r, 0.5, 0.5);
             go(&mut w, x, y, (t.1 - y).atan2(t.0 - x));
             for (dx, dy, heat) in [(0, 0, 1.), (1, 0, 0.6), (0, 1, 0.4)] { w.fires.push(Fire { x: t.0 as i32 + dx, y: t.1 as i32 + dy, heat, fuel: 1. }); w.lights.push(Light { x: t.0 + dx as f32, y: t.1 + dy as f32, h: 0.8, radius: 2. + 4. * heat, kind: LightKind::Fire }); }
-            w.player.blade_lit_until = w.time + 9.;
+            w.lab_blade();
             w.events.push(Event { kind: Ev::Consumed, x: t.0 - 1.2, y: t.1, n: ThingKind::Barrel as usize as f32, ..Default::default() });
             if let Some(m) = w.mobs.first_mut() { let d = (t.1 - y).atan2(t.0 - x) + 0.5; (m.kind, m.mode, m.gone, m.h, m.x, m.y, m.face) = (MobKind::Bonehand, Mode::Chase, false, 0., x + d.cos() * 2.6, y + d.sin() * 2.6, d + std::f32::consts::PI); (m.px, m.py) = (m.x, m.y); }
         }

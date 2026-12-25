@@ -1,0 +1,61 @@
+scene	1	8	Nine Four	1. A dry gallery. Two of the dead on a shift that ended long ago. They have not noticed you.
+0		Nine:Sight Four:Sight	here.wall=stone;here.floor=water;friend.gone=Seven	
+1	quiet			
+12	quiet			
+scene	1	7	Nine Four	2. You tread in the water, and put your lamp out. You go round to the door behind them.
+0	heard	Nine:Ear	you.step=water	
+8	saw	Nine:Sight Four:Sight	you.lamp=yes;you.at=barrel	
+11.5	dark	Nine:Sight Four:Sight	you.lamp=no	
+12.5			you.at=door	
+21	looked	Four:Sight		
+scene	1	6	Nine Four	3. You come in behind Nine. An axe, one shot, and then no shot.
+0	saw	Four:Sight	you.at=you	
+2.2	hurt	Nine:Touch	me.arms=1	
+2.2		Four:Sight	friend.arms=1	
+9	heard	Nine:Ear Four:Ear	you.empty=yes	
+10.5				Nine
+scene	1	7	Nine Four	4. Oil on the floor, and your blade is alight.
+0	saw	Nine:Sight Four:Sight	here.floor=oil;you.fire=yes	
+5	hurt	Four:Touch	me.burning=yes	
+5		Nine:Sight	friend.burning=yes	
+10	saw	Nine:Sight Four:Sight	here.floor=water	
+13		Nine:Sight	friend.burning=no	
+13	eased	Four:Touch	me.burning=no;me.wet=water	
+scene	1	5	Four	5. Nine is in pieces. Four is not. You lower the axe.
+0	fell	Four:Sight	friend.fell=Nine	
+3	after_fell			
+8	alone	Four:Sight	me.alone=yes	
+12	lowered	Four:Sight	you.lowered=yes	
+16	left_be			
+scene	2	6	Shopkeeper	6. The next run. The man with the counter. Last time you burned.
+0	enter	Shopkeeper:Told	you.died=fire;you.runs=2	
+4	look	Shopkeeper:Sight	you.wet=water	
+8	look	Shopkeeper:Sight	you.plates=Bonehand	
+12	heard	Shopkeeper:Ear	warden.knocks=4	
+17	asked	Shopkeeper:Sight	goods.cracked=yes	
+21	found_out			
+scene	2	5	Pell	7. An alcove shut with ice. Somebody is in it.
+0	saw	Pell:Sight	you.at=arch	
+4	near	Pell:Sight	me.shut=ice	
+11	heard	Pell:Ear	warden.near=yes	
+20	freed	Pell:Touch	me.shut=no	
+24	saw	Pell:Sight	warden.near=yes	
+scene	2	4	Courier	8. Somebody else is having a run, too.
+0	saw	Courier:Ear	warden.near=yes	
+4	saw	Courier:Sight	you.lamp=yes	
+9	look	Courier:Sight	you.gems=4	
+14	heard	Courier:Ear	here.groans=beam	
+scene	3	5	Orra	9. Above, in the rain. It did not go well.
+0	enter	Orra:Told	you.floors=2;you.died=fall;you.runs=3	
+5	look	Orra:Sight	you.edge=stone	
+10	asked	Orra:Sight	you.iron=40	
+20	leaving			
+scene	4	10	Nine Four	10. The gallery again, another run. They have been put back together. They have not forgotten.
+0		Nine:Touch	me.arm_of=wood	
+0		Four:Sight	friend.arms=2	
+0		Nine:Told	you.took=arm	
+0		Four:Told	you.spared=yes	
+0	quiet			
+7	smelt	Nine:Nose Four:Nose	here.smells=blood	
+14	saw	Nine:Sight Four:Sight	you.at=door	
+27	saw	Nine:Sight Four:Sight	here.floor=oil;you.fire=yes	

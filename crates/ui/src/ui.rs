@@ -31,12 +31,19 @@ pub struct Ui {
     pub(crate) toasts: Vec<(String, f32)>,
     /// 1 just after the dark between floors, easing to 0.
     pub(crate) black: f32,
+    /// The place on the belt whose button is held: letting go of it throws what hangs there.
+    pub raised: Option<usize>,
     pub(crate) hud: Hud, pub(crate) matter: Matter, pub(crate) hints: Hints, pub(crate) marks: Marks,
     pub(crate) knowhow: crate::knowhow::Knowhow, pub(crate) codex: crate::handbook::Codex,
     pub(crate) chart: Chart, pub(crate) choose: Choose, pub(crate) satchel: Satchel, pub(crate) touch: Overlay,
     pub(crate) forge: crate::forge::Forge, pub(crate) power: crate::power::Foresight,
     /// Which binding is waiting for a key; and a line about the last one bound.
     pub(crate) listen: Option<usize>, pub(crate) swapped: String,
+    /// Where the run that is kept stands, for whoever thinks of going on with it.
+    pub kept: String,
+    /// A run has been begun or gone on with, and the game will do it when this picture has been seen: what was pressed says so, and
+    /// nothing else can be pressed.
+    pub taken: bool,
     /// The records as they stood while this run was being played, to tell what it changed.
     pub(crate) before: Records,
     /// What there is to choose between, and that the player would rather say later.
@@ -52,8 +59,8 @@ pub struct Ui {
     /// The point last chosen; None after the game itself changed the picture.
     chosen: Option<(f32, f32)>, pub(crate) calm: bool,
     /// What a finger needs, in interface pixels: 40 of the page's own. The shell knows how large one is.
-    pub finger: f32, /// The floor cannot be drawn yet: the card that names it stands for it.
-    pub wait: bool,
+    pub finger: f32, /// How many pixels the scene is drawn in, which the options tell.
+    pub drawn: (u32, u32),
     #[cfg(test)] pub(crate) log: crate::draw::Log,
 }
 
@@ -64,9 +71,9 @@ impl Ui {
             art: Art::new(atlas), nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
             hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), marks: Marks::default(),
             knowhow: Default::default(), codex: Default::default(),
-            chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(),
+            chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(), raised: None,
             forge: Default::default(), power: Default::default(),
-            listen: None, swapped: String::new(), before: Records::default(), two: None, later: false, today: Default::default(), boards: false, guests: vec![], pad: Default::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., wait: false, #[cfg(test)] log: Default::default(),
+            listen: None, swapped: String::new(), kept: String::new(), taken: false, before: Records::default(), two: None, later: false, today: Default::default(), boards: false, guests: vec![], pad: Default::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., drawn: (0, 0), #[cfg(test)] log: Default::default(),
         }
     }
     /// The interface's texture: width, height, RGBA. Texel (0,0) is solid white. Sample with nearest; alpha is straight.
@@ -79,6 +86,8 @@ impl Ui {
         if self.toasts.len() > 3 { self.toasts.remove(0); }
         self.toasts.push((text.to_string(), 0.));
     }
+    /// Whether something with this in it is being said, for tests.
+    pub fn says(&self, part: &str) -> bool { self.toasts.iter().any(|t| t.0.contains(part)) }
     /// The options screen is waiting for a key: send the next one as `Press::raw_key`, and Escape as `back` to give up.
     pub fn listening(&self) -> bool { self.listen.is_some() }
 
@@ -114,7 +123,6 @@ impl Ui {
             None => Screen::Title,
             Some(w) => match w.phase {
                 Phase::Descend => Screen::Floor, Phase::Crossroads => Screen::Cross, Phase::Won | Phase::Lost => Screen::End,
-                Phase::Play if self.wait => Screen::Floor,
                 Phase::Play => if ctx.paused { Screen::Pause } else { Screen::Hud },
             },
         };
@@ -145,6 +153,7 @@ impl Ui {
         #[cfg(test)] { pen.log = std::mem::take(&mut self.log); }
         let mut press = ctx.press;
         if self.listen.is_some() { press = Press { raw_key: press.raw_key, back: press.back, ..Press::default() }; }
+        if self.taken { press = Press { pointer: press.pointer, ..Press::default() }; }
         if self.top() != Screen::Hud { self.nav.begin(&press); }
 
         if let Some(w) = ctx.world && self.base == Screen::Hud { self.draw_hud(ctx, w, settings, &mut pen, &mut out.map, &mut acts); }
@@ -239,6 +248,11 @@ impl Ui {
         self.button_face(pen, at, hit, live);
         pen.line(at.pad(8., 0.).moved(0., if hit.held { 1. } else { 0. }), Al::Mid, label, if !live { FAINT } else if hit.on { PALE } else { TEXT }, On::Shade);
         self.accept(hit, live)
+    }
+    /// A button that has been pressed and has nothing to show for it yet.
+    pub(crate) fn pressed(&self, pen: &mut Pen, at: R, label: &str) {
+        self.button_face(pen, at, Hit { on: true, held: true, ..Hit::default() }, true);
+        pen.line(at.pad(8., 0.).moved(0., 1.), Al::Mid, label, GOLD, On::Shade);
     }
     pub(crate) fn button_face(&self, pen: &mut Pen, at: R, hit: Hit, live: bool) {
         pen.nine(if hit.on && live { Nine::ButtonOn } else { Nine::Button }, at, if live { WHITE } else { [150, 150, 150, 255] });

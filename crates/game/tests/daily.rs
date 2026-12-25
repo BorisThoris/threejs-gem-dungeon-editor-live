@@ -99,7 +99,9 @@ fn the_board_shows_who_has_told_the_truth() {
     let mut g = Game::new(&gem_art::Atlas::load(), Store::Folder(at.clone()));
     let mut desk = Desk::new(Box::new(ann), "1");
     let (day, tape, gems) = won();
+    g.records.counted = 9;
     g.today(day);
+    assert_eq!(g.records.counted, 0, "nothing of this run is counted yet");
     assert!(g.played(day) && !g.played(day + 1));
     g.bot = Some(Bot::new(true));
     let mut sent = None;

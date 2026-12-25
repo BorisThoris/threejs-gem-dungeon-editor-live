@@ -7,6 +7,7 @@ use crate::tuning::nights::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Night { #[default] Quiet, Falling, Red, Lights, Lanterns }
+crate::pack::pack_enum!(Night { Quiet, Falling, Red, Lights, Lanterns });
 
 /// Lanterns are waiting for a night that somebody is out in.
 pub(crate) const WAITING: u32 = u32::MAX;

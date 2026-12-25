@@ -6,10 +6,12 @@ use crate::state::*;
 pub enum Spark { /// Something that was burning already carried it here.
     #[default] Stray, /// The player's own hand.
     You, /// What sears whatever it touches.
-    Slag }
+    Slag, /// Quicklime that somebody has wetted.
+    Lime }
+crate::pack::pack_enum!(Spark { Stray, You, Slag, Lime });
 impl Spark {
     /// As the end of "Ended by".
-    pub fn says(self) -> &'static str { match self { Spark::Stray => "a fire that got loose", Spark::You => "a fire of your own lighting", Spark::Slag => "a fire that running slag had lit" } }
+    pub fn says(self) -> &'static str { match self { Spark::Stray => "a fire that got loose", Spark::You => "a fire of your own lighting", Spark::Slag => "a fire that running slag had lit", Spark::Lime => "a fire that wet quicklime had lit" } }
 }
 
 impl World {

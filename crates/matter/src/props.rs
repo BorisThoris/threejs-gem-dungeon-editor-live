@@ -5,7 +5,7 @@ use crate::foes::{BONES, HOT, SHADE};
 use crate::palette::*;
 use crate::rig::{axe, spear, sword};
 use crate::sdf::*;
-use crate::{Act, Figure, Zone};
+use crate::{Act, Figure, Stuff, Zone};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// How high the top of a ledge is.
@@ -73,7 +73,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         }
         Stand => {
             m.put(mt(WOOD, -0.4), Shape::Cone(0.30, 0.22, 0.07), v(0., 0., 0.07)).join(0., mt(WOOD, -0.2), Shape::Cyl(0.10, 0.28, 0.01), v(0., 0., 0.35)).join(0., mt(WOOD, 0.3), Shape::Cyl(0.32, 0.04, 0.02), v(0., 0., 0.66));
-            m.put(mt(RED, -0.3), Shape::Cloth(Cloth { h: 0.30, top: 0.33, hem: 0.36, flat: 1., folds: 8., deep: 0.03, rag: 0., ..Cloth::PLAIN }), v(0., 0., 0.74));
+            m.put(mt(RED, -1.4), Shape::Cloth(Cloth { h: 0.30, top: 0.33, hem: 0.36, flat: 1., folds: 8., deep: 0.03, rag: 0., ..Cloth::PLAIN }), v(0., 0., 0.74));
             m.put(BRASS, Shape::Ring(0.345, 0.018), v(0., 0., 0.73));
         }
         Plinth => {
@@ -218,7 +218,8 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         }
         Potion0 | Potion1 | Potion2 | Potion3 => {
             let kind = look(Potion0);
-            let ink = [mt(LINEN, 0.4), mt(GOLD, 0.2), mt(VIOLET, 0.), mt(MOSS, 0.9)][kind as usize].glow(0.3);
+            // Fired clay whatever its colour, which is another on every run and says nothing about what a flask weighs.
+            let ink = [mt(LINEN, 0.4), mt(GOLD, 0.2), mt(VIOLET, 0.), mt(MOSS, 0.9)][kind as usize].of(Stuff::Brick).glow(0.3);
             m.put(ink, orb(0.17), v(0., 0., 0.17)).join(0., mt(IRON, 1.), Shape::Cyl(0.065, 0.07, 0.01), v(0., 0., 0.37)).join(0., mt(IRON, 1.), Shape::Ring(0.07, 0.022), v(0., 0., 0.42));
             m.put(mt(DRAB, 0.6), Shape::Cyl(0.05, 0.05, 0.01), v(0., 0., 0.48)).dot(v(-0.08, 0.10, 0.26), v(-0.4, 1., 0.6), 0xffffff, 0.3).dot(v(-0.10, 0.12, 0.19), v(-0.4, 1., 0.6), 0xf8f0d2, 0.2);
         }
@@ -240,6 +241,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         WPistol => { m.within(v(-0.24, 0.05, 0.17), aim(v(0.9, 0., 0.28), v(0.3, 0., -0.9)), |m| crate::guns::pistol(m, 1.2)); }
         WBlunderbuss => { m.within(v(-0.26, 0.05, 0.17), aim(v(0.9, 0., 0.34), v(0.3, 0., -0.9)), |m| crate::guns::blunderbuss(m, 1.05)); }
         WSpear => { m.within(v(-0.16, 0.05, 0.26), aim(v(0.8, 0., 0.42), SOUTH), spear); }
+        WPick => { m.within(v(-0.14, 0.05, 0.10), aim(v(0.62, 0., 0.7), v(0.7, 0., -0.6)), crate::foes::pick); }
         WAxe => { m.within(v(-0.20, 0.05, 0.10), aim(v(0.62, 0., 0.7), v(0.7, 0., -0.6)), axe); }
         // Relics: an assayer's token, a gleaner's hook, a drowned man's glove, a flint pommel, a folded letter, a company seal.
         RChit => { m.turn(BRASS, Shape::Cyl(0.21, 0.035, 0.015), v(0., 0., 0.23), roll(0.9)).join_turn(0., BRASS.up(-1.4), Shape::Ring(0.15, 0.022), v(0., 0.035, 0.255), roll(0.9)).cut_turn(SHADE, block(0.05, 0.05, 0.2, 0.), v(0., 0., 0.23), roll(0.9)); }
@@ -287,7 +289,8 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             for i in 0..7 {
                 let x = -0.30 + 0.10 * i as f32;
                 let w = |z: f32| 0.05 + 0.045 * (t * TAU - x * 5. - z * 2.5).sin() * z;
-                let tone = mt(RED, if i == 0 || i == 6 { -1.2 } else { -0.2 });
+                // Old wine: in the light of a lamp a purer red is louder than what burns.
+                let tone = mt(RED, if i == 0 || i == 6 { -2.1 } else { -1.4 });
                 let long = 1.05 - if i % 2 == 1 { 0.12 } else { 0. } - 0.10 * (3i32 - i).abs() as f32 * 0.5;
                 let q = |u: f32| v(x, 0.05 + w(u), 1.99 - long * u);
                 m.limb(tone, q(0.), q(0.5), 0.056, 0.056).join_limb(0., tone, q(0.5), q(1.), 0.056, 0.05);
@@ -320,8 +323,6 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             }
         }
         TorchStub => fallen(m),
-        BarrelStump => stump(m, true),
-        CrateStump => stump(m, false),
         Sentry => {
             m.put(stone.up(-0.3), block(0.34, 0.34, 0.10, 0.03), v(0., 0., 0.10)).join(0.03, stone, Shape::Cone(0.25, 0.17, 0.60), v(0., 0., 0.75));
             for z in [0.45, 0.95] { m.put(PLATE, Shape::Ring(0.235 - 0.055 * z, 0.032), v(0., 0., z)); }
@@ -357,29 +358,6 @@ fn flame(m: &mut Model, p: V, k: f32, t: f32) {
     for i in 0..2 { let u = (t + i as f32 * 0.5).fract(); m.put(FLAME.up(-0.5).thin(), orb(0.028 * (1.2 - u)), p + v(0.13 * w(i as f32 * 3., 1.), 0., 0.55 + 0.55 * u) * k); }
 }
 
-const CHAR: Mat = mat(DARK_IRON).up(-0.9).pat(|p| { let h = hash2((p.0 * 15.).floor() as i32 + (p.1 * 15.).floor() as i32 * 31, (p.2 * 11.).floor() as i32, 3); if h > 0.86 { 1.3 } else if h < 0.2 { -0.8 } else { 0. } });
-/// What fire leaves of the things that burn.
-fn stump(m: &mut Model, barrel: bool) {
-    let ember = |m: &mut Model, p: V, big: bool| { m.dot(p, v(0., 0.7, 0.7), if big { 0xf0701f } else { 0xc9361f }, 0.9).wide(1 + big as u8); };
-    if barrel {
-        for i in 0..14u32 {
-            let (a, h) = (i as f32 * TAU / 14., 0.12 + 0.36 * hash(i + 2).powi(2) + if i % 5 == 0 { 0.10 } else { 0. });
-            let (lo, hi) = (v(a.cos() * 0.27, a.sin() * 0.27, 0.), v(a.cos() * 0.33, a.sin() * 0.33, h));
-            m.limb(CHAR, lo, hi, 0.062, 0.030);
-            if i % 3 == 0 { ember(m, hi + v(0., 0.03, 0.), i % 2 == 0); }
-        }
-        m.put(PLATE.up(-0.3), Shape::Ring(0.305, 0.030), v(0., 0., 0.13)).turn(PLATE.up(-0.5), Shape::Ring(0.32, 0.026), v(0.10, 0.12, 0.05), roll(0.25));
-        m.put(mt(BLACK, 1.), ball(0.26, 0.26, 0.08), v(0., 0., 0.03));
-    } else {
-        m.put(CHAR.up(-0.4), block(0.34, 0.34, 0.04, 0.01), v(0., 0., 0.05));
-        for (i, (x, y)) in [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)].into_iter().enumerate() { let h = [0.50, 0.20, 0.26, 0.40][i]; let p = v(0.34 * x, 0.34 * y, 0.); m.limb(CHAR, p, p + v(0.02 * y, 0., h), 0.060, 0.032); ember(m, p + v(0., 0.03, h), i % 2 == 0); }
-        for i in 0..6u32 { let x = -0.27 + 0.11 * i as f32; m.put(CHAR.up(0.2 * hash(i)), block(0.045, 0.02, 0.05 + 0.11 * hash(i + 4), 0.01), v(x, 0.34, 0.10)); }
-        m.limb(CHAR.up(0.4), v(-0.30, 0.42, 0.06), v(0.24, 0.38, 0.16), 0.045, 0.035);
-        ember(m, v(0.02, 0.42, 0.14), true);
-        ember(m, v(-0.14, 0.40, 0.20), false);
-    }
-    for i in 0..7u32 { let (a, r) = (i as f32 * 2.4, 0.10 + 0.32 * hash(i + 30)); m.put(mt(BLACK, 1.6), Shape::Rock(v(0.06, 0.05, 0.04), i), v(a.cos() * r, a.sin() * r, 0.04)); }
-}
 /// A torch off its bracket, on the floor, head still red.
 fn fallen(m: &mut Model) {
     m.limb(mt(WOOD, 0.3), v(-0.34, 0.05, 0.05), v(0.14, -0.02, 0.07), 0.042, 0.052).join_limb(0., PLATE, v(0.10, -0.01, 0.07), v(0.24, -0.03, 0.08), 0.070, 0.095);

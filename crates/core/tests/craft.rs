@@ -549,23 +549,32 @@ fn breaking_and_mending_never_pays() {
         w.lab_store(s, 400);
         w.player.ether = 90.;
         let (mut had, mut sum, mut mended) = (400, all(&w), 0);
+        let mut ledger = w.lab_ledger(s);
         for _ in 0..6 {
-            for _ in 0..if s == Stuff::Wood { 1 } else { 8 } { for k in 0..60 { step(&mut w, Input { attack: k == 0, aim: Some(a), pitch, ..Default::default() }); } }
+            for _ in 0..if s == Stuff::Wood { 1 } else { 12 } { for k in 0..60 { step(&mut w, Input { attack: k == 0, aim: Some(a), pitch, ..Default::default() }); } }
             // From a little way off, or it is in the way of itself.
             if s == Stuff::Stone { let (x, y) = (w.player.x, w.player.y); at(&mut w, x - a.cos(), y - a.sin()); look(&mut w, 3., a); }
             look(&mut w, 3., a);
             let before = w.player.craft.store.of(s);
             assert!(mended == 0 || before <= had, "{s:?}: {had} then {before}");
+            // Enough for the next one, or it is refused, and what is broken after that was never mended.
+            let more = 200u16.saturating_sub(before);
+            w.lab_store(s, more);
+            (ledger, sum) = (ledger + more as i64, sum + 90. - w.player.ether);
+            w.player.ether = 90.;
             w.player.craft.power = Power::Mend;
             for power in [true, true, false] { step(&mut w, Input { power, aim: Some(a), pitch, ..Default::default() }); }
             if saw(&w, Ev::Worked) { mended += 1; }
             if s == Stuff::Stone { at(&mut w, x, y); }
             w.events.clear();
-            had = before;
+            had = before + more;
+            // What is gone from a wall is not in the ledger.
+            assert!(s == Stuff::Stone || w.lab_ledger(s) <= ledger, "{s:?}: {ledger} then {}, made of nothing", w.lab_ledger(s));
+            ledger = w.lab_ledger(s);
             assert!(all(&w) <= sum + 0.01, "{sum} then {}", all(&w));
             sum = all(&w);
         }
-        assert!(mended > 0, "{s:?}");
+        assert_eq!(mended, 6, "{s:?}");
     }
 }
 #[test]
@@ -777,6 +786,46 @@ fn use_asks_only_when_there_is_something_to_choose() {
     assert!(matches!(mend, Work::Mend { takes, .. } if takes > 0));
     w.work_bench(mend).unwrap();
     assert!(w.player.gear.dull[0] == 0. && w.player.ether < 90. && can(&w, mend).is_none());
+    // A bare blade can be held in them, so there are two things to do: Use asks, and does not put them out.
+    let b = w.bench_asks().expect("hold it in, or put them out");
+    assert!(can(&w, Work::Glow) == Some(Ok(())) && b.jobs.last().is_some_and(|j| j.work == Work::Snuff && j.can.is_ok()));
+    w.lab_edge(Stuff::Bone);
+    step(&mut w, Input::default());
+    assert!(w.bench_asks().is_none() && can(&w, Work::Glow).unwrap().is_err() && w.prompt.as_ref().unwrap().text.starts_with("Snuff"), "with an edge on Use does it");
+    w.player.gear.bound.edges[0] = None;
+    step(&mut w, Input::default());
     w.work_bench(Work::Snuff).unwrap();
     assert!(!w.floor.things[c].on && w.bench().is_none());
+}
+
+/// Where walls are of brick there is as much to work with as where they are of stone, and what there is of both goes together.
+#[test]
+fn brick_is_gathered_and_serves_where_stone_does() {
+    let got = |b: map::Biome| {
+        let mut w = World::lab_walls(5, b, 1);
+        (w.player.craft, w.mobs) = (Default::default(), vec![]);
+        w.equip(Weapon::Axe);
+        let a = w.player.face;
+        for k in 0..2400 { step(&mut w, Input { attack: k % 60 == 0, aim: Some(a), my: if k % 60 == 30 { -1. } else { 0. }, ..Default::default() }); }
+        w.audit().unwrap();
+        (w.player.craft.store.of(Stuff::Brick), w.player.craft.store.of(Stuff::Stone))
+    };
+    let (brick, stone) = (got(map::Biome::Cistern), got(map::Biome::Stone));
+    println!("brick wall {brick:?}, stone wall {stone:?}");
+    assert!(brick.0 + brick.1 >= stone.0 + stone.1 && brick.0 > 100, "{brick:?} {stone:?}");
+
+    let mut w = empty();
+    (w.player.weapon, w.player.weapons) = (Weapon::Sword, vec![Weapon::Sword]);
+    w.floor.add_thing(ThingKind::Anvil, 9.5, 7.4, 0);
+    w.lab_store(Stuff::Stone, 150);
+    step(&mut w, Input::default());
+    assert!(w.work_bench(Work::Bind(Stuff::Brick)).is_err(), "there is no brick in it");
+    w.lab_store(Stuff::Brick, 60);
+    assert!(w.work_bench(Work::Bind(Stuff::Stone)).is_err(), "brick is not as good as stone");
+    w.work_bench(Work::Bind(Stuff::Brick)).unwrap();
+    let on = |w: &World| w.player.gear.bound.edges[0].map(|e| (e.stuff, e.left));
+    assert_eq!((on(&w), w.player.craft.store.of(Stuff::Brick), w.player.craft.store.of(Stuff::Stone)), (Some((Stuff::Brick, EDGE_TAKES)), 0, 10));
+    let (b, s) = (Stuff::Brick.hone().unwrap(), Stuff::Stone.hone().unwrap());
+    assert!(b.blunt && b.cuts == s.cuts && b.chips > s.chips && b.heft < s.heft);
+    w.audit().unwrap();
 }

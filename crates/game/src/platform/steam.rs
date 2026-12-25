@@ -79,6 +79,8 @@ impl Steam {
 }
 
 impl Steam {
+    /// Whether a file can be handed to Steam at all: its owner may have switched that off, for this game or for all.
+    fn shares(&self) -> bool { let r = self.client.remote_storage(); r.is_cloud_enabled_for_account() && r.is_cloud_enabled_for_app() }
     fn find(&self, board: &str, what: For) {
         let to = self.send.clone();
         self.client.user_stats().find_or_create_leaderboard(board, s::LeaderboardSortMethod::Descending, s::LeaderboardDisplayType::Numeric, move |r| { let _ = to.send((0, Answer::Board(what, r.ok().flatten()))); });
@@ -178,7 +180,7 @@ impl Platform for Steam {
         let ok = all.iter().all(|(c, n)| stats.get_stat_i32(c.info().0).is_ok_and(|was| c.best(was, *n) == was || stats.set_stat_i32(c.info().0, *n).is_ok()));
         if ok && stats.store_stats().is_ok() { self.counts = all.to_vec(); }
     }
-    fn keeps(&self) -> bool { let r = self.client.remote_storage(); r.is_cloud_enabled_for_account() && r.is_cloud_enabled_for_app() }
+    fn keeps(&self) -> bool { cloud::ON && self.shares() }
     fn kept(&self, name: &str) -> Option<String> {
         let f = self.client.remote_storage().file(&format!("{name}.txt"));
         let mut all = vec![];
@@ -200,7 +202,7 @@ impl Platform for Steam {
     fn boards(&self) -> bool { true }
     fn score(&mut self, board: &str, score: i32, tape: &str) {
         // Shared files go through the cloud: whoever has switched that off is on the board without proof, so not at all.
-        if tape.len() > daily::LETTERS || !self.keeps() { return; }
+        if tape.len() > daily::LETTERS || !self.shares() { return; }
         let mut f = self.client.remote_storage().file(TAPE).write();
         if f.write_all(tape.as_bytes()).is_err() { return; }
         drop(f);

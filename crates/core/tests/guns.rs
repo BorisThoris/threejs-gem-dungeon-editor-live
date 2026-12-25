@@ -63,7 +63,7 @@ fn the_warden_hears_a_shot_it_could_not_have_heard_as_a_step() {
 fn use_acts_on_what_is_looked_at() {
     let mut w = range(4.);
     w.mobs.clear();
-    w.floor.things.clear();
+    (w.floor.things, w.floor.made) = Default::default();
     let (x, y, a) = (w.player.x, w.player.y, w.player.face);
     let gem = w.floor.add_thing(ThingKind::Gem, x + a.cos(), y + a.sin(), 0).id;
     w.floor.add_thing(ThingKind::Key, x - a.cos() * 0.8, y - a.sin() * 0.8, 0);
