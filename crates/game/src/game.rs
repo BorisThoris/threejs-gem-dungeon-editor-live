@@ -26,15 +26,25 @@ pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed), /// Of the runs of two mac
     Which { here: bool }, /// The dungeon of the day has been got out of.
     Score { day: u32, gems: i32, tape: String }, /// Go down into it: only the shell knows what day it is.
     Today, /// Into the lab with something a stranger made.
-    Visit(usize), /// Something for whoever is at the keyboard to copy.
+    Visit(usize), /// Of the party, for whoever knows the way to friends.
+    Party(gem_ui::Party), /// Something for whoever is at the keyboard to copy.
     Print(String) }
 
-pub struct Game {
+#[cfg(not(target_arch = "wasm32"))]
+mod party;
+#[cfg(not(target_arch = "wasm32"))]
+pub use party::Together;
+
+pub struct Game { /// Those one plays with, and the line of the last ones, for a goodbye that is still on its way.
+    #[cfg(not(target_arch = "wasm32"))] pub party: Option<Box<Together>>,
+    #[cfg(not(target_arch = "wasm32"))] parting: Option<(Box<dyn gem_link::Line>, f64, f64)>,
+    #[cfg(not(target_arch = "wasm32"))] pub(crate) trace: Option<Box<crate::trace::Trace>>,
     pub world: Option<World>, pub ui: Ui, pub out: UiFrame, pub settings: Settings, pub records: Records, pub paused: bool,
     /// Everything that happened in this frame's steps.
     pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
     pub alpha: f32, pub view: View, /// Plays by itself when set.
-    pub bot: Option<Bot>,
+    pub bot: Option<Bot>, /// What the others of a party do, from the second seat on. It is done again in every step until it is changed, a press once.
+    pub others: Vec<Input>,
     store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, over: bool, /// Something has happened that has to be written down, how much play since that was last done, and that there was no room.
     /// For so many pictures a menu says that a run was begun before it is. In a browser the floor's first picture may take seconds, and
     /// what was drawn just before that would not be seen. And what is begun then, with how many pictures are left.
@@ -75,19 +85,19 @@ impl Game {
         let saved = if kept.is_some() { saved } else { String::new() };
         let step = found_from(&store.get("step"));
         Game {
+            #[cfg(not(target_arch = "wasm32"))] party: None, #[cfg(not(target_arch = "wasm32"))] parting: None,
             world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            trace: None,
             home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
-            taping: false, tape: None, day: None, ears: None, spoken: 0, step, below,
+            taping: false, tape: None, day: None, ears: None, spoken: 0, step, below, others: vec![],
         }
     }
 
     pub fn start(&mut self, delver: Delver, seed: Option<u32>) {
         // A seed that was typed in is the same run for everybody, whatever they have found before.
         let typed = seed.is_some();
-        let seed = seed.unwrap_or_else(|| {
-            let t = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
-            ((t ^ t >> 29).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as u32 % 1_000_000
-        });
+        let seed = seed.unwrap_or_else(any_seed);
         self.lab = false;
         // From the yard it is not a run until somebody goes down.
         if !self.hub { self.records.runs += 1; }
@@ -173,11 +183,17 @@ impl Game {
     /// Shelves for set-ups of the lab: none of them is a run, and no run is touched by them.
     pub(crate) fn keep_scene(&self, slot: usize, text: &str) { self.store.put(&format!("lab{}", slot + 1), text); }
     pub(crate) fn kept_scene(&self, slot: usize) -> String { self.store.get(&format!("lab{}", slot + 1)) }
+    /// Whether what is played is no run of one's own that could be gone on with: the lab, and what several play.
+    fn untraced(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.party.is_some() { return true; }
+        self.lab
+    }
     /// Whether a run is kept as it stands. If not, it is a line for the start of its floor, and is written as it always was.
     fn keeps_all(&self) -> bool { self.exact || gem_core::tuning::save::EXACT }
     /// That line, whenever it is another. What cannot be written leaves what was written last, and is tried again.
     fn save_line(&mut self, now: bool) {
-        if self.lab { return; }
+        if self.untraced() { return; }
         let Some(w) = &self.world else { return };
         self.below = !w.is_above();
         let new = w.checkpoint() != self.saved;
@@ -191,7 +207,7 @@ impl Game {
     fn save(&mut self) {
         if !self.keeps_all() { return self.save_line(true); }
         (self.due, self.since, self.writes) = (false, 0., None);
-        if self.lab { return; }
+        if self.untraced() { return; }
         // At the title there is nothing to save, and what is saved stays: only `Quit` and the end of a run clear it.
         let Some(w) = &self.world else { return };
         self.below = !w.is_above();
@@ -217,7 +233,7 @@ impl Game {
         self.due |= self.events.iter().any(|e| crate::keep::at_once(e.kind));
         let ends = self.over && !self.saved.is_empty();
         if !(self.due || ends || self.writes.is_some() || self.since >= crate::keep::EVERY) { return; }
-        let Some(w) = self.world.as_ref().filter(|_| !self.lab) else { return self.save() };
+        let Some(w) = self.world.as_ref().filter(|_| !self.untraced()) else { return self.save() };
         // Where there is none to go back to any more, there is nothing to write, and that is done at once. So is the first line of a
         // run: until it is there, whoever stops has nothing at all.
         if self.saved.is_empty() || (self.due || ends) && w.checkpoint_now().is_empty() { return self.save(); }
@@ -239,7 +255,10 @@ impl Game {
         self.time += dt;
         self.events.clear();
         self.asks.clear();
-        self.use_tools();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.party_lingers(dt);
+        // The inspector writes to a world that has to stay what the others have.
+        if self.lab || !self.untraced() { self.use_tools(); }
         let since = (self.tools.shown && self.tools.timed && self.may_look()).then(web_time::Instant::now);
         self.step(dt.min(0.1), hands);
         if let Some(w) = &mut self.world { self.ui.events(w, &self.events); }
@@ -263,56 +282,65 @@ impl Game {
         }
         self.due |= self.paused && !was;
         self.save_due();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(t) = &mut self.trace { t.game(self.held, self.owed, self.alpha, self.events.len()); }
         if let Some(t) = since { self.tools.work += (t.elapsed().as_secs_f32() * 1000. - self.tools.work) * 0.05; }
     }
 
     fn step(&mut self, dt: f32, hands: &Hands) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.party.is_some() { return self.step_party(dt, hands); }
         let playing = self.playing();
         let Some(w) = &mut self.world else { return };
         if self.paused { return; }
         let view = &mut self.view;
         if playing && self.bot.is_none() && w.player.act != Act::Dead {
-            view.yaw = (view.yaw + hands.look.0).rem_euclid(std::f32::consts::TAU);
-            view.pitch = (view.pitch + hands.look.1).clamp(-1.2, 1.2);
+            turn(view, hands.look);
         }
         // A place with more than one thing to do asks which.
         if playing && self.bot.is_none() && hands.input.use_ && w.bench_asks().is_some() { self.pending = Input::default(); self.paused = true; return self.ui.open_forge(); }
         // One-shot presses wait for the next step, however many frames that takes.
-        let (h, p) = (&hands.input, &mut self.pending);
-        if playing {
-            let (s, c) = view.yaw.sin_cos();
-            *p = Input {
-                mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, kick: p.kick | h.kick, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
-                bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, bag: p.bag | h.bag, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, power: p.power | h.power,
-            };
-        // What was thrown out of the satchel's window goes all the same, to where the eyes were left.
-        } else { *p = if p.toss { Input { slot: p.slot, toss: true, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { Input::default() }; }
+        let h = &hands.input;
+        self.pending = pressed(w, view, &self.pending, hands, playing);
         if self.lab { let mut p = std::mem::take(&mut self.pending); self.hand(&mut p); self.pending = p; }
         let (Some(w), p, view) = (&mut self.world, &mut self.pending, &mut self.view) else { return };
         // A blow that lands holds the world still for a moment.
         let clock = &mut self.tools;
+        let mut left = dt;
         if clock.still {
             // Nothing moves but the head, or exactly one step is taken, whatever the frame was worth.
             (self.held, self.owed, self.alpha) = (0., 0., 1.);
-            // Whoever moves the world from outside, as a tape does, has left here what came of it.
             if clock.steps == 0 { if !self.lab { self.events.append(&mut w.events); } return; }
             clock.steps -= 1;
-            self.owed = DT;
-        } else if self.held > 0. {
-            // It holds for as many steps as it would at sixty frames a second. What is left of a long frame after it is played, to the nearest
-            // step: with a part of one the picture would go back to before the blow.
-            let mut left = dt;
-            while self.held > 0. && left > 0. { let k = left.min(DT); (self.held, left) = (self.held - k, left - k); }
-            if left < DT * 0.5 { return; }
-            self.owed += left.max(DT) / clock.slow as f32;
-        } else { self.owed += dt / clock.slow as f32; }
-        while self.owed >= DT {
-            self.owed -= DT;
+            left = DT;
+        }
+        // A hit spends whole beats of the same clock as play. A partly paid beat carries over,
+        // even into and out of a hold. The lab slows play but the hit still lasts as long.
+        loop {
+            let slow = if clock.still || self.held > 0. { 1. } else { clock.slow as f32 };
+            let due = (DT - self.owed) * slow;
+            if left + DT * 8. * f32::EPSILON < due { self.owed += left / slow; break; }
+            left = (left - due).max(0.);
+            self.owed = 0.;
+            if self.held > 0. {
+                self.held = (self.held - DT).max(0.);
+                self.alpha = 1.;
+                continue;
+            }
+            self.alpha = 0.;
             if let Some(b) = &mut self.bot { *p = b.play(w); }
             let floor = w.floor.place;
-            if self.lab { self.tools.past.keep(w); }
+            if self.lab { clock.past.keep(w); }
             w.set_bites(self.settings.wounds);
-            w.step(p);
+            #[cfg(not(target_arch = "wasm32"))]
+            let since = self.trace.as_ref().map(|_| web_time::Instant::now());
+            if self.others.is_empty() { w.step(p); } else {
+                w.step_party(&[&[*p], &self.others[..]].concat());
+                for o in &mut self.others { *o = Input { mx: o.mx, my: o.my, aim: o.aim, pitch: o.pitch, sprint: o.sprint, ..Input::default() }; }
+            }
+            w.hears(w.seated());
+            #[cfg(not(target_arch = "wasm32"))]
+            if let (Some(t), Some(start)) = (&mut self.trace, since) { t.step(start, p.attack); }
             if let Some(e) = &mut self.ears { e.step(w); }
             self.since += DT;
             // A new floor starts looking where its first room opens.
@@ -326,12 +354,12 @@ impl Game {
                 self.held = self.held.max(match e.kind { Ev::Hurt => 0.07, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
             }
             self.events.append(&mut w.events);
-            if let Some(e) = &self.ears { self.events.extend(e.voice.iter().map(|s| Event { kind: Ev::Speaks, x: s.x, y: s.y, n: s.note, h: 1.5, ..Event::default() })); }
-            while self.held > 0. && self.owed >= DT { (self.held, self.owed) = (self.held - DT, self.owed - DT); }
-            if self.held > 0. { self.owed = 0.; break; }
+            if let Some(e) = &self.ears { self.events.extend(voiced(e)); }
         }
-        self.alpha = (self.owed / DT).clamp(0., 1.);
+        // Pin the contact pose until a new pair of poses exists, including the fraction
+        // after the last held beat. Interpolating the old pair again would undo the hit.
         if self.held > 0. || self.tools.still { self.alpha = 1.; }
+        else if self.alpha < 1. { self.alpha = (self.owed / DT).clamp(0., 1.); }
 
         // What has been said is used up, in the next run too.
         if !self.lab && let Some(e) = &self.ears && e.talk.done.len() != self.spoken {
@@ -355,6 +383,11 @@ impl Game {
         }
         self.taken = w.stats.taken;
         if !self.lab && w.ways.above && w.home != self.home { self.home = w.home.clone(); self.store.put("above", &self.home.to_text()); }
+        self.ends();
+    }
+    /// Once, when a run is over: what was done in it is counted.
+    fn ends(&mut self) {
+        let Some(w) = &self.world else { return };
         let ended = !self.lab && matches!(w.phase, Phase::Won | Phase::Lost);
         if ended && !self.over {
             for d in self.records.finish(w) { self.asks.push(Ask::Deed(d)); self.ui.say(&format!("Deed done: {}", d.info().0)); }
@@ -366,6 +399,8 @@ impl Game {
     }
 
     pub fn act(&mut self, a: Action) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.party_acts(&a) { return; }
         // What is done from a menu happens between steps, and is as final.
         self.due |= matches!(a, Action::UseItem(_) | Action::Swap(..) | Action::Equip(_) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
         let does = self.tape.as_ref().and_then(|_| between(&a));
@@ -398,6 +433,7 @@ impl Game {
             // The lab leaves no trace, not even of having been told.
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
+            (Action::Party(p), _) => self.asks.push(Ask::Party(p)),
             (Action::Today, _) => self.asks.push(Ask::Today),
             (Action::Visit(n), _) => self.asks.push(Ask::Visit(n)),
             (Action::Which { here }, _) => self.asks.push(Ask::Which { here }),
@@ -419,8 +455,16 @@ impl Game {
     /// Somebody else has written in the store: the run that can be gone on with is the one that lies there now.
     pub fn read_again(&mut self) { let saved = self.store.get("run"); self.saved = if World::resume(&saved).is_some() { saved } else { String::new() }; }
     pub fn store(&self) -> &Store { &self.store }
+    /// A tap still waiting for its first step belongs to the window that received it.
+    pub(crate) fn lost_focus(&mut self) { self.pending = Input::default(); }
+
     /// Leaving the program mid-run, or only looking away, keeps the run as it stands. The page may never be heard of again.
     pub fn leave(&mut self) { if !self.keeps_all() || self.due || self.since > 0. || self.writes.is_some() { self.save(); } }
+}
+
+fn any_seed() -> u32 {
+    let t = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
+    ((t ^ t >> 29).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as u32 % 1_000_000
 }
 
 /// What a menu asks for that writes the world, for the tape. Every action by name, so that a new one has to say which it is.
@@ -441,9 +485,25 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Heat) => Between::Heat,
         // It is one step's intent like any other, and on the tape as that.
         Action::Toss(_) => return None,
-        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) => return None,
+        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) | Action::Party(_) => return None,
     })
 }
+
+/// Where the head is after it was turned by so much.
+fn turn(view: &mut View, by: (f32, f32)) { (view.yaw, view.pitch) = ((view.yaw + by.0).rem_euclid(std::f32::consts::TAU), (view.pitch + by.1).clamp(-1.2, 1.2)); }
+/// What the hands do, as the rules hear it: towards where the eyes are, and with every press that has not been given yet.
+fn pressed(w: &World, view: &View, p: &Input, hands: &Hands, playing: bool) -> Input {
+    let h = &hands.input;
+    // What was thrown out of the satchel's window goes all the same, to where the eyes were left.
+    if !playing { return if p.toss { Input { slot: p.slot, toss: true, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { Input::default() }; }
+    let (s, c) = view.yaw.sin_cos();
+    Input {
+        mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, kick: p.kick | h.kick, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
+        bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, bag: p.bag | h.bag, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, power: p.power | h.power,
+    }
+}
+/// What is said just now, to be heard.
+fn voiced(e: &gem_talk::Ears) -> impl Iterator<Item = Event> { e.voice.iter().map(|s| Event { kind: Ev::Speaks, x: s.x, y: s.y, n: s.note, h: 1.5, ..Event::default() }) }
 
 /// Thumbs are not mice: a blow or a ball bends a few degrees towards whatever is nearly in front.
 fn assist(w: &World, yaw: f32) -> f32 {
@@ -464,7 +524,7 @@ fn settings_text(s: &Settings) -> String {
     format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} kick=1 keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate,
         s.keys.map(|k| k.to_string()).join(","))
 }
-fn settings_from(t: &str) -> Settings {
+pub(crate) fn settings_from(t: &str) -> Settings {
     let mut s = Settings::default();
     let (mut sharp, mut kicks) = (None, false);
     for (k, v) in t.split(' ').filter_map(|p| p.trim().split_once('=')) {
@@ -544,11 +604,15 @@ mod tests {
         assert!(g.tape().is_none(), "nobody asked for it");
         g.record(true);
         g.start(Delver::Ratcatcher, Some(TAPED));
+        // Hand control to the player before the first tap, just as in the refresh-rate test.
+        assert_eq!(steps(&mut g, 0., Input::default()), 0);
+        assert!(g.playing());
         for n in 0..900 {
             let i = Input { mx: 0.3, my: -1., sprint: n % 200 > 150, attack: n % 90 == 0, lamp: n % 400 == 399, use_: n % 50 == 0, ..Input::default() };
             let mut h = hands(i, ((n as f32 * 0.05).sin() * 0.04, 0.002));
             if n > 500 { h.device = Device::Touch; }
             g.frame([1. / 144., 1. / 60., 1. / 25.][n % 3], &h);
+            if n == 0 { assert!(g.pending.attack, "the opening tap is waiting for its tick"); }
             match n {
                 200 => g.act(Action::Swap(0, 1)),
                 300 => { g.act(Action::Pause(true)); g.act(Action::Equip(Weapon::Pistol)); }
@@ -1055,6 +1119,76 @@ mod tests {
                 let n: i32 = (0..rate * 2).map(|_| steps(&mut g, 1. / rate as f32, Input::default())).sum();
                 assert!((n - (120 - frames as i32)).abs() <= 1, "held for {held} at {rate} a second: {n} steps in two seconds");
             }
+        }
+    }
+    #[test]
+    fn impact_resume_follows_the_tick_not_the_monitor() {
+        for (held, beats) in [(0.035, 3), (0.07, 5), (0.09, 6)] {
+            for hz in [30, 60, 90, 120, 144, 165, 240] {
+                let mut g = alone();
+                g.held = held;
+                let first = (1..=hz).find(|_| steps(&mut g, 1. / hz as f32, Input::default()) > 0);
+                assert_eq!(first, Some(((beats + 1) * hz + 59) / 60), "{hz} Hz, hold {held}");
+            }
+        }
+    }
+    #[test]
+    fn a_tap_during_a_hold_waits_for_one_step_or_loses_focus() {
+        for cancel in [false, true] {
+            let mut g = alone();
+            g.held = 0.035;
+            let tap = Input { attack: true, ..Input::default() };
+            for (i, part) in [0.25, 0.25, 1.75, 1., 0.5].into_iter().enumerate() {
+                assert_eq!(steps(&mut g, part * DT, if i < 2 { tap } else { Input::default() }), 0);
+                assert_eq!(g.alpha, 1.);
+                if i == 1 && cancel { g.lost_focus(); }
+            }
+            assert_eq!(steps(&mut g, 0.25 * DT, Input::default()), 1);
+            assert_eq!(g.world.as_ref().unwrap().player.act == Act::Attack, !cancel);
+            assert!(!g.pending.attack);
+            assert!(g.alpha < 0.001);
+        }
+    }
+    /// One tap and continuous movement. The tape records every step, including the second
+    /// step of a long frame. Check the actual save as well as what went into the rules.
+    #[test]
+    fn one_run_at_seven_refresh_rates() {
+        let atlas = gem_art::Atlas::load();
+        let run = |hz: usize, uneven: bool| {
+            let mut g = Game::new(&atlas, Store::Nowhere);
+            g.record(true);
+            g.start(Delver::Ratcatcher, Some(TAPED));
+            // The first UI frame hands control over from the title without advancing the world.
+            assert_eq!(steps(&mut g, 0., Input::default()), 0);
+            assert!(g.playing());
+            let mut states = vec![];
+            let mut tick = 0;
+            for i in 0..hz {
+                let input = Input { my: -1., attack: i == 0, ..Input::default() };
+                let dt = if uneven { [0.25, 0.75][i % 2] * DT } else { 1. / hz as f32 };
+                let n = steps(&mut g, dt, input);
+                tick += n;
+                if n > 0 { states.push((tick, gem_core::tape::sums(g.world.as_ref().unwrap()))); }
+            }
+            let save = g.world.as_ref().unwrap().save_exact();
+            assert!(!save.is_empty());
+            let tape = g.tape().unwrap();
+            assert_eq!(tape.steps(), 60, "{hz} fps");
+            let taps: u32 = tape.entries.iter().map(|e| match e {
+                gem_core::tape::Entry::Steps { n, given, .. } if given.input().attack => *n,
+                _ => 0,
+            }).sum();
+            assert_eq!(taps, 1);
+            (tape.to_text(), save, states)
+        };
+        let reference = run(60, false);
+        for (hz, uneven) in [(30, false), (90, false), (120, false), (144, false), (165, false), (240, false), (120, true)] {
+            let (tape, save, states) = run(hz, uneven);
+            for (tick, sums) in states {
+                assert_eq!(reference.2[tick as usize - 1].1, sums, "{hz} fps, tick {tick}");
+            }
+            assert!(reference.0 == tape, "different inputs at {hz} fps");
+            assert!(reference.1 == save, "different save at {hz} fps");
         }
     }
     /// The same fight takes as long at fifteen frames a second as at sixty, blows and all.

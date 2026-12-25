@@ -109,7 +109,7 @@ impl One {
     /// How light its stuff is at a place in it, in quarters of a step, by how it grew, was laid down or was fired. It goes on inside as it is on the face.
     pub fn tone(&self, p: [i32; 3]) -> i32 {
         match self.sort.row().of {
-            Stuff::Wood => self.rings(p),
+            Stuff::Wood => self.rings(p).0,
             Stuff::Brick => {
                 // Pale where the fire got at it, dark within, and full of grit.
                 let deep = (0..3).map(|k| (p[k] * PART).smaller(self.size[k] - p[k] * PART)).min().unwrap_or(0) / PART;
@@ -118,9 +118,11 @@ impl One {
             _ => bedded(self.die(41, 4096) + p[2] + ((self.die(42, 9) - 4) * p[0] + (self.die(43, 9) - 4) * p[1]) / 16, BEDS.0, BEDS.1, BEDS.2),
         }
     }
+    /// Whether its wood is hard there, and stands up where feet have rubbed what is soft beside it: what grew late in a year, and knots.
+    pub fn hard(&self, p: [i32; 3]) -> bool { self.rings(p).1 }
     /// The years of the tree it was cut from: how far from its pith a grain grew. A trunk gets thinner upwards, so along a board one goes from year to year;
     /// and round a branch they give way.
-    fn rings(&self, [u, v, z]: [i32; 3]) -> i32 {
+    fn rings(&self, [u, v, z]: [i32; 3]) -> (i32, bool) {
         let round = self.sort.row().form == Form::Round;
         let (x, y, z) = (u * PART, v * PART + PART / 2, z * PART);
         let [_, d, h] = self.size;
@@ -130,13 +132,14 @@ impl One {
         if !round { for k in 0..self.die(53, KNOTS + 1) {
             let (kx, ky, r) = (self.die(60 + 3 * k, self.size[0].max(1)), self.die(61 + 3 * k, d.max(1)), 5 + self.die(62 + 3 * k, 5));
             let off = ((x - kx) * (x - kx) / 3 + (y - ky) * (y - ky)).isqrt();
-            if off < r { return -6 + (off % 5 == 4) as i32 * 3; }
+            if off < r { return (-5 + (off % 5 == 4) as i32 * 2, true); }
             far += (3 * r - off).max(0) / 2;
         } }
         let year = far.div_euclid(YEAR);
-        // What grew late in it is dark, in some more than in others.
-        let late = YEAR - 3 - die(hash(year, 0, 0, self.own), 1, 3);
-        self.die(54, 6) - 2 + if far.rem_euclid(YEAR) >= late { -4 } else { die(hash(year, 0, 0, self.own), 2, 3) - 1 }
+        // What grew late in it is dark and hard, in some more than in others.
+        let own = hash(year, 0, 0, self.own);
+        let late = far.rem_euclid(YEAR) >= YEAR - 2 - die(own, 1, 3);
+        (self.die(54, 6) - 2 + if late { -1 - die(own, 3, 2) } else { die(own, 2, 2) }, late)
     }
     fn die(&self, k: i32, n: i32) -> i32 { die(self.own, k, n) }
 }

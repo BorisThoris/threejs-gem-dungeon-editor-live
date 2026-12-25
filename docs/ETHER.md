@@ -315,6 +315,11 @@ what is turned over of all, and what breaks leaves its pieces theirs. In a room,
 first, and what that has no room for (`Snow::runs`) comes to the hollows rain fills, so they stand full in a thaw without a drop of rain. Leaves (`litter.rs`) lie in the same cells: the wind carries them while they are dry, they rot, they burn, and a foot in them is
 heard. A save keeps only how much snow there was, so it is laid afresh, without the feet that went through it; leaves follow from the days there have been. Below ground there is none of it.
 
+**Snow in the hands (`drift.rs`).** Loose and deep it slows whoever goes through it, by how far the foot goes in, so a trodden way is worth treading. A low blow digs it, and
+loosens what is packed. Looked at from near by, two hands full of it are pressed into a ball: a body of ice, held, laid down and thrown like a gland (`glands.rs`), which is
+snow again where it bursts. It stops who it meets for a moment, and in a tub with room it is water. A roof that lets go does so on whoever stands below: they lose their light and
+are up again by themselves. None of it is made or lost by any of this.
+
 **Ice on still water (`lake.rs`).** Each tile of a lake under the open sky has a sheet so thick. It comes from the shore, thickens the more slowly the thicker it is and the
 deeper the water, and goes in the warmth and by a fire; whoever comes up finds it as the last days' weather has made it, so a save says nothing of it. What it carries is
 `Stuff::Ice.slab`, asked with `World::weight_on`. Near that it sings, over it it cracks, is heard several times, and breaks in a second or two: a runner is over thin ice
@@ -510,9 +515,28 @@ and so do hands: somebody who hauls has them up in some three seconds, and once 
 stay. Cut the chain and they fall at once, whatever lies on the pan.
 
 **Spikes are a frame that a weight throws up.** Those that lie by one another are chained to one weight on a wall, which has four throws in
-it and is wound up by hand. A frame that is up stays up, and does nothing more to whoever stands in it, until somebody beside it shoves it
-down. Cut its chain, or let the weight run out, and it is something to walk over. Where no wall can bear a weight there is a spring under
+it and is wound up by hand. A throw is over as soon as the frame is up: it sinks again by what it weighs itself, and whoever comes later has
+its warning over again. Cut its chain, or let the weight run out, and it is something to walk over. Where no wall can bear a weight there is a spring under
 the frame, as there is under one that is set down by itself.
+
+**A lamp hangs by a rope** (`ropes.rs`) that goes from its hook along under the roof to a wall and down to a cleat, tile by tile, and is
+drawn where it is. Whoever looks up can cut it wherever he stands, fire and a blast part it, and a hand lets it go at the cleat: down comes
+the lamp on whatever is under it. A plate under a lamp is chained to that cleat, and does the same for whoever treads on it.
+
+**A bell on a wall** rings once for each time that something pulls its chain: a foot on a plate, a lever, or a hand. Everybody in earshot
+hears where, so it wakes a room, and calls one away from a door as well. Without its clapper it only knocks, and with its chain cut it is
+silent. A plate has one where neither a bow nor a lamp can be had.
+
+**A blade on a beam** (`blades.rs`) is drawn up under the roof and held by such a rope and cleat. Let go it swings as anything of its length
+does, faster at the bottom, less and less, and hangs still at the end. It cuts whoever its edge meets, and what is solid stops it.
+
+**A pipe with a valve** (`pipes.rs`) has oil or water behind it, so much and no more. A chain lifts its flap for as long as something pulls,
+and a hand on the valve shuts it for good or leaves it open. Torn off its wall it gives up all that is left at once.
+
+**A trap can be carried off** (`hangs.rs`). A weight that is wound up and a bow that is slack come off the wall into the hand as the bodies
+they are, notches and all, and hang again on any wall that bears them, the weight beside the bow. Darts are laid in out of what is in the
+pouch. A wire snare that is laid in the row of a bow without a chain is chained to its latch: it holds nobody then, but every time somebody goes through it,
+whoever that is, the bow lets go.
 
 **Beams bear.** A joist, beam or rib that is burnt, hewn or laden through breaks, and only the slabs it bore come down, after the usual warning. A pick aimed up meets the joist before the slab. (`core/src/beams.rs`)
 

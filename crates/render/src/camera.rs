@@ -58,8 +58,16 @@ impl Camera {
         self.stride += speed * dt / 1.9;
         self.dash += ((bob && p.sprinting && speed > WALK) as u8 as f32 - self.dash) * k(7.);
         // A stiff spring brings the gun hand, and the head, back down.
-        self.kick_v += (-self.kick * 170. - self.kick_v * 20.) * dt;
-        self.kick += self.kick_v * dt;
+        // Solve x'' + 20 x' + 170 x = 0 over the frame. A long frame must not
+        // reverse the initial impulse or make the spring gain energy.
+        if self.kick != 0. || self.kick_v != 0. {
+            let w = 70_f32.sqrt();
+            let (sin, cos) = (w * dt).sin_cos();
+            let (x, v, decay) = (self.kick, self.kick_v, (-10. * dt).exp());
+            self.kick = decay * (x * cos + (v + 10. * x) * sin / w);
+            self.kick_v = decay * (v * cos - (170. * x + 10. * v) * sin / w);
+            if self.kick.abs() + self.kick_v.abs() < 1e-7 { (self.kick, self.kick_v) = (0., 0.); }
+        }
         self.knock *= 1. - k(7.);
         self.fall += ((p.act == Act::Dead) as u8 as f32 - self.fall) * k(3.5);
         // The head goes back as the leg comes up, and is over the feet again once that is down.
@@ -197,6 +205,23 @@ pub fn wander(f: &Floor) -> Vec<(f32, f32)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn recoil_survives_a_hitch_and_tracks_the_same_arc() {
+        let world = World::lab(5);
+        let after = |frames: usize| {
+            let mut c = Camera::default();
+            c.recoil(1.);
+            for _ in 0..frames { c.follow(&world, 0., View::default(), 1., 0.1 / frames as f32, false); }
+            (c.kick, c.kick_v)
+        };
+        let (x, v) = after(1);
+        assert!(x > 0. && v < 0.);
+        for n in [3, 6, 12, 24] {
+            let (y, u) = after(n);
+            assert!((x - y).abs() < 1e-6 && (v - u).abs() < 1e-6);
+        }
+    }
+
     use super::*;
 
     /// Runs sideways for a second. The tilt of the picture, how far the eyes stray from their height, and half its width.

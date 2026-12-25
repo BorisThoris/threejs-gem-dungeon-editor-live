@@ -1,6 +1,6 @@
 //! What stands on something comes down when that goes. One rule: a load rests on one thing or on one face of wall, and when
-//! that is gone, whatever did it, the load says so, waits a moment, and falls. Pillars and posts hold roof, a cleat holds
-//! what hangs on its rope, a wall holds what hangs on it, and boards hold up a floor. What comes down leaves a way over it:
+//! that is gone, whatever did it, the load says so, waits a moment, and falls. Pillars and posts hold roof, a cleat and every length of
+//! its rope hold what hangs on that, a wall holds what hangs on it, and boards hold up a floor. What comes down leaves a way over it:
 //! nothing here ever shuts one.
 
 use gem_matter::same::Same;
@@ -30,13 +30,14 @@ pub struct Rest { pub load: Load, pub on: On }
 crate::pack::pack!(Rest { load, on });
 
 /// Holds up anything at all.
-fn holds_up(k: ThingKind) -> bool { holds_roof(k) || matches!(k, ThingKind::Cleat | ThingKind::Boards) }
+fn holds_up(k: ThingKind) -> bool { holds_roof(k) || matches!(k, ThingKind::Cleat | ThingKind::Rope | ThingKind::Boards) }
 
 /// What rests on what, on a floor as it is drawn.
 pub fn rests(f: &Floor) -> Vec<Rest> {
     f.things.iter().filter(|t| !t.gone).filter_map(|t| Some(match t.kind {
         k if holds_roof(k) => Rest { load: Load::Roof, on: On::Thing(t.id) },
-        ThingKind::Cleat => Rest { load: Load::Hangs(t.n as usize), on: On::Thing(t.id) },
+        ThingKind::Cleat | ThingKind::Rope if t.on => return None,
+        ThingKind::Cleat | ThingKind::Rope => Rest { load: Load::Hangs(t.n as usize), on: On::Thing(t.id) },
         ThingKind::Boards => Rest { load: Load::Boards(f.idx(t.x, t.y)), on: On::Thing(t.id) },
         ThingKind::Shelf | ThingKind::Ledge => { let o = t.out(); Rest { load: Load::Hangs(t.id), on: On::Wall(f.idx(t.x - o.0 * 0.5, t.y - o.1 * 0.5), SHAKES) } }
         _ => return None,
@@ -134,6 +135,8 @@ impl World {
             (_, On::Thing(i)) => (i, { let t = &self.floor.things[i]; (t.x, t.y) }),
             _ => return,
         };
+        // What is held up to one side does not come down but swings, and that can be seen for long enough.
+        if self.floor.things[thing].kind == ThingKind::Pendulum { self.building.rests.retain(|q| *q != r); self.blade_goes(thing); return self.rope_falls(thing); }
         let (warns, say) = match r.load { Load::Roof | Load::Bay(_) => return, Load::Hangs(_) => (DROPS_IN, ""), Load::Boards(_) => (BOARDS_IN, "The boards are going.") };
         self.building.falls.push(Fall { thing, x, y, at: self.time + warns, load: r.load, loose: false });
         self.emit(Ev::Creak, x, y, warns);
@@ -153,6 +156,7 @@ impl World {
                 let (lit, fed) = { let t = &self.floor.things[i]; (t.on, self.feeds_on(t)) };
                 self.crushes(f.x, f.y, LAMP_R, LAMP_HURTS, "what hung over you");
                 self.smash(i);
+                self.rope_falls(i);
                 self.rouse_about(f.x, f.y);
                 // What fed its flame runs out, lit or not; if it was, whatever is there and burns catches.
                 if let Some((s, much)) = fed { self.pour(s, f.x, f.y, much); if lit { self.ignite(f.x, f.y, 0.); } }
@@ -174,11 +178,13 @@ impl World {
     fn rouse_about(&mut self, x: f32, y: f32) { self.noise(x, y, crate::tuning::noise::SMASH, true); }
     /// It comes down on whoever is under it, from above.
     pub(crate) fn crushes(&mut self, x: f32, y: f32, r: f32, damage: i32, says: &'static str) {
-        if (self.player.x - x).hypotenuse(self.player.y - y) < r && !self.floor.sheltered(self.player.x, self.player.y, self.player.z) {
-            // A roof is stone, and there is more of it than of whatever hangs.
-            let (weight, of) = if damage >= crate::tuning::building::ROOF_HURTS { (3., gem_matter::Stuff::Stone) } else { (2., gem_matter::Stuff::Iron) };
-            self.felled_on(says, x, y, crate::wounds::Strike::of(gem_matter::arms::Force { weight, ..gem_matter::arms::Force::BLUNT }, of, 1.7));
-        }
+        self.each(|w| {
+            if (w.player.x - x).hypotenuse(w.player.y - y) < r && !w.floor.sheltered(w.player.x, w.player.y, w.player.z) {
+                // A roof is stone, and there is more of it than of whatever hangs.
+                let (weight, of) = if damage >= crate::tuning::building::ROOF_HURTS { (3., gem_matter::Stuff::Stone) } else { (2., gem_matter::Stuff::Iron) };
+                w.felled_on(says, x, y, crate::wounds::Strike::of(gem_matter::arms::Force { weight, ..gem_matter::arms::Force::BLUNT }, of, 1.7));
+            }
+        });
         let mut mobs = std::mem::take(&mut self.mobs);
         // Nothing about it is sharp.
         self.sim.force = Some(gem_matter::arms::Force::BLUNT);

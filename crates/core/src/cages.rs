@@ -41,8 +41,8 @@ pub fn made(t: &Thing) -> Figure { OF[t.n.rem_euclid(3) as usize].1 }
 pub fn hangs(f: Figure) -> bool { OF.iter().any(|o| o.1 == f) }
 /// Everything bars are made of.
 pub(crate) fn kinds() -> impl Iterator<Item = Stuff> { OF.iter().map(|o| o.0) }
-/// How far off the ground a thing is held: only bars are.
-pub fn lift(t: &Thing) -> f32 { if t.kind == ThingKind::Bars { t.t * HIGH } else { 0. } }
+/// How far off the ground a thing is held: only bars and ropes are.
+pub fn lift(t: &Thing) -> f32 { match t.kind { ThingKind::Bars => t.t * HIGH, ThingKind::Rope => t.t, _ => 0. } }
 /// Whether fire takes to a thing. Of most it is enough to know what they are.
 pub fn burns(t: &Thing) -> bool { flammable(t.kind) || t.kind == ThingKind::Bars && stuff(t).row().tinder > 0. }
 /// Where a point is from bars: how far out in front of them, and how far to the side.
@@ -116,11 +116,11 @@ impl World {
         let i = id(p.0, p.1);
         let r = f.room_at[i];
         if !way[i] || r < 0 || f.tiles[i] != Tile::Floor || f.ceil[i] - f.ground[i] < DOOR_H { return false; }
-        if f.rooms[r as usize].kind != RoomKind::Normal || !any && f.made_of(r as usize).is_some() || !self.cage_bare(p) { return false; }
+        if f.rooms[r as usize].kind != RoomKind::Normal || !any && f.made_of(r as usize).is_some() { return false; }
         let (a, b) = ((p.0 - d.0, p.1 - d.1), (p.0 - 2 * d.0, p.1 - 2 * d.1));
         // The front of it is open where the room is.
         let stone = |q: (i32, i32)| (-1..=1).all(|y| (-1..=1).all(|x| { let (x, y) = (q.0 + x, q.1 + y); (d.0 != 0 && x == p.0 || d.1 != 0 && y == p.1 || !f.tiles[id(x, y)].open()) && f.door_at[id(x, y)] < 0 }));
-        if !stone(a) || !stone(b) { return false; }
+        if !stone(a) || !stone(b) || !self.cage_bare(p) { return false; }
         let near = |x: i32, y: i32, far: i32| [a, b].iter().any(|q| (q.0 - x).abs().larger((q.1 - y).abs()) <= far);
         let (cx, cy) = mid(a);
         f.doors.iter().all(|d| { let c = d.center(); (c.0 - cx).hypotenuse(c.1 - cy) > 2.8 })
@@ -193,7 +193,7 @@ impl World {
         let beat = self.sim.beat;
         for i in 0..self.floor.things.len() {
             match self.floor.things[i].kind {
-                ThingKind::Scale if beat.is_multiple_of(WEIGHS) => self.cage_weigh(i),
+                ThingKind::Scale if beat.is_multiple_of(WEIGHS) => self.by(self.seated(), |w| w.cage_weigh(i)),
                 ThingKind::Plate if beat.is_multiple_of(WEIGHS) => self.plate_feels(i),
                 ThingKind::Bars => {
                     if !self.floor.things[i].gone && beat.is_multiple_of(EVERY) { self.cage_weathers(i); }
@@ -211,8 +211,7 @@ impl World {
         let pans = all.iter().filter(|t| t.kind == ThingKind::Scale && !t.gone && t.state > 0 && self.pull_ends(t.id) == Some(i)).map(|t| t.state).max().unwrap_or(0);
         let mut v = all[i].v;
         if v > 0 {
-            let (x, y) = (self.player.x, self.player.y);
-            let held = |reach: f32| all.iter().any(|t| t.kind == ThingKind::Line && (t.x - x).hypotenuse(t.y - y) < reach && self.pull_ends(t.id) == Some(i));
+            let held = |reach: f32| all.iter().any(|t| t.kind == ThingKind::Line && self.anybody(|p| (t.x - p.x).hypotenuse(t.y - p.y) < reach) && self.pull_ends(t.id) == Some(i));
             // Cut, there is nothing to hold them, and nothing that could run back slowly.
             v = if v == HAULED && held(HAULS_FROM) { HAULED } else if held(f32::MAX) && all[i].t > 0. { RUNS_BACK } else { 0 };
         }
@@ -243,7 +242,7 @@ impl World {
     }
     fn cage_under(&self, t: &Thing) -> bool {
         let in_it = |x: f32, y: f32, r: f32| { let (out, off) = from(t, x, y); out < 0.5 + r && out > -1.6 && off.abs() < 0.5 + r };
-        in_it(self.player.x, self.player.y, crate::tuning::PLAYER_R) || self.mobs.iter().any(|m| !m.gone && m.mode != Mode::Dead && in_it(m.x, m.y, 0.4))
+        self.anybody(|p| in_it(p.x, p.y, crate::tuning::PLAYER_R)) || self.mobs.iter().any(|m| !m.gone && m.mode != Mode::Dead && in_it(m.x, m.y, 0.4))
     }
     /// By hand, from inside.
     pub(crate) fn cage_heave(&mut self, i: usize) {
@@ -304,8 +303,7 @@ impl World {
     /// What lies and stands on a tile, in grains of stone (`Stuff::weighs`). It is asked what it is made of, not what it is.
     pub fn weight_on(&self, tx: i32, ty: i32) -> f32 {
         let on = |x: f32, y: f32| (x.floor() as i32, y.floor() as i32) == (tx, ty);
-        let p = &self.player;
-        let me = if on(p.x, p.y) { self.own_weight() + p.gear.plates.as_ref().map_or(0., |(f, b)| weighs(*f, b)) } else { 0. };
+        let me = self.everybody().filter(|(_, p)| on(p.x, p.y)).fold(0., |n, (_, p)| n + YOU + p.limbs.weighs() + p.gear.plates.as_ref().map_or(0., |(f, b)| weighs(*f, b)));
         me + self.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead && m.h < 0.3 && on(m.x, m.y)).map(|m| weighs(m.figure(), &m.body)).sum::<f32>() + self.weight_lying(tx, ty, 0., false)
     }
     /// The player with nothing on, and what they are made of.
@@ -346,6 +344,8 @@ impl World {
         let (x, y, was, told) = (t.x, t.y, t.state, t.on);
         let w = self.weight_on(x.floor() as i32, y.floor() as i32);
         // It does not dither: what lifted them may lose a little before they come down.
+        if !self.party.alone() { let who = self.party_least(|p| (self.floor.idx(p.x, p.y) == self.floor.idx(x, y)).then(|| if p.vz == 0. { -p.limbs.weighs() } else { f32::MAX })); self.sit(who); }
+        let t = &self.floor.things[i];
         let under = self.floor.idx(self.player.x, self.player.y) == self.floor.idx(x, y);
         let jams = under && self.player.vz == 0. && self.treads_down() && t.v != JAMMED;
         if jams { self.floor.things[i].v = JAMMED; self.emit(Ev::TrapJams, x, y, Figure::Spikes as usize as f32); }

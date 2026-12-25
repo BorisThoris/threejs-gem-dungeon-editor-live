@@ -57,8 +57,10 @@ pub mod lay;
 pub mod light;
 mod cases;
 mod wonders;
+pub mod moves;
 pub mod works;
 pub mod goes;
+pub mod pendulum;
 
 pub use anatomy::{Can, able, anatomy, chills, has, wields};
 pub use anatomy::{bulky, gland};
@@ -291,6 +293,13 @@ figures! {
     Basket
     /// Open, with its flap thrown back.
     Satchel
+    /// A length of rope under a roof, one that goes up, and a cleat with none on it.
+    Rope RopeUp CleatBare RopeShort
+    Chime
+    Pendulum
+    Pipe
+    /// Two hands full of snow.
+    Snowball
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -362,12 +371,14 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Forge | Anvil | Tub | OilTub | Cask | Cauldron | Sac | Scuttle | Bench => works::build(m, f, act, t),
         JarVenom | JarBalm | JarVoid | JarQuicksilver => works::jar(m, f),
         Lodestone => works::lodestone(m),
+        Snowball => { m.put(palette::mt(palette::SNOW, 0.6).of(Stuff::Ice), sdf::orb(0.085), V(0., 0., 0.085)); }
         OreIron | OreGold | OreCrystal | Glim => ores::build(m, f),
         Block => holds::stones(m),
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
         RootGreat | Root | Rootlet | Vine => roots::build(m, f),
-        Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost | Hook | HookLamp => holds::build(m, f, act, t),
-        Wallbow | Sinker | Line | LineBend | Lever | LineTee => machines::build(m, f, act, t),
+        Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost | Hook | HookLamp | Rope | RopeUp | RopeShort | CleatBare => holds::build(m, f, act, t),
+        Wallbow | Sinker | Line | LineBend | Lever | LineTee | Chime | Pipe => machines::build(m, f, act, t),
+        Pendulum => pendulum::build(m, f, act, t),
         CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
@@ -381,7 +392,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     }
 }
 /// The models were drawn to one scale and are worn at another.
-pub fn scale(f: Figure) -> f32 { match sheet::like(f) { Figure::Warden => 1.19, Figure::Keeper => 1.16, Figure::Crown => 1.28, Figure::Reaper => 1.36, Figure::Cutpurse => 1.44, Figure::Bonehand | Figure::Ironhand => 1.06, Figure::Husk => 1.16, Figure::Harrier => 1.3, _ => 1. } }
+pub fn scale(f: Figure) -> f32 { match sheet::like(f) { Figure::Warden => 1.19, Figure::Keeper => 1.16, Figure::Crown => 1.28, Figure::Reaper => 1.36, Figure::Cutpurse => 1.44, Figure::Bonehand | Figure::Ironhand => 1.06, Figure::Husk => 1.16, Figure::Harrier => 1.3, /* Their eyes are where the rules have them. */ Figure::Vagrant | Figure::Robber | Figure::Ratcatcher | Figure::Courier | Figure::Pilgrim => 1.2, _ => 1. } }
 
 static PLANS: [OnceLock<grain::Blueprint>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
 /// The one that `warm_while` has put down half made. Whoever needs it first makes the rest of it.
@@ -447,6 +458,8 @@ const BREATH: Duration = Duration::from_micros(100);
 pub fn pose(f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { if let Some(s) = sheet::of(f) { return s.pose(act, t, out); } grain::pose(made(f), f, act, t, out); }
 /// Whether it is the same all through, and no shell.
 pub fn solid(f: Figure) -> bool { grain::solid(f) }
+/// Whether it is what stands in a satchel, or one: made of finer grains, for it is looked at from near.
+pub fn carried(f: Figure) -> bool { props::carried(f) }
 /// Whether that is so much that it closes on a blade: a root is solid, and too thin for it.
 pub fn closes(f: Figure) -> bool { solid(f) && !roots::is_run(f) }
 /// How long `act` takes from t = 0 to 1, in seconds, and whether it goes round.

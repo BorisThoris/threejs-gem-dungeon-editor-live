@@ -480,12 +480,19 @@ fn every_page_of_the_bench_fits() {
             let mut b = Bench::on(page);
             for _ in 0..b.sheet(&world).rows.len().max(1) {
                 let first = b.sheet(&world);
-                for _ in 0..80 { show(b.sheet(&world), &mut ui, &mut bad); b.turn(&mut world, 1); if b.sheet(&world) == first { break; } }
+                let mut current = first.clone();
+                for _ in 0..80 {
+                    show(current, &mut ui, &mut bad);
+                    b.turn(&mut world, 1);
+                    current = b.sheet(&world);
+                    if current == first { break; }
+                }
                 b.next_row(&world);
             }
         }
+        let why = Bench::on(Page::Why).sheet(&world);
         for t in &told {
-            let mut b = Bench::on(Page::Why).sheet(&world);
+            let mut b = why.clone();
             b.text = vec![t.clone()];
             show(b, &mut ui, &mut bad);
             assert!(ui.log.lines.iter().any(|l| t.starts_with(&l.2)), "{t} is not there at {w}x{h}");
@@ -727,6 +734,30 @@ fn who_goes_down_has_room_for_today_and_for_others() {
         assert!(bad.is_empty(), "{w}x{h}: {bad:?}");
     } }
 }
+#[test]
+fn the_page_for_friends_fits_however_long_their_names_are() {
+    let (atlas, _) = stage::atlas();
+    let mate = |name: &str, is, leads, me| Mate { name: name.into(), is, leads, me, ..Mate::default() };
+    let four = [mate("Ann", Is::Here, false, true), mate("Somebody whose name goes on and on and on", Is::Here, true, false), mate("Cy", Is::Coming, false, false), mate("Di", Is::Away, false, false)];
+    let title = stage::scenes().into_iter().find(|s| s.name == "title").unwrap();
+    for (w, h) in SIZES { for touch in [false, true] { for many in [0, 1, 4] { for note in ["", "Your game and theirs are not the same version. Bring both up to date."] {
+        let mut sc = title.clone();
+        let mut ui = Ui::new(&atlas);
+        ui.finger = finger(h);
+        let mut out = UiFrame::default();
+        if touch { sc.device = Device::Touch; }
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        ui.friends = Friends { can: true, asks: true, mates: four[..many].to_vec(), note: note.into(), ..Friends::default() };
+        // The title with one line more, and then the page.
+        for page in [false, true] {
+            if page { ui.show_friends(); }
+            for _ in 0..40 { ui.log = Log::default(); ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out); }
+            let bad = faults(if page { "friends" } else { "title" }, w, h, &ui.log, &out);
+            assert!(bad.is_empty(), "{many} there, fingers {touch}: {bad:?}");
+            if !page { assert!(ui.log.lines.iter().any(|l| l.2 == "Play with a friend")); }
+        }
+    } } } }
+}
 /// Every prompt shows the pad in hand, and never a key: all screens are drawn with each kind of pad and what is written is looked at.
 #[test]
 fn with_a_pad_in_hand_nothing_asks_for_a_key() {
@@ -757,11 +788,12 @@ fn a_button_is_called_what_is_written_on_it() {
 /// Asked once when the title comes up, and again by whoever would go on; put off, nothing is chosen.
 #[test]
 fn of_two_runs_one_is_picked_or_none() {
+    let choices = [run_line(Some(&World::new(1, Delver::ALL[0]))), run_line(None)];
     let (atlas, _) = stage::atlas();
     let mut sc = scene("title");
     for (w, h) in SIZES { for (press, want) in [(stage::ok(), Some(true)), (stage::right(), Some(false)), (Press { back: true, ..Press::default() }, None)] {
         let mut ui = Ui::new(&atlas);
-        ui.ask_which(Some([run_line(Some(&World::new(1, Delver::ALL[0]))), run_line(None)]));
+        ui.ask_which(Some(choices.clone()));
         let mut out = UiFrame::default();
         let mut s = sc.settings.clone();
         sc.device = Device::Keyboard;

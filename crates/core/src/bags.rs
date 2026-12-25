@@ -42,6 +42,8 @@ fn on_end(f: Figure) -> Stood {
 pub(crate) const WITHOUT: &str = ", without your satchel";
 /// Of what was left on the floor above: which of its places a thing stood in, over the number it has itself.
 pub(crate) const LEFT: i32 = 1 << 8;
+/// And of a satchel whose it is, over how many places it has.
+pub(crate) const WHOSE: i32 = 1 << 5;
 
 impl Player {
     /// Whether there is a satchel on their back.
@@ -143,6 +145,8 @@ impl World {
     fn satchel_fits(&self, (x, y): (f32, f32), a: f32, flap: bool) -> Option<(f32, f32)> {
         let (s, c) = a.sine_cosine();
         let (at, z) = ((x + c * OUT, y + s * OUT), self.floor.ground_at(x, y));
+        // Two never stand in each other: nobody could say what is in which.
+        if self.floor.things.iter().any(|t| t.kind == ThingKind::Satchel && !t.gone && (t.x - at.0).hypotenuse(t.y - at.1) < APART) { return None; }
         let far = if flap { FLAP } else { 0. };
         [(0., 0.), (-1., -1.), (-1., 1.), (1., -1.), (1., 1.), (far, -1.), (far, 1.)].iter().all(|(p, q)| {
             let (p, q) = (if *p == far { far } else { p * DEEP as f32 * EACH * 0.5 }, q * WIDE as f32 * EACH * 0.5);
@@ -180,23 +184,30 @@ impl World {
     pub(crate) fn satchel_goes_ahead(&mut self, to: u32) {
         // Where a place stays as it was left, so does the satchel in it.
         if self.depth == 0 || to == 0 || self.ways.stays { return; }
-        let Some(i) = self.satchel_left() else { return };
-        let holds = self.satchel_holds(i);
-        for (k, n) in std::iter::once((i, LEFT)).chain(holds.into_iter().map(|(k, place)| (k, (place as i32 + 1) * LEFT))) {
-            let t = &mut self.floor.things[k];
-            t.gone = true;
-            self.fallen.push(Fallen { depth: to, x: t.x, y: t.y, what: What::Thing(t.kind, t.n + n) });
+        let without: Vec<usize> = self.everybody().filter(|(_, p)| !p.wears_satchel()).map(|(k, _)| k).collect();
+        let stand: Vec<usize> = self.floor.things.iter().filter(|t| t.kind == ThingKind::Satchel && !t.gone).map(|t| t.id).collect();
+        for (whose, i) in without.into_iter().zip(stand) {
+            let holds = self.satchel_holds(i);
+            for (k, n) in std::iter::once((i, LEFT + whose as i32 * WHOSE)).chain(holds.into_iter().map(|(k, place)| (k, (place as i32 + 1) * LEFT))) {
+                let t = &mut self.floor.things[k];
+                t.gone = true;
+                self.fallen.push(Fallen { depth: to, x: t.x, y: t.y, what: What::Thing(t.kind, t.n + n) });
+            }
         }
     }
     /// It stands by the next stair down, where whoever goes on comes by; or by the way in, where there is no such stair.
     pub(crate) fn satchel_waits(&mut self, all: Vec<Fallen>) {
-        let (mut slots, mut holds) = (None, vec![]);
+        // Each with whose it is and how many places it has. What stood in it comes after it.
+        let mut each: Vec<(usize, usize, Vec<(usize, Item)>)> = vec![];
         for f in all { if let What::Thing(kind, n) = f.what {
-            if kind == ThingKind::Satchel { slots = Some((n % LEFT) as usize); } else if let Some(item) = Item::from_index((n % LEFT) as usize) { holds.push(((n / LEFT - 1).max(0) as usize, item)); }
+            if kind == ThingKind::Satchel { each.push(((n % LEFT / WHOSE) as usize, (n % WHOSE) as usize, vec![])); }
+            else if let (Some(item), Some(e)) = (Item::from_index((n % LEFT) as usize), each.last_mut()) { e.2.push(((n / LEFT - 1).max(0) as usize, item)); }
         } }
-        let Some(slots) = slots else { return };
+        for (whose, slots, holds) in each { self.satchel_stays(whose, slots, holds); }
+    }
+    fn satchel_stays(&mut self, whose: usize, slots: usize, holds: Vec<(usize, Item)>) {
         // Whoever begins this floor again comes to it without one, as they did.
-        if self.player.wears_satchel() { let had: Vec<(usize, Item)> = (0..BELT).filter_map(|k| Some((k, self.player.at(k)?))).collect(); self.player.carries(had.into_iter(), BELT); }
+        if whose < self.seats() { self.by(whose, |w| if w.player.wears_satchel() { let had: Vec<(usize, Item)> = (0..BELT).filter_map(|k| Some((k, w.player.at(k)?))).collect(); w.player.carries(had.into_iter(), BELT); }); }
         let f = &self.floor;
         let (x, y) = f.things.iter().find(|t| t.kind == ThingKind::Stairs && !t.gone && t.n < crate::ways::UP).map_or(f.start, |t| (t.x, t.y));
         let mut near: Vec<(f32, (f32, f32))> = f.reachable(false).iter().enumerate().filter(|(i, r)| **r && f.tiles[*i] == Tile::Floor && f.door_at[*i] < 0 && !self.sim.walk[*i]).map(|(i, _)| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).map(|p| ((p.0 - x).hypotenuse(p.1 - y), p)).filter(|p| p.0 > 1.).collect();

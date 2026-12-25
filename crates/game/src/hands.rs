@@ -166,7 +166,14 @@ impl Hands {
         self.touch = t;
     }
 
-    pub fn let_go(&mut self) { self.held.clear(); self.fingers.clear(); self.mouse_held = [false; 2]; self.press.held = false; self.pad_stick = (0., 0.); self.pad_run = false; self.pad_power = false; self.pad_map = None; self.running = false; self.belt = None; }
+    pub fn let_go(&mut self) {
+        self.held.clear(); self.fingers.clear(); self.tools.clear();
+        self.mouse_held = [false; 2];
+        (self.press, self.shot, self.touch) = (Press::default(), Input::default(), Input::default());
+        (self.look, self.wheel) = ((0., 0.), 0.);
+        (self.pad_stick, self.pad_aim, self.pad_repeat) = ((0., 0.), (0., 0.), 0.);
+        self.pad_run = false; self.pad_power = false; self.pad_map = None; self.running = false; self.belt = None; self.pack = None;
+    }
 
     /// A button on the pad goes down. The same table as `gem_ui::pad_button`, from the other side; no button waits for
     /// another, so whatever is held for running or aiming takes nothing away.
@@ -314,6 +321,20 @@ mod tests {
     /// It, and nothing else but what is held anyway.
     fn only(b: Bind, held: &[Bind], i: &Input, p: &Press, on: &str) { for o in Bind::ALL { assert_eq!(did(o, i, p), o == b || held.contains(&o), "{on}: {b:?} and {o:?}"); } }
     fn hands() -> Hands { let mut h = Hands::new(); h.pad = None; h }
+    #[test]
+    fn focus_loss_clears_the_unread_frame() {
+        let mut h = hands();
+        h.click(0, true); h.turn(12., -3.); h.scroll(0.75);
+        h.touch.kick = true; h.pack = Some(0.);
+        h.pad_aim = (0.8, 0.6);
+        h.let_go();
+        h.scroll(0.5);
+        let (i, p, look) = h.take(0.01, &settings());
+        assert!(!i.attack && !i.prev && !p.held && !p.down_now && !h.touch.kick && h.pack.is_none());
+        assert_eq!(look, (0., 0.));
+        h.device = Device::Pad;
+        assert_eq!(h.take(0.01, &settings()).2, (0., 0.));
+    }
     fn on_belt(b: Bind) -> bool { matches!(b, Bind::Slot1 | Bind::Slot2 | Bind::Slot3 | Bind::Slot4) }
     /// The third place of the belt, by key, by pad and by finger.
     #[test]

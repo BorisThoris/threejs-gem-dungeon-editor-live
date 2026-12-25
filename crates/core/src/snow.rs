@@ -70,7 +70,7 @@ impl Snow {
         for c in (0..CELLS * CELLS).map(|k| ((y + k / CELLS) * self.w + x + k % CELLS) as usize) { if self.lee[c] == 0 { (self.lee[c], self.open) = (100, self.open + 1); } }
     }
     pub fn at(&self, x: f32, y: f32) -> Flakes { self.cell(x, y).and_then(|c| self.cells.get(c)).copied().unwrap_or_default() }
-    fn set(&mut self, c: usize, to: Flakes) {
+    pub(crate) fn set(&mut self, c: usize, to: Flakes) {
         let was = self.cells[c];
         if was == to { return; }
         self.all = self.all + to.deep as u64 - was.deep as u64;

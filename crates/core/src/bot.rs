@@ -267,7 +267,7 @@ impl Bot {
     }
 
     /// Walks round the arena in step with the middle of the nearest gap between the arms.
-    fn gap(&self, w: &World, a: &Arena) -> (f32, f32) {
+    pub(crate) fn gap(&self, w: &World, a: &Arena) -> (f32, f32) {
         use std::f32::consts::TAU;
         let p = &w.player;
         let here = (p.y - a.y).arctangent2(p.x - a.x);
@@ -308,7 +308,7 @@ impl Bot {
     }
 }
 
-impl Bot { pub fn goal_text(&self, w: &World) -> String { self.goal.map_or("none".into(), |g| format!("{:?} {} at {:.1},{:.1} dist {}", g.what, match g.what { What::Thing(t) => format!("{:?}", w.floor.things[t].kind), _ => String::new() }, g.x, g.y, self.to.at(w.player.x, w.player.y))) } }
+impl Bot { pub fn goal_text(&self, w: &World) -> String { self.goal.map_or("none".into(), |g| format!("{:?} {} at {:.1},{:.1} dist {}", g.what, match g.what { /* Whoever lay down when the others took the stairs still has one of the last floor in mind. */ What::Thing(t) => w.floor.things.get(t).map_or("of another floor".into(), |t| format!("{:?}", t.kind)), _ => String::new() }, g.x, g.y, self.to.at(w.player.x, w.player.y))) } }
 
 #[cfg(test)]
 mod tests {

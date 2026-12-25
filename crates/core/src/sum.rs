@@ -48,10 +48,24 @@ pub fn rounds_with(all: &mut [Piece], beside: &[(u32, i32)], n: usize, quiet: i3
         if stiff > 0 || p.adrift != p.bends { held.push(Held { k, weighs: p.weighs as i64 * JOINT as i64, stiff, from, upto: by.len() }); }
     }
     if n > 0 { for p in all.iter_mut() { p.went = 0; } }
+    // Whoever has to be asked again when a piece has moved. One that lay still, with nothing beside it moved since, lies still again.
+    let mut who = vec![0u32; all.len() + 1];
+    for o in &by { who[o.0 as usize + 1] += 1; }
+    for k in 0..all.len() { who[k + 1] += who[k]; }
+    let (mut ask, mut put) = (vec![0u32; by.len()], who.clone());
+    for (i, h) in held.iter().enumerate() { for o in &by[h.from..h.upto] { let p = &mut put[o.0 as usize]; ask[*p as usize] = i as u32; *p += 1; } }
+    // A bit for each that is still to be asked.
+    let mut due = vec![u64::MAX; held.len().div_ceil(64)];
+    if let Some(d) = due.last_mut().filter(|_| held.len() % 64 > 0) { *d = (1 << (held.len() % 64)) - 1; }
     let mut most = 0;
     for _ in 0..n {
         most = 0;
-        for h in &held {
+        for w in 0..due.len() { let mut ahead = u64::MAX; while due[w] & ahead != 0 {
+            // In their turn: whoever stirs one that comes later has it asked in this same round.
+            let i = (due[w] & ahead).trailing_zeros();
+            due[w] &= !(1 << i);
+            ahead = (u64::MAX << i) << 1;
+            let h = &held[w * 64 + i as usize];
             let was = bends[h.k];
             let to = if h.stiff > 0 {
                 let pulls = by[h.from..h.upto].iter().fold(h.weighs, |a, &(o, j)| a + j as i64 * bends[o as usize] as i64);
@@ -64,8 +78,9 @@ pub fn rounds_with(all: &mut [Piece], beside: &[(u32, i32)], n: usize, quiet: i3
             bends[h.k] = (was as i64 + by as i64).clamp(-MOST, MOST) as i32;
             all[h.k].went = by;
             most = most.larger(by.saturating_abs());
-        }
-        if most < quiet { break; }
+            if by != 0 { due[w] |= 1 << i; for a in &ask[who[h.k] as usize..who[h.k + 1] as usize] { due[*a as usize / 64] |= 1 << (a % 64); } }
+        } }
+        if most < quiet || most == 0 { break; }
     }
     for (p, b) in all.iter_mut().zip(bends) { p.bends = b; }
     most
@@ -89,6 +104,50 @@ mod tests {
             let was: Vec<i32> = all.iter().map(|p| p.bends).collect();
             rounds(&mut all, 100, 0);
             assert_eq!(was, all.iter().map(|p| p.bends).collect::<Vec<_>>(), "nothing creeps");
+        }
+    }
+    /// The same, asked of every piece in every round.
+    fn plainly(all: &mut [Piece], beside: &[(u32, i32)], n: usize, quiet: i32) -> i32 {
+        let mut most = 0;
+        for k in 0..n {
+            most = 0;
+            for i in 0..all.len() {
+                let p = all[i];
+                let near: Vec<(u32, i32)> = p.near.iter().chain(&beside[p.more.0 as usize..p.more.1 as usize]).filter(|n| n.0 != NONE).copied().collect();
+                let stiff = p.firm as i64 + near.iter().map(|n| n.1 as i64).sum::<i64>();
+                if k == 0 { all[i].went = 0; }
+                if stiff == 0 && p.adrift == p.bends { continue; }
+                let to = if stiff > 0 { (near.iter().fold(p.weighs as i64 * JOINT as i64, |a, n| a + n.1 as i64 * all[n.0 as usize].bends as i64) / stiff).clamp(-MOST, MOST) as i32 } else { p.adrift };
+                let by = to - p.bends;
+                let by = if by.abs() <= 1 { 0 } else { by + by / 2 };
+                all[i].bends = (p.bends as i64 + by as i64).clamp(-MOST, MOST) as i32;
+                all[i].went = by;
+                most = most.larger(by.saturating_abs());
+            }
+            if most < quiet { break; }
+        }
+        most
+    }
+    #[test]
+    fn whom_nothing_moves_need_not_be_asked() {
+        let mut r = crate::rng::Rng::new(9);
+        for case in 0..400 {
+            let n = r.int(1, 60);
+            let mut beside = vec![];
+            // Some touch each other, some only one the other; a few hang by nothing, and most have come to rest before.
+            let mut all: Vec<Piece> = (0..n).map(|_| {
+                let from = beside.len() as u32;
+                for _ in 0..r.int(0, 5) { beside.push((r.int(0, n - 1) as u32, r.int(1, 300))); }
+                let mut p = Piece { adrift: 0, firm: if r.chance(0.3) { r.int(1, 200) } else { 0 }, more: (from, beside.len() as u32), ..Piece::new(r.int(0, 5000), r.int(-900, 900)) };
+                if r.chance(0.5) { p.near[r.int(0, 5) as usize] = (r.int(0, n - 1) as u32, JOINT); }
+                p
+            }).collect();
+            if case % 2 == 0 { rounds_with(&mut all, &beside, 3000, 0); for _ in 0..2 { all[r.int(0, n - 1) as usize].weighs += 4000; } }
+            for (rounds, quiet) in [(1, 0), (6, 0), (24, 0), (400, 30)] {
+                let mut other = all.clone();
+                assert_eq!(rounds_with(&mut all, &beside, rounds, quiet), plainly(&mut other, &beside, rounds, quiet), "case {case}, {rounds} rounds");
+                assert_eq!(all.iter().map(|p| (p.bends, p.went)).collect::<Vec<_>>(), other.iter().map(|p| (p.bends, p.went)).collect::<Vec<_>>(), "case {case}, {rounds} rounds");
+            }
         }
     }
     #[test]

@@ -136,6 +136,14 @@ pub enum ThingKind {
     Lever,
     /// A satchel off its back, open: see `crate::bags`. `n`: how many places its owner has with it on, the belt's among them.
     Satchel,
+    /// A length of the rope a lamp hangs by: see `crate::ropes`.
+    Rope,
+    /// A small bell on a wall that a chain rings.
+    Chime,
+    /// A blade on a beam: see `crate::pendulums`.
+    Pendulum,
+    /// A pipe in a wall, with a valve: see `crate::pipes`.
+    Pipe,
 }
 pack_enum!(ThingKind {
     Gem, Chest, Key, Brazier, Torch, Pillar, Barrel, Crate, Urn, Statue, Table, Shelf, Bones, Rubble, Web, Mushroom, Banner, Spikes, Dart, Flag,
@@ -152,6 +160,10 @@ pack_enum!(ThingKind {
     Wallbow, Sinker, Line,
     Lever,
     Satchel,
+    Rope,
+    Chime,
+    Pendulum,
+    Pipe,
 });
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -260,7 +272,7 @@ pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, 
 /// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
 pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore | ThingKind::Glim
     | ThingKind::Sluice | ThingKind::Cleat
-    | ThingKind::Wallbow | ThingKind::Sinker
+    | ThingKind::Wallbow | ThingKind::Sinker | ThingKind::Chime | ThingKind::Pipe
     | ThingKind::Ledge | ThingKind::Hook) }
 /// Let into the floor: it neither stands nor lies there, and is struck by who looks down at it.
 pub fn in_floor(k: ThingKind) -> bool { is_trap(k) || k == ThingKind::Line }
@@ -268,7 +280,7 @@ pub fn is_trap(k: ThingKind) -> bool { matches!(k, ThingKind::Spikes | ThingKind
 /// Somebody will want to lay a hand on it, so there must be somewhere to stand.
 fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | Key | Stand | Shopkeeper | Font | Lectern | Plate | Plinth | Stairs | Nest | Vein | Writing) }
 /// Comes apart under a blade or a ball, a little at a time.
-pub fn takes_blows(k: ThingKind) -> bool { is_breakable(k) || in_stone(k) || k == ThingKind::Elder }
+pub fn takes_blows(k: ThingKind) -> bool { is_breakable(k) || in_stone(k) || crate::perches::is_perch(k) || k == ThingKind::Elder }
 /// Stone, or in it: a blade has to be aimed at it, and only what breaks walls breaks it at once.
 pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue) || is_set(k) }
 /// Set in a wall and not standing before it: it is worked out of there, and what it is worth comes out with it.
@@ -281,7 +293,7 @@ pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || crate::g
     | ThingKind::Coffer
     | ThingKind::Wonder
     | ThingKind::Ledge | ThingKind::Bed
-    | ThingKind::Wallbow | ThingKind::Sinker
+    | ThingKind::Wallbow | ThingKind::Sinker | ThingKind::Chime | ThingKind::Pipe
     | ThingKind::Lever
     | ThingKind::Elder) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
@@ -333,7 +345,11 @@ impl Floor {
     pub fn bare_at(&self, x: f32, y: f32) -> f32 { self.bare_in(self.idx(x, y), x - x.floor(), y - y.floor()) }
 
     /// The best of several layouts, every one of which passes its own audit. See `delve`.
-    pub fn generate(seed: u32, depth: u32, opts: Options) -> Floor { crate::delve::floor(seed, depth, opts) }
+    pub fn generate(seed: u32, depth: u32, opts: Options) -> Floor {
+        #[cfg(feature = "test-costs")]
+        crate::test_costs::floor();
+        crate::delve::floor(seed, depth, opts)
+    }
 
     /// Walls go wherever solid ground touches floor, and flags follow the tiles.
     pub(crate) fn wall_up(&mut self) {

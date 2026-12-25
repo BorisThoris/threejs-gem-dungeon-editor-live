@@ -218,7 +218,8 @@ pub fn slide_at(f: &Floor, at: Point, dx: f32, dy: f32, r: f32, head: f32, block
     let steps = (dx.abs().larger(dy.abs()) / 0.2).ceil().larger(1.);
     let (sx, sy) = (dx / steps, dy / steps);
     // Something already overlapping (a door that shut on it, furniture it was thrown into) may always squeeze out.
-    let r = if bumps_at(f, at, r, head, blocked) { r * 0.3 } else { r };
+    // By so little that a narrower body stands clear, or by nearly all of itself, where ground went beside it: then its middle.
+    let r = [r, r * 0.3].into_iter().find(|r| !bumps_at(f, at, *r, head, blocked)).unwrap_or(0.);
     let mut hit = false;
     let no = |x: f32, y: f32, z: f32| bumps_at(f, (x, y, z), r, head, blocked) || careful && f.tall && f.bears(x, y, z) < z - CLIMB - 1e-3;
     for _ in 0..steps as i32 {

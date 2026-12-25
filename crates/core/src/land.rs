@@ -34,7 +34,7 @@ const LANTERNS: [(f32, f32); 2] = [(74.5, 70.), (84.5, 69.)];
 pub const LAND: u32 = 61;
 
 /// What the ground is made of, roughly: for what grows there, how it sounds, and what it looks like.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 #[repr(u8)]
 pub enum Soil { /// Laid by somebody: paving, walls, everything underground.
     #[default] Built, Meadow, Wood, Shore, Rock, Marsh, Path, /// Turned by somebody, to grow something in.

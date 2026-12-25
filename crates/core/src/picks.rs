@@ -97,6 +97,8 @@ impl World {
         if g.wet.is_some() || self.pools.at(x, y).is_some_and(|p| p.1 > 0.05) { return self.say("The water takes the blow."); }
         if let Some(e) = &mut self.sim.edge { e.1 = KEEPS; }
         self.struck_stuff(g.stuff, x, y, 0.03, damage);
+        // What was rooted there comes out with the point.
+        if self.floor.is_land() { self.green_trod(x, y, crate::tuning::sod::UPROOTS); }
         let at = self.floor.idx(x, y);
         let slab = self.floor.things.iter().position(|t| t.kind == ThingKind::Slab && !t.gone && self.floor.idx(t.x, t.y) == at);
         let slab = match slab {

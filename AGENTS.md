@@ -18,7 +18,7 @@ renderer, sound and interface read the `World`; only the simulation writes it.
 
 Working with it:
 
-- Read [the testing rules](docs/TESTING.md) before writing a test. Start with `npm run test:changed -- --dry`
+- Read [the testing rules](docs/TESTING.md) before writing or running any test: they are the rule for everybody who works here. Start with `npm run test:changed -- --dry`
   or a single `npm run test:case -- <target> <case>`. `npm test` asks five named questions. Report held,
   deferred and filtered cases separately. Only the merge lane runs the group and manual release suites.
 - Use `gem_asked::seeds` for independent laws, `all` for whole populations, `clock` for timings and `map`
@@ -37,7 +37,7 @@ When fixing a bug, add the smallest check that would have caught it, and prefer 
 
 ## Consecutive Ether builds
 
-Read [the build rules](docs/BUILDS.md). In the VM use `npm run build:preview -- gem_core` for repeated
+Read [the build rules](docs/BUILDS.md) before any build: they are the rule for everybody who works here. In the VM use `npm run build:preview -- gem_core` for repeated
 editor checks or `npm run build:package -- gem_core` to compile. Substitute the affected package.
 Use `scripts/ether-build exec cargo` for targeted native commands in place of bare Cargo builds.
 Keep the shared queue, isolated targets and the incremental release profile. Exit 75 means replan.

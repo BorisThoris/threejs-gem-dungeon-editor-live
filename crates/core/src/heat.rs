@@ -11,6 +11,7 @@ use crate::ether::{Body, Cut, Grain, burnable, figure, parts};
 use crate::nav::clear;
 use crate::sim::angle_gap;
 use crate::state::*;
+use crate::lumps::{lumps, nearest};
 use crate::tuning::heat::*;
 use crate::tuning::{DT, EYE_H, wet::*};
 use gem_matter::bank::{ALIGHT, SEARING, acts, degrees, sears};
@@ -19,7 +20,7 @@ use std::sync::OnceLock;
 
 /// Which place of the body lies under each place of what it wears, `NONE` if none does. They do not hold on to each other, so
 /// the blueprint does not say.
-fn under(f: Figure) -> &'static [u16] {
+pub(crate) fn under(f: Figure) -> &'static [u16] {
     static ALL: [OnceLock<Vec<u16>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     let make = || {
         const NEAR: f32 = 0.12;
@@ -28,15 +29,14 @@ fn under(f: Figure) -> &'static [u16] {
         let mut parts = vec![];
         pose(f, Act::Idle, 0., &mut parts);
         let at: Vec<V> = slots.iter().map(|s| parts[s.part as usize].put(s.at)).collect();
-        let cell = |p: V| [p.0, p.1, p.2].map(|v| (v / NEAR).floor() as i32);
-        let mut own = std::collections::BTreeMap::<[i32; 3], Vec<u16>>::new();
-        for (i, s) in slots.iter().enumerate() { if s.worn { continue; } own.entry(cell(at[i])).or_default().push(i as u16); }
-        slots.iter().enumerate().map(|(i, s)| {
-            if !s.worn { return NONE; }
-            let c = cell(at[i]);
-            let round = (-1..=1).flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| [c[0] + x, c[1] + y, c[2] + z])));
-            round.filter_map(|c| own.get(&c)).flatten().map(|j| { let d = at[*j as usize] - at[i]; (d.dot(d), *j) }).filter(|d| d.0 < NEAR * NEAR).min_by(|a, b| a.0.against(&b.0)).map_or(NONE, |d| d.1)
-        }).collect()
+        let of = |worn: bool, wide: f32| lumps(slots.iter().enumerate().filter(|(_, s)| s.worn == worn).map(|(i, _)| (at[i], i as u16)), wide);
+        // A box of three grains each way: with fewer in it there are too many of them to ask, with more too much in each.
+        let (own, mut out) = (of(false, plan(f).grain * 3.), vec![NONE; slots.len()]);
+        for wide in of(true, NEAR) {
+            let round = wide.near(&own, NEAR);
+            for l in lumps(wide.of.iter().copied(), plan(f).grain * 3.) { let round = l.near(round.iter().map(|o| o.1), NEAR); for (p, i) in &l.of { out[*i as usize] = nearest(&round, *p, NEAR, |q, j| ([q.0, q.1, q.2].map(|v| (v / NEAR).floor() as i32), j)).unwrap_or(NONE); } }
+        }
+        out
     };
     match gem_matter::sheet::of(f) { Some(s) => s.keep(2, make), None => ALL[f as usize].get_or_init(make) }
 }
@@ -208,6 +208,7 @@ impl World {
         if near < f32::MAX { self.light_blade(near / reach); }
         let Some((tx, ty)) = self.floor_ahead(reach).filter(|_| !stopped) else { return };
         if self.shatter(tx, ty, EDGE_CRACKS) { return; }
+        if self.snow_dug(tx, ty) { return; }
         let hot = self.blade_sears();
         if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(1.); }
         else if self.bathes(tx, ty) {}
@@ -230,7 +231,9 @@ impl World {
             let eye = self.player.z + EYE_H - 0.1;
             let far = crate::nav::flight(&self.floor, (x, y, eye), face, -down, reach);
             let at = (x + face.cosine() * far, y + face.sine() * far);
-            return (far < reach && self.floor.tile(at.0, at.1).open() && (eye - down * far - self.floor.ground_at(at.0, at.1)).abs() < 0.05).then_some(at);
+            // Ground that is not level is looked at an eighth of a tile at a time: see `nav::flight`.
+            let near = if self.floor.lies_level(self.floor.idx(at.0, at.1)) { 0.05 } else { 0.05 + down / 8. };
+            return (far < reach && self.floor.tile(at.0, at.1).open() && (eye - down * far - self.floor.ground_at(at.0, at.1)).abs() < near).then_some(at);
         }
         (far < reach && far < crate::nav::ray(&self.floor, x, y, face, reach)).then(|| (x + face.cosine() * far, y + face.sine() * far))
     }

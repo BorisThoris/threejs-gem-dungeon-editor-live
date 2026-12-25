@@ -373,7 +373,7 @@ impl World {
     }
     /// Whether whoever this blow ends lies there as a body: a creature that comes apart, unless what it is made of runs, or so
     /// many are on their way down already.
-    pub(crate) fn lies_down(&self, f: Figure, blow: &crate::ether::Blow) -> bool {
+    pub(crate) fn falls_whole(&self, f: Figure, blow: &crate::ether::Blow) -> bool {
         blow.who.is_some_and(|w| parts(w.0) && w.0 != MobKind::Crown) && !gem_matter::anatomy(f).sets && self.lost.iter().filter(|l| l.limp.is_some() && !l.rests).count() < AT_ONCE
     }
     /// What is left of a creature goes down as one body, from where `sim.pose` says its parts are. What was struck off is not
@@ -383,7 +383,7 @@ impl World {
         let p = plan(f);
         let mine = |i: usize, hit: bool| !hit && !(p.slots[i].zone == gem_matter::Zone::Held && crate::ether::drops(f));
         let n = off.iter().filter(|(i, a)| mine(*i, *a)).count();
-        if (n as f32) < p.slots.len() as f32 * A_BODY || !self.lies_down(f, blow) { return false; }
+        if (n as f32) < p.slots.len() as f32 * A_BODY || !self.falls_whole(f, blow) { return false; }
         let mut body = Body::of(f, false, 0);
         off.retain(|(i, a)| { let mine = mine(*i, *a); if mine { body.put(p, *i, b.skin[*i]); body.inherits(b, *i); } !mine });
         let mut at: Vec<Part> = self.sim.pose.clone();

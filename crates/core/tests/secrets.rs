@@ -49,40 +49,71 @@ fn there_is_something_to_find_on_most_floors_and_never_too_much() {
     assert!(gems < n * 13 / 10 && worth < held * 0.2);
 }
 
-/// The floor that was generated has all of what it asks for in plain sight, and what is hidden is over and above that.
-#[test]
-fn nothing_the_way_on_needs_is_hidden() {
-    for w in worlds(SEEDS) {
-        let g = Floor::generate(w.seed, w.depth, Default::default());
-        let need = |f: &Floor| f.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Chest | ThingKind::Vein | ThingKind::Stairs | ThingKind::Plinth | ThingKind::Nest)).map(|t| (t.kind, t.x as i32, t.y as i32)).collect::<Vec<_>>();
-        // But for what stands behind bars, which is over and above it as well.
-        let caged = |t: &(ThingKind, i32, i32)| t.0 == ThingKind::Chest && w.floor.things.iter().any(|b| b.kind == ThingKind::Bars && (b.x - 0.5 - t.1 as f32).abs() + (b.y - 0.5 - t.2 as f32).abs() < 1.1);
-        assert_eq!(need(&w.floor).into_iter().filter(|t| !caged(t)).collect::<Vec<_>>(), need(&g), "seed {} depth {}", w.seed, w.depth);
-        assert_eq!((w.floor.toll, w.floor.free_gems), (g.toll, g.free_gems));
-        // Whoever could walk somewhere still can, but where a post, a coffer or a wonder stands by itself, and nobody can walk into a hollow.
-        let (a, b) = (w.floor.reachable(false), g.reachable(false));
-        let post = |i: usize| w.floor.things.iter().any(|t| matches!(t.kind, ThingKind::Post | ThingKind::Coffer | ThingKind::Wonder) && w.floor.idx(t.x, t.y) == i);
-        for i in 0..a.len() { assert!(a[i] || !b[i] || post(i), "seed {} depth {}: shut in", w.seed, w.depth); }
-        for h in &w.secrets.hollows { for c in &h.cells { assert!(!w.floor.tile(c.0 as f32 + 0.5, c.1 as f32 + 0.5).open()); } }
-    }
+// One floor at a time. Keep only the first diagnostic of each law, never a bank of worlds.
+// A named check still has its own outcome, even when one of the other laws fails.
+fn initial() -> &'static [Result<(), String>; 3] {
+    static CHECKS: std::sync::OnceLock<[Result<(), String>; 3]> = std::sync::OnceLock::new();
+    CHECKS.get_or_init(|| {
+        let floors = gem_asked::seeds(SEEDS).flat_map(|s| (1..=tuning::FLOORS).map(move |d| {
+            let g = Floor::generate(seed(s), d, Default::default());
+            (World::lab_on(g.clone()), g)
+        }));
+        gem_asked::inspect(floors, [way, hollows, seams])
+    })
+}
+macro_rules! check {
+    ($condition:expr) => { if !$condition { return Err(stringify!($condition).to_string()); } };
+    ($condition:expr, $($why:tt)+) => { if !$condition { return Err(format!($($why)+)); } };
+}
+fn way((w, g): &(World, Floor)) -> Result<(), String> {
+    let need = |f: &Floor| f.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Chest | ThingKind::Vein | ThingKind::Stairs | ThingKind::Plinth | ThingKind::Nest)).map(|t| (t.kind, t.x as i32, t.y as i32)).collect::<Vec<_>>();
+    // But for what stands behind bars, which is over and above it as well.
+    let caged = |t: &(ThingKind, i32, i32)| t.0 == ThingKind::Chest && w.floor.things.iter().any(|b| b.kind == ThingKind::Bars && (b.x - 0.5 - t.1 as f32).abs() + (b.y - 0.5 - t.2 as f32).abs() < 1.1);
+    let (after, before) = (need(&w.floor).into_iter().filter(|t| !caged(t)).collect::<Vec<_>>(), need(g));
+    check!(after == before, "seed {} depth {}: {after:?} != {before:?}", w.seed, w.depth);
+    check!((w.floor.toll, w.floor.free_gems) == (g.toll, g.free_gems), "seed {} depth {}: changed toll or gems", w.seed, w.depth);
+    // Whoever could walk somewhere still can, but where a post, a coffer or a wonder stands by itself, and nobody can walk into a hollow.
+    let (a, b) = (w.floor.reachable(false), g.reachable(false));
+    let post = |i: usize| w.floor.things.iter().any(|t| matches!(t.kind, ThingKind::Post | ThingKind::Coffer | ThingKind::Wonder) && w.floor.idx(t.x, t.y) == i);
+    for i in 0..a.len() { check!(a[i] || !b[i] || post(i), "seed {} depth {}: shut in", w.seed, w.depth); }
+    for h in &w.secrets.hollows { for c in &h.cells { check!(!w.floor.tile(c.0 as f32 + 0.5, c.1 as f32 + 0.5).open()); } }
+    Ok(())
 }
 
-#[test]
-fn a_hollow_is_shut_all_round_and_the_map_has_room_for_it() {
-    for w in worlds(SEEDS) {
-        let f = &w.floor;
-        for h in &w.secrets.hollows {
-            for c in &h.cells { for k in 0..9 {
-                let p = (c.0 + k % 3 - 1, c.1 + k / 3 - 1);
-                assert!(f.tiles[(p.1 * f.w + p.0) as usize] == Tile::Wall && f.door_at[(p.1 * f.w + p.0) as usize] < 0, "seed {} depth {}", w.seed, w.depth);
-            } }
-            let c = h.cells[0];
-            assert!((2..=tuning::secrets::FLANKED).any(|k| f.tile((c.0 - h.out.0 * k) as f32 + 0.5, (c.1 - h.out.1 * k) as f32 + 0.5).open()));
-            // It is not cracked, so no lens and no eye finds it.
-            assert!(w.building.weak_at(h.seam.0, h.seam.1).is_none());
-        }
+fn hollows((w, _): &(World, Floor)) -> Result<(), String> {
+    let f = &w.floor;
+    for h in &w.secrets.hollows {
+        for c in &h.cells { for k in 0..9 {
+            let p = (c.0 + k % 3 - 1, c.1 + k / 3 - 1);
+            check!(f.tiles[(p.1 * f.w + p.0) as usize] == Tile::Wall && f.door_at[(p.1 * f.w + p.0) as usize] < 0, "seed {} depth {}", w.seed, w.depth);
+        } }
+        let c = h.cells[0];
+        check!((2..=tuning::secrets::FLANKED).any(|k| f.tile((c.0 - h.out.0 * k) as f32 + 0.5, (c.1 - h.out.1 * k) as f32 + 0.5).open()));
+        // It is not cracked, so no lens and no eye finds it.
+        check!(w.building.weak_at(h.seam.0, h.seam.1).is_none());
     }
+    Ok(())
 }
+
+fn seams((w, _): &(World, Floor)) -> Result<(), String> {
+    let deepest = w.floor.rooms.iter().map(|r| r.dist).max().unwrap() as f32;
+    for s in &w.secrets.seams {
+        let t = &w.floor.things[s.thing];
+        let o = t.out();
+        check!(belongs(&w.floor, Ore::of(t), t.x - o.0 * 0.52, t.y - o.1 * 0.52, t.room, deepest), "{t:?}");
+        let back = (t.x - o.0 * 0.6, t.y - o.1 * 0.6);
+        check!(w.floor.tile(back.0, back.1) == Tile::Wall && w.floor.tile(t.x, t.y).open());
+        check!(w.building.weak_at(back.0 as i32, back.1 as i32).is_none());
+    }
+    Ok(())
+}
+
+/// The floor that was generated has all of what it asks for in plain sight, and what is hidden is over and above that.
+#[test]
+fn nothing_the_way_on_needs_is_hidden() { initial()[0].as_ref().unwrap(); }
+
+#[test]
+fn a_hollow_is_shut_all_round_and_the_map_has_room_for_it() { initial()[1].as_ref().unwrap(); }
 
 #[test]
 fn a_hollow_sounds_hollow_and_opens_and_what_was_in_it_can_be_had() {
@@ -112,7 +143,8 @@ fn a_hollow_sounds_hollow_and_opens_and_what_was_in_it_can_be_had() {
             for _ in 0..12 { if w.secrets.hollows[k].open { break; } hit(&mut w); }
             let h = w.secrets.hollows[k].clone();
             assert!(h.open, "it takes too much");
-            for c in &h.cells { assert!(w.floor.reachable(false)[w.floor.idx(c.0 as f32 + 0.5, c.1 as f32 + 0.5)]); }
+            let reachable = w.floor.reachable(false);
+            for c in &h.cells { assert!(reachable[w.floor.idx(c.0 as f32 + 0.5, c.1 as f32 + 0.5)]); }
             let want = match h.holds { What::Gem => Some(ThingKind::Gem), What::Key => Some(ThingKind::Key), What::Item(_) => Some(ThingKind::Drop), What::Charges(_) => Some(ThingKind::Charges), _ => None };
             if let Some(k) = want { assert!(w.floor.things[had..].iter().any(|t| t.kind == k), "{k:?} is missing"); }
             assert!(w.floor.things[had..].iter().any(|t| t.kind == ThingKind::Bones));
@@ -246,6 +278,36 @@ fn a_flame_leans_to_a_crack_until_it_is_open() {
 }
 
 #[test]
+fn a_wall_that_hides_a_way_draws_the_air_and_freezes_at_its_foot_while_the_lamp_is_low() {
+    let rime = |w: &World, x: f32, y: f32| (-3..=3).flat_map(|a| (-3..=3).map(move |b| (a, b))).map(|(a, b)| w.traces.at(gem_core::traces::Trace::Rime, x + a as f32 * 0.12, y + b as f32 * 0.12)).max().unwrap();
+    let mut n = 0;
+    for mut w in worlds(30) {
+        let Some((i, c, f)) = w.floor.doors.iter().enumerate().find_map(|(i, d)| {
+            let (c, s) = (d.center(), if d.across { (1., 0.) } else { (0., 1.) });
+            let f = [-1., 1.].map(|k| (c.0 + s.0 * k, c.1 + s.1 * k)).into_iter().find(|f| w.floor.tile(f.0, f.1).open())?;
+            (d.kind == DoorKind::Crack && d.open == 0. && !w.door_overgrown(d)).then_some((i, c, f))
+        }) else { continue };
+        let foot = (c.0 + (f.0 - c.0) * 0.6, c.1 + (f.1 - c.1) * 0.6);
+        w.mobs.clear();
+        put(&mut w, f.0, f.1, c);
+        let to = w.draught(f.0, f.1);
+        assert!(to.0 * (c.0 - f.0) + to.1 * (c.1 - f.1) > 0.3, "door {i}: {to:?}");
+        // The lamp up and full: nothing. Down: frost, and with the lamp up again it goes.
+        let stand = |w: &mut World, up: bool, s: f32| for _ in 0..(s * 60.) as u32 { (w.player.oil, w.player.lamp_up, w.player.raise, w.player.lives) = (if up { 90. } else { 12. }, up, up as u8 as f32, 9); put(w, f.0, f.1, c); w.step(&Input { aim: Some(w.player.face), ..Default::default() }); };
+        stand(&mut w, true, 2.);
+        assert!(!w.sees_cracks());
+        let bare = rime(&w, foot.0, foot.1);
+        stand(&mut w, false, 3.);
+        assert!(w.sees_cracks());
+        let cold = rime(&w, foot.0, foot.1);
+        assert!(bare < 40 && cold > 90, "door {i} of floor {}: {bare}, then {cold}", w.depth);
+        n += 1;
+        if n == 4 { break; }
+    }
+    assert!(n >= 3, "{n}");
+}
+
+#[test]
 fn what_is_in_a_thing_is_heard_and_comes_out_of_it_once() {
     // Kicked, and struck with a blade: a kick may well be the end of it, and what was in it comes out of it as well.
     for kind in ["Statue", "Pillar", "Crate", "Barrel"] { for kick in [true, false] {
@@ -309,19 +371,7 @@ fn a_slip_tells_the_truth() {
 }
 
 #[test]
-fn ore_is_where_it_has_a_reason_to_be() {
-    for w in worlds(SEEDS) {
-        let deepest = w.floor.rooms.iter().map(|r| r.dist).max().unwrap() as f32;
-        for s in &w.secrets.seams {
-            let t = &w.floor.things[s.thing];
-            let o = t.out();
-            assert!(belongs(&w.floor, Ore::of(t), t.x - o.0 * 0.52, t.y - o.1 * 0.52, t.room, deepest), "{t:?}");
-            let back = (t.x - o.0 * 0.6, t.y - o.1 * 0.6);
-            assert!(w.floor.tile(back.0, back.1) == Tile::Wall && w.floor.tile(t.x, t.y).open());
-            assert!(w.building.weak_at(back.0 as i32, back.1 as i32).is_none());
-        }
-    }
-}
+fn ore_is_where_it_has_a_reason_to_be() { initial()[2].as_ref().unwrap(); }
 
 /// Every way of digging gets out what it says, no two the same, never more than there was, and never again.
 #[test]

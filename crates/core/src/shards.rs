@@ -68,9 +68,9 @@ pub(crate) struct Block { id: u32, at: V, turn: R, cuts: Slices, reach: f32, v: 
 struct Touch { r: V, n: V, deep: f32, jn: f32, back: f32, v: V, who: u32, rubs: f32 }
 
 pub(crate) const G: f32 = 14.;
-/// A grain of something made of bigger ones weighs so much more. Of something made of finer ones it weighs less, by the face it
-/// covers: it is only a skin, and is no heavier for being looked at from near.
-fn big(p: &Plan) -> f32 { let k = p.grain / GRAIN; if k < 1. { k * k } else { k.raised(3) } }
+/// A grain of something made of bigger ones weighs so much more, and of finer ones so much less. What is carried weighs less only by
+/// the face it covers: it was made finer to be looked at from near, and is no lighter for that.
+fn big(f: Figure, p: &Plan) -> f32 { let k = p.grain / GRAIN; if k < 1. && gem_matter::carried(f) { k * k } else { k.raised(3) } }
 /// A turn about an axis, `s` seconds of `spin`.
 fn turned(spin: V, s: f32) -> R {
     let a = spin.len() * s;
@@ -96,7 +96,7 @@ impl Shard {
     pub(crate) fn of(f: Figure, b: &Body, held: &[usize], parts: &[Part], frame: R) -> Option<(Shard, V)> {
         let p = plan(f);
         // Every grain is gone through once for each of three things, and a falling hall has many thousands: so nothing is asked twice.
-        let big = big(p);
+        let big = big(f, p);
         // Leaves give way: a crown lies on its boughs. What is nothing but leaves lies on those.
         let leafy = held.iter().all(|i| p.slots[*i].thin);
         let mut at: Vec<(V, f32, bool)> = Vec::with_capacity(held.len());
@@ -397,11 +397,11 @@ pub fn strains(f: Figure, b: &Body, roof: f32) -> Vec<f32> {
 /// bigger grains it is fewer; and of what is small it is no more than a share.
 pub(crate) fn bites(f: Figure, all: f32) -> f32 { (BITE / (plan(f).grain / GRAIN).larger(1.).raised(3)).smaller(BITE_MOST * all) }
 /// What one weighs when whole, in grains of stone: the ones inside of what is solid stand for more than themselves.
-pub fn made_weight(f: Figure) -> f32 { let p = plan(f); big(p) * p.slots.iter().map(|s| s.stuff.weighs() * if s.core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
+pub fn made_weight(f: Figure) -> f32 { let p = plan(f); big(f, p) * p.slots.iter().map(|s| s.stuff.weighs() * if s.core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
 /// And what is left of one.
-pub fn weight(f: Figure, b: &Body) -> f32 { let p = plan(f); big(p) * held(b).map(|i| b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
+pub fn weight(f: Figure, b: &Body) -> f32 { let p = plan(f); big(f, p) * held(b).map(|i| b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
 /// The same for one that has no body of its own yet.
-pub fn whole(f: Figure) -> f32 { let p = plan(f); big(p) * p.slots.iter().map(|s| s.stuff.weighs() * if s.core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
+pub fn whole(f: Figure) -> f32 { let p = plan(f); big(f, p) * p.slots.iter().map(|s| s.stuff.weighs() * if s.core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
 
 impl World {
     fn dice(&self, id: u32) -> Rng { Rng::named(self.seed ^ id.wrapping_mul(0x9e37_79b1), "shard") }
@@ -532,6 +532,9 @@ impl World {
     /// Whether it is still what it was: any of its far end is joined to what it stands on or hangs by, and so can carry
     /// something, or keep it in. `sim.pose` has it as it stands.
     pub(crate) fn stands_up(&self, f: Figure, b: &Body) -> bool {
+        // A rope holds from end to end or not at all.
+        if crate::ropes::is_rope(f) { return crate::ropes::whole(f, b); }
+        if f == Figure::Cleat && !crate::ropes::whole(f, b) { return false; }
         // Bars are held at both ends: they are in the way for as long as anything reaches from the sill to the lintel.
         let both = crate::cages::hangs(f);
         let p = plan(f);
@@ -600,7 +603,7 @@ impl World {
     fn sent(&mut self, f: Figure, b: &mut Body, parts: &[Part], frame: R, of: &[usize], push: V, worn: u8) {
         let p = plan(f);
         let low = of.iter().map(|i| spot(p, parts, *i).2).fold(f32::MAX, Alike::smaller);
-        let weighs: f32 = big(p) * of.iter().map(|i| b.skin[*i].stuff.weighs()).sum::<f32>();
+        let weighs: f32 = big(f, p) * of.iter().map(|i| b.skin[*i].stuff.weighs()).sum::<f32>();
         // What weighs less than nothing does not go over: it goes.
         if weighs > LIGHT * 2. && low > 0.2 {
             // It sits on what it was part of until it is over the edge of that.
@@ -1249,9 +1252,10 @@ impl World {
         let harm = |v: f32| ((s.mass / WHOLE).sqrt() * v * 1.6).round().clamp(1., 8.) as i32;
         let f = if s.of.breaks() == Breaks::Shatters { Force::EDGE } else { Force { weight: (s.mass / HURTS).clamp(1., 3.), ..Force::BLUNT } };
         let mut struck = false;
-        if !s.yours && on(self.player.x, self.player.y, self.player.z, 0.2, 1.6).is_some_and(|v| s.mass * v > HURTS_YOU) {
+        let under = if s.yours { 0 } else { self.those(|p| on(p.x, p.y, p.z, 0.2, 1.6).is_some_and(|v| s.mass * v > HURTS_YOU)) };
+        if under != 0 {
             struck = true;
-            self.felled_on(match s.of.breaks() { Breaks::Blocks => "falling stone", Breaks::Splinters => "falling timber", _ => "something that fell" }, x, y, Strike::of(f, s.of, 1.7));
+            self.each_of(under, |w| { w.felled_on(match s.of.breaks() { Breaks::Blocks => "falling stone", Breaks::Splinters => "falling timber", _ => "something that fell" }, x, y, Strike::of(f, s.of, 1.7)); });
         }
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| m.fightable() && !m.gone && m.mode != Mode::Dead && m.h < 1.2 && !matches!(m.kind, MobKind::Warden | MobKind::Crown)) {
@@ -1311,7 +1315,8 @@ impl World {
             let Some(s) = &mut l.shard else { continue };
             let g = self.floor.ground_at(at.0, at.1);
             if s.hinge.is_some() || s.keeps() || !l.rests && l.v.len() > 1. || s.tie.is_some() || s.falls < 1. && at.2 - s.foot() > HEAD { continue; }
-            let near = |x: f32, y: f32| (x - at.0).hypotenuse(y - at.1) < s.reach + 0.4;
+            let reach = s.reach + 0.4;
+            let near = |x: f32, y: f32| (x - at.0).hypotenuse(y - at.1) < reach;
             // How far out of it, and which way, somebody of that width and height has to go. What is all over their head is in nobody's way.
             let out = |s: &Shard, x: f32, y: f32, z: f32, r: f32, tall: f32| {
                 // Its height counts from the ground it is over, theirs from the world's.
@@ -1328,16 +1333,18 @@ impl World {
             };
             let mut push = V::default();
             let mut leant = false;
-            let (px, py, pz, tall) = (self.player.x, self.player.y, self.player.z, TALL);
-            if near(px, py) && let Some((nx, ny, deep)) = out(s, px, py, pz, crate::tuning::PLAYER_R * 0.8, tall) {
-                let to = (px + nx * deep.smaller(0.08), py + ny * deep.smaller(0.08));
-                if !nav::bumps_at(&self.floor, (to.0, to.1, self.player.z), crate::tuning::PLAYER_R * 0.9, crate::heights::HEAD, &self.sim.walk) { (self.player.x, self.player.y) = to; }
-            }
-            // Held between it and a wall one does not move, and leans on it all the same: it counts where one wants to go.
-            if near(px, py) && let Some((nx, ny, _)) = out(s, px, py, pz, crate::tuning::PLAYER_R * 1.4, tall) {
-                let into = -(self.sim.wants.0 * nx + self.sim.wants.1 * ny);
-                if into > 0.3 { (leant, s.yours) = (true, true); push = push - V(nx, ny, 0.) * into.smaller(3.); }
-            }
+            self.each(|w| {
+                let (px, py, pz, tall) = (w.player.x, w.player.y, w.player.z, TALL);
+                if near(px, py) && let Some((nx, ny, deep)) = out(s, px, py, pz, crate::tuning::PLAYER_R * 0.8, tall) {
+                    let to = (px + nx * deep.smaller(0.08), py + ny * deep.smaller(0.08));
+                    if !nav::bumps_at(&w.floor, (to.0, to.1, w.player.z), crate::tuning::PLAYER_R * 0.9, crate::heights::HEAD, &w.sim.walk) { (w.player.x, w.player.y) = to; }
+                }
+                // Held between it and a wall one does not move, and leans on it all the same: it counts where one wants to go.
+                if near(px, py) && let Some((nx, ny, _)) = out(s, px, py, pz, crate::tuning::PLAYER_R * 1.4, tall) {
+                    let into = -(w.sim.wants.0 * nx + w.sim.wants.1 * ny);
+                    if into > 0.3 { (leant, s.yours) = (true, true); push = push - V(nx, ny, 0.) * into.smaller(3.); }
+                }
+            });
             for m in self.mobs.iter_mut().filter(|m| m.h < 0.4 && !m.gone && !matches!(m.mode, Mode::Dead | Mode::Sleep | Mode::Away) && near(m.x, m.y)) {
                 let Some((nx, ny, deep)) = out(s, m.x, m.y, m.z, m.girth().larger(0.15), plan(m.figure()).size.1) else { continue };
                 let to = (m.x + nx * deep.smaller(0.05), m.y + ny * deep.smaller(0.05));
@@ -1453,8 +1460,11 @@ impl World {
         let l = &mut self.lost[k];
         if let Some(s) = &mut l.shard {
             let k = (LIGHT * 3. / s.mass).sqrt().clamp(0.2, 1.);
+            // Whoever shoves at it in the same moment as somebody else adds to what they do, or takes from it.
+            let both = !self.party.alone() && s.yours && !l.rests && l.t == 0.;
+            let had = if both { (l.v, l.spin) } else { Default::default() };
             (l.rests, s.still, s.yours, l.t) = (false, 0., true, 0.);
-            (l.v, l.spin) = (V(face.cosine() * 4., face.sine() * 4., 1.2) * k, V(-face.sine(), face.cosine(), 0.) * (3. * k));
+            (l.v, l.spin) = (had.0 + V(face.cosine() * 4., face.sine() * 4., if both { 0. } else { 1.2 }) * k, had.1 + V(-face.sine(), face.cosine(), 0.) * (3. * k));
         }
         true
     }

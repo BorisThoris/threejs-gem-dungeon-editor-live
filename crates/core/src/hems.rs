@@ -91,8 +91,7 @@ impl World {
     pub(crate) fn hems_step(&mut self) {
         self.hems_seep();
         if self.hems.steams.is_empty() || !self.sim.beat.is_multiple_of(STEAMS_EVERY) { return; }
-        let (px, py) = (self.player.x, self.player.y);
-        let near: Vec<(f32, f32)> = self.hems.steams.iter().copied().filter(|s| (s.0 - px).hypotenuse(s.1 - py) < HEARD).collect();
+        let near: Vec<(f32, f32)> = self.hems.steams.iter().copied().filter(|s| self.party_near(s.0, s.1) < HEARD).collect();
         if near.is_empty() { return; }
         let (x, y) = near[(self.sim.beat / STEAMS_EVERY) as usize % near.len()];
         // Under a crust that has been carried off there is nothing any more.

@@ -51,8 +51,8 @@ pub struct Smoke {
     pub rev: u32, /// Of each kind, in tilefuls: all that ever came, and all that is gone again.
     pub came: [f64; KINDS], pub lost: [f64; KINDS],
     on: Vec<u32>, listed: Vec<bool>, moves: Vec<f32>, turn: u32, burns: bool,
-    front: Vec<Front>, struck: Vec<u32>, me: Lungs, warned: f32, bubbles: u32, /// 0 to 1: how much of what burns has come to the lantern's flame, and whether that has been said here.
-    tells: f32, told: bool, /// What has just come out, and hangs together yet.
+    front: Vec<Front>, struck: Vec<u32>, pub(crate) me: Lungs, pub(crate) warned: f32, bubbles: u32, /// 0 to 1: how much of what burns has come to the lantern's flame, and whether that has been said here.
+    pub(crate) tells: f32, pub(crate) told: bool, /// What has just come out, and hangs together yet.
     pub billows: Vec<crate::billows::Billow>,
 }
 // `rev` is for whoever draws it; `listed` is `on` the other way round, and `moves` is nothing between two moves: `lie_again` makes both.
@@ -301,23 +301,27 @@ impl World {
         self.smoke.turn += 1;
         if self.smoke.turn >= SMOKE_EVERY { self.smoke.turn = 0; self.gas_comes(); if self.smoke.any { self.gas_moves(); } }
         if !self.smoke.front.is_empty() { self.gas_burns(); }
-        if !self.smoke.burns { self.smoke.tells = 0.; }
+        if !self.smoke.burns { self.each(|w| w.smoke.tells = 0.); }
         if !self.smoke.any { return; }
-        if self.smoke.burns { self.gas_tells(); self.gas_meets_flames(); }
+        if self.smoke.burns { self.each(|w| w.gas_tells()); self.gas_meets_flames(); }
         self.gas_breathed();
     }
 
     /// Whatever burns gives smoke; and if it is something that hangs in the air itself, that too.
     fn gas_comes(&mut self) {
-        if self.fires.is_empty() && self.mobs.iter().all(|m| !m.burning()) && self.props.iter().all(|p| p.body.hot == 0) && self.lamp_soots() <= 0. && self.gathered_smokes().next().is_none() { return; }
+        let mut soots = false;
+        self.each(|w| soots |= w.lamp_soots() > 0.);
+        if self.fires.is_empty() && self.mobs.iter().all(|m| !m.burning()) && self.props.iter().all(|p| p.body.hot == 0) && !soots && self.gathered_smokes().next().is_none() { return; }
         let secs = SMOKE_EVERY as f32 * DT;
         let mut s = std::mem::take(&mut self.smoke);
         // The lantern: its smoke, and what is in it if that hangs in the air. As much as goes up is gone from it.
-        if self.lamp_soots() > 0. {
-            let i = self.floor.idx(self.player.x, self.player.y);
-            s.put(0, i, self.lamp_soots() * SMOKES * secs);
-            for k in (1..KINDS).filter(|k| HANGS[*k] == self.player.gear.fuel) { let up = s.put(k, i, LAMP_FUMES * self.player.raise * secs); self.player.oil = (self.player.oil - up * HOLDS / crate::tuning::gear::OIL_POURS).larger(0.); }
-        }
+        self.each(|w| {
+            if w.lamp_soots() > 0. {
+                let i = w.floor.idx(w.player.x, w.player.y);
+                s.put(0, i, w.lamp_soots() * SMOKES * secs);
+                for k in (1..KINDS).filter(|k| HANGS[*k] == w.player.gear.fuel) { let up = s.put(k, i, LAMP_FUMES * w.player.raise * secs); w.player.oil = (w.player.oil - up * HOLDS / crate::tuning::gear::OIL_POURS).larger(0.); }
+            }
+        });
         for (x, y, k) in self.gathered_smokes() { let i = self.floor.idx(x, y); s.put(0, i, k * 0.5 * SMOKES * secs); }
         for f in self.fires.iter().filter(|f| f.heat > 0.) {
             let i = (f.y * self.floor.w + f.x) as usize;
@@ -472,23 +476,26 @@ impl World {
     }
     fn gas_breathed(&mut self) {
         let (beat, secs) = (self.sim.beat, BREATH as f32 * DT);
-        if beat.is_multiple_of(BREATH) && self.phase == Phase::Play {
-            let (x, y, mut l) = (self.player.x, self.player.y, self.smoke.me);
-            let was = l.scald;
-            let (coughs, scalds) = self.gas_breath(&mut l, x, y, EYES, self.player.gear.armour(), secs);
-            let ill = self.gas_drawn(x, y, EYES, self.player.ill, secs);
-            self.smoke.me = l;
-            if coughs {
-                // Slowed, and heard. What they are doing they go on doing.
-                self.player.mire_until = self.player.mire_until.larger(self.time + COUGH_SLOWS);
-                self.emit(Ev::Cough, x, y, 1.);
-                self.noise(x, y, COUGH_HEARD, true);
-                self.say("You cannot breathe this. Get out of it, or let some air in.");
+        self.each(|w| {
+            if w.lies_down() { return; }
+            if beat.is_multiple_of(BREATH) && w.phase == Phase::Play {
+                let (x, y, mut l) = (w.player.x, w.player.y, w.smoke.me);
+                let was = l.scald;
+                let (coughs, scalds) = w.gas_breath(&mut l, x, y, EYES, w.player.gear.armour(), secs);
+                let ill = w.gas_drawn(x, y, EYES, w.player.ill, secs);
+                w.smoke.me = l;
+                if coughs {
+                    // Slowed, and heard. What they are doing they go on doing.
+                    w.player.mire_until = w.player.mire_until.larger(w.time + COUGH_SLOWS);
+                    w.emit(Ev::Cough, x, y, 1.);
+                    w.noise(x, y, COUGH_HEARD, true);
+                    w.say("You cannot breathe this. Get out of it, or let some air in.");
+                }
+                if ill > 0. { w.poison_me(ill, "fumes"); }
+                if was < 0.35 && l.scald >= 0.35 { w.say("The steam is scalding. Out of it."); }
+                if scalds { w.sear("steam", x, y); }
             }
-            if ill > 0. { self.poison_me(ill, "fumes"); }
-            if was < 0.35 && l.scald >= 0.35 { self.say("The steam is scalding. Out of it."); }
-            if scalds { self.sear("steam", x, y); }
-        }
+        });
         if !self.mobs.iter().any(|m| beat.wrapping_add(m.id * 3).is_multiple_of(BREATH) && !m.gone && breathes(m.figure())) { return; }
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| beat.wrapping_add(m.id * 3).is_multiple_of(BREATH) && !m.gone && m.mode != Mode::Dead && breathes(m.figure())) {
@@ -519,7 +526,7 @@ impl World {
     fn gas_tells(&mut self) {
         let (x, y, w) = (self.player.x, self.player.y, self.floor.w as usize);
         // It bubbles where it lies low and thick, one tile after another.
-        self.smoke.bubbles += 1;
+        self.smoke.bubbles += self.party_leads() as u32;
         if self.smoke.bubbles.is_multiple_of((BUBBLES / DT) as u32) {
             let near = |i: u32| { let i = i as usize; (((i % w) as f32 + 0.5 - x).hypotenuse((i / w) as f32 + 0.5 - y) < BUBBLES_FAR).then_some(i) };
             let low = |i: usize| (0..KINDS).filter(|k| airs(*k).fuel > 0. && airs(*k).rises < 0.2).map(|k| self.smoke.of_kind(k, i)).fold(0., Alike::larger);
@@ -556,14 +563,16 @@ impl World {
         let mut at: Vec<(f32, f32, f32, Spark)> = self.fires.iter().filter(|f| f.heat > 0.1).map(|f| (f.x as f32 + 0.5, f.y as f32 + 0.5, FLAME, self.lit_by(f.x, f.y))).collect();
         at.extend(self.floor.things.iter().filter(|t| !t.gone && is_alight(t)).map(|t| (t.x, t.y, if is_hung(t.kind) { TORCH } else { FLAME }, Spark::Stray)));
         at.extend(self.mobs.iter().filter(|m| !m.gone && m.burning()).map(|m| (m.x, m.y, FLAME, Spark::Stray)));
-        let (x, y) = (self.player.x, self.player.y);
-        if self.time < self.player.blade_lit_until { at.push((x, y, EYES - 0.1, Spark::You)); }
-        if self.smoke.turn == 0 { at.extend(self.pools.cells.iter().filter(|c| sears(c.stuff)).step_by(3).map(|c| { let p = self.pools.spot(c.at); (p.0, p.1, 0.1, Spark::Slag) })); }
-        if self.player.gear.cracked && self.player.lamp_up && self.player.oil > 0. {
-            let near = [(0., 0.), (WARNS, 0.), (-WARNS, 0.), (0., WARNS), (0., -WARNS)].iter().any(|d| crate::nav::clear(&self.floor, x, y, x + d.0, y + d.1, false) && self.gas_fuel(x + d.0, y + d.1, EYES - 0.1).larger(self.gas_fuel(x + d.0, y + d.1, 0.2)) > LIGHTS);
-            if !near { self.smoke.warned = f32::MAX; } else if self.smoke.warned == f32::MAX { self.smoke.warned = self.time; self.say("This air would burn, and your lantern's glass is cracked. Lower it, or keep out."); }
-            if near && self.time - self.smoke.warned > WARNED { at.push((x, y, EYES - 0.1, Spark::You)); }
-        }
+        self.each(|w| {
+            let (x, y) = (w.player.x, w.player.y);
+            if w.time < w.player.blade_lit_until { at.push((x, y, EYES - 0.1, Spark::You)); }
+            if w.smoke.turn == 0 && w.party_leads() { at.extend(w.pools.cells.iter().filter(|c| sears(c.stuff)).step_by(3).map(|c| { let p = w.pools.spot(c.at); (p.0, p.1, 0.1, Spark::Slag) })); }
+            if w.player.gear.cracked && w.player.lamp_up && w.player.oil > 0. {
+                let near = [(0., 0.), (WARNS, 0.), (-WARNS, 0.), (0., WARNS), (0., -WARNS)].iter().any(|d| crate::nav::clear(&w.floor, x, y, x + d.0, y + d.1, false) && w.gas_fuel(x + d.0, y + d.1, EYES - 0.1).larger(w.gas_fuel(x + d.0, y + d.1, 0.2)) > LIGHTS);
+                if !near { w.smoke.warned = f32::MAX; } else if w.smoke.warned == f32::MAX { w.smoke.warned = w.time; w.say("This air would burn, and your lantern's glass is cracked. Lower it, or keep out."); }
+                if near && w.time - w.smoke.warned > WARNED { at.push((x, y, EYES - 0.1, Spark::You)); }
+            }
+        });
         for (x, y, high, by) in at { if self.smoke.burns { self.gas_spark(x, y, high, by); } }
     }
     /// A flame at a height. If the air there burns, all of it goes that hangs together.
@@ -609,12 +618,14 @@ impl World {
             self.ignite_by(x, y, own, f.by);
             let in_it = |a: f32, b: f32| (a.floor(), b.floor()) == (x - 0.5, y - 0.5);
             let away = |a: f32, b: f32| if (a, b) == f.from { 0. } else { (b - f.from.1).arctangent2(a - f.from.0) };
-            if in_it(self.player.x, self.player.y) && self.phase == Phase::Play && self.time >= self.player.safe_until {
-                let (px, py) = (self.player.x, self.player.y);
-                let a = away(px, py);
-                self.sear(match f.by { Spark::You => "the air, that you set off", _ => "the air, going off" }, px - a.cosine(), py - a.sine());
-                (self.player.x, self.player.y, _) = crate::nav::slide(&self.floor, px, py, a.cosine() * FLASH_THROWS, a.sine() * FLASH_THROWS, 0.3, &self.sim.walk);
-            }
+            self.each(|w| {
+                if in_it(w.player.x, w.player.y) && w.phase == Phase::Play && w.time >= w.player.safe_until {
+                    let (px, py) = (w.player.x, w.player.y);
+                    let a = away(px, py);
+                    w.sear(match f.by { Spark::You => "the air, that you set off", _ => "the air, going off" }, px - a.cosine(), py - a.sine());
+                    (w.player.x, w.player.y, _) = crate::nav::slide(&w.floor, px, py, a.cosine() * FLASH_THROWS, a.sine() * FLASH_THROWS, 0.3, &w.sim.walk);
+                }
+            });
             if !self.mobs.iter().any(|m| in_it(m.x, m.y)) { continue; }
             let mut mobs = std::mem::take(&mut self.mobs);
             for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && in_it(m.x, m.y)) {
@@ -639,7 +650,7 @@ impl World {
     // ------------------------------------------------------------ caps
     /// A cap lets go: into the air, which carries it from there, and into the faces of those who stand in it already. True for
     /// the player.
-    pub(crate) fn gas_cap(&mut self, x: f32, y: f32) -> bool {
+    pub(crate) fn gas_cap(&mut self, x: f32, y: f32) -> u8 {
         self.gas_pour(Stuff::Fungus, x, y, CAP_HOLDS, CAP_EACH);
         let k = kind_of(Stuff::Fungus).expect("it does");
         let in_it = |w: &World, a: f32, b: f32| w.smoke.of_kind(k, w.floor.idx(a, b)) >= PUFF;
@@ -649,7 +660,7 @@ impl World {
             let swings = crate::ether::burnable(m.kind) && anatomy(m.figure()).organs.iter().any(|o| o.can == Can::Claw);
             if swings && m.fightable() && !matches!(m.mode, Mode::Sleep | Mode::Rise) && m.h < 1. && in_it(self, m.x, m.y) { self.mobs[i].reel(crate::tuning::growth::CHOKES * 0.6); }
         }
-        in_it(self, self.player.x, self.player.y)
+        self.those(|p| in_it(self, p.x, p.y))
     }
 }
 

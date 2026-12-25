@@ -10,12 +10,14 @@
 mod air;
 mod camera;
 mod caves;
+mod company;
 mod crowns;
 mod ether;
 mod flame;
 #[cfg(feature = "look")]
 pub mod fresh;
 mod fx;
+mod glide;
 mod gpu;
 mod grains;
 mod grass;
@@ -33,11 +35,13 @@ mod clouds;
 pub mod palette;
 mod haze;
 pub mod laid;
+mod fields;
 mod pages;
 mod joists;
 mod pools;
 mod places;
 mod cast;
+mod beside;
 mod lit;
 mod quality;
 mod roofs;
@@ -46,6 +50,7 @@ mod scene;
 mod sky;
 mod state;
 mod streams;
+mod thrown;
 
 use camera::{Camera, FAR, NEAR};
 use fx::Fx;
@@ -81,10 +86,12 @@ pub struct Renderer {
     pub shown: Vec<gem_core::ether::Grain>,
     /// How many grains the trees in sight may come to; 0 is what is right for this card.
     pub wood: u32,
-    atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, clouds: clouds::Sheet, scene: Scene, grains: Grains, fx: Fx, pools: Pools, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
+    atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, clouds: clouds::Sheet, crowns: crowns::Crowns, scene: Scene, grains: Grains, fx: Fx, pools: Pools, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
-    used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
-    pub lens: Lens, /// Which of `STEPS` the scene is drawn at, and who chooses while the player does not.
+    used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// Milliseconds a picture stood waiting for the window to take it: of the last one, and as it goes along. No work of ours.
+    stood: f32, stood_ms: f32, /// What the inspector has bodies and pools coloured by.
+    pub lens: Lens, /// What the rules move by steps, between two of them.
+    glide: glide::Glide, /// Which of `STEPS` the scene is drawn at, and who chooses while the player does not.
     step: usize, /// Pixels of the window to one of the scene's, all that may be chosen from (`quality::ways`) and what they were made for, and
     /// what was found the last time, until it is known among which it is.
     dot: u32, ways: Vec<Way>, made_for: (u32, u32, u32), kept: Option<(u32, usize, f32)>, /// Whether the screen is one that is held in the hand.
@@ -161,11 +168,12 @@ impl Renderer {
         let targets = gpu.targets(Way { dot: scale, step: 0 }.sizes((w, h), scale), None);
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
-            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), roofs: Default::default(),
-            ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., drift: (0., 0.), title: None, on_title: false,
-            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
+            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), crowns: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), roofs: Default::default(),
+            ether, hands: Hands::default(), cam: Camera::default(), grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
+            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), glide: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
         };
+        r.level.pages.most = if r.gpu.device.limits().max_texture_dimension_2d >= 4096 { pages::TALL } else { pages::MOST };
         r.offscreen();
         // In a browser what the title does not show is made while it is shown.
         #[cfg(not(target_arch = "wasm32"))]
@@ -261,7 +269,8 @@ impl Renderer {
     pub fn info(&self) -> String {
         let i = &self.gpu.info;
         let gpu = self.gpu.clock.as_ref().map_or(String::new(), |c| format!(", gpu {:.3} ms", c.ms));
-        format!("{} ({}), {:?}, light {:?}, quality {}, scene {}x{} x{}, {} draws, {} instances, cpu {:.3} ms{gpu}", i.name, i.backend, self.format, self.gpu.hdr, self.step, self.targets.grid.0, self.targets.grid.1, self.dot, self.draws, self.count, self.cpu_ms)
+        let stood = if self.surface.is_some() && cfg!(not(target_arch = "wasm32")) { format!(", waiting for the window {:.3} ms", self.stood_ms) } else { String::new() };
+        format!("{} ({}), {:?}, light {:?}, quality {}, scene {}x{} x{}, {} draws, {} instances, cpu {:.3} ms{gpu}{stood}", i.name, i.backend, self.format, self.gpu.hdr, self.step, self.targets.grid.0, self.targets.grid.1, self.dot, self.draws, self.count, self.cpu_ms)
     }
 
     /// Goes to the way of drawing the player has chosen, or else to the one the last frames call for. `gap`: seconds since the last of them.
@@ -332,6 +341,7 @@ impl Renderer {
         if changed { self.gpu.send_slabs(&self.level.slabs); }
         // A room or two at a time, those nearest first, so that no picture waits for the stones of a whole floor.
         let eye = world.map_or([0.; 2], |w| [w.player.x, w.player.y]);
+        self.level.pages.fields.grows(world.map_or(&[], |w| &w.green.tufts), world.map_or(0, |w| w.green.rev), dt);
         self.level.pages.fill(floor, eye, PAVES);
         self.gpu.send_pages(&mut self.level.pages);
         if let Some(slabs) = self.level.loose(world, floor, dt) { self.gpu.send_heaps(slabs); }
@@ -375,15 +385,15 @@ impl Renderer {
         self.cam.far = if floor.is_land() { sky::FAR_ABOVE } else { FAR };
         if settings.shake { self.cam.shake(self.fx.trauma * self.fx.trauma, self.time); }
 
+        self.glide.follow(world, alpha);
         let time = world.map_or(self.time, |w| w.time + alpha * gem_core::tuning::DT);
         let eye = self.cam.eye;
         let at = floor.idx(eye[0], eye[1]);
         let mix = floor.mix_at(at);
-        self.grade.toward(&if floor.is_land() { look::above(mix.main()) } else { look::mixed(&mix) }, if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
+        self.grade.toward(&if floor.is_land() { look::above(mix.main()) } else { look::under(world.map_or([look::DIM; 3], |w| thrown::light(floor, &w.lights, eye, |l| w.light_color(l)))) }, if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
         let outside = floor.under_sky(eye[0], eye[1]) as u8 as f32;
         self.outside += (outside - self.outside) * if new { 1. } else { 1. - (-dt * 6.).exp() };
         if self.grass.frame(world, &self.level, eye, dt) { self.gpu.send_blades(&self.grass.blades, &self.grass.anew); }
-        if let Some(w) = world.filter(|w| w.floor.under_sky(eye[0], eye[1])) { let l = &self.level; self.fx.open_air(w, eye, dt, |x, y| l.ground_at(x, y)); }
         else { self.fx.motes(world, floor, [eye[0], eye[1]], dt); }
         if let Some(w) = world { self.fx.glints(w, [eye[0], eye[1]], dt); self.fx.breath(w, eye, self.cam.fwd, dt); }
         self.fx.step(dt, floor, time);
@@ -391,7 +401,12 @@ impl Renderer {
         self.pools.frame(&self.gpu, floor, world, self.lens, dt);
         std::mem::swap(&mut self.scene.shown, &mut self.shown);
         if let Some(card) = self.roofs.follow(world, dt) { self.gpu.send_roofs(card); }
-        self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
+        let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), world.map_or(0.25, |w| w.sky.cloud)));
+        self.under_sky = up.is_some();
+        let mut day = up.unwrap_or_default();
+        let omens = world.filter(|_| up.is_some()).map_or([0.; 4], |w| sky::omens(&w.sky));
+        day.redden(omens[0]);
+        self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
         if let Some(w) = world { pools::wakes(w, &mut self.scene.marks); }
         if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
         self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_over(x, y)));
@@ -420,15 +435,11 @@ impl Renderer {
         self.bare = self.ahead(ui.screen, Some(floor), dt);
         let g = &self.grade;
         let [wind, fall, soak, warmth] = grass::weather(world, self.lens, settings.calm, settings.flashes);
-        let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), world.map_or(0.25, |w| w.sky.cloud)));
-        self.under_sky = up.is_some();
-        let mut day = up.unwrap_or_default();
-        let omens = world.filter(|_| up.is_some()).map_or([0.; 4], |w| sky::omens(&w.sky));
-        day.redden(omens[0]);
         // It is over in a second and a half; without flashes, and by less motion, there is none of it.
         if !self.bare { self.dazzled = sky::blink(self.dazzled, dt, self.ether.pouring()); }
         let dazzle = if up.is_some() && settings.flashes && !settings.calm { self.dazzled * self.dazzled * 1.8 * world.map_or(0., |w| w.sky.light()) } else { 0. };
         self.clouds.frame(&self.gpu, world.map(|w| &w.clouds), day.to);
+        for a in self.crowns.frame(world, &self.level, eye, day.to) { self.gpu.send_shade(self.crowns.texels(a)); }
         // Whoever wants nothing to stir sees them hang where they were when that began.
         let drift = world.map_or((0., 0.), |w| w.clouds.drift);
         if !settings.calm || up.is_none() { self.drift = drift; }
@@ -460,8 +471,7 @@ impl Renderer {
             under: self.scene.under,
             wind, fall, soak, warmth, gas: [self.haze.others as u8 as f32, (self.pools.lies || fall[3] > 0. || soak[0] > 0.) as u8 as f32, self.targets.sizes.air as f32, (self.step + 1 == STEPS.len()) as u8 as f32],
             clouds: [self.drift.0, self.drift.1, world.map_or(0., |w| w.clouds.shed), self.scale as f32 / self.dot as f32],
-            crowns: world.map_or([[0.; 4]; 32], |w| crowns::near(w, &self.level, eye, day.to, STEPS[self.step].crowns)),
-            fair: day.tints, ill: day.tints, omens, falls: world.map_or([[0.; 4]; 8], |w| sky::falls(w, eye, |x, y| self.level.ground_at(x, y))),
+            fair: day.tints, ill: day.tints, omens, falls: world.map_or([[0.; 4]; 8], |w| sky::falls(w, self.glide.star(w), eye, |x, y| self.level.ground_at(x, y))),
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;
@@ -469,7 +479,10 @@ impl Renderer {
         let counts = [self.scene.stamps.len(), self.scene.glows.len(), self.scene.marks.len(), self.hands.grips.len(), ui.quads.len()].map(|n| n as u32);
         self.show([a, b, c, d, grains], counts)?;
         #[cfg(not(target_arch = "wasm32"))]
-        { self.cpu_ms += (started.elapsed().as_secs_f32() * 1000. - self.cpu_ms) * 0.05; }
+        {
+            self.cpu_ms += (started.elapsed().as_secs_f32() * 1000. - self.stood - self.cpu_ms) * 0.05;
+            self.stood_ms += (self.stood - self.stood_ms) * 0.05;
+        }
         Ok(())
     }
 
@@ -518,19 +531,30 @@ impl Renderer {
 
     /// Onto the window.
     fn show(&mut self, at: [u64; 5], counts: [u32; 5]) -> Result<(), String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let asked = std::time::Instant::now();
         let shown = match (&self.surface, &self.offscreen) {
-            (Some((s, c)), _) => match s.get_current_texture() {
-                CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => Ok(t),
-                CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost => { s.configure(&self.gpu.device, c); return Ok(()); }
-                CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Occluded => return Ok(()),
-                CurrentSurfaceTexture::Validation => return Err("the window's surface was refused".into()),
-            },
+            (Some((s, c)), _) => {
+                let got = s.get_current_texture();
+                #[cfg(not(target_arch = "wasm32"))]
+                { self.stood = asked.elapsed().as_secs_f32() * 1000.; }
+                match got {
+                    CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => Ok(t),
+                    CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost => { s.configure(&self.gpu.device, c); return Ok(()); }
+                    CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Occluded => return Ok(()),
+                    CurrentSurfaceTexture::Validation => return Err("the window's surface was refused".into()),
+                }
+            }
             (None, Some(t)) => Err(t.create_view(&TextureViewDescriptor::default())),
             _ => return Err("nothing to draw to".into()),
         };
         let window = match &shown { Ok(t) => t.texture.create_view(&TextureViewDescriptor::default()), Err(v) => v.clone() };
         self.record(&window, at, counts);
+        #[cfg(not(target_arch = "wasm32"))]
+        let given = std::time::Instant::now();
         if let Ok(t) = shown { self.gpu.queue.present(t); }
+        #[cfg(not(target_arch = "wasm32"))]
+        { self.stood += given.elapsed().as_secs_f32() * 1000.; }
         Ok(())
     }
 
@@ -661,6 +685,9 @@ impl Renderer {
     /// Stops every pour at this share of its way, for pictures and for timing; None lets them run.
     pub fn hold(&mut self, share: Option<f32>) { self.ether.hold = share; }
 
+    /// Stays until the graphics card has finished all it was given.
+    pub fn card_done(&self) { let _ = self.gpu.device.poll(PollType::wait_indefinitely()); }
+
     /// The last frame as RGBA, when there is no window. Waits for the graphics card.
     pub fn read_pixels(&mut self) -> (u32, u32, Vec<u8>) {
         let Some(t) = &self.offscreen else { return (0, 0, vec![]) };
@@ -705,7 +732,7 @@ mod tests {
         use crate::gpu::Globals;
         use std::mem::offset_of;
         macro_rules! at { ($($f:ident),+) => { vec![$((stringify!($f).trim_end_matches('_'), offset_of!(Globals, $f))),+] } }
-        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, gas, clouds, crowns, fair, ill, omens, falls);
+        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, gas, clouds, fair, ill, omens, falls);
         let module = naga::front::wgsl::parse_str(include_str!("shaders/common.wgsl")).unwrap();
         let (members, span) = module.types.iter().find_map(|(_, t)| match &t.inner { naga::TypeInner::Struct { members, span } if t.name.as_deref() == Some("Globals") => Some((members, *span)), _ => None }).unwrap();
         let theirs: Vec<(&str, usize)> = members.iter().map(|m| (m.name.as_deref().unwrap().trim_end_matches('_'), m.offset as usize)).collect();

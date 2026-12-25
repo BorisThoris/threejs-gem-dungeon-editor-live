@@ -62,13 +62,15 @@ fn the_way_on_is_always_open_and_the_door_is_fair() {
             for d in &f.doors { let (a, b) = d.center(); assert!((a - x).hypot(b - y) > 1.5, "{:?} on the doorstep; {at}", c.stuff); }
             if bank::sears(c.stuff) { bad[i] = true; }
         }
-        for m in &f.made { for i in 0..f.tiles.len() { if m.what == Made::Cistern && f.room_at[i] == m.room as i16 && f.tiles[i] == Tile::Water { bad[i] = true; } } }
+        for m in f.made.iter().filter(|m| m.what == Made::Cistern) { for i in 0..f.tiles.len() { if f.room_at[i] == m.room as i16 && f.tiles[i] == Tile::Water { bad[i] = true; } } }
         // With every one of those a wall, from every door of the room to every other, and to what is worth having.
+        let (mut seen, mut q) = (vec![false; f.tiles.len()], Vec::new());
         for m in &f.made {
             let clear = |i: usize| f.room_at[i] == m.room as i16 && f.flags[i] & SOLID == 0 && !bad[i];
             let ways: Vec<usize> = f.doors.iter().filter(|d| d.kind != DoorKind::Crack).filter_map(|d| { let (x, y) = d.center(); [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().map(|(a, b)| f.idx(x + a, y + b)).find(|&i| clear(i)) }).collect();
             let Some(&first) = ways.first() else { panic!("no dry door; {at}") };
-            let (mut seen, mut q) = (vec![false; f.tiles.len()], vec![first]);
+            seen.fill(false);
+            q.push(first);
             seen[first] = true;
             while let Some(i) = q.pop() { for d in [1, -1, f.w, -f.w] { let n = (i as i32 + d) as usize; if n < seen.len() && !seen[n] && clear(n) { seen[n] = true; q.push(n); } } }
             assert!(ways.iter().all(|&i| seen[i]), "a door cut off; {at}");
@@ -308,20 +310,30 @@ fn harm(seed: u32, what: Made, deed: impl Fn(&mut World) -> bool) -> Option<(usi
     let had: Vec<(u32, i32)> = w.mobs.iter().map(|m| (m.id, m.hp)).collect();
     if !deed(&mut w) { return None; }
     // Whoever did it stands there and does nothing more: they come, or they do not, and only the room can hurt them.
+    let full = gem_asked::full();
     let mut hurt = vec![false; had.len()];
-    for _ in 0..720 { w.player.lives = 9; w.step(&Input::default()); for (h, (id, hp)) in hurt.iter_mut().zip(&had) { *h |= w.mobs.iter().find(|m| m.id == *id).is_none_or(|m| m.hp < *hp || m.body.hot > 0); } }
+    for _ in 0..720 {
+        w.player.lives = 9;
+        w.step(&Input::default());
+        for (h, (id, hp)) in hurt.iter_mut().zip(&had) {
+            if !*h { *h = w.mobs.iter().find(|m| m.id == *id).is_none_or(|m| m.hp < *hp || m.body.hot > 0); }
+        }
+        // Once every sleeper was hurt, none can become "never hurt" later.
+        if !full && hurt.iter().all(|h| *h) { break; }
+    }
     Some((had.len(), hurt.iter().filter(|h| **h).count()))
 }
 fn asleep_near(w: &World, p: (f32, f32)) -> (f32, f32) { w.mobs.iter().map(|m| (m.x, m.y)).min_by(|a, b| (a.0 - p.0).hypot(a.1 - p.1).total_cmp(&(b.0 - p.0).hypot(b.1 - p.1))).unwrap() }
 #[test]
 fn one_push_in_the_kitchen_or_the_oil_store_reaches_who_sleeps_there() {
-    let kitchen: Vec<_> = (0..60).filter_map(|s| harm(s * 100, Made::Kitchen, |w| { let i = thing(w, ThingKind::Cauldron); let to = asleep_near(w, at(w, i)); push(w, i, to) })).collect();
-    let store: Vec<_> = (0..60).filter_map(|s| harm(s * 100, Made::Oilstore, |w| {
+    let kitchen: Vec<_> = gem_asked::seeds(60).filter_map(|s| harm(s * 100, Made::Kitchen, |w| { let i = thing(w, ThingKind::Cauldron); let to = asleep_near(w, at(w, i)); push(w, i, to) })).collect();
+    let store: Vec<_> = gem_asked::seeds(60).filter_map(|s| harm(s * 100, Made::Oilstore, |w| {
         let l = w.floor.made.iter().find(|m| m.what == Made::Oilstore).unwrap().lies.clone();
         let near = |w: &World, i: usize| { let p = at(w, i); (p.0 - l[0].x).hypot(p.1 - l[0].y) };
         let i = (0..w.floor.things.len()).filter(|&i| w.floor.things[i].kind == ThingKind::Brazier && w.floor.things[i].on).min_by(|a, b| near(w, *a).total_cmp(&near(w, *b))).unwrap();
         push(w, i, (l.last().unwrap().x, l.last().unwrap().y))
     })).collect();
     println!("kitchen {kitchen:?}\nstore {store:?}");
+    if !gem_asked::all("the share of sleepers harmed across 60 kitchens and 60 stores") { return; }
     for of in [kitchen, store] { assert!(of.len() >= 27 && of.iter().filter(|h| h.1 > 0).count() * 2 > of.len(), "{of:?}"); }
 }

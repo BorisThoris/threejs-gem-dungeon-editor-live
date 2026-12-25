@@ -17,6 +17,7 @@ use crate::wounds::Bites;
 use gem_matter::Stuff;
 use std::fmt::{Debug, Write};
 
+pub mod party;
 /// Steps between two marks: how finely a tape can say where it parts.
 pub const EVERY: u32 = 60;
 /// Goes up when `sums` counts anything otherwise: marks made by another count say nothing about this one's.
@@ -45,7 +46,8 @@ impl Start {
 pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>), FaceCrown, ClimbOut, ContinueCycle, /// How much of a wound the player is to feel.
     Wounds(Bites), /// What is done at a forge, an anvil or lit coals: `craft::Work`.
     Mend, Bind(Stuff), Glow, Snuff, Mould(Stuff), Heat, /// Places stay as they are left in this run: said once, before its first step.
-    Stays }
+    Stays, /// Another run at once, when this one is over, for all who are here.
+    Anew(u32) }
 impl Between {
     pub fn on(&self, w: &mut World) {
         match self {
@@ -64,6 +66,7 @@ impl Between {
             Between::Mould(s) => { let _ = w.work_bench(Work::Mould(*s)); }
             Between::Heat => { let _ = w.work_bench(Work::Heat); }
             Between::Stays => w.set_stays(true),
+            Between::Anew(seed) => w.party_anew(*seed),
         }
     }
     fn write(&self, o: &mut String) {
@@ -83,6 +86,7 @@ impl Between {
             Between::Mould(s) => write!(o, "do mould {s:?}"),
             Between::Heat => write!(o, "do heat"),
             Between::Stays => write!(o, "do stays"),
+            Between::Anew(seed) => write!(o, "do anew {seed}"),
         };
     }
     fn read(s: &str) -> Option<Between> {
@@ -104,9 +108,13 @@ impl Between {
             "mould" => Between::Mould(crate::craft::named(of)?),
             "heat" => Between::Heat,
             "stays" => Between::Stays,
+            "anew" => Between::Anew(of.parse().ok()?),
             _ => return None,
         })
     }
+    /// The words of it on a tape after `do `, for whoever sends it to somebody; and back, from anybody.
+    pub fn text(&self) -> String { let mut o = String::new(); self.write(&mut o); o.split_off(3) }
+    pub fn from_text(s: &str) -> Option<Between> { Between::read(s).filter(|b| b.text() == s) }
 }
 
 /// An `Input` to the bit, so that two can be told apart.
@@ -418,10 +426,12 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 /// they are private to their modules: which body a grain is climbing onto, how pieces and lost weapons tumble (a piece is only counted), how
 /// fast furniture sinks, which way round a creature circles, oil about to drip, what the player let loose a moment ago (`fate`), whether a door's leaf is lit, and the place at
 /// which pools, growth and marks go on. Those show in what is here as soon as they do anything, so at worst a parting is named a mark late.
-pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
+/// What stands in the world, as numbers. Of a party, of everybody in it: see `party::sums`.
+pub fn sums(w: &World) -> Vec<(&'static str, u64)> { crate::party::sums(w, sums_one) }
+fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pair, pools: _, props: _, lost: _, lying: _, bowled, stores, met: _, fallen, growth: _, roots, life, sky, stars, gathered: _, snow: _, lake: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
+    let World { party: _, seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pair, pools: _, props: _, lost: _, lying: _, bowled, stores, met: _, fallen, growth: _, roots, life, sky, stars, gathered: _, snow: _, lake: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
         clouds,
         hems,
         streams,
@@ -557,7 +567,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
         part("snow", &|h| if sky.on { h.n(w.snow.all); h.f(&[w.snow.peak]); for r in &w.snow.roofs.all { h.n(r.tile as u64); for f in r.on { h.n(crate::snow::shown(f) as u64); } } for l in &w.snow.loads { h.n(l.id as u64); h.n(crate::snow::shown(l.on) as u64); } for c in &w.snow.caps { h.n(c.thing as u64); h.n(crate::snow::shown(c.on) as u64); } }),
         part("litter", &|h| if sky.on { h.n(w.litter.all); }),
         part("clouds", &|h| { for g in &clouds.grains { h.n(*g as u64); } for l in &clouds.load { h.n(*l as u64); } for c in clouds.charge.iter().chain(&clouds.warm) { h.n(*c as u64); } h.n(clouds.air as u64); h.f(&[clouds.waits()]); h.f(&[clouds.drift.0, clouds.drift.1]); }),
-        part("green", &|h| for t in &green.tufts { h.n(t.sort as u64); h.f(&[t.high, t.full, t.worn, t.burnt]); }),
+        part("green", &|h| { for t in &green.tufts { h.n(t.sort as u64); h.f(&[t.high, t.full, t.worn, t.burnt]); } for t in &green.touched { h.n(t.tile as u64); h.n(t.cut); h.n(t.flat); } }),
         part("roots", &|h| for r in &roots.runs {
             h.i(&[r.f as i32, r.room as i32, r.grips as i32]); h.b(&[r.gone]);
             for b in &r.way { h.f(&[b.at.0, b.at.1, b.at.2, b.thick]); }

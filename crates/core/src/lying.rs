@@ -10,6 +10,7 @@ use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::data::Item;
 use crate::ether::Body;
+use crate::lumps::{furthest, lumps};
 use crate::map::*;
 use crate::nav::clear;
 use crate::rng::Rng;
@@ -45,17 +46,30 @@ pub fn figure(t: &Thing, tint: &[u8]) -> Option<Figure> {
 /// is then.
 #[derive(Clone, Copy, Debug)]
 pub struct Side { pub mid: V, pub turn: R, pub h: f32 }
+/// Where every place of a figure is as it stands, and how heavy.
+fn weighed(f: Figure) -> impl Iterator<Item = (V, f32)> {
+    let mut parts = vec![];
+    pose(f, Act::Idle, 0., &mut parts);
+    plan(f).slots.iter().map(move |s| (parts[s.part as usize].put(s.at), s.stuff.weighs()))
+}
+/// The middle of its weight. To know that, nobody need try what it can lie on.
+pub fn middle(f: Figure) -> V {
+    static ALL: [OnceLock<V>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    *ALL[f as usize].get_or_init(|| {
+        let (sum, all) = weighed(f).fold((V::default(), 0.), |a, q| (a.0 + q.0 * q.1, a.1 + q.1));
+        sum * (1. / Alike::larger(all, 1e-6))
+    })
+}
 /// All it can lie on, the one with its middle lowest first: from each it would have to rise to roll on to another.
 pub fn sides(f: Figure) -> &'static [Side] {
     static ALL: [OnceLock<Vec<Side>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     ALL[f as usize].get_or_init(|| {
-        let mut parts = vec![];
-        pose(f, Act::Idle, 0., &mut parts);
-        let p = plan(f);
-        let at: Vec<(V, f32)> = p.slots.iter().map(|s| (parts[s.part as usize].put(s.at), s.stuff.weighs())).collect();
-        let all: f32 = at.iter().map(|a| a.1).sum();
-        let mid = at.iter().fold(V::default(), |a, q| a + q.0 * q.1) * (1. / all.larger(1e-6));
-        let far = |d: V| at.iter().map(|q| (q.0 - mid).dot(d)).fold(f32::MIN, Alike::larger);
+        let mid = middle(f);
+        let at: Vec<V> = weighed(f).map(|q| q.0 - mid).collect();
+        // Only what is furthest out ever matters. With boxes half as wide or twice as wide it takes half as long again and more.
+        let wide = at.iter().fold(GRAIN, |a, q| a.larger(q.len())) / 8.;
+        let at = lumps(at.into_iter().zip(0..), wide);
+        let far = |d: V| furthest(&at, d);
         let mut ways: Vec<(V, f32)> = (0..WAYS).map(|k| { let z = 1. - (2. * k as f32 + 1.) / WAYS as f32; let (s, c) = (k as f32 * 2.399_963).sine_cosine(); let r = (1. - z * z).sqrt(); V(r * c, r * s, z) }).map(|d| (d, far(d))).collect();
         ways.sort_by(|a, b| a.1.against(&b.1));
         // Lower than all the ways round about it, and not so much higher than the lowest that it would only stand there on end.
@@ -78,7 +92,7 @@ pub fn side(f: Figure) -> Side { sides(f)[0] }
 /// The parts of a figure turned like that about its middle, which is at `at`.
 pub fn posed(f: Figure, at: V, turn: R, parts: &mut Vec<Part>) {
     pose(f, Act::Idle, 0., parts);
-    let mid = side(f).mid;
+    let mid = middle(f);
     for q in parts { *q = Part { at: at + turn.go(q.at - mid), turn: turn.then(q.turn) }; }
 }
 /// How the `i`th lies that nobody has touched since it was put there: on any of its sides, any way round.
@@ -237,9 +251,8 @@ impl World {
             for (i, d) in self.goods_near(x, y, JOLT_FAR) { if self.in_satchel(i) { continue; } let a = { let t = &self.floor.things[i]; (t.y - y).arctangent2(t.x - x) }; let v = loud * JOLTS * (1. - d / JOLT_FAR); if v > JOLT_LEAST { self.goods_knocked(i, a, v * 0.4, v); } }
         }
         // Feet.
-        let p = &self.player;
         let mut feet = vec![];
-        if p.vx.hypotenuse(p.vy) > KICKS_AT { feet.push((p.x, p.y, p.vx, p.vy)); }
+        for (_, p) in self.everybody() { if p.vx.hypotenuse(p.vy) > KICKS_AT { feet.push((p.x, p.y, p.vx, p.vy)); } }
         for m in self.mobs.iter().filter(|m| m.grounded() && m.moving && m.h < 0.1) { let (dx, dy) = (m.x - m.px, m.y - m.py); let v = 1. / crate::tuning::DT; if (dx * v).hypotenuse(dy * v) > KICKS_AT { feet.push((m.x, m.y, dx * v, dy * v)); } }
         for (x, y, vx, vy) in feet {
             for (i, _) in self.goods_near(x, y, KICKS_WITHIN) {

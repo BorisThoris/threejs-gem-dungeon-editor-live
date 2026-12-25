@@ -30,10 +30,11 @@ crate::pack::pack!(Tuft { sort, high, full, worn, burnt, damp });
 #[derive(Clone, Default)]
 pub struct Green { /// One for each tile of the floor, or none at all where nothing of the kind grows.
     pub tufts: Vec<Tuft>, /// Goes up whenever any of it looks otherwise.
-    pub rev: u32, next: usize, under: usize, /// How green all of it is that no warm ground keeps so: `season::sward_at`.
+    pub rev: u32, next: usize, pub(crate) under: usize, /// Where somebody has cut or trodden single blades, in order of the tiles: `blades`.
+    pub touched: Vec<crate::blades::Touched>, /// How green all of it is that no warm ground keeps so: `season::sward_at`.
     pub fresh: f32 }
 // `rev` is for whoever draws it: see `past::takes_over`.
-crate::pack::pack!(Green { tufts, next, under, fresh } anew { rev: 0 });
+crate::pack::pack!(Green { tufts, next, under, touched, fresh } anew { rev: 0 });
 
 fn dice(seed: u32, a: u32, b: u32) -> f32 { let h = (seed ^ a.wrapping_mul(0x85eb_ca6b) ^ b.wrapping_mul(0xc2b2_ae35)).wrapping_mul(0x9e37_79b1); let h = (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d); ((h ^ h >> 13) >> 8) as f32 / 16777216. }
 fn lumps(seed: u32, x: f32, y: f32) -> f32 {
@@ -123,7 +124,13 @@ impl World {
         }
         self.green.tufts = all;
     }
-    pub fn tuft(&self, x: f32, y: f32) -> Tuft { if self.green.tufts.is_empty() { Tuft::default() } else { self.green.tufts.get(self.floor.idx(x, y)).copied().unwrap_or_default() } }
+    /// What grows there, as high as it is on the whole: see `blades` for the single ones.
+    pub fn tuft(&self, x: f32, y: f32) -> Tuft {
+        if self.green.tufts.is_empty() { return Tuft::default(); }
+        let i = self.floor.idx(x, y);
+        let t = self.green.tufts.get(i).copied().unwrap_or_default();
+        if self.green.touched.is_empty() { t } else { Tuft { high: self.blades_mean(i, &t), ..t } }
+    }
     fn bush_at(&self, x: f32, y: f32) -> bool { !self.green.tufts.is_empty() && self.floor.things.iter().any(|t| t.kind == ThingKind::Bush && !t.gone && (t.x - x).hypotenuse(t.y - y) < 0.6) }
     /// How much of whoever keeps low and still here cannot be seen, 0 to 1.
     pub fn green_hides(&self, x: f32, y: f32) -> f32 { if self.green.tufts.is_empty() { 0. } else if self.bush_at(x, y) { 0.85 } else { ((self.tuft(x, y).high - 0.4) * 1.6).clamp(0., 0.75) } }
@@ -156,7 +163,7 @@ impl World {
         if self.green.tufts.is_empty() { return; }
         let i = self.floor.idx(tx as f32 + 0.5, ty as f32 + 0.5);
         let t = &mut self.green.tufts[i];
-        if t.sort != Sort::Bare && t.high > 0. { (t.high, t.burnt) = (0., 1.); self.green.rev += 1; }
+        if t.sort != Sort::Bare && t.high > 0. { (t.high, t.burnt) = (0., 1.); self.green.rev += 1; self.blades_gone(i); }
     }
     /// Somebody bites it off. Says how much there was.
     pub fn green_graze(&mut self, x: f32, y: f32, by: f32) -> f32 {
@@ -180,31 +187,28 @@ impl World {
         self.green.rev += 1;
     }
     /// A blade goes through it.
-    pub(crate) fn green_cut(&mut self, reach: f32, arc: f32) -> usize {
-        if self.green.tufts.is_empty() { return 0; }
+    pub(crate) fn green_cut(&mut self, reach: f32, arc: f32) {
+        if self.green.tufts.is_empty() { return; }
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
-        let mut n = 0;
-        for j in -2..=2 { for i in -2..=2 {
+        let mut n = 0.;
+        for j in -3..=3 { for i in -3..=3 {
             let (cx, cy) = (x.floor() + i as f32 + 0.5, y.floor() + j as f32 + 0.5);
             let (dx, dy) = (cx - x, cy - y);
             let d = dx.hypotenuse(dy);
-            if d > reach.smaller(MOWS) || d > 0.7 && angle_gap(dy.arctangent2(dx), face) > arc { continue; }
-            let t = self.tuft(cx, cy);
-            if t.high <= STUBBLE || !clear(&self.floor, x, y, cx, cy, false) { continue; }
-            let at = self.floor.idx(cx, cy);
-            self.green.tufts[at].high = STUBBLE;
-            n += 1;
-            for k in 0..4 { let a = dice(self.sim.beat, at as u32, k) * TAU; self.free(Grain::dust(cx + a.cosine() * 0.3, cy + a.sine() * 0.3, 0.2 + 0.3 * t.high, (a.cosine() * 0.7, a.sine() * 0.7, 1.4), Stuff::Leaf, leaf_rgb(t.sort))); }
+            // Some of a tile may be within reach when its middle is not.
+            if d > reach.smaller(MOWS) + 0.75 || self.green.tufts.get(self.floor.idx(cx, cy)).is_none_or(|t| t.high <= STUBBLE) || !clear(&self.floor, x, y, cx, cy, false) { continue; }
+            n += self.blades_cut(self.floor.idx(cx, cy), |bx, by| { let (dx, dy) = (bx - x, by - y); let d = dx.hypotenuse(dy); d < reach.smaller(MOWS) && (d < 0.35 || angle_gap(dy.arctangent2(dx), face) < arc) });
         } }
-        if n > 0 { self.green.rev += 1; self.emit(Ev::Reap, x + face.cosine(), y + face.sine(), n as f32 * 4.); }
-        n
+        if n > 0. { self.emit(Ev::Reap, x + face.cosine(), y + face.sine(), n * 4.); }
     }
 
     pub(crate) fn green_step(&mut self) {
         if self.green.tufts.is_empty() { return; }
         // Where the player goes a path comes of it.
-        let i = self.floor.idx(self.player.x, self.player.y);
-        if i != self.green.under { self.green.under = i; let (x, y) = (self.player.x, self.player.y); self.green_trod(x, y, 1.); }
+        self.each(|w| {
+            let i = w.floor.idx(w.player.x, w.player.y);
+            if i != w.green.under { w.green.under = i; let (x, y) = (w.player.x, w.player.y); w.green_trod(x, y, 1.); }
+        });
         // A few tiles a step come on by as much as they have in the time since they were last looked at.
         let n = self.green.tufts.len();
         if self.green.next + GROWN_AT_ONCE >= n { self.green.fresh = crate::season::sward_at(self.sky.days(), 0.); }
@@ -215,6 +219,7 @@ impl World {
             // Straw does not grow, and what is left of it in winter lies low.
             let (x, y) = ((self.green.next as i32 % self.floor.w) as f32 + 0.5, (self.green.next as i32 / self.floor.w) as f32 + 0.5);
             let fresh = self.green_fresh(x, y);
+            self.blades_grow(self.green.next, fresh);
             let t = &mut self.green.tufts[self.green.next];
             if t.sort == Sort::Bare { continue; }
             let was = (t.high * 16.) as i32;
@@ -260,4 +265,4 @@ impl World {
     /// For the lab: fells one towards `dir` at once, as a blast on its other side would.
     pub fn lab_fell(&mut self, i: usize, dir: f32) { let t = &self.floor.things[i]; let from = (t.x - dir.cosine(), t.y - dir.sine()); if is_tree(t.kind) { self.undermined(i, Some(from)); } }
 }
-fn leaf_rgb(s: Sort) -> [u8; 3] { match s { Sort::Reed => [150, 156, 84], Sort::Fern => [62, 104, 48], _ => [104, 140, 62] } }
+pub(crate) fn leaf_rgb(s: Sort) -> [u8; 3] { match s { Sort::Reed => [150, 156, 84], Sort::Fern => [62, 104, 48], _ => [104, 140, 62] } }

@@ -50,8 +50,12 @@ thread_local! { static SCENE: RefCell<Model> = RefCell::default(); }
 pub(crate) fn foot_at_rest(b: &Blueprint, f: Figure) -> Vec<Part> { let (mut out, (act, t)) = (vec![], rest(f)); SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, &mut out)); out }
 pub fn pose(b: &Blueprint, f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { if crate::tree::is(f) || crate::elder::is(f) { return crate::tree::pose(&b.rest, out); } SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, out)); }
 fn posed(m: &mut Model, rest: &[V], f: Figure, act: Act, t: f32, out: &mut Vec<Part>) {
-    let k = scale(f);
     figure(m, f, act, t);
+    laid(m, rest, scale(f), out);
+}
+/// The same for a figure that somebody else puts together: the shapes `figure` puts, in its order, wherever `draw` has them.
+pub fn pose_by(b: &Blueprint, k: f32, draw: impl FnOnce(&mut Model), out: &mut Vec<Part>) { SCENE.with_borrow_mut(|m| { m.clear(R::ID); draw(m); laid(m, &b.rest, k, out); }); }
+fn laid(m: &Model, rest: &[V], k: f32, out: &mut Vec<Part>) {
     out.clear();
     for (p, &was) in m.prims.iter().zip(rest) {
         if let Shape::Cloth(c) = p.shape {

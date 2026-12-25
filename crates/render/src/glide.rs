@@ -1,0 +1,146 @@
+//! What the rules move a step at a time and keep no last place of: how far a door is up, how high somebody flies, where a star is on its way
+//! down. All of it is written down here once for every step, and whoever draws it asks how far it is between the last step and this one.
+//!
+//! The rules go at sixty steps a second and the screen at whatever it likes. Where bodies are they know themselves: `Mob::stand`.
+
+use gem_core::map::MobKind;
+use gem_core::state::{Mob, Mode};
+use gem_core::tuning::DT;
+use gem_core::World;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum What { /// How far up it is, by its place among the floor's doors.
+    Door, /// Of somebody over the ground, by number, like the next two.
+    Height, /// How near a dive is.
+    Dive, /// Which way a sentry's light points.
+    Beam, /// The star on its way down: x, y, height, and how far it is.
+    Star }
+
+#[derive(Default)]
+pub struct Glide { was: Vec<(u64, f32)>, now: Vec<(u64, f32)>, time: f32, place: Option<gem_core::places::PlaceId>, /// Steps from the one to the other: more than one where pictures are slower than the rules.
+    steps: f32, ahead: f32 }
+/// After so many steps at once it was no slow picture, but another moment.
+const FAR: f32 = 8.;
+
+fn key(what: What, id: u32) -> u64 { (what as u64) << 32 | id as u64 }
+/// How near a harrier's dive is, 0 to 1, while there is one.
+pub fn dive(m: &Mob) -> Option<f32> { if m.kind != MobKind::Harrier { return None; } match m.mode { Mode::Windup => Some((m.t / 1.5).min(1.)), Mode::Attack => Some(1.), _ => None } }
+
+impl Glide {
+    /// Once for every picture, `ahead` of a step from the last one to this one.
+    pub fn follow(&mut self, w: Option<&World>, ahead: f32) {
+        self.ahead = ahead;
+        let Some(w) = w else { *self = Glide::default(); return };
+        if self.time == w.time && self.place == Some(w.floor.place) { return; }
+        self.steps = ((w.time - self.time) / DT).round();
+        std::mem::swap(&mut self.was, &mut self.now);
+        if self.place != Some(w.floor.place) || !(1. ..=FAR).contains(&self.steps) { self.was.clear(); }
+        (self.time, self.place) = (w.time, Some(w.floor.place));
+        self.now.clear();
+        self.now.extend(w.floor.doors.iter().enumerate().map(|(i, d)| (key(What::Door, i as u32), d.open)));
+        for m in w.mobs.iter().filter(|m| !m.gone) {
+            self.now.push((key(What::Height, m.id), m.h));
+            if m.kind == MobKind::Sentry { self.now.push((key(What::Beam, m.id), m.v)); }
+            if let Some(k) = dive(m) { self.now.push((key(What::Dive, m.id), k)); }
+        }
+        if let Some((x, y, h, t)) = w.star_at() { self.now.extend([x, y, h, t].iter().enumerate().map(|(i, v)| (key(What::Star, i as u32), *v))); }
+        self.now.sort_unstable_by_key(|n| n.0);
+    }
+    /// Where to draw what stands at `now` in the rules. What was not there a step ago is where it is.
+    pub fn at(&self, what: What, id: u32, now: f32) -> f32 {
+        let k = key(what, id);
+        let Ok(i) = self.was.binary_search_by_key(&k, |n| n.0) else { return now };
+        let mut by = now - self.was[i].1;
+        if what == What::Beam { by = by.sin().atan2(by.cos()); }
+        now - by / self.steps * (1. - self.ahead)
+    }
+    pub fn star(&self, w: &World) -> Option<(f32, f32, f32, f32)> {
+        let (x, y, h, t) = w.star_at()?;
+        let at = |i, v| self.at(What::Star, i, v);
+        Some((at(0, x), at(1, y), at(2, h), at(3, t)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Follows a whole floor on a screen of so many a second: `see` is asked for what is drawn, and the furthest that went from one picture
+    /// to the next comes back, beside the furthest it went in the rules in one step.
+    fn play(w: &mut World, rate: f32, secs: f32, see: impl Fn(&World, &Glide) -> f32, rule: impl Fn(&World) -> f32) -> (f32, f32) {
+        let (mut g, mut owed, mut drawn, mut stepped) = (Glide::default(), 0f32, 0f32, 0f32);
+        g.follow(Some(w), 1.);
+        let (mut last, mut r) = (see(w, &g), rule(w));
+        for _ in 0..(secs * rate) as u32 {
+            owed += 1. / rate;
+            while owed >= DT { owed -= DT; w.step(&Default::default()); let n = rule(w); stepped = stepped.max((n - r).abs()); r = n; }
+            g.follow(Some(w), owed / DT);
+            let n = see(w, &g);
+            drawn = drawn.max((n - last).abs());
+            last = n;
+        }
+        (drawn, stepped)
+    }
+    /// A door that opens before the player goes up as evenly as the screen allows, fast or slow, and ends where the rules have it.
+    #[test]
+    fn a_door_goes_up_at_the_pace_of_the_screen() {
+        for rate in [60f32, 144., 240., 40.] {
+            let mut w = World::new(7, gem_core::Delver::ALL[0]);
+            let i = w.floor.doors.iter().position(|d| d.kind == gem_core::map::DoorKind::Door && !d.barred && !d.locked && !d.broken).expect("a door");
+            let (x, y) = w.floor.doors[i].center();
+            (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
+            let (drawn, stepped) = play(&mut w, rate, 1., |w, g| g.at(What::Door, i as u32, w.floor.doors[i].open), |w| w.floor.doors[i].open);
+            assert!(w.floor.doors[i].open == 1. && stepped > 0.05, "it did not open: {stepped} a step");
+            assert!(drawn < stepped * 60. / rate * 1.05, "at {rate} a second it leapt {drawn}, where {stepped} is a step");
+        }
+    }
+    /// A hit holds the world still: the last step is shown whole, and `ahead` stays at 1 until the next step comes. A door that is on its way up then
+    /// neither goes on nor falls back, and sets off again no faster than it ever goes.
+    #[test]
+    fn a_hit_that_holds_the_world_holds_the_door() {
+        for rate in [60f32, 144., 240.] {
+            let mut w = World::new(7, gem_core::Delver::ALL[0]);
+            let i = w.floor.doors.iter().position(|d| d.kind == gem_core::map::DoorKind::Door && !d.barred && !d.locked && !d.broken).expect("a door");
+            let (x, y) = w.floor.doors[i].center();
+            (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
+            let open = |w: &World| w.floor.doors[i].open;
+            let (mut g, mut owed, mut step) = (Glide::default(), 0f32, 0f32);
+            g.follow(Some(&w), 1.);
+            let mut last = open(&w);
+            // How long it is still held, whether the last step is shown whole, and how many pictures were.
+            let (mut held, mut hit, mut whole, mut pinned) = (0f32, false, 0, false);
+            for _ in 0..rate as u32 {
+                let was = pinned;
+                if held > 0. { held -= 1. / rate; } else {
+                    owed += 1. / rate;
+                    while owed >= DT { owed -= DT; pinned = false; let n = open(&w); w.step(&Default::default()); step = step.max(open(&w) - n); if !hit && open(&w) > 0.4 { (hit, held, owed, pinned) = (true, 0.07, 0., true); } }
+                }
+                g.follow(Some(&w), if pinned { 1. } else { owed / DT });
+                let n = g.at(What::Door, i as u32, open(&w));
+                if was && pinned { whole += 1; assert!(n == last && n == open(&w), "at {rate} it went from {last} to {n} while it was held"); }
+                // The picture of the hit shows its step whole at once: that is the one that may leap, by less than two steps.
+                else { assert!(n - last > -1e-6 && n - last < step * if pinned { 2. } else { (60. / rate).max(1.) * 1.05 } + 1e-6, "at {rate} it went from {last} to {n}, where {step} is a step"); }
+                if was && !pinned { assert!(n - last < step * 60. / rate * 1.05 + 1e-6, "at {rate} it leapt after the hit: {last} to {n}"); }
+                last = n;
+            }
+            assert!(hit && whole as f32 >= 0.07 * rate - 1. && last == 1., "{rate}: {whole} pictures held, open {last}");
+        }
+    }
+    /// With the whole step gone by it is where the rules have it, to the bit: a still is what it was. So is whatever has just come, and all of it after a leap.
+    #[test]
+    fn at_the_end_of_a_step_nothing_is_changed() {
+        let mut g = Glide { was: vec![(key(What::Door, 3), 0.2), (key(What::Beam, 1), 3.1)], steps: 1., ahead: 1., ..Default::default() };
+        assert_eq!((g.at(What::Door, 3, 0.3), g.at(What::Door, 4, 0.7)), (0.3, 0.7));
+        g.ahead = 0.5;
+        assert_eq!((g.at(What::Door, 3, 0.3), g.at(What::Door, 4, 0.7)), (0.25, 0.7));
+        // Round the back the short way.
+        assert!((g.at(What::Beam, 1, -3.1) - -3.1).abs() < 0.05);
+        // Two steps to a picture: half a step behind this one, not half of both.
+        g.steps = 2.;
+        assert!((g.at(What::Door, 3, 0.4) - 0.35).abs() < 1e-6);
+        let mut w = World::new(7, gem_core::Delver::ALL[0]);
+        g.follow(Some(&w), 0.);
+        w.time += 3.;
+        g.follow(Some(&w), 0.);
+        assert!(g.was.is_empty());
+    }
+}

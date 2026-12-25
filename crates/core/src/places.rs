@@ -74,7 +74,7 @@ sorted! {
     }
     run {
         seed, cycle, delver, phase, phase_t, time, player, met, codex, fallen, odds, notice, notice_at, lore, stats, ended_by, fate, deeds, events,
-        ways, home, shown, asleep,
+        ways, home, shown, asleep, party,
     }
 }
 
@@ -120,7 +120,7 @@ sorted_hidden! {
     }
     run {
         books_used, lore_seed, stolen, why, trial, lab, draft, room, falls_free, closes, below, answers,
-        stride, loud_at, struck, still, reels_until, fell_on, pitch, swing_tilt, pulled, edge, told_dull, force, felt, rung, fist, brews, soothes_at, wants,
+        stride, loud_at, struck, still, reels_until, had, fell_on, pitch, swing_tilt, pulled, edge, told_dull, force, felt, rung, fist, brews, soothes_at, wants,
         pose, spare, cut, touch, spots,
     }
 }

@@ -730,6 +730,10 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         BowDraws => match m.n as i32 {
             0 => { for i in 0..9 { k.hit(Iron, 1150. + 40. * i as f32, 0.35, 0.03, 0.18, 0.14 * i as f32); } k.creak(80., 150., 900., 1.2, 0.3, 0.05); }
             1 => { k.hit(Iron, 900., 0.5, 0.04, 0.3, 0.); k.hit(Wood, 420., 0.4, 0.05, 0.25, 0.03); }
+            // Something broad goes by, and the pin it turns on.
+            6 => { k.whoosh(140., 420., 0.5, 0.25 + 0.6 * (m.n - 6.).clamp(0., 1.)); k.creak(70., 55., 700., 0.5, 0.2, 0.); }
+            // A small bell, that swings back and is struck again, softer.
+            5 => { for (at, g) in [(0., 0.4), (0.24, 0.26), (0.5, 0.14)] { k.hit(Bell, midi(86.), 0.6, 1.5, g, at); k.hit(Bell, midi(93.), 0.6, 0.8, g * 0.5, at); } }
             2 => { k.t(Tone { src: Pluck(0.9), f: 150., d: 0.3, amp: 0.4, ..T }); k.hit(Wood, 380., 0.6, 0.05, 0.3, 0.); }
             _ => { for i in 0..5 { k.hit(Iron, 1000. + 90. * i as f32, 0.45, 0.04, 0.24, 0.09 * i as f32); } k.creak(120., 90., 1000., 0.4, 0.25, 0.); }
         },

@@ -51,7 +51,7 @@ run_timed() {
 # hold <kind> <how many> <command...>
 hold() { local kind=$1 n=$2 all=$2 k r queued=$SECONDS; shift 2
   if [ "$kind" = small ]; then
-    if [ -n "$FIRST" ]; then exec 7>"$D/.sfirst"; flock 7; else local d=s; case "$2" in check|c) d=c;; esac; exec 8>"$D/.${d}queue${LANE:+-$LANE}"; flock 8; exec 6>"$D/.${d}door"; flock 6; fi
+    if [ -n "$FIRST" ]; then exec 7>"$D/.sfirst"; flock 7 5>&-; else local d=s; case "$2" in check|c) d=c;; esac; exec 8>"$D/.${d}queue${LANE:+-$LANE}"; flock 8 5>&-; exec 6>"$D/.${d}door"; flock 6 5>&- 8>&-; fi
     while :; do
       if { [ -n "$FIRST" ] || flock -n "$D/.sfirst" true; } && disk && [ "$(cut -d. -f1 /proc/loadavg)" -lt "$(cat "$D/.cap" 2>/dev/null || echo 24)" ] && [ "$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo)" -ge 5 ]; then
         # What is built must run some time: while a test at its door has a place to go to and only waits for quiet, one place for
@@ -64,11 +64,11 @@ hold() { local kind=$1 n=$2 all=$2 k r queued=$SECONDS; shift 2
     done
   fi
   if [ "$kind" = slot ]; then
-    if [ -n "$FIRST" ]; then exec 7>"$D/.first"; flock 7; else exec 8>"$D/.queue${LANE:+-$LANE}"; flock 8; exec 6>"$D/.door"; flock 6; fi
+    if [ -n "$FIRST" ]; then exec 7>"$D/.first"; flock 7 5>&-; else exec 8>"$D/.queue${LANE:+-$LANE}"; flock 8 5>&-; exec 6>"$D/.door"; flock 6 5>&- 8>&-; fi
   fi
   # One stands at the door and looks for a place, the rest sleep: eighty who all looked twice a second were a load of their own (24 December, 01:36).
   # Long tests (SLOW=1) have a door of their own and only the first of the two places: one of nine minutes kept fourteen waiting (25 December).
-  if [ "$kind" = light ] && [ -z "$FIRST" ]; then local d=l; [ -n "$SLOW" ] && [ "${LANE:-merge}" != merge ] && d=long n=1; exec 6>"$D/.${d}door"; flock 6; fi
+  if [ "$kind" = light ] && [ -z "$FIRST" ]; then local d=l; [ -n "$SLOW" ] && [ "${LANE:-merge}" != merge ] && d=long n=1; exec 6>"$D/.${d}door"; flock 6 5>&- 8>&-; fi
   while :; do
     if roomy && { [ -n "$FIRST" ] || [ "$kind" != slot ] || flock -n "$D/.first" true; }; then
       # Short tests borrow the third building place while nobody wants to build: the sum of all places stays as it is.
@@ -80,6 +80,7 @@ hold() { local kind=$1 n=$2 all=$2 k r queued=$SECONDS; shift 2
   done; }
 # One job for each team, waiting or running, since 25 December, 17:30 (the owner: uncongest it). Checks are free, and so is the join.
 if [ -z "$FIRST" ] && [ "${LANE:-merge}" != merge ]; then case "$2" in check|c|clippy) ;; *)
+  # Whoever waits at a door does not keep this lock: a killed job left its waiting child behind with it, and its team was shut out.
   exec 5>"$D/.one-$LANE"; flock -n 5 || { echo "heavy: $LANE has a job here already, and each team has one at a time (docs/TESTING.md). Not started. Put into one what belongs together, or end the other if this one matters more." >&2; exit 75; };; esac; fi
 # Two since 24 December, 14:00: the owner's rule for every session is two heavy jobs at once, and four filled the machine.
 kind=slot; places=2; jobs=8

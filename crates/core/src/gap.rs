@@ -29,7 +29,7 @@ impl World {
         let (x, y) = if off < GAP_CLEAR { (p.x + a * k, p.y + b * k) } else { (x, y) };
         let r = GAP.ceil() as i32;
         let at: Vec<(f32, f32)> = (-r..=r).flat_map(|b| (-r..=r).map(move |a| (x.floor() + a as f32 + 0.5, y.floor() + b as f32 + 0.5)))
-            .filter(|q| (q.0 - x).hypotenuse(q.1 - y) < GAP && (q.0 - p.x).abs().larger((q.1 - p.y).abs()) > GAP_OFF && f.tile(q.0, q.1) == Tile::Floor).collect();
+            .filter(|q| (q.0 - x).hypotenuse(q.1 - y) < GAP && !self.anybody(|p| (q.0 - p.x).abs().larger((q.1 - p.y).abs()) <= GAP_OFF) && f.tile(q.0, q.1) == Tile::Floor).collect();
         for (x, y) in at {
             let room = self.floor.room_of(x, y).max(0) as usize;
             let t = self.floor.add_thing(ThingKind::Slab, x, y, room);

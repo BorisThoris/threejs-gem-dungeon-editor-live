@@ -134,6 +134,14 @@ impl World {
             let r = if m.gone || m.mode == Mode::Dead { 0. } else { chills(crate::ether::figure(m.kind)) };
             if r > 0. { let (x, y) = (m.x, m.y); self.rimes(x, y, r, secs); }
         }
+        // It is cold behind a wall that hides a way, and that comes out at the joint: frost lies along its foot, where no lamp warms it.
+        if self.sees_cracks() { for i in (k..self.floor.doors.len()).step_by(SLICES) {
+            let d = &self.floor.doors[i];
+            if d.kind != DoorKind::Crack || d.open > 0. || self.door_overgrown(d) { continue; }
+            let (c, across) = (d.center(), d.across);
+            if (c.0 - self.player.x).hypotenuse(c.1 - self.player.y) > SEAM_FAR { continue; }
+            for side in [-0.56, 0.56] { for along in [-0.4, 0., 0.4] { let (x, y) = if across { (c.0 + side, c.1 + along) } else { (c.0 + along, c.1 + side) }; self.rimes(x, y, SEAM_REACH, secs * SEAM_COLD); } }
+        } }
         let t = &mut self.traces;
         let mut i = k;
         while i < t.cells.len() {

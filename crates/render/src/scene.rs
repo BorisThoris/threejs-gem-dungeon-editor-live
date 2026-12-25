@@ -1,13 +1,16 @@
 //! Turns the world into instances: which picture, where, how visible, and which lights burn. Reads, never decides.
 
+use crate::company::Company;
 use crate::fx::{Fx, LIT, Mark, ground, mark};
 use crate::camera::{Camera, V3, dot};
 use crate::level::Level;
 use crate::pools::Pools;
 use crate::flame::{Flames, Source};
-use crate::look::burn;
+use crate::glide::{Glide, What, dive};
 use gem_core::burning;
 use crate::cast::{Casts, FAR, Near};
+use crate::beside::Beside;
+use crate::sky::Day;
 use crate::lit::{Lamp, Lit};
 use bytemuck::{Pod, Zeroable};
 use crate::gpu::Gpu;
@@ -33,7 +36,9 @@ pub struct Stamp { pos: [f32; 3], turn: [f32; 2], rect: [u16; 4], anchor: [i16; 
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 pub struct Glow { pub at: [f32; 4], pub color: [f32; 4], /// Where on the picture it can fall.
-    pub cover: [f32; 4] }
+    pub cover: [f32; 4], /// Out to where it is worked out: `beside`.
+    pub ends: f32, /// How many times as strong it is just now as it is on the whole: a flame wavers.
+    pub gain: f32 }
 
 const MAX_LIGHTS: usize = 48;
 
@@ -44,9 +49,11 @@ struct Look { rgb: [f32; 3], show: f32, flash: f32, gloss: f32, /// Nothing abov
 const PLAINLY: Look = Look { rgb: [1.; 3], show: 1., flash: 0., gloss: 0., cut: 9., glow: 1. };
 
 /// What the picture is taken of this frame.
-pub struct Shot<'a> { pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
+pub struct Shot<'a> { pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
     pub even: bool, pub still: bool }
-impl Shot<'_> { /// How far flames get in this frame.
+impl Shot<'_> { /// How far up a door is drawn.
+    fn lifts(&self, i: usize) -> f32 { self.glide.at(What::Door, i as u32, self.floor.doors[i].open) }
+    /// How far flames get in this frame.
     fn flames(&self) -> f32 { if self.still { self.dt * 0.25 } else { self.dt } } }
 
 #[derive(Default)]
@@ -54,7 +61,7 @@ pub struct Scene {
     pub stamps: Vec<Stamp>, pub glows: Vec<Glow>, pub marks: Vec<Mark>,
     /// x, y, radius, height of bodies that throw shadows.
     pub movers: [[f32; 4]; 8], /// The height each begins at and how dark its shadow is, by twos.
-    pub under: [[f32; 4]; 4], casts: Casts, near: Near, lit: Lit, flames: Flames, /// Whole furniture that glows.
+    pub under: [[f32; 4]; 4], casts: Casts, near: Near, lit: Lit, beside: Beside, flames: Flames, /// Whole furniture that glows.
     glowing: Vec<(u64, Shine, V3)>, parts: Vec<Part>,
     /// Light on the player's hands, in the camera's axes: the strongest by direction, and the rest.
     pub hand_dir: [[f32; 4]; 2], pub hand_color: [[f32; 4]; 2],
@@ -66,7 +73,7 @@ pub struct Scene {
     lights: Vec<Light>, bed: Vec<V>, gives: Vec<f32>,
     /// How many lights what is small and shines by night may have: `Step::small`.
     pub small: usize,
-    pub(crate) nights: crate::flies::Night,
+    pub(crate) nights: crate::flies::Night, company: Company,
     /// Grains that are nowhere in the world: the way that something would take if it were thrown now.
     pub shown: Vec<gem_core::ether::Grain>,
 }
@@ -78,8 +85,15 @@ pub(crate) const LEAVES: u32 = 1 << 28;
 const SHIELDS: u32 = 1 << 27;
 /// And flames that are not drawn clear of those on things: the rules' lights, and heaps that burn.
 const UNSEEN: u64 = 1 << 40;
+/// How far a rune that is lit lights the stones round it, how brightly, and how high over it that stands: among torches it has to be plain
+/// across the room which of them it is.
+const RUNE_FAR: f32 = 3.6;
+const RUNE: f32 = 46.;
+const RUNE_UP: f32 = 0.9;
 /// And of a floor that burns, by its tile.
 const FLOOR: u64 = 1 << 31;
+/// How restless a flame is behind glass, beside one in still air.
+const STILL: f32 = 0.25;
 /// How wide a tongue is that stands in the middle of a floor that burns, how much there is of one at its very rim, and how many tiles
 /// may have as many grains as they like, if they are no further than that.
 const TILE_WIDE: f32 = 0.29;
@@ -92,7 +106,7 @@ const LOOSE: u64 = 1 << 41;
 const IN_HAND: f32 = 0.085;
 
 impl Scene {
-    pub fn forget(&mut self) { self.unseen.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.flames.forget(); self.nights = Default::default(); }
+    pub fn forget(&mut self) { self.unseen.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.beside.forget(); self.flames.forget(); self.nights = Default::default(); self.company.forget(); }
     fn put(&mut self, r: Rect, pos: V3, turn: f32, size: f32, l: Look) {
         if l.show <= 0. || r.w == 0 { return; }
         let b = |v: f32| (v * 255.).clamp(0., 255.) as u8;
@@ -121,6 +135,7 @@ impl Scene {
             let g = s.level.ground_at(s.cam.eye[0], s.cam.eye[1]);
             (self.movers[0], self.under[0]) = ([s.cam.eye[0], s.cam.eye[1], 0.25, g + 1.6], [g - 1., 1., 0., 0.]);
             self.creatures(s, w, fx, m);
+            self.others(s, w, m);
             self.broken(s, w, m);
             self.prints(s, w);
             m.free(&w.grains, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
@@ -134,9 +149,40 @@ impl Scene {
         self.burning(s, fx);
         if let Some(w) = s.world {
             self.night(s, w, m);
+            self.lanterns(s, w);
             self.shining(s, w);
+        }
+        self.beside.trim(s.floor, s.day, s.world.map_or(0., |w| w.sky.soaked), s.cam, &mut self.glows, s.dt);
+        if let Some(w) = s.world {
             self.casts.pick(&self.near.seen, &self.glows, s.cam.eye, s.dt, &mut self.movers, &mut self.under);
             self.warnings(s, w, m);
+        }
+    }
+
+    /// The others who go down, and what they stand on is darker for it.
+    fn others(&mut self, s: &Shot, w: &World, out: &mut Grains) {
+        self.company.begin();
+        if w.seats() < 2 { return; }
+        for (k, p) in w.everybody().filter(|(k, _)| *k != w.seated()) {
+            let g = if s.floor.tall { p.pz + (p.z - p.pz) * s.alpha } else { s.level.ground_at(p.x, p.y) };
+            self.company.draw(k as u32, w, s, g, &mut self.near, out);
+        }
+        for k in 0..self.company.feet.len() { let (x, y, g) = self.company.feet[k]; self.shade(x, y, g, 0.45, 0.6); }
+    }
+    /// Their lanterns light a room as one's own does, from where they hang in their hands; and so do their blades, when they burn.
+    fn lanterns(&mut self, s: &Shot, w: &World) {
+        for k in 0..self.company.flames.len() {
+            let (at, sees) = self.company.flames[k];
+            let wide = burning::wide(LightKind::Lamp);
+            let waver = if s.even { 1. } else { self.unseen(s, UNSEEN - 2 - k as u64 * 2, at, wide, STILL).0 };
+            let c = w.light_color(&Light { x: at[0], y: at[1], h: at[2], radius: sees, kind: LightKind::Lamp }).map(|c| c * waver);
+            self.wavering(s, at, sees * 1.5, c, wide, waver);
+            self.near_hands(s, at, sees * 1.5, c);
+        }
+        for k in 0..self.company.torches.len() {
+            let at = self.company.torches[k];
+            let w = if s.even { 1. } else { self.unseen(s, UNSEEN - 3 - k as u64 * 2, at, 0.06, 1.).0 };
+            self.wavering(s, at, 6.5, [4.2 * w, 1.7 * w, 0.45 * w], 0.12, w);
         }
     }
 
@@ -151,8 +197,9 @@ impl Scene {
             if m.kind == MobKind::Sentry && far < 26. {
                 let hot = m.mode != Mode::Idle;
                 let (rgb, gain) = if hot { ([255, 74, 34], 0.9) } else { ([255, 190, 84], 0.45) };
-                let mid = [x + m.v.cos() * SENTRY_RANGE * 0.5, y + m.v.sin() * SENTRY_RANGE * 0.5, g + 1.7];
-                if s.cam.sees(mid, SENTRY_RANGE * 0.56) { self.marks.push(mark(3, mid, [SENTRY_RANGE * 0.56; 2], [m.v, SENTRY_HALF, SENTRY_RANGE, 0.], rgb, gain, 1., 0)); }
+                let v = s.glide.at(What::Beam, m.id, m.v);
+                let mid = [x + v.cos() * SENTRY_RANGE * 0.5, y + v.sin() * SENTRY_RANGE * 0.5, g + 1.7];
+                if s.cam.sees(mid, SENTRY_RANGE * 0.56) { self.marks.push(mark(3, mid, [SENTRY_RANGE * 0.56; 2], [v, SENTRY_HALF, SENTRY_RANGE, 0.], rgb, gain, 1., 0)); }
             }
             self.creature(m, x, y, g, s, fx, far, out);
         }
@@ -174,7 +221,7 @@ impl Scene {
             if let (Some(n), Some(_)) = (self.near.seen.last_mut().filter(|n| n.id == id), p.holds) { let (l, k) = (&mut n.is.shine, (p.left / BARREL_HOLDS).min(1.)); l.glow *= k; l.rgb = l.rgb.map(|c| c * k); }
         }
         // A star on its way down, as hot as it will lie there.
-        if let (Some((x, y, h, t)), Some(b)) = (w.star_at(), w.star_body()) {
+        if let (Some((x, y, h, t)), Some(b)) = (s.glide.star(w), w.star_body()) {
             let turn = gem_matter::yaw(t * 9.);
             // No piece has the number 0.
             out.body(LOST, Figure::Fallen, b, s.level.ground_at(x, y), 0., 0., |parts, _| {
@@ -213,7 +260,7 @@ impl Scene {
             let (x, y) = d.center();
             let g = s.level.ground_at(x, y);
             // Up in its slot it is as far out of sight as a whole one.
-            if s.cam.sees([x, y, 1.3], 2.4) { out.body(LEAVES | l.door as u32, figure(&w.floor, d), &l.body, g, 0., 0., |parts, _| { hang(&w.floor, d, parts); }); out.trim(g + gem_core::map::DOOR_H); }
+            if s.cam.sees([x, y, 1.3], 2.4) { out.body(LEAVES | l.door as u32, figure(&w.floor, d), &l.body, g + (s.lifts(l.door) - d.open) * gem_core::tuning::building::DOOR_LIFTS, 0., 0., |parts, _| { hang(&w.floor, d, parts); }); out.trim(g + gem_core::map::DOOR_H); }
         }
         crate::roots::draw(s, w, &self.unseen, out);
         for l in &w.lost {
@@ -251,9 +298,12 @@ impl Scene {
         };
         // Six bats are not one body, and there is nobody in a Reaper's cloak.
         let (close, casts) = (far < FAR && m.kind != Bats, m.kind != Reaper);
-        if !s.cam.sees([x, y, g + m.h + 1.3], 2.6) && far > 3. {
+        // As high as it is drawn. Its body knows only how high it is at the end of the step, so the ground is moved by the rest.
+        let h = s.glide.at(What::Height, m.id, m.h);
+        let at = g + (h - m.h);
+        if !s.cam.sees([x, y, g + h + 1.3], 2.6) && far > 3. {
             // Its shadow and its light can be in the picture when it is not.
-            if close { m.stand(s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, g, casts); }
+            if close { m.stand(s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
             return;
         }
         let dead = m.mode == Mode::Dead;
@@ -266,24 +316,24 @@ impl Scene {
             for k in 0..6 {
                 let c = k as f32 * 1.047 + m.id as f32;
                 let wob = if m.v >= 1. { s.time * (3. + k as f32 * 0.4) } else { 0. };
-                let at = [x + (c * 2.3 + wob).cos() * spread, y + (c * 1.7 + wob * 1.2).sin() * spread * 0.7, g + m.h + (c * 5. + wob).sin() * 0.25];
+                let at = [x + (c * 2.3 + wob).cos() * spread, y + (c * 1.7 + wob * 1.2).sin() * spread * 0.7, g + h + (c * 5. + wob).sin() * 0.25];
                 out.put(Pose { act: a, t: (s.time + k as f32 * 0.13) / span(Figure::Bat, a).0, ..still(Figure::Bat, at, c + wob) });
             }
         } else if m.kind == Sentry {
-            out.put(Pose { glow: if m.mode == Mode::Idle { 0. } else { 0.1 }, ..still(Figure::Sentry, [x, y, g], m.v) });
-            if close { m.stand(s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, g, casts); }
+            out.put(Pose { glow: if m.mode == Mode::Idle { 0. } else { 0.1 }, ..still(Figure::Sentry, [x, y, g], s.glide.at(What::Beam, m.id, m.v)) });
+            if close { m.stand(s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
         } else if m.body.skin.is_empty() || m.body.left > 0 {
             if let Some(w) = s.world { out.wet = if m.body.damped() { 0. } else { w.tread.wet(m.id) }; }
             out.sick = m.body.ill;
-            out.body(m.id, m.figure(), &m.body, g, flash, warn, |parts, spare| { m.stand(s.alpha, parts, spare); if close { self.near.note(m.id, m.figure(), &m.body, parts, g, casts); } }); }
-        if let Some(h) = &m.shield { out.body(SHIELDS | m.id, Figure::Shield, &h.body, g, 0., 0., |parts, spare| m.stand_shield(s.alpha, parts, spare)); }
-        let up = (1. - m.h * 0.2).max(0.3) * if m.body.skin.is_empty() { 1. } else { (m.body.left as f32 / m.body.skin.len() as f32).sqrt() };
+            out.body(m.id, m.figure(), &m.body, at, flash, warn, |parts, spare| { m.stand(s.alpha, parts, spare); if close { self.near.note(m.id, m.figure(), &m.body, parts, at, casts); } }); }
+        if let Some(l) = &m.shield { out.body(SHIELDS | m.id, Figure::Shield, &l.body, at, 0., 0., |parts, spare| m.stand_shield(s.alpha, parts, spare)); }
+        let up = (1. - h * 0.2).max(0.3) * if m.body.skin.is_empty() { 1. } else { (m.body.left as f32 / m.body.skin.len() as f32).sqrt() };
         if up > 0.05 { self.shade(x, y, g, r * up * 1.2, 0.6 * up); }
         if dead { return; }
         if m.kind == Warden { fx.embers(x, y, g + 1.9, 5. * share(m.figure(), &m.body), s.dt); }
-        if let Some(k) = m.molten().filter(|k| *k > 0.1) { fx.embers(x, y, g + m.h + 1.3, 3. * k, s.dt); }
-        if m.kind == Harrier && matches!(m.mode, Mode::Windup | Mode::Attack) {
-            let k = if m.mode == Mode::Windup { (m.t / 1.5).min(1.) } else { 1. };
+        if let Some(k) = m.molten().filter(|k| *k > 0.1) { fx.embers(x, y, g + h + 1.3, 3. * k, s.dt); }
+        if let Some(k) = dive(m) {
+            let k = s.glide.at(What::Dive, m.id, k);
             self.marks.push(ground(9, m.tx, m.ty, g + 0.03, 1.1, [1.1 - 0.5 * k, 0.05, 1., 0.], [255, 80, 50], 1.3, 0.4 + 0.5 * k));
         }
     }
@@ -308,7 +358,7 @@ impl Scene {
             // As much of it as is flame moves as a flame does.
             let waver = if s.even || fire < 0.05 { 1. } else { 1. + fire * (self.unseen(s, LOOSE | at[1] as u64 * s.floor.w as u64 + at[0] as u64, at, 0.2, 1.).0 - 1.) };
             let c = color.map(|c| c * k * waver);
-            self.glow(s, at, r, c, 0.15);
+            self.wavering(s, at, r, c, 0.15, waver);
             self.near_hands(s, at, r, c);
         }
         self.lit = lit;
@@ -320,7 +370,7 @@ impl Scene {
             if b.down { self.marks.push(ground(9, x, y, z + 0.03, 0.24, [0.09, 0.13, 1., 0.], [255, 244, 206], 2.6, (0.35 + b.much).min(1.))); }
             self.marks.push(mark(6, [x, y, z + 0.08], [0.45, 0.45], [0.45, 0.45, 0., 0.], [255, 226, 160], 1.8, b.much.min(1.), 0));
         }
-        if let Some((x, y, h, _)) = w.star_at() { self.glow(s, [x, y, h + s.level.ground_at(x, y)], 14., [3., 2.2, 1.4], 0.6); }
+        if let Some((x, y, h, _)) = s.glide.star(w) { self.glow(s, [x, y, h + s.level.ground_at(x, y)], 14., [3., 2.2, 1.4], 0.6); }
         let k = w.player.blade_heat(w.time);
         if k > 0.1 && w.player.blade_lit_until <= w.time { self.on_hands([0.2, 0.7, 0.4], [0.3 * k, 0.08 * k, 0.02 * k]); }
     }
@@ -348,7 +398,8 @@ impl Scene {
         let mix = |k: &mut u64, v: u64| *k = (*k ^ v).wrapping_mul(0x100_0000_01b3);
         for t in &f.things { mix(&mut self.keys[t.room], t.gone as u64 | (t.on as u64) << 1 | (t.state.min(3) as u64) << 2 | (t.n as u64 & 255) << 4 | ((veins && t.kind == ThingKind::Vein) as u64) << 12 | (t.id as u64) << 16); }
         // Parts of machines move a little at a time, and are seen to.
-        for t in f.things.iter().filter(|t| matches!(t.kind, ThingKind::Wallbow | ThingKind::Sinker | ThingKind::Lever | ThingKind::Sluice)) { mix(&mut self.keys[t.room], (t.t.clamp(0., 1.) * 40.) as u64 | (t.v as u64) << 8 | (t.id as u64) << 16); }
+        for t in f.things.iter().filter(|t| matches!(t.kind, ThingKind::Wallbow | ThingKind::Sinker | ThingKind::Lever | ThingKind::Sluice | ThingKind::Chime)) { mix(&mut self.keys[t.room], (t.t.clamp(0., 1.) * 40.) as u64 | (t.v as u64) << 8 | (t.id as u64) << 16); }
+        for t in f.things.iter().filter(|t| t.kind == ThingKind::Pendulum) { mix(&mut self.keys[t.room], (gem_core::pendulums::share(t) * 4000.) as u64 | (t.id as u64) << 16); }
         // A leaf's year goes on slowly, and is looked at again now and then.
         if let Some(w) = s.world { for (i, leaf) in w.leaves.all() { if let Some(t) = f.things.get(i) { mix(&mut self.keys[t.room], (leaf * 16.) as u64); } } }
         if let Some(w) = s.world { for p in &w.props { mix(&mut self.keys[f.things[p.thing].room], 91 + p.thing as u64); } }
@@ -371,13 +422,14 @@ impl Scene {
             let (x, y) = d.center();
             if (x - ex).hypot(y - ey) > s.cam.reach() { continue; }
             let own = s.world.is_some_and(|w| w.building.leaves.iter().any(|l| l.door == i));
-            let key = 1 | (own as u64) << 5 | (d.broken as u64) << 6 | ((d.open <= 0.) as u64) << 1 | ((d.open >= 1.) as u64) << 2 | (d.barred as u64) << 3 | ((d.grate_until > s.time) as u64) << 4 | (i as u64) << 8;
+            let up = s.lifts(i);
+            let key = 1 | (own as u64) << 5 | (d.broken as u64) << 6 | ((up <= 0.) as u64) << 1 | ((up >= 1.) as u64) << 2 | (d.barred as u64) << 3 | ((d.grate_until > s.time) as u64) << 4 | (i as u64) << 8;
             let (g, face) = (s.level.ground_at(x, y), if d.across { 0. } else { FRAC_PI_2 });
             let at = |k: f32| if d.across { [x + k, y, g] } else { [x, y + k, g] };
             out.room(f.rooms.len() + i, key, unseen[d.room] < 0.6 || unseen[d.other] < 0.6, |to| {
                 to.push(still(Figure::Frame, at(0.5), face));
                 to.push(still(Figure::Frame, at(-0.5), face + PI));
-                if (d.open <= 0. || d.open >= 1.) && !d.broken && !own { to.push(lifted(figure(f, d), at(0.), face, d.open.clamp(0., 1.))); }
+                if (up <= 0. || up >= 1.) && !d.broken && !own { to.push(lifted(figure(f, d), at(0.), face, up.clamp(0., 1.))); }
                 if d.barred { to.push(still(Figure::Bars, at(0.2), face)); }
                 if d.grate_until > s.time { to.push(still(Figure::Grate, at(-0.2), face)); }
             });
@@ -569,12 +621,13 @@ impl Scene {
     fn plate(&mut self, s: &Shot, t: &Thing, g: f32, atlas: &Atlas) {
         let lit = s.world.and_then(|w| w.memory.as_ref()).is_some_and(|m| m.room == t.room as i32 && m.show == t.n);
         let (a, glow) = match t.puzzle {
-            Puzzle::Memory => (t.n.clamp(0, 3) as usize, if lit { 2. } else if t.on { 1.2 } else { 0.12 }),
+            Puzzle::Memory => (t.n.clamp(0, 3) as usize, if lit { 4. } else if t.on { 1.2 } else { 0.12 }),
             Puzzle::Ledger => (3 + t.n.clamp(1, 6) as usize, if t.on { 1.4 } else { 0.35 }),
             Puzzle::None => return,
         };
         self.lay(atlas.rect(Sprite::Glyph, a, 0, 0), t.x, t.y, g + if t.on { 0. } else { 0.05 }, Look { glow, ..PLAINLY });
-        if lit { self.marks.push(mark(6, [t.x, t.y, g + 0.35], [1.1, 1.1], [1.1, 1.1, 0., 0.], [120, 220, 255], 1.6, 0.9, 0)); }
+        // The ether in it lights the room like a small lamp, in the colour of a glim's.
+        if lit { self.glow(s, [t.x, t.y, g + RUNE_UP], RUNE_FAR, light::shown(Figure::Glim).map(|c| c * RUNE), 0.1); }
     }
 
     /// Doors on their way up or down, and cracked walls. A door that rests stands with its room.
@@ -586,7 +639,8 @@ impl Scene {
             if dx.hypot(dy) > s.cam.reach() || dx.hypot(dy) > 3. && !s.cam.sees([x, y, 1.3], 2.4) { continue; }
             let g = s.level.ground_at(x, y);
             if d.kind != DoorKind::Crack {
-                if d.open > 0. && d.open < 1. && s.world.is_none_or(|w| w.building.leaves.iter().all(|l| l.door != i)) { out.put(lifted(figure(f, d), [x, y, g], if d.across { 0. } else { FRAC_PI_2 }, d.open)); }
+                let up = s.lifts(i);
+                if up > 0. && up < 1. && s.world.is_none_or(|w| w.building.leaves.iter().all(|l| l.door != i)) { out.put(lifted(figure(f, d), [x, y, g], if d.across { 0. } else { FRAC_PI_2 }, up)); }
                 continue;
             }
             // The side of the wall the eye is on, and the way that side faces.
@@ -687,7 +741,10 @@ impl Scene {
         if let Some(w) = s.world { for (x, y, k) in w.gathered_smokes() { fx.smoulders(x, y, s.level.ground_at(x, y) + 0.05, k, s.dt); } }
         let mut lights = std::mem::take(&mut self.lights);
         lights.clear();
-        if let Some(w) = s.world { lights.extend_from_slice(&w.lights); } else {
+        if let Some(w) = s.world {
+            // What the others carry shines from their hands: see `lanterns`.
+            lights.extend(w.lights.iter().enumerate().filter(|(i, l)| l.kind != LightKind::Lamp || w.lamp_of(*i).is_none_or(|k| k == w.seated())).map(|(_, l)| *l));
+        } else {
             // Nobody is home: the fires on the title screen are the renderer's own, and so is the lamp going round.
             lights.push(Light { x: 0., y: 0., h: 0.9, radius: 8., kind: LightKind::Lamp });
             for t in s.floor.things.iter().filter(|t| !t.gone) {
@@ -707,35 +764,36 @@ impl Scene {
         if let Some(w) = s.world.filter(|w| w.player.gear.blaze.lit != 0) {
             // As much as there is fire on it: it dies away as that burns off.
             let much = 0.45 + 0.55 * w.player.gear.blaze.lit.count_ones() as f32 / gem_core::blaze::LONG as f32;
-            let (c, k) = (s.cam, much * if s.even { 1. } else { self.unseen(s, UNSEEN - 1, eye, 0.06, 1.).0 });
+            let (c, gain) = (s.cam, if s.even { 1. } else { self.unseen(s, UNSEEN - 1, eye, 0.06, 1.).0 });
+            let k = much * gain;
             let at = [eye[0] + c.fwd[0] * 0.3 + c.right[0] * 0.3, eye[1] + c.fwd[1] * 0.3 + c.right[1] * 0.3, eye[2] - 0.2];
             let color = burning::flame_color(w.player.blade_film(), 0.35).map(|c| c * k * 0.88);
             let at = if clear(s.floor, eye[0], eye[1], at[0], at[1], false) { at } else { [eye[0], eye[1], at[2]] };
-            self.glow(s, at, 6.5, color, -0.12);
+            self.wavering(s, at, 6.5, color, -0.12, gain);
             self.on_hands([0.2, 0.7, 0.4], color.map(|c| c * 0.16));
         }
         for l in &lights {
             // `sees` is how far the rules let the lamp find things; its light goes on fading for a while beyond that.
             let r = l.radius * if l.kind == LightKind::Lamp { 1.5 } else { 1.15 };
             let lamp = l.kind == LightKind::Lamp;
-            let b = burn(l.kind);
+            let wide = burning::wide(l.kind);
             let mut color = s.world.map_or_else(|| burning::color(l.kind, 1.), |w| w.light_color(l)).map(|c| c * strength(l));
             // It has the colour of what burns in it.
             if let Some(w) = s.world.filter(|_| lamp) { let (own, oil) = (w.lamp_wick().rgb, gem_matter::light::wick(gem_matter::Stuff::Oil).map_or([1.; 3], |o| o.rgb)); for i in 0..3 { color[i] *= own[i] / oil[i]; } }
             // Air that burns turns the flame blue, a breath of it a little.
             if let (true, Some(t)) = (lamp, s.world.map(|w| w.air_tells()).filter(|t| *t > 0.)) { let top = color[0]; for (c, to) in color.iter_mut().zip([0.42, 0.62, 1.]) { *c += (to * top - *c) * t * 0.75; } }
-            // It wavers and wanders as its flame does, and the shadows with it. What shines without one has a beat of its own.
+            // It wavers and wanders as its flame does, and the shadows with it. What shines without one is steady.
             let (gain, (ox, oy)) = if s.even { (1., (0., 0.)) } else if burning::flares(l.kind) {
                 self.flames.near(l.x, l.y).unwrap_or_else(|| {
                     let key = UNSEEN | (l.kind as u64) << 24 | if matches!(l.kind, LightKind::Lamp | LightKind::Sentry | LightKind::Bomb) { 0 } else { l.y as u64 * s.floor.w as u64 + l.x as u64 };
-                    self.unseen(s, key, [l.x, l.y, 0.], b.size, b.waver * 5. * if lamp { 1. } else { sways(s, l.x, l.y) })
+                    self.unseen(s, key, [l.x, l.y, 0.], wide, if burning::shut(l.kind) { STILL } else { sways(s, l.x, l.y) })
                 })
-            } else { let seed = l.x.floor() * 3.7 + l.y.floor() * 1.3; (1. + ((s.time * 4.3 + seed).sin() * 0.6 + (s.time * 9.1 + seed).sin() * 0.4) * b.waver, (0., 0.)) };
+            } else { (1., (0., 0.)) };
             // The lamp is in the left hand, so its shadows fall to the right.
             let (mut at, color) = (if lamp { self.lamp_at(s) } else { [l.x, l.y, l.h + s.level.ground_at(l.x, l.y)] }, color.map(|c| c * gain));
             if !lamp { at = [at[0] + ox, at[1] + oy, at[2]]; }
             let reach = r * (1. + (gain - 1.) * 0.06);
-            self.glow(s, at, reach, color, if lamp { -b.size } else { b.size });
+            self.wavering(s, at, reach, color, if lamp { -wide } else { wide }, gain);
             if lamp { self.on_hands([-0.62, 0.1, 0.55], color.map(|c| c * IN_HAND)); } else { self.near_hands(s, at, reach, color); }
             if (at[0] - eye[0]).hypot(at[1] - eye[1]) < 16. { match l.kind {
                 LightKind::Brazier => fx.embers(at[0], at[1], at[2] + 0.15, 9., s.dt), LightKind::Torch => fx.embers(at[0], at[1], at[2] + 0.3, 3.5, s.dt),
@@ -750,9 +808,9 @@ impl Scene {
         self.hand_color[1][3] = DUST[s.level.biomes[s.floor.idx(eye[0], eye[1])] as usize % 6];
         // With the lamp down there is still the ember in it.
         if s.world.is_some_and(|w| w.player.sees <= 2.2) { let at = self.lamp_at(s); self.glow(s, at, 2.6, [0.22, 0.26, 0.36], 0.1); self.on_hands([-0.5, 0.3, 0.6], [0.05, 0.06, 0.085]); }
-        // What glows on the floor lights the room from below, and breathes.
+        // What glows on the floor lights the room from below.
         for (x, y, rgb, much) in &s.pools.lights {
-            let k = (0.35 + 0.65 * much) * if s.even || s.still { 1. } else { 1. + (s.time * 2.7 + x * 3.).sin() * 0.08 + (s.time * 6.1 + y * 5.).sin() * 0.05 };
+            let k = 0.35 + 0.65 * much;
             let (at, c) = ([*x, *y, s.level.ground_at(*x, *y) + 0.22], rgb.map(|c| (c as f32 / 255.).powf(2.2) * 3.4 * k));
             self.glow(s, at, 2.2 + 2.6 * much, c, 0.3);
             self.near_hands(s, at, 2.2 + 2.6 * much, c);
@@ -767,9 +825,10 @@ impl Scene {
 
     fn lamp_at(&self, s: &Shot) -> V3 { let c = s.cam; let (x, y) = hangs(s.floor, c.eye[0], c.eye[1], c.yaw); [x, y, c.eye[2] - 0.3] }
 
-    pub(crate) fn glow(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32) {
+    pub(crate) fn glow(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32) { self.wavering(s, at, r, c, size, 1.); }
+    fn wavering(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32, gain: f32) {
         if self.glows.len() >= MAX_LIGHTS { return; }
-        if let Some(cover) = s.cam.cover(at, r) { self.glows.push(Glow { at: [at[0], at[1], at[2], r], color: [c[0], c[1], c[2], size], cover }); }
+        if let Some(cover) = s.cam.cover(at, r) { self.glows.push(Glow { at: [at[0], at[1], at[2], r], color: [c[0], c[1], c[2], size], cover, ends: r * 2., gain }); }
     }
 
     /// Light on the hands, `dir` in the camera's axes with the last towards the viewer. The brightest keeps its own direction.
@@ -865,7 +924,7 @@ fn mirrors(f: Figure) -> &'static [(V, V)] {
     ALL[f as usize].get_or_init(|| {
         let (p, mut parts) = (gem_matter::plan(f), vec![]);
         gem_matter::pose(f, Act::Idle, 0., &mut parts);
-        let mid = lying::side(f).mid;
+        let mid = lying::middle(f);
         let mut faces = Vec::<(V, V, f32)>::new();
         for q in p.slots.iter().filter(|q| !q.core && q.stuff.row().gloss >= MIRRORS) {
             let at = &parts[q.part as usize];
@@ -910,7 +969,7 @@ fn bears_roof(w: &World, i: usize, t: &Thing) -> bool { !t.gone && gem_core::map
 fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
     use ThingKind::*;
     let at = [t.x, t.y, foot(t, level)];
-    if t.gone { if t.kind == Torch { to.push(still(Figure::TorchStub, at, t.face)); } return; }
+    if t.gone { return; }
     let v = t.v as usize;
     let askew = askew(t);
     let open = |f: Figure, k: f32| Pose { act: Act::Open, t: k, ..still(f, at, t.face) };
@@ -934,7 +993,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
             for k in 0..t.v { let d = if k == 0 { gem_matter::machines::BOLT_OUT } else { gem_matter::machines::BOLT_OUT - 0.03 }; to.push(still(Figure::DartBolt, [at[0] + o.0 * d, at[1] + o.1 * d, at[2] + gem_matter::machines::BOLT_H + if k == 0 { 0. } else { 0.01 + 0.09 * k as f32 }], t.face)); }
             open(Figure::Wallbow, gem_core::machines::drawn(t))
         }
-        Sinker => open(Figure::Sinker, t.t), Lever => open(Figure::Lever, t.t), Line => still(gem_core::machines::made(t), at, t.face),
+        Sinker => open(Figure::Sinker, t.t), Lever => open(Figure::Lever, t.t), Chime => open(Figure::Chime, t.t), Pipe => still(Figure::Pipe, at, t.face), Pendulum => Pose { act: Act::Open, t: gem_core::pendulums::share(t), ..still(Figure::Pendulum, at, t.face) }, Line => still(gem_core::machines::made(t), at, t.face),
         Scale => open(Figure::Pan, t.state.min(3) as f32 / 3.),
         // They are drawn as they go up. What lifts them stays.
         Bars => still(Figure::Chain, at, t.face),
@@ -945,7 +1004,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
         Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.t) },
         Wonder if t.n > 0 => still(gem_core::wonders::part(t), at, t.face),
         Coffer => open(gem_core::hoard::Case::of(t).figure(), t.on as u8 as f32),
-        Post => still(Figure::Post, at, askew), Cleat => still(Figure::Cleat, at, t.face), Boards => still(Figure::Boards, at, t.face), Bench => still(Figure::Bench, at, t.face),
+        Post => still(Figure::Post, at, askew), Cleat => still(if t.on { Figure::CleatBare } else { Figure::Cleat }, at, t.face), Rope => still(gem_core::ropes::figure(t), [at[0], at[1], at[2] + t.t], t.face), Boards => still(Figure::Boards, at, t.face), Bench => still(Figure::Bench, at, t.face),
         Lamp => Pose { dead: !t.on, ..still(Figure::Lamp, [t.x, t.y, t.t - 1.15], t.face) },
         Hook => { let Some((f, face)) = stance(t) else { return }; still(f, at, face) }
         Lamppost => Pose { dead: !t.on, ..still(Figure::Lamppost, at, t.face) },

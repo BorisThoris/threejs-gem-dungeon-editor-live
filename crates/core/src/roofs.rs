@@ -152,6 +152,7 @@ impl World {
         for _ in 0..REACHES {
             let f = &self.floor;
             if much == 0 || tile >= f.tiles.len() { break; }
+            let came = much;
             if f.tiles[tile].open() && f.ceil[tile] < crate::land::SKY {
                 let mut r = self.snow.roofs.at(tile).copied().unwrap_or(Roof { tile: tile as u32, on: [Flakes::default(); N] });
                 much = r.fill(much);
@@ -169,6 +170,7 @@ impl World {
                 }
                 much -= crumbs * CRUMB as u32;
                 for (k, c) in under.iter().enumerate() { much -= self.snow.takes(*c, much / (under.len() - k) as u32); }
+                if open { self.snow_buries(tile, came - much); }
             }
             // Straight down it can only lie there.
             if way == (0, 0) { break; }

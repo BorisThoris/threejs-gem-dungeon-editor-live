@@ -463,6 +463,8 @@ fn the_wire_comes_out_of_a_dead_plate_once() {
 }
 
 // ---------------------------------------------------------------- where they really are
+/// Until no blade swings any more.
+fn hangs_still(w: &mut World) { for _ in 0..40 { if !w.floor.things.iter().any(|t| t.kind == ThingKind::Pendulum && !t.gone && t.state == 1) { return; } pin(w, 0.5, Ev::Kill); } panic!("a blade never came to rest"); }
 /// All the traps of a floor at once, each with somebody set down on it: a world for every one of them would take a quarter of an
 /// hour. Every third is tried with a blade as well.
 #[test]
@@ -473,7 +475,9 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
     for n in 0..9u32 {
         let mut whole = World::lab_on(Floor::generate(n.wrapping_mul(0x9e37_79b1), n % 3 + 1, Options::default()));
         whole.mobs.clear();
-        let traps: Vec<(usize, f32, f32, ThingKind)> = whole.floor.things.iter().filter(|t| !t.gone && live(t)).map(|t| (t.id, t.x, t.y, t.kind)).collect();
+        // A plate that only rings, or lets something run, hurts nobody by itself: `machines` asks what those do.
+        let hurts = |t: &Thing| !whole.pull_ends(t.id).is_some_and(|e| matches!(whole.floor.things[e].kind, ThingKind::Chime | ThingKind::Pipe));
+        let traps: Vec<(usize, f32, f32, ThingKind)> = whole.floor.things.iter().filter(|t| !t.gone && live(t) && hurts(t)).map(|t| (t.id, t.x, t.y, t.kind)).collect();
         // Who is still on his feet after standing on it.
         let stood = |w: &mut World| -> Vec<bool> {
             put(w, whole.player.x, whole.player.y);
@@ -487,9 +491,9 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
         };
         let bare = stood(&mut whole.clone());
         // The stone sets off every dart there is as it lands, and those have to be out of the air.
-        let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 2., Ev::Kill); stood(&mut w) };
+        let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 2., Ev::Kill); hangs_still(&mut w); stood(&mut w) };
         // A bomb fells pillars too: nobody is set down until those have landed.
-        let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 4.5, Ev::Boom); settle(&mut w); let up = stood(&mut w); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
+        let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 4.5, Ev::Boom); settle(&mut w); hangs_still(&mut w); let up = stood(&mut w); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
         for t in traps.iter().step_by(3) {
             // With a sword that is whole: one that has to do for all of them snaps on the way.
             let mut w = whole.clone();
@@ -527,30 +531,33 @@ fn framed() -> (World, usize, usize) {
 }
 /// Onto it for a moment, and off again.
 fn over(w: &mut World) -> usize { place(w, 9.5, 7.5, 0.); let n = idle(w, 0.7); place(w, 9.5, 9.5, 0.); n + idle(w, 0.2) }
-/// From below it, looking at it.
-fn shoves(w: &mut World) -> Option<String> {
-    let up = -std::f32::consts::FRAC_PI_2;
-    place(w, 9.5, 8.6, up);
-    rises(w, &Input { aim: Some(up), ..Default::default() });
-    let said = w.prompt.as_ref().map(|p| p.text.clone());
-    rises(w, &Input { aim: Some(up), use_: true, ..Default::default() });
-    place(w, 9.5, 9.5, up);
-    idle(w, 0.1);
-    said
-}
 #[test]
-fn a_frame_stays_up_until_it_is_shoved_down_and_its_weight_has_four_throws() {
+fn a_frame_sinks_again_and_its_weight_has_four_throws() {
     let (mut w, i, s) = framed();
     for n in 1..=4 {
         assert_eq!(over(&mut w), 1, "throw {n}");
-        idle(&mut w, 5.);
-        assert_eq!((w.floor.things[i].state, w.floor.things[s].t), (2, n as f32 / 4.));
-        assert_eq!(shoves(&mut w).as_deref(), Some("Shove the spikes down"));
-        assert_eq!(w.floor.things[i].state, 0);
+        idle(&mut w, 3.);
+        assert_eq!((w.floor.things[i].state, w.floor.things[s].t), (0, n as f32 / 4.));
     }
     assert_eq!(over(&mut w), 0, "its weight is down");
     w.floor.things[s].t -= 0.25;
     assert_eq!(over(&mut w), 1, "wound up once, it goes once");
+}
+/// Whoever comes along after somebody else has set it off finds it as it was: he hears it, and is over it before it is up.
+#[test]
+fn what_somebody_else_set_off_does_not_wait_for_who_comes_later() {
+    let (mut w, i, _) = framed();
+    place(&mut w, 3.5, 11.5, 0.);
+    guard(&mut w, 9.5, 7.5);
+    for _ in 0..40 { for m in &mut w.mobs { m.set(Mode::Stagger); (m.x, m.y) = (9.5, 7.5); } rises(&mut w, &Input { aim: Some(0.), ..Default::default() }); }
+    assert_eq!(w.floor.things[i].state, 2, "he set it off");
+    w.mobs.clear();
+    idle(&mut w, tuning::traps::HOLDS + 0.1);
+    place(&mut w, 8., 7.5, 0.);
+    w.player.safe_until = 0.;
+    let mut hurt = 0;
+    for _ in 0..60 { rises(&mut w, &Input { aim: Some(0.), mx: 1., ..Default::default() }); hurt += w.events.iter().filter(|e| e.kind == Ev::Hurt).count(); }
+    assert!(w.player.x > 10.2 && hurt == 0, "{} hurt {hurt}", w.player.x);
 }
 #[test]
 fn a_frame_whose_chain_is_cut_comes_down_and_is_walked_over() {
@@ -563,14 +570,14 @@ fn a_frame_whose_chain_is_cut_comes_down_and_is_walked_over() {
     let lives = w.player.lives;
     assert_eq!((over(&mut w), w.player.lives), (0, lives));
 }
-/// It bites once. Whoever is in it walks out of it.
+/// Whoever is in it walks out of it, and has been bitten once.
 #[test]
-fn nobody_is_kept_in_a_frame_that_stays_up() {
+fn nobody_is_kept_in_a_frame() {
     let (mut w, i, _) = framed();
     place(&mut w, 9.5, 7.5, 0.);
     w.player.safe_until = 0.;
     let mut hurt = 0;
-    for _ in 0..600 { rises(&mut w, &Input { aim: Some(0.), ..Default::default() }); hurt += w.events.iter().filter(|e| e.kind == Ev::Hurt).count(); }
+    for _ in 0..60 { rises(&mut w, &Input { aim: Some(0.), ..Default::default() }); hurt += w.events.iter().filter(|e| e.kind == Ev::Hurt).count(); }
     assert_eq!((hurt, w.floor.things[i].state), (1, 2));
     for _ in 0..90 { rises(&mut w, &Input { aim: Some(0.), mx: 1., ..Default::default() }); }
     assert!((w.player.x - 9.5).hypot(w.player.y - 7.5) > 1., "{} {}", w.player.x, w.player.y);

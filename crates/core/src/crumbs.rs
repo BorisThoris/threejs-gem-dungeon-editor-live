@@ -5,7 +5,8 @@
 //!
 //! As long as nobody touches it, it is no more than a hand high and feet, sight and shots pass over it. Whatever throws it about
 //! makes it real first: the share of that tile goes into the cells of `heaps.rs`, and from then on it is a heap like any other.
-//! The chips and splinters on it are grains of the wall's own face, and are among the loose ones of `ether.rs` from then on.
+//! The chips and splinters on it are grains of the wall's own face, and are among the loose ones of `ether.rs` from then on:
+//! whoever comes by takes them up, and what nobody takes settles into the heap after a while.
 //! Whoever draws it asks `Share::cells` and `Share::bits`, which are what it is made real from, so nobody sees it happen.
 
 use gem_matter::same::Same;
@@ -40,7 +41,7 @@ const WAYS: [([(i32, i32); 2], (i32, i32)); 4] = [([(0, 0), (0, 1)], (-1, 0)), (
 /// For `Share::side`: off none of them.
 const NONE: u8 = 4;
 /// How much of a full cell one grain is.
-const BIT: f32 = GRAIN * GRAIN * GRAIN * (CELLS * CELLS) as f32 / HIGH;
+pub(crate) const BIT: f32 = GRAIN * GRAIN * GRAIN * (CELLS * CELLS) as f32 / HIGH;
 
 /// What lies on one tile: of what, off which side most of it came, and how high at the corners of its cells.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -83,7 +84,7 @@ impl Share {
             let (x, y) = at(far);
             for k in 0..long {
                 let (x, y) = if k == 2 && long == 3 { (x - way.sine() * GRAIN, y + way.cosine() * GRAIN) } else { (x + way.cosine() * GRAIN * k as f32, y + way.sine() * GRAIN * k as f32) };
-                if (x.floor(), y.floor()) == (tx, ty) { bits.push(Grain::new(x, y, GRAIN / 2., (0., 0., 0.), l.rgb, l.stuff(), Mind::Lie).worthy(Grain::STAYS)); }
+                if (x.floor(), y.floor()) == (tx, ty) { bits.push(Grain::chip((x, y, GRAIN / 2.), Mind::Lie, (0., 0., 0.), l.stuff(), l.rgb)); }
             }
         }
         bits
@@ -101,6 +102,8 @@ impl Crumbs {
     pub(crate) fn sane(&self, n: usize) -> bool { self.lie.iter().all(|s| (s.tile as usize) < n && rests(s.of).is_some() && s.side <= NONE) && self.lie.windows(2).all(|l| l[0].tile < l[1].tile) }
 }
 
+/// What a chip of a stuff is once it has lain there for long. None: it melts, or it is a splinter, and both are gone some day.
+pub(crate) fn settles_as(s: Stuff) -> Option<Stuff> { crumbles(s).filter(|_| s.row().warmth.melts.is_none()) }
 /// What becomes of a stuff that comes down in crumbs. None: that does not lie in heaps.
 pub fn crumbles(s: Stuff) -> Option<Stuff> { if rests(s).is_some() { Some(s) } else { gem_matter::bank::brittle(s).then_some(Stuff::Gravel) } }
 
@@ -262,7 +265,7 @@ impl World {
     pub(crate) fn crumbs_kicked(&mut self) {
         for k in 0..self.mobs.len() {
             let m = &self.mobs[k];
-            if !m.moving || (m.x.floor(), m.y.floor()) == (m.px.floor(), m.py.floor()) || m.h > KICK_LOW || (m.x - self.player.x).hypotenuse(m.y - self.player.y) > KICK_SEEN { continue; }
+            if !m.moving || (m.x.floor(), m.y.floor()) == (m.px.floor(), m.py.floor()) || m.h > KICK_LOW || !self.anybody(|p| (m.x - p.x).hypotenuse(m.y - p.y) <= KICK_SEEN) { continue; }
             let (x, y, dx, dy) = (m.x, m.y, m.x - m.px, m.y - m.py);
             if dx.hypotenuse(dy) < KICK_RUNS * crate::tuning::DT { continue; }
             // Who weighs little moves little.

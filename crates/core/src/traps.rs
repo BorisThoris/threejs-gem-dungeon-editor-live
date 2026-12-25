@@ -66,8 +66,6 @@ impl World {
         if kind == Dart { return self.plate_step(i, me, trod); }
         let hangs = kind == Spikes && self.floor.things[i].n > 0;
         let thrown = hangs && state == 0 && trod && self.frame_thrown_by(i).is_some();
-        // The weight holds it up for as long as it hangs on that.
-        let stays = hangs && state == 2 && self.pull_ends(i).is_some();
         let t = &mut self.floor.things[i];
         t.t += DT;
         match (kind, state) {
@@ -79,7 +77,7 @@ impl World {
             // rid of them, and from under whoever stands still the spring works them loose in the end.
             (Spikes, 2) => {
                 t.on &= trod;
-                if !stays && t.t > if t.on { HOLDS } else { STAYS_UP } { (t.state, t.t, t.on) = (0, 0., false); }
+                if t.t > if t.on { HOLDS } else { STAYS_UP } { (t.state, t.t, t.on) = (0, 0., false); }
                 else if !t.on { let bit = self.trap_bites(i); self.floor.things[i].on = bit; }
             }
             // Nothing pushes these: they are there for the next to step in.
@@ -108,7 +106,9 @@ impl World {
         t.t -= DT;
         // Held, it only looks again now and then: that takes counting every grain.
         if was && self.sim.beat % 8 != 0 { return; }
-        if self.lies_heavy(x, y) || self.treads(&self.floor.things[i]) && self.treads_down() {
+        let mut heavy = self.lies_heavy(x, y);
+        self.each(|w| heavy |= w.treads(&w.floor.things[i]) && w.treads_down());
+        if heavy {
             self.floor.things[i].on = true;
             if !was { self.emit(Ev::TrapJams, x, y, Figure::Spikes as usize as f32); self.noise(x, y, noise::HIT, false); }
             return;
@@ -156,14 +156,16 @@ impl World {
             let (n, all) = v.iter().filter(|t| (t.0 - cx).hypotenuse(t.1 - cy) < FOOT).fold((0., 0.), |a, t| (a.0 + t.2 as u8 as f32, a.1 + 1.));
             n > all * FINDS
         });
-        let (px, py) = (self.player.x, self.player.y);
         let mut bit = false;
-        if (px - x).abs() < 0.55 && (py - y).abs() < 0.55 && self.level_with(x, y) && find(px, py) {
-            // Whoever cannot be hurt just now has nothing in them yet, and is not let go for it.
-            bit = self.time >= self.player.safe_until;
-            let hurt = self.struck("the floor's own spikes", x, y, crate::wounds::Strike::of(gem_matter::arms::Force::POINT, gem_matter::Stuff::Iron, 0.1));
-            if hurt && self.phase == Phase::Play && self.floor.things[i].kind == ThingKind::Spikes { self.say("Keep moving. They need a moment to come up."); }
-        }
+        self.each(|w| {
+            let (px, py) = (w.player.x, w.player.y);
+            if (px - x).abs() < 0.55 && (py - y).abs() < 0.55 && w.level_with(x, y) && find(px, py) {
+                // Whoever cannot be hurt just now has nothing in them yet, and is not let go for it.
+                bit |= w.time >= w.player.safe_until;
+                let hurt = w.struck("the floor's own spikes", x, y, crate::wounds::Strike::of(gem_matter::arms::Force::POINT, gem_matter::Stuff::Iron, 0.1));
+                if hurt && w.phase == Phase::Play && w.floor.things[i].kind == ThingKind::Spikes { w.say("Keep moving. They need a moment to come up."); }
+            }
+        });
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).abs() < 0.6 && (m.y - y).abs() < 0.6 && find(m.x, m.y)) { if self.mob_treads(m, x, y) { bit |= m.grounded(); self.trap(m, true); } }
         mobs.append(&mut self.mobs);

@@ -403,8 +403,9 @@ impl World {
     /// Which way the air goes here, and how much of it, 0 to 1: into the nearest crack that has a hole behind it.
     pub fn draught(&self, x: f32, y: f32) -> (f32, f32) {
         if let Some(way) = self.haven_leaks(x, y) { return way; }
-        self.secrets.hollows.iter().filter(|h| !h.open).filter_map(|h| {
-            let c = h.crack();
+        // And so does the joint of a wall that is a door, on the side one stands on.
+        let doors = self.floor.doors.iter().filter(|d| d.kind == DoorKind::Crack && d.open == 0.).map(|d| { let c = d.center(); let k = |a: f32, b: f32| if a < b { -0.56 } else { 0.56 }; if d.across { (c.0 + k(x, c.0), c.1) } else { (c.0, c.1 + k(y, c.1)) } });
+        self.secrets.hollows.iter().filter(|h| !h.open).map(|h| h.crack()).chain(doors).filter_map(|c| {
             let (dx, dy) = (c.0 - x, c.1 - y);
             let d = dx.hypotenuse(dy).larger(0.05);
             (d < DRAWS && clear(&self.floor, x, y, c.0, c.1, false)).then(|| (d, (dx / d * (1. - d / DRAWS).sqrt(), dy / d * (1. - d / DRAWS).sqrt())))

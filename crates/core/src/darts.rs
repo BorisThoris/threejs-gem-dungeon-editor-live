@@ -76,6 +76,8 @@ impl World {
         // Whoever steps in behind it is not hit by it.
         let behind = was - if was == 0. { 0.5 } else { DART_FLIES * DT };
         for (k, m) in self.mobs.iter().enumerate().filter(|(_, m)| m.grounded()) { let (on, off) = q.near(m.x, m.y); if off.abs() < 0.55 && on > behind && on < to { (to, ends) = (on.larger(was), Some(Ends::Mob(k))); } }
+        let first = self.party_least(|p| { let (on, off) = q.near(p.x, p.y); (off.abs() < 0.5 && on > behind && on < to).then_some(on) });
+        self.sit(first);
         let (on, off) = q.near(self.player.x, self.player.y);
         if off.abs() < 0.5 && on > behind && on < to { (to, ends) = (on.larger(was), Some(Ends::Me)); }
         // A piece of something that lies in the row takes it for whoever is behind.

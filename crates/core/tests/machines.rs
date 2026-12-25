@@ -209,18 +209,22 @@ fn two_plates_in_one_row_let_the_same_bow_go() {
 }
 /// Most plates on real floors get their bow. What cannot have one is not there.
 #[test]
-fn every_plate_on_a_floor_has_a_bow() {
-    let (mut with, mut without) = (0, 0);
+fn every_plate_on_a_floor_has_a_bow_or_something_over_it_or_a_bell() {
+    let (mut with, mut without, mut lamps, mut bells, mut blades, mut pipes) = (0, 0, 0, 0, 0, 0);
     for seed in gem_asked::seeds(40) { for depth in 1..=3 {
         let w = World::lab_on(Floor::generate(seed * 7919 + 5, depth, Options::default()));
         for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Dart) {
             if t.gone { without += 1; continue; }
-            with += 1;
-            assert!(pulls_a_bow(&w, t.id), "seed {seed} depth {depth}");
+            match w.pull_ends(t.id).map(|e| w.floor.things[e].kind) {
+                Some(ThingKind::Cleat) => { let c = &w.floor.things[w.pull_ends(t.id).unwrap()]; if w.floor.things[c.n as usize].kind == ThingKind::Lamp { lamps += 1; } else { blades += 1; } }
+                Some(ThingKind::Chime) => bells += 1,
+                Some(ThingKind::Pipe) => pipes += 1,
+                _ => { with += 1; assert!(pulls_a_bow(&w, t.id), "seed {seed} depth {depth}"); }
+            }
         }
     } }
-    println!("{with} with a bow, {without} without");
-    if gem_asked::all("how many there are of all the seeds") { assert!(with > without * 2, "{with} and {without}"); }
+    println!("{with} with a bow, {lamps} under a lamp, {bells} with a bell, {blades} under a blade, {pipes} with a pipe, {without} without");
+    if gem_asked::all("how many there are of all the seeds") { assert!(with > without * 2 && lamps > 0 && bells > 0 && blades > 0 && pipes > 0, "{with}, {lamps}, {bells}, {blades}, {pipes} and {without}"); }
 }
 /// What a dart, a sword, a guard's pouch and a stone weigh beside what sets a plate off.
 #[test]
@@ -247,4 +251,269 @@ fn nothing_that_came_off_a_wall_lies_over_a_chain() {
         for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Line) { all += 1; assert!(w.floor.crumbs.on(w.floor.idx(t.x, t.y)).is_none(), "seed {seed}: {} {}", t.x, t.y); }
     }
     if gem_asked::all("how many there are of all the seeds") { assert!(all > 0 && crumbs > all, "{all} tiles of chain, {crumbs} of crumbs"); }
+}
+
+/// A lab with a plate that is chained to a bell.
+fn belled() -> (World, usize, usize) {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let plate = w.floor.add_thing(ThingKind::Dart, AT.0, AT.1, 0).id;
+    assert!(w.chime_for(plate));
+    let bell = w.pull_ends(plate).expect("a chain to it");
+    assert_eq!(w.floor.things[bell].kind, ThingKind::Chime);
+    (w, plate, bell)
+}
+fn rings(w: &World) -> usize { w.events.iter().filter(|e| e.kind == Ev::BowDraws && e.n == 5.).count() }
+/// Somebody stands at a place for so long. How often the bell rang.
+fn stands(w: &mut World, at: (f32, f32), secs: f32) -> usize {
+    let mut n = 0;
+    for _ in 0..(secs * 60.) as u32 { let p = &mut w.player; (p.x, p.y, p.px, p.py, p.lives) = (at.0, at.1, at.0, at.1, 9); w.events.clear(); w.step(&Input { aim: Some(0.), ..Default::default() }); n += rings(w); }
+    n
+}
+
+#[test]
+fn a_plate_rings_its_bell_once_for_each_time_it_goes_down() {
+    let (mut w, _, _) = belled();
+    assert_eq!(stands(&mut w, (3.5, 10.5), 1.), 0);
+    assert_eq!(stands(&mut w, AT, 3.), 1, "whoever stays on it holds it still");
+    assert_eq!(stands(&mut w, (3.5, 10.5), 2.), 0);
+    assert_eq!(stands(&mut w, AT, 1.), 1);
+    let line = w.floor.things.iter().position(|t| t.kind == ThingKind::Line).unwrap();
+    w.floor.things[line].state = DEAD;
+    stands(&mut w, (3.5, 10.5), 2.);
+    assert_eq!(stands(&mut w, AT, 1.), 0, "its chain is cut");
+}
+
+#[test]
+fn a_bell_wakes_who_sleeps_across_the_room_and_without_its_clapper_it_only_knocks() {
+    for dumb in [false, true] {
+        let (mut w, plate, bell) = belled();
+        let at = (w.floor.things[bell].x, w.floor.things[bell].y);
+        // As far from the bell as the room goes, and off the plate.
+        let far = [(2.5, 2.5), (16.5, 2.5), (2.5, 11.5), (16.5, 11.5)].into_iter().filter(|p| w.floor.tile(p.0, p.1) == Tile::Floor).max_by(|a: &(f32, f32), b| (a.0 - at.0).hypot(a.1 - at.1).total_cmp(&(b.0 - at.0).hypot(b.1 - at.1))).unwrap();
+        w.lab_guard(far.0, far.1, false);
+        w.mobs[0].set(Mode::Sleep);
+        if dumb {
+            // A blow that takes the clapper out of it.
+            let f = Figure::Chime;
+            let of = |k: usize| gem_matter::plan(f).slots[k].zone == gem_matter::Zone::Held;
+            assert!((0..gem_matter::plan(f).slots.len()).any(of));
+            w.lab_lacks(bell, of);
+        }
+        w.floor.things[plate].state = 1;
+        w.step(&Input { aim: Some(0.), ..Default::default() });
+        assert_eq!(rings(&w) == 1, !dumb);
+        assert_eq!(w.mobs[0].mode != Mode::Sleep, !dumb, "{:.1} tiles off", (far.0 - at.0).hypot(far.1 - at.1));
+    }
+}
+
+/// A lab with a blade over a plate. The plate, the blade and the cleat.
+fn bladed() -> (World, usize, usize, usize) {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let plate = w.floor.add_thing(ThingKind::Dart, AT.0, AT.1, 0).id;
+    assert!(w.blade_for(plate), "no roof for one");
+    let cleat = w.pull_ends(plate).expect("a chain to the cleat");
+    let blade = w.floor.things[cleat].n as usize;
+    assert_eq!((w.floor.things[cleat].kind, w.floor.things[blade].kind), (ThingKind::Cleat, ThingKind::Pendulum));
+    (w, plate, blade, cleat)
+}
+
+#[test]
+fn a_blade_is_drawn_where_the_rules_have_its_edge() {
+    let (w, _, blade, _) = bladed();
+    let mut t = w.floor.things[blade].clone();
+    t.face = 0.;
+    for (state, secs) in [(0, 0.), (1, 0.4), (1, 0.8), (1, 1.5)] {
+        (t.state, t.t) = (state, secs);
+        let mut parts = vec![];
+        gem_matter::pose(Figure::Pendulum, gem_matter::Act::Open, gem_core::pendulums::share(&t), &mut parts);
+        let p = gem_matter::plan(Figure::Pendulum);
+        let all: Vec<_> = p.slots.iter().filter(|s| s.zone == gem_matter::Zone::Held).map(|s| parts[s.part as usize].put(s.at)).collect();
+        assert!(!all.is_empty());
+        let mean = |f: fn(&gem_matter::V) -> f32| all.iter().map(f).sum::<f32>() / all.len() as f32;
+        let (x, z, e) = (mean(|q| q.0), mean(|q| q.2), gem_core::pendulums::edge(&t));
+        assert!((x - (e.0 - t.x)).abs() < 0.4 && (z - e.2).abs() < 0.4, "after {secs}: drawn at {x:.2}, {z:.2}, and it cuts at {:.2}, {:.2}", e.0 - t.x, e.2);
+    }
+}
+
+#[test]
+fn whoever_treads_under_a_blade_is_cut_and_whoever_goes_on_is_not() {
+    for stays in [true, false] {
+        let (mut w, _, blade, _) = bladed();
+        w.player.safe_until = 0.;
+        let lives = w.player.lives;
+        let mut hurt = false;
+        for k in 0..240 {
+            let at = if k < 6 || stays { AT } else { (3.5, 10.5) };
+            let p = &mut w.player; (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1);
+            w.step(&Input { aim: Some(0.), ..Default::default() });
+            hurt |= w.player.lives < lives;
+        }
+        assert!(w.floor.things[blade].state != 0, "it was let go");
+        assert_eq!(hurt, stays);
+    }
+}
+
+#[test]
+fn a_blade_swings_less_and_less_and_hangs_still_and_is_spent() {
+    let (mut w, _, blade, cleat) = bladed();
+    (w.player.x, w.player.y) = (3.5, 10.5);
+    w.lab_uses(cleat);
+    let (mut most, mut last) = (vec![], 0f32);
+    for k in 0..60 * 14 {
+        w.player.lives = 9;
+        w.step(&Input { aim: Some(0.), ..Default::default() });
+        if w.floor.things[blade].state == 1 { last = last.max(gem_core::pendulums::angle(&w.floor.things[blade]).0.abs()); }
+        if k % 180 == 179 { most.push(std::mem::take(&mut last)); }
+    }
+    println!("{most:.2?}");
+    assert!(most.windows(2).all(|p| p[1] < p[0] || p[1] == 0.) && most[0] > 0.8);
+    let t = &w.floor.things[blade];
+    assert!(t.state == 2 && gem_core::pendulums::angle(t).0 == 0.);
+    assert!(!w.floor.things.iter().any(|t| t.kind == ThingKind::Rope && !t.gone), "its rope came down");
+}
+
+#[test]
+fn a_guard_under_a_blade_falls_and_a_statue_stops_it() {
+    for stone in [false, true] {
+        let (mut w, _, blade, cleat) = bladed();
+        (w.player.x, w.player.y) = (3.5, 10.5);
+        if stone { w.lab_rest(ThingKind::Statue, AT.0, AT.1); } else { w.lab_guard(AT.0, AT.1, false); }
+        w.lab_uses(cleat);
+        for _ in 0..180 { w.player.lives = 9; for m in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead) { m.set(Mode::Stagger); m.timer = 9.; (m.x, m.y) = AT; } w.step(&Input { aim: Some(0.), ..Default::default() }); }
+        if stone { assert_eq!(w.floor.things[blade].state, 2, "it is wedged"); } else { assert!(w.mobs.iter().all(|m| m.gone || m.mode == Mode::Dead)); }
+    }
+}
+
+/// A lab with a pipe that a plate lets run.
+fn piped(of: Stuff) -> (World, usize, usize) {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let plate = w.floor.add_thing(ThingKind::Dart, AT.0, AT.1, 0).id;
+    assert!(w.pipe_for(plate, of));
+    let pipe = w.pull_ends(plate).expect("a chain to it");
+    (w, plate, pipe)
+}
+
+#[test]
+fn a_pipe_runs_while_its_plate_is_down_and_what_comes_out_is_what_was_in_it() {
+    for of in [Stuff::Oil, Stuff::Water] {
+        let (mut w, _, pipe) = piped(of);
+        w.pools.cells.clear();
+        let full = w.floor.things[pipe].t;
+        stands(&mut w, (3.5, 10.5), 1.);
+        assert_eq!(w.floor.things[pipe].t, full, "nobody is on it");
+        stands(&mut w, AT, 1.5);
+        let left = w.floor.things[pipe].t;
+        assert!(left < full - 2. && left > 0.);
+        let lies = w.pools.all_of(of);
+        assert!((lies - (full - left)).abs() < 0.5, "{lies} of {of:?} lie there, {} came", full - left);
+        stands(&mut w, (3.5, 10.5), 1.);
+        let then = w.floor.things[pipe].t;
+        stands(&mut w, (3.5, 10.5), 1.);
+        assert_eq!(w.floor.things[pipe].t, then, "the plate is up");
+        stands(&mut w, AT, 6.);
+        assert_eq!(w.floor.things[pipe].t, 0., "and there is no more of it than there was");
+    }
+}
+
+#[test]
+fn a_valve_that_is_shut_lets_nothing_by_and_one_that_is_opened_needs_no_plate() {
+    let (mut w, _, pipe) = piped(Stuff::Oil);
+    let full = w.floor.things[pipe].t;
+    w.lab_uses(pipe);
+    stands(&mut w, AT, 2.);
+    assert_eq!(w.floor.things[pipe].t, full, "it is shut");
+    stands(&mut w, (3.5, 10.5), 1.);
+    w.lab_uses(pipe);
+    stands(&mut w, (3.5, 10.5), 2.);
+    let left = w.floor.things[pipe].t;
+    assert!(left < full - 4., "a hand has opened it");
+    // Broken, it gives up the rest.
+    let had = w.pools.all_of(Stuff::Oil);
+    w.lab_break(pipe);
+    assert!((w.pools.all_of(Stuff::Oil) - had - left).abs() < 0.5);
+}
+
+/// Uses what is offered until it says something else than this. How often that was.
+fn uses(w: &mut World, says: &str) -> usize {
+    let mut n = 0;
+    while n < 9 {
+        let a = Some(w.player.face);
+        w.step(&Input { aim: a, ..Default::default() });
+        if w.prompt.as_ref().is_none_or(|p| p.text != says) { break; }
+        w.step(&Input { aim: a, use_: true, ..Default::default() });
+        n += 1;
+    }
+    n
+}
+
+#[test]
+fn a_bow_is_taken_down_and_hung_elsewhere_and_shoots_whoever_goes_through_its_wire() {
+    let Rig { mut w, plate, bow } = rig();
+    let weight = w.floor.things.iter().find(|t| t.kind == ThingKind::Sinker && t.n == bow as i32 + 2).unwrap().id;
+    let before = |w: &mut World, i: usize| { let t = &w.floor.things[i]; let (o, x, y) = (t.out(), t.x, t.y); let p = &mut w.player; (p.x, p.y, p.face) = (x + o.0 * 0.8, y + o.1 * 0.8, (-o.1).atan2(-o.0)); (p.px, p.py) = (p.x, p.y); };
+    // A notch in it comes along.
+    w.lab_lacks(bow, |k| k % 9 == 0);
+    let left = w.prop(bow).unwrap().body.left;
+    before(&mut w, weight);
+    assert_eq!(uses(&mut w, "Take it off the wall"), 1, "{:?}", w.prompt);
+    assert!(w.floor.things[weight].gone && w.player.gear.piece.as_ref().is_some_and(|p| p.figure == Figure::Sinker));
+    // The weight is laid by, and the bow let off, or it would still be drawn.
+    before(&mut w, bow);
+    assert_eq!(uses(&mut w, "Take it off the wall"), 0, "it is drawn");
+    stands(&mut w, AT, 1.);
+    assert_eq!(w.floor.things[bow].state, SLACK);
+    w.lab_uses(bow);
+    assert!(w.floor.things[bow].gone && w.pull_ends(plate).is_none(), "nothing pulls at a bow that is not there");
+    assert_eq!(w.player.gear.piece.as_ref().map(|p| (p.figure, p.body.left)), Some((Figure::Wallbow, left)));
+    assert!(w.lost.iter().any(|l| l.figure == Figure::Sinker), "one hand holds one of them");
+    let p = w.player.gear.piece.as_ref().unwrap();
+    let mut parts = vec![];
+    gem_matter::pose(p.figure, gem_matter::Act::Idle, 0., &mut parts);
+    let all: Vec<_> = gem_matter::plan(p.figure).slots.iter().zip(&p.body.skin).filter(|(_, s)| s.held).map(|(k, _)| parts[k.part as usize].put(k.at)).collect();
+    let mean = all.iter().fold(gem_matter::V::default(), |a, q| a + *q) * (1. / all.len() as f32);
+    assert!((mean - p.grip.0).len() < 0.35, "it is carried by its middle, not {} off", (mean - p.grip.0).len());
+    // Along the west wall, where nothing hung before.
+    let home = (3.5, 8.5);
+    w.floor.things.iter_mut().filter(|t| (t.y - home.1).abs() < 1.6 && !matches!(t.kind, ThingKind::Dart | ThingKind::Line)).for_each(|t| t.gone = true);
+    for f in &mut w.floor.flags { *f &= !map::SOLID; }
+    let wall = (0..9).map(|k| home.0 - k as f32).find(|x| w.floor.tiles[w.floor.idx(x - 1., home.1)] == Tile::Wall).unwrap();
+    let p = &mut w.player; (p.x, p.y, p.px, p.py, p.face) = (wall + 0.2, home.1, wall + 0.2, home.1, std::f32::consts::PI);
+    assert_eq!(uses(&mut w, "Hang the bow here"), 1, "{:?}", w.prompt);
+    let bow = w.floor.things.iter().find(|t| t.kind == ThingKind::Wallbow && !t.gone).unwrap().id;
+    assert_eq!(w.prop(bow).unwrap().body.left, left);
+    for _ in 0..240 { w.step(&Input { aim: Some(0.), ..Default::default() }); }
+    assert!(w.floor.things[bow].state != READY, "nothing draws it");
+    let id = w.lost.iter().find(|l| l.figure == Figure::Sinker).unwrap().id;
+    w.lab_takes(id);
+    w.player.face = std::f32::consts::PI;
+    assert_eq!(uses(&mut w, "Hang the weight beside it"), 1, "{:?}", w.prompt);
+    // Four darts out of what is in the pouch.
+    for s in [Stuff::Wood, Stuff::Iron] { w.lab_store(s, 900); }
+    w.lab_uses(bow);
+    assert_eq!(w.floor.things[bow].v, 4);
+    let p = &mut w.player; (p.x, p.y, p.px, p.py) = (wall + 5., home.1, wall + 5., home.1);
+    p.items = vec![gem_core::data::Item::Snare];
+    w.step(&Input { aim: Some(0.), slot: 1, ..Default::default() });
+    let wire = w.floor.things.iter().find(|t| t.kind == ThingKind::Snare && !t.gone).expect("it is laid").id;
+    assert_eq!(w.pull_ends(wire), Some(bow));
+    let p = &mut w.player; (p.x, p.y, p.px, p.py) = (wall + 3., home.1 + 3., wall + 3., home.1 + 3.);
+    for _ in 0..300 { w.player.lives = 9; w.step(&Input { aim: Some(0.), ..Default::default() }); }
+    assert!(w.floor.things[bow].state == READY && w.floor.things[bow].v == 4, "nobody was in it, state {} v {}", w.floor.things[bow].state, w.floor.things[bow].v);
+    let g = w.lab_guard(wall + 5., home.1, false);
+    for _ in 0..90 { w.player.lives = 9; for m in w.mobs.iter_mut().filter(|m| m.id == g && m.mode != Mode::Dead) { m.set(Mode::Stagger); m.timer = 9.; (m.x, m.y) = (wall + 5., home.1); } w.step(&Input { aim: Some(0.), ..Default::default() }); }
+    assert!(w.mobs.iter().all(|m| m.id != g || m.gone || m.mode == Mode::Dead), "the dart has him");
+    assert!(!w.floor.things[wire].gone && w.floor.things[bow].v < 4, "and the wire is there for the next");
+}
+
+#[test]
+fn beside_a_bow_of_the_dungeon_a_snare_stays_a_snare() {
+    let mut r = rig();
+    r.put(AT.0 + 1.5, AT.1);
+    r.w.player.items = vec![gem_core::data::Item::Snare];
+    r.w.step(&Input { aim: Some(0.), slot: 1, ..Default::default() });
+    let wire = r.w.floor.things.iter().find(|t| t.kind == ThingKind::Snare && !t.gone).expect("it is laid").id;
+    assert!(r.w.pull_ends(wire).is_none());
 }

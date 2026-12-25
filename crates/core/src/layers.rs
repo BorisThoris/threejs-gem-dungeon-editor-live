@@ -92,7 +92,7 @@ impl Layers {
         }
         runs
     }
-    fn over(&self, x: i32, y: i32) -> Over<'_> {
+    pub(crate) fn over(&self, x: i32, y: i32) -> Over<'_> {
         let (x, y) = (mid(x), mid(y));
         let tilt = ((x - ABOUT[0] * TILE) * self.tilt[0] + (y - ABOUT[1] * TILE) * self.tilt[1]) / ONE;
         let fold: i32 = FOLDS.iter().zip(1..).map(|((size, high), k)| wave(self.salt ^ k, x, y, *size) * high / ONE).sum();
@@ -106,9 +106,9 @@ impl Layers {
 }
 
 /// All that is the same up and down a column.
-struct Over<'a> { of: &'a Layers, x: i32, y: i32, lies: i32, feet: [i32; BEDS.len()] }
+pub(crate) struct Over<'a> { of: &'a Layers, x: i32, y: i32, lies: i32, feet: [i32; BEDS.len()] }
 impl Over<'_> {
-    fn at(&self, z: i32) -> Lies {
+    pub(crate) fn at(&self, z: i32) -> Lies {
         let (x, y, z) = (self.x, self.y, mid(z));
         let (mut drop, mut sound) = (self.lies, 255);
         for f in &self.of.faults {
@@ -150,7 +150,7 @@ impl Over<'_> {
         let under = down - thick / 2;
         (under.abs() < high).then_some(under > thick * CAVE_HIGH / 100 - STREAM)
     }
-    fn under(&self, z: i32, top: i32, soil: Soil) -> Option<Lies> {
+    pub(crate) fn under(&self, z: i32, top: i32, soil: Soil) -> Option<Lies> {
         let deep = top - mid(z);
         if deep < 0 { return None; }
         let earth = EARTH.0 + wave(self.of.salt ^ 10, self.x, self.y, EARTH.2) * EARTH.1 / ONE;

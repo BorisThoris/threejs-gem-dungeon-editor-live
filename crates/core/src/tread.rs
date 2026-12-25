@@ -103,7 +103,7 @@ impl Floor {
 impl World {
     /// What is underfoot at a point.
     pub fn underfoot(&self, x: f32, y: f32) -> Ground {
-        let (stuff, hollow) = if self.floor.bare(self.floor.idx(x, y)) { (Stuff::Stone, false) } else { laid(self.floor.laid_at(x, y)) };
+        let (stuff, hollow) = if let Some(l) = self.sod_at(x, y) { (l.is.stuff(), false) } else if self.floor.bare(self.floor.idx(x, y)) { (Stuff::Stone, false) } else { laid(self.floor.laid_at(x, y)) };
         let on = |t: &&Thing| !t.gone && t.kind == ThingKind::Flag && t.state == 1 && (t.x - x).abs() < 0.5 && (t.y - y).abs() < 0.5;
         let cracked = self.floor.things.iter().find(on).is_some();
         let dry = Ground { stuff, hollow, cracked, wet: None };
@@ -122,7 +122,8 @@ impl World {
     /// The player's own foot. How far that is from the last one, `move_player` knows.
     pub(crate) fn tread_mine(&mut self) {
         let (x, y, dx, dy) = (self.player.x, self.player.y, self.player.x - self.player.px, self.player.y - self.player.py);
-        self.press(0, x, y, dy.arctangent2(dx), 0.26);
+        let who = self.party.feet();
+        self.press(who, x, y, dy.arctangent2(dx), 0.26);
     }
     /// Whoever goes through something has it on their soles, wherever between two steps it lay. Whether there is any.
     fn soaks_sole(&mut self, who: u32, x: f32, y: f32) -> bool {
@@ -139,6 +140,7 @@ impl World {
         if f.deep > WADED && f.packed < PRESSES as u8 { self.snow_flung(x, y, KICKS.0, KICKS.1, KICKS.2); }
         self.snow.trodden(x, y);
         self.litter_trod(who, x, y, face);
+        self.blades_pressed(x, y);
         if wet { return; }
         let w = self.tread.walker(who);
         let Some((stuff, much)) = w.sole else { return };
@@ -149,7 +151,7 @@ impl World {
     }
 
     pub(crate) fn tread_step(&mut self) {
-        self.soaks_sole(0, self.player.x, self.player.y);
+        self.each(|w| { let who = w.party.feet(); w.soaks_sole(who, w.player.x, w.player.y); });
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| m.legged() && !m.gone && m.mode != Mode::Dead) {
             let was = self.tread.wet(m.id);
@@ -176,7 +178,7 @@ impl World {
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
         // Whoever is not there any more has no feet.
-        if self.tread.walkers.len() > self.mobs.len() + 1 { let mobs = &self.mobs; self.tread.walkers.retain(|w| w.who == 0 || mobs.iter().any(|m| m.id + 1 == w.who)); }
+        if self.tread.walkers.len() > self.mobs.len() + 1 { let mobs = &self.mobs; self.tread.walkers.retain(|w| crate::party::walks(w.who) || mobs.iter().any(|m| m.id + 1 == w.who)); }
         let time = self.time;
         while self.tread.prints.front().is_some_and(|p| p.shows(time) <= 0.) { self.tread.prints.pop_front(); }
     }

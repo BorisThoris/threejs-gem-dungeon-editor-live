@@ -136,7 +136,9 @@ start it with the client running. Without it everything is played by a stand-in 
 | Records and a run on two machines | one, two machines, and `cloud::ON` | records of both are there; of two runs the game asks which |
 | Cloud switched off | one | it plays, and nothing is asked |
 | The dungeon of the day, to its end | two | both are on the board, and each sees a star beside the other after a while |
-| Inviting, joining with the game open, joining with it closed | two | both are in the lobby. **Playing together is not in the game yet** |
+| Inviting, joining with the game open, joining with it closed | two | both stand on the page "Play with a friend", and after "Go down" in one dungeon |
+| Playing together for ten minutes, one leaves, the other goes on | two, with the same build; Windows and Linux may play together | nobody waits longer than a moment, and whoever was left leads |
+| Two PCs in one house without Steam: Play with a friend, Open a game here, and at the other Type an address | none | both stand on the page; Windows asks once, at the PC that opens the game, whether it may be reached, and has to be told yes for the kind of network the PC is in: many a home network is marked as a public one |
 | A creature from the Workshop | one | "By others" shows it beside "Who goes down?", and it is met in the lab |
 | The overlay over a run | one | the game waits |
 

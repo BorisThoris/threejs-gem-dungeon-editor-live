@@ -13,7 +13,7 @@ use crate::stain::{stain_from, stain_text};
 use crate::state::*;
 use crate::tries::{MOBS, spread, tint};
 use gem_matter::bank::ALIGHT;
-use gem_matter::{Figure, plan, trial};
+use gem_matter::{Figure, Stuff, plan, trial};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -78,7 +78,8 @@ pub(crate) fn body_from(f: Figure, t: &str) -> Option<Body> {
             let (is, frail) = match is.split_once('!') { Some((is, n)) => (is, n.parse::<u8>().ok()?), None => (is, 0) };
             let (s, heat) = match is.split_once('*') { Some((s, h)) => (stuff(s)?, h.parse::<u8>().ok()?), None => (stuff(is)?, 0) };
             if b.skin[i].stuff != s { let was = b.drop(&p.slots[i], i); b.put(p, i, crate::ether::Skin { rgb: tint(s, i), stuff: s, glow: s.row().glow, ..was }); }
-            if heat > ALIGHT && s.row().tinder > 0. { b.light(i); if b.skin[i].heat > 0 { b.skin[i].heat = heat; } } else if heat > 0 && heat <= ALIGHT { b.warms(i, heat, 0); }
+            // Coals take no fire from beside them, for they are it.
+            if heat > ALIGHT && (s.row().tinder > 0. || s == Stuff::Ember) { b.light(i); if b.skin[i].heat > 0 { b.skin[i].heat = heat; } } else if heat > 0 && heat <= ALIGHT { b.warms(i, heat, 0); }
             if frail > 0 && heat <= ALIGHT && s.looks().snaps { b.warms(i, b.skin[i].heat, frail); }
             b.stain_with(i, on);
         }
@@ -316,6 +317,14 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A basket that was knocked over with its coals burning has them burning in the line.
+    #[test]
+    fn coals_that_burn_come_back_burning() {
+        let mut b = Body::of(Figure::Brazier, true, 0);
+        crate::perches::embers(Figure::Brazier, &mut b, true);
+        let again = body_from(Figure::Brazier, &body_text(Figure::Brazier, &b)).unwrap();
+        assert!(b.hot > 0 && again.hot == b.hot, "{} of {}", again.hot, b.hot);
+    }
     /// What burns is warm before it is alight, and the line says so.
     #[test]
     fn what_is_warm_comes_back_warm() {

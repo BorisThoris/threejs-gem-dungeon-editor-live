@@ -7,10 +7,16 @@ pub mod cloud;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod aside;
 pub mod daily;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod friends;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod trial;
 pub mod game;
 pub mod hands;
 mod keep;
 pub mod keys;
+#[cfg(not(target_arch = "wasm32"))]
+mod measure;
 pub mod mouse;
 pub mod platform;
 pub mod shell;
@@ -18,6 +24,8 @@ pub mod store;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod workshop;
 pub mod tools;
+#[cfg(not(target_arch = "wasm32"))]
+mod trace;
 
 pub use shell::run;
 

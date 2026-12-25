@@ -14,18 +14,20 @@ fn unpacked(w: &World, what: &str) -> World {
     if let Some(d) = w.save_differs(&r) { panic!("{what}: read back otherwise, at {d}"); }
     r
 }
-fn told(w: &World) -> Vec<(Ev, [u32; 4], u64, Option<MobKind>)> { w.events.iter().map(|e| (e.kind, [e.x, e.y, e.n, e.h].map(f32::to_bits), e.cells, e.mob)).collect() }
+fn told(w: &World) -> impl Iterator<Item = (Ev, [u32; 4], u64, Option<MobKind>)> + '_ { w.events.iter().map(|e| (e.kind, [e.x, e.y, e.n, e.h].map(f32::to_bits), e.cells, e.mob)) }
 /// One step of a run and of those taken up from it.
 fn step(w: &mut World, others: &mut [World], i: &Input, k: u32, what: &str) {
     w.events.clear();
     w.step(i);
+    // The reference is identical for every restored branch at this tick.
+    let reference = (!others.is_empty() && k.is_multiple_of(40)).then(|| tape::sums(w));
     for (n, o) in others.iter_mut().enumerate() {
         o.events.clear();
         o.step(i);
-        assert_eq!(told(w), told(o), "{what}, the {n}th taken up, {k} steps on: something else happened. {:?}", w.save_differs(o));
+        assert!(told(w).eq(told(o)), "{what}, the {n}th taken up, {k} steps on: something else happened. {:?}", w.save_differs(o));
         if k.is_multiple_of(40) && let Some(d) = w.save_differs(o) { panic!("{what}, the {n}th taken up, {k} steps on: {d}"); }
         // What the save does not write is asked by the tape, which knows nothing of saves.
-        if k.is_multiple_of(40) { for (a, b) in tape::sums(w).iter().zip(tape::sums(o)) { assert_eq!(*a, b, "{what}, the {n}th taken up, {k} steps on"); } }
+        if let Some(a) = &reference { assert_eq!(a, &tape::sums(o), "{what}, the {n}th taken up, {k} steps on"); }
         if k.is_multiple_of(200) && let Err(e) = o.audit() { panic!("{what}, {k} steps on: {e}"); }
     }
 }
@@ -988,7 +990,7 @@ fn a_forged_save_does_no_harm() {
         let packed = w.save_pack();
         assert!(World::save_unpack(&packed).0.is_some());
         let (mut r, mut taken, mut none) = (rng::Rng::new(31 + t), 0, 0);
-        for k in 0..1200 {
+        for k in 0..if gem_asked::full() { 1200 } else { 120 } {
             let mut b = packed.clone();
             for _ in 0..r.int(1, 3) {
                 // Most of it is the floor's tiles; what is worth lying about is at both ends.
@@ -1002,7 +1004,9 @@ fn a_forged_save_does_no_harm() {
         }
         (taken, none)
     });
-    for (taken, none) in results { println!("{taken} lies that make a world, {none} that do not"); assert!(none > 100); }
+    let all = gem_asked::all("how many of 1200 lies are told");
+    for (taken, none) in &results { println!("{taken} lies that make a world, {none} that do not"); assert!(*none > 0); }
+    if all { assert!(results.iter().all(|r| r.1 > 100)); }
 }
 
 #[test]

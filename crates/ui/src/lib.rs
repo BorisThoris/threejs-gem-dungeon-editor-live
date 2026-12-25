@@ -38,6 +38,7 @@ mod tests;
 mod touch;
 mod glyphs;
 mod ui;
+mod friends;
 mod guests;
 mod today;
 mod which;
@@ -47,6 +48,7 @@ pub use hud::{PadButton, pad_button};
 /// there never is, and what is only for it is left out of what the page loads.
 pub const SHOP: bool = cfg!(not(target_arch = "wasm32"));
 pub use glyphs::PadKind;
+pub use friends::{ADDRESS, Friends, Is, Mate, Party};
 pub use guests::{Guest, Taken};
 pub use today::{Proof, Row, Today};
 pub use which::run_line;
@@ -97,7 +99,7 @@ pub struct Press { pub up: bool, pub down: bool, pub left: bool, pub right: bool
     pub inventory: bool, pub pause: bool, pub map: bool,
     /// Mouse or finger in interface pixels, and whether it went down or came up this frame.
     pub pointer: Option<(f32, f32)>, pub down_now: bool, pub up_now: bool, pub held: bool, pub scroll: f32,
-    /// A digit typed (for the seed), or 10 for backspace.
+    /// A digit typed (for the seed, or an address), 10 for backspace, 11 for a point and 12 for a colon.
     pub digit: Option<u8>,
     /// A key pressed while the options screen is listening for one to bind: an opaque code the shell understands.
     pub raw_key: Option<u16>,
@@ -187,5 +189,6 @@ pub enum Action {
     Sound(u8), /// Of two runs on two machines, the one of this machine goes on, or the other.
     Which { here: bool }, /// Down into the dungeon of the day.
     Today, /// Into the lab, to see that one of what others have made.
-    Visit(usize),
+    Visit(usize), /// Of the page for playing with friends.
+    Party(Party),
 }

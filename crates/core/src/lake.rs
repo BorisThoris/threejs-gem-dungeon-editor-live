@@ -158,14 +158,14 @@ impl World {
             if l.cut[from] || l.on(from).is_some_and(|k| l.sheets[k].deep) || fits(is) { return None; }
             Some([(is.0, was.1), (was.0, is.1)].into_iter().find(|p| fits(*p)).unwrap_or(was))
         };
-        let p = &mut self.player;
-        if let Some(to) = ends(&self.floor, (p.px, p.py), (p.x, p.y)) { if to.0 != p.x { p.vx = 0.; } if to.1 != p.y { p.vy = 0.; } (p.x, p.y) = to; }
+        let back: Vec<(usize, (f32, f32))> = self.everybody().filter_map(|(k, p)| Some((k, ends(&self.floor, (p.px, p.py), (p.x, p.y))?))).collect();
         for m in self.mobs.iter_mut().filter(|m| !m.flies()) { if let Some(to) = ends(&self.floor, (m.px, m.py), (m.x, m.y)) { (m.x, m.y) = to; } }
+        for (k, to) in back { self.by(k, |w| { let p = &mut w.player; if to.0 != p.x { p.vx = 0.; } if to.1 != p.y { p.vy = 0.; } (p.x, p.y) = to; }); }
     }
     pub(crate) fn lake_step(&mut self) {
         if self.lake.sheets.is_empty() { return; }
         self.wade_ends();
-        let out = self.is_out(self.player.x, self.player.y, PLAYER_R) || self.mobs.iter().any(|m| !m.gone && m.mode != Mode::Dead && !m.flies() && self.is_out(m.x, m.y, m.girth()));
+        let out = self.anybody(|p| self.is_out(p.x, p.y, PLAYER_R)) || self.mobs.iter().any(|m| !m.gone && m.mode != Mode::Dead && !m.flies() && self.is_out(m.x, m.y, m.girth()));
         if out != self.lake.out { self.lake.out = out; self.deep_opens(); }
         let secs = SHARE as f32 * DT;
         let (mut k, mut opens) = (self.lake.turn % SHARE, false);
@@ -202,7 +202,7 @@ impl World {
     }
     /// Whoever stands on it is a load on it.
     fn ice_bears(&mut self) {
-        let mut on: Vec<usize> = self.mobs.iter().filter(|m| !m.gone && m.h < 0.3).map(|m| (m.x, m.y)).chain([(self.player.x, self.player.y)]).filter_map(|p| self.lake.on(self.floor.idx(p.0, p.1))).filter(|k| self.lake.sheets[*k].thick > 0.).collect();
+        let mut on: Vec<usize> = self.mobs.iter().filter(|m| !m.gone && m.h < 0.3).map(|m| (m.x, m.y)).chain(self.everybody().map(|(_, p)| (p.x, p.y))).filter_map(|p| self.lake.on(self.floor.idx(p.0, p.1))).filter(|k| self.lake.sheets[*k].thick > 0.).collect();
         on.sort_unstable();
         on.dedup();
         for k in on {
@@ -225,7 +225,7 @@ impl World {
             let (x, y) = (tx as f32 + 0.5, ty as f32 + 0.5);
             self.events.push(Event { kind: Ev::Groan, x, y, n: Stuff::Ice as usize as f32 + cracked.smaller(0.99), ..Default::default() });
             self.noise(x, y, noise::WALK, true);
-            if self.floor.idx(self.player.x, self.player.y) == s.tile as usize { self.say(if asked > 1. { "The ice is cracking under you." } else { "The ice sings. It is not much thicker than it has to be." }); }
+            self.each(|w| if w.floor.idx(w.player.x, w.player.y) == s.tile as usize { w.say(if asked > 1. { "The ice is cracking under you." } else { "The ice sings. It is not much thicker than it has to be." }); });
         }
     }
     /// A tile of it is through, and whoever stood there is in the water.
@@ -238,8 +238,12 @@ impl World {
         self.emit(Ev::IceBreaks, x, y, (CELLS * CELLS) as f32);
         self.noise(x, y, noise::SPLASH, true);
         for i in 0..self.mobs.len() { if self.floor.idx(self.mobs[i].x, self.mobs[i].y) == tile && self.mobs[i].h < 0.3 && self.mobs[i].fightable() && self.mobs[i].mode != Mode::Sleep { self.mobs[i].reel(REELS); } }
+        self.each(|w| w.ice_takes(tile));
+    }
+    /// Whoever stood there goes in.
+    fn ice_takes(&mut self, tile: usize) {
         let (px, py) = (self.player.x, self.player.y);
-        if self.floor.idx(px, py) != tile { return; }
+        if self.floor.idx(px, py) != tile || self.lies_down() { return; }
         self.emit(Ev::Splash, px, py, 1.);
         self.sim.reels_until = self.sim.reels_until.larger(self.time + REELS);
         if self.player.lamp_up { (self.player.lamp_up, self.player.raise) = (false, 0.); self.goes_out(px, py, 0.); }

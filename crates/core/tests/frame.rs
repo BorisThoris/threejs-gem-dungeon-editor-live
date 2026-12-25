@@ -53,7 +53,7 @@ fn a_pillar_that_is_cut_leaves_its_load_to_the_others() {
 #[test]
 fn no_floor_cracks_by_itself() {
     let (mut rooms, mut burnt) = (0, 0);
-    for s in 0..40u32 { for d in 1..=6 {
+    for s in gem_asked::seeds(40) { for d in 1..=6 {
         let f = Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Options::default());
         let mut w = World::lab_on(f);
         w.mobs.clear();
@@ -77,7 +77,7 @@ fn no_floor_cracks_by_itself() {
         assert!(w.building.fallen.is_empty() && !w.building.falls.iter().any(|f| matches!(f.load, Load::Bay(_))), "seed {s} floor {d}");
     } }
     println!("{rooms} rooms, {burnt} with a post that burnt");
-    assert!(rooms > 300 && burnt > 0, "{rooms}, {burnt}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(rooms > 300 && burnt > 0, "{rooms}, {burnt}"); }
 }
 
 /// The same shape under the same load, struck the same: what becomes of it is up to what it is made of.
@@ -275,7 +275,7 @@ fn a_bomb_by_a_pillar_never_cries_wolf() {
 #[test]
 fn what_nobody_touches_does_not_move_at_all() {
     let (mut roofs, mut walls, mut most) = (0, 0, 0f32);
-    for s in 0..40u32 { for d in 1..=3 {
+    for s in gem_asked::seeds(40) { for d in 1..=3 {
         let mut w = World::lab_on(Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Options::default()));
         w.mobs.clear();
         let holders: Vec<usize> = w.floor.things.iter().filter(|t| holds_roof(t.kind)).map(|t| t.id).collect();
@@ -294,7 +294,8 @@ fn what_nobody_touches_does_not_move_at_all() {
         (roofs, walls) = (roofs + w.building.frames.len(), walls + may.len());
     } }
     println!("{roofs} roofs, {walls} walls; the bay that changed most, by {most} of what it bears");
-    assert!(roofs > 150 && walls > 1000 && most < 0.01, "{roofs} {walls} {most}");
+    assert!(most < 0.01, "{roofs} {walls} {most}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(roofs > 150 && walls > 1000, "{roofs} {walls}"); }
 }
 
 /// What lies on a roof is borne by what the roof stands on, the nearest most of all, and there can be too much of it.

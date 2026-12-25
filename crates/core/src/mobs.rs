@@ -37,8 +37,9 @@ impl World {
     pub(crate) fn mobs_step(&mut self) {
         let mut mobs = std::mem::take(&mut self.mobs);
         self.muster(&mobs);
-        self.scent_step();
+        self.each(|w| w.scent_step());
         for m in &mut mobs {
+            self.turns_to_quarry(m);
             (m.px, m.py) = (m.x, m.y);
             if m.mode != Mode::Dead && (m.falling() || self.being_held(m)) { continue; }
             // What sticks in it holds it where it is.
@@ -82,6 +83,7 @@ impl World {
             if m.mode == mode && m.act().0 != did.0 { m.leave(did); }
             m.room = self.floor.room_of(m.x, m.y);
         }
+        self.sits_back();
         self.appetite_ends(&mut mobs);
         // Of what comes apart there is nothing left but its pieces, once they lie. The Warden and the Crown are not done yet.
         mobs.retain(|m| m.mode != Mode::Dead || m.t < DEAD_LEAVE || !crate::ether::parts(m.kind) || m.body.skin.is_empty() || m.body.left > 0 || matches!(m.kind, MobKind::Warden | MobKind::Crown));
@@ -100,7 +102,7 @@ impl World {
         // Of more than so many the rest are quick to find their feet.
         for m in mobs.iter_mut().filter(|m| m.limp.is_some()).skip(crate::tuning::tumble::AT_ONCE) { if let Some(l) = &mut m.limp { (l.dazed, l.rises) = (0., 8.); } }
         self.flung_step(&mut mobs);
-        for m in &mut mobs { self.keeps_apart(m); self.sway_step(m); self.mob_falls(m); }
+        for m in &mut mobs { self.each(|w| if !w.lies_down() { w.keeps_apart(m); }); self.sway_step(m); self.mob_falls(m); }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
     }
@@ -112,7 +114,7 @@ impl World {
         let (dx, dy) = (to.0 - m.x, to.1 - m.y);
         let d = dx.hypotenuse(dy);
         if d < 0.05 { return false; }
-        let step = (speed * m.pace() * self.gas_slows(m) * DT).smaller(d);
+        let step = (speed * m.pace() * self.gas_slows(m) * if m.flies() { 1. } else { self.snow_drags(m.x, m.y) } * DT).smaller(d);
         let hit = self.mob_slides(m, dx / d * step, dy / d * step, r, true);
         // Turn, rather than snap.
         let want = dy.arctangent2(dx);
@@ -674,6 +676,7 @@ impl World {
     /// A blow (`damage` above 0) or a push (0) from the direction `angle`, `push` tiles back.
     pub(crate) fn wound(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
         if m.mode == Mode::Dead || m.mode == Mode::Down && crate::folk::is(m.kind) { return; }
+        self.party_struck(m);
         let met = self.met(m, damage, &cut).pack();
         self.events.push(Event { kind: Ev::Hit, x: m.x, y: m.y, n: damage as f32, cells: met, ..Default::default() });
         if damage > 0 { self.fate_cut(m, cut); }
