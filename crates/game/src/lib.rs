@@ -1,6 +1,7 @@
 //! Gem Dungeon: the program. `game` is the whole of it without a window; `shell` puts it in one, on the desktop or on a
 //! canvas in a page.
 
+pub mod beat;
 pub mod card;
 pub mod cloud;
 #[cfg(not(target_arch = "wasm32"))]
@@ -8,6 +9,8 @@ pub mod aside;
 pub mod daily;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod friends;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod trial;
 pub mod game;
 pub mod hands;
 mod keep;

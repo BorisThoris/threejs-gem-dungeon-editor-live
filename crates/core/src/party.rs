@@ -30,6 +30,9 @@ use crate::tuning::{BANDS, DT, HURT_GRACE};
 use std::mem::{swap, take};
 
 pub const PARTY_MAX: usize = 4;
+/// Whether there can be more than one at all. In a browser there cannot, and it does not carry what that takes: with this known
+/// while it is built, everything behind `alone` falls away.
+pub const SEVERAL: bool = cfg!(not(all(target_arch = "wasm32", target_os = "unknown")));
 
 /// What the rules keep about one body in `Hidden`, by the same names.
 macro_rules! own { ($($f:ident: $t:ty),* $(,)?) => {
@@ -73,7 +76,7 @@ impl Party {
     /// Of all of them, the seated one's being `mine`.
     pub(crate) fn havens<'a>(&'a self, mine: &'a Haven) -> impl Iterator<Item = &'a Haven> { std::iter::once(mine).chain(self.out.iter().enumerate().filter(|(k, s)| *k != self.seated as usize && !s.gone).map(|(_, s)| &s.haven)) }
     #[inline(always)]
-    pub(crate) fn alone(&self) -> bool { self.out.is_empty() }
+    pub(crate) fn alone(&self) -> bool { !SEVERAL || self.out.is_empty() }
     /// What a grain on its way to the seated one says of whose it is: see `Grain::host`.
     #[inline(always)]
     pub(crate) fn hosts(&self) -> u32 { (self.seated as u32) << 1 }
@@ -106,10 +109,22 @@ impl World {
         w
     }
 
+    /// Their run is over, and all who are still here begin another, each at the seat they had. Nothing happens while it goes on:
+    /// whoever asks for it a moment after somebody else has asked does not take the new one away again.
+    pub fn party_anew(&mut self, seed: u32) {
+        if !matches!(self.phase, Phase::Won | Phase::Lost) { return; }
+        let who: Vec<Option<Delver>> = (0..self.seats()).map(|k| (!self.left(k)).then(|| self.who(k))).collect();
+        let mut w = World::new(seed, who[0].unwrap_or(self.who(0)));
+        for (k, d) in who.iter().enumerate().skip(1) { if let Some(d) = d { w.joins_at(k, *d); } }
+        if who[0].is_none() { w.quits(0); }
+        if !w.party.alone() { w.write_checkpoint(); }
+        *self = w;
+    }
+
     // ------------------------------------------------------------ who is who
     /// How many places there are, those of whoever has left among them.
     #[inline(always)]
-    pub fn seats(&self) -> usize { self.party.out.len().max(1) }
+    pub fn seats(&self) -> usize { if self.party.alone() { 1 } else { self.party.out.len() } }
     /// Whose place `player` is now. After every step it is 0.
     #[inline(always)]
     pub fn seated(&self) -> usize { self.party.seated as usize }
@@ -208,7 +223,7 @@ impl World {
     /// The same in a place of one's choosing, if nobody has it. Those between it and the last are empty then, as if somebody
     /// had left them.
     pub fn joins_at(&mut self, k: usize, delver: Delver) -> bool {
-        if k >= PARTY_MAX || k < self.seats() && !self.left(k) { return false; }
+        if !SEVERAL || k >= PARTY_MAX || k < self.seats() && !self.left(k) { return false; }
         if self.party.alone() { self.party.out.push(Default::default()); self.party.came = 1; }
         while self.party.out.len() <= k { let s = Seat { gone: true, ..self.new_seat(delver) }; self.party.out.push(Box::new(s)); }
         let s = self.new_seat(delver);
@@ -529,7 +544,7 @@ impl World {
 /// Reads what `party_writes` wrote, each with the reader for one. Everybody has from no lives to all of them, and one at least
 /// has one, unless that seat is empty.
 pub(crate) fn resumes(text: &str, home: Home, shown: Shown, one: fn(&str, Home, Shown) -> Option<World>) -> Option<World> {
-    if !text.contains(" seat1=") { return one(text, home, shown); }
+    if !SEVERAL || !text.contains(" seat1=") { return one(text, home, shown); }
     let words: Vec<&str> = text.trim().split(' ').collect();
     let mut texts = vec![words.iter().filter(|w| !w.starts_with("seat")).copied().collect::<Vec<_>>().join(" ")];
     for k in 1..PARTY_MAX { match words.iter().find_map(|w| w.strip_prefix(&format!("seat{k}=")[..])) { Some(t) => texts.push(t.replace('~', " ")), None => break } }

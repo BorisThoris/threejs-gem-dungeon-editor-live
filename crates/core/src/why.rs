@@ -2,7 +2,7 @@
 //! few places in the rules that know something no event says, and by looking at every body before and after. It also times
 //! the parts of a step. Nothing asks it anything: with it or without it a world does the same, and a run has none.
 
-use gem_matter::same::Same;
+use gem_matter::same::{Alike, Same};
 use crate::state::*;
 use crate::tuning::{able::{BEATS, BLIND, UNARMED}, ether::ENOUGH, minds::{CRAWLS, FLIES}};
 use crate::map::MobKind;
@@ -18,7 +18,19 @@ const LIMPS: f32 = 0.95;
 
 #[derive(Clone, Debug)]
 pub struct Line { /// Of the world, when it last happened.
-    pub at: f32, pub says: String, pub times: u32 }
+    pub at: f32, pub says: String, pub times: u32, /// What it adds up, if it tells of pieces: a roof is fifty of them, and as fifty lines they push out why it fell.
+    heap: Option<Heap> }
+/// Pieces of one stuff that all came down, or all came apart: how many grains' weight together, and how fast the fastest was.
+#[derive(Clone, Copy, Debug)]
+struct Heap { kind: Ev, stuff: usize, grains: u64, fast: f32 }
+impl Heap {
+    fn of(e: &Event) -> Option<Heap> { matches!(e.kind, Ev::PieceDown | Ev::ComesApart).then(|| Heap { kind: e.kind, stuff: e.n as usize, grains: e.cells as u64, fast: e.n.fract() * 10. }) }
+    fn says(&self, many: bool) -> String {
+        let stuff = gem_matter::Stuff::ALL.get(self.stuff).map_or("something", |s| s.row().name);
+        if self.kind == Ev::ComesApart { return format!("{stuff} of {} grains' weight came apart", self.grains); }
+        format!("{stuff} came down: {} grains' weight{} at {:.1} a second", self.grains, if many { ", the fastest" } else { "" }, self.fast)
+    }
+}
 /// What a body could do when it was last looked at.
 #[derive(Clone)]
 struct Was { id: u32, can: [f32; Can::ALL.len()] }
@@ -33,7 +45,18 @@ impl Why {
     fn say(&mut self, at: f32, says: String) {
         if let Some(l) = self.lines.iter_mut().rev().take(8).find(|l| l.says == says && at - l.at < SAME) { (l.at, l.times) = (at, l.times + 1); return; }
         if self.lines.len() == LINES { self.lines.pop_front(); }
-        self.lines.push_back(Line { at, says, times: 1 });
+        self.lines.push_back(Line { at, says, times: 1, heap: None });
+    }
+    /// One more piece, in the line of those that came down with it if there is one.
+    fn heaps(&mut self, at: f32, h: Heap) {
+        for l in self.lines.iter_mut().rev().take(8) {
+            let Some(o) = l.heap.as_mut().filter(|o| (o.kind, o.stuff) == (h.kind, h.stuff) && at - l.at < SAME) else { continue };
+            *o = Heap { grains: o.grains + h.grains, fast: o.fast.larger(h.fast), ..h };
+            (l.says, l.at, l.times) = (o.says(true), at, l.times + 1);
+            return;
+        }
+        self.say(at, h.says(false));
+        if let Some(l) = self.lines.back_mut() { l.heap = Some(h); }
     }
 }
 
@@ -84,7 +107,7 @@ impl World {
     /// Reads what the step, or somebody in the lab, has just done.
     pub(crate) fn why_end(&mut self) {
         let Some(mut y) = self.sim.why.take() else { return };
-        for e in self.events.get(y.from..).unwrap_or(&[]) { if let Some(l) = self.reads(e) { y.say(self.time, l); } }
+        for e in self.events.get(y.from..).unwrap_or(&[]) { if let Some(h) = Heap::of(e) { y.heaps(self.time, h); } else if let Some(l) = self.reads(e) { y.say(self.time, l); } }
         y.from = self.events.len();
         let mut was = std::mem::take(&mut y.was);
         was.retain(|w| self.mobs.iter().any(|m| m.id == w.id && m.mode != Mode::Dead));
@@ -125,8 +148,6 @@ impl World {
             Ev::Arc => format!("a charge ran through {:.0} wet cells", e.n),
             Ev::Freeze => format!("{:.0} cells went to ice", e.n),
             Ev::IceBreaks => format!("ice broke: {:.0} grains", e.n),
-            Ev::PieceDown => format!("{} came down: {} grains' weight at {:.1} a second", gem_matter::Stuff::ALL.get(e.n as usize).map_or("something", |s| s.row().name), e.cells, e.n.fract() * 10.),
-            Ev::ComesApart => format!("{} of {} grains' weight came apart", gem_matter::Stuff::ALL.get(e.n as usize).map_or("something", |s| s.row().name), e.cells),
             Ev::PillarGives => "a pillar gives: more is asked of what is left than that bears".into(),
             Ev::Holds => "a cracked roof holds: what fell beside it hangs on it no more".into(),
             Ev::RoofFall => "the roof came down where it hung lowest".into(),
@@ -146,6 +167,26 @@ impl World {
 mod tests {
     use super::*;
     use gem_matter::{Figure, bank::MEETINGS};
+
+    /// Fifty stones of one roof were fifty lines of sixty, and why it fell was not among them any more.
+    #[test]
+    fn what_comes_down_together_is_one_line() {
+        let mut w = World::lab(5);
+        w.watch(None);
+        let mut tell = |after: f32, kind, n: f32, cells| { w.time += after; w.why_begin(); w.events.push(Event { kind, n, cells, ..Default::default() }); w.why_end(); w.why().unwrap().lines.iter().map(|l| (l.says.clone(), l.times)).collect::<Vec<_>>() };
+        let (stone, iron) = (gem_matter::Stuff::Stone as usize as f32, gem_matter::Stuff::Iron as usize as f32);
+        tell(0., Ev::RoofFall, 1., 0);
+        assert_eq!(tell(0., Ev::PieceDown, stone + 0.25, 7)[1], ("stone came down: 7 grains' weight at 2.5 a second".into(), 1));
+        for _ in 0..98 { tell(0.02, Ev::PieceDown, stone + 0.5, 10); }
+        tell(0., Ev::ComesApart, stone, 4);
+        tell(0., Ev::PieceDown, iron + 0.25, 1);
+        let all = tell(0., Ev::PieceDown, stone + 0.25, 3);
+        assert_eq!(all.len(), 4, "{all:?}");
+        assert!(all[0].0.contains("the roof came down"));
+        assert_eq!(all[1], ("stone came down: 990 grains' weight, the fastest at 5.0 a second".into(), 100));
+        // Another fall, later, is another line.
+        assert_eq!(tell(SAME * 1.5, Ev::PieceDown, stone + 0.25, 3).len(), 5);
+    }
 
     /// "resin met ember: Soak" stood on this page. Whatever is added to the tables, only words come out here.
     #[test]

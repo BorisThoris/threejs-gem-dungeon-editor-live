@@ -128,6 +128,32 @@ fn two_programs_on_one_machine_need_no_shop() {
     both(&mut a, &mut b, 3000, |a, b| a.g.world.is_some() && b.g.world.is_some());
 }
 
+/// Two who have lost want to go again at once, not to find each other anew. Both say so in the same moment, and get one run.
+#[test]
+fn when_it_is_over_both_go_down_again_together() {
+    let (_town, mut a, mut b) = met();
+    a.frame(Some(Action::Party(Party::Begin)));
+    both(&mut a, &mut b, 1200, |a, b| a.g.world.is_some() && b.g.world.is_some());
+    let runs = b.g.records.runs;
+    for seed in [None, Some(7), Some(7)] {
+        // The same on both sides, at the same step: a session that is told so would do it no other way.
+        for _ in 0..40 { a.frame(None); b.frame(None); }
+        both(&mut a, &mut b, 200, |a, b| a.g.party.as_ref().map(|p| p.session.at()) == b.g.party.as_ref().map(|p| p.session.at()));
+        for s in [&mut a, &mut b] { s.g.world.as_mut().unwrap().phase = gem_core::Phase::Lost; }
+        for _ in 0..3 { a.frame(None); b.frame(None); }
+        let before = a.g.world.as_ref().unwrap().floor.which();
+        for s in [&mut a, &mut b] { s.frame(Some(Action::Start { delver: gem_core::Delver::ALL[0], seed })); }
+        both(&mut a, &mut b, 200, |a, b| [a, b].iter().all(|s| s.g.world.as_ref().is_some_and(|w| w.phase == gem_core::Phase::Play)));
+        for _ in 0..200 { a.frame(None); b.frame(None); for s in [&a, &b] { assert!(!s.g.asks.iter().any(|a| matches!(a, Ask::Print(_))), "they have parted: {:?}", s.g.asks); } }
+        let is = |s: &Seat| s.g.world.as_ref().map(|w| (w.seed, w.seats(), w.seat(0).lives > 0 && w.seat(1).lives > 0));
+        assert_eq!(is(&a), is(&b));
+        assert!(is(&a).is_some_and(|w| w.1 == 2 && w.2 && seed.is_none_or(|s| s == w.0)));
+        assert_ne!(a.g.world.as_ref().unwrap().floor.which(), before, "whoever has drawn the last one draws this one anew");
+        assert_eq!((a.here(), b.here()), (2, 2));
+    }
+    assert_eq!(b.g.records.runs, runs + 3, "each is a run, and none is counted twice");
+}
+
 /// What two PCs at home do, but for the cable between them: one opens a game, and the address it says is typed at the other.
 #[test]
 fn a_typed_address_leads_to_the_other() {
@@ -157,4 +183,23 @@ fn whoever_is_alone_opens_no_door_by_looking() {
     a.frame(Some(Action::Party(Party::Open)));
     for _ in 0..3 { a.frame(None); }
     assert!(a.g.ui.friends.can && !a.g.ui.friends.asks && a.g.party.is_none());
+}
+
+/// What `--autoplay` with `--host` and with `--join` does, without the windows: they find each other, go down, and say the same sums.
+#[test]
+fn two_programs_that_play_by_themselves_say_the_same_sums() {
+    use gem_dungeon::trial::Trial;
+    let mut a = Seat::new(Alone::nobody(None), &["--local", "--host"]);
+    a.frame(None);
+    let at = a.g.ui.friends.note.rsplit(' ').next().map(String::from).unwrap_or_default();
+    let mut b = Seat::new(Alone::nobody(Some(Join::Address(at))), &[]);
+    (a.g.bot, b.g.bot) = (Some(Bot::new(true)), Some(Bot::new(true)));
+    let mut all = [(Trial::new(12), vec![]), (Trial::new(12), vec![])];
+    for _ in 0..3000 {
+        for (s, (t, said)) in [&mut a, &mut b].into_iter().zip(&mut all) { s.frame(None); said.extend(t.frame(DT, 0., &mut s.g).into_iter().filter(|l| l.contains("sum"))); }
+    }
+    let n = all[0].1.len().min(all[1].1.len());
+    assert!(n >= 3, "{:?} {:?}", a.g.ui.friends, b.g.ui.friends);
+    assert_eq!(all[0].1[..n], all[1].1[..n]);
+    assert_eq!(a.g.world.as_ref().map(|w| w.seed), Some(12));
 }
