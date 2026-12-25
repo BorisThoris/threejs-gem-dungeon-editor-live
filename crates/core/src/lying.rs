@@ -208,11 +208,11 @@ impl World {
         if !self.goods_go(i, v, spin) { return; }
         if let Some(l) = self.lost.iter_mut().find(|l| l.goods() == Some(i)) { (l.v, l.spin) = (v, spin); }
     }
-    /// A blast at that place throws all that lies within `r` and is not behind something.
-    pub(crate) fn goods_blown(&mut self, x: f32, y: f32, r: f32) {
-        for (i, d) in self.goods_near(x, y, r) {
+    /// A blast throws all that lies where it gets to.
+    pub(crate) fn goods_blown(&mut self, push: &crate::shove::Shove) {
+        for (i, _) in self.goods_near(push.at.0, push.at.1, push.reach()) {
             let (tx, ty) = (self.floor.things[i].x, self.floor.things[i].y);
-            if clear(&self.floor, x, y, tx, ty, false) { self.goods_knocked(i, (ty - y).arctangent2(tx - x), BLOWN.0 * (1. - d / r * 0.7), BLOWN.1 * (1. - d / r * 0.7)); }
+            if let Some(p) = push.on(tx, ty) { let k = 0.3 + 0.7 * p.hard; self.goods_knocked(i, p.way.1.arctangent2(p.way.0), BLOWN.0 * k, BLOWN.1 * k); }
         }
     }
 

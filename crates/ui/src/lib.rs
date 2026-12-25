@@ -128,14 +128,19 @@ pub struct Settings {
     pub wounds: gem_core::wounds::Bites,
     /// Which of `QUALITY` the picture is drawn at.
     pub quality: u32, /// Which of `SHARP`.
-    pub sharp: u32,
+    pub sharp: u32, /// Which of `PREFER`, and of `RATE`.
+    pub prefer: u32, pub rate: u32,
 }
 /// How finely the scene is drawn: left to the renderer, then its steps from the best to the cheapest.
 pub const QUALITY: [&str; 4] = ["Automatic", "Full", "Lighter", "Coarse"];
 /// How many of the screen's pixels make one of the scene's, each way: left to the renderer, one, two, three, or as many as one of the art takes.
 pub const SHARP: [&str; 5] = ["Automatic", "Native", "Half", "Third", "Retro"];
+/// What the renderer keeps to when it is left to it and cannot have both: the first is as sharp as can be at ninety pictures a second.
+pub const PREFER: [&str; 3] = ["Both", "Smooth", "Sharp"];
+/// Pictures a second in a window of our own: as the screen shows them, at most so many, or as many as will go.
+pub const RATE: [&str; 6] = ["Screen", "60", "120", "144", "240", "Unlimited"];
 impl Default for Settings {
-    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; 19], fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0 } }
+    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; 19], fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0, prefer: 0, rate: 0 } }
 }
 
 /// What the shell tells the interface each frame.

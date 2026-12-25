@@ -176,6 +176,10 @@ impl Close {
 
 /// What use has done to the iron of a weapon, and what is bound to it, on `b`, which holds it as it was made.
 pub(crate) fn shows_use(b: &mut Body, f: Figure, w: Weapon, g: &Gear) {
+    if g.blaze.lit != 0 && g.blaze.on == w { shows_wear(b, f, w, g); return crate::blaze::shows(b, g, f, w); }
+    shows_wear(b, f, w, g);
+}
+fn shows_wear(b: &mut Body, f: Figure, w: Weapon, g: &Gear) {
     if g.dull[w as usize] <= 0. && g.bound.look(w) == 0 && !g.temper(w).any() { return; }
     let p = plan(f);
     let mut parts = vec![];
