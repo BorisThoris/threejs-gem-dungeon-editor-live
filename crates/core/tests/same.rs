@@ -41,3 +41,12 @@ fn above() -> Tape {
     while p.step(&mut w) { w.events.clear(); assert!(w.floor.is_land(), "gone down after {} steps", p.at()); }
     t
 }
+
+/// One `sin` or one walk through a `HashMap` in the rules, and two who play together part, perhaps weeks later and in one place. The list of
+/// what is meant is in the script; here it is only asked, because everybody runs these tests.
+#[test]
+fn no_rule_asks_the_machine() {
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/same.py");
+    let said = ["python3", "python"].iter().find_map(|p| std::process::Command::new(p).args([script, "--check"]).output().ok()).expect("Python, which runs scripts/same.py");
+    assert!(said.status.success(), "`python3 scripts/same.py` puts right what it can:\n{}{}", String::from_utf8_lossy(&said.stdout), String::from_utf8_lossy(&said.stderr));
+}

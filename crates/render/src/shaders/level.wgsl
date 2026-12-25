@@ -1,5 +1,5 @@
 // The floor itself: walls, paving, ceilings and water, one instance per rectangle, built once. `fs` draws what is built, below and
-// above; open country has `fs_land` in land.wgsl, and caves `fs_cave` in rock.wgsl. Whatever they share stands here, once. Which draws what: `Slab::program`.
+// above; open country has `fs_land` in land.wgsl, and caves `fs_cave` in rock.wgsl, and ribs and bosses of stone `fs_box`. Whatever they share stands here, once. Which draws what: `Slab::program`.
 struct In {
     @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
     @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 512ths; the odd ones are of corners that may slip
@@ -134,20 +134,11 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
 /// Where on the page of `pages` a slab marked `PAGED` has its grains (t0: colour, t1: lean and glow), all in grains: from which corner on, how many
 /// each way, how far from there this place is, and which way it is seen squeezed. `open_`: what lies beside it there is beside it here.
 const ACROSS: u32 = 85u;
-const BOX: u32 = 24u;
-struct Mine { from_: vec2f, size: vec2f, at: vec2f, along: vec2f, turned: bool, open_: bool, /// How deep the box is that one looks into, in grains, if it is one.
-    deep: f32 }
+struct Mine { from_: vec2f, size: vec2f, at: vec2f, along: vec2f, turned: bool, open_: bool }
 fn mine_of(m: Mid, along: vec2f) -> Mine {
     let code = u32(max(m.base, 0.0)); let cell = code / 64u; let turned = (code & 1u) == 1u;
     let size = m.size * GRAINS; let at = m.uv * size; let kind = m.meta_.x & 15u;
-    let first = vec2f(f32(cell % ACROSS), f32(cell / ACROSS)) * GRAINS; let row = (code / 2u) & 31u;
-    if (row >= BOX) {
-        // It is on the page as it is on the roof: so far from the corner of the tile in which it begins.
-        let w = way_of(kind); let wall = kind >= 2u;
-        let corner_ = select(m.at.xy - m.uv * m.size, m.at.xy - abs(w.side.xy) * m.uv.x * m.size.x, wall) - w.out_.xy * 0.01;
-        return Mine(first, size, (m.at.xy - floor(corner_ + 0.001)) * GRAINS - w.out_.xy * 0.02, select(along, vec2f(0.0), wall), false, true, f32(row - BOX));
-    }
-    return Mine(first + vec2f(0.0, f32(row)), select(size, size.yx, turned), select(at, at.yx, turned), select(along, along.yx, turned), turned, kind < 2u && (code & 63u) == 0u, 0.0);
+    return Mine(vec2f(f32(cell % ACROSS), f32(cell / ACROSS)) * GRAINS + vec2f(0.0, f32((code / 2u) & 31u)), select(size, size.yx, turned), select(at, at.yx, turned), select(along, along.yx, turned), turned, kind < 2u && (code & 63u) == 0u);
 }
 /// How far along, in grains, one sees past the edge of a stone down into a joint, or past a high stone's onto a low one: the first grain whose
 /// height the look comes down to. And how far under its top it meets it: more than nothing is the side of a stone. What stands out furthest lies in the plane of the slab.
@@ -167,15 +158,47 @@ fn sunk_to(mine: Mine, look: vec3f, w: Way) -> vec3f {
     return vec3f(slant * min(deep, SUNK), under);
 }
 
-/// The same for what is carved out of a box under a roof: how far along the look meets it, and how far under its lowest there. Less than nothing: it goes past.
-fn carved(mine: Mine, look: vec3f, under: f32) -> vec3f {
+/// Ribs and bosses: each is a box under the roof, `deep` grains deep, and out of it is carved what is on the page. Where a look goes past that nothing is drawn, and
+/// that is why they have a program to themselves: a card that finds `discard` in one leaves out nothing of what it draws, though it is hidden, and on a tablet
+/// every wall and floor was a quarter dearer for it. So it stands in no other here that draws what is built.
+const BOX: u32 = 24u;
+@fragment fn fs_box(m: Mid) -> Surface {
+    let kind = m.meta_.x & 15u; let wall = kind >= 2u; let w = way_of(kind);
+    let uv = select(on_flat(m.at), on_wall(m.at, w.out_, 0.0), wall);
+    let size = select(vec2f(textureDimensions(flat_color)), vec2f(textureDimensions(wall_color)), wall);
+    let s = squeeze(dpdx(uv) * size, dpdy(uv) * size);
+    let facet = faces(m.real);
+    let code = u32(max(m.base, 0.0)); let cell = code / 64u; let deep = f32(((code / 2u) & 31u) - BOX);
+    // It is on the page as it is on the roof: so far from the corner of the tile in which it begins.
+    let corner_ = select(m.at.xy - m.uv * m.size, m.at.xy - abs(w.side.xy) * m.uv.x * m.size.x, wall) - w.out_.xy * 0.01;
+    let from_ = vec2f(f32(cell % ACROSS), f32(cell / ACROSS)) * GRAINS + (m.at.xy - floor(corner_ + 0.001)) * GRAINS - w.out_.xy * 0.02;
+    var into = vec3f(0.0);
+    if (s.fine < 1.2) { into = carved(from_, deep, m.at - g.eye.xyz, select(deep, m.uv.y * deep, wall)); if (into.z < 0.0) { discard; } }
+    let page = vec2f(textureDimensions(t0)); let along = select(s.along, vec2f(0.0), wall);
+    var color = vec3f(0.0); var aux = vec4f(0.0);
+    for (var k = 0; k < s.looks; k++) {
+        let p = (from_ + into.xy + along * ((f32(k) + 0.5) / f32(s.looks) - 0.5)) / page;
+        let px = vec2f(s.fine / page.x, 0.0); let py = vec2f(0.0, s.fine / page.y);
+        color += textureSampleGrad(t0, chunky, p, px, py).rgb; aux += textureSampleGrad(t1, chunky, p, px, py);
+    }
+    color /= f32(s.looks); aux /= f32(s.looks);
+    let t = aux.rg * 2.0 - 1.0;
+    let n = normalize(vec3f(t.x, -t.y, 0.0) + select(w.out_, facet, dot(facet, w.out_) > 0.5) * 0.3);
+    let k = sooted(m, false, w, 0, 0.0, 1.0, color * select(0.8, 1.0, wall));
+    var o: Surface;
+    o.color = vec4f(k.color, pack_alpha(aux.a * k.bare, 0.06 * k.bare));
+    o.shape = pack_shape(n, dot(m.real - g.eye.xyz, g.fwd.xyz));
+    return o;
+}
+/// How far along the look meets what is carved out, and how far under its lowest there. Less than nothing: it goes past.
+fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
     let by = look / max(max(abs(look.x), abs(look.y)), max(abs(look.z), 0.001)) * 0.5;
     var on = vec3f(0.0, 0.0, under);
     for (var i = 0; i < 24; i++) {
-        let high = textureLoad(t1, vec2i(floor(mine.from_ + mine.at + on.xy)), 0).b * 63.75 - 16.0;
+        let high = textureLoad(t1, vec2i(floor(from_ + on.xy)), 0).b * 63.75 - 16.0;
         if (high >= on.z - 0.01) { return vec3f(on.xy, high - on.z); }
         on += vec3f(by.xy, -by.z);
-        if (on.z < 0.0 || on.z > mine.deep + 0.1) { break; }
+        if (on.z < 0.0 || on.z > deep + 0.1) { break; }
     }
     return vec3f(0.0, 0.0, -1.0);
 }
@@ -208,9 +231,7 @@ fn carved(mine: Mine, look: vec3f, under: f32) -> vec3f {
     let paged = (m.meta_.x & 128u) != 0u;
     let mine = mine_of(m, s.along * vec2f(side.x + side.y, 1.0));
     var into = vec3f(0.0);
-    let box = paged && mine.deep > 0.0;
-    if (box && s.fine < 1.2) { into = carved(mine, m.at - g.eye.xyz, select(mine.deep, m.uv.y * mine.deep, wall)); if (into.z < 0.0) { discard; } }
-    else if (paged && !box && mine.open_ && s.fine < 1.2) { into = sunk_to(mine, m.at - g.eye.xyz, w); }
+    if (paged && mine.open_ && s.fine < 1.2) { into = sunk_to(mine, m.at - g.eye.xyz, w); }
     // What hangs under a roof has no foot for anything to climb.
     if (paged && wall) { here.base = m.at.z - 9.0; }
     for (var k = 0; k < s.looks; k++) {
@@ -233,11 +254,10 @@ fn carved(mine: Mine, look: vec3f, under: f32) -> vec3f {
     t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
     // Light falls on it as it stands: what leans back is brighter, what hangs over is darker.
     let facet = faces(m.real);
-    if (box) { t = vec3f(aux.rg * 2.0 - 1.0, 0.3); }
-    var n = normalize(select(side, vec3f(1.0, 0.0, 0.0), box) * t.x + select(top, vec3f(0.0, -1.0, 0.0), box) * t.y + select(out_, facet, (wall || kind == 1u) && dot(facet, out_) > 0.5) * t.z);
+    var n = normalize(side * t.x + top * t.y + select(out_, facet, (wall || kind == 1u) && dot(facet, out_) > 0.5) * t.z);
     if (!wall && kind != 1u && any(m.lean != vec2f(0.0))) { n = normalize(n + vec3f(m.lean, 0.0)); }
     // The side of a stone faces whoever looks into the joint, and the deeper down the less light gets there.
-    if (into.z > 0.3 && !box) { let l = into.xy / max(length(into.xy), 0.001); n = normalize(out_ * 0.35 - side * l.x + top * l.y); color *= max(0.72 - 0.2 * into.z, 0.25); }
+    if (into.z > 0.3) { let l = into.xy / max(length(into.xy), 0.001); n = normalize(out_ * 0.35 - side * l.x + top * l.y); color *= max(0.72 - 0.2 * into.z, 0.25); }
     var glow = aux.a; var gloss = 0.06;
     if (g.gas.y > 0.5 && g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at, out_, select(9.0, m.uv.y * m.size.y, wall && (by & 4u) == 0u)); color = on.rgb; gloss = max(gloss, on.gloss); }
     let e = edges(m);

@@ -38,12 +38,12 @@ pub struct Slab { pub(crate) pos: [f32; 4], pub(crate) size: [f32; 2], /// Kind,
 /// Both layers of a face in the one byte, the first in the low half. Open country packs that byte in its own way.
 pub(crate) fn both(two: (gem_core::map::Biome, gem_core::map::Biome), from: u8) -> u8 { (from + two.0 as u8) | (from + two.1 as u8) << 4 }
 
-/// Which program draws a slab: what somebody built, below as above, open country and its water, or rock nobody cut. They are sent and drawn in this order.
+/// Which program draws a slab: what somebody built, below as above, open country and its water, rock nobody cut, or ribs and bosses of stone, carved out of boxes. They are sent and drawn in this order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Program { Built, Land, Cave }
-impl Program { pub const ALL: [Program; 3] = [Program::Built, Program::Land, Program::Cave]; }
+pub enum Program { Built, Land, Cave, Box }
+impl Program { pub const ALL: [Program; 4] = [Program::Built, Program::Land, Program::Cave, Program::Box]; }
 impl Slab {
-    pub fn program(&self) -> Program { match self.meta[3] { crate::caves::CAVE => Program::Cave, 128.. => Program::Land, _ => Program::Built } }
+    pub fn program(&self) -> Program { match self.meta[3] { crate::caves::CAVE => Program::Cave, 128.. => Program::Land, _ if self.meta[0] & PAGED != 0 && crate::pages::boxed(self.pos[3]) => Program::Box, _ => Program::Built } }
 }
 
 /// Marks a slab as one of the country past the edge: `meta[1]` says of what it is, and from `<< 4` on how light.
@@ -432,6 +432,8 @@ fn stubs(to: &mut Vec<Slab>, f: &Floor, x: i32, y: i32, holds: impl Fn(i32, i32)
 impl Level {
     /// Whether there is anything on a floor that nobody built, and so a slab for `fs_cave`.
     pub fn dug(f: &Floor) -> bool { !f.is_land() && f.soil.iter().any(|s| *s != Soil::Built) }
+    /// Whether anything on this one is carved out of a box.
+    pub fn has_boxes(&self) -> bool { self.slabs.last().is_some_and(|s| s.program() == Program::Box) }
     pub fn has_cave(&self) -> bool { !self.lids.is_empty() }
     /// Whether a floor has heights that eight bits have no room for: see `highs`.
     pub fn wide(f: &Floor) -> bool { !f.soil.is_empty() || (0..f.tiles.len()).any(|i| f.tiles[i].open() && (f.ground[i] < -2. || f.ceil[i] > 8.)) }
@@ -1111,6 +1113,8 @@ mod tests {
         // Nothing below ground asks for the program of open country, not even earth that has come through a wall.
         let below: Vec<_> = (1..30).map(|seed| of(&Floor::generate(seed, 2, Default::default()))).collect();
         assert!(below.iter().all(|f| f.is_sorted_by_key(|s| s.0) && f.iter().all(|s| s.0 != Program::Land)));
+        // Ribs and bosses have the last, and it draws nothing else.
+        assert!(below.iter().any(|f| f.iter().any(|s| s.0 == Program::Box)) && below.iter().flatten().all(|s| s.0 != Program::Box || s.1 & PAGED != 0));
         // Whoever digs a cave gets the third.
         let mut f = Floor::generate(1, 2, Default::default());
         f.soil = f.room_at.iter().map(|r| if *r == 2 { Soil::Rock } else { Soil::Built }).collect();
