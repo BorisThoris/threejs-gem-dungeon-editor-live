@@ -222,11 +222,11 @@
   },
   "analysisNotes": "A ground-up Rust rewrite as a Doom-style 2.5D pixel FPS: creatures and props posed from code and drawn pixel by pixel on the GPU, screens that pour into one another, generated floors, synthesised sound; native and WebAssembly from one codebase, deployed from main.",
   "git": {
-    "branch": "join/release-217c",
-    "head": "cbb696c7d",
-    "lastCommitDate": "2026-12-26T00:01:03+02:00",
-    "lastCommitSubject": "A found weapon laid down or broken in the middle of a blow is out of the hand",
-    "commitCount": 3753,
+    "branch": "join/release-217-web",
+    "head": "c6d389778",
+    "lastCommitDate": "2026-12-26T00:43:40+02:00",
+    "lastCommitSubject": "No floor comes into sight before all of it that one can look at is laid",
+    "commitCount": 3758,
     "remote": "https://github.com/BorisThoris/threejs-gem-dungeon-editor-live.git"
   },
   "readme": {
