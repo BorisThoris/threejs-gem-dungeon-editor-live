@@ -13,7 +13,7 @@ struct Lobby { places: usize, open: bool, /// In the order they came. The first 
 #[derive(Default)]
 struct Person { name: String, told: Vec<Told>, deeds: Vec<Deed>, counts: Vec<(Count, i32)>, doing: Doing, kept: BTreeMap<String, String> }
 #[derive(Default)]
-struct All { others: Vec<(u64, std::path::PathBuf)>, boards: BTreeMap<String, Vec<(Who, i32, u64)>>, tapes: BTreeMap<u64, String>, people: BTreeMap<u64, Person>, lobbies: BTreeMap<u64, Lobby>, next: u64 }
+struct All { others: Vec<(u64, std::path::PathBuf)>, boards: BTreeMap<String, Vec<(Who, i32, u64)>>, tapes: BTreeMap<u64, String>, people: BTreeMap<u64, Person>, lobbies: BTreeMap<u64, Lobby>, next: u64, #[cfg(not(target_arch = "wasm32"))] net: gem_link::wire::Net }
 
 /// Everybody who can find each other.
 #[derive(Clone, Default)]
@@ -33,6 +33,9 @@ impl Town {
     pub fn doing(&self, who: Who) -> Doing { self.0.borrow().people.get(&who.0).map(|p| p.doing.clone()).unwrap_or_default() }
     /// As if everybody had subscribed to these.
     pub fn lay_out(&self, others: Vec<(u64, std::path::PathBuf)>) { self.0.borrow_mut().others = others; }
+    /// What goes from one to another there.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn net(&self) -> gem_link::wire::Net { self.0.borrow().net.clone() }
     /// As if they had taken up an invitation, or been handed a line on the keyboard.
     pub fn tell(&self, who: Who, what: Told) { self.0.borrow_mut().tell(who, what); }
 }
@@ -107,6 +110,8 @@ impl Platform for Alone {
     fn noted(&self, key: &str) -> Option<String> { self.town.0.borrow().lobbies.get(&self.lobby?.0)?.notes.get(key).cloned() }
     fn can_invite(&self) -> bool { self.company }
     fn invite(&mut self) {}
+    #[cfg(not(target_arch = "wasm32"))]
+    fn line(&self, guests: Guests) -> Option<Box<dyn gem_link::Line>> { let end = u16::try_from(self.me.0).ok()?; self.company.then(|| Box::new(Street { wire: self.town.net().end(end), guests }) as Box<dyn gem_link::Line>) }
 
     fn doing(&mut self, what: &Doing) { if let Some(p) = self.town.0.borrow_mut().people.get_mut(&self.me.0) { p.doing = what.clone(); } }
     fn deeds(&mut self, all: &[Deed]) { if let Some(p) = self.town.0.borrow_mut().people.get_mut(&self.me.0) { for d in all { if !p.deeds.contains(d) { p.deeds.push(*d); } } } }
@@ -140,5 +145,16 @@ impl Platform for Alone {
     fn tape(&mut self, id: TapeId) { let mut all = self.town.0.borrow_mut(); let t = all.tapes.get(&id.0).cloned(); all.tell(self.me, Told::Tape(id, t)); }
     fn pad(&self) -> Option<PadKind> { None }
     fn write(&mut self, _: &str, _: &str, _: u32) -> bool { false }
+}
+/// In a town the wire between two is always there. As with a shop's, only whoever is in the lobby gets through.
+#[cfg(not(target_arch = "wasm32"))]
+struct Street { wire: gem_link::wire::Wire, guests: Guests }
+#[cfg(not(target_arch = "wasm32"))]
+impl gem_link::Line for Street {
+    fn now(&mut self, ms: u64) { self.wire.now(ms); }
+    fn send(&mut self, to: gem_link::Peer, b: &[u8]) { if let Ok(n) = u16::try_from(to.at) { self.wire.send(gem_link::wire::Net::peer(n), b); } }
+    fn hear(&mut self, into: &mut Vec<u8>) -> Option<gem_link::Peer> {
+        loop { let who = self.wire.hear(into)?.door as u64; if self.guests.lock().is_ok_and(|g| g.contains(&Who(who))) { return Some(gem_link::relay::peer(who)); } }
+    }
 }
 impl Drop for Alone { fn drop(&mut self) { self.leave(); } }

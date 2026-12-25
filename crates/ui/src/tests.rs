@@ -726,6 +726,29 @@ fn who_goes_down_has_room_for_today_and_for_others() {
         assert!(bad.is_empty(), "{w}x{h}: {bad:?}");
     } }
 }
+#[test]
+fn the_page_for_friends_fits_however_long_their_names_are() {
+    let (atlas, _) = stage::atlas();
+    let mate = |name: &str, is, leads, me| Mate { name: name.into(), is, leads, me, ..Mate::default() };
+    let four = [mate("Ann", Is::Here, false, true), mate("Somebody whose name goes on and on and on", Is::Here, true, false), mate("Cy", Is::Coming, false, false), mate("Di", Is::Away, false, false)];
+    for (w, h) in SIZES { for touch in [false, true] { for many in [0, 1, 4] { for note in ["", "Your game and theirs are not the same version. Bring both up to date."] {
+        let mut sc = stage::scenes().into_iter().find(|s| s.name == "title").unwrap();
+        let mut ui = Ui::new(&atlas);
+        ui.finger = finger(h);
+        let mut out = UiFrame::default();
+        if touch { sc.device = Device::Touch; }
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        ui.friends = Friends { can: true, asks: true, mates: four[..many].to_vec(), note: note.into(), waits: String::new() };
+        // The title with one line more, and then the page.
+        for page in [false, true] {
+            if page { ui.show_friends(); }
+            for _ in 0..40 { ui.log = Log::default(); ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out); }
+            let bad = faults(if page { "friends" } else { "title" }, w, h, &ui.log, &out);
+            assert!(bad.is_empty(), "{many} there, fingers {touch}: {bad:?}");
+            if !page { assert!(ui.log.lines.iter().any(|l| l.2 == "Play with a friend")); }
+        }
+    } } } }
+}
 /// Every prompt shows the pad in hand, and never a key: all screens are drawn with each kind of pad and what is written is looked at.
 #[test]
 fn with_a_pad_in_hand_nothing_asks_for_a_key() {

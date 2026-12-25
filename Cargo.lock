@@ -577,6 +577,7 @@ dependencies = [
  "gem_art",
  "gem_audio",
  "gem_core",
+ "gem_link",
  "gem_matter",
  "gem_render",
  "gem_talk",

@@ -162,6 +162,12 @@ impl Platform for Steam {
     fn can_invite(&self) -> bool { true }
     fn invite(&mut self) { if let Some(l) = self.lobby { self.client.friends().activate_invite_dialog(l); } }
 
+    fn line(&self, guests: Guests) -> Option<Box<dyn gem_link::Line>> {
+        use gem_link::relay::{Relay, steam};
+        let (me, sockets) = (self.me, steam::Steam::new(self.client())?);
+        Some(Box::new(Relay::new(sockets, move |w| w != me.0 && guests.lock().is_ok_and(|g| g.contains(&Who(w))))))
+    }
+
     fn doing(&mut self, what: &Doing) {
         if self.doing.as_ref() == Some(what) { return; }
         let f = self.client.friends();

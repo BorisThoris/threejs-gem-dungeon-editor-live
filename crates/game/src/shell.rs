@@ -29,7 +29,7 @@ struct App {
     window: Option<Arc<Window>>, gfx: Slot, game: Game, sound: Sound, hands: Hands, last: Instant, /// The same by the clock on the wall, which goes on while a machine sleeps.
     wall: SystemTime, hidden: bool, full: bool, focused: bool, /// The mouse is the player's head: held in the window and out of sight.
     grabbed: bool, tried: Option<Instant>, #[cfg(target_arch = "wasm32")] locked: bool, #[cfg(target_arch = "wasm32")] held: bool, #[cfg(target_arch = "wasm32")] clock: Option<crate::card::Clock>,
-    desk: Desk,
+    desk: Desk, #[cfg(not(target_arch = "wasm32"))] friends: crate::friends::Friends,
     /// `--autoplay SECONDS`: the bot plays without a sound, then the program reports how it ran and closes. With `--paced` it keeps sixty
     /// frames a second by its own clock and does not wait for the screen: for measuring where nobody sees the window.
     auto: Option<Auto>,
@@ -134,12 +134,15 @@ impl App {
             Ask::Settings => {}
             Ask::Print(t) => log(t),
             // The desk reads the records, where what was done without anybody listening stands as well.
-            Ask::Deed(_) | Ask::Which { .. } | Ask::Score { .. } | Ask::Today | Ask::Visit(_) => {}
+            Ask::Deed(_) | Ask::Which { .. } | Ask::Score { .. } | Ask::Today | Ask::Visit(_) | Ask::Party(_) => {}
         } }
         if let Some(here) = g.asks.iter().find_map(|a| if let Ask::Which { here } = a { Some(*here) } else { None }) { self.desk.which(here, g); }
         if g.asks.contains(&Ask::Today) { let day = self.desk.today(); g.today(day); }
         let covered = self.desk.covered;
+        #[cfg(target_arch = "wasm32")]
         self.desk.frame(dt, g);
+        #[cfg(not(target_arch = "wasm32"))]
+        { let told = self.desk.frame(dt, g); self.friends.frame(&told, &mut self.desk, g); }
         // Nor to a window of the shop's own that comes up over the game.
         if self.desk.covered && !covered && g.world.is_some() && self.auto.is_none() { g.paused = true; self.hands.let_go(); }
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
@@ -412,7 +415,7 @@ pub fn run() {
     #[allow(unused_mut)]
     let mut app = App {
         window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), wall: SystemTime::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, #[cfg(target_arch = "wasm32")] held: held(), #[cfg(target_arch = "wasm32")] clock: None, auto, atlas: Some(atlas), shown: 0, #[cfg(target_arch = "wasm32")] still: 0., #[cfg(target_arch = "wasm32")] stood: 0., #[cfg(target_arch = "wasm32")] room: false,
-        desk,
+        desk, #[cfg(not(target_arch = "wasm32"))] friends: crate::friends::Friends::new(&arguments()),
     };
     #[cfg(target_arch = "wasm32")]
     {

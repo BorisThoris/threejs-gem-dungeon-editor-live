@@ -44,20 +44,23 @@ impl Ui {
         let Some(w) = ctx.world else { return };
         self.scrim(ctx, pen, 0.62);
         const ALL: [&str; 6] = ["Resume", "Satchel", "Map", "Handbook", "Options", "Abandon the run"];
+        // Nobody abandons a run that others play as well: they leave it, on the page that says who is there.
+        let together = !self.friends.mates.is_empty();
         let touch = ctx.device == Device::Touch;
         let step = if touch { self.thumb(ctx, 0.) + 3. } else { ((ctx.h - 125.) / ALL.len() as f32).clamp(18., 22.).floor() };
         // Two and two where a column of them is too tall for fingers.
         let cols = if touch && ALL.len() as f32 * step + 66. > ctx.h - FOOT - 6. { 2 } else { 1 };
-        let mut room = self.window(ctx, pen, if cols > 1 { 320. } else { 220. }, ALL.len().div_ceil(cols) as f32 * step + 66., "Paused");
+        let mut room = self.window(ctx, pen, if cols > 1 { 320. } else { 220. }, ALL.len().div_ceil(cols) as f32 * step + 66., if together { "Together" } else { "Paused" });
         let place = w.place().0;
         pen.line(room.top(11.), Al::Mid, place, TEXT, On::Shade);
         pen.line(room.top(14.), Al::Mid, &format!("{}, seed {}", clock(w.stats.seconds), w.seed), DIM, On::Shade);
         room.top(3.);
         for (i, name) in ALL.iter().enumerate() {
+            let name = if i == 5 && together { "Friends" } else { name };
             let all = room.pad(14., 0.);
             let w = ((all.w - (cols - 1) as f32 * 8.) / cols as f32).floor();
             if !self.button(pen, i as Id, r(all.x + (i % cols) as f32 * (w + 8.), all.y + (i / cols) as f32 * step, w, step - 3.), name, true) { continue; }
-            match i { 0 => acts.push(Action::Pause(false)), 1 => self.open(Screen::Satchel), 2 => self.open(Screen::Chart), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Options), _ => self.open(Screen::Abandon) }
+            match i { 0 => acts.push(Action::Pause(false)), 1 => self.open(Screen::Satchel), 2 => self.open(Screen::Chart), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Options), _ => self.open(if together { Screen::Friends } else { Screen::Abandon }) }
         }
         self.end_window(pen);
         if self.footer(ctx, pen, "Choose", "Resume") || (ctx.press.pause && self.t > ctx.dt) { self.nav.sounds.push(2); acts.push(Action::Pause(false)); }
