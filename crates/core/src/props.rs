@@ -53,6 +53,7 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
         ThingKind::Statue => (Figure::Statue, t.face), ThingKind::Ore | ThingKind::Glim => (crate::secrets::Ore::of(t).figure(), t.face), ThingKind::Sporecap => (Figure::Sporecap, askew(t)),
         ThingKind::Lodestone => (Figure::Lodestone, askew(t)),
         ThingKind::Elder => (crate::elder::figure(t), t.face),
+        ThingKind::Torch => (Figure::Torch, t.face), ThingKind::Brazier => (Figure::Brazier, t.face),
         ThingKind::Wallbow => (Figure::Wallbow, t.face), ThingKind::Sinker => (Figure::Sinker, t.face), ThingKind::Lever => (Figure::Lever, t.face), ThingKind::Chime => (Figure::Chime, t.face), ThingKind::Pipe => (Figure::Pipe, t.face),
         ThingKind::Ledge => (Figure::Ledge, t.face), ThingKind::Bed => (Figure::Bed, t.face),
         ThingKind::Hook => (if t.on { Figure::HookLamp } else { Figure::Hook }, t.face),
@@ -117,6 +118,9 @@ impl World {
         let share = (damage as f32 * bite / p.body.left.max(1) as f32).smaller(1.);
         let share = if kind == ThingKind::Bars { crate::cages::bite(&self.floor.things[i], &p.body, damage) } else { share };
         let blow = Blow { share, cut, push: (angle.cosine(), angle.sine()), at: V(x, y, 0.4), iron: false, built: true, apart: !is_set(kind), weight: 0, who: None };
+        // What comes off a basket of coals has them in it, alight.
+        let burns = crate::perches::is_perch(kind) && is_alight(&self.floor.things[i]);
+        if burns { crate::perches::embers(f, &mut p.body, true); }
         self.carve(f, &mut p.body, &blow, |_| false);
         if !is_set(kind) {
             let face = yaw(stance(&self.floor.things[i]).expect("furniture").1);
@@ -125,6 +129,7 @@ impl World {
             p.strain = weak.share;
             self.weakened(i, &weak);
         }
+        if burns { crate::perches::embers(f, &mut p.body, false); }
         (p.hole.0, p.hole.1) = (x - angle.cosine() * 0.45, y - angle.sine() * 0.45);
         self.noise(x, y, crate::tuning::noise::HIT, true);
         let falls = if is_set(kind) { p.body.share(Zone::Heart) < 0.2 } else { !self.stands_up(f, &p.body) };
@@ -133,6 +138,7 @@ impl World {
         self.props.push(p);
         // One so old is never used up: it loses what is cut off it, and stands.
         if kind == ThingKind::Elder { return self.elder_opens(i); } // kind: only an elder tree has a hollow that opens, and no other is never used up.
+        if crate::perches::is_perch(kind) { self.perch_cut(i, angle); }
         if falls && !holds_roof(kind) { self.leaves_stump(i); }
         if falls { match kind { k if holds_roof(k) => self.give_way(i), k if is_set(k) => self.torn_out(i, if ball { crate::tuning::secrets::BALL } else { crate::tuning::secrets::BLADE }), _ => self.smash(i) } }
     }

@@ -7,7 +7,6 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
-use crate::blame::Spark;
 use crate::map::*;
 use crate::nav::clear;
 use crate::pack::{In, Out, Pack, Shape, column, columns};
@@ -1249,13 +1248,14 @@ impl World {
     pub(crate) fn spill(&mut self, i: usize, angle: f32) {
         let t = &mut self.floor.things[i];
         let (x, y) = match t.kind {
-            ThingKind::Torch => { t.gone = true; let o = t.out(); (t.x + o.0 * 0.6, t.y + o.1 * 0.6) }
+            ThingKind::Torch => { let o = t.out(); (t.x + o.0 * 0.6, t.y + o.1 * 0.6) }
             _ => { t.on = false; (t.x + angle.cosine(), t.y + angle.sine()) }
         };
         // It goes the way it was pushed, and what was in it goes first.
         if t.kind == ThingKind::Cauldron { t.face = angle; let to = self.within(x, y); self.pour(Stuff::Tallow, to.0, to.1, crate::tuning::made::CAULDRON_HOLDS); self.events.push(Event { kind: Ev::Pour, x, y, h: 0.4, n: Stuff::Tallow as usize as f32, cells: crate::tuning::made::CAULDRON_HOLDS as u64, mob: None }); }
+        if crate::perches::is_perch(self.floor.things[i].kind) { self.floor.things[i].on = true; self.perch_goes(i, angle); }
         self.emit(Ev::Smash, x, y, 1.);
-        if !self.ignite_by(x, y, SPILL_BURNS, Spark::You) { let (x, y) = (self.floor.things[i].x, self.floor.things[i].y); self.ignite_by(x, y, SPILL_BURNS, Spark::You); }
+        self.coals_fall(i, x, y);
     }
 
     fn flames(&mut self) {

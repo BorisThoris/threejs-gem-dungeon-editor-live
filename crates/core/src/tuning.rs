@@ -1022,6 +1022,10 @@ pub mod senses {
     /// What a pool leaves when it is gone, and what the frost leaves: seconds until it cannot be seen.
     pub const DAMP_LASTS: f32 = 35.;
     pub const RIME_LASTS: f32 = 9.;
+    /// How far it comes out at the foot of a wall that hides a way, how much faster than from ice, and how near one has to be.
+    pub const SEAM_REACH: f32 = 0.5;
+    pub const SEAM_COLD: f32 = 3.;
+    pub const SEAM_FAR: f32 = 10.;
     /// How far past the ice the frost creeps, in tiles, and seconds it takes to get there.
     pub const RIME_REACH: f32 = 0.8;
     pub const RIME_TAKES: f32 = 3.;
@@ -1899,6 +1903,18 @@ pub mod changes {
         /// A noise that carries this far makes it jump, if it is half as near as that.
         pub const JUMPS_AT: f32 = 8.;
     }
+}
+/// What bears a standing flame, and how it goes.
+pub mod perches {
+    /// So far under its embers a blow meets what bears them and no longer the fire.
+    pub const BELOW: f32 = 0.1;
+    /// So far down, in radians, whoever means it looks.
+    pub const MEANT: f32 = 0.05;
+    /// With less of its bed than this a flame is out.
+    pub const GOES_OUT: f32 = 0.25;
+    /// How fast one goes that is knocked off or over, in tiles a second, and how fast it turns.
+    pub const GOES: f32 = 1.6;
+    pub const TURNS: f32 = 4.;
 }
 
 
