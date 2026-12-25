@@ -4,8 +4,8 @@ import path from 'node:path';
 
 const SOURCES = ['crates', 'public', 'index.html', 'Cargo.toml', 'Cargo.lock'];
 
-export function newerThanDist(root) {
-  const page = path.join(root, 'dist', 'index.html');
+export function newerThanDist(root, dist = 'dist') {
+  const page = path.join(root, dist, 'index.html');
   if (!fs.existsSync(page)) return 'everything: there is no dist/';
   const built = fs.statSync(page).mtimeMs;
   const look = (at) => {

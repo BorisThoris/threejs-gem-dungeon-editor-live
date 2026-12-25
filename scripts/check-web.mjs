@@ -17,6 +17,8 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from './browser-safety.mjs';
+import { preflight } from './diagnostics/adapter.mjs';
+import { decode, region } from './diagnostics/pixels.mjs';
 import { freePort } from './free-port.mjs';
 import { mustBeFresh } from './fresh-dist.mjs';
 
@@ -56,7 +58,7 @@ async function mouse(context, shot) {
     if (shot) await page.screenshot({ path: shot, timeout: patience });
     throw new Error(`never happened: ${what}`);
   };
-  await page.goto(`${origin}/${has('--webgl') ? '?webgl' : ''}`, { timeout: patience });
+  await page.goto(`${origin}/${has('--webgl') ? '?webgl' : '?webgpu'}`, { timeout: patience });
   await Promise.race([broken, page.waitForSelector('#load.gone', { state: 'attached', timeout: patience })]);
   // Linux Chrome refuses raw movement, and the game then asks for the ordinary kind: that is no failure. `until` has the say.
   await page.evaluate(() => document.addEventListener('pointerlockerror', () => console.log('the mouse was refused once')));
@@ -81,7 +83,7 @@ async function touch(context, webgl, shot) {
   const { page, broken } = await watched(context);
   const wait = (ms) => Promise.race([broken, page.waitForTimeout(ms)]);
   const run = () => page.evaluate(() => localStorage.getItem('gem-dungeon.run') ?? '');
-  await page.goto(`${origin}/${webgl ? '?webgl' : ''}`, { timeout: patience });
+  await page.goto(`${origin}/${webgl ? '?webgl' : '?webgpu'}`, { timeout: patience });
   await Promise.race([broken, page.waitForSelector('#load.gone', { state: 'attached', timeout: patience })]);
   await wait(3000);
   await sharp(page);
@@ -101,7 +103,7 @@ async function touch(context, webgl, shot) {
 async function play(context, webgl, shot) {
   const { page, lines, reported, broken } = await watched(context);
   const opened = Date.now();
-  await page.goto(`${origin}/?autoplay=${seconds}&seed=7${webgl ? '&webgl' : ''}${has('--yard') ? '&yard' : ''}`, { timeout: patience });
+  await page.goto(`${origin}/?autoplay=${seconds}&seed=7${webgl ? '&webgl' : '&webgpu'}${has('--yard') ? '&yard' : ''}`, { timeout: patience });
   const gpu = await page.evaluate(async () => {
     const gl = document.createElement('canvas').getContext('webgl2');
     const e = gl?.getExtension('WEBGL_debug_renderer_info');
@@ -111,16 +113,21 @@ async function play(context, webgl, shot) {
   });
   say(`${webgl ? 'WebGL 2' : 'WebGPU'} asked for. This browser's WebGL 2: ${gpu.webgl2} | WebGPU: ${gpu.webgpu}`);
   const used = webgl ? gpu.webgl2 : gpu.webgpu;
-  if (has('--gpu') && !gpu.webgl2.includes(arg('--gpu'))) throw new Error(`not on ${arg('--gpu')} (${gpu.webgl2}): nothing measured`);
+  if (has('--gpu') && !used.includes(arg('--gpu'))) throw new Error(`not on ${arg('--gpu')} (${used}): nothing measured`);
   if (used === 'none' || software.test(used)) throw new Error(`no graphics card (${used}): nothing measured`);
   await Promise.race([broken, page.waitForSelector('#load.gone', { state: 'attached', timeout: patience })]);
   say(`loaded, ${((Date.now() - opened) / 1000).toFixed(1)} s after the page was asked for: ${await page.evaluate(() => performance.getEntriesByType('resource').map((e) => e.name.split('/').pop()).filter((n) => n.endsWith('.wasm')).join())}`);
   if (has('--phone')) await sharp(page);
   await Promise.race([broken, page.waitForTimeout(seconds * 700)]);
-  const picture = await page.screenshot({ path: shot, timeout: patience });
-  if (shot) say(`picture: ${shot}`);
-  // The game counts its frames whether or not anything reaches the screen. One flat colour packs to a few KB.
-  if (picture.length < 40_000) throw new Error(`the picture is nearly empty (${picture.length} bytes)`);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const picture = await page.screenshot({ path: shot, timeout: patience });
+    const stats = region(decode(picture), [.1, .15, .8, .7]);
+    if (!stats.suspect) break;
+    say('low contrast in play area: ' + JSON.stringify(stats));
+    if (attempt === 2) throw new Error('the play area stayed nearly empty');
+    await Promise.race([broken, page.waitForTimeout(200)]);
+  }
+  if (shot) say('picture: ' + shot);
   if (!await Promise.race([broken, reported, page.waitForTimeout(patience + seconds * 1000)])) throw new Error('the game never reported');
   const line = lines.find((l) => l.startsWith('autoplay:'));
   if (!line.includes(webgl ? '(gl)' : '(webgpu)')) throw new Error('it played on another backend than the one asked for');
@@ -138,26 +145,15 @@ try {
   if (!probe) say(`playing ${origin}`);
   browser = await chromium.launch({ channel: 'chrome', headless: true, timeout: patience, args: [...arg('--flags', '--enable-gpu --ignore-gpu-blocklist --enable-unsafe-webgpu --use-angle=d3d11').split(' ').filter(Boolean), '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(has('--phone') ? ['--force-device-scale-factor=2', '--window-size=844,477'] : [])] });
   say(`Chrome ${browser.version()}`);
-  const context = await browser.newContext(has('--phone') ? { viewport: null, hasTouch: true } : { viewport: { width: 1280, height: 720 } });
-  // Verify a blank page before the first game navigation. A missing renderer name is a failure.
-  if (has('--webgl') && has('--gpu')) {
-    const page = await context.newPage();
-    const renderer = await page.evaluate(() => {
-      const gl = document.createElement('canvas').getContext('webgl2');
-      const info = gl?.getExtension('WEBGL_debug_renderer_info');
-      return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'none';
-    });
-    await page.close();
-    say(`WebGL 2 preflight: ${renderer}`);
-    if (software.test(renderer) || !renderer.includes(arg('--gpu'))) throw new Error('wrong adapter: nothing measured');
-  }
+  const open = () => browser.newContext(has('--phone') ? { viewport: null, hasTouch: true } : { viewport: { width: 1280, height: 720 } });
+  if (probe) await preflight(await open(), origin, 'webgl', arg('--gpu'));
   const shot = arg('--shot');
   for (const webgl of probe ? [] : has('--both') ? [false, true] : [has('--webgl')]) {
-    if (wrongCard) break;
+    const context = await open();
     const phone = shot?.replace(/(\.\w+)$/, `-touch${webgl ? '-webgl' : ''}$1`);
-    try { await play(context, webgl, shot && has('--both') ? shot.replace(/(\.\w+)$/, `-${webgl ? 'webgl' : 'webgpu'}$1`) : shot); if (has('--phone')) { const own = await browser.newContext({ viewport: null, hasTouch: true }); await touch(own, webgl, phone); await own.close(); } } catch (e) { failed = true; console.error(`[web] ${webgl ? 'WebGL 2' : 'WebGPU'}: ${e.message}`); if (e.message.endsWith('nothing measured')) wrongCard = true; }
+    try { await preflight(context, origin, webgl ? 'webgl' : 'webgpu', arg('--gpu')); await play(context, webgl, shot && has('--both') ? shot.replace(/(\.\w+)$/, `-${webgl ? 'webgl' : 'webgpu'}$1`) : shot); if (has('--phone')) { const own = await browser.newContext({ viewport: null, hasTouch: true }); await touch(own, webgl, phone); await own.close(); } } catch (e) { failed = true; console.error(`[web] ${webgl ? 'WebGL 2' : 'WebGPU'}: ${e.message}`); if (e.message.endsWith('nothing measured')) wrongCard = true; } finally { await context.close(); }
   }
-  if (!probe && has('--mouse') && !wrongCard) try { await mouse(context, shot?.replace(/(\.\w+)$/, '-mouse$1')); } catch (e) { failed = true; console.error(`[web] mouse: ${e.message}`); }
+  if (!probe && has('--mouse') && !wrongCard) try { const context = await open(); await preflight(context, origin, has('--webgl') ? 'webgl' : 'webgpu', arg('--gpu')); await mouse(context, shot?.replace(/(\.\w+)$/, '-mouse$1')); } catch (e) { failed = true; console.error(`[web] mouse: ${e.message}`); }
 } catch (e) { failed = true; console.error(`[web] ${e.message}`); } finally { await browser?.close(); server?.kill(); }
 say(failed ? 'FAILED' : 'passed');
 process.exit(failed ? 1 : 0);
