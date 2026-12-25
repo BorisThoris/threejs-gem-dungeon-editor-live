@@ -77,9 +77,11 @@ pub(crate) const LEAVES: u32 = 1 << 28;
 const SHIELDS: u32 = 1 << 27;
 /// And flames that are not drawn clear of those on things: the rules' lights, and heaps that burn.
 const UNSEEN: u64 = 1 << 40;
-/// How far a rune that is lit lights the stones round it, and in what.
-const RUNE_FAR: f32 = 2.6;
-const RUNE: V3 = [1.1, 4.2, 5.8];
+/// How far a rune that is lit lights the stones round it, in what, and how high over it that stands: among torches it has to be plain
+/// across the room which of them it is.
+const RUNE_FAR: f32 = 3.6;
+const RUNE: V3 = [8.8, 33.6, 46.4];
+const RUNE_UP: f32 = 0.9;
 /// And of a floor that burns, by its tile.
 const FLOOR: u64 = 1 << 31;
 /// How restless a flame is behind glass, beside one in still air.
@@ -567,13 +569,13 @@ impl Scene {
     fn plate(&mut self, s: &Shot, t: &Thing, g: f32, atlas: &Atlas) {
         let lit = s.world.and_then(|w| w.memory.as_ref()).is_some_and(|m| m.room == t.room as i32 && m.show == t.n);
         let (a, glow) = match t.puzzle {
-            Puzzle::Memory => (t.n.clamp(0, 3) as usize, if lit { 2. } else if t.on { 1.2 } else { 0.12 }),
+            Puzzle::Memory => (t.n.clamp(0, 3) as usize, if lit { 4. } else if t.on { 1.2 } else { 0.12 }),
             Puzzle::Ledger => (3 + t.n.clamp(1, 6) as usize, if t.on { 1.4 } else { 0.35 }),
             Puzzle::None => return,
         };
         self.lay(atlas.rect(Sprite::Glyph, a, 0, 0), t.x, t.y, g + if t.on { 0. } else { 0.05 }, Look { glow, ..PLAINLY });
         // The ether in it lights the room like a small lamp.
-        if lit { self.glow(s, [t.x, t.y, g + 0.4], RUNE_FAR, RUNE, 0.1); }
+        if lit { self.glow(s, [t.x, t.y, g + RUNE_UP], RUNE_FAR, RUNE, 0.1); }
     }
 
     /// Doors on their way up or down, and cracked walls. A door that rests stands with its room.
