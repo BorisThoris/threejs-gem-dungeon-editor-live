@@ -36,14 +36,16 @@ const APART: f32 = 2.2;
 const SPREAD: f32 = 0.11;
 /// So many grains go through a full tile of that, and so many of them never get into a tongue: they run low over what burns, and join the
 /// feet of the tongues. Where the gas has just come out it has no air yet: up to `FOOT` it is a thin blue lick.
-const SPREADS: f32 = 1500.;
-const LICKS: f32 = 0.22;
+const SPREADS: f32 = 1650.;
+const LICKS: f32 = 0.32;
 const FOOT: f32 = 0.07;
 /// How much that shines, of 255.
 const DIM: f32 = 50.;
-const BLUE: [f32; 3] = [0.03, 0.055, 0.2];
+const BLUE: [f32; 3] = [0.012, 0.022, 0.095];
 /// The largest of its grains, no larger than those of the floor.
 const FULL: f32 = 0.82;
+/// And those of its foot.
+const FINE: f32 = 0.45;
 /// How large its grains are beside any other: at the root, where the gas is dense and they touch, and at the tip.
 const DENSE: f32 = 1.75;
 const THIN: f32 = 0.2;
@@ -115,19 +117,10 @@ impl Flames {
         let to = (V(eye[0], eye[1], eye[2]) - V(f.at[0], f.at[1], f.at[2])).norm();
         let n = (to + V(0., 0., 0.3)).norm();
         for (i, g) in f.gas.iter().enumerate() {
-            let k = ((g.warm - DARK) / (f.start - DARK)).clamp(0., 1.);
-            let mut rgb = f.of.body(f.start, k);
-            let (mut side, mut shines) = (THIN + (DENSE - THIN) * k.powf(0.7), 240.);
-            if f.spread {
-                let up = if g.lick { 0. } else { (g.at.2 / (FOOT * g.big)).clamp(0., 1.).powi(2) };
-                // Mixed the two would be lilac: it is one or the other, and what has just caught shines little yet.
-                if up < 0.4 { rgb = BLUE; }
-                side = THIN + (FULL - THIN) * k.powf(0.35) * (0.7 + 0.3 * up);
-                shines = DIM + (240. - DIM) * up;
-            }
+            let (k, side, rgb, shines) = f.seen(g);
             // What is hotter shines through what is cooler and stands before it.
             let at = g.at + V(f.at[0], f.at[1], f.at[2]) + to * (k * f.wide * 0.8);
-            out.push(dot(at, GRAIN * size * f.grown * g.big * side, (i % 2) as u32, rgb.map(srgb), shines as u8, n, OF_FLAME, 0));
+            out.push(dot(at, GRAIN * size * side, (i % 2) as u32, rgb.map(srgb), shines as u8, n, OF_FLAME, 0));
         }
     }
 }
@@ -166,6 +159,16 @@ impl Tongue {
     }
 }
 impl Flame {
+    /// How hot one of its grains still is, how large, of what colour, and how much it shines, of 255.
+    fn seen(&self, g: &Gas) -> (f32, f32, [f32; 3], f32) {
+        let k = ((g.warm - DARK) / (self.start - DARK)).clamp(0., 1.);
+        let (rgb, big) = (self.of.body(self.start, k), self.grown * g.big);
+        if !self.spread { return (k, big * (THIN + (DENSE - THIN) * k.powf(0.7)), rgb, 240.); }
+        let up = if g.lick { 0. } else { (g.at.2 / (FOOT * g.big)).clamp(0., 1.).powi(2) };
+        // Mixed the two would be lilac: it is one or the other, and what has just caught shines little yet.
+        if up < 0.4 { return (k, big * FINE, BLUE, DIM); }
+        (k, big * (THIN + (FULL - THIN) * k.powf(0.35) * (0.7 + 0.3 * up)), rgb, DIM + (240. - DIM) * up)
+    }
     fn step(&mut self, s: &Source, dt: f32) {
         let Fuel { much, wide, .. } = s.fuel;
         let tall = TALL * (wide * wide * much * (0.15 + 0.85 * s.air)).powf(0.4);
@@ -333,7 +336,14 @@ mod tests {
         let ((high, many), (_, few)) = (fire(1.), fire(0.15));
         println!("in the middle {} high, at the edge {}; {many} grains, and {few} in a great fire", high[1], high[0]);
         assert!(high[0] > 0.05 && high[0] < high[1] * 0.6 && few * 3 < many && many < MOST * 3);
-        // No grain of it is larger than one of the floor, and its foot is as fine as its tip.
-        assert!(FULL * 1.22 <= 1.001 && THIN + (FULL - THIN) * 0.7 < FULL * 0.8);
+        // No grain of it is larger than one of the floor, and those of its foot are the finest but for the last of the tip.
+        let (mut f, s) = (Flames::default(), Source { fuel: Fuel { of: Stuff::Oil, much: 1., wide: 0.29, on: None }, bed: &bed, gives: &gives, ..torch() });
+        for _ in 0..600 {
+            f.burn(&s, 1. / 60.);
+            for g in &f.0[0].gas {
+                let side = f.0[0].seen(g).1 * 1.22;
+                assert!(side <= 1.001 && (g.at.2 > 0.02 || side < 0.6), "{side} at {}", g.at.2);
+            }
+        }
     }
 }
