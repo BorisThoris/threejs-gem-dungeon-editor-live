@@ -9,6 +9,8 @@ use crate::flame::{Flames, Source};
 use crate::look::burn;
 use gem_core::burning;
 use crate::cast::{Casts, FAR, Near};
+use crate::beside::Beside;
+use crate::sky::Day;
 use crate::lit::{Lamp, Lit};
 use bytemuck::{Pod, Zeroable};
 use crate::gpu::Gpu;
@@ -34,7 +36,9 @@ pub struct Stamp { pos: [f32; 3], turn: [f32; 2], rect: [u16; 4], anchor: [i16; 
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 pub struct Glow { pub at: [f32; 4], pub color: [f32; 4], /// Where on the picture it can fall.
-    pub cover: [f32; 4] }
+    pub cover: [f32; 4], /// Out to where it is worked out: `beside`.
+    pub ends: f32, /// How many times as strong it is just now as it is on the whole: a flame wavers.
+    pub gain: f32 }
 
 const MAX_LIGHTS: usize = 48;
 
@@ -45,7 +49,7 @@ struct Look { rgb: [f32; 3], show: f32, flash: f32, gloss: f32, /// Nothing abov
 const PLAINLY: Look = Look { rgb: [1.; 3], show: 1., flash: 0., gloss: 0., cut: 9., glow: 1. };
 
 /// What the picture is taken of this frame.
-pub struct Shot<'a> { pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
+pub struct Shot<'a> { pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
     pub even: bool, pub still: bool }
 impl Shot<'_> { /// How far flames get in this frame.
     fn flames(&self) -> f32 { if self.still { self.dt * 0.25 } else { self.dt } } }
@@ -55,7 +59,7 @@ pub struct Scene {
     pub stamps: Vec<Stamp>, pub glows: Vec<Glow>, pub marks: Vec<Mark>,
     /// x, y, radius, height of bodies that throw shadows.
     pub movers: [[f32; 4]; 8], /// The height each begins at and how dark its shadow is, by twos.
-    pub under: [[f32; 4]; 4], casts: Casts, near: Near, lit: Lit, flames: Flames, /// Whole furniture that glows.
+    pub under: [[f32; 4]; 4], casts: Casts, near: Near, lit: Lit, beside: Beside, flames: Flames, /// Whole furniture that glows.
     glowing: Vec<(u64, Shine, V3)>, parts: Vec<Part>,
     /// Light on the player's hands, in the camera's axes: the strongest by direction, and the rest.
     pub hand_dir: [[f32; 4]; 2], pub hand_color: [[f32; 4]; 2],
@@ -93,7 +97,7 @@ const LOOSE: u64 = 1 << 41;
 const IN_HAND: f32 = 0.085;
 
 impl Scene {
-    pub fn forget(&mut self) { self.unseen.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.flames.forget(); self.nights = Default::default(); self.company.forget(); }
+    pub fn forget(&mut self) { self.unseen.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.beside.forget(); self.flames.forget(); self.nights = Default::default(); self.company.forget(); }
     fn put(&mut self, r: Rect, pos: V3, turn: f32, size: f32, l: Look) {
         if l.show <= 0. || r.w == 0 { return; }
         let b = |v: f32| (v * 255.).clamp(0., 255.) as u8;
@@ -138,6 +142,9 @@ impl Scene {
             self.night(s, w, m);
             self.lanterns(s, w);
             self.shining(s, w);
+        }
+        self.beside.trim(s.floor, s.day, s.world.map_or(0., |w| w.sky.soaked), s.cam, &mut self.glows, s.dt);
+        if let Some(w) = s.world {
             self.casts.pick(&self.near.seen, &self.glows, s.cam.eye, s.dt, &mut self.movers, &mut self.under);
             self.warnings(s, w, m);
         }
@@ -337,7 +344,7 @@ impl Scene {
             // As much of it as is flame moves as a flame does.
             let waver = if s.even || fire < 0.05 { 1. } else { 1. + fire * (self.unseen(s, LOOSE | at[1] as u64 * s.floor.w as u64 + at[0] as u64, at, 0.2, 1.).0 - 1.) };
             let c = color.map(|c| c * k * waver);
-            self.glow(s, at, r, c, 0.15);
+            self.wavering(s, at, r, c, 0.15, waver);
             self.near_hands(s, at, r, c);
         }
         self.lit = lit;
@@ -739,11 +746,12 @@ impl Scene {
         if let Some(w) = s.world.filter(|w| w.player.gear.blaze.lit != 0) {
             // As much as there is fire on it: it dies away as that burns off.
             let much = 0.45 + 0.55 * w.player.gear.blaze.lit.count_ones() as f32 / gem_core::blaze::LONG as f32;
-            let (c, k) = (s.cam, much * if s.even { 1. } else { self.unseen(s, UNSEEN - 1, eye, 0.06, 1.).0 });
+            let (c, gain) = (s.cam, if s.even { 1. } else { self.unseen(s, UNSEEN - 1, eye, 0.06, 1.).0 });
+            let k = much * gain;
             let at = [eye[0] + c.fwd[0] * 0.3 + c.right[0] * 0.3, eye[1] + c.fwd[1] * 0.3 + c.right[1] * 0.3, eye[2] - 0.2];
             let color = burning::flame_color(w.player.blade_film(), 0.35).map(|c| c * k * 0.88);
             let at = if clear(s.floor, eye[0], eye[1], at[0], at[1], false) { at } else { [eye[0], eye[1], at[2]] };
-            self.glow(s, at, 6.5, color, -0.12);
+            self.wavering(s, at, 6.5, color, -0.12, gain);
             self.on_hands([0.2, 0.7, 0.4], color.map(|c| c * 0.16));
         }
         for l in &lights {
@@ -767,7 +775,7 @@ impl Scene {
             let (mut at, color) = (if lamp { self.lamp_at(s) } else { [l.x, l.y, l.h + s.level.ground_at(l.x, l.y)] }, color.map(|c| c * gain));
             if !lamp { at = [at[0] + ox, at[1] + oy, at[2]]; }
             let reach = r * (1. + (gain - 1.) * 0.06);
-            self.glow(s, at, reach, color, if lamp { -b.size } else { b.size });
+            self.wavering(s, at, reach, color, if lamp { -b.size } else { b.size }, gain);
             if lamp { self.on_hands([-0.62, 0.1, 0.55], color.map(|c| c * IN_HAND)); } else { self.near_hands(s, at, reach, color); }
             if (at[0] - eye[0]).hypot(at[1] - eye[1]) < 16. { match l.kind {
                 LightKind::Brazier => fx.embers(at[0], at[1], at[2] + 0.15, 9., s.dt), LightKind::Torch => fx.embers(at[0], at[1], at[2] + 0.3, 3.5, s.dt),
@@ -784,9 +792,10 @@ impl Scene {
         if s.world.is_some_and(|w| w.player.sees <= 2.2) { let at = self.lamp_at(s); self.glow(s, at, 2.6, [0.22, 0.26, 0.36], 0.1); self.on_hands([-0.5, 0.3, 0.6], [0.05, 0.06, 0.085]); }
         // What glows on the floor lights the room from below, and breathes.
         for (x, y, rgb, much) in &s.pools.lights {
-            let k = (0.35 + 0.65 * much) * if s.even || s.still { 1. } else { 1. + (s.time * 2.7 + x * 3.).sin() * 0.08 + (s.time * 6.1 + y * 5.).sin() * 0.05 };
+            let gain = if s.even || s.still { 1. } else { 1. + (s.time * 2.7 + x * 3.).sin() * 0.08 + (s.time * 6.1 + y * 5.).sin() * 0.05 };
+            let k = (0.35 + 0.65 * much) * gain;
             let (at, c) = ([*x, *y, s.level.ground_at(*x, *y) + 0.22], rgb.map(|c| (c as f32 / 255.).powf(2.2) * 3.4 * k));
-            self.glow(s, at, 2.2 + 2.6 * much, c, 0.3);
+            self.wavering(s, at, 2.2 + 2.6 * much, c, 0.3, gain);
             self.near_hands(s, at, 2.2 + 2.6 * much, c);
         }
         for l in fx.flashes.iter().filter(|_| !s.even) {
@@ -799,9 +808,10 @@ impl Scene {
 
     fn lamp_at(&self, s: &Shot) -> V3 { let c = s.cam; let (x, y) = hangs(s.floor, c.eye[0], c.eye[1], c.yaw); [x, y, c.eye[2] - 0.3] }
 
-    pub(crate) fn glow(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32) {
+    pub(crate) fn glow(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32) { self.wavering(s, at, r, c, size, 1.); }
+    fn wavering(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32, gain: f32) {
         if self.glows.len() >= MAX_LIGHTS { return; }
-        if let Some(cover) = s.cam.cover(at, r) { self.glows.push(Glow { at: [at[0], at[1], at[2], r], color: [c[0], c[1], c[2], size], cover }); }
+        if let Some(cover) = s.cam.cover(at, r) { self.glows.push(Glow { at: [at[0], at[1], at[2], r], color: [c[0], c[1], c[2], size], cover, ends: r * 2., gain }); }
     }
 
     /// Light on the hands, `dir` in the camera's axes with the last towards the viewer. The brightest keeps its own direction.

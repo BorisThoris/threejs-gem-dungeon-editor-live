@@ -269,7 +269,7 @@ pub fn adding(d: &Device, layout: &PipelineLayout, name: &str, [vs, fs]: [&str; 
 }
 /// Every lamp, on what it shines on ("light") or in the air on its way ("air lamp"), which is there by a share: `air::gather`.
 pub fn lamps(d: &Device, layout: &PipelineLayout, name: &str, m: &ShaderModule, hdr: TextureFormat) -> RenderPipeline {
-    adding(d, layout, name, if name == "light" { ["vs", "fs"] } else { ["vs_lamp", "lamp"] }, m, hdr, (size_of::<Glow>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4]), (if name == "light" { BlendFactor::One } else { BlendFactor::Constant }, BlendFactor::One), None)
+    adding(d, layout, name, if name == "light" { ["vs", "fs"] } else { ["vs_lamp", "lamp"] }, m, hdr, (size_of::<Glow>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32]), (if name == "light" { BlendFactor::One } else { BlendFactor::Constant }, BlendFactor::One), None)
 }
 fn effects(d: &Device, layout: &PipelineLayout, m: &ShaderModule, hdr: TextureFormat) -> RenderPipeline {
     let behind = DepthStencilState { format: DEPTH, depth_write_enabled: Some(false), depth_compare: Some(CompareFunction::LessEqual), stencil: StencilState::default(), bias: DepthBiasState::default() };

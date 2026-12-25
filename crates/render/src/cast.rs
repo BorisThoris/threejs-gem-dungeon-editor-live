@@ -96,7 +96,7 @@ mod tests {
     use std::f32::consts::TAU;
 
     fn one(id: u32, x: f32, y: f32, top: f32) -> Seen { Seen { id, ground: 0., casts: true, is: Stood { n: 900, mid: V(x, y, top * 0.5), r: 0.25, top, ..Default::default() } } }
-    fn lamp(x: f32, y: f32) -> Glow { Glow { at: [x, y, 1., 6.], color: [5., 2.5, 0.8, 0.2], cover: [0.; 4] } }
+    fn lamp(x: f32, y: f32) -> Glow { Glow { at: [x, y, 1., 6.], color: [5., 2.5, 0.8, 0.2], cover: [0.; 4], ends: 12., gain: 1. } }
     fn shadows(all: &[Seen], glows: &[Glow]) -> Vec<[f32; 4]> {
         let (mut c, mut movers, mut under) = (Casts::default(), [[0.; 4]; 8], [[0.; 4]; 4]);
         for _ in 0..3 { movers = [[0.; 4]; 8]; c.pick(all, glows, [0., 0., 1.4], 1. / 60., &mut movers, &mut under); }
