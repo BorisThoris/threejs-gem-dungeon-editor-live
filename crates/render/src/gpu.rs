@@ -57,17 +57,18 @@ const ABOVE: usize = SHADERS.len() - 5;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Late { ComposeAbove, LightLow, FxLow, AirLow, Land, Hand, Cave, /// Running water, what of it falls, and what it has wetted.
     Stream, Fall, Soak, /// Puts the picture together where there is no sky.
-    Compose }
+    Compose, /// Ribs and bosses of stone.
+    Box }
 impl Late {
-    pub const ALL: [Late; 11] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand, Late::Cave, Late::Stream, Late::Fall, Late::Soak, Late::Compose];
-    /// Whether a floor with a sky over it, with great heights, with a cave, or with a stream, is drawn with this one once it is there.
-    pub fn wanted(self, sky: bool, high: bool, dug: bool, runs: bool) -> bool { match self { Late::Hand => true, Late::Stream | Late::Fall | Late::Soak => runs, Late::ComposeAbove | Late::Land => sky, Late::Cave => dug, Late::Compose => !sky, _ => !high } }
+    pub const ALL: [Late; 12] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand, Late::Cave, Late::Stream, Late::Fall, Late::Soak, Late::Compose, Late::Box];
+    /// Whether a floor with a sky over it, with great heights, with a cave, with a stream, or with ribs of stone, is drawn with this one once it is there.
+    pub fn wanted(self, sky: bool, high: bool, dug: bool, runs: bool, ribs: bool) -> bool { match self { Late::Box => ribs, Late::Hand => true, Late::Stream | Late::Fall | Late::Soak => runs, Late::ComposeAbove | Late::Land => sky, Late::Cave => dug, Late::Compose => !sky, _ => !high } }
     /// Whether it is made while the title stands, if the yard comes next: what is long enough to be worth standing still for there.
     pub fn on_title(self) -> bool { matches!(self, Late::ComposeAbove | Late::Land) }
     /// What walks to a lamp on floors without great heights only. Nobody waits for it: see `Gpu::low`.
     pub fn low(self) -> bool { matches!(self, Late::LightLow | Late::FxLow | Late::AirLow) }
     /// The place of its text in `SHADERS`.
-    pub fn place(self) -> usize { match self { Late::Land | Late::Cave => 0, Late::Hand => HAND, Late::Compose => 3, Late::Stream | Late::Fall | Late::Soak => SHADERS.len() - 1, _ => ABOVE + self as usize } }
+    pub fn place(self) -> usize { match self { Late::Land | Late::Cave | Late::Box => 0, Late::Hand => HAND, Late::Compose => 3, Late::Stream | Late::Fall | Late::Soak => SHADERS.len() - 1, _ => ABOVE + self as usize } }
 }
 
 /// Likewise one of those that pour ether, which look after themselves.
@@ -284,7 +285,7 @@ fn holding(d: &Device, layout: &PipelineLayout, m: &ShaderModule, hdr: TextureFo
         multisample: MultisampleState::default(), multiview_mask: None, cache: None,
     })
 }
-/// What draws the slabs: `fs` what is built, `fs_land` open country, `fs_cave` rock nobody cut.
+/// What draws the slabs: `fs` what is built, `fs_land` open country, `fs_cave` rock nobody cut, `fs_box` ribs and bosses.
 fn laying(d: &Device, layout: &PipelineLayout, m: &ShaderModule, entry: &str) -> RenderPipeline {
     let plain = |format| Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL });
     d.create_render_pipeline(&RenderPipelineDescriptor {
@@ -323,6 +324,7 @@ impl Gpu {
             match which {
                 Late::Land => laying(d, layout, m, "fs_land"),
                 Late::Cave => laying(d, layout, m, "fs_cave"),
+                Late::Box => laying(d, layout, m, "fs_box"),
                 Late::ComposeAbove | Late::Compose => composing(d, layout, SHADERS[which.place()].0, m, self.hdr),
                 Late::LightLow => lamps(d, layout, "light", m, self.hdr),
                 Late::FxLow => effects(d, layout, m, self.hdr),
@@ -341,7 +343,7 @@ impl Gpu {
     pub fn air(&self) -> Option<[&RenderPipeline; 4]> { self.air.all() }
     /// Makes one more of those, and says whether there was one.
     pub fn prepare_air(&self) -> bool { self.air.one_more(&self.device, &self.layout, self.hdr, read(&self.texts, &self.device, AIR)) }
-    pub fn slabs_by(&self, which: Program) -> &RenderPipeline { match which { Program::Built => &self.pipes.level, Program::Land => self.late(Late::Land), Program::Cave => self.late(Late::Cave) } }
+    pub fn slabs_by(&self, which: Program) -> &RenderPipeline { match which { Program::Built => &self.pipes.level, Program::Land => self.late(Late::Land), Program::Cave => self.late(Late::Cave), Program::Box => self.late(Late::Box) } }
     /// The first of `these` that is still to be made.
     pub fn to_make(&self, these: impl Fn(Late) -> bool) -> Option<Late> { Late::ALL.into_iter().find(|k| these(*k) && self.late[*k as usize].get().is_none()) }
     pub fn new(adapter: &Adapter, device: Device, queue: Queue, out: TextureFormat, sheet: (u32, u32, &[u8]), atlas: &Atlas) -> Gpu {

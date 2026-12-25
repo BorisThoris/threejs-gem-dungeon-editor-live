@@ -33,6 +33,8 @@ pub(crate) const BOX: u32 = 24;
 /// A place on the page: which cell, from which of its rows on, and whether it lies there turned, its length along the page.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Cell { pub cell: u32, pub row: u32, pub turned: bool }
+/// Whether a code says so of a box.
+pub(crate) fn boxed(code: f32) -> bool { (code.max(0.) as u32 / 2) & 31 >= BOX }
 impl Cell { pub fn code(self) -> f32 { (self.cell * 64 + self.row * 2 + self.turned as u32) as f32 } }
 
 /// A part of the page: its first cell, from which tile on, and how many each way.

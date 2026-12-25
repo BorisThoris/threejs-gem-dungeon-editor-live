@@ -7,6 +7,7 @@ use gem_matter::same::Alike;
 use crate::map::*;
 use crate::nav;
 use crate::rng::Rng;
+use crate::shove::Shove;
 use crate::state::*;
 use crate::tuning::{EYE_H, building::*, frame::LOOSENS};
 use crate::support::{Load, On, Rest, rests};
@@ -220,13 +221,13 @@ impl World {
     }
 
     /// A blast takes a bite out of every wall that it can see.
-    pub(crate) fn blast(&mut self, x: f32, y: f32, radius: f32) {
+    pub(crate) fn blast(&mut self, push: &Shove) {
+        let ((x, y), radius) = (push.at, push.reach());
         let (tx, ty, r) = (x.floor() as i32, y.floor() as i32, radius.ceil() as i32);
         let mut hit = vec![];
         for by in ty - r..=ty + r { for bx in tx - r..=tx + r { if is_wall(&self.floor, bx, by) { for (k, s) in SIDES.iter().enumerate() {
             let (cx, cy) = (bx as f32 + 0.5 + s.0 as f32 * 0.52, by as f32 + 0.5 + s.1 as f32 * 0.52);
-            let far = (cx - x).hypotenuse(cy - y);
-            if far < radius && self.floor.tile(cx, cy).open() && !is_wall(&self.floor, bx + s.0, by + s.1) && nav::clear(&self.floor, x, y, cx, cy, true) { hit.push((bx, by, k as u8, 1. - far / radius)); }
+            if self.floor.tile(cx, cy).open() && !is_wall(&self.floor, bx + s.0, by + s.1) && let Some(p) = push.on(cx, cy) { hit.push((bx, by, k as u8, p.hard)); }
         } } } }
         let all = hit.clone();
         for (bx, by, side, near) in hit {

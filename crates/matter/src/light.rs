@@ -27,6 +27,14 @@ impl Flame {
     pub fn with(&self, air: f32) -> f32 { self.low + (self.high - self.low) * air.clamp(0., 1.) }
     /// The light of so hot a flame of it, in linear light.
     pub fn rgb(&self, degrees: f32) -> Hue { let h = hot(degrees); std::array::from_fn(|i| h[i] * self.salts[i]) }
+    /// What a flame that breaks out so hot looks like where it is still `k` of the way above `DARK`: thick at the root and pale. What
+    /// is thin has let its blue go first, then its green.
+    pub fn body(&self, start: f32, k: f32) -> Hue {
+        let c = self.rgb(DARK + (start - DARK) * k);
+        [c[0] * (0.34 + 0.75 * k), c[1].power_of(1.95 - 0.8 * k) * (0.1 + 0.95 * k.power_of(1.5)), c[2].power_of(1.9 - 0.9 * k) * 0.75 * k.raised(4)].map(|c| c.clamp(0., 1.))
+    }
+    /// How hot it breaks out: what a flame is said to burn at is the middle of what it goes through.
+    pub fn root(&self, air: f32) -> f32 { DARK + (self.with(air) - DARK) * 1.55 }
 }
 /// None for what never burns.
 pub fn flame(s: Stuff) -> Option<Flame> {
