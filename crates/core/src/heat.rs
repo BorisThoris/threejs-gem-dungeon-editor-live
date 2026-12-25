@@ -54,7 +54,7 @@ pub(crate) struct Soaked { /// The share of a whole suit that sears what is unde
 impl Player {
     /// How hot the blade is: 1 while there is fire on it, and then less and less.
     pub fn blade_heat(&self, time: f32) -> f32 { self.blade_fire(time).larger(self.gear.irons.heat[self.weapon as usize] / gem_matter::bank::ALIGHT as f32) }
-    fn blade_fire(&self, time: f32) -> f32 { if self.blade_lit_until <= 0. { 0. } else { ((self.blade_lit_until - time) / BLADE_COOLS + 1.).clamp(0., 1.) } }
+    pub(crate) fn blade_fire(&self, time: f32) -> f32 { if self.blade_lit_until <= 0. { 0. } else { ((self.blade_lit_until - time) / BLADE_COOLS + 1.).clamp(0., 1.) } }
 }
 
 impl World {

@@ -32,6 +32,8 @@ struct App {
     window: Option<Arc<Window>>, gfx: Slot, game: Game, sound: Sound, hands: Hands, last: Instant, /// The same by the clock on the wall, which goes on while a machine sleeps.
     #[cfg(not(target_arch = "wasm32"))] wall: SystemTime, hidden: bool, full: bool, focused: bool, /// The mouse is the player's head: held in the window and out of sight.
     grabbed: bool, tried: Option<Instant>, #[cfg(target_arch = "wasm32")] locked: bool, #[cfg(target_arch = "wasm32")] held: bool, #[cfg(target_arch = "wasm32")] clock: Option<crate::card::Clock>,
+    /// When the next picture is due and how many there may be, since the program began; how fast the screen is, and when that was last asked.
+    #[cfg(not(target_arch = "wasm32"))] beat: crate::beat::Beat, #[cfg(not(target_arch = "wasm32"))] most: f32, #[cfg(not(target_arch = "wasm32"))] began: Instant, #[cfg(not(target_arch = "wasm32"))] screen: (f32, Option<Instant>),
     /// Not in a browser: there is no shop there, and nothing of it is in what the page loads.
     #[cfg(not(target_arch = "wasm32"))] desk: Desk,
     /// `--autoplay SECONDS`: the bot plays without a sound, then the program reports how it ran and closes. With `--paced` it keeps sixty
@@ -88,6 +90,16 @@ impl App {
             return;
         }
         gfx.gap = gap;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(w) = &self.window {
+            // The window may have been carried to another screen.
+            if self.screen.1.is_none_or(|t| t.elapsed().as_secs_f32() > 1.) { self.screen = (w.current_monitor().and_then(|m| m.refresh_rate_millihertz()).map_or(0., |m| m as f32 / 1000.), Some(now)); }
+            let (waits, most) = crate::beat::wants(self.game.settings.rate, self.screen.0, !self.game.playing());
+            gfx.waits(waits, if self.screen.0 > 75. { 2 } else { 1 });
+            self.most = most;
+            let beat = |rate: f32| if rate > 0. { 1. / rate } else { 0. };
+            (gfx.screen, gfx.cap) = (beat(self.screen.0), beat(most));
+        }
         #[cfg(target_arch = "wasm32")]
         { gfx.held = self.held; }
         let Some(window) = &self.window else { return };
@@ -314,6 +326,8 @@ impl ApplicationHandler for App {
         // Out of sight, the game need not spin.
         if self.hidden { el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(100))); self.last = Instant::now(); return; }
         el.set_control_flow(ControlFlow::Wait);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(wait) = self.beat.due(self.began.elapsed().as_secs_f64(), self.most) { el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_secs_f64(wait))); return; }
         if let Some(w) = &self.window { w.request_redraw(); }
     }
 
@@ -424,14 +438,15 @@ pub fn run() {
         game.bot = Some(Bot::new(true));
         game.start(Delver::ALL[0], Some(flag("seed").and_then(|s| s.parse().ok()).unwrap_or(7)));
     }
-    // `--sharp N`, `--quality N`: as if the player had chosen it, for what plays by itself has no settings of its own.
-    for (name, to) in [("sharp", &mut game.settings.sharp), ("quality", &mut game.settings.quality)] { if let Some(n) = flag(name).and_then(|s| s.parse().ok()) { *to = n; } }
+    // `--sharp N`, `--quality N`, `--prefer N`, `--rate N`: as if the player had chosen it, for what plays by itself has no settings of its own.
+    for (name, to) in [("sharp", &mut game.settings.sharp), ("quality", &mut game.settings.quality), ("prefer", &mut game.settings.prefer), ("rate", &mut game.settings.rate)] { if let Some(n) = flag(name).and_then(|s| s.parse().ok()) { *to = n; } }
     let full = false;
     #[allow(unused_mut)]
     let mut app = App {
         window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), #[cfg(not(target_arch = "wasm32"))] wall: SystemTime::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, #[cfg(target_arch = "wasm32")] held: held(), #[cfg(target_arch = "wasm32")] clock: None, auto, atlas: Some(atlas), shown: 0, #[cfg(target_arch = "wasm32")] still: 0., #[cfg(target_arch = "wasm32")] stood: 0., #[cfg(target_arch = "wasm32")] room: false,
         #[cfg(not(target_arch = "wasm32"))]
         desk,
+        #[cfg(not(target_arch = "wasm32"))] beat: Default::default(), #[cfg(not(target_arch = "wasm32"))] most: 0., #[cfg(not(target_arch = "wasm32"))] began: Instant::now(), #[cfg(not(target_arch = "wasm32"))] screen: (0., None),
     };
     #[cfg(target_arch = "wasm32")]
     {

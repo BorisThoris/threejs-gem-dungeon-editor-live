@@ -213,8 +213,8 @@ fn a_bound_key_trades_places() {
 fn how_fine_the_picture_is_can_be_chosen_with_anything() {
     use stage::*;
     let (atlas, _) = stage::atlas();
-    for (device, row, of) in [Device::Keyboard, Device::Pad, Device::Touch].into_iter().flat_map(|d| [(d, "Picture", (|s| &mut s.quality) as fn(&mut Settings) -> &mut u32), (d, "Sharpness", |s| &mut s.sharp)]) {
-        let last = if row == "Picture" { QUALITY.len() } else { SHARP.len() } as u32 - 1;
+    for (device, row, of) in [Device::Keyboard, Device::Pad, Device::Touch].into_iter().flat_map(|d| [(d, "Picture", (|s| &mut s.quality) as fn(&mut Settings) -> &mut u32), (d, "Sharpness", |s| &mut s.sharp), (d, "Prefer", |s| &mut s.prefer), (d, "Frame rate", |s| &mut s.rate)]) {
+        let last = match row { "Picture" => QUALITY.len(), "Prefer" => PREFER.len(), "Frame rate" => RATE.len(), _ => SHARP.len() } as u32 - 1;
         let mut sc = scene("options");
         let (mut ui, mut out, mut s) = (Ui::new(&atlas), UiFrame::default(), sc.settings.clone());
         // The way to this page is written for keys; for fingers the title stands two and two.
