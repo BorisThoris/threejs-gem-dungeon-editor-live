@@ -1,0 +1,363 @@
+//! Several players in one world: see `party.rs`. What they do together is with whoever writes the rules of it; here is that
+//! there are several, that each is dealt with, and that one is still what one was.
+
+use gem_core::bot::Bot;
+use gem_core::map::{SOLID, ThingKind};
+use gem_core::nav::{FAR, Field};
+use gem_core::party::PARTY_MAX;
+use gem_core::tape::sums;
+use gem_core::tuning::party::WAITS;
+use gem_core::*;
+
+const REST: Input = Input { mx: 0., my: 0., sprint: false, aim: None, pitch: 0., attack: false, shove: false, use_: false, lamp: false, bar: false, drop_key: false, mark: false, next: false, prev: false, slot: 0, toss: false, power: false };
+/// The lab, with nobody in it but so many players.
+fn lab(n: usize) -> World {
+    let mut w = World::lab(7);
+    w.mobs.clear();
+    for k in 1..n { assert_eq!(w.joins(Delver::ALL[k % Delver::ALL.len()]), Some(k)); }
+    w
+}
+fn puts(w: &mut World, k: usize, x: f32, y: f32) { w.by(k, |w| { let p = &mut w.player; (p.x, p.y, p.px, p.py, p.safe_until) = (x, y, x, y, 0.); }); }
+fn at(w: &World, k: usize) -> (f32, f32) { let p = w.seat(k); (p.x, p.y) }
+
+#[test]
+fn sitting_round_the_table_leaves_the_world_as_it_was() {
+    let mut w = lab(PARTY_MAX);
+    for _ in 0..30 { w.step_party(&[REST; 4]); w.events.clear(); }
+    let was = sums(&w);
+    let (time, things, gems) = (w.time, w.floor.things.len(), w.player.gems);
+    for k in [1, 3, 0, 2, 2, 1, 0] { w.sit(k); assert_eq!(w.seated(), k); assert_eq!(sums(&w), was, "seat {k}"); assert_eq!(w.player.gems, gems); }
+    assert_eq!((w.time, w.floor.things.len(), w.events.len()), (time, things, 0));
+}
+
+#[test]
+fn a_party_of_one_is_the_game_it_was() {
+    let (mut a, mut b) = (World::new(11, Delver::ALL[0]), World::party(11, &[Delver::ALL[0]]));
+    let mut bot = Bot::new(true);
+    for n in 0..3600 {
+        let i = bot.play(&a);
+        a.step(&i);
+        b.step_party(&[i, Input { mx: 1., ..REST }]);
+        a.events.clear();
+        b.events.clear();
+        if n % 60 == 0 { assert_eq!(sums(&a), sums(&b), "step {n}"); }
+    }
+    assert_eq!((b.seats(), b.checkpoint().contains("seat")), (1, false));
+}
+
+#[test]
+fn each_goes_where_their_own_input_says() {
+    let mut w = lab(2);
+    puts(&mut w, 0, 8.5, 7.5);
+    puts(&mut w, 1, 10.5, 7.5);
+    for _ in 0..30 { w.step_party(&[Input { mx: -1., ..REST }, Input { mx: 1., ..REST }]); }
+    assert!(at(&w, 0).0 < 7.8 && at(&w, 1).0 > 11.2, "{:?} {:?}", at(&w, 0), at(&w, 1));
+    let steps: Vec<usize> = (0..w.events.len()).filter(|i| w.events[*i].kind == Ev::Step).map(|i| w.whose(i)).collect();
+    assert!(steps.contains(&0) && steps.contains(&1), "{steps:?}");
+    for i in 0..w.events.len() { let e = &w.events[i]; if e.kind == Ev::Step { assert_eq!(w.whose(i), (e.x > 9.5) as usize); } }
+    assert_eq!(w.seated(), 0);
+}
+
+#[test]
+fn a_blast_and_a_fire_hurt_everybody_in_them_and_nobody_else() {
+    let mut w = lab(3);
+    for (k, x) in [(0, 6.5), (1, 7.5), (2, 15.5)] { puts(&mut w, k, x, 7.5); }
+    let had: Vec<i32> = (0..3).map(|k| w.seat(k).lives).collect();
+    w.lab_bomb(7., 8.);
+    for _ in 0..40 { w.step_party(&[REST; 3]); }
+    let lost: Vec<i32> = (0..3).map(|k| had[k] - w.seat(k).lives).collect();
+    assert_eq!(lost, [1, 1, 0]);
+}
+
+#[test]
+fn whoever_falls_lies_there_while_another_stands_and_can_be_raised() {
+    let mut w = lab(2);
+    puts(&mut w, 0, 6.5, 7.5);
+    puts(&mut w, 1, 14.5, 7.5);
+    w.by(1, |w| w.player.lives = 1);
+    w.lab_bomb(14., 7.5);
+    for _ in 0..40 { w.step_party(&[REST; 2]); }
+    assert_eq!((w.phase, w.stands(0), w.stands(1)), (Phase::Play, true, false));
+    assert!(w.events.iter().any(|e| e.kind == Ev::Die) && !w.events.iter().any(|e| e.kind == Ev::Lose));
+    let lay = at(&w, 1);
+    for _ in 0..30 { w.step_party(&[REST, Input { mx: 1., attack: true, ..REST }]); }
+    assert_eq!(at(&w, 1), lay, "whoever lies there goes nowhere");
+    w.raise(1, 1);
+    for _ in 0..30 { w.step_party(&[REST, Input { mx: 1., ..REST }]); }
+    assert!(w.stands(1) && at(&w, 1).0 > lay.0 + 0.5);
+    // With nobody left standing it is over.
+    w.by(0, |w| w.player.lives = 1);
+    w.by(1, |w| w.player.lives = 1);
+    for k in 0..2 { let p = at(&w, k); puts(&mut w, k, p.0, p.1); w.lab_bomb(p.0, p.1); }
+    for _ in 0..40 { w.step_party(&[REST; 2]); }
+    assert_eq!(w.phase, Phase::Lost);
+}
+
+#[test]
+fn a_creature_goes_for_whoever_it_has_noticed_and_keeps_to_them() {
+    let mut w = lab(2);
+    puts(&mut w, 0, 5.5, 7.5);
+    puts(&mut w, 1, 14.5, 7.5);
+    let (a, b) = (w.lab_guard(8.5, 7.5, false), w.lab_guard(11.5, 7.5, false));
+    for m in &mut w.mobs { m.set(Mode::Chase); m.timer = 6.; }
+    let far = |w: &World, id: u32, k: usize| { let m = w.mobs.iter().find(|m| m.id == id).unwrap(); let p = at(w, k); (m.x - p.0).hypot(m.y - p.1) };
+    for _ in 0..40 { w.step_party(&[REST; 2]); }
+    assert!(far(&w, a, 0) < 1.6 && far(&w, b, 1) < 1.6, "{} {} {:?}", far(&w, a, 0), far(&w, b, 1), w.mobs.iter().map(|m| (m.mode, m.x, m.y)).collect::<Vec<_>>());
+    for _ in 0..240 { for k in 0..2 { w.by(k, |w| w.player.lives = 3); } w.step_party(&[REST; 2]); }
+    assert!(w.events.iter().enumerate().filter(|(_, e)| e.kind == Ev::Hurt).map(|(i, _)| w.whose(i)).collect::<std::collections::BTreeSet<_>>().len() == 2, "each was struck by the one beside them");
+}
+
+#[test]
+fn a_creature_leaves_whoever_lies_there_and_turns_to_who_strikes_it() {
+    let mut w = lab(2);
+    puts(&mut w, 0, 5.5, 7.5);
+    puts(&mut w, 1, 11.5, 7.5);
+    let id = w.lab_guard(7.5, 7.5, false);
+    for m in &mut w.mobs { m.set(Mode::Chase); m.timer = 60.; (m.hp, m.max_hp) = (900, 900); }
+    w.by(0, |w| w.player.lives = 1);
+    for _ in 0..600 { w.by(1, |w| w.player.lives = 3); w.step_party(&[REST; 2]); }
+    let m = w.mobs.iter().find(|m| m.id == id).unwrap();
+    assert!(!w.stands(0) && (m.x - 11.5).hypot(m.y - 7.5) < 2.5, "it stands at {:.1},{:.1}", m.x, m.y);
+}
+
+#[test]
+fn what_falls_apart_goes_to_whoever_looks_at_it() {
+    let mut w = lab(2);
+    puts(&mut w, 0, 4.5, 4.5);
+    puts(&mut w, 1, 13.5, 10.5);
+    for k in 0..2 { w.by(k, |w| w.player.ether = 0.); }
+    let id = w.lab_guard(12.5, 10.5, false);
+    let i = Input { aim: Some(std::f32::consts::PI), attack: true, ..REST };
+    for n in 0..900 { w.by(1, |w| w.player.lives = 3); w.step_party(&[REST, Input { attack: n % 40 == 0, ..i }]); }
+    assert!(w.mobs.iter().all(|m| m.id != id || m.mode == Mode::Dead));
+    assert!(w.seat(1).ether > 0. && w.seat(0).ether == 0., "{} {}", w.seat(0).ether, w.seat(1).ether);
+}
+
+#[test]
+fn a_seat_keeps_its_number_when_somebody_leaves() {
+    let mut w = lab(3);
+    w.quits(1);
+    assert_eq!((w.seats(), w.stands(1), w.left(1), w.stands(2)), (3, false, true, true));
+    for _ in 0..30 { w.step_party(&[REST; 3]); }
+    assert!(!w.joins_at(2, Delver::ALL[0]) && !w.joins_at(PARTY_MAX, Delver::ALL[0]));
+    assert!(w.joins_at(1, Delver::ALL[1]) && w.stands(1) && w.who(1) == Delver::ALL[1]);
+    assert_eq!(w.joins(Delver::ALL[0]), Some(3));
+    assert_eq!(w.joins(Delver::ALL[0]), None);
+    let all: Vec<_> = (0..4).map(|k| at(&w, k)).collect();
+    for a in 0..4 { for b in 0..a { assert!((all[a].0 - all[b].0).hypot(all[a].1 - all[b].1) > 0.4, "{all:?}"); } }
+}
+
+#[test]
+fn a_seat_may_be_taken_out_of_order_and_the_first_may_go() {
+    let mut w = lab(1);
+    let had = w.player.gems;
+    let of = |d: Delver| World::new(1, d).player.gems;
+    assert!(w.joins_at(2, Delver::ALL[1]));
+    assert_eq!((w.seats(), w.left(1), w.stands(2)), (3, true, true));
+    assert!(w.joins_at(1, Delver::ALL[2]));
+    let all = had + of(Delver::ALL[1]) + of(Delver::ALL[2]);
+    assert_eq!(w.player.gems, all);
+    w.quits(0);
+    puts(&mut w, 1, 8.5, 7.5);
+    for _ in 0..30 { w.step_party(&[Input { mx: 1., ..REST }, Input { mx: 1., ..REST }, REST]); }
+    assert!(w.phase == Phase::Play && !w.stands(0) && at(&w, 1).0 > 9.);
+    let b = World::resume(World::party(3, &[Delver::ALL[0]; 2]).checkpoint()).unwrap();
+    assert_eq!(b.seats(), 2);
+    assert!(w.joins_at(0, Delver::ALL[0]));
+    assert_eq!(w.player.gems, all, "nobody brings their gems twice");
+}
+
+#[test]
+fn a_save_brings_back_the_party_and_only_one_that_can_go_on() {
+    let ds = [Delver::ALL[0], Delver::ALL[1], Delver::ALL[2]];
+    let w = World::party(21, &ds);
+    let text = w.checkpoint().to_string();
+    let mut b = World::resume(&text).expect("a party");
+    assert_eq!((0..3).map(|k| b.who(k)).collect::<Vec<_>>(), ds);
+    assert_eq!(b.checkpoint(), text);
+    assert_eq!((0..3).map(|k| (b.seat(k).items.clone(), b.seat(k).lives)).collect::<Vec<_>>(), (0..3).map(|k| (w.seat(k).items.clone(), w.seat(k).lives)).collect::<Vec<_>>());
+    for _ in 0..60 { b.step_party(&[REST; 3]); }
+    let lives = |of: [i32; 3]| { let mut parts: Vec<String> = text.split(' ').map(|s| s.to_string()).collect(); let mut k = 0; for p in &mut parts { if p.starts_with("lives=") { *p = format!("lives={}", of[0]); } else if p.starts_with("seat") { k += 1; let was = p.split('~').find(|q| q.starts_with("lives=")).unwrap().to_string(); *p = p.replace(&format!("~{was}~"), &format!("~lives={}~", of[k])); } } parts.join(" ") };
+    assert!(World::resume(&lives([0, 1, 0])).is_some_and(|w| !w.stands(0) && w.stands(1) && !w.stands(2)));
+    for bad in [[0, 0, 0], [99, 1, 1], [1, 99, 1], [1, -1, 1]] { assert!(World::resume(&lives(bad)).is_none(), "{bad:?}"); }
+}
+
+/// To whoever waits at the stair, once the toll is together.
+struct Gathers { bot: Bot, to: Option<(Field, f32, (u32, u32))> }
+impl Gathers {
+    fn new() -> Gathers { Gathers { bot: Bot::new(false), to: None } }
+    fn play(&mut self, w: &World) -> Input {
+        let i = self.bot.play(w);
+        let Some(s) = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < gem_core::ways::UP) else { return i };
+        let waits = w.player.gems >= w.toll && w.everybody().any(|(k, p)| k != w.seated() && p.stands() && (p.x - s.x).hypot(p.y - s.y) < WAITS);
+        let p = &w.player;
+        if !waits || w.phase != Phase::Play || (p.x - s.x).hypot(p.y - s.y) < 2. { return i; }
+        let of = (w.depth, w.cycle);
+        if self.to.as_ref().is_none_or(|t| w.time > t.1 || t.2 != of) {
+            let mut f = Field::new(&w.floor);
+            let mut shut: Vec<bool> = w.floor.flags.iter().map(|g| g & SOLID != 0).collect();
+            for d in w.floor.doors.iter().filter(|d| d.locked) { for (x, y) in d.tiles() { shut[(y * w.floor.w + x) as usize] = true; } }
+            f.flood(s.x, s.y, &shut, FAR - 1);
+            self.to = Some((f, w.time + 1., of));
+        }
+        let Some((x, y)) = self.to.as_ref().unwrap().0.step(p.x, p.y, false) else { return i };
+        let d = (x - p.x).hypot(y - p.y).max(0.01);
+        Input { mx: (x - p.x) / d, my: (y - p.y) / d, ..i }
+    }
+}
+
+#[test]
+fn two_play_a_whole_run_in_one_world() {
+    let (mut over, mut deep) = (0, 0);
+    for seed in [3, 7, 12] {
+        let mut w = World::party(seed, &[Delver::ALL[0], Delver::ALL[1]]);
+        let mut bots = [Gathers::new(), Gathers::new()];
+        let mut n = 0;
+        while !matches!(w.phase, Phase::Won | Phase::Lost) && n < 40 * 3600 {
+            let mut i = [REST; 2];
+            for k in 0..2 { w.sit(k); if w.stands(k) { i[k] = bots[k].play(&w); } }
+            w.step_party(&i);
+            for (_, p) in w.everybody() { assert!(p.x.is_finite() && w.floor.tile(p.x, p.y).open(), "seed {seed}: in a wall at {},{}", p.x, p.y); }
+            w.events.clear();
+            if w.phase == Phase::Crossroads { w.climb_out(); }
+            n += 1;
+        }
+        println!("seed {seed}: {:?} on floor {} after {} steps, {} gems, {:?}, {:?}", w.phase, w.depth, n, w.player.gems, w.ended_by, (0..2).map(|k| w.seat(k).lives).collect::<Vec<_>>());
+        over += matches!(w.phase, Phase::Won | Phase::Lost) as u32;
+        deep = deep.max(w.depth);
+    }
+    assert_eq!(over, 3, "every run comes to an end");
+    assert!(deep > 1, "they get down a stair together");
+}
+
+#[test]
+fn the_same_is_given_and_the_same_comes_of_it() {
+    let run = |sits: usize| {
+        let mut w = World::party(5, &[Delver::ALL[0], Delver::ALL[2]]);
+        let mut bots = [Bot::new(true), Bot::new(true)];
+        for _ in 0..3000 {
+            let mut i = [REST; 2];
+            for k in 0..2 { w.sit(k); i[k] = bots[k].play(&w); }
+            // Whoever's machine it is stays seated between two steps.
+            w.sit(sits);
+            w.step_party(&i);
+            w.events.clear();
+        }
+        sums(&w)
+    };
+    assert_eq!(run(0), run(1));
+}
+
+
+#[test]
+fn a_tape_of_a_party_plays_back_to_the_same_run() {
+    use gem_core::tape::{Between, party::{Begins, Recorder, Tape, play}};
+    let begins = Begins::New { seed: 9, delvers: vec![Delver::ALL[0], Delver::ALL[1]] };
+    let mut w = begins.world().unwrap();
+    let mut r = Recorder::new(begins, &w);
+    let mut bots = [Bot::new(true), Bot::new(false), Bot::new(true)];
+    for n in 0..2400 {
+        if n == 600 { assert!(w.joins_at(2, Delver::ALL[2])); r.joins(2, Delver::ALL[2]); }
+        if n == 900 { let b = Between::UseItem(0); w.by(1, |w| b.on(w)); r.between(1, b); }
+        if n == 1500 { w.quits(0); r.leaves(0); }
+        let mut i = [REST; 3];
+        for k in 0..w.seats() { w.sit(k); if w.stands(k) { i[k] = bots[k].play(&w); } }
+        let seats = w.seats();
+        w.step_party(&i[..seats]);
+        w.events.clear();
+        r.step(&i[..seats], &w);
+    }
+    r.close(&w);
+    let text = r.tape().to_text();
+    let t = Tape::from_text(&text).expect("what was written can be read");
+    assert_eq!(t.steps(), 2400);
+    let (b, parted) = play(&t, |_| {}).unwrap();
+    assert_eq!(parted, None);
+    assert_eq!(sums(&b), sums(&w));
+    assert_eq!(Tape::from_text(&text.replacen("leaves 0", "leaves 1", 1)), None);
+}
+
+#[test]
+fn whoever_falls_through_the_floor_takes_the_others_along_and_alone_pays_for_it() {
+    let mut w = (1..200).map(|s| World::party(s, &[Delver::ALL[0]; 2])).find(|w| w.floor.things.iter().any(|t| t.kind == ThingKind::Slab)).expect("one in two hundred has thin ground");
+    w.mobs.clear();
+    let (x, y) = w.floor.things.iter().find(|t| t.kind == ThingKind::Slab).map(|t| (t.x, t.y)).unwrap();
+    for k in 0..2 { w.by(k, |w| (w.player.lives, w.player.max_lives) = (3, 3)); }
+    puts(&mut w, 1, x, y);
+    for _ in 0..1200 { if w.depth > 1 { break; } w.step_party(&[REST; 2]); }
+    assert_eq!((w.depth, w.seat(0).lives, w.seat(1).lives), (2, 3, 2));
+    let fell = w.events.iter().position(|e| e.kind == Ev::Descend).expect("it is told");
+    assert_eq!(w.whose(fell), 1, "and by whom");
+    let (a, b) = (at(&w, 0), at(&w, 1));
+    assert!((a.0 - b.0).hypot(a.1 - b.1) < 6., "they are found together: {a:?} {b:?}");
+}
+
+#[test]
+fn a_tape_played_to_its_end_can_be_gone_on_with_as_if_nobody_had_stopped() {
+    use gem_core::tape::party::{Begins, Recorder, Tape, play};
+    let begins = Begins::New { seed: 4, delvers: vec![Delver::ALL[0]; 2] };
+    let walks = |n: u32| [Input { mx: 1., ..REST }, if n < 130 { REST } else { Input { my: 1., ..REST } }];
+    let go = |w: &mut World, r: &mut Recorder, from: u32, to: u32| for n in from..to { let i = walks(n); w.step_party(&i); w.events.clear(); r.step(&i, w); };
+    let mut w = begins.world().unwrap();
+    let mut whole = Recorder::new(begins, &w);
+    go(&mut w, &mut whole, 0, 150);
+    let half = Tape::from_text(&whole.tape().to_text()).unwrap();
+    go(&mut w, &mut whole, 150, 300);
+    let (mut b, parted) = play(&half, |_| {}).unwrap();
+    assert_eq!(parted, None);
+    let mut on = Recorder::after(half);
+    go(&mut b, &mut on, 150, 300);
+    assert_eq!(on.tape().to_text(), whole.tape().to_text());
+}
+
+#[test]
+fn a_stick_that_says_nothing_sensible_moves_nobody() {
+    for k in 0..2 { for n in [f32::NAN, f32::INFINITY] {
+        let mut w = lab(2);
+        let mut hands = [REST; 2];
+        hands[k] = Input { mx: n, my: n, pitch: n, aim: Some(n), ..REST };
+        for _ in 0..90 { w.step_party(&hands); }
+        for o in 0..2 { w.sit(o); gem_core::play::check::step(&w).unwrap_or_else(|e| panic!("{n} from seat {k}, seat {o}: {e}")); }
+    } }
+}
+
+#[test]
+fn the_floors_spikes_find_everybody_who_stands_on_them() {
+    let mut w = lab(3);
+    let i = w.floor.add_thing(ThingKind::Spikes, 9.5, 7.5, 0).id;
+    for (k, x) in [(0, 9.3), (1, 9.7), (2, 14.5)] { puts(&mut w, k, x, 7.5); }
+    let had: Vec<i32> = (0..3).map(|k| w.seat(k).lives).collect();
+    for _ in 0..120 { w.step_party(&[REST; 3]); if w.floor.things[i].state == 2 { break; } }
+    let lost: Vec<i32> = (0..3).map(|k| had[k] - w.seat(k).lives).collect();
+    assert_eq!(lost, [1, 1, 0]);
+}
+
+#[test]
+fn a_dart_stops_in_whoever_it_meets_first() {
+    for first in 0..2 {
+        let mut w = lab(2);
+        let i = w.floor.add_thing(ThingKind::Dart, 9.5, 7.5, 0).id;
+        assert!(w.machine_for(i), "no wall to shoot from");
+        // It comes from the east.
+        puts(&mut w, first, 12.5, 7.5);
+        puts(&mut w, 1 - first, 6.5, 7.5);
+        let had = [w.seat(0).lives, w.seat(1).lives];
+        let t = &mut w.floor.things[i];
+        (t.state, t.t) = (1, 0.);
+        for _ in 0..120 { w.step_party(&[REST; 2]); }
+        assert_eq!((had[first] - w.seat(first).lives, had[1 - first] - w.seat(1 - first).lives), (1, 0), "seat {first} stands in front");
+    }
+}
+
+#[test]
+fn each_flame_tells_of_the_air_about_whoever_carries_it() {
+    let mut w = lab(2);
+    let burns = *gem_matter::Stuff::ALL.iter().find(|s| s.row().airs.as_ref().is_some_and(|a| a.fuel > 0.)).unwrap();
+    puts(&mut w, 0, 7.5, 7.5);
+    puts(&mut w, 1, 16.5, 7.5);
+    for k in 0..2 { w.by(k, |w| (w.player.lamp_up, w.player.oil) = (true, 100.)); }
+    w.lab_gas(burns, 9.5, 7.5, 3., 0.4);
+    let mut told = [0f32; 2];
+    for _ in 0..40 { w.step_party(&[REST; 2]); for (k, t) in told.iter_mut().enumerate() { *t = t.max(w.by(k, |w| w.air_tells())); } }
+    assert!(told[0] > 0. && told[1] == 0., "{told:?}");
+}
