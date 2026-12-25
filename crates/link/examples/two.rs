@@ -39,6 +39,7 @@ fn main() {
         (Udp::at("127.0.0.1:0").unwrap(), Session::guest(me("Two", Delver::ALL[1]), peer(at)))
     };
     let (mut bot, began, mut due, mut said, mut deep, mut raised, mut worst) = (Mate::new(true), Instant::now(), 0., 0, 0, 0, Duration::ZERO);
+    let (mut turns, mut long) = (0u32, 0u32);
     loop {
         let now = began.elapsed().as_secs_f64() * 1000.;
         if now < due { std::thread::sleep(Duration::from_micros(((due - now) * 1000.) as u64)); continue; }
@@ -48,6 +49,10 @@ fn main() {
         let t0 = Instant::now();
         s.turn(now as u64, &mut line, &mut world, &i);
         worst = worst.max(t0.elapsed());
+        long += (t0.elapsed().as_millis() > 16) as u32;
+        turns += 1;
+        // Every half a minute how the line stands: a turn that takes longer than a step is what makes the others wait.
+        if turns % 1800 == 0 { println!("{:>7.1} s, step {}: an input counts {} steps late, {long} of 1800 turns took longer than a step", now / 1000., s.at(), s.delay()); long = 0; }
         for t in s.told() { println!("{:>7.1} s, step {}: {t:?}", now / 1000., s.at()); assert!(!matches!(t, Told::Parted { .. }), "they have parted"); }
         raised += s.events().iter().filter(|e| e.kind == Ev::Mend).count();
         let Some(t) = &mut world else { continue };

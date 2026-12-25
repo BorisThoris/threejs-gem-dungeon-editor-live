@@ -10,7 +10,7 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let n = |key: &str, or: usize| a.iter().position(|w| w == key).map_or(or, |i| a[i + 1].parse().expect("a number"));
     let (from, runs, players, lag, say) = (n("--from", 1), n("--runs", 20), n("--players", 2).clamp(1, 4), n("--lag", 0), a.iter().any(|w| w == "--say"));
-    let (mut out, mut past, mut back, mut ends) = (0, 0, 0, BTreeMap::<String, u32>::new());
+    let (mut out, mut past, mut back, mut shut, mut ends) = (0, 0, 0, 0, BTreeMap::<String, u32>::new());
     for seed in from..from + runs {
         let mut w = World::party(seed as u32, &Delver::ALL[..players]);
         let mut bots: Vec<Mate> = (0..players).map(|k| Mate::new(k % 2 == 0)).collect();
@@ -22,6 +22,8 @@ fn main() {
             w.events.clear();
             if w.phase == Phase::Crossroads { w.climb_out(); }
             (steps, deep) = (steps + 1, deep.max(w.depth));
+            // Whoever stands can always still leave, whatever the party has used up.
+            if steps % 600 == 0 { for k in 0..players { w.by(k, |w| if w.player.stands() { if let Err(why) = w.way_on() { println!("  seed {seed}: {k} is shut in: {why}"); shut += 1; } }); } }
             if say && steps % 1200 == 0 { for k in 0..players { w.by(k, |w| {
                 let p = &w.player;
                 println!("  seed {seed}, {:.0} s, floor {}: {k} at {:.0},{:.0} in room {}, {} lives, {} of {} gems, {:?}, the stair {}, bombs {}, wants {}", steps as f32 / 60., w.depth, p.x, p.y, p.room, p.lives, p.gems, w.toll, w.door_terms(),
@@ -39,7 +41,7 @@ fn main() {
         past += (deep > 1) as u32;
         if w.phase != Phase::Won { *ends.entry(if w.phase == Phase::Lost { w.ended_by.to_string() } else { "still under way".into() }).or_default() += 1; }
     }
-    println!("{out} of {runs} out, {past} past floor 1, {back} brought back, {players} players, {lag} steps late");
+    println!("{out} of {runs} out, {past} past floor 1, {back} brought back, {shut} times somebody was shut in, {players} players, {lag} steps late");
     let mut ends: Vec<_> = ends.into_iter().collect();
     ends.sort_by_key(|e| std::cmp::Reverse(e.1));
     for (by, n) in ends { println!("{n:4} {by}"); }
