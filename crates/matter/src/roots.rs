@@ -2,6 +2,8 @@
 //! wall, round a corner, down out of a roof. Bark outside, pale wood within. It hangs on its foot (`Zone::Heart`) like any
 //! plant, so whatever is cut off from that is loose.
 
+use crate::same::Same;
+use crate::same::Alike;
 use crate::palette::*;
 use crate::sdf::{Model, orb};
 use crate::space::*;
@@ -37,9 +39,9 @@ pub fn is_run(f: Figure) -> bool { matches!(f, Figure::RootGreat | Figure::Root 
 
 /// Furrows along it, and here and there a crack across. In the space of a limb, which runs along z.
 fn furrows(p: V) -> f32 {
-    let a = p.1.atan2(p.0);
-    let f = (a * 5. + (p.2 * 23.).sin() * 0.9).sin();
-    let across = (p.2 * 61. + a * 2.).sin();
+    let a = p.1.arctangent2(p.0);
+    let f = (a * 5. + (p.2 * 23.).sine() * 0.9).sine();
+    let across = (p.2 * 61. + a * 2.).sine();
     if across > 0.97 { -0.9 } else if f < -0.45 { -1. } else if f > 0.6 { 0.7 } else { 0. }
 }
 pub fn bark() -> Mat { mt(BARK, -0.1).pat(furrows).of(Stuff::Bark) }
@@ -61,7 +63,7 @@ pub fn build(m: &mut Model, f: Figure) {
             m.on(if k == 0 { Zone::Heart } else { Zone::Torso });
             limbs(m, stem, &[Knot { at: at(k as f32, 0., 0.), r: g }, Knot { at: at(k as f32 + 1., 0., 0.), r: g }]);
             m.on(Zone::Loose);
-            for j in 0..3 { let a = (k * 3 + j) as f32 * 2.4; let (s, c) = a.sin_cos(); m.turn(leaf.up(0.5 * s), crate::sdf::ball(0.05, 0.032, 0.012), at(k as f32 + 0.2 + 0.3 * j as f32, c * 0.055, s * 0.055), aim(v(-0.5, c, s), v(1., 0., 0.))); }
+            for j in 0..3 { let a = (k * 3 + j) as f32 * 2.4; let (s, c) = a.sine_cosine(); m.turn(leaf.up(0.5 * s), crate::sdf::ball(0.05, 0.032, 0.012), at(k as f32 + 0.2 + 0.3 * j as f32, c * 0.055, s * 0.055), aim(v(-0.5, c, s), v(1., 0., 0.))); }
         }
         return;
     }
@@ -75,7 +77,7 @@ pub fn build(m: &mut Model, f: Figure) {
             // The ends of runs that follow each other are alike.
             let end = k == 0 || k == LENGTHS;
             let a = if k == LENGTHS { s as f32 * std::f32::consts::TAU / n as f32 } else { a };
-            Knot { at: at(k as f32, a.cos() * off * g, a.sin() * off * g), r: thick * g * if end { 1. } else { swells } }
+            Knot { at: at(k as f32, a.cosine() * off * g, a.sine() * off * g), r: thick * g * if end { 1. } else { swells } }
         };
         for k in 0..LENGTHS { m.on(if k == 0 { Zone::Heart } else { Zone::Torso }); limbs(m, bark().up(-0.5 * (s % 2) as f32), &[knot(k), knot(k + 1)]); }
     }
@@ -94,7 +96,7 @@ pub fn build(m: &mut Model, f: Figure) {
 }
 
 /// Which length of its run a part is on, by where it is when the run is straight.
-pub fn length_of(p: &Part) -> usize { ((p.at.0 / LONG + 0.01).max(0.) as usize).min(LENGTHS - 1) }
+pub fn length_of(p: &Part) -> usize { ((p.at.0 / LONG + 0.01).larger(0.) as usize).smaller(LENGTHS - 1) }
 /// Every part of a run where it is when that is straight, and the length each is on. Worked out once: there are many runs, and
 /// they are laid anew in every picture.
 fn straight(f: Figure) -> &'static (Vec<Part>, Vec<u8>) {
@@ -136,14 +138,14 @@ mod tests {
     #[test]
     fn a_run_follows_its_path_and_no_grain_leaves_it() {
         // Up a wall, over the edge and along the roof.
-        let way: [Bead; LENGTHS + 1] = std::array::from_fn(|k| { let a = (k as f32 / LENGTHS as f32).min(1.) * 1.57; Bead { at: v(1. - a.cos(), 0., a.sin()), out: v(a.cos(), 0., -a.sin()), thick: 1. - 0.05 * k as f32 } });
+        let way: [Bead; LENGTHS + 1] = std::array::from_fn(|k| { let a = (k as f32 / LENGTHS as f32).smaller(1.) * 1.57; Bead { at: v(1. - a.cosine(), 0., a.sine()), out: v(a.cosine(), 0., -a.sine()), thick: 1. - 0.05 * k as f32 } });
         let mut parts = vec![];
         for f in RUNS {
             lay(f, &way, &mut parts);
             assert_eq!(parts.len(), plan(f).parts);
             for s in &plan(f).slots {
                 let at = parts[s.part as usize].put(s.at);
-                let far = way.windows(2).map(|w| { let d = w[1].at - w[0].at; let t = ((at - w[0].at).dot(d) / d.dot(d)).clamp(0., 1.); (at - w[0].at - d * t).len() }).fold(f32::MAX, f32::min);
+                let far = way.windows(2).map(|w| { let d = w[1].at - w[0].at; let t = ((at - w[0].at).dot(d) / d.dot(d)).clamp(0., 1.); (at - w[0].at - d * t).len() }).fold(f32::MAX, Alike::smaller);
                 assert!(far < girth(f) * 1.3 + 0.09, "{f:?}: a grain {far} from the middle of it");
             }
         }

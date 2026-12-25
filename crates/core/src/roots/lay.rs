@@ -3,6 +3,8 @@
 //! of its own, so a floor is drawn the same with it or without, and it keeps off doors and whatever hangs on a wall. Only
 //! + - * / and roots of numbers are used here, so that it finds the same way on every machine.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use super::{Roots, Run};
 use crate::map::*;
 use crate::rng::Rng;
@@ -42,7 +44,7 @@ impl Floor {
     /// Nothing is there that somebody has to get through, or that hangs there already.
     fn root_clear(&self, at: V, out: V) -> bool {
         let wall = out.2.abs() < 0.5;
-        self.doors.iter().all(|d| { let (x, y) = d.center(); at.2 > DOOR_H + 0.12 || (x - at.0).abs().max((y - at.1).abs()) > 1.35 })
+        self.doors.iter().all(|d| { let (x, y) = d.center(); at.2 > DOOR_H + 0.12 || (x - at.0).abs().larger((y - at.1).abs()) > 1.35 })
             && (!wall || self.things.iter().filter(|t| !t.gone && is_hung(t.kind)).all(|t| long(t.x - at.0, t.y - at.1) > if t.kind == ThingKind::Stairs { 1.6 } else { 0.55 }))
     }
 }
@@ -95,7 +97,7 @@ impl Roots {
             if self.runs.len() >= RUNS_MAX { return; }
             let thick = |k: usize| { let u = (n * LENGTHS + k) as f32 / whole as f32; r * (1. - 0.9 * u * (0.7 + 0.3 * u)) };
             let fig = run_of(thick(0));
-            let bead = |t: &Tip, k: usize| Bead { at: t.at, out: t.out, thick: (thick(k) / girth(fig)).max(0.14) };
+            let bead = |t: &Tip, k: usize| Bead { at: t.at, out: t.out, thick: (thick(k) / girth(fig)).larger(0.14) };
             let mut way = [bead(&tip, 0); LENGTHS + 1];
             let mut k = 1;
             while k <= LENGTHS {
@@ -104,7 +106,7 @@ impl Roots {
                 // A joint draws it on, along itself and not across.
                 let (far, to) = seam_at(tip.at, tip.out);
                 let across = tip.out.cross(tip.to).dot(to);
-                let pull = if far > 0.02 { across * SEAMS * (1. - far * 4.).max(0.) } else { 0. };
+                let pull = if far > 0.02 { across * SEAMS * (1. - far * 4.).larger(0.) } else { 0. };
                 // Up the wall it goes, or down it; not round and round.
                 let next = [0., 0.45, -0.45, 0.9, -0.9].into_iter().find_map(|by| creep(f, room, g, thick(k), tip, wander + home + pull + by));
                 let Some(t) = next else { break };
@@ -130,7 +132,7 @@ impl Roots {
                     let to = (way[at + 1].at - w.at).norm();
                     let side = about(to, w.out, d.between(0.75, 1.4) * if d.chance(0.5) { 1. } else { -1. });
                     let q = thick(at) * d.between(0.42, 0.68);
-                    if !ends || at + 1 < k { self.sprout(f, d, room, g, Tip { at: w.at - w.out * (thick(at) - q).max(0.) * 0.6, out: w.out, to: side }, q, (runs - n).div_ceil(2), Some((id, at as u8))); }
+                    if !ends || at + 1 < k { self.sprout(f, d, room, g, Tip { at: w.at - w.out * (thick(at) - q).larger(0.) * 0.6, out: w.out, to: side }, q, (runs - n).div_ceil(2), Some((id, at as u8))); }
                 }
             }
             // What hangs from it, where there is room to hang.
@@ -142,7 +144,7 @@ impl Roots {
     /// A vine, from a point under the roof straight down, and over nobody's head.
     fn hang(&mut self, f: &Floor, d: &mut Rng, room: i16, g: f32, at: V, up: (u32, u8)) {
         if self.runs.len() >= RUNS_MAX { return; }
-        let down = (at.2 - CLEARS).min(LENGTHS as f32 * LONG) * d.between(0.65, 1.);
+        let down = (at.2 - CLEARS).smaller(LENGTHS as f32 * LONG) * d.between(0.65, 1.);
         if down < 0.5 || !f.root_open(f.idx(at.0, at.1), room) { return; }
         let (a, b) = (d.between(-1., 1.), if d.chance(0.5) { 1. } else { -1. });
         let out = V(a, b, 0.).norm();
@@ -165,8 +167,8 @@ impl Roots {
         for k in 0..n * 6 {
             if taken.len() >= n || feet.is_empty() { break; }
             let (x, y, a, b) = feet[d.int(0, feet.len() as i32 - 1) as usize];
-            let near = water.iter().map(|w| (long(w.0 - x as f32 - 0.5, w.1 - y as f32 - 0.5), w)).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|w| w.0 < SMELLS);
-            let damp = near.map_or(0., |w| 1. - (w.0 - 1.).max(0.) / SMELLS);
+            let near = water.iter().map(|w| (long(w.0 - x as f32 - 0.5, w.1 - y as f32 - 0.5), w)).min_by(|a, b| a.0.against(&b.0)).filter(|w| w.0 < SMELLS);
+            let damp = near.map_or(0., |w| 1. - (w.0 - 1.).larger(0.) / SMELLS);
             if !d.chance(PARCHED + (1. - PARCHED) * damp) { continue; }
             let along = d.between(0.2, 0.8);
             let out = V(a as f32, b as f32, 0.);

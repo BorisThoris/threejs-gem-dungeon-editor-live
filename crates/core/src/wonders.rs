@@ -4,6 +4,8 @@
 //!
 //! Which it is and how far down goes by the seed, with dice of its own. Paper in a coffer on that floor may say where.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::building::SIDES;
 use crate::map::*;
 use crate::rng::Rng;
@@ -48,7 +50,7 @@ impl World {
         // Drawn alike on every floor of a run, so that only one of them has it.
         let (deep, off) = (rng.int(1, FLOORS as i32) as u32, rng.int(0, 2) as usize);
         if deep != self.floor.depth { return; }
-        let mut rooms: Vec<usize> = self.floor.rooms.iter().filter(|r| r.kind == RoomKind::Normal && r.dist > 0 && r.w.min(r.h) >= LEAST && self.floor.made_of(r.id).is_none()).map(|r| r.id).collect();
+        let mut rooms: Vec<usize> = self.floor.rooms.iter().filter(|r| r.kind == RoomKind::Normal && r.dist > 0 && r.w.smaller(r.h) >= LEAST && self.floor.made_of(r.id).is_none()).map(|r| r.id).collect();
         rng.shuffle(&mut rooms);
         for k in 0..3 {
             let what = Wonder::ALL[(k + off) % 3];
@@ -78,15 +80,15 @@ impl World {
         self.floor.rooms[r].links.iter().copied().filter(|o| !matches!(self.floor.rooms[*o].kind, Secret | Vault | Arena | Trap | Shop | Ledger | Memory)).collect()
     }
     /// The roof goes up over a room.
-    fn vaults(&mut self, r: usize) { for i in 0..self.floor.tiles.len() { if self.floor.room_at[i] == r as i16 && self.floor.tiles[i].open() && self.floor.door_at[i] < 0 { self.floor.ceil[i] = self.floor.ceil[i].max(HIGH); } } }
+    fn vaults(&mut self, r: usize) { for i in 0..self.floor.tiles.len() { if self.floor.room_at[i] == r as i16 && self.floor.tiles[i].open() && self.floor.door_at[i] < 0 { self.floor.ceil[i] = self.floor.ceil[i].larger(HIGH); } } }
 
     fn wonder_bell(&mut self, r: usize) -> Option<((f32, f32), Vec<(f32, f32)>)> {
         let mid = self.mid_of(r);
-        let far = |p: &(f32, f32)| (p.0 - mid.0).hypot(p.1 - mid.1);
+        let far = |p: &(f32, f32)| (p.0 - mid.0).hypotenuse(p.1 - mid.1);
         let bare = self.bare_floor(r);
         // Room to walk all round it.
         let round = |p: &(f32, f32)| (0..9).all(|k| bare.contains(&(p.0 + (k % 3 - 1) as f32, p.1 + (k / 3 - 1) as f32)));
-        let at = bare.iter().copied().filter(|p| far(p) < OFF_MID && round(p) && !self.by_a_crack(p) && !self.mobs.iter().any(|m| (m.x - p.0).hypot(m.y - p.1) < 1.6)).min_by(|a, b| far(a).total_cmp(&far(b)))?;
+        let at = bare.iter().copied().filter(|p| far(p) < OFF_MID && round(p) && !self.by_a_crack(p) && !self.mobs.iter().any(|m| (m.x - p.0).hypotenuse(m.y - p.1) < 1.6)).min_by(|a, b| far(a).against(&far(b)))?;
         if !self.spares(&[at]) { return None; }
         self.floor.add_thing(ThingKind::Wonder, at.0, at.1, r).n = 0;
         self.vaults(r);
@@ -99,7 +101,7 @@ impl World {
         let mid = self.mid_of(r);
         let c = (mid.0.floor() + 0.5, mid.1.floor() + 0.5);
         let bare = self.bare_floor(r);
-        let free = |p: &(f32, f32)| bare.contains(p) && !self.by_a_crack(p) && !self.mobs.iter().any(|m| (m.x - p.0).hypot(m.y - p.1) < 1.2);
+        let free = |p: &(f32, f32)| bare.contains(p) && !self.by_a_crack(p) && !self.mobs.iter().any(|m| (m.x - p.0).hypotenuse(m.y - p.1) < 1.2);
         let n = long / 2 - 2;
         // `o`: so far off the middle line, if that is where the floor is clear. The head at one end or the other, as many ribs as
         // there is room for behind it, and nothing on the floor between them: who comes in looks it in the face.
@@ -123,21 +125,21 @@ impl World {
         for o in self.wonder_beside(r) {
             stray.extend(self.bare_floor(o).into_iter().filter_map(|p| {
                 let (dx, dy) = (p.0 - mid.0, p.1 - mid.1);
-                if self.by_a_crack(&p) || self.mobs.iter().any(|m| (m.x - p.0).hypot(m.y - p.1) < 1.2) { return None; }
+                if self.by_a_crack(&p) || self.mobs.iter().any(|m| (m.x - p.0).hypotenuse(m.y - p.1) < 1.2) { return None; }
                 // Out of a wall on the giant's side of the room, and room to lean over.
                 let d = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().filter(|d| d.0 * dx + d.1 * dy > 0.)
                     .find(|d| !self.floor.tile(p.0 - d.0, p.1 - d.1).open() && self.floor.tile(p.0 + d.0, p.1 + d.1).open() && self.floor.tile(p.0 + d.0 * 2., p.1 + d.1 * 2.).open())?;
-                Some((p, d, dx.hypot(dy), o))
+                Some((p, d, dx.hypotenuse(dy), o))
             }));
         }
-        stray.sort_by(|a, b| a.2.total_cmp(&b.2));
+        stray.sort_by(|a, b| a.2.against(&b.2));
         let stray = stray.into_iter().take(STRAYS).find(|s| { let mut all = own.clone(); all.push(s.0); self.spares(&all) });
-        if let Some((p, d, _, o)) = stray { let t = self.floor.add_thing(ThingKind::Wonder, p.0, p.1, o); (t.n, t.face) = (2, d.1.atan2(d.0)); }
-        for (p, s) in ribs { let t = self.floor.add_thing(ThingKind::Wonder, p.0, p.1, r); (t.n, t.face) = (2, (-across.1 * s).atan2(-across.0 * s)); }
+        if let Some((p, d, _, o)) = stray { let t = self.floor.add_thing(ThingKind::Wonder, p.0, p.1, o); (t.n, t.face) = (2, d.1.arctangent2(d.0)); }
+        for (p, s) in ribs { let t = self.floor.add_thing(ThingKind::Wonder, p.0, p.1, r); (t.n, t.face) = (2, (-across.1 * s).arctangent2(-across.0 * s)); }
         // It has come loose, and looks back along its own bones at whoever walks up between them.
         let at = spot(o, head, 0.);
         let t = self.floor.add_thing(ThingKind::Wonder, at.0, at.1, r);
-        (t.n, t.face) = (1, (along.1 * way as f32).atan2(along.0 * way as f32));
+        (t.n, t.face) = (1, (along.1 * way as f32).arctangent2(along.0 * way as f32));
         self.vaults(r);
         Some((at, vec![]))
     }
@@ -159,9 +161,9 @@ impl World {
         let mid = self.mid_of(r);
         for o in self.wonder_beside(r) {
             let b = &self.floor.rooms[o];
-            let far = |p: &(f32, f32)| (p.0 - mid.0).hypot(p.1 - mid.1);
+            let far = |p: &(f32, f32)| (p.0 - mid.0).hypotenuse(p.1 - mid.1);
             let near = (b.y..b.y + b.h).flat_map(|y| (b.x..b.x + b.w).map(move |x| (x as f32 + 0.5, y as f32 + 0.5)))
-                .filter(|p| (-1..=1).all(|i| (-1..=1).all(|j| self.floor.room_of(p.0 + i as f32 * 1.2, p.1 + j as f32 * 1.2) == o as i32))).min_by(|a, b| far(a).total_cmp(&far(b)));
+                .filter(|p| (-1..=1).all(|i| (-1..=1).all(|j| self.floor.room_of(p.0 + i as f32 * 1.2, p.1 + j as f32 * 1.2) == o as i32))).min_by(|a, b| far(a).against(&far(b)));
             lights.extend(near);
         }
         Some((mid, lights))
@@ -208,12 +210,12 @@ impl World {
         if inside && !m.seen { m.seen = true; let line = m.what.line(); self.say(line); return; }
         if m.what != Wonder::Stars || m.read { return; }
         // The lamp down, and nothing burning in there. Below nothing: it has been said that something is.
-        let still = self.player.vx.hypot(self.player.vy) < 0.1;
+        let still = self.player.vx.hypotenuse(self.player.vy) < 0.1;
         if !inside || !still || self.player.lamp_up { m.dark = 0.; return; }
         let f = &self.floor;
         let burns = self.fires.iter().any(|b| f.room_of(b.x as f32 + 0.5, b.y as f32 + 0.5) == m.room as i32) || f.things.iter().any(|t| !t.gone && t.on && t.room == m.room && t.kind == ThingKind::Brazier);
         if burns { if m.dark >= 0. { m.dark = -1.; self.say("Something glints up there. It is not dark enough while that burns."); } return; }
-        m.dark = m.dark.max(0.) + crate::tuning::DT;
+        m.dark = m.dark.larger(0.) + crate::tuning::DT;
         if m.dark < LOOKS_UP { return; }
         m.read = true;
         for r in self.floor.rooms.iter_mut().filter(|r| r.kind != RoomKind::Secret) { r.charted = true; }

@@ -1,5 +1,6 @@
 //! What shoots. Barrel along z, underside towards x; the grip leans back from the origin.
 
+use crate::same::Same;
 use crate::foes::SHADE;
 use crate::palette::*;
 use crate::sdf::*;
@@ -7,7 +8,7 @@ use std::f32::consts::FRAC_PI_2;
 
 const STOCK: Mat = mat(WOOD).up(0.1).spec(0.7).pat(grain);
 /// Fine straight grain, for things seen close.
-pub fn grain(p: V) -> f32 { let g = hash2(((p.0 + 0.012 * (p.2 * 14.).sin()) * 90.).floor() as i32, (p.2 * 7. + p.1 * 9.).floor() as i32, 8); if g > 0.78 { -0.7 } else if g < 0.10 { 0.4 } else { 0. } }
+pub fn grain(p: V) -> f32 { let g = hash2(((p.0 + 0.012 * (p.2 * 14.).sine()) * 90.).floor() as i32, (p.2 * 7. + p.1 * 9.).floor() as i32, 8); if g > 0.78 { -0.7 } else if g < 0.10 { 0.4 } else { 0. } }
 /// `k` scales the lot.
 pub fn pistol(m: &mut Model, k: f32) {
     let q = |x: f32, y: f32, z: f32| v(x, y, z) * k;

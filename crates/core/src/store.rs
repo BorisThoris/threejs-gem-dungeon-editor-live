@@ -3,6 +3,7 @@
 //! it comes, at the rate the gate lets it, and goes where the floor goes (`flow`): it is never shut again. The gate is a thing
 //! on a wall that stays a wall, so nothing that is let out ever opens a way or closes one for good.
 
+use gem_matter::same::Alike;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::DT;
@@ -55,7 +56,7 @@ impl World {
                 continue;
             };
             if self.time < from || !beat.is_multiple_of(LETS) { continue; }
-            let much = (RUNS * LETS as f32 * DT).min(s.left);
+            let much = (RUNS * LETS as f32 * DT).smaller(s.left);
             // What there is no room for stays where it is until there is.
             let left = self.flow_lay(s.stuff, x, y, much, f32::MAX);
             self.pools.run.came(s.stuff, much - left);

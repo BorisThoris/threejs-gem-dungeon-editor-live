@@ -6,6 +6,8 @@
 //! What a joint bears is the bank's row for the stuff and how large it is, and nothing else: pressed from above, pulled at its
 //! sides and from below. Untouched walls are not kept, and a touched one costs nothing once it lies still.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::bond::{self, DEEP, Is, Plot, ROCK, TILE, Yard, axis};
 use crate::building::{Chip, Meets, SIDES, Weak};
 use crate::map::*;
@@ -107,14 +109,14 @@ impl Block {
     /// How far gone it is, for whoever draws it: 0 whole, 8 all but out.
     pub fn worn(&self) -> u8 { ((1. - self.sound) * 8.).ceil().clamp(0., 8.) as u8 }
     /// How far open it is towards what it is joined to on a side; None there is ground or rock. None: it is not joined to that.
-    pub(crate) fn open(&self, side: usize, to: Option<(i8, i8, u16)>) -> Option<(f32, bool)> { self.ties.iter().filter(|t| t.side as usize == side && t.to == to.unwrap_or(FIRM)).map(|t| (t.open(), t.dead)).reduce(|a, b| (a.0.max(b.0), a.1 || b.1)) }
+    pub(crate) fn open(&self, side: usize, to: Option<(i8, i8, u16)>) -> Option<(f32, bool)> { self.ties.iter().filter(|t| t.side as usize == side && t.to == to.unwrap_or(FIRM)).map(|t| (t.open(), t.dead)).reduce(|a, b| (a.0.larger(b.0), a.1 || b.1)) }
 }
 impl Block {
     fn tiles(&self) -> impl Iterator<Item = (i32, i32)> + use<> { bond::Stone { x: 0, y: 0, key: 0, from: self.from.map(|v| v as i32), to: self.to.map(|v| v as i32), own: 0 }.tiles() }
 }
 impl Into {
     /// How deep it reaches into a tile, at the least of the two ways.
-    fn deep(&self, x: i32, y: i32) -> i32 { [x, y].iter().enumerate().map(|(k, t)| (self.to[k] as i32).min(t * TILE + TILE) - (self.from[k] as i32).max(t * TILE)).min().unwrap_or(0) }
+    fn deep(&self, x: i32, y: i32) -> i32 { [x, y].iter().enumerate().map(|(k, t)| (self.to[k] as i32).smaller(t * TILE + TILE) - (self.from[k] as i32).larger(t * TILE)).min().unwrap_or(0) }
     fn span(&self) -> (f32, f32) { (self.from[2] as f32 * GRAIN, self.to[2] as f32 * GRAIN) }
 }
 
@@ -139,7 +141,7 @@ impl Wall {
         }
     }
     /// The most that is asked of any joint in it, and for how long something has hung there with nothing to hold it.
-    pub fn hangs(&self) -> (f32, f32) { (self.asks, self.blocks.iter().map(|b| b.hang).fold(0., f32::max)) }
+    pub fn hangs(&self) -> (f32, f32) { (self.asks, self.blocks.iter().map(|b| b.hang).fold(0., Alike::larger)) }
     /// The most that any block in it carries more, or less, than it was laid to, in `sum`'s units.
     pub fn leans(&self) -> i32 { self.stand().map(|b| b.1.bends.abs()).max().unwrap_or(0) }
     /// Whether some of it is coming down, and not only complaining.
@@ -249,7 +251,7 @@ impl Walls {
         let mut is: Vec<(i32, i32)> = self.left(w).filter(|b| (b.from[0] as i32) < to.0 && b.to[0] as i32 > from.0 && (b.from[1] as i32) < to.1 && b.to[1] as i32 > from.1).map(|b| (b.from[2] as i32, b.to[2] as i32)).collect();
         is.sort();
         let (mut at, mut out) = ((w.lo / GRAIN).round() as i32, vec![]);
-        for (a, b) in is { if a - at >= LOOKS { out.push((at, a)); } at = at.max(b); }
+        for (a, b) in is { if a - at >= LOOKS { out.push((at, a)); } at = at.larger(b); }
         let top = (w.hi / GRAIN).round() as i32;
         if top - at >= LOOKS { out.push((at, top)); }
         out
@@ -295,7 +297,7 @@ fn may_too(f: &Floor, out: &mut [Option<f32>], some: &[(i32, i32)]) {
         // No higher than a step from anything beside it that is open, or may be.
         // From somewhere one can stand, and not only from behind what stands there.
         let (mut low, mut high, mut way) = (f32::MIN, f32::MAX, false);
-        for d in [1, -1, w, -w] { let j = (i as i32 + d) as usize; let g = if f.tiles[j].open() { Some(f.ground[j]) } else { out[j] }; way |= f.tiles[j].open() && f.flags[j] & (SOLID | OPAQUE) != SOLID; if let Some(g) = g { (low, high) = (low.max(g - STEP), high.min(g + STEP)); } }
+        for d in [1, -1, w, -w] { let j = (i as i32 + d) as usize; let g = if f.tiles[j].open() { Some(f.ground[j]) } else { out[j] }; way |= f.tiles[j].open() && f.flags[j] & (SOLID | OPAQUE) != SOLID; if let Some(g) = g { (low, high) = (low.larger(g - STEP), high.smaller(g + STEP)); } }
         if low > high || !way { continue; }
         out[i] = Some(0f32.clamp(low, high));
     }
@@ -321,27 +323,27 @@ pub fn room_in(f: &Floor, x: f32, y: f32) -> Option<(f32, f32)> {
 /// otherwise go through, before `far`. Untouched wall has stopped it already.
 pub fn stops(f: &Floor, x: f32, y: f32, h: f32, rise: f32, angle: f32, far: f32) -> Option<(f32, usize, usize)> {
     if f.walls.of.is_empty() { return None; }
-    let (dx, dy) = (angle.cos(), angle.sin());
+    let (dx, dy) = (angle.cosine(), angle.sine());
     f.walls.of.iter().filter_map(|w| {
         let (cx, cy) = (w.x as f32 + 0.5 - x, w.y as f32 + 0.5 - y);
         let along = cx * dx + cy * dy;
         if (cx * dy - cy * dx).abs() > 0.71 || along < -0.71 || along - 0.71 > far { return None; }
-        let from = (along - 0.71).max(0.);
+        let from = (along - 0.71).larger(0.);
         (0..48).map(|s| from + s as f32 * 0.03).take_while(|d| *d < far).find_map(|d| {
             let p = [x + dx * d, y + dy * d, h + rise * d];
             if p[0].floor() as i32 != w.x || p[1].floor() as i32 != w.y || p[2] < w.lo || p[2] >= w.hi { return None; }
             let g = p.map(|v| (v / GRAIN).floor() as i32);
             w.into.iter().filter(|b| (0..3).all(|k| g[k] >= b.from[k] as i32 && g[k] < b.to[k] as i32)).find_map(|b| f.walls.whose(b)).filter(|(n, k)| f.walls.of[*n].blocks[*k].there).map(|(n, k)| (d, n, k))
         })
-    }).min_by(|a, b| a.0.total_cmp(&b.0))
+    }).min_by(|a, b| a.0.against(&b.0))
 }
 
 /// The wall with a hole in it that a blade meets within `reach`. One reaches for what is left about the hole, not through it.
 pub(crate) fn ahead(f: &Floor, x: f32, y: f32, angle: f32, reach: f32) -> Option<Meets> {
     if f.walls.of.is_empty() { return None; }
-    let (dx, dy) = (angle.cos(), angle.sin());
+    let (dx, dy) = (angle.cosine(), angle.sine());
     let mut was = (x.floor() as i32, y.floor() as i32);
-    for s in 1..=(reach.max(0.) / 0.03) as usize {
+    for s in 1..=(reach.larger(0.) / 0.03) as usize {
         let far = s as f32 * 0.03;
         let (px, py) = (x + dx * far, y + dy * far);
         let at = (px.floor() as i32, py.floor() as i32);
@@ -366,7 +368,7 @@ fn fresh(f: &Floor, yard: &mut Yard, x: i32, y: i32) -> Wall {
     let into: Vec<bond::Stone> = yard.reach(x, y).to_vec();
     let of = f.faced(i);
     let plot = |x: i32, y: i32| f.walls.plots.get((y * f.w + x) as usize).copied().unwrap_or_default();
-    let (lo, hi) = into.iter().fold((i32::MAX, i32::MIN), |a, s| (a.0.min(s.from[2]), a.1.max(s.to[2])));
+    let (lo, hi) = into.iter().fold((i32::MAX, i32::MIN), |a, s| (a.0.smaller(s.from[2]), a.1.larger(s.to[2])));
     let (lo, hi) = if lo < hi { (lo as f32 * GRAIN, hi as f32 * GRAIN) } else { (0., DOOR_H) };
     let own: Vec<bond::Stone> = into.iter().filter(|s| (s.x, s.y) == (x, y)).copied().collect();
     // How far open each of its joints is after all its years, or as its neighbour has it if that has been touched.
@@ -380,7 +382,7 @@ fn fresh(f: &Floor, yard: &mut Yard, x: i32, y: i32) -> Wall {
                 if !on { at[k] -= 1; }
                 plot(at[0].div_euclid(TILE), at[1].div_euclid(TILE)).is != Is::Rock
             }) { return None; }
-            Some(Tie { side: m.side, to: m.to.map_or(FIRM, |o| ((o.0 - x) as i8, (o.1 - y) as i8, o.2)), area: m.area().min(u16::MAX as i32) as u16, open: (open * CUT as f32) as u16, done: false, dead: false, at: IS_NONE })
+            Some(Tie { side: m.side, to: m.to.map_or(FIRM, |o| ((o.0 - x) as i8, (o.1 - y) as i8, o.2)), area: m.area().smaller(u16::MAX as i32) as u16, open: (open * CUT as f32) as u16, done: false, dead: false, at: IS_NONE })
         }).collect();
         Block { key: s.key, from: s.from.map(|v| v as i16), to: s.to.map(|v| v as i16), of, there: true, sound: 1., shove: (0., 0.), bends: 0, hang: 0., torn: 0., ties }
     }).collect();
@@ -389,7 +391,7 @@ fn fresh(f: &Floor, yard: &mut Yard, x: i32, y: i32) -> Wall {
 
 fn tough(b: &gem_matter::breaks::Bears) -> f32 { (b.pressed * b.pulled).sqrt() * TOUGH }
 /// What a block of that takes before it comes out, held on every side.
-pub(crate) fn stands(of: Stuff) -> f32 { tough(of.bears()).min(of.row().edge * CUTS).max(0.1) }
+pub(crate) fn stands(of: Stuff) -> f32 { tough(of.bears()).smaller(of.row().edge * CUTS).larger(0.1) }
 
 impl World {
     /// The blocks of a tile of wall, laid if this is the first that anything has bitten out of it; and those of its neighbours that
@@ -492,7 +494,7 @@ impl World {
         let (k, on) = axis(side);
         let edge = [x, y][k] * TILE + if on { TILE } else { 0 };
         let (u, v) = ([y, x][k] * TILE + (along * TILE as f32) as i32, (h / GRAIN) as i32);
-        let off = |a: i32, from: i32, to: i32| (from - a).max(a - to + 1).max(0);
+        let off = |a: i32, from: i32, to: i32| (from - a).larger(a - to + 1).max(0);
         // As high as it was aimed before anything else, then beside that, and what is behind it last.
         let mut near: Vec<(i32, usize, usize)> = self.wall_into(n).into_iter().filter(|(m, k, _)| self.floor.walls.of[*m].blocks[*k].sound > 0.).map(|(m, q, b)| {
             let (from, to) = (b.from.map(|v| v as i32), b.to.map(|v| v as i32));
@@ -525,9 +527,9 @@ impl World {
         w.busy = true;
         let b = &mut w.blocks[k];
         let row = b.of.bears();
-        let stands = tough(row).min(edge) * (ALONE + (1. - ALONE) * joined / all) * b.takes();
+        let stands = tough(row).smaller(edge) * (ALONE + (1. - ALONE) * joined / all) * b.takes();
         let (had, was) = (b.sound * stands, b.worn());
-        b.sound = (b.sound - force / stands).max(0.);
+        b.sound = (b.sound - force / stands).larger(0.);
         if b.sound <= 0. { b.shove = to; }
         let (worn, out) = (b.worn() != was, b.sound <= 0.);
         self.floor.walls.moves(n);
@@ -540,12 +542,12 @@ impl World {
         let n = self.wall_laid(bx, by);
         let w = &self.floor.walls.of[n];
         let low = self.floor.ground_at(x, y) + 0.3;
-        let mut near: Vec<(f32, usize)> = w.stand().map(|(k, b)| { let m = b.mid(); ((m[0] - x).hypot(m[1] - y).hypot(m[2] - low), k) }).collect();
-        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut near: Vec<(f32, usize)> = w.stand().map(|(k, b)| { let m = b.mid(); ((m[0] - x).hypotenuse(m[1] - y).hypotenuse(m[2] - low), k) }).collect();
+        near.sort_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
         let d = (bx as f32 + 0.5 - x, by as f32 + 0.5 - y);
-        let long = d.0.hypot(d.1).max(0.1);
+        let long = d.0.hypotenuse(d.1).larger(0.1);
         for (far, k) in near {
-            let left = BLAST * (1. - far / radius).max(0.).powi(2);
+            let left = BLAST * (1. - far / radius).larger(0.).raised(2);
             // The larger one is the more of it goes into it.
             let left = left * self.floor.walls.of[n].blocks[k].takes();
             if left > 0. { self.wall_harm(n, k, left, f32::MAX, (d.0 / long * 3., d.1 / long * 3.)); }
@@ -574,21 +576,21 @@ impl World {
     fn wall_bore(&self, n: usize, b: &Block, t: &Tie) -> f32 {
         let (f, w) = (&self.floor, &self.floor.walls.of[n]);
         let hi = |x: i32, y: i32| f.walls.plots.get((y * f.w + x) as usize).map_or(0, |p| p.hi) as f32;
-        let over = hi(w.x, w.y).max(if t.to == FIRM { 0. } else { hi(w.x + t.to.0 as i32, w.y + t.to.1 as i32) });
-        ((over - (if t.side as usize == UP { b.to[2] } else { b.from[2] }) as f32).max(0.) * w.of.weighs() + ROOF / FACE) * t.area as f32
+        let over = hi(w.x, w.y).larger(if t.to == FIRM { 0. } else { hi(w.x + t.to.0 as i32, w.y + t.to.1 as i32) });
+        ((over - (if t.side as usize == UP { b.to[2] } else { b.from[2] }) as f32).larger(0.) * w.of.weighs() + ROOF / FACE) * t.area as f32
     }
     /// What goes down through a joint of a block to what is under it, or out through one at its side, over what it bears.
     fn wall_asked(&self, n: usize, k: usize, t: &Tie) -> f32 {
         let next = self.floor.walls.next(t);
         let other = match next { Next::Block(m, j) => self.floor.walls.of[m].blocks[j].bends, Next::Firm => 0, Next::Nothing => return 0. };
         // No more of it is good than of the weaker of its two sides.
-        let one = |b: &Block, presses: f32, slides: f32| b.of.asked(0, 0, (b.sound * (1. - b.torn)).max(0.05) * t.bears() * MORTAR, DEEP as f32, presses, 0., slides);
+        let one = |b: &Block, presses: f32, slides: f32| b.of.asked(0, 0, (b.sound * (1. - b.torn)).larger(0.05) * t.bears() * MORTAR, DEEP as f32, presses, 0., slides);
         let b = &self.floor.walls.of[n].blocks[k];
         let down = t.side as usize == DOWN;
         let goes = grains(b.bends - other) * stiff(t);
         let (presses, slides) = if down { (goes + self.wall_bore(n, b, t), 0.) } else { (0., goes.abs()) };
         let a = one(b, presses, slides);
-        if let Next::Block(m, j) = next { a.max(one(&self.floor.walls.of[m].blocks[j], presses, slides)) } else { a }
+        if let Next::Block(m, j) = next { a.larger(one(&self.floor.walls.of[m].blocks[j], presses, slides)) } else { a }
     }
     /// Lets the weight find its way for so many rounds: every block gives a little towards where what lies on it and its
     /// neighbours would have it. Counted from how it was laid, so that what nobody touched is at rest. `rests`: what
@@ -626,7 +628,7 @@ impl World {
         }
         rounds_with(&mut all, &near, rounds, 0);
         let mut most = vec![0; self.floor.walls.of.len()];
-        for (&(n, k), p) in blocks.iter().zip(&all) { if std::mem::replace(&mut self.floor.walls.of[n].blocks[k].bends, p.bends) != p.bends { self.floor.walls.moves(n); } most[n] = most[n].max(p.went.saturating_abs()); }
+        for (&(n, k), p) in blocks.iter().zip(&all) { if std::mem::replace(&mut self.floor.walls.of[n].blocks[k].bends, p.bends) != p.bends { self.floor.walls.moves(n); } most[n] = most[n].larger(p.went.saturating_abs()); }
         // What still moves moves what is beside it, and what does not is left alone until something else does.
         for (n, m) in most.into_iter().enumerate() {
             let w = &mut self.floor.walls.of[n];
@@ -695,7 +697,7 @@ impl World {
         }
         if worst.0 <= 1. {
             // What has cracked once does not hold on as long again.
-            self.floor.walls.over = (self.floor.walls.over - DT).max(0.);
+            self.floor.walls.over = (self.floor.walls.over - DT).larger(0.);
             return;
         }
         let was = self.floor.walls.over;
@@ -705,15 +707,15 @@ impl World {
         // It says so before it comes down, as a roof does, and goes on saying it: the crack grows, and more runs out of it.
         if was == 0. { self.wall_tells(n, h, 4, SAYS); }
         else if (was / TELLS) as u32 != (self.floor.walls.over / TELLS) as u32 {
-            self.rain(x, y, 0.5, h.max(0.1), 3 + (was / TELLS) as usize);
+            self.rain(x, y, 0.5, h.larger(0.1), 3 + (was / TELLS) as usize);
             for (side, s) in SIDES.iter().enumerate() { if self.floor.tile(x + s.0 as f32, y + s.1 as f32).open() {
                 let g = self.floor.ground_at(x + s.0 as f32, y + s.1 as f32);
                 let along = if s.0 != 0 { my - y.floor() } else { mx - x.floor() }.clamp(0.1, 0.9);
-                let out = self.building.mark(x as i32, y as i32, Chip { side: side as u8, along, h: h.max(g + 0.1), r: GROWS });
+                let out = self.building.mark(x as i32, y as i32, Chip { side: side as u8, along, h: h.larger(g + 0.1), r: GROWS });
                 let at = if s.0 != 0 { (x + s.0 as f32 * 0.53, y.floor() + along) } else { (x.floor() + along, y + s.1 as f32 * 0.53) };
-                let up = (h - g).max(0.1);
+                let up = (h - g).larger(0.1);
                 let of = self.wall_of(at.0, at.1, up, *s);
-                self.wall_yields(of, out, (at.0, at.1, up), (s.1 as f32).atan2(s.0 as f32), 0.6);
+                self.wall_yields(of, out, (at.0, at.1, up), (s.1 as f32).arctangent2(s.0 as f32), 0.6);
             } }
         }
         if self.floor.walls.over < HOLDS_ON { return; }
@@ -723,7 +725,7 @@ impl World {
         self.floor.walls.loose = true;
         { let (x, y) = (self.floor.walls.of[n].x, self.floor.walls.of[n].y); self.floor.walls.stir(x, y); }
         self.events.push(Event { kind: Ev::Chip, x, y, h, n: gem_matter::Figure::Block as usize as f32, cells: 40, mob: None });
-        self.rain(x, y, 0.45, h.max(0.1), 3);
+        self.rain(x, y, 0.45, h.larger(0.1), 3);
     }
 
     /// A joint is so far open from now on, for both that meet there.
@@ -784,17 +786,17 @@ impl World {
     /// Dust from the joint and a groan, over the very spot: whoever is under it has until it goes. Not `again` so soon.
     fn wall_tells(&mut self, n: usize, h: f32, dust: usize, again: f32) {
         let (x, y, of) = { let w = &self.floor.walls.of[n]; (w.x as f32 + 0.5, w.y as f32 + 0.5, w.of) };
-        self.rain(x, y, 0.5, h.max(0.1), dust);
+        self.rain(x, y, 0.5, h.larger(0.1), dust);
         // One groan for all of it that goes together.
         let last = self.floor.walls.said;
-        if last.2 > 0. && self.time - last.2 < again && (last.0 - x).hypot(last.1 - y) < TOGETHER { return; }
+        if last.2 > 0. && self.time - last.2 < again && (last.0 - x).hypotenuse(last.1 - y) < TOGETHER { return; }
         self.floor.walls.said = (x, y, self.time);
         self.events.push(Event { kind: Ev::Groan, x, y, h, n: of as usize as f32 + 0.95, ..Default::default() });
     }
     /// What of the walls there is to hear: of those that lie together only the one that is worst off.
     pub(crate) fn walls_strained(&self) -> Vec<(usize, f32)> {
         let all: Vec<(usize, f32)> = self.floor.walls.of.iter().enumerate().map(|(n, w)| (n, w.strain())).filter(|s| s.1 > 0.).collect();
-        let far = |a: usize, b: usize| { let (a, b) = (&self.floor.walls.of[a], &self.floor.walls.of[b]); ((a.x - b.x) as f32).hypot((a.y - b.y) as f32) };
+        let far = |a: usize, b: usize| { let (a, b) = (&self.floor.walls.of[a], &self.floor.walls.of[b]); ((a.x - b.x) as f32).hypotenuse((a.y - b.y) as f32) };
         all.iter().copied().filter(|&(n, s)| !all.iter().any(|&(m, t)| m != n && (t > s || t == s && m < n) && far(n, m) < TOGETHER)).collect()
     }
     /// Flames eat what burns of a wall beside them, the near side first, as high as they reach; what is eaten is ash.
@@ -826,7 +828,7 @@ impl World {
             let h = self.floor.walls.of[ash[0].0].blocks[ash[0].1].span().0;
             self.floor.walls.loose = true;
             for (m, j) in &ash { self.wall_out(*m, *j); }
-            self.rain(bx as f32 + 0.5, by as f32 + 0.5, 0.5, h.max(0.1), 8);
+            self.rain(bx as f32 + 0.5, by as f32 + 0.5, 0.5, h.larger(0.1), 8);
             for (m, j) in ash { self.wall_after(m, j); }
         } }
     }
@@ -843,7 +845,7 @@ impl World {
             let (w, to) = (&self.floor.walls.of[n], t.to);
             let Some((m, j)) = self.floor.walls.whose(&Into { x: (w.x + to.0 as i32) as i16, y: (w.y + to.1 as i32) as i16, key: to.2, from: b.from, to: b.to }) else { continue };
             let o = &mut self.floor.walls.of[m].blocks[j];
-            o.torn = (o.torn + JOLT * t.area as f32 / FACE).min(1. - SHAKES_TO);
+            o.torn = (o.torn + JOLT * t.area as f32 / FACE).smaller(1. - SHAKES_TO);
             self.floor.walls.moves(m);
         } }
         self.wall_out(n, k);
@@ -867,22 +869,22 @@ impl World {
         if !self.floor.tiles[i].open() {
             // There is no room for it in there: it comes out on the side it was knocked to, or the nearest there is.
             let to = (mid.0 - x as f32 - 0.5 + shove.0, mid.1 - y as f32 - 0.5 + shove.1);
-            let Some((k, s)) = SIDES.into_iter().enumerate().filter(|(_, s)| self.floor.tile((x + s.0) as f32 + 0.5, (y + s.1) as f32 + 0.5).open()).max_by(|(_, p), (_, q)| (p.0 as f32 * to.0 + p.1 as f32 * to.1).total_cmp(&(q.0 as f32 * to.0 + q.1 as f32 * to.1))) else { return };
+            let Some((k, s)) = SIDES.into_iter().enumerate().filter(|(_, s)| self.floor.tile((x + s.0) as f32 + 0.5, (y + s.1) as f32 + 0.5).open()).max_by(|(_, p), (_, q)| (p.0 as f32 * to.0 + p.1 as f32 * to.1).against(&(q.0 as f32 * to.0 + q.1 as f32 * to.1))) else { return };
             let half = size[axis(k).0] as f32 * GRAIN / 2.;
             if s.0 != 0 { mid.0 = x as f32 + 0.5 + s.0 as f32 * (0.53 + half); } else { mid.1 = y as f32 + 0.5 + s.1 as f32 * (0.53 + half); }
             // What was behind comes out after what was before it, not into it: two in one place would hold each other up in the air.
-            let there = |w: &World, m: (f32, f32)| { let z = span.0 + tall; w.lost.iter().any(|l| l.figure == gem_matter::Figure::Block && (l.at.0 - m.0).hypot(l.at.1 - m.1) < 0.4 && (l.at.2 + w.floor.ground_at(l.at.0, l.at.1) - z).abs() < 0.4) };
+            let there = |w: &World, m: (f32, f32)| { let z = span.0 + tall; w.lost.iter().any(|l| l.figure == gem_matter::Figure::Block && (l.at.0 - m.0).hypotenuse(l.at.1 - m.1) < 0.4 && (l.at.2 + w.floor.ground_at(l.at.0, l.at.1) - z).abs() < 0.4) };
             if there(self, mid) {
                 let was = mid;
                 mid = (mid.0 + s.0 as f32 * 2. * half, mid.1 + s.1 as f32 * 2. * half);
-                if !self.floor.tile(mid.0, mid.1).open() || there(self, mid) { return self.rain(was.0, was.1, 0.3, span.0.max(0.1), 24); }
+                if !self.floor.tile(mid.0, mid.1).open() || there(self, mid) { return self.rain(was.0, was.1, 0.3, span.0.larger(0.1), 24); }
             }
         }
         // On a heap that is high enough already it goes to bits: nobody is to be walled in by what they broke.
         // One with a nick in it is as much in the way as a whole one.
         let nicked = |l: &crate::lost::Lost| l.shard.as_ref().is_some_and(|s| crate::crumbs::settles_as(s.of).is_some());
-        let lies: f32 = self.lost.iter().filter(|l| l.figure == gem_matter::Figure::Block && (l.at.0 - mid.0).hypot(l.at.1 - mid.1) < HEAP_R).map(|l| l.body.left as f32 * if nicked(l) { NICKED } else { 1. }).sum();
-        if lies + (size[0] * size[1] * size[2]) as f32 > HEAP * WHOLE { return self.rain(mid.0, mid.1, 0.3, span.0.max(0.1), 24); }
+        let lies: f32 = self.lost.iter().filter(|l| l.figure == gem_matter::Figure::Block && (l.at.0 - mid.0).hypotenuse(l.at.1 - mid.1) < HEAP_R).map(|l| l.body.left as f32 * if nicked(l) { NICKED } else { 1. }).sum();
+        if lies + (size[0] * size[1] * size[2]) as f32 > HEAP * WHOLE { return self.rain(mid.0, mid.1, 0.3, span.0.larger(0.1), 24); }
         // The figure is a long stone along y as it is posed. As much of that as this one was large.
         let turn = size[0] > size[1];
         let (wide, long) = if turn { (size[1], size[0]) } else { (size[0], size[1]) };
@@ -891,12 +893,12 @@ impl World {
         let (r, v) = { let id = self.sim.next_id; let mut d = crate::rng::Rng::named(self.seed ^ id.wrapping_mul(0x9e37_79b1), "stone"); (V(d.between(-0.8, 0.8), d.between(-0.8, 0.8), d.between(-0.5, 0.5)), V(shove.0 * 1.3 + d.between(-0.2, 0.2), shove.1 * 1.3 + d.between(-0.2, 0.2), 0.)) };
         // What was struck out of it before lies at the foot of the wall already, unless it is of what leaves nothing there.
         let whole = |q: V| q.0.abs() <= half.0 && q.1.abs() <= half.1 && q.2 <= half.2 * 2.;
-        let marked: Vec<_> = self.building.marked.iter().filter(|m| crate::crumbs::settles_as(b.of).is_some() && (m.x as f32 + 0.5 - lay.0).hypot(m.y as f32 + 0.5 - lay.1) < 3.).cloned().collect();
+        let marked: Vec<_> = self.building.marked.iter().filter(|m| crate::crumbs::settles_as(b.of).is_some() && (m.x as f32 + 0.5 - lay.0).hypotenuse(m.y as f32 + 0.5 - lay.1) < 3.).cloned().collect();
         let there = |q: V| { let (a, b) = if turn { (-q.1, q.0) } else { (q.0, q.1) }; !marked.iter().any(|m| m.bitten((lay.0 + a, lay.1 + b, span.0 + q.2))) };
-        let fell = self.block_falls(gem_matter::Figure::Block, V(mid.0, mid.1, foot.max(0.02)), if turn { std::f32::consts::FRAC_PI_2 } else { 0. }, b.of, |q| whole(q) && there(q), v, V(-v.1, v.0, 0.) * 0.8 + r);
+        let fell = self.block_falls(gem_matter::Figure::Block, V(mid.0, mid.1, foot.larger(0.02)), if turn { std::f32::consts::FRAC_PI_2 } else { 0. }, b.of, |q| whole(q) && there(q), v, V(-v.1, v.0, 0.) * 0.8 + r);
         // What was beaten out of it is cracked all through. And what comes after it costs whoever is at it no more than that does.
         let hand = self.floor.walls.hand;
-        let theirs = hand.2 > 0. && self.time - hand.2 < AT_IT && (hand.0 - mid.0).hypot(hand.1 - mid.1) < AT_IT_R;
+        let theirs = hand.2 > 0. && self.time - hand.2 < AT_IT && (hand.0 - mid.0).hypotenuse(hand.1 - mid.1) < AT_IT_R;
         if let Some(l) = fell { if b.sound <= 0. { self.shard_spent(l); } else if theirs { self.shard_theirs(l); } }
     }
     /// The roof has nothing to lie on there any more, if that was the last at the top.
@@ -914,7 +916,7 @@ impl World {
         let w = &self.floor.walls.of[n];
         let Some(ground) = self.floor.walls.may.get(i).copied().flatten() else { return };
         if self.floor.walls.left(w).any(|b| b.deep(x, y) > TOOTH && in_the_way(b.span(), ground)) {
-            if self.floor.flags[i] & OPAQUE != 0 && self.floor.walls.through(w).iter().any(|g| g.1.min(ground + SEEN.1) - g.0.max(ground + SEEN.0) >= LOOKS as f32 * GRAIN) { self.floor.flags[i] = SOLID; self.sim.dirty = true; }
+            if self.floor.flags[i] & OPAQUE != 0 && self.floor.walls.through(w).iter().any(|g| g.1.smaller(ground + SEEN.1) - g.0.larger(ground + SEEN.0) >= LOOKS as f32 * GRAIN) { self.floor.flags[i] = SOLID; self.sim.dirty = true; }
             return;
         }
         let room = SIDES.into_iter().map(|s| self.floor.room_at[((y + s.1) * self.floor.w + x + s.0) as usize]).find(|r| *r >= 0).unwrap_or(-1);
@@ -945,7 +947,7 @@ impl World {
         let i = (w.y * self.floor.w + w.x) as usize;
         let g = self.floor.ground[i];
         // The lowest over the middle of it.
-        let top = self.floor.walls.left(w).filter(|b| b.deep(w.x, w.y) > TOOTH && !in_the_way(b.span(), g) && b.span().0 > g + 1.).map(|b| b.span().0).fold(w.hi, f32::min);
+        let top = self.floor.walls.left(w).filter(|b| b.deep(w.x, w.y) > TOOTH && !in_the_way(b.span(), g) && b.span().0 > g + 1.).map(|b| b.span().0).fold(w.hi, Alike::smaller);
         if self.floor.ceil[i] != top { self.floor.ceil[i] = top; self.floor.walls.rev += 1; }
     }
     /// For `scene`: a tile that somebody had opened is open. Says whether it is one that may be.
@@ -963,7 +965,7 @@ impl World {
             let t = &self.floor.things[i];
             let o = t.out();
             if t.gone || !falls_off(t.kind) || ((t.x - o.0 * 0.5).floor() as i32, (t.y - o.1 * 0.5).floor() as i32) != (x, y) { continue; }
-            match t.kind { ThingKind::Torch => self.spill(i, o.1.atan2(o.0)), ThingKind::Shelf => self.smash(i), _ => self.floor.things[i].gone = true }
+            match t.kind { ThingKind::Torch => self.spill(i, o.1.arctangent2(o.0)), ThingKind::Shelf => self.smash(i), _ => self.floor.things[i].gone = true }
         }
     }
 
