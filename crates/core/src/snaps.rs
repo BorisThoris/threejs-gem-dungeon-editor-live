@@ -14,6 +14,7 @@ use crate::state::*;
 use crate::tuning::snaps::*;
 use crate::tuning::gear::NICKS;
 use crate::tuning::DT;
+use gem_matter::bank::{fibrous, leads};
 use gem_matter::{Act, Figure, Part, Stuff, V, Zone, plan, pose};
 use std::sync::OnceLock;
 
@@ -57,7 +58,7 @@ pub fn length(f: Figure) -> &'static Length {
         iron.sort_by(f32::total_cmp);
         let pick = |k: f32| iron.get(((iron.len() as f32 - 1.) * k).max(0.) as usize).copied().unwrap_or(1.);
         let fist = (0..p.slots.len()).filter(|i| p.slots[*i].zone == Zone::ArmR).filter(|i| { let r = spot(*i) - butt; (r - d * r.dot(d)).len() < 0.13 }).map(h).filter(|h| (0. ..0.6).contains(h)).fold(0., f32::max);
-        let wood = of.iter().filter(|i| p.slots[**i].stuff == Stuff::Wood).count();
+        let wood = of.iter().filter(|i| fibrous(p.slots[**i].stuff)).count();
         Length { at, iron: (pick(0.03), pick(1.)), fist, haft: wood * 10 > of.len() }
     })
 }
@@ -66,8 +67,6 @@ impl Length {
     fn ends(&self, b: Broke) -> f32 { match b { Broke::No => 2., Broke::Snapped => self.iron.0 + (self.iron.1 - self.iron.0) * STUMP, Broke::Headless => self.iron.0 - 0.01 } }
     pub fn keeps(&self, b: Broke, i: usize) -> bool { self.at[i] < self.ends(b) }
 }
-/// Whether a charge goes through a dry stuff. Metals, for now; what runs has `bank::carries`.
-pub fn leads(s: Stuff) -> bool { gem_matter::bank::carries(s) || matches!(s, Stuff::Iron | Stuff::Gold | Stuff::Slag) }
 /// Whether a charge at the end of a thing gets to the hand: there has to be something that leads all the way. `held` says what
 /// is in a place.
 pub fn climbs(f: Figure, held: impl Fn(usize) -> Option<Stuff>) -> bool {
@@ -115,7 +114,7 @@ pub(crate) fn mar(b: &mut Body, f: Figure, w: Weapon, g: &Gear) {
     let (l, p, of) = (length(f), plan(f), &g.blades[w as usize]);
     for (i, s) in p.slots.iter().enumerate().filter(|(i, _)| l.at[*i] >= 0.) {
         if !l.keeps(of.broke, i) { b.drop(s, i); continue; }
-        if of.char <= 0. || s.stuff != Stuff::Wood { continue; }
+        if of.char <= 0. || !fibrous(s.stuff) { continue; }
         // Black from the head down.
         let k = (of.char * 1.5 - (l.iron.0 - l.at[i]).max(0.) * 2.2).clamp(0., 0.88);
         b.skin[i].rgb = s.rgb.map(|c| (c as f32 * (1. - k)) as u8);

@@ -115,6 +115,9 @@ pub struct Grains {
     pub posed: u32,
 }
 
+/// How wide a mote that shows a way is for each tile that it is off, and how much of its colour it gives off, to be seen in the dark.
+const MOTE: f32 = 0.011;
+const MOTE_GLOWS: u8 = 110;
 fn is_stem(s: &Slot) -> bool { s.part == 0 && !s.thin && !s.core }
 /// Of loose grains, 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. For bodies see `gem_matter::thin`.
 fn rank(i: usize) -> u32 { (i as u32).wrapping_mul(0x9e37_79b1) >> 30 }
@@ -451,6 +454,16 @@ impl Grains {
             let hot = if burning || g.heat <= 0. { None } else { bank::shines(g.rgb, (g.heat * 255.) as u8).filter(|_| g.stuff.row().warmth.takes > 0.) };
             if let Some((rgb, glow)) = hot { self.live.push(dot(at + V(0., 0., ground(g.x, g.y)), GRAIN * side * near, rank, rgb, glow, n, 0, gloss(g.stuff))); continue; }
             self.live.push(dot(at + V(0., 0., ground(g.x, g.y)), GRAIN * side * near, rank, if glow > 200 { g.rgb } else { let k = if g.mind == Mind::Fly { 1. - 0.25 * g.t.clamp(0., 0.5) } else { 0.875 }; g.rgb.map(|c| (c as f32 * k) as u8) }, glow, n, if burning { 12 } else { 0 }, gloss(g.stuff)));
+        }
+    }
+
+    /// What is only to show a way: as fine as a mote on the glass however near it is, so that it hides nothing behind it.
+    pub fn shown(&mut self, grains: &[Grain], eye: V3, fwd: V3, ground: impl Fn(f32, f32) -> f32) {
+        let n = V(-fwd[0], -fwd[1], 0.55 - fwd[2]).norm();
+        for g in grains {
+            let at = V(g.x, g.y, g.h + ground(g.x, g.y));
+            let far = (at - V(eye[0], eye[1], eye[2])).len();
+            self.live.push(dot(at, (far * MOTE).min(GRAIN), 0, g.rgb, MOTE_GLOWS, n, 0, 0));
         }
     }
 

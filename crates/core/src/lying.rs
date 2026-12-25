@@ -103,6 +103,11 @@ pub fn set_on(under: Figure, f: Figure, k: usize, many: usize, face: f32) -> (V,
     let out = if many > 1 { plan(f).slots.iter().map(|s| -parts[s.part as usize].put(s.at).dot(V(x, y, 0.))).fold(0., f32::max) + GRAIN * 0.5 } else { 0. };
     (V(x * out, y * out, top(under) + s.h), turn)
 }
+/// How much of a push something made to that takes up: 1 for what is light, and less for what is heavy.
+pub(crate) fn heft_of(f: Figure) -> f32 {
+    let w: f32 = plan(f).slots.iter().map(|s| s.stuff.weighs()).sum();
+    (LIGHT / w.max(1.)).sqrt().clamp(HEFTS.0, HEFTS.1)
+}
 
 impl World {
     /// What a loose thing is made to, where its middle is, over the ground there, and how it is turned. None while it is on
@@ -149,9 +154,7 @@ impl World {
     }
     /// So much the less far for what is heavy.
     pub(crate) fn goods_heft(&self, i: usize) -> f32 {
-        let Some(f) = figure(&self.floor.things[i], &self.lore.tint) else { return 1. };
-        let w: f32 = plan(f).slots.iter().map(|s| s.stuff.weighs()).sum();
-        (LIGHT / w.max(1.)).sqrt().clamp(HEFTS.0, HEFTS.1)
+        figure(&self.floor.things[i], &self.lore.tint).map_or(1., heft_of)
     }
     /// It is knocked that way at that speed, and hops.
     fn goods_knocked(&mut self, i: usize, a: f32, speed: f32, up: f32) -> bool {

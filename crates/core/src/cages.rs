@@ -173,6 +173,7 @@ impl World {
         for i in 0..self.floor.things.len() {
             match self.floor.things[i].kind {
                 ThingKind::Scale if beat.is_multiple_of(WEIGHS) => self.cage_weigh(i),
+                ThingKind::Plate if beat.is_multiple_of(WEIGHS) => self.plate_feels(i),
                 ThingKind::Bars => {
                     if !self.floor.things[i].gone && beat.is_multiple_of(EVERY) { self.cage_weathers(i); }
                     self.cage_moves(i);

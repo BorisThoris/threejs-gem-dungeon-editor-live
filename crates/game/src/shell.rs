@@ -133,7 +133,7 @@ impl App {
         if let Some(s) = &self.steam { s.run(); }
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
         self.sound.frame(g.world.as_ref(), g.view, &g.events, g.paused, g.settings.volume, g.settings.music, dt);
-        gfx.lens = g.lens();
+        (gfx.lens, gfx.shown) = (g.lens(), g.shown());
         #[cfg(target_arch = "wasm32")]
         { gfx.idle = self.still > STILL; }
         #[cfg(target_arch = "wasm32")]
