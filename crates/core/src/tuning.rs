@@ -267,6 +267,8 @@ pub mod wet {
     pub const CELLS: i32 = 4;
     pub const POOLS_MAX: usize = 4096;
     pub const REACHES: usize = 420;
+    /// Less than this is no water, it is what the sums leave over.
+    pub const REST: f32 = 1e-5;
     /// What one drop adds to a cell.
     pub const DROP: f32 = 0.10;
     /// Cells' worth of water that puts out a burning tile, and is gone in doing it.
