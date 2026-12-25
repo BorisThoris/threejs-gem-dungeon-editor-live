@@ -104,8 +104,8 @@ pub struct Press { pub up: bool, pub down: bool, pub left: bool, pub right: bool
     pub digit: Option<u8>,
     /// A key pressed while the options screen is listening for one to bind: an opaque code the shell understands.
     pub raw_key: Option<u16>,
-    /// Whether the blow's button, and the heavy one's, is still down when the picture ends. One that was only tapped is not.
-    pub blow: bool, pub heavy: bool,
+    /// Whether the blow's button, the heavy one's and the power's are still down when the picture ends. One that was only tapped is not.
+    pub blow: bool, pub heavy: bool, pub power: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Device { #[default] Keyboard, Pad, Touch }

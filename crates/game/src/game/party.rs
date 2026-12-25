@@ -87,7 +87,7 @@ impl Game {
         }
         p.now += dt as f64 * 1000.;
         p.owed = (p.owed + dt * p.session.pace()).min(BEHIND.max(dt));
-        let (mut moved, mut still) = (false, true);
+        let (mut moved, mut still, mut given) = (false, true, false);
         while p.owed >= DT {
             p.owed -= DT;
             let was = self.world.as_ref().map(|w| (w.floor.which(), w.time, matches!(w.phase, Phase::Won | Phase::Lost)));
@@ -100,8 +100,8 @@ impl Game {
             let went = p.session.turn(p.now as u64, &mut *p.line, &mut p.table, &self.pending);
             self.world = p.table.as_mut().and_then(|t| t.lend(p.session.seat()));
             // What was pressed is with the session now.
-            let i = &self.pending;
-            self.pending = Input { mx: i.mx, my: i.my, aim: i.aim, pitch: i.pitch, sprint: i.sprint, power: hands.input.power && playing && self.bot.is_none(), ..Input::default() };
+            self.pending = still_down(&self.pending, &hands.press, playing && self.bot.is_none());
+            given = true;
             p.mends += went.anew as u32;
             still = went.steps == 0;
             moved |= !still;
@@ -117,6 +117,8 @@ impl Game {
             else if was.is_some_and(|w| w.0.place != there) { self.view = View { yaw: w.player.face, pitch: 0. }; }
             else if self.bot.is_some() && !still { self.view = follow(self.view, w.player.face); }
         }
+        // What is kept down is asked for again with the next picture, and may have been let go of by then.
+        if given { self.pending = still_down(&self.pending, &Press::default(), false); }
         // While everybody waits nothing moves, not even between two steps.
         self.alpha = if still { self.alpha.max((p.owed / DT).clamp(0., 1.)) } else { (p.owed / DT).clamp(0., 1.) };
         self.events.extend(p.session.events());
@@ -213,6 +215,55 @@ mod tests {
         assert!(all.iter().all(|s| s.g.world.as_ref().is_some_and(|w| w.seats() == 2)), "both are down");
         if bots { for s in &mut all { s.g.bot = Some(Bot::new(true)); } }
         (all, now)
+    }
+
+    /// Whatever can be pressed is in one step of the rules when it is tapped, however long the picture is that it was tapped in; and
+    /// what can be kept down is in every step for as long. Alone, and in a party.
+    #[test]
+    fn whatever_is_pressed_lasts_as_long_at_any_rate() {
+        use gem_core::tape::{Entry, Given};
+        type Does = fn(&mut Input);
+        struct Nobody;
+        impl Line for Nobody { fn send(&mut self, _: Peer, _: &[u8]) {} fn hear(&mut self, _: &mut Vec<u8>) -> Option<Peer> { None } }
+        let all: [(&str, Does); 17] = [("attack", |i| i.attack = true), ("heavy", |i| i.heavy = true), ("power", |i| i.power = true), ("shove", |i| i.shove = true), ("use", |i| i.use_ = true), ("lamp", |i| i.lamp = true),
+            ("bar", |i| i.bar = true), ("mark", |i| i.mark = true), ("drop key", |i| i.drop_key = true), ("bag", |i| i.bag = true), ("next", |i| i.next = true), ("prev", |i| i.prev = true), ("slot", |i| i.slot = 1),
+            ("toss", |i| (i.slot, i.toss) = (1, true)), ("a word to the staff", |i| i.bench = 9), ("reload", |i| i.bench = 16), ("fire", |i| i.bench = 1)];
+        // What is pressed, without where one looks and goes.
+        let only = |i: Input| Given::from(&Input { mx: 0., my: 0., aim: None, pitch: 0., sprint: false, ..i });
+        for hz in [15, 30, 60, 144, 240] { for party in [false, true] { for (k, (name, does)) in all.iter().enumerate() { for keeps in [false, true] {
+            if keeps && k > 2 { continue; }
+            let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+            g.hub = false;
+            let frame = |g: &mut Game, down: bool| {
+                let mut input = Input::default();
+                if down { does(&mut input); }
+                let press = Press { blow: keeps && input.attack, heavy: keeps && input.heavy, power: keeps && input.power, ..Default::default() };
+                g.frame(1. / hz as f32, &Hands { input, look: (0., 0.), press, device: Device::Keyboard, ui: (640., 360.), to_ui: &|_, _, _| (0., 0.), key_name: &|_| String::new() });
+            };
+            if party {
+                g.joins(Me { name: "Ann".into(), delver: Delver::default(), key: 5, rules: 7, dice: 9 }, Box::new(Nobody), None);
+                g.party.as_mut().unwrap().table = Some(Table::taped(25, Delver::default()));
+            } else { g.record(true); g.start(Delver::Ratcatcher, Some(25)); }
+            for _ in 0..hz { frame(&mut g, false); }
+            for i in 0..hz { frame(&mut g, if keeps { i * 5 < hz * 2 } else { i == hz / 5 }); }
+            let given: Vec<Given> = if party {
+                let mut p = g.party.take().unwrap();
+                let t = p.table.as_mut().unwrap();
+                if let Some(w) = g.world.take() { t.back(w); }
+                let tape = t.tape.take().unwrap();
+                let mut again = gem_link::world::Again::new(&tape).unwrap();
+                std::iter::from_fn(|| again.step()).map(|g| only(g[0])).collect()
+            } else { g.tape().unwrap().entries.iter().flat_map(|e| match e { Entry::Steps { n, given, .. } => vec![only(given.input()); *n as usize], _ => vec![] }).collect() };
+            let mut want = Input::default();
+            does(&mut want);
+            let (want, none) = (only(want), only(Input::default()));
+            let n = given.iter().filter(|i| **i == want).count();
+            assert_eq!(n, given.iter().filter(|i| **i != none).count(), "{name} and nothing else, {hz} a second, party {party}");
+            assert!(given.len() >= 100, "{name}, {hz} a second, party {party}: {} steps", given.len());
+            // The party's clock is not laid on the pictures: a step more or less.
+            if keeps { assert!(n.abs_diff(24) <= party as usize, "{name} kept down, {hz} a second, party {party}: {n} steps"); }
+            else { assert_eq!(n, 1, "{name} tapped, {hz} a second, party {party}"); }
+        } } } }
     }
 
     #[test]

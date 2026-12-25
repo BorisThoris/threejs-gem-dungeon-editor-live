@@ -306,9 +306,8 @@ impl Hands {
         if i.mx == 0. { i.mx = arrow(KeyCode::ArrowLeft, KeyCode::ArrowRight); }
         if i.my == 0. { i.my = arrow(KeyCode::ArrowUp, KeyCode::ArrowDown); }
         i.sprint = if s.toggle_sprint { self.running } else { self.down(s, Bind::Sprint) };
-        let mut holds = (self.mouse_held[0] || self.down(s, Bind::Attack) || self.pad_attack, self.down(s, Bind::Heavy) || self.pad_y.is_some_and(|t| t >= HOLDS));
-        (i.attack, i.heavy) = (i.attack | holds.0, i.heavy | holds.1);
-        i.power |= self.down(s, Bind::Power) || self.pad_power;
+        let mut holds = (self.mouse_held[0] || self.down(s, Bind::Attack) || self.pad_attack, self.down(s, Bind::Heavy) || self.pad_y.is_some_and(|t| t >= HOLDS), self.down(s, Bind::Power) || self.pad_power);
+        (i.attack, i.heavy, i.power) = (i.attack | holds.0, i.heavy | holds.1, i.power | holds.2);
         match self.device {
             Device::Pad => {
                 (i.mx, i.my) = self.pad_stick;
@@ -322,7 +321,7 @@ impl Hands {
             Device::Touch => {
                 let t = std::mem::take(&mut self.touch);
                 // A finger that has left the glass is not in it any more.
-                holds = (t.attack, t.heavy);
+                holds = (t.attack, t.heavy, t.power);
                 i = Input { attack: t.attack, heavy: t.heavy, shove: t.shove, use_: t.use_, lamp: t.lamp, bar: t.bar, next: t.next, mark: t.mark, drop_key: t.drop_key, mx: t.mx, my: t.my, sprint: t.sprint, power: t.power, ..i };
             }
             Device::Keyboard => {}
@@ -333,7 +332,7 @@ impl Hands {
         if !self.bow || !s.toggle_heavy || i.shove || i.next || i.prev || self.press.pause || self.press.inventory || self.press.map { self.prepared = false; }
         if self.bow && s.toggle_heavy { (i.heavy, holds.1) = (self.prepared, self.prepared); }
         if i.mx == 0. && i.my == 0. && self.device != Device::Touch { self.running = false; }
-        let p = Press { blow: holds.0, heavy: holds.1, ..self.press };
+        let p = Press { blow: holds.0, heavy: holds.1, power: holds.2, ..self.press };
         self.press = Press { held: p.held, ..Press::default() };
         let (x, y) = std::mem::take(&mut self.look);
         let k = s.sensitivity;
@@ -482,20 +481,27 @@ mod tests {
         }
     }
 
-    /// Pressed and let go within one picture it is a blow and nothing is held; kept down it is both, whichever hand it is.
+    /// Pressed and let go within one picture it is a blow and nothing is held; kept down it is both, whichever hand it is. So is the power.
     #[test]
     fn a_tap_is_not_held() {
         let s = settings();
         let key = keys::key(s.keys[Bind::Attack as usize]);
         for hand in 0..3 { for tap in [true, false] {
             let mut h = hands();
-            let mut does = |h: &mut Hands, down: bool| match (hand, key) { (0, _) => h.click(0, down), (1, Some(k)) => h.key(k, down, false, &s, false), _ => if down { h.pad_press(Button::RightTrigger2) } else { h.pad_release(Button::RightTrigger2) } };
+            let does = |h: &mut Hands, down: bool| match (hand, key) { (0, _) => h.click(0, down), (1, Some(k)) => h.key(k, down, false, &s, false), _ => if down { h.pad_press(Button::RightTrigger2) } else { h.pad_release(Button::RightTrigger2) } };
             does(&mut h, true);
             if tap { does(&mut h, false); }
             let (i, p, _) = h.take(0.03, &s);
             assert_eq!((i.attack, p.blow), (true, !tap), "{hand}");
             let (i, p, _) = h.take(0.03, &s);
             assert_eq!((i.attack, p.blow), (!tap, !tap), "{hand}");
+        } }
+        let key = keys::key(s.keys[Bind::Power as usize]).expect("a key for the power");
+        for pad in [false, true] { for tap in [true, false] {
+            let mut h = hands();
+            if pad { h.pad_press(Button::RightTrigger); if tap { h.pad_release(Button::RightTrigger); } h.pad_holds(false, !tap, false, 0.03); }
+            else { h.key(key, true, false, &s, false); if tap { h.key(key, false, false, &s, false); } }
+            for was in [true, !tap] { let (i, p, _) = h.take(0.03, &s); assert_eq!((i.power, p.power), (was, !tap), "pad {pad}"); }
         } }
     }
     /// With the run button down as well, which used to turn the power into a mark.
