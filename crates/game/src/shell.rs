@@ -507,7 +507,12 @@ fn fail(why: &str) {
     if let Some(d) = web_sys::window().and_then(|w| w.document()) {
         let (Some(load), Some(note)) = (d.get_element_by_id("load"), d.get_element_by_id("note")) else { return };
         load.set_class_name("lost");
-        note.set_text_content(Some("This browser gave the dungeon no graphics to draw with. WebGL 2 or WebGPU is needed; hardware acceleration may be switched off."));
+        let message = match why {
+            "graphics device lost, restart the game" => "Graphics device lost. Reload the game. Code device-lost",
+            "could not restore the graphics surface" => "The display could not be restored. Reload the game. Code surface-lost",
+            _ => "The game could not start graphics. Check hardware acceleration and reload. Code graphics",
+        };
+        note.set_text_content(Some(message));
     }
 }
 

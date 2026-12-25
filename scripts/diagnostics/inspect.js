@@ -44,7 +44,7 @@
     f.size = raw.length;
     ring.push(f); bytes += f.size;
     while (ring.length > 1 && (ring.length > 600 || bytes > 8000000)) bytes -= ring.shift().size;
-    if (!last || f.from !== f.screen || f.down || f.up || f.accept || f.actions.length || f.outcome !== last.outcome || f.generation !== last.generation) {
+    if (!last || f.from !== f.screen || f.down || f.up || f.accept || f.actions.length || f.preparing !== last.preparing || f.outcome !== last.outcome || f.generation !== last.generation) {
       history.push(f);
       if (history.length > 96) history.shift();
       window.etherObserved?.(f);

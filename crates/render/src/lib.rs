@@ -309,7 +309,7 @@ impl Renderer {
     /// Draws one frame and shows it. `view` is where the player looks, which is fresher than the world's last step.
     #[allow(clippy::too_many_arguments)]
     pub fn adapter(&self) -> &AdapterInfo { &self.gpu.info }
-    pub fn preparing(&self) -> bool { self.bare }
+    pub fn preparing(&self) -> bool { self.bare || self.ether.hides() || self.ether.pouring() }
     pub fn frame(&mut self, world: Option<&World>, view: View, alpha: f32, dt: f32, events: &[Event], ui: &UiFrame, settings: &Settings) -> Result<Frame, String> {
         #[cfg(not(target_arch = "wasm32"))]
         let started = std::time::Instant::now();
