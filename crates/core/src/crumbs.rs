@@ -215,10 +215,10 @@ impl World {
     }
     /// Something was laid in the floor since, and they lie beside it. What is real by now stays so, and does not come a second time.
     pub(crate) fn crumbs_part(&mut self, off: &mut Off) {
-        let had = std::mem::take(&mut self.floor.crumbs.lie);
+        let real: std::collections::HashSet<u32> = self.pools.cells.iter().filter(|c| stands_up(c.stuff)).map(|c| { let (x, y) = self.pools.spot(c.at); self.floor.idx(x, y) as u32 }).collect();
         let all = slow::now(Crumbs::lay(&self.floor, off));
         self.crumbs_lie(all);
-        self.floor.crumbs.lie.retain(|s| had.binary_search_by_key(&s.tile, |h| h.tile).is_ok());
+        self.floor.crumbs.lie.retain(|s| !real.contains(&s.tile));
     }
     /// Where something that stands up from the floor has come to lie on crumbs they are touched, and one heap with it. `buried`: so much came down there
     /// that no chip of them is to be seen.
