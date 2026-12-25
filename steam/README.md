@@ -70,7 +70,7 @@ Nothing of this counts until **Publish** has been pressed.
    last fullscreen; F11 toggles.
 2. **Installation > Linux Runtime.** Steam Linux Runtime **4.0**. A build made on Ubuntu 24.04 wants a newer C library than 3.0 has; the packaging
    script says which.
-3. **Cloud.** Off twice: `cloud::ON` in `crates/game/src/cloud.rs` is false, so the game keeps no save there whatever this page says, and for the first round of testing it says 0 bytes and 0 files. It has never met Steam. When it is to be tried, set `ON` and 64 MB and 20 files for each user. **No Auto-Cloud paths:** the game writes its cloud itself, because it asks the player before one of two runs is lost,
+3. **Cloud.** Off twice: `cloud::ON` in `crates/game/src/cloud.rs` is false, so the game keeps no save there whatever this page says, and for the first round of testing it says 0 bytes and 0 files. It has never met Steam. When it is to be tried, set `ON`, and give each user 64 MB and 20 files here. **No Auto-Cloud paths:** the game writes its cloud itself, because it asks the player before one of two runs is lost,
    and Auto-Cloud on the same files would undo that. Settings stay on their machine.
 4. **Steam Input.** The template **Gamepad**. Every menu works from the pad.
 5. **Community > Rich Presence.** Upload `rich_presence.vdf`.
