@@ -36,7 +36,7 @@ fn below() -> Tape {
 }
 /// In long bends, so that no wall keeps them, with a blow at whatever is there now and then.
 fn above() -> Tape {
-    let t = taped(Start::Above { seed: 4, delver: Delver::ALL[0], open: 7 }, 60 * 60, |n, _| Input { my: 1., aim: Some(n as f32 * 0.004), sprint: n % 600 < 300, attack: n % 90 == 0, shove: n % 170 == 0, use_: n % 230 == 0, ..Default::default() });
+    let t = taped(Start::Above { seed: 4, delver: Delver::ALL[0], open: 7 }, 60 * 60, |n, _| Input { my: 1., aim: Some(n as f32 * 0.004), sprint: n % 600 < 300, attack: n % 90 == 0, kick: n % 170 == 0, use_: n % 230 == 0, ..Default::default() });
     let (mut w, mut p) = Player::new(&t).unwrap();
     while p.step(&mut w) { w.events.clear(); assert!(w.floor.is_land(), "gone down after {} steps", p.at()); }
     t
