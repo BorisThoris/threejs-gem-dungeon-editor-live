@@ -167,6 +167,13 @@ fn nothing_is_forgotten() {
     for (k, x) in [(ThingKind::Drop, 9.5), (ThingKind::Key, 11.5)] { w.lab_goods(k, x, 5.5, 1.2, gem_matter::V(0.5, 0., 0.)); }
     for _ in 0..6 { w.step(&Input::default()); }
     on("a gem that lies, a flask and a key that fall", w, &|w| !w.lying.is_empty() && w.lost.iter().filter(|l| l.goods().is_some()).count() == 2);
+    // Somebody on their way from a kick.
+    let mut w = World::lab(4);
+    w.mobs.clear();
+    (w.player.x, w.player.y, w.player.safe_until) = (9.5, 10.5, 0.);
+    w.lab_guard(9.5, 9.4, false);
+    for k in 0..60 { w.step(&Input { aim: Some(-1.57), kick: k == 0, ..Default::default() }); if w.mobs[0].flung != (0., 0.) { break; } }
+    on("somebody in the air", w, &|w| w.mobs[0].flung != (0., 0.));
     // What falls upwards: on its chains with something on it, loose under the roof; and a star on its way and where it fell.
     let mut w = World::lab(4);
     w.mobs.clear();

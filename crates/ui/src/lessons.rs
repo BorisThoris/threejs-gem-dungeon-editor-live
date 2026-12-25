@@ -108,7 +108,7 @@ impl Lesson {
                 Bind::Lamp => "Something heavy is near. With the lantern lowered you are harder to see.",
                 Bind::Sprint => "Run: the Warden is slower. Then hide with the lantern lowered, or bar a door behind you.",
                 Bind::Bar => "Go through a door and bar it. Planks hold the Warden for a while.",
-                Bind::Kick => "Kick, and win yourself room to swing.",
+                Bind::Kick => "Kick it off you, or into something worse. The heavier it is, the more of it comes back to you.",
                 Bind::Slot1 => "The first four things in your satchel hang on your belt, each with a button of its own. Held a moment and let go, it throws what hangs there, or lays it at your feet.",
                 Bind::NextWeapon => "You carry more than one weapon, and can change when you like.",
                 _ => "",
@@ -151,6 +151,13 @@ pub struct Hints {
     ask: f32 }
 impl Hints {
     pub fn raise(&mut self, l: Lesson) { if !self.said.contains(&l) { self.said.push(l); let k = self.due.iter().take_while(|d| d.0.haste() >= l.haste()).count(); self.due.insert(k, (l, 0.)); } }
+    /// It has been done: what said how goes, and is not said again.
+    fn done(&mut self, b: Bind) {
+        let l = Lesson::Press(b);
+        self.due.retain(|d| d.0 != l);
+        if !self.said.contains(&l) { self.said.push(l); }
+        if self.button == Some(b) && let Some(u) = &mut self.up { u.1 = u.1.max(STANDS - 0.7); }
+    }
     pub fn events(&mut self, w: &World, events: &[Event]) {
         for e in events {
             if (e.x - w.player.x).hypot(e.y - w.player.y) > NEAR { continue; }
@@ -168,6 +175,7 @@ impl Hints {
                 Ev::SentrySees => self.raise(Lesson::Sentry),
                 Ev::SpikesArm if e.n == 0. => self.raise(Lesson::Spikes),
                 Ev::HarrierCome => self.raise(Lesson::Harrier),
+                Ev::Kick => self.done(Bind::Kick),
                 Ev::Draft => self.raise(Lesson::Crack),
                 Ev::BombLit => self.raise(Lesson::Bomb),
                 // Refused for want of ether: with what it is paid, and then what it would have done.

@@ -14,7 +14,7 @@ const SMOCK: Mat = mat(MOSS);
 const DARK: Mat = mat(BLACK).flat(0.2);
 
 pub fn build(m: &mut Model, who: Figure, act: Act, t: f32) {
-    let act = if act == Act::Dead { act } else { Act::Idle };
+    let act = if matches!(act, Act::Dead | Act::Kick) { act } else { Act::Idle };
     let mut p = delver(act, t);
     let mut b = DELVER;
     match who {

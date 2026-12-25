@@ -407,8 +407,9 @@ fn topple(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
             return true;
         }
         // A push towards it, and they are off their feet until it lands.
-        let to = |m: &Mob| { let a = way(w, m.x, m.y); (m.x + a.cos() * KICKED - f.x).hypot(m.y + a.sin() * KICKED - f.y) };
-        if let Some(m) = w.mobs.iter().find(|m| foe(m) && far(w, m.x, m.y) < kick::REACH && seen(w, m.x, m.y) && to(m) < PUSHED_IN && { let a = way(w, m.x, m.y); slides(w, (m.x, m.y), (m.x + a.cos() * KICKED, m.y + a.sin() * KICKED)) }) { let a = way(w, m.x, m.y); fire.strikes(w, i, a, 0., true); return true; }
+        let sent = |m: &Mob| { let (a, k) = (way(w, m.x, m.y), w.kick_sends(m)); (m.x + a.cos() * k, m.y + a.sin() * k) };
+        let to = |m: &Mob| { let t = sent(m); (t.0 - f.x).hypot(t.1 - f.y) };
+        if let Some(m) = w.mobs.iter().find(|m| foe(m) && far(w, m.x, m.y) < kick::REACH && seen(w, m.x, m.y) && to(m) < PUSHED_IN && slides(w, (m.x, m.y), sent(m))) { let a = way(w, m.x, m.y); fire.strikes(w, i, a, 0., true); return true; }
     }
     // While there is more to come down beside them the blade waits: it is the roof that is to have them. They are led to
     // where a push sends them under it.
@@ -440,7 +441,7 @@ fn topple(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
 /// the other is under something at the time it comes down, steps back from the blow, and is there again for the next.
 fn baits(fire: &mut Fires, w: &World, i: &mut Input, m: &Mob) {
     let p = &w.player;
-    let near = m.reaches(m.best()).near;
+    let (near, sent) = (m.reaches(m.best()).near, w.kick_sends(m));
     let d = far(w, m.x, m.y);
     let blow = m.mode == Mode::Windup;
     if blow && d < near + STEPS_BACK {
@@ -453,7 +454,7 @@ fn baits(fire: &mut Fires, w: &World, i: &mut Input, m: &Mob) {
     }
     // One place, and there: whoever thinks again at every step only leads them round in a ring.
     let to = match fire.lure { Some((x, y, until)) if w.time < until && clear_of(w, x, y) >= OFF - 0.01 => (x, y), _ => {
-        let spots = w.building.falls.iter().flat_map(|f| [OFF, OFF + 0.4, OFF + 0.8, near + KICKED].into_iter().flat_map(move |r| (0..16).map(move |k| { let a = k as f32 * TAU / 16.; (f.x + a.cos() * r, f.y + a.sin() * r) })));
+        let spots = w.building.falls.iter().flat_map(|f| [OFF, OFF + 0.4, OFF + 0.8, near + sent].into_iter().flat_map(move |r| (0..16).map(move |k| { let a = k as f32 * TAU / 16.; (f.x + a.cos() * r, f.y + a.sin() * r) })));
         let spots = spots.filter(|s| fits(w, s.0, s.1) && clear_of(w, s.0, s.1) >= OFF - 0.01).chain(fire.lure.map(|l| (l.0, l.1)).filter(|s| clear_of(w, s.0, s.1) >= OFF - 0.01));
         let Some((_, to)) = spots.map(|s| (promises(w, m, s, near) - 0.03 * far(w, s.0, s.1) + if fire.lure.is_some_and(|l| (l.0, l.1) == s) { 0.15 } else { 0. }, s)).max_by(|a, b| a.0.total_cmp(&b.0)) else { return };
         fire.lure = Some((to.0, to.1, w.time + 0.2));
@@ -487,6 +488,7 @@ fn round(w: &World, at: (f32, f32), to: (f32, f32)) -> (f32, f32) {
 /// straight on, round what stands in the way, halt where they can strike, and go back the way they came when they are pushed.
 fn promises(w: &World, m: &Mob, to: (f32, f32), near: f32) -> f32 {
     const BEAT: f32 = 0.1;
+    let sent = w.kick_sends(m);
     let (mut me, mut them) = ((w.player.x, w.player.y), (m.x, m.y));
     let mut busy = match m.mode { Mode::Stagger => m.timer - m.t, Mode::Windup => m.tell() - m.t + m.spent(), Mode::Attack => m.spent() - m.t, _ => 0. };
     let mut push_at = w.player.kick_at - w.time;
@@ -499,7 +501,7 @@ fn promises(w: &World, m: &Mob, to: (f32, f32), near: f32) -> f32 {
         if d > 0.05 { let k = (WALK * BEAT / d).min(1.); let on = (me.0 + (next.0 - me.0) * k, me.1 + (next.1 - me.1) * k); if fits(w, on.0, on.1) { me = on; } }
         let (dx, dy) = (me.0 - them.0, me.1 - them.1);
         let d = dx.hypot(dy).max(0.01);
-        let back = (them.0 - dx / d * KICKED, them.1 - dy / d * KICKED);
+        let back = (them.0 - dx / d * sent, them.1 - dy / d * sent);
         if t >= push_at && d < kick::REACH - 0.1 && slides(w, them, back) && falls.iter().any(|f| (0.2..1.1).contains(&(f.2 - t)) && (back.0 - f.0).hypot(back.1 - f.1) < PUSHED_IN) { (them, busy, push_at) = (back, 1.2, t + kick::RECOVERY); }
         else if busy > 0. { busy -= BEAT; }
         else if d < near { busy = m.tell() + m.spent(); }
@@ -563,8 +565,6 @@ fn go(w: &World, i: &mut Input, t: (f32, f32)) { let a = way(w, t.0, t.1); (i.mx
 
 /// How far round a pillar what it holds up comes down, near enough.
 const UNDER: f32 = 1.8;
-/// And how far a kick sends whoever walks, in tiles.
-const KICKED: f32 = 1.6;
 /// As near as the player stands to the middle of what comes down, of their own will.
 const OFF: f32 = BAY_R + 0.7;
 /// How near the middle of it a push has to send them.

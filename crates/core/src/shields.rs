@@ -4,7 +4,6 @@
 //! Nobody asks from which side a blow comes. It goes along a line, and either there are boards on that line or there are not.
 
 use crate::ether::{Blow, Body, Cut};
-use crate::nav;
 use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::ether::{FETCHES, PICKS_UP};
@@ -200,12 +199,6 @@ impl World {
             if n < 30 && s.held && s.heat <= 200 && s.stuff.row().tinder > 0. && near.iter().any(|j| h.body.skin.get(*j as usize).is_some_and(|o| !o.held)) { h.body.light(i); n += 1; }
         }
         true
-    }
-    /// A kick with one up is a harder one.
-    pub(crate) fn shield_kicks(&mut self, m: &mut Mob, angle: f32) {
-        if !self.player.guards() || m.mode == Mode::Dead || m.kind == crate::map::MobKind::Keeper || m.rooted() { return; }
-        (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, angle.cos() * KICKS, angle.sin() * KICKS, 0.3, &self.sim.walk);
-        if m.mode == Mode::Stagger { m.timer += KICKS_FOR; }
     }
 
     // ------------------------------------------------------------ up and down, and burning

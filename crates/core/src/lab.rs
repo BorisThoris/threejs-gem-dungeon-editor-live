@@ -406,7 +406,7 @@ impl World {
     pub fn lab_strikes(&mut self, from: (f32, f32), on: (f32, f32), pitch: f32, kick: bool) {
         let was = (self.player.x, self.player.y, self.player.face, self.sim.pitch);
         (self.player.x, self.player.y, self.player.face, self.sim.pitch) = (from.0, from.1, (on.1 - from.1).atan2(on.0 - from.0), pitch);
-        self.strike(kick);
+        if kick { self.kicks(); } else { self.strike(); }
         (self.player.x, self.player.y, self.player.face, self.sim.pitch) = was;
     }
     /// So much of a stuff in the store, and an edge of it, or something it is wet with, on the weapon in hand.

@@ -199,7 +199,7 @@ pub(super) fn arrived(h: &mut Habits, w: &World, e: &Errand, i: &mut Input) {
         Piece::Body => {
             // Off a slab, the first that there is; it goes in the arm if it can.
             if let Some((x, y)) = (0..3).find(|k| w.slab.heaps[*k].is_some()).and_then(|k| w.slab_spot(k)).filter(|_| w.slab.thing == Some(e.id as usize)) { i.aim = Some(toward(w, x, y)); i.pitch = -0.3; press(h, w, e, "Take", i); }
-            else { press(h, w, e, if w.player.limbs.of(crate::limbs::Place::Hands).is_some() { "Fill" } else { "Put" }, i); }
+            else { press(h, w, e, if w.player.limbs.of(crate::limbs::Place::Legs).is_some() { "Fill" } else { "Put" }, i); }
         }
         Piece::Suit => { step_up(w, e, 0.5, i); press(h, w, e, "P", i); }
         Piece::Dip => {

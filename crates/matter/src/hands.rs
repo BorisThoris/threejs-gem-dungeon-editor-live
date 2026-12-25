@@ -162,7 +162,7 @@ fn swing(keys: &[Hold; 7], act: Act, t: f32) -> Hold {
 }
 
 /// How a figure is moved so that a hand keeps to its corner of the screen, there to be seen from two units off.
-pub fn place(f: Figure) -> V { v(0.70, match f { Figure::ArmLantern => -0.52, Figure::LegKick => -0.10, Figure::ArmShield => -0.40, Figure::ArmPistol | Figure::ArmBlunderbuss => 0.15, _ => 0.52 }, -0.29) }
+pub fn place(f: Figure) -> V { v(0.70, match f { Figure::ArmLantern => -0.52, Figure::LegKick => 0.04, Figure::ArmShield => -0.40, Figure::ArmPistol | Figure::ArmBlunderbuss => 0.15, _ => 0.52 }, -0.29) }
 
 pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     let step = if act == Act::Walk { let (s, c) = (t * TAU).sin_cos(); v(0., 0.014 * s, 0.010 * c * c) } else { V::default() };
@@ -241,33 +241,41 @@ fn gun(m: &mut Model, big: bool, act: Act, t: f32) {
     forearm(m, p + own.go(v(-0.105, -0.07, -0.028)), v(1.05, -0.62, -0.85) + (p - v(1.2, -0.05, 0.)) * 0.4);
 }
 
-/// The left hand, open: heel first, fingers spread. It waits out of sight.
+const LEATHERS: Mat = mat(LEATHER).up(-1.0).pat(worn);
+const SOLE: Mat = mat(BLACK).up(0.8);
+/// The right leg, sole first: the knee comes up into sight, and the boot goes out from under it. It waits out of sight.
 fn kick(m: &mut Model, act: Act, t: f32) {
-    const LOW: (V, V, f32) = (v(0.90, -0.50, -1.00), v(0.25, 0.30, 0.90), 0.2);
-    let keys = [LOW, (v(1.00, -0.44, -0.34), v(0.25, 0.30, 0.90), 0.3), (v(1.20, -0.30, -0.24), v(0.05, 0.20, 0.95), 0.7), (v(1.55, -0.06, -0.13), v(-0.28, 0.08, 0.95), 1.0), (v(1.50, -0.07, -0.15), v(-0.20, 0.10, 0.95), 0.9), (v(1.15, -0.32, -0.32), v(0.10, 0.26, 0.92), 0.4), LOW];
+    // The ankle, the knee, and which way the toes point.
+    const LOW: (V, V, V) = (v(0.70, 0.34, -1.55), v(0.45, 0.34, -1.10), v(0.9, 0.1, 0.3));
+    let keys = [LOW, (v(0.92, 0.26, -0.98), v(0.70, 0.40, -0.62), v(0.80, 0.20, 0.50)), (v(0.98, 0.18, -0.66), v(0.64, 0.42, -0.54), v(0.50, 0.38, 0.85)), (v(1.46, 0.02, -0.16), v(0.86, 0.36, -0.52), v(0.12, 0.50, 1.)),
+        (v(1.40, 0.03, -0.22), v(0.84, 0.36, -0.55), v(0.18, 0.48, 1.)), (v(0.95, 0.22, -0.80), v(0.66, 0.40, -0.66), v(0.65, 0.25, 0.7)), LOW];
     let (i, u) = if act == Act::Attack { beat(t, 6, 3) } else { (0, 0.) };
     let (a, b) = (keys[i], keys[i + 1]);
-    let (at, tip, fan) = (a.0.lerp(b.0, u), a.1.lerp(b.1, u), lerp(a.2, b.2, u));
-    // Fingers up z, palm ahead towards x, thumb to the right.
-    let g = aim(tip, v(1., 0.15, 0.));
-    m.on(Zone::ArmL).within(at, g, |m| {
-        m.put(GLOVE, block(0.050, 0.105, 0.105, 0.045), v(0., 0., 0.02)).join_limb(0.05, GLOVE, v(0., 0., -0.05), v(-0.01, 0., -0.14), 0.080, 0.070);
-        // Lapped plates over the back of the hand.
-        for i in 0..3 { let z = -0.045 + 0.058 * i as f32; m.turn(GUARD.up(0.15 * i as f32), block(0.018, 0.088, 0.038, 0.014), v(-0.050, 0., z), pitch(-0.14)); for y in [-0.066, 0.066] { m.put(BRASS, orb(0.012), v(-0.070, y, z)); } }
-        m.wear(|m| for i in 0..3 { let z = -0.070 + 0.066 * i as f32; m.turn(DULL.up(0.2 * i as f32), block(0.016, 0.108, 0.044, 0.014), v(-0.092, 0., z), pitch(-0.14)).join_turn(0., RIM, block(0.018, 0.108, 0.007, 0.005), v(-0.098, 0., z + 0.040), pitch(-0.14)); });
-        for i in 0..4 {
-            let u = i as f32 - 1.5;
-            let (a, l) = (u * 0.17 * fan, [0.185, 0.215, 0.20, 0.16][3 - i]);
-            let base = v(-0.005, 0.054 * u, 0.115);
-            let d = |t: f32, curl: f32| v(curl, a.sin() * t, a.cos() * t);
-            let (b, c) = (base + d(l * 0.48, -0.016), base + d(l, 0.020 + 0.05 * (1. - fan)));
-            m.limb(GLOVE.up(0.1), base, b, 0.031, 0.028).join_limb(0.010, GLOVE.up(0.1), b, b.lerp(c, 0.55), 0.028, 0.026).join_limb(0.004, TIP, b.lerp(c, 0.55), c, 0.0225, 0.016);
-            m.put(GUARD.up(0.5), ball(0.020, 0.030, 0.030), base + v(-0.030, 0., 0.005)).put(GUARD.up(0.2), ball(0.016, 0.025, 0.034), base.lerp(b, 0.62) + v(-0.028, 0., 0.));
-        }
-        let (a, b, c) = (v(0.01, 0.085, -0.02), v(0.015, 0.165 + 0.02 * fan, 0.055), v(0.025, 0.190 + 0.045 * fan, 0.135));
-        m.limb(GLOVE, a, b, 0.044, 0.033).join_limb(0.01, GLOVE, b, b.lerp(c, 0.5), 0.031, 0.029).join_limb(0.004, TIP, b.lerp(c, 0.5), c, 0.025, 0.018);
+    let (at, knee, toe) = (a.0.lerp(b.0, u), a.1.lerp(b.1, u), a.2.lerp(b.2, u));
+    m.on(Zone::LegR);
+    // Toes up z, the sole ahead towards x.
+    m.within(at, aim(toe, v(1., 0., -0.4)), |m| {
+        m.put(LEATHERS, block(0.105, 0.114, 0.158, 0.075), v(0.045, 0., 0.112)).join_limb(0.05, LEATHERS, v(0.045, 0., 0.195), v(0.068, 0., 0.398), 0.114, 0.093).join(0.05, LEATHERS, orb(0.132), v(0.015, 0., -0.045));
+        // Welt, sole and heel, with nails in both.
+        m.put(SOLE.up(0.6), block(0.018, 0.129, 0.307, 0.045), v(0.147, 0., 0.173)).join(0., SOLE, block(0.021, 0.117, 0.292, 0.045), v(0.177, 0., 0.177)).join(0., SOLE.up(-0.5), block(0.045, 0.114, 0.099, 0.030), v(0.198, 0., -0.060));
+        for (y, z) in [(-0.060, 0.150), (0.060, 0.150), (-0.068, 0.270), (0.068, 0.270), (0., 0.375), (-0.060, -0.075), (0.060, -0.075)] { m.put(GUARD.up(0.8), orb(0.019), v(if z < 0. { 0.243 } else { 0.198 }, y, z)); }
+        // A cap of iron over the toes, and two straps over the instep.
+        m.put(GUARD, ball(0.111, 0.120, 0.090), v(0.045, 0., 0.393));
+        for z in [0.083, 0.203] { m.join(0., mat(LEATHER).up(0.5), block(0.117, 0.126, 0.021, 0.045), v(0.033, 0., z)).put(BRASS, block(0.018, 0.036, 0.030, 0.009), v(-0.087, 0.030, z)); }
+        m.wear(|m| for i in 0..3 { let z = 0.045 + 0.112 * i as f32; m.turn(DULL.up(0.2 * i as f32), block(0.027, 0.111, 0.069, 0.021), v(-0.099 + 0.016 * i as f32, 0., z), pitch(0.12)).join_turn(0., RIM, block(0.030, 0.111, 0.011, 0.007), v(-0.105 + 0.016 * i as f32, 0., z + 0.060), pitch(0.12)); });
     });
-    forearm(m, at + g.go(v(-0.01, 0., -0.12)), v(0.95, -0.50, -0.85) + v(0., 0., (at.2 + 0.34).min(0.)));
+    let (d, long) = (knee - at, (knee - at).len());
+    m.within(at, aim(d, v(0., 0., 1.)), |m| {
+        // The shaft of the boot, turned down at the top, and breeches out of it.
+        m.limb(LEATHERS, v(0., 0., 0.), v(0., 0., long * 0.60), 0.120, 0.168).join(0.01, LEATHERS.up(0.7), Shape::Ring(0.168, 0.036), v(0., 0., long * 0.60));
+        for k in 0..4 { let z = 0.090 + long * 0.13 * k as f32; m.join(0., mat(LEATHER).up(0.5), Shape::Ring(0.126 + 0.012 * k as f32, 0.015), v(0., 0., z)); }
+        m.limb(SLEEVE, v(0., 0., long * 0.55), v(0., 0., long), 0.168, 0.203);
+        for k in 0..3 { m.join_turn(0.04, SLEEVE.up(0.2), Shape::Ring(0.168 + 0.009 * k as f32, 0.033), v(0., 0., long * (0.68 + 0.13 * k as f32)), pitch(0.25 * (hash(k + 3) - 0.5))); }
+        // A greave down the shin.
+        m.wear(|m| { m.put(DULL, block(0.030, 0.144, long * 0.30, 0.028), v(0.232, 0., long * 0.36)).join(0., RIM, block(0.036, 0.150, 0.015, 0.009), v(0.234, 0., long * 0.66)).join(0., RIM, block(0.014, 0.018, long * 0.28, 0.009), v(0.266, 0., long * 0.36)); });
+    });
+    m.limb(SLEEVE, knee, v(0.10, 0.50, -1.15), 0.200, 0.250).join(0.05, SLEEVE.up(0.2), orb(0.205), knee);
+    m.wear(|m| { m.put(DULL.up(0.4), ball(0.150, 0.160, 0.050), knee + v(0.050, 0., 0.255)); });
 }
 
 /// On the left arm, seen from behind: the bar in the fist, and boards and iron round it.

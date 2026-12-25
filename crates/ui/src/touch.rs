@@ -79,7 +79,7 @@ impl Ui {
         let at = |dx: f32, dy: f32| (cw - dx, floor - dy);
         let can_use = w.prompt.as_ref().is_some_and(|p| p.ok);
         for (what, (x, y), icon, live) in [
-            (Touch::Attack, at(70., 66.), Icon::Sword, true), (Touch::Use, at(26., 90.), Icon::Hand, can_use), (Touch::Kick, at(26., 44.), Icon::Fist, true),
+            (Touch::Attack, at(70., 66.), Icon::Sword, true), (Touch::Use, at(26., 90.), Icon::Hand, can_use), (Touch::Kick, at(26., 44.), Icon::Kick, true),
             (Touch::Run, at(70., 22.), Icon::Boot, true), (Touch::Lamp, at(70., 112.), Icon::Lamp1, true), (Touch::Bar, at(114., 88.), Icon::Kit, w.player.kits > 0),
             (Touch::Next, at(114., 42.), Icon::Turn, w.player.weapons.len() > 1),
             (Touch::Power, at(158., 66.), crate::strip::power_icon(w), self.power.ready(w)),

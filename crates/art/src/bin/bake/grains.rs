@@ -74,7 +74,7 @@ fn arms(dir: &Path, f: Figure) {
 /// Eight sides, a row of moments, one half eaten, stumps, and what it looks like from across a room.
 pub fn sheet(dir: &Path, name: &str) {
     let f = *Figure::ALL.iter().find(|f| format!("{f:?}") == name).unwrap_or_else(|| panic!("no figure called {name}"));
-    if name.starts_with("Arm") { return arms(dir, f); }
+    if name.starts_with("Arm") || name.starts_with("Leg") { return arms(dir, f); }
     let mut parts = vec![];
     let acts: &[(Act, f32)] = match f {
         Figure::Warden | Figure::Keeper | Figure::Reaper => &[(Act::Walk, 0.1), (Act::Walk, 0.6), (Act::Attack, 0.4), (Act::Attack, strike(f) - 0.03), (Act::Attack, strike(f)), (Act::Stagger, 0.5), (Act::Dead, 0.4), (Act::Dead, 1.)],
@@ -84,7 +84,7 @@ pub fn sheet(dir: &Path, name: &str) {
         Figure::Harrier => &[(Act::Idle, 0.), (Act::Idle, 0.5), (Act::Dive, 0.), (Act::Down, 0.5), (Act::Dead, 1.)],
         Figure::Crown => &[(Act::Attack, 0.45), (Act::Attack, 0.55), (Act::Cast, 0.45), (Act::Cast, 0.6), (Act::Dive, 0.4), (Act::Dive, 0.6), (Act::Stagger, 0.5), (Act::Dead, 1.)],
         Figure::Bat => &[(Act::Idle, 0.), (Act::Fly, 0.), (Act::Fly, 0.5)],
-        Figure::Vagrant | Figure::Robber | Figure::Ratcatcher | Figure::Courier | Figure::Pilgrim => &[(Act::Dead, 0.3), (Act::Dead, 1.)],
+        Figure::Vagrant | Figure::Robber | Figure::Ratcatcher | Figure::Courier | Figure::Pilgrim => &[(Act::Kick, 0.2), (Act::Kick, 0.36), (Act::Kick, 0.5), (Act::Kick, 0.75), (Act::Dead, 0.3), (Act::Dead, 1.)],
         Figure::Rat | Figure::Louse | Figure::Stoat | Figure::Olm | Figure::Chiton => &[(Act::Walk, 0.), (Act::Walk, 0.5)],
         Figure::Toad => &[(Act::Under, 0.)],
         Figure::Smith | Figure::Lamplighter | Figure::Watcher => &[(Act::Walk, 0.1), (Act::Walk, 0.6), (Act::Kneel, 0.1), (Act::Kneel, 0.6), (Act::Kneel, 0.72), (Act::Sleep, 0.), (Act::Stagger, 0.3), (Act::Down, 0.5)],

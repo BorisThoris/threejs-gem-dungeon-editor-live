@@ -27,11 +27,50 @@ pub const CHARGES_PRICE: i32 = 1;
 pub const CHARGES_BOX: i32 = 4;
 pub const HURT_GRACE: f32 = 1.5;
 pub const USE_REACH: f32 = 1.35;
+/// The kick: see `core::kick`. Speeds are in tiles a second, weights in grains of stone.
 pub mod kick {
+    /// How far the boot comes, in tiles, and how far to the side, in degrees.
     pub const REACH: f32 = 2.1;
     pub const ARC: f32 = 75.;
-    pub const WINDUP: f32 = 0.12;
+    /// Of two it could meet it takes the one in front: a radian aside counts as so many tiles further off.
+    pub const ASIDE: f32 = 1.6;
+    /// Seconds until it lands, until both feet are down again, and from landing until the next.
+    pub const WINDUP: f32 = 0.2;
+    pub const LASTS: f32 = 0.55;
     pub const RECOVERY: f32 = 1.4;
+    /// How much of a walk is left while it is on its way, and once it has landed.
+    pub const STEPS_IN: f32 = 0.8;
+    pub const STANDS: f32 = 0.12;
+    /// How fast it comes in, and how much of what comes back the other leg holds, on plain ground.
+    pub const LEG: f32 = 12.;
+    pub const BRACE: f32 = 4.5;
+    /// Thrown back faster than this one staggers, so many seconds for each tile a second over it.
+    pub const REELS_AT: f32 = 2.5;
+    /// How fast whoever is struck in the middle of one is thrown back, and for how long they stagger.
+    pub const CAUGHT: f32 = 5.;
+    pub const CAUGHT_FOR: f32 = 0.6;
+    /// How far under the line of sight it lands, and no higher than this over the ground.
+    pub const DROPS: f32 = 0.55;
+    pub const HIGHEST: f32 = 1.3;
+    /// How much of what it sends somebody with bends them where it landed.
+    pub const BENDS: f32 = 0.35;
+    /// And what whoever is kicked takes up standing, if their feet were as far out as their middle is high; and how little hold
+    /// there is on one leg.
+    pub const HOLDS_OUT: f32 = 10.;
+    pub const ON_ONE_LEG: f32 = 0.35;
+    /// Nearer than this a wall is kicked, and kicks back.
+    pub const AT_A_WALL: f32 = 0.9;
+    /// How much of its speed a body loses on plain ground, a second; slower than this it lies still. How near two of them meet.
+    pub const SLOWS: f32 = 9.;
+    pub const STOPS: f32 = 1.;
+    pub const MEETS: f32 = 0.6;
+    /// Being stopped by a wall or by somebody: what is not felt, and seconds of stagger for each unit over it. It is met with the
+    /// back and the head, not with the feet, so it takes less than a fall does: the square of the speed that costs nothing yet, and
+    /// how much more of it costs a heart.
+    pub const FEELS_IT: f32 = 2.;
+    pub const STAGGERS: f32 = 0.12;
+    pub const TAKES_NONE: f32 = 16.;
+    pub const A_HEART: f32 = 40.;
 }
 pub const SWIFT: f32 = 1.5;
 pub const MIRE: f32 = 0.75;
@@ -1102,7 +1141,7 @@ pub mod wounds {
     pub const SHAKEN: f32 = 0.35;
     pub const NUMB: f32 = 0.2;
     pub const WAVERS: f32 = 0.14;
-    /// Burnt hands are longer about the next kick.
+    /// Burnt skin is longer about the next kick.
     pub const SORE: f32 = 0.6;
     /// Steps between two drops, and how much of a cell one is.
     pub const DRIP_EVERY: u32 = 24;
@@ -1135,7 +1174,7 @@ pub mod limbs {
     pub const MENDS_UNDER: f32 = 0.75;
     /// How much further the player is heard for a limb as heavy as a whole one of iron.
     pub const CLANKS: f32 = 0.25;
-    /// The harm a fist does for each time it is as heavy as stone, and at the most.
+    /// The harm a foot does for each time it is as heavy as stone, and at the most.
     pub const FIST: f32 = 0.7;
     pub const FIST_MOST: i32 = 3;
     /// The share of a limb that a blow of a sword's weight takes off it if it were as soft as flesh; and how much more off what
@@ -1251,9 +1290,7 @@ pub mod shields {
     pub const STANDS: f32 = 0.35;
     /// How much of an arm holds one up.
     pub const HOLDS: f32 = 0.4;
-    /// How much further a kick goes behind one, in tiles, and how much longer it is felt. Seconds after a blow is stopped.
-    pub const KICKS: f32 = 0.9;
-    pub const KICKS_FOR: f32 = 0.6;
+    /// Seconds after a blow is stopped.
     pub const SPARES: f32 = 0.3;
     /// How far it turns to the side when it is down.
     pub const SIDE_TURN: f32 = 1.2;
@@ -1527,10 +1564,10 @@ pub mod beings {
 pub mod wares {
     /// How many times as far a stuff goes with the hook.
     pub const HOOK_GOES: u16 = 2;
-    /// A kick with the glove: how far ahead the cold is, how far about that place it goes, and how many seconds of cold it is.
-    pub const GLOVE_REACH: f32 = 1.3;
-    pub const GLOVE_WIDE: f32 = 1.1;
-    pub const GLOVE_SECS: f32 = 20.;
+    /// A kick with the drowned man's boot: how far ahead the cold is, how far about that place it goes, and how many seconds of cold it is.
+    pub const BOOT_REACH: f32 = 1.3;
+    pub const BOOT_WIDE: f32 = 1.1;
+    pub const BOOT_SECS: f32 = 20.;
     /// How far off a blow with the pommel puts its spark, and how far about it what is brittle splits.
     pub const FLINT_REACH: f32 = 1.1;
     pub const SPLIT_REACH: f32 = 1.1;

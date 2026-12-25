@@ -24,9 +24,9 @@ fn brittle(w: &World) -> usize { w.mobs[0].body.skin.iter().filter(|s| s.held &&
 /// As near the wall ahead as a blade needs.
 fn to_wall(w: &mut World) { let d = nav::ray(&w.floor, 9.5, 8.5, UP, 20.); at(w, 9.5, 8.5 - d + 0.7); }
 
-// ------------------------------------------------------------ the glove
+// ------------------------------------------------------------ the boot
 #[test]
-fn a_kick_with_the_glove_is_cold_and_a_kick_is_not() {
+fn a_kick_with_the_boot_is_cold_and_a_kick_is_not() {
     for (relics, cold) in [(&[Relic::Glove][..], true), (&[], false)] {
         // Fire.
         let mut w = with(relics);
@@ -62,7 +62,7 @@ fn a_kick_with_the_glove_is_cold_and_a_kick_is_not() {
     }
 }
 #[test]
-fn the_glove_reaches_as_far_as_a_hand_and_no_further() {
+fn the_boot_reaches_as_far_as_a_leg_and_no_further() {
     let mut w = with(&[Relic::Glove]);
     w.lab_light(9.5, 4.5);
     w.lab_pour(Stuff::Water, 6.5, 8.5);
@@ -193,10 +193,10 @@ fn cold_iron_splits_what_the_cold_has_hold_of() {
         // The iron; what is quilted under it is not brittle.
         w.mobs[0].body.plated
     };
-    let (both, glove) = (worn(&[Relic::Glove, Relic::Flint], true), worn(&[Relic::Glove], true));
+    let (both, boot) = (worn(&[Relic::Glove, Relic::Flint], true), worn(&[Relic::Glove], true));
     let (warm, plain) = (worn(&[Relic::Glove, Relic::Flint], false), worn(&[], false));
     assert_eq!(both, 0, "every brittle plate");
-    assert!(glove > 100 && warm > 100 && warm.abs_diff(plain) < 60, "glove alone leaves {glove}, a warm guard keeps {warm} of {plain}");
+    assert!(boot > 100 && warm > 100 && warm.abs_diff(plain) < 60, "boot alone leaves {boot}, a warm guard keeps {warm} of {plain}");
 }
 #[test]
 fn cold_iron_breaks_a_frozen_door_down() {

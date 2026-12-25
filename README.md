@@ -13,10 +13,10 @@ WebAssembly for the browser (WebGPU, or WebGL 2 where there is none).
 | --- | --- | --- |
 | Move, dash | WASD, Shift | left stick, LB |
 | Look | mouse | right stick |
-| Attack, kick | left click or Space, right click or Q | RT, LT |
+| Attack, kick | left click or Space, right click or F | RT, LT |
 | Next weapon | R or the wheel | Y |
 | Use, take, read, pay | E | A |
-| Raise or lower the lantern | F | X |
+| Raise or lower the lantern | Q | X |
 | Bar a doorway | B | B |
 | Belt | 1 to 4 | d-pad |
 | Satchel, map, pause | I, Tab, Esc | Back, right stick click, Start |

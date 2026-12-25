@@ -298,7 +298,8 @@ pub enum Act { #[default] Idle, Walk, Attack, Stagger, Dead, /// A heap that has
     Dive, Down, /// Toad, in the water.
     Under, /// Bat.
     Stir, Fly, /// Chest, lid up; spikes, out of the floor.
-    Open }
+    Open, /// Whoever goes down, with a boot.
+    Kick }
 
 /// Puts a figure together as it is at one moment. The same shapes in the same order, whatever it is doing.
 pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
@@ -464,6 +465,7 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
         (Cast, ArmLantern) => (0.3, false),
         (Cast, ArmShield) => (0.3, false),
         (Attack, _) => (if matches!(f, Bonehand | Ironhand | Husk) { 0.6 } else { 0.5 }, false),
+        (Kick, _) => (0.55, false),
         (Rise | Open, _) => (if act == Rise { 0.5 } else { 0.25 }, false),
         (Dead, Warden) => (0.75, false),
         (Dead, Crown) => (1., false),

@@ -243,7 +243,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         WSpear => { m.within(v(-0.16, 0.05, 0.26), aim(v(0.8, 0., 0.42), SOUTH), spear); }
         WPick => { m.within(v(-0.14, 0.05, 0.10), aim(v(0.62, 0., 0.7), v(0.7, 0., -0.6)), crate::foes::pick); }
         WAxe => { m.within(v(-0.20, 0.05, 0.10), aim(v(0.62, 0., 0.7), v(0.7, 0., -0.6)), axe); }
-        // Relics: an assayer's token, a gleaner's hook, a drowned man's glove, a flint pommel, a folded letter, a company seal.
+        // Relics: an assayer's token, a gleaner's hook, a drowned man's boot, a flint pommel, a folded letter, a company seal.
         RChit => { m.turn(BRASS, Shape::Cyl(0.21, 0.035, 0.015), v(0., 0., 0.23), roll(0.9)).join_turn(0., BRASS.up(-1.4), Shape::Ring(0.15, 0.022), v(0., 0.035, 0.255), roll(0.9)).cut_turn(SHADE, block(0.05, 0.05, 0.2, 0.), v(0., 0., 0.23), roll(0.9)); }
         RHook => {
             // Straw caught on the point of it.
@@ -253,14 +253,14 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             for (x, z) in [(-0.22, 0.16), (-0.13, 0.12), (-0.18, 0.10)] { m.limb(mt(GOLD, 0.6).thin(), at(3.), v(x, 0.03, z), 0.012, 0.010); }
         }
         RGlove => {
-            // Held up by nobody, stiff with ice, and still wet.
+            // One boot, stiff with ice, and still wet. The toes point to the right.
             let c = mt(LEATHER, -0.6).pat(|p| if (p.2 * 9. + p.0 * 4.).sin() > 0.8 { 0.9 } else { 0. });
             let ice = mt(GEM, 0.2).glow(0.1);
-            m.put(c.up(-0.4), Shape::Cone(0.15, 0.11, 0.08), v(0., 0., 0.09)).join(0.04, c, block(0.115, 0.06, 0.09, 0.04), v(0., 0., 0.25));
-            for (x, tip, z) in [(-0.09, -0.12, 0.46), (-0.03, -0.035, 0.51), (0.03, 0.04, 0.50), (0.09, 0.115, 0.44)] { m.join_limb(0.015, c, v(x, 0., 0.31), v(tip, 0.01, z), 0.033, 0.028); }
-            m.join_limb(0.03, c, v(0.09, 0.02, 0.20), v(0.20, 0.04, 0.33), 0.042, 0.032);
-            for (x, z, long) in [(-0.13, 0.05, 0.10), (-0.05, 0.03, 0.06), (0.06, 0.04, 0.09), (0.13, 0.06, 0.07)] { m.limb(ice.thin(), v(x, 0.09, z + 0.03 + long * 0.3), v(x, 0.10, z - 0.01), 0.026, 0.008); }
-            for (x, z) in [(-0.12, 0.45), (-0.035, 0.50), (0.04, 0.49), (0.115, 0.43), (0.19, 0.32)] { m.dot(v(x, 0.04, z), SOUTH, 0x9cc4d6, 0.); }
+            m.put(c.up(-0.6), block(0.20, 0.075, 0.022, 0.015), v(0.045, 0., 0.03)).join(0., c.up(-0.6), block(0.055, 0.070, 0.030, 0.012), v(-0.10, 0., 0.025));
+            m.join(0.03, c, block(0.105, 0.068, 0.060, 0.050), v(0.055, 0., 0.10)).join(0.04, c, ball(0.095, 0.075, 0.062), v(0.170, 0., 0.095)).join_limb(0.05, c, v(-0.070, 0., 0.13), v(-0.085, 0., 0.44), 0.082, 0.105);
+            m.join(0.01, c.up(0.7), Shape::Ring(0.102, 0.024), v(-0.085, 0., 0.44)).join(0., BRASS, block(0.028, 0.012, 0.024, 0.006), v(0.02, 0.075, 0.145));
+            for (x, z, long) in [(-0.17, 0.43, 0.12), (-0.10, 0.42, 0.17), (-0.02, 0.43, 0.10), (0.15, 0.08, 0.06), (0.22, 0.09, 0.07)] { m.limb(ice.thin(), v(x, 0.09, z), v(x, 0.10, z - long), 0.026, 0.008); }
+            for (x, z) in [(-0.13, 0.33), (-0.05, 0.24), (0.06, 0.15), (0.19, 0.14), (0.10, 0.05)] { m.dot(v(x, 0.085, z), SOUTH, 0x9cc4d6, 0.); }
         }
         RFlint => {
             // The end of a sword with the sword taken out of it: a black stone in claws.

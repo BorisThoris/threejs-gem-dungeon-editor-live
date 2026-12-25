@@ -1,0 +1,238 @@
+//! The kick: a boot comes in as fast as a leg swings, with the weight of whoever stands behind it, and meets one thing.
+//!
+//! They share that speed out by what they weigh, as two lumps that meet do. So a rat flies, a guard goes over backwards, a golem
+//! hardly notices, and what of it does not go into them goes back into the kicker, less what the other leg can brace against. That
+//! is all: nothing here asks what kind of thing it is, and the boot itself does no harm. What they strike on the way does.
+//!
+//! Whoever is sent faster than feet go backwards is off them, and is moved by `flung_step` until the ground has stopped them, a wall
+//! has, or somebody who stood there. What they fall down, into or onto is seen to where that is seen to for everybody.
+
+use crate::ether::{Cut, parts};
+use crate::map::*;
+use crate::nav::{self, clear};
+use crate::sim::angle_gap;
+use crate::state::*;
+use crate::tuning::kick::*;
+use crate::tuning::{DT, EYE_H, building::WALL_REACH, noise};
+use gem_matter::V;
+
+/// What each goes away with, tiles a second: the one that was met, and the one that kicked. Nothing moves what weighs without end.
+pub fn shares(speed: f32, mine: f32, its: f32) -> (f32, f32) {
+    if !its.is_finite() { return (0., speed); }
+    let all = (mine + its).max(1.);
+    (speed * mine / all, speed * its / all)
+}
+/// How far that takes a body over plain ground, in tiles.
+pub fn carries(speed: f32) -> f32 { speed * speed / (2. * SLOWS) }
+/// What it is to be stopped at that speed, by something else than the feet: seconds of stagger, and hearts.
+pub fn stopped(speed: f32) -> (f32, f32) { ((speed - FEELS_IT).max(0.) * STAGGERS, (speed * speed - TAKES_NONE).max(0.) / A_HEART) }
+
+/// What it weighs for whoever would push it: what holds on to the ground, or is no more moved than that, without end.
+fn unmoved(m: &Mob) -> f32 { if m.rooted() || matches!(m.kind, MobKind::Keeper | MobKind::Crown) { f32::INFINITY } else { m.heft() } }
+
+/// The colour of what a body is mostly made of, as 0xRRGGBB: what dust off it looks like.
+fn shows(f: gem_matter::Figure, b: &crate::ether::Body) -> u64 {
+    let of = if b.skin.is_empty() { crate::groan::mostly(f) } else { b.mostly(f) };
+    let p = gem_matter::plan(f);
+    let (mut n, mut all) = (0u64, [0u64; 3]);
+    for s in p.slots.iter().step_by(7).filter(|s| s.stuff == of && !s.core) { n += 1; for (a, c) in all.iter_mut().zip(s.rgb) { *a += c as u64; } }
+    all.iter().fold(0, |a, c| a << 8 | c / n.max(1))
+}
+/// How much of a push it takes up standing, tiles a second: by how broad its feet are set against how high its middle is. A boulder
+/// of a thing hardly shifts, and what stands on two thin legs goes.
+fn braced(f: gem_matter::Figure) -> f32 {
+    use gem_matter::{Act, Figure, GRAIN};
+    static ALL: [std::sync::OnceLock<f32>; Figure::ALL.len()] = [const { std::sync::OnceLock::new() }; Figure::ALL.len()];
+    *ALL[f as usize].get_or_init(|| {
+        let mut parts = vec![];
+        gem_matter::pose(f, Act::Idle, 0., &mut parts);
+        let at: Vec<V> = gem_matter::plan(f).slots.iter().map(|s| parts[s.part as usize].put(s.at)).collect();
+        let low = at.iter().map(|q| q.2).fold(f32::MAX, f32::min);
+        let mid = at.iter().map(|q| q.2 - low).sum::<f32>() / at.len().max(1) as f32;
+        let foot = |of: fn(&V) -> f32| { let r = at.iter().filter(|q| q.2 < low + GRAIN * 3.).map(of); r.clone().fold(f32::MIN, f32::max) - r.fold(f32::MAX, f32::min) };
+        // Across and along: a push comes from anywhere.
+        if at.is_empty() { 0. } else { HOLDS_OUT * (foot(|q| q.0) + foot(|q| q.1)) * 0.25 / mid.max(0.1) }
+    })
+}
+
+impl World {
+    /// How a kick at that speed is shared with somebody who stands there on their feet.
+    fn shared(&self, speed: f32, mine: f32, m: &Mob) -> (f32, f32) {
+        let its = shares(speed, mine, unmoved(m)).0;
+        let its = if m.vz == 0. { (its - braced(m.figure()) * self.grips(m.x, m.y)).max(0.) } else { its };
+        (its, speed - its)
+    }
+    /// What is behind the boot, in grains of stone: all of the kicker, and a shield held in front.
+    fn weight_behind(&self) -> f32 {
+        let p = &self.player;
+        p.heft(self.delver) + p.gear.shield.as_ref().filter(|_| p.guards()).map_or(0., |b| crate::shards::weight(gem_matter::Figure::Shield, b))
+    }
+    /// How fast it comes in: a leg, and whatever way the kicker was going already.
+    fn boot_speed(&self, a: f32) -> f32 { LEG + (self.player.vx * a.cos() + self.player.vy * a.sin()).max(0.) }
+    /// How far a kick would take it over plain ground, from where nobody runs.
+    pub fn kick_sends(&self, m: &Mob) -> f32 { carries(self.shared(LEG, self.weight_behind(), m).0) }
+    /// How high over its feet it meets somebody so far off, going by where the kicker looks.
+    fn boot_high(&self, d: f32) -> f32 { (EYE_H + self.sim.pitch.tan() * d - DROPS).clamp(0.1, HIGHEST) }
+
+    /// Whom it meets: one, whoever is nearest to where the kicker looks.
+    fn kick_finds(&self) -> Option<usize> {
+        let p = &self.player;
+        let near = crate::tuning::falls::STRIKES;
+        self.mobs.iter().enumerate().filter(|(_, m)| m.fightable() && m.h <= 1.2 && (near.0..=near.1).contains(&(self.mob_above(m) + if self.floor.tall { m.h } else { 0. }))).filter_map(|(i, m)| {
+            let (dx, dy) = (m.x - p.x, m.y - p.y);
+            let d = dx.hypot(dy) - m.girth();
+            let off = angle_gap(dy.atan2(dx), p.face);
+            (d <= REACH && (d <= 0.3 || off <= ARC.to_radians() + m.girth() - 0.35) && clear(&self.floor, p.x, p.y, m.x, m.y, false)).then_some((i, d.max(0.) + off * ASIDE))
+        }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
+    }
+
+    /// The boot is where it was going.
+    pub(crate) fn kicks(&mut self) {
+        let (x, y, face) = (self.player.x, self.player.y, self.player.face);
+        // A foot of something heavier than flesh is a hammer besides, and lands like one.
+        let harm = self.stamp().unwrap_or(0);
+        let lit = self.stamp_sears();
+        // Where it landed and the colour of that, once that is known.
+        let mut landed = Event { kind: Ev::Kick, x, y, ..Default::default() };
+        self.noise(x, y, noise::SWING, true);
+        self.sim.fist = harm > 0;
+        let mut back = 0.;
+        let mut any = false;
+        if let Some(i) = self.kick_finds() {
+            any = true;
+            let mut mobs = std::mem::take(&mut self.mobs);
+            let m = &mut mobs[i];
+            let a = if gem_matter::bulky(m.figure()) { face } else { (m.y - y).atan2(m.x - x) };
+            let heavy = unmoved(m);
+            let (its, own) = self.shared(self.boot_speed(a), self.weight_behind(), m);
+            back = own;
+            let (id, at) = (m.id, V(m.x, m.y, m.z + m.h + self.boot_high((m.x - x).hypot(m.y - y))));
+            (landed.x, landed.y, landed.h) = (m.x - a.cos() * m.girth(), m.y - a.sin() * m.girth(), m.h + self.boot_high((m.x - x).hypot(m.y - y)));
+            landed.cells = shows(m.figure(), &m.body);
+            let cut = if harm > 0 { self.punches(a, m.z) } else { Cut::None };
+            self.sends_off(m, harm, a, its, cut);
+            // What did no harm lights nobody up.
+            if harm == 0 { m.hurt_until = self.time; }
+            self.cold_touch(m);
+            if harm > 0 { self.stamp_wets(m); }
+            if !parts(m.kind) { self.rang(m.figure()); }
+            if lit { self.kindle(m, 0.9); }
+            mobs.append(&mut self.mobs);
+            self.mobs = mobs;
+            // It bends where the boot is, and not where its middle is.
+            self.body_pushed(id, at, V(a.cos(), a.sin(), 0.) * (heavy.min(1e6) * its * BENDS));
+        }
+        any |= self.kick_furniture(harm, lit);
+        if !any { any = self.kick_dead(); }
+        if !any && !self.shard_kicked(REACH.min(1.4)) && !self.goods_struck(REACH.min(1.4), true) { self.heaves(REACH); }
+        if !any && harm > 0 { any = self.hew(harm, REACH.min(WALL_REACH), true); }
+        // Nothing gives in a wall, so all of it comes back.
+        if !any && nav::ray(&self.floor, x, y, face, WALL_REACH) < AT_A_WALL { (any, back) = (true, self.boot_speed(face)); }
+        self.events.push(landed);
+        if any { self.noise(x, y, noise::HIT, true); }
+        self.cold_hand();
+        self.sim.fist = false;
+        self.stamp_wears(any, REACH);
+        self.thrown_back(face, back);
+    }
+    /// What stands there and burns goes over; and a foot that is a hammer breaks what a hammer breaks. The nearest only.
+    fn kick_furniture(&mut self, harm: i32, lit: bool) -> bool {
+        let (x, y, face) = (self.player.x, self.player.y, self.player.face);
+        let far = |t: &Thing| (t.x - x).hypot(t.y - y);
+        let near = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && !crate::elder::is_elder(t.kind) && (is_alight(t) || harm > 0 && (is_breakable(t.kind) || lit && crate::ether::flammable(t.kind))))
+            .filter(|(_, t)| far(t) - 0.3 < REACH.min(2.) && angle_gap((t.y - y).atan2(t.x - x), face) < ARC.to_radians() && self.level_with_thing(t)).min_by(|a, b| far(a.1).total_cmp(&far(b.1))).map(|(i, _)| i);
+        let Some(i) = near else { return false };
+        let t = &self.floor.things[i];
+        let (tx, ty, hangs) = (t.x, t.y, !is_breakable(t.kind));
+        let a = (ty - y).atan2(tx - x);
+        if is_alight(t) { self.spill(i, a); }
+        else if lit && (self.ignite_by(tx, ty, 0., crate::blame::Spark::You) || hangs) {}
+        else { let cut = self.aimed_at(a, true, self.floor.foot_of(&self.floor.things[i])); self.lets_out(); self.chip(i, harm, a, cut); }
+        true
+    }
+    /// Somebody dead who lies there goes a little further.
+    fn kick_dead(&mut self) -> bool {
+        let (x, y, face) = (self.player.x, self.player.y, self.player.face);
+        let far = |o: &crate::lost::Lost| (o.at.0 - x).hypot(o.at.1 - y);
+        let near = self.lost.iter().filter(|o| o.limp.is_some() && far(o) < REACH.min(1.6) && (far(o) < 0.4 || angle_gap((o.at.1 - y).atan2(o.at.0 - x), face) < 0.8)).min_by(|a, b| far(a).total_cmp(&far(b)));
+        let Some((who, at, mass)) = near.map(|o| (o.owner, o.at, o.limp.as_ref().map_or(0., |l| l.mass()))) else { return false };
+        let (its, _) = shares(self.boot_speed(face), self.weight_behind(), mass);
+        self.body_pushed(who, at, V(face.cos(), face.sin(), 0.25) * (mass * its))
+    }
+    /// The kicker takes the rest of it, on one leg.
+    fn thrown_back(&mut self, a: f32, own: f32) {
+        let own = own - BRACE * self.grips(self.player.x, self.player.y);
+        if own <= 0. { return; }
+        let p = &mut self.player;
+        (p.vx, p.vy) = (p.vx - a.cos() * own, p.vy - a.sin() * own);
+        if own > REELS_AT { self.sim.reels_until = self.sim.reels_until.max(self.time + (own - REELS_AT) * STAGGERS); }
+    }
+    /// Struck with one foot in the air: there is nothing to stand against it with.
+    pub(crate) fn caught_kicking(&mut self, fx: f32, fy: f32) {
+        let a = (self.player.y - fy).atan2(self.player.x - fx);
+        (self.player.vx, self.player.vy) = (a.cos() * CAUGHT, a.sin() * CAUGHT);
+        self.sim.reels_until = self.sim.reels_until.max(self.time + CAUGHT_FOR);
+    }
+
+    /// Somebody is sent that way at that speed. What feet can catch they step back; anything faster takes them off their feet.
+    fn sends_off(&mut self, m: &mut Mob, harm: i32, a: f32, speed: f32, cut: Cut) {
+        let slips = m.slips;
+        self.wound(m, harm, a, carries(speed).max(0.05), cut);
+        if m.mode == Mode::Dead || speed <= crate::tuning::tumble::BACKS { return; }
+        m.slips = slips;
+        m.flung = (m.flung.0 + a.cos() * speed, m.flung.1 + a.sin() * speed);
+    }
+    /// It has been stopped short, from the side `a` points to.
+    fn stopped_by(&mut self, m: &mut Mob, a: f32, speed: f32) {
+        let (stagger, hearts) = stopped(speed);
+        if stagger <= 0. { return; }
+        self.emit(Ev::Land, m.x, m.y, speed);
+        self.noise(m.x, m.y, noise::HIT, false);
+        let (harm, left) = (crate::falls::harm_done(hearts), m.timer);
+        let (c, s) = (a.cos(), a.sin());
+        if harm > 0 { self.wound(m, harm, a, 0., Cut::Ball { eye: V(m.x + c * 0.6, m.y + s * 0.6, 1.), dir: V(-c, -s, 0.) }); }
+        if m.mode == Mode::Stagger { m.timer = m.timer.max(left) + stagger; }
+    }
+    /// One step of all who have been sent flying.
+    pub(crate) fn flung_step(&mut self, mobs: &mut [Mob]) {
+        for i in 0..mobs.len() {
+            let v = mobs[i].flung;
+            if v == (0., 0.) { continue; }
+            let m = &mut mobs[i];
+            if m.mode == Mode::Dead || m.gone || m.rooted() { m.flung = (0., 0.); continue; }
+            let was = (m.x, m.y);
+            let (fast, a) = (v.0.hypot(v.1), v.1.atan2(v.0));
+            if self.mob_slides(m, v.0 * DT, v.1 * DT, 0.3, false) {
+                m.flung = ((m.x - was.0) / DT, (m.y - was.1) / DT);
+                let lost = (v.0 - m.flung.0).hypot(v.1 - m.flung.1);
+                self.stopped_by(m, a, lost);
+                if m.mode == Mode::Dead { continue; }
+            }
+            // Nothing slows it in the air.
+            if m.vz == 0. {
+                let k = 1. - SLOWS * self.grips(m.x, m.y) * DT / fast;
+                m.flung = if fast * k < STOPS { (0., 0.) } else { (m.flung.0 * k, m.flung.1 * k) };
+            }
+            self.runs_into(mobs, i);
+        }
+    }
+    /// Whoever stands in the way of it takes over what is theirs of its speed, and each feels what changed for them.
+    fn runs_into(&mut self, mobs: &mut [Mob], i: usize) {
+        let (x, y, z, v, mine) = { let m = &mobs[i]; (m.x, m.y, m.z, m.flung, m.heft()) };
+        for j in 0..mobs.len() {
+            let o = &mobs[j];
+            let (dx, dy) = (o.x - x, o.y - y);
+            let d = dx.hypot(dy);
+            if i == j || !o.fightable() || o.h > 0.6 || (o.z - z).abs() > 1. || d > MEETS + o.girth() - 0.35 || d < 1e-4 { continue; }
+            let closing = ((v.0 - o.flung.0) * dx + (v.1 - o.flung.1) * dy) / d;
+            if closing < STOPS { continue; }
+            let (its, own) = self.shared(closing, mine, o);
+            let a = dy.atan2(dx);
+            self.sends_off(&mut mobs[j], 0, a, its, Cut::None);
+            self.stopped_by(&mut mobs[j], a + std::f32::consts::PI, its);
+            mobs[i].flung = (v.0 - a.cos() * own, v.1 - a.sin() * own);
+            self.stopped_by(&mut mobs[i], a, own);
+            return;
+        }
+    }
+}

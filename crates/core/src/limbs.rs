@@ -16,7 +16,7 @@ use gem_matter::bank::{ALIGHT, SEARING, acts, degrees, shines};
 use gem_matter::breaks::Breaks;
 use gem_matter::{Act, Figure, Meet, Part, Stuff, V, Zone, meet, plan, pose, yaw};
 
-/// Where in a body a stuff can take its place. `Hands` is the arm that holds no weapon: it kicks, and carries the lantern.
+/// Where in a body a stuff can take its place. `Hands` is the arm that holds no weapon: it carries the lantern, and the shield.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Place { Hands, Legs, Skin, Blood }
@@ -219,28 +219,26 @@ impl World {
         self.say(format!("The {} was brittle, and it is off at the shoulder. Your own arm is under it.", l.stuff.row().name));
     }
 
-    // ------------------------------------------------------------ what a fist is
-    /// What a kick does besides kicking: harm, by the weight behind the knuckles. None for a hand of flesh, or one no heavier.
-    pub fn fist(&self) -> Option<i32> {
-        // With a shield up it is the shield that lands.
-        if self.player.guards() { return None; }
-        let l = self.player.limbs.of(Place::Hands)?;
+    // ------------------------------------------------------------ what a foot is
+    /// What a kick does besides sending somebody off: harm, by the weight of the foot. None for one of flesh, or no heavier.
+    pub fn stamp(&self) -> Option<i32> {
+        let l = self.player.limbs.of(Place::Legs)?;
         let n = (l.stuff.weighs() * l.share() * FIST).round() as i32;
         (n > 0).then_some(n.min(FIST_MOST))
     }
-    pub(crate) fn fist_sears(&self) -> bool { !self.player.guards() && self.player.limbs.of(Place::Hands).is_some_and(|l| l.sears()) }
+    pub(crate) fn stamp_sears(&self) -> bool { self.player.limbs.of(Place::Legs).is_some_and(|l| l.sears()) }
     /// It lands along a line, and not as an edge does.
     pub(crate) fn punches(&self, angle: f32, ground: f32) -> Cut { self.aimed_at(angle, true, ground) }
     /// It went into somebody: what runs in them is on it now.
-    pub(crate) fn fist_wets(&mut self, m: &Mob) {
-        let (Some(sap), Some(l)) = (m.sap(), self.player.limbs.of(Place::Hands)) else { return };
-        if meet(sap, l.stuff) == Some((Meet::Eat, true)) { self.limb_eaten(Place::Hands, sap, WETTED); }
+    pub(crate) fn stamp_wets(&mut self, m: &Mob) {
+        let (Some(sap), Some(l)) = (m.sap(), self.player.limbs.of(Place::Legs)) else { return };
+        if meet(sap, l.stuff) == Some((Meet::Eat, true)) { self.limb_eaten(Place::Legs, sap, WETTED); }
     }
     /// The kick is over. What it was done with wears by it, and if it met nothing and was aimed at water, that cools it.
-    pub(crate) fn fist_wears(&mut self, any: bool, reach: f32) {
-        let Some(l) = self.player.limbs.of(Place::Hands).copied().filter(|_| !self.player.guards()) else { return };
-        if any { if l.stuff.breaks() != Breaks::Rings { self.limb_loses(Place::Hands, (TAKES as f32 * l.chips() * 0.5).ceil() as u16, false); } return; }
-        if let Some((x, y)) = self.floor_ahead(reach) && self.doused_at(x, y) { self.limb_quenched(Place::Hands, x, y); }
+    pub(crate) fn stamp_wears(&mut self, any: bool, reach: f32) {
+        let Some(l) = self.player.limbs.of(Place::Legs).copied() else { return };
+        if any { if l.stuff.breaks() != Breaks::Rings { self.limb_loses(Place::Legs, (TAKES as f32 * l.chips() * 0.5).ceil() as u16, false); } return; }
+        if let Some((x, y)) = self.floor_ahead(reach) && self.doused_at(x, y) { self.limb_quenched(Place::Legs, x, y); }
     }
 
     // ------------------------------------------------------------ warmth
@@ -256,17 +254,17 @@ impl World {
         self.steam(x, y);
         self.say(format!("It screams in the water. The {} is brittle now, for a while: let nothing heavy find it.", s.row().name));
     }
-    /// Whether the coals there would do anything for a hand that does not burn.
-    fn limb_heats(&self) -> Option<&Limb> { self.player.limbs.of(Place::Hands).filter(|l| holds_hot(l.stuff) && l.heat < SEARING as f32) }
-    /// What Use says of live coals to whoever has such a hand.
-    pub(crate) fn offers_coals(&self) -> Option<String> { self.limb_heats().map(|l| format!("Hold your {} hand in the coals", l.stuff.row().name)) }
+    /// Whether the coals there would do anything for a foot that does not burn.
+    fn limb_heats(&self) -> Option<&Limb> { self.player.limbs.of(Place::Legs).filter(|l| holds_hot(l.stuff) && l.heat < SEARING as f32) }
+    /// What Use says of live coals to whoever has such a foot.
+    pub(crate) fn offers_coals(&self) -> Option<String> { self.limb_heats().map(|l| format!("Hold your {} foot in the coals", l.stuff.row().name)) }
     pub(crate) fn hold_in_coals(&mut self) {
-        let Some(l) = &mut self.player.limbs.0[Place::Hands as usize] else { return };
+        let Some(l) = &mut self.player.limbs.0[Place::Legs as usize] else { return };
         l.heat = ALIGHT as f32;
         self.sees_to_fire();
         let (x, y) = (self.player.x, self.player.y);
         self.emit(Ev::BladeLit, x, y, 0.);
-        self.say("You feel nothing. It glows to the elbow, and will light what it touches.");
+        self.say("You feel nothing. It glows to the knee, and will light what it touches.");
     }
     /// Every so often: they cool, and the legs stand in whatever is there.
     pub(crate) fn limbs_step(&mut self) {
@@ -301,13 +299,13 @@ impl World {
     pub(crate) fn draws_charge(&self) -> bool { self.player.limbs.all().any(|(p, l)| p != Place::Blood && l.stuff.breaks() == Breaks::Rings) }
 
     // ------------------------------------------------------------ the mould
-    /// What the forge would make of the left arm, how many grains that takes and how much ether; and whether there is as much.
+    /// What the forge would make of the left leg, how many grains that takes and how much ether; and whether there is as much.
     pub fn moulds(&self) -> Option<(Stuff, u16, i32, bool)> {
         let p = &self.player;
-        let on = p.limbs.of(Place::Hands);
+        let on = p.limbs.of(Place::Legs);
         Stuff::ALL.into_iter().filter(|s| casts(*s)).find_map(|s| {
             let had = on.filter(|l| l.stuff == s).map_or(0, |l| l.left);
-            // Whoever has an arm of something else wears that one out first.
+            // Whoever has a leg of something else wears that one out first.
             if on.is_some_and(|l| l.stuff != s) || had as f32 > TAKES as f32 * MENDS_UNDER { return None; }
             let (n, ether) = (TAKES - had, (ETHER * (TAKES - had) as f32 / TAKES as f32).ceil() as i32);
             let has = p.craft.store.of(s);
@@ -315,7 +313,7 @@ impl World {
             (has >= n.min(TAKES / 4)).then_some((s, n, ether, has >= n && p.ether >= ether as f32))
         })
     }
-    /// What the table lists for the player's own body: at the forge a mould, and at any fire the hand that can be held in it.
+    /// What the table lists for the player's own body: at the forge a mould, and at any fire the foot that can be held in it.
     pub(crate) fn limb_jobs(&self, coals: bool) -> Vec<Job> {
         let fire = coals || self.target().is_some_and(|(t, _)| self.is_forge(t));
         let mut jobs = vec![];
@@ -326,18 +324,18 @@ impl World {
     pub(crate) fn offers_mould(&self) -> Option<(String, bool)> {
         let (s, n, ether, ok) = self.moulds()?;
         let name = s.row().name;
-        Some((if self.player.limbs.of(Place::Hands).is_some() { format!("Fill what is missing of your {name} arm ({n} {name}, {ether} ether)") } else if ok { format!("Put your left arm in the mould ({n} {name}, {ether} ether)") } else { format!("A mould as long as an arm. It would take {n} {name} and {ether} ether") }, ok))
+        Some((if self.player.limbs.of(Place::Legs).is_some() { format!("Fill what is missing of your {name} leg ({n} {name}, {ether} ether)") } else if ok { format!("Put your left leg in the mould ({n} {name}, {ether} ether)") } else { format!("A mould as long as a leg. It would take {n} {name} and {ether} ether") }, ok))
     }
     pub(crate) fn mould(&mut self) {
         let Some((s, n, ether, true)) = self.moulds() else { return };
         if !self.player.craft.store.spend(s, n) { return; }
         self.player.ether -= ether as f32;
         self.sees_to_fire();
-        let (new, x, y) = (self.player.limbs.of(Place::Hands).is_none(), self.player.x, self.player.y);
-        self.player.limbs.0[Place::Hands as usize] = Some(Limb { heat: SEARING as f32 - 1., ..Limb::new(s, TAKES) });
-        self.limb_said(Ev::LimbSets, Place::Hands, s, 1.);
+        let (new, x, y) = (self.player.limbs.of(Place::Legs).is_none(), self.player.x, self.player.y);
+        self.player.limbs.0[Place::Legs as usize] = Some(Limb { heat: SEARING as f32 - 1., ..Limb::new(s, TAKES) });
+        self.limb_said(Ev::LimbSets, Place::Legs, s, 1.);
         self.noise(x, y, crate::tuning::noise::SMASH, true);
-        if new { self.say(format!("It does not hurt for long. The arm is {}: it is heavy, it is loud, and it is yours.", s.row().name)); }
+        if new { self.say(format!("It does not hurt for long. The leg is {}: it is heavy, it is loud, and it is yours.", s.row().name)); }
     }
 
     /// For the lab: a place of that stuff, so much of a whole one. 0 for flesh.

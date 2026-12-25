@@ -72,7 +72,7 @@ fn middle(f: Figure) -> f32 {
     static ALL: [OnceLock<f32>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     *ALL[f as usize].get_or_init(|| {
         let (mut at, mut sum, mut n) = (vec![], 0., 0.);
-        // A hand that is only there to kick is nowhere to be seen until it does.
+        // A leg is nowhere to be seen until it does.
         for (act, t) in [(Do::Idle, 0.), (Do::Attack, 0.45)] {
             pose(f, act, t, &mut at);
             for s in &plan(f).slots {
@@ -163,7 +163,9 @@ impl Hands {
                 if shot < 0. { (Do::Idle, 0.) } else if shot < kick { (Do::Attack, shot / kick) } else { (Do::Open, ((shot - kick) / (info.recovery - kick).max(0.1)).min(1.)) }
             } else if t < info.windup { (Do::Attack, t / info.windup * 3. / 7.) } else { (Do::Attack, 3. / 7. + (t - info.windup) / info.recovery * 4. / 7.) };
         let kicking = p.act == Act::Kick;
-        let low = (1. - smooth(self.up)) * 0.45 + if kicking { smooth(p.act_t / kick::WINDUP) * 0.05 } else { 0. };
+        // What the hands hold sinks and swings out while the other end of the body is at work.
+        let kicked = if kicking { smooth(p.act_t / kick::WINDUP) * (1. - smooth((p.act_t - kick::WINDUP) / (kick::LASTS - kick::WINDUP))) } else { 0. };
+        let low = (1. - smooth(self.up)) * 0.45 + kicked * 0.10;
         let lit = p.blade_lit_until > time && !gun;
         let shift = V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low - sag);
         let (glow, hot) = (if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_heat(time) });
@@ -177,8 +179,8 @@ impl Hands {
         self.blaze.begin();
         if p.gear.blaze.lit != 0 && !gun { self.burns(f, p, cam, out, dt); }
 
-        // The lantern hangs from the other hand and swings a little behind it. A kick needs that hand, and so does loading a gun.
-        let busy = kicking || gun && act == Do::Open;
+        // The lantern hangs from the other hand and swings a little behind it. Loading a gun needs that hand.
+        let busy = gun && act == Do::Open;
         self.lamp += ((if p.lamp_up && !busy && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
         if self.lamp > 0. {
             let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, (self.still / span(Figure::ArmLantern, Do::Idle).0.max(0.1)).fract()) };
@@ -191,14 +193,19 @@ impl Hands {
         // The shield comes up where the lantern was, and is out of the way of the player's own blow.
         self.jolt = (self.jolt - dt * 5.).max(0.);
         if events.iter().any(|e| e.kind == Ev::Blocked && e.mob.is_none()) { self.jolt = 1.; }
-        let to = if p.gear.shield.is_none() || !p.left_hand_free() || busy && !kicking || p.act == Act::Dead { 0. } else if p.act == Act::Attack { 0.6 } else { 1. };
+        let to = if p.gear.shield.is_none() || !p.left_hand_free() || busy || p.act == Act::Dead { 0. } else if p.act == Act::Attack { 0.6 } else { 1. };
         self.shield += (to - self.shield).clamp(-dt * 5., dt * 5.);
         if p.gear.shield.is_none() { self.shield = 0.; }
         if self.shield > 0. {
-            let (act, u) = if kicking { (Do::Attack, (p.act_t / span(Figure::ArmShield, Do::Attack).0.max(0.1)).min(1.)) } else if self.shield < 1. { (Do::Cast, self.shield) } else { (Do::Idle, 0.) };
+            let (act, u) = if self.shield < 1. { (Do::Cast, self.shield) } else { (Do::Idle, 0.) };
             let shift = V(-0.12 * self.jolt * self.jolt, (-bx * 0.7 + sway.0 * 1.1) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.1 + sink) * k - 0.03 * self.jolt);
             out.held(Figure::ArmShield, self.arm(Figure::ArmShield, None, p, bled), act, u, shift, cam, 0., 0.);
-        } else if kicking { out.held(Figure::LegKick, self.arm(Figure::LegKick, None, p, bled), Do::Attack, (p.act_t / span(Figure::LegKick, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0., 0.); }
+        }
+        // It lands halfway through its own time, and when the rules say it does.
+        if kicking {
+            let u = if p.act_t < kick::WINDUP { p.act_t / kick::WINDUP * 0.5 } else { 0.5 + (p.act_t - kick::WINDUP) / (kick::LASTS - kick::WINDUP) * 0.5 };
+            out.held(Figure::LegKick, self.arm(Figure::LegKick, None, p, bled), Do::Attack, u.min(1.), V::default(), cam, 0., 0.);
+        }
     }
 }
 
