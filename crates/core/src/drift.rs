@@ -68,21 +68,23 @@ impl World {
     /// It has met something, or fell apart where it lay. As much flies as was pressed into it, by how much of it is still there.
     pub(crate) fn ball_bursts(&mut self, l: &Lost, hard: bool) {
         let n = (BALL as f32 * l.body.left as f32 / l.body.skin.len().max(1) as f32).round() as u32;
+        if self.tub_takes(l.at.0, l.at.1, n) { return; }
         let (x, y) = self.within(l.at.0, l.at.1);
-        if self.tub_takes(x, y, n) { return; }
         if hard { for m in &mut self.mobs { if m.fightable() && m.mode != Mode::Sleep && (m.x - x).hypot(m.y - y) < m.girth() + NEAR && m.girth() < HEAVY { m.reel(STINGS); } } }
-        let high = (l.at.2 - self.floor.ground_at(x, y)).max(0.05);
+        let high = l.at.2.max(0.05);
         for k in 0..n {
             let (a, b) = (whim(l.id as usize, k as usize) * std::f32::consts::TAU, whim(l.id as usize, k as usize + 977));
             self.free(Grain::dust(x, y, high, (a.cos() * SPLASHES * b, a.sin() * SPLASHES * b, SPLASHES * (1. - b)), Stuff::Ice, WHITE));
         }
         if hard { self.noise(x, y, crate::tuning::noise::WALK, true); }
     }
-    /// The tub that is so high over the ground there, or lower.
-    pub(crate) fn tub_at(&self, x: f32, y: f32, high: f32) -> Option<usize> { self.floor.things.iter().position(|t| !t.gone && t.kind == ThingKind::Tub && high < RIM && (t.x - x).hypot(t.y - y) < TUB) }
+    /// Whether a tub stands on that tile.
+    pub(crate) fn over_tub(&self, x: f32, y: f32) -> bool { self.floor.things.iter().any(|t| !t.gone && t.kind == ThingKind::Tub && self.floor.idx(t.x, t.y) == self.floor.idx(x, y)) }
+    /// The tub that is open there.
+    fn tub_at(&self, x: f32, y: f32) -> Option<usize> { self.floor.things.iter().position(|t| !t.gone && t.kind == ThingKind::Tub && (t.x - x).hypot(t.y - y) < TUB) }
     /// Into an open vessel with water in it, or with nothing and in the warm: there it is water, as much as it was snow.
     fn tub_takes(&mut self, x: f32, y: f32, crumbs: u32) -> bool {
-        let Some(i) = self.tub_at(x, y, 0.) else { return false };
+        let Some(i) = self.tub_at(x, y) else { return false };
         let mut p = self.unprop(i);
         let room = p.hole == (0., 0.) && p.left < BARREL_HOLDS && match p.holds.filter(|_| p.left > 0.) { Some(s) => s == Stuff::Water, None => self.about(x, y) > 0. };
         if room { (p.holds, p.left) = (Some(Stuff::Water), (p.left + crumbs as f32 * DROP).min(BARREL_HOLDS)); }

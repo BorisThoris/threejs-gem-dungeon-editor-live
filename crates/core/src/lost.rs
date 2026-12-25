@@ -59,7 +59,8 @@ impl World {
             let turn = crate::ether::turned(l.spin);
             let was = l.at;
             let (x, y) = (l.at.0 + l.v.0 * DT, l.at.1 + l.v.1 * DT);
-            let open = |x: f32, y: f32| { let i = self.floor.idx(x, y); self.floor.tiles[i].open() && self.floor.flags[i] & (SOLID | OPAQUE) == 0 };
+            let ball = l.figure == Figure::Snowball;
+            let open = |x: f32, y: f32| { let i = self.floor.idx(x, y); self.floor.tiles[i].open() && self.floor.flags[i] & (SOLID | OPAQUE) == 0 || ball && self.over_tub(x, y) };
             if open(x, l.at.1) { l.at.0 = x; } else { l.v.0 *= -0.3; }
             if open(l.at.0, y) { l.at.1 = y; } else { l.v.1 *= -0.3; }
             l.at.2 += l.v.2 * DT;
