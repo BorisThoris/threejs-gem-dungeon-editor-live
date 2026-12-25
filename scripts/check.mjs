@@ -111,6 +111,8 @@ export function fresh(output, changed) {
   return { mine: [...mine], old: old.size };
 }
 
+const SAME = 'scripts/same.test.mjs';
+
 /**
  * What to run for these changed files. Pure.
  * world: { crates, reads, scripts }; all: a reason to run everything whatever changed.
@@ -155,6 +157,9 @@ export function choose(files, world, all = '') {
     if (tests.some((f) => world.scripts[f].includes(CARD_TEST))) left.push(`script test "${CARD_TEST}": the card check stands for it, and only warns of old trailers`);
   }
   if (tests.length < every.length) left.push(`script tests: ${every.filter((f) => !tests.includes(f)).join(', ')}`);
+
+  // Two who play together part if a rule asks the machine for a sine.
+  if (SAME in world.scripts && (all || ['gem_core', 'gem_matter'].some((n) => touched.has(n)))) step('the rules are the same on every machine', 'node', '--test', SAME);
 
   const one = [...narrow.values()].filter((n) => !touched.has(n.crate));
   const pick = (l) => [...ps([...new Set(l.map((n) => n.crate))]), ...l.flatMap((n) => [`--${n.target[0]}`, n.target[1]])];
