@@ -8,7 +8,6 @@ use crate::sheet::Nine;
 use crate::strip::strip;
 use crate::ui::Ui;
 use crate::*;
-use gem_core::tuning::ether::ETHER_SHOT;
 use std::f32::consts::{PI, TAU};
 
 /// Which way something lies from where the player is looking: 0 ahead, clockwise, so a quarter turn is to the right.
@@ -25,6 +24,8 @@ pub(crate) fn arc(pen: &mut Pen, (cx, cy): (f32, f32), radius: f32, mid: f32, ha
     }
 }
 /// The teeth of `underfoot`, in pixels: how many, how far apart, how high, and how far over the strip, clear of the face.
+/// From so many degrees on the sights of a single ball open.
+const WIDE_SHOT: f32 = 3.;
 const TEETH: f32 = 5.;
 const GAP: f32 = 10.;
 const TOOTH: f32 = 12.;
@@ -80,21 +81,23 @@ impl Ui {
     }
 
     /// The crosshair says what your hands could do: a dot for a blade, a fine cross for one ball, the true spread for
-    /// seven, brackets when Use would work, and a tick when a blow lands.
+    /// seven or for one that is not held steady, brackets when Use would work, and a tick when a blow lands.
     pub(crate) fn sights(&self, ctx: &Ctx, w: &World, s: &Settings, pen: &mut Pen) {
         let (cx, cy) = ((ctx.w / 2.).round(), (ctx.h / 2.).round());
         let k = w.player.holds();
         let c = fade([255, 246, 226, 255], if pen.contrast { 1. } else { 0.88 });
         let mark = |pen: &mut Pen, b: R| { pen.rect(b.inset(-1.), fade(INK, 0.62)); pen.rect(b, c); };
-        if k.balls > 0 && w.player.charges <= 0 && w.player.ether < ETHER_SHOT {
+        let strays = w.shot_strays();
+        if k.balls > 0 && !w.player.supplied() {
             // Nothing to fire.
             pen.icon(Icon::Cross, cx - 3., cy - 3.);
         } else {
             mark(pen, r(cx - 1., cy - 1., 2., 2.));
-            if k.balls == 1 { for (x, y, a, b) in [(-7., -1., 3., 2.), (4., -1., 3., 2.), (-1., -7., 2., 3.), (-1., 4., 2., 3.)] { mark(pen, r(cx + x, cy + y, a, b)); } }
-            if k.balls > 1 {
+            let wide = k.balls > 1 || k.balls == 1 && strays > WIDE_SHOT;
+            if k.balls == 1 && !wide { for (x, y, a, b) in [(-7., -1., 3., 2.), (4., -1., 3., 2.), (-1., -7., 2., 3.), (-1., 4., 2., 3.)] { mark(pen, r(cx + x, cy + y, a, b)); } }
+            if wide {
                 let half_high = (s.fov.clamp(70., 110.).to_radians() / 2.).tan() * 9. / 16.;
-                let rad = (k.arc.to_radians().tan() / half_high * ctx.h / 2.).round();
+                let rad = (strays.to_radians().tan() / half_high * ctx.h / 2.).round();
                 for a in [-PI / 2., PI / 2.] { arc(pen, (cx, cy), rad, a, 0.42, 3., fade(INK, 0.4)); arc(pen, (cx, cy), rad, a, 0.42, 1., c); }
             }
         }

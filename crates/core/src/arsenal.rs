@@ -34,7 +34,8 @@ impl Player {
         (start, end * self.gear.recovery(self.weapon))
     }
     pub fn ether_round(&self) -> bool { matches!(self.weapon, Pistol | Blunderbuss) && self.charges == 0 && !self.arms.conserve && self.ether >= ETHER_SHOT }
-    pub(crate) fn supplied(&self) -> bool {
+    /// Whether it goes off if it is asked to now. The sights show it.
+    pub fn supplied(&self) -> bool {
         match self.weapon {
             Bailiff => self.arms.loaded > 0,
             Ram => self.arms.stone && self.charges > 0,
@@ -55,6 +56,21 @@ impl Arms {
     pub(crate) fn new_floor(&mut self) { self.clear_grip(); self.shot.clear(); self.heard = None; self.clamp = None; self.braced = None; self.held = false; self.pressed = false; }
 }
 impl World {
+    /// How far to either side of the sights a shot may go, in degrees. The sights show the same.
+    pub fn shot_strays(&self) -> f32 {
+        let p = &self.player;
+        let steady = p.arms.steadied || p.act != Act::Attack && self.surveyor_rest();
+        if p.weapon == Surveyor && !steady { SNAP_ARC * p.handling().spread } else { p.working_arm().arc }
+    }
+    /// A gun with powder for it and nothing else in it clicks, and says what it is short of.
+    pub(crate) fn wants_load(&mut self) {
+        let (x, y, w) = (self.player.x, self.player.y, self.player.weapon);
+        if w == Bailiff { self.say("Loading one. Shove to stop."); return self.reload_pair(); }
+        self.player.ready_at = self.time + CLICK;
+        self.emit(Ev::DryFire, x, y, 0.);
+        self.noise(x, y, crate::tuning::noise::WALK, true);
+        self.say(if w == Ram { "No stone in the Ram." } else { "No full bulb in the Clerk." });
+    }
     pub fn surveyor_rest(&self) -> bool {
         let p = &self.player;
         if p.weapon != Surveyor || p.moving || p.vx.hypotenuse(p.vy) > STAND { return false; }
