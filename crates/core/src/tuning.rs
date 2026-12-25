@@ -578,7 +578,7 @@ pub mod bowled {
     /// What a leg does not lift at all, in grains of stone. Of what weighs next to nothing: how much of its speed is upwards, and how
     /// many radians it turns for each tile. What is too heavy for that turns by the first of these two, and drags so much on the floor.
     pub const LEG_LIFTS: f32 = 3200.;
-    pub const LIFTS: f32 = 0.6;
+    pub const LIFTS: f32 = 0.7;
     pub const ROLLS: f32 = 0.35;
     pub const TURNS: f32 = 1.4;
     pub const DRAGS: f32 = 0.45;
@@ -594,7 +594,7 @@ pub mod bowled {
     pub const OPENS: f32 = 0.93;
     /// How much of a push a door bears, for each grain's worth that its stuff bears pulled; how many times that with planks across it;
     /// and what a push that is nearly enough does to it, in blows of one.
-    pub const DOOR_BEARS: f32 = 250.;
+    pub const DOOR_BEARS: f32 = 200.;
     pub const PLANKS_BEAR: f32 = 2.;
     pub const DOOR_SPLITS: f32 = 5.;
 }

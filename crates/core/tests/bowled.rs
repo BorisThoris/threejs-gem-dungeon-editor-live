@@ -122,12 +122,16 @@ fn a_statue_kicked_over_comes_down_on_whoever_stands_behind_it() {
 
 #[test]
 fn a_door_is_burst_by_kicks_and_the_kicker_is_thrown_back_by_one_that_holds() {
-    // Only shut, it goes at once.
-    let mut w = World::lab_door(1, Biome::Timber);
-    let a = w.player.face;
-    (w.player.x, w.player.y) = (w.player.x + a.cos() * 0.8, w.player.y + a.sin() * 0.8);
-    for n in 0..30 { w.step(&Input { aim: Some(a), kick: n == 0, ..Default::default() }); }
-    assert!(w.floor.doors.iter().any(|d| d.broken), "it still hangs");
+    let before = |w: &World| { let far = |d: &Door| { let c = d.center(); (c.0 - w.player.x).hypot(c.1 - w.player.y) }; (0..w.floor.doors.len()).min_by(|a, b| far(&w.floor.doors[*a]).total_cmp(&far(&w.floor.doors[*b]))).unwrap() };
+    // Only shut, it goes at once, from as far off as a boot gets there.
+    for step in [0., 0.4] {
+        let mut w = World::lab_door(1, Biome::Timber);
+        let (a, i) = (w.player.face, before(&w));
+        assert!(!w.floor.doors[i].broken);
+        (w.player.x, w.player.y) = (w.player.x + a.cos() * step, w.player.y + a.sin() * step);
+        for n in 0..60 { w.step(&Input { aim: Some(a), kick: n == 0, ..Default::default() }); }
+        assert!(w.floor.doors[i].broken, "it still hangs, from {step} nearer");
+    }
     let mut w = World::lab_door(1, Biome::Timber);
     let a = w.player.face;
     let far = |d: &Door| { let c = d.center(); (c.0 - w.player.x).hypot(c.1 - w.player.y) };

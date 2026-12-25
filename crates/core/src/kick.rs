@@ -189,8 +189,12 @@ impl World {
         let (speed, bears) = (self.boot_speed(face), self.door_bears(i));
         let much = speed * self.weight_behind() / bears;
         let harm = (much * crate::tuning::bowled::DOOR_SPLITS) as i32;
-        // It gives across all its planks: a boot is no ball that goes through.
-        if much >= 1. { self.burst(i, face); } else if harm > 0 { let cut = self.aimed(face, false); self.batter(i, harm, face, cut); }
+        // What holds splits along its planks, from top to foot: a boot is no ball that goes through.
+        if much >= 1. { self.burst(i, face); } else if harm > 0 {
+            let far = nav::ray(&self.floor, x, y, face, REACH);
+            let normal = if self.floor.doors[i].across { V(0., 1., 0.) } else { V(1., 0., 0.) };
+            self.batter(i, harm, face, Cut::Blade { eye: V(x + face.cosine() * far, y + face.sine() * far, 1.), normal });
+        }
         Some(if self.floor.doors[i].broken { 0. } else { speed })
     }
     /// Somebody dead who lies there goes a little further.
