@@ -2,13 +2,22 @@ import test from 'node:test';
 import { begin } from './suite.mjs';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { audit, auditWorkspace, budget, workers } from './test-budget.mjs';
+import { audit, auditWorkspace, budget, side, workers } from './test-budget.mjs';
 
 test('a malformed or oversized allowance cannot fan out into more programs', () => {
   for (const full of [true, false]) for (const n of [undefined, 'NaN', '0', '-1', '1', '2', '3', '5', '12', '9999']) {
     const { threads, wide, each } = budget(n, full);
     assert.ok(wide >= 1 && each >= 1 && wide * each <= threads && threads <= (full ? 8 : 4));
   }
+});
+
+test('only a full suite of the merge lane runs more programs, and never more than five', () => {
+  assert.equal(side(1, true, '5', 'merge'), 5);
+  assert.equal(side(1, true, '3', 'merge'), 3);
+  assert.equal(side(1, true, '99', 'merge'), 5);
+  for (const asked of [undefined, '', 'NaN', '0', '-1', '2.5']) assert.equal(side(2, true, asked, 'merge'), 2);
+  assert.equal(side(2, false, '5', 'merge'), 2);
+  for (const lane of [undefined, 'traps1']) assert.equal(side(1, true, '5', lane), 1);
 });
 
 test('one program spends its allowance either on cases or inside a case', () => {

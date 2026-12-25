@@ -10,7 +10,7 @@
 // The longest of the last time go first. Shows what a program said only if it failed, and at the end what took most of the processor.
 // How much a test asks is up to `gem_asked` (crates/asked).
 // CARGO_BUILD_JOBS sets the budget. See test-budget.mjs for the ceilings.
-import { budget, programWorkers, auditWorkspace } from './test-budget.mjs';
+import { budget, programWorkers, auditWorkspace, side } from './test-budget.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -113,7 +113,9 @@ async function main(args) {
   if (args.includes('--')) { console.error('[suite] nothing goes to the tests themselves: for that, cargo test ... -- ...'); return 2; }
   const issues = auditWorkspace(root);
   if (issues.length) { console.error(issues.join('\n')); return 2; }
-  const { threads, each, wide } = budget(process.env.CARGO_BUILD_JOBS, full);
+  const { threads, each, wide: usual } = budget(process.env.CARGO_BUILD_JOBS, full);
+  // Side by side each takes longer by the clock, and so may.
+  const wide = side(usual, full, process.env.GEM_SUITE_WIDE, process.env.LANE);
   const began = Date.now(), at = tree();
   console.log(`[suite] ${threads} build jobs, ${wide} programs of up to ${each} workers each`);
   const built = spawnSync('cargo', ['test', ...(args.length ? args : ['--workspace']), '--release', '-j', String(threads), '--no-run', '--message-format=json-render-diagnostics'], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 1 << 30 });
@@ -123,7 +125,7 @@ async function main(args) {
   const target = folder(), kept = path.join(target, full ? 'suite-times-full.json' : 'suite-times.json'), before = read(kept) ?? {};
   const used = spent(stat('self'), true);
   const done = await runAll(list, wide, before, async (p) => {
-    const from = Date.now(), r = await begin(p, p.name === BOTS ? ['--show-output'] : [], { ...programWorkers(p, each), ...level(full) });
+    const from = Date.now(), r = await begin(p, p.name === BOTS ? ['--show-output'] : [], { ...programWorkers(p, each), ...level(full) }, wide > usual ? 3_600_000 : undefined);
     // Said at once too, for a run that is stopped before its end.
     if (r.code !== 0) console.log(`[suite] red so far: ${p.name}, ${((Date.now() - from) / 1000).toFixed(0)} s\n${r.said.split('\n').filter((l) => /FAILED|panicked at|TIMEOUT/.test(l)).join('\n')}`);
     return r;
