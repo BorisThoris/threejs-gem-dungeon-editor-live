@@ -14,16 +14,16 @@ use gem_link::{Peer, SEATS, Told};
 
 fn choice(r: &mut Rng) -> Between {
     let n = |r: &mut Rng| [0, 3, 17, usize::MAX][r.int(0, 3) as usize];
-    match r.int(0, 9) {
+    match r.int(0, 10) {
         0 => Between::UseItem(n(r)), 1 => Between::Swap(n(r), n(r)), 2 => Between::Equip(*r.pick(Weapon::ALL)), 3 => Between::Guess((0..r.int(0, 5)).map(|_| (*r.pick(Thing::ALL), *r.pick(Thing::ALL))).collect()),
-        4 => Between::FaceCrown, 5 => Between::ClimbOut, 6 => Between::ContinueCycle, 7 => Between::Mend, 8 => Between::from_text("bind Iron").expect("iron"), _ => Between::Snuff,
+        4 => Between::FaceCrown, 5 => Between::ClimbOut, 6 => Between::ContinueCycle, 7 => Between::Mend, 8 => Between::from_text("bind Iron").expect("iron"), 9 => Between::Stays, _ => Between::Snuff,
     }
 }
 fn things(r: &mut Rng, n: usize) -> Vec<Item> {
     let mut was = Item::default();
     (0..n).map(|_| {
         was.does.clear();
-        if r.chance(0.4) { was.held = Held::from(&fidgets(r.int(0, 3) as u16, r.next() % 100_000, None)); }
+        if r.chance(0.4) { let slot = if r.chance(0.2) { r.next() as u8 } else { 0 }; was.held = Held::from(&Input { slot, toss: slot > 0 && r.chance(0.7), ..fidgets(r.int(0, 3) as u16, r.next() % 100_000, None) }); }
         if r.chance(0.05) { was.does = (0..r.int(1, DOES as i32)).map(|_| choice(r)).collect(); }
         if r.chance(0.1) { was.note = *r.pick(&[Note::Plays, Note::Still, Note::Goes, Note::Comes(gem_core::Delver::ALL[1])]); }
         was.clone()
@@ -95,7 +95,7 @@ fn rubbish_reads_as_nothing_or_as_something_possible() {
         whole += 1;
         if let Packet::Party { said: Said::Turn(t), .. } = p { for i in t.runs.iter().flat_map(|r| &r.items) {
             let i = i.held.input();
-            assert!([i.mx, i.my, i.pitch, i.aim.unwrap_or(0.)].iter().all(|v| v.is_finite()) && i.slot <= 4 && i.mx.abs() < 1.001 && i.my.abs() < 1.001, "{i:?}");
+            assert!([i.mx, i.my, i.pitch, i.aim.unwrap_or(0.)].iter().all(|v| v.is_finite()) && i.mx.abs() < 1.001 && i.my.abs() < 1.001, "{i:?}");
         } }
     }
     assert!(whole > 1000, "some of it still means something, or this proves little: {whole}");
@@ -110,7 +110,7 @@ fn an_input_is_the_same_after_every_rounding_and_never_wild() {
         let h = Held::from(&i);
         let o = h.input();
         assert_eq!(Held::from(&o), h, "{i:?} then {o:?}");
-        assert!([o.mx, o.my, o.pitch].iter().all(|v| v.is_finite()) && o.aim.is_none_or(|a| a.is_finite()) && o.slot <= 4);
+        assert!([o.mx, o.my, o.pitch].iter().all(|v| v.is_finite()) && o.aim.is_none_or(|a| a.is_finite()) && (o.slot, o.toss) == (i.slot, i.toss));
         if n % 3 != 0 { assert!((o.mx - i.mx).abs() < 1e-4 && (o.aim.unwrap() - i.aim.unwrap()).abs() < 1e-4 && (o.attack, o.use_, o.slot, o.sprint) == (i.attack, i.use_, i.slot, i.sprint)); }
     }
 }

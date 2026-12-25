@@ -1,7 +1,7 @@
 //! Up to four machines in one dungeon. Every machine works out the whole world for itself; what travels is what each player did.
 //!
 //! - `line`: how a handful of bytes gets from one machine to another, or does not. `wire` is one in memory, as bad as asked for;
-//!   `udp` the own network; `relay` Steam's, with the feature `steam`.
+//!   `udp` the own network; `relay` between accounts, over Steam with the feature `steam`.
 //! - `session`: who is in the party, which step each input counts for, coming in, falling out, mending, and who orders it all.
 //! - `party`: what the session asks of the rules. `apart` answers it with a world for each player.
 //! - `item` and `packet`: what is on the line, and the only place where a stranger's bytes are read.
@@ -14,7 +14,7 @@ pub mod item;
 pub mod line;
 pub mod packet;
 pub mod party;
-#[cfg(all(feature = "steam", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod relay;
 pub mod session;
 pub mod tuning;

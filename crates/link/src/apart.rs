@@ -18,16 +18,21 @@ const LONG: u32 = 30 * 60 * 60;
 /// Between two tapes in a save.
 const NEXT: char = '\u{1e}';
 
-pub struct Apart { seed: u32, all: [Option<One>; SEATS] }
+pub struct Apart { seed: u32, all: [Option<One>; SEATS], /// The tape of the world that is lent out, and whose that is.
+    lent: Option<(usize, Recorder)> }
 impl Apart {
     /// With somebody at the first seat.
-    pub fn new(seed: u32, delver: Delver) -> Apart { let mut a = Apart { seed, all: [const { None }; SEATS] }; a.comes(0, delver); a }
+    pub fn new(seed: u32, delver: Delver) -> Apart { let mut a = Apart { seed, all: [const { None }; SEATS], lent: None }; a.comes(0, delver); a }
     pub fn world(&self, seat: usize) -> Option<&World> { self.all.get(seat)?.as_ref().map(|o| &o.w) }
+    /// Somebody's world, for as long as it is only looked at. It has to be back before the next step.
+    pub fn lend(&mut self, seat: usize) -> Option<World> { let One { w, r } = self.all.get_mut(seat)?.take()?; self.lent = Some((seat, r)); Some(w) }
+    pub fn back(&mut self, w: World) { if let Some((seat, r)) = self.lent.take() { self.all[seat] = Some(One { w, r }); } }
     /// For a test that wants two to part.
     pub fn world_mut(&mut self, seat: usize) -> Option<&mut World> { self.all.get_mut(seat)?.as_mut().map(|o| &mut o.w) }
 }
 impl Party for Apart {
     fn step(&mut self, given: &[Input; SEATS]) { for (o, i) in self.all.iter_mut().zip(given) { if let Some(o) = o { o.w.events.clear(); o.step(i); } } }
+    fn heard(&mut self, seat: usize, into: &mut Vec<Event>) { for (k, o) in self.all.iter_mut().enumerate() { if let Some(o) = o { if k == seat { into.append(&mut o.w.events); } else { o.w.events.clear(); } } } }
     fn does(&mut self, seat: usize, what: &Between) { if let Some(o) = &mut self.all[seat] { o.does(what); } }
     fn comes(&mut self, seat: usize, delver: Delver) { self.all[seat] = One::new(Start::New { seed: self.seed, delver }); }
     fn goes(&mut self, seat: usize) { self.all[seat] = None; }
@@ -43,7 +48,7 @@ impl Party for Apart {
     fn save(&self) -> Option<String> { Some(self.all.iter().fold(format!("apart1 {}", self.seed), |s, o| s + &NEXT.to_string() + &o.as_ref().map_or(String::new(), |o| o.r.tape().to_text()))) }
     fn read(text: &str) -> Option<Apart> {
         let mut parts = text.split(NEXT);
-        let mut a = Apart { seed: parts.next()?.strip_prefix("apart1 ")?.parse().ok()?, all: [const { None }; SEATS] };
+        let mut a = Apart { seed: parts.next()?.strip_prefix("apart1 ")?.parse().ok()?, all: [const { None }; SEATS], lent: None };
         for o in &mut a.all {
             let text = parts.next()?;
             if text.is_empty() { continue; }

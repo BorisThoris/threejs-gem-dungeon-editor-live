@@ -6,6 +6,7 @@ use gem_core::Input;
 use gem_core::tape::Between;
 use gem_link::packet::{State, Why};
 use gem_link::session::Opens;
+use gem_link::tuning::KNOCK_FOR;
 use gem_link::wire::{Bad, Net};
 use gem_link::{Session, Told};
 
@@ -202,7 +203,7 @@ fn another_build_does_not_get_in() {
     r.all.truncate(1);
     r.all[0].off = true;
     r.joins(1);
-    r.run(12., &mut fidgets);
+    r.run(KNOCK_FOR as f64 / 1000. + 2., &mut fidgets);
     assert_eq!(r.all[1].told, [Told::Out(Why::Silence)]);
 }
 

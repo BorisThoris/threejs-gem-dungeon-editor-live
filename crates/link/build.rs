@@ -27,5 +27,8 @@ fn main() {
         std::fs::read(p).expect("it was there a moment ago").into_iter().filter(|b| *b != b'\r').for_each(&mut add);
         add(0);
     }
+    // Where sines come from the system's own library, two systems work out two worlds: there each is rules of its own. The matter's
+    // `same.rs` has them for all alike.
+    if !crates.join("matter/src/same.rs").exists() { std::env::var("TARGET").expect("cargo says it").bytes().for_each(&mut add); }
     println!("cargo:rustc-env=GEM_RULES={h}");
 }

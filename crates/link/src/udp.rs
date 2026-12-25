@@ -10,6 +10,8 @@ pub struct Udp { socket: UdpSocket, room: Vec<u8> }
 
 /// Every address as one of the long kind, so that the same machine is the same `Peer` however it is reached.
 pub fn peer(a: SocketAddr) -> Peer { Peer { at: match a.ip() { IpAddr::V4(v) => v.to_ipv6_mapped(), IpAddr::V6(v) => v }.to_bits(), door: a.port() } }
+/// Whether that is this same machine, by the address that never leaves it.
+pub fn here(p: Peer) -> bool { address(p).ip().is_loopback() }
 fn address(p: Peer) -> SocketAddr { SocketAddr::new(Ipv6Addr::from_bits(p.at).to_canonical(), p.door) }
 
 impl Udp {

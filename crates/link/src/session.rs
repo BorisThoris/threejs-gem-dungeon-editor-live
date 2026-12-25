@@ -30,7 +30,7 @@ use crate::SEATS;
 use gauge::Gauge;
 use host::stands_for;
 use gem_core::tape::{Between, EVERY};
-use gem_core::{Delver, Input};
+use gem_core::{Delver, Event, Input};
 use std::collections::VecDeque;
 use std::rc::Rc;
 use stream::Stream;
@@ -104,14 +104,14 @@ pub struct Session<W> {
     far: u32, /// The last step of this machine's own that the host has.
     acked: u32, came_at: u64, bye: bool, /// Turns in which everybody is still to be told who is there.
     rolls: u32, saves: u32, marks: VecDeque<Mark>, waits: Option<(u64, u8)>, told: Vec<Told>,
-    room: Vec<u8>, wrong: Option<W>,
+    room: Vec<u8>, wrong: Option<W>, events: Vec<Event>,
 }
 
 impl<W: Party> Session<W> {
     fn begin(who: Me, me: usize, stage: Stage) -> Session<W> {
         Session { me, host: 0, reign: 0, secret: 0, who, stage, to: Peer::default(), opens: Opens::default(), rests: false, ready: false, seats: [const { None }; SEATS], streams: Default::default(), now: 0, was: 0, turns: 0, no: 0, cur: 0, base: 0,
             delay: DELAY, hold: Input::default(), todo: VecDeque::new(), gauge: Gauge::default(), usual: None, calm: 0, calm_for: CALM, grown: 0, shrunk: None, since: 0, lost: false, load: None, got: Got::default(), fails: 0, far: 0, acked: 0, came_at: 0, bye: false, rolls: 0, saves: 0,
-            marks: VecDeque::new(), waits: None, told: vec![], room: vec![], wrong: None }
+            marks: VecDeque::new(), waits: None, told: vec![], room: vec![], wrong: None, events: vec![] }
     }
     /// The first of a party, in a world that has them at seat 0 and nobody else.
     pub fn host(who: Me) -> Session<W> {
@@ -200,7 +200,7 @@ impl<W: Party> Session<W> {
         while mine.last() < self.cur + self.delay {
             let n = self.todo.len().min(DOES);
             mine.push(Item { held: (&self.hold).into(), does: self.todo.drain(..n).collect(), note: Note::Plays });
-            self.hold = Input { attack: false, shove: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, ..self.hold };
+            self.hold = Input { attack: false, shove: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, ..self.hold };
         }
     }
     fn reigns_at(&self) -> bool { self.me == self.host }
@@ -225,7 +225,12 @@ impl<W: Party> Session<W> {
             for b in &i.does { w.does(k, b); }
             given[k] = i.held.input();
         }
+        // What a choice has made to be heard is taken out before the step, which begins with nothing on every machine.
+        w.heard(self.me, &mut self.events);
         w.step(&given);
+        w.heard(self.me, &mut self.events);
+        // A shell that never asks has no use for them.
+        if self.events.len() > HEARD { self.events.drain(..HEARD / 2); }
         self.cur = at;
         if at.is_multiple_of(EVERY) {
             let parts: Vec<(&'static str, u32)> = w.sums().into_iter().map(|(n, s)| (n, (s ^ s >> 32) as u32)).collect();
@@ -265,12 +270,16 @@ impl<W: Party> Session<W> {
     }
     /// What there is to tell, once.
     pub fn told(&mut self) -> Vec<Told> { std::mem::take(&mut self.told) }
+    /// What has been seen and heard here in all the steps since this was last asked, once.
+    pub fn events(&mut self) -> Vec<Event> { std::mem::take(&mut self.events) }
     /// Whoever sits at a seat. For one's own seat, once there is one, too.
     pub fn who(&self, seat: usize) -> Option<(&str, Delver, State)> {
         if self.stage != Stage::Party { return None; }
         if seat == self.me { return Some((&self.who.name, self.who.delver, if self.plays() { State::Plays } else if self.base == 0 { State::Coming } else { State::Away })); }
         self.seats.get(seat)?.as_ref().map(|s| (&s.sits.name[..], s.sits.delver, s.sits.state))
     }
+    /// Where whoever sits there is to be found. None for one's own seat.
+    pub fn whereabouts(&self, seat: usize) -> Option<Peer> { self.seats.get(seat)?.as_ref().map(|s| s.sits.peer) }
     pub fn seat(&self) -> usize { self.me }
     pub fn host_seat(&self) -> usize { self.host }
     /// Whether this machine orders things.
@@ -281,6 +290,8 @@ impl<W: Party> Session<W> {
     pub fn is_out(&self) -> bool { self.stage == Stage::Out }
     /// Steps taken since the party began.
     pub fn at(&self) -> u32 { self.cur }
+    /// What the world came to here at the last step that was summed up, and which that was. The same everywhere, if all is well.
+    pub fn mark(&self) -> Option<(u32, u32)> { self.marks.back().map(|m| (m.step, m.all)) }
     /// Steps between giving an input and its counting.
     pub fn delay(&self) -> u32 { self.delay }
     /// Everything stands still because these seats, a bit each, are not heard, for so many milliseconds.
@@ -311,6 +322,9 @@ impl<W: Party> Session<W> {
 
 /// The newest of what is held down, and every press that has not been given yet.
 fn merged(a: &Input, b: &Input) -> Input {
-    Input { attack: a.attack | b.attack, shove: a.shove | b.shove, use_: a.use_ | b.use_, lamp: a.lamp | b.lamp, bar: a.bar | b.bar, mark: a.mark | b.mark, drop_key: a.drop_key | b.drop_key, next: a.next | b.next, prev: a.prev | b.prev,
-        slot: if b.slot > 0 { b.slot } else { a.slot }, ..*b }
+    // Every field by name: a new one that is not here would be a press that is lost.
+    let Input { mx, my, pitch, aim, sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, power } = *b;
+    // A slot and whether what is in it is thrown are one press.
+    let (slot, toss) = if slot > 0 { (slot, toss) } else { (a.slot, a.toss) };
+    Input { mx, my, pitch, aim, sprint, power, slot, toss, attack: a.attack | attack, shove: a.shove | shove, use_: a.use_ | use_, lamp: a.lamp | lamp, bar: a.bar | bar, mark: a.mark | mark, drop_key: a.drop_key | drop_key, next: a.next | next, prev: a.prev | prev }
 }

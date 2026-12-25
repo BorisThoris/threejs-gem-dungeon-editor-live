@@ -38,9 +38,11 @@ pub const NEXT_IN_LINE: u64 = 2000;
 pub const LATELY: u64 = 1000;
 /// Who has stood still so long is taken out of the world. In that time they can come back to their own body.
 pub const LEFT_FOR: u64 = 120_000;
-/// Asking to come in: how often, and how long.
+/// Asking to come in: how often, and how long. Finding the way through a relay for the first time takes seconds of that.
 pub const KNOCKS: u64 = 250;
-pub const KNOCK_FOR: u64 = 10_000;
+pub const KNOCK_FOR: u64 = 20_000;
+/// Between two calls to somebody whom the last one did not reach.
+pub const CALLS_AGAIN: u64 = 1500;
 /// Who has a seat and is not in after this long, with nothing heard, has lost it.
 pub const COMING_FOR: u64 = 15_000;
 
@@ -72,6 +74,8 @@ pub const SAVE_REST: u64 = 3000;
 pub const MARKS: usize = 16;
 /// Things kept to be told to a shell that does not ask.
 pub const TELLS: usize = 256;
+/// The same for what is seen and heard: a step has a hundred at the very worst.
+pub const HEARD: usize = 4096;
 /// What there is of patience at least with somebody who is back.
 pub const PATIENCE_LEAST: f32 = 600.;
 /// Letters in a name.
