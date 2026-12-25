@@ -398,8 +398,8 @@ pub mod bags {
     pub const BELT: usize = 4;
     pub const WIDE: usize = 4;
     pub const DEEP: usize = 3;
-    /// How far from one another those of several people wait for them.
-    pub const APART: f32 = 1.4;
+    /// How far from one another the middles of two are at least, whichever way they are turned.
+    pub const APART: f32 = 1.6;
     /// How wide each is, in tiles, and how thick the leather under it.
     pub const EACH: f32 = 0.31;
     pub const BOTTOM: f32 = 0.06;

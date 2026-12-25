@@ -145,6 +145,8 @@ impl World {
     fn satchel_fits(&self, (x, y): (f32, f32), a: f32, flap: bool) -> Option<(f32, f32)> {
         let (s, c) = a.sine_cosine();
         let (at, z) = ((x + c * OUT, y + s * OUT), self.floor.ground_at(x, y));
+        // Two never stand in each other: nobody could say what is in which.
+        if self.floor.things.iter().any(|t| t.kind == ThingKind::Satchel && !t.gone && (t.x - at.0).hypotenuse(t.y - at.1) < APART) { return None; }
         let far = if flap { FLAP } else { 0. };
         [(0., 0.), (-1., -1.), (-1., 1.), (1., -1.), (1., 1.), (far, -1.), (far, 1.)].iter().all(|(p, q)| {
             let (p, q) = (if *p == far { far } else { p * DEEP as f32 * EACH * 0.5 }, q * WIDE as f32 * EACH * 0.5);
@@ -208,7 +210,7 @@ impl World {
         if whose < self.seats() { self.by(whose, |w| if w.player.wears_satchel() { let had: Vec<(usize, Item)> = (0..BELT).filter_map(|k| Some((k, w.player.at(k)?))).collect(); w.player.carries(had.into_iter(), BELT); }); }
         let f = &self.floor;
         let (x, y) = f.things.iter().find(|t| t.kind == ThingKind::Stairs && !t.gone && t.n < crate::ways::UP).map_or(f.start, |t| (t.x, t.y));
-        let mut near: Vec<(f32, (f32, f32))> = f.reachable(false).iter().enumerate().filter(|(i, r)| **r && f.tiles[*i] == Tile::Floor && f.door_at[*i] < 0 && !self.sim.walk[*i]).map(|(i, _)| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).map(|p| ((p.0 - x).hypotenuse(p.1 - y), p)).filter(|p| p.0 > 1. && !f.things.iter().any(|t| t.kind == ThingKind::Satchel && !t.gone && (t.x - p.1.0).hypotenuse(t.y - p.1.1) < APART)).collect();
+        let mut near: Vec<(f32, (f32, f32))> = f.reachable(false).iter().enumerate().filter(|(i, r)| **r && f.tiles[*i] == Tile::Floor && f.door_at[*i] < 0 && !self.sim.walk[*i]).map(|(i, _)| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).map(|p| ((p.0 - x).hypotenuse(p.1 - y), p)).filter(|p| p.0 > 1.).collect();
         near.sort_by(|a, b| a.0.against(&b.0));
         let Some((at, a)) = near.iter().find_map(|(_, p)| (0..8).map(|k| k as f32 * std::f32::consts::FRAC_PI_4).find_map(|a| Some((self.satchel_fits(*p, a, false)?, a)))) else { return };
         self.satchel_set(at, a, slots, holds.into_iter());
