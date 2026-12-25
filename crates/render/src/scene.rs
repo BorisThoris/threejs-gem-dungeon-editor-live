@@ -97,6 +97,8 @@ impl Scene {
     fn hang(&mut self, r: Rect, x: f32, y: f32, h: f32, face: f32, l: Look) { self.put(r, [x + face.cos() * 0.015, y + face.sin() * 0.015, h], face, 1., l); }
     /// Lying on the ground, north up.
     fn lay(&mut self, r: Rect, x: f32, y: f32, h: f32, l: Look) { self.put(r, [x, y, h + 0.012], 100., 1., l); }
+    /// The same, but turned another way than those beside it.
+    fn lay_turned(&mut self, r: Rect, x: f32, y: f32, h: f32) { let k = (x as i32 + 2 * y as i32).rem_euclid(4); self.put(r, [x, y, h + 0.012], 100. + k as f32 * std::f32::consts::FRAC_PI_2, 1., PLAINLY); }
     fn shade(&mut self, x: f32, y: f32, h: f32, r: f32, a: f32) { self.marks.push(ground(1, x, y, h + 0.02, r, [r, r, 0., 0.], [0, 0, 0], 0., a)); }
 
     pub fn build(&mut self, s: &Shot, _gpu: &Gpu, atlas: &Atlas, fx: &mut Fx, m: &mut Grains) {
@@ -446,8 +448,10 @@ impl Scene {
                 Stairs => self.hang(atlas.rect(Sprite::Stairs, 0, 0, 0), x, y, g, t.face, PLAINLY),
                 Writing => self.hang(atlas.rect(Sprite::Writing, 0, 0, 0), x, y, g, t.face, PLAINLY),
                 Slab if gem_core::ground::dug(t) => {}
-                Slab if t.state < gem_core::ground::HOLE => self.lay(atlas.rect(Sprite::Flag, (t.state > 0) as usize, 0, 0), x, y, g, PLAINLY),
-                Flag => self.lay(atlas.rect(Sprite::Flag, t.state.min(2) as usize, 0, 0), x, y, g, PLAINLY),
+                // Where the floor was laid stone by stone it is one of those.
+                Slab | Flag if t.state < if t.kind == Slab { gem_core::ground::HOLE } else { 2 } && s.level.pages.at(false, x as i32, y as i32).is_some() => {}
+                Slab if t.state < gem_core::ground::HOLE => self.lay_turned(atlas.rect(Sprite::Flag, (t.state > 0) as usize, 0, 0), x, y, g),
+                Flag => self.lay_turned(atlas.rect(Sprite::Flag, t.state.min(2) as usize, 0, 0), x, y, g),
                 Plate => self.plate(s, t, g, atlas),
                 // They go up into the wall over them, and that hides them.
                 Bars if s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(still(gem_core::cages::made(t), [x, y, g + gem_core::cages::lift(t)], t.face)),

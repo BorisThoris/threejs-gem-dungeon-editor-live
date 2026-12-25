@@ -2183,6 +2183,8 @@ pub mod beams {
 }
 /// Floors and roofs, stone by stone (`paving.rs`). Lengths in grains, 24 to a tile; heights in quarters of one.
 pub mod paving {
+    /// How far a piece of a flag that nothing holds has sunk at the most, in quarters.
+    pub const SINKS: i32 = 3;
     /// How broad the rows are in two tiles. No joint lies nearer than `SLIVER` to the middle, where a wall may stand, unless it is there.
     pub const ROWS: &[&[i32]] = &[&[24, 24], &[14, 20, 14], &[18, 16, 14], &[16, 14, 18], &[24, 12, 12], &[12, 22, 14], &[16, 16, 16], &[14, 16, 18]];
     pub const SLIVER: i32 = 6;
