@@ -268,7 +268,7 @@ fn boards_held_by_nothing_are_boards_and_tell() {
             assert!(all.len() > 1 && all.iter().all(|b| b.of == Stuff::Wood && !b.beam && b.still == if state == 0 { Still::Loose } else { Still::Broken }), "{all:?}");
             assert!(all.iter().all(|b| b.from[0] >= x * TILE && b.from[1] >= y * TILE && b.to[0] <= (x + 1) * TILE && b.to[1] <= (y + 1) * TILE), "it ends there: {all:?}");
             let seen = f.flags_seen(x, y);
-            assert!(seen.iter().all(|g| g.of.is_none_or(|o| o.1 != Stuff::Stone)));
+            assert!(seen.iter().all(|g| g.of.is_none_or(|o| o.1 == Stuff::Wood)), "nothing but wood and the dark");
             dark.push(seen.iter().filter(|g| g.of.is_none()).count());
         }
         assert!(dark[0] > 120 && dark[1] > dark[0] + 20, "{dark:?} grains of gap");

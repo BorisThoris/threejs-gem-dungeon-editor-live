@@ -492,10 +492,10 @@ fn board(b: &Bed, one: &One, u: i32, v: i32) -> Grain {
         let from = if die(20, 2) == 0 { x } else { long - 1 - x };
         if from < long / 3 + die(21, long / 3 + 1) && y == broad / 2 + die(22, 3) - 1 + within(hash(b.id as i32, x / 7, 1, 94), 2) { return Grain { high: (b.up - SPLITS).larger(-LOW) as i8, tone: -DAMP as i8, of: Some((b.id, b.of)) }; }
     }
-    // Two nails in each bearer it goes over, and two in the one it ends on.
+    // Two nails in each bearer it goes over, and two in the one it ends on. They went down with a bearer that is gone.
     let near = (x + TILE / 2).div_euclid(TILE) * TILE;
     let at = |k: i32| if near == 0 { NAIL } else if near == long { long - 1 - NAIL } else { near + within(hash(b.id as i32, near, k, 93), 3) - 1 };
-    if (0..2).any(|k| x == at(k) && y == (1 + 2 * k) * broad / 4) { return Grain { high: (b.up + (b.worn == 0) as i32).clamp(-LOW, HIGH) as i8, tone: b.worn as i8, of: Some((b.id, Stuff::Iron)) }; }
+    if held && (0..2).any(|k| x == at(k) && y == (1 + 2 * k) * broad / 4) { return Grain { high: (b.up + (b.worn == 0) as i32).clamp(-LOW, HIGH) as i8, tone: b.worn as i8, of: Some((b.id, Stuff::Iron)) }; }
     let at = [x, y, (top - 1).div_euclid(PART)];
     let (ring, soft) = (one.tone(at), (b.worn > 0 && !one.hard(at)) as i32);
     Grain { high: (b.up + top - one.size[2] - soft - broke).clamp(-LOW, HIGH) as i8, tone: if held { ring + b.worn * RUBBED } else { ring.smaller(0) - SEEPS } as i8, of: Some((b.id, b.of)) }

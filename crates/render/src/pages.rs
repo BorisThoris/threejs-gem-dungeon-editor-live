@@ -7,7 +7,7 @@
 
 use gem_core::map::{Biome, Floor};
 use gem_core::paving::{Cut, Grain, TILE};
-use gem_core::tuning::paving::JOINT;
+use gem_core::tuning::paving::{DARK, JOINT};
 use gem_matter::{GRAIN, Stuff};
 use gem_matter::lay::{self, Laid, Lies, Of};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -90,7 +90,7 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
 
 fn of(g: &Grain, roof: bool) -> Lies {
     let high = g.high as f32 / 4.;
-    match g.of { Some((_, s)) => Lies { of: match s { Stuff::Wood => Of::Wood, Stuff::Iron => Of::Iron, Stuff::Earth => Of::Earth, _ => Of::Stone }, high, tone: g.tone as f32 / 4. - if roof && s == Stuff::Wood { OVERHEAD } else { 0. } }, None => Lies { of: Of::Mortar, high, tone: -0.6 + g.tone as f32 / 4. } }
+    match g.of { Some((_, s)) => Lies { of: match s { Stuff::Wood => Of::Wood, Stuff::Iron => Of::Iron, Stuff::Earth => Of::Earth, _ => Of::Stone }, high, tone: g.tone as f32 / 4. - if roof && s == Stuff::Wood { OVERHEAD } else { 0. } }, None => Lies { of: if g.tone as i32 <= -DARK { Of::Dark } else { Of::Mortar }, high, tone: -0.6 + g.tone as f32 / 4. } }
 }
 
 impl Pages {
