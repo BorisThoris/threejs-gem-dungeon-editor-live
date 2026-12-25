@@ -130,6 +130,8 @@ mod spans;
 pub mod nights;
 pub mod season;
 pub mod snow;
+pub mod sod;
+pub mod afar;
 pub mod litter;
 pub mod glade;
 pub mod green;

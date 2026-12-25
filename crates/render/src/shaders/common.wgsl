@@ -380,17 +380,10 @@ fn faded(c: vec3f, p: vec2f, fine: f32, k: f32, b: f32) -> vec3f {
     let straw = mix(mix(tint(DRY_DARK, b), tint(LITTER_DARK, b), 0.6), mix(tint(DRY_LIGHT, b), tint(LITTER_LIGHT, b), 0.45), k).rgb;
     return mix(straw, c, smoothstep(0.0, 1.0, clamp(fresh * 1.5 - 0.25 + (fine - 0.5) * 0.5, 0.0, 1.0)));
 }
-/// How much greener a meadow is on the deepest soil, in the measure of `broad`.
-const DEEP: f32 = 0.22;
-/// What a meadow is coloured like at a point, for the ground and for the blades on it: lush in the hollows, yellower where it is
-/// dry. `broad` is `noise(at * 0.17 + 5.0)`, `fine` is a throw for the pixel or the blade, `k` from its dark tone to its light one.
-fn meadow(at: vec2f, broad_: f32, fine: f32, k: f32, b: f32) -> vec3f {
-    let broad = broad_ + 0.35 * (noise(at * 0.05 + 31.0) - 0.5);
-    let dry = floor(clamp((broad - 0.52) * 2.8 + (fine - 0.5) * 0.5, 0.0, 1.0) * 4.0 + 0.2) / 4.0;
-    let lush = floor(clamp((0.46 - broad) * 3.2 + (fine - 0.5) * 0.5, 0.0, 1.0) * 4.0 + 0.2) / 4.0;
-    let dark = mix(mix(tint(MEADOW_DARK, b), tint(LUSH_DARK, b), lush), tint(DRY_DARK, b), dry);
-    let light = mix(mix(tint(MEADOW_LIGHT, b), tint(LUSH_LIGHT, b), lush), tint(DRY_LIGHT, b), dry);
-    return faded(mix(dark, light, k).rgb, at, fine, k, b);
+/// What grass is coloured like by how damp the ground is, 0 to 1, from its dark tone to its light one: `hue` in fields.rs says the same of the ground.
+fn sward(damp: f32, k: f32, b: f32) -> vec3f {
+    let lush = floor(clamp((damp - 0.42) * 2.2, 0.0, 1.0) * 4.0 + 0.5) / 4.0; let dry = floor(clamp((0.36 - damp) * 2.4, 0.0, 1.0) * 4.0 + 0.5) / 4.0;
+    return mix(mix(mix(tint(MEADOW_DARK, b), tint(LUSH_DARK, b), lush), tint(DRY_DARK, b), dry), mix(mix(tint(MEADOW_LIGHT, b), tint(LUSH_LIGHT, b), lush), tint(DRY_LIGHT, b), dry), k).rgb;
 }
 /// In so many steps, with the dither only close to where one ends and the next begins: flat tones, and a woven edge.
 fn stepped(v: f32, steps: f32, dots: f32) -> f32 {

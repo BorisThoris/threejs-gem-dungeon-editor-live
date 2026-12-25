@@ -33,6 +33,7 @@ mod clouds;
 pub mod palette;
 mod haze;
 pub mod laid;
+mod fields;
 mod pages;
 mod joists;
 mod pools;
@@ -319,6 +320,7 @@ impl Renderer {
         if changed { self.gpu.send_slabs(&self.level.slabs); }
         // A room or two at a time, those nearest first, so that no picture waits for the stones of a whole floor.
         let eye = world.map_or([0.; 2], |w| [w.player.x, w.player.y]);
+        self.level.pages.fields.grows(world.map_or(&[], |w| &w.green.tufts), world.map_or(0, |w| w.green.rev), dt);
         self.level.pages.fill(floor, eye, PAVES);
         self.gpu.send_pages(&mut self.level.pages);
         if let Some(slabs) = self.level.loose(world, floor, dt) { self.gpu.send_heaps(slabs); }

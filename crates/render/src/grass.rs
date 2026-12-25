@@ -110,7 +110,7 @@ fn tile(w: &World, level: &Level, eye: [f32; 2], (tx, ty): (i32, i32), blooms: b
     let t = w.green.tufts[(ty * f.w + tx) as usize];
     if t.sort == Sort::Bare || t.high < 0.03 && t.burnt <= 0. { return; }
     let away = away(eye, tx, ty);
-    let rich = f.rich(tx, ty);
+    let damp = f.damp_round(&w.green.tufts, tx, ty);
     let most = match t.sort { Sort::Fern => 16, Sort::Reed => 24, _ => MANY };
     let n = (most as f32 * thick(away)).ceil() as usize;
     let drift = f.drift(tx, ty).filter(|_| blooms && t.sort == Sort::Flowers && t.high > 0.15);
@@ -127,8 +127,8 @@ fn tile(w: &World, level: &Level, eye: [f32; 2], (tx, ty): (i32, i32), blooms: b
         let (sort, wide) = match t.sort { _ if black => (5, 30), Sort::Fern => (1, 84), Sort::Reed => (2, 48), _ => (0, 34) };
         let rank = (k as f32 / most as f32 * 255.) as u8;
         let how = [(h >> 4) as u8, (h >> 13) as u8, rank, wide];
-        let dry = if rich * 255. > (h >> 13 & 255) as f32 { 0 } else { ((h >> 11) as u8).max(1) };
-        blades.push(Blade { at: [x, y, g, high], look: [(h >> 21) as u8, dry, (t.damp * 255.) as u8, sort], how });
+        let damp = { let (a, b) = (part(0), part(8)); damp[0] * (1. - a) * (1. - b) + damp[1] * a * (1. - b) + damp[2] * (1. - a) * b + damp[3] * a * b };
+        blades.push(Blade { at: [x, y, g, high], look: [(h >> 21) as u8, (h >> 11) as u8, (damp * 255.) as u8, sort], how });
         if black { continue; }
         // Flowers of a kind stand together.
         if t.sort == Sort::Flowers && drift.is_none() && k % 4 == 1 && blooms { let c = PETALS[(hash(tx.div_euclid(3), ty.div_euclid(3), 77) as usize + (h >> 28) as usize / 13) % PETALS.len()]; blades.push(Blade { at: [x, y, g, high * 1.04], look: [c[0], c[1], c[2], 3], how: [how[0], how[1], rank, 74] }); }

@@ -5,7 +5,7 @@ use crate::camera::V3;
 use crate::palette;
 
 /// How far there is something to be seen, under a sky and under a roof.
-pub const FAR_ABOVE: f32 = 150.;
+pub const FAR_ABOVE: f32 = 460.;
 
 /// As `common.wgsl` has it.
 #[derive(Clone, Copy)]

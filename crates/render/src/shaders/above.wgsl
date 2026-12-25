@@ -27,9 +27,11 @@ fn open_air(way: vec3f, bare: bool, sky: f32, dots: f32) -> vec3f { return beyon
 fn in_water(own: vec3f, back: vec3f, light: vec4f, slant: f32, turned: bool, way: vec3f, sky: f32) -> vec3f {
     return mix(own, back, 0.12 + 0.75 * slant * slant * slant) + g.sunlight.rgb * step(0.985, dot(way, g.sun.xyz)) * 0.8 * sky;
 }
-/// Far things go the colour of the air. Under a roof the dark takes them.
+/// Far things go the colour of the air. Under a roof the dark takes them. The air is thinner the higher one looks: on the way up to a peak there
+/// is less of it than on a way as long over the sea.
 fn far_off(c: vec3f, p: vec3f, away: f32, sky: f32) -> vec3f {
-    return mix(c, tint(HAZE, blight_at(p.xy)).rgb, (1.0 - exp(-away * 0.0065)) * smoothstep(0.1, 0.5, sky));
+    let up = max(p.z - g.eye.z, 0.1) / 22.0;
+    return mix(c, tint(HAZE, blight_at(p.xy)).rgb, (1.0 - exp(-away * 0.0065 * (1.0 - exp(-up)) / up)) * smoothstep(0.1, 0.5, sky));
 }
 fn weathered(c: vec3f, px: vec2i, p: vec3f, n: vec3f, way: vec3f, away: f32) -> vec3f { return weather(c, px, p, n, way, away); }
 /// Corners that no sky gets into. In what rooms the land has they are as dark as the rest: four more looks are not worth their length here.
