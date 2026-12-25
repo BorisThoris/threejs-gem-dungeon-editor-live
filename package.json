@@ -7,6 +7,11 @@
     "author": "Boris Bostandzhiev",
     "scripts": {
         "build": "node scripts/build-web.mjs",
+        "build:check": "python3 scripts/ether-build check",
+        "build:preview": "python3 scripts/ether-build preview",
+        "build:package": "python3 scripts/ether-build build",
+        "build:stats": "python3 scripts/ether-build stats",
+        "build:policy": "python3 scripts/ether-build.test.py && node --test --test-concurrency=1 scripts/build-queue.test.mjs scripts/check.test.mjs",
         "start": "node scripts/build-web.mjs --serve 4116",
         "dev": "node scripts/build-web.mjs --serve 4116",
         "art": "cargo run -p gem_art --bin bake --release",
