@@ -10,7 +10,7 @@ use gem_matter::Stuff;
 
 const SEEDS: u32 = 120;
 fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) }
-fn worlds(n: u32) -> impl Iterator<Item = World> { (0..n).flat_map(|s| (1..=tuning::FLOORS).map(move |d| World::lab_on(Floor::generate(seed(s), d, Default::default())))) }
+fn worlds(n: u32) -> impl Iterator<Item = World> { gem_asked::seeds(n).flat_map(|s| (1..=tuning::FLOORS).map(move |d| World::lab_on(Floor::generate(seed(s), d, Default::default())))) }
 fn count(w: &World, k: ThingKind) -> usize { w.floor.things.iter().filter(|t| !t.gone && t.kind == k).count() }
 fn is(i: Item) -> What { What::Item(i as i32) }
 
@@ -61,8 +61,8 @@ fn they_stand_where_somebody_put_them_and_there_are_few() {
         }
     }
     println!("of {n} floors: {all} coffers, {by:?}; gems {gems}");
-    assert!(by.iter().all(|k| *k > n / 40), "{by:?}");
-    assert!(all > n / 2 && gems < n * 6 / 10, "{all} {gems} of {n}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(by.iter().all(|k| *k > n / 40), "{by:?}"); }
+    if gem_asked::all("how many there are of all the seeds") { assert!(all > n / 2 && gems < n * 6 / 10, "{all} {gems} of {n}"); }
 }
 
 #[test]

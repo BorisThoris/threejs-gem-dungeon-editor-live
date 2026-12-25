@@ -87,7 +87,7 @@ fn it_is_water_to_whoever_steps_in() {
 #[test]
 fn some_floors_below_have_a_brook_that_gets_to_its_pool() {
     let (mut n, mut wet, mut long) = (0, 0, vec![]);
-    for seed in 0..40 {
+    for seed in gem_asked::seeds(40) {
         let f = Floor::generate(seed, 1 + seed % 3, Options::default());
         f.audit().unwrap();
         wet += f.tiles.contains(&Tile::Water) as i32;
@@ -102,7 +102,7 @@ fn some_floors_below_have_a_brook_that_gets_to_its_pool() {
         assert!(w.streams.arrives(&f) > 0.);
         long.push((seed, s.x, s.y, w.streams.reaches.len()));
     }
-    assert!((4..=36).contains(&n), "{n} of 40, {wet} have standing water: {long:?}");
+    if gem_asked::all("how many there are of all the seeds") { assert!((4..=36).contains(&n), "{n} of 40, {wet} have standing water: {long:?}"); }
     println!("{long:?}");
 }
 

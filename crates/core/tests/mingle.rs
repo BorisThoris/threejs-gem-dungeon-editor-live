@@ -9,13 +9,14 @@ const N: u32 = 200;
 fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) }
 /// The same for each of so many floors, on every depth.
 fn each<T: Send>(of: impl Fn(&Floor) -> T + Sync) -> Vec<Vec<T>> {
-    let of = &of;
-    (1..=FLOORS).map(|d| std::thread::scope(|s| (0..4).map(|t| s.spawn(move || (N * t / 4..N * (t + 1) / 4).map(|k| of(&Floor::generate(seed(k), d, Options::default()))).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|h| h.join().unwrap()).collect())).collect()
+    (1..=FLOORS).map(|d| gem_asked::map(gem_asked::seeds(N), |k| of(&Floor::generate(seed(k), d, Options::default())))).collect()
 }
 fn open(f: &Floor) -> impl Iterator<Item = usize> + '_ { (0..f.tiles.len()).filter(|i| f.tiles[*i].open()) }
 
 #[test]
 fn no_floor_is_one_thing() {
+    // Of all of them nine in ten; of a few, one may have two.
+    let share = if gem_asked::all("a share of 200 floors") { 0.9 } else { 0. };
     for (d, all) in each(|f| {
         let mut n = [0f32; 6];
         for i in open(f) { n[f.built_at(i) as usize] += 1.; }
@@ -25,10 +26,10 @@ fn no_floor_is_one_thing() {
     }).into_iter().enumerate() {
         let most: Vec<f32> = all.iter().map(|a| a.0.iter().copied().fold(0., f32::max)).collect();
         let kinds: Vec<usize> = all.iter().map(|a| a.0.iter().filter(|s| **s > 0.05).count()).collect();
-        println!("depth {}: the most of one thing {:.2} on average and {:.2} at worst; {:.2} kinds, {} at least; {:.2} of it is between two", d + 1, most.iter().sum::<f32>() / N as f32, most.iter().copied().fold(0., f32::max),
-            kinds.iter().sum::<usize>() as f32 / N as f32, kinds.iter().min().unwrap(), all.iter().map(|a| a.1).sum::<f32>() / N as f32);
+        println!("depth {}: the most of one thing {:.2} on average and {:.2} at worst; {:.2} kinds, {} at least; {:.2} of it is between two", d + 1, most.iter().sum::<f32>() / all.len() as f32, most.iter().copied().fold(0., f32::max),
+            kinds.iter().sum::<usize>() as f32 / all.len() as f32, kinds.iter().min().unwrap(), all.iter().map(|a| a.1).sum::<f32>() / all.len() as f32);
         assert!(most.iter().all(|m| *m < 0.7), "depth {}: nearly all one thing", d + 1);
-        assert!(kinds.iter().all(|k| *k >= 2) && kinds.iter().filter(|k| **k >= 3).count() as f32 > N as f32 * 0.9, "depth {}: {kinds:?}", d + 1);
+        assert!(kinds.iter().all(|k| *k >= 2) && kinds.iter().filter(|k| **k >= 3).count() as f32 > kinds.len() as f32 * share, "depth {}: {kinds:?}", d + 1);
     }
 }
 
@@ -48,12 +49,12 @@ fn a_border_is_crossed_and_not_stepped_over() {
         println!("depth {}: at most {:.2} in one step; {} hard borders, at a vault's door or behind a cracked wall", d + 1, all.iter().map(|a| a.0).fold(0., f32::max), all.iter().map(|a| a.1).sum::<usize>());
         assert!(all.iter().all(|a| a.0 < 0.45), "depth {}", d + 1);
     }
-    assert!(all.iter().flatten().any(|a| a.1 > 0), "what is shut in stays what it is");
+    if gem_asked::all("one in 200 floors") { assert!(all.iter().flatten().any(|a| a.1 > 0), "what is shut in stays what it is"); }
 }
 
 #[test]
 fn a_stair_is_like_both_its_ends() {
-    for k in 0..N { for d in 1..FLOORS {
+    for k in gem_asked::seeds(N) { for d in 1..FLOORS {
         let b = beyond(seed(k), d, d + 1).expect("there is something new on every floor");
         assert!(palette(d + 1).contains(&b) && !palette(d).contains(&b));
         let (up, down) = (Floor::generate(seed(k), d, Options::default()), Floor::generate(seed(k), d + 1, Options::default()));
@@ -134,7 +135,7 @@ fn borders_have_a_life_of_their_own_and_keep_it_to_themselves() {
     assert!(matches!(comes_of(Biome::Cistern, Biome::Ember), Some((Meet::Set(_), Stuff::Slag, Stuff::Water))));
     assert!(Biome::ALL.iter().all(|b| !sheds(*b).is_empty() && comes_of(*b, *b).is_none_or(|m| m.0 != Meet::Light)));
     let (mut with, mut floors, mut most) = (0, 0, 0);
-    for k in 0..20 { for d in 1..=FLOORS {
+    for k in gem_asked::seeds(20) { for d in 1..=FLOORS {
         let new = || { let w = World::new(seed(k), Delver::ALL[0]); if d == 1 { w } else { World::resume(&w.checkpoint().replace(" depth=1 ", &format!(" depth={d} "))).unwrap() } };
         let mut w = new();
         floors += 1;

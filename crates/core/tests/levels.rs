@@ -157,7 +157,7 @@ fn a_gap_of_one_is_walked_over_and_a_gap_of_two_is_not_quite_run() {
 #[test]
 fn a_flight_stands_in_the_great_halls_of_real_floors() {
     let (long, mut stood, mut halls) = ((STOREY / RISER) as i32 / gem_core::levels::STEPS_A_TILE as i32, 0, 0);
-    for seed in 0..12 { for depth in 1..=FLOORS {
+    for seed in gem_asked::seeds(12) { for depth in 1..=FLOORS {
         let mut w = World::lab_on(Floor::generate(seed, depth, Default::default()));
         let f = &w.floor;
         let Some(room) = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal).map(|r| (f.room_at.iter().filter(|k| **k == r.id as i16).count(), r.id)).max().filter(|r| r.0 > 130) else { continue };
@@ -181,5 +181,5 @@ fn a_flight_stands_in_the_great_halls_of_real_floors() {
         stood += 1;
     } }
     println!("a flight stood in {stood} of {halls} halls");
-    assert!(stood > 0, "none stood in {halls} halls, so nothing was tried");
+    if gem_asked::all("how many there are of all the seeds") { assert!(stood > 0, "none stood in {halls} halls, so nothing was tried"); }
 }

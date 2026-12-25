@@ -180,6 +180,7 @@ fn grass_is_mown_and_trodden_and_grows_again() {
 }
 #[test]
 fn dry_grass_burns_with_the_wind_and_wet_grass_does_not() {
+    if !gem_asked::all("sums over 18 fires") { return; }
     let burnt = |seed, w: Weather, soaked: f32| { let mut g = World::lab_glade(seed, w); g.sky.soaked = soaked; (g.player.x, g.player.y) = (4., 40.); g.player.lives = 9; g.lab_light(22.5, 26.5); let mut most = 0; for _ in 0..60 { run(&mut g, 1., Input::default()); most = most.max(g.fires.len()); } (g.green.tufts.iter().filter(|t| t.burnt > 0.).count(), most) };
     let (mut calm, mut windy, mut wet) = (0, 0, 0);
     // How far one fire gets is luck; what wind does to it shows over many.
