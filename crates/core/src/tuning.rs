@@ -827,6 +827,13 @@ pub mod store {
     pub const RUNS: f32 = 14.;
     /// Steps from one gush to the next.
     pub const LETS: u32 = 4;
+    /// Seconds that a hand takes to wind a gate up, that a chain takes, and that it takes to fall; how near the wheel one has to stay; and
+    /// how many teeth its catch has.
+    pub const WOUND_IN: f32 = 2.5;
+    pub const LIFTED_IN: f32 = 1.;
+    pub const FALLS_IN: f32 = 0.35;
+    pub const AT_WHEEL: f32 = 1.5;
+    pub const TEETH: f32 = 20.;
     /// Seconds from the wheel to the water, and how far that is heard.
     pub const COMES: f32 = 1.2;
     pub const HEARD: f32 = 10.;
@@ -1677,6 +1684,11 @@ pub mod cages {
     pub const DROPS: f32 = 2.;
     pub const CLEARS: f32 = 0.8;
     pub const STIRS: f32 = 0.03;
+    /// The share of the way up a second that hands haul them, and that they run back once those have let go; and how near the chain one
+    /// has to stay.
+    pub const HAULS: f32 = 0.3;
+    pub const SLIPS: f32 = 0.07;
+    pub const HAULS_FROM: f32 = 1.1;
     /// Weights are in grains of stone, by `Stuff::weighs`. What lifts the bars, the share of it that keeps them up, and the least
     /// a pan feels.
     pub const LIFTS: f32 = 1200.;
@@ -3431,6 +3443,8 @@ pub mod machines {
     pub const DRAWS_WITH: f32 = 0.6;
     pub const STRUNG: f32 = 0.55;
     pub const LINK: f32 = 0.34;
+    /// The share of an arm or of a wheel that a hand can still work.
+    pub const GRIP: f32 = 0.5;
     /// How high in a tile of chain the links begin.
     pub const GROOVE: f32 = 0.018;
     /// Where on its tile a bow hangs, how far beside it its weight does, how far both must be from what else hangs there, how high the
@@ -3446,6 +3460,15 @@ pub mod machines {
     /// How far a plate is moved that no wall can shoot at, and how far it stays from where one comes in.
     pub const MOVES: i32 = 4;
     pub const FROM_START: f32 = 4.;
+    /// How far from a frame of spikes its weight may hang, in steps.
+    pub const FRAMES_OFF: f32 = 8.;
+    /// How far a lever stands from the gate it is for, at least, at most and best; how much room there is round it; how near the wall it
+    /// stands; and how long it takes to go over.
+    pub const LEVER_OFF: (f32, f32) = (3., 9.);
+    pub const LEVER_BEST: f32 = 5.5;
+    pub const LEVER_ROOM: f32 = 0.95;
+    pub const LEVER_BACK: f32 = 0.2;
+    pub const LEVER_SECS: f32 = 0.3;
     /// From how far off a dart on the floor is laid in.
     pub const PICKS_UP: f32 = 1.3;
 }

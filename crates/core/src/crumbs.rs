@@ -147,7 +147,7 @@ impl Crumbs {
         let solid = |x: i32, y: i32| x < 0 || y < 0 || x >= f.w || y >= f.h || !f.tiles[id(x, y)].open();
         // Doorways, steps, water and whatever has to be seen in the floor stay clear.
         let mut clear: Vec<bool> = (0..f.tiles.len()).map(|i| f.tiles[i] != Tile::Floor || f.door_at[i] >= 0 || f.steps_in(i).is_some() || f.slopes(i) && !f.is_land() || f.ground[i] >= f.ceil[i]).collect();
-        for t in &f.things { if in_floor(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice) { clear[f.idx(t.x, t.y)] = true; } }
+        for t in &f.things { if in_floor(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice | ThingKind::Lever) { clear[f.idx(t.x, t.y)] = true; } }
         let open = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w * CELLS && y < f.h * CELLS && !clear[id(x / CELLS, y / CELLS)];
         let steep = rests(Stuff::Gravel).expect("it lies in heaps") * DRAWN;
         let (mut lies, mut keep) = (Lies::new(f.w, f.h, steep), Lies::new(f.w, f.h, 1.));

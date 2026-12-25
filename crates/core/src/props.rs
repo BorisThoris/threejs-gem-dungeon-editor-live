@@ -51,7 +51,7 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
         ThingKind::Statue => (Figure::Statue, t.face), ThingKind::Ore | ThingKind::Glim => (crate::secrets::Ore::of(t).figure(), t.face), ThingKind::Sporecap => (Figure::Sporecap, askew(t)),
         ThingKind::Lodestone => (Figure::Lodestone, askew(t)),
         ThingKind::Elder => (crate::elder::figure(t), t.face),
-        ThingKind::Wallbow => (Figure::Wallbow, t.face), ThingKind::Sinker => (Figure::Sinker, t.face),
+        ThingKind::Wallbow => (Figure::Wallbow, t.face), ThingKind::Sinker => (Figure::Sinker, t.face), ThingKind::Lever => (Figure::Lever, t.face),
         ThingKind::Ledge => (Figure::Ledge, t.face), ThingKind::Bed => (Figure::Bed, t.face),
         ThingKind::Hook => (if t.on { Figure::HookLamp } else { Figure::Hook }, t.face),
         _ => return None })
@@ -62,7 +62,7 @@ pub fn stand(t: &Thing, sunk: f32, parts: &mut Vec<Part>) -> Option<Figure> {
     let (f, face) = stance(t)?;
     let turn = yaw(face);
     // A lid that is up stays up.
-    if t.kind == ThingKind::Coffer && t.on { pose(f, Act::Open, 1., parts); } else if matches!(f, Figure::Wallbow | Figure::Sinker) { pose(f, Act::Open, t.t.min(1.), parts); } else { pose(f, Act::Idle, 0., parts); }
+    if t.kind == ThingKind::Coffer && t.on { pose(f, Act::Open, 1., parts); } else if matches!(f, Figure::Wallbow | Figure::Sinker | Figure::Lever | Figure::Sluice) { pose(f, Act::Open, t.t.min(1.), parts); } else { pose(f, Act::Idle, 0., parts); }
     let sunk = if in_floor(t.kind) { crate::traps::stand(t, f, sunk, parts) } else { sunk };
     for q in parts.iter_mut() { *q = Part { at: turn.go(q.at) + V(t.x, t.y, crate::cages::lift(t) - sunk), turn: turn.then(q.turn) }; }
     Some(f)
@@ -105,7 +105,7 @@ impl World {
         let t = &self.floor.things[i];
         let (x, y, kind) = (t.x, t.y, t.kind);
         let Some((f, _)) = stance(t) else { if kind != ThingKind::Wonder || !self.wonder_struck(i, true) { self.smash(i); } return };
-        if t.gone || kind == ThingKind::Sluice && t.on || self.building.falls.iter().any(|f| f.thing == i) { return; }
+        if t.gone || kind == ThingKind::Sluice && t.state == crate::traps::DEAD || self.building.falls.iter().any(|f| f.thing == i) { return; }
         self.snow_shaken(i, JOLTED);
         let mut p = self.unprop(i);
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);

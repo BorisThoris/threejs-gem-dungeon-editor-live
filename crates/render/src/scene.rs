@@ -336,6 +336,8 @@ impl Scene {
         self.keys.resize(f.rooms.len(), 0xcbf2_9ce4_8422_2325);
         let mix = |k: &mut u64, v: u64| *k = (*k ^ v).wrapping_mul(0x100_0000_01b3);
         for t in &f.things { mix(&mut self.keys[t.room], t.gone as u64 | (t.on as u64) << 1 | (t.state.min(3) as u64) << 2 | (t.n as u64 & 255) << 4 | ((veins && t.kind == ThingKind::Vein) as u64) << 12 | (t.id as u64) << 16); }
+        // Parts of machines move a little at a time, and are seen to.
+        for t in f.things.iter().filter(|t| matches!(t.kind, ThingKind::Wallbow | ThingKind::Sinker | ThingKind::Lever | ThingKind::Sluice)) { mix(&mut self.keys[t.room], (t.t.clamp(0., 1.) * 40.) as u64 | (t.v as u64) << 8 | (t.id as u64) << 16); }
         // A leaf's year goes on slowly, and is looked at again now and then.
         if let Some(w) = s.world { for (i, leaf) in w.leaves.all() { if let Some(t) = f.things.get(i) { mix(&mut self.keys[t.room], (leaf * 16.) as u64); } } }
         if let Some(w) = s.world { for p in &w.props { mix(&mut self.keys[f.things[p.thing].room], 91 + p.thing as u64); } }
@@ -883,17 +885,15 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
             for k in 0..t.v { let d = if k == 0 { gem_matter::machines::BOLT_OUT } else { gem_matter::machines::BOLT_OUT - 0.03 }; to.push(still(Figure::DartBolt, [at[0] + o.0 * d, at[1] + o.1 * d, at[2] + gem_matter::machines::BOLT_H + if k == 0 { 0. } else { 0.01 + 0.09 * k as f32 }], t.face)); }
             open(Figure::Wallbow, gem_core::machines::drawn(t))
         }
-        Sinker => open(Figure::Sinker, t.t), Line => still(gem_core::machines::made(t), at, t.face),
-        // Its chain runs in a groove to the bars it lifts.
-        Scale => {
-            for k in 0..(t.t - 0.5).round().max(0.) as i32 { let d = 0.47 + k as f32; to.push(still(Figure::Chain, [at[0] + t.face.cos() * d, at[1] + t.face.sin() * d, at[2]], t.face)); }
-            open(Figure::Pan, t.state.min(3) as f32 / 3.)
-        }
+        Sinker => open(Figure::Sinker, t.t), Lever => open(Figure::Lever, t.t), Line => still(gem_core::machines::made(t), at, t.face),
+        Scale => open(Figure::Pan, t.state.min(3) as f32 / 3.),
+        // They are drawn as they go up. What lifts them stays.
+        Bars => still(Figure::Chain, at, t.face),
         Forge => Pose { dead: !t.on, ..still(Figure::Forge, at, t.face) }, Cauldron => Pose { dead: !t.on, ..open(Figure::Cauldron, !t.on as u8 as f32) },
         Anvil => still(Figure::Anvil, at, askew), Tub => still(gem_core::props::tub(t), at, askew), Cask => still(Figure::Cask, at, t.face), Sac => still(Figure::Sac, at, askew), Sporecap if t.state == 0 => still(Figure::Sporecap, at, askew),
         Jar => still(gem_core::props::jar(t), at, askew), Lodestone => still(Figure::Lodestone, at, askew),
         Ledge => still(Figure::Ledge, at, t.face), Bed => still(Figure::Bed, at, t.face), Scuttle => Pose { dead: t.n == 0, ..still(Figure::Scuttle, at, askew) },
-        Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.on as u8 as f32) },
+        Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.t) },
         Wonder if t.n > 0 => still(gem_core::wonders::part(t), at, t.face),
         Coffer => open(gem_core::hoard::Case::of(t).figure(), t.on as u8 as f32),
         Post => still(Figure::Post, at, askew), Cleat => still(Figure::Cleat, at, t.face), Boards => still(Figure::Boards, at, t.face), Bench => still(Figure::Bench, at, t.face),
