@@ -70,6 +70,7 @@ pub mod minds;
 mod mobs;
 pub mod nature;
 pub mod nav;
+pub mod party;
 pub mod passage;
 pub mod plans;
 pub mod powers;

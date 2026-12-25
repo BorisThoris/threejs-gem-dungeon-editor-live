@@ -48,7 +48,7 @@ impl World {
     /// A Ward Stone lies in it, and answers for all that is not somebody.
     fn warded(&self, room: usize) -> bool { self.sim.wards.iter().any(|w| w.0 == room) }
     /// The Warden goes by.
-    pub(crate) fn keeps_out(&self, room: i32) -> bool { room >= 0 && (self.haven.holds && self.haven.room == room || self.warded(room as usize)) }
+    pub(crate) fn keeps_out(&self, room: i32) -> bool { room >= 0 && (self.havens().any(|h| h.holds && h.room == room) || self.warded(room as usize)) }
     fn in_or_at(&self, room: usize, x: f32, y: f32) -> bool {
         let i = self.floor.idx(x, y);
         self.floor.room_at[i] == room as i16 || usize::try_from(self.floor.door_at[i]).is_ok_and(|d| self.floor.doors[d].room == room)
@@ -59,7 +59,7 @@ impl World {
         x > r.x as f32 - near && x < (r.x + r.w) as f32 + near && y > r.y as f32 - near && y < (r.y + r.h) as f32 + near
     }
     /// In the haven there is, if there is one.
-    pub fn in_haven(&self, x: f32, y: f32) -> bool { self.haven.holds && self.in_or_at(self.haven.room as usize, x, y) }
+    pub fn in_haven(&self, x: f32, y: f32) -> bool { self.havens().any(|h| h.holds && self.in_or_at(h.room as usize, x, y)) }
 
     /// Where air let go in a room would get out. A leaf stops it, but not while somebody is at it who wants in; planks do then, too.
     /// A room with no way in at all is nobody's refuge, and leaks as one with no walls would.
@@ -150,7 +150,7 @@ impl World {
     }
     /// Whoever hunts does not get over the sill of a haven. Only the Reaper does.
     pub(crate) fn haven_turns(&self, mobs: &mut [Mob]) {
-        if !self.haven.holds { return; }
+        if !self.havens().any(|h| h.holds) { return; }
         for m in mobs.iter_mut().filter(|m| foe(m) && m.kind != MobKind::Reaper) {
             if self.in_haven(m.x, m.y) && !self.in_haven(m.px, m.py) { (m.x, m.y) = (m.px, m.py); m.room = self.floor.room_of(m.x, m.y); }
         }

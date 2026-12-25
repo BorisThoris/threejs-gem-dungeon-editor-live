@@ -156,6 +156,8 @@ impl World {
             let (foot, kind, time) = ((self.mobs[k].tx, self.mobs[k].ty), self.mobs[k].kind, self.time);
             // Struck, or without a head, it feels nothing; and a root it had begun goes slack.
             if self.mobs[k].blind() || self.mobs[k].mode == Mode::Stagger { self.mobs[k].wits.turn.root = None; continue; }
+            let first = self.party_least(|p| (p.moving && self.mobs[k].feels(p.x, p.y) && self.growth.at(p.x, p.y).is_some()).then(|| (p.x - foot.0).hypot(p.y - foot.1)));
+            self.sit(first);
             let it = &self.mobs[k];
             let (p, far) = (&self.player, |x: f32, y: f32| (x - foot.0).hypot(y - foot.1));
             let in_it = |x: f32, y: f32| it.feels(x, y) && self.growth.at(x, y).is_some();
@@ -202,7 +204,7 @@ impl World {
     fn root_strikes(&mut self, kind: MobKind, (x, y): (f32, f32)) {
         self.events.push(Event { kind: crate::beings::nature(kind).map_or(Ev::Rustle, |n| n.voice), x, y, n: crate::beings::STRIKES, h: 0., cells: 0, mob: Some(kind) });
         self.noise(x, y, crate::tuning::noise::HIT, false);
-        if (self.player.x - x).hypot(self.player.y - y) < ROOT_REACH { self.hurt("a root out of the floor", x, y); }
+        self.each(|w| { if (w.player.x - x).hypot(w.player.y - y) < ROOT_REACH { w.hurt("a root out of the floor", x, y); } });
         let mut mobs = std::mem::take(&mut self.mobs);
         self.sim.wild = true;
         for m in mobs.iter_mut().filter(|m| m.fightable() && m.grounded() && m.h < 0.4 && !m.rooted() && (m.x - x).hypot(m.y - y) < ROOT_REACH) {

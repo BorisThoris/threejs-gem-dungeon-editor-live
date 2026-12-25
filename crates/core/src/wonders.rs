@@ -203,6 +203,7 @@ impl World {
         if first { self.say("Something answers that, low, and a good way off. It takes its time to stop."); }
     }
     pub(crate) fn wonder_step(&mut self) {
+        if let Some(r) = self.wonder.as_ref().map(|m| m.room as i32) { let k = self.party_where(|p| p.room == r); self.sit(k); }
         let Some(m) = &mut self.wonder else { return };
         let inside = self.player.room == m.room as i32;
         if inside && !m.seen { m.seen = true; let line = m.what.line(); self.say(line); return; }

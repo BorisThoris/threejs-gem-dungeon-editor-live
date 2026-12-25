@@ -260,7 +260,7 @@ impl World {
     pub(crate) fn crumbs_kicked(&mut self) {
         for k in 0..self.mobs.len() {
             let m = &self.mobs[k];
-            if !m.moving || (m.x.floor(), m.y.floor()) == (m.px.floor(), m.py.floor()) || m.h > KICK_LOW || (m.x - self.player.x).hypot(m.y - self.player.y) > KICK_SEEN { continue; }
+            if !m.moving || (m.x.floor(), m.y.floor()) == (m.px.floor(), m.py.floor()) || m.h > KICK_LOW || !self.anybody(|p| (m.x - p.x).hypot(m.y - p.y) <= KICK_SEEN) { continue; }
             let (x, y, dx, dy) = (m.x, m.y, m.x - m.px, m.y - m.py);
             if dx.hypot(dy) < KICK_RUNS * crate::tuning::DT { continue; }
             // Who weighs little moves little.

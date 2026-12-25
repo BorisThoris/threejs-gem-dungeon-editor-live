@@ -72,6 +72,7 @@ impl World {
         // It gives nothing for nothing, and once it has nothing it is a crack.
         if m.purse <= 0. { return; }
         let (c, o) = (m.lip(), (m.out.0 as f32, m.out.1 as f32));
+        self.turns_to(c.0, c.1);
         let near = (self.player.x - c.0).hypot(self.player.y - c.1);
         if near < HEARD && self.time - m.hums > HUMS_EVERY {
             m.hums = self.time;

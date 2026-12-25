@@ -160,6 +160,7 @@ pack_enum!(LightKind {
 
 #[derive(Clone)]
 pub struct World {
+    pub party: crate::party::Party,
     pub seed: u32, pub cycle: u32, pub delver: Delver,
     pub floor: Floor, /// 1..=3, or 4 in the Crown Chamber.
     pub depth: u32,
@@ -250,7 +251,7 @@ pack!(World {
     seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pair, pools, lost, lying, stores, met, codex, home, shown,
     growth, hems, secrets, tread, traces, smoke, ways, fallen, roots, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, leaves, litter, haven, landing, slab, flies, streams,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
-} on floor { building, props } anew { events: vec![], asleep: Default::default() });
+} on floor { building, props } anew { events: vec![], asleep: Default::default(), party: Default::default() });
 
 /// Something that happened, somewhere. `n` is a size, count or index where one makes sense.
 #[derive(Clone, Copy, Debug, Default)]

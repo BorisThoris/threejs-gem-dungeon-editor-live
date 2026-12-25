@@ -236,7 +236,7 @@ impl World {
                 if self.kept(x, y) { continue; }
                 // What lives down here goes round them, or there would be none left.
                 let near = |a: f32, b: f32| (a - x).hypot(b - y) < CAP_FEELS;
-                if near(self.player.x, self.player.y) && self.player.moving || self.mobs.iter().any(|m| m.grounded() && m.moving && !crate::appetite::small(m.kind) && near(m.x, m.y)) { let t = &mut self.floor.things[i]; (t.state, t.t) = (1, 0.); self.emit(Ev::Swell, x, y, 0.); }
+                if self.anybody(|p| near(p.x, p.y) && p.moving) || self.mobs.iter().any(|m| m.grounded() && m.moving && !crate::appetite::small(m.kind) && near(m.x, m.y)) { let t = &mut self.floor.things[i]; (t.state, t.t) = (1, 0.); self.emit(Ev::Swell, x, y, 0.); }
             } else {
                 let t = &mut self.floor.things[i];
                 t.t += DT;
@@ -250,8 +250,9 @@ impl World {
         let rgb = grows(Stuff::Fungus).map_or([200; 3], |g| g.rgb);
         for k in 0..26 { let a = k as f32 * 2.4; let v = 0.6 + 1.6 * (dice(k, self.sim.beat) % 100) as f32 / 100.; self.free(Grain::dust(x, y, 0.4, (a.cos() * v, a.sin() * v, 1.2 + v), Stuff::Fungus, rgb)); }
         let reached = |w: &World, a: f32, b: f32| (a - x).hypot(b - y) < SPORES && clear(&w.floor, x, y, a, b, false);
-        if self.gas_cap(x, y) && self.phase == Phase::Play { self.player.mire_until = self.player.mire_until.max(self.time + CHOKES); self.say("Spores. Your chest shuts, and your legs with it."); }
-        let lit = self.fires.iter().any(|f| reached(self, f.x as f32 + 0.5, f.y as f32 + 0.5)) || self.floor.things.iter().any(|t| is_alight(t) && !t.gone && reached(self, t.x, t.y)) || self.time < self.player.blade_lit_until && reached(self, self.player.x, self.player.y);
+        let breathe = self.gas_cap(x, y);
+        if self.phase == Phase::Play { self.each_of(breathe, |w| { w.player.mire_until = w.player.mire_until.max(w.time + CHOKES); w.say("Spores. Your chest shuts, and your legs with it."); }); }
+        let lit = self.fires.iter().any(|f| reached(self, f.x as f32 + 0.5, f.y as f32 + 0.5)) || self.floor.things.iter().any(|t| is_alight(t) && !t.gone && reached(self, t.x, t.y)) || self.anybody(|p| self.time < p.blade_lit_until && reached(self, p.x, p.y));
         if lit { for (a, b) in [(0., 0.), (1., 0.), (-1., 0.), (0., 1.), (0., -1.)] { if reached(self, x + a, y + b) { self.ignite_by(x + a, y + b, CAP_BURNS, Spark::Stray); } } }
         self.growth_sow(Stuff::Fungus, x, y, 7.);
     }

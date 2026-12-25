@@ -76,7 +76,7 @@ impl World {
         let sun = self.sky.sun();
         if sun.much > FAINT {
             let way = V(sun.to.0, sun.to.1, sun.to.2).norm();
-            let far = |x: f32, y: f32| (x - self.player.x).hypot(y - self.player.y);
+            let far = |x: f32, y: f32| self.party_near(x, y);
             // The nearest few of them, always in the same order.
             let mut near: Vec<(f32, bool, usize)> = self.lost.iter().enumerate().filter(|(_, l)| can(l.figure)).map(|(k, l)| (far(l.at.0, l.at.1), true, k))
                 .chain(self.props.iter().enumerate().filter_map(|(k, p)| { let t = &self.floor.things[p.thing]; (!t.gone && can(crate::props::stance(t)?.0)).then(|| (far(t.x, t.y), false, k)) })).filter(|c| c.0 < NEAR).collect();

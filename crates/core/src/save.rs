@@ -15,7 +15,8 @@ fn ids<T>(s: &str, key: &str, of: impl Fn(usize) -> Option<T>) -> Vec<T> { get(s
 fn once<T: PartialEq + Copy>(v: &mut Vec<T>) { let mut had = vec![]; v.retain(|t| { let new = !had.contains(t); had.push(*t); new }); }
 
 impl World {
-    pub(crate) fn write_checkpoint(&mut self) {
+    pub(crate) fn write_checkpoint(&mut self) { self.party_writes(World::write_one); }
+    fn write_one(&mut self) {
         self.fate.lands();
         let (p, s) = (&self.player, &self.stats);
         let mut o = String::from("gem1");
@@ -86,7 +87,8 @@ impl World {
     /// this version understands.
     pub fn resume(text: &str) -> Option<World> { World::resume_with(text, None) }
     /// The same, in a place above that has seen something already. That is kept beside the run, and what is kept there is newer.
-    pub fn resume_as(text: &str, home: crate::home::Home, shown: crate::house::Shown) -> Option<World> { World::resume_with(text, Some((home, shown))) }
+    pub fn resume_as(text: &str, home: crate::home::Home, shown: crate::house::Shown) -> Option<World> { crate::party::resumes(text, home, shown, World::resume_one) }
+    fn resume_one(text: &str, home: crate::home::Home, shown: crate::house::Shown) -> Option<World> { World::resume_with(text, Some((home, shown))) }
     fn resume_with(text: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> { if text.starts_with("gem2 ") || text.starts_with("gem3 ") { World::save_read(text, above) } else { World::resume_floor(text, above) } }
     pub(crate) fn resume_floor(text: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> {
         let s = text.trim();

@@ -33,13 +33,12 @@ impl World {
         // A shot is heard by them too, and thunder by all of them.
         let loud: Vec<(f32, f32, f32)> = self.sim.noises.iter().filter(|n| n.r >= FRIGHTS).map(|n| (n.x, n.y, n.r)).chain((self.sky.flash > 0.9).then_some((self.player.x, self.player.y, FAR))).collect();
         if loud.is_empty() && !beat.is_multiple_of(TICK) { return; }
-        let p = (self.player.x, self.player.y);
-        let about: Vec<(f32, f32)> = self.mobs.iter().filter(|m| !m.gone && m.moving).map(|m| (m.x, m.y)).chain((self.player.x != self.player.px || self.player.y != self.player.py).then_some(p)).collect();
+        let about: Vec<(f32, f32)> = self.mobs.iter().filter(|m| !m.gone && m.moving).map(|m| (m.x, m.y)).chain(self.everybody().filter(|(_, p)| p.x != p.px || p.y != p.py).map(|(_, p)| (p.x, p.y))).collect();
         let mut hushed = std::mem::take(&mut self.sim.songs.hushed);
         hushed.retain(|h| h.1 > beat);
         for k in 0..self.floor.things.len() {
             let t = &self.floor.things[k];
-            if t.gone || !is_tree(t.kind) || (t.x - p.0).hypot(t.y - p.1) > FAR { continue; }
+            if t.gone || !is_tree(t.kind) || self.party_near(t.x, t.y) > FAR { continue; }
             let (x, y, at) = (t.x, t.y, self.floor.idx(t.x, t.y) as u32);
             let own = |salt: u32| whim(at ^ salt.wrapping_mul(0x01f1_23bb));
             let owl = own(1) > 1. - OWLS;

@@ -121,7 +121,7 @@ impl World {
     pub(crate) fn crown_falls(&mut self, x: f32, y: f32) {
         self.arena = None;
         // Nothing takes back what has been won while it comes down.
-        self.player.safe_until = self.player.safe_until.max(self.time + FALLS + 1.);
+        self.each(|w| { w.player.safe_until = w.player.safe_until.max(w.time + FALLS + 1.); });
         self.emit(Ev::BossDead, x, y, 0.);
         self.player.gems += BOSS_REWARD;
         self.stats.taken += BOSS_REWARD;
@@ -182,6 +182,7 @@ impl World {
         let Some(mut b) = self.boss.take() else { return };
         let mut mobs = std::mem::take(&mut self.mobs);
         if let Some(m) = mobs.iter_mut().find(|m| m.kind == MobKind::Crown && m.mode != Mode::Dead) {
+            self.turns_to_quarry(m);
             let beat = self.sim.beat;
             if beat.is_multiple_of(RUNS_EVERY) { self.crown_channel(&mut b.crown); }
             self.crown_draws(&mut b.crown, m);
@@ -193,15 +194,17 @@ impl World {
             m.wits.by = b.crown.by;
             (b.hp, b.max, b.x, b.y) = (m.hp, m.max_hp, m.x, m.y);
             // There is somebody standing there: walk round them.
-            let (dx, dy) = (self.player.x - m.x, self.player.y - m.y);
-            let d = dx.hypot(dy);
-            if d < STANDS && d > 0.01 {
-                // What runs throws them to the side.
-                let k = (STANDS - d) / d;
-                let (mut px, mut py) = (dx * k, dy * k);
-                if b.crown.running() { let (s, c) = b.crown.to.sin_cos(); let side = if dy * c - dx * s < 0. { -1. } else { 1. }; (px, py) = (-s * side * THROWN * DT, c * side * THROWN * DT); }
-                (self.player.x, self.player.y, _) = nav::slide(&self.floor, self.player.x, self.player.y, px, py, PLAYER_R, &self.sim.walk);
-            }
+            self.each(|w| {
+                let (dx, dy) = (w.player.x - m.x, w.player.y - m.y);
+                let d = dx.hypot(dy);
+                if d < STANDS && d > 0.01 {
+                    // What runs throws them to the side.
+                    let k = (STANDS - d) / d;
+                    let (mut px, mut py) = (dx * k, dy * k);
+                    if b.crown.running() { let (s, c) = b.crown.to.sin_cos(); let side = if dy * c - dx * s < 0. { -1. } else { 1. }; (px, py) = (-s * side * THROWN * DT, c * side * THROWN * DT); }
+                    (w.player.x, w.player.y, _) = nav::slide(&w.floor, w.player.x, w.player.y, px, py, PLAYER_R, &w.sim.walk);
+                }
+            });
         } else {
             // It comes down, and that is seen, and then it is won.
             (b.hp, b.warning, b.crown.down) = (0, false, b.crown.down + DT);
@@ -285,7 +288,7 @@ impl World {
         if m.body.cover(Zone::Heart) <= 0. && !m.body.skin.is_empty() { b.crown.spills = SPILLS; }
         if b.crown.by == Move::Ram { (b.crown.went, b.crown.met) = (Some(0.), false); self.emit(Ev::CrownReels, m.x, m.y, 0.); return; }
         self.emit(Ev::BossStrike, m.x, m.y, b.outer as u8 as f32);
-        if ((self.player.x - m.x).hypot(self.player.y - m.y) > b.radius) == b.outer { self.struck("the Crown Warden", m.x, m.y, if b.crown.by == Move::Rake { m.strikes() } else { crate::wounds::Strike::QUAKE }); }
+        self.each(|w| { if ((w.player.x - m.x).hypot(w.player.y - m.y) > b.radius) == b.outer { w.struck("the Crown Warden", m.x, m.y, if b.crown.by == Move::Rake { m.strikes() } else { crate::wounds::Strike::QUAKE }); } });
     }
     /// Which blow comes next, against somebody at a place.
     fn crown_chooses(&mut self, b: &mut Boss, m: &mut Mob, at: (f32, f32), even: bool) {
@@ -341,7 +344,9 @@ impl World {
         (m.x, m.y) = (m.x + c * step, m.y + s * step);
         let went = b.crown.went.unwrap_or(0.) + step;
         b.crown.went = (went < RAM_GOES).then_some(went);
-        let (dx, dy) = (self.player.x - m.x, self.player.y - m.y);
-        if !b.crown.met && dx.hypot(dy) < RAM_TOUCHES && angle_gap(dy.atan2(dx), b.crown.to) < 1.9 { b.crown.met = true; self.struck("the Crown Warden", m.x, m.y, m.strikes()); }
+        self.each(|w| {
+            let (dx, dy) = (w.player.x - m.x, w.player.y - m.y);
+            if !b.crown.met && dx.hypot(dy) < RAM_TOUCHES && angle_gap(dy.atan2(dx), b.crown.to) < 1.9 { b.crown.met = true; w.struck("the Crown Warden", m.x, m.y, m.strikes()); }
+        });
     }
 }

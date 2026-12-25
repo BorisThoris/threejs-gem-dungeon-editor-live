@@ -62,7 +62,7 @@ impl World {
         let (x, y, hue) = (t.x, t.y, hue_of(t.kind));
         let (r, clumps) = if t.kind == ThingKind::Bush { (0.8, CROWN.1) } else { (CROWN.2, CROWN.0) };
         let n = (much * clumps + dice(self.sim.beat, i as u32, 71)) as u32;
-        let near = seen && (x - self.player.x).hypot(y - self.player.y) < SEEN;
+        let near = seen && self.anybody(|p| (x - p.x).hypot(y - p.y) < SEEN);
         for k in 0..n {
             let d = |j| dice(self.sim.beat ^ k.wrapping_mul(0x9e37), i as u32, j);
             let (a, far, high) = (d(72) * std::f32::consts::TAU, r * d(73).sqrt(), 1.4 + d(74));

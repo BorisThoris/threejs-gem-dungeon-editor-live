@@ -72,13 +72,13 @@ impl World {
         for k in 0..self.sim.drips.spots.len() {
             let s = self.sim.drips.spots[k];
             // What nobody is near enough to hear or see nobody misses.
-            if !s.falls(beat) || (s.x - self.player.x).hypot(s.y - self.player.y) > NEAR || self.kept(s.x, s.y) || self.untold(s.x, s.y) { continue; }
+            if !s.falls(beat) || !self.anybody(|p| (s.x - p.x).hypot(s.y - p.y) <= NEAR) || self.kept(s.x, s.y) || self.untold(s.x, s.y) { continue; }
             self.free(Grain::dust(s.x, s.y, s.h - 0.06, (0., 0., 0.), Stuff::Water, WATER));
         }
     }
     /// Whoever is under something that falls, if it is their head or shoulders it comes down on: how high that is and what of.
     pub(crate) fn drop_meets(&self, g: &Grain) -> Option<(Stuff, f32, bool)> {
-        let p = &self.player;
+        let p = self.seat(self.party_where(|p| (g.x - p.x).hypot(g.y - p.y) < WIDE));
         if g.h < EYE_H + 0.15 && g.h > EYE_H * 0.7 && (g.x - p.x).hypot(g.y - p.y) < WIDE { return Some((if p.gear.armour() > 0.3 { Stuff::Iron } else { Stuff::Cloth }, g.h, true)); }
         self.mobs.iter().filter(|m| !m.gone && (m.x - g.x).hypot(m.y - g.y) < WIDE).find_map(|m| {
             let (f, top) = (m.figure(), m.h + plan(m.figure()).size.1);

@@ -148,14 +148,16 @@ impl World {
             let (n, all) = v.iter().filter(|t| (t.0 - cx).hypot(t.1 - cy) < FOOT).fold((0., 0.), |a, t| (a.0 + t.2 as u8 as f32, a.1 + 1.));
             n > all * FINDS
         });
-        let (px, py) = (self.player.x, self.player.y);
         let mut bit = false;
-        if (px - x).abs() < 0.55 && (py - y).abs() < 0.55 && self.level_with(x, y) && find(px, py) {
-            // Whoever cannot be hurt just now has nothing in them yet, and is not let go for it.
-            bit = self.time >= self.player.safe_until;
-            let hurt = self.struck("the floor's own spikes", x, y, crate::wounds::Strike::of(gem_matter::arms::Force::POINT, gem_matter::Stuff::Iron, 0.1));
-            if hurt && self.phase == Phase::Play && self.floor.things[i].kind == ThingKind::Spikes { self.say("Keep moving. They need a moment to come up."); }
-        }
+        self.each(|w| {
+            let (px, py) = (w.player.x, w.player.y);
+            if (px - x).abs() < 0.55 && (py - y).abs() < 0.55 && w.level_with(x, y) && find(px, py) {
+                // Whoever cannot be hurt just now has nothing in them yet, and is not let go for it.
+                bit |= w.time >= w.player.safe_until;
+                let hurt = w.struck("the floor's own spikes", x, y, crate::wounds::Strike::of(gem_matter::arms::Force::POINT, gem_matter::Stuff::Iron, 0.1));
+                if hurt && w.phase == Phase::Play && w.floor.things[i].kind == ThingKind::Spikes { w.say("Keep moving. They need a moment to come up."); }
+            }
+        });
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).abs() < 0.6 && (m.y - y).abs() < 0.6 && find(m.x, m.y)) { if self.mob_treads(m, x, y) { bit |= m.grounded(); self.trap(m, true); } }
         mobs.append(&mut self.mobs);

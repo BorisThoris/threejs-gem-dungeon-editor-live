@@ -35,6 +35,7 @@ fn above(how: Weather) -> World { let mut w = World::lab_land(7); w.sky.fix(Some
 const OAK: &str = "an oak, cut down";
 
 fn main() {
+    let players = std::env::args().skip_while(|a| a != "--players").nth(1).map_or(1, |n| n.parse::<usize>().expect("one to four").clamp(1, 4));
     println!("{:<34}{:>9}{:>9}{:>9}   grains pools fires bodies", "one step, ms", "median", "99th", "worst");
     let scenes: [(&str, fn(&mut World)); 30] = [
         ("an empty room", |w| w.mobs.clear()),
@@ -85,12 +86,13 @@ fn main() {
         for go in 0..4 {
             let mut w = made.map_or_else(|| World::lab(5), |m| World::lab_room(5, m));
             set(&mut w);
+            for _ in 1..players { w.joins(gem_core::Delver::ALL[0]); }
             // Whatever is held back in there is let go.
             if let Some(g) = w.floor.things.iter().position(|t| t.kind == gem_core::map::ThingKind::Sluice && t.room == w.player.room.max(0) as usize).or(w.stores.first().map(|s| s.gate)) { w.lab_open(g); }
             for k in 0..600 {
-                w.player.lives = 9;
+                for s in 0..players { w.by(s, |w| w.player.lives = 9); }
                 let was = worked();
-                w.step(&Input { aim: Some(if name == OAK { -std::f32::consts::FRAC_PI_2 } else { k as f32 * 0.02 }), attack: k % 40 == 0, ..Default::default() });
+                w.step_party(&[Input { aim: Some(if name == OAK { -std::f32::consts::FRAC_PI_2 } else { k as f32 * 0.02 }), attack: k % 40 == 0, ..Default::default() }; 4][..players]);
                 let took = worked() - was;
                 let mut what: Vec<String> = w.events.drain(..).map(|e| format!("{:?}", e.kind)).collect();
                 what.dedup();
