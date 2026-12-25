@@ -26,9 +26,9 @@ impl World {
     pub(crate) fn furnish_works(&mut self) {
         if !self.anybody(|p| p.arms.kit != 0) || !(1..=crate::tuning::FLOORS).contains(&self.depth) { return; }
         let stations: Vec<_> = self.floor.things.iter().filter(|t| !t.gone && matches!(t.kind, Scale | Forge | Lamp | Sluice))
-            .map(|t| (t.kind, t.room, t.x, t.y, t.n)).collect();
+            .map(|t| (t.id, t.kind, t.room, t.x, t.y, t.n)).collect();
         let mut choir = false;
-        for (k, r, x, y, n) in stations {
+        for (id, k, r, x, y, n) in stations {
             let places = || self.bare_floor(r).into_iter().filter(|&(u, v)| {
                 let i = self.floor.idx(u, v);
                 self.floor.deck_over(i).is_none() && self.floor.door_at[i] < 0 && !self.floor.bare(i)
@@ -38,18 +38,20 @@ impl World {
             });
             match k {
                 Scale => {
-                    let Some(b) = self.floor.things.get(n as usize).filter(|b| b.kind == Bars && !b.gone) else { continue };
-                    let at = (b.x, b.y);
-                    let near: Vec<_> = places().filter(|&(u, v)| (u-x).hypotenuse(v-y) < 3.).take(2).collect();
-                    if near.len() != 2 || self.floor.bare(self.floor.idx(x, y)) { continue; }
-                    for ((u, v), f) in [(x, y), near[0], near[1]].into_iter().zip([Figure::Roundstone, Figure::Crate, Figure::Urn]) {
-                        if (u, v) != (x, y) {
-                            let (dx, dy) = (at.0-u, at.1-v);
-                            let pan = self.floor.add_thing(Scale, u, v, r);
-                            (pan.n, pan.face, pan.t) = (n, dy.arctangent2(dx), dx.hypotenuse(dy));
-                        }
-                        self.hoist(f, u, v);
+                    if self.floor.bare(self.floor.idx(x, y)) { continue; }
+                    let Some(bars) = self.pull_ends(id).filter(|b| self.floor.things[*b].kind == Bars) else { continue };
+                    let near: Vec<_> = places().filter(|&(u, v)| (u-x).hypotenuse(v-y) < 3.).collect();
+                    // A pan does something only at the end of a chain, and not from everywhere is there a way for one.
+                    let mut more = vec![];
+                    for (u, v) in near {
+                        if more.len() == 2 { break; }
+                        // The chain of the one before may lie there by now.
+                        if self.floor.things.iter().any(|t| !t.gone && self.floor.idx(t.x, t.y) == self.floor.idx(u, v)) { continue; }
+                        let pan = self.floor.add_thing(Scale, u, v, r).id;
+                        if self.chain_to(pan, bars) { more.push((u, v)); } else { self.floor.things.pop(); }
                     }
+                    if more.is_empty() { continue; }
+                    for ((u, v), f) in std::iter::once((x, y)).chain(more).zip([Figure::Roundstone, Figure::Crate, Figure::Urn]) { self.hoist(f, u, v); }
                 }
                 Forge if self.floor.made_of(r) == Some(Made::Smithy) => {
                     let low: Vec<_> = places().filter(|&(u, v)| (u-x).hypotenuse(v-y) < 3.).collect();

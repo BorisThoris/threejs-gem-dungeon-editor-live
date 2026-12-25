@@ -845,10 +845,7 @@ impl World {
         // What lies there is cut where it is looked at.
         if !shove && !any { if let Some((k, _)) = self.shard_ahead(face, reach.smaller(crate::tuning::building::WALL_REACH)) { let cut = self.aimed(face, thrust); self.shard_cut(k, damage, face, cut); (any, stopped) = (true, true); } }
         if !stopped && !shove && self.trap_struck(damage, reach, arc.to_radians(), thrust) { (any, stopped) = (true, true); }
-        // What grows over a wall is met before the wall is.
-        if !shove && !stopped { if let Some((i, k, _)) = self.root_ahead(face, reach.smaller(crate::tuning::building::WALL_REACH), crate::tuning::roots::NEAR) { let cut = self.aimed(face, thrust); self.root_struck(i, k, damage, face, cut, lit); (any, stopped) = (true, true); } }
-        // And a rope over everybody's head, by whoever looks up at it.
-        if !shove && !stopped && hard && let Some((i, _)) = self.rope_ahead(face, reach, crate::tuning::ropes::BLADE) { let cut = self.aimed(face, thrust); self.chip(i, damage, face, cut); (any, stopped) = (true, true); }
+        if !shove && !stopped && self.grown_struck(reach, damage, thrust, lit) { (any, stopped) = (true, true); }
         if !stopped && !shove && self.ground_hewn(damage, reach) { (any, stopped) = (true, true); }
         if !stopped && hard { any |= self.hew(damage, reach.smaller(WALL_REACH), thrust || fist); }
         if !shove { self.growth_cut(reach, arc.to_radians()); self.green_cut(reach, arc.to_radians()); }
@@ -859,6 +856,15 @@ impl World {
         if !shove { self.swept(reach, arc.to_radians(), any); }
         self.sim.fist = false;
         if shove { self.fist_wears(any, reach); if !any { self.slab_thrown(); } }
+    }
+
+    /// What grows over a wall is met before the wall is. And a rope over everybody's head, by whoever looks up at it.
+    pub(crate) fn grown_struck(&mut self, reach: f32, damage: i32, thrust: bool, lit: bool) -> bool {
+        let face = self.player.face;
+        let cut = self.aimed(face, thrust);
+        if let Some((i, k, _)) = self.root_ahead(face, reach.smaller(crate::tuning::building::WALL_REACH), crate::tuning::roots::NEAR) { self.root_struck(i, k, damage, face, cut, lit); return true; }
+        if let Some((i, _)) = self.rope_ahead(face, reach, crate::tuning::ropes::BLADE) { self.chip(i, damage, face, cut); return true; }
+        false
     }
 
     /// One charge, `balls` straight lines. A ball stops in the first thing it meets: a body, a barrel, a wall.

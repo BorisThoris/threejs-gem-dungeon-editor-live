@@ -176,11 +176,14 @@ impl World {
         }
         if contact.is_none() {
             let far = crate::nav::ray(&self.floor, x, y, face, reach);
-            if self.trap_struck(left, reach, arc.to_radians(), point) || self.goods_struck(reach, false) || self.ground_hewn(left, reach) || self.hew(left, reach, point) {
+            if self.goods_struck(reach, false) || self.trap_struck(left, reach, arc.to_radians(), point) || self.grown_struck(reach, left, point, lit) || self.ground_hewn(left, reach) || self.hew(left, reach, point) {
                 let d = down.unwrap_or(far);
                 contact = Some((x + face.cosine() * d, y + face.sine() * d));
             }
         }
+        self.growth_cut(reach, arc.to_radians());
+        self.green_cut(reach, arc.to_radians());
+        self.swept(reach, arc.to_radians(), contact.is_some());
         self.wear(contact.is_some());
         if let Some((cx, cy)) = contact {
             self.noise(cx, cy, crate::tuning::noise::HIT, true);
