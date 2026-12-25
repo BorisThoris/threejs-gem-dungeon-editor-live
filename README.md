@@ -30,7 +30,7 @@ What there is to know, and the game never says outright:
 - **Sound walks the floor plan.** A dash carries eleven tiles round corners and through doorways, a step barely two. A
   barred door still lets it through; a wall does not.
 - **Light cuts both ways.** A raised lantern shows the far wall and shows you to everything. Lowered, it hides you, and
-  cracked walls and gem veins show themselves.
+  cracked walls and the gems in the rock show themselves.
 - **Powder is loud.** A flintlock stops a Bonehand across a hall, and tells the Warden which hall. Charges come out of
   chests, barrels and the armed dead.
 - **Nothing is wasted.** What you cut or shoot off a creature is still there, pixel by pixel. Look at it from close by and it

@@ -464,3 +464,52 @@ fn a_chain_that_is_cut_does_not_run_back_slowly() {
     assert!(shut(&w) && w.floor.things[b].t == 0.);
     assert_ne!(hauls(&mut w, k).as_deref(), Some("Haul on the chain"));
 }
+/// Somebody made of enough stone or iron treads the pan down for good, and can go and fetch what is behind the bars.
+#[test]
+fn whoever_is_heavy_by_themselves_treads_the_pan_down_for_good() {
+    use gem_core::limbs::Place;
+    for (s, enough) in [(Stuff::Iron, true), (Stuff::Stone, true), (Stuff::Bone, false)] {
+        let (mut w, b, _) = cage(Stuff::Iron);
+        w.lab_limb(Place::Legs, s, 1.);
+        put(&mut w, PAN, PI);
+        wait(&mut w, 2.);
+        assert_eq!(!shut(&w), enough, "{s:?}");
+        put(&mut w, AWAY, PI);
+        wait(&mut w, 4.);
+        assert_eq!(!shut(&w), enough, "{s:?}, and then away from it");
+        if enough { assert!(w.floor.things[b].on && w.notice.contains("for good")); opens(&mut w); }
+    }
+}
+/// What runs in somebody gets through what it eats, for a heart, and never for the last.
+#[test]
+fn bile_in_the_veins_opens_bars_of_iron_for_a_heart() {
+    use gem_core::limbs::Place;
+    let (mut w, b, _) = cage(Stuff::Iron);
+    put(&mut w, FRONT, PI);
+    wait(&mut w, 0.2);
+    assert!(w.prompt.is_none(), "{:?}", w.prompt);
+    w.lab_limb(Place::Blood, Stuff::Bile, 1.);
+    w.player.lives = 1;
+    w.step(&Input { aim: Some(PI), ..Default::default() });
+    assert!(w.prompt.as_ref().is_some_and(|p| !p.ok), "{:?}", w.prompt);
+    let mut arms = 0;
+    for _ in 0..8 {
+        if w.floor.things[b].gone { break; }
+        w.player.lives = 9;
+        w.step(&Input { aim: Some(PI), ..Default::default() });
+        assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.contains("bile eats iron") || p.text.contains("Bile eats iron")), "{:?}", w.prompt);
+        w.step(&Input { aim: Some(PI), use_: true, ..Default::default() });
+        assert_eq!(w.player.lives, 8);
+        arms += 1;
+        // Nobody pays twice for the same: it is not offered while it is at work.
+        w.step(&Input { aim: Some(PI), ..Default::default() });
+        w.step(&Input { aim: Some(PI), use_: true, ..Default::default() });
+        assert_eq!(w.player.lives, 8);
+        put(&mut w, AWAY, PI);
+        until(&mut w, 30., |w| w.floor.things[b].gone);
+        if !w.floor.things[b].gone { put(&mut w, FRONT, PI); wait(&mut w, 0.2); }
+    }
+    println!("{arms} hearts for bars of iron");
+    assert!(arms <= 2, "{arms}");
+    is_through(&mut w, b);
+}

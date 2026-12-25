@@ -121,7 +121,7 @@ impl World {
     pub(crate) fn crown_falls(&mut self, x: f32, y: f32) {
         self.arena = None;
         // Nothing takes back what has been won while it comes down.
-        self.player.safe_until = self.player.safe_until.max(self.time + FALLS + 1.);
+        self.player.safe_until = self.player.safe_until.max(self.time + FALLS + GAPES + 1.);
         self.emit(Ev::BossDead, x, y, 0.);
         self.player.gems += BOSS_REWARD;
         self.stats.taken += BOSS_REWARD;
@@ -208,7 +208,9 @@ impl World {
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if b.crown.down > FALLS { self.win(); } else { self.boss = Some(b); }
+        // Once it lies, what it stood on goes.
+        if b.crown.down > FALLS && b.crown.down - DT <= FALLS { self.gap_opens(b.x, b.y); }
+        if b.crown.down > FALLS + GAPES { self.win(); } else { self.boss = Some(b); }
     }
 
     /// A plate has gone since it was last looked at. It feels that, and so does the player.

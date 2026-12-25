@@ -86,8 +86,8 @@ fn walls_speak_of_their_own_rooms() {
     for seed in 0..60 { for depth in 1..=3 {
         let w = World::lab_on(Floor::generate(seed, depth, Options::default()));
         for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Writing) {
-            let says = w.scrawl(t.room, t.n.max(0) as usize);
-            assert_eq!(says, w.scrawl(t.room, t.n.max(0) as usize));
+            let says = w.scrawl(t.id);
+            assert_eq!(says, w.scrawl(t.id));
             assert!(says.len() < 170, "{says}");
             all += 1;
             if !data::WRITINGS.contains(&says.as_str()) { own += 1; *heard.entry(says).or_insert(0) += 1; }
@@ -96,4 +96,40 @@ fn walls_speak_of_their_own_rooms() {
     println!("{own} of {all} writings speak of their room, {} different lines", heard.len());
     for (l, n) in heard.iter().take(12) { println!("{n:>4}  {l}"); }
     assert!(own * 5 > all && own < all && heard.len() >= 6, "{own} of {all}, {}", heard.len());
+}
+
+/// On every wall there is something new until all of it has been read: the old lines by floor and in their order, and then it begins
+/// again. A wall that has been read stays as it was, and what was read is still known in another dive.
+#[test]
+fn nothing_is_read_twice_before_everything_was_read_once() {
+    use gem_core::home::Home;
+    let mut home = Home::default();
+    let (mut heard, mut old) = (vec![], vec![]);
+    'dives: for seed in 0..400u32 { for depth in 1..=3 {
+        let mut w = World::lab_on(Floor::generate(seed, depth, Options::default()));
+        // Nobody is about who would mind.
+        w.mobs.clear();
+        w.home = Home::from_text(&home.to_text());
+        for i in (0..w.floor.things.len()).filter(|i| w.floor.things[*i].kind == ThingKind::Writing).collect::<Vec<_>>() {
+            let had = w.home.read.lines.count_ones();
+            let says = w.scrawl(i);
+            w.lab_use(i);
+            assert_eq!(w.scrawl(i), says, "the wall has changed its mind");
+            assert!(w.notice.contains(&says));
+            if had == data::WRITINGS.len() as u32 && w.home.read.lines.count_ones() == 1 { break 'dives; }
+            assert!(!heard.contains(&says), "twice, and only {had} of the old ones read: {says}");
+            if let Some(k) = data::WRITINGS.iter().position(|l| *l == says) { old.push((depth, k)); }
+            heard.push(says);
+        }
+        home = w.home.clone();
+    } }
+    assert_eq!(old.len(), data::WRITINGS.len(), "{} read", heard.len());
+    // Each floor in its order, for as long as it has any of its own.
+    for d in 0..3 {
+        let own = |k: usize| data::WRITTEN.iter().rposition(|f| *f <= k) == Some(d);
+        let mine: Vec<usize> = old.iter().filter(|o| o.0 == d as u32 + 1).map(|o| o.1).collect();
+        let first = mine.iter().take_while(|k| own(**k)).count();
+        assert!(mine[..first].windows(2).all(|k| k[0] < k[1]) && first > 2, "floor {}: {mine:?}", d + 1);
+    }
+    println!("{} lines before one came again, {} of them old", heard.len(), old.len());
 }

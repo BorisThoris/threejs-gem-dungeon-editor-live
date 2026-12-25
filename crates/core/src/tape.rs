@@ -192,7 +192,7 @@ impl Tape {
             Start::Knowing { seed, delver, open, known } => writeln!(o, "knowing {seed} {} {} {}", *delver as usize, open.map_or("-".into(), |n| n.to_string()), known.to_text()) };
         if (&self.home, &self.shown) != (&Home::default(), &Shown::default()) {
             let deeds: Vec<String> = self.shown.deeds.iter().map(|d| (*d as usize).to_string()).collect();
-            let _ = writeln!(o, "above1 stuffs={} deeds={} | {}", self.shown.stuffs, deeds.join(","), self.home.to_text());
+            let _ = writeln!(o, "above1 meetings={} deeds={} | {}", self.shown.meetings, deeds.join(","), self.home.to_text());
         }
         let _ = writeln!(o, "marks {} {}", self.count, self.parts.join("|"));
         let (mut was, mut saw) = (Given::default(), Look::Aim);
@@ -232,7 +232,7 @@ impl Tape {
             let (s, h) = line.split_once(" | ")?;
             home = Home::from_text(h);
             for (k, v) in s.split(' ').filter_map(|w| w.split_once('=')) { match k {
-                "stuffs" => shown.stuffs = v.parse().ok()?,
+                "meetings" => shown.meetings = v.parse().ok()?,
                 "deeds" => shown.deeds = v.split(',').filter_map(|d| Deed::from_index(d.parse().ok()?)).collect(),
                 _ => return None,
             } }

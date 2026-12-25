@@ -56,6 +56,7 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         Wake => ("iron straightening itself", 12.), Devour => ("something being swallowed", 8.),
         Groan => ("something creaks, giving way", 8.),
         Knock => ("a knock on iron", 99.),
+        Answers => ("one knock, from far below", 99.),
         Tread => ("footsteps, after you", 9.),
         Swell => ("something stretching", 6.), Burst => ("a soft burst", 12.),
         Grind => ("stone, going over stone", 14.), Ratchet => ("clockwork, ticking", 12.), Slosh => ("something wet, dragging itself", 9.),

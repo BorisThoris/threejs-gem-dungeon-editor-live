@@ -4,6 +4,7 @@
 //! Bars are furniture (`props`) and come apart as it does; what works on them where they stand (bile, a flame near ice, water
 //! on hot iron) is asked of the bank here. A pan asks everything that lies or stands on it what it is made of, and how much.
 
+use crate::asks::Ask;
 use crate::building::SIDES;
 use crate::ether::{Body, Mind, flammable};
 use crate::map::*;
@@ -29,11 +30,15 @@ const ENOUGH: u8 = 3;
 /// `v` of bars: somebody hauls on their chain, or has let go of it, and it runs back over its wheel.
 pub(crate) const HAULED: u8 = 1;
 const RUNS_BACK: u8 = 2;
+/// `v` of a pan that was trodden down past where it comes up from.
+const JAMMED: u8 = 1;
 
 pub fn stuff(t: &Thing) -> Stuff { OF[t.n.rem_euclid(3) as usize].0 }
 pub fn made(t: &Thing) -> Figure { OF[t.n.rem_euclid(3) as usize].1 }
 /// They stand in slots in the wall and do not come down when their feet are gone.
 pub fn hangs(f: Figure) -> bool { OF.iter().any(|o| o.1 == f) }
+/// Everything bars are made of.
+pub(crate) fn kinds() -> impl Iterator<Item = Stuff> { OF.iter().map(|o| o.0) }
 /// How far off the ground a thing is held: only bars are.
 pub fn lift(t: &Thing) -> f32 { if t.kind == ThingKind::Bars { t.t * HIGH } else { 0. } }
 /// Whether fire takes to a thing. Of most it is enough to know what they are.
@@ -77,29 +82,39 @@ impl World {
     pub(crate) fn cages_lay(&mut self) {
         if self.floor.depth == 0 || self.floor.depth > crate::tuning::FLOORS { return; }
         let mut rng = Rng::named(self.floor.seed, &format!("cage{}", self.floor.depth));
-        if !rng.chance(CHANCE) { return; }
-        let f = &self.floor;
-        let way = safely(f);
-        let mut all = vec![];
-        for y in 4..f.h - 4 { for x in 4..f.w - 4 { all.extend((0..4).filter(|side| self.cage_fits(&way, (x, y), SIDES[*side])).map(|side| ((x, y), side))); } }
-        rng.shuffle(&mut all);
-        let Some(p) = all.into_iter().take(TRIES).find_map(|(front, side)| Some(Place { front, side, pan: self.cage_pan_near(&way, front, SIDES[side], &mut rng)? })) else { return };
+        let asks = self.floor_asks();
+        let wants = match asks { Some(Ask::Weight | Ask::Bars(_)) => asks, _ => None };
+        if !rng.chance(CHANCE) && wants.is_none() { return; }
+        let way = safely(&self.floor);
+        let mut found = self.cage_place(&way, &mut rng, if wants.is_some() { usize::MAX } else { TRIES }, false);
+        // A floor that has to have one also looks in rooms that are something already, and further off for the pan.
+        if wants.is_some() && found.is_none() { found = self.cage_place(&way, &mut rng, usize::MAX, true); }
+        let Some(p) = found else { return };
         let (x, y) = mid(p.front);
         let suits = match self.floor.rooms[self.floor.room_of(x, y) as usize].biome { Biome::Stone | Biome::Ember => 0, Biome::Timber | Biome::Moss => 1, Biome::Cistern | Biome::Bone => 2 };
         let n = if rng.chance(SUITS) { suits } else { rng.int(0, 2) };
         // Ice is not kept beside a flame.
         let flame = self.floor.things.iter().any(|t| (is_alight(t) || matches!(t.kind, ThingKind::Brazier | ThingKind::Forge)) && (t.x - x).hypot(t.y - y) < THAWS + 1.5);
+        if let Some(Ask::Bars(s)) = wants { return self.cage_build(p, OF.iter().position(|o| o.0 == s).unwrap_or(0) as i32); }
         self.cage_build(p, if n == 2 && flame { 0 } else { n });
+    }
+    fn cage_place(&self, way: &[bool], rng: &mut Rng, tries: usize, any: bool) -> Option<Place> {
+        let f = &self.floor;
+        let mut all = vec![];
+        for y in 4..f.h - 4 { for x in 4..f.w - 4 { all.extend((0..4).filter(|side| self.cage_fits(way, (x, y), SIDES[*side], any)).map(|side| ((x, y), side))); } }
+        rng.shuffle(&mut all);
+        let far = if any { PAN_FAR } else { PAN_REACH };
+        all.into_iter().take(tries).find_map(|(front, side)| Some(Place { front, side, pan: self.cage_pan_near(way, front, SIDES[side], far, rng)? }))
     }
     /// Whether an alcove two deep can go into the wall behind a tile of floor, `d` being the way out of it: all stone round
     /// it, nothing on that, and nothing near that opens.
-    fn cage_fits(&self, way: &[bool], p: (i32, i32), d: (i32, i32)) -> bool {
+    fn cage_fits(&self, way: &[bool], p: (i32, i32), d: (i32, i32), any: bool) -> bool {
         let f = &self.floor;
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         let i = id(p.0, p.1);
         let r = f.room_at[i];
         if !way[i] || r < 0 || f.tiles[i] != Tile::Floor || f.ceil[i] - f.ground[i] < DOOR_H { return false; }
-        if f.rooms[r as usize].kind != RoomKind::Normal || f.made_of(r as usize).is_some() || !self.cage_bare(p) { return false; }
+        if f.rooms[r as usize].kind != RoomKind::Normal || !any && f.made_of(r as usize).is_some() || !self.cage_bare(p) { return false; }
         let (a, b) = ((p.0 - d.0, p.1 - d.1), (p.0 - 2 * d.0, p.1 - 2 * d.1));
         // The front of it is open where the room is.
         let stone = |q: (i32, i32)| (-1..=1).all(|y| (-1..=1).all(|x| { let (x, y) = (q.0 + x, q.1 + y); (d.0 != 0 && x == p.0 || d.1 != 0 && y == p.1 || !f.tiles[id(x, y)].open()) && f.door_at[id(x, y)] < 0 }));
@@ -117,7 +132,7 @@ impl World {
         !self.floor.things.iter().any(|t| !t.gone && here(t.x, t.y)) && !self.mobs.iter().any(|m| here(m.x, m.y))
     }
     /// A place for the pan a step or so off, level with the bars and in sight of them.
-    fn cage_pan_near(&self, way: &[bool], p: (i32, i32), d: (i32, i32), rng: &mut Rng) -> Option<(i32, i32)> {
+    fn cage_pan_near(&self, way: &[bool], p: (i32, i32), d: (i32, i32), far: i32, rng: &mut Rng) -> Option<(i32, i32)> {
         let f = &self.floor;
         let (i, (x, y)) = (f.idx(p.0 as f32, p.1 as f32), mid(p));
         let (bx, by) = (x - d.0 as f32 * 0.45, y - d.1 as f32 * 0.45);
@@ -129,7 +144,7 @@ impl World {
                 && f.doors.iter().all(|d| { let c = d.center(); (c.0 - x).hypot(c.1 - y) > 1.8 })
                 && (0..=8).all(|k| { let k = k as f32 / 8.; let j = f.idx(x + (bx - x) * k, y + (by - y) * k); f.tiles[j] == Tile::Floor && f.ground[j] == f.ground[i] })
         };
-        let all: Vec<_> = (-PAN_REACH..=PAN_REACH).flat_map(|b| (-PAN_REACH..=PAN_REACH).map(move |a| (p.0 + a, p.1 + b))).filter(good).collect();
+        let all: Vec<_> = (-far..=far).flat_map(|b| (-far..=far).map(move |a| (p.0 + a, p.1 + b))).filter(good).collect();
         if all.is_empty() { return None; }
         // The one that is drawn, unless no chain can lie from there.
         let first = rng.pick(&all);
@@ -288,9 +303,13 @@ impl World {
     pub fn weight_on(&self, tx: i32, ty: i32) -> f32 {
         let on = |x: f32, y: f32| (x.floor() as i32, y.floor() as i32) == (tx, ty);
         let p = &self.player;
-        let me = if on(p.x, p.y) { YOU + p.gear.plates.as_ref().map_or(0., |(f, b)| weighs(*f, b)) } else { 0. };
+        let me = if on(p.x, p.y) { self.own_weight() + p.gear.plates.as_ref().map_or(0., |(f, b)| weighs(*f, b)) } else { 0. };
         me + self.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead && m.h < 0.3 && on(m.x, m.y)).map(|m| weighs(m.figure(), &m.body)).sum::<f32>() + self.weight_lying(tx, ty, 0., false)
     }
+    /// The player with nothing on, and what they are made of.
+    pub(crate) fn own_weight(&self) -> f32 { YOU + self.player.limbs.weighs() }
+    /// Whether they are so heavy by themselves that what is made to give under a foot gives as far as it goes.
+    pub fn treads_down(&self) -> bool { self.own_weight() >= LIFTS }
     /// The same without anybody who is alive. Any one thing counts from so much on, and so does what is in the pools; `still`
     /// leaves out what flows and what is about to get up again: grains that some creature wants back.
     pub fn weight_lying(&self, tx: i32, ty: i32, from: f32, still: bool) -> f32 {
@@ -325,13 +344,17 @@ impl World {
         let (x, y, was, told) = (t.x, t.y, t.state, t.on);
         let w = self.weight_on(x.floor() as i32, y.floor() as i32);
         // It does not dither: what lifted them may lose a little before they come down.
-        let now = if w >= LIFTS || was == ENOUGH && w >= LIFTS * KEEPS { ENOUGH } else if w < FEELS { 0 } else if w < LIFTS * 0.5 { 1 } else { 2 };
+        let under = self.floor.idx(self.player.x, self.player.y) == self.floor.idx(x, y);
+        let jams = under && self.player.vz == 0. && self.treads_down() && t.v != JAMMED;
+        if jams { self.floor.things[i].v = JAMMED; self.emit(Ev::TrapJams, x, y, Figure::Spikes as usize as f32); }
+        let now = if self.floor.things[i].v == JAMMED || w >= LIFTS || was == ENOUGH && w >= LIFTS * KEEPS { ENOUGH } else if w < FEELS { 0 } else if w < LIFTS * 0.5 { 1 } else { 2 };
         let bars = self.pull_ends(i);
         if now != was {
             self.floor.things[i].state = now;
             self.events.push(Event { kind: Ev::PanMoves, x, y, n: (now > was) as u8 as f32, cells: (w / LIFTS * 100.) as u64, ..Default::default() });
             self.noise(x, y, HEARD * 0.5, false);
         }
+        if jams { self.floor.things[i].on = true; if bars.is_some() { self.say("It goes down under you further than it was made to, and stays down. The bars are up for good."); } return; }
         if told || self.floor.idx(self.player.x, self.player.y) != self.floor.idx(x, y) { return; }
         self.floor.things[i].on = true;
         if bars.is_some() { self.say(if now == ENOUGH { "The floor sinks under you, a chain runs, and the bars go up." } else { "The floor sinks a little under you, and the bars stir. It wants more than you weigh." }); }

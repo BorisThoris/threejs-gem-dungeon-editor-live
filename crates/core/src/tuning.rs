@@ -49,8 +49,8 @@ pub const BANDS: [Band; 5] = [
     Band { name: "Raised", at: 76., sees: 14., buys: "The far wall, and everything on it." },
     Band { name: "Trimmed", at: 51., sees: 11.5, buys: "" },
     Band { name: "Shrouded", at: 26., sees: 9., buys: "One chest in four holds a second thing." },
-    Band { name: "Dark", at: 0.01, sees: 6.5, buys: "Gem veins glint in the walls." },
-    Band { name: "Lowered", at: 0., sees: 2.8, buys: "Cracked walls and veins show themselves." },
+    Band { name: "Dark", at: 0.01, sees: 6.5, buys: "Gems glint in the walls." },
+    Band { name: "Lowered", at: 0., sees: 2.8, buys: "Cracked walls show, and gems in the rock." },
 ];
 /// Index into BANDS.
 pub fn band_for(oil: f32, up: bool) -> usize {
@@ -612,6 +612,14 @@ pub mod crown {
     pub const WALL_MARRED: f32 = 9.;
     /// How long there is to see it come down.
     pub const FALLS: f32 = 2.6;
+    /// Seconds after that in which one sees what it stood on, and how far from its middle the floor goes.
+    pub const GAPES: f32 = 4.;
+    pub const GAP: f32 = 1.8;
+    /// No nearer to the player than this.
+    pub const GAP_OFF: f32 = 1.3;
+    /// Its middle is at least so far from the player, or there would be no floor left that may go; and how far down it goes: from there on nothing is drawn.
+    pub const GAP_CLEAR: f32 = 2.4;
+    pub const GAP_DEEP: f32 = 16.;
     /// What a bomb and a roof do to it.
     pub const BLASTED: i32 = 6;
     pub const BURIED: i32 = 10;
@@ -1016,6 +1024,8 @@ pub mod knocks {
     /// It does not count again for so long because it happens to stand still, or once it was kept from ending.
     pub const RESTS: f32 = 20.;
     pub const BROKEN_OFF: f32 = 6.;
+    /// From the last knock of a count until it is answered from below. Longer than any breath in the count itself.
+    pub const ANSWERS: f32 = 2.4;
 }
 
 /// What grows. Depths are 0 to 1, times in seconds, distances in tiles. See `growth`.
@@ -1186,6 +1196,11 @@ pub mod limbs {
     /// it is felt.
     pub const BEARS: f32 = 0.5;
     pub const TELLS: f32 = 40.;
+    /// How much of the light on somebody who keeps still is lost on a whole skin of what grows.
+    pub const HIDES: f32 = 0.9;
+    /// Hearts that opening one's own arm costs, and how much runs out, in the measure of `World::pour`.
+    pub const OPENS: i32 = 1;
+    pub const LETS: f32 = 3.;
     /// Seconds of warning before two stuffs in one body do anything to it.
     pub const WARNS: f32 = 6.;
     /// How far a charge jumps to metal, in tiles.
@@ -1660,6 +1675,8 @@ pub mod cages {
     /// how many places are tried.
     pub const CHANCE: f32 = 0.9;
     pub const PAN_REACH: i32 = 3;
+    /// The same on a floor that has to have one.
+    pub const PAN_FAR: i32 = 6;
     pub const TRIES: usize = 60;
     /// How often it is the stuff that goes with the room.
     pub const SUITS: f32 = 0.7;
@@ -1691,7 +1708,7 @@ pub mod cages {
     pub const HAULS_FROM: f32 = 1.1;
     /// Weights are in grains of stone, by `Stuff::weighs`. What lifts the bars, the share of it that keeps them up, and the least
     /// a pan feels.
-    pub const LIFTS: f32 = 1200.;
+    pub const LIFTS: f32 = 1180.;
     pub const KEEPS: f32 = 0.9;
     pub const FEELS: f32 = 35.;
     /// The player, with nothing on; a full cell of what weighs as much as stone; and how much more there is in a heap than its skin of grains.
@@ -1699,6 +1716,13 @@ pub mod cages {
     pub const CELL: f32 = 1430.;
     pub const HEAP: f32 = 5.;
     pub const HEARD: f32 = 7.;
+}
+/// The place on a floor that asks for what was taken at the rest before it: see `crate::asks`.
+pub mod asks {
+    /// How far somebody has to see for it to be a feat to stand before them; how far from them it lies; and cells of growth beside it.
+    pub const SEES: f32 = 6.;
+    pub const NEAR: std::ops::RangeInclusive<f32> = 2.2..=6.;
+    pub const PATCH: f32 = 40.;
 }
 /// What keeps a floor from ever being a dead end: see `crate::passage`.
 pub mod passage {
@@ -1838,6 +1862,8 @@ pub mod secrets {
     pub const FOLLOWED_SINGED: f32 = 0.85;
     pub const FOLLOWED_EATEN: f32 = 0.7;
     pub const FOLLOWED_RUNS: f32 = 4.;
+    /// Seconds after anything else was said before a word is said of them.
+    pub const FOLLOWED_WAITS: f32 = 6.;
     /// Gems hidden on one floor, at most. The way down never counts on them.
     pub const GEMS: usize = 2;
     /// Tiles between two hollows, and how far beyond one there is somewhere else that is on the map.

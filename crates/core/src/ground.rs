@@ -195,7 +195,8 @@ impl World {
         (t.state, t.t) = (HOLE, 0.);
         let (x, y, patch) = (t.x, t.y, t.n);
         let at = self.floor.idx(x, y);
-        self.floor.sink(at, DEEP);
+        let deep = if self.over_the_gap() { crate::tuning::crown::GAP_DEEP } else { DEEP };
+        self.floor.sink(at, deep);
         self.sim.dirty = true;
         self.emit(Ev::GroundGives, x, y, 0.);
         self.noise(x, y, ROOF_HEARD, true);
@@ -253,6 +254,8 @@ impl World {
         for l in self.lost.extract_if(.., |l| l.goods().is_none() && l.at.2 < 0.6 && floor.idx(l.at.0, l.at.1) == at) { down.push(Fallen { depth: depth + 1, x: l.at.0, y: l.at.1, what: What::Piece(Box::new(l)) }); }
         self.pools.drain(x.floor() as i32, y.floor() as i32, f32::MAX, |_| true);
         self.fires.retain(|f| (f.x, f.y) != (x.floor() as i32, y.floor() as i32));
+        // Under the last floor there is none to be found on.
+        if self.over_the_gap() { return false; }
         self.fallen.append(&mut down);
         // Only so many pieces are kept, the last ones.
         let over = self.fallen.iter().filter(|f| matches!(f.what, What::Piece(_))).count().saturating_sub(PIECES);
@@ -280,6 +283,8 @@ impl World {
         self.wounded(&crate::wounds::Strike::QUAKE, n, x, y);
         self.player.owed = if self.sim.falls_free { 0 } else { self.toll };
         self.fallen.push(Fallen { depth: self.depth + 1, x, y, what: What::You });
+        // What the last rest gave was asked for up here.
+        self.slab.took = None;
         self.enter(self.depth + 1);
         (self.phase, self.phase_t) = (Phase::Descend, 0.);
     }

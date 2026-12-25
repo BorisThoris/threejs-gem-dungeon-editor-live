@@ -440,6 +440,8 @@ pub enum Ev {
     /// A bow in a wall. n: 0 its weight starts to draw it, 1 it is caught by its latch or something is laid in or taken out, 2 it goes with
     /// nothing in it, 3 its weight is wound up by hand.
     BowDraws,
+    /// Somebody far below has heard the Warden count, and knocks once.
+    Answers,
     Notice,
 }
 

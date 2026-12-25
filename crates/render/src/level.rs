@@ -44,6 +44,8 @@ impl Slab {
     pub fn program(&self) -> Program { match self.meta[3] { crate::caves::CAVE => Program::Cave, 128.. => Program::Land, _ => Program::Built } }
 }
 
+/// How much of the floor one sees at the edge of a place that has no ground.
+const RIM: f32 = 0.8;
 const FINE: f32 = 256.;
 /// How steep the cones are that hold the land (`cones`).
 const CONE: f32 = 0.5;
@@ -494,7 +496,8 @@ impl Level {
             let round = [0, 1, 2, 3].map(|c| { let (a, b) = spot(x, y, c); form.corner(a, b) });
             let roof = [snap(c); 4];
             let steps = f.steps_in(id(x, y));
-            if let Some(s) = steps { Self::flight(&mut self.slabs, s, (fx, fy), g, two, mix); }
+            let deep = f.bottomless(id(x, y));
+            if deep {} else if let Some(s) = steps { Self::flight(&mut self.slabs, s, (fx, fy), g, two, mix); }
             else { let page = self.pages.at(false, x, y).filter(|_| !wet); self.slabs.push(Slab { pos: [fx, fy, g, page.map_or(g, Cell::code)], size: [1., 1.], meta: [if wet { WATER } else { FLOOR | chars(two) | if page.is_some() { PAGED } else { 0 } }, both(two, 0), low, 0], ends: mix, nudge: round.map(|c| c.foot), ..if f.slopes(id(x, y)) { Slab { lift: lifts(g, lie(x, y)), lean: leans(f, x, y), ..Default::default() } } else { Default::default() } }); }
             if !bitten(x, y) { let page = self.pages.at(true, x, y).filter(|_| over(x, y) != BROKEN); self.slabs.push(Slab { pos: [fx, fy, snap(c), page.map_or(0., Cell::code)], size: [1., 1.], meta: [CEILING | if page.is_some() { PAGED } else { 0 }, both(two, CEILINGS), mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)], ends: mix, nudge: [0, 1, 2, 3].map(|c| { let (a, b) = spot(x, y, c); form.offset(a, b, roof[c]) }), ..Default::default() }); }
             // Where it is known which beams there were, those are drawn as they are.
@@ -525,7 +528,7 @@ impl Level {
                 }
                 let (own, ends, base) = (lie(x, y), EDGES[k].0, f.ground[id(x, y)]);
                 let (low, high) = (ends.map(|c| own[c]), ends.map(|c| roof[c]));
-                let mut face = |low: [f32; 2], high: [f32; 2], by: u8| bent(form, &mut self.slabs, (x, y), k, low, high, base, [WALL + k as u8, both(two, 0), by, 0], turns, [0.; 2]);
+                let mut face = |low: [f32; 2], high: [f32; 2], by: u8| bent(form, &mut self.slabs, (x, y), k, low, high, base, [WALL + k as u8, both(two, 0), by, if deep && by == 8 { RAW } else { 0 }], turns, [0.; 2]);
                 if bitten(x, y) || bitten(a, b) {
                     if !solid(f, a, b) { let next = lie(a, b); face(low, [0, 1].map(|n| next[EDGES[k].1[n]].min(high[n])), 8); }
                 } else if solid(f, a, b) {
@@ -538,7 +541,8 @@ impl Level {
                 } else {
                     let next = lie(a, b);
                     let up = EDGES[k].1.map(|c| next[c]);
-                    face(low, [0, 1].map(|n| up[n].min(high[n])), 8);
+                    // Where there is nothing below, one sees how thick the floor was, and then the dark.
+                    face(if deep { [0, 1].map(|n| low[n].max(up[n] - RIM)) } else { low }, [0, 1].map(|n| up[n].min(high[n])), 8);
                     face(low.map(|l| snap(ceil(a, b)).max(l)), high, 4);
                 }
             }

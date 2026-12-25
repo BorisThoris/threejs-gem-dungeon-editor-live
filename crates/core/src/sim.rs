@@ -251,7 +251,7 @@ impl World {
         self.sim.heaps.clear();
         self.fires.clear();
         self.props.clear();
-        self.slab = Default::default();
+        self.slab = self.slab.cleared();
         self.lost.clear();
         self.sim.darts.clear();
         self.lying.clear();
@@ -297,11 +297,13 @@ impl World {
             (self.secrets, self.hoard, self.wonder, self.odds.here, self.pair) = (Default::default(), vec![], None, None, None);
             self.folk_settle();
             self.hooks_turn();
+            self.house_wants();
         }
         self.support_settles();
         self.flow_stills();
         self.ground_lay();
         self.cages_lay();
+        self.asks_lay();
         self.machines_lay(off);
         self.warden_gone_gives();
         if depth > FLOORS {
@@ -1071,14 +1073,16 @@ impl World {
         let p = &self.player;
         let after = |cost: i32| if self.toll > 0 && p.gems - cost < self.toll && p.gems >= self.toll { " (leaves you short for the door)" } else { "" };
         let full = p.items.len() >= p.slots;
+        if let Some(says) = self.house_says(t) { return Some((says.into(), false)); }
         Some(match t.kind {
             Gem => ("Take the gem".into(), true),
-            Vein if self.sees_veins() => ("Pry a gem out of the vein".into(), true),
+            Vein if self.sees_veins() => ("Pry the gem out of the rock".into(), true),
             Key => ("Take the iron key".into(), true),
             Drop => (format!("Take {}", self.name_of(Item::from_index(t.n as usize)?)), !full),
             Chest if !t.on => ("Open the chest".into(), true),
             Slab if crate::ground::open(t) => ("Let yourself drop. It will hurt".into(), true),
             Bars if crate::cages::behind(t, p.x, p.y) => ("Heave the bars up".into(), true),
+            Bars => self.offers_vein(t)?,
             Brazier if t.on => match self.forge() { Some((what, n)) => (format!("Mend {what} at the brazier ({n} ether)"), true), None if self.sears_here() => (crate::wounds::SEAR_IN_COALS.into(), true), None => (self.offers_edge(true).or_else(|| self.offers_coals()).unwrap_or_else(|| if is_kept_fire(t) { "Snuff the brazier" } else { "Trim the fire" }.into()), true) },
             Forge if t.on => match self.offers_mould() { Some((text, true)) => (text, true), short => self.offers_edge(false).or_else(|| self.offers_coals()).or_else(|| (!is_kept_fire(t)).then(|| "Trim the fire".into())).map(|e| (e, true)).or(short).or_else(|| Some((self.little_kept()?, true)))? },
             Cauldron if t.on && !is_kept_fire(t) => ("Trim the fire".into(), true),
@@ -1197,7 +1201,7 @@ impl World {
         }
     }
 
-    fn use_target(&mut self, what: Target) {
+    pub(crate) fn use_target(&mut self, what: Target) {
         use ThingKind::*;
         let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Wound(t) => return self.treat(t), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
         let t = self.floor.things[i].clone();
@@ -1269,7 +1273,7 @@ impl World {
                 self.take_gems(t.n, x, y);
                 self.start_arena(i);
             }
-            Writing => { self.say(format!("Scratched in the wall: \u{201c}{}\u{201d}", self.scrawl(t.room, t.n.max(0) as usize))); }
+            Writing => self.read_wall(i),
             Nest => {
                 self.floor.things[i].n = 0;
                 self.player.gems += t.n;
@@ -1280,7 +1284,8 @@ impl World {
             }
             Rattle => { self.floor.things[i].gone = true; self.give(Item::Rattle); }
             Slab => self.falls_through(),
-            Bars => self.cage_heave(i),
+            Bars if crate::cages::behind(&t, self.player.x, self.player.y) => self.cage_heave(i),
+            Bars => self.opens_vein(i),
             Stairs if self.depth == 0 => self.go_under(t.n as usize),
             Stairs if t.n >= crate::ways::UP => self.go_up(t.n),
             Stairs => self.descend(),
@@ -1815,6 +1820,8 @@ impl World {
         // How lit the delver is: their own lamp, and whatever else reaches them.
         let lamp = if self.player.lamp_up && time >= self.player.gloom_until { 0.35 + 0.5 * (self.player.sees / BANDS[0].sees) } else { 0.1 };
         let around = out.iter().filter(|l| !matches!(l.kind, LightKind::Lamp | LightKind::Warden | LightKind::Moth)).map(|l| (l, (l.x - px).hypot(l.y - py))).filter(|(l, d)| *d < l.radius && clear(&self.floor, l.x, l.y, px, py, true)).map(|(l, d)| 1. - d / l.radius).fold(self.sky_lights(px, py), f32::max);
+        // Somebody overgrown who keeps still is one more thing with moss on it. Their own lamp gives them away as ever.
+        let around = if self.player.moving { around } else { around * (1. - self.player.limbs.hides()) };
         self.player.exposure = (lamp + around * 0.7).clamp(0., 1.);
         self.lights = out;
     }

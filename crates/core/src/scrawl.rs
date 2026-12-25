@@ -1,11 +1,13 @@
 //! What the old shift wrote on a wall, when the room it is in has something to say for itself. What lies there, what stands
 //! there and who sleeps there is looked up in the table of meetings, and a line is made of a row that would come true in that
 //! very room. Nothing here knows a room by its name, and what is said is so because the bank says it. Where nothing in a room
-//! can do anything to anything, the old lines stand.
+//! can do anything to anything, or all of it has been read somewhere before, the old lines stand: first those of that floor, in their
+//! order. Nothing is read a second time before everything has been read once (`Home::read`), but on the same wall.
 
 use crate::craft::capital;
-use crate::data::WRITINGS;
+use crate::data::{WRITINGS, WRITTEN};
 use crate::ether::figure;
+use crate::learn::{stuff, word};
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::scrawl::*;
@@ -77,6 +79,8 @@ fn line(a: Stuff, b: Stuff, how: Meet, who: bool, pick: usize) -> String {
         Meet::Foul => of(&[format!("Do not drink here. {ca} got in the {b}, and there is no getting it out."), format!("One drop of {a}, and all the {b} is as bad.")]),
     }
 }
+/// What a line is about: a row of the table, or one stuff twice for what it is to stand on it.
+type Row = (Stuff, Stuff);
 fn underfoot(s: Stuff, pick: usize) -> Option<String> {
     let mut all = vec![];
     if carries(s) { all.push(format!("Do not stand in the {} when the blue shot goes off. Stand him in it.", name(s))); }
@@ -84,7 +88,7 @@ fn underfoot(s: Stuff, pick: usize) -> Option<String> {
     (!all.is_empty()).then(|| all.swap_remove(pick % all.len()))
 }
 /// Everything that could be said of a room, those that need nobody's help first.
-fn all(room: &Room, pick: usize) -> Vec<String> {
+fn all(room: &Room, pick: usize) -> Vec<(Row, String)> {
     let is = |s: Stuff| room[s as usize];
     let there = |s: Stuff| is(s) != Is::default();
     let hot = there(Stuff::Ember) || there(Stuff::Slag);
@@ -92,12 +96,12 @@ fn all(room: &Room, pick: usize) -> Vec<String> {
     for (a, b, how) in MEETINGS {
         // One of the two has to be able to get to the other, and what is only brittle after heat needs heat.
         if !there(a) || !there(b) || !(is(a).loose || is(b).loose) || how == Meet::Temper && !hot { continue; }
-        out.push(line(a, b, how, is(b).worn && !is(b).loose && !is(b).stands, pick));
+        out.push(((a, b), line(a, b, how, is(b).worn && !is(b).loose && !is(b).stands, pick)));
     }
     if !out.is_empty() { return out; }
     // Whoever reads it has a lamp.
-    for (a, b, how) in MEETINGS { if how == Meet::Light && b == Stuff::Ember && is(a).loose { out.push(line(a, b, how, false, pick)); } }
-    out.extend(Stuff::ALL.into_iter().filter(|s| is(*s).loose).filter_map(|s| underfoot(s, pick)));
+    for (a, b, how) in MEETINGS { if how == Meet::Light && b == Stuff::Ember && is(a).loose { out.push(((a, b), line(a, b, how, false, pick))); } }
+    out.extend(Stuff::ALL.into_iter().filter(|s| is(*s).loose).filter_map(|s| Some(((s, s), underfoot(s, pick)?))));
     out
 }
 
@@ -115,10 +119,61 @@ impl World {
         for m in self.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead && crate::ether::parts(m.kind) && within(m.x, m.y)) { for s in mostly(figure(m.kind), m.clad) { r[s as usize].worn = true; } }
         r
     }
-    /// What the wall in a room says, as the room is now. `n` is the number of the writing.
-    pub fn scrawl(&self, room: usize, n: usize) -> String {
-        let said = all(&self.stuffs_of(room), n / 3);
-        if said.is_empty() { WRITINGS[n % WRITINGS.len()].into() } else { said[n % said.len()].clone() }
+    /// What is written on a wall, and what it is about. One that has been read says the same again; `state` and `v` of the thing are which.
+    fn writing(&self, i: usize) -> (Says, String) {
+        let t = &self.floor.things[i];
+        let n = t.n.max(0) as usize;
+        let mut said = all(&self.stuffs_of(t.room), n / 3);
+        if !said.is_empty() { let by = n % said.len(); said.rotate_left(by); }
+        let was = match t.state { OF_ROOM => row_at(t.v as usize), OF_SHIFT => return (Says::Shift(t.v as usize), WRITINGS[t.v as usize % WRITINGS.len()].into()), _ => None };
+        if let Some(r) = was { let l = said.into_iter().find(|s| s.0 == r).map(|s| s.1).or_else(|| of_row(r, n / 3)).unwrap_or_default(); return (Says::Room(r), l); }
+        let read = &self.home.read;
+        if let Some((r, l)) = said.iter().find(|s| !read.rows.contains(&s.0)) { return (Says::Room(*r), l.clone()); }
+        let of = |f: usize| (WRITTEN[f]..WRITTEN.get(f + 1).copied().unwrap_or(WRITINGS.len())).find(|k| read.lines >> k & 1 == 0);
+        let here = (self.depth.max(1) as usize - 1).min(WRITTEN.len() - 1);
+        // Everything has been read: it begins again.
+        let k = of(here).or_else(|| (0..WRITTEN.len()).find_map(of)).unwrap_or(WRITTEN[here]);
+        (Says::Shift(k), WRITINGS[k].into())
+    }
+    /// What a wall says to whoever reads it now.
+    pub fn scrawl(&self, i: usize) -> String { self.writing(i).1 }
+    pub(crate) fn read_wall(&mut self, i: usize) {
+        let (what, line) = self.writing(i);
+        if self.floor.things[i].state == 0 {
+            let read = &mut self.home.read;
+            let now = match what {
+                Says::Room(r) => { read.rows.push(r); (OF_ROOM, row_no(r)) }
+                Says::Shift(k) => { if read.lines >> k & 1 == 1 { *read = Default::default(); } read.lines |= 1 << k; (OF_SHIFT, k) }
+            };
+            let t = &mut self.floor.things[i];
+            (t.state, t.v) = (now.0, now.1 as u8);
+        }
+        self.say(format!("Scratched in the wall: \u{201c}{line}\u{201d}"));
+    }
+}
+
+/// `state` of a writing that has been read: it spoke of its room, or it is one of the old lines.
+const OF_ROOM: u8 = 1;
+const OF_SHIFT: u8 = 2;
+enum Says { Room(Row), Shift(usize) }
+/// The number of a row, for the thing it is written on: those of the table, and after them the stuffs by themselves.
+fn row_no(r: Row) -> usize { MEETINGS.iter().position(|m| (m.0, m.1) == r).unwrap_or(MEETINGS.len() + r.0 as usize) }
+fn row_at(n: usize) -> Option<Row> { MEETINGS.get(n).map(|m| (m.0, m.1)).or_else(|| Stuff::ALL.into_iter().find(|s| MEETINGS.len() + *s as usize == n).map(|s| (s, s))) }
+fn of_row(r: Row, pick: usize) -> Option<String> { MEETINGS.iter().find(|m| (m.0, m.1) == r).map(|m| line(m.0, m.1, m.2, false, pick)).or_else(|| underfoot(r.0, pick)) }
+
+/// What has been read on walls: which of the old lines, a bit for each, and of which rows of the table.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Read { pub lines: u32, pub rows: Vec<Row> }
+crate::pack::pack!(Read { lines, rows });
+impl Read {
+    pub(crate) fn to_text(&self) -> String { [format!("{:x}", self.lines)].into_iter().chain(self.rows.iter().map(|r| format!("{}-{}", word(r.0), word(r.1)))).collect::<Vec<_>>().join(",") }
+    /// What makes no sense has not been read.
+    pub(crate) fn from_text(s: &str) -> Read {
+        let mut all = s.split(',');
+        let lines = all.next().and_then(|n| u32::from_str_radix(n, 16).ok()).unwrap_or(0) & ((1 << WRITINGS.len()) - 1);
+        let mut rows = vec![];
+        for r in all.filter_map(|r| { let (a, b) = r.split_once('-')?; Some((stuff(a)?, stuff(b)?)) }) { if row_at(row_no(r)) == Some(r) && !rows.contains(&r) { rows.push(r); } }
+        Read { lines, rows }
     }
 }
 
@@ -138,7 +193,7 @@ mod tests {
             assert!(l.contains(name(a)) || l.contains(name(b)), "{l}");
             assert!(l.len() < LONGEST && l.ends_with('.'), "{} long: {l}", l.len());
             let r = room(&[(a, LOOSE), (b, LOOSE), (Stuff::Ember, LOOSE)]);
-            assert!(all(&r, pick).iter().any(|s| *s == line(a, b, how, false, pick)), "{a:?} {b:?}");
+            assert!(all(&r, pick).iter().any(|s| s.1 == line(a, b, how, false, pick)), "{a:?} {b:?}");
         } } }
         assert!(all(&NOTHING, 0).is_empty());
         // What only stands about says nothing: neither can get to the other.
@@ -147,10 +202,10 @@ mod tests {
     #[test]
     fn what_eats_iron_is_told_of_whoever_sleeps_in_it() {
         let with = all(&room(&[(Stuff::Bile, LOOSE), (Stuff::Iron, WORN)]), 0);
-        assert!(with.len() == 1 && with[0].contains("bile") && with[0].contains("iron") || with[0].contains("Bile"), "{with:?}");
+        assert!(with.len() == 1 && with[0].1.to_lowercase().contains("bile"), "{with:?}");
         let alone = all(&room(&[(Stuff::Bile, LOOSE)]), 0);
-        assert!(!alone.iter().any(|l| l.contains("iron")), "{alone:?}");
+        assert!(!alone.iter().any(|l| l.1.contains("iron")), "{alone:?}");
         // A lamp is all that oil needs.
-        assert!(all(&room(&[(Stuff::Oil, LOOSE)]), 0)[0].contains("lamp oil"));
+        assert!(all(&room(&[(Stuff::Oil, LOOSE)]), 0)[0].1.contains("lamp oil"));
     }
 }

@@ -3,6 +3,8 @@
 //! It counts when it has come to a stand and has nothing better to do, and again shortly after there is one more to count.
 //! Whatever else comes up, it stops where it was. This is for ears and eyes only: nobody goes by it, it is no noise to the
 //! creatures and it throws no dice, so a run is the same as if it kept its hands still.
+//!
+//! It counts for somebody. On the last floor over the Crown a full count is answered: one knock, from down the stair.
 
 use crate::state::*;
 use crate::tuning::knocks::*;
@@ -15,9 +17,10 @@ pub struct Knocks {
     told: i32, /// Of the count it is at: how many there are, how many it has knocked, and when the next one is due.
     of: i32, done: i32, next: f32,
     /// Since when there have been more gems, or fewer, than it told; and until when it does not count merely because it stands still.
-    news: Option<f32>, rests: f32,
+    news: Option<f32>, rests: f32, /// When it is answered, if it is going to be; and whether it ever was.
+    answer: Option<f32>, pub answered: bool,
 }
-crate::pack::pack!(Knocks { told, of, done, next, news, rests });
+crate::pack::pack!(Knocks { told, of, done, next, news, rests, answer, answered });
 
 /// Seconds from the `n`th knock to the one after it.
 fn gap(n: i32) -> f32 { if n % 5 == 0 { FIVES } else { APART } }
@@ -26,6 +29,11 @@ impl World {
     pub(crate) fn knock_step(&mut self, m: &Mob) {
         let (time, gems) = (self.time, self.player.gems);
         let mut k = self.sim.warden.knocks;
+        if k.answer.is_some_and(|at| time >= at) {
+            (k.answer, k.answered) = (None, true);
+            let (x, y) = self.floor.exit;
+            self.emit(Ev::Answers, x, y, 0.);
+        }
         // Hunting, reeling or running it has other things in mind, and without the arm it has nothing to knock with.
         let free = matches!(m.mode, Mode::Wander | Mode::Seek) && m.can(Can::Grip) > 0.1;
         k.news = if gems == k.told { None } else { k.news.or(Some(time)) };
@@ -37,7 +45,7 @@ impl World {
                 // On its breast, which is in front of it.
                 let (x, y) = (m.x + m.face.cos() * 0.4, m.y + m.face.sin() * 0.4);
                 self.events.push(Event { kind: Ev::Knock, x, y, h: m.h + 1.5, n: k.done as f32, cells: k.of as u64, mob: Some(m.kind) });
-                if k.done == k.of { k.rests = time + RESTS; }
+                if k.done == k.of { k.rests = time + RESTS; if self.depth == crate::tuning::FLOORS { k.answer = Some(time + ANSWERS); } }
             }
         } else if free && k.news.map_or(gems > 0 && !m.moving && time >= k.rests, |at| time - at >= HEARS_OF_IT) {
             (k.told, k.of, k.done, k.next, k.news) = (gems, gems, 0, time, None);
@@ -107,6 +115,34 @@ mod tests {
         assert_eq!(knocks(&mut w, Mode::Seek, RESTS / 2.).len(), 9, "and then it begins again at one");
     }
 
+    /// Deep down somebody has heard it: one knock, after the last of them, and only there.
+    #[test]
+    fn on_the_last_floor_a_full_count_is_answered_once() {
+        let answers = |w: &mut World, mode: Mode, s: f32| {
+            let (mut out, mut last) = (vec![], 0.);
+            for _ in 0..(s / crate::tuning::DT) as usize {
+                w.time += crate::tuning::DT;
+                w.events.clear();
+                let mut m = w.mobs[0].clone();
+                (m.mode, m.moving) = (mode, false);
+                w.knock_step(&m);
+                for e in &w.events { match e.kind { Ev::Knock => last = w.time, Ev::Answers => out.push(w.time - last), _ => {} } }
+            }
+            out
+        };
+        let mut w = alone(3);
+        w.depth = crate::tuning::FLOORS;
+        let heard = answers(&mut w, Mode::Wander, RESTS * 0.8);
+        assert!(heard.len() == 1 && (heard[0] - ANSWERS).abs() < 0.1 && w.sim.warden.knocks.answered, "{heard:?}");
+        // What is broken off is no count.
+        let mut w = alone(9);
+        w.depth = crate::tuning::FLOORS;
+        assert!(answers(&mut w, Mode::Wander, HEARS_OF_IT + 1.5).is_empty() && answers(&mut w, Mode::Chase, 20.).is_empty());
+        let mut w = alone(3);
+        w.depth = crate::tuning::FLOORS - 1;
+        assert!(answers(&mut w, Mode::Wander, 60.).is_empty() && !w.sim.warden.knocks.answered);
+    }
+
     #[test]
     fn without_an_arm_it_cannot() {
         let mut w = alone(4);
@@ -143,7 +179,7 @@ mod tests {
                 a.step(&i);
                 b.sim.warden.knocks = Knocks { told: b.player.gems, rests: f32::MAX, ..Knocks::default() };
                 b.step(&j);
-                let n = a.events.iter().filter(|e| e.kind == Ev::Knock).count();
+                let n = a.events.iter().filter(|e| matches!(e.kind, Ev::Knock | Ev::Answers)).count();
                 heard += n;
                 // What only flies goes with the knock: filings off whatever it struck.
                 let said = |w: &World| w.events.iter().filter(|e| e.kind != Ev::Off).count();

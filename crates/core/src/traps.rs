@@ -106,7 +106,7 @@ impl World {
         t.t -= DT;
         // Held, it only looks again now and then: that takes counting every grain.
         if was && self.sim.beat % 8 != 0 { return; }
-        if self.lies_heavy(x, y) {
+        if self.lies_heavy(x, y) || self.treads(&self.floor.things[i]) && self.treads_down() {
             self.floor.things[i].on = true;
             if !was { self.emit(Ev::TrapJams, x, y, Figure::Spikes as usize as f32); self.noise(x, y, noise::HIT, false); }
             return;
