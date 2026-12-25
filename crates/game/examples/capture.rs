@@ -122,7 +122,7 @@ impl Studio {
         self.game.frame(dt, &Hands { input, look: (0., 0.), press, device: self.device, ui, to_ui: &|x, y, h| g.to_ui(x, y, h), key_name: &keys::name });
         if !self.hud { self.game.out.quads.clear(); }
         let game = start.elapsed().as_secs_f32() * 1000.;
-        self.gfx.lens = self.game.lens();
+        (self.gfx.lens, self.gfx.shown) = (self.game.lens(), self.game.shown());
         self.gfx.frame(self.game.world.as_ref(), self.game.view, self.game.alpha, dt, &self.game.events, &self.game.out, &self.game.settings).expect("a frame");
         (start.elapsed().as_secs_f32() * 1000., game)
     }
@@ -186,6 +186,34 @@ fn caged(seed: u32, of: gem_matter::Stuff) -> World {
     panic!("no bars of {of:?} from {seed} on")
 }
 
+/// The first real room from a seed on with long joists and nobody in it, one of them hewn or burnt there, seen from a little way off.
+fn joisted(seed: u32, left: f32, burnt: f32) -> World {
+    use gem_core::beams::Beams;
+    use gem_core::map::{Floor, Options, SOLID};
+    let tile = gem_core::paving::TILE as f32;
+    for s in seed..seed + 60 { for depth in 1..=2 {
+        let mut w = World::lab_on(Floor::generate(s, depth, Options::default()));
+        w.mobs.clear();
+        for r in 0..w.floor.rooms.len() { let all = Beams::of(&w.floor, r); for (k, q) in all.spars.iter().enumerate() {
+            if q.of != gem_matter::Stuff::Wood || q.bears.len() < 5 || q.to - q.from < 4 * gem_core::paving::TILE { continue; }
+            // In the middle of the room, and with nothing under it that hides it.
+            let (m, mid, line) = (&w.floor.rooms[r], (q.from + q.to) / 2, q.at as f32 / tile);
+            let (from, to) = if q.along == 0 { (m.y, m.y + m.h) } else { (m.x, m.x + m.w) };
+            if line < from as f32 + 3.5 || line > to as f32 - 3.5 || all.over(if q.along == 0 { mid } else { q.at }, if q.along == 0 { q.at } else { mid }).is_none_or(|o| o.0 != k) { continue; }
+            let along = |by: f32| { let mut p = [0.; 2]; (p[q.along], p[1 - q.along]) = ((q.from + q.to) as f32 / 2. / tile, q.at as f32 / tile + by); (p[0], p[1]) };
+            let (x, y) = along(0.);
+            let Some((a, b)) = [3.2, -3.2, 2.6, -2.6].map(along).into_iter().find(|p| w.floor.room_of(p.0, p.1) == r as i32 && w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0 && gem_core::nav::clear(&w.floor, p.0, p.1, x, y, false)) else { continue };
+            if w.beam_over(x, y).is_none() { continue; }
+            if burnt > 0. { for b in &mut w.building.beams { for o in b.spars.iter_mut().filter(|o| (o.along, o.at, o.from) == (q.along, q.at, q.from)) { (o.left, o.burnt) = (left + 1e-4, burnt); } } w.beam_worn(x, y, 1e-3); }
+            else { w.beam_worn(x, y, 1. / left - 1.); }
+            let p = &mut w.player;
+            (p.x, p.y, p.px, p.py, p.face) = (a, b, a, b, (y - b).atan2(x - a));
+            return w;
+        } }
+    } }
+    panic!("no long joist from {seed} on")
+}
+
 /// The first run from a seed on that has the two who talk on its first floor, seen from beside them, where neither looks.
 fn talkers(seed: u32) -> World {
     for s in seed..seed + 60 {
@@ -224,6 +252,7 @@ fn talkers(seed: u32) -> World {
 ///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | give X Y (that pillar goes) | gives N (so many ahead, the nearest first) | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall) | hall SEED Library|Court|.. (a real floor from here on, just inside its first room of that purpose or shape)
 ///     walls Stone 1 (the lab's room from here on, with a wall of that biome so many tiles thick across it, at x 7) | blocks X Y FROM TO (out of that tile of it, between two heights)
 ///     cage SEED Iron|Wood|Ice (on a real floor from here on, before an alcove behind bars of that; says where they and the pan are)
+///     joist SEED LEFT BURNT (on a real floor from here on, under a joist of which so much is left where it is thinnest, 0 to 1, and so much went up in flames; what is too little breaks)
 ///     thin SEED (on a real floor from here on, before its first thin ground)
 ///     stain Brittle|Frost|Char|Rust|Eaten 0.8 (everybody, and furniture nearer than three tiles, as if that had been done to them) | thing Crate|Barrel|Table|Statue|Urn|Spikes X Y
 ///     soak Water|Oil|Blood|Bile X Y [H] (what stands there, up to that height) | dry X Y [H] | freeze X Y [H] | leaf X Y (a door that stands by itself)
@@ -380,6 +409,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "pair" => { *world = talkers(n(1) as u32); s.game.view.yaw = world.player.face; told(world); }
             "line" => { (lines, secs) = (n(1) as usize, 90.); last = s.game.ears.as_ref().and_then(|e| Some(e.now(world)?.0.text.clone())).unwrap_or_default(); }
             "cage" => { *world = caged(n(1) as u32, stuff(2)); s.game.view.yaw = world.player.face; told(world); }
+            "joist" => { *world = joisted(n(1) as u32, n(2), n(3)); s.game.view.yaw = world.player.face; s.game.view.pitch = 0.5; told(world); }
             "thin" => { *world = gem_core::World::lab_ground(n(1) as u32); s.game.view.yaw = world.player.face; told(world); }
             "hall" => { *world = gem_core::World::lab_hall(n(1) as u32, w[2]); s.game.view.yaw = world.player.face; let r = &world.floor.rooms[world.floor.room_of(world.player.x, world.player.y).max(0) as usize]; println!("seed {} depth {} {} ({}x{}), {:?}", world.seed, world.depth, r.name, r.w, r.h, world.floor.site(r.id)); }
             "first" => {

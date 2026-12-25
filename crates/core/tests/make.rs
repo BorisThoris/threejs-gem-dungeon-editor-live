@@ -67,7 +67,8 @@ fn a_new_stuff_does_what_the_one_it_is_like_does() {
     // Told of by name wherever the bank has a list without a rest to it, and called something else in the air.
     // Whatever answers for every stuff there is answers for this one, in whatever file it stands.
     assert!(s.now["crates/matter/src/breaks.rs"].contains("Stuff::Water | Stuff::SeaBrine | Stuff::Blood"));
-    for f in ["fn grip(", "fn runs(", "fn carries("] { let b = &bank[bank.find(f).unwrap()..]; assert!(b[..b.find("\n}").unwrap().min(b.find("\n/// ").unwrap_or(usize::MAX))].contains("Stuff::SeaBrine"), "{f}"); }
+    for f in ["crates/matter/src/goes.rs", "crates/matter/tests/decided.rs"] { assert!(s.now[f].contains("Stuff::Water | Stuff::SeaBrine =>"), "{f}"); }
+    for f in ["fn grip(", "fn carries("] { let b = &bank[bank.find(f).unwrap()..]; assert!(b[..b.find("\n}").unwrap().min(b.find("\n/// ").unwrap_or(usize::MAX))].contains("Stuff::SeaBrine"), "{f}"); }
     // Behind all the others in the test of the codex, whichever there are by now.
     let names = |t: &str| { let t = &t[t.find("in all!(Stuff: ").unwrap() + 15..]; t[..t.find(") {").unwrap()].split(' ').map(String::from).collect::<Vec<_>>() };
     let (mut was, is) = (names(include_str!("codex.rs")), names(&s.now["crates/core/tests/codex.rs"]));
