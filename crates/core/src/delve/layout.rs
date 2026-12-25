@@ -1,12 +1,12 @@
-//! Where everything is: picks a drawing for each room, stands them on the map and digs the passages.
+//! Where everything is: finds a plan for each room, stands them on the map and digs the passages.
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use super::halls::{self, Measure};
 use super::house;
 use super::mission::{Lane, Link, Mission, Node};
-use super::prefabs::PREFABS;
-use super::shapes::{Grid, Slot, is_wall, is_wet, rules};
+use super::needs;
+use super::shapes::{Grid, Slot, is_wall, is_wet};
 use crate::map::{Door, DoorKind, Floor, Room, RoomKind, Tile, blank};
 use crate::place::{Plan, Purpose, Site};
 use crate::rng::Rng;
@@ -74,8 +74,6 @@ pub fn build(seed: u32, depth: u32, m: Mission, ground: &crate::nature::Ground, 
 
 /// Pairs of doorways worth trying to join before giving up on two rooms.
 const TRIES: usize = 14;
-/// How many of the plain rooms are cut to measure rather than taken from the library.
-const CUT: f32 = 0.62;
 /// How often two rooms that face each other stand open to each other.
 const OPEN: f32 = 0.9;
 /// Letters in the drawing of a hall.
@@ -125,29 +123,19 @@ fn choose(depth: u32, m: &Mission, ground: &crate::nature::Ground, rng: &mut Rng
             out[i] = Some(g);
             continue;
         }
-        // Most other plain rooms are cut to the room there is for them.
-        if n.kind == RoomKind::Normal && rng.chance(CUT) {
-            if let Some(g) = (0..4).find_map(|_| halls::cut(rng, n.biome, most, watched, &used).filter(&fits)) {
-                halls -= (hall && g.w * g.h > BIG as i32) as usize;
-                eyes = eyes.saturating_sub(g.count(b'E'));
-                used.push(g.name);
-                out[i] = Some(g);
-                continue;
-            }
+        // Nobody dug a basin where it would not fill.
+        let wet = ground.cell(n.cx, n.cy)[0] > crate::tuning::nature::BASINS[depth.clamp(1, 3) as usize - 1];
+        if n.kind == RoomKind::Normal {
+            let ask = halls::Ask { biome: n.biome, most, wet, eye: watched, big: hall };
+            let g = (0..crate::tuning::works::TRIES).find_map(|_| halls::cut(rng, ask, &used).filter(&fits)).unwrap_or_else(|| halls::plain(rng, ask));
+            halls -= (hall && g.w * g.h > BIG as i32) as usize;
+            eyes = eyes.saturating_sub(g.count(b'E'));
+            used.push(g.name);
+            out[i] = Some(g);
+            continue;
         }
-        if n.kind == RoomKind::Normal && !watched && !hall && rng.chance(0.22) {
-            let g = rng.pick(rules(n.biome))(rng);
-            if !used.contains(&g.name) && fits(&g) && g.whole() { used.push(g.name); out[i] = Some(g); continue; }
-        }
-        let mut deck: Vec<_> = PREFABS.iter().filter(|p| p.kind == n.kind && p.depth <= depth && !used.contains(&p.name)).collect();
-        rng.shuffle(&mut deck);
-        let rank = |p: &super::prefabs::Prefab| { let (w, h) = p.size(); let over = n.kind == RoomKind::Normal && (w > most.0 + 2 || h > most.1 + 2); let eye = p.art.contains('E'); over as i32 * 12 + (p.biomes & 1 << n.biome as u8 == 0) as i32 * 4 + if eye != watched { if eye { 19 } else { 3 } } else { 0 } + if (p.art.len() > BIG) != hall { 9 } else { 0 } };
-        // Nobody dug a basin where it would not fill, or kept their feet dry where they could not. Of what is as good otherwise, that is.
-        let wet = ground.cell(n.cx, n.cy)[0];
-        deck.sort_by_cached_key(|p| (rank(p) * 2) + (p.art.contains('~') != (wet > crate::tuning::nature::BASINS[depth.clamp(1, 3) as usize - 1])) as i32);
-        let g = deck.into_iter().find_map(|p| { let g = Grid::read(p).varied(rng); fits(&g).then_some(g) })?;
-        halls -= (hall && g.c.len() > BIG - 20) as usize;
-        eyes = eyes.saturating_sub(g.count(b'E'));
+        let ask = halls::Ask { biome: n.biome, most, wet, eye: false, big: false };
+        let g = (0..crate::tuning::needs::TRIES).find_map(|_| needs::build(rng, n.kind, ask, &used).filter(&fits))?;
         used.push(g.name);
         out[i] = Some(g);
     }

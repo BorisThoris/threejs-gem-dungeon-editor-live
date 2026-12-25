@@ -1,12 +1,17 @@
-//! A room on paper: a drawing from the library, turned about, or one worked out from a rule.
+//! The ground cut out of rock and what the room needs to do its work.
 
 use gem_matter::same::Alike;
-use super::prefabs::Prefab;
-use crate::map::Biome;
 use crate::place::{Purpose, Shape};
 use crate::rng::Rng;
 
-/// Letters as in `prefabs`, outer wall included.
+/// Walls:  `#` wall (a doorway may go here)   `X` wall that stays whole
+///         hung on a wall beside floor (drawn on the north one; the whole drawing may be turned): `i` torch  `b` banner  `s` shelf  `?` writing  `!` vein  `@` the stair
+/// Ground: `.` floor   `:` floor nothing may clutter   `~` water
+/// Solids: `P` pillar  `Y` pillar in water  `B` barrel  `C` crate  `U` urn  `S` statue  `T` table  `F` brazier
+/// Litter: `,` rubble  `w` web  `x` bones  `m` mushroom       Traps: `^` spikes  `d` dart  `o` flagstone
+/// Chances, which the floor's budget may or may not take up:
+///         `$` gem  `c` chest  `Z` sleeper  `R` rat  `M` moth  `V` bats  `t` toad (in water)  `E` sentry
+/// Parts:  `1` way in  `K` the Keeper  `H` font  `L` lectern  `p` plate  `O` plinth  `G` shop stand  `&` shopkeeper
 #[derive(Clone, Debug)]
 pub struct Grid { pub name: &'static str, pub w: i32, pub h: i32, pub c: Vec<u8>, /// Things to hang wherever a wall turns out to have room.
     pub hang: Vec<u8>, pub shape: Shape, pub purpose: Purpose }
@@ -46,13 +51,6 @@ impl Grid {
         }
         let best = (1..sizes.len()).max_by_key(|&k| sizes[k]).unwrap_or(0);
         for i in 0..self.c.len() { if piece[i] != best { self.c[i] = b'#'; } }
-    }
-    pub fn read(p: &Prefab) -> Grid {
-        let rows: Vec<&str> = p.art.trim_start_matches('\n').lines().collect();
-        let (w, h) = (rows[0].len() as i32, rows.len() as i32);
-        // Nobody wrote down what the drawings are, so it is told from their measure.
-        let shape = if w.larger(h) >= w.smaller(h) * 2 { Shape::Gallery } else if w * h > 340 { Shape::Hall } else if w * h < 80 { Shape::Cell } else { Shape::Chamber };
-        Grid { name: p.name, w, h, c: rows.concat().into_bytes(), hang: vec![], shape, purpose: Purpose::Any }
     }
     pub fn at(&self, x: i32, y: i32) -> u8 { if x < 0 || y < 0 || x >= self.w || y >= self.h { b'#' } else { self.c[(y * self.w + x) as usize] } }
     pub fn put(&mut self, x: i32, y: i32, c: u8) { let i = (y * self.w + x) as usize; self.c[i] = c; }
@@ -108,154 +106,6 @@ impl Grid {
         while let Some(i) = q.pop() { for d in [1, -1, self.w, -self.w] { let n = (i as i32 + d) as usize; if open(n) && !seen[n] { seen[n] = true; q.push(n); } } }
         (0..self.c.len()).all(|i| seen[i] || !open(i))
     }
-}
-
-// ---------------------------------------------------------------- rooms from rules
-
-pub type Rule = fn(&mut Rng) -> Grid;
-pub fn rules(b: Biome) -> &'static [Rule] {
-    match b {
-        Biome::Timber => &[stores, hall], Biome::Stone => &[hall, crypt, stores], Biome::Moss => &[grotto, tanks],
-        Biome::Cistern => &[tanks, grotto, hall], Biome::Ember => &[kilns, hall], Biome::Bone => &[crypt, hall],
-    }
-}
-
-/// Two rows of columns, wider apart in the middle: walk the open nave or slip along behind them.
-fn hall(rng: &mut Rng) -> Grid {
-    let (w, h) = (rng.int(8, 10) * 2 + 1, rng.int(11, 14));
-    let mut g = Grid::new("The Colonnade", w, h, b'.');
-    let step = rng.int(3, 4);
-    let mut x = 3;
-    while x < w / 2 - 1 { for x in [x, w - 1 - x] { g.put(x, 3, b'P'); g.put(x, h - 4, b'P'); } x += step; }
-    if rng.chance(0.5) { for (x, y) in [(1, 1), (w - 2, 1), (1, h - 2), (w - 2, h - 2)] { g.put(x, y, b'#'); } }
-    else { for x in [1, w - 2] { g.put(x, 1, b'U'); g.put(x, h - 2, b'S'); } }
-    let y = h / 2;
-    g.put(w - 3, y, b'$');
-    g.put(w / 2, y, if rng.chance(0.5) { b'F' } else { b'c' });
-    g.put(w - 3, y - 2, b'Z');
-    g.put(w / 2 - 2, y + 2, b'Z');
-    for (x, c) in [(3, b'i'), (w / 2, b'b'), (w - 4, b'i')] { g.put(x, 0, c); }
-    if rng.chance(0.5) { g.mirrored() } else { g }
-}
-
-/// Dug by water: no straight walls, a pool where it went, and something small and shining at the far end.
-fn grotto(rng: &mut Rng) -> Grid {
-    for _ in 0..12 {
-        let (w, h) = (rng.int(16, 21), rng.int(12, 15));
-        let mut g = Grid::new("The Grotto", w, h, b'.');
-        for y in 1..h - 1 { for x in 1..w - 1 {
-            let (dx, dy) = ((2 * x + 1 - w).abs(), (2 * y + 1 - h).abs());
-            if dx * 3 > w || dy * 3 > h { if rng.chance(0.46) { g.put(x, y, b'#'); } }
-        } }
-        for _ in 0..4 {
-            let old = g.clone();
-            for y in 1..h - 1 { for x in 1..w - 1 {
-                let n = (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy))).filter(|&(dx, dy)| old.at(x + dx, y + dy) == b'#').count();
-                g.put(x, y, if n >= 5 { b'#' } else { b'.' });
-            } }
-        }
-        g.shape = Shape::Cave;
-        let g = g.trimmed();
-        if !g.whole() || g.w < 13 || g.h < 10 || g.slots().len() < 14 || g.count(b'.') < 80 { continue; }
-        let mut g = g;
-        let (cx, cy) = (rng.int(g.w / 3, g.w * 2 / 3), rng.int(g.h / 3 + 1, g.h * 2 / 3));
-        let (rx, ry) = (rng.int(2, 4), rng.int(1, 2));
-        for y in cy - ry..=cy + ry { for x in cx - rx..=cx + rx {
-            let (dx, dy) = ((x - cx) * ry, (y - cy) * rx);
-            if g.at(x, y) == b'.' && dx * dx + dy * dy <= rx * rx * ry * ry + 1 { g.put(x, y, b'~'); }
-        } }
-        if g.at(cx, cy) == b'~' { g.put(cx, cy, b't'); }
-        // Furthest from the pool: the prize, then the things that like it there.
-        let mut dry: Vec<(i32, i32)> = (1..g.h - 1).flat_map(|y| (1..g.w - 1).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y) == b'.').collect();
-        rng.shuffle(&mut dry);
-        dry.sort_by_key(|&(x, y)| -((x - cx).abs() + (y - cy).abs()));
-        for (k, c) in [(0, b'$'), (4, b'Z'), (12, b'R'), (dry.len() / 2, b'm'), (dry.len() / 3, b'c')] { let (x, y) = dry[k]; g.put(x, y, c); }
-        if !g.whole() { continue; }
-        g.hang = vec![b'i', b'!'];
-        return g;
-    }
-    tanks(rng)
-}
-
-/// Water wall to wall: a dry causeway for the patient, and an island for whoever does not mind being heard.
-fn tanks(rng: &mut Rng) -> Grid {
-    let (w, h) = (rng.int(15, 19), rng.int(12, 14));
-    let mut g = Grid::new("The Settling Tanks", w, h, b'.');
-    for y in 2..h - 2 { for x in 2..w - 2 { g.put(x, y, b'~'); } }
-    for x in (4..w - 3).step_by(4) { for y in [3, h - 4] { g.put(x, y, b'Y'); } }
-    let (a, b, mid) = (rng.int(4, w / 2 - 2), rng.int(w / 2 + 1, w - 6), h / 2);
-    for y in 1..h - 1 { let x = if y < mid { a } else { b }; for x in [x, x + 1] { g.put(x, y, b'.'); } }
-    for x in a..=b + 1 { for y in [mid - 1, mid] { g.put(x, y, b'.'); } }
-    // The island is off the causeway, whichever side has the room.
-    let (ix, iy) = if rng.chance(0.5) { (w - 5, 3) } else { (3, h - 5) };
-    for y in iy..iy + 2 { for x in ix..ix + 2 { g.put(x, y, b'.'); } }
-    g.put(ix, iy, b'$');
-    g.put(a + 1, mid, b'Z');
-    for (x, y) in [(3, mid), (w - 4, mid)] { if g.at(x, y) == b'~' { g.put(x, y, b't'); } }
-    g.put(1, 1, b'B');
-    g.put(w - 2, h - 2, b'c');
-    for (x, c) in [(3, b'i'), (w / 2, b'b'), (w - 4, b'i')] { g.put(x, 0, c); }
-    if rng.chance(0.5) { g.mirrored() } else { g }
-}
-
-/// Rows of the dead with aisles between, some of the places empty.
-fn crypt(rng: &mut Rng) -> Grid {
-    let (cols, rows) = (rng.int(3, 4), rng.int(3, 4));
-    let (w, h) = (cols * 4 + 3, rows * 2 + 5);
-    let mut g = Grid::new("The Long Crypt", w, h, b'.');
-    let (mut sleepers, prize) = (3, (rng.int(0, cols - 1), rng.int(1, rows - 1)));
-    for r in 0..rows { for c in 0..cols {
-        let (x, y) = (2 + c * 4 + (c >= cols / 2) as i32, 2 + r * 2);
-        if (c, r) == prize { g.put(x, y, b'$'); g.put(x + 1, y, b'x'); continue; }
-        if rng.chance(0.22) { g.put(x, y, if sleepers > 0 { sleepers -= 1; b'Z' } else { b',' }); g.put(x + 1, y, b','); continue; }
-        g.put(x, y, b'T');
-        g.put(x + 1, y, b'T');
-    } }
-    g.put(1, h - 2, b'U');
-    g.put(w - 2, h - 2, b'U');
-    g.put(w / 2, h - 2, b'Z');
-    for (x, c) in [(1, b'b'), (w / 2, b'i'), (w - 2, b'b')] { g.put(x, 0, c); }
-    g
-}
-
-/// Stacks in staggered rows: no straight line of sight, no straight line of flight.
-fn stores(rng: &mut Rng) -> Grid {
-    let (w, h) = (rng.int(15, 19), rng.pick(&[10, 13]).to_owned());
-    let mut g = Grid::new("The Stores", w, h, b'.');
-    let mut pockets = vec![];
-    for y in (2..h - 2).step_by(3) {
-        let mut x = rng.int(2, 3);
-        while x < w - 3 {
-            let run = rng.int(2, 4).smaller(w - 2 - x);
-            for k in 0..run { g.put(x + k, y, if rng.chance(0.7) { b'C' } else { b'B' }); }
-            if rng.chance(0.4) { g.put(x, y + 1, b'B'); pockets.push((x + 1, y + 1)); }
-            x += run + rng.int(1, 2);
-        }
-    }
-    for (k, c) in b"$ZcR".iter().copied().enumerate() {
-        let at = pockets.get(k).copied().unwrap_or((rng.int(2, w - 3), h - 3));
-        if g.at(at.0, at.1) == b'.' { g.put(at.0, at.1, c); }
-    }
-    for x in (2..w - 2).step_by(4) { let c = *rng.pick(b"sib"); g.put(x, 0, c); }
-    g
-}
-
-/// Fires in a ring and columns in their light: every shadow in here is somebody's shape.
-fn kilns(rng: &mut Rng) -> Grid {
-    let (w, h) = (rng.int(8, 9) * 2 + 1, rng.int(12, 13));
-    let mut g = Grid::new("The Kilns", w, h, b'.');
-    let turn = rng.int(0, 1);
-    for (r, y) in [3, h / 2, h - 4].into_iter().enumerate() { for (c, x) in (3..w - 2).step_by(4).enumerate() {
-        g.put(x, y, if (r + c) as i32 % 2 == turn { b'F' } else { b'P' });
-    } }
-    for (x, y) in [(1, 1), (w - 2, h - 2)] { g.put(x, y, b'C'); }
-    for (x, y) in [(2, 1), (1, 2)] { g.put(x, y, b','); }
-    g.put(w - 2, 1, b'$');
-    g.put(1, h - 2, b'c');
-    g.put(5, h / 2 - 1, b'Z');
-    g.put(w - 6, h / 2 + 1, b'Z');
-    for (x, c) in [(4, b'b'), (w - 5, b'b')] { g.put(x, 0, c); }
-    g
 }
 
 impl Grid {

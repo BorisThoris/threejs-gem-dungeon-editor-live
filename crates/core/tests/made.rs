@@ -323,10 +323,11 @@ fn harm(seed: u32, what: Made, deed: impl Fn(&mut World) -> bool) -> Option<(usi
     }
     Some((had.len(), hurt.iter().filter(|h| **h).count()))
 }
-fn asleep_near(w: &World, p: (f32, f32)) -> (f32, f32) { w.mobs.iter().map(|m| (m.x, m.y)).min_by(|a, b| (a.0 - p.0).hypot(a.1 - p.1).total_cmp(&(b.0 - p.0).hypot(b.1 - p.1))).unwrap() }
+/// Nobody, where those who would sleep there are of a kind that does not.
+fn asleep_near(w: &World, p: (f32, f32)) -> Option<(f32, f32)> { w.mobs.iter().map(|m| (m.x, m.y)).min_by(|a, b| (a.0 - p.0).hypot(a.1 - p.1).total_cmp(&(b.0 - p.0).hypot(b.1 - p.1))) }
 #[test]
 fn one_push_in_the_kitchen_or_the_oil_store_reaches_who_sleeps_there() {
-    let kitchen: Vec<_> = gem_asked::seeds(60).filter_map(|s| harm(s * 100, Made::Kitchen, |w| { let i = thing(w, ThingKind::Cauldron); let to = asleep_near(w, at(w, i)); push(w, i, to) })).collect();
+    let kitchen: Vec<_> = gem_asked::seeds(60).filter_map(|s| harm(s * 100, Made::Kitchen, |w| { let i = thing(w, ThingKind::Cauldron); let Some(to) = asleep_near(w, at(w, i)) else { return false }; push(w, i, to) })).collect();
     let store: Vec<_> = gem_asked::seeds(60).filter_map(|s| harm(s * 100, Made::Oilstore, |w| {
         let l = w.floor.made.iter().find(|m| m.what == Made::Oilstore).unwrap().lies.clone();
         let near = |w: &World, i: usize| { let p = at(w, i); (p.0 - l[0].x).hypot(p.1 - l[0].y) };

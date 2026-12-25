@@ -1979,7 +1979,7 @@ pub mod secrets {
     pub const SEAM_BITE: [f32; 5] = [0.07, 0.2, 0.08, 0.1, 0.2];
     /// Iron lies near heat and crystal near standing water, within so many tiles. Gold lies this far along the way down, 0 to 1.
     pub const BY_HEAT: f32 = 7.;
-    pub const BY_WATER: f32 = 4.;
+    pub const BY_WATER: f32 = 3.5;
     pub const FAR_IN: f32 = 0.6;
     pub const SEAMS_APART: i32 = 6;
     /// Bile at the foot of a seam: enough to be at work, places it eats each time, how often, and the iron that holds the gold.
@@ -3646,6 +3646,60 @@ pub mod routes {
     /// is one of these: traps, somewhere to stop, something to work out, a fight one can walk past, or none of them more than another.
     pub const TENORS: [[f32; 4]; 5] = [[3., -5., -2., -9.], [-3., 3., -2., -9.], [-3., -5., 3., -9.], [-3., -5., -2., 5.], [0., -2., 0., -9.]];
 }
+
+/// The walls of a room that was built for something: see `delve::house`.
+pub mod shapes {
+    /// How many of them are not four straight walls, if there is room for anything else, and how often that is tried.
+    pub const WALLED: f32 = 0.8;
+    pub const TRIES: u32 = 6;
+    /// How much of what stood in it has to be left, and in how many places a doorway has to fit.
+    pub const LEFT: f32 = 0.45;
+    pub const SLOTS: usize = 8;
+    /// In how many of its corners something was put away, or a web has been left alone, for each that a room of four walls has.
+    pub const CORNERS: f32 = 4.;
+}
+
+/// The rooms no floor does without. See `delve::needs`.
+pub mod needs {
+    /// So often one is laid out before the whole floor is given up.
+    pub const TRIES: u32 = 24;
+    /// Among so many places nearest to the middle one comes in.
+    pub const MIDDLES: usize = 12;
+    /// So many gems a vault has a place for: as many as the most that anybody pays for.
+    pub const GEMS: usize = 5;
+    /// How often a dry treasure has teeth in the floor about it, and how many at the most. With a ring of them in every second one the Warden
+    /// broke off five times as often there as in the rooms that were drawn.
+    pub const TEETH: f32 = 0.25;
+    pub const MOST_TEETH: i32 = 5;
+    /// So often the stands of a shop are set out before other walls are taken.
+    pub const ARRANGED: usize = 8;
+    /// How often something that stood in a row is gone.
+    pub const GONE: f32 = 0.12;
+}
+/// What a plain room was for: see `delve::works`.
+pub mod works {
+    /// How many plain rooms, if they are not caves, were for something that still stands there; the rest have a little of anything.
+    pub const WORKED: f32 = 0.55;
+    /// How many of those are basins, where the ground is wet enough to fill them.
+    pub const BASINS: f32 = 0.75;
+    /// How often a piece is not there any more, and one of the dead is not where they were laid.
+    pub const GONE: f32 = 0.1;
+    pub const EMPTY: f32 = 0.22;
+    /// How often one sees that nobody has kept the place, and how often there is an island in a basin.
+    pub const SINCE: f32 = 0.6;
+    pub const ISLAND: f32 = 0.4;
+    /// How many places are tried for a piece that stands by itself, and how many tiles a work has to fill to be one.
+    pub const SEEKS: u32 = 24;
+    pub const LEAST: usize = 5;
+    /// Where somebody looks, how far it may be to something to go behind, and how many columns there are for that at most.
+    pub const COVER: i32 = 3;
+    pub const COVERS: u32 = 14;
+    /// How much of the ground may be without, or nobody is posted in such a room.
+    pub const BARE: f32 = 0.3;
+    /// How often a room is tried before it gets four walls and nothing else.
+    pub const TRIES: u32 = 12;
+}
+
 /// Parts of machines: see `crate::machines`.
 pub mod pipes {
     /// Full cells behind one, how many of them come in a second, and how many steps go by between two lots.

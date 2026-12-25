@@ -1,5 +1,5 @@
 //! What a floor promises, beyond what `Floor::audit` already refuses to let past.
-use gem_core::delve::{Metrics, attempt, floor, measure, prefabs::PREFABS, shapes::Grid};
+use gem_core::delve::{Metrics, attempt, floor, halls, measure, needs, shapes::{Grid, is_wall, stands}};
 use gem_core::map::*;
 use gem_core::rng::Rng;
 use gem_core::tuning::FLOORS;
@@ -8,55 +8,173 @@ use std::time::Instant;
 fn options(seed: u32) -> Options { Options { tally: seed % 3 == 0, hoard: seed % 5 == 0 } }
 fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) }
 
-#[test]
-fn every_drawing_is_a_room() {
-    let mut blind = vec![];
-    for (i, p) in PREFABS.iter().enumerate() {
-        let rows: Vec<&str> = p.art.trim_start_matches('\n').lines().collect();
-        assert!(rows.iter().all(|r| r.len() == rows[0].len()), "{}: ragged rows {:?}", p.name, rows.iter().map(|r| r.len()).collect::<Vec<_>>());
-        assert!(PREFABS[..i].iter().all(|q| q.name != p.name), "{} is drawn twice", p.name);
-        let g = Grid::read(p);
-        assert!(g.whole(), "{} is in two pieces", p.name);
-        let rim = (0..g.w).flat_map(|x| [(x, 0), (x, g.h - 1)]).chain((0..g.h).flat_map(|y| [(0, y), (g.w - 1, y)]));
-        for (x, y) in rim { assert!("#Xibs?!@".contains(g.at(x, y) as char), "{} is open at {x},{y}", p.name); }
-        for y in 0..g.h { for x in 0..g.w { if "ibs?!@".contains(g.at(x, y) as char) { assert!(!"#Xibs?!@".contains(g.at(x, y + 1) as char), "{}: nothing under what hangs at {x},{y}", p.name); } } }
-        let shut: Vec<usize> = (0..4).filter(|&side| (p.kind != RoomKind::Exit || side != 3) && g.slots().iter().filter(|s| s.side == side).count() < 2).collect();
-        // A plain room may turn its back on one side; there are plenty more to choose from.
-        if shut.len() > (p.kind == RoomKind::Normal) as usize { blind.push((p.name, shut)); }
-    }
-    assert!(blind.is_empty(), "no wall for a door on these sides (0 east, 1 south, 2 west, 3 north): {blind:?}");
-}
+const BIOMES: [Biome; 6] = [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone];
 
-#[test]
-fn the_library_is_wide() {
-    assert!(PREFABS.len() >= 90, "{}", PREFABS.len());
-    for k in [RoomKind::Start, RoomKind::Exit, RoomKind::Shop, RoomKind::Shrine, RoomKind::Vault, RoomKind::Treasure, RoomKind::Arena, RoomKind::Memory, RoomKind::Ledger, RoomKind::Trap, RoomKind::Secret] {
-        assert!(PREFABS.iter().filter(|p| p.kind == k).count() >= 4, "{k:?}");
-    }
-    let mut rng = Rng::new(5);
-    for b in [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone] {
-        for rule in gem_core::delve::shapes::rules(b) { for _ in 0..200 { let g = rule(&mut rng); assert!(g.whole(), "{} came out in pieces", g.name); assert!(g.slots().len() > 6, "{}", g.name); } }
-    }
+/// Rooms as a floor would ask for them, of every measure and make.
+fn cuts(n: usize, eye: Option<bool>) -> Vec<(halls::Ask, Grid)> {
+    let mut rng = Rng::new(11);
+    (0..n).filter_map(|k| {
+        let ask = halls::Ask { biome: BIOMES[k % 6], most: (rng.int(13, 34), rng.int(11, 28)), wet: k % 5 == 0, eye: eye.unwrap_or(k % 7 == 0), big: k % 11 == 0 };
+        halls::cut(&mut rng, ask, &[]).map(|g| (ask, g))
+    }).collect()
 }
+const HUNG: &str = "ibs?!@";
+
+/// What each of the rooms is there for, asked of thousands that were made for cells of every measure; and that they differ.
+fn needed(kind: RoomKind) {
+    use std::collections::BTreeSet;
+    let mut rng = Rng::new(17);
+    let (mut made, mut plans, mut shapes, mut names) = (0, BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    for k in 0..3000 {
+        let ask = halls::Ask { biome: BIOMES[k % 6], most: (rng.int(13, 34), rng.int(11, 28)), wet: k % 4 == 0, eye: false, big: false };
+        let Some(g) = needs::build(&mut rng, kind, ask, &[]) else { continue };
+        made += 1;
+        if k < 12 { println!("{} {:?} {:?}", g.name, g.shape, ask.biome); for r in g.c.chunks(g.w as usize) { println!("{}", String::from_utf8_lossy(r)); } }
+        plans.insert(g.c.clone()); shapes.insert(format!("{:?}", g.shape)); names.insert(g.name);
+        assert!(g.whole() && halls::doors(&g), "{}", g.name);
+        let rim = (0..g.w).flat_map(|x| [(x, 0), (x, g.h - 1)]).chain((0..g.h).flat_map(|y| [(0, y), (g.w - 1, y)]));
+        for (x, y) in rim { assert!("#X@".contains(g.at(x, y) as char), "{} is open at {x},{y}", g.name); }
+        let find = |c: u8| -> Vec<(i32, i32)> { (0..g.c.len() as i32).filter(|i| g.c[*i as usize] == c).map(|i| (i % g.w, i / g.w)).collect() };
+        let free = |(x, y): (i32, i32)| [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().filter(|d| { let c = g.at(x + d.0, y + d.1); !is_wall(c) && !stands(c) }).count();
+        if !matches!(kind, RoomKind::Treasure | RoomKind::Trap) { assert!(g.c.iter().all(|c| !b"EZtRMV^do".contains(c)), "{}: somebody, or something, waits in it", g.name); }
+        if kind == RoomKind::Trap {
+            let mut safe = g.clone();
+            assert!(g.c.iter().filter(|c| b"^do".contains(c)).count() >= 3);
+            for c in &mut safe.c { if b"^do~".contains(c) { *c = b'#'; } }
+            assert!(safe.whole(), "{}: the safe way is cut in two", g.name);
+        } else if kind == RoomKind::Start {
+            let [(x, y)] = find(b'1')[..] else { panic!("{}: one way in", g.name) };
+            assert!((-1..=1).all(|b| (-1..=1).all(|a| a == 0 && b == 0 || g.at(x + a, y + b) == b':')), "{}: no room to stand", g.name);
+            assert!(g.hang.iter().filter(|c| **c == b'i').count() > 1, "{}: it is dark", g.name);
+        } else if kind == RoomKind::Vault {
+            assert!(find(b'c').len() >= 2 && find(b'$').len() >= 5, "{}: too little behind iron", g.name);
+            assert!(find(b'c').iter().all(|&p| free(p) > 0), "{}: a chest nobody gets to", g.name);
+        } else if kind == RoomKind::Shop {
+            let [(x, y)] = find(b'&')[..] else { panic!("{}: one who trades", g.name) };
+            assert!(free((x, y)) > 0 && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| is_wall(g.at(x + d.0, y + d.1))), "{}: no wall behind who trades", g.name);
+            assert_eq!(find(b'G').len(), 6);
+            assert!(find(b'G').iter().all(|&p| free(p) == 4), "{}: one cannot go round every stand", g.name);
+        } else if kind == RoomKind::Treasure {
+            assert!(find(b'c').len() == 1 && !find(b'$').is_empty() && free(find(b'c')[0]) > 0, "{}: nothing on show", g.name);
+            assert!(find(b'^').len() < 6, "{}: whoever goes his rounds here is worn down by it", g.name);
+            assert!(g.c.iter().filter(|c| b"^Z~".contains(c)).count() > 1, "{}: no reason not to", g.name);
+        } else if kind == RoomKind::Secret {
+            assert!(find(b'$').len() >= 2 && find(b'c').len() + find(b'H').len() == 1 && g.hang.contains(&b'?'), "{}: nothing to have looked for", g.name);
+        } else if kind == RoomKind::Shrine {
+            let [h] = find(b'H')[..] else { panic!("{}: one font", g.name) };
+            assert_eq!(free(h), 4, "{}: one cannot go round the font", g.name);
+        } else if matches!(kind, RoomKind::Memory | RoomKind::Ledger) {
+            let [l] = find(b'L')[..] else { panic!("{}: one lectern", g.name) };
+            let (p, apart) = (find(b'p'), if kind == RoomKind::Memory { 3 } else { 2 });
+            assert_eq!(p.len(), if kind == RoomKind::Memory { 4 } else { 5 });
+            assert!(free(l) > 0 && p.iter().all(|&p| free(p) > 1), "{}: something nobody gets to", g.name);
+            for (k, a) in p.iter().enumerate() { for b in &p[..k] { assert!((a.0 - b.0).abs().max((a.1 - b.1).abs()) >= apart, "{}: a foot takes two plates", g.name); } }
+        } else if kind == RoomKind::Arena {
+            let [(x, y)] = find(b'O')[..] else { panic!("{}: one gem", g.name) };
+            assert!((-3..=3).all(|b| (-3..=3).all(|a| a == 0 && b == 0 || g.at(x + a, y + b) == b'.')), "{}: no room to run", g.name);
+        } else {
+            let [(x, y)] = find(b'@')[..] else { panic!("{}: one stair", g.name) };
+            let [(kx, ky)] = find(b'K')[..] else { panic!("{}: one Keeper", g.name) };
+            assert_eq!(find(b'X').len(), 2);
+            let (dx, dy) = if y == 0 { (0, 1) } else if y == g.h - 1 { (0, -1) } else if x == 0 { (1, 0) } else { (-1, 0) };
+            assert!((kx - x).abs() + (ky - y).abs() < 5, "{}: the Keeper is not at the stair", g.name);
+            assert!(find(b'F').len() > 0, "{}: no fire beside the stair", g.name);
+            // Seen from the far wall, and three wide all the way.
+            let long = if dx == 0 { g.h } else { g.w } - 1;
+            assert!(long >= 10);
+            for k in 1..long { for s in -1..=1 { let c = g.at(x + dx * k + dy * s, y + dy * k + dx * s); assert!(!is_wall(c) && !stands(c), "{}: {} stands in the way", g.name, c as char); } }
+        }
+    }
+    println!("{kind:?}: {made} of 3000 at the first try, {} different, {shapes:?}", plans.len());
+    assert!(made > 1800, "{kind:?}: only {made} of 3000 came to anything");
+    assert!(plans.len() as f32 > made as f32 * 0.95 && shapes.len() > 3 && names.len() > 4, "{kind:?}: {} plans of {made}, {shapes:?}, {names:?}", plans.len());
+}
+#[test]
+fn there_is_a_dry_way_past_the_traps() { needed(RoomKind::Trap); }
+#[test]
+fn one_comes_in_where_it_is_lit_and_clear() { needed(RoomKind::Start); }
+#[test]
+fn the_stair_is_seen_from_the_far_wall() { needed(RoomKind::Exit); }
+#[test]
+fn a_vault_is_worth_its_key() { needed(RoomKind::Vault); }
+#[test]
+fn one_can_go_round_every_stand_in_a_shop() { needed(RoomKind::Shop); }
+#[test]
+fn a_treasure_has_a_reason_not_to() { needed(RoomKind::Treasure); }
+#[test]
+fn a_secret_room_has_something_to_find() { needed(RoomKind::Secret); }
+#[test]
+fn one_can_go_all_round_a_font() { needed(RoomKind::Shrine); }
+#[test]
+fn a_tune_is_played_on_four_plates_well_apart() { needed(RoomKind::Memory); }
+#[test]
+fn five_weights_are_seen_from_the_ledger() { needed(RoomKind::Ledger); }
+#[test]
+fn there_is_room_to_run_in_an_arena() { needed(RoomKind::Arena); }
 
 #[test]
 fn a_room_is_cut_to_any_measure() {
     use gem_core::place::Shape;
-    let mut rng = Rng::new(11);
     let mut made: std::collections::BTreeMap<String, (u32, f32, f32)> = Default::default();
-    for k in 0..4000 {
-        let most = (rng.int(13, 34), rng.int(11, 28));
-        let b = [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone][k % 6];
-        let Some(g) = gem_core::delve::halls::cut(&mut rng, b, most, k % 7 == 0, &[]) else { continue };
+    let all = cuts(4000, None);
+    assert!(all.len() > 3800, "only {} of 4000 came to anything", all.len());
+    for (ask, g) in &all {
+        let most = ask.most;
         assert!(g.whole() && g.w <= most.0.max(11) && g.h <= most.1.max(10), "{} is {}x{} of {most:?}", g.name, g.w, g.h);
         assert!((0..g.w).all(|x| g.at(x, 0) == b'#' && g.at(x, g.h - 1) == b'#') && (0..g.h).all(|y| g.at(0, y) == b'#' && g.at(g.w - 1, y) == b'#'), "{} has no outer wall", g.name);
         assert!(g.count(b'$') > 0, "nothing to come for in {}", g.name);
+        // It may turn its back on one side, as there are plenty more to choose from.
+        let shut: Vec<usize> = (0..4).filter(|&side| g.slots().iter().filter(|s| s.side == side).count() < 2).collect();
+        assert!(shut.len() < 2, "no wall for a door in {} on these sides (0 east, 1 south, 2 west, 3 north): {shut:?}", g.name);
+        // What hangs on a wall inside has floor before it.
+        for y in 0..g.h { for x in 0..g.w { if HUNG.contains(g.at(x, y) as char) { assert!([(0, 1), (0, -1), (1, 0), (-1, 0)].iter().any(|d| !is_wall(g.at(x + d.0, y + d.1))), "{}: nothing before what hangs at {x},{y}", g.name); } } }
         let e = made.entry(format!("{:?}", g.shape)).or_insert((0, 999., 0.));
         let area = g.c.iter().filter(|c| **c != b'#').count() as f32;
         *e = (e.0 + 1, e.1.min(area), e.2.max(area));
     }
     println!("{made:?}");
     for s in [Shape::Chamber, Shape::Cell, Shape::Gallery, Shape::Hall, Shape::Court, Shape::Round, Shape::Cross, Shape::Ell, Shape::Nested, Shape::Cave] { assert!(made.contains_key(&format!("{s:?}")), "no {s:?} in {made:?}"); }
+}
+
+/// Everything that was ever done in a plain room is met, in walls of several kinds, and no two rooms of a work are laid alike.
+#[test]
+fn a_work_is_another_room_in_other_walls() {
+    use gem_core::delve::works::{self, Work};
+    let all = cuts(12000, None);
+    for w in [Work::Columns, Work::Tombs, Work::Vaults, Work::Stores, Work::Kilns, Work::Tables, Work::Shelves, Work::Figures, Work::Tanks, Work::Barricades, Work::Digging, Work::Beds] {
+        let of: Vec<&(halls::Ask, Grid)> = all.iter().filter(|a| works::names(w).contains(&a.1.name)).collect();
+        let shapes: std::collections::BTreeSet<String> = of.iter().map(|a| format!("{:?}", a.1.shape)).collect();
+        let alike: std::collections::BTreeSet<&Vec<u8>> = of.iter().map(|a| &a.1.c).collect();
+        println!("{w:?}: {} in {shapes:?}", of.len());
+        assert!(of.len() > 80 && shapes.len() >= 5 && alike.len() == of.len(), "{w:?}: {} in {shapes:?}, {} of them different", of.len(), alike.len());
+        // Nobody dug a basin where it would not fill.
+        assert!(w != Work::Tanks || of.iter().all(|a| a.0.wet));
+    }
+}
+
+/// Somebody who is watched gets across from one thing to stand behind to the next. In the rooms that were drawn for it one had to go further
+/// than `COVER` for it from 11 in a hundred tiles, and from 35 in the worst.
+#[test]
+fn a_room_that_is_watched_has_cover() {
+    use gem_core::delve::works::bare;
+    let all = cuts(2400, Some(true));
+    let share = |g: &Grid| bare(g).len() as f32 / g.c.iter().filter(|c| !is_wall(**c) && !stands(**c)).count() as f32;
+    let mut of: Vec<(f32, &str)> = all.iter().map(|a| (share(&a.1), a.1.name)).collect();
+    assert!(all.iter().all(|a| a.1.count(b'E') == 1), "nobody was posted");
+    of.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mean = of.iter().map(|a| a.0).sum::<f32>() / of.len() as f32;
+    println!("{} rooms, {mean:.3} of the ground bare; the worst {:?}", of.len(), &of[..6]);
+    assert!(mean < 0.11 && of[0].0 < 0.35, "{mean:.3}, the worst {:?}", of[0]);
+}
+
+/// Where nothing better will go there is still a room, whatever is asked.
+#[test]
+fn four_walls_always_go() {
+    let mut rng = Rng::new(3);
+    for w in 8..=36 { for h in 8..=30 { for eye in [false, true] {
+        let g = halls::plain(&mut rng, halls::Ask { biome: Biome::Stone, most: (w, h), wet: false, eye, big: false });
+        assert!(g.whole() && g.count(b'$') == 1 && (0..4).all(|side| g.slots().iter().filter(|s| s.side == side).count() >= 2), "{w}x{h}");
+    } } }
 }
 
 /// Open ways are walked through, seen through and never have to shut; and floors are not all of one measure.
@@ -284,8 +402,8 @@ fn the_same_seed_is_the_same_floor_everywhere() {
         for s in &f.springs { eat(s.x as u32); eat(s.y as u32); }
         for m in &f.made { eat(m.what as u32); eat(m.room as u32); eat(m.smith.map_or(0, |i| i as u32 + 1)); for l in &m.lies { eat(l.stuff as u32); eat((l.x * 100.) as u32); eat((l.y * 100.) as u32); eat((l.much * 100.) as u32); } }
     } }
-    // Last taken anew for the odd jars, of which one urn in 15 is one now.
-    assert_eq!(h, 0x191559f6, "{h:#010x}");
+    // Every room is cut from its purpose and the ground.
+    assert_eq!(h, 0x9dea03e5, "{h:#010x}");
 }
 
 /// Somebody who comes back does not go the way they went: neither from one run to the next nor from one floor to the one below.
@@ -322,6 +440,28 @@ fn every_way_through_can_be_laid_on_every_floor_it_is_dealt_to() {
         println!("depth {d}: {r:?} {n} of 30");
         assert!(n >= 15, "depth {d}: {r:?} was laid {n} times in 30");
     } }
+}
+
+/// What a room was for says what is in it and not how its walls go: a mess may have a corner in it and a library be round.
+#[test]
+fn what_a_room_was_for_does_not_say_what_shape_it_is() {
+    use gem_core::delve::house::fit;
+    use gem_core::place::{Purpose::*, Shape};
+    let mut rng = Rng::named(5, "walls");
+    for p in [Barracks, Armoury, Refectory, Library, Chapel, Throne, Garden, Stores] {
+        let (mut n, mut straight, mut shapes) = (0, 0, std::collections::BTreeMap::<String, u32>::new());
+        for k in 0..300 {
+            let Some(g) = fit(&mut rng, p, Biome::Stone, [(26, 19), (18, 24), (17, 15)][k % 3], false, &[]) else { continue };
+            // Whatever its walls are, one gets everywhere in it.
+            assert!(g.whole() && !g.slots().is_empty(), "{p:?} {:?}", g.shape);
+            let corner = |x: i32, y: i32| g.at(x, y) == b'#';
+            n += 1;
+            straight += !(corner(1, 1) || corner(g.w - 2, 1) || corner(1, g.h - 2) || corner(g.w - 2, g.h - 2) || g.shape == Shape::Nested) as u32;
+            *shapes.entry(format!("{:?}", g.shape)).or_default() += 1;
+        }
+        println!("{p:?}: {n} rooms, {straight} of four straight walls, {shapes:?}");
+        assert!(straight * 2 < n && shapes.len() >= 3, "{p:?}: {straight} of {n} are boxes, {shapes:?}");
+    }
 }
 
 /// Where there is one thread, a floor is drawn between other things, and whoever comes for it early finishes it.

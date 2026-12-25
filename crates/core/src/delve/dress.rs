@@ -14,9 +14,11 @@ use crate::data::WRITINGS;
 use crate::land::Soil;
 use crate::map::{is_hung as on_wall, Biome, DoorKind, Goods, MobKind, Options, Puzzle, RoomKind, Spawn, Thing, ThingKind, Tile, SOLID, is_solid};
 use crate::nav::clear;
+use crate::place::Purpose;
 use crate::rng::Rng;
 use crate::tuning::{FLOORS, SPARE_GEMS};
 use crate::tuning::nature::RUNS;
+use crate::tuning::shapes::CORNERS;
 use RoomKind::*;
 use ThingKind::*;
 use std::f32::consts::{FRAC_PI_2, PI};
@@ -375,14 +377,16 @@ impl Dresser<'_> {
         if self.pools[r] && self.floor(r).iter().all(|&(x, y)| self.p.f.tiles[self.at(x, y)] != Tile::Water) { self.pool(r); }
         // Corners: webs where nobody goes, stacks where somebody works.
         let corners: Vec<(i32, i32)> = self.floor(r).into_iter().filter(|&(x, y)| self.free(r, x, y) && self.walls_by(x, y) == 2 && self.wall(x + 1, y) != self.wall(x - 1, y)).collect();
+        // Who used a room had so much to put away, however many corners it was built with.
+        let few = if self.p.f.site(r).purpose == Purpose::Any { 1. } else { (CORNERS / corners.len().max(1) as f32).smaller(1.) };
         for (x, y) in corners {
             let biome = self.p.f.built_at(self.at(x, y));
             let worked = matches!(biome, Biome::Timber | Biome::Stone | Biome::Cistern) && plain;
-            if self.rng.chance(if worked { 0.3 } else { 0.08 }) {
+            if self.rng.chance(few * if worked { 0.3 } else { 0.08 }) {
                 let kinds = if self.rng.chance(0.5) { [Barrel, Barrel, Crate] } else { [Crate, Crate, Barrel] };
                 let (dx, dy) = (if self.wall(x - 1, y) { 1 } else { -1 }, if self.wall(x, y - 1) { 1 } else { -1 });
                 for ((x, y), k) in [(x, y), (x + dx, y), (x, y + dy)].into_iter().zip(kinds) { if !self.try_put(r, k, x, y) { break; } }
-            } else if self.rng.chance(match biome { Biome::Stone | Biome::Bone => 0.4, Biome::Timber | Biome::Moss => 0.25, _ => 0.1 }) { self.try_put(r, Web, x, y); }
+            } else if self.rng.chance(few * match biome { Biome::Stone | Biome::Bone => 0.4, Biome::Timber | Biome::Moss => 0.25, _ => 0.1 }) { self.try_put(r, Web, x, y); }
         }
         // Rubble lies against the wall it came out of.
         if self.rng.chance(match biome { Biome::Stone | Biome::Ember => 0.5, Biome::Bone | Biome::Moss => 0.35, _ => 0.15 }) { let n = self.rng.int(2, 4); self.heap(r, Rubble, n, |s, x, y| if s.walls_by(x, y) > 0 { 6. } else { 0. }); }

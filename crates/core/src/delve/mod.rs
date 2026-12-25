@@ -12,12 +12,13 @@ pub mod house;
 mod layout;
 mod mingle;
 mod mission;
-pub mod prefabs;
 mod relief;
 mod brook;
 mod score;
 pub mod shapes;
 pub mod trades;
+pub mod needs;
+pub mod works;
 
 use gem_matter::same::Same;
 use crate::map::{Floor, Options};

@@ -1,13 +1,15 @@
-//! Rooms of any size. The library's drawings are all much of one measure; these are cut to a measure instead: how wide, how
+//! Rooms of any size, cut to a measure: how wide, how
 //! deep and how a room is laid out are three rolls that know nothing of each other but for what will not fit. A bigger room has
 //! no more in it to fight or to take than a smaller one, only more floor, and the cover stands far enough apart to run between.
 
 use gem_matter::same::Alike;
 use super::mission::Mission;
 use super::shapes::{Grid, is_wall, stands};
+use super::works;
 use crate::map::{Biome, RoomKind};
 use crate::place::Shape;
 use crate::rng::Rng;
+use crate::tuning::works::{BASINS, WORKED};
 
 /// The most a floor may be across or down, edge and all: what the renderer's map holds.
 pub const MOST: i32 = 128;
@@ -39,11 +41,18 @@ impl Measure {
     pub fn of(&self, cx: i32, cy: i32) -> (i32, i32) { (self.cols[cx as usize], self.rows[cy as usize]) }
 }
 
-/// A room for a cell: its shape and its measure, and then what stands about in it. `eye`: somebody will be posted in the middle.
-pub fn cut(rng: &mut Rng, biome: Biome, most: (i32, i32), eye: bool, used: &[&'static str]) -> Option<Grid> {
-    let small = !eye && rng.chance(0.16);
+/// What is known of a plain room before it is cut: what the rooms around are built like, the most it may be, whether water would stand in it,
+/// whether somebody will be posted there, and whether ways meet there, so that it should be large.
+#[derive(Clone, Copy)]
+pub struct Ask { pub biome: Biome, pub most: (i32, i32), pub wet: bool, pub eye: bool, pub big: bool }
+
+/// A room for a cell: its shape and its measure, and then what stands about in it.
+pub fn cut(rng: &mut Rng, ask: Ask, used: &[&'static str]) -> Option<Grid> {
+    let Ask { biome, most, wet, eye, big } = ask;
+    let small = !eye && !big && rng.chance(0.16);
+    let least = if big { 0.85 } else { 0.6 };
     let (mut w, mut h) = if small { (rng.int(LEAST, 11).smaller(most.0), rng.int(LEAST, 10).smaller(most.1)) }
-        else { ((most.0 as f32 * rng.between(0.6, 1.)) as i32, (most.1 as f32 * rng.between(0.6, 1.)) as i32) };
+        else { ((most.0 as f32 * rng.between(least, 1.)) as i32, (most.1 as f32 * rng.between(least, 1.)) as i32) };
     (w, h) = (w.larger(LEAST), h.larger(LEAST));
     let (short, long, area) = (w.smaller(h), w.larger(h), (w - 2) * (h - 2));
     let rock = matches!(biome, Biome::Moss | Biome::Cistern | Biome::Stone);
@@ -60,15 +69,45 @@ pub fn cut(rng: &mut Rng, biome: Biome, most: (i32, i32), eye: bool, used: &[&'s
     }
     for _ in 0..6 {
         let shape = *rng.pick(&fit);
-        let names: Vec<&'static str> = names(shape).iter().copied().filter(|n| !used.contains(n)).collect();
+        let new = |all: &[&'static str]| -> Vec<&'static str> { all.iter().copied().filter(|n| !used.contains(n)).collect() };
+        let names = new(names(shape));
         if names.is_empty() { continue; }
         let g = Grid::solid(rng.pick(&names), shape, w, h);
-        let Some(mut g) = lay(rng, g, shape, biome) else { continue };
+        let Some(mut g) = plan(rng, g, shape, biome) else { continue };
         if !g.whole() { continue; }
-        furnish(rng, &mut g, biome, eye);
-        if g.whole() && g.slots().len() >= 8 { return Some(g); }
+        if eye { post(rng, &mut g); }
+        // Nobody worked in a cave, and in a court or a hall what there is was built with it.
+        if !matches!(shape, Shape::Cave | Shape::Court | Shape::Cell) && rng.chance(WORKED) {
+            let work = if wet && rng.chance(BASINS) { works::Work::Tanks } else { *rng.pick(works::of(biome)) };
+            let called = new(works::names(work));
+            if !called.is_empty() && let Some(mut o) = works::lay(rng, g.clone(), work, biome) { o.name = rng.pick(&called); g = o; }
+        }
+        furnish(rng, &mut g, biome);
+        if eye { works::cover(rng, &mut g); }
+        if g.whole() && doors(&g) && (!eye || works::covered(&g)) { return Some(g); }
     }
     None
+}
+/// A doorway fits in two places at least on three of its sides, so that a room can be come to from almost anywhere.
+pub fn doors(g: &Grid) -> bool { let s = g.slots(); (0..4).filter(|side| s.iter().filter(|s| s.side == *side).count() >= 2).count() >= 3 }
+
+/// Four walls and little else, for a place where nothing better will go. This cannot fail.
+pub fn plain(rng: &mut Rng, ask: Ask) -> Grid {
+    let (w, h) = (ask.most.0.max(12), ask.most.1.max(11));
+    let mut g = Grid::solid("The Bare Room", Shape::Chamber, w, h);
+    g.dig((1, 1, w - 2, h - 2));
+    if ask.eye { post(rng, &mut g); }
+    let mid = (w / 2, h / 2 + 2);
+    g.put(mid.0, mid.1, b'$');
+    if ask.eye { works::cover(rng, &mut g); }
+    g.hang = vec![b'i', b'i', b'b'];
+    g
+}
+/// Whoever is posted here stands in the middle, or at one end with the whole room before them.
+fn post(rng: &mut Rng, g: &mut Grid) {
+    let (x, y) = match rng.int(0, 5) { 0 => (g.w / 5, g.h / 2), 1 => (g.w - 1 - g.w / 5, g.h / 2), 2 => (g.w / 2, g.h / 5), _ => (g.w / 2, g.h / 2) };
+    let at = (1..g.h - 1).flat_map(|b| (1..g.w - 1).map(move |a| (a, b))).filter(|&(a, b)| g.at(a, b) == b'.' && (a > 1 && b > 1 && a < g.w - 2 && b < g.h - 2)).min_by_key(|&(a, b)| (a - x).abs() + (b - y).abs());
+    if let Some((x, y)) = at { g.put(x, y, b'E'); }
 }
 
 /// The same for ground that nobody built on: a cave as big as there is room for.
@@ -77,8 +116,8 @@ pub fn hollow(rng: &mut Rng, biome: Biome, most: (i32, i32), used: &[&'static st
     let names: Vec<&'static str> = names(Shape::Cave).iter().copied().filter(|n| !used.contains(n)).collect();
     if names.is_empty() { return None; }
     let g = Grid::solid(rng.pick(&names), Shape::Cave, most.0.min(30), most.1.min(26));
-    let mut g = lay(rng, g, Shape::Cave, biome)?;
-    furnish(rng, &mut g, biome, false);
+    let mut g = plan(rng, g, Shape::Cave, biome)?;
+    furnish(rng, &mut g, biome);
     (g.whole() && g.slots().len() >= 8).then_some(g)
 }
 
@@ -98,7 +137,7 @@ fn names(s: Shape) -> &'static [&'static str] {
 }
 
 /// The ground plan.
-fn lay(rng: &mut Rng, mut g: Grid, shape: Shape, biome: Biome) -> Option<Grid> {
+pub(super) fn plan(rng: &mut Rng, mut g: Grid, shape: Shape, biome: Biome) -> Option<Grid> {
     let (w, h) = (g.w, g.h);
     let all = (1, 1, w - 2, h - 2);
     match shape {
@@ -204,17 +243,12 @@ fn lay(rng: &mut Rng, mut g: Grid, shape: Shape, biome: Biome) -> Option<Grid> {
 }
 
 /// Cover, things to want and beds, for a room that has only its walls.
-fn furnish(rng: &mut Rng, g: &mut Grid, biome: Biome, eye: bool) {
+fn furnish(rng: &mut Rng, g: &mut Grid, biome: Biome) {
     let floor = |g: &Grid| -> Vec<(i32, i32)> { (1..g.h - 1).flat_map(|y| (1..g.w - 1).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y) == b'.').collect() };
     let size = g.c.iter().filter(|c| !is_wall(**c)).count() as i32;
     // Nothing solid within `r` of here, and no wall nearer than two if it is to be run round.
     let clear = |g: &Grid, x: i32, y: i32, r: i32| (-r..=r).all(|b| (-r..=r).all(|a| !stands(g.at(x + a, y + b))));
     let off = |g: &Grid, x: i32, y: i32| (-2..=2).all(|b| (-2..=2).all(|a| !is_wall(g.at(x + a, y + b))));
-    if eye {
-        let mut at = floor(g);
-        at.sort_by_key(|&(x, y)| (2 * x + 1 - g.w).abs() + (2 * y + 1 - g.h).abs());
-        if let Some(&(x, y)) = at.first() { g.put(x, y, b'E'); }
-    }
     let kinds: &[u8] = match biome { Biome::Timber => b"CBPC", Biome::Stone => b"PSPC", Biome::Moss => b"PPB", Biome::Cistern => b"PBU", Biome::Ember => b"PCF", Biome::Bone => b"PSU" };
     // Nobody put up a column in a cave: the rock left standing in it is there already, and what is about is what fell or grew.
     let kinds: &[u8] = if g.shape != Shape::Cave { kinds } else { match biome { Biome::Timber => b"mCm", Biome::Moss | Biome::Cistern => b"mm,", Biome::Bone => b"xx,", _ => b",,x" } };
