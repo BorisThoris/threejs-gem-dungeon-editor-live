@@ -223,8 +223,9 @@ mod tests {
             run(&mut all, &mut now, 45., |_, _| Input::default());
             let [a, b] = &all;
             assert!(a.hits > 0 && b.hits > 0, "{hz:?}: no blow has landed, so nothing is proved");
+            // One is told every ten seconds.
             let n = a.marks.iter().filter(|m| b.marks.contains(m)).count();
-            assert!(n >= 8 && a.marks.iter().all(|m| b.marks.iter().all(|o| o.0 != m.0 || o.1 == m.1)), "{hz:?}: {n} sums alike");
+            assert!(n >= 4 && a.marks.iter().all(|m| b.marks.iter().all(|o| o.0 != m.0 || o.1 == m.1)), "{hz:?}: {n} sums alike");
             for (s, from) in all.iter().zip(from) { let went = s.at() - from; assert!((2640..=2760).contains(&went), "{hz:?}: {went} steps in 45 seconds"); }
         }
     }
@@ -243,10 +244,11 @@ mod tests {
             given(&mut all, &mut now, 10.);
             assert!(!holds || all[0].g.held == 0.09, "it is neither spent nor added to");
             let [a, b] = all;
-            ((a.at(), a.marks), (b.at(), b.marks))
+            let all = |s: Seat| (s.at(), s.marks, gem_core::tape::sums(s.g.world.as_ref().unwrap()));
+            (all(a), all(b))
         };
         let (with, without) = (plays(true), plays(false));
-        assert!(with.0.1.len() >= 4);
+        assert!(with.0.1.len() >= 2 && with.0.0 > 1100);
         assert_eq!(with, without);
     }
 
