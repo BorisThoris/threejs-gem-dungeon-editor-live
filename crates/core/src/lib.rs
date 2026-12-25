@@ -167,6 +167,7 @@ pub mod lode;
 pub mod void;
 pub mod flakes;
 pub mod lying;
+mod lumps;
 pub mod tossing;
 pub mod aloft;
 pub mod stars;
