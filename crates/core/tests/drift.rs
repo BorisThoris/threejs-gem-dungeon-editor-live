@@ -96,6 +96,22 @@ fn a_low_blow_digs_and_heaps_it_beside() {
 }
 
 #[test]
+fn where_a_ball_was_taken_out_one_can_dig_on() {
+    let mut w = glade(0.8);
+    go(&mut w, &DOWN, 0.2);
+    w.step(&Input { use_: true, ..DOWN });
+    assert!(w.player.found().is_some());
+    go(&mut w, &Input { pitch: 0., ..DOWN }, 0.8);
+    w.step(&Input { attack: true, pitch: 0., ..DOWN });
+    go(&mut w, &DOWN, 3.);
+    let bare = |w: &World| (0..81).filter(|k| w.snow_at(OPEN.0 + 0.5 + (k % 9) as f32 * 0.1, OPEN.1 - 0.4 + (k / 9) as f32 * 0.1) < 0.2).count();
+    let was = bare(&w);
+    for _ in 0..4 { w.player.ready_at = 0.; w.step(&Input { attack: true, ..DOWN }); go(&mut w, &DOWN, 1.); }
+    println!("{was} places bare where the ball was, then {}", bare(&w));
+    assert!(bare(&w) > was * 2);
+}
+
+#[test]
 fn it_is_dug_on_the_land_as_in_the_glade() {
     let mut w = World::lab_land(7);
     w.mobs.clear();
