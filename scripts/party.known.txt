@@ -439,7 +439,9 @@ temper.rs tempered
 throwing.rs hits
 torrent.rs torrent_pulls
 tossing.rs leaves_hand
+tossing.rs sends
 tossing.rs toss
+tossing.rs toss_shown
 traps.rs loose_dart
 traps.rs trap_bites
 traps.rs trap_step

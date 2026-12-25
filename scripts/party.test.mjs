@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -16,6 +16,8 @@ const TEXT = `impl World {
     }
 }
 `;
+
+const SAME = 'crates/matter/src/same.rs';
 
 test('a function is found from its first line to its last', () => {
   const at = region(TEXT, 'two');
@@ -55,6 +57,8 @@ test('on this checkout it finds every place, and a second time there is nothing 
   const dir = mkdtempSync(join(tmpdir(), 'party-'));
   try {
     for (const d of ['src', 'examples']) cpSync(join(ROOT, 'crates/core', d), join(dir, 'crates/core', d), { recursive: true });
+    // By this file it knows which words the rules are in.
+    if (existsSync(join(ROOT, SAME))) cpSync(join(ROOT, SAME), join(dir, SAME));
     const first = rewrite(dir);
     assert.deepEqual(first.errors, []);
     for (const [f, t] of first.changed) writeFileSync(f, t);
