@@ -2,6 +2,7 @@
 //! plates as it has had the ether for. Six there is room for, far enough apart to be counted from across a room, each with an
 //! outline of its own: they grow in the order they are put here.
 
+use crate::same::Same;
 use crate::foes::still;
 use crate::palette::*;
 use crate::rig::*;
@@ -11,7 +12,7 @@ use std::f32::consts::TAU;
 
 const BONES: Body = Body { size: 1.26, hip: 0.47, torso: 0.40, neck: 0.31, hips: 0.11, shoulders: 0.23, arm: 0.31, stoop: 0.05 };
 /// Every face of a stone catches the light by itself, all of it at once.
-fn cut_in(p: V, sides: f32) -> f32 { let k = (p.1.atan2(p.0) * sides / TAU).round().rem_euclid(sides); hash2(k as i32, (p.2 > 0.) as i32, 23) * 2.2 - 1.1 }
+fn cut_in(p: V, sides: f32) -> f32 { let k = (p.1.arctangent2(p.0) * sides / TAU).round().rem_euclid(sides); hash2(k as i32, (p.2 > 0.) as i32, 23) * 2.2 - 1.1 }
 /// What it is under the plates is soft: ether that has set, and no harder than flesh.
 const DARK: Mat = mat(BLUE).up(-0.35).spec(1.5).of(Stuff::Ether).pat(|p| cut_in(p, 5.));
 const LIGHT: Mat = mat(ETHER).glow(1.);
@@ -21,13 +22,13 @@ const PANE: Mat = Mat { glow: 0.05, ..mat(GEM).up(0.1).spec(1.2).pat(|p| cut_in(
 pub fn build(m: &mut Model, act: Act, t: f32) {
     let both = |x: f32, y: f32, z: f32| [v(x, -y, z), v(x, y, z)];
     let up = Pose { hand: both(0.13, 0.13, -0.42), foot: [v(0.06, -0.03, 0.), v(-0.05, 0.03, 0.)], ..still(t) };
-    let (s, c) = (t * TAU).sin_cos();
+    let (s, c) = (t * TAU).sine_cosine();
     let p = match act {
         // On its points, high and quick, the blades held clear of its knees.
         Act::Walk => { let g = gait(t, 0.24, 0.15, 0.025, 0.12); Pose { twist: 0.16 * c, head: (-0.06, -0.12 * c, 0.), hand: [v(0.20 - 0.12 * c, -0.17, -0.34 + 0.05 * s), v(0.20 + 0.12 * c, 0.17, -0.34 - 0.05 * s)], ..g } }
         Act::Attack => { let mut p = overhead(t, 6); let k = smooth(0., 0.12, t) * (1. - smooth(0.88, 1., t)); p.hand[0] = up.hand[0].lerp(v(0.02, -0.34, -0.10), k); p.hand[1] = up.hand[1].lerp(p.hand[1] * 1.25, k); p }
         // It rings with it, from head to foot.
-        Act::Stagger => { let k = (t * TAU * 3.).sin(); Pose { root: v(-0.07, 0.015 * k, -0.06), lean: (-0.24 + 0.05 * k, 0.10 * k), head: (-0.25, 0.12 * k, 0.16 * k), hand: [v(0.12, -0.34, -0.20 + 0.03 * k), v(0.08, 0.34, -0.20 - 0.03 * k)], ..up } }
+        Act::Stagger => { let k = (t * TAU * 3.).sine(); Pose { root: v(-0.07, 0.015 * k, -0.06), lean: (-0.24 + 0.05 * k, 0.10 * k), head: (-0.25, 0.12 * k, 0.16 * k), hand: [v(0.12, -0.34, -0.20 + 0.03 * k), v(0.08, 0.34, -0.20 - 0.03 * k)], ..up } }
         Act::Dead => up.mix(&Pose { root: v(0.04, 0., -0.30), lean: (0.7, 0.15), head: (0.6, 0., 0.3), hand: both(0.30, 0.10, -0.34), foot: [v(0.16, -0.04, 0.), v(-0.18, 0.04, 0.)], ..up }, smooth(0., 0.8, t)),
         _ => Pose { head: (0.02, 0.16 * s, 0.), ..up },
     };
@@ -88,6 +89,7 @@ pub fn build(m: &mut Model, act: Act, t: f32) {
 
 #[cfg(test)]
 mod tests {
+    use crate::same::Same;
     use crate::*;
 
     /// Six plates, none hanging by another, and a whole body under them that is no harder than flesh.
@@ -114,7 +116,7 @@ mod tests {
     #[test]
     fn a_blade_for_an_arm_falls_as_one_and_never_jumps() {
         let f = Figure::Prism;
-        let of = plan(f).slots.iter().filter(|s| s.zone == Zone::ArmR).max_by(|a, b| a.part.cmp(&b.part).then(b.at.2.total_cmp(&a.at.2))).unwrap();
+        let of = plan(f).slots.iter().filter(|s| s.zone == Zone::ArmR).max_by(|a, b| a.part.cmp(&b.part).then(b.at.2.against(&a.at.2))).unwrap();
         let mut out = vec![];
         let mut at = |t: f32| { pose(f, Act::Attack, t, &mut out); out[of.part as usize].put(of.at) };
         let hit = strike(f);

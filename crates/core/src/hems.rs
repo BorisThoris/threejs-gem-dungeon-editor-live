@@ -3,6 +3,8 @@
 //! creeper drinks, slag goes hard in the wet, a film of oil lies on black water, and next to embers whatever burns has burnt.
 //! Nobody has written down which borders there are. Where the bank says nothing of two of them, nothing comes of it.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::map::{Biome, RoomKind, Tile};
 use crate::rng::hash;
 use crate::state::*;
@@ -45,15 +47,15 @@ impl World {
             if f.tiles[i] != Tile::Floor || f.door_at[i] >= 0 { return None; }
             let mix = f.mix_at(i);
             let (a, b) = mix.pair();
-            if mix.share(a).min(mix.share(b)) < BOTH { return None; }
+            if mix.share(a).smaller(mix.share(b)) < BOTH { return None; }
             let what = comes_of(a, b)?;
             let (x, y) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
             let quiet = usize::try_from(f.room_at[i]).is_ok_and(|r| !matches!(f.rooms[r].kind, RoomKind::Normal | RoomKind::Treasure | RoomKind::Exit | RoomKind::Start) || f.made_of(r).is_some());
             let patch = crate::place::noise(x * PATCHES + (seed & 255) as f32, y * PATCHES) < 0.5;
-            if quiet || patch || ways.iter().any(|w| (w.0 - x).hypot(w.1 - y) < CLEAR) || (f.start.0 - x).hypot(f.start.1 - y) < CLEAR * 2. || f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i) { return None; }
+            if quiet || patch || ways.iter().any(|w| (w.0 - x).hypotenuse(w.1 - y) < CLEAR) || (f.start.0 - x).hypotenuse(f.start.1 - y) < CLEAR * 2. || f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i) { return None; }
             Some((dice(i), i, (x, y), what))
         }).collect();
-        all.sort_unstable_by_key(|a| (a.0, a.1));
+        all.sort_by_key(|a| (a.0, a.1));
         let (mut wet, mut grown) = (0, 0);
         for (_, i, (x, y), (how, a, b)) in all {
             // What is not worth walking round is worth seeing.
@@ -83,7 +85,7 @@ impl World {
         let lack = much - self.hems_on(i, s);
         // Not up through ice.
         let shut = self.pools.on(tx, ty, |o| o.row().warmth.melts.is_some()) > 0.;
-        if lack > 0.05 && !shut { self.pour(s, tx as f32 + 0.5, ty as f32 + 0.5, lack.min(SEEPS)); }
+        if lack > 0.05 && !shut { self.pour(s, tx as f32 + 0.5, ty as f32 + 0.5, lack.smaller(SEEPS)); }
     }
     /// It hisses now and then, near enough to be heard, and nobody comes for that.
     pub(crate) fn hems_step(&mut self) {
@@ -106,7 +108,7 @@ impl World {
             if depth > 1 { w.enter(depth); }
             let f = &w.floor;
             let light = crate::delve::lit(f);
-            let mixed = |x: i32, y: i32| { let i = (y * f.w + x) as usize; f.tiles[i].open() && { let m = f.mix_at(i); m.share(a).min(m.share(b)) > 0.25 } };
+            let mixed = |x: i32, y: i32| { let i = (y * f.w + x) as usize; f.tiles[i].open() && { let m = f.mix_at(i); m.share(a).smaller(m.share(b)) > 0.25 } };
             let mut best: Option<(f32, (f32, f32), (f32, f32))> = None;
             for y in 6..f.h - 6 { for x in 6..f.w - 6 {
                 if !mixed(x, y) { continue; }
@@ -114,7 +116,7 @@ impl World {
                 let much = (-3..=3).flat_map(|v| (-3..=3).map(move |u| (u, v))).filter(|(u, v)| mixed(x + u, y + v)).map(|(u, v)| 1. + light[((y + v) * f.w + x + u) as usize] as u8 as f32).sum::<f32>();
                 if best.is_some_and(|b| b.0 >= much) { continue; }
                 for k in 0..16 {
-                    let (s, c) = (k as f32 * std::f32::consts::TAU / 16.).sin_cos();
+                    let (s, c) = (k as f32 * std::f32::consts::TAU / 16.).sine_cosine();
                     let at = (to.0 + c * 4.5, to.1 + s * 4.5);
                     let i = f.idx(at.0, at.1);
                     if f.tiles[i] == Tile::Floor && f.flags[i] == 0 && f.mix_at(i).share(a) > 0.5 && crate::nav::clear(f, at.0, at.1, to.0, to.1, false) { best = Some((much, at, to)); break; }
@@ -123,7 +125,7 @@ impl World {
             let (_, at, to) = best.filter(|b| b.0 > 26.)?;
             w.mobs.clear();
             (w.player.x, w.player.y, w.player.px, w.player.py) = (at.0, at.1, at.0, at.1);
-            w.player.face = (to.1 - at.1).atan2(to.0 - at.0);
+            w.player.face = (to.1 - at.1).arctangent2(to.0 - at.0);
             Some(w)
         }).expect("a border of the two in two hundred floors")
     }

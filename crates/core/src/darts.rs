@@ -2,6 +2,7 @@
 //! its way when it gets there, takes along the fire it went through, and then lies where it fell, and can be picked up for what it is made of.
 //! What lets it go is in `machines`.
 
+use gem_matter::same::Alike;
 use crate::blame::Spark;
 use crate::building::SIDES;
 use crate::ether::{Body, Cut};
@@ -74,11 +75,11 @@ impl World {
         if to > ROW * 2. { ends = ends.or(Some(Ends::Wall)); }
         // Whoever steps in behind it is not hit by it.
         let behind = was - if was == 0. { 0.5 } else { DART_FLIES * DT };
-        for (k, m) in self.mobs.iter().enumerate().filter(|(_, m)| m.grounded()) { let (on, off) = q.near(m.x, m.y); if off.abs() < 0.55 && on > behind && on < to { (to, ends) = (on.max(was), Some(Ends::Mob(k))); } }
+        for (k, m) in self.mobs.iter().enumerate().filter(|(_, m)| m.grounded()) { let (on, off) = q.near(m.x, m.y); if off.abs() < 0.55 && on > behind && on < to { (to, ends) = (on.larger(was), Some(Ends::Mob(k))); } }
         let first = self.party_least(|p| { let (on, off) = q.near(p.x, p.y); (off.abs() < 0.5 && on > behind && on < to).then_some(on) });
         self.sit(first);
         let (on, off) = q.near(self.player.x, self.player.y);
-        if off.abs() < 0.5 && on > behind && on < to { (to, ends) = (on.max(was), Some(Ends::Me)); }
+        if off.abs() < 0.5 && on > behind && on < to { (to, ends) = (on.larger(was), Some(Ends::Me)); }
         // A piece of something that lies in the row takes it for whoever is behind.
         let high = |far: f32| { let (x, y) = q.at(far); V(x, y, self.floor.ground_at(x, y) + DART_H) };
         if let Some((k, part)) = self.piece_between(high(was), high(to), 0.) { (to, ends) = (was + (to - was) * part, Some(Ends::Piece(k))); }

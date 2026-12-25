@@ -2,6 +2,7 @@
 //! for the world goes on; squeezing it, turning it into letters and adding it up can wait. `World::save_exact` does the same in one go.
 //! What the line says is told in `crate::whole`.
 
+use gem_matter::same::Alike;
 use crate::pack::{Out, Pack};
 use crate::places::Lifted;
 use crate::state::World;
@@ -56,7 +57,7 @@ impl Squeezed {
     fn new(packed: Vec<u8>, hard: u8) -> Squeezed { Squeezed { packed, at: 0, by: Box::new(CompressorOxide::new(create_comp_flags_from_zip_params(hard.into(), 0, 0))), out: Letters::default() } }
     /// A piece more of it. Whether that was the last.
     fn goes_on(&mut self) -> bool {
-        let to = (self.at + PIECE).min(self.packed.len());
+        let to = (self.at + PIECE).smaller(self.packed.len());
         let last = to == self.packed.len();
         let out = &mut self.out;
         let (is, n) = compress_to_output(&mut self.by, &self.packed[self.at..to], if last { TDEFLFlush::Finish } else { TDEFLFlush::None }, |b| { out.more(b); true });
@@ -94,7 +95,7 @@ impl Writing {
             return None;
         }
         let r = self.adds.first_mut().expect("there is the start of the floor");
-        let to = (r.start + PIECE).min(r.end);
+        let to = (r.start + PIECE).smaller(r.end);
         self.sum = add(self.sum, &self.line.as_bytes()[r.start..to]);
         r.start = to;
         if r.start == r.end { self.adds.remove(0); }

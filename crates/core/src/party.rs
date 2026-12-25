@@ -10,6 +10,8 @@
 
 mod whole;
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::blind::Scent;
 use crate::craft::Store;
 use crate::data::*;
@@ -162,12 +164,12 @@ impl World {
     pub fn who(&self, k: usize) -> Delver { if self.party.alone() || k == self.seated() { self.delver } else { self.party.out[k].delver } }
     /// Two of them at once. They have to be two. The first is seated by it and stays so: the gems that count are theirs.
     pub fn pair_of(&mut self, a: usize, b: usize) -> Option<(&mut Player, &mut Player)> {
-        if a == b || a.max(b) >= self.seats() { return None; }
+        if a == b || a.larger(b) >= self.seats() { return None; }
         self.sit(a);
         let at = a;
-        let (low, high) = self.party.out.split_at_mut(a.max(b));
-        let (l, h) = (&mut low[a.min(b)].player, &mut high[0].player);
-        let (l, h) = if a.min(b) == at { (&mut self.player, h) } else if a.max(b) == at { (l, &mut self.player) } else { (l, h) };
+        let (low, high) = self.party.out.split_at_mut(a.larger(b));
+        let (l, h) = (&mut low[a.smaller(b)].player, &mut high[0].player);
+        let (l, h) = if a.smaller(b) == at { (&mut self.player, h) } else if a.larger(b) == at { (l, &mut self.player) } else { (l, h) };
         Some(if a < b { (l, h) } else { (h, l) })
     }
     /// Has left the game: nobody waits for them, and nothing is after them.
@@ -248,7 +250,7 @@ impl World {
     pub(crate) fn party_leaves(&mut self) -> bool {
         if self.party.alone() { return true; }
         let at = (self.player.x, self.player.y);
-        let here = self.everybody().filter(|p| p.1.stands()).all(|p| (p.1.x - at.0).hypot(p.1.y - at.1) < WAITS);
+        let here = self.everybody().filter(|p| p.1.stands()).all(|p| (p.1.x - at.0).hypotenuse(p.1.y - at.1) < WAITS);
         if !here { self.say("Not without the others."); }
         here
     }
@@ -270,13 +272,13 @@ impl World {
         let free = |x: f32, y: f32| {
             let i = f.idx(x, y);
             f.tiles[i].open() && f.flags[i] & SOLID == 0 && clear(f, at.0, at.1, x, y, false) && !nav::bumps(f, x, y, crate::tuning::PLAYER_R, &self.sim.walk) && f.room_of(x, y) == f.room_of(at.0, at.1) && (f.ground_at(x, y) - f.ground_at(at.0, at.1)).abs() < crate::heights::CLIMB
-                && !f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i) && !self.mobs.iter().any(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).hypot(m.y - y) < 0.8)
+                && !f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i) && !self.mobs.iter().any(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).hypotenuse(m.y - y) < 0.8)
                 && !self.everybody().any(|(o, p)| o != k && f.idx(p.x, p.y) == i)
         };
-        let ring = |r: i32| (-r..=r).flat_map(move |b| (-r..=r).map(move |a| (a, b))).filter(move |(a, b)| a.abs().max(b.abs()) == r);
+        let ring = |r: i32| (-r..=r).flat_map(move |b| (-r..=r).map(move |a| (a, b))).filter(move |(a, b)| a.abs().larger(b.abs()) == r);
         let to = (1..5).flat_map(ring).map(|(a, b)| (at.0.floor() + a as f32 + 0.5, at.1.floor() + b as f32 + 0.5)).find(|p| free(p.0, p.1)).unwrap_or(at);
         let (time, z) = (self.time, self.floor.ground_at(to.0, to.1));
-        self.by(k, |w| { let p = &mut w.player; (p.z, p.pz, p.vz, p.stood) = (z, z, 0., to); (p.x, p.y, p.px, p.py, p.vx, p.vy, p.face, p.room, p.safe_until) = (to.0, to.1, to.0, to.1, 0., 0., face, -2, p.safe_until.max(time + HURT_GRACE)); });
+        self.by(k, |w| { let p = &mut w.player; (p.z, p.pz, p.vz, p.stood) = (z, z, 0., to); (p.x, p.y, p.px, p.py, p.vx, p.vy, p.face, p.room, p.safe_until) = (to.0, to.1, to.0, to.1, 0., 0., face, -2, p.safe_until.larger(time + HURT_GRACE)); });
     }
     /// What was on its way to each of them arrives, before the floor is gone or whoever it was going to.
     pub(crate) fn party_home(&mut self) {
@@ -285,7 +287,7 @@ impl World {
         while k < self.grains.len() {
             let g = self.grains[k];
             if g.mind != Mind::Reel { k += 1; continue; }
-            self.by((g.host >> 1) as usize, |w| { w.salvage(g.stuff); w.player.ether = (w.player.ether + g.worth).min(crate::tuning::ether::ETHER_MAX); });
+            self.by((g.host >> 1) as usize, |w| { w.salvage(g.stuff); w.player.ether = (w.player.ether + g.worth).smaller(crate::tuning::ether::ETHER_MAX); });
             self.grains.swap_remove(k);
         }
     }
@@ -310,7 +312,7 @@ impl World {
     /// Of those who stand the one for whom that is least, or whoever is seated.
     pub(crate) fn party_least(&self, of: impl Fn(&Player) -> Option<f32>) -> usize {
         if self.party.alone() { return 0; }
-        self.everybody().filter(|p| p.1.stands()).filter_map(|(k, p)| Some((k, of(p)?))).min_by(|a, b| a.1.total_cmp(&b.1)).map_or(self.seated(), |a| a.0)
+        self.everybody().filter(|p| p.1.stands()).filter_map(|(k, p)| Some((k, of(p)?))).min_by(|a, b| a.1.against(&b.1)).map_or(self.seated(), |a| a.0)
     }
     pub(crate) fn party_where(&self, is: impl Fn(&Player) -> bool) -> usize { self.party_least(|p| is(p).then_some(0.)) }
     /// Where they are; the places nobody has say where the first is.
@@ -320,9 +322,9 @@ impl World {
         at
     }
     /// How far that is from the nearest of them, going along the walls.
-    pub(crate) fn party_far(&self, x: f32, y: f32) -> f32 { self.everybody().map(|(_, p)| (x - p.x).abs() + (y - p.y).abs()).fold(f32::MAX, f32::min) }
+    pub(crate) fn party_far(&self, x: f32, y: f32) -> f32 { self.everybody().map(|(_, p)| (x - p.x).abs() + (y - p.y).abs()).fold(f32::MAX, Alike::smaller) }
     /// How far that is from the nearest of them, as a bird flies.
-    pub(crate) fn party_near(&self, x: f32, y: f32) -> f32 { self.everybody().map(|(_, p)| (x - p.x).hypot(y - p.y)).fold(f32::MAX, f32::min) }
+    pub(crate) fn party_near(&self, x: f32, y: f32) -> f32 { self.everybody().map(|(_, p)| (x - p.x).hypotenuse(y - p.y)).fold(f32::MAX, Alike::smaller) }
     /// The first for whom that holds when they are seated, whoever is now before the others.
     pub(crate) fn party_first(&mut self, is: impl Fn(&World) -> bool) -> usize {
         let was = self.seated();
@@ -338,7 +340,7 @@ impl World {
     pub(crate) fn havens(&self) -> impl Iterator<Item = &Haven> { self.party.havens(&self.haven) }
     /// Seats the nearest who stands.
     #[inline(always)]
-    pub(crate) fn turns_to(&mut self, x: f32, y: f32) { if !self.party.alone() { let k = self.party_least(|p| Some((p.x - x).hypot(p.y - y))); self.sit(k); } }
+    pub(crate) fn turns_to(&mut self, x: f32, y: f32) { if !self.party.alone() { let k = self.party_least(|p| Some((p.x - x).hypotenuse(p.y - y))); self.sit(k); } }
     #[inline(always)]
     pub(crate) fn turns_to_thing(&mut self, i: usize) { if !self.party.alone() { let t = &self.floor.things[i]; if !t.gone { let (x, y) = (t.x, t.y); self.turns_to(x, y); } } }
     /// Seats whom this one is after, or whom it might notice. Each goes by its own senses, and keeps to somebody until it has
@@ -377,7 +379,7 @@ impl World {
         if self.party.alone() { return 0; }
         let Some(m) = self.mobs.iter().find(|m| m.kind == kind && !m.gone) else { return self.seated() };
         let (id, x, y) = (m.id, m.x, m.y);
-        self.party.after.iter().find(|a| a.mob == id && self.stands(a.seat as usize)).map_or_else(|| self.party_least(|p| Some((p.x - x).hypot(p.y - y))), |a| a.seat as usize)
+        self.party.after.iter().find(|a| a.mob == id && self.stands(a.seat as usize)).map_or_else(|| self.party_least(|p| Some((p.x - x).hypotenuse(p.y - y))), |a| a.seat as usize)
     }
     /// A blow has landed on it. Whoever struck it in their turn has its mind for a while.
     #[inline(always)]
@@ -436,9 +438,9 @@ impl World {
         let mut e = Eyes(Default::default(), 0);
         if self.party.alone() { return e; }
         for (k, p) in self.everybody() {
-            let beam = if p.lamp_up && p.raise > 0.8 { (p.sees * BEAM_REACH).min(14.) } else { 0. };
-            e.0[k] = Eye { seat: k, x: p.x, y: p.y, look: (p.face.cos(), p.face.sin()), beam, up: p.stands() };
-            e.1 = e.1.max(k + 1);
+            let beam = if p.lamp_up && p.raise > 0.8 { (p.sees * BEAM_REACH).smaller(14.) } else { 0. };
+            e.0[k] = Eye { seat: k, x: p.x, y: p.y, look: (p.face.cosine(), p.face.sine()), beam, up: p.stands() };
+            e.1 = e.1.larger(k + 1);
         }
         e
     }
@@ -446,10 +448,10 @@ impl World {
     #[inline(always)]
     pub(crate) fn party_eye(&mut self, e: &Eyes, g: &Grain, or: Looks) -> Looks { if e.1 == 0 { or } else { self.eye_of(e, g, or) } }
     fn eye_of(&mut self, e: &Eyes, g: &Grain, or: Looks) -> Looks {
-        let far = |o: &Eye| (o.x - g.x).powi(2) + (o.y - g.y).powi(2);
+        let far = |o: &Eye| (o.x - g.x).raised(2) + (o.y - g.y).raised(2);
         let reels = g.mind == Mind::Reel;
-        let Some(o) = (if reels { e.0.get((g.host >> 1) as usize).filter(|o| o.seat < e.1) } else { e.0[..e.1].iter().filter(|o| o.up).min_by(|a, b| far(a).total_cmp(&far(b))) }).copied() else { return or };
-        if reels || far(&o) < o.beam.max(UNRAVEL_REACH).powi(2) { self.sit(o.seat); }
+        let Some(o) = (if reels { e.0.get((g.host >> 1) as usize).filter(|o| o.seat < e.1) } else { e.0[..e.1].iter().filter(|o| o.up).min_by(|a, b| far(a).against(&far(b))) }).copied() else { return or };
+        if reels || far(&o) < o.beam.larger(UNRAVEL_REACH).raised(2) { self.sit(o.seat); }
         (o.x, o.y, o.look, o.beam)
     }
     /// One has arrived. What a party of one adds up itself: with several each has a purse.
@@ -485,9 +487,9 @@ impl World {
         });
         self.each(|w| for (i, whose) in &lamps {
             let (l, p) = (&all[*i], &w.player);
-            let d = (l.x - p.x).hypot(l.y - p.y);
+            let d = (l.x - p.x).hypotenuse(l.y - p.y);
             if *whose == w.party.seated || d >= l.radius || !clear(&w.floor, l.x, l.y, p.x, p.y, false) { continue; }
-            w.player.exposure = w.player.exposure.max(0.1 + 0.75 * (l.radius / BANDS[0].sees).min(1.) * (1. - d / l.radius));
+            w.player.exposure = w.player.exposure.larger(0.1 + 0.75 * (l.radius / BANDS[0].sees).smaller(1.) * (1. - d / l.radius));
         });
         (self.lights, self.party.lamps) = (all, lamps);
     }

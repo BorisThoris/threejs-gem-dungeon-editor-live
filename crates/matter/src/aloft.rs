@@ -1,5 +1,6 @@
 //! Stone that falls upwards, and what keeps it here. As in `props`: x is right, y towards the viewer, z up.
 
+use crate::same::Same;
 use crate::palette::*;
 use crate::sdf::*;
 use crate::{Figure, GRAIN};
@@ -31,7 +32,7 @@ pub fn build(m: &mut Model, f: Figure) {
                 (0.2, 0.49, 0.20, v(0.22, 0.20, 0.17)), (1.5, 0.43, 0.15, v(0.20, 0.18, 0.14)), (2.8, 0.50, 0.22, v(0.23, 0.19, 0.18)), (4.0, 0.46, 0.16, v(0.20, 0.19, 0.15)), (5.2, 0.48, 0.21, v(0.21, 0.20, 0.17)),
                 (0.9, 0.49, 0.58, v(0.19, 0.17, 0.19)), (2.4, 0.47, 0.66, v(0.18, 0.20, 0.16)), (3.6, 0.51, 0.55, v(0.18, 0.17, 0.20)), (5.8, 0.49, 0.64, v(0.20, 0.16, 0.17)),
                 (1.2, 0.16, 0.89, v(0.22, 0.18, 0.10)), (4.6, 0.23, 0.85, v(0.20, 0.16, 0.10))];
-            for (i, (a, r, z, s)) in LEFT.into_iter().enumerate() { m.put(rock.up(-0.3 + 0.25 * (i % 3) as f32), Shape::Rock(s, i as u32 + 11), v(a.cos() * r, a.sin() * r, z)); }
+            for (i, (a, r, z, s)) in LEFT.into_iter().enumerate() { m.put(rock.up(-0.3 + 0.25 * (i % 3) as f32), Shape::Rock(s, i as u32 + 11), v(a.cosine() * r, a.sine() * r, z)); }
             for (x, y, z, r) in [(0.10, 0.12, 0.985, 0.17), (-0.05, -0.16, 0.95, 0.14), (-0.22, 0.20, 0.90, 0.11)] { m.put(mt(MOSS, -0.4).pat(rough).of(crate::Stuff::Creeper), Shape::Rock(v(r, r * 0.8, 0.035), 9), v(x, y, z)); }
             for s in STAPLES { m.turn(PLATE.up(-0.6), Shape::Ring(0.085, 0.028), v(s.0, s.1, s.2), roll(FRAC_PI_2)).put(PLATE.up(-1.), Shape::Ball(v(0.09, 0.07, 0.07)), v(s.0 * 0.86, 0., s.2)); }
         }
@@ -41,8 +42,8 @@ pub fn build(m: &mut Model, f: Figure) {
             for k in 0..LINKS {
                 let (z, turn) = ((k as f32 + 0.5) * long, k as f32 * FRAC_PI_2);
                 // Two bars and two bows, and near enough to the next that the grains hold together.
-                for s in [-1., 1.] { let o = v(turn.cos() * 0.062 * s, turn.sin() * 0.062 * s, 0.); m.limb(PLATE.up(-1. + 0.5 * (k % 2) as f32), v(o.0, o.1, z - long * 0.5), v(o.0, o.1, z + long * 0.5), 0.021, 0.021); }
-                for e in [-0.5, 0.5] { let o = v(turn.cos() * 0.062, turn.sin() * 0.062, 0.); m.limb(PLATE.up(-0.7), v(-o.0, -o.1, z + long * e), v(o.0, o.1, z + long * e), 0.021, 0.021); }
+                for s in [-1., 1.] { let o = v(turn.cosine() * 0.062 * s, turn.sine() * 0.062 * s, 0.); m.limb(PLATE.up(-1. + 0.5 * (k % 2) as f32), v(o.0, o.1, z - long * 0.5), v(o.0, o.1, z + long * 0.5), 0.021, 0.021); }
+                for e in [-0.5, 0.5] { let o = v(turn.cosine() * 0.062, turn.sine() * 0.062, 0.); m.limb(PLATE.up(-0.7), v(-o.0, -o.1, z + long * e), v(o.0, o.1, z + long * e), 0.021, 0.021); }
             }
             m.put(PLATE, Shape::Cyl(0.10, GRAIN, 0.005), v(0., 0., GRAIN));
         }
@@ -50,7 +51,7 @@ pub fn build(m: &mut Model, f: Figure) {
         Figure::Fallen => {
             m.put(mat(STONE).up(-1.6).pat(rough), Shape::Rock(v(0.23, 0.20, 0.17), 5), v(0., 0., 0.17));
             for (i, (a, r, z, s)) in [(0.4, 0.15, 0.12, 0.10), (2.2, 0.16, 0.14, 0.11), (3.6, 0.13, 0.25, 0.09), (5.2, 0.17, 0.10, 0.09)].into_iter().enumerate() {
-                m.put(PLATE.up(-1.).pat(rough), Shape::Rock(v(s, s, s * 0.8), i as u32 + 40), v(f32::cos(a) * r, f32::sin(a) * r, z));
+                m.put(PLATE.up(-1.).pat(rough), Shape::Rock(v(s, s, s * 0.8), i as u32 + 40), v(Same::cosine(a) * r, Same::sine(a) * r, z));
             }
             for (x, y, z) in [(0.10, -0.12, 0.27), (-0.13, 0.10, 0.25), (0.02, 0.17, 0.20)] { m.within(v(x, y, z), roll(x * 5.), |m| crate::props::gem_stone(m, 0.05)); }
         }
@@ -61,7 +62,7 @@ pub fn build(m: &mut Model, f: Figure) {
                 if i % 2 == 1 { m.put(rock.up(-0.8), Shape::Rock(v(r * 1.3, r * 0.5, r * 1.1), i as u32 + 17), v(x, 0., z)); }
                 m.put(light, Shape::Rock(v(r, r * 0.66, r * 0.85), i as u32 + 2), v(x + 0.02, 0.03, z));
             }
-            for i in 0..5 { let a = i as f32 * TAU / 5.; m.put(light.up(0.3), Shape::Rock(v(0.03, 0.03, 0.03), i), v(a.cos() * 0.3, 0.02, 1.62 + 0.06 * a.sin())); }
+            for i in 0..5 { let a = i as f32 * TAU / 5.; m.put(light.up(0.3), Shape::Rock(v(0.03, 0.03, 0.03), i), v(a.cosine() * 0.3, 0.02, 1.62 + 0.06 * a.sine())); }
         }
     }
 }

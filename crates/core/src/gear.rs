@@ -2,6 +2,8 @@
 //! stand between a blow and a heart until they are chipped away; and the lantern is glass. All of it can be put right with
 //! what the dungeon has: coals and a little ether, or the man with the counter.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::data::Weapon;
 use crate::ether::{Blow, Body, Grain, Skin};
 use crate::sim::angle_gap;
@@ -106,7 +108,7 @@ fn in_flakes(p: &Plan) -> Vec<usize> {
     let k = 1. / (p.grain * 4.);
     let of = |i: usize| { let s = &p.slots[i]; let c = |v: f32| (v * k).floor() as i32 as u32; unit(mix(mix(mix(s.part as u32, c(s.at.0)), c(s.at.1)), c(s.at.2))) + 0.15 * unit(mix(i as u32, 7)) };
     let mut all: Vec<(f32, usize)> = (0..p.slots.len()).filter(|i| p.slots[*i].worn).map(|i| (of(i), i)).collect();
-    all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    all.sort_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
     all.into_iter().map(|a| a.1).collect()
 }
 /// What goes with the next `n` grains of iron off a suit: those, and the padding that flakes off among them.
@@ -136,9 +138,9 @@ pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
         for i in glass {
             let s = p.slots[i].at;
             let (y, z) = (s.1 - 0.03, s.2 - 0.09);
-            let r = y.hypot(z);
+            let r = y.hypotenuse(z);
             let jag = ((r * 34.).fract() - 0.5).abs() * 0.34;
-            let run = [(0.5, 0.17), (2.3, 0.15), (4.1, 0.24)].iter().any(|(a, long)| r < *long && r * (angle_gap(z.atan2(y), a + jag)) < p.grain * 0.75);
+            let run = [(0.5, 0.17), (2.3, 0.15), (4.1, 0.24)].iter().any(|(a, long)| r < *long && r * (angle_gap(z.arctangent2(y), a + jag)) < p.grain * 0.75);
             if s.0 < 0. && (run || r < p.grain * 2.) { b.drop(&p.slots[i], i); }
         }
     }
@@ -184,7 +186,7 @@ pub(crate) fn shows_use(b: &mut Body, f: Figure, w: Weapon, g: &Gear) {
     let iron: Vec<usize> = (0..p.slots.len()).filter(|i| p.slots[*i].zone == Zone::Held || w == Weapon::Found || alone).filter(|i| b.skin[*i].held && b.skin[*i].stuff == Stuff::Iron).collect();
     // An edge is where iron is thin, and does not face the way its flat does.
     let thick = Close::of(p, p.grain * 2., iron.iter().copied().filter(|i| p.slots[*i].at.1.abs() >= p.grain * 1.4));
-    let thin = |i: usize| { let o = &p.slots[i]; !thick.any(o, |k| { let s = &p.slots[k]; (s.at.0 - o.at.0).hypot(s.at.2 - o.at.2) < p.grain * 2. }) };
+    let thin = |i: usize| { let o = &p.slots[i]; !thick.any(o, |k| { let s = &p.slots[k]; (s.at.0 - o.at.0).hypotenuse(s.at.2 - o.at.2) < p.grain * 2. }) };
     let mut edge: Vec<(u32, usize)> = iron.iter().copied().filter(|i| p.slots[*i].normal.1.abs() < 0.6 && thin(*i)).map(|i| (mix(i as u32, 91), i)).collect();
     edge.sort_unstable();
     if let Some((rgb, k)) = g.temper(w).tint() {
@@ -199,7 +201,7 @@ pub(crate) fn shows_use(b: &mut Body, f: Figure, w: Weapon, g: &Gear) {
         let near = |i: usize| edges.any(&p.slots[i], |e| (p.slots[e].at - p.slots[i].at).len() < p.grain * 3.5);
         let blade = |i: usize| edge.iter().any(|e| p.slots[e.1].part == p.slots[i].part);
         let (mut rim, flat): (Vec<usize>, Vec<usize>) = iron.iter().copied().filter(|i| blade(*i)).partition(|i| near(*i));
-        rim.sort_unstable_by_key(|i| (mix(*i as u32, 91), *i));
+        rim.sort_by_key(|i| (mix(*i as u32, 91), *i));
         crate::craft::dress(b, g, w, &rim, &flat, &g.along(f, w));
     }
     // Notches one after another, no two in the same place, each wider as the next ones come.
@@ -207,9 +209,9 @@ pub(crate) fn shows_use(b: &mut Body, f: Figure, w: Weapon, g: &Gear) {
     for (_, i) in edge { if nicks.len() < NICKS as usize && nicks.iter().all(|n| (*n - at(i)).len() > p.grain * 5.) { nicks.push(at(i)); } }
     let gone = if g.bound.edges[w as usize].is_some() { 0. } else { g.dull[w as usize] * NICKS as f32 };
     // A small blade takes small ones.
-    let size = p.grain * (iron.len() as f32 / 1200.).sqrt().min(1.);
+    let size = p.grain * (iron.len() as f32 / 1200.).sqrt().smaller(1.);
     for (k, n) in nicks.iter().enumerate().take_while(|(k, _)| (*k as f32) < gone) {
-        let r = size * (1.6 + 2.6 * ((gone - k as f32) / NICKS as f32).min(1.));
+        let r = size * (1.6 + 2.6 * ((gone - k as f32) / NICKS as f32).smaller(1.));
         for &i in &iron { if (at(i) - *n).len() < r { b.drop(&p.slots[i], i); } }
     }
 }
@@ -220,7 +222,7 @@ impl World {
     pub(crate) fn bare(&mut self) { self.sim.edge = Some((self.bites(), 0.)); self.sim.force = Some(self.wields()); }
     /// It has met something that does not come apart.
     pub(crate) fn rang(&mut self, f: Figure) {
-        if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(hard(f)); }
+        if let Some(e) = &mut self.sim.edge { e.1 = e.1.larger(hard(f)); }
         self.codex_rang(f);
     }
     /// The blow is over. `any`: it met something; if it did not, a wall may have been in the way.
@@ -235,14 +237,14 @@ impl World {
         // Wood has no edge to lose.
         if !self.player.edged() { return; }
         let had = self.player.gear.nicks(w);
-        let dull = (self.player.gear.dull[w as usize] + WEAR * self.player.gear.temper(w).chips() * met).min(1.);
+        let dull = (self.player.gear.dull[w as usize] + WEAR * self.player.gear.temper(w).chips() * met).smaller(1.);
         self.player.gear.dull[w as usize] = dull;
         if self.blade_gives(w, had, met, far) { return; }
         let now = self.player.gear.nicks(w);
         if now == had { return; }
         // What came out of it is iron like any other, and worth nothing.
-        let (x, y) = self.home(x + a.cos() * far, y + a.sin() * far, 1.1, (x, y));
-        for k in 0..4 { let u = unit(mix(k, now)) - 0.5; self.free(Grain::dust(x, y, 1.1, (u * 2. - a.cos(), k as f32 * 0.5 - 0.75 - a.sin(), 1.2 + u), Stuff::Iron, [150, 156, 166])); }
+        let (x, y) = self.home(x + a.cosine() * far, y + a.sine() * far, 1.1, (x, y));
+        for k in 0..4 { let u = unit(mix(k, now)) - 0.5; self.free(Grain::dust(x, y, 1.1, (u * 2. - a.cosine(), k as f32 * 0.5 - 0.75 - a.sine(), 1.2 + u), Stuff::Iron, [150, 156, 166])); }
         self.events.push(Event { kind: Ev::Nick, x, y, h: 1.1, n: dull, cells: now as u64, mob: None });
         if dull >= MENDS_AT && !self.sim.told_dull { self.sim.told_dull = true; self.say("Your blade is going blunt. A lit brazier and a little ether will mend it."); }
     }
@@ -284,7 +286,7 @@ impl World {
         if blow.iron || blow.who.is_none() || b.plates == 0 || (off.iter().filter(|(i, a)| kept(*i, *a) && p.slots[*i].plate()).count() as f32) < b.plates as f32 * SUIT_LEAST { return; }
         let mut body = Body::of(f, false, 0);
         off.retain(|(i, a)| { let mine = kept(*i, *a); if mine { body.put(p, *i, b.skin[*i]); body.inherits(b, *i); } !mine });
-        let face = if blow.push == (0., 0.) { 0. } else { (-blow.push.1).atan2(-blow.push.0) };
+        let face = if blow.push == (0., 0.) { 0. } else { (-blow.push.1).arctangent2(-blow.push.0) };
         self.lay_suit(f, body, (blow.at.0, blow.at.1), face, 0.);
     }
     /// Plates on the floor, or `t` seconds into coming down on it.
@@ -339,12 +341,12 @@ impl World {
     pub(crate) fn lay_down(&mut self) {
         let Some((f, b)) = self.player.gear.plates.take() else { return };
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
-        let at = self.within(x + a.cos() * 0.6, y + a.sin() * 0.6);
+        let at = self.within(x + a.cosine() * 0.6, y + a.sine() * 0.6);
         self.lay_suit(f, b, at, a + std::f32::consts::PI, 9.);
         self.emit(Ev::Clang, at.0, at.1, 0.3);
         self.noise(x, y, crate::tuning::noise::HIT, true);
     }
-    fn spill_grain(&mut self, s: &Skin, at: V, v: (f32, f32, f32), to: (f32, f32)) { let (x, y) = self.home(at.0, at.1, at.2, to); self.free(s.loose(x, y, at.2.max(GRAIN * 0.5), v, false)); }
+    fn spill_grain(&mut self, s: &Skin, at: V, v: (f32, f32, f32), to: (f32, f32)) { let (x, y) = self.home(at.0, at.1, at.2, to); self.free(s.loose(x, y, at.2.larger(GRAIN * 0.5), v, false)); }
 
     /// A blow lands, worth `n` lives. Says how many of them get past the plates.
     pub(crate) fn turned_aside(&mut self, n: i32, fx: f32, fy: f32) -> i32 {
@@ -358,7 +360,7 @@ impl World {
         let all = (b.plated.saturating_sub(lose) as f32) < b.plates as f32 * SUIT_HANGS;
         if all { lose = b.plated; }
         let (x, y) = (self.player.x, self.player.y);
-        let (dx, dy) = { let d = (fx - x).hypot(fy - y).max(0.01); ((fx - x) / d, (fy - y) / d) };
+        let (dx, dy) = { let d = (fx - x).hypotenuse(fy - y).larger(0.01); ((fx - x) / d, (fy - y) / d) };
         for i in chips(f, &b, if all { u32::MAX } else { lose }) {
             let s = b.drop(&p.slots[i], i);
             let (u, w, k) = (unit(mix(i as u32, 1)) - 0.5, unit(mix(i as u32, 2)) - 0.5, unit(mix(i as u32, 3)));
@@ -375,10 +377,10 @@ impl World {
     /// It hangs from the left hand. What comes from that side while it is up finds it first.
     fn knock_lamp(&mut self, fx: f32, fy: f32) {
         let p = &self.player;
-        let side = ((fy - p.y).atan2(fx - p.x) - p.face).sin();
+        let side = ((fy - p.y).arctangent2(fx - p.x) - p.face).sine();
         if !p.lamp_up || p.raise < 0.5 || p.gear.cracked || (fx, fy) == (p.x, p.y) || side >= 0. { return; }
         self.player.gear.cracked = true;
-        let spilt = LAMP_GULP.min(self.player.oil);
+        let spilt = LAMP_GULP.smaller(self.player.oil);
         self.player.oil -= spilt;
         let (x, y) = self.close_by();
         self.emit(Ev::Crack, x, y, 0.);
@@ -389,15 +391,15 @@ impl World {
     /// Where what drips from the lantern lands: behind whoever walks, and at the left hand of whoever stands.
     pub(crate) fn close_by(&self) -> (f32, f32) {
         let p = &self.player;
-        let v = p.vx.hypot(p.vy);
-        let (dx, dy) = if v > 1. { (-p.vx / v, -p.vy / v) } else { (p.face.sin(), -p.face.cos()) };
+        let v = p.vx.hypotenuse(p.vy);
+        let (dx, dy) = if v > 1. { (-p.vx / v, -p.vy / v) } else { (p.face.sine(), -p.face.cosine()) };
         self.home(p.x + dx * 0.75, p.y + dy * 0.75, 0., (p.x, p.y))
     }
     /// The crack sits above the last of the oil: below it nothing comes out, and lowered it loses none.
     pub fn leaking(&self) -> bool { let p = &self.player; p.gear.cracked && p.lamp_up && p.oil > LEAKS_TO }
     pub(crate) fn gear_step(&mut self) {
         if !self.leaking() { return; }
-        let n = (LEAKS * DT).min(self.player.oil - LEAKS_TO);
+        let n = (LEAKS * DT).smaller(self.player.oil - LEAKS_TO);
         self.player.oil -= n;
         self.player.gear.drip += n;
         if self.player.gear.drip < LAMP_DRIP { return; }
@@ -409,7 +411,7 @@ impl World {
 
 fn slump(l: &mut crate::lost::Lost) {
     let long = span(l.figure, Act::Dead).0;
-    pose(l.figure, Act::Dead, (l.t / long).min(1.), &mut l.parts);
+    pose(l.figure, Act::Dead, (l.t / long).smaller(1.), &mut l.parts);
     let turn = yaw(l.suit.unwrap_or(0.));
     for q in &mut l.parts { *q = Part { at: turn.go(q.at) + V(l.at.0, l.at.1, 0.), turn: turn.then(q.turn) }; }
     l.rests = l.t >= long;
@@ -431,7 +433,7 @@ mod tests {
                 let close = Close::of(p, p.grain * far, held.iter().copied().filter(some));
                 for i in &held {
                     let o = &p.slots[*i];
-                    let near = |k: usize| { let s = &p.slots[k]; (s.at.0 - o.at.0).hypot(s.at.2 - o.at.2) < p.grain * far };
+                    let near = |k: usize| { let s = &p.slots[k]; (s.at.0 - o.at.0).hypotenuse(s.at.2 - o.at.2) < p.grain * far };
                     let all = held.iter().copied().filter(some).filter(|k| p.slots[*k].part == o.part).any(near);
                     assert_eq!(close.any(o, near), all, "{f:?}, place {i}, {far} grains");
                     (found, asked) = (found + all as usize, asked + 1);

@@ -1,6 +1,8 @@
 //! Rooms where something has happened. What is seen there is so: nothing in the burnt room will burn, the blood runs to
 //! whoever lost it, and the guard with empty hands goes for the weapon that lies where the thief got to.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::building::{Chip, SIDES};
 use crate::ether::Body;
 use crate::lost::Lost;
@@ -49,7 +51,7 @@ impl World {
         for y in r.y..r.y + r.h { for x in r.x..r.x + r.w {
             let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
             let i = f.idx(cx, cy);
-            if f.room_at[i] != room as i16 || f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || f.doors.iter().any(|d| { let c = d.center(); (c.0 - cx).hypot(c.1 - cy) < 1.8 }) { continue; }
+            if f.room_at[i] != room as i16 || f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || f.doors.iter().any(|d| { let c = d.center(); (c.0 - cx).hypotenuse(c.1 - cy) < 1.8 }) { continue; }
             if !f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i) { out.push((cx, cy)); }
         } }
         out
@@ -96,8 +98,8 @@ impl World {
         // The middle of it.
         let n = s.char.len().max(1) as f32;
         let mid = s.char.iter().fold((0., 0.), |a, c| (a.0 + (c.0 as f32 + 0.5) / n, a.1 + (c.1 as f32 + 0.5) / n));
-        let off = |c: &(i32, i32)| (c.0 as f32 + 0.5 - mid.0).hypot(c.1 as f32 + 0.5 - mid.1);
-        if let Some(c) = s.char.iter().min_by(|a, b| off(a).total_cmp(&off(b))) { s.at = (c.0 as f32 + 0.5, c.1 as f32 + 0.5); }
+        let off = |c: &(i32, i32)| (c.0 as f32 + 0.5 - mid.0).hypotenuse(c.1 as f32 + 0.5 - mid.1);
+        if let Some(c) = s.char.iter().min_by(|a, b| off(a).against(&off(b))) { s.at = (c.0 as f32 + 0.5, c.1 as f32 + 0.5); }
         // Somebody was in it.
         let bare = self.bare_floor(room);
         let by: Vec<_> = bare.into_iter().filter(|b| s.char.contains(&(b.0 as i32, b.1 as i32))).collect();
@@ -154,7 +156,7 @@ impl World {
                         pose(f, Act::Idle, 0., &mut parts);
                         let slots = &plan(f).slots;
                         let mut side: Vec<usize> = (0..slots.len()).filter(|i| !matches!(slots[*i].zone, Zone::Heart | Zone::Head)).collect();
-                        side.sort_by(|a, b| { let y = |i: usize| parts[slots[i].part as usize].put(slots[i].at).1; y(*b).total_cmp(&y(*a)).then(a.cmp(b)) });
+                        side.sort_by(|a, b| { let y = |i: usize| parts[slots[i].part as usize].put(slots[i].at).1; y(*b).against(&y(*a)).then(a.cmp(b)) });
                         for &i in &side[..slots.len() / 6] { m.body.drop(&slots[i], i); }
                     }
                 }
@@ -170,7 +172,7 @@ impl World {
     fn tell_disarmed(&mut self, room: usize, rng: &mut Rng) -> bool {
         let Some(i) = self.mobs.iter().position(|m| m.room == room as i32 && m.kind == MobKind::Bonehand) else { return false };
         let from = (self.mobs[i].x, self.mobs[i].y);
-        let mut bare: Vec<_> = self.bare_floor(room).into_iter().filter(|b| (4. ..8.5).contains(&(b.0 - from.0).hypot(b.1 - from.1))).collect();
+        let mut bare: Vec<_> = self.bare_floor(room).into_iter().filter(|b| (4. ..8.5).contains(&(b.0 - from.0).hypotenuse(b.1 - from.1))).collect();
         if bare.is_empty() { return false; }
         rng.shuffle(&mut bare);
         let at = bare[0];
@@ -192,9 +194,9 @@ impl World {
         let held: Vec<usize> = (0..slots.len()).filter(|i| slots[*i].zone == Zone::Held).collect();
         let mid = held.iter().fold(V::default(), |a, i| a + place(&parts, *i)) * (1. / held.len().max(1) as f32);
         // Its length is the way to whatever of it is furthest from its middle.
-        let tip = held.iter().map(|i| place(&parts, *i) - mid).max_by(|a, b| a.len().total_cmp(&b.len())).unwrap_or(V(1., 0., 0.));
-        let down = |a: f32| yaw(turn).then(pitch(a)).then(yaw(-tip.1.atan2(tip.0)));
-        let e = tip.2.atan2(tip.0.hypot(tip.1));
+        let tip = held.iter().map(|i| place(&parts, *i) - mid).max_by(|a, b| a.len().against(&b.len())).unwrap_or(V(1., 0., 0.));
+        let down = |a: f32| yaw(turn).then(pitch(a)).then(yaw(-tip.1.arctangent2(tip.0)));
+        let e = tip.2.arctangent2(tip.0.hypotenuse(tip.1));
         let lay = if down(e).go(tip).2.abs() < down(-e).go(tip).2.abs() { down(e) } else { down(-e) };
         for p in &mut parts { *p = Part { at: lay.go(p.at - mid), turn: lay.then(p.turn) }; }
         let far = |i: usize| place(&parts, i);
@@ -203,7 +205,7 @@ impl World {
         let mut body = Body::of(f, false, 0);
         let whole = Body::of(f, true, 0);
         for &i in &held { if (far(i).dot(along) / reach + 1.) * 0.5 <= share { let s = whole.skin[i]; body.put(plan(f), i, crate::ether::Skin { worth: if owner.is_some() { s.worth } else { 0. }, ..s }); } }
-        let low = held.iter().map(|i| far(*i).2).fold(f32::MAX, f32::min);
+        let low = held.iter().map(|i| far(*i).2).fold(f32::MAX, Alike::smaller);
         let mid = V(at.0, at.1, GRAIN * 0.5 - low);
         for p in &mut parts { p.at = p.at + mid; }
         let id = self.sim.next_id;
@@ -239,8 +241,8 @@ impl World {
         for (x, y, bath) in tubs {
             let Some(t) = quenched(Stuff::Iron, ALIGHT / 2, bath) else { continue };
             // On dry floor, a step from it.
-            let by = bare.iter().copied().filter(|b| !self.floor.made.iter().any(|m| m.lies.iter().any(|l| (l.x - b.0).hypot(l.y - b.1) < 1.5)) && !lie.iter().any(|l: &(f32, f32, Temper, bool)| (l.0 - b.0).hypot(l.1 - b.1) < 1.));
-            let Some(b) = by.min_by(|a, b| (a.0 - x).hypot(a.1 - y).total_cmp(&(b.0 - x).hypot(b.1 - y))).filter(|b| (b.0 - x).hypot(b.1 - y) < 2.3) else { continue };
+            let by = bare.iter().copied().filter(|b| !self.floor.made.iter().any(|m| m.lies.iter().any(|l| (l.x - b.0).hypotenuse(l.y - b.1) < 1.5)) && !lie.iter().any(|l: &(f32, f32, Temper, bool)| (l.0 - b.0).hypotenuse(l.1 - b.1) < 1.));
+            let Some(b) = by.min_by(|a, b| (a.0 - x).hypotenuse(a.1 - y).against(&(b.0 - x).hypotenuse(b.1 - y))).filter(|b| (b.0 - x).hypotenuse(b.1 - y) < 2.3) else { continue };
             lie.push((b.0, b.1, t, t.hard()));
         }
         // One by itself says nothing.
@@ -291,7 +293,7 @@ impl World {
         let (mut parts, mut body) = (vec![], Body::of(f, true, 0));
         pose(f, Act::Dead, 1., &mut parts);
         let lies: Vec<V> = body.skin.iter().zip(slots).filter(|(s, _)| s.held).map(|(_, s)| parts[s.part as usize].put(s.at)).collect();
-        let low = lies.iter().map(|p| p.2).fold(f32::MAX, f32::min);
+        let low = lies.iter().map(|p| p.2).fold(f32::MAX, Alike::smaller);
         let mid = lies.iter().fold(V::default(), |a, p| a + *p) * (1. / lies.len().max(1) as f32);
         // Room to lie down in, whole, with a lantern beside them.
         let found = rooms.into_iter().find_map(|room| {
@@ -337,10 +339,10 @@ impl World {
             let seen = self.floor.rooms[room].visited;
             self.secrets.scenes[k].seen = seen;
             if seen && tale == Tale::Followed && let Some(g) = self.home.gone.last() { self.say(format!("Somebody came this far before you, and no further. A {}.", g.end.who.info().name.to_lowercase())); }
-            if let Some(l) = lost.and_then(|id| self.lost.iter_mut().find(|l| l.id == id)) { l.t = l.t.min(0.); }
+            if let Some(l) = lost.and_then(|id| self.lost.iter_mut().find(|l| l.id == id)) { l.t = l.t.smaller(0.); }
             let Some(m) = who.and_then(|id| self.mobs.iter_mut().find(|m| m.id == id)) else { continue };
             if seen { if tale == Tale::Bled { m.body.leak = 40.; } }
-            else if m.mode != Mode::Dead && (matches!(m.mode, Mode::Idle | Mode::Wander) || about.iter().all(|p| (m.x - p.0).hypot(m.y - p.1) > STAYS)) { let to = if tale == Tale::Disarmed { from } else { at }; (m.x, m.y, m.px, m.py) = (to.0, to.1, to.0, to.1); }
+            else if m.mode != Mode::Dead && (matches!(m.mode, Mode::Idle | Mode::Wander) || about.iter().all(|p| (m.x - p.0).hypotenuse(m.y - p.1) > STAYS)) { let to = if tale == Tale::Disarmed { from } else { at }; (m.x, m.y, m.px, m.py) = (to.0, to.1, to.0, to.1); }
         }
     }
 }

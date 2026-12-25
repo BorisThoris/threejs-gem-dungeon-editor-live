@@ -2,6 +2,8 @@
 //! nobody is added for them: of those who lie about there, two are up, by the way that most will take. What they say is no business of the
 //! run (crate `gem_talk` reads it off the `World`); here is only who they are, and that they do not lie down.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::map::{MobKind, RoomKind, SOLID};
 use crate::nav::{FAR, Field, bumps, clear};
 use crate::rng::Rng;
@@ -26,7 +28,7 @@ impl World {
         let off = self.pair_off_way(&there.iter().map(|m| (m.x, m.y)).collect::<Vec<_>>());
         let mut pairs = vec![];
         for (k, a) in there.iter().enumerate() { for (l, b) in there.iter().enumerate().skip(k + 1) {
-            if a.room == b.room && is(a.room) == Some(RoomKind::Normal) && off[k].min(off[l]) <= OFF_WAY && (a.x - b.x).hypot(a.y - b.y) < APART && clear(&self.floor, a.x, a.y, b.x, b.y, false) { pairs.push([a.id, b.id]); }
+            if a.room == b.room && is(a.room) == Some(RoomKind::Normal) && off[k].smaller(off[l]) <= OFF_WAY && (a.x - b.x).hypotenuse(a.y - b.y) < APART && clear(&self.floor, a.x, a.y, b.x, b.y, false) { pairs.push([a.id, b.id]); }
         } }
         // Where no two lie together by the way, whoever lies nearest to it has company of the next; and if that is far from it,
         // they lie in one of the rooms that are not.
@@ -38,8 +40,8 @@ impl World {
             if far {
                 let mids: Vec<(f32, f32)> = self.floor.rooms.iter().filter(|r| r.kind == RoomKind::Normal).map(|r| self.free_near(r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.)).collect();
                 let off = self.pair_off_way(&mids);
-                let fit: Vec<_> = mids.into_iter().zip(off).filter(|(p, _)| (p.0 - self.floor.start.0).hypot(p.1 - self.floor.start.1) > FROM_START && self.pair_beside(*p).is_some()).collect();
-                let least = fit.iter().map(|m| m.1).min().unwrap_or(FAR).max(OFF_WAY);
+                let fit: Vec<_> = mids.into_iter().zip(off).filter(|(p, _)| (p.0 - self.floor.start.0).hypotenuse(p.1 - self.floor.start.1) > FROM_START && self.pair_beside(*p).is_some()).collect();
+                let least = fit.iter().map(|m| m.1).min().unwrap_or(FAR).larger(OFF_WAY);
                 let near: Vec<(f32, f32)> = fit.into_iter().filter(|m| m.1 <= least).map(|m| m.0).collect();
                 if !near.is_empty() { at = *dice.pick(&near); self.pair_lies(two[0], at); }
             }
@@ -52,7 +54,7 @@ impl World {
             let Some(m) = self.mobs.iter_mut().find(|m| m.id == *id) else { continue };
             let to = at[1 - k];
             m.set(Mode::Idle);
-            m.face = (to.1 - m.y).atan2(to.0 - m.x);
+            m.face = (to.1 - m.y).arctangent2(to.0 - m.x);
         }
         self.pair = Some(two);
     }
@@ -70,11 +72,11 @@ impl World {
     /// Somewhere to stand and talk to one who stands there, in the same room.
     fn pair_beside(&self, a: (f32, f32)) -> Option<(f32, f32)> {
         let free = vec![false; self.floor.tiles.len()];
-        let stands = |p: &(f32, f32)| self.floor.things.iter().any(|t| !t.gone && (t.x - p.0).abs().max((t.y - p.1).abs()) < 0.8);
+        let stands = |p: &(f32, f32)| self.floor.things.iter().any(|t| !t.gone && (t.x - p.0).abs().larger((t.y - p.1).abs()) < 0.8);
         let room = self.floor.room_of(a.0, a.1);
         let good = |p: &(f32, f32)| self.floor.room_of(p.0, p.1) == room && !bumps(&self.floor, p.0, p.1, 0.35, &free) && !stands(p) && clear(&self.floor, a.0, a.1, p.0, p.1, true)
-            && (self.floor.ground_at(p.0, p.1) - self.floor.ground_at(a.0, a.1)).abs() < 0.2 && !self.mobs.iter().any(|m| (m.x - p.0).hypot(m.y - p.1) < 0.8);
-        [1.6, 2.2, 1.2, 3.].into_iter().flat_map(|r| (0..8).map(move |k| (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos()).map(move |(s, c)| (c * r, s * r))).map(|(x, y)| (a.0 + x, a.1 + y)).find(good)
+            && (self.floor.ground_at(p.0, p.1) - self.floor.ground_at(a.0, a.1)).abs() < 0.2 && !self.mobs.iter().any(|m| (m.x - p.0).hypotenuse(m.y - p.1) < 0.8);
+        [1.6, 2.2, 1.2, 3.].into_iter().flat_map(|r| (0..8).map(move |k| (k as f32 * std::f32::consts::FRAC_PI_4).sine_cosine()).map(move |(s, c)| (c * r, s * r))).map(|(x, y)| (a.0 + x, a.1 + y)).find(good)
     }
     fn pair_lies(&mut self, id: u32, (x, y): (f32, f32)) {
         let (z, room) = (self.floor.ground_at(x, y), self.floor.room_of(x, y));
@@ -111,10 +113,10 @@ mod tests {
             let two: Vec<&Mob> = w.mobs.iter().filter(|m| w.paired(m)).collect();
             assert_eq!(two.len(), 2, "seed {seed}");
             assert!(two.iter().all(|m| m.kind == MobKind::Bonehand && m.mode == Mode::Idle && m.room == two[0].room), "seed {seed}");
-            assert!((two[0].x - two[1].x).hypot(two[0].y - two[1].y) < APART);
+            assert!((two[0].x - two[1].x).hypotenuse(two[0].y - two[1].y) < APART);
             by_the_way += (w.pair_off_way(&two.iter().map(|m| (m.x, m.y)).collect::<Vec<_>>()).iter().min() <= Some(&OFF_WAY)) as u32;
             let (x, y) = w.floor.start;
-            assert!(two.iter().all(|m| (m.x - x).hypot(m.y - y) > 4.), "seed {seed}: at the very door");
+            assert!(two.iter().all(|m| (m.x - x).hypotenuse(m.y - y) > 4.), "seed {seed}: at the very door");
         }
         assert!(had >= 28 && by_the_way >= 25, "in {had} of 30 runs, by the way in {by_the_way}");
     }
@@ -126,7 +128,7 @@ mod tests {
         for _ in 0..60 * 20 { w.step(&Input::default()); }
         assert!(w.mobs.iter().filter(|m| w.paired(m)).all(|m| m.mode == Mode::Idle), "nobody came");
         let (x, y, face) = w.mobs.iter().find(|m| w.paired(m)).map(|m| (m.x, m.y, m.face)).unwrap();
-        (w.player.x, w.player.y) = (x + face.cos() * 1.2, y + face.sin() * 1.2);
+        (w.player.x, w.player.y) = (x + face.cosine() * 1.2, y + face.sine() * 1.2);
         for _ in 0..60 { w.step(&Input::default()); }
         assert!(w.mobs.iter().any(|m| w.paired(m) && m.mode != Mode::Idle));
     }

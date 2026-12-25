@@ -10,6 +10,8 @@
 //! It is a creature like the others as far as its body goes: blows, heat and water reach it by the same ways (`Mob::wound`,
 //! `World::carve`, `heat`). `World::boss` is what is told about it, and the beat it keeps; its health is the creature's.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::data::Deed;
 use crate::ether::{Blow, Body, Cut, Grain, Skin};
 use crate::lost::Lost;
@@ -65,8 +67,8 @@ impl Mob {
         let act = match self.wits.by { Move::Rake => Act::Cast, Move::Ram => Act::Dive, _ => Act::Attack };
         let hit = strike(Figure::Crown);
         match self.mode {
-            Mode::Windup => Some((act, (self.t / self.tells()).min(1.) * hit * 0.96)),
-            Mode::Attack => Some((act, hit + (1. - hit) * (self.t / RECOVERS).min(1.))),
+            Mode::Windup => Some((act, (self.t / self.tells()).smaller(1.) * hit * 0.96)),
+            Mode::Attack => Some((act, hit + (1. - hit) * (self.t / RECOVERS).smaller(1.))),
             _ => None,
         }
     }
@@ -96,18 +98,18 @@ impl World {
             self.sim.next_id += 1;
             // Away from its middle, whatever struck it.
             let (dx, dy) = (mid.0 - blow.at.0, mid.1 - blow.at.1);
-            let k = 1. / dx.hypot(dy).max(0.3);
+            let k = 1. / dx.hypotenuse(dy).larger(0.3);
             let rng = self.rng();
             let (v, spin) = (V(dx * k * rng.between(1.4, 2.4), dy * k * rng.between(1.4, 2.4), rng.between(1., 2.2)), V(rng.between(-3., 3.), rng.between(-3., 3.), rng.between(-2., 2.)));
             self.lost.push(Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner, suit: None, shard: None, wear: None });
         }
     }
     /// Its feet are in something, as `is` has it: they reach further out than its middle.
-    fn crown_stands(&self, m: &Mob, is: impl Fn(f32, f32) -> bool) -> bool { (0..16).any(|k| { let (s, c) = (k as f32 / 16. * TAU).sin_cos(); [FOOT, FOOT - 0.3].iter().any(|r| is(m.x + c * r, m.y + s * r)) }) }
+    fn crown_stands(&self, m: &Mob, is: impl Fn(f32, f32) -> bool) -> bool { (0..16).any(|k| { let (s, c) = (k as f32 / 16. * TAU).sine_cosine(); [FOOT, FOOT - 0.3].iter().any(|r| is(m.x + c * r, m.y + s * r)) }) }
     pub(crate) fn crown_wet(&self, m: &Mob) -> bool { m.kind == MobKind::Crown && !self.pools.cells.is_empty() && self.crown_stands(m, |x, y| self.doused_at(x, y)) }
     /// A bomb at its feet.
     pub(crate) fn crown_blasted(&mut self, x: f32, y: f32) {
-        self.crown_struck(|m| (m.x - x).hypot(m.y - y) < BOMB_RADIUS + 0.8, BLASTED, |m| { let d = V(m.x - x, m.y - y, 1.8); Cut::Ball { eye: V(x, y, 0.1), dir: d * (1. / d.len()) } });
+        self.crown_struck(|m| (m.x - x).hypotenuse(m.y - y) < BOMB_RADIUS + 0.8, BLASTED, |m| { let d = V(m.x - x, m.y - y, 1.8); Cut::Ball { eye: V(x, y, 0.1), dir: d * (1. / d.len()) } });
     }
     /// The roof on its head.
     pub(crate) fn crown_buried(&mut self, m: &mut Mob) { let a = m.face; self.wound(m, BURIED, a, 0., Cut::Ball { eye: V(m.x, m.y, 6.), dir: V(0., 0., -1.) }); }
@@ -121,7 +123,7 @@ impl World {
     pub(crate) fn crown_falls(&mut self, x: f32, y: f32) {
         self.arena = None;
         // Nothing takes back what has been won while it comes down.
-        self.each(|w| { w.player.safe_until = w.player.safe_until.max(w.time + FALLS + 1.); });
+        self.each(|w| { w.player.safe_until = w.player.safe_until.larger(w.time + FALLS + 1.); });
         self.emit(Ev::BossDead, x, y, 0.);
         self.player.gems += BOSS_REWARD;
         self.stats.taken += BOSS_REWARD;
@@ -134,16 +136,16 @@ impl World {
         let i = self.floor.things.iter().position(|t| t.kind == ThingKind::Forge && !t.gone)?;
         let t = &self.floor.things[i];
         let (dx, dy) = (home.0 - t.x, home.1 - t.y);
-        let d = dx.hypot(dy);
+        let d = dx.hypotenuse(dy);
         let (ux, uy, x, y) = (dx / d, dy / d, t.x + dx / d * MOUTH, t.y + dy / d * MOUTH);
-        let n = ((d - MOUTH - FOOT + 0.4) * CELLS as f32).max(1.) as usize;
+        let n = ((d - MOUTH - FOOT + 0.4) * CELLS as f32).larger(1.) as usize;
         Some((n, move |k| { let far = (k as f32 + 0.5) / CELLS as f32; (x + ux * far, y + uy * far) }))
     }
     /// Slag goes along the channel, each cell from the one before. Where that meets water it sets, and nothing gets past it.
     fn crown_channel(&mut self, c: &mut Crown) {
         let Some((n, at)) = self.crown_course(c.home) else { return };
         let wet = |w: &World, (x, y): (f32, f32)| [(0., 0.), (0.25, 0.), (-0.25, 0.), (0., 0.25), (0., -0.25)].iter().any(|o| w.pools.at(x + o.0, y + o.1).is_some_and(|(s, d)| crate::wet::douses(s) && d > 0.1));
-        c.runs = (c.runs + 1).min(c.dam.unwrap_or(n));
+        c.runs = (c.runs + 1).smaller(c.dam.unwrap_or(n));
         for k in 0..c.runs {
             let (x, y) = at(k);
             // Water that is all spent on it leaves the crust, and that is as good a dam.
@@ -162,7 +164,7 @@ impl World {
         let runs = self.crown_course(c.home).is_some_and(|(n, _)| c.dam.is_none() && c.runs >= n);
         m.flag = runs && self.crown_stands(m, |x, y| self.pools.at(x, y).is_some_and(|(s, _)| sears(s)));
         let lit = self.floor.things.iter().filter(|t| t.kind == ThingKind::Brazier && t.on && !t.gone).count();
-        c.fed = (m.flag as u8 as f32 * FROM_FORGE + lit as f32 * FROM_BRAZIER).min(1.);
+        c.fed = (m.flag as u8 as f32 * FROM_FORGE + lit as f32 * FROM_BRAZIER).smaller(1.);
     }
     /// Iron from its feet up closes the holes in what it still wears. A plate that is off is off.
     fn crown_mends(&mut self, m: &mut Mob) {
@@ -196,12 +198,12 @@ impl World {
             // There is somebody standing there: walk round them.
             self.each(|w| {
                 let (dx, dy) = (w.player.x - m.x, w.player.y - m.y);
-                let d = dx.hypot(dy);
+                let d = dx.hypotenuse(dy);
                 if d < STANDS && d > 0.01 {
                     // What runs throws them to the side.
                     let k = (STANDS - d) / d;
                     let (mut px, mut py) = (dx * k, dy * k);
-                    if b.crown.running() { let (s, c) = b.crown.to.sin_cos(); let side = if dy * c - dx * s < 0. { -1. } else { 1. }; (px, py) = (-s * side * THROWN * DT, c * side * THROWN * DT); }
+                    if b.crown.running() { let (s, c) = b.crown.to.sine_cosine(); let side = if dy * c - dx * s < 0. { -1. } else { 1. }; (px, py) = (-s * side * THROWN * DT, c * side * THROWN * DT); }
                     (w.player.x, w.player.y, _) = nav::slide(&w.floor, w.player.x, w.player.y, px, py, PLAYER_R, &w.sim.walk);
                 }
             });
@@ -254,8 +256,8 @@ impl World {
         let (rgb, to) = (Stuff::Slag.row().flow.map_or([0; 3], |f| f.rgb), self.within(m.x, m.y));
         for _ in 0..THROWS {
             let (a, v, up) = { let r = self.rng(); (m.face + r.between(-0.3, 0.3), r.between(2.4, 3.8), r.between(0.6, 1.4)) };
-            let (x, y) = self.home(m.x + a.cos() * 0.5, m.y + a.sin() * 0.5, 1.6, to);
-            self.free(Grain::dust(x, y, 1.6, (a.cos() * v, a.sin() * v, up), Stuff::Slag, rgb));
+            let (x, y) = self.home(m.x + a.cosine() * 0.5, m.y + a.sine() * 0.5, 1.6, to);
+            self.free(Grain::dust(x, y, 1.6, (a.cosine() * v, a.sine() * v, up), Stuff::Slag, rgb));
         }
     }
 
@@ -269,7 +271,7 @@ impl World {
         if !m.blind() { m.wits.gropes.knew = Some((self.player.x, self.player.y)); }
         else if m.mode == Mode::Idle && !b.warning && m.wits.heard.is_none() { self.searches(m, DRAGS, RAM_WIDE); }
         let at = if m.blind() { m.wits.heard } else { Some((self.player.x, self.player.y)) };
-        let turns = |m: &mut Mob, k: f32| if let Some(at) = at { let gap = ((at.1 - m.y).atan2(at.0 - m.x) - m.face + PI).rem_euclid(TAU) - PI; m.face += gap * k; };
+        let turns = |m: &mut Mob, k: f32| if let Some(at) = at { let gap = ((at.1 - m.y).arctangent2(at.0 - m.x) - m.face + PI).rem_euclid(TAU) - PI; m.face += gap * k; };
         if !b.warning {
             if m.mode == Mode::Idle { turns(m, 0.15); if !m.blind() { self.crown_goes_home(b, m); } }
             let period = SLOWEST + (QUICKEST - SLOWEST) * b.crown.fed;
@@ -279,7 +281,7 @@ impl World {
         }
         // It holds on to whoever it is after for the first half, and then it is settled where it goes.
         if b.crown.by == Move::Ram && b.progress < 0.5 { turns(m, 0.2); b.crown.to = m.face; }
-        b.progress = (t / m.tells()).min(1.);
+        b.progress = (t / m.tells()).smaller(1.);
         if b.progress < 1. { return; }
         (b.warning, b.progress) = (false, 0.);
         b.beat += 1;
@@ -288,11 +290,11 @@ impl World {
         if m.body.cover(Zone::Heart) <= 0. && !m.body.skin.is_empty() { b.crown.spills = SPILLS; }
         if b.crown.by == Move::Ram { (b.crown.went, b.crown.met) = (Some(0.), false); self.emit(Ev::CrownReels, m.x, m.y, 0.); return; }
         self.emit(Ev::BossStrike, m.x, m.y, b.outer as u8 as f32);
-        self.each(|w| { if ((w.player.x - m.x).hypot(w.player.y - m.y) > b.radius) == b.outer { w.struck("the Crown Warden", m.x, m.y, if b.crown.by == Move::Rake { m.strikes() } else { crate::wounds::Strike::QUAKE }); } });
+        self.each(|w| { if ((w.player.x - m.x).hypotenuse(w.player.y - m.y) > b.radius) == b.outer { w.struck("the Crown Warden", m.x, m.y, if b.crown.by == Move::Rake { m.strikes() } else { crate::wounds::Strike::QUAKE }); } });
     }
     /// Which blow comes next, against somebody at a place.
     fn crown_chooses(&mut self, b: &mut Boss, m: &mut Mob, at: (f32, f32), even: bool) {
-        let (d, armed) = ((at.0 - m.x).hypot(at.1 - m.y), m.can(Can::Claw) > 0.);
+        let (d, armed) = ((at.0 - m.x).hypotenuse(at.1 - m.y), m.can(Can::Claw) > 0.);
         let seldom = self.rng().chance(RAMS_NEAR);
         let far = if m.blind() { d > if armed { b.radius } else { RAM_FROM } } else if armed {
             // Never the same side three times running.
@@ -305,21 +307,21 @@ impl World {
         self.gropes_anew(m);
         (m.wits.by, self.sim.beat_t) = (b.crown.by, 0.);
         m.set(Mode::Windup);
-        if m.blind() { let a = (at.1 - m.y).atan2(at.0 - m.x); (m.face, b.crown.to) = (a, a); }
+        if m.blind() { let a = (at.1 - m.y).arctangent2(at.0 - m.x); (m.face, b.crown.to) = (a, a); }
         if b.crown.by == Move::Ram { self.emit(Ev::Gather, m.x, m.y, 1.); }
         self.emit(Ev::BossBeat, m.x, m.y, b.outer as u8 as f32);
     }
     /// Loose from the floor, it goes back to where the slag comes, if any does.
     fn crown_goes_home(&mut self, b: &Boss, m: &mut Mob) {
         let (dx, dy) = (b.crown.home.0 - m.x, b.crown.home.1 - m.y);
-        let d = dx.hypot(dy);
+        let d = dx.hypotenuse(dy);
         if d < 0.05 || b.crown.dam.is_some() { return; }
-        let step = (DRAGS * DT).min(d) / d;
+        let step = (DRAGS * DT).smaller(d) / d;
         (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, dx * step, dy * step, RAM_WIDE, &self.sim.walk);
     }
     /// Head down, through whatever is not as heavy as it is, until something is.
     fn crown_runs(&mut self, b: &mut Boss, m: &mut Mob) {
-        let (s, c) = b.crown.to.sin_cos();
+        let (s, c) = b.crown.to.sine_cosine();
         m.face = b.crown.to;
         self.sim.beat_t = 0.;
         // What it holds its pose by stands still while it runs.
@@ -346,7 +348,7 @@ impl World {
         b.crown.went = (went < RAM_GOES).then_some(went);
         self.each(|w| {
             let (dx, dy) = (w.player.x - m.x, w.player.y - m.y);
-            if !b.crown.met && dx.hypot(dy) < RAM_TOUCHES && angle_gap(dy.atan2(dx), b.crown.to) < 1.9 { b.crown.met = true; w.struck("the Crown Warden", m.x, m.y, m.strikes()); }
+            if !b.crown.met && dx.hypotenuse(dy) < RAM_TOUCHES && angle_gap(dy.arctangent2(dx), b.crown.to) < 1.9 { b.crown.met = true; w.struck("the Crown Warden", m.x, m.y, m.strikes()); }
         });
     }
 }

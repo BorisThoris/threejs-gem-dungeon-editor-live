@@ -5,6 +5,7 @@
 //! And the same on every machine: no rule asks for the machine's own `sin` or `atan2`, but for those of `gem_matter::same`. So a
 //! tape made in the browser plays on a desk, and one from Windows on Linux: see `tests/same.rs`.
 
+use gem_matter::same::Same;
 use crate::craft::Work;
 use crate::data::*;
 use crate::ether::{Body, Grain};
@@ -141,7 +142,7 @@ pub enum Look { /// Where the step was aimed, or where they were when it was not
 pub fn follow(v: View, face: f32) -> View {
     use std::f32::consts::{PI, TAU};
     let off = (face - v.yaw + 3. * PI).rem_euclid(TAU) - PI;
-    View { yaw: (v.yaw + off * (1. - (-9. * DT).exp())).rem_euclid(TAU), pitch: v.pitch * 0.95 }
+    View { yaw: (v.yaw + off * (1. - (-9. * DT).exponential())).rem_euclid(TAU), pitch: v.pitch * 0.95 }
 }
 /// The view as it goes along, and the floor it is on: a new one starts looking where its first room opens.
 #[derive(Clone, Copy)]
