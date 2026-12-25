@@ -16,6 +16,8 @@ fn a_delver_weighs_what_they_are_and_carry() {
     for d in [Delver::Vagrant, Delver::Robber, Delver::Ratcatcher, Delver::Courier, Delver::Pilgrim] {
         let w = World::new(5, d);
         println!("{d:?}: {:.0} bare, {:.0} with {:?}", bare(d), w.player.heft(d), w.player.weapons);
+        // However large others see them, a bridge bears whoever it bore.
+        assert!((1500. ..4000.).contains(&bare(d)), "{d:?} weighs {}", bare(d));
         assert!(bare(d) > 500. && w.player.heft(d) > bare(d));
     }
     println!("a guard {:.0}, in plates {:.0}; a crate {:.0}, a barrel {:.0}, a statue {:.0}, a sword {:.0}", whole(Figure::Bonehand), whole(Figure::Ironhand), whole(Figure::Crate), whole(Figure::Barrel), whole(Figure::Statue), whole(Figure::WSword));
