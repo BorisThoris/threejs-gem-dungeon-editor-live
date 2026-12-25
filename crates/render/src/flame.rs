@@ -33,12 +33,14 @@ const MOST: usize = 200;
 const TONGUE: f32 = 0.1;
 /// So many places a tongue of a fire that is spread out stands for, and how wide that is.
 const APART: f32 = 2.2;
-const SPREAD: f32 = 0.09;
+const SPREAD: f32 = 0.12;
 /// So many grains go through a full tile of that, and so many of them never get into a tongue: they run low over what burns, and join the
 /// feet of the tongues. Where the gas has just come out it has no air yet: up to `FOOT` it is a thin blue lick.
 const SPREADS: f32 = 1500.;
-const LICKS: f32 = 0.3;
-const FOOT: f32 = 0.09;
+const LICKS: f32 = 0.22;
+const FOOT: f32 = 0.07;
+/// How much that shines, of 255.
+const DIM: f32 = 50.;
 const BLUE: [f32; 3] = [0.03, 0.055, 0.2];
 /// The largest of its grains, no larger than those of the floor.
 const FULL: f32 = 0.82;
@@ -115,15 +117,16 @@ impl Flames {
         for (i, g) in f.gas.iter().enumerate() {
             let k = ((g.warm - DARK) / (f.start - DARK)).clamp(0., 1.);
             let mut rgb = f.of.body(f.start, k);
-            let mut side = THIN + (DENSE - THIN) * k.powf(0.7);
+            let (mut side, mut shines) = (THIN + (DENSE - THIN) * k.powf(0.7), 240.);
             if f.spread {
                 let up = if g.lick { 0. } else { (g.at.2 / (FOOT * g.big)).clamp(0., 1.).powi(2) };
                 rgb = std::array::from_fn(|i| BLUE[i] + (rgb[i] - BLUE[i]) * up);
                 side = THIN + (FULL - THIN) * k.powf(0.7) * (0.5 + 0.5 * up);
+                shines = DIM + (240. - DIM) * up;
             }
             // What is hotter shines through what is cooler and stands before it.
             let at = g.at + V(f.at[0], f.at[1], f.at[2]) + to * (k * f.wide * 0.8);
-            out.push(dot(at, GRAIN * size * f.grown * g.big * side, (i % 2) as u32, rgb.map(srgb), 240, n, OF_FLAME, 0));
+            out.push(dot(at, GRAIN * size * f.grown * g.big * side, (i % 2) as u32, rgb.map(srgb), shines as u8, n, OF_FLAME, 0));
         }
     }
 }
@@ -192,7 +195,7 @@ impl Flame {
                 // From the foot of one to that of the nearest.
                 let (a, r) = (self.tongues[n as usize % many].at, some(n, 0.5698) * std::f32::consts::TAU);
                 let b = self.tongues.iter().map(|t| t.at).filter(|b| *b != a).min_by(|b, c| (b.0 - a.0).hypot(b.1 - a.1).total_cmp(&(c.0 - a.0).hypot(c.1 - a.1))).filter(|b| (b.0 - a.0).hypot(b.1 - a.1) < 0.6).unwrap_or(a);
-                let u = some(n, SHARE).powi(2) * 0.7;
+                let u = some(n, SHARE).powi(2) * 0.6;
                 let at = V(a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u, 0.) + V(r.cos(), r.sin(), 0.) * (0.075 * some(n, 0.3247).sqrt());
                 self.gas.push(Gas { at, v: V(0., 0., 0.12), warm: self.start, cools: (self.start - DARK) / (0.5 * life), over: (at.0, at.1), lean: (0., 0.), big: 1., lick: true });
                 continue;
@@ -211,7 +214,7 @@ impl Flame {
             self.gas.push(Gas { at, v: V(0., 0., 0.42), warm, cools: (warm - DARK) / lasts, over: g.at, lean, big: 0.55 + 0.45 * g.gives, lick: false });
         }
         let down = 0.65 * s.draught.0.hypot(s.draught.1) * tall / (life * life);
-        let draws = (if self.spread { 3. } else { 1.25 } / life * dt).min(1.);
+        let draws = (if self.spread { 2. } else { 1.25 } / life * dt).min(1.);
         let (mut now, mut mid) = (0., (0., 0.));
         self.gas.retain_mut(|g| {
             g.warm -= g.cools * dt;
