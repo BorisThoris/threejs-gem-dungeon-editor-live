@@ -507,6 +507,7 @@ impl World {
         self.spans_step();
         self.frame_step();
         self.building_step();
+        self.seeps_step();
         self.walls_step();
         self.walls_burn();
         self.beams_burn();
@@ -1587,7 +1588,7 @@ impl World {
         if plate != self.sim.plate_under { self.sim.plate_under = plate; if let Some(i) = plate { self.tread(i); } }
     }
 
-    fn tread(&mut self, i: usize) {
+    pub(crate) fn tread(&mut self, i: usize) {
         let t = self.floor.things[i].clone();
         let solved = self.floor.things.iter().any(|l| l.kind == ThingKind::Lectern && l.room == t.room && l.on);
         if solved { return; }

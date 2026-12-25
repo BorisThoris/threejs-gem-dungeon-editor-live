@@ -18,6 +18,17 @@ fn a_roof_nobody_touched_stays_up() {
         for (_, mut b) in all { assert_eq!(b.settles(), Vec::<usize>::new()); }
     }
 }
+/// Nothing hangs under two roofs of different heights, or half of it would be in the air.
+#[test]
+fn one_length_lies_under_one_roof() {
+    let mut n = 0;
+    for way in [Way::Joists, Way::Ribs, Way::Vault] { for (f, b) in rooms(way) { for s in &b.spars {
+        let high = |u: i32| { let mut p = [0; 2]; (p[s.along], p[1 - s.along]) = (u.div_euclid(TILE), s.at.div_euclid(TILE)); f.ceil[(p[1] * f.w + p[0]) as usize] };
+        assert!((s.from..s.to).step_by(TILE as usize).chain([s.to - 1]).all(|u| high(u) == high(s.from)), "{way:?} {s:?}");
+        n += 1;
+    } } }
+    println!("{n} lengths");
+}
 #[test]
 fn a_joist_burnt_through_lets_down_its_own_slabs_and_no_others() {
     let mut n = 0;
@@ -146,4 +157,25 @@ fn few_roofs_are_so_low_that_a_fire_on_the_floor_reaches_them() {
     }
     println!("{low} of {all} rooms with joists, the lowest at {least}");
     assert!(low * 4 < all);
+}
+
+#[test]
+fn a_joist_breaks_where_it_was_hewn_and_one_without_slabs_is_down_with_them() {
+    let (mut w, r, k) = under(Way::Joists);
+    let s = Beams::of(&w.floor, r).spars[k].clone();
+    let at = |cut: i32| { let mut p = [0.; 2]; (p[s.along], p[1 - s.along]) = ((s.from + cut) as f32 / TILE as f32 + 0.001, s.at as f32 / TILE as f32); (p[0], p[1]) };
+    let (x, y) = at(TILE);
+    assert!(w.beam_worn(x, y, 0.1));
+    let is = |w: &World| w.building.beams[0].spars.iter().find(|o| (o.along, o.at, o.from) == (s.along, s.at, s.from)).unwrap().clone();
+    assert_eq!((is(&w).cut, is(&w).burnt), (TILE, 0.));
+    // All its slabs go, one after the other, and nobody has touched the joist.
+    let (mut w, r, k) = under(Way::Joists);
+    let bears = Beams::of(&w.floor, r).spars[k].bears.clone();
+    for t in &bears { w.bay_unheld(*t); }
+    for _ in 0..60 * 8 { w.player.lives = 9; w.step(&Input::default()); }
+    assert!(bears.iter().all(|t| w.building.fallen.contains(t)), "{bears:?} {:?}", w.building.fallen);
+    assert!(is(&w).gone);
+    // The others are as long as they were built, though some of the roof is not there any more.
+    let whole = Beams::of(&under(Way::Joists).0.floor, r);
+    assert_eq!(w.building.beams[0].spars.iter().map(|s| (s.from, s.to)).collect::<Vec<_>>(), whole.spars.iter().map(|s| (s.from, s.to)).collect::<Vec<_>>());
 }

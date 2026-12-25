@@ -267,6 +267,8 @@ pub mod wet {
     pub const CELLS: i32 = 4;
     pub const POOLS_MAX: usize = 4096;
     pub const REACHES: usize = 420;
+    /// Less than this is no water, it is what the sums leave over.
+    pub const REST: f32 = 1e-5;
     /// What one drop adds to a cell.
     pub const DROP: f32 = 0.10;
     /// Cells' worth of water that puts out a burning tile, and is gone in doing it.
@@ -413,6 +415,15 @@ pub mod tossing {
     pub const UP: f32 = 0.35;
     pub const LIFT: f32 = 0.2;
     pub const TURNS: f32 = 6.;
+    /// The dust that shows the way it would take: a grain for so many steps, no more steps than that, its colour, and how many lie
+    /// how far round the place it comes down on.
+    pub const EVERY: usize = 2;
+    pub const LONGEST: usize = 120;
+    pub const SHOWN: [u8; 3] = [214, 204, 184];
+    /// Nearer than this to who throws, in tiles, none is shown.
+    pub const CLEAR: f32 = 0.9;
+    pub const RING: usize = 12;
+    pub const ROUND: f32 = 0.2;
 }
 pub mod shards {
     /// How many there may be at once, and how many grains it takes to be one.
@@ -532,8 +543,9 @@ pub mod made {
     pub const VENOM: f32 = 11.;
     /// And how far from any door whoever lies in it must be, in tiles times tiles.
     pub const VENOM_OFF: i32 = 11;
-    /// Of so many urns one is a jar of balm and three are poison, if they stand this far from a door, in tiles times tiles.
-    pub const JARS_ONE_IN: u32 = 24;
+    /// Of so many urns one is a jar of balm, one of quicksilver and three are poison, if they stand this far from a door, in tiles times
+    /// tiles. With one in 15 there is a jar of poison on every twelfth floor or so.
+    pub const JARS_ONE_IN: u32 = 15;
     pub const JARS_OFF: i32 = 9;
     /// Each patch of it, in cells: over the sleepers, and over the dead.
     pub const CREEPER: f32 = 180.;
@@ -643,6 +655,8 @@ pub mod remains {
     pub const KEEP_WARM: f32 = 0.6;
     /// How high the black ends of what burnt long ago stand at least, and how much higher some do.
     pub const STANDS: (f32, f32) = (0.1, 0.42);
+    /// Of so many pieces at the most; of the rest the fire left nothing but black floor. There is room for what breaks after that.
+    pub const LEAVES: usize = super::shards::MOST * 3 / 4;
 }
 
 /// Warmth as a thing that moves: see `crate::heat`. How each stuff takes it is in `gem_matter::bank`.
@@ -2114,6 +2128,29 @@ pub mod age {
     pub const FROST_REACH: f32 = 12.;
     /// No joint is further open than this by itself: whatever stands has stood until now.
     pub const MOST: f32 = 0.6;
+}
+/// What gets at the walls while somebody is there: see `crate::seeps`.
+pub mod seeps {
+    /// In steps: how often it is looked whether anything has. And in so many looks every wall has its turn with the water.
+    pub const SEEPS_EVERY: u32 = 60;
+    pub const TURNS: u32 = 40;
+    /// From here on a cell of the floor counts as damp, and as frozen over.
+    pub const DAMP_IS: u8 = 96;
+    pub const RIMED: u8 = 128;
+    pub const BLACK: u8 = 128;
+    /// So high over a fire at its foot nothing is left alive in the joints of a wall.
+    pub const SEARS: f32 = 1.;
+    /// No joint is touched for less than this much of it.
+    pub const LEAST: f32 = 0.004;
+    /// In tiles: the highest that damp climbs in anything.
+    pub const HIGHEST: f32 = 1.9;
+    /// So full a root is as thick as it gets, and so dry it has shrunk again. That far into the stone and that far about it looks for a joint, and widens it by so
+    /// much if it lies along all of it.
+    pub const SWOLLEN: f32 = 0.9;
+    pub const SHRUNK: f32 = 0.55;
+    pub const IN: f32 = 0.12;
+    pub const ROOT_AT: f32 = 0.2;
+    pub const WEDGES: f32 = 0.08;
 }
 /// How whoever built a place cut and set its stones: see `crate::bond`. In grains, but for `out`, which is in quarters of one.
 pub mod bond {
