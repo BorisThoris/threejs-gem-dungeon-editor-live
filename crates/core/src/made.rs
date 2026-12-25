@@ -149,9 +149,12 @@ impl World {
     /// A sac does not break, it goes off, over whoever is near enough to have done it.
     pub(crate) fn sac_bursts(&mut self, x: f32, y: f32) {
         let mut mobs = std::mem::take(&mut self.mobs);
-        for m in mobs.iter_mut().filter(|m| m.fightable() && m.h < 1. && (m.x - x).hypotenuse(m.y - y) < BURSTS) { self.wound(m, 1, (m.y - y).arctangent2(m.x - x), 0.3, Cut::None); }
+        for m in mobs.iter_mut().filter(|m| m.fightable() && m.h < 1. && (m.x - x).hypotenuse(m.y - y) < BURSTS) {
+            if !crate::nav::clear(&self.floor, x, y, m.x, m.y, true) { continue; }
+            self.wound(m, 1, (m.y - y).arctangent2(m.x - x), 0.3, Cut::None);
+        }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        self.each(|w| { if (w.player.x - x).hypotenuse(w.player.y - y) < BURSTS { w.struck_and("a sac that burst too near", x, y, crate::wounds::Strike::SPLASH, crate::wounds::Ail::Burn, crate::tuning::wounds::BILE_BURNS); } });
+        self.each(|w| { if (w.player.x - x).hypotenuse(w.player.y - y) < BURSTS && crate::nav::clear(&w.floor, x, y, w.player.x, w.player.y, true) { w.struck_and("a sac that burst too near", x, y, crate::wounds::Strike::SPLASH, crate::wounds::Ail::Burn, crate::tuning::wounds::BILE_BURNS); } });
     }
 }
