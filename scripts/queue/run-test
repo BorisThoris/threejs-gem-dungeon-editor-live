@@ -10,6 +10,8 @@ for a in "$@"; do
   case "$a" in --skip|--test-threads|--format|--color) value=1;; -*) ;; *) named=1;; esac
 done
 lists=("$D/.long")
+# What is long only where a test still asks every seed.
+[[ -d ../asked || ! -f "$D/.long-old" ]] || lists+=("$D/.long-old")
 [[ ! -f ../../scripts/test-long.txt ]] || lists+=(../../scripts/test-long.txt)
 if [[ $GEM_FULL != 1 && -z $SLOW$named && $LANE != merge ]] && grep -Fxq "$n" "${lists[@]}"; then
   echo "HELD, NOT RUN: $n. Name a case or use SLOW=1." >&2
