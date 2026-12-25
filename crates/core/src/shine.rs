@@ -2,6 +2,8 @@
 //! from the grains a body still holds: one that glows by its blueprint or by its row in the bank, one hot enough to be seen
 //! by, one that is alight. Cut them out, douse them or let them burn away, and the light is less by as much.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::Body;
 use crate::map::MobKind;
 use crate::props::Prop;
@@ -13,12 +15,12 @@ use std::sync::OnceLock;
 
 /// How brightly a grain of this stuff shines by itself where the blueprint has a glow of `glow`, 0 to 1. Put something else
 /// into the place and only what that is counts.
-fn glows(s: &Slot, stuff: Stuff) -> f32 { let own = if stuff == s.stuff { s.glow } else { 0 }; light(own.max(stuff.row().glow)) }
+fn glows(s: &Slot, stuff: Stuff) -> f32 { let own = if stuff == s.stuff { s.glow } else { 0 }; light(own.larger(stuff.row().glow)) }
 /// A colour's glow, 0 to 255, as light.
-pub fn light(glow: u8) -> f32 { (glow as f32 / 255.).powi(2) }
+pub fn light(glow: u8) -> f32 { (glow as f32 / 255.).raised(2) }
 /// How brightly it shines for being hot and not alight, 0 to 1.
 pub fn heat(heat: u8) -> f32 { if (SHINES..=ALIGHT).contains(&heat) { (heat - SHINES) as f32 / (ALIGHT - SHINES) as f32 } else { 0. } }
-fn linear(c: [u8; 3]) -> [f32; 3] { c.map(|c| (c as f32 / 255.).powf(2.2)) }
+fn linear(c: [u8; 3]) -> [f32; 3] { c.map(|c| (c as f32 / 255.).power_of(2.2)) }
 
 /// So much light, by where it comes from, in grains that shine as hard as they can; and the colour of the first, times that.
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -71,7 +73,7 @@ impl Rest {
             let arms = s.zone == Zone::Held;
             let b = &mut all[s.part as usize * 2 + arms as usize];
             (b.part, b.arms, b.n) = (s.part, arms, b.n + 1);
-            (b.lo, b.hi) = (V(b.lo.0.min(s.at.0), b.lo.1.min(s.at.1), b.lo.2.min(s.at.2)), V(b.hi.0.max(s.at.0), b.hi.1.max(s.at.1), b.hi.2.max(s.at.2)));
+            (b.lo, b.hi) = (V(b.lo.0.smaller(s.at.0), b.lo.1.smaller(s.at.1), b.lo.2.smaller(s.at.2)), V(b.hi.0.larger(s.at.0), b.hi.1.larger(s.at.1), b.hi.2.larger(s.at.2)));
             let k = glows(s, stuff);
             let mut one = if k > 0. { Shine::glowing(k, rgb) } else { Shine::default() };
             if warm > ALIGHT { one.fire = 1.; } else { one.heat = heat(warm); }
@@ -116,7 +118,7 @@ impl Rest {
         let mut edge = |up: f32| {
             scratch.clear();
             scratch.extend(self.0.iter().filter(|b| counts(b)).map(|b| { let q = there(b); (up * q.put((b.lo + b.hi) * 0.5).2 + half(b, &q).2, b.n) }));
-            scratch.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+            scratch.sort_by(|a, b| b.0.against(&a.0));
             let mut n = 0;
             up * scratch.iter().find(|e| { n += e.1; n > few }).map_or(0., |e| e.0)
         };
@@ -138,7 +140,7 @@ pub fn share(f: Figure, b: &Body) -> f32 {
     let (which, whole) = match gem_matter::sheet::of(f) { Some(s) => s.keep(8, make), None => ALL[f as usize].get_or_init(make) };
     if *whole <= 0. { return 1.; }
     let left: f32 = which.iter().map(|i| *i as usize).filter(|i| b.skin[*i].held).map(|i| glows(&slots[i], b.skin[i].stuff)).sum();
-    (left / whole).min(1.)
+    (left / whole).smaller(1.)
 }
 
 /// How much smaller the circle of a light is for having lost some of what made it; None when that is not worth a light.
@@ -206,7 +208,7 @@ mod tests {
     fn what_is_left_is_as_tall_and_as_wide_as_what_is_left() {
         for f in [Figure::Warden, Figure::Bonehand, Figure::Ironhand, Figure::Golem, Figure::Clockwork, Figure::Slime, Figure::Harrier, Figure::Cutpurse, Figure::Husk, Figure::Rat, Figure::Crown, Figure::Sentry, Figure::Reaper, Figure::Wisp, Figure::Moth, Figure::Sporecap, Figure::Mushroom0, Figure::Mushroom1, Figure::Mushroom2, Figure::Table] {
             let s = stood(f, Act::Idle, Rest::whole(f));
-            println!("{f:?} n {} r {:.2} low {:.2} top {:.2} glow {:.1} {:?} at {:.2}", s.n, s.r, s.low, s.top, s.shine.glow, s.shine.rgb.map(|c| c / s.shine.glow.max(1e-3)), s.from.2);
+            println!("{f:?} n {} r {:.2} low {:.2} top {:.2} glow {:.1} {:?} at {:.2}", s.n, s.r, s.low, s.top, s.shine.glow, s.shine.rgb.map(|c| c / s.shine.glow.larger(1e-3)), s.from.2);
         }
         let whole = stood(Figure::Bonehand, Act::Idle, Rest::whole(Figure::Bonehand));
         assert!((0.15..0.4).contains(&whole.r) && (1.2..2.).contains(&whole.top) && whole.low < 0.15, "{whole:?}");

@@ -1,6 +1,8 @@
 //! What a player does with matter: edges, coats, powers, mending, plates. Nothing here knows a creature or a stuff by name:
 //! what an edge is worth comes from its row (`Stuff::hone`), what a power would do from what is there.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use super::{Errand, Habits, Piece};
 use crate::craft::coats;
 use crate::ether::{Mind, parts};
@@ -46,10 +48,10 @@ struct Want { power: Power, look: Look, /// To know it again by.
 struct Cast { power: Power, /// None when it only wants the power to hand.
     want: Option<Want>, since: f32, down: bool, tap: u8, had: f32 }
 
-fn far(w: &World, x: f32, y: f32) -> f32 { (x - w.player.x).hypot(y - w.player.y) }
-fn toward(w: &World, x: f32, y: f32) -> f32 { (y - w.player.y).atan2(x - w.player.x) }
+fn far(w: &World, x: f32, y: f32) -> f32 { (x - w.player.x).hypotenuse(y - w.player.y) }
+fn toward(w: &World, x: f32, y: f32) -> f32 { (y - w.player.y).arctangent2(x - w.player.x) }
 /// The pitch that looks at the floor so far off.
-fn down(d: f32) -> f32 { -((EYE_H - 0.1) / d.max(0.1)).atan().min(1.28) }
+fn down(d: f32) -> f32 { -((EYE_H - 0.1) / d.larger(0.1)).arctangent().smaller(1.28) }
 fn sees(w: &World, x: f32, y: f32) -> bool { clear(&w.floor, w.player.x, w.player.y, x, y, false) }
 fn lives(m: &Mob) -> bool { !m.gone && m.mode != Mode::Dead && m.fightable() }
 fn hunts(m: &Mob) -> bool { lives(m) && matches!(m.mode, Mode::Chase | Mode::Windup | Mode::Attack) }
@@ -59,7 +61,7 @@ fn calm(w: &World, r: f32) -> bool { w.boss.is_none() && w.arena.is_none() && w.
 fn armoured(m: &Mob) -> bool { m.armour() > 0.3 || anatomy(m.figure()).hard }
 /// How far along that line a place is, if it is ahead and no more than `wide` to one side of it.
 fn along(w: &World, a: f32, x: f32, y: f32, wide: f32) -> Option<f32> {
-    let (dx, dy, (s, c)) = (x - w.player.x, y - w.player.y, a.sin_cos());
+    let (dx, dy, (s, c)) = (x - w.player.x, y - w.player.y, a.sine_cosine());
     let k = dx * c + dy * s;
     (k > 0. && k < POWER_REACH + 0.5 && (dx * s - dy * c).abs() < wide).then_some(k)
 }
@@ -76,7 +78,7 @@ fn worth(w: &World, h: Option<&Hone>, plate: f32) -> f32 {
     let (i, iron) = (w.player.weapon.info(), Stuff::Iron.row());
     let (bite, cuts, heft) = h.map_or((w.player.gear.keen(w.player.weapon), 0, 1.), |h| (h.bite, h.cuts, h.heft));
     let soft = (i.damage + cuts) as f32 / (i.windup + i.recovery * heft);
-    let through = match h { Some(h) if h.blunt => iron.ball, Some(h) if h.shatters => iron.edge, _ => iron.edge / bite }.max(1.);
+    let through = match h { Some(h) if h.blunt => iron.ball, Some(h) if h.shatters => iron.edge, _ => iron.edge / bite }.larger(1.);
     1. / ((1. - plate) / soft + plate * through / soft)
 }
 fn on(w: &World) -> Option<crate::craft::Edge> { w.player.gear.bound.edges[w.player.weapon as usize] }
@@ -89,7 +91,7 @@ fn better(w: &World) -> Vec<(Stuff, f32)> {
     let plate = plated(w);
     let had = now(w, plate) * BETTER;
     let mut v: Vec<(Stuff, f32)> = Stuff::ALL.into_iter().filter_map(|s| Some((s, worth(w, Some(s.hone()?), plate)))).filter(|s| s.1 > had).collect();
-    v.sort_by(|a, b| b.1.total_cmp(&a.1));
+    v.sort_by(|a, b| b.1.against(&a.1));
     v
 }
 /// What to bind now, out of what is there.
@@ -117,7 +119,7 @@ pub(super) fn errands(h: &mut Habits, w: &World, out: &mut Vec<Errand>) {
     let p = &w.player;
     let coals = |t: &&Thing| !t.gone && t.kind == ThingKind::Brazier && t.on;
     if h.has(Piece::Whet) && let Some((_, cost)) = w.mending() && p.ether >= cost as f32 {
-        let dull = p.gear.dull.iter().copied().fold(0., f32::max);
+        let dull = p.gear.dull.iter().copied().fold(0., Alike::larger);
         let steps = 10 + (dull * 24.) as u16 + if p.gear.cracked { 6 } else { 0 };
         for t in w.floor.things.iter().filter(coals) { out.push(Errand { piece: Piece::Whet, id: t.id as u32, x: t.x, y: t.y, near: 1.3, far: steps, worth: 3 }); }
     }
@@ -143,8 +145,8 @@ pub(super) fn errands(h: &mut Habits, w: &World, out: &mut Vec<Errand>) {
             let id = w.floor.idx(x, y) as u32;
             match best.iter_mut().find(|b| b.0 == id) { Some(b) if b.3 >= c.deep => {} Some(b) => *b = (id, x, y, c.deep), None => best.push((id, x, y, c.deep)) }
         }
-        best.retain(|b| { let s = w.pools.at(b.1, b.2).map(|p| p.0); w.pools.on(b.1 as i32, b.2 as i32, |o| Some(o) == s) >= DIP_TAKES * 1.5 && !w.fires.iter().any(|f| (f.x as f32 + 0.5 - b.1).hypot(f.y as f32 + 0.5 - b.2) < 2.5) });
-        best.sort_by(|a, b| far(w, a.1, a.2).total_cmp(&far(w, b.1, b.2)).then(a.0.cmp(&b.0)));
+        best.retain(|b| { let s = w.pools.at(b.1, b.2).map(|p| p.0); w.pools.on(b.1 as i32, b.2 as i32, |o| Some(o) == s) >= DIP_TAKES * 1.5 && !w.fires.iter().any(|f| (f.x as f32 + 0.5 - b.1).hypotenuse(f.y as f32 + 0.5 - b.2) < 2.5) });
+        best.sort_by(|a, b| far(w, a.1, a.2).against(&far(w, b.1, b.2)).then(a.0.cmp(&b.0)));
         for b in best.into_iter().take(4) { out.push(Errand { piece: Piece::Dip, id: b.0, x: b.1, y: b.2, near: 1.5, far: 7, worth: 2 }); }
     }
 }
@@ -156,7 +158,7 @@ fn bind_errands(h: &mut Habits, w: &World, out: &mut Vec<Errand>) {
     if p.weapon.info().balls > 0 || w.time < h.work.bound { return; }
     if let Some(s) = wants(w) {
         let gain = { let k = plated(w); worth(w, s.hone(), k) / now(w, k) - 1. };
-        for t in w.floor.things.iter().filter(|t| binds(w, t, s)) { out.push(Errand { piece: Piece::Bind, id: t.id as u32, x: t.x, y: t.y, near: 1.3, far: 10 + (gain * 20.).min(20.) as u16, worth: 3 }); }
+        for t in w.floor.things.iter().filter(|t| binds(w, t, s)) { out.push(Errand { piece: Piece::Bind, id: t.id as u32, x: t.x, y: t.y, near: 1.3, far: 10 + (gain * 20.).smaller(20.) as u16, worth: 3 }); }
         return;
     }
     // Not enough of anything: what would do, and whatever mends plates that have holes in them.
@@ -178,7 +180,7 @@ fn bind_errands(h: &mut Habits, w: &World, out: &mut Vec<Errand>) {
     if p.blade_lit_until > w.time { return; }
     for t in w.floor.things.iter().filter(|t| !t.gone && is_breakable(t.kind) && far(w, t.x, t.y) < 6.) {
         let Some((f, _)) = stance(t) else { continue };
-        if !seek.iter().any(|s| h.work.holds(f, *s) as u16 >= EDGE_TAKES) || w.fires.iter().any(|f| (f.x as f32 + 0.5 - t.x).hypot(f.y as f32 + 0.5 - t.y) < 3.) { continue; }
+        if !seek.iter().any(|s| h.work.holds(f, *s) as u16 >= EDGE_TAKES) || w.fires.iter().any(|f| (f.x as f32 + 0.5 - t.x).hypotenuse(f.y as f32 + 0.5 - t.y) < 3.) { continue; }
         out.push(Errand { piece: Piece::Bind, id: BREAKS + t.id as u32, x: t.x, y: t.y, near: 1.5, far: 5, worth: 2 });
     }
 }
@@ -207,7 +209,7 @@ pub(super) fn arrived(h: &mut Habits, w: &World, e: &Errand, i: &mut Input) {
             let d = far(w, e.x, e.y);
             // Not from right on top of it, and near enough for the blade in hand.
             if d < 0.5 { (i.mx, i.my) = ((p.x - e.x) * 2., (p.y - e.y) * 2.); }
-            i.pitch = down(d.max(0.4));
+            i.pitch = down(d.larger(0.4));
             i.attack = w.time >= p.ready_at;
         }
         _ if e.id >= GRAINS => {}
@@ -227,7 +229,7 @@ pub(super) fn arrived(h: &mut Habits, w: &World, e: &Errand, i: &mut Input) {
 /// Uses what the errand is about, and nothing else that happens to be nearer.
 fn press(h: &mut Habits, w: &World, e: &Errand, word: &str, i: &mut Input) {
     if w.time < h.work.pressed + 0.25 { return; }
-    if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - e.x).hypot(q.y - e.y) < 0.3 && q.text.starts_with(word)) { i.use_ = true; h.work.pressed = w.time; }
+    if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - e.x).hypotenuse(q.y - e.y) < 0.3 && q.text.starts_with(word)) { i.use_ = true; h.work.pressed = w.time; }
 }
 fn step_up(w: &World, e: &Errand, near: f32, i: &mut Input) { let d = far(w, e.x, e.y); if d > near { (i.mx, i.my) = ((e.x - w.player.x) / d * 0.6, (e.y - w.player.y) / d * 0.6); } }
 
@@ -292,8 +294,8 @@ fn door(w: &World, a: f32) -> Option<usize> { w.floor.doors.iter().position(|d| 
 /// Somebody on foot and hard to be rid of, after the player or looking for them, with this place between him and the player.
 fn behind(w: &World, c: (f32, f32)) -> bool {
     let (a, d) = ((w.player.x - c.0, w.player.y - c.1), far(w, c.0, c.1));
-    d > 1.4 && d < 5. && w.mobs.iter().any(|m| (hunts(m) || lives(m) && m.mode == Mode::Seek) && m.walks() && blows(w, m) > 2 && { let b = (m.x - c.0, m.y - c.1); b.0.hypot(b.1) < 6. && a.0 * b.0 + a.1 * b.1 < 0. })
-        && !w.mobs.iter().any(|m| m.walks() && !m.gone && (m.x - c.0).hypot(m.y - c.1) < 0.9)
+    d > 1.4 && d < 5. && w.mobs.iter().any(|m| (hunts(m) || lives(m) && m.mode == Mode::Seek) && m.walks() && blows(w, m) > 2 && { let b = (m.x - c.0, m.y - c.1); b.0.hypotenuse(b.1) < 6. && a.0 * b.0 + a.1 * b.1 < 0. })
+        && !w.mobs.iter().any(|m| m.walks() && !m.gone && (m.x - c.0).hypotenuse(m.y - c.1) < 0.9)
 }
 
 fn set(h: &Habits, w: &World, i: &Input) -> Option<Want> {
@@ -304,15 +306,15 @@ fn set(h: &Habits, w: &World, i: &Input) -> Option<Want> {
     // A fuse nobody will outrun. One that was laid for the Keeper is left to do its work.
     for t in w.floor.things.iter().filter(|t| !t.gone && t.kind == ThingKind::Bomb && t.on && t.t < 0.8) {
         let id = t.id as u32;
-        if far(w, t.x, t.y) < BOMB_RADIUS && sees(w, t.x, t.y) && ok(id) && !w.mobs.iter().any(|m| m.kind == MobKind::Keeper && m.mode != Mode::Kneel && (m.x - t.x).hypot(m.y - t.y) < BOMB_RADIUS + 1.) { return want(Look::Floor(t.x, t.y), id, 5.); }
+        if far(w, t.x, t.y) < BOMB_RADIUS && sees(w, t.x, t.y) && ok(id) && !w.mobs.iter().any(|m| m.kind == MobKind::Keeper && m.mode != Mode::Kneel && (m.x - t.x).hypotenuse(m.y - t.y) < BOMB_RADIUS + 1.) { return want(Look::Floor(t.x, t.y), id, 5.); }
     }
     // Fire and slag: at the player's feet, or across the way.
     let hot = bad(w, 3.);
     if !hot.is_empty() {
-        let go = i.mx.hypot(i.my);
+        let go = i.mx.hypotenuse(i.my);
         let ahead = |q: &(f32, f32)| go > 0.1 && { let (dx, dy, c, s) = (q.0 - p.x, q.1 - p.y, i.mx / go, i.my / go); let k = dx * c + dy * s; k > 0. && k < 2.6 && (dx * s - dy * c).abs() < 0.7 };
-        let close = hot.iter().filter(|q| far(w, q.0, q.1) < 1.1).min_by(|a, b| far(w, a.0, a.1).total_cmp(&far(w, b.0, b.1)));
-        let spot = close.or_else(|| hot.iter().filter(|q| ahead(q)).min_by(|a, b| far(w, a.0, a.1).total_cmp(&far(w, b.0, b.1))));
+        let close = hot.iter().filter(|q| far(w, q.0, q.1) < 1.1).min_by(|a, b| far(w, a.0, a.1).against(&far(w, b.0, b.1)));
+        let spot = close.or_else(|| hot.iter().filter(|q| ahead(q)).min_by(|a, b| far(w, a.0, a.1).against(&far(w, b.0, b.1))));
         if let Some(q) = spot && sees(w, q.0, q.1) && affords(w, power, close.is_some()) && door(w, toward(w, q.0, q.1)).is_none() {
             let id = w.floor.idx(q.0, q.1) as u32 + BREAKS;
             if ok(id) { return want(Look::Floor(q.0, q.1), id, 3.); }
@@ -333,7 +335,7 @@ fn set(h: &Habits, w: &World, i: &Input) -> Option<Want> {
         if behind(w, c) && affords(w, power, true) { return want(Look::Way(toward(w, c.0, c.1), 0.), k as u32 + 3 * BREAKS, 10.); }
     }
     // Water to wade through with somebody heavy at one's heels.
-    let go = i.mx.hypot(i.my);
+    let go = i.mx.hypotenuse(i.my);
     if go > 0.1 && p.ether > 50. && ok(u32::MAX) && affords(w, power, false) && w.mobs.iter().any(|m| hunts(m) && m.walks() && blows(w, m) > 2 && far(w, m.x, m.y) < 6.) {
         let at = |k: f32| (p.x + i.mx / go * k, p.y + i.my / go * k);
         let end = at(3.5);
@@ -356,14 +358,14 @@ fn draw(h: &Habits, w: &World) -> Option<Want> {
         let hot = hot.get_or_insert_with(|| { let mut v = bad(w, POWER_REACH + 1.); v.extend(w.floor.things.iter().filter(|t| !t.gone && (is_trap(t.kind) || t.kind == ThingKind::Plate && t.puzzle == Puzzle::Memory)).map(|t| (t.x, t.y))); v });
         let a = toward(w, t.x, t.y);
         let across = hot.iter().any(|q| along(w, a, q.0, q.1, 0.6).is_some_and(|k| k < d + 0.6))
-            || w.mobs.iter().any(|m| m.kind == MobKind::Keeper && m.mode != Mode::Kneel && !m.gone && (m.x - t.x).hypot(m.y - t.y) < 3. && far(w, m.x, m.y) > 3.);
+            || w.mobs.iter().any(|m| m.kind == MobKind::Keeper && m.mode != Mode::Kneel && !m.gone && (m.x - t.x).hypotenuse(m.y - t.y) < 3. && far(w, m.x, m.y) > 3.);
         if trap || across { return Some(Want { power, look: Look::Floor(t.x, t.y), id: t.id as u32, rest: 6. }); }
     }
     // Out of the reach of whoever dropped it.
     for l in w.lost.iter().filter(|l| l.suit.is_none() && l.rests) {
         let d = far(w, l.at.0, l.at.1);
         if !(1.6..POWER_REACH - 0.2).contains(&d) || !ok(GRAINS + l.id) || !sees(w, l.at.0, l.at.1) { continue; }
-        if w.mobs.iter().any(|m| m.id == l.owner && lives(m) && blows(w, m) > 1 && { let k = (m.x - l.at.0).hypot(m.y - l.at.1); k > 0.8 && k < d }) { return Some(Want { power, look: Look::Floor(l.at.0, l.at.1), id: GRAINS + l.id, rest: 10. }); }
+        if w.mobs.iter().any(|m| m.id == l.owner && lives(m) && blows(w, m) > 1 && { let k = (m.x - l.at.0).hypotenuse(m.y - l.at.1); k > 0.8 && k < d }) { return Some(Want { power, look: Look::Floor(l.at.0, l.at.1), id: GRAINS + l.id, rest: 10. }); }
     }
     // Plates that hang by nothing, before it comes to blows.
     for m in w.mobs.iter().filter(|m| hunts(m) && blows(w, m) > 1 && m.armour() > 0.35) {
@@ -402,6 +404,6 @@ fn mend(h: &Habits, w: &World) -> Option<Want> {
         .chain(w.floor.doors.iter().enumerate().filter(|(k, d)| d.broken || w.building.leaves.iter().any(|l| l.door == *k)).map(|d| d.1.center()))
         .chain(w.floor.opened.iter().map(|k| ((*k as i32 % w.floor.w) as f32 + 0.5, (*k as i32 / w.floor.w) as f32 + 0.5)))
         .chain(w.mobs.iter().filter(|m| lives(m)).map(|m| (m.x, m.y))).filter(|q| far(w, q.0, q.1) < POWER_REACH + 1.).collect();
-    let a = (0..16).map(|k| k as f32 * TAU / 16. - PI).filter(|a| !hurt.iter().any(|q| along(w, *a, q.0, q.1, 1.2).is_some())).min_by(|a, b| ray(&w.floor, p.x, p.y, *a, POWER_REACH).total_cmp(&ray(&w.floor, p.x, p.y, *b, POWER_REACH)))?;
+    let a = (0..16).map(|k| k as f32 * TAU / 16. - PI).filter(|a| !hurt.iter().any(|q| along(w, *a, q.0, q.1, 1.2).is_some())).min_by(|a, b| ray(&w.floor, p.x, p.y, *a, POWER_REACH).against(&ray(&w.floor, p.x, p.y, *b, POWER_REACH)))?;
     Some(Want { power, look: Look::Way(a, -1.2), id: BREAKS, rest: 1. })
 }

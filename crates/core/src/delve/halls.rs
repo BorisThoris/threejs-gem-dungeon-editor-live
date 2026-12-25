@@ -2,6 +2,7 @@
 //! deep and how a room is laid out are three rolls that know nothing of each other but for what will not fit. A bigger room has
 //! no more in it to fight or to take than a smaller one, only more floor, and the cover stands far enough apart to run between.
 
+use gem_matter::same::Alike;
 use super::mission::Mission;
 use super::shapes::{Grid, is_wall, stands};
 use crate::map::{Biome, RoomKind};
@@ -29,8 +30,8 @@ impl Measure {
             // Rooms out of the library are the size they are. What a house is built round has the most room. Every column has as much as the dearest of its rooms cannot do without; what is left over goes by the roll.
             let cut: Vec<bool> = (0..n).map(|c| (0..m.nodes.len()).any(|i| of(i) == c && matches!(m.nodes[i].kind, RoomKind::Normal | RoomKind::Start))).collect();
             let w: Vec<f32> = cut.iter().enumerate().map(|(c, u)| if *u { let r = rng.between(0.25, 1.6); r * r + if heart == Some(c as i32) { 1.2 } else { 0. } } else { 0. }).collect();
-            let (sum, spare) = (w.iter().sum::<f32>().max(0.01), (all - least * used.iter().filter(|u| **u).count() as i32).max(0));
-            w.iter().map(|w| (least + (spare as f32 * w / sum) as i32).min(WIDEST)).collect()
+            let (sum, spare) = (w.iter().sum::<f32>().larger(0.01), (all - least * used.iter().filter(|u| **u).count() as i32).max(0));
+            w.iter().map(|w| (least + (spare as f32 * w / sum) as i32).smaller(WIDEST)).collect()
         };
         Measure { cols: share(&|i| m.nodes[i].cx, ACROSS[d], 13), rows: share(&|i| m.nodes[i].cy, DOWN[d], 11) }
     }
@@ -41,10 +42,10 @@ impl Measure {
 /// A room for a cell: its shape and its measure, and then what stands about in it. `eye`: somebody will be posted in the middle.
 pub fn cut(rng: &mut Rng, biome: Biome, most: (i32, i32), eye: bool, used: &[&'static str]) -> Option<Grid> {
     let small = !eye && rng.chance(0.16);
-    let (mut w, mut h) = if small { (rng.int(LEAST, 11).min(most.0), rng.int(LEAST, 10).min(most.1)) }
+    let (mut w, mut h) = if small { (rng.int(LEAST, 11).smaller(most.0), rng.int(LEAST, 10).smaller(most.1)) }
         else { ((most.0 as f32 * rng.between(0.6, 1.)) as i32, (most.1 as f32 * rng.between(0.6, 1.)) as i32) };
-    (w, h) = (w.max(LEAST), h.max(LEAST));
-    let (short, long, area) = (w.min(h), w.max(h), (w - 2) * (h - 2));
+    (w, h) = (w.larger(LEAST), h.larger(LEAST));
+    let (short, long, area) = (w.smaller(h), w.larger(h), (w - 2) * (h - 2));
     let rock = matches!(biome, Biome::Moss | Biome::Cistern | Biome::Stone);
     let mut fit: Vec<Shape> = vec![];
     if small { fit.push(Shape::Cell); }
@@ -72,7 +73,7 @@ pub fn cut(rng: &mut Rng, biome: Biome, most: (i32, i32), eye: bool, used: &[&'s
 
 /// The same for ground that nobody built on: a cave as big as there is room for.
 pub fn hollow(rng: &mut Rng, biome: Biome, most: (i32, i32), used: &[&'static str]) -> Option<Grid> {
-    if most.0.min(most.1) < 12 { return None; }
+    if most.0.smaller(most.1) < 12 { return None; }
     let names: Vec<&'static str> = names(Shape::Cave).iter().copied().filter(|n| !used.contains(n)).collect();
     if names.is_empty() { return None; }
     let g = Grid::solid(rng.pick(&names), Shape::Cave, most.0.min(30), most.1.min(26));
@@ -113,7 +114,7 @@ fn lay(rng: &mut Rng, mut g: Grid, shape: Shape, biome: Biome) -> Option<Grid> {
         }
         Shape::Gallery => {
             // Worked out lying down, and stood up after if that is how it goes.
-            let (long, wide) = (w.max(h), w.min(h));
+            let (long, wide) = (w.larger(h), w.smaller(h));
             let mut l = Grid::solid(g.name, shape, long, wide);
             let deep = if wide >= 11 { 2 } else { (wide >= 9) as i32 };
             let both = wide - 2 - deep * 2 >= 4;
@@ -174,7 +175,7 @@ fn lay(rng: &mut Rng, mut g: Grid, shape: Shape, biome: Biome) -> Option<Grid> {
             g.dig(all);
             let (bw, bh) = ((w - 2) * rng.int(35, 58) / 100, (h - 2) * rng.int(35, 58) / 100);
             // What is left of either arm has to be more than a passage.
-            let (bw, bh) = (bw.min(w - 7), bh.min(h - 7));
+            let (bw, bh) = (bw.smaller(w - 7), bh.smaller(h - 7));
             g.fill((if rng.chance(0.5) { w - 1 - bw } else { 1 }, if rng.chance(0.5) { h - 1 - bh } else { 1 }, bw, bh), b'#');
         }
         Shape::Nested => {
@@ -246,7 +247,7 @@ pub fn wants(rng: &mut Rng, g: &mut Grid) {
     let mut at = floor(g);
     rng.shuffle(&mut at);
     let rim = |g: &Grid, p: &(i32, i32)| (0..9).filter(|k| is_wall(g.at(p.0 + k % 3 - 1, p.1 + k / 3 - 1))).count() as i32;
-    at.sort_by_key(|p| -rim(g, p) - (p.0 - g.w / 2).abs().max((p.1 - g.h / 2).abs()) / 3);
+    at.sort_by_key(|p| -rim(g, p) - (p.0 - g.w / 2).abs().larger((p.1 - g.h / 2).abs()) / 3);
     let mut prizes: Vec<(i32, i32)> = vec![];
     for c in b"$$c" {
         // Not where a doorway's first two steps might be, unless that is all there is.

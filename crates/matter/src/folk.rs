@@ -1,6 +1,8 @@
 //! The few who live above. One rig like everybody's; what tells them apart is what they wear and what they work with.
 //! `Kneel` is whatever each of them does all day; `Down` is hurt, and sitting where it happened.
 
+use crate::same::Same;
+use crate::same::Alike;
 use crate::palette::*;
 use crate::rig::*;
 use crate::sdf::*;
@@ -10,10 +12,10 @@ use std::f32::consts::TAU;
 const DARK: Mat = mat(BLACK).flat(0.2);
 
 fn moves(f: Figure, act: Act, t: f32) -> Pose {
-    let s = (t * TAU).sin();
+    let s = (t * TAU).sine();
     let i = Pose { root: v(0., 0., -0.02 + 0.012 * s), head: (0.02 + 0.02 * s, 0.10 * s, 0.), foot: [v(0., -0.02, 0.), v(-0.03, 0.03, 0.)], sway: (0., 0.02 * s), t, ..REST_POSE };
     match act {
-        Act::Walk => Pose { hand: [v(0.10, -0.12, -0.30), v(0.14 + 0.08 * (t * TAU).cos(), 0.10, -0.30)], aim: v(0.6, 0., -0.8), ..gait(t, 0.24, 0.12, 0.03, 0.06) },
+        Act::Walk => Pose { hand: [v(0.10, -0.12, -0.30), v(0.14 + 0.08 * (t * TAU).cosine(), 0.10, -0.30)], aim: v(0.6, 0., -0.8), ..gait(t, 0.24, 0.12, 0.03, 0.06) },
         Act::Stagger => Pose { root: v(-0.10, 0., -0.08), lean: (-0.35, 0.15 * s), head: (-0.3, 0.2, 0.2 * s), hand: [v(0.24, -0.24, 0.10), v(0.24, 0.24, 0.10)], ..i },
         // Sat down against whatever is there, a hand to where it hurts.
         Act::Down | Act::Dead => Pose { root: v(-0.05, 0., -0.24), lean: (0.38 + 0.03 * s, 0.10), head: (0.35, 0., 0.12), foot: [v(0.26, -0.05, 0.), v(0.16, 0.05, 0.)], hand: [v(0.24, 0.12, -0.20), v(0.20, 0.10, -0.32)], ..i },
@@ -21,7 +23,7 @@ fn moves(f: Figure, act: Act, t: f32) -> Pose {
         Act::Kneel => match f {
             // Up slowly, down at once, and it lies a moment.
             Figure::Smith => {
-                let up = if t < 0.62 { smooth(0., 0.62, t) } else { 1. - ((t - 0.62) / 0.08).min(1.) };
+                let up = if t < 0.62 { smooth(0., 0.62, t) } else { 1. - ((t - 0.62) / 0.08).smaller(1.) };
                 Pose { root: v(0.02, 0., -0.05 - 0.03 * (1. - up)), lean: (0.36 - 0.24 * up, 0.), twist: 0.25 * up - 0.1, head: (0.28, 0., 0.), hand: [v(0.30, 0.02, -0.24), v(0.26 - 0.14 * up, 0.02, -0.16 + 0.42 * up)], aim: v(1. - 0.9 * up, 0., 0.1 + 0.9 * up), edge: v(0., 0., -1.), ..i }
             }
             Figure::Lamplighter => Pose { root: v(0., 0., -0.20), lean: (0.62 + 0.05 * s, 0.), head: (0.30, 0.1 * s, 0.), foot: [v(0.14, -0.03, 0.), v(-0.12, 0.05, 0.)], hand: [v(0.24, -0.02, -0.30), v(0.28 + 0.05 * s, 0., -0.34 + 0.05 * s)], ..i },
@@ -47,7 +49,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
 pub fn chin(f: Figure) -> f32 {
     let mut parts = vec![];
     crate::pose(f, Act::Idle, 0., &mut parts);
-    crate::plan(f).slots.iter().filter(|s| s.zone == Zone::Head).map(|s| parts[s.part as usize].put(s.at).2).fold(f32::MAX, f32::min)
+    crate::plan(f).slots.iter().filter(|s| s.zone == Zone::Head).map(|s| parts[s.part as usize].put(s.at).2).fold(f32::MAX, Alike::smaller)
 }
 
 /// A face as it is painted, from the brows down, as somebody in front of it sees it: a letter for every mark, 32 to the unit.
@@ -62,7 +64,7 @@ fn face(m: &mut Model, skin: [u32; 3], brow: u32, iris: u32, rows: &[&str]) {
             'h' => skin[0], 'd' => skin[1], 'l' => skin[2], _ => continue,
         };
         let q = v(0., y / r.1, (z - c.2) / r.2);
-        let x = (1. - q.1 * q.1 - q.2 * q.2).max(0.05).sqrt();
+        let x = (1. - q.1 * q.1 - q.2 * q.2).larger(0.05).sqrt();
         m.dot(v(c.0 + x * r.0, y, z), v(x / r.0, q.1 / r.1, q.2 / r.2).norm(), rgb, 0.).wide(1);
     } }
 }

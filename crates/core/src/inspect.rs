@@ -1,6 +1,8 @@
 //! What is this made of? Follows a line of sight to the first grain, puddle or flame on it and says everything the rules
 //! know about it. For tools: nothing in the game asks.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::props::stand;
 use crate::state::*;
 pub use gem_matter::bank::AIR;
@@ -55,7 +57,7 @@ fn boxes(f: Figure) -> &'static [(V, V)] {
     BOXES[f as usize].get_or_init(|| {
         let p = plan(f);
         let mut all = vec![(V(f32::MAX, f32::MAX, f32::MAX), V(f32::MIN, f32::MIN, f32::MIN)); p.parts];
-        for s in &p.slots { let (a, b) = &mut all[s.part as usize]; (*a, *b) = (V(a.0.min(s.at.0), a.1.min(s.at.1), a.2.min(s.at.2)), V(b.0.max(s.at.0), b.1.max(s.at.1), b.2.max(s.at.2))); }
+        for s in &p.slots { let (a, b) = &mut all[s.part as usize]; (*a, *b) = (V(a.0.smaller(s.at.0), a.1.smaller(s.at.1), a.2.smaller(s.at.2)), V(b.0.larger(s.at.0), b.1.larger(s.at.1), b.2.larger(s.at.2))); }
         all.into_iter().map(|(a, b)| if a.0 > b.0 { (V::default(), V(-1., -1., -1.)) } else { ((a + b) * 0.5, (b - a) * 0.5) }).collect()
     })
 }
@@ -73,8 +75,8 @@ impl World {
     pub fn look(&self, eye: V, dir: V, most: f32) -> Option<Look> { self.looks(eye, dir, most, true) }
     /// The same. `skips`: a part the line cannot hit is not asked grain by grain, which changes nothing but the time it takes.
     fn looks(&self, eye: V, dir: V, most: f32, skips: bool) -> Option<Look> {
-        let wall = crate::nav::ray(&self.floor, eye.0, eye.1, dir.1.atan2(dir.0), most) / dir.0.hypot(dir.1).max(0.05);
-        let mut most = most.min(wall);
+        let wall = crate::nav::ray(&self.floor, eye.0, eye.1, dir.1.arctangent2(dir.0), most) / dir.0.hypotenuse(dir.1).larger(0.05);
+        let mut most = most.smaller(wall);
         let mut best: Option<Look> = None;
         let blank = |what, far: f32, stuff| Look { what, far, at: eye + dir * far, stuff, zone: None, worn: false, heat: 0., degrees: AIR, brittle: false, figure: None, left: (0, 0), held_by: (0, 0), able: vec![], armour: 0., deep: 0. };
         // How far along the line a grain is, if the line goes through it.
@@ -89,7 +91,7 @@ impl World {
             if !on.contains(&true) { return; }
             let p = plan(f);
             let there = |i: usize| b.skin.is_empty() || b.skin[i].held;
-            let first = p.slots.iter().enumerate().filter(|(i, s)| on[s.part as usize] && there(*i)).filter_map(|(i, s)| hit(parts[s.part as usize].put(s.at), GRAIN_R).filter(|k| k < most).map(|k| (k, i))).min_by(|a, b| a.0.total_cmp(&b.0));
+            let first = p.slots.iter().enumerate().filter(|(i, s)| on[s.part as usize] && there(*i)).filter_map(|(i, s)| hit(parts[s.part as usize].put(s.at), GRAIN_R).filter(|k| k < most).map(|k| (k, i))).min_by(|a, b| a.0.against(&b.0));
             let Some((k, i)) = first else { return };
             *most = k;
             let s = &p.slots[i];
@@ -122,7 +124,7 @@ impl World {
         Some(l)
     }
     /// The same from the player's own eye.
-    pub fn look_from(&self, pitch: f32) -> Option<Look> { let ((s, c), (up, flat)) = (self.player.face.sin_cos(), pitch.sin_cos()); self.look(V(self.player.x, self.player.y, crate::tuning::EYE_H), V(c * flat, s * flat, up), 12.) }
+    pub fn look_from(&self, pitch: f32) -> Option<Look> { let ((s, c), (up, flat)) = (self.player.face.sine_cosine(), pitch.sine_cosine()); self.look(V(self.player.x, self.player.y, crate::tuning::EYE_H), V(c * flat, s * flat, up), 12.) }
 }
 
 #[cfg(test)]
@@ -147,7 +149,7 @@ mod tests {
                 let a = k as f32 * 2.399 + beat as f32;
                 let up = ((k * 7 % 200) as f32 / 100. - 1.) * 1.2;
                 let eye = V(5.5 + (k * 13 % 70) as f32 / 10., 6.5 + (k * 29 % 40) as f32 / 10., 0.1 + (k * 17 % 15) as f32 / 10.);
-                let dir = V(a.cos() * up.cos(), a.sin() * up.cos(), up.sin());
+                let dir = V(a.cosine() * up.cosine(), a.sine() * up.cosine(), up.sine());
                 let (new, old) = (w.looks(eye, dir, 12., true), w.looks(eye, dir, 12., false));
                 assert_eq!(format!("{new:?}"), format!("{old:?}"), "from {eye:?} along {dir:?}");
                 match new.map(|l| l.what) { Some(What::Mob(_)) => hits[0] += 1, Some(What::Prop(_)) => hits[1] += 1, Some(What::Lost(_)) => hits[2] += 1, _ => hits[3] += 1 }

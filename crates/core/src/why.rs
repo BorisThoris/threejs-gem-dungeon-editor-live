@@ -2,6 +2,7 @@
 //! few places in the rules that know something no event says, and by looking at every body before and after. It also times
 //! the parts of a step. Nothing asks it anything: with it or without it a world does the same, and a run has none.
 
+use gem_matter::same::Same;
 use crate::state::*;
 use crate::tuning::{able::{BEATS, BLIND, UNARMED}, ether::ENOUGH, minds::{CRAWLS, FLIES}};
 use crate::map::MobKind;
@@ -97,7 +98,7 @@ impl World {
                 let steps: &[(f32, &str)] = match c { Can::See => &[(BLIND, "is blind")], Can::Walk => &[(CRAWLS, "crawls"), (LIMPS, "limps")], Can::Strike => &[(UNARMED, "cannot strike")], Can::Fly => &[(FLIES, "cannot fly")], Can::Grip => &[(f32::MIN_POSITIVE, "cannot hold a thing")], Can::Claw => &[], Can::Talk => &[(f32::MIN_POSITIVE, "cannot talk")] };
                 let Some((_, what)) = steps.iter().find(|s| can[k] < s.0) else { if had[k] < steps.last().map_or(0., |s| s.0) { y.say(self.time, format!("{} is whole enough again to {}", creature(m.kind), c.name())); } continue };
                 if steps.iter().find(|s| had[k] < s.0).is_some_and(|s| s.1 == *what) { continue; }
-                let worst = organs.iter().filter(|o| o.can == *c).flat_map(|o| o.of.iter().copied()).min_by(|a, b| m.body.share(*a).total_cmp(&m.body.share(*b)));
+                let worst = organs.iter().filter(|o| o.can == *c).flat_map(|o| o.of.iter().copied()).min_by(|a, b| m.body.share(*a).against(&m.body.share(*b)));
                 y.say(self.time, match worst { Some(z) => format!("{} {} {:.0}%: {what}", creature(m.kind), crate::bench::ZONES[z as usize], m.body.share(z) * 100.), None => format!("{} {what}", creature(m.kind)) });
             }
         }

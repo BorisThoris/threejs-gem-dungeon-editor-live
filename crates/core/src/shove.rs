@@ -2,6 +2,7 @@
 //! Straight on it is as strong as it was ever said to be, round a corner it comes from the corner and has lost some there, and behind a
 //! wall there is nothing. What it moves or breaks asks this; what comes of it follows from the weight and the strength of each.
 
+use gem_matter::same::Same;
 use crate::state::*;
 use crate::tuning::shove::{CORNER, NEAR};
 
@@ -25,7 +26,7 @@ impl World {
         // The nearest first. There are never more than a few dozen, so they are simply looked through.
         let mut k = 0;
         while k < felt.len() {
-            let near = (k..felt.len()).min_by(|a, b| felt[*a].far.total_cmp(&felt[*b].far)).unwrap_or(k);
+            let near = (k..felt.len()).min_by(|a, b| felt[*a].far.against(&felt[*b].far)).unwrap_or(k);
             felt.swap(k, near);
             let me = felt[k];
             k += 1;
@@ -39,11 +40,11 @@ impl World {
                 let (from, before, left) = if straight { (me.from, me.before, me.left) } else {
                     // It turns at the corner itself: that of this tile by which the way on is the shortest.
                     let sees = |c: (f32, f32)| crate::nav::clear(f, me.from.0, me.from.1, c.0, c.1, false) && crate::nav::clear(f, c.0, c.1, p.0, p.1, false);
-                    let long = |c: (f32, f32)| (c.0 - me.from.0).hypot(c.1 - me.from.1) + (p.0 - c.0).hypot(p.1 - c.1);
-                    let turn = [(-NEAR, -NEAR), (NEAR, -NEAR), (-NEAR, NEAR), (NEAR, NEAR)].map(|o| (here.0 + o.0, here.1 + o.1)).into_iter().filter(|c| sees(*c)).min_by(|a, b| long(*a).total_cmp(&long(*b))).unwrap_or(here);
-                    (turn, me.before + (turn.0 - me.from.0).hypot(turn.1 - me.from.1), me.left * CORNER)
+                    let long = |c: (f32, f32)| (c.0 - me.from.0).hypotenuse(c.1 - me.from.1) + (p.0 - c.0).hypotenuse(p.1 - c.1);
+                    let turn = [(-NEAR, -NEAR), (NEAR, -NEAR), (-NEAR, NEAR), (NEAR, NEAR)].map(|o| (here.0 + o.0, here.1 + o.1)).into_iter().filter(|c| sees(*c)).min_by(|a, b| long(*a).against(&long(*b))).unwrap_or(here);
+                    (turn, me.before + (turn.0 - me.from.0).hypotenuse(turn.1 - me.from.1), me.left * CORNER)
                 };
-                let far = before + (p.0 - from.0).hypot(p.1 - from.1);
+                let far = before + (p.0 - from.0).hypotenuse(p.1 - from.1);
                 // A tile is felt as soon as the nearest of it is.
                 if far > reach + 0.75 { continue; }
                 let new = Felt { tile: to, from, before, left, far, ends };
@@ -63,7 +64,7 @@ impl Shove {
         let tile = x.floor() as i32 + y.floor() as i32 * self.w;
         let q = self.felt.iter().find(|q| q.tile == tile)?;
         let (dx, dy) = (x - q.from.0, y - q.from.1);
-        let d = dx.hypot(dy);
+        let d = dx.hypotenuse(dy);
         let hard = (1. - (q.before + d) / self.reach) * q.left;
         (hard > 0.).then(|| Push { hard, way: if d < 0.01 { (1., 0.) } else { (dx / d, dy / d) } })
     }
@@ -89,7 +90,7 @@ mod tests {
         let s = w.shove(9.5, 7.5, BOMB_RADIUS);
         for (x, y) in [(9.5, 7.5), (10.9, 7.7), (8.2, 6.1), (9.4, 5.2)] {
             let p = s.on(x, y).expect("it gets there");
-            assert!((p.hard - (1. - (x - 9.5f32).hypot(y - 7.5) / BOMB_RADIUS)).abs() < 1e-4, "{p:?} at {x} {y}");
+            assert!((p.hard - (1. - (x - 9.5f32).hypotenuse(y - 7.5) / BOMB_RADIUS)).abs() < 1e-4, "{p:?} at {x} {y}");
         }
         assert!(s.on(9.5, 7.5 - BOMB_RADIUS - 0.1).is_none());
     }

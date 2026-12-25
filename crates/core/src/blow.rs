@@ -1,5 +1,7 @@
 //! How a blow is told of, for whoever hears it: what it met, what it was of, and its energy.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::data::Weapon;
 use crate::ether::Cut;
 use crate::state::{Mob, World};
@@ -19,7 +21,7 @@ impl Met {
 }
 /// The energy of something of that weight, in grains of stone, at that speed, in tiles a second: 0 a thrown pebble, 1 an axe swung with
 /// both hands. The ear goes by how many times as much it is.
-pub fn energy(weight: f32, speed: f32) -> f32 { ((weight * speed * speed).max(1.).log2() * LOUDER - FAINT).clamp(LEAST, 1.) }
+pub fn energy(weight: f32, speed: f32) -> f32 { ((weight * speed * speed).larger(1.).logarithm2() * LOUDER - FAINT).clamp(LEAST, 1.) }
 
 /// What a weapon weighs, in grains of stone, and what it strikes with, worked out from its figure.
 fn weighed(w: Weapon) -> (f32, Stuff) {
@@ -39,7 +41,7 @@ impl World {
             _ if mine => {
                 let (weight, by) = p.found().map_or_else(|| weighed(p.weapon), |k| k.weighs());
                 // Round as far as its arc, or straight out, in the time it takes to come.
-                let way = w.reach * (2. * w.arc.to_radians()).max(1.);
+                let way = w.reach * (2. * w.arc.to_radians()).larger(1.);
                 (by, energy(weight * self.heft(), way / (w.windup + COMES)))
             }
             Cut::None => (Stuff::Flesh, HAND),

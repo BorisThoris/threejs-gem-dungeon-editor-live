@@ -1,6 +1,8 @@
 //! The lie of the country over the dungeon, before anybody built on it: how high it is at a point, and where its hills, its valley and
 //! its falling water are. `land.rs` builds on it and makes tiles of it; who else needs a place takes it from here.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ravine;
 use crate::land::{H, SLOPE, TOWER_H, W, YARD_H, lumps, smooth};
 
@@ -39,7 +41,7 @@ pub(crate) fn along(at: (f32, f32), line: &[(f32, f32)]) -> (f32, f32) {
     for (k, p) in line.windows(2).enumerate() {
         let (d, q) = ((p[1].0 - p[0].0, p[1].1 - p[0].1), (at.0 - p[0].0, at.1 - p[0].1));
         let t = ((d.0 * q.0 + d.1 * q.1) / (d.0 * d.0 + d.1 * d.1)).clamp(0., 1.);
-        let off = (q.0 - d.0 * t).hypot(q.1 - d.1 * t);
+        let off = (q.0 - d.0 * t).hypotenuse(q.1 - d.1 * t);
         if off < best.0 { best = (off, k as f32 + t); }
     }
     best
@@ -53,22 +55,22 @@ pub fn on_shelf(x: i32, y: i32) -> bool { (SHELF.0..SHELF.0 + SHELF.2).contains(
 /// `lake` counts from its middle, 1 at the shore; `inland` is tiles from the sea.
 pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
     let at = (x as f32 + 0.5, y as f32 + 0.5);
-    if on_shelf(x, y) { return BED[1] + 0.1 * (14. - y as f32).max(0.) + 0.25 * ((at.0 - 77.).abs() - 1.).max(0.); }
-    let far = |p: (f32, f32)| (at.0 - p.0).hypot(at.1 - p.1);
+    if on_shelf(x, y) { return BED[1] + 0.1 * (14. - y as f32).larger(0.) + 0.25 * ((at.0 - 77.).abs() - 1.).larger(0.); }
+    let far = |p: (f32, f32)| (at.0 - p.0).hypotenuse(at.1 - p.1);
     let roll = |salt: u32, size: f32| lumps(seed ^ salt, x, y, size) - 0.5;
     let mut h = 1.5 + 1.5 * roll(5, 11.) + 1.3 * roll(12, 19.) + 2.6 * smooth((34. - at.1) / 24.);
     // The yard on its shoulder, and the watch hill over it.
-    let (a, b) = ((46. - at.0).max(at.0 - 66.).max(0.), (36. - at.1).max(at.1 - 62.).max(0.));
-    h = over(h, YARD_H - 0.3 * (a.hypot(b) - 0.5).max(0.), 0.8);
-    h = over(h, TOWER_H - (SLOPE - 0.05) * (far((56., 17.)) - 6.5).max(0.) - 0.6 * roll(13, 6.) * smooth((far((56., 17.)) - 7.) / 4.), 1.);
+    let (a, b) = ((46. - at.0).larger(at.0 - 66.).larger(0.), (36. - at.1).larger(at.1 - 62.).larger(0.));
+    h = over(h, YARD_H - 0.3 * (a.hypotenuse(b) - 0.5).larger(0.), 0.8);
+    h = over(h, TOWER_H - (SLOPE - 0.05) * (far((56., 17.)) - 6.5).larger(0.) - 0.6 * roll(13, 6.) * smooth((far((56., 17.)) - 7.) / 4.), 1.);
     // West of it a long ridge with a saddle where the road goes over, and another in the north-east.
     let (off, k) = along(at, &[(32., 41.), (35., 52.), ELDERS[0]]);
-    h = over(h, 4.3 - 1.5 * smooth(1. - (at.1 - 51.).abs() / 6.) - (SLOPE - 0.05) * (off - 1.2 - 1.8 * smooth(k - 1.)).max(0.), 0.8);
-    h = over(h, 6. - (SLOPE - 0.03) * (along(at, &[(65., 19.), ELDERS[1], (67., 30.)]).0 - 2.).max(0.), 0.7);
-    h = over(h, 2.7 - 0.25 * (far(ELDERS[2]) - 3.).max(0.), 0.6);
+    h = over(h, 4.3 - 1.5 * smooth(1. - (at.1 - 51.).abs() / 6.) - (SLOPE - 0.05) * (off - 1.2 - 1.8 * smooth(k - 1.)).larger(0.), 0.8);
+    h = over(h, 6. - (SLOPE - 0.03) * (along(at, &[(65., 19.), ELDERS[1], (67., 30.)]).0 - 2.).larger(0.), 0.7);
+    h = over(h, 2.7 - 0.25 * (far(ELDERS[2]) - 3.).larger(0.), 0.6);
     for p in DIPS { h -= 0.7 * smooth(1.4 - far(p) / 2.6); }
     // Low and even, where something is to lie.
-    let even = |h: f32, to: f32, (l, t, r, b): (f32, f32, f32, f32)| { let d = (l - at.0).max(at.0 - r).max(0.).hypot((t - at.1).max(at.1 - b).max(0.)); h + (to - h) * smooth(1. - d / 6.) };
+    let even = |h: f32, to: f32, (l, t, r, b): (f32, f32, f32, f32)| { let d = (l - at.0).larger(at.0 - r).larger(0.).hypotenuse((t - at.1).larger(at.1 - b).larger(0.)); h + (to - h) * smooth(1. - d / 6.) };
     h = even(h, 1.6, (73., 59., 85., 67.));
     h = even(h, 0.9, (27., 70., 42., 80.));
     h = even(h, 0.6, (45., 69., 55., 78.));
@@ -81,7 +83,7 @@ pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
     let i = (k as usize).min(2);
     let bed = BED[i + 2] + (BED[i + 3] - BED[i + 2]) * (k - i as f32);
     let basin = far(STREAM[2]);
-    h = under(h, bed + 0.3 + (SLOPE - 0.05) * (off - 1.8).max(0.) + 0.3 * roll(14, 4.), 0.5);
+    h = under(h, bed + 0.3 + (SLOPE - 0.05) * (off - 1.8).larger(0.) + 0.3 * roll(14, 4.), 0.5);
     if off < 1.05 { h = bed; }
     // Water lands in front of the hollow, and beside that one gets in with dry feet.
     if basin < 3.6 && at.1 < 17. && at.0 > 76. { return if at.0 > 78. { BEHIND_H - 0.3 * (at.1 - 15.5) } else { BEHIND_H - 0.35 }; }

@@ -8,6 +8,7 @@
 //! Where something is goes by whole numbers alone, so it is the same everywhere. Places are in quarters of a tile, as east, south and
 //! up in the country; inside, everything is in 64ths. What is built or dug is for whoever asks first to know.
 
+use gem_matter::same::Alike;
 use crate::land::Soil;
 use crate::rng::Rng;
 use crate::tuning::layers::*;
@@ -98,7 +99,7 @@ impl Layers {
         // No foot moves by more than a quarter of the thinner bed beside it, so none gets past the next.
         let feet = std::array::from_fn(|k| {
             let thick = |k: usize| BEDS[k].1 - if k == 0 { 0 } else { BEDS[k - 1].1 };
-            BEDS[k].1 + wave(self.salt ^ (16 + k as u32), x, y, FEET) * (thick(k).min(if k + 1 < BEDS.len() { thick(k + 1) } else { thick(k) }) / 4) / ONE
+            BEDS[k].1 + wave(self.salt ^ (16 + k as u32), x, y, FEET) * (thick(k).smaller(if k + 1 < BEDS.len() { thick(k + 1) } else { thick(k) }) / 4) / ONE
         });
         Over { of: self, x, y, lies: tilt + fold, feet }
     }

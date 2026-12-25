@@ -7,6 +7,7 @@
 //! Nothing is worked out until something is taken away or struck, and only in that room; then it is a few rounds a step, in
 //! the same order always, until it lies still again.
 
+use gem_matter::same::Alike;
 use crate::building::Fall;
 use crate::map::*;
 use crate::state::*;
@@ -39,9 +40,9 @@ impl Lies { pub const KINDS: usize = 3; }
 impl Bay {
     /// How many times what it weighs itself is on it, with that.
     pub(crate) fn laden(&self) -> f32 { if self.gone { 0. } else { self.heft as f32 / BAY as f32 } }
-    pub(crate) fn rots(&mut self, share: f32) { self.bears = (self.bears as f32 * share).max(1.) as i32; }
+    pub(crate) fn rots(&mut self, share: f32) { self.bears = (self.bears as f32 * share).larger(1.) as i32; }
     /// Something heavy came down on it.
-    pub(crate) fn struck(&mut self, by: f32) { self.shaken = (self.shaken + by / grains(self.bears)).min(SHAKEN_MOST); }
+    pub(crate) fn struck(&mut self, by: f32) { self.shaken = (self.shaken + by / grains(self.bears)).smaller(SHAKEN_MOST); }
     /// How much of what it bears is asked of it. Over 1 it is going.
     pub fn share(&self) -> f32 { if self.gone { 0. } else { self.bends as f32 / self.bears as f32 + self.shaken } }
 }
@@ -57,7 +58,7 @@ impl Board {
     /// How far it may be bent. Under planks run joists, and stone is laid in a bow, where it is pressed and not pulled.
     fn bears(&self) -> f32 {
         let (pressed, pulled) = self.stuff.holds(self.heat, self.frail);
-        JOISTS * pulled.max(pressed * BOWED) * self.deep() * self.deep() / 6. * self.left
+        JOISTS * pulled.larger(pressed * BOWED) * self.deep() * self.deep() / 6. * self.left
     }
 }
 /// One of the things a roof stands on.
@@ -111,7 +112,7 @@ impl Frame {
         f_.rounds(SETTLES, QUIET);
         let n = f_.bays.iter().filter(|b| !b.gone).count().max(1) as f32;
         let mean = f_.bays.iter().map(|b| b.bends as f32).sum::<f32>() / n;
-        for b in &mut f_.bays { b.bears = (MARGIN * (b.bends as f32 * (1. - EVEN) + mean * EVEN)).max(1.) as i32; }
+        for b in &mut f_.bays { b.bears = (MARGIN * (b.bends as f32 * (1. - EVEN) + mean * EVEN)).larger(1.) as i32; }
         // What wants shoring up was never good for much, but for no more than once.
         let mut shored = vec![false; f_.bays.len()];
         for k in 0..f_.posts.len() {
@@ -119,7 +120,7 @@ impl Frame {
             f_.posts[k].built_for = f_.bays[bay].bends.max(1) as f32 * PILLAR;
             if f.things[thing].kind != ThingKind::Post { continue; }
             let (x, y) = ((f_.bays[bay].tile % w) as i32, (f_.bays[bay].tile / w) as i32);
-            for (b, was) in f_.bays.iter_mut().zip(&mut shored) { if ((b.tile % w) as i32 - x).abs().max(((b.tile / w) as i32 - y).abs()) <= 1 && !std::mem::replace(was, true) { b.bears = (b.bears as f32 * SHORED).max(1.) as i32; } }
+            for (b, was) in f_.bays.iter_mut().zip(&mut shored) { if ((b.tile % w) as i32 - x).abs().larger(((b.tile / w) as i32 - y).abs()) <= 1 && !std::mem::replace(was, true) { b.bears = (b.bears as f32 * SHORED).larger(1.) as i32; } }
         }
         f_.still = true;
         f_
@@ -156,11 +157,11 @@ impl Frame {
         let mut worst: Option<(f32, usize, bool)> = None;
         for b in &mut self.bays {
             let over = b.share() - 1.;
-            b.shaken = (b.shaken - SHAKES_OUT * secs).max(0.);
+            b.shaken = (b.shaken - SHAKES_OUT * secs).larger(0.);
             if over <= 0. { b.over = 0.; continue; }
             let first = b.over == 0.;
             b.over += secs;
-            if (first || b.over > FINDS + (SLOW / over).min(SLOWEST)) && worst.is_none_or(|w| over > w.0) { worst = Some((over, b.tile, first)); }
+            if (first || b.over > FINDS + (SLOW / over).smaller(SLOWEST)) && worst.is_none_or(|w| over > w.0) { worst = Some((over, b.tile, first)); }
         }
         worst.map(|w| (w.1, w.2))
     }
@@ -209,7 +210,7 @@ impl World {
     pub(crate) fn frame_cut(&mut self, thing: usize, left: f32, asked: f32) {
         for f in &mut self.building.frames {
             let Some(k) = f.posts.iter().position(|p| p.thing == thing) else { continue };
-            let bears = f.bears(&f.posts[k]).max(0.01);
+            let bears = f.bears(&f.posts[k]).larger(0.01);
             let p = &mut f.posts[k];
             (p.left, p.asked) = (left.clamp(0.05, 1.), asked / bears);
             f.still = false;
@@ -258,7 +259,7 @@ impl World {
                 if let Some(n) = self.floor.walls.kept(tile) { *on[n].get_or_insert(0) += b.bends as i64 * b.joins[d] as i64 / JOINT as i64; }
             }
         }
-        on.into_iter().map(|on| on.map(|on| on.min(i32::MAX as i64) as i32)).collect()
+        on.into_iter().map(|on| on.map(|on| on.smaller(i32::MAX as i64) as i32)).collect()
     }
     /// So much of a kind lies on the roof over a tile, all in all and in `sum`'s units: whatever stands under it bears that too.
     /// Less than a hundredth more or less of what a bay weighs is not worth a word.
@@ -295,7 +296,7 @@ impl World {
         for b in &mut f.bays {
             let (dx, dy) = ((b.tile % w) as f32 + 0.5 - x, (b.tile / w) as f32 + 0.5 - y);
             let d = (dx * dx + dy * dy).sqrt();
-            if d < r { b.shaken = (b.shaken + by * (1. - d / r)).min(SHAKEN_MOST); }
+            if d < r { b.shaken = (b.shaken + by * (1. - d / r)).smaller(SHAKEN_MOST); }
         }
         f.still = false;
     }
@@ -305,7 +306,7 @@ impl World {
         if !self.building.rests.iter().any(|q| q.load == Load::Roof) { return; }
         let Some(k) = self.frame_at(tile) else { return };
         let f = &mut self.building.frames[k];
-        if let Some(b) = f.bays.iter_mut().find(|b| b.tile == tile && !b.gone) { b.shaken = (b.shaken + by).min(SHAKEN_MOST); f.still = false; }
+        if let Some(b) = f.bays.iter_mut().find(|b| b.tile == tile && !b.gone) { b.shaken = (b.shaken + by).smaller(SHAKEN_MOST); f.still = false; }
     }
 
     /// So much has been picked out of the bay over a tile: it bears less from now on. Says whether there is one that could give.
@@ -314,7 +315,7 @@ impl World {
         let Some(k) = self.frame_at(tile) else { return false };
         let f = &mut self.building.frames[k];
         let Some(b) = f.bays.iter_mut().find(|b| b.tile == tile && !b.gone) else { return false };
-        (b.bears, f.still) = ((b.bears as f32 / (1. + by)).max(1.) as i32, false);
+        (b.bears, f.still) = ((b.bears as f32 / (1. + by)).larger(1.) as i32, false);
         true
     }
 
@@ -330,7 +331,7 @@ impl World {
             for k in 0..f.bays.len() {
                 if f.bays[k].gone { continue; }
                 let b = &mut f.bays[k];
-                if b.shaken > 0. { b.shaken = (b.shaken - SHAKES_OUT * DT).max(0.); busy = true; }
+                if b.shaken > 0. { b.shaken = (b.shaken - SHAKES_OUT * DT).larger(0.); busy = true; }
                 let over = b.share() - 1.;
                 if over <= 0. { b.over = 0.; continue; }
                 busy = true;
@@ -341,11 +342,11 @@ impl World {
                 if self.building.falls.iter().any(|q| q.load == Load::Bay(b.tile)) { continue; }
                 // It gives no warning unless it would come down: with the weight where that ends up, and what shook it gone by.
                 let ends = ends.get_or_insert_with(|| { let mut g = f.clone(); g.rounds(SETTLES, QUIET); g });
-                let over = |secs: f32| Bay { shaken: (b.shaken - SHAKES_OUT * secs).max(0.), ..ends.bays[k] }.share() - 1.;
+                let over = |secs: f32| Bay { shaken: (b.shaken - SHAKES_OUT * secs).larger(0.), ..ends.bays[k] }.share() - 1.;
                 let soon = over(ROOF_WARNS);
                 if soon <= SURELY { continue; }
                 // Far over it goes as soon as is fair; a little over it takes its time.
-                let slow = (SLOW / soon).min(SLOWEST);
+                let slow = (SLOW / soon).smaller(SLOWEST);
                 let at = self.time + ROOF_WARNS + if over(ROOF_WARNS + slow) > SURELY { slow } else { 0. };
                 let first = !self.building.falls.iter().any(|q| matches!(q.load, Load::Bay(_)));
                 let (x, y) = ((b.tile % w) as f32 + 0.5, (b.tile / w) as f32 + 0.5);
@@ -431,7 +432,7 @@ mod tests {
     use super::*;
     const W: usize = 40;
     fn bridge(n: usize, stuff: Stuff, f: impl Fn(usize) -> f32) -> Vec<Board> { (0..n).map(|k| Board { tile: 5 * W + 5 + k, stuff, thick: 0.25, left: 1., heat: 0, frail: 0, rests: [k == 0, k == n - 1, false, false], lies: false, load: f(k) }).collect() }
-    fn most(b: &[Board]) -> f32 { Frame::over(W, b).bays.iter().map(Bay::share).fold(0., f32::max) }
+    fn most(b: &[Board]) -> f32 { Frame::over(W, b).bays.iter().map(Bay::share).fold(0., Alike::larger) }
     /// What the Vagrant weighs as they come down, about: see `heft`.
     const BODY: f32 = 5700.;
 

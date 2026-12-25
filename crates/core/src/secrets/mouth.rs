@@ -2,6 +2,8 @@
 //! for what it keeps it lets fall ether, until it has no more to give. It likes a quality and never a name, so whoever has
 //! understood what one wants knows what else will do. It hums as that would ring, and what it refused lies at its foot.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use super::*;
 use crate::building::Chip;
 use crate::ether::Mind;
@@ -46,7 +48,7 @@ impl World {
         let mut all = faces(&self.floor, &self.building.weak, |k| matches!(k, RoomKind::Normal | RoomKind::Treasure));
         rng.shuffle(&mut all);
         let s = &self.secrets;
-        let far = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());
+        let far = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().larger((a.1 - b.1).abs());
         let Some(a) = all.into_iter().find(|a| !busy.contains(&a.room) && !self.wondrous(a.room) && s.hollows.iter().all(|h| far(h.seam, a.wall) >= APART)
             && s.seams.iter().all(|t| { let t = &self.floor.things[t.thing]; far((t.x.floor() as i32, t.y.floor() as i32), a.wall) > 2 })) else { return };
         let likes = *rng.pick(&Likes::ALL);
@@ -72,7 +74,7 @@ impl World {
         // It gives nothing for nothing, and once it has nothing it is a crack.
         if m.purse <= 0. { return; }
         let (c, o) = (m.lip(), (m.out.0 as f32, m.out.1 as f32));
-        let near = (self.player.x - c.0).hypot(self.player.y - c.1);
+        let near = (self.player.x - c.0).hypotenuse(self.player.y - c.1);
         if near < HEARD && self.time - m.hums > HUMS_EVERY {
             m.hums = self.time;
             self.events.push(Event { kind: Ev::Hum, x: c.0, y: c.1, h: 0.5, n: m.like as usize as f32, ..Default::default() });
@@ -81,7 +83,7 @@ impl World {
         while k < self.grains.len() && ate < GULP {
             let g = &self.grains[k];
             // What is worth something is on its way to somebody already.
-            if g.mind != Mind::Lie || g.worth > 0. || g.iron || g.pinned || (g.x - c.0).hypot(g.y - c.1) > REACH { k += 1; continue; }
+            if g.mind != Mind::Lie || g.worth > 0. || g.iron || g.pinned || (g.x - c.0).hypotenuse(g.y - c.1) > REACH { k += 1; continue; }
             if m.likes.takes(g.stuff) { self.grain_out(k); ate += 1; continue; }
             let (u, v) = (gem_matter::sdf::hash2(k as i32, m.seam.0, 5), gem_matter::sdf::hash2(k as i32, m.seam.1, 6));
             self.lift(k);
@@ -94,7 +96,7 @@ impl World {
         m.had += ate as u32;
         while m.had >= PER && m.purse > 0. {
             m.had -= PER;
-            let pays = PAYS.min(m.purse);
+            let pays = PAYS.smaller(m.purse);
             m.purse -= pays;
             let mut g = Grain::dust(c.0 + o.0 * 0.2, c.1 + o.1 * 0.2, 0.5, (o.0 * 1.2, o.1 * 1.2, 1.4), Stuff::Ether, [0x78, 0xf0, 0xdc]);
             g.worth = pays;

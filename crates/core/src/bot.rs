@@ -2,6 +2,8 @@
 //! dungeon can be finished, benches can measure real play, and captures can film it. It knows the floor plan, which a
 //! person does not, but it has no other privileges.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::data::*;
 use crate::map::*;
 use crate::nav::{self, FAR, Field, clear};
@@ -125,7 +127,7 @@ impl Bot {
         for y in r.y..r.y + r.h { for x in r.x..r.x + r.w {
             let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
             let i = w.floor.idx(x, y);
-            let d = (x - k.x).hypot(y - k.y);
+            let d = (x - k.x).hypotenuse(y - k.y);
             if self.soft[i] || w.floor.room_at[i] as i32 != k.room || d < 3.4 { continue; }
             if best.is_none_or(|b| d < b.2) { best = Some((x, y, d)); }
         } }
@@ -145,7 +147,7 @@ impl Bot {
         if let Some(b) = &w.boss { return self.duel(w, b); }
 
         // --- keep breathing
-        let near = |k: MobKind| w.mobs.iter().filter(|m| m.kind == k && !m.gone && !matches!(m.mode, Mode::Dead | Mode::Sleep)).map(|m| ((m.x - p.x).hypot(m.y - p.y), m)).min_by(|a, b| a.0.total_cmp(&b.0));
+        let near = |k: MobKind| w.mobs.iter().filter(|m| m.kind == k && !m.gone && !matches!(m.mode, Mode::Dead | Mode::Sleep)).map(|m| ((m.x - p.x).hypotenuse(m.y - p.y), m)).min_by(|a, b| a.0.against(&b.0));
         let sees = |m: &Mob| clear(&w.floor, p.x, p.y, m.x, m.y, false);
         let edge = p.weapons.iter().rev().copied().find(|w| w.info().balls == 0).unwrap_or(p.weapon);
         let gun = p.weapons.iter().rev().copied().find(|w| w.info().balls > 0).filter(|_| p.charges > 0);
@@ -153,10 +155,10 @@ impl Bot {
         let mut shot = false;
         if p.act != Act::Attack && p.act != Act::Shove { if let Some(g) = gun {
             let quarry = w.mobs.iter().filter(|m| (crate::beings::made(m.kind) || matches!(m.kind, MobKind::Bonehand | MobKind::Husk | MobKind::Cutpurse | MobKind::Harrier)) && m.fightable() && m.mode != Mode::Sleep)
-                .map(|m| ((m.x - p.x).hypot(m.y - p.y), m)).filter(|(d, m)| *d > 1.9 && *d < 7. && sees(m)).min_by(|a, b| a.0.total_cmp(&b.0));
+                .map(|m| ((m.x - p.x).hypotenuse(m.y - p.y), m)).filter(|(d, m)| *d > 1.9 && *d < 7. && sees(m)).min_by(|a, b| a.0.against(&b.0));
             if let Some((_, m)) = quarry {
                 shot = true;
-                i.aim = Some((m.y - p.y).atan2(m.x - p.x));
+                i.aim = Some((m.y - p.y).arctangent2(m.x - p.x));
                 if p.weapon != g { i.next = true; } else { i.attack = w.time >= p.ready_at; }
             } else if p.weapon.info().balls > 0 && p.weapon != edge { i.next = true; }
         } else if p.weapon != edge { i.next = true; } }
@@ -164,14 +166,14 @@ impl Bot {
             for k in [MobKind::Bonehand, MobKind::Husk, MobKind::Cutpurse, MobKind::Harrier, MobKind::Warden,
                 MobKind::Golem, MobKind::Clockwork, MobKind::Slime, MobKind::Gob,
                 MobKind::Cinder, MobKind::Prism, MobKind::Briar, MobKind::Mimic].into_iter().chain(crate::kept::homely()) { if let Some((d, m)) = near(k) {
-                let a = (m.y - p.y).atan2(m.x - p.x);
+                let a = (m.y - p.y).arctangent2(m.x - p.x);
                 if !sees(m) || m.h > 1. { continue; }
                 // Not with that.
                 if gem_matter::anatomy(m.figure()).hard && p.weapon.info().damage < gem_matter::Stuff::Stone.row().cracks { continue; }
                 if k == MobKind::Warden {
                     if d < SHOVE_REACH && w.time >= p.shove_at && m.mode != Mode::Stagger { i.shove = true; i.aim = Some(a); }
-                    else if m.mode == Mode::Stagger && d < p.weapon.info().reach.min(2.9) + 0.2 && w.time >= p.ready_at { i.attack = true; i.aim = Some(a); }
-                } else if d < p.weapon.info().reach.min(2.9) + 0.3 && w.time >= p.ready_at { i.attack = true; i.aim = Some(a); }
+                    else if m.mode == Mode::Stagger && d < p.weapon.info().reach.smaller(2.9) + 0.2 && w.time >= p.ready_at { i.attack = true; i.aim = Some(a); }
+                } else if d < p.weapon.info().reach.smaller(2.9) + 0.3 && w.time >= p.ready_at { i.attack = true; i.aim = Some(a); }
                 else if d < 1.4 && w.time >= p.shove_at && m.mode == Mode::Windup { i.shove = true; i.aim = Some(a); }
             } }
         }
@@ -191,7 +193,7 @@ impl Bot {
         if w.time - self.since > 40. { if let What::Errand(e) = g.what { self.habits.tire(e.piece, e.id, w, 60.); } if let What::Thing(t) = g.what { self.given_up.push((t, w.time + 30.)); } self.since = w.time; self.goal = None; return i; }
 
         // --- get there
-        let d = (g.x - p.x).hypot(g.y - p.y);
+        let d = (g.x - p.x).hypotenuse(g.y - p.y);
         let there = d < g.near;
         let mut to = if there { None } else {
             self.to.step(p.x, p.y, false).map(|a| self.to.step(a.0, a.1, false).filter(|b| self.straight(w, *b)).unwrap_or(a)).or((d < 2.5).then_some((g.x, g.y)))
@@ -208,11 +210,11 @@ impl Bot {
 
         // --- get away: from fuses, from things that touch, from the arms
         let mut flee: Option<(f32, f32)> = None;
-        for t in w.floor.things.iter().filter(|t| !t.gone && t.kind == ThingKind::Bomb && t.on) { if (t.x - p.x).hypot(t.y - p.y) < BOMB_RADIUS + 0.8 { flee = Some((t.x, t.y)); } }
+        for t in w.floor.things.iter().filter(|t| !t.gone && t.kind == ThingKind::Bomb && t.on) { if (t.x - p.x).hypotenuse(t.y - p.y) < BOMB_RADIUS + 0.8 { flee = Some((t.x, t.y)); } }
         for m in w.mobs.iter().filter(|m| !m.gone) {
-            let md = (m.x - p.x).hypot(m.y - p.y);
+            let md = (m.x - p.x).hypotenuse(m.y - p.y);
             match (m.kind, m.mode) {
-                (MobKind::Harrier, Mode::Windup | Mode::Attack) if md < 2.5 => { i.sprint = true; if there || to.is_none() { self.dodge += 0.03; to = Some((p.x + self.dodge.cos() * 2., p.y + self.dodge.sin() * 2.)); } }
+                (MobKind::Harrier, Mode::Windup | Mode::Attack) if md < 2.5 => { i.sprint = true; if there || to.is_none() { self.dodge += 0.03; to = Some((p.x + self.dodge.cosine() * 2., p.y + self.dodge.sine() * 2.)); } }
                 (MobKind::Warden, Mode::Windup) if md < 2.2 => flee = Some((m.x, m.y)),
                 (MobKind::Bonehand | MobKind::Husk, Mode::Windup) if md < 1.6 && !i.attack => flee = Some((m.x, m.y)),
                 (k, Mode::Windup) if crate::beings::made(k) && md < 2.2 && !i.attack => flee = Some((m.x, m.y)),
@@ -222,22 +224,22 @@ impl Bot {
                 _ => {}
             }
         }
-        for f in w.fires.iter().filter(|f| (f.x as f32 + 0.5 - p.x).hypot(f.y as f32 + 0.5 - p.y) < 0.9) { flee = Some((f.x as f32 + 0.5, f.y as f32 + 0.5)); }
+        for f in w.fires.iter().filter(|f| (f.x as f32 + 0.5 - p.x).hypotenuse(f.y as f32 + 0.5 - p.y) < 0.9) { flee = Some((f.x as f32 + 0.5, f.y as f32 + 0.5)); }
         if let Some(a) = &w.arena { if p.room == a.room { to = Some(self.gap(w, a)); i.sprint = true; } }
         if let Some(f) = flee { to = Some(self.away(w, f)); i.sprint = true; }
         if w.heat > 6. { i.sprint = true; }
 
-        if let Some(t) = to { let (dx, dy) = (t.0 - p.x, t.1 - p.y); let n = dx.hypot(dy).max(0.01); let k = (n * 6.).min(1.); (i.mx, i.my) = (dx / n * k, dy / n * k); }
+        if let Some(t) = to { let (dx, dy) = (t.0 - p.x, t.1 - p.y); let n = dx.hypotenuse(dy).larger(0.01); let k = (n * 6.).smaller(1.); (i.mx, i.my) = (dx / n * k, dy / n * k); }
         // Wedged on something: wriggle.
-        if to.is_some() && (p.x - p.px).hypot(p.y - p.py) < 0.01 { self.stuck += DT; } else { self.stuck = (self.stuck - DT).max(0.); }
-        if self.stuck > 0.5 { let a = self.think as f32 * 0.07; (i.mx, i.my) = (a.cos(), a.sin()); if self.stuck > 1.1 { self.stuck = 0.; } }
+        if to.is_some() && (p.x - p.px).hypotenuse(p.y - p.py) < 0.01 { self.stuck += DT; } else { self.stuck = (self.stuck - DT).larger(0.); }
+        if self.stuck > 0.5 { let a = self.think as f32 * 0.07; (i.mx, i.my) = (a.cosine(), a.sine()); if self.stuck > 1.1 { self.stuck = 0.; } }
         // Eyes on the work, or on the way ahead.
         if i.aim.is_none() {
-            if there { i.aim = Some((g.y - p.y).atan2(g.x - p.x)); }
-            else if i.mx.hypot(i.my) > 0.1 { i.aim = Some(i.my.atan2(i.mx)); }
+            if there { i.aim = Some((g.y - p.y).arctangent2(g.x - p.x)); }
+            else if i.mx.hypotenuse(i.my) > 0.1 { i.aim = Some(i.my.arctangent2(i.mx)); }
         }
         // At a locked vault, look at the lock.
-        if self.stuck > 0.2 && !shot { if let Some(d) = w.floor.doors.iter().find(|d| d.locked && (d.center().0 - p.x).hypot(d.center().1 - p.y) < 1.6) { i.aim = Some((d.center().1 - p.y).atan2(d.center().0 - p.x)); } }
+        if self.stuck > 0.2 && !shot { if let Some(d) = w.floor.doors.iter().find(|d| d.locked && (d.center().0 - p.x).hypotenuse(d.center().1 - p.y) < 1.6) { i.aim = Some((d.center().1 - p.y).arctangent2(d.center().0 - p.x)); } }
         i
     }
 
@@ -254,9 +256,9 @@ impl Bot {
         for k in 0..16 {
             let a = k as f32 * std::f32::consts::TAU / 16.;
             let mut t = (p.x, p.y);
-            for s in 1..=6 { let q = (p.x + a.cos() * s as f32 * 0.6, p.y + a.sin() * s as f32 * 0.6); if nav::bumps(&w.floor, q.0, q.1, PLAYER_R, &self.walk) { break; } t = q; }
-            let run = (t.0 - p.x).hypot(t.1 - p.y);
-            let score = (t.0 - from.0).hypot(t.1 - from.1) + run * 0.4 - if self.soft.get(w.floor.idx(t.0, t.1)) == Some(&true) { 2. } else { 0. };
+            for s in 1..=6 { let q = (p.x + a.cosine() * s as f32 * 0.6, p.y + a.sine() * s as f32 * 0.6); if nav::bumps(&w.floor, q.0, q.1, PLAYER_R, &self.walk) { break; } t = q; }
+            let run = (t.0 - p.x).hypotenuse(t.1 - p.y);
+            let score = (t.0 - from.0).hypotenuse(t.1 - from.1) + run * 0.4 - if self.soft.get(w.floor.idx(t.0, t.1)) == Some(&true) { 2. } else { 0. };
             if score > best.0 { best = (score, t); }
         }
         best.1
@@ -266,12 +268,12 @@ impl Bot {
     fn gap(&self, w: &World, a: &Arena) -> (f32, f32) {
         use std::f32::consts::TAU;
         let p = &w.player;
-        let here = (p.y - a.y).atan2(p.x - a.x);
+        let here = (p.y - a.y).arctangent2(p.x - a.x);
         let ahead = if w.time < a.from { 0. } else { ARENA_SPIN * 0.25 };
-        let mid = (0..a.arms).map(|k| a.angle + ahead + (k as f32 + 0.5) * TAU / a.arms as f32).min_by(|x, y| crate::sim::angle_gap(*x, here).total_cmp(&crate::sim::angle_gap(*y, here))).unwrap_or(0.);
+        let mid = (0..a.arms).map(|k| a.angle + ahead + (k as f32 + 0.5) * TAU / a.arms as f32).min_by(|x, y| crate::sim::angle_gap(*x, here).against(&crate::sim::angle_gap(*y, here))).unwrap_or(0.);
         let mut r = 1.9;
-        while r < 4.5 && nav::bumps(&w.floor, a.x + mid.cos() * r, a.y + mid.sin() * r, PLAYER_R, &self.walk) { r += 0.2; }
-        (a.x + mid.cos() * r, a.y + mid.sin() * r)
+        while r < 4.5 && nav::bumps(&w.floor, a.x + mid.cosine() * r, a.y + mid.sine() * r, PLAYER_R, &self.walk) { r += 0.2; }
+        (a.x + mid.cosine() * r, a.y + mid.sine() * r)
     }
 
     fn duel(&mut self, w: &World, b: &Boss) -> Input {
@@ -280,23 +282,23 @@ impl Bot {
         if self.walk.is_empty() { self.chart(w); }
         let p = &w.player;
         let (dx, dy) = (p.x - b.x, p.y - b.y);
-        let d = dx.hypot(dy).max(0.01);
+        let d = dx.hypotenuse(dy).larger(0.01);
         // Out from under a blow, out of the way of a ram, and otherwise as near as a blade needs.
         let ram = b.warning && b.crown.by == crate::minds::Move::Ram || b.crown.running();
         let want = if b.warning && !b.outer && !ram { b.radius + 1.2 } else { 1.6 };
-        let mut a = dy.atan2(dx);
-        if let Some(ar) = &w.arena { let (gx, gy) = self.gap(w, ar); a = (gy - b.y).atan2(gx - b.x); }
+        let mut a = dy.arctangent2(dx);
+        if let Some(ar) = &w.arena { let (gx, gy) = self.gap(w, ar); a = (gy - b.y).arctangent2(gx - b.x); }
         if ram { let side = crate::sim::angle_gap(a, b.crown.to - 0.5) < crate::sim::angle_gap(a, b.crown.to + 0.5); a = b.crown.to + if side { -1.7 } else { 1.7 }; }
         // The nearest place to there that is not burning, not under a pillar on its way down, and not inside anything.
-        let spot = |a: f32| (b.x + a.cos() * want, b.y + a.sin() * want);
-        let safe = |p: (f32, f32)| [(0., 0.), (0.2, 0.), (-0.2, 0.), (0., 0.2), (0., -0.2)].iter().all(|o| !w.burns(p.0 + o.0, p.1 + o.1)) && !crate::nav::bumps(&w.floor, p.0, p.1, PLAYER_R, &w.sim.walk) && w.building.falls.iter().all(|f| (f.x - p.0).hypot(f.y - p.1) > crate::tuning::frame::BAY_R + 0.55);
+        let spot = |a: f32| (b.x + a.cosine() * want, b.y + a.sine() * want);
+        let safe = |p: (f32, f32)| [(0., 0.), (0.2, 0.), (-0.2, 0.), (0., 0.2), (0., -0.2)].iter().all(|o| !w.burns(p.0 + o.0, p.1 + o.1)) && !crate::nav::bumps(&w.floor, p.0, p.1, PLAYER_R, &w.sim.walk) && w.building.falls.iter().all(|f| (f.x - p.0).hypotenuse(f.y - p.1) > crate::tuning::frame::BAY_R + 0.55);
         a = (0..24).map(|k| a + (k + 1) as f32 / 2. * 0.13 * if k % 2 == 0 { 0.8 } else { -1. }).find(|a| safe(spot(*a))).unwrap_or(a);
         let (tx, ty) = spot(a);
         let (mx, my) = (tx - p.x, ty - p.y);
-        let n = mx.hypot(my).max(0.01);
+        let n = mx.hypotenuse(my).larger(0.01);
         if n > 0.15 { (i.mx, i.my) = (mx / n, my / n); }
         i.sprint = n > 0.8;
-        i.aim = Some((-dy).atan2(-dx));
+        i.aim = Some((-dy).arctangent2(-dx));
         let edge = p.weapon.info().balls == 0;
         if !edge && p.charges == 0 { i.next = true; }
         i.attack = d - 0.9 < p.weapon.info().reach && w.time >= p.ready_at && (edge || !b.warning);
