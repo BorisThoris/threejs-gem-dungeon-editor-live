@@ -67,7 +67,8 @@ hold() { local kind=$1 n=$2 all=$2 k r queued=$SECONDS; shift 2
     if [ -n "$FIRST" ]; then exec 7>"$D/.first"; flock 7; else exec 8>"$D/.queue${LANE:+-$LANE}"; flock 8; exec 6>"$D/.door"; flock 6; fi
   fi
   # One stands at the door and looks for a place, the rest sleep: eighty who all looked twice a second were a load of their own (24 December, 01:36).
-  if [ "$kind" = light ] && [ -z "$FIRST" ]; then exec 6>"$D/.ldoor"; flock 6; fi
+  # Long tests (SLOW=1) have a door of their own and only the first of the two places: one of nine minutes kept fourteen waiting (25 December).
+  if [ "$kind" = light ] && [ -z "$FIRST" ]; then local d=l; [ -n "$SLOW" ] && [ "${LANE:-merge}" != merge ] && d=long n=1; exec 6>"$D/.${d}door"; flock 6; fi
   while :; do
     if roomy && { [ -n "$FIRST" ] || [ "$kind" != slot ] || flock -n "$D/.first" true; }; then
       for k in $(seq "$n"); do [ "$kind$k" = slot4 ] && [ -z "$FIRST" ] && [ "$(cut -d. -f1 /proc/loadavg)" -ge 36 ] && continue; exec 9>"$D/.$kind$k"; if flock -n 9; then exec 8>&- 7>&- 6>&-; run_timed "$@"; r=$?; exec 9>&-; return $r; fi; done
@@ -93,6 +94,10 @@ if [ "$1" = cargo ] && [[ "$2" = test || "$2" = run ]] && [[ " $* " != *" --work
   if [[ $2 == test && " $* " == *" --no-run "* ]]; then hold "$kind" "$places" "$@"; exit $?; fi
   if [ "$2" = test ]; then built+=(--no-run); else built[1]=build; fi
   hold $kind $places "${built[@]}" || exit $?
-  RUST_TEST_THREADS=${RUST_TEST_THREADS:-2} hold light 2 "$@"; exit $?
+  # A team's tests have five minutes, as docs/TESTING.md says of a handoff. What takes longer says SLOW=1 and names its cases.
+  [ -z "$SLOW" ] && [ "${LANE:-merge}" != merge ] && LIMIT=${LIMIT:-300}
+  RUST_TEST_THREADS=${RUST_TEST_THREADS:-2} hold light 2 "$@"; r=$?
+  [ $r = 124 ] && echo 'heavy: the tests ran out of time. That is no pass. Name fewer cases, or SLOW=1 for the long line.' >&2
+  exit $r
 fi
 hold $kind $places "$@"
