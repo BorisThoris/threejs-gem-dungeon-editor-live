@@ -68,6 +68,7 @@ impl Friends {
             }
             _ => {}
         } }
+        g.ui.friends.on = self.within || g.party.is_some();
         // Sent away, or the way was lost: the lobby is no use without the party.
         if self.within && self.led.is_some() && g.party.is_none() { self.leaves(desk); }
         // Whoever comes later has to find whoever leads by then.

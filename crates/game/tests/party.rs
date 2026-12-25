@@ -143,6 +143,7 @@ fn a_typed_address_leads_to_the_other() {
     let at = a.g.ui.friends.note.rsplit(' ').next().map(String::from).unwrap_or_default();
     b.g.ui.friends.typed = at.clone();
     b.frame(Some(Action::Party(Party::Go)));
+    assert!(b.g.ui.friends.on && b.g.ui.friends.note.starts_with("Calling"), "it can be given up while it rings");
     both(&mut a, &mut b, 600, |a, b| a.here() == 2 && b.here() == 2);
     assert!(b.g.ui.friends.note.is_empty(), "nobody is being called any more");
     a.frame(Some(Action::Party(Party::Begin)));

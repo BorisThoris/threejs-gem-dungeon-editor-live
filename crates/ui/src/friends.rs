@@ -23,7 +23,8 @@ pub struct Mate { pub name: String, pub delver: Delver, pub is: Is, pub leads: b
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Friends { /// There is a way to them. Without one there is no way to this page either.
     pub can: bool, /// There are friends to be asked. Otherwise the note says where one is to be found.
-    pub asks: bool, /// Oneself among them; nobody while there is no party.
+    pub asks: bool, /// There is a party, or the way to one is being looked for.
+    pub on: bool, /// Oneself among them; nobody while there is no party.
     pub mates: Vec<Mate>, /// Why nothing is happening, or what went wrong.
     pub note: String, /// Whom everybody waits for just now, in the middle of the game.
     pub waits: String, /// The page is to be opened with the next picture.
@@ -67,7 +68,7 @@ impl Ui {
         let half = ((first.w - 8.) / 2.).floor();
         let (a, b) = (r(first.x, first.y, half, bh), r(first.x + half + 8., first.y, half, bh));
         // Without a shop and before there is a party, the ways are two others.
-        let alone = !f.asks && f.mates.is_empty();
+        let alone = !f.asks && !f.on && f.mates.is_empty();
         if alone && !down {
             if self.button(pen, 4, a, "Open a game here", true) { acts.push(Action::Party(Party::Host)); }
             if self.button(pen, 5, b, "Type an address", true) { self.open(Screen::Address); }
@@ -80,7 +81,7 @@ impl Ui {
         let (a, b) = (r(last.x, last.y, half, bh), r(last.x + half + 8., last.y, half, bh));
         if !down && self.button(pen, 2, a, "Go down", f.leads() && f.mates.len() > 1) { acts.push(Action::Party(Party::Begin)); }
         // Whoever leaves in the dungeon leaves the dungeon.
-        let leave = self.button(pen, 3, b, "Leave", !f.mates.is_empty());
+        let leave = self.button(pen, 3, b, "Leave", f.on || !f.mates.is_empty());
         self.end_window(pen);
         let back = self.footer(ctx, pen, "Choose", if down { "Back" } else { "Leave" });
         if leave || back && !down { acts.push(Action::Party(Party::Leave)); }
