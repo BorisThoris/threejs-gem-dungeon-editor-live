@@ -185,7 +185,7 @@ impl World {
         };
         let mut w = World {
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], pair: None, building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], lying: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), roots: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], pair: None, building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], lying: vec![], bowled: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), roots: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             codex: Default::default(),
             hems: Default::default(),
             streams: Default::default(),
@@ -257,6 +257,7 @@ impl World {
         self.lost.clear();
         self.sim.darts.clear();
         self.lying.clear();
+        self.bowled.clear();
         self.pools = crate::wet::Pools::dry(&self.floor, self.pools.rev);
         // Before anybody asks what is wet: till then it is the water of the floor before.
         self.stream_opens();
@@ -896,14 +897,12 @@ impl World {
         self.snow_drops(i);
         let t = &mut self.floor.things[i];
         t.gone = true;
-        let (x, y, room) = (t.x, t.y, t.room);
+        let (x, y) = (t.x, t.y);
         let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, ThingKind::Tub => crate::props::tub(t), ThingKind::Cask => gem_matter::Figure::Cask, ThingKind::Sac => gem_matter::Figure::Sac, ThingKind::Sporecap => gem_matter::Figure::Sporecap,
             ThingKind::Jar => crate::props::jar(t), ThingKind::Lodestone => gem_matter::Figure::Lodestone, ThingKind::Lamp => gem_matter::Figure::Lamp,
             _ => crate::props::stance(t).map_or(gem_matter::Figure::Urn, |s| s.0) };
         let lit = t.kind == ThingKind::Lamppost && std::mem::take(&mut t.on);
         let of = if t.kind == ThingKind::Bars { crate::cages::made(t) } else { of };
-        let stores = matches!(t.kind, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn);
-        let coffer = t.kind == ThingKind::Coffer;
         if t.solid { self.solidify(x, y, false); }
         // As it is, not as it was drawn: a crate that has gone to ice breaks as ice.
         let id = self.floor.things[i].id;
@@ -915,8 +914,13 @@ impl World {
         if lit { self.ignite_by(x, y, crate::tuning::ether::SPILL_BURNS, crate::blame::Spark::You); }
         self.events.push(Event { kind: Ev::Smash, x, y, n: 2. + stuff as usize as f32, cells: of as u64 + 1, ..Default::default() });
         self.noise(x, y, noise::SMASH, true);
-        if coffer { self.coffer_bursts(i, false); }
-        if !stores { return; }
+        self.gives_out(i);
+    }
+    /// Whatever there may be in one of its kind besides what runs, where it is.
+    pub(crate) fn gives_out(&mut self, i: usize) {
+        let (x, y, room, kind) = { let t = &self.floor.things[i]; (t.x, t.y, t.room, t.kind) };
+        if kind == ThingKind::Coffer { self.coffer_bursts(i, false); }
+        if !matches!(kind, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn) { return; }
         let r = self.rng().unit();
         let depth = self.depth;
         let from = self.floor.things.len();

@@ -63,7 +63,7 @@ sorted! {
     place {
         depth: u32, dwell: f32, alarm: f32, heat: f32, toll: i32, warden_says: &'static str, prompt: Option<Prompt>, mapped: bool,
         grains: Vec<crate::ether::Grain>, fires: Vec<Fire>, pair: Option<[u32; 2]>, building: crate::building::Building, pools: crate::wet::Pools, props: Vec<crate::props::Prop>,
-        lost: Vec<crate::lost::Lost>, lying: Vec<crate::lying::Lies>, stores: Vec<crate::store::Store>, growth: crate::wet::Pools,
+        lost: Vec<crate::lost::Lost>, lying: Vec<crate::lying::Lies>, bowled: Vec<crate::bowled::Bowled>, stores: Vec<crate::store::Store>, growth: crate::wet::Pools,
         roots: crate::roots::Roots, life: crate::life::Life, mobs: Vec<Mob>, lights: Vec<Light>, secrets: crate::secrets::Secrets,
         hoard: Vec<crate::hoard::Coffer>, wonder: Option<crate::wonders::Marvel>, arena: Option<Arena>, boss: Option<Boss>, memory: Option<Memory>,
         tread: crate::tread::Treads, traces: crate::traces::Traces, hems: crate::hems::Hems, smoke: crate::smoke::Smoke, green: crate::green::Green,
@@ -79,7 +79,7 @@ sorted! {
 }
 
 crate::pack::pack!(Lifted {
-    floor, depth, dwell, alarm, heat, toll, warden_says, prompt, mapped, grains, fires, pair, pools, lost, lying, stores, growth, roots, life, mobs, lights,
+    floor, depth, dwell, alarm, heat, toll, warden_says, prompt, mapped, grains, fires, pair, pools, lost, lying, bowled, stores, growth, roots, life, mobs, lights,
     secrets, hoard, wonder, arena, boss, memory, tread, traces, hems, smoke, green, haven, landing, flies, slab, streams, sky, clouds, snow, leaves, litter,
     stars, gathered, own, sim,
 } on floor { building, props } anew { text: Default::default() });

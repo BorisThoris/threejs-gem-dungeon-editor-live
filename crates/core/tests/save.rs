@@ -174,6 +174,15 @@ fn nothing_is_forgotten() {
     w.lab_guard(9.5, 9.4, false);
     for k in 0..60 { w.step(&Input { aim: Some(-1.57), kick: k == 0, ..Default::default() }); if w.mobs[0].flung != (0., 0.) { break; } }
     on("somebody in the air", w, &|w| w.mobs[0].flung != (0., 0.));
+    // A barrel kicked off its foot, shut yet, with what was in it.
+    let mut w = World::lab(4);
+    w.mobs.clear();
+    for t in &mut w.floor.things { if is_breakable(t.kind) { t.gone = true; } }
+    (w.player.x, w.player.y) = (9.5, 10.5);
+    let b = w.lab_rest(ThingKind::Barrel, 9.5, 9.5);
+    w.floor.things[b].n = gem_core::props::barrel_of(Stuff::Oil);
+    for k in 0..90 { w.step(&Input { aim: Some(-1.57), kick: k == 0, ..Default::default() }); if !w.bowled.is_empty() { break; } }
+    on("a barrel that rolls", w, &|w| w.bowled.len() == 1);
     // What falls upwards: on its chains with something on it, loose under the roof; and a star on its way and where it fell.
     let mut w = World::lab(4);
     w.mobs.clear();

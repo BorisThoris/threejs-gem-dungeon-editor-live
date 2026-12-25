@@ -193,6 +193,7 @@ impl Fx {
             Ev::Grind => self.shake(0.08),
             Ev::GroundCracks => self.shake(0.05 + 0.15 * n),
             Ev::GroundGives => self.shake(0.4),
+            Ev::PieceDown => { let (much, d) = (gem_core::flakes::weighs_down(e), (e.x - cam.eye[0]).hypot(e.y - cam.eye[1])); if much > 1. && d < 8. { self.shake((0.2 * much).min(0.7) * (1. - d / 8.)); } }
             Ev::Lands => self.shake(0.8),
             Ev::TrapBreaks | Ev::TrapJams | Ev::BarsGive => self.shake(0.12),
             // A plate goes to pieces: white, wide, and over the whole of it.
