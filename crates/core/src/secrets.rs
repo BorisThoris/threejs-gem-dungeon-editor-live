@@ -574,7 +574,7 @@ impl World {
             let s = self.secrets.stowed[k];
             // Whoever clears a floor by hand clears these with it.
             let Some(t) = self.floor.things.get(s.thing) else { self.secrets.stowed.swap_remove(k); continue };
-            if !t.gone { k += 1; continue; }
+            if !t.gone || self.bowled.iter().any(|b| b.thing == s.thing) { k += 1; continue; }
             let (x, y, room) = (t.x, t.y, t.room);
             self.secrets.stowed.swap_remove(k);
             if !(matches!(s.what, What::Slip(_)) && self.hot(x, y)) { self.leave(s.what, x, y, room); }

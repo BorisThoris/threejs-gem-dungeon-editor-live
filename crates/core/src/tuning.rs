@@ -55,6 +55,10 @@ pub mod kick {
     pub const HIGHEST: f32 = 1.3;
     /// How much of what it sends somebody with bends them where it landed.
     pub const BENDS: f32 = 0.35;
+    /// How far to the side something that stands there may be, in radians; and what lies loose: how far about a place so far ahead, how
+    /// much of it flies, and how fast.
+    pub const STANDS_WIDE: f32 = 0.7;
+    pub const SCUFFS: (f32, f32, f32) = (0.6, 0.6, 3.);
     /// And how many times what turns them over whoever is kicked takes up, who leans into it; and how little hold there is on
     /// one leg.
     pub const HOLDS_OUT: f32 = 2.;
@@ -587,6 +591,35 @@ pub mod shards {
     pub const STOUT: f32 = 1500.;
     /// Seconds a small one lies there, and a big one.
     pub const LASTS: (f32, f32) = (60., 400.);
+}
+
+/// Furniture that is pushed: see `core::bowled`.
+pub mod bowled {
+    /// From this speed on a thing is off its feet and gone, tiles a second; and how fast at most.
+    pub const GOES: f32 = 2.5;
+    pub const FASTEST: f32 = 9.;
+    /// What a leg does not lift at all, in grains of stone. Of what weighs next to nothing: how much of its speed is upwards, and how
+    /// many radians it turns for each tile. What is too heavy for that turns by the first of these two, and drags so much on the floor.
+    pub const LEG_LIFTS: f32 = 3200.;
+    pub const LIFTS: f32 = 0.7;
+    pub const ROLLS: f32 = 0.35;
+    pub const TURNS: f32 = 1.4;
+    pub const DRAGS: f32 = 0.45;
+    /// How much of the room round a vessel is in it.
+    pub const ROOM_IN: f32 = 0.6;
+    /// What goes over its own foot is at least so much faster than it needs to be at the top of that, and at most, radians a second.
+    pub const SPARE: (f32, f32) = (0.25, 0.9);
+    /// So much weight times speed coming down is felt by whoever stands near.
+    pub const FELT: f32 = 9000.;
+    /// What a push comes to as a knock against what has a roof on its head, for each grain of stone at a tile a second.
+    pub const KNOCK_OF: f32 = 20.;
+    /// It is open once less than this share of it holds together.
+    pub const OPENS: f32 = 0.93;
+    /// How much of a push a door bears, for each grain's worth that its stuff bears pulled; how many times that with planks across it;
+    /// and what a push that is nearly enough does to it, in blows of one.
+    pub const DOOR_BEARS: f32 = 200.;
+    pub const PLANKS_BEAR: f32 = 2.;
+    pub const DOOR_SPLITS: f32 = 5.;
 }
 
 /// Rooms made of something. See `crate::made`.

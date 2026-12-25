@@ -19,6 +19,11 @@ use gem_matter::arms::Force;
 use gem_matter::breaks::Breaks;
 use gem_matter::{Figure, GRAIN, NONE, Part, Plan, R, Stuff, V, plan, yaw};
 
+/// What a push has done to a thing that stood there: it takes it, turns over the edge of its foot so many radians a second, goes from
+/// under what it holds up, or is off, so many tiles a second.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Push { Stands, Over(f32), Under, Goes(f32) }
+
 mod cover;
 pub mod rubble;
 
@@ -78,7 +83,7 @@ fn square(r: R) -> R { let a = r.0.norm(); let b = (r.1 - a * a.dot(r.1)).norm()
 fn each(a: V, b: V, f: fn(f32, f32) -> f32) -> V { V(f(a.0, b.0), f(a.1, b.1), f(a.2, b.2)) }
 /// Where every place of a body is; only of those that are held is it asked.
 fn spot(p: &Plan, parts: &[Part], i: usize) -> V { let s = &p.slots[i]; parts[s.part as usize].put(s.at) }
-fn held(b: &Body) -> impl Iterator<Item = usize> + '_ { (0..b.skin.len()).filter(|i| b.skin[*i].held) }
+pub(crate) fn held(b: &Body) -> impl Iterator<Item = usize> + '_ { (0..b.skin.len()).filter(|i| b.skin[*i].held) }
 /// The other way round of a matrix that is the same across its diagonal.
 fn undone(m: R) -> R {
     let (a, b, c) = (m.1.cross(m.2), m.2.cross(m.0), m.0.cross(m.1));
@@ -564,6 +569,32 @@ impl World {
         else if !self.sim.felled.iter().any(|f| f.0 == i) { self.sim.felled.push((i, from)); }
         true
     }
+    /// What a push does to a thing that stands: `much` is weight times speed, `high` over its foot. It goes off if it is as fast as that
+    /// by then; it goes over if that turns it past the edge of its foot, as far as its middle has to rise for that; and with a roof on its
+    /// head it goes when what is left of it does not bear the knock.
+    pub(crate) fn thing_takes(&mut self, i: usize, to: V, much: f32, high: f32) -> Push {
+        let roof = self.frame_on(i);
+        let p = self.unprop(i);
+        let Some((f, _)) = crate::props::stance(&self.floor.things[i]).filter(|s| !hangs(s.0)) else { self.props.push(p); return Push::Stands };
+        let (pl, mut parts) = (plan(f), vec![]);
+        crate::props::stand(&self.floor.things[i], p.sunk, &mut parts);
+        let at: Vec<V> = (0..pl.slots.len()).map(|k| spot(pl, &parts, k)).collect();
+        let weighs = weight(f, &p.body).abs().larger(1.) + crate::bowled::inside(f, &self.floor.things[i], &p);
+        let how = if let Some(roof) = roof {
+            if strained(pl, &p.body, &at, roof, much * crate::tuning::bowled::KNOCK_OF).1.share > 1. { Push::Under } else { Push::Stands }
+        } else if much / weighs > crate::tuning::bowled::GOES { Push::Goes(much / weighs) } else {
+            let (n, mid) = held(&p.body).fold((0., V::default()), |a, k| (a.0 + 1., a.1 + at[k]));
+            let mid = mid * (1. / Alike::larger(n, 1.));
+            let foot = held(&p.body).filter(|k| at[*k].2 < GRAIN * 3.).map(|k| (at[k] - mid).dot(to)).fold(0., Alike::larger);
+            let far = mid.2.hypotenuse(foot).larger(0.1);
+            // Turned about its edge, and how fast it must turn for its middle to get over that.
+            let turns = much * high.smaller(mid.2 * 2.) / (weighs * far * far * 4. / 3.);
+            let least = (1.5 * G * (far - mid.2)).sqrt() / far;
+            if turns > least { Push::Over(turns) } else { Push::Stands }
+        };
+        self.props.push(p);
+        how
+    }
     /// A piece on its way: straight off if it is light, over its own edge if there is something under it.
     #[allow(clippy::too_many_arguments)]
     fn sent(&mut self, f: Figure, b: &mut Body, parts: &[Part], frame: R, of: &[usize], push: V, worn: u8) {
@@ -610,6 +641,22 @@ impl World {
         self.events.push(Event { kind: Ev::Groan, x, y, h, n: stuff as usize as f32 + 0.95, cells: mass as u64, mob: None });
     }
 
+    /// A piece that stands on its whole foot goes round the edge of that, `turns` as fast: slowly while its middle still has to rise,
+    /// and then the further over, the faster.
+    pub(crate) fn tips(&mut self, k: usize, to: V, turns: f32) {
+        let l = &mut self.lost[k];
+        let Some(s) = &mut l.shard else { return };
+        let all: Vec<V> = s.hull.iter().map(|q| l.at + s.turn.go(*q)).collect();
+        let low = all.iter().map(|q| q.2).fold(f32::MAX, Alike::smaller);
+        let edge = all.iter().filter(|q| q.2 < low + GRAIN * 3.).map(|q| (*q - l.at).dot(to)).fold(0., Alike::larger);
+        let at = V(l.at.0 + to.0 * edge, l.at.1 + to.1 * edge, low);
+        let (far, back) = ((l.at - at).len(), edge.arctangent2(l.at.2 - low));
+        // As much as takes its middle over the edge, and not much of what is more than that: the rest went into the foot.
+        let least = (2.2 * G / far.larger(0.2) * (1. - back.cosine())).sqrt();
+        s.hinge = Some(Hinge { at, axis: V(-to.1, to.0, 0.), far, lean: -back, v: least + (turns - least).clamp(crate::tuning::bowled::SPARE.0, crate::tuning::bowled::SPARE.1), foot: 0. });
+        let (x, y, stuff, mass) = (l.at.0, l.at.1, l.body.mostly(l.figure), s.mass);
+        self.events.push(Event { kind: Ev::Groan, x, y, h: low, n: stuff as usize as f32 + 0.95, cells: mass as u64, mob: None });
+    }
     /// What is left of a thing that is no longer that thing: it stays where it is, in the way as far as it is high.
     pub(crate) fn leaves_stump(&mut self, i: usize) {
         let t = &self.floor.things[i];

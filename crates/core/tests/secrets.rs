@@ -247,7 +247,8 @@ fn a_flame_leans_to_a_crack_until_it_is_open() {
 
 #[test]
 fn what_is_in_a_thing_is_heard_and_comes_out_of_it_once() {
-    for kind in ["Statue", "Pillar", "Crate", "Barrel"] {
+    // Kicked, and struck with a blade: a kick may well be the end of it, and what was in it comes out of it as well.
+    for kind in ["Statue", "Pillar", "Crate", "Barrel"] { for kick in [true, false] {
         let (mut w, at) = World::lab_secret(1, kind);
         let s = *w.secrets.stowed.iter().find(|s| (w.floor.things[s.thing].x, w.floor.things[s.thing].y) == at).unwrap();
         let near = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().map(|d| (at.0 + d.0, at.1 + d.1)).find(|p| w.floor.tile(p.0, p.1).open() && w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0).unwrap();
@@ -255,19 +256,25 @@ fn what_is_in_a_thing_is_heard_and_comes_out_of_it_once() {
         for t in w.floor.things.iter_mut().filter(|t| is_alight(t) && (t.x - at.0).hypot(t.y - at.1) < 3.) { t.gone = true; }
         put(&mut w, near.0, near.1, at);
         w.events.clear();
-        press(&mut w, Input { kick: true, ..Default::default() }, 0.7);
-        assert!(w.events.iter().any(|e| e.kind == Ev::Shift && e.n == 1.), "{kind} says nothing");
         let had = w.floor.things.len();
+        if kick {
+            press(&mut w, Input { kick: true, ..Default::default() }, 0.7);
+            assert!(w.events.iter().any(|e| e.kind == Ev::Shift && e.n == 1.), "{kind} says nothing");
+            // It may lie there whole.
+            for _ in 0..6 { if w.floor.things[s.thing].gone { break; } hit(&mut w); }
+            wait(&mut w, 3.);
+            while let Some(b) = w.bowled.first().map(|b| b.id) { w.lost.retain(|l| l.id != b); wait(&mut w, 0.1); }
+        }
         let mut blows = 0;
         while !w.floor.things[s.thing].gone && blows < 60 { hit(&mut w); blows += 1; }
         println!("{kind}: {blows} blows, {:?}", s.what);
-        assert!((1..30).contains(&blows), "{kind}: {blows}");
+        assert!(kick || (1..30).contains(&blows), "{kind}: {blows}");
         wait(&mut w, 0.3);
         assert!(w.secrets.inside(s.thing).is_none());
         let kind = match s.what { What::Gem => ThingKind::Gem, What::Key => ThingKind::Key, What::Item(_) => ThingKind::Drop, What::Charges(_) => ThingKind::Charges, _ => panic!() };
         // Powder may have been walked over already.
-        assert!(w.floor.things[had..].iter().filter(|t| t.kind == kind).count() >= 1);
-    }
+        assert!(w.floor.things[had..].iter().filter(|t| t.kind == kind).count() >= 1, "{kind:?}, kicked {kick}");
+    } }
     // And one with nothing in it says that.
     let mut w = World::lab_on(Floor::generate(seed(0), 1, Default::default()));
     w.mobs.clear();

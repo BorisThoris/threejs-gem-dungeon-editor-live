@@ -11,6 +11,7 @@ pub mod blame;
 pub mod blaze;
 pub mod blows;
 pub mod bot;
+pub mod bowled;
 pub mod building;
 pub mod burning;
 pub mod codex;
