@@ -16,7 +16,8 @@ fn mid(w: &World, tile: u32) -> (f32, f32) { ((tile as i32 % w.floor.w) as f32 +
 fn to(w: &World, at: (f32, f32)) -> Input { let (x, y) = (at.0 - w.player.x, at.1 - w.player.y); let d = x.hypot(y).max(0.01); Input { mx: x / d, my: y / d, ..Default::default() } }
 fn land() -> World { let mut w = World::lab_land(7); w.mobs.clear(); w.sky.fix(Some(MILD)); w }
 fn on_foot(w: &World) -> usize { w.floor.idx(w.player.x, w.player.y) }
-fn is_deep(w: &World, i: usize) -> bool { w.lake.sheets.iter().any(|s| s.tile as usize == i && s.deep) }
+/// Whether they are in the deep. Whatever is shut and no wall is round, so a foot may be on the corner of its tile.
+fn is_deep(w: &World, i: usize) -> bool { let m = mid(w, i as u32); w.lake.sheets.iter().any(|s| s.tile as usize == i && s.deep) && (w.player.x - m.0).hypot(w.player.y - m.1) < tuning::PLAYER_R + 0.35 }
 
 #[test]
 fn thick_ice_bears_for_as_long_as_one_likes_and_thin_ice_says_so_before_it_goes() {
