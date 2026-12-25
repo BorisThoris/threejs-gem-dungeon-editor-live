@@ -385,7 +385,7 @@ impl World {
         let top = self.floor.ceil[tile];
         self.building.fallen.push(tile);
         self.floor.unroof(tile);
-        self.slab_falls(f.x, f.y, top, tile);
+        if let Some(k) = self.slab_falls(f.x, f.y, top, tile) { self.roof_rides(tile, k); }
         // What hung from it comes too.
         for r in self.building.rests.clone() {
             if let Load::Hangs(i) = r.load && matches!(r.on, On::Thing(_)) && { let t = &self.floor.things[i]; !t.gone && self.floor.idx(t.x, t.y) == tile } && !self.building.falls.iter().any(|q| q.load == r.load) { self.support_gives(r); }
