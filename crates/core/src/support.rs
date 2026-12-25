@@ -115,7 +115,9 @@ impl World {
         self.building.rests.retain(|r| {
             let On::Thing(on) = r.on else { return true };
             if !f.things[on].gone { return true; }
-            match r.load { Load::Roof => {} Load::Hangs(i) => f.things[i].gone = true, Load::Boards(i) => if f.lift_deck(i).is_none() { f.ground[i] -= HOLE }, Load::Bay(_) => {} }
+            // A blade on a beam is not down when its rope goes: it swings. Read back it hangs or swings as it says itself.
+            match r.load { Load::Roof => {} Load::Hangs(i) if f.things[i].kind == ThingKind::Pendulum => crate::pendulums::let_go(&mut f.things[i]), // kind: as in `support_gives`
+                Load::Hangs(i) => f.things[i].gone = true, Load::Boards(i) => if f.lift_deck(i).is_none() { f.ground[i] -= HOLE }, Load::Bay(_) => {} }
             false
         });
     }

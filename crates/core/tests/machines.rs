@@ -664,3 +664,17 @@ fn the_player_can_step_out_of_every_loaded_row() {
         assert_eq!(r.w.player.safe_until, 0., "hit by load {what}");
     }
 }
+
+/// Found by `examples/fuzz.rs --mode break --seed 3 --steps 1200`: read back, a blade whose rope was cut was gone.
+#[test]
+fn a_blade_that_swings_without_its_rope_comes_back_swinging() {
+    let at = gem_core::scene::Place::ALL[3];
+    let mut w = World::lab_at(5, at);
+    let blade = w.floor.things.iter().position(|t| t.kind == ThingKind::Pendulum).expect("a blade in this lab");
+    for t in w.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Rope && t.n == blade as i32) { t.gone = true; }
+    w.floor.things[blade].state = gem_core::pendulums::SWINGS;
+    let text = w.lab_text(5, at);
+    let (r, ..) = World::lab_read(&text).unwrap();
+    assert!(!r.floor.things[blade].gone && r.floor.things[blade].state == gem_core::pendulums::SWINGS);
+    assert_eq!(r.lab_text(5, at), text);
+}

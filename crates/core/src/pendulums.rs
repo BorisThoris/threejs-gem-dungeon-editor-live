@@ -29,6 +29,9 @@ pub fn share(t: &Thing) -> f32 { angle(t).0 / MOST * 0.5 + 0.5 }
 /// Where its edge is: on the floor plan, and how high over the ground.
 pub fn edge(t: &Thing) -> (f32, f32, f32) { let (s, c) = angle(t).0.sine_cosine(); (t.x + t.face.cosine() * LONG * s, t.y + t.face.sine() * LONG * s, PIVOT - LONG * c) }
 
+/// Its rope is gone: it swings, unless it does already or has done.
+pub(crate) fn let_go(t: &mut Thing) { if t.state != SWINGS && t.state != STILL { (t.state, t.t) = (SWINGS, 0.); } }
+
 impl World {
     pub(crate) fn blade_goes(&mut self, i: usize) { let t = &mut self.floor.things[i]; (t.state, t.t) = (SWINGS, 0.); self.sim.dirty = true; }
     pub(crate) fn blade_step(&mut self, i: usize) {
