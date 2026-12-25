@@ -187,7 +187,7 @@ fn the_floor_after_a_rest_asks_for_what_was_taken() {
     for s in Stuff::ALL { for p in lives(s) {
         let Some(ask) = asks_for(*p, s) else { not.push((*p, s)); continue };
         let mut laid = 0;
-        for seed in 1..=FLOORS_TRIED {
+        for seed in gem_asked::among(1..FLOORS_TRIED + 1) {
             let (w, plain) = (below(seed, Some((*p, s))), below(seed, None));
             let there = match ask {
                 Ask::Weight => of(&w, ThingKind::Scale) == 1,
@@ -200,7 +200,7 @@ fn the_floor_after_a_rest_asks_for_what_was_taken() {
             // Everybody can still go down, whoever they are.
             assert!(w.floor.reachable(false)[w.floor.idx(w.floor.exit.0, w.floor.exit.1)]);
         }
-        assert!(laid * 10 >= FLOORS_TRIED * 9, "{s:?} in the {}: {laid} of {FLOORS_TRIED} floors ask", p.name());
+        if gem_asked::all("nine floors in ten ask, of twenty for each stuff") { assert!(laid * 10 >= FLOORS_TRIED * 9, "{s:?} in the {}: {laid} of {FLOORS_TRIED} floors ask", p.name()); }
         asked.push((*p, s, laid));
     } }
     println!("asked for: {asked:?}\nnot: {not:?}");

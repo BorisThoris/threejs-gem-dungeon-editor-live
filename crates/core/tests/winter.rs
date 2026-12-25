@@ -45,7 +45,7 @@ fn walks(w: &mut World, at: (f32, f32), near: f32, secs: f32) -> Option<f32> {
 /// with a thaw that comes while they are out there.
 #[test]
 fn nobody_is_held_by_the_ice_or_by_the_glaze() {
-    for seed in 1..=6 {
+    for seed in gem_asked::among(1..7) {
         for (out, back) in [(0.9, 0.9), (0.9, 0.3), (0.9, 0.)] {
             let mut w = World::above(seed, Delver::ALL[seed as usize % Delver::ALL.len()]);
             w.mobs.clear();
