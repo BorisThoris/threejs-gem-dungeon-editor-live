@@ -211,8 +211,13 @@ fn two_plates_in_one_row_let_the_same_bow_go() {
 #[test]
 fn every_plate_on_a_floor_has_a_bow_or_something_over_it_or_a_bell() {
     let (mut with, mut without, mut lamps, mut bells, mut blades, mut pipes) = (0, 0, 0, 0, 0, 0);
+    let mut loads = [0; 3];
     for seed in gem_asked::seeds(40) { for depth in 1..=3 {
         let w = World::lab_on(Floor::generate(seed * 7919 + 5, depth, Options::default()));
+        for t in w.floor.things.iter().filter(|t| casts::load(t).is_some()) {
+            assert!(depth > 1);
+            loads[(t.v - casts::POWDER) as usize] += 1;
+        }
         for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Dart) {
             if t.gone { without += 1; continue; }
             match w.pull_ends(t.id).map(|e| w.floor.things[e].kind) {
@@ -223,8 +228,8 @@ fn every_plate_on_a_floor_has_a_bow_or_something_over_it_or_a_bell() {
             }
         }
     } }
-    println!("{with} with a bow, {lamps} under a lamp, {bells} with a bell, {blades} under a blade, {pipes} with a pipe, {without} without");
-    if gem_asked::all("how many there are of all the seeds") { assert!(with > without * 2 && lamps > 0 && bells > 0 && blades > 0 && pipes > 0, "{with}, {lamps}, {bells}, {blades}, {pipes} and {without}"); }
+    println!("{with} with a bow, {lamps} under a lamp, {bells} with a bell, {blades} under a blade, {pipes} with a pipe, {without} without, {loads:?} heavy loads");
+    if gem_asked::all("how many there are of all the seeds") { assert!(with > without * 2 && lamps > 0 && bells > 0 && blades > 0 && pipes > 0 && loads.iter().all(|n| *n > 0), "{with}, {lamps}, {bells}, {blades}, {pipes}, {loads:?} and {without}"); }
 }
 /// What a dart, a sword, a guard's pouch and a stone weigh beside what sets a plate off.
 #[test]
@@ -516,4 +521,146 @@ fn beside_a_bow_of_the_dungeon_a_snare_stays_a_snare() {
     r.w.step(&Input { aim: Some(0.), slot: 1, ..Default::default() });
     let wire = r.w.floor.things.iter().find(|t| t.kind == ThingKind::Snare && !t.gone).expect("it is laid").id;
     assert!(r.w.pull_ends(wire).is_none());
+}
+
+fn loaded(what: u8) -> Rig {
+    let mut r = rig();
+    r.w.floor.things[r.bow].v = what;
+    r
+}
+
+#[test]
+fn the_bomb_has_a_fuse_and_the_guard_can_set_it_off() {
+    let mut r = loaded(casts::POWDER);
+    let g = r.guard(AT.0);
+    assert_eq!(r.wait(1.), 1);
+    let b = r.w.floor.things.iter().find(|t| t.kind == ThingKind::Bomb && t.on && !t.gone).expect("a lit bomb");
+    assert!((b.x - AT.0).abs() < 0.1 && b.t > 1. && !r.dead(g));
+    r.wait(3.);
+    assert!(r.dead(g));
+    assert_eq!((r.of(r.bow).v, r.on_floor()), (0, 0));
+}
+
+#[test]
+fn the_bile_that_missed_a_guard_eats_the_chain_where_it_lands() {
+    let mut r = loaded(casts::BILE);
+    r.w.lab_pillar(11.5, AT.1);
+    let g = r.guard(AT.0);
+    r.wait(1.);
+    assert!(!r.dead(g));
+    assert!(r.w.pools.on(12, 7, |s| s == Stuff::Bile) > 0.);
+    let chain = r.w.floor.things.iter().find(|t| t.kind == ThingKind::Line && t.x == 12.5).unwrap().id;
+    r.wait(3.);
+    assert!(r.w.prop(chain).is_some_and(|p| (p.body.left as usize) < p.body.skin.len()));
+    assert_eq!(r.on_floor(), 0);
+}
+
+#[test]
+fn the_stone_rolls_into_whoever_pressed_the_plate() {
+    let mut r = loaded(casts::STONE);
+    let g = r.guard(AT.0);
+    r.wait(0.55);
+    let stone = r.w.lost.iter().find(|l| l.figure == Figure::Roundstone).expect("a stone");
+    assert!(stone.v.0 < -1.);
+    for stuff in [Stuff::Stone, Stuff::Iron] { assert!(stone.body.skin.iter().any(|s| s.held && s.stuff == stuff)); }
+    r.w = World::save_unpack(&r.w.save_pack()).0.expect("a rolling stone");
+    r.wait(1.5);
+    assert!(r.dead(g), "stone at {:?}", r.w.lost.iter().filter(|l| l.figure == Figure::Roundstone).map(|l| (l.at, l.v)).take(4).collect::<Vec<_>>());
+    assert_eq!(r.of(r.bow).v, 0);
+}
+
+#[test]
+fn a_load_in_flight_is_still_the_same_after_a_save() {
+    for what in [casts::BILE, casts::POWDER] {
+        let mut r = loaded(what);
+        let f = casts::load(r.of(r.bow)).unwrap();
+        r.guard(AT.0);
+        r.wait(0.55);
+        assert_eq!(r.w.darts()[0].figure(), f);
+        r.w = World::save_unpack(&r.w.save_pack()).0.expect("a save");
+        assert_eq!(r.w.darts()[0].figure(), f);
+        r.wait(1.);
+        assert!(r.w.darts().is_empty() && r.of(r.bow).v == 0);
+    }
+}
+
+#[test]
+fn a_bomb_taken_out_by_hand_is_safe_and_can_be_kept() {
+    let mut r = loaded(casts::POWDER);
+    let (x, y) = r.at_bow();
+    assert_eq!(r.offered(x, y, 0., 0.).as_deref(), Some("Take the bomb out of the bow"));
+    r.uses(0., 0.);
+    assert_eq!(r.of(r.bow).v, 0);
+    assert!(r.w.floor.things.iter().any(|t| t.kind == ThingKind::Drop && t.n == Item::Bomb as i32 && !t.gone) || r.w.player.items.contains(&Item::Bomb));
+    r.put(3.5, 10.5);
+    assert_eq!(r.tread(3.), 0);
+}
+
+#[test]
+fn fire_in_the_row_burns_the_fuse_short() {
+    let mut r = loaded(casts::POWDER);
+    r.w.lab_light(13.5, AT.1);
+    let g = r.guard(AT.0);
+    r.wait(0.85);
+    let b = r.w.floor.things.iter().find(|t| t.kind == ThingKind::Bomb && t.on && !t.gone).expect("a lit bomb");
+    assert!(b.t <= tuning::traps::HOT_FUSE, "fuse {}", b.t);
+    r.wait(0.5);
+    assert!(r.dead(g));
+}
+
+#[test]
+fn a_pillar_stops_the_stone_before_the_plate() {
+    let mut r = loaded(casts::STONE);
+    r.w.lab_pillar(12.5, AT.1);
+    let g = r.guard(AT.0);
+    r.wait(1.5);
+    assert_eq!(r.of(r.bow).v, 0);
+    assert!(!r.dead(g));
+    assert!(r.w.lost.iter().any(|l| l.figure == Figure::Roundstone && l.at.0 > 12.5));
+}
+
+/// However it comes to rest: even square in a doorway it is pushed on, or worn away, by whoever wants to pass.
+#[test]
+fn a_stone_in_a_doorway_shuts_nobody_in() {
+    let mut w = World::lab_door(3, Biome::Timber);
+    let (x, y, face) = (w.player.x, w.player.y, w.player.face);
+    let (s, c) = face.sin_cos();
+    let d = w.floor.doors.iter().position(|d| (d.center().0 - x).hypot(d.center().1 - y) < 2.6).expect("a door");
+    w.lab_off_hinges(d);
+    w.lost.clear();
+    w.lab_stone(x + c * 2., y + s * 2.);
+    let mut past = false;
+    for _ in 0..60 * 20 {
+        w.player.lives = 9;
+        w.step(&Input { aim: Some(face), mx: c, my: s, ..Default::default() });
+        w.audit().unwrap();
+        past |= (w.player.x - x) * c + (w.player.y - y) * s > 3.;
+        if past { break; }
+    }
+    assert!(past, "stands at {}, {} from {x}, {y}", w.player.x, w.player.y);
+}
+
+#[test]
+fn a_broken_chain_keeps_every_load_in_its_bow() {
+    for what in [casts::BILE, casts::POWDER, casts::STONE] {
+        let mut r = loaded(what);
+        let link = r.of(r.plate).n as usize - 2;
+        r.w.floor.things[link].gone = true;
+        r.tread(1.);
+        assert_eq!((r.of(r.bow).v, r.of(r.bow).state), (what, READY));
+    }
+}
+
+#[test]
+fn the_player_can_step_out_of_every_loaded_row() {
+    for what in [casts::BILE, casts::POWDER, casts::STONE] {
+        let mut r = loaded(what);
+        r.put(AT.0, AT.1);
+        r.wait(0.1);
+        assert_eq!(r.of(r.bow).state, machines::SLIPS);
+        r.put(AT.0, AT.1 + 2.);
+        r.wait(4.);
+        assert_eq!(r.of(r.bow).v, 0);
+        assert_eq!(r.w.player.safe_until, 0., "hit by load {what}");
+    }
 }

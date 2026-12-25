@@ -487,11 +487,25 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
             let was = w.clone();
             let on: Vec<Option<u32>> = traps.iter().map(|t| (!alone(t)).then(|| guard(w, t.1, t.2))).collect();
             pin(w, 1.2, Ev::Kill);
-            traps.iter().zip(on).map(|(t, g)| match g { Some(g) => !dead(w, g), None => { let mut w = was.clone(); let g = guard(&mut w, t.1, t.2); pin(&mut w, 1.2, Ev::Kill); !dead(&w, g) } }).collect()
+            traps.iter().zip(on).map(|(t, g)| match g {
+                Some(g) => !dead(w, g),
+                None => {
+                    let mut w = was.clone();
+                    let g = guard(&mut w, t.1, t.2);
+                    // A bomb is still ticking or a stone still rolling when a dart would have struck.
+                    let wait = match w.pull_ends(t.0).map(|b| w.floor.things[b].v) {
+                        Some(casts::POWDER) => 1.2 + tuning::BOMB_FUSE,
+                        Some(casts::STONE) => 2.5,
+                        _ => 1.2,
+                    };
+                    pin(&mut w, wait, Ev::Kill);
+                    !dead(&w, g)
+                }
+            }).collect()
         };
         let bare = stood(&mut whole.clone());
-        // The stone sets off every dart there is as it lands, and those have to be out of the air.
-        let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 2., Ev::Kill); hangs_still(&mut w); stood(&mut w) };
+        // After the stone sets the bows off, every dart must have landed and every fuse burnt down.
+        let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 2. + tuning::BOMB_FUSE, Ev::Kill); hangs_still(&mut w); stood(&mut w) };
         // A bomb fells pillars too: nobody is set down until those have landed.
         let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 4.5, Ev::Boom); settle(&mut w); hangs_still(&mut w); let up = stood(&mut w); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
         for t in traps.iter().step_by(3) {

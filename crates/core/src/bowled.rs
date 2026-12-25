@@ -115,7 +115,7 @@ impl World {
             if is.is_some_and(|l| l.body.left as f32 > b.all as f32 * OPENS) { self.bowled.push(b); continue; }
             let (x, y) = self.within(b.x, b.y);
             (self.floor.things[b.thing].x, self.floor.things[b.thing].y) = (x, y);
-            if let Some(s) = b.holds.filter(|_| b.left > 0.) { self.pours_out(s, x, y, b.left); }
+            if let Some(s) = b.holds.filter(|_| b.left > 0.) { self.spilt(s, x, y, b.left); }
             self.gives_out(b.thing);
         }
     }

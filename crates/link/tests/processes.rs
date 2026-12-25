@@ -78,8 +78,8 @@ fn two_programs_keep_their_worlds_the_same_over_a_bad_line() {
     let mut host = Other::start("host");
     let at = host.says().unwrap();
     let guest = Other::start(at.strip_prefix("at ").unwrap());
-    let host = std::thread::spawn(move || host.all());
-    let (guest, host) = (guest.all(), host.join().unwrap());
+    // The host is done first, and all it says is far less than waits in a pipe until somebody reads it.
+    let (guest, host) = (guest.all(), host.all());
     let rest = |all: &[String]| all.iter().filter(|l| !l.starts_with("mark ")).cloned().collect::<Vec<_>>();
     let (h, g) = (rest(&host), rest(&guest));
     println!("host {h:#?}\nguest {g:#?}");

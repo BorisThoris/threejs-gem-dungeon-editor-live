@@ -132,6 +132,7 @@ pub mod shove;
 pub mod sum;
 pub mod darts;
 pub mod machines;
+pub mod casts;
 pub mod support;
 pub mod takes;
 pub mod tape;

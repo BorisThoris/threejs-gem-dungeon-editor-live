@@ -8,7 +8,7 @@ fn plays(w: &mut World, steps: u32) { for n in 0..steps { let given: Vec<Input> 
 
 #[test]
 fn a_forged_party_does_no_harm() {
-    let threads: Vec<_> = (0..4u32).map(|t| std::thread::spawn(move || {
+    let all = gem_asked::map(0..4, |t| {
         let mut w = World::party(5 + t, &Delver::ALL[..2 + t as usize % 3]);
         plays(&mut w, 900);
         if t > 1 { w.quits(1); }
@@ -28,6 +28,6 @@ fn a_forged_party_does_no_harm() {
             match World::party_unpack(&b) { None => none += 1, Some(mut w) => { taken += 1; w.sit(w.seats() - 1); w.sit(0); plays(&mut w, 60); } }
         }
         (taken, none)
-    })).collect();
-    for t in threads { let (taken, none) = t.join().expect("no lie makes it fall over"); println!("{taken} lies that make a party, {none} that do not"); assert!(none > 50); }
+    });
+    for (taken, none) in all { println!("{taken} lies that make a party, {none} that do not"); assert!(none > 50); }
 }

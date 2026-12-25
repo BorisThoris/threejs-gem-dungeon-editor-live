@@ -145,7 +145,7 @@ impl Scene {
         self.furniture(s, atlas, m);
         self.standing(s, m);
         self.doors(s, atlas, m);
-        if let Some(w) = s.world { for d in w.darts() { let (x, y, face) = d.stands(s.alpha); m.put(still(Figure::DartBolt, [x, y, s.level.ground_at(x, y) + gem_core::tuning::traps::DART_H], face)); } }
+        if let Some(w) = s.world { for d in w.darts() { let (x, y, face) = d.stands(s.alpha); m.put(still(d.figure(), [x, y, s.level.ground_at(x, y) + gem_core::tuning::traps::DART_H], face)); } }
         self.burning(s, fx);
         if let Some(w) = s.world {
             self.night(s, w, m);
@@ -493,6 +493,14 @@ impl Scene {
             if far > s.cam.reach() || far > 3. && !s.cam.sees([t.x, t.y, 1.4], 2.) { continue; }
             let (x, y) = (t.x, t.y);
             let g = foot(t, s.level);
+            if t.kind == Wallbow {
+                // One lies before the string, and the rest over it.
+                let o = t.out();
+                if let Some(f) = gem_core::casts::load(t) {
+                    let d = gem_core::tuning::machines::HUNG + gem_core::tuning::traps::STAND_OFF;
+                    out.put(still(f, [x + o.0 * d, y + o.1 * d, g + if f == Figure::Roundstone { gem_core::tuning::traps::RELEASE } else { gem_core::tuning::traps::DART_H }], t.face));
+                } else { for k in 0..t.v { let d = if k == 0 { gem_matter::machines::BOLT_OUT } else { gem_matter::machines::BOLT_OUT - 0.03 }; out.put(still(Figure::DartBolt, [x + o.0 * d, y + o.1 * d, g + gem_matter::machines::BOLT_H + if k == 0 { 0. } else { 0.01 + 0.09 * k as f32 }], t.face)); } }
+            }
             let r = match t.kind {
                 Pillar => 0.62, Barrel => 0.52, Crate => 0.6, Urn => 0.42, Statue => 0.58, Table => 0.62, Lectern => 0.45, Charges => 0.25, Stand => 0.55, Plinth => 0.58, Nest => 0.6, Rattle => 0.2,
                 Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35,
@@ -987,12 +995,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
         Brazier if gem_core::house::no_coals(t) => still(Figure::Basket, at, t.face),
         Brazier => Pose { dead: !t.on, ..still(Figure::Brazier, at, t.face) }, Font => Pose { dead: t.on, ..still(Figure::Font, at, t.face) },
         Torch => still(Figure::Torch, at, t.face),
-        Wallbow => {
-            // One lies before the string, and the rest over it.
-            let o = t.out();
-            for k in 0..t.v { let d = if k == 0 { gem_matter::machines::BOLT_OUT } else { gem_matter::machines::BOLT_OUT - 0.03 }; to.push(still(Figure::DartBolt, [at[0] + o.0 * d, at[1] + o.1 * d, at[2] + gem_matter::machines::BOLT_H + if k == 0 { 0. } else { 0.01 + 0.09 * k as f32 }], t.face)); }
-            open(Figure::Wallbow, gem_core::machines::drawn(t))
-        }
+        Wallbow => open(Figure::Wallbow, gem_core::machines::drawn(t)),
         Sinker => open(Figure::Sinker, t.t), Lever => open(Figure::Lever, t.t), Chime => open(Figure::Chime, t.t), Pipe => still(Figure::Pipe, at, t.face), Pendulum => Pose { act: Act::Open, t: gem_core::pendulums::share(t), ..still(Figure::Pendulum, at, t.face) }, Line => still(gem_core::machines::made(t), at, t.face),
         Scale => open(Figure::Pan, t.state.min(3) as f32 / 3.),
         // They are drawn as they go up. What lifts them stays.

@@ -14,8 +14,9 @@ pub fn whole(f: Figure) -> f32 {
     static ALL: [OnceLock<f32>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     *ALL[f as usize].get_or_init(|| made_weight(f))
 }
-/// Somebody without what they have on.
-pub fn bare(d: Delver) -> f32 { whole(figure(d)) }
+/// Somebody without what they have on. They are worn larger than they were drawn, so that others see their eyes where the rules have
+/// them, and are no heavier for that: a body is a skin of grains, so it is by how much more face it has.
+pub fn bare(d: Delver) -> f32 { let (f, k) = (figure(d), gem_matter::scale(figure(d))); whole(f) / (k * k) }
 impl Player {
     /// With the plates, as far as they are left, and every weapon.
     pub fn heft(&self, d: Delver) -> f32 {
