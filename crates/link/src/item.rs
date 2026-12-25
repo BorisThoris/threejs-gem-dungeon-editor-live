@@ -1,0 +1,126 @@
+//! What one seat does in one step, and a run of steps of it as bytes. Whatever can be read here is something the rules can be
+//! given: there is no way to write down a number that is none, or a button that does not exist.
+
+use crate::bytes::{In, Out};
+use crate::tuning::*;
+use gem_core::tape::Between;
+use gem_core::{Delver, Input};
+use std::f32::consts::{FRAC_PI_2, TAU};
+
+/// An `Input` as it travels. Every machine steps with this one, the giver's too, so what is rounded off is missing everywhere.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Held { mx: i16, my: i16, /// Quarter turns up or down.
+    pitch: i16, /// Of a whole turn. Nought when there is no aim.
+    aim: u16, /// The buttons, one bit each, then the slot, then whether there is an aim, and the satchel. What is new goes above that.
+    down: u32 }
+const BUTTONS: u32 = 12;
+const AIMS: u32 = 1 << (BUTTONS + 8);
+const BAG: u32 = AIMS << 1;
+impl From<&Input> for Held {
+    fn from(i: &Input) -> Held {
+        // Every field by name: a new one that does not travel would be a party that parts.
+        let Input { mx, my, pitch, aim, sprint, attack, shove, use_, lamp, bar, mark, drop_key, bag, next, prev, slot, toss, power } = *i;
+        let part = |v: f32| (v.max(-1.).min(1.) * 32767.).round() as i16;
+        let down = [sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, power, toss].iter().enumerate().fold((slot as u32) << BUTTONS, |n, (k, on)| n | (*on as u32) << k);
+        let aim = aim.filter(|a| a.is_finite());
+        Held { mx: part(mx), my: part(my), pitch: part(pitch / FRAC_PI_2), aim: aim.map_or(0, |a| (a.rem_euclid(TAU) / TAU * 65536.).round() as u32 as u16), down: down | if aim.is_some() { AIMS } else { 0 } | if bag { BAG } else { 0 } }
+    }
+}
+impl Held {
+    pub fn input(&self) -> Input {
+        let (part, d) = (|v: i16| v as f32 * (1. / 32767.), |k: u32| self.down >> k & 1 == 1);
+        Input { mx: part(self.mx), my: part(self.my), pitch: self.pitch as f32 * (FRAC_PI_2 / 32767.), aim: (self.down & AIMS != 0).then_some(self.aim as f32 * (TAU / 65536.)),
+            sprint: d(0), attack: d(1), shove: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), bag: self.down & BAG != 0, next: d(8), prev: d(9), power: d(10), toss: d(11), slot: (self.down >> BUTTONS & 255) as u8 }
+    }
+    /// The same on a tape; what stands there and cannot be read is nothing.
+    pub fn text(&self) -> String { format!("{:x},{:x},{:x},{:x},{:x}", self.mx as u16, self.my as u16, self.pitch as u16, self.aim, self.down) }
+    pub fn from_text(s: &str) -> Option<Held> {
+        let n: Vec<u32> = s.split(',').map(|v| u32::from_str_radix(v, 16).ok()).collect::<Option<_>>()?;
+        let [mx, my, pitch, aim] = [0, 1, 2, 3].map(|k| n.get(k).and_then(|v| u16::try_from(*v).ok()));
+        Some(Held { mx: mx? as i16, my: my? as i16, pitch: pitch? as i16, aim: aim?, down: *n.get(4)? }).filter(|h| n.len() == 5 && h.real())
+    }
+    fn real(&self) -> bool { self.down < BAG << 1 && (self.down & AIMS != 0 || self.aim == 0) }
+}
+
+/// What else there is to say of a seat at a step. Only the host says any of it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Note { #[default] Plays, /// Nobody is at that seat, or they were not heard in time.
+    Still, Comes(Delver), Goes }
+
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Item { pub held: Held, pub does: Vec<Between>, pub note: Note }
+impl Item {
+    pub fn only(note: Note) -> Item { Item { note, ..Item::default() } }
+    /// Whether anybody may say it of themselves.
+    pub fn own(&self) -> bool { self.note == Note::Plays }
+}
+/// Whether a choice is short enough to go along.
+pub fn fits(b: &Between) -> bool { b.text().len() <= WORDS }
+
+// What of an item is not as in the one before it. Without the top bit; with it, the number of steps more that are the same.
+const MX: u8 = 1;
+const MY: u8 = 2;
+const PITCH: u8 = 4;
+const AIM: u8 = 8;
+const DOWN: u8 = 16;
+const DID: u8 = 32;
+const NOTE: u8 = 64;
+const MORE: u8 = 128;
+
+/// As many of these as go into `room` bytes, from the first on, and how many that was. The first is told apart from nothing.
+pub fn write<'a>(items: impl Iterator<Item = &'a Item>, room: usize, o: &mut Out) -> usize {
+    let (full, at) = (o.0.len() + room, o.0.len());
+    o.n16(0);
+    let (mut was, mut n, mut again) = (&Item::default(), 0, None::<usize>);
+    for i in items.take(RUN) {
+        if i == was && i.does.is_empty() {
+            match again { Some(k) if o.0[k] < 255 => o.0[k] += 1, _ => { if o.0.len() >= full { break; } again = Some(o.0.len()); o.n8(MORE); } }
+        } else {
+            let from = o.0.len();
+            let (h, w) = (&i.held, &was.held);
+            let what = [(MX, h.mx != w.mx), (MY, h.my != w.my), (PITCH, h.pitch != w.pitch), (AIM, h.aim != w.aim), (DOWN, h.down != w.down), (DID, !i.does.is_empty()), (NOTE, i.note != was.note)].iter().fold(0, |n, (b, on)| if *on { n | b } else { n });
+            o.n8(what);
+            for (b, v) in [(MX, h.mx as u16), (MY, h.my as u16), (PITCH, h.pitch as u16), (AIM, h.aim)] { if what & b != 0 { o.n16(v); } }
+            if what & DOWN != 0 { o.count(h.down); }
+            if what & DID != 0 { o.n8(i.does.len().min(DOES) as u8); for b in i.does.iter().take(DOES) { o.text(&b.text()); } }
+            if what & NOTE != 0 { o.n8(match i.note { Note::Plays => 0, Note::Still => 1, Note::Goes => 2, Note::Comes(d) => 3 + d as u8 }); }
+            if o.0.len() > full { o.0.truncate(from); break; }
+            again = None;
+        }
+        (was, n) = (i, n + 1);
+    }
+    o.0[at..at + 2].copy_from_slice(&(n as u16).to_le_bytes());
+    n
+}
+/// Them back. None if any of it is not as `write` does it.
+pub fn read(i: &mut In) -> Option<Vec<Item>> {
+    let n = i.n16()? as usize;
+    if n > RUN { return None; }
+    let mut all: Vec<Item> = vec![];
+    let mut was = Item::default();
+    while all.len() < n {
+        let what = i.n8()?;
+        was.does.clear();
+        if what & MORE != 0 {
+            let more = (what & !MORE) as usize + 1;
+            if all.len() + more > n { return None; }
+            all.extend(std::iter::repeat_n(&was, more).cloned());
+            continue;
+        }
+        let h = &mut was.held;
+        if what & MX != 0 { h.mx = i.n16()? as i16; }
+        if what & MY != 0 { h.my = i.n16()? as i16; }
+        if what & PITCH != 0 { h.pitch = i.n16()? as i16; }
+        if what & AIM != 0 { h.aim = i.n16()?; }
+        if what & DOWN != 0 { h.down = i.count()?; }
+        if !h.real() { return None; }
+        if what & DID != 0 {
+            let n = i.n8()? as usize;
+            if n > DOES { return None; }
+            for _ in 0..n { was.does.push(i.text().filter(|t| t.len() <= WORDS).and_then(Between::from_text)?); }
+        }
+        if what & NOTE != 0 { was.note = match i.n8()? { 0 => Note::Plays, 1 => Note::Still, 2 => Note::Goes, d => Note::Comes(Delver::from_index(d as usize - 3)?) }; }
+        all.push(was.clone());
+    }
+    Some(all)
+}

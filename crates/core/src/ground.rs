@@ -168,7 +168,7 @@ impl World {
         self.emit(Ev::GroundCracks, x, y, far);
         self.noise(x, y, noise::HIT, true);
         self.draws_below(false);
-        if (self.player.x - x).hypotenuse(self.player.y - y) < 1.2 { self.say(if now == GOING { "The floor is going." } else { "The floor cracks under you. There is nothing below it." }); }
+        self.each(|w| { if (w.player.x - x).hypotenuse(w.player.y - y) < 1.2 { w.say(if now == GOING { "The floor is going." } else { "The floor cracks under you. There is nothing below it." }); } });
     }
     /// Something struck the floor here, as hard as `force`: 1 breaks a slab that nothing has touched.
     pub(crate) fn ground_struck(&mut self, x: f32, y: f32, force: f32) {
@@ -263,6 +263,8 @@ impl World {
         let over = self.fallen.iter().filter(|f| matches!(f.what, What::Piece(_))).count().saturating_sub(PIECES);
         let mut n = 0;
         self.fallen.retain(|f| !matches!(f.what, What::Piece(_)) || { n += 1; n > over });
+        let who = self.party_where(|p| here(&self.floor, p.x, p.y));
+        self.sit(who);
         if !here(&self.floor, self.player.x, self.player.y) { return false; }
         self.falls_through();
         true
@@ -418,6 +420,18 @@ fn text(all: &[Fallen]) -> String {
         What::Thing(k, n) => format!("thing;{at};{};{n}", KEPT.iter().position(|o| o == k)?),
         What::Piece(_) => return None,
     }) }).collect::<Vec<_>>().join(",")
+}
+/// The same as somebody else in the party writes it, for whom the first is whoever writes.
+pub(crate) fn told_by(fell: &str, k: usize) -> String {
+    use crate::bags::{LEFT, WHOSE};
+    fell.split(',').map(|one| {
+        let mut p: Vec<&str> = one.split(';').collect();
+        let Some(n) = (p[0] == "thing" && p.get(3).and_then(|i| KEPT.get(i.parse::<usize>().ok()?)) == Some(&ThingKind::Satchel)).then(|| p.get(4)?.parse::<i32>().ok()).flatten().filter(|n| *n >= LEFT) else { return one.to_string() };
+        let four = crate::party::PARTY_MAX as i32;
+        let n = (LEFT + (n % LEFT / WHOSE + four - k as i32).rem_euclid(four) * WHOSE + n % WHOSE).to_string();
+        p[4] = &n;
+        p.join(";")
+    }).collect::<Vec<_>>().join(",")
 }
 fn figure(kind: MobKind, clad: bool) -> gem_matter::Figure { if clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(kind) } }
 /// What does not make sense is passed over.

@@ -181,6 +181,7 @@ impl World {
     /// Down from above. The first time it is the run that was begun; after that, another one, from the beginning, unless what was
     /// left down there stays: then it is the same run, with all one has.
     pub(crate) fn go_under(&mut self, by: usize) {
+        if !self.party_leaves() { return; }
         self.note_open();
         let by = by.smaller(WAYS.len() - 1);
         let (again, seed) = (self.ways.dives > 0, self.seed_under());
@@ -190,7 +191,9 @@ impl World {
             self.sim.lore_seed = seed;
             self.odds.again(seed);
         }
-        if !again || !self.ways.stays { self.player = self.carried(); }
+        if !again || !self.ways.stays { let mut gems = 0;
+        self.each(|w| { w.player = w.carried(); gems += w.player.gems; });
+        self.player.gems = gems; }
         self.home_left();
         (self.ways.by, self.ways.dives) = (by as u8, self.ways.dives + 1);
         self.sky.goes_on();
@@ -206,6 +209,7 @@ impl World {
     pub fn lab_up(&mut self) { self.go_up(UP + self.ways.by as i32); }
     /// Up into the open, by the stair with this number.
     pub(crate) fn go_up(&mut self, n: i32) {
+        if !self.party_leaves() { return; }
         self.home_hears(crate::home::Fate::Back, None);
         self.ways.by = (n - UP).clamp(0, WAYS.len() as i32 - 1) as u8;
         self.emit(Ev::Descend, self.player.x, self.player.y, self.depth as f32);

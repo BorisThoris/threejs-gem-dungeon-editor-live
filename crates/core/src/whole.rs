@@ -23,7 +23,7 @@ use crate::writing::{Writing, bytes, sum};
 use std::sync::OnceLock;
 
 /// No world is as large as this unpacked, in bytes.
-const MOST: usize = 24 << 20;
+pub(crate) const MOST: usize = 24 << 20;
 /// Nothing is as high up as this, or as quick.
 const HIGH: f32 = 1e4;
 /// How far past the rim of the floor what somebody has on their mind, or cries about, may lie.
@@ -134,7 +134,7 @@ impl World {
     /// `pack!` asks for every new field, but it cannot know what a number means: a room, a thing, a door, a tile or a place that a
     /// new field names is looked at here, by hand, or a forged save falls over on it. And what is legal has to pass: a run whose
     /// save is refused is gone. `tests/save.rs` takes one up from every second of many runs to see to that.
-    fn save_sane(&self) -> Option<()> {
+    pub(crate) fn save_sane(&self) -> Option<()> {
         let (f, s, p) = (&self.floor, &self.sim, &self.player);
         let Floor { w, h, .. } = *f;
         yes((3..=512).contains(&w) && (3..=512).contains(&h))?;
@@ -222,7 +222,7 @@ impl World {
         yes(f.tiles[f.idx(p.x, p.y)] != Tile::Wall)
     }
     /// What a save leaves out, out of what is in it.
-    fn save_again(&mut self) -> Option<()> {
+    pub(crate) fn save_again(&mut self) -> Option<()> {
         self.floor.place = crate::places::PlaceId::of(self.depth, self.cycle);
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;

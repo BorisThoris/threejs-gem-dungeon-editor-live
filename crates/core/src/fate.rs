@@ -281,7 +281,9 @@ impl World {
         self.fate.acts || self.fate.wake.iter().any(|w| w.2 > self.time && (w.0 - x).hypotenuse(w.1 - y) < WAKE_R) || self.lit_by(x.floor() as i32, y.floor() as i32) == crate::blame::Spark::You
     }
     /// A row of the bank has come about.
-    pub(crate) fn fate_met(&mut self, row: usize, x: f32, y: f32) {
+    /// The same for whoever let it loose.
+    pub(crate) fn fate_met(&mut self, row: usize, x: f32, y: f32) { let k = self.party_first(|w| w.fate_mine(x, y)); self.by(k, |w| w.fate_meets(row, x, y)); }
+    fn fate_meets(&mut self, row: usize, x: f32, y: f32) {
         if !self.fate_mine(x, y) { return; }
         if !self.fate.here.iter().any(|h| h.0 == row && (h.1 - x).hypotenuse(h.2 - y) < 0.5) { self.fate.here.push((row, x, y)); }
         if self.fate.tried >> row & 1 == 1 { return; }

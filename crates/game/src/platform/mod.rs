@@ -79,6 +79,10 @@ pub trait Platform {
     fn can_invite(&self) -> bool;
     fn invite(&mut self);
 
+    /// The line to those `guests`, for what a session has to say. None where only an address helps.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn line(&self, _guests: Guests) -> Option<Box<dyn gem_link::Line>> { None }
+
     /// What friends read beside one's name.
     fn doing(&mut self, what: &Doing);
     /// All that were ever done. Those that are there already cost nothing, so what was done while nobody was listening is made up for.

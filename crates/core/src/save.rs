@@ -16,7 +16,8 @@ fn ids<T>(s: &str, key: &str, of: impl Fn(usize) -> Option<T>) -> Vec<T> { get(s
 fn once<T: PartialEq + Copy>(v: &mut Vec<T>) { let mut had = vec![]; v.retain(|t| { let new = !had.contains(t); had.push(*t); new }); }
 
 impl World {
-    pub(crate) fn write_checkpoint(&mut self) {
+    pub(crate) fn write_checkpoint(&mut self) { self.party_writes(World::write_one); }
+    fn write_one(&mut self) {
         self.fate.lands();
         let (p, s) = (&self.player, &self.stats);
         let mut o = String::from("gem1");
@@ -57,7 +58,7 @@ impl World {
         let mut o = start.to_string();
         // What stands in a satchel on this floor has not been used either.
         let mut items = p.items.clone();
-        items.extend(self.satchels_hold());
+        if self.party.alone() || !p.wears_satchel() { items.extend(self.satchels_hold()); }
         let had = ids(start, "items", Item::from_index).into_iter().filter(|i| items.iter().position(|o| o == i).map(|k| items.swap_remove(k)).is_some()).collect::<Vec<_>>();
         // Of what was brought, whatever is gone leaves its place empty.
         let mut then = Player { items: ids(start, "items", Item::from_index), gaps: num(start, "gaps").unwrap_or(0), ..Default::default() };
@@ -88,9 +89,10 @@ impl World {
 
     /// The run as `save` left it; or, of a `checkpoint`, the same floor from its first step. None when the text is not a save
     /// this version understands.
-    pub fn resume(text: &str) -> Option<World> { World::resume_with(text, None) }
+    pub fn resume(text: &str) -> Option<World> { crate::party::resumes(text, Default::default(), Default::default(), |text, _, _| World::resume_with(text, None)) }
     /// The same, in a place above that has seen something already. That is kept beside the run, and what is kept there is newer.
-    pub fn resume_as(text: &str, home: crate::home::Home, shown: crate::house::Shown) -> Option<World> { World::resume_with(text, Some((home, shown))) }
+    pub fn resume_as(text: &str, home: crate::home::Home, shown: crate::house::Shown) -> Option<World> { crate::party::resumes(text, home, shown, World::resume_one) }
+    fn resume_one(text: &str, home: crate::home::Home, shown: crate::house::Shown) -> Option<World> { World::resume_with(text, Some((home, shown))) }
     fn resume_with(text: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> { if text.starts_with("gem2 ") || text.starts_with("gem3 ") { World::save_read(text, above) } else { World::resume_floor(text, above) } }
     pub(crate) fn resume_floor(text: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> {
         let s = text.trim();

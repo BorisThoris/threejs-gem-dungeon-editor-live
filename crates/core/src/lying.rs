@@ -237,9 +237,8 @@ impl World {
             for (i, d) in self.goods_near(x, y, JOLT_FAR) { if self.in_satchel(i) { continue; } let a = { let t = &self.floor.things[i]; (t.y - y).arctangent2(t.x - x) }; let v = loud * JOLTS * (1. - d / JOLT_FAR); if v > JOLT_LEAST { self.goods_knocked(i, a, v * 0.4, v); } }
         }
         // Feet.
-        let p = &self.player;
         let mut feet = vec![];
-        if p.vx.hypotenuse(p.vy) > KICKS_AT { feet.push((p.x, p.y, p.vx, p.vy)); }
+        for (_, p) in self.everybody() { if p.vx.hypotenuse(p.vy) > KICKS_AT { feet.push((p.x, p.y, p.vx, p.vy)); } }
         for m in self.mobs.iter().filter(|m| m.grounded() && m.moving && m.h < 0.1) { let (dx, dy) = (m.x - m.px, m.y - m.py); let v = 1. / crate::tuning::DT; if (dx * v).hypotenuse(dy * v) > KICKS_AT { feet.push((m.x, m.y, dx * v, dy * v)); } }
         for (x, y, vx, vy) in feet {
             for (i, _) in self.goods_near(x, y, KICKS_WITHIN) {

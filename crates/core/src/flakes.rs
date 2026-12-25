@@ -82,7 +82,7 @@ impl World {
     #[allow(clippy::too_many_arguments)]
     pub fn flies_off(&mut self, of: Stuff, rgb: [u8; 3], lost: u32, at: (f32, f32, f32), way: Option<f32>, speed: f32, up: f32) { self.off(Flakes { of, rgb, lost, speed, up, how: How::Broken }, at, way); }
     pub(crate) fn off(&mut self, f: Flakes, at: (f32, f32, f32), way: Option<f32>) {
-        if f.lost == 0 || (at.0 - self.player.x).hypotenuse(at.1 - self.player.y) > SEEN { return; }
+        if f.lost == 0 || !self.anybody(|p| (at.0 - p.x).hypotenuse(at.1 - p.y) <= SEEN) { return; }
         self.events.push(Event { kind: Ev::Off, x: at.0, y: at.1, h: at.2, n: way.unwrap_or(EVERY_WAY), cells: f.pack(), mob: None });
     }
     /// All of a tally, off the way `v` goes.
@@ -125,7 +125,9 @@ impl World {
         for k in from..self.events.len() {
             let e = self.events[k];
             let at = (e.x, e.y);
-            if (e.x - self.player.x).hypotenuse(e.y - self.player.y) > SEEN { continue; }
+            if !self.anybody(|p| (e.x - p.x).hypotenuse(e.y - p.y) <= SEEN) { continue; }
+            let who = self.whose(k);
+            self.sit(who);
             match e.kind {
                 Ev::Step => if e.n > 0.5 { self.stirs_up(at, 6., 1.); },
                 Ev::Tread => self.stirs_up(at, 4. * e.n.abs(), 0.6),

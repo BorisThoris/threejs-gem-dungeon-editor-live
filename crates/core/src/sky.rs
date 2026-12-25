@@ -308,7 +308,7 @@ impl World {
             self.sim.doused.push((f.x, f.y));
             self.steam(f.x as f32 + 0.5, f.y as f32 + 0.5);
         }
-        if self.time < self.player.blade_lit_until && self.rains_on(self.player.x, self.player.y) > 0. { self.player.blade_lit_until -= self.rains_on(self.player.x, self.player.y) * 2. * DT; }
+        self.each(|w| { if w.time < w.player.blade_lit_until && w.rains_on(w.player.x, w.player.y) > 0. { w.player.blade_lit_until -= w.rains_on(w.player.x, w.player.y) * 2. * DT; } });
         if !self.sim.beat.is_multiple_of(RAIN_LOOKS) { return; }
         let wet = |w: &World, x: f32, y: f32| falls(w, x, y) > 0.1;
         for i in 0..self.mobs.len() { let m = &self.mobs[i]; if m.body.hot > 0 && wet(self, m.x, m.y) { self.sim.rained += falls(self, self.mobs[i].x, self.mobs[i].y); if self.sim.rained >= 2. { self.sim.rained = 0.; self.mobs[i].body.douse(); } } }
@@ -331,7 +331,7 @@ impl World {
     }
     /// What the next stroke goes to: the highest thing in the open under a cloud that is charged enough, iron before wood. Never by the player.
     fn draws_bolt(&self) -> Option<(f32, f32)> {
-        self.floor.things.iter().filter(|t| !t.gone && self.sky.over(self.floor.idx(t.x, t.y)) && (t.x - self.player.x).hypotenuse(t.y - self.player.y) > SPARED && self.clouds.charge_at(t.x, t.y) >= SPARKS)
+        self.floor.things.iter().filter(|t| !t.gone && self.sky.over(self.floor.idx(t.x, t.y)) && self.party_near(t.x, t.y) > SPARED && self.clouds.charge_at(t.x, t.y) >= SPARKS)
             .filter_map(|t| {
                 let p = gem_matter::plan(crate::props::stance(t)?.0);
                 let iron = p.slots.iter().filter(|s| s.stuff == Stuff::Iron).count() as f32 / p.slots.len().max(1) as f32;

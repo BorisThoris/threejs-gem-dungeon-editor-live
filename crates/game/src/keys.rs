@@ -21,7 +21,7 @@ pub fn key(code: u16) -> Option<KeyCode> { KEYS.get((code as usize).wrapping_sub
 pub fn name(code: u16) -> String { KEYS.get((code as usize).wrapping_sub(1)).map_or("-", |k| k.1).into() }
 pub fn digit(k: KeyCode) -> Option<u8> {
     [[Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9], [Numpad0, Numpad1, Numpad2, Numpad3, Numpad4, Numpad5, Numpad6, Numpad7, Numpad8, Numpad9]]
-        .iter().find_map(|r| r.iter().position(|d| *d == k)).map(|d| d as u8).or((k == Backspace).then_some(10))
+        .iter().find_map(|r| r.iter().position(|d| *d == k)).map(|d| d as u8).or(match k { Backspace => Some(10), Period | NumpadDecimal => Some(11), Semicolon => Some(12), _ => None })
 }
 
 fn default_for(b: Bind) -> u16 {

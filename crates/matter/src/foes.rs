@@ -153,8 +153,13 @@ fn quilt(p: V) -> f32 { if (p.2 * 52.).sine() > 0.72 || (p.1.arctangent2(p.0) * 
 /// where there never was any.
 pub fn ironhand(m: &mut Model, act: Act, t: f32) {
     let (p, heap) = deadman(act, t);
-    let j = MINER.joints(&p);
-    bones(m, &p, &j, &[skull, helmet], falchion);
+    in_iron(m, &p, &MINER);
+    m.heap(heap);
+}
+/// The same on a body of any build.
+pub(crate) fn in_iron(m: &mut Model, p: &Pose, b: &Body) {
+    let j = b.joints(p);
+    bones(m, p, &j, &[skull, helmet], falchion);
     let band = DULL.up(-0.5);
     padding(m, &j);
     m.wear(|m| {
@@ -181,7 +186,6 @@ pub fn ironhand(m: &mut Model, act: Act, t: f32) {
             });
         }
     });
-    m.heap(heap);
 }
 /// A coat without a front to it under the breast and back, a sleeve to each elbow and a roll of it round each thigh. Every piece
 /// is tied on by itself, and stays where it is when the iron over it goes.

@@ -10,6 +10,7 @@
 mod air;
 mod camera;
 mod caves;
+mod company;
 mod crowns;
 mod ether;
 mod flame;
@@ -83,7 +84,8 @@ pub struct Renderer {
     pub wood: u32,
     atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, clouds: clouds::Sheet, scene: Scene, grains: Grains, fx: Fx, pools: Pools, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
-    used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
+    used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// Milliseconds a picture stood waiting for the window to take it: of the last one, and as it goes along. No work of ours.
+    stood: f32, stood_ms: f32, /// What the inspector has bodies and pools coloured by.
     pub lens: Lens, /// Which of `STEPS` the scene is drawn at, and who chooses while the player does not.
     step: usize, /// Pixels of the window to one of the scene's, all that may be chosen from (`quality::ways`) and what they were made for, and
     /// what was found the last time, until it is known among which it is.
@@ -163,7 +165,7 @@ impl Renderer {
         let mut r = Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), roofs: Default::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., drift: (0., 0.), title: None, on_title: false,
-            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
+            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
         };
         r.offscreen();
@@ -261,7 +263,8 @@ impl Renderer {
     pub fn info(&self) -> String {
         let i = &self.gpu.info;
         let gpu = self.gpu.clock.as_ref().map_or(String::new(), |c| format!(", gpu {:.3} ms", c.ms));
-        format!("{} ({}), {:?}, light {:?}, quality {}, scene {}x{} x{}, {} draws, {} instances, cpu {:.3} ms{gpu}", i.name, i.backend, self.format, self.gpu.hdr, self.step, self.targets.grid.0, self.targets.grid.1, self.dot, self.draws, self.count, self.cpu_ms)
+        let stood = if self.surface.is_some() && cfg!(not(target_arch = "wasm32")) { format!(", waiting for the window {:.3} ms", self.stood_ms) } else { String::new() };
+        format!("{} ({}), {:?}, light {:?}, quality {}, scene {}x{} x{}, {} draws, {} instances, cpu {:.3} ms{gpu}{stood}", i.name, i.backend, self.format, self.gpu.hdr, self.step, self.targets.grid.0, self.targets.grid.1, self.dot, self.draws, self.count, self.cpu_ms)
     }
 
     /// Goes to the way of drawing the player has chosen, or else to the one the last frames call for. `gap`: seconds since the last of them.
@@ -469,7 +472,10 @@ impl Renderer {
         let counts = [self.scene.stamps.len(), self.scene.glows.len(), self.scene.marks.len(), self.hands.grips.len(), ui.quads.len()].map(|n| n as u32);
         self.show([a, b, c, d, grains], counts)?;
         #[cfg(not(target_arch = "wasm32"))]
-        { self.cpu_ms += (started.elapsed().as_secs_f32() * 1000. - self.cpu_ms) * 0.05; }
+        {
+            self.cpu_ms += (started.elapsed().as_secs_f32() * 1000. - self.stood - self.cpu_ms) * 0.05;
+            self.stood_ms += (self.stood - self.stood_ms) * 0.05;
+        }
         Ok(())
     }
 
@@ -518,19 +524,30 @@ impl Renderer {
 
     /// Onto the window.
     fn show(&mut self, at: [u64; 5], counts: [u32; 5]) -> Result<(), String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let asked = std::time::Instant::now();
         let shown = match (&self.surface, &self.offscreen) {
-            (Some((s, c)), _) => match s.get_current_texture() {
-                CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => Ok(t),
-                CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost => { s.configure(&self.gpu.device, c); return Ok(()); }
-                CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Occluded => return Ok(()),
-                CurrentSurfaceTexture::Validation => return Err("the window's surface was refused".into()),
-            },
+            (Some((s, c)), _) => {
+                let got = s.get_current_texture();
+                #[cfg(not(target_arch = "wasm32"))]
+                { self.stood = asked.elapsed().as_secs_f32() * 1000.; }
+                match got {
+                    CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => Ok(t),
+                    CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost => { s.configure(&self.gpu.device, c); return Ok(()); }
+                    CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Occluded => return Ok(()),
+                    CurrentSurfaceTexture::Validation => return Err("the window's surface was refused".into()),
+                }
+            }
             (None, Some(t)) => Err(t.create_view(&TextureViewDescriptor::default())),
             _ => return Err("nothing to draw to".into()),
         };
         let window = match &shown { Ok(t) => t.texture.create_view(&TextureViewDescriptor::default()), Err(v) => v.clone() };
         self.record(&window, at, counts);
+        #[cfg(not(target_arch = "wasm32"))]
+        let given = std::time::Instant::now();
         if let Ok(t) = shown { self.gpu.queue.present(t); }
+        #[cfg(not(target_arch = "wasm32"))]
+        { self.stood += given.elapsed().as_secs_f32() * 1000.; }
         Ok(())
     }
 

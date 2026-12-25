@@ -7,6 +7,10 @@ pub mod cloud;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod aside;
 pub mod daily;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod friends;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod trial;
 pub mod game;
 pub mod hands;
 mod keep;

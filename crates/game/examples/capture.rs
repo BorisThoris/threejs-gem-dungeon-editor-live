@@ -14,10 +14,14 @@
 //!     capture scenes <folder> --script FILE [--only WORD]     (many scenes on one device, each as if it were alone: `capture/scenes.rs`; `scripts/eyes.mjs` runs it)
 //!     capture names                                           (every creature, stuff and room there is, for scripts)
 //!     capture film  <out.mp4> --tape FILE [--from S] [--seconds S]      (a run that was recorded: see `gem_core::tape`)
+//!     capture film  <out.mp4> --party FILE [--seat N] [--from S] [--seconds S] [--sums FILE]      (a run of several: see `gem_link::world::Again`)
+//!
+//!     ... --with N            (N others go down as well, each a bot that keeps to the party)
 //!
 //! The bot plays, so a seed and a time always give the same picture.
 
 use gem_core::bot::Bot;
+use gem_core::mate::Mate;
 use gem_core::{Delver, Input, Phase, World};
 use gem_dungeon::game::{Game, Hands};
 use gem_dungeon::{keys, store::Store};
@@ -34,6 +38,8 @@ struct Args(Vec<String>);
 impl Args {
     fn get(&self, k: &str) -> Option<&str> { self.0.iter().position(|a| a == k).and_then(|i| self.0.get(i + 1)).map(|s| s.as_str()) }
     fn num(&self, k: &str, or: f32) -> f32 { self.get(k).and_then(|s| s.parse().ok()).unwrap_or(or) }
+    /// Whose shaders and pictures. A film's `--from` is a time, and that is a number.
+    fn checkout(&self) -> Option<&str> { self.get("--from").filter(|f| f.parse::<f32>().is_err()) }
     fn has(&self, k: &str) -> bool { self.0.iter().any(|a| a == k) }
     fn size(&self) -> (u32, u32) { self.get("--size").unwrap_or("1920x1080").split_once('x').map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).unwrap() }
 }
@@ -48,7 +54,7 @@ fn told(w: &World) {
 
 /// The game as these words ask for it, before anything has been drawn.
 fn opened(a: &Args) -> Game {
-    let mut game = Game::new(&look::atlas(a.get("--from").map(std::path::Path::new)), a.get("--data").map_or(Store::Nowhere, |d| { std::fs::create_dir_all(d).unwrap(); Store::Folder(d.into()) }));
+    let mut game = Game::new(&look::atlas(a.checkout().map(std::path::Path::new)), a.get("--data").map_or(Store::Nowhere, |d| { std::fs::create_dir_all(d).unwrap(); Store::Folder(d.into()) }));
     game.settings.shake = !a.has("--steady");
     game.settings.quality = a.num("--quality", 0.) as u32;
     game.settings.sharp = a.num("--sharp", 0.) as u32;
@@ -71,7 +77,8 @@ fn opened(a: &Args) -> Game {
 }
 
 struct Studio { gfx: Renderer, game: Game, hud: bool, device: Device, /// Whether what the world was like goes beside every picture.
-    sums: bool }
+    sums: bool, /// Who else goes down, from the second seat on.
+    with: Vec<Mate> }
 impl Studio {
     fn new(a: &Args) -> Studio {
         let size = a.size();
@@ -80,11 +87,14 @@ impl Studio {
         // Dozen, the only way to the card from inside WSL, does not claim to be all of Vulkan.
         if cfg!(target_os = "linux") { d.flags |= wgpu::InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER; }
         let (w, h, px) = Ui::sheet();
-        let from = a.get("--from").map(std::path::Path::new);
+        let from = a.checkout().map(std::path::Path::new);
         let gfx = pollster::block_on(Renderer::with_atlas(&wgpu::Instance::new(d.with_env()), None, size.0, size.1, (w, h, &px), look::atlas(from))).expect("a renderer");
         // Never film on a software renderer.
         assert!(gfx.info().contains("NVIDIA") || a.has("--any-gpu"), "not the graphics card: {}", gfx.info());
-        Studio { gfx, game: opened(a), hud: !a.has("--no-hud"), device: Device::Keyboard, sums: false }
+        let mut game = opened(a);
+        let with: Vec<Mate> = (0..a.num("--with", 0.) as usize).map(|k| Mate::new(k % 2 == 0)).collect();
+        if let Some(w) = &mut game.world { for k in 1..=with.len() { w.joins(Delver::ALL[k % Delver::ALL.len()]).expect("a seat that is free"); } }
+        Studio { gfx, game, hud: !a.has("--no-hud"), device: Device::Keyboard, sums: false, with }
     }
     /// Plays up to where the picture is wanted.
     fn wait(&mut self, a: &Args) {
@@ -113,7 +123,12 @@ impl Studio {
         if let Some(w) = self.game.world.as_ref().filter(|_| self.sums) { std::fs::write(std::path::Path::new(path).with_extension("txt"), scenes::sums(w)).unwrap(); }
     }
     /// Returns how long it took, and how much of that was the game's: the rest is the renderer's. Milliseconds.
-    fn frame(&mut self, dt: f32, press: Press) -> (f32, f32) { self.play(dt, press, Input::default()) }
+    fn frame(&mut self, dt: f32, press: Press) -> (f32, f32) {
+        if let Some(w) = self.game.world.as_mut().filter(|_| !self.with.is_empty()) {
+            self.game.others = self.with.iter_mut().enumerate().map(|(k, b)| w.by(k + 1, |w| if w.player.stands() { b.play(w) } else { Input::default() })).collect();
+        }
+        self.play(dt, press, Input::default())
+    }
     fn play(&mut self, dt: f32, press: Press, input: Input) -> (f32, f32) {
         let start = std::time::Instant::now();
         let ui = self.gfx.ui_size(self.game.settings.ui_scale);
@@ -277,6 +292,7 @@ fn talkers(seed: u32) -> World {
 ///     goods gem|key|charges|NUMBER X Y H (a loose thing let go that high over the floor; a number is that item)
 ///     raise X Y H (that tile of ground is so high: to look down from) | rots X Y SHARE (the roof there bears that share of what it did) | leans X Y BY (it falls to the east, so much a tile)
 ///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there) | hour H (so late, and it goes on)
+///     friend Robber X Y TOX TOY [Axe] (somebody else who goes down, there and looking there, with that in hand) | bid N walk X Y S | bid N run X Y S | bid N look X Y | bid N hit|shove|lamp|still|falls|rises|plates (what the Nth of them does; the first is 1)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
@@ -315,6 +331,34 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "free" => held = false,
             "crumbs" => world.lab_crumbs(n(1), n(2)),
             "guard" => { world.lab_guard(n(1), n(2), w.get(3) == Some(&"clad")); }
+            "friend" => {
+                let k = world.joins(*gem_core::Delver::ALL.iter().find(|d| format!("{d:?}") == w[1]).unwrap_or_else(|| panic!("nobody called {}", w[1]))).expect("a seat that is free");
+                let a = (n(5) - n(3)).atan2(n(4) - n(2));
+                world.by(k, |o| {
+                    let p = &mut o.player;
+                    (p.x, p.y, p.px, p.py, p.face, p.lives) = (n(2), n(3), n(2), n(3), a, 3);
+                    if let Some(a) = w.get(6) { p.weapons = gem_core::Weapon::ALL.to_vec(); o.equip(*gem_core::Weapon::ALL.iter().find(|w| format!("{w:?}") == *a).unwrap_or_else(|| panic!("no weapon called {a}"))); }
+                });
+                s.game.others.resize(k, Input::default());
+                s.game.others[k - 1].aim = Some(a);
+            }
+            "bid" => {
+                let k = n(1) as usize;
+                let (x, y) = { let p = world.seat(k); (p.x, p.y) };
+                let o = &mut s.game.others[k - 1];
+                match w[2] {
+                    "walk" | "run" => { let a = n(4).atan2(n(3)); (o.mx, o.my, o.sprint, o.aim, secs) = (a.cos(), a.sin(), w[2] == "run", Some(a), n(5)); }
+                    "look" => (o.aim, secs) = (Some((n(4) - y).atan2(n(3) - x)), 0.1),
+                    "hit" => o.attack = true,
+                    "shove" => o.shove = true,
+                    "lamp" => o.lamp = true,
+                    "still" => (o.mx, o.my, o.sprint) = (0., 0., false),
+                    "falls" => world.by(k, |w| (w.player.lives, w.player.act, w.player.act_t) = (0, gem_core::Act::Dead, 0.)),
+                    "rises" => world.raise(k, 1),
+                    "plates" => world.by(k, |w| w.lab_gear(0., true, false)),
+                    o => panic!("nobody can be bid {o}"),
+                }
+            }
             "beast" => {
                 use gem_core::map::MobKind::*;
                 let k = gem_core::tries::MOBS.into_iter().find(|k| format!("{k:?}") == w[1]).unwrap_or_else(|| panic!("no beast called {}", w[1]));
@@ -648,8 +692,8 @@ fn main() {
     let a = Args(std::env::args().skip(1).collect());
     if a.0.first().is_some_and(|c| c == "list") { return look::list(); }
     // `Renderer::afresh` goes back to the art that was built in.
-    assert!(!(a.has("--from") && a.0.first().is_some_and(|c| c == "scenes")), "scenes are drawn with what was built in: no --from");
-    if let Some(from) = a.get("--from") { look::shaders(std::path::Path::new(from)); }
+    assert!(!(a.checkout().is_some() && a.0.first().is_some_and(|c| c == "scenes")), "scenes are drawn with what was built in: no --from");
+    if let Some(from) = a.checkout() { look::shaders(std::path::Path::new(from)); }
     if a.0.first().is_some_and(|c| c == "check") { return; }
     if a.0.first().is_some_and(|c| c == "names") { return scenes::names(); }
     if a.0.first().is_some_and(|c| c == "scenes") { return scenes::all(&a); }
@@ -669,6 +713,7 @@ fn main() {
             println!("{} | {}", s.gfx.info(), w.map_or("title".into(), |w| format!("depth {} room {} {:?} lives {} gems {}", w.depth, w.player.room, w.phase, w.player.lives, w.player.gems)));
         }
         Some("film") if a.has("--tape") => scenes::tape(&mut s, &a),
+        Some("film") if a.has("--party") => scenes::party(&mut s, &a),
         Some("film") => {
             let (from, secs, fps) = (a.num("--from", 0.), a.num("--seconds", 20.), a.num("--fps", 60.));
             for _ in 0..(from * 60.) as u32 { s.frame(1. / 60., Press::default()); }

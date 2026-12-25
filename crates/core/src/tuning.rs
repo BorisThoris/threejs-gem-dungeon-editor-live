@@ -398,6 +398,8 @@ pub mod bags {
     pub const BELT: usize = 4;
     pub const WIDE: usize = 4;
     pub const DEEP: usize = 3;
+    /// How far from one another the middles of two are at least, whichever way they are turned.
+    pub const APART: f32 = 1.6;
     /// How wide each is, in tiles, and how thick the leather under it.
     pub const EACH: f32 = 0.31;
     pub const BOTTOM: f32 = 0.06;
@@ -3563,6 +3565,35 @@ pub mod machines {
     pub const LEVER_SECS: f32 = 0.3;
     /// From how far off a dart on the floor is laid in.
     pub const PICKS_UP: f32 = 1.3;
+}
+/// What one does for another: see `crate::aid`.
+pub mod aid {
+    /// What a gem laid in a wound comes to. A life is 100.
+    pub const GEM_WORTH: f32 = 50.;
+}
+/// Somebody else who goes down, as they look: see `crate::seen`.
+pub mod seen {
+    /// Seconds from standing to lying; and those a gun kicks for.
+    pub const FALLS: f32 = 0.7;
+    pub const KICKS: f32 = 0.35;
+    /// Glass with nothing burning behind it.
+    pub const SOOT: [u8; 3] = [34, 30, 38];
+}
+/// Several players in one world.
+pub mod party {
+    /// How near the stair everybody who stands has to be before the party goes down.
+    pub const WAITS: f32 = 4.;
+    /// Steps between two looks round for somebody else to be after.
+    pub const LOOKS: u32 = 6;
+    /// Somebody it does not notice counts as so many times as far away; the one it is after already as so much nearer.
+    pub const UNSEEN: f32 = 4.;
+    pub const KEEPS_TO: f32 = 0.7;
+    /// Whoever strikes it has its mind for so many seconds.
+    pub const GRUDGE: f32 = 3.;
+    /// Friends who stand nearer than this drift apart, each so many tiles a second. It is far less than anybody walks, so whoever
+    /// wants past somebody in a doorway gets past: nobody can shut a friend in.
+    pub const APART: f32 = 0.8;
+    pub const DRIFTS: f32 = 0.8;
 }
 
 /// Ice on still water. See `lake`.

@@ -30,7 +30,7 @@ crate::pack::pack!(Tuft { sort, high, full, worn, burnt, damp });
 #[derive(Clone, Default)]
 pub struct Green { /// One for each tile of the floor, or none at all where nothing of the kind grows.
     pub tufts: Vec<Tuft>, /// Goes up whenever any of it looks otherwise.
-    pub rev: u32, next: usize, under: usize, /// How green all of it is that no warm ground keeps so: `season::sward_at`.
+    pub rev: u32, next: usize, pub(crate) under: usize, /// How green all of it is that no warm ground keeps so: `season::sward_at`.
     pub fresh: f32 }
 // `rev` is for whoever draws it: see `past::takes_over`.
 crate::pack::pack!(Green { tufts, next, under, fresh } anew { rev: 0 });
@@ -203,8 +203,10 @@ impl World {
     pub(crate) fn green_step(&mut self) {
         if self.green.tufts.is_empty() { return; }
         // Where the player goes a path comes of it.
-        let i = self.floor.idx(self.player.x, self.player.y);
-        if i != self.green.under { self.green.under = i; let (x, y) = (self.player.x, self.player.y); self.green_trod(x, y, 1.); }
+        self.each(|w| {
+            let i = w.floor.idx(w.player.x, w.player.y);
+            if i != w.green.under { w.green.under = i; let (x, y) = (w.player.x, w.player.y); w.green_trod(x, y, 1.); }
+        });
         // A few tiles a step come on by as much as they have in the time since they were last looked at.
         let n = self.green.tufts.len();
         if self.green.next + GROWN_AT_ONCE >= n { self.green.fresh = crate::season::sward_at(self.sky.days(), 0.); }

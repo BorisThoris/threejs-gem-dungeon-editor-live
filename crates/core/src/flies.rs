@@ -76,6 +76,7 @@ impl World {
         s.out = if want > s.out { (s.out + secs / COMES).smaller(want) } else { (s.out - secs / GOES).larger(want) };
         s.shy = (s.shy - secs / CALMS).larger(0.);
         // What runs or fights among them puts them out; whoever walks is let through.
+        self.turns_to(s.x, s.y);
         let p = &self.player;
         let d = (p.x - s.x).hypotenuse(p.y - s.y);
         if d < s.r + 1. && (p.sprinting || p.act == Act::Attack) { s.shy = (s.shy + secs * STARTLES).smaller(1.); }

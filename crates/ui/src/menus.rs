@@ -91,16 +91,21 @@ impl Ui {
         pen.line(sub, if tall { Al::Mid } else { Al::Left }, "Pay what the door asks. Take what you can carry.", DIM, On::World);
         pen.alpha = 1.;
 
-        const ALL: [&str; 7] = ["Continue", "Descend", "Deeds", "Handbook", "Records", "Options", "Quit"];
+        const ALL: [&str; 8] = ["Continue", "Descend", "Deeds", "Handbook", "Records", "Options", "Quit", "Play with a friend"];
+        // It stands under going down alone, where there is a way to friends at all.
+        const ORDER: [usize; 8] = [0, 1, 7, 2, 3, 4, 5, 6];
+        let friends = SHOP && self.friends.can;
+        let rows = ALL.len() - !friends as usize;
         let mut y = (ctx.h * if tall { 0.27 } else { 0.42 }).round();
         // Fingers want taller rows, so lying down they stand two and two.
         let touch = ctx.device == Device::Touch;
         let cols = if touch && !tall { 2 } else { 1 };
-        let step = ((ctx.h - 24. - y) / ALL.len().div_ceil(cols) as f32).min(if touch { self.thumb(ctx, 0.) + 1. } else if tall { 26. } else { 23. }).floor();
+        let step = ((ctx.h - 24. - y) / rows.div_ceil(cols) as f32).min(if touch { self.thumb(ctx, 0.) + 1. } else if tall { 26. } else { 23. }).floor();
         let mut col = 0;
-        for (i, name) in ALL.iter().enumerate() {
+        for i in ORDER {
+            let name = ALL[i];
             let name = if i == 0 && self.taken { "Going on" } else { name };
-            if (i == 0 && !ctx.can_resume) || (i == 6 && !ctx.can_exit) { continue; }
+            if (i == 0 && !ctx.can_resume) || (i == 6 && !ctx.can_exit) || (i == 7 && !friends) { continue; }
             let k = self.come(i);
             let w = pen.measure(true, name);
             let x = if tall { ((ctx.w - w) / 2.).round() } else { left + 4. + col as f32 * 150. };
@@ -128,7 +133,7 @@ impl Ui {
             if !self.accept(hit, true) { continue; }
             match i {
                 0 if self.two.is_some() => self.open(Screen::Which), 0 => acts.push(Action::Resume), 1 => self.open(Screen::Choose), 2 => self.open(Screen::Deeds), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Records),
-                5 => self.open(Screen::Options), _ => acts.push(Action::Exit),
+                5 => self.open(Screen::Options), 7 => { acts.push(Action::Party(crate::Party::Open)); self.open(Screen::Friends); } _ => acts.push(Action::Exit),
             }
         }
         pen.line(r(ctx.w - 128., ctx.h - 13., 120., 9.), Al::Right, ctx.version, FAINT, On::World);
@@ -227,6 +232,7 @@ impl Ui {
         if !tall { pen.line(say, Al::Mid, Delver::ALL[self.choose.who].info().blurb, TEXT, On::Shade); }
     }
     fn type_seed(&mut self, d: u8) {
+        if d > 10 { return; }
         if d == 10 { self.choose.seed.pop(); }
         else if self.choose.seed.len() < 9 { self.choose.seed.push((b'0' + d.min(9)) as char); self.nav.sounds.push(0); }
         else { self.nav.sounds.push(3); }

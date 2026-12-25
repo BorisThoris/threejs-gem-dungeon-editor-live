@@ -56,7 +56,7 @@ impl World {
         if t.state == DEAD || t.state == 0 && t.v == 0 && was == 0. && self.lever_pulls(i).is_none() { return; }
         if self.sim.beat.wrapping_add(i as u32).is_multiple_of(crate::tuning::machines::LOOKS) && !self.has_arm(i) { let t = &mut self.floor.things[i]; (t.state, t.v) = (0, 0); }
         if self.floor.things[i].state == WINDS {
-            let near = (self.player.x - x).hypotenuse(self.player.y - y) < AT_WHEEL;
+            let near = self.anybody(|p| (p.x - x).hypotenuse(p.y - y) < AT_WHEEL);
             let t = &mut self.floor.things[i];
             if near { t.t = (was + DT / WOUND_IN).smaller(1.); t.v = t.v.larger((t.t * TEETH) as u8); }
             if !near || t.t >= 1. { t.state = 0; }

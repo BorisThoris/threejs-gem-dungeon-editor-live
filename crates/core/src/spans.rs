@@ -15,7 +15,7 @@ impl World {
         let f = &self.floor;
         let on = |tile: usize| {
             let k = f.tiles.len() + f.deck_over(tile).unwrap_or(0);
-            let me = if self.player_place() == k && self.player.vz == 0. { self.player.heft(self.delver) } else { 0. };
+            let me = self.everybody().filter(|(_, p)| f.place(p.x, p.y, p.z) == k && p.vz == 0.).fold(0., |n, (o, p)| n + p.heft(self.who(o)));
             // What has come down on it, by where its middle is, be it a piece of a roof or a sword.
             let lies: f32 = self.lost.iter().filter(|l| l.shard.as_ref().is_none_or(|s| s.hinge_free()) && (l.rests || l.v.len() < 1.)).filter(|l| f.place(l.at.0, l.at.1, l.at.2 + f.ground_at(l.at.0, l.at.1)) == k).map(|l| l.shard.as_ref().map_or_else(|| crate::shards::weight(l.figure, &l.body), |s| s.mass)).sum();
             // What stands on it. Its own planks have their foot under its face, and are the deck.

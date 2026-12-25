@@ -1,5 +1,6 @@
 //! Turns the world into instances: which picture, where, how visible, and which lights burn. Reads, never decides.
 
+use crate::company::Company;
 use crate::fx::{Fx, LIT, Mark, ground, mark};
 use crate::camera::{Camera, V3, dot};
 use crate::level::Level;
@@ -66,7 +67,7 @@ pub struct Scene {
     lights: Vec<Light>, bed: Vec<V>, gives: Vec<f32>,
     /// How many lights what is small and shines by night may have: `Step::small`.
     pub small: usize,
-    pub(crate) nights: crate::flies::Night,
+    pub(crate) nights: crate::flies::Night, company: Company,
     /// Grains that are nowhere in the world: the way that something would take if it were thrown now.
     pub shown: Vec<gem_core::ether::Grain>,
 }
@@ -92,7 +93,7 @@ const LOOSE: u64 = 1 << 41;
 const IN_HAND: f32 = 0.085;
 
 impl Scene {
-    pub fn forget(&mut self) { self.unseen.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.flames.forget(); self.nights = Default::default(); }
+    pub fn forget(&mut self) { self.unseen.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.flames.forget(); self.nights = Default::default(); self.company.forget(); }
     fn put(&mut self, r: Rect, pos: V3, turn: f32, size: f32, l: Look) {
         if l.show <= 0. || r.w == 0 { return; }
         let b = |v: f32| (v * 255.).clamp(0., 255.) as u8;
@@ -121,6 +122,7 @@ impl Scene {
             let g = s.level.ground_at(s.cam.eye[0], s.cam.eye[1]);
             (self.movers[0], self.under[0]) = ([s.cam.eye[0], s.cam.eye[1], 0.25, g + 1.6], [g - 1., 1., 0., 0.]);
             self.creatures(s, w, fx, m);
+            self.others(s, w, m);
             self.broken(s, w, m);
             self.prints(s, w);
             m.free(&w.grains, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
@@ -134,9 +136,36 @@ impl Scene {
         self.burning(s, fx);
         if let Some(w) = s.world {
             self.night(s, w, m);
+            self.lanterns(s, w);
             self.shining(s, w);
             self.casts.pick(&self.near.seen, &self.glows, s.cam.eye, s.dt, &mut self.movers, &mut self.under);
             self.warnings(s, w, m);
+        }
+    }
+
+    /// The others who go down, and what they stand on is darker for it.
+    fn others(&mut self, s: &Shot, w: &World, out: &mut Grains) {
+        self.company.begin();
+        if w.seats() < 2 { return; }
+        for (k, p) in w.everybody().filter(|(k, _)| *k != w.seated()) {
+            let g = if s.floor.tall { p.pz + (p.z - p.pz) * s.alpha } else { s.level.ground_at(p.x, p.y) };
+            self.company.draw(k as u32, w, s, g, &mut self.near, out);
+        }
+        for k in 0..self.company.feet.len() { let (x, y, g) = self.company.feet[k]; self.shade(x, y, g, 0.45, 0.6); }
+    }
+    /// Their lanterns light a room as one's own does, from where they hang in their hands; and so do their blades, when they burn.
+    fn lanterns(&mut self, s: &Shot, w: &World) {
+        let b = burn(LightKind::Lamp);
+        for k in 0..self.company.flames.len() {
+            let (at, sees) = self.company.flames[k];
+            let waver = if s.even { 1. } else { 1. + b.waver * ((s.time * 9.1 + k as f32 * 2.3).sin() * 0.5 + (s.time * 15.7 + k as f32 * 4.1).sin() * 0.3) };
+            let c = w.light_color(&Light { x: at[0], y: at[1], h: at[2], radius: sees, kind: LightKind::Lamp }).map(|c| c * waver);
+            self.glow(s, at, sees * 1.5, c, b.size);
+            self.near_hands(s, at, sees * 1.5, c);
+        }
+        for k in 0..self.company.torches.len() {
+            let (at, w) = (self.company.torches[k], if s.even { 1. } else { 1. + (s.time * 17. + k as f32).sin() * 0.1 });
+            self.glow(s, at, 6.5, [4.2 * w, 1.7 * w, 0.45 * w], 0.12);
         }
     }
 
@@ -687,7 +716,10 @@ impl Scene {
         if let Some(w) = s.world { for (x, y, k) in w.gathered_smokes() { fx.smoulders(x, y, s.level.ground_at(x, y) + 0.05, k, s.dt); } }
         let mut lights = std::mem::take(&mut self.lights);
         lights.clear();
-        if let Some(w) = s.world { lights.extend_from_slice(&w.lights); } else {
+        if let Some(w) = s.world {
+            // What the others carry shines from their hands: see `lanterns`.
+            lights.extend(w.lights.iter().enumerate().filter(|(i, l)| l.kind != LightKind::Lamp || w.lamp_of(*i).is_none_or(|k| k == w.seated())).map(|(_, l)| *l));
+        } else {
             // Nobody is home: the fires on the title screen are the renderer's own, and so is the lamp going round.
             lights.push(Light { x: 0., y: 0., h: 0.9, radius: 8., kind: LightKind::Lamp });
             for t in s.floor.things.iter().filter(|t| !t.gone) {

@@ -161,7 +161,7 @@ impl World {
         let felt = self.lands_at(m.x, m.y, v);
         self.emit(Ev::Land, m.x, m.y, felt);
         self.noise(m.x, m.y, (felt * LOUD).smaller(noise::SMASH), false);
-        if (self.player.x - m.x).hypotenuse(self.player.y - m.y) < PLAYER_R + m.girth() && (self.player.z - ground).abs() < CLIMB && blow_of_fall(v).1 > 0. { self.hurt("something that fell on you", m.x, m.y); }
+        self.each(|w| { if (w.player.x - m.x).hypotenuse(w.player.y - m.y) < PLAYER_R + m.girth() && (w.player.z - ground).abs() < CLIMB && blow_of_fall(v).1 > 0. { w.hurt("something that fell on you", m.x, m.y); } });
         if m.mode != Mode::Dead { self.mob_struck_down(m, felt); }
     }
 }

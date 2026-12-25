@@ -146,6 +146,15 @@ pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
     }
     b
 }
+/// Skin and sleeve with this many eighths of them wet with what runs in the player: in runs along the arm, not a speckle.
+pub fn bloody(b: &mut Body, eighths: u32, of: Stuff) {
+    if eighths == 0 { return; }
+    let rgb = of.row().flow.map_or([92, 14, 20], |f| f.rgb);
+    for (i, s) in b.skin.iter_mut().enumerate().filter(|(_, s)| matches!(s.stuff, Stuff::Flesh | Stuff::Cloth)) {
+        let h = |n: usize| (n as u32).wrapping_mul(0x9e37_79b1) >> 24;
+        if (h(i / 9) * 3 + h(i)) / 4 < eighths * 18 { s.rgb = [0, 1, 2].map(|k| ((rgb[k] as u32 * 4 + s.rgb[k] as u32) / 5) as u8); }
+    }
+}
 /// Some of a figure's places by squares as wide as `within`, on the flat of what they are on: what is as near as that to a place is in one of
 /// the nine about it.
 struct Close { wide: f32, all: Vec<((u16, i32, i32), usize)> }
@@ -176,7 +185,9 @@ fn shows_wear(b: &mut Body, f: Figure, w: Weapon, g: &Gear) {
     let mut parts = vec![];
     pose(f, Act::Idle, 0., &mut parts);
     let at = |i: usize| parts[p.slots[i].part as usize].put(p.slots[i].at);
-    let iron: Vec<usize> = (0..p.slots.len()).filter(|i| p.slots[*i].zone == Zone::Held || w == Weapon::Found).filter(|i| b.skin[*i].held && b.skin[*i].stuff == Stuff::Iron).collect();
+    // A weapon by itself is all of it held.
+    let alone = !p.slots.iter().any(|s| s.zone == Zone::Held);
+    let iron: Vec<usize> = (0..p.slots.len()).filter(|i| p.slots[*i].zone == Zone::Held || w == Weapon::Found || alone).filter(|i| b.skin[*i].held && b.skin[*i].stuff == Stuff::Iron).collect();
     // An edge is where iron is thin, and does not face the way its flat does.
     let thick = Close::of(p, p.grain * 2., iron.iter().copied().filter(|i| p.slots[*i].at.1.abs() >= p.grain * 1.4));
     let thin = |i: usize| { let o = &p.slots[i]; !thick.any(o, |k| { let s = &p.slots[k]; (s.at.0 - o.at.0).hypotenuse(s.at.2 - o.at.2) < p.grain * 2. }) };

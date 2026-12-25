@@ -1202,9 +1202,10 @@ impl World {
         let harm = |v: f32| ((s.mass / WHOLE).sqrt() * v * 1.6).round().clamp(1., 8.) as i32;
         let f = if s.of.breaks() == Breaks::Shatters { Force::EDGE } else { Force { weight: (s.mass / HURTS).clamp(1., 3.), ..Force::BLUNT } };
         let mut struck = false;
-        if !s.yours && on(self.player.x, self.player.y, self.player.z, 0.2, 1.6).is_some_and(|v| s.mass * v > HURTS_YOU) {
+        let under = if s.yours { 0 } else { self.those(|p| on(p.x, p.y, p.z, 0.2, 1.6).is_some_and(|v| s.mass * v > HURTS_YOU)) };
+        if under != 0 {
             struck = true;
-            self.felled_on(match s.of.breaks() { Breaks::Blocks => "falling stone", Breaks::Splinters => "falling timber", _ => "something that fell" }, x, y, Strike::of(f, s.of, 1.7));
+            self.each_of(under, |w| { w.felled_on(match s.of.breaks() { Breaks::Blocks => "falling stone", Breaks::Splinters => "falling timber", _ => "something that fell" }, x, y, Strike::of(f, s.of, 1.7)); });
         }
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| m.fightable() && !m.gone && m.mode != Mode::Dead && m.h < 1.2 && !matches!(m.kind, MobKind::Warden | MobKind::Crown)) {
@@ -1264,7 +1265,8 @@ impl World {
             let Some(s) = &mut l.shard else { continue };
             let g = self.floor.ground_at(at.0, at.1);
             if s.hinge.is_some() || s.keeps() || !l.rests && l.v.len() > 1. || s.tie.is_some() || s.falls < 1. && at.2 - s.foot() > HEAD { continue; }
-            let near = |x: f32, y: f32| (x - at.0).hypotenuse(y - at.1) < s.reach + 0.4;
+            let reach = s.reach + 0.4;
+            let near = |x: f32, y: f32| (x - at.0).hypotenuse(y - at.1) < reach;
             // How far out of it, and which way, somebody of that width and height has to go. What is all over their head is in nobody's way.
             let out = |s: &Shard, x: f32, y: f32, z: f32, r: f32, tall: f32| {
                 // Its height counts from the ground it is over, theirs from the world's.
@@ -1281,16 +1283,18 @@ impl World {
             };
             let mut push = V::default();
             let mut leant = false;
-            let (px, py, pz, tall) = (self.player.x, self.player.y, self.player.z, TALL);
-            if near(px, py) && let Some((nx, ny, deep)) = out(s, px, py, pz, crate::tuning::PLAYER_R * 0.8, tall) {
-                let to = (px + nx * deep.smaller(0.08), py + ny * deep.smaller(0.08));
-                if !nav::bumps_at(&self.floor, (to.0, to.1, self.player.z), crate::tuning::PLAYER_R * 0.9, crate::heights::HEAD, &self.sim.walk) { (self.player.x, self.player.y) = to; }
-            }
-            // Held between it and a wall one does not move, and leans on it all the same: it counts where one wants to go.
-            if near(px, py) && let Some((nx, ny, _)) = out(s, px, py, pz, crate::tuning::PLAYER_R * 1.4, tall) {
-                let into = -(self.sim.wants.0 * nx + self.sim.wants.1 * ny);
-                if into > 0.3 { (leant, s.yours) = (true, true); push = push - V(nx, ny, 0.) * into.smaller(3.); }
-            }
+            self.each(|w| {
+                let (px, py, pz, tall) = (w.player.x, w.player.y, w.player.z, TALL);
+                if near(px, py) && let Some((nx, ny, deep)) = out(s, px, py, pz, crate::tuning::PLAYER_R * 0.8, tall) {
+                    let to = (px + nx * deep.smaller(0.08), py + ny * deep.smaller(0.08));
+                    if !nav::bumps_at(&w.floor, (to.0, to.1, w.player.z), crate::tuning::PLAYER_R * 0.9, crate::heights::HEAD, &w.sim.walk) { (w.player.x, w.player.y) = to; }
+                }
+                // Held between it and a wall one does not move, and leans on it all the same: it counts where one wants to go.
+                if near(px, py) && let Some((nx, ny, _)) = out(s, px, py, pz, crate::tuning::PLAYER_R * 1.4, tall) {
+                    let into = -(w.sim.wants.0 * nx + w.sim.wants.1 * ny);
+                    if into > 0.3 { (leant, s.yours) = (true, true); push = push - V(nx, ny, 0.) * into.smaller(3.); }
+                }
+            });
             for m in self.mobs.iter_mut().filter(|m| m.h < 0.4 && !m.gone && !matches!(m.mode, Mode::Dead | Mode::Sleep | Mode::Away) && near(m.x, m.y)) {
                 let Some((nx, ny, deep)) = out(s, m.x, m.y, m.z, m.girth().larger(0.15), plan(m.figure()).size.1) else { continue };
                 let to = (m.x + nx * deep.smaller(0.05), m.y + ny * deep.smaller(0.05));
@@ -1406,8 +1410,11 @@ impl World {
         let l = &mut self.lost[k];
         if let Some(s) = &mut l.shard {
             let k = (LIGHT * 3. / s.mass).sqrt().clamp(0.2, 1.);
+            // Whoever shoves at it in the same moment as somebody else adds to what they do, or takes from it.
+            let both = !self.party.alone() && s.yours && !l.rests && l.t == 0.;
+            let had = if both { (l.v, l.spin) } else { Default::default() };
             (l.rests, s.still, s.yours, l.t) = (false, 0., true, 0.);
-            (l.v, l.spin) = (V(face.cosine() * 4., face.sine() * 4., 1.2) * k, V(-face.sine(), face.cosine(), 0.) * (3. * k));
+            (l.v, l.spin) = (had.0 + V(face.cosine() * 4., face.sine() * 4., if both { 0. } else { 1.2 }) * k, had.1 + V(-face.sine(), face.cosine(), 0.) * (3. * k));
         }
         true
     }

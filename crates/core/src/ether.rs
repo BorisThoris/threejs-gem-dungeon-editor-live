@@ -360,7 +360,7 @@ pub struct Grain {
     pub iron: bool, /// 0..1; above 0.8 it burns.
     pub heat: f32, /// Seconds in this mind.
     pub t: f32, pub worth: f32, /// The creature it is climbing onto; in the air, the piece it is part of; on its way to the player, which way round.
-    host: u32,
+    pub(crate) host: u32,
 }
 impl Grain {
     /// Somebody's already: it is on its way onto their body.
@@ -794,6 +794,7 @@ impl World {
         while self.player.ether >= ETHER_MAX - 0.01 && self.player.lives < self.player.max_lives && self.phase == Phase::Play {
             self.player.ether = (self.player.ether - ETHER_MAX).larger(0.);
             self.player.lives += 1;
+            self.party_rises();
             self.emit(Ev::Mend, self.player.x, self.player.y, 1.);
             self.say("Your ether is full, and becomes a life.");
         }
@@ -813,7 +814,7 @@ impl World {
             if !self.reels(&self.grains[k], at, r) || !self.seen(gx, gy) { continue; }
             self.lift(k);
             let g = &mut self.grains[k];
-            (g.mind, g.t, g.pinned, g.host) = (Mind::Reel, 0., false, (whim(k) < 0.5) as u32);
+            (g.mind, g.t, g.pinned, g.host) = (Mind::Reel, 0., false, (whim(k) < 0.5) as u32 | self.party.hosts());
             self.sim.coming += g.worth;
             let s = g.stuff;
             self.sim.salvaging.add(s, 1);
@@ -850,6 +851,7 @@ impl World {
         self.heaps_sized();
         self.minds();
         self.join();
+        self.sits_back();
         self.why_mark("grains");
         self.lost_step();
         self.goods_step();
@@ -857,9 +859,11 @@ impl World {
         self.why_mark("furniture");
         self.made_step();
         self.secrets_step();
+        self.sits_back();
         self.hoard_step();
         self.wonder_step();
         self.odd_step();
+        self.sits_back();
         self.stores_step();
         self.bleed();
         self.stream_step();
@@ -878,34 +882,42 @@ impl World {
         self.roots_step();
         self.green_step();
         self.flies_step();
+        self.sits_back();
         self.why_mark("pools");
         self.flames();
         self.smoulder();
         self.why_mark("fires");
         self.heat_step();
         self.being_step();
+        self.sits_back();
         self.stain_step();
-        self.shields_step();
-        self.hafts_step();
+        self.each(|w| w.shields_step());
+        let (live, mut left) = (self.sim.live.0, f32::MAX);
+        self.each(|w| { w.sim.live.0 = live; w.hafts_step(); left = left.smaller(w.sim.live.0); });
+        self.sim.live.0 = left;
         self.soaking_step();
         self.pull();
-        self.mend();
-        self.gear_step();
-        self.craft_step();
-        self.blaze_step();
-        self.irons_step();
-        self.powers_step();
-        self.wounds_step();
-        self.limbs_step();
-        self.slab_step();
-        self.stews_step();
-        // A dry lamp drinks.
-        let p = &mut self.player;
-        if p.lamp_up && p.oil < 1. && p.ether > 0. { (p.oil, p.gear.fuel) = (1., Stuff::Oil); p.ether = (p.ether - LAMP_DRINKS * DT).larger(0.); }
+        self.sits_back();
+        self.each(|w| {
+            w.mend();
+            w.gear_step();
+            w.craft_step();
+            w.blaze_step();
+            w.irons_step();
+            w.powers_step();
+            if !w.lies_down() { w.wounds_step(); }
+            w.limbs_step();
+            w.slab_step();
+            w.stews_step();
+            // A dry lamp drinks.
+            let p = &mut w.player;
+            if p.lamp_up && p.oil < 1. && p.ether > 0. { (p.oil, p.gear.fuel) = (1., Stuff::Oil); p.ether = (p.ether - LAMP_DRINKS * DT).larger(0.); }
+        });
     }
 
     /// Every free grain, by itself. Thinking is dear, so each does it eight times a second and in turn.
-    fn minds(&mut self) {
+    fn minds(&mut self) { if self.party.alone() { self.minds_of::<false>() } else { self.minds_of::<true>() } }
+    fn minds_of<const PARTY: bool>(&mut self) {
         let (time, px, py, face) = (self.time, self.player.x, self.player.y, self.player.face);
         self.sim.beat = self.sim.beat.wrapping_add(1);
         let beat = self.sim.beat;
@@ -934,6 +946,8 @@ impl World {
         let beam = if self.player.lamp_up && self.player.raise > 0.8 { (self.player.sees * BEAM_REACH).smaller(14.) } else { 0. };
         // Whoever has something to bind leaves the cloth where it is, to bind it with.
         let rags = self.player.wounds.binds().is_some();
+        self.party_counts();
+        let eyes = self.party_eyes();
         let mut pieces = std::mem::take(&mut self.sim.pieces);
         // One that was broken in the last pass has let everybody go by now.
         let turns: Vec<Part> = pieces.iter_mut().map(|p| {
@@ -965,6 +979,7 @@ impl World {
             }
             let mut g = self.grains[k];
             g.t += DT;
+            let (px, py, look, beam) = if PARTY { self.party_eye(&eyes, &g, (px, py, look, beam)) } else { (px, py, look, beam) };
             let (dx, dy) = (g.x - px, g.y - py);
             let d = (dx * dx + dy * dy).sqrt();
             let ahead = dx * look.0 + dy * look.1;
@@ -972,7 +987,7 @@ impl World {
             let ripe = match g.mind { Mind::Fly => 0.35 + 0.7 * whim(k), Mind::Lie | Mind::Creep => 0.1 + 0.4 * whim(k), _ => f32::MAX };
             if think && (g.worth > 0. || !g.stays() && self.salvages(g.stuff)) && g.heat <= 0.8 && g.t > ripe && d < UNRAVEL_REACH && !(rags && g.stuff == Stuff::Cloth) && (d < 0.8 || ahead > d * wide) && g.worth <= self.room() && self.seen(g.x, g.y) {
                 self.lift(k);
-                (g.mind, g.t, g.pinned, g.host) = (Mind::Reel, 0., false, (whim(k) < 0.5) as u32);
+                (g.mind, g.t, g.pinned, g.host) = (Mind::Reel, 0., false, (whim(k) < 0.5) as u32 | self.party.hosts());
                 self.sim.coming += g.worth;
                 self.sim.salvaging.add(g.stuff, 1);
                 self.grains[k] = g;
@@ -1081,12 +1096,12 @@ impl World {
                     let (dx, dy, dh) = (px - g.x, py - g.y, EYE_H - 0.3 - g.h);
                     let d = (dx * dx + dy * dy + dh * dh).sqrt().larger(0.05);
                     let v = 1.5 + g.t * 14.;
-                    let bend = (0.9 - g.t * 1.5).larger(0.) * if g.host == 1 { 1. } else { -1. };
+                    let bend = (0.9 - g.t * 1.5).larger(0.) * if g.host & 1 == 1 { 1. } else { -1. };
                     g.x += (dx - dy * bend) / d * v * DT;
                     g.y += (dy + dx * bend) / d * v * DT;
                     g.h += dh / d * v * DT + (0.6 - g.t).larger(0.) * 1.2 * DT;
                     if d < 0.55 || g.t > 1.2 {
-                        got += g.worth;
+                        got += if PARTY { self.party_takes(&g) } else { g.worth };
                         from = (from.0 + g.x, from.1 + g.y, from.2 + g.h, from.3 + 1.);
                         self.salvage(g.stuff);
                         self.fly_to_glass(&g, if g.worth > 0. { 0. } else { 3. });
@@ -1105,6 +1120,7 @@ impl World {
         (self.sim.crowd, self.sim.spot, self.sim.feet) = (crowd, spot, feet);
         if pieces.iter().all(|p| p.done) { pieces.clear(); }
         self.sim.pieces = pieces;
+        self.party_got();
         if got > 0. {
             self.add_ether(got);
             let n = from.3.larger(1.);
@@ -1113,7 +1129,7 @@ impl World {
     }
 
     /// A grain that is not thinking: older, and a little further on if it was going anywhere.
-    #[inline]
+    #[inline(always)]
     fn crawl(&mut self, k: usize, time: f32) {
         let Grain { x, y, vx, vy, mind, pinned, .. } = self.grains[k];
         self.grains[k].t += DT;
@@ -1197,6 +1213,7 @@ impl World {
         // It is paid for by those who get up, whatever becomes of it, or the same ones could do it for ever.
         let mut cost = 0.;
         for g in self.grains.iter_mut().filter(|g| g.mind == Mind::Creep && g.host == 0 && !g.iron && (g.x.floor(), g.y.floor()) == (x.floor(), y.floor())) { cost += g.worth * HUSK_RISES_FOR; g.worth *= 1. - HUSK_RISES_FOR; }
+        self.turns_to(x, y);
         let (px, py) = (self.player.x, self.player.y);
         let m = self.spawn(MobKind::Husk, x, y);
         // It starts as a blueprint with nobody in it. They climb in.
@@ -1272,7 +1289,7 @@ impl World {
         for (x, y, by) in next { self.ignite_by(x as f32 + 0.5, y as f32 + 0.5, 0., by); }
         self.forget_sparks();
 
-        if self.burns(self.player.x, self.player.y) && !self.legs_bear() { let (x, y) = (self.player.x, self.player.y); let slag = !self.fires.iter().any(|f| (f.x, f.y) == (x as i32, y as i32)); self.sear(if self.slaking(x, y) { "wet quicklime, underfoot" } else if slag { "slag, underfoot" } else { self.lit_by(x.floor() as i32, y.floor() as i32).says() }, x, y); }
+        self.each(|w| { if w.burns(w.player.x, w.player.y) && !w.legs_bear() { let (x, y) = (w.player.x, w.player.y); let slag = !w.fires.iter().any(|f| (f.x, f.y) == (x as i32, y as i32)); w.sear(if w.slaking(x, y) { "wet quicklime, underfoot" } else if slag { "slag, underfoot" } else { w.lit_by(x.floor() as i32, y.floor() as i32).says() }, x, y); } });
         if self.fires.is_empty() { return; }
         // Loose grains on a hot tile take the heat, each as its stuff does.
         let beat = self.sim.beat as usize;
@@ -1447,6 +1464,8 @@ impl World {
     /// Close enough, it takes the substance back out of you, through the glass, and wears it.
     fn pull(&mut self) {
         let Some(k) = self.mobs.iter().position(|m| m.kind == MobKind::Warden && !m.gone) else { return };
+        let whom = self.party_after(MobKind::Warden);
+        self.sit(whom);
         let m = &self.mobs[k];
         let (x, y, d, mode) = (m.x, m.y, (m.x - self.player.x).hypotenuse(m.y - self.player.y), m.mode);
         if matches!(mode, Mode::Chase | Mode::Windup | Mode::Attack) && d < PULL_REACH && self.player.ether > 0. {

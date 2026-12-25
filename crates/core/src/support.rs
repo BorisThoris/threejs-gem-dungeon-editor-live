@@ -174,11 +174,13 @@ impl World {
     fn rouse_about(&mut self, x: f32, y: f32) { self.noise(x, y, crate::tuning::noise::SMASH, true); }
     /// It comes down on whoever is under it, from above.
     pub(crate) fn crushes(&mut self, x: f32, y: f32, r: f32, damage: i32, says: &'static str) {
-        if (self.player.x - x).hypotenuse(self.player.y - y) < r && !self.floor.sheltered(self.player.x, self.player.y, self.player.z) {
-            // A roof is stone, and there is more of it than of whatever hangs.
-            let (weight, of) = if damage >= crate::tuning::building::ROOF_HURTS { (3., gem_matter::Stuff::Stone) } else { (2., gem_matter::Stuff::Iron) };
-            self.felled_on(says, x, y, crate::wounds::Strike::of(gem_matter::arms::Force { weight, ..gem_matter::arms::Force::BLUNT }, of, 1.7));
-        }
+        self.each(|w| {
+            if (w.player.x - x).hypotenuse(w.player.y - y) < r && !w.floor.sheltered(w.player.x, w.player.y, w.player.z) {
+                // A roof is stone, and there is more of it than of whatever hangs.
+                let (weight, of) = if damage >= crate::tuning::building::ROOF_HURTS { (3., gem_matter::Stuff::Stone) } else { (2., gem_matter::Stuff::Iron) };
+                w.felled_on(says, x, y, crate::wounds::Strike::of(gem_matter::arms::Force { weight, ..gem_matter::arms::Force::BLUNT }, of, 1.7));
+            }
+        });
         let mut mobs = std::mem::take(&mut self.mobs);
         // Nothing about it is sharp.
         self.sim.force = Some(gem_matter::arms::Force::BLUNT);

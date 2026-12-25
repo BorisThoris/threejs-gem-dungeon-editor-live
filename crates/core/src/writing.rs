@@ -35,6 +35,7 @@ impl Letters {
         self.text
     }
 }
+pub(crate) fn letters(b: &[u8]) -> String { let mut o = Letters::default(); o.more(b); o.ends() }
 /// And back. None if they are not letters, or say something else than they were made of.
 pub(crate) fn bytes(s: &str) -> Option<Vec<u8>> {
     let of = |c: char| (c as u32).checked_sub(LETTER).filter(|n| *n < 1 << 15);

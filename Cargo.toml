@@ -16,6 +16,7 @@ gem_render = { path = "crates/render" }
 gem_audio = { path = "crates/audio" }
 gem_ui = { path = "crates/ui" }
 gem_talk = { path = "crates/talk" }
+gem_link = { path = "crates/link" }
 bytemuck = { version = "1.25", features = ["derive"] }
 png = "0.18"
 

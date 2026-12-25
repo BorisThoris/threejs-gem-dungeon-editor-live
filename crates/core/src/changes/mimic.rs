@@ -11,7 +11,7 @@ use crate::tuning::changes::mimic::*;
 
 impl World {
     /// Whether the player could see it move: it is in front of them, and in sight.
-    fn mimic_watched(&self, m: &Mob, dir: f32) -> bool { angle_gap(dir + std::f32::consts::PI, self.player.face) < WATCHED && clear(&self.floor, m.x, m.y, self.player.x, self.player.y, false) }
+    fn mimic_watched(&self, m: &Mob, dir: f32) -> bool { angle_gap(dir + std::f32::consts::PI, self.player.face) < WATCHED && clear(&self.floor, m.x, m.y, self.player.x, self.player.y, false) || !self.party.alone() && self.anybody(|p| angle_gap((m.y - p.y).arctangent2(m.x - p.x), p.face) < WATCHED && clear(&self.floor, m.x, m.y, p.x, p.y, false)) }
 
     pub(super) fn mimic_acts(&mut self, m: &mut Mob, d: f32, dir: f32) -> Option<bool> {
         if m.mode != Mode::Sleep { return None; }

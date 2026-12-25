@@ -152,6 +152,6 @@ impl World {
         for m in mobs.iter_mut().filter(|m| m.fightable() && m.h < 1. && (m.x - x).hypotenuse(m.y - y) < BURSTS) { self.wound(m, 1, (m.y - y).arctangent2(m.x - x), 0.3, Cut::None); }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if (self.player.x - x).hypotenuse(self.player.y - y) < BURSTS { self.struck_and("a sac that burst too near", x, y, crate::wounds::Strike::SPLASH, crate::wounds::Ail::Burn, crate::tuning::wounds::BILE_BURNS); }
+        self.each(|w| { if (w.player.x - x).hypotenuse(w.player.y - y) < BURSTS { w.struck_and("a sac that burst too near", x, y, crate::wounds::Strike::SPLASH, crate::wounds::Ail::Burn, crate::tuning::wounds::BILE_BURNS); } });
     }
 }

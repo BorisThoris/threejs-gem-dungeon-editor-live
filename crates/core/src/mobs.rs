@@ -37,8 +37,9 @@ impl World {
     pub(crate) fn mobs_step(&mut self) {
         let mut mobs = std::mem::take(&mut self.mobs);
         self.muster(&mobs);
-        self.scent_step();
+        self.each(|w| w.scent_step());
         for m in &mut mobs {
+            self.turns_to_quarry(m);
             (m.px, m.py) = (m.x, m.y);
             if m.mode != Mode::Dead && (m.falling() || self.being_held(m)) { continue; }
             let (did, mode) = (m.act(), m.mode);
@@ -80,6 +81,7 @@ impl World {
             if m.mode == mode && m.act().0 != did.0 { m.leave(did); }
             m.room = self.floor.room_of(m.x, m.y);
         }
+        self.sits_back();
         self.appetite_ends(&mut mobs);
         // Of what comes apart there is nothing left but its pieces, once they lie. The Warden and the Crown are not done yet.
         mobs.retain(|m| m.mode != Mode::Dead || m.t < DEAD_LEAVE || !crate::ether::parts(m.kind) || m.body.skin.is_empty() || m.body.left > 0 || matches!(m.kind, MobKind::Warden | MobKind::Crown));
@@ -95,7 +97,7 @@ impl World {
             for (k, s) in [(i, -1.), (j, 1.)] { self.mob_slides(&mut mobs[k], dx * push * s, dy * push * s, 0.3, true); }
         } }
         self.haven_turns(&mut mobs);
-        for m in &mut mobs { self.keeps_apart(m); self.mob_falls(m); }
+        for m in &mut mobs { self.each(|w| if !w.lies_down() { w.keeps_apart(m); }); self.mob_falls(m); }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
     }
@@ -669,6 +671,7 @@ impl World {
     /// A blow (`damage` above 0) or a shove (0) from the direction `angle`, `push` tiles back.
     pub(crate) fn wound(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
         if m.mode == Mode::Dead || m.mode == Mode::Down && crate::folk::is(m.kind) { return; }
+        self.party_struck(m);
         let met = self.met(m, damage, &cut).pack();
         self.events.push(Event { kind: Ev::Hit, x: m.x, y: m.y, n: damage as f32, cells: met, ..Default::default() });
         if damage > 0 { self.fate_cut(m, cut); }

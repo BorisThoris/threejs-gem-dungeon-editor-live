@@ -252,6 +252,8 @@ impl World {
     pub(crate) fn odd_step(&mut self) {
         let Some(what) = self.odds.here.as_ref().map(|h| h.what) else { return };
         if let Some(step) = what.row().step { step(self); }
+        let k = self.odds.here.as_ref().map_or(0, |h| self.party_where(|p| h.rooms.iter().any(|r| *r as i32 == p.room)));
+        self.sit(k);
         let room = self.player.room;
         let Some(h) = self.odds.here.as_mut().filter(|h| !h.seen && h.rooms.iter().any(|r| *r as i32 == room)) else { return };
         h.seen = true;
