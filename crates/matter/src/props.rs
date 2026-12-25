@@ -23,6 +23,56 @@ fn staves(p: V) -> f32 { let a = p.1.arctangent2(p.0) * 14. / TAU; if (a - a.rou
 /// Pits and speckle for dressed stone.
 fn pitted(p: V) -> f32 { let q = p * 11.; let h = hash2((q.0 + q.2 * 3.).floor() as i32, (q.1 + q.2 * 7.).floor() as i32, 21); if h > 0.93 { -1. } else if h < 0.05 { 0.7 } else { 0. } }
 
+/// What was turned on a wheel: rings that the fingers left, and a darker foot that the glaze did not run down to.
+fn thrown(p: V) -> f32 { let h = hash2((p.1.arctangent2(p.0) * 6.).floor() as i32, (p.2 * 40.).floor() as i32, 13); (p.2 * 95.).sine() * 0.25 + if p.2 < -0.10 + 0.02 * (p.1.arctangent2(p.0) * 3.).sine() { -1.1 } else { 0. } + if h > 0.9 { -0.5 } else { 0. } }
+/// Leather that has been carried for years: creased, rubbed pale here and there, and no two hands' breadths of it alike.
+fn worn(p: V) -> f32 {
+    let (x, y) = (p.0 + p.2 * 0.7, p.1 - p.2 * 0.6);
+    let crease = ((x * 13. + (y * 7.).sine() * 1.7).sine() * (y * 11. + (x * 5.).sine() * 2.).sine()).abs();
+    let h = hash2((p.0 * 23.).floor() as i32 + (p.2 * 23.).floor() as i32 * 31, (p.1 * 23.).floor() as i32, 17);
+    (if crease < 0.05 { -0.8 } else { 0. }) + h * 0.7 - 0.35
+}
+/// A thread that goes in and out along a hem.
+fn sewn(p: V) -> bool { (p.2 * 15.).rem_euclid(1.) < 0.42 && p.0 > 0.012 && p.1.abs() < 0.017 }
+static THREAD: Seam = Seam { runs: sewn, rgb: [0x9c, 0x7c, 0x58], stuff: Stuff::Cloth, glow: 0 };
+/// What a satchel holds, and the satchel: one looks at them from as near as at one's own hands.
+pub(crate) fn carried(f: Figure) -> bool { use Figure::*; matches!(f, Satchel | Potion0 | Potion1 | Potion2 | Potion3 | Scroll | Ward | Bomb | Rattle | Snare) }
+/// Open, with its mouth to the viewer: soft walls that sag between the corners, and the flap thrown back over the far one.
+/// Its inside is as wide as `tuning::bags` says, three places deep and four across.
+fn satchel(m: &mut Model) {
+    let hide = HIDE.up(-1.7).pat(worn);
+    m.put(hide, block(0.67, 0.52, 0.085, 0.07), v(0., 0., 0.085)).cut(HIDE.up(-2.4).pat(worn), block(0.622, 0.468, 0.12, 0.035), v(0., 0., 0.165));
+    // The hem of the mouth: it stands at the corners and hangs between them, a little otherwise on every side.
+    let hem = HIDE.up(-1.1).pat(worn).seam(&THREAD);
+    let c = [v(-0.635, 0.485, 0.215), v(0.635, 0.485, 0.205), v(0.635, -0.485, 0.225), v(-0.635, -0.485, 0.22)];
+    for (i, (sag, out)) in [(0.055, 0.03), (0.06, 0.02), (0.03, 0.0), (0.05, 0.035)].into_iter().enumerate() {
+        let (a, b) = (c[i], c[(i + 1) % 4]);
+        let way = v(a.0 + b.0, a.1 + b.1, 0.).norm();
+        let at = |t: f32| { let k = 4. * t * (1. - t); let p = a * (1. - t) + b * t; p + way * (out * k) + v(0., 0., -sag * k) };
+        for n in 0..5 { let (p, q) = (at(n as f32 / 5.), at((n + 1) as f32 / 5.)); m.limb(hem, p, q, 0.032, 0.032); let low = |p: V| v(p.0, p.1, 0.10); m.limb(hide, low(p), low(q), 0.05, 0.05); }
+    }
+    // The flap: over the far hem, down to the floor, and out over it, its soft side up. Its end curls.
+    let suede = HIDE.up(-0.9).pat(worn);
+    let flap: [(f32, f32, f32); 5] = [(-0.50, 0.205, 0.60), (-0.62, 0.135, 0.60), (-0.76, 0.045, 0.59), (-0.92, 0.030, 0.54), (-1.02, 0.055, 0.44)];
+    for w in flap.windows(2) {
+        let ((y0, z0, a), (y1, z1, b)) = (w[0], w[1]);
+        let lean = (z1 - z0).arctangent2(y0 - y1);
+        m.turn(suede, block((a + b) * 0.5, (y0 - y1).hypotenuse(z1 - z0) * 0.5 + 0.02, 0.018, 0.012), v(0., (y0 + y1) * 0.5, (z0 + z1) * 0.5), roll(lean));
+        // Two straps are sewn along it, and hang over its end.
+        for x in [-0.30, 0.30] { m.turn(HIDE.up(-1.9).pat(worn), block(0.045, (y0 - y1).hypotenuse(z1 - z0) * 0.5 + 0.02, 0.014, 0.008), v(x, (y0 + y1) * 0.5, (z0 + z1) * 0.5 + 0.024), roll(lean)); }
+    }
+    for x in [-0.30, 0.30] {
+        // The buckle that belongs to each, on the near side: a frame and its tongue.
+        m.put(HIDE.up(-2.).pat(worn), block(0.045, 0.012, 0.06, 0.005), v(x, 0.545, 0.095));
+        let b = BRASS.up(-1.7).thin();
+        for (p, q) in [((-0.06, 0.055), (0.06, 0.055)), ((0.06, 0.055), (0.06, 0.125)), ((0.06, 0.125), (-0.06, 0.125)), ((-0.06, 0.125), (-0.06, 0.055)), ((0., 0.055), (0., 0.13))] { m.limb(b, v(x + p.0, 0.565, p.1), v(x + q.0, 0.565, q.1), 0.012, 0.012); }
+    }
+    // The strap it is carried by lies as it fell, from one side round to the other corner.
+    let strap = HIDE.up(-1.5).pat(worn);
+    let way = [v(0.66, -0.30, 0.15), v(0.75, -0.22, 0.04), v(0.86, 0.00, 0.025), v(0.84, 0.24, 0.025), v(0.76, 0.46, 0.025), v(0.62, 0.64, 0.025), v(0.40, 0.70, 0.025), v(0.20, 0.66, 0.025)];
+    for w in way.windows(2) { m.limb(strap, w[0], w[1], 0.026, 0.026); }
+}
+
 pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     use Figure::*;
     let stone = ROCK.pat(pitted);
@@ -100,11 +150,12 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             }
             m.put(mt(DRAB, -1.), Shape::Cyl(0.32, 0.03, 0.02), v(0., 0., 0.03));
         }
-        Brazier => {
+        // The basket is one that nobody has put coals in.
+        Brazier | Basket => {
             for i in 0..3 { let a = i as f32 * TAU / 3. + 0.5; m.limb(PLATE.up(-0.2), polar(a, 0.12, 0.55), polar(a, 0.33, 0.03), 0.045, 0.035); }
             m.put(PLATE.up(-0.3), Shape::Ring(0.22, 0.022), v(0., 0., 0.26));
             m.put(PLATE.up(0.2), Shape::Cone(0.17, 0.35, 0.13), v(0., 0., 0.62)).join(0., PLATE.up(0.7), Shape::Ring(0.34, 0.038), v(0., 0., 0.75)).cut(SHADE, Shape::Cone(0.10, 0.31, 0.10), v(0., 0., 0.74));
-            for i in 0..9u32 { let a = i as f32 * 2.4; m.put(if m.lit && i % 3 != 0 { mat(FIRE).up(-0.6).glow(0.9) } else { mt(BLACK, 1.5) }, Shape::Rock(v(0.09, 0.09, 0.08), i), polar(a, 0.05 + 0.024 * i as f32, 0.74)); }
+            for i in 0..if f == Basket { 0 } else { 9u32 } { let a = i as f32 * 2.4; m.put(if m.lit && i % 3 != 0 { mat(FIRE).up(-0.6).glow(0.9) } else { mt(BLACK, 1.5) }, Shape::Rock(v(0.09, 0.09, 0.08), i), polar(a, 0.05 + 0.024 * i as f32, 0.74)); }
             if m.flames && m.lit { flame(m, v(0., 0., 0.76), 1., t); }
         }
         Font => {
@@ -189,7 +240,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             m.limb(mt(WOOD, 0.4), v(0.28, 0.10, 0.), v(0.32, 0.12, 0.20), 0.035, 0.035);
         }
         Rattle => {
-            let bag = mat(LEATHER).up(0.2);
+            let bag = mat(LEATHER).up(-0.2).pat(worn);
             m.put(bag, ball(0.19, 0.18, 0.17), v(0., 0., 0.16)).join_limb(0.05, bag, v(0., 0., 0.28), v(0.02, 0., 0.40), 0.05, 0.09).join(0., mt(BONE, 0.), Shape::Ring(0.06, 0.025), v(0., 0., 0.32));
             for i in 0..4 { let a = i as f32 * 1.2 - 0.2; m.limb(PLATE.up(0.8).thin(), polar(a, 0.15, 0.24), polar(a, 0.25, 0.06), 0.03, 0.035); }
         }
@@ -205,7 +256,9 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         }
         Ward => {
             m.put(mat(STONE).up(0.2).pat(pitted), block(0.17, 0.10, 0.27, 0.05), v(0., 0., 0.26)).join(0.03, stone.up(-0.3), Shape::Rock(v(0.26, 0.20, 0.09), 3), v(0., 0., 0.04));
-            for (x, z) in [(0., 0.44), (0., 0.38), (0., 0.32), (0., 0.26), (0., 0.20), (-0.05, 0.38), (0.05, 0.38), (-0.10, 0.32), (0.10, 0.32), (-0.05, 0.20), (0.05, 0.20)] { m.dot(v(x, 0.11, z), SOUTH, 0x2cc3cc, 0.85); }
+            // The rune is ether let into the stone: it stands a hair out of it, and has light and dark like all else.
+            let rune = mat(ETHER).up(-0.3).pat(|p| hash2((p.2 * 38.).floor() as i32, (p.0 * 38.).floor() as i32, 3) * 1.4 - 0.7).glow(0.4);
+            for (a, b) in [((0., 0.18), (0., 0.45)), ((0., 0.45), (-0.11, 0.31)), ((0., 0.45), (0.11, 0.31)), ((-0.06, 0.20), (0.06, 0.20))] { m.limb(rune, v(a.0, 0.096, a.1), v(b.0, 0.096, b.1), 0.026, 0.022); }
         }
         Gem => { m.within(v(0., 0., 0.38), yaw(t * TAU), |m| gem_stone(m, 0.25)); }
         Key => { m.within(v(0., 0., 0.30), yaw(t * TAU), |m| {
@@ -220,15 +273,18 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         Potion0 | Potion1 | Potion2 | Potion3 => {
             let kind = look(Potion0);
             // Fired clay whatever its colour, which is another on every run and says nothing about what a flask weighs.
-            let ink = [mt(LINEN, 0.4), mt(GOLD, 0.2), mt(VIOLET, 0.), mt(MOSS, 0.9)][kind as usize].of(Stuff::Brick).glow(0.3);
+            let ink = [mt(LINEN, -0.5), mt(GOLD, 0.2), mt(VIOLET, 0.), mt(MOSS, 0.9)][kind as usize].of(Stuff::Brick).pat(thrown);
             m.put(ink, orb(0.17), v(0., 0., 0.17)).join(0., mt(IRON, 1.), Shape::Cyl(0.065, 0.07, 0.01), v(0., 0., 0.37)).join(0., mt(IRON, 1.), Shape::Ring(0.07, 0.022), v(0., 0., 0.42));
-            m.put(mt(DRAB, 0.6), Shape::Cyl(0.05, 0.05, 0.01), v(0., 0., 0.48)).dot(v(-0.08, 0.10, 0.26), v(-0.4, 1., 0.6), 0xffffff, 0.3).dot(v(-0.10, 0.12, 0.19), v(-0.4, 1., 0.6), 0xf8f0d2, 0.2);
+            m.put(mt(DRAB, 0.6), Shape::Cyl(0.05, 0.05, 0.01), v(0., 0., 0.48));
         }
         Scroll => {
             let e = 0.24;
-            m.limb(mt(BONE, 0.2), v(-e, 0.02, 0.09), v(e, -0.03, 0.09), 0.085, 0.085);
+            // Paper, in layers, and brown at the edges.
+            m.limb(mt(BONE, -0.1).pat(|p| { let n = (p.1.arctangent2(p.0) * 2.5 + p.2 * 3.).floor() as i32; hash2(n, (p.2 * 14.).floor() as i32, 5) * 0.9 - 0.5 - if (p.2 * 31.).fract() < 0.12 { 0.5 } else { 0. } }), v(-e, 0.02, 0.09), v(e, -0.03, 0.09), 0.085, 0.085);
             for k in [-1., 1.] { m.limb(mt(WOOD, 0.4), v(e * k, 0.02 - 0.025 * (k + 1.), 0.09), v((e + 0.09) * k, 0.02 - 0.03 * (k + 1.), 0.09), 0.04, 0.045); }
-            m.turn(mt(RED, 0.3), Shape::Cyl(0.095, 0.035, 0.), v(0., 0., 0.09), pitch(FRAC_PI_2)).dot(v(0., 0.09, 0.12), v(0., 1., 0.5), 0xe07148, 0.);
+            m.turn(mt(RED, 0.3), Shape::Cyl(0.095, 0.035, 0.), v(0., 0., 0.09), pitch(FRAC_PI_2));
+            // A drop of wax on the band.
+            m.put(mt(RED, 0.9), ball(0.045, 0.022, 0.04), v(0., 0.09, 0.115));
         }
         WSword => { m.within(v(-0.24, 0.05, 0.22), aim(v(0.8, 0., 0.42), v(0.4, 0., -0.8)), |m| sword(m, 0.9)); }
         Charges => {
@@ -242,6 +298,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         WPistol => { m.within(v(-0.24, 0.05, 0.17), aim(v(0.9, 0., 0.28), v(0.3, 0., -0.9)), |m| crate::guns::pistol(m, 1.2)); }
         WBlunderbuss => { m.within(v(-0.26, 0.05, 0.17), aim(v(0.9, 0., 0.34), v(0.3, 0., -0.9)), |m| crate::guns::blunderbuss(m, 1.05)); }
         WSpear => { m.within(v(-0.16, 0.05, 0.26), aim(v(0.8, 0., 0.42), SOUTH), spear); }
+        Satchel => satchel(m),
         WPick => { m.within(v(-0.14, 0.05, 0.10), aim(v(0.62, 0., 0.7), v(0.7, 0., -0.6)), crate::foes::pick); }
         WAxe => { m.within(v(-0.20, 0.05, 0.10), aim(v(0.62, 0., 0.7), v(0.7, 0., -0.6)), axe); }
         // Relics: an assayer's token, a gleaner's hook, a drowned man's boot, a flint pommel, a folded letter, a company seal.

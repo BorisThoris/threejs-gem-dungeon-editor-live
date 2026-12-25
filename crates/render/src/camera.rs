@@ -15,7 +15,7 @@ fn turn(from: f32, to: f32) -> f32 { (to - from + TAU / 2.).rem_euclid(TAU) - TA
 /// How far back and down the head goes for a kick, in tiles, and how far over and up it looks then, in radians.
 const LEANS: (f32, f32, f32, f32) = (0.13, 0.05, 0.05, 0.05);
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Camera {
     pub eye: V3, pub right: V3, pub up: V3, pub fwd: V3, /// Tangents of half the field of view.
     pub tan: (f32, f32),
@@ -107,6 +107,13 @@ impl Camera {
         let n = |a: f32, b: f32| (time * a).sin() * 0.6 + (time * b).sin() * 0.4;
         let (yaw, pitch) = (self.fwd[1].atan2(self.fwd[0]), self.fwd[2].clamp(-1., 1.).asin());
         self.aim(yaw + n(61., 37.3) * t * 0.05, pitch + n(53.7, 41.9) * t * 0.05, n(47.1, 29.) * t * 0.06);
+    }
+
+    /// The same eyes with whatever is held before them turned so far aside.
+    pub fn turned(&self, yaw: f32, pitch: f32) -> Camera {
+        let mut c = self.clone();
+        if (yaw, pitch) != (0., 0.) { c.aim(self.fwd[1].atan2(self.fwd[0]) + yaw, self.fwd[2].clamp(-1., 1.).asin() + pitch, 0.); }
+        c
     }
 
     fn aim(&mut self, yaw: f32, pitch: f32, roll: f32) {

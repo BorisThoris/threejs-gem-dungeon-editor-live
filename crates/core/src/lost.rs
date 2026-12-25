@@ -51,6 +51,7 @@ impl World {
         self.lay_trail();
         let mut lost = std::mem::take(&mut self.lost);
         self.shards_step(&mut lost);
+        let mut burst = vec![];
         for i in 0..lost.len() {
             if lost[i].shard.is_some() { continue; }
             let l = &mut lost[i];
@@ -61,6 +62,7 @@ impl World {
             if l.limp.is_some() { self.limp_step(&mut lost, i); continue; }
             if l.suit.is_some() { self.suit_falls(l); continue; }
             l.v.2 -= 14. * DT;
+            if self.gland_met(l) { burst.push(l.id); continue; }
             let turn = crate::ether::turned(l.spin);
             let was = l.at;
             let (x, y) = (l.at.0 + l.v.0 * DT, l.at.1 + l.v.1 * DT);
@@ -82,6 +84,7 @@ impl World {
                 l.spin = l.spin * 0.5;
             } else if gem_matter::bulky(l.figure) && l.t < TOPPLES && let Some(spin) = topples(l) { (l.v, l.spin) = (V(0., 0., 0.), spin); } else { l.rests = true; }
         }
+        for l in lost.extract_if(.., |l| burst.contains(&l.id)) { self.gland_bursts(&l, true); self.crumble(&l); }
         // Nobody came for it.
         let mut k = 0;
         while k < lost.len() {
@@ -104,6 +107,7 @@ impl World {
             // A pick is wanted by whoever stands before a wall, and that may be much later.
             if self.is_pick(&lost[k]) { lost[k].t = 0.; k += 1; continue; }
             let l = lost.swap_remove(k);
+            self.gland_bursts(&l, false);
             self.crumble(&l);
         }
         lost.append(&mut self.lost);

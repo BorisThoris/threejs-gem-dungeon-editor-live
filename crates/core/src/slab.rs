@@ -17,8 +17,10 @@ use gem_matter::{Meet, Stuff, meet, plan};
 pub type Heap = (Stuff, u16);
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Slab { /// Its place in `floor.things`, once it is laid.
-    pub thing: Option<usize>, pub heaps: [Option<Heap>; 3], said: bool }
-crate::pack::pack!(Slab { thing, heaps, said });
+    pub thing: Option<usize>, pub heaps: [Option<Heap>; 3], said: bool,
+    /// What was taken at the last rest, and where it went. The floor after it has a place that asks for it: see `asks`.
+    pub took: Option<(Place, Stuff)> }
+crate::pack::pack!(Slab { thing, heaps, said, took });
 
 /// Where in a body a stuff could live, by what it is: what runs is blood, what grows is a skin, and what takes an edge is as good
 /// as bone. Nowhere for what burns by itself, or would not last there: flesh sickens of poison and uses up balm.
@@ -29,6 +31,11 @@ pub fn lives(s: Stuff) -> &'static [Place] {
     else if r.grows.is_some() { &[Place::Skin] }
     else if s.hone().is_some() { &[Place::Hands, Place::Legs, Place::Skin] }
     else { &[] }
+}
+
+impl Slab {
+    /// As it is on a floor where nobody has laid one yet: only what was taken at the last is known.
+    pub(crate) fn cleared(&self) -> Slab { Slab { took: self.took, ..Default::default() } }
 }
 
 impl World {
@@ -42,7 +49,7 @@ impl World {
         let t = self.floor.add_thing(ThingKind::Bench, x, y, room);
         t.face = face;
         let id = t.id;
-        self.slab = Slab { thing: Some(id), heaps: self.slab_offers(), said: false };
+        self.slab = Slab { thing: Some(id), heaps: self.slab_offers(), said: false, took: None };
         self.sim.dirty = true;
         self.slab_shows();
     }
@@ -105,9 +112,10 @@ impl World {
         let had = self.slab.heaps;
         self.slab.heaps = [None; 3];
         self.limb_set(place, Limb::new(s, n));
+        self.slab.took = Some((place, s));
         for (i, h) in had.iter().enumerate() { if let (true, Some(h)) = (i != k, h) { self.slab_dust(i, h.0); } }
         self.slab_shows();
-        self.say(format!("The {} goes into your {} as if it had been waiting. What else lay there is dust.", s.row().name, place.name()));
+        self.say(format!("The {} goes into your {} as if it had been waiting. What else lay there is dust.{}", s.row().name, place.name(), if self.player.limbs.hides() > 0. { " With your lamp down and your feet still, you are a wall with something growing on it." } else { "" }));
     }
     /// A little dust, to see that it went. It was never the player's, and comes to nothing for them.
     fn slab_dust(&mut self, k: usize, s: Stuff) {

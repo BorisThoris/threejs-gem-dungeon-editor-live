@@ -35,8 +35,8 @@ fn frost_makes_ice_of_puddles_and_of_the_shore_and_the_thaw_takes_it_back() {
     run(&mut w, 40.);
     w.sky.fix(Some(Weather { rain: 0., snow: 1., warm: -8., ..RAIN }));
     run(&mut w, 100.);
-    let ice = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Ice).count();
-    let skin = w.pools.cells.iter().filter(|c| { let p = w.pools.spot(c.at); w.floor.tile(p.0, p.1) == gem_core::map::Tile::Water }).count();
+    let ice = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Ice).count() + w.lake.cells(w.floor.w).count();
+    let skin = w.lake.cells(w.floor.w).count();
     assert!(ice(&w) > 200 && skin > 60 && w.sky.lying > 0.9, "{} ice, {skin} of it on the pond, snow {}", ice(&w), w.sky.lying);
     w.sky.fix(Some(FAIR));
     run(&mut w, 240.);

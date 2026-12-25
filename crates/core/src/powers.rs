@@ -223,7 +223,7 @@ impl World {
     /// Small things that anybody may pick up.
     fn thing_comes(&self, at: Spot, i: usize) -> bool {
         let (t, px, py) = (&self.floor.things[i], self.player.x, self.player.y);
-        !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Drop) && (t.x - px).hypotenuse(t.y - py) >= 1.2
+        !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Drop) && !self.in_satchel(i) && (t.x - px).hypotenuse(t.y - py) >= 1.2
             && (self.in_line(t.x, t.y, 0.8).is_some() || self.about_spot(at, t.x, t.y, DRAW_REACH)) && clear(&self.floor, px, py, t.x, t.y, true)
     }
     /// What runs, about the place; and whether enough of it is not there yet.

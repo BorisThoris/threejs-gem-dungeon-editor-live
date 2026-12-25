@@ -116,15 +116,15 @@ pub struct Given { mx: u32, my: u32, pitch: u32, aim: Option<u32>, /// The butto
 impl From<&Input> for Given {
     fn from(i: &Input) -> Given {
         // Every field by name: a new one that is not on the tape would be a run that does not play back.
-        let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, power } = *i;
-        let down = [sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, power, toss].iter().enumerate().fold((slot as u32) << 16, |n, (k, on)| n | (*on as u32) << k);
+        let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, bag, power } = *i;
+        let down = [sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, power, toss, bag].iter().enumerate().fold((slot as u32) << 16, |n, (k, on)| n | (*on as u32) << k);
         Given { mx: mx.to_bits(), my: my.to_bits(), pitch: pitch.to_bits(), aim: aim.map(f32::to_bits), down }
     }
 }
 impl Given {
     pub fn input(&self) -> Input {
         let (f, d) = (f32::from_bits, |k: u32| self.down >> k & 1 == 1);
-        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), kick: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), slot: (self.down >> 16) as u8 }
+        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), kick: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), bag: d(12), slot: (self.down >> 16) as u8 }
     }
 }
 
@@ -193,7 +193,7 @@ impl Tape {
             Start::Knowing { seed, delver, open, known } => writeln!(o, "knowing {seed} {} {} {}", *delver as usize, open.map_or("-".into(), |n| n.to_string()), known.to_text()) };
         if (&self.home, &self.shown) != (&Home::default(), &Shown::default()) {
             let deeds: Vec<String> = self.shown.deeds.iter().map(|d| (*d as usize).to_string()).collect();
-            let _ = writeln!(o, "above1 stuffs={} deeds={} | {}", self.shown.stuffs, deeds.join(","), self.home.to_text());
+            let _ = writeln!(o, "above1 meetings={} deeds={} | {}", self.shown.meetings, deeds.join(","), self.home.to_text());
         }
         let _ = writeln!(o, "marks {} {}", self.count, self.parts.join("|"));
         let (mut was, mut saw) = (Given::default(), Look::Aim);
@@ -233,7 +233,7 @@ impl Tape {
             let (s, h) = line.split_once(" | ")?;
             home = Home::from_text(h);
             for (k, v) in s.split(' ').filter_map(|w| w.split_once('=')) { match k {
-                "stuffs" => shown.stuffs = v.parse().ok()?,
+                "meetings" => shown.meetings = v.parse().ok()?,
                 "deeds" => shown.deeds = v.split(',').filter_map(|d| Deed::from_index(d.parse().ok()?)).collect(),
                 _ => return None,
             } }
@@ -421,7 +421,7 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pair, pools: _, props: _, lost: _, lying: _, stores, met: _, fallen, growth: _, roots, life, sky, stars, gathered: _, snow: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
+    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pair, pools: _, props: _, lost: _, lying: _, stores, met: _, fallen, growth: _, roots, life, sky, stars, gathered: _, snow: _, lake: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
         clouds,
         hems,
         streams,
@@ -465,6 +465,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.n(p.craft.power as u64); h.f(&[p.craft.held]); h.b(&[p.craft.turned]);
             // Only what there is of it, so that a tape from before there were debts still holds.
             if p.owed > 0 { h.i(&[p.owed]); }
+            if p.swing != crate::contact::Swing::default() { h.f(&[p.swing.lean.0, p.swing.lean.1, p.swing.hold, p.swing.back, p.swing.met]); }
             if p.ill > 0. || p.mends > 0. { h.f(&[p.ill, p.mends]); }
             if !p.wounds.whole() { h.f(&p.wounds.told_by()); }
             for (s, n) in slab.heaps.iter().flatten() { h.i(&[*s as i32, *n as i32]); }
@@ -552,7 +553,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.t(&life.climes);
             for m in &w.mobs { h.n(m.id as u64); h.t(&m.soul); }
         }),
-        part("weather", &|h| if sky.on { h.n(sky.seed as u64); h.n(sky.clock.to_bits()); h.n(sky.ahead.to_bits()); h.n(sky.out.to_bits()); h.f(&[sky.soaked, sky.lying]); h.t(&sky.fixed); if stars.had > 0 { h.n(stars.had as u64); } if let Some(s) = w.star_at() { h.f(&[s.0, s.1, s.2]); } }),
+        part("weather", &|h| if sky.on { h.n(sky.seed as u64); h.n(sky.clock.to_bits()); h.n(sky.ahead.to_bits()); h.n(sky.out.to_bits()); h.f(&[sky.soaked, sky.lying]); h.t(&sky.fixed); for s in &w.lake.sheets { h.f(&[s.thick, s.cracked]); } if stars.had > 0 { h.n(stars.had as u64); } if let Some(s) = w.star_at() { h.f(&[s.0, s.1, s.2]); } }),
         part("snow", &|h| if sky.on { h.n(w.snow.all); h.f(&[w.snow.peak]); for r in &w.snow.roofs.all { h.n(r.tile as u64); for f in r.on { h.n(crate::snow::shown(f) as u64); } } for l in &w.snow.loads { h.n(l.id as u64); h.n(crate::snow::shown(l.on) as u64); } for c in &w.snow.caps { h.n(c.thing as u64); h.n(crate::snow::shown(c.on) as u64); } }),
         part("litter", &|h| if sky.on { h.n(w.litter.all); }),
         part("clouds", &|h| { for g in &clouds.grains { h.n(*g as u64); } for l in &clouds.load { h.n(*l as u64); } for c in clouds.charge.iter().chain(&clouds.warm) { h.n(*c as u64); } h.n(clouds.air as u64); h.f(&[clouds.waits()]); h.f(&[clouds.drift.0, clouds.drift.1]); }),

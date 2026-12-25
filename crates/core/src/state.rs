@@ -22,7 +22,8 @@ pub struct Player {
     pub z: f32, pub pz: f32, pub vz: f32, pub stood: (f32, f32),
     pub face: f32, pub moving: bool, pub sprinting: bool,
     pub act: Act, /// Seconds since `act` began.
-    pub act_t: f32, /// World times when the next swing and the next kick are allowed.
+    pub act_t: f32, /// What their blow is doing. See `contact`.
+    pub swing: crate::contact::Swing, /// World times when the next swing and the next kick are allowed.
     pub ready_at: f32, pub kick_at: f32,
     pub weapon: Weapon, pub weapons: Vec<Weapon>,
     pub lives: i32, pub max_lives: i32, /// World time until which nothing can hurt the player.
@@ -56,7 +57,7 @@ pub struct Player {
 }
 pack!(Player {
     x, y, px, py, vx, vy, z, pz, vz, stood, face, moving, sprinting, act, act_t, ready_at, kick_at, weapon, weapons, lives, max_lives, safe_until, gems, keys, kits, charges, ether,
-    blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, craft, wounds, limbs,
+    blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, craft, wounds, limbs, swing,
 });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -92,11 +93,12 @@ pub struct Mob {
     pub lungs: crate::smoke::Lungs,
     /// How far a push still takes it, in tiles; and how it holds itself after a blow, until it is up again. See `tumble`.
     pub slips: (f32, f32), /// How fast it flies, tiles a second, off its feet. See `kick`.
-    pub flung: (f32, f32), pub limp: Option<Box<crate::tumble::Limp>>,
+    pub flung: (f32, f32), pub limp: Option<Box<crate::tumble::Limp>>, /// For how long a blow still sticks in it.
+    pub stuck: f32,
 }
 pack!(Mob {
     id, kind, x, y, px, py, h, z, pz, vz, stood, face, mode, t, hp, max_hp, moving, hurt_until, room, gone, v, clad, was, since, tx, ty, timer, wounds, flag, wits,
-    maw, fed, soul, shield, lungs, slips, flung, limp,
+    maw, fed, soul, shield, lungs, slips, flung, limp, stuck,
 } body { body: Some(if *clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(*kind) }) });
 
 /// One burning tile. Heat 0..1 is how tall the flame stands.
@@ -219,6 +221,8 @@ pub struct World {
     pub sky: crate::sky::Sky,
     /// What of it lies on the ground.
     pub snow: crate::snow::Snow,
+    /// The ice on the water up there.
+    pub lake: crate::lake::Lake,
     /// How the leaves are on what is rooted here.
     pub leaves: crate::season::Leaves, /// And how those lie that they have let go.
     pub litter: crate::litter::Litter,
@@ -251,7 +255,7 @@ pub struct World {
 // What happened is told once, and whoever was to hear it has.
 pack!(World {
     seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pair, pools, lost, lying, stores, met, codex, home, shown,
-    growth, hems, secrets, tread, traces, smoke, ways, fallen, roots, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, leaves, litter, haven, landing, slab, flies, streams,
+    growth, hems, secrets, tread, traces, smoke, ways, fallen, roots, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, lake, leaves, litter, haven, landing, slab, flies, streams,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
 } on floor { building, props } anew { events: vec![], asleep: Default::default() });
 
@@ -441,6 +445,10 @@ pub enum Ev {
     /// A bow in a wall. n: 0 its weight starts to draw it, 1 it is caught by its latch or something is laid in or taken out, 2 it goes with
     /// nothing in it, 3 its weight is wound up by hand.
     BowDraws,
+    /// Somebody far below has heard the Warden count, and knocks once.
+    Answers,
+    /// A satchel is set down (`n` 0), taken up (1), or something goes into it (2); or somebody is about to go without it (3).
+    Satchel,
     Notice,
 }
 
@@ -460,6 +468,8 @@ pub struct Input {
     /// What is in that slot is thrown where the eyes are, or laid there within arm's reach, and not used. The slot may then be any
     /// place of the satchel, counted from 1.
     pub toss: bool,
+    /// The satchel comes off the back, or goes on again.
+    pub bag: bool,
     /// Down for as long as the button is: a tap works the power to hand, and holding brings the next.
     pub power: bool,
 }
@@ -468,7 +478,7 @@ impl Input {
     pub(crate) fn sane(&self) -> Input { let n = |v: f32| if v.is_finite() { v } else { 0. }; Input { mx: n(self.mx), my: n(self.my), pitch: n(self.pitch), aim: self.aim.filter(|a| a.is_finite()), ..*self } }
 }
 impl Default for Input {
-    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, kick: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, power: false } }
+    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, kick: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, bag: false, power: false } }
 }
 
 /// Where the player's eyes are pointed. The shell owns it, so looking is as smooth as the screen; the rules only ever hear

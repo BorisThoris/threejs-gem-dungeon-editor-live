@@ -42,6 +42,8 @@ impl Said {
     }
     /// What cannot be read is passed over.
     pub fn read(text: &str) -> Said { Said(text.split(',').filter_map(|p| { let (k, r) = p.split_once('.')?; Some((u32::from_str_radix(k, 16).ok()?, u32::from_str_radix(r, 16).ok()?)) }).take(KEPT).collect()) }
+    /// What was heard on either of two machines, and when last.
+    pub fn with(mut self, o: Said) -> Said { for (k, r) in o.0 { let n = self.0.entry(k).or_insert(r); *n = r.max(*n); } self }
 }
 
 /// Something said. Times are seconds of play.

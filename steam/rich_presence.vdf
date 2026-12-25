@@ -1,0 +1,13 @@
+"lang"
+{
+	"Language" "english"
+	"Tokens"
+	{
+		"#Title" "At the way down"
+		"#Above" "In the yard above"
+		"#Below" "On floor %floor% with %gems% gems"
+		"#BelowTogether" "On floor %floor%, a party of %party%"
+		"#Crown" "Before the Crown Warden"
+		"#Lab" "Trying things out in the lab"
+	}
+}

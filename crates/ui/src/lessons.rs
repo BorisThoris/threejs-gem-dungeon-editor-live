@@ -258,6 +258,21 @@ mod tests {
         for l in all() { assert!(l.line().ends_with('.') && l.line().starts_with(char::is_uppercase), "{}", l.line()); }
     }
 
+    /// A law that was seen before a run was stopped, and not told yet, is told when it goes on, and one that was told is not told again.
+    #[test]
+    fn a_law_is_told_once_however_often_a_run_is_taken_up() {
+        let mut w = lab();
+        w.met = 1;
+        let (mut left, mut back, mut known) = (Hints::default(), Hints::default(), Learnt::default());
+        left.say(&w, &known, 9, false, 1. / 60.);
+        assert!(left.waiting().contains(&Lesson::Met(0)), "it waits while something else is said");
+        let told = (0..600).find_map(|_| back.say(&w, &known, 9, true, 1. / 60.).1);
+        assert_eq!(told, Some(Lesson::Met(0).id()));
+        known.told.extend(told);
+        let mut again = Hints::default();
+        for _ in 0..600 { assert_eq!(again.say(&w, &known, 9, true, 1. / 60.).1, None); }
+    }
+
     /// Everything at once is still one line at a time, with a rest between, and none of it ever again.
     #[test]
     fn one_at_a_time_and_once_for_good() {

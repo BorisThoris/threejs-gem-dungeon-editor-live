@@ -278,9 +278,11 @@ mod tests {
             (cells, laid) = (cells + h.cells.iter().filter(|h| **h > 0.).count(), laid + h.slabs.len());
             let (was, bits) = (h.slabs.clone(), h.bits.len());
             grains += bits;
-            let s = w.floor.crumbs.lie[w.floor.crumbs.lie.len() / 2];
-            let (x, y) = ((s.tile as i32 % w.floor.w) as f32 + 0.5, (s.tile as i32 / w.floor.w) as f32 + 0.5);
-            assert!((0..16).any(|k| h.untouched(x - 0.4 + 0.25 * (k % 4) as f32, y - 0.4 + 0.25 * (k / 4) as f32)));
+            let at = |tile: usize| ((tile as i32 % w.floor.w) as f32 + 0.5, (tile as i32 / w.floor.w) as f32 + 0.5);
+            // Beside a chain there may be only a stone or two. The first from the middle on that is a heap.
+            let lie = &w.floor.crumbs.lie;
+            let s = *lie[lie.len() / 2..].iter().find(|s| { let (x, y) = at(s.tile as usize); (0..16).any(|k| h.untouched(x - 0.4 + 0.25 * (k % 4) as f32, y - 0.4 + 0.25 * (k / 4) as f32)) }).expect("a heap");
+            let (x, y) = at(s.tile as usize);
             w.lab_crumbs(x, y);
             h.follow(&w.floor, Some(&w), Some(&form), &biomes, 1.);
             assert!(bytemuck::cast_slice::<_, u8>(&was) == bytemuck::cast_slice::<_, u8>(&h.slabs), "seed {seed}: it lies there as it lay");

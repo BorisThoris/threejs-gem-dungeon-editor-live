@@ -199,10 +199,10 @@ fn old_saves_and_strange_ones_load() {
 #[test]
 fn a_ruin_becomes_a_house() {
     use gem_core::house::*;
-    let r = |n: usize, deeds: &[Deed]| { let mut r = Records::default(); r.learnt.stuffs = Stuff::ALL[..n].to_vec(); r.deeds = deeds.to_vec(); Shown::of(&r) };
+    let r = |n: usize, deeds: &[Deed]| { let mut r = Records::default(); r.learnt.stuffs = Stuff::ALL.to_vec(); r.learnt.met = gem_matter::bank::MEETINGS[..n].iter().map(|m| (m.0, m.1)).collect(); r.deeds = deeds.to_vec(); Shown::of(&r) };
     let up = |s: Shown| World::above_as(7, Delver::ALL[0], 7, Home::default(), s);
     let inside = (HOUSE.0 as f32 + 2.5, HOUSE.1 as f32 + 2.5);
-    for (n, stage) in [(0, 0), (4, 1), (8, 2), (12, 3), (Stuff::ALL.len(), 3)] {
+    for (n, stage) in [(0, 0), (2, 0), (3, 1), (9, 2), (15, 2), (16, 3), (gem_matter::bank::MEETINGS.len(), 3)] {
         let w = up(r(n, Deed::ALL));
         assert_eq!(w.shown.stage(), stage);
         let f = &w.floor;
@@ -212,7 +212,7 @@ fn a_ruin_becomes_a_house() {
         assert_eq!(hung, was);
         for t in f.things.iter().filter(|t| t.kind == ThingKind::Keepsake) { assert!(f.tile(t.x, t.y).open() && { let o = t.out(); !f.tile(t.x - o.0 * 0.3, t.y - o.1 * 0.3).open() }, "{} hangs in the air", t.n); assert_eq!(f.keepsake_lies(t), gem_matter::props::LEDGE); }
     }
-    assert_eq!(up(r(12, &[Deed::Haul])).floor.things.iter().filter(|t| t.kind == ThingKind::Keepsake).count(), 1);
+    assert_eq!(up(r(16, &[Deed::Haul])).floor.things.iter().filter(|t| t.kind == ThingKind::Keepsake).count(), 1);
     // Each is another thing, small enough to have been carried, with room round it.
     let all: Vec<_> = Deed::ALL.iter().enumerate().map(|(k, d)| (keepsake(*d), stands(k))).collect();
     let mut wrong = vec![];
@@ -229,20 +229,20 @@ fn a_ruin_becomes_a_house() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     // Looked at, it says what it is for, and cannot be had.
-    let mut w = up(r(12, &[Deed::Haul]));
+    let mut w = up(r(16, &[Deed::Haul]));
     let k = w.floor.things.iter().find(|t| t.kind == ThingKind::Keepsake).unwrap().clone();
     let p = &mut w.player;
     (p.x, p.y, p.px, p.py, p.face) = (k.x, k.y + 0.8, k.x, k.y + 0.8, -std::f32::consts::FRAC_PI_2);
     idle(&mut w, 2);
     assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("Worth the Walk")), "{:?}", w.prompt);
     // With its ledge gone it lies on the floor under it.
-    let mut fell = up(r(12, &[Deed::Haul]));
+    let mut fell = up(r(16, &[Deed::Haul]));
     let ledges: Vec<_> = fell.floor.things.iter().filter(|t| t.kind == ThingKind::Ledge).map(|t| t.id).collect();
     assert_eq!(ledges.len(), 1, "a ledge is up with nothing on it");
     fell.smash_for_tools(ledges[0]);
     assert!(fell.floor.keepsake_lies(&fell.floor.things[k.id]) < 0.1);
     // From the door, looking in, nothing beside the door is told of.
-    let mut all = up(r(12, Deed::ALL));
+    let mut all = up(r(16, Deed::ALL));
     let p = &mut all.player;
     (p.x, p.y, p.px, p.py, p.face) = (93.2, 80.2, 93.2, 80.2, -std::f32::consts::FRAC_PI_2);
     idle(&mut all, 2);
@@ -252,11 +252,48 @@ fn a_ruin_becomes_a_house() {
     assert_eq!((w.player.items.clone(), w.player.gems), had);
 }
 
+/// What the house still wants can be seen in it and is said of that thing: a basket without coals, then a shelf with one thing on it for
+/// each meeting of two stuffs that somebody saw. A number is never said.
+#[test]
+fn what_the_house_wants_is_a_thing_that_is_empty() {
+    use gem_core::house::*;
+    let up = |n: usize| World::above_as(7, Delver::ALL[0], 7, Home::default(), Shown { meetings: n, deeds: vec![] });
+    let of = |w: &World, k: ThingKind| w.floor.things.iter().find(|t| t.kind == k && t.x > HOUSE.0 as f32 && t.y > HOUSE.1 as f32).map(|t| t.id);
+    let left = |w: &World, k: ThingKind| of(w, k).map(|i| w.prop(i).map_or(1., |p| p.body.left as f32 / p.body.skin.len() as f32));
+    let fire = |n: usize| { let w = up(n); let t = &w.floor.things[of(&w, ThingKind::Brazier).unwrap()]; (no_coals(t), t.on) };
+    assert_eq!([fire(0), fire(2), fire(3), fire(16)], [(true, false), (true, false), (false, true), (false, true)]);
+    // One that was put out by hand is not one that wants for coals.
+    { let mut w = up(3); let i = of(&w, ThingKind::Brazier).unwrap(); for _ in 0..2 { w.lab_use(i); } assert!(!w.floor.things[i].on && !no_coals(&w.floor.things[i])); }
+    let shelf: Vec<f32> = (3..16).map(|n| left(&up(n), ThingKind::Shelf).unwrap()).collect();
+    assert!(shelf.windows(2).all(|c| c[0] < c[1]) && shelf[0] > 0.2 && shelf[12] == 1., "{shelf:?}");
+    assert!(left(&up(2), ThingKind::Shelf).is_none(), "a shelf on no wall");
+    for n in [3, 9, 16] {
+        let w = up(n);
+        let t = &w.floor.things[of(&w, ThingKind::Shelf).unwrap()];
+        assert!(w.floor.ceil[w.floor.idx(t.x - 0.5, t.y)] > w.floor.ground_at(t.x, t.y) + 1.7, "it hangs in the air at {n}");
+    }
+    let says = |n: usize, k: ThingKind| {
+        let mut w = up(n);
+        let t = w.floor.things[of(&w, k).unwrap()].clone();
+        let o = if k == ThingKind::Shelf { (0.8, 0.) } else { (0., -0.9) };
+        let p = &mut w.player;
+        (p.x, p.y, p.face) = (t.x + o.0, t.y + o.1, (-o.1).atan2(-o.0));
+        (p.px, p.py) = (p.x, p.y);
+        idle(&mut w, 2);
+        w.prompt.map(|p| (p.text, p.ok))
+    };
+    for (n, k) in [(0, ThingKind::Brazier), (3, ThingKind::Shelf), (9, ThingKind::Shelf), (15, ThingKind::Shelf)] {
+        let (text, ok) = says(n, k).unwrap_or_else(|| panic!("nothing is said of it at {n}"));
+        assert!(!ok && !text.chars().any(|c| c.is_ascii_digit()), "{text}");
+    }
+    assert!(says(16, ThingKind::Shelf).is_none(), "it wants something still");
+}
+
 /// What stood on a ledge that has burnt lies on the floor under it, and what stands on one that has not stays up. Who comes up
 /// again finds the house as it was. How far the fire goes is for the laws of fire to say.
 #[test]
 fn a_fire_in_the_bed_brings_ledges_down_and_loses_no_keepsake() {
-    let shown = house::Shown { stuffs: 20, deeds: Deed::ALL.to_vec() };
+    let shown = house::Shown { meetings: 20, deeds: Deed::ALL.to_vec() };
     let mut w = World::above_as(7, Delver::ALL[0], 7, Home::default(), shown);
     let up = |w: &World, k| w.floor.things.iter().filter(|t| t.kind == k && !t.gone).count();
     let bed = w.floor.things.iter().find(|t| t.kind == ThingKind::Bed && (t.x as i32) > house::HOUSE.0).unwrap().clone();
@@ -377,4 +414,43 @@ fn the_last_one_lost_lies_where_they_got_to() {
     assert!(left[0] == (1., 0) && left[1].1 > 1000 && left[2].0 < 1., "{left:?}");
     assert!(found(&after(Fate::Lost, 2, Stuff::Iron, 3)).is_none(), "on another floor");
     assert!(found(&after(Fate::Out, 1, Stuff::Iron, 3)).is_none(), "they came back");
+}
+
+/// Somebody says what the board by the gate has turned to, and what the bank would do about it.
+#[test]
+fn people_speak_of_what_ended_the_last_one() {
+    use gem_core::home::Gone;
+    let mut heard = std::collections::BTreeSet::new();
+    for by in [Stuff::Ash, Stuff::Venom, Stuff::Bile, Stuff::Iron, Stuff::Stone, Stuff::Bone] {
+        let end = Last { fate: Fate::Lost, depth: 2, who: Delver::ALL[0] };
+        let mut home = Home { last: Some(end), gone: vec![Gone { end, by: Some(by) }], ..Default::default() };
+        home.folk[0].met = true;
+        let mut w = World::above_as(7, Delver::ALL[0], 7, home, Default::default());
+        before(&mut w, PEOPLE[0].kind);
+        ask(&mut w);
+        assert!(w.notice.contains(&format!("gone to {}", by.row().name)) && w.notice.len() < 260, "{by:?}: {}", w.notice);
+        println!("{}", w.notice);
+        heard.insert(w.notice.clone());
+    }
+    assert_eq!(heard.len(), 6);
+    assert!(heard.iter().any(|l| l.contains("where the water is")) && heard.iter().any(|l| l.contains("balm")));
+}
+
+/// What they say for themselves grows with the dives they know of, and nothing of it is said before.
+#[test]
+fn they_say_more_to_whoever_has_been_down_oftener() {
+    let last = Last { fate: Fate::Out, depth: 2, who: Delver::ALL[0] };
+    for (k, p) in PEOPLE.iter().enumerate() {
+        assert!(!p.later.is_empty() && p.later.iter().all(|l| l.0 <= hooks::HOOKS), "{} never says it", p.name);
+        for dives in [0, 1, 2, hooks::HOOKS] {
+            let mut w = above();
+            w.home.gone = vec![home::Gone { end: last, by: None }; dives];
+            w.home.folk[k] = Regard { met: true, told: true, ..Default::default() };
+            // At noon all of them are up.
+            w.sky.fix(Some(gem_core::sky::Weather { hour: 12., warm: 12., ..Default::default() }));
+            let mut said = std::collections::BTreeSet::new();
+            for _ in 0..12 { before(&mut w, p.kind); said.insert(ask(&mut w)); w.time += 7.; }
+            for l in p.later { assert_eq!(said.contains(l.1), dives >= l.0, "{} after {dives}: {said:?}", p.name); }
+        }
+    }
 }

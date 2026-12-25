@@ -582,10 +582,10 @@ fn nothing_is_forgotten() {
     let mut w = World::above(7, Delver::ALL[0]);
     (w.home.folk[0], w.home.last) = (home::Regard { met: true, told: true, dealt: true, sore: 2 }, Some(home::Last { fate: home::Fate::Lost, depth: 3, who: Delver::ALL[1] }));
     w.home.gone = vec![home::Gone { end: w.home.last.unwrap(), by: Some(Stuff::Bone) }];
-    w.shown = house::Shown { stuffs: 9, deeds: vec![Deed::ALL[0]] };
+    w.shown = house::Shown { meetings: 9, deeds: vec![Deed::ALL[0]] };
     w.sky.wait_till(12.);
     for _ in 0..200 { w.step(&Input::default()); }
-    on("people above", w, &|w| w.home.folk[0].met && w.shown.stuffs == 9 && w.sky.ahead > 0. && w.mobs.iter().filter(|m| folk::is(m.kind)).count() > 1);
+    on("people above", w, &|w| w.home.folk[0].met && w.shown.meetings == 9 && w.sky.ahead > 0. && w.mobs.iter().filter(|m| folk::is(m.kind)).count() > 1);
     // Bone in blood, which has been answered once and is not said again; a roof that cracked and held.
     let mut w = World::lab(5);
     w.mobs.clear();
@@ -772,6 +772,12 @@ fn nothing_is_forgotten() {
     w.lab_snow(0.3, 0.6, 0.8);
     for _ in 0..4200 { w.step(&Input::default()); }
     on("a thaw", w, &|w| w.snow.all > 0 && w.pools.all_of(Stuff::Water) > 1.);
+    // Ice on the pond, and somebody on it.
+    let mut w = World::lab_glade(3, sky::Weather { hour: 12., warm: -6., ..Default::default() });
+    w.lab_ice(0.6);
+    (w.player.x, w.player.y) = (31.5, 15.5);
+    for k in 0..120 { w.step(&about(k)); }
+    on("ice that cracks", w, &|w| w.lake.sheets.iter().any(|s| s.thick > 0.) && w.lake.sheets.iter().any(|s| s.cracked > 0.));
     let mut w = World::lab_land(7);
     w.lab_year(3.);
     for k in 0..120 { w.step(&about(k)); }
@@ -864,15 +870,15 @@ fn clouds_are_taken_up_as_they_hung() {
 fn what_is_kept_of_the_place_above_goes_before_what_a_save_says() {
     let mut w = World::above(7, Delver::ALL[0]);
     w.home.folk[0].met = true;
-    w.shown.stuffs = 9;
+    w.shown.meetings = 9;
     let text = w.save_exact();
     let own = World::resume(&text).unwrap();
-    assert_eq!((own.home.folk[0].met, own.shown.stuffs), (true, 9), "nobody says otherwise");
+    assert_eq!((own.home.folk[0].met, own.shown.meetings), (true, 9), "nobody says otherwise");
     let mut home = home::Home::default();
     home.folk[1].sore = 2;
     for text in [text.clone(), of_another_build(&text)] {
-        let r = World::resume_as(&text, home.clone(), house::Shown { stuffs: 4, deeds: vec![] }).unwrap();
-        assert_eq!((&r.home, r.shown.stuffs), (&home, 4));
+        let r = World::resume_as(&text, home.clone(), house::Shown { meetings: 4, deeds: vec![] }).unwrap();
+        assert_eq!((&r.home, r.shown.meetings), (&home, 4));
     }
 }
 
@@ -1005,6 +1011,24 @@ fn an_old_save_gives_the_start_of_its_floor() {
     assert_eq!(start.save_differs(&old), None);
     assert!(World::resume(&format!("gem2 {of} {} {} {}", words[2], words[3], words[4])).is_none(), "its sum is wrong");
     assert_eq!(World::lab(3).save_exact(), "", "the lab is not saved");
+}
+
+/// The line says how deep snow lies and nothing of what it lies on: a run that was put away above in winter goes on there, whatever
+/// more a build has come to know of its snow and its ice.
+#[test]
+fn a_run_put_away_in_the_snow_goes_on() {
+    let line = World::above(7, Delver::ALL[0]).checkpoint().to_string();
+    let line = line.split(' ').filter(|p| !p.starts_with("snow=")).map(|p| p.strip_prefix("sky=").map_or(p.to_string(), |s| {
+        let mut n: Vec<String> = s.split(',').map(String::from).collect();
+        // In the middle of winter, wet and with snow on it.
+        (n[1], n[2], n[3]) = (gem_core::season::clock_of(3.).to_string(), "0.4".into(), "0.5".into());
+        format!("sky={}", n.join(","))
+    })).collect::<Vec<_>>().join(" ") + " snow=0.7";
+    let mut w = World::resume(&line).expect("it goes on");
+    assert_eq!((w.depth, w.time), (0, 0.));
+    assert!(w.snow.all > 0 && w.snow.peak >= 0.5, "{} {}", w.snow.all, w.snow.peak);
+    for k in 0..600 { w.step(&about(k)); }
+    w.audit().unwrap();
 }
 
 /// What was used on a floor is gone when it has to be begun again, and what was found there is not got twice.

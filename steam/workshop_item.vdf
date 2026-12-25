@@ -1,0 +1,11 @@
+"workshopitem"
+{
+	"appid" "5958380"
+	"publishedfileid" "0"
+	"contentfolder" "REPLACE_FULL_PATH_OF_THE_FOLDER"
+	"previewfile" "REPLACE_FULL_PATH_OF_A_PICTURE"
+	"visibility" "2"
+	"title" "REPLACE_TITLE"
+	"description" "REPLACE_DESCRIPTION"
+	"changenote" ""
+}

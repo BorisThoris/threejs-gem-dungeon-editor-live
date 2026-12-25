@@ -35,16 +35,16 @@ impl Past {
 
 /// The numbers whoever draws a world has seen of its pools, its growth, its walls, its smoke, its floors, its
 /// grass, its snow, what lies on that, its leaves, the blocks of its walls and what runs.
-pub(crate) fn seen(w: &World) -> [u32; 13] { [w.pools.rev, w.growth.rev, w.building.rev, w.smoke.rev, w.traces.rev, w.green.rev, w.snow.rev, w.snow.roofs.rev, w.litter.rev, w.leaves.rev, w.floor.walls.rev, w.floor.walls.wears, w.streams.rev] }
+pub(crate) fn seen(w: &World) -> [u32; 14] { [w.pools.rev, w.growth.rev, w.building.rev, w.smoke.rev, w.traces.rev, w.green.rev, w.snow.rev, w.snow.roofs.rev, w.lake.rev, w.litter.rev, w.leaves.rev, w.floor.walls.rev, w.floor.walls.wears, w.streams.rev] }
 /// What is done to a world, copied or read, that is put where there was another, of which `seen` was seen.
-pub(crate) fn takes_over(w: &mut World, seen: [u32; 13]) {
+pub(crate) fn takes_over(w: &mut World, seen: [u32; 14]) {
     // It has only the room it needs, and growing it later would show.
     w.grains.reserve(crate::tuning::ether::GRAINS_MAX.saturating_sub(w.grains.len()));
     goes_on(w, seen);
     w.events.clear();
 }
 /// Whoever drew what was there before draws this too.
-pub(crate) fn goes_on(w: &mut World, seen: [u32; 13]) {
+pub(crate) fn goes_on(w: &mut World, seen: [u32; 14]) {
     // Whoever draws these goes by their number, and has seen higher ones. Bodies go with the clock: it has turned back.
-    for (rev, seen) in [&mut w.pools.rev, &mut w.growth.rev, &mut w.building.rev, &mut w.smoke.rev, &mut w.traces.rev, &mut w.green.rev, &mut w.snow.rev, &mut w.snow.roofs.rev, &mut w.litter.rev, &mut w.leaves.rev, &mut w.floor.walls.rev, &mut w.floor.walls.wears, &mut w.streams.rev].into_iter().zip(seen) { *rev = seen.larger(*rev).wrapping_add(1); }
+    for (rev, seen) in [&mut w.pools.rev, &mut w.growth.rev, &mut w.building.rev, &mut w.smoke.rev, &mut w.traces.rev, &mut w.green.rev, &mut w.snow.rev, &mut w.snow.roofs.rev, &mut w.lake.rev, &mut w.litter.rev, &mut w.leaves.rev, &mut w.floor.walls.rev, &mut w.floor.walls.wears, &mut w.streams.rev].into_iter().zip(seen) { *rev = seen.larger(*rev).wrapping_add(1); }
 }

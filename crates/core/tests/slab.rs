@@ -173,3 +173,35 @@ fn a_slab_has_its_back_to_the_wall_it_stands_at_however_long_that_is() {
         assert!(t.face.cos() * wall.0 + t.face.sin() * wall.1 < -0.99, "at {x} {y} it looks along {}", t.face);
     }
 }
+
+/// The floor after a rest has one place that asks for what was taken there, off the way down; and it is the same after loading.
+#[test]
+fn the_floor_after_a_rest_asks_for_what_was_taken() {
+    use gem_core::asks::{Ask, asks_for};
+    use gem_core::cages::stuff;
+    const FLOORS_TRIED: u32 = 20;
+    let below = |seed: u32, took: Option<(Place, Stuff)>| { let mut w = World::new(seed, Delver::ALL[0]); w.lab_asks(2, took); w };
+    let of = |w: &World, k: ThingKind| w.floor.things.iter().filter(|t| t.kind == k && !t.gone).count();
+    let (mut asked, mut not) = (vec![], vec![]);
+    for s in Stuff::ALL { for p in lives(s) {
+        let Some(ask) = asks_for(*p, s) else { not.push((*p, s)); continue };
+        let mut laid = 0;
+        for seed in gem_asked::among(1..FLOORS_TRIED + 1) {
+            let (w, plain) = (below(seed, Some((*p, s))), below(seed, None));
+            let there = match ask {
+                Ask::Weight => of(&w, ThingKind::Scale) == 1,
+                Ask::Bars(b) => w.floor.things.iter().any(|t| t.kind == ThingKind::Bars && stuff(t) == b),
+                Ask::Stillness => of(&w, ThingKind::Drop) == of(&plain, ThingKind::Drop) + 1,
+            };
+            laid += there as u32;
+            let again = World::resume(w.checkpoint()).expect("a floor that has just begun");
+            assert_eq!((again.slab.took, of(&again, ThingKind::Scale), of(&again, ThingKind::Drop)), (Some((*p, s)), of(&w, ThingKind::Scale), of(&w, ThingKind::Drop)));
+            // Everybody can still go down, whoever they are.
+            assert!(w.floor.reachable(false)[w.floor.idx(w.floor.exit.0, w.floor.exit.1)]);
+        }
+        if gem_asked::all("nine floors in ten ask, of twenty for each stuff") { assert!(laid * 10 >= FLOORS_TRIED * 9, "{s:?} in the {}: {laid} of {FLOORS_TRIED} floors ask", p.name()); }
+        asked.push((*p, s, laid));
+    } }
+    println!("asked for: {asked:?}\nnot: {not:?}");
+    assert!(asked.len() > not.len());
+}

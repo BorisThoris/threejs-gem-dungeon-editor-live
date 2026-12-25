@@ -88,6 +88,8 @@ fn middle(f: Figure) -> f32 {
 /// How far on its way a blow is that the rules have brought to `t`, so long after their last step: between two steps it goes on, and is drawn
 /// where everybody else is, up to one step behind.
 fn between(t: f32, since: f32) -> f32 { (t + since - DT).clamp(0., t) }
+/// The same of the player's. A blade that sticks is drawn where it sticks: one step before that it is still a third of its way off.
+fn goes(p: &gem_core::Player, since: f32) -> f32 { if p.swing.hold > 0. { p.act_t } else { let t = between(p.act_t, since); if p.swing.met > 0. && p.swing.met <= p.act_t { t.max(p.swing.met) } else { t } } }
 
 /// Changes with every place on it that takes fire or has burnt bare, and leaves the lowest eight bits to others.
 fn alight(g: &Gear, w: Weapon) -> u32 { if g.blaze.on == w { (g.blaze.bare(w) as u32) << 8 | (g.blaze.lit as u32) << 20 } else { 0 } }
@@ -143,7 +145,7 @@ impl Hands {
         self.up = (self.up + if away { -dt / 0.13 } else { dt / 0.26 }).clamp(0., 1.);
         if self.up == 0. && p.act != Act::Dead { self.held = Some(p.weapon); self.since = -99.; }
         let Some(weapon) = self.held else { return };
-        let act_t = between(p.act_t, time - w.time);
+        let act_t = goes(p, time - w.time);
         if p.act == Act::Attack && weapon == p.weapon { self.since = time - act_t.min(time); }
 
         // The hands trail behind the eyes, and roll with the feet. In pixels, then in units at arm's length.
@@ -175,6 +177,14 @@ impl Hands {
         let kicking = p.act == Act::Kick;
         // What the hands hold sinks and swings out while the other end of the body is at work.
         let kicked = if kicking { smooth(act_t / kick::WINDUP) * (1. - smooth((act_t - kick::WINDUP) / (kick::LASTS - kick::WINDUP))) } else { 0. };
+        // The arm goes out of its way to what the blow is meant for, as the rules have it, and comes back; what stops it throws it back.
+        let goes = if gun || t >= whole { 0. } else if t < info.windup { smooth(t / info.windup) } else { 1. - smooth(((t - info.windup) / info.recovery * 7. / 4. - 1.).clamp(0., 1.)) };
+        let cam = &cam.turned(p.swing.lean.0 * goes, p.swing.lean.1 * goes);
+        let u = if act == Do::Attack && !gun && p.swing.bounces() && t > p.swing.met {
+            // The same way back that it came, fast at first.
+            let (met, k) = (if p.swing.met < info.windup { p.swing.met / info.windup * 3. / 7. } else { 3. / 7. + (p.swing.met - info.windup) / info.recovery * 4. / 7. }, ((t - p.swing.met) / (whole - p.swing.met).max(0.1)).min(1.));
+            met * (1. - k).powi(3)
+        } else { u };
         let low = (1. - smooth(self.up)) * 0.45 + kicked * 0.10;
         let lit = p.blade_lit_until > time && !gun;
         let shift = V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low - sag);
@@ -234,6 +244,20 @@ mod tests {
             was = now;
         }
         assert_eq!((between(0.2, DT), between(0., 0.)), (0.2, 0.));
+    }
+    /// Where a blade is drawn is where the rules have it: as large, and in the very moment in which it meets somebody.
+    #[test]
+    fn a_blade_is_drawn_where_it_meets_somebody() {
+        let up = 9f32 / 16.;
+        let fit = Fit::of(Figure::ArmSword, (1., up));
+        assert!((fit.scale - gem_core::tuning::contact::SEEN).abs() < 1e-3 && fit.by.0.abs() < 1e-3 && fit.by.1.abs() < 1e-3);
+        let mut p = gem_core::Player { act_t: 0.13, ..Default::default() };
+        assert!(goes(&p, 0.) < 0.13);
+        p.swing.hold = 0.05;
+        assert_eq!(goes(&p, 0.), 0.13);
+        // And it goes on from there.
+        (p.swing.hold, p.swing.met, p.act_t) = (0., 0.13, 0.14);
+        assert_eq!(goes(&p, 0.), 0.13);
     }
     /// The card is only sent what is newer than what it has.
     #[test]

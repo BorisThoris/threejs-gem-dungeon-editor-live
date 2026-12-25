@@ -53,8 +53,8 @@ pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Bar
     | Cabbage | Herbs | Sunflower | Beans | Trellis | Wicket
     | Wallbow
     | Ledge | Bed) }
-/// The same of one that stands there: the boards of an open gate are up in its frame, out of the way of any fire.
-pub(crate) fn takes_fire(t: &Thing) -> bool { crate::cages::burns(t) && !(t.kind == ThingKind::Sluice && t.on)
+/// The same of one that stands there: the boards of a gate that is up are in its frame, out of the way of any fire.
+pub(crate) fn takes_fire(t: &Thing) -> bool { crate::cages::burns(t) && !(t.kind == ThingKind::Sluice && t.t > 0.5)
     || t.kind == ThingKind::Coffer && crate::hoard::Case::of(t).burns() }
 /// What is in one place on a body.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -582,11 +582,17 @@ impl World {
                 let hit = at(hit);
                 s.order.extend(held.map(|i| { let d = less(at(i), hit); let up = flat.map_or(0., |n| dot(d, n)); rank(dot(d, d) + thin * up * up, i) }));
             }
+            // An edge that is known to have met it there goes in there.
+            Cut::Blade { eye, normal } if self.sim.touch.is_some() => { let t = self.sim.touch.unwrap(); s.order.extend(held.map(|i| rank(crate::contact::wedge(&t, eye, normal, at(i)), i))); }
             Cut::Blade { eye, normal } => { let side = if (heart - eye).dot(normal) >= 0. { 1. } else { -1. }; s.order.extend(held.map(|i| rank(dot(less(at(i), eye), normal) * side, i))); }
             Cut::Ball { eye, dir } => s.order.extend(held.map(|i| { let d = less(at(i), eye); let k = dot(d, dir); let off = dot(d, d) - k * k; rank(off + shy(i, off), i) })),
         }
         // Between his plates there is only him to be had, and not much room to do it in.
         let share = if thrust == Thrust::Gap { share * NARROW * (1. - b.plated as f32 / s.order.len().max(1) as f32) } else { share };
+        // An edge that goes in somewhere opens it there, and does not take a third of whoever it is along. Plates pay for a blow by
+        // themselves: with those on, only what is soft costs it more.
+        let gash = if self.sim.touch.is_some() && share < 1. && !blow.built && !big { crate::tuning::contact::GASH } else { 1. };
+        let share = if b.worn > 0 { share } else { share * gash };
         let budget = s.order.len() as f32 * share;
         // What is brittle gives way further off than a blow would get.
         let brittle = if share < 1. { b.brittlest() } else { 1. };
@@ -594,7 +600,7 @@ impl World {
         if n > 0 && n < s.order.len() { s.order.select_nth_unstable(n - 1); }
         // Flesh and bone cost one each, for that is what a blow is measured in. Armour, and what somebody built, cost what
         // their stuff does, so there the same blow gets less far.
-        let mut stopped = 0.;
+        let (mut stopped, mut iron) = (0., 0.);
         let keen = self.sim.edge.map_or(1., |e| e.0);
         // Stone bound on a blade breaks the plate itself, and is felt under it as well.
         let hammer = self.hammers();
@@ -612,12 +618,13 @@ impl World {
                     let r = skin[i].stuff.row();
                     let cracks = if r.cracks > 0 && blow.weight >= r.cracks { CRACKED } else { 1. };
                     if skin[i].frail > 0 { BRITTLE_COSTS } else if matches!(cut, Cut::Ball { .. }) { (r.ball * cracks / keen).larger(1.) } else if hammer { (r.ball * cracks).larger(1.) } else { (r.edge * cracks / keen).larger(1.) }
-                } else if melt { crate::tuning::changes::cinder::CLOSES } else { 1. };
+                } else if melt { crate::tuning::changes::cinder::CLOSES } else if b.worn > 0 { 1. / gash } else { 1. };
                 // One inside stands for more than itself; and what is the same all through closes on a blade, if it is timber or iron.
                 let hard = if blow.built { hard * binds[skin[i].stuff.breaks() as usize] * if slots[i].core { crate::tuning::shards::CORE_WEIGHS } else { 1. } } else { hard };
                 let hard = if hammer { hard } else { crate::blows::costs(force, thrust, &slots[i], &skin[i], keen, hard, left) };
                 let hard = if b.damped() { hard / b.brittle(i) } else { hard };
                 left -= hard;
+                if crate::gear::turns(skin[i].stuff) { iron += hard; }
                 // Of what is hard all through, only what it costs beyond flesh was stopped.
                 // On a big one what is brittle stops nothing: it goes, and what is under it is hit.
                 if big { if skin[i].frail == 0 && !matches!(slots[i].zone, Zone::Heart | Zone::Head) { stopped += hard; } } else if slots[i].plate() { stopped += hard; } else if solid && !slots[i].worn { stopped += hard - 1.; }
@@ -628,8 +635,11 @@ impl World {
         }
         // Nobody cuts a piece out of a fire, or out of the cage it is in. They take the blow, and it is felt.
         if big { let mut k = 0; for j in 0..n { if !matches!(slots[s.order[j] as u32 as usize].zone, Zone::Heart | Zone::Torso) { s.order.swap(k, j); k += 1; } } if share < 1. { n = k; } }
+        if let Some(t) = &mut self.sim.touch { t.stopped = stopped; }
         self.codex_cut(cut, blow.weight, blow.at, s.order[..n].iter().map(|i| skin[*i as u32 as usize].stuff));
         if let Some(e) = &mut self.sim.edge { e.1 = e.1.larger(s.order[..n].iter().filter(|i| crate::gear::turns(skin[**i as u32 as usize].stuff)).count() as f32 / n.max(1) as f32); }
+        // In a gash few grains go, and what the edge was spent on is what it is worn by.
+        if self.sim.touch.is_some() && let Some(e) = &mut self.sim.edge { e.1 = e.1.larger((iron / budget.larger(1.)).smaller(1.)); }
         let (felt, place) = crate::blows::under(force.filter(|f| stopped > 0. && (f.blunt > 0. || thrust == Thrust::Square)), stopped, (cut, push), &s.order[n..], (slots, skin, spots), b.left, &mut s.broke);
         self.sim.felt = felt;
         let done = end((stopped - self.sim.felt * BRUISES).larger(0.));
@@ -659,7 +669,7 @@ impl World {
         let cool = |b: &mut Body, warm: &[(usize, u8, u8)]| for (i, ..) in warm { if !b.skin[*i].held { (b.skin[*i].heat, b.skin[*i].frail) = (0, 0); } };
         if big { if let Some((_, id)) = blow.who { self.crown_sheds(f, b, id, &mut off, &s.spots, blow); } }
         else if done && !self.goes_down(f, b, &mut off, blow) { self.leave_suit(f, b, &mut off, blow, share >= 1.); }
-        if let Some((_, id)) = blow.who { self.let_go(f, b, id, &mut off, &s.spots, blow); }
+        if let Some((_, id)) = blow.who { self.let_go(f, b, id, &mut off, &s.spots, blow); self.gland_goes(f, b, id, &mut off, &s.spots, blow); }
         if off.is_empty() { cool(b, &warm); (s.off, s.warm) = (off, warm); self.sim.cut = s; return done; }
         if anatomy(f).bleeds.is_some() && !done { b.leak = (b.leak + off.iter().filter(|(i, _)| !slots[*i].worn).count() as f32 * DRIPS).smaller(LEAK_MAX); }
 
@@ -668,6 +678,8 @@ impl World {
         let mut mid = [(V(0., 0., 0.), 0.); 2];
         for (i, a) in &off { let g = &mut mid[*a as usize]; *g = (g.0 + at(*i), g.1 + 1.); }
         let mid = mid.map(|g| g.0 * (1. / Alike::larger(g.1, 1.)));
+        // What flies goes the way the blade went.
+        let push = match &self.sim.touch { Some(t) if push != (0., 0.) => { let k = crate::tuning::contact::ASIDE; (push.0 * (1. - k) + t.way.0 * k, push.1 * (1. - k) + t.way.1 * k) } _ => push };
         let rng = self.rng();
         let way = [0, 1].map(|k| { let k = if k == 0 { 0.5 } else if matches!(cut, Cut::Ball { .. }) { 0.6 } else { 1. }; (push.0 * rng.between(1.4, 2.6) * k + rng.between(-0.6, 0.6), push.1 * rng.between(1.4, 2.6) * k + rng.between(-0.6, 0.6), rng.between(1.2, 3.) * k, V(rng.between(-5., 5.), rng.between(-5., 5.), rng.between(-3., 3.))) });
         // Some of it is spray: more from a ball than from an edge. The rest stays together, unless there is no more creature.
@@ -695,7 +707,11 @@ impl World {
         }
         cool(b, &warm);
         s.warm = warm;
-        let tilt = self.sim.swing_tilt;
+        // The way an edge went that met it somewhere; that of a swing that was not looked at so closely is the one it had.
+        let tilt = match cut {
+            Cut::Blade { normal: n, .. } if self.sim.touch.is_some() => { let (s, c) = self.player.face.sine_cosine(); let n = if n.2 < 0. { n * -1. } else { n }; (n.1 * c - n.0 * s).arctangent2(n.2) }
+            _ => self.sim.swing_tilt,
+        };
         let at = mid[(n > 0) as usize];
         let (spot, back) = ((at.0, at.1, at.2), (push.1).arctangent2(push.0) + std::f32::consts::PI);
         self.off_all(&unkept, spot, (-push.0 * 1.6, -push.1 * 1.6, 1.3));
@@ -886,6 +902,7 @@ impl World {
         self.torrent_step();
         self.sky_step();
         self.snow_step();
+        self.lake_step();
         self.leaves_step();
         self.litter_step();
         self.stars_step();

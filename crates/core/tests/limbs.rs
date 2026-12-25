@@ -272,3 +272,65 @@ fn others_see_it_on_the_whole_figure() {
     // One's own hands have neither.
     for f in [Figure::LegKick, Figure::ArmLantern, Figure::ArmSword] { assert!(plan(f).slots.iter().all(|s| !matches!(s.zone, Zone::Head | Zone::Torso) && (f == Figure::LegKick || !matches!(s.zone, Zone::LegL | Zone::LegR))), "{f:?}"); }
 }
+
+/// Whoever is overgrown and keeps still is hardly lit by a fire next to them. Moving, or with the lamp up, they are seen as anybody is,
+/// and a skin of iron hides nobody.
+#[test]
+fn a_skin_that_grows_hides_whoever_stands_still() {
+    let lit = |skin: Option<Stuff>, lamp: bool, mx: f32| {
+        let mut w = alone();
+        near(&mut w, ThingKind::Brazier, true);
+        if let Some(s) = skin { w.lab_limb(Place::Skin, s, 1.); }
+        w.player.lamp_up = lamp;
+        for _ in 0..90 { step(&mut w, Input::default()); }
+        for _ in 0..6 { step(&mut w, Input { mx, ..Default::default() }); }
+        w.player.exposure
+    };
+    let (bare, moss, walks, lamp, iron) = (lit(None, false, 0.), lit(Some(Stuff::Creeper), false, 0.), lit(Some(Stuff::Creeper), false, 1.), lit(Some(Stuff::Creeper), true, 0.), lit(Some(Stuff::Iron), false, 0.));
+    println!("bare {bare}, creeper {moss}, walking {walks}, lamp up {lamp}, iron {iron}");
+    assert!(bare > 0.5 && moss < 0.28 && moss < bare * 0.5, "{bare} and {moss}");
+    assert!(walks > bare * 0.7 && lamp > 0.62 && iron == bare);
+    // And that is what creatures go by.
+    let sees = |skin: bool| {
+        let mut w = alone();
+        near(&mut w, ThingKind::Brazier, true);
+        if skin { w.lab_limb(Place::Skin, Stuff::Fungus, 1.); }
+        w.player.lamp_up = false;
+        for _ in 0..90 { step(&mut w, Input::default()); }
+        let q = w.as_quarry();
+        let far = |d: f32| { let mut m = World::lab(5).mobs[0].clone(); (m.kind, m.x, m.y, m.face, m.h) = (MobKind::Bonehand, w.player.x - d, w.player.y, 0., 0.); w.notices(&m, &q).is_some() };
+        (1..60).map(|k| k as f32 * 0.1 + 0.7).take_while(|d| w.floor.tile(w.player.x - d, w.player.y).open() && far(*d)).count()
+    };
+    let (open, hidden) = (sees(false), sees(true));
+    assert!(hidden < open, "seen from {hidden} steps off, and without it from {open}");
+}
+/// What is heavy enough goes down as far as the floor gives: spikes cannot spring for as long as they are stood on, and thin ground wears out
+/// sooner. The plate of a machine only pulls, and that it does under anybody: once, and not again while they stand there.
+#[test]
+fn heavy_legs_hold_a_trap_down_and_wear_thin_ground() {
+    let trodden = |legs: Option<Stuff>| {
+        let mut w = alone();
+        if let Some(s) = legs { w.lab_limb(Place::Legs, s, 1.); }
+        let (x, y) = (w.player.x, w.player.y);
+        let i = w.floor.add_thing(ThingKind::Spikes, x, y, 0).id;
+        stand(&mut w, 3.);
+        (w.player.lives, w.floor.things[i].state, w.floor.things[i].on)
+    };
+    let (flesh, wood, iron) = (trodden(None), trodden(Some(Stuff::Wood)), trodden(Some(Stuff::Iron)));
+    assert!(flesh.0 < 9 && wood.0 < 9, "{flesh:?} {wood:?}");
+    assert_eq!(iron, (9, 1, true));
+    for legs in [None, Some(Stuff::Iron)] {
+        let mut w = alone();
+        if let Some(s) = legs { w.lab_limb(Place::Legs, s, 1.); }
+        let (x, y) = (w.player.x, w.player.y);
+        let i = w.floor.add_thing(ThingKind::Dart, x, y, 0).id;
+        assert!(w.machine_for(i), "no wall to shoot from");
+        let darts = |w: &World| w.floor.things.iter().filter(|t| t.kind == ThingKind::Wallbow).map(|t| t.v as i32).sum::<i32>();
+        let had = darts(&w);
+        stand(&mut w, 9.);
+        assert_eq!(had - darts(&w), 1, "{legs:?}");
+    }
+    let weighs = |s: Option<Stuff>| { let mut w = alone(); if let Some(s) = s { w.lab_limb(Place::Legs, s, 1.); } w.weight_on(w.player.x.floor() as i32, w.player.y.floor() as i32) };
+    let (flesh, wood, stone, iron) = (weighs(None), weighs(Some(Stuff::Wood)), weighs(Some(Stuff::Stone)), weighs(Some(Stuff::Iron)));
+    assert!(wood < flesh && flesh < stone && stone < iron, "{wood} {flesh} {stone} {iron}");
+}

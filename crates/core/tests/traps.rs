@@ -511,3 +511,77 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
     println!("{} traps: {} held by stone, {} broken by a bomb, {} by blade of the third that was tried", count[0], count[1], count[2], count[3]);
     assert!(count[0] > 300 && kinds.len() == 3 && count[3] * 3 > count[0] * 9 / 10);
 }
+
+// ------------------------------------------------------------ on a frame that a weight throws up
+fn rises(w: &mut World, i: &Input) -> usize { w.events.clear(); w.player.lives = 9; w.step(i); w.audit().unwrap(); w.events.iter().filter(|e| e.kind == Ev::SpikesUp).count() }
+fn place(w: &mut World, x: f32, y: f32, face: f32) { let p = &mut w.player; (p.x, p.y, p.px, p.py, p.vx, p.vy, p.face) = (x, y, x, y, 0., 0., face); }
+fn idle(w: &mut World, secs: f32) -> usize { let aim = Some(w.player.face); (0..(secs * 60.) as u32).map(|_| rises(w, &Input { aim, ..Default::default() })).sum() }
+/// A frame in the lab, and its weight.
+fn framed() -> (World, usize, usize) {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let i = w.floor.add_thing(ThingKind::Spikes, 9.5, 7.5, 0).id;
+    assert!(w.frame_for(i), "there is a wall for it");
+    let s = w.pull_ends(i).expect("a chain to its weight");
+    (w, i, s)
+}
+/// Onto it for a moment, and off again.
+fn over(w: &mut World) -> usize { place(w, 9.5, 7.5, 0.); let n = idle(w, 0.7); place(w, 9.5, 9.5, 0.); n + idle(w, 0.2) }
+/// From below it, looking at it.
+fn shoves(w: &mut World) -> Option<String> {
+    let up = -std::f32::consts::FRAC_PI_2;
+    place(w, 9.5, 8.6, up);
+    rises(w, &Input { aim: Some(up), ..Default::default() });
+    let said = w.prompt.as_ref().map(|p| p.text.clone());
+    rises(w, &Input { aim: Some(up), use_: true, ..Default::default() });
+    place(w, 9.5, 9.5, up);
+    idle(w, 0.1);
+    said
+}
+#[test]
+fn a_frame_stays_up_until_it_is_shoved_down_and_its_weight_has_four_throws() {
+    let (mut w, i, s) = framed();
+    for n in 1..=4 {
+        assert_eq!(over(&mut w), 1, "throw {n}");
+        idle(&mut w, 5.);
+        assert_eq!((w.floor.things[i].state, w.floor.things[s].t), (2, n as f32 / 4.));
+        assert_eq!(shoves(&mut w).as_deref(), Some("Shove the spikes down"));
+        assert_eq!(w.floor.things[i].state, 0);
+    }
+    assert_eq!(over(&mut w), 0, "its weight is down");
+    w.floor.things[s].t -= 0.25;
+    assert_eq!(over(&mut w), 1, "wound up once, it goes once");
+}
+#[test]
+fn a_frame_whose_chain_is_cut_comes_down_and_is_walked_over() {
+    let (mut w, i, _) = framed();
+    assert_eq!(over(&mut w), 1);
+    let k = w.floor.things[i].n as usize - 2;
+    w.floor.things[k].state = DEAD;
+    idle(&mut w, 1.5);
+    assert_eq!(w.floor.things[i].state, 0);
+    let lives = w.player.lives;
+    assert_eq!((over(&mut w), w.player.lives), (0, lives));
+}
+/// It bites once. Whoever is in it walks out of it.
+#[test]
+fn nobody_is_kept_in_a_frame_that_stays_up() {
+    let (mut w, i, _) = framed();
+    place(&mut w, 9.5, 7.5, 0.);
+    w.player.safe_until = 0.;
+    let mut hurt = 0;
+    for _ in 0..600 { rises(&mut w, &Input { aim: Some(0.), ..Default::default() }); hurt += w.events.iter().filter(|e| e.kind == Ev::Hurt).count(); }
+    assert_eq!((hurt, w.floor.things[i].state), (1, 2));
+    for _ in 0..90 { rises(&mut w, &Input { aim: Some(0.), mx: 1., ..Default::default() }); }
+    assert!((w.player.x - 9.5).hypot(w.player.y - 7.5) > 1., "{} {}", w.player.x, w.player.y);
+}
+#[test]
+fn most_spikes_on_a_floor_hang_on_a_weight() {
+    let (mut with, mut without) = (0, 0);
+    for seed in gem_asked::seeds(60) { for depth in 1..=3 {
+        let w = World::lab_on(Floor::generate(seed * 7919 + 5, depth, Options::default()));
+        for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Spikes && !t.gone) { if w.pull_ends(t.id).is_some() { with += 1; } else { assert_eq!(t.n, 0, "seed {seed} depth {depth}"); without += 1; } }
+    } }
+    println!("{with} on a weight, {without} on a spring");
+    if gem_asked::all("two in three of all the spikes on 180 floors") { assert!(with > without * 2); }
+}

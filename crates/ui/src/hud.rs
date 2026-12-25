@@ -56,6 +56,7 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         Wake => ("iron straightening itself", 12.), Devour => ("something being swallowed", 8.),
         Groan => ("something creaks, giving way", 8.),
         Knock => ("a knock on iron", 99.),
+        Answers => ("one knock, from far below", 99.),
         Tread => ("footsteps, after you", 9.),
         Swell => ("something stretching", 6.), Burst => ("a soft burst", 12.),
         Grind => ("stone, going over stone", 14.), Ratchet => ("clockwork, ticking", 12.), Slosh => ("something wet, dragging itself", 9.),
@@ -79,7 +80,7 @@ impl Hud {
     pub fn events(&mut self, w: &World, events: &[Event]) {
         for e in events {
             match e.kind { Ev::Hurt => (self.hurt, self.hurt_at, self.hurt_by) = (0., (e.x, e.y), w.mobs.iter().find(|m| !m.gone && (m.x - e.x).hypot(m.y - e.y) < 0.2).map(|m| m.id)), Ev::Hit => self.hit = 0., Ev::Kill => self.kill = 0., Ev::Wound => self.ail = gem_core::wounds::Ail::ALL.get(e.cells as usize).map(|a| (*a, 0.)), _ => {} }
-            let Some((text, far)) = caption(e.kind).or((e.kind == Ev::Shift && e.n > 0.5).then_some(("something loose inside", 6.))) else { continue };
+            let Some((text, far)) = (e.kind == Ev::BowDraws && e.n > 3.5).then_some(("a chain, running over iron", 10.)).or(caption(e.kind)).or((e.kind == Ev::Shift && e.n > 0.5).then_some(("something loose inside", 6.))) else { continue };
             if (e.x - w.player.x).hypot(e.y - w.player.y) > far { continue; }
             // Whoever minds its own business may walk about.
             if e.kind == Ev::Tread && !w.mobs.iter().any(|m| m.id as u64 == e.cells && m.mode == gem_core::Mode::Chase) { continue; }
@@ -124,31 +125,7 @@ pub fn keycap(pen: &mut Pen, x: f32, y: f32, name: &str) -> f32 {
     pen.text(x + ((w - pen.width(name)) / 2.).ceil(), y + 2., name, [34, 27, 38, 255], On::Bare);
     w
 }
-/// A round face button, 11 across, its letter in the colour pads use.
-pub fn face_button(pen: &mut Pen, x: f32, y: f32, l: &str) {
-    pen.icon(Icon::PadFace, x, y);
-    let c = match l { "A" => [140, 214, 104, 255], "B" => [244, 112, 98, 255], "X" => [120, 184, 250, 255], "Y" => [250, 212, 96, 255], _ => WHITE };
-    pen.text(x + 3., y + 2., l, c, On::Bare);
-}
-pub fn pad_glyph(pen: &mut Pen, x: f32, y: f32, b: PadButton) -> f32 {
-    use PadButton::*;
-    let mut word = |n: Nine, s: &str| { pen.nine(n, r(x, y, 17., 12.), WHITE); let w = pen.width(s); pen.text(x + ((17. - w) / 2.).ceil(), y + 2., s, WHITE, On::Bare); 17. };
-    match b {
-        A => { face_button(pen, x, y, "A"); 11. } B => { face_button(pen, x, y, "B"); 11. } X => { face_button(pen, x, y, "X"); 11. } Y => { face_button(pen, x, y, "Y"); 11. }
-        Lb => word(Nine::Pad, "LB"), Rb => word(Nine::Pad, "RB"), Lt => word(Nine::Trigger, "LT"), Rt => word(Nine::Trigger, "RT"),
-        LeftStick => { face_button(pen, x, y, "L"); 11. } RightStick => { face_button(pen, x, y, "R"); 11. } LeftClick => word(Nine::Pad, "L3"), RightHold => { word(Nine::Pad, "R3"); pen.text(x + 20., y + 2., "hold", TEXT, On::Shade); 20. + pen.width("hold") }
-        Start => { pen.icon(Icon::PadStart, x, y + 2.); 13. } Back => { pen.icon(Icon::PadBack, x, y + 2.); 13. }
-        Up | Right | Down | Left => {
-            pen.icon(Icon::PadDpad, x, y + 1.);
-            // The arm in question is lit and stands proud, so it reads without colour.
-            let (dx, dy, w, h) = match b { Up => (4., -1., 3., 4.), Down => (4., 6., 3., 4.), Left => (-1., 3., 5., 3.), _ => (7., 3., 5., 3.) };
-            pen.rect(r(x + dx - 1., y + dy, w + 2., h + 2.), INK);
-            pen.rect(r(x + dx, y + 1. + dy, w, h), GOLD);
-            11.
-        }
-    }
-}
-pub fn pad_width(b: PadButton) -> f32 { use PadButton::*; match b { Lb | Rb | Lt | Rt | LeftClick => 17., RightHold => 38., Start | Back => 13., _ => 11. } }
+pub use crate::glyphs::{pad_glyph, pad_width};
 /// Mouse buttons are drawn, not named: the shell calls them "Left mouse" and "Right mouse".
 fn mouse(name: &str) -> Option<Icon> { match name { "Left mouse" => Some(Icon::MouseL), "Right mouse" => Some(Icon::MouseR), _ => None } }
 
@@ -327,7 +304,9 @@ impl Ui {
                 let chin = w.floor.ground_at(m.x, m.y) + gem_matter::folk::chin(m.figure());
                 ((ctx.to_screen)(m.x, m.y, chin).1 + 4. - ctx.h / 2.).clamp(19., ctx.h * 0.3)
             });
-            self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), aside, under);
+            // Over an open satchel one chooses with the eyes, so it is said at the lower edge, over the strip and what is spoken there.
+            let low = w.satchel_asks().then(|| ctx.h - crate::strip(ctx.w) - ABOVE - ctx.speech.as_ref().filter(|_| s.subtitles).map_or(0., |l| spoken(ctx, pen, l, touch).2 + 4.));
+            self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), aside, under, low);
         }
     }
 
@@ -355,21 +334,24 @@ impl Ui {
         pen.clip = clip;
     }
 
-    /// What Use would do, just under the crosshair.
-    fn prompt(&self, ctx: &Ctx, s: &Settings, pen: &mut Pen, q: &gem_core::Prompt, aside: f32, under: f32) {
+    /// What Use would do, just under the crosshair, or standing on the line `low`. What is given for it, after a line's end, is dimmer.
+    fn prompt(&self, ctx: &Ctx, s: &Settings, pen: &mut Pen, q: &gem_core::Prompt, aside: f32, under: f32, low: Option<f32>) {
         let gw = if q.ok { bind_glyph(pen, ctx, s, Bind::Use, 0., 0., false) } else { 7. };
         let lead = if gw > 0. { gw + 5. } else { 0. };
         let most = (ctx.w - 24f32.max(aside * 2.)).min(290.) - lead - 12.;
         let mut tw = 0f32;
-        let n = pen.wrap(&q.text, most, |l| tw = tw.max(pen.width(l)));
+        let (first, more) = q.text.split_once('\n').filter(|_| low.is_some()).unwrap_or((&q.text, ""));
+        let top = pen.wrap(first, most, |l| tw = tw.max(pen.width(l)));
+        let n = top + if more.is_empty() { 0 } else { pen.wrap(more, most, |l| tw = tw.max(pen.width(l))) };
         let (bw, bh) = (tw + lead + 12., (n as f32 * LINE + 6.).max(17.));
-        let b = r(((ctx.w - bw) / 2.).round(), (ctx.h / 2. + under).round(), bw, bh);
+        let b = r(((ctx.w - bw) / 2.).round(), low.map_or(ctx.h / 2. + under, |y| y - bh).round(), bw, bh);
         // What is refused is said in a dim colour, and the tag alone lets too much through for that.
         pen.rect(b.inset(1.), fade(INK, 0.6));
         pen.nine(Nine::Tag, b, WHITE);
         let ty = b.y + ((bh - n as f32 * LINE) / 2.).floor() + 1.;
         if q.ok { bind_glyph(pen, ctx, s, Bind::Use, b.x + 6., b.y + ((bh - 13.) / 2.).floor(), true); } else { pen.icon(Icon::Cross, b.x + 6., b.y + (bh / 2.).floor() - 3.); }
-        pen.para(r(b.x + 6. + lead, ty, tw + 1., n as f32 * LINE), Al::Left, &q.text, if q.ok { TEXT } else { DIM }, On::Shade);
+        pen.para(r(b.x + 6. + lead, ty, tw + 1., top as f32 * LINE), Al::Left, first, if q.ok { TEXT } else { DIM }, On::Shade);
+        if !more.is_empty() { pen.para(r(b.x + 6. + lead, ty + top as f32 * LINE, tw + 1., (n - top) as f32 * LINE), Al::Left, more, DIM, On::Shade); }
     }
 
     /// Each with the side it came from. Only what is underfoot has none.
@@ -396,11 +378,16 @@ impl Ui {
 
 /// So high over the strip that it is clear of the face and of the crouch and what is set, which stand up from it.
 const ABOVE: f32 = 26.;
-/// What somebody says, low in the middle, over the strip.
-fn subtitle(ctx: &Ctx, pen: &mut Pen, l: &crate::Speech, touch: bool) {
+/// What is said, how wide it may be and how high it is then.
+fn spoken(ctx: &Ctx, pen: &Pen, l: &crate::Speech, touch: bool) -> (String, f32, f32) {
     let text = format!("{}: {}", l.who, l.text);
     let most = if touch { 210f32 } else { 300. }.min(ctx.w - 24.);
     let h = pen.height(&text, most);
+    (text, most, h)
+}
+/// What somebody says, low in the middle, over the strip.
+fn subtitle(ctx: &Ctx, pen: &mut Pen, l: &crate::Speech, touch: bool) {
+    let (text, most, h) = spoken(ctx, pen, l, touch);
     pen.para(r(((ctx.w - most) / 2.).round(), ctx.h - crate::strip(ctx.w) - ABOVE - h, most, h), Al::Mid, &text, if l.near { PALE } else { TEXT }, On::Strip);
 }
 

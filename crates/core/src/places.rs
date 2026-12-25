@@ -69,7 +69,7 @@ sorted! {
         tread: crate::tread::Treads, traces: crate::traces::Traces, hems: crate::hems::Hems, smoke: crate::smoke::Smoke, green: crate::green::Green,
         haven: crate::haven::Haven, landing: crate::landing::Landing, flies: crate::flies::Flies, slab: crate::slab::Slab, streams: crate::stream::Streams,
         /// The weather is the run's and goes on without the place; how it lies on the ground here is not.
-        sky: crate::sky::Sky, clouds: crate::clouds::Clouds, snow: crate::snow::Snow, leaves: crate::season::Leaves, litter: crate::litter::Litter,
+        sky: crate::sky::Sky, clouds: crate::clouds::Clouds, snow: crate::snow::Snow, lake: crate::lake::Lake, leaves: crate::season::Leaves, litter: crate::litter::Litter,
         stars: crate::stars::Stars, gathered: crate::gathered::Gathered,
     }
     run {
@@ -80,7 +80,7 @@ sorted! {
 
 crate::pack::pack!(Lifted {
     floor, depth, dwell, alarm, heat, toll, warden_says, prompt, mapped, grains, fires, pair, pools, lost, lying, stores, growth, roots, life, mobs, lights,
-    secrets, hoard, wonder, arena, boss, memory, tread, traces, hems, smoke, green, haven, landing, flies, slab, streams, sky, clouds, snow, leaves, litter,
+    secrets, hoard, wonder, arena, boss, memory, tread, traces, hems, smoke, green, haven, landing, flies, slab, streams, sky, clouds, snow, lake, leaves, litter,
     stars, gathered, own, sim,
 } on floor { building, props } anew { text: Default::default() });
 
@@ -121,7 +121,7 @@ sorted_hidden! {
     run {
         books_used, lore_seed, stolen, why, trial, lab, draft, room, falls_free, closes, below, answers,
         stride, loud_at, struck, still, reels_until, fell_on, pitch, swing_tilt, pulled, edge, told_dull, force, felt, rung, fist, brews, soothes_at, wants,
-        pose, spare, cut,
+        pose, spare, cut, touch, spots,
     }
 }
 

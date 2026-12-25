@@ -390,6 +390,16 @@ impl World {
         self.leave(h.holds, cx, cy, h.room);
         for (s, much) in h.took { self.pour(s, h.cells[0].0 as f32 + 0.5, h.cells[0].1 as f32 + 0.5, much); }
     }
+    /// For `scene`: a tile that somebody had opened is one of a hollow. It was a hole all along and no stone came out of it; what
+    /// was in there is written down with everything else.
+    pub(crate) fn hollow_was_open(&mut self, x: i32, y: i32) -> bool {
+        let Some(k) = self.secrets.hollows.iter().position(|h| h.seam == (x, y) || h.cells.contains(&(x, y))) else { return false };
+        self.secrets.hollows[k].open = true;
+        let (room, c) = (self.secrets.hollows[k].room as i16, self.secrets.hollows[k].crack());
+        let g = self.floor.bare_at(c.0, c.1);
+        self.floor.open_up(x, y, room, g);
+        true
+    }
     /// Which way the air goes here, and how much of it, 0 to 1: into the nearest crack that has a hole behind it.
     pub fn draught(&self, x: f32, y: f32) -> (f32, f32) {
         if let Some(way) = self.haven_leaks(x, y) { return way; }

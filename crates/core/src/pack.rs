@@ -151,9 +151,19 @@ pub(crate) trait PackOn: Sized {
     fn shape_on(s: &mut Shape);
 }
 
+/// What can be written a field at a time, and gives the same bytes as `put`.
+pub(crate) trait Parts {
+    fn names(&self) -> &'static [&'static str];
+    fn part(&self, k: usize, o: &mut Out);
+}
 /// A struct, field by field. See the top of this file.
 macro_rules! pack {
     ($t:ident { $($f:ident),* $(,)? } $(anew { $($g:ident: $e:expr),* $(,)? })?) => {
+        impl $crate::pack::Parts for $t {
+            fn names(&self) -> &'static [&'static str] { &[$(stringify!($f)),*] }
+            #[allow(unused)]
+            fn part(&self, k: usize, o: &mut $crate::pack::Out) { let mut n = 0; $(if n == k { return $crate::pack::Pack::put(&self.$f, o); } n += 1;)* }
+        }
         // There may be nothing in it yet.
         #[allow(unused_variables)]
         impl $crate::pack::Pack for $t {
@@ -179,6 +189,11 @@ macro_rules! pack {
     };
     // With a floor in it that `h` cannot be read without.
     ($t:ident { $($f:ident),* $(,)? } on $floor:ident { $($h:ident),* $(,)? } $(anew { $($g:ident: $e:expr),* $(,)? })?) => {
+        impl $crate::pack::Parts for $t {
+            fn names(&self) -> &'static [&'static str] { &[$(stringify!($f),)* $(stringify!($h),)*] }
+            #[allow(unused)]
+            fn part(&self, k: usize, o: &mut $crate::pack::Out) { let mut n = 0; $(if n == k { return $crate::pack::Pack::put(&self.$f, o); } n += 1;)* $(if n == k { return $crate::pack::PackOn::put_on(&self.$h, &self.$floor, o); } n += 1;)* }
+        }
         impl $crate::pack::Pack for $t {
             fn put(&self, o: &mut $crate::pack::Out) { let $t { $($f,)* $($h,)* $($($g: _,)*)? } = self; $(o.mark(stringify!($t.$f)); $crate::pack::Pack::put($f, o);)* $(o.mark(stringify!($t.$h)); $crate::pack::PackOn::put_on($h, $floor, o);)* }
             fn get(i: &mut $crate::pack::In) -> Option<$t> { $(let $f = $crate::pack::Pack::get(i)?;)* $(let $h = $crate::pack::PackOn::get_on(&$floor, i)?;)* Some($t { $($f,)* $($h,)* $($($g: $e,)*)? }) }

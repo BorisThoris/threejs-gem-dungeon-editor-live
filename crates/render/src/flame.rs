@@ -32,8 +32,20 @@ const MOST: usize = 200;
 /// How wide a tongue is that air comes to the middle of. What is wider burns in several.
 const TONGUE: f32 = 0.1;
 /// So many places a tongue of a fire that is spread out stands for, and how wide that is.
-const APART: f32 = 2.7;
-const SPREAD: f32 = 0.15;
+const APART: f32 = 2.2;
+const SPREAD: f32 = 0.11;
+/// So many grains go through a full tile of that, and so many of them never get into a tongue: they run low over what burns, and join the
+/// feet of the tongues. Where the gas has just come out it has no air yet: up to `FOOT` it is a thin blue lick.
+const SPREADS: f32 = 1650.;
+const LICKS: f32 = 0.32;
+const FOOT: f32 = 0.07;
+/// How much that shines, of 255.
+const DIM: f32 = 50.;
+const BLUE: [f32; 3] = [0.012, 0.022, 0.095];
+/// The largest of its grains, no larger than those of the floor.
+const FULL: f32 = 0.82;
+/// And those of its foot.
+const FINE: f32 = 0.45;
 /// How large its grains are beside any other: at the root, where the gas is dense and they touch, and at the tip.
 const DENSE: f32 = 1.75;
 const THIN: f32 = 0.2;
@@ -60,11 +72,12 @@ pub struct Source<'a> {
 }
 fn srgb(v: f32) -> u8 { (v.powf(1. / 2.2) * 255.).round() as u8 }
 struct Gas { at: V, v: V, warm: f32, cools: f32, /// Over what its tongue stands, and the way that leans.
-    over: (f32, f32), lean: (f32, f32), big: f32 }
+    over: (f32, f32), lean: (f32, f32), big: f32, /// Stays low and joins the feet of the tongues.
+    lick: bool }
 /// One puff after another over much the same place: how far on it is, which of all it is, where, how high beside the others, and what lies under it.
 #[derive(Default)]
 struct Tongue { puff: f32, n: u32, at: (f32, f32), tall: f32, gives: f32, from: Vec<u16> }
-struct Flame { key: u64, asked: bool, at: V3, gas: Vec<Gas>, tongues: Vec<Tongue>, owed: f32, next: u32, wide: f32, grown: f32, start: f32, of: light::Flame, /// How much light it gives now, and has given for a while.
+struct Flame { key: u64, asked: bool, at: V3, gas: Vec<Gas>, tongues: Vec<Tongue>, owed: f32, next: u32, wide: f32, grown: f32, spread: bool, start: f32, of: light::Flame, /// How much light it gives now, and has given for a while.
     now: f32, mean: f32, off: (f32, f32) }
 #[derive(Default)]
 pub struct Flames(Vec<Flame>);
@@ -77,7 +90,7 @@ impl Flames {
     pub fn burn(&mut self, s: &Source, dt: f32) {
         let Some(of) = light::flame(s.fuel.of) else { return };
         let k = self.0.iter().position(|f| f.key == s.key).unwrap_or_else(|| {
-            self.0.push(Flame { key: s.key, asked: true, at: s.at, gas: vec![], tongues: vec![], owed: 0., next: s.key as u32 % 997, wide: TONGUE, grown: 1., start: 0., of, now: 0., mean: 0., off: (0., 0.) });
+            self.0.push(Flame { key: s.key, asked: true, at: s.at, gas: vec![], tongues: vec![], owed: 0., next: s.key as u32 % 997, wide: TONGUE, grown: 1., spread: false, start: 0., of, now: 0., mean: 0., off: (0., 0.) });
             let f = self.0.last_mut().unwrap();
             for _ in 0..60 { f.step(s, 1. / 40.); }
             f.mean = f.now;
@@ -104,11 +117,10 @@ impl Flames {
         let to = (V(eye[0], eye[1], eye[2]) - V(f.at[0], f.at[1], f.at[2])).norm();
         let n = (to + V(0., 0., 0.3)).norm();
         for (i, g) in f.gas.iter().enumerate() {
-            let k = ((g.warm - DARK) / (f.start - DARK)).clamp(0., 1.);
-            let rgb = f.of.body(f.start, k).map(srgb);
+            let (k, side, rgb, shines) = f.seen(g);
             // What is hotter shines through what is cooler and stands before it.
             let at = g.at + V(f.at[0], f.at[1], f.at[2]) + to * (k * f.wide * 0.8);
-            out.push(dot(at, GRAIN * size * f.grown * g.big * (THIN + (DENSE - THIN) * k.powf(0.7)), (i % 2) as u32, rgb, 240, n, OF_FLAME, 0));
+            out.push(dot(at, GRAIN * size * side, (i % 2) as u32, rgb.map(srgb), shines as u8, n, OF_FLAME, 0));
         }
     }
 }
@@ -147,6 +159,16 @@ impl Tongue {
     }
 }
 impl Flame {
+    /// How hot one of its grains still is, how large, of what colour, and how much it shines, of 255.
+    fn seen(&self, g: &Gas) -> (f32, f32, [f32; 3], f32) {
+        let k = ((g.warm - DARK) / (self.start - DARK)).clamp(0., 1.);
+        let (rgb, big) = (self.of.body(self.start, k), self.grown * g.big);
+        if !self.spread { return (k, big * (THIN + (DENSE - THIN) * k.powf(0.7)), rgb, 240.); }
+        let up = if g.lick { 0. } else { (g.at.2 / (FOOT * g.big)).clamp(0., 1.).powi(2) };
+        // Mixed the two would be lilac: it is one or the other, and what has just caught shines little yet.
+        if up < 0.4 { return (k, big * FINE, BLUE, DIM); }
+        (k, big * (THIN + (FULL - THIN) * k.powf(0.35) * (0.7 + 0.3 * up)), rgb, DIM + (240. - DIM) * up)
+    }
     fn step(&mut self, s: &Source, dt: f32) {
         let Fuel { much, wide, .. } = s.fuel;
         let tall = TALL * (wide * wide * much * (0.15 + 0.85 * s.air)).powf(0.4);
@@ -155,9 +177,10 @@ impl Flame {
         self.start = self.of.root(s.air);
         // Air comes in between the tongues, and with less of it there are fewer.
         let full = (s.gives.len() as f32 / APART).ceil();
-        let many = if !s.gives.is_empty() { (full * s.fine).round().max(1.) as usize } else if s.row > 0 { s.row } else { (((wide / TONGUE).powf(1.4) * (0.4 + 0.6 * s.air)).round() as usize).clamp(1, 5) };
+        self.spread = !s.gives.is_empty();
+        let many = if !s.gives.is_empty() { (full * s.fine.sqrt()).round().max(1.) as usize } else if s.row > 0 { s.row } else { (((wide / TONGUE).powf(1.4) * (0.4 + 0.6 * s.air)).round() as usize).clamp(1, 5) };
         self.wide = if !s.gives.is_empty() { SPREAD * (full / many as f32).powf(0.35) } else if s.row > 0 { wide } else { wide / (many as f32).sqrt() };
-        self.grown = if s.row > 0 { 1. } else { (tall / 0.42).powf(0.6).clamp(0.85, 1.22) * s.fine.powf(if s.gives.is_empty() { -0.3 } else { -0.15 }) };
+        self.grown = if s.row > 0 || self.spread { 1. } else { (tall / 0.42).powf(0.6).clamp(0.85, 1.22) * s.fine.powf(-0.3) };
         while self.tongues.len() < many { let k = self.tongues.len(); self.tongues.push(Tongue { puff: some(k as u32 + 1, SHARE), n: self.next + k as u32 * 3, ..Default::default() }); self.renew(k, s); }
         self.tongues.truncate(many);
         for k in 0..many {
@@ -166,15 +189,24 @@ impl Flame {
             self.tongues[k].puff = (was + dt * PUFFS / (2. * self.wide.max(0.03)).sqrt() * (0.85 + 0.3 * some(k as u32, 0.37))).fract();
             if self.tongues[k].puff < was { self.renew(k, s); }
         }
-        // Where it is spread out fewer tongues have the more grains each.
-        self.owed += GRAINS * (if s.gives.is_empty() { many as f32 } else { full }).powf(0.75) * (tall / 0.42).sqrt().min(1.3) * s.fine / life * dt;
+        self.owed += if self.spread { SPREADS * s.gives.len() as f32 / 16. } else { GRAINS * (many as f32).powf(0.75) * (tall / 0.42).sqrt().min(1.3) } * s.fine / life * dt;
         while self.owed >= 1. {
             self.owed -= 1.;
             self.next = self.next.wrapping_add(1);
             let n = self.next;
+            if self.gas.len() >= if self.spread { MOST * 3 } else { MOST } { continue; }
+            if self.spread && some(n, 0.7548) < LICKS {
+                // From the foot of one to that of the nearest.
+                let (a, r) = (self.tongues[n as usize % many].at, some(n, 0.5698) * std::f32::consts::TAU);
+                let b = self.tongues.iter().map(|t| t.at).filter(|b| *b != a).min_by(|b, c| (b.0 - a.0).hypot(b.1 - a.1).total_cmp(&(c.0 - a.0).hypot(c.1 - a.1))).filter(|b| (b.0 - a.0).hypot(b.1 - a.1) < 0.6).unwrap_or(a);
+                let u = some(n, SHARE).powi(2) * 0.6;
+                let at = V(a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u, 0.) + V(r.cos(), r.sin(), 0.) * (0.075 * some(n, 0.3247).sqrt());
+                self.gas.push(Gas { at, v: V(0., 0., 0.12), warm: self.start, cools: (self.start - DARK) / (0.5 * life), over: (at.0, at.1), lean: (0., 0.), big: 1., lick: true });
+                continue;
+            }
             let g = &self.tongues[n as usize % many];
             // Between two puffs only a little comes, and in quite still air they are no puffs.
-            if g.puff > 0.62 && some(n, 0.7548) < FLUTTERS * s.restless.min(1.) || self.gas.len() >= MOST { continue; }
+            if g.puff > 0.62 && some(n, 0.7548) < FLUTTERS * s.restless.min(1.) { continue; }
             let (a, u) = (n as f32 * ROUND, some(n, SHARE));
             let at = if g.from.is_empty() { V(g.at.0, g.at.1, 0.) + V(a.cos(), a.sin(), 0.) * (self.wide * g.gives.sqrt() * u.sqrt()) } else { s.bed[g.from[(u * g.from.len() as f32) as usize % g.from.len()] as usize % s.bed.len()] };
             // Air gets at the rim of it first, and what is in the middle stays hot for longest.
@@ -183,16 +215,16 @@ impl Flame {
             let lean = (side.cos() * LEANS * s.restless + s.draught.0 * BENDS, side.sin() * LEANS * s.restless + s.draught.1 * BENDS);
             let lasts = life * g.tall.sqrt() * (1.12 - 0.6 * rim) * (0.9 + 0.2 * some(n, 0.5698));
             let warm = self.start + HEART * (1. - rim);
-            self.gas.push(Gas { at, v: V(0., 0., 0.42), warm, cools: (warm - DARK) / lasts, over: g.at, lean, big: 0.55 + 0.45 * g.gives });
+            self.gas.push(Gas { at, v: V(0., 0., 0.42), warm, cools: (warm - DARK) / lasts, over: g.at, lean, big: 0.55 + 0.45 * g.gives, lick: false });
         }
         let down = 0.65 * s.draught.0.hypot(s.draught.1) * tall / (life * life);
-        let draws = (1.25 / life * dt).min(1.);
+        let draws = (if self.spread { 2.6 } else { 1.25 } / life * dt).min(1.);
         let (mut now, mut mid) = (0., (0., 0.));
         self.gas.retain_mut(|g| {
             g.warm -= g.cools * dt;
             let k = (g.warm - DARK) / (self.start - DARK).max(1.);
             if k <= GONE { return false; }
-            g.v = g.v + V(0., 0., LIFTS * (COOL + (1.15 - COOL) * k) - down - g.v.2 * DRAGS / life) * dt;
+            if !g.lick { g.v = g.v + V(0., 0., LIFTS * (COOL + (1.15 - COOL) * k) - down - g.v.2 * DRAGS / life) * dt; }
             // The air about it carries it along the further the higher it is.
             let bends = |z: f32| tall * (z / tall).clamp(0., 1.6).powf(1.5);
             let was = bends(g.at.2);
@@ -303,6 +335,15 @@ mod tests {
         };
         let ((high, many), (_, few)) = (fire(1.), fire(0.15));
         println!("in the middle {} high, at the edge {}; {many} grains, and {few} in a great fire", high[1], high[0]);
-        assert!(high[0] > 0.05 && high[0] < high[1] * 0.6 && few * 3 < many && many < MOST);
+        assert!(high[0] > 0.05 && high[0] < high[1] * 0.6 && few * 3 < many && many < MOST * 3);
+        // No grain of it is larger than one of the floor, and those of its foot are the finest but for the last of the tip.
+        let (mut f, s) = (Flames::default(), Source { fuel: Fuel { of: Stuff::Oil, much: 1., wide: 0.29, on: None }, bed: &bed, gives: &gives, ..torch() });
+        for _ in 0..600 {
+            f.burn(&s, 1. / 60.);
+            for g in &f.0[0].gas {
+                let side = f.0[0].seen(g).1 * 1.22;
+                assert!(side <= 1.001 && (g.at.2 > 0.02 || side < 0.6), "{side} at {}", g.at.2);
+            }
+        }
     }
 }
