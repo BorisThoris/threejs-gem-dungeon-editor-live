@@ -506,3 +506,58 @@ fn whoever_leaves_their_satchel_above_takes_it_from_nobody_else() {
         }
     }
 }
+
+// ------------------------------------------------------------ two at once
+/// Whoever comes first by number has no advantage that anybody could see, and nothing is there twice.
+#[test]
+fn both_strike_the_same_creature_in_the_same_step_and_both_blows_count() {
+    let strikes = |who: [bool; 2]| {
+        let mut w = lab(2);
+        puts(&mut w, 0, 7.4, 7.5);
+        puts(&mut w, 1, 9.6, 7.5);
+        let id = w.lab_guard(8.5, 7.5, false);
+        for m in &mut w.mobs { m.set(Mode::Stagger); m.timer = 9.; m.reel(9.); (m.hp, m.max_hp) = (90, 90); }
+        let aims = [0., std::f32::consts::PI];
+        for n in 0..40 { w.step_party(&[0, 1].map(|k| Input { aim: Some(aims[k]), attack: who[k] && n == 0, ..REST })); w.audit().unwrap(); }
+        90 - w.mobs.iter().find(|m| m.id == id).unwrap().hp
+    };
+    let (a, b, both) = (strikes([true, false]), strikes([false, true]), strikes([true, true]));
+    assert!(a > 0 && b > 0 && both == a + b, "one {a}, the other {b}, both {both}");
+}
+#[test]
+fn both_reach_for_the_same_thing_and_one_of_them_has_it() {
+    use gem_core::data::Item;
+    for (kind, n) in [(ThingKind::Drop, Item::Healing as i32), (ThingKind::Gem, 0)] {
+        let mut w = lab(2);
+        for k in 0..2 { w.by(k, |w| (w.player.items, w.player.gaps) = (vec![], 0)); }
+        puts(&mut w, 0, 7.7, 7.5);
+        puts(&mut w, 1, 9.3, 7.5);
+        let room = w.floor.room_of(8.5, 7.5).max(0) as usize;
+        let gems = w.player.gems;
+        w.floor.add_thing(kind, 8.5, 7.5, room).n = n;
+        let i = w.floor.things.len() - 1;
+        let aims = [0., std::f32::consts::PI];
+        for n in 0..30 { w.step_party(&[0, 1].map(|k| Input { aim: Some(aims[k]), pitch: -0.9, use_: n == 5, ..REST })); w.audit().unwrap(); }
+        assert!(w.floor.things[i].gone, "{kind:?} still lies there: {:?}", w.prompt);
+        let has: usize = (0..2).map(|k| w.seat(k).items.len()).sum::<usize>() + (w.player.gems - gems) as usize;
+        assert_eq!(has, 1, "{kind:?}");
+    }
+}
+#[test]
+fn two_who_shove_one_stone_from_both_sides_hold_it_and_from_one_side_send_it_further() {
+    let goes = |who: &[f32]| {
+        let mut w = lab(2);
+        for k in 0..2 { puts(&mut w, k, if who.get(k).is_some_and(|a| *a > 1.) { 9.3 } else { 7.7 }, if k == 0 { 7.4 } else { 7.6 }); }
+        let id = w.lab_piece(gem_matter::Figure::Rubble0, 8.5, 7.5, 0.1);
+        for _ in 0..30 { w.step_party(&[REST; 2]); }
+        let from = w.lost.iter().find(|l| l.id == id).expect("a stone").at;
+        for k in 0..2 { puts(&mut w, k, if who.get(k).is_some_and(|a| *a > 1.) { from.0 + 0.8 } else { from.0 - 0.8 }, from.1); }
+        w.step_party(&[0, 1].map(|k| Input { aim: who.get(k).copied().or(Some(0.)), shove: k < who.len(), ..REST }));
+        // Where it is after a moment, before it has rolled into anything. A foot takes some steps to get there.
+        for _ in 0..24 { w.step_party(&[0, 1].map(|k| Input { aim: who.get(k).copied().or(Some(0.)), ..REST })); w.audit().unwrap(); }
+        w.lost.iter().find(|l| l.id == id).map(|l| l.at.0 - from.0).expect("the stone")
+    };
+    let pi = std::f32::consts::PI;
+    let (one, both, against) = (goes(&[0.]), goes(&[0., 0.]), goes(&[0., pi]));
+    assert!(one > 0.2 && both > one * 1.3 && against.abs() < one * 0.4, "one {one:.2}, both {both:.2}, against each other {against:.2}");
+}

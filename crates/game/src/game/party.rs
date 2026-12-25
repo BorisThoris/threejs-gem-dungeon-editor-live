@@ -168,3 +168,102 @@ impl Game {
         if let Some((line, now, until)) = &mut self.parting { *now += dt as f64 * 1000.; line.now(*now as u64); if now >= until { self.parting = None; } }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gem_link::wire::{Bad, Net};
+
+    /// One of two machines, with a screen of its own that shows so many pictures a second.
+    struct Seat { g: Game, hz: f64, due: f64, off: bool, hits: u32, marks: Vec<(u32, u64)> }
+    impl Seat {
+        fn frame(&mut self, input: Input) {
+            self.g.frame((1. / self.hz) as f32, &Hands { input, look: (0., 0.), press: Default::default(), device: Device::Keyboard, ui: (640., 360.), to_ui: &|_, _, _| (0., 0.), key_name: &|_| String::new() });
+            self.hits += self.g.events.drain(..).filter(|e| matches!(e.kind, Ev::Hit | Ev::Kill | Ev::Hurt)).count() as u32;
+            assert!(!self.g.asks.iter().any(|a| matches!(a, Ask::Print(_))), "they have parted: {:?}", self.g.asks);
+            if let Some(m) = self.g.party.as_ref().and_then(|p| p.sum()) && self.marks.last() != Some(&m) { self.marks.push(m); }
+        }
+        fn at(&self) -> u32 { self.g.party.as_ref().unwrap().session.at() }
+    }
+    /// So many seconds, each picture at its own time.
+    fn run(all: &mut [Seat; 2], now: &mut f64, seconds: f64, mut each: impl FnMut(usize, &mut Seat) -> Input) {
+        let end = *now + seconds;
+        loop {
+            let k = (all[1].due < all[0].due) as usize;
+            if all[k].due >= end { *now = end; return; }
+            all[k].due += 1. / all[k].hz;
+            if all[k].off { continue; }
+            let i = each(k, &mut all[k]);
+            all[k].frame(i);
+        }
+    }
+    fn two(hz: [f64; 2], bots: bool) -> ([Seat; 2], f64) {
+        let net = Net::new(3, Bad { delay: 35., uneven: 20., loses: 0.02, doubles: 0.02 });
+        let who = |n: u64| Me { name: format!("Player {n}"), delver: Delver::default(), key: 50 + n, rules: 7, dice: 9 + n };
+        let mut all = [0, 1].map(|k: u16| {
+            let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+            g.hub = false;
+            g.joins(who(k as u64), Box::new(net.end(k)), (k == 1).then(|| Net::peer(0)));
+            Seat { g, hz: hz[k as usize], due: k as f64 * 0.003, off: false, hits: 0, marks: vec![] }
+        });
+        let mut now = 0.;
+        run(&mut all, &mut now, 3., |_, _| Input::default());
+        all[0].g.go_down(Some(25));
+        run(&mut all, &mut now, 3., |_, _| Input::default());
+        assert!(all.iter().all(|s| s.g.world.as_ref().is_some_and(|w| w.seats() == 2)), "both are down");
+        if bots { for s in &mut all { s.g.bot = Some(Bot::new(true)); } }
+        (all, now)
+    }
+
+    #[test]
+    fn however_many_pictures_each_screen_shows_it_is_one_dungeon_at_one_pace() {
+        for hz in [[30., 240.], [240., 30.], [60., 144.], [144., 30.], [240., 60.]] {
+            let (mut all, mut now) = two(hz, true);
+            let from = all.each_ref().map(|s| s.at());
+            run(&mut all, &mut now, 45., |_, _| Input::default());
+            let [a, b] = &all;
+            assert!(a.hits > 0 && b.hits > 0, "{hz:?}: no blow has landed, so nothing is proved");
+            let n = a.marks.iter().filter(|m| b.marks.contains(m)).count();
+            assert!(n >= 8 && a.marks.iter().all(|m| b.marks.iter().all(|o| o.0 != m.0 || o.1 == m.1)), "{hz:?}: {n} sums alike");
+            for (s, from) in all.iter().zip(from) { let went = s.at() - from; assert!((2640..=2760).contains(&went), "{hz:?}: {went} steps in 45 seconds"); }
+        }
+    }
+
+    /// The breath a blow takes is for one who plays alone. In a party it would come off one machine's steps and not the other's.
+    #[test]
+    fn a_blow_holds_neither_machine_back_nor_does_it_wait_for_the_line_to_come_back() {
+        let plays = |holds: bool| {
+            let (mut all, mut now) = two([30., 144.], true);
+            let mut given = |all: &mut [Seat; 2], now: &mut f64, s: f64| run(all, now, s, |k, s| { if holds && k == 0 { s.g.held = 0.09; } Input::default() });
+            given(&mut all, &mut now, 10.);
+            // One is away for a moment, and the other has to wait.
+            all[1].off = true;
+            given(&mut all, &mut now, 1.);
+            all[1].off = false;
+            given(&mut all, &mut now, 10.);
+            assert!(!holds || all[0].g.held == 0.09, "it is neither spent nor added to");
+            let [a, b] = all;
+            ((a.at(), a.marks), (b.at(), b.marks))
+        };
+        let (with, without) = (plays(true), plays(false));
+        assert!(with.0.1.len() >= 4);
+        assert_eq!(with, without);
+    }
+
+    #[test]
+    fn what_goes_with_the_focus_is_what_has_not_been_sent() {
+        // At 240 a second a step is due only with every fourth picture.
+        for sent in [true, false] {
+            let (mut all, mut now) = two([240., 60.], false);
+            // Right after a step: what is pressed now waits for the next.
+            for _ in 0..8 { let owed = all[0].g.party.as_ref().unwrap().owed; if owed < DT * 0.3 { break; } all[0].frame(Input::default()); }
+            all[0].frame(Input { attack: true, ..Input::default() });
+            assert!(all[0].g.pending.attack, "it waits for its step");
+            if sent { for _ in 0..4 { if all[0].g.pending.attack { all[0].frame(Input::default()); } } assert!(!all[0].g.pending.attack); }
+            all[0].g.lost_focus();
+            let mut struck = [0; 2];
+            run(&mut all, &mut now, 1.5, |k, s| { if s.g.world.as_ref().is_some_and(|w| w.seat(0).act == Act::Attack) { struck[k] += 1; } Input::default() });
+            assert!(if sent { struck[0] > 0 && struck[1] > 0 } else { struck == [0; 2] }, "sent {sent}: seen {struck:?}");
+        }
+    }
+}

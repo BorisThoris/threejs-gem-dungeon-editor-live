@@ -126,7 +126,9 @@ impl App {
         // Whoever wakes the machine up, or has lost their pad, is not ready.
         // A browser stops a page by itself, and is slow to begin: there it would only be in the way.
         #[cfg(not(target_arch = "wasm32"))]
-        if (slept || std::mem::take(&mut self.hands.pad_lost)) && self.game.world.is_some() && self.auto.is_none() { self.game.paused = true; self.hands.let_go(); }
+        if (slept || std::mem::take(&mut self.hands.pad_lost)) && self.game.world.is_some() && self.auto.is_none() { self.game.paused = true; self.hands.let_go(); self.game.lost_focus(); }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(t) = &mut self.game.trace { t.begin(now, gap, input.attack); }
         press.pointer = self.hands.mouse.map(|m| (m.0 * k.0, m.1 * k.1)).filter(|_| !self.grabbed);
         self.game.frame(dt, &crate::game::Hands { input, look, press, device: self.hands.device, ui, to_ui: &|x, y, h| gfx.to_ui(x, y, h), key_name: &keys::name });
 
@@ -169,7 +171,7 @@ impl App {
             // What has been said by now is written down; this is what they have to say.
             for a in &g.asks[n..] { if let Ask::Print(t) = a { log(t); } }
             // Nor to a window of the shop's own that comes up over the game.
-            if self.desk.covered && !covered && g.world.is_some() && self.auto.is_none() { g.paused = true; self.hands.let_go(); }
+            if self.desk.covered && !covered && g.world.is_some() && self.auto.is_none() { g.paused = true; self.hands.let_go(); g.lost_focus(); }
         }
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
         self.sound.frame(g.world.as_ref(), g.view, &g.events, g.paused, if self.auto.is_some() { 0. } else { g.settings.volume }, g.settings.music, dt);
@@ -178,7 +180,11 @@ impl App {
         { gfx.idle = self.still > STILL; }
         #[cfg(target_arch = "wasm32")]
         if !self.held { gfx.card = self.clock.get_or_insert_with(crate::card::Clock::new).begin(); }
-        if let Err(e) = gfx.frame(g.world.as_ref(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings) { fail(&e); el.exit(); }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(t) = &mut g.trace { t.render(); }
+        if let Err(e) = gfx.frame(g.world.as_ref(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings) { fail(&e); el.exit(); return; }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(t) = &mut g.trace { t.submitted(); }
         #[cfg(target_arch = "wasm32")]
         if let Some(c) = &mut self.clock { c.end(); }
         if let Some((kind, seconds)) = gfx.pour() { self.sound.pour(kind, seconds); }
@@ -293,11 +299,12 @@ impl ApplicationHandler for App {
         match e {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) => if let Some(Ok(g)) = &mut *self.gfx.borrow_mut() { if s.width > 0 && s.height > 0 { g.resize(s.width, s.height); } },
-            WindowEvent::Occluded(o) => { self.hidden = o; if o { self.game.leave(); } }
+            WindowEvent::Occluded(o) => { self.hidden = o; if o { self.hands.let_go(); self.game.lost_focus(); self.game.leave(); } }
             WindowEvent::Focused(on) => {
                 self.focused = on;
                 if on { return; }
                 self.hands.let_go();
+                self.game.lost_focus();
                 // Nobody should lose a life to a chat window.
                 if self.game.world.is_some() && self.auto.is_none() { self.game.paused = true; }
                 self.game.leave();
@@ -345,8 +352,16 @@ impl ApplicationHandler for App {
     }
 
     /// On the web: the page is going, and nothing more may be said to it.
-    fn suspended(&mut self, _: &ActiveEventLoop) { self.game.leave(); }
-    fn exiting(&mut self, _: &ActiveEventLoop) { self.game.leave(); #[cfg(not(target_arch = "wasm32"))] if !self.game.lab { self.desk.send(&self.game); } }
+    fn suspended(&mut self, _: &ActiveEventLoop) { self.hands.let_go(); self.game.lost_focus(); self.game.leave(); }
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.game.leave();
+        #[cfg(not(target_arch = "wasm32"))]
+        if !self.game.lab { self.desk.send(&self.game); }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(t) = self.game.trace.take() && let Err(e) = t.write(&mut std::io::stderr().lock()) {
+            eprintln!("Could not write frame trace: {e}");
+        }
+    }
 }
 impl App { fn hands_alt(&self) -> bool { self.hands.holds(KeyCode::AltLeft) || self.hands.holds(KeyCode::AltRight) } }
 
@@ -458,6 +473,8 @@ pub fn run() {
     // `--sharp N`, `--quality N`, `--prefer N`, `--rate N`: as if the player had chosen it, for what plays by itself has no settings of its own.
     for (name, to) in [("sharp", &mut game.settings.sharp), ("quality", &mut game.settings.quality), ("prefer", &mut game.settings.prefer), ("rate", &mut game.settings.rate)] { if let Some(n) = flag(name).and_then(|s| s.parse().ok()) { *to = n; } }
     let full = false;
+    #[cfg(not(target_arch = "wasm32"))]
+    if std::env::var("GEM_FRAME_TRACE").as_deref() == Ok("1") { game.trace = Some(Box::new(crate::trace::Trace::new())); }
     #[allow(unused_mut)]
     let mut app = App {
         window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), #[cfg(not(target_arch = "wasm32"))] wall: SystemTime::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, #[cfg(target_arch = "wasm32")] held: held(), #[cfg(target_arch = "wasm32")] clock: None, auto, atlas: Some(atlas), shown: 0, #[cfg(target_arch = "wasm32")] still: 0., #[cfg(target_arch = "wasm32")] stood: 0., #[cfg(target_arch = "wasm32")] room: false,

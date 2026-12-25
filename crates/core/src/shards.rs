@@ -1410,8 +1410,11 @@ impl World {
         let l = &mut self.lost[k];
         if let Some(s) = &mut l.shard {
             let k = (LIGHT * 3. / s.mass).sqrt().clamp(0.2, 1.);
+            // Whoever shoves at it in the same moment as somebody else adds to what they do, or takes from it.
+            let both = !self.party.alone() && s.yours && !l.rests && l.t == 0.;
+            let had = if both { (l.v, l.spin) } else { Default::default() };
             (l.rests, s.still, s.yours, l.t) = (false, 0., true, 0.);
-            (l.v, l.spin) = (V(face.cosine() * 4., face.sine() * 4., 1.2) * k, V(-face.sine(), face.cosine(), 0.) * (3. * k));
+            (l.v, l.spin) = (had.0 + V(face.cosine() * 4., face.sine() * 4., if both { 0. } else { 1.2 }) * k, had.1 + V(-face.sine(), face.cosine(), 0.) * (3. * k));
         }
         true
     }
