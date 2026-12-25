@@ -596,6 +596,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gem_link"
+version = "2.0.0"
+dependencies = [
+ "gem_core",
+ "steamworks",
+]
+
+[[package]]
 name = "gem_matter"
 version = "2.0.0"
 
