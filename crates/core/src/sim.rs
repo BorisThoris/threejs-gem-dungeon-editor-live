@@ -1665,21 +1665,19 @@ impl World {
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
         self.crown_blasted(x, y);
-        self.shards_blown(x, y, BOMB_RADIUS);
+        let push = self.shove(x, y, BOMB_RADIUS);
+        self.shards_blown(&push);
         self.root_blown(x, y, BOMB_RADIUS);
-        self.ground_blown(x, y, BOMB_RADIUS);
+        self.ground_blown(&push);
         self.frame_shaken(x, y, frame::BLAST_FAR, frame::BLAST_SHAKES);
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             if crate::elder::is_elder(t.kind) { if !t.gone { self.elder_blown(i, x, y, BOMB_RADIUS); } continue; }
-            let d = (t.x - x).hypotenuse(t.y - y);
-            if t.gone || d > BOMB_RADIUS { continue; }
-            // Not through a wall: there is something to lose.
-            if t.kind == ThingKind::Coffer { if clear(&self.floor, x, y, t.x, t.y, false) { self.coffer_bursts(i, true); self.smashed(i, Some((x, y))); } }
+            if t.gone || push.on(t.x, t.y).is_none() { continue; }
+            if t.kind == ThingKind::Coffer { self.coffer_bursts(i, true); self.smashed(i, Some((x, y))); }
             else if crate::perches::is_perch(t.kind) { let a = (t.y - y).arctangent2(t.x - x); if is_alight(t) { self.spill(i, a); } else { self.perch_goes(i, a); } }
             else if is_breakable(t.kind) || t.kind == ThingKind::Boards { self.smashed(i, Some((x, y))); }
             else if holds_roof(t.kind) || in_stone(t.kind) {
-                if !clear(&self.floor, x, y, t.x, t.y, false) { continue; }
                 if is_set(t.kind) { self.torn_out(i, crate::tuning::secrets::BOMB); continue; }
                 let roof = holds_roof(t.kind);
                 if !self.blasted(i, (x, y)) { continue; }
@@ -1707,11 +1705,12 @@ impl World {
             self.floor.doors[i].barred = false;
             if (cx - x).hypotenuse(cy - y) < DOOR_BLAST { self.burst(i, (cy - y).arctangent2(cx - x)); }
         }
-        self.blast(x, y, BOMB_RADIUS);
+        // Doors have gone and walls opened since, and what was behind them does not feel this one.
+        self.blast(&push);
         self.snow_flung(x, y, BOMB_RADIUS, 1., 6.);
         self.heaps_flung(x, y, BOMB_RADIUS, crate::tuning::drifts::BLOWN, 6., None);
-        self.litter_flung(x, y, BOMB_RADIUS, 5.);
-        self.traps_blown(x, y, BOMB_RADIUS);
+        self.litter_flung(&push, 5.);
+        self.traps_blown(&push);
         self.sim.dirty = true;
     }
 

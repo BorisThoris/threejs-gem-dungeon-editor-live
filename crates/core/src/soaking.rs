@@ -85,6 +85,13 @@ impl Body {
         }
         a.map(|v| v / n)
     }
+    /// The same of some of its places.
+    pub(crate) fn dampness_of(&self, of: &[usize]) -> [f32; 3] {
+        if !self.damped() { return [0.; 3]; }
+        let mut a = [0.; 3];
+        for i in of { let (d, s) = (self.damp(*i), self.skin[*i].stuff); for (a, v) in a.iter_mut().zip([d.over(s), d.parched(s), d.cold]) { *a += v / of.len() as f32; } }
+        a
+    }
     /// It is a piece of that one, and as damp.
     pub(crate) fn stays_damp(&mut self, of: &Body) { if of.damped() && !self.damped() { self.damps = of.damps.clone(); } }
     /// Changes how damp its patches are: `by` is given where the middle of each is on its part, its stuff, and what it was. It is
@@ -131,6 +138,10 @@ impl Body {
 /// What the lab can do to a body: the first letters say it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Deed { Soak(Stuff), Dry, Freeze }
+
+/// How far over rest, dried out and frozen something is, 0 to 1 each, in what an event has left of its number beside a stuff.
+pub(crate) fn damp_word(d: [f32; 3]) -> f32 { d.iter().rev().fold(0., |n, v| n * 8. + (v.clamp(0., 1.) * 7.).round()) / 512. }
+pub fn damp_of(n: f32) -> [f32; 3] { let k = (n.fract() * 512.) as u32; [k & 7, k >> 3 & 7, k >> 6].map(|v| v as f32 / 7.) }
 
 impl World {
     /// Every body that is damp and will not stay so, once in a fifth of a second.
