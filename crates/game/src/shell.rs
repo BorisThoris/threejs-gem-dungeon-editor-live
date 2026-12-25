@@ -61,6 +61,8 @@ struct Auto { paced: bool, until: f32, ran: f32, frames: u32, worst: f32, busy: 
 
 impl App {
     fn frame(&mut self, el: &ActiveEventLoop) {
+        // Told to close, the loop comes round once more: that is no picture of the game's.
+        if el.exiting() { return; }
         let now = Instant::now();
         let gap = (now - self.last).as_secs_f32();
         let dt = gap.min(0.25);

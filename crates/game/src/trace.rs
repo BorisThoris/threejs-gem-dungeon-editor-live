@@ -123,14 +123,14 @@ impl Trace {
             let was = pinned;
             pinned = b.held > 0. || was && b.steps == 0;
             let fair = b.gap * 60.;
-            match (was, pinned) { (false, false) => off.push((went - fair).abs() * 1000. / 60.), (false, true) => into.push(went), (true, false) => out_of.push(went), _ => {} }
+            match (was, pinned) { (false, false) => off.push((went - fair).abs() * 1000. / 60.), (false, true) => into.push(went), (true, false) => out_of.push(went - fair), _ => {} }
         }
         let off = sorted(off.into_iter());
         if off.len() > 99 { say(format!("What moves is off its even way by {:.3} ms in the middle, one in a hundred by over {:.3}, at the most {:.2}; {back} pictures went back.", part(&off, 0.5), part(&off, 0.99), off[off.len() - 1])); }
         if into.len() > 2 {
             let (i, o) = (sorted(into.into_iter()), sorted(out_of.into_iter()));
-            say(format!("{} hits held the world still. In the picture of the hit what moves goes on by {:.2} steps in the middle and {:.2} at the most, in the first after it by {:.2} and {:.2}; an even picture is {:.2}.",
-                i.len(), part(&i, 0.5), i[i.len() - 1], part(&o, 0.5), o.last().copied().unwrap_or(0.), part(&gaps, 0.5) * 0.06));
+            say(format!("{} hits held the world still. In the picture of the hit what moves goes on by {:.2} steps in the middle and {:.2} at the most, where an even picture is {:.2}. In the first after it it goes on by at the most {:.2} steps more than an even one.",
+                i.len(), part(&i, 0.5), i[i.len() - 1], part(&gaps, 0.5) * 0.06, o.last().copied().unwrap_or(0.).max(0.)));
         }
         out
     }
