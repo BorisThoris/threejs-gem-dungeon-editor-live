@@ -1,5 +1,8 @@
 //! The rules of Gem Dungeon, with no idea that a screen exists.
 
+#[cfg(feature = "test-costs")]
+mod test_costs;
+
 pub mod ahead;
 pub mod answers;
 pub mod appetite;

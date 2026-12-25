@@ -6,7 +6,26 @@ use gem_core::state::World;
 use gem_core::tuning::FLOORS;
 
 const SINGLE: [Purpose; 5] = [Purpose::Workshop, Purpose::Nursery, Purpose::Archive, Purpose::Haven, Purpose::Mine];
-fn worlds() -> impl Iterator<Item = World> { first(60) }
+/// Keep only what these two read-only tests ask of each floor, in seed order.
+struct House { rooms: [Vec<RoomKind>; 5], havens: Vec<(Vec<MobKind>, &'static str, bool, bool)> }
+fn houses() -> &'static [House] {
+    static HOMES: std::sync::OnceLock<Vec<House>> = std::sync::OnceLock::new();
+    HOMES.get_or_init(|| first(60).map(|w| {
+        let mut rooms: [Vec<RoomKind>; 5] = Default::default();
+        let mut havens = vec![];
+        for (r, room) in w.floor.rooms.iter().enumerate() {
+            let purpose = w.floor.site(r).purpose;
+            if let Some(k) = SINGLE.iter().position(|p| *p == purpose) { rooms[k].push(room.kind); }
+            if purpose == Purpose::Haven {
+                let who = w.mobs.iter().filter(|m| m.room == r as i32).map(|m| m.kind).collect();
+                let fire = w.floor.things.iter().any(|t| t.room == r && t.kind == ThingKind::Brazier);
+                let trap = w.floor.things.iter().any(|t| t.room == r && is_trap(t.kind));
+                havens.push((who, room.name, fire, trap));
+            }
+        }
+        House { rooms, havens }
+    }).collect())
+}
 fn first(n: u32) -> impl Iterator<Item = World> {
     gem_asked::seeds(n).flat_map(|s| (1..=FLOORS).map(move |d| World::lab_on(Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Default::default()))))
 }
@@ -14,11 +33,11 @@ fn first(n: u32) -> impl Iterator<Item = World> {
 #[test]
 fn what_a_house_leaves_over_was_for_something_and_nothing_twice() {
     let (mut n, mut with, mut floors) = ([0; 5], 0, 0);
-    for w in worlds() {
+    for house in houses() {
         let mut here = 0;
         for (k, p) in SINGLE.iter().enumerate() {
-            let of: Vec<usize> = (0..w.floor.rooms.len()).filter(|r| w.floor.site(*r).purpose == *p).collect();
-            assert!(of.len() <= 1 && of.iter().all(|r| w.floor.rooms[*r].kind == RoomKind::Normal), "{p:?} in {of:?}");
+            let of = &house.rooms[k];
+            assert!(of.len() <= 1 && of.iter().all(|kind| *kind == RoomKind::Normal), "{p:?} in {of:?}");
             assert!(!p.line().is_empty());
             n[k] += of.len();
             here += of.len();
@@ -32,13 +51,12 @@ fn what_a_house_leaves_over_was_for_something_and_nothing_twice() {
 #[test]
 fn nobody_lies_in_wait_in_a_haven() {
     let mut n = 0;
-    for w in worlds() { for r in (0..w.floor.rooms.len()).filter(|r| w.floor.site(*r).purpose == Purpose::Haven) {
+    for (who, name, fire, trap) in houses().iter().flat_map(|h| &h.havens) {
         n += 1;
-        let who: Vec<_> = w.mobs.iter().filter(|m| m.room == r as i32).map(|m| m.kind).collect();
-        assert!(who.is_empty(), "{who:?} in {}", w.floor.rooms[r].name);
-        assert!(w.floor.things.iter().any(|t| t.room == r && t.kind == ThingKind::Brazier), "no fire to sit by");
-        assert!(!w.floor.things.iter().any(|t| t.room == r && is_trap(t.kind)), "a trap where people sleep");
-    } }
+        assert!(who.is_empty(), "{who:?} in {name}");
+        assert!(*fire, "no fire to sit by");
+        assert!(!*trap, "a trap where people sleep");
+    }
     if gem_asked::all("how many there are in 60 seeds") { assert!(n > 4, "{n}"); }
 }
 
@@ -49,8 +67,12 @@ fn a_mine_has_what_was_dug_for_and_an_archive_knows_what_is_walled_up() {
     for w in first(400) {
         // How much ore there is goes by the floor, so a mine is held against the other rooms of its own.
         let dug = w.floor.rooms.iter().any(|r| w.floor.site(r.id).purpose == Purpose::Mine);
+        let mut seams = vec![0usize; w.floor.rooms.len()];
+        for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Ore) {
+            if let Some(n) = seams.get_mut(t.room) { *n += 1; }
+        }
         for r in w.floor.rooms.iter().filter(|r| r.kind == RoomKind::Normal) {
-            let n = w.floor.things.iter().filter(|t| t.room == r.id && t.kind == ThingKind::Ore).count();
+            let n = seams[r.id];
             match w.floor.site(r.id).purpose {
                 Purpose::Mine => {
                     // Only a room that tells what happened in it has nothing else to say.

@@ -333,7 +333,11 @@ impl Floor {
     pub fn bare_at(&self, x: f32, y: f32) -> f32 { self.bare_in(self.idx(x, y), x - x.floor(), y - y.floor()) }
 
     /// The best of several layouts, every one of which passes its own audit. See `delve`.
-    pub fn generate(seed: u32, depth: u32, opts: Options) -> Floor { crate::delve::floor(seed, depth, opts) }
+    pub fn generate(seed: u32, depth: u32, opts: Options) -> Floor {
+        #[cfg(feature = "test-costs")]
+        crate::test_costs::floor();
+        crate::delve::floor(seed, depth, opts)
+    }
 
     /// Walls go wherever solid ground touches floor, and flags follow the tiles.
     pub(crate) fn wall_up(&mut self) {

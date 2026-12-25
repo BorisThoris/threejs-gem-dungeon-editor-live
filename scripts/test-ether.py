@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Small, explicit checks from the root of any Ether worktree."""
 import argparse
+import fnmatch
+import runpy
 import json
 import os
 from pathlib import Path
@@ -131,6 +133,29 @@ def failures(text):
     return [(name, case) for name in found for case in sorted(found[name])]
 
 
+def impacted(files, graph):
+    names, checks = [], set()
+    for name, rule in graph.items():
+        if any(fnmatch.fnmatchcase(f, pattern) for f in files for pattern in rule['paths']):
+            names.append(name)
+            checks.update(tuple(c.split('/')) for c in rule['checks'])
+    return names, sorted(checks)
+
+
+def exact(cases, full=False, slow=False):
+    # Batch different binaries together. Each binary must print its own pass.
+    while cases:
+        batch = dict(cases)
+        cases = [(t, c) for t, c in cases if batch[t] != c]
+        tests = [a for t in batch for a in ('--test', t)]
+        expected = '\n'.join(f'{t} {c}' for t, c in batch.items())
+        env = dict(AGAIN='1', ETHER_EXACT=expected, GEM_FULL='1' if full else '0')
+        if full or slow:
+            env['SLOW'] = '1'
+        yield (['cargo', 'test', '-p', 'gem_core', '--no-fail-fast', *tests,
+                '--', '--exact', '--format=pretty', '--show-output', *batch.values()], env)
+
+
 def suite(mode, source):
     # Older preview revisions run every seed and pass unknown flags to Cargo.
     if '--full' in source:
@@ -147,8 +172,11 @@ def main():
     parser.add_argument('name', nargs='?', help='exact Rust test name for case')
     parser.add_argument('--full', action='store_true', help='all seeds of one named case')
     parser.add_argument('--base', default='join/train')
+    parser.add_argument('--red-log', type=Path, help='include related previously failing cases in changed mode')
     parser.add_argument('--dry', action='store_true')
     args = parser.parse_args()
+    if args.red_log and args.mode != 'changed':
+        parser.error('--red-log requires changed mode')
     if args.mode == 'case':
         if not re.fullmatch(r'\w+', args.target or '') or not re.fullmatch(r'\w+(?:::\w+)*', args.name or ''):
             parser.error('case needs a core target and an exact test name')
@@ -170,7 +198,17 @@ def main():
         jobs.append((command, dict(GEM_FULL='1' if full else '0', SLOW='1', AGAIN='1', LIMIT='7200')))
     elif args.mode == 'changed':
         files = changes(args.base)
-        framework = {'scripts/test-ether.py', 'scripts/test-ether.test.py', 'scripts/test-budget.mjs',
+        graph = json.loads(Path('scripts/test-impact.json').read_text())
+        mechanics, focused = impacted(files, graph)
+        if mechanics:
+            print('Mechanics', ', '.join(mechanics))
+        new = runpy.run_path('scripts/test-cost.py')['added'](git('merge-base', 'HEAD', args.base), files)
+        if new:
+            if len(new) > 12:
+                missing.append('more than twelve new cases. Split the cost check: ' + str(new))
+            else:
+                jobs.append((['python3', 'scripts/test-cost.py', '--basic', *new], {}))
+        framework = {'scripts/test-repro.py', 'scripts/test-cost.py', 'scripts/test-cost.json', 'scripts/test-cost.test.py', 'scripts/test-impact.json','scripts/test-ether.py', 'scripts/test-ether.test.py', 'scripts/test-budget.mjs',
                      'scripts/test-budget.test.mjs', 'scripts/test-long.txt', 'scripts/suite.mjs', 'scripts/suite.test.mjs'}
         framework.update(f for f in files if f.startswith('scripts/queue/'))
         if framework.intersection(files):
@@ -180,9 +218,17 @@ def main():
             jobs.append((['cargo', 'test', '-p', 'gem_asked', '--lib'], {}))
             files = [f for f in files if not f.startswith('crates/asked/src/')]
         packages = workspace() if any(f.startswith('crates/') for f in files) else {}
-        targets, checks, missing = affected(files, packages)
-        if checks:
-            jobs.append((['cargo', 'check', *[a for p in checks for a in ('-p', p)]], {}))
+        targets, checks, unresolved = affected(files, packages)
+        missing.extend(unresolved)
+        covered = {t for t, _ in focused}
+        touched = covered | {t for p, t in targets if p == 'gem_core'}
+        if args.red_log:
+            old = failures(args.red_log.read_text())
+            replay = [(t, c) for t, c in old if t in touched]
+            if not replay:
+                missing.append('no related red cases selected. Review the supplied log')
+            jobs.extend(exact(replay, full=True))
+            focused = [case for case in focused if case not in replay]
         long = long_targets()
         groups = {}
         for package, target in targets:
@@ -190,6 +236,18 @@ def main():
                 missing.append(f'{package}/{target} needs a named case')
             else:
                 groups.setdefault(package, []).append(target)
+        # A selected integration binary compiles its own crate already.
+        checked = set(groups) if sum(map(len, groups.values())) <= 8 else set()
+        if 'gem_core' in checked:
+            focused = [(t, c) for t, c in focused if t not in groups['gem_core']]
+        if len(focused) > 12:
+            missing.append('more than twelve mechanic checks. Split this handoff: ' + str(focused))
+        elif focused:
+            jobs.extend(exact(focused))
+            checked.add('gem_core')
+        needed = sorted(set(checks) - checked)
+        if needed:
+            jobs.append((['cargo', 'check', *[a for p in needed for a in ('-p', p)]], {}))
         if sum(map(len, groups.values())) > 8:
             missing.append('more than eight targets. Split this handoff: ' + str(groups))
         else:
@@ -202,15 +260,7 @@ def main():
             cases = list(SMOKE.items())
         else:
             cases = failures(Path(args.target).read_text())
-        # Batch distinct targets. Every binary must report its expected case as passed.
-        while cases:
-            batch = dict(cases)
-            cases = [(t, c) for t, c in cases if batch[t] != c]
-            tests = [a for t in batch for a in ('--test', t)]
-            expected = '\n'.join(f'{t} {c}' for t, c in batch.items())
-            jobs.append((['cargo', 'test', '-p', 'gem_core', '--no-fail-fast', *tests,
-                          '--', '--exact', '--format=pretty', '--show-output', *batch.values()],
-                         dict(AGAIN='1', SLOW='1', ETHER_EXACT=expected, GEM_FULL='1' if args.mode == 'red' or args.full else '0')))
+        jobs.extend(exact(cases, full=args.mode == 'red' or args.full, slow=args.mode == 'case' and args.target in long_targets()))
     for item in missing:
         print('UNRESOLVED', item)
     if not jobs and not missing:
@@ -218,7 +268,10 @@ def main():
     for cmd, extra in jobs:
         if cmd[0] == 'cargo':
             cmd = [*cmd[:2], '--release', *cmd[2:]]
-        command = cmd if cmd[0] == 'npm' else prefix() + cmd
+        if cmd[0] == 'cargo' and Path('scripts/ether-build').exists() and not os.getenv('GEM_RUN'):
+            command = ['scripts/ether-build', 'exec', *cmd]
+        else:
+            command = cmd if cmd[0] in ('npm', 'python3') else prefix() + cmd
         level = 'full' if extra.get('GEM_FULL') == '1' else 'quick'
         print('PLAN' if args.dry else 'RUN', level, shlex.join(command), flush=True)
         if not args.dry:
