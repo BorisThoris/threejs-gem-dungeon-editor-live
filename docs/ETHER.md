@@ -309,6 +309,11 @@ what is turned over of all, and what breaks leaves its pieces theirs. In a room,
 first, and what that has no room for (`Snow::runs`) comes to the hollows rain fills, so they stand full in a thaw without a drop of rain. Leaves (`litter.rs`) lie in the same cells: the wind carries them while they are dry, they rot, they burn, and a foot in them is
 heard. A save keeps only how much snow there was, so it is laid afresh, without the feet that went through it; leaves follow from the days there have been. Below ground there is none of it.
 
+**Snow in the hands (`drift.rs`).** Loose and deep it slows whoever goes through it, by how far the foot goes in, so a trodden way is worth treading. A low blow digs it, and
+loosens what is packed. Looked at from near by, two hands full of it are pressed into a ball: a body of ice, held, laid down and thrown like a gland (`glands.rs`), which is
+snow again where it bursts. It stops who it meets for a moment, and in a tub with room it is water. A roof that lets go does so on whoever stands below: they lose their light and
+are up again by themselves. None of it is made or lost by any of this.
+
 **Ice on still water (`lake.rs`).** Each tile of a lake under the open sky has a sheet so thick. It comes from the shore, thickens the more slowly the thicker it is and the
 deeper the water, and goes in the warmth and by a fire; whoever comes up finds it as the last days' weather has made it, so a save says nothing of it. What it carries is
 `Stuff::Ice.slab`, asked with `World::weight_on`. Near that it sings, over it it cracks, is heard several times, and breaks in a second or two: a runner is over thin ice

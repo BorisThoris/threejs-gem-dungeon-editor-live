@@ -101,4 +101,6 @@ impl World {
         if self.player.lamp_up { (self.player.lamp_up, self.player.raise) = (false, 0.); self.goes_out(x, y, 0.); }
         self.say("The roof has let go of its snow, and you are under it.");
     }
+    /// For tests: so much is left in a tub.
+    pub fn lab_drains(&mut self, thing: usize, left: f32) { let mut p = self.unprop(thing); p.left = left; self.props.push(p); }
 }

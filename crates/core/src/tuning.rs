@@ -3524,7 +3524,7 @@ pub mod drift {
     pub const ARM: f32 = 1.3;
     pub const PRESSED_IN: f32 = 0.5;
     /// How far off somebody still gets it, for how long that stops them, and from what girth on they do not care; how fast it flies apart.
-    pub const NEAR: f32 = 0.25;
+    pub const NEAR: f32 = 0.4;
     pub const STINGS: f32 = 0.3;
     pub const HEAVY: f32 = 0.45;
     pub const SPLASHES: f32 = 1.6;
