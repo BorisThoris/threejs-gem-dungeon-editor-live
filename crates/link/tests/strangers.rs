@@ -87,6 +87,7 @@ fn spoils(r: &mut Rng, mut b: Vec<u8>) -> Vec<u8> {
 fn rubbish_reads_as_nothing_or_as_something_possible() {
     let mut r = Rng::new(2);
     let mut whole = 0;
+    assert!(Packet::read(&[]).is_none());
     for _ in 0..40_000 {
         let all = packets(&mut r);
         let b = r.pick(&all).write();
@@ -124,7 +125,7 @@ fn a_party_goes_on_while_rubbish_is_thrown_at_it() {
     for n in 0..3000 {
         rig.run(0.01, &mut fidgets);
         // What is really on the line, seen by somebody who sits beside it.
-        if n % 3 == 0 { own.extend(rig.net.peek().into_iter().take(3)); if own.len() > 200 { own.drain(..50); } }
+        if n % 3 == 0 { own.extend(rig.net.peek().into_iter().filter(|b| !b.is_empty()).take(3)); if own.len() > 200 { own.drain(..50); } }
         for _ in 0..6 {
             let b = if r.chance(0.5) && !own.is_empty() { r.pick(&own).clone() } else { let all = packets(&mut r); r.pick(&all).write() };
             let to = r.int(0, 2) as u16;
