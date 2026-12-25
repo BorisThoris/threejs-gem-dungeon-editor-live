@@ -73,6 +73,8 @@ fn a_friend_who_is_asked_in_goes_down_too_and_leaving_ends_it_for_one_only() {
     assert!(alike >= 7, "{marks:?}");
     assert!(a.g.world.as_ref().is_some_and(|w| w.time > was + 8.), "it went on behind the menu");
     assert_eq!((a.here(), b.here()), (2, 2));
+    let sits = |s: &Seat| s.g.world.as_ref().map(|w| (w.seats(), w.seated(), w.stands(0) && w.stands(1)));
+    assert_eq!((sits(&a), sits(&b)), (Some((2, 0, true)), Some((2, 1, true))), "one dungeon, and each looks out of their own eyes");
     b.frame(Some(Action::Quit));
     assert!(b.g.party.is_none() && b.g.world.is_none() && b.desk.place.members().is_empty());
     for _ in 0..120 { a.frame(None); b.frame(None); }

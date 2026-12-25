@@ -3,9 +3,10 @@
 //! one's own is touched: what was saved before is there afterwards.
 
 use super::*;
+use gem_link::world::Together as Table;
 use gem_link::packet::State;
 use gem_link::session::{Me, Opens, Told};
-use gem_link::{Line, Peer, SEATS, Session, world};
+use gem_link::{Line, Peer, SEATS, Session};
 use gem_ui::{Is, Mate};
 
 /// Seconds of steps that are made up for after a picture that took long. The session makes up for the rest.
@@ -15,7 +16,7 @@ const TELLS: u64 = 400;
 /// A line is kept so long after goodbye, for that to get out.
 const LINGERS: f64 = 700.;
 
-pub struct Together { pub session: Session<world::Together>, line: Box<dyn Line>, table: Option<world::Together>, now: f64, owed: f32, /// How often the world has been another all of a sudden.
+pub struct Together { pub session: Session<Table>, line: Box<dyn Line>, table: Option<Table>, now: f64, owed: f32, /// How often the world has been another all of a sudden.
     mends: u32, /// The others know how much of a wound this player wants to feel.
     bites: bool }
 
@@ -43,7 +44,7 @@ impl Game {
         let Some(p) = &mut self.party else { return };
         if !p.session.reigns() || p.table.is_some() { return; }
         let me = p.session.who(p.session.seat()).map_or(Delver::default(), |w| w.1);
-        p.table = Some(world::Together::new(seed, me));
+        p.table = Some(Table::new(seed, me));
     }
     pub fn go_as(&mut self, delver: Delver) { if let Some(p) = &mut self.party { p.session.ready(delver, true); } self.records.last_delver = Some(delver); }
     /// Goodbye. The others go on.

@@ -45,7 +45,7 @@ fn two_machines_have_one_dungeon_and_a_third_comes_into_it() {
 }
 
 #[test]
-fn who_reads_the_tape_of_a_party_goes_on_as_the_one_who_wrote_it() {
+fn who_reads_a_party_goes_on_as_the_one_who_wrote_it() {
     let mut a = Together::new(12, Delver::ALL[0]);
     a.comes(1, Delver::ALL[1]);
     let mut bots = [Mate::new(true), Mate::new(false)];
@@ -58,7 +58,10 @@ fn who_reads_the_tape_of_a_party_goes_on_as_the_one_who_wrote_it() {
         if let Some(b) = &mut b { b.step(&given); b.heard(1, &mut vec![]); if let Some(w) = b.lend(1) { b.back(w); } }
     };
     go(&mut a, None, 1800);
-    let mut b = Together::read(&a.save().unwrap()).unwrap();
+    let text = a.save().unwrap();
+    println!("{} bytes", text.len());
+    assert!(text.len() < gem_link::tuning::SAVE_MOST);
+    let mut b = Together::read(&text).unwrap();
     assert_eq!(a.sums(), b.sums());
     go(&mut a, Some(&mut b), 1200);
     assert_eq!(a.sums(), b.sums());

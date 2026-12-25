@@ -330,13 +330,48 @@ fn a_dart_stops_in_whoever_it_meets_first() {
 
 #[test]
 fn each_flame_tells_of_the_air_about_whoever_carries_it() {
-    let mut w = lab(2);
     let burns = *gem_matter::Stuff::ALL.iter().find(|s| s.row().airs.as_ref().is_some_and(|a| a.fuel > 0.)).unwrap();
-    puts(&mut w, 0, 7.5, 7.5);
-    puts(&mut w, 1, 16.5, 7.5);
-    for k in 0..2 { w.by(k, |w| (w.player.lamp_up, w.player.oil) = (true, 100.)); }
-    w.lab_gas(burns, 9.5, 7.5, 3., 0.4);
-    let mut told = [0f32; 2];
-    for _ in 0..40 { w.step_party(&[REST; 2]); for (k, t) in told.iter_mut().enumerate() { *t = t.max(w.by(k, |w| w.air_tells())); } }
-    assert!(told[0] > 0. && told[1] == 0., "{told:?}");
+    let at = [8.5, 16.5];
+    let set = |n: usize, xs: &[f32]| {
+        let mut w = lab(n);
+        for (k, x) in xs.iter().enumerate() { puts(&mut w, k, *x, 7.5); w.by(k, |w| (w.player.lamp_up, w.player.oil) = (true, 100.)); }
+        w.lab_gas(burns, 9.5, 7.5, 3., 0.4);
+        w
+    };
+    let (mut both, mut alone) = (set(2, &at), at.map(|x| set(1, &[x])));
+    let mut differ = 0;
+    for n in 0..8 {
+        both.step_party(&[REST; 2]);
+        for w in &mut alone { w.step(&REST); }
+        let told = [0, 1].map(|k| both.by(k, |w| w.air_tells()));
+        assert_eq!(told, [0, 1].map(|k: usize| alone[k].air_tells()), "step {n}: as if each stood there alone");
+        differ += (told[0] > told[1]) as u32;
+    }
+    assert!(differ > 0, "the one beside it is told more than the one far off");
+}
+
+/// Whoever comes late, or has gone astray, is handed the party as it stands.
+#[test]
+fn a_party_that_is_read_goes_on_to_the_bit_with_somebody_lying_there() {
+    for (seed, falls) in [(3, None), (7, Some(0)), (12, Some(1))] {
+        let mut a = World::party(seed, &[Delver::ALL[0], Delver::ALL[3], Delver::ALL[4]]);
+        let mut bots = [Mate::new(true), Mate::new(false), Mate::new(true)];
+        let mut go = |a: &mut World, mut b: Option<&mut World>, n: usize| for _ in 0..n {
+            let mut i = [REST; 3];
+            for k in 0..3 { a.sit(k); if a.stands(k) { i[k] = bots[k].play(a); } }
+            a.sit(0);
+            a.step_party(&i);
+            a.events.clear();
+            if let Some(b) = &mut b { b.step_party(&i); b.events.clear(); }
+        };
+        go(&mut a, None, 1500);
+        if let Some(k) = falls { a.by(k, |w| (w.player.lives, w.player.act) = (0, Act::Dead)); }
+        go(&mut a, None, 10);
+        let text = a.party_whole();
+        let mut b = World::party_again(&text).unwrap_or_else(|| panic!("seed {seed} does not read"));
+        assert_eq!(b.party_whole(), text, "seed {seed}");
+        assert_eq!(gem_core::tape::sums(&a), gem_core::tape::sums(&b), "seed {seed}");
+        for n in 0..12 { go(&mut a, Some(&mut b), 120); assert_eq!(gem_core::tape::sums(&a), gem_core::tape::sums(&b), "seed {seed}, {n}"); }
+        assert!(World::party_again(&text[..text.len() - 3]).is_none() && World::party_again("").is_none());
+    }
 }

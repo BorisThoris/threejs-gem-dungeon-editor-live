@@ -77,6 +77,8 @@ Software rendering is refused in every tool that measures or captures.
 | a sound | `crates/audio/src` |
 | a screen or the words on it | `crates/ui/src` |
 | a key | `crates/game/src/keys.rs`, `hands.rs` |
+| whom something meets where several play | `party.rs`: who is seated, nearest, noticed, or everybody in turn; `node scripts/party.mjs --list` names every function that speaks of the player and has not been thought of |
+| how somebody else looks, and what is heard of them | `core/src/seen.rs`, their poses in `crates/matter/src/moves.rs`, drawn in `crates/render/src/company.rs` |
 | what travels between machines, or who is waited for | `crates/link/src` (`session.rs` says how; numbers in its `tuning.rs`) |
 
 A new event is a variant of `Ev`; the compiler then asks sound what it is.

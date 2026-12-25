@@ -174,6 +174,7 @@ pub mod party {
   { file: 'save.rs', front: 'resume_as', as: 'resume_one', text: [
     '    pub fn resume_as(text: &str, home: crate::home::Home, shown: crate::house::Shown) -> Option<World> { crate::party::resumes(text, home, shown, World::resume_one) }'],
     head: ['pub fn resume_as(', 'fn resume_one('] },
+  { file: 'save.rs', whenever: 'World::resume_with(text, None)', find: 'pub fn resume(text: &str) -> Option<World> { World::resume_with(text, None) }', put: 'pub fn resume(text: &str) -> Option<World> { crate::party::resumes(text, Default::default(), Default::default(), |text, _, _| World::resume_with(text, None)) }' },
   { file: 'ether.rs', whenever: 'w.wounds_step();', find: 'w.wounds_step();', put: 'if !w.lies_down() { $& }' },
   // Heights, holes, scales, drops.
   { file: 'falls.rs', fn: 'mob_falls', maybe: true, from: 'if (self.player.x - m.x)' },

@@ -8,6 +8,8 @@
 //!
 //! The hooks into the other files are put there by `scripts/party.mjs`.
 
+mod whole;
+
 use crate::blind::Scent;
 use crate::craft::Store;
 use crate::data::*;
