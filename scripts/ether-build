@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Ether's local build entry and the admission checks used by heavy."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import statistics
+import subprocess
+import sys
+import time
+import tomllib
+import uuid
+
+QUEUE = Path.home() / 'repos/gem-dungeon-wt'
+ROOT = Path(__file__).resolve().parents[1]
+INPUTS = ['Cargo.toml', 'Cargo.lock', '.cargo', 'rust-toolchain*', 'crates', 'assets', 'scripts']
+
+
+def output(*args):
+    return subprocess.check_output(args).rstrip(b'\n')
+
+
+def validate(args):
+    opts = args[:args.index('--')] if '--' in args else args
+    if any(a.split('=')[0] in ('--target-dir', '--build-dir', '--config', '--manifest-path') for a in opts):
+        raise ValueError('use the workspace manifest and its own target directory')
+    if any(a.startswith('-j') or a.split('=')[0] == '--jobs' for a in opts):
+        raise ValueError('use CARGO_BUILD_JOBS to request fewer workers')
+    for i, a in enumerate(opts):
+        if a == '--profile' or a.startswith('--profile='):
+            profile = (opts[i+1:i+2] or [''])[0] if a == '--profile' else a.split('=', 1)[1]
+            if profile not in ('release', 'web', 'ship'):
+                raise ValueError('use release for daily work, web or ship for delivery')
+    if os.environ.get('GEM_DEBUG') or os.environ.get('CARGO_INCREMENTAL') == '0':
+        raise ValueError('keep the incremental release profile for daily work')
+    if any(os.getenv(k) for k in ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CARGO_BUILD_RUSTFLAGS')):
+        raise ValueError('extra Rust flags create another set of artifacts')
+    if any(k.startswith('CARGO_PROFILE_RELEASE_') or (k.startswith('CARGO_TARGET_') and k.endswith('_RUSTFLAGS')) for k in os.environ):
+        raise ValueError('use the checked-in release settings')
+    profile = tomllib.loads(Path('Cargo.toml').read_text()).get('profile', {}).get('release', {})
+    if profile.get('incremental') is not True or profile.get('lto') not in (None, False, 'off') or profile.get('codegen-units') != 16:
+        raise ValueError('daily release needs incremental compilation, 16 codegen units and no cross-crate LTO')
+    if any(d.is_symlink() for d in (Path('target'), Path('target/release'))):
+        raise ValueError('target must belong to this checkout')
+    meta = json.loads(output('cargo', 'metadata', '--offline', '--locked', '--no-deps', '--format-version', '1'))
+    for field in ('target_directory', 'build_directory'):
+        if Path(meta.get(field, meta['target_directory'])).resolve() != ROOT / 'target':
+            raise ValueError(f'{field} must be {ROOT / "target"}')
+    if Path(meta['workspace_root']).resolve() != ROOT:
+        raise ValueError('run at the Ether workspace root')
+
+
+def snapshot():
+    # HEAD alone misses edits during admission. Hash only paths changed from HEAD.
+    head = output('git', 'rev-parse', '--verify', 'HEAD').decode()
+    digest = hashlib.sha256(head.encode())
+    files = output('git', 'diff', '--no-renames', '--name-only', '-z', head, '--', *INPUTS)
+    files += output('git', 'ls-files', '--others', '--exclude-standard', '-z', '--', *INPUTS)
+    for name in sorted(set(files.split(b'\0')) - {b''}):
+        f = Path(os.fsdecode(name))
+        digest.update(name + b'\0')
+        if f.is_symlink():
+            digest.update(os.fsencode(f.readlink()) + b'\0')
+        if f.is_file():
+            with f.open('rb') as stream:
+                digest.update(hashlib.file_digest(stream, 'sha256').digest())
+        else:
+            digest.update(b'deleted')
+    return digest.hexdigest()
+
+
+def ticket(args):
+    validate(args)
+    return snapshot()
+
+
+def preview(args, lane):
+    import fcntl
+    before = snapshot()
+    # One tiny marker per checkout, lane and package. Never share target files.
+    key = hashlib.sha256(json.dumps([lane, args]).encode()).hexdigest()
+    directory = Path(os.fsdecode(output('git', 'rev-parse', '--absolute-git-dir')))
+    mark = directory / ('ether-check-' + key)
+    token = before + ':' + uuid.uuid4().hex
+    lock = mark.with_suffix('.lock').open('a')
+    # Serialize arrivals separately from the long-running check. An identical
+    # pending preview keeps its place instead of losing it on every save.
+    with mark.with_suffix('.arrivals').open('a') as arrivals:
+        fcntl.flock(arrivals, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if mark.exists() and mark.read_text().startswith(before + ':'):
+                lock.close()
+                return None, None
+        tmp = directory / ('ether-tmp-' + uuid.uuid4().hex)
+        tmp.write_text(token)
+        tmp.replace(mark)
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock, json.dumps([before, str(mark), token])
+
+
+def current(value):
+    if value.startswith('['):
+        value, mark, token = json.loads(value)
+        if Path(mark).read_text() != token:
+            return False
+    return snapshot() == value
+
+
+def report(path):
+    rows = {}
+    for line in path.read_text().splitlines():
+        fields = line.split()
+        if len(fields) != 6 or not all(i.isdigit() for i in fields[3:]):
+            continue
+        rows.setdefault(fields[2], []).append(tuple(map(int, fields[3:])))
+    for kind, jobs in sorted(rows.items()):
+        ok = [(w, r) for w, r, code in jobs if not code]
+        print(f'{kind}  {len(ok)}/{len(jobs)} successful phases', end='')
+        if ok:
+            wait, run = map(statistics.median, zip(*ok))
+            print(f'  median wait {wait:g}s  run {run:g}s  wait > run {sum(w > r for w, r in ok)}', end='')
+        print()
+
+
+def main(args):
+    os.chdir(ROOT)
+    if args[:1] == ['--ticket']:
+        print(ticket(args[1:]))
+        return 0
+    if args[:1] == ['--current']:
+        if not current(args[1]):
+            print('Ether inputs changed or preview superseded. Discard this result and replan.', file=sys.stderr)
+            return 75
+        return 0
+    if args == ['stats']:
+        report(QUEUE / '.tested/queue.tsv')
+        return 0
+    if len(args) >= 3 and args[:2] == ['exec', 'cargo'] and args[2] in ('check', 'build', 'test', 'clippy'):
+        mode, cmd = 'exec', args[1:]
+        opts = cmd[:cmd.index('--')] if '--' in cmd else cmd
+        if not any(a in ('-r', '--release', '--profile') or a.startswith('--profile=') for a in opts):
+            cmd.insert(2, '--release')
+        if '--locked' not in opts:
+            cmd.insert(2, '--locked')
+    elif len(args) == 2 and args[0] in ('check', 'build', 'preview') and re.fullmatch('gem_[a-z0-9_]+', args[1]):
+        mode, package = args
+        cmd = ['cargo', 'check' if mode == 'preview' else mode, '--locked', '--release', '-p', package]
+    else:
+        raise ValueError('use check, preview or build followed by a package, or stats')
+    start = time.monotonic()
+    env = dict(os.environ)
+    env.setdefault('LANE', ROOT.name)
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+', env['LANE']):
+        raise ValueError('set LANE to a short team name')
+    head = output('git', 'rev-parse', 'HEAD').decode()
+    if env.get('ETHER_REVISION') and head != env['ETHER_REVISION']:
+        print('Checkout moved since test selection', file=sys.stderr)
+        return 75
+    validate(cmd[1:])
+    if mode == 'preview':
+        if sys.platform != 'linux':
+            raise ValueError('run previews in the Linux VM')
+        lock, intent = preview(cmd, env['LANE'])
+        if intent is None:
+            print('Identical preview already pending. Use its result.', file=sys.stderr)
+            return 75
+        if not current(intent):
+            print('Preview superseded before queueing', file=sys.stderr)
+            return 75
+    else:
+        intent = snapshot()
+    if output('git', 'rev-parse', 'HEAD').decode() != head:
+        return 75
+    gate = QUEUE / 'heavy'
+    if gate.is_file():
+        if env.get('CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER') == str(QUEUE / 'run-test') or str(QUEUE / '.queued') in env['PATH'].split(os.pathsep):
+            raise ValueError('already queued, invoke ether-build directly')
+        if not os.access(ROOT / 'scripts/queued/cargo', os.X_OK):
+            raise ValueError('missing executable scripts/queued/cargo')
+        env.update(ETHER_ORIGINAL_PATH=env['PATH'], ETHER_GUARD=str(Path(__file__).resolve()),
+                   ETHER_TICKET=intent, ETHER_REVISION=head)
+        env['PATH'] = str(ROOT / 'scripts/queued') + os.pathsep + env['PATH']
+        cmd.insert(0, str(gate))
+    else:
+        env['CARGO_BUILD_JOBS'] = str(max(1, min(4, int(env.get('CARGO_BUILD_JOBS', '4')))))
+    code = subprocess.run(cmd, env=env).returncode
+    if mode == 'preview':
+        lock.close()
+    cost = ''
+    if sys.platform == 'linux':
+        import resource
+        usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+        cost = f', {usage.ru_utime+usage.ru_stime:.2f} child CPU seconds, largest child {usage.ru_maxrss/1024:.1f} MiB'
+    print(f'[ether] {time.monotonic()-start:.2f}s including admission{cost}', file=sys.stderr)
+    if not code and not current(intent):
+        print('Inputs changed while building. Discard this result and replan.', file=sys.stderr)
+        return 75
+    return code
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f'ether-build: {error}', file=sys.stderr)
+        sys.exit(2)

@@ -6,6 +6,7 @@
 //
 // Needs Rust. On a build host without it (CI set, no cargo) one is installed first.
 // Names carry a content hash, so everything but the page itself can be cached for good.
+import { queue } from './build-queue.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -41,7 +42,9 @@ async function build() {
     process.env.PATH = path.join(process.env.CARGO_HOME ?? path.join(process.env.HOME, '.cargo'), 'bin') + path.delimiter + process.env.PATH;
   }
   if (spawnSync('rustup', ['--version'], { stdio: 'ignore' }).status === 0) run('rustup', ['target', 'add', 'wasm32-unknown-unknown']);
-  run('cargo', ['build', '--profile', 'web', '--target', 'wasm32-unknown-unknown', '-p', 'gem_dungeon', '--lib']);
+  const [runner, ...args] = [...queue().split(/\s+/).filter(Boolean), 'cargo', 'build', '--locked',
+    '--profile', 'web', '--target', 'wasm32-unknown-unknown', '-p', 'gem_dungeon', '--lib'];
+  run(runner, args);
 
   // The loader generator must be the very version the program was compiled against.
   const lock = fs.readFileSync(path.join(root, 'Cargo.lock'), 'utf8');
