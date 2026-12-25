@@ -119,6 +119,7 @@ impl World {
             if sweep && blocked.iter().any(|&(ray, width)| angle_gap(ray, a) <= width) { continue; }
             if down.is_some_and(|f| f + STEP < d) { break; }
             let at = (x + a.cosine() * d, y + a.sine() * d);
+            let before = contact;
             contact.get_or_insert(at);
             let close = d < WIDE && matches!(w, Maul | Bill | Spear | Flail);
             let damage = if close { 1 } else { left };
@@ -134,7 +135,7 @@ impl World {
                     let (fire, z) = (is_alight(t), self.floor.foot_of(t));
                     if t.kind == ThingKind::Line && heavy && matches!(w, Bill | Flail | Spear) { self.tug_chain(i); break; }
                     // Aimed at what bears a flame, it cuts that. At any other height it goes through the fire, and that stops nothing.
-                    if fire && !self.below_flame(i, (t.x - x).hypotenuse(t.y - y)) { self.light_blade(0.8); continue; }
+                    if fire && !self.below_flame(i, (t.x - x).hypotenuse(t.y - y)) { contact = before; self.light_blade(0.8); continue; }
                     let cut = self.aimed_at(a, point, z);
                     self.lets_out();
                     self.chip(i, damage, a, cut);
