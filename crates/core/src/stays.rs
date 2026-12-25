@@ -146,7 +146,7 @@ mod tests {
     /// A floor first come to by a back way has its start at that way's foot, and the stair from the floor above still ends elsewhere.
     #[test]
     fn the_stair_from_above_ends_in_the_first_room() {
-        for seed in 0..24 {
+        for seed in gem_asked::seeds(24) {
             let mut w = World::above(seed, Delver::ALL[0]);
             w.set_stays(true);
             w.go_under(2);

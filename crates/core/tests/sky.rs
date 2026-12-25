@@ -45,7 +45,7 @@ fn frost_makes_ice_of_puddles_and_of_the_shore_and_the_thaw_takes_it_back() {
 #[test]
 fn fire_goes_with_the_wind() {
     let mut down = 0;
-    for seed in 0..24 {
+    for seed in gem_asked::seeds(24) {
         let mut w = World::lab_glade(seed, Weather { wind: 6., ..FAIR });
         (w.player.x, w.player.y) = (38., 38.);
         for y in 0..5 { for x in 0..5 { w.lab_pour(Stuff::Oil, 18.5 + x as f32, 23.5 + y as f32); } }
@@ -54,7 +54,7 @@ fn fire_goes_with_the_wind() {
         let b = w.sky.blows;
         down += w.fires.iter().map(|f| { let d = (f.x as f32 + 0.5 - 20.5) * b.0 + (f.y as f32 + 0.5 - 25.5) * b.1; if d > 0.4 { 1 } else if d < -0.4 { -1 } else { 0 } }).sum::<i32>();
     }
-    assert!(down > 10, "{down}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(down > 10, "{down}"); }
 }
 #[test]
 fn lightning_runs_through_the_wet_and_spares_whoever_had_no_warning() {
@@ -99,7 +99,7 @@ fn the_same_weather_twice() {
 /// What was hidden and told on the floor before is not looked for in the open.
 #[test]
 fn whoever_comes_up_from_any_floor_leaves_its_secrets_there() {
-    for seed in 0..12 {
+    for seed in gem_asked::seeds(12) {
         // It begins on the first floor, and goes up from there.
         run(&mut World::lab_glade(seed, FAIR), 1.);
     }

@@ -11,7 +11,7 @@ fn glims(w: &World) -> Vec<usize> { w.floor.things.iter().filter(|t| !t.gone && 
 #[test]
 fn no_floor_is_without_them() {
     let (mut floors, mut lit, mut rooms, mut near, mut ends) = (0, 0, 0, 0, 0);
-    for seed in 1..=60 { for depth in 1..=FLOORS {
+    for seed in gem_asked::among(1..61) { for depth in 1..=FLOORS {
         let w = World::lab_on(gem_core::map::Floor::generate(seed * 0x9e37, depth, Default::default()));
         let all = glims(&w);
         assert!(!all.is_empty(), "seed {seed} floor {depth} has none");
@@ -34,7 +34,7 @@ fn no_floor_is_without_them() {
         for &i in &all { let q = &w.floor.things[i]; let o = q.out(); assert!(!w.floor.tile(q.x - o.0 * 0.1, q.y - o.1 * 0.1).open() && w.floor.tile(q.x + o.0 * 0.6, q.y + o.1 * 0.6).open(), "seed {seed} floor {depth}"); }
     } }
     println!("{floors} floors, {lit} lights, {rooms} rooms on the way down; near the start on {near}, near the stairs on {ends}");
-    assert!(near >= floors * 95 / 100 && ends >= floors * 90 / 100, "{near} and {ends} of {floors}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(near >= floors * 95 / 100 && ends >= floors * 90 / 100, "{near} and {ends} of {floors}"); }
 }
 
 /// Ten minutes on, it shines as it did. Broken, it is dark, stays so, and what fed it is anybody's.

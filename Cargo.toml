@@ -8,6 +8,7 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
+gem_asked = { path = "crates/asked" }
 gem_matter = { path = "crates/matter" }
 gem_core = { path = "crates/core" }
 gem_art = { path = "crates/art" }

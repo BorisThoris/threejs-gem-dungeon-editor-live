@@ -211,7 +211,7 @@ fn two_plates_in_one_row_let_the_same_bow_go() {
 #[test]
 fn every_plate_on_a_floor_has_a_bow() {
     let (mut with, mut without) = (0, 0);
-    for seed in 0..40 { for depth in 1..=3 {
+    for seed in gem_asked::seeds(40) { for depth in 1..=3 {
         let w = World::lab_on(Floor::generate(seed * 7919 + 5, depth, Options::default()));
         for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Dart) {
             if t.gone { without += 1; continue; }
@@ -220,7 +220,7 @@ fn every_plate_on_a_floor_has_a_bow() {
         }
     } }
     println!("{with} with a bow, {without} without");
-    assert!(with > without * 2, "{with} and {without}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(with > without * 2, "{with} and {without}"); }
 }
 /// What a dart, a sword, a guard's pouch and a stone weigh beside what sets a plate off.
 #[test]
@@ -241,10 +241,10 @@ fn a_stone_sets_a_plate_off_and_a_dart_or_a_sword_does_not() {
 #[test]
 fn nothing_that_came_off_a_wall_lies_over_a_chain() {
     let (mut all, mut crumbs) = (0, 0);
-    for seed in 0..12u32 {
+    for seed in gem_asked::seeds(12) {
         let w = World::lab_on(Floor::generate(seed * 7919 + 5, seed % 3 + 1, Options::default()));
         crumbs += w.floor.crumbs.lie.len();
         for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Line) { all += 1; assert!(w.floor.crumbs.on(w.floor.idx(t.x, t.y)).is_none(), "seed {seed}: {} {}", t.x, t.y); }
     }
-    assert!(all > 0 && crumbs > all, "{all} tiles of chain, {crumbs} of crumbs");
+    if gem_asked::all("how many there are of all the seeds") { assert!(all > 0 && crumbs > all, "{all} tiles of chain, {crumbs} of crumbs"); }
 }
