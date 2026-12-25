@@ -19,6 +19,8 @@ use gem_matter::{Figure, Part, R, V, plan};
 const OTHERS: u32 = 1 << 27;
 /// So far they get in one round of two steps, walking and running.
 const STRIDE: (f32, f32) = (1.55, 2.9);
+/// Nearer than this the eyes are inside them, on the way past in a doorway: nothing of them is drawn, only their light and their shadow.
+const WITHIN: f32 = 0.5;
 
 struct One { id: u32, used: bool, at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blade: (Figure, Body, Option<(V, R)>) }
 #[derive(Default)]
@@ -60,7 +62,7 @@ impl Company {
         self.feet.push((x, y, g));
         let id = OTHERS | seat << 2;
         if far < FAR { casts.note(id, f, &one.body, &self.parts, g, true); }
-        if !cam.sees([x, y, g + 0.9], 2.) && far > 3. { return; }
+        if far < WITHIN && p.act != Act::Dead || !cam.sees([x, y, g + 0.9], 2.) && far > 3. { return; }
         out.sick = p.ill;
         let flash = if p.act == Act::Hurt && p.act_t < 0.12 { 0.3 } else { 0. };
         out.body(id, f, &one.body, g, flash, 0., |parts, _| std::mem::swap(parts, &mut self.parts));

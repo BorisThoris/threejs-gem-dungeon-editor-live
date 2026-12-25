@@ -395,3 +395,20 @@ fn a_party_that_is_read_goes_on_to_the_bit_with_somebody_lying_there() {
         assert!(World::party_again(&text[..text.len() - 3]).is_none() && World::party_again("").is_none());
     }
 }
+
+#[test]
+fn friends_do_not_stay_in_one_place_and_cannot_shut_each_other_in() {
+    let mut w = lab(2);
+    let (x, y) = at(&w, 0);
+    puts(&mut w, 1, x, y);
+    for _ in 0..90 { w.step_party(&[Input::default(); 2]); }
+    let ((ax, ay), (bx, by)) = (at(&w, 0), at(&w, 1));
+    assert!((ax - bx).hypot(ay - by) > 0.75, "{ax} {ay}, {bx} {by}");
+    // One goes straight at the other, who stands still, and comes out behind them.
+    let (dx, dy) = (bx - ax, by - ay);
+    let d = dx.hypot(dy);
+    let go = Input { mx: dx / d, my: dy / d, aim: Some(dy.atan2(dx)), ..Input::default() };
+    for _ in 0..60 { w.step_party(&[go, Input::default()]); }
+    let (a, b) = (at(&w, 0), at(&w, 1));
+    assert!((a.0 - b.0) * dx + (a.1 - b.1) * dy > 0., "{a:?} did not get past {b:?}");
+}

@@ -34,6 +34,10 @@ pub mod party {
     pub const KEEPS_TO: f32 = 0.7;
     /// Whoever strikes it has its mind for so many seconds.
     pub const GRUDGE: f32 = 3.;
+    /// Friends who stand nearer than this drift apart, each so many tiles a second. It is far less than anybody walks, so whoever
+    /// wants past somebody in a doorway gets past: nobody can shut a friend in.
+    pub const APART: f32 = 0.8;
+    pub const DRIFTS: f32 = 0.8;
 }
 ` },
   { file: 'places.rs', find: 'ways, home, shown, asleep,\n    }', put: 'ways, home, shown, asleep, party,\n    }' },
