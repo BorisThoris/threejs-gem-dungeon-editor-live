@@ -127,8 +127,8 @@ fn whoever_is_idle_steps_out_from_under_it() {
 fn there_is_no_more_of_it_after_a_bomb_than_there_was() {
     let left = |kind: ThingKind, bomb: bool| {
         let mut w = lab();
-        // Alone with it.
-        for t in &mut w.floor.things { t.gone |= is_breakable(t.kind); }
+        // Alone with it: a bomb knocks a brazier apart too, and its pieces are none of this one's.
+        for t in &mut w.floor.things { t.gone |= is_breakable(t.kind) || t.kind == ThingKind::Brazier; }
         w.floor.add_thing(kind, 8.5, 7.5, 0).n = 3;
         let i = w.floor.things.len() - 1;
         (w.player.x, w.player.y) = (3.5, 10.5);

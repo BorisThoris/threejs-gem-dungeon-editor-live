@@ -36,7 +36,7 @@ fn holds_up(k: ThingKind) -> bool { holds_roof(k) || matches!(k, ThingKind::Clea
 pub fn rests(f: &Floor) -> Vec<Rest> {
     f.things.iter().filter(|t| !t.gone).filter_map(|t| Some(match t.kind {
         k if holds_roof(k) => Rest { load: Load::Roof, on: On::Thing(t.id) },
-        ThingKind::Cleat | ThingKind::Rope if t.on => return None,
+        ThingKind::Cleat | ThingKind::Rope if t.on => return None, // kind: a rope that was let go bears nothing, and only these two are let go
         ThingKind::Cleat | ThingKind::Rope => Rest { load: Load::Hangs(t.n as usize), on: On::Thing(t.id) },
         ThingKind::Boards => Rest { load: Load::Boards(f.idx(t.x, t.y)), on: On::Thing(t.id) },
         ThingKind::Shelf | ThingKind::Ledge => { let o = t.out(); Rest { load: Load::Hangs(t.id), on: On::Wall(f.idx(t.x - o.0 * 0.5, t.y - o.1 * 0.5), SHAKES) } }
@@ -136,7 +136,7 @@ impl World {
             _ => return,
         };
         // What is held up to one side does not come down but swings, and that can be seen for long enough.
-        if self.floor.things[thing].kind == ThingKind::Pendulum { self.building.rests.retain(|q| *q != r); self.blade_goes(thing); return self.rope_falls(thing); }
+        if self.floor.things[thing].kind == ThingKind::Pendulum { self.building.rests.retain(|q| *q != r); self.blade_goes(thing); return self.rope_falls(thing); } // kind: a blade swings on when its rope goes, and does not drop where it hung
         let (warns, say) = match r.load { Load::Roof | Load::Bay(_) => return, Load::Hangs(_) => (DROPS_IN, ""), Load::Boards(_) => (BOARDS_IN, "The boards are going.") };
         if self.propped(x, y) || self.mason_braces(x, y) { return; }
         self.building.falls.push(Fall { thing, x, y, at: self.time + warns, load: r.load, loose: false });
