@@ -3338,8 +3338,10 @@ pub mod save {
     pub const SQUEEZE: u8 = 1;
     /// The same of a place that sleeps: it is written once, when somebody has just gone, and there it is worth a seventh of the letters.
     pub const SQUEEZE_ASLEEP: u8 = 6;
-    /// So many bytes of it are done in each picture.
-    pub const PIECE: usize = 128 << 10;
+    /// So many bytes of it are done in one go.
+    pub const PIECE: usize = 16 << 10;
+    /// So many milliseconds of a picture are for that. It stops with the first piece that goes over it.
+    pub const A_PICTURE: f32 = 1.;
     /// A run is kept as it stands, to the last bit. Where this is off it is kept as the start of its floor, one line of text. It may
     /// be on only while `nothing_is_forgotten` (`tests/save.rs`) passes with nothing left out. `Game::keeps_all` asks it, and nobody else.
     pub const EXACT: bool = false;
