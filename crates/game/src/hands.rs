@@ -200,9 +200,9 @@ impl Hands {
     pub fn puts_back(&mut self) { self.belt = None; }
     /// The other hand, or the way out of anything, takes back what is up in this one, and does nothing else by it.
     fn thinks_better(&mut self) {
-        if self.raised().is_none() || !(self.shot.shove || self.touch.shove || self.press.back || self.press.pause) { return; }
+        if self.raised().is_none() || !(self.shot.kick || self.touch.kick || self.press.back || self.press.pause) { return; }
         self.puts_back();
-        (self.shot.shove, self.touch.shove, self.press.back, self.press.pause) = (false, false, false, false);
+        (self.shot.kick, self.touch.kick, self.press.back, self.press.pause) = (false, false, false, false);
         // On a pad that way out also bars doors.
         self.shot.bar &= self.device != Device::Pad;
     }
@@ -333,10 +333,10 @@ mod tests {
             assert_eq!(h.raised(), Some(2));
             match hand {
                 0 => h.click(1, true), 1 => h.key(KeyCode::Escape, true, false, &s, false), 2 => h.pad_press(Button::LeftTrigger2),
-                _ => { let t = *ui.touch_regions().iter().find(|t| t.what == Touch::Shove).unwrap(); h.finger(2, t.x + t.w / 2., t.y + t.h / 2., winit::event::TouchPhase::Started); h.read_fingers(&mut ui, (1., 1.)); }
+                _ => { let t = *ui.touch_regions().iter().find(|t| t.what == Touch::Kick).unwrap(); h.finger(2, t.x + t.w / 2., t.y + t.h / 2., winit::event::TouchPhase::Started); h.read_fingers(&mut ui, (1., 1.)); }
             }
             let (i, p, _) = h.take(0.01, &s);
-            assert_eq!((h.raised(), i.shove, p.pause, p.back), (None, false, false, false), "{hand}");
+            assert_eq!((h.raised(), i.kick, p.pause, p.back), (None, false, false, false), "{hand}");
             match hand { 0 | 1 => h.key(key, false, false, &s, false), 2 => h.pad_release(Button::DPadDown), _ => h.finger(1, x, y, winit::event::TouchPhase::Ended) }
             h.read_fingers(&mut ui, (1., 1.));
             let i = h.take(0.01, &s).0;
