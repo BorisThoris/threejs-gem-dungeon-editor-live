@@ -2,6 +2,8 @@
 //! marks by the same rule, the player too: a stride goes by how tall somebody is, and a step onto a foot that is not there
 //! any more is short and comes down hard, which is how a limp sounds.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::land::Soil;
 use crate::map::*;
 use crate::state::*;
@@ -19,7 +21,7 @@ pub struct Print { pub x: f32, pub y: f32, pub face: f32, /// Half as wide as it
 crate::pack::pack!(Print { x, y, face, long, stuff, much, at });
 impl Print {
     /// How plainly it can still be seen, 0 to 1.
-    pub fn shows(&self, time: f32) -> f32 { let lasts = self.stuff.row().flow.map_or(PRINT_LASTS, |f| f.lasts.min(PRINT_LASTS)); self.much * (1. - (time - self.at) / lasts).clamp(0., 1.) }
+    pub fn shows(&self, time: f32) -> f32 { let lasts = self.stuff.row().flow.map_or(PRINT_LASTS, |f| f.lasts.smaller(PRINT_LASTS)); self.much * (1. - (time - self.at) / lasts).clamp(0., 1.) }
 }
 
 /// Somebody with feet: a creature's id and one, or 0 for the player.
@@ -56,7 +58,7 @@ fn feet(f: Figure) -> &'static [Vec<u16>; 2] {
         let high = |i: &u16| { let s = &p.slots[*i as usize]; parts[s.part as usize].put(s.at).2 };
         [Zone::LegL, Zone::LegR].map(|z| {
             let all: Vec<u16> = (0..p.slots.len() as u16).filter(|i| p.slots[*i as usize].zone == z).collect();
-            let low = all.iter().map(high).fold(f32::MAX, f32::min);
+            let low = all.iter().map(high).fold(f32::MAX, Alike::smaller);
             all.into_iter().filter(|i| high(i) < low + 0.12).collect()
         })
     };
@@ -119,7 +121,7 @@ impl World {
     /// The player's own foot. How far that is from the last one, `move_player` knows.
     pub(crate) fn tread_mine(&mut self) {
         let (x, y, dx, dy) = (self.player.x, self.player.y, self.player.x - self.player.px, self.player.y - self.player.py);
-        self.press(0, x, y, dy.atan2(dx), 0.26);
+        self.press(0, x, y, dy.arctangent2(dx), 0.26);
     }
     /// Whoever goes through something has it on their soles, wherever between two steps it lay. Whether there is any.
     fn soaks_sole(&mut self, who: u32, x: f32, y: f32) -> bool {
@@ -142,7 +144,7 @@ impl World {
         w.sole = Some((stuff, much - 1. / SOLE_LASTS)).filter(|s| s.1 > 0.05);
         let side = if w.left { -0.09 } else { 0.09 } * long / 0.26;
         if self.tread.prints.len() >= PRINTS_MAX { self.tread.prints.pop_front(); }
-        self.tread.prints.push_back(Print { x: x - face.sin() * side, y: y + face.cos() * side, face, long, stuff, much, at: time });
+        self.tread.prints.push_back(Print { x: x - face.sine() * side, y: y + face.cosine() * side, face, long, stuff, much, at: time });
     }
 
     pub(crate) fn tread_step(&mut self) {
@@ -152,11 +154,11 @@ impl World {
             let was = self.tread.wet(m.id);
             self.drips(m);
             m.dries(was, self.tread.wet(m.id));
-            let far = (m.x - m.px).hypot(m.y - m.py);
+            let far = (m.x - m.px).hypotenuse(m.y - m.py);
             // One that was put somewhere else did not walk there.
             if m.h > 0.2 || !(1e-4..0.5).contains(&far) { continue; }
             self.soaks_sole(m.id + 1, m.x, m.y);
-            let whole = |z: Zone| (m.body.share(z) / 0.8).min(1.);
+            let whole = |z: Zone| (m.body.share(z) / 0.8).smaller(1.);
             let (l, r) = if m.body.skin.is_empty() { (1., 1.) } else { (whole(Zone::LegL), whole(Zone::LegR)) };
             let size = plan(m.figure()).size.1;
             let w = self.tread.walker(m.id + 1);
@@ -166,7 +168,7 @@ impl World {
             if w.gone < stride { continue; }
             w.gone = 0.;
             let (x, y) = (m.x, m.y);
-            self.press(m.id + 1, x, y, (y - m.py).atan2(x - m.px), size * 0.19);
+            self.press(m.id + 1, x, y, (y - m.py).arctangent2(x - m.px), size * 0.19);
             let (kind, n) = if size >= HEAVY { (Ev::WardenStep, if drags { -1. } else { (m.mode == Mode::Chase) as u8 as f32 }) } else { (Ev::Tread, if drags { -1. } else { next }) };
             self.events.push(Event { kind, x, y, n, h: 0., cells: m.id as u64, mob: Some(m.kind) });
         }
@@ -183,14 +185,14 @@ impl World {
         if !soaks && !self.tread.walkers.iter().any(|w| w.who == m.id + 1 && w.wet > 0.) { return; }
         let w = self.tread.walker(m.id + 1);
         if soaks { (w.wet, w.drip) = (1., 0.); return; }
-        w.wet = if m.burning() || m.sap().is_some_and(gem_matter::bank::sears) { 0. } else { (w.wet - DT / SOAKED).max(0.) };
+        w.wet = if m.burning() || m.sap().is_some_and(gem_matter::bank::sears) { 0. } else { (w.wet - DT / SOAKED).larger(0.) };
         w.drip += DT * w.wet;
         if w.drip < DRIPS_EVERY { return; }
         w.drip = 0.;
         // Bats go through walls, and what falls off them there is seen by nobody.
         if self.shut(m.x, m.y, 0.5) { return; }
         let a = (self.sim.beat.wrapping_mul(0x9e37_79b1) >> 20) as f32;
-        let (x, y) = self.home(m.x + a.cos() * 0.15, m.y + a.sin() * 0.15, 0.5, (m.x, m.y));
+        let (x, y) = self.home(m.x + a.cosine() * 0.15, m.y + a.sine() * 0.15, 0.5, (m.x, m.y));
         let rgb = Stuff::Water.row().flow.map_or([60; 3], |f| f.rgb);
         self.free(crate::ether::Grain::dust(x, y, 0.5, (0., 0., 0.), Stuff::Water, rgb));
     }

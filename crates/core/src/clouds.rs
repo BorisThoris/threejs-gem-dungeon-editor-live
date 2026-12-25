@@ -3,6 +3,8 @@
 //! A cloud grows and goes a grain at a time, where the air rises; nothing here rolls the run's dice.
 //! Below ground there is no sky, and none of this is there.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::map::*;
 use crate::sky::Weather;
 use crate::state::*;
@@ -93,7 +95,7 @@ fn heaps() -> &'static [f32] {
         (0..ACROSS * ACROSS * LAYERS).map(|i| {
             let (z, x, y) = (i % LAYERS, i / LAYERS % ACROSS, i / LAYERS / ACROSS);
             let up = (z as f32 + 0.5) / LAYERS as f32;
-            (slab(100, 26, 0.3, x, y, z) - 0.5) * LOBES + (slab(200, 101, 0.9, x, y, z) - 0.5) * CURLS - up * HEAVES - 0.1 * (-up * 9.).exp()
+            (slab(100, 26, 0.3, x, y, z) - 0.5) * LOBES + (slab(200, 101, 0.9, x, y, z) - 0.5) * CURLS - up * HEAVES - 0.1 * (-up * 9.).exponential()
         }).collect()
     })
 }
@@ -126,7 +128,7 @@ impl Clouds {
         let mut c = Clouds { grains: vec![0; n], load: vec![0; n], pours: vec![false; n], charge: vec![0; n], warm: vec![0; n], air: damp(asks.cover), lifts, wide, drift, ..Default::default() };
         for i in 0..n {
             c.grains[i] = wants(i, asks.clock, asks.cover, c.lift(i));
-            if asks.falls > 0. && c.bears(i) { (c.load[i], c.pours[i]) = ((BRIMS as f32 * asks.falls).max(SPENT as f32 + 1.) as u8, true); if c.grains[i].count_ones() >= TOWERS { c.charge[i] = SPARKS; } }
+            if asks.falls > 0. && c.bears(i) { (c.load[i], c.pours[i]) = ((BRIMS as f32 * asks.falls).larger(SPENT as f32 + 1.) as u8, true); if c.grains[i].count_ones() >= TOWERS { c.charge[i] = SPARKS; } }
         }
         c.came = c.held();
         c
@@ -172,7 +174,7 @@ impl Clouds {
             self.warm[i] = self.warm[i].saturating_sub(COOLS);
             let load = self.load[i] as i64;
             // A thin cloud holds nothing back; a high one drinks while the weather is for rain, and dries when it is not.
-            let drinks = if asks.falls > 0. && self.bears(i) { ((DRINKS as f32 * asks.falls).ceil() as i64).min(self.air).min(BRIMS as i64 - load) } else { -(load.min(DRIES)) };
+            let drinks = if asks.falls > 0. && self.bears(i) { ((DRINKS as f32 * asks.falls).ceil() as i64).smaller(self.air).smaller(BRIMS as i64 - load) } else { -(load.smaller(DRIES)) };
             let load = load + drinks;
             self.air -= drinks;
             self.pours[i] = if self.pours[i] { load > SPENT as i64 } else { load >= BRIMS as i64 };
@@ -190,7 +192,7 @@ impl Clouds {
         let whole = self.waits.floor() as i64;
         self.waits -= whole as f32;
         let i = self.over(x, y);
-        let holds = if self.grains[i] == 0 { 0 } else { whole.min(255 - self.load[i] as i64) };
+        let holds = if self.grains[i] == 0 { 0 } else { whole.smaller(255 - self.load[i] as i64) };
         self.load[i] += holds as u8;
         self.air += whole - holds;
         self.came += whole;
@@ -215,7 +217,7 @@ impl Clouds {
     pub fn falls_at(&self, x: f32, y: f32) -> f32 {
         if self.grains.is_empty() { return 0.; }
         let i = self.over(x, y);
-        if self.pours[i] { (self.load[i] as f32 / BRIMS as f32).min(1.) } else { 0. }
+        if self.pours[i] { (self.load[i] as f32 / BRIMS as f32).smaller(1.) } else { 0. }
     }
     fn over_land(&self) -> f32 {
         let n = self.lifts.len().max(1);
@@ -223,7 +225,7 @@ impl Clouds {
     }
     /// The column over a spot of the land, by its place in `grains`.
     pub fn over(&self, x: f32, y: f32) -> usize {
-        let k = |v: f32| ((v / PUFF).rem_euclid(ACROSS as f32) as usize).min(ACROSS - 1);
+        let k = |v: f32| ((v / PUFF).rem_euclid(ACROSS as f32) as usize).smaller(ACROSS - 1);
         k(y - self.drift.1) * ACROSS + k(x - self.drift.0)
     }
 }
@@ -231,7 +233,7 @@ impl Clouds {
 impl World {
     fn clouds_asked(&self) -> Asks {
         let s = &self.sky;
-        Asks { clock: s.clock, wind: (s.blows.0 * s.wind, s.blows.1 * s.wind), cover: s.cloud, falls: (s.front.0 + s.front.1).min(1.) }
+        Asks { clock: s.clock, wind: (s.blows.0 * s.wind, s.blows.1 * s.wind), cover: s.cloud, falls: (s.front.0 + s.front.1).smaller(1.) }
     }
     /// A floor has been opened: over the land there are clouds, and below there are none.
     pub(crate) fn clouds_lay(&mut self) {
@@ -245,10 +247,10 @@ impl World {
                 let k = (y * f.w + x) as usize;
                 // A rock's top is its ceiling. Air has to go over both.
                 let high = if f.tiles[k].open() { f.ground[k] } else { f.ceil[k] };
-                sum += if f.tiles[k] == Tile::Water { OVER_WATER } else { (high.max(0.) * OVER_HILLS).min(OVER_HILLS_MOST) };
+                sum += if f.tiles[k] == Tile::Water { OVER_WATER } else { (high.larger(0.) * OVER_HILLS).smaller(OVER_HILLS_MOST) };
                 n += 1.;
             } }
-            sum / f32::max(n, 1.)
+            sum / Alike::larger(n, 1.)
         }).collect();
         // The wind may have carried them a long way since the run began.
         self.clouds = Clouds::carried(self.clouds_asked(), lifts, wide as usize, self.clouds.drift);
@@ -332,7 +334,7 @@ mod tests {
         run(&mut c, WET, 20);
         assert_eq!(c.fell, 0);
         let (mut most, mut sum) = (0f32, 0.);
-        for _ in 0..40 { run(&mut c, WET, 10); most = most.max(c.over_land()); sum += c.over_land(); }
+        for _ in 0..40 { run(&mut c, WET, 10); most = most.larger(c.over_land()); sum += c.over_land(); }
         println!("it rains {:.2} of what was asked for, at most {most:.2}; {} parts fell, {} came", sum / 40. / WET.falls, c.fell, c.came);
         assert!(c.fell > 0 && most > 0.3);
         // Rained out: what is up there is what came, less what went and what fell, to the last part.

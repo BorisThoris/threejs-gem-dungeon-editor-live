@@ -5,6 +5,8 @@
 //! Each state is told by its pattern as well as by its colour: brittle is pale and crazed with dark lines, char is black and
 //! crazed with pale ones, frost lies in white leaves, rust in warm blotches, and what was eaten is full of dark pits.
 
+use crate::same::Same;
+use crate::same::Alike;
 use crate::bank::MEETINGS;
 use crate::{Meet, Stuff, V};
 use std::sync::OnceLock;
@@ -84,16 +86,16 @@ fn whim(i: usize) -> f32 { let h = (i as u32).wrapping_mul(0x9e37_79b1); let h =
 fn mix(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] { std::array::from_fn(|c| a[c] + (b[c] - a[c]) * k) }
 /// How far from the nearest of a net of crooked lines, 0 on one; they are some eight grains apart.
 fn net(p: V) -> f32 {
-    let a = (9.5 * (p.0 + 0.45 * p.2) + 1.9 * (5.3 * p.1 + 6.1 * p.2 + 0.7).sin()).sin().abs();
-    let b = (8.6 * (p.2 - 0.5 * p.1) + 2.1 * (5.7 * p.0 + 3.1 * p.1 + 2.).sin()).sin().abs();
-    a.min(b)
+    let a = (9.5 * (p.0 + 0.45 * p.2) + 1.9 * (5.3 * p.1 + 6.1 * p.2 + 0.7).sine()).sine().abs();
+    let b = (8.6 * (p.2 - 0.5 * p.1) + 2.1 * (5.7 * p.0 + 3.1 * p.1 + 2.).sine()).sine().abs();
+    a.smaller(b)
 }
 /// Blotches a few grains across, 0 to 1.
-fn blot(p: V) -> f32 { 0.5 + 0.25 * ((11. * p.0 + 2. * (7. * p.2 + 4. * p.1).sin()).sin() + (13. * p.2 + 2.3 * (8. * p.1 + 6. * p.0 + 1.).sin()).sin()) }
+fn blot(p: V) -> f32 { 0.5 + 0.25 * ((11. * p.0 + 2. * (7. * p.2 + 4. * p.1).sine()).sine() + (13. * p.2 + 2.3 * (8. * p.1 + 6. * p.0 + 1.).sine()).sine()) }
 /// Leaves a hand across, thicker here and there, and never in rows: 0 to 1.
 fn leaf(at: V) -> f32 {
     let (x, y) = (at.0 + at.1 * 0.6, at.2);
-    (((x * 8. + 2.6 * (y * 4.7 + 1.).sin()).sin() + 0.7 * (y * 11. + 2.2 * (x * 6.1).sin()).sin()) / 1.7).clamp(-1., 1.) * 0.5 + 0.5
+    (((x * 8. + 2.6 * (y * 4.7 + 1.).sine()).sine() + 0.7 * (y * 11. + 2.2 * (x * 6.1).sine()).sine()) / 1.7).clamp(-1., 1.) * 0.5 + 0.5
 }
 
 /// The colour a grain of `s` is seen in, and its gloss, 0 to 15, if it is `rgb` by itself and all this is so. `at`: where it
@@ -105,12 +107,12 @@ pub fn shown(s: Stuff, rgb: [u8; 3], is: &State, at: V, i: usize) -> ([u8; 3], u
     let of = |v: u8| v as f32 / 255.;
     let was = rgb.map(|c| c as f32);
     // Its own light and dark still show in whatever is laid over it.
-    let lit = (0.45 + 1.1 * (was[0] + was[1] + was[2]) / 765.).min(1.12);
+    let lit = (0.45 + 1.1 * (was[0] + was[1] + was[2]) / 765.).smaller(1.12);
     let dye = |c: [f32; 3]| c.map(|v| v * lit);
     let (mut c, mut gloss) = (was, own as f32);
     if is.raw > 0 && looks.breaks {
         // A break is not fresh for long: soot, rust and bile cover it like the rest.
-        let raw = of(is.raw) * (1. - of(k.char.max(k.eaten).max(k.rust)) * 1.6).max(0.);
+        let raw = of(is.raw) * (1. - of(k.char.larger(k.eaten).larger(k.rust)) * 1.6).larger(0.);
         let (to, shine) = looks.inside.map_or((was.map(|v| v * 1.35 + 38.), own), |(c, g)| (dye(c.map(|v| v as f32)), g));
         c = mix(c, to, raw);
         gloss += (shine as f32 - gloss) * raw;
@@ -142,28 +144,28 @@ pub fn shown(s: Stuff, rgb: [u8; 3], is: &State, at: V, i: usize) -> ([u8; 3], u
         let much = ((of(is.damp.wet) * 1.35 - 0.35 * whim(i)) * 1.2).clamp(0., 1.);
         c = c.map(|v| v * (1. - 0.5 * much));
         if let Some(f) = is.damp.of.and_then(|s| s.row().flow) { c = mix(c, dye(f.rgb.map(|v| v as f32)), 0.55 * much); }
-        gloss = gloss.max(12. * much);
+        gloss = gloss.larger(12. * much);
     }
     if k.char > 0 {
         let much = of(k.char);
         c = mix(c, COAL, much);
         // Burnt through, it splits, and there is ash in the splits.
-        if looks.chars && much > 0.45 && net(at * 1.2) < 0.17 { c = mix(c, ASHES, ((much - 0.45) * 2.4).min(0.8)); }
+        if looks.chars && much > 0.45 && net(at * 1.2) < 0.17 { c = mix(c, ASHES, ((much - 0.45) * 2.4).smaller(0.8)); }
         gloss *= 1. - much;
     }
     if is.frail > 0 && looks.snaps {
         // The lines close as it recovers.
-        let much = (is.frail as f32 / 100.).min(1.);
+        let much = (is.frail as f32 / 100.).smaller(1.);
         c = if net(at) < 0.06 + 0.08 * much { CRACK } else { mix(c, dye(PALE), 0.35 + 0.3 * much) };
-        gloss = gloss.min(2.);
+        gloss = gloss.smaller(2.);
     }
     if is.damp.cold > 0 || k.rime > 0 {
         // Frost over all of it, once, wherever it comes from; and what was wet is glazed, with white splits.
-        let (cold, wet, edge) = (of(is.damp.cold), of(is.damp.wet), (leaf(at) * 2. - 1.).max(0.));
-        let thick = ((0.18 + 0.5 * edge + 0.22 * wet) * cold).max((0.22 + 0.55 * edge) * of(k.rime));
+        let (cold, wet, edge) = (of(is.damp.cold), of(is.damp.wet), (leaf(at) * 2. - 1.).larger(0.));
+        let thick = ((0.18 + 0.5 * edge + 0.22 * wet) * cold).larger((0.22 + 0.55 * edge) * of(k.rime));
         c = mix(c, RIME, thick);
         if wet > 0.3 && net(at) < 0.05 + 0.12 * wet { c = mix(c, GLAZE, 0.85 * cold); }
-        gloss = gloss.max(12. * thick).max((5. + 8. * wet) * cold);
+        gloss = gloss.larger(12. * thick).larger((5. + 8. * wet) * cold);
     }
     (c.map(|v| v.clamp(0., 255.) as u8), gloss.round().clamp(0., 15.) as u8)
 }

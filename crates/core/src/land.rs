@@ -5,6 +5,8 @@
 //! which is its `ceil`; a roofed tile under a hill has the hill's top in `over`; and `soil` says what the ground is.
 //! Heights are for the eye, as they are below: feet and sight go by the tiles.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::building::Weak;
 use crate::country::{self, on_shelf};
 use crate::map::*;
@@ -124,13 +126,13 @@ impl Lie {
     /// Tiles from the sea, about; below 0 it is sea.
     fn inland(&self, x: i32, y: i32) -> f32 {
         let wob = (lumps(self.seed ^ 1, x, y, 13.) - 0.5) * 9.;
-        (H as f32 - 11. - y as f32 + wob).min(W as f32 - 8. - x as f32 + wob * 0.6)
+        (H as f32 - 11. - y as f32 + wob).smaller(W as f32 - 8. - x as f32 + wob * 0.6)
     }
     /// How far out from the middle of the lake: 1 is its edge.
     fn lake(&self, x: i32, y: i32) -> f32 {
         let isle = country::ISLE;
-        if (x as f32 + 0.5 - isle.0).hypot(y as f32 + 0.5 - isle.1) < isle.2 { return 1.05; }
-        ((x as f32 - 86.) / 11.5).hypot((y as f32 - 45.) / 9.) + (lumps(self.seed ^ 2, x, y, 6.) - 0.5) * 0.3
+        if (x as f32 + 0.5 - isle.0).hypotenuse(y as f32 + 0.5 - isle.1) < isle.2 { return 1.05; }
+        ((x as f32 - 86.) / 11.5).hypotenuse((y as f32 - 45.) / 9.) + (lumps(self.seed ^ 2, x, y, 6.) - 0.5) * 0.3
     }
     /// Rock too steep to walk on, and how high it stands.
     fn crag(&self, x: i32, y: i32) -> Option<f32> {
@@ -140,14 +142,14 @@ impl Lie {
         let (fx, fy) = (x as f32, y as f32);
         let mut top: Option<f32> = None;
         // The mountain's foot to the north and the west; the sea has the other two sides.
-        let rim = (9. + rough * 5. - fy).max(5. + rough * 4. - fx);
+        let rim = (9. + rough * 5. - fy).larger(5. + rough * 4. - fx);
         // In the north-east it runs down to the cave's crag, with no way between them that ends nowhere.
-        let rim = if x > 84 { rim.max(17. + rough * 2. - fy) } else { rim };
+        let rim = if x > 84 { rim.larger(17. + rough * 2. - fy) } else { rim };
         if rim > 0. { top = Some(1.2 + rim * 0.8 + 3.4 * lumps(self.seed ^ 11, x, y, 7.)); }
         // Middle, half-widths, height: each hides one part of the country from another, and can be known again.
         for (cx, cy, rx, ry, h) in [(31., 31., 10., 3.5, 3.4), (94., 22., 12., 10., 4.6), (24., 68., 8., 3.5, 3.), (71.5, 27., 1.7, 4., 1.8), (71., 13., 4.2, 3.6, 4.4), (83., 13., 4.2, 3.4, 5.), (45., 14., 3., 3., 5.2), (47., 23., 8.4, 6.6, 3.2), (42., 61.5, 4., 5.2, 2.6)] {
-            let d = ((fx - cx) / rx).hypot((fy - cy) / ry) + (rough - 0.5) * 0.5;
-            if d < 1. { top = Some(top.unwrap_or(0.).max(h * (0.4 + 0.75 * smooth((1. - d) * 1.6)))); }
+            let d = ((fx - cx) / rx).hypotenuse((fy - cy) / ry) + (rough - 0.5) * 0.5;
+            if d < 1. { top = Some(top.unwrap_or(0.).larger(h * (0.4 + 0.75 * smooth((1. - d) * 1.6)))); }
         }
         top.map(|t| ((t + rough * 0.8 + dice(self.seed ^ 4, x, y) * 0.4) * 4.).round() / 4.)
     }
@@ -176,7 +178,7 @@ impl Floor {
         f.ceil.fill(SKY);
         for y in 0..H { for x in 0..W {
             let i = (y * W + x) as usize;
-            f.ground[i] = lie.ground(x, y).max(LOWEST);
+            f.ground[i] = lie.ground(x, y).larger(LOWEST);
             if x == 0 || y == 0 || x == W - 1 || y == H - 1 || lie.inland(x, y) < 0. && lie.crag(x, y).is_none() {
                 // Out to sea, where nothing is drawn but the sea itself. It can be looked across.
                 (f.tiles[i], f.flags[i], f.ground[i], f.ceil[i]) = (Tile::Void, SOLID, SEA, SEA);
@@ -190,7 +192,7 @@ impl Floor {
             }
             if let Some(top) = lie.crag(x, y) {
                 (f.tiles[i], f.flags[i], f.soil[i]) = (Tile::Wall, SOLID | OPAQUE, Soil::Rock);
-                f.ceil[i] = (f.ground[i].max(0.) + top).min(HIGHEST);
+                f.ceil[i] = (f.ground[i].larger(0.) + top).smaller(HIGHEST);
                 continue;
             }
             let spot = lie.spot(x, y);
@@ -229,7 +231,7 @@ impl Floor {
     pub(crate) fn plot(&mut self, x: i32, y: i32, spot: Spot, ground: f32, ceil: f32) {
         let i = (y * self.w + x) as usize;
         // What was over it stays over it.
-        if ceil < SKY { self.over[i] = if self.tiles[i].open() { ceil + 0.75 } else { self.ceil[i].max(ceil + 0.5) }; }
+        if ceil < SKY { self.over[i] = if self.tiles[i].open() { ceil + 0.75 } else { self.ceil[i].larger(ceil + 0.5) }; }
         (self.tiles[i], self.flags[i], self.room_at[i], self.ground[i], self.ceil[i], self.soil[i]) = (Tile::Floor, 0, spot as i16, ground, ceil, Soil::Built);
     }
     pub(crate) fn wall(&mut self, x: i32, y: i32, ground: f32, top: f32) {
@@ -292,8 +294,8 @@ impl Floor {
             let i = (y * self.w + x) as usize;
             if !self.tiles[i].open() || self.ceil[i] >= SKY || self.soil[i] != Soil::Rock { continue; }
             let least = self.ceil[i] + OVER;
-            self.over[i] = self.over[i].max(least);
-            for b in -1..=1 { for a in -1..=1 { let j = ((y + b) * self.w + x + a) as usize; if self.tiles[j] == Tile::Wall && self.soil[j] == Soil::Rock { self.ceil[j] = self.ceil[j].max(least); } } }
+            self.over[i] = self.over[i].larger(least);
+            for b in -1..=1 { for a in -1..=1 { let j = ((y + b) * self.w + x + a) as usize; if self.tiles[j] == Tile::Wall && self.soil[j] == Soil::Rock { self.ceil[j] = self.ceil[j].larger(least); } } }
         } }
     }
 
@@ -302,14 +304,14 @@ impl Floor {
         let i = (y * self.w + x) as usize;
         if !self.tiles[i].open() || self.ceil[i] < SKY { return; }
         let g = self.ground[i];
-        self.wall(x, y, (g - 0.5).max(LOWEST), (g + top).min(HIGHEST));
+        self.wall(x, y, (g - 0.5).larger(LOWEST), (g + top).smaller(HIGHEST));
     }
     /// Where people lived before there was a yard. One house still has its cellar, and the cellar had a floor.
     fn build_village(&mut self) {
         let mut rng = dice_for("village");
         // Left, top, width, depth, and where its door was, counted along the south side.
         for (k, (x0, y0, w, h, door)) in [(88, 67, 7, 6, 2), (79, 70, 6, 6, 3), (81, 79, 6, 5, 2), (90, 76, 6, 5, 3)].into_iter().enumerate() {
-            let low = (y0..y0 + h).flat_map(|y| (x0..x0 + w).map(move |x| (y * W + x) as usize)).filter(|&i| self.tiles[i].open()).fold(f32::MAX, |g, i| g.min(self.ground[i]));
+            let low = (y0..y0 + h).flat_map(|y| (x0..x0 + w).map(move |x| (y * W + x) as usize)).filter(|&i| self.tiles[i].open()).fold(f32::MAX, |g, i| g.smaller(self.ground[i]));
             for y in y0..y0 + h { for x in x0..x0 + w {
                 let i = (y * self.w + x) as usize;
                 if !self.tiles[i].open() { continue; }
@@ -336,7 +338,7 @@ impl Floor {
     /// A round tower on the high ground, that can be seen from nearly everywhere and is always north.
     fn build_tower(&mut self) {
         for y in 12..=22 { for x in 51..=61 {
-            let d = (x as f32 - 56.).hypot(y as f32 - 17.);
+            let d = (x as f32 - 56.).hypotenuse(y as f32 - 17.);
             let i = (y * self.w + x) as usize;
             if d >= 4.6 { continue; }
             if !self.tiles[i].open() { self.plot(x, y, Spot::Foothills, TOWER_H, SKY); }
@@ -350,7 +352,7 @@ impl Floor {
     fn roads(&mut self) {
         let roads: [&[(f32, f32)]; 4] = [&[(56., 22.), (55., 29.), (47., 36.), (44., 43.), (43.5, 50.), (46., 59.), (55., 61.), (58., 63.), (66., 62.), (71., 69.), (79., 68.5), (86., 71.), (86.5, 73.5), (91., 73.5)], &[(86.5, 73.5), (87., 78.), (91., 82.)], &[(66., 62.), (69., 55.), (71., 46.), (72., 38.), (80., 34.), (93.5, 35.5)], &[(43.5, 50.), (34., 51.), (24., 47.), (14., 50.)]];
         for (a, b) in roads.iter().flat_map(|r| r.windows(2)).map(|p| (p[0], p[1])) {
-            let n = ((b.0 - a.0).hypot(b.1 - a.1) * 3.) as i32;
+            let n = ((b.0 - a.0).hypotenuse(b.1 - a.1) * 3.) as i32;
             for k in 0..=n {
                 let t = k as f32 / n as f32;
                 let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
@@ -383,7 +385,7 @@ impl Floor {
         for i in 0..self.tiles.len() {
             if self.tiles[i] != Tile::Wall { continue; }
             let (x, y) = (i as i32 % self.w, i as i32 / self.w);
-            for (a, b) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { let (x, y) = (x + a, y + b); if x >= 0 && y >= 0 && x < self.w && y < self.h { let j = (y * self.w + x) as usize; if self.tiles[j].open() { self.ground[i] = self.ground[i].min(self.ground[j]); } } }
+            for (a, b) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { let (x, y) = (x + a, y + b); if x >= 0 && y >= 0 && x < self.w && y < self.h { let j = (y * self.w + x) as usize; if self.tiles[j].open() { self.ground[i] = self.ground[i].smaller(self.ground[j]); } } }
         }
     }
 
@@ -409,15 +411,15 @@ impl Floor {
     /// A lantern here and there beside the southern road, never on it. Last of all, so that nothing older gets another number.
     fn light_roads(&mut self) {
         for (x, y) in LANTERNS {
-            let free = |f: &Floor, x: f32, y: f32| { let i = f.idx(x, y); f.tiles[i] == Tile::Floor && f.flags[i] == 0 && f.under_sky(x, y) && !f.things.iter().any(|t| (t.x - x).hypot(t.y - y) < 0.8) };
+            let free = |f: &Floor, x: f32, y: f32| { let i = f.idx(x, y); f.tiles[i] == Tile::Floor && f.flags[i] == 0 && f.under_sky(x, y) && !f.things.iter().any(|t| (t.x - x).hypotenuse(t.y - y) < 0.8) };
             let path = |f: &Floor, x: f32, y: f32| f.soil_at(x, y) == Soil::Path;
             let mut best: Option<(f32, f32, f32, f32)> = None;
             for b in -8..=8 { for a in -8..=8 {
                 let (px, py) = (x.floor() + a as f32 + 0.5, y.floor() + b as f32 + 0.5);
                 if path(self, px, py) || !free(self, px, py) { continue; }
                 let Some((dx, dy)) = [(1., 0.), (0., 1.), (-1., 0.), (0., -1.)].into_iter().find(|d| path(self, px + d.0, py + d.1)) else { continue };
-                let far = (px - x).hypot(py - y);
-                if best.is_none_or(|b| far < b.0) { best = Some((far, px, py, f32::atan2(dy, dx))); }
+                let far = (px - x).hypotenuse(py - y);
+                if best.is_none_or(|b| far < b.0) { best = Some((far, px, py, Same::arctangent2(dy, dx))); }
             } }
             if let Some((_, px, py, face)) = best { let room = self.room_of(px, py).max(0) as usize; self.add_thing(ThingKind::Lamppost, px, py, room).face = face; }
         }
@@ -427,7 +429,7 @@ impl Floor {
     fn measure(&mut self) {
         for r in &mut self.rooms {
             let mut b = (i32::MAX, i32::MAX, 0, 0);
-            for i in (0..self.tiles.len()).filter(|&i| self.room_at[i] == r.id as i16) { let (x, y) = (i as i32 % self.w, i as i32 / self.w); b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y)); }
+            for i in (0..self.tiles.len()).filter(|&i| self.room_at[i] == r.id as i16) { let (x, y) = (i as i32 % self.w, i as i32 / self.w); b = (b.0.smaller(x), b.1.smaller(y), b.2.larger(x), b.3.larger(y)); }
             (r.x, r.y, r.w, r.h) = (b.0, b.1, b.2 - b.0 + 1, b.3 - b.1 + 1);
         }
     }

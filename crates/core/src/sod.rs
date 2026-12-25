@@ -4,6 +4,8 @@
 //!
 //! Whoever draws the land, sets a foot on it or strikes it asks here. How high a lump stands is for the eye: feet go by `Floor::ground_at`.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::green::{Sort, Tuft};
 use crate::land::{SUNK, Soil, dice, lumps, rise};
 use crate::map::{Floor, Tile};
@@ -39,7 +41,7 @@ impl Lying {
     /// How much of it there is over a point, 0 at its edge and 1 in the middle.
     fn over(&self, u: f32, v: f32) -> f32 {
         let (a, b) = (u - self.at.0, v - self.at.1);
-        1. - ((a * self.turn.0 + b * self.turn.1) / self.size.0).powi(2) - ((b * self.turn.0 - a * self.turn.1) / self.size.1).powi(2)
+        1. - ((a * self.turn.0 + b * self.turn.1) / self.size.0).raised(2) - ((b * self.turn.0 - a * self.turn.1) / self.size.1).raised(2)
     }
 }
 
@@ -99,7 +101,7 @@ impl<'a> Here<'a> {
         let on = |a: i32, b: i32| a >= 0 && b >= 0 && a < f.w && b < f.h;
         let damp = f.damp_round(tufts, x, y);
         let water = (-WET_FROM..=WET_FROM).flat_map(|b| (-WET_FROM..=WET_FROM).map(move |a| (x + a, y + b))).filter(|p| on(p.0, p.1)).map(|p| (p.1 * f.w + p.0) as usize)
-            .filter(|j| f.tiles[*j] == Tile::Water).map(|j| f.ground[j] - SUNK).reduce(f32::max);
+            .filter(|j| f.tiles[*j] == Tile::Water).map(|j| f.ground[j] - SUNK).reduce(Alike::larger);
         let mut h = Here { f, tufts, x, y, i, seed: f.seed ^ 0x50d, lies, damp, water, stones: vec![] };
         // Those that reach in from beside it as well.
         for b in -1..=1 { for a in -1..=1 { if on(x + a, y + b) { h.lie(x + a, y + b); } } }
@@ -116,7 +118,7 @@ impl<'a> Here<'a> {
             // Few are large.
             let long = LEAST + (most - LEAST) * d(1) * d(1);
             let a = d(2) * std::f32::consts::PI;
-            self.stones.push(Lying { at: ((x as f32 + d(3)) * LUMPS as f32, (y as f32 + d(4)) * LUMPS as f32), size: (long, long * (0.55 + 0.4 * d(5))), turn: (a.cos(), a.sin()), high: (long * (0.9 + 0.8 * d(6))).min(HIGHEST), tone: 1. + 4. * d(7) });
+            self.stones.push(Lying { at: ((x as f32 + d(3)) * LUMPS as f32, (y as f32 + d(4)) * LUMPS as f32), size: (long, long * (0.55 + 0.4 * d(5))), turn: (a.cosine(), a.sine()), high: (long * (0.9 + 0.8 * d(6))).smaller(HIGHEST), tone: 1. + 4. * d(7) });
         }
     }
     /// Whose ground a lump has: where two sorts meet one runs into the other, and never twice the same way.
@@ -140,13 +142,13 @@ impl<'a> Here<'a> {
         let slow = |c: [f32; 4]| c[0] * (1. - a) * (1. - b) + c[1] * a * (1. - b) + c[2] * (1. - a) * b + c[3] * a * b;
         // What lies low by water has it in it, as high as it climbs.
         let soaked = self.water.map_or(0., |w| (1. - (z - w) / CLIMBS).clamp(0., 1.));
-        let damp = slow(self.damp).max(soaked);
+        let damp = slow(self.damp).larger(soaked);
         let tell = |is: Is, high: f32, tone: f32, damp: f32| Lump { is, high: high.round().clamp(-12., 24.) as i8, tone: tone.round().clamp(0., 7.) as u8, damp: (damp * 15.).round().clamp(0., 15.) as u8 };
         // Under water there is sand, in banks, and nothing is rooted in it.
         if self.f.tiles[self.i] == Tile::Water { return tell(Is::Sand, 24. * (lumps(self.seed ^ 6, u, v, 11.) - 0.5) + 3. * (fine - 0.5), 3. + 2.4 * (fine - 0.5), 1.); }
         // A stone hides whatever is under it.
-        if let Some((s, k)) = self.stones.iter().map(|s| (s, s.over(u as f32 + 0.5, v as f32 + 0.5) + (fine - 0.5) * 0.25)).filter(|s| s.1 > 0.).max_by(|a, b| (a.1 * a.0.high).total_cmp(&(b.1 * b.0.high))) {
-            return tell(Is::Stone, s.high * k.min(1.).sqrt(), s.tone + 1.5 * k + 1.2 * (fine - 0.5), soaked);
+        if let Some((s, k)) = self.stones.iter().map(|s| (s, s.over(u as f32 + 0.5, v as f32 + 0.5) + (fine - 0.5) * 0.25)).filter(|s| s.1 > 0.).max_by(|a, b| (a.1 * a.0.high).against(&(b.1 * b.0.high))) {
+            return tell(Is::Stone, s.high * k.smaller(1.).sqrt(), s.tone + 1.5 * k + 1.2 * (fine - 0.5), soaked);
         }
         let bed = (soil == Soil::Rock).then(|| self.rock(u, v, z, fine));
         if let Some(l) = bed.filter(|l| l.is == Is::Stone) { return l; }
@@ -158,13 +160,13 @@ impl<'a> Here<'a> {
             Soil::Shore => {
                 // The wind laid it in ripples, and where water comes over it they are gone.
                 let bent = u as f32 * 0.35 + v as f32 + 7. * lumps(self.seed ^ 3, u, v, 14.);
-                let wave = (bent * std::f32::consts::TAU / RIPPLE).sin() * (1. - soaked);
+                let wave = (bent * std::f32::consts::TAU / RIPPLE).sine() * (1. - soaked);
                 tell(Is::Sand, 2. + 1.6 * wave, 3.6 + 1.6 * wave + 2.4 * (fine - 0.5), soaked)
             }
             Soil::Bed => {
                 // Two rows to a tile, turned up by hand, with a furrow between them that keeps the wet.
-                let ridge = 0.5 - 0.5 * (part((v as f32 + 0.5) / ROW) * std::f32::consts::TAU).cos();
-                tell(Is::Earth, -4. + 12. * ridge + 3. * (crumb - 0.5) * 2., 1. + 2.6 * ridge + 2.4 * (crumb - 0.5) + (fine - 0.5), (damp + 0.45 * (1. - ridge)).min(1.))
+                let ridge = 0.5 - 0.5 * (part((v as f32 + 0.5) / ROW) * std::f32::consts::TAU).cosine();
+                tell(Is::Earth, -4. + 12. * ridge + 3. * (crumb - 0.5) * 2., 1. + 2.6 * ridge + 2.4 * (crumb - 0.5) + (fine - 0.5), (damp + 0.45 * (1. - ridge)).smaller(1.))
             }
             _ => {
                 // Feet have pressed a path hard and pale, and earth nobody walks on is loose and dark.
@@ -184,7 +186,7 @@ impl<'a> Here<'a> {
         for b in -1..=1 { for a in -1..=1 {
             let (p, q) = (p + a, q + b);
             let d = |s: u32| dice(self.seed ^ s, p, q);
-            let far = (((p as f32 + d(30)) * TUSSOCK as f32 - u as f32 - 0.5).powi(2) + ((q as f32 + d(31)) * TUSSOCK as f32 - v as f32 - 0.5).powi(2)) / (0.6 + 0.8 * d(32));
+            let far = (((p as f32 + d(30)) * TUSSOCK as f32 - u as f32 - 0.5).raised(2) + ((q as f32 + d(31)) * TUSSOCK as f32 - v as f32 - 0.5).raised(2)) / (0.6 + 0.8 * d(32));
             if far < near { (near, own) = (far, d(33)); }
         } }
         let out = near.sqrt() / TUSSOCK as f32;
@@ -197,7 +199,7 @@ impl<'a> Here<'a> {
         let edge = out + 0.3 * (fine - 0.5) + 0.35 * (own - 0.5);
         if edge < cover {
             if t.burnt > BLACK { return Some((Is::Black, 1. + 2. * fine, 3. * fine)); }
-            let k = (1. - out).max(0.);
+            let k = (1. - out).larger(0.);
             return Some((is, 2. + 7. * k * (0.6 + 0.4 * own), 1.2 + 3.6 * k + 2. * (own - 0.5) + 2.2 * (fine - 0.5)));
         }
         (soil == Soil::Wood && edge < cover + LITTERS).then(|| (Is::Litter, 1. + 3. * own, 7. * own * 0.6 + 3. * fine))
@@ -223,7 +225,7 @@ impl<'a> Here<'a> {
         let (bed, down) = (bent.floor() as i32, part(bent));
         // Each bed has cracked its own two ways.
         let turn = dice(s ^ 43, bed, 0) * std::f32::consts::PI;
-        let (c, n) = (turn.cos(), turn.sin());
+        let (c, n) = (turn.cosine(), turn.sine());
         let wob = 5. * (lumps(s ^ 44, u, v, 12.) - 0.5);
         let (a, b) = (u as f32 * c + v as f32 * n + wob, v as f32 * c - u as f32 * n + wob);
         let (long, broad) = (BLOCK.0 + BLOCK.1 * dice(s ^ 45, bed, 1), BLOCK.0 + BLOCK.1 * dice(s ^ 45, bed, 2));
@@ -232,13 +234,13 @@ impl<'a> Here<'a> {
         let nth = (a / long).floor() as i32;
         let block = (nth.wrapping_mul(7919) ^ bed.wrapping_mul(104_729), row);
         let own = dice(s ^ 47, block.0, block.1);
-        let side = |k: f32, size: f32| { let k = part(k / size) * size; k.min(size - k) };
-        let edge = side(a, long).min(side(b, broad));
+        let side = |k: f32, size: f32| { let k = part(k / size) * size; k.smaller(size - k) };
+        let edge = side(a, long).smaller(side(b, broad));
         // Not every crack gapes.
         let gapes = 0.4 + 1.3 * dice(s ^ 48, row, bed) * own;
         let tone = 1.6 + 3. * dice(s ^ 49, bed, 3) + 2. * (own - 0.5) + 1.6 * (lumps(s ^ 50, u, v, 5.) - 0.5) + 0.9 * (fine - 0.5);
         if edge < gapes - 0.5 && own > 0.35 { return Lump { is: Is::Earth, high: -6, tone: (1. + 2. * fine) as u8, damp: 9 }; }
-        let high = 3. * (own - 0.5) + 7. * down - 2. * (1.5 - edge).max(0.) + 1.5 * (fine - 0.5);
+        let high = 3. * (own - 0.5) + 7. * down - 2. * (1.5 - edge).larger(0.) + 1.5 * (fine - 0.5);
         Lump { is: Is::Stone, high: high.round() as i8, tone: tone.round().clamp(0., 7.) as u8, damp: 0 }
     }
 }
@@ -248,7 +250,7 @@ impl World {
     pub fn sod_at(&self, x: f32, y: f32) -> Option<Lump> {
         let (tx, ty) = (x.floor() as i32, y.floor() as i32);
         if tx < 0 || ty < 0 || tx >= self.floor.w || ty >= self.floor.h || !self.floor.grown(self.floor.idx(x, y)) { return None; }
-        let k = |v: f32| ((part(v) * LUMPS as f32) as i32).min(LUMPS - 1);
+        let k = |v: f32| ((part(v) * LUMPS as f32) as i32).smaller(LUMPS - 1);
         Some(Here::of(&self.floor, &self.green.tufts, tx, ty).lump(k(x), k(y)))
     }
 }

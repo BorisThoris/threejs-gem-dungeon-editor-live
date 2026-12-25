@@ -1,6 +1,8 @@
 //! What gets through a stuff of the sound that meets it. It goes by how thick it is, and what is high is lost first. One row
 //! each, beside `swallows`, which says what a face gives back.
 
+use crate::same::Same;
+use crate::same::Alike;
 use crate::Stuff;
 use crate::swallows::Bands;
 
@@ -21,7 +23,7 @@ impl Stuff {
     }
     /// The share that gets through so many tiles of it. The first of it takes the most: a leaf of a tenth takes a third of what a
     /// whole tile does.
-    pub fn lets(self, thick: f32) -> Bands { let k = thick.max(0.).sqrt(); self.muffles().map(|m| (-m * k).exp()) }
+    pub fn lets(self, thick: f32) -> Bands { let k = thick.larger(0.).sqrt(); self.muffles().map(|m| (-m * k).exponential()) }
 }
 
 #[cfg(test)]

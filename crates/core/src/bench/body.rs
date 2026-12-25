@@ -2,6 +2,7 @@
 //! a sheet that the game reads. The sheet's own text is all there is to it, and the World has that; a row that is turned
 //! writes a line of it.
 
+use gem_matter::same::Same;
 use super::{Done, Leaf, turn};
 use crate::inspect::What;
 use crate::kept::{BIOMES, KEPT, VOICES};
@@ -105,7 +106,7 @@ impl Body {
         let (mut pose, mut spare) = (vec![], Default::default());
         m.stand(1., &mut pose, &mut spare);
         let p = gem_matter::plan(Figure::Draft);
-        let i = (0..p.slots.len()).filter(|i| m.body.skin.get(*i).is_none_or(|s| s.held)).min_by(|a, b| { let far = |i: usize| (pose[p.slots[i].part as usize].put(p.slots[i].at) - l.at).len(); far(*a).total_cmp(&far(*b)) }).ok_or("There is nothing left of it")?;
+        let i = (0..p.slots.len()).filter(|i| m.body.skin.get(*i).is_none_or(|s| s.held)).min_by(|a, b| { let far = |i: usize| (pose[p.slots[i].part as usize].put(p.slots[i].at) - l.at).len(); far(*a).against(&far(*b)) }).ok_or("There is nothing left of it")?;
         Ok((p.slots[i].zone, sheet::of(Figure::Draft).expect("it is a sheet").spots()[i]))
     }
 }

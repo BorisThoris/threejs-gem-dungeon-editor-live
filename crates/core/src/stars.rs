@@ -2,6 +2,8 @@
 //! star to be seen. On some nights one comes down, by the seed and the number of the night: hot stone and iron, that burns the
 //! ground black and does with water what anything hot does. Nothing here says what it is worth, or that it is brittle.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::Body;
 use crate::map::Tile;
 use crate::nights::Night;
@@ -102,8 +104,8 @@ impl World {
         let aside = to.cross(V(0., 0., 1.)).norm();
         let up = aside.cross(to);
         let (a, far) = (d(1) * TAU, 0.35 + d(2) * 0.6);
-        let from = to * far.cos() + (aside * a.cos() + up * a.sin()) * far.sin();
-        let from = V(from.0, from.1, from.2.max(0.12));
+        let from = to * far.cosine() + (aside * a.cosine() + up * a.sine()) * far.sine();
+        let from = V(from.0, from.1, from.2.larger(0.12));
         self.stars.lights.push(Falling { from: norm(from), to: norm(to), t: 0., bright: 0.35 + 0.65 * d(3) * d(3), real: false });
         self.stars.lasts.push(SEEN.0 + SEEN.1 * d(4));
     }
@@ -114,8 +116,8 @@ impl World {
             let (i, g) = (f.idx(x, y), f.ground_at(x, y));
             self.sky.over(i) && f.tiles[i] == Tile::Floor && !matches!(f.soil_at(x, y), crate::land::Soil::Built | crate::land::Soil::Path)
                 && (-1..=1).all(|a| (-1..=1).all(|b| { let (x, y) = (x + a as f32, y + b as f32); f.tile(x, y).open() && (f.ground_at(x, y) - g).abs() < 0.4 }))
-                && f.things.iter().all(|t| t.gone || (t.x - x).hypot(t.y - y) > ROOM)
-                && (self.player.x - x).hypot(self.player.y - y) > OFF
+                && f.things.iter().all(|t| t.gone || (t.x - x).hypotenuse(t.y - y) > ROOM)
+                && (self.player.x - x).hypotenuse(self.player.y - y) > OFF
         })
     }
     /// It is on its way: a light like the others at first, only that it does not go out.
@@ -133,7 +135,7 @@ impl World {
         let k = 1. - t / COMES;
         // Out of the empty place, as the lights go into it.
         let e = self.empty_sky();
-        let l = e[0].hypot(e[1]).max(0.1);
+        let l = e[0].hypotenuse(e[1]).larger(0.1);
         Some((x + e[0] / l * FROM.0 * k, y + e[1] / l * FROM.0 * k, FROM.1 * k + 0.17, t / COMES))
     }
     fn star_falls(&mut self) {

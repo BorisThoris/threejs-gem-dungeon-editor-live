@@ -2,6 +2,7 @@
 //! rows; nothing else says what iron is. A row never changes while the game runs: what happens to one grain (its heat,
 //! whether it is held) is kept with the grain.
 
+use crate::same::Alike;
 use crate::Stuff;
 
 /// How a stuff that runs behaves once it is on the floor.
@@ -81,10 +82,10 @@ pub fn degrees(heat: u8) -> f32 { AIR + heat as f32 * 4. }
 pub fn acts(s: Stuff, heat: u8) -> Stuff { if heat >= SEARING { Stuff::Ember } else { s } }
 /// What a colour is when it is this hot, dull red to orange, and how much light it gives, 0 to 255. `grain.wgsl` says the same.
 pub fn shines(rgb: [u8; 3], heat: u8) -> Option<([u8; 3], u8)> {
-    let k = heat.min(ALIGHT).checked_sub(SHINES)? as f32 / (ALIGHT - SHINES) as f32;
+    let k = heat.smaller(ALIGHT).checked_sub(SHINES)? as f32 / (ALIGHT - SHINES) as f32;
     let (a, b, u) = if k < 0.5 { ([96., 22., 16.], [204., 52., 18.], k * 2.) } else { ([204., 52., 18.], [255., 136., 40.], k * 2. - 1.) };
     // Its own light and dark still show in it.
-    let lit = (0.3 + 1.4 * rgb.iter().map(|c| *c as f32).sum::<f32>() / 765.).min(1.1);
+    let lit = (0.3 + 1.4 * rgb.iter().map(|c| *c as f32).sum::<f32>() / 765.).smaller(1.1);
     Some((std::array::from_fn(|i| { let (was, hot) = (rgb[i] as f32, (a[i] + (b[i] - a[i]) * u) * lit); (was + (hot - was) * (0.4 + 0.6 * k)) as u8 }), (20. + 80. * k) as u8))
 }
 
@@ -114,7 +115,7 @@ pub struct Row {
 
 impl Row {
     /// The light of a free grain of it, 0 to 255, `t` seconds after it came to rest or, in the air, after it broke off.
-    pub fn gleam(&self, t: f32) -> u8 { if self.gleams > 0. { self.glow.max((GLEAM * (1. - t / self.gleams).clamp(0., 1.)) as u8) } else { self.glow } }
+    pub fn gleam(&self, t: f32) -> u8 { if self.gleams > 0. { self.glow.larger((GLEAM * (1. - t / self.gleams).clamp(0., 1.)) as u8) } else { self.glow } }
 }
 /// How brightly a splinter gleams at first, 0 to 255: less than ether does.
 const GLEAM: f32 = 150.;

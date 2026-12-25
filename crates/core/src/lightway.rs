@@ -3,6 +3,8 @@
 //! in the rules; `passes` in `common.wgsl` is the same one for the eye. Furniture and bodies are not in the way here: who
 //! cares about those asks `nav::clear` as well.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::land::{SEA, SKY};
 use crate::map::*;
 use crate::smoke::airs;
@@ -44,7 +46,7 @@ impl World {
     fn mist_takes(&self, i: usize, z: f32) -> f32 {
         if !self.misty() { return 0.; }
         let on = self.floor.ground[i];
-        MIST * self.sky.mist * (-MIST_THINS.0 * (z - on - MIST_DEEP).max(0.) - MIST_THINS.1 * (on - SEA).max(0.)).exp()
+        MIST * self.sky.mist * (-MIST_THINS.0 * (z - on - MIST_DEEP).larger(0.) - MIST_THINS.1 * (on - SEA).larger(0.)).exponential()
     }
     /// Whether the air hides the player's face from somebody's eyes. It is what the player has before them on the same way, parted
     /// about them as in the picture (`parted` in `common.wgsl`), but that the picture always leaves a trace of who stands there
@@ -52,10 +54,10 @@ impl World {
     pub fn air_hides(&self, face: (f32, f32, f32), eyes: (f32, f32, f32)) -> bool {
         if !self.smoke.any && !self.misty() && self.smoke.billows.is_empty() { return false; }
         let (a, b) = (V(face.0, face.1, face.2), V(eyes.0, eyes.1, eyes.2));
-        let far = (b.0 - a.0).hypot(b.1 - a.1);
+        let far = (b.0 - a.0).hypotenuse(b.1 - a.1);
         if far <= VEIL_NEAR { return false; }
         let n = (far * 2.).ceil();
-        let (each, most) = (far / n, -(1. - VEIL).ln());
+        let (each, most) = (far / n, -(1. - VEIL).logarithm());
         let mut took = self.billows_hide(a, b);
         if took >= most { return true; }
         for k in 0..n as i32 {
@@ -77,12 +79,12 @@ impl World {
         let first = |p: f32, d: f32| if d.abs() <= 1e-6 { f32::INFINITY } else { (if d > 0. { p.floor() + 1. - p } else { p - p.floor() }) / d.abs() };
         let (mut nx, mut ny, ix, iy) = (first(from.0, way.0), first(from.1, way.1), each(way.0), each(way.1));
         let mut took = [0f32; 3];
-        let end = |t: f32, meets, took: [f32; 3]| Lightway { end: from + way * t, meets, left: took.map(|v| (-v).exp()) };
+        let end = |t: f32, meets, took: [f32; 3]| Lightway { end: from + way * t, meets, left: took.map(|v| (-v).exponential()) };
         let mut t = 0.;
         loop {
             if x < 0 || y < 0 || x >= f.w || y >= f.h { return end(t, Meets::Nothing, took); }
             let i = (y * f.w + x) as usize;
-            let out = nx.min(ny).min(far);
+            let out = nx.smaller(ny).smaller(far);
             let z = from.2 + way.2 * t;
             if f.flags[i] & OPAQUE != 0 {
                 // A wall of the land has a top; one below goes up to the roof.
@@ -92,11 +94,11 @@ impl World {
             } else {
                 // The side of a step in the ground is a wall to whoever comes at it from below.
                 if t > 0. && z < f.ground[i] - 1e-3 { return end(t, Meets::Wall, took); }
-                let down = if way.2 < 0. { t + (f.ground[i] - z).min(0.) / way.2 } else { f32::INFINITY };
+                let down = if way.2 < 0. { t + (f.ground[i] - z).smaller(0.) / way.2 } else { f32::INFINITY };
                 let roofed = f.ceil[i] < SKY;
                 if roofed && t > 0. && z > f.ceil[i] + 1e-3 { return end(t, Meets::Roof, took); }
-                let up = if roofed && way.2 > 0. { t + (f.ceil[i] - z).max(0.) / way.2 } else { f32::INFINITY };
-                let stop = out.min(down).min(up);
+                let up = if roofed && way.2 > 0. { t + (f.ceil[i] - z).larger(0.) / way.2 } else { f32::INFINITY };
+                let stop = out.smaller(down).smaller(up);
                 let takes = self.air_takes(i, z + way.2 * (stop - t) * 0.5);
                 for (a, b) in took.iter_mut().zip(takes) { *a += b * (stop - t); }
                 if down < out && down <= up { return end(down, Meets::Ground, took); }
