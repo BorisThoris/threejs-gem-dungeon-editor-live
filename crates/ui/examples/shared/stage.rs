@@ -108,6 +108,8 @@ pub fn scenes() -> Vec<Scene> {
     let mut v = vec![
         s("title", None, false, vec![down()]),
         s("friends", None, false, vec![]),
+        s("house", None, false, vec![down(), down(), ok()]),
+        s("house_address", None, false, vec![down(), down(), ok(), right(), ok(), at(|p| p.digit = Some(1)), at(|p| p.digit = Some(9)), at(|p| p.digit = Some(11)), at(|p| p.digit = Some(12))]),
         s("friends_down", Some(base()), true, vec![]),
         s("choose", None, false, vec![down(), ok()]),
         Scene { device: Device::Pad, ..s("choose_pilgrim", None, false, vec![down(), ok(), right(), right(), right()]) },
@@ -411,6 +413,7 @@ pub fn play(ui: &mut Ui, sc: &mut Scene, w: f32, h: f32, out: &mut UiFrame, mut 
     if let Some(t) = sc.toast { ui.say(t); }
     ui.kept = "The Rootwater Works, 2 lives".into();
     if sc.name.starts_with("forge") { ui.open_forge(); }
+    ui.friends.can = sc.name.starts_with("house");
     if sc.name.starts_with("friends") {
         let mate = |name: &str, k: usize, is, leads, me| Mate { name: name.into(), delver: gem_core::Delver::ALL[k], is, leads, me };
         ui.friends = Friends { can: true, asks: true, mates: vec![mate("Ann", 0, Is::Here, true, true), mate("Bo of the long and winding stair", 1, Is::Here, false, false), mate("Cy", 0, Is::Coming, false, false)], ..Friends::default() };

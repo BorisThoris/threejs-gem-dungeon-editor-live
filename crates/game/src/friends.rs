@@ -4,7 +4,8 @@
 use crate::game::{Ask, Game};
 use crate::platform::{Desk, Join, Told, Why};
 use gem_link::session::Me;
-use gem_link::udp::{self, Udp};
+use gem_link::tuning::DOOR;
+use gem_link::udp::Udp;
 use gem_link::{SEATS, dice, relay, rules};
 use gem_ui::Party;
 
@@ -12,12 +13,15 @@ use gem_ui::Party;
 const LEADS: &str = "leads";
 /// What a player is known by again who has fallen out.
 const KEY: &str = "friend";
+/// Whose address was typed last. It is most often the same again.
+const TYPED: &str = "friend-at";
 const NO_LINE: &str = "There is no way to Steam's relays from here just now.";
 
 #[derive(Default)]
 pub struct Friends { /// `--local`: parties on this machine alone, without a shop. For trying things out.
     local: bool, /// There is a lobby, or one has been asked for.
-    within: bool, led: Option<u64> }
+    within: bool, led: Option<u64>, /// Somebody at an address is being called.
+    calls: bool, begun: bool }
 
 fn says(why: &Why) -> String {
     match why {
@@ -31,9 +35,14 @@ impl Friends {
     /// Once a frame, after the desk's, with what was told there.
     pub fn frame(&mut self, told: &[Told], desk: &mut Desk, g: &mut Game) {
         g.ui.friends.asks = desk.place.can_invite();
-        g.ui.friends.can = self.local || g.ui.friends.asks || g.party.is_some();
+        // There always is one: where no shop is, two machines at home still find each other.
+        g.ui.friends.can = true;
+        if !std::mem::replace(&mut self.begun, true) { g.ui.friends.typed = g.store().get(TYPED).trim().chars().filter(|c| c.is_ascii_digit() || ".:".contains(*c)).take(gem_ui::ADDRESS).collect(); }
+        if self.calls && g.ui.friends.mates.len() > 1 { self.calls = false; g.ui.friends.note.clear(); }
         for a in g.asks.clone() { if let Ask::Party(p) = a { match p {
             Party::Open => if g.party.is_none() && !self.within { self.opens(desk, g); },
+            Party::Host => if g.party.is_none() { self.at_home(g); },
+            Party::Go => { let to = g.ui.friends.typed.clone(); self.goes_to(&to, g); }
             Party::Invite => desk.place.invite(),
             Party::As(d) => g.go_as(d),
             Party::Begin => g.go_down(None),
@@ -54,10 +63,7 @@ impl Friends {
                 g.ui.show_friends();
                 match to {
                     Join::Lobby(l) => { (self.within, g.ui.friends.note) = (true, "On the way to them.".into()); desk.place.enter(*l); }
-                    Join::Address(a) => match (Udp::find(a).filter(|p| udp::here(*p)), Udp::at("127.0.0.1:0")) {
-                        (Some(to), Ok(line)) => g.joins(me("Guest", dice()), Box::new(line), Some(to)),
-                        _ => g.ui.friends.note = "Without Steam only a game on this same machine can be joined.".into(),
-                    },
+                    Join::Address(a) => self.goes_to(a, g),
                 }
             }
             _ => {}
@@ -73,10 +79,29 @@ impl Friends {
     fn opens(&mut self, desk: &mut Desk, g: &mut Game) {
         g.ui.friends.note.clear();
         if desk.place.can_invite() { self.within = true; return desk.place.open(SEATS as u8); }
-        if !self.local { g.ui.friends.note = says(&Why::Nobody); return; }
-        match Udp::at("127.0.0.1:0").and_then(|l| Ok((l.me()?, l))) {
-            Ok((at, line)) => { g.joins(me("Host", dice()), Box::new(line), None); g.ui.friends.note = format!("Start another game here with --join {at}"); g.asks.push(Ask::Print(format!("party: at {at}"))); }
-            Err(e) => g.ui.friends.note = e.to_string(),
+        if self.local { self.at_home(g); }
+    }
+    /// Opens a door in this machine, for the house and nobody else. Only ever because the player has asked for it.
+    fn at_home(&mut self, g: &mut Game) {
+        match if self.local { Udp::at("127.0.0.1:0") } else { Udp::at_home() } {
+            Ok(line) => {
+                let at = line.typed();
+                g.joins(me("Host", key(g)), Box::new(line), None);
+                g.ui.friends.note = match &at { Some(at) => format!("Your friend types {at}"), None => format!("Your friend types the address of this PC, which its network settings say, and :{DOOR}") };
+                if let Some(at) = at { g.asks.push(Ask::Print(format!("party: at {at}"))); }
+            }
+            Err(e) => g.ui.friends.note = format!("This PC opens no door: {e}"),
+        }
+    }
+    fn goes_to(&mut self, at: &str, g: &mut Game) {
+        let Some(to) = Udp::find(at) else { g.ui.friends.note = "That is no address in this house. It looks like 192.168.1.7".into(); return };
+        match Udp::to(to) {
+            Ok(line) => {
+                g.store().put(TYPED, at.trim());
+                g.joins(me("Guest", key(g)), Box::new(line), Some(to));
+                (self.calls, g.ui.friends.note) = (true, format!("Calling {}. If nobody answers, the other PC may be asking whether the game is allowed in the network.", at.trim()));
+            }
+            Err(e) => g.ui.friends.note = format!("This PC opens no door: {e}"),
         }
     }
     /// In the lobby: now the line to whoever is in it.
@@ -85,11 +110,12 @@ impl Friends {
         g.hangs_up();
         self.led = None;
         let Some(line) = desk.place.line(desk.guests.clone()) else { self.leaves(desk); g.ui.friends.note = NO_LINE.into(); return };
-        let key = g.store().get(KEY).trim().parse().ok().unwrap_or_else(|| { let n = dice(); g.store().put(KEY, &n.to_string()); n });
         let name = desk.place.name(desk.place.me());
-        g.joins(me(if name.is_empty() { "Somebody" } else { &name }, key), line, to.map(relay::peer));
+        g.joins(me(if name.is_empty() { "Somebody" } else { &name }, key(g)), line, to.map(relay::peer));
         g.ui.show_friends();
     }
     fn leaves(&mut self, desk: &mut Desk) { if self.within { desk.place.leave(); } (self.within, self.led) = (false, None); }
 }
+/// By this a player who has fallen out is known again.
+fn key(g: &Game) -> u64 { g.store().get(KEY).trim().parse().ok().unwrap_or_else(|| { let n = dice(); g.store().put(KEY, &n.to_string()); n }) }
 fn me(name: &str, key: u64) -> Me { Me { name: name.into(), delver: Default::default(), key, rules: rules(), dice: dice() } }

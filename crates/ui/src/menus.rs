@@ -232,6 +232,7 @@ impl Ui {
         if !tall { pen.line(say, Al::Mid, Delver::ALL[self.choose.who].info().blurb, TEXT, On::Shade); }
     }
     fn type_seed(&mut self, d: u8) {
+        if d > 10 { return; }
         if d == 10 { self.choose.seed.pop(); }
         else if self.choose.seed.len() < 9 { self.choose.seed.push((b'0' + d.min(9)) as char); self.nav.sounds.push(0); }
         else { self.nav.sounds.push(3); }

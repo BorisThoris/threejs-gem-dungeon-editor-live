@@ -22,10 +22,11 @@ fn turn(m: &mut Machine<Together>, bot: &mut Mate, now: f64) {
 }
 fn whole(r: &Rig<Together>) { for m in &r.all { assert!(!m.told.iter().any(|t| matches!(t, Told::Parted { .. } | Told::Out(_))), "{} {:?}", m.n, m.told); } }
 
-/// All of them go to the same step, and there every sum of their worlds is the same.
+/// All of them go to the same step, and there every sum of their worlds is the same. The clock stops there: were they all silent for
+/// some seconds, each would take the others for gone.
 fn alike(r: &mut Rig<Together>, bots: &mut [Mate]) {
     let most = r.all.iter().map(|m| m.s.at()).max().unwrap();
-    for _ in 0..5000 { r.now += 1.; for m in &mut r.all { if m.s.at() < most { turn(m, &mut bots[m.n as usize], r.now); } else { m.due = r.now; } } }
+    for _ in 0..5000 { if r.all.iter().all(|m| m.s.at() >= most) { break; } r.now += 1.; for m in &mut r.all { if m.s.at() < most { turn(m, &mut bots[m.n as usize], r.now); } else { m.due = r.now; } } }
     let all: Vec<_> = r.all.iter().map(|m| (m.s.at(), m.world.as_ref().unwrap().sums())).collect();
     assert!(all.iter().all(|a| *a == all[0]), "{all:?}");
 }
@@ -47,9 +48,8 @@ fn two_machines_have_one_dungeon_and_a_third_comes_into_it() {
     let was = r.all[0].waited;
     run(&mut r, &mut bots, 12.);
     println!("the others stood still for {} of {} steps, {:?}", r.all[0].waited - was, 12 * 60, r.all[0].told);
-    // All of it takes a while to get there. If that is longer than the rest wait, they go on, and the one it is for comes back to them.
     assert!(r.all[1].told.iter().any(|t| matches!(t, Told::Parted { .. })), "it was not seen: {:?}", r.all[1].told);
-    assert!([Told::Mended(1), Told::Back(1)].iter().any(|t| r.all[0].was_told(t)), "{:?}", r.all[0].told);
+    assert!(r.all[0].was_told(&Told::Mended(1)), "{:?}", r.all[0].told);
     assert!(r.all_play());
     alike(&mut r, &mut bots);
 }

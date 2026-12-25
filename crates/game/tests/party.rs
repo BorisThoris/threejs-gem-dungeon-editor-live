@@ -106,8 +106,8 @@ fn who_sends_somebody_away_or_cannot_be_reached_says_why() {
     for _ in 0..3 { b.frame(None); }
     assert!(b.g.world.is_none() && b.g.ui.friends_open());
     assert!(b.g.party.is_none() && b.g.ui.friends.note.contains("over"), "{:?}", b.g.ui.friends);
-    // An address is only for this machine: what arrives from outside cannot make the program call anywhere.
-    for far in ["203.0.113.5:7000", "example.com:80", "", "127.0.0.1"] {
+    // An address is only ever one in the same house: what arrives from outside cannot make the program call anywhere else.
+    for far in ["203.0.113.5:7000", "example.com:80", "", "127.0.0.1.1"] {
         town.tell(to, Told::Asked(Join::Address(far.into()), None));
         for _ in 0..3 { b.frame(None); }
         assert!(b.g.party.is_none() && !b.g.ui.friends.note.is_empty(), "{far}");
@@ -128,10 +128,32 @@ fn two_programs_on_one_machine_need_no_shop() {
     both(&mut a, &mut b, 3000, |a, b| a.g.world.is_some() && b.g.world.is_some());
 }
 
-/// Without a shop and without being told so there is no way there, and nothing in the menus speaks of one.
+/// What two PCs at home do, but for the cable between them: one opens a game, and the address it says is typed at the other.
 #[test]
-fn whoever_is_alone_sees_nothing_of_it() {
-    let mut a = Seat::new(Alone::nobody(None), &[]);
+fn a_typed_address_leads_to_the_other() {
+    let (mut a, mut b) = (Seat::new(Alone::nobody(None), &["--local"]), Seat::new(Alone::nobody(None), &[]));
+    a.frame(Some(Action::Party(Party::Host)));
     a.frame(None);
-    assert!(!a.g.ui.friends.can);
+    assert!(a.g.party.is_some());
+    b.frame(None);
+    b.g.ui.friends.typed = "8.8.8.8".into();
+    b.frame(Some(Action::Party(Party::Go)));
+    b.frame(None);
+    assert!(b.g.party.is_none() && b.g.ui.friends.note.contains("no address in this house"));
+    let at = a.g.ui.friends.note.rsplit(' ').next().map(String::from).unwrap_or_default();
+    b.g.ui.friends.typed = at.clone();
+    b.frame(Some(Action::Party(Party::Go)));
+    both(&mut a, &mut b, 600, |a, b| a.here() == 2 && b.here() == 2);
+    assert!(b.g.ui.friends.note.is_empty(), "nobody is being called any more");
+    a.frame(Some(Action::Party(Party::Begin)));
+    both(&mut a, &mut b, 3000, |a, b| a.g.world.is_some() && b.g.world.is_some());
+}
+
+/// Without a shop the page has two ways, and nothing is opened or called until one of them is chosen.
+#[test]
+fn whoever_is_alone_opens_no_door_by_looking() {
+    let mut a = Seat::new(Alone::nobody(None), &[]);
+    a.frame(Some(Action::Party(Party::Open)));
+    for _ in 0..3 { a.frame(None); }
+    assert!(a.g.ui.friends.can && !a.g.ui.friends.asks && a.g.party.is_none());
 }
