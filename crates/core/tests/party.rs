@@ -368,7 +368,8 @@ fn two_get_through_an_arena_a_quarter_of_a_second_late() {
         let outer = ((r.w.min(r.h) + 2) as f32 / 2.).max(5.);
         w.arena = Some(gem_core::Arena { x: t.x, y: t.y, from: w.time + ARENA_WINDUP, until: w.time + ARENA_WINDUP + ARENA_S, angle: (other.1 - t.y).atan2(other.0 - t.x), arms: ARENA_ARMS, inner: 0.9, outer, room: t.room as i32 });
         let (mut bots, mut late) = ([Mate::new(true), Mate::new(false)], std::collections::VecDeque::from(vec![[REST; 2]; 15]));
-        while w.arena.is_some() {
+        // With nobody left the arms stand still.
+        while w.arena.is_some() && w.phase == Phase::Play {
             late.push_back([0, 1].map(|k| w.by(k, |w| bots[k].play(w))));
             w.step_party(&late.pop_front().unwrap());
         }
