@@ -103,6 +103,8 @@ impl<'a> Lay<'a> {
     /// The stones that reach over a tile, and what one sees of them. None for one of another room.
     pub fn beds(&self, x: i32, y: i32) -> Vec<Bed> { let t = self.turn([x, y]); if self.level(t).is_none() { vec![] } else if self.roof { self.overhead(t) } else { self.floor(t) } }
     pub fn seen(&self, x: i32, y: i32) -> Vec<Grain> { page(&self.beds(x, y), x, y) }
+    /// Whose way of building it is.
+    pub fn look(&self) -> Biome { self.look }
     /// Whether a tile was laid by whoever laid this.
     pub fn has(&self, x: i32, y: i32) -> bool { self.level(self.turn([x, y])).is_some() }
     /// How feet go here. Worked out when somebody first asks.
@@ -473,8 +475,8 @@ fn board(b: &Bed, one: &One, u: i32, v: i32) -> Grain {
     let near = (x + TILE / 2).div_euclid(TILE) * TILE;
     let at = |k: i32| if near == 0 { NAIL } else if near == long { long - 1 - NAIL } else { near + within(hash(b.id as i32, near, k, 93), 3) - 1 };
     if (0..2).any(|k| x == at(k) && y == (1 + 2 * k) * broad / 4) { return Grain { high: (b.up + (b.worn == 0) as i32).clamp(-LOW, HIGH) as i8, tone: b.worn as i8, of: Some((b.id, Stuff::Iron)) }; }
-    let ring = one.tone([x, y, (top - 1).div_euclid(PART)]);
-    let soft = (b.worn > 0 && ring > -3) as i32;
+    let at = [x, y, (top - 1).div_euclid(PART)];
+    let (ring, soft) = (one.tone(at), (b.worn > 0 && !one.hard(at)) as i32);
     Grain { high: (b.up + top - one.size[2] - soft).clamp(-LOW, HIGH) as i8, tone: (ring + b.worn * RUBBED) as i8, of: Some((b.id, b.of)) }
 }
 /// A grain of a face. How high it is comes of what was done to the stone: a joint all round, a rim worn round, corners off, a face

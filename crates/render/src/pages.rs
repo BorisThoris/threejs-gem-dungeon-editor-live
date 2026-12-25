@@ -89,7 +89,7 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
 
 fn of(g: &Grain, roof: bool) -> Lies {
     let high = g.high as f32 / 4.;
-    match g.of { Some((_, s)) => Lies { of: match s { Stuff::Wood if roof => Of::Oak, Stuff::Wood => Of::Wood, Stuff::Iron => Of::Iron, Stuff::Earth => Of::Earth, _ => Of::Stone }, high, tone: g.tone as f32 / 4. }, None => Lies { of: Of::Mortar, high, tone: -0.6 } }
+    match g.of { Some((_, s)) => Lies { of: match s { Stuff::Wood => Of::Wood, Stuff::Iron => Of::Iron, Stuff::Earth => Of::Earth, _ => Of::Stone }, high, tone: g.tone as f32 / 4. - if roof && s == Stuff::Wood { OVERHEAD } else { 0. } }, None => Lies { of: Of::Mortar, high, tone: -0.6 } }
 }
 
 impl Pages {
@@ -182,17 +182,18 @@ impl Pages {
     fn held(&mut self, f: &Floor, area: Area, tiles: &[(i32, i32)]) {
         let old: Vec<Hangs> = self.hangs.extract_if(.., |h| h.area == area).collect();
         let Some(lay) = tiles.iter().find_map(|t| f.laid(t.0, t.1, true)) else { return };
+        let fresh = if lay.look() == Biome::Timber { TREES } else { 0 };
         let mut seen: HashSet<([i32; 2], [i32; 2])> = HashSet::new();
         // Wedge by wedge, those that go one way on one line are one rib.
         let mut ribs: BTreeMap<(u8, i32, i32, i32), Vec<(i32, i32)>> = BTreeMap::new();
         let mut all: Vec<Hangs> = vec![];
         let known = (!area.0).then(|| self.beams.iter().find(|b| b.room == area.1 && !b.spars.is_empty())).flatten();
-        if let Some(b) = known { for s in &b.spars { crate::joists::pieces(s, area, |id| 1 + id % TREES, &mut all); } }
+        if let Some(b) = known { for s in &b.spars { crate::joists::pieces(s, area, |id| 1 + id % TREES + fresh, &mut all); } }
         for (x, y) in tiles.iter().filter(|t| self.of.contains_key(&(true, t.0, t.1))) { for b in lay.beds(*x, *y) {
             if !b.beam || known.is_some() && b.cut != Cut::Boss || !seen.insert((b.from, b.to)) { continue; }
             match b.cut {
                 Cut::Along(k) if b.of != Stuff::Wood => ribs.entry((k, b.from[1 - k as usize], b.to[1 - k as usize], b.up / 4)).or_default().push((b.from[k as usize], b.to[k as usize])),
-                _ => all.push(Hangs { from: b.from, to: b.to, deep: b.up / 4, wood: None, tree: if b.of == Stuff::Wood { 1 + b.id % TREES } else { 0 }, area, way: (b.to[1] - b.from[1] > b.to[0] - b.from[0]) as usize, ends: [false; 2], burnt: None, fresh: false }),
+                _ => all.push(Hangs { from: b.from, to: b.to, deep: b.up / 4, wood: None, tree: if b.of == Stuff::Wood { 1 + b.id % TREES + fresh } else { 0 }, area, way: (b.to[1] - b.from[1] > b.to[0] - b.from[0]) as usize, ends: [false; 2], burnt: None, fresh: false }),
             }
         } }
         for ((k, a, b, deep), mut runs) in ribs {
@@ -324,8 +325,10 @@ fn areas(f: &Floor) -> Vec<(Area, Vec<(i32, i32)>)> {
     }
     rooms.into_iter().collect()
 }
-/// Of how many trees all beams were cut.
+/// Of how many trees all beams were cut. The same once more is for carpenters' rooms, where they are not black with smoke.
 const TREES: u32 = 8;
+/// How much darker boards overhead are than those one walks on.
+const OVERHEAD: f32 = 0.6;
 /// A beam out of one of them, `lay::ROUND` grains long, each of its three faces by itself: a side, what is under it, and the other side, which goes on to the end of the cell.
 fn log(broad: i32, deep: i32, tree: u32) -> std::sync::Arc<Vec<Laid>> {
     static ALL: std::sync::Mutex<Vec<((i32, i32, u32), std::sync::Arc<Vec<Laid>>)>> = std::sync::Mutex::new(vec![]);
@@ -334,7 +337,10 @@ fn log(broad: i32, deep: i32, tree: u32) -> std::sync::Arc<Vec<Laid>> {
     let mut out = vec![];
     for (n, (wide, rows)) in [(deep, deep), (broad, broad), (deep, TILE - deep - broad)].into_iter().enumerate() {
         let half = wide as f32 / 2.;
-        let face: Vec<Lies> = (0..wide * lay::ROUND).map(|k| lay::beam(k % lay::ROUND, (k / lay::ROUND) as f32 + 0.5 - half, half, tree as i32 * 3 + n as i32)).collect();
+        let face: Vec<Lies> = (0..wide * lay::ROUND).map(|k| {
+            let g = lay::beam(k % lay::ROUND, (k / lay::ROUND) as f32 + 0.5 - half, half, (tree % TREES) as i32 * 3 + n as i32);
+            if tree < TREES { g } else { Lies { of: Of::Wood, tone: g.tone - OVERHEAD, ..g } }
+        }).collect();
         let at = |u: i32, v: i32| face[(v.clamp(0, wide - 1) * lay::ROUND + u.rem_euclid(lay::ROUND)) as usize];
         for v in 0..rows { let v = v.min(wide - 1); for u in 0..lay::ROUND { out.push(lay::seen(at(u, v), |i, j| at(u + i, v - j).high)); } }
     }
