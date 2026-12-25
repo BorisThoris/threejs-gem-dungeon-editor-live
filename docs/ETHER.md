@@ -510,8 +510,8 @@ and so do hands: somebody who hauls has them up in some three seconds, and once 
 stay. Cut the chain and they fall at once, whatever lies on the pan.
 
 **Spikes are a frame that a weight throws up.** Those that lie by one another are chained to one weight on a wall, which has four throws in
-it and is wound up by hand. A frame that is up stays up, and does nothing more to whoever stands in it, until somebody beside it shoves it
-down. Cut its chain, or let the weight run out, and it is something to walk over. Where no wall can bear a weight there is a spring under
+it and is wound up by hand. A throw is over as soon as the frame is up: it sinks again by what it weighs itself, and whoever comes later has
+its warning over again. Cut its chain, or let the weight run out, and it is something to walk over. Where no wall can bear a weight there is a spring under
 the frame, as there is under one that is set down by itself.
 
 **Beams bear.** A joist, beam or rib that is burnt, hewn or laden through breaks, and only the slabs it bore come down, after the usual warning. A pick aimed up meets the joist before the slab. (`core/src/beams.rs`)

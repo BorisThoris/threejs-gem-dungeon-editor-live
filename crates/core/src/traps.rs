@@ -66,8 +66,6 @@ impl World {
         if kind == Dart { return self.plate_step(i, me, trod); }
         let hangs = kind == Spikes && self.floor.things[i].n > 0;
         let thrown = hangs && state == 0 && trod && self.frame_thrown_by(i).is_some();
-        // The weight holds it up for as long as it hangs on that.
-        let stays = hangs && state == 2 && self.pull_ends(i).is_some();
         let t = &mut self.floor.things[i];
         t.t += DT;
         match (kind, state) {
@@ -79,7 +77,7 @@ impl World {
             // rid of them, and from under whoever stands still the spring works them loose in the end.
             (Spikes, 2) => {
                 t.on &= trod;
-                if !stays && t.t > if t.on { HOLDS } else { STAYS_UP } { (t.state, t.t, t.on) = (0, 0., false); }
+                if t.t > if t.on { HOLDS } else { STAYS_UP } { (t.state, t.t, t.on) = (0, 0., false); }
                 else if !t.on { let bit = self.trap_bites(i); self.floor.things[i].on = bit; }
             }
             // Nothing pushes these: they are there for the next to step in.

@@ -5,7 +5,7 @@
 //! holding its plate down, or by cutting its chain; it runs out; and it can be emptied, filled, wound up and set off by hand.
 //!
 //! A lever pulls for as long as it is down, and a pan (`cages`) as hard as what lies on it.
-//! A frame of spikes is thrown up by a weight at the other end of its chain, and stays up until it is shoved down or the chain is cut. What it pulls may be a bow as well, or a gate (`store`), which is up while something holds it up.
+//! A frame of spikes is thrown up by a weight at the other end of its chain, and sinks again by what it weighs itself. What it pulls may be a bow as well, or a gate (`store`), which is up while something holds it up.
 //!
 //! What pulls knows what it pulls: `n` of a plate, of a lever and of a tile of chain is two more than the next part, so that chains can meet and more
 //! than one plate let the same bow go. 0 is nothing, and 1 a plate with its wire taken out. The weight of a bow comes right after it in
@@ -40,7 +40,6 @@ pub(crate) const LAY_IN: &str = "Lay a dart in it";
 const WIND: &str = "Wind the weight up";
 const PULL: &str = "Pull the chain";
 const HAUL: &str = "Haul on the chain";
-const SHOVES: &str = "Shove the spikes down";
 const DOWN: &str = "Pull the lever";
 const UP: &str = "Push the lever back";
 
@@ -460,7 +459,6 @@ impl World {
             ThingKind::Wallbow if t.v > 0 => Some(TAKE_OUT),
             ThingKind::Sinker if t.t > 0. => Some(WIND),
             ThingKind::Lever if self.has_arm(t.id) => Some(if t.state == 1 { UP } else { DOWN }),
-            ThingKind::Spikes if t.n > 0 && t.state == 2 && !self.treads(t) => Some(SHOVES),
             // Somebody walks along it all the time: it is told of to who looks at it.
             ThingKind::Line if self.floor_ahead(crate::tuning::USE_REACH).is_some_and(|(x, y)| (x - t.x).abs() < 0.5 && (y - t.y).abs() < 0.3) => {
                 let end = &self.floor.things[self.pull_ends(t.id)?];
@@ -492,11 +490,6 @@ impl World {
                 self.noise(t.x, t.y, noise::HIT, true);
             }
             Some(HAUL) => if let Some(bars) = self.pull_ends(i) { self.floor.things[bars].v = crate::cages::HAULED; self.emit(Ev::BowDraws, t.x, t.y, 4.); }
-            Some(SHOVES) => {
-                (self.floor.things[i].state, self.floor.things[i].t, self.floor.things[i].on) = (0, 0., false);
-                self.emit(Ev::SpikesArm, t.x, t.y, 1.);
-                self.noise(t.x, t.y, noise::HIT, true);
-            }
             Some(PULL) => {
                 let Some(bow) = self.pull_ends(i) else { return };
                 (self.floor.things[bow].state, self.floor.things[bow].n) = (SLIPS, 0);
