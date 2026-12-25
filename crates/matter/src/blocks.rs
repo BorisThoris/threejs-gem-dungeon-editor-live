@@ -93,7 +93,7 @@ impl One {
                 let mut up = left.isqrt();
                 for k in 0..FACETS {
                     let (p, q) = (self.die(30 + 3 * k, 257) - 128, self.die(31 + 3 * k, 257) - 128);
-                    up = up.min(200 + self.die(32 + 3 * k, 90) - (p * a + q * b) / 128);
+                    up = up.min(200 + self.die(32 + 3 * k, 90) - (p * a + q * b) / 256);
                 }
                 if up <= 0 { return None; }
                 (h / 3 - up * h / 3 / 256, h / 3 + up * (h - h / 3) / 256)
