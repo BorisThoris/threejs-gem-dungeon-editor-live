@@ -6,6 +6,9 @@ use crate::palette::*;
 use crate::sdf::*;
 use crate::{Act, Figure, Zone};
 
+/// Radius of a stone turned to roll down a row, in tiles.
+pub const RADIUS: f32 = 0.46;
+
 /// How long an arm of the bow is, and the string from its tip to the middle. Neither ever gets longer: the arms bend as far as the
 /// string asks them to.
 const ARM: f32 = 0.33;
@@ -27,6 +30,14 @@ pub const ARM_LINKS: usize = 3;
 pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     let open = if act == Act::Open { t.clamp(0., 1.) } else { 0. };
     match f {
+        // A stone in an iron cage. The crossed bands show how fast it turns.
+        Figure::Roundstone => {
+            static STONE_FACE: Seam = Seam {
+                runs: |p| p.0.abs() > 0.09 && p.1.abs() > 0.09 && p.2.abs() > 0.09,
+                rgb: [139, 118, 97], stuff: crate::Stuff::Stone, glow: 0,
+            };
+            m.put(PLATE.up(0.6).of(crate::Stuff::Iron).seam(&STONE_FACE), Shape::Ball(v(RADIUS, RADIUS, RADIUS)), v(0., 0., RADIUS));
+        }
         // A bow of ash across an oak stock, shut into an iron plate in the wall, with a box over it for the bolts to come. `Open` is how
         // far it is drawn.
         Figure::Wallbow => {
