@@ -80,7 +80,7 @@ impl Piece {
         let pick = |k: f32| head.get(((head.len() as f32 - 1.) * k).max(0.) as usize).copied().unwrap_or(1.);
         let ends = (pick(0.03), pick(1.));
         let haft = of.iter().filter(|i| body.skin[**i].stuff == Stuff::Wood).count() * 10 > of.len();
-        let fist = if iron > BARE { (PALM / long).min(0.3) } else if haft { ends.0 * HAFT_AT } else { ends.0 * HILT_AT };
+        let fist = if holds.is_some() { crate::tuning::glands::STALK } else if iron > BARE { (PALM / long).min(0.3) } else if haft { ends.0 * HAFT_AT } else { ends.0 * HILT_AT };
         // Its flat is the way it stands out furthest from its length.
         let off = |s: V| { let r = s - butt; r - d * r.dot(d) };
         let mid = mean(&mut spots.iter().map(|s| off(*s)));

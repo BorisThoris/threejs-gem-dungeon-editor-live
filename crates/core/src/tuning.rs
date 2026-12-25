@@ -1291,6 +1291,8 @@ pub mod glands {
     pub const TURNS: f32 = 7.;
     pub const ARM: f32 = 0.45;
     pub const AGAIN: f32 = 0.5;
+    /// Where it is held, in lengths of it from its near end: by what it hung on, so that it stands over the hand.
+    pub const STALK: f32 = -0.7;
     /// How much of a blow goes on with one that is cut off.
     pub const SHAKEN: f32 = 0.4;
     /// From its middle to its skin; how near somebody it breaks on them, and how high they are for that.

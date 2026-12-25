@@ -132,12 +132,15 @@ fn it_goes_from_a_wound_to_the_floor_and_into_the_next() {
     w.lab_ill(1.);
     w.mobs[0].strip(&[gem_matter::Zone::ArmL]);
     w.mobs[0].body.leak = 150.;
-    let mut on = 0f32;
-    for _ in 0..12 { keep(&mut w, id, (9.5, 6.5), 0.25); on = on.max(deep(&w, Stuff::Venom)); }
+    let (mut on, mut open) = (0f32, None);
+    let bare = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Venom).max_by(|a, b| a.deep.total_cmp(&b.deep)).copied();
+    for _ in 0..12 { keep(&mut w, id, (9.5, 6.5), 0.25); on = on.max(deep(&w, Stuff::Venom)); if bare(&w).is_some_and(|c| c.deep >= 0.05) { open = Some(w.clone()); } }
     assert!(on > 0.3, "{on} on the floor");
     assert!(mob(&w, id).body.ill < 1. - 3. * tuning::poison::WEARS - 0.3, "bleeding cleans: {}", mob(&w, id).body.ill);
+    // The next one steps in while it lies open: ten times as much bile comes after it, and in the end may cover it.
+    let mut w = open.expect("some of it lay open");
     w.mobs.retain(|m| m.id != id);
-    let c = w.pools.cells.iter().filter(|c| c.stuff == Stuff::Venom).max_by(|a, b| a.deep.total_cmp(&b.deep)).unwrap().at;
+    let c = bare(&w).unwrap().at;
     let at = w.pools.spot(c);
     let rat = beast(&mut w, MobKind::Rat, at.0, at.1);
     keep(&mut w, rat, at, 1.);
