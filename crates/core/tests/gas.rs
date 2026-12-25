@@ -470,7 +470,7 @@ fn the_tape_knows_what_is_in_the_air() {
 }
 
 // ---------------------------------------------------------------- the room
-fn sumps() -> Vec<World> { (0..24).map(|s| World::lab_room(s * 100, Made::Sump)).collect() }
+fn sumps() -> Vec<World> { gem_asked::seeds(24).map(|s| World::lab_room(s * 100, Made::Sump)).collect() }
 fn lie(w: &World) -> (f32, f32, usize) { let m = w.floor.made.iter().find(|m| m.what == Made::Sump).unwrap(); (m.lies[0].x, m.lies[0].y, m.room) }
 /// Whether a wall that is only cracked is there. It is no way in, and tells nobody of what is behind it.
 fn cracked(w: &World, i: usize) -> bool { w.floor.doors.get(w.floor.door_at[i] as usize).is_some_and(|d| d.kind == DoorKind::Crack) }
@@ -749,6 +749,7 @@ fn the_sump_is_beaten_more_than_one_way() {
         aired += (there < was * 0.7) as i32;
     }
     println!("GAS of {tried}: {shot} set off by a shot, {hurt} of them over a sleeper, {aired} aired in 40 s");
+    if !gem_asked::all("shares of 24 sumps") { return; }
     assert!(tried >= 12 && shot * 10 >= tried * 8 && hurt * 10 >= tried * 7 && aired * 10 >= tried * 7);
 }
 

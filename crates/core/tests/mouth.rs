@@ -53,7 +53,7 @@ fn it_has_only_so_much_to_give_and_then_keeps_nothing_more() {
 
 #[test]
 fn it_hums_like_something_it_takes_and_what_it_refused_lies_before_it() {
-    for s in 0..12 {
+    for s in gem_asked::seeds(12) {
         let (mut w, c) = World::lab_secret(s, "Mouth");
         let m = w.secrets.mouth.unwrap();
         assert!(m.likes.takes(m.like));

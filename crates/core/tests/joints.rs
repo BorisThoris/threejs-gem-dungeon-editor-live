@@ -22,7 +22,7 @@ const FACE: [f32; 3] = [7.05, 8.5, 1.2];
 fn a_touched_wall_is_as_old_as_it_was() {
     let (mut some, mut wide, mut worst) = (0, 0, 0f32);
     let (mut took, mut tiles) = (std::time::Duration::ZERO, 0);
-    for n in 0..6 {
+    for n in gem_asked::seeds(6) {
         let mut w = World::new(seed(n), Delver::ALL[0]);
         let f = &w.floor;
         let may: Vec<(i32, i32)> = (0..f.tiles.len()).map(|i| (i as i32 % f.w, i as i32 / f.w)).filter(|p| w.wall_gives(p.0, p.1) && SIDES.iter().any(|s| f.tile((p.0 + s.0) as f32 + 0.5, (p.1 + s.1) as f32 + 0.5).open())).step_by(23).collect();
@@ -45,7 +45,8 @@ fn a_touched_wall_is_as_old_as_it_was() {
         }
     }
     println!("{some} joints kept, {wide} of them open; {:.0} us to keep a tile", took.as_secs_f64() * 1e6 / tiles as f64);
-    assert!(worst < 1e-3 && some > 2000 && wide > 50, "{worst} {some} {wide}");
+    assert!(worst < 1e-3, "{worst}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(some > 2000 && wide > 50, "{some} {wide}"); }
 }
 
 /// Where the joints are open a stone comes out sooner than where they are not, and it is that stone.

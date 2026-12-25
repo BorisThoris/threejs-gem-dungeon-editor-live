@@ -22,7 +22,7 @@ fn state(w: &World, i: usize) -> u8 { w.floor.things[i].state }
 #[test]
 fn there_is_some_and_nothing_is_ever_behind_it() {
     let (mut some, mut floors) = (0, 0);
-    for n in 0..EACH { for depth in 1..=FLOORS {
+    for n in gem_asked::seeds(EACH) { for depth in 1..=FLOORS {
         let w = floor(n * 7919 + 3, depth);
         let all = slabs(&w);
         floors += 1;
@@ -43,7 +43,7 @@ fn there_is_some_and_nothing_is_ever_behind_it() {
         let now = g.reachable(false);
         for i in 0..was.len() { assert!(!was[i] || now[i] || all.iter().any(|(_, x, y)| f.idx(*x, *y) == i), "seed {} floor {depth}", w.seed); }
     } }
-    assert!(some * 2 > floors, "{some} of {floors}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(some * 2 > floors, "{some} of {floors}"); }
 }
 
 #[test]
@@ -194,7 +194,7 @@ fn nonsense_in_a_save_does_no_harm() {
 #[test]
 fn there_is_a_way_on_from_wherever_one_lands() {
     let mut fell = 0;
-    for n in 0..EACH {
+    for n in gem_asked::seeds(EACH) {
         let mut w = World::new(n * 104_729 + 11, Delver::ALL[0]);
         while w.depth < FLOORS {
             let Some((_, x, y)) = slabs(&w).first().copied() else { break };
@@ -212,14 +212,14 @@ fn there_is_a_way_on_from_wherever_one_lands() {
             w.audit().unwrap();
         }
     }
-    assert!(fell > EACH, "{fell} falls");
+    if gem_asked::all("how many there are of all the seeds") { assert!(fell > EACH, "{fell} falls"); }
 }
 
 /// A fall is no way round the door: what it asked is asked below, as far as the floor there and the purse have it.
 #[test]
 fn what_was_not_paid_is_owed_below_and_can_be_paid() {
     let mut capped = 0;
-    for n in 0..EACH { for gems in [0, 3, 12] {
+    for n in gem_asked::seeds(EACH) { for gems in [0, 3, 12] {
         let mut w = floor(n * 6151 + 5, 1);
         let Some((_, x, y)) = slabs(&w).first().copied() else { continue };
         let asked = w.toll;
@@ -287,7 +287,7 @@ fn it_bears_what_was_laid_on_it() {
         goes
     }).collect();
     let mut laid = vec![];
-    for n in 0..EACH * 2 { for depth in 1..FLOORS {
+    for n in gem_asked::seeds(EACH * 2) { for depth in 1..FLOORS {
         let mut w = floor(n * 7919 + 3, depth);
         let all = slabs(&w);
         let f = &w.floor;
@@ -299,5 +299,6 @@ fn it_bears_what_was_laid_on_it() {
         laid.extend(on);
     } }
     println!("too heavy for it: {heavy:?}; laid on it: {laid:?}");
-    assert!(!heavy.is_empty() && laid.len() > 10 && !laid.iter().any(|i| heavy.contains(i)), "{heavy:?} {laid:?}");
+    assert!(!heavy.is_empty() && !laid.iter().any(|i| heavy.contains(i)), "{heavy:?} {laid:?}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(laid.len() > 10, "{laid:?}"); }
 }

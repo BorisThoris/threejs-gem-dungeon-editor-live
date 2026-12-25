@@ -66,7 +66,7 @@ fn the_wheel_floods_the_hollow_and_it_drains() {
 /// What lay in other rooms before is no news, and does not talk over the warning.
 #[test]
 fn the_warning_is_heard_out() {
-    for what in [Made::Sluice, Made::Slagvault] { for n in 0..20 {
+    for what in [Made::Sluice, Made::Slagvault] { for n in gem_asked::seeds(20) {
         let mut w = World::lab_room(n * 100 + 5, what);
         w.mobs.clear();
         let g = gate(&w);
@@ -140,7 +140,7 @@ fn slag_goes_hard_where_it_is_met_and_bears_a_foot() {
 #[test]
 fn the_way_on_is_never_shut_and_no_lock_is_passed() {
     let (mut floors, mut gates, mut longest, mut spilt) = (0, 0, 0f32, 0f32);
-    for n in 0..160 { for depth in 1..=tuning::FLOORS {
+    for n in gem_asked::seeds(160) { for depth in 1..=tuning::FLOORS {
         let f = Floor::generate(seed(n), depth, Options::default());
         let Some(m) = f.made.iter().find(|m| m.what.sinks()).cloned() else { continue };
         floors += 1;
@@ -180,7 +180,8 @@ fn the_way_on_is_never_shut_and_no_lock_is_passed() {
         balanced(&w);
     } }
     println!("{floors} floors, {gates} gates; the stair was behind something hot for {longest} s at the most");
-    assert!(floors > 20 && spilt < 1., "{floors} floors, {spilt} lost");
+    assert!(spilt < 1., "{floors} floors, {spilt} lost");
+    if gem_asked::all("how many there are of all the seeds") { assert!(floors > 20, "{floors}"); }
 }
 
 /// There is lower ground in the room than the gate's, and what is behind it goes there: most of the water, and as much of the

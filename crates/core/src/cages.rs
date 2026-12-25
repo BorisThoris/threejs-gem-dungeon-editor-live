@@ -98,11 +98,11 @@ impl World {
         let i = id(p.0, p.1);
         let r = f.room_at[i];
         if !way[i] || r < 0 || f.tiles[i] != Tile::Floor || f.ceil[i] - f.ground[i] < DOOR_H { return false; }
-        if f.rooms[r as usize].kind != RoomKind::Normal || f.made_of(r as usize).is_some() || !self.cage_bare(p) { return false; }
+        if f.rooms[r as usize].kind != RoomKind::Normal || f.made_of(r as usize).is_some() { return false; }
         let (a, b) = ((p.0 - d.0, p.1 - d.1), (p.0 - 2 * d.0, p.1 - 2 * d.1));
         // The front of it is open where the room is.
         let stone = |q: (i32, i32)| (-1..=1).all(|y| (-1..=1).all(|x| { let (x, y) = (q.0 + x, q.1 + y); (d.0 != 0 && x == p.0 || d.1 != 0 && y == p.1 || !f.tiles[id(x, y)].open()) && f.door_at[id(x, y)] < 0 }));
-        if !stone(a) || !stone(b) { return false; }
+        if !stone(a) || !stone(b) || !self.cage_bare(p) { return false; }
         let near = |x: i32, y: i32, far: i32| [a, b].iter().any(|q| (q.0 - x).abs().larger((q.1 - y).abs()) <= far);
         let (cx, cy) = mid(a);
         f.doors.iter().all(|d| { let c = d.center(); (c.0 - cx).hypotenuse(c.1 - cy) > 2.8 })

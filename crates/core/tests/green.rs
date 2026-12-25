@@ -19,7 +19,7 @@ fn before_a_tree(seed: u32, room: std::ops::Range<i32>) -> (World, usize) {
 
 #[test]
 fn a_wood_stands_with_room_to_walk_in_it() {
-    for seed in 0..6 {
+    for seed in gem_asked::seeds(6) {
         let w = World::lab_grove(seed, FAIR);
         let trees: Vec<_> = w.floor.things.iter().filter(|t| is_tree(t.kind)).collect();
         assert!((12..=64).contains(&trees.len()), "{} trees", trees.len());

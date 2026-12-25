@@ -16,7 +16,7 @@ fn walls(f: &map::Floor, every: usize) -> Vec<(i32, i32)> { (0..f.tiles.len()).f
 #[test]
 fn the_first_blow_changes_nothing_but_what_it_struck() {
     let mut n = 0;
-    for s in 0..12 {
+    for s in gem_asked::seeds(12) {
         let mut w = World::new(seed(s), Delver::ALL[0]);
         for (x, y) in walls(&w.floor, 37) {
             if w.floor.walls.at(x, y).is_some() { continue; }
@@ -38,12 +38,12 @@ fn the_first_blow_changes_nothing_but_what_it_struck() {
             n += 1;
         }
     }
-    assert!(n > 100, "{n}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(n > 100, "{n}"); }
 }
 
 #[test]
 fn pieces_fill_their_tile_and_know_their_neighbours() {
-    for s in 0..6 {
+    for s in gem_asked::seeds(6) {
         let w = World::new(seed(s), Delver::ALL[0]);
         for (x, y) in walls(&w.floor, 23) {
             let t = own(&w.floor, x, y);
@@ -131,7 +131,7 @@ fn every_place_has_an_answer() {
 #[test]
 fn a_floor_laid_at_once_has_the_stones_of_every_tile() {
     let (mut one, mut all) = (std::time::Duration::ZERO, std::time::Duration::MAX);
-    for s in 0..12 { for depth in 1..=6 {
+    for s in gem_asked::seeds(12) { for depth in 1..=6 {
         let w = World::lab_on(map::Floor::generate(seed(s), depth, map::Options::default()));
         let f = &w.floor;
         let clock = std::time::Instant::now();
@@ -150,7 +150,7 @@ fn a_floor_laid_at_once_has_the_stones_of_every_tile() {
 #[test]
 fn stones_fill_a_wall_and_break_their_joints() {
     let (mut upright, mut through, mut pieces, mut tiles, mut most, mut took) = (0, 0, 0, 0, 0, 0.);
-    for s in 0..8 { for depth in 1..=3 {
+    for s in gem_asked::seeds(8) { for depth in 1..=3 {
         let w = World::lab_on(map::Floor::generate(seed(s), depth, map::Options::default()));
         let f = &w.floor;
         let clock = std::time::Instant::now();
@@ -179,7 +179,7 @@ fn stones_fill_a_wall_and_break_their_joints() {
         }
     } }
     println!("{pieces} stones in {tiles} tiles, {:.1} each and {most} at most; {through} of {upright} upright joints go on; {:.0} microseconds a tile", pieces as f64 / tiles as f64, took * 1e6 / tiles as f64);
-    assert!(through * 20 < upright, "{through} of {upright}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(through * 20 < upright, "{through} of {upright}"); }
 }
 
 /// Flags and roofs answer as walls do: they fill their floor, every joint is told of from both sides, the ground begins under them and
@@ -187,7 +187,7 @@ fn stones_fill_a_wall_and_break_their_joints() {
 #[test]
 fn floors_and_roofs_are_pieces_too() {
     let (mut flags, mut over, mut joints, mut tiles, mut took) = (0, 0, 0, 0, 0.);
-    for s in 0..6 {
+    for s in gem_asked::seeds(6) {
         let w = World::lab_on(map::Floor::generate(seed(s), 1 + s % 3, map::Options::default()));
         let f = &w.floor;
         for i in (0..f.tiles.len()).filter(|i| f.tiles[*i].open()).step_by(29) {
@@ -240,5 +240,5 @@ fn floors_and_roofs_are_pieces_too() {
         }
     }
     println!("{flags} flags and {over} pieces overhead, {joints} joints, in {tiles} tiles; {:.0} microseconds a tile", took * 1e6 / tiles as f64);
-    assert!(flags > 100 && over > 100);
+    if gem_asked::all("how many there are of all the seeds") { assert!(flags > 100 && over > 100); }
 }
