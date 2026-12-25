@@ -89,6 +89,7 @@ impl Hud {
             let text = match e.kind {
                 // Somebody at work, and no fight.
                 Ev::Clang if w.mobs.iter().any(|m| m.kind == gem_core::map::MobKind::Smith && (m.x - e.x).hypot(m.y - e.y) < 1.5 && m.mode == gem_core::Mode::Kneel) => "a hammer on an anvil",
+                Ev::BowDraws if (e.x - w.player.x).hypot(e.y - w.player.y) < 0.1 => if e.n == 2. { "your bowstring snaps forward" } else { "the winch clicks" },
                 Ev::Toll if e.n < 0.5 => "a hum, low, in the stone",
                 Ev::Gulp if e.n < 0.5 => "the wall, spitting something out",
                 Ev::ComesApart => match gem_matter::Stuff::ALL.get(e.n as usize).map(|s| s.breaks()) { _ if e.n as usize == gem_matter::Stuff::Bone as usize => "bone breaking", Some(Breaks::Blocks) => "stone breaking", Some(Breaks::Splinters) => "wood breaking", Some(Breaks::Shatters) => "something shattering", _ => text },
@@ -107,14 +108,14 @@ impl Hud {
 /// A button on the pad, by its name on the glyph.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PadButton { A, B, X, Y, Lb, Rb, Lt, Rt, Up, Right, Down, Left, Start, Back, LeftStick, RightStick, LeftClick, /// The right stick pressed, and kept down.
-    RightHold }
+    RightHold, YHold, BackHold }
 /// The pad layout every prompt assumes; the shell reads its pad through this too, so the two cannot disagree.
 /// Not binds: Start pauses, and a click of the right stick opens the map. In menus A accepts and B goes back.
 pub fn pad_button(b: Bind) -> PadButton {
     use PadButton::*;
     match b {
         Bind::Up | Bind::Down | Bind::Left | Bind::Right => LeftStick, Bind::Use => A, Bind::Attack => Rt, Bind::Shove => Lt, Bind::Lamp => X, Bind::Bar => B, Bind::Mark => RightHold, Bind::Power => Rb,
-        Bind::Sprint => Lb, Bind::DropKey => LeftClick, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y,
+        Bind::Sprint => Lb, Bind::DropKey => LeftClick, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y, Bind::Heavy => YHold, Bind::Quick => BackHold,
     }
 }
 
@@ -145,7 +146,10 @@ pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f3
 /// How much of a swing or a shove is still to recover, 1 to 0.
 pub fn recovering(w: &World, shove: bool) -> f32 {
     let p = &w.player;
-    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY * p.wounds.soreness()) } else { (p.ready_at - w.time, p.gear.bound.takes(p.weapon, p.holds(), p.wounds.slowness())) };
+    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY * p.wounds.soreness()) } else {
+        let delay = if p.arms.heavy || p.arms.quick { let (a, b) = p.swing_times(); a + b * p.wounds.slowness() } else { p.gear.bound.takes(p.weapon, &p.working_arm(), p.wounds.slowness()) };
+        (p.ready_at - w.time, delay)
+    };
     (left / full).clamp(0., 1.)
 }
 /// Where the corner map sits.
@@ -204,6 +208,30 @@ impl Ui {
             pen.text(x + 44., y, &format!("{}s", left.ceil() as i32), TEXT, On::World);
             bar(pen, r(x + 12., y + 9., 50., 4.), left / full, c);
             y += 17.;
+        }
+        if ctx.panel.is_none() {
+            let hint = if self.practice { format!("Practice. Pause to return.  {}", w.arms_hint()) } else if p.arms.beat == 0 && w.outfitter() { "Outfits in the satchel".to_owned() } else { w.arms_hint() };
+            // The compass and notices own the middle. Below the compass a long name wraps beside the notice.
+            let side = if tall { 98. } else { ((ctx.w - 320.) * 0.5).max(corner(ctx).w + if touch { 40. } else { 12. }) - 15. };
+            let made = p.loot.get(p.weapon);
+            if let Some(m) = made {
+                let name = m.name(p.weapon);
+                let wide = (ctx.w * 0.5 - 82.).floor();
+                let width = if y + pen.height(&name, wide) < 29. { wide } else { side };
+                let h = pen.height(&name, width);
+                if y + h < (ctx.h * 0.33).min(111.) {
+                    pen.para(r(x, y, width, h), Al::Left, &name, if m.awake(p) { TEAL } else { GOLD }, On::Strip);
+                    y += h + 3.;
+                }
+            }
+            let width = if made.is_some() { side } else { (ctx.w * 0.42).floor() };
+            let h = pen.height(&hint, width);
+            if h > 0. && y + h < (ctx.h * 0.33).min(111.) {
+                let key = if w.outfitter() && made.is_none() { bind_glyph(pen, ctx, s, Bind::Inventory, x, y - 2., true) } else { 0. };
+                let gap = if key > 0. { key + 5. } else { 0. };
+                pen.para(r(x + gap, y, width, h), Al::Left, &hint, PALE, On::Strip);
+                y += h + 3.;
+            }
         }
         // The inspector stands under that, and what is said in the middle keeps clear of it.
         let aside = ctx.panel.as_ref().filter(|_| !tall).map_or(0., |p| inspect::wide(ctx, p, touch) + 12.);

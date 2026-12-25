@@ -83,7 +83,7 @@ impl Game {
         if let Some(w) = &self.world {
             if playing && self.bot.is_none() && w.player.act != Act::Dead { turn(&mut self.view, hands.look); }
             if playing && self.bot.is_none() && hands.input.use_ && w.bench_asks().is_some() { self.pending = Input::default(); self.paused = true; self.ui.open_forge(); }
-            else { self.pending = pressed(w, &self.view, &self.pending, hands, playing); }
+            else { self.pending = pressed(w, &self.view, &self.pending, hands, playing, self.settings.assist); }
         }
         p.now += dt as f64 * 1000.;
         p.owed = (p.owed + dt * p.session.pace()).min(BEHIND.max(dt));

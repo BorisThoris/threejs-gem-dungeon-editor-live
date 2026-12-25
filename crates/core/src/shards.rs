@@ -1347,6 +1347,10 @@ impl World {
         let mut l = self.lost.swap_remove(k);
         let Some(s) = l.shard.take() else { return self.lost.push(l) };
         let f = l.figure;
+        if f == Figure::Bell && damage > 0 && crate::works::rings(&l.body) {
+            self.emit(Ev::Toll, l.at.0, l.at.1, 1.);
+            self.noise(l.at.0, l.at.1, crate::tuning::noise::BOMB, true);
+        }
         let share = (damage as f32 * bites(l.figure, l.body.skin.len() as f32) / l.body.left.max(1) as f32).smaller(1.);
         self.sim.pose.clone_from(&l.parts);
         let push = V(angle.cosine(), angle.sine(), 0.);

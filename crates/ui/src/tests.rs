@@ -354,8 +354,8 @@ fn fingers_find_their_buttons_and_only_in_play() {
             assert!(t.x >= -4. && t.y >= 0. && t.x + t.w <= w + 4. && t.y + t.h <= h + 4., "{t:?} at {w}x{h}");
             if !matches!(t.what, Touch::Stick | Touch::Look) { assert_eq!(ui.touch_at(t.x + t.w / 2., t.y + t.h / 2.), Some(t.what), "{w}x{h}"); }
         }
-        // A stick, the view, eight buttons, the map with three beside it, the belt, and the count of keys while there is one.
-        assert_eq!(all.len(), 19);
+        // A stick, the view, ten buttons, the map with three beside it, the belt, and the count of keys while there is one.
+        assert_eq!(all.len(), 21);
         // No two that are pressed lie over each other, and all of them are on the glass.
         let zone = |t: &TouchRegion| matches!(t.what, Touch::Stick | Touch::Look);
         for (i, a) in all.iter().enumerate().filter(|a| !zone(a.1)) {
@@ -867,4 +867,122 @@ fn an_open_satchel_is_not_covered_by_the_prompt() {
         let bad = faults("the satchel's prompt", sw, sh, &ui.log, &out);
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     } }
+}
+
+#[test]
+fn entrance_shows_practice_and_an_outfit_before_anything_is_spent() {
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("satchel");
+    sc.world = Some(World::new(11, Delver::Vagrant));
+    assert!(sc.world.as_ref().unwrap().outfitter());
+    let mut ui = Ui::new(&atlas);
+    let mut out = UiFrame::default();
+    stage::play(&mut ui, &mut sc, 480., 270., &mut out, |_, _| {});
+    ui.nav.focus = 29;
+    let mut s = sc.settings.clone();
+    let mut key = |ui: &mut Ui, press| ui.frame(&Ctx { press, dt: 0.1, ..ctx(&sc, 480., 270.) }, &mut s, &mut out).into_iter().filter(|a| !matches!(a, Action::Sound(_))).collect::<Vec<_>>();
+    assert!(key(&mut ui, stage::ok()).is_empty());
+    assert!(key(&mut ui, Press::default()).is_empty());
+    assert_eq!(ui.selected, 20);
+    assert!(ui.nav.all().iter().any(|(id, _, b)| *id == 250 && b.h >= 17.));
+    assert!(key(&mut ui, stage::right()).is_empty());
+    assert!((40..58).contains(&ui.selected));
+    assert!(key(&mut ui, Press { left: true, ..Default::default() }).is_empty());
+    assert_eq!(ui.selected, 250);
+    assert!(key(&mut ui, stage::down()).is_empty());
+    assert_eq!(ui.selected, 20);
+    assert!(key(&mut ui, stage::ok()).is_empty());
+    assert_eq!(key(&mut ui, stage::ok()), vec![Action::Bench(20)]);
+    assert!(key(&mut ui, stage::up()).is_empty());
+    assert!(key(&mut ui, stage::ok()).is_empty());
+    assert_eq!(key(&mut ui, stage::ok()), vec![Action::Practice]);
+}
+
+#[test]
+fn armory_fits_and_only_apply_spends_a_step() {
+    let (atlas, _) = stage::atlas();
+    let mut bad = vec![];
+    for (w, h) in SIZES { for device in [Device::Keyboard, Device::Pad, Device::Touch] {
+        let mut sc = scene("satchel");
+        let mut ui = Ui::new(&atlas);
+        ui.finger = finger(h);
+        let mut out = UiFrame::default();
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        sc.device = device;
+        let mut s = sc.settings.clone();
+        ui.open(crate::ui::Screen::Armory);
+        let p = &mut sc.world.as_mut().unwrap().player;
+        p.loot.put(p.weapon, gem_core::make::Make::roll(123, 6, p.weapon));
+        p.loot.offer = Some((Weapon::Greatsword, gem_core::make::Make::roll(543, 8, Weapon::Greatsword)));
+        for id in [1, 6, 7, 14, 15, 16, 40 + Weapon::Greatsword as u32, 60, 300, 100, 108, 109, 110, 112, 113, 1] {
+            ui.nav.focus = id;
+            for _ in 0..3 {
+                ui.log = Log::default();
+                let acts = ui.frame(&Ctx { dt: 0.1, ..ctx(&sc, w, h) }, &mut s, &mut out);
+                assert!(!acts.iter().any(|a| matches!(a, Action::Bench(_))));
+            }
+            if id == 108 {
+                assert!(ui.log.lines.iter().any(|l| l.2.contains("Reach")));
+                assert!(!ui.nav.all().iter().any(|(id, _, _)| *id == 401));
+            }
+            bad.extend(faults("armory", w, h, &ui.log, &out));
+        }
+        let mut choose = || ui.frame(&Ctx { press: stage::ok(), ..ctx(&sc, w, h) }, &mut s, &mut out).into_iter().filter(|a| !matches!(a, Action::Sound(_))).collect::<Vec<_>>();
+        assert!(choose().is_empty());
+        assert_eq!(choose(), vec![Action::Bench(1)]);
+    } }
+    bad.sort();
+    bad.dedup();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn the_whole_rack_fits_the_strip() {
+    let (atlas, _) = stage::atlas();
+    let mut bad = vec![];
+    for (w, h) in SIZES {
+        let mut ui = Ui::new(&atlas);
+        let mut sc = scene("hud_touch");
+        let mut out = UiFrame::default();
+        let mut s = sc.settings.clone();
+        let rack: Vec<_> = Weapon::ALL.iter().copied().filter(|a| *a != Weapon::Found).collect();
+        sc.world.as_mut().unwrap().player.weapons = rack.clone();
+        for a in rack {
+            let p = &mut sc.world.as_mut().unwrap().player;
+            p.weapon = a;
+            p.loot.put(a, gem_core::make::Make::roll(635, 8, a));
+            p.arms.arrows = u8::MAX;
+            p.arms.loaded = 2;
+            p.arms.draw = 0.75;
+            ui.log = Log::default();
+            ui.frame(&Ctx { dt: 0.1, ..ctx(&sc, w, h) }, &mut s, &mut out);
+            bad.extend(faults(a.info().name, w, h, &ui.log, &out));
+        }
+    }
+    bad.sort();
+    bad.dedup();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn the_handbook_only_lists_patterns_that_were_learned() {
+    let (atlas, _) = stage::atlas();
+    for (w, h) in SIZES {
+        let mut sc = scene("handbook");
+        let mut ui = Ui::new(&atlas);
+        let mut out = UiFrame::default();
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        ui.nav.focus = 903;
+        let mut s = sc.settings.clone();
+        for learned in [0, 1, u16::MAX] {
+            sc.records.learnt.patterns = learned;
+            ui.log = Log::default();
+            ui.frame(&Ctx { press: stage::ok(), ..ctx(&sc, w, h) }, &mut s, &mut out);
+            let bad = faults("patterns", w, h, &ui.log, &out);
+            assert!(bad.is_empty(), "{}", bad.join("\n"));
+            let count = ui.nav.all().iter().filter(|(id, _, _)| *id < 100).count();
+            assert_eq!(count, learned.count_ones() as usize);
+            assert_eq!(ui.log.lines.iter().any(|l| l.2.contains("Unbutton")), learned != 0);
+        }
+    }
 }

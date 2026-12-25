@@ -5,6 +5,11 @@ mod test_costs;
 
 pub mod ahead;
 pub mod aid;
+pub mod arsenal;
+pub mod make;
+pub mod loot;
+mod works;
+pub mod devices;
 pub mod answers;
 pub mod appetite;
 pub mod bench;

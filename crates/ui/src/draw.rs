@@ -98,6 +98,12 @@ impl<'a> Pen<'a> {
     pub fn icon_tint(&mut self, i: Icon, x: f32, y: f32, tint: Color) { let c = self.sheet.icon(i); self.cut(c, x - 1., y - 1., tint); }
     pub fn icon_size(&self, i: Icon) -> (f32, f32) { let c = self.sheet.icon(i); (c.w as f32 - 2., c.h as f32 - 2.) }
     pub fn icon_mid(&mut self, i: Icon, at: R, tint: Color) { let (w, h) = self.icon_size(i); let b = at.center(w, h); self.icon_tint(i, b.x, b.y, tint); }
+    /// The whole silhouette in the little rack, including the end of the haft.
+    pub fn thumbnail(&mut self, s: Rect, at: R, tint: Color) {
+        let (w, h) = (s.w.max(1) as f32, s.h.max(1) as f32);
+        let k = (at.w / w).min(at.h / h);
+        self.quad(at.center((w * k).round().max(1.), (h * k).round().max(1.)), [s.x as f32, s.y as f32, w, h], tint, Tex::Atlas);
+    }
     /// A real sprite, one to one, standing with its anchor at (x, y).
     pub fn sprite(&mut self, s: Rect, x: f32, y: f32, tint: Color) {
         self.quad(r(x - s.ax as f32, y - s.ay as f32, s.w as f32, s.h as f32), [s.x as f32, s.y as f32, s.w as f32, s.h as f32], tint, Tex::Atlas);

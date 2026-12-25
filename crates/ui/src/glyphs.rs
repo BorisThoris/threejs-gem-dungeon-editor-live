@@ -36,7 +36,7 @@ impl PadKind {
             (Lb, Nintendo) => "L", (Rb, Nintendo) => "R", (Lt, Nintendo) => "ZL", (Rt, Nintendo) => "ZR",
             (Lb, _) => "L1", (Rb, _) => "R1", (Lt, _) => "L2", (Rt, _) => "R2",
             (LeftStick, _) => "L", (RightStick, _) => "R", (LeftClick, _) => "L3", (RightHold, _) => "R3",
-            (Up | Right | Down | Left | Start | Back, _) => return None,
+            (Up | Right | Down | Left | Start | Back | YHold | BackHold, _) => return None,
         })
     }
 }
@@ -74,6 +74,7 @@ pub fn pad_glyph(pen: &mut Pen, x: f32, y: f32, b: PadButton) -> f32 {
             pen.text(x + ((17. - pen.width(l)) / 2.).ceil(), y + 2., l, WHITE, On::Bare);
             if b == RightHold { pen.text(x + 20., y + 2., "hold", TEXT, On::Shade); }
         }
+        YHold | BackHold => { let w = pad_glyph(pen, x, y, if b == YHold { Y } else { Back }); pen.text(x + w + 3., y + 2., "hold", TEXT, On::Shade); return w + 3. + pen.width("hold"); }
         Start => pen.icon(Icon::PadStart, x, y + 2.),
         Back => pen.icon(Icon::PadBack, x, y + 2.),
         Up | Right | Down | Left => {
@@ -86,4 +87,4 @@ pub fn pad_glyph(pen: &mut Pen, x: f32, y: f32, b: PadButton) -> f32 {
     }
     pad_width(b)
 }
-pub fn pad_width(b: PadButton) -> f32 { use PadButton::*; match b { Lb | Rb | Lt | Rt | LeftClick => 17., RightHold => 38., Start | Back => 13., _ => 11. } }
+pub fn pad_width(b: PadButton) -> f32 { use PadButton::*; match b { Lb | Rb | Lt | Rt | LeftClick => 17., RightHold | YHold | BackHold => 38., Start | Back => 13., _ => 11. } }

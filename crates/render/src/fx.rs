@@ -116,7 +116,12 @@ impl Fx {
                 cam.recoil(-0.5 * k); cam.knock -= 0.12 * k;
             }
             Ev::Shoot => {
-                let k = if n as usize == Weapon::Blunderbuss as usize { 1.7 } else { 1. };
+                let k = match Weapon::from_index(n as usize) {
+                    Some(Weapon::Blunderbuss | Weapon::Ram) => 1.7,
+                    Some(Weapon::Surveyor) => 1.3,
+                    Some(Weapon::Caster) => 0.7,
+                    _ => 1.,
+                };
                 cam.recoil(2.1 * k); cam.knock += 0.35 * k; self.shake(0.3 * k); self.glare = self.glare.max(0.12 * k);
             }
             Ev::DryFire => cam.recoil(0.25),

@@ -121,7 +121,7 @@ pub(crate) fn unstrapped(f: Figure, b: &crate::ether::Body, off: &mut Vec<(usize
 
 impl World {
     /// The gun is loaded with ether, and in the hand.
-    pub fn shows_ether(&self) -> bool { let p = &self.player; p.weapon.info().balls > 0 && p.charges < 1 && p.ether >= crate::tuning::ether::ETHER_SHOT }
+    pub fn shows_ether(&self) -> bool { self.player.ether_round() }
 
     pub(crate) fn muster(&mut self, mobs: &[Mob]) {
         self.sim.folk.clear();

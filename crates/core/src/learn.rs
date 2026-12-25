@@ -20,7 +20,9 @@ pub struct Learnt { pub stuffs: Vec<Stuff>, /// The two sides of a row of `MEETI
     pub did: Vec<(Stuff, Trait)>, pub found: Vec<(Stuff, Place)>, /// What has been done to a creature, what one was seen to lose, and what it had for its dinner.
     pub beasts: Vec<(MobKind, Done)>, pub lost: Vec<(MobKind, Can)>, pub ate: Vec<(MobKind, Food)>, /// Pairs that were tried and leave each other alone, as `answers::pair` puts them.
     pub still: Vec<(Stuff, Stuff)>, /// Whose law has been seen to hold.
-    pub gods: Vec<God> }
+    pub gods: Vec<God>,
+    /// Named workings whose strokes all took effect.
+    pub patterns: u16 }
 
 /// The name of a stuff as one word, for a save: rows may be put in another order, names stay.
 pub(crate) fn word(s: Stuff) -> String { s.row().name.replace(' ', "_") }
@@ -30,6 +32,8 @@ impl Learnt {
     /// Looks about once, after the steps of a frame. True when there was something new.
     pub fn watch(&mut self, w: &World) -> bool {
         let had = self.size();
+        let patterns = self.patterns;
+        self.patterns |= w.player.craft.working.learnt;
         self.codex_watch(w);
         for g in God::ALL { if !self.gods.contains(g) && (g.info().now)(w) { self.gods.push(*g); } }
         for &p in &w.sim.answers.still { if !self.still.contains(&p) { self.still.push(p); } }
@@ -50,7 +54,7 @@ impl Learnt {
             if w.player.ether > 0. { new.push(Stuff::Ether); }
             for s in new { self.see(s); }
         }
-        had != self.size()
+        patterns != self.patterns || had != self.size()
     }
     /// How much there is of each kind of thing known. Nothing is ever forgotten, so what is new is at the end of each.
     pub fn size(&self) -> [usize; 9] { [self.stuffs.len(), self.met.len(), self.did.len(), self.found.len(), self.beasts.len(), self.lost.len(), self.ate.len(), self.still.len(), self.gods.len()] }
@@ -62,12 +66,13 @@ impl Learnt {
         let two = |v: Vec<(String, String)>| v.into_iter().map(|(a, b)| format!("{a}+{b}")).collect::<Vec<_>>().join(",");
         let codex = format!("did={} found={} beasts={} lost={} ate={}", two(self.did.iter().map(|d| (word(d.0), trait_word(d.1))).collect()), two(self.found.iter().map(|f| (word(f.0), place_word(f.1))).collect()),
             two(self.beasts.iter().map(|b| (beast_word(b.0), done_word(b.1))).collect()), two(self.lost.iter().map(|l| (beast_word(l.0), l.1.name().into())).collect()), two(self.ate.iter().map(|a| (beast_word(a.0), food_word(a.1))).collect()));
-        format!("gods={} still={} stuffs={} met={} told={} {codex}", list(self.gods.iter().map(|g| g.info().key.into()).collect()), two(self.still.iter().map(|(a, b)| (word(*a), word(*b))).collect()), list(self.stuffs.iter().map(|s| word(*s)).collect()), list(self.met.iter().map(|(a, b)| format!("{}+{}", word(*a), word(*b))).collect()), list(self.told.clone()))
+        let patterns = if self.patterns == 0 { String::new() } else { format!(" patterns={}", self.patterns) };
+        format!("gods={} still={} stuffs={} met={} told={} {codex}{patterns}", list(self.gods.iter().map(|g| g.info().key.into()).collect()), two(self.still.iter().map(|(a, b)| (word(*a), word(*b))).collect()), list(self.stuffs.iter().map(|s| word(*s)).collect()), list(self.met.iter().map(|(a, b)| format!("{}+{}", word(*a), word(*b))).collect()), list(self.told.clone()))
     }
     /// `get` finds the value of a key. What a bank no longer has is forgotten.
     pub(crate) fn from_text<'a>(get: impl Fn(&str) -> Option<&'a str>) -> Learnt {
         let words = |key: &str| get(key).unwrap_or("").split(',').filter(|w| !w.is_empty());
-        let mut l = Learnt::default();
+        let mut l = Learnt { patterns: get("patterns").and_then(|n| n.parse().ok()).unwrap_or_default(), ..Default::default() };
         for s in words("stuffs").filter_map(stuff) { l.see(s); }
         for m in words("met").filter_map(|m| { let (a, b) = m.split_once('+')?; Some((stuff(a)?, stuff(b)?)) }) { if MEETINGS.iter().any(|r| (r.0, r.1) == m) && !l.met.contains(&m) { l.met.push(m); } }
         fn all<T: PartialEq>(v: impl Iterator<Item = T>) -> Vec<T> { let mut l = vec![]; for n in v { if !l.contains(&n) { l.push(n); } } l }

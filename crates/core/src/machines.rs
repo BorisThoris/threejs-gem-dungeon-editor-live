@@ -392,7 +392,7 @@ impl World {
                 ThingKind::Wallbow | ThingKind::Sluice | ThingKind::Bars | ThingKind::Sinker | ThingKind::Cleat | ThingKind::Chime | ThingKind::Pipe => return (!t.gone).then_some(t.id),
                 // A pan has another count of what it is.
                 ThingKind::Scale if !t.gone => t = self.pulls(t)?,
-                ThingKind::Dart | ThingKind::Line | ThingKind::Lever | ThingKind::Spikes | ThingKind::Snare if !t.gone && t.state != DEAD => t = self.pulls(t)?,
+                ThingKind::Dart | ThingKind::Line | ThingKind::Lever | ThingKind::Spikes | ThingKind::Snare if !t.gone && t.state != DEAD && self.player.arms.clamp != Some(t.id) => t = self.pulls(t)?,
                 _ => return None,
             }
         }
@@ -554,6 +554,20 @@ impl World {
             _ => None,
         }
     }
+    pub(crate) fn tug_chain(&mut self, i: usize) -> bool {
+        let Some(bow) = self.pull_ends(i) else { return false };
+        match self.floor.things[bow].kind {
+            ThingKind::Cleat => { self.rope_goes(bow); return true; }
+            ThingKind::Chime => { self.chime_rings(bow, true); return true; }
+            ThingKind::Wallbow => {}
+            _ => return false,
+        }
+        if self.floor.things[bow].state != READY { return false; }
+        let (x, y) = (self.floor.things[i].x, self.floor.things[i].y);
+        (self.floor.things[bow].state, self.floor.things[bow].n) = (SLIPS, 0);
+        self.emit(Ev::SpikesArm, x, y, 1.);
+        true
+    }
     pub(crate) fn machine_used(&mut self, i: usize) {
         let t = self.floor.things[i].clone();
         match self.machine_line(&t) {
@@ -582,12 +596,7 @@ impl World {
                 self.noise(t.x, t.y, noise::HIT, true);
             }
             Some(HAUL) => if let Some(bars) = self.pull_ends(i) { self.floor.things[bars].v = crate::cages::HAULED; self.emit(Ev::BowDraws, t.x, t.y, 4.); }
-            Some(PULL) => {
-                let Some(bow) = self.pull_ends(i) else { return };
-                match self.floor.things[bow].kind { ThingKind::Cleat => return self.rope_goes(bow), ThingKind::Chime => return self.chime_rings(bow, true), _ => {} }
-                (self.floor.things[bow].state, self.floor.things[bow].n) = (SLIPS, 0);
-                self.emit(Ev::SpikesArm, t.x, t.y, 1.);
-            }
+            Some(PULL) => { self.tug_chain(i); }
             _ => {}
         }
     }

@@ -25,7 +25,7 @@ pub fn records(was: &Records, ours: &Records, theirs: &Records) -> Records {
         counted: ours.counted, said: if ours.said.is_empty() { theirs.said.clone() } else { ours.said.clone() },
         learnt: Learnt {
             stuffs: both(&a.stuffs, &b.stuffs), met: both(&a.met, &b.met), told: both(&a.told, &b.told), did: both(&a.did, &b.did), found: both(&a.found, &b.found), beasts: both(&a.beasts, &b.beasts),
-            lost: both(&a.lost, &b.lost), ate: both(&a.ate, &b.ate), still: both(&a.still, &b.still), gods: both(&a.gods, &b.gods),
+            lost: both(&a.lost, &b.lost), ate: both(&a.ate, &b.ate), still: both(&a.still, &b.still), gods: both(&a.gods, &b.gods), patterns: a.patterns | b.patterns,
         },
     }
 }

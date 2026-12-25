@@ -7,7 +7,7 @@
 //!   under the finger wherever it lands in the zone. Tell the overlay with `Ui::touch_stick(Some((from, to)))` so the thumb
 //!   is drawn, and `None` on release.
 //! * `Touch::Run` is a switch: flip sprinting on each tap, and call `touch_held` with it while sprinting is on.
-//! * Everything else is a press on landing. Report what is down with `touch_held` so it lights up.
+//! * Attack and Heavy stay down and can turn the view. Report what is down with `touch_held` so it lights up.
 //!
 //! * `Touch::Look` is the right half of the screen under the buttons: turn the view by how far the finger moves in it.
 //!
@@ -28,7 +28,7 @@ pub enum Touch { Stick, Use, Attack, Shove, Lamp, Bar, Run, Pause, Map, Bag, ///
     Mark, /// Puts one key down. Only there while there is one.
     DropKey, /// The power over matter that is to hand: held is held.
     Power, /// A tool of the inspector's: tell the game, as its key would.
-    Tool(Tool) }
+    Tool(Tool), Heavy, Quick }
 /// Something a finger can land on, in interface pixels: a rectangle for the stick's zone, the map and the belt; a circle
 /// inscribed in the rectangle for the round buttons. Rectangles already include a margin for the size of a thumb.
 #[derive(Clone, Copy, Debug)]
@@ -82,6 +82,7 @@ impl Ui {
             (Touch::Attack, at(70., 66.), Icon::Sword, true), (Touch::Use, at(26., 90.), Icon::Hand, can_use), (Touch::Shove, at(26., 44.), Icon::Fist, true),
             (Touch::Run, at(70., 22.), Icon::Boot, true), (Touch::Lamp, at(70., 112.), Icon::Lamp1, true), (Touch::Bar, at(114., 88.), Icon::Kit, w.player.kits > 0),
             (Touch::Next, at(114., 42.), Icon::Turn, w.player.weapons.len() > 1),
+            (Touch::Heavy, if floor < 270. { at(158., 22.) } else { at(114., 134.) }, Icon::Fist, true), (Touch::Quick, at(158., 112.), Icon::Turn, true),
             (Touch::Power, at(158., 66.), crate::strip::power_icon(w), self.power.ready(w)),
         ] {
             let down = self.touch.held.contains(&what);
@@ -90,7 +91,7 @@ impl Ui {
             let busy = match what { Touch::Attack => hud::recovering(w, false), Touch::Shove => hud::recovering(w, true), _ => 0. };
             let face = r(x - 19., y - 19., 38., 38.);
             let c = fade(WHITE, if live && busy <= 0. { 0.95 } else { 0.4 });
-            if what == Touch::Attack { pen.sprite_in(self.art.held(&w.player.gear, w.player.weapon), face.inset(5.), c); } else { pen.icon_mid(icon, face, c); }
+            if matches!(what, Touch::Heavy | Touch::Quick) { pen.line(face, Al::Mid, if what == Touch::Heavy { "Heavy" } else { "Quick" }, c, On::Strip); } else if what == Touch::Attack { pen.sprite_in(self.art.held(&w.player.gear, w.player.weapon), face.inset(5.), crate::armory::tint(w.player.loot.get(w.player.weapon), c)); } else { pen.icon_mid(icon, face, c); }
             if what == Touch::Power {
                 let k = crate::power::pays(w);
                 pen.line(r(x - 19., y - 14., 38., 8.), Al::Mid, w.player.craft.power.name(), if live { PALE } else { DIM }, On::Strip);

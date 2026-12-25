@@ -124,15 +124,15 @@ pub struct Given { mx: u32, my: u32, pitch: u32, aim: Option<u32>, /// The butto
 impl From<&Input> for Given {
     fn from(i: &Input) -> Given {
         // Every field by name: a new one that is not on the tape would be a run that does not play back.
-        let Input { mx, my, pitch, aim, sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, bag, power } = *i;
-        let down = [sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, power, toss, bag].iter().enumerate().fold((slot as u32) << 16, |n, (k, on)| n | (*on as u32) << k);
+        let Input { mx, my, pitch, aim, sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, bag, power, heavy, bench } = *i;
+        let down = [sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, power, toss, bag, heavy].iter().enumerate().fold((slot as u32) << 16 | (bench as u32) << 24, |n, (k, on)| n | (*on as u32) << k);
         Given { mx: mx.to_bits(), my: my.to_bits(), pitch: pitch.to_bits(), aim: aim.map(f32::to_bits), down }
     }
 }
 impl Given {
     pub fn input(&self) -> Input {
         let (f, d) = (f32::from_bits, |k: u32| self.down >> k & 1 == 1);
-        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), shove: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), bag: d(12), slot: (self.down >> 16) as u8 }
+        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), shove: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), bag: d(12), heavy: d(13), bench: (self.down >> 24) as u8, slot: (self.down >> 16) as u8 }
     }
 }
 
@@ -464,7 +464,22 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             h.u(&p.relics.iter().map(|k| *k as usize).collect::<Vec<_>>());
             h.f(&p.gear.dull[..Weapon::MADE.len()]);
             // Only of whoever has taken something up, so that a tape from before anybody could still holds.
-            if let Some(k) = &p.gear.piece { h.n(k.figure as u64); h.f(&p.gear.dull[Weapon::MADE.len()..]); h.body(&k.body); }
+            if let Some(k) = &p.gear.piece { h.n(k.figure as u64); h.f(&p.gear.dull[Weapon::MADE.len()..=Weapon::Found as usize]); h.body(&k.body); }
+            let extra = Weapon::Found as usize + 1;
+            for (i, f) in p.gear.fittings.iter().enumerate() { if *f != Default::default() { h.i(&[i as i32, *f as i32]); } }
+            if p.gear.dull[extra..].iter().any(|d| *d != 0.) { h.f(&p.gear.dull[extra..]); }
+            if p.loot != Default::default() {
+                use crate::pack::Pack;
+                let mut out = crate::pack::Out::default();
+                p.loot.put(&mut out);
+                for byte in out.0 { h.n(byte as u64); }
+            }
+            if p.arms != Default::default() || p.craft.working.active() || p.craft.spell != Default::default() {
+                use crate::pack::Pack;
+                let mut out = crate::pack::Out::default();
+                p.arms.put(&mut out); p.craft.spell.put(&mut out); p.craft.working.put(&mut out);
+                for byte in out.0 { h.n(byte as u64); }
+            }
             if let Some((of, b)) = &p.gear.plates { h.n(*of as u64); h.body(b); }
             for (k, e) in p.gear.bound.edges.iter().enumerate() { if let Some(e) = e { h.i(&[k as i32, e.stuff as i32, e.left as i32]); } }
             for (k, c) in p.gear.bound.coats.iter().enumerate() { if let Some(c) = c { h.i(&[k as i32, c.stuff as i32, c.left as i32]); } }

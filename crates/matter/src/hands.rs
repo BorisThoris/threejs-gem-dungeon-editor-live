@@ -8,6 +8,9 @@
 
 use crate::same::Same;
 use crate::same::Alike;
+mod tools;
+pub use tools::{SHAFT, STAFF_GRIP, arrow, fitting, loose, nocked};
+
 use crate::foes::{DULL, RIM, SHADE};
 use crate::guns::{blunderbuss, grain, pistol};
 use crate::palette::*;
@@ -157,22 +160,43 @@ fn beat(t: f32, last: usize, lands: usize) -> (usize, f32) {
     (i, if i + 1 == lands { u.raised(4) } else if i == lands { 1. - (1. - u) * (1. - u) } else { smooth(0., 1., u) })
 }
 fn swing(keys: &[Hold; 7], act: Act, t: f32) -> Hold {
-    if act != Act::Attack { return keys[0]; }
+    // A return cut starts across the body and opens to the right.
+    if act == Act::Stir {
+        let home = keys[0];
+        let back = [home,
+            hold(v(1.19, -0.05, -0.41), v(0.48, -0.85, 0.25), v(0.2, 0., -1.), 0.7, RIGHT),
+            hold(v(1.20, -0.52, -0.27), v(0.12, -0.96, 0.16), v(0., 0., -1.), 0.4, RIGHT),
+            hold(v(1.56, -0.25, -0.18), v(0.93, -0.32, 0.15), v(0., 0., -1.), 0.5, v(0.79, 0.33, -0.64)),
+            hold(v(1.44, 0.37, -0.19), v(0.44, 0.87, 0.18), v(0., 0., -1.), 0.6, RIGHT),
+            hold(v(1.29, 0.58, -0.28), v(0.34, 0.68, 0.66), v(0.5, 0.5, -0.6), 0.8, RIGHT),
+            home];
+        return swing(&back, Act::Attack, t);
+    }
+    if act == Act::Kneel { return tools::DROP[4]; }
+    if act == Act::Rise {
+        let start = tools::DROP[4];
+        let lift = hold(v(1.40, -0.23, 0.10), v(0.52, -0.14, 0.86), v(0.76, 0., -0.59), 0.08, RIGHT);
+        let (a, b, u) = if t < 0.4 { (start, lift, smooth(0., 0.4, t)) } else { (lift, keys[0], smooth(0.4, 1., t)) };
+        return hold(a.at.lerp(b.at, u), a.dir.lerp(b.dir, u), a.edge.lerp(b.edge, u), lerp(a.round, b.round, u), a.elbow.lerp(b.elbow, u));
+    }
+    if !matches!(act, Act::Attack | Act::Open) { return keys[0]; }
     let (i, u) = beat(t, 7, 3);
     let (a, b) = (keys[i], keys[(i + 1) % 7]);
     hold(a.at.lerp(b.at, u), a.dir.lerp(b.dir, u), a.edge.lerp(b.edge, u), lerp(a.round, b.round, u), a.elbow.lerp(b.elbow, u))
 }
 
 /// How a figure is moved so that a hand keeps to its corner of the screen, there to be seen from two units off.
-pub fn place(f: Figure) -> V { v(0.70, match f { Figure::ArmLantern => -0.52, Figure::ArmShove => -0.10, Figure::ArmShield => -0.40, Figure::ArmPistol | Figure::ArmBlunderbuss => 0.15, _ => 0.52 }, -0.29) }
+pub fn place(f: Figure) -> V { v(0.70, match f { Figure::ArmLantern => -0.52, Figure::ArmShove => -0.10, Figure::ArmShield => -0.40, Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => 0.15, Figure::ArmBow => 0., _ => 0.52 }, -0.29) }
 
 pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     let step = if act == Act::Walk { let (s, c) = (t * TAU).sine_cosine(); v(0., 0.014 * s, 0.010 * c * c) } else { V::default() };
     m.within(step, R::ID, |m| match f {
-        Figure::ArmSword => wield(m, &swing(&SWORD, act, t), 1., 0.032, false, sword),
+        Figure::ArmSword => wield(m, &swing(if act == Act::Open { &SPEAR } else { &SWORD }, act, t), 1., 0.032, false, sword),
         Figure::ArmSpear => wield(m, &swing(&SPEAR, act, t), 1., 0.030, false, spear),
-        Figure::ArmAxe => wield(m, &swing(&AXE, act, t), 1., 0.036, false, axe),
-        Figure::ArmPistol | Figure::ArmBlunderbuss => gun(m, f == Figure::ArmBlunderbuss, act, t),
+        Figure::ArmAxe => wield(m, &swing(if act == Act::Open { &tools::DROP } else { &AXE }, act, t), 1., 0.036, false, axe),
+        Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => gun(m, f, act, t),
+        Figure::ArmBow => tools::bow_in_hand(m, act, t),
+        Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmBill | Figure::ArmKnife | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail => tools::blow(m, f, act, t),
         Figure::ArmShove => shove(m, act, t),
         _ => lantern(m, if act == Act::Cast { 0. } else { t }, if act == Act::Cast { smooth(0., 1., t) } else { 1. }),
     });
@@ -203,25 +227,42 @@ fn aimed(act: Act, t: f32) -> (usize, usize, f32, usize) {
 }
 /// The gun's own frame.
 pub fn barrel(act: Act, t: f32) -> (V, R) {
+    if act == Act::Carry {
+        let u = smooth(0., 1., t);
+        let (at, dir, edge) = AIMED[0];
+        return (at.lerp(v(1.18, 0.04, -0.03), u), aim(dir.lerp(v(1., -0.06, 0.02), u), edge));
+    }
+    if act == Act::Cast {
+        let h = swing(&SPEAR, Act::Attack, t);
+        return (h.at, aim(h.dir, h.edge));
+    }
     let (a, b, u, _) = aimed(act, t);
     let (a, b) = (AIMED[a], AIMED[b]);
     (a.0.lerp(b.0, u), aim(a.1.lerp(b.1, u), a.2.lerp(b.2, u)))
 }
 /// The frame of what the right arm holds, for something else to be put there: its place, and its flat, its thickness and its length.
 pub fn grip(f: Figure, act: Act, t: f32) -> (V, R) {
-    let h = swing(match f { Figure::ArmSpear => &SPEAR, Figure::ArmAxe => &AXE, _ => &SWORD }, act, t);
+    let h = match f {
+        Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmKnife | Figure::ArmStaff | Figure::ArmPick | Figure::ArmBill | Figure::ArmFlail => tools::held(f, act, t),
+        Figure::ArmSword if act == Act::Open => swing(&SPEAR, act, t),
+        Figure::ArmAxe if act == Act::Open => swing(&tools::DROP, act, t),
+        Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => { let (at, turn) = barrel(act, t); return (place(f) + at, turn); }
+        Figure::ArmBow => { let (at, turn) = tools::nocked(act, t); return (at, R(turn.2, -turn.1, turn.0)); }
+        _ => swing(match f { Figure::ArmSpear => &SPEAR, Figure::ArmAxe => &AXE, _ => &SWORD }, act, t),
+    };
     (place(f) + h.at, aim(h.dir, h.edge))
 }
-fn gun(m: &mut Model, big: bool, act: Act, t: f32) {
+fn gun(m: &mut Model, f: Figure, act: Act, t: f32) {
+    let big = matches!(f, Figure::ArmBlunderbuss | Figure::ArmRam);
     let (at, g) = barrel(act, t);
-    m.on(Zone::Held).within(at, g, |m| if big { blunderbuss(m, 1.05) } else { pistol(m, 1.) });
+    m.on(Zone::Held).within(at, g, |m| match f { Figure::ArmBlunderbuss => blunderbuss(m, 1.05), Figure::ArmPistol => pistol(m, 1.), _ => tools::gun_body(m, f) });
     // The hand goes round the grip, which slants away from the barrel.
     let grip = aim(g.go(if big { v(-0.55, 0., 0.84) } else { v(-0.74, 0., 0.67) }), g.go(v(0.4, 0., 1.)));
     let palm = at + g.go(if big { v(0.075, 0., -0.12) } else { v(0.105, 0., -0.055) });
     m.within(palm, grip, |m| fist(m, 1., 0.048, true));
     forearm(m, palm + grip.go(v(-0.105, 0.09, -0.028)), v(0.50, 0.66, -0.80));
     // The left hand comes up from below: horn over the muzzle, rod down, rod home, then the cock drawn back.
-    let (muzzle, low) = (at + g.go(muzzle(big)), v(1.05, -0.75, -1.35));
+    let (muzzle, low) = (at + g.go(match f { Figure::ArmSurveyor => v(-0.045, 0., 1.24), Figure::ArmBailiff => v(-0.064, 0., 0.53), _ => muzzle(big) }), v(1.05, -0.75, -1.35));
     let ((_, _, u, i), up) = (aimed(act, t), v(0., 0., 1.));
     let key = |k: usize| match k {
         2 => (muzzle + v(-0.02, -0.17, 0.10), aim(v(0.2, 0.9, 0.1), v(0.7, 0.7, 0.))),

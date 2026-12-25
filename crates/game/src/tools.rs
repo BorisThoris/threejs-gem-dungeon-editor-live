@@ -58,7 +58,7 @@ impl Tools {
 }
 
 impl Game {
-    pub(crate) fn may_look(&self) -> bool { (self.lab || self.tools.allowed) && self.world.as_ref().is_some_and(|w| w.phase == Phase::Play) }
+    pub(crate) fn may_look(&self) -> bool { self.waiting.is_none() && (self.lab || self.tools.allowed) && self.world.as_ref().is_some_and(|w| w.phase == Phase::Play) }
     /// Opens the panel, or shuts it. Outside the lab this also allows it from then on.
     pub fn inspect(&mut self, on: bool) { self.tools.allowed |= on && !self.lab; self.tools.shown = on; if !on { self.tools.lens = Lens::Off; self.tools.hand = false; } }
     /// The way that what is up in the hand would take if it were thrown now.
@@ -95,7 +95,7 @@ impl Game {
             }
         }
         // What they did is heard and seen now, even if time stands still.
-        if let Some(w) = &mut self.world && self.lab { self.events.append(&mut w.events); if w.why().is_none() { w.watch(Some(clock)); } }
+        if let Some(w) = &mut self.world && self.lab && self.waiting.is_none() { self.events.append(&mut w.events); if w.why().is_none() { w.watch(Some(clock)); } }
     }
     /// Does what the page of the workbench is for.
     fn work(&mut self) {

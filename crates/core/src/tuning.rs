@@ -3841,3 +3841,20 @@ pub mod drift {
     pub const LONG: f32 = 1.5;
     pub const LONGEST: f32 = 2.5;
 }
+
+#[path = "rune_costs.rs"] pub mod runes;
+#[path = "arms_costs.rs"] pub mod arms;
+
+#[path = "make_costs.rs"] pub mod make;
+pub mod loot {
+    pub const POCKETS: usize = 8;
+    pub const PRIZE_ROLLS: usize = 5;
+    pub const CLAD: f32 = 0.22;
+    pub const PICKUP: f32 = 0.065;
+    pub const IRON: u16 = 80;
+    pub const PRICE: f32 = 12.;
+    pub const SALVAGE: u16 = 12;
+    pub const PER_TIER: u16 = 4;
+    pub const KICK: f32 = 0.7;
+    pub const FLETCH: f32 = 0.018;
+}

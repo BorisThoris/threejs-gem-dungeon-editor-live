@@ -1,6 +1,7 @@
 //! The program without a window: the run, the menus over it, the clock between them, and what gets saved. The shell and
 //! the headless captures both drive it, so what is filmed and tested is what is played.
 
+#[path = "practice.rs"] mod practice;
 use crate::store::Store;
 use crate::tools::Tools;
 use gem_core::bot::Bot;
@@ -62,10 +63,13 @@ pub struct Game { /// Those one plays with, and the line of the last ones, for a
     day: Option<u32>, /// The step of drawing that was found for this device, and the patience with it.
     step: Option<(u32, usize, f32)>, /// Whether the run that is saved goes on below ground.
     below: bool,
+    /// The run set aside for a visit to the practice yard.
+    pub(crate) waiting: Option<Box<Game>>,
 }
 
 impl Game {
-    pub fn new(atlas: &gem_art::Atlas, store: Store) -> Game {
+    pub fn new(atlas: &gem_art::Atlas, store: Store) -> Game { Self::from_ui(Ui::new(atlas), store) }
+    fn from_ui(mut ui: Ui, store: Store) -> Game {
         let saved = store.get("settings");
         let mut settings = settings_from(&saved);
         // Somebody who has asked their machine to hold still has asked us too.
@@ -73,7 +77,7 @@ impl Game {
         if saved.is_empty() { settings.calm = web_sys::window().and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten()).is_some_and(|m| m.matches()); }
         crate::keys::fill(&mut settings.keys);
         let saved = store.get("run");
-        let (mut ui, kept) = (Ui::new(atlas), World::resume(&saved));
+        let kept = World::resume(&saved);
         if let Some(w) = &kept { ui.kept = format!("{}, {} {}", w.place().0, w.player.lives, if w.player.lives == 1 { "life" } else { "lives" }); }
         let below = kept.as_ref().is_some_and(|w| !w.is_above());
         // What cannot be read is put aside, the last one only, for whoever may find out why. If it cannot be, it stays where it is
@@ -90,7 +94,7 @@ impl Game {
             #[cfg(not(target_arch = "wasm32"))]
             trace: None,
             home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
-            taping: false, tape: None, day: None, ears: None, spoken: 0, step, below, others: vec![],
+            waiting: None, taping: false, tape: None, day: None, ears: None, spoken: 0, step, below, others: vec![],
         }
     }
 
@@ -261,6 +265,10 @@ impl Game {
         if self.lab || !self.untraced() { self.use_tools(); }
         let since = (self.tools.shown && self.tools.timed && self.may_look()).then(web_time::Instant::now);
         self.step(dt.min(0.1), hands);
+        if self.waiting.is_some() && self.world.as_ref().is_none_or(|w| w.phase != Phase::Play) {
+            self.visit_yard();
+            return;
+        }
         if let Some(w) = &mut self.world { self.ui.events(w, &self.events); }
         let panel = self.panel();
         let speech = self.world.as_ref().and_then(|w| Some((w, self.ears.as_ref()?.now(w)?))).map(|(w, (l, at))| gem_ui::Speech { who: l.who.name(), text: &l.text, near: (at.0 - w.player.x).hypot(at.1 - w.player.y) < 8. });
@@ -292,7 +300,9 @@ impl Game {
         if self.party.is_some() { return self.step_party(dt, hands); }
         let playing = self.playing();
         let Some(w) = &mut self.world else { return };
-        if self.paused { return; }
+        // A fitting changes on one ordinary, recorded step. Nothing held in a menu goes with it.
+        let fitting = self.paused && self.pending.bench != 0;
+        if self.paused && !fitting { return; }
         let view = &mut self.view;
         if playing && self.bot.is_none() && w.player.act != Act::Dead {
             turn(view, hands.look);
@@ -301,23 +311,26 @@ impl Game {
         if playing && self.bot.is_none() && hands.input.use_ && w.bench_asks().is_some() { self.pending = Input::default(); self.paused = true; return self.ui.open_forge(); }
         // One-shot presses wait for the next step, however many frames that takes.
         let h = &hands.input;
-        self.pending = pressed(w, view, &self.pending, hands, playing);
+        self.pending = if fitting { Input { bench: self.pending.bench, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { pressed(w, view, &self.pending, hands, playing, self.settings.assist) };
         if self.lab { let mut p = std::mem::take(&mut self.pending); self.hand(&mut p); self.pending = p; }
         let (Some(w), p, view) = (&mut self.world, &mut self.pending, &mut self.view) else { return };
         // A blow that lands holds the world still for a moment.
         let clock = &mut self.tools;
         let mut left = dt;
-        if clock.still {
+        if fitting {
+            (self.held, self.owed, left) = (0., 0., DT);
+        } else if clock.still {
             // Nothing moves but the head, or exactly one step is taken, whatever the frame was worth.
             (self.held, self.owed, self.alpha) = (0., 0., 1.);
             if clock.steps == 0 { if !self.lab { self.events.append(&mut w.events); } return; }
             clock.steps -= 1;
             left = DT;
         }
+        let mut stepped = false;
         // A hit spends whole beats of the same clock as play. A partly paid beat carries over,
         // even into and out of a hold. The lab slows play but the hit still lasts as long.
         loop {
-            let slow = if clock.still || self.held > 0. { 1. } else { clock.slow as f32 };
+            let slow = if fitting || clock.still || self.held > 0. { 1. } else { clock.slow as f32 };
             let due = (DT - self.owed) * slow;
             if left + DT * 8. * f32::EPSILON < due { self.owed += left / slow; break; }
             left = (left - due).max(0.);
@@ -328,9 +341,10 @@ impl Game {
                 continue;
             }
             self.alpha = 0.;
+            stepped = true;
             if let Some(b) = &mut self.bot { *p = b.play(w); }
             let floor = w.floor.place;
-            if self.lab { clock.past.keep(w); }
+            if self.lab && self.waiting.is_none() { clock.past.keep(w); }
             w.set_bites(self.settings.wounds);
             #[cfg(not(target_arch = "wasm32"))]
             let since = self.trace.as_ref().map(|_| web_time::Instant::now());
@@ -341,6 +355,8 @@ impl Game {
             w.hears(w.seated());
             #[cfg(not(target_arch = "wasm32"))]
             if let (Some(t), Some(start)) = (&mut self.trace, since) { t.step(start, p.attack); }
+            if p.bench != 0 { self.due = true; }
+            if fitting && (w.phase != Phase::Play || p.bench == 6 && !w.bite_pending()) { self.paused = false; }
             if let Some(e) = &mut self.ears { e.step(w); }
             self.since += DT;
             // A new floor starts looking where its first room opens.
@@ -349,13 +365,16 @@ impl Game {
                 *view = follow(*view, w.player.face);
             }
             if let Some(r) = &mut self.tape { r.step(p, Some(*view), w); }
-            *p = Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, power: h.power && self.bot.is_none(), ..Input::default() };
+            let held = playing && self.bot.is_none() && !(self.lab && clock.shown && clock.hand);
+            *p = Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, power: h.power && held, heavy: h.heavy && held, attack: h.attack && held, ..Input::default() };
             for e in &w.events {
                 self.held = self.held.max(match e.kind { Ev::Kill | Ev::Hurt => 0.07, Ev::Hit if e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
             }
             self.events.append(&mut w.events);
             if let Some(e) = &self.ears { self.events.extend(voiced(e)); }
         }
+        // An edge with no step yet must wait. A held key after its step is sampled again next frame.
+        if stepped { p.attack = false; p.heavy = false; }
         // Pin the contact pose until a new pair of poses exists, including the fraction
         // after the last held beat. Interpolating the old pair again would undo the hit.
         if self.held > 0. || self.tools.still { self.alpha = 1.; }
@@ -405,6 +424,8 @@ impl Game {
         self.due |= matches!(a, Action::UseItem(_) | Action::Swap(..) | Action::Equip(_) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
         let does = self.tape.as_ref().and_then(|_| between(&a));
         match (a, &mut self.world) {
+            (Action::Practice, _) => self.visit_yard(),
+            (Action::Quit, _) if self.waiting.is_some() => self.visit_yard(),
             // The lab only ever leads back to itself, or out.
             (Action::Start { .. }, Some(_)) if self.lab => self.again(),
             (Action::Start { delver, seed }, _) => self.start(delver, seed),
@@ -439,6 +460,10 @@ impl Game {
             (Action::Which { here }, _) => self.asks.push(Ask::Which { here }),
             (Action::UseItem(i), Some(w)) => { let e = w.use_item(i); if !e.is_empty() { self.ui.say(&e); } self.events.append(&mut w.events); }
             // From the hand, as from the belt: it goes with the next step.
+            (Action::Bench(n), Some(_)) => {
+                self.pending = Input { bench: n, ..Default::default() };
+                if matches!(n, 5 | 7 | 8 | 15 | 16) { self.paused = false; }
+            }
             (Action::Toss(i), _) => (self.pending.slot, self.pending.toss) = (i as u8 + 1, true),
             (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
@@ -484,7 +509,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Mould(s)) => Between::Mould(*s),
         Action::Work(Work::Heat) => Between::Heat,
         // It is one step's intent like any other, and on the tape as that.
-        Action::Toss(_) => return None,
+        Action::Toss(_) | Action::Bench(_) | Action::Practice => return None,
         Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) | Action::Party(_) => return None,
     })
 }
@@ -492,14 +517,14 @@ fn between(a: &Action) -> Option<Between> {
 /// Where the head is after it was turned by so much.
 fn turn(view: &mut View, by: (f32, f32)) { (view.yaw, view.pitch) = ((view.yaw + by.0).rem_euclid(std::f32::consts::TAU), (view.pitch + by.1).clamp(-1.2, 1.2)); }
 /// What the hands do, as the rules hear it: towards where the eyes are, and with every press that has not been given yet.
-fn pressed(w: &World, view: &View, p: &Input, hands: &Hands, playing: bool) -> Input {
+fn pressed(w: &World, view: &View, p: &Input, hands: &Hands, playing: bool, helps: bool) -> Input {
     let h = &hands.input;
     // What was thrown out of the satchel's window goes all the same, to where the eyes were left.
-    if !playing { return if p.toss { Input { slot: p.slot, toss: true, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { Input::default() }; }
+    if !playing { return if p.bench != 0 { Input { bench: p.bench, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else if p.toss { Input { slot: p.slot, toss: true, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { Input::default() }; }
     let (s, c) = view.yaw.sin_cos();
     Input {
-        mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, shove: p.shove | h.shove, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
-        bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, bag: p.bag | h.bag, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, power: p.power | h.power,
+        mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard || !helps { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, shove: p.shove | h.shove, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
+        bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, bag: p.bag | h.bag, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, power: p.power | h.power, heavy: p.heavy | h.heavy, bench: if p.bench != 0 { p.bench } else { h.bench },
     }
 }
 /// What is said just now, to be heard.
@@ -521,7 +546,7 @@ fn found_from(t: &str) -> Option<(u32, usize, f32)> {
 }
 fn settings_text(s: &Settings) -> String {
     let b = |v: bool| v as u8;
-    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate,
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist),
         s.keys.map(|k| k.to_string()).join(","))
 }
 pub(crate) fn settings_from(t: &str) -> Settings {
@@ -538,6 +563,8 @@ pub(crate) fn settings_from(t: &str) -> Settings {
             "quality" => s.quality = n.unwrap_or(0.).clamp(0., (gem_ui::QUALITY.len() - 1) as f32) as u32,
             "sharp" => sharp = Some(n.unwrap_or(0.).clamp(0., (gem_ui::SHARP.len() - 1) as f32) as u32),
             "prefer" => s.prefer = n.unwrap_or(0.).clamp(0., (gem_ui::PREFER.len() - 1) as f32) as u32, "rate" => s.rate = n.unwrap_or(0.).clamp(0., (gem_ui::RATE.len() - 1) as f32) as u32,
+            "heavy" => s.toggle_heavy = on, "assist" => s.assist = on,
+            "quick" => s.quick = v.parse().ok().filter(|k| matches!(k, 1..=6 | 8..=19)).unwrap_or(5),
             "keys" => for (to, k) in s.keys.iter_mut().zip(v.split(',')) { *to = k.parse().unwrap_or(0); },
             _ => {}
         }
@@ -552,7 +579,7 @@ mod tests {
     use super::*;
     #[test]
     fn settings_survive_the_trip() {
-        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, subtitles: false, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, sharp: 3, prefer: 1, rate: 4, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
+        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, subtitles: false, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, sharp: 3, prefer: 1, rate: 4, toggle_heavy: true, quick: 15, assist: false, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
         assert_eq!(settings_from(&settings_text(&s)), s);
         assert_eq!(settings_from("rubbish volume=NaN scale=900 quality=77 sharp=88 wounds=dire keys=x"), Settings { ui_scale: 2, quality: gem_ui::QUALITY.len() as u32 - 1, sharp: gem_ui::SHARP.len() as u32 - 1, ..Settings::default() });
         assert_eq!(settings_from("set1 volume=0.8").quality, 0, "what was kept before there was a choice is left to the renderer");
@@ -1212,6 +1239,57 @@ mod tests {
         }
     }
     /// A press that falls in a frame without a step, or while a blow holds the world, is done at the next one, and done once.
+    #[test]
+    fn nothing_leaves_the_practice_yard() {
+        let files = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Small(files.clone(), usize::MAX));
+        g.record(true);
+        g.start(Delver::Vagrant, Some(11));
+        g.act(Action::Pause(true));
+        let before = g.world.as_ref().unwrap().save_exact();
+        let tape = g.tape().unwrap().steps();
+        let kept = files.borrow().clone();
+        for die in [false, true] {
+            g.act(Action::Practice);
+            assert!(g.waiting.is_some() && g.lab && !g.may_look() && g.tape().is_none());
+            let w = g.world.as_mut().unwrap();
+            assert!(w.player.weapons.contains(&Weapon::Bow) && w.player.weapons.contains(&Weapon::Knife));
+            assert_eq!(w.player.weapon, Weapon::Staff);
+            assert!(w.player.weapons.iter().all(|&a| w.player.loot.get(a).is_some_and(|m| m.sane(a))));
+            assert!(w.player.loot.offer.is_some_and(|(a, m)| a == Weapon::Staff && m.sane(a) && Some(m) != w.player.loot.get(a)));
+            assert!(w.lost.iter().any(|l| l.figure == gem_matter::Figure::Roundstone));
+            assert!(w.floor.things.iter().any(|t| t.kind == gem_core::map::ThingKind::Scale));
+            assert!(!w.mobs.is_empty());
+            w.player.gems = 17;
+            w.player.ether = 9.;
+            g.act(Action::Told("practice".into()));
+            g.frame(DT, &hands(Input::default(), (0., 0.)));
+            g.leave();
+            if die {
+                g.world.as_mut().unwrap().phase = Phase::Lost;
+                g.frame(0., &hands(Input::default(), (0., 0.)));
+            } else { g.act(Action::Practice); }
+            assert!(g.waiting.is_none() && !g.lab && g.paused);
+            assert_eq!(g.tape().unwrap().steps(), tape);
+            assert!(before == g.world.as_ref().unwrap().save_exact());
+            assert!(kept == *files.borrow());
+        }
+    }
+
+    #[test]
+    fn each_change_at_the_bench_takes_one_step() {
+        let mut g = alone();
+        g.act(Action::Pause(true));
+        for _ in 0..2 {
+            let was = g.world.as_ref().unwrap().player.arms.conserve;
+            g.act(Action::Bench(13));
+            assert_eq!(steps(&mut g, DT * 3., Input::default()), 1);
+            assert!(g.paused);
+            assert_ne!(g.world.as_ref().unwrap().player.arms.conserve, was);
+            assert_eq!(steps(&mut g, DT * 3., Input::default()), 0);
+        }
+    }
+
     #[test]
     fn no_press_is_lost_between_steps() {
         for held in [0., 0.09] {

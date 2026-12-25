@@ -132,6 +132,7 @@ impl App {
         for t in self.hands.tools.drain(..) { self.game.tool(t); }
         self.hands.playing = self.game.playing();
         if !self.hands.playing { self.hands.puts_back(); }
+        self.hands.bow = self.game.playing() && self.game.world.as_ref().is_some_and(|w| w.player.weapon == gem_core::Weapon::Bow);
         self.game.ui.raised = self.hands.raised();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(a) = &mut self.auto {

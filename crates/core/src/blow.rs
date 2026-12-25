@@ -6,7 +6,7 @@ use crate::data::Weapon;
 use crate::ether::Cut;
 use crate::state::{Mob, World};
 use crate::tuning::{EYE_H, blow::*};
-use gem_matter::{Figure, Stuff, plan};
+use gem_matter::{Stuff, plan};
 use std::sync::OnceLock;
 
 /// What met what in a blow, and how hard, 0 to 1. It goes with `Ev::Hit` in one number.
@@ -25,8 +25,8 @@ pub fn energy(weight: f32, speed: f32) -> f32 { ((weight * speed * speed).larger
 
 /// What a weapon weighs, in grains of stone, and what it strikes with, worked out from its figure.
 fn weighed(w: Weapon) -> (f32, Stuff) {
-    static ALL: [OnceLock<(f32, Stuff)>; Weapon::MADE.len()] = [const { OnceLock::new() }; Weapon::MADE.len()];
-    *ALL[w as usize].get_or_init(|| { let f = Figure::WSword.look(w as usize); (plan(f).slots.iter().map(|s| s.stuff.weighs()).sum(), crate::groan::mostly(f)) })
+    static ALL: [OnceLock<(f32, Stuff)>; Weapon::ALL.len()] = [const { OnceLock::new() }; Weapon::ALL.len()];
+    *ALL[w as usize].get_or_init(|| { let f = w.figure(); (plan(f).slots.iter().map(|s| s.stuff.weighs()).sum(), crate::groan::mostly(f)) })
 }
 
 impl World {
@@ -35,14 +35,14 @@ impl World {
         let on = m.body.mostly(m.figure());
         let p = &self.player;
         let mine = matches!(cut, Cut::Blade { eye, .. } | Cut::Ball { eye, .. } if (eye.0, eye.1) == (p.x, p.y) && (eye.2 - EYE_H).abs() < 0.2);
-        let w = p.holds();
+        let w = p.working_arm();
         let (by, force) = match cut {
             _ if mine && w.balls > 0 => (Stuff::Iron, energy(BALL.0, BALL.1)),
             _ if mine => {
                 let (weight, by) = p.found().map_or_else(|| weighed(p.weapon), |k| k.weighs());
                 // Round as far as its arc, or straight out, in the time it takes to come.
                 let way = w.reach * (2. * w.arc.to_radians()).larger(1.);
-                (by, energy(weight * self.heft(), way / (w.windup + COMES)))
+                (if p.loot.get(p.weapon).is_some() { self.blade_is() } else { by }, energy(weight * self.heft() * p.handling().mass, way / (w.windup + COMES)))
             }
             Cut::None => (Stuff::Flesh, HAND),
             _ => (Stuff::Iron, energy(HARM.0 * damage.clamp(1, 8) as f32, HARM.1)),

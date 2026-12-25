@@ -92,6 +92,23 @@ whatever is as hard as itself, and bites armour less for it, bone as well as eve
 hearts and are chipped away; fire does not care about them, and everything hears them. The lantern is glass, and leaks oil that
 burns like any other. Coals and a little ether put it right, or a shopkeeper does.
 
+**What a hand can do (`arsenal.rs`, `strokes.rs`).** The hand draws back before it strikes. A shove can check a heavy
+blow early. A low roof checks it later, after the time is spent. The edge meets what is in its sweep in order of distance.
+A guard stops it and a cut through flesh leaves less for the next body. When a head takes hold of a loose piece the hand
+keeps its number. On the next stroke the piece must still be free and in reach. Its weight decides how far it goes.
+
+**What leaves the hand (`shafts.rs`, `ball_line.rs`).** A shaft carries its head, its speed and any stroke paid for when
+it left. It tests the short stretches between where it was and where it goes. The water goes into the spill at the point
+of contact. A whole arrow can be taken up again, the water only by filling another bulb. A chamber holds its powder once
+it closes. Loaded powder counts against what will fit in the bag. The sights and the discharge of a gun ask the same
+question of the wall, the loose pieces and anybody in the way.
+
+**What pays for a spell (`runes.rs`).** The ether that buys back a life also pays for strokes. A whole gem is spent
+only at the end of a bite. The price of both strokes must be in hand before the first can work. The second finds what
+the first left, and a stroke that finds nothing to work on costs nothing on a direct cast. An arrow takes the whole price
+with it even if it misses. A rehearsal works on a copy of the room. The practice yard has its own floor, purse and book
+and leaves all three behind.
+
 **Creatures make do.** What one does next is asked of its body and never of its name. With a weapon and a hand it strikes, with
 an arm it rakes, with neither it rams, and from the ground it leaps, each drawn back for before it comes. What lies about goes
 into the places its own blueprint has: a dead one's sword or a table leg into the hand, iron onto a Husk's back. The bank says
@@ -555,6 +572,25 @@ the untouched ones lie beside it (`crumbs_part`), and what is real by then stays
 **What the title waits for.** The title is drawn without the room behind it, which no menu lets through (`Renderer::plain`), and waits for no figures. The room comes once the title has been seen, its figures are made and, where the yard comes next, nobody touches anything: by it the title finds out how finely to draw. What puts the yard's picture together is made before the title; the stream's three programs at any menu after it has been seen; the land's when nobody touches anything. A page without helpers builds the room at once. In a browser the floor's first picture may take seconds, so what was pressed says so for two pictures, and only then is the run begun.
 
 **Wounds.** A blow leaves more than the life it took, and what it leaves follows from what it was: an edge opens you, a weight shakes the arm or the leg it lands on, fire burns, ice chills. Plates stop the blood and not all of the jar. Blood you lose is blood on the floor, rats come to it, and poison gets in quicker where it gets out. Each wound costs a little, passes by itself, and is helped by what lies about: cloth binds, a brazier sears at a price, fire warms, water cools, rest steadies. Light never costs a life; full may, but never the last; off is the game without any of it. The setting is on the tape.
+
+**The smith’s mark.** A weapon keeps its family and a set of replaceable parts. The mark records a seed,
+family, floor band, inscription, choice of stock and number of honing passes. Reading a mark rebuilds the
+piece. Chest, creature, outfit, shop and forge rolls use independent named streams. Looking at a price,
+changing stock or opening the satchel never rolls again. Only a paid forging advances the smith’s count.
+
+The five tiers overlap in quality. From the first through the third depth band, the chance of the fifth
+tier rises from 3 to 15 to 55 in a thousand. The Warden, Keeper and Crown each leave the best of five rolls,
+ordered by tier then quality. Other eligible kills have a 6.5% chance, rising to 22% in armour. A weapon on
+the floor is a body. Taking it whole requires a cool, intact skin. Once damaged it can still supply loose
+matter. A full bag leaves an intact find in place.
+
+Iron, wood, stone, bone, brick, gem and lightstone draw on the bank. Pack mass uses weight. Starting the
+stroke uses inertia, so lightstone can lighten the pack without making a heavy head effortless to lift.
+The cut and grip change timing, sweep, spread, noise and strain. The balance point trades a faster start
+against a slower return. A Pauper’s piece quiets as ether runs low. A Lamplighter’s reaches farther with
+the lamp raised and makes more noise. A Sentry’s rewards standing still. A Widow’s wears faster for speed
+on the last life. Inscriptions use the same impact workings as hand-set runes, including their costs,
+fuel checks and effects on the room. See `core/src/make.rs`, `loot.rs`, `enchant.rs` and `make_costs.rs`.
 
 ## 3. What comes of it
 

@@ -120,7 +120,7 @@ impl World {
     /// Every chain pulls at what it holds, and gives if that is more than it bears.
     pub(crate) fn chains_step(&mut self, lost: &mut Vec<Lost>) {
         // Nearly always there is nothing of the kind.
-        if !lost.iter().any(|l| l.shard.as_ref().is_some_and(|s| s.tie.is_some() || s.falls < 1.)) { return; }
+        if !lost.iter().any(|l| l.shard.as_ref().is_some_and(|s| s.tie.is_some() || s.moored > 0 || s.falls < 1.)) { return; }
         self.shards_laden(lost);
         for s in lost.iter_mut().filter_map(|l| l.shard.as_mut()) { s.moored = 0; }
         // Which gives, and in which row if it is of itself.
@@ -196,4 +196,24 @@ fn holds_on(lost: &[Lost], t: &Tie, chain: usize) -> Option<(usize, u32)> {
     // It may be part of another piece now, or gone.
     let end = t.end;
     lost.iter().enumerate().filter(|(k, l)| *k != chain && l.shard.as_ref().is_some_and(|s| s.tie.is_none()) && (l.at - end).len() < 1.6).filter_map(|(k, l)| nearest(l, end, HOLDS_ON).map(|n| (k, n))).min_by(|a, b| a.1.1.against(&b.1.1)).map(|(k, n)| (k, n.0))
+}
+
+impl World {
+    /// Hang a whole load from an overhead bolt. Keeping the tie on a real grain lets cutting the load itself release it.
+    pub(crate) fn suspend(&mut self, f: Figure, x: f32, y: f32) {
+        let roof = self.floor.ceil_at(x, y) - self.floor.ground_at(x, y);
+        let turn = gem_matter::yaw(0.);
+        let top = plan(f).slots.iter().map(|s| s.at.2).fold(0., Alike::larger);
+        let on = self.lay_piece(f, V(x, y, (roof - CHAIN - top).larger(GRAIN)), turn);
+        let l = self.lost.last().expect("the load");
+        let at = V(x, y, roof);
+        let Some((hook, _)) = nearest(l, at, f32::MAX) else { return };
+        let end = place(l, hook);
+        if let Some(s) = self.lost.last_mut().and_then(|l| l.shard.as_mut()) { s.moored = 1; }
+        self.lay_piece(Figure::Mooring, at, turn);
+        let l = self.lost.last_mut().expect("the chain");
+        l.rests = true;
+        if let Some(q) = &mut l.shard { q.tie = Some(Tie { on, hook, ..Tie::from(at, end) }); }
+        l.links(at, end);
+    }
 }

@@ -10,7 +10,7 @@ fn meet(arm: Weapon, dull: f32, d: f32) -> World {
     let mut w = World::lab(5);
     let m = &mut w.mobs[0];
     (m.clad, m.y, m.py, m.face) = (true, 6., 6., -UP);
-    (w.player.weapon, w.player.gear.dull) = (arm, [dull; 6]);
+    (w.player.weapon, w.player.gear.dull) = (arm, [dull; Weapon::ALL.len()]);
     (w.player.x, w.player.y, w.player.px, w.player.py) = (m.x, 6. + d, m.x, 6. + d);
     pin(&mut w, 0.7, UP, 0., false);
     w.events.clear();

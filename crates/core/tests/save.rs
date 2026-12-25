@@ -736,7 +736,7 @@ fn nothing_is_forgotten() {
     let mut w = World::lab(5);
     use snaps::{Blade, Broke};
     w.player.weapons = Weapon::MADE.to_vec();
-    w.player.gear.blades = [Blade { broke: Broke::Snapped, ..Default::default() }, Blade { char: 0.4, ..Default::default() }, Blade { broke: Broke::Headless, ..Default::default() }, Default::default(), Default::default(), Default::default()];
+    w.player.gear.blades[..3].copy_from_slice(&[Blade { broke: Broke::Snapped, ..Default::default() }, Blade { char: 0.4, ..Default::default() }, Blade { broke: Broke::Headless, ..Default::default() }]);
     on("blades that are no longer whole", w, &|w| w.player.gear.blades.iter().filter(|b| **b != Blade::default()).count() == 3);
     // One that a bath has made hard, and one that is in the fire.
     let mut w = World::lab(5);

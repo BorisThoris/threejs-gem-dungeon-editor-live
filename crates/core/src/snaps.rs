@@ -10,7 +10,7 @@ use gem_matter::same::Alike;
 use crate::blows::arm;
 use crate::data::Weapon;
 use crate::ether::Body;
-use crate::gear::{Gear, turns};
+use crate::gear::{Gear, turns, ironwork::Fitting};
 use crate::lost::Lost;
 use crate::state::*;
 use crate::tuning::snaps::*;
@@ -90,18 +90,25 @@ impl Gear {
     /// Changes when it would look different.
     pub fn look_of(&self, w: Weapon) -> u32 { let b = &self.blades[w as usize]; b.broke as u32 | ((b.char * 12.) as u32) << 2 }
     /// What more it takes to make every weapon whole, in ether; 0 if they are.
-    pub(crate) fn breaks_cost(&self) -> f32 { self.blades.iter().map(|b| if b.broke != Broke::No { WHOLE_ETHER } else if b.char >= CHAR_MENDS { b.char * CHAR_ETHER } else { 0. }).sum() }
-    pub(crate) fn blades_text(&self) -> String { self.blades.map(|b| format!("{}:{}", b.broke as u8, b.char)).join(",") }
+    pub(crate) fn breaks_cost(&self, weapons: &[Weapon]) -> f32 { weapons.iter().map(|w| &self.blades[*w as usize]).map(|b| if b.broke != Broke::No { WHOLE_ETHER } else if b.char >= CHAR_MENDS { b.char * CHAR_ETHER } else { 0. }).sum() }
+    pub(crate) fn blades_text(&self) -> String {
+        self.blades.iter().zip(self.fittings).map(|(b, fit)| {
+            let mut line = format!("{}:{}", b.broke as u8, b.char);
+            if fit != Fitting::Bare { line.push_str(&format!(":{}", fit as u8)); }
+            line
+        }).collect::<Vec<_>>().join(",")
+    }
     /// Whatever makes no sense is whole.
     pub(crate) fn blades_from(&mut self, s: &str) {
-        for (b, s) in self.blades.iter_mut().zip(s.split(',')) {
+        for (i, (b, s)) in self.blades.iter_mut().zip(s.split(',')).enumerate() {
             let mut f = s.split(':');
             let broke = match f.next() { Some("1") => Broke::Snapped, Some("2") => Broke::Headless, _ => Broke::No };
             let char = f.next().and_then(|n| n.parse().ok()).filter(|n: &f32| n.is_finite()).unwrap_or(0.).clamp(0., 1.);
             *b = Blade { broke, char };
+            self.fittings[i] = if broke == Broke::No { Fitting::read(Weapon::ALL[i], f.next()) } else { Fitting::Bare };
         }
         // A gun does not break, and only wood burns through.
-        for &w in Weapon::MADE { let b = &mut self.blades[w as usize]; if w.info().balls > 0 { *b = Blade::default(); } else if !length(arm(w)).haft && (b.broke == Broke::Headless || b.char > 0.) { *b = Blade::default(); } else if length(arm(w)).haft && b.broke == Broke::Snapped { *b = Blade::default(); } }
+        for &w in Weapon::ALL { let b = &mut self.blades[w as usize]; if *b == Blade::default() { continue; } if w.info().balls > 0 { *b = Blade::default(); } else if !length(arm(w)).haft && (b.broke == Broke::Headless || b.char > 0.) { *b = Blade::default(); } else if length(arm(w)).haft && b.broke == Broke::Snapped { *b = Blade::default(); } }
         self.blades[Weapon::Found as usize].broke = Broke::No;
     }
 }
@@ -109,7 +116,11 @@ impl Player {
     /// Whether a head on wood is in hand, or only the wood: that burns, and does not snap.
     pub(crate) fn hafted(&self) -> bool { self.found().map_or_else(|| length(arm(self.weapon)).haft, |p| p.hafted()) }
     /// Whether there is iron on it to be notched or bound to.
-    pub(crate) fn edged(&self) -> bool { self.found().is_none_or(|p| p.edged()) }
+    pub(crate) fn edged(&self) -> bool {
+        if let Some(p) = self.found() { return p.edged(); }
+        let w = self.weapon;
+        w.info().balls == 0 && plan(arm(w)).slots.iter().enumerate().any(|(i, s)| s.zone == Zone::Held && s.stuff == Stuff::Iron && self.gear.there(w, i))
+    }
 }
 /// The same weapon, seen in the hand.
 pub(crate) fn mar(b: &mut Body, f: Figure, w: Weapon, g: &Gear) {
@@ -155,9 +166,10 @@ impl World {
         let (temper, dull) = (self.player.gear.temper(w), self.player.gear.dull[w as usize]);
         let wear = crate::takes::Wear { dull: if broke == Broke::Snapped { dull * (1. - STUMP) } else { dull }, temper, ..Default::default() };
         self.player.gear.blades[w as usize] = Blade { broke, ..Default::default() };
+        self.lose_fitting(w);
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
         let (x, y) = self.home(x + a.cosine() * far, y + a.sine() * far, 1., (x, y));
-        let f = match w { Weapon::Sword => Figure::WSword, Weapon::Spear => Figure::WSpear, _ => Figure::WAxe };
+        let f = w.figure();
         let (l, p) = (length(f), plan(f));
         let mut body = Body::of(f, true, 0);
         for (i, s) in p.slots.iter().enumerate() { if l.keeps(broke, i) || l.at[i] < 0. { body.drop(s, i); } }

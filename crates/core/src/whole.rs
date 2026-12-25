@@ -147,6 +147,7 @@ impl World {
         let on = |x: f32, y: f32| x >= 0. && y >= 0. && x < w as f32 && y < h as f32;
         let tile = |x: i32, y: i32| (0..w).contains(&x) && (0..h).contains(&y);
         let (rooms, things) = (f.rooms.len(), f.things.len());
+        yes(p.arms_sane(n, things) && p.craft.sane())?;
         let room = |r: i32| (-2..rooms as i32).contains(&r);
         yes(rooms > 0 && rooms < 1000 && f.doors.len() < 1000 && things < 20_000 && self.mobs.len() < 2000)?;
         yes(f.room_at.iter().all(|r| (-2..rooms as i32).contains(&(*r as i32))) && f.door_at.iter().all(|d| (-1..f.doors.len() as i32).contains(&(*d as i32))))?;
@@ -189,7 +190,7 @@ impl World {
         yes(self.mobs.iter().enumerate().all(|(i, m)| self.mobs[..i].iter().all(|o| o.id != m.id)))?;
         // What waits on a floor below lies where it fell, and that floor may be wider than this.
         let below = self.fallen.iter().filter_map(|f| if let crate::ground::What::Piece(l) = &f.what { Some((&**l, (0. ..512.).contains(&l.at.0) && (0. ..512.).contains(&l.at.1))) } else { None });
-        yes(self.fallen.len() < 1000 && self.lost.len() < 1000 && self.lost.iter().map(|l| (l, on(l.at.0, l.at.1))).chain(below).all(|(l, on)| l.id < s.next_id && on && l.parts.len() == gem_matter::plan(l.figure).parts && l.body.skin.len() == gem_matter::plan(l.figure).slots.len() && l.shard.as_ref().is_none_or(|s| s.sane(l))))?;
+        yes(self.fallen.len() < 1000 && self.lost.len() < 1000 && self.lost.iter().map(|l| (l, on(l.at.0, l.at.1))).chain(below).all(|(l, on)| l.id < s.next_id && on && l.mark_sane() && l.parts.len() == gem_matter::plan(l.figure).parts && l.body.skin.len() == gem_matter::plan(l.figure).slots.len() && l.shard.as_ref().is_none_or(|s| s.sane(l))))?;
         yes(self.fires.iter().all(|f| tile(f.x, f.y)) && s.noises.iter().all(|n| on(n.x, n.y)) && s.glows.iter().all(|g| on(g.0, g.1)))?;
         yes(self.props.iter().all(|q| q.body.skin.len() == crate::props::stance(&f.things[q.thing]).map_or(0, |s| gem_matter::plan(s.0).slots.len())) && self.props.iter().enumerate().all(|(i, q)| self.props[..i].iter().all(|o| o.thing != q.thing)))?;
         let b = &self.building;

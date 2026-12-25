@@ -139,7 +139,10 @@ impl World {
     }
     /// It lies about from here on like any piece of anything.
     pub(crate) fn dart_falls(&mut self, at: V, face: f32, v: V) {
-        let (f, turn) = (Figure::DartBolt, yaw(face));
+        self.fall_bolt(Figure::DartBolt, at, face, v);
+    }
+    pub(crate) fn fall_bolt(&mut self, f: Figure, at: V, face: f32, v: V) {
+        let turn = yaw(face);
         let (body, mut parts) = (Body::of(f, true, 0), vec![]);
         pose(f, Act::Idle, 0., &mut parts);
         for q in &mut parts { *q = Part { at: at + turn.go(q.at), turn: turn.then(q.turn) }; }

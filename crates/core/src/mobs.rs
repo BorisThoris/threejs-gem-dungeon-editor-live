@@ -162,6 +162,11 @@ impl World {
         for n in &noises {
             let s = &mut self.sim;
             s.ear.flood(n.x, n.y, &s.deaf, (n.r * keen).ceil() as u16);
+            // The cup remembers the way the sound came round the last corner.
+            if !n.mine && !n.alarm && s.ear.at(self.player.x, self.player.y) as f32 <= n.r
+                && let Some((x, y)) = s.ear.step(self.player.x, self.player.y, false) {
+                self.player.arms.heard = Some((self.time, (y - self.player.y).arctangent2(x - self.player.x)));
+            }
             for m in mobs.iter_mut().filter(|m| m.mode != Mode::Dead && (!n.alarm || m.kind == MobKind::Warden)) {
                 let d = self.sim.ear.at(m.x, m.y);
                 if d == FAR { continue; }
@@ -746,7 +751,7 @@ impl World {
         self.poison_ends(m);
         m.set(Mode::Dead);
         m.hp = 0;
-        if !self.sim.wild { self.stats.kills += 1; self.emit(Ev::Kill, m.x, m.y, 0.); }
+        if !self.sim.wild { self.stats.kills += 1; self.spoils(m); self.emit(Ev::Kill, m.x, m.y, 0.); }
         // The bones went down armed, some of them.
         if m.kind == MobKind::Bonehand && self.rng().chance(0.55) { let room = self.floor.room_of(m.x, m.y).max(0) as usize; let n = self.rng().int(1, 3); let t = self.floor.add_thing(ThingKind::Charges, m.x, m.y, room); t.n = n; let i = t.id; self.goods_fall(i, crate::tuning::lying::FROM_BOX, gem_matter::V::default()); }
         match m.kind {

@@ -29,8 +29,8 @@ const FOUND: usize = Weapon::Found as usize;
 /// What use has done to a weapon that its grains do not show.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Wear { pub dull: f32, pub blade: Blade, pub temper: Temper, pub edge: Option<Edge>, pub coat: Option<Coat>, /// Whether it was laid there, and did not fall or break off.
-    pub laid: bool }
-crate::pack::pack!(Wear { dull, blade, temper, edge, coat, laid });
+    pub laid: bool, pub made: Option<crate::make::Make> }
+crate::pack::pack!(Wear { dull, blade, temper, edge, coat, laid, made });
 
 /// A thing in the hand, and what that makes of it.
 #[derive(Clone, Debug)]
@@ -170,7 +170,7 @@ fn words(iron: f32, haft: bool, head: (f32, f32), long: f32, k: Force, thrust: b
 pub(crate) fn firm(b: &Body) -> bool { b.skin.iter().filter(|s| s.held && s.stuff.row().edge > Stuff::Cloth.row().edge).count() >= LEAST }
 fn worth(b: &Body) -> f32 { b.skin.iter().filter(|s| s.held).map(|s| s.worth).sum() }
 /// Whether that is a weapon and nothing besides, with nobody drawn at the end of it.
-pub(crate) fn only_arms(f: Figure) -> bool { matches!(f, Figure::WSword | Figure::WSpear | Figure::WAxe | Figure::WPick) }
+pub(crate) fn only_arms(f: Figure) -> bool { f.is_tool() }
 /// Whether it is a part of a machine that was made to be hung.
 fn hangs(f: Figure) -> bool { matches!(f, Figure::Wallbow | Figure::Sinker) }
 /// Whether what lies there as this figure can be a weapon at all: a creature's, by what it holds, or one that is nothing else.
@@ -196,7 +196,7 @@ impl Gear {
     pub fn info(&self, w: Weapon) -> &WeaponInfo { match &self.piece { Some(p) if w == Weapon::Found => &p.is, _ => w.info() } }
     /// The one of the five that a weapon is most like, to be shown and heard as.
     pub fn like(&self, w: Weapon) -> Weapon { match &self.piece { Some(p) if w == Weapon::Found => p.like, _ => if w == Weapon::Found { Weapon::Sword } else { w } } }
-    fn wear_of_found(&mut self) -> Wear { Wear { dull: std::mem::take(&mut self.dull[FOUND]), blade: std::mem::take(&mut self.blades[FOUND]), temper: std::mem::take(&mut self.irons.temper[FOUND]), edge: self.bound.edges[FOUND].take(), coat: self.bound.coats[FOUND].take(), laid: false } }
+    fn wear_of_found(&mut self) -> Wear { Wear { dull: std::mem::take(&mut self.dull[FOUND]), blade: std::mem::take(&mut self.blades[FOUND]), temper: std::mem::take(&mut self.irons.temper[FOUND]), edge: self.bound.edges[FOUND].take(), coat: self.bound.coats[FOUND].take(), laid: false, made: None } }
     /// It is cold when it comes into the hand, whatever was there before.
     fn wear_on_found(&mut self, w: Wear) { self.irons.heat[FOUND] = 0.; self.irons.held = None; (self.dull[FOUND], self.blades[FOUND], self.irons.temper[FOUND], self.bound.edges[FOUND], self.bound.coats[FOUND]) = (w.dull, w.blade, w.temper, w.edge, w.coat); }
     /// Words for the checkpoint: none of them if there is nothing to tell.
@@ -225,12 +225,18 @@ impl World {
     /// What of all that lies there Use would take up: how far off, whether it is looked at, which, and what it says.
     pub(crate) fn offers_piece(&self) -> Option<(f32, bool, u32, Prompt)> {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
-        let (_, l, look, d) = self.lost.iter().filter(|l| l.rests && self.would_do(l)).filter_map(|l| {
+        let (_, l, look, d) = self.lost.iter().filter(|l| l.rests && (if l.find().is_some() { crate::nav::clear(&self.floor, x, y, l.at.0, l.at.1, false) } else { self.would_do(l) })).filter_map(|l| {
             let d = (l.at.0 - x).hypotenuse(l.at.1 - y);
             let off = if d < 0.55 { 0. } else { angle_gap((l.at.1 - y).arctangent2(l.at.0 - x), face) };
             let look = self.eyes_on(l);
             (d <= USE_REACH && off <= 1.1).then_some((!look, l, look, d + off * 1.4 - 0.3))
         }).min_by(|a, b| (a.0).cmp(&b.0).then(a.3.against(&b.3)).then(a.1.id.cmp(&b.1.id)))?;
+        if let Some(m) = l.find() {
+            let ok = self.player.loot.count() < crate::tuning::loot::POCKETS;
+            let name = m.name(m.weapon());
+            let text = if ok { format!("Take {name} · Tier {} · Q{}", m.tier(), m.quality()) } else { format!("Make room in Finds for {name}.") };
+            return Some((d, look, l.id, Prompt { text, x: l.at.0, y: l.at.1, ok }));
+        }
         let p = Piece::of(l.figure, l.body.clone())?;
         let text = match &self.player.gear.piece { Some(had) => format!("Take up {}, and leave {}", small(p.is.name), small(had.is.name)), None => format!("Take up {}", small(p.is.name)) };
         Some((d, look, l.id, Prompt { text, x: l.at.0, y: l.at.1, ok: true }))
@@ -239,6 +245,13 @@ impl World {
     pub(crate) fn take_up(&mut self, id: u32) {
         let Some(k) = self.lost.iter().position(|l| l.id == id) else { return };
         let l = &self.lost[k];
+        if let Some(m) = l.find() {
+            let w = m.weapon();
+            if !self.player.loot.add((w, m)) { return self.say("No space for another find."); }
+            let at = self.lost.swap_remove(k).at;
+            self.emit(Ev::WeaponGet, at.0, at.1, w as usize as f32);
+            return self.say(format!("{}. Compare it in the satchel.", m.name(w)));
+        }
         let (figure, mut body, at, mut wear) = (l.figure, l.body.clone(), (l.at.0, l.at.1), l.wear.as_ref().map_or(Wear::default(), |w| **w));
         // What cold water did to its grains is one temper for all of its iron from here on, and the hand warms it.
         let iron = body.skin.iter().filter(|s| s.held && turns(s.stuff)).fold((0, 0), |n, s| (n.0 + 1, n.1 + (s.frail > 0) as u32));
@@ -330,6 +343,22 @@ impl World {
         if held != k.body.left as usize || held < if k.holds.is_some() { crate::tuning::glands::LEAST } else { LEAST } || !(0. ..4.).contains(&k.is.reach) || !(k.is.recovery > 0.) { return Err(format!("a piece of {held}, says {}: {:?}", k.body.left, k.is.name)); }
         Ok(())
     }
+    /// A complete find lies on the same floor as any broken blade. Heat, a fall or a bite can still ruin it.
+    pub(crate) fn drop_make(&mut self, m: crate::make::Make, x: f32, y: f32) {
+        let f = m.weapon().figure();
+        let mut b = Body::of(f, true, 0);
+        let mut parts = vec![];
+        pose(f, Act::Idle, 0., &mut parts);
+        let lie = R(V(1., 0., 0.), V(0., 0., 1.), V(0., -1., 0.));
+        for q in &mut parts { *q = Part { at: lie.go(q.at), turn: lie.then(q.turn) }; }
+        for (i, s) in b.skin.iter_mut().enumerate() {
+            if s.stuff == Stuff::Cloth { continue; }
+            if s.stuff == Stuff::Iron || i % 3 == 0 { s.stuff = m.material(); }
+            let c = if m.enchant() != 0 && i % 9 == 0 { m.inlay() } else { m.colour() };
+            s.rgb = [0,1,2].map(|j| ((s.rgb[j] as u16 + c[j] as u16 * 2) / 3) as u8);
+        }
+        self.falls(f, b, &parts, V(x, y, LAYS_FROM), Some(Wear { made: Some(m), laid: true, ..Default::default() }));
+    }
     /// For the lab: a whole weapon on the floor there, or as much of it as is left (`from`..`to` of its length).
     pub fn lab_found(&mut self, figure: Figure, part: (f32, f32), x: f32, y: f32) -> u32 { self.lies_found(figure, part, x, y) }
     /// The same, for whoever left one there.
@@ -364,4 +393,13 @@ pub fn in_hand(g: &Gear, rev: u32) -> Option<(Figure, Body)> {
     let char = g.blades[FOUND].char;
     if char > 0. { for i in 0..p.slots.len() { if b.skin[i].held && fibrous(b.skin[i].stuff) { let k = (char * 1.5 - (k.iron.0 - k.at[i]).larger(0.) * 2.2).clamp(0., 0.88); b.skin[i].rgb = b.skin[i].rgb.map(|c| (c as f32 * (1. - k)) as u8); } } }
     Some((k.figure, b))
+}
+
+impl Lost {
+    pub fn find(&self) -> Option<crate::make::Make> {
+        self.wear.as_ref()?.made.filter(|_| self.body.hot == 0 && self.body.left as usize == self.body.skin.len())
+    }
+    pub(crate) fn mark_sane(&self) -> bool {
+        self.wear.as_ref().and_then(|w| w.made).is_none_or(|m| m.weapon() != Weapon::Found && m.weapon().figure() == self.figure && m.sane(m.weapon()))
+    }
 }
