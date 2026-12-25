@@ -6,6 +6,7 @@ from pathlib import Path
 import runpy
 import subprocess
 import tempfile
+import time
 import unittest
 
 here = Path(__file__).resolve().parent
@@ -142,6 +143,47 @@ class Policy(unittest.TestCase):
         self.assertEqual(plan['affected'](files, packages), ([('gem_new', 'bridge')], ['gem_new'], [files[-1]]))
         self.assertEqual(plan['affected'](['docs/game.md'], {}), ([], [], []))
         self.assertEqual(plan['affected'](['Cargo.lock'], {}), ([], [], ['Cargo.lock']))
+
+    def queue(self, cap='999'):
+        """A queue of its own with a cargo, a disk and a memory that are made up."""
+        for name in ['heavy', 'test-policy', 'run-test']:
+            (self.root / name).write_bytes((here / name).read_bytes())
+        (self.root / 'bin').mkdir()
+        for name, text in [('cargo', 'date +%s.%N'), ('awk', 'echo 99'), ('df', 'echo 100G')]:
+            (self.root / 'bin' / name).write_text('#!/bin/sh\n' + text + '\n')
+            (self.root / 'bin' / name).chmod(0o755)
+        (self.root / '.cap').write_text(cap)
+        (self.root / '.swept').touch()
+        return dict(cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                    env=dict(PATH=f'{self.root}/bin:' + os.environ['PATH'], HOME=str(self.root), LANE='merge'))
+
+    def hold(self, *names):
+        for name in names:
+            lock = (self.root / name).open('w')
+            self.addCleanup(lock.close)
+            fcntl.flock(lock, fcntl.LOCK_EX)
+
+    def test_a_place_is_kept_only_for_a_test_that_can_use_it(self):
+        how = self.queue()
+        check = ['bash', str(self.root / 'heavy'), 'cargo', 'check', '-p', 'gem_core']
+        self.hold('.small1', '.small2', '.ldoor', '.light1')
+        with subprocess.Popen(check, **how) as child:
+            try:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    child.wait(timeout=3)
+                self.hold('.light2')
+                self.assertEqual(child.wait(timeout=5), 0)
+            finally:
+                child.kill()
+
+    def test_a_job_begins_at_once_and_the_next_one_waits_for_the_load(self):
+        how = self.queue()
+        check = ['bash', str(self.root / 'heavy'), 'cargo', 'check', '-p', 'gem_core']
+        begun = time.time()
+        first = float(subprocess.run(check, timeout=10, **how).stdout)
+        second = float(subprocess.run(check, timeout=10, **how).stdout)
+        self.assertLess(first - begun, 2.5)
+        self.assertGreater(second - first, 2.5)
 
 
 if __name__ == '__main__':
