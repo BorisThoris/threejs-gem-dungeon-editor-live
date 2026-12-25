@@ -251,6 +251,8 @@ impl World {
         for l in self.lost.extract_if(.., |l| l.goods().is_none() && l.at.2 < 0.6 && floor.idx(l.at.0, l.at.1) == at) { down.push(Fallen { depth: depth + 1, x: l.at.0, y: l.at.1, what: What::Piece(Box::new(l)) }); }
         self.pools.drain(x.floor() as i32, y.floor() as i32, f32::MAX, |_| true);
         self.fires.retain(|f| (f.x, f.y) != (x.floor() as i32, y.floor() as i32));
+        // Under the last floor there is none to be found on.
+        if self.over_the_gap() { return false; }
         self.fallen.append(&mut down);
         // Only so many pieces are kept, the last ones.
         let over = self.fallen.iter().filter(|f| matches!(f.what, What::Piece(_))).count().saturating_sub(PIECES);

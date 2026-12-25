@@ -609,6 +609,11 @@ pub mod crown {
     pub const WALL_MARRED: f32 = 9.;
     /// How long there is to see it come down.
     pub const FALLS: f32 = 2.6;
+    /// Seconds after that in which one sees what it stood on, and how far from its middle the floor goes.
+    pub const GAPES: f32 = 4.;
+    pub const GAP: f32 = 1.8;
+    /// No nearer to the player than this.
+    pub const GAP_OFF: f32 = 1.3;
     /// What a bomb and a roof do to it.
     pub const BLASTED: i32 = 6;
     pub const BURIED: i32 = 10;
@@ -1004,6 +1009,8 @@ pub mod knocks {
     /// It does not count again for so long because it happens to stand still, or once it was kept from ending.
     pub const RESTS: f32 = 20.;
     pub const BROKEN_OFF: f32 = 6.;
+    /// From the last knock of a count until it is answered from below. Longer than any breath in the count itself.
+    pub const ANSWERS: f32 = 2.4;
 }
 
 /// What grows. Depths are 0 to 1, times in seconds, distances in tiles. See `growth`.

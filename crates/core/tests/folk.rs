@@ -435,3 +435,22 @@ fn people_speak_of_what_ended_the_last_one() {
     assert_eq!(heard.len(), 6);
     assert!(heard.iter().any(|l| l.contains("where the water is")) && heard.iter().any(|l| l.contains("balm")));
 }
+
+/// What they say for themselves grows with the dives they know of, and nothing of it is said before.
+#[test]
+fn they_say_more_to_whoever_has_been_down_oftener() {
+    let last = Last { fate: Fate::Out, depth: 2, who: Delver::ALL[0] };
+    for (k, p) in PEOPLE.iter().enumerate() {
+        assert!(!p.later.is_empty() && p.later.iter().all(|l| l.0 <= hooks::HOOKS), "{} never says it", p.name);
+        for dives in [0, 1, 2, hooks::HOOKS] {
+            let mut w = above();
+            w.home.gone = vec![home::Gone { end: last, by: None }; dives];
+            w.home.folk[k] = Regard { met: true, told: true, ..Default::default() };
+            // At noon all of them are up.
+            w.sky.fix(Some(gem_core::sky::Weather { hour: 12., warm: 12., ..Default::default() }));
+            let mut said = std::collections::BTreeSet::new();
+            for _ in 0..12 { before(&mut w, p.kind); said.insert(ask(&mut w)); w.time += 7.; }
+            for l in p.later { assert_eq!(said.contains(l.1), dives >= l.0, "{} after {dives}: {said:?}", p.name); }
+        }
+    }
+}

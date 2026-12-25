@@ -229,7 +229,7 @@ pub const WRITINGS: [&str; 20] = [
     "Six keys cut. Six locks. One key.", "Owing: 3. Owing: 5. Owing: 7. Owing:",
     "Nine bells. Eight accounted for.", "The third shift will not go below.",
     // What was left of it.
-    "Leave the lamp with him. He will not take it from you.", "Any man on the last stair is to be considered on duty.",
+    "Leave the lamp with him. He will not take it from you.", "He knocked seven times. I counted eight. The eighth was under my feet.",
     "Names on this wall: 61. Names off it: 0.", "Nobody told the foreman. Somebody should tell the foreman.",
     "On the books: every man below. Off the books: the man on the stair.", "There is no shift. There has not been a shift for a long time.",
     "We had dug this wall bare. In the morning there was a gem in it.",
