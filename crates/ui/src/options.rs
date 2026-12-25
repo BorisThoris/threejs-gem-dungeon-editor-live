@@ -52,8 +52,8 @@ const WORDS: [(&str, &str); 22] = [
     ("Picture", "Automatic draws less when frames come late. Rules and light that warns stay the same."),
     ("Subtitles", "Writes out what is said, and who says it."),
     ("Sharpness", "Native draws every pixel of the screen, Retro in big ones. Automatic: as sharp as runs smoothly."),
-    ("Prefer", "What Automatic keeps to. Smooth: every picture a fast screen can show. Sharp: every pixel, at 60 a second."),
-    ("Frame rate", "Screen is even and never torn. A number is the most there will be. Unlimited may tear, and runs hot."),
+    ("Prefer", "What Automatic keeps to. Smooth: all the screen can show. Sharp: every pixel."),
+    ("Frame rate", "Screen is even and never torn. A number is a limit. Unlimited may tear and runs hot."),
 ];
 
 /// Where a key ends, from the right: they stand in a column, but clear of the button beside them.
