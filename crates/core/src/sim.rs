@@ -928,7 +928,9 @@ impl World {
     }
     /// One electrical discharge on the sight line even for a spread. The warning uses the same first surface.
     pub(crate) fn comes_down(&self, x: f32, y: f32, face: f32) -> (f32, f32) {
-        self.ball_line(x, y, face, self.player.working_arm().reach, &self.mobs).contact
+        let l = self.ball_line(x, y, face, self.player.working_arm().reach, &self.mobs);
+        // Whom it meets it goes into, and not only as far as their skin: the ball has pushed them back before it is let out.
+        l.mob.map_or(l.contact, |i| (self.mobs[i].x, self.mobs[i].y))
     }
 
     pub(crate) fn add_charges(&mut self, n: i32) {
