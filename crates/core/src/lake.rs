@@ -147,14 +147,17 @@ impl World {
     fn wade_ends(&mut self) {
         if !self.lake.out { return; }
         let l = &self.lake;
-        let goes_in = |f: &Floor, was: (f32, f32), is: (f32, f32)| {
-            let (was, is) = (f.idx(was.0, was.1), f.idx(is.0, is.1));
-            let open = |i: usize| l.on(i).is_some_and(|k| { let s = &l.sheets[k]; s.deep && s.thick <= SKIN });
-            was != is && open(is) && !l.cut[was] && l.on(was).is_none_or(|k| !l.sheets[k].deep)
+        let open = |i: usize| l.on(i).is_some_and(|k| { let s = &l.sheets[k]; s.deep && s.thick <= SKIN });
+        // Where a step ends that would lead in: along the edge, or where it began.
+        let ends = |f: &Floor, was: (f32, f32), is: (f32, f32)| {
+            let from = f.idx(was.0, was.1);
+            let fits = |p: (f32, f32)| { let to = f.idx(p.0, p.1); to == from || !open(to) };
+            if l.cut[from] || l.on(from).is_some_and(|k| l.sheets[k].deep) || fits(is) { return None; }
+            Some([(is.0, was.1), (was.0, is.1)].into_iter().find(|p| fits(*p)).unwrap_or(was))
         };
         let p = &mut self.player;
-        if goes_in(&self.floor, (p.px, p.py), (p.x, p.y)) { (p.x, p.y, p.vx, p.vy) = (p.px, p.py, 0., 0.); }
-        for m in self.mobs.iter_mut().filter(|m| !m.flies()) { if goes_in(&self.floor, (m.px, m.py), (m.x, m.y)) { (m.x, m.y) = (m.px, m.py); } }
+        if let Some(to) = ends(&self.floor, (p.px, p.py), (p.x, p.y)) { if to.0 != p.x { p.vx = 0.; } if to.1 != p.y { p.vy = 0.; } (p.x, p.y) = to; }
+        for m in self.mobs.iter_mut().filter(|m| !m.flies()) { if let Some(to) = ends(&self.floor, (m.px, m.py), (m.x, m.y)) { (m.x, m.y) = to; } }
     }
     pub(crate) fn lake_step(&mut self) {
         if self.lake.sheets.is_empty() { return; }
