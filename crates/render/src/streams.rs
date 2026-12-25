@@ -11,6 +11,7 @@ use gem_core::map::{Floor, Tile};
 use gem_core::places::Which;
 use gem_core::stream::{Fall, Reach};
 use gem_core::swell::Swell;
+use gem_core::tuning::icefall::{ACROSS, DOWN};
 use gem_core::tuning::stream::FALLS;
 use gem_core::tuning::wet::CELLS;
 use gem_matter::{Stuff, bank::runs};
@@ -27,8 +28,9 @@ const FALL: f32 = 1.;
 const SOAK: f32 = 2.;
 /// Tiles a second that a full step of `flow` stands for.
 const FAST: f32 = 4.;
-/// Strips a fall is bent into. The shader's too.
-pub const BENDS: u32 = 10;
+/// Pieces of ice to a cell of a fall, and corners to a row of cells. The shader's too.
+pub const ICICLES: u32 = 3;
+pub const ICES: u32 = ICICLES * ACROSS as u32 * 36;
 
 /// One lump of falling water for `vs_pours`.
 #[derive(Clone, Copy, Pod, Zeroable, Debug)]
@@ -106,10 +108,6 @@ pub struct Streams { drops: Option<Buffer>, /// Where among the tops those lie t
     rocks: Vec<Skin>, drench: u32,
     pub soaked: u32, pub tops: u32, pub falls: u32 }
 
-/// In so many steps it is seen to freeze.
-const ICES: f32 = 32.;
-/// How much of a fall is ice, as it is drawn: whatever is built goes by this and by nothing finer, so that it is known when it is stale.
-fn iced(l: &Fall) -> f32 { (l.frozen() * ICES).round() / ICES }
 
 const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
 
@@ -187,12 +185,21 @@ fn build(w: &World) -> [Vec<Skin>; 3] {
     let tops = s.reaches.iter().map(|r| top(f, &near, &s.falls, r, &load, if r.top { (0, [0; 3]) } else { lids.get(&place(f, r)).copied().unwrap_or_default() })).collect();
     let (mut falls, mut soaked) = (vec![], vec![]);
     for l in &s.falls {
-        let beside = |k: f32| s.falls.iter().any(|o| (o.x - l.x - l.dir.1 * k).hypot(o.y - l.y + l.dir.0 * k) < 0.1 && (o.lip - l.lip).abs() < 0.3) as u8;
-        // How much of it is ice, and at each side as much as half-way to the next.
-        let icy = |k: f32| s.falls.iter().find(|o| (o.x - l.x - l.dir.1 * k).hypot(o.y - l.y + l.dir.0 * k) < 0.1 && (o.lip - l.lip).abs() < 0.3).map_or(iced(l), |o| (iced(l) + iced(o)) / 2.);
-        let ice = [icy(-1.), iced(l), icy(1.), 0.].map(|v| (v * 255.) as u8);
-        // What of it is ice: the body of that, and what hangs before it. What runs is in the air, lump by lump: `Drops`.
-        for layer in 0..if ice.iter().any(|v| *v > 0) { 2u8 } else { 0 } { falls.push(Skin { at: [l.x, l.y, FALL, layer as f32], z: [l.lip, l.foot, l.throw, 0.5], drop: [l.dir.0, l.dir.1, (2. * l.drop() / 9.).sqrt().max(0.3), l.much], flow: [[0; 2]; 4], foam: ice, meta: [beside(1.) | beside(-1.) << 1 | slid(f, (l.x, l.y), l.dir), 0, 0, 0], slick: [0; 4], lid: 0 }); }
+        // What of it is ice, row by row from the lip down. What runs is in the air, lump by lump: `Drops`.
+        if l.ice > 0. {
+            let ends = slid(f, (l.x, l.y), l.dir);
+            let row = |r: i32| -> [u8; ACROSS] { if (0..DOWN as i32).contains(&r) { std::array::from_fn(|c| l.cells[r as usize * ACROSS + c]) } else { [0; ACROSS] } };
+            for r in 0..DOWN as i32 {
+                if row(r) == [0; ACROSS] { continue; }
+                // Above the first of them is the rock, and under the last what it stands on.
+                let over = if r == 0 { [9; ACROSS] } else { row(r - 1) };
+                let under = if r + 1 == DOWN as i32 { [9; ACROSS] } else { row(r + 1) };
+                let (a, b) = (r as f32 / DOWN as f32, (r + 1) as f32 / DOWN as f32);
+                let out = |down: f32| l.throw * down.sqrt();
+                falls.push(Skin { at: [l.x, l.y, FALL, r as f32], z: [l.lip - l.drop() * a, l.lip - l.drop() * b, out(a), out(b)], drop: [l.dir.0, l.dir.1, 0., 0.],
+                    flow: [[over[0] as i8, over[1] as i8], [over[2] as i8, over[3] as i8], [0; 2], [0; 2]], foam: row(r), meta: [ends, 0, 0, 0], slick: under, lid: 0 });
+            }
+        }
         // The rock it comes down beside, as far as the spray gets, where there is rock.
         for (k, x, y) in behind(l) {
             if (x < 1. || y < 1.) || x >= f.w as f32 - 1. || y >= f.h as f32 - 1. { continue; }
@@ -217,7 +224,7 @@ impl Streams {
         let (f, s) = (&w.floor, &w.streams);
         let mut h = DefaultHasher::new();
         for a in &s.adrift { (a.on, a.stuff as u32, eighths(a.much)).hash(&mut h); }
-        for l in &s.falls { iced(l).to_bits().hash(&mut h); }
+        for l in &s.falls { l.cells.hash(&mut h); }
         for (l, (_, x, y)) in s.falls.iter().flat_map(|l| behind(l).map(move |p| (l, p))).filter(|(_, p)| p.1 >= 1. && p.2 >= 1. && p.1 < f.w as f32 - 1. && p.2 < f.h as f32 - 1.) {
             let i = f.idx(x, y);
             (slid(f, (x + l.dir.0 * 0.5, y + l.dir.1 * 0.5), l.dir), f.tiles[i].open(), [f.ceil[i], f.ground[i], f.over.get(i).copied().unwrap_or(0.)].map(f32::to_bits)).hash(&mut h);
@@ -297,7 +304,7 @@ impl Streams {
         }
         p.set_pipeline(g.late(Late::Stream));
         p.draw(0..6, still..self.soaked + self.tops);
-        if self.falls > 0 { let from = self.soaked + self.tops; p.set_pipeline(g.late(Late::Fall)); p.draw(0..6 * BENDS, from..from + self.falls); n += 1; }
+        if self.falls > 0 { let from = self.soaked + self.tops; p.set_pipeline(g.late(Late::Fall)); p.draw(0..ICES, from..from + self.falls); n += 1; }
         if let Some(b) = self.drops.as_ref().filter(|_| self.pours.0 > 0) { p.set_pipeline(g.late(Late::Pour)); p.set_vertex_buffer(0, b.slice(..)); p.draw(0..6 * self.pours.1, 0..self.pours.0); n += 1; }
         n
     }
@@ -361,7 +368,7 @@ mod tests {
         let great = |l: &&Fall| l.drop() > 10.;
         // Of what runs there is no sheet: it is in the air, lump by lump. What has frozen is as wide as the river was.
         assert!(build(&w)[2].is_empty());
-        for l in &mut w.streams.falls { l.ice = 1.; }
+        w.lab_ice(0.5);
         let [_, tops, falls] = build(&w);
         assert!(w.streams.falls.iter().filter(great).count() >= 6);
         for l in w.streams.falls.iter().filter(great) {
@@ -453,7 +460,7 @@ mod tests {
     fn sheets_meet_at_their_corners() {
         let mut w = World::lab_falls(1);
         assert!(build(&w)[2].is_empty());
-        for l in &mut w.streams.falls { l.ice = 1.; }
+        w.lab_ice(0.5);
         let [soaked, tops, falls] = build(&w);
         assert!(!soaked.is_empty() && tops.len() == w.streams.reaches.len() && falls.len() >= 2 * w.streams.falls.len());
         let corners = [(0., 0.), (1., 0.), (0., 1.), (1., 1.)];

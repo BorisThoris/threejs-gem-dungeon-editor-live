@@ -12,6 +12,7 @@ use crate::map::*;
 use crate::state::*;
 use crate::stream::Fall;
 use crate::tuning::{DT, EYE_H, PLAYER_R, spate::*};
+use crate::tuning::icefall::ACROSS;
 use crate::wet::whim;
 use gem_matter::{Act, Figure, Stuff, V, plan};
 use std::sync::OnceLock;
@@ -147,12 +148,16 @@ impl World {
             let each = (l.now / RATE).larger(LEAST);
             // What else goes over there with it.
             let from = self.floor.idx(l.x - l.dir.0 * 0.5, l.y - l.dir.1 * 0.5) as u32;
+            let iced = self.streams.falls.iter().find(|f| f.ice > 0. && (l.x, l.y, l.dir) == (f.x, f.y, f.dir)).copied();
             let mut left = l.owed;
             while left >= each && s.lumps.len() < MOST {
                 left -= each;
                 let one = s.one();
-                let strand = s.lips[i].turn % STRANDS;
-                s.lips[i].turn = s.lips[i].turn.wrapping_add(1);
+                // Where it is ice from top to bottom nothing comes down any more: that finds its way beside it.
+                let turn = s.lips[i].turn;
+                let on = |strand: u32| ((1. - (strand as f32 + 0.5) / STRANDS as f32) * ACROSS as f32) as usize;
+                let strand = (0..STRANDS).map(|k| (turn + k) % STRANDS).find(|k| iced.is_none_or(|f| f.open(on(*k)) > die(one, 7))).unwrap_or(turn % STRANDS);
+                s.lips[i].turn = (strand + 1) % STRANDS;
                 let of = self.streams.adrift.iter().filter(|a| self.streams.reaches.get(a.on as usize).is_some_and(|r| r.at == from)).find(|a| die(one, 5) < (a.much * TINTS).smaller(0.9)).map_or(Stuff::Water, |a| a.stuff);
                 // Strand by strand, none of them quite where it was.
                 let across = (strand as f32 + 0.5 + 0.35 * sway(one, 0)) / STRANDS as f32 - 0.5;

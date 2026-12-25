@@ -311,7 +311,7 @@ fn running(d: &Device, layout: &PipelineLayout, m: &ShaderModule, entry: &str) -
     let onto = |format| Some(ColorTargetState { format, blend: (!solid).then_some(BlendState { color: darken, alpha: darken }), write_mask: ColorWrites::ALL });
     d.create_render_pipeline(&RenderPipelineDescriptor {
         label: Some(entry), layout: Some(layout),
-        vertex: VertexState { module: m, entry_point: Some(if heaves { "vs_heaves" } else { "vs" }), compilation_options: Default::default(), buffers: if heaves { &both } else { &both[..1] } },
+        vertex: VertexState { module: m, entry_point: Some(match entry { "heaves" => "vs_heaves", "falling" => "vs_ices", _ => "vs" }), compilation_options: Default::default(), buffers: if heaves { &both } else { &both[..1] } },
         fragment: Some(FragmentState { module: m, entry_point: Some(if heaves { "fs" } else { entry }), compilation_options: Default::default(), targets: &[onto(TextureFormat::Rgba8UnormSrgb), onto(TextureFormat::Rgba8Unorm)] }),
         primitive: PrimitiveState::default(),
         depth_stencil: Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(solid), depth_compare: Some(CompareFunction::LessEqual), stencil: StencilState::default(), bias: DepthBiasState::default() }),

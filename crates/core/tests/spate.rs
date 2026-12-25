@@ -33,6 +33,7 @@ fn what_goes_over_comes_down() {
 #[test]
 fn it_falls_as_everything_does() {
     let mut w = land();
+    put(&mut w, (72.5, 23.5));
     wait(&mut w, 1.);
     let lip = w.streams.falls.iter().filter(|l| l.drop() > 10.).map(|l| l.lip).fold(0., f32::max);
     let all = whole(&w);

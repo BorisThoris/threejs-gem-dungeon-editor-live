@@ -2,8 +2,12 @@
 //! same cold: first where the sheet ends at the rock, and from ice inwards, and the slower the more water comes down there. What is
 //! ice falls no more: `Fall::weighs` is of what still runs, and whoever is under it, the mist and the roar of it go by that.
 //!
-//! Where it stands thick nobody walks through, but it closes on nobody. When it goes, by warmth or by a blow, it goes in icicles, and
-//! those fall as what they are: pieces of ice.
+//! Where that ice is, is kept in cells, `ACROSS` a tile and `DOWN` from the lip to the foot. Water freezes on to what is cold already:
+//! the rock at the lip and at the ends, what stands up from the foot, and ice. Warmth takes first what stands out most, a blow what is
+//! at that height, and what then hangs on nothing comes down.
+//!
+//! Where it stands thick as high as a body nobody walks through, but it closes on nobody. When it goes, by warmth or by a blow, it goes
+//! in icicles, and those fall as what they are: pieces of ice.
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
@@ -12,12 +16,21 @@ use crate::rng::Rng;
 use crate::state::*;
 use crate::stream::{Fall, Streams};
 use crate::tuning::{DT, icefall::*, lake::{MOST, SKIN}, noise, sky::FREEZES, stream::VEILS};
+use crate::wet::whim;
 use gem_matter::{Figure, Stuff, V};
 
 impl Fall {
     /// How much of it is ice, 0 to 1.
     pub fn frozen(&self) -> f32 { (self.ice / WHOLE).smaller(1.) }
-    fn shut(&self) -> bool { self.drop() > VEILS && self.frozen() >= SHUTS }
+    /// How many rows from the foot up are in the way of a body.
+    fn low(&self) -> usize { ((BODY / (self.drop() / DOWN as f32).larger(0.05)).ceil() as usize).clamp(1, DOWN) }
+    fn shut(&self) -> bool {
+        if self.drop() <= VEILS { return false; }
+        let low = self.low() * ACROSS;
+        self.cells[CELLS - low..].iter().map(|c| *c as f32).sum::<f32>() * LAYER >= SHUTS * WHOLE * low as f32
+    }
+    /// How much of one of its columns is open, 0 to 1, from the west of who looks at it.
+    pub(crate) fn open(&self, col: usize) -> f32 { (0..DOWN).filter(|r| self.cells[r * ACROSS + col] == 0).count() as f32 / DOWN as f32 }
 }
 
 impl Streams {
@@ -45,7 +58,7 @@ impl World {
         if !self.sky.on || self.streams.falls.is_empty() { return; }
         let far: Vec<u8> = (0..self.streams.falls.len()).map(|k| self.fall_far(k)).collect();
         let thick = crate::lake::Lake::thick_by(&self.sky, far.iter().copied().max().unwrap_or(0));
-        for (l, far) in self.streams.falls.iter_mut().zip(far) { l.ice = thick[far as usize]; }
+        for (k, far) in far.into_iter().enumerate() { self.fall_ice_is(k, thick[far as usize], false); }
         self.sim.dirty = true;
     }
     pub(crate) fn icefall_step(&mut self) {
@@ -60,30 +73,103 @@ impl World {
             let sides = [-1., 1.].map(|s| self.fall_beside(&l, s));
             let holds = l.ice > 0. || sides.iter().any(|o| o.is_none_or(|o| self.streams.falls[o].ice > SKIN));
             if !holds { continue; }
-            let mut ice = crate::lake::grown(l.ice, self.fall_far(k), warm, secs);
+            let ice = crate::lake::grown(l.ice, self.fall_far(k), warm, secs);
             // It does not close where somebody is.
-            if ice > l.ice && !l.shut() && self.fall_met(x, y) { ice = ice.smaller(l.ice.larger(SHUTS * WHOLE - 0.01)); }
-            self.fall_ice_is(k, ice);
+            let met = !l.shut() && self.fall_met(x, y);
+            self.fall_ice_is(k, ice, ice > l.ice && met);
+            if met { self.fall_parts(k); }
             // What it loses comes off in pieces, one for so much.
             if ice < l.ice && (ice / SHEDS).ceil() < (l.ice / SHEDS).ceil() { self.icicle(k, false); }
+            if ice < l.ice && self.fall_hangs(k) { self.icicle(k, false); }
         }
     }
     fn fall_met(&self, x: f32, y: f32) -> bool {
         let near = |a: f32, b: f32, r: f32| (a - x.floor() - 0.5).abs().larger((b - y.floor() - 0.5).abs()) < 0.55 + r;
         self.anybody(|p| near(p.x, p.y, crate::tuning::PLAYER_R)) || self.mobs.iter().any(|m| !m.gone && near(m.x, m.y, m.girth()))
     }
-    fn fall_ice_is(&mut self, k: usize, ice: f32) {
+    /// How cold a cell is held from each side: by the rock at the lip and at the ends, by what the foot stands on, and by ice.
+    fn fall_holds(&self, k: usize, c: usize, sides: [Option<usize>; 2]) -> [bool; 4] {
+        let l = &self.streams.falls[k];
+        let (row, col) = (c / ACROSS, c % ACROSS);
+        let at = |row: usize, col: usize| l.cells[row * ACROSS + col] >= HOLDS;
+        let over = |side: usize, col: usize| sides[side].is_none_or(|o| self.streams.falls[o].cells[row * ACROSS + col] >= HOLDS);
+        [row == 0 || at(row - 1, col), row + 1 == DOWN || at(row + 1, col),
+            if col == 0 { over(0, ACROSS - 1) } else { at(row, col - 1) }, if col + 1 == ACROSS { over(1, 0) } else { at(row, col + 1) }]
+    }
+    /// There is so much ice on it from now on: it freezes and melts cell by cell until that is so. `met`: somebody stands under it,
+    /// and as high as they are nothing closes.
+    pub(crate) fn fall_ice_is(&mut self, k: usize, ice: f32, met: bool) {
+        let sides = [-1., 1.].map(|s| self.fall_beside(&self.streams.falls[k], s));
+        let l = self.streams.falls[k];
+        let ice = ice.clamp(0., MOST);
+        let to = (ice / LAYER * CELLS as f32 + 0.001) as u32;
+        let mut sum: u32 = l.cells.iter().map(|c| *c as u32).sum();
+        let free = if met { CELLS - l.low() * ACROSS } else { CELLS };
+        while sum < to {
+            // Whatever is open closes before anything gets thicker than that.
+            let most = if self.streams.falls[k].cells[..free].iter().any(|c| *c < COVERS) { COVERS } else { u8::MAX };
+            let next = (0..free).filter(|c| self.streams.falls[k].cells[*c] < most && self.fall_holds(k, *c, sides).contains(&true))
+                .max_by_key(|c| (whim((k * 8191 + *c * 127) as u32 + sum) * 4096.) as i32 + self.fall_holds(k, *c, sides).iter().filter(|h| **h).count() as i32 * 1024);
+            let Some(c) = next else { break };
+            self.streams.falls[k].cells[c] += 1;
+            sum += 1;
+        }
+        while sum > to {
+            let next = (0..CELLS).filter(|c| self.streams.falls[k].cells[*c] > 0)
+                .min_by_key(|c| (whim((k * 8191 + *c * 127) as u32 + sum) * 1024.) as i32 + self.fall_holds(k, *c, sides).iter().filter(|h| **h).count() as i32 * 1024);
+            let Some(c) = next else { break };
+            self.streams.falls[k].cells[c] -= 1;
+            sum -= 1;
+        }
+        // Where nothing could freeze there is none; what is less than a step is owed.
+        self.streams.falls[k].ice = if sum < to { sum as f32 * LAYER / CELLS as f32 } else { ice };
+        if self.streams.falls[k].shut() != l.shut() { self.sim.dirty = true; }
+    }
+    /// Whoever stands there breaks what thin ice has formed about them.
+    fn fall_parts(&mut self, k: usize) {
         let l = &mut self.streams.falls[k];
-        let was = l.shut();
-        l.ice = ice.clamp(0., MOST);
-        if l.shut() != was { self.sim.dirty = true; }
+        let low = CELLS - l.low() * ACROSS;
+        let gone: u32 = l.cells[low..].iter().map(|c| *c as u32).sum();
+        l.cells[low..].fill(0);
+        l.ice = (l.ice - gone as f32 * LAYER / CELLS as f32).larger(0.);
+    }
+    /// What of it hangs on nothing any more comes down: neither from the lip, nor from the ends or the ice beside, nor stands on the
+    /// foot. Says whether anything did.
+    fn fall_hangs(&mut self, k: usize) -> bool {
+        let sides = [-1., 1.].map(|s| self.fall_beside(&self.streams.falls[k], s));
+        let l = self.streams.falls[k];
+        let beside = |side: usize, c: usize| sides[side].is_none_or(|o| self.streams.falls[o].cells[c] > 0);
+        let mut held = [false; CELLS];
+        let mut next: Vec<usize> = (0..CELLS).filter(|c| l.cells[*c] > 0 && (*c < ACROSS || *c >= CELLS - ACROSS || c % ACROSS == 0 && beside(0, c + ACROSS - 1) || c % ACROSS == ACROSS - 1 && beside(1, c + 1 - ACROSS))).collect();
+        while let Some(c) = next.pop() {
+            if std::mem::replace(&mut held[c], true) { continue; }
+            let col = c % ACROSS;
+            for (there, o) in [(c >= ACROSS, c.wrapping_sub(ACROSS)), (c + ACROSS < CELLS, c + ACROSS), (col > 0, c.wrapping_sub(1)), (col + 1 < ACROSS, c + 1)] {
+                if there && l.cells[o] > 0 && !held[o] { next.push(o); }
+            }
+        }
+        let gone: u32 = (0..CELLS).filter(|c| !held[*c]).map(|c| l.cells[c] as u32).sum();
+        if gone == 0 { return false; }
+        let l = &mut self.streams.falls[k];
+        for c in 0..CELLS { if !held[c] { l.cells[c] = 0; } }
+        l.ice = (l.ice - gone as f32 * LAYER / CELLS as f32).larger(0.);
+        self.sim.dirty = true;
+        true
     }
     /// Something strikes it, `r` round a point. Says whether there was any ice.
     pub(crate) fn icefall_struck(&mut self, x: f32, y: f32, r: f32) -> bool {
         let hit: Vec<usize> = (0..self.streams.falls.len()).filter(|k| { let l = &self.streams.falls[*k]; let (a, b) = l.lands(); l.ice > SKIN && ((a - x).abs().larger((b - y).abs()) < 0.75 || (a - x).hypotenuse(b - y) < r) }).collect();
         for &k in &hit {
-            self.fall_ice_is(k, self.streams.falls[k].ice - BLOW * r.larger(0.3));
+            // It takes what is at that height, the nearest first.
+            let l = &mut self.streams.falls[k];
+            let (row, was) = (DOWN as f32 - (HITS * DOWN as f32 / l.drop().larger(0.1)).smaller(DOWN as f32), l.shut());
+            let mut near: Vec<usize> = (0..CELLS).filter(|c| l.cells[*c] > 0).collect();
+            near.sort_by_key(|c| (((*c / ACROSS) as f32 + 0.5 - row).abs() * 64.) as i32);
+            let mut left = (BLOW * r.larger(0.3)) as u32;
+            for c in near { let n = left.smaller(l.cells[c] as u32); l.cells[c] -= n as u8; left -= n; l.ice = (l.ice - n as f32 * LAYER / CELLS as f32).larger(0.); }
+            if l.shut() != was { self.sim.dirty = true; }
             self.icicle(k, true);
+            if self.fall_hangs(k) { self.icicle(k, true); }
         }
         if let Some(&k) = hit.first() { let (x, y) = self.streams.falls[k].lands(); self.emit(Ev::IceBreaks, x, y, 12. * hit.len() as f32); self.noise(x, y, noise::SPLASH, true); }
         !hit.is_empty()

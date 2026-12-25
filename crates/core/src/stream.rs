@@ -42,8 +42,9 @@ pub struct Fall { /// The middle of the edge it goes over, and which way it goes
     pub lip: f32, pub foot: f32, /// How far out from the edge it lands.
     pub throw: f32, /// Tiles of water a second.
     pub much: f32, /// How thick the ice on it is, in tiles: see `icefall`.
-    pub ice: f32 }
-crate::pack::pack!(Fall { x, y, dir, lip, foot, throw, much, ice });
+    pub ice: f32, /// Where on it that is, row by row from the lip down, in steps of thickness: see `icefall`.
+    pub cells: [u8; crate::tuning::icefall::CELLS] }
+crate::pack::pack!(Fall { x, y, dir, lip, foot, throw, much, ice, cells });
 impl Fall {
     /// How hard it comes down: how much of it still runs, and how far it falls.
     pub fn weighs(&self) -> f32 { self.much * self.drop() * (1. - self.frozen()) }
@@ -80,7 +81,7 @@ impl Streams {
         let (n, many) = (w * h, self.reaches.len());
         let inside = |x: f32, y: f32| x >= 0. && y >= 0. && x < w as f32 && y < h as f32;
         self.reaches.iter().all(|r| (r.at as i64) < n as i64 && { let (x, y) = (r.at as i32 % w, r.at as i32 / w); let to = (x as f32 + r.dir.0, y as f32 + r.dir.1); r.dir.0.abs() + r.dir.1.abs() <= 1. && inside(to.0, to.1) } && r.to.is_none_or(|t| (t as usize) < many))
-            && [0, n as usize].contains(&self.on.len()) && self.on.iter().all(|k| *k as usize <= many) && self.falls.iter().all(|l| inside(l.x, l.y) && (0. ..=crate::tuning::lake::MOST).contains(&l.ice))
+            && [0, n as usize].contains(&self.on.len()) && self.on.iter().all(|k| *k as usize <= many) && self.falls.iter().all(|l| inside(l.x, l.y) && (0. ..=crate::tuning::lake::MOST).contains(&l.ice) && l.cells.iter().all(|c| *c <= 100))
             && self.adrift.iter().all(|a| (a.on as usize) < many) && self.spate.sane(w, h)
     }
     /// How deep it is there. 0: nothing runs there.
@@ -298,7 +299,7 @@ fn falls(f: &Floor, reaches: &[Reach]) -> Vec<Fall> {
         let i = (y * f.w + x) as u32;
         let Some(b) = [false, true].iter().filter_map(|top| by.get(&(i, *top)).map(|k| &reaches[*k])).filter(|b| b.z < r.z - FALLS).max_by(|a, b| a.z.against(&b.z)) else { continue };
         let (cx, cy) = (r.at as i32 % f.w, r.at as i32 / f.w);
-        let fall = Fall { x: cx as f32 + 0.5 + r.dir.0 * 0.5, y: cy as f32 + 0.5 + r.dir.1 * 0.5, dir: r.dir, lip: r.z, foot: b.z, throw: throw(r.z - b.z), much: (r.z - r.bed) * r.speed, ice: 0. };
+        let fall = Fall { x: cx as f32 + 0.5 + r.dir.0 * 0.5, y: cy as f32 + 0.5 + r.dir.1 * 0.5, dir: r.dir, lip: r.z, foot: b.z, throw: throw(r.z - b.z), much: (r.z - r.bed) * r.speed, ice: 0., cells: [0; crate::tuning::icefall::CELLS] };
         if !out.contains(&fall) { out.push(fall); }
     }
     out
@@ -364,7 +365,7 @@ impl World {
         let was = std::mem::take(&mut st.adrift);
         st.adrift = was.into_iter().filter_map(|a| { let r = &st.reaches[a.on as usize]; now.get(&(r.at, r.top)).map(|k| crate::torrent::Adrift { on: *k as u32, ..a }) }).collect();
         let was = std::mem::replace(&mut st.falls, falls(f, &reaches));
-        for l in &mut st.falls { if let Some(o) = was.iter().find(|o| (o.x, o.y, o.dir) == (l.x, l.y, l.dir)) { l.ice = o.ice; } }
+        for l in &mut st.falls { if let Some(o) = was.iter().find(|o| (o.x, o.y, o.dir) == (l.x, l.y, l.dir)) { (l.ice, l.cells) = (o.ice, o.cells); } }
         st.on = vec![0; f.tiles.len()];
         for (k, r) in reaches.iter().enumerate().filter(|(_, r)| !r.top) { st.on[r.at as usize] = k as u16 + 1; }
         st.reaches = reaches;

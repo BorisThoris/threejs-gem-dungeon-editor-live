@@ -124,3 +124,38 @@ fn blows_bring_it_down() {
     for _ in 0..180 { w.step(&Input::default()); }
     assert_eq!(w.player.lives, lives, "what one brings down oneself costs nothing");
 }
+
+/// The ice of one fall is cell by cell where water could freeze on to something; nothing of it hangs in the air, however it goes, and
+/// as much of it is there as the fall says.
+#[test]
+fn it_grows_from_what_is_cold_and_nothing_hangs_on_nothing() {
+    use gem_core::tuning::icefall::*;
+    let sound = |w: &World, what: &str| for l in sheet(w) {
+        let sum = l.cells.iter().map(|c| *c as f32).sum::<f32>() * LAYER / CELLS as f32;
+        assert!((sum - l.ice).abs() < LAYER / CELLS as f32 + 1e-4, "{what}: {sum} in its cells, and it says {}", l.ice);
+    };
+    let show = |w: &World| { for r in 0..DOWN { println!("{}", sheet(w).iter().map(|l| l.cells[r * ACROSS..][..ACROSS].iter().map(|c| char::from(b"0123456789"[*c.min(&9) as usize])).collect::<String>()).collect::<Vec<_>>().join(" ")); } println!(); };
+    let mut w = land(FROST);
+    put(&mut w, (72.5, 23.5));
+    let mut part = false;
+    for k in 0..900 {
+        wait(&mut w, 1.);
+        sound(&w, "it freezes");
+        let s = sheet(&w);
+        if !part && s[2].ice > 0.15 { part = true; show(&w); assert!(s[2].cells.contains(&0) && s[2].cells[..ACROSS].iter().any(|c| *c > 0)); }
+        if s.iter().all(|l| l.frozen() == 1.) { println!("after {k} s"); show(&w); assert!(s.iter().all(|l| !l.cells.contains(&0))); break; }
+    }
+    // Blows at the height of a body open a way there, and it still hangs above.
+    let l = sheet(&w)[3];
+    let (x, y) = l.lands();
+    put(&mut w, (x, y - 1.2));
+    let mut n = 0;
+    while w.lab_shut(w.floor.idx(x, y)) { w.lab_strikes_ice(x, y, 0.5); w.step(&Input::default()); sound(&w, "it is struck"); n += 1; assert!(n < 30); }
+    show(&w);
+    let now = sheet(&w)[3];
+    assert!(now.cells[..ACROSS * 6] == l.cells[..ACROSS * 6] && now.cells[CELLS - ACROSS..].iter().all(|c| *c < 3), "{n} blows");
+    put(&mut w, (72.5, 23.5));
+    w.sky.fix(Some(MILD));
+    for k in 0..900 { wait(&mut w, 1.); sound(&w, "it melts"); if k == 120 { show(&w); } if sheet(&w).iter().all(|l| l.ice == 0.) { break; } }
+    assert!(sheet(&w).iter().all(|l| l.cells == [0; CELLS]));
+}

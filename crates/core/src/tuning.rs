@@ -4465,11 +4465,22 @@ pub mod icefall {
     /// So thick, in tiles, all of it is ice; and from this share on nobody gets through.
     pub const WHOLE: f32 = 0.5;
     pub const SHUTS: f32 = 0.6;
+    /// How high a body is that wants through.
+    pub const BODY: f32 = 1.6;
+    /// Cells of it across a tile and down; how thick a step of one is, how many steps hold the next one, and how many close it.
+    pub const ACROSS: usize = 4;
+    pub const DOWN: usize = 12;
+    pub const CELLS: usize = ACROSS * DOWN;
+    pub const LAYER: f32 = 0.1;
+    pub const HOLDS: u8 = 3;
+    pub const COVERS: u8 = 5;
     /// How many tiles from the shore each tile of water a second that comes down counts for.
     pub const RUSHES: f32 = 18.;
-    /// One icicle comes off for so much ice that goes; how much a blow takes for each tile it reaches round it.
+    /// One icicle comes off for so much ice that goes; how many steps of a cell a blow takes for each tile it
+    /// reaches round it, and how high over the foot.
     pub const SHEDS: f32 = 0.08;
-    pub const BLOW: f32 = 0.18;
+    pub const BLOW: f32 = 26.;
+    pub const HITS: f32 = 1.;
     /// How high over the foot of a fall they come from at the most, how far off somebody still sees them, and how many there are at once.
     pub const FROM: f32 = 7.;
     pub const SEEN: f32 = 26.;

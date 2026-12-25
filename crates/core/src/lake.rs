@@ -131,7 +131,7 @@ impl World {
         self.sim.dirty = true;
     }
     /// For the lab: as thick as that all over, and whole.
-    pub fn lab_ice(&mut self, thick: f32) { for l in &mut self.streams.falls { l.ice = thick.smaller(MOST); } self.sim.dirty = true; for s in &mut self.lake.sheets { (s.thick, s.cracked) = (thick.smaller(MOST), 0.); } self.lake.rev += 1; self.deep_opens(); }
+    pub fn lab_ice(&mut self, thick: f32) { for k in 0..self.streams.falls.len() { self.fall_ice_is(k, thick, false); } self.sim.dirty = true; for s in &mut self.lake.sheets { (s.thick, s.cracked) = (thick.smaller(MOST), 0.); } self.lake.rev += 1; self.deep_opens(); }
 
     /// For tests: where nobody can walk.
     pub fn lab_ways(&self) -> Vec<bool> { self.sim.walk.iter().chain(&self.sim.thru).chain(&self.sim.shun).copied().collect() }
