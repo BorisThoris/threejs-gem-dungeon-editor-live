@@ -76,3 +76,24 @@ fn who_reads_a_party_goes_on_as_the_one_who_wrote_it() {
     go(&mut a, Some(&mut b), 1200);
     assert_eq!(a.sums(), b.sums());
 }
+
+/// What a party's tape says is all that was done to it, with somebody who comes later and one who goes, and what is chosen in a menu.
+#[test]
+fn a_party_that_is_played_once_more_is_the_same_party() {
+    use gem_core::tape::Between;
+    use gem_link::{Party, SEATS, item::Held, world::Again};
+    let mut t = Together::taped(12, Delver::ALL[0]);
+    let mut bots = [Mate::new(true), Mate::new(false)];
+    for n in 0..60 * 40 {
+        match n { 300 => t.comes(1, Delver::ALL[1]), 900 => t.does(1, &Between::UseItem(0)), 2000 => t.goes(1), _ => {} }
+        let mut given = [Input::default(); SEATS];
+        for (k, i) in given.iter_mut().enumerate().take(t.world().seats().min(2)) { let w = t.lend(k).unwrap(); *i = Held::from(&bots[k].play(&w)).input(); t.back(w); }
+        t.step(&given);
+    }
+    let tape = t.tape.clone().unwrap();
+    let (mut again, mut n) = (Again::new(&tape).unwrap(), 0);
+    while again.step().is_some() { n += 1; }
+    assert_eq!((n, &again.party.marks, again.party.sums()), (60 * 40, &t.marks, t.sums()));
+    assert!(t.marks.len() == 4, "there is something to hold against each other");
+    assert!(Again::new("party 12").is_none() && Again::new("party 12 0\n1,2,3").unwrap().step().is_none(), "what cannot be read is the end of it");
+}
