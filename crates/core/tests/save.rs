@@ -760,6 +760,11 @@ fn nothing_is_forgotten() {
     for i in 0..8 { for j in 0..8 { w.lab_litter(w.player.x + 1. + i as f32 * 0.25, w.player.y + j as f32 * 0.25, 200, 1); } }
     for k in 0..300 { w.step(&about(k)); }
     on("snow and leaves on the ground", w, &|w| w.snow.all > 0 && w.snow.cells.iter().any(|c| c.packed > 0));
+    // A thaw, with more water than the ground drinks on its way to the hollows.
+    let mut w = World::lab_glade(3, sky::Weather { hour: 12., cloud: 0.5, warm: 5., ..Default::default() });
+    w.lab_snow(0.3, 0.6, 0.8);
+    for _ in 0..4200 { w.step(&Input::default()); }
+    on("a thaw", w, &|w| w.snow.all > 0 && w.pools.all_of(Stuff::Water) > 1.);
     let mut w = World::lab_land(7);
     w.lab_year(3.);
     for k in 0..120 { w.step(&about(k)); }
