@@ -17,6 +17,8 @@ pub(crate) const PAGED: u8 = 128;
 /// Cells side by side: as many as every card has room for in one picture. And how many rows at the most, for the same reason.
 pub const ACROSS: usize = 85;
 pub const MOST: usize = 85;
+/// And where a card has room for higher ones.
+pub const TALL: usize = 170;
 pub(crate) const N: usize = TILE as usize;
 /// The page is a little wider and higher than its cells, for what lies past the edge of the last.
 pub const SPARE: usize = 8;
@@ -63,15 +65,19 @@ struct Look { roof: bool, area: Area, block: Block, all: Vec<Lies>, high: Vec<f3
 const ROUND: usize = 5;
 const NONE: f32 = f32::MIN;
 
+/// Whose a cell is: nobody's; a room's, with the free row and the free cells before it; just past a room; a beam's.
+#[derive(Clone, Copy, PartialEq)]
+enum By { None, Room, Rim, Beam }
+
 /// A room by its number, or as much of a passage as goes one way, by one of its tiles.
 pub(crate) type Area = (bool, usize);
 
 #[derive(Default)]
 pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where the floor of an area lies, and its roof.
     blocks: HashMap<(bool, Area), Block>, tiles: HashMap<Area, Vec<(i32, i32)>>, pub(crate) hangs: Vec<Hangs>,
-    /// The row of cells in which blocks go now, how far along the next one is, how many rows they take; and all rows in use.
-    shelf: (usize, usize, usize), rows: usize, /// Whether only beams go there now, and whether there was no room left for something.
-    thin: bool, full: bool, /// The beams somebody has touched, what one sees of those of each room in a number, and of all of them.
+    /// What each cell is taken by, how many rows are in use, and whether there was no room left for something.
+    taken: Vec<By>, rows: usize, /// How many there may be on this card, or 0 for `MOST`.
+    pub most: usize, full: bool, /// The beams somebody has touched, what one sees of those of each room in a number, and of all of them.
     beams: Vec<gem_core::beams::Beams>, looks: BTreeMap<usize, u32>, was_looks: BTreeMap<usize, u32>, pub(crate) beamed: u32,
     /// Which have still to be looked at.
     todo: Vec<(bool, Area)>, /// And what is being looked at.
@@ -99,19 +105,26 @@ impl Pages {
     /// Whether the beams of a room are told one by one.
     pub fn knows(&self, room: i16) -> bool { usize::try_from(room).is_ok_and(|r| self.looks.contains_key(&r)) }
 
-    /// So many cells side by side and so many rows of them, or none if the page is full.
-    fn give(&mut self, w: usize, h: usize, thin: bool) -> Option<usize> {
-        let (mut row, mut along, mut tall) = self.shelf;
-        // A room goes on a little past its last row, and there no beam may lie.
-        if thin != self.thin { (row, along, tall) = (row + tall + thin as usize, 0, 0); }
-        if along + w > ACROSS || h > tall && along > 0 { (row, along, tall) = (row + tall, 0, 0); }
-        tall = tall.max(h);
-        if w > ACROSS || row + tall > MOST { self.full = true; return None; }
-        (self.shelf, self.thin) = ((row, along + w, tall), thin);
-        self.rows = row + tall;
+    fn most(&self) -> usize { if self.most == 0 { MOST } else { self.most } }
+    /// The first place where so many cells side by side are free and so many rows of them, or none if the page is full.
+    fn give(&mut self, w: usize, h: usize, beam: bool) -> Option<usize> {
+        let most = self.most();
+        if self.taken.is_empty() { self.taken = vec![By::None; ACROSS * most]; }
+        let is = |x: usize, y: usize| self.taken[y * ACROSS + x];
+        // A room goes on a little past its last row and its last cell, and there no beam may lie.
+        let fits = |x: usize, y: usize| if beam { (x..x + w).all(|a| is(a, y) == By::None) } else {
+            (y..y + h).all(|b| (x..x + w).all(|a| matches!(is(a, b), By::None | By::Rim)))
+                && (x..=x + w).all(|a| a == ACROSS || y + h == most || is(a, y + h) != By::Beam) && (y..y + h).all(|b| x + w == ACROSS || is(x + w, b) != By::Beam)
+        };
+        let Some((x, y)) = (0..(most + 1).saturating_sub(h)).find_map(|y| (0..(ACROSS + 1).saturating_sub(w)).find(|x| fits(*x, y)).map(|x| (x, y))) else { self.full = true; return None };
+        for b in y..(y + h + !beam as usize).min(most) { for a in x..(x + w + !beam as usize).min(ACROSS) {
+            let t = &mut self.taken[b * ACROSS + a];
+            if beam { *t = By::Beam; } else if b < y + h && a < x + w { *t = By::Room; } else if *t == By::None { *t = By::Rim; }
+        } }
+        self.rows = self.rows.max(y + h);
         let all = (self.rows * N + SPARE) * WIDE;
         for s in &mut self.sides { if s.len() < all { s.resize(all, [0; 4]); } }
-        Some(row * ACROSS + along)
+        Some(y * ACROSS + x)
     }
     fn put(&mut self, (u, v): (usize, usize), g: &Laid) {
         let lean = |k: f32| ((k * 16.).round() * 8. + 128.).clamp(0., 255.) as u8;
@@ -122,7 +135,7 @@ impl Pages {
     /// Settles where every room and passage lies of which anything is not as it was. `new`: this is another floor.
     pub fn follow(&mut self, f: &Floor, new: bool) {
         let now: Vec<Was> = (0..f.tiles.len()).map(|i| Was { ground: f.ground[i], ceil: f.ceil[i], open: f.tiles[i].open(), wall: f.walls.at(i as i32 % f.w, i as i32 / f.w).is_some(), tile: f.tiles[i] as u8 }).collect();
-        if new || now.len() != self.was.len() { *self = Pages { sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), beamed: self.beamed, ..Default::default() }; }
+        if new || now.len() != self.was.len() { *self = Pages { sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), beamed: self.beamed, most: self.most, ..Default::default() }; }
         let other: Vec<Area> = self.looks.iter().map(|(r, l)| (*r, Some(l))).chain(self.was_looks.keys().map(|r| (*r, self.looks.get(r)))).filter(|(r, l)| self.was_looks.get(r) != *l).map(|(r, _)| (false, r)).collect();
         self.was_looks.clone_from(&self.looks);
         if now == self.was && other.is_empty() || f.is_land() { self.was = now; return; }
@@ -339,7 +352,7 @@ mod tests {
         let s = include_str!("shaders/level.wgsl");
         assert!(s.contains(&format!("const ACROSS: u32 = {ACROSS}u;")) && s.contains(&format!("(m.meta_.x & {PAGED}u) != 0u")));
         // Whatever the code is, a float has room for all of it.
-        assert!(((ACROSS * MOST) as u32 * 64) < 1 << 24);
+        assert!(((ACROSS * TALL) as u32 * 64) < 1 << 24);
     }
     /// A room is looked at again when anything in it changes, and then it is as if it had been looked at for the first time.
     #[test]
@@ -370,9 +383,10 @@ mod tests {
     /// The page has room for every floor, and no picture waits long for a room.
     #[test]
     fn every_floor_has_room_on_the_page() {
-        for (seed, depth) in [(518, 3), (26, 3), (7, 1), (11, 2), (40, 3), (3, 2)] {
+        let (mut most, mut low) = (0, 0);
+        for (seed, depth) in [(518, 3), (26, 3), (7, 1), (11, 2), (40, 3), (3, 2)].into_iter().chain((0..60).map(|k| (100 + k, k % 3 + 1))) {
             let f = Floor::generate(seed, depth, Options::default());
-            let mut p = Pages::default();
+            let mut p = Pages { most: TALL, ..Default::default() };
             let from = std::time::Instant::now();
             p.follow(&f, true);
             let laid = from.elapsed();
@@ -380,6 +394,8 @@ mod tests {
             loop { let from = std::time::Instant::now(); let done = p.fill(&f, [f.w as f32 / 2., f.h as f32 / 2.], 64); n += 1; longest = from.elapsed().as_secs_f32().max(longest); if done { break; } }
             println!("floor {depth} of {seed}: {} rows, {} things hang, {:.1} ms to settle, {n} pictures, the longest {:.1} ms", p.rows(), p.hangs.len(), laid.as_secs_f32() * 1000., longest * 1000.);
             assert!(!p.full);
+            (most, low) = (most.max(p.rows()), low + (p.rows() <= MOST) as i32);
         }
+        println!("{most} of {TALL} rows at the most, and {low} of 66 floors fit on {MOST}");
     }
 }

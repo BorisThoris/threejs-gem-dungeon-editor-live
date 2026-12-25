@@ -2,6 +2,7 @@
 use gem_core::map::*;
 use gem_core::paving::*;
 use gem_core::tuning::paving::*;
+use gem_matter::blocks::PART;
 use gem_matter::Stuff;
 use std::collections::BTreeMap;
 
@@ -231,6 +232,9 @@ fn boards_end_on_bearers_and_never_side_by_side() {
             assert!(b.from[k] % TILE == 0 && b.to[k] % TILE == 0, "{b:?}");
             if [b.from[0].div_euclid(TILE), b.from[1].div_euclid(TILE)] != [x, y] { continue; }
             boards += 1;
+            // Both ends of what lies there reach on to a bearer.
+            let long = b.to[k] - b.from[k];
+            assert!(long * PART - b.one().unwrap().size[0] < BEARER.0 / 2 * PART, "{b:?}");
             still[b.still as usize] += 1;
             // Where two end together a wall or a step is there, and a bearer does not go on.
             for o in own.iter().filter(|o| o.from[i] == b.to[i] && o.from[k] == b.from[k]) {

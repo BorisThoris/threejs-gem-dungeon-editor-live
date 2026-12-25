@@ -6,6 +6,7 @@ use gem_core::map::Biome;
 use gem_core::paving::Still;
 use gem_core::pieces::*;
 use gem_core::*;
+use gem_matter::Stuff;
 
 fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) ^ 11 }
 fn tile(f: &map::Floor, x: i32, y: i32) -> Stands { f.stands_in([x as f32, y as f32, -4.], [x as f32 + 1., y as f32 + 1., 12.], false) }
@@ -186,7 +187,7 @@ fn stones_fill_a_wall_and_break_their_joints() {
 /// the room over them, and one asked for by itself is the same as among the others.
 #[test]
 fn floors_and_roofs_are_pieces_too() {
-    let (mut flags, mut over, mut joints, mut tiles, mut took) = (0, 0, 0, 0, 0.);
+    let (mut flags, mut over, mut joints, mut tiles, mut took, mut on_bearers) = (0, 0, 0, 0, 0., 0);
     for s in 0..6 {
         let w = World::lab_on(map::Floor::generate(seed(s), 1 + s % 3, map::Options::default()));
         let f = &w.floor;
@@ -233,14 +234,19 @@ fn floors_and_roofs_are_pieces_too() {
                     assert!(wall || into || back.iter().any(|b| b.to == Some(p.id)), "{j:?} is not told of by {o:?}");
                 }
                 if p.to[2] <= f.ground[i] {
-                    assert!(own.iter().any(|j| j.side as usize == UP && j.to.is_none()) && own.iter().any(|j| j.side as usize == DOWN && j.to.is_some_and(|t| t.ground())), "it lies on the ground, and is walked on: {own:?}");
-                    assert_eq!(f.stands_at([m[0], m[1], p.from[2] - 0.01]).unwrap().0.kind, Kind::Rock);
+                    // What lies lower than the floor is a bearer: no foot is on it, but boards are, and it lies on the ground as they do between two of them.
+                    let bearer = p.to[2] < f.ground[i] - 0.01;
+                    assert!(own.iter().any(|j| j.side as usize == DOWN && j.to.is_some_and(|t| t.ground())), "it lies on the ground: {own:?}");
+                    assert!(own.iter().any(|j| j.side as usize == UP && j.to.is_some() == bearer), "it is walked on, or bears what is: {own:?}");
+                    let under = f.stands_at([m[0], m[1], p.from[2] - 0.01]).unwrap().0;
+                    // A board may have its middle over a bearer, and then lies on that; whatever else there is lies on the ground.
+                    if under.kind != Kind::Rock { on_bearers += 1; assert!(!bearer && p.of == Stuff::Wood && under.of == Stuff::Wood && under.kind == Kind::Laid && (under.to[2] - p.from[2]).abs() < 0.001 && under.id != p.id, "{p:?} lies on {under:?}"); }
                 }
             }
         }
     }
     println!("{flags} flags and {over} pieces overhead, {joints} joints, in {tiles} tiles; {:.0} microseconds a tile", took * 1e6 / tiles as f64);
-    assert!(flags > 100 && over > 100);
+    assert!(flags > 100 && over > 100 && on_bearers > 0);
 }
 /// One brick is on the shelf, and a wall is of as many as it has beds: each is of its own measures, none has exactly those, and none comes out of its bed or
 /// leaves a wider joint than whoever laid the wall allows.
@@ -252,7 +258,7 @@ fn every_brick_of_a_wall_is_one_of_its_own() {
     let all = w.floor.stands_in([0., 0., -1.], [w.floor.w as f32, w.floor.h as f32, 6.], false);
     let part = |v: f32| (v / gem_matter::GRAIN * PART as f32).round() as i32;
     let (mut seen, mut n) = (std::collections::HashSet::new(), 0);
-    for p in all.pieces.iter().filter(|p| p.kind == Kind::Laid && p.of == gem_matter::Stuff::Brick) {
+    for p in all.pieces.iter().filter(|p| p.kind == Kind::Laid && p.of == Stuff::Brick) {
         let bed = [0, 1, 2].map(|k| part(p.to[k] - p.from[k]));
         let one = Sort::Brick.one(w.floor.seed, p.from.map(part), Some(bed));
         for k in 0..3 { let less = bed[k] - one.size[k]; assert!(less >= 1 && less <= WAYS[3].joint * PART + BACK, "{one:?} in {bed:?}"); }
