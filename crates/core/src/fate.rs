@@ -139,7 +139,7 @@ impl World {
         // Creatures strike from where they are, to a hair.
         let foe = if b.seared { None } else { self.mobs.iter().filter(|m| !m.gone).map(|m| ((m.x - b.x).hypot(m.y - b.y), m)).filter(|m| m.0 < SAME_SPOT).min_by(|a, b| a.0.total_cmp(&b.0)).map(|m| m.1) };
         let p = &self.player;
-        let under = self.pools.at(p.x, p.y).map(|c| c.0).or_else(|| (self.watery(p.x, p.y)).then_some(Stuff::Water));
+        let under = self.pools.at(p.x, p.y).map(|c| c.0).or_else(|| (self.wades(p.x, p.y)).then_some(Stuff::Water));
         let fire = self.fires.iter().any(|f| f.heat > 0.35 && (f.x, f.y) == (p.x.floor() as i32, p.y.floor() as i32));
         let stood = under.filter(|s| if foe.is_some() { slick(*s) } else { b.seared && if fire { s.row().tinder > 0. } else { carries(*s) } });
         let (iron, behind) = (foe.is_some_and(|m| m.armour() > 0.2), foe.is_some_and(|m| angle_gap((m.y - p.y).atan2(m.x - p.x), p.face) > BEHIND));
@@ -208,7 +208,7 @@ impl World {
     fn fate_shot(&self, b: Blow, m: &Mob) -> Option<Stuff> {
         let p = &self.player;
         if p.charges > 0 || p.ether < ETHER_SHOT || !p.weapons.iter().any(|w| w.info().balls > 0) || m.h >= 0.4 { return None; }
-        let s = self.pools.at(m.x, m.y).map(|c| c.0).or_else(|| (self.watery(m.x, m.y)).then_some(Stuff::Water)).filter(|s| carries(*s))?;
+        let s = self.pools.at(m.x, m.y).map(|c| c.0).or_else(|| (self.wades(m.x, m.y)).then_some(Stuff::Water)).filter(|s| carries(*s))?;
         let mut w = self.fate_before(b);
         w.arc(m.x, m.y);
         let after = w.mobs.iter().find(|o| o.id == m.id);

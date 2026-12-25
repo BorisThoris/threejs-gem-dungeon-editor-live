@@ -124,7 +124,7 @@ impl World {
     }
     /// Whoever goes through something has it on their soles, wherever between two steps it lay. Whether there is any.
     fn soaks_sole(&mut self, who: u32, x: f32, y: f32) -> bool {
-        let on = match self.pools.at(x, y) { Some((s, deep)) => (deep > 0.03 && s.row().flow.is_some() && s.row().warmth.melts.is_none() && !gem_matter::bank::sears(s)).then_some(s), None => self.watery(x, y).then_some(Stuff::Water) };
+        let on = match self.pools.at(x, y) { Some((s, deep)) => (deep > 0.03 && s.row().flow.is_some() && s.row().warmth.melts.is_none() && !gem_matter::bank::sears(s)).then_some(s), None => self.wades(x, y).then_some(Stuff::Water) };
         if let Some(s) = on { self.tread.walker(who).sole = Some((s, 1.)); }
         on.is_some()
     }
