@@ -1075,7 +1075,7 @@ impl World {
         if let Some(says) = self.house_says(t) { return Some((says.into(), false)); }
         Some(match t.kind {
             Gem => ("Take the gem".into(), true),
-            Vein if self.sees_veins() => ("Pry a gem out of the vein".into(), true),
+            Vein if self.sees_veins() => ("Pry the gem out of the rock".into(), true),
             Key => ("Take the iron key".into(), true),
             Drop => (format!("Take {}", self.name_of(Item::from_index(t.n as usize)?)), !full),
             Chest if !t.on => ("Open the chest".into(), true),

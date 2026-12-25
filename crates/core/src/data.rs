@@ -220,7 +220,7 @@ impl Deed {
 /// What the last shift wrote on the walls, floor by floor and in the order in which it is read: see `WRITTEN`.
 pub const WRITINGS: [&str; 20] = [
     // What anybody was told who came to work here.
-    "Count what you take at the face, not at the stair.", "Do not ring it twice.",
+    "Lift a gem and he knocks once. Lift two and he knocks twice.", "Do not ring it twice.",
     "If the moth finds you, put it down and walk.", "Bar the door behind you. He learns the doors.",
     "Do not settle with the small one. He does not keep books.", "Whatever you find in the dark is still ours.",
     "Two lamps out this week and neither of them mine.",
@@ -232,7 +232,7 @@ pub const WRITINGS: [&str; 20] = [
     "Leave the lamp with him. He will not take it from you.", "Any man on the last stair is to be considered on duty.",
     "Names on this wall: 61. Names off it: 0.", "Nobody told the foreman. Somebody should tell the foreman.",
     "On the books: every man below. Off the books: the man on the stair.", "There is no shift. There has not been a shift for a long time.",
-    "Weight of the count, in gems: more than was ever dug.",
+    "We had dug this wall bare. In the morning there was a gem in it.",
 ];
 /// Which of them is the first on each floor.
 pub const WRITTEN: [usize; 3] = [0, 7, 13];

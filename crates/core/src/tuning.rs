@@ -49,8 +49,8 @@ pub const BANDS: [Band; 5] = [
     Band { name: "Raised", at: 76., sees: 14., buys: "The far wall, and everything on it." },
     Band { name: "Trimmed", at: 51., sees: 11.5, buys: "" },
     Band { name: "Shrouded", at: 26., sees: 9., buys: "One chest in four holds a second thing." },
-    Band { name: "Dark", at: 0.01, sees: 6.5, buys: "Gem veins glint in the walls." },
-    Band { name: "Lowered", at: 0., sees: 2.8, buys: "Cracked walls and veins show themselves." },
+    Band { name: "Dark", at: 0.01, sees: 6.5, buys: "Gems glint in the walls." },
+    Band { name: "Lowered", at: 0., sees: 2.8, buys: "Cracked walls show, and gems in the rock." },
 ];
 /// Index into BANDS.
 pub fn band_for(oil: f32, up: bool) -> usize {
