@@ -310,7 +310,6 @@ impl Game {
         // A place with more than one thing to do asks which.
         if playing && self.bot.is_none() && hands.input.use_ && w.bench_asks().is_some() { self.pending = Input::default(); self.paused = true; return self.ui.open_forge(); }
         // One-shot presses wait for the next step, however many frames that takes.
-        let h = &hands.input;
         self.pending = if fitting { Input { bench: self.pending.bench, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { pressed(w, view, &self.pending, hands, playing, self.settings.assist) };
         if self.lab { let mut p = std::mem::take(&mut self.pending); self.hand(&mut p); self.pending = p; }
         let (Some(w), p, view) = (&mut self.world, &mut self.pending, &mut self.view) else { return };
@@ -365,9 +364,8 @@ impl Game {
                 *view = follow(*view, w.player.face);
             }
             if let Some(r) = &mut self.tape { r.step(p, Some(*view), w); }
-            // A long picture has several steps in it. What was only tapped is in the first of them, as it is where pictures are short.
             let held = playing && self.bot.is_none() && !(self.lab && clock.shown && clock.hand);
-            *p = Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, power: h.power && held, heavy: hands.press.heavy && held, attack: hands.press.blow && held, ..Input::default() };
+            *p = still_down(p, &hands.press, held);
             for e in &w.events {
                 self.held = self.held.max(match e.kind { Ev::Kill | Ev::Hurt => 0.07, Ev::Hit if e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
             }
@@ -375,7 +373,7 @@ impl Game {
             if let Some(e) = &self.ears { self.events.extend(voiced(e)); }
         }
         // An edge with no step yet must wait. A held key after its step is sampled again next frame.
-        if stepped { p.attack = false; p.heavy = false; }
+        if stepped { *p = still_down(p, &Press::default(), false); }
         // Pin the contact pose until a new pair of poses exists, including the fraction
         // after the last held beat. Interpolating the old pair again would undo the hit.
         if self.held > 0. || self.tools.still { self.alpha = 1.; }
@@ -527,6 +525,11 @@ fn pressed(w: &World, view: &View, p: &Input, hands: &Hands, playing: bool, help
         mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard || !helps { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, shove: p.shove | h.shove, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
         bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, bag: p.bag | h.bag, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, power: p.power | h.power, heavy: p.heavy | h.heavy, bench: if p.bench != 0 { p.bench } else { h.bench },
     }
+}
+/// What is left of it for the next step, once one has had it. A long picture has several steps in it: what was only tapped is in the
+/// first of them, as it is where pictures are short, and what is kept down is in all.
+fn still_down(p: &Input, press: &Press, held: bool) -> Input {
+    Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, attack: press.blow && held, heavy: press.heavy && held, power: press.power && held, ..Input::default() }
 }
 /// What is said just now, to be heard.
 fn voiced(e: &gem_talk::Ears) -> impl Iterator<Item = Event> { e.voice.iter().map(|s| Event { kind: Ev::Speaks, x: s.x, y: s.y, n: s.note, h: 1.5, ..Event::default() }) }
