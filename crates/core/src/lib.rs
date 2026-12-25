@@ -155,6 +155,7 @@ pub mod masonry;
 pub mod bond;
 pub mod pieces;
 mod age;
+mod seeps;
 pub mod soundway;
 pub mod stream;
 pub mod torrent;

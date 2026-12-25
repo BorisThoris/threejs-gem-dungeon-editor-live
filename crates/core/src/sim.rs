@@ -506,6 +506,7 @@ impl World {
         self.spans_step();
         self.frame_step();
         self.building_step();
+        self.seeps_step();
         self.walls_step();
         self.walls_burn();
         self.beams_burn();
