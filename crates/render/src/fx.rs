@@ -164,16 +164,16 @@ impl Fx {
             Ev::PlateGood => { self.ring(x, y, 0.3, 0.9, 0.4, [110, 230, 255], 1.); }
             Ev::PlateBad => { self.ring(x, y, 0.3, 1.4, 0.5, [255, 60, 40], 1.6); self.shake(0.25); }
             Ev::ArenaStart | Ev::BossBeat => { self.ring(x, y, 0.5, 5., 0.6, [255, 110, 50], 1.2); self.shake(0.4); }
-            Ev::BossStrike => { self.ring(x, y, 0.5, 8., 0.4, [255, 150, 70], 2.4); self.shake(0.7); }
-            Ev::BossDead => { self.glare = 0.7; self.shake(1.); }
-            Ev::CrownLoses => { self.shake(0.6); }
+            Ev::BossStrike => { self.ring(x, y, 0.5, 8., 0.4, [255, 150, 70], 2.4); self.flash(x, y, 1.5, 9., [2.6, 1., 0.35], 0.35); self.shake(0.7); }
+            Ev::BossDead => { self.flash(x, y, 2., 12., [5., 2.4, 1.], 1.2); self.glare = 0.7; self.shake(1.); }
+            Ev::CrownLoses => { self.flash(x, y, 2., 8., [2.6, 1.2, 0.4], 0.4); self.shake(0.6); }
             Ev::CrownReels => self.shake(if n > 0.5 { 0.9 } else { 0.4 }),
             Ev::WardenStep => { self.shake(if n > 0.5 { 0.10 } else { 0.05 }); }
             Ev::WardenSpots => { self.ring(x, y, 0.3, 2.6, 0.5, [255, 70, 30], 1.6); self.shake(0.3); }
             Ev::Toll if n > 0.5 => self.shake(0.2),
             Ev::WardenSwing | Ev::KeeperSwing | Ev::BoneSwing => self.shake(0.2),
             Ev::WardenStagger | Ev::KeeperKneels => self.shake(0.35),
-            Ev::WardenRout => { self.shake(0.5); }
+            Ev::WardenRout => { self.flash(x, y, 1.6, 6., [2.6, 0.9, 0.3], 0.5); self.shake(0.5); }
             Ev::Grind if e.n != gem_core::beings::TREADS => { self.shake(0.45); }
             Ev::Grind => self.shake(0.08),
             Ev::GroundCracks => self.shake(0.05 + 0.15 * n),

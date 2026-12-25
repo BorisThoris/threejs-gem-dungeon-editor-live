@@ -77,10 +77,10 @@ pub(crate) const LEAVES: u32 = 1 << 28;
 const SHIELDS: u32 = 1 << 27;
 /// And flames that are not drawn clear of those on things: the rules' lights, and heaps that burn.
 const UNSEEN: u64 = 1 << 40;
-/// How far a rune that is lit lights the stones round it, in what, and how high over it that stands: among torches it has to be plain
+/// How far a rune that is lit lights the stones round it, how brightly, and how high over it that stands: among torches it has to be plain
 /// across the room which of them it is.
 const RUNE_FAR: f32 = 3.6;
-const RUNE: V3 = [8.8, 33.6, 46.4];
+const RUNE: f32 = 46.;
 const RUNE_UP: f32 = 0.9;
 /// And of a floor that burns, by its tile.
 const FLOOR: u64 = 1 << 31;
@@ -575,7 +575,7 @@ impl Scene {
         };
         self.lay(atlas.rect(Sprite::Glyph, a, 0, 0), t.x, t.y, g + if t.on { 0. } else { 0.05 }, Look { glow, ..PLAINLY });
         // The ether in it lights the room like a small lamp.
-        if lit { self.glow(s, [t.x, t.y, g + RUNE_UP], RUNE_FAR, RUNE, 0.1); }
+        if lit { self.glow(s, [t.x, t.y, g + RUNE_UP], RUNE_FAR, gem_matter::light::hue(gem_core::flakes::colour(gem_matter::Stuff::Ether)).map(|c| c * RUNE), 0.1); }
     }
 
     /// Doors on their way up or down, and cracked walls. A door that rests stands with its room.
@@ -609,6 +609,17 @@ impl Scene {
         let far = |p: &[f32; 2]| (p[0] - x) * face.cos() + (p[1] - y) * face.sin();
         let [x, y] = [0.1, 1., 2.4].map(|z| s.level.moved([x, y, g + z])).into_iter().max_by(|a, b| far(a).total_cmp(&far(b))).unwrap();
         self.hang(atlas.rect(Sprite::CrackFace, 0, 0, 0), x, y, g, face, Look { show: 0.3 + 0.7 * near, ..PLAINLY });
+        if !shows { return; }
+        let beat = s.time * 0.5 + i as f32 * 0.31;
+        let k = beat.fract();
+        if k < 0.45 {
+            let r = (k / 0.45 * PI).sin();
+            let n = beat.floor();
+            let (off, h) = ((n * 2.4).sin() * 0.5, g + 1.2 + (n * 1.7).cos() * 0.6);
+            let at = [x + face.cos() * 0.08 - face.sin() * off, y + face.sin() * 0.08 + face.cos() * off, h];
+            self.marks.push(mark(7, at, [9. / 32.; 2], [r * 7., 0., 0., 0.], [150, 200, 255], 2.4, near, 0));
+            self.marks.push(mark(6, [at[0], at[1], g + 1.2], [1.3, 1.3], [1.3, 1.3, 0., 0.], [90, 140, 220], 0.6, near * r, 0));
+        }
     }
 
     /// Every fire near enough that stands on something goes on burning, in sight or not: its light is seen before it is.

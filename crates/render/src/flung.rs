@@ -17,9 +17,10 @@ pub fn shown(lost: u32) -> usize { let n = lost as f32; if n <= ALL_OF { lost as
 /// Grains to a splinter: the better a stuff holds when pulled, against how it holds when pressed, the further it tears.
 pub fn long(s: Stuff) -> usize { let b = s.bears(); if matches!(b.breaks, Breaks::Blocks | Breaks::Splinters) { 1 + (4.6 * (b.pulled / b.pressed).min(1.).sqrt()) as usize } else { 1 } }
 
-/// Of so many that burn as they fly the light is as bright as a torch's and more, and of fewer than so many there is none to speak of.
+/// Of so many that burn as they fly the light is as bright as a torch's and more, and of fewer than so many there is none to speak of: a fuse
+/// spits eight at every tick.
 const BRIGHT: f32 = 70.;
-const FEW: u32 = 7;
+const FEW: u32 = 9;
 /// Most of what powder or air burns to is gas, and shines with the rest: for a grain of ash that is seen there were so many.
 const GONE: f32 = 5.;
 /// How hot they are as they fly off, in degrees, and seconds until most are out.
@@ -110,7 +111,7 @@ mod tests {
         let of = |of, lost, how| light(&Flakes { of, rgb: gem_core::flakes::colour(of), lost, speed: 2., up: 1., how });
         for s in Stuff::ALL { for how in [How::Broken, How::Raised] { assert!(of(s, 400, how).is_none(), "{s:?}"); } }
         let [few, some, many] = [2, 24, 300].map(|n| of(Stuff::Iron, n, How::Glowing));
-        assert!(few.is_none(), "two sparks light no room");
+        assert!(few.is_none() && of(Stuff::Ash, 8, How::Glowing).is_none(), "neither two sparks nor a fuse light a room");
         let ((r, c, _), (far, bright, _)) = (some.unwrap(), many.unwrap());
         assert!(far > r && bright[0] > c[0] && c[0] > c[1] && c[1] > c[2], "{c:?} {bright:?}");
         assert!(of(Stuff::Ash, 24, How::Glowing).unwrap().0 > r * 1.5, "a shot lights more than a knock on iron");
