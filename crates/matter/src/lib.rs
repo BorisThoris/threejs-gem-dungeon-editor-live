@@ -56,6 +56,7 @@ mod cases;
 mod wonders;
 pub mod moves;
 pub mod works;
+pub mod goes;
 
 pub use anatomy::{Can, able, anatomy, chills, has, wields};
 pub use anatomy::bulky;

@@ -13,10 +13,12 @@ use crate::state::*;
 use crate::damp::Damp;
 use crate::tuning::damp::{DAMP, DRY, FULL};
 use crate::tuning::roots::*;
+use crate::tuning::seeps::{SHRUNK, SWOLLEN};
 use crate::tuning::{DT, EYE_H, noise};
 use gem_matter::bank::ALIGHT;
+use gem_matter::damp::harms;
 use gem_matter::roots::{Bead, LENGTHS, girth, lay, lengths};
-use gem_matter::{Figure, NONE, Part, Stuff, V, plan};
+use gem_matter::{Figure, Meet, NONE, Part, Stuff, V, meet, plan};
 
 #[derive(Clone, Debug)]
 pub struct Run {
@@ -30,15 +32,18 @@ pub struct Run {
     /// The lengths that hang together with its foot; what the skin of each was last coloured for.
     joined: u8, /// No water comes to it from its foot, for there is a cut somewhere on the way.
     severed: bool, shown: [u8; LENGTHS], /// The lengths that stood in something when it was last looked at, and those that stood in poison.
-    stood: (u8, u8),
+    stood: (u8, u8), /// The lengths that are as thick as they get, or were and have not shrunk since.
+    swollen: u8,
     pub gone: bool, awake: bool, /// How it swings, if it hangs: how far to each side, and how fast.
     pub sway: (f32, f32), pull: (f32, f32),
 }
-crate::pack::pack!(Run { f, way, ground, room, up, grips, sap, bad, cold, joined, severed, shown, stood, gone, awake, sway, pull } body { body: Some(*f) });
+crate::pack::pack!(Run { f, way, ground, room, up, grips, sap, bad, cold, joined, severed, shown, stood, swollen, gone, awake, sway, pull } body { body: Some(*f) });
 impl Run {
     fn new(f: Figure, way: [Bead; LENGTHS + 1], up: Option<(u32, u8)>, room: i16, ground: f32, grips: u8) -> Run {
-        Run { f, way, ground, room, up, grips, body: Body::default(), sap: [DAMP; LENGTHS], bad: [0.; LENGTHS], cold: [0.; LENGTHS], joined: 0xff, severed: false, shown: [0; LENGTHS], stood: (0, 0), gone: false, awake: false, sway: (0., 0.), pull: (0., 0.) }
+        Run { f, way, ground, room, up, grips, body: Body::default(), sap: [DAMP; LENGTHS], bad: [0.; LENGTHS], cold: [0.; LENGTHS], joined: 0xff, severed: false, shown: [0; LENGTHS], stood: (0, 0), swollen: 0, gone: false, awake: false, sway: (0., 0.), pull: (0., 0.) }
     }
+    /// The lengths that press on the stone they are grown to.
+    pub(crate) fn swollen(&self) -> u8 { self.swollen }
     pub fn mid(&self) -> V { self.way[LENGTHS / 2].at }
     /// It is held only at its foot.
     fn hangs(&self) -> bool { self.grips == 0 && self.f == Figure::Vine }
@@ -298,14 +303,14 @@ impl World {
         if r.sway.0.abs() + r.sway.1.abs() + r.pull.0.abs() + r.pull.1.abs() < 0.004 { (r.sway, r.pull) = ((0., 0.), (0., 0.)); }
     }
     /// The lengths that stand in something, and those that stand in poison, a bit each.
-    fn root_stood(&self, i: usize) -> (u8, u8) { (0..LENGTHS).fold((0, 0), |m, k| self.root_stands_in(i, k).map_or(m, |s| (m.0 | 1 << k, m.1 | (foul(s.0) as u8) << k))) }
+    fn root_stood(&self, i: usize) -> (u8, u8) { (0..LENGTHS).fold((0, 0), |m, k| self.root_stands_in(i, k).map_or(m, |s| (m.0 | 1 << k, m.1 | (harms(s.0) as u8) << k))) }
     /// What length `k` of it stands in.
     fn root_stands_in(&self, i: usize, k: usize) -> Option<(Stuff, f32, f32)> {
         let r = &self.roots.runs[i];
         if r.gone { return None; }
         let b = &r.way[k];
         if b.at.2 > 0.4 { return None; }
-        let drinks = |s: &(Stuff, f32, f32)| matches!(s.0, Stuff::Water | Stuff::Bile | Stuff::Venom | Stuff::Blood);
+        let drinks = |s: &(Stuff, f32, f32)| s.0 == Stuff::Water || meet(s.0, Stuff::Water) == Some((Meet::Foul, true));
         // Its own sap may lie between it and the water.
         [0.12, 0.35].into_iter().map(|d| (b.at.0 + b.out.0 * d, b.at.1 + b.out.1 * d)).find_map(|(x, y)| self.pools.at(x, y).map(|p| (p.0, x, y)).or((self.floor.tile(x, y) == Tile::Water).then_some((Stuff::Water, x, y))).filter(drinks))
     }
@@ -332,7 +337,7 @@ impl World {
         for k in 0..LENGTHS {
             let Some((s, x, y)) = self.root_stands_in(i, k) else { continue };
             if self.root_lost(i, k) { continue; }
-            let foul = foul(s);
+            let foul = harms(s);
             wets[k] = Some(Damp { wet: FULL, bad: if foul { 1. } else { 0. }, cold: 0. });
             if self.roots.runs[i].sap[k] < 0.97 || foul {
                 // A pool with a bottom of its own never runs out.
@@ -358,6 +363,15 @@ impl World {
                 for (_, c) in kids.iter().filter(|c| c.0 == k) { d = d.draws(r.stuff(), *c, secs); }
             }
             r.set(k, d);
+        }
+        // As thick as it gets, against the stone it is grown to. What that did in years long ago the stone knows itself.
+        let r = &mut self.roots.runs[i];
+        let had = r.swollen;
+        for k in 0..LENGTHS { if r.sap[k] >= SWOLLEN { r.swollen |= 1 << k; } else if r.sap[k] < SHRUNK { r.swollen &= !(1 << k); } }
+        let grew = r.swollen & !had & r.grips;
+        for k in (0..LENGTHS).filter(|k| secs < YEARS && grew >> k & 1 == 1 && whole[*k]) {
+            let (b, g) = { let r = &self.roots.runs[i]; (r.way[k], r.ground) };
+            if b.out.2.abs() < 0.5 { self.wall_wedged([b.at.0, b.at.1, b.at.2 + g], (b.out.0, b.out.1)); }
         }
         self.root_burns(i, secs);
         self.root_heals(i);
@@ -476,8 +490,6 @@ impl World {
         out.extend(near.into_iter().take(LIGHTS).map(|n| n.1));
     }
 }
-/// What kills whatever drinks it.
-fn foul(s: Stuff) -> bool { matches!(s, Stuff::Bile | Stuff::Venom) }
 fn r_out(r: &Run, k: usize) -> V { r.way[k].out }
 fn by_fire(p: V, x: f32, y: f32) -> bool { p.2 < FIRE_H && (p.0 - x).hypot(p.1 - y) < FIRE_R }
 /// How much of one of its lengths is left.
