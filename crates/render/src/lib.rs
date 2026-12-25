@@ -46,6 +46,7 @@ mod scene;
 mod sky;
 mod state;
 mod streams;
+mod thrown;
 
 use camera::{Camera, FAR, NEAR};
 use fx::Fx;
@@ -158,7 +159,7 @@ impl Renderer {
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), roofs: Default::default(),
-            ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., drift: (0., 0.), title: None, on_title: false,
+            ether, hands: Hands::default(), cam: Camera::default(), grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
         };
@@ -366,7 +367,7 @@ impl Renderer {
         let eye = self.cam.eye;
         let at = floor.idx(eye[0], eye[1]);
         let mix = floor.mix_at(at);
-        self.grade.toward(&if floor.is_land() { look::above(mix.main()) } else { look::mixed(&mix) }, if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
+        self.grade.toward(&if floor.is_land() { look::above(mix.main()) } else { look::under(world.map_or([look::DIM; 3], |w| thrown::light(floor, &w.lights, eye, |l| w.light_color(l)))) }, if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
         let outside = floor.under_sky(eye[0], eye[1]) as u8 as f32;
         self.outside += (outside - self.outside) * if new { 1. } else { 1. - (-dt * 6.).exp() };
         if self.grass.frame(world, &self.level, eye, dt) { self.gpu.send_blades(&self.grass.blades, &self.grass.anew); }

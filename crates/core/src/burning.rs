@@ -67,6 +67,22 @@ pub fn color(k: LightKind, air: f32) -> [f32; 3] {
 }
 /// The light of a flame of this as large as a torch's, that gets so much of the air it can use.
 pub fn flame_color(s: Stuff, air: f32) -> [f32; 3] { light::flame(s).map_or([0.; 3], |f| { let t = f.with(air); f.rgb(t).map(|c| c * light::bright(t)) }) }
+/// How wide what gives a light is, from its middle, and so how soft its shadows are.
+pub fn wide(k: LightKind) -> f32 {
+    match of(k) {
+        Of::Flame(_, _, much) => if shut(k) { WICK } else { FLAME * much },
+        Of::Hot(_, much) => FLAME * much,
+        Of::Grains(f, _) => light::across(f).clamp(0.04, 0.3),
+        // It lies on the ground, as far as it goes.
+        Of::Cold(..) => 0.25,
+        Of::Sky => 0.1,
+    }
+}
+/// A flame as large as a torch's, and one on a wick.
+const FLAME: f32 = 0.17;
+const WICK: f32 = 0.09;
+/// Whether its flame stands behind glass, where no draught comes at it.
+pub fn shut(k: LightKind) -> bool { matches!(k, LightKind::Lamp | LightKind::Shop | LightKind::Glass | LightKind::Sentry) }
 /// Whether a light is a flame, and moves as one.
 pub fn flares(k: LightKind) -> bool { matches!(of(k), Of::Flame(..)) }
 
@@ -96,6 +112,9 @@ mod tests {
         let (full, thin) = (color(Torch, 1.), color(Torch, 0.2));
         assert!(sees(thin) < sees(full) && sees(thin) > sees(full) * 0.3 && thin[1] / thin[0] < full[1] / full[0]);
         assert_eq!(color(Glim, 0.), color(Glim, 1.));
+        // And each is as wide as what gives it: no light is a point, and none fills a doorway.
+        for (k, _) in was { let w = wide(k); println!("{k:?} {w:.2} wide"); assert!((0.04..=0.3).contains(&w), "{k:?} {w}"); }
+        assert!(wide(Lamp) < wide(Torch) && wide(Moth) < wide(Ward));
     }
     #[test]
     fn whatever_has_a_flame_has_a_stuff_that_burns() {

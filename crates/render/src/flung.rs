@@ -17,6 +17,21 @@ pub fn shown(lost: u32) -> usize { let n = lost as f32; if n <= ALL_OF { lost as
 /// Grains to a splinter: the better a stuff holds when pulled, against how it holds when pressed, the further it tears.
 pub fn long(s: Stuff) -> usize { let b = s.bears(); if matches!(b.breaks, Breaks::Blocks | Breaks::Splinters) { 1 + (4.6 * (b.pulled / b.pressed).min(1.).sqrt()) as usize } else { 1 } }
 
+/// Of so many that burn as they fly the light is as bright as a torch's and more, and of fewer than so many there is none to speak of.
+const BRIGHT: f32 = 70.;
+const FEW: u32 = 7;
+/// How hot they are as they fly off, in degrees, and seconds until most are out.
+const FRESH: f32 = 1350.;
+const OUT: f32 = 0.45;
+/// The light of what flies off alight: how far, what colour and how long. What glows cold has its own colour, all else that of its heat.
+pub fn light(f: &Flakes) -> Option<(f32, V3, f32)> {
+    if f.how != How::Glowing || f.lost < FEW { return None; }
+    // Twice as many shine twice as bright, but the eye does not see it so.
+    let k = (f.lost as f32 / BRIGHT).min(5.).sqrt();
+    let hue = if f.of.row().glow > 0 { gem_matter::light::hue(f.rgb) } else { gem_matter::light::hot(FRESH) };
+    Some((1.6 + 1.9 * k, hue.map(|c| c * k * gem_matter::light::bright(FRESH)), OUT))
+}
+
 /// The grains of it that are seen, from `at`. `n` is the way they go, `roll` gives 0 to 1.
 pub fn fly(f: &Flakes, n: f32, at: V3, calm: bool, roll: &mut impl FnMut() -> f32, out: &mut Vec<Birth>) {
     let (row, breaks, weighs) = (f.of.row(), f.of.breaks(), f.of.weighs());
@@ -86,6 +101,18 @@ mod tests {
     #[test]
     fn what_hangs_in_the_air_goes_there() {
         for s in [Stuff::Ash, Stuff::Water] { let all = off(s, 40, How::Raised, EVERY_WAY); assert!(all.len() == 40 && all.iter().all(|b| b.kind == Kind::Smoke), "{s:?}"); }
+    }
+    /// Light is of grains that burn, more of more; a chip knocked off gives none, however large.
+    #[test]
+    fn only_what_flies_off_alight_gives_light() {
+        let of = |of, lost, how| light(&Flakes { of, rgb: gem_core::flakes::colour(of), lost, speed: 2., up: 1., how });
+        for s in Stuff::ALL { for how in [How::Broken, How::Raised] { assert!(of(s, 400, how).is_none(), "{s:?}"); } }
+        let [few, some, many] = [2, 24, 300].map(|n| of(Stuff::Iron, n, How::Glowing));
+        assert!(few.is_none(), "two sparks light no room");
+        let ((r, c, _), (far, bright, _)) = (some.unwrap(), many.unwrap());
+        assert!(far > r && bright[0] > c[0] && c[0] > c[1] && c[1] > c[2], "{c:?} {bright:?}");
+        let ether = of(Stuff::Ether, 24, How::Glowing).unwrap().1;
+        assert!(ether[2] > ether[0], "a shot out of the purse is not of fire: {ether:?}");
     }
     /// Back towards whoever struck, not into the wall.
     #[test]

@@ -5,7 +5,6 @@
 //!
 //! One rule keeps the books straight: a grain is worth the same whoever has it, and one of them has it.
 
-use crate::blame::Spark;
 use crate::map::*;
 use crate::nav::clear;
 use crate::pack::{In, Out, Pack, Shape, column, columns};

@@ -236,7 +236,7 @@ fn a_wall_that_hides_a_way_draws_the_air_and_freezes_at_its_foot_while_the_lamp_
         let to = w.draught(f.0, f.1);
         assert!(to.0 * (c.0 - f.0) + to.1 * (c.1 - f.1) > 0.3, "door {i}: {to:?}");
         // The lamp up and full: nothing. Down: frost, and with the lamp up again it goes.
-        let mut stand = |w: &mut World, up: bool, s: f32| for _ in 0..(s * 60.) as u32 { (w.player.oil, w.player.lamp_up, w.player.raise, w.player.lives) = (if up { 90. } else { 12. }, up, up as u8 as f32, 9); put(w, f.0, f.1, c); w.step(&Input { aim: Some(w.player.face), ..Default::default() }); };
+        let stand = |w: &mut World, up: bool, s: f32| for _ in 0..(s * 60.) as u32 { (w.player.oil, w.player.lamp_up, w.player.raise, w.player.lives) = (if up { 90. } else { 12. }, up, up as u8 as f32, 9); put(w, f.0, f.1, c); w.step(&Input { aim: Some(w.player.face), ..Default::default() }); };
         stand(&mut w, true, 2.);
         assert!(!w.sees_cracks());
         let bare = rime(&w, foot.0, foot.1);

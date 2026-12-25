@@ -91,6 +91,19 @@ pub fn shown(f: Figure) -> Hue {
     })
 }
 
+/// How far from their middle the grains of a figure that shine lie, as it stands. 0 where none do.
+pub fn across(f: Figure) -> f32 {
+    static ALL: [OnceLock<f32>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    *ALL[f as usize].get_or_init(|| {
+        let mut parts = vec![];
+        crate::pose(f, crate::Act::Idle, 0., &mut parts);
+        let at: Vec<crate::V> = plan(f).slots.iter().filter(|s| s.glow > 0).map(|s| parts[s.part as usize].put(s.at)).collect();
+        if at.is_empty() { return 0.; }
+        let mid = at.iter().fold(crate::V::default(), |a, p| a + *p) * (1. / at.len() as f32);
+        at.iter().map(|p| (*p - mid).len()).sum::<f32>() / at.len() as f32
+    })
+}
+
 /// Where in a figure the embers lie that its flame stands on. The number of each and its place, as the figure stands. Empty where there are none.
 pub fn bed(f: Figure) -> &'static [(usize, crate::V)] {
     static ALL: [OnceLock<Vec<(usize, crate::V)>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
