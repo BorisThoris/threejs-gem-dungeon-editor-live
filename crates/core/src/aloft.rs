@@ -5,6 +5,8 @@
 //! And chains, which hold down what would go up as they hold up what would come down. A chain is a piece of iron like any
 //! other, made fast to a grain of what it holds; it bears what its thinnest place bears (`Stuff::holds`), hot or cold.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::{Body, Grain, Mind};
 use crate::lost::Lost;
 use crate::state::*;
@@ -42,7 +44,7 @@ fn heights(p: &Plan) -> Vec<f32> {
 fn rows() -> &'static (Vec<u8>, usize) {
     static ROWS: std::sync::OnceLock<(Vec<u8>, usize)> = std::sync::OnceLock::new();
     ROWS.get_or_init(|| {
-        let of: Vec<u8> = heights(plan(Figure::Mooring)).iter().map(|z| (z.max(0.) / (GRAIN * 2.)) as u8).collect();
+        let of: Vec<u8> = heights(plan(Figure::Mooring)).iter().map(|z| (z.larger(0.) / (GRAIN * 2.)) as u8).collect();
         let n = of.iter().copied().max().unwrap_or(0) as usize + 1;
         (of, n)
     })
@@ -58,7 +60,7 @@ pub(crate) fn bears(b: &Body) -> (f32, u8) {
     let mut row = vec![0f32; *n];
     for (s, k) in b.skin.iter().zip(of).filter(|(s, _)| s.held) { row[*k as usize] += s.stuff.holds(s.heat, s.frail).1; }
     // The last of it goes round what it holds.
-    row[..n - 1].iter().enumerate().map(|(k, r)| (*r, k as u8)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((0., 0))
+    row[..n - 1].iter().enumerate().map(|(k, r)| (*r, k as u8)).min_by(|a, b| a.0.against(&b.0)).unwrap_or((0., 0))
 }
 
 impl World {
@@ -66,8 +68,8 @@ impl World {
     pub(crate) fn head_room(&self, x: f32, y: f32) -> f32 { self.floor.ceil_at(x, y) - self.floor.ground_at(x, y) }
     /// A loose grain that falls upwards, a step on. Under a roof it lies as others do on the floor. Says whether it is gone.
     pub(crate) fn grain_rises(&self, g: &mut Grain, floor: f32, whim: f32) -> bool {
-        g.vh = g.vh.min(GRAIN_RISES);
-        if g.h < floor { (g.h, g.vh) = (floor, g.vh.max(0.)); }
+        g.vh = g.vh.smaller(GRAIN_RISES);
+        if g.h < floor { (g.h, g.vh) = (floor, g.vh.larger(0.)); }
         let top = self.head_room(g.x, g.y) - GRAIN * 0.5;
         if g.h < top { let k = 1. - 0.8 * DT; (g.vx, g.vy) = (g.vx * k, g.vy * k); return g.h > GONE; }
         g.h = top;
@@ -93,7 +95,7 @@ impl World {
             let hook = nearest(l, turn.go(s) + V(x, y, HIGH), f32::MAX).expect("it is whole").0;
             let to = place(l, hook);
             // Bolted down a step further out, so that they lean against each other.
-            let far = (CHAIN * CHAIN - to.2 * to.2).max(0.).sqrt();
+            let far = (CHAIN * CHAIN - to.2 * to.2).larger(0.).sqrt();
             let at = V(to.0, to.1, 0.) + turn.go(V(s.0.signum(), 0., 0.)) * far;
             self.lay_piece(Figure::Mooring, at, gem_matter::yaw(0.));
             let l = self.lost.last_mut().expect("just laid");
@@ -150,15 +152,15 @@ impl World {
                         (l.v, l.spin) = (l.v - n * j, l.spin - s.turns(r.cross(n * j)));
                         pull = j * s.mass / (crate::shards::G * DT);
                     }
-                    let k = SWAYS.powf(DT);
+                    let k = SWAYS.power_of(DT);
                     (l.v, l.spin) = (l.v * k, l.spin * k);
                     tie.pull += (pull - tie.pull) * SOON;
                 }
             }
-            tie.end = tie.at + n * far.len().min(CHAIN);
+            tie.end = tie.at + n * far.len().smaller(CHAIN);
             if self.sim.beat % 8 == c as u32 % 8 {
                 let (most, row) = bears(&lost[c].body);
-                tie.asked = tie.pull / most.max(1.);
+                tie.asked = tie.pull / most.larger(1.);
                 if tie.asked > 1. { snap.push((lost[c].id, Some(row))); }
             }
             let l = &mut lost[c];
@@ -186,12 +188,12 @@ fn place(l: &Lost, i: u32) -> V { let s = &plan(l.figure).slots[i as usize]; l.p
 /// The held grain of a piece nearest to a place, if there is one so near.
 fn nearest(l: &Lost, at: V, most: f32) -> Option<(u32, f32)> {
     let p = plan(l.figure);
-    l.body.skin.iter().zip(&p.slots).enumerate().filter(|(_, (s, o))| s.held && !o.core).map(|(i, (_, o))| (i as u32, (l.parts[o.part as usize].put(o.at) - at).len())).filter(|d| d.1 < most).min_by(|a, b| a.1.total_cmp(&b.1))
+    l.body.skin.iter().zip(&p.slots).enumerate().filter(|(_, (s, o))| s.held && !o.core).map(|(i, (_, o))| (i as u32, (l.parts[o.part as usize].put(o.at) - at).len())).filter(|d| d.1 < most).min_by(|a, b| a.1.against(&b.1))
 }
 /// Which piece a chain holds now, and by which grain: the one it did, or whatever is left hard by it.
 fn holds_on(lost: &[Lost], t: &Tie, chain: usize) -> Option<(usize, u32)> {
     if let Some(k) = lost.iter().position(|l| l.id == t.on && l.body.skin.get(t.hook as usize).is_some_and(|s| s.held)) { return Some((k, t.hook)); }
     // It may be part of another piece now, or gone.
     let end = t.end;
-    lost.iter().enumerate().filter(|(k, l)| *k != chain && l.shard.as_ref().is_some_and(|s| s.tie.is_none()) && (l.at - end).len() < 1.6).filter_map(|(k, l)| nearest(l, end, HOLDS_ON).map(|n| (k, n))).min_by(|a, b| a.1.1.total_cmp(&b.1.1)).map(|(k, n)| (k, n.0))
+    lost.iter().enumerate().filter(|(k, l)| *k != chain && l.shard.as_ref().is_some_and(|s| s.tie.is_none()) && (l.at - end).len() < 1.6).filter_map(|(k, l)| nearest(l, end, HOLDS_ON).map(|n| (k, n))).min_by(|a, b| a.1.1.against(&b.1.1)).map(|(k, n)| (k, n.0))
 }

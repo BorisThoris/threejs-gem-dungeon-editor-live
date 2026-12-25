@@ -4,6 +4,8 @@
 //! These are the grains nobody will miss: real loose ones (`World::free`) are not counted in it, so nothing is seen twice, and nothing in
 //! the rules follows from it.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::Skin;
 use crate::map::*;
 use crate::state::*;
@@ -31,7 +33,7 @@ impl Flakes {
     pub fn pack(self) -> u64 {
         let tenths = |v: f32, n: f32| (v * 10.).round().clamp(0., n) as u64;
         let how = match self.how { How::Broken => 0, How::Raised => 1, How::Glowing => 2 };
-        self.of as u64 | (self.lost.min(MOST) as u64) << 6 | tenths(self.speed, 127.) << 20 | tenths(self.up, 127.) << 27 | how << 34 | (u32::from_be_bytes([0, self.rgb[0], self.rgb[1], self.rgb[2]]) as u64) << 40
+        self.of as u64 | (self.lost.smaller(MOST) as u64) << 6 | tenths(self.speed, 127.) << 20 | tenths(self.up, 127.) << 27 | how << 34 | (u32::from_be_bytes([0, self.rgb[0], self.rgb[1], self.rgb[2]]) as u64) << 40
     }
     pub fn of(cells: u64) -> Option<Flakes> {
         let bits = |from: u32, n: u32| cells >> from & ((1 << n) - 1);
@@ -72,7 +74,7 @@ impl World {
         if self.floor.tile(x, y).open() { let l = lay::flat(Side::Ceiling, self.floor.look_at(Side::Ceiling, x, y), x, y, 1); return (l.stuff(), l.rgb); }
         let to = (self.player.x - x, self.player.y - y);
         let near = |s: &(i32, i32)| s.0 as f32 * to.0 + s.1 as f32 * to.1;
-        let out = crate::building::SIDES.into_iter().filter(|s| self.floor.tile(x + s.0 as f32, y + s.1 as f32).open()).max_by(|a, b| near(a).total_cmp(&near(b))).unwrap_or((1, 0));
+        let out = crate::building::SIDES.into_iter().filter(|s| self.floor.tile(x + s.0 as f32, y + s.1 as f32).open()).max_by(|a, b| near(a).against(&near(b))).unwrap_or((1, 0));
         self.wall_of(x, y, h, out)
     }
 
@@ -80,13 +82,13 @@ impl World {
     #[allow(clippy::too_many_arguments)]
     pub fn flies_off(&mut self, of: Stuff, rgb: [u8; 3], lost: u32, at: (f32, f32, f32), way: Option<f32>, speed: f32, up: f32) { self.off(Flakes { of, rgb, lost, speed, up, how: How::Broken }, at, way); }
     pub(crate) fn off(&mut self, f: Flakes, at: (f32, f32, f32), way: Option<f32>) {
-        if f.lost == 0 || (at.0 - self.player.x).hypot(at.1 - self.player.y) > SEEN { return; }
+        if f.lost == 0 || (at.0 - self.player.x).hypotenuse(at.1 - self.player.y) > SEEN { return; }
         self.events.push(Event { kind: Ev::Off, x: at.0, y: at.1, h: at.2, n: way.unwrap_or(EVERY_WAY), cells: f.pack(), mob: None });
     }
     /// All of a tally, off the way `v` goes.
     pub(crate) fn off_all(&mut self, t: &Tally, at: (f32, f32, f32), v: (f32, f32, f32)) {
-        let flat = v.0.hypot(v.1);
-        for (of, rgb, n) in t.each() { self.flies_off(of, rgb, n, at, (flat > 0.1).then(|| v.1.atan2(v.0)), flat.max(0.8), v.2.max(0.3)); }
+        let flat = v.0.hypotenuse(v.1);
+        for (of, rgb, n) in t.each() { self.flies_off(of, rgb, n, at, (flat > 0.1).then(|| v.1.arctangent2(v.0)), flat.larger(0.8), v.2.larger(0.3)); }
     }
     /// Filings, where something as hard as iron meets iron or stone; on wood and flesh there are none. `k`: how hard, 0 to 1.
     pub(crate) fn strikes_fire(&mut self, on: Stuff, at: (f32, f32, f32), way: Option<f32>, k: f32) {
@@ -112,9 +114,9 @@ impl World {
     /// A blow that got through to the player: drops of what runs in people, back towards where it came from.
     pub(crate) fn bleeds_out(&mut self, lives: i32, fx: f32, fy: f32) {
         let (dx, dy) = (fx - self.player.x, fy - self.player.y);
-        let d = dx.hypot(dy).max(0.01);
+        let d = dx.hypotenuse(dy).larger(0.01);
         // In front of the eyes, whoever it was.
-        self.flies_off(Stuff::Blood, [150, 22, 26], BLEEDS * lives.max(1) as u32, (self.player.x + dx / d * 0.45, self.player.y + dy / d * 0.45, 1.), Some(dy.atan2(dx)), 1.8, 1.4);
+        self.flies_off(Stuff::Blood, [150, 22, 26], BLEEDS * lives.max(1) as u32, (self.player.x + dx / d * 0.45, self.player.y + dy / d * 0.45, 1.), Some(dy.arctangent2(dx)), 1.8, 1.4);
     }
 
     /// At the end of a step: what came off for everything that happened in it, where the event and the place say all there is to know.
@@ -123,7 +125,7 @@ impl World {
         for k in from..self.events.len() {
             let e = self.events[k];
             let at = (e.x, e.y);
-            if (e.x - self.player.x).hypot(e.y - self.player.y) > SEEN { continue; }
+            if (e.x - self.player.x).hypotenuse(e.y - self.player.y) > SEEN { continue; }
             match e.kind {
                 Ev::Step => if e.n > 0.5 { self.stirs_up(at, 6., 1.); },
                 Ev::Tread => self.stirs_up(at, 4. * e.n.abs(), 0.6),
@@ -140,7 +142,7 @@ impl World {
                 Ev::FlagFall | Ev::GroundGives => { self.flies_off(Stuff::Stone, colour(Stuff::Stone), 70, (e.x, e.y, 0.05), None, 1.4, 1.8); self.stirs_up(at, 60., 1.4); }
                 // Somebody beats at a door: what the leaf is of, where the blow went in.
                 Ev::BarHit => {
-                    let Some(d) = self.floor.doors.iter().min_by(|a, b| { let r = |d: &Door| { let c = d.center(); (c.0 - e.x).hypot(c.1 - e.y) }; r(a).total_cmp(&r(b)) }) else { continue };
+                    let Some(d) = self.floor.doors.iter().min_by(|a, b| { let r = |d: &Door| { let c = d.center(); (c.0 - e.x).hypotenuse(c.1 - e.y) }; r(a).against(&r(b)) }) else { continue };
                     let of = crate::groan::mostly(crate::doors::figure(&self.floor, d));
                     self.flies_off(of, colour(of), 40, (e.x, e.y, 1.1), None, 2.2, 1.);
                 }
@@ -151,7 +153,7 @@ impl World {
                 Ev::Clatter => if e.n == crate::beings::TREADS { self.stirs_up(at, 4., 0.6) } else { self.flies_off(Stuff::Wood, colour(Stuff::Wood), 14, (e.x, e.y, 0.5), None, 1.2, 1.); },
                 Ev::Seethe if e.n == crate::beings::OWN => self.flies_off(Stuff::Clinker, colour(Stuff::Clinker), 24, (e.x, e.y, 0.6), None, 1.3, 1.2),
                 Ev::Seethe => { let treads = e.n == crate::beings::TREADS; self.throws_hot(Stuff::Ember, if treads { 2 } else { 22 }, (e.x, e.y, if treads { 0.05 } else { 0.8 }), None, if treads { 0.7 } else { 2.4 }, if treads { 0.5 } else { 2.2 }); }
-                Ev::Drip if e.n as usize != Stuff::Water as usize => if let Some(of) = Stuff::ALL.get(e.cells as usize) { self.flies_off(*of, colour(*of), 3, (e.x, e.y, e.h.max(0.04)), None, 0.4, 0.8); },
+                Ev::Drip if e.n as usize != Stuff::Water as usize => if let Some(of) = Stuff::ALL.get(e.cells as usize) { self.flies_off(*of, colour(*of), 3, (e.x, e.y, e.h.larger(0.04)), None, 0.4, 0.8); },
                 Ev::Lands => { self.stirs_up(at, 120., 3.); self.flies_off(Stuff::Stone, colour(Stuff::Stone), 40, (e.x, e.y, 0.1), None, 4., 3.); }
                 Ev::WardenStagger | Ev::KeeperKneels => self.stirs_up(at, 24., 1.6),
                 Ev::CrownReels => { self.stirs_up(at, 80., 3.5); if e.n > 0.5 { self.breaks_out(at, 2., 120, 3.); } }
@@ -162,7 +164,7 @@ impl World {
                 Ev::Hollow | Ev::Draft => self.trickles((e.x, e.y, if e.h > 0. { e.h } else { 0.8 }), (14. * e.n.clamp(0.4, 1.)) as u32),
                 Ev::WallOpen | Ev::WallFall | Ev::RoofFall => { self.breaks_out(at, DOOR_H, FALLS, 1.6); self.stirs_up(at, 60., 1.6); }
                 Ev::Vein => { self.flies_off(Stuff::Gem, colour(Stuff::Gem), 30, (e.x, e.y, 1.1), None, 1.8, 1.8); let (of, rgb) = self.built_of(e.x, e.y, 1.1); self.flies_off(of, rgb, 60, (e.x, e.y, 1.1), None, 1.8, 1.4); }
-                Ev::IceBreaks => self.flies_off(Stuff::Ice, colour(Stuff::Ice), (e.n * 4.) as u32, (e.x, e.y, e.h.max(0.06)), None, 2., 2.),
+                Ev::IceBreaks => self.flies_off(Stuff::Ice, colour(Stuff::Ice), (e.n * 4.) as u32, (e.x, e.y, e.h.larger(0.06)), None, 2., 2.),
                 Ev::Reap => {
                     let of = if self.floor.under_sky(e.x, e.y) { Stuff::Leaf } else { self.growth.at(e.x, e.y).map_or(Stuff::Creeper, |g| g.0) };
                     self.flies_off(of, if of == Stuff::Leaf { [84, 120, 50] } else { colour(of) }, (e.n * 6.) as u32, (e.x, e.y, 0.3), None, 1.3, 1.6);
@@ -170,10 +172,10 @@ impl World {
                 Ev::Burst => self.off(Flakes { of: Stuff::Fungus, rgb: SPORES, lost: 160, speed: 1.6, up: 0.6, how: How::Raised }, (e.x, e.y, 0.5), None),
                 Ev::Clang if e.mob.is_none() && e.cells == 0 => { let on = self.underfoot(e.x, e.y).stuff; if e.h < 0.1 { self.strikes_fire(on, (e.x, e.y, 0.05), None, e.n); } }
                 Ev::Disarm => self.strikes_fire(Stuff::Iron, (e.x, e.y, e.h), None, 0.8),
-                Ev::Plated => { let (dx, dy) = (e.x - self.player.x, e.y - self.player.y); let d = dx.hypot(dy).max(0.01); let at = (self.player.x + dx / d * 0.5, self.player.y + dy / d * 0.5, 1.1); self.strikes_fire(Stuff::Iron, at, Some(dy.atan2(dx)), 0.6); }
+                Ev::Plated => { let (dx, dy) = (e.x - self.player.x, e.y - self.player.y); let d = dx.hypotenuse(dy).larger(0.01); let at = (self.player.x + dx / d * 0.5, self.player.y + dy / d * 0.5, 1.1); self.strikes_fire(Stuff::Iron, at, Some(dy.arctangent2(dx)), 0.6); }
                 // At the wheel: off the edge, and off the stone.
-                Ev::Whet => { let f = self.player.face; let at = (e.x + f.cos() * 0.7, e.y + f.sin() * 0.7, 0.95); self.strikes_fire(Stuff::Iron, at, None, 0.4); self.flies_off(Stuff::Iron, colour(Stuff::Iron), 10, at, None, 0.6, 0.3); }
-                Ev::Crack => { let f = self.player.face; self.flies_off(Stuff::Gem, PANE, 30, (e.x + f.cos() * 0.6, e.y + f.sin() * 0.6, 1.), None, 1.2, 0.6); }
+                Ev::Whet => { let f = self.player.face; let at = (e.x + f.cosine() * 0.7, e.y + f.sine() * 0.7, 0.95); self.strikes_fire(Stuff::Iron, at, None, 0.4); self.flies_off(Stuff::Iron, colour(Stuff::Iron), 10, at, None, 0.6, 0.3); }
+                Ev::Crack => { let f = self.player.face; self.flies_off(Stuff::Gem, PANE, 30, (e.x + f.cosine() * 0.6, e.y + f.sine() * 0.6, 1.), None, 1.2, 0.6); }
                 // A blade breaks across: iron torn from iron.
                 Ev::Snaps => self.strikes_fire(Stuff::Iron, (e.x, e.y, e.h), None, 0.4),
                 // One plate of crystal has been struck, and whatever has leaves loses some when it stirs.
@@ -183,12 +185,12 @@ impl World {
                 // Powder: what it burns to goes out before the ball and is still alight, and the rest is smoke. Out of the purse it is ether.
                 Ev::Shoot => {
                     let (p, k) = (&self.player, if e.n as usize == crate::data::Weapon::Blunderbuss as usize { 1.7 } else { 1. });
-                    let (a, at) = (p.face, (p.x + p.face.cos() * 0.8 - p.face.sin() * 0.14, p.y + p.face.sin() * 0.8 + p.face.cos() * 0.14, 1.15 + self.sim.pitch.tan() * 0.8));
+                    let (a, at) = (p.face, (p.x + p.face.cosine() * 0.8 - p.face.sine() * 0.14, p.y + p.face.sine() * 0.8 + p.face.cosine() * 0.14, 1.15 + self.sim.pitch.tangent() * 0.8));
                     if self.events[from..].iter().any(|e| e.kind == Ev::EtherShot) { self.throws_hot(Stuff::Ether, (20. * k) as u32, at, Some(a), 6., 0.4); continue; }
                     self.throws_hot(Stuff::Ash, (24. * k) as u32, at, Some(a), 6., 0.4);
                 }
                 // Flint on steel, and nothing takes it.
-                Ev::DryFire => { let f = self.player.face; self.strikes_fire(Stuff::Iron, (e.x + f.cos() * 0.5, e.y + f.sin() * 0.5, 1.25), None, 0.1); }
+                Ev::DryFire => { let f = self.player.face; self.strikes_fire(Stuff::Iron, (e.x + f.cosine() * 0.5, e.y + f.sine() * 0.5, 1.25), None, 0.1); }
                 Ev::BombLit | Ev::BombTick => self.throws_hot(Stuff::Ash, 8, (e.x, e.y, 0.5), None, 1.4, 1.8),
                 // The iron it was in goes every way, and what the powder burnt to. Whatever stood there loses its own.
                 Ev::Boom => {
@@ -199,17 +201,17 @@ impl World {
                 }
                 // Air that went off leaves next to nothing, and that is alight.
                 Ev::Flash => self.throws_hot(Stuff::Ash, (e.n * 3.).clamp(20., 90.) as u32, (e.x, e.y, 0.5), None, 4., 1.6),
-                Ev::LampUp => self.throws_hot(Stuff::Ember, 4, (e.x + self.player.face.cos() * 0.6, e.y + self.player.face.sin() * 0.6, 0.9), None, 0.6, 0.8),
+                Ev::LampUp => self.throws_hot(Stuff::Ember, 4, (e.x + self.player.face.cosine() * 0.6, e.y + self.player.face.sine() * 0.6, 0.9), None, 0.6, 0.8),
                 // Fire has had the last of it: ash, and what is still glowing in that.
                 Ev::Consumed => {
                     let lost = if e.n >= 0. { 120 } else { (e.cells / 8).clamp(12, 120) as u32 };
-                    self.off(Flakes { of: Stuff::Ash, rgb: colour(Stuff::Ash), lost, speed: 0.7, up: 0.8, how: How::Raised }, (e.x, e.y, e.h.max(0.4)), None);
-                    self.throws_hot(Stuff::Ember, lost / 5, (e.x, e.y, e.h.max(0.3)), None, 1.2, 1.6);
+                    self.off(Flakes { of: Stuff::Ash, rgb: colour(Stuff::Ash), lost, speed: 0.7, up: 0.8, how: How::Raised }, (e.x, e.y, e.h.larger(0.4)), None);
+                    self.throws_hot(Stuff::Ember, lost / 5, (e.x, e.y, e.h.larger(0.3)), None, 1.2, 1.6);
                 }
                 // Water spits when it boils. What goes up is steam, and in the air of the place.
                 Ev::Quench => self.flies_off(Stuff::Water, colour(Stuff::Water), 4 + (12. * e.n) as u32, (e.x, e.y, 0.05), None, 0.9, 1.8),
                 Ev::Tempered => { let of = Stuff::ALL[e.cells as usize]; self.flies_off(of, colour(of), 6 + e.n as u32 / 8, (e.x, e.y, e.h), None, 1.2, 1.6); }
-                Ev::Freeze => self.off(Flakes { of: Stuff::Ice, rgb: colour(Stuff::Ice), lost: 12 + (e.n * 2.).min(24.) as u32, speed: 0.5, up: 0.2, how: How::Broken }, (e.x, e.y, 0.06), None),
+                Ev::Freeze => self.off(Flakes { of: Stuff::Ice, rgb: colour(Stuff::Ice), lost: 12 + (e.n * 2.).smaller(24.) as u32, speed: 0.5, up: 0.2, how: How::Broken }, (e.x, e.y, 0.06), None),
                 // Whatever it came up through.
                 Ev::Bubble => if let Some((of, _)) = self.pools.at(e.x, e.y) { self.flies_off(of, colour(of), 4, (e.x, e.y, 0.05), None, 0.4, 1.2); },
                 Ev::BossStrike => { self.stirs_up(at, 120., 3.); self.flies_off(Stuff::Stone, colour(Stuff::Stone), 40, (e.x, e.y, 0.1), None, 4., 3.); self.throws_hot(Stuff::Ember, 60, (e.x, e.y, 0.1), None, 6., 2.4); }
@@ -231,7 +233,7 @@ mod tests {
     #[test]
     fn one_number_says_it_all() {
         for (k, of) in Stuff::ALL.into_iter().enumerate() {
-            let f = Flakes { of, rgb: [k as u8, 255, 7], lost: (1 + k as u32 * 700).min(MOST), speed: 0.1 * k as f32, up: 12.7 - 0.1 * k as f32, how: [How::Broken, How::Raised, How::Glowing][k % 3] };
+            let f = Flakes { of, rgb: [k as u8, 255, 7], lost: (1 + k as u32 * 700).smaller(MOST), speed: 0.1 * k as f32, up: 12.7 - 0.1 * k as f32, how: [How::Broken, How::Raised, How::Glowing][k % 3] };
             let g = Flakes::of(f.pack()).unwrap();
             assert!((f.speed - g.speed).abs() + (f.up - g.up).abs() < 0.01);
             assert_eq!(Flakes { speed: 0., up: 0., ..f }, Flakes { speed: 0., up: 0., ..g });

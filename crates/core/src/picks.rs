@@ -2,6 +2,8 @@
 //! fast, and what rings throws it back. So any weapon digs as well as its shape does (`gem_matter::arms`), and none is asked
 //! for by name. What comes out, and what comes down after it, is `masonry`; a roof that is struck is `frame`.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::{EYE_H, FLOORS, picks::*};
@@ -10,7 +12,7 @@ use crate::takes::{Piece, apart, firm, holdable};
 use gem_matter::{Figure, Stuff, arms::Force, breaks::Breaks};
 
 /// As far as it is a point, and by its weight.
-fn goes_in(f: Force) -> f32 { if f.point < POINTED { 0. } else { f.point * f.weight.max(0.).sqrt() } }
+fn goes_in(f: Force) -> f32 { if f.point < POINTED { 0. } else { f.point * f.weight.larger(0.).sqrt() } }
 
 impl Piece {
     /// Whether it is a pick, to look at and to work with.
@@ -28,11 +30,11 @@ impl World {
     /// How far off the floor is that a point which digs is aimed at. Such a blow comes down there and does not sweep.
     pub(crate) fn digs_down(&self, reach: f32) -> Option<f32> {
         if self.digs() == 0. { return None; }
-        self.floor_ahead(reach).map(|(x, y)| (x - self.player.x).hypot(y - self.player.y))
+        self.floor_ahead(reach).map(|(x, y)| (x - self.player.x).hypotenuse(y - self.player.y))
     }
     /// Whether what stands so far from the player is out of the way of a blow that comes down `far` before them.
     pub(crate) fn beside_the_pit(&self, far: f32, dx: f32, dy: f32) -> bool {
-        let (s, c) = self.player.face.sin_cos();
+        let (s, c) = self.player.face.sine_cosine();
         (dx * s - dy * c).abs() > ASIDE || dx * c + dy * s > far + ASIDE
     }
     /// Whether that would dig, if somebody took it up.
@@ -62,15 +64,15 @@ impl World {
     }
     /// Whoever looks up strikes the roof, if that comes before the wall. Says whether anything was met.
     pub(crate) fn roof_hewn(&mut self, damage: i32, reach: f32) -> bool {
-        let (x, y, face, up) = (self.player.x, self.player.y, self.player.face, self.sim.pitch.tan());
+        let (x, y, face, up) = (self.player.x, self.player.y, self.player.face, self.sim.pitch.tangent());
         if up < 0.05 || self.digs() == 0. { return false; }
-        let eye = self.player.z.max(self.floor.ground_at(x, y)) + EYE_H - 0.1;
+        let eye = self.player.z.larger(self.floor.ground_at(x, y)) + EYE_H - 0.1;
         // Along the line until it is over the ceiling there, or in a wall.
-        let Some((far, tx, ty)) = (0..).map(|k| k as f32 * 0.05).take_while(|d| *d < reach).map(|d| (d, x + face.cos() * d, y + face.sin() * d)).take_while(|p| self.floor.tile(p.1, p.2).open()).find(|p| eye + up * p.0 >= self.floor.ceil_at(p.1, p.2)) else { return false };
+        let Some((far, tx, ty)) = (0..).map(|k| k as f32 * 0.05).take_while(|d| *d < reach).map(|d| (d, x + face.cosine() * d, y + face.sine() * d)).take_while(|p| self.floor.tile(p.1, p.2).open()).find(|p| eye + up * p.0 >= self.floor.ceil_at(p.1, p.2)) else { return false };
         let i = self.floor.idx(tx, ty);
         let (top, open) = (self.floor.ceil[i], self.floor.ceil[i] >= crate::land::SKY || self.building.fallen.contains(&i));
         if open { return false; }
-        if top - eye > OVERHEAD || (top - eye).hypot(far) > reach + OVERHEAD / 2. { if up > 1.5 { self.say("The roof is out of reach."); } return false; }
+        if top - eye > OVERHEAD || (top - eye).hypotenuse(far) > reach + OVERHEAD / 2. { if up > 1.5 { self.say("The roof is out of reach."); } return false; }
         // What hangs under the slabs is met first.
         let beam = self.beam_over(tx, ty).map(|b| b.0);
         let of = beam.unwrap_or(self.floor.faced(i));
@@ -106,7 +108,7 @@ impl World {
             self.emit(Ev::Clang, x, y, 0.6);
             return self.say("The point rings on iron. Somebody below has built against this.");
         }
-        let (was, by) = (self.floor.things[slab].t, (damage as f32 * self.digs_into(g.stuff) / (crate::masonry::stands(g.stuff) * DEEP)).min(AT_MOST));
+        let (was, by) = (self.floor.things[slab].t, (damage as f32 * self.digs_into(g.stuff) / (crate::masonry::stands(g.stuff) * DEEP)).smaller(AT_MOST));
         self.ground_dug(slab, by);
         let now = self.floor.things[slab].t;
         self.rain(x, y, 0.3, 0.3, CRUMBS / 2);
@@ -121,7 +123,7 @@ impl World {
         let (x, y) = (at as i32 % f.w, at as i32 / f.w);
         let shut = shuts(f, at) || f.door_at[at] >= 0 || f.tiles[at] != Tile::Floor || f.deck_over(at).is_some();
         // The stair is cut out of what is about it.
-        let stair = f.things.iter().any(|t| t.kind == ThingKind::Stairs && (t.x - x as f32 - 0.5).hypot(t.y - y as f32 - 0.5) < FROM_STAIRS);
+        let stair = f.things.iter().any(|t| t.kind == ThingKind::Stairs && (t.x - x as f32 - 0.5).hypotenuse(t.y - y as f32 - 0.5) < FROM_STAIRS);
         if shut || stair { return Some("This was laid to stay. The point skids off."); }
         // With this one open as well, everything can still be walked to.
         let mut g = f.clone();
@@ -174,7 +176,7 @@ impl World {
             // The dice fall for every room alike, so that one more mine moves no other pick.
             let (dice, which) = (rng.unit(), rng.unit());
             if spots.is_empty() || !(mine || rock && dice < IN_ROCK) { continue; }
-            let p = spots[((which * spots.len() as f32) as usize).min(spots.len() - 1)];
+            let p = spots[((which * spots.len() as f32) as usize).smaller(spots.len() - 1)];
             at.push((p.0 as f32 + 0.5, p.1 as f32 + 0.5));
         }
         for (x, y) in at { self.lies_found(Figure::WPick, (0., 1.), x, y); }
@@ -186,7 +188,7 @@ impl World {
         let shut = matches!(f.rooms[f.room_at[i] as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss | RoomKind::Shop);
         !shut && f.tiles[i] == Tile::Floor && f.flags[i] & (SOLID | OPAQUE) == 0 && f.door_at[i] < 0
             && [(1, 0), (0, 1), (-1, 0), (0, -1)].iter().any(|d| f.tiles[((y + d.1) * f.w + x + d.0) as usize] == Tile::Wall)
-            && !f.things.iter().any(|t| !t.gone && (t.x - x as f32 - 0.5).hypot(t.y - y as f32 - 0.5) < 0.8)
+            && !f.things.iter().any(|t| !t.gone && (t.x - x as f32 - 0.5).hypotenuse(t.y - y as f32 - 0.5) < 0.8)
     }
     /// For the lab: a pick in hand, as whole as it was made.
     pub fn lab_pick(&mut self) {

@@ -3,6 +3,8 @@
 //! blade in hand, and from then on it does what that stuff does, until it is worn off it. What runs is not kept: a blade is
 //! dipped in it where it lies. What each stuff makes of an edge is in the bank (`Stuff::hone`); nothing here knows one by name.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::answers::{Lacks, alone};
 use crate::poison::sickens;
 use crate::data::Weapon;
@@ -33,17 +35,17 @@ impl Store {
     pub fn all(&self) -> impl Iterator<Item = (Stuff, u16)> + '_ { Stuff::ALL.into_iter().map(|s| (s, self.of(s))).filter(|k| k.1 > 0) }
     /// How much more of it there is room for: none of what would make no edge.
     pub fn room(&self, s: Stuff) -> u16 { if s.hone().is_some() { STORE_HOLDS.saturating_sub(self.of(s)) } else { 0 } }
-    pub(crate) fn add(&mut self, s: Stuff, n: u16) { self.0[s as usize] += n.min(self.room(s)); }
+    pub(crate) fn add(&mut self, s: Stuff, n: u16) { self.0[s as usize] += n.smaller(self.room(s)); }
     /// All of `n` or nothing.
     pub(crate) fn spend(&mut self, s: Stuff, n: u16) -> bool { let had = self.of(s); if had >= n { self.0[s as usize] = had - n; } had >= n }
     /// How much there is for a work that takes `n` of it: of the stuff itself, and if that is not enough, but some, of what makes it up.
     pub fn towards(&self, s: Stuff, n: u16) -> u16 { let had = self.of(s); had + if had < n { self.fills(s, n) } else { 0 } }
     /// Only where that would not do it by itself.
-    fn fills(&self, s: Stuff, n: u16) -> u16 { s.made_up().map_or(0, |o| self.of(o)).min(n) }
+    fn fills(&self, s: Stuff, n: u16) -> u16 { s.made_up().map_or(0, |o| self.of(o)).smaller(n) }
     /// `n` for such a work, its own first, or nothing. Says how much of each went.
     pub(crate) fn pays(&mut self, s: Stuff, n: u16) -> Option<[(Stuff, u16); 2]> {
         if self.towards(s, n) < n { return None; }
-        let own = self.of(s).min(n);
+        let own = self.of(s).smaller(n);
         let o = s.made_up().unwrap_or(s);
         self.0[s as usize] -= own;
         self.0[o as usize] -= n - own;
@@ -95,8 +97,8 @@ impl Bound {
     pub(crate) fn from_text(edges: Option<&str>, on: Option<&str>) -> Bound {
         let read = |s: Option<&str>| s.unwrap_or("").split(',').filter_map(|p| { let mut p = p.split(':'); let w = Weapon::from_index(p.next()?.parse().ok()?)?; Some((w as usize, named(p.next()?)?, p.next()?.parse::<u16>().ok().filter(|n| *n > 0)?)) }).filter(|k| Weapon::ALL[k.0].info().balls == 0).collect::<Vec<_>>();
         let mut b = Bound::default();
-        for (w, stuff, left) in read(edges) { if stuff.hone().is_some() { b.edges[w] = Some(Edge { stuff, left: left.min(EDGE_TAKES) }); } }
-        for (w, stuff, left) in read(on) { if coats(stuff) { b.coats[w] = Some(Coat { stuff, left: left.min(COAT_LASTS as u16 * HOOK_GOES) as u8 }); } }
+        for (w, stuff, left) in read(edges) { if stuff.hone().is_some() { b.edges[w] = Some(Edge { stuff, left: left.smaller(EDGE_TAKES) }); } }
+        for (w, stuff, left) in read(on) { if coats(stuff) { b.coats[w] = Some(Coat { stuff, left: left.smaller(COAT_LASTS as u16 * HOOK_GOES) as u8 }); } }
         b
     }
 }
@@ -150,7 +152,7 @@ impl World {
     }
 
     /// A gem comes out of a vein, and splinters of what it sat in with it.
-    pub(crate) fn shed_shards(&mut self, x: f32, y: f32) { let to = self.within(x, y); let a = (y - self.player.y).atan2(x - self.player.x); self.edge_dust(Stuff::Gem, VEIN_SHEDS, to.0, to.1, a); }
+    pub(crate) fn shed_shards(&mut self, x: f32, y: f32) { let to = self.within(x, y); let a = (y - self.player.y).arctangent2(x - self.player.x); self.edge_dust(Stuff::Gem, VEIN_SHEDS, to.0, to.1, a); }
 
     // ------------------------------------------------------------ binding
     /// How much there is of a stuff for the blade in hand: what is kept, and what is left of it on the edge, for that comes off
@@ -241,7 +243,7 @@ impl World {
         let rgb = edge_rgb(s);
         for k in 0..n {
             let (u, v) = { let r = self.rng(); (r.between(-1., 1.), r.unit()) };
-            self.free(Grain::dust(x, y, 1.1, (u - a.cos() * (0.4 + v), (k % 5) as f32 * 0.5 - 1. - a.sin() * (0.4 + v), 1. + 1.6 * v), s, rgb));
+            self.free(Grain::dust(x, y, 1.1, (u - a.cosine() * (0.4 + v), (k % 5) as f32 * 0.5 - 1. - a.sine() * (0.4 + v), 1. + 1.6 * v), s, rgb));
         }
     }
 
@@ -264,9 +266,9 @@ impl World {
         let Some(mut e) = self.player.gear.bound.edges[w] else { return false };
         let Some(h) = e.stuff.hone() else { return false };
         let all = h.shatters && met >= SHATTERS;
-        let lost = if all { e.left } else { ((EDGE_TAKES as f32 * EDGE_WEAR * h.chips * met.max(SOFT)).ceil() as u16).min(e.left) };
+        let lost = if all { e.left } else { ((EDGE_TAKES as f32 * EDGE_WEAR * h.chips * met.larger(SOFT)).ceil() as u16).smaller(e.left) };
         let lost = lost.div_ceil(self.thrift());
-        let (x, y) = self.home(x + a.cos() * far, y + a.sin() * far, 1.1, (x, y));
+        let (x, y) = self.home(x + a.cosine() * far, y + a.sine() * far, 1.1, (x, y));
         // Some of it is ground to nothing.
         self.edge_dust(e.stuff, if all { lost / 2 } else { (lost / 2).min(6) }, x, y, a);
         e.left -= lost;
@@ -301,7 +303,7 @@ impl World {
         c.left -= 1;
         self.player.gear.bound.coats[w] = (c.left > 0).then_some(c);
         // It does not ask whose iron it is.
-        if self.player.gear.bound.edges[w].is_none_or(|e| e.stuff == Stuff::Iron) { let d = &mut self.player.gear.dull[w]; *d = (*d + BILE_DULLS).min(1.); }
+        if self.player.gear.bound.edges[w].is_none_or(|e| e.stuff == Stuff::Iron) { let d = &mut self.player.gear.dull[w]; *d = (*d + BILE_DULLS).smaller(1.); }
         if eaten > 0 { self.steam(m.x, m.y); } else { self.idles(c.stuff, m); }
     }
     /// What was on the blade did nothing to what it went into.
@@ -322,8 +324,8 @@ impl World {
             let s = m.body.drop(&p.slots[i], i);
             m.body.gnawed(p, i);
             let a = i as f32 * 2.4;
-            let (x, y) = self.home(m.x + a.cos() * 0.25, m.y + a.sin() * 0.25, 0.5, to);
-            self.free(s.loose(x, y, 0.5 + (i % 9) as f32 * 0.1, (a.cos() * 0.7, a.sin() * 0.7, 0.8), m.kind == MobKind::Warden));
+            let (x, y) = self.home(m.x + a.cosine() * 0.25, m.y + a.sine() * 0.25, 0.5, to);
+            self.free(s.loose(x, y, 0.5 + (i % 9) as f32 * 0.1, (a.cosine() * 0.7, a.sine() * 0.7, 0.8), m.kind == MobKind::Warden));
         }
         off.len()
     }
@@ -387,7 +389,7 @@ pub fn edge_rgb(s: Stuff) -> [u8; 3] { s.rgb().unwrap_or([150, 156, 166]) }
 /// time; `flat`: all the rest of its iron.
 pub(crate) fn dress(b: &mut Body, gear: &crate::gear::Gear, w: Weapon, edge: &[usize], flat: &[usize], along: &[u8]) {
     let (g, bare) = (&gear.bound, gear.blaze.bare(w));
-    let tint = |rgb: [u8; 3], i: usize| { let k = 0.78 + 0.44 * ((i as u32).wrapping_mul(0x9e37_79b1) >> 24) as f32 / 255.; rgb.map(|c| (c as f32 * k).min(255.) as u8) };
+    let tint = |rgb: [u8; 3], i: usize| { let k = 0.78 + 0.44 * ((i as u32).wrapping_mul(0x9e37_79b1) >> 24) as f32 / 255.; rgb.map(|c| (c as f32 * k).smaller(255.) as u8) };
     if let Some(e) = g.edges[w as usize] {
         let n = (edge.len() * e.left as usize).div_ceil(EDGE_TAKES as usize);
         for &i in &edge[..n] { (b.skin[i].rgb, b.skin[i].stuff) = (tint(edge_rgb(e.stuff), i), e.stuff); }

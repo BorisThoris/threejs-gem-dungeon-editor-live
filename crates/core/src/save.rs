@@ -1,6 +1,7 @@
 //! What survives closing the window: the start of the floor you were on, and the machine's records. Both are one line of
 //! `key=value` pairs, so a save can be read by eye and an unknown key from a newer version is simply ignored.
 
+use gem_matter::same::Alike;
 use crate::data::*;
 use crate::state::*;
 use crate::tuning::*;
@@ -74,7 +75,7 @@ impl World {
         least(s, "left_ether", &mut p.ether);
         if get(s, "left_items").is_some() { (p.items, p.gaps) = (ids(s, "left_items", Item::from_index), num(s, "left_gaps").unwrap_or(0)); }
         let now = crate::gear::Gear::from_text(get(s, "left_dull"), None, get(s, "left_cracked"));
-        for (d, n) in p.gear.dull.iter_mut().zip(now.dull) { *d = d.max(n); }
+        for (d, n) in p.gear.dull.iter_mut().zip(now.dull) { *d = d.larger(n); }
         p.gear.cracked |= now.cracked;
         if get(s, "left_store").is_some() {
             let now = crate::craft::Craft::from_text(get(s, "left_store"), None).store;
@@ -166,11 +167,11 @@ impl Records {
     pub fn finish(&mut self, w: &World) -> Vec<Deed> {
         let won = w.phase == Phase::Won;
         self.gems_ever += (w.stats.taken - std::mem::replace(&mut self.counted, w.stats.taken)).max(0) as u32;
-        self.deepest = self.deepest.max(w.depth + w.cycle * FLOORS);
+        self.deepest = self.deepest.larger(w.depth + w.cycle * FLOORS);
         let mut new: Vec<Deed> = w.deeds.iter().copied().filter(|d| !self.deeds.contains(d)).collect();
         if won {
             self.escapes += 1;
-            self.best_haul = self.best_haul.max(w.player.gems);
+            self.best_haul = self.best_haul.larger(w.player.gems);
             if self.fastest == 0. || w.stats.seconds < self.fastest { self.fastest = w.stats.seconds; }
             if !self.escaped_as.contains(&w.delver) { self.escaped_as.push(w.delver); }
             if self.escaped_as.len() == Delver::ALL.len() && !self.deeds.contains(&Deed::EveryDelver) { new.push(Deed::EveryDelver); }

@@ -2,6 +2,8 @@
 //! where it stood as a body like any other piece. What was alight in it goes on as coals, and those go dark because they
 //! cool: each by itself, and slower the more of them lie against it. Water puts them out.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::Body;
 use crate::state::*;
 use crate::tuning::{DT, heat::EVERY, remains::*};
@@ -16,13 +18,13 @@ fn cool(p: &Plan, b: &mut Body, secs: f32, wet: bool, low: impl Fn(usize) -> boo
         // What holds warmth hands it on, and `soak` sees to that.
         if !s.held || s.heat == 0 || s.stuff.row().warmth.takes > 0. { continue; }
         let by = p.near[i].iter().filter(|j| b.skin.get(**j as usize).is_some_and(|o| o.held && o.heat >= SHINES)).count() as f32 / p.near[i].len() as f32;
-        let heat = if wet { 0. } else { s.heat as f32 - (COALS_COOL * secs * (1. - KEEP_WARM * by)).max(1.) }.max(0.) as u8;
+        let heat = if wet { 0. } else { s.heat as f32 - (COALS_COOL * secs * (1. - KEEP_WARM * by)).larger(1.) }.larger(0.) as u8;
         if s.heat > ALIGHT && heat <= ALIGHT { b.goes_out(i); }
         b.warms(i, heat, s.frail);
         warm += (heat > 0) as u32;
         sears |= heat >= SEARING && low(i);
     }
-    b.warm = b.warm.max(warm);
+    b.warm = b.warm.larger(warm);
     sears
 }
 
@@ -45,8 +47,8 @@ impl World {
             for k in 0..p.slots.len() {
                 if !q.body.skin[k].held { continue; }
                 let at = parts[p.slots[k].part as usize].put(p.slots[k].at);
-                let round = ((at.1 - t.y).atan2(at.0 - t.x) * 2.5).floor() as i32;
-                let high = STANDS.0 + STANDS.1 * gem_matter::sdf::hash2(round, i as i32, 5).powi(2);
+                let round = ((at.1 - t.y).arctangent2(at.0 - t.x) * 2.5).floor() as i32;
+                let high = STANDS.0 + STANDS.1 * gem_matter::sdf::hash2(round, i as i32, 5).raised(2);
                 if at.2 > high { q.body.drop(&p.slots[k], k); } else { q.body.singe(k, 1.); }
             }
         }

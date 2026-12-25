@@ -1,6 +1,8 @@
 //! Three that were never alive: a golem of granite about an ether core, a guard that goes by clockwork and oil, and what is
 //! left of everybody who fell into the wrong pool. What each of them can do and cannot is said in `anatomy` and in the bank.
 
+use crate::same::Same;
+use crate::same::Alike;
 use crate::foes::{BONES, DULL, HOT, RIM, SHADE, still};
 use crate::palette::*;
 use crate::rig::*;
@@ -23,15 +25,15 @@ pub fn golem(m: &mut Model, act: Act, t: f32) {
     let up = Pose { hand: both(0.16, 0.13, -0.60), foot: [v(0.03, -0.02, 0.), v(-0.02, 0.02, 0.)], ..still(t) };
     // Folded up on itself, it is a boulder like another, but for what shines out of the joints.
     let boulder = Pose { root: v(-0.02, 0., -0.20), lean: (0.62, 0.05), head: (0.5, 0.15, 0.1), hand: both(0.30, -0.02, -0.34), foot: [v(0.12, 0., 0.), v(0.08, 0., 0.)], ..still(0.) };
-    let (s, c) = (t * TAU).sin_cos();
+    let (s, c) = (t * TAU).sine_cosine();
     let p = match act {
-        Act::Walk => { let g = gait(t, 0.15, 0.09, 0.03, 0.08); Pose { lean: (0.10, 0.09 * s), twist: 0.20 * c, head: (0.05, -0.14 * c, 0.), hand: [v(0.18 - 0.20 * c, -0.13, -0.58 + 0.08 * s.max(0.)), v(0.18 + 0.20 * c, 0.13, -0.58 + 0.08 * (-s).max(0.))], ..g } }
+        Act::Walk => { let g = gait(t, 0.15, 0.09, 0.03, 0.08); Pose { lean: (0.10, 0.09 * s), twist: 0.20 * c, head: (0.05, -0.14 * c, 0.), hand: [v(0.18 - 0.20 * c, -0.13, -0.58 + 0.08 * s.larger(0.)), v(0.18 + 0.20 * c, 0.13, -0.58 + 0.08 * (-s).larger(0.))], ..g } }
         Act::Attack => {
             // Both fists at once, from as high as they go, and into the floor.
             let mut p = overhead(t, 6);
             let h = p.hand[1];
             let k = smooth(0., 0.14, t) * (1. - smooth(0.86, 1., t));
-            p.hand = [0, 1].map(|i| up.hand[i].lerp(v(h.0 * 1.35 + 0.05, (0.15 + h.2.max(0.) * 0.25) * if i == 0 { -1. } else { 1. }, h.2 * 1.5 - 0.06), k));
+            p.hand = [0, 1].map(|i| up.hand[i].lerp(v(h.0 * 1.35 + 0.05, (0.15 + h.2.larger(0.) * 0.25) * if i == 0 { -1. } else { 1. }, h.2 * 1.5 - 0.06), k));
             (p.twist, p.head.1) = (0., 0.);
             p
         }
@@ -104,8 +106,8 @@ fn tick(t: f32, n: f32) -> f32 { let x = t * n; (x.floor() + smooth(0.45, 0.95, 
 fn wheel(m: &mut Model, mat: Mat, r: f32, n: usize, at: V, turned: f32) {
     m.within(at, roll(turned * TAU / n as f32).then(pitch(FRAC_PI_2)), |m| {
         m.put(mat, Shape::Cyl(r, 0.028, 0.008), V::default());
-        for k in 0..n { let (s, c) = (k as f32 * TAU / n as f32).sin_cos(); m.join_turn(0., mat, block(0.045, 0.030, 0.028, 0.), v(c * r, s * r, 0.), yaw(k as f32 * TAU / n as f32)); }
-        for k in 0..4 { let (s, c) = (k as f32 * FRAC_PI_2 + 0.785).sin_cos(); m.cut(SHADE, Shape::Cyl(r * 0.22, 0.1, 0.), v(c * r * 0.55, s * r * 0.55, 0.)); }
+        for k in 0..n { let (s, c) = (k as f32 * TAU / n as f32).sine_cosine(); m.join_turn(0., mat, block(0.045, 0.030, 0.028, 0.), v(c * r, s * r, 0.), yaw(k as f32 * TAU / n as f32)); }
+        for k in 0..4 { let (s, c) = (k as f32 * FRAC_PI_2 + 0.785).sine_cosine(); m.cut(SHADE, Shape::Cyl(r * 0.22, 0.1, 0.), v(c * r * 0.55, s * r * 0.55, 0.)); }
     });
 }
 
@@ -114,7 +116,7 @@ pub fn clockwork(m: &mut Model, act: Act, t: f32) {
     let low = Pose { root: v(-0.02, 0., -0.24), lean: (0.55, 0.), head: (0.6, 0., 0.), hand: [v(0.16, -0.08, -0.46), v(0.30, 0.10, -0.32)], foot: [v(0.12, -0.02, 0.), v(-0.12, 0.02, 0.)], ..up };
     let jerk = tick(t, 4.);
     let p = match act {
-        Act::Walk => { let k = tick(t, 6.); let c = (k * TAU).cos(); let g = gait(k, 0.20, 0.15, 0.015, 0.02); Pose { twist: 0.14 * c, head: (0., -0.12 * c, 0.), hand: [v(0.04 - 0.16 * c, -0.10, -0.38), v(0.28, 0.10, -0.22)], aim: up.aim, edge: up.edge, sway: (0., 0.), ..g } }
+        Act::Walk => { let k = tick(t, 6.); let c = (k * TAU).cosine(); let g = gait(k, 0.20, 0.15, 0.015, 0.02); Pose { twist: 0.14 * c, head: (0., -0.12 * c, 0.), hand: [v(0.04 - 0.16 * c, -0.10, -0.38), v(0.28, 0.10, -0.22)], aim: up.aim, edge: up.edge, sway: (0., 0.), ..g } }
         // Up a notch at a time, and then the catch lets go.
         Act::Attack => overhead(if t < 0.4 { tick(t / 0.4, 4.) * 0.4 } else { t }, 6),
         Act::Stagger => { let k = tick(sway(t), 3.); Pose { root: v(-0.06, 0., -0.03), lean: (-0.18 + 0.12 * k, 0.16 - 0.3 * k), head: (0., 0.8 - 1.4 * k, 0.2), hand: [v(0.16, -0.30, -0.20), v(0.10, 0.24, -0.20)], aim: v(0.3, 0.5, 0.9), ..up } }
@@ -123,7 +125,7 @@ pub fn clockwork(m: &mut Model, act: Act, t: f32) {
         Act::Rise => low.mix(&up, tick(t, 5.)),
         Act::Dead => up.mix(&low, tick(t, 5.)),
         // It looks to one side, and then to the other.
-        _ => Pose { head: (0., 0.45 * (jerk * TAU).sin(), 0.), ..up },
+        _ => Pose { head: (0., 0.45 * (jerk * TAU).sine(), 0.), ..up },
     };
     let b = &WORKS;
     let j = b.joints(&p);
@@ -166,7 +168,7 @@ pub fn clockwork(m: &mut Model, act: Act, t: f32) {
             m.cut_turn(VOID, Shape::Cyl(0.215, 0.3, 0.), v(0.40, 0., 0.02), pitch(FRAC_PI_2));
             m.turn(RIM.up(0.4), Shape::Ring(0.225, 0.028), v(0.265, 0., 0.02), pitch(FRAC_PI_2));
             shell(m, -1.);
-            for k in 0..8 { let (s, c) = (k as f32 * PI / 4. + 0.39).sin_cos(); m.dot(v(0.29, 0.225 * c, 0.02 + 0.225 * s), FWD, 0x434a59, 0.).wide(1); }
+            for k in 0..8 { let (s, c) = (k as f32 * PI / 4. + 0.39).sine_cosine(); m.dot(v(0.29, 0.225 * c, 0.02 + 0.225 * s), FWD, 0x434a59, 0.).wide(1); }
         });
         // Tassets, and a bell of a cap on either shoulder.
         for y in [-1., 1.] { m.turn(DULL, block(0.12, 0.085, 0.13, 0.02), j.hips + v(0.06, 0.17 * y, -0.06), roll(-0.25 * y)).cut_turn(VOID, block(0.095, 0.06, 0.2, 0.), j.hips + v(0.045, 0.14 * y, -0.06), roll(-0.25 * y)); }
@@ -203,12 +205,12 @@ fn halberd(m: &mut Model) {
 // ------------------------------------------------------------ the slime
 /// What it was before it had eaten anything else. The rules give it other colours, by what it is made of.
 /// Dark where it is deep and light where the lamp comes through the top of it.
-const JELLY: Mat = mt(TEAL, -0.5).spec(1.2).of(Stuff::Water).pat(|p| { let deep = p.2 * 3.4 - 1.3; deep + if ((p.0 * 9. + p.1 * 7.).sin() + (p.1 * 11. - p.2 * 8.).sin()) > 1.5 { -0.8 } else { 0. } });
+const JELLY: Mat = mt(TEAL, -0.5).spec(1.2).of(Stuff::Water).pat(|p| { let deep = p.2 * 3.4 - 1.3; deep + if ((p.0 * 9. + p.1 * 7.).sine() + (p.1 * 11. - p.2 * 8.).sine()) > 1.5 { -0.8 } else { 0. } });
 /// How high it stands and how wide it lies, how far forward it leans and how far up it is.
 fn wobble(act: Act, t: f32) -> (f32, f32, f32, f32) {
-    let s = (t * TAU).sin();
+    let s = (t * TAU).sine();
     match act {
-        Act::Walk => (1. + 0.17 * s, 1. - 0.09 * s, 0.07 * s, 0.05 * s.max(0.)),
+        Act::Walk => (1. + 0.17 * s, 1. - 0.09 * s, 0.07 * s, 0.05 * s.larger(0.)),
         // Down and back, as flat as it goes, and then all of it at once.
         Act::Attack => (track(&[1., 0.72, 0.56, 1.42, 0.9, 1.], t), track(&[1., 1.14, 1.24, 0.80, 1.10, 1.], t), track(&[0., -0.09, -0.16, 0.24, 0.10, 0.], t), 0.),
         Act::Stagger => (0.86 + 0.16 * s, 1.08 - 0.10 * s, -0.06, 0.),
@@ -224,9 +226,9 @@ pub fn slime(m: &mut Model, act: Act, t: f32) {
         m.put(JELLY, ball(0.50 * w, 0.54 * w, 0.46 * h), v(x, 0., 0.42 * h)).join(0.14, JELLY.up(-0.5), ball(0.62 * w, 0.68 * w, 0.17), v(0., 0., 0.12))
             .join(0.10, JELLY.up(0.3), ball(0.24 * w, 0.27 * w, 0.22 * h), v(x * 1.6 - 0.12, 0.14, 0.76 * h));
         // Lobes that go out in front and draw the rest after them.
-        for (a, r) in [(0.5f32, 0.19), (-0.65, 0.17), (2.3, 0.18), (-2.5, 0.16)] { m.join(0.09, JELLY.up(-0.3), ball(r, r, 0.10), v(a.cos() * 0.58 * w + x * 0.5, a.sin() * 0.62 * w, 0.09)); }
+        for (a, r) in [(0.5f32, 0.19), (-0.65, 0.17), (2.3, 0.18), (-2.5, 0.16)] { m.join(0.09, JELLY.up(-0.3), ball(r, r, 0.10), v(a.cosine() * 0.58 * w + x * 0.5, a.sine() * 0.62 * w, 0.09)); }
         // Bubbles on their way up.
-        for (a, k, r) in [(1.1f32, 0.62, 0.055), (-1.0, 0.72, 0.045), (2.6, 0.50, 0.06), (0.2, 0.86, 0.04)] { let (s, c) = a.sin_cos(); m.join(0.015, JELLY.up(1.1), orb(r), v(x + c * 0.47 * w, s * 0.51 * w, k * h)); }
+        for (a, k, r) in [(1.1f32, 0.62, 0.055), (-1.0, 0.72, 0.045), (2.6, 0.50, 0.06), (0.2, 0.86, 0.04)] { let (s, c) = a.sine_cosine(); m.join(0.015, JELLY.up(1.1), orb(r), v(x + c * 0.47 * w, s * 0.51 * w, k * h)); }
         // It looks out of somebody's skull. He went in head first.
         m.on(Zone::Head).within(v(x * 1.3 + 0.40 * w, -0.03, 0.50 * h + 0.03), pitch(0.10 - x * 0.8).then(roll(0.20)), |m| {
             m.put(BONES, ball(0.20, 0.175, 0.175), v(-0.01, 0., 0.03)).join(0.04, BONES.up(-0.3), block(0.075, 0.09, 0.07, 0.03), v(0.10, 0., -0.12));
@@ -251,13 +253,14 @@ pub fn gob(m: &mut Model, act: Act, t: f32) {
 
 #[cfg(test)]
 mod tests {
+    use crate::same::Same;
     use crate::*;
 
     /// Fists fall as a weapon would, and nothing of any of them jumps on the way.
     #[test]
     fn a_blow_without_a_weapon_can_be_read_too() {
         for (f, far) in [(Figure::Golem, Zone::ArmR), (Figure::Slime, Zone::Head)] {
-            let of = plan(f).slots.iter().filter(|s| s.zone == far).max_by(|a, b| a.at.len().total_cmp(&b.at.len()).then(b.part.cmp(&a.part))).unwrap();
+            let of = plan(f).slots.iter().filter(|s| s.zone == far).max_by(|a, b| a.at.len().against(&b.at.len()).then(b.part.cmp(&a.part))).unwrap();
             let mut out = vec![];
             let mut at = |t: f32| { pose(f, Act::Attack, t, &mut out); out[of.part as usize].put(of.at) };
             let hit = strike(f);

@@ -4,6 +4,8 @@
 //! Leaves are the first of them. A bud opens on warm days that are not too dark. When days grow short the leaf grows old, sooner
 //! where it is cold: it turns, and lets go. So a tree on warm ground keeps its leaves longer, and nobody had to say so.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::sky::Sky;
 use crate::state::*;
 use crate::map::ThingKind;
@@ -15,7 +17,7 @@ pub fn year_at(days: f64) -> f32 { (FIRST + days / DAYS).rem_euclid(4.) as f32 }
 /// The clock at which it is that time of the year, the first time round, the same time of day as on the first morning.
 pub fn clock_of(year: f32) -> f64 { ((year as f64 - FIRST).rem_euclid(4.) * DAYS).round() * DAY }
 /// How long the days are: 1 in summer, -1 in winter. The sun's height goes by it.
-pub fn daylight(year: f32) -> f32 { (year * FRAC_PI_2).sin() }
+pub fn daylight(year: f32) -> f32 { (year * FRAC_PI_2).sine() }
 /// Degrees in the middle of a middling day.
 pub fn warmth(year: f32) -> f32 { MIDDLING + SWINGS * daylight(year) }
 
@@ -31,7 +33,7 @@ fn ages(leaf: f32, warm: f32, light: f32, longer: bool, days: f32) -> f32 {
     if leaf < 1. {
         // Warmth alone opens nothing in the dark of the year.
         if light < DIM || !longer && leaf <= 0. { return leaf; }
-        return (leaf + ((warm - BUDS) / WELL).clamp(0., 1.6) * days / OPENS).min(1.);
+        return (leaf + ((warm - BUDS) / WELL).clamp(0., 1.6) * days / OPENS).smaller(1.);
     }
     // What is still there when the days grow again, on warm ground, is pushed off by the next.
     if longer && leaf > 1. { let old = leaf + days; return if old >= 2. { 0. } else { old }; }
@@ -48,7 +50,7 @@ pub fn leaf_at(days: f64, warmer: f32, early: f32) -> f32 {
     let mut t = (begin - FIRST) * DAYS;
     while t < days {
         let year = year_at(t) + early * APART * 0.25;
-        leaf = ages(leaf, warmth(year) + warmer, daylight(year), (year * FRAC_PI_2).cos() > 0., STEP as f32);
+        leaf = ages(leaf, warmth(year) + warmer, daylight(year), (year * FRAC_PI_2).cosine() > 0., STEP as f32);
         t += STEP;
     }
     leaf
@@ -63,9 +65,9 @@ fn lies_at(days: f64, warmer: f32, early: f32) -> f32 {
     let mut t = ((FIRST + days / DAYS).div_euclid(4.) * 4. - 5. - FIRST) * DAYS;
     while t < days {
         let year = year_at(t) + early * APART * 0.25;
-        let now = ages(leaf, warmth(year) + warmer, daylight(year), (year * FRAC_PI_2).cos() > 0., STEP as f32);
+        let now = ages(leaf, warmth(year) + warmer, daylight(year), (year * FRAC_PI_2).cosine() > 0., STEP as f32);
         lies += if leaf > 1. && now < 1. { 1. - down(leaf) } else { down(now) - down(leaf) };
-        lies *= (1. - crate::litter::rots(warmth(year) + warmer, 0.3) * STEP as f32).max(0.);
+        lies *= (1. - crate::litter::rots(warmth(year) + warmer, 0.3) * STEP as f32).larger(0.);
         leaf = now;
         t += STEP;
     }
@@ -131,8 +133,8 @@ impl World {
     pub fn leaf_by(&self, f: gem_matter::Figure, x: f32, y: f32) -> f32 {
         use gem_matter::Figure::{Pine, Pine1};
         if matches!(f, Pine | Pine1) { return 1.; }
-        let far = |i: usize| (self.floor.things[i].x - x).hypot(self.floor.things[i].y - y);
-        self.leaves.all().filter(|a| !stays(self.floor.things[a.0].kind)).min_by(|a, b| far(a.0).total_cmp(&far(b.0))).map_or(1., |a| a.1)
+        let far = |i: usize| (self.floor.things[i].x - x).hypotenuse(self.floor.things[i].y - y);
+        self.leaves.all().filter(|a| !stays(self.floor.things[a.0].kind)).min_by(|a, b| far(a.0).against(&far(b.0))).map_or(1., |a| a.1)
     }
     /// How much of its crown lies under something rooted here, from before today.
     pub(crate) fn lies_under(&self, thing: usize) -> f32 {
@@ -158,7 +160,7 @@ mod tests {
     #[test]
     fn the_year_goes_round_and_begins_before_summer() {
         assert!((year_at(0.) - 0.6).abs() < 1e-4 && (year_at(24.) - 0.6).abs() < 1e-4);
-        for y in [0., 1., 2., 3.] { let off = (year_at(clock_of(y) / DAY) - y).abs(); assert!(off.min(4. - off) < 0.1, "{y}: {off}"); }
+        for y in [0., 1., 2., 3.] { let off = (year_at(clock_of(y) / DAY) - y).abs(); assert!(off.smaller(4. - off) < 0.1, "{y}: {off}"); }
         assert!(warmth(1.) > 20. && warmth(3.) < 3.);
     }
     #[test]
