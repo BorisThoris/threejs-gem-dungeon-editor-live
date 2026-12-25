@@ -222,8 +222,13 @@ impl Game {
         // run: until it is there, whoever stops has nothing at all.
         if self.saved.is_empty() || (self.due || ends) && w.checkpoint_now().is_empty() { return self.save(); }
         if let Some(l) = &mut self.writes {
-            if let Some(line) = l.goes_on() { self.writes = None; self.written(line); }
-            return;
+            let t = web_time::Instant::now();
+            for n in 1.. {
+                if let Some(line) = l.goes_on() { self.writes = None; return self.written(line); }
+                // A test has no clock to go by: it does as many in each picture as a slow machine would.
+                let enough = if cfg!(test) { n >= 24 } else { t.elapsed().as_secs_f32() * 1000. >= gem_core::tuning::save::A_PICTURE };
+                if enough { return; }
+            }
         }
         (self.due, self.since, self.below, self.writes) = (false, 0., !w.is_above(), w.save_begins());
     }
