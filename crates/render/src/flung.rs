@@ -20,6 +20,8 @@ pub fn long(s: Stuff) -> usize { let b = s.bears(); if matches!(b.breaks, Breaks
 /// Of so many that burn as they fly the light is as bright as a torch's and more, and of fewer than so many there is none to speak of.
 const BRIGHT: f32 = 70.;
 const FEW: u32 = 7;
+/// Most of what powder or air burns to is gas, and shines with the rest: for a grain of ash that is seen there were so many.
+const GONE: f32 = 5.;
 /// How hot they are as they fly off, in degrees, and seconds until most are out.
 const FRESH: f32 = 1350.;
 const OUT: f32 = 0.45;
@@ -27,9 +29,9 @@ const OUT: f32 = 0.45;
 pub fn light(f: &Flakes) -> Option<(f32, V3, f32)> {
     if f.how != How::Glowing || f.lost < FEW { return None; }
     // Twice as many shine twice as bright, but the eye does not see it so.
-    let k = (f.lost as f32 / BRIGHT).min(5.).sqrt();
+    let k = (f.lost as f32 * if f.of == Stuff::Ash { GONE } else { 1. } / BRIGHT).min(5.).sqrt();
     let hue = if f.of.row().glow > 0 { gem_matter::light::hue(f.rgb) } else { gem_matter::light::hot(FRESH) };
-    Some((1.6 + 1.9 * k, hue.map(|c| c * k * gem_matter::light::bright(FRESH)), OUT))
+    Some((1. + 3.5 * k, hue.map(|c| c * k * gem_matter::light::bright(FRESH)), OUT))
 }
 
 /// The grains of it that are seen, from `at`. `n` is the way they go, `roll` gives 0 to 1.
@@ -111,6 +113,7 @@ mod tests {
         assert!(few.is_none(), "two sparks light no room");
         let ((r, c, _), (far, bright, _)) = (some.unwrap(), many.unwrap());
         assert!(far > r && bright[0] > c[0] && c[0] > c[1] && c[1] > c[2], "{c:?} {bright:?}");
+        assert!(of(Stuff::Ash, 24, How::Glowing).unwrap().0 > r * 1.5, "a shot lights more than a knock on iron");
         let ether = of(Stuff::Ether, 24, How::Glowing).unwrap().1;
         assert!(ether[2] > ether[0], "a shot out of the purse is not of fire: {ether:?}");
     }
