@@ -1126,7 +1126,7 @@ impl World {
     }
 
     /// A grain that is not thinking: older, and a little further on if it was going anywhere.
-    #[inline]
+    #[inline(always)]
     fn crawl(&mut self, k: usize, time: f32) {
         let Grain { x, y, vx, vy, mind, pinned, .. } = self.grains[k];
         self.grains[k].t += DT;
