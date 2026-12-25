@@ -157,7 +157,7 @@ impl Learnt {
     }
     /// All there is to know, for tools and tests. In armour that is no part of them go those whom it fits: who are built as it is.
     pub fn everything() -> Learnt {
-        let mut l = Learnt { stuffs: Stuff::ALL.to_vec(), met: bank::MEETINGS.iter().map(|m| (m.0, m.1)).collect(), ate: APPETITES.iter().map(|a| (a.who, a.food)).collect(), ..Default::default() };
+        let mut l = Learnt { stuffs: Stuff::ALL.to_vec(), met: bank::MEETINGS.iter().map(|m| (m.0, m.1)).collect(), ate: APPETITES.iter().map(|a| (a.who, a.food)).collect(), gods: crate::gods::God::ALL.to_vec(), ..Default::default() };
         for s in Stuff::ALL { l.did.extend(Trait::ALL.into_iter().filter(|t| t.of(s)).map(|t| (s, t))); l.found.extend(Place::all().map(|p| (s, p))); }
         for k in MOBS.into_iter().filter(|k| has_page(*k)) { l.beasts.extend(Done::ALL.into_iter().filter(|d| *d != Done::Clad || std::ptr::eq(anatomy(dressed(k, true)), anatomy(figure(k)))).map(|d| (k, d))); l.lost.extend(anatomy(figure(k)).organs.iter().map(|o| (k, o.can))); }
         l

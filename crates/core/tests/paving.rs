@@ -86,7 +86,7 @@ fn thin_flags_crack_and_a_few_are_gone() {
     each(false, |_, x, y, all| for b in all {
         if (b.from[0].div_euclid(TILE), b.from[1].div_euclid(TILE)) != (x, y) { continue; }
         n += 1;
-        match b.still { Still::Whole => {} Still::Cracked => cracked += 1, Still::Gone => gone += 1 }
+        match b.still { Still::Whole => {} Still::Cracked => cracked += 1, Still::Gone => gone += 1, Still::Loose | Still::Broken => continue }
         assert!(b.still == Still::Whole || b.thick == THICK.0);
     });
     println!("of {n} flags {cracked} are cracked and {gone} gone");
@@ -216,4 +216,46 @@ fn every_step_of_a_flight_is_a_few_long_stones() {
         }
         assert!((n as usize * 2..=n as usize * 4).contains(&stones.len()), "{up} {n}: {}", stones.len());
     } }
+}
+/// Thin ground and flags over teeth are a warning: each is a stone by itself, and no two of them have broken alike.
+#[test]
+fn what_is_held_by_nothing_is_a_stone_of_its_own_and_cracked_like_no_other() {
+    let mut f = Floor::generate(26, 3, Options::default());
+    f.things.retain(|t| gem_core::ground::loose(t).is_none());
+    let inner = |f: &Floor, x: i32, y: i32| (-1..=3).all(|b| (-1..=3).all(|a| f.flags(x + a, y + b).len() > 0 && f.steps_in(((y + b) * f.w + x + a) as usize).is_none()));
+    let (x, y) = (0..f.h).flat_map(|y| (0..f.w).map(move |x| (x, y))).find(|p| inner(&f, p.0, p.1)).unwrap();
+    let room = f.room_at[(y * f.w + x) as usize] as usize;
+    let tiles: Vec<(i32, i32)> = (0..9).map(|k| (x + k % 3, y + k / 3)).collect();
+    for (a, b) in &tiles { f.add_thing(ThingKind::Slab, *a as f32 + 0.5, *b as f32 + 0.5, room); }
+    let joints = |f: &Floor| -> Vec<Vec<bool>> { tiles.iter().map(|t| f.flags_seen(t.0, t.1).iter().map(|g| g.of.is_none()).collect()).collect() };
+    for state in [0, 1] {
+        for t in f.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) { t.state = state; }
+        for (a, b) in &tiles {
+            let all = f.flags(*a, *b);
+            assert!(all.len() == 1 && all[0].from == [a * TILE, b * TILE] && all[0].to == [(a + 1) * TILE, (b + 1) * TILE], "{all:?}");
+            assert_eq!(all[0].still, if state == 0 { Still::Loose } else { Still::Broken });
+        }
+        for (a, b) in (-1..4).flat_map(|b| (-1..4).map(move |a| (x + a, y + b))).filter(|t| !tiles.contains(t)) {
+            assert!(f.flags(a, b).iter().all(|s| tiles.iter().all(|t| s.to[0] <= t.0 * TILE || s.from[0] >= (t.0 + 1) * TILE || s.to[1] <= t.1 * TILE || s.from[1] >= (t.1 + 1) * TILE)), "one goes on under it at {a},{b}");
+        }
+        let all = joints(&f);
+        for i in 0..9 { for k in 0..i { assert!(all[i].iter().zip(&all[k]).filter(|(a, b)| a != b).count() > 6, "{k} and {i} are broken alike in state {state}"); } }
+    }
+    // And by its colour from further off: no sound stone is as dark as the palest of them.
+    let tones = |f: &Floor, x: i32, y: i32| -> Vec<i32> { f.flags_seen(x, y).iter().filter(|g| g.of.is_some_and(|o| o.1 == gem_matter::Stuff::Stone)).map(|g| g.tone as i32).collect() };
+    let palest = tiles.iter().flat_map(|t| tones(&f, t.0, t.1)).max().unwrap();
+    let darkest = (0..f.w * f.h).map(|i| (i % f.w, i / f.w)).filter(|t| !tiles.contains(t) && f.tiles[(t.1 * f.w + t.0) as usize] == Tile::Floor && !f.flags(t.0, t.1).is_empty()).flat_map(|t| tones(&f, t.0, t.1)).min().unwrap();
+    println!("sound ones down to {darkest}, these up to {palest}");
+    assert!(palest < darkest, "{palest} {darkest}");
+    // Somebody who looks sees it before he treads there: a wide joint all round it, and a crack right across.
+    for t in f.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) { t.state = 0; }
+    for (i, all) in joints(&f).iter().enumerate() {
+        let within = (0..TILE * TILE).filter(|k| (3..TILE - 3).contains(&(k % TILE)) && (3..TILE - 3).contains(&(k / TILE)) && all[*k as usize]).count();
+        assert!(within >= 30, "the crack of {i} has {within} grains");
+    }
+    for t in f.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) { t.state = 1; }
+    let cracks = |f: &Floor| joints(f).iter().flatten().filter(|j| **j).count();
+    let broken = cracks(&f);
+    for t in f.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) { t.state = 0; }
+    assert!(broken > cracks(&f) + 9 * 15, "{broken} {}", cracks(&f));
 }

@@ -13,6 +13,7 @@ current_revision() {
 prepare_tests() {
   local package= targets=0 kept=0 x i
   local -a pick=() lists=("$D/.long")
+  [[ -d crates/asked || ! -f "$D/.long-old" ]] || lists+=("$D/.long-old")
   [[ ! -f scripts/test-long.txt ]] || lists+=(scripts/test-long.txt)
   while (( $# )); do
     x=$1; shift

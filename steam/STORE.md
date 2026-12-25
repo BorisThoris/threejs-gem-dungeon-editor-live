@@ -2,7 +2,7 @@
 
 Everything a Steam store page asks for in words, written once here so the
 page and the game cannot drift apart. The numbers come from
-`crates/core/src/tuning.rs` and the lists from `data.rs`; check them there.
+`crates/core/src/tuning.rs` and the lists from `data.rs`; a test counts the lists.
 
 ## Name
 
@@ -33,7 +33,7 @@ this floor. Is one more room worth it?
 
 **Everything is made of pixels, and every pixel can come loose.**
 
-Nothing down here is a picture. Creatures are thousands of single
+Creatures down here are not pictures. They are thousands of single
 pixels holding on to a shape. Cut one and the pixels past your blade let
 go; shoot one and there is a hole. What comes off is still there, and it
 wants somewhere to be. Look at it and it pours into your purse, through
@@ -111,13 +111,15 @@ run.
 - Five delvers, all available from the first run
 - Twenty-two deeds, and a seed on every run so you can walk the same dungeon again
 - Full gamepad support, key rebinding, captions, and high-contrast marks
-- Verified on a 1280x800 screen for Steam Deck
+- A dungeon of the day, the same for everybody, with a board whose every entry can
+  be played again and checked
+- Fills the 1280x800 screen of a Steam Deck, and shows the buttons of the pad in your hand
 
 ## System requirements
 
 | | Minimum |
 | --- | --- |
-| OS | Windows 10, macOS 11, or a modern Linux (incl. SteamOS) |
+| OS | Windows 10 (64-bit), or a modern Linux (incl. SteamOS) |
 | Processor | Any 64-bit dual core |
 | Memory | 1 GB RAM |
 | Graphics | Any GPU with Direct3D 12 or Vulkan |
@@ -130,8 +132,40 @@ run.
 - Camera shake and flashes can be turned off independently
 - Sprint on a press rather than a hold
 - Full key rebinding; full gamepad play including every menu
+- Reduced motion, no head bob, a wider or narrower view
 - Interface at one or two times its size
+
+## Content survey
+
+For the owner to answer in Steamworks; it makes the ratings. It asks about all that is in the build, seen or not.
+
+- **Violence:** yes. Swords, guns, bombs and fire against made-up creatures and armed dead, in coarse pixels.
+- **Blood and severed limbs:** yes. Limbs come off, bodies fall apart into pixels, and what ran in them lies on the floor.
+- **People:** those who live above ground can be hurt by the player.
+- **Drink, drugs, poison:** potions, some of them harmful, and poison that works in a wound. No alcohol or drugs were found in the texts.
+- **Sex, nudity, gambling, real money, talk between strangers:** none.
+
+## AI-made content
+
+Steam asks about everything a player sees or hears that was made with such tools, and about the shop's pictures as well. How far each point is true only
+the owner can say. A draft that hides nothing:
+
+> **Pre-generated:** The program, its texts, and the code that draws its figures and makes its sounds and music were written with the help of an AI
+> assistant (Claude), under the direction of the developer, who has decided on, played and tested what is in the game. Pictures and sounds
+> are computed by that code; no picture or sound file from an image, music or speech generator is in the game.
+>
+> **Live-generated:** None. The game makes nothing with AI while it runs and sends nothing to any such service.
+
+To be looked at before it is sent:
+
+1. **Voices.** None are in this build. It has been decided that some who live in the game will speak, with samples made beforehand by a speech model and no real
+   person's voice. On the day that is in the build, the last sentence of the first paragraph is wrong. Put instead: "Spoken lines were generated beforehand with
+   a speech model (NAME, LICENCE); no real person's voice was copied." The model's licence has to allow selling the result.
+2. **The trailer's music** (`project-media/music/run.m4a`): where it is from is written down nowhere in this repository.
+3. **The shop's pictures**, once there are any: if a generator had a hand in them, say so here.
 
 ## What is not on this page yet
 
-Capsule art. Screenshots and film come from the capture tool: see `steam/README.md`.
+- Capsule art. Screenshots and film come from the capture tool: see `steam/README.md`.
+- Playing together. It goes on the page when it is in the build, and not before: reviewers try it.
+- macOS, until a Mac has built and started it.

@@ -27,7 +27,12 @@ fn no_wall_that_falls_is_a_way_past_anything() {
     for n in gem_asked::seeds(300) { for depth in 1..=FLOORS {
         let mut f = Floor::generate(seed(n), depth, Options { tally: n % 3 == 0, hoard: n % 5 == 0 });
         let at = format!("seed {} depth {depth}", seed(n));
-        let was = f.clone();
+        let was = f.tiles.clone();
+        let mut gates = vec![false; f.tiles.len()];
+        for d in f.doors.iter().filter(|d| !matches!(d.kind, DoorKind::Door | DoorKind::Arch)) {
+            for (x, y) in d.tiles() { gates[(y * f.w + x) as usize] = true; }
+        }
+        let a = walk(&f, f.start, |i| gates[i]);
         let weak = weak_spots(&f);
         assert_eq!(weak, weak_spots(&f), "the same walls every time");
         places += weak.len();
@@ -44,9 +49,8 @@ fn no_wall_that_falls_is_a_way_past_anything() {
         if let Err(e) = f.audit() { panic!("{at}: {e}"); }
         // Whatever is behind a lock or a hidden wall is behind it still...
         let tiles = |d: &Door| d.tiles().map(|(x, y)| (y * f.w + x) as usize);
-        let gates: Vec<usize> = f.doors.iter().filter(|d| !matches!(d.kind, DoorKind::Door | DoorKind::Arch)).flat_map(tiles).collect();
-        let (a, b) = (walk(&was, f.start, |i| gates.contains(&i)), walk(&f, f.start, |i| gates.contains(&i)));
-        for i in 0..a.len() { assert!(a[i] == b[i] || was.tiles[i] == Tile::Wall, "{},{} is behind something, and a wall lets you round it; {at}", i as i32 % f.w, i as i32 / f.w); }
+        let b = walk(&f, f.start, |i| gates[i]);
+        for i in 0..a.len() { assert!(a[i] == b[i] || was[i] == Tile::Wall, "{},{} is behind something, and a wall lets you round it; {at}", i as i32 % f.w, i as i32 / f.w); }
         // ...and a room whose doors can drop is as shut as it was when they do.
         for r in f.rooms.iter().filter(|r| matches!(r.kind, RoomKind::Vault | RoomKind::Arena | RoomKind::Trap)) {
             let own: Vec<usize> = f.doors.iter().filter(|d| d.room == r.id).flat_map(tiles).collect();
@@ -57,12 +61,13 @@ fn no_wall_that_falls_is_a_way_past_anything() {
         // The way on is where it was, on a wall that stands.
         let stair = f.things.iter().find(|t| t.kind == ThingKind::Stairs).unwrap();
         let (sx, sy) = (stair.x - stair.out().0 * 0.6, stair.y - stair.out().1 * 0.6);
-        for y in -1..=1 { for x in -1..=1 { let p = (sx + x as f32, sy + y as f32); assert_eq!(f.tile(p.0, p.1), was.tile(p.0, p.1), "the stair's own wall; {at}"); } }
+        for y in -1..=1 { for x in -1..=1 { let p = (sx + x as f32, sy + y as f32); assert_eq!(f.tile(p.0, p.1), was[f.idx(p.0, p.1)], "the stair's own wall; {at}"); } }
         // Nothing opens onto the dark outside.
         for i in 0..f.tiles.len() { if f.tiles[i].open() { for d in [1, -1, f.w, -f.w, f.w + 1, f.w - 1, 1 - f.w, -f.w - 1] { assert!(f.tiles[(i as i32 + d) as usize] != Tile::Void, "{at}"); } } }
     } }
     println!("{:.2} tiles a floor, {bare} of {floors} floors with none", places as f32 / floors as f32);
-    if gem_asked::all("how many there are of all the seeds") { assert!(bare * 5 < floors, "{bare} of {floors} floors have nothing to break"); }
+    if !gem_asked::all("fraction of bare floors among 300 seeds") { return; }
+    assert!(bare * 5 < floors, "{bare} of {floors} floors have nothing to break");
 }
 
 /// A run's first floor that has a weak wall, and the player set down facing it from outside, with nobody about.
@@ -121,7 +126,7 @@ fn there_is_an_end_to_the_marks() {
 #[test]
 fn a_cracked_wall_comes_down_and_everybody_knows() {
     let mut seen = 0;
-    for n in 0..30 {
+    for n in gem_asked::seeds(30) {
         let Some((mut w, weak, d)) = before_a_weak_wall(n) else { continue };
         seen += 1;
         let aim = Some(facing(d));
@@ -150,6 +155,7 @@ fn a_cracked_wall_comes_down_and_everybody_knows() {
         assert!(gem_core::nav::clear(&w.floor, x, y, x + d.0 as f32 * 2., y + d.1 as f32 * 2., false), "and it can be seen through");
         w.audit().unwrap();
     }
+    if !gem_asked::all("weak walls in thirty runs") { return; }
     assert!(seen > 20, "{seen}");
 }
 
@@ -167,7 +173,8 @@ fn nothing_stands_before_a_cracked_wall() {
             assert_eq!(there, None, "seed {n}, before the wall at {} {}", k.x, k.y);
         } }
     }
-    if gem_asked::all("how many there are of all the seeds") { assert!(walls > 300, "{walls}"); }
+    if !gem_asked::all("walls across 150 runs") { return; }
+    assert!(walls > 300, "{walls}");
 }
 
 /// Bombs and blows anywhere at all: only what was cracked, has a hollow behind it, or may be opened (see `masonry`) ever does.

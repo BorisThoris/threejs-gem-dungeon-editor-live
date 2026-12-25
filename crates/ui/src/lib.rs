@@ -36,9 +36,20 @@ mod strip;
 #[cfg(test)]
 mod tests;
 mod touch;
+mod glyphs;
 mod ui;
+mod guests;
+mod today;
+mod which;
 
 pub use hud::{PadButton, pad_button};
+/// Whether there can be a shop's program beside the game, with boards, other people's things and pads that are told apart. In a browser
+/// there never is, and what is only for it is left out of what the page loads.
+pub const SHOP: bool = cfg!(not(target_arch = "wasm32"));
+pub use glyphs::PadKind;
+pub use guests::{Guest, Taken};
+pub use today::{Proof, Row, Today};
+pub use which::run_line;
 pub use icons::Icon;
 pub use inspect::{Bench, Panel, Tool};
 pub use touch::{STICK_REACH, Touch, TouchRegion};
@@ -118,14 +129,19 @@ pub struct Settings {
     pub wounds: gem_core::wounds::Bites,
     /// Which of `QUALITY` the picture is drawn at.
     pub quality: u32, /// Which of `SHARP`.
-    pub sharp: u32,
+    pub sharp: u32, /// Which of `PREFER`, and of `RATE`.
+    pub prefer: u32, pub rate: u32,
 }
 /// How finely the scene is drawn: left to the renderer, then its steps from the best to the cheapest.
 pub const QUALITY: [&str; 4] = ["Automatic", "Full", "Lighter", "Coarse"];
 /// How many of the screen's pixels make one of the scene's, each way: left to the renderer, one, two, three, or as many as one of the art takes.
 pub const SHARP: [&str; 5] = ["Automatic", "Native", "Half", "Third", "Retro"];
+/// What the renderer keeps to when it is left to it and cannot have both: the first is as sharp as can be at ninety pictures a second.
+pub const PREFER: [&str; 3] = ["Both", "Smooth", "Sharp"];
+/// Pictures a second in a window of our own: as the screen shows them, at most so many, or as many as will go.
+pub const RATE: [&str; 6] = ["Screen", "60", "120", "144", "240", "Unlimited"];
 impl Default for Settings {
-    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; 19], fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0 } }
+    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; 19], fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0, prefer: 0, rate: 0 } }
 }
 
 /// What the shell tells the interface each frame.
@@ -168,5 +184,8 @@ pub enum Action {
     ClearRecords, SettingsChanged, /// A line has been said, and need never be said again.
     Told(String),
     /// Play a small interface sound: 0 move, 1 accept, 2 back, 3 refused.
-    Sound(u8),
+    Sound(u8), /// Of two runs on two machines, the one of this machine goes on, or the other.
+    Which { here: bool }, /// Down into the dungeon of the day.
+    Today, /// Into the lab, to see that one of what others have made.
+    Visit(usize),
 }

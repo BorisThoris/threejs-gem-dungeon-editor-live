@@ -82,7 +82,7 @@ fn what_happens_behind_a_wall_teaches_nobody() {
 
 #[test]
 fn what_was_learnt_outlives_the_run() {
-    let l = Learnt { stuffs: vec![Stuff::Oil, Stuff::Bile], met: vec![(Stuff::Bile, Stuff::Iron)], told: vec!["armour".into(), "bile+iron".into()], ..Default::default() };
+    let l = Learnt { stuffs: vec![Stuff::Oil, Stuff::Bile], met: vec![(Stuff::Bile, Stuff::Iron)], told: vec!["armour".into(), "bile+iron".into()], gods: vec![gem_core::gods::God::Hestia], ..Default::default() };
     let r = Records { runs: 3, learnt: l, ..Default::default() };
     assert_eq!(Records::from_text(&r.to_text()), r);
     // From before there was any of this, and from a bank that is not this one.

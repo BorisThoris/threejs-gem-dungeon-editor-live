@@ -63,8 +63,9 @@ pub(crate) struct Block { id: u32, at: V, turn: R, cuts: Slices, reach: f32, v: 
 struct Touch { r: V, n: V, deep: f32, jn: f32, back: f32, v: V, who: u32, rubs: f32 }
 
 pub(crate) const G: f32 = 14.;
-/// A grain of something made of bigger ones weighs so much more.
-fn big(p: &Plan) -> f32 { (p.grain / GRAIN).larger(1.).raised(3) }
+/// A grain of something made of bigger ones weighs so much more. Of something made of finer ones it weighs less, by the face it
+/// covers: it is only a skin, and is no heavier for being looked at from near.
+fn big(p: &Plan) -> f32 { let k = p.grain / GRAIN; if k < 1. { k * k } else { k.raised(3) } }
 /// A turn about an axis, `s` seconds of `spin`.
 fn turned(spin: V, s: f32) -> R {
     let a = spin.len() * s;
@@ -738,7 +739,9 @@ impl World {
         let how = stuff.breaks();
         let at: Vec<V> = of.iter().map(|i| spot(p, parts, *i)).collect();
         let mid = at.iter().fold(V::default(), |a, q| a + *q) * (1. / at.len() as f32);
-        if !matches!(how, Breaks::Gives | Breaks::Rings) { self.events.push(Event { kind: Ev::ComesApart, x: mid.0, y: mid.1, h: mid.2.larger(0.05), n: stuff as usize as f32, cells: (of.len() as f32 * stuff.bears().weighs) as u64, mob: None }); }
+        // What gives makes no sound of its own as it parts, unless it is frozen.
+        let damp = b.dampness_of(of);
+        if how != Breaks::Rings && (how != Breaks::Gives || damp[2] > 0.4) { self.events.push(Event { kind: Ev::ComesApart, x: mid.0, y: mid.1, h: mid.2.larger(0.05), n: stuff as usize as f32 + crate::soaking::damp_word(damp), cells: (of.len() as f32 * stuff.bears().weighs) as u64, mob: None }); }
         let mut d = self.dice(self.sim.next_id ^ 0x55);
         // Its longest way, in the frame it was made in.
         let (mut lo, mut hi) = (V(99., 99., 99.), V(-99., -99., -99.));
@@ -1371,15 +1374,15 @@ impl World {
         if let Some(t) = s.tie.filter(|_| !holds) { self.unmoored(t.on); }
     }
     /// A blast throws what lies about, and breaks what is near.
-    pub(crate) fn shards_blown(&mut self, x: f32, y: f32, r: f32) {
+    pub(crate) fn shards_blown(&mut self, push: &crate::shove::Shove) {
+        let (x, y) = push.at;
         let mut lost = std::mem::take(&mut self.lost);
         let mut k = 0;
         while k < lost.len() {
-            let (at, far) = (lost[k].at, (lost[k].at.0 - x).hypotenuse(lost[k].at.1 - y));
-            if lost[k].shard.is_none() || far > r || !nav::clear(&self.floor, x, y, at.0, at.1, false) { k += 1; continue; }
-            let d = far.larger(0.2);
-            let v = V((at.0 - x) / d, (at.1 - y) / d, 0.8) * (BLOWN * (1. - far / r * 0.7));
-            let near = far < r * 0.6;
+            let at = lost[k].at;
+            let Some(p) = push.on(at.0, at.1).filter(|_| lost[k].shard.is_some()) else { k += 1; continue };
+            let v = V(p.way.0, p.way.1, 0.8) * (BLOWN * (0.3 + 0.7 * p.hard));
+            let near = p.hard > 0.4;
             let l = &mut lost[k];
             if near && l.shard.as_ref().is_some_and(|s| s.worn <= WEARS && !s.keeps()) {
                 let mut l = lost.swap_remove(k);
@@ -1393,7 +1396,7 @@ impl World {
         }
         lost.append(&mut self.lost);
         self.lost = lost;
-        self.goods_blown(x, y, r);
+        self.goods_blown(push);
     }
     /// A shove at what lies in front of the player. Says whether there was anything.
     pub(crate) fn shard_shoved(&mut self, reach: f32) -> bool {

@@ -11,6 +11,7 @@ use crate::craft::{Coat, Edge};
 use crate::data::{Weapon, WeaponInfo};
 use crate::ether::Body;
 use crate::gear::{Gear, turns};
+use crate::glands::full_of;
 use crate::lost::Lost;
 use crate::sim::angle_gap;
 use crate::snaps::Blade;
@@ -37,7 +38,8 @@ pub struct Piece { pub figure: Figure, pub body: Body, pub is: WeaponInfo, /// T
     pub like: Weapon, /// Most of what it hits with.
     pub stuff: Stuff, /// Where the hand is in the figure as it stands, and which way the thing goes from there: its flat, its thickness, its length.
     pub grip: (V, R), force: Force, /// Where each place is, from the butt at 0 to the tip at 1; below 0 it is not there.
-    at: Vec<f32>, iron: (f32, f32), fist: f32, haft: bool }
+    at: Vec<f32>, iron: (f32, f32), fist: f32, haft: bool, /// What is in it, if it is nothing but a bag of that: see `glands`.
+    pub holds: Option<Stuff> }
 
 /// What it is follows from its body, so that is all there is to write.
 impl crate::pack::Pack for Piece {
@@ -57,7 +59,8 @@ impl Piece {
     pub fn of(figure: Figure, body: Body) -> Option<Piece> {
         let p = plan(figure);
         let of: Vec<usize> = (0..p.slots.len()).filter(|i| body.skin.get(*i).is_some_and(|s| s.held)).collect();
-        if !firm(&body) { return None; }
+        let holds = full_of(&body);
+        if !firm(&body) && holds.is_none() { return None; }
         let mut parts = vec![];
         pose(figure, Act::Idle, 0., &mut parts);
         let spots: Vec<V> = of.iter().map(|i| parts[p.slots[*i].part as usize].put(p.slots[*i].at)).collect();
@@ -79,7 +82,7 @@ impl Piece {
         let pick = |k: f32| head.get(((head.len() as f32 - 1.) * k).larger(0.) as usize).copied().unwrap_or(1.);
         let ends = (pick(0.03), pick(1.));
         let haft = of.iter().filter(|i| fibrous(body.skin[**i].stuff)).count() * 10 > of.len();
-        let fist = if iron > BARE { (PALM / long).smaller(0.3) } else if haft { ends.0 * HAFT_AT } else { ends.0 * HILT_AT };
+        let fist = if holds.is_some() { crate::tuning::glands::STALK } else if iron > BARE { (PALM / long).smaller(0.3) } else if haft { ends.0 * HAFT_AT } else { ends.0 * HILT_AT };
         // Its flat is the way it stands out furthest from its length.
         let off = |s: V| { let r = s - butt; r - d * r.dot(d) };
         let mid = mean(&mut spots.iter().map(|s| off(*s)));
@@ -96,7 +99,7 @@ impl Piece {
         for i in &of { if iron == 0. || turns(body.skin[*i].stuff) { n[body.skin[*i].stuff as usize] += mass(*i); } }
         let stuff = Stuff::ALL.into_iter().max_by(|a, b| n[*a as usize].against(&n[*b as usize])).unwrap_or(Stuff::Iron);
         let like = if thrust { Weapon::Spear } else if haft && iron > 0. { Weapon::Axe } else { Weapon::Sword };
-        let (name, blurb) = words(iron, haft, ends, long, k, thrust);
+        let (name, blurb) = if holds.is_some() { ("A full gland", "It is warm, and stretched tight. It would not stand being thrown.") } else { words(iron, haft, ends, long, k, thrust) };
         let pace = swings.larger(LIGHTEST).power_of(PACE);
         let is = WeaponInfo {
             name, blurb, price: 0, balls: 0, noise: Weapon::Sword.info().noise,
@@ -105,7 +108,7 @@ impl Piece {
             reach: ARM + (1. - fist) * long, arc: if thrust { Weapon::Spear.info().arc } else if like == Weapon::Axe { Weapon::Axe.info().arc } else { Weapon::Sword.info().arc },
             windup: Weapon::Sword.info().windup * pace, recovery: Weapon::Sword.info().recovery * pace,
         };
-        Some(Piece { figure, body, is, like, stuff, grip, force: k, at, iron: ends, fist, haft })
+        Some(Piece { figure, body, is, like, stuff, grip, force: k, at, iron: ends, fist, haft, holds })
     }
     /// Which place of a fire along it every slot is at: along its iron, or along the far half of what has none.
     pub(crate) fn along(&self) -> Vec<u8> {
@@ -129,9 +132,9 @@ impl Piece {
     fn from_text(s: &str) -> Option<Piece> {
         let mut f = s.splitn(3, ':');
         let (name, sum) = (f.next()?, f.next()?.parse::<f32>().ok().filter(|n| n.is_finite() && *n >= 0.)?);
-        let figure = Figure::ALL.iter().copied().find(|k| format!("{k:?}") == name).filter(|k| holdable(*k))?;
-        let mut body = crate::scene::body_from(figure, f.next()?)?;
-        if !apart(figure, &body) { return None; }
+        let figure = Figure::ALL.iter().copied().find(|k| format!("{k:?}") == name);
+        let mut body = crate::scene::body_from(figure?, f.next()?)?;
+        let figure = figure.filter(|k| full_of(&body).is_some() || holdable(*k) && apart(*k, &body))?;
         let was = worth(&body);
         for s in body.skin.iter_mut().filter(|s| s.held) { s.worth = if was > 0. { s.worth * sum / was } else { 0. }; }
         Piece::of(figure, body)
@@ -199,7 +202,7 @@ impl Gear {
 
 impl World {
     /// Whether something on the floor would do for a weapon: it lies there by itself, cool enough to hold.
-    pub fn would_do(&self, l: &Lost) -> bool { l.suit.is_none() && l.shard.is_none() && holdable(l.figure) && l.body.hot == 0 && firm(&l.body) && apart(l.figure, &l.body) }
+    pub fn would_do(&self, l: &Lost) -> bool { l.suit.is_none() && l.shard.is_none() && l.body.hot == 0 && (holdable(l.figure) && firm(&l.body) && apart(l.figure, &l.body) || full_of(&l.body).is_some()) }
     /// Whether the player looks down at something on the floor.
     fn eyes_on(&self, l: &Lost) -> bool {
         let p = &self.player;
@@ -209,7 +212,7 @@ impl World {
     }
     /// What would do for a weapon waits for as long as the player looks down at it, and whatever they laid down waits as long as a
     /// suit does: it has been in a hand.
-    pub(crate) fn waits(&self, l: &Lost) -> bool { l.wear.as_ref().is_some_and(|w| w.laid) || self.would_do(l) && self.eyes_on(l) }
+    pub(crate) fn waits(&self, l: &Lost) -> bool { l.wear.as_ref().is_some_and(|w| w.laid) || full_of(&l.body).is_some() || self.would_do(l) && self.eyes_on(l) }
     /// What of all that lies there Use would take up: how far off, whether it is looked at, which, and what it says.
     pub(crate) fn offers_piece(&self) -> Option<(f32, bool, u32, Prompt)> {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
@@ -309,7 +312,7 @@ impl World {
         if n != p.gear.piece.is_some() as usize || !p.weapons.contains(&p.weapon) { return Err(format!("{:?} in hand, of {:?}, and a piece: {}", p.weapon, p.weapons, p.gear.piece.is_some())); }
         let Some(k) = &p.gear.piece else { return Ok(()) };
         let held = k.body.skin.iter().filter(|s| s.held).count();
-        if held != k.body.left as usize || held < LEAST || !(0. ..4.).contains(&k.is.reach) || !(k.is.recovery > 0.) { return Err(format!("a piece of {held}, says {}: {:?}", k.body.left, k.is.name)); }
+        if held != k.body.left as usize || held < if k.holds.is_some() { crate::tuning::glands::LEAST } else { LEAST } || !(0. ..4.).contains(&k.is.reach) || !(k.is.recovery > 0.) { return Err(format!("a piece of {held}, says {}: {:?}", k.body.left, k.is.name)); }
         Ok(())
     }
     /// For the lab: a whole weapon on the floor there, or as much of it as is left (`from`..`to` of its length).

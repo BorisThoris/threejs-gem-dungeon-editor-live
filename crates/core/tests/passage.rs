@@ -110,7 +110,7 @@ fn what_can_still_be_had_is_counted_and_nothing_else_is() {
         }
         // What is behind a lock is there for whoever has the key on them.
         let Some(t) = full.floor.things.iter().find(|t| t.kind == ThingKind::Gem && full.floor.rooms[t.room].kind == RoomKind::Vault) else { continue };
-        let mut w = bare.clone();
+        let mut w = bare;
         w.floor.things[t.id].gone = false;
         assert_eq!(w.gems_about(), 0);
         w.player.keys = 1;
@@ -366,15 +366,21 @@ const WRECKS: &[Wreck] = &[
 ];
 
 /// Asks from where the player is, and from another room of those that can be walked to.
-fn asks(w: &World, after: &str) {
+fn asks(w: &mut World, after: &str) {
     if let Err(e) = w.way_on() { panic!("after {after}: {e}"); }
-    let mut o = w.clone();
     let rooms = &w.floor.rooms;
     let r = &rooms[(w.time * 7.) as usize % rooms.len()];
     let i = w.floor.idx(r.cx as f32, r.cy as f32);
     if matches!(r.kind, RoomKind::Secret | RoomKind::Vault) || !w.floor.tiles[i].open() || w.floor.flags[i] & SOLID != 0 { return; }
-    put(&mut o, r.cx as f32 + 0.5, r.cy as f32 + 0.5);
-    if let Err(e) = o.way_on() { panic!("after {after}, in {}: {e}", r.name); }
+    // way_on only reads the world. Lend it the other position, then restore every field put touches.
+    let (x, y, name) = (r.cx as f32 + 0.5, r.cy as f32 + 0.5, r.name);
+    let p = &w.player;
+    let was = (p.x, p.y, p.px, p.py, p.vx, p.vy);
+    put(w, x, y);
+    let answer = w.way_on();
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py, p.vx, p.vy) = was;
+    if let Err(e) = answer { panic!("after {after}, in {name}: {e}"); }
 }
 /// The same floors however many workers there are.
 fn each(n: u32, f: impl Fn(u32, u32) + Sync) {
@@ -384,12 +390,12 @@ fn each(n: u32, f: impl Fn(u32, u32) + Sync) {
 #[test]
 fn no_wreck_is_a_dead_end() {
     each(32, |n, depth| {
-        let whole = on(seed(n + 100), n % 3, depth);
-        asks(&whole, "nothing");
+        let mut whole = on(seed(n + 100), n % 3, depth);
+        asks(&mut whole, "nothing");
         // Each by itself, and then one on top of the other.
-        for (name, wreck) in WRECKS { let mut w = whole.clone(); wreck(&mut w); wait(&mut w, 1.5); asks(&w, name); }
+        for (name, wreck) in WRECKS { let mut w = whole.clone(); wreck(&mut w); wait(&mut w, 1.5); asks(&mut w, name); }
         let mut w = whole;
-        for (name, wreck) in WRECKS { wreck(&mut w); asks(&w, name); wait(&mut w, 2.5); asks(&w, &format!("all of it up to {name}")); }
+        for (name, wreck) in WRECKS { wreck(&mut w); asks(&mut w, name); wait(&mut w, 2.5); asks(&mut w, &format!("all of it up to {name}")); }
     });
 }
 
@@ -397,14 +403,20 @@ fn no_wreck_is_a_dead_end() {
 fn walk_to(w: &mut World, to: (f32, f32), near: f32) -> bool {
     let mut way = Field::new(&w.floor);
     let mut stuck = 0;
+    let (mut last, mut shut) = (Vec::new(), Vec::with_capacity(w.floor.flags.len()));
     for n in 0..60 * 90u32 {
         let (x, y) = (w.player.x, w.player.y);
         if (to.0 - x).hypot(to.1 - y) < near { return true; }
         if n % 15 == 0 {
             let f = &w.floor;
-            let mut shut: Vec<bool> = f.flags.iter().map(|g| g & SOLID != 0).collect();
+            shut.clear();
+            shut.extend(f.flags.iter().map(|g| g & SOLID != 0));
             for d in f.doors.iter().filter(|d| d.locked) { for t in d.tiles() { shut[(t.1 * f.w + t.0) as usize] = true; } }
-            way.flood(to.0, to.1, &shut, FAR - 1);
+            // The field and destination live for just this walk. Only the obstruction mask can change.
+            if n == 0 || last != shut {
+                way.flood(to.0, to.1, &shut, FAR - 1);
+                std::mem::swap(&mut last, &mut shut);
+            }
         }
         let next = way.step(x, y, false).unwrap_or(to);
         let a = if stuck > 40 { n as f32 * 0.07 } else { (next.1 - y).atan2(next.0 - x) };

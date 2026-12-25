@@ -36,14 +36,16 @@ pub struct Slab { pub(crate) pos: [f32; 4], pub(crate) size: [f32; 2], /// Kind,
 /// Both layers of a face in the one byte, the first in the low half. Open country packs that byte in its own way.
 pub(crate) fn both(two: (gem_core::map::Biome, gem_core::map::Biome), from: u8) -> u8 { (from + two.0 as u8) | (from + two.1 as u8) << 4 }
 
-/// Which program draws a slab: what somebody built, below as above, open country and its water, or rock nobody cut. They are sent and drawn in this order.
+/// Which program draws a slab: what somebody built, below as above, open country and its water, rock nobody cut, or ribs and bosses of stone, carved out of boxes. They are sent and drawn in this order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Program { Built, Land, Cave }
-impl Program { pub const ALL: [Program; 3] = [Program::Built, Program::Land, Program::Cave]; }
+pub enum Program { Built, Land, Cave, Box }
+impl Program { pub const ALL: [Program; 4] = [Program::Built, Program::Land, Program::Cave, Program::Box]; }
 impl Slab {
-    pub fn program(&self) -> Program { match self.meta[3] { crate::caves::CAVE => Program::Cave, 128.. => Program::Land, _ => Program::Built } }
+    pub fn program(&self) -> Program { match self.meta[3] { crate::caves::CAVE => Program::Cave, 128.. => Program::Land, _ if self.meta[0] & PAGED != 0 && crate::pages::boxed(self.pos[3]) => Program::Box, _ => Program::Built } }
 }
 
+/// How much of the floor one sees at the edge of a place that has no ground.
+const RIM: f32 = 0.8;
 const FINE: f32 = 256.;
 /// How steep the cones are that hold the land (`cones`).
 const CONE: f32 = 0.5;
@@ -423,6 +425,8 @@ fn stubs(to: &mut Vec<Slab>, f: &Floor, x: i32, y: i32, holds: impl Fn(i32, i32)
 impl Level {
     /// Whether there is anything on a floor that nobody built, and so a slab for `fs_cave`.
     pub fn dug(f: &Floor) -> bool { !f.is_land() && f.soil.iter().any(|s| *s != Soil::Built) }
+    /// Whether anything on this one is carved out of a box.
+    pub fn has_boxes(&self) -> bool { self.slabs.last().is_some_and(|s| s.program() == Program::Box) }
     pub fn has_cave(&self) -> bool { !self.lids.is_empty() }
     /// Whether a floor has heights that eight bits have no room for: see `highs`.
     pub fn wide(f: &Floor) -> bool { !f.soil.is_empty() || (0..f.tiles.len()).any(|i| f.tiles[i].open() && (f.ground[i] < -2. || f.ceil[i] > 8.)) }
@@ -437,7 +441,7 @@ impl Level {
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
     pub fn build(&mut self, f: &Floor) -> (bool, bool) {
         let key = (Some(f.which()), f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count(),
-            self.over.iter().enumerate().fold(self.pages.beamed, |a, (i, k)| if *k == 0 { a } else { a.wrapping_mul(0x0100_0193) ^ (i as u32) << 8 ^ *k as u32 }), f.walls.rev);
+            self.over.iter().enumerate().fold(f.things.iter().filter_map(|t| gem_core::ground::loose(t).map(|l| (t.id as u32) << 1 | l as u32)).fold(self.pages.beamed, |a, k| (a ^ k).wrapping_mul(0x0100_0193)), |a, (i, k)| if *k == 0 { a } else { a.wrapping_mul(0x0100_0193) ^ (i as u32) << 8 ^ *k as u32 }), f.walls.rev);
         if key == self.key && self.less == self.drawn { return (false, false); }
         let new = (key.0, key.1) != (self.key.0, self.key.1);
         self.key = key;
@@ -494,7 +498,8 @@ impl Level {
             let round = [0, 1, 2, 3].map(|c| { let (a, b) = spot(x, y, c); form.corner(a, b) });
             let roof = [snap(c); 4];
             let steps = f.steps_in(id(x, y));
-            if let Some(s) = steps { Self::flight(&mut self.slabs, s, (fx, fy), g, two, mix); }
+            let deep = f.bottomless(id(x, y));
+            if deep {} else if let Some(s) = steps { Self::flight(&mut self.slabs, s, (fx, fy), g, two, mix); }
             else { let page = self.pages.at(false, x, y).filter(|_| !wet); self.slabs.push(Slab { pos: [fx, fy, g, page.map_or(g, Cell::code)], size: [1., 1.], meta: [if wet { WATER } else { FLOOR | chars(two) | if page.is_some() { PAGED } else { 0 } }, both(two, 0), low, 0], ends: mix, nudge: round.map(|c| c.foot), ..if f.slopes(id(x, y)) { Slab { lift: lifts(g, lie(x, y)), lean: leans(f, x, y), ..Default::default() } } else { Default::default() } }); }
             if !bitten(x, y) { let page = self.pages.at(true, x, y).filter(|_| over(x, y) != BROKEN); self.slabs.push(Slab { pos: [fx, fy, snap(c), page.map_or(0., Cell::code)], size: [1., 1.], meta: [CEILING | if page.is_some() { PAGED } else { 0 }, both(two, CEILINGS), mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)], ends: mix, nudge: [0, 1, 2, 3].map(|c| { let (a, b) = spot(x, y, c); form.offset(a, b, roof[c]) }), ..Default::default() }); }
             // Where it is known which beams there were, those are drawn as they are.
@@ -525,7 +530,7 @@ impl Level {
                 }
                 let (own, ends, base) = (lie(x, y), EDGES[k].0, f.ground[id(x, y)]);
                 let (low, high) = (ends.map(|c| own[c]), ends.map(|c| roof[c]));
-                let mut face = |low: [f32; 2], high: [f32; 2], by: u8| bent(form, &mut self.slabs, (x, y), k, low, high, base, [WALL + k as u8, both(two, 0), by, 0], turns, [0.; 2]);
+                let mut face = |low: [f32; 2], high: [f32; 2], by: u8| bent(form, &mut self.slabs, (x, y), k, low, high, base, [WALL + k as u8, both(two, 0), by, if deep && by == 8 { RAW } else { 0 }], turns, [0.; 2]);
                 if bitten(x, y) || bitten(a, b) {
                     if !solid(f, a, b) { let next = lie(a, b); face(low, [0, 1].map(|n| next[EDGES[k].1[n]].min(high[n])), 8); }
                 } else if solid(f, a, b) {
@@ -538,7 +543,8 @@ impl Level {
                 } else {
                     let next = lie(a, b);
                     let up = EDGES[k].1.map(|c| next[c]);
-                    face(low, [0, 1].map(|n| up[n].min(high[n])), 8);
+                    // Where there is nothing below, one sees how thick the floor was, and then the dark.
+                    face(if deep { [0, 1].map(|n| low[n].max(up[n] - RIM)) } else { low }, [0, 1].map(|n| up[n].min(high[n])), 8);
                     face(low.map(|l| snap(ceil(a, b)).max(l)), high, 4);
                 }
             }
@@ -1091,6 +1097,8 @@ mod tests {
         // Nothing below ground asks for the program of open country, not even earth that has come through a wall.
         let below: Vec<_> = gem_asked::among(1..30).map(|seed| of(&Floor::generate(seed, 2, Default::default()))).collect();
         assert!(below.iter().all(|f| f.is_sorted_by_key(|s| s.0) && f.iter().all(|s| s.0 != Program::Land)));
+        // Ribs and bosses have the last, and it draws nothing else.
+        assert!(below.iter().any(|f| f.iter().any(|s| s.0 == Program::Box)) && below.iter().flatten().all(|s| s.0 != Program::Box || s.1 & PAGED != 0));
         // Whoever digs a cave gets the third.
         let mut f = Floor::generate(1, 2, Default::default());
         f.soil = f.room_at.iter().map(|r| if *r == 2 { Soil::Rock } else { Soil::Built }).collect();

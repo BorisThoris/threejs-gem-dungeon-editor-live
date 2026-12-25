@@ -168,7 +168,7 @@ impl World {
         yes(f.decks.iter().all(|d| (d.tile as usize) < n && d.raft as usize <= f.rafts.len()) && [0, n].contains(&f.deck_at.len()) && f.deck_at.iter().all(|d| *d as usize <= f.decks.len()) && (f.decks.is_empty() || f.deck_at.len() == n))?;
         yes(self.stars.sane(on) && f.heaps.sane(n) && f.crumbs.sane(n) && self.gathered.sane(on))?;
         yes(self.flies.sane(on) && f.walls.sane(w, h) && self.haven.leak.is_none_or(|l| on(l.0, l.1)))?;
-        yes(self.snow.sane(w * CELLS, h * CELLS, things) && self.litter.sane(w * CELLS, h * CELLS) && self.leaves.sane(things) && self.slab.thing.is_none_or(|t| t < things) && (-1..rooms as i32).contains(&self.haven.room) && p.gear.irons.sane(things))?;
+        yes(self.snow.sane(w * CELLS, h * CELLS, things) && self.lake.sane((w * h) as usize) && self.litter.sane(w * CELLS, h * CELLS) && self.leaves.sane(things) && self.slab.thing.is_none_or(|t| t < things) && (-1..rooms as i32).contains(&self.haven.room) && p.gear.irons.sane(things))?;
         yes({ let l = &self.landing; !l.on || l.room < rooms && l.above < f.doors.len() && l.below < f.doors.len() && l.sane(on) })?;
         yes([p.owed, p.gems, p.keys, p.kits, self.toll, self.stats.taken, self.stats.spent].iter().all(|n| n.abs() < 1_000_000))?;
         let items = crate::data::Item::ALL.len();
@@ -226,7 +226,7 @@ impl World {
         self.floor.place = crate::places::PlaceId::of(self.depth, self.cycle);
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
-        crate::past::takes_over(self, [0; 13]);
+        crate::past::takes_over(self, [0; 14]);
         self.smoke.lie_again(self.floor.tiles.len(), self.floor.w as usize)?;
         self.stars.again();
         let (f, s) = (&self.floor, &mut self.sim);
@@ -243,5 +243,84 @@ impl World {
         for g in self.grains.iter().filter(|g| g.mind == Mind::Lie) { heaps[self.heap_at(g.x, g.y)] += 1; }
         self.sim.heaps = heaps;
         Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::Delver;
+    use crate::wounds::Ail;
+
+    /// Something that is over by itself: how it is brought about, nearly over or at its worst, and what is left of it.
+    struct Wears { name: &'static str, sets: fn(&mut World, bool), left: fn(&World) -> f32 }
+    fn until(w: &World, t: f32) -> f32 { (t - w.time).larger(0.) }
+    fn from_now(w: &World, worst: bool) -> f32 { w.time + if worst { 8. } else { 0.3 } }
+    /// Just enough to be shown, or all there is.
+    fn hurts<const A: usize>(w: &mut World, worst: bool) { w.lab_wound(Ail::ALL[A], if worst { 1. } else { 0.12 }); }
+    fn hurt<const A: usize>(w: &World) -> f32 { w.player.wounds.of(Ail::ALL[A]) }
+    const WEARS: [Wears; 20] = [
+        Wears { name: "poison", sets: |w, k| w.player.ill = if k { 0.9 } else { 0.05 }, left: |w| w.player.ill },
+        Wears { name: "bleeding", sets: hurts::<0>, left: hurt::<0> },
+        Wears { name: "chill", sets: hurts::<1>, left: hurt::<1> },
+        Wears { name: "a burn", sets: hurts::<2>, left: hurt::<2> },
+        Wears { name: "a shaken arm", sets: hurts::<3>, left: hurt::<3> },
+        Wears { name: "a bad leg", sets: hurts::<4>, left: hurt::<4> },
+        Wears { name: "being spared", sets: |w, k| w.player.safe_until = from_now(w, k), left: |w| until(w, w.player.safe_until) },
+        Wears { name: "the next blow", sets: |w, k| w.player.ready_at = from_now(w, k), left: |w| until(w, w.player.ready_at) },
+        Wears { name: "the next shove", sets: |w, k| w.player.shove_at = from_now(w, k), left: |w| until(w, w.player.shove_at) },
+        Wears { name: "swiftness", sets: |w, k| w.player.swift_until = from_now(w, k), left: |w| until(w, w.player.swift_until) },
+        Wears { name: "mire", sets: |w, k| w.player.mire_until = from_now(w, k), left: |w| until(w, w.player.mire_until) },
+        Wears { name: "gloom", sets: |w, k| w.player.gloom_until = from_now(w, k), left: |w| until(w, w.player.gloom_until) },
+        Wears { name: "loading", sets: |w, k| w.player.gear.loads_until = from_now(w, k), left: |w| until(w, w.player.gear.loads_until) },
+        Wears { name: "reeling", sets: |w, k| w.sim.reels_until = from_now(w, k), left: |w| until(w, w.sim.reels_until) },
+        Wears { name: "a fall that has cost a heart", sets: |w, k| w.sim.fell_on = from_now(w, k), left: |w| until(w, w.sim.fell_on) },
+        Wears { name: "a charge about", sets: |w, k| w.sim.live = (from_now(w, k), Default::default()), left: |w| until(w, w.sim.live.0) },
+        Wears { name: "two stuffs in one body", sets: |w, k| w.sim.brews = if k { 2.4 } else { 0.4 }, left: |w| w.sim.brews },
+        Wears { name: "breath", sets: |w, k| { let t = from_now(w, k); w.smoke.coughs_until(t); }, left: |w| until(w, w.smoke.coughing()) },
+        Wears { name: "the lamp being raised", sets: |w, k| (w.player.lamp_up, w.player.raise) = (true, if k { 0.05 } else { 0.9 }), left: |w| 1. - w.player.raise },
+        Wears { name: "fire on the blade", sets: |w, k| {
+            w.player.gear.bound.coats[w.player.weapon as usize] = Some(crate::craft::Coat { stuff: gem_matter::Stuff::Oil, left: 1 });
+            w.lab_blade();
+            if !k { while w.player.gear.blaze.left.iter().filter(|l| **l > 0.).count() > 3 { w.step(&Input::default()); } }
+        }, left: |w| if w.player.gear.blaze.lit == 0 { 0. } else { w.player.gear.blaze.left.iter().sum() } },
+    ];
+    /// What of two runs is not the same, of what a player would see: how much is left, what has been learnt, what happened.
+    fn unlike(of: &Wears, a: &World, b: &World) -> Option<String> {
+        let told = |w: &World| w.events.iter().map(|e| (e.kind, e.n.to_bits(), e.cells)).collect::<Vec<_>>();
+        let (l, m) = ((of.left)(a), (of.left)(b));
+        if l.to_bits() != m.to_bits() { return Some(format!("{l} is left, and {m}")); }
+        if a.met != b.met { return Some("another law has been seen".into()); }
+        (told(a) != told(b)).then(|| format!("{:?}, and {:?}", told(a), told(b)))
+    }
+    /// Stopped and gone on with in the same step, everything that is over by itself has as long to go, and is over in the same
+    /// step. And taking a run up again teaches nobody anything.
+    #[test]
+    fn what_wears_off_goes_on_where_it_was() {
+        for of in &WEARS { for worst in [false, true] {
+            let what = format!("{}, {}", of.name, if worst { "at its worst" } else { "nearly over" });
+            let mut w = World::new(3, Delver::ALL[0]);
+            w.mobs.clear();
+            (w.player.lives, w.player.max_lives) = (9, 9);
+            for _ in 0..90 { w.step(&Input::default()); }
+            (of.sets)(&mut w, worst);
+            assert!((of.left)(&w) > 0., "{what}: it is not there");
+            w.events.clear();
+            let mut r = World::resume(&w.save_exact()).unwrap_or_else(|| panic!("{what}: {}", w.save_why_not()));
+            assert_eq!(w.save_differs(&r), None, "{what}");
+            assert_eq!(unlike(of, &w, &r), None, "{what}");
+            // It would be seen if it were not so.
+            let mut other = r.clone();
+            (of.sets)(&mut other, !worst);
+            assert!(unlike(of, &w, &other).is_some(), "{what}: this test sees nothing");
+            let mut ends = false;
+            for k in 0..60 * 40 {
+                for w in [&mut w, &mut r] { w.events.clear(); w.step(&Input::default()); }
+                if let Some(d) = unlike(of, &w, &r) { panic!("{what}, {k} steps on: {d}"); }
+                if k % 60 == 0 { assert_eq!(w.save_differs(&r), None, "{what}, {k} steps on"); }
+                if (of.left)(&w) == 0. { ends = true; break; }
+            }
+            assert!(ends, "{what}: it is not over");
+        } }
     }
 }

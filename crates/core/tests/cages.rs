@@ -241,8 +241,9 @@ fn a_rat_is_only_noticed() {
 #[test]
 fn the_rubble_of_a_pillar_holds_them_up() {
     let (mut w, b, _) = cage(Stuff::Iron);
-    w.lab_pillar(8.5, 5.5);
-    w.lab_bomb(10.5, 5.5);
+    // Undermined, and not blown up: a bomb as near as that takes the chain with it.
+    let pillar = w.lab_pillar(8.5, 5.5);
+    w.lab_give(pillar);
     // It comes down in pieces, with what it held up, and only what lies on the pan counts.
     assert_eq!(w.weight_on(7, 5), 0.);
     until(&mut w, 6., |w| w.weight_on(7, 5) >= LIFTS);
@@ -364,7 +365,7 @@ fn half_the_floors_have_one_and_none_is_the_worse_for_it() {
         of[b.n as usize] += 1;
         let (o, i) = (b.out(), f.idx(b.x, b.y));
         let (chest, pan) = (f.things.iter().find(|t| t.kind == ThingKind::Chest && (t.x, t.y) == (b.x - o.0, b.y - o.1)).expect("a chest behind them"), f.things.iter().find(|t| t.kind == ThingKind::Scale).expect("a pan"));
-        assert!(pan.n == b.id as i32 && pan.room == b.room && f.room_of(pan.x, pan.y) == b.room as i32, "{at}");
+        assert!(w.pull_ends(pan.id) == Some(b.id) && pan.room == b.room && f.room_of(pan.x, pan.y) == b.room as i32, "{at}");
         assert!(f.rooms[b.room].kind == RoomKind::Normal && f.made_of(b.room).is_none(), "{at}");
         assert_eq!(f.things.iter().filter(|t| t.kind == ThingKind::Chest).count(), was.things.iter().filter(|t| t.kind == ThingKind::Chest).count() + 1);
         // Two tiles are not wall any more, and those two only; the bars stop feet and not eyes.
@@ -406,4 +407,109 @@ fn half_the_floors_have_one_and_none_is_the_worse_for_it() {
     println!("{cages} of {floors} floors, {of:?} of iron, wood and ice");
     if gem_asked::all("how many there are of all the seeds") { assert!((floors * 2 / 5..=floors * 3 / 5).contains(&cages), "{cages} of {floors}"); }
     if gem_asked::all("how many there are of all the seeds") { assert!(of.iter().all(|n| *n > cages / 10), "{of:?}"); }
+}
+
+// ------------------------------------------------------------ by their chain
+/// The tile of chain next to the pan.
+fn link(w: &World, s: usize) -> usize { w.floor.things[s].n as usize - 2 }
+/// Beside it, looking down at it, and hauls.
+fn hauls(w: &mut World, k: usize) -> Option<String> {
+    let (x, y) = (w.floor.things[k].x, w.floor.things[k].y);
+    put(w, (x + 0.8, y), PI);
+    let look = Input { aim: Some(PI), pitch: -1.05, ..Default::default() };
+    step(w, &look);
+    let said = w.prompt.as_ref().map(|p| p.text.clone());
+    step(w, &Input { use_: true, ..look });
+    said
+}
+#[test]
+fn they_fall_when_their_chain_is_cut_whatever_lies_on_the_pan() {
+    let (mut w, b, s) = cage(Stuff::Iron);
+    w.lab_guard(PAN.0, PAN.1, true);
+    for _ in 0..120 { if let Some(m) = w.mobs.first_mut() { (m.x, m.y) = PAN; m.set(Mode::Stagger); m.timer = 9.; } wait(&mut w, 0.02); }
+    assert!(w.floor.things[b].on, "a guard in armour lifts them");
+    let k = link(&w, s);
+    w.floor.things[k].state = traps::DEAD;
+    for _ in 0..60 { if let Some(m) = w.mobs.first_mut() { (m.x, m.y) = PAN; m.set(Mode::Stagger); m.timer = 9.; } wait(&mut w, 0.02); }
+    assert!(shut(&w) && w.floor.things[b].t == 0. && w.floor.things[s].state == 3, "the pan is down, and they are too");
+}
+#[test]
+fn hands_on_the_chain_lift_them_for_long_enough_to_get_in() {
+    let (mut w, b, s) = cage(Stuff::Iron);
+    let k = link(&w, s);
+    assert_eq!(hauls(&mut w, k).as_deref(), Some("Haul on the chain"));
+    wait(&mut w, 2.);
+    assert!(shut(&w), "it takes a while");
+    wait(&mut w, 2.);
+    assert!(!shut(&w) && w.floor.things[b].t == 1.);
+    wait(&mut w, 3.);
+    assert_eq!(w.floor.things[b].t, 1., "for as long as somebody holds it");
+    put(&mut w, AWAY, PI);
+    wait(&mut w, 2.);
+    assert!(!shut(&w), "it runs back slowly");
+    wait(&mut w, 2.);
+    assert!(shut(&w));
+    wait(&mut w, 14.);
+    assert_eq!((w.floor.things[b].t, w.floor.things[b].v), (0., 0));
+}
+#[test]
+fn a_chain_that_is_cut_does_not_run_back_slowly() {
+    let (mut w, b, s) = cage(Stuff::Iron);
+    let k = link(&w, s);
+    hauls(&mut w, k);
+    wait(&mut w, 4.);
+    assert!(!shut(&w));
+    for t in w.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Line) { t.state = traps::DEAD; }
+    wait(&mut w, 0.8);
+    assert!(shut(&w) && w.floor.things[b].t == 0.);
+    assert_ne!(hauls(&mut w, k).as_deref(), Some("Haul on the chain"));
+}
+/// Somebody made of enough stone or iron treads the pan down for good, and can go and fetch what is behind the bars.
+#[test]
+fn whoever_is_heavy_by_themselves_treads_the_pan_down_for_good() {
+    use gem_core::limbs::Place;
+    for (s, enough) in [(Stuff::Iron, true), (Stuff::Stone, true), (Stuff::Bone, false)] {
+        let (mut w, b, _) = cage(Stuff::Iron);
+        w.lab_limb(Place::Legs, s, 1.);
+        put(&mut w, PAN, PI);
+        wait(&mut w, 2.);
+        assert_eq!(!shut(&w), enough, "{s:?}");
+        put(&mut w, AWAY, PI);
+        wait(&mut w, 4.);
+        assert_eq!(!shut(&w), enough, "{s:?}, and then away from it");
+        if enough { assert!(w.floor.things[b].on && w.notice.contains("for good")); opens(&mut w); }
+    }
+}
+/// What runs in somebody gets through what it eats, for a heart, and never for the last.
+#[test]
+fn bile_in_the_veins_opens_bars_of_iron_for_a_heart() {
+    use gem_core::limbs::Place;
+    let (mut w, b, _) = cage(Stuff::Iron);
+    put(&mut w, FRONT, PI);
+    wait(&mut w, 0.2);
+    assert!(w.prompt.is_none(), "{:?}", w.prompt);
+    w.lab_limb(Place::Blood, Stuff::Bile, 1.);
+    w.player.lives = 1;
+    w.step(&Input { aim: Some(PI), ..Default::default() });
+    assert!(w.prompt.as_ref().is_some_and(|p| !p.ok), "{:?}", w.prompt);
+    let mut arms = 0;
+    for _ in 0..8 {
+        if w.floor.things[b].gone { break; }
+        w.player.lives = 9;
+        w.step(&Input { aim: Some(PI), ..Default::default() });
+        assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.contains("bile eats iron") || p.text.contains("Bile eats iron")), "{:?}", w.prompt);
+        w.step(&Input { aim: Some(PI), use_: true, ..Default::default() });
+        assert_eq!(w.player.lives, 8);
+        arms += 1;
+        // Nobody pays twice for the same: it is not offered while it is at work.
+        w.step(&Input { aim: Some(PI), ..Default::default() });
+        w.step(&Input { aim: Some(PI), use_: true, ..Default::default() });
+        assert_eq!(w.player.lives, 8);
+        put(&mut w, AWAY, PI);
+        until(&mut w, 30., |w| w.floor.things[b].gone);
+        if !w.floor.things[b].gone { put(&mut w, FRONT, PI); wait(&mut w, 0.2); }
+    }
+    println!("{arms} hearts for bars of iron");
+    assert!(arms <= 2, "{arms}");
+    is_through(&mut w, b);
 }
