@@ -170,6 +170,7 @@ pub mod poison;
 pub mod wilful;
 pub mod lode;
 pub mod void;
+pub mod merge;
 pub mod flakes;
 pub mod lying;
 pub mod tossing;

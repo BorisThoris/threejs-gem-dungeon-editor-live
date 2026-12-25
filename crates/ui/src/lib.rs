@@ -36,9 +36,20 @@ mod strip;
 #[cfg(test)]
 mod tests;
 mod touch;
+mod glyphs;
 mod ui;
+mod guests;
+mod today;
+mod which;
 
 pub use hud::{PadButton, pad_button};
+/// Whether there can be a shop's program beside the game, with boards, other people's things and pads that are told apart. In a browser
+/// there never is, and what is only for it is left out of what the page loads.
+pub const SHOP: bool = cfg!(not(target_arch = "wasm32"));
+pub use glyphs::PadKind;
+pub use guests::{Guest, Taken};
+pub use today::{Proof, Row, Today};
+pub use which::run_line;
 pub use icons::Icon;
 pub use inspect::{Bench, Panel, Tool};
 pub use touch::{STICK_REACH, Touch, TouchRegion};
@@ -168,5 +179,8 @@ pub enum Action {
     ClearRecords, SettingsChanged, /// A line has been said, and need never be said again.
     Told(String),
     /// Play a small interface sound: 0 move, 1 accept, 2 back, 3 refused.
-    Sound(u8),
+    Sound(u8), /// Of two runs on two machines, the one of this machine goes on, or the other.
+    Which { here: bool }, /// Down into the dungeon of the day.
+    Today, /// Into the lab, to see that one of what others have made.
+    Visit(usize),
 }
