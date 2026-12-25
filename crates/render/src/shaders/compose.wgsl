@@ -76,7 +76,20 @@ fn glance(p: vec3f, way: vec3f, dots: f32, standing: bool) -> Glance {
         let far = far_of(shape);
         if (at.y < 0.0) {
             if (ABOVE && far <= 0.0) { break; }
-            return Glance(px, p, normal_of(shape), far, 0.7);
+            // As far off as that is: where the way gets there, and as far down in the picture as that is over it. One and the same
+            // row all the way would be streaks.
+            let ahead = dot(way, g.fwd.xyz);
+            let to = place(p + way * clamp((far - dot(p - g.eye.xyz, g.fwd.xyz)) / max(ahead, 0.01), s, 60.0));
+            let over = vec2f(to.x / to.w * 0.5 + 0.5, to.y / to.w * 0.5 - 0.5);
+            // Back down as long as that is the same thing, and else to and fro in the little there is of it.
+            var there = vec2i(clamp(vec2f(over.x, min(over.y, 0.6)), vec2f(0.0, 0.004), vec2f(0.999)) * g.size.xy);
+            var its = textureLoad(t1, there, 0);
+            if (far_of(its) <= 0.0 || abs(far_of(its) - far) > 0.25 * far) {
+                there = vec2i(clamp(vec2f(over.x, 0.08 * abs(fract(over.y / 0.16 + 0.5) * 2.0 - 1.0)), vec2f(0.0, 0.004), vec2f(0.999)) * g.size.xy);
+                its = textureLoad(t1, there, 0);
+            }
+            if (far_of(its) <= 0.0 || abs(far_of(its) - far) > 0.25 * far) { return Glance(px, p, normal_of(shape), far, 0.7); }
+            return Glance(there, p, normal_of(its), far_of(its), 0.7);
         }
         if (far > 0.0 && q.w > far + 0.02 && q.w < far + 0.12 + s * slack) { met = Glance(px, p + way * s, normal_of(shape), far, 1.0); end = s; } else { near = s; }
         if (end == 0.0) { s *= grow; continue; }
