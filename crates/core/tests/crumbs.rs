@@ -5,7 +5,7 @@ use gem_core::map::{Floor, ThingKind, Tile};
 use gem_core::tuning::drifts::HAND;
 use gem_core::tuning::wet::CELLS;
 use gem_core::*;
-use gem_matter::Stuff;
+use gem_matter::{GRAIN, Stuff};
 use gem_matter::bank::rests;
 
 /// A floor whose walls are laid, stone by stone: what is off them lies below.
@@ -208,4 +208,53 @@ fn a_creature_kicks_it_on_only_near_the_player() {
         println!("near {near}: {kicked} tiles");
         assert_eq!(kicked > 0, near);
     }
+}
+
+/// How much is out of all walls by the marks in them, and how much of that lies about, in grains: in heaps, and as chips.
+fn struck(w: &World) -> (f32, f32, usize) {
+    let grain = GRAIN.powi(3);
+    let out = w.building.marked.iter().flat_map(|m| &m.chips).map(|c| (c.r.powi(3) * std::f32::consts::PI * 2. / 3. / grain).round()).sum();
+    (out, w.pools.all_of(Stuff::Gravel) / (grain * (CELLS * CELLS) as f32 / tuning::heaps::HIGH), w.grains.iter().filter(|g| g.stays()).count())
+}
+/// In the lab before its western wall, looking at it.
+fn at_a_wall() -> (World, Option<f32>) { let mut w = World::lab(5); w.mobs.clear(); w.building.weak.clear(); (w.player.x, w.player.y) = (3.2, 8.5); (w, Some(std::f32::consts::PI)) }
+fn strikes(w: &mut World, aim: Option<f32>) { w.step(&Input { aim, attack: true, ..Default::default() }); for _ in 0..50 { w.player.lives = 9; w.step(&Input { aim, ..Default::default() }); } }
+
+#[test]
+fn what_is_struck_out_of_a_wall_lies_at_its_foot_and_no_more_than_that() {
+    // Whoever has all they can carry takes none of it.
+    let (mut w, aim) = at_a_wall();
+    for s in Stuff::ALL { w.lab_store(s, 600); }
+    for _ in 0..3 { strikes(&mut w, aim); }
+    let (out, lies, chips) = struck(&w);
+    println!("{out} grains out of the wall, {lies:.1} in the heap and {chips} beside it");
+    assert!(out > 20. && chips > 0 && (out - lies - chips as f32).abs() < 3., "{out} are out, {lies} and {chips} are there");
+    // And a bomb.
+    let bomb = w.floor.add_thing(ThingKind::Bomb, 2.6, 5.5, 0);
+    (bomb.on, bomb.t) = (true, 0.05);
+    wait(&mut w, 4.);
+    let (more, lies, chips) = struck(&w);
+    println!("{more} after a bomb, {lies:.1} and {chips}");
+    assert!(more > out * 5. && (more - lies - chips as f32).abs() < more * 0.02, "{more} are out, {lies} and {chips} are there");
+    // Nobody took a chip, and in the end they are of the heap.
+    wait(&mut w, tuning::drifts::SETTLES * 1.6);
+    let (_, all, left) = struck(&w);
+    assert!(left == 0 && (all - lies - chips as f32).abs() < 1., "{left} chips left; {all}, of {lies} and {chips}");
+}
+
+#[test]
+fn a_chip_is_taken_up_as_what_it_is_and_costs_nothing() {
+    let (mut w, aim) = at_a_wall();
+    let has = |w: &World| Stuff::ALL.iter().map(|s| w.player.craft.store.of(*s) as usize).sum::<usize>();
+    let (had, ether) = (has(&w), 20.);
+    w.player.ether = ether;
+    strikes(&mut w, aim);
+    let of: Vec<Stuff> = w.grains.iter().filter(|g| g.stays()).map(|g| g.stuff).collect();
+    for _ in 0..180 { w.player.lives = 9; w.player.ether = w.player.ether.max(ether - 0.5); w.step(&Input { aim, ..Default::default() }); }
+    let got = has(&w) - had;
+    println!("{of:?} lay there, {got} taken");
+    assert!(got > 0 && w.grains.iter().all(|g| !g.stays()));
+    // Other dust lay about there as well.
+    let (out, lies, _) = struck(&w);
+    assert!(out - lies > 2.5 && out - lies <= got as f32 + 1., "what is in the store is not in the heap: {out} are out, {lies} lie there, {got} taken");
 }

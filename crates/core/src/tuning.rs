@@ -301,6 +301,8 @@ pub mod building {
     /// How wide a hole one of damage makes; it goes with the cube root. And the widest there is.
     pub const CHIP: f32 = 0.08;
     pub const CHIP_MOST: f32 = 0.42;
+    /// So many grains of what comes out of one hole fly as chips; the rest is at the wall's foot at once.
+    pub const CHIPS_FLY: u32 = 6;
     /// A bomb against a wall, in the same measure as a blade, and the bites it takes out of each face.
     pub const BLAST: f32 = 48.;
     pub const BLAST_CHIPS: usize = 4;
@@ -3257,6 +3259,8 @@ pub mod drifts {
     pub const CHIP: f32 = 0.2;
     pub const CHIPS: u32 = 3;
     pub const ROLLS: f32 = 0.6;
+    /// How long one that nobody takes lies there before it is one more grain of what it lies on, in seconds.
+    pub const SETTLES: f32 = 60.;
     /// Creatures kick it on as well: from this fast on, in tiles a second, no higher over the ground than this, and no further from the
     /// player, in tiles.
     pub const KICK_RUNS: f32 = 2.8;
