@@ -3225,6 +3225,8 @@ pub mod drifts {
     pub const KICK_RUNS: f32 = 2.8;
     pub const KICK_LOW: f32 = 0.3;
     pub const KICK_SEEN: f32 = 12.;
+    /// So deep has water to stand among it, in full cells, to go into it. A drop wets the dust and dries.
+    pub const WASHES: f32 = 0.2;
 }
 
 /// What ails walls and roofs, and what time has taken off them. The bounds are in `form.rs`.
