@@ -25,6 +25,11 @@ pub struct Lungs { /// Seconds of the worst air since the last cough, and world 
     air: f32, next: f32, pub slow_until: f32, /// 0 to 1: how near steam is to having scalded them.
     scald: f32 }
 crate::pack::pack!(Lungs { air, next, slow_until, scald });
+#[cfg(test)]
+impl Smoke {
+    pub(crate) fn coughs_until(&mut self, t: f32) { (self.me.next, self.me.slow_until) = (t, t); }
+    pub(crate) fn coughing(&self) -> f32 { self.me.slow_until }
+}
 impl Lungs {
     /// Whether anything has ever been the matter with them.
     pub(crate) fn has(&self) -> bool { self.air > 0. || self.next > 0. || self.slow_until > 0. || self.scald > 0. }
