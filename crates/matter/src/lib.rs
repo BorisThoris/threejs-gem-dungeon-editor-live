@@ -286,6 +286,7 @@ figures! {
     Lever LineTee
     /// A length of rope under a roof, one that goes up, and a cleat with none on it.
     Rope RopeUp CleatBare RopeShort
+    Chime
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -361,7 +362,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
         RootGreat | Root | Rootlet | Vine => roots::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost | Hook | HookLamp | Rope | RopeUp | RopeShort | CleatBare => holds::build(m, f, act, t),
-        Wallbow | Sinker | Line | LineBend | Lever | LineTee => machines::build(m, f, act, t),
+        Wallbow | Sinker | Line | LineBend | Lever | LineTee | Chime => machines::build(m, f, act, t),
         CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),

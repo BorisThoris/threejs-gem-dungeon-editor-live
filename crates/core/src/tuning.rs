@@ -146,6 +146,7 @@ pub mod noise {
     pub const DART: f32 = 7.;
     pub const BOMB: f32 = 34.;
     pub const RATTLE: f32 = 22.;
+    pub const CHIME: f32 = 24.;
 }
 
 /// How much of a body a blow takes off, against how much of its health.
@@ -3446,6 +3447,9 @@ pub mod ropes {
     pub const BALL: f32 = 0.09;
 }
 pub mod machines {
+    /// Seconds that a small bell swings after it was pulled, and how far off a plate it may hang, in tiles of chain.
+    pub const SWINGS: f32 = 1.4;
+    pub const CHIMES_OFF: f32 = 9.;
     /// How often it is looked at what lies on a plate, in beats, and how long one takes to come up again.
     pub const LOOKS: u32 = 8;
     pub const RISES: f32 = 0.3;

@@ -198,6 +198,7 @@ pub const THINGS: &[(ThingKind, Look)] = { use ThingKind::*; &[
     (Sinker, small("...x...|...x...|...x...|..xxx..|..xxx..|..xxx..|.......", IRON[4])),
     (Line, small(".......|.......|.......|x.x.x.x|.......|.......|.......", IRON[4])),
     (Rope, small(".......|.......|.......|x.x.x.x|.......|.......|.......", IRON[4])),
+    (Chime, small("...x...|..xxx..|..xxx..|..xxx..|.xxxxx.|...x...|.......", IRON[4])),
     (Lever, small(".....xx|....xx.|...x...|...x...|..x....|.xxxxx.|.xxxxx.", RED[4])),
 ] };
 const fn mob(k: MobKind, l: char, c: u32) -> (MobKind, Look) { (k, Look { letter: Some(l), ..big(ROUND_ART, c) }) }

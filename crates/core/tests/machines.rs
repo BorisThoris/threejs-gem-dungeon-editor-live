@@ -209,20 +209,21 @@ fn two_plates_in_one_row_let_the_same_bow_go() {
 }
 /// Most plates on real floors get their bow. What cannot have one is not there.
 #[test]
-fn every_plate_on_a_floor_has_a_bow_or_a_lamp_over_it() {
-    let (mut with, mut without, mut lamps) = (0, 0, 0);
+fn every_plate_on_a_floor_has_a_bow_or_a_lamp_over_it_or_a_bell() {
+    let (mut with, mut without, mut lamps, mut bells) = (0, 0, 0, 0);
     for seed in 0..40 { for depth in 1..=3 {
         let w = World::lab_on(Floor::generate(seed * 7919 + 5, depth, Options::default()));
         for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Dart) {
             if t.gone { without += 1; continue; }
             match w.pull_ends(t.id).map(|e| w.floor.things[e].kind) {
                 Some(ThingKind::Cleat) => lamps += 1,
+                Some(ThingKind::Chime) => bells += 1,
                 _ => { with += 1; assert!(pulls_a_bow(&w, t.id), "seed {seed} depth {depth}"); }
             }
         }
     } }
-    println!("{with} with a bow, {lamps} under a lamp, {without} without");
-    assert!(with > without * 2 && lamps > 0, "{with}, {lamps} and {without}");
+    println!("{with} with a bow, {lamps} under a lamp, {bells} with a bell, {without} without");
+    assert!(with > without * 2 && lamps > 0 && bells > 0, "{with}, {lamps}, {bells} and {without}");
 }
 /// What a dart, a sword, a guard's pouch and a stone weigh beside what sets a plate off.
 #[test]
@@ -249,4 +250,58 @@ fn nothing_that_came_off_a_wall_lies_over_a_chain() {
         for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Line) { all += 1; assert!(w.floor.crumbs.on(w.floor.idx(t.x, t.y)).is_none(), "seed {seed}: {} {}", t.x, t.y); }
     }
     assert!(all > 0 && crumbs > all, "{all} tiles of chain, {crumbs} of crumbs");
+}
+
+/// A lab with a plate that is chained to a bell.
+fn belled() -> (World, usize, usize) {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let plate = w.floor.add_thing(ThingKind::Dart, AT.0, AT.1, 0).id;
+    assert!(w.chime_for(plate));
+    let bell = w.pull_ends(plate).expect("a chain to it");
+    assert_eq!(w.floor.things[bell].kind, ThingKind::Chime);
+    (w, plate, bell)
+}
+fn rings(w: &World) -> usize { w.events.iter().filter(|e| e.kind == Ev::BowDraws && e.n == 5.).count() }
+/// Somebody stands at a place for so long. How often the bell rang.
+fn stands(w: &mut World, at: (f32, f32), secs: f32) -> usize {
+    let mut n = 0;
+    for _ in 0..(secs * 60.) as u32 { let p = &mut w.player; (p.x, p.y, p.px, p.py, p.lives) = (at.0, at.1, at.0, at.1, 9); w.events.clear(); w.step(&Input { aim: Some(0.), ..Default::default() }); n += rings(w); }
+    n
+}
+
+#[test]
+fn a_plate_rings_its_bell_once_for_each_time_it_goes_down() {
+    let (mut w, _, _) = belled();
+    assert_eq!(stands(&mut w, (3.5, 10.5), 1.), 0);
+    assert_eq!(stands(&mut w, AT, 3.), 1, "whoever stays on it holds it still");
+    assert_eq!(stands(&mut w, (3.5, 10.5), 2.), 0);
+    assert_eq!(stands(&mut w, AT, 1.), 1);
+    let line = w.floor.things.iter().position(|t| t.kind == ThingKind::Line).unwrap();
+    w.floor.things[line].state = DEAD;
+    stands(&mut w, (3.5, 10.5), 2.);
+    assert_eq!(stands(&mut w, AT, 1.), 0, "its chain is cut");
+}
+
+#[test]
+fn a_bell_wakes_who_sleeps_across_the_room_and_without_its_clapper_it_only_knocks() {
+    for dumb in [false, true] {
+        let (mut w, plate, bell) = belled();
+        let at = (w.floor.things[bell].x, w.floor.things[bell].y);
+        // As far from the bell as the room goes, and off the plate.
+        let far = [(2.5, 2.5), (16.5, 2.5), (2.5, 11.5), (16.5, 11.5)].into_iter().filter(|p| w.floor.tile(p.0, p.1) == Tile::Floor).max_by(|a: &(f32, f32), b| (a.0 - at.0).hypot(a.1 - at.1).total_cmp(&(b.0 - at.0).hypot(b.1 - at.1))).unwrap();
+        w.lab_guard(far.0, far.1, false);
+        w.mobs[0].set(Mode::Sleep);
+        if dumb {
+            // A blow that takes the clapper out of it.
+            let f = Figure::Chime;
+            let of = |k: usize| gem_matter::plan(f).slots[k].zone == gem_matter::Zone::Held;
+            assert!((0..gem_matter::plan(f).slots.len()).any(of));
+            w.lab_lacks(bell, of);
+        }
+        w.floor.things[plate].state = 1;
+        w.step(&Input { aim: Some(0.), ..Default::default() });
+        assert_eq!(rings(&w) == 1, !dumb);
+        assert_eq!(w.mobs[0].mode != Mode::Sleep, !dumb, "{:.1} tiles off", (far.0 - at.0).hypot(far.1 - at.1));
+    }
 }

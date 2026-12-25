@@ -505,6 +505,10 @@ the frame, as there is under one that is set down by itself.
 drawn where it is. Whoever looks up can cut it wherever he stands, fire and a blast part it, and a hand lets it go at the cleat: down comes
 the lamp on whatever is under it. A plate under a lamp is chained to that cleat, and does the same for whoever treads on it.
 
+**A bell on a wall** rings once for each time that something pulls its chain: a foot on a plate, a lever, or a hand. Everybody in earshot
+hears where, so it wakes a room, and calls one away from a door as well. Without its clapper it only knocks, and with its chain cut it is
+silent. A plate has one where neither a bow nor a lamp can be had.
+
 **Beams bear.** A joist, beam or rib that is burnt, hewn or laden through breaks, and only the slabs it bore come down, after the usual warning. A pick aimed up meets the joist before the slab. (`core/src/beams.rs`)
 
 **Floors and roofs are laid, not painted.** In rooms and passages of stone every flag, slab, rib, joist and boss is a stone or a beam of its own (`core/paving.rs`, `beams.rs`): its size, how deep it was sunk, how much of it
