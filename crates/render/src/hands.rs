@@ -114,7 +114,7 @@ impl Hands {
         let mid = self.bed.iter().fold(V::default(), |a, b| a + *b) * (1. / self.bed.len() as f32);
         for b in &mut self.bed { *b = *b - mid; }
         let fuel = Fuel { of: p.blade_film(), much: 1., wide: 0.035, on: None };
-        self.blaze.burn(&Source { key: 1, fuel, air: 1., at: [mid.0, mid.1, mid.2], bed: &self.bed, draught: (0., 0.), restless: if cam.calm { 0.3 } else { 1. }, fine: 0.7, row: lit.count_ones() as usize }, dt);
+        self.blaze.burn(&Source { key: 1, fuel, air: 1., at: [mid.0, mid.1, mid.2], bed: &self.bed, draught: (0., 0.), restless: if cam.calm { 0.3 } else { 1. }, fine: 0.7, row: lit.count_ones() as usize, gives: &[] }, dt);
         self.blaze.draw(1, cam.eye, 0.7, &mut out.live);
     }
 
