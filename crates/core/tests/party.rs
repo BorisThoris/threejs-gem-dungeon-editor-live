@@ -442,3 +442,28 @@ fn friends_do_not_stay_in_one_place_and_cannot_shut_each_other_in() {
     let (a, b) = (at(&w, 0), at(&w, 1));
     assert!((a.0 - b.0) * dx + (a.1 - b.1) * dy > 0., "{a:?} did not get past {b:?}");
 }
+
+/// Whoever asks a moment later than another does not take the new run away again, and nobody can end a run that is under way.
+#[test]
+fn another_run_begins_only_when_the_last_is_over_and_with_whoever_is_still_here() {
+    let mut w = World::party(3, &Delver::ALL[..3]);
+    let sums = |w: &World| gem_core::tape::sums(w);
+    let was = sums(&w);
+    w.party_anew(8);
+    assert_eq!(sums(&w), was);
+    w.quits(1);
+    w.phase = Phase::Lost;
+    w.party_anew(8);
+    assert_eq!((w.seed, w.phase, w.seats(), w.seated()), (8, Phase::Play, 3, 0));
+    assert_eq!([0, 1, 2].map(|k| (w.left(k), w.who(k))).map(|s| (s.0, if s.0 { Delver::ALL[0] } else { s.1 })), [(false, Delver::ALL[0]), (true, Delver::ALL[0]), (false, Delver::ALL[2])]);
+    let was = sums(&w);
+    w.party_anew(9);
+    assert_eq!(sums(&w), was);
+    // And without the first, whose seat stays where it is.
+    w.quits(0);
+    w.phase = Phase::Won;
+    w.party_anew(9);
+    assert!(w.left(0) && w.left(1) && w.stands(2) && w.seed == 9);
+    for _ in 0..120 { w.step_party(&[Input::default(); 3]); }
+    assert_eq!(w.phase, Phase::Play);
+}

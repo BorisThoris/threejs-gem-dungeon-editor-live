@@ -19,7 +19,8 @@ const NO_LINE: &str = "There is no way to Steam's relays from here just now.";
 
 #[derive(Default)]
 pub struct Friends { /// `--local`: parties on this machine alone, without a shop. For trying things out.
-    local: bool, /// There is a lobby, or one has been asked for.
+    local: bool, /// `--host`: a game is opened for the house as soon as the program stands.
+    host: bool, /// There is a lobby, or one has been asked for.
     within: bool, led: Option<u64>, /// Somebody at an address is being called.
     calls: bool, begun: bool }
 
@@ -31,13 +32,14 @@ fn says(why: &Why) -> String {
 }
 
 impl Friends {
-    pub fn new(args: &[String]) -> Friends { Friends { local: args.iter().any(|a| a == "--local"), ..Friends::default() } }
+    pub fn new(args: &[String]) -> Friends { Friends { local: args.iter().any(|a| a == "--local"), host: args.iter().any(|a| a == "--host"), ..Friends::default() } }
     /// Once a frame, after the desk's, with what was told there.
     pub fn frame(&mut self, told: &[Told], desk: &mut Desk, g: &mut Game) {
         g.ui.friends.asks = desk.place.can_invite();
         // There always is one: where no shop is, two machines at home still find each other.
         g.ui.friends.can = true;
         if !std::mem::replace(&mut self.begun, true) { g.ui.friends.typed = g.store().get(TYPED).trim().chars().filter(|c| c.is_ascii_digit() || ".:".contains(*c)).take(gem_ui::ADDRESS).collect(); }
+        if std::mem::take(&mut self.host) { self.at_home(g); g.ui.show_friends(); }
         if self.calls && g.ui.friends.mates.len() > 1 { self.calls = false; g.ui.friends.note.clear(); }
         for a in g.asks.clone() { if let Ask::Party(p) = a { match p {
             Party::Open => if g.party.is_none() && !self.within { self.opens(desk, g); },

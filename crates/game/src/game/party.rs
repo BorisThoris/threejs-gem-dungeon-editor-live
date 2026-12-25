@@ -3,6 +3,7 @@
 //! one's own is touched: what was saved before is there afterwards.
 
 use super::*;
+use gem_core::mate::Mate as Fellow;
 use gem_link::world::Together as Table;
 use gem_link::packet::State;
 use gem_link::session::{Me, Opens, Told};
@@ -18,7 +19,12 @@ const LINGERS: f64 = 700.;
 
 pub struct Together { pub session: Session<Table>, line: Box<dyn Line>, table: Option<Table>, now: f64, owed: f32, /// How often the world has been another all of a sudden.
     mends: u32, /// The others know how much of a wound this player wants to feel.
-    bites: bool }
+    bites: bool, /// Who plays here when nobody does: one that waits for the others.
+    bot: Option<Fellow> }
+impl Together {
+    /// The last sum of the whole dungeon, and after which step.
+    pub fn sum(&self) -> Option<(u32, u64)> { self.table.as_ref()?.marks.last().copied() }
+}
 
 impl Game {
     /// Begins a party with nobody else in it yet, or knocks at somebody's. There is no world until it goes down.
@@ -28,7 +34,7 @@ impl Game {
         who.delver = self.records.last_delver.unwrap_or_default();
         let mut session = match host { None => Session::host(who), Some(to) => Session::guest(who, to) };
         session.opens = Opens::Always;
-        self.party = Some(Box::new(Together { session, line, table: None, now: 0., owed: 0., mends: 0, bites: false }));
+        self.party = Some(Box::new(Together { session, line, table: None, now: 0., owed: 0., mends: 0, bites: false, bot: None }));
         self.ui.friends.note.clear();
     }
     /// A run of one's own is written down and waits.
@@ -62,7 +68,9 @@ impl Game {
     /// What a menu asks for, if it is the party's. True when nobody else is to see to it.
     pub(super) fn party_acts(&mut self, a: &Action) -> bool {
         let Some(p) = &mut self.party else { return false };
-        if let Some(b) = between(a) { if !p.session.does(b) { self.ui.say("Not now: the others do not hear you."); } return true; }
+        // When a run is over any of them may say that there is another: the first who does is heard, by all at the same step.
+        let again = match a { Action::Start { seed, .. } if self.over && p.table.is_some() => Some(Between::Anew(seed.unwrap_or_else(any_seed))), _ => None };
+        if let Some(b) = again.or_else(|| between(a)) { if !p.session.does(b) { self.ui.say("Not now: the others do not hear you."); } return true; }
         // Leaving the party is not the end of the run of one's own that waits.
         if matches!(a, Action::Start { .. } | Action::Resume | Action::Quit) { self.part(); }
         matches!(a, Action::Quit)
@@ -82,9 +90,9 @@ impl Game {
         let (mut moved, mut still) = (false, true);
         while p.owed >= DT {
             p.owed -= DT;
-            let place = self.world.as_ref().map(|w| w.floor.place);
+            let was = self.world.as_ref().map(|w| (w.floor.which(), w.time, matches!(w.phase, Phase::Won | Phase::Lost)));
             if let Some(w) = &self.world {
-                if let Some(b) = &mut self.bot { self.pending = b.play(w); }
+                if self.bot.is_some() { self.pending = p.bot.get_or_insert_with(|| Fellow::new(true)).play(w); }
                 let bites = self.settings.wounds;
                 if w.player.wounds.bites == bites { p.bites = false; } else if !p.bites { p.bites = p.session.does(Between::Wounds(bites)); }
             }
@@ -98,11 +106,15 @@ impl Game {
             still = went.steps == 0;
             moved |= !still;
             let Some(w) = &mut self.world else { continue };
+            // Time goes back only with another run, or for whoever was mended; and that is the same run, which was not over.
+            let anew = was.is_some_and(|(which, time, over)| w.time < time && (over || w.floor.which().seed != which.seed));
+            p.mends += (anew && !went.anew) as u32;
+            if anew { p.bot = None; }
             // It is another floor to whoever has drawn the last one, however alike they are.
-            if went.anew { for _ in 0..p.mends { w.floor.made_anew(); } }
+            if went.anew || anew { for _ in 0..p.mends { w.floor.made_anew(); } }
             let there = w.floor.place;
-            if place.is_none() { self.arrives(); }
-            else if place != Some(there) { self.view = View { yaw: w.player.face, pitch: 0. }; }
+            if was.is_none() || anew { self.arrives(); }
+            else if was.is_some_and(|w| w.0.place != there) { self.view = View { yaw: w.player.face, pitch: 0. }; }
             else if self.bot.is_some() && !still { self.view = follow(self.view, w.player.face); }
         }
         // While everybody waits nothing moves, not even between two steps.

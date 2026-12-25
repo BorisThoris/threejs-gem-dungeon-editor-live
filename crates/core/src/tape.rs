@@ -46,7 +46,8 @@ impl Start {
 pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>), FaceCrown, ClimbOut, ContinueCycle, /// How much of a wound the player is to feel.
     Wounds(Bites), /// What is done at a forge, an anvil or lit coals: `craft::Work`.
     Mend, Bind(Stuff), Glow, Snuff, Mould(Stuff), Heat, /// Places stay as they are left in this run: said once, before its first step.
-    Stays }
+    Stays, /// Another run at once, when this one is over, for all who are here.
+    Anew(u32) }
 impl Between {
     pub fn on(&self, w: &mut World) {
         match self {
@@ -65,6 +66,7 @@ impl Between {
             Between::Mould(s) => { let _ = w.work_bench(Work::Mould(*s)); }
             Between::Heat => { let _ = w.work_bench(Work::Heat); }
             Between::Stays => w.set_stays(true),
+            Between::Anew(seed) => w.party_anew(*seed),
         }
     }
     fn write(&self, o: &mut String) {
@@ -84,6 +86,7 @@ impl Between {
             Between::Mould(s) => write!(o, "do mould {s:?}"),
             Between::Heat => write!(o, "do heat"),
             Between::Stays => write!(o, "do stays"),
+            Between::Anew(seed) => write!(o, "do anew {seed}"),
         };
     }
     fn read(s: &str) -> Option<Between> {
@@ -105,6 +108,7 @@ impl Between {
             "mould" => Between::Mould(crate::craft::named(of)?),
             "heat" => Between::Heat,
             "stays" => Between::Stays,
+            "anew" => Between::Anew(of.parse().ok()?),
             _ => return None,
         })
     }
