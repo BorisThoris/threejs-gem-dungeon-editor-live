@@ -106,3 +106,24 @@ pub fn fidgets(n: u16, turn: u32, _: Option<&Toy>) -> Input {
 pub fn alike(r: &Rig<Toy>) {
     for m in &r.all { assert!(!m.told.iter().any(|t| matches!(t, Told::Parted { .. })), "{} parted: {:?}", m.n, m.told); }
 }
+
+/// A good line made bad: what is sent lies about for a while, is lost, or goes twice. And it counts what is really sent.
+pub struct Poor<L> { pub line: L, pub bad: Bad, rng: gem_core::rng::Rng, now: u64, flying: Vec<(f64, gem_link::Peer, Vec<u8>)>, pub sent: (u64, u64) }
+impl<L: Line> Poor<L> { pub fn new(line: L, bad: Bad, seed: u32) -> Poor<L> { Poor { line, bad, rng: gem_core::rng::Rng::named(seed, "poor"), now: 0, flying: vec![], sent: (0, 0) } } }
+impl<L: Line> Line for Poor<L> {
+    fn now(&mut self, ms: u64) {
+        self.now = ms;
+        self.line.now(ms);
+        let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.flying).into_iter().partition(|f| f.0 <= ms as f64);
+        self.flying = rest;
+        for (_, to, b) in due { self.line.send(to, &b); }
+    }
+    fn send(&mut self, to: gem_link::Peer, b: &[u8]) {
+        self.sent = (self.sent.0 + 1, self.sent.1 + b.len() as u64);
+        for _ in 0..1 + self.rng.chance(self.bad.doubles) as u32 {
+            let (lost, late) = (self.rng.chance(self.bad.loses), self.rng.unit() * self.bad.uneven);
+            if !lost { self.flying.push((self.now as f64 + (self.bad.delay + late) as f64, to, b.to_vec())); }
+        }
+    }
+    fn hear(&mut self, into: &mut Vec<u8>) -> Option<gem_link::Peer> { self.line.hear(into) }
+}
