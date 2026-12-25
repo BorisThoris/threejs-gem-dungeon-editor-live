@@ -6,6 +6,7 @@ use crate::ether::Body;
 use crate::lost::Lost;
 use crate::made::Made;
 use crate::map::*;
+use crate::place::Purpose;
 use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::secrets::*;
@@ -58,7 +59,9 @@ impl World {
         // One that comes with the room it is in.
         if let Some(m) = self.floor.made.iter().find(|m| m.what == Made::Nest) { let r = m.room; self.tell_eaten(r); }
         if let Some(m) = self.floor.made.iter().find(|m| m.what == Made::Smithy) { let r = m.room; self.tell_cooled(r, &mut rng); }
-        let mut rooms: Vec<usize> = self.floor.rooms.iter().filter(|r| r.kind == RoomKind::Normal && r.dist > 0 && self.floor.made_of(r.id).is_none() && !self.wondrous(r.id)).map(|r| r.id).collect();
+        // A mine has its ore to tell of: a room where something happened has nothing in its walls.
+        let mine = |r: usize| self.floor.site(r).purpose == Purpose::Mine;
+        let mut rooms: Vec<usize> = self.floor.rooms.iter().filter(|r| r.kind == RoomKind::Normal && r.dist > 0 && self.floor.made_of(r.id).is_none() && !self.wondrous(r.id) && !mine(r.id)).map(|r| r.id).collect();
         rng.shuffle(&mut rooms);
         let mut kinds = [Tale::Charred, Tale::Bled, Tale::Disarmed];
         rng.shuffle(&mut kinds);
