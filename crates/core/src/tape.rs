@@ -2,8 +2,8 @@
 //! step. The rules are the same every time, so doing it all again is the same run: to film it, or to see where another build
 //! parts from it. Nothing here reads a file or a clock.
 //!
-//! What it cannot promise: `sin`, `atan2` and their like come from the machine's own library, so a tape made in the browser may
-//! part from the same build on a desk, and one from Windows on Linux. Its marks say so if it does.
+//! And the same on every machine: no rule asks for the machine's own `sin` or `atan2`, but for those of `gem_matter::same`. So a
+//! tape made in the browser plays on a desk, and one from Windows on Linux: see `tests/same.rs`.
 
 use crate::craft::Work;
 use crate::data::*;
@@ -387,9 +387,12 @@ impl Sum {
     /// A set of meetings. The second half of it only when there is something in it, so that a tape from before there were so many still holds.
     fn set(&mut self, v: u128) { self.n(v as u64); if v >> 64 != 0 { self.n((v >> 64) as u64); } }
     fn i(&mut self, v: &[i32]) { for v in v { self.n(*v as u32 as u64); } }
-    fn u(&mut self, v: &[usize]) { self.n(v.len() as u64); for v in v { self.n(*v as u64); } }
+    /// A place in a list. `usize::MAX` stands for none, and that is a smaller number in a browser.
+    fn at(&mut self, v: usize) { self.n(v as u32 as u64); }
+    fn u(&mut self, v: &[usize]) { self.n(v.len() as u64); for v in v { self.at(*v); } }
     fn b(&mut self, v: &[bool]) { for v in v { self.n(*v as u64); } }
-    fn f(&mut self, v: &[f32]) { for v in v { self.n(v.to_bits() as u64); } }
+    /// What is no number is one thing, whatever its bits: they are up to the processor.
+    fn f(&mut self, v: &[f32]) { for v in v { self.n(if v.is_nan() { 0x7fc0_0000 } else { v.to_bits() } as u64); } }
     /// Names and small things only: it is slow, and whatever has fields changes its text when it gets another.
     fn t(&mut self, v: &dyn Debug) { let _ = write!(self, "{v:?};"); }
     fn body(&mut self, b: &Body) {
@@ -510,7 +513,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
         part("walls", &|h| {
             for m in &w.building.marked { h.i(&[m.x, m.y]); for c in &m.chips { h.n(c.side as u64); h.f(&[c.along, c.h, c.r]); } }
             for k in w.building.weak.iter().chain(&s.gaps) { h.i(&[k.x, k.y, k.room as i32]); h.f(&[k.ground, k.left]); }
-            for k in &w.building.falls { h.n(k.thing as u64); h.f(&[k.x, k.y, k.at]); }
+            for k in &w.building.falls { h.at(k.thing); h.f(&[k.x, k.y, k.at]); }
             for i in &w.building.held { h.n(*i as u64); }
             h.n(w.building.rests.len() as u64);
             for k in &f.walls.of { h.i(&[k.x, k.y]); k.told(|n| h.n(n)); }
@@ -530,9 +533,9 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             if let Some(m) = wonder { h.u(&[m.what as usize, m.room]); h.f(&[m.at.0, m.at.1, m.since, m.dark, m.hums]); h.i(&[m.rung as i32]); h.b(&[m.seen, m.read]); }
             if odds.draw.what.is_some() || odds.known.is_some() { h.t(odds); }
         }),
-        part("furniture", &|h| for k in &w.props { h.n(k.thing as u64); h.n(k.holds.map_or(0, |s| s as u64 + 1)); h.f(&[k.left, k.hole.0, k.hole.1, k.sunk]); h.body(&k.body); }),
+        part("furniture", &|h| for k in &w.props { h.at(k.thing); h.n(k.holds.map_or(0, |s| s as u64 + 1)); h.f(&[k.left, k.hole.0, k.hole.1, k.sunk]); h.body(&k.body); }),
         part("lost", &|h| for l in &w.lost { h.i(&[l.id as i32, l.owner as i32, l.figure as i32]); h.b(&[l.rests, l.suit.is_some()]); h.f(&[l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.spin.0, l.spin.1, l.spin.2, l.t, l.suit.unwrap_or(0.)]); for q in &l.parts { h.f(&[q.at.0, q.at.1, q.at.2]); } if let Some(k) = &l.shard { h.f(&[k.mass]); h.b(&[k.rooted]); h.n(k.of as u64); h.n(k.goods.map_or(0, |i| i as u64 + 1)); } if let Some(k) = &l.wear { h.t(k); } h.body(&l.body); }),
-        part("lying", &|h| for l in &w.lying { h.n(l.thing as u64); h.f(&[l.h, l.turn.0.0, l.turn.0.1, l.turn.0.2, l.turn.1.0, l.turn.1.1, l.turn.1.2]); h.b(&[l.perched]); }),
+        part("lying", &|h| for l in &w.lying { h.at(l.thing); h.f(&[l.h, l.turn.0.0, l.turn.0.1, l.turn.0.2, l.turn.1.0, l.turn.1.1, l.turn.1.2]); h.b(&[l.perched]); }),
         part("grains", &|h| { for g in &w.grains { h.grain(g); } h.n(s.pieces.len() as u64); for (i, k) in s.heaps.iter().enumerate().filter(|k| *k.1 > 0) { h.n((i as u64) << 16 | *k as u64); } }),
         part("fires", &|h| { for k in &w.fires { h.i(&[k.x, k.y]); h.f(&[k.heat, k.fuel]); } for (at, by) in &s.sparks { h.i(&[at.0, at.1, *by as i32]); } for at in &s.doused { h.i(&[at.0, at.1]); } }),
         part("pools", &|h| for c in &w.pools.cells { h.n((c.at as u64) << 8 | c.stuff as u64); h.f(&[c.deep, c.warm]); }),
