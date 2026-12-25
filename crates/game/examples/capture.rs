@@ -43,6 +43,7 @@ fn told(w: &World) {
     let r = w.floor.room_of(w.player.x, w.player.y);
     println!("seed {} depth {} at {} {} looking {:.2}", w.floor.seed, w.floor.depth, w.player.x, w.player.y, w.player.face);
     for t in w.floor.things.iter().filter(|t| t.room as i32 == r) { println!("{:?} {} {}{}", t.kind, t.x, t.y, if t.on { " on" } else { "" }); }
+    for d in w.floor.doors.iter().filter(|d| d.kind == gem_core::map::DoorKind::Crack) { let c = d.center(); println!("hidden door {} {}{}", c.0, c.1, if d.across { " across" } else { "" }); }
     for m in &w.mobs { println!("{:?} {} {}{}", m.kind, m.x, m.y, if m.clad { " clad" } else { "" }); }
 }
 
