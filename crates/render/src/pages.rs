@@ -72,8 +72,9 @@ struct Look { roof: bool, area: Area, block: Block, all: Vec<Lies>, high: Vec<f3
     open: bool }
 /// How many rows of grains are coloured in one go.
 const STRIP: usize = 4;
-/// Within so many tiles of whoever looks a picture lays as much as it may, and further off only one part in so many: it is there long before he is.
-const NEAR: f32 = 7.;
+/// Within so many tiles of whoever looks, which is as far as he sees well, a picture lays as much as it may, and further off only one part in so many: it is
+/// there long before he is.
+const NEAR: f32 = 20.;
 pub(crate) const FAR: usize = 8;
 const ROUND: usize = 5;
 /// How many tiles of flags one of open country takes as long as.
