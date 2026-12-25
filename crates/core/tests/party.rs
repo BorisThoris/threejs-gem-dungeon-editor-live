@@ -348,6 +348,36 @@ fn the_arms_of_an_arena_do_not_reach_through_its_wall() {
     assert!(swept[0] > 0 && swept[1] == 0, "{swept:?}");
 }
 
+/// Over a line what one presses counts late. Nobody may have to pay for that among the arms: whoever starts them has the first of them far
+/// away, but the other may stand anywhere, and here it is where one of them begins.
+#[test]
+fn two_get_through_an_arena_a_quarter_of_a_second_late() {
+    use gem_core::tuning::{ARENA_ARMS, ARENA_S, ARENA_WINDUP};
+    let (mut rooms, mut hit) = (0, vec![]);
+    for seed in 1..40 {
+        let mut w = World::party(seed, &[Delver::ALL[0], Delver::ALL[1]]);
+        let Some(t) = w.floor.things.iter().find(|t| t.kind == ThingKind::Plinth).cloned() else { continue };
+        w.mobs.clear();
+        let shut: Vec<bool> = w.floor.flags.iter().map(|g| g & gem_core::map::SOLID != 0).collect();
+        let free = |a: f32| (15..30).map(|d| (t.x + a.cos() * d as f32 / 10., t.y + a.sin() * d as f32 / 10.)).find(|p| !gem_core::nav::bumps(&w.floor, p.0, p.1, 0.3, &shut));
+        let Some((one, other)) = (0..24).map(|k| k as f32 * 0.26).find_map(|a| Some((free(a)?, free(a + 2.1)?))) else { continue };
+        puts(&mut w, 0, one.0, one.1);
+        puts(&mut w, 1, other.0, other.1);
+        w.step_party(&[REST; 2]);
+        let r = &w.floor.rooms[t.room];
+        let outer = ((r.w.min(r.h) + 2) as f32 / 2.).max(5.);
+        w.arena = Some(gem_core::Arena { x: t.x, y: t.y, from: w.time + ARENA_WINDUP, until: w.time + ARENA_WINDUP + ARENA_S, angle: (other.1 - t.y).atan2(other.0 - t.x), arms: ARENA_ARMS, inner: 0.9, outer, room: t.room as i32 });
+        let (mut bots, mut late) = ([Mate::new(true), Mate::new(false)], std::collections::VecDeque::from(vec![[REST; 2]; 15]));
+        while w.arena.is_some() {
+            late.push_back([0, 1].map(|k| w.by(k, |w| bots[k].play(w))));
+            w.step_party(&late.pop_front().unwrap());
+        }
+        rooms += 1;
+        hit.extend((0..2).filter(|k| w.seat(*k).lives < 3).map(|k| (seed, k)));
+    }
+    assert!(rooms > 5 && hit.is_empty(), "{rooms} rooms, hit in {hit:?}");
+}
+
 #[test]
 fn each_flame_tells_of_the_air_about_whoever_carries_it() {
     let burns = *gem_matter::Stuff::ALL.iter().find(|s| s.row().airs.as_ref().is_some_and(|a| a.fuel > 0.)).unwrap();

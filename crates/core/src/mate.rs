@@ -8,7 +8,10 @@ use crate::map::{SOLID, ThingKind};
 use crate::nav::{FAR, Field};
 use crate::passage::Terms;
 use crate::state::*;
-use crate::tuning::party::WAITS;
+use crate::tuning::{ARENA_SPIN, WALK, party::WAITS};
+
+/// How much of what is wanting to its place among the arms it makes good in a second.
+const EASES: f32 = 1.5;
 
 pub struct Mate { bot: Bot, /// The way to where it is going, until when that is good, and what for.
     to: Option<(Field, f32, (u32, u32, i32, i32))>, /// Until when it need not ask the door again, and whether that lets them out: paid, or owing what the floor has not got.
@@ -22,7 +25,8 @@ impl Mate {
         let p = &w.player;
         if w.seats() < 2 || w.phase != Phase::Play || !p.stands() { return i; }
         // Where the grates are down, or the Crown Warden stands, one has enough to do.
-        if w.boss.is_some() || w.arena.as_ref().is_some_and(|a| a.room == p.room) { return i; }
+        if w.boss.is_some() { return i; }
+        if let Some(a) = w.arena.as_ref().filter(|a| a.room == p.room) { return self.turns(w, a, i); }
         let far = |x: f32, y: f32| (p.x - x).hypotenuse(p.y - y);
         let others = || w.everybody().filter(|(k, _)| *k != w.seated());
         let lies = others().filter(|(_, o)| !o.stands() && (p.gems > 0 || p.lives > 1)).min_by(|a, b| far(a.1.x, a.1.y).against(&far(b.1.x, b.1.y))).map(|(_, o)| (o.x, o.y));
@@ -44,6 +48,17 @@ impl Mate {
         if !self.owes { return i; }
         let beat = ((w.time * 60.) as u32).is_multiple_of(12) && w.prompt.as_ref().is_some_and(|q| q.ok);
         Input { mx: 0., my: 0., aim: Some((s.y - p.y).arctangent2(s.x - p.x)), use_: beat, ..i }
+    }
+    /// Along with the arms, at their own speed, and only gently towards the middle between two of them. What is pressed here counts a
+    /// quarter of a second late over a line: whoever runs for the middle itself runs past it by as much, and in the end through the hub.
+    fn turns(&self, w: &World, a: &Arena, i: Input) -> Input {
+        use std::f32::consts::{PI, TAU};
+        let (p, to) = (&w.player, self.bot.gap(w, a));
+        let (dx, dy, tx, ty) = (p.x - a.x, p.y - a.y, to.0 - a.x, to.1 - a.y);
+        let (d, spin) = (dx.hypotenuse(dy).larger(0.1), if w.time < a.from { 0. } else { ARENA_SPIN });
+        let off = (ty.arctangent2(tx) - dy.arctangent2(dx) + PI).rem_euclid(TAU) - PI;
+        let (round, out) = ((spin + off * EASES) * d / WALK, (tx.hypotenuse(ty) - d) * EASES / WALK);
+        Input { mx: (dx * out - dy * round) / d, my: (dy * out + dx * round) / d, sprint: false, ..i }
     }
     fn goes(&mut self, w: &World, x: f32, y: f32, i: Input) -> Input {
         let (p, of) = (&w.player, (w.depth, w.cycle, x as i32, y as i32));
