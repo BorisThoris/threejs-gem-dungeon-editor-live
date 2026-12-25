@@ -116,7 +116,10 @@ impl World {
         self.sim.dirty = true;
     }
     /// For the lab: as thick as that all over, and whole.
-    pub fn lab_ice(&mut self, thick: f32) { for s in &mut self.lake.sheets { (s.thick, s.cracked) = (thick.min(MOST), 0.); } self.lake.rev += 1; self.sim.dirty = true; }
+    pub fn lab_ice(&mut self, thick: f32) { for s in &mut self.lake.sheets { (s.thick, s.cracked) = (thick.min(MOST), 0.); } self.lake.rev += 1; self.deep_opens(); }
+
+    /// For tests: where nobody can walk.
+    pub fn lab_ways(&self) -> Vec<bool> { self.sim.walk.iter().chain(&self.sim.thru).chain(&self.sim.shun).copied().collect() }
 
     /// Whether so wide a body there has the deep under it and no ice, or is where only that leads.
     fn is_out(&self, x: f32, y: f32, r: f32) -> bool {
@@ -145,7 +148,7 @@ impl World {
         if self.lake.sheets.is_empty() { return; }
         self.wade_ends();
         let out = self.is_out(self.player.x, self.player.y, PLAYER_R) || self.mobs.iter().any(|m| !m.gone && m.mode != Mode::Dead && !m.flies() && self.is_out(m.x, m.y, m.girth()));
-        if out != self.lake.out { self.lake.out = out; self.sim.dirty = true; }
+        if out != self.lake.out { self.lake.out = out; self.deep_opens(); }
         let secs = SHARE as f32 * DT;
         let (mut k, mut opens) = (self.lake.turn % SHARE, false);
         self.lake.turn = (self.lake.turn + 1) % SHARE;
@@ -163,9 +166,16 @@ impl World {
             opens |= s.deep && (s.thick > SKIN) != (thick > SKIN);
             k += SHARE;
         }
-        // Whoever goes there finds it out at their next step. Everybody else can wait: all ways are looked at again.
-        if opens { self.sim.dirty = true; }
+        if opens { self.deep_opens(); }
         if self.sim.beat.is_multiple_of(EVERY) { self.ice_bears(); }
+    }
+    /// Feet may go elsewhere on it than they could. That is as high as it was and nothing else stands there, so the ways of all the
+    /// rest need not be looked at again, as `rebuild` does: on the land that takes a third of a step.
+    fn deep_opens(&mut self) {
+        let s = &mut self.sim;
+        if s.dirty || s.walk.len() != self.lake.at.len() { return; }
+        for d in self.lake.sheets.iter().filter(|d| d.deep) { let (i, shut) = (d.tile as usize, !self.lake.out && d.thick <= SKIN); (s.walk[i], s.thru[i], s.shun[i]) = (shut, shut, shut); }
+        s.rev += 1;
     }
     fn sheet_is(&mut self, k: usize, to: Sheet) {
         let shows = |s: &Sheet| ((s.thick * 40.).ceil() as u32, (s.cracked * 12.) as u32);
@@ -198,7 +208,7 @@ impl World {
     fn ice_gives(&mut self, k: usize) {
         let s = self.lake.sheets[k];
         self.sheet_is(k, Sheet { thick: 0., cracked: 0., ..s });
-        self.sim.dirty = true;
+        if s.deep { self.deep_opens(); }
         let tile = s.tile as usize;
         let (x, y) = ((tile as i32 % self.floor.w) as f32 + 0.5, (tile as i32 / self.floor.w) as f32 + 0.5);
         self.emit(Ev::IceBreaks, x, y, (CELLS * CELLS) as f32);

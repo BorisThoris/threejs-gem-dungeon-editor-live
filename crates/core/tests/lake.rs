@@ -155,3 +155,19 @@ fn a_hole_can_be_cut() {
     // In such a frost a new skin is over it soon.
     assert!((0..240).any(|_| { w.step(&Input::default()); !w.frozen_over(POND.0, POND.1) }));
 }
+
+/// The short way round, which only looks at the lake, comes to what a look at everything comes to.
+#[test]
+fn the_ways_over_the_lake_are_those_of_the_whole_land() {
+    let mut w = land();
+    w.step(&Input::default());
+    for (ice, at) in [(0.9, ISLE), (0., ISLE), (0.9, (86., 60.)), (0., (86., 60.))] {
+        put(&mut w, at);
+        w.lab_ice(ice);
+        for _ in 0..3 { w.step(&Input::default()); }
+        let short: Vec<bool> = w.lab_ways();
+        w.lab_relaid();
+        w.step(&Input::default());
+        assert_eq!(short, w.lab_ways(), "ice {ice}, somebody at {at:?}");
+    }
+}
