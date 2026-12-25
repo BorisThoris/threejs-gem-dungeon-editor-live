@@ -42,7 +42,7 @@ pub fn fly(f: &Flakes, n: f32, at: V3, calm: bool, roll: &mut impl FnMut() -> f3
         let rgb = f.rgb.map(|c| (c as f32 * shade).min(255.) as u8);
         let birth = |at: V3, kind: Kind, heat: f32, life: f32, k: f32| Birth { at, v: v.map(|v| v * k), rgb, kind, heat, life };
         let one = if f.how == How::Glowing { birth(from, Kind::Spark, 1., span(0.4, 1.), 1.) }
-            else if hangs { birth(from, Kind::Smoke, 1., span(1.2, 2.6), 1.) }
+            else if hangs { birth(from, Kind::Smoke, 0., span(1.2, 2.6), 1.) }
             // Drops are gone when they have landed: what stays wet is a pool, and the rules' own.
             else if runs { birth(from, if sears(f.of) { Kind::Spark } else { Kind::Crumb }, 1., span(0.45, 0.85), 1.) }
             else if f.how == How::Raised && span(0., 1.) < 0.7 { if span(0., 1.) > dust.max(0.25) { left -= 1; continue; } birth(from, Kind::Smoke, 0., span(0.8, 1.7), 0.6) }

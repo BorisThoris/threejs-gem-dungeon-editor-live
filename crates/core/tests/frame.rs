@@ -343,3 +343,30 @@ fn slabs_that_lie_on_nothing_come_down_and_say_so_first() {
     assert!(w.building.frames.iter().all(|f| f.still) && w.building.falls.is_empty());
     w.audit().unwrap();
 }
+
+/// A push at a roof, from below or from above, is felt by that one bay as a blow is, and passes. A sound roof stands it, however hard.
+#[test]
+fn a_push_at_a_roof_is_felt_there_and_passes() {
+    use gem_core::sum::units;
+    let (mut w, v) = hall();
+    w.lab_frame(v[0]);
+    let tile = 7 * w.floor.w as usize + 9;
+    let share = |w: &World, t: usize| w.roof_shares(9.5, 7.5).into_iter().find(|b| b.0 == t).unwrap().1;
+    let was = (share(&w, tile), share(&w, tile + 1));
+    let own = gem_core::tuning::frame::BAY_WEIGHS;
+    w.roof_pushed(tile, units(own));
+    let down = share(&w, tile) - was.0;
+    assert!(down > 0. && share(&w, tile + 1) == was.1, "{down}, and beside it {} was {}", share(&w, tile + 1), was.1);
+    wait(&mut w, 5.);
+    assert!((share(&w, tile) - was.0).abs() < 0.01, "it has passed: {} was {}", share(&w, tile), was.0);
+    w.roof_pushed(tile, -units(own));
+    assert!((share(&w, tile) - was.0 - down).abs() < 0.01, "up or down is one: {} and {down}", share(&w, tile) - was.0);
+    w.roof_pushed(tile, units(own * 100.));
+    wait(&mut w, 8.);
+    assert!(w.building.fallen.is_empty() && w.building.falls.is_empty(), "{:?}", w.building.fallen);
+    // One that has more on it than it bears for long is not saved by pushing, and nobody pushes at a hole.
+    w.roof_laden(tile, gem_core::frame::Lies::Other, units(own * 40.));
+    wait(&mut w, 8.);
+    assert!(w.building.fallen.contains(&tile));
+    w.roof_pushed(tile, units(own));
+}

@@ -2147,6 +2147,29 @@ pub mod age {
     /// No joint is further open than this by itself: whatever stands has stood until now.
     pub const MOST: f32 = 0.6;
 }
+/// What gets at the walls while somebody is there: see `crate::seeps`.
+pub mod seeps {
+    /// In steps: how often it is looked whether anything has. And in so many looks every wall has its turn with the water.
+    pub const SEEPS_EVERY: u32 = 60;
+    pub const TURNS: u32 = 40;
+    /// From here on a cell of the floor counts as damp, and as frozen over.
+    pub const DAMP_IS: u8 = 96;
+    pub const RIMED: u8 = 128;
+    pub const BLACK: u8 = 128;
+    /// So high over a fire at its foot nothing is left alive in the joints of a wall.
+    pub const SEARS: f32 = 1.;
+    /// No joint is touched for less than this much of it.
+    pub const LEAST: f32 = 0.004;
+    /// In tiles: the highest that damp climbs in anything.
+    pub const HIGHEST: f32 = 1.9;
+    /// So full a root is as thick as it gets, and so dry it has shrunk again. That far into the stone and that far about it looks for a joint, and widens it by so
+    /// much if it lies along all of it.
+    pub const SWOLLEN: f32 = 0.9;
+    pub const SHRUNK: f32 = 0.55;
+    pub const IN: f32 = 0.12;
+    pub const ROOT_AT: f32 = 0.2;
+    pub const WEDGES: f32 = 0.08;
+}
 /// How whoever built a place cut and set its stones: see `crate::bond`. In grains, but for `out`, which is in quarters of one.
 pub mod bond {
     pub struct Way { pub seed: u32, /// How a tile's height is made up of courses; and the one with the heads of doors in it, where a bed lies at `HEAD`.
@@ -2801,6 +2824,8 @@ pub mod snow {
     pub const LOOSE: f32 = 0.3;
     /// So steep a roof lets it go, once it is so deep there and dry.
     pub const STEEP: f32 = 0.6;
+    /// What lies loose has another side up when what was up is so little so: the cosine of it.
+    pub const TURNED: f32 = 0.8;
     pub const SLIDES: f32 = 70.;
     /// So many tiles from the eaves at the most.
     pub const REACHES: usize = 8;
@@ -3057,6 +3082,33 @@ pub mod odd {
 }
 
 /// What flies off what is struck: see `crate::flakes`.
+pub mod billows {
+    /// Tilefuls to a tileful's room as it comes out, and what share of its width it has in the first moment.
+    pub const DENSE: f32 = 0.9;
+    pub const STARTS: f32 = 0.6;
+    /// How much of what is wanting it swells in a second, and how many tiles more whatever is in it.
+    pub const SWELLS: f32 = 14.;
+    pub const SPREADS: f32 = 0.16;
+    /// The air takes its speed, so much of it a second; and how fast it goes up by itself, if it is what rises. Tiles a second.
+    pub const DRAG: f32 = 3.;
+    pub const RISES: f32 = 0.28;
+    pub const KEEPS_OFF: f32 = 2.5;
+    /// Seconds that it keeps all it has; and in which half of it goes after that, as a share of how long its stuff `lasts` in a room.
+    pub const HOLDS: f32 = 0.8;
+    pub const HALF: f32 = 0.31;
+    /// What has just burnt is finer than what has hung there for a while, and the same of it hides so much more; seconds in which that goes.
+    pub const FINE: f32 = 2.6;
+    pub const CLOTS: f32 = 2.5;
+    /// Tilefuls that are too little to hang together.
+    pub const LEAST: f32 = 0.03;
+    /// Up to this age it takes in more of the same, and the most of them there are.
+    pub const JOINS: f32 = 0.5;
+    pub const MOST: usize = 16;
+    /// Nobody has any of it right before their eyes, and beyond the second all of it. Tiles.
+    pub const PARTS: (f32, f32) = (0.4, 1.4);
+    /// How far ahead of the player the smoke of a shot comes out.
+    pub const MOUTH: f32 = 1.4;
+}
 pub mod flakes {
     /// Further from the player than this nobody says it.
     pub const SEEN: f32 = 16.;
@@ -3079,8 +3131,6 @@ pub mod flakes {
     /// The most of it that one tile takes, of a shot and of a bomb: the first is less than makes anybody cough.
     pub const POWDER_EACH: f32 = 0.35;
     pub const BOMB_EACH: f32 = 0.7;
-    /// Grains to a tileful, where it comes out and before it has spread.
-    pub const PUFFS: f32 = 800.;
     /// What a spore cap lets go; and the glass of a lantern, for which the bank has no row.
     pub const SPORES: [u8; 3] = [220, 172, 126];
     pub const PANE: [u8; 3] = [255, 226, 170];
@@ -3230,6 +3280,8 @@ pub mod drifts {
     pub const KICK_RUNS: f32 = 2.8;
     pub const KICK_LOW: f32 = 0.3;
     pub const KICK_SEEN: f32 = 12.;
+    /// So deep has water to stand among it, in full cells, to go into it. A drop wets the dust and dries.
+    pub const WASHES: f32 = 0.2;
 }
 
 /// What ails walls and roofs, and what time has taken off them. The bounds are in `form.rs`.
@@ -3301,8 +3353,15 @@ pub mod picks {
 }
 
 pub mod save {
-    /// A run is kept as it stands, to the last bit. While this is off it is kept as the start of its floor, one line of text:
-    /// it goes on when `nothing_is_forgotten` (`tests/save.rs`) passes with nothing left out. `Game::keeps_all` asks it, and nobody else.
+    /// How hard a run is squeezed when it is written down, 1 to 10. At 3 it is a quarter smaller on an ordinary floor, but on the
+    /// fullest one takes three times as long. See `tests/save.rs`.
+    pub const SQUEEZE: u8 = 1;
+    /// The same of a place that sleeps: it is written once, when somebody has just gone, and there it is worth a seventh of the letters.
+    pub const SQUEEZE_ASLEEP: u8 = 6;
+    /// So many bytes of it are done in each picture.
+    pub const PIECE: usize = 128 << 10;
+    /// A run is kept as it stands, to the last bit. Where this is off it is kept as the start of its floor, one line of text. It may
+    /// be on only while `nothing_is_forgotten` (`tests/save.rs`) passes with nothing left out. `Game::keeps_all` asks it, and nobody else.
     pub const EXACT: bool = false;
 }
 
