@@ -78,6 +78,11 @@ pub(crate) const LEAVES: u32 = 1 << 28;
 const SHIELDS: u32 = 1 << 27;
 /// And flames that are not drawn clear of those on things: the rules' lights, and heaps that burn.
 const UNSEEN: u64 = 1 << 40;
+/// How far over the spot the light of a gathered sun stands.
+const SPOT_UP: f32 = 0.5;
+/// How far a rune that is lit lights the stones round it, and in what.
+const RUNE_FAR: f32 = 2.6;
+const RUNE: V3 = [1.1, 4.2, 5.8];
 /// And of a floor that burns, by its tile.
 const FLOOR: u64 = 1 << 31;
 /// How wide a tongue is that stands in the middle of a floor that burns, how much there is of one at its very rim, and how many tiles may
@@ -310,12 +315,10 @@ impl Scene {
         }
         self.lit = lit;
         // Where the sun is drawn together it is brighter than day.
-        // A light so near to what it falls on is dimmed, or lamps would burn holes in walls: so the spot itself is drawn too.
+        // A light so near to what it falls on is dimmed, or lamps would burn holes in walls: so it stands off a little.
         for b in &w.gathered.beams {
             let (x, y, z) = (b.to.0, b.to.1, b.to.2);
-            self.glow(s, [x, y, z + 0.22], 1.1, [11. * b.much, 9.6 * b.much, 6. * b.much], 0.2);
-            if b.down { self.marks.push(ground(9, x, y, z + 0.03, 0.24, [0.09, 0.13, 1., 0.], [255, 244, 206], 2.6, (0.35 + b.much).min(1.))); }
-            self.marks.push(mark(6, [x, y, z + 0.08], [0.45, 0.45], [0.45, 0.45, 0., 0.], [255, 226, 160], 1.8, b.much.min(1.), 0));
+            self.glow(s, [x, y, z + SPOT_UP], 1.3, [30. * b.much, 26. * b.much, 16.5 * b.much], 0.05);
         }
         if let Some((x, y, h, _)) = w.star_at() { self.glow(s, [x, y, h + s.level.ground_at(x, y)], 14., [3., 2.2, 1.4], 0.6); }
         let k = w.player.blade_heat(w.time);
@@ -567,7 +570,8 @@ impl Scene {
             Puzzle::None => return,
         };
         self.lay(atlas.rect(Sprite::Glyph, a, 0, 0), t.x, t.y, g + if t.on { 0. } else { 0.05 }, Look { glow, ..PLAINLY });
-        if lit { self.marks.push(mark(6, [t.x, t.y, g + 0.35], [1.1, 1.1], [1.1, 1.1, 0., 0.], [120, 220, 255], 1.6, 0.9, 0)); }
+        // The ether in it lights the room like a small lamp.
+        if lit { self.glow(s, [t.x, t.y, g + 0.4], RUNE_FAR, RUNE, 0.1); }
     }
 
     /// Doors on their way up or down, and cracked walls. A door that rests stands with its room.
@@ -601,17 +605,6 @@ impl Scene {
         let far = |p: &[f32; 2]| (p[0] - x) * face.cos() + (p[1] - y) * face.sin();
         let [x, y] = [0.1, 1., 2.4].map(|z| s.level.moved([x, y, g + z])).into_iter().max_by(|a, b| far(a).total_cmp(&far(b))).unwrap();
         self.hang(atlas.rect(Sprite::CrackFace, 0, 0, 0), x, y, g, face, Look { show: 0.3 + 0.7 * near, ..PLAINLY });
-        if !shows { return; }
-        let beat = s.time * 0.5 + i as f32 * 0.31;
-        let k = beat.fract();
-        if k < 0.45 {
-            let r = (k / 0.45 * PI).sin();
-            let n = beat.floor();
-            let (off, h) = ((n * 2.4).sin() * 0.5, g + 1.2 + (n * 1.7).cos() * 0.6);
-            let at = [x + face.cos() * 0.08 - face.sin() * off, y + face.sin() * 0.08 + face.cos() * off, h];
-            self.marks.push(mark(7, at, [9. / 32.; 2], [r * 7., 0., 0., 0.], [150, 200, 255], 2.4, near, 0));
-            self.marks.push(mark(6, [at[0], at[1], g + 1.2], [1.3, 1.3], [1.3, 1.3, 0., 0.], [90, 140, 220], 0.6, near * r, 0));
-        }
     }
 
     /// Every fire near enough that stands on something goes on burning, in sight or not: its light is seen before it is.

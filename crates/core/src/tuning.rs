@@ -975,6 +975,10 @@ pub mod senses {
     /// What a pool leaves when it is gone, and what the frost leaves: seconds until it cannot be seen.
     pub const DAMP_LASTS: f32 = 35.;
     pub const RIME_LASTS: f32 = 9.;
+    /// How far it comes out at the foot of a wall that hides a way, how much faster than from ice, and how near one has to be.
+    pub const SEAM_REACH: f32 = 0.5;
+    pub const SEAM_COLD: f32 = 3.;
+    pub const SEAM_FAR: f32 = 10.;
     /// How far past the ice the frost creeps, in tiles, and seconds it takes to get there.
     pub const RIME_REACH: f32 = 0.8;
     pub const RIME_TAKES: f32 = 3.;

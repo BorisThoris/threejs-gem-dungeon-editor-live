@@ -221,6 +221,36 @@ fn a_flame_leans_to_a_crack_until_it_is_open() {
 }
 
 #[test]
+fn a_wall_that_hides_a_way_draws_the_air_and_freezes_at_its_foot_while_the_lamp_is_low() {
+    let rime = |w: &World, x: f32, y: f32| (-3..=3).flat_map(|a| (-3..=3).map(move |b| (a, b))).map(|(a, b)| w.traces.at(gem_core::traces::Trace::Rime, x + a as f32 * 0.12, y + b as f32 * 0.12)).max().unwrap();
+    let mut n = 0;
+    for mut w in worlds(30) {
+        let Some((i, c, f)) = w.floor.doors.iter().enumerate().find_map(|(i, d)| {
+            let (c, s) = (d.center(), if d.across { (1., 0.) } else { (0., 1.) });
+            let f = [-1., 1.].map(|k| (c.0 + s.0 * k, c.1 + s.1 * k)).into_iter().find(|f| w.floor.tile(f.0, f.1).open())?;
+            (d.kind == DoorKind::Crack && d.open == 0. && !w.door_overgrown(d)).then_some((i, c, f))
+        }) else { continue };
+        let foot = (c.0 + (f.0 - c.0) * 0.6, c.1 + (f.1 - c.1) * 0.6);
+        w.mobs.clear();
+        put(&mut w, f.0, f.1, c);
+        let to = w.draught(f.0, f.1);
+        assert!(to.0 * (c.0 - f.0) + to.1 * (c.1 - f.1) > 0.3, "door {i}: {to:?}");
+        // The lamp up and full: nothing. Down: frost, and with the lamp up again it goes.
+        let mut stand = |w: &mut World, up: bool, s: f32| for _ in 0..(s * 60.) as u32 { (w.player.oil, w.player.lamp_up, w.player.raise, w.player.lives) = (if up { 90. } else { 12. }, up, up as u8 as f32, 9); put(w, f.0, f.1, c); w.step(&Input { aim: Some(w.player.face), ..Default::default() }); };
+        stand(&mut w, true, 2.);
+        assert!(!w.sees_cracks());
+        let bare = rime(&w, foot.0, foot.1);
+        stand(&mut w, false, 3.);
+        assert!(w.sees_cracks());
+        let cold = rime(&w, foot.0, foot.1);
+        assert!(bare < 40 && cold > 90, "door {i} of floor {}: {bare}, then {cold}", w.depth);
+        n += 1;
+        if n == 4 { break; }
+    }
+    assert!(n >= 3, "{n}");
+}
+
+#[test]
 fn what_is_in_a_thing_is_heard_and_comes_out_of_it_once() {
     for kind in ["Statue", "Pillar", "Crate", "Barrel"] {
         let (mut w, at) = World::lab_secret(1, kind);
