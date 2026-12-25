@@ -6,6 +6,8 @@ mod still;
 mod sump;
 mod reliquary;
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use super::*;
 use crate::made::{Lie, Made, Making};
 use crate::tuning::made as own;
@@ -25,10 +27,10 @@ impl Dresser<'_> {
         let mut rooms: Vec<usize> = (0..self.p.f.rooms.len()).filter(|&r| self.kind(r) == Normal && self.p.nodes[r].dist >= own::FROM && Some(r) != lair && self.floor(r).len() >= own::ROOMY && self.beds(r).len() > 1).collect();
         self.rng.shuffle(&mut rooms);
         // Where the ground is most like something, somebody will have made something of it; what goes in fewest places has first pick.
-        let like = |r: usize| Made::ALL.iter().map(|m| self.p.f.nature_suits(r, crate::nature::made_wants(*m)) * (1. + 2. * m.rare())).fold(0., f32::max);
+        let like = |r: usize| Made::ALL.iter().map(|m| self.p.f.nature_suits(r, crate::nature::made_wants(*m)) * (1. + 2. * m.rare())).fold(0., Alike::larger);
         let mut likes: Vec<(f32, usize)> = rooms.iter().map(|&r| (like(r), r)).collect();
         for l in &mut likes { l.0 += self.rng.unit() * crate::tuning::nature::PLAIN; }
-        likes.sort_by(|a, b| b.0.total_cmp(&a.0));
+        likes.sort_by(|a, b| b.0.against(&a.0));
         rooms = likes.into_iter().map(|l| l.1).collect();
         // Water that is there already is as much in the way of dry feet as anything put down now.
         let trap = self.trap.clone();
@@ -39,7 +41,7 @@ impl Dresser<'_> {
             let mut order: Vec<(f32, Made)> = vec![];
             for m in crate::plans::may() { if self.p.f.made.iter().all(|o| o.what != m) { let die = if crate::plans::of(m).is_some() { self.own_die(r, m) } else { self.rng.unit() }; order.push((die + if m.suits(biome) { 0.45 } else { 0. } + m.rare(), m)); } }
             for o in &mut order { o.0 += self.p.f.nature_suits(r, crate::nature::made_wants(o.1)) * crate::tuning::nature::FILLS; }
-            order.sort_by(|a, b| b.0.total_cmp(&a.0));
+            order.sort_by(|a, b| b.0.against(&a.0));
             for (_, what) in order {
                 let dice = self.rng.clone();
                 if let Some((lies, smith)) = self.attempt(|s| s.fill(r, what).filter(|_| s.served(r))) { self.p.f.made.push(Making { what, room: r, lies, smith }); break; }
@@ -69,13 +71,13 @@ impl Dresser<'_> {
     /// Sleepers: which spawn each is, and where it lies.
     fn beds(&self, r: usize) -> Vec<(usize, At)> { self.p.f.spawns.iter().enumerate().filter(|(_, m)| m.room == r && m.kind == MobKind::Bonehand).map(|(i, m)| (i, (m.x as i32, m.y as i32))).collect() }
     /// How far a tile is from the nearest sleeper.
-    fn abed(&self, r: usize, x: i32, y: i32) -> f32 { self.beds(r).iter().map(|b| apart(b.1, (x, y))).fold(99., f32::min) }
-    fn nearest_bed(&self, r: usize, at: At) -> Option<usize> { self.beds(r).into_iter().min_by(|a, b| apart(a.1, at).total_cmp(&apart(b.1, at))).map(|b| b.0) }
+    fn abed(&self, r: usize, x: i32, y: i32) -> f32 { self.beds(r).iter().map(|b| apart(b.1, (x, y))).fold(99., Alike::smaller) }
+    fn nearest_bed(&self, r: usize, at: At) -> Option<usize> { self.beds(r).into_iter().min_by(|a, b| apart(a.1, at).against(&apart(b.1, at))).map(|b| b.0) }
     /// Free floor at least `door` tiles from any door, best first.
     fn spots(&mut self, r: usize, door: i32, score: impl Fn(&Self, i32, i32) -> f32) -> Vec<At> {
         let mut all: Vec<(f32, At)> = vec![];
         for (x, y) in self.floor(r) { if self.free(r, x, y) && self.door2(r, x, y) >= door * door { let s = score(self, x, y) + self.rng.unit(); all.push((s, (x, y))); } }
-        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        all.sort_by(|a, b| b.0.against(&a.0));
         all.into_iter().map(|a| a.1).take(40).collect()
     }
     /// Puts a thing down and says which it is. All of it leaves room to run past.
@@ -167,9 +169,9 @@ impl Dresser<'_> {
             let from = (x + dx, y + dy);
             let leak = s.lie(r, Stuff::Oil, own::LEAK, from, None)?;
             // The floor falls towards whoever lies nearest.
-            let bed = s.beds(r).into_iter().map(|b| b.1).min_by(|a, b| apart(*a, from).total_cmp(&apart(*b, from)))?;
+            let bed = s.beds(r).into_iter().map(|b| b.1).min_by(|a, b| apart(*a, from).against(&apart(*b, from)))?;
             // As far that way as it will lie.
-            let run = [3., 2.4, 1.8, 1.2].into_iter().find_map(|far| { let k = far / apart(bed, from).max(far); s.lie(r, Stuff::Oil, own::RUN, (from.0 + ((bed.0 - from.0) as f32 * k).round() as i32, from.1 + ((bed.1 - from.1) as f32 * k).round() as i32), None) });
+            let run = [3., 2.4, 1.8, 1.2].into_iter().find_map(|far| { let k = far / apart(bed, from).larger(far); s.lie(r, Stuff::Oil, own::RUN, (from.0 + ((bed.0 - from.0) as f32 * k).round() as i32, from.1 + ((bed.1 - from.1) as f32 * k).round() as i32), None) });
             let to = run.map_or(from, |l| (l.x as i32, l.y as i32));
             // A fire a push away from that, and not so near as to need no push.
             let near = |t: At| (2. ..4.5).contains(&apart(t, to)) && apart(t, from) > 2.;
@@ -180,7 +182,7 @@ impl Dresser<'_> {
             };
             s.p.f.things[fire].on = true;
             let trail = s.lie(r, Stuff::Oil, own::TRAIL, ((to.0 + at.0).div_euclid(2), (to.1 + at.1).div_euclid(2)), None);
-            let at = s.spots(r, 3, |s, x, y| s.walls_by(x, y) as f32 * 2. + apart((x, y), from).min(6.) - s.door2(r, x, y) as f32 * 0.03);
+            let at = s.spots(r, 3, |s, x, y| s.walls_by(x, y) as f32 * 2. + apart((x, y), from).smaller(6.) - s.door2(r, x, y) as f32 * 0.03);
             s.stand_at(r, Tub, at)?;
             Some((std::iter::once(leak).chain(run).chain(trail).collect(), None))
         }))
@@ -252,7 +254,7 @@ impl Dresser<'_> {
     fn gated(&mut self, r: usize, stuff: Stuff, with: ThingKind) -> Filled {
         // In a room with aisles or stacks the ground sinks only where there is breadth for it, and what comes out has to find its way there.
         let far = self.to_low(r);
-        let walls = self.spots(r, 5, |s, x, y| if s.walls_by(x, y) == 1 { 6. } else { -20. } - (s.abed(r, x, y) - 3.).abs() - (far[s.at(x, y)] as f32 - 4.).max(0.) * 2.);
+        let walls = self.spots(r, 5, |s, x, y| if s.walls_by(x, y) == 1 { 6. } else { -20. } - (s.abed(r, x, y) - 3.).abs() - (far[s.at(x, y)] as f32 - 4.).larger(0.) * 2.);
         walls.into_iter().find_map(|(x, y)| self.attempt(|s| {
             let (dx, dy) = s.off_wall(x, y)?;
             let side = DIRS.iter().position(|d| *d == (dx, dy))?;
@@ -293,7 +295,7 @@ impl Dresser<'_> {
 
     /// Blood and what bled it, fungus on that, and caps about it. Who comes to it is `World::appetite_people`.
     fn rot(&mut self, r: usize) -> Filled {
-        let spots = self.spots(r, 4, |s, x, y| s.abed(r, x, y).min(4.) - s.walls_by(x, y) as f32);
+        let spots = self.spots(r, 4, |s, x, y| s.abed(r, x, y).smaller(4.) - s.walls_by(x, y) as f32);
         spots.into_iter().find_map(|at| self.attempt(|s| {
             let bed = s.grow(r, Stuff::Fungus, own::FUNGUS, at)?;
             let blood = s.lie(r, Stuff::Blood, own::BLOOD * 0.6, at, None)?;
@@ -308,6 +310,6 @@ impl Dresser<'_> {
 
     /// Away from the one wall that is beside it.
     fn off_wall(&self, x: i32, y: i32) -> Option<At> { DIRS.into_iter().find(|d| self.wall(x - d.0, y - d.1) && !self.wall(x + d.0, y + d.1)) }
-    fn turn(&mut self, i: usize, d: At) { self.p.f.things[i].face = (d.1 as f32).atan2(d.0 as f32); }
+    fn turn(&mut self, i: usize, d: At) { self.p.f.things[i].face = (d.1 as f32).arctangent2(d.0 as f32); }
 }
-fn apart(a: At, b: At) -> f32 { ((a.0 - b.0) as f32).hypot((a.1 - b.1) as f32) }
+fn apart(a: At, b: At) -> f32 { ((a.0 - b.0) as f32).hypotenuse((a.1 - b.1) as f32) }

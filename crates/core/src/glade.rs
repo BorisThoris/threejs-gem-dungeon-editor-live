@@ -1,6 +1,7 @@
 //! A piece of open ground to try the weather, plants and animals on: a dell with a pond, a shed with a roof on it, and nothing
 //! over the rest. Only for the lab; the place people walk about in is drawn elsewhere.
 
+use gem_matter::same::Same;
 use crate::map::*;
 use crate::sky::Weather;
 use crate::state::*;
@@ -20,10 +21,10 @@ impl Floor {
         let mut f = blank(seed, 0, n, n, vec![room]);
         (f.over, f.soil) = (vec![0.; f.tiles.len()], vec![Soil::Meadow; f.tiles.len()]);
         (f.start, f.exit, f.toll) = (STAND, STAND, 0);
-        let away = |x: i32, y: i32, p: (f32, f32)| (x as f32 + 0.5 - p.0).hypot(y as f32 + 0.5 - p.1);
+        let away = |x: i32, y: i32, p: (f32, f32)| (x as f32 + 0.5 - p.0).hypotenuse(y as f32 + 0.5 - p.1);
         for y in 2..n - 2 { for x in 2..n - 2 {
             let i = (y * n + x) as usize;
-            f.tiles[i] = if away(x, y, POND) < 4.2 + (x as f32 * 1.3).sin() * 0.7 { Tile::Water } else { Tile::Floor };
+            f.tiles[i] = if away(x, y, POND) < 4.2 + (x as f32 * 1.3).sine() * 0.7 { Tile::Water } else { Tile::Floor };
             f.room_at[i] = 0;
         } }
         // The shed: walls on three sides.
@@ -44,7 +45,7 @@ impl Floor {
     /// The same with a wood round it.
     pub fn grove(seed: u32) -> Floor {
         let mut f = Floor::glade(seed);
-        f.plant(seed, 0.3, |x, y| { let d = (x - STAND.0).hypot(y - STAND.1); if d < 6. { 0. } else { Floor::woods(seed)(x, y) } });
+        f.plant(seed, 0.3, |x, y| { let d = (x - STAND.0).hypotenuse(y - STAND.1); if d < 6. { 0. } else { Floor::woods(seed)(x, y) } });
         f
     }
 }

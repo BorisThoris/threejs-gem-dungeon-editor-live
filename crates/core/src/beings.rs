@@ -3,6 +3,8 @@
 //! runs on oil, what takes in stone, what is made of whatever it crossed), and never which of them it is. How they hunt is
 //! `mobs::bonehand` and `minds`, like everybody else on two legs or none.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::{Body, Cut, Skin};
 use crate::map::*;
 use crate::nav::{self, clear};
@@ -85,12 +87,12 @@ fn dyed(was: &gem_matter::Slot, into: Stuff) -> [u8; 3] {
     let k = (light(was.rgb) / 80.).clamp(0.45, 1.5) * (95. / light(flow.rgb)).clamp(0.8, 2.);
     // Frozen, it is white all through.
     let k = if thaws(into).is_some() { 0.6 + 0.5 * k } else { k };
-    flow.rgb.map(|c| (c as f32 * k).min(255.) as u8)
+    flow.rgb.map(|c| (c as f32 * k).smaller(255.) as u8)
 }
 /// Changes up to `n` grains of what `from` says into another stuff, those lowest down first.
 fn steep(b: &mut Body, p: &Plan, high: impl Fn(usize) -> f32, n: usize, into: Stuff, from: impl Fn(Stuff) -> bool) -> usize {
     let mut of: Vec<(f32, usize)> = (0..p.slots.len()).filter(|i| b.skin[*i].held && b.skin[*i].stuff != into && from(b.skin[*i].stuff)).map(|i| (high(i), i)).collect();
-    if of.len() > n { of.select_nth_unstable_by(n, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))); of.truncate(n); }
+    if of.len() > n { of.select_nth_unstable_by(n, |a, b| a.0.against(&b.0).then(a.1.cmp(&b.1))); of.truncate(n); }
     for (_, i) in &of { b.becomes(*i, into, dyed(&p.slots[*i], into)); }
     of.len()
 }
@@ -107,7 +109,7 @@ impl World {
     /// Says whether it has seen to itself, and the common mind may rest.
     pub(crate) fn being_acts(&mut self, m: &mut Mob, d: f32, dir: f32, speed: f32) -> bool {
         let Some(n) = nature(m.kind) else { return false };
-        if m.mode == Mode::Chase { m.v += (m.x - m.px).hypot(m.y - m.py).max(if m.moving { speed * DT } else { 0. }); if m.v > n.stride { m.v = 0.; self.being_says(m, TREADS); } }
+        if m.mode == Mode::Chase { m.v += (m.x - m.px).hypotenuse(m.y - m.py).larger(if m.moving { speed * DT } else { 0. }); if m.v > n.stride { m.v = 0.; self.being_says(m, TREADS); } }
         if let Some(did) = self.change_acts(m, d, dir, speed) { return did; }
         match m.mode {
             // Awake and at its post, it sees what is in front of it.
@@ -129,17 +131,17 @@ impl World {
     /// The limb it misses most, and how much of that is left.
     fn being_lacks(&self, m: &Mob) -> Option<(Zone, f32)> {
         if m.body.skin.is_empty() { return None; }
-        [Zone::LegL, Zone::LegR, Zone::ArmL, Zone::ArmR, Zone::Head].into_iter().chain(anatomy(m.figure()).shams.map(|_| Zone::Torso)).map(|z| (z, m.body.share(z))).filter(|z| z.1 < MISSES).min_by(|a, b| a.1.total_cmp(&b.1))
+        [Zone::LegL, Zone::LegR, Zone::ArmL, Zone::ArmR, Zone::Head].into_iter().chain(anatomy(m.figure()).shams.map(|_| Zone::Torso)).map(|z| (z, m.body.share(z))).filter(|z| z.1 < MISSES).min_by(|a, b| a.1.against(&b.1))
     }
     /// Short of a limb, and with a heap of what it is made of in sight, it goes there first.
     fn being_seeks(&mut self, m: &mut Mob, d: f32, speed: f32) -> bool {
         let (Some(stuff), Some((_, left))) = (anatomy(m.figure()).mends, self.being_lacks(m)) else { return false };
         // Not with somebody at its throat, while it has a fist to hit them with.
         if d < m.reaches(m.best()).near && !(m.disarmed() && left < 0.1) { return false; }
-        let far = |t: &Thing| (t.x - m.x).hypot(t.y - m.y);
-        let heap = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && far(t) < HEAP_SEEN && heap_of(t.kind) == Some(stuff) && clear(&self.floor, m.x, m.y, t.x, t.y, false)).min_by(|a, b| far(a.1).total_cmp(&far(b.1))).map(|(i, t)| (i, (t.x, t.y), far(t)));
+        let far = |t: &Thing| (t.x - m.x).hypotenuse(t.y - m.y);
+        let heap = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && far(t) < HEAP_SEEN && heap_of(t.kind) == Some(stuff) && clear(&self.floor, m.x, m.y, t.x, t.y, false)).min_by(|a, b| far(a.1).against(&far(b.1))).map(|(i, t)| (i, (t.x, t.y), far(t)));
         let Some((i, to, far)) = heap else { return false };
-        if far < HEAP_REACH { m.wits.wants = Some(i); m.face = (to.1 - m.y).atan2(to.0 - m.x); m.set(Mode::Kneel); self.being_says(m, OWN); return true; }
+        if far < HEAP_REACH { m.wits.wants = Some(i); m.face = (to.1 - m.y).arctangent2(to.0 - m.x); m.set(Mode::Kneel); self.being_says(m, OWN); return true; }
         self.errand(m, to, speed)
     }
     /// What lies about goes into the gap, grain by grain, and what that leaves open is made up out of the heap. Then the heap
@@ -147,7 +149,7 @@ impl World {
     fn being_rebuilds(&mut self, m: &mut Mob) {
         let (Some(stuff), Some((zone, _)), Some(i)) = (anatomy(m.figure()).mends, self.being_lacks(m), m.wits.wants.take()) else { return };
         let t = &self.floor.things[i];
-        if t.gone || (t.x - m.x).hypot(t.y - m.y) > HEAP_REACH + 0.4 { return; }
+        if t.gone || (t.x - m.x).hypotenuse(t.y - m.y) > HEAP_REACH + 0.4 { return; }
         // Furniture is broken up, and what was in it is on the floor.
         let heap = crate::props::stance(&self.floor.things[i]).map(|s| s.0);
         if heap.is_some() { self.smash(i); } else { self.floor.things[i].gone = true; }
@@ -157,10 +159,10 @@ impl World {
         let mut k = 0;
         while k < self.grains.len() && of.len() < need {
             let g = self.grains[k];
-            if g.mind != crate::ether::Mind::Lie || g.stuff != stuff || g.pinned || (g.x - m.x).hypot(g.y - m.y) > HEAP_REACH { k += 1; continue; }
+            if g.mind != crate::ether::Mind::Lie || g.stuff != stuff || g.pinned || (g.x - m.x).hypotenuse(g.y - m.y) > HEAP_REACH { k += 1; continue; }
             self.lift(k);
             self.grains.swap_remove(k);
-            of.push(Skin { rgb: g.rgb, stuff, held: true, heat: (g.heat * 255.) as u8, glow: 0, frail: 0, worth: g.worth.max(0.) });
+            of.push(Skin { rgb: g.rgb, stuff, held: true, heat: (g.heat * 255.) as u8, glow: 0, frail: 0, worth: g.worth.larger(0.) });
         }
         // Lighter than what it was: it can be seen which limb is new. Broken furniture keeps its own colour.
         let own: Vec<[u8; 3]> = heap.map_or(vec![], |f| plan(f).slots.iter().filter(|s| s.stuff == stuff).map(|s| s.rgb).collect());
@@ -168,10 +170,10 @@ impl World {
             let r = (of.len() as u32).wrapping_mul(0x9e37_79b1) >> 16;
             let k = 0.8 + 0.35 * r as f32 / 65536.;
             let rgb = if own.is_empty() { [158., 150., 136.] } else { own[r as usize % own.len()].map(|c| c as f32 * 1.2) };
-            of.push(Skin { rgb: rgb.map(|c: f32| (c * k).min(255.) as u8), stuff, held: true, heat: 0, glow: 0, frail: 0, worth: 0. });
+            of.push(Skin { rgb: rgb.map(|c: f32| (c * k).smaller(255.) as u8), stuff, held: true, heat: 0, glow: 0, frail: 0, worth: 0. });
         }
         m.body.graft(p, zone, of);
-        m.hp = (m.hp + (m.max_hp / 4).max(1)).min(m.max_hp);
+        m.hp = (m.hp + (m.max_hp / 4).max(1)).smaller(m.max_hp);
         self.events.push(Event { kind: Ev::Knit, x: m.x, y: m.y, h: m.h + 0.6, n: m.id as f32, cells: need as u64, mob: Some(m.kind) });
     }
 
@@ -185,7 +187,7 @@ impl World {
         // What is over the edge is what it meets, and iron if nothing is.
         let edge = self.blade_is();
         if let (Cut::Blade { .. }, Some(s)) = (cut, m.sap()) && meet(s, edge) == Some((Meet::Eat, true)) {
-            if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(EATS_EDGE); }
+            if let Some(e) = &mut self.sim.edge { e.1 = e.1.larger(EATS_EDGE); }
             self.came(s, edge, m.x, m.y);
         }
         false
@@ -224,7 +226,7 @@ impl World {
         }
         // What neither had room for.
         let at = self.within(m.x, m.y);
-        for (k, s) in halves.iter().flatten().chain(&stuck).enumerate() { let a = k as f32 * 2.4; self.free(s.loose(at.0, at.1, 0.4, (a.cos() * 0.9 + way.0, a.sin() * 0.9 + way.1, 1.2), false)); }
+        for (k, s) in halves.iter().flatten().chain(&stuck).enumerate() { let a = k as f32 * 2.4; self.free(s.loose(at.0, at.1, 0.4, (a.cosine() * 0.9 + way.0, a.sine() * 0.9 + way.1, 1.2), false)); }
         self.being_says(m, OWN);
         (m.gone, m.hp, m.body.leak) = (true, 0, 0.);
         m.set(Mode::Dead);
@@ -235,7 +237,7 @@ impl World {
     /// A charge comes down here. What stands in the wet is `arc`'s to see to; this is whoever it goes through by themselves.
     pub(crate) fn being_charged(&mut self, x: f32, y: f32) {
         let mut mobs = std::mem::take(&mut self.mobs);
-        for m in mobs.iter_mut().filter(|m| made(m.kind) && m.fightable() && m.h < 0.4 && (m.x - x).hypot(m.y - y) < 0.6) {
+        for m in mobs.iter_mut().filter(|m| made(m.kind) && m.fightable() && m.h < 0.4 && (m.x - x).hypotenuse(m.y - y) < 0.6) {
             if self.prism_feeds(m, crate::tuning::ether::ETHER_SHOT) { break; }
             if self.wades(m.x, m.y) || self.pools.at(m.x, m.y).is_some_and(|(s, _)| carries(s)) { continue; }
             if m.wired() { self.emit(Ev::Arc, m.x, m.y, 1.); self.wound(m, crate::tuning::wet::ARC_IRON, m.face, 0., Cut::None); }
@@ -248,7 +250,7 @@ impl World {
     pub(crate) fn being_shorts(&mut self, m: &mut Mob) { let s = anatomy(m.figure()).shorts; if s > 0. && m.mode != Mode::Dead { self.being_stops(m, s); } }
     fn being_stops(&mut self, m: &mut Mob, secs: f32) {
         if self.time >= m.wits.still_until { self.being_says(m, OWN); }
-        m.wits.still_until = m.wits.still_until.max(self.time + secs);
+        m.wits.still_until = m.wits.still_until.larger(self.time + secs);
         // The blow it was at has to be drawn back for again.
         if matches!(m.mode, Mode::Windup | Mode::Attack) { m.mode = Mode::Windup; m.t = 0.; }
     }
@@ -262,7 +264,7 @@ impl World {
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| made(m.kind) && !m.gone && m.mode != Mode::Dead && beat.wrapping_add(m.id * 3).is_multiple_of(EVERY)) {
             let a = anatomy(m.figure());
-            let cold = m.h < 0.4 && !m.burning() && (cold.iter().any(|c| (c.0 - m.x).hypot(c.1 - m.y) < c.2) || self.pools.at(m.x, m.y).is_some_and(|(s, _)| thaws(s).is_some()));
+            let cold = m.h < 0.4 && !m.burning() && (cold.iter().any(|c| (c.0 - m.x).hypotenuse(c.1 - m.y) < c.2) || self.pools.at(m.x, m.y).is_some_and(|(s, _)| thaws(s).is_some()));
             if a.runs_on > 0. { self.being_runs(m, cold); }
             if a.drinks && m.mode != Mode::Dead { self.being_drinks(m, cold); }
             if m.mode != Mode::Dead { self.change_step(m, cold); }
@@ -281,9 +283,9 @@ impl World {
             if m.mode == Mode::Dead { return; }
         } else if m.body.leak < 1. && m.body.spent > 0. && m.h < 0.4 && !self.kept(m.x, m.y) {
             let got = self.pools.drain(m.x as i32, m.y as i32, LAPS * secs, |s| s == stuff);
-            m.body.spent = (m.body.spent - got / crate::tuning::wet::DROP).max(0.);
+            m.body.spent = (m.body.spent - got / crate::tuning::wet::DROP).larger(0.);
         }
-        m.wits.chill = if cold { m.wits.chill + secs } else { (m.wits.chill - secs).max(0.) };
+        m.wits.chill = if cold { m.wits.chill + secs } else { (m.wits.chill - secs).larger(0.) };
         if m.wits.chill > SEIZES { m.wits.chill = SEIZES; self.being_stops(m, SEIZED); }
     }
     /// One that is made of what it crosses. It goes in from the feet up, and so does the cold.
@@ -325,7 +327,7 @@ impl World {
         let stiff = icy as f32 > all as f32 * STIFF;
         if stiff && !m.wits.stiff { self.emit(Ev::Freeze, m.x, m.y, icy as f32); }
         m.wits.stiff = stiff;
-        if stiff { m.wits.still_until = m.wits.still_until.max(self.time + EVERY as f32 * DT * 2.); if matches!(m.mode, Mode::Windup | Mode::Attack) { m.set(Mode::Chase); } }
+        if stiff { m.wits.still_until = m.wits.still_until.larger(self.time + EVERY as f32 * DT * 2.); if matches!(m.mode, Mode::Windup | Mode::Attack) { m.set(Mode::Chase); } }
     }
 
     // ------------------------------------------------------------ where they are found
@@ -364,12 +366,12 @@ impl World {
         for y in r.y..r.y + r.h { for x in r.x..r.x + r.w {
             let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
             let i = f.idx(cx, cy);
-            let far = |p: &(f32, f32)| (p.0 - cx).hypot(p.1 - cy);
+            let far = |p: &(f32, f32)| (p.0 - cx).hypotenuse(p.1 - cy);
             if f.room_at[i] != id as i16 || f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || walk[i] == u16::MAX || far(&start) < 6. || doors.iter().any(|d| far(d) < 2.4) || clear(f, start.0, start.1, cx, cy, false) || nav::bumps(f, cx, cy, 0.45, &solid) { continue; }
             if f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i) || f.spawns.iter().any(|s| far(&(s.x, s.y)) < 1.) { continue; }
             if anatomy(crate::ether::figure(kind)).roots.is_some() && !crate::changes::briar::may_stand(f, cx, cy) { continue; }
             // One that mends likes to lie by what it mends with.
-            let near = f.things.iter().filter(|t| wants.is_some() && heap_of(t.kind) == wants).map(|t| far(&(t.x, t.y))).fold(9., f32::min);
+            let near = f.things.iter().filter(|t| wants.is_some() && heap_of(t.kind) == wants).map(|t| far(&(t.x, t.y))).fold(9., Alike::smaller);
             let score = rng.unit() * 3. - if wants.is_some() { near } else { 0. };
             if best.is_none_or(|b| score > b.2) { best = Some((cx, cy, score)); }
         } }

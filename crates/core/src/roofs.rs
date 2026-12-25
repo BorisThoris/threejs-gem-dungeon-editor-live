@@ -3,6 +3,8 @@
 //! below, off a steep one it goes all at once, and whatever holds the roof up bears it (`frame`). Where a slab comes down in the
 //! open there is a hole to the sky after that, and what lay on it lies on the floor.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::Grain;
 use crate::map::*;
 use crate::snow::{Flakes, after, whim, whole};
@@ -22,7 +24,7 @@ impl Roof {
     pub fn deep(&self) -> u32 { self.on.iter().map(|f| f.deep as u32).sum() }
     /// So much more on it, as evenly as there is room for. Says what there was none for.
     fn fill(&mut self, mut much: u32) -> u32 {
-        for (k, c) in self.on.iter_mut().enumerate() { let more = (much / (N - k) as u32).min(255 - c.deep as u32); (c.deep, much) = (c.deep + more as u8, much - more); }
+        for (k, c) in self.on.iter_mut().enumerate() { let more = (much / (N - k) as u32).smaller(255 - c.deep as u32); (c.deep, much) = (c.deep + more as u8, much - more); }
         much
     }
     /// So much less on it.
@@ -33,7 +35,7 @@ impl Roof {
         self
     }
     /// Loose snow is ice with much air in it.
-    fn weighs(&self) -> i32 { units(self.on.iter().map(|f| f.deep as f32 / FULL * HIGH * (LOOSE + (1. - LOOSE) * 0.5 * f.packed as f32 / 255.)).sum::<f32>() / N as f32 * Stuff::Ice.weighs() / GRAIN.powi(3)) }
+    fn weighs(&self) -> i32 { units(self.on.iter().map(|f| f.deep as f32 / FULL * HIGH * (LOOSE + (1. - LOOSE) * 0.5 * f.packed as f32 / 255.)).sum::<f32>() / N as f32 * Stuff::Ice.weighs() / GRAIN.raised(3)) }
 }
 /// All of them that have any, by tile.
 #[derive(Clone, Default)]
@@ -159,7 +161,7 @@ impl World {
                 let under: Vec<usize> = (0..CELLS * CELLS).filter_map(|k| self.snow.cell_in(tx + ((k % CELLS) as f32 + 0.5) / CELLS as f32, ty + ((k / CELLS) as f32 + 0.5) / CELLS as f32)).collect();
                 // Most of it is one lump that lies where it falls; the rest is thrown about by that.
                 let (open, high) = (f.tiles[tile].open(), from - f.ground[tile]);
-                let crumbs = if open && !under.is_empty() { (much / 4 / CRUMB as u32).min(FLUNG) } else { 0 };
+                let crumbs = if open && !under.is_empty() { (much / 4 / CRUMB as u32).smaller(FLUNG) } else { 0 };
                 for k in 0..crumbs {
                     let c = under[k as usize % under.len()];
                     let ((cx, cy), a, b) = (self.pools.spot(c as u32), whim(c, k as usize), whim(c, k as usize + 977));

@@ -2,6 +2,8 @@
 //! has visibly come of it: who ate, who ran, what grew. It asks nothing of the rules and changes nothing, so it can be held
 //! against any version of them. What only comes because a player is there, or stays too long, does not count.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::map::*;
 use crate::state::*;
 use std::collections::BTreeMap;
@@ -58,7 +60,7 @@ impl Watch {
             if m.mode != o.mode && o.mode != Mode::Dead { match (o.mode, m.mode) { (_, Mode::Sleep) => saw(m.room, Seen::Sleeps, k), (Mode::Sleep, n) if n != Mode::Dead => saw(m.room, Seen::Wakes, k), _ => {} } }
             // A room is come into when it is stood in: passages are nobody's.
             if m.mode != Mode::Dead && m.room >= 0 && o.room != m.room { if o.room >= 0 && !o.born { saw(m.room, Seen::Comes, k); } o.room = m.room; }
-            let fast = (m.x - o.x).hypot(m.y - o.y) * 60. > 3.;
+            let fast = (m.x - o.x).hypotenuse(m.y - o.y) * 60. > 3.;
             let ran = o.runs;
             o.runs = if fast && m.mode != Mode::Dead { o.runs + 1. / 60. } else { 0. };
             if ran < 0.5 && o.runs >= 0.5 { saw(m.room, Seen::Runs, k); }
@@ -75,7 +77,7 @@ impl Watch {
         for (r, (n, o)) in now.iter().zip(&mut self.lay).enumerate() {
             // Two full cells, and a tenth of what there was: enough for an eye to see.
             for (new, old, more, less) in [(n.grown, &mut o.grown, Seen::Spreads, Seen::Withers), (n.wet, &mut o.wet, Seen::Floods, Seen::Dries)] {
-                let step = (*old * 0.1).max(2.);
+                let step = (*old * 0.1).larger(2.);
                 if first { *old = new; } else if new > *old + step { saw(r as i32, more, None); *old = new; } else if new < *old - step { saw(r as i32, less, None); *old = new; }
             }
             if n.fire && !o.fire { saw(r as i32, Seen::Burns, None); }

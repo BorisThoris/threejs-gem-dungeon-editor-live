@@ -6,6 +6,8 @@
 //! Only cells with somewhere to go are looked at. The rest are asleep and cost nothing here: whoever puts something in a cell
 //! wakes it, and so does the round that dries them (`wet_step`), for what was in its way may be gone.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::Mind;
 use crate::map::*;
 use crate::state::*;
@@ -115,7 +117,7 @@ fn falls(f: &Floor, shut: &[bool], still: &[usize], drinks: &[usize]) -> Vec<u8>
     let open = |i: usize| f.tiles[i].open() && !shut[i];
     let mut q: Vec<(usize, u8)> = vec![];
     for i in (0..n).filter(|&i| open(i) && f.tiles[i] != Tile::Water) {
-        let down = (0..4).filter(|&d| open(next(i, d)) && f.ground[next(i, d)] < f.ground[i] - 0.01).min_by(|a, b| f.ground[next(i, *a)].total_cmp(&f.ground[next(i, *b)]));
+        let down = (0..4).filter(|&d| open(next(i, d)) && f.ground[next(i, d)] < f.ground[i] - 0.01).min_by(|a, b| f.ground[next(i, *a)].against(&f.ground[next(i, *b)]));
         if let Some(d) = down { to[i] = d as u8; q.push((i, 1)); } else if drinks.contains(&i) { q.push((i, 1)); }
     }
     let mut k = 0;
@@ -178,7 +180,7 @@ impl World {
         self.flow_look();
         let from = self.pools.cell(x, y);
         if self.pools.run.shut[self.pools.tile_of(from)] { return much; }
-        let far = |c: u32| { let (dx, dy) = ((c as i32 % w - from as i32 % w) as f32, (c as i32 / w - from as i32 / w) as f32); dx.hypot(dy) + 1.6 * crate::wet::whim(c) };
+        let far = |c: u32| { let (dx, dy) = ((c as i32 % w - from as i32 % w) as f32, (c as i32 / w - from as i32 / w) as f32); dx.hypotenuse(dy) + 1.6 * crate::wet::whim(c) };
         let mut seen = std::mem::take(&mut self.pools.run.seen);
         if seen.len() != (w * h) as usize { seen = vec![0; (w * h) as usize]; }
         self.pools.run.stamp += 1;
@@ -187,10 +189,10 @@ impl World {
         let (mut left, mut edge, mut been) = (much, vec![(0f32, from)], 1);
         // Nearest first, so it spreads round; walls turn it, doors do not.
         while left > REST && been < REACHES {
-            let Some(k) = (0..edge.len()).min_by(|a, b| edge[*a].0.total_cmp(&edge[*b].0)) else { break };
+            let Some(k) = (0..edge.len()).min_by(|a, b| edge[*a].0.against(&edge[*b].0)) else { break };
             let (_, at) = edge.swap_remove(k);
             // What heaps comes a full cell deep to each, and slides from there.
-            left -= self.flow_enter(at, stuff, if rests(stuff).is_some() { left.min(flow.stands).min(most - self.pools.heaped_in(at)).max(0.) } else { left });
+            left -= self.flow_enter(at, stuff, if rests(stuff).is_some() { left.smaller(flow.stands).smaller(most - self.pools.heaped_in(at)).larger(0.) } else { left });
             for d in 0..4 {
                 let Some(n) = self.pools.beside(at, d) else { continue };
                 let t = self.pools.tile_of(n);
@@ -207,7 +209,7 @@ impl World {
     pub(crate) fn flow_enter(&mut self, at: u32, s: Stuff, much: f32) -> f32 {
         let Some(flow) = s.row().flow else { return 0. };
         let stands = if rests(s).is_some() { self.heap_room(at) } else { flow.stands };
-        let whole = stands.min(much);
+        let whole = stands.smaller(much);
         let Some(i) = self.pools.place(at) else {
             if whole < 1e-4 || !self.pools.put(at, s, whole) { return 0. }
             // What lies beside it may want to spread over it.
@@ -221,7 +223,7 @@ impl World {
         // Each is spent on the other.
         let cures = |o: Stuff| matches!(meet(s, o), Some((Meet::Cure, _)));
         if let Some((o, deep, below)) = c.bare(&cures) {
-            let n = deep.min(much);
+            let n = deep.smaller(much);
             let (x, y) = self.pools.spot(at);
             self.pools.draw(at, below, n);
             self.came(s, o, x, y);
@@ -229,10 +231,10 @@ impl World {
             self.pools.run.went(o, n, Why::Used);
             return n;
         }
-        if c.stuff == s { let n = (stands - c.deep).min(much).max(0.); if n > 0. { self.pools.cells[i].deep += n; self.pools.wake(at); } return n; }
+        if c.stuff == s { let n = (stands - c.deep).smaller(much).larger(0.); if n > 0. { self.pools.cells[i].deep += n; self.pools.wake(at); } return n; }
         if hard(c.stuff) || hard(s) { return 0.; }
         match c.under {
-            Some((u, deep)) if u == s => { let n = (flow.stands - deep).min(much).max(0.); if n > 0. { self.pools.cells[i].under = Some((u, deep + n)); self.pools.wake(at); } return n; }
+            Some((u, deep)) if u == s => { let n = (flow.stands - deep).smaller(much).larger(0.); if n > 0. { self.pools.cells[i].under = Some((u, deep + n)); self.pools.wake(at); } return n; }
             Some(_) => return 0.,
             None => {}
         }
@@ -247,7 +249,7 @@ impl World {
     /// Something hot and something wet: as much of the one is spent as of the other, and the hot one is a crust where it was. It
     /// lies over what is left of either, and will bear a foot.
     fn flow_sets(&mut self, at: u32, s: Stuff, o: (Stuff, f32), below: bool, into: Stuff, much: f32) -> f32 {
-        let n = much.min(o.1);
+        let n = much.smaller(o.1);
         if n <= 0. { return 0.; }
         let (x, y) = self.pools.spot(at);
         self.pools.draw(at, below, n);
@@ -278,12 +280,12 @@ impl World {
         self.flow_look();
         let mut full = false;
         // Those over the cap wait their turn, and keep it.
-        for _ in 0..self.pools.run.awake.len().min(AWAKE) {
+        for _ in 0..self.pools.run.awake.len().smaller(AWAKE) {
             let Some(at) = self.pools.run.awake.pop_front() else { break };
             self.pools.run.up[at as usize] = false;
             if self.flow_one(at, &mut full) { self.pools.wake(at); }
         }
-        for _ in 0..self.pools.run.slides.len().min(crate::tuning::heaps::AWAKE) {
+        for _ in 0..self.pools.run.slides.len().smaller(crate::tuning::heaps::AWAKE) {
             let Some(at) = self.pools.run.slides.pop_front() else { break };
             self.pools.run.up[at as usize] = false;
             if self.flow_one(at, &mut full) { self.pools.wake(at); }
@@ -312,7 +314,7 @@ impl World {
         let to = self.pools.run.to[t];
         if to == LIES { return more; }
         // Thick stuff takes its time over it.
-        let every = (60. / EVERY as f32 / runs(c.under.map_or(c.stuff, |u| u.0))).max(1.) as u32;
+        let every = (60. / EVERY as f32 / runs(c.under.map_or(c.stuff, |u| u.0))).larger(1.) as u32;
         let c = match self.pools.place(at) { Some(i) => self.pools.cells[i], None => return false };
         let has = |l: (Stuff, f32)| l.1 - film(l.0) > 0.004;
         if !has((c.stuff, c.deep)) && !c.under.is_some_and(has) { return more; }
@@ -344,7 +346,7 @@ impl World {
                     if self.pools.place(at).is_none_or(|i| hard(self.pools.cells[i].stuff)) { return false; }
                     continue;
                 }
-                if k > 0 { let there = self.pools.place(n).map(|j| self.pools.cells[j]).map_or(0., |o| if o.stuff == s { o.deep } else { o.under.filter(|u| u.0 == s).map_or(0., |u| u.1) }); give = give.min((deep - gave - there) / 2.); if give < SLICK { continue; } }
+                if k > 0 { let there = self.pools.place(n).map(|j| self.pools.cells[j]).map_or(0., |o| if o.stuff == s { o.deep } else { o.under.filter(|u| u.0 == s).map_or(0., |u| u.1) }); give = give.smaller((deep - gave - there) / 2.); if give < SLICK { continue; } }
                 let mut got = self.flow_enter(n, s, give);
                 // At the bottom it finds its level.
                 if k == 0 && got < give && self.pools.run.to[u] == LIES && !*full { let (nx, ny) = self.pools.spot(n); let left = self.flow_lay(s, nx, ny, give - got, self.floor.ground[u] + 0.01); *full |= left > 0.; got = give - left; }

@@ -2,6 +2,8 @@
 //! It spreads only to where there is something for it to live on, and what that is, what eats it and what burns it is all in
 //! the bank. A few cells are looked at in a step, so a floor full of it costs what an empty one does.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::blame::Spark;
 use crate::ether::{Grain, Mind};
 use crate::map::*;
@@ -38,7 +40,7 @@ impl World {
     /// How long what grows on a tile would burn, in seconds.
     pub(crate) fn growth_fuel(&self, tx: i32, ty: i32) -> f32 {
         if self.growth.cells.is_empty() { return 0.; }
-        Stuff::ALL.into_iter().filter_map(|s| Some((s, grows(s)?))).map(|(s, g)| g.fuel * (self.growth.on(tx, ty, |o| o == s) / ((CELLS * CELLS) as f32 * 0.4)).min(1.)).fold(0., f32::max)
+        Stuff::ALL.into_iter().filter_map(|s| Some((s, grows(s)?))).map(|(s, g)| g.fuel * (self.growth.on(tx, ty, |o| o == s) / ((CELLS * CELLS) as f32 * 0.4)).smaller(1.)).fold(0., Alike::larger)
     }
     /// The tile has burnt out.
     pub(crate) fn growth_burnt(&mut self, tx: i32, ty: i32) { self.growth.drain(tx, ty, f32::MAX, |s| meet(s, Stuff::Ember) == Some((Meet::Light, true))); }
@@ -59,10 +61,10 @@ impl World {
         for j in -n..=n { for i in -n..=n {
             let (cx, cy) = (x + i as f32 / k, y + j as f32 / k);
             if cx < 0. || cy < 0. || cx >= self.floor.w as f32 || cy >= self.floor.h as f32 { continue; }
-            let d = (i as f32).hypot(j as f32) / (r * (0.75 + 0.5 * self.growth.whim(cx, cy)));
+            let d = (i as f32).hypotenuse(j as f32) / (r * (0.75 + 0.5 * self.growth.whim(cx, cy)));
             if d > 1. || self.growth.cells.len() >= GROWTH_MAX || !self.growth_room(cx, cy) || self.floor.room_of(cx, cy) != room || !clear(&self.floor, x, y, cx, cy, false) { continue; }
             let at = self.growth.cell(cx, cy);
-            let deep = (1.15 - 0.6 * d).min(1.);
+            let deep = (1.15 - 0.6 * d).smaller(1.);
             if self.growth.place(at).is_none_or(|p| self.growth.cells[p].deep < deep) { self.growth.put(at, s, deep); }
         } }
     }
@@ -86,7 +88,7 @@ impl World {
             let roll = dice(i as u32, self.seed);
             if roll.is_multiple_of(3) { self.growth_sow(Stuff::Fungus, x, y, 9.); }
             // Some of them are not mushrooms.
-            let far = |a: (f32, f32), d: f32| (a.0 - x).hypot(a.1 - y) > d;
+            let far = |a: (f32, f32), d: f32| (a.0 - x).hypotenuse(a.1 - y) > d;
             if (roll / 3).is_multiple_of(6) && caps.len() < CAPS_MAX && far(start, 6.) && self.floor.rooms[r].kind == RoomKind::Normal && self.floor.doors.iter().all(|d| far(d.center(), 1.8)) && caps.iter().all(|c| far((self.floor.things[*c].x, self.floor.things[*c].y), 3.)) {
                 self.floor.things[i].kind = ThingKind::Sporecap;
                 caps.push(i);
@@ -135,8 +137,8 @@ impl World {
         }
         let Some(food) = self.growth_food(c.stuff, x, y) else { return };
         self.came(c.stuff, food, x, y);
-        if under == Some(food) { self.pools.lift(self.growth.cell(x, y), SIPS.min(self.pools.at(x, y).map_or(0., |p| p.1))); }
-        self.growth.cells[i].deep = (c.deep + THICKENS).min(1.);
+        if under == Some(food) { self.pools.lift(self.growth.cell(x, y), SIPS.smaller(self.pools.at(x, y).map_or(0., |p| p.1))); }
+        self.growth.cells[i].deep = (c.deep + THICKENS).smaller(1.);
         // Thick enough, it puts out a runner now and then, and it takes where there is more of the same.
         let roll = dice(c.at, self.sim.beat);
         if c.deep < 0.5 || !roll.is_multiple_of(RUNNERS) || self.growth.cells.len() >= GROWTH_MAX { return; }
@@ -151,7 +153,7 @@ impl World {
         rot.clear();
         let eaten = |s: Stuff| s.row().flow.is_none() && MEETINGS.iter().any(|m| m.1 == s && m.2 == Meet::Feed);
         rot.extend(self.grains.iter().filter(|g| matches!(g.mind, Mind::Lie | Mind::Creep) && eaten(g.stuff)).map(|g| (self.growth.cell(g.x, g.y), g.stuff)));
-        rot.sort_unstable_by_key(|r| (r.0, r.1 as u8));
+        rot.sort_by_key(|r| (r.0, r.1 as u8));
         rot.dedup_by_key(|r| r.0);
         self.sim.rot = rot;
     }
@@ -161,7 +163,7 @@ impl World {
         all.clear();
         for c in self.growth.cells.iter().filter(|c| c.deep > 0.4 && grows(c.stuff).is_some_and(|g| g.light > 0)) {
             let (x, y) = self.growth.spot(c.at);
-            match all.iter_mut().find(|g| (g.0 - x).hypot(g.1 - y) < 1.4) {
+            match all.iter_mut().find(|g| (g.0 - x).hypotenuse(g.1 - y) < 1.4) {
                 Some(g) => { g.2 += c.deep; let k = c.deep / g.2; (g.0, g.1) = (g.0 + (x - g.0) * k, g.1 + (y - g.1) * k); }
                 None => if all.len() < 48 { all.push((x, y, c.deep)); },
             }
@@ -172,11 +174,11 @@ impl World {
     /// The nearest few of them, as lights: they show the way, and whoever stands in it.
     pub(crate) fn growth_lights(&self, out: &mut Vec<Light>) {
         let (px, py) = (self.player.x, self.player.y);
-        let mut near: Vec<(f32, Light)> = self.sim.glows.iter().map(|g| ((g.0 - px).hypot(g.1 - py), Light { x: g.0, y: g.1, h: 0.3, radius: (1.3 + g.2.sqrt() * 0.4).min(3.4), kind: LightKind::Glow })).filter(|g| g.0 < 20.).collect();
-        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut near: Vec<(f32, Light)> = self.sim.glows.iter().map(|g| ((g.0 - px).hypotenuse(g.1 - py), Light { x: g.0, y: g.1, h: 0.3, radius: (1.3 + g.2.sqrt() * 0.4).smaller(3.4), kind: LightKind::Glow })).filter(|g| g.0 < 20.).collect();
+        near.sort_by(|a, b| a.0.against(&b.0));
         out.extend(near.into_iter().take(GLOWS_SEEN).map(|g| g.1));
         // Well over its back, or it would be nothing but a glare.
-        for m in self.mobs.iter().filter(|m| m.fed > 0.1 && !m.gone && m.mode != Mode::Dead && (m.x - px).hypot(m.y - py) < 20.) { out.push(Light { x: m.x, y: m.y, h: 0.85, radius: 1. + 1.8 * m.fed.min(1.), kind: LightKind::Glow }); }
+        for m in self.mobs.iter().filter(|m| m.fed > 0.1 && !m.gone && m.mode != Mode::Dead && (m.x - px).hypotenuse(m.y - py) < 20.) { out.push(Light { x: m.x, y: m.y, h: 0.85, radius: 1. + 1.8 * m.fed.smaller(1.), kind: LightKind::Glow }); }
     }
 
     /// Something cold is by: `secs` of it.
@@ -190,7 +192,7 @@ impl World {
         let n = if self.growth.cells.is_empty() { -1 } else { (r * k).ceil() as i32 };
         (-n..=n).flat_map(move |j| (-n..=n).map(move |i| (i, j))).filter_map(move |(i, j)| {
             let (cx, cy) = (x + i as f32 / k, y + j as f32 / k);
-            ((i as f32).hypot(j as f32) <= r * k && self.growth.at(cx, cy).is_some() && clear(&self.floor, x, y, cx, cy, false)).then(|| self.growth.cell(cx, cy))
+            ((i as f32).hypotenuse(j as f32) <= r * k && self.growth.at(cx, cy).is_some() && clear(&self.floor, x, y, cx, cy, false)).then(|| self.growth.cell(cx, cy))
         })
     }
     /// A blade goes through it. What was behind it can be seen.
@@ -198,23 +200,23 @@ impl World {
         if self.growth.cells.is_empty() { return 0; }
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let hid: Vec<usize> = (0..self.floor.doors.len()).filter(|i| self.door_overgrown(&self.floor.doors[*i])).collect();
-        let r = reach.min(CUTS);
+        let r = reach.smaller(CUTS);
         let k = CELLS as f32;
         let n = (r * k).ceil() as i32;
         let mut cut = 0;
         for j in -n..=n { for i in -n..=n {
             let (dx, dy) = (i as f32 / k, j as f32 / k);
-            let (cx, cy, d) = (x + dx, y + dy, dx.hypot(dy));
-            if d > r || d > 0.4 && angle_gap(dy.atan2(dx), face) > arc { continue; }
+            let (cx, cy, d) = (x + dx, y + dy, dx.hypotenuse(dy));
+            if d > r || d > 0.4 && angle_gap(dy.arctangent2(dx), face) > arc { continue; }
             let Some((s, _)) = self.growth.at(cx, cy) else { continue };
             if !clear(&self.floor, x, y, cx, cy, false) { continue; }
             self.growth.lift(self.growth.cell(cx, cy), 1.);
             cut += 1;
             let a = self.growth.whim(cx, cy) * TAU;
-            if cut % 2 == 0 && let Some(g) = grows(s) { self.free(Grain::dust(cx, cy, 0.15, (a.cos() * 0.8, a.sin() * 0.8, 1.6), s, g.rgb)); }
+            if cut % 2 == 0 && let Some(g) = grows(s) { self.free(Grain::dust(cx, cy, 0.15, (a.cosine() * 0.8, a.sine() * 0.8, 1.6), s, g.rgb)); }
         } }
         if cut == 0 { return 0; }
-        self.emit(Ev::Reap, x + face.cos(), y + face.sin(), cut as f32);
+        self.emit(Ev::Reap, x + face.cosine(), y + face.sine(), cut as f32);
         for i in hid { if !self.door_overgrown(&self.floor.doors[i]) { self.floor.doors[i].seen = true; self.say("Behind the creeper the wall is cracked."); } }
         cut
     }
@@ -235,7 +237,7 @@ impl World {
             else if t.state == 0 {
                 if self.kept(x, y) { continue; }
                 // What lives down here goes round them, or there would be none left.
-                let near = |a: f32, b: f32| (a - x).hypot(b - y) < CAP_FEELS;
+                let near = |a: f32, b: f32| (a - x).hypotenuse(b - y) < CAP_FEELS;
                 if near(self.player.x, self.player.y) && self.player.moving || self.mobs.iter().any(|m| m.grounded() && m.moving && !crate::appetite::small(m.kind) && near(m.x, m.y)) { let t = &mut self.floor.things[i]; (t.state, t.t) = (1, 0.); self.emit(Ev::Swell, x, y, 0.); }
             } else {
                 let t = &mut self.floor.things[i];
@@ -248,9 +250,9 @@ impl World {
     fn cap_bursts(&mut self, x: f32, y: f32) {
         self.emit(Ev::Burst, x, y, 0.);
         let rgb = grows(Stuff::Fungus).map_or([200; 3], |g| g.rgb);
-        for k in 0..26 { let a = k as f32 * 2.4; let v = 0.6 + 1.6 * (dice(k, self.sim.beat) % 100) as f32 / 100.; self.free(Grain::dust(x, y, 0.4, (a.cos() * v, a.sin() * v, 1.2 + v), Stuff::Fungus, rgb)); }
-        let reached = |w: &World, a: f32, b: f32| (a - x).hypot(b - y) < SPORES && clear(&w.floor, x, y, a, b, false);
-        if self.gas_cap(x, y) && self.phase == Phase::Play { self.player.mire_until = self.player.mire_until.max(self.time + CHOKES); self.say("Spores. Your chest shuts, and your legs with it."); }
+        for k in 0..26 { let a = k as f32 * 2.4; let v = 0.6 + 1.6 * (dice(k, self.sim.beat) % 100) as f32 / 100.; self.free(Grain::dust(x, y, 0.4, (a.cosine() * v, a.sine() * v, 1.2 + v), Stuff::Fungus, rgb)); }
+        let reached = |w: &World, a: f32, b: f32| (a - x).hypotenuse(b - y) < SPORES && clear(&w.floor, x, y, a, b, false);
+        if self.gas_cap(x, y) && self.phase == Phase::Play { self.player.mire_until = self.player.mire_until.larger(self.time + CHOKES); self.say("Spores. Your chest shuts, and your legs with it."); }
         let lit = self.fires.iter().any(|f| reached(self, f.x as f32 + 0.5, f.y as f32 + 0.5)) || self.floor.things.iter().any(|t| is_alight(t) && !t.gone && reached(self, t.x, t.y)) || self.time < self.player.blade_lit_until && reached(self, self.player.x, self.player.y);
         if lit { for (a, b) in [(0., 0.), (1., 0.), (-1., 0.), (0., 1.), (0., -1.)] { if reached(self, x + a, y + b) { self.ignite_by(x + a, y + b, CAP_BURNS, Spark::Stray); } } }
         self.growth_sow(Stuff::Fungus, x, y, 7.);
