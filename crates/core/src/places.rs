@@ -120,7 +120,7 @@ sorted_hidden! {
     }
     run {
         books_used, lore_seed, stolen, why, trial, lab, draft, room, falls_free, closes, below, answers,
-        stride, loud_at, struck, still, reels_until, fell_on, pitch, swing_tilt, pulled, edge, told_dull, force, felt, rung, fist, brews, soothes_at, wants,
+        stride, loud_at, struck, still, reels_until, had, fell_on, pitch, swing_tilt, pulled, edge, told_dull, force, felt, rung, fist, brews, soothes_at, wants,
         pose, spare, cut,
     }
 }

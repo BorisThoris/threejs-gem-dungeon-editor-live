@@ -208,6 +208,7 @@ impl World {
         if near < f32::MAX { self.light_blade(near / reach); }
         let Some((tx, ty)) = self.floor_ahead(reach).filter(|_| !stopped) else { return };
         if self.shatter(tx, ty, EDGE_CRACKS) { return; }
+        if self.snow_dug(tx, ty) { return; }
         let hot = self.blade_sears();
         if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(1.); }
         else if self.bathes(tx, ty) {}
@@ -230,7 +231,9 @@ impl World {
             let eye = self.player.z + EYE_H - 0.1;
             let far = crate::nav::flight(&self.floor, (x, y, eye), face, -down, reach);
             let at = (x + face.cosine() * far, y + face.sine() * far);
-            return (far < reach && self.floor.tile(at.0, at.1).open() && (eye - down * far - self.floor.ground_at(at.0, at.1)).abs() < 0.05).then_some(at);
+            // Ground that is not level is looked at an eighth of a tile at a time: see `nav::flight`.
+            let near = if self.floor.lies_level(self.floor.idx(at.0, at.1)) { 0.05 } else { 0.05 + down / 8. };
+            return (far < reach && self.floor.tile(at.0, at.1).open() && (eye - down * far - self.floor.ground_at(at.0, at.1)).abs() < near).then_some(at);
         }
         (far < reach && far < crate::nav::ray(&self.floor, x, y, face, reach)).then(|| (x + face.cosine() * far, y + face.sine() * far))
     }

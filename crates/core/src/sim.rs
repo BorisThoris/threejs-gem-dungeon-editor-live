@@ -31,7 +31,8 @@ pub struct Hidden {
     pub fell_on: f32, /// What stands though much is asked of it: who, how much it is used to, and for how many seconds: see `groan`.
     pub used: Vec<(u32, f32, f32)>,
     pub stride: f32, pub loud_at: f32, pub struck: bool, pub still: f32, /// Until when the player goes unsteadily, having come down hard.
-    pub reels_until: f32, /// A deck has gone, so others may have to.
+    pub reels_until: f32, /// What was in hand before something was taken up.
+    pub had: Weapon, /// A deck has gone, so others may have to.
     pub spans_ask: bool, pub lamp_for: f32,
     pub wards: Vec<(usize, f32)>,
     pub warden: WardenMind,
@@ -115,7 +116,7 @@ crate::pack::pack!(Hidden {
     wards, warden, bought, heat_band, lab, books_used, draft_at, next_id, plate_under, door_shut_at, beat_t, same_side, lure_key, nest_rev, lore_seed, checkpoint,
     pitch, swing_tilt, stolen, pulled, told_husk, edge, told_dull, coming, pieces, doused, sparks, hiss_at, frost_at, beat, sink, to_errand, errand_key,
     caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, jolts, wants, sprung, darts, rained, buried, scent, soothes_at, bursts, commission, rounds, answers,
-    drips, songs, reels_until, closes, force, fell, falls_free, fell_on, used, spans_ask, felt, rung, live, fist, brews, turn_at, told_pull,
+    drips, songs, reels_until, had, closes, force, fell, falls_free, fell_on, used, spans_ask, felt, rung, live, fist, brews, turn_at, told_pull,
 } anew {
     // Filled for each noise before anybody asks it. `World::save_again` gives it its size.
     ear: Field::default(),
@@ -587,6 +588,7 @@ impl World {
         let held = self.root_drags(self.player.x, self.player.y);
         let holds = self.grips(self.player.x, self.player.y);
         let wet = self.wades(self.player.x, self.player.y);
+        let snow = self.snow_drags(self.player.x, self.player.y);
         let p = &mut self.player;
         (p.px, p.py) = (p.x, p.y);
         p.act_t += DT;
@@ -602,8 +604,9 @@ impl World {
         if held && !mired { speed *= crate::tuning::changes::briar::DRAGS; }
         if busy { speed *= 0.5; }
         if wet { speed *= 0.85; }
+        speed *= snow;
         // Of a bad leg and a bad floor the worse one tells, not both.
-        let (gait, ground) = (p.wounds.gait(p.sprinting), if mired { MIRE } else { 1. } * if wet { 0.85 } else { 1. });
+        let (gait, ground) = (p.wounds.gait(p.sprinting), if mired { MIRE } else { 1. } * if wet { 0.85 } else { 1. } * snow);
         if gait < ground { speed *= gait / ground; }
         self.sim.wants = (mx * speed, my * speed);
         if time < self.sim.reels_until { speed *= crate::tuning::falls::REELING; }
@@ -1101,7 +1104,7 @@ impl World {
         if let Some((d, true, id, p)) = &piece { offer(*d, Target::Piece(*id), p.text.clone(), p.x, p.y, true); }
         if let Some((d, t, p)) = self.aid_offers() { offer(d, t, p.text, p.x, p.y, p.ok); }
         // Whatever a wound can be bound with comes after everything else there is to do here.
-        best.map(|b| (b.1, b.2)).or_else(|| self.treatment().map(|(t, p)| (Target::Wound(t), p))).or_else(|| piece.map(|(_, _, id, p)| (Target::Piece(id), p))).or_else(|| self.offers_scoop())
+        best.map(|b| (b.1, b.2)).or_else(|| self.treatment().map(|(t, p)| (Target::Wound(t), p))).or_else(|| piece.map(|(_, _, id, p)| (Target::Piece(id), p))).or_else(|| self.offers_scoop()).or_else(|| self.offers_snow().map(|p| (Target::Snow, p)))
     }
 
     fn describe(&self, t: &Thing) -> Option<(String, bool)> {
@@ -1241,7 +1244,7 @@ impl World {
 
     pub(crate) fn use_target(&mut self, what: Target) {
         use ThingKind::*;
-        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Wound(t) => return self.treat(t), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Seat(k) => return self.aid_gives(k), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
+        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Wound(t) => return self.treat(t), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Snow => return self.snow_pressed(), Target::Seat(k) => return self.aid_gives(k), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
         let t = self.floor.things[i].clone();
         let (x, y) = (t.x, t.y);
         match t.kind {
@@ -1883,7 +1886,8 @@ pub(crate) enum Target { Thing(usize), Door(usize), /// By id, in `lost`.
     Wound(crate::wounds::Treatment), /// One of those above, by id.
     Folk(u32), /// By id, in `lost`.
     Piece(u32), /// Fills the lantern with what is underfoot.
-    Scoop, /// One of the party, who lies there.
+    Scoop, /// Presses a ball out of the snow that is looked at.
+    Snow, /// One of the party, who lies there.
     Seat(usize) }
 #[derive(Clone, Copy)]
 enum Service { Name(Item), Lift(Item), Mend(&'static str),

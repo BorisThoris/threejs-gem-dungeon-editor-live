@@ -61,7 +61,8 @@ impl World {
             let turn = crate::ether::turned(l.spin);
             let was = l.at;
             let (x, y) = (l.at.0 + l.v.0 * DT, l.at.1 + l.v.1 * DT);
-            let open = |x: f32, y: f32| { let i = self.floor.idx(x, y); self.floor.tiles[i].open() && self.floor.flags[i] & (SOLID | OPAQUE) == 0 };
+            let ball = l.figure == Figure::Snowball;
+            let open = |x: f32, y: f32| { let i = self.floor.idx(x, y); self.floor.tiles[i].open() && self.floor.flags[i] & (SOLID | OPAQUE) == 0 || ball && self.over_tub(x, y) };
             if open(x, l.at.1) { l.at.0 = x; } else { l.v.0 *= -0.3; }
             if open(l.at.0, y) { l.at.1 = y; } else { l.v.1 *= -0.3; }
             l.at.2 += l.v.2 * DT;
@@ -79,7 +80,7 @@ impl World {
                 l.spin = l.spin * 0.5;
             } else if gem_matter::bulky(l.figure) && l.t < TOPPLES && let Some(spin) = topples(l) { (l.v, l.spin) = (V(0., 0., 0.), spin); } else { l.rests = true; }
         }
-        for l in lost.extract_if(.., |l| burst.contains(&l.id)) { self.gland_bursts(&l, true); self.crumble(&l); }
+        for l in lost.extract_if(.., |l| burst.contains(&l.id)) { self.gland_bursts(&l, true); if l.figure != Figure::Snowball { self.crumble(&l); } }
         // Nobody came for it.
         let mut k = 0;
         while k < lost.len() {
@@ -95,7 +96,8 @@ impl World {
             if self.is_pick(&lost[k]) { lost[k].t = 0.; k += 1; continue; }
             let l = lost.swap_remove(k);
             self.gland_bursts(&l, false);
-            self.crumble(&l);
+            // It has given back what it was pressed from.
+            if l.figure != Figure::Snowball { self.crumble(&l); }
         }
         lost.append(&mut self.lost);
         self.lost = lost;

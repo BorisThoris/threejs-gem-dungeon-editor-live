@@ -109,7 +109,7 @@ impl World {
         let (dx, dy) = (to.0 - m.x, to.1 - m.y);
         let d = dx.hypotenuse(dy);
         if d < 0.05 { return false; }
-        let step = (speed * m.pace() * self.gas_slows(m) * DT).smaller(d);
+        let step = (speed * m.pace() * self.gas_slows(m) * if m.flies() { 1. } else { self.snow_drags(m.x, m.y) } * DT).smaller(d);
         let hit = self.mob_slides(m, dx / d * step, dy / d * step, r, true);
         // Turn, rather than snap.
         let want = dy.arctangent2(dx);

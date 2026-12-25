@@ -63,6 +63,7 @@ impl World {
     /// It is out of whatever it was in, there, and hard enough to be all over whoever is near.
     pub(crate) fn gland_bursts(&mut self, l: &Lost, hard: bool) {
         let Some(stuff) = full_of(&l.body) else { return };
+        if l.figure == Figure::Snowball { return self.ball_bursts(l, hard); }
         let (x, y) = self.within(l.at.0, l.at.1);
         self.gland_runs(stuff, l.body.left as f32 * EACH, (x, y));
         if !hard { return; }
@@ -75,6 +76,8 @@ impl World {
         if l.v.len() < BREAKS || full_of(&l.body).is_none() { return false; }
         let to = l.at + l.v * DT;
         let ground = self.floor.ground_at(to.0, to.1);
+        // A ball goes over the rim of a tub, into it or against its side.
+        if l.figure == Figure::Snowball && self.over_tub(to.0, to.1) { return to.2 < crate::tuning::drift::RIM; }
         self.shut(to.0, to.1, to.2) || to.2 <= SIZE + (ground - self.floor.ground_at(l.at.0, l.at.1)).larger(0.)
             || self.mobs.iter().any(|m| m.fightable() && (m.x - to.0).hypotenuse(m.y - to.1) < m.girth() + REACHES && (m.h..m.h + TALL).contains(&to.2))
     }

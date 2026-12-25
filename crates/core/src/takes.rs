@@ -99,7 +99,7 @@ impl Piece {
         for i in &of { if iron == 0. || turns(body.skin[*i].stuff) { n[body.skin[*i].stuff as usize] += mass(*i); } }
         let stuff = Stuff::ALL.into_iter().max_by(|a, b| n[*a as usize].against(&n[*b as usize])).unwrap_or(Stuff::Iron);
         let like = if thrust { Weapon::Spear } else if haft && iron > 0. { Weapon::Axe } else { Weapon::Sword };
-        let (name, blurb) = if holds.is_some() { ("A full gland", "It is warm, and stretched tight. It would not stand being thrown.") } else { words(iron, haft, ends, long, k, thrust) };
+        let (name, blurb) = if figure == Figure::Snowball { ("A snowball", "Pressed hard. It will not keep in the warm.") } else if holds.is_some() { ("A full gland", "It is warm, and stretched tight. It would not stand being thrown.") } else { words(iron, haft, ends, long, k, thrust) };
         let pace = swings.larger(LIGHTEST).power_of(PACE);
         let is = WeaponInfo {
             name, blurb, price: 0, balls: 0, noise: Weapon::Sword.info().noise,
@@ -212,7 +212,7 @@ impl World {
     }
     /// What would do for a weapon waits for as long as the player looks down at it, and whatever they laid down waits as long as a
     /// suit does: it has been in a hand.
-    pub(crate) fn waits(&self, l: &Lost) -> bool { l.wear.as_ref().is_some_and(|w| w.laid) || full_of(&l.body).is_some() || self.would_do(l) && self.eyes_on(l) }
+    pub(crate) fn waits(&self, l: &Lost) -> bool { l.wear.as_ref().is_some_and(|w| w.laid) || full_of(&l.body).is_some() && l.figure != Figure::Snowball || self.would_do(l) && self.eyes_on(l) }
     /// What of all that lies there Use would take up: how far off, whether it is looked at, which, and what it says.
     pub(crate) fn offers_piece(&self) -> Option<(f32, bool, u32, Prompt)> {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
@@ -242,20 +242,21 @@ impl World {
         let (x, y, n) = (self.player.x, self.player.y, piece.body.left);
         self.say(format!("{}. {}", piece.is.name, piece.is.blurb));
         self.player.gear.wear_on_found(wear);
+        if self.player.weapon != Weapon::Found { self.sim.had = self.player.weapon; }
         self.player.gear.piece = Some(piece);
         self.player.weapons.push(Weapon::Found);
         self.equip(Weapon::Found);
         self.events.push(Event { kind: Ev::Rearm, x, y, h: 1., n: 1., cells: n as u64, mob: None });
         self.noise(x, y, crate::tuning::noise::HIT, true);
     }
-    /// It is out of the hand: the last thing with an edge comes to it instead.
+    /// It is out of the hand: what was in it before comes back to it.
     pub(crate) fn unhands(&mut self) -> Option<(Piece, Wear)> {
         let piece = self.player.gear.piece.take()?;
         let wear = self.player.gear.wear_of_found();
         self.player.weapons.retain(|w| *w != Weapon::Found);
         if self.player.weapon == Weapon::Found {
             self.player.blade_lit_until = self.player.blade_lit_until.smaller(self.time);
-            let to = self.player.weapons.iter().rev().copied().find(|w| w.info().balls == 0).or(self.player.weapons.first().copied()).unwrap_or_default();
+            let to = Some(self.sim.had).filter(|w| w.info().balls == 0 && self.player.weapons.contains(w)).or_else(|| self.player.weapons.iter().rev().copied().find(|w| w.info().balls == 0)).or(self.player.weapons.first().copied()).unwrap_or_default();
             self.equip(to);
         }
         Some((piece, wear))

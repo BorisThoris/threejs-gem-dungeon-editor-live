@@ -3660,4 +3660,31 @@ pub mod lie {
     /// How many tiles the first floor may lie to the side of the gate, and how many dry tiles of it there should be under the yard.
     pub const MOVES: i32 = 4;
     pub const LANDS: usize = 9;
+/// Snow under the feet and in the hands: see `drift`.
+pub mod drift {
+    /// What is lost of the pace in loose snow as deep as it lies, and how deep it may be, of that, before it tells.
+    pub const DRAGS: f32 = 0.45;
+    pub const ANKLE: f32 = 0.2;
+    /// How far round a low blow digs, how much of what lies loose there flies and how fast, and how much it loosens what is packed.
+    pub const SPADE: f32 = 0.45;
+    pub const THROWN: f32 = 1.;
+    pub const SPADE_FLINGS: f32 = 2.2;
+    pub const LOOSENS: u8 = 60;
+    /// Crumbs in a ball, from how far round they are scraped together, from how near, and the seconds until it is in the hand.
+    pub const BALL: u32 = 8;
+    pub const SCOOPS: f32 = 0.4;
+    pub const ARM: f32 = 1.3;
+    pub const PRESSED_IN: f32 = 0.5;
+    /// How far off somebody still gets it, for how long that stops them, and from what girth on they do not care; how fast it flies apart.
+    pub const NEAR: f32 = 0.4;
+    pub const STINGS: f32 = 0.3;
+    pub const HEAVY: f32 = 0.45;
+    pub const SPLASHES: f32 = 1.6;
+    /// How near its middle something is in a tub, and how high its rim is.
+    pub const TUB: f32 = 0.45;
+    pub const RIM: f32 = 0.6;
+    /// From how deep it comes down off a roof on somebody it takes them with it; the seconds for each such depth, and the most.
+    pub const BURIES: f32 = 0.4;
+    pub const LONG: f32 = 1.5;
+    pub const LONGEST: f32 = 2.5;
 }
