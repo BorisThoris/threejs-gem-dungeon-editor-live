@@ -57,7 +57,7 @@ fn main() {
         if w.phase == Phase::Crossroads && host { s.does(tape::Between::ClimbOut); }
         let over = matches!(w.phase, Phase::Won | Phase::Lost);
         if over || s.at() >= steps {
-            println!("{:>7.1} s, step {}: {:?} on floor {}, {:?}; last mark at step {said}, {raised} lives mended, the longest turn {:.1} ms", now / 1000., s.at(), w.phase, w.depth, w.ended_by, worst.as_secs_f64() * 1000.);
+            println!("{:>7.1} s, step {}: {:?} on floor {}, {:?}; last mark at step {said}, {raised} lives mended, the longest turn {:.1} ms, an input counts {} steps late", now / 1000., s.at(), w.phase, w.depth, w.ended_by, worst.as_secs_f64() * 1000., s.delay());
             // The other one may still need what is on its way.
             let end = Instant::now() + Duration::from_secs(3);
             while Instant::now() < end { s.turn(began.elapsed().as_millis() as u64, &mut line, &mut world, &Input::default()); std::thread::sleep(Duration::from_millis(8)); if let Some(t) = &mut world { for (at, sum) in t.marks.drain(..) { writeln!(out, "{at} {sum:016x}").unwrap(); } } }

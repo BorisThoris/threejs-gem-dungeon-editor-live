@@ -4,13 +4,15 @@
 use crate::bot::Bot;
 use crate::map::{SOLID, ThingKind};
 use crate::nav::{FAR, Field};
+use crate::passage::Terms;
 use crate::state::*;
 use crate::tuning::party::WAITS;
 
 pub struct Mate { bot: Bot, /// The way to where it is going, until when that is good, and what for.
-    to: Option<(Field, f32, (u32, u32, i32, i32))> }
+    to: Option<(Field, f32, (u32, u32, i32, i32))>, /// Until when it need not ask the door again, and whether that lets them out: paid, or owing what the floor has not got.
+    door: (f32, bool), owes: bool }
 impl Mate {
-    pub fn new(careful: bool) -> Mate { Mate { bot: Bot::new(careful), to: None } }
+    pub fn new(careful: bool) -> Mate { Mate { bot: Bot::new(careful), to: None, door: (0., false), owes: false } }
     pub fn play(&mut self, w: &World) -> Input {
         let i = self.bot.play(w);
         let p = &w.player;
@@ -27,9 +29,17 @@ impl Mate {
             return Input { mx: 0., my: 0., aim: Some((y - p.y).atan2(x - p.x)), use_: beat && offered, ..i };
         }
         let Some(s) = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < crate::ways::UP) else { return i };
-        let waits = p.gems >= w.toll && others().any(|(_, o)| o.stands() && (o.x - s.x).hypot(o.y - s.y) < WAITS);
-        if !waits || far(s.x, s.y) < 2. { return i; }
-        self.goes(w, s.x, s.y, i)
+        if w.time > self.door.0 || self.door.0 > w.time + 1. {
+            let terms = w.door_terms();
+            self.door = (w.time + 1., !w.stair_kept() && matches!(terms, Terms::Pays | Terms::Owes(_)));
+            self.owes = matches!(terms, Terms::Owes(_));
+        }
+        let waits = others().any(|(_, o)| o.stands() && (o.x - s.x).hypot(o.y - s.y) < WAITS);
+        if !self.door.1 || !waits && !self.owes { return i; }
+        if far(s.x, s.y) > if self.owes { 1.2 } else { 2. } { return self.goes(w, s.x, s.y, i); }
+        if !self.owes { return i; }
+        let beat = ((w.time * 60.) as u32).is_multiple_of(12) && w.prompt.as_ref().is_some_and(|q| q.ok);
+        Input { mx: 0., my: 0., aim: Some((s.y - p.y).atan2(s.x - p.x)), use_: beat, ..i }
     }
     fn goes(&mut self, w: &World, x: f32, y: f32, i: Input) -> Input {
         let (p, of) = (&w.player, (w.depth, w.cycle, x as i32, y as i32));
