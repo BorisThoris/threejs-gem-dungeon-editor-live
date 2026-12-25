@@ -14,27 +14,24 @@ fn outside(p: vec3f) -> vec3f {
 }
 /// How steep the cones are that hold the land, as `CONE` in level.rs has it.
 const CONE: f32 = 0.5;
-/// What gets through the crowns between a point and the light: whole flecks of it, on the picture's own grid, that move with the leaves.
-/// The deeper the leaves it comes through, the fewer, in one crown or in several. What is within a crown has its own shade already
-/// (`tree.rs`). The loop only adds up, and the flecks are asked for once after it: Direct3D writes a short loop out as often as it runs.
+/// The level the shade of all leaves is laid on, how low a sun may stand for that, how high over the ground a crown begins, and the row where the
+/// picture of it is: crowns.rs.
+const PLANE: f32 = 4.0;
+const LOWEST: f32 = 0.2;
+const UNDER: f32 = 1.7;
+const SHADES: i32 = 1025;
+/// Whether a leaf hangs between a point and the light: one bit for each lump of the level. What is within a crown has its own shade
+/// already (`tree.rs`).
 fn crowns(p: vec3f, to: vec3f) -> f32 {
-    var deep = 0.0;
-    for (var i = 0; i < 16; i++) {
-        let a = g.crowns[i * 2];
-        if (a.w <= 0.0) { break; }
-        let b = g.crowns[i * 2 + 1];
-        // As if the crown were a ball, one across to its middle.
-        let o = (p - a.xyz) * vec3f(a.w, a.w, b.w);
-        let far = dot(o, o);
-        let near = min(dot(o, b.xyz), 0.0);
-        if (far > 1.0) { deep += sqrt(max(1.0 - far + near * near, 0.0)); }
-    }
-    if (deep <= 0.0) { return 1.0; }
-    // Where the light comes through a level as high as crowns are, the same for all of them: so there is no seam between two.
-    let at = floor((p.xy + to.xy * ((4.0 - p.z) / max(to.z, 0.05))) * 16.0) / 16.0;
-    let q = at + g.wind.xy * sin(dot(at, vec2f(0.3, 0.2)) - g.wind.w) * 0.02;
-    let gaps = noise(q * 2.6) * 0.72 + hash(floor(q * 9.0)) * 0.28;
-    return step(0.36 + 0.27 * min(deep, 1.7), gaps);
+    if (p.z > high(vec2i(floor(p.xy)), 0).x + UNDER) { return 1.0; }
+    // As high as so many eighths: from one picture to the next a height is not known more finely than that.
+    let at = p.xy + to.xy * ((PLANE - round(p.z * 8.0) / 8.0) / max(to.z, LOWEST));
+    // Leaves give with the wind.
+    let l = vec2i(floor((at + g.wind.xy * sin(dot(at, vec2f(0.3, 0.2)) - g.wind.w) * 0.02) * 16.0));
+    if (any(l < vec2i(0)) || any(l >= vec2i(g.out_.zw) * 16)) { return 1.0; }
+    let four = vec4u(round(textureLoad(ground, vec2i(l.x >> 2u, SHADES + (l.y >> 3u)), 0) * 255.0));
+    let bit = u32((l.y & 1) * 4 + (l.x & 3));
+    return 1.0 - f32((four[u32(l.y & 7) >> 1u] >> bit) & 1u);
 }
 /// Whether the sun gets to a point past stone and roofs: over the tops of what is solid, and not through a roof. Nothing round a tile stands higher than the
 /// cone that opens upwards from it, so a ray that is over its foot has that much way to go before anything could be in it.

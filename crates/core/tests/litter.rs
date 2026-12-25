@@ -71,3 +71,21 @@ fn below_there_are_none() {
     run(&mut w, 2.);
     assert!(w.litter.cells.is_empty() && w.litter_at(w.player.x, w.player.y) == 0.);
 }
+/// Each leaf that flies has left a gap in a crown, and none does in still air.
+#[test]
+fn a_leaf_in_the_wind_is_one_its_tree_has_lost() {
+    let go = |wind: f32| {
+        let mut w = World::lab_grove(3, Weather { wind, warm: 16., ..FAIR });
+        w.lab_year(1.);
+        let t = w.floor.things.iter().find(|t| gem_core::green::is_tree(t.kind) && t.kind != gem_core::map::ThingKind::Pine).map(|t| (t.x, t.y)).expect("a tree with leaves");
+        (w.player.x, w.player.y) = (t.0, t.1 + 1.2);
+        for c in &mut w.litter.cells { *c = Default::default(); }
+        w.litter.all = 0;
+        run(&mut w, 60.);
+        let lost: usize = w.props.iter().filter(|p| gem_core::green::is_tree(w.floor.things[p.thing].kind)).map(|p| p.body.skin.len() - p.body.left as usize).sum();
+        (lost, total(&w))
+    };
+    let (still, blows) = (go(0.), go(6.));
+    println!("still {still:?}, in the wind {blows:?}");
+    assert!(still == (0, 0) && (10..400).contains(&blows.0) && blows.1 > 0);
+}

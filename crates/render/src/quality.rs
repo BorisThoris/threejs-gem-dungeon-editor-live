@@ -8,16 +8,15 @@
 pub struct Step { /// The game's pixels to one of the scene's where that is as coarse as the art, and of those to one of the light's, each way.
     pub div: (u32, u32), /// Rays to a flame, for the soft edge of a shadow.
     pub rays: f32, /// Grains that all trees and bushes in sight may come to, those hard by aside.
-    pub wood: u32, /// The nearest crowns, and no more of them, throw a shade.
-    pub crowns: usize, /// Lights of what is small and shines by night: how they are shared out is in `flies.rs`.
+    pub wood: u32, /// Lights of what is small and shines by night: how they are shared out is in `flies.rs`.
     pub small: usize }
 const WEB: bool = cfg!(target_arch = "wasm32");
 /// From the best to the cheapest: as many as the player can choose from.
 pub const STEPS: [Step; gem_ui::QUALITY.len() - 1] = [
-    Step { div: (1, 1), rays: if WEB { 2. } else { 4. }, wood: if WEB { 60_000 } else { 220_000 }, crowns: 16, small: 12 },
+    Step { div: (1, 1), rays: if WEB { 2. } else { 4. }, wood: if WEB { 60_000 } else { 220_000 }, small: 12 },
     // Light is by far the dearest: every flame walks the floor plan again from each pixel it can reach.
-    Step { div: (1, 2), rays: 2., wood: if WEB { 30_000 } else { 220_000 }, crowns: 16, small: 12 },
-    Step { div: (2, 1), rays: 2., wood: if WEB { 30_000 } else { 90_000 }, crowns: 4, small: 2 },
+    Step { div: (1, 2), rays: 2., wood: if WEB { 30_000 } else { 220_000 }, small: 12 },
+    Step { div: (2, 1), rays: 2., wood: if WEB { 30_000 } else { 90_000 }, small: 2 },
 ];
 
 /// How the scene is drawn just now: pixels of the window to one of its own, each way, and which of `STEPS`.

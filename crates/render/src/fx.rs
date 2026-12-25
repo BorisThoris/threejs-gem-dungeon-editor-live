@@ -2,7 +2,6 @@
 
 mod ground;
 
-mod open;
 
 use bytemuck::{Pod, Zeroable};
 use crate::camera::{Camera, V3};

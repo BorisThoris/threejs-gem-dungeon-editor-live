@@ -2835,6 +2835,8 @@ pub mod flies {
     pub const GOES: f32 = 6.;
     pub const CALMS: f32 = 14.;
     pub const STARTLES: f32 = 2.5;
+    /// So many come by day to a tile full of open flowers.
+    pub const GUESTS: f32 = 0.6;
 }
 /// What an elder tree takes: `crate::elder`.
 pub mod elder {
@@ -2888,6 +2890,14 @@ pub mod season {
     pub const LETS: f32 = 1.35;
     /// How much one tree is ahead of another, in the same measure.
     pub const APART: f32 = 0.5;
+    /// Steps between two tugs of the wind at the trees so near by, how likely one is for each tile a second it goes to have a leaf, which share of them
+    /// sits loosely enough, how many places it feels for one, and how many trees at most have lost any so.
+    pub const TUGS: u32 = 18;
+    pub const TUGGED: f32 = 14.;
+    pub const TUG: f32 = 0.14;
+    pub const LOOSE: f32 = 0.08;
+    pub const TRIES: u32 = 24;
+    pub const TORN: usize = 10;
 }
 
 /// Leaves on the ground, by the cell. See `crate::litter`.

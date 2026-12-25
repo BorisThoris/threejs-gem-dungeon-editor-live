@@ -868,6 +868,7 @@ impl World {
         self.snow_step();
         self.lake_step();
         self.leaves_step();
+        self.leaf_blown();
         self.litter_step();
         self.stars_step();
         self.gathered_step();

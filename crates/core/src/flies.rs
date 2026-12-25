@@ -81,6 +81,15 @@ impl World {
         if d < s.r + 1. && (p.sprinting || p.act == Act::Attack) { s.shy = (s.shy + secs * STARTLES).smaller(1.); }
         self.flies.swarms[i] = s;
     }
+    /// How many small things are at the flowers of a tile: as many as there are open flowers for, on a warm, dry day without much wind. Cut, burnt or
+    /// trodden flowers have none.
+    pub fn guests(&self, x: i32, y: i32) -> u32 {
+        let (at, k) = ((x as f32 + 0.5, y as f32 + 0.5), &self.sky);
+        let t = self.tuft(at.0, at.1);
+        if t.sort != Sort::Flowers || t.burnt > 0. || !k.on || self.green_fresh(at.0, at.1) <= 0.5 { return 0; }
+        let air = over(7.5, 10., k.hour) * (1. - over(17., 19., k.hour)) * over(9., 15., k.warm) * (1. - over(0.02, 0.15, k.rain)) * (1. - over(2., 5., k.wind));
+        (GUESTS * air * t.high * (1. - t.worn) + dice(self.floor.seed ^ 0xbee5, (y * self.floor.w + x) as u32) * 0.9) as u32
+    }
     /// How many are shining about a point, for whoever listens, looks or is lit by them.
     pub fn flies_about(&self, x: f32, y: f32) -> f32 { self.flies.swarms.iter().map(|s| s.shines() * (1. - ((s.x - x).hypotenuse(s.y - y) / (s.r + 2.))).larger(0.)).sum() }
 }

@@ -277,3 +277,19 @@ fn every_tree_comes_down() {
     }
     assert!(fine, "see above");
 }
+/// By day the small things are where flowers are open, and gone with them.
+#[test]
+fn bees_go_where_the_flowers_are() {
+    let at = |hour: f32| {
+        let mut w = World::lab_land(7);
+        w.sky.fix(Some(Weather { hour, cloud: 0.1, rain: 0., snow: 0., mist: 0., wind: 0.5, warm: 18. }));
+        w
+    };
+    let all = |w: &World| (0..w.floor.h).flat_map(|y| (0..w.floor.w).map(move |x| (x, y))).map(|(x, y)| w.guests(x, y)).sum::<u32>();
+    let mut w = at(12.);
+    let (day, night) = (all(&w), all(&at(1.)));
+    println!("{day} by day, {night} by night");
+    assert!(day > 20 && night == 0);
+    for t in &mut w.green.tufts { if t.sort == Sort::Flowers { t.high = 0.; } }
+    assert!(all(&w) < day / 2);
+}

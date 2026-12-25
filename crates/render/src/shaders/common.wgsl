@@ -40,9 +40,6 @@ struct Globals {
     gas: vec4f,      // 1 when something else than smoke hangs in the air too; 1 when snow lies anywhere, or it is wet from rain or melt;
                      // pixels of the scene to one of the picture of the air; 1 on the coarsest step
     clouds: vec4f,   // how far the wind has carried the clouds, in tiles; how hard it comes down on the land; pixels of the scene to one of the game's
-    // The crowns of the trees next to the eye, two for each: its middle; one over how far it reaches, which is 0 for none. Then the way to the
-    // sun from it, were it a ball; one over half its height.
-    crowns: array<vec4f, 32>,
     // The colours of the land at this hour (palette.txt), where all is well and in the nearest place where it is not: see `tint`.
     fair: array<vec4f, 48>,
     ill: array<vec4f, 48>,
