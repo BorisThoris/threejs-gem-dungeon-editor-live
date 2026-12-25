@@ -3446,3 +3446,17 @@ pub mod machines {
     /// From how far off a dart on the floor is laid in.
     pub const PICKS_UP: f32 = 1.3;
 }
+
+/// Where the floors lie under the country: see `crate::lie`. In cells of a quarter tile, but where it says otherwise.
+pub mod lie {
+    pub const CELLS: i32 = 4;
+    /// How much ground there is at least between a ceiling and whatever is over it.
+    pub const COVER: i32 = 8;
+    /// How deep water may be in a floor; how deep the lake is at its deepest; and where the bed of the sea lies.
+    pub const WATER: i32 = 2;
+    pub const LAKE: i32 = 11;
+    pub const SEABED: i32 = -14;
+    /// How many tiles the first floor may lie to the side of the gate, and how many dry tiles of it there should be under the yard.
+    pub const MOVES: i32 = 4;
+    pub const LANDS: usize = 9;
+}
