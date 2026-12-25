@@ -260,3 +260,20 @@ fn every_gun_fires_when_it_is_loaded_and_says_why_when_it_is_not() {
     // With no rest to lay it on the long gun goes wide, and the sights are told.
     assert!(bay(Surveyor).shot_strays() > 5.);
 }
+
+/// Whoever clicks on at the length of a spear strikes with every click, and not with every other one.
+#[test]
+fn a_spear_clicked_on_at_its_length_strikes_every_time() {
+    let mut w = bay(Spear);
+    w.lab_guard(9.5, 5.8, false);
+    let mut hits = 0;
+    for _ in 0..3 {
+        let g = &mut w.mobs[0];
+        g.set(Mode::Stagger);
+        (g.x, g.y, g.px, g.py, g.timer, g.hp, g.max_hp) = (9.5, 5.8, 9.5, 5.8, 40., 40, 40);
+        let mut met = false;
+        for n in 0..90 { tick(&mut w, Input { attack: n == 0, ..Default::default() }); met |= w.events.iter().any(|e| e.kind == Ev::Hit); if n > 0 && w.time >= w.player.ready_at { break; } }
+        hits += met as u8;
+    }
+    assert_eq!((hits, w.player.arms.beat), (3, 3));
+}
