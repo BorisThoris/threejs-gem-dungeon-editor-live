@@ -77,8 +77,6 @@ pub(crate) const LEAVES: u32 = 1 << 28;
 const SHIELDS: u32 = 1 << 27;
 /// And flames that are not drawn clear of those on things: the rules' lights, and heaps that burn.
 const UNSEEN: u64 = 1 << 40;
-/// How far over the spot the light of a gathered sun stands.
-const SPOT_UP: f32 = 0.5;
 /// How far a rune that is lit lights the stones round it, and in what.
 const RUNE_FAR: f32 = 2.6;
 const RUNE: V3 = [1.1, 4.2, 5.8];
@@ -317,10 +315,12 @@ impl Scene {
         }
         self.lit = lit;
         // Where the sun is drawn together it is brighter than day.
-        // A light so near to what it falls on is dimmed, or lamps would burn holes in walls: so it stands off a little.
+        // A light so near to what it falls on is dimmed, or lamps would burn holes in walls: so the spot itself is drawn too.
         for b in &w.gathered.beams {
             let (x, y, z) = (b.to.0, b.to.1, b.to.2);
-            self.glow(s, [x, y, z + SPOT_UP], 1.3, [30. * b.much, 26. * b.much, 16.5 * b.much], 0.05);
+            self.glow(s, [x, y, z + 0.22], 1.1, [11. * b.much, 9.6 * b.much, 6. * b.much], 0.2);
+            if b.down { self.marks.push(ground(9, x, y, z + 0.03, 0.24, [0.09, 0.13, 1., 0.], [255, 244, 206], 2.6, (0.35 + b.much).min(1.))); }
+            self.marks.push(mark(6, [x, y, z + 0.08], [0.45, 0.45], [0.45, 0.45, 0., 0.], [255, 226, 160], 1.8, b.much.min(1.), 0));
         }
         if let Some((x, y, h, _)) = w.star_at() { self.glow(s, [x, y, h + s.level.ground_at(x, y)], 14., [3., 2.2, 1.4], 0.6); }
         let k = w.player.blade_heat(w.time);
