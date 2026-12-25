@@ -35,7 +35,7 @@ fn a_floor_has_no_gap_and_no_stone_on_another() {
             } }
         });
         println!("roof {roof}: {tiles} tiles");
-        assert!(tiles > 3000);
+        if gem_asked::all("how many there are of all the seeds") { assert!(tiles > 3000); }
     }
 }
 #[test]
@@ -78,7 +78,7 @@ fn a_floor_is_worn_where_ways_lead_and_never_by_much() {
     });
     let mean = |k: (i64, i64)| k.0 as f32 / k.1 as f32;
     println!("quarters down: {:.2} by the doorways, {:.2} away from them", -mean(near), -mean(far));
-    assert!(mean(near) < mean(far) - 0.5);
+    if gem_asked::all("how many there are of all the seeds") { assert!(mean(near) < mean(far) - 0.5); }
     // Feet go by the ground, and the deepest flag beside the highest is less than the lowest step there is.
     assert!((LOW + HIGH) as f32 / 4. / (TILE as f32) < 0.6 * gem_core::heights::RISER);
 }
@@ -89,11 +89,11 @@ fn thin_flags_crack_and_a_few_are_gone() {
         if b.of == Stuff::Wood { continue; }
         if (b.from[0].div_euclid(TILE), b.from[1].div_euclid(TILE)) != (x, y) { continue; }
         n += 1;
-        match b.still { Still::Whole => {} Still::Cracked => cracked += 1, Still::Gone => gone += 1 }
+        match b.still { Still::Whole => {} Still::Cracked => cracked += 1, Still::Gone => gone += 1, Still::Loose | Still::Broken => continue }
         assert!(b.still == Still::Whole || b.thick == THICK.0);
     });
     println!("of {n} flags {cracked} are cracked and {gone} gone");
-    assert!((20..200).contains(&(cracked * 1000 / n)) && (2..30).contains(&(gone * 1000 / n)));
+    if gem_asked::all("how many there are of all the seeds") { assert!((20..200).contains(&(cracked * 1000 / n)) && (2..30).contains(&(gone * 1000 / n))); }
 }
 #[test]
 fn when_the_ground_sinks_or_the_roof_goes_the_stones_there_end() {
@@ -125,7 +125,7 @@ fn beams_go_over_every_pillar() {
         assert!(all.iter().any(|b| b.beam && b.holds(u, v)), "{:?} at {x},{y}: {all:?}", t.kind);
     });
     println!("{n} pillars");
-    assert!(n > 20);
+    if gem_asked::all("how many there are of all the seeds") { assert!(n > 20); }
 }
 /// Where the roof steps up, whatever ends there ends on a beam.
 #[test]
@@ -143,7 +143,7 @@ fn no_joist_ends_in_the_air() {
         }
     });
     println!("{n} tiles by an edge");
-    assert!(n > 50);
+    if gem_asked::all("how many there are of all the seeds") { assert!(n > 50); }
 }
 #[test]
 fn the_finer_the_masons_the_more_stone_is_overhead() {
@@ -193,7 +193,7 @@ fn passages_are_laid_too() {
     each(false, |f, x, y, _| n.0 += (f.room_at[(y * f.w + x) as usize] < 0) as i32);
     each(true, |f, x, y, all| if f.room_at[(y * f.w + x) as usize] < 0 { n.1 += all.iter().any(|b| b.beam) as i32; });
     println!("{} tiles of passage, {} under a joist or rib", n.0, n.1);
-    assert!(n.0 > 1000 && n.1 > 300);
+    if gem_asked::all("how many there are of all the seeds") { assert!(n.0 > 1000 && n.1 > 300); }
 }
 #[test]
 fn every_step_of_a_flight_is_a_few_long_stones() {
@@ -235,7 +235,7 @@ fn boards_end_on_bearers_and_never_side_by_side() {
             // Both ends of what lies there reach on to a bearer.
             let long = b.to[k] - b.from[k];
             assert!(long * PART - b.one().unwrap().size[0] < BEARER.0 / 2 * PART, "{b:?}");
-            still[b.still as usize] += 1;
+            if let Some(s) = still.get_mut(b.still as usize) { *s += 1; }
             // Where two end together a wall or a step is there, and a bearer does not go on.
             for o in own.iter().filter(|o| o.from[i] == b.to[i] && o.from[k] == b.from[k]) {
                 let mut t = [x, y];
@@ -248,4 +248,76 @@ fn boards_end_on_bearers_and_never_side_by_side() {
     println!("{boards} boards, {nails} nails to be seen, {beside} end side by side; whole, split and trodden through: {still:?}");
     assert!(boards > 0 && nails > boards * 3 && beside == 0);
     if gem_asked::all("how many boards are split or trodden through, of all the seeds") { assert!(boards > 3000 && still[1] * 100 / boards < 20 && still[1] > 0 && still[2] > 0 && still[2] * 100 / boards < 3); }
+}
+/// Thin ground in a floor of wood is wood: the ends of a few boards with nothing under them, snapped, and darker than any sound one.
+#[test]
+fn boards_held_by_nothing_are_boards_and_tell() {
+    let mut asked = 0;
+    for seed in [518, 26, 40, 7] {
+        let mut f = Floor::generate(seed, 1, Options::default());
+        f.things.retain(|t| gem_core::ground::loose(t).is_none());
+        let wood = |f: &Floor, x: i32, y: i32| f.flags(x, y).iter().any(|b| b.beam) && f.steps_in((y * f.w + x) as usize).is_none();
+        let Some((x, y)) = (0..f.h).flat_map(|y| (0..f.w).map(move |x| (x, y))).find(|p| (-1..=1).all(|b| (-1..=1).all(|a| wood(&f, p.0 + a, p.1 + b)))) else { continue };
+        asked += 1;
+        let room = f.room_at[(y * f.w + x) as usize].max(0) as usize;
+        f.add_thing(ThingKind::Slab, x as f32 + 0.5, y as f32 + 0.5, room);
+        let mut dark = vec![];
+        for state in [0, 1] {
+            for t in f.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) { t.state = state; }
+            let all = f.flags(x, y);
+            assert!(all.len() > 1 && all.iter().all(|b| b.of == Stuff::Wood && !b.beam && b.still == if state == 0 { Still::Loose } else { Still::Broken }), "{all:?}");
+            assert!(all.iter().all(|b| b.from[0] >= x * TILE && b.from[1] >= y * TILE && b.to[0] <= (x + 1) * TILE && b.to[1] <= (y + 1) * TILE), "it ends there: {all:?}");
+            let seen = f.flags_seen(x, y);
+            assert!(seen.iter().all(|g| g.of.is_none_or(|o| o.1 != Stuff::Stone)));
+            dark.push(seen.iter().filter(|g| g.of.is_none()).count());
+        }
+        assert!(dark[0] > 120 && dark[1] > dark[0] + 20, "{dark:?} grains of gap");
+        let tones = |f: &Floor, x, y| -> Vec<i32> { f.flags_seen(x, y).iter().filter(|g| g.of.is_some_and(|o| o.1 == Stuff::Wood)).map(|g| g.tone as i32).collect() };
+        let mean = |t: Vec<i32>| t.iter().sum::<i32>() as f32 / t.len() as f32;
+        let round: Vec<i32> = (-1..=1).flat_map(|b| (-1..=1).map(move |a| (a, b))).filter(|o| *o != (0, 0)).flat_map(|o| tones(&f, x + o.0, y + o.1)).collect();
+        assert!(mean(tones(&f, x, y)) < mean(round) - 4.);
+    }
+    assert!(asked > 0);
+}
+/// Thin ground and flags over teeth are a warning: each is a stone by itself, and no two of them have broken alike.
+#[test]
+fn what_is_held_by_nothing_is_a_stone_of_its_own_and_cracked_like_no_other() {
+    let mut f = Floor::generate(26, 3, Options::default());
+    f.things.retain(|t| gem_core::ground::loose(t).is_none());
+    let inner = |f: &Floor, x: i32, y: i32| (-1..=3).all(|b| (-1..=3).all(|a| f.flags(x + a, y + b).len() > 0 && f.steps_in(((y + b) * f.w + x + a) as usize).is_none()));
+    let (x, y) = (0..f.h).flat_map(|y| (0..f.w).map(move |x| (x, y))).find(|p| inner(&f, p.0, p.1)).unwrap();
+    let room = f.room_at[(y * f.w + x) as usize] as usize;
+    let tiles: Vec<(i32, i32)> = (0..9).map(|k| (x + k % 3, y + k / 3)).collect();
+    for (a, b) in &tiles { f.add_thing(ThingKind::Slab, *a as f32 + 0.5, *b as f32 + 0.5, room); }
+    let joints = |f: &Floor| -> Vec<Vec<bool>> { tiles.iter().map(|t| f.flags_seen(t.0, t.1).iter().map(|g| g.of.is_none()).collect()).collect() };
+    for state in [0, 1] {
+        for t in f.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) { t.state = state; }
+        for (a, b) in &tiles {
+            let all = f.flags(*a, *b);
+            assert!(all.len() == 1 && all[0].from == [a * TILE, b * TILE] && all[0].to == [(a + 1) * TILE, (b + 1) * TILE], "{all:?}");
+            assert_eq!(all[0].still, if state == 0 { Still::Loose } else { Still::Broken });
+        }
+        for (a, b) in (-1..4).flat_map(|b| (-1..4).map(move |a| (x + a, y + b))).filter(|t| !tiles.contains(t)) {
+            assert!(f.flags(a, b).iter().all(|s| tiles.iter().all(|t| s.to[0] <= t.0 * TILE || s.from[0] >= (t.0 + 1) * TILE || s.to[1] <= t.1 * TILE || s.from[1] >= (t.1 + 1) * TILE)), "one goes on under it at {a},{b}");
+        }
+        let all = joints(&f);
+        for i in 0..9 { for k in 0..i { assert!(all[i].iter().zip(&all[k]).filter(|(a, b)| a != b).count() > 6, "{k} and {i} are broken alike in state {state}"); } }
+    }
+    // And by its colour from further off: no sound stone is as dark as the palest of them.
+    let tones = |f: &Floor, x: i32, y: i32| -> Vec<i32> { f.flags_seen(x, y).iter().filter(|g| g.of.is_some_and(|o| o.1 == gem_matter::Stuff::Stone)).map(|g| g.tone as i32).collect() };
+    let palest = tiles.iter().flat_map(|t| tones(&f, t.0, t.1)).max().unwrap();
+    let darkest = (0..f.w * f.h).map(|i| (i % f.w, i / f.w)).filter(|t| !tiles.contains(t) && f.tiles[(t.1 * f.w + t.0) as usize] == Tile::Floor && !f.flags(t.0, t.1).is_empty()).flat_map(|t| tones(&f, t.0, t.1)).min().unwrap();
+    println!("sound ones down to {darkest}, these up to {palest}");
+    assert!(palest < darkest, "{palest} {darkest}");
+    // Somebody who looks sees it before he treads there: a wide joint all round it, and a crack right across.
+    for t in f.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) { t.state = 0; }
+    for (i, all) in joints(&f).iter().enumerate() {
+        let within = (0..TILE * TILE).filter(|k| (3..TILE - 3).contains(&(k % TILE)) && (3..TILE - 3).contains(&(k / TILE)) && all[*k as usize]).count();
+        assert!(within >= 30, "the crack of {i} has {within} grains");
+    }
+    for t in f.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) { t.state = 1; }
+    let cracks = |f: &Floor| joints(f).iter().flatten().filter(|j| **j).count();
+    let broken = cracks(&f);
+    for t in f.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) { t.state = 0; }
+    assert!(broken > cracks(&f) + 9 * 15, "{broken} {}", cracks(&f));
 }

@@ -84,6 +84,8 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
             let worn = w.mobs.iter().any(|m| Some(m.kind) == e.mob && !m.body.skin.is_empty() && (m.body.left as f32) < 0.6 * m.body.skin.len() as f32);
             Touch { on: Stuff::Iron, by: Stuff::Iron, state: if worn { State::Cracked } else { State::Hollow }, size: 0.75, force: if (e.n as u32).is_multiple_of(5) { 1. } else { 0.7 }, mail: 0. }
         }
+        // Something heavier than the Warden, against the rock and from under it.
+        Ev::Answers => Touch { on: Stuff::Stone, by: Stuff::Iron, state: State::Hollow, size: 1., force: 1., mail: 0. },
         // A piece of something, on whatever lies there.
         Ev::PieceDown => {
             let at = here();

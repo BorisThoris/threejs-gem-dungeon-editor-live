@@ -149,6 +149,9 @@ impl Renderer {
         Ok(Renderer::over(Gpu::new(&adapter, device, queue, format, sheet, &atlas), surface, format, w, h, atlas))
     }
 
+    /// Does not wait for the screen any more, where one can do without: a window that nobody sees is hardly ever shown anything.
+    pub fn unwaiting(&mut self) { if let Some((s, c)) = &mut self.surface { c.present_mode = PresentMode::AutoNoVsync; s.configure(&self.gpu.device, c); } }
+
     /// One that has drawn nothing yet, at a size of its own, on the same card: for many pictures, none of which may show what was
     /// drawn before it. Without a window only.
     pub fn afresh(mut self, w: u32, h: u32) -> Renderer { self.gpu.wipe(); Renderer::over(self.gpu, None, self.format, w.max(1), h.max(1), Atlas::load()) }

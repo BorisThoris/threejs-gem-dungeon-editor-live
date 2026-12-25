@@ -42,6 +42,7 @@ impl World {
         let _ = write!(o, " shield={} blades={}", crate::shields::to_text(self.player.gear.shield.as_ref()), self.player.gear.blades_text());
         o += &self.player.gear.piece_text();
         let _ = write!(o, " {}", self.player.limbs.to_text());
+        if let Some((p, s)) = self.slab.took { let _ = write!(o, " took={p:?}:{s:?}"); }
         if self.landing.on { o += " landing=1"; }
         self.sim.checkpoint = o;
     }
@@ -54,7 +55,9 @@ impl World {
         if self.checkpoint().is_empty() || self.player.lives < 1 { return String::new(); }
         let (p, start) = (&self.player, self.checkpoint());
         let mut o = start.to_string();
+        // What stands in a satchel on this floor has not been used either.
         let mut items = p.items.clone();
+        items.extend(self.satchels_hold());
         let had = ids(start, "items", Item::from_index).into_iter().filter(|i| items.iter().position(|o| o == i).map(|k| items.swap_remove(k)).is_some()).collect::<Vec<_>>();
         // Of what was brought, whatever is gone leaves its place empty.
         let mut then = Player { items: ids(start, "items", Item::from_index), gaps: num(start, "gaps").unwrap_or(0), ..Default::default() };
@@ -144,6 +147,7 @@ impl World {
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
         w.events.clear();
         w.fallen = get(s, "fell").map_or(vec![], |t| crate::ground::from_text(t, depth));
+        w.slab.took = get(s, "took").and_then(|v| v.split_once(':')).and_then(|(p, s)| Some((crate::limbs::Place::ALL.into_iter().find(|k| format!("{k:?}") == p)?, crate::craft::named(s)?)));
         w.landing.due = num::<u8>(s, "landing") == Some(1);
         w.arrives(depth, depth);
         if num::<u8>(s, "paid") == Some(1) { if let Some(c) = &mut w.sim.commission { c.paid = true; } w.write_checkpoint(); }

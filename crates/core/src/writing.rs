@@ -1,15 +1,16 @@
-//! A run being written down as text, a little in every picture, so that nobody feels it. Only the packing has to be done at once,
-//! for the world goes on; squeezing it, turning it into letters and adding it up can wait. `World::save_exact` does the same in one go.
+//! A run being written down as text, a little in every picture, so that nobody feels it. Only a copy of the world has to be made at once,
+//! for the world goes on, and that is a tenth of packing it; packing the copy, squeezing it, turning it into letters and adding it up can
+//! wait. `World::save_exact` does the same in one go.
 //! What the line says is told in `crate::whole`.
 
 use gem_matter::same::Alike;
-use crate::pack::{Out, Pack};
+use crate::pack::{Out, Parts};
 use crate::places::Lifted;
 use crate::state::World;
 use crate::tuning::save::*;
 use crate::whole::{shape, shape_asleep};
 use miniz_oxide::deflate::core::{CompressorOxide, TDEFLFlush, TDEFLStatus, compress_to_output, create_comp_flags_from_zip_params};
-use std::ops::Range;
+use std::ops::{Deref, Range};
 use std::sync::Arc;
 
 /// The first of the letters a save is written in: the 32,768 from here on, 15 bits each. A browser gives a page room for so many
@@ -50,6 +51,24 @@ pub(crate) fn bytes(s: &str) -> Option<Vec<u8>> {
     (none == n && left == 0).then_some(o)
 }
 
+/// What is so large that some of its fields are written one by one too.
+trait Whole: Parts { fn inside(&self, name: &str) -> Option<&dyn Parts>; }
+impl Whole for World { fn inside(&self, name: &str) -> Option<&dyn Parts> { match name { "floor" => Some(&self.floor), "sim" => Some(&self.sim), _ => None } } }
+impl Whole for Lifted { fn inside(&self, name: &str) -> Option<&dyn Parts> { match name { "floor" => Some(&self.floor), "sim" => Some(&*self.sim), _ => None } } }
+/// One of those that is being packed: the same bytes as `Pack::put` gives, a field at a time.
+struct Packing<T> { of: T, at: (usize, usize), out: Out }
+impl<T: Deref<Target: Whole + Sized>> Packing<T> {
+    fn new(of: T) -> Packing<T> { Packing { of, at: (0, 0), out: Out(Vec::with_capacity(1 << 20), None) } }
+    /// A field more of it. Whether that was the last.
+    fn goes_on(&mut self) -> bool {
+        let names = self.of.names();
+        let inner = match self.of.inside(names[self.at.0]) { Some(p) => { p.part(self.at.1, &mut self.out); p.names().len() } None => { self.of.part(self.at.0, &mut self.out); 1 } };
+        self.at.1 += 1;
+        if self.at.1 == inner { self.at = (self.at.0 + 1, 0); }
+        self.at.0 == names.len()
+    }
+}
+
 /// Something packed that is being squeezed into letters.
 struct Squeezed { packed: Vec<u8>, at: usize, by: Box<CompressorOxide>, out: Letters }
 impl Squeezed {
@@ -66,20 +85,25 @@ impl Squeezed {
     }
 }
 
-pub struct Writing { world: Option<Squeezed>, /// The places that sleep, and the one of them that is being written for the first time.
-    asleep: Vec<Arc<Lifted>>, first: Option<Squeezed>, start: String, /// The line, once all of it is there; what of it is added up, and how far that has come.
+pub struct Writing { /// The world as it stood, and when it has been packed.
+    copy: Option<Packing<Box<World>>>, world: Option<Squeezed>, /// The places that sleep, and the one of them that is being written for the first time.
+    asleep: Vec<Arc<Lifted>>, wakes: Option<Packing<Arc<Lifted>>>, first: Option<Squeezed>, start: String, /// The line, once all of it is there; what of it is added up, and how far that has come.
     line: String, adds: Vec<Range<usize>>, sum: u64 }
 impl Writing {
     pub(crate) fn new(packed: Vec<u8>, asleep: Vec<Arc<Lifted>>, start: String) -> Writing {
-        Writing { world: Some(Squeezed::new(packed, SQUEEZE)), asleep, first: None, start, line: String::new(), adds: vec![], sum: NOTHING }
+        Writing { copy: None, world: Some(Squeezed::new(packed, SQUEEZE)), asleep, wakes: None, first: None, start, line: String::new(), adds: vec![], sum: NOTHING }
     }
     /// A little more of it, and the line when it is done. Not to be asked again after that.
     pub fn goes_on(&mut self) -> Option<String> {
+        if let Some(c) = &mut self.copy {
+            // To let go of it takes as long as a field or two.
+            if self.world.is_some() { self.copy = None; } else if c.goes_on() { self.world = Some(Squeezed::new(std::mem::take(&mut c.out.0), SQUEEZE)); }
+            return None;
+        }
         if let Some(l) = self.asleep.iter().find(|l| l.text.get().is_none()) {
             let Some(s) = &mut self.first else {
-                let mut o = Out(Vec::with_capacity(1 << 20), None);
-                l.put(&mut o);
-                self.first = Some(Squeezed::new(o.0, SQUEEZE_ASLEEP));
+                let p = self.wakes.get_or_insert_with(|| Packing::new(l.clone()));
+                if p.goes_on() { self.first = Some(Squeezed::new(std::mem::take(&mut p.out.0), SQUEEZE_ASLEEP)); self.wakes = None; }
                 return None;
             };
             if s.goes_on() {
@@ -131,7 +155,7 @@ impl World {
     /// Begins to write down the run as it stands now. None where there is none to go back to: see `save_exact`.
     pub fn save_begins(&self) -> Option<Writing> {
         let start = self.checkpoint_now();
-        (!start.is_empty()).then(|| Writing::new(self.save_pack(), self.asleep.0.clone(), start))
+        (!start.is_empty()).then(|| Writing { copy: Some(Packing::new(Box::new(self.clone()))), world: None, asleep: self.asleep.0.clone(), wakes: None, first: None, start, line: String::new(), adds: vec![], sum: NOTHING })
     }
 }
 
@@ -165,6 +189,9 @@ mod tests {
         let line = loop { if let Some(l) = writes.goes_on() { break l; } n += 1; w.step(&crate::state::Input::default()); };
         assert!(n > 5, "in {n} pieces");
         assert!(line == then.save_exact() && line != w.save_exact());
+        let mut p = Packing::new(&then);
+        while !p.goes_on() {}
+        assert!(p.out.0 == then.save_pack(), "a field at a time gives other bytes");
         let back = World::resume(&line).expect("it reads back");
         assert_eq!((back.save_differs(&then), back.asleep.places().count()), (None, 1));
     }

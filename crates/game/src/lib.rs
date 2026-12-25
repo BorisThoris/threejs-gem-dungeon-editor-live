@@ -3,15 +3,20 @@
 
 pub mod beat;
 pub mod card;
+pub mod cloud;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod aside;
+pub mod daily;
 pub mod game;
 pub mod hands;
 mod keep;
 pub mod keys;
 pub mod mouse;
+pub mod platform;
 pub mod shell;
-#[cfg(all(feature = "steam", not(target_arch = "wasm32")))]
-mod steam;
 pub mod store;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod workshop;
 pub mod tools;
 
 pub use shell::run;

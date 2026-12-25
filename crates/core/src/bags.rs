@@ -1,0 +1,329 @@
+//! The satchel comes off the back and stands open on the floor. It is a loose thing like any other, and so is whatever was in it:
+//! each stands there as its own body, with its own weight, to be looked at, taken out and put in, while the world goes on. Nothing
+//! keeps a list of what is in it. What stands within it when it is taken up again is what it holds.
+//!
+//! The belt stays on. Whoever has no satchel on their back has the places of the belt and no others: `Player::slots` says so.
+
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
+use crate::data::Item;
+use crate::ground::{Fallen, What};
+use crate::lying::Lies;
+use crate::map::{SOLID, Thing, ThingKind, Tile};
+use crate::nav::clear;
+use crate::state::*;
+use crate::tuning::{EYE_H, FLOORS, bags::*};
+use gem_matter::{Act, Figure, GRAIN, Part, R, V, plan, pose, yaw};
+use std::sync::OnceLock;
+
+/// How something stands in a satchel: the turn in which it is least wide, how high its middle is then over what it stands on, and
+/// how far it reaches from there each way, back and forth and to the sides. Its middle is where `lying::posed` turns it about.
+#[derive(Clone, Copy)]
+struct Stood { turn: R, h: f32, deep: (f32, f32), wide: (f32, f32) }
+fn on_end(f: Figure) -> Stood {
+    static ALL: [OnceLock<Stood>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    *ALL[f as usize].get_or_init(|| {
+        let mut parts: Vec<Part> = vec![];
+        pose(f, Act::Idle, 0., &mut parts);
+        let mid = crate::lying::side(f).mid;
+        let at: Vec<V> = plan(f).slots.iter().map(|s| parts[s.part as usize].put(s.at) - mid).collect();
+        let ways = [R::ID, gem_matter::pitch(std::f32::consts::FRAC_PI_2), gem_matter::roll(std::f32::consts::FRAC_PI_2)];
+        let wide = |r: &R| at.iter().map(|p| { let q = r.go(*p); q.0.hypotenuse(q.1) }).fold(0., Alike::larger);
+        // As it was made, unless another way it takes much less room.
+        let turn = ways.iter().copied().fold(ways[0], |a, b| if wide(&b) < wide(&a) * 0.8 { b } else { a });
+        let g = plan(f).grain * 0.5;
+        let reach = |of: fn(V) -> f32| at.iter().map(|p| of(turn.go(*p))).fold((0f32, 0f32), |a, v| (a.0.larger(-v), a.1.larger(v)));
+        let ((a, b), (c, d)) = (reach(|q| q.0), reach(|q| q.1));
+        Stood { turn, h: at.iter().map(|p| -turn.go(*p).2).fold(0., Alike::larger) + g, deep: (a + g, b + g), wide: (c + g, d + g) }
+    })
+}
+
+/// What the way on is said with where the satchel is not on the back.
+pub(crate) const WITHOUT: &str = ", without your satchel";
+/// Of what was left on the floor above: which of its places a thing stood in, over the number it has itself.
+pub(crate) const LEFT: i32 = 1 << 8;
+
+impl Player {
+    /// Whether there is a satchel on their back.
+    pub fn wears_satchel(&self) -> bool { self.slots > BELT }
+}
+
+impl World {
+    /// The middle of a satchel's bottom and how it is turned, if it stands open there.
+    fn satchel_stands(&self, i: usize) -> Option<(V, R)> {
+        if self.floor.things[i].kind != ThingKind::Satchel { return None; }
+        let (_, at, turn) = self.goods_lie(i)?;
+        if turn.go(V(0., 0., 1.)).2 < 0.95 { return None; }
+        let foot = at - turn.go(crate::lying::side(Figure::Satchel).mid);
+        Some((foot, turn))
+    }
+    /// Which place of that satchel a point is over, counted from 0, row by row.
+    fn satchel_place(&self, i: usize, x: f32, y: f32) -> Option<usize> {
+        let (foot, turn) = self.satchel_stands(i)?;
+        let q = turn.back(V(x - foot.0, y - foot.1, 0.));
+        let (a, b) = (q.0 / EACH + DEEP as f32 * 0.5, q.1 / EACH + WIDE as f32 * 0.5);
+        (a >= 0. && b >= 0. && a < DEEP as f32 && b < WIDE as f32).then_some(a as usize * WIDE + b as usize)
+    }
+    /// Where that place is.
+    fn satchel_spot(&self, i: usize, place: usize) -> Option<(f32, f32)> {
+        let (foot, turn) = self.satchel_stands(i)?;
+        let at = |n: usize, of: usize| (n as f32 + 0.5 - of as f32 * 0.5) * EACH;
+        let q = foot + turn.go(V(at(place / WIDE, DEEP), at(place % WIDE, WIDE), 0.));
+        Some((q.0, q.1))
+    }
+    /// The open satchel that a point is in, if there is one.
+    pub fn satchel_at(&self, x: f32, y: f32) -> Option<usize> {
+        self.floor.things.iter().filter(|t| t.kind == ThingKind::Satchel && !t.gone && (t.x - x).abs() < 1. && (t.y - y).abs() < 1.).map(|t| t.id).find(|i| self.satchel_place(*i, x, y).is_some())
+    }
+    /// What stands in it: which things, and in which of its places.
+    pub fn satchel_holds(&self, i: usize) -> Vec<(usize, usize)> {
+        let mut all: Vec<(usize, usize)> = self.floor.things.iter().filter(|t| t.kind == ThingKind::Drop && !t.gone && !self.goes(t.id)).filter_map(|t| Some((t.id, self.satchel_place(i, t.x, t.y)?))).collect();
+        all.sort_by_key(|a| (a.1, a.0));
+        all
+    }
+    /// A loose thing is put down standing at a place, without falling.
+    fn stands_there(&mut self, kind: ThingKind, n: i32, x: f32, y: f32, turn: R, h: f32) -> usize {
+        let i = self.set_down(kind, x, y, self.floor.room_of(x, y).max(0) as usize);
+        self.floor.things[i].n = n;
+        self.lost.retain(|l| l.goods() != Some(i));
+        self.lying.retain(|l| l.thing != i);
+        self.lying.push(Lies { thing: i, turn, h, perched: false });
+        i
+    }
+    fn into_satchel(&mut self, i: usize, item: Item, place: usize) {
+        let (Some((x, y)), Some((_, turn))) = (self.satchel_spot(i, place), self.satchel_stands(i)) else { return };
+        let s = on_end(crate::lying::look(item as usize, &self.lore.tint));
+        self.stands_there(ThingKind::Drop, item as i32, x, y, turn.then(s.turn), s.h + BOTTOM);
+    }
+    /// What stands in it makes room: each in its own place, none through the leather, and as little in one another as may be.
+    fn satchel_settles(&mut self, i: usize) {
+        let Some((foot, turn)) = self.satchel_stands(i) else { return };
+        let (deep, wide) = (DEEP as f32 * EACH * 0.5, WIDE as f32 * EACH * 0.5);
+        struct One { thing: usize, at: (f32, f32), r: f32, lo: (f32, f32), hi: (f32, f32) }
+        let mut all: Vec<One> = self.satchel_holds(i).into_iter().filter_map(|(thing, place)| {
+            let s = on_end(crate::lying::figure(&self.floor.things[thing], &self.lore.tint)?);
+            // The leather first, and then its own place: that is how it is known which it is.
+            let span = |n: usize, half: f32, reach: (f32, f32)| {
+                let (a, b) = (n as f32 * EACH - half + KEEPS, (n + 1) as f32 * EACH - half - KEEPS);
+                let (lo, hi) = ((reach.0 - half).clamp(a, b), (half - reach.1).clamp(a, b));
+                (a.larger(lo).smaller(b), b.smaller(hi).larger(a))
+            };
+            let (x, y) = (span(place / WIDE, deep, s.deep), span(place % WIDE, wide, s.wide));
+            let ((lx, hx), (ly, hy)) = ((x.0.smaller(x.1), x.0.larger(x.1)), (y.0.smaller(y.1), y.0.larger(y.1)));
+            Some(One { thing, at: ((lx + hx) * 0.5, (ly + hy) * 0.5), r: (s.deep.0 + s.deep.1 + s.wide.0 + s.wide.1) * 0.25, lo: (lx, ly), hi: (hx, hy) })
+        }).collect();
+        for _ in 0..ASIDE { for a in 0..all.len() { for b in a + 1..all.len() {
+            let (dx, dy) = (all[b].at.0 - all[a].at.0, all[b].at.1 - all[a].at.1);
+            let far = dx.hypotenuse(dy).larger(1e-3);
+            let k = (all[a].r + all[b].r - far) * 0.5;
+            if k <= 0. { continue; }
+            // Two in a row step a little out of it, one forward and one back.
+            let lean = if dx.abs() < 1e-3 { 0.3 } else { 0. };
+            for (n, way) in [(a, -1.), (b, 1.)] {
+                let o = &mut all[n];
+                o.at = ((o.at.0 + way * (dx / far + lean) * k).clamp(o.lo.0, o.hi.0), (o.at.1 + way * dy / far * k).clamp(o.lo.1, o.hi.1));
+            }
+        } } }
+        for o in all {
+            let q = foot + turn.go(V(o.at.0, o.at.1, 0.));
+            (self.floor.things[o.thing].x, self.floor.things[o.thing].y) = (q.0, q.1);
+        }
+    }
+
+    /// Off the back and open before the player, or on again if it stands within reach. Says why not.
+    pub(crate) fn satchel_moves(&mut self) -> String {
+        if self.phase != Phase::Play { return String::new(); }
+        if self.player.wears_satchel() { return self.satchel_off(); }
+        let (x, y) = (self.player.x, self.player.y);
+        let near = self.floor.things.iter().filter(|t| t.kind == ThingKind::Satchel && !t.gone && self.level_with(t.x, t.y)).map(|t| (t.id, (t.x - x).hypotenuse(t.y - y))).filter(|t| t.1 < REACH).min_by(|a, b| a.1.against(&b.1));
+        match near { Some((i, _)) => self.satchel_on(i), None => "Your satchel is not here.".into() }
+    }
+    /// Where its middle would be if somebody at `from` set it down before them, looking that way: if there is room for all of it on
+    /// level ground, and for its flap if that is asked for.
+    fn satchel_fits(&self, (x, y): (f32, f32), a: f32, flap: bool) -> Option<(f32, f32)> {
+        let (s, c) = a.sine_cosine();
+        let (at, z) = ((x + c * OUT, y + s * OUT), self.floor.ground_at(x, y));
+        let far = if flap { FLAP } else { 0. };
+        [(0., 0.), (-1., -1.), (-1., 1.), (1., -1.), (1., 1.), (far, -1.), (far, 1.)].iter().all(|(p, q)| {
+            let (p, q) = (if *p == far { far } else { p * DEEP as f32 * EACH * 0.5 }, q * WIDE as f32 * EACH * 0.5);
+            let to = (at.0 + c * p - s * q, at.1 + s * p + c * q);
+            let k = self.floor.idx(to.0, to.1);
+            self.floor.tiles[k].open() && self.floor.flags[k] & SOLID == 0 && clear(&self.floor, x, y, to.0, to.1, false) && (self.floor.ground_at(to.0, to.1) - z).abs() < GRAIN * 2. && !self.floor.things.iter().any(|t| crate::ground::open(t) && self.floor.idx(t.x, t.y) == k)
+        }).then_some(at)
+    }
+    fn satchel_off(&mut self) -> String {
+        let face = self.player.face;
+        let fits = |a: f32, flap: bool| self.satchel_fits((self.player.x, self.player.y), a, flap).map(|at| (at, a));
+        let ways = [0., 0.4, -0.4, 0.8, -0.8, 1.2, -1.2];
+        let Some(((bx, by), a)) = ways.into_iter().take(3).find_map(|k| fits(face + k, true)).or_else(|| ways.into_iter().find_map(|k| fits(face + k, false))) else { return "There is no room here to set the satchel down.".into() };
+        let p = &mut self.player;
+        let had: Vec<(usize, Item)> = (0..p.places()).filter_map(|k| Some((k, p.at(k)?))).collect();
+        let slots = p.slots;
+        self.player.carries(had.iter().filter(|h| h.0 < BELT).copied(), BELT);
+        self.satchel_set((bx, by), a, slots, had.into_iter().filter(|h| h.0 >= BELT).map(|(k, item)| (k - BELT, item)));
+        self.emit(Ev::Satchel, bx, by, 0.);
+        String::new()
+    }
+    /// It stands there with these in these of its places, its open side to whoever looked at it that way.
+    fn satchel_set(&mut self, (x, y): (f32, f32), a: f32, slots: usize, all: impl Iterator<Item = (usize, Item)>) {
+        let turn = yaw(a + std::f32::consts::PI);
+        let mid = turn.go(crate::lying::side(Figure::Satchel).mid);
+        let i = self.stands_there(ThingKind::Satchel, slots as i32, x + mid.0, y + mid.1, turn, mid.2);
+        self.floor.things[i].face = a + std::f32::consts::PI;
+        for (place, item) in all { self.into_satchel(i, item, place.smaller(WIDE * DEEP - 1)); }
+        self.satchel_settles(i);
+    }
+    /// The player's satchel, if it stands on this floor and not on their back.
+    pub(crate) fn satchel_left(&self) -> Option<usize> { if self.player.wears_satchel() { None } else { self.floor.things.iter().find(|t| t.kind == ThingKind::Satchel && !t.gone).map(|t| t.id) } }
+    /// Before the player goes on without it to a floor so deep: somebody carries it there, with all that stands in it. It is among what
+    /// has fallen, and `LEFT` in the numbers says that it was not dropped.
+    pub(crate) fn satchel_goes_ahead(&mut self, to: u32) {
+        // Where a place stays as it was left, so does the satchel in it.
+        if self.depth == 0 || to == 0 || self.ways.stays { return; }
+        let Some(i) = self.satchel_left() else { return };
+        let holds = self.satchel_holds(i);
+        for (k, n) in std::iter::once((i, LEFT)).chain(holds.into_iter().map(|(k, place)| (k, (place as i32 + 1) * LEFT))) {
+            let t = &mut self.floor.things[k];
+            t.gone = true;
+            self.fallen.push(Fallen { depth: to, x: t.x, y: t.y, what: What::Thing(t.kind, t.n + n) });
+        }
+    }
+    /// It stands by the next stair down, where whoever goes on comes by; or by the way in, where there is no such stair.
+    pub(crate) fn satchel_waits(&mut self, all: Vec<Fallen>) {
+        let (mut slots, mut holds) = (None, vec![]);
+        for f in all { if let What::Thing(kind, n) = f.what {
+            if kind == ThingKind::Satchel { slots = Some((n % LEFT) as usize); } else if let Some(item) = Item::from_index((n % LEFT) as usize) { holds.push(((n / LEFT - 1).max(0) as usize, item)); }
+        } }
+        let Some(slots) = slots else { return };
+        // Whoever begins this floor again comes to it without one, as they did.
+        if self.player.wears_satchel() { let had: Vec<(usize, Item)> = (0..BELT).filter_map(|k| Some((k, self.player.at(k)?))).collect(); self.player.carries(had.into_iter(), BELT); }
+        let f = &self.floor;
+        let (x, y) = f.things.iter().find(|t| t.kind == ThingKind::Stairs && !t.gone && t.n < crate::ways::UP).map_or(f.start, |t| (t.x, t.y));
+        let mut near: Vec<(f32, (f32, f32))> = f.reachable(false).iter().enumerate().filter(|(i, r)| **r && f.tiles[*i] == Tile::Floor && f.door_at[*i] < 0 && !self.sim.walk[*i]).map(|(i, _)| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).map(|p| ((p.0 - x).hypotenuse(p.1 - y), p)).filter(|p| p.0 > 1.).collect();
+        near.sort_by(|a, b| a.0.against(&b.0));
+        let Some((at, a)) = near.iter().find_map(|(_, p)| (0..8).map(|k| k as f32 * std::f32::consts::FRAC_PI_4).find_map(|a| Some((self.satchel_fits(*p, a, false)?, a)))) else { return };
+        self.satchel_set(at, a, slots, holds.into_iter());
+    }
+    /// Whoever has come to the way on, and has not got it on their back, is told once each time.
+    pub(crate) fn satchel_warns(&mut self, was: Option<&Prompt>) {
+        let on = |p: Option<&Prompt>| p.is_some_and(|p| p.text.ends_with(WITHOUT));
+        if !on(self.prompt.as_ref()) || on(was) { return; }
+        self.emit(Ev::Satchel, self.player.x, self.player.y, 3.);
+        self.say(if self.ways.stays { "Your satchel is not on your back. Go without it, and it stays where you left it." } else if self.depth < FLOORS { "Your satchel is not on your back. Go without it, and it will stand by the next stair down." } else { "Your satchel is not on your back." });
+    }
+    /// Taken up, with whatever stands in it.
+    pub(crate) fn satchel_on(&mut self, i: usize) -> String {
+        if self.player.wears_satchel() { return "You have one on your back.".into(); }
+        let slots = (self.floor.things[i].n.max(0) as usize).clamp(BELT + 1, 16);
+        let mut all: Vec<Option<Item>> = (0..slots).map(|k| self.player.at(k)).collect();
+        for (k, place) in self.satchel_holds(i) {
+            let Some(item) = Item::from_index(self.floor.things[k].n as usize) else { continue };
+            // In its own place, or in the next that is empty. What there is no room for is left where it is.
+            let Some(to) = (BELT + place..slots).chain(BELT..slots).find(|p| all.get(*p) == Some(&None)) else { continue };
+            all[to] = Some(item);
+            self.floor.things[k].gone = true;
+        }
+        let (x, y) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y) };
+        self.player.carries(all.into_iter().enumerate().filter_map(|(k, i)| Some((k, i?))), slots);
+        self.emit(Ev::Satchel, x, y, 1.);
+        String::new()
+    }
+    /// What has come to rest in an open satchel stands in it like the rest, if there is a place left.
+    pub(crate) fn satchel_catches(&mut self, k: usize) {
+        let t = &self.floor.things[k];
+        if t.kind != ThingKind::Drop { return; }
+        let Some((i, near)) = self.satchel_at(t.x, t.y).and_then(|i| Some((i, self.satchel_place(i, t.x, t.y)?))) else { return };
+        let (Some((x, y)), Some((_, turn)), Some(f)) = (self.satchel_empty(i, near, k).and_then(|p| self.satchel_spot(i, p)), self.satchel_stands(i), crate::lying::figure(t, &self.lore.tint)) else { return };
+        let s = on_end(f);
+        (self.floor.things[k].x, self.floor.things[k].y) = (x, y);
+        self.lying.retain(|l| l.thing != k);
+        self.lying.push(Lies { thing: k, turn: turn.then(s.turn), h: s.h + BOTTOM, perched: false });
+        self.satchel_settles(i);
+    }
+    /// The empty place of an open satchel that is nearest to one of them. `but` does not count: it is about to be put there.
+    fn satchel_empty(&self, i: usize, near: usize, but: usize) -> Option<usize> {
+        let taken: Vec<usize> = self.satchel_holds(i).iter().filter(|h| h.0 != but).map(|h| h.1).collect();
+        let most = (self.floor.things[i].n.max(0) as usize).saturating_sub(BELT).smaller(WIDE * DEEP);
+        if taken.len() >= most { return None; }
+        let far = |p: usize| (p / WIDE).abs_diff(near / WIDE) + (p % WIDE).abs_diff(near % WIDE);
+        (0..WIDE * DEEP).filter(|p| !taken.contains(p)).min_by_key(|p| (far(*p), *p))
+    }
+    /// Whether what leaves the hand now goes into an open satchel.
+    pub fn goes_in(&self) -> bool { self.satchel_looked_at().is_some() }
+    /// Where what is in the hand would come to stand, if an open satchel is looked at. It may be full: then nowhere.
+    pub(crate) fn satchel_shown(&self) -> Option<Option<(f32, f32)>> {
+        let (i, near) = self.satchel_looked_at()?;
+        Some(self.satchel_empty(i, near, usize::MAX).and_then(|p| self.satchel_spot(i, p)))
+    }
+    /// What is in that place of the hand goes into the open satchel that is looked at, if one is. `None` if none is.
+    pub(crate) fn puts_in(&mut self, place: usize) -> Option<String> {
+        let (i, near) = self.satchel_looked_at()?;
+        self.player.at(place)?;
+        let Some(to) = self.satchel_empty(i, near, usize::MAX) else { return Some("The satchel is full.".into()) };
+        let item = self.player.take_from(place)?;
+        self.into_satchel(i, item, to);
+        self.satchel_settles(i);
+        self.emit(Ev::Satchel, self.player.x, self.player.y, 2.);
+        Some(String::new())
+    }
+    /// Which place of the belt goes into the satchel for a thing that is taken out of it, when there is no other room: the last that
+    /// holds something else.
+    pub(crate) fn satchel_wants(&self, t: &Thing) -> Option<(usize, Item)> {
+        if self.player.wears_satchel() || self.player.items.len() < self.player.slots { return None; }
+        self.satchel_at(t.x, t.y)?;
+        let item = |k| Some((k, self.player.at(k)?));
+        (0..BELT).rev().filter_map(item).find(|o| o.1 as i32 != t.n).or_else(|| item(BELT - 1))
+    }
+    /// The one is taken and the other stands where it stood.
+    pub(crate) fn satchel_trades(&mut self, k: usize) -> bool {
+        let t = &self.floor.things[k];
+        let (x, y) = (t.x, t.y);
+        let Some((from, _)) = self.satchel_wants(t) else { return false };
+        let Some((i, place)) = self.satchel_at(x, y).and_then(|i| Some((i, self.satchel_place(i, x, y)?))) else { return false };
+        let Some(back) = self.player.take_from(from) else { return false };
+        self.floor.things[k].gone = true;
+        self.into_satchel(i, back, place);
+        self.satchel_settles(i);
+        true
+    }
+    /// Whether what Use would do now is about an open satchel or something in it. That is said where it hides nothing there.
+    pub fn satchel_asks(&self) -> bool { self.prompt.as_ref().is_some_and(|q| self.satchel_at(q.x, q.y).is_some()) }
+    /// Whether the leather holds it: an open satchel, or something that stands in one.
+    pub(crate) fn in_satchel(&self, i: usize) -> bool { let t = &self.floor.things[i]; t.kind == ThingKind::Satchel || self.satchel_at(t.x, t.y).is_some() }
+    /// The open satchel under the eyes and within an arm's reach, and which of its places they are on: that of what they meet in
+    /// it, which may be tall, or else of its bottom, or of its mouth.
+    pub fn satchel_looked_at(&self) -> Option<(usize, usize)> {
+        if let Some(t) = self.satchel_points().map(|k| &self.floor.things[k]) && let Some(i) = self.satchel_at(t.x, t.y) { return Some((i, self.satchel_place(i, t.x, t.y)?)); }
+        let far = self.looked_at()?;
+        let (s, c) = self.player.face.sine_cosine();
+        [0., MOUTH * 0.5, MOUTH].into_iter().map(|h| far * (1. - h / EYE_H)).filter(|d| *d < REACH).find_map(|d| {
+            let (x, y) = (self.player.x + c * d, self.player.y + s * d);
+            let i = self.satchel_at(x, y).filter(|_| self.level_with(x, y))?;
+            Some((i, self.satchel_place(i, x, y)?))
+        })
+    }
+    /// What in an open satchel the eyes are on: the first that they meet a grain of, or else the one that they go by the nearest.
+    pub(crate) fn satchel_points(&self) -> Option<usize> {
+        let p = &self.player;
+        let ((s, c), (up, on)) = (p.face.sine_cosine(), self.sim.pitch.sine_cosine());
+        let sight = V(c * on, s * on, up);
+        let near = self.floor.things.iter().filter(|t| t.kind == ThingKind::Satchel && !t.gone && (t.x - p.x).hypotenuse(t.y - p.y) < REACH + 0.5 && self.level_with(t.x, t.y));
+        let mut parts = vec![];
+        let (mut met, mut by): (Option<(f32, usize)>, Option<(f32, usize)>) = (None, None);
+        for (k, _) in near.flat_map(|t| self.satchel_holds(t.id)) {
+            let Some((f, at, turn)) = self.goods_lie(k) else { continue };
+            let to = |q: V| { let v = V(q.0 - p.x, q.1 - p.y, q.2 - EYE_H); let along = v.dot(sight); (along, (v - sight * along).len()) };
+            if to(at).1 > 0.6 { continue; }
+            crate::lying::posed(f, at, turn, &mut parts);
+            for (along, off) in plan(f).slots.iter().map(|s| to(parts[s.part as usize].put(s.at))).filter(|o| o.0 > 0.) {
+                if off < ON && met.is_none_or(|m| along < m.0) { met = Some((along, k)); }
+                if off < NEXT_TO && by.is_none_or(|b| off < b.0) { by = Some((off, k)); }
+            }
+        }
+        met.or(by).map(|o| o.1)
+    }
+    /// What stands in any open satchel of this floor: the player's still, wherever they are.
+    pub(crate) fn satchels_hold(&self) -> Vec<Item> {
+        self.floor.things.iter().filter(|t| t.kind == ThingKind::Satchel && !t.gone).flat_map(|t| self.satchel_holds(t.id)).filter_map(|(k, _)| Item::from_index(self.floor.things[k].n as usize)).collect()
+    }
+}

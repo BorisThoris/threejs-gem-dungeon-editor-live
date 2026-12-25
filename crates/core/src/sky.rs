@@ -51,12 +51,12 @@ pub struct Sky {
     /// Places whose ground is warm from below, and how far round: no snow lies there and no rime. See `sky_warms`.
     pub hearths: Vec<(f32, f32, f32)>,
     /// Tiles with nothing over them; cells rain stands in, lowest first; and cells of standing water by a shore.
-    open: Vec<bool>, hollows: Vec<u32>, shores: Vec<u32>, turn: usize,
+    open: Vec<bool>, hollows: Vec<u32>, turn: usize,
 }
-crate::pack::pack!(Sky { on, seed, clock, ahead, out, late, lanterns, hour, cloud, rain, snow, mist, front, wind, blows, drift, warm, soaked, lying, flash, fixed, night_fixed, open, hollows, shores, hearths, turn });
+crate::pack::pack!(Sky { on, seed, clock, ahead, out, late, lanterns, hour, cloud, rain, snow, mist, front, wind, blows, drift, warm, soaked, lying, flash, fixed, night_fixed, open, hollows, hearths, turn });
 impl Sky {
     /// For a floor of so many tiles, with so many cells for what is wet.
-    pub(crate) fn sane(&self, tiles: usize, cells: usize) -> bool { self.clock >= 0. && (self.open.len() == tiles || self.open.is_empty() && !self.on) && self.hollows.iter().chain(&self.shores).all(|c| (*c as usize) < cells) }
+    pub(crate) fn sane(&self, tiles: usize, cells: usize) -> bool { self.clock >= 0. && (self.open.len() == tiles || self.open.is_empty() && !self.on) && self.hollows.iter().all(|c| (*c as usize) < cells) }
 }
 
 pub(crate) fn dice(seed: u32, a: u32, b: u32) -> f32 { let h = (seed ^ a.wrapping_mul(0x85eb_ca6b) ^ b.wrapping_mul(0xc2b2_ae35)).wrapping_mul(0x9e37_79b1); let h = (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d); ((h ^ h >> 13) >> 8) as f32 / 16777216. }
@@ -206,7 +206,7 @@ impl World {
         s.open = (0..f.tiles.len()).map(|i| f.is_land() && f.tiles[i].open() && f.ceil[i] >= crate::land::SKY).collect();
         s.on = s.open.iter().any(|o| *o);
         (s.turn, s.flash) = (0, 0.);
-        (s.hollows, s.shores, s.hearths) = (vec![], vec![], vec![]);
+        (s.hollows, s.hearths) = (vec![], vec![]);
         if s.on { s.comes_out(); } else { s.read(); }
         if !s.on { return; }
         let lies = |x: i32, y: i32| { let i = (y.clamp(0, f.h - 1) * f.w + x.clamp(0, f.w - 1)) as usize; f.tiles[i].open().then(|| f.ground[i]) };
@@ -215,11 +215,7 @@ impl World {
         for i in (0..f.tiles.len()).filter(|i| s.open[*i]) {
             let (x, y) = (i as i32 % f.w, i as i32 / f.w);
             let cells = (0..CELLS * CELLS).map(|k| ((y * CELLS + k / CELLS) * wide + x * CELLS + k % CELLS) as u32);
-            if f.tiles[i] == Tile::Water {
-                // The ice comes from the shore.
-                if [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(a, b)| f.tiles[((y + b).clamp(0, f.h - 1) * f.w + (x + a).clamp(0, f.w - 1)) as usize] == Tile::Floor) { s.shores.extend(cells); }
-                continue;
-            }
+            if f.tiles[i] == Tile::Water { continue; }
             if f.flags[i] & SOLID != 0 { continue; }
             // Lower than what is round it.
             let (mut sum, mut n) = (0., 0.);
@@ -230,7 +226,6 @@ impl World {
         low.sort_by(|a, b| b.0.against(&a.0).then(a.1.cmp(&b.1)));
         let most = PUDDLES.smaller(low.len() / 6);
         s.hollows = low[..most].iter().map(|c| c.1).collect();
-        s.shores.truncate(SHORES);
     }
     /// The ground here is warm from below, `r` tiles round. For whoever lays a floor out; to be said again each time it is opened.
     pub fn sky_warms(&mut self, x: f32, y: f32, r: f32) { self.sky.hearths.push((x, y, r)); }
@@ -273,7 +268,6 @@ impl World {
         s.seen();
         self.rain_stands();
         self.rain_quenches();
-        self.shores_freeze();
         self.sky_strikes();
     }
     /// The hollows fill, the lowest first, and stay full for as long as the ground is.
@@ -319,15 +313,6 @@ impl World {
         let wet = |w: &World, x: f32, y: f32| falls(w, x, y) > 0.1;
         for i in 0..self.mobs.len() { let m = &self.mobs[i]; if m.body.hot > 0 && wet(self, m.x, m.y) { self.sim.rained += falls(self, self.mobs[i].x, self.mobs[i].y); if self.sim.rained >= 2. { self.sim.rained = 0.; self.mobs[i].body.douse(); } } }
         for i in 0..self.props.len() { let t = &self.floor.things[self.props[i].thing]; let (x, y) = (t.x, t.y); if self.props[i].body.hot > 0 && wet(self, x, y) && !self.hot(x, y) { self.props[i].body.douse(); } }
-    }
-    /// Still water by the land goes over with ice when it is cold enough for long enough. What thaws it is what thaws any.
-    fn shores_freeze(&mut self) {
-        if self.sky.warm > FREEZES || self.sky.shores.is_empty() || !self.sim.beat.is_multiple_of(4) { return; }
-        let k = self.sim.beat as usize / 4 % self.sky.shores.len();
-        // Not one after the other along the shore.
-        let at = self.sky.shores[k * 101 % self.sky.shores.len()];
-        let (x, y) = self.pools.spot(at);
-        if self.pools.at(x, y).is_none() && self.floor.tile(x, y) == Tile::Water { self.pools.skin_over(x, y, Stuff::Ice); }
     }
 
     /// In heavy weather it lightens now and then, and sometimes it comes down: on what stands highest, never by the player.
