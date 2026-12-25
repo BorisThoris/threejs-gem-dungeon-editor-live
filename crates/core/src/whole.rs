@@ -241,7 +241,8 @@ impl World {
         s.to_errand.again(f, &s.walk, s.errand_key.1 == s.rev);
         for (key, way) in &mut s.rounds { way.again(f, &s.walk, key.0 != usize::MAX && key.1 == s.rev); }
         let mut heaps = vec![0u16; self.floor.tiles.len() * HEAPS * HEAPS];
-        for g in self.grains.iter().filter(|g| g.mind == Mind::Lie) { heaps[self.heap_at(g.x, g.y)] += 1; }
+        // What falls upwards lies under the roof: see `settle`.
+        for g in self.grains.iter().filter(|g| g.mind == Mind::Lie && !g.stuff.rises()) { heaps[self.heap_at(g.x, g.y)] += 1; }
         self.sim.heaps = heaps;
         Some(())
     }
