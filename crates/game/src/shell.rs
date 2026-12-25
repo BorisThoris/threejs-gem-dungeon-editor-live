@@ -26,7 +26,7 @@ type Slot = Rc<RefCell<Option<Result<Renderer, String>>>>;
 
 struct App {
     window: Option<Arc<Window>>, gfx: Slot, game: Game, sound: Sound, hands: Hands, last: Instant, hidden: bool, full: bool, focused: bool, /// The mouse is the player's head: held in the window and out of sight.
-    grabbed: bool, tried: Option<Instant>, #[cfg(target_arch = "wasm32")] locked: bool,
+    grabbed: bool, tried: Option<Instant>, #[cfg(target_arch = "wasm32")] locked: bool, #[cfg(target_arch = "wasm32")] held: bool, #[cfg(target_arch = "wasm32")] clock: Option<crate::card::Clock>,
     #[cfg(feature = "steam")] steam: Option<crate::steam::Steam>,
     /// `--autoplay SECONDS`: the bot plays, then the program reports how it ran and closes.
     auto: Option<Auto>,
@@ -77,6 +77,8 @@ impl App {
             return;
         }
         gfx.gap = gap;
+        #[cfg(target_arch = "wasm32")]
+        { gfx.held = self.held; }
         let Some(window) = &self.window else { return };
         let size = window.inner_size();
         if size.width == 0 || size.height == 0 { return; }
@@ -88,6 +90,7 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         { let (x, y) = crate::mouse::moved(); if self.grabbed && (x, y) != (0., 0.) { self.hands.turn(x, y); } }
         self.game.ui.finger = 40. * window.scale_factor() as f32 * k.1;
+        self.game.ui.drawn = gfx.drawn();
         self.hands.read_fingers(&mut self.game.ui, k);
         for t in self.hands.tools.drain(..) { self.game.tool(t); }
         if !self.game.playing() { self.hands.puts_back(); }
@@ -133,7 +136,11 @@ impl App {
         gfx.lens = g.lens();
         #[cfg(target_arch = "wasm32")]
         { gfx.idle = self.still > STILL; }
+        #[cfg(target_arch = "wasm32")]
+        if !self.held { gfx.card = self.clock.get_or_insert_with(crate::card::Clock::new).begin(); }
         if let Err(e) = gfx.frame(g.world.as_ref(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings) { fail(&e); el.exit(); }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(c) = &mut self.clock { c.end(); }
         if let Some((kind, seconds)) = gfx.pour() { self.sound.pour(kind, seconds); }
         #[cfg(target_arch = "wasm32")]
         {
@@ -167,6 +174,14 @@ impl App {
         }
     }
 
+}
+
+/// Whether the page is on a phone or a tablet: its screen is dense and its card is small, whether or not a finger has touched it yet.
+#[cfg(target_arch = "wasm32")]
+fn held() -> bool {
+    let Some(w) = web_sys::window() else { return false };
+    let named = w.navigator().user_agent().is_ok_and(|a| ["Android", "iPhone", "iPad"].iter().any(|k| a.contains(k)));
+    named || w.match_media("(pointer: coarse)").ok().flatten().is_some_and(|m| m.matches())
 }
 
 impl ApplicationHandler for App {
@@ -268,7 +283,7 @@ impl ApplicationHandler for App {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         #[cfg(target_arch = "wasm32")]
-        if crate::card::card() == crate::card::Card::Back { *self.gfx.borrow_mut() = None; self.resumed(el); }
+        if crate::card::card() == crate::card::Card::Back { self.clock = None; *self.gfx.borrow_mut() = None; self.resumed(el); }
         // A window nobody can see is never asked to paint, and the self-test runs in one.
         #[cfg(not(target_arch = "wasm32"))]
         if self.auto.is_some() { std::thread::sleep(Duration::from_millis(5)); el.set_control_flow(ControlFlow::Poll); self.frame(el); return; }
@@ -368,10 +383,12 @@ pub fn run() {
         game.bot = Some(Bot::new(true));
         game.start(Delver::ALL[0], Some(flag("seed").and_then(|s| s.parse().ok()).unwrap_or(7)));
     }
+    // `--sharp N`, `--quality N`: as if the player had chosen it, for what plays by itself has no settings of its own.
+    for (name, to) in [("sharp", &mut game.settings.sharp), ("quality", &mut game.settings.quality)] { if let Some(n) = flag(name).and_then(|s| s.parse().ok()) { *to = n; } }
     let full = false;
     #[allow(unused_mut)]
     let mut app = App {
-        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, auto, atlas: Some(atlas), shown: 0, #[cfg(target_arch = "wasm32")] still: 0., #[cfg(target_arch = "wasm32")] stood: 0., #[cfg(target_arch = "wasm32")] room: false,
+        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, #[cfg(target_arch = "wasm32")] held: held(), #[cfg(target_arch = "wasm32")] clock: None, auto, atlas: Some(atlas), shown: 0, #[cfg(target_arch = "wasm32")] still: 0., #[cfg(target_arch = "wasm32")] stood: 0., #[cfg(target_arch = "wasm32")] room: false,
         #[cfg(feature = "steam")] steam: crate::steam::Steam::start(),
     };
     #[cfg(target_arch = "wasm32")]

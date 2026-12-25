@@ -71,6 +71,8 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
         // Something it does not grow on, or it would be gone before it had lain.
         (Trait::Stills, _) => { w.lab_store(Stuff::Stone, 9999); for k in 0..60 { lay(w, Stuff::Stone, 9.4 + k as f32 * 0.003, 6.5, 0.); } wait(w, l, 4.); }
         (Trait::Shines | Trait::Runs | Trait::Heaps, _) => wait(w, l, 1.),
+        // It has no air of its own: something has to burn over it.
+        (Trait::Airs, Stuff::Quicksilver) => for _ in 0..20 { if l.knows(s, t) { break; } w.lab_pour(Stuff::Oil, 9.5, 6.5); w.lab_light(9.5, 6.5); wait(w, l, 1.); },
         (Trait::Airs, _) => { w.lab_gas(s, 9.5, 6.5, 1., 0.5); wait(w, l, 0.3); }
         (Trait::Cracks, _) => {
             let who = MOBS.into_iter().filter(|k| ether::parts(*k)).max_by_key(|k| gem_matter::plan(ether::figure(*k)).slots.iter().filter(|p| p.stuff == s).count()).unwrap();
@@ -473,7 +475,7 @@ fn everybody_and_everything_there_is_has_a_page() {
         assert!(ether::parts(k) || a.organs.is_empty() && a.bleeds.is_none() && !a.hard, "{k:?} is missing from `parts`");
         for o in a.organs { assert!(all.lost.contains(&(k, o.can)), "{k:?} {:?}", o.can); }
     }
-    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void Glimmer Lightstone Bark Sap Sand Gravel Earth Clay Brick Lime Quicklime) {
+    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void Glimmer Lightstone Bark Sap Sand Gravel Earth Clay Brick Lime Quicklime Quicksilver) {
         assert!(all.stuffs.contains(&s), "{s:?}");
         // A row of the bank that nothing is made of yet.
         if !codex::there(s) { println!("no page yet: {s:?}"); continue; }

@@ -51,6 +51,7 @@ fn opened(a: &Args) -> Game {
     let mut game = Game::new(&look::atlas(a.get("--from").map(std::path::Path::new)), a.get("--data").map_or(Store::Nowhere, |d| { std::fs::create_dir_all(d).unwrap(); Store::Folder(d.into()) }));
     game.settings.shake = !a.has("--steady");
     game.settings.quality = a.num("--quality", 0.) as u32;
+    game.settings.sharp = a.num("--sharp", 0.) as u32;
     if a.0.first().is_some_and(|c| c == "lab") {
         let seed = a.num("--seed", 5.) as u32;
         match a.get("--lab-room") {
@@ -116,6 +117,7 @@ impl Studio {
     fn play(&mut self, dt: f32, press: Press, input: Input) -> (f32, f32) {
         let start = std::time::Instant::now();
         let ui = self.gfx.ui_size(self.game.settings.ui_scale);
+        self.game.ui.drawn = self.gfx.drawn();
         let g = &self.gfx;
         self.game.frame(dt, &Hands { input, look: (0., 0.), press, device: self.device, ui, to_ui: &|x, y, h| g.to_ui(x, y, h), key_name: &keys::name });
         if !self.hud { self.game.out.quads.clear(); }
@@ -214,8 +216,9 @@ fn talkers(seed: u32) -> World {
 ///     slab [STUFF STUFF STUFF]
 ///     limb Hands|Legs|Skin|Blood STUFF HOW (0 to 1) [HEAT (to 200) [SECONDS BRITTLE]]
 ///     edge Bone|Stone|Gem|Oil|Bile|.. (bound to the blade in hand, or what it is wet with) | store Bone N (to bind) | power Set|Draw|Mend (worked; wait a moment after)
-///     walk X Y S (on foot, that way over the floor, for S seconds) | run X Y S (the same at a run)
+///     walk X Y S (on foot, that way over the floor, for S seconds) | run X Y S (the same at a run) | crumbs X Y (what lies at the foot of the wall there, untouched, is real)
 ///     quality N (0: it chooses for itself; 1 the finest .. 3 the coarsest step)
+///     sharp N (0: it chooses for itself; 1 every pixel of the picture, 2 half as many each way, 3 a third, 4 as coarse as the art)
 ///     gas Damp X Y MUCH [EACH] (tilefuls let out into the air, so much to a tile)
 ///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | asleep (all of them) | rubble X Y | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | spring X Y MUCH (water wells up there from now on, so many full cells a second) | sink X Y W H DEEP (that much of the floor lies so much lower) | jar Venom X Y (Balm, Void) | made SEED still (on a real floor from here on, in the first such room) | coat (poison on the blade) | ill N [me] (so much poison in everybody who can have it, 0 to 1, or in you) | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
 ///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | give X Y (that pillar goes) | gives N (so many ahead, the nearest first) | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall) | hall SEED Library|Court|.. (a real floor from here on, just inside its first room of that purpose or shape)
@@ -286,6 +289,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "shoot" => (secs, input.attack) = (1.3, true),
             "hold" => (held, awake) = (true, w.get(1) == Some(&"awake")),
             "free" => held = false,
+            "crumbs" => world.lab_crumbs(n(1), n(2)),
             "guard" => { world.lab_guard(n(1), n(2), w.get(3) == Some(&"clad")); }
             "beast" => {
                 use gem_core::map::MobKind::*;
@@ -473,6 +477,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "lens" => { s.game.inspect(true); s.game.set_lens(*gem_core::inspect::Lens::ALL.iter().find(|l| format!("{l:?}") == w[1]).unwrap_or_else(|| panic!("no lens called {}", w[1]))); }
             "set" => { let (on, k) = (w.get(2) != Some(&"off"), &mut s.game.settings); *match w[1] { "calm" => &mut k.calm, "flashes" => &mut k.flashes, "contrast" => &mut k.high_contrast, "captions" => &mut k.captions, "marks" => &mut k.marks, "touch" => &mut k.touch_controls, o => panic!("no setting called {o}") } = on; }
             "quality" => s.game.settings.quality = n(1) as u32,
+            "sharp" => s.game.settings.sharp = n(1) as u32,
             "gems" => world.player.gems = n(1) as i32,
             "lamp" => world.player.lamp_up = w.get(1) != Some(&"off"),
             "page" => {

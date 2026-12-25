@@ -9,7 +9,7 @@ struct Globals {
     up: vec4f,     //                       and up
     fwd: vec4f,    // w: far plane
     size: vec4f,   // scene size in pixels; near plane; shadow rays per light
-    scr: vec4f,    // window size; whole-number upscale; picture pixels per interface pixel
+    scr: vec4f,    // window size; window pixels to one of the picture's, a whole number; picture pixels per interface pixel
     out_: vec4f,   // 1 if the window encodes sRGB itself; HDR range of the buffers; floor size in tiles
     fine: vec4f,   // picture size in pixels; picture pixels to one of the scene's, each way; scene pixels to one of the light's
     amb: vec4f,    // what little can be seen without a light; a: how fast the dark closes in with distance
@@ -37,8 +37,9 @@ struct Globals {
     fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
     soak: vec4f,     // how wet the ground is; lightning; rime on what is out in the open; how much of the day it is
     warmth: vec4f,   // the nearest place whose ground is warm from below: where, how far round (0: none); how green grass is elsewhere
-    gas: vec4f,      // 1 when something else than smoke hangs in the air too; 1 when snow lies anywhere, or it is wet from rain or melt
-    clouds: vec4f,   // how far the wind has carried the clouds, in tiles; how hard it comes down on the land
+    gas: vec4f,      // 1 when something else than smoke hangs in the air too; 1 when snow lies anywhere, or it is wet from rain or melt;
+                     // pixels of the scene to one of the picture of the air; 1 on the coarsest step
+    clouds: vec4f,   // how far the wind has carried the clouds, in tiles; how hard it comes down on the land; pixels of the scene to one of the game's
     // The crowns of the trees next to the eye, two for each: its middle; one over how far it reaches, which is 0 for none. Then the way to the
     // sun from it, were it a ball; one over half its height.
     crowns: array<vec4f, 32>,
@@ -109,6 +110,13 @@ fn sheer(gloss: f32, n: vec3f) -> bool { return gloss > 0.97 && abs(n.z) < 0.7; 
 
 /// The light on a pixel of the scene. t2: light
 fn light_at(px: vec2i) -> vec4f { return textureLoad(t2, px / i32(g.fine.w), 0); }
+
+/// How wide a speck is that is as small as can be, in pixels of the scene: one, but where they are fine it takes more to be seen.
+fn speck_wide() -> f32 { return max(floor(g.clouds.w * 0.5 + 0.5), 1.0); }
+/// And how much wider than one of the game's pixels anything is in them that must not grow, however near.
+fn finer() -> f32 { return max(g.clouds.w, 1.0); }
+/// The dither in the game's pixels: for what is a few of the scene's wide, or it would come out as a chequered square.
+fn bayer_big(px: vec2i) -> f32 { return bayer(vec2i(vec2f(px) / finer())); }
 
 /// Light is worked out once per texel of the world, not per pixel of the screen, so it sits on the art like paint.
 fn texel_of(p: vec3f, n: vec3f) -> vec3i { return vec3i(floor((p + n * 0.012) * PPU)); }

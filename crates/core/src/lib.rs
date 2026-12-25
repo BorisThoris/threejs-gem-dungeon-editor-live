@@ -1,5 +1,6 @@
 //! The rules of Gem Dungeon, with no idea that a screen exists.
 
+pub mod ahead;
 pub mod answers;
 pub mod appetite;
 pub mod bench;
@@ -83,6 +84,7 @@ pub mod stays;
 pub mod props;
 mod remains;
 pub mod damp;
+pub mod loads;
 pub mod roofs;
 pub mod roots;
 pub mod salvage;
@@ -102,6 +104,7 @@ pub mod state;
 pub mod store;
 pub mod stress;
 pub mod traps;
+pub mod billows;
 pub mod sum;
 pub mod darts;
 pub mod machines;
@@ -116,6 +119,7 @@ pub mod wares;
 pub mod ways;
 pub mod wet;
 mod whole;
+pub mod writing;
 pub mod limbs;
 pub mod slab;
 pub mod slake;

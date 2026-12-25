@@ -17,7 +17,7 @@ use wgpu::*;
 pub enum Kind { Flame, Spark, Crumb, Smoke }
 /// One grain coming into being.
 #[derive(Clone, Copy, Debug)]
-pub struct Birth { pub at: V3, pub v: V3, pub rgb: [u8; 3], pub kind: Kind, /// 0..1; flame is smoke below 0.3, and of smoke it is how much it still hangs together.
+pub struct Birth { pub at: V3, pub v: V3, pub rgb: [u8; 3], pub kind: Kind, /// 0..1; flame is smoke below 0.3.
     pub heat: f32, pub life: f32 }
 
 #[derive(Clone, Copy, Pod, Zeroable)]

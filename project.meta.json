@@ -1,13 +1,13 @@
 {
   "$schema": "./scripts/project.meta.schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-12-24T19:26:29.818Z",
+  "generatedAt": "2026-12-24T23:12:55.343Z",
   "generatedBy": "scripts/generate-project-meta.mjs",
   "identity": {
     "slug": "threejs-gem-dungeon-editor",
     "repoName": "threejs-gem-dungeon-editor-live",
     "packageName": "threejs-gem-dungeon-editor",
-    "version": "2.1.3",
+    "version": "2.1.4",
     "title": "Gem Dungeon",
     "subtitle": "Three floors down, and every door out has a price",
     "description": "A first-person 2.5D pixel-art gem heist where everything is made of live pixels. Cut a creature and the pixels past your blade let go, pour through the glass into your purse, crawl home, or stand up as something new. Pay the door in gems, and mind the Warden. Written in Rust on wgpu: one codebase for the desktop and for WebAssembly in the browser.",
@@ -206,10 +206,10 @@
   "analysisNotes": "A ground-up Rust rewrite as a Doom-style 2.5D pixel FPS: creatures and props posed from code and drawn pixel by pixel on the GPU, screens that pour into one another, generated floors, synthesised sound; native and WebAssembly from one codebase, deployed from main.",
   "git": {
     "branch": "ether-engine",
-    "head": "40b950ffe",
-    "lastCommitDate": "2026-12-24T20:55:36+02:00",
-    "lastCommitSubject": "Merge ether/flame21: a wall light is no ore, no painted halos, the wick judged by many throws",
-    "commitCount": 2930,
+    "head": "7d1c38852",
+    "lastCommitDate": "2026-12-25T01:05:53+02:00",
+    "lastCommitSubject": "Where the scene is as coarse as the art, light at half is looked up as it always was",
+    "commitCount": 2937,
     "remote": "https://github.com/BorisThoris/threejs-gem-dungeon-editor-live.git"
   },
   "readme": {

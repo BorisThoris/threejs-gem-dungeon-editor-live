@@ -328,3 +328,55 @@ fn a_floor_drawn_in_pieces_is_the_same_floor() {
         assert!(format!("{:?}", early.finish()) == whole, "seed {s} depth {d} is another floor when it is wanted early");
     } }
 }
+
+/// All that is worked out of a floor before anybody is on it is the same whether that was done ahead of them, half of it, or not
+/// at all: whoever goes down finds the same world.
+#[test]
+fn a_floor_made_ready_ahead_opens_as_the_same_world() {
+    use gem_core::*;
+    let (mut took, mut n, mut crumbs) = ([std::time::Duration::ZERO; 2], 0, 0);
+    for s in 0..12 { for d in 0..FLOORS {
+        let mut one = World::new(seed(s), Delver::ALL[0]);
+        if d > 0 { one.lab_goes(d); }
+        let mut other = one.clone();
+        one.lab_ahead(None, false);
+        other.lab_ahead(Some(if s % 2 == 0 { usize::MAX } else { 3 + s as usize * 7 }), false);
+        for (k, w) in [&mut one, &mut other].into_iter().enumerate() { let t = std::time::Instant::now(); w.lab_goes(d + 1); if s % 2 == 0 { took[k] += t.elapsed(); } }
+        assert!(one.save_differs(&other).is_none(), "seed {s} depth {}: {:?}", d + 1, one.save_differs(&other));
+        for _ in 0..60 { for w in [&mut one, &mut other] { w.step(&Input::default()); } }
+        assert!(one.save_differs(&other).is_none(), "seed {s} depth {}, a second on: {:?}", d + 1, one.save_differs(&other));
+        crumbs += one.floor.crumbs.lie.len();
+        n += (s % 2 == 0) as u32;
+    } }
+    println!("{:?} to draw and open one, {:?} to open one that was ready", took[0] / n, took[1] / n);
+    assert!(crumbs > 0);
+}
+
+/// It is made ready for the way somebody comes. Down the stair there is a landing, under the gate the foot of a stair, and after
+/// a fall neither: on each of them the floor that was made ready is the one that opens, and nothing is worked out twice.
+#[test]
+fn every_way_down_finds_its_floor_ready() {
+    use gem_core::*;
+    let ways: [(&str, fn(&mut World)); 3] = [("the stair", |w| w.lab_descends()), ("a fall", |w| w.lab_goes(w.depth + 1)), ("the gate", |w| w.lab_under())];
+    let mut chains = 0;
+    for s in 0..6 { for (k, (name, go)) in ways.into_iter().enumerate() { for d in if k == 2 { 0..1 } else { 1..FLOORS } {
+        let mut one = if k == 2 { World::above(seed(s), Delver::ALL[0]) } else { World::new(seed(s), Delver::ALL[0]) };
+        if d > 1 { one.lab_goes(d); }
+        let mut other = one.clone();
+        other.lab_ahead(Some(usize::MAX), k == 0);
+        go(&mut one);
+        let before = ahead::fitted();
+        go(&mut other);
+        assert_eq!((other.depth, ahead::fitted()), (d + 1, before + 1), "seed {s}: by {name} nobody uses what was made ready for depth {}", d + 1);
+        assert!(one.save_differs(&other).is_none(), "seed {s} depth {} by {name}: {:?}", d + 1, one.save_differs(&other));
+        // Where there is a chain in the floor they were laid twice, and the second time nobody asked the walls again.
+        // Only what something has fallen on by then is real, a heap of its own, and does not come again.
+        if other.floor.things.iter().any(|t| t.kind == map::ThingKind::Line) {
+            chains += 1;
+            let real: std::collections::HashSet<u32> = other.pools.cells.iter().filter(|c| gem_matter::bank::stands_up(c.stuff)).map(|c| { let (x, y) = other.pools.spot(c.at); other.floor.idx(x, y) as u32 }).collect();
+            let anew: Vec<_> = crumbs::Crumbs::of(&other.floor).lie.into_iter().filter(|c| !real.contains(&c.tile)).collect();
+            assert!(!anew.is_empty() && other.floor.crumbs.lie == anew, "seed {s} depth {}: {} lie, and anew it is {}", d + 1, other.floor.crumbs.lie.len(), anew.len());
+        }
+    } } }
+    assert!(chains > 0);
+}
