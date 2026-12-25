@@ -365,8 +365,9 @@ impl Game {
                 *view = follow(*view, w.player.face);
             }
             if let Some(r) = &mut self.tape { r.step(p, Some(*view), w); }
+            // A long picture has several steps in it. What was only tapped is in the first of them, as it is where pictures are short.
             let held = playing && self.bot.is_none() && !(self.lab && clock.shown && clock.hand);
-            *p = Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, power: h.power && held, heavy: h.heavy && held, attack: h.attack && held, ..Input::default() };
+            *p = Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, power: h.power && held, heavy: hands.press.heavy && held, attack: hands.press.blow && held, ..Input::default() };
             for e in &w.events {
                 self.held = self.held.max(match e.kind { Ev::Kill | Ev::Hurt => 0.07, Ev::Hit if e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
             }
@@ -1213,6 +1214,24 @@ mod tests {
             }
             assert!(reference.0 == tape, "different inputs at {hz} fps");
             assert!(reference.1 == save, "different save at {hz} fps");
+        }
+    }
+    /// A blow that is kept down is in every step for as long, however many of them there are to a picture.
+    #[test]
+    fn a_blow_that_is_held_is_held_at_any_rate() {
+        for hz in [15, 30, 60, 144, 240] {
+            let mut g = alone();
+            g.record(true);
+            g.start(Delver::Ratcatcher, Some(TAPED));
+            steps(&mut g, 0., Input::default());
+            for i in 0..hz {
+                let down = i * 5 < hz * 2;
+                let press = Press { blow: down, ..Press::default() };
+                g.frame(1. / hz as f32, &Hands { press, ..hands(Input { attack: down, ..Input::default() }, (0., 0.)) });
+            }
+            let tape = g.tape().unwrap();
+            let held: u32 = tape.entries.iter().map(|e| match e { gem_core::tape::Entry::Steps { n, given, .. } if given.input().attack => *n, _ => 0 }).sum();
+            assert_eq!((tape.steps(), held), (60, 24), "{hz} fps");
         }
     }
     /// The same fight takes as long at fifteen frames a second as at sixty, blows and all.

@@ -306,8 +306,8 @@ impl Hands {
         if i.mx == 0. { i.mx = arrow(KeyCode::ArrowLeft, KeyCode::ArrowRight); }
         if i.my == 0. { i.my = arrow(KeyCode::ArrowUp, KeyCode::ArrowDown); }
         i.sprint = if s.toggle_sprint { self.running } else { self.down(s, Bind::Sprint) };
-        i.attack |= self.mouse_held[0] || self.down(s, Bind::Attack) || self.pad_attack;
-        i.heavy |= self.down(s, Bind::Heavy) || self.pad_y.is_some_and(|t| t >= HOLDS);
+        let mut holds = (self.mouse_held[0] || self.down(s, Bind::Attack) || self.pad_attack, self.down(s, Bind::Heavy) || self.pad_y.is_some_and(|t| t >= HOLDS));
+        (i.attack, i.heavy) = (i.attack | holds.0, i.heavy | holds.1);
         i.power |= self.down(s, Bind::Power) || self.pad_power;
         match self.device {
             Device::Pad => {
@@ -321,6 +321,8 @@ impl Hands {
             }
             Device::Touch => {
                 let t = std::mem::take(&mut self.touch);
+                // A finger that has left the glass is not in it any more.
+                holds = (t.attack, t.heavy);
                 i = Input { attack: t.attack, heavy: t.heavy, shove: t.shove, use_: t.use_, lamp: t.lamp, bar: t.bar, next: t.next, mark: t.mark, drop_key: t.drop_key, mx: t.mx, my: t.my, sprint: t.sprint, power: t.power, ..i };
             }
             Device::Keyboard => {}
@@ -329,9 +331,9 @@ impl Hands {
         if i.heavy && !self.heavy_down && self.bow && s.toggle_heavy { self.prepared = !self.prepared; }
         self.heavy_down = i.heavy;
         if !self.bow || !s.toggle_heavy || i.shove || i.next || i.prev || self.press.pause || self.press.inventory || self.press.map { self.prepared = false; }
-        if self.bow && s.toggle_heavy { i.heavy = self.prepared; }
+        if self.bow && s.toggle_heavy { (i.heavy, holds.1) = (self.prepared, self.prepared); }
         if i.mx == 0. && i.my == 0. && self.device != Device::Touch { self.running = false; }
-        let p = self.press;
+        let p = Press { blow: holds.0, heavy: holds.1, ..self.press };
         self.press = Press { held: p.held, ..Press::default() };
         let (x, y) = std::mem::take(&mut self.look);
         let k = s.sensitivity;
@@ -420,17 +422,19 @@ mod tests {
     fn the_satchels_button_has_a_tap_and_a_hold_and_in_a_menu_neither() {
         let s = settings();
         let key = keys::key(s.keys[Bind::Inventory as usize]).unwrap();
-        for pad in [false, true] { for long in [false, true] {
+        // By key both are on the one button. On a pad the window is a tap on Back, which held is the bench's quick turn, and the satchel comes off
+        // while the left stick is held in, which let go of sooner drops a key.
+        for (hand, long, comes) in [(None, false, [1, 0, 0, 0]), (None, true, [0, 1, 0, 0]), (Some(Button::Select), false, [0, 1, 0, 0]), (Some(Button::Select), true, [0, 0, 0, 1]), (Some(Button::LeftThumb), false, [0, 0, 1, 0]), (Some(Button::LeftThumb), true, [1, 0, 0, 0])] {
             let mut h = hands();
             h.playing = true;
-            if pad { h.pad_press(Button::Select) } else { h.key(key, true, false, &s, false) }
-            let (mut off, mut window) = (0, 0);
-            let mut frame = |h: &mut Hands, dt| { let (i, p, _) = h.take(dt, &s); off += i.bag as u32; window += p.inventory as u32; };
+            match hand { Some(b) => h.pad_press(b), None => h.key(key, true, false, &s, false) }
+            let mut came = [0; 4];
+            let mut frame = |h: &mut Hands, dt| { let (i, p, _) = h.take(dt, &s); for (n, does) in [i.bag, p.inventory, i.drop_key, i.bench > 0].into_iter().enumerate() { came[n] += does as u32; } };
             for _ in 0..if long { 30 } else { 5 } { frame(&mut h, 0.02); }
-            if pad { h.pad_release(Button::Select) } else { h.key(key, false, false, &s, false) }
+            match hand { Some(b) => h.pad_release(b), None => h.key(key, false, false, &s, false) }
             for _ in 0..5 { frame(&mut h, 0.02); }
-            assert_eq!((off, window), if pad == long { (1, 0) } else { (0, 1) }, "pad {pad}, held {long}");
-        } }
+            assert_eq!(came, comes, "satchel, window, key, bench: {hand:?}, held {long}");
+        }
         let mut h = hands();
         h.key(key, true, false, &s, false);
         assert!(h.take(0.02, &s).1.inventory, "it closes the window at once");
@@ -478,6 +482,22 @@ mod tests {
         }
     }
 
+    /// Pressed and let go within one picture it is a blow and nothing is held; kept down it is both, whichever hand it is.
+    #[test]
+    fn a_tap_is_not_held() {
+        let s = settings();
+        let key = keys::key(s.keys[Bind::Attack as usize]);
+        for hand in 0..3 { for tap in [true, false] {
+            let mut h = hands();
+            let mut does = |h: &mut Hands, down: bool| match (hand, key) { (0, _) => h.click(0, down), (1, Some(k)) => h.key(k, down, false, &s, false), _ => if down { h.pad_press(Button::RightTrigger2) } else { h.pad_release(Button::RightTrigger2) } };
+            does(&mut h, true);
+            if tap { does(&mut h, false); }
+            let (i, p, _) = h.take(0.03, &s);
+            assert_eq!((i.attack, p.blow), (true, !tap), "{hand}");
+            let (i, p, _) = h.take(0.03, &s);
+            assert_eq!((i.attack, p.blow), (!tap, !tap), "{hand}");
+        } }
+    }
     /// With the run button down as well, which used to turn the power into a mark.
     #[test]
     fn every_bind_is_on_the_pad_running_or_not() {
@@ -494,7 +514,7 @@ mod tests {
                 PadButton::LeftStick => { h.pad_stick = match b { Bind::Up => (0., -1.), Bind::Down => (0., 1.), Bind::Left => (-1., 0.), _ => (1., 0.) }; let (i, p, _) = h.take(0.01, &s); only(b, if run { &[Bind::Sprint] } else { &[] }, &i, &p, "pad"); continue; }
             };
             h.pad_press(button);
-            if on_belt(b) || matches!(b, Bind::NextWeapon | Bind::Inventory) { h.pad_release(button); }
+            if on_belt(b) || matches!(b, Bind::NextWeapon | Bind::Inventory | Bind::DropKey) { h.pad_release(button); }
             let hold = pad_button(b) == PadButton::RightHold;
             for _ in 0..if hold { 40 } else { 1 } { h.pad_holds(run, b == Bind::Power, hold, 0.01); }
             let (i, p, _) = h.take(if matches!(b, Bind::Heavy | Bind::Quick) { HOLDS } else { 0.01 }, &s);
