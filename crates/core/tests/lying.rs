@@ -156,7 +156,7 @@ fn a_blast_throws_them_and_none_is_lost() {
 #[test]
 fn whatever_is_done_to_a_floor_every_gem_and_key_can_still_be_walked_to() {
     let mut n = 0;
-    for seed in 1..=12 {
+    for seed in gem_asked::among(1..13) {
         let mut w = World::new(seed, data::Delver::ALL[0]);
         w.mobs.clear();
         let want: Vec<usize> = w.floor.things.iter().filter(|t| matches!(t.kind, ThingKind::Gem | ThingKind::Key) && !t.gone).map(|t| t.id).collect();
@@ -171,7 +171,7 @@ fn whatever_is_done_to_a_floor_every_gem_and_key_can_still_be_walked_to() {
             n += 1;
         }
     }
-    assert!(n > 60, "{n}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(n > 60, "{n}"); }
 }
 
 #[test]

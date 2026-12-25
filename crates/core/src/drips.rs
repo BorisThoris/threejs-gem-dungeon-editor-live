@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn only_a_roof_over_open_water_is_damp() {
         let (mut wet, mut n) = (0, 0);
-        for seed in 0..12 { for depth in 1..=3 {
+        for seed in gem_asked::seeds(12) { for depth in 1..=3 {
             let f = Floor::generate(seed, depth, Options::default());
             for s in spots(&f) {
                 let water = (0..f.tiles.len()).any(|i| f.tiles[i] == Tile::Water && f.room_at[i] == f.room_at[s.at]);
@@ -144,7 +144,7 @@ mod tests {
             wet += f.rooms.iter().enumerate().filter(|r| (0..f.tiles.len()).any(|i| f.tiles[i] == Tile::Water && f.room_at[i] == r.0 as i16)).count();
         } }
         eprintln!("{n} places that drip in {wet} rooms with water");
-        assert!(n > wet / 2 && n < wet * 12);
+        if gem_asked::all("how many there are of all the seeds") { assert!(n > wet / 2 && n < wet * 12); }
         // Boards drink what stone lets hang.
         let mut f = cistern().floor;
         let s = spots(&f)[0].at;
@@ -186,8 +186,9 @@ mod tests {
     #[test]
     fn a_floor_left_alone_is_not_flooded_and_its_fires_burn_on() {
         let (mut floors, mut fell, mut places) = (0, 0, 0);
+        let some = if gem_asked::full() { 3 } else { 1 };
         for seed in 0..40 {
-            if floors == 3 { break; }
+            if floors == some { break; }
             let f = Floor::generate(seed, 2, Options::default());
             let dry = |s: &&Spot| f.tiles[s.at] != Tile::Water;
             let Some(s) = spots(&f).iter().find(dry).copied() else { continue };
@@ -219,7 +220,7 @@ mod tests {
             assert!(wet[9] <= wet[4] + 4 && wet[9] <= had + 6 * all.len(), "{had} {wet:?}");
             assert_eq!(hissed, 0);
         }
-        assert!(floors == 3 && fell > 15 * places, "{floors} {fell} from {places}");
+        assert!(floors == some && fell > 15 * places, "{floors} {fell} from {places}");
     }
     /// A fire right under a drip hisses at most: only what somebody pours puts it out.
     #[test]

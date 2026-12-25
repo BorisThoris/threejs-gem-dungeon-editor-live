@@ -108,7 +108,7 @@ fn a_crust_bears_a_foot() {
 /// Everything at once, on slopes, on real floors: what is there is what the books say.
 #[test]
 fn nothing_goes_missing_on_any_floor() {
-    for seed in 0..24 {
+    for seed in gem_asked::seeds(24) {
         let mut w = World::new(seed * 77 + 3, Delver::ALL[0]);
         w.mobs.clear();
         let at: Vec<(f32, f32)> = (0..w.floor.tiles.len()).filter(|i| w.floor.tiles[*i] == Tile::Floor && w.floor.room_at[*i] >= 0).step_by(37).map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5)).collect();

@@ -151,7 +151,7 @@ fn it_leaves_what_it_had_swallowed() {
 #[ignore = "it is not in `changes::KINDS` yet"]
 fn it_stands_square_where_it_is_found() {
     let mut n = 0;
-    for seed in 0..60 { for depth in 1..=3 {
+    for seed in gem_asked::seeds(60) { for depth in 1..=3 {
         let w = World::lab_on(Floor::generate(seed * 7919, depth, Options::default()));
         for m in w.mobs.iter().filter(|m| m.kind == MobKind::Mimic) {
             n += 1;
@@ -161,7 +161,7 @@ fn it_stands_square_where_it_is_found() {
         }
     } }
     println!("mimics on 180 floors: {n}");
-    assert!((20..=150).contains(&n), "{n}");
+    if gem_asked::all("how many there are of all the seeds") { assert!((20..=150).contains(&n), "{n}"); }
 }
 /// Its boards are wood to everything that asks, and what is in them is not.
 #[test]

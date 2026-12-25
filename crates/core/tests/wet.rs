@@ -157,7 +157,7 @@ fn a_crate_burns_from_the_feet_up() {
 #[test]
 fn nothing_runs_through_what_is_shut() {
     let mut through = vec![];
-    for seed in 0..60 {
+    for seed in gem_asked::seeds(60) {
         let mut w = World::new(seed, Delver::ALL[0]);
         for d in w.floor.doors.clone().into_iter().filter(|d| d.kind != DoorKind::Door && d.open == 0.) {
             let t: Vec<_> = d.tiles().collect();
