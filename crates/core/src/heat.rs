@@ -206,6 +206,7 @@ impl World {
         if near < f32::MAX { self.light_blade(near / reach); }
         let Some((tx, ty)) = self.floor_ahead(reach).filter(|_| !stopped) else { return };
         if self.shatter(tx, ty, EDGE_CRACKS) { return; }
+        if self.snow_dug(tx, ty) { return; }
         let hot = self.blade_sears();
         if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(1.); }
         else if self.bathes(tx, ty) {}

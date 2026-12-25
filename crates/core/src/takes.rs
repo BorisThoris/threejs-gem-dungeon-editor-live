@@ -97,7 +97,7 @@ impl Piece {
         for i in &of { if iron == 0. || turns(body.skin[*i].stuff) { n[body.skin[*i].stuff as usize] += mass(*i); } }
         let stuff = Stuff::ALL.into_iter().max_by(|a, b| n[*a as usize].total_cmp(&n[*b as usize])).unwrap_or(Stuff::Iron);
         let like = if thrust { Weapon::Spear } else if haft && iron > 0. { Weapon::Axe } else { Weapon::Sword };
-        let (name, blurb) = if holds.is_some() { ("A full gland", "It is warm, and stretched tight. It would not stand being thrown.") } else { words(iron, haft, ends, long, k, thrust) };
+        let (name, blurb) = if figure == Figure::Snowball { ("A snowball", "Pressed hard. It will not keep in the warm.") } else if holds.is_some() { ("A full gland", "It is warm, and stretched tight. It would not stand being thrown.") } else { words(iron, haft, ends, long, k, thrust) };
         let pace = swings.max(LIGHTEST).powf(PACE);
         let is = WeaponInfo {
             name, blurb, price: 0, balls: 0, noise: Weapon::Sword.info().noise,
@@ -210,7 +210,7 @@ impl World {
     }
     /// What would do for a weapon waits for as long as the player looks down at it, and whatever they laid down waits as long as a
     /// suit does: it has been in a hand.
-    pub(crate) fn waits(&self, l: &Lost) -> bool { l.wear.as_ref().is_some_and(|w| w.laid) || full_of(&l.body).is_some() || self.would_do(l) && self.eyes_on(l) }
+    pub(crate) fn waits(&self, l: &Lost) -> bool { l.wear.as_ref().is_some_and(|w| w.laid) || full_of(&l.body).is_some() && l.figure != Figure::Snowball || self.would_do(l) && self.eyes_on(l) }
     /// What of all that lies there Use would take up: how far off, whether it is looked at, which, and what it says.
     pub(crate) fn offers_piece(&self) -> Option<(f32, bool, u32, Prompt)> {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);

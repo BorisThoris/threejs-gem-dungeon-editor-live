@@ -61,6 +61,7 @@ impl World {
     /// It is out of whatever it was in, there, and hard enough to be all over whoever is near.
     pub(crate) fn gland_bursts(&mut self, l: &Lost, hard: bool) {
         let Some(stuff) = full_of(&l.body) else { return };
+        if l.figure == Figure::Snowball { return self.ball_bursts(l, hard); }
         let (x, y) = self.within(l.at.0, l.at.1);
         self.gland_runs(stuff, l.body.left as f32 * EACH, (x, y));
         if !hard { return; }

@@ -3508,3 +3508,30 @@ pub mod lake {
     /// Seconds until whoever went in has their feet again.
     pub const REELS: f32 = 0.6;
 }
+/// Snow under the feet and in the hands: see `drift`.
+pub mod drift {
+    /// What is lost of the pace in loose snow as deep as it lies, and how deep it may be, of that, before it tells.
+    pub const DRAGS: f32 = 0.45;
+    pub const ANKLE: f32 = 0.2;
+    /// How far round a low blow digs, how much of what lies loose there flies and how fast, and how much it loosens what is packed.
+    pub const SPADE: f32 = 0.45;
+    pub const THROWN: f32 = 0.7;
+    pub const SPADE_FLINGS: f32 = 2.2;
+    pub const LOOSENS: u8 = 60;
+    /// Crumbs in a ball, from how far round they are scraped together, from how near, and the seconds until it is in the hand.
+    pub const BALL: u32 = 8;
+    pub const SCOOPS: f32 = 0.4;
+    pub const ARM: f32 = 1.3;
+    pub const PRESSED_IN: f32 = 0.5;
+    /// How far off somebody still gets it, for how long that stops them, and from what girth on they do not care; how fast it flies apart.
+    pub const NEAR: f32 = 0.25;
+    pub const STINGS: f32 = 0.3;
+    pub const HEAVY: f32 = 0.45;
+    pub const SPLASHES: f32 = 1.6;
+    /// How near its middle something is in a tub.
+    pub const TUB: f32 = 0.5;
+    /// From how deep it comes down off a roof on somebody it takes them with it; the seconds for each such depth, and the most.
+    pub const BURIES: f32 = 0.4;
+    pub const LONG: f32 = 1.5;
+    pub const LONGEST: f32 = 2.5;
+}
