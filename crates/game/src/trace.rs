@@ -167,7 +167,7 @@ fn the_words_say_what_is_in_the_rows() {
     let mut t = Trace::new();
     t.goal = 240.;
     let (mut at, mut owed) = (0f64, 0f64);
-    let (mut hold, mut tick) = (0u32, 0u64);
+    let (mut hold, mut tick, mut pinned) = (0u32, 0u64, false);
     for n in 0..240 * 6u32 {
         let gap = if n == 1000 { 24.1667 } else { 1000. / 240. };
         at += gap;
@@ -176,10 +176,12 @@ fn the_words_say_what_is_in_the_rows() {
         let steps = if hold > 0 { 0 } else { owed as u64 };
         tick += steps;
         owed = if hold > 0 { 0. } else { owed.fract() };
-        if hit { hold = 9; }
+        // The last pose stays until the next step, as in the game.
+        pinned &= steps == 0;
+        if hit { (hold, pinned) = (9, true); }
         hold = hold.saturating_sub(1);
         let us = (at * 1000.) as u128;
-        t.rows.push(Sample { frame: n, ticks: tick, steps: steps as u32, gap: gap as f32 / 1000., held: hold as f32 * 0.004, alpha: if hold > 0 { 1. } else { owed as f32 }, at: us, submitted: 2000, done: Some(3000),
+        t.rows.push(Sample { frame: n, ticks: tick, steps: steps as u32, gap: gap as f32 / 1000., held: hold as f32 * 0.004, alpha: if pinned { 1. } else { owed as f32 }, at: us, submitted: 2000, done: Some(3000),
             blow: (n % 60 == 30).then(|| us - 1000), attack: n % 60 == 32, turn: (n % 7 == 0).then_some(us), ..Sample::default() });
     }
     let w = t.words();
@@ -189,4 +191,9 @@ fn the_words_say_what_is_in_the_rows() {
     // 1 before the picture that hears it, two pictures of 4.17, and 3 until the card is done.
     assert!(w.contains("first to have it in it: 12.3 ms in the middle"), "{w}");
     assert!(w.contains("3 hits held the world still") && w.contains("0 pictures went back"), "{w}");
+    // And it is no use if it says so of anything: one picture that shows the wrong moment is seen, forward and back.
+    assert!(w.contains("at the most 0.00;"), "{w}");
+    t.rows[900].alpha = (t.rows[900].alpha - 0.6).rem_euclid(1.);
+    let w = t.words();
+    assert!(!w.contains("at the most 0.00;") && w.contains("; 1 pictures went back"), "{w}");
 }

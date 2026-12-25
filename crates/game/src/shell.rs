@@ -368,7 +368,7 @@ impl ApplicationHandler for App {
         if crate::card::card() == crate::card::Card::Back { self.clock = None; *self.gfx.borrow_mut() = None; self.resumed(el); }
         // A window nobody can see is never asked to paint, and the self-test runs in one.
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(a) = self.auto.as_ref().filter(|a| !a.played) {
+        if let Some(a) = self.auto.as_ref().filter(|a| !a.played || a.script.is_some()) {
             if !a.paced { std::thread::sleep(Duration::from_millis(5)); }
             else if let Some(wait) = self.beat.due(self.began.elapsed().as_secs_f64(), a.rate) { el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_secs_f64(wait))); return; }
             el.set_control_flow(ControlFlow::Poll);
@@ -404,7 +404,7 @@ impl App {
     /// Whether somebody sits at it, and not the bot.
     fn by_hand(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
-        { self.auto.as_ref().is_none_or(|a| a.played) }
+        { self.auto.as_ref().is_none_or(|a| a.played && a.script.is_none()) }
         #[cfg(target_arch = "wasm32")]
         { self.auto.is_none() }
     }

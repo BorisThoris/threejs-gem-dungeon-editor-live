@@ -93,7 +93,7 @@ mod tests {
             assert!(drawn < stepped * 60. / rate * 1.05, "at {rate} a second it leapt {drawn}, where {stepped} is a step");
         }
     }
-    /// A hit holds the world still: the last step is shown whole, `ahead` stays at 1 and no step comes. A door that is on its way up then
+    /// A hit holds the world still: the last step is shown whole, and `ahead` stays at 1 until the next step comes. A door that is on its way up then
     /// neither goes on nor falls back, and sets off again no faster than it ever goes.
     #[test]
     fn a_hit_that_holds_the_world_holds_the_door() {
@@ -107,19 +107,19 @@ mod tests {
             g.follow(Some(&w), 1.);
             let mut last = open(&w);
             // How long it is still held, whether the last step is shown whole, and how many pictures were.
-            let (mut held, mut hit, mut whole) = (0f32, false, 0);
+            let (mut held, mut hit, mut whole, mut pinned) = (0f32, false, 0, false);
             for _ in 0..rate as u32 {
-                let was = held > 0.;
+                let was = pinned;
                 if held > 0. { held -= 1. / rate; } else {
                     owed += 1. / rate;
-                    while owed >= DT { owed -= DT; let n = open(&w); w.step(&Default::default()); step = step.max(open(&w) - n); if !hit && open(&w) > 0.4 { (hit, held, owed) = (true, 0.07, 0.); } }
+                    while owed >= DT { owed -= DT; pinned = false; let n = open(&w); w.step(&Default::default()); step = step.max(open(&w) - n); if !hit && open(&w) > 0.4 { (hit, held, owed, pinned) = (true, 0.07, 0., true); } }
                 }
-                g.follow(Some(&w), if held > 0. || was { 1. } else { owed / DT });
+                g.follow(Some(&w), if pinned { 1. } else { owed / DT });
                 let n = g.at(What::Door, i as u32, open(&w));
-                if was { whole += 1; assert!(n == last && n == open(&w), "at {rate} it went from {last} to {n} while it was held"); }
+                if was && pinned { whole += 1; assert!(n == last && n == open(&w), "at {rate} it went from {last} to {n} while it was held"); }
                 // The picture of the hit shows its step whole at once: that is the one that may leap, by less than two steps.
-                else { assert!(n - last > -1e-6 && n - last < step * if held > 0. { 2. } else { (60. / rate).max(1.) * 1.05 } + 1e-6, "at {rate} it went from {last} to {n}, where {step} is a step"); }
-                if !was && held <= 0. && hit { assert!(n - last < step * 60. / rate * 1.05 + 1e-6, "at {rate} it leapt after the hit: {last} to {n}"); }
+                else { assert!(n - last > -1e-6 && n - last < step * if pinned { 2. } else { (60. / rate).max(1.) * 1.05 } + 1e-6, "at {rate} it went from {last} to {n}, where {step} is a step"); }
+                if was && !pinned { assert!(n - last < step * 60. / rate * 1.05 + 1e-6, "at {rate} it leapt after the hit: {last} to {n}"); }
                 last = n;
             }
             assert!(hit && whole as f32 >= 0.07 * rate - 1. && last == 1., "{rate}: {whole} pictures held, open {last}");
