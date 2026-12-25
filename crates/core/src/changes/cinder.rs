@@ -226,6 +226,6 @@ impl World {
     /// Whether what lies here would set it.
     pub(super) fn cinder_shuns(&self, m: &Mob, x: f32, y: f32) -> bool {
         let Some(sap) = m.sap() else { return false };
-        match self.pools.at(x, y) { Some((s, deep)) => deep >= 0.1 && sets(sap, s).is_some(), None => self.watery(x, y) && sets(sap, Stuff::Water).is_some() }
+        match self.pools.at(x, y) { Some((s, deep)) => deep >= 0.1 && sets(sap, s).is_some(), None => self.wades(x, y) && sets(sap, Stuff::Water).is_some() }
     }
 }

@@ -330,7 +330,7 @@ impl World {
     pub(crate) fn charged(&self, x: f32, y: f32) -> Option<(u32, std::collections::BTreeSet<u32>)> {
         if self.pools.w == 0 { return None; }
         let (w, h) = (self.pools.w, self.pools.h);
-        let wet = |c: u32| match self.pools.place(c) { Some(i) => self.pools.cells[i].carries(), None => { let p = self.pools.spot(c); self.watery(p.0, p.1) } };
+        let wet = |c: u32| match self.pools.place(c) { Some(i) => self.pools.cells[i].carries(), None => { let p = self.pools.spot(c); self.wades(p.0, p.1) } };
         let from = self.pools.cell(x, y);
         // It does not have to come down on the very cell.
         let near = (-1..=1).flat_map(|b| (-1..=1).map(move |a| (a, b))).map(|(a, b)| ((from as i32 % w + a).clamp(0, w - 1) + (from as i32 / w + b).clamp(0, h - 1) * w) as u32).find(|c| wet(*c));

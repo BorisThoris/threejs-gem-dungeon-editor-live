@@ -57,7 +57,7 @@ impl Player {
 
 impl World {
     /// Standing in water, and not on the ice over it.
-    pub fn wades(&self, x: f32, y: f32) -> bool { self.watery(x, y) && self.pools.at(x, y).is_none() }
+    pub fn wades(&self, x: f32, y: f32) -> bool { self.watery(x, y) && self.pools.at(x, y).is_none() && !self.frozen_over(x, y) }
     pub(crate) fn fierce(&self, x: f32, y: f32) -> Option<Fierce> {
         if self.hot(x, y) || self.gathered_sears(x, y) { Some(Fierce { up: FLAMES, fades: 0. }) } else if self.pools.at(x, y).is_some_and(|(s, _)| sears(s)) { Some(Fierce { up: STEEPS, fades: 0. }) } else { None }
     }
@@ -258,7 +258,7 @@ impl World {
         let (cx, cy) = (x + i as f32 / k, y + j as f32 / k);
         if cx < 0. || cy < 0. || cx >= self.floor.w as f32 || cy >= self.floor.h as f32 { return None; }
         let there = self.pools.at(cx, cy);
-        let bare = there.is_none() && self.watery(cx, cy);
+        let bare = there.is_none() && self.wades(cx, cy);
         let stuff = there.map(|p| p.0).or(bare.then_some(Stuff::Water))?;
         let w = stuff.row().warmth;
         if w.freezes.is_none() && w.melts.is_none() { return None; }
@@ -282,9 +282,10 @@ impl World {
     /// over standing water is water. Says whether there was any.
     pub(crate) fn shatter(&mut self, x: f32, y: f32, r: f32) -> bool {
         let breaks = |s: Stuff| s.row().warmth.melts.is_some();
-        if self.pools.cells.is_empty() { return false; }
+        let lake = self.ice_struck(x, y, r);
+        if self.pools.cells.is_empty() { return lake; }
         let mut hit: Vec<u32> = self.pools.cells.iter().filter(|c| breaks(c.stuff)).filter(|c| { let p = self.pools.spot(c.at); (p.0 - x).hypot(p.1 - y) < r }).map(|c| c.at).collect();
-        if hit.is_empty() { return false; }
+        if hit.is_empty() { return lake; }
         hit.sort_unstable();
         let mut many = 0;
         for at in hit {

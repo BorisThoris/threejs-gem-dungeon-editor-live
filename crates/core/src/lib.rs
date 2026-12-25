@@ -52,6 +52,7 @@ pub mod lab;
 pub mod kept;
 pub mod country;
 pub mod ravine;
+pub mod lake;
 pub mod land;
 pub mod earth;
 pub mod lantern;

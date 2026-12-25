@@ -282,7 +282,7 @@ happens in the dungeon is told only to a player near enough to notice it (`World
 
 **Weather and green things.** `core/src/sky.rs` works out hour, cloud, rain, snow, mist, wind and warmth from one clock and the seed, so
 a saved run finds the same sky. Rain stands as real water in what lies lowest, soaks the ground and takes the fuel from fires; frost
-makes ice of puddles and of the shore; lightning comes down on what stands high, never by the player, and is nobody's doing.
+makes ice of puddles; lightning comes down on what stands high, never by the player, and is nobody's doing.
 `core/src/green.rs` keeps one tuft a tile, which is grazed, mown, trodden, burnt and grows back; fire runs through it as it is high and
 dry, and further with the wind. Trees are figures of Wood and Leaf in coarser grains (`matter/src/green.rs`). They have no rule of their
 own for falling: they are cut like furniture and go over by `shards` when what is left cannot carry them, and what stood crooked when it
@@ -308,6 +308,13 @@ has come down there is sky from then on, and its snow rides down on the slab. On
 what is turned over of all, and what breaks leaves its pieces theirs. In a room, where snow has no cells, it is poured into what lies on the floor, as ice. What melts wets the ground
 first, and what that has no room for (`Snow::runs`) comes to the hollows rain fills, so they stand full in a thaw without a drop of rain. Leaves (`litter.rs`) lie in the same cells: the wind carries them while they are dry, they rot, they burn, and a foot in them is
 heard. A save keeps only how much snow there was, so it is laid afresh, without the feet that went through it; leaves follow from the days there have been. Below ground there is none of it.
+
+**Ice on still water (`lake.rs`).** Each tile of a lake under the open sky has a sheet so thick. It comes from the shore, thickens the more slowly the thicker it is and the
+deeper the water, and goes in the warmth and by a fire; whoever comes up finds it as the last days' weather has made it, so a save says nothing of it. What it carries is
+`Stuff::Ice.slab`, asked with `World::weight_on`. Near that it sings, over it it cracks, is heard several times, and breaks in a second or two: a runner is over thin ice
+before it goes. A bomb goes through it and a blade cuts a hole. Whoever falls in loses their light and no life. The middle is too deep to wade, so ice is the only way to the
+island. While anybody is out there without ice under them the deep is open to them, and only to them, so a thaw holds nobody. On ice, and on snow that has set to glaze, one slides
+(`World::grips`), and what has legs goes over now and then.
 
 **Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one
 must be added to `Lesson::all()`, which is what the layout test reads. Urgent ones go first and lapse after 4 seconds; the rest wait up to

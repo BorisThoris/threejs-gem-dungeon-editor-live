@@ -2608,11 +2608,10 @@ pub mod sky {
     pub const MOONLIT: f32 = 0.12;
     /// How close gusts follow each other, in radians a tile.
     pub const GUSTS: f32 = 0.35;
-    /// How uneven ground is that was drawn flat; the most cells rain stands in, how many it fills in a step, and the most of a shore that freezes.
+    /// How uneven ground is that was drawn flat; the most cells rain stands in, and how many it fills in a step.
     pub const ROUGH: f32 = 0.16;
     pub const PUDDLES: usize = 900;
     pub const FILLS: usize = 6;
-    pub const SHORES: usize = 480;
     /// Seconds of the hardest rain until the ground is full, and until it is dry again; the same for snow; what a warm degree melts in a second.
     pub const SOAKS: f32 = 70.;
     pub const DRIES: f32 = 260.;
@@ -3471,4 +3470,40 @@ pub mod machines {
     pub const LEVER_SECS: f32 = 0.3;
     /// From how far off a dart on the floor is laid in.
     pub const PICKS_UP: f32 = 1.3;
+}
+
+/// Ice on still water. See `lake`.
+pub mod lake {
+    /// Steps in which every tile of it has had its turn, and between two looks at who stands on it.
+    pub const SHARE: usize = 240;
+    pub const EVERY: u32 = 6;
+    /// What a degree of frost adds in a second to the square of how thick it is, halved; what a warm degree takes off it; and the most there is, in tiles.
+    pub const GROWS: f32 = 1e-4;
+    pub const THAWS: f32 = 2.5e-4;
+    pub const MOST: f32 = 0.9;
+    /// How much longer it takes for each tile from the shore, for the water is deeper there.
+    pub const KEEPS: f32 = 0.08;
+    /// So thick it holds the water back, though not a foot for long; and below what it does not close all over.
+    pub const SKIN: f32 = 0.06;
+    pub const RAGGED: f32 = 0.12;
+    /// How many days back the weather is gone through when somebody comes there, and in what steps, in seconds.
+    pub const BACK: f64 = 3.;
+    pub const LOOKS: f32 = 60.;
+    /// From what share of what it carries on it is heard, and how far it cracks for as long as it still carries.
+    pub const SINGS: f32 = 0.6;
+    pub const HOLDS: f32 = 0.5;
+    /// Seconds under just too much until it breaks, by how many times at most that goes faster, and how often it is heard before.
+    pub const LASTS: f32 = 2.4;
+    pub const HURRIES: f32 = 6.;
+    pub const WARNS: f32 = 4.;
+    /// Seconds of frost until a crack is ice again, how much of a crack runs on into the ice round it, how many cells across a piece
+    /// is that it breaks into, and how much of that the gaps are where it is all but through.
+    pub const HEALS: f32 = 60.;
+    pub const SPREADS: f32 = 0.6;
+    pub const FLOE: i32 = 5;
+    pub const GAPES: f32 = 0.2;
+    /// How thick, in tiles, it has to be for each tile a blow reaches round it to be no more than a crack.
+    pub const STRUCK: f32 = 3.;
+    /// Seconds until whoever went in has their feet again.
+    pub const REELS: f32 = 0.6;
 }

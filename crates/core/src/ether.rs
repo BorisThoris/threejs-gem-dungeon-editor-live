@@ -864,6 +864,7 @@ impl World {
         self.torrent_step();
         self.sky_step();
         self.snow_step();
+        self.lake_step();
         self.leaves_step();
         self.litter_step();
         self.stars_step();
