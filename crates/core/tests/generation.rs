@@ -192,6 +192,8 @@ fn houses_have_wings() {
 fn check(f: &Floor, seed: u32) -> Metrics {
     let depth = f.depth;
     if let Err(e) = f.audit() { panic!("seed {seed} depth {depth}: {e}"); }
+    // `audit` is asked of floors somebody has been on as well, where things are gone. Here nobody was.
+    if let Some(t) = f.things.iter().find(|t| t.gone) { panic!("seed {seed} depth {depth}: a {:?} is gone before anybody came", t.kind); }
     let m = measure(f);
     let at = format!("seed {seed} depth {depth}: {m:?}");
     assert!(m.loops >= 1 && m.looped > 0.99, "a room with two doors that lead to the same dead end; {at}");
@@ -246,7 +248,8 @@ fn sweep_all(n: u32) {
 #[test]
 fn floors_keep_their_shape() {
     if gem_asked::full() { sweep_all(150); return; }
-    for k in gem_asked::seeds(150) { for d in 1..=FLOORS {
+    // More than a few: with seven seeds a fault in one floor of ten was missed, and nothing else looks at a whole floor.
+    for k in 0..40 { for d in 1..=FLOORS {
         let s = seed(k);
         check(&floor(s, d, options(s)), s);
     } }
