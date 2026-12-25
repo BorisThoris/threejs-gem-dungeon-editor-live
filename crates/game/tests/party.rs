@@ -97,8 +97,12 @@ fn who_sends_somebody_away_or_cannot_be_reached_says_why() {
     let bo = town.person("Bo");
     let to = bo.me();
     let mut b = Seat::new(bo, &[]);
+    // In the middle of a run the page has to come up too, or nobody would read it.
+    b.g.start(gem_core::Delver::ALL[0], Some(7));
+    b.frame(None);
     town.tell(to, Told::Asked(Join::Lobby(LobbyId(99)), None));
     for _ in 0..3 { b.frame(None); }
+    assert!(b.g.world.is_none() && b.g.ui.friends_open());
     assert!(b.g.party.is_none() && b.g.ui.friends.note.contains("over"), "{:?}", b.g.ui.friends);
     // An address is only for this machine: what arrives from outside cannot make the program call anywhere.
     for far in ["203.0.113.5:7000", "example.com:80", "", "127.0.0.1"] {

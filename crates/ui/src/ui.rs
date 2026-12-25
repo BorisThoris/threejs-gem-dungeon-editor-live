@@ -142,6 +142,8 @@ impl Ui {
             if base == Screen::Pause { if let Some(s) = self.direct { self.stack.push(s); } } else { self.direct = None; }
             self.arrive();
         }
+        // Asked for from outside, and only now is it sure which menu it lies on. In the dungeon itself no page is opened over the player.
+        if std::mem::take(&mut self.friends.show) && self.base != Screen::Hud && self.top() != Screen::Friends { self.stack.clear(); self.open(Screen::Friends); }
         if self.two.is_some() && !self.later && self.top() == Screen::Title { self.open(Screen::Which); }
         self.t += ctx.dt;
         self.black = (self.black - ctx.dt * 1.6).max(0.);

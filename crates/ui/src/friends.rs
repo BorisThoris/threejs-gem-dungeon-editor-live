@@ -25,12 +25,14 @@ pub struct Friends { /// There is a way to them. Without one there is no way to 
     pub asks: bool, /// Oneself among them; nobody while there is no party.
     pub mates: Vec<Mate>, /// Why nothing is happening, or what went wrong.
     pub note: String, /// Whom everybody waits for just now, in the middle of the game.
-    pub waits: String }
+    pub waits: String, /// The page is to be opened with the next picture.
+    pub show: bool }
 impl Friends { fn leads(&self) -> bool { self.mates.iter().any(|m| m.me && m.leads) } }
 
 impl Ui {
     /// Somebody has been asked in from outside: they see where they are going.
-    pub fn show_friends(&mut self) { if self.top() != Screen::Friends { if self.base == Screen::Title { self.stack.clear(); } self.open(Screen::Friends); } }
+    pub fn show_friends(&mut self) { self.friends.show = true; }
+    pub fn friends_open(&self) -> bool { self.top() == Screen::Friends }
     pub(crate) fn friends_page(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         let down = ctx.world.is_some();
         if down { self.scrim(ctx, pen, 0.62); } else { pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT); }
