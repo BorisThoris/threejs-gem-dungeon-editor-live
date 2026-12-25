@@ -18,6 +18,8 @@ pub mod store;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod workshop;
 pub mod tools;
+#[cfg(not(target_arch = "wasm32"))]
+mod trace;
 
 pub use shell::run;
 

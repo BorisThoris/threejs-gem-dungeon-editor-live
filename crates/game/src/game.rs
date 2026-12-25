@@ -30,6 +30,8 @@ pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed), /// Of the runs of two mac
     Print(String) }
 
 pub struct Game {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) trace: Option<Box<crate::trace::Trace>>,
     pub world: Option<World>, pub ui: Ui, pub out: UiFrame, pub settings: Settings, pub records: Records, pub paused: bool,
     /// Everything that happened in this frame's steps.
     pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
@@ -76,6 +78,8 @@ impl Game {
         let step = found_from(&store.get("step"));
         Game {
             world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            trace: None,
             home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
             taping: false, tape: None, day: None, ears: None, spoken: 0, step, below,
         }
@@ -263,6 +267,8 @@ impl Game {
         }
         self.due |= self.paused && !was;
         self.save_due();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(t) = &mut self.trace { t.game(self.held, self.owed, self.alpha, self.events.len()); }
         if let Some(t) = since { self.tools.work += (t.elapsed().as_secs_f32() * 1000. - self.tools.work) * 0.05; }
     }
 
@@ -317,7 +323,11 @@ impl Game {
             let floor = w.floor.place;
             if self.lab { clock.past.keep(w); }
             w.set_bites(self.settings.wounds);
+            #[cfg(not(target_arch = "wasm32"))]
+            let since = self.trace.as_ref().map(|_| web_time::Instant::now());
             w.step(p);
+            #[cfg(not(target_arch = "wasm32"))]
+            if let (Some(t), Some(start)) = (&mut self.trace, since) { t.step(start, p.attack); }
             if let Some(e) = &mut self.ears { e.step(w); }
             self.since += DT;
             // A new floor starts looking where its first room opens.
