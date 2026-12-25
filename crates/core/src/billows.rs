@@ -2,6 +2,8 @@
 //! swells, rises, keeps off the walls, and lets go of what it holds until all of that hangs over the tiles like the rest (`smoke`).
 //! Whoever looks through one sees as much less as the way through it is long and thick, the player as much as those after them.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::smoke::{HANGS, KINDS, airs, kind_of};
 use crate::state::*;
 use crate::tuning::{DT, EYE_H, billows::*, flakes::{BOMB_EACH, BOMB_SMOKE, POWDER, POWDER_EACH}, gas::ROOM};
@@ -18,8 +20,8 @@ impl Billow {
     pub fn stuff(&self) -> Stuff { HANGS[self.kind as usize] }
     /// What its middle takes of the light on a tile's length, as a power of e. From there it thins out to nothing at its edge.
     pub fn takes(&self) -> f32 {
-        let fine = if self.stuff() == Stuff::Ash { 1. + FINE * (-self.age / CLOTS).exp() } else { 1. };
-        crate::lightway::TAKES * airs(self.kind as usize).hides * fine * self.holds * ROOM * 15. / (8. * PI * self.r.powi(3))
+        let fine = if self.stuff() == Stuff::Ash { 1. + FINE * (-self.age / CLOTS).exponential() } else { 1. };
+        crate::lightway::TAKES * airs(self.kind as usize).hides * fine * self.holds * ROOM * 15. / (8. * PI * self.r.raised(3))
     }
     /// What it takes on the way from `a` to `b`, which is the player's face at `a`. `billow` in `fx.wgsl` is the same.
     pub fn hides(&self, a: V, b: V) -> f32 {
@@ -30,9 +32,9 @@ impl Billow {
         let e = 1. - (o.dot(o) - mid * mid) / (self.r * self.r);
         if e <= 0. { return 0.; }
         let h = self.r * e.sqrt();
-        let (from, to) = ((mid - h).max(0.) - mid, (mid + h).min(far) - mid);
+        let (from, to) = ((mid - h).larger(0.) - mid, (mid + h).smaller(far) - mid);
         if to <= from { return 0.; }
-        self.takes() * (e * (to - from) - (to.powi(3) - from.powi(3)) / (3. * self.r * self.r)) * parted(mid.clamp(0., far))
+        self.takes() * (e * (to - from) - (to.raised(3) - from.raised(3)) / (3. * self.r * self.r)) * parted(mid.clamp(0., far))
     }
     /// For whoever reads it back.
     pub(crate) fn sane(&self, w: f32, h: f32) -> bool { (self.kind as usize) < KINDS && (0. ..w).contains(&self.at.0) && (0. ..h).contains(&self.at.1) && self.r > 0.01 && self.r < 20. && (0. ..=100.).contains(&self.holds) && [self.at.2, self.v.0, self.v.1, self.v.2, self.each, self.age].iter().all(|v| v.is_finite()) }
@@ -49,15 +51,15 @@ impl World {
         let Some(kind) = kind_of(stuff) else { return };
         let at = V(at.0, at.1, at.2 + self.floor.ground_at(at.0, at.1));
         // What boils comes a little at a time, and goes into what is there already.
-        if let Some(b) = self.smoke.billows.iter_mut().find(|b| b.kind == kind as u8 && b.age < JOINS && (b.at - at).len() < b.r) { b.holds += much; b.each = b.each.max(each); return; }
+        if let Some(b) = self.smoke.billows.iter_mut().find(|b| b.kind == kind as u8 && b.age < JOINS && (b.at - at).len() < b.r) { b.holds += much; b.each = b.each.larger(each); return; }
         if much < LEAST { return self.gas_pour(stuff, at.0, at.1, much, each); }
         if self.smoke.billows.len() >= MOST { let b = self.smoke.billows.remove(0); self.gas_pour(b.stuff(), b.at.0, b.at.1, b.holds, b.each); }
         self.smoke.billows.push(Billow { kind: kind as u8, at, v, r: wide(much) * STARTS, holds: much, each, age: 0., one: ((at.0 * 97.7 + at.1 * 33.1 + at.2 * 11.3).rem_euclid(1.) * 60.) as u8 });
     }
     /// A charge of powder: half of it stays at the mouth, and half goes on ahead.
     pub(crate) fn powder_smokes(&mut self, face: f32, k: f32) {
-        let (x, y, up) = (self.player.x, self.player.y, self.sim.pitch.tan());
-        let (dx, dy, h) = (face.cos(), face.sin(), EYE_H - 0.1);
+        let (x, y, up) = (self.player.x, self.player.y, self.sim.pitch.tangent());
+        let (dx, dy, h) = (face.cosine(), face.sine(), EYE_H - 0.1);
         let far = crate::nav::ray(&self.floor, x, y, face, MOUTH) * 0.9;
         for (on, v) in [(far, 0.9), (far * 0.8, 3.6)] { self.billow(Stuff::Ash, V(x + dx * on - dy * 0.12, y + dy * on + dx * 0.12, h + up * on), POWDER * k * 0.5, POWDER_EACH, V(dx * v, dy * v, up * v)); }
     }
@@ -65,7 +67,7 @@ impl World {
     pub(crate) fn bomb_smokes(&mut self, x: f32, y: f32) {
         self.billow(Stuff::Ash, V(x, y, 0.5), BOMB_SMOKE * 0.4, BOMB_EACH, V(0., 0., 1.6));
         let turn = (x * 7.3 + y * 3.1).fract() * PI;
-        for n in 0..3 { let a = turn + n as f32 * PI * 2. / 3.; self.billow(Stuff::Ash, V(x + a.cos() * 0.9, y + a.sin() * 0.9, 0.6), BOMB_SMOKE * 0.2, BOMB_EACH, V(a.cos() * 2.6, a.sin() * 2.6, 0.7)); }
+        for n in 0..3 { let a = turn + n as f32 * PI * 2. / 3.; self.billow(Stuff::Ash, V(x + a.cosine() * 0.9, y + a.sine() * 0.9, 0.6), BOMB_SMOKE * 0.2, BOMB_EACH, V(a.cosine() * 2.6, a.sine() * 2.6, 0.7)); }
     }
     pub(crate) fn billows_step(&mut self) {
         if self.smoke.billows.is_empty() { return; }
@@ -77,12 +79,12 @@ impl World {
     /// One step. Says whether it still hangs together.
     fn billow_goes(&mut self, b: &mut Billow) -> bool {
         b.age += DT;
-        let slows = (-DRAG * DT).exp();
+        let slows = (-DRAG * DT).exponential();
         b.v = V(b.v.0 * slows, b.v.1 * slows, b.v.2 * slows + RISES * airs(b.kind as usize).rises * (1. - slows));
         let to = b.at + b.v * DT;
         if self.airy(self.floor.idx(to.0, to.1)) { b.at = to; } else { (b.v.0, b.v.1) = (0., 0.); b.at.2 = to.2; }
         // It swells to what it has room for, off the walls and between floor and roof; where there are walls on both sides it stays as it is.
-        let r = b.r + ((wide(b.holds) - b.r).max(0.) * SWELLS + SPREADS) * DT;
+        let r = b.r + ((wide(b.holds) - b.r).larger(0.) * SWELLS + SPREADS) * DT;
         let shut = |x: f32, y: f32| !self.airy(self.floor.idx(x, y));
         let (w, e, n, s) = (shut(b.at.0 - r, b.at.1), shut(b.at.0 + r, b.at.1), shut(b.at.0, b.at.1 - r), shut(b.at.0, b.at.1 + r));
         if !(w && e || n && s) { b.r = r; }
@@ -93,7 +95,7 @@ impl World {
         let (low, high) = (self.floor.ground[i] + b.r * 0.5, self.floor.ceil[i] - b.r * 0.5);
         b.at.2 = if low < high { b.at.2.clamp(low, high) } else { (low + high) * 0.5 };
         if b.age < HOLDS { return true; }
-        let goes = b.holds * (1. - 0.5f32.powf(DT / (HALF * airs(b.kind as usize).lasts)));
+        let goes = b.holds * (1. - 0.5f32.power_of(DT / (HALF * airs(b.kind as usize).lasts)));
         let all = b.holds - goes < LEAST;
         b.holds -= goes;
         self.gas_pour(b.stuff(), b.at.0, b.at.1, if all { goes + b.holds } else { goes }, b.each);
@@ -103,7 +105,7 @@ impl World {
     pub(crate) fn billows_hide(&self, face: V, to: V) -> f32 { self.smoke.billows.iter().map(|b| b.hides(face, to)).sum() }
 }
 /// How wide so many tilefuls are as they come out.
-fn wide(much: f32) -> f32 { (much * ROOM * 3. / (4. * PI * DENSE)).cbrt() }
+fn wide(much: f32) -> f32 { (much * ROOM * 3. / (4. * PI * DENSE)).cube_root() }
 
 #[cfg(test)]
 mod tests {

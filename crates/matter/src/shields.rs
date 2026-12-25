@@ -1,6 +1,7 @@
 //! What is held in front: boards with iron round them and over the hand. It is one thing whoever has it, so what is chopped out
 //! of it in one hand is missing in the next.
 
+use crate::same::Same;
 use crate::foes::{DULL, RIM};
 use crate::palette::*;
 use crate::sdf::*;
@@ -12,7 +13,7 @@ pub const RADIUS: f32 = 0.44;
 pub const MIDDLE: f32 = 0.5;
 
 /// Planks side by side, the joints between them open, each a little lighter or darker than the next.
-fn planks(p: V) -> f32 { let y = p.1 / RADIUS * 2.5; if (y - y.floor()) < 0.13 { -1.5 } else { hash2(y.floor() as i32, 3, 14) * 1.2 - 0.6 + 0.35 * (p.0 / RADIUS * 9. + (y * 5.).sin()).sin() } }
+fn planks(p: V) -> f32 { let y = p.1 / RADIUS * 2.5; if (y - y.floor()) < 0.13 { -1.5 } else { hash2(y.floor() as i32, 3, 14) * 1.2 - 0.6 + 0.35 * (p.0 / RADIUS * 9. + (y * 5.).sine()).sine() } }
 fn planks_near(p: V) -> f32 { planks(p * (1. / NEAR)) }
 /// How much bigger it is drawn when it is the player's own.
 pub const NEAR: f32 = 1.3;
@@ -36,7 +37,7 @@ pub fn build(m: &mut Model, act: Act, t: f32) {
     let u = if act == Act::Dead { smooth(0., 1., t) } else { 0. };
     let from = if act == Act::Dead { 1.0 } else { MIDDLE };
     let lie = u * FRAC_PI_2 * 0.985;
-    m.within(v(-0.18 * u, 0., from + (0.055 - from) * u * u), aim(v(lie.cos(), 0., lie.sin()), v(-lie.sin(), 0., lie.cos())), |m| boards(m, 1.));
+    m.within(v(-0.18 * u, 0., from + (0.055 - from) * u * u), aim(v(lie.cosine(), 0., lie.sine()), v(-lie.sine(), 0., lie.cosine())), |m| boards(m, 1.));
 }
 
 /// Where the player's own is held, up: its middle in the eye's space before `hands::place`, and which ways it faces and is up.

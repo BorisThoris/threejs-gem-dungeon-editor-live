@@ -322,8 +322,10 @@ fn the_alarm_calls_the_warden_and_not_the_beds() {
         w.depth = depth;
         let (from, room) = (w.floor.steps(w.floor.start), w.floor.room_of(w.player.x, w.player.y));
         let middle = |k: usize| ((k as i32 % w.floor.w) as f32 + 0.5, (k as i32 / w.floor.w) as f32 + 0.5);
-        // In the same room, so that no shut door is between, and as far off in it as can be.
-        let (steps, at) = (0..from.len()).filter(|&k| from[k] < u16::MAX && w.floor.room_at[k] as i32 == room as i32).map(|k| (from[k], middle(k))).max_by_key(|k| k.0).unwrap();
+        // In the same room, so that no shut door is between, with nothing in the way of whoever runs there, and as far off in it as can be.
+        let p = &w.player;
+        let straight = |at: (f32, f32)| (-1..=1).all(|k| { let (dx, dy) = (at.0 - p.x, at.1 - p.y); let o = k as f32 * tuning::PLAYER_R / dx.hypot(dy).max(0.1); nav::clear(&w.floor, p.x - dy * o, p.y + dx * o, at.0 - dy * o, at.1 + dx * o, true) });
+        let (steps, at) = (0..from.len()).filter(|&k| from[k] < u16::MAX && w.floor.room_at[k] as i32 == room as i32 && straight(middle(k))).map(|k| (from[k], middle(k))).max_by_key(|k| k.0).unwrap();
         let mut bed = w.mobs.iter().find(|m| m.kind == MobKind::Bonehand).unwrap().clone();
         let mut moth = w.mobs.iter().find(|m| m.kind == MobKind::Moth).unwrap().clone();
         (bed.x, bed.y, bed.px, bed.py) = (at.0, at.1, at.0, at.1);

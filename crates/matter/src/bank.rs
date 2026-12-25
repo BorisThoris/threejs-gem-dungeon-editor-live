@@ -2,6 +2,7 @@
 //! rows; nothing else says what iron is. A row never changes while the game runs: what happens to one grain (its heat,
 //! whether it is held) is kept with the grain.
 
+use crate::same::Alike;
 use crate::Stuff;
 
 /// How a stuff that runs behaves once it is on the floor.
@@ -81,10 +82,10 @@ pub fn degrees(heat: u8) -> f32 { AIR + heat as f32 * 4. }
 pub fn acts(s: Stuff, heat: u8) -> Stuff { if heat >= SEARING { Stuff::Ember } else { s } }
 /// What a colour is when it is this hot, dull red to orange, and how much light it gives, 0 to 255. `grain.wgsl` says the same.
 pub fn shines(rgb: [u8; 3], heat: u8) -> Option<([u8; 3], u8)> {
-    let k = heat.min(ALIGHT).checked_sub(SHINES)? as f32 / (ALIGHT - SHINES) as f32;
+    let k = heat.smaller(ALIGHT).checked_sub(SHINES)? as f32 / (ALIGHT - SHINES) as f32;
     let (a, b, u) = if k < 0.5 { ([96., 22., 16.], [204., 52., 18.], k * 2.) } else { ([204., 52., 18.], [255., 136., 40.], k * 2. - 1.) };
     // Its own light and dark still show in it.
-    let lit = (0.3 + 1.4 * rgb.iter().map(|c| *c as f32).sum::<f32>() / 765.).min(1.1);
+    let lit = (0.3 + 1.4 * rgb.iter().map(|c| *c as f32).sum::<f32>() / 765.).smaller(1.1);
     Some((std::array::from_fn(|i| { let (was, hot) = (rgb[i] as f32, (a[i] + (b[i] - a[i]) * u) * lit); (was + (hot - was) * (0.4 + 0.6 * k)) as u8 }), (20. + 80. * k) as u8))
 }
 
@@ -114,7 +115,7 @@ pub struct Row {
 
 impl Row {
     /// The light of a free grain of it, 0 to 255, `t` seconds after it came to rest or, in the air, after it broke off.
-    pub fn gleam(&self, t: f32) -> u8 { if self.gleams > 0. { self.glow.max((GLEAM * (1. - t / self.gleams).clamp(0., 1.)) as u8) } else { self.glow } }
+    pub fn gleam(&self, t: f32) -> u8 { if self.gleams > 0. { self.glow.larger((GLEAM * (1. - t / self.gleams).clamp(0., 1.)) as u8) } else { self.glow } }
 }
 /// How brightly a splinter gleams at first, 0 to 255: less than ether does.
 const GLEAM: f32 = 150.;
@@ -385,6 +386,9 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 48] = {
 pub fn meet(a: Stuff, b: Stuff) -> Option<(Meet, bool)> {
     crate::trial::meetings().iter().find_map(|&(p, q, m)| if (p, q) == (a, b) { Some((m, true)) } else if (p, q) == (b, a) { Some((m, false)) } else { None })
 }
+/// Whether the first eats the second away; and whether there is anything it eats.
+pub fn eats(a: Stuff, b: Stuff) -> bool { meet(a, b) == Some((Meet::Eat, true)) }
+pub fn devours(s: Stuff) -> bool { crate::trial::meetings().iter().any(|m| m.0 == s && m.2 == Meet::Eat) }
 /// Whether a charge runs through it.
 pub fn carries(s: Stuff) -> bool { matches!(s, Stuff::Water | Stuff::Quicksilver | Stuff::Blood | Stuff::Bile
     | Stuff::Venom | Stuff::Balm) }
@@ -415,28 +419,32 @@ pub fn slick(s: Stuff) -> bool { grip(s) < 1. }
 /// Whether the first comes to lie on the second when both run.
 pub fn rides(a: Stuff, b: Stuff) -> bool { matches!(meet(a, b), Some((Meet::Float | Meet::Foul, true))) }
 /// How many cells of floor (a quarter of a tile) it runs in a second where the floor falls away. 0: it lies where it is.
-pub fn runs(s: Stuff) -> f32 { match s { Stuff::Water => 15., Stuff::Oil | Stuff::Bile | Stuff::Venom => 7.5, Stuff::Blood | Stuff::Slag | Stuff::Balm => 5., Stuff::Quicksilver => 18., Stuff::Tallow => 2., Stuff::Sap => 1.5, _ => 0. } }
+pub fn runs(s: Stuff) -> f32 { s.goes().runs }
 /// How fast it takes the heat out of what is put into it, 0 to 1. Fast makes iron hard and slowly makes it tough: see `temper`.
-pub fn quenches(s: Stuff) -> f32 { match s { Stuff::Water => 1., Stuff::Bile => 0.9, Stuff::Blood => 0.7, Stuff::Oil | Stuff::Venom | Stuff::Balm => 0.35, Stuff::Tallow => 0.2, _ => 0. } }
+pub fn quenches(s: Stuff) -> f32 { s.goes().quenches }
 /// How steeply a heap of it lies, in tiles up for a tile along, before more of it slides off. Nothing: it does not heap.
-pub fn rests(s: Stuff) -> Option<f32> { match s { Stuff::Sand => Some(0.6), Stuff::Gravel => Some(0.75), Stuff::Earth => Some(0.9), Stuff::Clay => Some(0.7), Stuff::Quicklime => Some(0.65), _ => None } }
+pub fn rests(s: Stuff) -> Option<f32> { s.goes().rests }
 /// Whether what lies of it in a cell stands up from the floor: what heaps, and what is hard and stays where it was baked.
 pub fn stands_up(s: Stuff) -> bool { let r = s.row(); rests(s).is_some() || r.flow.is_none() && r.grows.is_none() }
 /// Whether a heap of it is broken pieces the size of a fist and the dust of them, and not grains.
-pub fn lumpy(s: Stuff) -> bool { s == Stuff::Quicklime }
+pub fn lumpy(s: Stuff) -> bool { s.goes().lumpy }
 /// Whether it breaks when what lies over it is struck hard, though nothing has touched it.
 pub fn brittle(s: Stuff) -> bool { use crate::breaks::Breaks::*; matches!(s.breaks(), Blocks | Shatters) }
 /// How much of the weight of a blow a grain of it takes up, 0 to 1: what is soft gives, and what is hard hands it on. An edge
 /// goes through it as through flesh.
-pub fn soaks(s: Stuff) -> f32 { match s { Stuff::Cloth => 1., Stuff::Flesh | Stuff::Fungus | Stuff::Creeper => 0.6, _ => 0. } }
+pub fn soaks(s: Stuff) -> f32 { s.goes().gives }
 /// How steeply it rests when it is wet through, of how it does dry: earth runs, sand holds together, clay is butter, and gravel lets water by.
-pub fn slumps(s: Stuff) -> f32 { match s { Stuff::Earth => 0.35, Stuff::Clay => 0.38, Stuff::Sand => 1.4, _ => 1. } }
+pub fn slumps(s: Stuff) -> f32 { s.goes().slumps }
 /// As what it goes up over a fire, a little at a time: what burns as its own air, and what does not burn as somebody else's.
 pub fn fumes(s: Stuff) -> Option<Stuff> { if s == Stuff::Quicksilver { return Some(Stuff::Venom); } (s.row().airs.is_some() && s.row().flow.is_some_and(|f| f.fuel > 0.)).then_some(s) }
 /// The same when water stands in it up to its top and nothing in it lies on anything else: sand lies nearly level.
-pub fn drowns(s: Stuff) -> f32 { match s { Stuff::Sand => 0.3, _ => slumps(s).min(1.) } }
+pub fn drowns(s: Stuff) -> f32 { s.goes().drowns }
 /// Whether it sets light to what it touches.
-pub fn sears(s: Stuff) -> bool { matches!(s, Stuff::Slag | Stuff::Ember) }
+pub fn sears(s: Stuff) -> bool { s.goes().sears }
+/// Whether a charge goes through it dry: metals do that, and whatever carries one in a pool.
+pub fn leads(s: Stuff) -> bool { carries(s) || s.goes().metal }
+/// Whether it has a grain that runs along it, as a haft needs: struck, it comes away in splinters.
+pub fn fibrous(s: Stuff) -> bool { s.breaks() == crate::breaks::Breaks::Splinters }
 
 #[cfg(test)]
 mod tests {

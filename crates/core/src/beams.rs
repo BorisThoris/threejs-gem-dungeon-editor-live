@@ -6,13 +6,14 @@
 //! missing. Pillars, and how the roof bends over them, are `frame`'s business: slabs that have lost what they lay on are told to it, and go its
 //! way. Nothing is kept until somebody touches one.
 
+use gem_matter::same::Alike;
 use crate::map::{Floor, Tile};
 use crate::paving::{Bed, Cut, TILE};
 use crate::state::World;
 use crate::tuning::DT;
 use crate::tuning::beams::MARGIN;
 use crate::tuning::masonry::{BURNS, BURNS_EVERY, FLAME};
-use crate::tuning::paving::BEAM;
+use crate::tuning::paving::{BEAM, GREAT, JOIST, RIB};
 use gem_matter::Stuff;
 use std::collections::BTreeMap;
 
@@ -20,7 +21,8 @@ use std::collections::BTreeMap;
 pub struct Spar { /// Of which side of the plan it goes along, over which line, and from where to where, in grains of the floor.
     pub along: usize, pub at: i32, pub from: i32, pub to: i32, pub of: Stuff, pub thick: i32,
     /// How much of its thinnest place is left, 0 to 1, and how hot it is, as a body keeps it for a grain.
-    pub left: f32, pub heat: u8, pub gone: bool,
+    pub left: f32, pub heat: u8, pub gone: bool, /// Where that place is, in grains from its beginning, and how much of what it lacks went up in flames.
+    pub cut: i32, pub burnt: f32,
     /// What it lies on between its ends, by number, and where; and the tiles whose slabs lie on it.
     on: Vec<(usize, i32)>, pub bears: Vec<usize> }
 
@@ -28,12 +30,19 @@ pub struct Spar { /// Of which side of the plan it goes along, over which line, 
 pub struct Beams { pub room: usize, pub spars: Vec<Spar>, /// Tiles whose slabs are down.
     down: Vec<usize> }
 
-crate::pack::pack!(Spar { along, at, from, to, of, thick, left, heat, gone, on, bears });
+crate::pack::pack!(Spar { along, at, from, to, of, thick, left, heat, gone, cut, burnt, on, bears });
 crate::pack::pack!(Beams { room, spars, down });
 
+impl Spar {
+    /// How broad it is, in grains: all that are so deep are cut alike.
+    pub fn broad(&self) -> i32 {
+        let all = if self.of == Stuff::Wood { [JOIST, BEAM] } else { [RIB, GREAT] };
+        all.iter().find(|s| s.1 == self.thick).unwrap_or(&all[1]).0
+    }
+}
 impl Beams {
     pub(crate) fn sane(&self, tiles: usize, rooms: usize) -> bool {
-        self.room < rooms && self.down.iter().all(|t| *t < tiles) && self.spars.iter().all(|s| s.along < 2 && s.on.iter().all(|o| o.0 < self.spars.len()) && s.bears.iter().all(|t| *t < tiles))
+        self.room < rooms && self.down.iter().all(|t| *t < tiles) && self.spars.iter().all(|s| s.along < 2 && (0..=s.to - s.from).contains(&s.cut) && s.on.iter().all(|o| o.0 < self.spars.len()) && s.bears.iter().all(|t| *t < tiles))
     }
     /// All there are over a room, as they were built. None where nobody laid a roof stone by stone.
     pub fn of(f: &Floor, room: usize) -> Beams {
@@ -45,11 +54,13 @@ impl Beams {
         for b in stones.values() {
             let Cut::Along(k) = b.cut else { continue };
             let k = k as usize;
-            spars.push(Spar { along: k, at: (b.from[1 - k] + b.to[1 - k]) / 2, from: b.from[k], to: b.to[k], of: b.of, thick: b.thick, left: 1., heat: 0, gone: false, on: vec![], bears: vec![] });
+            spars.push(Spar { along: k, at: (b.from[1 - k] + b.to[1 - k]) / 2, from: b.from[k], to: b.to[k], of: b.of, thick: b.thick, left: 1., heat: 0, gone: false, cut: 0, burnt: 0., on: vec![], bears: vec![] });
         }
-        // The wedges of a rib stand or fall together.
+        // How high the roof is over the grain of a line.
+        let high = |along: usize, at: i32, u: i32| { let mut p = [0; 2]; (p[along], p[1 - along]) = (u.div_euclid(TILE), at.div_euclid(TILE)); f.ceil[(p[1] * f.w + p[0]) as usize] };
+        // The wedges of a rib stand or fall together. Where the roof goes up or down one ends and the next begins.
         spars.sort_by_key(|s| (s.along, s.at, s.from));
-        spars.dedup_by(|b, a| { let one = (a.along, a.at, a.to, a.of, a.thick) == (b.along, b.at, b.from, b.of, b.thick); if one { a.to = b.to; } one });
+        spars.dedup_by(|b, a| { let one = (a.along, a.at, a.to, a.of, a.thick) == (b.along, b.at, b.from, b.of, b.thick) && high(a.along, a.at, a.to - 1) == high(b.along, b.at, b.from); if one { a.to = b.to; } one });
         // What is deeper goes underneath and carries what crosses it.
         for i in 0..spars.len() {
             let s = &spars[i];
@@ -63,7 +74,7 @@ impl Beams {
                 for y in lo[1]..=hi[1] { for x in lo[0]..=hi[0] { s.bears.push((y * f.w + x) as usize); } }
             }
         }
-        for s in &mut spars { s.bears.sort_unstable(); s.bears.dedup(); }
+        for s in &mut spars { s.cut = (s.to - s.from) / 2; s.bears.sort_unstable(); s.bears.dedup(); }
         Beams { room, spars, down: vec![] }
     }
     /// Which one is over a place, the lowest first, with how far from its beginning that is.
@@ -91,9 +102,9 @@ impl Beams {
         let more = if n == 0 { 1. } else { sum / n as f32 };
         let (hot, cold) = (s.of.holds(s.heat, 0), s.of.holds(0, 0));
         // Wedges are only pressed. Whoever takes one away has left nothing of the rib.
-        if s.of != Stuff::Wood { return more * cold.0 / hot.0.max(1e-3) / s.left / MARGIN; }
+        if s.of != Stuff::Wood { return more * cold.0 / hot.0.larger(1e-3) / s.left / MARGIN; }
         let further = self.reach(s, true) as f32 / self.reach(s, false).max(1) as f32;
-        more * further * further / (s.left * s.left) * cold.1 / hot.1.max(1e-3) / MARGIN
+        more * further * further / (s.left * s.left) * cold.1 / hot.1.larger(1e-3) / MARGIN
     }
     /// What is asked too much goes, and then whatever that was too much for. Says which tiles have lost what their slabs lay on, each once.
     pub fn settles(&mut self) -> Vec<usize> { self.settles_under(&|_| 1.) }
@@ -105,6 +116,16 @@ impl Beams {
         }
         falls.sort_unstable();
         falls
+    }
+    /// The slabs over a tile are down as well now. A joist whose slabs are all down has come down among them, and a beam with the last joist that lay on it.
+    fn bared(&mut self, tile: usize, fallen: &[usize]) {
+        let bare: Vec<usize> = (0..self.spars.len()).filter(|k| { let s = &self.spars[*k]; !s.gone && s.bears.contains(&tile) && s.bears.iter().all(|t| fallen.contains(t)) }).collect();
+        for k in &bare { let s = &mut self.spars[*k]; s.gone = true; for t in &s.bears { if !self.down.contains(t) { self.down.push(*t); } } }
+        if bare.is_empty() { return; }
+        for k in 0..self.spars.len() {
+            let mut on = self.spars.iter().filter(|o| o.on.iter().any(|b| b.0 == k)).peekable();
+            if self.spars[k].bears.is_empty() && on.peek().is_some() && on.all(|o| o.gone) { self.spars[k].gone = true; }
+        }
     }
 }
 
@@ -126,13 +147,22 @@ impl World {
     pub fn beam_worn(&mut self, x: f32, y: f32, by: f32) -> bool {
         let Some(k) = self.beams_at(self.floor.idx(x, y)) else { return false };
         let b = &mut self.building.beams[k];
-        let Some((n, _)) = b.over((x * TILE as f32) as i32, (y * TILE as f32) as i32) else { return false };
+        let Some((n, at)) = b.over((x * TILE as f32) as i32, (y * TILE as f32) as i32) else { return false };
         b.spars[n].left /= 1. + by;
+        b.spars[n].cut = at;
         self.beams_settle(k);
         true
     }
     /// More lies on the roof over a tile than before.
     pub(crate) fn beams_laden(&mut self, tile: usize) { if let Some(k) = self.beams_at(tile) { self.beams_settle(k); } }
+    /// The slabs over a tile are about to come down: whoever asks later finds the beams as they were built.
+    pub(crate) fn beams_before(&mut self, tile: usize) { self.beams_at(tile); }
+    /// And now they are down.
+    pub(crate) fn beams_bared(&mut self, tile: usize) {
+        let Some(k) = self.beams_at(tile) else { return };
+        let b = &mut self.building;
+        b.beams[k].bared(tile, &b.fallen);
+    }
     /// What is too much for one takes it, and its slabs are the frame's from then on.
     fn beams_settle(&mut self, k: usize) {
         let room = self.building.beams[k].room as i16;
@@ -141,10 +171,10 @@ impl World {
         let was: Vec<bool> = b.spars.iter().map(|s| s.gone).collect();
         let falls = b.settles_under(&|t| laden.get(&t).copied().unwrap_or(1.));
         let gone: Vec<Spar> = b.spars.iter().zip(was).filter(|(s, was)| s.gone && !was).map(|(s, _)| s.clone()).collect();
-        // It breaks in the middle, and that is where it splinters.
+        // It breaks where it is thinnest, and that is where it splinters.
         for s in gone {
             let mut p = [0.; 2];
-            (p[s.along], p[1 - s.along]) = ((s.from + s.to) as f32 / 2. / TILE as f32, s.at as f32 / TILE as f32);
+            (p[s.along], p[1 - s.along]) = ((s.from + s.cut) as f32 / TILE as f32, s.at as f32 / TILE as f32);
             let i = self.floor.idx(p[0], p[1]);
             if self.floor.tiles[i] == Tile::Wall { continue; }
             let h = self.floor.ceil[i] - self.floor.ground[i];
@@ -169,7 +199,10 @@ impl World {
                 let (tinder, deep) = (s.of.row().tinder, s.thick as f32 / 4. / TILE as f32);
                 if tinder <= 0. || up - deep > FLAME || s.to <= l || s.from >= l + TILE || s.at + BEAM.0 / 2 <= o || s.at - BEAM.0 / 2 >= o + TILE { continue; }
                 // A block of a wall is half a tile deep.
-                s.left = (s.left - tinder * BURNS * BURNS_EVERY as f32 * DT * 0.5 / deep.max(0.05)).max(0.);
+                // It is thinnest where it was first alight.
+                if s.left >= 1. { s.cut = (l + TILE / 2).clamp(s.from, s.to - 1) - s.from; }
+                let left = (s.left - tinder * BURNS * BURNS_EVERY as f32 * DT * 0.5 / deep.larger(0.05)).larger(0.);
+                (s.burnt, s.left) = (s.burnt + s.left - left, left);
                 eaten = true;
             }
             if eaten { self.beams_settle(k); }

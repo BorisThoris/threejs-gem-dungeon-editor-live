@@ -7,6 +7,8 @@
 //! or its teeth are out and in somebody.
 //! `n` of a dart plate: 1 once the wire is out of it, and no mending puts it back. Else see `machines`.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::{Blow, Body, Cut};
 use crate::map::*;
 use crate::nav::clear;
@@ -30,7 +32,7 @@ pub fn live(t: &Thing) -> bool { is_trap(t.kind) && t.state != DEAD }
 pub fn spare(t: &Thing) -> bool { t.kind == ThingKind::Dart && t.n != 1 && (t.state == DEAD || t.state == 1 && t.on) }
 /// How far out it is, 0 to 1. A dead one stays as it was, and `t` says how that is.
 fn out(t: &Thing) -> f32 {
-    match (t.kind, t.state) { (ThingKind::Flag, _) => 1., (ThingKind::Dart, 0) => 0., (ThingKind::Dart, _) => 1., (_, 0) => 0., (_, 1) => 0.16, (_, 2) => (t.t / 0.09).min(1.), _ => t.t.clamp(0., 1.) }
+    match (t.kind, t.state) { (ThingKind::Flag, _) => 1., (ThingKind::Dart, 0) => 0., (ThingKind::Dart, _) => 1., (_, 0) => 0., (_, 1) => 0.16, (_, 2) => (t.t / 0.09).smaller(1.), _ => t.t.clamp(0., 1.) }
 }
 /// Poses it as it is now; says how far below the floor it lies. A false flag's teeth are at the bottom of a hole.
 pub(crate) fn stand(t: &Thing, f: Figure, sunk: f32, parts: &mut Vec<Part>) -> f32 { pose(f, Act::Open, out(t), parts); sunk + if t.kind == ThingKind::Flag { 0.12 } else { 0. } }
@@ -80,7 +82,7 @@ impl World {
             (Flag, 2) if trod && t.t > HOLDS => {
                 t.t = 0.;
                 let told = t.n > 0;
-                let held = self.trap_held(x, y);
+                let held = self.lies_heavy(x, y);
                 self.floor.things[i].n = held as i32;
                 if !held { self.trap_bites(i); } else if !told { self.emit(Ev::TrapJams, x, y, Figure::Spikes as usize as f32); }
             }
@@ -100,7 +102,7 @@ impl World {
         t.t -= DT;
         // Held, it only looks again now and then: that takes counting every grain.
         if was && self.sim.beat % 8 != 0 { return; }
-        if self.trap_held(x, y) {
+        if self.lies_heavy(x, y) {
             self.floor.things[i].on = true;
             if !was { self.emit(Ev::TrapJams, x, y, Figure::Spikes as usize as f32); self.noise(x, y, noise::HIT, false); }
             return;
@@ -123,7 +125,7 @@ impl World {
     }
     /// Whether what lies on a tile is too much for a spring: rubble, ice, a suit of plates, or enough loose grains. What came off
     /// a creature and is still worth something to it does not count, for it does not lie still; nor does anybody alive.
-    fn trap_held(&self, x: f32, y: f32) -> bool { trodden_by(|from| self.weight_lying(x.floor() as i32, y.floor() as i32, from, true)) }
+    pub(crate) fn lies_heavy(&self, x: f32, y: f32) -> bool { trodden_by(|from| self.weight_lying(x.floor() as i32, y.floor() as i32, from, true)) }
 
     // ------------------------------------------------------------ what it does
     /// Whether the player's feet are on it. Whoever is on another level, or in the air over it, does not tread on it.
@@ -145,7 +147,7 @@ impl World {
         let find = |bx: f32, by: f32| teeth.as_ref().is_none_or(|v| {
             // Somebody at the edge of it stands on the outermost row.
             let (cx, cy) = (bx.clamp(x - 0.3, x + 0.3), by.clamp(y - 0.25, y + 0.25));
-            let (n, all) = v.iter().filter(|t| (t.0 - cx).hypot(t.1 - cy) < FOOT).fold((0., 0.), |a, t| (a.0 + t.2 as u8 as f32, a.1 + 1.));
+            let (n, all) = v.iter().filter(|t| (t.0 - cx).hypotenuse(t.1 - cy) < FOOT).fold((0., 0.), |a, t| (a.0 + t.2 as u8 as f32, a.1 + 1.));
             n > all * FINDS
         });
         let mut bit = false;
@@ -170,12 +172,12 @@ impl World {
     /// over it is in the way.
     pub(crate) fn trap_struck(&mut self, damage: i32, reach: f32, arc: f32, thrust: bool) -> bool {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
-        let up = |t: &Thing| t.kind == ThingKind::Spikes && t.state == 2 && (t.x - x).hypot(t.y - y) - 0.3 < reach.min(2.) && angle_gap((t.y - y).atan2(t.x - x), face) < arc && clear(&self.floor, x, y, t.x, t.y, false);
-        let near = |t: &&Thing| (t.x - x).hypot(t.y - y);
+        let up = |t: &Thing| t.kind == ThingKind::Spikes && t.state == 2 && (t.x - x).hypotenuse(t.y - y) - 0.3 < reach.smaller(2.) && angle_gap((t.y - y).arctangent2(t.x - x), face) < arc && clear(&self.floor, x, y, t.x, t.y, false);
+        let near = |t: &&Thing| (t.x - x).hypotenuse(t.y - y);
         let low = self.trap_below(reach);
-        let Some(i) = low.or_else(|| self.floor.things.iter().filter(|t| !t.gone && up(t)).min_by(|a, b| near(a).total_cmp(&near(b))).map(|t| t.id)) else { return false };
+        let Some(i) = low.or_else(|| self.floor.things.iter().filter(|t| !t.gone && up(t)).min_by(|a, b| near(a).against(&near(b))).map(|t| t.id)) else { return false };
         let t = &self.floor.things[i];
-        let a = if near(&t) < 0.3 { face } else { (t.y - y).atan2(t.x - x) };
+        let a = if near(&t) < 0.3 { face } else { (t.y - y).arctangent2(t.x - x) };
         let cut = self.aimed(a, thrust);
         self.chip(i, damage, a, cut);
         true
@@ -196,8 +198,8 @@ impl World {
         let Some(f) = figure(t) else { return self.flag_falls(i) };
         let mut p = self.unprop(i);
         put_up(&self.floor.things[i], p.sunk, &mut self.sim.pose);
-        let share = (damage * TRAP_BITE * p.body.skin.len() as f32 / p.body.left.max(1) as f32).min(MOST);
-        let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.), iron: false, built: true, apart: false, weight: damage as i32, who: None };
+        let share = (damage * TRAP_BITE * p.body.skin.len() as f32 / p.body.left.max(1) as f32).smaller(MOST);
+        let blow = Blow { share, cut, push: (angle.cosine(), angle.sine()), at: V(x, y, 0.), iron: false, built: true, apart: false, weight: damage as i32, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
         self.props.push(p);
         self.noise(x, y, noise::HIT, true);
@@ -208,11 +210,11 @@ impl World {
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             let (dx, dy) = (t.x - x, t.y - y);
-            let d = dx.hypot(dy);
+            let d = dx.hypotenuse(dy);
             if t.gone || !in_floor(t.kind) || d > r || !clear(&self.floor, x, y, t.x, t.y, true) { continue; }
             let dir = V(dx, dy, -0.3).norm();
             if figure(t).is_none() { self.flag_falls(i); }
-            self.trap_chip(i, BLOWN * (1. - (1. - EDGE_OF_IT) * d / r), dy.atan2(dx), Cut::Ball { eye: V(x, y, 0.3), dir });
+            self.trap_chip(i, BLOWN * (1. - (1. - EDGE_OF_IT) * d / r), dy.arctangent2(dx), Cut::Ball { eye: V(x, y, 0.3), dir });
         }
     }
     /// So much of a roof has come down here.
@@ -220,9 +222,9 @@ impl World {
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             let (tx, ty) = (t.x, t.y);
-            if t.gone || !in_floor(t.kind) || (tx - x).hypot(ty - y) > r || !clear(&self.floor, x, y, tx, ty, false) { continue; }
+            if t.gone || !in_floor(t.kind) || (tx - x).hypotenuse(ty - y) > r || !clear(&self.floor, x, y, tx, ty, false) { continue; }
             if figure(t).is_none() { self.flag_falls(i); }
-            self.trap_chip(i, ROOF_HURTS as f32, (ty - y).atan2(tx - x), Cut::Ball { eye: V(tx, ty, 2.5), dir: V(0., 0., -1.) });
+            self.trap_chip(i, ROOF_HURTS as f32, (ty - y).arctangent2(tx - x), Cut::Ball { eye: V(tx, ty, 2.5), dir: V(0., 0., -1.) });
         }
     }
     /// What it lies in eats it or cools it, and what it stands in heats it: `scorch` does the rest once it has a body.
@@ -251,7 +253,7 @@ impl World {
                 let (s, q) = (p.body.drop(&slots[k], k), place(k));
                 if whim(k ^ 0x33) > CRUMBS { continue; }
                 let (gx, gy) = self.home(q.0, q.1, q.2, to);
-                self.free(s.loose(gx, gy, q.2.max(0.02), (0., 0., 0.), false));
+                self.free(s.loose(gx, gy, q.2.larger(0.02), (0., 0., 0.), false));
             }
             self.come_down(f, &mut p.body, &parts, to);
             self.props.push(p);

@@ -13,8 +13,10 @@ const FINGER: f32 = 0.0075;
 const STICK: (f32, f32) = (3.4, 2.1);
 /// Seconds the right stick is held in before that is a mark and not the map.
 const MARKS: f32 = 0.35;
-/// Seconds a button of the belt is held before letting go of it throws what hangs there: anything shorter uses it.
-pub const HOLDS: f32 = 0.22;
+/// Seconds a button of the belt is held before letting go of it throws what hangs there: anything shorter uses it. And how much
+/// sooner one is shown what is coming, so that there is time to let go, or to take it back.
+pub const THROWS: f32 = 0.35;
+pub const SHOWS: f32 = 0.2;
 /// How far a thumb travels for full speed, in interface pixels.
 const STICK_REACH: f32 = 30.;
 /// A finger on the glass: where it landed, and where it is.
@@ -191,12 +193,20 @@ impl Hands {
     // ------------------------------------------------------------ the belt
     /// A second button while one is down: the first has been let go of as far as anybody can tell.
     fn belt_down(&mut self, n: u8) { if let Some((was, _)) = self.belt && was != n { self.belt_up(was); } self.belt = Some((n, 0.)); }
-    /// Pressed and let go it is used. Held, it was up in the hand, and is thrown.
-    fn belt_up(&mut self, n: u8) { if let Some((_, t)) = self.belt.take_if(|b| b.0 == n) { (self.shot.slot, self.shot.toss) = (n, t >= HOLDS); } }
+    /// Pressed and let go it is used, and thrown if it was held for long enough.
+    fn belt_up(&mut self, n: u8) { if let Some((_, t)) = self.belt.take_if(|b| b.0 == n) { (self.shot.slot, self.shot.toss) = (n, t >= THROWS); } }
     /// What is up in the hand now, by its place on the belt, counted from 0.
-    pub fn raised(&self) -> Option<usize> { self.belt.filter(|b| b.1 >= HOLDS).map(|b| b.0 as usize - 1) }
+    pub fn raised(&self) -> Option<usize> { self.belt.filter(|b| b.1 >= SHOWS).map(|b| b.0 as usize - 1) }
     /// Whatever is held is put back, and nothing comes of it: a menu is open, and its buttons are the same ones.
     pub fn puts_back(&mut self) { self.belt = None; }
+    /// The other hand, or the way out of anything, takes back what is up in this one, and does nothing else by it.
+    fn thinks_better(&mut self) {
+        if self.raised().is_none() || !(self.shot.shove || self.touch.shove || self.press.back || self.press.pause) { return; }
+        self.puts_back();
+        (self.shot.shove, self.touch.shove, self.press.back, self.press.pause) = (false, false, false, false);
+        // On a pad that way out also bars doors.
+        self.shot.bar &= self.device != Device::Pad;
+    }
 
     /// What is still down: running, the power, and the stick that is a map when it is clicked and a mark when it is held.
     fn pad_holds(&mut self, run: bool, power: bool, stick: bool, dt: f32) {
@@ -244,6 +254,7 @@ impl Hands {
     pub fn take(&mut self, dt: f32, s: &Settings) -> (Input, Press, (f32, f32)) {
         if let Some(b) = &mut self.belt { b.1 += dt; }
         self.poll_pad(dt);
+        self.thinks_better();
         let mut i = std::mem::take(&mut self.shot);
         let axis = |a, b| self.down(s, b) as u8 as f32 - self.down(s, a) as u8 as f32;
         (i.mx, i.my) = (axis(Bind::Left, Bind::Right), axis(Bind::Up, Bind::Down));
@@ -305,17 +316,34 @@ mod tests {
         let t = *ui.touch_regions().iter().find(|t| t.what == Touch::Slot(2)).unwrap();
         let (x, y) = (t.x + t.w / 2., t.y + t.h / 2.);
         let key = keys::key(s.keys[Bind::Slot3 as usize]).unwrap();
-        for hand in 0..3 { for (held, comes) in [(0.05, false), (0.5, true)] {
+        for hand in 0..3 { for (held, comes) in [(0.05, false), (0.3, false), (0.4, true)] {
             let mut h = hands();
             match hand { 0 => h.key(key, true, false, &s, false), 1 => h.pad_press(Button::DPadDown), _ => { h.finger(1, x, y, winit::event::TouchPhase::Started); h.read_fingers(&mut ui, (1., 1.)); } }
             let i = h.take(held, &s).0;
-            assert_eq!((i.slot, h.raised()), (0, comes.then_some(2)), "nothing is done while it is down: {hand}");
+            assert_eq!((i.slot, h.raised()), (0, (held > SHOWS).then_some(2)), "nothing is done while it is down: {hand}");
             match hand { 0 => h.key(key, false, false, &s, false), 1 => h.pad_release(Button::DPadDown), _ => h.finger(1, x, y, winit::event::TouchPhase::Ended) }
             h.read_fingers(&mut ui, (1., 1.));
             let i = h.take(0.01, &s).0;
             assert_eq!((i.slot, i.toss, h.raised()), (3, comes, None), "{hand}, held for {held}");
             assert_eq!(h.take(0.01, &s).0.slot, 0, "once");
         } }
+        // The other hand's button takes it back, or the way out, and then letting go does nothing. Neither does the other hand.
+        for hand in 0..4 {
+            let mut h = hands();
+            match hand { 0 | 1 => h.key(key, true, false, &s, false), 2 => h.pad_press(Button::DPadDown), _ => { h.finger(1, x, y, winit::event::TouchPhase::Started); h.read_fingers(&mut ui, (1., 1.)); } }
+            h.take(0.4, &s);
+            assert_eq!(h.raised(), Some(2));
+            match hand {
+                0 => h.click(1, true), 1 => h.key(KeyCode::Escape, true, false, &s, false), 2 => h.pad_press(Button::LeftTrigger2),
+                _ => { let t = *ui.touch_regions().iter().find(|t| t.what == Touch::Shove).unwrap(); h.finger(2, t.x + t.w / 2., t.y + t.h / 2., winit::event::TouchPhase::Started); h.read_fingers(&mut ui, (1., 1.)); }
+            }
+            let (i, p, _) = h.take(0.01, &s);
+            assert_eq!((h.raised(), i.shove, p.pause, p.back), (None, false, false, false), "{hand}");
+            match hand { 0 | 1 => h.key(key, false, false, &s, false), 2 => h.pad_release(Button::DPadDown), _ => h.finger(1, x, y, winit::event::TouchPhase::Ended) }
+            h.read_fingers(&mut ui, (1., 1.));
+            let i = h.take(0.01, &s).0;
+            assert_eq!((i.slot, i.toss), (0, false), "{hand}");
+        }
         // A menu that opens meanwhile has it put back.
         let mut h = hands();
         h.key(key, true, false, &s, false);

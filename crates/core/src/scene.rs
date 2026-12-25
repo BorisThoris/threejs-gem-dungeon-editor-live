@@ -2,6 +2,8 @@
 //! to somebody and pasted back. What is not in it: marks on walls, doors, what the player carries, and where in its thoughts
 //! anybody was.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::Body;
 use crate::learn::{stuff, word};
 use crate::made::Made;
@@ -76,7 +78,7 @@ pub(crate) fn body_from(f: Figure, t: &str) -> Option<Body> {
             let (is, frail) = match is.split_once('!') { Some((is, n)) => (is, n.parse::<u8>().ok()?), None => (is, 0) };
             let (s, heat) = match is.split_once('*') { Some((s, h)) => (stuff(s)?, h.parse::<u8>().ok()?), None => (stuff(is)?, 0) };
             if b.skin[i].stuff != s { let was = b.drop(&p.slots[i], i); b.put(p, i, crate::ether::Skin { rgb: tint(s, i), stuff: s, glow: s.row().glow, ..was }); }
-            if heat > ALIGHT && s.row().tinder > 0. { b.light(i); if b.skin[i].heat > 0 { b.skin[i].heat = heat; } } else if heat > 0 && heat <= ALIGHT && s.row().warmth.takes > 0. { b.warms(i, heat, 0); }
+            if heat > ALIGHT && s.row().tinder > 0. { b.light(i); if b.skin[i].heat > 0 { b.skin[i].heat = heat; } } else if heat > 0 && heat <= ALIGHT { b.warms(i, heat, 0); }
             if frail > 0 && heat <= ALIGHT && s.looks().snaps { b.warms(i, b.skin[i].heat, frail); }
             b.stain_with(i, on);
         }
@@ -98,14 +100,14 @@ impl World {
         w.mobs.retain(|m| m.room == r as i32 && m.kind != MobKind::Warden);
         let f = &w.floor;
         let mid = { let r = &f.rooms[r]; (r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.) };
-        let mut tiles: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).filter(|p| !f.things.iter().any(|t| (t.x - p.0).hypot(t.y - p.1) < 0.7)).collect();
-        let far = |p: &(f32, f32)| (p.0 - mid.0).hypot(p.1 - mid.1) - if crate::nav::clear(f, p.0, p.1, mid.0, mid.1, false) { 0. } else { 50. };
-        tiles.sort_by(|a, b| far(b).total_cmp(&far(a)));
+        let mut tiles: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).filter(|p| !f.things.iter().any(|t| (t.x - p.0).hypotenuse(t.y - p.1) < 0.7)).collect();
+        let far = |p: &(f32, f32)| (p.0 - mid.0).hypotenuse(p.1 - mid.1) - if crate::nav::clear(f, p.0, p.1, mid.0, mid.1, false) { 0. } else { 50. };
+        tiles.sort_by(|a, b| far(b).against(&far(a)));
         let at = if kind == RoomKind::Boss { f.start } else { tiles.first().copied().unwrap_or(mid) };
         w.floor.rooms[r].visited = true;
         let p = &mut w.player;
         (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1);
-        (p.lives, p.max_lives, p.charges, p.face) = (9, 9, 12, (mid.1 - at.1).atan2(mid.0 - at.0));
+        (p.lives, p.max_lives, p.charges, p.face) = (9, 9, 12, (mid.1 - at.1).arctangent2(mid.0 - at.0));
         p.weapons = crate::data::Weapon::MADE.to_vec();
         w.sim.checkpoint.clear();
         w
@@ -151,12 +153,12 @@ impl World {
             let mut cells = of.cells.clone();
             cells.sort_by_key(|c| c.at);
             let mut runs: Vec<(u32, u32, String)> = vec![];
-            for c in cells { let is = format!("{},{:.2},{:.0}", word(c.stuff), c.deep.max(0.01), c.warm); match runs.last_mut() { Some(r) if r.0 + r.1 == c.at && r.2 == is => r.1 += 1, _ => runs.push((c.at, 1, is)) } }
+            for c in cells { let is = format!("{},{:.2},{:.0}", word(c.stuff), c.deep.larger(0.01), c.warm); match runs.last_mut() { Some(r) if r.0 + r.1 == c.at && r.2 == is => r.1 += 1, _ => runs.push((c.at, 1, is)) } }
             for (from, n, is) in runs { let _ = write!(o, " {name}={from},{n},{is}"); }
             // What lies under something comes after it.
             let mut low: Vec<_> = of.cells.iter().filter_map(|c| c.under.map(|u| (c.at, u))).collect();
             low.sort_by_key(|l| l.0);
-            for (at, (s, deep)) in low { let _ = write!(o, " under={at},{},{:.2}", word(s), deep.max(0.01)); }
+            for (at, (s, deep)) in low { let _ = write!(o, " under={at},{},{:.2}", word(s), deep.larger(0.01)); }
         }
         // Gas by runs of tiles, a sign to each, from nothing to as thick as it gets.
         for (k, s) in crate::smoke::HANGS.iter().enumerate() {
@@ -167,7 +169,7 @@ impl World {
         }
         // Loose grains are counted, a quarter of a tile at a time.
         let mut dust: BTreeMap<(usize, i32, i32), (u32, f32)> = BTreeMap::new();
-        for g in w.grains.iter().filter(|g| g.mind != crate::ether::Mind::Reel) { let d = dust.entry((g.stuff as usize, (g.y * 4.) as i32, (g.x * 4.) as i32)).or_default(); *d = (d.0 + 1, d.1 + g.worth.max(0.)); }
+        for g in w.grains.iter().filter(|g| g.mind != crate::ether::Mind::Reel) { let d = dust.entry((g.stuff as usize, (g.y * 4.) as i32, (g.x * 4.) as i32)).or_default(); *d = (d.0 + 1, d.1 + g.worth.larger(0.)); }
         for ((s, y, x), (n, worth)) in dust { let _ = write!(o, " dust={},{x},{y},{n},{worth:.2}", word(gem_matter::Stuff::ALL[s])); }
         o
     }
@@ -252,7 +254,7 @@ impl World {
                     let (x, y) = (n(x)?, n(y)?);
                     if !on(&w, x, y) { return None; }
                     let m = w.spawn(kind, x, y);
-                    (m.h, m.face, m.hp, m.max_hp, m.clad) = (n(h)?, n(face)?, hp.parse::<i32>().ok()?.min(max.parse().ok()?), max.parse().ok()?, clad == "1");
+                    (m.h, m.face, m.hp, m.max_hp, m.clad) = (n(h)?, n(face)?, hp.parse::<i32>().ok()?.smaller(max.parse().ok()?), max.parse().ok()?, clad == "1");
                     if m.gone { m.gone = false; m.set(Mode::Seek); }
                     if sleeps == "1" { m.set(Mode::Sleep); } else if m.mode == Mode::Sleep { m.set(Mode::Chase); m.timer = 9.; }
                     if body != "whole" { m.body = body_from(m.figure(), body)?; }
@@ -270,7 +272,7 @@ impl World {
                     let (from, n, s): (u32, u32, _) = (from.parse().ok()?, n.parse().ok()?, stuff(s)?);
                     let (deep, warm): (f32, f32) = (deep.parse().ok()?, warm.parse().ok()?);
                     if from.checked_add(n)? > (w.pools.w * w.pools.h) as u32 { return None; }
-                    for at in from..from + n { if *k == "grow" { if s.row().grows.is_some() && deep > 0. { w.growth.put(at, s, deep.min(1.)); } } else { w.pools.lay(at, s, deep, warm); } }
+                    for at in from..from + n { if *k == "grow" { if s.row().grows.is_some() && deep > 0. { w.growth.put(at, s, deep.smaller(1.)); } } else { w.pools.lay(at, s, deep, warm); } }
                 }
                 "under" => {
                     let [at, s, deep] = v.split(',').collect::<Vec<_>>()[..] else { return None };
@@ -308,5 +310,21 @@ impl World {
         w.light_up();
         w.events.clear();
         Some((w, seed, at))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// What burns is warm before it is alight, and the line says so.
+    #[test]
+    fn what_is_warm_comes_back_warm() {
+        for f in [Figure::Crate, Figure::Bomb, Figure::Banner] {
+            let mut b = Body::of(f, true, 0);
+            for i in 0..b.skin.len() { b.warms(i, (i % (ALIGHT as usize / 8 + 1)) as u8 * 8, 0); }
+            let again = body_from(f, &body_text(f, &b)).unwrap();
+            let heats = |b: &Body| b.skin.iter().map(|s| s.heat).collect::<Vec<_>>();
+            assert_eq!(heats(&again), heats(&b), "{f:?}");
+        }
     }
 }

@@ -5,6 +5,8 @@
 //! What is poured in is no pool: it is so much of a stuff on its way from tile to tile, `Streams::adrift`. Oil keeps, and can
 //! burn as it goes; what mixes with water is thinner with every tile, and soon nothing.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::flow::Why;
 use crate::map::*;
 use crate::state::*;
@@ -25,7 +27,7 @@ impl World {
     pub fn watery(&self, x: f32, y: f32) -> bool { self.floor.tile(x, y) == Tile::Water || self.stream_deep(x, y) > 0. }
     /// How fast what floats there goes, in tiles a second. Shallow water has less of a hold on things.
     pub fn current(&self, x: f32, y: f32) -> (f32, f32) {
-        self.streams.at(&self.floor, x, y).map_or((0., 0.), |r| { let v = r.speed * ((r.z - r.bed) / STANDS).min(1.); (r.dir.0 * v, r.dir.1 * v) })
+        self.streams.at(&self.floor, x, y).map_or((0., 0.), |r| { let v = r.speed * ((r.z - r.bed) / STANDS).smaller(1.); (r.dir.0 * v, r.dir.1 * v) })
     }
     /// How long what is adrift on a tile would burn there.
     pub(crate) fn adrift_fuel(&self, x: f32, y: f32) -> f32 {
@@ -45,7 +47,7 @@ impl World {
             let mut left = much;
             for c in cells {
                 if left < 1e-4 { break; }
-                let n = left.min(most);
+                let n = left.smaller(most);
                 if !self.pools.put(c, CLINKER, n) { break; }
                 self.pools.run.came(CLINKER, n);
                 self.pools.run.went(s, n, Why::Set);
@@ -117,7 +119,7 @@ impl World {
 
     /// Whoever and whatever is in it goes along, the lighter the faster.
     fn torrent_pulls(&mut self) {
-        let hold = |weighs: f32| (CARRIES / weighs.max(1.)).min(1.);
+        let hold = |weighs: f32| (CARRIES / weighs.larger(1.)).smaller(1.);
         self.each(|w| {
             let (x, y) = (w.player.x, w.player.y);
             if w.wades(x, y) { let v = w.current(x, y); (w.player.x, w.player.y, _) = crate::nav::slide(&w.floor, x, y, v.0 * TUGS * DT, v.1 * TUGS * DT, crate::tuning::PLAYER_R, &w.sim.walk); }
@@ -131,7 +133,7 @@ impl World {
             let f = m.figure();
             let weighs = if m.body.skin.is_empty() { gem_matter::plan(f).slots.iter().map(|s| s.stuff.weighs()).sum::<f32>() } else { crate::shards::weight(f, &m.body) };
             let (v, by) = (self.current(x, y), hold(weighs) * DT);
-            if by * v.0.hypot(v.1) < 1e-4 { continue; }
+            if by * v.0.hypotenuse(v.1) < 1e-4 { continue; }
             let to = crate::nav::slide(&self.floor, x, y, v.0 * by, v.1 * by, 0.25, &self.sim.walk);
             (self.mobs[k].x, self.mobs[k].y) = (to.0, to.1);
         }

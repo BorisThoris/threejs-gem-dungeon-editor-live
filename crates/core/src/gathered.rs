@@ -3,6 +3,8 @@
 //! gold plate alike, and for whatever lies in the spot: `heat` and the fires do the rest. It is seen before it does
 //! anything: the spot first, then smoke, then a flame. Under a roof there is no sun, and nothing is asked.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::blame::Spark;
 use crate::lightway::Meets;
 use crate::state::*;
@@ -60,7 +62,7 @@ impl World {
         let left = came.left.iter().zip(goes.left).map(|(a, b)| a * b).sum::<f32>() / 3.;
         // It comes together at some way off, and before and after that it is spread out.
         let off = ((to - from).len() - FOCUS) / DEEP;
-        let much = much * left * (n / ENOUGH).min(1.) * true_ / (1. + off * off);
+        let much = much * left * (n / ENOUGH).smaller(1.) * true_ / (1. + off * off);
         (much > FAINT).then_some(Beam { from, to, much, down })
     }
 
@@ -80,7 +82,7 @@ impl World {
             // The nearest few of them, always in the same order.
             let mut near: Vec<(f32, bool, usize)> = self.lost.iter().enumerate().filter(|(_, l)| can(l.figure)).map(|(k, l)| (far(l.at.0, l.at.1), true, k))
                 .chain(self.props.iter().enumerate().filter_map(|(k, p)| { let t = &self.floor.things[p.thing]; (!t.gone && can(crate::props::stance(t)?.0)).then(|| (far(t.x, t.y), false, k)) })).filter(|c| c.0 < NEAR).collect();
-            near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+            near.sort_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
             let mut parts = vec![];
             for (_, loose, k) in near.into_iter().take(MOST) {
                 let beam = if loose { let l = &self.lost[k]; self.gathers_light(l.figure, &l.body, &l.parts, self.floor.ground_at(l.at.0, l.at.1), way, sun.much) } else {
@@ -97,12 +99,12 @@ impl World {
         // It has to lie where it is: what has moved on begins again.
         for s in &mut all.spots { s.much = 0.; }
         for b in all.beams.iter().filter(|b| b.down) {
-            match all.spots.iter_mut().find(|s| (s.x - b.to.0).hypot(s.y - b.to.1) < WIDE) {
-                Some(s) => { s.much = (s.much + b.much).min(1.); let k = 0.1; (s.x, s.y) = (s.x + (b.to.0 - s.x) * k, s.y + (b.to.1 - s.y) * k); }
+            match all.spots.iter_mut().find(|s| (s.x - b.to.0).hypotenuse(s.y - b.to.1) < WIDE) {
+                Some(s) => { s.much = (s.much + b.much).smaller(1.); let k = 0.1; (s.x, s.y) = (s.x + (b.to.0 - s.x) * k, s.y + (b.to.1 - s.y) * k); }
                 None => all.spots.push(Spot { x: b.to.0, y: b.to.1, lay: 0., much: b.much }),
             }
         }
-        for s in &mut all.spots { s.lay = if s.much > 0. { (s.lay + s.much * secs).min(LIGHTS * 2.) } else { s.lay - COOLS * secs }; }
+        for s in &mut all.spots { s.lay = if s.much > 0. { (s.lay + s.much * secs).smaller(LIGHTS * 2.) } else { s.lay - COOLS * secs }; }
         all.spots.retain(|s| s.lay > 0.);
         let lit: Vec<Spot> = all.spots.iter().filter(|s| s.much > 0.).copied().collect();
         self.gathered = all;
@@ -113,12 +115,12 @@ impl World {
     }
     /// How much warmer it is here for gathered light, in degrees.
     pub(crate) fn gathered_warms(&self, x: f32, y: f32) -> f32 {
-        self.gathered.spots.iter().filter(|s| s.much > 0.).map(|s| { let d = (s.x - x).hypot(s.y - y) / WIDE; s.much * WARMS / (1. + d * d * d * d) }).fold(0., f32::max)
+        self.gathered.spots.iter().filter(|s| s.much > 0.).map(|s| { let d = (s.x - x).hypotenuse(s.y - y) / WIDE; s.much * WARMS / (1. + d * d * d * d) }).fold(0., Alike::larger)
     }
     /// It has lain here long enough to be as good as a flame to whatever is in it.
-    pub(crate) fn gathered_sears(&self, x: f32, y: f32) -> bool { self.gathered.spots.iter().any(|s| s.lay > LIGHTS && s.much > 0. && (s.x - x).hypot(s.y - y) < WIDE) }
+    pub(crate) fn gathered_sears(&self, x: f32, y: f32) -> bool { self.gathered.spots.iter().any(|s| s.lay > LIGHTS && s.much > 0. && (s.x - x).hypotenuse(s.y - y) < WIDE) }
     /// Where it smokes, and how much: on its way to a flame if there is anything there to burn.
     pub fn gathered_smokes(&self) -> impl Iterator<Item = (f32, f32, f32)> + '_ {
-        self.gathered.spots.iter().filter(|s| s.much > 0. && s.lay > SMOULDERS && (self.fuel_on(s.x as i32, s.y as i32) > 0. || self.green_fuel(s.x as i32, s.y as i32) > 0. || self.growth_fuel(s.x as i32, s.y as i32) > 0.)).map(|s| (s.x, s.y, ((s.lay - SMOULDERS) / (LIGHTS - SMOULDERS)).min(1.)))
+        self.gathered.spots.iter().filter(|s| s.much > 0. && s.lay > SMOULDERS && (self.fuel_on(s.x as i32, s.y as i32) > 0. || self.green_fuel(s.x as i32, s.y as i32) > 0. || self.growth_fuel(s.x as i32, s.y as i32) > 0.)).map(|s| (s.x, s.y, ((s.lay - SMOULDERS) / (LIGHTS - SMOULDERS)).smaller(1.)))
     }
 }

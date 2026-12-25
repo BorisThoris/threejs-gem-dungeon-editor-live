@@ -3,6 +3,8 @@
 //! A life is a full purse (`ether::mend`), for whoever lies there as well. So what is laid in a wound is only ether in their
 //! purse: nothing is made, and what is over stays theirs.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::nav;
 use crate::sim::{Target, angle_gap};
 use crate::state::*;
@@ -28,13 +30,13 @@ pub fn lays_in(from: &mut Player, to: &mut Player, gift: Gift) -> bool {
     true
 }
 /// How many gems are wanting to a life.
-fn wants(p: &Player) -> i32 { ((ETHER_MAX - 0.01 - p.ether) / GEM_WORTH).ceil().max(0.) as i32 }
+fn wants(p: &Player) -> i32 { ((ETHER_MAX - 0.01 - p.ether) / GEM_WORTH).ceil().larger(0.) as i32 }
 /// Whoever lay there gets up on the floor below. The life is made of what is in their purse and of gems that the party owes for it,
 /// as at any door: says how many.
 pub fn wakes_below(p: &mut Player) -> i32 {
     if p.lives > 0 { return 0; }
     let owes = wants(p);
-    p.ether = (p.ether + owes as f32 * GEM_WORTH - ETHER_MAX).max(0.);
+    p.ether = (p.ether + owes as f32 * GEM_WORTH - ETHER_MAX).larger(0.);
     p.owed += owes;
     (p.lives, p.act, p.act_t) = (1, Act::Idle, 0.);
     owes
@@ -51,11 +53,11 @@ impl World {
         if self.party.alone() { return None; }
         let me = &self.player;
         let near = self.everybody().filter(|(k, p)| *k != self.seated() && !p.stands() && self.level_with(p.x, p.y)).filter_map(|(k, p)| {
-            let d = (p.x - me.x).hypot(p.y - me.y);
-            let off = if d < 0.55 { 0. } else { angle_gap((p.y - me.y).atan2(p.x - me.x), me.face) };
+            let d = (p.x - me.x).hypotenuse(p.y - me.y);
+            let off = if d < 0.55 { 0. } else { angle_gap((p.y - me.y).arctangent2(p.x - me.x), me.face) };
             (d < USE_REACH && off < 1.1 && nav::clear(&self.floor, me.x, me.y, p.x, p.y, false)).then_some((d + off * 1.4 - 0.5, k, p))
         });
-        let (d, k, to) = near.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let (d, k, to) = near.min_by(|a, b| a.0.against(&b.0))?;
         let (text, ok) = match self.gift(to) {
             Some((Gift::Gem, 1)) => ("Lay a gem in the wound: that is a life".into(), true),
             Some((Gift::Gem, n)) => (format!("Lay a gem in the wound. It takes {n}"), true),

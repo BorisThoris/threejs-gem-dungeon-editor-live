@@ -2,6 +2,8 @@
 //! or charge whatever they look at. The harm is done by the rules' own blows, fires, frosts and charges: nothing here is a
 //! second opinion on what a blow does. Nothing in a run calls any of it.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::blame::Spark;
 use crate::ether::{Body, Cut, Grain, lean, parts};
 use crate::inspect::What;
@@ -83,13 +85,13 @@ type Did = Result<(), &'static str>;
 pub(crate) fn tint(s: Stuff, i: usize) -> [u8; 3] {
     if let Some(f) = s.row().flow { return f.rgb; }
     let ramp = [palette::BONE, palette::IRON, palette::SKIN, palette::RED, palette::WOOD, palette::STONE, palette::GOLD, palette::GEM, palette::FIRE, palette::ETHER].into_iter().find(|r| palette::stuff_of(r) == Some(s)).unwrap_or(&[0x47424c, 0x54505a, 0x635b5e, 0x6e676a]);
-    let c = ramp[(ramp.len() / 2 + i * 7 % 3).saturating_sub(1).min(ramp.len() - 1)];
+    let c = ramp[(ramp.len() / 2 + i * 7 % 3).saturating_sub(1).smaller(ramp.len() - 1)];
     [(c >> 16) as u8, (c >> 8) as u8, c as u8]
 }
 /// How hot a grain of it is when it comes, 0 to 1 as grains count.
 fn comes(s: Stuff) -> f32 { ((s.row().warmth.comes - AIR) / (degrees(255) - AIR)).clamp(0., 1.) }
 /// The nth of many places spread evenly over a disc of radius 1.
-pub(crate) fn spread(k: usize, of: usize) -> (f32, f32) { let (a, r) = (k as f32 * 2.399_963, ((k as f32 + 0.5) / of as f32).sqrt()); (a.cos() * r, a.sin() * r) }
+pub(crate) fn spread(k: usize, of: usize) -> (f32, f32) { let (a, r) = (k as f32 * 2.399_963, ((k as f32 + 0.5) / of as f32).sqrt()); (a.cosine() * r, a.sine() * r) }
 
 impl World {
     /// Everything done to the lab goes through here, so that it is done by the lab's own rows of the bank and is in the log.
@@ -107,7 +109,7 @@ impl World {
         self.sim.trial = rows;
         for i in 0..self.pools.cells.len() {
             let c = self.pools.cells[i];
-            let fits = |s: Stuff, deep: f32| gem_matter::trial::seen(rows, s).flow.map_or(deep, |f| deep.min(f.stands));
+            let fits = |s: Stuff, deep: f32| gem_matter::trial::seen(rows, s).flow.map_or(deep, |f| deep.smaller(f.stands));
             let (top, below) = (fits(c.stuff, c.deep), c.under.map(|u| (u.0, fits(u.0, u.1))));
             (self.pools.cells[i].deep, self.pools.cells[i].under) = (top, below);
             self.pools.run.went(c.stuff, c.deep - top, crate::flow::Why::Lost);
@@ -122,11 +124,11 @@ impl World {
     /// into the air an arm's length off. None rubs out.
     pub fn lab_paint(&mut self, stuff: Option<Stuff>, r: f32, air: bool, aim: &Aim) -> Did {
         if air {
-            let far = AIR_FAR.min(self.look(aim.eye, aim.dir, AIR_FAR + r).map_or(f32::MAX, |l| l.far - r)).min(ray(&self.floor, aim.eye.0, aim.eye.1, aim.dir.1.atan2(aim.dir.0), 12.) - 0.1).max(0.3);
+            let far = AIR_FAR.smaller(self.look(aim.eye, aim.dir, AIR_FAR + r).map_or(f32::MAX, |l| l.far - r)).smaller(ray(&self.floor, aim.eye.0, aim.eye.1, aim.dir.1.arctangent2(aim.dir.0), 12.) - 0.1).larger(0.3);
             let at = aim.eye + aim.dir * far;
             let Some(s) = stuff else { self.lab_wipe(at.0, at.1, |g| (V(g.x, g.y, g.h) - at).len() < r); return Ok(()) };
             let n = ((r * r * r * AIR_GRAINS) as usize).clamp(4, DAB_MOST);
-            for k in 0..n { let (p, up) = (spread(k, n), 1. - 2. * (k * 37 % n) as f32 / n as f32); let q = (1. - up * up).max(0.).sqrt() * r; self.lab_grain(s, k, (at.0 + p.0 * q, at.1 + p.1 * q, (at.2 + up * r).max(0.02)), at); }
+            for k in 0..n { let (p, up) = (spread(k, n), 1. - 2. * (k * 37 % n) as f32 / n as f32); let q = (1. - up * up).larger(0.).sqrt() * r; self.lab_grain(s, k, (at.0 + p.0 * q, at.1 + p.1 * q, (at.2 + up * r).larger(0.02)), at); }
             return Ok(());
         }
         match self.look(aim.eye, aim.dir, 12.).map(|l| (l.what, l.at)) {
@@ -146,7 +148,7 @@ impl World {
         for k in (0..self.grains.len()).rev() { if gone(&self.grains[k]) { self.lift(k); self.grains.swap_remove(k); } }
     }
     fn lab_floor(&mut self, stuff: Option<Stuff>, r: f32, (x, y): (f32, f32)) -> Did {
-        let near = |a: f32, b: f32| (a - x).hypot(b - y) <= r;
+        let near = |a: f32, b: f32| (a - x).hypotenuse(b - y) <= r;
         let Some(s) = stuff else {
             self.lab_wipe(x, y, |g| near(g.x, g.y));
             let cells: Vec<(u32, f32)> = self.pools.cells.iter().filter(|c| { let p = self.pools.spot(c.at); near(p.0, p.1) }).map(|c| (c.at, c.deep)).collect();
@@ -163,14 +165,14 @@ impl World {
             for j in -n..=n { for i in -n..=n { let (a, b) = (x + i as f32, y + j as f32); if (i, j) == (0, 0) || near(a.floor() + 0.5, b.floor() + 0.5) { lit |= self.ignite_by(a, b, FIRE_FUEL, Spark::You); } } }
             return if lit { Ok(()) } else { Err("Nothing there will take fire") };
         }
-        if s.row().grows.is_some() { self.growth_sow(s, x, y, (std::f32::consts::PI * r * r * (crate::tuning::wet::CELLS * crate::tuning::wet::CELLS) as f32).max(1.)); return Ok(()); }
+        if s.row().grows.is_some() { self.growth_sow(s, x, y, (std::f32::consts::PI * r * r * (crate::tuning::wet::CELLS * crate::tuning::wet::CELLS) as f32).larger(1.)); return Ok(()); }
         if let Some(f) = s.row().flow {
             if self.watery(x, y) { return Err("It would only sink"); }
             let cells = std::f32::consts::PI * r * r * (crate::tuning::wet::CELLS * crate::tuning::wet::CELLS) as f32;
-            self.pour(s, x, y, cells.max(1.) * f.stands);
+            self.pour(s, x, y, cells.larger(1.) * f.stands);
             return Ok(());
         }
-        if crate::smoke::only_air(s) { self.gas_pour(s, x, y, (std::f32::consts::PI * r * r).max(1.), 1.); return Ok(()); }
+        if crate::smoke::only_air(s) { self.gas_pour(s, x, y, (std::f32::consts::PI * r * r).larger(1.), 1.); return Ok(()); }
         let n = ((r * r * FLOOR_GRAINS) as usize).clamp(3, DAB_MOST);
         for k in 0..n { let p = spread(k, n); self.lab_grain(s, k, (x + p.0 * r, y + p.1 * r, 0.05 + (k % 5) as f32 * 0.03), V(x, y, 0.)); }
         Ok(())
@@ -259,7 +261,7 @@ impl World {
         let free = |w: &World| { let i = w.floor.idx(cx, cy); w.floor.tiles[i] == Tile::Floor && w.floor.flags[i] & SOLID == 0 && w.floor.door_at[i] < 0 && w.floor.idx(w.player.x, w.player.y) != i && !w.floor.things.iter().any(|t| !t.gone && w.floor.idx(t.x, t.y) == i) && w.mobs.iter().all(|m| m.gone || m.mode == Mode::Dead || w.floor.idx(m.x, m.y) != i) };
         match what {
             Put::Mob(kind, clad) => {
-                let to = (self.player.y - y).atan2(self.player.x - x);
+                let to = (self.player.y - y).arctangent2(self.player.x - x);
                 let m = self.spawn(kind, x, y);
                 (m.clad, m.face) = (clad, to);
                 // Two of them only come when they are sent for.
@@ -267,11 +269,11 @@ impl World {
                 if kind == MobKind::Bonehand && awake { m.set(Mode::Chase); m.timer = 9.; }
             }
             Put::Thing(kind, _) if is_hung(kind) => {
-                let angle = aim.dir.1.atan2(aim.dir.0);
+                let angle = aim.dir.1.arctangent2(aim.dir.0);
                 let Some(m) = crate::building::meets(&self.floor, aim.eye.0, aim.eye.1, angle, 12.) else { return Err("That hangs on a wall") };
                 let (s, side) = (crate::building::SIDES[m.side as usize], m.side as f32 * std::f32::consts::FRAC_PI_2);
                 let (tx, ty) = (m.x as f32 + 0.5 + s.0 as f32 * 0.52, m.y as f32 + 0.5 + s.1 as f32 * 0.52);
-                if !self.floor.tile(tx, ty).open() || self.floor.things.iter().any(|t| !t.gone && is_hung(t.kind) && (t.x - tx).hypot(t.y - ty) < 0.4) { return Err("No room on that wall"); }
+                if !self.floor.tile(tx, ty).open() || self.floor.things.iter().any(|t| !t.gone && is_hung(t.kind) && (t.x - tx).hypotenuse(t.y - ty) < 0.4) { return Err("No room on that wall"); }
                 let room = self.floor.room_of(tx, ty).max(0) as usize;
                 let t = self.floor.add_thing(kind, tx, ty, room);
                 (t.face, t.on) = (side, true);
@@ -314,7 +316,7 @@ impl World {
             Some(What::Prop(i)) => { let (x, y) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y) }; self.props.retain(|p| p.thing != i); self.unblock(x, y); }
             // The inspector sees only what has a blueprint of its own to come apart by.
             _ => {
-                let Some(i) = self.floor.things.iter().position(|t| !t.gone && (t.x - aim.spot.0).hypot(t.y - aim.spot.1) < 0.7) else { return Err("Nothing there to take away") };
+                let Some(i) = self.floor.things.iter().position(|t| !t.gone && (t.x - aim.spot.0).hypotenuse(t.y - aim.spot.1) < 0.7) else { return Err("Nothing there to take away") };
                 self.floor.things[i].gone = true;
                 let (x, y) = (self.floor.things[i].x, self.floor.things[i].y);
                 if self.floor.things[i].solid { self.unblock(x, y); }
@@ -340,19 +342,19 @@ impl World {
             let mid = sum * (1. / n);
             (dir, at) = ((mid - eye).norm(), Some(mid));
         }
-        let angle = dir.1.atan2(dir.0);
+        let angle = dir.1.arctangent2(dir.0);
         let (x, y) = at.map_or(aim.spot, |p| (p.0, p.1));
         match harm {
             Harm::Cut | Harm::Pierce | Harm::Blunt => {
-                let ((s, c), (ts, tc)) = (angle.sin_cos(), slant.sin_cos());
-                let flat = dir.0.hypot(dir.1);
+                let ((s, c), (ts, tc)) = (angle.sine_cosine(), slant.sine_cosine());
+                let flat = dir.0.hypotenuse(dir.1);
                 // The same edge a hand makes: `World::aimed`, from the eye of whoever looks.
                 let cut = match harm { Harm::Cut => Cut::Blade { eye, normal: V(-c * dir.2 * tc - s * ts, -s * dir.2 * tc + c * ts, flat * tc) }, Harm::Pierce => Cut::Ball { eye, dir }, _ => Cut::None };
                 match what {
                     Some(What::Mob(id)) => {
                         let Some(k) = self.mobs.iter().position(|m| m.id == id && m.mode != Mode::Dead) else { return Err("It is past that") };
                         let mut m = self.mobs.remove(k);
-                        self.wound(&mut m, much, angle, if harm == Harm::Blunt { (0.4 * much as f32).min(1.6) } else { 0.1 }, cut);
+                        self.wound(&mut m, much, angle, if harm == Harm::Blunt { (0.4 * much as f32).smaller(1.6) } else { 0.1 }, cut);
                         self.mobs.insert(k, m);
                     }
                     Some(What::Prop(_)) if harm == Harm::Blunt => return Err("A shove does nothing to that"),
@@ -362,7 +364,7 @@ impl World {
                         let far = ray(&self.floor, eye.0, eye.1, angle, 12.);
                         let down = if dir.2 < -0.01 { eye.2 / -dir.2 * flat } else { f32::MAX };
                         if down < far { return if self.shatter(x, y, BALL_CRACKS) { Ok(()) } else { Err("The floor does not mind") }; }
-                        if let Some(m) = crate::building::meets(&self.floor, eye.0, eye.1, angle, 12.) { self.mar(m, (eye.2 + dir.2 / flat.max(0.05) * far).clamp(0.05, 2.5), much as f32); }
+                        if let Some(m) = crate::building::meets(&self.floor, eye.0, eye.1, angle, 12.) { self.mar(m, (eye.2 + dir.2 / flat.larger(0.05) * far).clamp(0.05, 2.5), much as f32); }
                         else if let Some(i) = self.meets_door(eye.0, eye.1, angle, 12.) { self.batter(i, much, angle, cut); }
                         else { return Err("Nothing there to hit"); }
                     }
@@ -404,5 +406,5 @@ impl World {
 /// One grain grows as hot as this, if its stuff holds warmth; or takes fire, if it is one that burns.
 fn heat(b: &mut Body, i: usize, to: u8, lights: bool) {
     let s = b.skin[i];
-    if s.stuff.row().warmth.takes > 0. { b.warms(i, to.min(ALIGHT), s.frail); } else if lights && s.stuff.row().tinder > 0. && s.heat <= ALIGHT { b.light(i); }
+    if s.stuff.row().warmth.takes > 0. { b.warms(i, to.smaller(ALIGHT), s.frail); } else if lights && s.stuff.row().tinder > 0. && s.heat <= ALIGHT { b.light(i); }
 }

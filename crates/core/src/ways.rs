@@ -4,6 +4,8 @@
 //! Only a run that began above has an above to go back to (`Ways::above`): in any other there are no stairs up, and every floor is
 //! what its seed always made of it.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::land::{self, START, Spot, WAYS};
 use crate::map::*;
 use crate::state::*;
@@ -53,14 +55,14 @@ impl Floor {
         let r = &self.rooms[room];
         [true, false].into_iter().find_map(|wide| {
             let mut best: Option<(i32, Foot)> = None;
-            for y in r.y.max(2)..(r.y + r.h).min(self.h - 2) { for x in r.x.max(2)..(r.x + r.w).min(self.w - 2) {
+            for y in r.y.max(2)..(r.y + r.h).smaller(self.h - 2) { for x in r.x.max(2)..(r.x + r.w).smaller(self.w - 2) {
                 let d = from[(y * self.w + x) as usize];
                 if d == u16::MAX || !clear(x, y) { continue; }
                 let d = if far { -(d as i32) } else { d as i32 };
                 if best.is_some_and(|b| d >= b.0) { continue; }
                 let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
                 let (things, doors) = if wide { (1.7, 2.6) } else { (1., 1.6) };
-                if self.things.iter().any(|t| !t.gone && (t.x - cx).hypot(t.y - cy) < things) || self.doors.iter().any(|d| d.tiles().any(|t| (t.0 as f32 + 0.5 - cx).hypot(t.1 as f32 + 0.5 - cy) < doors)) { continue; }
+                if self.things.iter().any(|t| !t.gone && (t.x - cx).hypotenuse(t.y - cy) < things) || self.doors.iter().any(|d| d.tiles().any(|t| (t.0 as f32 + 0.5 - cx).hypotenuse(t.1 as f32 + 0.5 - cy) < doors)) { continue; }
                 // Out of a wall in the north first: that is the one it is looked at from everywhere.
                 let side = [(0, 1), (1, 0), (-1, 0), (0, -1)].into_iter().find(|&(ox, oy)| clear(x + ox, y + oy)
                     && (-1..=1).all(|k| !wide && k != 0 || self.tiles[((y - oy + k * ox) * self.w + x - ox + k * oy) as usize] == Tile::Wall && clear(x + k * oy, y + k * ox)));
@@ -73,27 +75,27 @@ impl Floor {
     fn cut_foot(&mut self, by: usize) -> Option<(f32, f32, f32)> {
         let Foot { x, y, out, room } = if by == 0 { usize::try_from(self.room_of(self.start.0, self.start.1)).ok().and_then(|r| self.bare_wall(r, false)) } else { self.back_room() }?;
         let t = self.add_thing(ThingKind::Stairs, x, y, room);
-        (t.n, t.face) = (UP + by as i32, out.1.atan2(out.0));
+        (t.n, t.face) = (UP + by as i32, out.1.arctangent2(out.0));
         Some((x + out.0 * 1.48, y + out.1 * 1.48, t.face))
     }
     /// The same of the stair that is there. A way nobody has come by yet is let out of the wall now.
     pub(crate) fn foot_of_way(&mut self, by: usize) -> Option<(f32, f32, f32)> {
         let stair = self.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == UP + by as i32 && !t.gone);
-        stair.map(|t| (t.x + t.face.cos() * 1.48, t.y + t.face.sin() * 1.48, t.face)).or_else(|| self.cut_foot(by))
+        stair.map(|t| (t.x + t.face.cosine() * 1.48, t.y + t.face.sine() * 1.48, t.face)).or_else(|| self.cut_foot(by))
     }
     /// The room somebody comes into who did not come by the front: an ordinary one, well away from the start and from whatever
     /// waits on this floor, with a wall to come out of.
     fn back_room(&self) -> Option<Foot> {
         let from = self.steps(self.start);
-        let off = |s: &Spawn, f: &Foot| (s.x - f.x).hypot(s.y - f.y);
+        let off = |s: &Spawn, f: &Foot| (s.x - f.x).hypotenuse(s.y - f.y);
         self.rooms.iter().filter(|r| r.kind == RoomKind::Normal).filter_map(|r| {
             let f = self.bare_wall(r.id, true)?;
             // Rather a room that nobody is in.
             let held = self.spawns.iter().any(|s| s.room == r.id && s.kind != MobKind::Moth);
-            let warden = self.spawns.iter().filter(|s| s.kind == MobKind::Warden).map(|s| off(s, &f)).fold(20., f32::min);
+            let warden = self.spawns.iter().filter(|s| s.kind == MobKind::Warden).map(|s| off(s, &f)).fold(20., Alike::smaller);
             let score = from[self.idx(f.x + f.out.0 * 0.5, f.y + f.out.1 * 0.5)].min(60) as f32 + 2. * warden - 40. * held as u8 as f32 - 200. * (warden < 15.) as u8 as f32;
             Some((score, f))
-        }).max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.room.cmp(&a.1.room))).map(|b| b.1)
+        }).max_by(|a, b| a.0.against(&b.0).then(b.1.room.cmp(&a.1.room))).map(|b| b.1)
     }
 }
 
@@ -151,7 +153,7 @@ impl World {
     pub(crate) fn clear_landing(&mut self) {
         if !self.ways.above || self.ways.by == 0 || self.depth == 0 || DEEP[self.ways.by as usize] != self.depth { return; }
         let (x, y) = self.floor.start;
-        self.mobs.retain(|m| m.kind == MobKind::Warden || !m.fightable() || (m.x - x).hypot(m.y - y) > LANDING);
+        self.mobs.retain(|m| m.kind == MobKind::Warden || !m.fightable() || (m.x - x).hypotenuse(m.y - y) > LANDING);
     }
     /// Which ways out of the yard have been opened, to be open from now on.
     pub(crate) fn note_open(&mut self) {
@@ -169,7 +171,7 @@ impl World {
         let mut p = World::arriving(self.seed, self.delver, blank(0, 0, 1, 1, vec![])).player;
         let had = &self.player;
         p.gear.cracked &= had.gear.cracked;
-        p.oil = p.oil.max(had.oil);
+        p.oil = p.oil.larger(had.oil);
         for w in p.weapons.iter().map(|w| *w as usize) {
             let (new, own) = (&mut p.gear.bound.edges[w], had.gear.bound.edges[w]);
             if own.is_some_and(|o| new.is_none_or(|n| o.left >= n.left)) { *new = own; }
@@ -181,7 +183,7 @@ impl World {
     pub(crate) fn go_under(&mut self, by: usize) {
         if !self.party_leaves() { return; }
         self.note_open();
-        let by = by.min(WAYS.len() - 1);
+        let by = by.smaller(WAYS.len() - 1);
         let (again, seed) = (self.ways.dives > 0, self.seed_under());
         if again && !self.ways.stays {
             let fresh = World::arriving(seed, self.delver, blank(0, 0, 1, 1, vec![]));

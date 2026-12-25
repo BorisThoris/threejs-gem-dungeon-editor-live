@@ -4,6 +4,8 @@
 //! Bars are furniture (`props`) and come apart as it does; what works on them where they stand (bile, a flame near ice, water
 //! on hot iron) is asked of the bank here. A pan asks everything that lies or stands on it what it is made of, and how much.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::building::SIDES;
 use crate::ether::{Body, Mind, flammable};
 use crate::map::*;
@@ -43,7 +45,7 @@ pub(crate) fn behind(t: &Thing, x: f32, y: f32) -> bool { let (out, off) = from(
 /// is hardly anything, unless that has gone brittle.
 pub(crate) fn bite(t: &Thing, b: &Body, damage: i32) -> f32 {
     let brittle = b.skin.iter().filter(|s| s.held && s.frail > 0).count() as f32 > b.left as f32 * BRITTLE_SHARE;
-    (damage as f32 * BITE * if crate::gear::turns(stuff(t)) && !brittle { HARD } else { 1. } * b.skin.len() as f32 / b.left.max(1) as f32).min(1.)
+    (damage as f32 * BITE * if crate::gear::turns(stuff(t)) && !brittle { HARD } else { 1. } * b.skin.len() as f32 / b.left.max(1) as f32).smaller(1.)
 }
 
 /// What is left of a body weighs so much, or all of it if nothing has touched it.
@@ -85,7 +87,7 @@ impl World {
         let suits = match self.floor.rooms[self.floor.room_of(x, y) as usize].biome { Biome::Stone | Biome::Ember => 0, Biome::Timber | Biome::Moss => 1, Biome::Cistern | Biome::Bone => 2 };
         let n = if rng.chance(SUITS) { suits } else { rng.int(0, 2) };
         // Ice is not kept beside a flame.
-        let flame = self.floor.things.iter().any(|t| (is_alight(t) || matches!(t.kind, ThingKind::Brazier | ThingKind::Forge)) && (t.x - x).hypot(t.y - y) < THAWS + 1.5);
+        let flame = self.floor.things.iter().any(|t| (is_alight(t) || matches!(t.kind, ThingKind::Brazier | ThingKind::Forge)) && (t.x - x).hypotenuse(t.y - y) < THAWS + 1.5);
         self.cage_build(p, if n == 2 && flame { 0 } else { n });
     }
     /// Whether an alcove two deep can go into the wall behind a tile of floor, `d` being the way out of it: all stone round
@@ -101,9 +103,9 @@ impl World {
         // The front of it is open where the room is.
         let stone = |q: (i32, i32)| (-1..=1).all(|y| (-1..=1).all(|x| { let (x, y) = (q.0 + x, q.1 + y); (d.0 != 0 && x == p.0 || d.1 != 0 && y == p.1 || !f.tiles[id(x, y)].open()) && f.door_at[id(x, y)] < 0 }));
         if !stone(a) || !stone(b) { return false; }
-        let near = |x: i32, y: i32, far: i32| [a, b].iter().any(|q| (q.0 - x).abs().max((q.1 - y).abs()) <= far);
+        let near = |x: i32, y: i32, far: i32| [a, b].iter().any(|q| (q.0 - x).abs().larger((q.1 - y).abs()) <= far);
         let (cx, cy) = mid(a);
-        f.doors.iter().all(|d| { let c = d.center(); (c.0 - cx).hypot(c.1 - cy) > 2.8 })
+        f.doors.iter().all(|d| { let c = d.center(); (c.0 - cx).hypotenuse(c.1 - cy) > 2.8 })
             && self.building.weak.iter().all(|w| !near(w.x, w.y, 2))
             && self.secrets.hollows.iter().all(|h| !near(h.seam.0, h.seam.1, 2) && h.cells.iter().all(|c| !near(c.0, c.1, 2))) && !self.secrets.keeps(r as i32)
             && f.things.iter().filter(|t| is_hung(t.kind)).all(|t| { let o = t.out(); !near((t.x - o.0 * 0.5).floor() as i32, (t.y - o.1 * 0.5).floor() as i32, if t.kind == ThingKind::Stairs { 4 } else { 1 }) })
@@ -123,7 +125,7 @@ impl World {
             if *q == p || q.0 < 1 || q.1 < 1 || q.0 >= f.w - 1 || q.1 >= f.h - 1 { return false; }
             let j = f.idx(x, y);
             way[j] && f.room_at[j] == f.room_at[i] && self.cage_bare(*q) && clear(f, x, y, bx, by, false)
-                && f.doors.iter().all(|d| { let c = d.center(); (c.0 - x).hypot(c.1 - y) > 1.8 })
+                && f.doors.iter().all(|d| { let c = d.center(); (c.0 - x).hypotenuse(c.1 - y) > 1.8 })
                 && (0..=8).all(|k| { let k = k as f32 / 8.; let j = f.idx(x + (bx - x) * k, y + (by - y) * k); f.tiles[j] == Tile::Floor && f.ground[j] == f.ground[i] })
         };
         let all: Vec<_> = (-PAN_REACH..=PAN_REACH).flat_map(|b| (-PAN_REACH..=PAN_REACH).map(move |a| (p.0 + a, p.1 + b))).filter(good).collect();
@@ -149,7 +151,7 @@ impl World {
         let (px, py) = mid(p.pan);
         let (dx, dy) = (x - ox * 0.45 - px, y - oy * 0.45 - py);
         let t = self.floor.add_thing(ThingKind::Scale, px, py, room);
-        (t.n, t.face, t.t) = (bars, dy.atan2(dx), dx.hypot(dy));
+        (t.n, t.face, t.t) = (bars, dy.arctangent2(dx), dx.hypotenuse(dy));
         self.sim.dirty = true;
     }
     /// The lab with an alcove in its west wall, behind bars of a stuff (of iron, if there are none of that), and a pan that
@@ -173,6 +175,7 @@ impl World {
         for i in 0..self.floor.things.len() {
             match self.floor.things[i].kind {
                 ThingKind::Scale if beat.is_multiple_of(WEIGHS) => self.cage_weigh(i),
+                ThingKind::Plate if beat.is_multiple_of(WEIGHS) => self.plate_feels(i),
                 ThingKind::Bars => {
                     if !self.floor.things[i].gone && beat.is_multiple_of(EVERY) { self.cage_weathers(i); }
                     self.cage_moves(i);
@@ -241,7 +244,7 @@ impl World {
                 let (s, at) = (p.body.drop(&slots[j], j), pose[slots[j].part as usize].put(slots[j].at));
                 if melts > 0. || k % 3 > 0 { continue; }
                 let (gx, gy) = self.home(at.0, at.1, at.2, within);
-                self.free(s.loose(gx, gy, at.2.max(GRAIN * 0.5), (0., 0., 0.), false));
+                self.free(s.loose(gx, gy, at.2.larger(GRAIN * 0.5), (0., 0., 0.), false));
             }
             if melts > 0. { if let Some((_, into)) = w.melts { self.pour(into, x, y, goes.len() as f32 / n as f32 * MELTWATER); } self.came(of, Stuff::Ember, x, y); }
             else if let Some(s) = eats { self.came(s, of, x, y); }
@@ -257,8 +260,8 @@ impl World {
     fn cage_of(&self, scale: usize) -> Option<usize> {
         let (t, all) = (&self.floor.things[scale], &self.floor.things);
         if let Some(b) = all.get(t.n as usize).filter(|b| b.kind == ThingKind::Bars) { return (!b.gone).then_some(b.id); }
-        let far = |b: &Thing| (b.x - t.x).hypot(b.y - t.y);
-        all.iter().filter(|b| b.kind == ThingKind::Bars && !b.gone && b.room == t.room).min_by(|a, b| far(a).total_cmp(&far(b))).map(|b| b.id)
+        let far = |b: &Thing| (b.x - t.x).hypotenuse(b.y - t.y);
+        all.iter().filter(|b| b.kind == ThingKind::Bars && !b.gone && b.room == t.room).min_by(|a, b| far(a).against(&far(b))).map(|b| b.id)
     }
     /// What lies and stands on a tile, in grains of stone (`Stuff::weighs`). It is asked what it is made of, not what it is.
     pub fn weight_on(&self, tx: i32, ty: i32) -> f32 {

@@ -2,6 +2,8 @@
 //! on, like furniture; when too little of it is left it falls in, in planks, and the doorway stands open for good. A lock is
 //! another matter: a vault's door, a cracked wall, planks across a doorway and a dropped grate are not touched by any of it.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::{Blow, Body, Cut};
 use crate::map::*;
 use crate::nav;
@@ -33,7 +35,7 @@ impl World {
     pub(crate) fn meets_door(&self, x: f32, y: f32, angle: f32, reach: f32) -> Option<usize> {
         let far = nav::ray(&self.floor, x, y, angle, reach);
         if far >= reach { return None; }
-        let k = self.floor.door_at[self.floor.idx(x + angle.cos() * (far + 0.01), y + angle.sin() * (far + 0.01))];
+        let k = self.floor.door_at[self.floor.idx(x + angle.cosine() * (far + 0.01), y + angle.sine() * (far + 0.01))];
         (k >= 0 && plain(&self.floor.doors[k as usize])).then_some(k as usize)
     }
     pub(crate) fn leaf(&mut self, i: usize) -> Leaf {
@@ -47,8 +49,8 @@ impl World {
         let f = hang(&self.floor, &self.floor.doors[i], &mut self.sim.pose);
         let (x, y) = self.floor.doors[i].center();
         let all = l.body.skin.len() as f32;
-        let share = (damage as f32 * DOOR_BITE * all / l.body.left.max(1) as f32).min(1.);
-        self.carve(f, &mut l.body, &Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.8), iron: false, built: true, apart: false, weight: 0, who: None }, |_| false);
+        let share = (damage as f32 * DOOR_BITE * all / l.body.left.max(1) as f32).smaller(1.);
+        self.carve(f, &mut l.body, &Blow { share, cut, push: (angle.cosine(), angle.sine()), at: V(x, y, 0.8), iron: false, built: true, apart: false, weight: 0, who: None }, |_| false);
         self.noise(x, y, DOOR_HEARD, true);
         if (l.body.left as f32) < all * DOOR_STANDS { self.fall_in(l, angle); } else { self.building.leaves.push(l); }
     }
@@ -72,9 +74,9 @@ impl World {
             if l.body.left == 0 { break; }
             let at = V(x, y, 1.3) + side * ((k as f32 + 0.5) / DOOR_PLANKS as f32 * 2. - 1.);
             let share = 1. / (DOOR_PLANKS - k) as f32;
-            self.carve(f, &mut l.body, &Blow { share, cut: Cut::Blade { eye: at, normal: side }, push: (angle.cos(), angle.sin()), at: V(x, y, 0.8), iron: false, built: true, apart: false, weight: 0, who: None }, |_| false);
+            self.carve(f, &mut l.body, &Blow { share, cut: Cut::Blade { eye: at, normal: side }, push: (angle.cosine(), angle.sine()), at: V(x, y, 0.8), iron: false, built: true, apart: false, weight: 0, who: None }, |_| false);
         }
-        self.building.leaf_rev = self.building.leaf_rev.max(l.body.rev);
+        self.building.leaf_rev = self.building.leaf_rev.larger(l.body.rev);
         self.emit(Ev::DoorFall, x, y, burns(f) as u8 as f32);
         self.noise(x, y, DOOR_FALLS_HEARD, true);
     }
@@ -107,14 +109,14 @@ impl World {
             if l.body.hot < 60 {
                 let high = |i: usize| { let s = &plan.slots[i]; parts[s.part as usize].put(s.at).2 };
                 let will = |i: &usize| { let s = &l.body.skin[*i]; s.held && s.heat <= 200 && s.stuff.row().tinder > 0. };
-                let low = (0..plan.slots.len()).filter(will).map(high).fold(f32::MAX, f32::min);
+                let low = (0..plan.slots.len()).filter(will).map(high).fold(f32::MAX, Alike::smaller);
                 let lit: Vec<usize> = (0..plan.slots.len()).filter(will).filter(|i| high(*i) < low + 0.12).step_by(3).take(80).collect();
                 for i in lit { l.body.light(i); }
             }
             self.catch(plan, &mut l.body);
             if turn % 3 == 0 { let to = self.within(x, y); self.come_down(f, &mut l.body, &parts, to); }
             self.sim.pose = parts;
-            if (l.body.left as f32) < l.body.skin.len() as f32 * DOOR_STANDS { let a = (y - self.player.y).atan2(x - self.player.x); self.fall_in(l, a); } else { self.building.leaves.push(l); }
+            if (l.body.left as f32) < l.body.skin.len() as f32 * DOOR_STANDS { let a = (y - self.player.y).arctangent2(x - self.player.x); self.fall_in(l, a); } else { self.building.leaves.push(l); }
         }
     }
 }

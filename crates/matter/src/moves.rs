@@ -1,6 +1,8 @@
 //! What one who goes down is seen doing by whoever goes along: legs that go their own way under arms that do something else,
 //! and what is in their hands. The creatures have a pose for each `Act`; nobody can tell beforehand what people will do at once.
 
+use crate::same::Same;
+use crate::same::Alike;
 use crate::rig::*;
 use crate::sdf::*;
 use crate::{Figure, Part, delvers, foes, grain, made, scale};
@@ -36,11 +38,11 @@ pub struct Grip { pub at: V, pub turn: R }
 
 /// Hangs beside the knee.
 const DOWN: V = v(0.04, -0.10, -0.40);
-fn way(turn: f32, rise: f32) -> V { v(turn.cos() * rise.cos(), turn.sin() * rise.cos(), rise.sin()) }
+fn way(turn: f32, rise: f32) -> V { v(turn.cosine() * rise.cosine(), turn.sine() * rise.cosine(), rise.sine()) }
 
 impl Moves {
     pub(crate) fn pose(&self) -> Pose {
-        let (walk, run) = (self.pace.min(1.), (self.pace - 1.).clamp(0., 1.));
+        let (walk, run) = (self.pace.smaller(1.), (self.pace - 1.).clamp(0., 1.));
         let still = delver(crate::Act::Idle, self.breath);
         let mut p = still.mix(&gait(self.foot, 0.20, 0.10, 0.018, 0.10).mix(&gait(self.foot, 0.36, 0.20, 0.035, 0.34), run), walk);
         // Out of the way at a run, and ready otherwise.
@@ -57,7 +59,7 @@ impl Moves {
         // Down is up for a neck: a nod is positive.
         p.head.0 -= self.pitch.clamp(-0.8, 0.8) * 0.6;
         // The bad leg is let go of again at once, and the body drops onto the good one.
-        let halt = (self.foot * TAU).sin().max(0.) * walk * self.limp;
+        let halt = (self.foot * TAU).sine().larger(0.) * walk * self.limp;
         p.root.2 -= 0.09 * halt;
         p.lean.1 += 0.16 * halt;
         let hangs = 0.75 * self.arm.clamp(0., 1.);
@@ -88,7 +90,7 @@ impl Moves {
             }
             Does::Load => {
                 // The rod goes down three times.
-                let rod = 0.5 - 0.5 * (u * 3. * TAU).cos();
+                let rod = 0.5 - 0.5 * (u * 3. * TAU).cosine();
                 over(Pose { lean: (0.16, 0.), twist: 0.25, head: (0.42, 0.15, 0.), hand: [v(0.28, 0.12, 0.10 - 0.14 * rod), v(0.24, -0.10, -0.26)], aim: way(-0.5, 1.25), edge: v(1., 0., 0.), ..p }, bell(0.12, 0.86))
             }
             Does::Shove => {
@@ -104,7 +106,7 @@ impl Moves {
             Does::Falls => { let d = delver(crate::Act::Dead, u); Pose { hand: [d.hand[0], d.hand[1]], sway: d.sway, ..p.mix(&d, smooth(0., 0.18, u)) } }
             // The arm goes where the eyes do; what was in the hand hangs from the thumb.
             Does::Point => over(Pose { twist: -0.35, head: (-self.pitch * 0.6, 0.25, 0.), hand: [p.hand[0], v(0.53, -0.05, 0.04 + 0.5 * self.pitch.clamp(-0.8, 0.8))], aim: way(0.2, -1.3), edge: v(1., 0., 0.), ..p }, smooth(0., 1., u)),
-            Does::Tend => over(Pose { root: v(0.06, 0., -0.21), lean: (0.75, 0.), twist: 0.1, head: (0.1, 0., 0.), foot: [v(0.20, -0.04, 0.), v(-0.26, 0.04, 0.)], hand: [v(0.26, 0.04, -0.34 + 0.02 * (self.breath * 3. * TAU).sin()), v(0.24, -0.02, -0.36)], aim: way(0.6, -0.1), ..p }, smooth(0., 1., u)),
+            Does::Tend => over(Pose { root: v(0.06, 0., -0.21), lean: (0.75, 0.), twist: 0.1, head: (0.1, 0., 0.), foot: [v(0.20, -0.04, 0.), v(-0.26, 0.04, 0.)], hand: [v(0.26, 0.04, -0.34 + 0.02 * (self.breath * 3. * TAU).sine()), v(0.24, -0.02, -0.36)], aim: way(0.6, -0.1), ..p }, smooth(0., 1., u)),
             Does::Call => over(Pose { lean: (-0.12, 0.), head: (-0.35, 0., 0.), hand: [v(0.20, 0.13, 0.20), p.hand[1]], ..p }, smooth(0., 1., u)),
             Does::Carry => over(Pose { lean: (-0.10, 0.), hand: [v(0.32, 0.08, -0.20), v(0.32, -0.08, -0.20)], aim: way(-1.2, 0.1), ..p }, smooth(0., 1., u)),
         }
@@ -160,7 +162,7 @@ mod tests {
             for w in [Figure::WSword, Figure::WSpear, Figure::WAxe, Figure::WPistol, Figure::WBlunderbuss] {
                 hold(w, &hands[1], &mut out);
                 assert_eq!(out.len(), plan(w).parts, "{w:?}");
-                let near = plan(w).slots.iter().map(|s| (out[s.part as usize].put(s.at) - hands[1].at).len()).fold(9., f32::min);
+                let near = plan(w).slots.iter().map(|s| (out[s.part as usize].put(s.at) - hands[1].at).len()).fold(9., Alike::smaller);
                 assert!(near < 0.12, "{w:?} is {near} from the hand of {f:?}, {now:?}");
             }
             clad(f, &now, &mut out);
@@ -172,7 +174,7 @@ mod tests {
         let mut out = vec![];
         for f in WHO { for now in moments().filter(|m| !matches!(m.does, Does::Falls)) {
             stand(f, &now, &mut out);
-            let low = plan(f).slots.iter().filter(|s| matches!(s.zone, Zone::LegL | Zone::LegR)).map(|s| out[s.part as usize].put(s.at).2).fold(9., f32::min);
+            let low = plan(f).slots.iter().filter(|s| matches!(s.zone, Zone::LegL | Zone::LegR)).map(|s| out[s.part as usize].put(s.at).2).fold(9., Alike::smaller);
             assert!((-0.12..0.14).contains(&low), "{f:?} {low} {now:?}");
         } }
     }
@@ -180,7 +182,7 @@ mod tests {
     fn who_crouches_is_lower_and_who_lies_is_lowest() {
         let mut out = vec![];
         for f in WHO {
-            let mut top = |now: Moves| { stand(f, &now, &mut out); plan(f).slots.iter().filter(|s| s.zone == Zone::Head).map(|s| out[s.part as usize].put(s.at).2).fold(0., f32::max) };
+            let mut top = |now: Moves| { stand(f, &now, &mut out); plan(f).slots.iter().filter(|s| s.zone == Zone::Head).map(|s| out[s.part as usize].put(s.at).2).fold(0., Alike::larger) };
             let (up, low, lies) = (top(Moves::default()), top(Moves { low: 1., ..Default::default() }), top(Moves { does: Does::Falls, u: 1., ..Default::default() }));
             assert!(low < up * 0.88 && lies < up * 0.5, "{f:?} {up} {low} {lies}");
         }

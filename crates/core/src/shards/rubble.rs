@@ -1,6 +1,7 @@
 //! What lies there after a fall, for whoever looks at it: where a piece is between one step and the next, and the ground it
 //! keeps the light from. No rule goes by any of this. How a piece moves is `shards`.
 
+use gem_matter::same::Same;
 use crate::lost::Lost;
 use crate::state::World;
 use gem_matter::{Part, R, V, mix, plan};
@@ -66,9 +67,9 @@ impl World {
         let half = (s.hi - s.lo) * 0.5 + V(g, g, g) * 0.5;
         let arms = [at.turn.0 * half.0, at.turn.1 * half.1, at.turn.2 * half.2];
         let mid = at.put((s.lo + s.hi) * 0.5);
-        let most = arms.iter().max_by(|a, b| a.0.hypot(a.1).total_cmp(&b.0.hypot(b.1)))?;
-        let face = most.1.atan2(most.0);
-        let (sin, cos) = face.sin_cos();
+        let most = arms.iter().max_by(|a, b| a.0.hypotenuse(a.1).against(&b.0.hypotenuse(b.1)))?;
+        let face = most.1.arctangent2(most.0);
+        let (sin, cos) = face.sine_cosine();
         let along = |x: f32, y: f32| arms.iter().map(|a| (a.0 * x + a.1 * y).abs()).sum::<f32>();
         let up: f32 = arms.iter().map(|a| a.2.abs()).sum();
         Some(Patch { x: mid.0, y: mid.1, face, long: along(cos, sin), wide: along(-sin, cos), low: mid.2 - up, top: mid.2 + up })

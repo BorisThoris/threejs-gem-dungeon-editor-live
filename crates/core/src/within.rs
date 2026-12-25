@@ -1,6 +1,7 @@
 //! Two stuffs in one body meet as they would anywhere else: by the bank's one table, and by how hot they are. But a body is slow.
 //! There is steam first, or smoke, or a drip, for as long as it takes to do something about it.
 
+use gem_matter::same::Alike;
 use crate::limbs::Place;
 use crate::state::*;
 use crate::tuning::DT;
@@ -46,7 +47,7 @@ impl World {
     pub(crate) fn stews_step(&mut self) {
         if !self.sim.beat.is_multiple_of(EVERY) { return; }
         let secs = EVERY as f32 * DT;
-        let Some((a, b, does)) = self.stews() else { self.sim.brews = (self.sim.brews - secs).max(0.); return };
+        let Some((a, b, does)) = self.stews() else { self.sim.brews = (self.sim.brews - secs).larger(0.); return };
         let was = self.sim.brews;
         self.sim.brews += secs;
         let (s, by) = (self.player.limbs.of(a).map_or(Stuff::Flesh, |l| l.stuff), self.player.limbs.of(b).map_or(Stuff::Flesh, |l| l.stuff));

@@ -1,6 +1,8 @@
 //! What somebody who goes down looks like to whoever goes along: read off the player they are, and never written back. The
 //! rules do not know this file.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::data::{Delver, Weapon};
 use crate::ether::Body;
 use crate::state::*;
@@ -31,8 +33,8 @@ pub fn body(who: Delver, p: &Player, rev: u32) -> Body {
     let glass = |s: &gem_matter::Slot| s.zone == Zone::Held && s.stuff == Stuff::Ember;
     for (i, s) in plan.slots.iter().enumerate().filter(|(_, s)| glass(s)) {
         // A crack runs once round the glass, and what was in its way is out.
-        let round = s.at.1.atan2(s.at.0);
-        if p.gear.cracked && (s.at.2 - 0.04 * (round * 3.).sin()).abs() < plan.grain * 0.5 { b.drop(s, i); continue; }
+        let round = s.at.1.arctangent2(s.at.0);
+        if p.gear.cracked && (s.at.2 - 0.04 * (round * 3.).sine()).abs() < plan.grain * 0.5 { b.drop(s, i); continue; }
         if !alight(p) { (b.skin[i].glow, b.skin[i].rgb) = (0, SOOT); }
     }
     let [bled, burnt, cold] = Shows::of(who, p).marks;
@@ -61,10 +63,10 @@ pub fn blade(p: &Player, rev: u32) -> (Figure, Body, Option<(V, R)>) {
 /// after the rules have done with it.
 pub fn does(p: &Player, since: f32) -> (Does, f32) {
     match p.act {
-        Act::Dead => return (Does::Falls, (p.act_t / FALLS).min(1.)),
+        Act::Dead => return (Does::Falls, (p.act_t / FALLS).smaller(1.)),
         // It lands when the rules say it does, halfway to the eye.
-        Act::Shove => return (Does::Shove, if p.act_t < SHOVE_WINDUP { p.act_t / SHOVE_WINDUP * 0.4 } else { (0.4 + (p.act_t - SHOVE_WINDUP) / 0.2 * 0.6).min(1.) }),
-        Act::Hurt => return (Does::Hurt, (p.act_t / 0.28).min(1.)),
+        Act::Shove => return (Does::Shove, if p.act_t < SHOVE_WINDUP { p.act_t / SHOVE_WINDUP * 0.4 } else { (0.4 + (p.act_t - SHOVE_WINDUP) / 0.2 * 0.6).smaller(1.) }),
+        Act::Hurt => return (Does::Hurt, (p.act_t / 0.28).smaller(1.)),
         _ => {}
     }
     let i = p.gear.info(p.weapon);

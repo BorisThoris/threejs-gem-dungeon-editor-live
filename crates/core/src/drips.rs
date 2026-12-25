@@ -5,6 +5,8 @@
 //!
 //! The clocks are worked out from the place and the world's own count of steps: no dice are thrown for them.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::Grain;
 use crate::map::*;
 use crate::state::*;
@@ -28,7 +30,7 @@ pub fn roof_damp(f: &Floor, i: usize) -> f32 {
     let (x, y) = (i as i32 % f.w, i as i32 / f.w);
     let inside = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w && y < f.h;
     if !f.tiles[i].open() {
-        return [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().filter(|d| inside(x + d.0, y + d.1)).map(|d| ((y + d.1) * f.w + x + d.0) as usize).filter(|j| f.tiles[*j].open()).map(|j| roof_damp(f, j)).fold(0., f32::max);
+        return [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().filter(|d| inside(x + d.0, y + d.1)).map(|d| ((y + d.1) * f.w + x + d.0) as usize).filter(|j| f.tiles[*j].open()).map(|j| roof_damp(f, j)).fold(0., Alike::larger);
     }
     if f.is_land() && f.ceil[i] >= crate::land::SKY { return 0.; }
     let mut wet = 0.;
@@ -38,7 +40,7 @@ pub fn roof_damp(f: &Floor, i: usize) -> f32 {
         let j = ((y + dy) * f.w + x + dx) as usize;
         if f.tiles[j] == Tile::Water && f.room_at[j] == f.room_at[i] { wet += 1. / (1 + far) as f32; }
     } }
-    (wet / FULL).min(1.) * f.faced(i).ring().hard
+    (wet / FULL).smaller(1.) * f.faced(i).ring().hard
 }
 /// Every place that drips on a floor.
 pub fn spots(f: &Floor) -> Vec<Spot> {
@@ -50,7 +52,7 @@ pub fn spots(f: &Floor) -> Vec<Spot> {
         let damp = roof_damp(f, i);
         if of(i, 1) >= damp * OFTEN { return None; }
         let (x, y) = ((i as i32 % f.w) as f32 + 0.3 + 0.4 * of(i, 2), (i as i32 / f.w) as f32 + 0.3 + 0.4 * of(i, 3));
-        let secs = (EVERY.0 + (EVERY.1 - EVERY.0) * of(i, 4)) / damp.max(0.2);
+        let secs = (EVERY.0 + (EVERY.1 - EVERY.0) * of(i, 4)) / damp.larger(0.2);
         Some(Spot { at: i, x, y, h: f.ceil[i] - f.ground[i], every: (secs * 60.) as u32 })
     }).collect()
 }
@@ -72,15 +74,15 @@ impl World {
         for k in 0..self.sim.drips.spots.len() {
             let s = self.sim.drips.spots[k];
             // What nobody is near enough to hear or see nobody misses.
-            if !s.falls(beat) || !self.anybody(|p| (s.x - p.x).hypot(s.y - p.y) <= NEAR) || self.kept(s.x, s.y) || self.untold(s.x, s.y) { continue; }
+            if !s.falls(beat) || !self.anybody(|p| (s.x - p.x).hypotenuse(s.y - p.y) <= NEAR) || self.kept(s.x, s.y) || self.untold(s.x, s.y) { continue; }
             self.free(Grain::dust(s.x, s.y, s.h - 0.06, (0., 0., 0.), Stuff::Water, WATER));
         }
     }
     /// Whoever is under something that falls, if it is their head or shoulders it comes down on: how high that is and what of.
     pub(crate) fn drop_meets(&self, g: &Grain) -> Option<(Stuff, f32, bool)> {
-        let p = self.seat(self.party_where(|p| (g.x - p.x).hypot(g.y - p.y) < WIDE));
-        if g.h < EYE_H + 0.15 && g.h > EYE_H * 0.7 && (g.x - p.x).hypot(g.y - p.y) < WIDE { return Some((if p.gear.armour() > 0.3 { Stuff::Iron } else { Stuff::Cloth }, g.h, true)); }
-        self.mobs.iter().filter(|m| !m.gone && (m.x - g.x).hypot(m.y - g.y) < WIDE).find_map(|m| {
+        let p = self.seat(self.party_where(|p| (g.x - p.x).hypotenuse(g.y - p.y) < WIDE));
+        if g.h < EYE_H + 0.15 && g.h > EYE_H * 0.7 && (g.x - p.x).hypotenuse(g.y - p.y) < WIDE { return Some((if p.gear.armour() > 0.3 { Stuff::Iron } else { Stuff::Cloth }, g.h, true)); }
+        self.mobs.iter().filter(|m| !m.gone && (m.x - g.x).hypotenuse(m.y - g.y) < WIDE).find_map(|m| {
             let (f, top) = (m.figure(), m.h + plan(m.figure()).size.1);
             (g.h < top && g.h > m.h + (top - m.h) * 0.7 && top - m.h > 0.4).then(|| (m.body.mostly(f), g.h, false))
         })
@@ -115,7 +117,7 @@ mod tests {
         w
     }
     /// A place that drips near the player and not on them, over dry ground or over water that is not frozen.
-    fn near(w: &World, wet: bool) -> Option<Spot> { spots(&w.floor).into_iter().filter(|s| (w.floor.tiles[s.at] == Tile::Water) == wet && (!wet || w.underfoot(s.x, s.y).wet == Some(Stuff::Water)) && (1. ..NEAR - 2.).contains(&(s.x - w.player.x).hypot(s.y - w.player.y))).min_by_key(|s| s.every) }
+    fn near(w: &World, wet: bool) -> Option<Spot> { spots(&w.floor).into_iter().filter(|s| (w.floor.tiles[s.at] == Tile::Water) == wet && (!wet || w.underfoot(s.x, s.y).wet == Some(Stuff::Water)) && (1. ..NEAR - 2.).contains(&(s.x - w.player.x).hypotenuse(s.y - w.player.y))).min_by_key(|s| s.every) }
 
     /// The first cistern that drips near the player over water, or over dry ground, for not all do.
     fn dripping(wet: bool) -> (World, Spot) { (3..40).find_map(|k| { let mut w = World::lab_room(k, Made::Cistern); w.mobs.clear(); near(&w, wet).map(|s| (w, s)) }).expect("one that drips there") }
@@ -123,7 +125,7 @@ mod tests {
     #[test]
     fn a_place_drips_nearly_on_the_beat_and_always_there() {
         let (mut w, s) = dripping(true);
-        let said: Vec<_> = drops(&mut w, 90.).into_iter().filter(|d| (d.1.x - s.x).hypot(d.1.y - s.y) < 0.05).collect();
+        let said: Vec<_> = drops(&mut w, 90.).into_iter().filter(|d| (d.1.x - s.x).hypotenuse(d.1.y - s.y) < 0.05).collect();
         assert!(said.len() as f32 >= 90. * 60. / s.every as f32 - 2., "{} drops of {s:?}", said.len());
         for d in said.windows(2) { let gap = (d[1].0 - d[0].0) as f32 / s.every as f32; assert!((gap - 1.).abs() <= WANDERS + 0.02, "{gap}"); }
         assert!(said.iter().all(|d| d.1.n as usize == Stuff::Water as usize && d.1.cells == Stuff::Water as u64 && d.1.h == 0.), "{said:?}");
@@ -156,7 +158,7 @@ mod tests {
         let mut w = cistern();
         let s = spots(&w.floor).into_iter().filter(|s| s.h > 2.4).min_by_key(|s| s.every).expect("one");
         (w.player.x, w.player.y, w.player.px, w.player.py) = (s.x, s.y, s.x, s.y);
-        let on_me = |w: &mut World| drops(w, s.every as f32 / 60. * 2.5).into_iter().filter(|d| (d.1.x - s.x).hypot(d.1.y - s.y) < 0.05).collect::<Vec<_>>();
+        let on_me = |w: &mut World| drops(w, s.every as f32 / 60. * 2.5).into_iter().filter(|d| (d.1.x - s.x).hypotenuse(d.1.y - s.y) < 0.05).collect::<Vec<_>>();
         let said = on_me(&mut w);
         assert!(!said.is_empty() && said.iter().all(|d| d.1.n as usize == Stuff::Cloth as usize && d.1.h > 0.9), "{said:?}");
         w.player.x += 1.;
@@ -198,7 +200,7 @@ mod tests {
             let all = spots(&w.floor);
             places += all.len();
             // Cells that a drop could have wetted: a stain about the foot of one.
-            let mine = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Water && { let p = w.pools.spot(c.at); all.iter().any(|s| (s.x - p.0).hypot(s.y - p.1) < 1.5) }).count();
+            let mine = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Water && { let p = w.pools.spot(c.at); all.iter().any(|s| (s.x - p.0).hypotenuse(s.y - p.1) < 1.5) }).count();
             // Some of it may stand in what lies there anyway.
             let had = mine(&w);
             let (mut wet, mut hissed) = (vec![], 0);
@@ -208,7 +210,7 @@ mod tests {
                     w.mobs.clear();
                     w.step(&Input::default());
                     fell += w.events.iter().filter(|e| e.kind == Ev::Drip).count();
-                    hissed += w.events.iter().filter(|e| e.kind == Ev::Quench && all.iter().any(|s| (s.x - e.x).hypot(s.y - e.y) < 1.5)).count();
+                    hissed += w.events.iter().filter(|e| e.kind == Ev::Quench && all.iter().any(|s| (s.x - e.x).hypotenuse(s.y - e.y) < 1.5)).count();
                 }
                 wet.push(mine(&w));
             }
@@ -225,7 +227,7 @@ mod tests {
         let (mut w, s) = dripping(false);
         assert!(w.ignite(s.x, s.y, 9999.), "it burns there");
         let at = (s.x.floor() as i32, s.y.floor() as i32);
-        let fell = drops(&mut w, s.every as f32 / 60. * 8.).iter().filter(|d| (d.1.x - s.x).hypot(d.1.y - s.y) < 0.05).count();
+        let fell = drops(&mut w, s.every as f32 / 60. * 8.).iter().filter(|d| (d.1.x - s.x).hypotenuse(d.1.y - s.y) < 0.05).count();
         assert!(fell >= 7 && w.fires.iter().any(|f| (f.x, f.y) == at && f.fuel > 0.), "{fell} drops, {:?}", w.fires);
         assert!(w.sim.doused.is_empty());
     }
@@ -241,7 +243,7 @@ mod tests {
             { let m = w.mobs.iter_mut().find(|m| m.id == id).expect("it is still there"); (m.x, m.y) = (s.x, s.y); if m.mode != Mode::Sleep { assert_eq!(met, 0, "a drop woke it"); m.mode = Mode::Sleep; } }
             w.events.clear();
             w.step(&Input::default());
-            met += w.events.iter().filter(|e| e.kind == Ev::Drip && e.h > 0.3 && (e.x - s.x).hypot(e.y - s.y) < 0.1).count();
+            met += w.events.iter().filter(|e| e.kind == Ev::Drip && e.h > 0.3 && (e.x - s.x).hypotenuse(e.y - s.y) < 0.1).count();
         }
         assert!(met > 0, "it was never met by one");
         assert!(w.sim.noises.is_empty());
@@ -262,7 +264,7 @@ mod tests {
             put(&mut w);
             w.events.clear();
             w.step(&Input::default());
-            met += w.events.iter().filter(|e| e.kind == Ev::Drip && e.h > 0.3 && (e.x - s.x).hypot(e.y - s.y) < 0.1).count();
+            met += w.events.iter().filter(|e| e.kind == Ev::Drip && e.h > 0.3 && (e.x - s.x).hypotenuse(e.y - s.y) < 0.1).count();
             assert!(w.mobs.iter().filter(|m| round.contains(&m.id)).all(|m| m.mode == Mode::Sleep), "one woke after {met} drops");
         }
         assert!(met > 1, "{met} drops met the player");

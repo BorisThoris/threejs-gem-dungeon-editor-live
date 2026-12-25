@@ -329,6 +329,26 @@ fn a_dart_stops_in_whoever_it_meets_first() {
 }
 
 #[test]
+fn the_arms_of_an_arena_do_not_reach_through_its_wall() {
+    // Every arena on the first floor of so many seeds.
+    let mut swept = [0; 2];
+    for seed in 1..40 {
+        let mut w = World::party(seed, &[Delver::ALL[0], Delver::ALL[1]]);
+        let Some(t) = w.floor.things.iter().find(|t| t.kind == ThingKind::Plinth).cloned() else { continue };
+        // The nearest place that is not in there.
+        let out = (0..w.floor.tiles.len()).filter(|i| w.floor.tiles[*i].open() && w.floor.room_at[*i] as usize != t.room).map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5)).min_by(|a, b| (a.0 - t.x).hypot(a.1 - t.y).total_cmp(&(b.0 - t.x).hypot(b.1 - t.y))).unwrap();
+        w.mobs.clear();
+        puts(&mut w, 0, t.x + 1.5, t.y);
+        puts(&mut w, 1, out.0, out.1);
+        w.step_party(&[REST; 2]);
+        w.arena = Some(gem_core::Arena { x: t.x, y: t.y, from: w.time, until: w.time + 8., angle: 0., arms: 3, inner: 0.9, outer: 9., room: t.room as i32 });
+        for _ in 0..400 { w.step_party(&[REST; 2]); }
+        for k in 0..2 { swept[k] += (w.seat(k).lives < 3) as u32; }
+    }
+    assert!(swept[0] > 0 && swept[1] == 0, "{swept:?}");
+}
+
+#[test]
 fn each_flame_tells_of_the_air_about_whoever_carries_it() {
     let burns = *gem_matter::Stuff::ALL.iter().find(|s| s.row().airs.as_ref().is_some_and(|a| a.fuel > 0.)).unwrap();
     let at = [8.5, 16.5];

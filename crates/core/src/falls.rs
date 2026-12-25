@@ -3,6 +3,8 @@
 //! Whoever is borne by nothing falls, for whatever reason: they stepped off, were shoved, or what they stood on went. What it
 //! costs goes by how fast they land and on what, and is the same sum for everybody.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::Cut;
 use crate::heights::{CLIMB, HEAD};
 use crate::map::*;
@@ -15,7 +17,7 @@ use gem_matter::V;
 /// What a blow at this speed does to a body, by the weight of a body: seconds of stagger, and hearts. Both grow without steps.
 /// From one storey (8.4) it staggers, from two (11.8) it takes a heart, from three (14.5) three, which is all a delver starts with.
 pub fn blow_of_fall(speed: f32) -> (f32, f32) {
-    ((speed - FEELS_IT).max(0.) * STAGGERS, (speed * speed - TAKES_NONE).max(0.) / A_HEART)
+    ((speed - FEELS_IT).larger(0.) * STAGGERS, (speed * speed - TAKES_NONE).larger(0.) / A_HEART)
 }
 
 /// How parts of a heart count: the player loses whole ones only, a creature its own hit points, to the nearest.
@@ -41,8 +43,8 @@ fn off_the_edge(f: &Floor, at: Point, r: f32, blocked: &[bool]) -> (f32, f32) {
         if (tx, ty) == (x.floor() as i32, y.floor() as i32) || tx < 0 || ty < 0 || tx >= f.w || ty >= f.h || blocked[(ty * f.w + tx) as usize] { continue; }
         let (qx, qy) = (x.clamp(tx as f32, tx as f32 + 0.999), y.clamp(ty as f32, ty as f32 + 0.999));
         if !f.walls_off(qx, qy, z, HEAD) { continue; }
-        let d = (x - qx).hypot(y - qy);
-        if d < r && d > 1e-4 { let by = (r - d).min(0.06); (to.0, to.1) = (to.0 + (x - qx) / d * by, to.1 + (y - qy) / d * by); }
+        let d = (x - qx).hypotenuse(y - qy);
+        if d < r && d > 1e-4 { let by = (r - d).smaller(0.06); (to.0, to.1) = (to.0 + (x - qx) / d * by, to.1 + (y - qy) / d * by); }
     } }
     if blocked[f.idx(to.0, to.1)] || f.walls_off(to.0, to.1, z, HEAD) { (x, y) } else { to }
 }
@@ -97,10 +99,10 @@ impl World {
 
     /// By how many tiles less one seems to have fallen, for what one lands on.
     pub(crate) fn soft_at(&self, x: f32, y: f32) -> f32 {
-        let wet = if self.wades(x, y) { WATER_TAKES } else { self.pools.at(x, y).map_or(0., |(_, deep)| deep.min(1.) * POOL_TAKES) };
-        wet + self.growth.at(x, y).map_or(0., |(_, deep)| deep.min(1.) * GROWTH_TAKES)
+        let wet = if self.wades(x, y) { WATER_TAKES } else { self.pools.at(x, y).map_or(0., |(_, deep)| deep.smaller(1.) * POOL_TAKES) };
+        wet + self.growth.at(x, y).map_or(0., |(_, deep)| deep.smaller(1.) * GROWTH_TAKES)
     }
-    fn lands_at(&self, x: f32, y: f32, speed: f32) -> f32 { (speed * speed - 2. * FALLS * self.soft_at(x, y)).max(0.).sqrt() }
+    fn lands_at(&self, x: f32, y: f32, speed: f32) -> f32 { (speed * speed - 2. * FALLS * self.soft_at(x, y)).larger(0.).sqrt() }
 
     /// After the player has been moved, by themselves or by anything else.
     pub(crate) fn player_falls(&mut self) {
@@ -108,7 +110,7 @@ impl World {
         p.pz = p.z;
         let ground = self.floor.bears(p.x, p.y, p.z);
         // Set down somewhere else is not fallen there.
-        if !self.floor.tall || (p.x - p.stood.0).hypot(p.y - p.stood.1) > SET_DOWN || p.z < ground {
+        if !self.floor.tall || (p.x - p.stood.0).hypotenuse(p.y - p.stood.1) > SET_DOWN || p.z < ground {
             (p.z, p.vz, p.stood) = (ground, 0., (p.x, p.y));
             return;
         }
@@ -119,16 +121,16 @@ impl World {
         let Some(v) = v else { return };
         self.deck_struck(self.player_place(), self.player.heft(self.delver), v);
         // Whoever is underneath takes as much, and is something to land on.
-        let under = self.mobs.iter().position(|m| m.fightable() && m.h < 0.4 && (m.x - x).hypot(m.y - y) < 0.3 + m.girth() && (m.z - ground).abs() < CLIMB);
+        let under = self.mobs.iter().position(|m| m.fightable() && m.h < 0.4 && (m.x - x).hypotenuse(m.y - y) < 0.3 + m.girth() && (m.z - ground).abs() < CLIMB);
         let mut felt = self.lands_at(x, y, v);
         if let Some(k) = under {
-            felt = (felt * felt - 2. * FALLS * BODY_TAKES).max(0.).sqrt();
+            felt = (felt * felt - 2. * FALLS * BODY_TAKES).larger(0.).sqrt();
             let mut m = self.mobs.swap_remove(k);
             self.mob_struck_down(&mut m, v);
             self.mobs.push(m);
         }
         self.emit(Ev::Land, x, y, felt);
-        self.noise(x, y, (felt * LOUD).min(noise::SMASH), true);
+        self.noise(x, y, (felt * LOUD).smaller(noise::SMASH), true);
         let (stagger, hearts) = blow_of_fall(felt);
         self.sim.reels_until = self.time + stagger;
         if hearts_lost(hearts) > 0 { self.falls_hard(hearts_lost(hearts)); }
@@ -140,17 +142,17 @@ impl World {
         if stagger <= 0. && hearts <= 0. { return; }
         let harm = harm_done(hearts);
         if harm > 0 { self.wound(m, harm, m.face, 0., Cut::Ball { eye: V(m.x, m.y, 0.05), dir: V(0., 0., 1.) }); }
-        if m.mode != Mode::Dead && m.fightable() && m.kind != MobKind::Crown && m.mode != Mode::Sleep { m.reel(stagger.max(if harm > 0 { 0.4 } else { 0. })); }
+        if m.mode != Mode::Dead && m.fightable() && m.kind != MobKind::Crown && m.mode != Mode::Sleep { m.reel(stagger.larger(if harm > 0 { 0.4 } else { 0. })); }
     }
 
     /// The same for a creature. It is out of the list while this is asked.
     pub(crate) fn mob_falls(&mut self, m: &mut Mob) {
         m.pz = m.z;
         let ground = self.floor.bears(m.x, m.y, m.z);
-        if !self.floor.tall || (m.x - m.stood.0).hypot(m.y - m.stood.1) > SET_DOWN { (m.z, m.vz, m.stood) = (ground, 0., (m.x, m.y)); return; }
+        if !self.floor.tall || (m.x - m.stood.0).hypotenuse(m.y - m.stood.1) > SET_DOWN { (m.z, m.vz, m.stood) = (ground, 0., (m.x, m.y)); return; }
         m.stood = (m.x, m.y);
         if m.gone { (m.z, m.vz) = (ground, 0.); return; }
-        if m.flies() { m.z += (ground - m.z) * (SOARS * DT).min(1.); m.vz = 0.; return; }
+        if m.flies() { m.z += (ground - m.z) * (SOARS * DT).smaller(1.); m.vz = 0.; return; }
         if m.z < ground { (m.z, m.vz) = (ground, 0.); return; }
         let v = drops(&mut m.z, &mut m.vz, ground);
         if m.vz != 0. && !m.rooted() { (m.x, m.y) = off_the_edge(&self.floor, (m.x, m.y, m.z), 0.3, &self.sim.walk); m.stood = (m.x, m.y); }
@@ -158,8 +160,8 @@ impl World {
         self.deck_struck(self.mob_place(m), m.heft(), v);
         let felt = self.lands_at(m.x, m.y, v);
         self.emit(Ev::Land, m.x, m.y, felt);
-        self.noise(m.x, m.y, (felt * LOUD).min(noise::SMASH), false);
-        self.each(|w| { if (w.player.x - m.x).hypot(w.player.y - m.y) < PLAYER_R + m.girth() && (w.player.z - ground).abs() < CLIMB && blow_of_fall(v).1 > 0. { w.hurt("something that fell on you", m.x, m.y); } });
+        self.noise(m.x, m.y, (felt * LOUD).smaller(noise::SMASH), false);
+        self.each(|w| { if (w.player.x - m.x).hypotenuse(w.player.y - m.y) < PLAYER_R + m.girth() && (w.player.z - ground).abs() < CLIMB && blow_of_fall(v).1 > 0. { w.hurt("something that fell on you", m.x, m.y); } });
         if m.mode != Mode::Dead { self.mob_struck_down(m, felt); }
     }
 }

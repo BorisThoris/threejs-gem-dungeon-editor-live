@@ -8,6 +8,8 @@
 //! The chips and splinters on it are grains of the wall's own face, and are among the loose ones of `ether.rs` from then on.
 //! Whoever draws it asks `Share::cells` and `Share::bits`, which are what it is made real from, so nobody sees it happen.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::land::Soil;
 use crate::map::{Floor, ThingKind, Tile, in_floor};
 use crate::state::*;
@@ -18,7 +20,6 @@ use crate::tuning::wet::{CELLS, DROP};
 use crate::heft::whole;
 use gem_matter::{Figure, Stuff};
 use crate::ether::{Grain, Mind};
-use crate::flow::Why;
 use crate::wet::Cell;
 use gem_matter::bank::{rests, stands_up};
 use gem_matter::{GRAIN, lay};
@@ -69,7 +70,7 @@ impl Share {
         let out = (-to.0, -to.1);
         let all: f32 = (0..CELLS * CELLS).map(|k| self.cell(k % CELLS, k / CELLS)).sum();
         let mut bits = vec![];
-        for n in 0..((all / CHIP).ceil() as u32).min(CHIPS) {
+        for n in 0..((all / CHIP).ceil() as u32).smaller(CHIPS) {
             let dice = |k: u32| { let h = (self.tile ^ f.seed.rotate_left(16)).wrapping_mul(0x9e37_79b1) ^ (n * 8 + k).wrapping_mul(0x85eb_ca6b); ((h ^ h >> 15).wrapping_mul(0x2c1b_3c6d) >> 16) as f32 / 65536. };
             // Where it came out of, and how far it rolled from there.
             let (along, far, high) = (0.1 + 0.8 * dice(0), 0.08 + ROLLS * dice(1) * dice(2), f.ground[self.tile as usize] + 2. * dice(3));
@@ -81,7 +82,7 @@ impl Share {
             let (long, way) = (if l.stuff() == Stuff::Wood { 4 } else { 2 + (dice(4) < 0.4) as i32 }, dice(5) * std::f32::consts::PI);
             let (x, y) = at(far);
             for k in 0..long {
-                let (x, y) = if k == 2 && long == 3 { (x - way.sin() * GRAIN, y + way.cos() * GRAIN) } else { (x + way.cos() * GRAIN * k as f32, y + way.sin() * GRAIN * k as f32) };
+                let (x, y) = if k == 2 && long == 3 { (x - way.sine() * GRAIN, y + way.cosine() * GRAIN) } else { (x + way.cosine() * GRAIN * k as f32, y + way.sine() * GRAIN * k as f32) };
                 if (x.floor(), y.floor()) == (tx, ty) { bits.push(Grain::new(x, y, GRAIN / 2., (0., 0., 0.), l.rgb, l.stuff(), Mind::Lie).worthy(Grain::STAYS)); }
             }
         }
@@ -116,10 +117,10 @@ impl Lies {
     fn settle(&mut self, open: impl Fn(i32, i32) -> bool) {
         // The highest first: they reach furthest, and hardly any corner is come to twice.
         let mut first: Vec<_> = self.todo.drain(..).collect();
-        first.sort_by(|a, b| self.at(*b).total_cmp(&self.at(*a)).then(a.cmp(b)));
+        first.sort_by(|a, b| self.at(*b).against(&self.at(*a)).then(a.cmp(b)));
         self.todo.extend(first);
         // One corner of a cell is as far from the next as any other two.
-        let falls = [1f32, 1f32.hypot(1.)].map(|far| far / CELLS as f32 * self.steep);
+        let falls = [1f32, 1f32.hypotenuse(1.)].map(|far| far / CELLS as f32 * self.steep);
         while let Some((x, y)) = self.todo.pop_front() {
             let h = self.at((x, y));
             for (a, b) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
@@ -137,7 +138,7 @@ impl Lies {
 /// What has come off the walls of a floor, by the tile of wall and the side of it. To know that every stone has to be laid, so it is
 /// asked once, however often things are moved about on the floor before it opens.
 #[derive(Default)]
-pub struct Off(std::collections::HashMap<(i32, i32, usize), Option<(Stuff, f32)>>);
+pub struct Off(gem_matter::same::Found<(i32, i32, usize), Option<(Stuff, f32)>>);
 
 impl Crumbs {
     /// All that lies on a floor as it begins.
@@ -175,7 +176,7 @@ impl Crumbs {
                 for s in 0..=CELLS {
                     // Off two walls at once.
                     let turns = s == 0 && solid(x - dy.abs(), y - dx.abs()) || s == CELLS && solid(x + dy.abs(), y + dx.abs());
-                    lies.put(along(s), wedge(if turns { much * 2. } else { much }, steep).min(HAND));
+                    lies.put(along(s), wedge(if turns { much * 2. } else { much }, steep).smaller(HAND));
                 }
             }
         } }
@@ -189,13 +190,13 @@ impl Crumbs {
         for y in 0..f.h { for x in 0..f.w {
             if clear[id(x, y)] { continue; }
             // No higher than it can be, so near to where there has to be none.
-            let high = std::array::from_fn(|k| { let c = (x * CELLS + k as i32 % SIDE, y * CELLS + k as i32 / SIDE); (lies.at(c).min((BARE - keep.at(c)) * steep).max(0.) / HAND * PARTS).round() as u8 });
+            let high = std::array::from_fn(|k| { let c = (x * CELLS + k as i32 % SIDE, y * CELLS + k as i32 / SIDE); (lies.at(c).smaller((BARE - keep.at(c)) * steep).larger(0.) / HAND * PARTS).round() as u8 });
             if high.iter().all(|h| *h as f32 / PARTS * HAND < LEAST) { continue; }
             // No wall beside it: it ran out from the tile next to it that has most.
             let from = if of[id(x, y)].1 != NONE { of[id(x, y)].0 } else {
                 let much = |a: i32, b: i32| (0..SIDE * SIDE).map(|k| lies.at((a * CELLS + k % SIDE, b * CELLS + k / SIDE))).sum::<f32>();
                 (0..9).map(|k| (x + k % 3 - 1, y + k / 3 - 1)).filter(|(a, b)| *a >= 0 && *b >= 0 && *a < f.w && *b < f.h && of[id(*a, *b)].1 != NONE)
-                    .max_by(|p, q| much(p.0, p.1).total_cmp(&much(q.0, q.1))).map_or(Stuff::Gravel, |(a, b)| of[id(a, b)].0)
+                    .max_by(|p, q| much(p.0, p.1).against(&much(q.0, q.1))).map_or(Stuff::Gravel, |(a, b)| of[id(a, b)].0)
             };
             all.lie.push(Share { tile: id(x, y) as u32, of: if f.is_land() && f.slopes(id(x, y)) { Stuff::Earth } else { from }, side: of[id(x, y)].1, high });
         } }
@@ -216,18 +217,17 @@ impl World {
     }
     /// Something was laid in the floor since, and they lie beside it. What is real by now stays so, and does not come a second time.
     pub(crate) fn crumbs_part(&mut self, off: &mut Off) {
-        let real: std::collections::HashSet<u32> = self.pools.cells.iter().filter(|c| stands_up(c.stuff)).map(|c| { let (x, y) = self.pools.spot(c.at); self.floor.idx(x, y) as u32 }).collect();
+        let real: gem_matter::same::Seen<u32> = self.pools.cells.iter().filter(|c| stands_up(c.stuff)).map(|c| { let (x, y) = self.pools.spot(c.at); self.floor.idx(x, y) as u32 }).collect();
         let all = slow::now(Crumbs::lay(&self.floor, off));
         self.crumbs_lie(all);
         self.floor.crumbs.lie.retain(|s| !real.contains(&s.tile));
     }
-    /// Where something that stands up from the floor has come to lie on crumbs they are touched, and one heap with it. So they are where water
-    /// stands among them, or runs through, and it goes into them. `buried`: so much came down there
+    /// Where something that stands up from the floor has come to lie on crumbs they are touched, and one heap with it. `buried`: so much came down there
     /// that no chip of them is to be seen.
     pub(crate) fn crumbs_covered(&mut self, buried: bool) {
         if self.floor.crumbs.lie.is_empty() || self.floor.crumbs.seen == Some(self.pools.rev) { return; }
         let (across, wide) = (self.floor.w * CELLS, self.floor.w);
-        let mut under: Vec<usize> = self.pools.cells.iter().filter(|c| stands_up(c.stuff) || c.stuff == Stuff::Water && c.deep >= WASHES && self.crumbs_top(c.at) > 0.).map(|c| (c.at as i32 / across / CELLS * wide + c.at as i32 % across / CELLS) as usize).filter(|t| self.floor.crumbs.on(*t).is_some()).collect();
+        let mut under: Vec<usize> = self.pools.cells.iter().filter(|c| stands_up(c.stuff)).map(|c| (c.at as i32 / across / CELLS * wide + c.at as i32 % across / CELLS) as usize).filter(|t| self.floor.crumbs.on(*t).is_some()).collect();
         under.sort_unstable();
         under.dedup();
         // What that adds may lie on the next tile's: the step after this one finds it.
@@ -242,17 +242,7 @@ impl World {
         self.floor.crumbs.rev += 1;
         // Under what has come down on it nobody tells a chip from the rest.
         let bits = if buried { vec![] } else { s.bits(&self.floor) };
-        let cells = s.without(&self.floor, &bits);
-        // Water that stands there makes way, and then goes in among them.
-        let wet: Vec<(u32, f32)> = cells.iter().filter_map(|c| self.pools.place(c.at).map(|i| self.pools.cells[i])).filter(|c| c.stuff == Stuff::Water).map(|c| (c.at, c.deep)).collect();
-        for (at, much) in &wet { self.pools.draw(*at, false, *much); }
-        for c in cells { let (x, y) = self.pools.spot(c.at); self.pour(c.stuff, x, y, c.deep); }
-        for (at, much) in wet {
-            let (x, y) = self.pools.spot(at);
-            let left = much - self.sand_drinks(at, much);
-            let left = self.flow_lay(Stuff::Water, x, y, left, f32::MAX);
-            self.pools.run.went(Stuff::Water, left, Why::Lost);
-        }
+        for c in s.without(&self.floor, &bits) { let (x, y) = self.pools.spot(c.at); self.pour(c.stuff, x, y, c.deep); }
         if !bits.is_empty() { self.heaps_sized(); }
         for g in bits { self.grains.push(g); self.settle(self.grains.len() - 1); }
     }
@@ -272,12 +262,12 @@ impl World {
     pub(crate) fn crumbs_kicked(&mut self) {
         for k in 0..self.mobs.len() {
             let m = &self.mobs[k];
-            if !m.moving || (m.x.floor(), m.y.floor()) == (m.px.floor(), m.py.floor()) || m.h > KICK_LOW || !self.anybody(|p| (m.x - p.x).hypot(m.y - p.y) <= KICK_SEEN) { continue; }
+            if !m.moving || (m.x.floor(), m.y.floor()) == (m.px.floor(), m.py.floor()) || m.h > KICK_LOW || !self.anybody(|p| (m.x - p.x).hypotenuse(m.y - p.y) <= KICK_SEEN) { continue; }
             let (x, y, dx, dy) = (m.x, m.y, m.x - m.px, m.y - m.py);
-            if dx.hypot(dy) < KICK_RUNS * crate::tuning::DT { continue; }
+            if dx.hypotenuse(dy) < KICK_RUNS * crate::tuning::DT { continue; }
             // Who weighs little moves little.
-            let share = KICKED * (m.heft() / whole(Figure::Bonehand)).min(1.);
-            self.heaps_flung(x, y, KICK, share, 1.6, Some(dy.atan2(dx)));
+            let share = KICKED * (m.heft() / whole(Figure::Bonehand)).smaller(1.);
+            self.heaps_flung(x, y, KICK, share, 1.6, Some(dy.arctangent2(dx)));
         }
     }
     /// Something goes through what lies loose within `r`: up to `share` of it flies, outwards or the way it was kicked, and comes
@@ -286,7 +276,7 @@ impl World {
         let n = (r * CELLS as f32).ceil() as i32;
         let reach: Vec<(f32, f32, f32)> = (-n..=n).flat_map(|j| (-n..=n).map(move |i| (i, j))).filter_map(|(i, j)| {
             let (px, py) = (x + i as f32 / CELLS as f32, y + j as f32 / CELLS as f32);
-            let far = (px - x).hypot(py - y) / r;
+            let far = (px - x).hypotenuse(py - y) / r;
             (far < 1. && self.floor.tile(px, py) == Tile::Floor).then_some((px, py, share * (1. - far * far * 0.6)))
         }).collect();
         // What so little would come to nobody sees, and it stays as it is.
@@ -301,14 +291,14 @@ impl World {
         // The bits that lie there go with it.
         for k in 0..self.grains.len() {
             let g = &self.grains[k];
-            let far = (g.x - x).hypot(g.y - y);
+            let far = (g.x - x).hypotenuse(g.y - y);
             if !g.stays() || g.mind != Mind::Lie || far >= r || crate::ether::whim(k) > share || !crate::nav::clear(&self.floor, x, y, g.x, g.y, false) { continue; }
             self.lift(k);
             let (a, b) = (crate::ether::whim(k * 7 + 3), crate::ether::whim(k * 13 + 5));
             let g = &mut self.grains[k];
-            let way = kicked.unwrap_or_else(|| (g.y - y).atan2(g.x - x)) + (a - 0.5) * 1.2;
+            let way = kicked.unwrap_or_else(|| (g.y - y).arctangent2(g.x - x)) + (a - 0.5) * 1.2;
             let v = speed * (0.4 + 0.6 * b);
-            (g.mind, g.t, g.vx, g.vy, g.vh) = (Mind::Fly, 0., way.cos() * v, way.sin() * v, 1. + v * 0.5 * a);
+            (g.mind, g.t, g.vx, g.vy, g.vh) = (Mind::Fly, 0., way.cosine() * v, way.sine() * v, 1. + v * 0.5 * a);
         }
         let goes: Vec<(u32, Stuff, f32)> = reach.iter().filter_map(|p| {
             let at = self.pools.cell(p.0, p.1);
@@ -318,7 +308,7 @@ impl World {
         for of in [Stuff::Gravel, Stuff::Earth, Stuff::Sand, Stuff::Clay] {
             let own: Vec<_> = goes.iter().filter(|g| g.1 == of).collect();
             let all: f32 = own.iter().map(|g| g.2).sum();
-            let flies = ((all / DROP) as usize).min(FLUNG);
+            let flies = ((all / DROP) as usize).smaller(FLUNG);
             if flies == 0 { continue; }
             let part = flies as f32 * DROP / all;
             for g in &own { self.pools.lift(g.0, g.2 * part); self.pools.wake(g.0); }
@@ -326,10 +316,10 @@ impl World {
             for k in 0..flies {
                 let at = own[k * own.len() / flies].0;
                 let ((px, py), a, b) = (self.pools.spot(at), crate::wet::whim(at + k as u32), crate::wet::whim(at + k as u32 + 977));
-                let way = kicked.map_or_else(|| (py - y).atan2(px - x), |k| k) + (a - 0.5) * 1.2;
+                let way = kicked.map_or_else(|| (py - y).arctangent2(px - x), |k| k) + (a - 0.5) * 1.2;
                 let v = speed * (0.4 + 0.6 * b);
                 let g = self.floor.ground_at(px, py);
-                self.free(Grain::dust(px, py, g + 0.05, (way.cos() * v, way.sin() * v, 1. + v * 0.5 * a), of, rgb));
+                self.free(Grain::dust(px, py, g + 0.05, (way.cosine() * v, way.sine() * v, 1. + v * 0.5 * a), of, rgb));
             }
         }
     }

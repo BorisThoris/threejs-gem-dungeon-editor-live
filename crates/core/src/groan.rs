@@ -2,6 +2,8 @@
 //! on its way to water all go by one rule: how much of what would bring it down has been done to it already. The more, the
 //! more often it creaks, with a little of itself coming down each time.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::Grain;
 use crate::state::*;
 use crate::tuning::{building::{DOOR_STANDS, WALL_STANDS}, senses::*};
@@ -17,7 +19,7 @@ pub struct Strain { pub who: u32, pub x: f32, pub y: f32, pub h: f32, pub stuff:
 pub(crate) fn loudest(of: impl Iterator<Item = Stuff>) -> Option<Stuff> {
     let mut n = [0f32; Stuff::ALL.len()];
     for s in of { n[s as usize] += 0.1 + s.ring().hard; }
-    Stuff::ALL.into_iter().filter(|s| n[*s as usize] > 0.).max_by(|a, b| n[*a as usize].total_cmp(&n[*b as usize]))
+    Stuff::ALL.into_iter().filter(|s| n[*s as usize] > 0.).max_by(|a, b| n[*a as usize].against(&n[*b as usize]))
 }
 /// What a figure is, for the ear, before anything has happened to it.
 pub fn mostly(f: Figure) -> Stuff {
@@ -33,11 +35,11 @@ pub fn hollow(f: Figure) -> bool {
         let (p, mut parts) = (plan(f), vec![]);
         pose(f, Act::Idle, 0., &mut parts);
         let at: Vec<V> = p.slots.iter().map(|s| parts[s.part as usize].put(s.at)).collect();
-        let top = at.iter().map(|v| v.2).fold(0., f32::max);
+        let top = at.iter().map(|v| v.2).fold(0., Alike::larger);
         // At a third, a half and two thirds of its height there is something every way round, well away from the middle.
         let walled = |h: f32| {
             let mut round = 0u32;
-            for v in at.iter().filter(|v| (v.2 - top * h).abs() < 0.04 && v.0.hypot(v.1) > 0.2) { round |= 1 << ((v.1.atan2(v.0) / std::f32::consts::TAU + 0.5) * 23.99) as u32; }
+            for v in at.iter().filter(|v| (v.2 - top * h).abs() < 0.04 && v.0.hypotenuse(v.1) > 0.2) { round |= 1 << ((v.1.arctangent2(v.0) / std::f32::consts::TAU + 0.5) * 23.99) as u32; }
             round.count_ones() >= 22
         };
         top > 0.3 && [0.33, 0.5, 0.67].into_iter().all(walled)
@@ -51,19 +53,19 @@ impl World {
     /// What a wall is faced with on the side the player is on.
     fn faced_with(&self, x: f32, y: f32) -> Stuff {
         let (dx, dy) = (self.player.x - x, self.player.y - y);
-        let d = dx.hypot(dy).max(0.1);
+        let d = dx.hypotenuse(dy).larger(0.1);
         self.floor.faced(self.floor.idx(x + dx / d * 0.62, y + dy / d * 0.62))
     }
     /// Everything near the player that is under strain. Whatever new can be worn out goes in here.
     fn strains(&self) -> Vec<Strain> {
         let (px, py) = (self.player.x, self.player.y);
-        let near = |x: f32, y: f32| (x - px).hypot(y - py) < GROAN_HEARD;
+        let near = |x: f32, y: f32| (x - px).hypotenuse(y - py) < GROAN_HEARD;
         let mut out = vec![];
         for w in &self.building.weak { out.push(Strain { who: (w.y * 509 + w.x) as u32, x: w.x as f32 + 0.5, y: w.y as f32 + 0.5, h: 2.2, stuff: self.faced_with(w.x as f32 + 0.5, w.y as f32 + 0.5), gone: 1. - w.left / WALL_STANDS, stands: false }); }
         for p in &self.props {
             let t = &self.floor.things[p.thing];
             let Some((f, _)) = crate::props::stance(t).filter(|_| !t.gone) else { continue };
-            out.push(Strain { who: 0x1000 + p.thing as u32, x: t.x, y: t.y, h: (plan(f).size.1 * 0.8 - p.sunk).max(0.1), stuff: mostly(f), gone: p.strain.clamp(0., 1.), stands: false });
+            out.push(Strain { who: 0x1000 + p.thing as u32, x: t.x, y: t.y, h: (plan(f).size.1 * 0.8 - p.sunk).larger(0.1), stuff: mostly(f), gone: p.strain.clamp(0., 1.), stands: false });
         }
         // A roof that has more to bear than it was built for, where that is most; and whatever else it has come to rest on.
         for f in self.building.frames.iter().filter(|f| !f.bays.is_empty()) {
@@ -71,7 +73,7 @@ impl World {
                 let t = &self.floor.things[p.thing];
                 if let Some((fig, _)) = crate::props::stance(t) { out.push(Strain { who: 0x1000 + p.thing as u32, x: t.x, y: t.y, h: plan(fig).size.1 * 0.8, stuff: mostly(fig), gone: f.asked(p).clamp(0., 1.), stands: f.asked(p) < 1. }); }
             }
-            let Some(b) = f.bays.iter().max_by(|a, b| a.share().total_cmp(&b.share())) else { continue };
+            let Some(b) = f.bays.iter().max_by(|a, b| a.share().against(&b.share())) else { continue };
             let (x, y) = ((b.tile % self.floor.w as usize) as f32 + 0.5, (b.tile / self.floor.w as usize) as f32 + 0.5);
             out.push(Strain { who: 0x5000 + f.room as u32, x, y, h: self.floor.ceil[b.tile] - 0.1, stuff: self.floor.faced(b.tile), gone: b.share().clamp(0., 1.), stands: b.share() < 1. });
         }
@@ -91,8 +93,8 @@ impl World {
         }
         // Of a sheet of ice only the piece nearest by, and only once it has begun to go.
         let thaws = |c: &&crate::wet::Cell| c.stuff.row().warmth.melts.is_some_and(|m| c.warm > m.0 - 8.);
-        let far = |c: &crate::wet::Cell| { let p = self.pools.spot(c.at); (p.0 - px).hypot(p.1 - py) };
-        if let Some(c) = self.pools.cells.iter().filter(thaws).min_by(|a, b| far(a).total_cmp(&far(b)).then(a.at.cmp(&b.at))) {
+        let far = |c: &crate::wet::Cell| { let p = self.pools.spot(c.at); (p.0 - px).hypotenuse(p.1 - py) };
+        if let Some(c) = self.pools.cells.iter().filter(thaws).min_by(|a, b| far(a).against(&far(b)).then(a.at.cmp(&b.at))) {
             let (x, y) = self.pools.spot(c.at);
             let at = c.stuff.row().warmth.melts.map_or(0., |m| m.0);
             out.push(Strain { who: 0x3000, x, y, h: 0., stuff: c.stuff, gone: (1. + (c.warm - at) / 8.).clamp(0., 1.), stands: false });
@@ -102,7 +104,7 @@ impl World {
     }
 
     /// How far gone what stands here is, 0 to 1.
-    pub fn worn_at(&self, x: f32, y: f32) -> f32 { self.strains().iter().filter(|s| (s.x - x).hypot(s.y - y) < 1.).map(|s| s.gone).fold(0., f32::max) }
+    pub fn worn_at(&self, x: f32, y: f32) -> f32 { self.strains().iter().filter(|s| (s.x - x).hypotenuse(s.y - y) < 1.).map(|s| s.gone).fold(0., Alike::larger) }
 
     pub(crate) fn groan_step(&mut self) {
         if !self.sim.beat.is_multiple_of(GROAN_EVERY) { return; }
@@ -117,7 +119,7 @@ impl World {
                 if s.gone > u.1 + STIRS { (u.1, u.2) = (s.gone, 0.); self.groans(&s, 0.); continue; }
                 if u.2 >= QUIETS { continue; }
                 u.2 += dt;
-                if u.2 >= QUIETS { self.events.push(Event { kind: Ev::Chip, x: s.x, y: s.y, h: s.h, n: Figure::Block as usize as f32, cells: 40, mob: None }); self.rain(s.x, s.y, 0.4, s.h.max(0.1), 3); continue; }
+                if u.2 >= QUIETS { self.events.push(Event { kind: Ev::Chip, x: s.x, y: s.y, h: s.h, n: Figure::Block as usize as f32, cells: 40, mob: None }); self.rain(s.x, s.y, 0.4, s.h.larger(0.1), 3); continue; }
                 slower += 2. * u.2 / QUIETS;
             }
             // Each has a time of its own, and it runs faster the further gone it is.
@@ -130,12 +132,12 @@ impl World {
     }
     /// Once, with a little of it coming down.
     fn groans(&mut self, s: &Strain, k: f32) {
-        self.events.push(Event { kind: Ev::Groan, x: s.x, y: s.y, h: s.h, n: s.stuff as usize as f32 + s.gone.min(0.99), cells: 0, mob: None });
+        self.events.push(Event { kind: Ev::Groan, x: s.x, y: s.y, h: s.h, n: s.stuff as usize as f32 + s.gone.smaller(0.99), cells: 0, mob: None });
         if s.h <= 0. { return; }
         // Out of the side that can be seen.
         self.turns_to(s.x, s.y);
         let (dx, dy) = (self.player.x - s.x, self.player.y - s.y);
-        let d = dx.hypot(dy).max(0.1);
+        let d = dx.hypotenuse(dy).larger(0.1);
         for i in 0..1 + (4. * k) as u32 {
             let a = (self.sim.beat.wrapping_add(i * 977 + s.who).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. - 0.5;
             let (x, y) = (s.x + dx / d * 0.62 - dy / d * a * 0.7, s.y + dy / d * 0.62 + dx / d * a * 0.7);

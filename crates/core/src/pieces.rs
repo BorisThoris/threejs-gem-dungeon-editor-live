@@ -6,6 +6,8 @@
 //! A line, a crack, a hole or a stone that stands out is a joint or a piece, or it is not there. How any of it is kept is nobody
 //! else's business: a piece may be of any size, and its `Id` means nothing but that it is this one for as long as it stands.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::bond::{self, Is, Meet, Stone, TILE, Yard, by_tile, dice, stands_out, without};
 use crate::map::{Floor, is_hung};
 use crate::paving::{Cut, Lay, Still};
@@ -56,7 +58,8 @@ pub struct Joint { pub of: Id, pub side: u8, /// What is there. None: air, and t
     pub to: Option<Id>, pub from: [f32; 3], pub upto: [f32; 3], /// How wide it is.
     pub wide: f32, /// 0 is as good as it was laid, 1 cracked through: then it bears nothing.
     pub open: f32, /// Somebody has touched one of the two, and `open` is all there is to say. Otherwise its years are still to be asked: see `Floor::aged`.
-    pub kept: bool }
+    pub kept: bool, /// And nothing grows there any more, whatever its years would say.
+    pub dead: bool }
 impl Joint {
     pub fn area(&self) -> f32 { (0..3).filter(|k| *k != axis(self.side as usize)).map(|k| self.upto[k] - self.from[k]).product() }
 }
@@ -98,7 +101,7 @@ impl Paved {
     fn piece(&self) -> Piece { Piece { id: self.id, kind: Kind::Laid, of: self.of, from: self.place(self.from), to: self.place(self.to), out: [0.; 4], edge: 0., chips: [0.; 8], turn: 0., rise: self.up as f32 * GRAIN / 4., sound: 1., firm: true } }
 }
 /// What is laid on floors and overhead, for whoever asks about many tiles: every room is looked at once.
-struct Paver<'a> { f: &'a Floor, rooms: std::collections::HashMap<(i16, bool), Lay<'a>> }
+struct Paver<'a> { f: &'a Floor, rooms: gem_matter::same::Found<(i16, bool), Lay<'a>> }
 impl<'a> Paver<'a> {
     fn new(f: &'a Floor) -> Paver<'a> { Paver { f, rooms: Default::default() } }
     /// All that reaches over a tile, each whole.
@@ -140,7 +143,7 @@ impl<'a> Paver<'a> {
 fn worn(s: &Stone, way: &Way) -> f32 { (2 + dice(s.own, 20, way.corner + 1)) as f32 * GRAIN / 4. }
 /// What is off one of its corners: as much off a small one as looks right on it.
 fn chip(s: &Stone, way: &Way, c: usize) -> f32 {
-    let most = ((0..3).map(|k| s.to[k] - s.from[k]).min().unwrap_or(0) / 3).min(way.corner);
+    let most = ((0..3).map(|k| s.to[k] - s.from[k]).min().unwrap_or(0) / 3).smaller(way.corner);
     dice(s.own, 24 + c as i32, most * 4 + 1) as f32 * (GRAIN / 4.)
 }
 
@@ -174,7 +177,7 @@ impl Floor {
         let (mut of, mut much) = (None, 0.);
         for s in own.iter().filter(|s| if on { s.to[k] == edges[k] + TILE } else { s.from[k] == edges[k] }) {
             // What lies in the next tile too comes down there.
-            let (from, to) = (s.from[1 - k].max(edges[1 - k]), s.to[1 - k].min(edges[1 - k] + TILE));
+            let (from, to) = (s.from[1 - k].larger(edges[1 - k]), s.to[1 - k].smaller(edges[1 - k] + TILE));
             if from >= to { continue; }
             let (wide, high) = ((to - from) as f32 * GRAIN, (s.to[2] - s.from[2]) as f32 * GRAIN);
             let home = (s.y * self.w + s.x) as usize;
@@ -190,7 +193,7 @@ impl Floor {
             // An edge worn round is a square less a quarter of a circle, and a corner that is off a pyramid.
             much += (1. - std::f32::consts::FRAC_PI_4) * edge * edge * 2. * (wide + high);
             let here = |c: usize| if c >> (1 - k) & 1 == 1 { s.to[1 - k] == to } else { s.from[1 - k] == from };
-            much += (0..8).filter(|c| (c >> k & 1 == 1) == on && here(*c)).map(|c| chip(s, way, c).powi(3) / 6.).sum::<f32>();
+            much += (0..8).filter(|c| (c >> k & 1 == 1) == on && here(*c)).map(|c| chip(s, way, c).raised(3) / 6.).sum::<f32>();
         }
         of.map(|s| (s, much))
     }
@@ -208,8 +211,8 @@ impl Floor {
             let open = told(me, d, next).or_else(|| told(next?, back(d), Some(me)));
             if let Some(o) = next && self.walls.at(o.0, o.1).is_none_or(|w| w.block(o.2).is_some_and(|b| b.there)) {
                 // As wide as whoever of the two worked the rougher made it.
-                let wide = own.max(WAYS[self.walls.plots[(o.1 * self.w + o.0) as usize].way as usize].joint) as f32 * GRAIN;
-                to.push(Joint { of: id, side, to: Some(Id::new(o.0, o.1, 0, o.2 as u32)), from, upto, wide, open: open.unwrap_or(0.), kept: open.is_some() });
+                let wide = own.larger(WAYS[self.walls.plots[(o.1 * self.w + o.0) as usize].way as usize].joint) as f32 * GRAIN;
+                to.push(Joint { of: id, side, to: Some(Id::new(o.0, o.1, 0, o.2 as u32)), from, upto, wide, open: open.map_or(0., |o| o.0), kept: open.is_some(), dead: open.is_some_and(|o| o.1) });
                 continue;
             }
             // Just over there, whatever that is: where another was is nothing.
@@ -219,13 +222,13 @@ impl Floor {
             let there = if next.is_some() { None } else { self.mass(m).map(|q| q.id) };
             // Beside its foot is the floor's edge, and beside its top the roof's.
             let there = there.map(|id| if matches!(id.layer(), BELOW | ABOVE) { paver.get_or_insert_with(|| Paver::new(self)).near(m).iter().map(|b| b.piece()).find(|b| b.holds(m)).map_or(id, |b| b.id) } else { id });
-            to.push(Joint { of: id, side, to: there, from, upto, wide: if there.is_some() { own as f32 * GRAIN } else { 0. }, open: if there.is_some() { open.unwrap_or(0.) } else { 0. }, kept: open.is_some() });
+            to.push(Joint { of: id, side, to: there, from, upto, wide: if there.is_some() { own as f32 * GRAIN } else { 0. }, open: if there.is_some() { open.map_or(0., |o| o.0) } else { 0. }, kept: open.is_some(), dead: open.is_some_and(|o| o.1) });
         }
     }
     /// All that each of some stones meets, and how far open every such joint is by now.
     pub(crate) fn years(&self, yard: &mut Yard, own: &[Stone]) -> Vec<Vec<(Meet, f32)>> {
         let mut near: Vec<Stone> = own.to_vec();
-        let mut had: std::collections::HashSet<(i32, i32, u16)> = own.iter().map(|s| (s.x, s.y, s.key)).collect();
+        let mut had: gem_matter::same::Seen<(i32, i32, u16)> = own.iter().map(|s| (s.x, s.y, s.key)).collect();
         let (mut all, mut of) = (Stands::default(), vec![]);
         for s in own {
             let meets = yard.meets(s);
@@ -245,7 +248,7 @@ impl Floor {
         let cube = |layer: u32, lo: f32, hi: f32| {
             let z = p[2].floor();
             let kind = if self.is_land() && i.is_some_and(|i| self.soil.get(i).is_some_and(|s| !matches!(s, crate::land::Soil::Rock | crate::land::Soil::Built))) { Kind::Earth } else { Kind::Rock };
-            piece(kind, Stuff::Stone, layer, (z as i32 - DEEP).max(0) as u32, z.max(lo), (z + 1.).min(hi))
+            piece(kind, Stuff::Stone, layer, (z as i32 - DEEP).max(0) as u32, z.larger(lo), (z + 1.).smaller(hi))
         };
         let Some(i) = i else { return if self.is_land() { None } else { cube(OUTSIDE, f32::MIN, f32::MAX) } };
         if let Some(k) = self.deck_over(i) { let (lo, hi) = self.deck_faces(k); if p[2] >= lo && p[2] < hi { return piece(Kind::Slab, self.decks[k].stuff, DECK, k as u32, lo, hi); } }
@@ -286,10 +289,10 @@ impl Floor {
         }
         let near = Paver::new(self).near(p);
         // A joist is let into the beam it crosses: there it is the beam.
-        if let Some(b) = near.iter().map(|b| b.piece()).filter(|b| b.holds(p)).min_by(|a, b| a.from[2].total_cmp(&b.from[2]).then(a.id.cmp(&b.id))) { return Some((b, None)); }
+        if let Some(b) = near.iter().map(|b| b.piece()).filter(|b| b.holds(p)).min_by(|a, b| a.from[2].against(&b.from[2]).then(a.id.cmp(&b.id))) { return Some((b, None)); }
         let mut q = self.mass(p)?;
         // The ground begins under the flag, and the rock over the slab.
-        for b in near.iter().map(|b| b.piece()) { if b.from[2] > p[2] { q.to[2] = q.to[2].min(b.from[2]); } else { q.from[2] = q.from[2].max(b.to[2]); } }
+        for b in near.iter().map(|b| b.piece()) { if b.from[2] > p[2] { q.to[2] = q.to[2].smaller(b.from[2]); } else { q.from[2] = q.from[2].larger(b.to[2]); } }
         Some((q, None))
     }
     /// What a flag, a slab or what bears one meets: those beside it, over it and under it, and whatever else is there.
@@ -322,8 +325,8 @@ impl Floor {
                 let (mut a, mut b) = (o.from, o.to);
                 (a[k], b[k]) = (at, at);
                 for l in &left {
-                    let (from, upto) = ([0, 1, 2].map(|i| l.0[i].max(a[i])), [0, 1, 2].map(|i| l.1[i].min(b[i])));
-                    if (0..3).all(|i| i == k || from[i] < upto[i]) { to.push(Joint { of: me.id, side: side as u8, to: Some(o.id), from: me.place(from), upto: me.place(upto), wide: GRAIN, open: 0., kept: false }); }
+                    let (from, upto) = ([0, 1, 2].map(|i| l.0[i].larger(a[i])), [0, 1, 2].map(|i| l.1[i].smaller(b[i])));
+                    if (0..3).all(|i| i == k || from[i] < upto[i]) { to.push(Joint { of: me.id, side: side as u8, to: Some(o.id), from: me.place(from), upto: me.place(upto), wide: GRAIN, open: 0., kept: false, dead: false }); }
                 }
                 left = left.into_iter().flat_map(|l| without(l, (a, b), k)).collect();
             }
@@ -332,7 +335,7 @@ impl Floor {
                 let mut m = [0, 1, 2].map(|i| (a[i] + b[i]) / 2.);
                 m[k] += if on { 0.01 } else { -0.01 };
                 let there = self.piece_at(yard, m, &[]).map(|q| q.0.id);
-                to.push(Joint { of: me.id, side: side as u8, to: there, from: a, upto: b, wide: if there.is_some() { GRAIN } else { 0. }, open: 0., kept: false });
+                to.push(Joint { of: me.id, side: side as u8, to: there, from: a, upto: b, wide: if there.is_some() { GRAIN } else { 0. }, open: 0., kept: false, dead: false });
             }
         }
     }
@@ -342,8 +345,8 @@ impl Floor {
         let (mut all, mut yard, hung) = (Stands::default(), Yard::new(self), self.hung());
         let into = |a: [f32; 3], b: [f32; 3]| (0..3).all(|k| b[k] > from[k] && a[k] < to[k]);
         let tiles: Vec<(i32, i32)> = (from[1].floor() as i32..to[1].ceil() as i32).flat_map(|y| (from[0].floor() as i32..to[0].ceil() as i32).map(move |x| (x, y))).collect();
-        let mut had = std::collections::HashSet::new();
-        let (mut paver, mut laid) = (Paver::new(self), std::collections::HashSet::new());
+        let mut had = gem_matter::same::Seen::new();
+        let (mut paver, mut laid) = (Paver::new(self), gem_matter::same::Seen::new());
         for &(x, y) in &tiles {
             for s in yard.reach(x, y).to_vec() {
                 if !into(s.from.map(|v| v as f32 * GRAIN), s.to.map(|v| v as f32 * GRAIN)) || !had.insert((s.x, s.y, s.key)) { continue; }
@@ -361,14 +364,14 @@ impl Floor {
             }
             if !mass { continue; }
             // Rock and earth are told of from under the thickest flag and over the thickest slab of the tile.
-            let (under, over) = own.iter().fold((f32::MAX, f32::MIN), |a, q| if q.id.layer() == FLAG { (a.0.min(q.from[2]), a.1) } else { (a.0, a.1.max(q.to[2])) });
+            let (under, over) = own.iter().fold((f32::MAX, f32::MIN), |a, q| if q.id.layer() == FLAG { (a.0.smaller(q.from[2]), a.1) } else { (a.0, a.1.larger(q.to[2])) });
             let built = self.built(x, y);
             let mut z = from[2];
             while z < to[2] {
                 if let Some((lo, hi)) = built && z >= lo && z < hi { z = hi; continue; }
                 match self.mass([x as f32 + 0.5, y as f32 + 0.5, z]) {
-                    Some(mut q) => { if let Some((lo, hi)) = built { if q.from[2] < lo { q.to[2] = q.to[2].min(lo); } else { q.from[2] = q.from[2].max(hi); } } z = q.to[2].max(z + 0.01);
-                        match q.id.layer() { BELOW => q.to[2] = q.to[2].min(under), ABOVE => q.from[2] = q.from[2].max(over), _ => {} }
+                    Some(mut q) => { if let Some((lo, hi)) = built { if q.from[2] < lo { q.to[2] = q.to[2].smaller(lo); } else { q.from[2] = q.from[2].larger(hi); } } z = q.to[2].larger(z + 0.01);
+                        match q.id.layer() { BELOW => q.to[2] = q.to[2].smaller(under), ABOVE => q.from[2] = q.from[2].larger(over), _ => {} }
                         if q.from[2] < q.to[2] { all.pieces.push(q); } }
                     None => z += 0.125,
                 }

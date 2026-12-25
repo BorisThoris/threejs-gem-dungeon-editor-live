@@ -5,6 +5,8 @@
 //!
 //! None of it knows a weapon by name: it asks what the thing is made of, along its length.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::blows::arm;
 use crate::data::Weapon;
 use crate::ether::Body;
@@ -14,6 +16,7 @@ use crate::state::*;
 use crate::tuning::snaps::*;
 use crate::tuning::gear::NICKS;
 use crate::tuning::DT;
+use gem_matter::bank::{fibrous, leads};
 use gem_matter::{Act, Figure, Part, Stuff, V, Zone, plan, pose};
 use std::sync::OnceLock;
 
@@ -41,23 +44,23 @@ pub fn length(f: Figure) -> &'static Length {
         let spot = |i: usize| parts[p.slots[i].part as usize].put(p.slots[i].at);
         let any = p.slots.iter().any(|s| s.zone == Zone::Held);
         let of: Vec<usize> = (0..p.slots.len()).filter(|i| !any || p.slots[*i].zone == Zone::Held).collect();
-        let mean = |of: &mut dyn Iterator<Item = usize>| { let (s, n) = of.fold((V::default(), 0.), |a, i| (a.0 + spot(i), a.1 + 1.)); s * (1. / f32::max(n, 1.)) };
-        let far = |from: V| of.iter().map(|i| spot(*i)).max_by(|a, b| (*a - from).len().total_cmp(&(*b - from).len())).unwrap_or_default();
+        let mean = |of: &mut dyn Iterator<Item = usize>| { let (s, n) = of.fold((V::default(), 0.), |a, i| (a.0 + spot(i), a.1 + 1.)); s * (1. / Alike::larger(n, 1.)) };
+        let far = |from: V| of.iter().map(|i| spot(*i)).max_by(|a, b| (*a - from).len().against(&(*b - from).len())).unwrap_or_default();
         let a = far(mean(&mut of.iter().copied()));
         let b = far(a);
         // The end where most of the iron is.
         let head = mean(&mut of.iter().copied().filter(|i| turns(p.slots[*i].stuff)));
         let (butt, tip) = if (head - a).len() < (head - b).len() { (b, a) } else { (a, b) };
-        let (d, long) = ((tip - butt).norm(), (tip - butt).len().max(0.01));
+        let (d, long) = ((tip - butt).norm(), (tip - butt).len().larger(0.01));
         let h = |i: usize| (spot(i) - butt).dot(d) / long;
         let mut at = vec![-1.; p.slots.len()];
-        for i in &of { at[*i] = h(*i).max(0.); }
+        for i in &of { at[*i] = h(*i).larger(0.); }
         // A knob at the butt is not its head.
         let mut iron: Vec<f32> = of.iter().filter(|i| turns(p.slots[**i].stuff) && at[**i] > 0.25).map(|i| at[*i]).collect();
-        iron.sort_by(f32::total_cmp);
-        let pick = |k: f32| iron.get(((iron.len() as f32 - 1.) * k).max(0.) as usize).copied().unwrap_or(1.);
-        let fist = (0..p.slots.len()).filter(|i| p.slots[*i].zone == Zone::ArmR).filter(|i| { let r = spot(*i) - butt; (r - d * r.dot(d)).len() < 0.13 }).map(h).filter(|h| (0. ..0.6).contains(h)).fold(0., f32::max);
-        let wood = of.iter().filter(|i| p.slots[**i].stuff == Stuff::Wood).count();
+        iron.sort_by(Same::against);
+        let pick = |k: f32| iron.get(((iron.len() as f32 - 1.) * k).larger(0.) as usize).copied().unwrap_or(1.);
+        let fist = (0..p.slots.len()).filter(|i| p.slots[*i].zone == Zone::ArmR).filter(|i| { let r = spot(*i) - butt; (r - d * r.dot(d)).len() < 0.13 }).map(h).filter(|h| (0. ..0.6).contains(h)).fold(0., Alike::larger);
+        let wood = of.iter().filter(|i| fibrous(p.slots[**i].stuff)).count();
         Length { at, iron: (pick(0.03), pick(1.)), fist, haft: wood * 10 > of.len() }
     })
 }
@@ -66,8 +69,6 @@ impl Length {
     fn ends(&self, b: Broke) -> f32 { match b { Broke::No => 2., Broke::Snapped => self.iron.0 + (self.iron.1 - self.iron.0) * STUMP, Broke::Headless => self.iron.0 - 0.01 } }
     pub fn keeps(&self, b: Broke, i: usize) -> bool { self.at[i] < self.ends(b) }
 }
-/// Whether a charge goes through a dry stuff. Metals, for now; what runs has `bank::carries`.
-pub fn leads(s: Stuff) -> bool { gem_matter::bank::carries(s) || matches!(s, Stuff::Iron | Stuff::Gold | Stuff::Slag) }
 /// Whether a charge at the end of a thing gets to the hand: there has to be something that leads all the way. `held` says what
 /// is in a place.
 pub fn climbs(f: Figure, held: impl Fn(usize) -> Option<Stuff>) -> bool {
@@ -76,7 +77,7 @@ pub fn climbs(f: Figure, held: impl Fn(usize) -> Option<Stuff>) -> bool {
 }
 /// The same of anything held at `fist`, whose places are `at` along it.
 pub(crate) fn runs_up(at: &[f32], fist: f32, held: impl Fn(usize) -> Option<Stuff>) -> bool {
-    let top = (0..at.len()).filter(|i| at[*i] >= 0. && held(*i).is_some()).map(|i| at[i]).fold(0., f32::max);
+    let top = (0..at.len()).filter(|i| at[*i] >= 0. && held(*i).is_some()).map(|i| at[i]).fold(0., Alike::larger);
     if top <= fist + 0.05 { return false; }
     let mut way = [false; 10];
     for (i, h) in at.iter().enumerate().filter(|(_, h)| **h >= fist) { if held(i).is_some_and(leads) { way[(((h - fist) / (top - fist) * 10.) as usize).min(9)] = true; } }
@@ -115,9 +116,9 @@ pub(crate) fn mar(b: &mut Body, f: Figure, w: Weapon, g: &Gear) {
     let (l, p, of) = (length(f), plan(f), &g.blades[w as usize]);
     for (i, s) in p.slots.iter().enumerate().filter(|(i, _)| l.at[*i] >= 0.) {
         if !l.keeps(of.broke, i) { b.drop(s, i); continue; }
-        if of.char <= 0. || s.stuff != Stuff::Wood { continue; }
+        if of.char <= 0. || !fibrous(s.stuff) { continue; }
         // Black from the head down.
-        let k = (of.char * 1.5 - (l.iron.0 - l.at[i]).max(0.) * 2.2).clamp(0., 0.88);
+        let k = (of.char * 1.5 - (l.iron.0 - l.at[i]).larger(0.) * 2.2).clamp(0., 0.88);
         b.skin[i].rgb = s.rgb.map(|c| (c as f32 * (1. - k)) as u8);
     }
 }
@@ -130,7 +131,7 @@ impl World {
         if broke == Broke::No { return (reach, damage); }
         let (l, p) = (length(arm(w)), plan(arm(w)));
         let weight = |all: bool| gem_matter::arms::force(p, |i| (l.at[i] >= 0. && (all || l.keeps(broke, i))).then(|| p.slots[i].stuff), false).map_or(0., |f| f.weight);
-        let k = (weight(false) / weight(true).max(1e-6)).clamp(0., 1.);
+        let k = (weight(false) / weight(true).larger(1e-6)).clamp(0., 1.);
         (reach * (1. - SHORTER * (1. - l.ends(broke).clamp(0., 1.))), ((damage as f32 * k.sqrt()).round() as i32).max(1))
     }
     /// A blow has been taken off the edge, which had `had` notches and is `dull` now: `met` says how much of what it found was as
@@ -155,14 +156,14 @@ impl World {
         let wear = crate::takes::Wear { dull: if broke == Broke::Snapped { dull * (1. - STUMP) } else { dull }, temper, ..Default::default() };
         self.player.gear.blades[w as usize] = Blade { broke, ..Default::default() };
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
-        let (x, y) = self.home(x + a.cos() * far, y + a.sin() * far, 1., (x, y));
+        let (x, y) = self.home(x + a.cosine() * far, y + a.sine() * far, 1., (x, y));
         let f = match w { Weapon::Sword => Figure::WSword, Weapon::Spear => Figure::WSpear, _ => Figure::WAxe };
         let (l, p) = (length(f), plan(f));
         let mut body = Body::of(f, true, 0);
         for (i, s) in p.slots.iter().enumerate() { if l.keeps(broke, i) || l.at[i] < 0. { body.drop(s, i); } }
         let mut parts = vec![];
         pose(f, Act::Idle, 0., &mut parts);
-        self.throws_piece(f, body, parts, V(x, y, 1.), (a.cos() * 0.8 - a.sin(), a.sin() * 0.8 + a.cos()), Some(wear));
+        self.throws_piece(f, body, parts, V(x, y, 1.), (a.cosine() * 0.8 - a.sine(), a.sine() * 0.8 + a.cosine()), Some(wear));
         self.events.push(Event { kind: Ev::Snaps, x, y, h: 1., n: l.ends(broke).clamp(0., 1.), ..Default::default() });
         self.noise(x, y, crate::tuning::noise::HIT, true);
     }
@@ -195,7 +196,7 @@ impl World {
         for i in &off { let s = m.body.drop(&p.slots[*i], *i); body.put(p, *i, s); }
         let sum = off.iter().fold(V::default(), |a, i| a + parts[p.slots[*i].part as usize].put(p.slots[*i].at)) * (1. / off.len() as f32);
         let (x, y) = self.home(sum.0, sum.1, sum.2, (m.x, m.y));
-        self.throws_piece(f, body, parts, V(x, y, sum.2.max(0.2)), (0.6, 0.4), None);
+        self.throws_piece(f, body, parts, V(x, y, sum.2.larger(0.2)), (0.6, 0.4), None);
         self.events.push(Event { kind: Ev::Snaps, x, y, h: sum.2, n: l.ends(Broke::Snapped).clamp(0., 1.), mob: Some(m.kind), ..Default::default() });
     }
 
@@ -213,7 +214,7 @@ impl World {
         let b = &mut self.player.gear.blades[w as usize];
         if b.broke == Broke::Headless { self.player.blade_lit_until = 0.; return; }
         let was = b.char;
-        b.char = (was + DT / HAFT_BURNS).min(1.);
+        b.char = (was + DT / HAFT_BURNS).smaller(1.);
         if b.char >= 1. {
             self.player.blade_lit_until = 0.;
             let head = w != Weapon::Found || self.player.edged();
@@ -237,7 +238,7 @@ impl World {
     /// And the other way about.
     pub(crate) fn charge_climbs_to(&mut self, m: &mut Mob) {
         if m.disarmed() || !self.live(self.player.x, self.player.y) || !m.hand_leads() { return; }
-        let a = (m.y - self.player.y).atan2(m.x - self.player.x);
+        let a = (m.y - self.player.y).arctangent2(m.x - self.player.x);
         self.wound(m, crate::tuning::wet::ARC_HURTS, a, 0.1, crate::ether::Cut::None);
     }
 }

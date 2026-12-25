@@ -4,6 +4,8 @@
 //!
 //! It is one anatomy with `wounds`: `World::limb_hit` says which limb a blow finds, and both go by it.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::craft::{Job, Work, edge_rgb, named};
 use crate::ether::{Body, Cut, Skin};
 use crate::state::*;
@@ -59,8 +61,8 @@ impl Limbs {
     /// How much further the player's steps are heard, for that.
     pub fn loud(&self) -> f32 {
         // What grows swallows a step on a body as it does on the floor.
-        let hush = self.all().filter_map(|(_, l)| Some(l.stuff.row().grows?.hush * l.share())).fold(0., f32::max);
-        (1. + CLANKS * (self.weighs() / (TAKES as f32 * (Stuff::Iron.weighs() - Stuff::Flesh.weighs()))).max(0.)) * (1. - hush)
+        let hush = self.all().filter_map(|(_, l)| Some(l.stuff.row().grows?.hush * l.share())).fold(0., Alike::larger);
+        (1. + CLANKS * (self.weighs() / (TAKES as f32 * (Stuff::Iron.weighs() - Stuff::Flesh.weighs()))).larger(0.)) * (1. - hush)
     }
     /// Whether poison finds anything in the player's veins to go round with: what mixes with water does it, as in anybody.
     pub fn quick(&self) -> bool { let s = self.bleeds(); !crate::poison::sickens(s) && meet(s, Stuff::Water).is_some_and(|m| m.0 == Meet::Foul) }
@@ -92,7 +94,7 @@ pub(crate) fn whim(i: usize, k: u32) -> f32 { ((i as u32 ^ k.wrapping_mul(0x85eb
 /// How a stuff looks there, for a grain that was `was`: its own colour, with the light and dark of the arm still in it.
 pub(crate) fn tint(l: &Limb, was: [u8; 3], i: usize) -> ([u8; 3], u8) {
     let lum = was.iter().map(|c| *c as f32).sum::<f32>() / 765.;
-    let k = (0.32 + 1.3 * lum).min(0.95) * (0.88 + 0.24 * whim(i, 5));
+    let k = (0.32 + 1.3 * lum).smaller(0.95) * (0.88 + 0.24 * whim(i, 5));
     let pale = if l.frail > 0. { 0.35 } else { 0. };
     let rgb = edge_rgb(l.stuff).map(|c| { let c = c as f32 * k; (c + (215. - c) * pale).clamp(0., 255.) as u8 });
     shines(rgb, l.heat as u8).unwrap_or((rgb, 0))
@@ -103,7 +105,7 @@ fn flakes(f: Figure, of: impl Fn(Zone) -> bool) -> Vec<usize> {
     let k = 1. / (p.grain * 4.);
     let c = |v: f32| (v * k).floor() as i32 as u32;
     let mut all: Vec<(f32, usize)> = p.slots.iter().enumerate().filter(|(_, s)| of(s.zone) && !s.worn).map(|(i, s)| (whim((s.part as u32 ^ c(s.at.0).wrapping_mul(31) ^ c(s.at.1).wrapping_mul(1009) ^ c(s.at.2).wrapping_mul(9176)) as usize, 1) + 0.15 * whim(i, 7), i)).collect();
-    all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    all.sort_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
     all.into_iter().map(|a| a.1).collect()
 }
 /// Repaints a body with what it is made of: the player's own hands, or the whole figure as somebody else sees it. Where that is
@@ -131,14 +133,14 @@ impl World {
     /// came from in front.
     pub(crate) fn limb_hit(&self, s: &Strike, fx: f32, fy: f32) -> Zone {
         let p = &self.player;
-        let side = if (fx, fy) == (p.x, p.y) { 0. } else { ((fy - p.y).atan2(fx - p.x) - p.face).sin() };
+        let side = if (fx, fy) == (p.x, p.y) { 0. } else { ((fy - p.y).arctangent2(fx - p.x) - p.face).sine() };
         if s.h < LOW { Zone::LegL } else if side < -0.3 { Zone::ArmL } else { Zone::ArmR }
     }
     fn limb_said(&mut self, kind: Ev, p: Place, s: Stuff, n: f32) { self.events.push(Event { kind, x: self.player.x, y: self.player.y, h: 1., n, cells: p as u64 | (s as u64) << 8, mob: None }); }
     /// So many grains of a place come off it, and lie on the floor as what they were unless they were `eaten`.
     pub(crate) fn limb_loses(&mut self, p: Place, n: u16, eaten: bool) {
         let Some(l) = &mut self.player.limbs.0[p as usize] else { return };
-        let (s, n) = (l.stuff, n.min(l.left));
+        let (s, n) = (l.stuff, n.smaller(l.left));
         l.left -= n;
         let (left, share) = (l.left, l.share());
         if left == 0 { self.player.limbs.0[p as usize] = None; }
@@ -160,7 +162,7 @@ impl World {
         let shatters = l.stuff.breaks() == Breaks::Shatters && crate::gear::turns(s.stuff);
         let lost = if shatters { TAKES } else { (TAKES as f32 * l.chips() * s.force.weight).ceil() as u16 };
         let (x, y) = (self.player.x, self.player.y);
-        self.events.push(Event { kind: Ev::Clang, x, y, h: s.h, n: (l.stuff.row().edge / Stuff::Iron.row().edge).min(1.), ..Default::default() });
+        self.events.push(Event { kind: Ev::Clang, x, y, h: s.h, n: (l.stuff.row().edge / Stuff::Iron.row().edge).smaller(1.), ..Default::default() });
         self.limb_loses(p, lost, false);
         true
     }
@@ -169,7 +171,7 @@ impl World {
         let Some(s) = self.player.limbs.of(Place::Blood).map(|l| l.stuff) else { return };
         let (x, y) = (self.player.x, self.player.y);
         let (dx, dy) = (fx - x, fy - y);
-        let k = SPURTS / dx.hypot(dy).max(SPURTS);
+        let k = SPURTS / dx.hypotenuse(dy).larger(SPURTS);
         self.pour(s, x + dx * k, y + dy * k, SPILLS * n as f32);
         self.limb_loses(Place::Blood, (TAKES as f32 * SPENT) as u16, true);
     }
@@ -183,7 +185,7 @@ impl World {
         self.player.limbs.0[p as usize] = Some(l);
         self.limb_said(Ev::LimbSets, p, l.stuff, l.share());
     }
-    pub(crate) fn limb_grows(&mut self, p: Place, n: u16) { if let Some(l) = &mut self.player.limbs.0[p as usize] { l.left = (l.left + n).min(TAKES); } }
+    pub(crate) fn limb_grows(&mut self, p: Place, n: u16) { if let Some(l) = &mut self.player.limbs.0[p as usize] { l.left = (l.left + n).smaller(TAKES); } }
     /// What eats it has touched it.
     fn limb_eaten(&mut self, p: Place, by: Stuff, share: f32) {
         let Some(s) = self.player.limbs.of(p).map(|l| l.stuff) else { return };
@@ -214,7 +216,7 @@ impl World {
         let id = self.sim.next_id;
         self.sim.next_id += 1;
         let out = face - 1.2;
-        self.lost.push(crate::lost::Lost { id, figure: f, body, parts, at: sum * (1. / n.max(1) as f32), v: V(out.cos() * 1.4, out.sin() * 1.4, 2.2), spin: V(3., -2., 4.), rests: false, t: 0., owner: u32::MAX, suit: None, shard: None, wear: None });
+        self.lost.push(crate::lost::Lost { id, figure: f, body, parts, at: sum * (1. / n.max(1) as f32), v: V(out.cosine() * 1.4, out.sine() * 1.4, 2.2), spin: V(3., -2., 4.), rests: false, t: 0., owner: u32::MAX, suit: None, shard: None, wear: None });
         self.limb_said(Ev::LimbGoes, p, l.stuff, 1.);
         self.say(format!("The {} was brittle, and it is off at the shoulder. Your own arm is under it.", l.stuff.row().name));
     }
@@ -226,7 +228,7 @@ impl World {
         if self.player.guards() { return None; }
         let l = self.player.limbs.of(Place::Hands)?;
         let n = (l.stuff.weighs() * l.share() * FIST).round() as i32;
-        (n > 0).then_some(n.min(FIST_MOST))
+        (n > 0).then_some(n.smaller(FIST_MOST))
     }
     pub(crate) fn fist_sears(&self) -> bool { !self.player.guards() && self.player.limbs.of(Place::Hands).is_some_and(|l| l.sears()) }
     /// It lands along a line, and not as an edge does.
@@ -278,12 +280,12 @@ impl World {
         for p in Place::ALL {
             let Some(l) = &mut self.player.limbs.0[p as usize] else { continue };
             let takes = l.stuff.row().warmth.takes;
-            l.frail = (l.frail - secs).max(0.);
+            l.frail = (l.frail - secs).larger(0.);
             if p == Place::Legs && fierce && holds_hot(l.stuff) {
                 let was = l.heat;
-                l.heat += (ALIGHT as f32 - l.heat) * (takes * secs).min(1.);
+                l.heat += (ALIGHT as f32 - l.heat) * (takes * secs).smaller(1.);
                 if l.share() >= BEARS { said = if was <= 0. { Some((l.stuff, false)) } else if was < TELLS && l.heat >= TELLS { Some((l.stuff, true)) } else { said }; }
-            } else if l.heat > 0. { l.heat = (l.heat - (l.heat * takes * COOLS * secs).max(0.5)).max(0.); }
+            } else if l.heat > 0. { l.heat = (l.heat - (l.heat * takes * COOLS * secs).larger(0.5)).larger(0.); }
             if p != Place::Legs { continue; }
             let s = l.stuff;
             if doused { self.limb_quenched(p, x, y); }
@@ -312,7 +314,7 @@ impl World {
             let (n, ether) = (TAKES - had, (ETHER * (TAKES - had) as f32 / TAKES as f32).ceil() as i32);
             let has = p.craft.store.of(s);
             // Not a word of it to whoever has next to nothing of the stuff.
-            (has >= n.min(TAKES / 4)).then_some((s, n, ether, has >= n && p.ether >= ether as f32))
+            (has >= n.smaller(TAKES / 4)).then_some((s, n, ether, has >= n && p.ether >= ether as f32))
         })
     }
     /// What the table lists for the player's own body: at the forge a mould, and at any fire the hand that can be held in it.

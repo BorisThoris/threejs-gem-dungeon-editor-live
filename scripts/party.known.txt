@@ -261,6 +261,8 @@ mobs.rs wisp
 mobs.rs wound
 odd.rs odd_step
 party/whole.rs party_again
+party/whole.rs party_pack
+party/whole.rs party_unpack
 party/whole.rs party_whole
 passage.rs bomb_held
 passage.rs door_says
@@ -437,7 +439,9 @@ temper.rs tempered
 throwing.rs hits
 torrent.rs torrent_pulls
 tossing.rs leaves_hand
+tossing.rs sends
 tossing.rs toss
+tossing.rs toss_shown
 traps.rs loose_dart
 traps.rs trap_bites
 traps.rs trap_step

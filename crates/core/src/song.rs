@@ -2,6 +2,8 @@
 //! it again and again. It is silent while rain falls on its tree, in cold and hard wind, after thunder, near a loud noise, and while anybody goes about
 //! under its tree: so a wood that has gone quiet on one side says that somebody is there. No throw of the run's dice is in it.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::green::is_tree;
 use crate::sky::Sky;
 use crate::state::*;
@@ -21,10 +23,10 @@ pub fn likes(hour: f32, own: f32) -> f32 {
     let (up, down) = (DAWN.0 + (DAWN.1 - DAWN.0) * own, DUSK.1 - (DUSK.1 - DUSK.0) * own);
     let first = over(up - 0.2, up + 0.2, hour) * (1. - over(LULL.0, LULL.1, hour));
     let last = over(DUSK.0 - 2., DUSK.0, hour);
-    first.max(last * EVENING).max(NOON) * over(up - 0.2, up + 0.2, hour) * (1. - over(down - 0.2, down + 0.2, hour))
+    first.larger(last * EVENING).larger(NOON) * over(up - 0.2, up + 0.2, hour) * (1. - over(down - 0.2, down + 0.2, hour))
 }
 /// And by the weather: nothing sings in the cold, in a wind that drowns it, or while rain or snow `falls` on its own tree.
-pub fn fair(s: &Sky, falls: f32) -> f32 { (1. - 2.5 * falls).max(0.) * over(COLD.0, COLD.1, s.warm) * (1. - over(GALE.0, GALE.1, s.wind)) }
+pub fn fair(s: &Sky, falls: f32) -> f32 { (1. - 2.5 * falls).larger(0.) * over(COLD.0, COLD.1, s.warm) * (1. - over(GALE.0, GALE.1, s.wind)) }
 
 impl World {
     pub(crate) fn song_step(&mut self) {
@@ -43,7 +45,7 @@ impl World {
             let own = |salt: u32| whim(at ^ salt.wrapping_mul(0x01f1_23bb));
             let owl = own(1) > 1. - OWLS;
             if !owl && own(1) >= BIRDS { continue; }
-            let near = |q: &(f32, f32), r: f32| (q.0 - x).hypot(q.1 - y) < r;
+            let near = |q: &(f32, f32), r: f32| (q.0 - x).hypotenuse(q.1 - y) < r;
             if about.iter().any(|q| near(q, UNDER)) || loud.iter().any(|n| near(&(n.0, n.1), n.2)) {
                 let until = beat + ((QUIET.0 + (QUIET.1 - QUIET.0) * own(2)) * 60.) as u32;
                 match hushed.iter_mut().find(|h| h.0 == at) { Some(h) => h.1 = until, None => hushed.push((at, until)) }
@@ -125,7 +127,7 @@ mod tests {
         let at = w.sim.beat;
         for k in 0..60 * 20 {
             // It walks to and fro under the tree.
-            for m in w.mobs.iter_mut().filter(|m| m.id == id) { (m.x, m.y, m.moving) = (e.x + 1.2 + 0.3 * (k as f32 * 0.05).sin(), e.y, true); }
+            for m in w.mobs.iter_mut().filter(|m| m.id == id) { (m.x, m.y, m.moving) = (e.x + 1.2 + 0.3 * (k as f32 * 0.05).sine(), e.y, true); }
             w.mobs.retain(|m| m.id == id);
             w.events.clear();
             w.song_step();
@@ -140,6 +142,6 @@ mod tests {
         w.song_step();
         let quiet = w.sim.songs.hushed.len();
         assert!(quiet > 3, "{quiet}");
-        assert!(sung(&mut w, QUIET.0 - 1.).iter().all(|s| (s.x - w.player.x).hypot(s.y - w.player.y) >= 30.));
+        assert!(sung(&mut w, QUIET.0 - 1.).iter().all(|s| (s.x - w.player.x).hypotenuse(s.y - w.player.y) >= 30.));
     }
 }

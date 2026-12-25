@@ -84,7 +84,7 @@ pub mod party {
   { file: 'sim.rs', fn: 'steps', find: 'self.things();', put: '$&\n        self.sits_back();' },
   { file: 'sim.rs', fn: 'memory', find: 'let room = self.player.room;', put: 'let room = self.memory.as_ref().map(|m| m.room).filter(|r| self.anybody(|p| p.room == *r)).unwrap_or(self.player.room);' },
   { file: 'sim.rs', fn: 'boom', from: 'if hits(self, self.player.x, self.player.y)' },
-  { file: 'sim.rs', fn: 'arena', from: 'let (dx, dy) = (self.player.x - a.x', to: 'if hit {', head: 'let Some(a) = w.arena.clone() else { return };' },
+  { file: 'sim.rs', fn: 'arena', from: 'let (dx, dy) = (self.player.x - a.x', to: 'if hit {', head: 'let Some(a) = w.arena.clone().filter(|a| w.arms_reach(a.room)) else { return };' },
   { file: 'sim.rs', fn: 'far_room', find: '        let (px, py) = (self.player.x, self.player.y);\n', put: '' },
   { file: 'sim.rs', fn: 'far_room', find: '(((r.x + r.w / 2) as f32 - px).abs() + ((r.y + r.h / 2) as f32 - py).abs()) as i32', put: 'self.party_far((r.x + r.w / 2) as f32, (r.y + r.h / 2) as f32) as i32' },
   { file: 'traps.rs', fn: 'trap_bites', unless: 'self.each(', find: 'let (px, py) = (self.player.x, self.player.y);\n        let mut bit = false;', put: 'let mut bit = false;\n        let (px, py) = (self.player.x, self.player.y);' },
@@ -175,6 +175,8 @@ pub mod party {
     '    pub fn resume_as(text: &str, home: crate::home::Home, shown: crate::house::Shown) -> Option<World> { crate::party::resumes(text, home, shown, World::resume_one) }'],
     head: ['pub fn resume_as(', 'fn resume_one('] },
   { file: 'save.rs', whenever: 'World::resume_with(text, None)', find: 'pub fn resume(text: &str) -> Option<World> { World::resume_with(text, None) }', put: 'pub fn resume(text: &str) -> Option<World> { crate::party::resumes(text, Default::default(), Default::default(), |text, _, _| World::resume_with(text, None)) }' },
+  // `minds` is built twice, for one and for several, and what had one caller would no longer be folded into it: a call for every grain.
+  { file: 'ether.rs', whenever: 'fn crawl(', find: '#[inline]\n    fn crawl(', put: '#[inline(always)]\n    fn crawl(' },
   { file: 'ether.rs', whenever: 'w.wounds_step();', find: 'w.wounds_step();', put: 'if !w.lies_down() { $& }' },
   // Heights, holes, scales, drops.
   { file: 'falls.rs', fn: 'mob_falls', maybe: true, from: 'if (self.player.x - m.x)' },
@@ -331,11 +333,22 @@ export function apply(text, r) {
   return back(lines.join('\n'));
 }
 
+// Where the rules reckon the same on every machine (`scripts/same.py`), their sines and angles have names of their own. The rules above
+// say the short ones, and are read in the words of the checkout. Before a whole number, or asked for no other, `max` and `min` stay.
+const SAME = { sin: 'sine', cos: 'cosine', sin_cos: 'sine_cosine', tan: 'tangent', asin: 'arcsine', acos: 'arccosine', atan: 'arctangent', atan2: 'arctangent2', hypot: 'hypotenuse',
+  exp: 'exponential', ln: 'logarithm', powf: 'power_of', powi: 'raised', total_cmp: 'against', max: 'larger', min: 'smaller' };
+const CALLED = new RegExp(`(?<=\\.)(${Object.keys(SAME).join('|')})(?=\\()(?!(?<=max|min)\\(\\s*(?:\\)|-?\\d[\\d_]*(?:[ui](?:8|16|32|64|size))?\\s*\\)))`, 'g');
+/** A rule in those words. */
+export const same = (r) => (typeof r === 'string' ? r.replace(CALLED, (w) => SAME[w]).replace(/^hypot\(/, 'hypotenuse(') : Array.isArray(r) ? r.map(same)
+  : r && typeof r === 'object' ? Object.fromEntries(Object.entries(r).map(([k, v]) => [k, ['file', 'fn', 'as', 'front'].includes(k) ? v : same(v)])) : r);
+
 /** All of them on a checkout. `errors` is empty if everything has its place. */
 export function rewrite(root, rules = RULES) {
   const texts = new Map(), was = new Map(), errors = [];
   let done = 0;
-  for (const r of rules) {
+  const alike = existsSync(join(root, 'crates/matter/src/same.rs'));
+  for (const rule of rules) {
+    const r = alike && !rule.file.startsWith('..') ? same(rule) : rule;
     const file = join(root, SRC, r.file);
     if (!existsSync(file)) { if (!r.maybe) errors.push(`${r.file} is not there`); continue; }
     if (!texts.has(file)) { const t = readFileSync(file, 'utf8'); texts.set(file, t); was.set(file, t); }

@@ -1,33 +1,49 @@
 //! A bot that does not go down alone: it plays as the bot does, goes to whoever lies there if it has something to give, and to
 //! whoever waits at the stair once the toll is together. Its world has it seated.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::bot::Bot;
 use crate::map::{SOLID, ThingKind};
 use crate::nav::{FAR, Field};
+use crate::passage::Terms;
 use crate::state::*;
 use crate::tuning::party::WAITS;
 
 pub struct Mate { bot: Bot, /// The way to where it is going, until when that is good, and what for.
-    to: Option<(Field, f32, (u32, u32, i32, i32))> }
+    to: Option<(Field, f32, (u32, u32, i32, i32))>, /// Until when it need not ask the door again, and whether that lets them out: paid, or owing what the floor has not got.
+    door: (f32, bool), owes: bool }
 impl Mate {
-    pub fn new(careful: bool) -> Mate { Mate { bot: Bot::new(careful), to: None } }
+    pub fn new(careful: bool) -> Mate { Mate { bot: Bot::new(careful), to: None, door: (0., false), owes: false } }
+    /// What it is after, in words, for whoever asks why a run stands still.
+    pub fn wants(&self, w: &World) -> String { self.bot.goal_text(w) }
     pub fn play(&mut self, w: &World) -> Input {
         let i = self.bot.play(w);
         let p = &w.player;
         if w.seats() < 2 || w.phase != Phase::Play || !p.stands() { return i; }
-        let far = |x: f32, y: f32| (p.x - x).hypot(p.y - y);
+        // Where the grates are down, or the Crown Warden stands, one has enough to do.
+        if w.boss.is_some() || w.arena.as_ref().is_some_and(|a| a.room == p.room) { return i; }
+        let far = |x: f32, y: f32| (p.x - x).hypotenuse(p.y - y);
         let others = || w.everybody().filter(|(k, _)| *k != w.seated());
-        let lies = others().filter(|(_, o)| !o.stands() && (p.gems > 0 || p.lives > 1)).min_by(|a, b| far(a.1.x, a.1.y).total_cmp(&far(b.1.x, b.1.y))).map(|(_, o)| (o.x, o.y));
+        let lies = others().filter(|(_, o)| !o.stands() && (p.gems > 0 || p.lives > 1)).min_by(|a, b| far(a.1.x, a.1.y).against(&far(b.1.x, b.1.y))).map(|(_, o)| (o.x, o.y));
         if let Some((x, y)) = lies {
             if far(x, y) > 1.1 { return self.goes(w, x, y, i); }
             let beat = ((w.time * 60.) as u32).is_multiple_of(12);
-            let offered = w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - x).hypot(q.y - y) < 0.2);
-            return Input { mx: 0., my: 0., aim: Some((y - p.y).atan2(x - p.x)), use_: beat && offered, ..i };
+            let offered = w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - x).hypotenuse(q.y - y) < 0.2);
+            return Input { mx: 0., my: 0., aim: Some((y - p.y).arctangent2(x - p.x)), use_: beat && offered, ..i };
         }
         let Some(s) = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < crate::ways::UP) else { return i };
-        let waits = p.gems >= w.toll && others().any(|(_, o)| o.stands() && (o.x - s.x).hypot(o.y - s.y) < WAITS);
-        if !waits || far(s.x, s.y) < 2. { return i; }
-        self.goes(w, s.x, s.y, i)
+        if w.time > self.door.0 || self.door.0 > w.time + 1. {
+            let terms = w.door_terms();
+            self.door = (w.time + 1., !w.stair_kept() && matches!(terms, Terms::Pays | Terms::Owes(_)));
+            self.owes = matches!(terms, Terms::Owes(_));
+        }
+        let waits = others().any(|(_, o)| o.stands() && (o.x - s.x).hypotenuse(o.y - s.y) < WAITS);
+        if !self.door.1 || !waits && !self.owes { return i; }
+        if far(s.x, s.y) > if self.owes { 1.2 } else { 2. } { return self.goes(w, s.x, s.y, i); }
+        if !self.owes { return i; }
+        let beat = ((w.time * 60.) as u32).is_multiple_of(12) && w.prompt.as_ref().is_some_and(|q| q.ok);
+        Input { mx: 0., my: 0., aim: Some((s.y - p.y).arctangent2(s.x - p.x)), use_: beat, ..i }
     }
     fn goes(&mut self, w: &World, x: f32, y: f32, i: Input) -> Input {
         let (p, of) = (&w.player, (w.depth, w.cycle, x as i32, y as i32));
@@ -39,7 +55,7 @@ impl Mate {
             self.to = Some((f, w.time + 1., of));
         }
         let Some((x, y)) = self.to.as_ref().and_then(|t| t.0.step(p.x, p.y, false)) else { return i };
-        let d = (x - p.x).hypot(y - p.y).max(0.01);
+        let d = (x - p.x).hypotenuse(y - p.y).larger(0.01);
         Input { mx: (x - p.x) / d, my: (y - p.y) / d, ..i }
     }
 }
