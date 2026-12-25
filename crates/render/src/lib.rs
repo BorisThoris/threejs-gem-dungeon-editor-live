@@ -342,6 +342,7 @@ impl Renderer {
         // A few rows of tiles at a time, those nearest first, so that no picture waits for the stones of a whole room. Before a run nobody stands anywhere.
         let eye = world.map_or([0.; 2], |w| [w.player.x, w.player.y]);
         self.level.pages.fields.grows(world.map_or(&[], |w| &w.green.tufts), world.map_or(0, |w| w.green.rev), dt);
+        self.level.pages.walks = world.is_some();
         self.level.pages.fill(floor, eye, if world.is_none() { PAVES * pages::FAR } else { PAVES });
         self.gpu.send_pages(&mut self.level.pages);
         if let Some(slabs) = self.level.loose(world, floor, dt) { self.gpu.send_heaps(slabs); }

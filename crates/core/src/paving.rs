@@ -465,6 +465,8 @@ fn off(a: [i32; 2], b: [i32; 2], u: i32, v: i32) -> i64 {
     q[0] * q[0] + q[1] * q[1]
 }
 
+/// How many are thrown for a stone.
+const DICE: usize = 15;
 /// The rock of the quarry, `deep` grains down in it, looked up in what `bedded` says of all of it.
 fn rock(deep: i32) -> i32 {
     static ALL: std::sync::OnceLock<Vec<i8>> = std::sync::OnceLock::new();
@@ -509,11 +511,12 @@ fn board(b: &Bed, one: &One, u: i32, v: i32) -> Grain {
 }
 /// A grain of a face. How high it is comes of what was done to the stone: a joint all round, a rim worn round, corners off, a face
 /// dressed a little out of true with the strokes of the chisel in it, until feet have rubbed them off, and pits where the rock is soft.
-fn seen(b: &Bed, one: Option<&One>, u: i32, v: i32) -> Grain {
+/// `dice`: what was thrown for the whole stone, once for all its grains.
+fn seen(b: &Bed, one: Option<&One>, dice: &[u32; DICE], u: i32, v: i32) -> Grain {
     if let Some(o) = one { return board(b, o, u, v); }
     let of = Some((b.id, b.of));
     if b.beam && b.of == Stuff::Wood { return Grain { high: b.up as i8, tone: 0, of }; }
-    let die = |k: i32, n: i32| within(hash(b.id as i32, k, 0, 95), n);
+    let die = |k: i32, n: i32| within(dice[k as usize], n);
     match b.cut {
         Cut::Flat => {}
         // A moulding on both edges, and a joint where the next wedge begins.
@@ -646,9 +649,9 @@ fn page(all: &[Bed], x: i32, y: i32) -> Vec<Grain> {
     if all.is_empty() { return vec![]; }
     let mut out = vec![NOTHING; (TILE * TILE) as usize];
     let (a, c) = ([x, y].map(|t| t * TILE), [x, y].map(|t| (t + 1) * TILE));
-    for (b, one) in all.iter().map(|b| (b, b.one())) { for v in b.from[1].larger(a[1])..b.to[1].smaller(c[1]) { for u in b.from[0].larger(a[0])..b.to[0].smaller(c[0]) {
+    for (b, one) in all.iter().map(|b| (b, b.one())) { let dice = std::array::from_fn(|k| hash(b.id as i32, k as i32, 0, 95)); for v in b.from[1].larger(a[1])..b.to[1].smaller(c[1]) { for u in b.from[0].larger(a[0])..b.to[0].smaller(c[0]) {
         // What hangs lowest hides what lies on it.
-        let (g, there) = (seen(b, one.as_ref(), u, v), &mut out[((v - a[1]) * TILE + u - a[0]) as usize]);
+        let (g, there) = (seen(b, one.as_ref(), &dice, u, v), &mut out[((v - a[1]) * TILE + u - a[0]) as usize]);
         if g.high > there.high { *there = g; }
     } } }
     for g in &mut out { if *g == NOTHING { *g = GAP; } }

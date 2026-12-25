@@ -65,7 +65,7 @@ pub(crate) struct Burnt { pub much: u8, pub about: i32, pub far: i32 }
 
 /// The stones of an area as they lie, with room about them for as much as a grain takes light from. Its rows of tiles are laid one after the other, from
 /// where somebody stands outwards, and each is on the card as soon as it is done, that nobody stands on nothing.
-struct Look { roof: bool, area: Area, block: Block, all: Vec<Lies>, high: Vec<f32>, /// The tiles of each row that nobody has looked at yet.
+struct Look { roof: bool, area: Area, block: Block, all: Vec<Dot>, high: Vec<i16>, /// The tiles of each row that nobody has looked at yet.
     left: Vec<Vec<(i32, i32)>>, /// In which order the rows go, how many are done, and how many rows of grains of the next.
     order: Vec<usize>, rows: usize, grains: usize, /// Where feet go in the rooms it is of, so that it is worked out once.
     ways: HashMap<i16, Vec<Vec<[i32; 2]>>>, /// Out of doors, and its edge has not been carried on yet.
@@ -76,10 +76,15 @@ const STRIP: usize = 4;
 /// there long before he is.
 const NEAR: f32 = 20.;
 pub(crate) const FAR: usize = 8;
+/// In a run a room that nobody can look into is not laid before somebody is within so many tiles of it. One he can look into is, however far off it is.
+const BESIDE: f32 = 8.;
+/// How far one looks, and in how many directions.
+const LOOKS: i32 = 64;
+const WAYS: i32 = 256;
 const ROUND: usize = 5;
 /// How many tiles of flags one of open country takes as long as.
 const WILD: usize = 4;
-const NONE: f32 = f32::MIN;
+const NONE: i16 = i16::MIN;
 
 /// Whose a cell is: nobody's; a room's, with the free row and the free cells before it; just past a room; a beam's.
 #[derive(Clone, Copy, PartialEq)]
@@ -98,14 +103,39 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
     /// Ground that nobody laid, which comes before all else on the page.
     pub(crate) fields: crate::fields::Fields,
     /// Which have still to be looked at.
-    todo: Vec<(bool, Area)>, /// And what is being looked at.
+    todo: Vec<(bool, Area)>, /// Only what is in sight or close by is laid, for somebody walks about. Else all of it is, sooner or later.
+    pub walks: bool, /// Which tiles were in sight of where he has been, and in which tile he was last.
+    sight: Vec<bool>, stood: Option<(i32, i32)>, /// And what is being looked at.
     now: Option<Look>, /// Colour; then lean, height and glow. Row after row.
     pub sides: [Vec<[u8; 4]>; 2], /// What the card does not have yet, and all there is.
     pub fresh: Vec<Part>, pub all: Vec<Part> }
 
-fn of(g: &Grain, roof: bool) -> Lies {
-    let high = g.high as f32 / 4.;
-    match g.of { Some((_, s)) => Lies { of: match s { Stuff::Wood => Of::Wood, Stuff::Iron => Of::Iron, Stuff::Earth => Of::Earth, Stuff::Creeper => Of::Slime, _ => Of::Stone }, high, tone: g.tone as f32 / 4. - if roof && s == Stuff::Wood { OVERHEAD } else { 0. } }, None => Lies { of: if g.tone as i32 <= -DARK { Of::Dark } else { Of::Mortar }, high, tone: -0.6 + g.tone as f32 / 4. } }
+/// What a grain on the page may be, and how much lighter than its tone.
+const KINDS: [(Of, f32); 8] = [(Of::Stone, 0.), (Of::Wood, 0.), (Of::Iron, 0.), (Of::Earth, 0.), (Of::Slime, 0.), (Of::Dark, -0.6), (Of::Mortar, -0.6), (Of::Wood, -OVERHEAD)];
+/// One of those, and its tone and height in quarters.
+#[derive(Clone, Copy)]
+struct Dot { kind: u8, tone: i8, high: i8 }
+fn of(g: &Grain, roof: bool) -> Dot {
+    let kind = match g.of { Some((_, s)) => match s { Stuff::Wood => if roof { 7 } else { 1 }, Stuff::Iron => 2, Stuff::Earth => 3, Stuff::Creeper => 4, _ => 0 }, None => if g.tone as i32 <= -DARK { 5 } else { 6 } };
+    Dot { kind, tone: g.tone, high: g.high }
+}
+/// How a lean is written, and how much a grain leans for so many quarters that one side of it is higher than the other, each no more than 12 from its own.
+fn lean(k: f32) -> u8 { ((k * 16.).round() * 8. + 128.).clamp(0., 255.) as u8 }
+const STEEP: i32 = 12;
+struct Ink { shades: lay::Shades, leans: Vec<[u8; 2]> }
+fn ink() -> &'static Ink {
+    static ALL: std::sync::OnceLock<Ink> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        let side = 4 * STEEP + 1;
+        let leans = (0..side * side).map(|k| {
+            let (x, y) = (k % side - 2 * STEEP, k / side - 2 * STEEP);
+            let two = |d: i32| { let a = d.clamp(-STEEP, STEEP); (a as f32 / 4., (a - d) as f32 / 4.) };
+            let ((w, e), (s, n)) = (two(x), two(y));
+            let g = lay::seen(Lies { of: Of::Stone, high: 0., tone: 0. }, |i, j| match (i, j) { (-1, 0) => w, (1, 0) => e, (0, -1) => s, (0, 1) => n, _ => 0. });
+            [lean(g.normal[0]), lean(g.normal[1])]
+        }).collect();
+        Ink { shades: lay::Shades::new(&KINDS), leans }
+    })
 }
 
 impl Pages {
@@ -153,7 +183,6 @@ impl Pages {
         Some(y * ACROSS + x)
     }
     fn put(&mut self, (u, v): (usize, usize), g: &Laid) {
-        let lean = |k: f32| ((k * 16.).round() * 8. + 128.).clamp(0., 255.) as u8;
         self.sides[0][v * WIDE + u] = [g.rgb[0], g.rgb[1], g.rgb[2], 255];
         self.sides[1][v * WIDE + u] = [lean(g.normal[0]), lean(g.normal[1]), (g.out / GRAIN * 4. + LEVEL).round().clamp(0., 255.) as u8, (g.glow * 15.).round() as u8 * 17];
     }
@@ -172,7 +201,7 @@ impl Pages {
     pub fn follow(&mut self, f: &Floor, new: bool) {
         let mut now: Vec<Was> = (0..f.tiles.len()).map(|i| Was { ground: f.ground[i], ceil: f.ceil[i], open: f.tiles[i].open(), wall: f.walls.at(i as i32 % f.w, i as i32 / f.w).is_some(), tile: f.tiles[i] as u8, loose: None }).collect();
         for t in &f.things { if let Some(l) = gem_core::ground::loose(t) { now[f.idx(t.x, t.y)].loose = Some(l); } }
-        if new || now.len() != self.was.len() { *self = Pages { sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), beamed: self.beamed, most: self.most, fields: std::mem::take(&mut self.fields), ..Default::default() }; self.opens(f); }
+        if new || now.len() != self.was.len() { *self = Pages { sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), beamed: self.beamed, most: self.most, fields: std::mem::take(&mut self.fields), walks: self.walks, ..Default::default() }; self.opens(f); }
         let other: Vec<Area> = self.looks.iter().map(|(r, l)| (*r, Some(l))).chain(self.was_looks.keys().map(|r| (*r, self.looks.get(r)))).filter(|(r, l)| self.was_looks.get(r) != *l).map(|(r, _)| (false, r)).collect();
         self.was_looks.clone_from(&self.looks);
         if now == self.was && other.is_empty() { return; }
@@ -190,6 +219,7 @@ impl Pages {
         areas.sort_by_key(|(a, t)| (t[0].1 - t[t.len() - 1].1, *a));
         areas.retain(|(a, t)| self.was.is_empty() || self.tiles.get(a) != Some(t) || t.iter().any(|t| now[id(*t)] != self.was[id(*t)]));
         self.was = now;
+        self.stood = None;
         self.of.retain(|k, _| !areas.iter().any(|a| a.1.contains(&(k.1, k.2))));
         for roof in [false, true] { for (a, t) in &areas { self.place(f, roof, *a, t); } }
         let done: HashSet<Area> = areas.iter().map(|a| a.0).collect();
@@ -262,11 +292,17 @@ impl Pages {
     /// Looks at what is still to be looked at, the nearest first, until it was so many tiles or a little more, and says whether that was all.
     pub fn fill(&mut self, f: &Floor, eye: [f32; 2], tiles: usize) -> bool {
         let far = |b: &Block| { let off = |e: f32, from: i32, long: usize| (from as f32 - e).max(e - from as f32 - long as f32).max(0.); off(eye[0], b.from.0, b.size.0) + off(eye[1], b.from.1, b.size.1) };
-        let much = |b: &Block| if far(b) <= NEAR { tiles } else { (tiles / FAR).max(1) };
+        // Out of doors one sees over everything.
+        let walks = self.walks && !f.is_land();
+        if walks { self.looks_about(f, eye); }
+        let mut seen: HashSet<Area> = HashSet::new();
+        if walks { for a in self.todo.iter().map(|t| t.1).chain(self.now.as_ref().map(|l| l.area)) { if !seen.contains(&a) && self.tiles[&a].iter().any(|t| self.sight[(t.1 * f.w + t.0) as usize]) { seen.insert(a); } } }
+        // What is in sight may take all of a picture's time, and so may what holds that up.
+        let much = |a: &Area, b: &Block, all: &[(bool, Area)]| if if walks { seen.contains(a) || all.iter().any(|t| seen.contains(&t.1)) } else { far(b) <= NEAR } { tiles } else { (tiles / FAR).max(1) };
         let mut n = 0;
         while n < tiles {
             if let Some(mut l) = self.now.take() {
-                let most = much(&l.block);
+                let most = much(&l.area, &l.block, &self.todo);
                 if n < most { n += self.go_on(f, &mut l, most - n); }
                 if l.rows == l.order.len() { self.done(&l); continue; }
                 self.now = Some(l);
@@ -281,13 +317,33 @@ impl Pages {
                 continue;
             }
             // What is under one's feet goes before what is over one's head.
-            let first = |t: &(bool, Area)| far(&self.blocks[t]);
-            let Some(k) = (0..self.todo.len()).min_by(|a, b| first(&self.todo[*a]).total_cmp(&first(&self.todo[*b])).then(self.todo[*a].0.cmp(&self.todo[*b].0))) else { break };
-            if n >= much(&self.blocks[&self.todo[k]]) { break; }
+            let first = |t: &(bool, Area)| (walks && !seen.contains(&t.1), far(&self.blocks[t]));
+            let Some(k) = (0..self.todo.len()).filter(|k| { let (hid, far) = first(&self.todo[*k]); !hid || far <= BESIDE }).min_by(|a, b| { let (a, b) = (first(&self.todo[*a]), first(&self.todo[*b])); a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)) }.then(self.todo[*a].0.cmp(&self.todo[*b].0))) else { break };
+            if n >= much(&self.todo[k].1, &self.blocks[&self.todo[k]], &[]) { break; }
             let (roof, area) = self.todo.swap_remove(k);
             self.now = self.look(f, roof, area, eye[1]);
         }
         self.todo.is_empty() && self.now.is_none() && self.fields.done()
+    }
+    /// Notes which tiles one looks at from here and from a step to every side, as if every door stood open: so a room is there before its door is.
+    fn looks_about(&mut self, f: &Floor, eye: [f32; 2]) {
+        let own = (eye[0].floor() as i32, eye[1].floor() as i32);
+        if self.stood == Some(own) { return; }
+        self.stood = Some(own);
+        self.sight.resize(f.tiles.len(), false);
+        let clear = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w && y < f.h && { let i = (y * f.w + x) as usize; f.tiles[i].open() || f.flags[i] & gem_core::map::OPAQUE == 0 };
+        for (a, b) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+            if !clear(own.0 + a, own.1 + b) { continue; }
+            let from = ((own.0 + a) as f32 + 0.5, (own.1 + b) as f32 + 0.5);
+            for k in 0..WAYS {
+                let (s, c) = (k as f32 * std::f32::consts::TAU / WAYS as f32).sin_cos();
+                for step in 0..LOOKS * 2 {
+                    let (x, y) = ((from.0 + c * step as f32 * 0.5).floor() as i32, (from.1 + s * step as f32 * 0.5).floor() as i32);
+                    if !clear(x, y) { break; }
+                    self.sight[(y * f.w + x) as usize] = true;
+                }
+            }
+        }
     }
     fn look(&self, f: &Floor, roof: bool, area: Area, eye: f32) -> Option<Look> {
         let (block, tiles) = (self.blocks[&(roof, area)], &self.tiles[&area]);
@@ -333,7 +389,7 @@ impl Pages {
         for (k, g) in lay.seen(x, y).iter().enumerate() {
             let (u, v, g) = (a * N + k % N, b * N + k / N, of(g, l.roof));
             l.all[v * w + u] = g;
-            l.high[(v + ROUND) * (w + 2 * ROUND) + u + ROUND] = g.high;
+            l.high[(v + ROUND) * (w + 2 * ROUND) + u + ROUND] = g.high as i16;
         }
     }
     /// Out of doors nothing but earth ends it: what it is at its edge goes on a little below that.
@@ -349,7 +405,7 @@ impl Pages {
             for k in 0..(N * N) as i32 {
                 let (u, v) = (k % N as i32, k / N as i32);
                 let (s, t) = (a * N as i32 + from(i, u), b * N as i32 + from(j, v));
-                l.all[(b * N as i32 + v) as usize * w + (a * N as i32 + u) as usize] = l.all[t as usize * w + s as usize].clone();
+                l.all[(b * N as i32 + v) as usize * w + (a * N as i32 + u) as usize] = l.all[t as usize * w + s as usize];
             }
         } }
     }
@@ -358,12 +414,19 @@ impl Pages {
         let w = l.block.size.0 * N;
         let wide = w + 2 * ROUND;
         let (left, top) = (l.block.cell % ACROSS * N, l.block.cell / ACROSS * N);
+        let ink = ink();
         for v in from..from + STRIP { for u in 0..w {
             let g = l.all[v * w + u];
-            let at = (v + ROUND) * wide + u + ROUND;
-            // Up is north on a floor and on a roof. What is not there changes nothing.
-            let near = |i: i32, j: i32| { let k = l.high[(at as i32 - j * wide as i32 + i) as usize]; if k == NONE { g.high } else { k } };
-            self.put((left + u, top + v), &lay::seen(g, near));
+            let (at, own) = ((v + ROUND) * wide + u + ROUND, g.high as i32);
+            // How much higher another is. Up is north on a floor and on a roof. What is not there changes nothing.
+            let off = |k: usize| { let h = l.high[k]; if h == NONE { 0 } else { h as i32 - own } };
+            let (west, east, south, north) = (off(at - 1), off(at + 1), off(at + wide), off(at - wide));
+            let sunk: i32 = [west, east, south, north, off(at + 3 * wide - 3), off(at + 3 * wide + 3), off(at - 3 * wide - 3), off(at - 3 * wide + 3), off(at - 5 * wide)].iter().map(|d| (*d).clamp(-4, 24)).sum();
+            let steep = |a: i32, b: i32| a.clamp(-STEEP, STEEP) - b.clamp(-STEEP, STEEP) + 2 * STEEP;
+            let lean = ink.leans[(steep(south, north) * (4 * STEEP + 1) + steep(west, east)) as usize];
+            let (rgb, to) = (ink.shades.rgb(g.kind as usize, g.tone, g.high, sunk), (top + v) * WIDE + left + u);
+            self.sides[0][to] = [rgb[0], rgb[1], rgb[2], 255];
+            self.sides[1][to] = [lean[0], lean[1], (own + LEVEL as i32).clamp(0, 255) as u8, 0];
         } }
     }
     /// Past its edge a page goes on as it is there: at both ends of a row, and above the first and under the last.
@@ -530,6 +593,22 @@ mod tests {
             assert_eq!(a.is_some(), b.is_some(), "{roof} {x} {y}");
             if let (Some(a), Some(b)) = (a, b) { for k in 0..2 { assert!(cell(&kept.pages, k, a) == cell(&new, k, b), "{roof} {x} {y}"); } }
         } } }
+    }
+    /// Whoever walks about finds all laid that he can look at, and what he cannot is not worked at before he comes near.
+    #[test]
+    fn what_is_in_sight_is_laid_and_what_is_far_waits() {
+        let f = Floor::generate(26, 3, Options::default());
+        let mut p = Pages { most: TALL, walks: true, ..Default::default() };
+        p.follow(&f, true);
+        let all = p.todo.len();
+        let laid = |p: &Pages, roof: bool, x: i32, y: i32| p.at(roof, x, y).is_none_or(|c| { let c = c.cell as usize; p.sides[0][c / ACROSS * N * WIDE + c % ACROSS * N][3] == 255 });
+        for r in &f.rooms {
+            let eye = [r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.];
+            if !f.tiles[f.idx(eye[0], eye[1])].open() { continue; }
+            for _ in 0..1000 { p.fill(&f, eye, 64); }
+            for y in 0..f.h { for x in 0..f.w { if gem_core::nav::clear(&f, eye[0], eye[1], x as f32 + 0.5, y as f32 + 0.5, false) { assert!(laid(&p, false, x, y) && laid(&p, true, x, y), "{x} {y} from {eye:?}"); } } }
+            if r.id == 0 { assert!(p.todo.len() * 2 > all, "{} of {all} wait", p.todo.len()); }
+        }
     }
     /// The page has room for every floor, and no picture waits long for a room.
     #[test]

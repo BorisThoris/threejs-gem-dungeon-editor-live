@@ -357,6 +357,28 @@ pub fn seen(g: Lies, near: impl Fn(i32, i32) -> f32) -> Laid {
     let (step, normal) = lit(&b, Deep::Face, near, Sky::Real);
     Laid { of: g.of, stone: 0, rgb: hue(g.of, Deep::Face, step), normal, out: g.high * GRAIN, glow: g.of.glow() }
 }
+/// The same as `seen` for whoever has whole pages of grains, all heights and tones in quarters: what each kind of them comes to is worked out once.
+pub struct Shades { base: Vec<f32>, rgb: Vec<[u8; 3]>, last: Vec<i32>, sunk: [f32; 256], lift: [f32; 256] }
+/// Half steps in the longest ramp there may be.
+const HALVES: usize = 64;
+impl Shades {
+    /// `kinds`: of what a grain is, and by how much it is lighter than its tone says.
+    pub fn new(kinds: &[(Of, f32)]) -> Shades {
+        let last: Vec<i32> = kinds.iter().map(|k| k.0.mat(Deep::Face).ramp.len() as i32 * 2 - 2).collect();
+        Shades {
+            base: kinds.iter().flat_map(|(of, more)| (0..256).map(move |t| (t - 128) as f32 / 4. + more + of.mat(Deep::Face).bias + 1.5)).collect(),
+            rgb: kinds.iter().zip(&last).flat_map(|((of, _), last)| (0..HALVES as i32).map(move |s| hue(*of, Deep::Face, s.smaller(*last)))).collect(),
+            last, sunk: std::array::from_fn(|k| (k as i32 - 36) as f32 / 4. / 9. * 0.45), lift: std::array::from_fn(|k| ((k as i32 - 128) as f32 / 4.).smaller(10.) * 0.02),
+        }
+    }
+    /// `sunk`: how much higher the nine about it are, each by no less than -4 and no more than 24, all together.
+    pub fn rgb(&self, kind: usize, tone: i8, high: i8, sunk: i32) -> [u8; 3] {
+        let light = (self.base[kind * 256 + (tone as i32 + 128) as usize] - self.sunk[(sunk + 36) as usize] + self.lift[(high as i32 + 128) as usize]) * 2.;
+        // To the nearest. Below nothing it is the darkest anyway.
+        let down = light as i32;
+        self.rgb[kind * HALVES + (down + (light - down as f32 >= 0.5) as i32).clamp(0, self.last[kind]) as usize]
+    }
+}
 /// A squared beam `half` as wide as that is twice: the grain `along` it and `d` across from its middle. `id`: out of which tree.
 pub fn beam(along: i32, d: f32, half: f32, id: i32) -> Lies { let b = looks::beam(along, d, half, 0., id); Lies { of: Of::Oak, high: b.high, tone: b.tone } }
 
@@ -364,6 +386,17 @@ pub fn beam(along: i32, d: f32, half: f32, id: i32) -> Lies { let b = looks::bea
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_page_is_shaded_as_its_grains_are_one_by_one() {
+        let kinds = [(Of::Stone, 0.), (Of::Earth, 0.), (Of::Iron, 0.), (Of::Slime, 0.), (Of::Dark, -0.6), (Of::Mortar, -0.6), (Of::Wood, -0.6)];
+        let all = Shades::new(&kinds);
+        for (k, (of, more)) in kinds.iter().enumerate() { for tone in -60..60 { for high in [-128, -20, -1, 0, 3, 39, 41, 127] { for off in -6..30 {
+            let g = Lies { of: *of, tone: tone as f32 / 4. + more, high: high as f32 / 4. };
+            // Only the five that are not next to it, so that it does not lean.
+            let one = seen(g, |i, j| g.high + if i.abs() + j.abs() > 1 { off as f32 / 4. } else { 0. });
+            assert_eq!(one.rgb, all.rgb(k, tone as i8, high as i8, 5 * off.clamp(-4, 24)), "{of:?} {tone} {high} {off}");
+        } } } }
+    }
     #[test]
     fn a_joint_lies_on_every_border_of_a_course() {
         for deep in [Deep::Face, Deep::Body] { for v in 0..ROUND { for u in 0..ROUND {
