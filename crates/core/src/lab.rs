@@ -152,6 +152,8 @@ impl World {
     pub fn lab_break(&mut self, i: usize) { self.smash(i); }
     /// What Use does with a part of a machine, from anywhere.
     pub fn lab_uses(&mut self, i: usize) { self.machine_used(i); }
+    /// Takes up what lies there, from anywhere.
+    pub fn lab_takes(&mut self, id: u32) { self.take_up(id); }
     /// These places of a thing are cut out of it.
     pub fn lab_lacks(&mut self, i: usize, of: impl Fn(usize) -> bool) { let mut p = self.unprop(i); let f = crate::props::stance(&self.floor.things[i]).expect("furniture").0; for (k, s) in gem_matter::plan(f).slots.iter().enumerate() { if of(k) { p.body.drop(s, k); } } self.props.push(p); }
     /// The roof over the room there has rotted: it bears that share of what it was built to.

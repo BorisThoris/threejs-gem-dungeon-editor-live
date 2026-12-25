@@ -33,6 +33,7 @@ pub const READY: u8 = 2;
 pub const SLIPS: u8 = 4;
 
 /// What Use says of each part.
+const TAKE_DOWN: &str = "Take it off the wall";
 const TAKE_OUT: &str = "Take the darts out of it";
 pub(crate) const LAY_IN: &str = "Lay a dart in it";
 const WIND: &str = "Wind the weight up";
@@ -389,7 +390,7 @@ impl World {
                 ThingKind::Wallbow | ThingKind::Sluice | ThingKind::Bars | ThingKind::Sinker | ThingKind::Cleat | ThingKind::Chime | ThingKind::Pipe => return (!t.gone).then_some(t.id),
                 // A pan has another count of what it is.
                 ThingKind::Scale if !t.gone => t = self.pulls(t)?,
-                ThingKind::Dart | ThingKind::Line | ThingKind::Lever | ThingKind::Spikes if !t.gone && t.state != DEAD => t = self.pulls(t)?,
+                ThingKind::Dart | ThingKind::Line | ThingKind::Lever | ThingKind::Spikes | ThingKind::Snare if !t.gone && t.state != DEAD => t = self.pulls(t)?,
                 _ => return None,
             }
         }
@@ -446,9 +447,13 @@ impl World {
     }
 
     // ------------------------------------------------------------ the bow
-    fn sinker_of(&self, bow: usize) -> Option<usize> { self.floor.things.get(bow + 1).filter(|t| t.kind == ThingKind::Sinker && t.n == bow as i32 + 2 && !t.gone).map(|t| t.id) }
+    pub(crate) fn sinker_of(&self, bow: usize) -> Option<usize> {
+        let its = |t: &&Thing| t.kind == ThingKind::Sinker && t.n == bow as i32 + 2 && !t.gone;
+        // Beside the bow in the list as well, unless somebody has hung it there.
+        self.floor.things.get(bow + 1).filter(its).or_else(|| self.floor.things.iter().find(its)).map(|t| t.id)
+    }
     /// The plate or the lever that is down and pulls at it.
-    pub(crate) fn latch_pulled(&self, bow: usize) -> Option<usize> { self.floor.things.iter().find(|p| p.kind == ThingKind::Dart && p.state == 1 && !p.gone && self.pull_ends(p.id) == Some(bow)).map(|p| p.id).or_else(|| self.lever_pulls(bow)) }
+    pub(crate) fn latch_pulled(&self, bow: usize) -> Option<usize> { self.floor.things.iter().find(|p| matches!(p.kind, ThingKind::Dart | ThingKind::Snare) && p.state == 1 && !p.gone && self.pull_ends(p.id) == Some(bow)).map(|p| p.id).or_else(|| self.lever_pulls(bow)) }
     /// Whether the dart of a plate is about to come: its bow's latch is slipping.
     pub(crate) fn plate_slips(&self, plate: usize) -> bool { self.pull_ends(plate).is_some_and(|b| self.floor.things[b].state == SLIPS) }
     /// Whether there is any way left for the weight to go, and enough of it to draw a bow.
@@ -517,8 +522,13 @@ impl World {
         match t.kind {
             // Whoever has only just emptied it does not mean to fill it: that takes a dart in the hand.
             ThingKind::Wallbow if t.v < QUIVER && self.dart_at_hand(t).is_some_and(|d| d.is_none() || t.v == 0) => Some(LAY_IN),
+            // What is in the pouch makes a dart as well.
+            ThingKind::Wallbow if t.v == 0 && self.has_a_dart() => Some(LAY_IN),
+            // With nothing to draw it, it is safe to take in the hands.
+            ThingKind::Wallbow if t.state == SLACK && self.weight_draws(t.id).is_none() => Some(TAKE_DOWN),
             ThingKind::Wallbow if t.v > 0 => Some(TAKE_OUT),
             ThingKind::Sinker if t.t > 0. => Some(WIND),
+            ThingKind::Sinker => Some(TAKE_DOWN),
             ThingKind::Chime => Some(RING),
             ThingKind::Pipe => self.pipe_line(t),
             ThingKind::Cleat if self.lamp_of(t.id).is_some() => Some(LETS_GO),
@@ -538,11 +548,12 @@ impl World {
             Some(LAY_IN) => {
                 // Whatever is in the hand, and then as many of those that lie there as go in.
                 while self.floor.things[i].v < QUIVER {
-                    match self.dart_at_hand(&t) { Some(Some(id)) => self.lost.retain(|l| l.id != id), Some(None) => { self.unhands(); } None => break }
+                    match self.dart_at_hand(&t) { Some(Some(id)) => self.lost.retain(|l| l.id != id), Some(None) => { self.unhands(); } None if self.has_a_dart() => self.spends_a_dart(), None => break }
                     self.floor.things[i].v += 1;
                 }
                 self.emit(Ev::BowDraws, t.x, t.y, 1.);
             }
+            Some(TAKE_DOWN) => self.takes_down(i),
             Some(TAKE_OUT) => { self.bow_spills(i); self.emit(Ev::BowDraws, t.x, t.y, 1.); }
             Some(WIND) => {
                 self.floor.things[i].t = (t.t - 1. / WINDS).max(0.);

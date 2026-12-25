@@ -77,7 +77,8 @@ impl Piece {
         let pick = |k: f32| head.get(((head.len() as f32 - 1.) * k).max(0.) as usize).copied().unwrap_or(1.);
         let ends = (pick(0.03), pick(1.));
         let haft = of.iter().filter(|i| fibrous(body.skin[**i].stuff)).count() * 10 > of.len();
-        let fist = if iron > BARE { (PALM / long).min(0.3) } else if haft { ends.0 * HAFT_AT } else { ends.0 * HILT_AT };
+        // What was made to be hung has no end to hold it by, and is carried by its middle.
+        let fist = if hangs(figure) { of.iter().map(|i| at[*i]).sum::<f32>() / of.len() as f32 } else if iron > BARE { (PALM / long).min(0.3) } else if haft { ends.0 * HAFT_AT } else { ends.0 * HILT_AT };
         // Its flat is the way it stands out furthest from its length.
         let off = |s: V| { let r = s - butt; r - d * r.dot(d) };
         let mid = mean(&mut spots.iter().map(|s| off(*s)));
@@ -94,7 +95,11 @@ impl Piece {
         for i in &of { if iron == 0. || turns(body.skin[*i].stuff) { n[body.skin[*i].stuff as usize] += mass(*i); } }
         let stuff = Stuff::ALL.into_iter().max_by(|a, b| n[*a as usize].total_cmp(&n[*b as usize])).unwrap_or(Stuff::Iron);
         let like = if thrust { Weapon::Spear } else if haft && iron > 0. { Weapon::Axe } else { Weapon::Sword };
-        let (name, blurb) = words(iron, haft, ends, long, k, thrust);
+        let (name, blurb) = match figure {
+            Figure::Wallbow => ("A bow off a wall", "It wants a wall again, a weight beside it, and a wire in its row."),
+            Figure::Sinker => ("A weight on its wheel", "It draws a bow, if it hangs beside one."),
+            _ => words(iron, haft, ends, long, k, thrust),
+        };
         let pace = swings.max(LIGHTEST).powf(PACE);
         let is = WeaponInfo {
             name, blurb, price: 0, balls: 0, noise: Weapon::Sword.info().noise,
@@ -159,8 +164,10 @@ pub(crate) fn firm(b: &Body) -> bool { b.skin.iter().filter(|s| s.held && s.stuf
 fn worth(b: &Body) -> f32 { b.skin.iter().filter(|s| s.held).map(|s| s.worth).sum() }
 /// Whether that is a weapon and nothing besides, with nobody drawn at the end of it.
 pub(crate) fn only_arms(f: Figure) -> bool { matches!(f, Figure::WSword | Figure::WSpear | Figure::WAxe | Figure::WPick) }
+/// Whether it is a part of a machine that was made to be hung.
+fn hangs(f: Figure) -> bool { matches!(f, Figure::Wallbow | Figure::Sinker) }
 /// Whether what lies there as this figure can be a weapon at all: a creature's, by what it holds, or one that is nothing else.
-pub(crate) fn holdable(f: Figure) -> bool { !gem_matter::bulky(f) && f != Figure::Shield && (gem_matter::wields(f) || only_arms(f)) }
+pub(crate) fn holdable(f: Figure) -> bool { !gem_matter::bulky(f) && f != Figure::Shield && (gem_matter::wields(f) || only_arms(f) || hangs(f)) }
 /// Whether that is all there is of it here, and no arm is still at the end of it.
 pub(crate) fn apart(f: Figure, b: &Body) -> bool { !gem_matter::wields(f) || plan(f).slots.iter().zip(&b.skin).all(|(s, k)| !k.held || s.zone == Zone::Held) }
 
@@ -233,7 +240,11 @@ impl World {
         // It leaves the floor only for a hand.
         let Some(piece) = Piece::of(figure, body) else { return };
         self.lost.swap_remove(k);
-        self.lays_found(Some(at));
+        self.into_hand(piece, wear, Some(at));
+    }
+    /// What was found before it is laid there, or before the player.
+    pub(crate) fn into_hand(&mut self, piece: Piece, wear: Wear, at: Option<(f32, f32)>) {
+        self.lays_found(at);
         let (x, y, n) = (self.player.x, self.player.y, piece.body.left);
         self.say(format!("{}. {}", piece.is.name, piece.is.blurb));
         self.player.gear.wear_on_found(wear);

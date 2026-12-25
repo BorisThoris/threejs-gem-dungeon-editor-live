@@ -515,6 +515,11 @@ does, faster at the bottom, less and less, and hangs still at the end. It cuts w
 **A pipe with a valve** (`pipes.rs`) has oil or water behind it, so much and no more. A chain lifts its flap for as long as something pulls,
 and a hand on the valve shuts it for good or leaves it open. Torn off its wall it gives up all that is left at once.
 
+**A trap can be carried off** (`hangs.rs`). A weight that is wound up and a bow that is slack come off the wall into the hand as the bodies
+they are, notches and all, and hang again on any wall that bears them, the weight beside the bow. Darts are laid in out of what is in the
+pouch. A wire snare that is laid in the row of a bow without a chain is chained to its latch: it holds nobody then, but every time somebody goes through it,
+whoever that is, the bow lets go.
+
 **Beams bear.** A joist, beam or rib that is burnt, hewn or laden through breaks, and only the slabs it bore come down, after the usual warning. A pick aimed up meets the joist before the slab. (`core/src/beams.rs`)
 
 **Floors and roofs are laid, not painted.** In rooms and passages of stone every flag, slab, rib, joist and boss is a stone or a beam of its own (`core/paving.rs`, `beams.rs`): its size, how deep it was sunk, how much of it

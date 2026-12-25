@@ -1064,6 +1064,7 @@ impl World {
             }
         }
         // A weapon on the floor stands behind all that, unless it is what one looks down at.
+        if let Some(p) = self.hang_line() { let d = (p.x - x).hypot(p.y - y); offer(d - 0.6, Target::Wall, p.text, p.x, p.y, true); }
         let piece = self.offers_piece();
         if let Some((d, true, id, p)) = &piece { offer(*d, Target::Piece(*id), p.text.clone(), p.x, p.y, true); }
         // Whatever a wound can be bound with comes after everything else there is to do here.
@@ -1203,7 +1204,7 @@ impl World {
 
     fn use_target(&mut self, what: Target) {
         use ThingKind::*;
-        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Wound(t) => return self.treat(t), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
+        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Wound(t) => return self.treat(t), Target::Wall => return self.hangs_it(), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
         let t = self.floor.things[i].clone();
         let (x, y) = (t.x, t.y);
         match t.kind {
@@ -1468,7 +1469,7 @@ impl World {
             Item::Echoes => self.lure_far(ECHO_S * charge.scale()),
             Item::Banish => { self.rouse(-3. * charge.scale()); self.banish_warden(); }
             Item::Avarice => { let n = match charge { Charge::Blessed => 3, Charge::Plain => 2, Charge::Cursed => 1 }; self.player.gems += n; self.stats.taken += n; self.emit(Ev::Gem, x, y, n as f32); self.rouse(2.); }
-            Item::Snare => { let id = self.lay(ThingKind::Snare); self.emit(Ev::SnareSet, x, y, id as f32); }
+            Item::Snare => { let id = self.lay(ThingKind::Snare); self.emit(Ev::SnareSet, x, y, id as f32); if self.wire_pulls(id) { self.say("The wire runs to the bow."); } }
             Item::Rattle => { self.set_down(ThingKind::Rattle, x, y, self.player.room.max(0) as usize); self.emit(Ev::Rattle, x, y, 0.); self.noise(x, y, noise::RATTLE, false); self.rouse(1.); }
             Item::Wardstone => {
                 self.lay(ThingKind::Ward);
@@ -1576,6 +1577,7 @@ impl World {
                     if t.t <= 0. { t.gone = true; self.boom(x, y); }
                     else if (was * 2.).floor() != (t.t * 2.).floor() { let n = t.t; self.emit(Ev::BombTick, x, y, n); }
                 }
+                Snare if self.pull_ends(i).is_some() => self.wire_step(i),
                 Snare => {
                     let caught = self.mobs.iter().position(|m| m.grounded() && !crate::appetite::small(m.kind) && (m.x - x).hypot(m.y - y) < 0.7 && self.mob_treads(m, x, y));
                     if let Some(k) = caught {
@@ -1837,7 +1839,8 @@ pub(crate) enum Target { Thing(usize), Door(usize), /// By id, in `lost`.
     Wound(crate::wounds::Treatment), /// One of those above, by id.
     Folk(u32), /// By id, in `lost`.
     Piece(u32), /// Fills the lantern with what is underfoot.
-    Scoop }
+    Scoop, /// Hangs on it what is in the hand.
+    Wall }
 #[derive(Clone, Copy)]
 enum Service { Name(Item), Lift(Item), Mend(&'static str),
     Powder(crate::passage::Powder) }
