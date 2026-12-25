@@ -189,7 +189,7 @@ mod tests {
             let day = sky::day(hour, 0.1);
             // Out through the gate, down the middle.
             let ends: Vec<f32> = (0..140).map(|k| seen(&f, Some(&day), 0., &[lantern(56., 40. + k as f32 * 0.1)], 0)).collect();
-            let leaps: Vec<(f32, f32, f32)> = ends.windows(2).enumerate().filter(|(_, w)| (w[1] - w[0]).abs() > 0.08).map(|(k, w)| (40. + k as f32 * 0.1, w[0], w[1])).collect();
+            let leaps: Vec<(f32, f32, f32)> = ends.windows(2).enumerate().filter(|(_, w)| (w[1] - w[0]).abs() > w[0] / 5.).map(|(k, w)| (40. + k as f32 * 0.1, w[0], w[1])).collect();
             println!("{hour}: {:?}, leaps {leaps:?}", ends.iter().map(|e| (e * 100.) as i32).collect::<Vec<_>>());
             assert!(leaps.len() <= 2, "{hour}: {leaps:?}");
         }
