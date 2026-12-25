@@ -5,6 +5,7 @@ use crate::draw::*;
 use crate::hud::PadButton;
 use crate::icons::Icon;
 use crate::sheet::Nine;
+use crate::SHOP;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum PadKind { /// And whatever says nothing about itself: most pads are lettered so.
@@ -54,15 +55,16 @@ fn shape(b: PadButton) -> Option<([&'static str; 5], Color)> {
 /// One button, at most 12 tall. Returns its width, which is `pad_width` on every pad.
 pub fn pad_glyph(pen: &mut Pen, x: f32, y: f32, b: PadButton) -> f32 {
     use PadButton::*;
-    let label = pen.pad.label(b);
+    let pad = if SHOP { pen.pad } else { PadKind::Xbox };
+    let label = pad.label(b);
     match b {
         A | B | X | Y | LeftStick | RightStick => {
             pen.icon(Icon::PadFace, x, y);
             if let Some(l) = label {
                 // In the colours of the letters where the make has any.
-                let c = match (l, pen.pad, b) { (_, PadKind::Nintendo | PadKind::Deck, _) | (_, _, LeftStick | RightStick) => WHITE, ("A", ..) => [140, 214, 104, 255], ("B", ..) => [244, 112, 98, 255], ("X", ..) => [120, 184, 250, 255], _ => [250, 212, 96, 255] };
+                let c = match (l, pad, b) { (_, PadKind::Nintendo | PadKind::Deck, _) | (_, _, LeftStick | RightStick) => WHITE, ("A", ..) => [140, 214, 104, 255], ("B", ..) => [244, 112, 98, 255], ("X", ..) => [120, 184, 250, 255], _ => [250, 212, 96, 255] };
                 pen.text(x + 3., y + 2., l, c, On::Bare);
-            } else if let Some((rows, c)) = shape(b) {
+            } else if SHOP && let Some((rows, c)) = shape(b) {
                 for (j, row) in rows.iter().enumerate() { for (i, p) in row.bytes().enumerate() { if p == b'#' { pen.rect(r(x + 3. + i as f32, y + 3. + j as f32, 1., 1.), c); } } }
             }
         }

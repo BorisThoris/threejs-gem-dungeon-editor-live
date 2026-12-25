@@ -19,7 +19,7 @@ pub fn day(seconds: u64) -> u32 { (seconds / DAY) as u32 }
 /// What is dug that day, and who goes down.
 pub fn of(day: u32) -> (u32, Delver) {
     let mut dice = Rng::named(day, "the dungeon of the day");
-    (dice.next() % 1_000_000, *dice.pick(&Delver::ALL))
+    (dice.next() % 1_000_000, *dice.pick(Delver::ALL))
 }
 /// Year, month and day of the month.
 pub fn date(day: u32) -> (u32, u32, u32) {

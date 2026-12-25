@@ -144,7 +144,7 @@ impl Ui {
         let mut labels: Vec<(&str, Action)> = vec![];
         if won { labels.push(("Go round again", Action::ContinueCycle)); }
         // With friends another run is one for all who are here.
-        labels.push((if self.friends.mates.len() > 1 { "Again together" } else { "New run" }, Action::Start { delver: w.delver, seed: None }));
+        labels.push((if crate::SHOP && self.friends.mates.len() > 1 { "Again together" } else { "New run" }, Action::Start { delver: w.delver, seed: None }));
         labels.push(("Same seed", Action::Start { delver: w.delver, seed: Some(w.seed) }));
         labels.push(("Title", Action::Quit));
         let n = labels.len();

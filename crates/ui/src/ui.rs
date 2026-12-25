@@ -178,14 +178,14 @@ impl Ui {
             Screen::Floor => self.floor_card(ctx, settings, &mut pen),
             Screen::Cross => self.crossroads(ctx, &mut pen, &mut acts),
             Screen::End => self.ending(ctx, &mut pen, &mut acts),
-            Screen::Guests => self.guests_page(ctx, &mut pen, &mut acts),
-            Screen::Today => self.today_page(ctx, &mut pen, &mut acts),
-            Screen::Which => self.which(ctx, &mut pen, &mut acts),
-            // A page in a browser has no way there, and what nobody can reach is left out of it.
-            Screen::Address => if cfg!(not(target_arch = "wasm32")) { self.address(ctx, &mut pen, &mut acts); },
-            Screen::Friends => if cfg!(not(target_arch = "wasm32")) { self.friends_page(ctx, &mut pen, &mut acts); },
+            Screen::Guests if SHOP => self.guests_page(ctx, &mut pen, &mut acts),
+            Screen::Today if SHOP => self.today_page(ctx, &mut pen, &mut acts),
+            Screen::Which if SHOP => self.which(ctx, &mut pen, &mut acts),
+            Screen::Address if SHOP => self.address(ctx, &mut pen, &mut acts),
+            Screen::Friends if SHOP => self.friends_page(ctx, &mut pen, &mut acts),
+            Screen::Guests | Screen::Today | Screen::Which | Screen::Address | Screen::Friends => {}
         }
-        if cfg!(not(target_arch = "wasm32")) { self.friends_wait(ctx, &mut pen); }
+        if SHOP { self.friends_wait(ctx, &mut pen); }
         if self.black > 0. { pen.rect(r(0., 0., ctx.w, ctx.h), fade(INK, smooth(self.black))); }
         pen.layer();
         self.draw_toasts(ctx, &mut pen);

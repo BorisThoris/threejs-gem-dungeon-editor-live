@@ -373,7 +373,7 @@ impl Game {
         if ended && !self.over {
             for d in self.records.finish(w) { self.asks.push(Ask::Deed(d)); self.ui.say(&format!("Deed done: {}", d.info().0)); }
             let out = (w.phase == Phase::Won).then_some(w.player.gems);
-            if let (Some(day), Some(gems)) = (self.day, out) && let Some(t) = self.tape().map(|t| t.to_text()) { self.asks.push(Ask::Score { day, gems, tape: t }); }
+            if gem_ui::SHOP && let (Some(day), Some(gems)) = (self.day, out) && let Some(t) = self.tape().map(|t| t.to_text()) { self.asks.push(Ask::Score { day, gems, tape: t }); }
             self.store.put("records", &self.records.to_text());
         }
         self.over = ended;
