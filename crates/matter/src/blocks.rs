@@ -10,6 +10,8 @@ use crate::Stuff;
 
 /// Quarters to a grain, in which all measures are.
 pub const PART: i32 = 4;
+/// Whoever lays one in a bed has cut it to fit: it is no more than so much short of what is there for it, however far one lying loose may be off.
+pub const SNUG: i32 = 6;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Sort { Brick, Tile, Flag, Board, Beam, Step, Drum, Stump, Boulder, Cobble }
@@ -49,7 +51,7 @@ impl Sort {
         let own = hash(at[0], at[1], at[2], seed ^ (self as u32) << 27);
         let (row, die) = (self.row(), |k: i32, n: i32| die(own, k, n));
         // Never as it is written: a little more or a little less.
-        let off = |k: usize| 1 + die(k as i32, row.strays[k]);
+        let off = |k: usize| 1 + die(k as i32, if room.is_some() { row.strays[k].min(SNUG) } else { row.strays[k] });
         let size = [0, 1, 2].map(|k| match room { Some(r) => (r[k] - row.joint - off(k) + 1).max(PART.min(r[k])), None => if die(3 + k as i32, 2) == 0 { row.size[k] + off(k) } else { row.size[k] - off(k) } });
         // As much off a small one as looks right on it.
         let most = row.corner.min(size[0].min(size[1]) / 3);
@@ -190,6 +192,15 @@ mod tests {
             assert_eq!(s.one(3, [5, 6, 7], None), s.one(3, [5, 6, 7], None));
             assert!(s.one(3, [5, 6, 7], None) != s.one(4, [5, 6, 7], None) && s.one(3, [5, 6, 7], None) != s.one(3, [5, 7, 7], None));
         }
+    }
+    #[test]
+    fn one_in_a_bed_fits_it() {
+        for s in Sort::ALL { for n in 0..500 {
+            let (row, own) = (s.row(), hash(n, 1, 0, 9));
+            let room = row.size.map(|k| k + (own % 9) as i32);
+            let one = s.one(7, [n, 0, 0], Some(room));
+            for k in 0..3 { let less = room[k] - one.size[k]; assert!(less >= row.joint && less < row.joint + SNUG, "{one:?} in {room:?}"); }
+        } }
     }
     #[test]
     fn each_is_one_whole_thing_of_grains() {
