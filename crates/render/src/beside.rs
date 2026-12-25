@@ -13,7 +13,7 @@ use gem_core::nav::clear;
 
 /// How many times what is there already a light has to add at a place for its end to be no nearer: in the dark, and under the sky in full
 /// day, when eyes have narrowed. Where it adds a quarter of that its end is half as far off as the place.
-const SHOWS: [f32; 2] = [0.02, 3.];
+const SHOWS: [f32; 2] = [0.02, 0.8];
 /// From this share of its end on a light runs out: `ends` in reach.wgsl.
 const SOFT: f32 = 0.65;
 /// As far as anybody looks, in reaches of the light. From there on nothing of it is taken away.
