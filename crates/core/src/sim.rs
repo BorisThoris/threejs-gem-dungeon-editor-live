@@ -1753,7 +1753,7 @@ impl World {
         if self.time < a.from { return; }
         a.angle += ARENA_SPIN * DT;
         self.each(|w| {
-            let Some(a) = w.arena.clone() else { return };
+            let Some(a) = w.arena.clone().filter(|a| w.arms_reach(a.room)) else { return };
             let (dx, dy) = (w.player.x - a.x, w.player.y - a.y);
             let d = dx.hypot(dy);
             let hit = d > a.inner && d < a.outer && (0..a.arms).any(|k| {

@@ -15,6 +15,8 @@ impl Mate {
         let i = self.bot.play(w);
         let p = &w.player;
         if w.seats() < 2 || w.phase != Phase::Play || !p.stands() { return i; }
+        // Where the grates are down, or the Crown Warden stands, one has enough to do.
+        if w.boss.is_some() || w.arena.as_ref().is_some_and(|a| a.room == p.room) { return i; }
         let far = |x: f32, y: f32| (p.x - x).hypot(p.y - y);
         let others = || w.everybody().filter(|(k, _)| *k != w.seated());
         let lies = others().filter(|(_, o)| !o.stands() && (p.gems > 0 || p.lives > 1)).min_by(|a, b| far(a.1.x, a.1.y).total_cmp(&far(b.1.x, b.1.y))).map(|(_, o)| (o.x, o.y));

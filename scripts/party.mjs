@@ -84,7 +84,7 @@ pub mod party {
   { file: 'sim.rs', fn: 'steps', find: 'self.things();', put: '$&\n        self.sits_back();' },
   { file: 'sim.rs', fn: 'memory', find: 'let room = self.player.room;', put: 'let room = self.memory.as_ref().map(|m| m.room).filter(|r| self.anybody(|p| p.room == *r)).unwrap_or(self.player.room);' },
   { file: 'sim.rs', fn: 'boom', from: 'if hits(self, self.player.x, self.player.y)' },
-  { file: 'sim.rs', fn: 'arena', from: 'let (dx, dy) = (self.player.x - a.x', to: 'if hit {', head: 'let Some(a) = w.arena.clone() else { return };' },
+  { file: 'sim.rs', fn: 'arena', from: 'let (dx, dy) = (self.player.x - a.x', to: 'if hit {', head: 'let Some(a) = w.arena.clone().filter(|a| w.arms_reach(a.room)) else { return };' },
   { file: 'sim.rs', fn: 'far_room', find: '        let (px, py) = (self.player.x, self.player.y);\n', put: '' },
   { file: 'sim.rs', fn: 'far_room', find: '(((r.x + r.w / 2) as f32 - px).abs() + ((r.y + r.h / 2) as f32 - py).abs()) as i32', put: 'self.party_far((r.x + r.w / 2) as f32, (r.y + r.h / 2) as f32) as i32' },
   { file: 'traps.rs', fn: 'trap_bites', unless: 'self.each(', find: 'let (px, py) = (self.player.x, self.player.y);\n        let mut bit = false;', put: 'let mut bit = false;\n        let (px, py) = (self.player.x, self.player.y);' },

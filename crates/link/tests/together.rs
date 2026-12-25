@@ -38,10 +38,10 @@ fn two_machines_have_one_dungeon_and_a_third_comes_into_it() {
     let all: Vec<_> = r.all.iter().map(|m| (m.s.at(), m.world.as_ref().unwrap().sums())).collect();
     assert!(all.iter().all(|a| *a == all[0]), "{all:?}");
     assert_eq!(r.all[2].world.as_ref().unwrap().world().seats(), 3);
-    // A grain out of place in one of them is found and mended.
-    r.all[1].world.as_mut().unwrap().world_mut().player.x += 0.01;
+    // One lamp that is not as full as on the other machines is found and mended.
+    r.all[1].world.as_mut().unwrap().world_mut().player.oil *= 0.5;
     run(&mut r, &mut bots, 12.);
-    assert!(r.all[0].was_told(&Told::Mended(1)), "{:?}", r.all[0].told);
+    assert!(r.all[0].was_told(&Told::Mended(1)), "{:?}, {:?}", r.all[0].told, r.all[1].told);
 }
 
 #[test]

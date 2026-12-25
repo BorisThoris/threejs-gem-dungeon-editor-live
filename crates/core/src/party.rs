@@ -191,6 +191,9 @@ impl World {
         self.events.retain(|e| { i += 1; whose[i - 1] as usize == seat || crate::seen::heard(e.kind) });
         self.party.said = vec![(0, seat as u8)];
     }
+    /// Whether what sweeps through a room can meet the seated one. Whoever is alone is in there, or it would not turn; one of several
+    /// may stand behind the wall.
+    pub(crate) fn arms_reach(&self, room: i32) -> bool { self.party.alone() || self.player.room == room }
     /// Whose lamp that light is, if it is one that somebody carries.
     pub fn lamp_of(&self, light: usize) -> Option<usize> {
         if self.party.alone() { return self.lights.get(light).filter(|l| l.kind == LightKind::Lamp).map(|_| 0); }
