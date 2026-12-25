@@ -79,7 +79,9 @@ impl World {
         if burnt.iter().filter(|i| self.floor.things[**i].solid).count() < 3 { return false; }
         let mut s = Scene::new(Tale::Charred, room, (0., 0.));
         for i in burnt {
-            if matches!(self.floor.things[i].kind, ThingKind::Barrel | ThingKind::Crate) { self.burnt_long_ago(i); }
+            // More than there may be of them fell to splinters as soon as somebody was there: wood for nothing.
+            let room_left = self.lost.iter().filter(|l| l.shard.is_some()).count() < crate::tuning::remains::LEAVES;
+            if room_left && matches!(self.floor.things[i].kind, ThingKind::Barrel | ThingKind::Crate) { self.burnt_long_ago(i); }
             let (x, y) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y) };
             if self.floor.things[i].solid { self.unblock(x, y); }
             for d in SIDES.into_iter().chain([(0, 0)]) {

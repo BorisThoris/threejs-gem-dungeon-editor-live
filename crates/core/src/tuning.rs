@@ -646,6 +646,8 @@ pub mod remains {
     pub const KEEP_WARM: f32 = 0.6;
     /// How high the black ends of what burnt long ago stand at least, and how much higher some do.
     pub const STANDS: (f32, f32) = (0.1, 0.42);
+    /// Of so many pieces at the most; of the rest the fire left nothing but black floor. There is room for what breaks after that.
+    pub const LEAVES: usize = super::shards::MOST * 3 / 4;
 }
 
 /// Warmth as a thing that moves: see `crate::heat`. How each stuff takes it is in `gem_matter::bank`.
