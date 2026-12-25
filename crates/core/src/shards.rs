@@ -643,13 +643,15 @@ impl World {
     pub(crate) fn shard_theirs(&mut self, k: usize) { if let Some(s) = &mut self.lost[k].shard { s.yours = true; } }
     /// A bay of the roof over a tile, whose underside was at `top`: one slab of what that is built of, in time to be down when
     /// whoever is under it is struck.
-    pub(crate) fn slab_falls(&mut self, x: f32, y: f32, top: f32, tile: usize) {
+    pub(crate) fn slab_falls(&mut self, x: f32, y: f32, top: f32, tile: usize) -> Option<usize> {
         let mut d = self.dice(tile as u32 ^ 0x51ab);
         let spin = V(d.between(-1.4, 1.4), d.between(-1.4, 1.4), d.between(-0.5, 0.5));
         let fall = (top - self.floor.ground[tile] - 0.3) / crate::tuning::frame::LOOSENS;
         let v = V(d.between(-0.3, 0.3), d.between(-0.3, 0.3), -(fall - 2.).clamp(0., FASTEST * 0.7));
         let stuff = self.floor.faced(tile);
-        if let Some(k) = self.block_falls(Figure::Slab, V(x, y, top), 0., stuff, |_| true, v, spin) && let Some(s) = &mut self.lost[k].shard { s.struck = true; }
+        let k = self.block_falls(Figure::Slab, V(x, y, top), 0., stuff, |_| true, v, spin)?;
+        if let Some(s) = &mut self.lost[k].shard { s.struck = true; }
+        Some(k)
     }
     /// The stone between the roof and what held it comes down in blocks, with nothing under it any more. Whoever is there the
     /// roof itself has struck already.
@@ -1123,6 +1125,7 @@ impl World {
         // What was not to strike anybody, or has, does not do it in pieces.
         if s.struck { for s in self.lost[first..].iter_mut().filter_map(|l| l.shard.as_mut()) { s.struck = true; } }
         self.sim.trail.heirs(l.id, new, self.sim.next_id);
+        self.load_breaks(l.id, new, self.sim.next_id);
     }
     /// Something with limbs has come down on one of them: what that is too much for snaps off across it, and the rest is one
     /// piece still.
@@ -1162,6 +1165,7 @@ impl World {
         }
         self.still_yours(first, yours);
         self.sim.trail.heirs(id, kin, self.sim.next_id);
+        self.load_breaks(id, kin, self.sim.next_id);
     }
     /// What breaks off a piece you set going was set going by you as well.
     fn still_yours(&mut self, first: usize, yours: bool) { if yours { for s in self.lost[first..].iter_mut().filter_map(|l| l.shard.as_mut()) { s.yours = true; } } }
@@ -1304,6 +1308,7 @@ impl World {
             let (f, at, new) = (l.figure, l.at, self.sim.next_id);
             if s.worn > WEARS || s.of.breaks() == Breaks::Rings { l.shard = Some(s); self.shard_crumbles(l); } else { let first = self.lost.len(); self.shatters(f, &mut l.body, &l.parts, s.turn, &all, at, V::default(), V::default(), s.worn); self.still_yours(first, s.yours); }
             self.sim.trail.heirs(id, new, self.sim.next_id);
+            self.load_breaks(id, new, self.sim.next_id);
         }
     }
 

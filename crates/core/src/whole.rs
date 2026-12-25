@@ -18,57 +18,21 @@ use crate::pack::{In, Out, Pack, Shape};
 use crate::places::{Lifted, PlaceId};
 use crate::state::*;
 use crate::tuning::{ether::*, wet::*, *};
+use crate::writing::{Writing, bytes, sum};
 use std::sync::OnceLock;
 
 /// No world is as large as this unpacked, in bytes.
 const MOST: usize = 24 << 20;
-/// How hard it is squeezed, 1 to 10. At 3 it is a quarter smaller on an ordinary floor, but on the fullest one takes three times
-/// as long, and that would be seen. See `tests/save.rs`.
-const SQUEEZE: u8 = 1;
-/// The same of a place that sleeps: it is written once, when somebody has just gone, and there it is worth a seventh of the letters.
-const SQUEEZE_ASLEEP: u8 = 6;
 /// Nothing is as high up as this, or as quick.
 const HIGH: f32 = 1e4;
 /// How far past the rim of the floor what somebody has on their mind, or cries about, may lie.
 const FLOWN: f32 = 24.;
 
 /// What is not a type, but has a number in a save that means something only as long as these stand as they do.
-fn shape() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *SHAPE.get_or_init(shape_of::<World>) }
+pub(crate) fn shape() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *SHAPE.get_or_init(shape_of::<World>) }
 /// The same of a place that sleeps.
-fn shape_asleep() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *SHAPE.get_or_init(shape_of::<Lifted>) }
-fn shape_of<T: Pack>() -> u64 { fnv(format!("{:x} {CELLS} {HEAPS} {:?} {:?}", Shape::of::<T>(), gem_matter::bank::MEETINGS, crate::appetite::APPETITES).bytes()) }
-fn fnv(all: impl Iterator<Item = u8>) -> u64 { all.fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)) }
-
-/// The first of the letters a save is written in: the 32,768 from here on, 15 bits each. A browser gives a page room for so many
-/// letters, whatever they are, and there are no gaps, no spaces and no halves of letters among these.
-const LETTER: u32 = 0x3400;
-/// The first letter says how many bits of the last one are nothing.
-fn letters(b: &[u8]) -> String {
-    let mut o = String::with_capacity((b.len() * 8 / 15 + 2) * 3);
-    let mut put = |n: u32| o.push(char::from_u32(LETTER + n).expect("it is a letter"));
-    put((15 - b.len() as u32 % 15 * 8 % 15) % 15);
-    let (mut left, mut n) = (0u32, 0);
-    for b in b {
-        (left, n) = (left << 8 | *b as u32, n + 8);
-        if n >= 15 { n -= 15; put(left >> n); left &= (1 << n) - 1; }
-    }
-    if n > 0 { put(left << (15 - n)); }
-    o
-}
-fn bytes(s: &str) -> Option<Vec<u8>> {
-    let mut all = s.chars().map(|c| (c as u32).checked_sub(LETTER).filter(|n| *n < 1 << 15));
-    let none = all.next()??;
-    if none > 14 { return None; }
-    let mut o = Vec::with_capacity(s.len() / 3 * 15 / 8);
-    let (mut left, mut n) = (0u32, 0);
-    for c in all {
-        (left, n) = (left << 15 | c?, n + 15);
-        while n >= 8 { n -= 8; o.push((left >> n) as u8); left &= (1 << n) - 1; }
-    }
-    // Eight bits and more of nothing have been taken for one that is there.
-    if none >= 8 { (left, n) = (left | (o.pop()? as u32) << n, n + 8); }
-    (none == n && left == 0).then_some(o)
-}
+pub(crate) fn shape_asleep() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *SHAPE.get_or_init(shape_of::<Lifted>) }
+fn shape_of<T: Pack>() -> u64 { sum(&[&format!("{:x} {CELLS} {HEAPS} {:?} {:?}", Shape::of::<T>(), gem_matter::bank::MEETINGS, crate::appetite::APPETITES)]) }
 
 /// The line of `save_sane` that said no last, for `save_why_not`.
 static NO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -104,22 +68,9 @@ impl World {
     }
     /// The run as it stands, for `resume`. `Game` asks `tuning::save::EXACT` whether it is this that is written. Empty where there is none to go back to: once it is over or the last life
     /// is gone, and in the lab.
-    pub fn save_exact(&self) -> String { if self.checkpoint_now().is_empty() { String::new() } else { World::seal(&self.save_pack(), &self.save_asleep(), &self.checkpoint_now()) } }
+    pub fn save_exact(&self) -> String { self.save_begins().map_or(String::new(), Writing::ends) }
     /// The line, out of a packed world and the start of its floor.
-    pub fn save_seal(packed: &[u8], start: &str) -> String { World::seal(packed, "", start) }
-    fn seal(packed: &[u8], asleep: &str, start: &str) -> String {
-        let (shape, all) = (format!("{:016x}", shape()), letters(&miniz_oxide::deflate::compress_to_vec(packed, SQUEEZE)));
-        let sum = fnv(shape.bytes().chain(all.bytes()).chain(asleep.bytes()).chain(start.bytes()));
-        if asleep.is_empty() { format!("gem2 {shape} {sum:016x} {all} {start}") } else { format!("gem3 {shape} {sum:016x} {all} {asleep} {start}") }
-    }
-    /// The places that sleep, each by itself. What was once written is written again as it is, for nothing in them moves.
-    fn save_asleep(&self) -> String {
-        self.asleep.0.iter().map(|l| &**l.text.get_or_init(|| {
-            let mut o = Out(Vec::with_capacity(1 << 20), None);
-            l.put(&mut o);
-            format!("{}:{:016x}:{}", l.floor.place.0, shape_asleep(), letters(&miniz_oxide::deflate::compress_to_vec(&o.0, SQUEEZE_ASLEEP)))
-        })).collect::<Vec<_>>().join(",")
-    }
+    pub fn save_seal(packed: &[u8], start: &str) -> String { Writing::new(packed.to_vec(), vec![], start.into()).ends() }
     /// One of them back, if it is one that this world can have. It is looked at as the world itself is, with somebody standing in it.
     fn place_reads(&self, text: &str) -> Option<Lifted> {
         let mut words = text.splitn(3, ':');
@@ -155,7 +106,7 @@ impl World {
         let sleeps = text.starts_with("gem3 ");
         let mut words = text.trim_end().splitn(5 + sleeps as usize, ' ').skip(1);
         let (of, sum, all, asleep, start) = (words.next()?, words.next()?, words.next()?, if sleeps { words.next()? } else { "" }, words.next()?);
-        if sum != format!("{:016x}", fnv(of.bytes().chain(all.bytes()).chain(asleep.bytes()).chain(start.bytes()))) { return None; }
+        if sum != format!("{:016x}", crate::writing::sum(&[of, all, asleep, start])) { return None; }
         let mut w = World::save_opens(of, all, start, above)?;
         if w.ways.stays { for l in asleep.split(',').filter(|l| !l.is_empty()) { if let Some(l) = w.place_reads(l) { w.asleep.0.push(l.into()); } } }
         Some(w)
@@ -291,23 +242,5 @@ impl World {
         for g in self.grains.iter().filter(|g| g.mind == Mind::Lie) { heaps[self.heap_at(g.x, g.y)] += 1; }
         self.sim.heaps = heaps;
         Some(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn letters_are_the_bytes_they_were_made_of() {
-        for n in 0..70usize {
-            for fill in [0u8, 255, 0x5a] {
-                let b: Vec<u8> = (0..n).map(|k| fill ^ (k as u8).wrapping_mul(if fill == 0x5a { 37 } else { 0 })).collect();
-                let t = letters(&b);
-                assert_eq!(bytes(&t).as_deref(), Some(&b[..]), "{n} bytes");
-                assert_eq!(t.chars().count(), 1 + (n * 8).div_ceil(15));
-                assert!(t.chars().all(|c| c.len_utf16() == 1 && !c.is_whitespace()));
-            }
-        }
-        for bad in ["", "A", "\u{3407}", "\u{340f}\u{3400}", "\u{3400}\u{3400}", "\u{3407}\u{3401}"] { assert_eq!(bytes(bad), None, "{bad:?}"); }
     }
 }

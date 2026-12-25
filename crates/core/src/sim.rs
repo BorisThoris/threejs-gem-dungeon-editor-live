@@ -506,6 +506,7 @@ impl World {
         self.spans_step();
         self.frame_step();
         self.building_step();
+        self.seeps_step();
         self.walls_step();
         self.walls_burn();
         self.beams_burn();
@@ -527,7 +528,7 @@ impl World {
             s.to_player.flood_from(at, &s.walk, nav::FAR - 1);
         }
         self.why_mark("building");
-        if !self.landing_waits() { self.mobs_step(); self.life_step(); }
+        if !self.landing_waits() { self.mobs_step(); self.crumbs_kicked(); self.life_step(); }
         self.why_mark("creatures");
         self.ether_step();
         self.why_mark("body heat");
@@ -544,6 +545,7 @@ impl World {
         if self.phase == Phase::Play { self.prompt = self.target().map(|t| t.1); }
         self.fate_step();
         self.flakes_step(said);
+        self.crumbs_covered(false);
         self.why_mark("the rest");
         self.why_end();
     }
@@ -1585,7 +1587,7 @@ impl World {
         if plate != self.sim.plate_under { self.sim.plate_under = plate; if let Some(i) = plate { self.tread(i); } }
     }
 
-    fn tread(&mut self, i: usize) {
+    pub(crate) fn tread(&mut self, i: usize) {
         let t = self.floor.things[i].clone();
         let solved = self.floor.things.iter().any(|l| l.kind == ThingKind::Lectern && l.room == t.room && l.on);
         if solved { return; }

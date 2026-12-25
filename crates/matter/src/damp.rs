@@ -90,7 +90,7 @@ impl Stuff {
             // It lives on light: water only wets it.
             Stuff::Glimmer => const { &film(1., 1.) },
             // What runs is wet already, and foul air is no grain.
-            Stuff::Water | Stuff::Blood | Stuff::Oil | Stuff::Tallow | Stuff::Slag | Stuff::Bile | Stuff::Venom | Stuff::Balm | Stuff::Void | Stuff::Damp | Stuff::Sap => const { &film(1., 1.) },
+            Stuff::Water | Stuff::Quicksilver | Stuff::Blood | Stuff::Oil | Stuff::Tallow | Stuff::Slag | Stuff::Bile | Stuff::Venom | Stuff::Balm | Stuff::Void | Stuff::Damp | Stuff::Sap => const { &film(1., 1.) },
         }
     }
 }
@@ -112,7 +112,7 @@ fn apart(a: Stuff, b: Stuff) -> bool { a != b && !matches!(meet(a, b), Some((Mee
 /// Whether `what` in its water harms a stuff that lives on that: what eats it does, and what gets into it.
 pub fn sickens(what: Stuff, s: Stuff) -> bool { matches!(meet(what, s), Some((Meet::Eat | Meet::Sicken, true))) }
 /// Whether it is worse than what is only there. Where two are in the water, that is the one to keep count of.
-fn harms(what: Stuff) -> bool { crate::bank::MEETINGS.iter().any(|m| m.0 == what && matches!(m.2, Meet::Eat | Meet::Sicken)) }
+pub fn harms(what: Stuff) -> bool { crate::bank::MEETINGS.iter().any(|m| m.0 == what && matches!(m.2, Meet::Eat | Meet::Sicken)) }
 /// Whether anything can be wet with it.
 pub fn wets(s: Stuff) -> bool { s.row().flow.is_some() && s.row().warmth.melts.is_none() && !crate::bank::sears(s) && crate::bank::rests(s).is_none() }
 

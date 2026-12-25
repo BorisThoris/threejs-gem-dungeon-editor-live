@@ -35,6 +35,8 @@ pub struct Pools { /// Cells across and down.
 // `rev` is for whoever draws them, and begins again; `of` says the same as `cells`, and `lie_again` writes it.
 crate::pack::pack!(Pools { w, h, cells, next, dries, wells, run } anew { rev: 0, of: vec![], runs: 0 });
 impl Pools {
+    /// What lies in a cell.
+    pub(crate) fn stuff_in(&self, at: u32) -> Option<Stuff> { self.place(at).map(|i| self.cells[i].stuff) }
     pub(crate) fn dry(f: &Floor, rev: u32) -> Pools { let (w, h) = (f.w * CELLS, f.h * CELLS); Pools { w, h, cells: vec![], rev: rev + 1, of: vec![0; (w * h) as usize], next: 0, runs: 0, dries: 0, wells: vec![], run: Default::default() } }
     pub(crate) fn cell(&self, x: f32, y: f32) -> u32 { let c = |v: f32, n: i32| ((v * CELLS as f32) as i32).clamp(0, n - 1); (c(y, self.h) * self.w + c(x, self.w)) as u32 }
     /// The middle of a cell, in the world.
@@ -143,10 +145,15 @@ impl Pools {
         if c.wet > 0. && over > 1e-5 { c.wet -= over; self.dried_up(over); }
     }
     /// Takes up to `n` of what `is` says off a tile; says how much there was to take.
-    pub(crate) fn drain(&mut self, tx: i32, ty: i32, n: f32, is: impl Fn(Stuff) -> bool) -> f32 {
+    pub(crate) fn drain(&mut self, tx: i32, ty: i32, n: f32, is: impl Fn(Stuff) -> bool) -> f32 { self.drain_by(tx, ty, n, |c| c.bare(&is)) }
+    /// The same, whatever lies over it: heat goes down through a film of oil.
+    pub(crate) fn drain_under(&mut self, tx: i32, ty: i32, n: f32, of: Stuff) -> f32 {
+        self.drain_by(tx, ty, n, |c| if c.stuff == of { Some((of, c.deep, false)) } else { c.under.filter(|u| u.0 == of).map(|u| (of, u.1, true)) })
+    }
+    fn drain_by(&mut self, tx: i32, ty: i32, n: f32, which: impl Fn(&Cell) -> Option<(Stuff, f32, bool)>) -> f32 {
         let mut left = n;
         for at in self.tile(tx, ty) {
-            let Some((s, deep, below)) = self.place(at).and_then(|i| self.cells[i].bare(&is)) else { continue };
+            let Some((s, deep, below)) = self.place(at).and_then(|i| which(&self.cells[i])) else { continue };
             self.run.went(s, deep.min(left), Why::Used);
             if deep > left { self.draw(at, below, left); return n; }
             self.draw(at, below, deep);

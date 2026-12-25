@@ -247,16 +247,18 @@ impl World {
             if let Some(b) = f.bays.iter_mut().find(|b| b.tile == beside && b.near[d] == NONE) { b.joins[d] = 0; f.still = false; }
         }
     }
-    /// What the bays beside a tile of wall put on it, in `sum`'s units. Of a roof nobody has touched only that it is as it
-    /// was built.
-    #[allow(dead_code)] // For the walls, on their way: see `masonry`.
-    pub(crate) fn frame_on_wall(&self, tile: usize) -> Option<i32> {
+    /// What the bays beside each tile of wall that is kept put on it, in `sum`'s units. Of a roof nobody has touched only that it
+    /// is as it was built.
+    pub(crate) fn frames_on_walls(&self) -> Vec<Option<i32>> {
         let w = self.floor.w as usize;
-        let mut on: Option<i64> = None;
-        for (d, beside) in [(1, tile.wrapping_sub(1)), (0, tile + 1), (3, tile.wrapping_sub(w)), (2, tile + w)] {
-            for b in self.building.frames.iter().flat_map(|f| &f.bays).filter(|b| b.tile == beside && b.near[d] == NONE) { *on.get_or_insert(0) += b.bends as i64 * b.joins[d] as i64 / JOINT as i64; }
+        let mut on: Vec<Option<i64>> = vec![None; self.floor.walls.of.len()];
+        for b in self.building.frames.iter().flat_map(|f| &f.bays) {
+            for (d, tile) in [(1, b.tile + 1), (0, b.tile.wrapping_sub(1)), (3, b.tile + w), (2, b.tile.wrapping_sub(w))] {
+                if b.near[d] != NONE { continue; }
+                if let Some(n) = self.floor.walls.kept(tile) { *on[n].get_or_insert(0) += b.bends as i64 * b.joins[d] as i64 / JOINT as i64; }
+            }
         }
-        on.map(|on| on.min(i32::MAX as i64) as i32)
+        on.into_iter().map(|on| on.map(|on| on.min(i32::MAX as i64) as i32)).collect()
     }
     /// So much of a kind lies on the roof over a tile, all in all and in `sum`'s units: whatever stands under it bears that too.
     /// Less than a hundredth more or less of what a bay weighs is not worth a word.
@@ -381,9 +383,11 @@ impl World {
     pub(crate) fn bay_looses(&mut self, f: &Fall, tile: usize) {
         for b in self.building.frames.iter_mut().flat_map(|q| { q.still = false; &mut q.bays }).filter(|b| b.tile == tile) { b.gone = true; b.bends = 0; }
         let top = self.floor.ceil[tile];
+        self.beams_before(tile);
         self.building.fallen.push(tile);
+        self.beams_bared(tile);
         self.floor.unroof(tile);
-        self.slab_falls(f.x, f.y, top, tile);
+        if let Some(k) = self.slab_falls(f.x, f.y, top, tile) { self.roof_rides(tile, k); }
         // What hung from it comes too.
         for r in self.building.rests.clone() {
             if let Load::Hangs(i) = r.load && matches!(r.on, On::Thing(_)) && { let t = &self.floor.things[i]; !t.gone && self.floor.idx(t.x, t.y) == tile } && !self.building.falls.iter().any(|q| q.load == r.load) { self.support_gives(r); }
@@ -410,12 +414,16 @@ impl World {
         }
     }
 }
+/// How far up the hole goes over a tile.
+fn hole(i: usize) -> f32 { HOLE.0 + (HOLE.1 - HOLE.0) * ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
 impl Floor {
     /// A tile has lost its ceiling, and there is broken stone and the dark over it. Whoever has a picture of the floor is told.
     pub(crate) fn unroof(&mut self, i: usize) {
-        self.ceil[i] += HOLE.0 + (HOLE.1 - HOLE.0) * ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536.;
+        self.ceil[i] += hole(i);
         self.opened.push(i);
     }
+    /// How high the roof was over a tile that has lost it.
+    pub fn roof_was(&self, i: usize) -> f32 { self.ceil[i] - hole(i) }
 }
 
 #[cfg(test)]

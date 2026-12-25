@@ -21,7 +21,6 @@ mod grains;
 mod grass;
 mod flies;
 mod hands;
-mod drifts;
 mod heaps;
 mod lens;
 mod level;
@@ -34,6 +33,8 @@ mod clouds;
 pub mod palette;
 mod haze;
 pub mod laid;
+mod pages;
+mod joists;
 mod pools;
 mod places;
 mod cast;
@@ -63,6 +64,9 @@ use quality::{Pace, STEPS, Way};
 use scene::{Scene, Shot};
 use wgpu::*;
 
+/// How many tiles' stones are looked at in one picture, about.
+const PAVES: usize = 64;
+
 /// What a shader is made from: its text as it was built in, but for the viewer (see `fresh`).
 #[cfg(not(feature = "look"))]
 fn source(_: &str, baked: &'static str) -> &'static str { baked }
@@ -73,6 +77,8 @@ pub struct Renderer {
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
     offscreen: Option<Texture>, format: TextureFormat,
     w: u32, h: u32, scale: u32, ui_scale: u32, hand: f32,
+    /// Grains to be seen and nothing else: see `Scene::shown`.
+    pub shown: Vec<gem_core::ether::Grain>,
     /// How many grains the trees in sight may come to; 0 is what is right for this card.
     pub wood: u32,
     atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, clouds: clouds::Sheet, scene: Scene, grains: Grains, fx: Fx, pools: Pools, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
@@ -153,7 +159,7 @@ impl Renderer {
         let mut r = Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), roofs: Default::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., drift: (0., 0.), title: None, on_title: false,
-            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(), streams: Default::default(),
+            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
         };
         r.offscreen();
@@ -307,10 +313,15 @@ impl Renderer {
             }
             for i in &w.building.fallen { self.level.over[*i] = level::BROKEN; }
         }
+        self.level.pages.beams_are(world.map_or(&[], |w| &w.building.beams));
         self.level.tall(!self.gpu.low());
         let (new, changed) = self.level.build(floor);
         if changed { self.gpu.send_slabs(&self.level.slabs); }
-        if let Some(slabs) = self.level.loose(world, floor, dt) { self.gpu.send_heaps(&slabs); }
+        // A room or two at a time, those nearest first, so that no picture waits for the stones of a whole floor.
+        let eye = world.map_or([0.; 2], |w| [w.player.x, w.player.y]);
+        self.level.pages.fill(floor, eye, PAVES);
+        self.gpu.send_pages(&mut self.level.pages);
+        if let Some(slabs) = self.level.loose(world, floor, dt) { self.gpu.send_heaps(slabs); }
         if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.under_sky { self.under_sky = floor.is_land(); self.dazzled = (self.under_sky && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.under_sky { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
         let fresh = self.level.update(floor);
         if fresh { self.gpu.send_highs(&self.level.highs); self.grass.ground(); }
@@ -341,7 +352,7 @@ impl Renderer {
         }
         self.cam.calm = settings.calm;
         match (world, &title) {
-            (Some(w), _) => self.cam.follow(w, self.level.drifted(w.player.x, w.player.y), view, alpha, dt, settings.bob),
+            (Some(w), _) => self.cam.follow(w, self.level.drifted(&w.floor, w.player.x, w.player.y), view, alpha, dt, settings.bob),
             (None, Some((f, path))) => self.cam.stroll(f, path, self.time, dt),
             _ => {}
         }
@@ -364,7 +375,8 @@ impl Renderer {
         if let Some(w) = world { self.fx.glints(w, [eye[0], eye[1]], dt); self.fx.breath(w, eye, self.cam.fwd, dt); }
         self.fx.step(dt, floor, time);
         self.streams.frame(&self.gpu, world, &mut self.fx, eye, dt);
-        self.pools.frame(&self.gpu, world, self.lens, dt);
+        self.pools.frame(&self.gpu, floor, world, self.lens, dt);
+        std::mem::swap(&mut self.scene.shown, &mut self.shown);
         if let Some(card) = self.roofs.follow(world, dt) { self.gpu.send_roofs(card); }
         self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
         if let Some(w) = world { pools::wakes(w, &mut self.scene.marks); }
@@ -548,7 +560,7 @@ impl Renderer {
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment { view: &t.depth, depth_ops: Some(Operations { load: LoadOp::Clear(1.), store: StoreOp::Store }), stencil_ops: None }), ..Default::default()
             });
             p.set_bind_group(0, &g.common, &[]);
-            p.set_bind_group(1, &t.to_bloom[0], &[]);
+            p.set_bind_group(1, &g.to_draw, &[]);
             // Bodies first, then pictures: what stands in front of the floor saves shading the floor behind it.
             p.set_pipeline(&g.pipes.grain);
             let live = self.grains.live.len() as u32;
