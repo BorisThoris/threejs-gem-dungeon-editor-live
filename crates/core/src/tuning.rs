@@ -3421,6 +3421,8 @@ pub mod lake {
     pub const GROWS: f32 = 1e-4;
     pub const THAWS: f32 = 2.5e-4;
     pub const MOST: f32 = 0.9;
+    /// How much longer it takes for each tile from the shore, for the water is deeper there.
+    pub const KEEPS: f32 = 0.08;
     /// So thick it holds the water back, though not a foot for long; and below what it does not close all over.
     pub const SKIN: f32 = 0.06;
     pub const RAGGED: f32 = 0.12;

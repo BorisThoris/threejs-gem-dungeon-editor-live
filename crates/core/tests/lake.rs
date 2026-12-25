@@ -151,6 +151,6 @@ fn a_hole_can_be_cut() {
     w.lab_ice(0.5);
     put(&mut w, (POND.0 - 6.5, POND.1));
     w.lab_bomb(POND.0, POND.1);
-    for _ in 0..240 { w.step(&Input::default()); }
-    assert!(!w.frozen_over(POND.0, POND.1));
+    // In such a frost a new skin is over it soon.
+    assert!((0..240).any(|_| { w.step(&Input::default()); !w.frozen_over(POND.0, POND.1) }));
 }

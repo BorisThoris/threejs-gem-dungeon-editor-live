@@ -32,11 +32,12 @@ crate::pack::pack!(Lake { sheets, at, cut, turn, out } anew { rev: 0 });
 /// What a sheet carries for as long as one likes, in grains of stone.
 pub fn carries(thick: f32) -> f32 { Stuff::Ice.slab(thick, 1., 0, 0) }
 
-/// So thick after so long at so many degrees. The thicker it is, the slower the cold gets through it.
-fn grown(thick: f32, warm: f32, secs: f32) -> f32 {
+/// So thick after so long at so many degrees, so far from the shore. The thicker it is, the slower the cold gets through it, and
+/// the more water there is under it, the longer that keeps its warmth.
+fn grown(thick: f32, far: u8, warm: f32, secs: f32) -> f32 {
     if warm > 0. { return (thick - warm * THAWS * secs).max(0.); }
     if thick == 0. && warm > FREEZES { return 0.; }
-    (thick * thick - 2. * warm * GROWS * secs).sqrt().min(MOST)
+    (thick * thick - 2. * warm * GROWS / (1. + far as f32 * KEEPS) * secs).sqrt().min(MOST)
 }
 
 impl Lake {
@@ -72,7 +73,7 @@ impl Lake {
         for k in 0..steps {
             let then = begin + k as f64 * LOOKS as f64;
             let warm = sky.fixed.map_or_else(|| weather(sky.seed, then, year_at(then / DAY)).warm, |w| w.warm);
-            for n in (0..thick.len()).rev() { if n == 0 || thick[n] > 0. || warm > 0. || thick[n - 1] > SKIN { thick[n] = grown(thick[n], warm, LOOKS); } }
+            for n in (0..thick.len()).rev() { if n == 0 || thick[n] > 0. || warm > 0. || thick[n - 1] > SKIN { thick[n] = grown(thick[n], n as u8, warm, LOOKS); } }
         }
         thick
     }
@@ -126,8 +127,23 @@ impl World {
             (x - cx).hypot(y - cy) <= r + 0.4 && self.lake.on(self.floor.idx(cx, cy)).is_some_and(|k| { let s = &self.lake.sheets[k]; s.deep && s.thick <= SKIN })
         }))
     }
+    /// The deep is open to whoever is out there, and nobody goes out there because of that: from ground or from where one can wade
+    /// no step leads into it.
+    fn wade_ends(&mut self) {
+        if !self.lake.out { return; }
+        let l = &self.lake;
+        let goes_in = |f: &Floor, was: (f32, f32), is: (f32, f32)| {
+            let (was, is) = (f.idx(was.0, was.1), f.idx(is.0, is.1));
+            let open = |i: usize| l.on(i).is_some_and(|k| { let s = &l.sheets[k]; s.deep && s.thick <= SKIN });
+            was != is && open(is) && !l.cut[was] && l.on(was).is_none_or(|k| !l.sheets[k].deep)
+        };
+        let p = &mut self.player;
+        if goes_in(&self.floor, (p.px, p.py), (p.x, p.y)) { (p.x, p.y, p.vx, p.vy) = (p.px, p.py, 0., 0.); }
+        for m in self.mobs.iter_mut().filter(|m| !m.flies()) { if goes_in(&self.floor, (m.px, m.py), (m.x, m.y)) { (m.x, m.y) = (m.px, m.py); } }
+    }
     pub(crate) fn lake_step(&mut self) {
         if self.lake.sheets.is_empty() { return; }
+        self.wade_ends();
         let out = self.is_out(self.player.x, self.player.y, PLAYER_R) || self.mobs.iter().any(|m| !m.gone && m.mode != Mode::Dead && !m.flies() && self.is_out(m.x, m.y, m.girth()));
         if out != self.lake.out { self.lake.out = out; self.sim.dirty = true; }
         let secs = SHARE as f32 * DT;
@@ -140,7 +156,7 @@ impl World {
             let warm = self.about(x, y);
             // It comes from the shore, or from ice that is there, and closes over nobody.
             let may = s.thick > 0. || s.far == 0 || [1, -1, w, -w].iter().any(|d| self.lake.sheet((tile + d) as usize).is_some_and(|o| o.thick > SKIN));
-            let thick = if may && (s.thick > 0. || warm < 0. && self.weight_on(tile % w, tile / w) == 0.) { grown(s.thick, warm, secs) } else { s.thick };
+            let thick = if may && (s.thick > 0. || warm < 0. && self.weight_on(tile % w, tile / w) == 0.) { grown(s.thick, s.far, warm, secs) } else { s.thick };
             let mends = if warm < 0. { secs / HEALS } else { 0. };
             let to = Sheet { thick, cracked: if thick == 0. { 0. } else { (s.cracked - mends).max(0.) }, ..s };
             self.sheet_is(k, to);
