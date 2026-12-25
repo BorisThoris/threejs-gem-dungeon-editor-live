@@ -315,6 +315,8 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "to" => s.game.view.yaw = (n(2) - world.player.y).atan2(n(1) - world.player.x),
             "pitch" => s.game.view.pitch = n(1),
             "wait" => secs = n(1),
+            // One click and nothing held: the next one goes on from it.
+            "click" => (secs, input.attack) = (gem_core::tuning::DT, true),
             "hit" => (secs, input.attack) = (0.9, true),
             "strike" => (secs, input.attack) = (0.3, true),
             "shove" => (secs, input.shove) = (0.6, true),

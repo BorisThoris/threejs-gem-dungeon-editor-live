@@ -154,6 +154,15 @@ pub fn loose(m: &mut Model, f: Figure) {
     }
 }
 
+/// The same in the hand of somebody else.
+pub(crate) fn in_hand(m: &mut Model, f: Figure) {
+    match f {
+        WBailiff | WSurveyor | WRam | WCaster => gun_body(m, f),
+        WStaff => staff(m),
+        _ => steel(m, f, Act::Idle, 0.),
+    }
+}
+
 /// The first two places on the Bailiff are the brass pins above the loaded chambers.
 /// The stone and the bulb likewise come first so the hand can show an empty gun.
 pub(super) fn gun_body(m: &mut Model, f: Figure) {

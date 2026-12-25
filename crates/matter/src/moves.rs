@@ -129,6 +129,7 @@ pub fn hold(f: Figure, by: &Grip, out: &mut Vec<Part>) {
         Figure::WAxe => axe(m),
         Figure::WPistol => crate::guns::pistol(m, 1.2),
         Figure::WBlunderbuss => crate::guns::blunderbuss(m, 1.05),
+        Figure::WMaul | Figure::WGreatsword | Figure::WBill | Figure::WKnife | Figure::WPick | Figure::WStaff | Figure::WFlail | Figure::WBow | Figure::WBailiff | Figure::WSurveyor | Figure::WRam | Figure::WCaster => crate::hands::in_hand(m, f),
         _ => sword(m, 0.9),
     }); }, out);
 }
@@ -159,7 +160,8 @@ mod tests {
             let hands = stand(f, &now, &mut out);
             assert_eq!(out.len(), plan(f).parts, "{f:?} {now:?}");
             assert!(out.iter().all(|p| p.at.len() < 3. && p.at.len().is_finite()), "{f:?} {now:?}");
-            for w in [Figure::WSword, Figure::WSpear, Figure::WAxe, Figure::WPistol, Figure::WBlunderbuss] {
+            for w in [Figure::WSword, Figure::WSpear, Figure::WAxe, Figure::WPistol, Figure::WBlunderbuss, Figure::WMaul, Figure::WGreatsword, Figure::WBill, Figure::WKnife, Figure::WPick, Figure::WStaff,
+                Figure::WFlail, Figure::WBow, Figure::WBailiff, Figure::WSurveyor, Figure::WRam, Figure::WCaster] {
                 hold(w, &hands[1], &mut out);
                 assert_eq!(out.len(), plan(w).parts, "{w:?}");
                 let near = plan(w).slots.iter().map(|s| (out[s.part as usize].put(s.at) - hands[1].at).len()).fold(9., Alike::smaller);
