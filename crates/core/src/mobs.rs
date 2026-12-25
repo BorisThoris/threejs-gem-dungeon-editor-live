@@ -404,6 +404,8 @@ impl World {
                 if m.timer < 0. { m.set(Mode::Idle); return; }
                 // Bones on oil.
                 if m.legs() > 0.5 && !crate::beings::legless(m.figure()) && self.pools.at(m.x, m.y).is_some_and(|(s, d)| { let k = self.slides_at(m.x, m.y); k > 0. && d > 0.1 && m.sap() != Some(s) && self.rng().chance(crate::tuning::wet::SLIPS * k * DT) }) { m.set(Mode::Stagger); m.timer = 0.7; return; }
+                // And on glaze and lake ice, by dice of its own.
+                if m.legs() > 0.5 && !crate::beings::legless(m.figure()) && self.slips_on_ice(m) { m.set(Mode::Stagger); m.timer = 0.7; return; }
                 if self.arms_itself(m, d, speed) { return; }
                 if self.shield_errand(m, d, speed) { return; }
                 if m.blind() && !self.sees_player(m, false) { return self.gropes(m, speed); }

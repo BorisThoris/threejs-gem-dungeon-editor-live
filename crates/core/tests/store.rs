@@ -220,3 +220,155 @@ fn what_is_let_out_finds_the_low_ground() {
         assert!(shares.iter().filter(|s| s.0 > most).count() * 10 >= shares.len() * 8, "{what:?}: {shares:.2?}");
     }
 }
+
+// ------------------------------------------------------------ by its wheel, and from a lever
+
+fn at(w: &World, i: usize) -> &Thing { &w.floor.things[i] }
+fn behind(w: &World, g: usize) -> f32 { w.stores.iter().find(|s| s.gate == g).unwrap().left }
+fn uses(w: &mut World) { let face = w.player.face; w.step(&Input { aim: Some(face), use_: true, ..Default::default() }); w.step(&Input { aim: Some(face), ..Default::default() }); }
+fn offer(w: &mut World) -> String { let face = w.player.face; w.step(&Input { aim: Some(face), ..Default::default() }); w.prompt.as_ref().map(|p| p.text.clone()).unwrap_or_default() }
+/// A room with a gate that has a lever, and which that is.
+fn levered(what: Made) -> (World, usize, usize) {
+    (0..40).find_map(|n| {
+        let mut w = World::lab_room(n * 100 + 5, what);
+        w.mobs.clear();
+        let g = gate(&w);
+        let l = w.floor.things.iter().find(|t| t.kind == ThingKind::Lever && w.pull_ends(t.id) == Some(g)).map(|t| t.id)?;
+        Some((w, g, l))
+    }).expect("a gate with a lever")
+}
+/// One step from it, looking at it.
+fn at_lever(w: &mut World, l: usize) { at_wheel(w, l) }
+
+#[test]
+fn a_gate_goes_up_while_its_wheel_is_turned_and_stays_where_that_is_left() {
+    let (mut w, g) = quiet(Made::Sluice);
+    at_wheel(&mut w, g);
+    uses(&mut w);
+    wait(&mut w, 1.);
+    let part = at(&w, g).t;
+    assert!((0.2..0.7).contains(&part), "{part}");
+    // Whoever walks off leaves it to its catch.
+    let o = at(&w, g).out();
+    (w.player.x, w.player.y) = (w.player.x + o.0 * 2., w.player.y + o.1 * 2.);
+    wait(&mut w, 1.);
+    let left = at(&w, g).t;
+    assert!(left > part - 0.06 && left <= part + 0.02, "{part}, and then {left}");
+    wait(&mut w, 1.);
+    assert_eq!(at(&w, g).t, left);
+    at_wheel(&mut w, g);
+    assert!(offer(&mut w).contains("fall shut"));
+    uses(&mut w);
+    wait(&mut w, 1.);
+    assert!(at(&w, g).t == 0. && !at(&w, g).on);
+    let kept = behind(&w, g);
+    wait(&mut w, 3.);
+    assert!(kept > 100. && behind(&w, g) == kept, "{kept} of it is kept, and then {}", behind(&w, g));
+    balanced(&w);
+}
+#[test]
+fn a_lever_holds_the_gate_up_for_as_long_as_it_is_down() {
+    let (mut w, g, l) = levered(Made::Sluice);
+    at_lever(&mut w, l);
+    assert_eq!(offer(&mut w), "Pull the lever");
+    uses(&mut w);
+    wait(&mut w, 4.);
+    assert_eq!((at(&w, l).t, at(&w, g).t), (1., 1.));
+    let some = behind(&w, g);
+    assert!(some < tuning::store::HOLDS - 10., "{some}");
+    at_lever(&mut w, l);
+    assert_eq!(offer(&mut w), "Push the lever back");
+    uses(&mut w);
+    wait(&mut w, 1.);
+    let kept = behind(&w, g);
+    assert!(at(&w, g).t == 0. && kept > 50., "{kept}");
+    wait(&mut w, 3.);
+    assert_eq!(behind(&w, g), kept);
+    at_lever(&mut w, l);
+    uses(&mut w);
+    wait(&mut w, 25.);
+    assert!(behind(&w, g) < 1., "{} never came", behind(&w, g));
+    balanced(&w);
+}
+#[test]
+fn a_gate_falls_when_the_chain_that_holds_it_up_is_cut() {
+    let (mut w, g, l) = levered(Made::Sluice);
+    at_lever(&mut w, l);
+    uses(&mut w);
+    wait(&mut w, 3.);
+    assert_eq!(at(&w, g).t, 1.);
+    let k = at(&w, l).n as usize - 2;
+    w.floor.things[k].state = gem_core::traps::DEAD;
+    wait(&mut w, 1.);
+    assert_eq!((at(&w, g).t, at(&w, l).state), (0., 1), "the lever is still down, and pulls at nothing");
+    assert!(behind(&w, g) > 50.);
+}
+#[test]
+fn a_lever_without_its_arm_is_no_use_to_anybody() {
+    let (mut w, g, l) = levered(Made::Sluice);
+    at_lever(&mut w, l);
+    w.equip(Weapon::Axe);
+    let face = w.player.face;
+    for k in 0..1800 { w.player.lives = 9; w.player.gear = Default::default(); w.step(&Input { aim: Some(face), attack: k % 30 == 0, ..Default::default() }); if at(&w, l).gone || !offer(&mut w).contains("lever") { break; } }
+    assert!(at(&w, l).gone || !offer(&mut w).contains("lever"));
+    wait(&mut w, 2.);
+    assert_eq!(at(&w, g).t, 0.);
+}
+/// Half wound, and with a lever down.
+#[test]
+fn a_gate_goes_on_after_it_was_saved() {
+    let (mut w, g, l) = levered(Made::Sluice);
+    at_wheel(&mut w, g);
+    uses(&mut w);
+    wait(&mut w, 0.8);
+    let same = |w: &World| { let o = World::save_unpack(&w.save_pack()).0.expect("a save"); assert!(o.save_differs(w).is_none()); o };
+    let mut o = same(&w);
+    wait(&mut w, 3.);
+    wait(&mut o, 3.);
+    assert_eq!((at(&w, g).t, behind(&w, g)), (at(&o, g).t, behind(&o, g)));
+    at_lever(&mut w, l);
+    uses(&mut w);
+    wait(&mut w, 0.1);
+    let o = same(&w);
+    let all = |w: &World| w.floor.things.iter().filter(|t| t.kind == ThingKind::Lever).count();
+    assert_eq!((all(&o), at(&o, l).state), (all(&w), 1));
+}
+/// Every chain on real floors: no two on one tile, and each goes from one that it touches to the next. Most gates have a lever.
+#[test]
+fn every_chain_is_whole_and_no_two_lie_on_one_tile() {
+    let (mut with, mut without, mut tees, mut tiles) = (0, 0, 0, 0);
+    for n in 0..60 { for depth in 1..=tuning::FLOORS {
+        let w = World::lab_on(Floor::generate(seed(n), depth, Options::default()));
+        let say = format!("seed {} depth {depth}", seed(n));
+        let mut lies = std::collections::HashSet::new();
+        for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Line && !t.gone) {
+            tiles += 1;
+            tees += (t.v == 2) as i32;
+            assert!(lies.insert(w.floor.idx(t.x, t.y)), "two on one tile; {say}");
+            assert!(w.pull_ends(t.id).is_some(), "it pulls at nothing; {say}");
+            let to = at(&w, t.n as usize - 2);
+            assert!((to.x - t.x).abs() + (to.y - t.y).abs() < 1.1, "a gap in it; {say}");
+        }
+        for g in w.floor.things.iter().filter(|t| t.kind == ThingKind::Sluice) {
+            assert!(g.v == 0 && g.t == 0., "it is down until somebody turns the wheel; {say}");
+            if w.floor.things.iter().any(|t| t.kind == ThingKind::Lever && w.pull_ends(t.id) == Some(g.id)) { with += 1; } else { without += 1; }
+        }
+    } }
+    println!("{with} gates with a lever, {without} without; {tiles} tiles of chain, {tees} where two meet");
+    assert!(with > without * 2 && tees > 0);
+}
+/// What two pull by is cut once, and then neither pulls.
+#[test]
+fn where_two_chains_meet_one_blow_cuts_both() {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let a = w.floor.add_thing(ThingKind::Dart, 9.5, 7.5, 0).id;
+    assert!(w.machine_for(a));
+    let bow = w.pull_ends(a).expect("a bow");
+    let l = w.floor.add_thing(ThingKind::Lever, 12.5, 9.5, 0).id;
+    assert!(w.lever_for(l));
+    assert_eq!(w.pull_ends(l), Some(bow));
+    let k = w.floor.things.iter().find(|t| t.kind == ThingKind::Line && t.v == 2).expect("where they meet").id;
+    w.floor.things[k].state = gem_core::traps::DEAD;
+    assert_eq!((w.pull_ends(a), w.pull_ends(l)), (None, None));
+}

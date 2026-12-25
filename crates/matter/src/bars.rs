@@ -5,6 +5,7 @@
 use crate::palette::*;
 use crate::sdf::*;
 use crate::{Act, Figure, Stuff};
+use std::f32::consts::FRAC_PI_2;
 
 /// Half the way across, and how high they go.
 const WIDE: f32 = 0.48;
@@ -51,10 +52,14 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             // Scales, for whoever wonders what it is.
             m.put(BRASS.up(-0.5), Shape::Ring(0.22, 0.02), v(0., 0., 0.13 - 0.09 * down)).put(BRASS.up(-0.5), block(0.26, 0.022, 0.012, 0.), v(0., 0., 0.135 - 0.09 * down));
         }
-        // A length of chain in a groove, going away along y.
+        // The chain that comes over the floor goes to the side of the opening, up there, and over a wheel under the lintel to the bars.
         _ => {
-            m.put(PLATE.up(-1.6), block(0.055, 0.50, 0.008, 0.), v(0., 0.50, 0.008));
-            for i in 0..6 { let y = 0.083 + 0.1667 * i as f32; m.put(STEEL.up(0.2), if i % 2 == 0 { block(0.035, 0.07, 0.012, 0.01) } else { block(0.014, 0.07, 0.024, 0.01) }, v(0., y, 0.024)); }
+            let side = 0.43;
+            m.put(PLATE.up(-1.6), block(side / 2. + 0.055, 0.055, 0.008, 0.), v(side / 2., 0.44, 0.008));
+            for i in 0..3 { m.put(STEEL.up(0.2), if i % 2 == 0 { block(0.07, 0.035, 0.012, 0.01) } else { block(0.07, 0.014, 0.024, 0.01) }, v(0.06 + 0.15 * i as f32, 0.44, 0.024)); }
+            for i in 0..15 { let z = 0.09 + 0.1667 * i as f32; m.put(STEEL.up(0.2), if i % 2 == 0 { block(0.035, 0.012, 0.075, 0.01) } else { block(0.014, 0.024, 0.075, 0.01) }, v(side - 0.02, 0.42, z)); }
+            m.turn(PLATE.up(0.6), Shape::Ring(0.09, 0.028), v(side - 0.02, 0.33, 2.46), pitch(FRAC_PI_2)).limb(BRASS.up(-0.4), v(side - 0.08, 0.33, 2.46), v(side + 0.05, 0.33, 2.46), 0.022, 0.022);
+            m.limb(STEEL.up(0.2), v(side - 0.02, 0.33, 2.55), v(side - 0.02, 0.06, 2.55), 0.018, 0.018);
         }
     }
 }

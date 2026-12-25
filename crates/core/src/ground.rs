@@ -58,6 +58,8 @@ impl std::fmt::Debug for What {
 /// `n` from here on: no patch, but a floor that somebody digs through, and `t` is how far they are. See `picks`.
 pub const DUG: i32 = 1 << 20;
 pub fn dug(t: &Thing) -> bool { t.kind == ThingKind::Slab && t.n >= DUG }
+/// Whether a stone in the floor is held by nothing: thin ground, or a flag over teeth. True once it is cracked.
+pub fn loose(t: &Thing) -> Option<bool> { (!t.gone && !dug(t) && matches!(t.kind, ThingKind::Slab | ThingKind::Flag)).then_some(t.state > 0) }
 /// How thick it still is.
 fn thick(t: &Thing) -> f32 { if dug(t) { (WHOLE * (1. - t.t)).larger(THICK) } else { THICK } }
 
@@ -70,7 +72,7 @@ pub(crate) fn holes(f: &Floor, walk: &mut [bool], thru: &mut [bool]) {
     for t in f.things.iter().filter(|t| open(t)) { let i = f.idx(t.x, t.y); (walk[i], thru[i]) = (true, true); }
 }
 /// What can be picked up, and so is worth finding again.
-fn portable(k: ThingKind) -> bool { matches!(k, ThingKind::Gem | ThingKind::Drop | ThingKind::Charges | ThingKind::Key | ThingKind::Slip) }
+fn portable(k: ThingKind) -> bool { matches!(k, ThingKind::Gem | ThingKind::Drop | ThingKind::Charges | ThingKind::Key | ThingKind::Slip | ThingKind::Satchel) }
 
 /// Puts thin ground on a floor that is drawn: small patches out of the way, one after another, each only where everything can
 /// still be walked to with all of it gone, and none where something `lies` already: it would go under that with nobody there.
@@ -195,7 +197,8 @@ impl World {
         (t.state, t.t) = (HOLE, 0.);
         let (x, y, patch) = (t.x, t.y, t.n);
         let at = self.floor.idx(x, y);
-        self.floor.sink(at, DEEP);
+        let deep = if self.over_the_gap() { crate::tuning::crown::GAP_DEEP } else { DEEP };
+        self.floor.sink(at, deep);
         self.sim.dirty = true;
         self.emit(Ev::GroundGives, x, y, 0.);
         self.noise(x, y, ROOF_HEARD, true);
@@ -253,6 +256,8 @@ impl World {
         for l in self.lost.extract_if(.., |l| l.goods().is_none() && l.at.2 < 0.6 && floor.idx(l.at.0, l.at.1) == at) { down.push(Fallen { depth: depth + 1, x: l.at.0, y: l.at.1, what: What::Piece(Box::new(l)) }); }
         self.pools.drain(x.floor() as i32, y.floor() as i32, f32::MAX, |_| true);
         self.fires.retain(|f| (f.x, f.y) != (x.floor() as i32, y.floor() as i32));
+        // Under the last floor there is none to be found on.
+        if self.over_the_gap() { return false; }
         self.fallen.append(&mut down);
         // Only so many pieces are kept, the last ones.
         let over = self.fallen.iter().filter(|f| matches!(f.what, What::Piece(_))).count().saturating_sub(PIECES);
@@ -282,6 +287,8 @@ impl World {
         self.wounded(&crate::wounds::Strike::QUAKE, n, x, y);
         self.player.owed = if self.sim.falls_free { 0 } else { self.toll };
         self.fallen.push(Fallen { depth: self.depth + 1, x, y, what: What::You });
+        // What the last rest gave was asked for up here.
+        self.slab.took = None;
         self.enter(self.depth + 1);
         (self.phase, self.phase_t) = (Phase::Descend, 0.);
     }
@@ -305,6 +312,9 @@ impl World {
         let rest: Vec<Fallen> = all.extract_if(.., |f| f.depth != self.depth).collect();
         if self.ways.stays { self.fallen = rest; }
         self.sim.fell = text(&all);
+        // What was left at the stair above has not fallen.
+        let left = all.extract_if(.., |f| matches!(f.what, What::Thing(_, n) if n >= crate::bags::LEFT && n < DUG)).collect();
+        self.satchel_waits(left);
         if all.is_empty() { return; }
         let reach = self.floor.reachable(false);
         let (mut off, mut used) = ((0., 0.), vec![]);
@@ -400,7 +410,7 @@ trait Mid { fn into_mid(self) -> (f32, f32); }
 impl Mid for (i32, i32) { fn into_mid(self) -> (f32, f32) { (self.0 as f32 + 0.5, self.1 as f32 + 0.5) } }
 
 // ------------------------------------------------------------ in a save
-const KEPT: [ThingKind; 5] = [ThingKind::Gem, ThingKind::Drop, ThingKind::Charges, ThingKind::Key, ThingKind::Slip];
+const KEPT: [ThingKind; 6] = [ThingKind::Gem, ThingKind::Drop, ThingKind::Charges, ThingKind::Key, ThingKind::Slip, ThingKind::Satchel];
 const FALLS: [MobKind; 14] = { use MobKind::*; [Harrier, Bonehand, Rat, Toad, Cutpurse, Sentry, Wisp, Husk, Louse, Stoat, Golem, Clockwork, Slime, Gob] };
 /// `you;x;y`, `mob;x;y;which;hp;clad;body` and `thing;x;y;which;n`, with commas between. Pieces are left out.
 fn text(all: &[Fallen]) -> String {
@@ -410,6 +420,18 @@ fn text(all: &[Fallen]) -> String {
         What::Thing(k, n) => format!("thing;{at};{};{n}", KEPT.iter().position(|o| o == k)?),
         What::Piece(_) => return None,
     }) }).collect::<Vec<_>>().join(",")
+}
+/// The same as somebody else in the party writes it, for whom the first is whoever writes.
+pub(crate) fn told_by(fell: &str, k: usize) -> String {
+    use crate::bags::{LEFT, WHOSE};
+    fell.split(',').map(|one| {
+        let mut p: Vec<&str> = one.split(';').collect();
+        let Some(n) = (p[0] == "thing" && p.get(3).and_then(|i| KEPT.get(i.parse::<usize>().ok()?)) == Some(&ThingKind::Satchel)).then(|| p.get(4)?.parse::<i32>().ok()).flatten().filter(|n| *n >= LEFT) else { return one.to_string() };
+        let four = crate::party::PARTY_MAX as i32;
+        let n = (LEFT + (n % LEFT / WHOSE + four - k as i32).rem_euclid(four) * WHOSE + n % WHOSE).to_string();
+        p[4] = &n;
+        p.join(";")
+    }).collect::<Vec<_>>().join(",")
 }
 fn figure(kind: MobKind, clad: bool) -> gem_matter::Figure { if clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(kind) } }
 /// What does not make sense is passed over.

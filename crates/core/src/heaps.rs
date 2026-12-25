@@ -40,7 +40,7 @@ impl World {
         // A room set up by hand is swept.
         if f.plan.tiles.is_empty() { return; }
         let in_way: Vec<(f32, f32)> = f.doors.iter().flat_map(|d| d.tiles()).map(|(x, y)| (x as f32 + 0.5, y as f32 + 0.5))
-            .chain(f.things.iter().filter(|t| in_floor(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice)).map(|t| (t.x, t.y)))
+            .chain(f.things.iter().filter(|t| in_floor(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice | ThingKind::Lever)).map(|t| (t.x, t.y)))
             .chain((0..f.treads.len()).filter(|i| f.treads[*i] > 0).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5))).collect();
         let near = 0.5 / CELLS as f32;
         let from: Vec<(f32, f32, f32)> = crate::form::torn(f).into_iter().filter_map(|t| {
@@ -77,7 +77,7 @@ impl World {
 
     /// How well a foot holds at a point, by what lies there and whether that is wet through.
     pub(crate) fn grips(&self, x: f32, y: f32) -> f32 {
-        let Some((s, _)) = self.pools.at(x, y) else { return 1. };
+        let Some((s, _)) = self.pools.at(x, y) else { return if self.frozen_over(x, y) { grip(Stuff::Ice) } else { 1. - (1. - grip(Stuff::Ice)) * self.glaze_at(x, y) } };
         if grip_wet(s) < grip(s) && self.heap_soaked(self.pools.cell(x, y)) { grip_wet(s) } else { grip(s) }
     }
 

@@ -235,8 +235,13 @@ impl Game {
         // run: until it is there, whoever stops has nothing at all.
         if self.saved.is_empty() || (self.due || ends) && w.checkpoint_now().is_empty() { return self.save(); }
         if let Some(l) = &mut self.writes {
-            if let Some(line) = l.goes_on() { self.writes = None; self.written(line); }
-            return;
+            let t = web_time::Instant::now();
+            for n in 1.. {
+                if let Some(line) = l.goes_on() { self.writes = None; return self.written(line); }
+                // A test has no clock to go by: it does as many in each picture as a slow machine would.
+                let enough = if cfg!(test) { n >= 24 } else { t.elapsed().as_secs_f32() * 1000. >= gem_core::tuning::save::A_PICTURE };
+                if enough { return; }
+            }
         }
         (self.due, self.since, self.below, self.writes) = (false, 0., !w.is_above(), w.save_begins());
     }
@@ -477,7 +482,7 @@ fn pressed(w: &World, view: &View, p: &Input, hands: &Hands, playing: bool) -> I
     let (s, c) = view.yaw.sin_cos();
     Input {
         mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, shove: p.shove | h.shove, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
-        bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, power: p.power | h.power,
+        bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, bag: p.bag | h.bag, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, power: p.power | h.power,
     }
 }
 /// What is said just now, to be heard.

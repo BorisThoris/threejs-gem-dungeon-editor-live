@@ -5,6 +5,19 @@ aid.rs gift
 aloft.rs bag_weighs
 aloft.rs step_weighs
 appetite.rs small_life
+asks.rs offers_vein
+asks.rs opens_vein
+bags.rs puts_in
+bags.rs satchel_left
+bags.rs satchel_looked_at
+bags.rs satchel_moves
+bags.rs satchel_off
+bags.rs satchel_on
+bags.rs satchel_points
+bags.rs satchel_stays
+bags.rs satchel_trades
+bags.rs satchel_wants
+bags.rs satchel_warns
 beings.rs being_struck
 bench/mind.rs all
 bench/mind.rs text
@@ -16,6 +29,8 @@ blind.rs scent_step
 blow.rs met
 blows.rs wields
 building.rs hew
+cages.rs cage_weigh
+cages.rs own_weight
 calls.rs speaks
 carry.rs burden
 carry.rs full_hands
@@ -118,6 +133,7 @@ folk.rs folk_asked
 folk.rs folk_deal
 folk.rs folk_offers
 folk.rs folk_step
+gap.rs gap_opens
 gear.rs close_by
 gear.rs forge
 gear.rs gear_step
@@ -132,6 +148,7 @@ gear.rs offers_suit
 gear.rs put_on
 gear.rs turned_aside
 gear.rs wear
+glands.rs gland_hurled
 green.rs green_cut
 green.rs green_step
 green.rs green_veils
@@ -178,6 +195,9 @@ lab.rs lab_shield
 lab.rs lab_store
 lab.rs lab_weak
 lab.rs lab_worn_out
+lake.rs ice_bears
+lake.rs ice_takes
+lake.rs wade_ends
 land.rs lab_land
 land.rs place
 landing.rs fuel
@@ -318,6 +338,7 @@ scene.rs lab_read
 scene.rs lab_text
 secrets.rs heaves
 secrets/mouth.rs mouth_step
+secrets/tales.rs tales_step
 shards.rs leans_on
 shards.rs shard_ahead
 shards.rs shard_shoved
@@ -395,6 +416,7 @@ slab.rs slab_looked
 slab.rs slab_offers
 slab.rs slab_says
 slab.rs slab_step
+slab.rs slab_takes
 slab.rs slab_thrown
 smoke.rs gas_breathed
 smoke.rs gas_burns

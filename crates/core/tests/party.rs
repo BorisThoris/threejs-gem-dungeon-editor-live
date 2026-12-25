@@ -8,7 +8,7 @@ use gem_core::party::PARTY_MAX;
 use gem_core::tape::sums;
 use gem_core::*;
 
-const REST: Input = Input { mx: 0., my: 0., sprint: false, aim: None, pitch: 0., attack: false, shove: false, use_: false, lamp: false, bar: false, drop_key: false, mark: false, next: false, prev: false, slot: 0, toss: false, power: false };
+const REST: Input = Input { mx: 0., my: 0., sprint: false, aim: None, pitch: 0., attack: false, shove: false, use_: false, lamp: false, bar: false, drop_key: false, bag: false, mark: false, next: false, prev: false, slot: 0, toss: false, power: false };
 /// The lab, with nobody in it but so many players.
 fn lab(n: usize) -> World {
     let mut w = World::lab(7);
@@ -466,4 +466,42 @@ fn another_run_begins_only_when_the_last_is_over_and_with_whoever_is_still_here(
     assert!(w.left(0) && w.left(1) && w.stands(2) && w.seed == 9);
     for _ in 0..120 { w.step_party(&[Input::default(); 3]); }
     assert_eq!(w.phase, Phase::Play);
+}
+
+/// Everybody's satchel is their own: whoever goes down without it finds it by the next stair, and nobody else has lost anything by it.
+#[test]
+fn whoever_leaves_their_satchel_above_takes_it_from_nobody_else() {
+    use gem_core::data::Item;
+    let all: Vec<Item> = Item::ALL.iter().copied().take(9).collect();
+    let has = |w: &World, k: usize| (w.seat(k).wears_satchel(), w.seat(k).items.clone());
+    for off in [vec![0], vec![1], vec![0, 1]] {
+        let mut w = World::party(8, &[Delver::Vagrant; 2]);
+        w.mobs.clear();
+        let (x, y) = w.floor.start;
+        for k in 0..2 { w.by(k, |w| (w.player.items, w.player.gaps) = (all.clone(), 0)); }
+        for k in &off {
+            // Whoever is not at it is out of the way.
+            for turn in 0..16 { if w.seat(*k).wears_satchel() {
+                puts(&mut w, *k, x, y);
+                let mut i = [REST; 2];
+                i[*k] = Input { aim: Some(turn as f32 * 0.4 + *k as f32 * 3.), bag: true, ..REST };
+                w.step_party(&i);
+            } }
+            assert!(!w.seat(*k).wears_satchel(), "{off:?}: {k} still has it");
+        }
+        let was = [has(&w, 0), has(&w, 1)];
+        let s = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < 8 && !t.gone).expect("a stair").clone();
+        w.mobs.clear();
+        w.player.gems = w.toll;
+        let d = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().find(|d| { let i = w.floor.idx(s.x + d.0, s.y + d.1); w.floor.tiles[i] == gem_core::map::Tile::Floor && w.floor.flags[i] & gem_core::map::SOLID == 0 }).expect("room before it");
+        for k in 0..2 { puts(&mut w, k, s.x + d.0, s.y + d.1); w.by(k, |w| w.player.room = w.floor.room_of(s.x + d.0, s.y + d.1)); }
+        for n in 0..240 { if w.depth == 1 { let i = Input { aim: Some((-d.1).atan2(-d.0)), pitch: -0.4, use_: n % 12 == 11, ..REST }; w.step_party(&[i; 2]); } }
+        assert_eq!(w.depth, 2, "{off:?}: {:?} {}", w.prompt, w.notice);
+        for (what, w) in [("begun again", World::resume(w.checkpoint()).expect("begun again")), ("a save", World::save_unpack(&w.save_pack()).0.expect("a save")), ("below", w)] {
+            assert_eq!([has(&w, 0), has(&w, 1)], was, "{off:?}, {what}");
+            let stand: Vec<usize> = w.floor.things.iter().filter(|t| t.kind == ThingKind::Satchel && !t.gone).map(|t| w.satchel_holds(t.id).len()).collect();
+            assert_eq!(stand, vec![5; off.len()], "{off:?}, {what}: each with what was in it");
+            w.audit().unwrap();
+        }
+    }
 }

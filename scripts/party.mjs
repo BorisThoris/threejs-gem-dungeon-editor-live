@@ -63,7 +63,7 @@ pub mod party {
     open: 'for k in 0..self.seats() {\n            let input = &given.all[k];\n            if !self.party_turn(k, input) { continue; }', close: '}\n        self.party_turned();' },
   { file: 'sim.rs', fn: 'steps', from: 'let at = self.player_place();', to: '}', open: EACH },
   { file: 'sim.rs', fn: 'steps', find: 'self.light_up();', put: 'self.party_lights();' },
-  { file: 'sim.rs', fn: 'steps', from: 'if self.phase == Phase::Play { self.prompt =', head: 'if w.lies_down() { return; }' },
+  { file: 'sim.rs', fn: 'steps', from: 'if self.phase == Phase::Play { let now = self.target()', head: 'if w.lies_down() { return; }' },
   { file: 'sim.rs', fn: 'steps', from: 'self.fate_step();' },
 
   // Another floor.
@@ -186,9 +186,10 @@ pub mod party {
   { file: 'falls.rs', fn: 'mob_falls', maybe: true, from: 'if (self.player.x - m.x)' },
   { file: 'ground.rs', fn: 'ground_takes', maybe: true, find: 'if !here(&self.floor, self.player.x, self.player.y) { return false; }', put: 'let who = self.party_where(|p| here(&self.floor, p.x, p.y));\n        self.sit(who);\n        $&' },
   { file: 'ground.rs', fn: 'ground_dug', from: 'if (self.player.x - x).hypot(self.player.y - y) < 1.2' },
-  { file: 'cages.rs', fn: 'weight_on', maybe: true, find: 'let p = &self.player;\n        let me = if on(p.x, p.y) { YOU + p.gear.plates.as_ref().map_or(0., |(f, b)| weighs(*f, b)) } else { 0. };', put: 'let me = self.everybody().filter(|(_, p)| on(p.x, p.y)).fold(0., |n, (_, p)| n + YOU + p.gear.plates.as_ref().map_or(0., |(f, b)| weighs(*f, b)));' },
+  { file: 'cages.rs', fn: 'weight_on', maybe: true, find: 'let p = &self.player;\n        let me = if on(p.x, p.y) { self.own_weight() + p.gear.plates.as_ref().map_or(0., |(f, b)| weighs(*f, b)) } else { 0. };', put: 'let me = self.everybody().filter(|(_, p)| on(p.x, p.y)).fold(0., |n, (_, p)| n + YOU + p.limbs.weighs() + p.gear.plates.as_ref().map_or(0., |(f, b)| weighs(*f, b)));' },
   { file: 'cages.rs', fn: 'cage_under', maybe: true, find: 'in_it(self.player.x, self.player.y, crate::tuning::PLAYER_R)', put: 'self.anybody(|p| in_it(p.x, p.y, crate::tuning::PLAYER_R))' },
-  { file: 'cages.rs', fn: 'cage_weigh', maybe: true, find: 'self.floor.idx(self.player.x, self.player.y) != self.floor.idx(x, y)', put: '!self.anybody(|p| self.floor.idx(p.x, p.y) == self.floor.idx(x, y))' },
+  // Of several who are on it, whoever weighs most and is not in the air.
+  { file: 'cages.rs', fn: 'cage_weigh', maybe: true, find: 'let under = self.floor.idx(self.player.x, self.player.y) == self.floor.idx(x, y);', put: 'if !self.party.alone() { let who = self.party_least(|p| (self.floor.idx(p.x, p.y) == self.floor.idx(x, y)).then(|| if p.vz == 0. { -p.limbs.weighs() } else { f32::MAX })); self.sit(who); }\n        let t = &self.floor.things[i];\n        $&' },
   { file: 'drips.rs', fn: 'drips_step', maybe: true, find: '(s.x - self.player.x).hypot(s.y - self.player.y) > NEAR', put: '!self.anybody(|p| (s.x - p.x).hypot(s.y - p.y) <= NEAR)' },
   { file: 'drips.rs', fn: 'drop_meets', maybe: true, find: 'let p = &self.player;', put: 'let p = self.seat(self.party_where(|p| (g.x - p.x).hypot(g.y - p.y) < WIDE));' },
   { file: 'changes/mimic.rs', fn: 'mimic_watched', maybe: true, find: 'self.player.x, self.player.y, false) }', put: 'self.player.x, self.player.y, false) || !self.party.alone() && self.anybody(|p| angle_gap((m.y - p.y).atan2(m.x - p.x), p.face) < WATCHED && clear(&self.floor, m.x, m.y, p.x, p.y, false)) }' },

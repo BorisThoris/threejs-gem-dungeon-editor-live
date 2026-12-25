@@ -269,6 +269,7 @@ impl Ears {
                     for s in &mut self.talk.folk { for f in [Fact::WardenKnocks, Fact::YouGems] { if e.cells <= 9 { s.learns(f, Val::N(e.cells as i32), t, Sense::Ear); } else { s.forgets(f); } } }
                     self.chat = self.chat.min(t + 1.2);
                 }
+                Ev::Answers => { cues.push("answered"); self.chat = self.chat.min(t + 1.2); }
                 Ev::Groan if near(8.) != [false; 2] => if let Some(n) = by(w, e.x, e.y).filter(|n| matches!(*n, "pillar" | "arch")) { for s in &mut self.talk.folk { s.learns(Fact::HereGroans, Val::W(n), t, Sense::Ear); } },
                 _ => {}
             }

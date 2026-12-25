@@ -11,25 +11,26 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Held { mx: i16, my: i16, /// Quarter turns up or down.
     pitch: i16, /// Of a whole turn. Nought when there is no aim.
-    aim: u16, /// The buttons, one bit each, then the slot, then whether there is an aim. What is new goes above that.
+    aim: u16, /// The buttons, one bit each, then the slot, then whether there is an aim, and the satchel. What is new goes above that.
     down: u32 }
 const BUTTONS: u32 = 12;
 const AIMS: u32 = 1 << (BUTTONS + 8);
+const BAG: u32 = AIMS << 1;
 impl From<&Input> for Held {
     fn from(i: &Input) -> Held {
         // Every field by name: a new one that does not travel would be a party that parts.
-        let Input { mx, my, pitch, aim, sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, power } = *i;
+        let Input { mx, my, pitch, aim, sprint, attack, shove, use_, lamp, bar, mark, drop_key, bag, next, prev, slot, toss, power } = *i;
         let part = |v: f32| (v.max(-1.).min(1.) * 32767.).round() as i16;
         let down = [sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, power, toss].iter().enumerate().fold((slot as u32) << BUTTONS, |n, (k, on)| n | (*on as u32) << k);
         let aim = aim.filter(|a| a.is_finite());
-        Held { mx: part(mx), my: part(my), pitch: part(pitch / FRAC_PI_2), aim: aim.map_or(0, |a| (a.rem_euclid(TAU) / TAU * 65536.).round() as u32 as u16), down: down | if aim.is_some() { AIMS } else { 0 } }
+        Held { mx: part(mx), my: part(my), pitch: part(pitch / FRAC_PI_2), aim: aim.map_or(0, |a| (a.rem_euclid(TAU) / TAU * 65536.).round() as u32 as u16), down: down | if aim.is_some() { AIMS } else { 0 } | if bag { BAG } else { 0 } }
     }
 }
 impl Held {
     pub fn input(&self) -> Input {
         let (part, d) = (|v: i16| v as f32 * (1. / 32767.), |k: u32| self.down >> k & 1 == 1);
         Input { mx: part(self.mx), my: part(self.my), pitch: self.pitch as f32 * (FRAC_PI_2 / 32767.), aim: (self.down & AIMS != 0).then_some(self.aim as f32 * (TAU / 65536.)),
-            sprint: d(0), attack: d(1), shove: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), slot: (self.down >> BUTTONS & 255) as u8 }
+            sprint: d(0), attack: d(1), shove: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), bag: self.down & BAG != 0, next: d(8), prev: d(9), power: d(10), toss: d(11), slot: (self.down >> BUTTONS & 255) as u8 }
     }
     /// The same on a tape; what stands there and cannot be read is nothing.
     pub fn text(&self) -> String { format!("{:x},{:x},{:x},{:x},{:x}", self.mx as u16, self.my as u16, self.pitch as u16, self.aim, self.down) }
@@ -38,7 +39,7 @@ impl Held {
         let [mx, my, pitch, aim] = [0, 1, 2, 3].map(|k| n.get(k).and_then(|v| u16::try_from(*v).ok()));
         Some(Held { mx: mx? as i16, my: my? as i16, pitch: pitch? as i16, aim: aim?, down: *n.get(4)? }).filter(|h| n.len() == 5 && h.real())
     }
-    fn real(&self) -> bool { self.down < AIMS << 1 && (self.down & AIMS != 0 || self.aim == 0) }
+    fn real(&self) -> bool { self.down < BAG << 1 && (self.down & AIMS != 0 || self.aim == 0) }
 }
 
 /// What else there is to say of a seat at a step. Only the host says any of it.

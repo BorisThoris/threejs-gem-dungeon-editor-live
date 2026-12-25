@@ -111,6 +111,7 @@ impl World {
             // Hard enough to stand on is ground of its own.
             Some((s, _)) if s.row().warmth.melts.is_some() || stands_up(s) => Ground { stuff: s, hollow: self.watery(x, y), ..dry },
             Some((s, deep)) if deep > 0.03 => Ground { wet: Some(s), ..dry },
+            _ if self.frozen_over(x, y) => Ground { stuff: Stuff::Ice, hollow: true, ..dry },
             _ if self.watery(x, y) => Ground { wet: Some(Stuff::Water), ..dry },
             // What grows thick is what the foot comes down on.
             _ if self.overgrown(x, y) => Ground { stuff: self.growth.at(x, y).map_or(stuff, |g| g.0), hollow: false, ..dry },
@@ -126,7 +127,7 @@ impl World {
     }
     /// Whoever goes through something has it on their soles, wherever between two steps it lay. Whether there is any.
     fn soaks_sole(&mut self, who: u32, x: f32, y: f32) -> bool {
-        let on = match self.pools.at(x, y) { Some((s, deep)) => (deep > 0.03 && s.row().flow.is_some() && s.row().warmth.melts.is_none() && !gem_matter::bank::sears(s)).then_some(s), None => self.watery(x, y).then_some(Stuff::Water) };
+        let on = match self.pools.at(x, y) { Some((s, deep)) => (deep > 0.03 && s.row().flow.is_some() && s.row().warmth.melts.is_none() && !gem_matter::bank::sears(s)).then_some(s), None => self.wades(x, y).then_some(Stuff::Water) };
         if let Some(s) = on { self.tread.walker(who).sole = Some((s, 1.)); }
         on.is_some()
     }

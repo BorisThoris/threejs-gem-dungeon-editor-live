@@ -9,6 +9,7 @@
 //
 // GEM_RUN="/path/to/queue" is put before every cargo call that compiles (split at spaces). CARGO_BUILD_JOBS limits cargo's jobs.
 // In doubt it runs more. Clippy fails only for what it says about changed lines: there are old warnings. No check here covers: pictures, the built web page, cargo features that are off by default.
+import { queue } from './build-queue.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -127,6 +128,7 @@ export function choose(files, world, all = '') {
     const readers = world.reads.filter((r) => within(f, r.path)).map((r) => r.crate);
     const crate = list.find((c) => within(f, c.dir));
     const base = path.posix.basename(f);
+    if (['scripts/ether-build', 'scripts/ether-build.test.py', 'scripts/queued/cargo'].includes(f)) continue;
     if (base === 'Cargo.toml' || base === 'Cargo.lock' || /(^|\/)\.cargo\//.test(f)) { all ||= `${f} changed`; continue; }
     for (const r of readers) touched.add(r);
     if (PAGE(f)) {
@@ -145,6 +147,9 @@ export function choose(files, world, all = '') {
   const ps = (l) => l.flatMap((n) => ['-p', n]);
   const step = (name, ...cmd) => steps.push({ name, cmd });
 
+  if (process.platform === 'linux' && (all || files.some((f) => f.startsWith('scripts/ether-') || f === 'scripts/build-queue.mjs' || f === 'scripts/queued/cargo'))) {
+    step('build admission', 'python3', 'scripts/ether-build.test.py');
+  }
   if (all || page) step('card and icons', 'node', 'scripts/refresh-project-meta.mjs', '--check', '--no-shots', '--warn-meta');
   else left.push('card and icons: nothing they are made from changed');
 
@@ -240,7 +245,8 @@ function main(args) {
   const say = (s) => console.log(`[check] ${s}`);
   const { files = [], changed, since, why, dirty } = changes(asked);
   const { all, steps, left } = choose(files, world(), args.includes('--all') ? 'asked for' : why);
-  const shown = (s) => started(s.cmd, process.env.GEM_RUN).map((w) => (w === process.execPath ? 'node' : /\s/.test(w) ? `"${w}"` : w)).join(' ');
+  const prefix = (s) => queue(process.env, undefined, s.cmd[1] === SUITE);
+  const shown = (s) => started(s.cmd, prefix(s)).map((w) => (w === process.execPath ? 'node' : /\s/.test(w) ? `"${w}"` : w)).join(' ');
   if (since) say(`${files.length} changed file${files.length === 1 ? '' : 's'} since ${since}${dirty ? ', some of it not committed' : ''}`);
   if (all) say(`everything: ${all}`);
   const leave = () => { for (const l of left) say(`left out  ${l}`); };
@@ -252,7 +258,7 @@ function main(args) {
   const took = new Map();
   const { passed, failed, unrun } = run(steps, (s) => {
     say(`${s.name}: ${shown(s)}`);
-    const [cmd, ...rest] = started(s.cmd, process.env.GEM_RUN);
+    const [cmd, ...rest] = started(s.cmd, prefix(s));
     const t = Date.now();
     const lint = rest.includes('clippy');
     const r = spawnSync(cmd, rest, { cwd: root, stdio: ['inherit', lint ? 'pipe' : 'inherit', 'inherit'], encoding: 'utf8', maxBuffer: 1 << 30 });

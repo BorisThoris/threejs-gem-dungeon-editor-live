@@ -532,7 +532,9 @@ impl World {
     pub(crate) fn party_writes(&mut self, one: fn(&mut World)) {
         if self.party.alone() { return one(self); }
         let mut all: Vec<(usize, bool, String)> = vec![];
-        for k in 0..self.seats() { self.by(k, |w| { one(w); all.push((k, w.party.gone, take(&mut w.sim.checkpoint))); }); }
+        let fell = take(&mut self.sim.fell);
+        for k in 0..self.seats() { self.by(k, |w| { w.sim.fell = crate::ground::told_by(&fell, k); one(w); all.push((k, w.party.gone, take(&mut w.sim.checkpoint))); }); }
+        self.sim.fell = fell;
         let came = self.party.came;
         let left = |k: usize| format!(" left={}", 2 - (came >> k & 1));
         let mut text = String::new();

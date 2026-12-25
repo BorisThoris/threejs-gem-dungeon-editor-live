@@ -828,3 +828,35 @@ fn the_prompt_says_when_there_is_a_choice() {
         } }
     }
 }
+
+/// Over an open satchel what Use would do is said low, out of the way of what one chooses between: the thing in one line, and what
+/// is given for it in another.
+#[test]
+fn an_open_satchel_is_not_covered_by_the_prompt() {
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("satchel_use");
+    (sc.paused, sc.script) = (false, vec![]);
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py) = (7.5, 7.5, 7.5, 7.5);
+    (p.items, p.gaps, p.slots) = (vec![Item::Bomb, Item::Snare, Item::Rattle, Item::Bomb, Item::Mapping, Item::Mapping, Item::Mapping, Item::Mapping, Item::Mapping], 0, 16);
+    w.step(&Input { aim: Some(0.), bag: true, ..Default::default() });
+    let k = w.floor.things.iter().find(|t| !t.gone && t.kind == map::ThingKind::Drop && t.n == Item::Mapping as i32).expect("one in it").id;
+    let (_, m, _) = w.goods_lie(k).unwrap();
+    let (dx, dy) = (m.0 - 7.5, m.1 - 7.5);
+    w.step(&Input { aim: Some(dy.atan2(dx)), pitch: ((m.2 - 1.35) / dx.hypot(dy)).atan(), ..Default::default() });
+    let said = w.prompt.clone().expect("something to take");
+    let (first, more) = said.text.split_once('\n').expect("and what for");
+    assert!(first.starts_with("Take the scroll ") && more.starts_with("for the ") && w.satchel_asks(), "{}", said.text);
+    sc.world = Some(w);
+    for (sw, sh) in SIZES { for device in [Device::Keyboard, Device::Pad, Device::Touch] {
+        sc.device = device;
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        ui.frame(&ctx(&sc, sw, sh), &mut sc.settings.clone(), &mut out);
+        let line = |t: &str| ui.log.lines.iter().find(|l| l.2 == t).unwrap_or_else(|| panic!("{sw}x{sh} {device:?}: no line of its own for {t}"));
+        assert!(line(first).0.y > sh * 0.62 && line(more).0.y > line(first).0.y, "{sw}x{sh} {device:?}");
+        let bad = faults("the satchel's prompt", sw, sh, &ui.log, &out);
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    } }
+}
