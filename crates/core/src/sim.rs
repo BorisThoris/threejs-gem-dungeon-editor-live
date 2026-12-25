@@ -918,6 +918,7 @@ impl World {
         self.falls_apart(i, by);
         self.spill_out(i);
         if self.floor.things[i].kind == ThingKind::Wallbow { self.bow_spills(i); }
+        if self.floor.things[i].kind == ThingKind::Pipe { self.pipe_bursts(i); }
         // The oil goes where the lantern goes.
         if lit { self.ignite_by(x, y, crate::tuning::ether::SPILL_BURNS, crate::blame::Spark::You); }
         self.events.push(Event { kind: Ev::Smash, x, y, n: 2. + stuff as usize as f32, cells: of as u64 + 1, ..Default::default() });
@@ -1105,7 +1106,7 @@ impl World {
             Coffer => return self.coffer_line(t),
             Nest => if t.n > 0 { (format!("Take back {} stolen gem{}", t.n, if t.n > 1 { "s" } else { "" }), true) } else { return None },
             Rattle => ("Pick up the loose iron".into(), !full),
-            Wallbow | Sinker | Line | Lever | Spikes | Cleat | Chime => (self.machine_line(t)?.into(), true),
+            Wallbow | Sinker | Line | Lever | Spikes | Cleat | Chime | Pipe => (self.machine_line(t)?.into(), true),
             Dart if crate::traps::spare(t) => ("Take the wire out of it".into(), !full),
             Stairs if self.depth == 0 => ("Go down".into(), true),
             Stairs if t.n >= crate::ways::UP => ("Go up".into(), true),
@@ -1244,7 +1245,7 @@ impl World {
             Brazier | Forge | Cauldron if is_hearth(&t) && !is_kept_fire(&t) && !(t.kind == Forge && self.offers_edge(false).is_some()) => { self.floor.things[i].state = TENDED; self.emit(Ev::LampUp, x, y, 1.); }
             Font | Forge if self.hearth_lit(i) => {}
             Forge | Anvil => self.bind_edge(),
-            Wallbow | Sinker | Line | Lever | Spikes | Cleat | Chime => self.machine_used(i),
+            Wallbow | Sinker | Line | Lever | Spikes | Cleat | Chime | Pipe => self.machine_used(i),
             Dart => if self.unwire(i) { self.give(Item::Snare); self.say("The wire that drew it, and the spring. It will make a snare."); }
             Brazier => {
                 let lit = !t.on;
@@ -1566,6 +1567,7 @@ impl World {
                 Cleat => self.cleat_step(i),
                 Chime => self.chime_step(i),
                 Pendulum => self.blade_step(i),
+                Pipe => self.pipe_step(i),
                 Sluice => self.gate_step(i),
                 Bomb if t.on => {
                     let t = &mut self.floor.things[i];

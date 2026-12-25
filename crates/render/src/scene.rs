@@ -886,7 +886,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
             for k in 0..t.v { let d = if k == 0 { gem_matter::machines::BOLT_OUT } else { gem_matter::machines::BOLT_OUT - 0.03 }; to.push(still(Figure::DartBolt, [at[0] + o.0 * d, at[1] + o.1 * d, at[2] + gem_matter::machines::BOLT_H + if k == 0 { 0. } else { 0.01 + 0.09 * k as f32 }], t.face)); }
             open(Figure::Wallbow, gem_core::machines::drawn(t))
         }
-        Sinker => open(Figure::Sinker, t.t), Lever => open(Figure::Lever, t.t), Chime => open(Figure::Chime, t.t), Pendulum => Pose { act: Act::Open, t: gem_core::blades::share(t), ..still(Figure::Pendulum, at, t.face) }, Line => still(gem_core::machines::made(t), at, t.face),
+        Sinker => open(Figure::Sinker, t.t), Lever => open(Figure::Lever, t.t), Chime => open(Figure::Chime, t.t), Pipe => still(Figure::Pipe, at, t.face), Pendulum => Pose { act: Act::Open, t: gem_core::blades::share(t), ..still(Figure::Pendulum, at, t.face) }, Line => still(gem_core::machines::made(t), at, t.face),
         Scale => open(Figure::Pan, t.state.min(3) as f32 / 3.),
         // They are drawn as they go up. What lifts them stays.
         Bars => still(Figure::Chain, at, t.face),

@@ -3433,6 +3433,17 @@ pub mod routes {
     pub const TENORS: [[f32; 4]; 5] = [[3., -5., -2., -9.], [-3., 3., -2., -9.], [-3., -5., 3., -9.], [-3., -5., -2., 5.], [0., -2., 0., -9.]];
 }
 /// Parts of machines: see `crate::machines`.
+pub mod pipes {
+    /// Full cells behind one, how many of them come in a second, and how many steps go by between two lots.
+    pub const HOLDS: f32 = 14.;
+    pub const RUNS: f32 = 3.5;
+    pub const LETS: u32 = 6;
+    pub const SOUNDS: u32 = 45;
+    /// How far off its plate one may be, how many of the plates have one and not a bow, and how many of those have oil in them.
+    pub const OFF: f32 = 7.;
+    pub const SHARE: f32 = 0.15;
+    pub const OILY: f32 = 0.6;
+}
 pub mod blades {
     /// What it loses of its swing in a second, as a power of e, and how little of it is left when it hangs still, in radians.
     pub const SLOWS: f32 = 0.25;

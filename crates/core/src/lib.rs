@@ -79,6 +79,7 @@ pub(crate) mod pack;
 pub mod paving;
 pub mod past;
 pub mod play;
+pub mod pipes;
 pub mod place;
 mod plates;
 pub mod places;

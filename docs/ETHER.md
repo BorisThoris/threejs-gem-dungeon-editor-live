@@ -512,6 +512,9 @@ silent. A plate has one where neither a bow nor a lamp can be had.
 **A blade on a beam** (`blades.rs`) is drawn up under the roof and held by such a rope and cleat. Let go it swings as anything of its length
 does, faster at the bottom, less and less, and hangs still at the end. It cuts whoever its edge meets, and what is solid stops it.
 
+**A pipe with a valve** (`pipes.rs`) has oil or water behind it, so much and no more. A chain lifts its flap for as long as something pulls,
+and a hand on the valve shuts it for good or leaves it open. Torn off its wall it gives up all that is left at once.
+
 **Beams bear.** A joist, beam or rib that is burnt, hewn or laden through breaks, and only the slabs it bore come down, after the usual warning. A pick aimed up meets the joist before the slab. (`core/src/beams.rs`)
 
 **Floors and roofs are laid, not painted.** In rooms and passages of stone every flag, slab, rib, joist and boss is a stone or a beam of its own (`core/paving.rs`, `beams.rs`): its size, how deep it was sunk, how much of it

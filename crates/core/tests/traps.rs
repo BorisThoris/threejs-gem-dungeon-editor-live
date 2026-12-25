@@ -472,8 +472,8 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
     for n in 0..9u32 {
         let mut whole = World::lab_on(Floor::generate(n.wrapping_mul(0x9e37_79b1), n % 3 + 1, Options::default()));
         whole.mobs.clear();
-        // A plate that only rings hurts nobody by itself: `machines` asks what those do.
-        let hurts = |t: &Thing| !whole.pull_ends(t.id).is_some_and(|e| matches!(whole.floor.things[e].kind, ThingKind::Chime));
+        // A plate that only rings, or lets something run, hurts nobody by itself: `machines` asks what those do.
+        let hurts = |t: &Thing| !whole.pull_ends(t.id).is_some_and(|e| matches!(whole.floor.things[e].kind, ThingKind::Chime | ThingKind::Pipe));
         let traps: Vec<(usize, f32, f32, ThingKind)> = whole.floor.things.iter().filter(|t| !t.gone && live(t) && hurts(t)).map(|t| (t.id, t.x, t.y, t.kind)).collect();
         // Who is still on his feet after standing on it.
         let stood = |w: &mut World| -> Vec<bool> {

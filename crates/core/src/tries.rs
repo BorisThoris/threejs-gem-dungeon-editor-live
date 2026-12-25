@@ -40,7 +40,7 @@ pub const fn listed(k: MobKind) -> usize { use MobKind::*; match k { Bonehand =>
     Wick => 30,
 } }
 /// Furniture and traps that stand by themselves. Whatever belongs to a puzzle, a shop or a stair does not.
-pub const THINGS: [(ThingKind, i32); 62] = { use ThingKind::*; [
+pub const THINGS: [(ThingKind, i32); 64] = { use ThingKind::*; [
     (Barrel, 1), (Barrel, 2), (Barrel, 3), (Crate, 0), (Urn, 0), (Table, 0), (Shelf, 0), (Tub, 0), (Cask, 0), (Cauldron, 0), (Sac, 0), (Forge, 0), (Anvil, 0), (Brazier, 0),
     (Torch, 0), (Statue, 0), (Chest, 0), (Font, 0), (Bones, 0), (Rubble, 0), (Web, 0), (Mushroom, 0), (Banner, 0), (Spikes, 0), (Flag, 0), (Snare, 0), (Bomb, 0), (Charges, 6), (Sporecap, 0),
     (Bars, 0), (Bars, 1), (Bars, 2), (Scale, 0), (Dart, 0), (Slab, 0),
@@ -55,6 +55,7 @@ pub const THINGS: [(ThingKind, i32); 62] = { use ThingKind::*; [
     (Wallbow, 0), (Sinker, 0), (Line, 0),
     (Lever, 0),
     (Chime, 0),
+    (Pipe, Stuff::Oil as i32), (Pipe, Stuff::Water as i32),
 ] };
 impl Put {
     pub fn name(self) -> String {
@@ -268,7 +269,7 @@ impl World {
                 if m.gone { m.gone = false; m.set(Mode::Seek); }
                 if kind == MobKind::Bonehand && awake { m.set(Mode::Chase); m.timer = 9.; }
             }
-            Put::Thing(kind, _) if is_hung(kind) => {
+            Put::Thing(kind, n) if is_hung(kind) => {
                 let angle = aim.dir.1.atan2(aim.dir.0);
                 let Some(m) = crate::building::meets(&self.floor, aim.eye.0, aim.eye.1, angle, 12.) else { return Err("That hangs on a wall") };
                 let (s, side) = (crate::building::SIDES[m.side as usize], m.side as f32 * std::f32::consts::FRAC_PI_2);
@@ -277,6 +278,8 @@ impl World {
                 let room = self.floor.room_of(tx, ty).max(0) as usize;
                 let t = self.floor.add_thing(kind, tx, ty, room);
                 (t.face, t.on) = (side, true);
+                let id = t.id;
+                if kind == ThingKind::Pipe { self.pipe_filled(id, Stuff::ALL[n as usize]); }
             }
             Put::Thing(kind, n) => {
                 if !free(self) { return Err("Something is there already"); }

@@ -51,7 +51,7 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
         ThingKind::Statue => (Figure::Statue, t.face), ThingKind::Ore | ThingKind::Glim => (crate::secrets::Ore::of(t).figure(), t.face), ThingKind::Sporecap => (Figure::Sporecap, askew(t)),
         ThingKind::Lodestone => (Figure::Lodestone, askew(t)),
         ThingKind::Elder => (crate::elder::figure(t), t.face),
-        ThingKind::Wallbow => (Figure::Wallbow, t.face), ThingKind::Sinker => (Figure::Sinker, t.face), ThingKind::Lever => (Figure::Lever, t.face), ThingKind::Chime => (Figure::Chime, t.face),
+        ThingKind::Wallbow => (Figure::Wallbow, t.face), ThingKind::Sinker => (Figure::Sinker, t.face), ThingKind::Lever => (Figure::Lever, t.face), ThingKind::Chime => (Figure::Chime, t.face), ThingKind::Pipe => (Figure::Pipe, t.face),
         ThingKind::Ledge => (Figure::Ledge, t.face), ThingKind::Bed => (Figure::Bed, t.face),
         ThingKind::Hook => (if t.on { Figure::HookLamp } else { Figure::Hook }, t.face),
         _ => return None })

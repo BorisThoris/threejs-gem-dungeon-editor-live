@@ -116,6 +116,7 @@ impl World {
             let was = (t.x, t.y);
             if t.kind != ThingKind::Dart || t.gone || t.n > 1 { continue; }
             if dice.chance(crate::tuning::blades::SHARE) && self.blade_for(i) { continue; }
+            if dice.chance(crate::tuning::pipes::SHARE) { let of = if dice.chance(crate::tuning::pipes::OILY) { Stuff::Oil } else { Stuff::Water }; if self.pipe_for(i, of) { continue; } }
             if self.machine_for(i) { continue; }
             self.floor.things[i].gone = true;
             let Some(to) = self.plate_moves(was).or_else(|| self.lamp_near(was)) else {
@@ -251,7 +252,7 @@ impl World {
         self.hangs_near(i, ThingKind::Sinker, FRAMES_OFF)
     }
     /// Hangs something on the nearest wall that will bear it, and chains this to it. Says whether there is one.
-    fn hangs_near(&mut self, i: usize, kind: ThingKind, most: f32) -> bool {
+    pub(crate) fn hangs_near(&mut self, i: usize, kind: ThingKind, most: f32) -> bool {
         let (x, y, room) = { let t = &self.floor.things[i]; (t.x, t.y, t.room) };
         let far = |p: (f32, f32)| (p.0 - x).abs() + (p.1 - y).abs();
         let f = &self.floor;
@@ -331,7 +332,7 @@ impl World {
     pub fn lever_for(&mut self, i: usize) -> bool {
         let (x, y, room) = { let t = &self.floor.things[i]; (t.x, t.y, t.room) };
         let far = |t: &Thing| (t.x - x).hypot(t.y - y);
-        let mut all: Vec<&Thing> = self.floor.things.iter().filter(|t| matches!(t.kind, ThingKind::Sluice | ThingKind::Wallbow | ThingKind::Chime) && !t.gone && t.room == room).collect();
+        let mut all: Vec<&Thing> = self.floor.things.iter().filter(|t| matches!(t.kind, ThingKind::Sluice | ThingKind::Wallbow | ThingKind::Chime | ThingKind::Pipe) && !t.gone && t.room == room).collect();
         all.sort_by(|a, b| far(a).total_cmp(&far(b)));
         all.into_iter().map(|t| t.id).collect::<Vec<_>>().into_iter().any(|e| self.lever_to(i, e))
     }
@@ -385,7 +386,7 @@ impl World {
         let mut t = self.floor.things.get(i)?;
         for _ in 0..HOPS {
             match t.kind {
-                ThingKind::Wallbow | ThingKind::Sluice | ThingKind::Bars | ThingKind::Sinker | ThingKind::Cleat | ThingKind::Chime => return (!t.gone).then_some(t.id),
+                ThingKind::Wallbow | ThingKind::Sluice | ThingKind::Bars | ThingKind::Sinker | ThingKind::Cleat | ThingKind::Chime | ThingKind::Pipe => return (!t.gone).then_some(t.id),
                 // A pan has another count of what it is.
                 ThingKind::Scale if !t.gone => t = self.pulls(t)?,
                 ThingKind::Dart | ThingKind::Line | ThingKind::Lever | ThingKind::Spikes if !t.gone && t.state != DEAD => t = self.pulls(t)?,
@@ -447,7 +448,7 @@ impl World {
     // ------------------------------------------------------------ the bow
     fn sinker_of(&self, bow: usize) -> Option<usize> { self.floor.things.get(bow + 1).filter(|t| t.kind == ThingKind::Sinker && t.n == bow as i32 + 2 && !t.gone).map(|t| t.id) }
     /// The plate or the lever that is down and pulls at it.
-    fn latch_pulled(&self, bow: usize) -> Option<usize> { self.floor.things.iter().find(|p| p.kind == ThingKind::Dart && p.state == 1 && !p.gone && self.pull_ends(p.id) == Some(bow)).map(|p| p.id).or_else(|| self.lever_pulls(bow)) }
+    pub(crate) fn latch_pulled(&self, bow: usize) -> Option<usize> { self.floor.things.iter().find(|p| p.kind == ThingKind::Dart && p.state == 1 && !p.gone && self.pull_ends(p.id) == Some(bow)).map(|p| p.id).or_else(|| self.lever_pulls(bow)) }
     /// Whether the dart of a plate is about to come: its bow's latch is slipping.
     pub(crate) fn plate_slips(&self, plate: usize) -> bool { self.pull_ends(plate).is_some_and(|b| self.floor.things[b].state == SLIPS) }
     /// Whether there is any way left for the weight to go, and enough of it to draw a bow.
@@ -519,6 +520,7 @@ impl World {
             ThingKind::Wallbow if t.v > 0 => Some(TAKE_OUT),
             ThingKind::Sinker if t.t > 0. => Some(WIND),
             ThingKind::Chime => Some(RING),
+            ThingKind::Pipe => self.pipe_line(t),
             ThingKind::Cleat if self.lamp_of(t.id).is_some() => Some(LETS_GO),
             ThingKind::Lever if self.has_arm(t.id) => Some(if t.state == 1 { UP } else { DOWN }),
             ThingKind::Spikes if t.n > 0 && t.state == 2 && !self.treads(t) => Some(SHOVES),
@@ -547,6 +549,7 @@ impl World {
                 self.emit(Ev::BowDraws, t.x, t.y, 3.);
                 self.noise(t.x, t.y, noise::HIT, true);
             }
+            Some(crate::pipes::OPEN | crate::pipes::SHUT) => self.valve_turned(i),
             Some(RING) => self.chime_rings(i, true),
             Some(LETS_GO) => self.rope_goes(i),
             Some(DOWN | UP) => {

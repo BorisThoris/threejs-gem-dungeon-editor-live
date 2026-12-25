@@ -210,7 +210,7 @@ fn two_plates_in_one_row_let_the_same_bow_go() {
 /// Most plates on real floors get their bow. What cannot have one is not there.
 #[test]
 fn every_plate_on_a_floor_has_a_bow_or_something_over_it_or_a_bell() {
-    let (mut with, mut without, mut lamps, mut bells, mut blades) = (0, 0, 0, 0, 0);
+    let (mut with, mut without, mut lamps, mut bells, mut blades, mut pipes) = (0, 0, 0, 0, 0, 0);
     for seed in 0..40 { for depth in 1..=3 {
         let w = World::lab_on(Floor::generate(seed * 7919 + 5, depth, Options::default()));
         for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Dart) {
@@ -218,12 +218,13 @@ fn every_plate_on_a_floor_has_a_bow_or_something_over_it_or_a_bell() {
             match w.pull_ends(t.id).map(|e| w.floor.things[e].kind) {
                 Some(ThingKind::Cleat) => { let c = &w.floor.things[w.pull_ends(t.id).unwrap()]; if w.floor.things[c.n as usize].kind == ThingKind::Lamp { lamps += 1; } else { blades += 1; } }
                 Some(ThingKind::Chime) => bells += 1,
+                Some(ThingKind::Pipe) => pipes += 1,
                 _ => { with += 1; assert!(pulls_a_bow(&w, t.id), "seed {seed} depth {depth}"); }
             }
         }
     } }
-    println!("{with} with a bow, {lamps} under a lamp, {bells} with a bell, {blades} under a blade, {without} without");
-    assert!(with > without * 2 && lamps > 0 && bells > 0 && blades > 0, "{with}, {lamps}, {bells}, {blades} and {without}");
+    println!("{with} with a bow, {lamps} under a lamp, {bells} with a bell, {blades} under a blade, {pipes} with a pipe, {without} without");
+    assert!(with > without * 2 && lamps > 0 && bells > 0 && blades > 0 && pipes > 0, "{with}, {lamps}, {bells}, {blades}, {pipes} and {without}");
 }
 /// What a dart, a sword, a guard's pouch and a stone weigh beside what sets a plate off.
 #[test]
@@ -383,4 +384,54 @@ fn a_guard_under_a_blade_falls_and_a_statue_stops_it() {
         for _ in 0..180 { w.player.lives = 9; for m in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead) { m.set(Mode::Stagger); m.timer = 9.; (m.x, m.y) = AT; } w.step(&Input { aim: Some(0.), ..Default::default() }); }
         if stone { assert_eq!(w.floor.things[blade].state, 2, "it is wedged"); } else { assert!(w.mobs.iter().all(|m| m.gone || m.mode == Mode::Dead)); }
     }
+}
+
+/// A lab with a pipe that a plate lets run.
+fn piped(of: Stuff) -> (World, usize, usize) {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let plate = w.floor.add_thing(ThingKind::Dart, AT.0, AT.1, 0).id;
+    assert!(w.pipe_for(plate, of));
+    let pipe = w.pull_ends(plate).expect("a chain to it");
+    (w, plate, pipe)
+}
+
+#[test]
+fn a_pipe_runs_while_its_plate_is_down_and_what_comes_out_is_what_was_in_it() {
+    for of in [Stuff::Oil, Stuff::Water] {
+        let (mut w, _, pipe) = piped(of);
+        w.pools.cells.clear();
+        let full = w.floor.things[pipe].t;
+        stands(&mut w, (3.5, 10.5), 1.);
+        assert_eq!(w.floor.things[pipe].t, full, "nobody is on it");
+        stands(&mut w, AT, 1.5);
+        let left = w.floor.things[pipe].t;
+        assert!(left < full - 2. && left > 0.);
+        let lies = w.pools.all_of(of);
+        assert!((lies - (full - left)).abs() < 0.5, "{lies} of {of:?} lie there, {} came", full - left);
+        stands(&mut w, (3.5, 10.5), 1.);
+        let then = w.floor.things[pipe].t;
+        stands(&mut w, (3.5, 10.5), 1.);
+        assert_eq!(w.floor.things[pipe].t, then, "the plate is up");
+        stands(&mut w, AT, 6.);
+        assert_eq!(w.floor.things[pipe].t, 0., "and there is no more of it than there was");
+    }
+}
+
+#[test]
+fn a_valve_that_is_shut_lets_nothing_by_and_one_that_is_opened_needs_no_plate() {
+    let (mut w, _, pipe) = piped(Stuff::Oil);
+    let full = w.floor.things[pipe].t;
+    w.lab_uses(pipe);
+    stands(&mut w, AT, 2.);
+    assert_eq!(w.floor.things[pipe].t, full, "it is shut");
+    stands(&mut w, (3.5, 10.5), 1.);
+    w.lab_uses(pipe);
+    stands(&mut w, (3.5, 10.5), 2.);
+    let left = w.floor.things[pipe].t;
+    assert!(left < full - 4., "a hand has opened it");
+    // Broken, it gives up the rest.
+    let had = w.pools.all_of(Stuff::Oil);
+    w.lab_break(pipe);
+    assert!((w.pools.all_of(Stuff::Oil) - had - left).abs() < 0.5);
 }
