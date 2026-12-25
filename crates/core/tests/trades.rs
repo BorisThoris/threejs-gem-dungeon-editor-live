@@ -8,7 +8,7 @@ use gem_core::tuning::FLOORS;
 const SINGLE: [Purpose; 5] = [Purpose::Workshop, Purpose::Nursery, Purpose::Archive, Purpose::Haven, Purpose::Mine];
 fn worlds() -> impl Iterator<Item = World> { first(60) }
 fn first(n: u32) -> impl Iterator<Item = World> {
-    (0..n).flat_map(|s| (1..=FLOORS).map(move |d| World::lab_on(Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Default::default()))))
+    gem_asked::seeds(n).flat_map(|s| (1..=FLOORS).map(move |d| World::lab_on(Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Default::default()))))
 }
 
 #[test]
@@ -26,7 +26,7 @@ fn what_a_house_leaves_over_was_for_something_and_nothing_twice() {
         (with, floors) = (with + (here > 0) as usize, floors + 1);
     }
     println!("{with} of {floors} floors have one: {n:?} of {SINGLE:?}");
-    assert!(with * 3 > floors && n.iter().all(|k| *k >= 5), "{with} of {floors}: {n:?}");
+    if gem_asked::all("shares of 60 seeds") { assert!(with * 3 > floors && n.iter().all(|k| *k >= 5), "{with} of {floors}: {n:?}"); }
 }
 
 #[test]
@@ -39,7 +39,7 @@ fn nobody_lies_in_wait_in_a_haven() {
         assert!(w.floor.things.iter().any(|t| t.room == r && t.kind == ThingKind::Brazier), "no fire to sit by");
         assert!(!w.floor.things.iter().any(|t| t.room == r && is_trap(t.kind)), "a trap where people sleep");
     } }
-    assert!(n > 4, "{n}");
+    if gem_asked::all("how many there are in 60 seeds") { assert!(n > 4, "{n}"); }
 }
 
 #[test]
@@ -65,5 +65,5 @@ fn a_mine_has_what_was_dug_for_and_an_archive_knows_what_is_walled_up() {
         }
     }
     println!("{ore} seams in {mines} mines, {other} in {rooms} other rooms beside them; {told} archives that know of a hollow");
-    assert!(ore * rooms > other * mines * 3 && told > 3, "{ore} in {mines}, {other} in {rooms}, {told}");
+    if gem_asked::all("shares of 400 seeds") { assert!(ore * rooms > other * mines * 3 && told > 3, "{ore} in {mines}, {other} in {rooms}, {told}"); }
 }

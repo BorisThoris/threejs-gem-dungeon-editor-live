@@ -146,7 +146,7 @@ fn a_blade_opens_each_way_out() {
     let mut stuck = vec![];
     for (from, at, beyond) in ways {
         let mut took = vec![];
-        for seed in 1..=40 {
+        for seed in gem_asked::among(1..41) {
             let mut w = World::above(seed, Delver::ALL[0]);
             w.events.clear();
             stand(&mut w, from, at);
@@ -201,7 +201,7 @@ fn stair(w: &World, n: i32) -> usize { w.floor.things.iter().position(|t| t.kind
 fn each_way_goes_both_ways() {
     use gem_core::ways::{DEEP, UP};
     let mut near = vec![];
-    for seed in 1..=60 { for by in 0..WAYS.len() {
+    for seed in gem_asked::among(1..61) { for by in 0..WAYS.len() {
         let mut w = World::above(seed, Delver::ALL[0]);
         let k = stair(&w, by as i32);
         take(&mut w, k);
@@ -229,7 +229,7 @@ fn each_way_goes_both_ways() {
     } }
     near.sort();
     println!("tiles from the back stair to the Warden: {near:?}");
-    assert!(near[0] >= 12, "it is waiting at the back door: {near:?}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(near[0] >= 12, "it is waiting at the back door: {near:?}"); }
 }
 
 /// What was opened stays open, through a dive and through a save.
@@ -265,7 +265,7 @@ fn a_picture_of_it() {
 /// Whatever the statue breaks into, the way it stood in can be gone through.
 #[test]
 fn what_is_left_of_the_statue_is_not_in_the_way() {
-    for seed in 1..=40 {
+    for seed in gem_asked::among(1..41) {
         let mut w = World::above(seed, Delver::ALL[0]);
         stand(&mut w, (63.4, 52.5), STATUE);
         let (aim, at) = (Some(w.player.face), w.floor.idx(STATUE.0, STATUE.1));

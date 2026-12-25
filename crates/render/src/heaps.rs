@@ -269,7 +269,7 @@ mod tests {
     #[test]
     fn what_came_off_the_walls_is_laid_in_few_pieces_and_in_the_same_ones_once_it_is_real() {
         let (mut cells, mut laid, mut grains) = (0, 0, 0);
-        for (seed, depth) in (1..25).flat_map(|s| (1..4).map(move |d| (s, d))) {
+        for (seed, depth) in gem_asked::among(1..25).flat_map(|s| (1..4).map(move |d| (s, d))) {
             let mut w = World::lab_on(Floor::generate(seed, depth, Default::default()));
             w.mobs.clear();
             let (form, biomes) = (Form::of(&w.floor), vec![0; w.floor.tiles.len()]);
