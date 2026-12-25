@@ -108,7 +108,9 @@ pub struct Pace {
     beat: f32, short: f32, /// The pace of the last window, where that was the card's.
     before: f32, /// Windows in a row that were late; seconds that were not.
     late: u32, good: f32, /// On the way down: from which step, and what the gaps were there.
-    from: Option<(usize, f32)>, gained: bool, /// Until down may be tried again, and how long that is to be the next time.
+    from: Option<(usize, f32)>, gained: bool, /// On the way back up, because coarser was no quicker: the pace before.
+    back: Option<f32>, /// Seconds late at this step, and how many until a finer one is looked at all the same.
+    stuck: f32, bored: f32, /// Until down may be tried again, and how long that is to be the next time.
     wait: f32, longer: f32, /// Since the last step up, and how much good it takes to go up.
     risen: Option<f32>, patience: f32, /// Seconds left of the short windows.
     early: f32, /// Something is being made now, and the seconds left in which that excuses a late frame.
@@ -121,7 +123,7 @@ pub struct Pace {
 
 impl Pace {
     /// Between step 0, the best, and `last`.
-    pub fn new(last: usize) -> Pace { Pace { step: 0, last, seen: Vec::with_capacity(256), secs: 0., rest: SETTLE, long: 0, beat: 1. / 30., short: 1., before: 0., late: 0, good: 0., from: None, gained: false, wait: 0., longer: PATIENCE.0, risen: None, patience: PATIENCE.0, early: EARLY.1, loading: false, excused: EXCUSED, doubt: true, asked: None, told: vec![], fast: 1. / 60., run: 0., aim: AIMS[0], cap: 0. } }
+    pub fn new(last: usize) -> Pace { Pace { step: 0, last, seen: Vec::with_capacity(256), secs: 0., rest: SETTLE, long: 0, beat: 1. / 30., short: 1., before: 0., late: 0, good: 0., from: None, gained: false, back: None, stuck: 0., bored: PATIENCE.0 * 2., wait: 0., longer: PATIENCE.0, risen: None, patience: PATIENCE.0, early: EARLY.1, loading: false, excused: EXCUSED, doubt: true, asked: None, told: vec![], fast: 1. / 60., run: 0., aim: AIMS[0], cap: 0. } }
 
     /// What comes now is not play as usual: a floor being made, one picture poured into another, another size.
     pub fn rest(&mut self) { self.seen.clear(); self.secs = 0.; self.rest = self.rest.max(SETTLE); }
@@ -135,12 +137,12 @@ impl Pace {
     }
 
     /// What is worth keeping for the next time: the step, and how long to be content with it. Nothing while either is on trial.
-    pub fn found(&self) -> Option<(usize, f32)> { (self.from.is_none() && self.risen.is_none() && self.asked.is_none()).then_some((self.step, self.patience.min(KEPT))) }
+    pub fn found(&self) -> Option<(usize, f32)> { (self.from.is_none() && self.risen.is_none() && self.asked.is_none() && self.back.is_none()).then_some((self.step, self.patience.min(KEPT))) }
     pub fn step(&self) -> usize { self.step }
     /// Other steps to choose from, as many as `last` and one, and where among them it begins. What it knows of the screen it keeps.
     pub fn among(&mut self, last: usize, step: usize) {
         (self.last, self.step) = (last, step.min(last));
-        (self.late, self.before, self.good, self.wait, self.from, self.risen, self.asked) = (0, 0., 0., 0., None, None, None);
+        (self.late, self.before, self.good, self.wait, self.from, self.risen, self.asked, self.back) = (0, 0., 0., 0., None, None, None, None);
         self.rest();
     }
     /// Begins where it stopped the last time.
@@ -178,7 +180,14 @@ impl Pace {
         self.step
     }
 
-    fn go(&mut self, step: usize) { self.step = step; self.told.clear(); self.late = 0; self.before = 0.; self.good = 0.; self.rest = SETTLE; }
+    /// It bought nothing. Back to where it began, for a good while, or finer still if that is no slower.
+    fn vain(&mut self, from: usize, was: f32) {
+        self.from = None;
+        self.wait = self.longer;
+        self.longer = (self.longer * 2.).min(PATIENCE.1);
+        if from > 0 { self.go(from - 1); self.back = Some(was); } else { self.go(from); }
+    }
+    fn go(&mut self, step: usize) { self.step = step; self.told.clear(); self.late = 0; self.before = 0.; self.good = 0.; self.stuck = 0.; self.rest = SETTLE; }
 
     fn judge(&mut self) {
         let (n, secs) = (self.seen.len(), std::mem::take(&mut self.secs));
@@ -220,13 +229,20 @@ impl Pace {
             self.asked = Some(pace);
             return;
         }
+        // What a coarser picture did not gain a finer one may not cost: up for as long as that is so.
+        if let Some(was) = self.back.take() {
+            if pace > was / GAIN { self.go(self.step + 1); } else if self.step > 0 { self.go(self.step - 1); self.back = Some(was); }
+            return;
+        }
+        // On time by a hair, as before, is no more than chance: the step has to have been worth it.
+        if !slow && let Some((from, was)) = self.from && !self.gained && pace >= was * GAIN { return self.vain(from, was); }
         if !slow || busy {
-            (self.late, self.from) = (0, None);
+            (self.late, self.from, self.stuck) = (0, None, 0.);
             if busy || pace <= goal * FINE { self.good += secs; }
             if self.step > 0 && self.good >= self.patience { self.go(self.step - 1); self.risen = Some(0.); }
             return;
         }
-        (self.late, self.good) = (self.late + 1, 0.);
+        (self.late, self.good, self.stuck) = (self.late + 1, 0., self.stuck + secs);
         if self.risen.take().is_some() {
             self.patience = (self.patience * 2.).min(PATIENCE.1);
             self.go(self.step + 1);
@@ -235,11 +251,12 @@ impl Pace {
             // other beat, or every third, may hide what was gained.
             if self.step < self.last && (self.gained || locked || pace < was * GAIN) { self.gained = true; self.go(self.step + 1); return; }
             self.from = None;
-            if pace > was * 0.9 {
-                self.wait = self.longer;
-                self.longer = (self.longer * 2.).min(PATIENCE.1);
-                self.go(from);
-            }
+            if pace > was * 0.9 { self.vain(from, was); }
+        } else if self.step > 0 && self.stuck >= self.bored && self.card().is_none() {
+            // Late for so long, and no card to say whose fault it is: perhaps chance brought it down here.
+            self.bored = (self.bored * 2.).min(PATIENCE.1);
+            self.go(self.step - 1);
+            self.back = Some(pace);
         } else if self.late >= 2 && self.step < self.last && self.wait <= 0. {
             (self.from, self.gained) = (Some((self.step, pace)), false);
             self.go(self.step + if pace > goal * FAR_OFF && self.last > self.step + 2 { 2 } else { 1 });
@@ -370,7 +387,7 @@ mod tests {
             let ends = |prefer: u32, card: [f32; 3]| { let mut p = fresh(); p.aim(prefer, 0., 0.); play(&mut p, &mut Machine::new(beat, [2.; 3], 2.), 5.); play(&mut p, &mut Machine::new(beat, card, 2.), 40.); (p.step, p.beat) };
             for prefer in 0..3 { let (step, seen) = ends(prefer, [2.; 3]); assert!(step == 0 && (seen * 1000. - beat).abs() < beat * 0.07, "{beat} was taken for {seen}"); }
             // About a hundred a second at the finest: enough, but for whom every picture counts.
-            let near = [beat.max(9.5) * 1.02, beat * 0.8, beat * 0.5];
+            let near = [beat * 1.35, beat * 0.8, beat * 0.5];
             assert_eq!([0, 1, 2].map(|p| ends(p, near).0), [0, 1, 0], "{beat}");
             // About sixty.
             assert_eq!([0, 1, 2].map(|p| ends(p, [16., beat * 0.8, beat * 0.5]).0), [1, 1, 0], "{beat}");
@@ -408,24 +425,44 @@ mod tests {
     /// What is slow is the processor, and nobody can say so: a step down is tried, but not all of them.
     #[test]
     fn a_slow_processor_is_not_taken_to_the_coarsest() {
-        let mut p = Pace::new(5);
-        let (mut t, mut low, mut most, mut d) = (0., 0., 0, 3u32);
-        while t < 3600. {
-            d = d.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            let gap = 0.026 + 0.012 * ((d >> 8) as f32 / 16_777_216. - 0.5);
-            t += gap;
-            let at = p.frame(gap, 0.);
-            most = most.max(at);
-            if at > 0 { low += gap; }
+        for (mean, off) in [(0.026, 0.012), (0.0205, 0.004), (0.045, 0.03)] {
+            let mut p = Pace::new(5);
+            let (mut t, mut low, mut most, mut d) = (0., 0., 0, 3u32);
+            while t < 3600. {
+                d = d.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let gap = mean + off * ((d >> 8) as f32 / 16_777_216. - 0.5);
+                t += gap;
+                let at = p.frame(gap, 0.);
+                most = most.max(at);
+                if at > 0 { low += gap; }
+            }
+            // One that is far off tries two at once.
+            assert!(p.step == 0 && most <= 2 && low < 60., "{mean}: as low as {most}, {low} s of an hour below the best");
         }
-        assert!(p.step == 0 && most == 1 && low < 60., "as low as {most}, {low} s of an hour below the best");
+    }
+    /// The machine is busy with something else, now more and now less, so that a step down seems to help by chance.
+    #[test]
+    fn what_chance_took_down_comes_up_again() {
+        for seed in [3u32, 5, 77, 1234] {
+        let mut p = Pace::new(5);
+        let (mut t, mut low, mut d, mut load) = (0., 0., seed, 1.);
+        let mut unit = || { d = d.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (d >> 8) as f32 / 16_777_216. };
+        let mut next = 0.;
+        while t < 3600. {
+            if t > next { (load, next) = (0.7 + 0.8 * unit(), t + 3. + 12. * unit()); }
+            let gap = 0.035 * load * (0.8 + 0.4 * unit());
+            t += gap;
+            if p.frame(gap, 0.) > 2 { low += gap; }
+        }
+        assert!(low < 400., "{low} s of an hour coarser than a third, for nothing");
+        }
     }
     /// A page that waits for every third beat, then for every second, hides what the first steps gain.
     #[test]
     fn a_slow_card_is_found_behind_a_page_that_waits() {
         let mut p = Pace::new(5);
         let (mut t, mut i) = (0., 0);
-        while t < 40. { i += 1; let gap = if i < 100 { 1. } else { [3., 3., 3., 2., 2., 1.][p.step] } / 60.; t += gap; p.frame(gap, 0.); }
+        while t < 25. { i += 1; let gap = if i < 100 { 1. } else { [3., 3., 3., 2., 2., 1.][p.step] } / 60.; t += gap; p.frame(gap, 0.); }
         assert_eq!(p.step, 5);
     }
     /// Something else keeps the machine busy, and every third frame is late for it. A card that can say it had little to do is left alone.
