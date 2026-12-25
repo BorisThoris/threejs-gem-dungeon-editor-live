@@ -64,7 +64,7 @@ pub struct Ui {
     /// What a finger needs, in interface pixels: 40 of the page's own. The shell knows how large one is.
     pub finger: f32, /// How many pixels the scene is drawn in, which the options tell.
     pub drawn: (u32, u32),
-    #[cfg(test)] pub(crate) log: crate::draw::Log,
+    #[cfg(any(test, feature = "diagnostics"))] pub(crate) log: crate::draw::Log,
 }
 
 impl Ui {
@@ -79,7 +79,7 @@ impl Ui {
             knowhow: Default::default(), codex: Default::default(),
             chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(), raised: None,
             selected: 0, choices: Default::default(), forge: Default::default(), power: Default::default(),
-            listen: None, swapped: String::new(), kept: String::new(), taken: false, before: Records::default(), two: None, later: false, today: Default::default(), boards: false, guests: vec![], friends: Default::default(), pad: Default::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., drawn: (0, 0), #[cfg(test)] log: Default::default(),
+            listen: None, swapped: String::new(), kept: String::new(), taken: false, before: Records::default(), two: None, later: false, today: Default::default(), boards: false, guests: vec![], friends: Default::default(), pad: Default::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., drawn: (0, 0), #[cfg(any(test, feature = "diagnostics"))] log: Default::default(),
         }
     }
     /// The interface's texture: width, height, RGBA. Texel (0,0) is solid white. Sample with nearest; alpha is straight.
@@ -157,13 +157,17 @@ impl Ui {
             if w.phase == Phase::Play && self.before != *ctx.records { self.before = ctx.records.clone(); }
             self.satchel.watch(w);
         }
+        #[cfg(feature = "diagnostics")] self.begin_diagnostics(&ctx.press);
         let mut pen = Pen::new(&mut out.quads, settings.high_contrast);
         pen.pad = self.pad;
-        #[cfg(test)] { pen.log = std::mem::take(&mut self.log); }
+        #[cfg(any(test, feature = "diagnostics"))] { pen.log = std::mem::take(&mut self.log); }
         let mut press = ctx.press;
         if self.listen.is_some() { press = Press { raw_key: press.raw_key, back: press.back, ..Press::default() }; }
         if self.taken { press = Press { pointer: press.pointer, ..Press::default() }; }
-        if self.top() != Screen::Hud { self.nav.begin(&press); }
+        if self.top() != Screen::Hud {
+            self.nav.begin(&press);
+            #[cfg(feature = "diagnostics")] self.nav.observe_input();
+        }
 
         if let Some(w) = ctx.world && self.base == Screen::Hud { self.draw_hud(ctx, w, settings, &mut pen, &mut out.map, &mut acts); }
         pen.layer();
@@ -196,7 +200,7 @@ impl Ui {
         if self.black > 0. { pen.rect(r(0., 0., ctx.w, ctx.h), fade(INK, smooth(self.black))); }
         pen.layer();
         self.draw_toasts(ctx, &mut pen);
-        #[cfg(test)] { self.log = std::mem::take(&mut pen.log); }
+        #[cfg(any(test, feature = "diagnostics"))] { self.log = std::mem::take(&mut pen.log); }
         if let Some(at) = self.nav.pressed { self.chosen = Some(at); }
         out.focus = self.chosen.unwrap_or((ctx.w / 2., ctx.h / 2.));
         out.screen = match self.top() {

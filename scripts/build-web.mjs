@@ -17,7 +17,9 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const dist = path.join(root, 'dist');
+const diagnostics = process.argv.includes('--diagnostics');
+// Development-only inspector builds must never replace deployable assets.
+const dist = path.join(root, diagnostics ? 'target/diagnostics' : 'dist');
 const has = (cmd) => spawnSync(cmd, ['--version'], { stdio: 'ignore' }).status === 0;
 const run = (cmd, args) => execFileSync(cmd, args, { cwd: root, stdio: 'inherit' });
 
@@ -44,6 +46,7 @@ async function build() {
   if (spawnSync('rustup', ['--version'], { stdio: 'ignore' }).status === 0) run('rustup', ['target', 'add', 'wasm32-unknown-unknown']);
   const [runner, ...args] = [...queue().split(/\s+/).filter(Boolean), 'cargo', 'build', '--locked',
     '--profile', 'web', '--target', 'wasm32-unknown-unknown', '-p', 'gem_dungeon', '--lib'];
+  if (diagnostics) args.push('--features', 'diagnostics');
   run(runner, args);
 
   // The loader generator must be the very version the program was compiled against.
@@ -85,9 +88,13 @@ async function build() {
   fs.writeFileSync(js, fs.readFileSync(js, 'utf8').replaceAll('game_bg.wasm', wasmName));
   const jsName = hashed(js, '.js');
   const bytes = fs.statSync(path.join(dist, wasmName)).size;
-  const page = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replaceAll('%GAME_JS%', `/${jsName}`).replaceAll('%GAME_WASM%', `/${wasmName}`).replaceAll('%GAME_BYTES%', String(bytes));
+  const page = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replaceAll('%GAME_JS%', `/${jsName}`).replaceAll('%GAME_WASM%', `/${wasmName}`).replaceAll('%GAME_BYTES%', String(bytes)).replaceAll('%BUILD_ID%', wasmName.slice(5, 15));
   if (page.includes('%GAME')) throw new Error('index.html has a placeholder nobody filled');
-  fs.writeFileSync(path.join(dist, 'index.html'), page);
+  if (diagnostics) {
+    fs.copyFileSync(path.join(root, 'scripts/diagnostics/inspect.js'), path.join(dist, 'inspect.js'));
+    fs.writeFileSync(path.join(dist, 'build.json'), JSON.stringify({ revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(), wasmName, jsName }));
+  }
+  fs.writeFileSync(path.join(dist, 'index.html'), diagnostics ? page.replace('<!-- diagnostic-tools -->', '<script src="/inspect.js"></script>') : page);
   fs.writeFileSync(path.join(dist, '_headers'), '/game-*\n  Cache-Control: public, max-age=31536000, immutable\n');
 
   const size = (f) => { const b = fs.readFileSync(path.join(dist, f)); return `${f}: ${(b.length / 1024).toFixed(0)} KB, gzip ${(zlib.gzipSync(b, { level: 9 }).length / 1024).toFixed(0)} KB, brotli ${(zlib.brotliCompressSync(b).length / 1024).toFixed(0)} KB`; };

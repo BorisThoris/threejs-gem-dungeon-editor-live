@@ -57,15 +57,58 @@
     <canvas id="game" tabindex="0" aria-label="Gem Dungeon, a game. Keyboard, mouse, controller or touch."></canvas>
     <div id="load" role="status">
       <img src="/favicon.svg" alt="" width="96" height="96" />
+      <noscript>Enable JavaScript and reload to play.</noscript>
       <p id="note">Lighting the lantern</p>
       <progress id="bar" max="%GAME_BYTES%" value="0" aria-label="Loading"></progress>
       <i id="spark" aria-hidden="true"></i>
     </div>
     <noscript>Gem Dungeon needs JavaScript and WebAssembly.</noscript>
+    <script>
+      // Runs before any import. A failed module cannot install its own watchdog.
+      (() => {
+        const load = document.getElementById("load"), note = document.getElementById("note");
+        let last = performance.now(), visible = 0, bytes = 0;
+        const mark = (stage) => {
+          load.dataset.stage = stage;
+          performance.mark("ether:" + stage);
+          visible = 0;
+        };
+        mark("document");
+        const watch = setInterval(() => {
+          const now = performance.now(), bar = document.getElementById("bar");
+          if (load.classList.contains("gone") || load.classList.contains("lost")) {
+            clearInterval(watch);
+            mark(load.classList.contains("gone") ? "window-submitted" : "failed");
+            return;
+          }
+          if (document.visibilityState === "visible") visible += now - last;
+          last = now;
+          if (bar.value !== bytes) { bytes = bar.value; visible = 0; }
+          if (visible >= 30000) {
+            note.textContent = "Still waiting for the dungeon. Reload if this continues. Code " + load.dataset.stage + " %BUILD_ID%";
+          }
+        }, 1000);
+        document.addEventListener("visibilitychange", () => { last = performance.now(); });
+        window.etherStage = mark;
+        const canvas = document.getElementById("game");
+        let restore;
+        canvas.addEventListener("webglcontextlost", () => {
+          mark("context-lost");
+          clearTimeout(restore);
+          restore = setTimeout(() => {
+            load.className = "lost";
+            note.textContent = "Graphics did not recover. Reload the game. Code context-lost %BUILD_ID%";
+          }, 30000);
+        });
+        canvas.addEventListener("webglcontextrestored", () => { clearTimeout(restore); mark("context-restored"); });
+      })();
+    </script>
+    <!-- diagnostic-tools -->
     <script type="module">
       const note = document.getElementById("note"), bar = document.getElementById("bar");
       // Figures are built from shapes when the game starts, which takes a phone seconds. The page has one thread, so copies of the program do
       // it beside it, share the figures out among them, and are gone when they have done. Without them the game builds its own.
+      const stage = window.etherStage;
       let begun; const ready = new Promise((r) => { begun = r; });
       function helpers(module) {
         const n = Math.min(4, (navigator.hardwareConcurrency || 1) >> 1);
@@ -75,8 +118,10 @@
             onmessage = async ({ data: [module, k, n] }) => { await start({ module_or_path: module }); for (let f; (f = figure(k)); k += n) postMessage(f, [f.buffer]); postMessage(null); };`], { type: "text/javascript" }));
           for (let k = 0; k < n; k++) {
             const w = new Worker(at, { type: "module" });
-            const done = async () => { w.onerror = w.onmessageerror = w.onmessage = null; w.terminate(); const game = await ready; if (!--left) game.helped(false); };
-            w.onerror = w.onmessageerror = done;
+            const timer = setTimeout(() => { performance.mark("ether:helper-timeout"); done(); }, 30000);
+            let finished = false;
+            const done = async () => { if (finished) return; finished = true; clearTimeout(timer); w.onerror = w.onmessageerror = w.onmessage = null; w.terminate(); const game = await ready; if (!--left) game.helped(false); };
+            w.onerror = w.onmessageerror = () => { performance.mark("ether:helper-fallback"); done(); };
             w.onmessage = async ({ data }) => { const game = await ready; if (data) game.figure_made(data); else done(); };
             w.postMessage([module, k, n]);
           }
@@ -84,20 +129,32 @@
         } catch { return false; }
       }
       try {
-        const [game, res] = await Promise.all([import("%GAME_JS%"), fetch("%GAME_WASM%")]);
+        stage("import-and-fetch");
+        const [game, res] = await Promise.all([
+          import("%GAME_JS%").then(m => { performance.mark("ether:module"); return m; }),
+          fetch("%GAME_WASM%").then(r => { performance.mark("ether:wasm-response"); return r; })
+        ]);
         if (!res.ok) throw new Error("HTTP " + res.status);
         // Counted on its way through, and compiled as it arrives.
+        stage("wasm-stream");
         let got = 0;
         const counted = res.body.pipeThrough(new TransformStream({ transform(c, to) { got += c.length; bar.value = got; to.enqueue(c); } }));
         const module = await WebAssembly.compileStreaming(new Response(counted, { headers: { "content-type": "application/wasm" } }));
+        stage("wasm-compiled");
         const helping = helpers(module);
+        stage("rust-start");
         // winit may leave its event loop by throwing; that one is not a failure.
         await game.default({ module_or_path: module }).catch((e) => { if (!String(e).includes("Using exceptions for control flow")) throw e; });
         if (helping) game.helped(true);
         begun(game);
+        stage("graphics");
         document.getElementById("game").focus();
       } catch (e) {
-        console.error(e); note.textContent = "The dungeon did not load. Check the connection and reload the page."; bar.hidden = true;
+        console.error(e);
+        const load = document.getElementById("load");
+        load.className = "lost";
+        note.textContent = "The dungeon did not load. Check the connection and reload. Code " + load.dataset.stage + " %BUILD_ID%";
+        bar.hidden = true;
       }
     </script>
   </body>

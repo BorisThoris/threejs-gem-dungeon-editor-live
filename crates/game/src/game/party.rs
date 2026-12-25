@@ -97,7 +97,10 @@ impl Game {
                 if w.player.wounds.bites == bites { p.bites = false; } else if !p.bites { p.bites = p.session.does(Between::Wounds(bites)); }
             }
             if let (Some(t), Some(w)) = (&mut p.table, self.world.take()) { t.back(w); }
+            let start = self.trace.as_ref().map(|_| web_time::Instant::now());
             let went = p.session.turn(p.now as u64, &mut *p.line, &mut p.table, &self.pending);
+            if let (Some(t), Some(start)) = (&mut self.trace, start) { t.party(start, went.steps, p.session.at()); }
+            #[cfg(feature = "diagnostics")] { self.evidence.steps += went.steps; }
             self.world = p.table.as_mut().and_then(|t| t.lend(p.session.seat()));
             // What was pressed is with the session now.
             self.pending = still_down(&self.pending, &hands.press, playing && self.bot.is_none());
@@ -122,6 +125,10 @@ impl Game {
         // While everybody waits nothing moves, not even between two steps.
         self.alpha = if still { self.alpha.max((p.owed / DT).clamp(0., 1.)) } else { (p.owed / DT).clamp(0., 1.) };
         self.events.extend(p.session.events());
+        #[cfg(feature = "diagnostics")] {
+            self.evidence.tick = p.session.at() as u64;
+            self.evidence.session = Some((p.session.seat(), p.session.at(), p.mends, p.sum()));
+        }
         let out = self.party_tells(&mut p);
         self.party = Some(p);
         if moved && let Some(w) = &self.world {

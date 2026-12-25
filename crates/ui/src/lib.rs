@@ -24,6 +24,8 @@ mod marks;
 mod matter;
 mod menus;
 mod nav;
+#[cfg(feature = "diagnostics")]
+mod diagnostics;
 mod options;
 mod pages;
 mod portraits;

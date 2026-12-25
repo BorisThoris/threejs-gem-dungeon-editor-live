@@ -31,6 +31,8 @@ use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 type Slot = Rc<RefCell<Option<Result<Renderer, String>>>>;
 
 struct App {
+    output: crate::output::Output,
+    #[cfg(feature = "diagnostics")] recorder: crate::diagnostics::Recorder,
     window: Option<Arc<Window>>, gfx: Slot, game: Game, sound: Sound, hands: Hands, last: Instant, /// The same by the clock on the wall, which goes on while a machine sleeps.
     #[cfg(not(target_arch = "wasm32"))] wall: SystemTime, hidden: bool, full: bool, focused: bool, /// The mouse is the player's head: held in the window and out of sight.
     grabbed: bool, tried: Option<Instant>, #[cfg(target_arch = "wasm32")] locked: bool, #[cfg(target_arch = "wasm32")] held: bool, #[cfg(target_arch = "wasm32")] clock: Option<crate::card::Clock>,
@@ -118,7 +120,7 @@ impl App {
         let size = drawn_at(window);
         #[cfg(target_arch = "wasm32")]
         let size = window.inner_size();
-        if size.width == 0 || size.height == 0 { return; }
+        if size.width == 0 || size.height == 0 { let _ = self.output.note(gem_render::Frame::ZeroExtent); return; }
 
         // The large interface is already twice the size.
         gfx.hand(if self.hands.device == Device::Touch && self.game.settings.ui_scale < 2 { window.scale_factor() as f32 } else { 0. });
@@ -205,16 +207,28 @@ impl App {
         if !self.held { gfx.card = self.clock.get_or_insert_with(crate::card::Clock::new).begin(); }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(t) = &mut g.trace { t.render(); }
-        if let Err(e) = gfx.frame(g.world.as_ref(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings) { fail(&e); el.exit(); return; }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(t) = &mut g.trace { t.submitted(); if self.auto.as_ref().is_some_and(|a| a.paced) { gfx.card_done(); t.done(); } t.end(); }
+        #[cfg(feature = "diagnostics")]
+        let (render, injected) = (Instant::now(), self.recorder.injected());
+        #[cfg(not(feature = "diagnostics"))]
+        let injected: Option<gem_render::Frame> = None;
+        let result = injected.map_or_else(|| gfx.frame(g.world.as_ref(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings), Ok);
         #[cfg(target_arch = "wasm32")]
         if let Some(c) = &mut self.clock { c.end(); }
+        let outcome = match result { Ok(f) => f, Err(e) => { fail(&e); el.exit(); return; } };
+        let handoff = self.output.note(outcome);
+        #[cfg(feature = "diagnostics")]
+        self.recorder.frame(g, gfx, &self.output, outcome, press, self.hands.device, ui, input.attack, self.grabbed, now, render);
+        #[cfg(not(target_arch = "wasm32"))]
+        if !outcome.submitted() && let Some(t) = &mut g.trace { t.skipped(outcome); }
+        if let Err(e) = handoff { fail(e); el.exit(); return; }
+        if !outcome.submitted() { return; }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(t) = &mut g.trace { t.submitted(); if self.auto.as_ref().is_some_and(|a| a.paced) { gfx.card_done(); t.done(); } t.end(); }
         if let Some((kind, seconds)) = gfx.pour() { self.sound.pour(kind, seconds); }
         #[cfg(target_arch = "wasm32")]
         {
             gfx.work = now.elapsed().as_secs_f32();
-            if self.shown == 0 { uncover(); }
+            if handoff == Ok(true) { uncover(); }
             // What could wait, one a frame. Then the figures, if nobody else is building them: a little of one in every frame.
             let more = self.shown < 2 || !g.ui.taken && gfx.prepare();
             self.stood += dt.min(0.1);
@@ -267,7 +281,12 @@ impl ApplicationHandler for App {
         let again = crate::card::card() == crate::card::Card::Back;
         #[cfg(not(target_arch = "wasm32"))]
         let again = false;
+        let again = again || self.output.rebuild;
         if self.window.is_some() && !again { return; }
+        self.output.rebuild = false;
+        self.output.generation += 1;
+        // An older asynchronous open can only populate its own slot.
+        if again { self.gfx = Slot::default(); }
         let attrs = Window::default_attributes().with_title("Gem Dungeon");
         #[cfg(not(target_arch = "wasm32"))]
         let attrs = attrs.with_inner_size(winit::dpi::LogicalSize::new(1280., 720.)).with_min_inner_size(winit::dpi::LogicalSize::new(480., 270.)).with_visible(false).with_window_icon(icon());
@@ -373,7 +392,11 @@ impl ApplicationHandler for App {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         #[cfg(target_arch = "wasm32")]
-        if crate::card::card() == crate::card::Card::Back { self.clock = None; *self.gfx.borrow_mut() = None; self.resumed(el); }
+        if crate::card::card() == crate::card::Card::Back { self.output.rebuild = true; }
+        if self.output.rebuild {
+            #[cfg(target_arch = "wasm32")] { self.clock = None; }
+            self.resumed(el);
+        }
         // A window nobody can see is never asked to paint, and the self-test runs in one.
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(a) = self.auto.as_ref().filter(|a| !a.played || a.script.is_some()) {
@@ -549,6 +572,8 @@ pub fn run() {
     if std::env::var("GEM_FRAME_TRACE").as_deref() == Ok("1") || flag("trace").is_some() { game.trace = Some(Box::new(crate::trace::Trace::new())); }
     #[allow(unused_mut)]
     let mut app = App {
+        output: Default::default(),
+        #[cfg(feature = "diagnostics")] recorder: crate::diagnostics::Recorder::new(flag("diagnostic-fault")),
         window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), #[cfg(not(target_arch = "wasm32"))] wall: SystemTime::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, #[cfg(target_arch = "wasm32")] held: held(), #[cfg(target_arch = "wasm32")] clock: None, auto, #[cfg(not(target_arch = "wasm32"))] ran_on: String::new(), atlas: Some(atlas), shown: 0, #[cfg(target_arch = "wasm32")] still: 0., #[cfg(target_arch = "wasm32")] stood: 0., #[cfg(target_arch = "wasm32")] room: false,
         #[cfg(not(target_arch = "wasm32"))] desk, #[cfg(not(target_arch = "wasm32"))] friends: crate::friends::Friends::new(&arguments()),
         #[cfg(not(target_arch = "wasm32"))] beat: Default::default(), #[cfg(not(target_arch = "wasm32"))] most: 0., #[cfg(not(target_arch = "wasm32"))] began: Instant::now(), #[cfg(not(target_arch = "wasm32"))] screen: (0., None),

@@ -60,19 +60,19 @@ pub struct Pen<'a> {
     pub out: &'a mut Vec<Quad>, pub sheet: &'static Sheet, pub clip: Option<R>, pub alpha: f32, pub dx: f32, pub dy: f32,
     pub contrast: bool, /// Whose buttons are drawn: with two at one screen it may change between them.
     pub pad: crate::PadKind,
-    #[cfg(test)] pub log: Log,
+    #[cfg(any(test, feature = "diagnostics"))] pub log: Log,
 }
 /// What the layout test looks at: every line of text, where it was drawn, on which layer, and anything that did not fit.
-#[cfg(test)]
+#[cfg(any(test, feature = "diagnostics"))]
 #[derive(Default)]
 pub struct Log { pub faults: Vec<String>, pub lines: Vec<(R, u32, String)>, pub layer: u32 }
 
 impl<'a> Pen<'a> {
     pub fn new(out: &'a mut Vec<Quad>, contrast: bool) -> Pen<'a> {
-        Pen { out, sheet: Sheet::get(), clip: None, alpha: 1., dx: 0., dy: 0., contrast, pad: Default::default(), #[cfg(test)] log: Log::default() }
+        Pen { out, sheet: Sheet::get(), clip: None, alpha: 1., dx: 0., dy: 0., contrast, pad: Default::default(), #[cfg(any(test, feature = "diagnostics"))] log: Log::default() }
     }
     /// From here on, text may cover what was drawn before.
-    pub fn layer(&mut self) { #[cfg(test)] { self.log.layer += 1; } }
+    pub fn layer(&mut self) { #[cfg(any(test, feature = "diagnostics"))] { self.log.layer += 1; } }
 
     // ------------------------------------------------------------ quads
     pub fn quad(&mut self, to: R, src: [f32; 4], color: Color, tex: Tex) {
@@ -180,7 +180,7 @@ impl<'a> Pen<'a> {
             }
         }
         let w = self.measure(title, s);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "diagnostics"))]
         if !s.is_empty() && self.alpha > 0. {
             let mut b = r(x + self.dx, y + self.dy, w, f.cap as f32);
             if let Some(k) = self.clip { b = b.and(k); }
@@ -200,7 +200,7 @@ impl<'a> Pen<'a> {
         let mut short = String::new();
         let mut s = s;
         if w > at.w + 0.5 {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "diagnostics"))]
             self.log.faults.push(format!("\"{s}\" is {w} wide in a box of {}", at.w));
             short.push_str(s);
             while w > at.w && !short.is_empty() {
@@ -260,7 +260,7 @@ impl<'a> Pen<'a> {
             self.wrap(s, hi, |l| { if n < 24 { rows[n] = l; } n += 1; });
         }
         let room = (((at.h + LINE - 7.) / LINE).floor() as usize).clamp(1, 24);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "diagnostics"))]
         if n > room { self.log.faults.push(format!("\"{s}\" needs {n} lines and has {room}")); }
         let wide = rows.iter().take(n.min(room)).map(|l| self.width(l)).fold(0., f32::max);
         if on == On::Strip {

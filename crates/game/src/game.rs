@@ -36,7 +36,9 @@ mod party;
 #[cfg(not(target_arch = "wasm32"))]
 pub use party::Together;
 
-pub struct Game { /// Those one plays with, and the line of the last ones, for a goodbye that is still on its way.
+pub struct Game {
+    #[cfg(feature = "diagnostics")] pub(crate) evidence: crate::diagnostics::Evidence,
+    /// Those one plays with, and the line of the last ones, for a goodbye that is still on its way.
     #[cfg(not(target_arch = "wasm32"))] pub party: Option<Box<Together>>,
     #[cfg(not(target_arch = "wasm32"))] parting: Option<(Box<dyn gem_link::Line>, f64, f64)>,
     #[cfg(not(target_arch = "wasm32"))] pub(crate) trace: Option<Box<crate::trace::Trace>>,
@@ -89,6 +91,7 @@ impl Game {
         let saved = if kept.is_some() { saved } else { String::new() };
         let step = found_from(&store.get("step"));
         Game {
+            #[cfg(feature = "diagnostics")] evidence: Default::default(),
             #[cfg(not(target_arch = "wasm32"))] party: None, #[cfg(not(target_arch = "wasm32"))] parting: None,
             world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -262,6 +265,7 @@ impl Game {
     pub fn playing(&self) -> bool { self.world.is_some() && !self.paused && !self.ui.wants_pointer() }
 
     pub fn frame(&mut self, dt: f32, hands: &Hands) {
+        #[cfg(feature = "diagnostics")] self.evidence.begin();
         self.time += dt;
         self.events.clear();
         self.asks.clear();
@@ -285,6 +289,7 @@ impl Game {
         let was = self.paused;
         let begins = self.begins.take();
         for a in self.ui.frame(&ctx, &mut self.settings, &mut self.out) {
+            #[cfg(feature = "diagnostics")] self.evidence.action(&a);
             if self.signs > 0 && self.world.is_none() && matches!(a, Action::Start { .. } | Action::Resume) { (self.begins, self.ui.taken) = (Some((a, self.signs)), true); } else { self.act(a); }
         }
         // Only now, as without the sign: the menu's last picture has the floor behind it, and that is what tells the ether that they
@@ -353,6 +358,7 @@ impl Game {
             w.set_bites(self.settings.wounds);
             #[cfg(not(target_arch = "wasm32"))]
             let since = self.trace.as_ref().map(|_| web_time::Instant::now());
+            #[cfg(feature = "diagnostics")] { self.evidence.steps += 1; self.evidence.tick += 1; self.evidence.consumed |= p.attack; }
             if self.others.is_empty() { w.step(p); } else {
                 w.step_party(&[&[*p], &self.others[..]].concat());
                 for o in &mut self.others { *o = Input { mx: o.mx, my: o.my, aim: o.aim, pitch: o.pitch, sprint: o.sprint, ..Input::default() }; }

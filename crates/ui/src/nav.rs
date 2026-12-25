@@ -8,7 +8,7 @@ use crate::draw::R;
 
 pub type Id = u32;
 #[derive(Clone, Copy, Debug)]
-struct Node { id: Id, at: R, /// Left and right change it instead of leaving it.
+struct Node { #[cfg(feature = "diagnostics")] source: &'static std::panic::Location<'static>, id: Id, at: R, /// Left and right change it instead of leaving it.
     slides: bool, /// Can be pointed at, as opposed to scrolled out of sight.
     seen: R }
 
@@ -21,6 +21,7 @@ pub struct Hit { pub on: bool, /// Pressed: accepted, clicked or tapped.
 
 #[derive(Default)]
 pub struct Nav {
+    #[cfg(feature = "diagnostics")] observed: observation::Observation,
     nodes: Vec<Node>, last: Vec<Node>, pub focus: Id,
     go: Option<Id>, by: i32, grab: Option<Id>, pointer: Option<(f32, f32)>,
     /// Where the pointer went down.
@@ -55,6 +56,7 @@ impl Nav {
         // Pointer: moving over a control lights it; letting go on the one it went down on presses it.
         if let Some(at) = p.pointer {
             let over = self.last.iter().rev().find(|n| n.seen.has(at)).map(|n| n.id);
+            #[cfg(feature = "diagnostics")] { self.observed.winner = over; }
             if (moved || p.down_now) && let Some(id) = over && self.grab.is_none() { self.focus = id; self.pointing = true; }
             if p.down_now { self.grab = over; self.from = at; }
             if p.up_now && self.grab.is_some() && self.grab == over { self.go = over; }
@@ -102,10 +104,13 @@ impl Nav {
     /// Every control: where it is, and what of it can be pointed at.
     #[cfg(test)]
     pub fn all(&self) -> Vec<(Id, R, R)> { self.nodes.iter().map(|n| (n.id, n.at, n.seen)).collect() }
+    #[cfg_attr(feature = "diagnostics", track_caller)]
     pub fn item(&mut self, id: Id, at: R, clip: Option<R>) -> Hit { self.add(id, at, clip, false) }
+    #[cfg_attr(feature = "diagnostics", track_caller)]
     pub fn slider(&mut self, id: Id, at: R, clip: Option<R>) -> Hit { self.add(id, at, clip, true) }
+    #[cfg_attr(feature = "diagnostics", track_caller)]
     fn add(&mut self, id: Id, at: R, clip: Option<R>, slides: bool) -> Hit {
-        self.nodes.push(Node { id, at, slides, seen: clip.map_or(at, |c| at.and(c)) });
+        self.nodes.push(Node { #[cfg(feature = "diagnostics")] source: std::panic::Location::caller(), id, at, slides, seen: clip.map_or(at, |c| at.and(c)) });
         let on = self.focus == id;
         if self.go == Some(id) { self.pressed = Some(at.mid()); }
         Hit { on, go: self.go == Some(id), by: if on { self.by } else { 0 }, held: self.grab == Some(id) }
@@ -170,3 +175,7 @@ mod tests {
         assert_eq!(lay(&mut n, &all, &press(|p| p.accept = true)), Some(1));
     }
 }
+
+#[cfg(feature = "diagnostics")]
+#[path = "nav_observation.rs"]
+mod observation;

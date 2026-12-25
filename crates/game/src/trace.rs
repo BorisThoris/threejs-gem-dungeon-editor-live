@@ -7,7 +7,7 @@ const LIMIT: usize = 16384;
 
 #[derive(Default, Clone)]
 struct Sample {
-    frame: u32, ticks: u64, steps: u32, gap: f32, held: f32, owed: f32, alpha: f32,
+    skipped: Option<gem_render::Frame>, frame: u32, ticks: u64, steps: u32, gap: f32, held: f32, owed: f32, alpha: f32,
     pressed: bool, attack: bool, events: usize,
     input: u128, first: Option<u128>, rules: u128, game: u128, render: u128, submitted: u128,
     /// Since the trace began: this picture, and the first blow and the first turn of the head that it was the first to know of.
@@ -44,6 +44,14 @@ impl Trace {
         s.attack |= attack;
         self.tick += 1;
     }
+    pub fn party(&mut self, start: Instant, steps: u32, tick: u32) {
+        let s = &mut self.sample;
+        if steps > 0 { s.first.get_or_insert_with(|| start.duration_since(self.start).as_micros()); }
+        s.rules += start.elapsed().as_micros();
+        s.steps += steps;
+        self.tick = tick as u64;
+    }
+    pub fn skipped(&mut self, why: gem_render::Frame) { self.sample.skipped = Some(why); self.end(); }
     pub fn game(&mut self, held: f32, owed: f32, alpha: f32, events: usize) {
         let s = &mut self.sample;
         (s.held, s.owed, s.alpha, s.events, s.ticks) = (held, owed, alpha, events, self.tick);
@@ -57,12 +65,12 @@ impl Trace {
         if self.rows.len() < LIMIT { self.rows.push(row); } else { let at = row.frame as usize % LIMIT; self.rows[at] = row; }
     }
     pub fn write(&self, out: &mut impl std::io::Write) -> std::io::Result<()> {
-        writeln!(out, "frame,tick,steps,gap_ms,held_ms,owed_ms,alpha,attack_sampled,attack_consumed,events,input_us,first_step_us,rules_us,game_end_us,render_start_us,submit_end_us,at_us,blow_us,turn_us,card_done_us")?;
+        writeln!(out, "frame,tick,steps,gap_ms,held_ms,owed_ms,alpha,attack_sampled,attack_consumed,events,input_us,first_step_us,rules_us,game_end_us,render_start_us,submit_end_us,at_us,blow_us,turn_us,card_done_us,skipped")?;
         let or = |t: Option<u128>| t.map_or(-1, |us| us as i128);
         for s in self.kept() {
-            writeln!(out, "{},{},{},{:.4},{:.4},{:.4},{:.6},{},{},{},{},{},{},{},{},{},{},{},{},{}", s.frame, s.ticks, s.steps,
+            writeln!(out, "{},{},{},{:.4},{:.4},{:.4},{:.6},{},{},{},{},{},{},{},{},{},{},{},{},{},{}", s.frame, s.ticks, s.steps,
                 s.gap * 1000., s.held * 1000., s.owed * 1000., s.alpha, s.pressed, s.attack, s.events, s.input,
-                or(s.first), s.rules, s.game, s.render, s.submitted, s.at, or(s.blow), or(s.turn), or(s.done))?;
+                or(s.first), s.rules, s.game, s.render, if s.skipped.is_some() { -1 } else { s.submitted as i128 }, s.at, or(s.blow), or(s.turn), or(s.done), s.skipped.map_or_else(String::new, |why| format!("{why:?}")))?;
         }
         Ok(())
     }
@@ -73,7 +81,7 @@ impl Trace {
     }
     /// What the rows come to, in plain words. The first two seconds of play are left out, for there everything is made that is new.
     pub fn words(&self) -> String {
-        let all: Vec<&Sample> = self.kept().skip_while(|s| s.ticks == 0).collect();
+        let all: Vec<&Sample> = self.kept().filter(|s| s.skipped.is_none()).skip_while(|s| s.ticks == 0).collect();
         let from = all.first().map_or(0, |s| s.at) + 2_000_000;
         let rows: Vec<&Sample> = all.into_iter().filter(|s| s.at >= from).collect();
         if rows.len() < 100 { return "Too little was played to say anything: at least five seconds are needed.\n".into(); }

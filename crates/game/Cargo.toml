@@ -11,6 +11,7 @@ doctest = false
 crate-type = ["rlib", "cdylib"]
 
 [features]
+diagnostics = ["gem_ui/diagnostics"]
 # Achievements and the overlay. Needs the Steam client running; without it the game plays the same.
 steam = ["dep:steamworks", "gem_link/steam"]
 # `capture --from`: shaders and pictures from the files of a checkout. Never in what a player gets.
