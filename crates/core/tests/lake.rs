@@ -171,3 +171,16 @@ fn the_ways_over_the_lake_are_those_of_the_whole_land() {
         assert_eq!(short, w.lab_ways(), "ice {ice}, somebody at {at:?}");
     }
 }
+
+/// Whoever is about to go through sees it before them, and not only under their own feet.
+#[test]
+fn a_crack_runs_on_into_the_ice_round_it() {
+    let mut w = land();
+    put(&mut w, (86., 45.));
+    w.lab_ice(0.46);
+    let own = w.floor.idx(w.player.x, w.player.y);
+    for _ in 0..60 { w.step(&Input::default()); }
+    let at = |i: usize| w.lake.sheet(i).map_or(0., |s| s.cracked);
+    assert!(at(own) > 0. && at(own + 1) > 0. && at(own + 1) < at(own), "{} and {}", at(own), at(own + 1));
+    assert_eq!(at(own + 3), 0.);
+}

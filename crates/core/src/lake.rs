@@ -34,10 +34,22 @@ pub fn carries(thick: f32) -> f32 { Stuff::Ice.slab(thick, 1., 0, 0) }
 
 /// So thick after so long at so many degrees, so far from the shore. The thicker it is, the slower the cold gets through it, and
 /// the more water there is under it, the longer that keeps its warmth.
-fn grown(thick: f32, far: u8, warm: f32, secs: f32) -> f32 {
+pub(crate) fn grown(thick: f32, far: u8, warm: f32, secs: f32) -> f32 {
     if warm > 0. { return (thick - warm * THAWS * secs).max(0.); }
     if thick == 0. && warm > FREEZES { return 0.; }
     (thick * thick - 2. * warm * GROWS / (1. + far as f32 * KEEPS) * secs).sqrt().min(MOST)
+}
+
+/// How far a cell is from the nearest line ice breaks along, in floes: it goes in pieces, and not in crumbs.
+fn seam(x: i32, y: i32) -> f32 {
+    let (i, j) = (x.div_euclid(FLOE), y.div_euclid(FLOE));
+    let (mut near, mut next) = (f32::MAX, f32::MAX);
+    for (a, b) in (-1..=1).flat_map(|b| (-1..=1).map(move |a| (i + a, j + b))) {
+        let dice = |n: usize| crate::snow::whim((b * 4096 + a) as usize, n);
+        let d = ((a as f32 + dice(1)) * FLOE as f32 - x as f32).hypot((b as f32 + dice(2)) * FLOE as f32 - y as f32) / FLOE as f32;
+        if d < near { (near, next) = (d, near); } else { next = next.min(d); }
+    }
+    next - near
 }
 
 impl Lake {
@@ -56,7 +68,7 @@ impl Lake {
             (0..CELLS * CELLS).filter_map(move |k| {
                 let at = ((y + k / CELLS) * wide * CELLS + x + k % CELLS) as u32;
                 let dice = crate::wet::whim(at);
-                (s.thick > RAGGED * dice && s.cracked * GAPES <= 1. - dice).then_some((at, s.thick))
+                (s.thick > RAGGED * dice && (s.cracked == 0. || seam(x + k % CELLS, y + k / CELLS) >= s.cracked * GAPES)).then_some((at, s.thick))
             })
         })
     }
@@ -198,6 +210,12 @@ impl World {
             self.sheet_is(k, Sheet { cracked, ..s });
             let part = |c: f32| (c * WARNS).ceil() as u32;
             if part(cracked) == part(s.cracked) { continue; }
+            // It runs on into what is round it, where whoever stands on it can see it.
+            for (dx, dy) in (-1..=1).flat_map(|b| (-1..=1).map(move |a| (a, b))) {
+                let Some(o) = self.lake.on(self.floor.idx((tx + dx) as f32 + 0.5, (ty + dy) as f32 + 0.5)).filter(|o| *o != k) else { continue };
+                let of = self.lake.sheets[o];
+                if of.thick > 0. && of.cracked < cracked * SPREADS { self.sheet_is(o, Sheet { cracked: cracked * SPREADS, ..of }); }
+            }
             let (x, y) = (tx as f32 + 0.5, ty as f32 + 0.5);
             self.events.push(Event { kind: Ev::Groan, x, y, n: Stuff::Ice as usize as f32 + cracked.min(0.99), ..Default::default() });
             self.noise(x, y, noise::WALK, true);

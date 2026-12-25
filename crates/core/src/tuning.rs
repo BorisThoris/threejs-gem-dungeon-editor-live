@@ -3436,8 +3436,11 @@ pub mod lake {
     pub const LASTS: f32 = 2.4;
     pub const HURRIES: f32 = 6.;
     pub const WARNS: f32 = 4.;
-    /// Seconds of frost until a crack is ice again, and what share of a tile stands open that is all but through.
+    /// Seconds of frost until a crack is ice again, how much of a crack runs on into the ice round it, how many cells across a piece
+    /// is that it breaks into, and how much of that the gaps are where it is all but through.
     pub const HEALS: f32 = 60.;
+    pub const SPREADS: f32 = 0.6;
+    pub const FLOE: i32 = 5;
     pub const GAPES: f32 = 0.35;
     /// How thick, in tiles, it has to be for each tile a blow reaches round it to be no more than a crack.
     pub const STRUCK: f32 = 3.;
