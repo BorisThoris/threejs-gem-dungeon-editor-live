@@ -490,6 +490,7 @@ mod tests {
     #[test]
     fn snow_is_on_the_card_and_a_pool_goes_over_it() {
         assert_eq!(Stuff::Ice as usize, 17, "`ICE` in common.wgsl");
+        assert_eq!(Stuff::Earth as usize + 1, 35, "`EARTH` in common.wgsl");
         let (mut w, mut p) = (World::lab_glade(3, gem_core::sky::Weather { warm: -5., hour: 12., ..Default::default() }), Pools::default());
         w.lab_snow(0., 0.8, 0.8);
         p.follow(Some(&w), 1.);
