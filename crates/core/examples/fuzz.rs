@@ -105,6 +105,8 @@ impl Play {
         let (t, u) = if loose { let Some((v, ..)) = World::lab_read(&u) else { return Err(format!("the lab cannot read its own line: {u}")) }; (u, v.lab_text(self.seed, self.place)) } else { (t, u) };
         if t.split(' ').count() != u.split(' ').count() || !t.split(' ').zip(u.split(' ')).all(|k| alike(k.0, k.1)) { let (a, b): (Vec<&str>, Vec<&str>) = (t.split(' ').collect(), u.split(' ').collect()); let k = (0..a.len().max(b.len())).find(|k| !alike(a.get(*k).unwrap_or(&""), b.get(*k).unwrap_or(&""))).unwrap_or(0); let (a, b) = (a.get(k).unwrap_or(&"(end)"), b.get(k).unwrap_or(&"(end)"));
             // A body can be a long word: from a little before where they part.
+            // Where a piece lies may be a hair off, so it is what comes after that.
+            let (a, b) = if a.starts_with("shard=") && b.starts_with("shard=") { (a.rsplit(',').next().unwrap_or(a), b.rsplit(',').next().unwrap_or(b)) } else { (*a, *b) };
             let same = a.chars().zip(b.chars()).take_while(|c| c.0 == c.1).count().saturating_sub(40);
             let (of, a, b): (String, String, String) = (a.chars().take(30).collect(), a.chars().skip(same).take(200).collect(), b.chars().skip(same).take(200).collect());
             return Err(format!("the lab's line comes back another: {of}, from {same}: {a} / {b}")); }
