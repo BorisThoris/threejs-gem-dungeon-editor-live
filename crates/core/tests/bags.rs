@@ -187,3 +187,49 @@ fn it_is_not_set_down_into_a_wall_or_off_an_edge() {
     println!("{off} times off, {kept} times no room");
     assert!(off > kept * 4);
 }
+/// Two that are thrown one after the other meet in the air and come down into it: then they are in it, and stand there like the rest.
+#[test]
+fn what_falls_into_it_is_in_it() {
+    let mut w = lab(&ALL);
+    let had = w.player.items.len();
+    for k in [2, 6] { step(&mut w, Input { aim: Some(0.), pitch: 0.2, slot: k + 1, toss: true, ..Default::default() }); }
+    bag(&mut w);
+    let i = satchel(&w);
+    assert_eq!(w.satchel_holds(i).len(), 4);
+    for _ in 0..300 { look(&mut w, 0., -0.7); }
+    let mut places: Vec<usize> = w.satchel_holds(i).iter().map(|h| h.1).collect();
+    places.dedup();
+    assert_eq!(places.len(), 6, "each in a place of its own");
+    bag(&mut w);
+    assert!(w.player.wears_satchel() && w.player.items.len() == had, "nothing is lost");
+}
+/// A blade over an open satchel leaves it as it was. A blast throws out what stands in it, and nothing is lost.
+#[test]
+fn a_blow_spares_it_and_a_blast_does_not_lose_anything() {
+    let mut w = lab(&ALL);
+    bag(&mut w);
+    let i = satchel(&w);
+    let holds = w.satchel_holds(i);
+    for pitch in [-0.9, -0.7, -0.5] { for shove in [false, true] { for k in 0..40 { step(&mut w, Input { aim: Some(0.), pitch, attack: k == 0 && !shove, shove: k == 0 && shove, ..Default::default() }); } } }
+    assert_eq!(w.satchel_holds(i), holds, "struck and pushed");
+    let drops = |w: &World| w.floor.things.iter().filter(|t| t.kind == ThingKind::Drop && !t.gone).count();
+    let many = drops(&w);
+    w.player.safe_until = 1e9;
+    let (x, y) = (w.floor.things[i].x + 0.9, w.floor.things[i].y);
+    { let b = w.floor.add_thing(ThingKind::Bomb, x, y, 0); (b.on, b.t) = (true, 0.01); }
+    for _ in 0..400 { look(&mut w, 0., -0.7); }
+    assert_eq!(drops(&w), many);
+    assert!(w.satchel_holds(i).len() < holds.len(), "the blast moves them");
+    // Each stands in the leather, or lies on the floor and not over it.
+    for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Drop && !t.gone) {
+        let (f, m, turn) = w.goods_lie(t.id).expect("it lies");
+        let mut parts = vec![];
+        lying::posed(f, m, turn, &mut parts);
+        let foot = gem_matter::plan(f).slots.iter().map(|s| parts[s.part as usize].put(s.at).2).fold(9., f32::min);
+        let on = if w.satchel_at(t.x, t.y).is_some() { 0.06 } else { 0. };
+        assert!((foot - on).abs() < 0.12, "{f:?} at {} {} is {foot} up", t.x, t.y);
+    }
+    let left = w.satchel_holds(i).len();
+    bag(&mut w);
+    assert!(w.player.wears_satchel() && w.player.items.len() == 4 + left);
+}

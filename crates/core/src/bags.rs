@@ -154,6 +154,7 @@ impl World {
         let turn = yaw(a + std::f32::consts::PI);
         let mid = turn.go(crate::lying::side(Figure::Satchel).mid);
         let i = self.stands_there(ThingKind::Satchel, slots as i32, bx + mid.0, by + mid.1, turn, mid.2);
+        self.floor.things[i].face = a + std::f32::consts::PI;
         self.player.carries(had.iter().filter(|h| h.0 < BELT).copied(), BELT);
         for (k, item) in had.into_iter().filter(|h| h.0 >= BELT) { self.into_satchel(i, item, (k - BELT).min(WIDE * DEEP - 1)); }
         self.satchel_settles(i);
@@ -177,9 +178,21 @@ impl World {
         self.emit(Ev::Satchel, x, y, 1.);
         String::new()
     }
-    /// The empty place of an open satchel that is nearest to one of them.
-    fn satchel_empty(&self, i: usize, near: usize) -> Option<usize> {
-        let taken: Vec<usize> = self.satchel_holds(i).iter().map(|h| h.1).collect();
+    /// What has come to rest in an open satchel stands in it like the rest, if there is a place left.
+    pub(crate) fn satchel_catches(&mut self, k: usize) {
+        let t = &self.floor.things[k];
+        if t.kind != ThingKind::Drop { return; }
+        let Some((i, near)) = self.satchel_at(t.x, t.y).and_then(|i| Some((i, self.satchel_place(i, t.x, t.y)?))) else { return };
+        let (Some((x, y)), Some((_, turn)), Some(f)) = (self.satchel_empty(i, near, k).and_then(|p| self.satchel_spot(i, p)), self.satchel_stands(i), crate::lying::figure(t, &self.lore.tint)) else { return };
+        let s = on_end(f);
+        (self.floor.things[k].x, self.floor.things[k].y) = (x, y);
+        self.lying.retain(|l| l.thing != k);
+        self.lying.push(Lies { thing: k, turn: turn.then(s.turn), h: s.h + BOTTOM, perched: false });
+        self.satchel_settles(i);
+    }
+    /// The empty place of an open satchel that is nearest to one of them. `but` does not count: it is about to be put there.
+    fn satchel_empty(&self, i: usize, near: usize, but: usize) -> Option<usize> {
+        let taken: Vec<usize> = self.satchel_holds(i).iter().filter(|h| h.0 != but).map(|h| h.1).collect();
         let most = (self.floor.things[i].n.max(0) as usize).saturating_sub(BELT).min(WIDE * DEEP);
         if taken.len() >= most { return None; }
         let far = |p: usize| (p / WIDE).abs_diff(near / WIDE) + (p % WIDE).abs_diff(near % WIDE);
@@ -190,13 +203,13 @@ impl World {
     /// Where what is in the hand would come to stand, if an open satchel is looked at. It may be full: then nowhere.
     pub(crate) fn satchel_shown(&self) -> Option<Option<(f32, f32)>> {
         let (i, near) = self.satchel_looked_at()?;
-        Some(self.satchel_empty(i, near).and_then(|p| self.satchel_spot(i, p)))
+        Some(self.satchel_empty(i, near, usize::MAX).and_then(|p| self.satchel_spot(i, p)))
     }
     /// What is in that place of the hand goes into the open satchel that is looked at, if one is. `None` if none is.
     pub(crate) fn puts_in(&mut self, place: usize) -> Option<String> {
         let (i, near) = self.satchel_looked_at()?;
         self.player.at(place)?;
-        let Some(to) = self.satchel_empty(i, near) else { return Some("The satchel is full.".into()) };
+        let Some(to) = self.satchel_empty(i, near, usize::MAX) else { return Some("The satchel is full.".into()) };
         let item = self.player.take_from(place)?;
         self.into_satchel(i, item, to);
         self.satchel_settles(i);

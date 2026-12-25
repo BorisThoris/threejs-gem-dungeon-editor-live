@@ -114,7 +114,8 @@ impl World {
     pub fn goods_lie(&self, i: usize) -> Option<(Figure, V, R)> {
         let t = &self.floor.things[i];
         let f = figure(t, &self.lore.tint).filter(|_| !t.gone && !self.goes(i))?;
-        let (h, turn) = self.lying.iter().find(|l| l.thing == i).map_or_else(|| laid(i, f), |l| (l.h, l.turn));
+        // An open satchel that nobody has set down stands, as every other does.
+        let (h, turn) = self.lying.iter().find(|l| l.thing == i).map_or_else(|| if t.kind == ThingKind::Satchel { (side(f).mid.2, yaw(t.face)) } else { laid(i, f) }, |l| (l.h, l.turn));
         Some((f, V(t.x, t.y, h), turn))
     }
     /// Whether it is on the move.
@@ -147,9 +148,9 @@ impl World {
         self.lying.push(Lies { thing: i, turn, h: h.max(side(f).h), perched: true });
         self.goods_go(i, v, spin);
     }
-    /// The loose ones that lie still within `r`, and how far off each is.
+    /// The loose ones that lie still within `r`, and how far off each is. An open satchel gives way to nothing: it is flat, soft and full.
     fn goods_near(&self, x: f32, y: f32, r: f32) -> Vec<(usize, f32)> {
-        self.floor.things.iter().filter(|t| !t.gone && (t.x - x).abs() < r && (t.y - y).abs() < r && figure(t, &[]).is_some()).map(|t| (t.id, (t.x - x).hypot(t.y - y))).filter(|(i, d)| *d < r && !self.goes(*i)).collect()
+        self.floor.things.iter().filter(|t| !t.gone && t.kind != ThingKind::Satchel && (t.x - x).abs() < r && (t.y - y).abs() < r && figure(t, &[]).is_some()).map(|t| (t.id, (t.x - x).hypot(t.y - y))).filter(|(i, d)| *d < r && !self.goes(*i)).collect()
     }
     /// So much the less far for what is heavy.
     pub(crate) fn goods_heft(&self, i: usize) -> f32 {
@@ -177,7 +178,8 @@ impl World {
             let off = |i: usize| { let t = &self.floor.things[i]; let (dx, dy) = (t.x - x, t.y - y); (dx * c + dy * s, (dy * c - dx * s).abs()) };
             self.goods_near(x, y, far + STRUCK_WITHIN).into_iter().filter(|(i, _)| { let (along, aside) = off(*i); along > 0. && aside < STRUCK_WITHIN }).max_by(|a, b| a.1.total_cmp(&b.1))
         };
-        let Some((i, _)) = hit else { return false };
+        // Nobody means their own satchel.
+        let Some((i, _)) = hit.filter(|h| !self.in_satchel(h.0)) else { return false };
         if !clear(&self.floor, x, y, self.floor.things[i].x, self.floor.things[i].y, false) || !self.goods_knocked(i, face, KNOCKED.0, KNOCKED.1) { return false; }
         self.goods_ring(i, KNOCKED.0);
         true
@@ -226,7 +228,7 @@ impl World {
             // It has been drawn where it stopped before it is taken for a thing that lies.
             if !gone && !(rests && t > 0.) { k += 1; continue; }
             let f = self.lost.swap_remove(k).figure;
-            if !gone { self.lying.push(Lies { thing: i, turn, h: at.2, perched: at.2 > lowest(f, turn) + GRAIN * 2.5 }); }
+            if !gone { self.lying.push(Lies { thing: i, turn, h: at.2, perched: at.2 > lowest(f, turn) + GRAIN * 2.5 }); self.satchel_catches(i); }
         }
         // Something heavy has come down beside them.
         for (x, y, loud) in std::mem::take(&mut self.sim.jolts) {
