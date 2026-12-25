@@ -645,14 +645,14 @@ fn draw_calls_in_what_lies_about_and_mend_rights_what_you_carry() {
 }
 
 // ---------------------------------------------------------------- foreseen
-/// Everything a power may touch, as far as anybody outside can see it.
+/// Everything a power may touch, as far as anybody outside can see it: rime on somebody too, and how long they still reel.
 fn state(w: &World) -> String {
-    let bodies = |b: &ether::Body| (b.left, b.worn, b.hot, b.skin.iter().map(|s| s.frail as u32).sum::<u32>());
+    let bodies = |b: &ether::Body| (b.rev, b.left, b.worn, b.hot, b.skin.iter().map(|s| s.frail as u32).sum::<u32>());
     format!("{:?}", (
         w.growth.cells.iter().map(|c| (c.at, c.deep)).collect::<Vec<_>>(),
         (w.pools.rev, w.building.rev, w.grains.iter().filter(|g| g.mind == ether::Mind::Reel).count()),
         w.fires.iter().map(|f| f.fuel).collect::<Vec<_>>(), w.floor.things.iter().map(|t| (t.on, t.gone)).collect::<Vec<_>>(), w.floor.doors.iter().map(|d| (d.broken, d.open > 0.)).collect::<Vec<_>>(),
-        w.lost.iter().map(|l| (l.at.0, l.v.0, l.v.2)).collect::<Vec<_>>(), w.mobs.iter().map(|m| (m.x, m.y, m.hp, m.mode as u8, bodies(&m.body))).collect::<Vec<_>>(), w.props.iter().map(|p| bodies(&p.body)).collect::<Vec<_>>(),
+        w.lost.iter().map(|l| (l.at.0, l.v.0, l.v.2)).collect::<Vec<_>>(), w.mobs.iter().map(|m| (m.x, m.y, m.hp, m.mode as u8, m.timer, bodies(&m.body))).collect::<Vec<_>>(), w.props.iter().map(|p| bodies(&p.body)).collect::<Vec<_>>(),
         (0..w.floor.doors.len()).map(|i| w.iced(i)).collect::<Vec<_>>(), w.player.gear.cracked, w.player.gear.dull, w.player.gear.plates.as_ref().map(|p| p.1.worn),
     ))
 }
