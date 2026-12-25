@@ -19,6 +19,11 @@ const HEAD: &str = "party2";
 impl World {
     /// The party as it stands, in one line of text. Asked between two steps.
     pub fn party_whole(&self) -> String {
+        let all = letters(&miniz_oxide::deflate::compress_to_vec(&self.party_pack(), 3));
+        format!("{HEAD} {:016x} {all}", sum(&[&all]))
+    }
+    /// The same, not yet made small and sealed.
+    pub fn party_pack(&self) -> Vec<u8> {
         let mut w = self.clone();
         w.sit(0);
         let mut o = Out(Vec::with_capacity(1 << 20), None);
@@ -31,16 +36,18 @@ impl World {
         out.len().put(&mut o);
         for s in &out { s.put(&mut o); }
         ((gone, came), after, lamps, got).put(&mut o);
-        let all = letters(&miniz_oxide::deflate::compress_to_vec(&o.0, 3));
-        format!("{HEAD} {:016x} {all}", sum(&[&all]))
+        o.0
     }
     /// And back: it goes on to the bit as the one it was written from. None for anything else than such a line.
     pub fn party_again(text: &str) -> Option<World> {
         let mut words = text.trim_end().splitn(3, ' ');
         let (head, of, all) = (words.next()?, words.next()?, words.next()?);
         if head != HEAD || of != format!("{:016x}", sum(&[all])) { return None; }
-        let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
-        let mut i = In::new(&packed);
+        World::party_unpack(&miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?)
+    }
+    /// Whoever leads a party can send anything, with the right sum under it: what comes of it can be played, or is None.
+    pub fn party_unpack(packed: &[u8]) -> Option<World> {
+        let mut i = In::new(packed);
         let lives = i32::get(&mut i)?;
         let mut w = World::get(&mut i)?;
         let n = usize::get(&mut i).filter(|n| *n <= PARTY_MAX && *n != 1)?;
