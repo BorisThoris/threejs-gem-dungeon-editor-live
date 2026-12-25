@@ -70,9 +70,9 @@ impl Player {
 }
 impl World {
     pub fn outfitter(&self) -> bool {
-        self.depth <= 1 && self.cycle == 0 && self.player.arms.kit == 0 && self.stats.taken == 0 && self.player.weapons == [Sword, Pistol] && self.player.items.len() <= self.player.slots.saturating_sub(4) && self.player.gear.shield.is_none() && self.player.gear.plates.is_none() && (self.player.x - self.floor.start.0).hypot(self.player.y - self.floor.start.1) <= 3.
+        self.depth <= 1 && self.cycle == 0 && self.player.arms.kit == 0 && self.stats.taken == 0 && self.player.weapons == [Sword, Pistol] && self.player.loot.get(Pistol).is_none() && self.player.loot.get(Sword).is_none() && self.player.items.len() <= self.player.slots.saturating_sub(4) && self.player.gear.shield.is_none() && self.player.gear.plates.is_none() && (self.player.x - self.floor.start.0).hypot(self.player.y - self.floor.start.1) <= 3.
     }
-    fn trades_arms(&self) -> bool {
+    pub(crate) fn trades_arms(&self) -> bool {
         self.at_bench().is_some() || self.floor.things.iter().any(|t| !t.gone && t.kind == ThingKind::Shopkeeper && (t.x - self.player.x).hypot(t.y - self.player.y) < crate::tuning::USE_REACH && crate::nav::clear(&self.floor, self.player.x, self.player.y, t.x, t.y, false))
     }
     pub fn bench_choices(&self) -> Vec<(u8, &'static str, String, String, bool)> {
@@ -96,12 +96,16 @@ impl World {
         let shop = self.trades_arms();
         for &w in Weapon::ALL.iter().filter(|w| **w != Found) {
             let (own, t) = (p.weapons.contains(&w), w.info());
-            let name = if own { t.name.into() } else { format!("{}  {}g", t.name, t.price) };
-            rows.push((40 + w as u8, "Arms", name, format!("{} {}", t.blurb, if own { "Take in hand." } else { "At a smith or shop." }), own || shop && p.gems >= t.price));
+            let made = if own { p.loot.get(w) } else { Some(self.stock_make(w)) };
+            let title = made.map_or_else(|| t.name.to_string(), |m| m.name(w));
+            let name = if own { title } else { format!("{title}  {}g", t.price) };
+            rows.push((40 + w as u8, "Arms", name, made.map_or_else(|| t.blurb.into(), |m| format!("{} · T{} Q{}\n{}", t.name, m.tier(), m.quality(), m.details(w))), own || shop && p.gems >= t.price));
         }
         for (k, (name, _)) in SUITS.iter().enumerate() { rows.push((60 + k as u8, "Armour", name.to_string(), "Two gems at the counter. Lay down any plates first.".into(), shop && p.gems >= 2 && p.gear.plates.is_none())); }
         self.fitting_choices(&mut rows, shop);
         rows.extend(self.rune_choices());
+        rows.extend(self.loot_choices());
+        rows.extend(self.enchant_choices());
         rows
     }
     pub fn arms_hint(&self) -> String {
@@ -124,6 +128,8 @@ impl World {
     pub(super) fn work_arms(&mut self, n: u8) {
         if matches!(self.player.act, Act::Attack | Act::Shove) { return; }
         match n {
+            100..=107 => self.enchant_work(n),
+            108..=115 => self.work_loot(n),
             31 => self.stand_guard(),
             65..=71 => self.work_fitting(n, self.trades_arms()),
             1..=11 | 72..=78 | 80..=95 => self.spell_command(n),
@@ -135,13 +141,15 @@ impl World {
             17 if self.player.arms.arrows <= u8::MAX - 3 && self.stock_used(Stuff::Wood, SHAFT_COST) => self.player.arms.arrows += 3,
             18 => self.gather_load(),
             19 if !self.player.arms.stone && self.stock_used(Stuff::Stone, WEIGHT_COST) => self.player.arms.stone = true,
-            20..=30 if self.outfitter() => { self.player.outfit(n); self.furnish_works(); self.write_checkpoint(); self.say(KITS[(n - 20) as usize].0); }
+            20..=30 if self.outfitter() => { self.player.outfit(n); self.kit_make(); self.furnish_works(); self.write_checkpoint(); self.say(KITS[(n - 20) as usize].0); }
             40..=57 => {
                 let Some(w) = Weapon::from_index((n - 40) as usize).filter(|w| *w != Found) else { return };
                 if !self.player.weapons.contains(&w) {
                     if !self.trades_arms() || self.player.gems < w.info().price { return self.say("Take the price to the counter."); }
                     self.spend(w.info().price);
                     self.player.receive_arm(w);
+                    let m = self.stock_make(w);
+                    self.player.loot.put(w, m);
                 }
                 self.equip(w);
             }

@@ -26,15 +26,20 @@ impl World {
         }
         if head == 4 && p.oil < TOW { p.arms.head = 0; }
         let (x, y, a, up) = (p.x, p.y, p.face, self.sim.pitch);
-        let speed = SHOT * if gun { 1. } else { 0.5 + 0.5 * draw } * if bulb.is_some() { 0.85 } else { 1. };
+        let stats = p.handling();
+        let a = if let Some(m) = p.loot.get(p.weapon) {
+            let drift = crate::rng::Rng::named(m.seed() ^ self.sim.beat, "fletching").between(-1., 1.);
+            a + drift * crate::tuning::loot::FLETCH * stats.spread * (1. - 0.6 * draw)
+        } else { a };
+        let speed = SHOT * stats.speed * if gun { 1. } else { 0.5 + 0.5 * draw } * if bulb.is_some() { 0.85 } else { 1. };
         let v = V(a.cos() * up.cos(), a.sin() * up.cos(), up.sin()) * speed;
         let at = V(x, y, p.z + EYE_H - 0.1);
         let w = p.weapon;
-        let damage = if bulb.is_some() { 1 } else { 1 + (draw * 2.).round() as i32 };
-        p.arms.shot.push(Shaft { at, v, head, damage, rune, left: w.info().reach });
+        let damage = if bulb.is_some() { 1 } else { (1 + (draw * 2.).round() as i32 + stats.damage).max(1) };
+        p.arms.shot.push(Shaft { at, v, head, damage, rune, left: w.info().reach * stats.reach });
         self.emit(if gun { Ev::Shoot } else { Ev::BowDraws }, x, y, if gun { w as usize as f32 } else { 2. });
-        self.noise(x, y, w.info().noise, true);
-        if gun { self.gas_muzzle(); }
+        self.noise(x, y, w.info().noise * stats.noise, true);
+        if gun { self.player.kick(crate::tuning::loot::KICK); self.gas_muzzle(); }
     }
     pub(super) fn shafts_step(&mut self) {
         if self.player.arms.shot.is_empty() { return; }
@@ -114,7 +119,7 @@ impl World {
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
         if !self.player.arms.stone || nav::ray(&self.floor, x, y, a, NEAR) < NEAR { return false; }
         let (s, c) = a.sin_cos();
-        let v = if rolling { V(c, s, 0.) * ROLL } else { V::default() };
+        let v = if rolling { V(c, s, 0.) * (ROLL * self.player.handling().speed) } else { V::default() };
         let at = V(x + c * NEAR, y + s * NEAR, RELEASE);
         let Some(k) = self.block_falls(Figure::Roundstone, at, a, Stuff::Stone, |_| true, v, V(-v.1, v.0, 0.) * TURNS) else { return false };
         self.shard_theirs(k); self.player.arms.stone = false; true
@@ -123,7 +128,7 @@ impl World {
         if !self.drop_stone(true) { return self.say("No room to roll it."); }
         self.player.charges -= 1;
         let (x, y) = (self.player.x, self.player.y);
-        self.gas_muzzle(); self.noise(x, y, Ram.info().noise, true); self.emit(Ev::Shoot, x, y, Ram as usize as f32);
+        self.player.kick(crate::tuning::loot::KICK); self.gas_muzzle(); self.noise(x, y, self.player.working_arm().noise, true); self.emit(Ev::Shoot, x, y, Ram as usize as f32);
     }
     pub(super) fn gather_load(&mut self) {
         let p = &self.player;

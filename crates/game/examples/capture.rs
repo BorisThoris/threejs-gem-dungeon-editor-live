@@ -207,7 +207,7 @@ fn talkers(seed: u32) -> World {
 /// Does what a line of words says in the lab, and takes pictures of it.
 ///
 ///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | shove | use | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
-///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|Bow|Staff|.. | heavy S | bench N (one armory action) | counterweight
+///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|Bow|Staff|.. | roll SEED DEPTH (reforge the weapon in hand) | heavy S | bench N (one armory action) | counterweight
 ///     shield [guards] (up, in the player's left hand and the lantern down; or in every guard's) | snap (the blade in hand is notched from end to end, and goes at the next knock on iron)
 ///     found WSword FROM TO X Y (a weapon on the floor there, or that much of its length, 0 to 1; `use` takes it up) | lay (what is held, or worn, is laid down)
 ///     wound Bleed|Chill|Burn|Arm|Leg HOW (0 to 1)
@@ -304,7 +304,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "leaf" => world.lab_leaf(n(1), n(2)),
             "thing" => { use gem_core::map::ThingKind::*; let k = [Crate, Barrel, Table, Brazier, Statue, Urn, Dart, Ward, Font, Sac, Bomb, Spikes].into_iter().find(|k| format!("{k:?}") == w[1]).expect("a thing"); world.floor.add_thing(k, n(2), n(3), 0).on = k == Brazier; }
             "till" => { mode = Some(w[1].to_string()); secs = 20.; }
-            "roll" => { rolling = true; if reel.is_none() { reel = Some(Reel::new(s, &format!("{dir}/{}.mp4", w[1]), 60.)); } }
+            "roll" if w.len() < 3 => { rolling = true; if reel.is_none() { reel = Some(Reel::new(s, &format!("{dir}/{}.mp4", w[1]), 60.)); } }
             "rest" => rolling = false,
             "move" => {
                 let (from, view) = ((world.player.x, world.player.y), s.game.view);
@@ -317,6 +317,10 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "wound" => { let a = gem_core::wounds::Ail::ALL.into_iter().find(|a| format!("{a:?}") == w[1]).unwrap_or_else(|| panic!("no wound called {}", w[1])); world.lab_wound(a, n(2)); secs = 0.02; }
             "slab" => { let (x, y) = (world.player.x + world.player.face.cos() * 1.1, world.player.y + world.player.face.sin() * 1.1); let what: Vec<_> = (1..w.len()).map(stuff).collect(); world.lab_slab(x, y, &what); secs = 0.02; }
             "limb" => { let p = gem_core::limbs::Place::ALL.into_iter().find(|p| format!("{p:?}") == w[1]).unwrap_or_else(|| panic!("no place called {}", w[1])); world.lab_limb(p, stuff(2), n(3)); world.lab_limb_is(p, w.get(4).map_or(0., |v| v.parse().expect("how hot")), w.get(5).map_or(0., |v| v.parse().expect("how brittle"))); secs = 0.02; }
+            "roll" => {
+                let p = &mut world.player;
+                p.loot.put(p.weapon, gem_core::make::Make::roll(w[1].parse().expect("seed"), w[2].parse().expect("depth"), p.weapon));
+            }
             "wield" => {
                 let a = *gem_core::Weapon::ALL.iter().find(|a| **a != gem_core::Weapon::Found && format!("{a:?}") == w[1]).expect("a weapon");
                 if !world.player.weapons.contains(&a) { world.player.weapons.push(a); }

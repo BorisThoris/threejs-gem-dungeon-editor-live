@@ -103,12 +103,15 @@ impl World {
     }
 
     /// Whoever is in front, or the floor the player looks at, or as far as the way is clear.
+    fn power_reach(&self) -> f32 {
+        if self.player.weapon == crate::Weapon::Staff { POWER_REACH * self.player.handling().reach } else { POWER_REACH }
+    }
     fn power_spot(&self) -> Spot {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
-        let floor = self.floor_ahead(POWER_REACH);
+        let floor = self.floor_ahead(self.power_reach());
         let mob = self.mobs.iter().filter(|m| m.fightable() && m.h < 1.6).filter_map(|m| Some((self.in_line(m.x, m.y, 0.5)?, m))).min_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((d, m)) = mob && floor.is_none_or(|f| (f.0 - x).hypot(f.1 - y) > d - 0.8) { return Spot { x: m.x, y: m.y, mob: Some(m.id) }; }
-        let (tx, ty) = floor.unwrap_or_else(|| { let far = (nav::ray(&self.floor, x, y, face, POWER_REACH) - 0.3).max(0.1); (x + face.cos() * far, y + face.sin() * far) });
+        let (tx, ty) = floor.unwrap_or_else(|| { let far = (nav::ray(&self.floor, x, y, face, self.power_reach()) - 0.3).max(0.1); (x + face.cos() * far, y + face.sin() * far) });
         Spot { x: tx, y: ty, mob: None }
     }
     /// How far along the player's line of sight something is, if it is within reach of it and no more than `wide` to one side.
@@ -117,7 +120,7 @@ impl World {
         let k = dx * c + dy * s;
         // Up to it and not into it: a door and a wall stand in their own way.
         let near = (1. - 0.9 / dx.hypot(dy).max(0.9)).max(0.);
-        (k > 0. && k < POWER_REACH && (dx * s - dy * c).abs() < wide && clear(&self.floor, self.player.x, self.player.y, self.player.x + dx * near, self.player.y + dy * near, false)).then_some(k)
+        (k > 0. && k < self.power_reach() && (dx * s - dy * c).abs() < wide && clear(&self.floor, self.player.x, self.player.y, self.player.x + dx * near, self.player.y + dy * near, false)).then_some(k)
     }
     /// In sight, and within `r` of the place.
     fn about_spot(&self, at: Spot, x: f32, y: f32, r: f32) -> bool { (x - at.x).hypot(y - at.y) < r && clear(&self.floor, at.x, at.y, x, y, false) }

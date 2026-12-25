@@ -36,7 +36,7 @@ pub struct Player {
     pub sees: f32,
     /// What is wearing out: edges, plates, the lantern's glass.
     pub gear: crate::gear::Gear,
-    pub arms: crate::arsenal::Arms,
+    pub arms: crate::arsenal::Arms, pub loot: crate::loot::Loot,
     /// What is the matter with them, besides the hearts that are gone.
     pub wounds: crate::wounds::Wounds,
     /// What they are made of, where it is not flesh.
@@ -57,7 +57,7 @@ pub struct Player {
 }
 pack!(Player {
     x, y, px, py, vx, vy, z, pz, vz, stood, face, moving, sprinting, act, act_t, ready_at, shove_at, weapon, weapons, lives, max_lives, safe_until, gems, keys, kits, charges, ether,
-    blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, craft, wounds, limbs, arms,
+    blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, craft, wounds, limbs, arms, loot,
 });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]

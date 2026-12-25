@@ -6,6 +6,7 @@ use bytemuck::{Pod, Zeroable};
 use crate::grains::Grains;
 use gem_matter::{Act as Do, Figure, V, plan, pose, span};
 use gem_core::ether::Body;
+use gem_core::make::Make;
 use gem_core::gear::{self, Gear};
 use gem_core::takes::{in_grip, in_hand};
 use gem_core::wounds::Ail;
@@ -32,7 +33,7 @@ pub struct Hands {
     shield: f32, jolt: f32, /// The fire on the blade, and where it stands.
     blaze: Flames, bed: Vec<V>,
 }
-type Worn = (u32, u32, bool, (u32, u32), u32, u64);
+type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
 impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., lever: 0., up: 0., lamp: 0., still: 0., flame: None, arms: vec![], revs: 0, found: None, shield: 0., jolt: 0., blaze: Flames::default(), bed: vec![] } } }
 
 /// Skin and sleeve with this many eighths of them wet with what runs in the player: in runs along the arm, not a speckle.
@@ -44,6 +45,58 @@ fn bloody(b: &mut Body, eighths: u32, of: gem_matter::Stuff) {
         if (h(i / 9) * 3 + h(i)) / 4 < eighths * 18 { s.rgb = [0, 1, 2].map(|k| ((rgb[k] as u32 * 4 + s.rgb[k] as u32) / 5) as u8); }
     }
 }
+/// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
+fn inlay(b: &mut Body, f: Figure, m: Make) {
+    let (at, turn) = gem_matter::hands::grip(f, Do::Idle, 0.);
+    let (metal, rune) = (m.colour(), m.inlay());
+    let mut parts = vec![];
+    pose(f, Do::Idle, 0., &mut parts);
+    let offset = (m.seed() & 255) as f32 / 255.;
+    for (s, grain) in plan(f).slots.iter().zip(&mut b.skin) {
+        if s.zone != gem_matter::Zone::Held || !grain.held || s.stuff == gem_matter::Stuff::Cloth { continue; }
+        let V(x, y, z) = turn.back(parts[s.part as usize].put(s.at) - at);
+        let ring = (z.abs() - 0.15) / 0.039;
+        let edge = (z * 7. + (x.abs() + y.abs()) * 4. + offset).rem_euclid(1.);
+        let colour = if m.enchant() != 0 && edge < 0.13 {
+            rune.map(|c| c.saturating_add(38))
+        } else if ring >= 0. && ring < m.tier() as f32 && ring.fract() < 0.42 {
+            [236, 190, 100]
+        } else { metal };
+        let polish = 0.82 + m.quality() as f32 * 0.003;
+        let k = if colour == metal { 0.57 } else { 0.89 };
+        grain.rgb = std::array::from_fn(|i| (grain.rgb[i] as f32 * (1. - k) + colour[i] as f32 * k * polish) as u8);
+    }
+}
+
+/// A change of section belongs to the blade and its fittings, never the wrist. The arrow still meets the string.
+fn shape(parts: &mut [gem_matter::Part], w: Weapon, m: Make, act: Do, t: f32, arm: bool) {
+    static ALL: [OnceLock<Vec<bool>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    let f = w.arm();
+    let held = ALL[f as usize].get_or_init(|| {
+        // A part can contain both the grip and the fingers. Leave any such joint at its authored size.
+        let mut keep = vec![];
+        for s in &plan(f).slots {
+            let i = s.part as usize;
+            if i >= keep.len() { keep.resize(i + 1, true); }
+            keep[i] &= s.zone == gem_matter::Zone::Held;
+        }
+        keep
+    });
+    let (at, turn) = gem_matter::hands::grip(f, act, t);
+    let stats = m.stats(w);
+    let length = (if w.info().balls > 0 || w == Weapon::Bow { stats.speed } else { stats.reach }).clamp(0.84, 1.18);
+    let width = (stats.mass / length).sqrt().clamp(0.83, 1.19);
+    let resize = |v: V| {
+        let V(x, y, z) = turn.back(v);
+        turn.go(V(if w == Weapon::Bow { x } else { x * width }, y * width, z * length))
+    };
+    for (i, p) in parts.iter_mut().enumerate() {
+        if arm && !held.get(i).copied().unwrap_or(false) { continue; }
+        p.at = at + resize(p.at - at);
+        p.turn = gem_matter::R(resize(p.turn.0), resize(p.turn.1), resize(p.turn.2));
+    }
+}
+
 fn smooth(k: f32) -> f32 { let k = k.clamp(0., 1.); k * k * (3. - 2. * k) }
 /// Scene pixels at one unit ahead, for each unit across, as the arms were framed.
 const LENS: f32 = 430.;
@@ -105,10 +158,12 @@ impl Hands {
     /// The body of an arm, made again when what it holds or has on has changed.
     fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
         let g = &p.gear;
+        let made = w.and_then(|a| p.loot.get(a));
+        let w = w.filter(|a| a.info().balls == 0);
         let loaded = gear::chamber(f, p);
-        let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |q| q.1.worn) ^ (p.arms.lining as u32) << 24 ^ (loaded as u32) << 28, g.cracked && f == Figure::ArmLantern || w == Some(Weapon::Found), (w.map_or(0, |w| g.look_of(w) ^ (g.blaze.bare(w) as u32) << 16), g.shield.as_ref().filter(|_| f == Figure::ArmShield).map_or(0, |b| b.rev)), bled, p.limbs.look());
-        let k = self.arms.iter().position(|a| a.0 == f).unwrap_or_else(|| { self.arms.push((f, (u32::MAX, 0, false, (0, 0), 0, 0), Body::default())); self.arms.len() - 1 });
-        if self.arms[k].1 != now { let mut b = if f == Figure::ArmShield { gem_core::shields::hand(g, self.revs) } else { gear::hand(f, w, g, self.revs) }; gear::load(&mut b, f, loaded); gem_core::limbs::dress(&mut b, f, &p.limbs); bloody(&mut b, bled, p.limbs.bleeds()); self.revs = b.rev; self.arms[k] = (f, now, b); }
+        let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |q| q.1.worn) ^ (p.arms.lining as u32) << 24 ^ (loaded as u32) << 28, g.cracked && f == Figure::ArmLantern || w == Some(Weapon::Found), (w.map_or(0, |w| g.look_of(w) ^ (g.blaze.bare(w) as u32) << 16), g.shield.as_ref().filter(|_| f == Figure::ArmShield).map_or(0, |b| b.rev)), bled, p.limbs.look(), made);
+        let k = self.arms.iter().position(|a| a.0 == f).unwrap_or_else(|| { self.arms.push((f, (u32::MAX, 0, false, (0, 0), 0, 0, None), Body::default())); self.arms.len() - 1 });
+        if self.arms[k].1 != now { let mut b = if f == Figure::ArmShield { gem_core::shields::hand(g, self.revs) } else { gear::hand(f, w, g, self.revs) }; if let Some(m) = made { inlay(&mut b, f, m); } gear::load(&mut b, f, loaded); gem_core::limbs::dress(&mut b, f, &p.limbs); bloody(&mut b, bled, p.limbs.bleeds()); self.revs = b.rev; self.arms[k] = (f, now, b); }
         &self.arms[k].2
     }
 
@@ -132,7 +187,7 @@ impl Hands {
     fn piece(&mut self, g: &Gear) -> Option<(Figure, &Body)> {
         let k = g.piece.as_ref()?;
         let left = k.body.skin.iter().enumerate().filter(|(_, s)| s.held).fold(0u32, |h, (i, _)| h.wrapping_mul(31).wrapping_add(i as u32));
-        let now = (g.nicked(Weapon::Found), left, false, (g.look_of(Weapon::Found), (g.blades[Weapon::Found as usize].char * 20.) as u32), g.blaze.bare(Weapon::Found) as u32, 0);
+        let now = (g.nicked(Weapon::Found), left, false, (g.look_of(Weapon::Found), (g.blades[Weapon::Found as usize].char * 20.) as u32), g.blaze.bare(Weapon::Found) as u32, 0, None);
         if self.found.as_ref().is_none_or(|f| (f.0, f.1) != (now, k.figure)) { let (f, b) = in_hand(g, self.revs)?; self.revs = b.rev; self.found = Some((now, f, b)); }
         self.found.as_ref().map(|f| (f.1, &f.2))
     }
@@ -203,7 +258,17 @@ impl Hands {
         let lit = p.blade_lit_until > time && !gun;
         let shift = V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low - sag);
         let (glow, hot) = (if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_heat(time) });
-        if !planted && !stowed { out.held(f, self.arm(f, (!gun).then_some(weapon), p, bled), act, u, shift, cam, glow, hot); }
+        let made = p.loot.get(weapon);
+        if !planted && !stowed {
+            let b = self.arm(f, Some(weapon), p, bled);
+            if let Some(m) = made {
+                let mut parts = std::mem::take(&mut out.spare[0]);
+                pose(f, act, u, &mut parts);
+                shape(&mut parts, weapon, m, act, u, true);
+                out.held_as(f, f, b, &parts, shift, cam, glow, hot);
+                out.spare[0] = parts;
+            } else { out.held(f, b, act, u, shift, cam, glow, hot); }
+        }
         if let (Weapon::Found, Some(k)) = (weapon, &p.gear.piece) {
             let (at, to) = gem_matter::hands::grip(f, act, u);
             let parts = in_grip(k.figure, k.grip, at, to, NEARER);
@@ -218,6 +283,7 @@ impl Hands {
             let (at, turn) = gem_matter::hands::grip(f, act, u);
             let mut parts = std::mem::take(&mut out.spare[0]);
             mounted(head, if open { Do::Open } else { Do::Idle }, at, turn, &mut parts);
+            if let Some(m) = made { shape(&mut parts, weapon, m, act, u, false); }
             out.held_as(f, head, self.arm(head, None, p, 0), &parts, shift, cam, glow, hot);
             out.spare[0] = parts;
         }
@@ -269,6 +335,32 @@ mod tests {
         let seen = h.arm(Figure::ArmLantern, None, &p, 0).rev;
         p.gear.cracked = true;
         assert!(h.arm(Figure::ArmLantern, None, &p, 0).changed(seen).count() > 0);
+    }
+
+    #[test]
+    fn changing_the_make_leaves_the_hand_alone() {
+        let (mut h, mut p) = (Hands::default(), gem_core::Player::default());
+        let w = Weapon::Sword;
+        let f = w.arm();
+        let colours = |b: &Body| b.skin.iter().map(|g| g.rgb).collect::<Vec<_>>();
+        let before = colours(h.arm(f, Some(w), &p, 0));
+        let m = (0..256).map(|s| Make::roll(s, 6, w)).find(|m| (m.stats(w).reach - 1.).abs() > 0.05).unwrap();
+        p.loot.put(w, m);
+        let after = colours(h.arm(f, Some(w), &p, 0));
+        let mut parts = vec![];
+        pose(f, Do::Idle, 0., &mut parts);
+        let plain = parts.clone();
+        shape(&mut parts, w, m, Do::Idle, 0., true);
+        let (mut dyed, mut moved) = (0, 0);
+        for (i, slot) in plan(f).slots.iter().enumerate() {
+            let at = slot.part as usize;
+            let d = (parts[at].put(slot.at) - plain[at].put(slot.at)).len();
+            if slot.zone == gem_matter::Zone::Held {
+                dyed += (before[i] != after[i]) as usize;
+                moved += (d > 0.01) as usize;
+            } else { assert_eq!(before[i], after[i]); assert!(d < 0.00001); }
+        }
+        assert!(dyed > 10 && moved > 10);
     }
 
     /// Upright, wide or as it was framed: a hand is as tall for its width as ever, and comes up from the lower edge.

@@ -21,6 +21,11 @@ impl Game {
         let p = &mut w.player;
         p.weapons = Weapon::ALL.iter().copied().filter(|a| *a != Weapon::Found).collect();
         p.weapon = Weapon::Staff;
+        for &a in &p.weapons {
+            let seed = run.seed.wrapping_add((a as u32 + 1).wrapping_mul(0x9e37_79b9));
+            p.loot.put(a, gem_core::make::Make::roll(seed, 6, a));
+        }
+        p.loot.offer = Some((Weapon::Staff, gem_core::make::Make::roll(run.seed ^ 0x7f4a_7c15, 9, Weapon::Staff)));
         p.craft.spell.first = gem_core::powers::Verb::Draw;
         p.craft.spell.then = Some(gem_core::powers::Verb::Set);
         p.arms.arrows = 12;

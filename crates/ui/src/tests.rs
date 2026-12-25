@@ -779,12 +779,19 @@ fn armory_fits_and_only_apply_spends_a_step() {
         sc.device = device;
         let mut s = sc.settings.clone();
         ui.open(crate::ui::Screen::Armory);
-        for id in [1, 6, 7, 14, 15, 16, 40 + Weapon::Greatsword as u32, 60, 300, 1] {
+        let p = &mut sc.world.as_mut().unwrap().player;
+        p.loot.put(p.weapon, gem_core::make::Make::roll(123, 6, p.weapon));
+        p.loot.offer = Some((Weapon::Greatsword, gem_core::make::Make::roll(543, 8, Weapon::Greatsword)));
+        for id in [1, 6, 7, 14, 15, 16, 40 + Weapon::Greatsword as u32, 60, 300, 100, 108, 109, 110, 112, 113, 1] {
             ui.nav.focus = id;
             for _ in 0..3 {
                 ui.log = Log::default();
                 let acts = ui.frame(&Ctx { dt: 0.1, ..ctx(&sc, w, h) }, &mut s, &mut out);
                 assert!(!acts.iter().any(|a| matches!(a, Action::Bench(_))));
+            }
+            if id == 108 {
+                assert!(ui.log.lines.iter().any(|l| l.2.contains("Reach")));
+                assert!(!ui.nav.all().iter().any(|(id, _, _)| *id == 401));
             }
             bad.extend(faults("armory", w, h, &ui.log, &out));
         }
@@ -811,6 +818,7 @@ fn the_whole_rack_fits_the_strip() {
         for a in rack {
             let p = &mut sc.world.as_mut().unwrap().player;
             p.weapon = a;
+            p.loot.put(a, gem_core::make::Make::roll(635, 8, a));
             p.arms.arrows = u8::MAX;
             p.arms.loaded = 2;
             p.arms.draw = 0.75;

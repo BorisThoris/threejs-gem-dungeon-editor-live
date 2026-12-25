@@ -8,6 +8,13 @@ use crate::sheet::Nine;
 use crate::ui::Ui;
 use crate::*;
 
+/// Keep the contrast of the miniature while using the stock's own colour.
+pub(crate) fn tint(made: Option<gem_core::make::Make>, base: Color) -> Color {
+    let Some(m) = made else { return base };
+    let [r, g, b] = m.colour().map(|c| ((c as u16 + 255) / 2) as u8);
+    [((r as u16 * base[0] as u16) / 255) as u8, ((g as u16 * base[1] as u16) / 255) as u8, ((b as u16 * base[2] as u16) / 255) as u8, base[3]]
+}
+
 const PRACTICE: Id = 250;
 const HELD: Id = 300;
 const APPLY: Id = 400;
@@ -15,7 +22,7 @@ const PIN: Id = 401;
 
 #[derive(Default)]
 pub(crate) struct Choices {
-    at: Option<(u32, Weapon)>,
+    at: Option<(u32, Weapon, Option<gem_core::make::Make>, Option<(Weapon, gem_core::make::Make)>)>,
     rows: Vec<(Id, &'static str, String, String, bool, Option<Weapon>)>,
     status: String,
 }
@@ -50,7 +57,7 @@ impl Ui {
         // One list includes the whole rack, even when only the nearest arms fit beside the belt.
         let mut choices = std::mem::take(&mut self.choices);
         let first_view = choices.at.is_none();
-        let at = Some((w.time.to_bits(), p.weapon));
+        let at = Some((w.time.to_bits(), p.weapon, p.loot.get(p.weapon), p.loot.offer));
         if choices.at != at {
             choices.at = at;
             choices.status = w.arms_hint();
@@ -61,14 +68,20 @@ impl Ui {
                 }
                 let arm = n.checked_sub(40).and_then(|i| Weapon::from_index(i as usize));
                 if arm.is_some_and(|a| p.weapons.contains(&a)) { continue; }
+                let arm = match n { 108 | 109 | 113 => p.loot.offer.map(|q| q.0), 100..=107 | 112 => Some(p.weapon), _ => arm };
                 choices.rows.push((n as Id, group, name, note, live && (n != 7 || w.bite_pending()), arm));
             }
             for &a in &p.weapons {
                 let info = p.gear.info(a);
-                choices.rows.push((HELD + a as Id, "In the satchel", info.name.to_string(), format!("{}\nReach {:.1}    Recovery {:.2}s", info.blurb, info.reach, info.recovery), a != p.weapon, Some(a)));
+                let (name, note) = match p.loot.get(a) {
+                    Some(m) => (m.name(a), format!("{}\n{}", m.parts(a), m.details(a))),
+                    None => (info.name.to_string(), format!("{}\nReach {:.1}    Recovery {:.2}s", info.blurb, info.reach, info.recovery)),
+                };
+                choices.rows.push((HELD + a as Id, "In the satchel", name, note, a != p.weapon, Some(a)));
             }
             if (self.selected == 6 || self.selected == 0) && w.bite_pending() { self.selected = 7; self.nav.focus = 7; }
         }
+        let made = |n: Id, a: Weapon| if matches!(n, 108 | 109 | 113) { p.loot.offer.map(|q| q.1) } else { p.loot.get(a) };
         let rows = &choices.rows;
         if !rows.iter().any(|row| row.0 == self.selected) {
             self.selected = rows.first().map_or(0, |row| row.0);
@@ -121,7 +134,7 @@ impl Ui {
             pen.nine(if chosen { Nine::Belt } else { Nine::Slot }, at, WHITE);
             if hit.on { pen.rect(r(at.x, at.y + 2., 2., at.h - 4.), GOLD); }
             let badge = r(at.x + 3., at.y + 2., 16., at.h - 4.);
-            if let Some(a) = *weapon { pen.thumbnail(self.art.held(&p.gear, a), badge, WHITE); }
+            if let Some(a) = *weapon { pen.thumbnail(self.art.held(&p.gear, a), badge, tint(made(*id, a), WHITE)); }
             else if *id == s.quick as Id { pen.icon_mid(Icon::Star, badge, GOLD); }
             else if chosen { pen.icon_mid(Icon::ArrowR, badge, PALE); }
             let h = pen.height(name, at.w - 27.);
@@ -147,6 +160,7 @@ impl Ui {
                 5 => "Use", 6 if w.biting() => "Stop eating", 6 => "Take a bite", 7 => "Spend gem", 8 => "Release", 15 => "Use", 16 => "Load",
                 1..=4 | 10 | 12 | 14 => "Next", 20..=30 => "Take outfit", 40..=64 => "Buy",
                 72..=76 => "Fit head", 77 => "Fill", 78 => "Rehearse", 80..=95 => "Fit pattern",
+                108 => "Take", 109 => "Salvage", 110 => "Forge", 111 => "Next", 112 | 113 => "Inspect", 114 => "Next", 115 => "Hone",
                 PRACTICE => "Enter yard",
                 HELD.. => if *live { "Equip" } else { "In hand" }, _ => "Apply",
             };
@@ -158,21 +172,32 @@ impl Ui {
                 self.nav.focus = *id;
                 self.nav.pointing = false;
             }
-            let mut heading = card.top(28.);
+            let mut heading = card.top((pen.height(name, card.w - 37.) + 3.).max(28.));
             let a = weapon.unwrap_or(p.weapon);
-            pen.thumbnail(self.art.held(&p.gear, a), heading.left(32.).inset(1.), WHITE);
+            pen.thumbnail(self.art.held(&p.gear, a), heading.left(32.).inset(1.), tint(made(*id, a), WHITE));
             heading.left(5.);
             pen.para(heading, Al::Left, name, if *id == 7 { ORANGE } else { GOLD }, On::Shade);
-            let part = if *id <= 11 { note } else { &choices.status };
+            let part = if *id <= 11 || *id >= 100 { note } else { &choices.status };
             let mut words = |text: &str, c| {
                 let h = pen.height(text, card.w);
-                if h > 0. && h <= card.h { pen.para(card.top(h + 4.), Al::Left, text, c, On::Shade); }
+                if h > 0. && h + 4. <= card.h { pen.para(card.top(h + 4.), Al::Left, text, c, On::Shade); }
             };
             let fresh = w.notice_at == w.time && &w.notice != part && &w.notice != note;
             if fresh && *id == 78 { words(&w.notice, PALE); }
             words(part, if *id == 7 { ORANGE } else { TEAL });
             if note != part { words(note, TEXT); }
             if fresh && *id != 78 { words(&w.notice, PALE); }
+            if matches!(*id, 108 | 109 | 113) && let Some((a, m)) = p.loot.offer {
+                let compare = w.compare_loot();
+                if !note.contains(&compare) { words(&compare, TEXT); }
+                let old = p.loot.get(a).map_or_else(|| a.info().name.to_owned(), |it| it.name(a));
+                words(&format!("Against {old}"), DIM);
+                if *id != 113 { words(&m.parts(a), GOLD); }
+            } else if (100..=112).contains(id) && let Some(m) = p.loot.get(p.weapon) {
+                words(&format!("{}   Tier {}", m.name(p.weapon), m.tier()), GOLD);
+                if *id != 112 { words(&m.parts(p.weapon), TEXT); }
+                if m.awake(p) { words("The mark is awake.", TEAL); }
+            }
             let help = match *id {
                 1 | 2 => "The first stroke acts before the second. Reverse them to change what happens.",
                 3 => "Use a staff for a point, line or planted foot. An impact travels with a hit or shot.",

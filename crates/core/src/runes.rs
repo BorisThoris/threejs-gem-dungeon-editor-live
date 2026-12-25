@@ -2,6 +2,8 @@
 //! A foot waits where it was set. What it hears, and what a shot hits, need not still be in sight of the caster.
 
 use super::*;
+#[path = "enchant.rs"]
+mod enchant;
 #[path = "staff_heads.rs"]
 mod fittings;
 use crate::data::Weapon;
@@ -344,10 +346,11 @@ impl World {
     }
     /// A shot has left the hand. What it carries is decided now and paid out even if it misses.
     pub fn arm_shot(&mut self) -> Result<Option<Rune>, String> {
-        if !self.rune_armed() { return Ok(None); }
-        let s = self.player.craft.spell;
-        self.may_work(s)?;
-        self.pack_embers(s)?;
+        let Some(s) = self.impact_spell(true) else { return Ok(None) };
+        if let Err(why) = self.may_work(s).and_then(|_| self.pack_embers(s)) {
+            // A missing ember never jams an ordinary shot. A hand-armed shot waits for its source.
+            return if self.rune_armed() { Err(why) } else { Ok(None) };
+        }
         self.player.craft.working.armed = false;
         self.player.ether -= s.cost();
         Ok(Some(Rune { verb: s.first, facet: s.facet, face: self.player.face }))
@@ -358,16 +361,18 @@ impl World {
     }
     /// The weapon has to meet something the stroke can work on.
     pub fn rune_hit(&mut self, x: f32, y: f32) -> bool {
-        if !self.rune_armed() { return false; }
-        let s = self.player.craft.spell;
-        if let Err(why) = self.may_work(s).and_then(|_| self.strokes(s, x, y, self.player.face, false)) { self.say(why); return false; }
+        let Some(s) = self.impact_spell(false) else { return false };
+        if let Err(why) = self.may_work(s).and_then(|_| self.strokes(s, x, y, self.player.face, false)) {
+            if self.rune_armed() { self.say(why); }
+            return false;
+        }
         self.player.craft.working.armed = false;
         true
     }
     /// Look level at a damaged object to mend it. Looking down still picks a particular patch of floor.
     fn staff_spot(&self, s: Spell) -> Spot {
         let at = self.power_spot();
-        if s.first != Verb::Mend || self.floor_ahead(POWER_REACH).is_some() { return at; }
+        if s.first != Verb::Mend || self.floor_ahead(self.power_reach()).is_some() { return at; }
         let (x, y) = match self.broken(at) {
             Some(Broken::Door(i)) => self.floor.doors[i].center(),
             Some(Broken::Prop(i)) => { let t = &self.floor.things[i]; (t.x, t.y) }
@@ -458,7 +463,8 @@ impl World {
         s.check()?;
         if !(x >= 0. && y >= 0. && x < self.floor.w as f32 && y < self.floor.h as f32 && face.is_finite()) { return Err("Out of reach.".into()); }
         let from = (s.carrier == Carrier::Line).then_some((self.player.x, self.player.y));
-        let aim = Aim { at: Spot { x, y, mob: None }, from, wide: s.facet.width(), face };
+        let width = if self.player.weapon == Weapon::Staff && matches!(s.carrier, Carrier::Point | Carrier::Line) { self.player.handling().arc } else { 1. };
+        let aim = Aim { at: Spot { x, y, mob: None }, from, wide: s.facet.width() * width, face };
         let pattern = self.known_pattern(s, aim);
         let shut = if s.first == Verb::Mend && s.then == Some(Verb::Set) { self.broken_here(aim) } else { None };
         if let Some(Broken::Door(i)) = shut {
@@ -487,7 +493,11 @@ impl World {
         } else if let Some(i) = pattern {
             self.player.craft.working.learnt |= 1 << i;
         }
-        if !paid { self.player.ether -= takes; self.noise(self.player.x, self.player.y, WORK_HEARD, true); }
+        if !paid {
+            let noise = if self.player.weapon == Weapon::Staff && matches!(s.carrier, Carrier::Point | Carrier::Line) { self.player.handling().noise } else { 1. };
+            self.player.ether -= takes;
+            self.noise(self.player.x, self.player.y, WORK_HEARD * noise, true);
+        }
         self.events.push(Event { kind: Ev::Worked, x, y, h: 0.4, n: s.first as usize as f32, ..Default::default() });
         Ok(())
     }
@@ -584,7 +594,7 @@ impl World {
         let p = &self.player;
         if let Some(k) = self.fires.iter().position(|f| f.fuel >= n && f.heat > 0. && {
             let (x, y) = (f.x as f32 + 0.5, f.y as f32 + 0.5);
-            (p.x - x).hypot(p.y - y) <= POWER_REACH && clear(&self.floor, p.x, p.y, x, y, false)
+            (p.x - x).hypot(p.y - y) <= self.power_reach() && clear(&self.floor, p.x, p.y, x, y, false)
         }) { return Ok(Some(k)); }
         if p.lamp_up && p.oil >= n { Ok(None) } else { Err("Raise a fuelled lamp or find a fire.".into()) }
     }
@@ -596,6 +606,11 @@ impl World {
         if n > 0. && self.carried_coals() as f32 * EMBER >= n { self.use_coals((n / EMBER) as u8); }
         else if n > 0. {
             let from = self.ember_source(n)?;
+            // A tow head already claims its oil. The same flame cannot pay both bills.
+            if from.is_none() && s.carrier == Carrier::Impact && self.player.weapon == Weapon::Bow
+                && self.player.arms.head == 4 && self.player.oil < n + crate::tuning::arms::TOW {
+                return Err("The tow and the rune each need oil.".into());
+            }
             self.take_embers(from, n);
         }
         Ok(())

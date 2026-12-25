@@ -336,7 +336,7 @@ impl World {
         off.len()
     }
     /// What the blade in hand meets things with.
-    pub(crate) fn blade_is(&self) -> Stuff { self.player.gear.bound.edges[self.player.weapon as usize].map_or_else(|| self.player.found().map_or(Stuff::Iron, |p| p.stuff), |e| e.stuff) }
+    pub(crate) fn blade_is(&self) -> Stuff { self.player.gear.bound.edges[self.player.weapon as usize].map_or_else(|| self.player.found().map_or_else(|| self.player.loot.get(self.player.weapon).map_or(Stuff::Iron, |m| m.material()), |p| p.stuff), |e| e.stuff) }
     /// Water takes off a blade whatever mixes with it, and has it from then on; and what undoes it is spent on it. Says whether either came about.
     pub(crate) fn rinse(&mut self, x: f32, y: f32) -> bool {
         let w = self.player.weapon as usize;

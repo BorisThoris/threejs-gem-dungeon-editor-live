@@ -19,7 +19,7 @@ pub fn bare(d: Delver) -> f32 { whole(figure(d)) }
 impl Player {
     /// With the plates, as far as they are left, and every weapon.
     pub fn heft(&self, d: Delver) -> f32 {
-        bare(d) + self.gear.fitting_mass() + self.gear.plates.as_ref().map_or(0., |(f, b)| weight(*f, b)) + self.weapons.iter().map(|w| whole(w.figure())).sum::<f32>()
+        bare(d) + self.gear.fitting_mass() + self.gear.plates.as_ref().map_or(0., |(f, b)| weight(*f, b)) + self.weapons.iter().map(|w| whole(w.figure()) * self.loot.get(*w).map_or(1., |m| m.stats(*w).mass)).sum::<f32>()
     }
 }
 impl Mob {

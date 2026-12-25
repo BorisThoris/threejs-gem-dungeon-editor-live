@@ -229,7 +229,11 @@ pub fn barrel(act: Act, t: f32) -> (V, R) {
 /// The frame of what the right arm holds, for something else to be put there: its place, and its flat, its thickness and its length.
 pub fn grip(f: Figure, act: Act, t: f32) -> (V, R) {
     let h = match f {
-        Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmKnife | Figure::ArmStaff => tools::held(f, act, t),
+        Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmKnife | Figure::ArmStaff | Figure::ArmPick | Figure::ArmBill | Figure::ArmFlail => tools::held(f, act, t),
+        Figure::ArmSword if act == Act::Open => swing(&SPEAR, act, t),
+        Figure::ArmAxe if act == Act::Open => swing(&tools::DROP, act, t),
+        Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => { let (at, turn) = barrel(act, t); return (place(f) + at, turn); }
+        Figure::ArmBow => { let (at, turn) = tools::nocked(act, t); return (at, R(turn.2, -turn.1, turn.0)); }
         _ => swing(match f { Figure::ArmSpear => &SPEAR, Figure::ArmAxe => &AXE, _ => &SWORD }, act, t),
     };
     (place(f) + h.at, aim(h.dir, h.edge))

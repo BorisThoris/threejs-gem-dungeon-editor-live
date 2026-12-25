@@ -175,10 +175,10 @@ impl Ui {
         let mut seen: Option<(&'static str, String, String, Color)> = None;
         let mut shown = None;
         let row = arms.top(bh + 3.);
-        let label = if w.outfitter() { "Outfits and runes" } else { "Arms and runes" };
+        let label = if p.loot.offer.is_some() { "Compare finds" } else if w.outfitter() { "Outfits and runes" } else { "Arms and runes" };
         if self.button(pen, 29, r(row.x, row.y, row.w, bh), label, self.satchel.moving.is_none()) {
             self.open(Screen::Armory);
-            if w.bite_pending() { self.selected = 7; } else if w.outfitter() { self.selected = 20; }
+            if w.bite_pending() { self.selected = 7; } else if p.loot.offer.is_some() { self.selected = 108; } else if w.outfitter() { self.selected = 20; }
             self.nav.focus = self.selected;
             self.end_window(pen);
             return;
@@ -196,13 +196,25 @@ impl Ui {
             let held = p.weapon == a;
             let k = p.gear.info(a);
             pen.nine(Nine::Slot, at, WHITE);
-            pen.sprite_in(self.art.held(&p.gear, a), r(at.x + 2., at.y + 1., 34., at.h - 2.), if held { WHITE } else { [170, 162, 174, 255] });
+            let made = p.loot.get(a);
+            let tint = crate::armory::tint(made, if held { WHITE } else { [170, 162, 174, 255] });
+            pen.sprite_in(self.art.held(&p.gear, a), r(at.x + 2., at.y + 1., 34., at.h - 2.), tint);
+            if let Some(m) = made {
+                for j in 0..m.tier() { pen.rect(r(at.x + 4. + j as f32 * 5., at.bottom() - 3., 4., 1.), GOLD); }
+            }
             // A long name in a narrow rack leaves room for the tick, and not for the words after it.
-            let wide = pen.width(k.name) <= at.w - 87.;
-            pen.line(r(at.x + 38., at.y, at.w - if wide { 87. } else { 52. }, at.h), Al::Left, k.name, if held { PALE } else { TEXT }, On::Shade);
+            let name = made.map(|m| m.name(a));
+            let title = name.as_deref().filter(|s| pen.width(s) <= at.w - 52.).unwrap_or(k.name);
+            let wide = pen.width(title) <= at.w - 87.;
+            pen.line(r(at.x + 38., at.y, at.w - if wide { 87. } else { 52. }, at.h), Al::Left, title, if held { PALE } else { TEXT }, On::Shade);
             if held { pen.icon(Icon::Check, at.right() - if wide { 47. } else { 11. }, at.y + ((at.h - 7.) / 2.).floor()); }
             pen.line(r(at.right() - 50., at.y, 45., at.h), Al::Right, if held && wide { "in hand" } else { "" }, DIM, On::Shade);
-            if hit.on { shown = Some(a); seen = Some((k.name, format!("{}{}", stats(w, a), bound(w, a)), k.blurb.into(), if held { PALE } else { TEXT })); }
+            if hit.on {
+                shown = Some(a);
+                seen = Some(if let Some(m) = made {
+                    (k.name, format!("Tier {}    {}", m.tier(), m.parts(a)), m.details(a), GOLD)
+                } else { (k.name, format!("{}{}", stats(w, a), bound(w, a)), k.blurb.into(), if held { PALE } else { TEXT }) });
+            }
             if hit.go { if held { self.nav.sounds.push(3); } else { self.nav.sounds.push(1); acts.push(Action::Equip(a)); } }
         }
         arms.top(3.);
@@ -276,14 +288,20 @@ impl Ui {
                 else if self.button(pen, DO + 2, over, if w.lays_it() { "Lay down" } else { "Throw" }, true) { acts.push(Action::Toss(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
             }
         } else if let Some((name, line, text, c)) = seen {
+            let made = shown.and_then(|a| p.loot.get(a).map(|m| (a, m)));
+            let full = made.map(|(a, m)| m.name(a));
+            let name = full.as_deref().unwrap_or(name);
             if let Some(a) = shown {
                 // At twice the size where there is a hand's breadth to spare.
                 let s = self.art.held(&p.gear, a);
                 let k = if mid.h > 220. && s.w as f32 * 2. <= mid.w { 2. } else { 1. };
-                let show = mid.top(s.h as f32 * k + 10.);
+                let need = pen.height(name, mid.w) + pen.height(&line, mid.w) + pen.height(&text, mid.w) + 10.;
+                let show = mid.top(if made.is_some() { (mid.h - need).clamp(0., s.h as f32 * k + 10.) } else { s.h as f32 * k + 10. });
                 pen.cut_to(pen.sheet.glow, show.center(100., show.h + 8.), [255, 180, 100, 50]);
                 let b = show.center(s.w as f32 * k, s.h as f32 * k);
-                pen.quad(b, [s.x as f32, s.y as f32, s.w as f32, s.h as f32], WHITE, Tex::Atlas);
+                if let Some((_, m)) = made {
+                    if show.h > 4. { pen.thumbnail(s, show.center(b.w, b.h.min(show.h)), crate::armory::tint(Some(m), WHITE)); }
+                } else { pen.quad(b, [s.x as f32, s.y as f32, s.w as f32, s.h as f32], WHITE, Tex::Atlas); }
                 mid.top(3.);
             }
             let h = pen.height(name, mid.w);

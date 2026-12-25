@@ -1060,6 +1060,8 @@ mod tests {
             let w = g.world.as_mut().unwrap();
             assert!(w.player.weapons.contains(&Weapon::Bow) && w.player.weapons.contains(&Weapon::Knife));
             assert_eq!(w.player.weapon, Weapon::Staff);
+            assert!(w.player.weapons.iter().all(|&a| w.player.loot.get(a).is_some_and(|m| m.sane(a))));
+            assert!(w.player.loot.offer.is_some_and(|(a, m)| a == Weapon::Staff && m.sane(a) && Some(m) != w.player.loot.get(a)));
             assert!(w.lost.iter().any(|l| l.figure == gem_matter::Figure::Roundstone));
             assert!(w.floor.things.iter().any(|t| t.kind == gem_core::map::ThingKind::Scale));
             assert!(!w.mobs.is_empty());

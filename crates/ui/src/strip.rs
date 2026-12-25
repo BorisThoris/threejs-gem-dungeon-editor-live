@@ -167,7 +167,14 @@ impl Ui {
         let (x, y) = l.arms;
         let well = r(x, y + 5., 40., 28.);
         pen.nine(Nine::Well, well, WHITE);
-        pen.sprite_in(self.art.held(&p.gear, p.weapon), well.inset(2.), if recovering(w, false) > 0. { [150, 140, 150, 255] } else { WHITE });
+        let made = p.loot.get(p.weapon);
+        pen.sprite_in(self.art.held(&p.gear, p.weapon), well.inset(2.), crate::armory::tint(made, if recovering(w, false) > 0. { [150, 140, 150, 255] } else { WHITE }));
+        if let Some(m) = made {
+            let [rune, green, blue] = m.inlay();
+            for i in 0..m.tier() {
+                pen.rect(r(well.x + 3. + i as f32 * 5., well.bottom() - 3., 4., 2.), if m.enchant() != 0 { [rune, green, blue, 255] } else { GOLD });
+            }
+        }
         let live = p.weapon.info().balls > 0;
         // How much edge is left on it, once some is gone.
         let dull = p.gear.dull[p.weapon as usize];
@@ -211,7 +218,7 @@ impl Ui {
         for (i, &a) in p.weapons.iter().skip(from).take(6).enumerate() {
             let (ax, ay) = (x + 45. + i as f32 * if p.weapons.len() > 5 { 9. } else { 11. }, y + 22.);
             let held = a == p.weapon;
-            pen.thumbnail(self.art.held(&p.gear, a), r(ax, ay, 8., 8.), if held { WHITE } else { [182, 172, 188, 255] });
+            pen.thumbnail(self.art.held(&p.gear, a), r(ax, ay, 8., 8.), crate::armory::tint(p.loot.get(a), if held { WHITE } else { [182, 172, 188, 255] }));
             if held { pen.rect(r(ax, ay + 9., 8., 1.), GOLD); }
         }
 

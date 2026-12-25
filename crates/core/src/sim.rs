@@ -691,7 +691,7 @@ impl World {
                 if let Some(w) = edge { self.equip(w); self.say("No powder left."); }
                 return;
             }
-            let reach = if shove { SHOVE_REACH } else { self.player.holds().reach };
+            let reach = if shove { SHOVE_REACH } else { self.player.working_arm().reach };
             if input.aim.is_none() {
                 // No pointer: turn to the nearest thing worth hitting.
                 let near = self.mobs.iter().filter(|m| m.fightable()).map(|m| ((m.x - x).hypot(m.y - y), (m.y - y).atan2(m.x - x))).filter(|m| m.0 < reach + 1.4 && angle_gap(m.1, self.player.face) < 2.2)
@@ -705,7 +705,7 @@ impl World {
             self.sim.struck = false;
             if shove { p.act = Act::Shove; p.shove_at = time + SHOVE_WINDUP + SHOVE_RECOVERY * sore; }
             else { p.act = Act::Attack; let (a, b) = p.swing_times();
-                p.ready_at = time + if p.arms.heavy || p.arms.quick { a + b * slow } else { p.gear.bound.takes(p.weapon, p.holds(), slow * p.gear.recovery(p.weapon)) }; }
+                p.ready_at = time + if p.arms.heavy || p.arms.quick { a + b * slow } else { p.gear.bound.takes(p.weapon, &p.working_arm(), slow * p.gear.recovery(p.weapon)) }; }
             if !shove { p.gear.loads_until = if p.weapon.info().balls > 0 { p.ready_at } else { 0. }; }
         }
         let p = &self.player;
@@ -738,10 +738,10 @@ impl World {
         if !shove {
             if p.weapon == Weapon::Bow { return self.loose_shaft(false); }
             if p.arms.casting { self.cast_spell(); return; }
-            if p.arms.heavy || p.arms.quick || p.weapon as usize > Weapon::Found as usize && p.weapon.info().balls == 0 || p.weapon.info().balls == 0 && self.rune_armed() { return self.weapon_stroke(); }
+            if p.arms.heavy || p.arms.quick || p.weapon as usize > Weapon::Found as usize && p.weapon.info().balls == 0 || p.weapon.info().balls == 0 && (self.rune_armed() || self.enchant_ready() || p.loot.get(p.weapon).is_some()) { return self.weapon_stroke(); }
             if p.weapon.info().balls > 0 { return self.shoot(); }
         }
-        let (x, y, face, w) = (p.x, p.y, p.face, *p.holds());
+        let (x, y, face, w) = (p.x, p.y, p.face, p.working_arm());
         let (reach, arc, damage) = if shove { (SHOVE_REACH, SHOVE_ARC, self.fist().unwrap_or(0)) } else { (w.reach, w.arc, w.damage + self.cuts()) };
         let (reach, damage) = if shove { (reach, damage) } else { self.with_what_is_left(reach, damage) };
         self.emit(if shove { Ev::Shove } else { Ev::Swing }, x, y, self.player.gear.like(self.player.weapon) as usize as f32);
@@ -821,7 +821,7 @@ impl World {
     /// One charge, `balls` straight lines. A ball stops in the first thing it meets: a body, a barrel, a wall.
     fn shoot(&mut self) {
         let p = &mut self.player;
-        let (x, y, face, w) = (p.x, p.y, p.face, p.weapon.info());
+        let (x, y, face, w) = (p.x, p.y, p.face, p.working_arm());
         // No powder: it is loaded with what is in the purse.
         if !p.supplied() { return self.emit(Ev::DryFire, x, y, 0.); }
         let gun = p.weapon;
@@ -831,10 +831,10 @@ impl World {
         if gun == Weapon::Ram { return self.send_stone(); }
         let rune = match self.arm_shot() { Ok(r) => r, Err(e) => return self.say(e) };
         let p = &mut self.player;
-        let spread = if gun == Weapon::Surveyor && !p.arms.steadied { arms::SNAP_ARC } else { w.arc };
+        let spread = if gun == Weapon::Surveyor && !p.arms.steadied { arms::SNAP_ARC * p.handling().spread } else { w.arc };
         if gun == Weapon::Bailiff {
             p.arms.loaded -= 1;
-            if p.arms.loaded == 0 { p.ready_at += arms::LAST_LOAD; p.gear.loads_until = p.ready_at; }
+            if p.arms.loaded == 0 { p.ready_at += arms::LAST_LOAD * p.handling().recovery; p.gear.loads_until = p.ready_at; }
         }
         else if !ether { p.charges -= 1; } else { p.ether -= crate::tuning::ether::ETHER_SHOT; self.emit(Ev::EtherShot, x, y, crate::tuning::ether::ETHER_SHOT); }
         self.emit(Ev::Shoot, x, y, self.player.weapon as usize as f32);
@@ -845,12 +845,12 @@ impl World {
         let charge = ether.then(|| self.comes_down(x, y, face));
         let mut contact = None;
         let mut mobs = std::mem::take(&mut self.mobs);
-        for _ in 0..w.balls {
+        for pellet in 0..w.balls {
             let a = face + (self.rng().unit() - self.rng().unit()) * spread.to_radians();
             let (dx, dy) = (a.cos(), a.sin());
             let (tall, tilt) = (self.floor.tall, self.sim.pitch.tan());
             let LineOfFire { eye, flat, block, line, far, mob, thing, mound, shard, stop, contact: at } = self.ball_line(x, y, a, w.reach, &mobs);
-            if rune.is_some() { contact = Some(at); }
+            if rune.is_some() && pellet == w.balls / 2 { contact = Some(at); }
             if let Some(d) = mound.filter(|d| *d <= stop) { self.flies_off(gem_matter::Stuff::Earth, crate::flakes::colour(gem_matter::Stuff::Earth), 26, (x + dx * d, y + dy * d, 0.02), Some(a + std::f32::consts::PI), 1.4, 1.6); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h: 0.02, ..Default::default() }); continue; }
             // Whoever is behind a piece has it in front of them.
             if let Some((k, d)) = shard { let h = (EYE_H - 0.1 + self.sim.pitch.tan() * d).clamp(0.05, 2.5); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.shard_cut(k, w.damage, a, cut); continue; }
@@ -873,11 +873,12 @@ impl World {
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
         if let (Some(r), Some((x, y))) = (rune, contact) { self.shot_rune(r, x, y); }
+        self.player.kick(crate::tuning::loot::KICK);
         if let Some((x, y)) = charge { self.being_charged(x, y); self.arc(x, y); }
     }
     /// One electrical discharge on the sight line even for a spread. The warning uses the same first surface.
     pub(crate) fn comes_down(&self, x: f32, y: f32, face: f32) -> (f32, f32) {
-        self.ball_line(x, y, face, self.player.holds().reach, &self.mobs).contact
+        self.ball_line(x, y, face, self.player.working_arm().reach, &self.mobs).contact
     }
 
     pub(crate) fn add_charges(&mut self, n: i32) {
@@ -1055,7 +1056,7 @@ impl World {
         }
         // A weapon on the floor stands behind all that, unless it is what one looks down at.
         let piece = self.offers_piece();
-        if let Some((d, true, id, p)) = &piece { offer(*d, Target::Piece(*id), p.text.clone(), p.x, p.y, true); }
+        if let Some((d, true, id, p)) = &piece { offer(*d, Target::Piece(*id), p.text.clone(), p.x, p.y, p.ok); }
         // Whatever a wound can be bound with comes after everything else there is to do here.
         best.map(|b| (b.1, b.2)).or_else(|| self.treatment().map(|(t, p)| (Target::Wound(t), p))).or_else(|| piece.map(|(_, _, id, p)| (Target::Piece(id), p))).or_else(|| self.offers_scoop())
     }
@@ -1134,7 +1135,7 @@ impl World {
             Goods::Relic(_) => { let r = self.relic_on(t)?.info(); (format!("{}. {}", r.name, r.blurb), r.price) }
             Goods::Bomb => ("Black powder bomb".into(), BOMB_PRICE),
             Goods::Oil => (format!("Oil{}, and {CHARGES_BOX} shots of powder and ball", if self.player.gear.cracked { ", a new glass" } else { "" }), OIL_PRICE),
-            Goods::Weapon => { let w = self.weapon_on(t)?.info(); (format!("{}. {}", w.name, w.blurb), w.price) }
+            Goods::Weapon => { let w = self.weapon_on(t)?; let m = self.stock_make(w); (format!("{} · {}.", m.name(w), w.info().name), w.info().price) }
             Goods::None => return None,
         })
     }
@@ -1221,15 +1222,8 @@ impl World {
                 let powder = rng.int(2, 4);
                 self.add_charges(powder);
                 let mut names = names.join(", ");
-                if rng.chance(arms::CACHE) {
-                    let pool = &Weapon::ALL[Weapon::Maul as usize..];
-                    let w = *rng.pick(pool);
-                    if !self.player.weapons.contains(&w) {
-                        self.player.receive_arm(w);
-                        names.push_str(", "); names.push_str(w.info().name);
-                        self.emit(Ev::WeaponGet, x, y, w as usize as f32);
-                    }
-                }
+                let preferred = rng.chance(arms::CACHE).then(|| *rng.pick(&Weapon::ALL[Weapon::Maul as usize..]));
+                if let Some(name) = self.chest_arm(i, preferred) { names.push_str(", "); names.push_str(&name); }
                 self.say(match least { Some(s) => format!("Inside: {names}, some powder, and {s} enough for an edge."), None => format!("Inside: {names}, and some powder.") });
             }
             Brazier if t.on && self.forge().is_some() => { let (_, n) = self.forge().expect("just asked"); self.mend_at(n); }
@@ -1323,7 +1317,7 @@ impl World {
             },
             Goods::Bomb => { self.give(Item::Bomb); self.say("\u{201c}Three seconds. Do not stand and count.\u{201d}"); }
             Goods::Oil => { self.player.gear.cracked = false; self.lamp_takes(gem_matter::Stuff::Oil, OIL_MEASURE); self.add_charges(CHARGES_BOX); }
-            Goods::Weapon => if let Some(w) = weapon { self.player.weapons.push(w); self.player.weapon = w; self.emit(Ev::WeaponGet, t.x, t.y, w as usize as f32); self.say(format!("{}. {}", w.info().name, w.info().blurb)); },
+            Goods::Weapon => if let Some(w) = weapon { let m = self.stock_make(w); self.player.loot.put(w, m); self.player.weapons.push(w); self.player.weapon = w; self.emit(Ev::WeaponGet, t.x, t.y, w as usize as f32); self.say(format!("{}. {}", m.name(w), w.info().blurb)); },
             Goods::None => {}
         }
     }

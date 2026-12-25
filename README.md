@@ -62,6 +62,23 @@ An outfit sets what you start with. You can change weapons and fit runes with an
 of you, shoot the hanging lamp or cut the chain above the scale to open the bars. Try the knife against the guard. Open Pause and choose
 **Return to run**. Your run waits exactly where you left it. Practice supplies and discoveries stay in the yard.
 
+**Compare finds.** The yard gives you two crooks. Open the satchel and choose **Compare finds**. Try a cast,
+swap crooks and cast from the same spot. Compare reach and the width of the stroke. A negative wind or rest
+time means a faster weapon. **Inspect find** shows the parts, inscription and any special condition.
+
+In the dungeon, look for intact weapons on the ground after a fight. Take one up or open a chest, then compare
+it with the same kind of weapon in your bag. **Take** fits the new parts and keeps the previous marked set as
+a spare. You can carry eight spares. **Next** cycles through them. **Salvage** destroys the selected spare and
+gives you grains of its material. Swapping parts leaves wear, temper, fittings and ammunition on the frame.
+
+**At a smith or shop**, hold the kind of weapon you want. Pick **Stock** to cycle through materials. Smith’s
+choice takes 80 iron grains and lets the smith choose the material. Choosing your own takes 80 grains of that
+material. **Forge** also costs 12 ether. It puts the result in Finds so you can compare before fitting it.
+**Hone** spends 30 matching grains and 5 ether to raise quality by five, up to 100, at most three times.
+Honing never repairs a break. **Inscribe** spends 40 gem grains and 20 ether to replace a mark. You can erase
+it for free. Each use still needs ether. A rune you armed yourself goes first. Turn on **Keep ether** to
+save your reserve for deliberate casts.
+
 The same button reads **Arms and runes** once you leave. Up and down browse the list. Left and right jump between
 sections. On glass, slide the list and tap a row to read it. Applying a change lets the world take one
 step. Pick **Set Quick** to put a marked action on Z, a long press of Back or the Quick button on glass. For example,

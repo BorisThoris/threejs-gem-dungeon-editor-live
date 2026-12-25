@@ -513,6 +513,25 @@ How much a tile takes from a sound goes by how high its roof is. When a block fa
 
 **Wounds.** A blow leaves more than the life it took, and what it leaves follows from what it was: an edge opens you, a weight shakes the arm or the leg it lands on, fire burns, ice chills. Plates stop the blood and not all of the jar. Blood you lose is blood on the floor, rats come to it, and poison gets in quicker where it gets out. Each wound costs a little, passes by itself, and is helped by what lies about: cloth binds, a brazier sears at a price, fire warms, water cools, rest steadies. Light never costs a life; full may, but never the last; off is the game without any of it. The setting is on the tape.
 
+**The smith’s mark.** A weapon keeps its family and a set of replaceable parts. The mark records a seed,
+family, floor band, inscription, choice of stock and number of honing passes. Reading a mark rebuilds the
+piece. Chest, creature, outfit, shop and forge rolls use independent named streams. Looking at a price,
+changing stock or opening the satchel never rolls again. Only a paid forging advances the smith’s count.
+
+The five tiers overlap in quality. From the first through the third depth band, the chance of the fifth
+tier rises from 3 to 15 to 55 in a thousand. The Warden, Keeper and Crown each leave the best of five rolls,
+ordered by tier then quality. Other eligible kills have a 6.5% chance, rising to 22% in armour. A weapon on
+the floor is a body. Taking it whole requires a cool, intact skin. Once damaged it can still supply loose
+matter. A full bag leaves an intact find in place.
+
+Iron, wood, stone, bone, brick, gem and lightstone draw on the bank. Pack mass uses weight. Starting the
+stroke uses inertia, so lightstone can lighten the pack without making a heavy head effortless to lift.
+The cut and grip change timing, sweep, spread, noise and strain. The balance point trades a faster start
+against a slower return. A Pauper’s piece quiets as ether runs low. A Lamplighter’s reaches farther with
+the lamp raised and makes more noise. A Sentry’s rewards standing still. A Widow’s wears faster for speed
+on the last life. Inscriptions use the same impact workings as hand-set runes, including their costs,
+fuel checks and effects on the room. See `core/src/make.rs`, `loot.rs`, `enchant.rs` and `make_costs.rs`.
+
 ## 3. What comes of it
 
 None of these were written as such:

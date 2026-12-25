@@ -22,8 +22,8 @@ crate::pack::pack!(Arms { steadied, heavy, wedged, draw, loaded, casting, kit, h
 
 impl Player {
     pub fn swing_times(&self) -> (f32, f32) {
-        let w = self.holds();
-        let (start, end) = if self.arms.heavy { let (a, b, ..) = stroke(self.weapon); (a, b) }
+        let w = self.working_arm();
+        let (start, end) = if self.arms.heavy { let (a, b, ..) = stroke(self.weapon); (a * self.handling().windup, b * self.handling().recovery) }
         else if self.arms.quick { (w.windup * 0.5, w.recovery) }
         else { (w.windup, w.recovery) };
         (start, end * self.gear.recovery(self.weapon))
@@ -63,8 +63,8 @@ impl World {
     pub(crate) fn reload_pair(&mut self) {
         let p = &mut self.player;
         if p.weapon != Bailiff || p.arms.loaded >= 2 || p.charges < 1 || p.ready_at > self.time || p.arms.load > 0. { return self.say("Take the Bailiff in hand with powder and an empty chamber."); }
-        p.arms.load = LOAD;
-        p.gear.loads_until = self.time + LOAD;
+        p.arms.load = LOAD * p.handling().recovery;
+        p.gear.loads_until = self.time + p.arms.load;
     }
     pub(crate) fn hands(&mut self, input: &Input) -> Input {
         let mut i = *input;
@@ -104,7 +104,7 @@ impl World {
         if p.weapon == Bow {
             i.attack = false;
             if i.shove || i.next || i.prev { if p.arms.draw > 0. { i.shove = false; } p.arms.draw = 0.; }
-            else if ready && (input.attack || input.heavy) { p.arms.draw = (p.arms.draw + DT / DRAW).min(1.); p.gear.loads_until = self.time + BUSY; }
+            else if ready && (input.attack || input.heavy) { p.arms.draw = (p.arms.draw + DT / (DRAW * p.handling().windup)).min(1.); p.gear.loads_until = self.time + BUSY; }
             else if ready && p.arms.draw > 0. { i.attack = true; }
         } else {
             if matches!(p.weapon, Bailiff | Ram | Caster | Surveyor | Pistol | Blunderbuss | Staff) { i.attack = fresh; }
@@ -143,13 +143,13 @@ impl Arms {
 impl Player {
     pub(crate) fn arms_sane(&self, tiles: usize, things: usize) -> bool {
         let a = &self.arms;
-        (a.kit == 0 || (20..=30).contains(&a.kit)) && a.head < 9 && a.device < 8 && a.lining <= 5 && a.loaded <= 2
+        self.loot.sane(&self.weapons) && (a.kit == 0 || (20..=30).contains(&a.kit)) && a.head < 9 && a.device < 8 && a.lining <= 5 && a.loaded <= 2
             && (0..=crate::tuning::CHARGES_MAX - a.loaded as i32).contains(&self.charges)
-            && (0. ..=1.).contains(&a.draw) && (0. ..=LOAD).contains(&a.load) && a.counter.is_finite()
+            && (0. ..=1.).contains(&a.draw) && (0. ..=LOAD * 2.).contains(&a.load) && a.counter.is_finite()
             && a.clamp.is_none_or(|i| i < things) && a.braced.is_none_or(|i| i < tiles)
             && a.heard.is_none_or(|(x, y)| x.is_finite() && y.is_finite())
-            && a.shot.len() <= SHAFTS && a.shot.iter().all(|q| q.head < 9 && (1..=3).contains(&q.damage)
-                && (0. ..=Bow.info().reach.max(Caster.info().reach)).contains(&q.left)
+            && a.shot.len() <= SHAFTS && a.shot.iter().all(|q| q.head < 9 && (1..=4).contains(&q.damage)
+                && (0. ..=Bow.info().reach.max(Caster.info().reach) * 2.).contains(&q.left)
                 && q.at.len().is_finite() && q.v.len() <= SHOT * 2. && q.rune.is_none_or(|r| r.face.is_finite()))
     }
 }

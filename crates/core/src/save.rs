@@ -42,7 +42,7 @@ impl World {
         o += &self.player.gear.piece_text();
         let _ = write!(o, " {}", self.player.limbs.to_text());
         if self.landing.on { o += " landing=1"; }
-        let _ = write!(o, " arms={}", p.arms.carried());
+        let _ = write!(o, " arms={} loot={}", p.arms.carried(), p.loot.carried());
         self.sim.checkpoint = o;
     }
     /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
@@ -108,6 +108,7 @@ impl World {
         p.raise = p.lamp_up as u8 as f32;
         p.weapon = Weapon::from_index(num(s, "weapon")?)?;
         p.weapons = ids(s, "weapons", Weapon::from_index);
+        if let Some(t) = get(s, "loot") { p.loot = crate::loot::Loot::read(t, &p.weapons)?; }
         if !p.weapons.contains(&p.weapon) { return None; }
         p.gear = crate::gear::Gear::from_text(get(s, "dull"), get(s, "plates"), get(s, "cracked"));
         // Saves from before had nothing but oil in it.

@@ -33,14 +33,14 @@ impl World {
         let on = m.body.mostly(m.figure());
         let p = &self.player;
         let mine = matches!(cut, Cut::Blade { eye, .. } | Cut::Ball { eye, .. } if (eye.0, eye.1) == (p.x, p.y) && (eye.2 - EYE_H).abs() < 0.2);
-        let w = p.holds();
+        let w = p.working_arm();
         let (by, force) = match cut {
             _ if mine && w.balls > 0 => (Stuff::Iron, energy(BALL.0, BALL.1)),
             _ if mine => {
                 let (weight, by) = p.found().map_or_else(|| weighed(p.weapon), |k| k.weighs());
                 // Round as far as its arc, or straight out, in the time it takes to come.
                 let way = w.reach * (2. * w.arc.to_radians()).max(1.);
-                (by, energy(weight * self.heft(), way / (w.windup + COMES)))
+                (if p.loot.get(p.weapon).is_some() { self.blade_is() } else { by }, energy(weight * self.heft() * p.handling().mass, way / (w.windup + COMES)))
             }
             Cut::None => (Stuff::Flesh, HAND),
             _ => (Stuff::Iron, energy(HARM.0 * damage.clamp(1, 8) as f32, HARM.1)),

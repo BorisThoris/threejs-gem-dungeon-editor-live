@@ -259,7 +259,7 @@ impl World {
         // Wood has no edge to lose.
         if !self.player.edged() { return; }
         let had = self.player.gear.nicks(w);
-        let dull = (self.player.gear.dull[w as usize] + WEAR * self.player.gear.temper(w).chips() * met).min(1.);
+        let dull = (self.player.gear.dull[w as usize] + WEAR * self.player.gear.temper(w).chips() * met * self.player.handling().wear).min(1.);
         self.player.gear.dull[w as usize] = dull;
         if self.blade_gives(w, had, met, far) { return; }
         let now = self.player.gear.nicks(w);

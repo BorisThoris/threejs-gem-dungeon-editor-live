@@ -454,6 +454,12 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             let extra = Weapon::Found as usize + 1;
             for (i, f) in p.gear.fittings.iter().enumerate() { if *f != Default::default() { h.i(&[i as i32, *f as i32]); } }
             if p.gear.dull[extra..].iter().any(|d| *d != 0.) { h.f(&p.gear.dull[extra..]); }
+            if p.loot != Default::default() {
+                use crate::pack::Pack;
+                let mut out = crate::pack::Out::default();
+                p.loot.put(&mut out);
+                for byte in out.0 { h.n(byte as u64); }
+            }
             if p.arms != Default::default() || p.craft.working.active() || p.craft.spell != Default::default() {
                 use crate::pack::Pack;
                 let mut out = crate::pack::Out::default();

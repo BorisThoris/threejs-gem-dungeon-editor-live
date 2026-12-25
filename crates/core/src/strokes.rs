@@ -33,7 +33,7 @@ impl World {
         self.player.ready_at = self.time + LEVER;
         self.player.shove_at = self.player.shove_at.max(self.player.ready_at);
         self.emit(Ev::Swing, x, y, w as usize as f32);
-        self.noise(x, y, w.info().noise, true);
+        self.noise(x, y, self.player.working_arm().noise, true);
     }
     fn seat(&mut self, id: u32) -> bool {
         if self.purchase(id).is_none() { return false; }
@@ -78,12 +78,12 @@ impl World {
     pub(crate) fn weapon_stroke(&mut self) {
         let p = &self.player;
         let (w, heavy, x, y, face, quick, z) = (p.weapon, p.arms.heavy, p.x, p.y, p.face, p.arms.quick, p.z);
-        let (reach, arc, damage) = if heavy { let (_, _, r, a, d) = stroke(w); (r, a, d) } else { let q = p.holds(); (q.reach, q.arc, q.damage) };
+        let (reach, arc, damage) = if heavy { let (_, _, r, a, d) = stroke(w); let s = p.handling(); (r * s.reach, a * s.arc, (d + s.damage).max(1)) } else { let q = p.working_arm(); (q.reach, q.arc, q.damage) };
         let reach = if heavy { reach + p.gear.purchase_reach(w) } else { reach };
         let (reach, mut left) = self.with_what_is_left(reach, damage + self.cuts());
         let high = heavy && matches!(w, Maul | Greatsword | Axe | Pick);
         self.emit(Ev::Swing, x, y, w as usize as f32);
-        self.noise(x, y, w.info().noise, true);
+        self.noise(x, y, self.player.working_arm().noise, true);
         if self.shears_line(reach) { return; }
         if high && self.floor.roof_over(x, y, z) - z < LOFT {
             self.say("The ceiling catches the rise."); self.noise(x, y, crate::tuning::noise::HIT, true); return;

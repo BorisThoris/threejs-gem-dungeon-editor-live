@@ -28,3 +28,6 @@ pub const SIGHT: f32 = 1.25;
 pub const BELL: f32 = 0.9;
 pub const BRACE: f32 = 1.25;
 pub const WORN: f32 = 0.75;
+/// A single inlay, paid when cut. Working it costs the usual impact price each time.
+pub const INLAY_GRAINS: u16 = 40;
+pub const INLAY_ETHER: f32 = 20.;
