@@ -122,7 +122,7 @@ mod tests {
                 let by = if by.abs() <= 1 { 0 } else { by + by / 2 };
                 all[i].bends = (p.bends as i64 + by as i64).clamp(-MOST, MOST) as i32;
                 all[i].went = by;
-                most = most.max(by.saturating_abs());
+                most = most.larger(by.saturating_abs());
             }
             if most < quiet { break; }
         }
