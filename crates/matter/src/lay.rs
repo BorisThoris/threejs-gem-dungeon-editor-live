@@ -6,6 +6,8 @@
 //! smaller stones divide a block, and two that lie side by side may be one stone to look at, with a hairline where they meet.
 //! Dressed stone (`stone.rs`) has a joint on every border of a course, but none that shows where a block ends along it.
 
+use crate::same::Same;
+use crate::same::Alike;
 use crate::palette::*;
 use crate::{GRAIN, Stuff};
 use std::sync::OnceLock;
@@ -120,7 +122,7 @@ pub fn joint(side: Side, look: usize, along: f32, up: f32) -> Option<(f32, [f32;
     const FAR: i32 = BLOCK / 2;
     (-FAR..=FAR).flat_map(|b| (-FAR..=FAR).map(move |a| (cu + a, cv + b))).filter(|(a, b)| p.at(*a, *b).stone == 0)
         .map(|(a, b)| { let (x, y) = (a as f32 + 0.5 - u, b as f32 + 0.5 - v); (long(x, y), [x, y]) })
-        .min_by(|a, b| a.0.total_cmp(&b.0)).map(|(d, [x, y])| (d * GRAIN, if d > 0. { [x / d, y / d] } else { [0., 0.] }))
+        .min_by(|a, b| a.0.against(&b.0)).map(|(d, [x, y])| (d * GRAIN, if d > 0. { [x / d, y / d] } else { [0., 0.] }))
 }
 /// The grain of paving or of a ceiling at a place in the world, so many `grains` in.
 pub fn flat(side: Side, look: usize, x: f32, y: f32, grains: i32) -> &'static Laid {
@@ -147,7 +149,7 @@ pub fn sunk(u: i32, v: i32, along: f32, high: f32, r: f32) -> i32 {
     let (x, y) = (((u as f32 + 0.5) * GRAIN - along) / r, ((v as f32 + 0.5) * GRAIN + LOWEST - high) / r);
     let deep = 1. - (x * x + y * y).sqrt() + rough(u, v) * 0.9;
     // No deeper than a block: what is behind that may be gone already.
-    if deep > 0. { ((deep.min(1.).sqrt() * 2. * r / GRAIN).ceil() as i32).min(BLOCK) } else { 0 }
+    if deep > 0. { ((deep.smaller(1.).sqrt() * 2. * r / GRAIN).ceil() as i32).smaller(BLOCK) } else { 0 }
 }
 /// All that comes out of a wall when a hole is made in it: each grain, and where it was: along, high, and how many grains in.
 pub fn out_of(look: usize, along: f32, high: f32, r: f32) -> Vec<(i32, i32, i32, &'static Laid)> {
@@ -223,9 +225,9 @@ fn cut(u: i32, v: i32, how: i32) -> Cut {
     // The joint is the first grain of every stone, below it and to its left.
     let (l, d) = (x, y);
     let (r, t) = (wide - x, tall - y);
-    let mut edge = l.min(d).min(r).min(t);
+    let mut edge = l.smaller(d).smaller(r).smaller(t);
     // Corners are knocked off, some more than others.
-    let corner = (l.min(r) + d.min(t)) as f32;
+    let corner = (l.smaller(r) + d.smaller(t)) as f32;
     let near = (l > r) as i32 + 2 * (d > t) as i32;
     if edge > 0 && corner < if how == 2 { 4.2 } else { 2.4 } + 1.8 * dice(id as i32 + part as i32, near, 5) { edge -= 1; }
     Cut { stone: id + part, edge, hair: wide > BLOCK && x == BLOCK }
@@ -253,11 +255,11 @@ fn fill(u: i32, v: i32, deep: Deep) -> Bit {
             let (id, edge) = heap(u, v, 19, 26, 51);
             if edge < 0.7 { return Bit { of: Of::Mortar, stone: 0, high: -0.8, tone: (noise(u, v, 70, 70, 52) - 0.8) * 1.2 }; }
             let own = dice(id as i32, 1, 53);
-            Bit { of: Of::Stone, stone: id, high: (edge * 0.9).min(2.4) + noise(u, v, 50, 50, 54), tone: (own - 0.6) * 2.2 - 0.6 }
+            Bit { of: Of::Stone, stone: id, high: (edge * 0.9).smaller(2.4) + noise(u, v, 50, 50, 54), tone: (own - 0.6) * 2.2 - 0.6 }
         }
         _ => {
             let (id, edge) = heap(u, v, 24, 24, 61);
-            if dice(id as i32, 2, 62) > 0.86 && edge > 1.4 { return Bit { of: Of::Pebble, stone: id, high: edge.min(2.2), tone: (dice(id as i32, 3, 63) - 0.5) * 1.4 }; }
+            if dice(id as i32, 2, 62) > 0.86 && edge > 1.4 { return Bit { of: Of::Pebble, stone: id, high: edge.smaller(2.2), tone: (dice(id as i32, 3, 63) - 0.5) * 1.4 }; }
             // In beds, a little out of level.
             let bed = noise(u, v, 9, 40, 64);
             Bit { of: Of::Earth, stone: 0, high: noise(u, v, 48, 60, 65) * 1.6, tone: (bed - 0.5) * 1.8 + (noise(u, v, 80, 90, 66) - 0.5) * 0.9 }
@@ -337,9 +339,9 @@ fn lit(b: &Bit, deep: Deep, near: impl Fn(i32, i32) -> f32, sky: Sky) -> (i32, [
     // What lies deeper than all about it is dark. More counts from above, where the light is.
     let sunk: f32 = [(-1, 0), (1, 0), (0, -1), (0, 1), (-3, -3), (3, -3), (-3, 3), (3, 3), (0, 5)].iter().map(|&(a, c)| (near(a, c) - b.high).clamp(-1., 6.)).sum::<f32>() / 9.;
     // Light comes from above and the left, so what stands out throws its shade below and to the right.
-    let shade = if sky == Sky::Cast { (near(-1, 0).max(near(0, 1)).max(near(-1, 1)) - b.high - 0.9).clamp(0., 2.) } else { 0. };
+    let shade = if sky == Sky::Cast { (near(-1, 0).larger(near(0, 1)).larger(near(-1, 1)) - b.high - 0.9).clamp(0., 2.) } else { 0. };
     let lip = if sky == Sky::Real { 0. } else { lean[0] * -0.45 + lean[1] * 0.75 };
-    let light = b.tone + mat.bias + 1.5 + lip * 1.35 - sunk * 0.45 - shade * 0.5 + b.high.min(10.) * 0.02;
+    let light = b.tone + mat.bias + 1.5 + lip * 1.35 - sunk * 0.45 - shade * 0.5 + b.high.smaller(10.) * 0.02;
     (((light * 2.).round() as i32).clamp(0, mat.ramp.len() as i32 * 2 - 2), lean)
 }
 
@@ -409,12 +411,12 @@ mod tests {
         let seen: Vec<_> = all.iter().filter(|g| g.2 == 0).collect();
         // Its whole face, and nothing but the face, came off the front.
         let (mut n, mut most) = (0, 0);
-        for v in 0..ROUND { for u in 0..ROUND { let k = sunk(u, v, along, high, r); n += k; most = most.max(k); } }
+        for v in 0..ROUND { for u in 0..ROUND { let k = sunk(u, v, along, high, r); n += k; most = most.larger(k); } }
         assert_eq!(all.len() as i32, n);
         for (u, v, _, g) in &seen { assert_eq!(**g, *page(1, Deep::Face).at(*u, *v)); }
         // It is deep enough to get at the rubble.
         assert!(most > Deep::FROM[2] && all.iter().any(|g| Deep::at(g.2) == Deep::Core), "{most}");
-        let round = std::f32::consts::PI * (r / GRAIN).powi(2);
+        let round = std::f32::consts::PI * (r / GRAIN).raised(2);
         assert!((seen.len() as f32 / round - 1.).abs() < 0.3, "{} of {round}", seen.len());
     }
     #[test]

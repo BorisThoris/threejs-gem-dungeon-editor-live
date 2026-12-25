@@ -7,6 +7,7 @@ mod meets;
 mod mind;
 mod room;
 
+use gem_matter::same::Same;
 use crate::scene::Place;
 use crate::state::World;
 use crate::stress::Load;
@@ -184,7 +185,7 @@ fn cost(w: &World) -> Vec<String> {
     let work = w.why().map_or(&[][..], |y| &y.work);
     if !work.is_empty() { v.push(format!("a step {:.2} ms", work.iter().map(|k| k.1).sum::<f32>())); }
     let mut by: Vec<_> = work.iter().collect();
-    by.sort_by(|a, b| b.1.total_cmp(&a.1));
+    by.sort_by(|a, b| b.1.against(&a.1));
     v.extend(by.iter().map(|k| format!("{} {:.2}", k.0, k.1)));
     v
 }

@@ -3,6 +3,7 @@
 //! and how much fire and blades have left of it. Asked too much it creaks, and the worst tile gives first. What nothing holds up
 //! any more goes by `decks_step`.
 
+use gem_matter::same::Same;
 use crate::frame::{Board, Frame};
 use crate::map::is_hung;
 use crate::state::*;
@@ -47,7 +48,7 @@ impl World {
     pub(crate) fn deck_drops(&mut self, d: &crate::decks::Deck) {
         let (x, y) = self.middle(d.tile as usize);
         for l in self.lost.iter_mut().filter(|l| l.rests && l.at.2 + self.floor.ground_at(l.at.0, l.at.1) > d.under) {
-            if let Some(s) = &mut l.shard && (l.at.0 - x).hypot(l.at.1 - y) < s.far() + 0.7 { l.rests = false; s.woken(); }
+            if let Some(s) = &mut l.shard && (l.at.0 - x).hypotenuse(l.at.1 - y) < s.far() + 0.7 { l.rests = false; s.woken(); }
         }
     }
     pub(crate) fn spans_step(&mut self) {

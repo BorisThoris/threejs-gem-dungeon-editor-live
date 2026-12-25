@@ -2,6 +2,8 @@
 //! ground once that has come to rest under the open sky, and goes along with it. Where it comes to rest anew some of it has
 //! been shaken off, and all of it if another side is up now; what breaks leaves its pieces what lay on them.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::Grain;
 use crate::lost::Lost;
 use crate::roofs::Roof;
@@ -35,7 +37,7 @@ impl World {
         (n >= 0.75).then(|| (n.round() as u16).clamp(1, MOST))
     }
     /// How deep it lies on a loose body, 0 to 1.
-    pub fn snow_loose(&self, id: u32) -> f32 { self.snow.loads.iter().find(|l| l.id == id).map_or(0., |l| (l.on.deep as f32 / FULL).min(1.)) }
+    pub fn snow_loose(&self, id: u32) -> f32 { self.snow.loads.iter().find(|l| l.id == id).map_or(0., |l| (l.on.deep as f32 / FULL).smaller(1.)) }
     /// The land has been opened: what lies about has what all has.
     pub(crate) fn loads_lay(&mut self) {
         self.snow.loads.clear();
@@ -50,8 +52,8 @@ impl World {
     /// A slab of roof has let go: what lay on it comes down with it. Says what finds no room there.
     pub(crate) fn load_rides(&mut self, k: usize, r: Roof) -> Roof {
         let l = &self.lost[k];
-        let Some(cells) = self.load_room(l).map(|n| n.min((CELLS * CELLS) as u16)) else { return r };
-        let much = r.deep().min(cells as u32 * 255);
+        let Some(cells) = self.load_room(l).map(|n| n.smaller((CELLS * CELLS) as u16)) else { return r };
+        let much = r.deep().smaller(cells as u32 * 255);
         let load = Load { id: l.id, cells, on: Flakes { deep: (much / cells as u32) as u8, ..Default::default() }, at: l.at, up: up(l) };
         if load.on.deep == 0 { return r; }
         self.snow.loads.push(load);
@@ -66,7 +68,7 @@ impl World {
         was.on.deep -= was.loosens();
         let to: Vec<Load> = self.lost.iter().filter(|l| l.id == id || (first..end).contains(&l.id)).filter_map(|l| self.load_room(l).map(|n| Load { id: l.id, cells: n, at: l.at, up: up(l), ..was })).collect();
         for mut l in to {
-            l.cells = l.cells.min(cells);
+            l.cells = l.cells.smaller(cells);
             if l.cells == 0 { break; }
             (cells, left) = (cells - l.cells, left - l.much());
             self.snow.loads.push(l);
@@ -125,11 +127,11 @@ impl World {
     pub(crate) fn snow_spills(&mut self, at: (f32, f32), r: f32, much: u32) {
         if much == 0 { return; }
         let n = (r * CELLS as f32).ceil() as i32;
-        let round = || (-n..=n).flat_map(|b| (-n..=n).map(move |a| (a as f32 / CELLS as f32, b as f32 / CELLS as f32))).filter(|(a, b)| a.hypot(*b) <= r).map(|(a, b)| (at.0 + a, at.1 + b));
+        let round = || (-n..=n).flat_map(|b| (-n..=n).map(move |a| (a as f32 / CELLS as f32, b as f32 / CELLS as f32))).filter(|(a, b)| a.hypotenuse(*b) <= r).map(|(a, b)| (at.0 + a, at.1 + b));
         let to: Vec<(f32, f32)> = round().filter(|p| self.floor.tile(p.0, p.1).open()).collect();
         if to.is_empty() { return self.snow_pours(at, much); }
         // A little of it flies, and is the same when it is down.
-        let crumbs = (much / 4 / CRUMB as u32).min(FLUNG);
+        let crumbs = (much / 4 / CRUMB as u32).smaller(FLUNG);
         for k in 0..crumbs {
             let (x, y) = to[k as usize % to.len()];
             let (a, b) = (whim(k as usize, 3), whim(k as usize, 5));

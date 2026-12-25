@@ -1,5 +1,6 @@
 //! What fills a doorway, seen face-on: x runs right, y out towards the viewer, z up from the sill, the wall's face at y = 0.
 
+use crate::same::Same;
 use crate::Figure;
 use crate::foes::BONES;
 use crate::palette::*;
@@ -24,7 +25,7 @@ fn boards(p: V) -> f32 {
     let (i, u) = (k.floor() as i32, k.fract());
     if !(0.07..0.93).contains(&u) { return -1.7; }
     let g = hash2(i * 9 + (u * 5.) as i32, (p.2 * 1.6 + hash(i as u32) * 9.).floor() as i32, 5);
-    let knot = (u - 0.5).hypot((p.2 * 1.1 + hash(i as u32 + 7) * 3.).rem_euclid(2.2) - 1.1);
+    let knot = (u - 0.5).hypotenuse((p.2 * 1.1 + hash(i as u32 + 7) * 3.).rem_euclid(2.2) - 1.1);
     hash(i as u32 * 3) * 0.7 - 0.35 + if g > 0.72 { -0.6 } else { 0. } + if (0.10..0.17).contains(&knot) || knot < 0.05 { -0.9 } else { 0. }
 }
 
@@ -61,7 +62,7 @@ fn door(m: &mut Model, look: Figure) {
             m.cut(mt(BLACK, 0.), block(0.09, 0.3, 0.20, 0.03), v(-0.43, 0., 2.42)).cut(mt(BLACK, 0.), block(0.07, 0.3, 0.13, 0.03), v(0.42, 0., 0.05));
             for z in [0.55, 1.98] { strap(m, mt(RUST, -0.6), z, 0.08, 5); }
             for i in 0..26u32 {
-                let (x, z) = (hash(i) * 2. - 1., hash(i + 60).powi(2));
+                let (x, z) = (hash(i) * 2. - 1., hash(i + 60).raised(2));
                 let (z, r) = (if i % 3 == 0 { 2.6 - z * 0.45 } else { z * 0.75 }, 0.07 + 0.10 * hash(i + 90));
                 m.put(mt(MOSS, 0.2 + hash(i + 30)), Shape::Rock(v(r * 1.5, 0.06, r), i), v(x, 0.11, z));
             }
@@ -78,7 +79,7 @@ fn door(m: &mut Model, look: Figure) {
             m.turn(mt(GOLD, -1.1).spec(0.8), Shape::Ring(0.40, 0.075), v(0., 0.13, 1.76), FLAT);
             m.turn(mat(BLACK), Shape::Cyl(0.37, 0.02, 0.), v(0., 0.10, 1.76), FLAT);
             for x in [-0.18, 0., 0.18] { m.limb(PLATE.up(0.6), v(x, 0.13, 1.42), v(x, 0.13, 2.10), 0.03, 0.03); }
-            for i in 0..8 { let a = i as f32 * TAU / 8. + 0.39; m.put(mt(GOLD, 0.), ball(0.04, 0.05, 0.04), v(a.cos() * 0.40, 0.20, 1.76 + a.sin() * 0.40)); }
+            for i in 0..8 { let a = i as f32 * TAU / 8. + 0.39; m.put(mt(GOLD, 0.), ball(0.04, 0.05, 0.04), v(a.cosine() * 0.40, 0.20, 1.76 + a.sine() * 0.40)); }
             for z in [0.12, 0.7, 1.3, 1.9, 2.48] { for x in [-0.88, 0.88] { m.put(mt(GOLD, -0.4), ball(0.04, 0.05, 0.04), v(x, 0.17, z)); } }
         }
         Figure::DoorEmber => {
@@ -117,16 +118,16 @@ pub fn build(m: &mut Model, f: Figure) {
             // Bolts thrown into the jambs, and the wheel that draws them.
             for z in [0.72, 1.88] { for k in [-1., 1.] { m.limb(STEEL.up(-0.3), v(0.36 * k, 0.17, z), v(1.05 * k, 0.17, z), 0.065, 0.065); m.put(PLATE.up(0.1), block(0.10, 0.09, 0.11, 0.02), v(0.52 * k, 0.17, z)); } }
             m.turn(PLATE.up(0.1), Shape::Cyl(0.52, 0.04, 0.02), v(0., 0.16, 1.30), FLAT).join_turn(0., PLATE.up(0.7), Shape::Ring(0.50, 0.05), v(0., 0.20, 1.30), FLAT);
-            for i in 0..12 { let a = i as f32 * TAU / 12.; m.put(BRASS.up(-0.8), ball(0.03, 0.03, 0.03), v(a.cos() * 0.44, 0.21, 1.30 + a.sin() * 0.44)); }
+            for i in 0..12 { let a = i as f32 * TAU / 12.; m.put(BRASS.up(-0.8), ball(0.03, 0.03, 0.03), v(a.cosine() * 0.44, 0.21, 1.30 + a.sine() * 0.44)); }
             m.turn(BRASS.up(-0.1), Shape::Ring(0.31, 0.05), v(0., 0.36, 1.30), FLAT);
-            for i in 0..5 { let a = i as f32 * TAU / 5. + 0.3; m.limb(BRASS.up(-0.4), v(0., 0.33, 1.30), v(a.cos() * 0.41, 0.36, 1.30 + a.sin() * 0.41), 0.04, 0.035).join(0., BRASS, ball(0.055, 0.055, 0.055), v(a.cos() * 0.41, 0.36, 1.30 + a.sin() * 0.41)); }
+            for i in 0..5 { let a = i as f32 * TAU / 5. + 0.3; m.limb(BRASS.up(-0.4), v(0., 0.33, 1.30), v(a.cosine() * 0.41, 0.36, 1.30 + a.sine() * 0.41), 0.04, 0.035).join(0., BRASS, ball(0.055, 0.055, 0.055), v(a.cosine() * 0.41, 0.36, 1.30 + a.sine() * 0.41)); }
             m.put(PLATE.up(0.8), ball(0.13, 0.10, 0.13), v(0., 0.38, 1.30)).cut(mat(BLACK), ball(0.035, 0.1, 0.035), v(0., 0.47, 1.32)).cut(mat(BLACK), block(0.016, 0.1, 0.05, 0.), v(0., 0.47, 1.27));
             for x in [-0.60, 0.60] { m.put(mat(FIRE).up(-1.).glow(0.8), ball(0.05, 0.05, 0.05), v(x, 0.12, 2.18)); }
         }
         Figure::Bars => for (i, (z, a)) in [(0.55, 0.06), (1.22, -0.09), (1.88, 0.05)].into_iter().enumerate() {
             let i = i as f32;
             m.within(v(0.03 * (i - 1.), 0.16 + 0.02 * i, z), pitch(a), |m| {
-                m.put(mt(WOOD, 0.5 - 0.2 * i).pat(|p| { let r = p.2 + 0.03 * (p.0 * 5.).sin(); if (r * 13.).rem_euclid(1.) < 0.16 { -1.1 } else { hash2((p.0 * 3.).floor() as i32, (r * 13.).floor() as i32, 8) * 0.8 - 0.4 } }), block(1.14, 0.06, 0.16, 0.02), V::default()).cut_turn(mt(WOOD, 1.3), block(0.1, 0.2, 0.3, 0.), v(1.18, 0., 0.05), pitch(0.3));
+                m.put(mt(WOOD, 0.5 - 0.2 * i).pat(|p| { let r = p.2 + 0.03 * (p.0 * 5.).sine(); if (r * 13.).rem_euclid(1.) < 0.16 { -1.1 } else { hash2((p.0 * 3.).floor() as i32, (r * 13.).floor() as i32, 8) * 0.8 - 0.4 } }), block(1.14, 0.06, 0.16, 0.02), V::default()).cut_turn(mt(WOOD, 1.3), block(0.1, 0.2, 0.3, 0.), v(1.18, 0., 0.05), pitch(0.3));
                 for x in [-1.02, 1.02] { for z in [-0.07, 0.07] { m.put(STEEL.up(-0.4), ball(0.03, 0.04, 0.03), v(x, 0.06, z)); } }
             });
         },

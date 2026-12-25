@@ -1,5 +1,7 @@
 //! Where everything is: picks a drawing for each room, stands them on the map and digs the passages.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use super::halls::{self, Measure};
 use super::house;
 use super::mission::{Lane, Link, Mission, Node};
@@ -33,7 +35,7 @@ pub struct Plot {
 pub fn build(seed: u32, depth: u32, m: Mission, ground: &crate::nature::Ground, rng: &mut Rng) -> Option<Plot> {
     let grids = choose(depth, &m, ground, rng)?;
     let spots = arrange(&m, &grids, rng);
-    let (w, h) = (0..grids.len()).fold((0, 0), |(w, h), i| (w.max(spots[i].0 + grids[i].w), h.max(spots[i].1 + grids[i].h)));
+    let (w, h) = (0..grids.len()).fold((0, 0), |(w, h), i| (w.larger(spots[i].0 + grids[i].w), h.larger(spots[i].1 + grids[i].h)));
     let rooms = (0..grids.len()).map(|id| {
         let (n, g, s) = (&m.nodes[id], &grids[id], spots[id]);
         Room { id, kind: n.kind, cx: n.cx, cy: n.cy, x: s.0 + 1, y: s.1 + 1, w: g.w - 2, h: g.h - 2, dist: n.dist, biome: n.biome, links: vec![], name: g.name, visited: false, charted: false, marked: false, felt: false }
@@ -170,7 +172,7 @@ fn arrange(m: &Mission, grids: &[Grid], rng: &mut Rng) -> Vec<(i32, i32)> {
         let sink = if c % 2 == odd { rng.int(4, 9) } else { rng.int(0, 2) };
         let mut y = EDGE;
         for i in here {
-            y = y.max(rows[m.nodes[i].cy as usize] + sink + rng.int(-2, 2));
+            y = y.larger(rows[m.nodes[i].cy as usize] + sink + rng.int(-2, 2));
             let slack = wide - grids[i].w;
             // Up against a neighbour it is joined to, so that there is a wall between them and not a field of rock.
             let (mut east, mut west) = (false, false);
@@ -196,7 +198,7 @@ impl Plot {
         for i in 0..n { if wide[i] > 0 { for k in 0..2 * VEIL as usize + 2 { self.near[i + k * w - (VEIL as usize + 1) * w] += wide[i]; } } }
     }
     fn mark(&mut self, x: i32, y: i32, by: i32) {
-        for y in (y - VEIL - 1).max(0)..=(y + VEIL).min(self.f.h - 1) { for x in (x - 2).max(0)..=(x + 1).min(self.f.w - 1) { let i = self.at(x, y); self.near[i] = (self.near[i] as i32 + by) as u16; } }
+        for y in (y - VEIL - 1).max(0)..=(y + VEIL).smaller(self.f.h - 1) { for x in (x - 2).max(0)..=(x + 1).smaller(self.f.w - 1) { let i = self.at(x, y); self.near[i] = (self.near[i] as i32 + by) as u16; } }
     }
     pub(super) fn open(&mut self, x: i32, y: i32, t: Tile) { let i = self.at(x, y); if !self.f.tiles[i].open() { self.mark(x, y, 1); } self.f.tiles[i] = t; }
     fn close(&mut self, x: i32, y: i32) { let i = self.at(x, y); if self.f.tiles[i].open() { self.mark(x, y, -1); } self.f.tiles[i] = Tile::Void; self.way_at[i] = -1; }
@@ -219,7 +221,7 @@ impl Plot {
         let (a, b) = if first { (l.a, l.b) } else { (l.b, l.a) };
         let (ra, rb) = (&self.f.rooms[a], &self.f.rooms[b]);
         let tile = |u: i32, v: i32| if across { (u, v) } else { (v, u) };
-        let (v0, v1) = if across { (ra.y.max(rb.y), (ra.y + ra.h).min(rb.y + rb.h)) } else { (ra.x.max(rb.x), (ra.x + ra.w).min(rb.x + rb.w)) };
+        let (v0, v1) = if across { (ra.y.larger(rb.y), (ra.y + ra.h).smaller(rb.y + rb.h)) } else { (ra.x.larger(rb.x), (ra.x + ra.w).smaller(rb.x + rb.w)) };
         let ((a0, a1), (b0, b1)) = if across { ((ra.x, ra.x + ra.w), (rb.x, rb.x + rb.w)) } else { ((ra.y, ra.y + ra.h), (rb.y, rb.y + rb.h)) };
         let bare = |r: usize, u: i32, v: i32| {
             let ((x, y), m) = (tile(u, v), &self.f.rooms[r]);
@@ -269,7 +271,7 @@ impl Plot {
 
     fn link(&mut self, l: Link, slots: &[Vec<Slot>], rng: &mut Rng) -> bool {
         let world = |f: &Floor, r: usize, s: &Slot| Slot { x: f.rooms[r].x - 1 + s.x, y: f.rooms[r].y - 1 + s.y, ..*s };
-        let taken = |f: &Floor, r: usize, s: &Slot| f.doors.iter().any(|d| d.room == r && (0..d.wide - 1).any(|k| { let (x, y) = if d.across { (d.x, d.y + k) } else { (d.x + k, d.y) }; (x - s.x).abs().max((y - s.y).abs()) < 4 }));
+        let taken = |f: &Floor, r: usize, s: &Slot| f.doors.iter().any(|d| d.room == r && (0..d.wide - 1).any(|k| { let (x, y) = if d.across { (d.x, d.y + k) } else { (d.x + k, d.y) }; (x - s.x).abs().larger((y - s.y).abs()) < 4 }));
         let list = |r: usize| -> Vec<Slot> { slots[r].iter().map(|s| world(&self.f, r, s)).filter(|s| !taken(&self.f, r, s)).collect() };
         let (sa, sb) = (list(l.a), list(l.b));
         let (ra, rb) = (&self.f.rooms[l.a], &self.f.rooms[l.b]);
@@ -282,7 +284,7 @@ impl Plot {
             if a.side % 2 == 1 && b.side != a.side && b.side % 2 == 1 && dx > 0 && dy < 2 * VEIL + 3 { continue; }
             pairs.push(((dx + dy) as f32 * 0.7 + a.cost + b.cost + faces(ra, rb, a.side) + faces(rb, ra, b.side) + rng.unit() * 6., *a, *b));
         } }
-        pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        pairs.sort_by(|a, b| a.0.against(&b.0));
         pairs.truncate(TRIES);
         let mut dice = Rng::named(self.f.seed, &format!("hand{}:{}:{}", self.f.depth, l.a, l.b));
         let dug = super::breach::by_hand(&self.f, &l, &mut dice);
@@ -320,8 +322,8 @@ impl Plot {
     fn search(&mut self, s: (i32, i32), t: (i32, i32), side: usize, hard: Option<u32>) -> Option<Vec<(i32, i32)>> {
         let w = self.f.w;
         let step = [(1, 0), (0, 1), (-1, 0), (0, -1)];
-        let (x0, x1) = ((s.0.min(t.0) - 16).max(EDGE / 2), (s.0.max(t.0) + 16).min(w - EDGE / 2 - 2));
-        let (y0, y1) = ((s.1.min(t.1) - 16).max(EDGE / 2), (s.1.max(t.1) + 16).min(self.f.h - EDGE / 2 - 2));
+        let (x0, x1) = ((s.0.smaller(t.0) - 16).larger(EDGE / 2), (s.0.larger(t.0) + 16).smaller(w - EDGE / 2 - 2));
+        let (y0, y1) = ((s.1.smaller(t.1) - 16).larger(EDGE / 2), (s.1.larger(t.1) + 16).smaller(self.f.h - EDGE / 2 - 2));
         let id = |x: i32, y: i32, d: usize| ((y * w + x) * 4) as usize + d;
         if self.near[self.at(s.0, s.1)] > 0 || self.near[self.at(t.0, t.1)] > 0 { return None; }
         self.pass += 1;

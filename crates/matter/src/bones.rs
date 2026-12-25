@@ -4,6 +4,8 @@
 //! each other, whatever it does, are one bone. Where two bones touch is the joint, and how far that turns is as far as
 //! any of its own poses turns it, and a little more.
 
+use crate::same::Same;
+use crate::same::Alike;
 use crate::space::*;
 use crate::{Act, Figure, Part, Zone, plan, pose};
 use std::sync::OnceLock;
@@ -47,13 +49,13 @@ pub fn corners(of: &[V], out: &mut Vec<V>) {
         let d = v((i % 3) as f32 - 1., (i / 3 % 3) as f32 - 1., (i / 9) as f32 - 1.);
         // Not the middles of the edges.
         if d.dot(d) == 2. { continue; }
-        if let Some(q) = of.iter().max_by(|a, b| a.dot(d).total_cmp(&b.dot(d))) && !out[from..].contains(q) { out.push(*q); }
+        if let Some(q) = of.iter().max_by(|a, b| a.dot(d).against(&b.dot(d))) && !out[from..].contains(q) { out.push(*q); }
     }
 }
 /// The turn alone, of axes that may be stretched.
 pub fn square(r: R) -> R { let a = r.0.norm(); let b = (r.1 - a * a.dot(r.1)).norm(); R(a, b, a.cross(b)) }
 /// How far one way is from another, in radians, and about which axis.
-pub fn between(a: V, b: V) -> (f32, V) { let n = a.cross(b); let s = n.len(); (s.atan2(a.dot(b)), if s < 1e-6 { v(0., 0., 1.) } else { n * (1. / s) }) }
+pub fn between(a: V, b: V) -> (f32, V) { let n = a.cross(b); let s = n.len(); (s.arctangent2(a.dot(b)), if s < 1e-6 { v(0., 0., 1.) } else { n * (1. / s) }) }
 /// `b` as seen from `a`.
 pub fn within(a: R, b: R) -> R { R(a.back(b.0), a.back(b.1), a.back(b.2)) }
 /// How far a turn goes, in radians, and about which axis.
@@ -63,7 +65,7 @@ pub fn angle(r: R) -> (f32, V) {
     let s = w.len();
     // Half a turn has no such axis: it is the longest of these.
     if s < 1e-4 { if c > 0. { return (0., v(0., 0., 1.)); } let n = [r.0 + v(1., 0., 0.), r.1 + v(0., 1., 0.), r.2 + v(0., 0., 1.)].into_iter().fold(V::default(), |a, b| if b.len() > a.len() { b } else { a }); return (std::f32::consts::PI, n.norm()); }
-    ((s * 0.5).atan2(c), w * (1. / s))
+    ((s * 0.5).arctangent2(c), w * (1. / s))
 }
 
 pub fn frame(f: Figure) -> &'static Frame {
@@ -124,9 +126,9 @@ fn made(f: Figure) -> Frame {
     let runs = |lead: usize| {
         let turn = square(poses[0][lead].turn);
         let mut far = [(f32::MAX, f32::MIN); 3];
-        for (i, _) in p.slots.iter().enumerate().filter(|(_, s)| s.part as usize == lead) { let q = turn.back(put(&poses[0], i as u16)); for (f, x) in far.iter_mut().zip([q.0, q.1, q.2]) { *f = (f.0.min(x), f.1.max(x)); } }
+        for (i, _) in p.slots.iter().enumerate().filter(|(_, s)| s.part as usize == lead) { let q = turn.back(put(&poses[0], i as u16)); for (f, x) in far.iter_mut().zip([q.0, q.1, q.2]) { *f = (f.0.smaller(x), f.1.larger(x)); } }
         let long = far.map(|f| f.1 - f.0);
-        let k = (0..3).max_by(|a, b| long[*a].total_cmp(&long[*b])).expect("three");
+        let k = (0..3).max_by(|a, b| long[*a].against(&long[*b])).expect("three");
         (0..3).all(|j| j == k || long[k] > long[j] * SLIM).then(|| [v(1., 0., 0.), v(0., 1., 0.), v(0., 0., 1.)][k])
     };
     let lead = |o: usize| (0..p.parts).filter(|i| of[*i] == o).max_by_key(|i| (many[*i], std::cmp::Reverse(*i))).unwrap_or(0);
@@ -148,17 +150,17 @@ fn made(f: Figure) -> Frame {
         let ways: Vec<R> = turns.iter().map(|t| within(t[a], t[b])).collect();
         let (over, own) = (bones[on].runs, runs(b));
         let (mut least, mut points) = (0., V::default());
-        let far = |m: R| ways.iter().map(|w| angle(within(m, *w)).0).fold(0f32, f32::max);
-        let (mid, most) = ways.iter().map(|w| (*w, far(*w))).min_by(|a, b| a.1.total_cmp(&b.1)).expect("it stands somehow");
+        let far = |m: R| ways.iter().map(|w| angle(within(m, *w)).0).fold(0f32, Alike::larger);
+        let (mid, most) = ways.iter().map(|w| (*w, far(*w))).min_by(|a, b| a.1.against(&b.1)).expect("it stands somehow");
         let mut most = (most + GIVES).clamp(TURNS.0, TURNS.1);
         if let Some(own) = own {
             let ways: Vec<V> = turns.iter().map(|t| t[a].back(t[b].go(own))).collect();
-            let far = |m: V| ways.iter().map(|w| between(m, *w).0).fold(0f32, f32::max);
+            let far = |m: V| ways.iter().map(|w| between(m, *w).0).fold(0f32, Alike::larger);
             if let Some(over) = over {
-                let bent = ways.iter().map(|w| between(over, *w).0).fold((f32::MAX, 0f32), |a, x| (a.0.min(x), a.1.max(x)));
-                (least, most) = ((bent.0 - GIVES).max(0.), (bent.1 + GIVES).min(std::f32::consts::PI));
+                let bent = ways.iter().map(|w| between(over, *w).0).fold((f32::MAX, 0f32), |a, x| (a.0.smaller(x), a.1.larger(x)));
+                (least, most) = ((bent.0 - GIVES).larger(0.), (bent.1 + GIVES).smaller(std::f32::consts::PI));
             } else {
-                points = ways.iter().copied().min_by(|a, b| far(*a).total_cmp(&far(*b))).expect("it stands somehow");
+                points = ways.iter().copied().min_by(|a, b| far(*a).against(&far(*b))).expect("it stands somehow");
                 most = (far(points) + GIVES).clamp(TURNS.0, TURNS.1);
             }
         }
