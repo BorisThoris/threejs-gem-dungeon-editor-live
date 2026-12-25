@@ -1,7 +1,7 @@
 //! The walls as the card has them: a page of grains for each way of building and each depth (`gem_matter::lay`), one texel to a
 //! grain. Made from the grains and from nothing else.
 
-use gem_matter::lay::{Deep, LOOKS, Laid, Page, ROUND, Side, laid, leaf, page, rough};
+use gem_matter::lay::{Deep, LOOKS, Laid, Page, ROUND, Side, laid, laid_flat, leaf, page, rough};
 
 /// Where a grain of a wall is on its page: the topmost row is the first.
 #[cfg(test)]
@@ -28,7 +28,7 @@ fn texels(p: &Page, colours: bool) -> Vec<[u8; 4]> {
 /// Paving of each look, then ceilings.
 pub fn flats(colours: bool, picture: impl Fn(usize) -> Vec<[u8; 4]>) -> Vec<Vec<[u8; 4]>> {
     [Side::Floor, Side::Ceiling].into_iter().enumerate().flat_map(|(s, side)| (0..LOOKS).map(move |look| (s, side, look)))
-        .map(|(s, side, look)| if laid(look) { texels(leaf(side, look, Deep::Face), colours) } else { picture(s * LOOKS + look) }).collect()
+        .map(|(s, side, look)| if laid_flat(look) { texels(leaf(side, look, Deep::Face), colours) } else { picture(s * LOOKS + look) }).collect()
 }
 
 #[cfg(test)]
@@ -65,7 +65,7 @@ mod tests {
         let all = flats(true, |_| vec![[0; 4]; (ROUND * ROUND) as usize]);
         let cell = |k: f32| (k * ROUND as f32 / 8.).floor() as i32;
         for k in 0..600 {
-            let own: Vec<usize> = (0..LOOKS).filter(|l| laid(*l)).collect();
+            let own: Vec<usize> = (0..LOOKS).filter(|l| laid_flat(*l)).collect();
             let (x, y, look) = (k as f32 * 0.173 + 0.01, (k * 31 % 97) as f32 * 0.391 + 0.01, own[k as usize % own.len()]);
             for (s, side) in [Side::Floor, Side::Ceiling].into_iter().enumerate() {
                 let i = cell(y).rem_euclid(ROUND) * ROUND + cell(x).rem_euclid(ROUND);

@@ -2288,6 +2288,20 @@ pub mod paving {
     /// How broad the rows are in two tiles. No joint lies nearer than `SLIVER` to the middle, where a wall may stand, unless it is there.
     pub const ROWS: &[&[i32]] = &[&[24, 24], &[14, 20, 14], &[18, 16, 14], &[16, 14, 18], &[24, 12, 12], &[12, 22, 14], &[16, 16, 16], &[14, 16, 18]];
     pub const SLIVER: i32 = 6;
+    /// The same of boards, of which there are four rows at the least. After so many bearers their ends come round again, and one in so many goes on past its middle one.
+    pub const BOARDS: &[&[i32]] = &[&[8, 9, 7, 8, 9, 7], &[10, 8, 12, 9, 9], &[9, 7, 8, 12, 12], &[11, 13, 8, 9, 7], &[7, 10, 13, 8, 10], &[12, 12, 9, 8, 7], &[9, 9, 12, 10, 8], &[8, 8, 8, 7, 9, 8], &[13, 11, 11, 13]];
+    pub const TURNS: i32 = 5;
+    pub const LONG: i32 = 4;
+    /// How thick a board is; how broad and how deep the bearers under it are; how far from its end its nails are.
+    pub const BOARD: i32 = 2;
+    pub const BEARER: (i32, i32) = (6, 4);
+    pub const NAIL: i32 = 2;
+    /// How far boards have sprung or sunk, as `OUT` for flags. Of a thousand how many are split, and how many more for every quarter that feet took off; how
+    /// deep a split is; and how many of the short ones on a way are trodden through.
+    pub const SPRUNG: &[(i32, i32)] = &[(620, 0), (800, -1), (930, 1), (980, 2), (1000, 3)];
+    pub const SPLIT: (i32, i32) = (50, 40);
+    pub const SPLITS: i32 = 6;
+    pub const TRODDEN: i32 = 45;
     /// How much longer than broad a flag is as a rule, the shortest there is, how far a joint keeps from those of the next row, and how often that is tried.
     pub const LONGER: i32 = 7;
     pub const LEAST: i32 = 11;

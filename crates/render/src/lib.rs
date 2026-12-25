@@ -168,6 +168,7 @@ impl Renderer {
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
         };
+        r.level.pages.most = if r.gpu.device.limits().max_texture_dimension_2d >= 4096 { pages::TALL } else { pages::MOST };
         r.offscreen();
         // In a browser what the title does not show is made while it is shown.
         #[cfg(not(target_arch = "wasm32"))]

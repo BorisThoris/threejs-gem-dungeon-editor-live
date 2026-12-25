@@ -5,9 +5,9 @@
 //!
 //! Where everything lies is settled at once (`follow`), and what is there a room at a time, the nearest first (`fill`).
 
-use gem_core::map::Floor;
+use gem_core::map::{Biome, Floor};
 use gem_core::paving::{Cut, Grain, TILE};
-use gem_core::tuning::paving::JOINT;
+use gem_core::tuning::paving::{DARK, JOINT};
 use gem_matter::{GRAIN, Stuff};
 use gem_matter::lay::{self, Laid, Lies, Of};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -17,6 +17,8 @@ pub(crate) const PAGED: u8 = 128;
 /// Cells side by side: as many as every card has room for in one picture. And how many rows at the most, for the same reason.
 pub const ACROSS: usize = 85;
 pub const MOST: usize = 85;
+/// And where a card has room for higher ones.
+pub const TALL: usize = 170;
 pub(crate) const N: usize = TILE as usize;
 /// The page is a little wider and higher than its cells, for what lies past the edge of the last.
 pub const SPARE: usize = 8;
@@ -66,15 +68,19 @@ struct Look { roof: bool, area: Area, block: Block, all: Vec<Lies>, high: Vec<f3
 const ROUND: usize = 5;
 const NONE: f32 = f32::MIN;
 
+/// Whose a cell is: nobody's; a room's, with the free row and the free cells before it; just past a room; a beam's.
+#[derive(Clone, Copy, PartialEq)]
+enum By { None, Room, Rim, Beam }
+
 /// A room by its number, or as much of a passage as goes one way, by one of its tiles.
 pub(crate) type Area = (bool, usize);
 
 #[derive(Default)]
 pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where the floor of an area lies, and its roof.
     blocks: HashMap<(bool, Area), Block>, tiles: HashMap<Area, Vec<(i32, i32)>>, pub(crate) hangs: Vec<Hangs>,
-    /// The row of cells in which blocks go now, how far along the next one is, how many rows they take; and all rows in use.
-    shelf: (usize, usize, usize), rows: usize, /// Whether only beams go there now, and whether there was no room left for something.
-    thin: bool, full: bool, /// The beams somebody has touched, what one sees of those of each room in a number, and of all of them.
+    /// What each cell is taken by, how many rows are in use, and whether there was no room left for something.
+    taken: Vec<By>, rows: usize, /// How many there may be on this card, or 0 for `MOST`.
+    pub most: usize, full: bool, /// The beams somebody has touched, what one sees of those of each room in a number, and of all of them.
     beams: Vec<gem_core::beams::Beams>, looks: BTreeMap<usize, u32>, was_looks: BTreeMap<usize, u32>, pub(crate) beamed: u32,
     /// Which have still to be looked at.
     todo: Vec<(bool, Area)>, /// And what is being looked at.
@@ -82,9 +88,9 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
     pub sides: [Vec<[u8; 4]>; 2], /// What the card does not have yet, and all there is.
     pub fresh: Vec<Part>, pub all: Vec<Part> }
 
-fn of(g: &Grain) -> Lies {
+fn of(g: &Grain, roof: bool) -> Lies {
     let high = g.high as f32 / 4.;
-    match g.of { Some((_, s)) => Lies { of: match s { Stuff::Wood => Of::Oak, Stuff::Earth => Of::Earth, _ => Of::Stone }, high, tone: g.tone as f32 / 4. }, None => Lies { of: Of::Mortar, high, tone: -0.6 + g.tone as f32 / 4. } }
+    match g.of { Some((_, s)) => Lies { of: match s { Stuff::Wood => Of::Wood, Stuff::Iron => Of::Iron, Stuff::Earth => Of::Earth, _ => Of::Stone }, high, tone: g.tone as f32 / 4. - if roof && s == Stuff::Wood { OVERHEAD } else { 0. } }, None => Lies { of: if g.tone as i32 <= -DARK { Of::Dark } else { Of::Mortar }, high, tone: -0.6 + g.tone as f32 / 4. } }
 }
 
 impl Pages {
@@ -102,19 +108,26 @@ impl Pages {
     /// Whether the beams of a room are told one by one.
     pub fn knows(&self, room: i16) -> bool { usize::try_from(room).is_ok_and(|r| self.looks.contains_key(&r)) }
 
-    /// So many cells side by side and so many rows of them, or none if the page is full.
-    fn give(&mut self, w: usize, h: usize, thin: bool) -> Option<usize> {
-        let (mut row, mut along, mut tall) = self.shelf;
-        // A room goes on a little past its last row, and there no beam may lie.
-        if thin != self.thin { (row, along, tall) = (row + tall + thin as usize, 0, 0); }
-        if along + w > ACROSS || h > tall && along > 0 { (row, along, tall) = (row + tall, 0, 0); }
-        tall = tall.max(h);
-        if w > ACROSS || row + tall > MOST { self.full = true; return None; }
-        (self.shelf, self.thin) = ((row, along + w, tall), thin);
-        self.rows = row + tall;
+    fn most(&self) -> usize { if self.most == 0 { MOST } else { self.most } }
+    /// The first place where so many cells side by side are free and so many rows of them, or none if the page is full.
+    fn give(&mut self, w: usize, h: usize, beam: bool) -> Option<usize> {
+        let most = self.most();
+        if self.taken.is_empty() { self.taken = vec![By::None; ACROSS * most]; }
+        let is = |x: usize, y: usize| self.taken[y * ACROSS + x];
+        // A room goes on a little past its last row and its last cell, and there no beam may lie.
+        let fits = |x: usize, y: usize| if beam { (x..x + w).all(|a| is(a, y) == By::None) } else {
+            (y..y + h).all(|b| (x..x + w).all(|a| matches!(is(a, b), By::None | By::Rim)))
+                && (x..=x + w).all(|a| a == ACROSS || y + h == most || is(a, y + h) != By::Beam) && (y..y + h).all(|b| x + w == ACROSS || is(x + w, b) != By::Beam)
+        };
+        let Some((x, y)) = (0..(most + 1).saturating_sub(h)).find_map(|y| (0..(ACROSS + 1).saturating_sub(w)).find(|x| fits(*x, y)).map(|x| (x, y))) else { self.full = true; return None };
+        for b in y..(y + h + !beam as usize).min(most) { for a in x..(x + w + !beam as usize).min(ACROSS) {
+            let t = &mut self.taken[b * ACROSS + a];
+            if beam { *t = By::Beam; } else if b < y + h && a < x + w { *t = By::Room; } else if *t == By::None { *t = By::Rim; }
+        } }
+        self.rows = self.rows.max(y + h);
         let all = (self.rows * N + SPARE) * WIDE;
         for s in &mut self.sides { if s.len() < all { s.resize(all, [0; 4]); } }
-        Some(row * ACROSS + along)
+        Some(y * ACROSS + x)
     }
     fn put(&mut self, (u, v): (usize, usize), g: &Laid) {
         let lean = |k: f32| ((k * 16.).round() * 8. + 128.).clamp(0., 255.) as u8;
@@ -126,7 +139,7 @@ impl Pages {
     pub fn follow(&mut self, f: &Floor, new: bool) {
         let mut now: Vec<Was> = (0..f.tiles.len()).map(|i| Was { ground: f.ground[i], ceil: f.ceil[i], open: f.tiles[i].open(), wall: f.walls.at(i as i32 % f.w, i as i32 / f.w).is_some(), tile: f.tiles[i] as u8, loose: None }).collect();
         for t in &f.things { if let Some(l) = gem_core::ground::loose(t) { now[f.idx(t.x, t.y)].loose = Some(l); } }
-        if new || now.len() != self.was.len() { *self = Pages { sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), beamed: self.beamed, ..Default::default() }; }
+        if new || now.len() != self.was.len() { *self = Pages { sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), beamed: self.beamed, most: self.most, ..Default::default() }; }
         let other: Vec<Area> = self.looks.iter().map(|(r, l)| (*r, Some(l))).chain(self.was_looks.keys().map(|r| (*r, self.looks.get(r)))).filter(|(r, l)| self.was_looks.get(r) != *l).map(|(r, _)| (false, r)).collect();
         self.was_looks.clone_from(&self.looks);
         if now == self.was && other.is_empty() || f.is_land() { self.was = now; return; }
@@ -171,17 +184,18 @@ impl Pages {
     fn held(&mut self, f: &Floor, area: Area, tiles: &[(i32, i32)]) {
         let old: Vec<Hangs> = self.hangs.extract_if(.., |h| h.area == area).collect();
         let Some(lay) = tiles.iter().find_map(|t| f.laid(t.0, t.1, true)) else { return };
+        let fresh = if lay.look() == Biome::Timber { TREES } else { 0 };
         let mut seen: HashSet<([i32; 2], [i32; 2])> = HashSet::new();
         // Wedge by wedge, those that go one way on one line are one rib.
         let mut ribs: BTreeMap<(u8, i32, i32, i32), Vec<(i32, i32)>> = BTreeMap::new();
         let mut all: Vec<Hangs> = vec![];
         let known = (!area.0).then(|| self.beams.iter().find(|b| b.room == area.1 && !b.spars.is_empty())).flatten();
-        if let Some(b) = known { for s in &b.spars { crate::joists::pieces(s, area, |id| 1 + id % TREES, &mut all); } }
+        if let Some(b) = known { for s in &b.spars { crate::joists::pieces(s, area, |id| 1 + id % TREES + fresh, &mut all); } }
         for (x, y) in tiles.iter().filter(|t| self.of.contains_key(&(true, t.0, t.1))) { for b in lay.beds(*x, *y) {
             if !b.beam || known.is_some() && b.cut != Cut::Boss || !seen.insert((b.from, b.to)) { continue; }
             match b.cut {
                 Cut::Along(k) if b.of != Stuff::Wood => ribs.entry((k, b.from[1 - k as usize], b.to[1 - k as usize], b.up / 4)).or_default().push((b.from[k as usize], b.to[k as usize])),
-                _ => all.push(Hangs { from: b.from, to: b.to, deep: b.up / 4, wood: None, tree: if b.of == Stuff::Wood { 1 + b.id % TREES } else { 0 }, area, way: (b.to[1] - b.from[1] > b.to[0] - b.from[0]) as usize, ends: [false; 2], burnt: None, fresh: false }),
+                _ => all.push(Hangs { from: b.from, to: b.to, deep: b.up / 4, wood: None, tree: if b.of == Stuff::Wood { 1 + b.id % TREES + fresh } else { 0 }, area, way: (b.to[1] - b.from[1] > b.to[0] - b.from[0]) as usize, ends: [false; 2], burnt: None, fresh: false }),
             }
         } }
         for ((k, a, b, deep), mut runs) in ribs {
@@ -234,13 +248,13 @@ impl Pages {
         let (w, h) = (block.size.0 * N, block.size.1 * N);
         let wide = w + 2 * ROUND;
         // Where nobody laid any it is as deep as a joint, for the smaller copies take in what is beside them.
-        let none = of(&Grain { high: -JOINT as i8, tone: 0, of: None });
+        let none = of(&Grain { high: -JOINT as i8, tone: 0, of: None }, roof);
         let (mut all, mut high) = (vec![none; w * h], vec![NONE; wide * (h + 2 * ROUND)]);
         for (x, y) in tiles {
             let (a, b) = (x - block.from.0, y - block.from.1);
             if a < 0 || b < 0 || a as usize >= block.size.0 || b as usize >= block.size.1 { continue; }
             for (k, g) in lay.seen(*x, *y).iter().enumerate() {
-                let (u, v, g) = (a as usize * N + k % N, b as usize * N + k / N, of(g));
+                let (u, v, g) = (a as usize * N + k % N, b as usize * N + k / N, of(g, roof));
                 all[v * w + u] = g;
                 high[(v + ROUND) * wide + u + ROUND] = g.high;
             }
@@ -290,7 +304,7 @@ impl Pages {
 /// Every room, and every piece of passage whose tiles lie side by side and go one way; the tiles of each row by row.
 fn areas(f: &Floor) -> Vec<(Area, Vec<(i32, i32)>)> {
     let mut rooms: BTreeMap<Area, Vec<(i32, i32)>> = BTreeMap::new();
-    let way: Vec<Option<bool>> = (0..f.tiles.len()).map(|i| f.goes_down(i as i32 % f.w, i as i32 / f.w)).collect();
+    let way: Vec<Option<(bool, Biome)>> = (0..f.tiles.len()).map(|i| f.passage(i as i32 % f.w, i as i32 / f.w)).collect();
     let mut had = vec![false; f.tiles.len()];
     for i in 0..f.tiles.len() {
         let t = (i as i32 % f.w, i as i32 / f.w);
@@ -313,8 +327,10 @@ fn areas(f: &Floor) -> Vec<(Area, Vec<(i32, i32)>)> {
     }
     rooms.into_iter().collect()
 }
-/// Of how many trees all beams were cut.
+/// Of how many trees all beams were cut. The same once more is for carpenters' rooms, where they are not black with smoke.
 const TREES: u32 = 8;
+/// How much darker boards overhead are than those one walks on.
+const OVERHEAD: f32 = 0.6;
 /// A beam out of one of them, `lay::ROUND` grains long, each of its three faces by itself: a side, what is under it, and the other side, which goes on to the end of the cell.
 fn log(broad: i32, deep: i32, tree: u32) -> std::sync::Arc<Vec<Laid>> {
     static ALL: std::sync::Mutex<Vec<((i32, i32, u32), std::sync::Arc<Vec<Laid>>)>> = std::sync::Mutex::new(vec![]);
@@ -323,7 +339,10 @@ fn log(broad: i32, deep: i32, tree: u32) -> std::sync::Arc<Vec<Laid>> {
     let mut out = vec![];
     for (n, (wide, rows)) in [(deep, deep), (broad, broad), (deep, TILE - deep - broad)].into_iter().enumerate() {
         let half = wide as f32 / 2.;
-        let face: Vec<Lies> = (0..wide * lay::ROUND).map(|k| lay::beam(k % lay::ROUND, (k / lay::ROUND) as f32 + 0.5 - half, half, tree as i32 * 3 + n as i32)).collect();
+        let face: Vec<Lies> = (0..wide * lay::ROUND).map(|k| {
+            let g = lay::beam(k % lay::ROUND, (k / lay::ROUND) as f32 + 0.5 - half, half, (tree % TREES) as i32 * 3 + n as i32);
+            if tree < TREES { g } else { Lies { of: Of::Wood, tone: g.tone - OVERHEAD, ..g } }
+        }).collect();
         let at = |u: i32, v: i32| face[(v.clamp(0, wide - 1) * lay::ROUND + u.rem_euclid(lay::ROUND)) as usize];
         for v in 0..rows { let v = v.min(wide - 1); for u in 0..lay::ROUND { out.push(lay::seen(at(u, v), |i, j| at(u + i, v - j).high)); } }
     }
@@ -343,7 +362,7 @@ mod tests {
         let s = include_str!("shaders/level.wgsl");
         assert!(s.contains(&format!("const ACROSS: u32 = {ACROSS}u;")) && s.contains(&format!("(m.meta_.x & {PAGED}u) != 0u")));
         // Whatever the code is, a float has room for all of it.
-        assert!(((ACROSS * MOST) as u32 * 64) < 1 << 24);
+        assert!(((ACROSS * TALL) as u32 * 64) < 1 << 24);
     }
     /// A room is looked at again when anything in it changes, and then it is as if it had been looked at for the first time.
     #[test]
@@ -374,9 +393,10 @@ mod tests {
     /// The page has room for every floor, and no picture waits long for a room.
     #[test]
     fn every_floor_has_room_on_the_page() {
-        for (seed, depth) in [(518, 3), (26, 3), (7, 1), (11, 2), (40, 3), (3, 2)] {
+        let (mut most, mut low, mut of) = (0, 0, 0);
+        for (seed, depth) in [(518, 3), (26, 3), (7, 1), (11, 2), (40, 3), (3, 2)].into_iter().chain(gem_asked::seeds(60).map(|k| (100 + k, k % 3 + 1))) {
             let f = Floor::generate(seed, depth, Options::default());
-            let mut p = Pages::default();
+            let mut p = Pages { most: TALL, ..Default::default() };
             let from = std::time::Instant::now();
             p.follow(&f, true);
             let laid = from.elapsed();
@@ -384,6 +404,8 @@ mod tests {
             loop { let from = std::time::Instant::now(); let done = p.fill(&f, [f.w as f32 / 2., f.h as f32 / 2.], 64); n += 1; longest = from.elapsed().as_secs_f32().max(longest); if done { break; } }
             println!("floor {depth} of {seed}: {} rows, {} things hang, {:.1} ms to settle, {n} pictures, the longest {:.1} ms", p.rows(), p.hangs.len(), laid.as_secs_f32() * 1000., longest * 1000.);
             assert!(!p.full);
+            (most, low, of) = (most.max(p.rows()), low + (p.rows() <= MOST) as i32, of + 1);
         }
+        println!("{most} of {TALL} rows at the most, and {low} of {of} floors fit on {MOST}");
     }
 }

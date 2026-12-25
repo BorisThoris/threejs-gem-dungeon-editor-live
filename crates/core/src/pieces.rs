@@ -12,6 +12,7 @@ use crate::bond::{self, Is, Meet, Stone, TILE, Yard, by_tile, dice, stands_out, 
 use crate::map::{Floor, is_hung};
 use crate::paving::{Cut, Lay, Still};
 use crate::tuning::bond::{WAYS, Way};
+use crate::tuning::paving::BOARD;
 use gem_matter::{GRAIN, Stuff};
 
 pub use crate::bond::axis as along;
@@ -122,7 +123,8 @@ impl<'a> Paver<'a> {
         // Where a flag has crumbled there is only the ground.
         beds.into_iter().filter(|b| b.still != Still::Gone).map(|b| {
             // What bears hangs under the slabs, and they lie on it.
-            let (lo, hi) = if !roof || b.cut != Cut::Flat { (-b.thick, 0) } else { (0, b.thick) };
+            // Boards lie on their bearers.
+            let (lo, hi) = if !roof && b.beam { (-BOARD - b.thick, -BOARD) } else if !roof || b.cut != Cut::Flat { (-b.thick, 0) } else { (0, b.thick) };
             Paved { from: [b.from[0], b.from[1], lo], to: [b.to[0], b.to[1], hi], level, up: if b.cut == Cut::Flat { b.up } else { 0 }, of: b.of, id: Id((b.id as u64) << 24 | (if roof { OVER } else { FLAG } as u64) << 20) }
         }).collect()
     }
@@ -299,7 +301,11 @@ impl Floor {
     fn bedded(&self, yard: &mut Yard, paver: &mut Paver, me: &Paved, roof: bool, to: &mut Vec<Joint>) {
         let mut near: Vec<Paved> = vec![];
         for y in (me.from[1] - 1).div_euclid(TILE)..=me.to[1].div_euclid(TILE) { for x in (me.from[0] - 1).div_euclid(TILE)..=me.to[0].div_euclid(TILE) {
-            for o in paver.tile(x, y, roof) { if o.id != me.id && o.level == me.level && !near.iter().any(|n| n.id == o.id) { near.push(o); } }
+            // Beside a step what lies higher or lower is met as well, with its heights counted from here.
+            for o in paver.tile(x, y, roof) { if o.id != me.id && !near.iter().any(|n| n.id == o.id) {
+                let by = ((o.level - me.level) / GRAIN).round() as i32;
+                near.push(Paved { from: [o.from[0], o.from[1], o.from[2] + by], to: [o.to[0], o.to[1], o.to[2] + by], level: me.level, ..o });
+            } }
             // The wall it ends at, stone by stone.
             let level = (me.level / GRAIN).round() as i32;
             for s in yard.reach(x, y) {

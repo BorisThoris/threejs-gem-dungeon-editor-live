@@ -516,7 +516,7 @@ impl Gpu {
         if from.fresh.is_empty() { return; }
         if from.rows() > self.pages.1 {
             // With room for what comes, but never more than any card has.
-            let rows = from.rows().next_multiple_of(8).min(pages::MOST);
+            let rows = from.rows().next_multiple_of(8).min(from.most.max(pages::MOST));
             self.pages = (paper(&self.device, rows), rows);
             self.to_draw = reads(&self.device, &self.group, &self.pages.0, &self.blank);
             from.fresh.clone_from(&from.all);
