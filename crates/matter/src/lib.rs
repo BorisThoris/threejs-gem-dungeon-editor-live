@@ -32,6 +32,7 @@ pub mod parcel;
 pub mod props;
 pub mod rig;
 pub mod ring;
+pub mod same;
 pub mod sdf;
 pub mod shields;
 pub mod sheet;
