@@ -589,6 +589,8 @@ impl World {
         }
         // Between his plates there is only him to be had, and not much room to do it in.
         let share = if thrust == Thrust::Gap { share * NARROW * (1. - b.plated as f32 / s.order.len().max(1) as f32) } else { share };
+        // An edge that goes in somewhere opens it there, and does not take a third of whoever it is along.
+        let share = if self.sim.touch.is_some() && share < 1. && !blow.built && !big { share * crate::tuning::contact::GASH } else { share };
         let budget = s.order.len() as f32 * share;
         // What is brittle gives way further off than a blow would get.
         let brittle = if share < 1. { b.brittlest() } else { 1. };

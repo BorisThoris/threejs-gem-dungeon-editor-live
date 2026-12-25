@@ -443,7 +443,7 @@ impl World {
         for q in &mut l.parts { q.at = q.at - base; }
         l.at = mid - base;
         l.v = limp.limbs.iter().fold(V::default(), |a, l| a + l.v * l.mass) * (1. / limp.mass().larger(1e-6));
-        l.rests = lies || l.t > GIVES_UP * tall || l.t > TREMBLES.0 * tall && fell > -TREMBLES.1;
+        l.rests = lies || l.t > GIVES_UP * tall || l.t > TREMBLES.0 * tall && fell > -TREMBLES.1 && l.at.2 < plan(l.figure).size.1 * DOWN;
         // From now on it says how long it has lain.
         if l.rests { l.t = 0.; }
         // It is heard when the most of it meets the floor.

@@ -93,15 +93,18 @@ fn a_wall_is_as_hard_as_a_blade() {
 
 #[test]
 fn a_blunt_blade_is_slower_through_armour_and_still_gets_there() {
-    let blows = |dull: f32, clad: bool, arm: Weapon| {
+    let from = |dull: f32, clad: bool, arm: Weapon, aside: f32| {
         let mut w = meet(clad, 1.2);
+        w.player.x += aside;
         (w.player.weapon, w.player.gear.dull) = (arm, [dull; 6]);
         (1..40).find(|_| { blow(&mut w); w.mobs[0].mode == Mode::Dead }).expect("it can always be done")
     };
+    // From five places side by side: whoever has been struck stands a little otherwise for the next blow, and a point that finds a gap once is luck.
+    let blows = |dull: f32, clad: bool, arm: Weapon| [-0.1, -0.05, 0., 0.05, 0.1].map(|aside| from(dull, clad, arm, aside)).iter().sum::<i32>();
     for arm in [Weapon::Sword, Weapon::Spear, Weapon::Axe] {
         let (keen, blunt) = (blows(0., true, arm), blows(1., true, arm));
         println!("{arm:?}: {keen} blows keen, {blunt} blunt, {} on bone", blows(1., false, arm));
-        assert!(blunt >= keen && blunt <= keen * 2 + 1, "{arm:?}: {keen} and {blunt}");
+        assert!(blunt >= keen && blunt <= keen * 2 + 5, "{arm:?}: {keen} and {blunt}");
         // An axe has weight enough not to care.
         assert!(arm == Weapon::Axe || blunt > keen, "{arm:?} is no worse for it");
         assert_eq!(blows(0., false, arm), blows(1., false, arm), "bone does not ask how sharp it is");

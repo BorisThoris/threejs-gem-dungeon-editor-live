@@ -3420,6 +3420,8 @@ pub mod contact {
     pub const SKIN: f32 = 0.06; pub const INTO: f32 = 0.55;
     /// How soon a gash runs out along the way of the blade, into the body, and to its sides, each for itself.
     pub const LONG: f32 = 0.35; pub const DEEP: f32 = 2.6; pub const THIN: f32 = 3.;
+    /// How much of what a blow takes off by its harm goes out of a gash.
+    pub const GASH: f32 = 0.35;
     /// Of how much of it stopped a blow is thrown back.
     pub const BOUNCES: f32 = 0.35;
     /// How far under where one looks the blade goes through; how much of whoever is struck is too low, and too high, to be aimed at; how wide they
@@ -3466,8 +3468,8 @@ pub mod tumble {
     pub const STILL: f32 = 0.22;
     pub const LIES: f32 = 0.15;
     pub const GIVES_UP: f32 = 2.4;
-    /// And after so many if nothing of it falls faster than that any more: it only trembles.
-    pub const TREMBLES: (f32, f32) = (1.5, 0.7);
+    /// And after so many if nothing of it falls faster than that any more, and its middle is lower than that share of its height: it only trembles.
+    pub const TREMBLES: (f32, f32) = (1.5, 0.7); pub const DOWN: f32 = 0.3;
     /// Whoever is struck dead leans over at so many radians a second at the least.
     pub const LEANS: f32 = 0.7;
     /// After so long the less it moves the longer it has been on its way down: so much of its speed goes, a second, for each second.
