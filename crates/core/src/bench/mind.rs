@@ -1,6 +1,8 @@
 //! What a creature can do, what it knows of you and what it is about: what the rules themselves would answer if they were
 //! asked now. Turn to somebody, or point at them.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use super::{Done, Leaf, turn};
 use crate::inspect::What;
 use crate::state::{Mob, Mode, World};
@@ -15,11 +17,11 @@ pub(super) struct Mind { /// By id; when that one is gone, whoever is nearest.
 /// Nearest first.
 fn all(w: &World) -> Vec<&Mob> {
     let mut v: Vec<&Mob> = w.mobs.iter().filter(|m| !m.gone).collect();
-    let far = |m: &Mob| (m.x - w.player.x).hypot(m.y - w.player.y);
-    v.sort_by(|a, b| far(a).total_cmp(&far(b)).then(a.id.cmp(&b.id)));
+    let far = |m: &Mob| (m.x - w.player.x).hypotenuse(m.y - w.player.y);
+    v.sort_by(|a, b| far(a).against(&far(b)).then(a.id.cmp(&b.id)));
     v
 }
-fn compass(m: &Mob, x: f32, y: f32) -> String { let (dx, dy) = (x - m.x, y - m.y); format!("{:.1} {}", dx.hypot(dy), ["E", "SE", "S", "SW", "W", "NW", "N", "NE"][((dy.atan2(dx) / std::f32::consts::FRAC_PI_4).round() as i32).rem_euclid(8) as usize]) }
+fn compass(m: &Mob, x: f32, y: f32) -> String { let (dx, dy) = (x - m.x, y - m.y); format!("{:.1} {}", dx.hypotenuse(dy), ["E", "SE", "S", "SW", "W", "NW", "N", "NE"][((dy.arctangent2(dx) / std::f32::consts::FRAC_PI_4).round() as i32).rem_euclid(8) as usize]) }
 
 impl Mind {
     fn mob<'a>(&self, w: &'a World) -> Option<&'a Mob> { let v = all(w); v.iter().find(|m| Some(m.id) == self.who).or(v.first()).copied() }
@@ -43,7 +45,7 @@ impl Leaf for Mind {
         let a = anatomy(m.figure());
         match self.view {
             0 => {
-                let mut v = vec![format!("{} for {:.1} s", format!("{:?}", m.mode).to_lowercase(), m.t.min(999.)), format!("{} of {} left", m.hp, m.max_hp)];
+                let mut v = vec![format!("{} for {:.1} s", format!("{:?}", m.mode).to_lowercase(), m.t.smaller(999.)), format!("{} of {} left", m.hp, m.max_hp)];
                 if !matches!(m.mode, Mode::Dead) && a.organs.iter().any(|o| matches!(o.can, Can::Strike | Can::Claw)) { v.push(format!("would {}", format!("{:?}", m.best()).to_lowercase())); }
                 if let Some(k) = &m.wits.want { v.push(format!("goes for food, {}", compass(m, k.x, k.y))); }
                 if m.wits.wants.is_some() { v.push("wants a weapon".into()); }

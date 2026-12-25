@@ -4,6 +4,8 @@
 //! alone, it lies up against a wall, and where a floor breaks off it falls over the edge. Water at its foot changes how steeply
 //! it rests (`slumps`).
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::flow::Why;
 use crate::map::*;
 use crate::state::*;
@@ -44,7 +46,7 @@ impl World {
         let from: Vec<(f32, f32, f32)> = crate::form::torn(f).into_iter().filter_map(|t| {
             let (u, v) = [(near, 0.5), (0.5, near), (1. - near, 0.5), (0.5, 1. - near)][t.side];
             let (x, y) = (t.x as f32 + u, t.y as f32 + v);
-            let clear = f.tile(x, y) == Tile::Floor && f.ceil_at(x, y) - f.ground_at(x, y) >= ROOF && in_way.iter().all(|p| (p.0 - x).hypot(p.1 - y) > CLEAR);
+            let clear = f.tile(x, y) == Tile::Floor && f.ceil_at(x, y) - f.ground_at(x, y) >= ROOF && in_way.iter().all(|p| (p.0 - x).hypotenuse(p.1 - y) > CLEAR);
             clear.then_some((x, y, COMES[!t.middle as usize]))
         }).collect();
         if from.is_empty() { return; }
@@ -88,11 +90,11 @@ impl World {
         let top = self.heap_top(at);
         let open = |w: &World, n: u32| { let t = w.pools.tile_of(n); w.floor.tiles[t].open() && !w.pools.run.shut[t] };
         let full = |w: &World, n: u32| w.pools.place(n).map(|i| w.pools.cells[i]).is_some_and(|o| !thin(&o) && (o.stuff != c.stuff || o.deep > w.heap_room(n) - LEAST));
-        let down = (0..4).filter_map(|d| self.pools.beside(at, d)).filter(|n| open(self, *n) && !full(self, *n)).map(|n| (self.heap_top(n) + self.crumbs_top(n), n)).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let down = (0..4).filter_map(|d| self.pools.beside(at, d)).filter(|n| open(self, *n) && !full(self, *n)).map(|n| (self.heap_top(n) + self.crumbs_top(n), n)).min_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
         let Some((low, n)) = down else { return false };
         let step = steep * self.sand_lies(&c, low - top + c.deep * HIGH) / CELLS as f32;
         // Half of what is too much, for the other side grows by as much as this one loses.
-        let gives = whole((top - low - step) / (2. * HIGH)).min(c.deep);
+        let gives = whole((top - low - step) / (2. * HIGH)).smaller(c.deep);
         if gives < LEAST { return false; }
         let (x, y) = self.pools.spot(n);
         let got = if self.floor.tile(x, y) == Tile::Water { self.pools.run.went(c.stuff, gives, Why::Sunk); gives } else {
@@ -124,7 +126,7 @@ mod tests {
             w.pour(s, 9.5, 6.5, 12.);
             assert_eq!((w.grips(9.5, 6.5), w.slides_at(9.5, 6.5)), (1., 0.), "dry {s:?}");
             // Water stands all round the foot of it.
-            for k in 0..8 { let a = k as f32 * std::f32::consts::FRAC_PI_4; w.pour(Stuff::Water, 9.5 + a.cos() * 0.8, 6.5 + a.sin() * 0.8, 6.); }
+            for k in 0..8 { let a = k as f32 * std::f32::consts::FRAC_PI_4; w.pour(Stuff::Water, 9.5 + a.cosine() * 0.8, 6.5 + a.sine() * 0.8, 6.); }
             let on: Vec<f32> = w.pools.cells.iter().filter(|c| c.stuff == s).map(|c| w.pools.spot(c.at)).map(|p| w.grips(p.0, p.1)).collect();
             assert!(!on.is_empty() && on.iter().any(|g| *g < 1.) == (s == Stuff::Clay), "{s:?}: {on:?}");
         }

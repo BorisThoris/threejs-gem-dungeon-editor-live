@@ -1,5 +1,6 @@
 //! One floor of the dungeon: a tile grid, the rooms on it, the doors between them and what stands inside.
 
+use gem_matter::same::Alike;
 use crate::pack::{pack, pack_enum};
 use crate::tuning::{FLOORS, SPARE_GEMS, toll_for};
 use std::collections::VecDeque;
@@ -328,7 +329,7 @@ impl Floor {
         if let Some(r) = usize::try_from(self.room_at[i]).ok().and_then(|r| self.rooms.get(r)) { return r.biome; }
         let (x, y) = (i as i32 % self.w, i as i32 / self.w);
         if self.is_land() { return crate::land::built(x, y); }
-        self.rooms.iter().min_by_key(|r| { let (dx, dy) = ((r.x - x).max(x - r.x - r.w + 1).max(0), (r.y - y).max(y - r.y - r.h + 1).max(0)); dx * dx + dy * dy }).map_or(Biome::Stone, |r| r.biome)
+        self.rooms.iter().min_by_key(|r| { let (dx, dy) = ((r.x - x).larger(x - r.x - r.w + 1).max(0), (r.y - y).larger(y - r.y - r.h + 1).max(0)); dx * dx + dy * dy }).map_or(Biome::Stone, |r| r.biome)
     }
 
     pub fn ceil_at(&self, x: f32, y: f32) -> f32 { self.ceil[self.idx(x, y)] }
@@ -504,12 +505,12 @@ impl Floor {
         f.nature = crate::nature::Nature::draw(seed, f.depth, f.w, f.h);
         f.spawns.push(Spawn { kind: MobKind::Crown, x: 13.5, y: 12.5, room: 0 });
         for y in 0..14 { for x in 0..17 {
-            if x.min(16 - x) + y.min(13 - y) >= 3 { let i = ((6 + y) * f.w + 5 + x) as usize; f.tiles[i] = Tile::Floor; f.room_at[i] = 0; }
+            if x.smaller(16 - x) + y.smaller(13 - y) >= 3 { let i = ((6 + y) * f.w + 5 + x) as usize; f.tiles[i] = Tile::Floor; f.room_at[i] = 0; }
         } }
         f.wall_up();
         // A bowl under a dome, and the Crown at the bottom of it.
         for y in 0..f.h { for x in 0..f.w {
-            let (i, d) = ((y * f.w + x) as usize, (x - 13).abs().max((y - 12).abs()));
+            let (i, d) = ((y * f.w + x) as usize, (x - 13).abs().larger((y - 12).abs()));
             if f.tiles[i].open() { f.ground[i] = -((7 - d).clamp(0, 2) as f32) * STEP; f.ceil[i] = if d > 6 { 4.5 } else if d > 5 { 5.25 } else { 6. }; }
         } }
         crate::delve::clad(&mut f);

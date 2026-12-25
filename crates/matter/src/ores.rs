@@ -1,5 +1,6 @@
 //! What runs through the rock and comes to its face. Like a `Vein` each hangs on its wall: x is right, y out of it, z up.
 
+use crate::same::Same;
 use crate::palette::*;
 use crate::sdf::*;
 use crate::Figure;
@@ -28,8 +29,8 @@ pub fn build(m: &mut Model, f: Figure) {
             m.turn(mt(IRON, 0.2), Shape::Ring(0.215, 0.032), v(0., 0.06, 1.62), roll(std::f32::consts::FRAC_PI_2).then(pitch(0.)));
             // Cut to a face in front: facets round a flat table, each one tone, or its own light makes one blot of it.
             let cut = mat(GEM).glow(0.5).flat(0.6).pat(|p| {
-                let k = (p.2.atan2(p.0) / std::f32::consts::TAU * 8.).floor().rem_euclid(8.) as usize;
-                if p.0.hypot(p.2) < 0.065 { 1.6 } else { [-0.2, 0.9, 0.3, 1.1, -0.6, -1.7, -1.1, -1.9][k] }
+                let k = (p.2.arctangent2(p.0) / std::f32::consts::TAU * 8.).floor().rem_euclid(8.) as usize;
+                if p.0.hypotenuse(p.2) < 0.065 { 1.6 } else { [-0.2, 0.9, 0.3, 1.1, -0.6, -1.7, -1.1, -1.9][k] }
             });
             m.put(cut, Shape::Crystal(0.14, 0.17, 0.17, 8.), v(0., 0.09, 1.62));
             for (x, z) in [(1., 1.), (-1., 1.), (1., -1.), (-1., -1.)] { m.limb(mt(IRON, 0.4), v(x * 0.17, 0.06, 1.62 + z * 0.17), v(x * 0.095, 0.14, 1.62 + z * 0.12), 0.024, 0.014); }

@@ -1,6 +1,8 @@
 //! What a thing does when it is swung or thrust, out of its shape and what it is made of. Nothing here knows a sword by name:
 //! what is flat and thin has an edge, what narrows has a point, and what has neither lands with its weight.
 
+use crate::same::Same;
+use crate::same::Alike;
 use crate::{Plan, Stuff, V};
 
 /// What a blow is made of. `edge`, `point` and `blunt` are shares and come to 1; `weight` is that of its head against a
@@ -30,11 +32,11 @@ pub fn force(p: &Plan, held: impl Fn(usize) -> Option<Stuff>, thrust: bool) -> O
         let w = stuff.weighs() / Stuff::Iron.weighs() * p.grain * p.grain;
         let q = &mut parts[s.part as usize];
         q.0 += w;
-        for (k, v) in [s.at.0, s.at.1, s.at.2].into_iter().enumerate() { q.1[k] = q.1[k].min(v); q.2[k] = q.2[k].max(v); }
+        for (k, v) in [s.at.0, s.at.1, s.at.2].into_iter().enumerate() { q.1[k] = q.1[k].smaller(v); q.2[k] = q.2[k].larger(v); }
     }
-    let (head, q) = parts.iter().enumerate().max_by(|a, b| a.1.0.total_cmp(&b.1.0).then(b.0.cmp(&a.0))).filter(|q| q.1.0 > 0.)?;
+    let (head, q) = parts.iter().enumerate().max_by(|a, b| a.1.0.against(&b.1.0).then(b.0.cmp(&a.0))).filter(|q| q.1.0 > 0.)?;
     let mut axes: [(f32, usize); 3] = std::array::from_fn(|k| (q.2[k] - q.1[k] + p.grain, k));
-    axes.sort_by(|a, b| a.0.total_cmp(&b.0));
+    axes.sort_by(|a, b| a.0.against(&b.0));
     let [(thin, _), (wide, across), (long, along)] = axes;
     let get = |v: V, k: usize| [v.0, v.1, v.2][k];
     // Flat, it has an edge. Narrower at an end than it is wide, it has a point.
@@ -43,11 +45,11 @@ pub fn force(p: &Plan, held: impl Fn(usize) -> Option<Stuff>, thrust: bool) -> O
         let (mut a, mut b) = (f32::MAX, f32::MIN);
         for (_, s) in p.slots.iter().enumerate().filter(|(i, s)| s.part as usize == head && held(*i).is_some()) {
             let u = (get(s.at, along) - q.1[along]) / long;
-            if if far { u > 0.88 } else { u < 0.12 } { let v = get(s.at, across); (a, b) = (a.min(v), b.max(v)); }
+            if if far { u > 0.88 } else { u < 0.12 } { let v = get(s.at, across); (a, b) = (a.smaller(v), b.larger(v)); }
         }
-        (b - a).max(0.) + p.grain
+        (b - a).larger(0.) + p.grain
     };
-    let tip = ((1. - width(true).min(width(false)) / wide) / 0.4).clamp(0., 1.);
+    let tip = ((1. - width(true).smaller(width(false)) / wide) / 0.4).clamp(0., 1.);
     let (edge, point) = if thrust { ((1. - tip) * flat * 0.5, tip) } else { (flat, (1. - flat) * tip) };
     Some(Force { edge, point, blunt: 1. - edge - point, weight: q.0 * thin / SWORD })
 }
@@ -69,7 +71,7 @@ mod tests {
         assert!(axe.edge > 0.8 && axe.weight > spear.weight, "{axe:?}");
         // A leg off a table has neither edge nor point.
         let p = plan(Figure::Table);
-        let leg = (0..p.parts as u16).filter_map(|k| { let n = p.slots.iter().filter(|s| s.part == k).count(); (60..400).contains(&n).then(|| force(p, |i| (p.slots[i].part == k).then(|| p.slots[i].stuff), false).unwrap()) }).max_by(|a, b| a.blunt.total_cmp(&b.blunt)).unwrap();
+        let leg = (0..p.parts as u16).filter_map(|k| { let n = p.slots.iter().filter(|s| s.part == k).count(); (60..400).contains(&n).then(|| force(p, |i| (p.slots[i].part == k).then(|| p.slots[i].stuff), false).unwrap()) }).max_by(|a, b| a.blunt.against(&b.blunt)).unwrap();
         assert!(leg.blunt > 0.6, "{leg:?}");
         let blunt = sword.dulled(0.5);
         assert!((blunt.edge + blunt.point + blunt.blunt - 1.).abs() < 1e-4 && blunt.heft() > sword.heft());

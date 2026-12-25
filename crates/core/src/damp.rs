@@ -1,6 +1,7 @@
 //! What a stuff does with the water in it. It asks for the stuff and how it is, and never for the thing that is made of it.
 //! A stand-in: the common law of all stuffs takes its place, behind the same questions.
 
+use gem_matter::same::Alike;
 use crate::tuning::damp::*;
 use gem_matter::Stuff;
 
@@ -31,14 +32,14 @@ impl Damp {
     /// What runs out of a cut, and how much of the water in it that is.
     pub fn bleeds(self, s: Stuff) -> Option<(Stuff, f32)> { (lives(s) && !self.dry(s) && !self.frozen()).then(|| (if self.killed(s) { Stuff::Bile } else { Stuff::Sap }, BLEEDS * self.wet)) }
     /// `secs` of fire on it, from 0 to 1: the water goes first. True while there is enough of that to hiss.
-    pub fn heated(&mut self, heat: f32, secs: f32) -> bool { let hiss = self.wet > BURNS; self.wet = (self.wet - STEAMS * heat * secs).max(0.); self.cold = 0.; hiss }
-    pub fn chilled(&mut self, secs: f32) { self.cold = (self.cold + CHILLS * secs).min(1.); }
+    pub fn heated(&mut self, heat: f32, secs: f32) -> bool { let hiss = self.wet > BURNS; self.wet = (self.wet - STEAMS * heat * secs).larger(0.); self.cold = 0.; hiss }
+    pub fn chilled(&mut self, secs: f32) { self.cold = (self.cold + CHILLS * secs).smaller(1.); }
     /// `secs` beside something wetter that it touches: water comes over, and what is in that. Nothing comes from what is drier.
     pub fn draws(self, s: Stuff, from: Damp, secs: f32) -> Damp {
         let mut d = self;
         if !soaks(s) || self.frozen() || from.frozen() || from.wet <= self.wet { return d; }
-        if !self.killed(s) { d.wet += (from.wet - self.wet) * (RISES * secs).min(1.); }
-        d.bad += (from.bad - self.bad).max(0.) * (RISES * 0.6 * secs).min(1.);
+        if !self.killed(s) { d.wet += (from.wet - self.wet) * (RISES * secs).smaller(1.); }
+        d.bad += (from.bad - self.bad).larger(0.) * (RISES * 0.6 * secs).smaller(1.);
         d
     }
     /// `secs` beside what it draws from (none: it is cut off from that).
@@ -49,19 +50,19 @@ impl Damp {
         let drinks = from.filter(|_| !self.killed(s));
         let to = drinks.map_or(0., |f| f.wet);
         if !self.frozen() {
-            d.wet = if to > self.wet { self.wet + (to - self.wet) * (RISES * secs).min(1.) }
-                else if drinks.is_some() { self.wet + (to - self.wet) * (RISES * 0.5 * secs).min(1.) }
+            d.wet = if to > self.wet { self.wet + (to - self.wet) * (RISES * secs).smaller(1.) }
+                else if drinks.is_some() { self.wet + (to - self.wet) * (RISES * 0.5 * secs).smaller(1.) }
                 // What dries does so at an even pace, or it would never be done.
-                else { (self.wet - DRIES * (1.6 - self.wet) * secs).max(0.) };
+                else { (self.wet - DRIES * (1.6 - self.wet) * secs).larger(0.) };
         }
         // Poison seeps on through what it has killed, as long as there is water to carry it. If it did not, the first bit to die
         // would keep the rest alive.
         match from.filter(|f| f.wet > 0.) {
-            Some(f) if f.bad > self.bad => if !self.frozen() { d.bad += (f.bad - self.bad) * (RISES * 0.6 * secs).min(1.); },
+            Some(f) if f.bad > self.bad => if !self.frozen() { d.bad += (f.bad - self.bad) * (RISES * 0.6 * secs).smaller(1.); },
             Some(f) if f.bad >= 0.05 => {}
-            _ => if !self.killed(s) { d.bad = (self.bad - MENDS * secs).max(0.); },
+            _ => if !self.killed(s) { d.bad = (self.bad - MENDS * secs).larger(0.); },
         }
-        d.cold = (self.cold - THAWS * secs).max(0.);
+        d.cold = (self.cold - THAWS * secs).larger(0.);
         d
     }
 }

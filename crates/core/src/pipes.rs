@@ -5,6 +5,7 @@
 //! Of a pipe: `n` is what is in it, as an index into the stuffs, `t` how much of that is left, in full cells, `on` when its valve is shut,
 //! `v` 1 when a hand has opened it all the way, and `state` 1 while it runs.
 
+use gem_matter::same::Alike;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::{DT, noise, pipes::*};
@@ -44,7 +45,7 @@ impl World {
         let beat = self.sim.beat.wrapping_add(i as u32);
         if was == 0 || beat.is_multiple_of(SOUNDS) { self.events.push(Event { kind: Ev::Pour, x, y, h: 1., n: of as usize as f32, cells: (RUNS * SOUNDS as f32 * DT) as u64, mob: None }); }
         if !beat.is_multiple_of(LETS) { return; }
-        let much = (RUNS * LETS as f32 * DT).min(self.floor.things[i].t);
+        let much = (RUNS * LETS as f32 * DT).smaller(self.floor.things[i].t);
         self.floor.things[i].t -= much;
         self.pour(of, x, y, much);
     }

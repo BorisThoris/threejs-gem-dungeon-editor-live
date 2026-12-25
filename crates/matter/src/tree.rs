@@ -4,6 +4,8 @@
 //!
 //! No crown is a shape. It is what the boughs reached.
 
+use crate::same::Same;
+use crate::same::Alike;
 use crate::grow::*;
 use crate::grain::Blueprint;
 use crate::palette::Ramp;
@@ -76,7 +78,7 @@ impl Laying {
     /// To the nearest of these that has a hand free; `spare`: that many it must keep.
     fn hang(&mut self, i: usize, on: std::ops::Range<usize>, spare: usize) -> bool {
         let p = self.laid[i].at;
-        let best = on.filter(|j| *j != i && self.held[*j] as usize + spare < HOLDS).map(|j| { let d = self.laid[j].at - p; (d.dot(d), j) }).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let best = on.filter(|j| *j != i && self.held[*j] as usize + spare < HOLDS).map(|j| { let d = self.laid[j].at - p; (d.dot(d), j) }).min_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
         best.is_some_and(|b| self.tie(i, b.1))
     }
 }
@@ -91,7 +93,7 @@ impl Laying {
         for i in 0..self.laid.len() {
             if seen[i] || self.held[i] as usize >= HOLDS { continue; }
             let p = self.laid[i].at;
-            let best = (0..self.laid.len()).filter(|j| seen[*j] && (self.held[*j] as usize) < HOLDS).map(|j| { let d = self.laid[j].at - p; (d.dot(d), j) }).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let best = (0..self.laid.len()).filter(|j| seen[*j] && (self.held[*j] as usize) < HOLDS).map(|j| { let d = self.laid[j].at - p; (d.dot(d), j) }).min_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
             if best.is_some_and(|b| self.tie(i, b.1)) { flood(&self.near, &mut seen, i); }
         }
     }
@@ -123,7 +125,7 @@ pub(crate) fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>
         let mut last = rows[n.from as usize].1.clone();
         // The last of the wood inside it, or of what it stands on.
         let mut heart = if fork { 0..0 } else { hearts[n.from as usize].clone() };
-        let steps = ((long / (s * ROW)) + 0.5).max(1.) as usize;
+        let steps = ((long / (s * ROW)) + 0.5).larger(1.) as usize;
         for k in 0..steps {
             let u = (k as f32 + 1.) / steps as f32;
             let mid = f.at + along * u;
@@ -131,7 +133,7 @@ pub(crate) fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>
             let run = f.run + long * u;
             // Inside what it grew out of there is nothing of it to be seen.
             if fork && long * u < f.r * 0.8 { continue; }
-            let up = 1. - run / bark.high.max(1e-3);
+            let up = 1. - run / bark.high.larger(1e-3);
             let flare = if n.bough == 0 && up > 0. { up * up } else { 0. };
             r *= 1. + bark.flare * 0.45 * flare;
             let begin = l.laid.len();
@@ -140,7 +142,7 @@ pub(crate) fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>
                 let rgb = shade(bark.twig, 0.1 + 0.3 * hash(seed ^ (i * 7 + k) as u32));
                 l.put(Laid { at: mid, normal: (v(0., 0., 1.) - to * to.2).norm(), node: i as u32, rgb, stuff: Stuff::Wood, big, thin: true, zone: zone(n), core: false });
             } else {
-                let many = ((std::f32::consts::TAU * r / s) + 0.5).max(3.) as usize;
+                let many = ((std::f32::consts::TAU * r / s) + 0.5).larger(3.) as usize;
                 let shift = if (k + i) % 2 == 0 { 0.5 } else { 0. };
                 for j in 0..many {
                     let a = (j as f32 + shift) / many as f32;
@@ -178,8 +180,8 @@ pub(crate) fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>
                 let (wide, first) = (s * HEART_GAP, l.laid.len());
                 let mut outer = ring.clone();
                 for m in 0..(inside / wide + 1.) as usize {
-                    let rr = (inside - m as f32 * wide).max(0.);
-                    let many = if rr < wide * 0.4 { 1 } else { ((std::f32::consts::TAU * rr / wide) + 0.5).max(3.) as usize };
+                    let rr = (inside - m as f32 * wide).larger(0.);
+                    let many = if rr < wide * 0.4 { 1 } else { ((std::f32::consts::TAU * rr / wide) + 0.5).larger(3.) as usize };
                     let begin = l.laid.len();
                     for j in 0..many {
                         let (c, z) = turns((j as f32 + 0.5 * (m % 2) as f32) / many as f32);
@@ -242,7 +244,7 @@ fn leaf(seed: u32, nodes: &[Node], l: &mut Laying, rings: &[std::ops::Range<usiz
             // Fine and many at the rim of a spray, where they are seen against the sky; few and coarse in its heart.
             let rim = far + b.2 * b.2 > 0.3;
             let needles = q.big < 1.;
-            let (each, big) = if rim { (each + each / 3, q.big.min(1.)) } else { (each.div_ceil(2), if needles { q.big } else { q.big + 0.25 }) };
+            let (each, big) = if rim { (each + each / 3, q.big.smaller(1.)) } else { (each.div_ceil(2), if needles { q.big } else { q.big + 0.25 }) };
             for _ in 0..each {
                 let o = dice.ball();
                 let p = at + v(o.0, o.1, o.2 * 0.55 + q.hang * 0.6 * (o.0 * o.0 + o.1 * o.1)) * q.tuft;
@@ -250,7 +252,7 @@ fn leaf(seed: u32, nodes: &[Node], l: &mut Laying, rings: &[std::ops::Range<usiz
                 // A needle points away from its twig and on along it, a leaf lies to the light.
                 let normal = if needles { (out * 0.7 + b * 0.8 + o * 0.8 + v(0., 0., 0.15)).norm() } else { (lean + o * 0.5 + dice.ball() * 0.35).norm() };
                 let j = l.put(Laid { at: p, normal, node: i as u32, rgb: [0; 3], stuff: Stuff::Leaf, big, thin: true, zone: Zone::Loose, core: false });
-                own.push(((p.2 - mid.2) / wide.max(0.05), tone));
+                own.push(((p.2 - mid.2) / wide.larger(0.05), tone));
                 if let Some(c) = cell(p) { thick[c] += 1.; }
                 // The first of a tuft hangs on the twig, or, if that is full, on what hangs there; the rest on those before.
                 if j == begin { if !l.hang(j, rings[i].clone(), 0) { let a = rings[i].start; let mut k = l.near[a][0] as usize; let mut tries = 0; while !l.tie(j, k) { k = l.near[k][tries % HOLDS] as usize; if k == NOBODY as usize { k = l.near[a][tries % HOLDS] as usize; } tries += 1; if tries > 64 { let end = j; l.hang(j, 0..end, 0); break; } } } }
@@ -263,7 +265,7 @@ fn leaf(seed: u32, nodes: &[Node], l: &mut Laying, rings: &[std::ops::Range<usiz
     let ways = [(v(0., 0., 1.), 0.34), (v(0.7, 0., 0.7), 0.13), (v(-0.7, 0., 0.7), 0.13), (v(0., 0.7, 0.7), 0.2), (v(0., -0.7, 0.7), 0.1), (v(0.9, 0.4, 0.1), 0.05), (v(-0.9, 0.4, 0.1), 0.05)];
     let lit = |p: V| ways.iter().map(|(w, much)| { let in_way: f32 = (1..9).filter_map(|k| cell(p + *w * (k as f32 * CELL))).map(|c| thick[c]).sum(); much / (1. + in_way / most) }).sum::<f32>();
     // The wood in among them stands in the same shade, or it shines out of the crown in scraps.
-    for g in l.laid[..first].iter_mut().filter(|g| !g.core) { let k = 0.38 + 0.62 * lit(g.at).min(1.); g.rgb = g.rgb.map(|c| (c as f32 * k) as u8); }
+    for g in l.laid[..first].iter_mut().filter(|g| !g.core) { let k = 0.38 + 0.62 * lit(g.at).smaller(1.); g.rgb = g.rgb.map(|c| (c as f32 * k) as u8); }
     for j in first..l.laid.len() {
         let light = lit(l.laid[j].at);
         let (high, tone) = own[j - first];
@@ -339,7 +341,7 @@ fn pine(seed: u32) -> Tree {
 }
 fn birch(seed: u32) -> Tree {
     let o = [Order { many: 26, long: (0.31, 0.07), down: (0.12, 0.05, 0.03), round: (0.38, 0.05), bends: (-0.09, 0.07), from: 0.32, ring: 1, flat: 0. }, Order { many: 8, long: (0.75, 0.2), down: (0.2, 0.2, 0.03), round: (0.38, 0.05), bends: (-1.5, 0.05), from: 0.25, ring: 1, flat: 0. }];
-    let mut s = habit(seed, 6.8, 0.15, v(0.12, 0.06, 0.), |u| 0.5 + 0.6 * (4. * u * (1. - u)).max(0.) - 0.3 * u, &o);
+    let mut s = habit(seed, 6.8, 0.15, v(0.12, 0.06, 0.), |u| 0.5 + 0.6 * (4. * u * (1. - u)).larger(0.) - 0.3 * u, &o);
     s.thicken(0.0105);
     let q = Leaves { ramp: BIRCH_LEAF, apart: 0.2, wide: (0.1, 0.17), flat: 1.5, tufts: 3, each: 7, tuft: 0.1, hang: -0.6, big: 1., on: 5 };
     lay(seed, s, BIRCH, Some(q))
@@ -393,7 +395,7 @@ pub(crate) async fn blueprint(f: Figure) -> Option<Blueprint> {
     let mut rest: Vec<V> = vec![V::default()];
     for n in nodes { if part(n.bough) == rest.len() { rest.push(nodes[n.from as usize].at); } }
     let slots: Vec<Slot> = t.laid.iter().map(|g| { let k = part(nodes[g.node as usize].bough); Slot { part: k as u16, at: g.at - rest[k], normal: g.normal, rgb: g.rgb, stuff: g.stuff, glow: 0, zone: g.zone, worn: false, over: g.zone, core: g.core, big: g.big, thin: g.thin } }).collect();
-    let size = t.laid.iter().fold((0f32, 0f32), |a, g| (a.0.max(g.at.0 * g.at.0 + g.at.1 * g.at.1), a.1.max(g.at.2)));
+    let size = t.laid.iter().fold((0f32, 0f32), |a, g| (a.0.larger(g.at.0 * g.at.0 + g.at.1 * g.at.1), a.1.larger(g.at.2)));
     let sections = nodes.iter().map(|n| Section { towards: if n.from == NONE { NOBODY } else { n.from as u16 }, axis: if n.from == NONE { v(0., 0., 1.) } else { (n.at - nodes[n.from as usize].at).norm() }, part: part(n.bough) as u16 }).collect();
     let thin = crate::thin::mixed(&slots.iter().map(|s| (!s.core).then_some(s.part)).collect::<Vec<_>>());
     Some(Blueprint { plan: Plan { slots, parts: rest.len(), size: (size.0.sqrt() * 2., size.1), grain: FINE, flame: None, near: t.near, of: t.laid.iter().map(|g| g.node as u16).collect(), sections, thin }, rest })
@@ -421,7 +423,7 @@ mod tests {
             let p = plan(f);
             let n = p.slots.len();
             assert!((if f == Figure::Bush { 1000..4000 } else { 6000..30_000 }).contains(&n) && p.parts <= PARTS + 1, "{f:?}: {n} grains in {} parts", p.parts);
-            assert!(p.slots.iter().all(|s| s.at.0.abs().max(s.at.1.abs()).max(s.at.2.abs()) < 8.), "{f:?}");
+            assert!(p.slots.iter().all(|s| s.at.0.abs().larger(s.at.1.abs()).larger(s.at.2.abs()) < 8.), "{f:?}");
             for (i, near) in p.near.iter().enumerate() { for j in near.iter().filter(|j| **j != NOBODY) { assert!(p.near[*j as usize].contains(&(i as u16)), "{f:?}: {i} holds {j}"); } }
             let mut seen = vec![false; n];
             let mut todo = vec![0]; seen[0] = true;

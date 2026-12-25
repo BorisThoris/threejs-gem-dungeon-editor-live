@@ -7,6 +7,8 @@
 //! crate, is a dam: the next look finds the water another way. What is dry by its number is dry to everybody, since all of them
 //! ask `World::stream_deep` or `World::wades`.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::land::{SKY, Soil};
 use crate::map::*;
 use crate::state::*;
@@ -124,11 +126,11 @@ pub fn course(f: &Floor, s: &Spring, dam: &[f32]) -> Vec<Reach> {
             }
             if drunk { break; }
             edge.retain(|e| been.get(&e.1).is_none_or(|k| *k < first));
-            let Some(k) = (0..edge.len()).min_by(|a, b| edge[*a].0.total_cmp(&edge[*b].0)) else { break };
+            let Some(k) = (0..edge.len()).min_by(|a, b| edge[*a].0.against(&edge[*b].0)) else { break };
             let (h, spot, by, bed) = edge.swap_remove(k);
             if h < level - LEVEL && !been.contains_key(&spot) { next = Some((spot, bed, by)); break; }
             if h > low + DEEPEST || out.len() - first >= POOL { break; }
-            level = level.max(h);
+            level = level.larger(h);
             new = (spot, bed);
         }
         let n = out.len() - first;
@@ -156,7 +158,7 @@ pub fn course(f: &Floor, s: &Spring, dam: &[f32]) -> Vec<Reach> {
         let at = out.len();
         let (a, b) = (out[by].at as usize, spot.0);
         (out[by].to, out[by].dir) = (Some(at as u32), ((b % w) as f32 - (a % w) as f32, (b / w) as f32 - (a / w) as f32));
-        out[by].speed = (RUNS + STEEP * (level - h)).min(FASTEST);
+        out[by].speed = (RUNS + STEEP * (level - h)).smaller(FASTEST);
         from = (spot, h);
     }
     // What has been drowned on the way is there twice, and only the last of them is true.
@@ -172,13 +174,13 @@ pub fn course(f: &Floor, s: &Spring, dam: &[f32]) -> Vec<Reach> {
     for k in 0..out.len() {
         let r = out[k];
         if r.pool { continue; }
-        let down = round(&by, f, r.at).filter(|b| out[*b].z < r.z - LEVEL * 0.5).min_by(|a, b| out[*a].z.total_cmp(&out[*b].z).then(a.cmp(b)));
+        let down = round(&by, f, r.at).filter(|b| out[*b].z < r.z - LEVEL * 0.5).min_by(|a, b| out[*a].z.against(&out[*b].z).then(a.cmp(b)));
         if let Some(b) = down { let (dx, dy) = apart(&r, &out[b], w); (out[k].to, out[k].dir) = (Some(b as u32), (dx as f32, dy as f32)); }
     }
     out
 }
 /// Which reach is where: a tile, and whether on top.
-type Where = std::collections::HashMap<(u32, bool), usize>;
+type Where = gem_matter::same::Found<(u32, bool), usize>;
 fn beside(all: &[Reach]) -> Where { all.iter().enumerate().map(|(k, r)| ((r.at, r.top), k)).collect() }
 /// Every reach in the four tiles beside one, on the ground and on top.
 fn round<'a>(by: &'a Where, f: &Floor, at: u32) -> impl Iterator<Item = usize> + 'a {
@@ -208,7 +210,7 @@ fn widen(f: &Floor, s: &Spring, dam: &[f32], out: &mut Vec<Reach>, been: &mut st
 }
 
 /// How far out water lands that goes over an edge at a walk and falls this far.
-fn throw(drop: f32) -> f32 { (0.22 + 0.27 * drop.max(0.).sqrt()).min(0.85) }
+fn throw(drop: f32) -> f32 { (0.22 + 0.27 * drop.larger(0.).sqrt()).smaller(0.85) }
 
 /// Where nothing taller than grass takes root: in running water and hard by it, and further round where it comes down.
 pub(crate) fn washed(f: &Floor) -> Vec<bool> {
@@ -219,8 +221,8 @@ pub(crate) fn washed(f: &Floor) -> Vec<bool> {
         let down = falls(f, &all);
         for (i, wet) in out.iter_mut().enumerate() {
             let (x, y) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
-            let near = |r: &Reach| { let at = r.at as i32; ((at % f.w) as f32 + 0.5 - x).abs().max(((at / f.w) as f32 + 0.5 - y).abs()) < 1.1 };
-            *wet |= all.iter().any(near) || down.iter().any(|l| { let (a, b) = l.lands(); l.drop() > VEILS && (a + l.dir.0 * 2. - x).hypot(b + l.dir.1 * 2. - y) < 4.5 });
+            let near = |r: &Reach| { let at = r.at as i32; ((at % f.w) as f32 + 0.5 - x).abs().larger(((at / f.w) as f32 + 0.5 - y).abs()) < 1.1 };
+            *wet |= all.iter().any(near) || down.iter().any(|l| { let (a, b) = l.lands(); l.drop() > VEILS && (a + l.dir.0 * 2. - x).hypotenuse(b + l.dir.1 * 2. - y) < 4.5 });
         }
     }
     out
@@ -233,7 +235,7 @@ fn falls(f: &Floor, reaches: &[Reach]) -> Vec<Fall> {
         if r.dir == (0., 0.) { continue; }
         let (x, y) = (r.at as i32 % f.w + r.dir.0 as i32, r.at as i32 / f.w + r.dir.1 as i32);
         let i = (y * f.w + x) as u32;
-        let Some(b) = [false, true].iter().filter_map(|top| by.get(&(i, *top)).map(|k| &reaches[*k])).filter(|b| b.z < r.z - FALLS).max_by(|a, b| a.z.total_cmp(&b.z)) else { continue };
+        let Some(b) = [false, true].iter().filter_map(|top| by.get(&(i, *top)).map(|k| &reaches[*k])).filter(|b| b.z < r.z - FALLS).max_by(|a, b| a.z.against(&b.z)) else { continue };
         let (cx, cy) = (r.at as i32 % f.w, r.at as i32 / f.w);
         let fall = Fall { x: cx as f32 + 0.5 + r.dir.0 * 0.5, y: cy as f32 + 0.5 + r.dir.1 * 0.5, dir: r.dir, lip: r.z, foot: b.z, throw: throw(r.z - b.z), much: (r.z - r.bed) * r.speed };
         if !out.contains(&fall) { out.push(fall); }
@@ -343,9 +345,9 @@ impl Floor {
             let mut best = None;
             for p in bed.windows(2) {
                 let (d, v) = ((p[1].0 - p[0].0, p[1].1 - p[0].1), (x as f32 - p[0].0, y as f32 - p[0].1));
-                let len = d.0.hypot(d.1);
+                let len = d.0.hypotenuse(d.1);
                 let k = ((v.0 * d.0 + v.1 * d.1) / (len * len)).clamp(0., 1.);
-                let off = (v.0 - d.0 * k).hypot(v.1 - d.1 * k);
+                let off = (v.0 - d.0 * k).hypotenuse(v.1 - d.1 * k);
                 if off < 0.75 { best = Some(along + len * k); }
                 along += len;
             }
@@ -354,8 +356,8 @@ impl Floor {
         for y in 0..h { for x in 0..w {
             let i = (y * w + x) as usize;
             if x == 0 || y == 0 || x == w - 1 || y == h - 1 { (f.tiles[i], f.flags[i], f.ground[i], f.ceil[i]) = (Tile::Void, SOLID, crate::land::SEA, crate::land::SEA); continue; }
-            let pool = ((x as f32 - 12.5) / 3.6).hypot((y as f32 - 12.4) / 2.7);
-            let rim = (x.min(w - 1 - x) as f32 - 1.).min((h - 1 - y) as f32 - 1.);
+            let pool = ((x as f32 - 12.5) / 3.6).hypotenuse((y as f32 - 12.4) / 2.7);
+            let rim = (x.smaller(w - 1 - x) as f32 - 1.).smaller((h - 1 - y) as f32 - 1.);
             let brook = bank(x, y);
             let cliff = y < 10;
             if cliff || rim < 1.6 + 1.4 * rough(x, y) && brook.is_none() {
@@ -367,7 +369,7 @@ impl Floor {
                 continue;
             }
             (f.tiles[i], f.room_at[i]) = (Tile::Floor, 0);
-            let up = 0.06 + 0.045 * ((pool - 1.2).max(0.) * 3.).min(4.) + 0.08 * rough(x, y);
+            let up = 0.06 + 0.045 * ((pool - 1.2).larger(0.) * 3.).smaller(4.) + 0.08 * rough(x, y);
             f.ground[i] = if pool < 1. { -0.35 - 0.3 * (1. - pool) } else if let Some(d) = brook { -0.1 - 0.045 * d } else { up };
             f.soil[i] = if pool < 1.35 || brook.is_some() { Soil::Shore } else { Soil::Meadow };
         } }

@@ -2,6 +2,7 @@
 //! and hang again wherever a wall will bear them. What pulls at a bow that was hung by hand is a wire that is laid in its row: a chain
 //! goes from that to the latch, and whatever goes through the wire sets the bow off, whoever it is.
 
+use gem_matter::same::Same;
 use crate::machines::SLACK;
 use crate::map::*;
 use crate::state::*;
@@ -89,13 +90,13 @@ impl World {
             let (o, d) = (t.out(), (x - t.x, y - t.y));
             let along = d.0 * o.0 + d.1 * o.1;
             (along > 0.5 && along < ROW && (d.0 * o.1 - d.1 * o.0).abs() < 0.5 && crate::nav::clear(&self.floor, t.x.floor() + 0.5, t.y.floor() + 0.5, x, y, true)).then_some((along, t.id))
-        }).min_by(|a, b| a.0.total_cmp(&b.0));
+        }).min_by(|a, b| a.0.against(&b.0));
         bow.is_some_and(|(_, b)| self.chain_to(i, b))
     }
     /// A wire that is chained to a bow. Somebody in it pulls at that, and is not held: all the spring there is goes into the latch.
     pub(crate) fn wire_step(&mut self, i: usize) {
         let (x, y, was) = { let t = &self.floor.things[i]; (t.x, t.y, t.state) };
-        let near = |a: f32, b: f32| (a - x).hypot(b - y) < 0.5;
+        let near = |a: f32, b: f32| (a - x).hypotenuse(b - y) < 0.5;
         let me = near(self.player.x, self.player.y) && self.level_with(x, y);
         let theirs = self.mobs.iter().any(|m| m.grounded() && !crate::appetite::small(m.kind) && near(m.x, m.y) && self.mob_treads(m, x, y));
         self.floor.things[i].state = (me || theirs) as u8;

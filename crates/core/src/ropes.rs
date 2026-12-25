@@ -5,6 +5,8 @@
 //! Of a length of rope: `n` is its lamp, `t` how high over the ground it is, `v` 1 if it goes up and not along, and 2 if it is the short one before the wall. Of a cleat: `on` when
 //! nothing is made fast to it any more.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::Body;
 use crate::map::*;
 use crate::state::*;
@@ -52,22 +54,22 @@ impl World {
             let blade = l.kind == ThingKind::Pendulum;
             let (from, room, roof) = (if blade { let e = crate::blades::edge(l); (e.0, e.1) } else { (l.x, l.y) }, l.room, if blade { f.ceil_at(l.x, l.y) } else { l.t });
             // It comes down the wall as far out as the cleat has it.
-            let to = (foot.0 + face.cos() * OUT, foot.1 + face.sin() * OUT);
+            let to = (foot.0 + face.cosine() * OUT, foot.1 + face.sine() * OUT);
             // Over the middle of the tile before it, or it would go through the corner of a wall beside it.
             let knee = (foot.0.floor() + 0.5, foot.1.floor() + 0.5);
             let (dx, dy) = (knee.0 - from.0, knee.1 - from.1);
-            let far = dx.hypot(dy);
-            let n = far.ceil().max(1.);
+            let far = dx.hypotenuse(dy);
+            let n = far.ceil().larger(1.);
             let at = |k: f32| (from.0 + dx * k, from.1 + dy * k);
             // Straight, and so as high as the lowest roof on its way lets it be.
             let floor = f.ground_at(to.0, to.1);
-            let high = (0..=(n as i32 * 4)).map(|k| at(k as f32 / (n * 4.))).map(|p| f.ceil_at(p.0, p.1)).fold(roof, f32::min) - UNDER_ROOF;
-            let high = high.max(floor + CLEAT_TOP);
+            let high = (0..=(n as i32 * 4)).map(|k| at(k as f32 / (n * 4.))).map(|p| f.ceil_at(p.0, p.1)).fold(roof, Alike::smaller) - UNDER_ROOF;
+            let high = high.larger(floor + CLEAT_TOP);
             for k in 0..n as i32 {
                 let p = at((k as f32 + 0.5) / n);
                 let ground = self.floor.ground_at(p.0, p.1);
                 let t = self.floor.add_thing(ThingKind::Rope, p.0, p.1, room);
-                (t.n, t.t, t.face, t.v) = (lamp as i32, high - ground, dy.atan2(dx), 0);
+                (t.n, t.t, t.face, t.v) = (lamp as i32, high - ground, dy.arctangent2(dx), 0);
             }
             let last = ((knee.0 + to.0) * 0.5, (knee.1 + to.1) * 0.5);
             let ground = self.floor.ground_at(last.0, last.1);
@@ -78,7 +80,7 @@ impl World {
             let up = high - floor - CLEAT_TOP;
             for k in 0..up.ceil() as i32 {
                 let t = self.floor.add_thing(ThingKind::Rope, to.0, to.1, room);
-                (t.n, t.t, t.face, t.v) = (lamp as i32, high - floor - 0.5 - k as f32 * ((up - 1.).max(0.) / (up.ceil() - 1.).max(1.)), face, 1);
+                (t.n, t.t, t.face, t.v) = (lamp as i32, high - floor - 0.5 - k as f32 * ((up - 1.).larger(0.) / (up.ceil() - 1.).larger(1.)), face, 1);
             }
             for r in self.floor.things.iter().filter(|r| r.kind == ThingKind::Rope && r.n == lamp as i32) { self.building.rests.push(Rest { load: Load::Hangs(lamp), on: On::Thing(r.id) }); }
         }
@@ -112,19 +114,19 @@ impl World {
     /// The length of rope that somebody looks at along `face`, and how far off it is. It hangs over everybody's head: whoever does not look up
     /// never touches it.
     pub(crate) fn rope_ahead(&self, face: f32, reach: f32, near: f32) -> Option<(usize, f32)> {
-        let ((s, c), (up, flat)) = (face.sin_cos(), self.sim.pitch.sin_cos());
+        let ((s, c), (up, flat)) = (face.sine_cosine(), self.sim.pitch.sine_cosine());
         let (eye, dir) = (V(self.player.x, self.player.y, self.floor.ground_at(self.player.x, self.player.y) + EYE_H - 0.1), V(c * flat, s * flat, up));
         self.floor.things.iter().filter(|t| t.kind == ThingKind::Rope && !t.gone).filter_map(|t| {
             let mid = V(t.x, t.y, self.floor.ground_at(t.x, t.y) + t.t);
-            let way = if t.v == 1 { V(0., 0., 1.) } else { V(t.face.cos(), t.face.sin(), 0.) };
+            let way = if t.v == 1 { V(0., 0., 1.) } else { V(t.face.cosine(), t.face.sine(), 0.) };
             // Where the line of sight and the rope come nearest to one another.
             let (w, b) = (eye - mid, dir.dot(way));
-            let (d, e, det) = (dir.dot(w), way.dot(w), (1. - b * b).max(1e-4));
+            let (d, e, det) = (dir.dot(w), way.dot(w), (1. - b * b).larger(1e-4));
             let half = if t.v == 2 { SHORT } else { 0.5 };
             let k = ((e - b * d) / det).clamp(-half, half);
             let far = (way * k - w).dot(dir);
             (far > 0. && far < reach && (eye + dir * far - (mid + way * k)).len() < near).then_some((t.id, far))
-        }).min_by(|a, b| a.1.total_cmp(&b.1))
+        }).min_by(|a, b| a.1.against(&b.1))
     }
     /// What a blast tears.
     pub(crate) fn ropes_blown(&mut self, x: f32, y: f32, r: f32) {

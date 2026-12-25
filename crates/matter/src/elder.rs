@@ -1,6 +1,8 @@
 //! The elder trees: a handful on the whole land, older than anything else on it. Each is one body like any other tree, only so big
 //! that one walks in among its roots. Its foot is put together out of shapes, its crown is grown (`grow`, `tree`). In the cracks of the bark lives what shines (`Stuff::Glimmer`).
 
+use crate::same::Same;
+use crate::same::Alike;
 use crate::slow::breath;
 use crate::Figure;
 use crate::palette::*;
@@ -19,23 +21,23 @@ const CAP: Ramp = &[0x1d3a40, 0x2f6b68, 0x60bea8, 0x9de8cf, 0xe8fff0];
 /// How the bark of one shines, in its cracks.
 const LIGHT: [u8; 3] = [186, 240, 132];
 
-fn polar(a: f32, r: f32, z: f32) -> V { v(a.cos() * r, a.sin() * r, z) }
+fn polar(a: f32, r: f32, z: f32) -> V { v(a.cosine() * r, a.sine() * r, z) }
 /// Which elder a figure is, if it is one.
 pub fn is(f: Figure) -> bool { matches!(f, Figure::ElderBroad) }
 
 /// Bark in long ropes that wind about each other, dark between them.
-fn ropes(p: V, n: f32) -> f32 { (p.1.atan2(p.0) * n + (p.2 * 1.9).sin() * 1.1 + (p.2 * 5.1).sin() * 0.3).sin() }
-fn trunk_bark(p: V) -> f32 { let k = ropes(p, 11.); if k > 0.62 { 0.9 } else if k < -0.55 { -1.5 } else { ((p.2 * 23.).sin() * 0.35).round() * 0.6 } }
+fn ropes(p: V, n: f32) -> f32 { (p.1.arctangent2(p.0) * n + (p.2 * 1.9).sine() * 1.1 + (p.2 * 5.1).sine() * 0.3).sine() }
+fn trunk_bark(p: V) -> f32 { let k = ropes(p, 11.); if k > 0.62 { 0.9 } else if k < -0.55 { -1.5 } else { ((p.2 * 23.).sine() * 0.35).round() * 0.6 } }
 fn root_bark(p: V) -> f32 { let k = ropes(p, 5.); if k > 0.6 { 0.8 } else if k < -0.6 { -1.2 } else { 0. } }
 /// Only down in the cracks, and not in all of them, nor all the way.
-fn cracked(p: V) -> bool { ropes(p, 11.) < -0.95 && ((p.1.atan2(p.0) * 3.).sin() + (p.2 * 1.3 + p.0 * 2.).sin()) > 0.75 && (p.2 * 7. + p.0 * 9.).sin() > -0.6 }
-fn root_cracked(p: V) -> bool { ropes(p, 5.) < -0.97 && (p.2 * 2.7 + p.0 * 3.).sin() > 0.6 && (p.2 * 11.).sin() > -0.4 }
+fn cracked(p: V) -> bool { ropes(p, 11.) < -0.95 && ((p.1.arctangent2(p.0) * 3.).sine() + (p.2 * 1.3 + p.0 * 2.).sine()) > 0.75 && (p.2 * 7. + p.0 * 9.).sine() > -0.6 }
+fn root_cracked(p: V) -> bool { ropes(p, 5.) < -0.97 && (p.2 * 2.7 + p.0 * 3.).sine() > 0.6 && (p.2 * 11.).sine() > -0.4 }
 /// A drop of it here and there in what hangs.
-fn beaded(p: V) -> bool { (p.2 * 31.).sin() > 0.93 && (p.2 * 3.7).sin() > 0.4 }
+fn beaded(p: V) -> bool { (p.2 * 31.).sine() > 0.93 && (p.2 * 3.7).sine() > 0.4 }
 static VEINS: Seam = Seam { runs: cracked, rgb: LIGHT, stuff: Stuff::Glimmer, glow: 190 };
 static ROOT_VEINS: Seam = Seam { runs: root_cracked, rgb: LIGHT, stuff: Stuff::Glimmer, glow: 170 };
 static BEADS: Seam = Seam { runs: beaded, rgb: LIGHT, stuff: Stuff::Glimmer, glow: 150 };
-fn lined(p: V) -> bool { (p.2 * 9. + p.0 * 6.).sin() * (p.1 * 14. + p.2 * 5.).sin() > 0.72 }
+fn lined(p: V) -> bool { (p.2 * 9. + p.0 * 6.).sine() * (p.1 * 14. + p.2 * 5.).sine() > 0.72 }
 static LINING: Seam = Seam { runs: lined, rgb: LIGHT, stuff: Stuff::Glimmer, glow: 200 };
 /// What one of them is like.
 struct Shape { /// Of the trunk at the waist.
@@ -102,7 +104,7 @@ pub(crate) async fn blueprint(f: Figure) -> Blueprint {
     let all: Vec<V> = slots.iter().map(|s| s.at + rest[s.part as usize]).collect();
     let reach = |near: &mut Vec<[u16; 6]>, i: usize, on: std::ops::Range<usize>, most: f32| {
         if free(near, i).is_none() { return; }
-        let best = on.filter(|j| slots[*j].stuff == Stuff::Wood && free(near, *j).is_some()).map(|j| { let d = all[j] - all[i]; (d.dot(d), j) }).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let best = on.filter(|j| slots[*j].stuff == Stuff::Wood && free(near, *j).is_some()).map(|j| { let d = all[j] - all[i]; (d.dot(d), j) }).min_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
         if let Some((_, j)) = best.filter(|b| b.0 < most * most) { tie(near, i, j); }
     };
     let stem: Vec<usize> = (n..all.len()).filter(|i| slots[*i].part == 1 && slots[*i].stuff == Stuff::Wood && (3.3..3.9).contains(&all[*i].2)).step_by(2).collect();
@@ -115,7 +117,7 @@ pub(crate) async fn blueprint(f: Figure) -> Blueprint {
     for i in tops { reach(&mut near, i, n..all.len(), 1.); }
     breath().await;
     whole(&mut near, &all);
-    let size = all.iter().fold((0f32, 0f32), |a, p| (a.0.max(p.0.hypot(p.1)), a.1.max(p.2)));
+    let size = all.iter().fold((0f32, 0f32), |a, p| (a.0.larger(p.0.hypotenuse(p.1)), a.1.larger(p.2)));
     let thin = crate::thin::mixed(&slots.iter().map(|s| (!s.core).then_some(s.part)).collect::<Vec<_>>());
     Blueprint { plan: Plan { slots, parts: rest.len(), size: (size.0 * 2., size.1), grain, flame: None, near, of: vec![], sections: vec![], thin }, rest }
 }
@@ -127,7 +129,7 @@ fn whole(near: &mut [[u16; 6]], at: &[V]) {
     flood(near, &mut seen, 0);
     for i in 0..at.len() {
         if seen[i] || near[i][5] != NOBODY { continue; }
-        let best = (0..at.len()).filter(|j| seen[*j] && near[*j][5] == NOBODY).map(|j| { let d = at[j] - at[i]; (d.dot(d), j) }).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let best = (0..at.len()).filter(|j| seen[*j] && near[*j][5] == NOBODY).map(|j| { let d = at[j] - at[i]; (d.dot(d), j) }).min_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
         let Some((_, j)) = best else { return };
         for (a, b) in [(i, j), (j, i)] { let k = near[a].iter().position(|o| *o == NOBODY).unwrap(); near[a][k] = b as u16; }
         flood(near, &mut seen, i);
@@ -164,13 +166,13 @@ pub fn build(m: &mut Model, f: Figure) {
     let moss = mt(HANGS, 0.2).of(Stuff::Creeper).seam(&BEADS).thin().big(1.2);
     m.on(Zone::Loose);
     let mut last: Vec<V> = vec![];
-    for (n, at) in bones(f).nodes.iter().enumerate().filter(|(_, n)| (0.05..0.34).contains(&n.r) && n.at.2 < 7.4 && n.at.0.hypot(n.at.1) > 1.5).map(|(i, n)| (i, n.at - v(0., 0., n.r * 0.6))) {
+    for (n, at) in bones(f).nodes.iter().enumerate().filter(|(_, n)| (0.05..0.34).contains(&n.r) && n.at.2 < 7.4 && n.at.0.hypotenuse(n.at.1) > 1.5).map(|(i, n)| (i, n.at - v(0., 0., n.r * 0.6))) {
         if last.len() >= STRANDS || last.iter().any(|o| (*o - at).len() < 0.85) { continue; }
         last.push(at);
         for k in 0..4 {
             let i = n * 4 + k;
             let from = at + v((some(i, 60) - 0.5) * 0.5, (some(i, 61) - 0.5) * 0.5, 0.05);
-            let long = (0.5 + 1.7 * some(i, 64) * some(n, 65)).min(from.2 - 2.1);
+            let long = (0.5 + 1.7 * some(i, 64) * some(n, 65)).smaller(from.2 - 2.1);
             let to = from + v((some(i, 62) - 0.5) * 0.14, (some(i, 63) - 0.5) * 0.14, -long);
             if k == 0 { m.limb(moss, from, to, 0.05, 0.02); } else { m.join_limb(0., moss, from, to, 0.05, 0.02); }
         }

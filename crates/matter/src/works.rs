@@ -1,5 +1,6 @@
 //! What stands in rooms that are made of something. As in `props`: x is right, y towards the viewer, z up.
 
+use crate::same::Same;
 use crate::foes::SHADE;
 use crate::palette::*;
 use crate::sdf::*;
@@ -8,8 +9,8 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// Dressed blocks: a dark line between courses, and between stones in a course.
 fn courses(p: V) -> f32 { let row = (p.2 * 5.).floor(); if (p.2 * 5.).fract() < 0.14 || ((p.0 + p.1) * 3. + row * 0.5).rem_euclid(1.) < 0.10 { -1.6 } else { hash2(row as i32, ((p.0 + p.1) * 3. + row * 0.5).floor() as i32, 8) * 1.1 - 0.5 } }
-fn staves(p: V) -> f32 { let a = p.1.atan2(p.0) * 14. / TAU; if (a - a.round()).abs() > 0.40 { -1.1 } else { hash2(a.round() as i32, 0, 9) * 0.6 - 0.3 } }
-fn polar(a: f32, r: f32, z: f32) -> V { v(a.cos() * r, a.sin() * r, z) }
+fn staves(p: V) -> f32 { let a = p.1.arctangent2(p.0) * 14. / TAU; if (a - a.round()).abs() > 0.40 { -1.1 } else { hash2(a.round() as i32, 0, 9) * 0.6 - 0.3 } }
+fn polar(a: f32, r: f32, z: f32) -> V { v(a.cosine() * r, a.sine() * r, z) }
 
 pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     use Figure::*;
@@ -21,14 +22,14 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             m.put(iron, Shape::Cone(0.20, 0.31, 0.20), v(0., 0., 0.22)).join(0.04, iron, Shape::Cone(0.10, 0.20, 0.13), v(0., 0.22, 0.32)).cut(SHADE, Shape::Cone(0.17, 0.28, 0.18), v(0., 0., 0.27)).join(0., iron.up(0.8), Shape::Cyl(0.215, 0.03, 0.01), v(0., 0., 0.03));
             for k in [-1., 1.] { m.limb(iron.up(0.7), v(0.30 * k, 0., 0.40), v(0.16 * k, -0.06, 0.68), 0.017, 0.017); }
             m.limb(iron.up(0.7), v(-0.16, -0.06, 0.68), v(0.16, -0.06, 0.68), 0.024, 0.024);
-            if m.lit { for i in 0..13u32 { let a = i as f32 * 2.4; m.put(mt(BLACK, 1.1 + 0.5 * (i % 3) as f32).spec(1.6), Shape::Rock(v(0.085, 0.075, 0.065), i + 5), v(a.cos() * 0.019 * i as f32, a.sin() * 0.017 * i as f32, 0.45 - 0.006 * i as f32)); } }
+            if m.lit { for i in 0..13u32 { let a = i as f32 * 2.4; m.put(mt(BLACK, 1.1 + 0.5 * (i % 3) as f32).spec(1.6), Shape::Rock(v(0.085, 0.075, 0.065), i + 5), v(a.cosine() * 0.019 * i as f32, a.sine() * 0.017 * i as f32, 0.45 - 0.006 * i as f32)); } }
         }
         // Its back to a wall: a hearth of blocks under a hood, and a lip the slag runs out over.
         Forge => {
             let stone = mat(STONE).up(-0.6).pat(courses);
             let hot = if m.lit { mat(FIRE).up(-0.2).glow(1.) } else { mt(BLACK, 1.5) };
             m.put(stone, block(0.48, 0.40, 0.34, 0.02), v(0., -0.06, 0.34)).join(0., stone.up(0.8), block(0.50, 0.42, 0.045, 0.02), v(0., -0.06, 0.70)).cut(SHADE, block(0.32, 0.26, 0.12, 0.02), v(0., 0., 0.72));
-            for i in 0..11u32 { let a = i as f32 * 2.4; m.put(if i % 4 == 3 { mt(BLACK, 1.6) } else { hot }, Shape::Rock(v(0.10, 0.09, 0.07), i), v(a.cos() * 0.022 * i as f32, a.sin() * 0.018 * i as f32, 0.68)); }
+            for i in 0..11u32 { let a = i as f32 * 2.4; m.put(if i % 4 == 3 { mt(BLACK, 1.6) } else { hot }, Shape::Rock(v(0.10, 0.09, 0.07), i), v(a.cosine() * 0.022 * i as f32, a.sine() * 0.018 * i as f32, 0.68)); }
             for x in [-0.42, 0.42] { m.put(stone.up(-0.2), block(0.07, 0.10, 0.42, 0.01), v(x, -0.36, 1.12)); }
             m.put(PLATE.up(-0.2), Shape::Cone(0.52, 0.20, 0.26), v(0., -0.22, 1.72)).join(0., PLATE.up(-0.7), Shape::Cyl(0.19, 0.34, 0.01), v(0., -0.22, 2.24)).join(0., PLATE.up(0.8), Shape::Ring(0.52, 0.030), v(0., -0.22, 1.46));
             m.put(PLATE.up(0.4), block(0.13, 0.12, 0.05, 0.01), v(0., 0.42, 0.60)).cut(hot, block(0.075, 0.2, 0.06, 0.), v(0., 0.42, 0.66));
@@ -49,7 +50,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             m.put(stone.up(0.4), block(0.48, 0.27, 0.06, 0.02), v(0., 0., 0.60));
             for (x, z) in [(0.3, Zone::ArmL), (0., Zone::Torso), (-0.3, Zone::ArmR)] {
                 m.on(z).put(mat(STONE).up(-0.9).of(Stuff::Ash), Shape::Rock(v(0.12, 0.12, 0.09), 3 + z as u32), v(x, 0.02, 0.70));
-                for i in 0..5u32 { let a = i as f32 * 2.5; m.put(mat(STONE).up(-1.1).of(Stuff::Ash), Shape::Rock(v(0.04, 0.035, 0.03), i), v(x + a.cos() * 0.10, 0.02 + a.sin() * 0.12, 0.68)); }
+                for i in 0..5u32 { let a = i as f32 * 2.5; m.put(mat(STONE).up(-1.1).of(Stuff::Ash), Shape::Rock(v(0.04, 0.035, 0.03), i), v(x + a.cosine() * 0.10, 0.02 + a.sine() * 0.12, 0.68)); }
             }
             m.on(Zone::Torso);
         }
@@ -94,7 +95,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         }
         // Three bags of it, grown together, lit from inside.
         Sac => {
-            let skin = |up: f32, glow: f32| mt(MOSS, up).spec(1.).glow(glow).pat(|p| if ((p.0 * 9.).sin() + (p.1 * 11. + p.2 * 5.).sin() + (p.2 * 8.).cos()).abs() < 0.22 { -1.5 } else { 0. });
+            let skin = |up: f32, glow: f32| mt(MOSS, up).spec(1.).glow(glow).pat(|p| if ((p.0 * 9.).sine() + (p.1 * 11. + p.2 * 5.).sine() + (p.2 * 8.).cosine()).abs() < 0.22 { -1.5 } else { 0. });
             m.put(skin(0.4, 0.5), ball(0.30, 0.28, 0.36), v(-0.05, 0., 0.36)).join(0.06, skin(0.7, 0.6), ball(0.21, 0.20, 0.24), v(0.24, 0.10, 0.24)).join(0.06, skin(0.1, 0.45), ball(0.19, 0.18, 0.20), v(-0.20, 0.22, 0.20)).join(0.04, skin(-0.4, 0.3), Shape::Cyl(0.36, 0.03, 0.02), v(0., 0.04, 0.03));
             for i in 0..7 { let a = i as f32 * TAU / 7. + 0.3; m.limb(mt(MOSS, -1.), polar(a, 0.24, 0.08), polar(a + 0.15, 0.47, 0.015), 0.04, 0.012); }
             for (x, y, z) in [(-0.05, 0.27, 0.46), (0.06, 0.26, 0.38), (-0.15, 0.22, 0.52), (0.29, 0.29, 0.28), (0.20, 0.29, 0.20), (-0.22, 0.39, 0.23)] { m.dot(v(x, y, z), v(0., 1., 0.3), 0xc2ee50, 1.).wide(2); }
@@ -106,7 +107,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
 /// A pale bag on a short stalk, veined, and stretched thin when it is about to go.
 pub fn sporecap(m: &mut Model, act: Act, t: f32) {
     let k = if act == Act::Open { t } else { 0. };
-    let skin = mt(RED, 0.9).spec(0.6).glow(0.25 + 0.5 * k).pat(|p| if (p.0 * 13.).sin() * (p.1 * 13. + p.2 * 7.).sin() > 0.55 { 1.6 } else { 0. }).of(Stuff::Fungus);
+    let skin = mt(RED, 0.9).spec(0.6).glow(0.25 + 0.5 * k).pat(|p| if (p.0 * 13.).sine() * (p.1 * 13. + p.2 * 7.).sine() > 0.55 { 1.6 } else { 0. }).of(Stuff::Fungus);
     let fat = 1. + 0.28 * k;
     m.limb(mt(BONE, -0.7), V::default(), v(0.02, 0., 0.20), 0.10, 0.075);
     m.join(0.03, skin, ball(0.25 * fat, 0.25 * fat, 0.21 * fat), v(0.02, 0., 0.24 + 0.16 * fat));

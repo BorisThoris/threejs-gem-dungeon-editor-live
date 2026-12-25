@@ -9,6 +9,8 @@
 //! `Sky::lying` is how deep it lies all over: what counts on floors below, where the clock goes on, and what a save has. When
 //! the land is opened the cells are laid by it.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::state::*;
 use crate::ether::Grain;
 use crate::tuning::{DT, season::BELOW, sky::{COVERS, FILLS, MELTS, PUDDLES}, snow::*, wet::{CELLS, DROP}};
@@ -58,7 +60,7 @@ impl Snow {
     /// So much more in a cell, or as much of it as there is room for: says how much that was.
     pub(crate) fn takes(&mut self, c: usize, much: u32) -> u32 {
         let f = self.cells[c];
-        let more = much.min(255 - f.deep as u32);
+        let more = much.smaller(255 - f.deep as u32);
         self.set(c, Flakes { deep: f.deep + more as u8, ..f });
         more
     }
@@ -79,13 +81,13 @@ impl Snow {
     /// Whether there is any, or the water of any, anywhere.
     pub fn lies(&self) -> bool { self.all > 0 || self.wet > 0 || !self.roofs.all.is_empty() || !self.loads.is_empty() }
     /// How far out of the wind a cell is: 1 for a middling one, more in a hollow.
-    pub(crate) fn shelter(&self, c: usize) -> f32 { self.lee.get(c).map_or(1., |l| *l as f32 / 100.).max(0.3) }
+    pub(crate) fn shelter(&self, c: usize) -> f32 { self.lee.get(c).map_or(1., |l| *l as f32 / 100.).larger(0.3) }
     /// A foot comes down there.
     pub(crate) fn trodden(&mut self, x: f32, y: f32) {
         let Some(c) = self.cell(x, y).filter(|c| *c < self.cells.len()) else { return };
         let f = self.cells[c];
         if f.deep == 0 { return; }
-        let packed = (f.packed as f32 + PRESSES).min(TRODDEN).max(f.packed as f32) as u8;
+        let packed = (f.packed as f32 + PRESSES).smaller(TRODDEN).larger(f.packed as f32) as u8;
         let sinks = SINKS * (1. - f.packed as f32 / 255.);
         self.set(c, Flakes { deep: (f.deep as f32 * (1. - sinks)) as u8, packed, ..f });
     }
@@ -101,19 +103,19 @@ pub(crate) fn after(f: Flakes, warm: f32, falls: f32, rains: f32, lee: f32, secs
     if falls > 0. && warm < STAYS {
         let new = falls * secs * FULL / COVERS * lee;
         // Fresh snow lies loose on whatever there was.
-        packed *= deep / (deep + new).max(0.01);
+        packed *= deep / (deep + new).larger(0.01);
         deep += new;
     }
     if deep > 0. && (warm > 0. || rains > 0.) {
-        let thin = 1. + DARK * (1. - deep / THIN).max(0.);
-        let goes = ((warm.max(0.) * MELTS + rains * 0.01) * FULL * secs * thin * (1. - HOLDS * packed / 255.)).min(deep);
+        let thin = 1. + DARK * (1. - deep / THIN).larger(0.);
+        let goes = ((warm.larger(0.) * MELTS + rains * 0.01) * FULL * secs * thin * (1. - HOLDS * packed / 255.)).smaller(deep);
         deep -= goes;
         wet += goes * GIVES;
     }
     if warm < 0. && wet > 0. {
-        let sets = (-warm * SETS * secs).min(wet);
+        let sets = (-warm * SETS * secs).smaller(wet);
         wet -= sets;
-        if deep > 0. { packed += ((GLAZE + 55.) - packed).max(0.) * (sets / HARD).min(1.); }
+        if deep > 0. { packed += ((GLAZE + 55.) - packed).larger(0.) * (sets / HARD).smaller(1.); }
     } else { wet -= 255. * secs / DRINKS; }
     if deep < 0.5 { packed = 0.; }
     Flakes { deep: whole(deep, dice), wet: whole(wet, dice), packed: whole(packed, dice) }
@@ -155,7 +157,7 @@ impl World {
     /// So deep all over, by where it stays and how much of it has gone since `peak`.
     fn snow_as(&mut self, lying: f32) {
         let s = &mut self.snow;
-        s.peak = if lying > 0. { s.peak.max(lying) } else { 0. };
+        s.peak = if lying > 0. { s.peak.larger(lying) } else { 0. };
         let (peak, want) = (s.peak * FULL, lying as f64 * FULL as f64 * s.open as f64);
         // What has gone since is as much everywhere, to begin with, so the thin places are bare first.
         let mut like = [0u32; 256];
@@ -172,19 +174,19 @@ impl World {
             let (x, y) = self.pools.spot(c as u32);
             let i = self.floor.idx(x, y);
             let way = way.get(i).copied().unwrap_or(false);
-            let mut deep = (peak * l as f32 / 100. - a).max(0.) * if way { WAYS } else { 1. };
+            let mut deep = (peak * l as f32 / 100. - a).larger(0.) * if way { WAYS } else { 1. };
             // A way is trodden out where little lies, and the ground under it is warm or wet as it would be.
-            if way { deep = (deep - 12.).max(0.); }
+            if way { deep = (deep - 12.).larger(0.); }
             if self.snow_floats(x, y) || self.sky.hearth(x, y) > 0.1 { deep = 0.; }
             let gone = peak > 0. && a > 1.;
-            let f = Flakes { deep: whole(deep, 0.5), wet: if gone && self.sky.warm > 0. { whole(255. * soaked.max(0.3) * (1. - deep / 200.).max(0.), 0.5) } else { 0 }, packed: if way && deep > 0. { TRODDEN as u8 } else if gone { 40 } else { 0 } };
+            let f = Flakes { deep: whole(deep, 0.5), wet: if gone && self.sky.warm > 0. { whole(255. * soaked.larger(0.3) * (1. - deep / 200.).larger(0.), 0.5) } else { 0 }, packed: if way && deep > 0. { TRODDEN as u8 } else if gone { 40 } else { 0 } };
             self.snow.set(c, f);
         }
     }
     /// Snow does not lie on what runs.
     fn snow_floats(&self, x: f32, y: f32) -> bool { match self.pools.at(x, y) { Some((s, _)) => s.row().warmth.melts.is_none() && gem_matter::bank::rests(s).is_none(), None => self.watery(x, y) } }
     /// How deep it lies at a point, 0 to 1.
-    pub fn snow_at(&self, x: f32, y: f32) -> f32 { (self.snow.at(x, y).deep as f32 / FULL).min(1.) }
+    pub fn snow_at(&self, x: f32, y: f32) -> f32 { (self.snow.at(x, y).deep as f32 / FULL).smaller(1.) }
     /// How wet with melt the ground, or what lies on it, is there, 0 to 1. What rain has done is `Sky::soaked`.
     pub fn melt_at(&self, x: f32, y: f32) -> f32 { self.snow.at(x, y).wet as f32 / 255. }
     /// Ice under a foot there: it was water, or snow that melted and set.
@@ -218,9 +220,9 @@ impl World {
         self.snow_on_things(turn, secs);
         self.roofs_step(turn, secs);
         self.loads_step(turn, secs);
-        let lying = (self.snow.all as f32 / FULL / self.snow.open as f32).min(1.);
+        let lying = (self.snow.all as f32 / FULL / self.snow.open as f32).smaller(1.);
         self.sky.lying = lying;
-        self.snow.peak = self.snow.peak.max(lying);
+        self.snow.peak = self.snow.peak.larger(lying);
     }
     /// What has melted and found no room in the ground comes to the hollows that rain fills too: to the more of them the more of
     /// the land is wet. The snow that lay in one is water with it.
@@ -235,7 +237,7 @@ impl World {
             let Some(at) = self.sky.hollow(share).filter(|_| self.snow.runs > 0.) else { return };
             let (x, y) = self.pools.spot(at);
             let has = match self.pools.at(x, y) { None => 0., Some((Stuff::Water, d)) => d, Some(_) => continue };
-            let more = (stands - has).min(stands * 0.2).min(self.snow.runs);
+            let more = (stands - has).smaller(stands * 0.2).smaller(self.snow.runs);
             if more <= 0. || !self.pools.put(at, Stuff::Water, has + more) { continue; }
             self.pools.run.came(Stuff::Water, more);
             self.snow.runs += self.snow.cells[at as usize].deep as f32 / CRUMB * DROP - more;
@@ -250,7 +252,7 @@ impl World {
         let (mut taken, mut from, mut rim) = (0u32, vec![], vec![]);
         for j in -n..=n { for i in -n..=n {
             let (cx, cy) = (x + i as f32 / CELLS as f32, y + j as f32 / CELLS as f32);
-            let far = (cx - x).hypot(cy - y) / r;
+            let far = (cx - x).hypotenuse(cy - y) / r;
             let Some(c) = self.snow.cell(cx, cy).filter(|c| far <= 1.4 && self.snow.lee[*c] > 0) else { continue };
             // Not through a wall, nor off the top of one.
             if !self.floor.tile(cx, cy).open() || !crate::nav::clear(&self.floor, x, y, cx, cy, false) { continue; }
@@ -262,14 +264,14 @@ impl World {
             taken += goes as u32;
             from.push(c);
         } }
-        let crumbs = (taken / CRUMB as u32).min(FLUNG);
+        let crumbs = (taken / CRUMB as u32).smaller(FLUNG);
         for k in 0..crumbs {
             let c = from[k as usize * from.len() / crumbs as usize];
             let ((cx, cy), a, b) = (self.pools.spot(c as u32), whim(c, k as usize), whim(c, k as usize + 977));
             // Outwards, and from the middle anywhere.
-            let way = if (cx - x).hypot(cy - y) < 0.15 { a * std::f32::consts::TAU } else { (cy - y).atan2(cx - x) + (a - 0.5) * 0.9 };
+            let way = if (cx - x).hypotenuse(cy - y) < 0.15 { a * std::f32::consts::TAU } else { (cy - y).arctangent2(cx - x) + (a - 0.5) * 0.9 };
             let v = speed * (0.3 + 0.7 * b);
-            self.free(Grain::dust(cx, cy, self.snow_at(cx, cy) * HIGH + 0.03, (way.cos() * v * 0.6, way.sin() * v * 0.6, v), Stuff::Ice, WHITE));
+            self.free(Grain::dust(cx, cy, self.snow_at(cx, cy) * HIGH + 0.03, (way.cosine() * v * 0.6, way.sine() * v * 0.6, v), Stuff::Ice, WHITE));
         }
         self.snow_heaps(&rim, taken - crumbs * CRUMB as u32);
     }
@@ -287,7 +289,7 @@ impl World {
         let open = |w: &World, c: usize| { let (x, y) = w.pools.spot(c as u32); w.floor.tile(x, y).open() };
         let (here, (x, y)) = (open(self, c), (c as i32 % self.snow.w, c as i32 / self.snow.w));
         for r in 1..=ROLLS {
-            for (a, b) in (-r..=r).flat_map(|b| (-r..=r).map(move |a| (a, b))).filter(|(a, b)| a.abs().max(b.abs()) == r) {
+            for (a, b) in (-r..=r).flat_map(|b| (-r..=r).map(move |a| (a, b))).filter(|(a, b)| a.abs().larger(b.abs()) == r) {
                 if much == 0 { return; }
                 if x + a < 0 || y + b < 0 || x + a >= self.snow.w || y + b >= self.snow.h { continue; }
                 let to = ((y + b) * self.snow.w + x + a) as usize;
@@ -311,7 +313,7 @@ impl World {
         if !self.sky.on || self.sky.lying <= 0. && self.snow.caps.is_empty() || !self.sky.over(self.floor.idx(x, y)) || self.sky.hearth(x, y) > 0.1 { return 0.; }
         let near = |c: &&Cap| { let t = &self.floor.things[c.thing]; (t.x - x).abs() < 0.3 && (t.y - y).abs() < 0.3 };
         // Of two in one place the later one stands there.
-        self.snow.caps.iter().filter(near).max_by_key(|c| c.thing).map_or(self.sky.lying, |c| c.on.deep as f32 / FULL).min(1.)
+        self.snow.caps.iter().filter(near).max_by_key(|c| c.thing).map_or(self.sky.lying, |c| c.on.deep as f32 / FULL).smaller(1.)
     }
     fn cap_is(&mut self, i: usize, on: Flakes) { match self.snow.caps.iter_mut().find(|c| c.thing == i) { Some(c) => c.on = on, None => self.snow.caps.push(Cap { thing: i, on }) } }
     /// It has none, though there be some all round: it is new there, or it has burnt down and this is what is left of it.
@@ -327,7 +329,7 @@ impl World {
     /// By the law of the ground, and only for what has not what all have: what a fire warms, what was struck, what came later.
     fn snow_on_things(&mut self, turn: usize, secs: f32) {
         let n = self.floor.things.len();
-        for i in self.snow.known.min(n)..n { if !self.floor.things[i].gone { self.snow_bared(i); } }
+        for i in self.snow.known.smaller(n)..n { if !self.floor.things[i].gone { self.snow_bared(i); } }
         self.snow.known = n;
         let (round, mut i) = (turn / SHARE, turn % SHARE);
         while i < n {
@@ -360,19 +362,19 @@ impl World {
         let mut under = vec![];
         for j in -n..=n { for i in -n..=n {
             let (cx, cy) = (x + i as f32 / CELLS as f32, y + j as f32 / CELLS as f32);
-            if (cx - x).hypot(cy - y) <= r.max(0.3) && let Some(c) = self.snow.cell(cx, cy).filter(|c| self.snow.lee[*c] > 0) { under.push(c); }
+            if (cx - x).hypotenuse(cy - y) <= r.larger(0.3) && let Some(c) = self.snow.cell(cx, cy).filter(|c| self.snow.lee[*c] > 0) { under.push(c); }
         } }
         if under.is_empty() { return; }
         // Of a crown not every place has a bough with a level top.
         let taken = (goes as f32 * under.len() as f32 * if top > low { BOUGHS } else { 1. }) as u32;
-        let crumbs = (taken / CRUMB as u32).min(FLUNG);
+        let crumbs = (taken / CRUMB as u32).smaller(FLUNG);
         for k in 0..crumbs {
             let c = under[k as usize * under.len() / crumbs as usize];
             let ((cx, cy), a, b) = (self.pools.spot(c as u32), whim(c, k as usize), whim(c, k as usize + 977));
             // Over rock it does not fly: it lies on top of that at once.
             if !self.floor.tile(cx, cy).open() { self.snow_heaps(&[c], CRUMB as u32); continue; }
-            let way = (cy - y).atan2(cx - x) + (a - 0.5);
-            self.free(Grain::dust(cx, cy, low + (top - low) * b + 0.05, (way.cos() * SHAKEN * a, way.sin() * SHAKEN * a, SHAKEN * b), Stuff::Ice, WHITE));
+            let way = (cy - y).arctangent2(cx - x) + (a - 0.5);
+            self.free(Grain::dust(cx, cy, low + (top - low) * b + 0.05, (way.cosine() * SHAKEN * a, way.sine() * SHAKEN * a, SHAKEN * b), Stuff::Ice, WHITE));
         }
         self.snow_heaps(&under, taken - crumbs * CRUMB as u32);
     }
@@ -392,7 +394,7 @@ impl World {
         let n = (r * CELLS as f32).ceil() as i32;
         for j in -n..=n { for i in -n..=n {
             let (cx, cy) = (x + i as f32 / CELLS as f32, y + j as f32 / CELLS as f32);
-            if (cx - x).hypot(cy - y) > r { continue; }
+            if (cx - x).hypotenuse(cy - y) > r { continue; }
             let Some(c) = self.snow.cell(cx, cy) else { continue };
             let f = self.snow.cells[c];
             if f.wet > 0 { let to = after(f, crate::tuning::heat::FROST, 0., 0., 0., secs, whim(c, self.sim.beat as usize)); self.snow.set(c, to); }
@@ -400,7 +402,7 @@ impl World {
     }
     /// So wet and so deep all over, and so deep as it once was. For trying things in.
     pub fn lab_snow(&mut self, soaked: f32, lying: f32, once: f32) {
-        (self.sky.soaked, self.sky.lying, self.snow.peak) = (soaked, lying, once.max(lying));
+        (self.sky.soaked, self.sky.lying, self.snow.peak) = (soaked, lying, once.larger(lying));
         if self.snow.open == 0 { return; }
         for c in 0..self.snow.cells.len() { self.snow.set(c, Flakes::default()); }
         self.snow_as(lying);

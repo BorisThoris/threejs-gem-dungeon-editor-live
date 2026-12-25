@@ -1,6 +1,7 @@
 //! Parts that machines are put together from: what is pulled, what pulls, and what holds until it is let go. As in `props`: x is
 //! right, y towards the viewer, z up. What hangs on a wall stays off the floor, or it would be taken to stand on it.
 
+use crate::same::Same;
 use crate::palette::*;
 use crate::sdf::*;
 use crate::{Act, Figure, Zone};
@@ -101,7 +102,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             const UP: f32 = 1.95;
             m.put(PLATE.up(-0.2), block(0.07, 0.025, 0.12, 0.01), v(0., 0.02, UP)).limb(PLATE.up(0.3), v(0., 0.03, UP + 0.05), v(0., 0.24, UP + 0.05), 0.024, 0.02);
             m.limb(PLATE.up(0.8), v(0.09, 0.05, UP + 0.02), v(0.09, 0.05, 0.13), 0.02, 0.02).limb(PLATE.up(0.8), v(0.09, 0.05, UP + 0.02), v(0., 0.20, UP + 0.06), 0.02, 0.02).put(STEEL, Shape::Ring(0.035, 0.018), v(0.09, 0.06, 0.13));
-            m.within(v(0., 0.20, UP + 0.03), roll(0.7 * (open * 14.).sin() * open), |m| {
+            m.within(v(0., 0.20, UP + 0.03), roll(0.7 * (open * 14.).sine() * open), |m| {
                 m.on(Zone::Heart).put(BRASS, Shape::Cone(0.10, 0.05, 0.075), v(0., 0., -0.10)).put(BRASS.up(0.6), Shape::Ring(0.10, 0.018), v(0., 0., -0.17));
                 m.on(Zone::Held).limb(PLATE.up(-0.5), v(0., 0., -0.16), v(0., 0., -0.25), 0.022, 0.022).put(PLATE.up(-0.5), ball(0.042, 0.042, 0.042), v(0., 0., -0.26));
             });

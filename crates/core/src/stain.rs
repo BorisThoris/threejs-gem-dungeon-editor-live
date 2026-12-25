@@ -2,6 +2,8 @@
 //! so that one can go without taking another with it. Nothing is kept for a body that none of it has happened to. It decides
 //! nothing: how brittle iron is and how hot is in its `Skin`. What it looks like is in `gem_matter::looks`.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::{Body, Skin, parts};
 use crate::map::ThingKind;
 use crate::state::*;
@@ -63,7 +65,7 @@ impl Body {
             for j in p.near[from].into_iter().filter(|j| *j != NONE).map(|j| j as usize) {
                 if j == i || self.skin[j].stuff.looks().eaten.is_none() { continue; }
                 let was = self.stain(j);
-                self.stain_with(j, Stain { eaten: was.eaten.saturating_add(by).min(GNAWED_MOST), ..was });
+                self.stain_with(j, Stain { eaten: was.eaten.saturating_add(by).smaller(GNAWED_MOST), ..was });
             }
         }
     }
@@ -72,7 +74,7 @@ impl Body {
         for i in 0..self.skin.len() {
             if !self.skin[i].held || !self.skin[i].stuff.looks().rusts { continue; }
             let was = self.stain(i);
-            self.stain_with(i, Stain { rust: was.rust.saturating_add(by).min(RUST_MOST), ..was });
+            self.stain_with(i, Stain { rust: was.rust.saturating_add(by).smaller(RUST_MOST), ..was });
         }
     }
     /// The frost on it goes, so much of it.
@@ -137,7 +139,7 @@ impl World {
             if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
             on(&mut m.body);
         }
-        let near: Vec<usize> = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && t.kind != ThingKind::Pillar && crate::props::stance(t).is_some() && (t.x - at.0).hypot(t.y - at.1) < 3.).map(|t| t.0).collect();
+        let near: Vec<usize> = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && t.kind != ThingKind::Pillar && crate::props::stance(t).is_some() && (t.x - at.0).hypotenuse(t.y - at.1) < 3.).map(|t| t.0).collect();
         for i in near { let mut q = self.unprop(i); on(&mut q.body); self.props.push(q); }
         for l in &mut self.lost { on(&mut l.body); }
         matches!(what, "Frost" | "Char" | "Rust" | "Eaten" | "Brittle")
