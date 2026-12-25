@@ -336,9 +336,9 @@ fn put(q: &Part, p: V) -> V { let (o, a, b, c) = (q.at, q.turn.0, q.turn.1, q.tu
 fn less(a: V, b: V) -> V { V(a.0 - b.0, a.1 - b.1, a.2 - b.2) }
 #[inline(always)]
 fn dot(a: V, b: V) -> f32 { a.0 * b.0 + a.1 * b.1 + a.2 * b.2 }
-/// A number that sorts as `d` does, and then by place.
+/// A number that sorts as `d` does, and then by place. What is no number comes last: which sign one has is up to the processor.
 #[inline(always)]
-fn rank(d: f32, i: usize) -> u64 { let b = d.to_bits() as i32; let b = b ^ ((b >> 31) as u32 >> 1) as i32; ((b as u32 ^ 0x8000_0000) as u64) << 32 | i as u64 }
+fn rank(d: f32, i: usize) -> u64 { let b = if d.is_nan() { i32::MAX } else { d.to_bits() as i32 }; let b = b ^ ((b >> 31) as u32 >> 1) as i32; ((b as u32 ^ 0x8000_0000) as u64) << 32 | i as u64 }
 
 /// What a free grain is about.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -1531,6 +1531,14 @@ mod tests {
     use super::*;
     /// The colour a place is seen in, whatever else is on it.
     fn seen(b: &Body, p: &Plan, i: usize) -> [u8; 3] { b.seen(&p.slots[i], i) }
+    /// A PC makes what is no number with a sign and a phone without: one cut that place first and the other last.
+    #[test]
+    fn what_is_no_number_is_cut_last_on_every_machine() {
+        let d = [2., f32::from_bits(0xffc0_0000), -1., f32::INFINITY, f32::from_bits(0x7fc0_0000), 0., f32::NEG_INFINITY];
+        let mut l: Vec<usize> = (0..d.len()).collect();
+        l.sort_by_key(|i| rank(d[*i], *i));
+        assert_eq!(l, [6, 2, 5, 0, 3, 1, 4]);
+    }
     /// Frost was painted over whatever was there, and the blueprint's own colour put back after it: burnt wood came out of the
     /// cold as good as new, and a bound edge as iron.
     #[test]
