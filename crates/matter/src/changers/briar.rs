@@ -1,17 +1,18 @@
 //! A knot of old wood that has never let go of the floor: a stump twisted out of three stems, with a red bud alight in the
 //! split of it, something like a head on a crooked neck, and two long stems of thorns that are never quite still.
 
+use crate::same::Same;
 use crate::palette::*;
 use crate::sdf::*;
 use crate::{Act, Stuff, Zone};
 use std::f32::consts::TAU;
 
 /// Grey-brown, and furrowed along the grain.
-const BARK: Mat = mt(WOOD, -1.3).of(Stuff::Wood).pat(|p| { let a = p.1.atan2(p.0); 0.7 * (a * 5. + 2. * (p.2 * 7.).sin()).sin() - 0.2 });
+const BARK: Mat = mt(WOOD, -1.3).of(Stuff::Wood).pat(|p| { let a = p.1.arctangent2(p.0); 0.7 * (a * 5. + 2. * (p.2 * 7.).sine()).sine() - 0.2 });
 const PALE: Mat = mt(WOOD, 0.3).of(Stuff::Wood);
 const DEEP: Mat = mat(BLACK).of(Stuff::Wood);
 /// Live stems: green, and lighter at the thorns.
-const STEM: Mat = mt(MOSS, -1.1).of(Stuff::Creeper).pat(|p| 0.35 * (p.2 * 26.).sin());
+const STEM: Mat = mt(MOSS, -1.1).of(Stuff::Creeper).pat(|p| 0.35 * (p.2 * 26.).sine());
 const LEAF: Mat = mt(MOSS, -0.6).of(Stuff::Creeper);
 const THORN: Mat = mt(BONE, -0.9).of(Stuff::Wood);
 /// What shines in it.
@@ -32,13 +33,13 @@ const CURLED: Bend = ([1.0, 0.1, -0.9, -1.9, -2.9, -3.8], 1.1);
 fn between(a: &Bend, b: &Bend, k: f32) -> Bend { (std::array::from_fn(|i| a.0[i] + (b.0[i] - a.0[i]) * k), a.1 + (b.1 - a.1) * k) }
 
 pub fn build(m: &mut Model, act: Act, t: f32) {
-    let (s, c) = (t * TAU).sin_cos();
+    let (s, c) = (t * TAU).sine_cosine();
     // How each stem lies, how the trunk leans (forward, and to the side), and how far the neck is up.
-    let still = |i: usize| { let u = t * TAU + i as f32 * 2.1; let mut b = HANGS; for (k, a) in b.0.iter_mut().enumerate() { *a += (0.05 + 0.05 * k as f32) * (u - 0.7 * k as f32).sin(); } b.1 += 0.14 * (u * 1. + 0.8).cos(); b };
+    let still = |i: usize| { let u = t * TAU + i as f32 * 2.1; let mut b = HANGS; for (k, a) in b.0.iter_mut().enumerate() { *a += (0.05 + 0.05 * k as f32) * (u - 0.7 * k as f32).sine(); } b.1 += 0.14 * (u * 1. + 0.8).cosine(); b };
     let (stems, lean, side, up): ([Bend; 2], f32, f32, f32) = match act {
         Act::Attack => {
             // Slowly back, and held there; then all of it at once.
-            let (back, out, home) = (smooth(0., 0.36, t), smooth(0.42, 0.5, t).powi(2), smooth(0.66, 1., t));
+            let (back, out, home) = (smooth(0., 0.36, t), smooth(0.42, 0.5, t).raised(2), smooth(0.66, 1., t));
             let of = |i: usize| { let b = between(&HANGS, &BACK, back); let b = between(&b, &LASHES, out); between(&b, &still(i), home) };
             ([of(0), of(1)], (-0.22 * back + 0.52 * out) * (1. - home), 0., 1.)
         }
@@ -51,7 +52,7 @@ pub fn build(m: &mut Model, act: Act, t: f32) {
     m.on(Zone::Torso);
     // Roots over the floor, each its own way.
     for (k, (a, far, r)) in [(0.35f32, 0.66, 0.115), (1.35, 0.60, 0.10), (2.30, 0.68, 0.12), (3.25, 0.58, 0.10), (4.20, 0.70, 0.11), (5.35, 0.62, 0.105)].into_iter().enumerate() {
-        let (sn, cs) = a.sin_cos();
+        let (sn, cs) = a.sine_cosine();
         let bow = if k % 2 == 0 { 0.10 } else { -0.10 };
         let knee = v(cs * far * 0.55 - sn * bow, sn * far * 0.55 + cs * bow, 0.10);
         m.limb(BARK.up(-0.4), v(cs * 0.12, sn * 0.12, 0.26), knee, 0.13, r).join_limb(0.03, BARK.up(-0.6), knee, v(cs * far, sn * far, 0.02), r, 0.035);
@@ -61,7 +62,7 @@ pub fn build(m: &mut Model, act: Act, t: f32) {
     m.within(v(0., 0., 0.30), pitch(lean).then(roll(side)), |m| {
         // Three stems grown round each other, and the split between them.
         for (k, a) in [0.95f32, 3.1, 5.33].into_iter().enumerate() {
-            let at = |u: f32| { let b = a + 1.1 * u; v(b.cos() * (0.17 - 0.05 * u) - 0.02, b.sin() * (0.19 - 0.04 * u), 0.02 + 0.62 * u) };
+            let at = |u: f32| { let b = a + 1.1 * u; v(b.cosine() * (0.17 - 0.05 * u) - 0.02, b.sine() * (0.19 - 0.04 * u), 0.02 + 0.62 * u) };
             m.limb(BARK.up([0.2, -0.3, 0.][k]), at(0.), at(0.5), 0.135, 0.115).join_limb(0.03, BARK.up([0.4, -0.1, 0.2][k]), at(0.5), at(1.), 0.115, 0.095);
         }
         m.on(Zone::Heart).put(BUD, Shape::Crystal(0.10, 0.17, 0.14, 5.), v(0.13, 0., 0.27)).put(DEEP, ball(0.11, 0.12, 0.20), v(0.01, 0., 0.27)).on(Zone::Torso);
@@ -74,8 +75,8 @@ pub fn build(m: &mut Model, act: Act, t: f32) {
             m.put(BARK.up(0.5), orb(0.10), p);
             for (k, a) in of.iter().enumerate() {
                 // It winds a little on its way.
-                let round = y * turn * (1. - 0.12 * k as f32) + 0.10 * ((k * 2 + i) as f32).sin();
-                let way = v(round.cos() * a.cos(), round.sin() * a.cos(), a.sin());
+                let round = y * turn * (1. - 0.12 * k as f32) + 0.10 * ((k * 2 + i) as f32).sine();
+                let way = v(round.cosine() * a.cosine(), round.sine() * a.cosine(), a.sine());
                 let q = p + way * LONG;
                 let r = 0.070 - 0.008 * k as f32;
                 m.limb(STEM.up(0.12 * k as f32), p, q, r, r - 0.008);

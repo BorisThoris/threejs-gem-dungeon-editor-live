@@ -1,5 +1,6 @@
 //! The five who go down.
 
+use crate::same::Same;
 use crate::palette::*;
 use crate::rig::*;
 use crate::sdf::*;
@@ -86,7 +87,7 @@ fn ratcatcher(m: &mut Model, b: &Body, j: &Joints, p: &Pose) {
     m.within(j.chest + j.spine.go(v(-0.30, 0., -0.02)), j.spine, |m| {
         let bar = STEEL.up(-0.5).thin();
         m.put(mt(WOOD, 0.5), Shape::Cyl(0.19, 0.03, 0.01), v(0., 0., -0.17)).join(0., mt(WOOD, 0.5), Shape::Cyl(0.19, 0.03, 0.01), v(0., 0., 0.19));
-        for i in 0..8 { let a = i as f32 * std::f32::consts::FRAC_PI_4; m.join_limb(0., bar, v(a.cos() * 0.17, a.sin() * 0.17, -0.17), v(a.cos() * 0.17, a.sin() * 0.17, 0.19), 0.016, 0.016); }
+        for i in 0..8 { let a = i as f32 * std::f32::consts::FRAC_PI_4; m.join_limb(0., bar, v(a.cosine() * 0.17, a.sine() * 0.17, -0.17), v(a.cosine() * 0.17, a.sine() * 0.17, 0.19), 0.016, 0.016); }
         m.put(DARK, Shape::Cyl(0.13, 0.17, 0.01), v(0., 0., 0.));
         m.dot(v(-0.16, 0.04, -0.02), v(-1., 0., 0.), 0xe07148, 0.6).dot(v(-0.16, -0.04, -0.02), v(-1., 0., 0.), 0xe07148, 0.6);
     });
@@ -132,7 +133,7 @@ fn pilgrim(m: &mut Model, b: &Body, j: &Joints, p: &Pose) {
     m.within(j.head, j.look, |m| {
         // The halo stands behind the head, facing the way they face.
         m.turn(BRASS.up(0.6).glow(0.55), Shape::Ring(0.31, 0.034), v(-0.19, 0., 0.12), pitch(1.35));
-        for a in 0..7 { let a = (a as f32 - 3.) * 0.5; m.join_turn(0., BRASS.up(0.6).glow(0.55), Shape::Limb(0.07, 0.034, 0.02), v(-0.19, a.sin() * 0.33, 0.12 + a.cos() * 0.33), roll(a)); }
+        for a in 0..7 { let a = (a as f32 - 3.) * 0.5; m.join_turn(0., BRASS.up(0.6).glow(0.55), Shape::Limb(0.07, 0.034, 0.02), v(-0.19, a.sine() * 0.33, 0.12 + a.cosine() * 0.33), roll(a)); }
         m.put(ROBE.up(0.3), ball(0.245, 0.235, 0.26), v(-0.02, 0., 0.02)).cut(DARK, ball(0.19, 0.16, 0.19), v(0.16, 0., -0.03));
         m.put(FLESH.up(-0.2), ball(0.16, 0.155, 0.17), v(0.04, 0., -0.03));
         m.put(BRASS, block(0.03, 0.03, 0.045, 0.01), v(0.215, 0., 0.185));

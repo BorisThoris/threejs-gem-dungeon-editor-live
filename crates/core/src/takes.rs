@@ -5,6 +5,8 @@
 //!
 //! In the hand it has the last place in `Weapon`, so whatever is kept for every weapon is kept for it too. There is one at a time.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::craft::{Coat, Edge};
 use crate::data::{Weapon, WeaponInfo};
 use crate::ether::Body;
@@ -49,7 +51,7 @@ impl crate::pack::Pack for Piece {
 /// How far from the middle of its length whatever is near one end of it stands out.
 fn broad(spots: &[V], from: V, to: V) -> f32 {
     let (d, long) = ((to - from).norm(), (to - from).len());
-    spots.iter().map(|s| *s - from).filter(|r| r.dot(d) < long * END).map(|r| (r - d * r.dot(d)).len()).fold(0., f32::max)
+    spots.iter().map(|s| *s - from).filter(|r| r.dot(d) < long * END).map(|r| (r - d * r.dot(d)).len()).fold(0., Alike::larger)
 }
 
 impl Piece {
@@ -62,8 +64,8 @@ impl Piece {
         let mut parts = vec![];
         pose(figure, Act::Idle, 0., &mut parts);
         let spots: Vec<V> = of.iter().map(|i| parts[p.slots[*i].part as usize].put(p.slots[*i].at)).collect();
-        let mean = |v: &mut dyn Iterator<Item = V>| { let (s, n) = v.fold((V::default(), 0.), |a, s| (a.0 + s, a.1 + 1.)); s * (1. / f32::max(n, 1.)) };
-        let far = |from: V| spots.iter().copied().max_by(|a, b| (*a - from).len().total_cmp(&(*b - from).len())).unwrap_or_default();
+        let mean = |v: &mut dyn Iterator<Item = V>| { let (s, n) = v.fold((V::default(), 0.), |a, s| (a.0 + s, a.1 + 1.)); s * (1. / Alike::larger(n, 1.)) };
+        let far = |from: V| spots.iter().copied().max_by(|a, b| (*a - from).len().against(&(*b - from).len())).unwrap_or_default();
         let a = far(mean(&mut spots.iter().copied()));
         let b = far(a);
         let hard = |k: usize| turns(body.skin[of[k]].stuff);
@@ -71,38 +73,38 @@ impl Piece {
         // It is held by what is not iron. With nothing to tell by, a blade is held where it is broad, and a stick where it is thin.
         let turned = if iron > BARE { broad(&spots, a, b) < broad(&spots, b, a) } else if iron == 0. { broad(&spots, a, b) > broad(&spots, b, a) } else { let h = mean(&mut (0..of.len()).filter(|k| hard(*k)).map(|k| spots[k])); (h - a).len() < (h - b).len() };
         let (butt, tip) = if turned { (b, a) } else { (a, b) };
-        let (d, long) = ((tip - butt).norm(), (tip - butt).len().max(0.01));
+        let (d, long) = ((tip - butt).norm(), (tip - butt).len().larger(0.01));
         let mut at = vec![-1.; p.slots.len()];
-        for (k, i) in of.iter().enumerate() { at[*i] = ((spots[k] - butt).dot(d) / long).max(0.); }
+        for (k, i) in of.iter().enumerate() { at[*i] = ((spots[k] - butt).dot(d) / long).larger(0.); }
         // A knob at the butt is not its head.
         let mut head: Vec<f32> = of.iter().enumerate().filter(|(k, i)| hard(*k) && (iron > BARE || at[**i] > KNOB)).map(|(_, i)| at[*i]).collect();
-        head.sort_by(f32::total_cmp);
-        let pick = |k: f32| head.get(((head.len() as f32 - 1.) * k).max(0.) as usize).copied().unwrap_or(1.);
+        head.sort_by(Same::against);
+        let pick = |k: f32| head.get(((head.len() as f32 - 1.) * k).larger(0.) as usize).copied().unwrap_or(1.);
         let ends = (pick(0.03), pick(1.));
         let haft = of.iter().filter(|i| fibrous(body.skin[**i].stuff)).count() * 10 > of.len();
-        let fist = if holds.is_some() { crate::tuning::glands::STALK } else if iron > BARE { (PALM / long).min(0.3) } else if haft { ends.0 * HAFT_AT } else { ends.0 * HILT_AT };
+        let fist = if holds.is_some() { crate::tuning::glands::STALK } else if iron > BARE { (PALM / long).smaller(0.3) } else if haft { ends.0 * HAFT_AT } else { ends.0 * HILT_AT };
         // Its flat is the way it stands out furthest from its length.
         let off = |s: V| { let r = s - butt; r - d * r.dot(d) };
         let mid = mean(&mut spots.iter().map(|s| off(*s)));
-        let wide = spots.iter().map(|s| off(*s) - if haft { V::default() } else { mid }).max_by(|a, b| a.len().total_cmp(&b.len())).filter(|w| w.len() > 1e-3).unwrap_or(d.cross(V(0., 1., 0.)));
+        let wide = spots.iter().map(|s| off(*s) - if haft { V::default() } else { mid }).max_by(|a, b| a.len().against(&b.len())).filter(|w| w.len() > 1e-3).unwrap_or(d.cross(V(0., 1., 0.)));
         let grip = (butt + d * (fist * long) + if haft { V::default() } else { mid }, gem_matter::aim(d, wide));
 
-        let mass = |i: usize| body.skin[i].stuff.weighs() / Stuff::Iron.weighs() * (p.grain / gem_matter::GRAIN).powi(2);
-        let swings: f32 = of.iter().map(|i| mass(*i) * ((at[*i] - fist) * long + WRIST).powi(2)).sum::<f32>() / SWORD_SWINGS;
+        let mass = |i: usize| body.skin[i].stuff.weighs() / Stuff::Iron.weighs() * (p.grain / gem_matter::GRAIN).raised(2);
+        let swings: f32 = of.iter().map(|i| mass(*i) * ((at[*i] - fist) * long + WRIST).raised(2)).sum::<f32>() / SWORD_SWINGS;
         let held = |i: usize| body.skin.get(i).filter(|s| s.held).map(|s| s.stuff);
         let end = force(p, held, true).unwrap_or(Force::BLUNT);
         let thrust = haft && iron > 0. && end.point > POINTED && long > POLE;
         let k = if thrust { end } else { force(p, held, false).unwrap_or(Force::BLUNT) };
         let mut n = [0f32; Stuff::ALL.len()];
         for i in &of { if iron == 0. || turns(body.skin[*i].stuff) { n[body.skin[*i].stuff as usize] += mass(*i); } }
-        let stuff = Stuff::ALL.into_iter().max_by(|a, b| n[*a as usize].total_cmp(&n[*b as usize])).unwrap_or(Stuff::Iron);
+        let stuff = Stuff::ALL.into_iter().max_by(|a, b| n[*a as usize].against(&n[*b as usize])).unwrap_or(Stuff::Iron);
         let like = if thrust { Weapon::Spear } else if haft && iron > 0. { Weapon::Axe } else { Weapon::Sword };
         let (name, blurb) = if figure == Figure::Snowball { ("A snowball", "Pressed hard. It will not keep in the warm.") } else if holds.is_some() { ("A full gland", "It is warm, and stretched tight. It would not stand being thrown.") } else { words(iron, haft, ends, long, k, thrust) };
-        let pace = swings.max(LIGHTEST).powf(PACE);
+        let pace = swings.larger(LIGHTEST).power_of(PACE);
         let is = WeaponInfo {
             name, blurb, price: 0, balls: 0, noise: Weapon::Sword.info().noise,
             // What has no iron in it is no great harm to anybody.
-            damage: if iron == 0. { 1 } else { ((HARM * k.weight.max(0.).sqrt() * (1. - BLUNTER * k.blunt)).round() as i32).clamp(1, Weapon::Axe.info().damage) },
+            damage: if iron == 0. { 1 } else { ((HARM * k.weight.larger(0.).sqrt() * (1. - BLUNTER * k.blunt)).round() as i32).clamp(1, Weapon::Axe.info().damage) },
             reach: ARM + (1. - fist) * long, arc: if thrust { Weapon::Spear.info().arc } else if like == Weapon::Axe { Weapon::Axe.info().arc } else { Weapon::Sword.info().arc },
             windup: Weapon::Sword.info().windup * pace, recovery: Weapon::Sword.info().recovery * pace,
         };
@@ -111,8 +113,8 @@ impl Piece {
     /// Which place of a fire along it every slot is at: along its iron, or along the far half of what has none.
     pub(crate) fn along(&self) -> Vec<u8> {
         let from = if self.iron.0 < 1. { self.iron.0 } else { 0.5 };
-        let long = (self.iron.1 - from).max(1e-3);
-        self.at.iter().map(|a| if *a < from { crate::blaze::NONE } else { (((a - from) / long * crate::blaze::LONG as f32) as u8).min(crate::blaze::LONG as u8 - 1) }).collect()
+        let long = (self.iron.1 - from).larger(1e-3);
+        self.at.iter().map(|a| if *a < from { crate::blaze::NONE } else { (((a - from) / long * crate::blaze::LONG as f32) as u8).smaller(crate::blaze::LONG as u8 - 1) }).collect()
     }
     /// Whether it goes end first.
     pub fn thrusts(&self) -> bool { self.like == Weapon::Spear }
@@ -205,8 +207,8 @@ impl World {
     fn eyes_on(&self, l: &Lost) -> bool {
         let p = &self.player;
         let (dx, dy) = (l.at.0 - p.x, l.at.1 - p.y);
-        let d = dx.hypot(dy);
-        self.sim.pitch < LOOKS_DOWN && (d < 0.5 || angle_gap(dy.atan2(dx), p.face) < LOOKS_AT) && (self.sim.pitch + EYE_H.atan2(d)).abs() < LOOKS_AT * 1.5
+        let d = dx.hypotenuse(dy);
+        self.sim.pitch < LOOKS_DOWN && (d < 0.5 || angle_gap(dy.arctangent2(dx), p.face) < LOOKS_AT) && (self.sim.pitch + EYE_H.arctangent2(d)).abs() < LOOKS_AT * 1.5
     }
     /// What would do for a weapon waits for as long as the player looks down at it, and whatever they laid down waits as long as a
     /// suit does: it has been in a hand.
@@ -215,11 +217,11 @@ impl World {
     pub(crate) fn offers_piece(&self) -> Option<(f32, bool, u32, Prompt)> {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let (_, l, look, d) = self.lost.iter().filter(|l| l.rests && self.would_do(l)).filter_map(|l| {
-            let d = (l.at.0 - x).hypot(l.at.1 - y);
-            let off = if d < 0.55 { 0. } else { angle_gap((l.at.1 - y).atan2(l.at.0 - x), face) };
+            let d = (l.at.0 - x).hypotenuse(l.at.1 - y);
+            let off = if d < 0.55 { 0. } else { angle_gap((l.at.1 - y).arctangent2(l.at.0 - x), face) };
             let look = self.eyes_on(l);
             (d <= USE_REACH && off <= 1.1).then_some((!look, l, look, d + off * 1.4 - 0.3))
-        }).min_by(|a, b| (a.0).cmp(&b.0).then(a.3.total_cmp(&b.3)).then(a.1.id.cmp(&b.1.id)))?;
+        }).min_by(|a, b| (a.0).cmp(&b.0).then(a.3.against(&b.3)).then(a.1.id.cmp(&b.1.id)))?;
         let p = Piece::of(l.figure, l.body.clone())?;
         let text = match &self.player.gear.piece { Some(had) => format!("Take up {}, and leave {}", small(p.is.name), small(had.is.name)), None => format!("Take up {}", small(p.is.name)) };
         Some((d, look, l.id, Prompt { text, x: l.at.0, y: l.at.1, ok: true }))
@@ -253,7 +255,7 @@ impl World {
         let wear = self.player.gear.wear_of_found();
         self.player.weapons.retain(|w| *w != Weapon::Found);
         if self.player.weapon == Weapon::Found {
-            self.player.blade_lit_until = self.player.blade_lit_until.min(self.time);
+            self.player.blade_lit_until = self.player.blade_lit_until.smaller(self.time);
             let to = Some(self.sim.had).filter(|w| w.info().balls == 0 && self.player.weapons.contains(w)).or_else(|| self.player.weapons.iter().rev().copied().find(|w| w.info().balls == 0)).or(self.player.weapons.first().copied()).unwrap_or_default();
             self.equip(to);
         }
@@ -263,9 +265,9 @@ impl World {
     pub(crate) fn lays_found(&mut self, at: Option<(f32, f32)>) -> bool {
         let Some((p, wear)) = self.unhands() else { return false };
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
-        let at = at.unwrap_or_else(|| self.within(x + a.cos() * LAYS, y + a.sin() * LAYS));
+        let at = at.unwrap_or_else(|| self.within(x + a.cosine() * LAYS, y + a.sine() * LAYS));
         // Flat, and across the way one looks.
-        let lie = R(V(a.cos(), a.sin(), 0.), V(0., 0., 1.), V(-a.sin(), a.cos(), 0.));
+        let lie = R(V(a.cosine(), a.sine(), 0.), V(0., 0., 1.), V(-a.sine(), a.cosine(), 0.));
         self.falls(p.figure, p.body, &lying(p.figure, p.grip, lie), V(at.0, at.1, LAYS_FROM), Some(Wear { laid: true, ..wear }));
         true
     }
@@ -277,7 +279,7 @@ impl World {
     /// Iron that was found snaps as any does, and what is left of it may be too little to hold.
     pub(crate) fn found_snaps(&mut self, far: f32) {
         let Some(p) = &self.player.gear.piece else { return };
-        let cut = p.iron.0.max(p.fist) + (p.iron.1 - p.iron.0.max(p.fist)) * STUMP;
+        let cut = p.iron.0.larger(p.fist) + (p.iron.1 - p.iron.0.larger(p.fist)) * STUMP;
         self.parts_at(cut, far, 1. - STUMP);
     }
     /// The haft of it has burnt through: the head falls, or if it had none there is nothing left worth holding.
@@ -294,10 +296,10 @@ impl World {
         let mut off = Body::of(p.figure, false, 0);
         for i in 0..slots.len() { if p.at[i] >= cut && p.body.skin[i].held { let s = p.body.drop(&slots[i], i); off.put(plan(p.figure), i, s); } }
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
-        let to = self.home(x + a.cos() * far, y + a.sin() * far, 1., (x, y));
-        let lie = R(V(0., 0., 1.), V(a.sin(), -a.cos(), 0.), V(a.cos(), a.sin(), 0.));
+        let to = self.home(x + a.cosine() * far, y + a.sine() * far, 1., (x, y));
+        let lie = R(V(0., 0., 1.), V(a.sine(), -a.cosine(), 0.), V(a.cosine(), a.sine(), 0.));
         let parts = lying(p.figure, p.grip, lie);
-        self.throws_piece(p.figure, off, parts.clone(), V(to.0, to.1, 1.), (a.cos() * 0.8 - a.sin(), a.sin() * 0.8 + a.cos()), Some(Wear { dull: wear.dull * share, temper: wear.temper, ..Default::default() }));
+        self.throws_piece(p.figure, off, parts.clone(), V(to.0, to.1, 1.), (a.cosine() * 0.8 - a.sine(), a.sine() * 0.8 + a.cosine()), Some(Wear { dull: wear.dull * share, temper: wear.temper, ..Default::default() }));
         self.events.push(Event { kind: Ev::Snaps, x: to.0, y: to.1, h: 1., n: cut.clamp(0., 1.), ..Default::default() });
         self.noise(to.0, to.1, crate::tuning::noise::HIT, true);
         let kept = Wear { blade: Blade::default(), ..wear };
@@ -346,6 +348,6 @@ pub fn in_hand(g: &Gear, rev: u32) -> Option<(Figure, Body)> {
     for (i, s) in p.slots.iter().enumerate() { if k.body.skin[i].held { b.skin[i] = k.body.skin[i]; } else { b.drop(s, i); } }
     crate::gear::shows_use(&mut b, k.figure, Weapon::Found, g);
     let char = g.blades[FOUND].char;
-    if char > 0. { for i in 0..p.slots.len() { if b.skin[i].held && fibrous(b.skin[i].stuff) { let k = (char * 1.5 - (k.iron.0 - k.at[i]).max(0.) * 2.2).clamp(0., 0.88); b.skin[i].rgb = b.skin[i].rgb.map(|c| (c as f32 * (1. - k)) as u8); } } }
+    if char > 0. { for i in 0..p.slots.len() { if b.skin[i].held && fibrous(b.skin[i].stuff) { let k = (char * 1.5 - (k.iron.0 - k.at[i]).larger(0.) * 2.2).clamp(0., 0.88); b.skin[i].rgb = b.skin[i].rgb.map(|c| (c as f32 * (1. - k)) as u8); } } }
     Some((k.figure, b))
 }

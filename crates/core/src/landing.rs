@@ -6,6 +6,8 @@
 //! It is dug into the rock beside the room that a floor begins in, after the floor is drawn, so no floor comes out differently
 //! for having one. Where there is no rock for it there is none, and the stair ends where it always did.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::data::Delver;
 use crate::map::*;
 use crate::state::*;
@@ -63,17 +65,17 @@ impl Floor {
         let rock = |x: i32, y: i32| x > 0 && y > 0 && x < w - 1 && y < h - 1 && !self.tiles[id(x, y)].open() && self.door_at[id(x, y)] < 0;
         let sill = |x: i32, y: i32| { let i = id(x, y); self.tiles[i] == Tile::Floor && self.room_at[i] == home && self.flags[i] & SOLID == 0 && self.ground[i] == 0. };
         let mut best: Option<(f32, Fit)> = None;
-        for y in (r.y - 1).max(2)..(r.y + r.h + 1).min(h - 2) { for x in (r.x - 1).max(2)..(r.x + r.w + 1).min(w - 2) {
+        for y in (r.y - 1).max(2)..(r.y + r.h + 1).smaller(h - 2) { for x in (r.x - 1).max(2)..(r.x + r.w + 1).smaller(w - 2) {
             if !rock(x, y) { continue; }
             for d in [(0i32, -1i32), (1, 0), (0, 1), (-1, 0)] {
                 let s = (d.1.abs(), d.0.abs());
                 if !sill(x - d.0, y - d.1) || !sill(x - d.0 + s.0, y - d.1 + s.1) { continue; }
                 let (cx, cy) = (x as f32 + 0.5 + s.0 as f32 * 0.5, y as f32 + 0.5 + s.1 as f32 * 0.5);
-                if self.things.iter().any(|t| !t.gone && (t.x - cx).hypot(t.y - cy) < if is_hung(t.kind) { HUNG_OFF } else { THINGS_OFF }) || self.doors.iter().any(|o| (o.center().0 - cx).hypot(o.center().1 - cy) < DOORS_OFF) { continue; }
+                if self.things.iter().any(|t| !t.gone && (t.x - cx).hypotenuse(t.y - cy) < if is_hung(t.kind) { HUNG_OFF } else { THINGS_OFF }) || self.doors.iter().any(|o| (o.center().0 - cx).hypotenuse(o.center().1 - cy) < DOORS_OFF) { continue; }
                 // In the middle if it can be, or as near to it as there is rock.
                 for (long, lane) in (1..=THROAT).flat_map(|k| [LANE, LANE - 1, LANE + 1, LANE - 2, LANE + 2].map(|l| (k, l))) {
                     let fit = Fit { x, y, d, long, lane };
-                    let cost = long as f32 * 3. + (lane - LANE).abs() as f32 + (cx - self.start.0).hypot(cy - self.start.1);
+                    let cost = long as f32 * 3. + (lane - LANE).abs() as f32 + (cx - self.start.0).hypotenuse(cy - self.start.1);
                     if best.as_ref().is_some_and(|b| cost >= b.0) { continue; }
                     // Rock all through, and a wall's breadth of it round about.
                     let sound = (-long..0).all(|b| (lane - 1..=lane + 2).all(|a| { let t = fit.tile(a, b); rock(t.0, t.1) }))
@@ -100,10 +102,10 @@ impl Floor {
             let k = id((i, j));
             if self.tiles[k].open() { continue; }
             (self.tiles[k], self.flags[k]) = (Tile::Wall, SOLID | OPAQUE);
-            (self.ground[k], self.ceil[k]) = (self.ground[k].min(0.), self.ceil[k].max(ROOF));
+            (self.ground[k], self.ceil[k]) = (self.ground[k].smaller(0.), self.ceil[k].larger(ROOF));
         } } }
         let (p, q) = (fit.tile(0, -fit.long), fit.tile(WIDE - 1, DEEP));
-        let (x, y) = (p.0.min(q.0), p.1.min(q.1));
+        let (x, y) = (p.0.smaller(q.0), p.1.smaller(q.1));
         self.rooms.push(Room { id: room, kind: RoomKind::Landing, cx: 0, cy: 0, x, y, w: (p.0 - q.0).abs() + 1, h: (p.1 - q.1).abs() + 1, dist: 0, biome: Biome::Timber, links: vec![home], name: "The Landing", visited: true, charted: true, marked: false, felt: false });
         self.rooms[home].links.push(room);
         let mut hang = |from: i32, b: i32, other: usize, locked: bool| {
@@ -116,13 +118,13 @@ impl Floor {
         let (below, above) = (hang(fit.lane, -fit.long, home, false), hang(LANE, DEEP, room, true));
 
         // Out of each wall, as an angle: from the left, from the right, from the lower door and from the upper.
-        let turn = |d: (i32, i32)| (d.1 as f32).atan2(d.0 as f32);
+        let turn = |d: (i32, i32)| (d.1 as f32).arctangent2(d.0 as f32);
         let side = (fit.d.1.abs(), fit.d.0.abs());
         let (left, right, low, high) = (turn(side), turn((-side.0, -side.1)), turn(fit.d), turn((-fit.d.0, -fit.d.1)));
         let mut put = |kind: ThingKind, a: i32, b: i32, face: f32| {
             let (x, y) = fit.mid(a, b);
             let back = if is_hung(kind) { 0.48 } else { 0. };
-            let t = self.add_thing(kind, x - face.cos() * back, y - face.sin() * back, room);
+            let t = self.add_thing(kind, x - face.cosine() * back, y - face.sine() * back, room);
             t.face = face;
             t.id
         };
@@ -172,7 +174,7 @@ impl World {
     /// Down the stair, with a landing at the foot of it if there is rock for one. Whoever is on the player's heels gets as far as the door.
     pub(crate) fn landing_due(&self) -> Landing {
         let (x, y) = (self.player.x, self.player.y);
-        let after = self.mobs.iter().any(|m| m.fightable() && !m.gone && matches!(m.mode, Mode::Chase | Mode::Windup | Mode::Attack) && (m.x - x).hypot(m.y - y) < ON_HEELS);
+        let after = self.mobs.iter().any(|m| m.fightable() && !m.gone && matches!(m.mode, Mode::Chase | Mode::Windup | Mode::Attack) && (m.x - x).hypotenuse(m.y - y) < ON_HEELS);
         Landing { due: true, knocks: if after { KNOCKS } else { 0 }, ..Landing::default() }
     }
     /// The lower door has not been opened yet: down there it is as if nobody had come.

@@ -2,6 +2,8 @@
 //! they are and what stands in them is drawn with the floor (`delve::dress::stock`); this lays out what runs in them and
 //! keeps it running for as long as what it runs out of stands.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::Cut;
 use crate::map::*;
 use crate::state::*;
@@ -82,7 +84,7 @@ impl Made {
     /// Whether the floor goes down round the first thing that lies in it, wherever that is, and is level everywhere else.
     pub fn hollows(self) -> bool { matches!(self, Made::Sump) }
     /// How many steps down that is, so far from there.
-    pub fn hollow(self, dx: i32, dy: i32) -> i32 { if self.hollows() { (4 - dx.abs().max(dy.abs())).clamp(0, 2) } else { 0 } }
+    pub fn hollow(self, dx: i32, dy: i32) -> i32 { if self.hollows() { (4 - dx.abs().larger(dy.abs())).clamp(0, 2) } else { 0 } }
     /// Its floor goes down in the middle, for what is let into it.
     pub fn sinks(self) -> bool { matches!(self, Made::Sluice | Made::Slagvault) }
 }
@@ -138,7 +140,7 @@ impl World {
                 if self.lies_about(tx, ty, |s| s == Stuff::Clinker || crate::wet::douses(s)) > DROWNS { self.floor.things[i].on = false; self.steam(tx, ty); if self.news(tx, ty) { self.say("The forge goes out, and takes its time about it."); } continue; }
             }
             let short = l.much - self.lies_about(l.x, l.y, |s| s == l.stuff);
-            if short > 0.5 { self.pour(l.stuff, l.x, l.y, short.min(TOPS_UP)); }
+            if short > 0.5 { self.pour(l.stuff, l.x, l.y, short.smaller(TOPS_UP)); }
         } }
     }
     /// How much of something lies on a tile and on those round it.
@@ -147,9 +149,9 @@ impl World {
     /// A sac does not break, it goes off, over whoever is near enough to have done it.
     pub(crate) fn sac_bursts(&mut self, x: f32, y: f32) {
         let mut mobs = std::mem::take(&mut self.mobs);
-        for m in mobs.iter_mut().filter(|m| m.fightable() && m.h < 1. && (m.x - x).hypot(m.y - y) < BURSTS) { self.wound(m, 1, (m.y - y).atan2(m.x - x), 0.3, Cut::None); }
+        for m in mobs.iter_mut().filter(|m| m.fightable() && m.h < 1. && (m.x - x).hypotenuse(m.y - y) < BURSTS) { self.wound(m, 1, (m.y - y).arctangent2(m.x - x), 0.3, Cut::None); }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if (self.player.x - x).hypot(self.player.y - y) < BURSTS { self.struck_and("a sac that burst too near", x, y, crate::wounds::Strike::SPLASH, crate::wounds::Ail::Burn, crate::tuning::wounds::BILE_BURNS); }
+        if (self.player.x - x).hypotenuse(self.player.y - y) < BURSTS { self.struck_and("a sac that burst too near", x, y, crate::wounds::Strike::SPLASH, crate::wounds::Ail::Burn, crate::tuning::wounds::BILE_BURNS); }
     }
 }

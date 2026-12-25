@@ -5,6 +5,8 @@
 //! The middle of a lake is too deep to wade, so nobody can go there but over ice. Whoever is out there when the ice goes, in the
 //! water or on an island, swims: the deep is open for as long as they are. So the ice can shut nobody out from the shore.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::map::*;
 use crate::season::year_at;
 use crate::sky::{Sky, weather};
@@ -35,9 +37,9 @@ pub fn carries(thick: f32) -> f32 { Stuff::Ice.slab(thick, 1., 0, 0) }
 /// So thick after so long at so many degrees, so far from the shore. The thicker it is, the slower the cold gets through it, and
 /// the more water there is under it, the longer that keeps its warmth.
 pub(crate) fn grown(thick: f32, far: u8, warm: f32, secs: f32) -> f32 {
-    if warm > 0. { return (thick - warm * THAWS * secs).max(0.); }
+    if warm > 0. { return (thick - warm * THAWS * secs).larger(0.); }
     if thick == 0. && warm > FREEZES { return 0.; }
-    (thick * thick - 2. * warm * GROWS / (1. + far as f32 * KEEPS) * secs).sqrt().min(MOST)
+    (thick * thick - 2. * warm * GROWS / (1. + far as f32 * KEEPS) * secs).sqrt().smaller(MOST)
 }
 
 /// How far a cell is from the nearest line ice breaks along, in floes: it goes in pieces, and not in crumbs.
@@ -47,8 +49,8 @@ fn seam(x: i32, y: i32) -> f32 {
     for (a, b) in (-1..=1).flat_map(|b| (-1..=1).map(move |a| (i + a, j + b))) {
         // Mixed twice, or floes beside each other lie in rows.
         let dice = |n: u32| { let h = (a as u32).wrapping_mul(0x9e37_79b1) ^ (b as u32).wrapping_mul(0x85eb_ca6b) ^ n.wrapping_mul(0xc2b2_ae35); let h = (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d); let h = (h ^ h >> 13).wrapping_mul(0x297a_2d39); (h >> 8) as f32 / 16777216. };
-        let d = ((a as f32 + dice(1)) * FLOE as f32 - x as f32).hypot((b as f32 + dice(2)) * FLOE as f32 - y as f32) / FLOE as f32;
-        if d < near { (near, next) = (d, near); } else { next = next.min(d); }
+        let d = ((a as f32 + dice(1)) * FLOE as f32 - x as f32).hypotenuse((b as f32 + dice(2)) * FLOE as f32 - y as f32) / FLOE as f32;
+        if d < near { (near, next) = (d, near); } else { next = next.smaller(d); }
     }
     next - near
 }
@@ -81,7 +83,7 @@ impl Lake {
     fn thick_by(sky: &Sky, farthest: u8) -> Vec<f32> {
         let mut thick = vec![0f32; farthest as usize + 1];
         // Their first morning is in spring, and nobody knows of a winter before it.
-        let begin = (sky.clock + sky.ahead - BACK * DAY).max(0.);
+        let begin = (sky.clock + sky.ahead - BACK * DAY).larger(0.);
         let steps = ((sky.clock + sky.ahead - begin) / LOOKS as f64) as u32;
         for k in 0..steps {
             let then = begin + k as f64 * LOOKS as f64;
@@ -129,7 +131,7 @@ impl World {
         self.sim.dirty = true;
     }
     /// For the lab: as thick as that all over, and whole.
-    pub fn lab_ice(&mut self, thick: f32) { for s in &mut self.lake.sheets { (s.thick, s.cracked) = (thick.min(MOST), 0.); } self.lake.rev += 1; self.deep_opens(); }
+    pub fn lab_ice(&mut self, thick: f32) { for s in &mut self.lake.sheets { (s.thick, s.cracked) = (thick.smaller(MOST), 0.); } self.lake.rev += 1; self.deep_opens(); }
 
     /// For tests: where nobody can walk.
     pub fn lab_ways(&self) -> Vec<bool> { self.sim.walk.iter().chain(&self.sim.thru).chain(&self.sim.shun).copied().collect() }
@@ -140,7 +142,7 @@ impl World {
         ((y - r).floor() as i32..=(y + r).floor() as i32).any(|b| ((x - r).floor() as i32..=(x + r).floor() as i32).any(|a| {
             // As `nav::bumps` sees what is shut and not a wall.
             let (cx, cy) = (a as f32 + 0.5, b as f32 + 0.5);
-            (x - cx).hypot(y - cy) <= r + 0.4 && self.lake.on(self.floor.idx(cx, cy)).is_some_and(|k| { let s = &self.lake.sheets[k]; s.deep && s.thick <= SKIN })
+            (x - cx).hypotenuse(y - cy) <= r + 0.4 && self.lake.on(self.floor.idx(cx, cy)).is_some_and(|k| { let s = &self.lake.sheets[k]; s.deep && s.thick <= SKIN })
         }))
     }
     /// The deep is open to whoever is out there, and nobody goes out there because of that: from ground or from where one can wade
@@ -177,7 +179,7 @@ impl World {
             let may = s.thick > 0. || s.far == 0 || [1, -1, w, -w].iter().any(|d| self.lake.sheet((tile + d) as usize).is_some_and(|o| o.thick > SKIN));
             let thick = if may && (s.thick > 0. || warm < 0. && self.weight_on(tile % w, tile / w) == 0.) { grown(s.thick, s.far, warm, secs) } else { s.thick };
             let mends = if warm < 0. { secs / HEALS } else { 0. };
-            let to = Sheet { thick, cracked: if thick == 0. { 0. } else { (s.cracked - mends).max(0.) }, ..s };
+            let to = Sheet { thick, cracked: if thick == 0. { 0. } else { (s.cracked - mends).larger(0.) }, ..s };
             self.sheet_is(k, to);
             opens |= s.deep && (s.thick > SKIN) != (thick > SKIN);
             k += SHARE;
@@ -206,9 +208,9 @@ impl World {
         for k in on {
             let s = self.lake.sheets[k];
             let (tx, ty) = (s.tile as i32 % self.floor.w, s.tile as i32 / self.floor.w);
-            let asked = self.weight_on(tx, ty) / carries(s.thick).max(1.);
+            let asked = self.weight_on(tx, ty) / carries(s.thick).larger(1.);
             // Under a little less than it can bear it cracks too, but only so far.
-            let cracked = if asked > 1. { s.cracked + asked.min(HURRIES) * EVERY as f32 * DT / LASTS } else { s.cracked.max((asked - SINGS) / (1. - SINGS) * HOLDS) };
+            let cracked = if asked > 1. { s.cracked + asked.smaller(HURRIES) * EVERY as f32 * DT / LASTS } else { s.cracked.larger((asked - SINGS) / (1. - SINGS) * HOLDS) };
             if cracked <= s.cracked { continue; }
             if cracked >= 1. { self.ice_gives(k); continue; }
             self.sheet_is(k, Sheet { cracked, ..s });
@@ -221,7 +223,7 @@ impl World {
                 if of.thick > 0. && of.cracked < cracked * SPREADS { self.sheet_is(o, Sheet { cracked: cracked * SPREADS, ..of }); }
             }
             let (x, y) = (tx as f32 + 0.5, ty as f32 + 0.5);
-            self.events.push(Event { kind: Ev::Groan, x, y, n: Stuff::Ice as usize as f32 + cracked.min(0.99), ..Default::default() });
+            self.events.push(Event { kind: Ev::Groan, x, y, n: Stuff::Ice as usize as f32 + cracked.smaller(0.99), ..Default::default() });
             self.noise(x, y, noise::WALK, true);
             if self.floor.idx(self.player.x, self.player.y) == s.tile as usize { self.say(if asked > 1. { "The ice is cracking under you." } else { "The ice sings. It is not much thicker than it has to be." }); }
         }
@@ -239,7 +241,7 @@ impl World {
         let (px, py) = (self.player.x, self.player.y);
         if self.floor.idx(px, py) != tile { return; }
         self.emit(Ev::Splash, px, py, 1.);
-        self.sim.reels_until = self.sim.reels_until.max(self.time + REELS);
+        self.sim.reels_until = self.sim.reels_until.larger(self.time + REELS);
         if self.player.lamp_up { (self.player.lamp_up, self.player.raise) = (false, 0.); self.goes_out(px, py, 0.); }
         self.say("You are through the ice. Make for the shore.");
     }
@@ -253,7 +255,7 @@ impl World {
     pub(crate) fn ice_struck(&mut self, x: f32, y: f32, r: f32) -> bool {
         if self.lake.sheets.is_empty() { return false; }
         let (w, own) = (self.floor.w, self.floor.idx(x, y));
-        let hit: Vec<usize> = (0..self.lake.sheets.len()).filter(|k| { let s = &self.lake.sheets[*k]; s.thick > 0. && (s.tile as usize == own || ((s.tile as i32 % w) as f32 + 0.5 - x).hypot((s.tile as i32 / w) as f32 + 0.5 - y) < r) }).collect();
+        let hit: Vec<usize> = (0..self.lake.sheets.len()).filter(|k| { let s = &self.lake.sheets[*k]; s.thick > 0. && (s.tile as usize == own || ((s.tile as i32 % w) as f32 + 0.5 - x).hypotenuse((s.tile as i32 / w) as f32 + 0.5 - y) < r) }).collect();
         for k in &hit {
             let s = self.lake.sheets[*k];
             let cracked = s.cracked + r / (s.thick * STRUCK);

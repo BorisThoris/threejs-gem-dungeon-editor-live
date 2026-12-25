@@ -3,6 +3,7 @@
 //! much a stuff bears is in `breaks`. Nothing here knows which wall it is in, or how old that is: the years before anybody came
 //! are the same calls with more seconds in them.
 
+use crate::same::Alike;
 use crate::Stuff;
 use crate::bank::{Meet, meet};
 use crate::damp::Damp;
@@ -49,11 +50,11 @@ impl Joint {
         let swells = (a.1.thick(a.0) - 1. + b.1.thick(b.0) - 1.) * PRESSES;
         (self.open - self.grown.map_or(0., |g| g.1) - swells).clamp(0., 1.)
     }
-    fn opens(&mut self, by: f32) -> f32 { let was = self.open; self.open = (self.open + by.max(0.)).min(1.); self.open - was }
+    fn opens(&mut self, by: f32) -> f32 { let was = self.open; self.open = (self.open + by.larger(0.)).smaller(1.); self.open - was }
     fn closes(&mut self, by: f32) -> f32 {
         let was = self.open;
-        self.open = (self.open - by.max(0.)).max(0.);
-        if let Some(g) = &mut self.grown { g.1 = g.1.min(self.open); }
+        self.open = (self.open - by.larger(0.)).larger(0.);
+        if let Some(g) = &mut self.grown { g.1 = g.1.smaller(self.open); }
         was - self.open
     }
 
@@ -63,17 +64,17 @@ impl Joint {
         let (s, d) = damper(a, b);
         // Only what runs like water does that, and only while it runs.
         if d.frozen() || d.of != Stuff::Water { return None; }
-        let runs = ((d.over(s) - RUNS) / (1. - RUNS)).max(0.);
+        let runs = ((d.over(s) - RUNS) / (1. - RUNS)).larger(0.);
         // What has roots in it is held.
-        let held = self.grown.map_or(0., |g| (g.1 / SPANS).min(1.));
+        let held = self.grown.map_or(0., |g| (g.1 / SPANS).smaller(1.));
         let went = self.opens(bed.soaks().washes * runs * (1. - held) * secs);
         (went > 0.).then_some((bed, went))
     }
     /// It has frozen, once. What was full bursts it; and so does what stood in the gap itself, whatever is about that. Says by how much.
     pub fn freezes(&mut self, a: Side, b: Side) -> f32 {
         let (s, d) = damper(a, b);
-        let ice = if d.of.row().warmth.freezes.is_some() { d.over(s) * self.open.min(SPANS) } else { 0. };
-        self.opens(a.1.bursts(a.0).max(b.1.bursts(b.0)).max(ice) * SPLITS)
+        let ice = if d.of.row().warmth.freezes.is_some() { d.over(s) * self.open.smaller(SPANS) } else { 0. };
+        self.opens(a.1.bursts(a.0).larger(b.1.bursts(b.0)).larger(ice) * SPLITS)
     }
     /// Something in it has grown thicker by so much of the joint: a root. It goes only where there is a gap, or a bed that gives way.
     pub fn wedged(&mut self, by: f32) -> f32 { if self.open > 0. || self.bed.is_some_and(|b| b.soaks().washes > 0.) { self.opens(by) } else { 0. } }
@@ -87,7 +88,7 @@ impl Joint {
     /// `secs` for what grows there, or for `seed` if nothing does yet and that is about. Says whether anything changed.
     pub fn grows(&mut self, seed: Option<Stuff>, a: Side, b: Side, secs: f32) -> bool {
         let Some((s, had)) = self.grown.or(seed.filter(|s| s.soaks().lives).map(|s| (s, 0.))) else { return false };
-        let to = if self.feeds(s, a, b) { (had + FILLS * secs).min(self.open.min(SPANS)).max(had.min(self.open)) } else { (had - FILLS * secs).max(0.) };
+        let to = if self.feeds(s, a, b) { (had + FILLS * secs).smaller(self.open.smaller(SPANS)).larger(had.smaller(self.open)) } else { (had - FILLS * secs).larger(0.) };
         let was = self.grown;
         self.grown = (to > 0.).then_some((s, to));
         was != self.grown

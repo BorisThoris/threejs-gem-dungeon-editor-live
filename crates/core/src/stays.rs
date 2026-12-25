@@ -5,6 +5,8 @@
 //! Only a run whose `Ways::stays` is set does so. In any other, a floor that is left is gone, and whoever goes down again from the
 //! yard begins another run.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::Mind;
 use crate::ground::What;
 use crate::land::WAYS;
@@ -49,7 +51,7 @@ impl World {
     pub(crate) fn purse_fills(&mut self) {
         for k in 0..self.grains.len() { if self.grains[k].mind == Mind::Reel { self.salvage(self.grains[k].stuff); } }
         let coming: f32 = self.grains.iter().filter(|g| g.mind == Mind::Reel).map(|g| g.worth).sum();
-        self.player.ether = (self.player.ether + coming).min(ETHER_MAX);
+        self.player.ether = (self.player.ether + coming).smaller(ETHER_MAX);
     }
     /// The place with this name, if it sleeps. Those of the last cycle are not come to again.
     pub(crate) fn wakes(&mut self, id: PlaceId) -> Option<Lifted> {
@@ -90,7 +92,7 @@ impl World {
         (x, y, self.long_view(x, y))
     }
     /// The longest view there is from a point.
-    pub(crate) fn long_view(&self, x: f32, y: f32) -> f32 { (0..24).map(|k| k as f32 * std::f32::consts::TAU / 24.).max_by(|a, b| nav::ray(&self.floor, x, y, *a, 30.).total_cmp(&nav::ray(&self.floor, x, y, *b, 30.))).unwrap_or(0.) }
+    pub(crate) fn long_view(&self, x: f32, y: f32) -> f32 { (0..24).map(|k| k as f32 * std::f32::consts::TAU / 24.).max_by(|a, b| nav::ray(&self.floor, x, y, *a, 30.).against(&nav::ray(&self.floor, x, y, *b, 30.))).unwrap_or(0.) }
     /// Puts the player on a spot, at rest, and lets them be for a moment.
     pub(crate) fn sets_down(&mut self, x: f32, y: f32) {
         let p = &mut self.player;
@@ -113,13 +115,13 @@ impl World {
     /// The star that lay here still does, unless one has come down since. `had` is the last night whose star has been seen to.
     fn star_stays(&mut self, had: u32) {
         let lies = self.stars.lies;
-        self.stars.had = lies.map_or(had, |l| had.max(l.1));
+        self.stars.had = lies.map_or(had, |l| had.larger(l.1));
         self.stars_lay();
         if lies.is_some() && self.stars.lies.is_none() { (self.stars.had, self.stars.lies) = (had, lies); }
     }
     /// Where no Warden is, nobody holds the ether that was taken.
     pub(crate) fn warden_gone_gives(&mut self) {
-        if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(ETHER_MAX); }
+        if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).smaller(ETHER_MAX); }
     }
 }
 

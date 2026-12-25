@@ -2,6 +2,7 @@
 //! hand, it jumps at a loud noise, and it only ever moves behind somebody's back, where it can be heard. Hurt, it goes for
 //! whatever is made of what it goes about in, and patches itself with that (`beings`, by `mends`).
 
+use gem_matter::same::Same;
 use crate::nav::clear;
 use crate::sim::angle_gap;
 use crate::state::*;
@@ -24,14 +25,14 @@ impl World {
             return Some(true);
         }
         // Behind their back it comes a little nearer, with a knock for every step. It does not follow anybody far.
-        let home = (m.x - m.tx).hypot(m.y - m.ty) < STRAYS;
+        let home = (m.x - m.tx).hypotenuse(m.y - m.ty) < STRAYS;
         // Once it has given itself away there is no more use in that.
         if !watched && !m.wits.turn.known && home && d < STALKS && self.sees_player(m, false) {
             let to = (self.player.x, self.player.y);
             let face = m.face;
             if crate::mobs::open_line(&self.floor, m.feet_at(), to, 0.3, &self.sim.walk) { self.go(m, to, SHUFFLES, 0.36); }
             m.face = face;
-            m.v += (m.x - m.px).hypot(m.y - m.py);
+            m.v += (m.x - m.px).hypotenuse(m.y - m.py);
             if m.v > STEP { m.v = 0.; self.being_says(m, crate::beings::TREADS); }
         }
         // Down again somewhere else, that is where it is at home.

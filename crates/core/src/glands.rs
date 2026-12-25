@@ -3,6 +3,8 @@
 //! swing it, so a blow with it in hand throws it. What cuts through it, or stops it when it is fast, lets out what it holds,
 //! and from there on it is that stuff on the floor like any other of it.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::{Blow, Body, Cut};
 use crate::lost::Lost;
 use crate::nav::clear;
@@ -21,7 +23,7 @@ pub(crate) fn full_of(b: &Body) -> Option<Stuff> {
 fn goes_through(cut: Cut, spots: impl Iterator<Item = V>) -> bool {
     match cut {
         Cut::None => false,
-        Cut::Blade { eye, normal } => { let (lo, hi) = spots.map(|p| (p - eye).dot(normal)).fold((f32::MAX, f32::MIN), |a, d| (a.0.min(d), a.1.max(d))); lo < 0. && hi > 0. }
+        Cut::Blade { eye, normal } => { let (lo, hi) = spots.map(|p| (p - eye).dot(normal)).fold((f32::MAX, f32::MIN), |a, d| (a.0.smaller(d), a.1.larger(d))); lo < 0. && hi > 0. }
         Cut::Ball { eye, dir } => spots.map(|p| p - eye).any(|d| { let k = d.dot(dir); d.dot(d) - k * k < BALL * BALL }),
     }
 }
@@ -76,16 +78,16 @@ impl World {
         let ground = self.floor.ground_at(to.0, to.1);
         // A ball goes over the rim of a tub, into it or against its side.
         if l.figure == Figure::Snowball && self.over_tub(to.0, to.1) { return to.2 < crate::tuning::drift::RIM; }
-        self.shut(to.0, to.1, to.2) || to.2 <= SIZE + (ground - self.floor.ground_at(l.at.0, l.at.1)).max(0.)
-            || self.mobs.iter().any(|m| m.fightable() && (m.x - to.0).hypot(m.y - to.1) < m.girth() + REACHES && (m.h..m.h + TALL).contains(&to.2))
+        self.shut(to.0, to.1, to.2) || to.2 <= SIZE + (ground - self.floor.ground_at(l.at.0, l.at.1)).larger(0.)
+            || self.mobs.iter().any(|m| m.fightable() && (m.x - to.0).hypotenuse(m.y - to.1) < m.girth() + REACHES && (m.h..m.h + TALL).contains(&to.2))
     }
     /// The blow of somebody with one of these in hand. Says whether there was one.
     pub(crate) fn gland_hurled(&mut self) -> bool {
         if self.player.found().is_none_or(|p| p.holds.is_none()) { return false; }
         let Some((p, _)) = self.unhands() else { return false };
-        let (x, y, (s, c)) = (self.player.x, self.player.y, self.player.face.sin_cos());
+        let (x, y, (s, c)) = (self.player.x, self.player.y, self.player.face.sine_cosine());
         let out = [ARM, ARM / 2., 0.].into_iter().find(|r| clear(&self.floor, x, y, x + c * r, y + s * r, false)).unwrap_or(0.);
-        let (up, on) = (self.sim.pitch + LIFT).sin_cos();
+        let (up, on) = (self.sim.pitch + LIFT).sine_cosine();
         let parts = crate::takes::in_grip(p.figure, p.grip, V::default(), R(V(c, s, 0.), V(0., 0., 1.), V(-s, c, 0.)), 1.);
         self.throws_piece(p.figure, p.body, parts, V(x + c * out, y + s * out, EYE_H - 0.15), (0., 0.), None);
         if let Some(l) = self.lost.last_mut() { (l.v, l.spin) = (V(c * on, s * on, up) * HURLS, V(s, -c, 0.) * TURNS); }

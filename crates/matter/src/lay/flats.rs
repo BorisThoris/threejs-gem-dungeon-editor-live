@@ -1,5 +1,6 @@
 //! What is underfoot and overhead, by way of building. `u` runs east and `v` north, so that the light falls as on a wall.
 
+use crate::same::Alike;
 use super::looks::{beam, bricks, cell, g, girder, rivet, round, skull, wear, with};
 use super::*;
 
@@ -38,9 +39,9 @@ fn slab(u: i32, v: i32) -> Cut {
     let s = p.stones[id as usize - 1];
     let (x, y) = ((cell(u) - s[0]).rem_euclid(ROUND), (cell(v) - s[1]).rem_euclid(ROUND));
     let (r, t) = (s[2] - x, s[3] - y);
-    let mut edge = x.min(y).min(r).min(t);
+    let mut edge = x.smaller(y).smaller(r).smaller(t);
     let near = (x > r) as i32 + 2 * (y > t) as i32;
-    if edge > 0 && ((x.min(r) + y.min(t)) as f32) < 2.4 + 1.8 * dice(id as i32, near, 302) { edge -= 1; }
+    if edge > 0 && ((x.smaller(r) + y.smaller(t)) as f32) < 2.4 + 1.8 * dice(id as i32, near, 302) { edge -= 1; }
     Cut { stone: id as u16, edge, hair: false }
 }
 /// A flat stone: its own tone and tilt, worn, pitted and cracked.
@@ -79,7 +80,7 @@ pub fn paving(look: usize, u: i32, v: i32) -> Bit {
         0 => {
             // Iron straps let into the planks, where the carts ran.
             let d = rung(v, 96, 40).0;
-            if d.abs() < 3. { return with(g(Of::Iron, 3900, 2. + (3. - d.abs()).min(1.), wear(u, v, 321) * 1.6 - 0.2), rivet((cell(u) % 24 - 7) as f32, d, 1.1)); }
+            if d.abs() < 3. { return with(g(Of::Iron, 3900, 2. + (3. - d.abs()).smaller(1.), wear(u, v, 321) * 1.6 - 0.2), rivet((cell(u) % 24 - 7) as f32, d, 1.1)); }
             let mut b = planks(u, v, 8, 322);
             if noise(u, v, 6, 6, 324) * 0.7 + noise(u, v, 24, 24, 325) * 0.4 > 0.74 { b.tone -= 0.8; }
             b
@@ -100,16 +101,16 @@ pub fn paving(look: usize, u: i32, v: i32) -> Bit {
             if own > 0.955 { return Bit { of: Of::Mortar, stone: 0, high: -0.9 + wear(u, v, 342), tone: -0.2 }; }
             if x == 0 || y == 0 { return Bit { of: Of::Tile, stone: 0, high: 0., tone: -1.6 }; }
             let (a, b) = (rung(u, 48, 24).0.abs(), rung(v, 48, 24).0.abs());
-            let star = (a + b - 14.5).abs() < 2. || a.max(b) < 4. && a + b < 6.5;
+            let star = (a + b - 14.5).abs() < 2. || a.larger(b) < 4. && a + b < 6.5;
             let slime = noise(u, v, 7, 7, 343) * 0.75 + noise(u, v, 30, 30, 344) * 0.35 > 0.66;
             let crack = (noise(u, v, 13, 13, 345) - 0.6).abs() < 0.012;
             let lean = ((x - 6) as f32 * (own - 0.5) + (y - 6) as f32 * (dice(id, 1, 341) - 0.5)) * 0.08;
-            g(if star { Of::Pale } else { Of::Tile }, 3000 + id, if x.min(y).min(12 - x).min(12 - y) == 1 { 1. } else { 1.6 } + lean - if crack { 0.9 } else { 0. },
+            g(if star { Of::Pale } else { Of::Tile }, 3000 + id, if x.smaller(y).smaller(12 - x).smaller(12 - y) == 1 { 1. } else { 1.6 } + lean - if crack { 0.9 } else { 0. },
                 (dice(id, 2, 341) - 0.5) * 0.9 - 0.4 - if star { 0.7 } else { 0. } - if slime { 0.9 } else { 0. } - if crack { 0.9 } else { 0. })
         }
         4 => {
             let (a, b) = (rung(u, 96, 36).0, rung(v, 96, 60).0);
-            let far = a.abs().max(b.abs());
+            let far = a.abs().larger(b.abs());
             if far < 12. {
                 // A grate over the flues, and little fire left in them.
                 if far > 9.5 { return with(g(Of::Iron, 3920, 2.6, 0.4), rivet(a.abs() - 10.5, b.abs() - 10.5, 1.)); }
@@ -123,7 +124,7 @@ pub fn paving(look: usize, u: i32, v: i32) -> Bit {
             let line = (noise(u, v, 8, 8, 354) + 0.3 * noise(u, v, 30, 30, 355) - 0.65).abs();
             let much = noise(u, v, 6, 6, 356) > 0.45;
             if much && line < 0.014 { return Bit { of: Of::Rust, stone: 0, high: -1., tone: -1.2 }; }
-            g(if much && line < 0.045 { Of::Rust } else { Of::Brick }, 3000 + id, if tx.min(ty).min(24 - tx).min(12 - ty) == 1 { 1.2 } else { 1.9 } + w, (dice(id, 4, 357) - 0.5) * 1.2 + w * 1.2 - if much && line < 0.045 { 0.7 } else { 0. })
+            g(if much && line < 0.045 { Of::Rust } else { Of::Brick }, 3000 + id, if tx.smaller(ty).smaller(24 - tx).smaller(12 - ty) == 1 { 1.2 } else { 1.9 } + w, (dice(id, 4, 357) - 0.5) * 1.2 + w * 1.2 - if much && line < 0.045 { 0.7 } else { 0. })
         }
         _ => {
             // Chips of bone set in rings among chips of slate, and a skull let in at the middle of each.
@@ -153,7 +154,7 @@ pub fn ceiling(look: usize, u: i32, v: i32) -> Bit {
         2 => { let b = cobbles(u, v, 10, 381, Of::Stone); Bit { tone: b.tone - 0.4, ..b } }
         3 => {
             let (a, b) = (rung(u, 96, 0).0, rung(v, 48, 0).0);
-            let rib = |along: i32, d: f32, half: f32, out: f32| { let j = along.rem_euclid(BLOCK) == 0; g(Of::Stone, 3960 + along.rem_euclid(96) / 12, out + (half - d.abs()).min(1.6) - if j { 1.2 } else { 0. }, wear(u, v, 391) * 1.3 + 0.2 - if j { 0.9 } else { 0. }) };
+            let rib = |along: i32, d: f32, half: f32, out: f32| { let j = along.rem_euclid(BLOCK) == 0; g(Of::Stone, 3960 + along.rem_euclid(96) / 12, out + (half - d.abs()).smaller(1.6) - if j { 1.2 } else { 0. }, wear(u, v, 391) * 1.3 + 0.2 - if j { 0.9 } else { 0. }) };
             if a.abs() < 7. { return rib(v, a, 7., 7.); }
             if b.abs() < 4. { return rib(u, b, 4., 4.5); }
             // A bronze main slung under the tile.
@@ -182,7 +183,7 @@ pub fn ceiling(look: usize, u: i32, v: i32) -> Bit {
             let a = rung(u, 96, 48).0;
             let y = rung(v, 12, 0).0;
             let w = 7. - 2.6 * ((y.abs() - 3.) / 3.).clamp(0., 1.);
-            if a.abs() < w { return g(Of::Bone, 3990 + cell(v) / 12, 7. + round(a, w) * 0.7 - (y.abs() - 3.5).max(0.) * 1.4 + if a.abs() < 1.2 { 1.4 } else { 0. }, wear(u, v, 411) * 1.2 - 0.1); }
+            if a.abs() < w { return g(Of::Bone, 3990 + cell(v) / 12, 7. + round(a, w) * 0.7 - (y.abs() - 3.5).larger(0.) * 1.4 + if a.abs() < 1.2 { 1.4 } else { 0. }, wear(u, v, 411) * 1.2 - 0.1); }
             let bent = v + (0.008 * a * a) as i32;
             let (r, k) = rung(bent, 12, 6);
             let half = (u.rem_euclid(ROUND) / 48) & 3;

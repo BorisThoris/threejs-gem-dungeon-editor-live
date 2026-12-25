@@ -2,6 +2,7 @@
 //! are put down. A step says what, how many, and what has to be true of its place; `delve::dress::stock::plan` finds one.
 //! Rust only knows the name: see `KEPT`.
 
+use gem_matter::same::Alike;
 use crate::made::Made;
 use crate::map::{Biome, ThingKind};
 use crate::state::World;
@@ -50,7 +51,7 @@ thread_local! {
     static FAR: Cell<usize> = const { Cell::new(0) };
 }
 /// A room got as far as this step.
-pub(crate) fn got(k: usize) { FAR.set(FAR.get().max(k)); }
+pub(crate) fn got(k: usize) { FAR.set(FAR.get().larger(k)); }
 /// The draft of whichever world is run or drawn: it says so itself, each time.
 pub fn show(p: Option<&'static Plan>) { NOW.set(p); }
 /// The sheet of a room that has one.

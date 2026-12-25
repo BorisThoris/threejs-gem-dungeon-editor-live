@@ -2,6 +2,8 @@
 //! the shape they make together, from corner to corner, as `render/heaps.rs` draws it. It is worked out anew a few times a second
 //! while something slides, and lies with the floor in between: `Floor::ground_at` has it in it, and `bare_at` has not.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::heights::HEAD;
 use crate::map::Floor;
 use crate::state::*;
@@ -29,8 +31,8 @@ impl Mounds {
     /// How high at a point of a tile.
     pub(crate) fn over(&self, i: usize, u: f32, v: f32) -> f32 {
         let Some(h) = self.tile(i) else { return 0. };
-        let (u, v) = ((u * CELLS as f32).max(0.), (v * CELLS as f32).max(0.));
-        let (a, b) = ((u as i32).min(CELLS - 1), (v as i32).min(CELLS - 1));
+        let (u, v) = ((u * CELLS as f32).larger(0.), (v * CELLS as f32).larger(0.));
+        let (a, b) = ((u as i32).smaller(CELLS - 1), (v as i32).smaller(CELLS - 1));
         let (u, v) = (u - a as f32, v - b as f32);
         let h = |x: i32, y: i32| h[((b + y) * SIDE + a + x) as usize];
         (h(0, 0) * (1. - u) + h(1, 0) * u) * (1. - v) + (h(0, 1) * (1. - u) + h(1, 1) * u) * v
@@ -42,7 +44,7 @@ impl Floor {
     /// Where a line from a point in space, climbing `tilt` for each tile, goes into what is heaped, if it does before `reach`.
     pub fn mound_ahead(&self, (x, y, z): crate::nav::Point, angle: f32, tilt: f32, reach: f32) -> Option<f32> {
         if self.heaps.none() { return None; }
-        let (dx, dy) = (angle.cos(), angle.sin());
+        let (dx, dy) = (angle.cosine(), angle.sine());
         (1..(reach / STEP) as i32).map(|k| k as f32 * STEP).find(|d| { let (px, py) = (x + dx * d, y + dy * d); self.heaps.on(self.idx(px, py)) && z + tilt * d < self.ground_at(px, py) && self.ground_at(px, py) > self.bare_at(px, py) + STEP })
     }
 }
@@ -70,7 +72,7 @@ impl World {
         };
         // From west to east, whatever order they are listed in: where the ground of a tile slopes, the last has the say at a corner.
         let mut order: Vec<(i32, i32, f32)> = p.cells.iter().zip(&lies).filter_map(|(c, l)| l.map(|l| (c.at as i32 % w, c.at as i32 / w, l.1))).collect();
-        order.sort_unstable_by_key(|c| (c.0, c.1));
+        order.sort_by_key(|c| (c.0, c.1));
         let (mut lie, mut place): (Vec<(u32, [f32; (SIDE * SIDE) as usize])>, _) = (vec![], vec![0usize; f.tiles.len()]);
         for (x, y, g) in order {
             let i = (y / CELLS * f.w + x / CELLS) as usize;
@@ -78,9 +80,9 @@ impl World {
             let most = (f.ceil[i] - g - HEAD).clamp(0., HIGH);
             if place[i] == 0 { lie.push((i as u32, [0.; (SIDE * SIDE) as usize])); place[i] = lie.len(); }
             let to = &mut lie[place[i] - 1].1;
-            for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { to[((y % CELLS + b) * SIDE + x % CELLS + a) as usize] = corner(x + a, y + b, g).min(most); }
+            for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { to[((y % CELLS + b) * SIDE + x % CELLS + a) as usize] = corner(x + a, y + b, g).smaller(most); }
         }
-        lie.sort_unstable_by_key(|l| l.0);
+        lie.sort_by_key(|l| l.0);
         self.floor.heaps = Mounds { lie, sum };
     }
 }
