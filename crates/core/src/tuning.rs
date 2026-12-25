@@ -1,5 +1,6 @@
 //! Every number the rules turn on. `tests/invariants.rs` holds these to the promises written beside them.
 
+use gem_matter::same::Same;
 pub const DT: f32 = 1. / 60.;
 
 // --- The run ---
@@ -61,7 +62,7 @@ pub fn band_for(oil: f32, up: bool) -> usize {
 pub const ALARM_MAX: f32 = 6.;
 pub const ALARM_HUNTS: f32 = 3.;
 pub fn heat_for(dwell: f32, alarm: f32, floor: u32) -> f32 {
-    (dwell / 60. + alarm * 0.5) * 1.15f32.powi(floor as i32 - 1)
+    (dwell / 60. + alarm * 0.5) * 1.15f32.raised(floor as i32 - 1)
 }
 pub const HEAT_BANDS: [(f32, &str); 5] = [
     (0., "the floor is quiet"), (2., "the floor has noticed"), (4., "the floor is looking"),

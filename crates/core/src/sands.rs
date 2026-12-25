@@ -6,6 +6,7 @@
 //! runs out at the foot of the heap, and a little always stays and has to dry. It comes from above, where some is poured on, or
 //! from below, where there is a well. It is counted in the same books as all other water.
 
+use gem_matter::same::Alike;
 use crate::flow::Why;
 use crate::map::*;
 use crate::state::*;
@@ -21,12 +22,12 @@ pub(crate) fn whole(much: f32) -> f32 { (much * UNITS).floor() / UNITS }
 /// How much water it takes to fill what lies in a cell. Nothing goes into what does not heap.
 pub fn holds(c: &Cell) -> f32 { if rests(c.stuff).is_some() { c.deep * c.stuff.soaks().holds } else { 0. } }
 /// How full of water it is, 0 to 1.
-pub fn full(c: &Cell) -> f32 { if c.wet > 0. { (c.wet / holds(c).max(1e-6)).min(1.) } else { 0. } }
+pub fn full(c: &Cell) -> f32 { if c.wet > 0. { (c.wet / holds(c).larger(1e-6)).smaller(1.) } else { 0. } }
 /// How high the water in it stands over its ground, in tiles.
 fn stands(c: &Cell) -> f32 { full(c) * c.deep * HIGH }
 /// How high it bears nothing any more: up to the water that is free to run, and a little over that. Nothing, where all the water
 /// there is only makes it damp.
-fn drowned(c: &Cell) -> f32 { let free = (full(c) - KEEPS) / (1. - KEEPS); if free > FREE { (stands(c) + FRINGE).min(c.deep * HIGH) } else { 0. } }
+fn drowned(c: &Cell) -> f32 { let free = (full(c) - KEEPS) / (1. - KEEPS); if free > FREE { (stands(c) + FRINGE).smaller(c.deep * HIGH) } else { 0. } }
 
 impl Pools {
     /// How much of what heaps lies in a cell.
@@ -45,18 +46,18 @@ impl World {
     pub(crate) fn sand_lies(&self, c: &Cell, low: f32) -> f32 {
         let (wet, damp) = (full(c), slumps(c.stuff));
         // What stands at its foot creeps in, and makes it damp and no more.
-        let by = if self.heap_soaked(c.at) { damp } else if damp > 1. { 1. + (damp - 1.) * (wet / DAMP).min(1.) } else { 1. - (1. - damp) * wet };
+        let by = if self.heap_soaked(c.at) { damp } else if damp > 1. { 1. + (damp - 1.) * (wet / DAMP).smaller(1.) } else { 1. - (1. - damp) * wet };
         if wet < DAMP { return by; }
         let (x, y) = self.pools.spot(c.at);
-        if self.sky_air(x, y) < 0. { return by.max(1.) * FROZEN; }
+        if self.sky_air(x, y) < 0. { return by.larger(1.) * FROZEN; }
         let deep = drowned(c);
         if deep <= 0. { return by; }
-        by + (drowns(c.stuff).min(by) - by) * ((deep - low) / FRINGE).clamp(0., 1.)
+        by + (drowns(c.stuff).smaller(by) - by) * ((deep - low) / FRINGE).clamp(0., 1.)
     }
     /// As much water as there is room for goes in between the grains. Says how much that was.
     pub(crate) fn sand_drinks(&mut self, at: u32, much: f32) -> f32 {
         let Some(c) = self.pools.place(at).map(|i| &mut self.pools.cells[i]) else { return 0. };
-        let n = (holds(c) - c.wet).min(much).max(0.);
+        let n = (holds(c) - c.wet).smaller(much).larger(0.);
         if n > 0. { c.wet += n; self.pools.wake(at); }
         n
     }
@@ -84,12 +85,12 @@ impl World {
             let there = self.pools.place(n).map(|i| self.pools.cells[i]);
             let (heap, water) = (there.filter(|o| rests(o.stuff).is_some()), self.floor.tiles[t] == Tile::Water);
             let low = ground(self, n) + match (heap, there) { (Some(o), _) => stands(&o), (_, Some(o)) => o.deep * HIGH + SEEPS, _ => SEEPS };
-            let gives = ((up - low) / HIGH * holds * passes * 0.25).min(left);
+            let gives = ((up - low) / HIGH * holds * passes * 0.25).smaller(left);
             if gives < LEAST { continue; }
             let got = if heap.is_some() { self.sand_drinks(n, gives) } else if water { self.pools.run.went(Stuff::Water, gives, Why::Sunk); gives } else { let (x, y) = self.pools.spot(n); gives - self.flow_lay(Stuff::Water, x, y, gives, f32::MAX) };
             if got <= 0. { continue; }
             let i = self.pools.place(at).expect("nothing has been taken from it");
-            self.pools.cells[i].wet = (self.pools.cells[i].wet - got).max(0.);
+            self.pools.cells[i].wet = (self.pools.cells[i].wet - got).larger(0.);
             (left, went) = (left - got, true);
         }
         // Whoever stands higher has somewhere to go now.
@@ -101,13 +102,13 @@ impl World {
         self.sands_well();
         self.heaps_turn();
         let (runs, all) = (self.pools.runs, self.pools.cells.len() - self.pools.runs);
-        let n = all.min(DRIES);
+        let n = all.smaller(DRIES);
         for _ in 0..n {
             let i = runs + self.pools.dries % all;
             self.pools.dries = i - runs + 1;
             let c = &mut self.pools.cells[i];
             if c.wet > 0. {
-                let gone = (c.stuff.soaks().dries * holds(c) * DT * all as f32 / n as f32).min(c.wet);
+                let gone = (c.stuff.soaks().dries * holds(c) * DT * all as f32 / n as f32).smaller(c.wet);
                 let gone = if c.wet - gone < 1e-5 { c.wet } else { gone };
                 c.wet -= gone;
                 self.pools.run.went(Stuff::Water, gone, Why::Dried);
@@ -153,7 +154,7 @@ impl World {
         if self.pools.runs == self.pools.cells.len() || s.weighs() <= Stuff::Sand.weighs() { return 0.; }
         let quick = self.quick(x, y);
         if quick > 0. || is <= 0. { return quick; }
-        self.pools.place(self.pools.cell(x, y)).map(|i| &self.pools.cells[i]).filter(|c| c.stuff == Stuff::Sand && c.wet > 0.).map_or(0., |c| is.min(c.deep * HIGH))
+        self.pools.place(self.pools.cell(x, y)).map(|i| &self.pools.cells[i]).filter(|c| c.stuff == Stuff::Sand && c.wet > 0.).map_or(0., |c| is.smaller(c.deep * HIGH))
     }
     /// How deep a foot or a stone goes down at a point, in tiles: 0 where the ground bears it.
     pub fn quick(&self, x: f32, y: f32) -> f32 {

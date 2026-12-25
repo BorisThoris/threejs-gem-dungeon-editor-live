@@ -2,6 +2,7 @@
 //! how the land is drawn, by names that are never used for anything else, and never more than there are things to name. The shell
 //! keeps it as a line of text of its own, beside the run and the records.
 
+use gem_matter::same::Alike;
 use crate::data::Delver;
 use crate::folk::PEOPLE;
 use crate::hooks::HOOKS;
@@ -53,7 +54,7 @@ impl Last {
     fn from_text(s: &str) -> Option<Last> {
         let p: Vec<&str> = s.split(':').collect();
         let [fate, depth, who] = p[..] else { return None };
-        Some(Last { fate: Fate::ALL.iter().find(|f| f.1 == fate)?.0, depth: depth.parse::<u32>().ok()?.min(crate::tuning::FLOORS + 1), who: Delver::from_index(who.parse().ok()?)? })
+        Some(Last { fate: Fate::ALL.iter().find(|f| f.1 == fate)?.0, depth: depth.parse::<u32>().ok()?.smaller(crate::tuning::FLOORS + 1), who: Delver::from_index(who.parse().ok()?)? })
     }
 }
 
@@ -78,7 +79,7 @@ impl Home {
                     let p: Vec<&str> = p.split(':').collect();
                     let [name, bits, sore] = p[..] else { continue };
                     let (Some(i), Ok(bits), Ok(sore)) = (PEOPLE.iter().position(|p| p.key == name), bits.parse::<u8>(), sore.parse::<u32>()) else { continue };
-                    h.folk[i] = Regard { met: bits & 1 > 0, told: bits & 2 > 0, dealt: bits & 4 > 0, sore: sore.min(SORE_MOST as u32) as u8 };
+                    h.folk[i] = Regard { met: bits & 1 > 0, told: bits & 2 > 0, dealt: bits & 4 > 0, sore: sore.smaller(SORE_MOST as u32) as u8 };
                 },
                 "last" => h.last = Last::from_text(v).or(h.last),
                 "gone" => {

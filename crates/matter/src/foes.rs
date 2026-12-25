@@ -1,5 +1,7 @@
 //! What is already down there on two legs: the Warden, the dead, the thief and the trader.
 
+use crate::same::Same;
+use crate::same::Alike;
 use crate::palette::*;
 use crate::rig::*;
 use crate::sdf::*;
@@ -12,8 +14,8 @@ pub const HOT: u32 = 0xfffbe0;
 
 /// Breathing.
 pub fn still(t: f32) -> Pose {
-    let b = (t * TAU).cos();
-    Pose { root: v(0., 0., -0.02 - 0.014 * b), head: (0.03 + 0.03 * (t * TAU - 0.9).cos(), 0., 0.), hand: [REST_POSE.hand[0] + v(0., 0., 0.012 * b), REST_POSE.hand[1] + v(0., 0., 0.012 * b)], sway: (0., 0.02 * (t * TAU).sin()), t, ..REST_POSE }
+    let b = (t * TAU).cosine();
+    Pose { root: v(0., 0., -0.02 - 0.014 * b), head: (0.03 + 0.03 * (t * TAU - 0.9).cosine(), 0., 0.), hand: [REST_POSE.hand[0] + v(0., 0., 0.012 * b), REST_POSE.hand[1] + v(0., 0., 0.012 * b)], sway: (0., 0.02 * (t * TAU).sine()), t, ..REST_POSE }
 }
 
 // ------------------------------------------------------------ the Warden
@@ -24,7 +26,7 @@ pub fn warden(m: &mut Model, act: Act, t: f32) {
     let low = Pose { aim: v(0.55, 0.25, -0.62), edge: v(0.75, 0., 0.65), hand: [v(0.18, -0.12, -0.36), v(0.10, 0.14, -0.38)], ..still(t) };
     let p = match act {
         Act::Walk => {
-            let (s, c) = (t * TAU).sin_cos();
+            let (s, c) = (t * TAU).sine_cosine();
             Pose { head: (0.06, -0.15 * c, 0.), hand: [v(0.16 - 0.10 * c, -0.14, -0.34), v(0.08 + 0.10 * c, 0.16, -0.36)], lean: (0.10, 0.05 * s), aim: low.aim, edge: low.edge, ..gait(t, 0.21, 0.11, 0.035, 0.10) }
         }
         Act::Attack => overhead(t, 7),
@@ -96,7 +98,7 @@ pub fn warden(m: &mut Model, act: Act, t: f32) {
     let ch = STEEL.up(-0.6).thin();
     m.chain(ch, j.chest + j.spine.go(v(0.34, -0.38, 0.16)), j.hips + j.spine.go(v(0.40, 0.32, 0.16)), 0.05, 8, 0.05);
     let wrist = j.hand[0];
-    let end = v(wrist.0 - 0.05 + p.sway.0 * 1.4, wrist.1 - 0.05 + p.sway.1 * 2.5, (wrist.2 - 0.60).max(0.08));
+    let end = v(wrist.0 - 0.05 + p.sway.0 * 1.4, wrist.1 - 0.05 + p.sway.1 * 2.5, (wrist.2 - 0.60).larger(0.08));
     m.chain(ch, wrist, end, -0.03, 6, 0.05);
     m.turn(STEEL, Shape::Ring(0.09, 0.028), end, pitch(1.3));
     let belt = j.hips + v(0.18, 0.44, 0.10);
@@ -106,7 +108,7 @@ pub fn warden(m: &mut Model, act: Act, t: f32) {
 }
 fn cleaver(m: &mut Model) {
     m.limb(mt(LEATHER, -0.6), v(0., 0., -0.26), v(0., 0., 0.26), 0.05, 0.05).join(0., ARMOR, Shape::Ring(0.08, 0.03), v(0., 0., -0.32));
-    let blade = STEEL.up(-0.3).pat(|p| if p.0 > 0.13 { 1.6 } else if (p.2 * 7.).sin() * (p.0 * 23.).cos() > 0.75 { -1. } else { 0. });
+    let blade = STEEL.up(-0.3).pat(|p| if p.0 > 0.13 { 1.6 } else if (p.2 * 7.).sine() * (p.0 * 23.).cosine() > 0.75 { -1. } else { 0. });
     m.put(blade, block(0.23, 0.038, 0.42, 0.02), v(0.10, 0., 0.68)).cut(STEEL.up(-1.), Shape::Cyl(0.055, 0.2, 0.), v(-0.02, 0., 0.94))
         .cut_turn(STEEL, block(0.2, 0.1, 0.2, 0.), v(-0.14, 0., 1.22), pitch(0.6)).cut(STEEL, ball(0.05, 0.2, 0.06), v(0.34, 0., 0.52));
 }
@@ -124,7 +126,7 @@ pub fn deadman(act: Act, t: f32) -> (Pose, f32) {
             let reel = Pose { lean: (-0.4, 0.2), head: (-0.6, 0.3, 0.5), root: v(-0.08, 0., 0.), hand: [v(0.1, -0.34, 0.1), v(0.1, 0.34, 0.14)], ..up };
             return (reel.mix(&crouch, smooth(0.12, 0.45, t)), smooth(0.10, 0.75, t));
         }
-        Act::Walk => { let (s, c) = (t * TAU).sin_cos(); let g = gait(t, 0.19, 0.13, 0.03, 0.08); Pose { head: (0.05, 0.12 * s, 0.14 * c), aim: up.aim, edge: up.edge, hand: [g.hand[0] - v(0.12, -0.04, 0.16), v(0.22 + 0.05 * c, 0.10, -0.22)], ..g } }
+        Act::Walk => { let (s, c) = (t * TAU).sine_cosine(); let g = gait(t, 0.19, 0.13, 0.03, 0.08); Pose { head: (0.05, 0.12 * s, 0.14 * c), aim: up.aim, edge: up.edge, hand: [g.hand[0] - v(0.12, -0.04, 0.16), v(0.22 + 0.05 * c, 0.10, -0.22)], ..g } }
         Act::Attack => overhead(t, 6),
         Act::Stagger => { let k = sway(t); Pose { root: v(-0.08, 0., -0.05), lean: (-0.3 + 0.25 * k, 0.2 - 0.4 * k), head: (-0.4 + 0.5 * k, 0.4, 0.4 - 0.8 * k), hand: [v(0.16, -0.30, 0.02), v(0.1, 0.30, -0.06)], ..up } }
         _ => up,
@@ -142,10 +144,10 @@ pub(crate) const DULL: Mat = STEEL.up(-1.1).pat(pits);
 pub(crate) const RIM: Mat = STEEL.up(-0.1);
 /// The lantern makes fire of any rust there is: little of it, and dark.
 const SCALE: Mat = mt(RUST, -1.5);
-fn pits(p: V) -> f32 { let a = (p.1 * 31. + p.2 * 17.).sin() * (p.2 * 37. - p.0 * 23.).sin(); if a > 0.86 { -0.8 } else if a < -0.93 { 0.5 } else { 0. } }
+fn pits(p: V) -> f32 { let a = (p.1 * 31. + p.2 * 17.).sine() * (p.2 * 37. - p.0 * 23.).sine(); if a > 0.86 { -0.8 } else if a < -0.93 { 0.5 } else { 0. } }
 /// What goes under iron: quilted, and gone the brown of old leather. The stitches run up and down and round.
 const PADDING: Mat = mt(LEATHER, -0.2).pat(quilt);
-fn quilt(p: V) -> f32 { if (p.2 * 52.).sin() > 0.72 || (p.1.atan2(p.0) * 7.).sin() > 0.86 { -1.1 } else { 0. } }
+fn quilt(p: V) -> f32 { if (p.2 * 52.).sine() > 0.72 || (p.1.arctangent2(p.0) * 7.).sine() > 0.86 { -1.1 } else { 0. } }
 /// The same bones in the armour of a gaoler's man. It was made for somebody with flesh on him, so it stands off them, and
 /// hangs on them by next to nothing. Every plate is a shell of its own, with his padding to be seen between them, and bone
 /// where there never was any.
@@ -255,7 +257,7 @@ fn falchion(m: &mut Model) {
 // ---------------------------------------------------------- the thief, the trader
 const SMALL: Body = Body { size: 0.62, hip: 0.36, torso: 0.40, neck: 0.42, hips: 0.14, shoulders: 0.26, arm: 0.32, stoop: 0.34 };
 pub fn cutpurse(m: &mut Model, act: Act, t: f32) {
-    let quick = (t * TAU * 2.).sin();
+    let quick = (t * TAU * 2.).sine();
     let p = match act {
         Act::Walk => Pose { hand: [v(0.26, 0.10, -0.20), v(0.26, -0.10, -0.20)], ..gait(t, 0.30, 0.24, 0.05, 0.22) },
         Act::Carry => Pose { hand: [v(0.24, 0.08, 0.50), v(0.24, -0.08, 0.50)], head: (0.1, 0., 0.), ..gait(t, 0.30, 0.24, 0.05, -0.18) },
@@ -266,7 +268,7 @@ pub fn cutpurse(m: &mut Model, act: Act, t: f32) {
             2 => Pose { root: v(0.05, 0., -0.28), lean: (1.1, 0.2), head: (0.5, 0.3, 0.4), hand: [v(0.2, -0.3, 0.1), v(0.4, 0.1, 0.1)], foot: [v(-0.1, -0.05, 0.), v(-0.25, 0.05, 0.)], ..i },
             _ => Pose { root: v(0.08, 0., -0.30), lean: (1.35, 0.25), head: (0.3, 0.3, 0.5), hand: [v(0.15, -0.35, 0.25), v(0.45, 0.1, 0.2)], foot: [v(-0.15, -0.05, 0.), v(-0.3, 0.05, 0.)], ..i },
         }) }
-        _ => Pose { hand: [v(0.28, 0.08, -0.20 + 0.03 * quick), v(0.28, -0.08, -0.20 - 0.03 * quick)], head: (0., 0.5 * (t * TAU).sin(), 0.), ..still(t) },
+        _ => Pose { hand: [v(0.28, 0.08, -0.20 + 0.03 * quick), v(0.28, -0.08, -0.20 - 0.03 * quick)], head: (0., 0.5 * (t * TAU).sine(), 0.), ..still(t) },
     };
     let j = SMALL.joints(&p);
     let cloth = mt(TEAL, -0.9);
@@ -289,7 +291,7 @@ pub fn cutpurse(m: &mut Model, act: Act, t: f32) {
 
 pub fn shopkeeper(m: &mut Model, t: f32) {
     let b = Body { size: 1.05, stoop: 0.22, shoulders: 0.28, ..DELVER };
-    let s = (t * TAU).sin();
+    let s = (t * TAU).sine();
     let p = Pose { hand: [v(0.30, 0.06, -0.16 + 0.02 * s), v(0.30, -0.06, -0.16)], head: (0.05, 0.12 * s, 0.), ..still(t) };
     let j = b.joints(&p);
     let robe = mt(VIOLET, -0.4);

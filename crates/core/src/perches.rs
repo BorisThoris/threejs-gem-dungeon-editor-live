@@ -2,6 +2,8 @@
 //! like a barrel. Struck below the flame they come apart there; knocked off or over they go as a whole, coals and all, and what
 //! was alight in them burns out where they lie. How they hang, break and fall is `shards`; what burns in them is `burning`.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::blame::Spark;
 use crate::ether::Body;
 use crate::map::*;
@@ -29,10 +31,10 @@ impl World {
         let Some((f, _)) = crate::props::stance(t).filter(|_| is_perch(t.kind)) else { return false };
         let mut parts = vec![];
         gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut parts);
-        let low = gem_matter::plan(f).slots.iter().map(|s| parts[s.part as usize].put(s.at).2).fold(f32::MAX, f32::min);
-        let bed = light::bed(f).iter().map(|b| b.1.2).fold(f32::MAX, f32::min);
+        let low = gem_matter::plan(f).slots.iter().map(|s| parts[s.part as usize].put(s.at).2).fold(f32::MAX, Alike::smaller);
+        let bed = light::bed(f).iter().map(|b| b.1.2).fold(f32::MAX, Alike::smaller);
         let up = self.floor.foot_of(t) - self.floor.ground_at(self.player.x, self.player.y);
-        self.sim.pitch < -MEANT && (up + low - 0.2..up + bed - BELOW).contains(&(crate::tuning::EYE_H - 0.1 + self.sim.pitch.tan() * far))
+        self.sim.pitch < -MEANT && (up + low - 0.2..up + bed - BELOW).contains(&(crate::tuning::EYE_H - 0.1 + self.sim.pitch.tangent() * far))
     }
     /// It goes as a whole the way it was pushed, off the wall or over its feet, with what is alight in it.
     pub(crate) fn perch_goes(&mut self, i: usize, angle: f32) {
@@ -48,7 +50,7 @@ impl World {
         if t.solid { self.solidify(x, y, false); }
         // Its embers go with it and are fire to whatever they touch; those of a dead one are cold.
         if burns { embers(f, &mut p.body, true); }
-        let to = V(angle.cos(), angle.sin(), 0.);
+        let to = V(angle.cosine(), angle.sine(), 0.);
         let all: Vec<usize> = (0..p.body.skin.len()).filter(|k| p.body.skin[*k].held).collect();
         let frame: R = yaw(face);
         // Over the side it was pushed to, and not so fast that it flies.
@@ -61,7 +63,7 @@ impl World {
         if bed_left(f, &p.body) >= GOES_OUT { return; }
         // The coals lie where the bowl went, and what still stands is cold. Nothing holds up a stick whose head is off.
         let t = &mut self.floor.things[i];
-        if t.kind == ThingKind::Brazier { if std::mem::take(&mut t.on) { let (x, y) = (t.x + angle.cos(), t.y + angle.sin()); self.coals_fall(i, x, y); } } else { let o = t.out(); self.spill(i, o.1.atan2(o.0)); }
+        if t.kind == ThingKind::Brazier { if std::mem::take(&mut t.on) { let (x, y) = (t.x + angle.cosine(), t.y + angle.sine()); self.coals_fall(i, x, y); } } else { let o = t.out(); self.spill(i, o.1.arctangent2(o.0)); }
     }
     /// What burnt in it burns there, or under it if nothing can there.
     pub(crate) fn coals_fall(&mut self, i: usize, x: f32, y: f32) {

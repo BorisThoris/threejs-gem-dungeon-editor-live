@@ -3,6 +3,8 @@
 //! Nothing is kept here: how damp the foot of a wall is, and whether there is rime on it, the traces on the floor before it say,
 //! which are what one sees of it. So where nobody has spilt, frozen or watered anything, nothing is looked at.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::age::from_ground;
 use crate::building::SIDES;
 use crate::ether::Grain;
@@ -83,14 +85,14 @@ impl World {
         // How far in from the face it still gets.
         let near = |p: &Piece| { let face = [fx, fy][on] + if SIDES[side].0 + SIDES[side].1 > 0 { 1. } else { 0. }; p.from[on] < face + 0.01 && p.to[on] > face - 0.01 };
         // Which cells a joint lies over, and none past the ends of the wall's tile. One that stands on end is over one.
-        let cell = |v: f32| (((v - [fx, fy][along]) * CELLS as f32).floor().max(0.) as usize).min(CELLS as usize - 1);
-        let over = |j: &Meets| cell(j.from[along] + 0.01)..=cell(j.upto[along] - 0.01).max(cell(j.from[along] + 0.01));
+        let cell = |v: f32| (((v - [fx, fy][along]) * CELLS as f32).floor().larger(0.) as usize).smaller(CELLS as usize - 1);
+        let over = |j: &Meets| cell(j.from[along] + 0.01)..=cell(j.upto[along] - 0.01).larger(cell(j.from[along] + 0.01));
         self.floor.aged(&s).into_iter().zip(&s.joints).filter_map(|(a, j)| {
             let (p, q) = (s.piece(j.of)?, s.piece(j.to?)?);
             // It is told of from both sides, and in the tile where it lies.
             let mid = [0, 1].map(|k| ((j.from[k] + j.upto[k]) / 2.).floor() as i32);
             if p.id > q.id || mid[along] != [x, y][along] || p.kind != Kind::Laid || q.kind != Kind::Laid || !near(p) || !near(q) { return None; }
-            let much = over(j).map(|k| wet[k]).fold(self.floor.wet_ground(x, y), f32::max);
+            let much = over(j).map(|k| wet[k]).fold(self.floor.wet_ground(x, y), Alike::larger);
             let damp = |p: &Piece| (p.of, from_ground(much, p.of, (j.from[2] + j.upto[2]) / 2. - foot));
             Some((*j, a?, damp(p), damp(q), over(j).map(|k| (at[k] > 0.) as u32 as f32).sum::<f32>() / over(j).count() as f32))
         }).collect()
@@ -138,10 +140,10 @@ impl World {
         // Which way goes into the wall: how thick it is there does not count.
         let on = (out.0.abs() < 0.5) as usize;
         let s = self.floor.stands_in(p.map(|v| v - ROOT_AT), p.map(|v| v + ROOT_AT), false);
-        let off = |j: &Meets| (0..3).map(|k| (j.from[k] - p[k]).max(p[k] - j.upto[k]).max(0.).powi(2)).sum::<f32>();
-        let near = self.floor.aged(&s).into_iter().zip(&s.joints).filter_map(|(a, j)| Some((a?, *j, off(j)))).filter(|j| j.2 < ROOT_AT * ROOT_AT).min_by(|a, b| a.2.total_cmp(&b.2));
+        let off = |j: &Meets| (0..3).map(|k| (j.from[k] - p[k]).larger(p[k] - j.upto[k]).larger(0.).raised(2)).sum::<f32>();
+        let near = self.floor.aged(&s).into_iter().zip(&s.joints).filter_map(|(a, j)| Some((a?, *j, off(j)))).filter(|j| j.2 < ROOT_AT * ROOT_AT).min_by(|a, b| a.2.against(&b.2));
         // Of the whole of a joint a length of root presses only on as much as it is long.
-        let of = |j: &Meets| (gem_matter::roots::LONG / (0..3).filter(|k| *k != crate::pieces::axis(j.side as usize)).map(|k| if k == on { 0. } else { j.upto[k] - j.from[k] }).fold(0.01, f32::max)).min(1.);
+        let of = |j: &Meets| (gem_matter::roots::LONG / (0..3).filter(|k| *k != crate::pieces::axis(j.side as usize)).map(|k| if k == on { 0. } else { j.upto[k] - j.from[k] }).fold(0.01, Alike::larger)).smaller(1.);
         if let Some((mut k, j, _)) = near { let by = k.wedged(WEDGES * of(&j)); if by >= LEAST { self.joint_opens(&j, by); } }
     }
 }

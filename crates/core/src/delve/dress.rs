@@ -4,6 +4,8 @@
 pub mod goal;
 mod stock;
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use super::layout::Plot;
 use super::relief::HALL;
 use super::mission::{Lane, distances};
@@ -67,7 +69,7 @@ impl Dresser<'_> {
         let m = &self.p.f.rooms[r];
         // It may go on behind one of its walls, where that was broken through.
         let far = super::breach::DEEP.1;
-        ((m.y - far).max(0)..(m.y + m.h + far).min(self.p.f.h)).flat_map(|y| ((m.x - far).max(0)..(m.x + m.w + far).min(self.p.f.w)).map(move |x| (x, y))).filter(|&(x, y)| self.inside(r, x, y)).collect()
+        ((m.y - far).max(0)..(m.y + m.h + far).smaller(self.p.f.h)).flat_map(|y| ((m.x - far).max(0)..(m.x + m.w + far).smaller(self.p.f.w)).map(move |x| (x, y))).filter(|&(x, y)| self.inside(r, x, y)).collect()
     }
     /// Ground that nobody built.
     fn rock(&self, x: i32, y: i32) -> bool { self.p.f.soil.get(self.at(x, y)) == Some(&Soil::Rock) }
@@ -148,7 +150,7 @@ impl Dresser<'_> {
     /// Nothing else hangs within arm's reach.
     fn bare(&self, x: i32, y: i32, side: usize) -> bool {
         let at = (x as f32 + 0.5 + DIRS[side].0 as f32 * 0.52, y as f32 + 0.5 + DIRS[side].1 as f32 * 0.52);
-        !self.p.f.things.iter().any(|t| on_wall(t.kind) && (t.x - at.0).powi(2) + (t.y - at.1).powi(2) < if t.kind == Stairs { 4.4 } else { 1.3 })
+        !self.p.f.things.iter().any(|t| on_wall(t.kind) && (t.x - at.0).raised(2) + (t.y - at.1).raised(2) < if t.kind == Stairs { 4.4 } else { 1.3 })
     }
     /// Whether something hung on this wall would have floor in front of it, and elbow room.
     fn face(&self, r: usize, x: i32, y: i32, side: usize) -> bool {
@@ -349,7 +351,7 @@ impl Dresser<'_> {
             for _ in 0..if cold { 1 } else { 1 + all.len() / 110 } {
                 if !cold && self.rng.chance(0.4) { let want = self.rng.unit(); if self.hang_along(r, Torch, None, want).is_some() { continue; } }
                 let fires: Vec<(f32, f32)> = self.p.f.things.iter().filter(|t| t.room == r && matches!(t.kind, Torch | Brazier)).map(|t| (t.x, t.y)).collect();
-                let Some((x, y)) = self.spot(r, 8, |s, x, y| fires.iter().map(|f| (f.0 - x as f32).abs() + (f.1 - y as f32).abs()).fold(12., f32::min) - (s.walls_by(x, y) as f32 - 1.).abs() * 2.) else { break };
+                let Some((x, y)) = self.spot(r, 8, |s, x, y| fires.iter().map(|f| (f.0 - x as f32).abs() + (f.1 - y as f32).abs()).fold(12., Alike::smaller) - (s.walls_by(x, y) as f32 - 1.).abs() * 2.) else { break };
                 if self.try_put(r, Brazier, x, y) && !cold { if let Some(t) = self.p.f.things.last_mut() { t.on = true; } }
             }
         }
@@ -447,10 +449,10 @@ impl Dresser<'_> {
                 let cap = if direct(r) && short + 1 >= toll { 30. } else { 0. };
                 (price + n.heat + self.rng.unit() * 2. - held[r] as f32 * 4. - near as f32 * 1.1 - cap - if self.marks_in(r, b'$').is_empty() { 2.5 } else { 0. } - if n.dist < 2 { 1. } else { 0. }, r)
             }).collect();
-            order.sort_by(|a, b| b.0.total_cmp(&a.0));
+            order.sort_by(|a, b| b.0.against(&a.0));
             let (r, (x, y)) = order.into_iter().find_map(|(_, r)| {
                 let marks = self.marks_in(r, b'$');
-                let at = if marks.is_empty() { self.spot(r, 12, |s, x, y| s.walls_by(x, y) as f32 + (s.door2(r, x, y) as f32).min(40.) * 0.1)? } else { *self.rng.pick(&marks) };
+                let at = if marks.is_empty() { self.spot(r, 12, |s, x, y| s.walls_by(x, y) as f32 + (s.door2(r, x, y) as f32).smaller(40.) * 0.1)? } else { *self.rng.pick(&marks) };
                 Some((r, at))
             })?;
             self.put(r, Gem, x, y);
@@ -476,10 +478,10 @@ impl Dresser<'_> {
         let holders: Vec<usize> = (0..rooms).filter(|&r| matches!(self.kind(r), Normal | Treasure | Trap | Shrine | Memory | Ledger)).collect();
         let mut order: Vec<(f32, usize)> = holders.into_iter()
             .map(|r| (from[vault][r] as f32 * 1.5 + from[0][r].min(3) as f32 + self.p.nodes[r].heat * 1.5 - held[r] as f32 + self.rng.unit() * 2., r)).collect();
-        order.sort_by(|a, b| b.0.total_cmp(&a.0));
+        order.sort_by(|a, b| b.0.against(&a.0));
         let (r, (x, y)) = order.into_iter().find_map(|(_, r)| {
             let marks: Vec<(i32, i32)> = self.marks_in(r, b'$').into_iter().chain(self.marks_in(r, b'c')).collect();
-            let at = if marks.is_empty() { self.spot(r, 10, |s, x, y| s.walls_by(x, y) as f32 + (s.door2(r, x, y) as f32).min(40.) * 0.1)? } else { *self.rng.pick(&marks) };
+            let at = if marks.is_empty() { self.spot(r, 10, |s, x, y| s.walls_by(x, y) as f32 + (s.door2(r, x, y) as f32).smaller(40.) * 0.1)? } else { *self.rng.pick(&marks) };
             Some((r, at))
         })?;
         self.put(r, Key, x, y);
@@ -536,7 +538,7 @@ impl Dresser<'_> {
         // Sleepers lie in twos, threes and fours, in the dark, beside what you came for: hottest rooms first, and a hall
         // may hold a second lot. Never where they can be seen from the way in.
         let mut order: Vec<(f32, usize)> = wild.iter().map(|&r| (self.p.nodes[r].heat + if has(self, r, Gem) { 0.5 } else { 0. } + if has(self, r, Key) { 0.4 } else { 0. } + self.rng.unit() * 0.6 - if r == lair { 0.5 } else { 0. }, r)).collect();
-        order.sort_by(|a, b| b.0.total_cmp(&a.0));
+        order.sort_by(|a, b| b.0.against(&a.0));
         let light = lit(&self.p.f);
         let start = self.p.f.start;
         let hid = |s: &Self, x: i32, y: i32| !clear(&s.p.f, start.0, start.1, x as f32 + 0.5, y as f32 + 0.5, false);
@@ -547,13 +549,13 @@ impl Dresser<'_> {
             if left == 0 { break; }
             let big = self.floor(r).len() > HALL;
             if round > 0 && !big && round < 2 { continue; }
-            let mut n = self.rng.int(2, if big { 4 } else { 3 }).min(left);
+            let mut n = self.rng.int(2, if big { 4 } else { 3 }).smaller(left);
             if left - n == 1 { n += if n < 4 { 1 } else { -1 }; }
             let prize: Vec<(f32, f32)> = self.p.f.things.iter().filter(|t| t.room == r && matches!(t.kind, Gem | Key | Chest)).map(|t| (t.x, t.y)).collect();
-            let far = move |x: i32, y: i32| prize.iter().map(|p| (p.0 - x as f32 - 0.5).abs() + (p.1 - y as f32 - 0.5).abs()).fold(20., f32::min);
+            let far = move |x: i32, y: i32| prize.iter().map(|p| (p.0 - x as f32 - 0.5).abs() + (p.1 - y as f32 - 0.5).abs()).fold(20., Alike::smaller);
             let mut beds: Vec<(i32, i32)> = self.marks_in(r, b'Z').into_iter().filter(|&(x, y)| hid(self, x, y)).collect();
             if self.kind(r) == Trap && (beds.len() as i32) < n { continue; }
-            beds.sort_by(|a, b| far(a.0, a.1).total_cmp(&far(b.0, b.1)));
+            beds.sort_by(|a, b| far(a.0, a.1).against(&far(b.0, b.1)));
             let mut lot: Vec<(i32, i32)> = vec![];
             for k in 0..n as usize {
                 let near = |x: i32, y: i32| lot.iter().map(|b| (b.0 - x).abs() + (b.1 - y).abs()).min();
@@ -615,7 +617,7 @@ impl Dresser<'_> {
         }
         // Light, if any, burns in the middle of the longest stretch and leaves both ends dark.
         let doors: Vec<(f32, f32)> = self.p.f.doors.iter().map(|d| d.center()).collect();
-        let away = |x: i32, y: i32| doors.iter().map(|d| (d.0 - x as f32 - 0.5).abs() + (d.1 - y as f32 - 0.5).abs()).fold(99., f32::min);
+        let away = |x: i32, y: i32| doors.iter().map(|d| (d.0 - x as f32 - 0.5).abs() + (d.1 - y as f32 - 0.5).abs()).fold(99., Alike::smaller);
         // Every wall along the way: how far from a door, and better still if it is what you walk towards.
         let mut faces: Vec<(i32, i32, usize, f32, f32)> = vec![];
         if !hidden { for &(x, y) in &tiles { if self.solid(self.at(x, y)) || away(x, y) < 2. { continue; } for (s, &(dx, dy)) in DIRS.iter().enumerate() {
@@ -624,7 +626,7 @@ impl Dresser<'_> {
             faces.push((x - dx, y - dy, s, away(x, y), away(x, y) + if ahead { 6. } else { 0. }));
         } } }
         if !hidden && tiles.len() > 24 && self.rng.chance(glow * 0.75) {
-            let face = faces.iter().copied().filter(|f| f.3 > 3.).max_by(|a, b| a.4.total_cmp(&b.4));
+            let face = faces.iter().copied().filter(|f| f.3 > 3.).max_by(|a, b| a.4.against(&b.4));
             if let Some((x, y, s, ..)) = face { self.hang(a, Torch, x, y, s); }
         }
         // At the end of a straight, something to know the place by.
@@ -652,7 +654,7 @@ pub fn lit(f: &crate::map::Floor) -> Vec<bool> {
             if tx < 0 || ty < 0 || tx >= f.w || ty >= f.h { continue; }
             let i = (ty * f.w + tx) as usize;
             let (cx, cy) = (tx as f32 + 0.5, ty as f32 + 0.5);
-            if out[i] || !f.tiles[i].open() || (cx - x).powi(2) + (cy - y).powi(2) > r * r { continue; }
+            if out[i] || !f.tiles[i].open() || (cx - x).raised(2) + (cy - y).raised(2) > r * r { continue; }
             // Doors are shut to begin with, and light does not pass them.
             out[i] = clear(f, x, y, cx, cy, true) && f.door_at[i] < 0 && (f.room_at[i] == f.room_at[f.idx(x, y)]);
         } }

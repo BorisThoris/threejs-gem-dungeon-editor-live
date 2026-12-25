@@ -2,6 +2,8 @@
 //! dries, and frost goes when what it came from has. They are there to be seen, and whoever draws the walls and the ceiling reads
 //! the cell in front of them or under them; and a wall is as damp as the cells at its foot (`seeps.rs`).
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::map::*;
 use crate::nav::clear;
 use crate::pack::Pack;
@@ -76,8 +78,8 @@ impl Traces {
         if to > 0 && self.of[c] == 0 { self.cells.push(c as u32); self.of[c] = self.cells.len() as u32; }
     }
     /// Towards `to` by no more than `by`, and never less than there is.
-    fn grow(&mut self, k: Trace, c: usize, to: f32, by: f32) { let was = self.much[k as usize][c]; let to = to.clamp(0., 255.).min(was as f32 + by.max(0.)) as u8; if to > was { self.set(k, c, to); } }
-    fn fade(&mut self, k: Trace, c: usize, by: f32) { let was = self.much[k as usize][c]; if was > 0 { self.set(k, c, was.saturating_sub(by.max(1.) as u8)); } }
+    fn grow(&mut self, k: Trace, c: usize, to: f32, by: f32) { let was = self.much[k as usize][c]; let to = to.clamp(0., 255.).smaller(was as f32 + by.larger(0.)) as u8; if to > was { self.set(k, c, to); } }
+    fn fade(&mut self, k: Trace, c: usize, by: f32) { let was = self.much[k as usize][c]; if was > 0 { self.set(k, c, was.saturating_sub(by.larger(1.) as u8)); } }
 }
 
 /// The same for a cell every time.
@@ -86,7 +88,7 @@ fn whim(c: usize) -> f32 { ((c as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 /
 fn round(t: &Traces, x: f32, y: f32, r: f32) -> Vec<(usize, f32, (f32, f32))> {
     let (k, n) = (CELLS as f32, (r * CELLS as f32).ceil() as i32);
     let (cx, cy) = ((x * k).floor(), (y * k).floor());
-    (-n..=n).flat_map(|j| (-n..=n).map(move |i| ((cx + i as f32 + 0.5) / k, (cy + j as f32 + 0.5) / k))).filter_map(|p| { let d = (p.0 - x).hypot(p.1 - y); if d > r { None } else { t.cell(p.0, p.1).map(|c| (c, d, p)) } }).collect()
+    (-n..=n).flat_map(|j| (-n..=n).map(move |i| ((cx + i as f32 + 0.5) / k, (cy + j as f32 + 0.5) / k))).filter_map(|p| { let d = (p.0 - x).hypotenuse(p.1 - y); if d > r { None } else { t.cell(p.0, p.1).map(|c| (c, d, p)) } }).collect()
 }
 
 impl World {
@@ -137,7 +139,7 @@ impl World {
             let d = &self.floor.doors[i];
             if d.kind != DoorKind::Crack || d.open > 0. || self.door_overgrown(d) { continue; }
             let (c, across) = (d.center(), d.across);
-            if (c.0 - self.player.x).hypot(c.1 - self.player.y) > SEAM_FAR { continue; }
+            if (c.0 - self.player.x).hypotenuse(c.1 - self.player.y) > SEAM_FAR { continue; }
             for side in [-0.56, 0.56] { for along in [-0.4, 0., 0.4] { let (x, y) = if across { (c.0 + side, c.1 + along) } else { (c.0 + along, c.1 + side) }; self.rimes(x, y, SEAM_REACH, secs * SEAM_COLD); } }
         } }
         let t = &mut self.traces;
@@ -210,7 +212,7 @@ mod tests {
         let mut w = World::lab(5);
         w.mobs.clear();
         w.lab_pour(Stuff::Ice, 9.5, 6.5);
-        let edge = w.pools.cells.iter().map(|c| w.pools.spot(c.at).0).fold(0., f32::max) + 0.3;
+        let edge = w.pools.cells.iter().map(|c| w.pools.spot(c.at).0).fold(0., Alike::larger) + 0.3;
         after(&mut w, 0.6);
         let soon = w.traces.at(Trace::Rime, edge, 6.5);
         after(&mut w, 5.);

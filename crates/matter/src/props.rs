@@ -1,6 +1,7 @@
 //! Furniture, hazards, loot and what hangs on walls. In here x is right, y towards the viewer, z up, and wall pieces have
 //! the wall's face at y = 0; `crate::figure` turns them so that they face x.
 
+use crate::same::Same;
 use crate::foes::{BONES, HOT, SHADE};
 use crate::palette::*;
 use crate::rig::{axe, spear, sword};
@@ -15,10 +16,10 @@ const UP: V = v(0., 0., 1.);
 const FLAME: Mat = mat(FIRE).glow(1.);
 /// Things set into the floor sit at floor brightness, so they read as part of it.
 const SLAB: Mat = mat(STONE).up(-1.2);
-fn polar(a: f32, r: f32, z: f32) -> V { v(a.cos() * r, a.sin() * r, z) }
+fn polar(a: f32, r: f32, z: f32) -> V { v(a.cosine() * r, a.sine() * r, z) }
 /// Straight planks running along x: grain, gaps every `1 / n`.
 fn grain(p: V) -> f32 { let k = (p.2 * 7.).floor(); if (p.2 * 7.).fract() < 0.16 { -1.6 } else { hash2(k as i32, (p.0 * 2.5 + p.1 * 2.5).floor() as i32, 5) * 1.2 - 0.6 } }
-fn staves(p: V) -> f32 { let a = p.1.atan2(p.0) * 14. / TAU; if (a - a.round()).abs() > 0.40 { -1. } else { hash2(a.round() as i32, 0, 9) * 0.6 - 0.3 } }
+fn staves(p: V) -> f32 { let a = p.1.arctangent2(p.0) * 14. / TAU; if (a - a.round()).abs() > 0.40 { -1. } else { hash2(a.round() as i32, 0, 9) * 0.6 - 0.3 } }
 /// Pits and speckle for dressed stone.
 fn pitted(p: V) -> f32 { let q = p * 11.; let h = hash2((q.0 + q.2 * 3.).floor() as i32, (q.1 + q.2 * 7.).floor() as i32, 21); if h > 0.93 { -1. } else if h < 0.05 { 0.7 } else { 0. } }
 
@@ -50,7 +51,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             m.limb(mt(WOOD, 0.5), v(-0.30, 0.38, 0.12), v(0.30, 0.38, 0.62), 0.045, 0.045);
         }
         Urn => {
-            let clay = mat(RUST).up(-0.2).pat(|p| if (0.02..0.10).contains(&p.2) || (p.2 + 0.05).abs() < 0.03 && (p.1.atan2(p.0) * 5.).sin() > 0. { 1.3 } else { 0. });
+            let clay = mat(RUST).up(-0.2).pat(|p| if (0.02..0.10).contains(&p.2) || (p.2 + 0.05).abs() < 0.03 && (p.1.arctangent2(p.0) * 5.).sine() > 0. { 1.3 } else { 0. });
             m.put(clay, ball(0.27, 0.27, 0.27), v(0., 0., 0.33)).join(0.06, clay, Shape::Cone(0.17, 0.13, 0.05), v(0., 0., 0.05)).join(0.06, clay, Shape::Cone(0.13, 0.15, 0.07), v(0., 0., 0.62)).join(0.02, clay.up(0.5), Shape::Ring(0.15, 0.035), v(0., 0., 0.70)).cut(SHADE, Shape::Cyl(0.11, 0.1, 0.), v(0., 0., 0.74));
             for k in [-1., 1.] { m.turn(clay, Shape::Ring(0.09, 0.028), v(0.24 * k, 0., 0.50), roll(FRAC_PI_2)); }
         }
@@ -129,7 +130,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         Bones0 | Bones1 | Bones2 | Bones3 => {
             let kind = look(Bones0);
             let b = |i: u32| hash(i + kind * 91 + 7);
-            for i in 0..4 + kind % 3 { let (c, a) = (v(b(i) * 0.6 - 0.3, b(i + 10) * 0.5 - 0.25, 0.04), b(i + 20) * PI); let d = v(a.cos(), a.sin(), 0.) * 0.13; let k = BONES.up(-0.8 + 0.6 * b(i + 30)).thin(); m.limb(k, c - d, c + d, 0.032, 0.032).join(0., k, orb(0.05), c - d).join(0., k, orb(0.05), c + d); }
+            for i in 0..4 + kind % 3 { let (c, a) = (v(b(i) * 0.6 - 0.3, b(i + 10) * 0.5 - 0.25, 0.04), b(i + 20) * PI); let d = v(a.cosine(), a.sine(), 0.) * 0.13; let k = BONES.up(-0.8 + 0.6 * b(i + 30)).thin(); m.limb(k, c - d, c + d, 0.032, 0.032).join(0., k, orb(0.05), c - d).join(0., k, orb(0.05), c + d); }
             if kind % 2 == 0 { m.within(v(0.12 - 0.2 * b(3), 0.05, 0.13), yaw(1.2 + b(5)), |m| { m.put(BONES, ball(0.16, 0.14, 0.14), V::default()).join(0.03, BONES, block(0.07, 0.08, 0.05, 0.02), v(0.10, 0., -0.08)); for y in [-0.06, 0.06] { m.join(0., SHADE, orb(0.045), v(0.13, y, 0.0)); } }); }
             else { for i in 0..3 { m.turn(BONES.up(-0.5).thin(), Shape::Ring(0.12, 0.025), v(-0.14 + 0.09 * i as f32, 0.02, 0.05), pitch(1.2)); } }
         }
@@ -197,9 +198,9 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             let tip = v(0.10, 0., 0.64);
             m.limb(mt(DRAB, 0.8).thin(), v(0., 0., 0.46), tip, 0.024, 0.02);
             if m.flames && m.lit {
-                let k = 1. + 0.2 * (t * TAU).sin();
+                let k = 1. + 0.2 * (t * TAU).sine();
                 m.put(FLAME.up(1.5), orb(0.065 * k), tip);
-                for i in 0..5 { let a = i as f32 * TAU / 5. + t * 4.; m.limb(FLAME, tip, tip + v(a.cos() * 0.17 * k, 0.03, a.sin() * 0.17 * k), 0.018, 0.012); }
+                for i in 0..5 { let a = i as f32 * TAU / 5. + t * 4.; m.limb(FLAME, tip, tip + v(a.cosine() * 0.17 * k, 0.03, a.sine() * 0.17 * k), 0.018, 0.012); }
             }
         }
         Ward => {
@@ -247,14 +248,14 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         RChit => { m.turn(BRASS, Shape::Cyl(0.21, 0.035, 0.015), v(0., 0., 0.23), roll(0.9)).join_turn(0., BRASS.up(-1.4), Shape::Ring(0.15, 0.022), v(0., 0.035, 0.255), roll(0.9)).cut_turn(SHADE, block(0.05, 0.05, 0.2, 0.), v(0., 0., 0.23), roll(0.9)); }
         RHook => {
             // Straw caught on the point of it.
-            let (b, at) = (STEEL.up(0.5).thin(), |a: f32| v(a.cos() * 0.15, 0., 0.37 + a.sin() * 0.15));
+            let (b, at) = (STEEL.up(0.5).thin(), |a: f32| v(a.cosine() * 0.15, 0., 0.37 + a.sine() * 0.15));
             m.limb(mt(WOOD, 0.6), v(0.03, 0., 0.02), v(0.02, 0., 0.20), 0.045, 0.036).put(BRASS.up(0.2), Shape::Cyl(0.05, 0.02, 0.005), v(0.02, 0., 0.20));
             for k in 0..9 { m.limb(b, at(-1.5 + k as f32 * 0.5), at(-1. + k as f32 * 0.5), 0.034 - k as f32 * 0.003, 0.031 - k as f32 * 0.003); }
             for (x, z) in [(-0.22, 0.16), (-0.13, 0.12), (-0.18, 0.10)] { m.limb(mt(GOLD, 0.6).thin(), at(3.), v(x, 0.03, z), 0.012, 0.010); }
         }
         RGlove => {
             // Held up by nobody, stiff with ice, and still wet.
-            let c = mt(LEATHER, -0.6).pat(|p| if (p.2 * 9. + p.0 * 4.).sin() > 0.8 { 0.9 } else { 0. });
+            let c = mt(LEATHER, -0.6).pat(|p| if (p.2 * 9. + p.0 * 4.).sine() > 0.8 { 0.9 } else { 0. });
             let ice = mt(GEM, 0.2).glow(0.1);
             m.put(c.up(-0.4), Shape::Cone(0.15, 0.11, 0.08), v(0., 0., 0.09)).join(0.04, c, block(0.115, 0.06, 0.09, 0.04), v(0., 0., 0.25));
             for (x, tip, z) in [(-0.09, -0.12, 0.46), (-0.03, -0.035, 0.51), (0.03, 0.04, 0.50), (0.09, 0.115, 0.44)] { m.join_limb(0.015, c, v(x, 0., 0.31), v(tip, 0.01, z), 0.033, 0.028); }
@@ -288,7 +289,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             // Strips, each a little behind the last in the draught.
             for i in 0..7 {
                 let x = -0.30 + 0.10 * i as f32;
-                let w = |z: f32| 0.05 + 0.045 * (t * TAU - x * 5. - z * 2.5).sin() * z;
+                let w = |z: f32| 0.05 + 0.045 * (t * TAU - x * 5. - z * 2.5).sine() * z;
                 // Old wine: in the light of a lamp a purer red is louder than what burns.
                 let tone = mt(RED, if i == 0 || i == 6 { -2.1 } else { -1.4 });
                 let long = 1.05 - if i % 2 == 1 { 0.12 } else { 0. } - 0.10 * (3i32 - i).abs() as f32 * 0.5;
@@ -338,7 +339,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
 pub fn gem_stone(m: &mut Model, r: f32) {
     // Each facet is one flat tone, light and dark side by side, so it reads as cut.
     let cut = mat(GEM).glow(0.45).flat(0.6).pat(|p| {
-        let k = (p.1.atan2(p.0) / TAU * 6.).round().rem_euclid(6.) as usize;
+        let k = (p.1.arctangent2(p.0) / TAU * 6.).round().rem_euclid(6.) as usize;
         if p.2 > 0. { [0.9, -0.3, 0.5, -0.6, 0.7, -0.1][k] } else { [-0.6, -1.5, -0.9, -1.7, -0.8, -1.3][k] }
     });
     m.put(cut, Shape::Crystal(r, r * 0.9, r * 1.5, 6.), V::default()).cut(mat(GEM).glow(0.45).flat(1.9), block(r, r, r, 0.), v(0., 0., r * 1.5));
@@ -346,7 +347,7 @@ pub fn gem_stone(m: &mut Model, r: f32) {
 
 /// Tongues that rise, lean and part, with sparks above. `t` runs 0..1 and loops.
 fn flame(m: &mut Model, p: V, k: f32, t: f32) {
-    let w = |a: f32, s: f32| (t * TAU * s + a).sin();
+    let w = |a: f32, s: f32| (t * TAU * s + a).sine();
     m.put(FLAME.up(-1.4), ball(0.22 * k, 0.18 * k, 0.15 * k), p + v(0., 0., 0.10 * k));
     for (i, (x, h)) in [(-0.11, 0.42), (0.11, 0.50), (0., 0.72)].into_iter().enumerate() {
         let a = i as f32 * 2.1;

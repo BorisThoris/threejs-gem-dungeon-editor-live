@@ -5,6 +5,8 @@
 //! All of it is drawn from the finished floor and a seed of its own, so a floor is the same with it or without, and nothing
 //! the way down asks for is ever in it.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::building::{SIDES, Weak};
 use crate::data::roll_item;
 use crate::ether::Grain;
@@ -47,7 +49,7 @@ impl Hollow {
     /// Where the crack is, at the foot of the wall.
     pub fn crack(&self) -> (f32, f32) { (self.seam.0 as f32 + 0.5 + self.out.0 as f32 * 0.56, self.seam.1 as f32 + 0.5 + self.out.1 as f32 * 0.56) }
     /// Whether a wall is so near that it sounds hollow. Such a wall gives nothing but at the seam.
-    pub fn beside(&self, x: i32, y: i32) -> bool { (self.seam.0 - x).abs().max((self.seam.1 - y).abs()) <= 1 || self.cells.iter().any(|c| (c.0 - x).abs() + (c.1 - y).abs() <= 1) }
+    pub fn beside(&self, x: i32, y: i32) -> bool { (self.seam.0 - x).abs().larger((self.seam.1 - y).abs()) <= 1 || self.cells.iter().any(|c| (c.0 - x).abs() + (c.1 - y).abs() <= 1) }
     /// How much more goes in, and whether anything does.
     fn room_for(&self) -> f32 { TAKES - self.took.iter().map(|t| t.1).sum::<f32>() }
     pub(crate) fn drinks(&self) -> bool { !self.open && self.room_for() > 0. }
@@ -104,7 +106,7 @@ fn faces(f: &Floor, weak: &[Weak], of: impl Fn(RoomKind) -> bool) -> Vec<Face> {
     }
     let mut out = vec![];
     for y in 3..f.h - 3 { for x in 3..f.w - 3 {
-        if f.tiles[id(x, y)] != Tile::Wall || held[id(x, y)] || weak.iter().any(|w| (w.x - x).abs().max((w.y - y).abs()) < 3) { continue; }
+        if f.tiles[id(x, y)] != Tile::Wall || held[id(x, y)] || weak.iter().any(|w| (w.x - x).abs().larger((w.y - y).abs()) < 3) { continue; }
         if (0..9).any(|k| f.door_at[id(x + k % 3 - 1, y + k / 3 - 1)] >= 0) { continue; }
         for s in SIDES {
             let i = id(x + s.0, y + s.1);
@@ -139,14 +141,14 @@ pub fn hide(f: &Floor, weak: &[Weak], busy: &[usize]) -> (Vec<Hollow>, Vec<Stowe
         if let Some(c) = [into, side, (-side.0, -side.1)].into_iter().map(|s| (first.0 + s.0, first.1 + s.1)).find(|c| solid(c.0, c.1)) { cells.push(c); }
         let flanked = (2..=FLANKED).any(|k| { let (x, y) = (first.0 + into.0 * k, first.1 + into.1 * k); x > 0 && y > 0 && x < f.w && y < f.h && f.tiles[id(x, y)].open() });
         if !flanked { continue; }
-        let flame = f.things.iter().any(|t| !t.gone && (t.kind == ThingKind::Torch || t.kind == ThingKind::Brazier && t.on) && (t.x - a.front.0 as f32 - 0.5).hypot(t.y - a.front.1 as f32 - 0.5) < DRAWS * 0.8);
+        let flame = f.things.iter().any(|t| !t.gone && (t.kind == ThingKind::Torch || t.kind == ThingKind::Brazier && t.on) && (t.x - a.front.0 as f32 - 0.5).hypotenuse(t.y - a.front.1 as f32 - 0.5) < DRAWS * 0.8);
         // Where the floor falls away, some of what is spilt runs off before the crack has drawn it in, and tells less.
         let runs = (0..9).any(|k| { let i = id(a.front.0 + k % 3 - 1, a.front.1 + k / 3 - 1); f.tiles[i].open() && !lies[i] });
         found.push(((runs, !flame), Hollow { seam: a.wall, out: a.out, room: a.room, cells, holds: What::Bones, took: vec![], open: false, rung: -9., seeps: -9. }));
     }
     found.sort_by_key(|h| h.0);
     let mut hollows: Vec<Hollow> = vec![];
-    for (_, h) in found { if hollows.len() < HOLLOWS[d] && hollows.iter().all(|o| (o.seam.0 - h.seam.0).abs().max((o.seam.1 - h.seam.1).abs()) >= APART) { hollows.push(h); } }
+    for (_, h) in found { if hollows.len() < HOLLOWS[d] && hollows.iter().all(|o| (o.seam.0 - h.seam.0).abs().larger((o.seam.1 - h.seam.1).abs()) >= APART) { hollows.push(h); } }
 
     let mut gems = 0;
     let mut stuff = |rng: &mut Rng, slips: usize| {
@@ -178,8 +180,8 @@ pub fn hide(f: &Floor, weak: &[Weak], busy: &[usize]) -> (Vec<Hollow>, Vec<Stowe
     let spot = |a: &Face| (a.wall.0 as f32 + 0.5, a.wall.1 as f32 + 0.5);
     let bare = |lodes: &[Thing], a: &Face| {
         let (x, y) = spot(a);
-        !busy.contains(&a.room) && hollows.iter().all(|h| (h.seam.0 - a.wall.0).abs().max((h.seam.1 - a.wall.1).abs()) > 2)
-            && lodes.iter().all(|t| (t.x - x).abs().max((t.y - y).abs()) >= SEAMS_APART as f32)
+        !busy.contains(&a.room) && hollows.iter().all(|h| (h.seam.0 - a.wall.0).abs().larger((h.seam.1 - a.wall.1).abs()) > 2)
+            && lodes.iter().all(|t| (t.x - x).abs().larger((t.y - y).abs()) >= SEAMS_APART as f32)
     };
     // Those who dug had found what there is, so up to half of it is where they were.
     let mine = |lodes: &[Thing]| -> Vec<&Face> { let of = |r: usize| f.site(r).purpose == Purpose::Mine; if lodes.iter().filter(|t| of(t.room)).count() >= SEAMS[d] / 2 { vec![] } else { all.iter().filter(|a| of(a.room) && bare(lodes, a)).collect() } };
@@ -187,7 +189,7 @@ pub fn hide(f: &Floor, weak: &[Weak], busy: &[usize]) -> (Vec<Hollow>, Vec<Stowe
         // Of those places, where the ground has most of what is in it.
         let Some(a) = f.nature.pick(&mut rng, fit.iter().map(|a| (a.front.0 as f32 + 0.5, a.front.1 as f32 + 0.5)), crate::nature::figure_wants(ore.figure()), crate::tuning::nature::SEAMED).map(|i| fit[i]) else { return };
         let ((x, y), (dx, dy)) = (spot(a), (a.out.0 as f32, a.out.1 as f32));
-        lodes.push(Thing { id: 0, kind: ThingKind::Ore, x: x + dx * 0.52, y: y + dy * 0.52, room: a.room, solid: false, on: false, state: 0, t: 0., n: ore as i32, v: 0, goods: Goods::None, puzzle: Puzzle::None, gone: false, face: dy.atan2(dx) });
+        lodes.push(Thing { id: 0, kind: ThingKind::Ore, x: x + dx * 0.52, y: y + dy * 0.52, room: a.room, solid: false, on: false, state: 0, t: 0., n: ore as i32, v: 0, goods: Goods::None, puzzle: Puzzle::None, gone: false, face: dy.arctangent2(dx) });
     };
     for k in 0..SEAMS[d] * 3 {
         if lodes.len() >= SEAMS[d] { break; }
@@ -211,8 +213,8 @@ fn solid_but(f: &Floor, c: (i32, i32), a: &Face) -> bool {
 pub fn belongs(f: &Floor, ore: Ore, x: f32, y: f32, room: usize, deepest: f32) -> bool { f.site(room).purpose == Purpose::Mine || in_ground(f, ore, x, y, room, deepest) }
 fn in_ground(f: &Floor, ore: Ore, x: f32, y: f32, room: usize, deepest: f32) -> bool {
     match ore {
-        Ore::Iron => f.rooms[room].biome == Biome::Ember || f.things.iter().any(|t| t.kind == ThingKind::Forge && (t.x - x).hypot(t.y - y) < BY_HEAT),
-        Ore::Crystal => { let r = BY_WATER as i32; (-r..=r).any(|b| (-r..=r).any(|a| (a as f32).hypot(b as f32) < BY_WATER && x + (a as f32) > 0. && y + (b as f32) > 0. && f.tile(x + a as f32, y + b as f32) == Tile::Water)) }
+        Ore::Iron => f.rooms[room].biome == Biome::Ember || f.things.iter().any(|t| t.kind == ThingKind::Forge && (t.x - x).hypotenuse(t.y - y) < BY_HEAT),
+        Ore::Crystal => { let r = BY_WATER as i32; (-r..=r).any(|b| (-r..=r).any(|a| (a as f32).hypotenuse(b as f32) < BY_WATER && x + (a as f32) > 0. && y + (b as f32) > 0. && f.tile(x + a as f32, y + b as f32) == Tile::Water)) }
         Ore::Gold => f.depth > 1 && f.rooms[room].dist as f32 >= deepest * FAR_IN,
         Ore::Glim => true,
         // Not in the ground here: see `tuning::aloft::LAID`.
@@ -224,8 +226,8 @@ fn in_ground(f: &Floor, ore: Ore, x: f32, y: f32, room: usize, deepest: f32) -> 
 fn glims(f: &Floor, weak: &[Weak], hollows: &[Hollow], lodes: &[Thing], busy: &[usize]) -> Vec<Thing> {
     let mut rng = Rng::named(f.seed, &format!("glim{}", f.depth));
     let mut all = faces(f, weak, |k| !matches!(k, RoomKind::Secret | RoomKind::Vault | RoomKind::Shop));
-    all.retain(|a| hollows.iter().all(|h| (h.seam.0 - a.wall.0).abs().max((h.seam.1 - a.wall.1).abs()) > 2)
-        && lodes.iter().chain(f.things.iter().filter(|t| !t.gone && is_hung(t.kind))).all(|t| (t.x - a.wall.0 as f32 - 0.5).abs().max((t.y - a.wall.1 as f32 - 0.5).abs()) > 1.6));
+    all.retain(|a| hollows.iter().all(|h| (h.seam.0 - a.wall.0).abs().larger((h.seam.1 - a.wall.1).abs()) > 2)
+        && lodes.iter().chain(f.things.iter().filter(|t| !t.gone && is_hung(t.kind))).all(|t| (t.x - a.wall.0 as f32 - 0.5).abs().larger((t.y - a.wall.1 as f32 - 0.5).abs()) > 1.6));
     rng.shuffle(&mut all);
     let way = way_down(f);
     let mut out: Vec<Thing> = vec![];
@@ -233,7 +235,7 @@ fn glims(f: &Floor, weak: &[Weak], hollows: &[Hollow], lodes: &[Thing], busy: &[
     // The tiles one sees a light there from.
     let shown = |a: &Face| {
         let (cx, cy) = a.front;
-        let (across, down) = ((cx - GLIM_SEEN).max(0)..(cx + GLIM_SEEN + 1).min(f.w), (cy - GLIM_SEEN).max(0)..(cy + GLIM_SEEN + 1).min(f.h));
+        let (across, down) = ((cx - GLIM_SEEN).max(0)..(cx + GLIM_SEEN + 1).smaller(f.w), (cy - GLIM_SEEN).max(0)..(cy + GLIM_SEEN + 1).smaller(f.h));
         down.flat_map(|y| across.clone().map(move |x| (x, y))).filter(|&(x, y)| f.tiles[(y * f.w + x) as usize].open() && clear(f, x as f32 + 0.5, y as f32 + 0.5, cx as f32 + 0.5, cy as f32 + 0.5, false)).map(|(x, y)| (y * f.w + x) as usize).collect::<Vec<_>>()
     };
     let mut seen = vec![false; f.tiles.len()];
@@ -243,7 +245,7 @@ fn glims(f: &Floor, weak: &[Weak], hollows: &[Hollow], lodes: &[Thing], busy: &[
         if !ends && (dark < GLIMS_APART || busy.contains(r) && !out.is_empty()) { dark += 1; continue; }
         // Near the middle of a wall, where it shows from most of the room.
         let q = &f.rooms[*r];
-        let off = |a: &&Face| ((a.front.0 - q.x - q.w / 2).abs().min((a.front.1 - q.y - q.h / 2).abs()), a.wall.0 + a.wall.1 * f.w);
+        let off = |a: &&Face| ((a.front.0 - q.x - q.w / 2).abs().smaller((a.front.1 - q.y - q.h / 2).abs()), a.wall.0 + a.wall.1 * f.w);
         // And from nowhere is another in view with it, nor is it from where a run begins: two at once are more light than a way
         // needs, and each costs a weak device dear.
         let alone = |a: &&Face| { let from = shown(a); from.iter().all(|i| !seen[*i]) && !(f.depth == 1 && clear(f, f.start.0, f.start.1, a.front.0 as f32 + 0.5, a.front.1 as f32 + 0.5, false)) };
@@ -251,7 +253,7 @@ fn glims(f: &Floor, weak: &[Weak], hollows: &[Hollow], lodes: &[Thing], busy: &[
         for i in shown(a) { seen[i] = true; }
         dark = 0;
         let (dx, dy) = (a.out.0 as f32, a.out.1 as f32);
-        out.push(Thing { id: 0, kind: ThingKind::Glim, x: a.wall.0 as f32 + 0.5 + dx * 0.52, y: a.wall.1 as f32 + 0.5 + dy * 0.52, room: *r, solid: false, on: false, state: 0, t: 0., n: Ore::Glim as i32, v: 0, goods: Goods::None, puzzle: Puzzle::None, gone: false, face: dy.atan2(dx) });
+        out.push(Thing { id: 0, kind: ThingKind::Glim, x: a.wall.0 as f32 + 0.5 + dx * 0.52, y: a.wall.1 as f32 + 0.5 + dy * 0.52, room: *r, solid: false, on: false, state: 0, t: 0., n: Ore::Glim as i32, v: 0, goods: Goods::None, puzzle: Puzzle::None, gone: false, face: dy.arctangent2(dx) });
     }
     out
 }
@@ -309,8 +311,8 @@ impl World {
         let reach = f.reachable(false);
         let mut wet: Vec<(f32, f32, usize)> = (0..f.tiles.len()).filter(|&i| f.tiles[i] == Tile::Water && reach[i] && f.room_at[i] >= 0).filter_map(|i| {
             let (x, y, room) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5, f.room_at[i] as usize);
-            let warm = f.things.iter().any(|t| !t.gone && matches!(t.kind, ThingKind::Torch | ThingKind::Brazier | ThingKind::Cauldron | ThingKind::Forge) && (t.x - x).hypot(t.y - y) < THAWS + 1.);
-            let held = f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i) || self.mobs.iter().any(|m| m.walks() && (m.x - x).hypot(m.y - y) < ICE_R + 0.5);
+            let warm = f.things.iter().any(|t| !t.gone && matches!(t.kind, ThingKind::Torch | ThingKind::Brazier | ThingKind::Cauldron | ThingKind::Forge) && (t.x - x).hypotenuse(t.y - y) < THAWS + 1.);
+            let held = f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i) || self.mobs.iter().any(|m| m.walks() && (m.x - x).hypotenuse(m.y - y) < ICE_R + 0.5);
             (!warm && !held && !self.secrets.keeps(room as i32)).then_some((x, y, room))
         }).collect();
         if wet.is_empty() || !rng.chance(ICED) { return; }
@@ -323,7 +325,7 @@ impl World {
         for j in -n..n { for i in -n..n {
             let (cx, cy) = (x + (i as f32 + 0.5) * k, y + (j as f32 + 0.5) * k);
             let ragged = ICE_R * (0.6 + 0.4 * self.pools.whim(cx, cy));
-            if (cx - x).hypot(cy - y) < ragged && self.floor.tile(cx, cy) == Tile::Water { self.pools.skin_over(cx, cy, Stuff::Ice); }
+            if (cx - x).hypotenuse(cy - y) < ragged && self.floor.tile(cx, cy) == Tile::Water { self.pools.skin_over(cx, cy, Stuff::Ice); }
         } }
         self.stays_cold();
     }
@@ -339,7 +341,7 @@ impl World {
                 let p = self.pools.spot(self.pools.cells[i].at);
                 let c = &mut self.pools.cells[i];
                 if !ice(c.stuff) { continue; }
-                let d = (p.0 - f.at.0).hypot(p.1 - f.at.1);
+                let d = (p.0 - f.at.0).hypotenuse(p.1 - f.at.1);
                 left |= d < ICE_HOLDS;
                 if !warm && d < ICE_R { c.warm = crate::tuning::heat::FROST; }
             }
@@ -395,9 +397,9 @@ impl World {
         let doors = self.floor.doors.iter().filter(|d| d.kind == DoorKind::Crack && d.open == 0.).map(|d| { let c = d.center(); let k = |a: f32, b: f32| if a < b { -0.56 } else { 0.56 }; if d.across { (c.0 + k(x, c.0), c.1) } else { (c.0, c.1 + k(y, c.1)) } });
         self.secrets.hollows.iter().filter(|h| !h.open).map(|h| h.crack()).chain(doors).filter_map(|c| {
             let (dx, dy) = (c.0 - x, c.1 - y);
-            let d = dx.hypot(dy).max(0.05);
+            let d = dx.hypotenuse(dy).larger(0.05);
             (d < DRAWS && clear(&self.floor, x, y, c.0, c.1, false)).then(|| (d, (dx / d * (1. - d / DRAWS).sqrt(), dy / d * (1. - d / DRAWS).sqrt())))
-        }).min_by(|a, b| a.0.total_cmp(&b.0)).map_or((0., 0.), |a| a.1)
+        }).min_by(|a, b| a.0.against(&b.0)).map_or((0., 0.), |a| a.1)
     }
     /// What is spilt beside a crack runs to it and is gone: it is behind the wall.
     fn seeps(&mut self) {
@@ -415,18 +417,18 @@ impl World {
                 continue;
             }
             if !drinks || self.pools.cells.is_empty() { continue; }
-            let mut near: Vec<(u32, Stuff, f32, f32)> = self.pools.cells.iter().filter(|p| runs(p.stuff)).filter_map(|p| { let s = self.pools.spot(p.at); let d = (s.0 - c.0).hypot(s.1 - c.1); (d < RUNS_FROM).then_some((p.at, p.stuff, p.deep, d)) }).collect();
+            let mut near: Vec<(u32, Stuff, f32, f32)> = self.pools.cells.iter().filter(|p| runs(p.stuff)).filter_map(|p| { let s = self.pools.spot(p.at); let d = (s.0 - c.0).hypotenuse(s.1 - c.1); (d < RUNS_FROM).then_some((p.at, p.stuff, p.deep, d)) }).collect();
             near.retain(|n| { let s = self.pools.spot(n.0); clear(&self.floor, s.0, s.1, c.0, c.1, false) });
-            near.sort_by(|a, b| a.3.total_cmp(&b.3).then(a.0.cmp(&b.0)));
+            near.sort_by(|a, b| a.3.against(&b.3).then(a.0.cmp(&b.0)));
             let mut sunk = 0.;
             for (at, stuff, deep, d) in near {
                 if d < 0.42 {
-                    let n = deep.min(SINKS);
+                    let n = deep.smaller(SINKS);
                     self.pools.lift(at, n);
                     sunk += n;
                     match self.secrets.hollows[k].took.iter_mut().find(|t| t.0 == stuff) { Some(t) => t.1 += n, None => self.secrets.hollows[k].took.push((stuff, n)) }
                 } else {
-                    let (n, s) = (deep.min(RUNS), self.pools.spot(at));
+                    let (n, s) = (deep.smaller(RUNS), self.pools.spot(at));
                     self.pools.lift(at, n);
                     self.pour(stuff, c.0 + (s.0 - c.0) * 0.6, c.1 + (s.1 - c.1) * 0.6, n);
                 }
@@ -459,8 +461,8 @@ impl World {
     /// A shove that finds nobody tries what stands in front of the player.
     pub(crate) fn heaves(&mut self, reach: f32) {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
-        let far = |t: &Thing| (t.x - x).hypot(t.y - y);
-        let near = self.floor.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Statue | ThingKind::Pillar | ThingKind::Crate | ThingKind::Barrel | ThingKind::Coffer) && far(t) - 0.4 < reach.min(1.4) && crate::sim::angle_gap((t.y - y).atan2(t.x - x), face) < 0.7).min_by(|a, b| far(a).total_cmp(&far(b)));
+        let far = |t: &Thing| (t.x - x).hypotenuse(t.y - y);
+        let near = self.floor.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Statue | ThingKind::Pillar | ThingKind::Crate | ThingKind::Barrel | ThingKind::Coffer) && far(t) - 0.4 < reach.smaller(1.4) && crate::sim::angle_gap((t.y - y).arctangent2(t.x - x), face) < 0.7).min_by(|a, b| far(a).against(&far(b)));
         if let Some(i) = near.map(|t| t.id) { self.jogs(i); self.noise(x, y, crate::tuning::noise::WALK, true); }
     }
     pub(crate) fn leave(&mut self, what: What, x: f32, y: f32, room: usize) {
@@ -491,8 +493,8 @@ impl World {
     /// So much of what was in a seam is out of it, some of it as anybody's ether and the rest lost.
     fn yields(&mut self, i: usize, left: f32, share: f32) {
         let Some(s) = self.secrets.seams.iter_mut().find(|s| s.thing == i) else { return };
-        let out = (s.left - left.max(0.)).max(0.) * share;
-        s.left = s.left.min(left.max(0.));
+        let out = (s.left - left.larger(0.)).larger(0.) * share;
+        s.left = s.left.smaller(left.larger(0.));
         if out <= 0. { return; }
         let t = &self.floor.things[i];
         let (o, x, y, id) = (t.out(), t.x, t.y, t.id);
@@ -524,7 +526,7 @@ impl World {
     pub(crate) fn glim_light(&self, t: &Thing) -> Option<f32> {
         if t.kind != ThingKind::Glim { return None; }
         let left = self.secrets.seams.iter().find(|s| s.thing == t.id)?.left / WORTH[Ore::Glim as usize];
-        (left > 0.05).then(|| GLIM_SHINES * left.min(1.).sqrt())
+        (left > 0.05).then(|| GLIM_SHINES * left.smaller(1.).sqrt())
     }
     /// Bile at the foot of a wall climbs into the iron in it, and quicksilver into the gold, and neither says anything.
     fn eaten(&mut self) {
@@ -545,7 +547,7 @@ impl World {
             let mut low: Vec<usize> = (0..slots.len()).filter(|j| p.body.skin[*j].held && slots[*j].stuff == of).collect();
             let iron = slots.iter().filter(|s| s.stuff == of).count().max(1);
             let left = low.len().saturating_sub(EATS) as f32 / iron as f32;
-            low.sort_by(|a, b| slots[*a].at.2.total_cmp(&slots[*b].at.2).then(a.cmp(b)));
+            low.sort_by(|a, b| slots[*a].at.2.against(&slots[*b].at.2).then(a.cmp(b)));
             for j in low.into_iter().take(EATS) { p.body.drop(&slots[j], j); p.body.gnawed(plan(ore.figure()), j); }
             self.props.push(p);
             if let Some(s) = by { self.came(s, of, x, y); }
