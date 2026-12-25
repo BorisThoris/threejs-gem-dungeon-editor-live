@@ -18,8 +18,11 @@ const SHOWS: [f32; 2] = [0.02, 3.];
 const SOFT: f32 = 0.65;
 /// As far as anybody looks, in reaches of the light. From there on nothing of it is taken away.
 const ALL: f32 = 1.02 / SOFT;
-/// How many are looked at in a frame, and across how many places each way at the most from the middle of one.
-const LOOKS: usize = 2;
+/// One is looked at again after so many seconds, for the sun goes slowly, or when it has moved so far, in tiles; never more than one in a
+/// frame.
+const AGAIN: f32 = 1.;
+const MOVED: f32 = 0.5;
+/// Across how many places each way at the most it is looked at from its middle.
 const PLACES: f32 = 12.;
 /// Of those that are new in a picture so many are looked at in it, and the rest begin whole.
 const NEW: usize = 8;
@@ -32,10 +35,12 @@ const DARK: f32 = 0.02;
 const SAME: f32 = 0.7;
 
 #[derive(Clone, Copy)]
-struct Known { at: V3, hand: bool, now: f32, to: f32 }
+struct Known { at: V3, hand: bool, now: f32, to: f32, /// How long ago it was looked at, and where it was then.
+    ago: f32, then: V3 }
 #[derive(Default)]
-pub struct Beside { known: Vec<Known>, was: Vec<Known>, next: usize }
+pub struct Beside { known: Vec<Known>, was: Vec<Known> }
 
+fn apart(a: V3, b: V3) -> f32 { (a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2]) }
 fn luma(c: V3) -> f32 { 0.26 * c[0] + 0.68 * c[1] + 0.06 * c[2] }
 fn smooth(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) }
 /// What gets from a light to something so far off, as light.wgsl has it.
@@ -46,12 +51,14 @@ fn gives(g: &Glow, d: f32) -> f32 {
     let held = if g.color[3] < 0. { (0.22 + 0.78 * smooth(0.5, 9.5, d)).max(0.4) } else { 0.12 + 0.88 * smooth(0.2 * small, 2.6 * small, d) };
     luma([g.color[0], g.color[1], g.color[2]]) * held * (1. - k) * (1. - k) / (1. + 2.5 * k)
 }
+/// The least of the sky that `opened` gives under a roof, and under none.
+const LEAST: [f32; 2] = [0.14, 0.45];
 /// How much of the sky is over a place, as `opened` in sky.wgsl has it.
 fn opened(f: &Floor, x: f32, y: f32) -> f32 {
     let open = |x: f32, y: f32| { let i = f.idx(x, y); if f.tiles[i].open() { (f.ceil[i] >= SKY) as u8 as f32 } else { 0.25 } };
     let roofed = open(x, y) == 0.;
     let much = (0..9).map(|k| { let far = if roofed { 1. + 0.4 * (k * 4 % 9) as f32 } else { 1.6 }; let o = open(x + ((k % 3) as f32 - 1.) * far, y + ((k / 3) as f32 - 1.) * far); if roofed && o < 1. { 0. } else { o } }).sum::<f32>() / 9.;
-    if roofed { 0.14 + 0.8 * much } else { 0.45 + 0.55 * much }
+    if roofed { LEAST[0] + 0.8 * much } else { LEAST[1] + 0.55 * much }
 }
 /// Whether the sun, or the moon, gets to the ground there past walls and roofs.
 fn sunny(f: &Floor, x: f32, y: f32, to: V3) -> bool {
@@ -68,15 +75,19 @@ impl Beside {
         self.known.clear();
         for g in glows.iter() {
             let (at, hand) = ([g.at[0], g.at[1], g.at[2]], g.color[3] < 0.);
-            let far = |k: &Known| (k.at[0] - at[0]).hypot(k.at[1] - at[1]).hypot(k.at[2] - at[2]);
+            let far = |k: &Known| apart(k.at, at);
             let same = (0..self.was.len()).filter(|i| self.was[*i].hand == hand && far(&self.was[*i]) < SAME).min_by(|a, b| far(&self.was[*a]).total_cmp(&far(&self.was[*b])));
-            self.known.push(same.map_or(Known { at, hand, now: -1., to: ALL }, |i| Known { at, ..self.was.swap_remove(i) }));
+            self.known.push(same.map_or(Known { at, hand, now: -1., to: ALL, ago: AGAIN, then: at }, |i| { let k = self.was.swap_remove(i); Known { at, ago: k.ago + dt, ..k } }));
         }
         // One that has just come into the picture ends at once where it does: whoever turns round sees no light draw in.
         let mut new = NEW;
-        for i in 0..glows.len() { if self.known[i].now < 0. { let to = if new > 0 { new -= 1; seen(f, day, wet, glows, i) } else { ALL }; (self.known[i].now, self.known[i].to) = (to, to); } }
-        for n in 0..LOOKS.min(glows.len()) { let i = (self.next + n) % glows.len(); self.known[i].to = seen(f, day, wet, glows, i); }
-        self.next = (self.next + LOOKS) % glows.len().max(1);
+        for i in 0..glows.len() { if self.known[i].now < 0. { let (to, ago) = if new > 0 { new -= 1; (seen(f, day, wet, glows, i), 0.) } else { (ALL, AGAIN) }; (self.known[i].now, self.known[i].to, self.known[i].ago) = (to, to, ago); } }
+        // Whoever has waited longest is first, and a step counts as waiting.
+        let due = |k: &Known| k.ago / AGAIN + apart(k.at, k.then) / MOVED;
+        if let Some(i) = (0..glows.len()).max_by(|a, b| due(&self.known[*a]).total_cmp(&due(&self.known[*b]))).filter(|i| due(&self.known[*i]) >= 1.) {
+            let k = &mut self.known[i];
+            (k.to, k.ago, k.then) = (seen(f, day, wet, glows, i), 0., k.at);
+        }
         for (g, k) in glows.iter_mut().zip(&mut self.known) {
             k.now += (k.to - k.now).clamp(-IN * dt, OUT * dt);
             g.ends = g.at[3] * k.now;
@@ -104,12 +115,18 @@ fn seen(f: &Floor, day: Option<&Day>, wet: f32, all: &[Glow], own: usize) -> f32
         let d = far(g);
         // Nothing here could say that it goes further than is known by now.
         if d >= r || x < 0. || y < 0. || x >= f.w as f32 || y >= f.h as f32 || d * ALL * 1.2 <= most || !f.tiles[f.idx(x, y)].open() { continue; }
+        let given = gives(g, d);
+        let shows = |sky: f32| SHOWS[0] + (SHOWS[1] - SHOWS[0]) * sky * noon;
+        let fill = |sky: f32| DARK + sky * 0.75 * luma(day.fill);
+        // More of the sky only makes it end nearer, so most places need not be asked how much of it they have.
+        let least = LEAST[(f.ceil[f.idx(x, y)] >= SKY) as usize];
+        if d * (given * (1. + 2. * wet) / (fill(least) * shows(least))).sqrt() <= most { continue; }
         let sky = opened(f, x, y);
-        let adds = |g: &Glow| gives(g, far(g)) * (1. - 0.45 * sky) * (1. - 0.8 * sky * bright);
-        let mine = adds(g) * (1. + 2. * wet * sky);
-        let shows = SHOWS[0] + (SHOWS[1] - SHOWS[0]) * sky * noon;
-        let goes = |there: f32| d * (mine / (there * shows)).sqrt().min(ALL * 1.2);
-        let mut there = DARK + sky * 0.75 * luma(day.fill);
+        let dims = (1. - 0.45 * sky) * (1. - 0.8 * sky * bright);
+        let adds = |g: &Glow| gives(g, far(g)) * dims;
+        let mine = given * dims * (1. + 2. * wet * sky);
+        let goes = |there: f32| d * (mine / (there * shows(sky))).sqrt().min(ALL * 1.2);
+        let mut there = fill(sky);
         if goes(there) <= most { continue; }
         if sunny(f, x, y, day.to) { there += luma(day.light) * (1. - 0.7 * day.cloud) * (0.3 + 0.7 * day.to[2]); }
         for (_, o) in all.iter().enumerate().filter(|(i, _)| *i != own) {
@@ -169,10 +186,11 @@ mod tests {
         let first = at(12.);
         assert!(first < 1., "{first}");
         assert_eq!(at(12.), first, "nothing draws in");
+        assert!((0..20).all(|_| at(0.) == first), "while nothing moves it is looked at once a second, not in every frame");
         let mut last = first;
-        for _ in 0..120 { let now = at(0.); assert!(now >= last && now - last <= OUT / 60. + 1e-4, "{last} {now}"); last = now; }
+        for _ in 0..180 { let now = at(0.); assert!(now >= last && now - last <= OUT / 60. + 1e-4, "{last} {now}"); last = now; }
         assert_eq!(last, ALL);
-        for _ in 0..240 { let now = at(12.); assert!(now <= last && last - now <= IN / 60. + 1e-4, "{last} {now}"); last = now; }
+        for _ in 0..300 { let now = at(12.); assert!(now <= last && last - now <= IN / 60. + 1e-4, "{last} {now}"); last = now; }
         assert!((last - first).abs() < 1e-3, "{last} {first}");
     }
 }
