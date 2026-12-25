@@ -376,9 +376,9 @@ fn asks(w: &World, after: &str) {
     put(&mut o, r.cx as f32 + 0.5, r.cy as f32 + 0.5);
     if let Err(e) = o.way_on() { panic!("after {after}, in {}: {e}", r.name); }
 }
-/// So many floors on four threads.
+/// The same floors however many workers there are.
 fn each(n: u32, f: impl Fn(u32, u32) + Sync) {
-    std::thread::scope(|s| { for t in 0..4 { let f = &f; s.spawn(move || for k in gem_asked::seeds(n * FLOORS).skip(t).step_by(4) { f(k / FLOORS, k % FLOORS + 1); }); } });
+    gem_asked::map(gem_asked::seeds(n * FLOORS), |k| f(k / FLOORS, k % FLOORS + 1));
 }
 
 #[test]
@@ -577,7 +577,7 @@ fn corners_behind_flags() {
 /// never ended: seventeen gems, a bomb, and the bot could not reach that far into its bag.
 #[test]
 fn no_run_that_is_played_is_ever_a_dead_end() {
-    std::thread::scope(|s| { for seed in [141u32, 8, 77, 203].into_iter().take(if gem_asked::full() { 4 } else { 1 }) { s.spawn(move || {
+    gem_asked::map([141, 8, 77, 203].into_iter().take(if gem_asked::full() { 4 } else { 1 }), |seed| {
         let (mut w, mut bot) = (World::new(seed * 7919 + 5, Delver::Robber), Bot::new(true));
         for n in 0..60 * 60 * 8u32 {
             w.step(&bot.play(&w));
@@ -585,5 +585,5 @@ fn no_run_that_is_played_is_ever_a_dead_end() {
             if matches!(w.phase, Phase::Won | Phase::Lost | Phase::Crossroads) { break; }
             if n % 600 == 0 { w.way_on().unwrap_or_else(|e| panic!("after {} s: {e}", n / 60)); }
         }
-    }); } });
+    });
 }

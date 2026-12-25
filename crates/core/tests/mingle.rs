@@ -9,8 +9,7 @@ const N: u32 = 200;
 fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) }
 /// The same for each of so many floors, on every depth.
 fn each<T: Send>(of: impl Fn(&Floor) -> T + Sync) -> Vec<Vec<T>> {
-    let of = &of;
-    (1..=FLOORS).map(|d| std::thread::scope(|s| (0..4).map(|t| s.spawn(move || gem_asked::seeds(N).skip(t).step_by(4).map(|k| of(&Floor::generate(seed(k), d, Options::default()))).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|h| h.join().unwrap()).collect())).collect()
+    (1..=FLOORS).map(|d| gem_asked::map(gem_asked::seeds(N), |k| of(&Floor::generate(seed(k), d, Options::default())))).collect()
 }
 fn open(f: &Floor) -> impl Iterator<Item = usize> + '_ { (0..f.tiles.len()).filter(|i| f.tiles[*i].open()) }
 

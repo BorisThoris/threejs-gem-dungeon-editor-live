@@ -13,8 +13,7 @@ fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) }
 /// The same for each of so many floors, on every depth, in the order of the seeds.
 fn each<T: Send>(n: u32, of: impl Fn(u32, u32) -> T + Sync) -> Vec<Vec<T>> { (1..=FLOORS).map(|d| many(n, |s| of(s, d))).collect() }
 fn many<T: Send>(n: u32, of: impl Fn(u32) -> T + Sync) -> Vec<T> {
-    let of = &of;
-    std::thread::scope(|s| (0..4).map(|t| s.spawn(move || (n * t / 4..n * (t + 1) / 4).map(|k| of(seed(k))).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|h| h.join().unwrap()).collect())
+    gem_asked::map(0..n, |k| of(seed(k)))
 }
 /// A floor with whoever lives on it, before the first step.
 fn opened(seed: u32, depth: u32) -> World {

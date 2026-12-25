@@ -145,7 +145,7 @@ fn fire_is_done_with_a_wick_sooner_than_with_bones() {
         for t in 0..100 { if w.mobs.first().is_none_or(|m| m.mode == Mode::Dead || m.gone) { return t; } pin(&mut w, 0.1); w.fires.clear(); }
         100
     };
-    let of = |kind| std::thread::scope(|s| [0.3, 0.6, 1.].map(|f| s.spawn(move || (0..30).map(|k| burns(kind, k, f)).collect::<Vec<i32>>())).map(|h| h.join().unwrap())).concat();
+    let of = |kind| gem_asked::map(0..90, |i| burns(kind, i % 30, [0.3, 0.6, 1.][i as usize / 30]));
     let (it, bone) = (of(MobKind::Wick), of(MobKind::Bonehand));
     println!("tenths of a second until it is done for, 100 for never: a wick {it:?}, plain bones {bone:?}");
     assert!(it.iter().all(|t| *t < 100) && it.iter().sum::<i32>() * 4 < bone.iter().sum::<i32>() * 3, "{it:?} {bone:?}");

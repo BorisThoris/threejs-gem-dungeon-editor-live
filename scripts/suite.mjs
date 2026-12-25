@@ -9,7 +9,8 @@
 //
 // The longest of the last time go first. Shows what a program said only if it failed, and at the end what took most of the processor.
 // How much a test asks is up to `gem_asked` (crates/asked).
-// CARGO_BUILD_JOBS (12 if not given) is how many threads it may use, for building and for testing.
+// CARGO_BUILD_JOBS sets the budget. See test-budget.mjs for the ceilings.
+import { budget, programWorkers, auditWorkspace } from './test-budget.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -84,34 +85,47 @@ function bots(to) {
 const stat = (pid) => { try { return fs.readFileSync(`/proc/${pid}/stat`, 'utf8'); } catch { return null; } };
 
 /** Starts a test program and gives { code, said, cpu } when it ends. `cpu` is what it had used when it was last looked at, or null where there is no /proc. */
-function begin(p, words, env) {
+export function begin(p, words, env, limit = env.GEM_FULL === '1' ? 1_800_000 : 180_000) {
   return new Promise((end) => {
     const said = [], child = spawn(p.file, words, { cwd: p.dir, env: { ...process.env, CARGO_MANIFEST_DIR: p.dir, ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-    let cpu = null;
+    let cpu = null, expired = false;
+    const deadline = setTimeout(() => {
+      expired = true;
+      child.kill('SIGKILL');
+    }, limit);
     const look = setInterval(() => { cpu = spent(stat(child.pid)) || cpu; }, 250);
     child.stdout.on('data', (d) => said.push(d)); child.stderr.on('data', (d) => said.push(d));
-    child.on('error', (e) => { clearInterval(look); end({ code: -1, said: e.message, cpu }); });
-    child.on('close', (code) => { clearInterval(look); end({ code, said: Buffer.concat(said).toString(), cpu }); });
+    child.on('error', (e) => { clearTimeout(deadline); clearInterval(look); end({ code: -1, said: e.message, cpu }); });
+    child.on('close', (code) => {
+      clearTimeout(deadline);
+      clearInterval(look);
+      const note = expired ? `\n[suite] TIMEOUT after ${limit / 1000}s. Incomplete program.\n` : '';
+      end({ code: expired ? 124 : code, said: Buffer.concat(said).toString() + note, cpu });
+    });
   });
 }
 
 async function main(args) {
   const full = args.includes('--full');
+  if (full && args.includes('--quick')) { console.error('Choose one suite level'); return 2; }
   args = args.filter((a) => a !== '--full' && a !== '--quick');
   if (args[0] === '--bots') { if (args.length !== 2) { console.error('usage: node scripts/suite.mjs --bots <folder>'); return 2; } return bots(args[1]); }
   if (args.includes('--')) { console.error('[suite] nothing goes to the tests themselves: for that, cargo test ... -- ...'); return 2; }
-  const threads = Number(process.env.CARGO_BUILD_JOBS) || 12, began = Date.now(), at = tree();
+  const issues = auditWorkspace(root);
+  if (issues.length) { console.error(issues.join('\n')); return 2; }
+  const { threads, each, wide } = budget(process.env.CARGO_BUILD_JOBS, full);
+  const began = Date.now(), at = tree();
+  console.log(`[suite] ${threads} build jobs, ${wide} programs of up to ${each} workers each`);
   const built = spawnSync('cargo', ['test', ...(args.length ? args : ['--workspace']), '--release', '-j', String(threads), '--no-run', '--message-format=json-render-diagnostics'], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 1 << 30 });
   if (built.status !== 0) { console.error(`[suite] not built${built.error ? `: ${built.error.message}` : ''}`); return 1; }
   const list = programs(built.stdout), compiled = Date.now();
   if (!list.length) { console.error('[suite] there is no test program'); return 1; }
   const target = folder(), kept = path.join(target, full ? 'suite-times-full.json' : 'suite-times.json'), before = read(kept) ?? {};
-  const each = Math.min(4, threads);
   const used = spent(stat('self'), true);
-  const done = await runAll(list, Math.max(1, Math.floor(threads / each)), before, async (p) => {
-    const from = Date.now(), r = await begin(p, p.name === BOTS ? ['--show-output'] : [], { RUST_TEST_THREADS: String(each), ...level(full) });
+  const done = await runAll(list, wide, before, async (p) => {
+    const from = Date.now(), r = await begin(p, p.name === BOTS ? ['--show-output'] : [], { ...programWorkers(p, each), ...level(full) });
     // Said at once too, for a run that is stopped before its end.
-    if (r.code !== 0) console.log(`[suite] red so far: ${p.name}, ${((Date.now() - from) / 1000).toFixed(0)} s\n${r.said.split('\n').filter((l) => /FAILED|panicked at/.test(l)).join('\n')}`);
+    if (r.code !== 0) console.log(`[suite] red so far: ${p.name}, ${((Date.now() - from) / 1000).toFixed(0)} s\n${r.said.split('\n').filter((l) => /FAILED|panicked at|TIMEOUT/.test(l)).join('\n')}`);
     return r;
   });
   const left = done.flatMap((d) => Object.entries(notAsked(d.said)).map(([test, why]) => ({ d, test, why })));
@@ -119,21 +133,22 @@ async function main(args) {
   if (full) for (const d of done) {
     const tests = left.filter((l) => l.d === d && l.why === CLOCK).map((l) => l.test);
     if (!tests.length) continue;
-    const r = await begin(d, ['--exact', ...tests, '--test-threads=1'], { GEM_FULL: '1', GEM_CLOCK: '1' }), count = counted(r.said);
-    if (r.code !== 0 || count?.failed !== 0 || count.passed !== tests.length) { d.ok = false; d.said += `\n[suite] alone, for time:\n${r.said}`; d.count = { ...d.count, failed: (d.count?.failed ?? 0) + (count?.failed || 1) }; }
+    const r = await begin(d, ['--exact', ...tests, '--test-threads=1'], { GEM_FULL: '1', GEM_CLOCK: '1', GEM_TEST_WORKERS: '1' }), count = counted(r.said);
+    if (r.code !== 0 || count?.failed !== 0 || count.passed !== tests.length || Object.keys(notAsked(r.said)).length) { d.ok = false; d.said += `\n[suite] alone, for time:\n${r.said}`; d.count = { ...d.count, failed: (d.count?.failed ?? 0) + (count?.failed || 1) }; }
   }
   const cpu = used === null ? null : spent(stat('self'), true) - used;
   fs.writeFileSync(kept, JSON.stringify({ ...before, ...Object.fromEntries(done.map((d) => [d.name, d.seconds])) }));
+  const unasked = left.filter((l) => !full || l.why !== CLOCK);
+  if (full) for (const l of unasked) l.d.ok = false;
   const played = done.find((d) => d.name === BOTS), now = tree();
-  if (played) fs.writeFileSync(path.join(target, 'suite-bots.json'), JSON.stringify({ commit: at.commit, changed: at.changed || now.changed || now.commit !== at.commit, ok: played.ok, said: played.said }));
+  if (played && full) fs.writeFileSync(path.join(target, 'suite-bots.json'), JSON.stringify({ commit: at.commit, changed: at.changed || now.changed || now.commit !== at.commit, ok: played.ok, said: played.said }));
   const bad = done.filter((d) => !d.ok), sum = (k) => done.reduce((n, d) => n + (d.count?.[k] ?? 0), 0);
   for (const d of bad) console.log(`\n[suite] FAILED ${d.name}${d.count ? '' : ', which never got to the end'}\n${d.said}`);
-  const unasked = left.filter((l) => !full || l.why !== CLOCK);
   for (const l of unasked) console.log(`[suite] not asked: ${l.d.name} ${l.test}: ${l.why}`);
   console.log(`[suite] level: ${full ? 'full, every seed, and times measured alone' : `quick, a law on about one seed in twenty; ${unasked.length} tests not asked, named above. --full asks everything`}`);
   const dear = (d) => d.cpu ?? d.seconds;
   console.log(`[suite] dearest: ${[...done].sort((a, b) => dear(b) - dear(a)).slice(0, 12).map((d) => `${d.name} ${dear(d).toFixed(0)} s`).join(', ')}${cpu === null ? '' : `; ${cpu.toFixed(0)} s of the processor in all`}`);
-  console.log(`[suite] ${sum('passed')} passed, ${sum('failed')} failed, ${sum('ignored')} ignored in ${done.length} programs; built in ${((compiled - began) / 1000).toFixed(0)} s, ran in ${((Date.now() - compiled) / 1000).toFixed(0)} s`);
+  console.log(`[suite] ${Math.max(0, sum('passed') - unasked.length)} passed, ${unasked.length} deferred, ${sum('failed')} failed, ${sum('ignored')} ignored in ${done.length} programs; built in ${((compiled - began) / 1000).toFixed(0)} s, ran in ${((Date.now() - compiled) / 1000).toFixed(0)} s`);
   if (bad.length) console.log(`[suite] FAILED: ${bad.map((d) => d.name).join(', ')}`);
   return bad.length ? 1 : 0;
 }

@@ -220,8 +220,7 @@ fn it_turns_away_on_the_first_floor_only() {
 fn how_soon_the_warden_comes() {
     for (what, does) in [("stands still", Does::Stands), ("walks slowly from room to room", Does::Walks), ("the same, and backs off from a Bonehand", Does::BacksOff), ("and goes round traps it has seen", Does::Minds), ("and round Bonehands it has seen asleep", Does::Tiptoes)] {
         if std::env::var("DOES").is_ok_and(|d| !d.split(',').any(|d| d == format!("{does:?}"))) { continue; }
-        let part: Vec<_> = (0..4u32).map(|t| std::thread::spawn(move || (t * 50..t * 50 + 50).map(|k| newcomer(if k == 0 { 39818 } else { k * 7919 + 5 }, Delver::ALL[0], does, 300.)).collect::<Vec<Told>>())).collect();
-        let all: Vec<Told> = part.into_iter().flat_map(|t| t.join().unwrap()).collect();
+        let all = gem_asked::map(0..200, |k| newcomer(if k == 0 { 39818 } else { k * 7919 + 5 }, Delver::ALL[0], does, 300.));
         println!("NEW {what}: 39818 {:?}", all[0]);
         for (name, f) in [("sees", (|t: &Told| t.seen) as fn(&Told) -> Option<f32>), ("hurts", |t| t.hurt), ("ends it", |t| t.dead), ("over, by anything", |t| t.over), ("in the start room", |t| t.home)] {
             let mut v: Vec<f32> = all.iter().filter_map(f).collect();

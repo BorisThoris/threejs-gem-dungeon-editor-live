@@ -7,6 +7,9 @@
 //!
 //! Whatever is not asked says so past the harness, which keeps to itself what a passing test prints. `scripts/suite.mjs` gathers it.
 
+mod work;
+pub use work::map;
+
 use std::io::Write;
 use std::ops::Range;
 
@@ -26,8 +29,16 @@ fn few(all: Range<u32>, full: bool) -> Vec<u32> {
     let n = all.len() as u32;
     let k = (n / ONE_IN).max(LEAST);
     if full || n <= k { return all.collect(); }
-    // Not at an even step: many a test has the depth of a floor or who plays by `seed % 3`, and an even step would meet one of them only.
-    (0..k).map(|i| { let (a, b) = (i * n / k, (i + 1) * n / k); all.start + a + (i * 7 + 3) % (b - a) }).collect()
+    // Round the start of each bucket up. For 41 seeds the second quarter starts at 11, not 10.
+    // Cycle through residues mod six so that a depth or a delver chosen by threes or twos is represented.
+    let edge = |i: u32| (u64::from(i) * u64::from(n)).div_ceil(u64::from(k)) as u32;
+    (0..k).map(|i| {
+        let a = edge(i);
+        let width = edge(i + 1) - a;
+        if width < 6 { return all.start + a + (i * 7 + 3) % width; }
+        let first = a + (width - 6) / 2;
+        all.start + first + (i % 6 + 6 - first % 6) % 6
+    }).collect()
 }
 
 /// Whether to ask what only the whole number of seeds can answer. If not, that is said.
@@ -46,6 +57,7 @@ mod tests {
 
     #[test]
     fn a_few_are_spread_over_all_and_are_the_same_every_time() {
+        assert_eq!(few(0..1_000_000, false).len(), 50_000);
         for n in 0..2000 {
             let (some, all) = (few(5..5 + n, false), few(5..5 + n, true));
             assert_eq!((all.len() as u32, &some), (n, &few(5..5 + n, false)));
