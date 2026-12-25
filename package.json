@@ -14,6 +14,7 @@
         "film:ether": "cargo run -p gem_dungeon --release --example capture -- lab project-media/.captures --script project-media/ether.lab --no-hud",
         "test": "cargo test --workspace --release",
         "check:web": "node scripts/check-web.mjs",
+        "check:same": "node scripts/same.mjs check",
         "check:wgsl": "npm exec --yes --package=webgpu@0.6.2 -- node scripts/check-wgsl.mjs",
         "check:webgpu": "npm exec --yes --package=webgpu@0.6.2 -- node scripts/check-webgpu.mjs",
         "meta": "node scripts/generate-project-meta.mjs",
