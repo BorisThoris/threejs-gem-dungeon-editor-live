@@ -200,7 +200,9 @@ impl<W: Party> Session<W> {
         while mine.last() < self.cur + self.delay {
             let n = self.todo.len().min(DOES);
             mine.push(Item { held: (&self.hold).into(), does: self.todo.drain(..n).collect(), note: Note::Plays });
-            self.hold = Input { attack: false, shove: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, ..self.hold };
+            // By name what stays: a press that is forgotten here would be pressed again in every step from then on.
+            let Input { mx, my, pitch, aim, sprint, power, .. } = self.hold;
+            self.hold = Input { mx, my, pitch, aim, sprint, power, ..Input::default() };
         }
     }
     fn reigns_at(&self) -> bool { self.me == self.host }
