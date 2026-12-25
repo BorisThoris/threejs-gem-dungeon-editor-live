@@ -57,7 +57,7 @@ pub fn middle(f: Figure) -> V {
     static ALL: [OnceLock<V>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     *ALL[f as usize].get_or_init(|| {
         let (sum, all) = weighed(f).fold((V::default(), 0.), |a, q| (a.0 + q.0 * q.1, a.1 + q.1));
-        sum * (1. / f32::larger(all, 1e-6))
+        sum * (1. / Alike::larger(all, 1e-6))
     })
 }
 /// All it can lie on, the one with its middle lowest first: from each it would have to rise to roll on to another.
