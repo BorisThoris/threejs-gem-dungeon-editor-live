@@ -125,7 +125,7 @@ impl App {
         // Whoever wakes the machine up, or has lost their pad, is not ready.
         // A browser stops a page by itself, and is slow to begin: there it would only be in the way.
         #[cfg(not(target_arch = "wasm32"))]
-        if (slept || std::mem::take(&mut self.hands.pad_lost)) && self.game.world.is_some() && self.auto.is_none() { self.game.paused = true; self.hands.let_go(); }
+        if (slept || std::mem::take(&mut self.hands.pad_lost)) && self.game.world.is_some() && self.auto.is_none() { self.game.paused = true; self.hands.let_go(); self.game.lost_focus(); }
         press.pointer = self.hands.mouse.map(|m| (m.0 * k.0, m.1 * k.1)).filter(|_| !self.grabbed);
         self.game.frame(dt, &crate::game::Hands { input, look, press, device: self.hands.device, ui, to_ui: &|x, y, h| gfx.to_ui(x, y, h), key_name: &keys::name });
 
@@ -164,7 +164,7 @@ impl App {
             let covered = self.desk.covered;
             self.desk.frame(dt, g);
             // Nor to a window of the shop's own that comes up over the game.
-            if self.desk.covered && !covered && g.world.is_some() && self.auto.is_none() { g.paused = true; self.hands.let_go(); }
+            if self.desk.covered && !covered && g.world.is_some() && self.auto.is_none() { g.paused = true; self.hands.let_go(); g.lost_focus(); }
         }
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
         self.sound.frame(g.world.as_ref(), g.view, &g.events, g.paused, if self.auto.is_some() { 0. } else { g.settings.volume }, g.settings.music, dt);
@@ -280,11 +280,12 @@ impl ApplicationHandler for App {
         match e {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) => if let Some(Ok(g)) = &mut *self.gfx.borrow_mut() { if s.width > 0 && s.height > 0 { g.resize(s.width, s.height); } },
-            WindowEvent::Occluded(o) => { self.hidden = o; if o { self.game.leave(); } }
+            WindowEvent::Occluded(o) => { self.hidden = o; if o { self.hands.let_go(); self.game.lost_focus(); self.game.leave(); } }
             WindowEvent::Focused(on) => {
                 self.focused = on;
                 if on { return; }
                 self.hands.let_go();
+                self.game.lost_focus();
                 // Nobody should lose a life to a chat window.
                 if self.game.world.is_some() && self.auto.is_none() { self.game.paused = true; }
                 self.game.leave();
@@ -332,8 +333,8 @@ impl ApplicationHandler for App {
     }
 
     /// On the web: the page is going, and nothing more may be said to it.
-    fn suspended(&mut self, _: &ActiveEventLoop) { self.game.leave(); }
     fn exiting(&mut self, _: &ActiveEventLoop) { self.game.leave(); #[cfg(not(target_arch = "wasm32"))] if !self.game.lab { self.desk.send(&self.game); } }
+    fn suspended(&mut self, _: &ActiveEventLoop) { self.hands.let_go(); self.game.lost_focus(); self.game.leave(); }
 }
 impl App { fn hands_alt(&self) -> bool { self.hands.holds(KeyCode::AltLeft) || self.hands.holds(KeyCode::AltRight) } }
 

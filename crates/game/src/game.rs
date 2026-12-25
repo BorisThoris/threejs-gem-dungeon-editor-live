@@ -424,6 +424,9 @@ impl Game {
     /// Somebody else has written in the store: the run that can be gone on with is the one that lies there now.
     pub fn read_again(&mut self) { let saved = self.store.get("run"); self.saved = if World::resume(&saved).is_some() { saved } else { String::new() }; }
     pub fn store(&self) -> &Store { &self.store }
+    /// A tap still waiting for its first step belongs to the window that received it.
+    pub(crate) fn lost_focus(&mut self) { self.pending = Input::default(); }
+
     /// Leaving the program mid-run, or only looking away, keeps the run as it stands. The page may never be heard of again.
     pub fn leave(&mut self) { if !self.keeps_all() || self.due || self.since > 0. || self.writes.is_some() { self.save(); } }
 }
@@ -1072,6 +1075,23 @@ mod tests {
                 let first = (1..=hz).find(|_| steps(&mut g, 1. / hz as f32, Input::default()) > 0);
                 assert_eq!(first, Some(((beats + 1) * hz + 59) / 60), "{hz} Hz, hold {held}");
             }
+        }
+    }
+    #[test]
+    fn a_tap_during_a_hold_waits_for_one_step_or_loses_focus() {
+        for cancel in [false, true] {
+            let mut g = alone();
+            g.held = 0.035;
+            let tap = Input { attack: true, ..Input::default() };
+            for (i, part) in [0.25, 0.25, 1.75, 1., 0.5].into_iter().enumerate() {
+                assert_eq!(steps(&mut g, part * DT, if i < 2 { tap } else { Input::default() }), 0);
+                assert_eq!(g.alpha, 1.);
+                if i == 1 && cancel { g.lost_focus(); }
+            }
+            assert_eq!(steps(&mut g, 0.25 * DT, Input::default()), 1);
+            assert_eq!(g.world.as_ref().unwrap().player.act == Act::Attack, !cancel);
+            assert!(!g.pending.attack);
+            assert!(g.alpha < 0.001);
         }
     }
     /// One tap and continuous movement. The tape records every step, including the second
