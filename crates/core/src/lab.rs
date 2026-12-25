@@ -154,6 +154,12 @@ impl World {
     /// What Use does to a thing, from wherever one is.
     pub fn lab_use(&mut self, i: usize) { self.use_target(crate::sim::Target::Thing(i)); }
     pub fn lab_break(&mut self, i: usize) { self.smash(i); }
+    /// What Use does with a part of a machine, from anywhere.
+    pub fn lab_uses(&mut self, i: usize) { self.machine_used(i); }
+    /// Takes up what lies there, from anywhere.
+    pub fn lab_takes(&mut self, id: u32) { self.take_up(id); }
+    /// These places of a thing are cut out of it.
+    pub fn lab_lacks(&mut self, i: usize, of: impl Fn(usize) -> bool) { let mut p = self.unprop(i); let f = crate::props::stance(&self.floor.things[i]).expect("furniture").0; for (k, s) in gem_matter::plan(f).slots.iter().enumerate() { if of(k) { p.body.drop(s, k); } } self.props.push(p); }
     /// The roof over the room there has rotted: it bears that share of what it was built to.
     pub fn lab_rots(&mut self, x: f32, y: f32, share: f32) {
         let Some(k) = self.frame_at(self.floor.idx(x, y)) else { return };
@@ -211,6 +217,8 @@ impl World {
         let l = { let t = self.floor.add_thing(ThingKind::Lamp, at.0, at.1, 0); (t.on, t.t) = (true, roof); t.id };
         let c = { let t = self.floor.add_thing(ThingKind::Cleat, wall.0, wall.1, 0); t.n = l as i32; t.id };
         self.building.rests = crate::support::rests(&self.floor);
+        self.ropes_lay();
+        self.sim.dirty = true;
         (l, c)
     }
     /// It is gone, whatever did it.

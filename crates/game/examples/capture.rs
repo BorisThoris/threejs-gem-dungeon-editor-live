@@ -252,7 +252,7 @@ fn talkers(seed: u32) -> World {
 ///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | shove | use | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
 ///     shield [guards] (up, in the player's left hand and the lantern down; or in every guard's) | snap (the blade in hand is notched from end to end, and goes at the next knock on iron)
-///     found WSword FROM TO X Y (a weapon on the floor there, or that much of its length, 0 to 1; `use` takes it up) | lay (what is held, or worn, is laid down)
+///     found WSword FROM TO X Y (a weapon on the floor there, or that much of its length, 0 to 1; `use` takes it up; Wallbow and Sinker too) | uses N (what hangs in that place of the belt) | lay (what is held, or worn, is laid down)
 ///     wound Bleed|Chill|Burn|Arm|Leg HOW (0 to 1)
 ///     asks SEED Hands|Legs|Skin|Blood STUFF (what the floor after a rest asks of whoever took that)
 ///     slab [STUFF STUFF STUFF]
@@ -274,7 +274,7 @@ fn talkers(seed: u32) -> World {
 ///     writing SEED DEPTH (before the first writing on that floor) | speak STUFF (before the smith, after that ended somebody); `use` for the words
 ///     house N (the place above from here on, and the house there with N stuffs known)
 ///     crown SEED (the Crown Chamber from here on) | last (one more blow is the end of anybody) | unhang Heart,ArmL,.. (what the Crown wears over that is shot off)
-///     open (the nearest gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y
+///     open (the nearest gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y | plate X Y [bell|blade|pipe] (with a bow, or a lamp over it, or a bell, or a blade on a beam)
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     hem SEED DEPTH Moss Bone (on a real floor from here on, before the broadest border of those two that it has)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Load|Off | shot NAME
@@ -320,6 +320,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "walk" => (secs, input.mx, input.my) = (n(3), n(1), n(2)),
             "run" => (secs, input.mx, input.my, input.sprint) = (n(3), n(1), n(2), true),
             "use" => (secs, input.use_) = (0.017, true),
+            "uses" => (secs, input.slot) = (0.017, n(1) as u8),
             // What hangs in that place of the belt, thrown or laid down. `has Bomb Snare` fills it first.
             "satchel" => (secs, input.bag) = (0.017, true),
             "toss" => (secs, input.slot, input.toss) = (0.017, n(1) as u8, true),
@@ -439,6 +440,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "lamp" if w.len() > 2 => { world.lab_lamp((n(1), n(2)), (n(3), n(4))); }
             "post" => { world.lab_rest(gem_core::map::ThingKind::Post, n(1), n(2)); }
             "boards" => { world.lab_rest(gem_core::map::ThingKind::Boards, n(1), n(2)); }
+            "plate" => { let i = world.floor.add_thing(gem_core::map::ThingKind::Dart, n(1), n(2), 0).id; assert!(match w.get(3) { Some(&"bell") => world.chime_for(i), Some(&"blade") => world.blade_for(i), Some(&"pipe") => world.pipe_for(i, gem_matter::Stuff::Oil), _ => world.machine_for(i) }, "no wall for that"); }
             "door" => { let b = [gem_core::map::Biome::Timber, gem_core::map::Biome::Stone, gem_core::map::Biome::Moss, gem_core::map::Biome::Cistern, gem_core::map::Biome::Ember, gem_core::map::Biome::Bone]; *world = gem_core::World::lab_door(n(1) as u32, *b.iter().find(|b| format!("{b:?}") == w[2]).expect("a biome")); s.game.view.yaw = world.player.face; }
             // An old hand, who has found out all there is.
             "learnt" => s.game.records.learnt = gem_core::learn::Learnt::everything(),

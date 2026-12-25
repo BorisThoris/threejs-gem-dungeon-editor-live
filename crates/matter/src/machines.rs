@@ -1,6 +1,7 @@
 //! Parts that machines are put together from: what is pulled, what pulls, and what holds until it is let go. As in `props`: x is
 //! right, y towards the viewer, z up. What hangs on a wall stays off the floor, or it would be taken to stand on it.
 
+use crate::same::Same;
 use crate::palette::*;
 use crate::sdf::*;
 use crate::{Act, Figure, Zone};
@@ -84,6 +85,26 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             m.on(Zone::Held);
             m.within(v(0., 0., 0.27), roll(1.3 * open - 0.25), |m| {
                 m.limb(PLATE.up(0.7), v(0., 0., -0.10), v(0., 0., 0.62), 0.030, 0.024).limb(mt(WOOD, 0.8), v(0., 0., 0.56), v(0., 0., 0.80), 0.036, 0.036).put(BRASS, ball(0.042, 0.042, 0.042), v(0., 0., 0.82));
+            });
+        }
+        // A pipe of brass out of the wall, bent down, a wheel on its valve, and the rod that lifts its flap.
+        Figure::Pipe => {
+            const UP: f32 = 1.25;
+            m.turn(PLATE.up(-0.2), Shape::Cyl(0.12, 0.025, 0.01), v(0., 0.02, UP), roll(0.)).put(PLATE.up(-0.2), block(0.12, 0.022, 0.12, 0.02), v(0., 0.02, UP));
+            m.limb(BRASS.up(-0.5), v(0., 0.03, UP), v(0., 0.26, UP), 0.055, 0.055).limb(BRASS.up(-0.5), v(0., 0.26, UP), v(0., 0.30, UP - 0.20), 0.055, 0.06);
+            m.put(BRASS, Shape::Ring(0.058, 0.02), v(0., 0.30, UP - 0.22));
+            m.limb(PLATE.up(0.8), v(0.08, 0.05, UP - 0.08), v(0.08, 0.05, 0.13), 0.02, 0.02).put(STEEL, Shape::Ring(0.035, 0.018), v(0.08, 0.06, 0.13));
+            m.limb(PLATE.up(0.5), v(0., 0.16, UP), v(0., 0.16, UP + 0.14), 0.02, 0.02);
+            m.on(Zone::Held).put(STEEL, Shape::Ring(0.085, 0.02), v(0., 0.16, UP + 0.15)).limb(STEEL, v(-0.08, 0.16, UP + 0.15), v(0.08, 0.16, UP + 0.15), 0.016, 0.016);
+        }
+        // A bell of brass on an iron arm, and the rod that a chain in the floor pulls it by. `Open` is how far it swings.
+        Figure::Chime => {
+            const UP: f32 = 1.95;
+            m.put(PLATE.up(-0.2), block(0.07, 0.025, 0.12, 0.01), v(0., 0.02, UP)).limb(PLATE.up(0.3), v(0., 0.03, UP + 0.05), v(0., 0.24, UP + 0.05), 0.024, 0.02);
+            m.limb(PLATE.up(0.8), v(0.09, 0.05, UP + 0.02), v(0.09, 0.05, 0.13), 0.02, 0.02).limb(PLATE.up(0.8), v(0.09, 0.05, UP + 0.02), v(0., 0.20, UP + 0.06), 0.02, 0.02).put(STEEL, Shape::Ring(0.035, 0.018), v(0.09, 0.06, 0.13));
+            m.within(v(0., 0.20, UP + 0.03), roll(0.7 * (open * 14.).sine() * open), |m| {
+                m.on(Zone::Heart).put(BRASS, Shape::Cone(0.10, 0.05, 0.075), v(0., 0., -0.10)).put(BRASS.up(0.6), Shape::Ring(0.10, 0.018), v(0., 0., -0.17));
+                m.on(Zone::Held).limb(PLATE.up(-0.5), v(0., 0., -0.16), v(0., 0., -0.25), 0.022, 0.022).put(PLATE.up(-0.5), ball(0.042, 0.042, 0.042), v(0., 0., -0.26));
             });
         }
         other => unreachable!("no model for {other:?}"),

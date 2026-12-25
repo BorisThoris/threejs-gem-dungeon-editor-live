@@ -147,6 +147,7 @@ pub mod noise {
     pub const DART: f32 = 7.;
     pub const BOMB: f32 = 34.;
     pub const RATTLE: f32 = 22.;
+    pub const CHIME: f32 = 24.;
 }
 
 /// How much of a body a blow takes off, against how much of its health.
@@ -3613,7 +3614,51 @@ pub mod routes {
     pub const TENORS: [[f32; 4]; 5] = [[3., -5., -2., -9.], [-3., 3., -2., -9.], [-3., -5., 3., -9.], [-3., -5., -2., 5.], [0., -2., 0., -9.]];
 }
 /// Parts of machines: see `crate::machines`.
+pub mod pipes {
+    /// Full cells behind one, how many of them come in a second, and how many steps go by between two lots.
+    pub const HOLDS: f32 = 14.;
+    pub const RUNS: f32 = 3.5;
+    pub const LETS: u32 = 6;
+    pub const SOUNDS: u32 = 45;
+    /// How far off its plate one may be, how many of the plates have one and not a bow, and how many of those have oil in them.
+    pub const OFF: f32 = 7.;
+    pub const SHARE: f32 = 0.15;
+    pub const OILY: f32 = 0.6;
+}
+pub mod blades {
+    /// What it loses of its swing in a second, as a power of e, and how little of it is left when it hangs still, in radians.
+    pub const SLOWS: f32 = 0.25;
+    pub const HANGS: f32 = 0.12;
+    /// Tiles a second below which it only pushes, and what it does to furniture.
+    pub const CUTS: f32 = 2.;
+    pub const HURTS: i32 = 3;
+    /// How low it has to be for something on the floor to stop it.
+    pub const STOPS_AT: f32 = 0.7;
+    /// Half of its edge along the swing, and across.
+    pub const WIDE: f32 = 0.30;
+    pub const THICK: f32 = 0.12;
+    /// Tiles to each side that have to be free, how high a roof its beam reaches, and how many of the plates have one and not a bow.
+    pub const SPANS: i32 = 2;
+    pub const ROOFS: std::ops::RangeInclusive<f32> = 3.0..=3.7;
+    pub const SHARE: f32 = 0.2;
+}
+pub mod ropes {
+    /// How far under the roof a rope runs, and out from the wall where it comes down.
+    pub const UNDER_ROOF: f32 = 0.10;
+    pub const OUT: f32 = 0.05;
+    /// Half of the short length before the wall.
+    pub const SHORT: f32 = 0.24;
+    /// How far up the wall the rope on a cleat goes by itself, and from where on there is nothing else beside it.
+    pub const CLEAT_TOP: f32 = 2.95;
+    pub const OVER_CLEAT: f32 = 1.45;
+    /// How near a line of sight has to come to one: a blade is long, and a ball is not.
+    pub const BLADE: f32 = 0.35;
+    pub const BALL: f32 = 0.09;
+}
 pub mod machines {
+    /// Seconds that a small bell swings after it was pulled, and how far off a plate it may hang, in tiles of chain.
+    pub const SWINGS: f32 = 1.4;
+    pub const CHIMES_OFF: f32 = 9.;
     /// How often it is looked at what lies on a plate, in beats, and how long one takes to come up again.
     pub const LOOKS: u32 = 8;
     pub const RISES: f32 = 0.3;
