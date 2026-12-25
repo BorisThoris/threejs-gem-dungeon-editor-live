@@ -197,7 +197,7 @@ impl World {
     }
 
     /// Opens a floor: fresh ground, the toll it will ask, and the alarm this delver brings with them.
-    pub(crate) fn enter(&mut self, depth: u32) { let from = self.depth; self.leaves(); self.arrives(from, depth); }
+    pub(crate) fn enter(&mut self, depth: u32) { let from = self.depth; self.satchel_goes_ahead(depth); self.leaves(); self.arrives(from, depth); }
     /// The same for somebody who has left where they were already, `from` how deep. Where they have been before is as they left it.
     pub(crate) fn arrives(&mut self, from: u32, depth: u32) {
         self.depth = depth;
@@ -542,7 +542,7 @@ impl World {
         self.hear();
         self.heat();
         self.light_up();
-        if self.phase == Phase::Play { self.prompt = self.target().map(|t| t.1); }
+        if self.phase == Phase::Play { let now = self.target().map(|t| t.1); let was = std::mem::replace(&mut self.prompt, now); self.satchel_warns(was.as_ref()); }
         self.fate_step();
         self.flakes_step(said);
         self.crumbs_covered(false);
@@ -1081,7 +1081,7 @@ impl World {
             Drop => { let it = self.name_of(Item::from_index(t.n as usize)?); if let Some((_, back)) = self.satchel_wants(t) { (format!("Take {it} for {}", self.name_of(back)), true) } else { (format!("Take {it}"), !full) } }
             Satchel => (if p.wears_satchel() { "You have a satchel on your back" } else { "Put the satchel on your back" }.into(), !p.wears_satchel()),
             Chest if !t.on => ("Open the chest".into(), true),
-            Slab if crate::ground::open(t) => ("Let yourself drop. It will hurt".into(), true),
+            Slab if crate::ground::open(t) => (if self.satchel_left().is_some() { format!("Let yourself drop{}", crate::bags::WITHOUT) } else { "Let yourself drop. It will hurt".into() }, true),
             Bars if crate::cages::behind(t, p.x, p.y) => ("Heave the bars up".into(), true),
             Brazier if t.on => match self.forge() { Some((what, n)) => (format!("Mend {what} at the brazier ({n} ether)"), true), None if self.sears_here() => (crate::wounds::SEAR_IN_COALS.into(), true), None => (self.offers_edge(true).or_else(|| self.offers_coals()).unwrap_or_else(|| if is_kept_fire(t) { "Snuff the brazier" } else { "Trim the fire" }.into()), true) },
             Forge if t.on => match self.offers_mould() { Some((text, true)) => (text, true), short => self.offers_edge(false).or_else(|| self.offers_coals()).or_else(|| (!is_kept_fire(t)).then(|| "Trim the fire".into())).map(|e| (e, true)).or(short).or_else(|| Some((self.little_kept()?, true)))? },
@@ -1110,7 +1110,7 @@ impl World {
             Dart if crate::traps::spare(t) => ("Take the wire out of it".into(), !full),
             Stairs if self.depth == 0 => ("Go down".into(), true),
             Stairs if t.n >= crate::ways::UP => ("Go up".into(), true),
-            Stairs => self.door_says(),
+            Stairs => { let (text, ok) = self.door_says(); (if ok && self.satchel_left().is_some() { text + crate::bags::WITHOUT } else { text }, ok) }
             Stand => {
                 let (name, price) = self.goods(t)?;
                 let deal = self.can_trade_key(price);
@@ -1387,6 +1387,7 @@ impl World {
         self.phase_t = 0.;
         if self.depth < FLOORS {
             let (from, due) = (self.depth, self.landing_due());
+            self.satchel_goes_ahead(from + 1);
             self.leaves();
             self.landing = due;
             self.arrives(from, from + 1);

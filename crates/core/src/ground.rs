@@ -301,6 +301,9 @@ impl World {
         let rest: Vec<Fallen> = all.extract_if(.., |f| f.depth != self.depth).collect();
         if self.ways.stays { self.fallen = rest; }
         self.sim.fell = text(&all);
+        // What was left at the stair above has not fallen.
+        let left = all.extract_if(.., |f| matches!(f.what, What::Thing(_, n) if n >= crate::bags::LEFT && n < DUG)).collect();
+        self.satchel_waits(left);
         if all.is_empty() { return; }
         let reach = self.floor.reachable(false);
         let (mut off, mut used) = ((0., 0.), vec![]);

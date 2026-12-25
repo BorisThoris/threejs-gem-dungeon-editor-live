@@ -233,3 +233,69 @@ fn a_blow_spares_it_and_a_blast_does_not_lose_anything() {
     bag(&mut w);
     assert!(w.player.wears_satchel() && w.player.items.len() == 4 + left);
 }
+
+// ------------------------------------------------------------ and the stair
+/// Before the stair down, looking at it, with gems for the door.
+fn at_the_stair(w: &mut World) -> Input {
+    let s = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < 8 && !t.gone).expect("a stair").clone();
+    let (x, y) = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().map(|d| (s.x + d.0, s.y + d.1)).find(|p| { let i = w.floor.idx(p.0, p.1); w.floor.tiles[i] == Tile::Floor && w.floor.flags[i] & SOLID == 0 }).expect("room before it");
+    w.mobs.clear();
+    (w.player.gems, w.player.room) = (w.toll, w.floor.room_of(x, y));
+    stand(w, x, y);
+    let i = Input { aim: Some((s.y - y).atan2(s.x - x)), pitch: -0.4, ..Default::default() };
+    step(w, i);
+    i
+}
+/// Off, before the stair, wherever there is room.
+fn without_it(w: &mut World) {
+    let (x, y) = w.floor.start;
+    stand(w, x, y);
+    for k in 0..16 { if w.player.wears_satchel() { look(w, k as f32 * 0.4, 0.); bag(w); } }
+    assert!(!w.player.wears_satchel(), "{}", w.notice);
+}
+#[test]
+fn the_stair_says_so_once_and_it_stands_by_the_next_one() {
+    for seed in [3, 8, 21] {
+        let mut w = World::new(seed, Delver::Vagrant);
+        (w.player.items, w.player.gaps) = (ALL.to_vec(), 0);
+        at_the_stair(&mut w);
+        assert!(!w.prompt.as_ref().unwrap().text.contains("satchel"), "nothing to be said while it is worn");
+        without_it(&mut w);
+        let kept: Vec<Option<Item>> = places(&w)[..4].to_vec();
+        let i = satchel(&w);
+        let stood: Vec<(Item, usize)> = w.satchel_holds(i).into_iter().map(|(t, k)| (Item::from_index(w.floor.things[t].n as usize).unwrap(), k)).collect();
+        w.events.clear();
+        let see = at_the_stair(&mut w);
+        let warned = |w: &World| w.events.iter().filter(|e| e.kind == Ev::Satchel && e.n == 3.).count();
+        assert!(w.prompt.as_ref().unwrap().text.ends_with(", without your satchel") && w.notice.contains("satchel") && warned(&w) == 1, "{:?} {}", w.prompt, w.notice);
+        for _ in 0..60 { step(&mut w, see); }
+        assert_eq!(warned(&w), 1, "once is enough");
+        step(&mut w, Input { use_: true, ..see });
+        assert_eq!(w.depth, 2);
+        // A save, and the floor begun again, know of it too.
+        for w in [World::resume(w.checkpoint()).expect("begun again"), World::save_unpack(&w.save_pack()).0.expect("a save"), w] {
+            let i = satchel(&w);
+            let (t, s) = (&w.floor.things[i], w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < 8).unwrap());
+            assert!((t.x - s.x).hypot(t.y - s.y) < 6., "seed {seed}: {} {} and the stair {} {}", t.x, t.y, s.x, s.y);
+            let now: Vec<(Item, usize)> = w.satchel_holds(i).into_iter().map(|(t, k)| (Item::from_index(w.floor.things[t].n as usize).unwrap(), k)).collect();
+            assert!(now == stood && !w.player.wears_satchel() && places(&w)[..4] == kept[..], "seed {seed}: {now:?}, it was {stood:?}");
+            w.audit().unwrap();
+        }
+    }
+}
+/// Where places stay as they were left it is left like everything else.
+#[test]
+fn where_places_stay_it_stays() {
+    let mut w = World::new(3, Delver::Vagrant);
+    w.ways.above = true;
+    w.set_stays(true);
+    (w.player.items, w.player.gaps) = (ALL.to_vec(), 0);
+    without_it(&mut w);
+    let i = satchel(&w);
+    let at = (w.floor.things[i].x, w.floor.things[i].y);
+    w.lab_goes(2);
+    assert!(!w.floor.things.iter().any(|t| t.kind == ThingKind::Satchel));
+    w.lab_goes(1);
+    let i = satchel(&w);
+    assert!((w.floor.things[i].x, w.floor.things[i].y) == at && w.satchel_holds(i).len() == 5);
+}
