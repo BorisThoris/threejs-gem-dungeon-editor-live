@@ -1561,7 +1561,7 @@ impl World {
                     let t = &mut self.floor.things[i];
                     let was = t.t;
                     t.t -= DT;
-                    if t.t <= 0. { t.gone = true; self.boom(x, y); }
+                    if t.t <= 0. { t.gone = true; let trap = t.n == 1; self.explosion(x, y, trap); }
                     else if (was * 2.).floor() != (t.t * 2.).floor() { let n = t.t; self.emit(Ev::BombTick, x, y, n); }
                 }
                 Snare => {
@@ -1633,7 +1633,9 @@ impl World {
         }
     }
 
-    pub(crate) fn boom(&mut self, x: f32, y: f32) {
+    #[cfg(test)]
+    pub(crate) fn boom(&mut self, x: f32, y: f32) { self.explosion(x, y, false); }
+    fn explosion(&mut self, x: f32, y: f32, trap: bool) {
         self.emit(Ev::Boom, x, y, BOMB_RADIUS);
         self.gas_pour(gem_matter::Stuff::Ash, x, y, crate::tuning::flakes::BOMB_SMOKE, crate::tuning::flakes::BOMB_EACH);
         self.shatter(x, y, BOMB_RADIUS);
@@ -1641,7 +1643,7 @@ impl World {
         self.noise(x, y, noise::BOMB, false);
         let up = |w: &World, bx: f32, by: f32| if w.floor.tall { w.floor.ground_at(bx, by) - w.floor.ground_at(x, y) } else { 0. };
         let hits = |w: &World, bx: f32, by: f32| (bx - x).hypot(by - y).hypot(up(w, bx, by)) < BOMB_RADIUS && clear(&w.floor, x, y, bx, by, true);
-        if hits(self, self.player.x, self.player.y) { self.struck_and("your own bomb", x, y, crate::wounds::Strike::BLAST, crate::wounds::Ail::Burn, crate::tuning::wounds::FLASH_BURNS); }
+        if hits(self, self.player.x, self.player.y) { self.struck_and(if trap { "a bomb from a wall bow" } else { "your own bomb" }, x, y, crate::wounds::Strike::BLAST, crate::wounds::Ail::Burn, crate::tuning::wounds::FLASH_BURNS); }
         let room = self.floor.room_of(x, y);
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut() {

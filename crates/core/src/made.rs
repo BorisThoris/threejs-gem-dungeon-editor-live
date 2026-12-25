@@ -145,11 +145,14 @@ impl World {
     fn lies_about(&self, x: f32, y: f32, is: impl Fn(Stuff) -> bool + Copy) -> f32 { (0..9).map(|k| self.pools.on(x as i32 + k % 3 - 1, y as i32 + k / 3 - 1, is)).sum() }
 
     /// A sac does not break, it goes off, over whoever is near enough to have done it.
-    fn sac_bursts(&mut self, x: f32, y: f32) {
+    pub(crate) fn sac_bursts(&mut self, x: f32, y: f32) {
         let mut mobs = std::mem::take(&mut self.mobs);
-        for m in mobs.iter_mut().filter(|m| m.fightable() && m.h < 1. && (m.x - x).hypot(m.y - y) < BURSTS) { self.wound(m, 1, (m.y - y).atan2(m.x - x), 0.3, Cut::None); }
+        for m in mobs.iter_mut().filter(|m| m.fightable() && m.h < 1. && (m.x - x).hypot(m.y - y) < BURSTS) {
+            if !crate::nav::clear(&self.floor, x, y, m.x, m.y, true) { continue; }
+            self.wound(m, 1, (m.y - y).atan2(m.x - x), 0.3, Cut::None);
+        }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if (self.player.x - x).hypot(self.player.y - y) < BURSTS { self.struck_and("a sac that burst too near", x, y, crate::wounds::Strike::SPLASH, crate::wounds::Ail::Burn, crate::tuning::wounds::BILE_BURNS); }
+        if (self.player.x - x).hypot(self.player.y - y) < BURSTS && crate::nav::clear(&self.floor, x, y, self.player.x, self.player.y, true) { self.struck_and("a sac that burst too near", x, y, crate::wounds::Strike::SPLASH, crate::wounds::Ail::Burn, crate::tuning::wounds::BILE_BURNS); }
     }
 }

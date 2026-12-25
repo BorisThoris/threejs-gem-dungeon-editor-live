@@ -6,6 +6,7 @@ use crate::blame::Spark;
 use crate::building::SIDES;
 use crate::ether::{Body, Cut};
 use crate::lost::Lost;
+use crate::loads::{BILE, POWDER};
 use crate::map::*;
 use crate::shards::Shard;
 use crate::state::*;
@@ -18,8 +19,11 @@ use gem_matter::{Act, Figure, Part, Stuff, V, plan, pose, yaw};
 pub struct Dart { from: (f32, f32), side: u8, far: f32, theirs: bool, lit: Option<Spark> }
 crate::pack::pack!(Dart { from, side, far, theirs, lit });
 impl Dart {
-    fn way(&self) -> (f32, f32) { let s = SIDES[self.side as usize]; (s.0 as f32, s.1 as f32) }
-    fn face(&self) -> f32 { self.side as f32 * std::f32::consts::FRAC_PI_2 }
+    // The low two bits are the direction. The next two keep the load in flight across a save.
+    fn load(&self) -> u8 { match self.side >> 2 { 1 => POWDER, 2 => BILE, _ => 0 } }
+    pub fn figure(&self) -> Figure { match self.load() { POWDER => Figure::Bomb, BILE => Figure::Sac, _ => Figure::DartBolt } }
+    fn way(&self) -> (f32, f32) { let s = SIDES[(self.side & 3) as usize]; (s.0 as f32, s.1 as f32) }
+    fn face(&self) -> f32 { (self.side & 3) as f32 * std::f32::consts::FRAC_PI_2 }
     fn at(&self, far: f32) -> (f32, f32) { let w = self.way(); (self.from.0 + w.0 * far, self.from.1 + w.1 * far) }
     /// Where a point is from its way: how far along it, and how far to the side.
     fn near(&self, x: f32, y: f32) -> (f32, f32) { let (w, dx, dy) = (self.way(), x - self.from.0, y - self.from.1); (dx * w.0 + dy * w.1, dx * w.1 - dy * w.0) }
@@ -29,7 +33,7 @@ impl Dart {
     /// For whoever reads it back: whether it can be where it says.
     pub(crate) fn sane(&self, w: f32, h: f32) -> bool {
         let on = |p: (f32, f32)| (0. ..w).contains(&p.0) && (0. ..h).contains(&p.1);
-        self.side < 4 && self.far >= 0. && on(self.from) && on(self.at(self.far))
+        self.side < 12 && self.far >= 0. && on(self.from) && on(self.at(self.far))
     }
     pub(crate) fn sums(&self) -> [f32; 5] { [self.from.0, self.from.1, self.side as f32, self.far, self.theirs as u8 as f32 + 2. * self.lit.map_or(0., |s| s as u8 as f32 + 1.)] }
 }
@@ -42,10 +46,13 @@ impl World {
     pub fn darts(&self) -> &[Dart] { &self.sim.darts }
     /// A bow has let one go, out of the tile before it.
     pub(crate) fn dart_goes(&mut self, from: (f32, f32), face: f32, theirs: bool) {
+        self.bow_shoots(from, face, theirs, 0);
+    }
+    pub(crate) fn bow_shoots(&mut self, from: (f32, f32), face: f32, theirs: bool, load: u8) {
         self.noise(from.0, from.1, noise::DART, false);
         self.events.push(Event { kind: Ev::Dart, x: from.0, y: from.1, n: face, h: DART_H, cells: 0, mob: None });
         let side = (face / std::f32::consts::FRAC_PI_2).round() as i32 & 3;
-        self.sim.darts.push(Dart { from, side: side as u8, far: 0., theirs, lit: None });
+        self.sim.darts.push(Dart { from, side: side as u8 | match load { POWDER => 4, BILE => 8, _ => 0 }, far: 0., theirs, lit: None });
     }
     pub(crate) fn darts_step(&mut self) {
         if self.sim.darts.is_empty() { return; }
@@ -90,6 +97,20 @@ impl World {
     }
     fn dart_ends(&mut self, q: &Dart, ends: Ends, way: (f32, f32)) {
         let ((x, y), face) = (q.at(q.far), q.face());
+        if q.load() != 0 {
+            // On the near side of a wall or door, whichever way the shot was going.
+            let (x, y) = q.at((q.far - 0.02).max(0.));
+            // The one the full sac struck takes the blow as well as the splash.
+            if q.load() == BILE && let Ends::Mob(k) = ends {
+                let mut mobs = std::mem::take(&mut self.mobs);
+                self.sim.force = Some(gem_matter::arms::Force::BLUNT);
+                self.wound(&mut mobs[k], SAC_HIT, face, 0.4, Cut::Ball { eye: V(q.from.0, q.from.1, DART_H), dir: V(way.0, way.1, 0.) });
+                self.sim.force = None;
+                mobs.append(&mut self.mobs);
+                self.mobs = mobs;
+            }
+            return self.load_lands(q.load(), x, y, q.burns());
+        }
         let cut = Cut::Ball { eye: V(q.from.0, q.from.1, DART_H), dir: V(way.0, way.1, 0.) };
         let mut lights = (x, y);
         match ends {

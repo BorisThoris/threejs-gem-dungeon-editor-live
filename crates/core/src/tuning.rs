@@ -1603,6 +1603,17 @@ pub mod ground {
 }
 /// Traps as bodies: see `crate::traps`.
 pub mod traps {
+    /// Share of distant wall bows below the first floor that carry one heavy load.
+    pub const HEAVY_LOAD: f32 = 0.5;
+    /// Tiles a second, turns in radians per tile and the foot of the stone above and out from the launch tile centre.
+    pub const ROLL: f32 = 17.;
+    pub const TURNS: f32 = 1. / gem_matter::machines::RADIUS;
+    pub const RELEASE: f32 = 0.035;
+    pub const STAND_OFF: f32 = 0.32;
+    /// Harm from a direct hit with a full sac, before it bursts.
+    pub const SAC_HIT: i32 = 4;
+    /// Seconds left on a fuse that passed through fire.
+    pub const HOT_FUSE: f32 = 0.35;
     /// The share of a trap a blow of 1 is measured by, before what its stuff costs; and the most any one blow takes.
     pub const TRAP_BITE: f32 = 0.16;
     pub const MOST: f32 = 0.95;

@@ -102,6 +102,7 @@ impl World {
             (t.x, t.y, t.gone) = (to.0, to.1, false);
             self.machine_for(i);
         }
+        self.load_bows();
         // What came off the walls lies beside a chain, and not over it.
         if self.floor.things.iter().any(|t| t.kind == ThingKind::Line) { self.crumbs_part(&mut off); }
     }
@@ -190,7 +191,7 @@ impl World {
     /// What a part pulls at when it is pulled.
     fn pulls(&self, t: &Thing) -> Option<&Thing> { self.floor.things.get(t.n.checked_sub(2).filter(|n| *n >= 0)? as usize) }
     /// The bow that lets go when this is pulled, if every link on the way there holds.
-    pub(crate) fn pull_ends(&self, i: usize) -> Option<usize> {
+    pub fn pull_ends(&self, i: usize) -> Option<usize> {
         let mut t = self.floor.things.get(i)?;
         for _ in 0..HOPS {
             match t.kind {
@@ -225,6 +226,14 @@ impl World {
         self.sim.sprung.retain(|k| *k != i);
         if !me { self.sim.sprung.push(i); }
         self.emit(Ev::SpikesArm, x, y, 1.);
+        if me && let Some(b) = self.pull_ends(i) && self.floor.things[b].state == READY {
+            match self.floor.things[b].v {
+                crate::loads::POWDER => self.say("Bomb! Get clear of the blast."),
+                crate::loads::BILE => self.say("Bile! Step out of the line of fire."),
+                crate::loads::STONE => self.say("Boulder! Step to the side."),
+                _ => {}
+            }
+        }
     }
 
     // ------------------------------------------------------------ the bow
@@ -276,6 +285,7 @@ impl World {
         (t.state, t.t) = (SLACK, 0.);
         let (x, y, face, n) = (t.x, t.y, t.face, t.n);
         if t.v == 0 { self.emit(Ev::BowDraws, x, y, 2.); return self.noise(x, y, noise::HIT, false); }
+        if crate::loads::load(t).is_some() { return self.unload(i, true); }
         t.v -= 1;
         let theirs = n > 0 && self.sim.sprung.contains(&(n as usize - 1));
         self.dart_goes((x.floor() + 0.5, y.floor() + 0.5), face, theirs);
@@ -283,6 +293,7 @@ impl World {
     /// It has come off its wall, and what was in it lies below.
     pub(crate) fn bow_spills(&mut self, i: usize) {
         let t = &mut self.floor.things[i];
+        if crate::loads::load(t).is_some() { return self.unload(i, false); }
         let (x, y, face, n) = (t.x, t.y, t.face, std::mem::take(&mut t.v));
         for k in 0..n { let (a, off) = (face + (k as f32 - 1.5) * 0.5, (k as f32 - 1.5) * 0.1); self.dart_falls(V(x + face.cos() * 0.35 - face.sin() * off, y + face.sin() * 0.35 + face.cos() * off, BOLT_H - 0.1 * k as f32), a, V(a.cos() * 0.5, a.sin() * 0.5, 0.)); }
     }
@@ -295,6 +306,7 @@ impl World {
     }
     pub(crate) fn machine_line(&self, t: &Thing) -> Option<&'static str> {
         match t.kind {
+            ThingKind::Wallbow if crate::loads::load(t).is_some() => crate::loads::offer(t),
             // Whoever has only just emptied it does not mean to fill it: that takes a dart in the hand.
             ThingKind::Wallbow if t.v < QUIVER && self.dart_at_hand(t).is_some_and(|d| d.is_none() || t.v == 0) => Some(LAY_IN),
             ThingKind::Wallbow if t.v > 0 => Some(TAKE_OUT),
@@ -309,6 +321,7 @@ impl World {
     pub(crate) fn machine_used(&mut self, i: usize) {
         let t = self.floor.things[i].clone();
         match self.machine_line(&t) {
+            Some(_) if crate::loads::load(&t).is_some() => self.unload(i, false),
             Some(LAY_IN) => {
                 // Whatever is in the hand, and then as many of those that lie there as go in.
                 while self.floor.things[i].v < QUIVER {

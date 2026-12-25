@@ -33,6 +33,9 @@ What there is to know, and the game never says outright:
   cracked walls and gem veins show themselves.
 - **Powder is loud.** A flintlock stops a Bonehand across a hall, and tells the Warden which hall. Charges come out of
   chests, barrels and the armed dead.
+- **Follow the chain.** Below the first floor a wall bow may hold a bomb, a sac of bile or a round stone. Cut the chain,
+  or pull it when a guard crosses the row. Fire cuts a bomb’s fuse short. Bile eats the iron it lands on. A pillar can
+  stop a rolling stone. Use the bow up close to take the bomb, drain the sac or lower the stone.
 - **Nothing is wasted.** What you cut or shoot off a creature is still there, pixel by pixel. Look at it from close by and it
   runs into your purse, where it loads an empty gun, feeds a dry lamp, and enough of it is another life. Leave it, and it
   crawls back to what it came off, or finds the others and stands up.
