@@ -81,10 +81,10 @@ fn along(mut w: World, greedy: bool, minutes: f32, crown: bool, seen: &mut [u32;
 
 #[test]
 fn it_plays_on_the_same() {
-    let threads: Vec<_> = (0..4).map(|t| std::thread::spawn(move || {
+    let results = gem_asked::map(0..4, |t| {
         let (mut seen, mut taken, mut played) = ([0; 11], 0, 0.);
         let mut run = |w: World, minutes: f32, crown: bool| { let (n, s) = along(w, true, minutes, crown, &mut seen); taken += n; played += s; };
-        for seed in (0..8).filter(|s| s % 4 == t) { run(World::new(seed * 7919 + 5, Delver::ALL[seed as usize % Delver::ALL.len()]), 6., true); }
+        for seed in gem_asked::seeds(8).filter(|s| s % 4 == t) { run(World::new(seed * 7919 + 5, Delver::ALL[seed as usize % Delver::ALL.len()]), 6., true); }
         // Luck brings no Harrier down in every set of runs.
         let mut w = World::new(t + 40, Delver::ALL[2]);
         let id = w.lab_beast(MobKind::Harrier, w.player.x + 1.5, w.player.y);
@@ -103,13 +103,13 @@ fn it_plays_on_the_same() {
         again.continue_cycle();
         run(again, 3., false);
         (seen, taken, played)
-    })).collect();
+    });
     let (mut seen, mut taken, mut played) = ([0; 11], 0, 0.);
-    for t in threads { let (s, n, p) = t.join().unwrap(); for k in 0..11 { seen[k] += s[k]; } taken += n; played += p; }
+    for (s, n, p) in results { for k in 0..11 { seen[k] += s[k]; } taken += n; played += p; }
     println!("taken up {taken} times, and played on for {:.0} minutes together", played / 60.);
     for (m, n) in MOMENTS.iter().zip(seen) { println!("  {n:>3} times: {m}"); }
     let never: Vec<_> = MOMENTS.iter().zip(seen).filter(|m| m.1 == 0).map(|m| m.0).collect();
-    assert!(never.is_empty(), "never taken up in {never:?}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(never.is_empty(), "never taken up in {never:?}"); }
 }
 
 fn aim(w: &World, x: f32, y: f32, h: f32) -> Aim { let eye = V(w.player.x, w.player.y, EYE_H); Aim { eye, dir: (V(x, y, h) - eye).norm(), spot: (x, y), room: Some((x, y)) } }
@@ -880,9 +880,10 @@ fn what_is_kept_of_the_place_above_goes_before_what_a_save_says() {
 /// yard and a second time round, and every time anything begins that was not going on before.
 #[test]
 fn every_save_on_the_way_can_be_read() {
-    let threads: Vec<_> = (0..4u32).map(|t| std::thread::spawn(move || {
+    let all = gem_asked::all("coverage of every floor over 48 runs");
+    let results = gem_asked::map(0..4, |t| {
         let (mut read, mut floors, mut wrong) = (0, [0; 5], std::collections::BTreeMap::new());
-        for n in (0..48u32).filter(|n| n % 4 == t) {
+        for n in (0..if all { 48u32 } else { 6 }).filter(|n| n % 4 == t) {
             let seed = n.wrapping_mul(0x9e37_79b1) ^ 77;
             let who = Delver::ALL[n as usize % Delver::ALL.len()];
             let mut w = match n % 6 {
@@ -907,12 +908,13 @@ fn every_save_on_the_way_can_be_read() {
             }
         }
         (read, floors, wrong)
-    })).collect();
+    });
     let (mut read, mut floors, mut wrong) = (0, [0; 5], std::collections::BTreeMap::new());
-    for t in threads { let (r, f, no) = t.join().unwrap(); read += r; wrong.extend(no); for d in 0..5 { floors[d] += f[d]; } }
+    for (r, f, no) in results { read += r; wrong.extend(no); for d in 0..5 { floors[d] += f[d]; } }
     println!("{read} saves read back, by floor {floors:?}");
     assert!(wrong.is_empty(), "these are legal, and refused or read otherwise: {wrong:#?}");
-    assert!(floors.iter().all(|f| *f > 20), "{floors:?}");
+    assert!(read > 0);
+    if all { assert!(floors.iter().all(|f| *f > 20), "{floors:?}"); }
 }
 
 fn a_run(seed: u32, seconds: f32) -> World {
@@ -966,7 +968,7 @@ fn a_damaged_save_is_no_save() {
 fn a_forged_save_does_no_harm() {
     // Places that nothing was taken from, or further on than there are any.
     for gaps in [1 << 31, 0b100, u32::MAX] { let mut w = World::new(3, Delver::ALL[0]); (w.player.items, w.player.gaps) = (vec![Item::Bomb], gaps); assert!(World::save_unpack(&w.save_pack()).0.is_none(), "{gaps:b}"); }
-    let threads: Vec<_> = (0..4u32).map(|t| std::thread::spawn(move || {
+    let results = gem_asked::map(0..4, |t| {
         let w = match t { 0 => a_run(5, 60.), 1 => { let mut w = World::lab(7); w.lab_guard(9.5, 5.5, true); for _ in 0..5 { w.step(&Input::default()); } w }, 2 => World::lab_kind(2, RoomKind::Memory), _ => { let mut w = World::new(3, Delver::ALL[1]); w.phase = Phase::Crossroads; w.face_crown(); for n in 0..600 { w.step(&about(n)); } w } };
         let packed = w.save_pack();
         assert!(World::save_unpack(&packed).0.is_some());
@@ -984,8 +986,8 @@ fn a_forged_save_does_no_harm() {
             match World::save_unpack(&b).0 { None => none += 1, Some(mut w) => { taken += 1; for n in 0..90 { w.step(&about(n)); } } }
         }
         (taken, none)
-    })).collect();
-    for t in threads { let (taken, none) = t.join().expect("no lie makes it fall over"); println!("{taken} lies that make a world, {none} that do not"); assert!(none > 100); }
+    });
+    for (taken, none) in results { println!("{taken} lies that make a world, {none} that do not"); assert!(none > 100); }
 }
 
 #[test]

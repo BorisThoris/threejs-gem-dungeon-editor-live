@@ -435,7 +435,7 @@ fn bats_turn_back_at_the_rim() {
     let f = World::lab(5).floor;
     let (w, h) = (f.w as f32, f.h as f32);
     let mut near = 0;
-    for seed in 0..12 { for (x, y) in [(2.5, h / 2.), (w - 2.5, h / 2.), (w / 2., 2.5), (w / 2., h - 2.5)] {
+    for seed in gem_asked::seeds(12) { for (x, y) in [(2.5, h / 2.), (w - 2.5, h / 2.), (w / 2., 2.5), (w / 2., h - 2.5)] {
         let mut lab = World::lab(seed);
         lab.mobs.clear();
         (lab.player.x, lab.player.y) = (w / 2., h / 2.);
@@ -449,5 +449,5 @@ fn bats_turn_back_at_the_rim() {
         }
         assert!(lab.mobs.iter().all(|m| m.id != id || m.gone), "seed {seed}: they go, as before");
     } }
-    assert!(near > 0, "none of them ever got to the rim");
+    if gem_asked::all("how many there are of all the seeds") { assert!(near > 0, "none of them ever got to the rim"); }
 }

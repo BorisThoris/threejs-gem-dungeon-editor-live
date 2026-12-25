@@ -6,7 +6,7 @@ use gem_core::*;
 use gem_matter::{Stuff, bank};
 
 const SEEDS: u32 = 400;
-fn floors() -> impl Iterator<Item = Floor> { (0..SEEDS).flat_map(|s| (1..=tuning::FLOORS).map(move |d| Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Options::default()))) }
+fn floors() -> impl Iterator<Item = Floor> { gem_asked::seeds(SEEDS).flat_map(|s| (1..=tuning::FLOORS).map(move |d| Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Options::default()))) }
 fn opened(f: &Floor) -> World { World::lab_on(f.clone()) }
 fn deep(w: &World, s: Stuff) -> f32 { w.pools.cells.iter().filter(|c| c.stuff == s).map(|c| c.deep).sum() }
 fn saw(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
@@ -32,7 +32,7 @@ fn every_kind_turns_up_and_never_too_many() {
         }
     }
     println!("{:?}", Made::ALL.map(|m| m.name()).into_iter().zip(n).collect::<Vec<_>>());
-    assert!(n.iter().all(|&n| n >= SEEDS as usize / 20), "{n:?}");
+    if gem_asked::all("a share of 400 seeds") { assert!(n.iter().all(|&n| n >= SEEDS as usize / 20), "{n:?}"); }
 }
 
 /// Nothing lies on a doorstep or out of the room, there is not much of it, and all anybody wants can be had with dry feet.
@@ -97,7 +97,7 @@ fn staying_in_one_does_not_fill_it() {
 
 #[test]
 fn nothing_dries_before_it_is_seen() {
-    let f = floors().find(|f| f.made.iter().any(|m| m.what == Made::Kitchen)).unwrap();
+    let f = (0..SEEDS).flat_map(|s| (1..=tuning::FLOORS).map(move |d| Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Options::default()))).find(|f| f.made.iter().any(|m| m.what == Made::Kitchen)).unwrap();
     let mut w = opened(&f);
     w.mobs.clear();
     // In the kitchen: what was spilt in other rooms has its own to tell.
@@ -160,7 +160,7 @@ fn a_charge_in_the_cistern_finds_every_sleeper_and_you_if_you_are_in_it() {
 #[test]
 fn the_oil_store_goes_up_when_its_fire_is_pushed_over() {
     let (mut n, mut lit) = (0, 0);
-    for seed in 0..12 {
+    for seed in gem_asked::seeds(12) {
         let mut w = World::lab_room(seed * 100, Made::Oilstore);
         w.mobs.clear();
         let l = w.floor.made.iter().find(|m| m.what == Made::Oilstore).unwrap().lies.clone();
@@ -173,7 +173,7 @@ fn the_oil_store_goes_up_when_its_fire_is_pushed_over() {
         for _ in 0..10 { w.player.lives = 9; wait(&mut w, 1.); most = most.max(w.fires.iter().filter(|f| (f.x as f32 + 0.5 - l[0].x).hypot(f.y as f32 + 0.5 - l[0].y) < 1.6).count()); }
         lit += (most > 1) as i32;
     }
-    assert!(n >= 8 && lit * 2 > n, "{lit} of {n}");
+    if gem_asked::all("a share of 12 seeds") { assert!(n >= 8 && lit * 2 > n, "{lit} of {n}"); }
 }
 
 #[test]
@@ -211,7 +211,7 @@ fn slag_burns_whoever_stands_in_it_and_water_ends_the_forge() {
 #[test]
 fn the_tub_in_the_smithy_is_enough_to_put_the_forge_out() {
     let mut out = vec![];
-    for seed in 0..12 {
+    for seed in gem_asked::seeds(12) {
         let mut w = World::lab_room(seed * 100, Made::Smithy);
         w.mobs.clear();
         let r = w.floor.made.iter().find(|m| m.what == Made::Smithy).unwrap().room;

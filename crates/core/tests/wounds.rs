@@ -404,7 +404,7 @@ fn wounds_go_down_the_stair_and_into_the_save() {
 #[test]
 fn the_dungeon_still_has_what_helps() {
     // On every floor there is something to bind a wound with, and a fire.
-    for seed in 0..12 { for depth in 1..=FLOORS {
+    for seed in gem_asked::seeds(12) { for depth in 1..=FLOORS {
         let f = gem_core::map::Floor::generate(seed * 77 + 1, depth, Default::default());
         let n = |ks: &[ThingKind]| f.things.iter().filter(|t| ks.contains(&t.kind)).count();
         assert!(n(&[ThingKind::Banner, ThingKind::Bones]) >= 2, "seed {seed} floor {depth}: {} to bind with", n(&[ThingKind::Banner, ThingKind::Bones]));

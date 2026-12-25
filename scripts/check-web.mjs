@@ -127,23 +127,37 @@ async function play(context, webgl, shot) {
   await Promise.race([broken, page.close()]);
 }
 
-if (!has('--url')) mustBeFresh(root);
-const server = has('--url') ? null : spawn(process.execPath, [path.join(root, 'scripts/build-web.mjs'), '--no-build', '--serve', String(port)], { stdio: 'inherit', windowsHide: true });
+const probe = has('--probe');
+if (probe && (!has('--webgl') || !has('--gpu'))) throw new Error('--probe requires --webgl and --gpu');
+if (!probe && !has('--url')) mustBeFresh(root);
+const server = probe || has('--url') ? null : spawn(process.execPath, [path.join(root, 'scripts/build-web.mjs'), '--no-build', '--serve', String(port)], { stdio: 'inherit', windowsHide: true });
 let browser;
 let failed = false, wrongCard = false;
 try {
-  for (const end = Date.now() + patience; ;) { try { await fetch(origin); break; } catch (e) { if (Date.now() > end) throw e; await new Promise((r) => setTimeout(r, 200)); } }
-  say(`playing ${origin}`);
+  if (!probe) for (const end = Date.now() + patience; ;) { try { await fetch(origin); break; } catch (e) { if (Date.now() > end) throw e; await new Promise((r) => setTimeout(r, 200)); } }
+  if (!probe) say(`playing ${origin}`);
   browser = await chromium.launch({ channel: 'chrome', headless: true, timeout: patience, args: [...arg('--flags', '--enable-gpu --ignore-gpu-blocklist --enable-unsafe-webgpu --use-angle=d3d11').split(' ').filter(Boolean), '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(has('--phone') ? ['--force-device-scale-factor=2', '--window-size=844,477'] : [])] });
   say(`Chrome ${browser.version()}`);
   const context = await browser.newContext(has('--phone') ? { viewport: null, hasTouch: true } : { viewport: { width: 1280, height: 720 } });
+  // Verify a blank page before the first game navigation. A missing renderer name is a failure.
+  if (has('--webgl') && has('--gpu')) {
+    const page = await context.newPage();
+    const renderer = await page.evaluate(() => {
+      const gl = document.createElement('canvas').getContext('webgl2');
+      const info = gl?.getExtension('WEBGL_debug_renderer_info');
+      return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'none';
+    });
+    await page.close();
+    say(`WebGL 2 preflight: ${renderer}`);
+    if (software.test(renderer) || !renderer.includes(arg('--gpu'))) throw new Error('wrong adapter: nothing measured');
+  }
   const shot = arg('--shot');
-  for (const webgl of has('--both') ? [false, true] : [has('--webgl')]) {
+  for (const webgl of probe ? [] : has('--both') ? [false, true] : [has('--webgl')]) {
     if (wrongCard) break;
     const phone = shot?.replace(/(\.\w+)$/, `-touch${webgl ? '-webgl' : ''}$1`);
     try { await play(context, webgl, shot && has('--both') ? shot.replace(/(\.\w+)$/, `-${webgl ? 'webgl' : 'webgpu'}$1`) : shot); if (has('--phone')) { const own = await browser.newContext({ viewport: null, hasTouch: true }); await touch(own, webgl, phone); await own.close(); } } catch (e) { failed = true; console.error(`[web] ${webgl ? 'WebGL 2' : 'WebGPU'}: ${e.message}`); if (e.message.endsWith('nothing measured')) wrongCard = true; }
   }
-  if (has('--mouse') && !wrongCard) try { await mouse(context, shot?.replace(/(\.\w+)$/, '-mouse$1')); } catch (e) { failed = true; console.error(`[web] mouse: ${e.message}`); }
+  if (!probe && has('--mouse') && !wrongCard) try { await mouse(context, shot?.replace(/(\.\w+)$/, '-mouse$1')); } catch (e) { failed = true; console.error(`[web] mouse: ${e.message}`); }
 } catch (e) { failed = true; console.error(`[web] ${e.message}`); } finally { await browser?.close(); server?.kill(); }
 say(failed ? 'FAILED' : 'passed');
 process.exit(failed ? 1 : 0);

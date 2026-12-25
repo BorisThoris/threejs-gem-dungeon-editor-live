@@ -427,7 +427,7 @@ fn deeds_in_sixty_runs() {
         }
         (seed, w.deeds.clone(), w.fate.tries())
     }).collect::<Vec<_>>();
-    let mut all: Vec<_> = std::thread::scope(|s| { let t: Vec<_> = (0..4).map(|t| s.spawn(move || of(t))).collect(); t.into_iter().flat_map(|t| t.join().unwrap()).collect() });
+    let mut all: Vec<_> = gem_asked::map(0..4, of).into_iter().flatten().collect();
     all.sort_by_key(|a| a.0);
     for d in [Deed::Unscathed, Deed::ThreeWays, Deed::Conductor, Deed::Doused, Deed::Assayer] {
         let who: Vec<u32> = all.iter().filter(|a| a.1.contains(&d)).map(|a| a.0).collect();
@@ -532,8 +532,7 @@ fn what_two_hundred_deaths_were_told() {
         }
         out
     };
-    let of = &of;
-    let all: Vec<_> = std::thread::scope(|s| (0..4).map(|t| s.spawn(move || of(t))).collect::<Vec<_>>().into_iter().flat_map(|h| h.join().unwrap()).collect());
+    let all: Vec<_> = gem_asked::map(0..4, of).into_iter().flatten().collect();
     println!("{} deaths, {} with nothing to say, {} with two things", all.len(), all.iter().filter(|a| a.0.is_empty()).count(), all.iter().filter(|a| a.0.len() == 2).count());
     let mut n = std::collections::BTreeMap::new();
     for h in all.iter().flat_map(|a| &a.0) { *n.entry(format!("{h:?}")).or_insert(0) += 1; }

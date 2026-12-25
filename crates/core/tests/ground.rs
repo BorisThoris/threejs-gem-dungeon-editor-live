@@ -259,7 +259,7 @@ fn it_carries_a_rat_for_good_and_nobody_on_two_legs() {
 #[test]
 fn nobody_stands_where_one_lands() {
     use gem_core::tuning::ground::{FROM_FOES, FROM_WARDEN};
-    for seed in 0..16 {
+    for seed in gem_asked::seeds(16) {
         let mut w = thin(seed * 97 + 1);
         let (_, x, y) = slabs(&w)[0];
         for _ in 0..1200 { if w.depth > 1 { break; } put(&mut w, x, y); w.step(&Input::default()); }

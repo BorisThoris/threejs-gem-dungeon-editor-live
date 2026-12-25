@@ -49,6 +49,7 @@ mod tests {
     fn at(seed: u32, n: u32, hour: f32) -> Sky { let mut s = Sky::new(seed); while s.night_no() < n || (s.hour - hour).abs() > 0.1 { s.clock += 1.; s.read(); } s }
     #[test]
     fn most_nights_are_quiet_and_every_kind_comes() {
+        if !gem_asked::all("a share of 400 nights") { return; }
         let (mut quiet, mut met) = (0, vec![]);
         for seed in 0..8 {
             let mut last = Night::Quiet;
