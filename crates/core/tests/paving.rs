@@ -241,6 +241,12 @@ fn what_is_held_by_nothing_is_a_stone_of_its_own_and_cracked_like_no_other() {
         let all = joints(&f);
         for i in 0..9 { for k in 0..i { assert!(all[i].iter().zip(&all[k]).filter(|(a, b)| a != b).count() > 6, "{k} and {i} are broken alike in state {state}"); } }
     }
+    // And by its colour from further off: no sound stone is as dark as the palest of them.
+    let tones = |f: &Floor, x: i32, y: i32| -> Vec<i32> { f.flags_seen(x, y).iter().filter(|g| g.of.is_some_and(|o| o.1 == gem_matter::Stuff::Stone)).map(|g| g.tone as i32).collect() };
+    let palest = tiles.iter().flat_map(|t| tones(&f, t.0, t.1)).max().unwrap();
+    let darkest = (0..f.w * f.h).map(|i| (i % f.w, i / f.w)).filter(|t| !tiles.contains(t) && f.tiles[(t.1 * f.w + t.0) as usize] == Tile::Floor && !f.flags(t.0, t.1).is_empty()).flat_map(|t| tones(&f, t.0, t.1)).min().unwrap();
+    println!("sound ones down to {darkest}, these up to {palest}");
+    assert!(palest < darkest, "{palest} {darkest}");
     // Somebody who looks sees it before he treads there: a wide joint all round it, and a crack as long as half of it.
     for t in f.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) { t.state = 0; }
     for (i, all) in joints(&f).iter().enumerate() {

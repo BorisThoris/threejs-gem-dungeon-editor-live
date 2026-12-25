@@ -82,7 +82,7 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
 
 fn of(g: &Grain) -> Lies {
     let high = g.high as f32 / 4.;
-    match g.of { Some((_, s)) => Lies { of: match s { Stuff::Wood => Of::Oak, Stuff::Earth => Of::Earth, _ => Of::Stone }, high, tone: g.tone as f32 / 4. }, None => Lies { of: Of::Mortar, high, tone: -0.6 } }
+    match g.of { Some((_, s)) => Lies { of: match s { Stuff::Wood => Of::Oak, Stuff::Earth => Of::Earth, _ => Of::Stone }, high, tone: g.tone as f32 / 4. }, None => Lies { of: Of::Mortar, high, tone: -0.6 + g.tone as f32 / 4. } }
 }
 
 impl Pages {

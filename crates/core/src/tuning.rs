@@ -2186,6 +2186,12 @@ pub mod paving {
     /// How far a flag hangs lower that nothing holds, and at the most a piece of it once it is broken, in quarters.
     pub const HANGS: i32 = 2;
     pub const DROPS: i32 = 3;
+    /// How many grains of gap there are round one, and how wide it is cracked, squared from the middle of the crack; how much darker than mortar it is in there, and than
+    /// other stone the flag is, for the damp of the floor below seeps through it: in quarters of a step, and more than the quarry has of its own.
+    pub const APART: i32 = 2;
+    pub const CRACK: i64 = 3;
+    pub const DARK: i32 = 12;
+    pub const SEEPS: i32 = 5;
     /// How broad the rows are in two tiles. No joint lies nearer than `SLIVER` to the middle, where a wall may stand, unless it is there.
     pub const ROWS: &[&[i32]] = &[&[24, 24], &[14, 20, 14], &[18, 16, 14], &[16, 14, 18], &[24, 12, 12], &[12, 22, 14], &[16, 16, 16], &[14, 16, 18]];
     pub const SLIVER: i32 = 6;
