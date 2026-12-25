@@ -333,11 +333,22 @@ export function apply(text, r) {
   return back(lines.join('\n'));
 }
 
+// Where the rules reckon the same on every machine (`scripts/same.py`), their sines and angles have names of their own. The rules above
+// say the short ones, and are read in the words of the checkout. Before a whole number, or asked for no other, `max` and `min` stay.
+const SAME = { sin: 'sine', cos: 'cosine', sin_cos: 'sine_cosine', tan: 'tangent', asin: 'arcsine', acos: 'arccosine', atan: 'arctangent', atan2: 'arctangent2', hypot: 'hypotenuse',
+  exp: 'exponential', ln: 'logarithm', powf: 'power_of', powi: 'raised', total_cmp: 'against', max: 'larger', min: 'smaller' };
+const CALLED = new RegExp(`(?<=\\.)(${Object.keys(SAME).join('|')})(?=\\()(?!(?<=max|min)\\(\\s*(?:\\)|-?\\d[\\d_]*(?:[ui](?:8|16|32|64|size))?\\s*\\)))`, 'g');
+/** A rule in those words. */
+export const same = (r) => (typeof r === 'string' ? r.replace(CALLED, (w) => SAME[w]).replace(/^hypot\(/, 'hypotenuse(') : Array.isArray(r) ? r.map(same)
+  : r && typeof r === 'object' ? Object.fromEntries(Object.entries(r).map(([k, v]) => [k, ['file', 'fn', 'as', 'front'].includes(k) ? v : same(v)])) : r);
+
 /** All of them on a checkout. `errors` is empty if everything has its place. */
 export function rewrite(root, rules = RULES) {
   const texts = new Map(), was = new Map(), errors = [];
   let done = 0;
-  for (const r of rules) {
+  const alike = existsSync(join(root, 'crates/matter/src/same.rs'));
+  for (const rule of rules) {
+    const r = alike && !rule.file.startsWith('..') ? same(rule) : rule;
     const file = join(root, SRC, r.file);
     if (!existsSync(file)) { if (!r.maybe) errors.push(`${r.file} is not there`); continue; }
     if (!texts.has(file)) { const t = readFileSync(file, 'utf8'); texts.set(file, t); was.set(file, t); }

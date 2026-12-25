@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { RULES, apply, region, rewrite } from './party.mjs';
+import { RULES, apply, region, rewrite, same } from './party.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const TEXT = `impl World {
@@ -65,4 +65,9 @@ test('on this checkout it finds every place, and a second time there is nothing 
     assert.equal(rewrite(dir).done, 1);
   } finally { rmSync(dir, { recursive: true, force: true }); }
   assert.ok(RULES.length > 80);
+});
+
+test('where sines have names of their own, a rule finds its place by them', () => {
+  const r = { file: 'max(a).rs', fn: 'min', find: 'a.hypot(b).max(c) < d.max(4) && e.min(1.) > 0.', put: 'near(a.atan2(b)) && l.iter().max()' };
+  assert.deepEqual(same(r), { ...r, find: 'a.hypotenuse(b).larger(c) < d.max(4) && e.smaller(1.) > 0.', put: 'near(a.arctangent2(b)) && l.iter().max()' });
 });

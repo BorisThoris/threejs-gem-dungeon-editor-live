@@ -13,6 +13,8 @@ pub struct Mate { bot: Bot, /// The way to where it is going, until when that is
     door: (f32, bool), owes: bool }
 impl Mate {
     pub fn new(careful: bool) -> Mate { Mate { bot: Bot::new(careful), to: None, door: (0., false), owes: false } }
+    /// What it is after, in words, for whoever asks why a run stands still.
+    pub fn wants(&self, w: &World) -> String { self.bot.goal_text(w) }
     pub fn play(&mut self, w: &World) -> Input {
         let i = self.bot.play(w);
         let p = &w.player;

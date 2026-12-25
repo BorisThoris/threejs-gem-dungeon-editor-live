@@ -1,5 +1,6 @@
 //! Several bots go down in one world: `mates [--from SEED] [--runs N] [--players N] [--lag STEPS] [--say]`. An input counts so many steps
-//! after the world it answers to, as over a line. One player and no lag is what `playthrough` plays. `--say` tells of every life lost.
+//! after the world it answers to, as over a line. One player and no lag is what `playthrough` plays. `--say` tells of every life lost, and every
+//! twenty seconds where each stands and what for.
 
 use gem_core::mate::Mate;
 use gem_core::*;
@@ -21,6 +22,11 @@ fn main() {
             w.events.clear();
             if w.phase == Phase::Crossroads { w.climb_out(); }
             (steps, deep) = (steps + 1, deep.max(w.depth));
+            if say && steps % 1200 == 0 { for k in 0..players { w.by(k, |w| {
+                let p = &w.player;
+                println!("  seed {seed}, {:.0} s, floor {}: {k} at {:.0},{:.0} in room {}, {} lives, {} of {} gems, {:?}, the stair {}, bombs {}, wants {}", steps as f32 / 60., w.depth, p.x, p.y, p.room, p.lives, p.gems, w.toll, w.door_terms(),
+                    if w.stair_kept() { "kept" } else { "free" }, p.items.iter().filter(|i| **i == Item::Bomb).count(), bots[k].wants(w));
+            }); } }
             for (k, had) in had.iter_mut().enumerate() {
                 let p = w.seat(k);
                 if p.lives < *had && say { println!("  seed {seed}, {:.1} s, floor {}: {k} loses a life in room {} ({}), {} left{}", steps as f32 / 60., w.depth, p.room, w.ended_by, p.lives, w.arena.as_ref().map_or(String::new(), |a| format!(", the arms turn in {}, {:.1} away", a.room, (p.x - a.x).hypot(p.y - a.y)))); }
