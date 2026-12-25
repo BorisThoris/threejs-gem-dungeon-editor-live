@@ -30,14 +30,6 @@ pub fn stopped(speed: f32) -> (f32, f32) { ((speed - FEELS_IT).max(0.) * STAGGER
 /// What it weighs for whoever would push it: what holds on to the ground, or is no more moved than that, without end.
 fn unmoved(m: &Mob) -> f32 { if m.rooted() || matches!(m.kind, MobKind::Keeper | MobKind::Crown) { f32::INFINITY } else { m.heft() } }
 
-/// The colour of what a body is mostly made of, as 0xRRGGBB: what dust off it looks like.
-fn shows(f: gem_matter::Figure, b: &crate::ether::Body) -> u64 {
-    let of = if b.skin.is_empty() { crate::groan::mostly(f) } else { b.mostly(f) };
-    let p = gem_matter::plan(f);
-    let (mut n, mut all) = (0u64, [0u64; 3]);
-    for s in p.slots.iter().step_by(7).filter(|s| s.stuff == of && !s.core) { n += 1; for (a, c) in all.iter_mut().zip(s.rgb) { *a += c as u64; } }
-    all.iter().fold(0, |a, c| a << 8 | c / n.max(1))
-}
 /// How much of a push it takes up standing, tiles a second: as much as lifts its middle over the edge of its own feet. A boulder of a
 /// thing hardly shifts, what stands on two thin legs goes, and what is next to no height is over at once.
 fn braced(f: gem_matter::Figure) -> f32 {
@@ -69,8 +61,9 @@ impl World {
         let p = &self.player;
         p.heft(self.delver) + p.gear.shield.as_ref().filter(|_| p.guards()).map_or(0., |b| crate::shards::weight(gem_matter::Figure::Shield, b))
     }
-    /// How fast it comes in: a leg, and whatever way the kicker was going already.
-    fn boot_speed(&self, a: f32) -> f32 { LEG + (self.player.vx * a.cos() + self.player.vy * a.sin()).max(0.) }
+    /// How fast it comes in: a leg, the shoulder after it of whoever holds a shield before them, and whatever way the kicker was going
+    /// already.
+    fn boot_speed(&self, a: f32) -> f32 { LEG + if self.player.guards() { SHOULDER } else { 0. } + (self.player.vx * a.cos() + self.player.vy * a.sin()).max(0.) }
     /// How far a kick would take it over plain ground, from where nobody runs.
     pub fn kick_sends(&self, m: &Mob) -> f32 { carries(self.shared(LEG, self.weight_behind(), m).0) }
     /// How high over its feet it meets somebody so far off, going by where the kicker looks.
@@ -94,7 +87,7 @@ impl World {
         // A foot of something heavier than flesh is a hammer besides, and lands like one.
         let harm = self.stamp().unwrap_or(0);
         let lit = self.stamp_sears();
-        // Where it landed and the colour of that, once that is known.
+        // Where it landed, once that is known.
         let mut landed = Event { kind: Ev::Kick, x, y, ..Default::default() };
         self.noise(x, y, noise::SWING, true);
         self.sim.fist = harm > 0;
@@ -110,7 +103,9 @@ impl World {
             back = own;
             let (id, at) = (m.id, V(m.x, m.y, m.z + m.h + self.boot_high((m.x - x).hypot(m.y - y))));
             (landed.x, landed.y, landed.h) = (m.x - a.cos() * m.girth(), m.y - a.sin() * m.girth(), m.h + self.boot_high((m.x - x).hypot(m.y - y)));
-            landed.cells = shows(m.figure(), &m.body);
+            let of = m.body.mostly(m.figure());
+            self.flies_off(of, crate::flakes::colour(of), CHIPS, (landed.x, landed.y, landed.h), None, 2.2, 1.6);
+            self.off(crate::flakes::Flakes { of, rgb: crate::flakes::colour(of), lost: CHIPS, speed: 0.9, up: 0.5, how: crate::flakes::How::Raised }, (landed.x, landed.y, landed.h), None);
             let cut = if harm > 0 { self.punches(a, m.z) } else { Cut::None };
             self.sends_off(m, harm, a, its, cut);
             // What did no harm lights nobody up.

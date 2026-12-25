@@ -132,16 +132,8 @@ impl Fx {
             }
             Ev::DryFire => cam.recoil(0.25),
             Ev::Draw => cam.knock += 0.05,
-            // It gives where it lands, and dust comes off what it landed on, of the colour that has.
-            Ev::Kick if e.h > 0. => {
-                cam.recoil(1.3);
-                self.shake(0.3);
-                let [_, r, g, b] = (e.cells as u32).to_be_bytes();
-                let chip = Stuff { rgb: [r, g, b], glow: false, gain: 1.3, size: 2.4, life: 0.9, fall: 8., drag: 0.6 };
-                let a = cam.fwd[1].atan2(cam.fwd[0]);
-                for side in [a + PI / 2., a - PI / 2.] { self.spray(chip, 30, x, y, e.h, side, 1., 2.4, 2.4); }
-                for _ in 0..9 { let (dx, dy, dh) = (self.span(-0.25, 0.25), self.span(-0.25, 0.25), self.span(-0.2, 0.2)); self.puff(x + dx, y + dy, e.h + dh, 4., 9., 0.55, 0.45, [r / 4 * 3, g / 4 * 3, b / 4 * 3], 0.3); }
-            }
+            // It gives where it lands.
+            Ev::Kick if e.h > 0. => { cam.recoil(1.3); self.shake(0.3); }
             Ev::Kick => cam.recoil(0.4),
             Ev::Hit | Ev::BarHit => { self.shake(0.22); cam.recoil(0.35); }
             Ev::Kill | Ev::BoneDown | Ev::HarrierDown => { self.shake(0.25); }

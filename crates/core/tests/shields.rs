@@ -205,7 +205,7 @@ fn a_kick_with_it_up_is_a_harder_one() {
     let far = |up: bool| {
         let mut w = meet(false, false, 1.2);
         if up { w.lab_shield(None); }
-        for k in 0..20 { step(&mut w, Input { kick: k == 0, ..Default::default() }); }
+        for k in 0..50 { step(&mut w, Input { kick: k == 0, ..Default::default() }); }
         w.player.y - w.mobs[0].y
     };
     assert!(far(true) > far(false) + 0.5, "{} {}", far(true), far(false));

@@ -428,8 +428,6 @@ fn topple(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
     let Some(thing) = fire.bitten else { return false };
     let t = &w.floor.things[thing];
     let d = far(w, t.x, t.y);
-    // Nobody is kicked out from under what is to come down on them.
-    if i.kick && d < 5. && neck(w, thing) < NEARLY && w.mobs.iter().any(|m| foe(m) && far(w, m.x, m.y) < kick::REACH && { let (a, k) = (way(w, m.x, m.y), w.kick_sends(m)); (m.x + a.cos() * k - t.x).hypot(m.y + a.sin() * k - t.y) > UNDER }) { i.kick = false; }
     if t.gone || d < UNDER || w.building.falls.iter().any(|f| f.thing == thing) || neck(w, thing) >= NEARLY { return false; }
     if !w.mobs.iter().any(|m| foe(m) && heavy(w, m) && (m.x - t.x).hypot(m.y - t.y) < UNDER - 0.3 && clear(&w.floor, t.x, t.y, m.x, m.y, false)) { return false; }
     let (a, g) = (way(w, t.x, t.y), p.weapon.info());

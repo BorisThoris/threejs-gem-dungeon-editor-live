@@ -50,7 +50,7 @@ pub mod kick {
     pub const CAUGHT: f32 = 5.;
     pub const CAUGHT_FOR: f32 = 0.6;
     /// How far under the line of sight it lands, and no higher than this over the ground.
-    pub const DROPS: f32 = 0.55;
+    pub const DROPS: f32 = 0.3;
     pub const HIGHEST: f32 = 1.3;
     /// How much of what it sends somebody with bends them where it landed.
     pub const BENDS: f32 = 0.35;
@@ -58,6 +58,10 @@ pub mod kick {
     /// one leg.
     pub const HOLDS_OUT: f32 = 2.;
     pub const ON_ONE_LEG: f32 = 0.35;
+    /// And how much faster it is with the shoulder behind a shield.
+    pub const SHOULDER: f32 = 2.;
+    /// Grains that fly off whoever it lands on.
+    pub const CHIPS: u32 = 60;
     /// Nearer than this a wall is kicked, and kicks back.
     pub const AT_A_WALL: f32 = 0.9;
     /// How much of its speed a body loses on plain ground, a second; slower than this it lies still. How near two of them meet.
