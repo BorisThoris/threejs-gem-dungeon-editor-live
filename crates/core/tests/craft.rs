@@ -73,7 +73,7 @@ fn a_vein_sheds_what_its_gem_sat_in() {
     let i = w.floor.add_thing(ThingKind::Vein, 9.5, 7.6, 0).id;
     w.player.oil = 5.;
     step(&mut w, Input::default());
-    assert!(w.prompt.as_ref().is_some_and(|p| p.text.contains("vein")), "{:?}", w.prompt);
+    assert!(w.prompt.as_ref().is_some_and(|p| p.text.contains("gem out of the rock")), "{:?}", w.prompt);
     step(&mut w, Input { use_: true, ..Default::default() });
     assert!(w.floor.things[i].gone);
     wait(&mut w, 3.);

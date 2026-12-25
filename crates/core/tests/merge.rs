@@ -16,6 +16,7 @@ fn full() -> Records {
     r.learnt.still = vec![(Stuff::Oil, Stuff::Iron)];
     r.learnt.did = Stuff::ALL.into_iter().flat_map(|s| Trait::ALL.into_iter().map(move |t| (s, t))).filter(|(s, t)| t.of(*s)).take(1).collect();
     r.learnt.found = Place::all().take(1).map(|p| (Stuff::Oil, p)).collect();
+    r.learnt.gods = gem_core::gods::God::ALL[..1].to_vec();
     r.learnt.beasts = vec![(MobKind::Warden, Done::ALL[0])];
     r.learnt.lost = vec![(MobKind::Warden, Can::ALL[0])];
     r.learnt.ate = vec![(MobKind::Rat, Food::Beast(MobKind::Rat))];
