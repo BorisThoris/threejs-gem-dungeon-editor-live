@@ -16,6 +16,8 @@ mod ether;
 mod flame;
 #[cfg(feature = "look")]
 pub mod fresh;
+mod frame;
+pub use frame::Frame;
 mod fx;
 mod glide;
 mod gpu;
@@ -81,6 +83,7 @@ fn source(_: &str, baked: &'static str) -> &'static str { baked }
 use fresh::source;
 
 pub struct Renderer {
+    faults: std::sync::Arc<frame::Faults>,
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
     offscreen: Option<Texture>, format: TextureFormat,
     w: u32, h: u32, scale: u32, ui_scale: u32, hand: f32,
@@ -170,6 +173,7 @@ impl Renderer {
         let targets = gpu.targets(Way { dot: scale, step: 0 }.sizes((w, h), scale), None);
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
+            faults: frame::Faults::watch(&gpu.device),
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), crowns: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), roofs: Default::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), glide: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
@@ -304,7 +308,9 @@ impl Renderer {
 
     /// Draws one frame and shows it. `view` is where the player looks, which is fresher than the world's last step.
     #[allow(clippy::too_many_arguments)]
-    pub fn frame(&mut self, world: Option<&World>, view: View, alpha: f32, dt: f32, events: &[Event], ui: &UiFrame, settings: &Settings) -> Result<(), String> {
+    pub fn adapter(&self) -> &AdapterInfo { &self.gpu.info }
+    pub fn preparing(&self) -> bool { self.bare }
+    pub fn frame(&mut self, world: Option<&World>, view: View, alpha: f32, dt: f32, events: &[Event], ui: &UiFrame, settings: &Settings) -> Result<Frame, String> {
         #[cfg(not(target_arch = "wasm32"))]
         let started = std::time::Instant::now();
         self.choose((settings.sharp, settings.quality, settings.prefer), if self.gap > 0. { self.gap } else { dt });
@@ -480,13 +486,13 @@ impl Renderer {
         self.title = title;
 
         let counts = [self.scene.stamps.len(), self.scene.glows.len(), self.scene.marks.len(), self.hands.grips.len(), ui.quads.len()].map(|n| n as u32);
-        self.show([a, b, c, d, grains], counts)?;
+        let outcome = self.show([a, b, c, d, grains], counts)?;
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.cpu_ms += (started.elapsed().as_secs_f32() * 1000. - self.stood - self.cpu_ms) * 0.05;
             self.stood_ms += (self.stood - self.stood_ms) * 0.05;
         }
-        Ok(())
+        Ok(outcome)
     }
 
     /// Whether it is a world that is drawn now, or the title.
@@ -509,7 +515,7 @@ impl Renderer {
     }
 
     /// A menu and nothing behind it (`plain`). Says nothing about how finely this device can draw.
-    fn menu(&mut self, dt: f32, ui: &UiFrame, settings: &Settings) -> Result<(), String> {
+    fn menu(&mut self, dt: f32, ui: &UiFrame, settings: &Settings) -> Result<Frame, String> {
         self.comes_to(false);
         self.pace.rest();
         let now = ether::Now { world: None, cam: &self.cam, level: &self.level, flame: None, ui, ui_scale: self.fine().1, fine: self.fine().0, calm: settings.calm, weak: settings.touch_controls, struck: &[], broke: &[], dt };
@@ -533,18 +539,23 @@ impl Renderer {
     }
 
     /// Onto the window.
-    fn show(&mut self, at: [u64; 5], counts: [u32; 5]) -> Result<(), String> {
+    fn show(&mut self, at: [u64; 5], counts: [u32; 5]) -> Result<Frame, String> {
         #[cfg(not(target_arch = "wasm32"))]
         let asked = std::time::Instant::now();
+        if self.faults.lost()? { return Ok(Frame::DeviceLost); }
+        let mut suboptimal = false;
         let shown = match (&self.surface, &self.offscreen) {
             (Some((s, c)), _) => {
                 let got = s.get_current_texture();
                 #[cfg(not(target_arch = "wasm32"))]
                 { self.stood = asked.elapsed().as_secs_f32() * 1000.; }
                 match got {
-                    CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => Ok(t),
-                    CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost => { s.configure(&self.gpu.device, c); return Ok(()); }
-                    CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Occluded => return Ok(()),
+                    CurrentSurfaceTexture::Success(t) => Ok(t),
+                    CurrentSurfaceTexture::Suboptimal(t) => { suboptimal = true; Ok(t) },
+                    CurrentSurfaceTexture::Outdated => { s.configure(&self.gpu.device, c); return Ok(Frame::Outdated); }
+                    CurrentSurfaceTexture::Lost => return Ok(Frame::Lost),
+                    CurrentSurfaceTexture::Timeout => return Ok(Frame::Timeout),
+                    CurrentSurfaceTexture::Occluded => return Ok(Frame::Occluded),
                     CurrentSurfaceTexture::Validation => return Err("the window's surface was refused".into()),
                 }
             }
@@ -555,10 +566,15 @@ impl Renderer {
         self.record(&window, at, counts);
         #[cfg(not(target_arch = "wasm32"))]
         let given = std::time::Instant::now();
-        if let Ok(t) = shown { self.gpu.queue.present(t); }
+        let Ok(t) = shown else { return Ok(Frame::Offscreen); };
+        self.gpu.queue.present(t);
         #[cfg(not(target_arch = "wasm32"))]
         { self.stood += given.elapsed().as_secs_f32() * 1000.; }
-        Ok(())
+        if suboptimal && let Some((s, c)) = &self.surface {
+            s.configure(&self.gpu.device, c);
+            return Ok(Frame::Suboptimal);
+        }
+        Ok(Frame::Window)
     }
 
     /// Makes the programs that not every floor is drawn with (`gpu::Late`) while nothing moves that could stumble: behind the dark card
