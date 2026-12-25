@@ -282,8 +282,8 @@ impl Plot {
             if a.side % 2 == 1 && b.side != a.side && b.side % 2 == 1 && dx > 0 && dy < 2 * VEIL + 3 { continue; }
             pairs.push(((dx + dy) as f32 * 0.7 + a.cost + b.cost + faces(ra, rb, a.side) + faces(rb, ra, b.side) + rng.unit() * 6., *a, *b));
         } }
-        if pairs.len() > TRIES { pairs.select_nth_unstable_by(TRIES, |a, b| a.0.total_cmp(&b.0)); pairs.truncate(TRIES); }
         pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        pairs.truncate(TRIES);
         let mut dice = Rng::named(self.f.seed, &format!("hand{}:{}:{}", self.f.depth, l.a, l.b));
         let dug = super::breach::by_hand(&self.f, &l, &mut dice);
         // Whoever digs goes round what is hard, if there is room to; whoever builds goes straight.
