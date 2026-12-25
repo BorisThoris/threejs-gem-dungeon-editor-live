@@ -5,7 +5,6 @@ use crate::camera::{Camera, V3, dot};
 use crate::level::Level;
 use crate::pools::Pools;
 use crate::flame::{Flames, Source};
-use crate::look::burn;
 use gem_core::burning;
 use crate::cast::{Casts, FAR, Near};
 use crate::lit::{Lamp, Lit};
@@ -78,6 +77,8 @@ const SHIELDS: u32 = 1 << 27;
 const UNSEEN: u64 = 1 << 40;
 /// And of a floor that burns, by its tile.
 const FLOOR: u64 = 1 << 31;
+/// How restless a flame is behind glass, beside one in still air.
+const STILL: f32 = 0.25;
 /// How wide a tongue is that stands in the middle of a floor that burns, how much there is of one at its very rim, and how many tiles
 /// may have as many grains as they like, if they are no further than that.
 const TILE_WIDE: f32 = 0.29;
@@ -709,24 +710,24 @@ impl Scene {
             // `sees` is how far the rules let the lamp find things; its light goes on fading for a while beyond that.
             let r = l.radius * if l.kind == LightKind::Lamp { 1.5 } else { 1.15 };
             let lamp = l.kind == LightKind::Lamp;
-            let b = burn(l.kind);
+            let wide = burning::wide(l.kind);
             let mut color = s.world.map_or_else(|| burning::color(l.kind, 1.), |w| w.light_color(l)).map(|c| c * strength(l));
             // It has the colour of what burns in it.
             if let Some(w) = s.world.filter(|_| lamp) { let (own, oil) = (w.lamp_wick().rgb, gem_matter::light::wick(gem_matter::Stuff::Oil).map_or([1.; 3], |o| o.rgb)); for i in 0..3 { color[i] *= own[i] / oil[i]; } }
             // Air that burns turns the flame blue, a breath of it a little.
             if let (true, Some(t)) = (lamp, s.world.map(|w| w.air_tells()).filter(|t| *t > 0.)) { let top = color[0]; for (c, to) in color.iter_mut().zip([0.42, 0.62, 1.]) { *c += (to * top - *c) * t * 0.75; } }
-            // It wavers and wanders as its flame does, and the shadows with it. What shines without one has a beat of its own.
+            // It wavers and wanders as its flame does, and the shadows with it. What shines without one is steady.
             let (gain, (ox, oy)) = if s.even { (1., (0., 0.)) } else if burning::flares(l.kind) {
                 self.flames.near(l.x, l.y).unwrap_or_else(|| {
                     let key = UNSEEN | (l.kind as u64) << 24 | if matches!(l.kind, LightKind::Lamp | LightKind::Sentry | LightKind::Bomb) { 0 } else { l.y as u64 * s.floor.w as u64 + l.x as u64 };
-                    self.unseen(s, key, [l.x, l.y, 0.], b.size, b.waver * 5. * if lamp { 1. } else { sways(s, l.x, l.y) })
+                    self.unseen(s, key, [l.x, l.y, 0.], wide, if burning::shut(l.kind) { STILL } else { sways(s, l.x, l.y) })
                 })
-            } else { let seed = l.x.floor() * 3.7 + l.y.floor() * 1.3; (1. + ((s.time * 4.3 + seed).sin() * 0.6 + (s.time * 9.1 + seed).sin() * 0.4) * b.waver, (0., 0.)) };
+            } else { (1., (0., 0.)) };
             // The lamp is in the left hand, so its shadows fall to the right.
             let (mut at, color) = (if lamp { self.lamp_at(s) } else { [l.x, l.y, l.h + s.level.ground_at(l.x, l.y)] }, color.map(|c| c * gain));
             if !lamp { at = [at[0] + ox, at[1] + oy, at[2]]; }
             let reach = r * (1. + (gain - 1.) * 0.06);
-            self.glow(s, at, reach, color, if lamp { -b.size } else { b.size });
+            self.glow(s, at, reach, color, if lamp { -wide } else { wide });
             if lamp { self.on_hands([-0.62, 0.1, 0.55], color.map(|c| c * IN_HAND)); } else { self.near_hands(s, at, reach, color); }
             if (at[0] - eye[0]).hypot(at[1] - eye[1]) < 16. { match l.kind {
                 LightKind::Brazier => fx.embers(at[0], at[1], at[2] + 0.15, 9., s.dt), LightKind::Torch => fx.embers(at[0], at[1], at[2] + 0.3, 3.5, s.dt),
@@ -741,9 +742,9 @@ impl Scene {
         self.hand_color[1][3] = DUST[s.level.biomes[s.floor.idx(eye[0], eye[1])] as usize % 6];
         // With the lamp down there is still the ember in it.
         if s.world.is_some_and(|w| w.player.sees <= 2.2) { let at = self.lamp_at(s); self.glow(s, at, 2.6, [0.22, 0.26, 0.36], 0.1); self.on_hands([-0.5, 0.3, 0.6], [0.05, 0.06, 0.085]); }
-        // What glows on the floor lights the room from below, and breathes.
+        // What glows on the floor lights the room from below.
         for (x, y, rgb, much) in &s.pools.lights {
-            let k = (0.35 + 0.65 * much) * if s.even || s.still { 1. } else { 1. + (s.time * 2.7 + x * 3.).sin() * 0.08 + (s.time * 6.1 + y * 5.).sin() * 0.05 };
+            let k = 0.35 + 0.65 * much;
             let (at, c) = ([*x, *y, s.level.ground_at(*x, *y) + 0.22], rgb.map(|c| (c as f32 / 255.).powf(2.2) * 3.4 * k));
             self.glow(s, at, 2.2 + 2.6 * much, c, 0.3);
             self.near_hands(s, at, 2.2 + 2.6 * much, c);
