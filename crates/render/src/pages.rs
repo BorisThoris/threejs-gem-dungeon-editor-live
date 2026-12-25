@@ -387,9 +387,11 @@ fn lays<'a>(f: &'a Floor, tiles: &[(i32, i32)], roof: bool) -> HashMap<i16, gem_
     }
     out
 }
-/// The same out of doors: whatever somebody laid that hangs together, with nothing of the ground about it.
+/// The same out of doors: whatever somebody laid in one way that hangs together, with nothing of the ground about it. The boards of a shed
+/// are no part of the yard before it: as one they would be too tall for the page of a small card.
 fn yards(f: &Floor) -> Vec<(Area, Vec<(i32, i32)>)> {
     let laid = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w && y < f.h && { let i = (y * f.w + x) as usize; f.tiles[i].open() && f.soil.get(i) == Some(&gem_core::land::Soil::Built) };
+    let way = |x: i32, y: i32| usize::try_from(f.room_at[(y * f.w + x) as usize]).ok().and_then(|r| f.rooms.get(r)).map(|r| r.biome);
     let (mut had, mut out) = (vec![false; f.tiles.len()], vec![]);
     for i in 0..f.tiles.len() {
         let t = (i as i32 % f.w, i as i32 / f.w);
@@ -400,7 +402,7 @@ fn yards(f: &Floor) -> Vec<(Area, Vec<(i32, i32)>)> {
             let (x, y) = all[k];
             for (a, b) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
                 let j = (b * f.w + a) as usize;
-                if laid(a, b) && !had[j] { had[j] = true; all.push((a, b)); }
+                if laid(a, b) && !had[j] && way(a, b) == way(t.0, t.1) { had[j] = true; all.push((a, b)); }
             }
             k += 1;
         }

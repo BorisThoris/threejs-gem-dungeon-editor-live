@@ -39,7 +39,7 @@ impl World {
         self.unchains(i);
         self.sim.dirty = true;
         self.noise(x, y, noise::HIT, true);
-        match Piece::of(figure, body) { Some(piece) => self.into_hand(piece, Default::default(), None), None => self.say("What is left of it is not worth holding.") }
+        match Piece::of(figure, body) { Some(piece) => self.into_hand(piece, Default::default(), None), None => self.too_little() }
     }
     /// The wall that is looked at from near by, if it will bear what is in the hand. A weight goes beside a bow that has none.
     pub(crate) fn hang_spot(&self) -> Option<Spot> {

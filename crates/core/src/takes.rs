@@ -318,9 +318,10 @@ impl World {
         let kept = Wear { blade: Blade::default(), ..wear };
         match Piece::of(p.figure, p.body.clone()) {
             Some(left) => { self.player.gear.wear_on_found(kept); self.player.gear.piece = Some(left); self.player.weapons.push(Weapon::Found); if was == Weapon::Found { self.player.weapon = Weapon::Found; } }
-            None => { self.falls(p.figure, p.body, &parts, V(x, y, 1.), None); self.say("What is left of it is not worth holding."); }
+            None => { self.falls(p.figure, p.body, &parts, V(x, y, 1.), None); self.too_little(); }
         }
     }
+    pub(crate) fn too_little(&mut self) { self.say("What is left of it is not worth holding."); }
     pub(crate) fn audit_piece(&self) -> Result<(), String> {
         let (p, n) = (&self.player, self.player.weapons.iter().filter(|w| **w == Weapon::Found).count());
         if n != p.gear.piece.is_some() as usize || !p.weapons.contains(&p.weapon) { return Err(format!("{:?} in hand, of {:?}, and a piece: {}", p.weapon, p.weapons, p.gear.piece.is_some())); }

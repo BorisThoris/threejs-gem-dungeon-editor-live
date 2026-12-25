@@ -130,7 +130,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 
 | Who asks | How often | Row |
 |---|---|---|
-| above.wgsl daylight | 2 | 56 |
+| above.wgsl daylight | 1 | 56 |
 | above.wgsl open_air | 1 | 56 |
 | above.wgsl weathered | 1 | 41 |
 | air.wgsl air_at | 7 | 61 |
@@ -149,7 +149,6 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | common.wgsl roof_snow | 1 | 26 |
 | common.wgsl free_of | 2 | 0 |
 | common.wgsl drift | 3 | 42 |
-| common.wgsl meadow | 1 | 4 |
 | common.wgsl stepped | 1 | 0 |
 | compose.wgsl shown | 1 | 42 |
 | compose.wgsl swell | 5 | 42 |
@@ -172,19 +171,17 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | grain.wgsl square | 4 | 20 |
 | grain.wgsl vs | 3 | 0 |
 | grain.wgsl vs_body | 17 | 20, 26, 49, 52 |
-| grass.wgsl vs | 3 | 24 |
-| land.wgsl earth | 18 | 4 |
-| land.wgsl lies_to | 6 | 4 |
-| land.wgsl shore | 6 | 4 |
-| land.wgsl worn | 1 | 9 |
-| land.wgsl fs_land | 9 | 4 |
+| grass.wgsl vs | 1 | 24 |
+| land.wgsl lumps_at | 1 | 4 |
+| land.wgsl shore | 3 | 4 |
+| land.wgsl fs_land | 6 | 4 |
 | level.wgsl vs | 2 | 2 |
 | level.wgsl ragged | 3 | 40 |
 | level.wgsl ripple | 2 | 42 |
 | level.wgsl sooted | 3 | 7 |
 | level.wgsl waves | 8 | 18 |
 | level.wgsl foam | 2 | 18 |
-| level.wgsl fs | 32 | 1, 3, 13, 14, 18, 23 |
+| level.wgsl fs | 30 | 1, 3, 13, 14, 18, 23 |
 | level.wgsl fs_box | 1 | 1, 3 |
 | level.wgsl covered | 11 | 25 |
 | level.wgsl grown | 9 | 25 |
@@ -199,12 +196,10 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | rock.wgsl rock | 19 | 3 |
 | rock.wgsl notch | 3 | 3 |
 | rock.wgsl fs_cave | 16 | 3 |
-| sky.wgsl crowns | 2 | 44 |
-| sky.wgsl sunlit | 1 | 44 |
 | sky.wgsl curtains | 1 | 56 |
 | sky.wgsl lanterns | 7 | 55 |
 | sky.wgsl stars | 7 | 56 |
-| sky.wgsl heavens | 9 | 56 |
+| sky.wgsl heavens | 3 | 56 |
 | sky.wgsl beyond | 6 | 56 |
 | stream.wgsl fs | 26 | 43 |
 | stream.wgsl falling | 17 | 43 |
@@ -220,20 +215,22 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | camera.rs | 9 | 0 |
 | ether.rs | 52 | 64 |
 | flame.rs | 2 | 20 |
-| flies.rs | 9 | 45 |
+| flies.rs | 13 | 45 |
+| company.rs | 2 | 0 |
+| crowns.rs | 3 | 44 |
+| glide.rs | 7 | 0 |
 | flung.rs | 1 | 64 |
 | fx.rs | 26 | 61, 64 |
 | fx/ground.rs | 11 | 52, 61 |
-| fx/open.rs | 11 | 45 |
 | grains.rs | 2 | 0 |
-| grass.rs | 8 | 24 |
-| hands.rs | 10 | 0 |
+| grass.rs | 2 | 24 |
+| hands.rs | 9 | 0 |
 | heaps.rs | 3 | 69 |
 | joists.rs | 7 | 39 |
 | level.rs | 17 | 13, 38, 39 |
-| lib.rs | 19 | 0 |
+| lib.rs | 21 | 0 |
 | pages.rs | 1 | 0 |
 | pools.rs | 2 | 42 |
-| scene.rs | 33 | 21, 33, 50, 51, 52, 57, 59 |
+| scene.rs | 29 | 21, 33, 50, 51, 52, 57, 59 |
 | streams.rs | 10 | 0 |
 | swarm.rs | 7 | 0 |
