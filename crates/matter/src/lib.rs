@@ -12,6 +12,7 @@ pub mod temper;
 pub mod breaks;
 pub mod damp;
 pub mod bars;
+pub mod blocks;
 pub mod beings;
 pub mod deep;
 mod changers;
