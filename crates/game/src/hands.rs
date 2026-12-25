@@ -420,17 +420,19 @@ mod tests {
     fn the_satchels_button_has_a_tap_and_a_hold_and_in_a_menu_neither() {
         let s = settings();
         let key = keys::key(s.keys[Bind::Inventory as usize]).unwrap();
-        for pad in [false, true] { for long in [false, true] {
+        // By key both are on the one button. On a pad the window is a tap on Back, which held is the bench's quick turn, and the satchel comes off
+        // while the left stick is held in, which let go of sooner drops a key.
+        for (hand, long, comes) in [(None, false, [1, 0, 0, 0]), (None, true, [0, 1, 0, 0]), (Some(Button::Select), false, [0, 1, 0, 0]), (Some(Button::Select), true, [0, 0, 0, 1]), (Some(Button::LeftThumb), false, [0, 0, 1, 0]), (Some(Button::LeftThumb), true, [1, 0, 0, 0])] {
             let mut h = hands();
             h.playing = true;
-            if pad { h.pad_press(Button::Select) } else { h.key(key, true, false, &s, false) }
-            let (mut off, mut window) = (0, 0);
-            let mut frame = |h: &mut Hands, dt| { let (i, p, _) = h.take(dt, &s); off += i.bag as u32; window += p.inventory as u32; };
+            match hand { Some(b) => h.pad_press(b), None => h.key(key, true, false, &s, false) }
+            let mut came = [0; 4];
+            let mut frame = |h: &mut Hands, dt| { let (i, p, _) = h.take(dt, &s); for (n, does) in [i.bag, p.inventory, i.drop_key, i.bench > 0].into_iter().enumerate() { came[n] += does as u32; } };
             for _ in 0..if long { 30 } else { 5 } { frame(&mut h, 0.02); }
-            if pad { h.pad_release(Button::Select) } else { h.key(key, false, false, &s, false) }
+            match hand { Some(b) => h.pad_release(b), None => h.key(key, false, false, &s, false) }
             for _ in 0..5 { frame(&mut h, 0.02); }
-            assert_eq!((off, window), if pad == long { (1, 0) } else { (0, 1) }, "pad {pad}, held {long}");
-        } }
+            assert_eq!(came, comes, "satchel, window, key, bench: {hand:?}, held {long}");
+        }
         let mut h = hands();
         h.key(key, true, false, &s, false);
         assert!(h.take(0.02, &s).1.inventory, "it closes the window at once");
@@ -494,7 +496,7 @@ mod tests {
                 PadButton::LeftStick => { h.pad_stick = match b { Bind::Up => (0., -1.), Bind::Down => (0., 1.), Bind::Left => (-1., 0.), _ => (1., 0.) }; let (i, p, _) = h.take(0.01, &s); only(b, if run { &[Bind::Sprint] } else { &[] }, &i, &p, "pad"); continue; }
             };
             h.pad_press(button);
-            if on_belt(b) || matches!(b, Bind::NextWeapon | Bind::Inventory) { h.pad_release(button); }
+            if on_belt(b) || matches!(b, Bind::NextWeapon | Bind::Inventory | Bind::DropKey) { h.pad_release(button); }
             let hold = pad_button(b) == PadButton::RightHold;
             for _ in 0..if hold { 40 } else { 1 } { h.pad_holds(run, b == Bind::Power, hold, 0.01); }
             let (i, p, _) = h.take(if matches!(b, Bind::Heavy | Bind::Quick) { HOLDS } else { 0.01 }, &s);
