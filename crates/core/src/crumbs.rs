@@ -54,6 +54,8 @@ impl Share {
     fn cell(&self, x: i32, y: i32) -> f32 { [(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|c| self.at(x + c.0, y + c.1)).sum::<f32>() / 4. / HIGH }
     /// The cells it is, as they are among the others once it is real.
     pub fn cells(&self, f: &Floor) -> Vec<Cell> { self.without(f, &self.bits(f)) }
+    /// Those, and the bits on them, for whoever wants both.
+    pub fn both(&self, f: &Floor) -> (Vec<Cell>, Vec<Grain>) { let bits = self.bits(f); (self.without(f, &bits), bits) }
     fn without(&self, f: &Floor, bits: &[Grain]) -> Vec<Cell> {
         let (tx, ty) = (self.tile as i32 % f.w, self.tile as i32 / f.w);
         let mut much: [f32; (CELLS * CELLS) as usize] = std::array::from_fn(|k| self.cell(k as i32 % CELLS, k as i32 / CELLS));

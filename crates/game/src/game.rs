@@ -155,7 +155,13 @@ impl Game {
         // The lab's talk is nobody's, and is not kept.
         (self.ears, self.spoken) = (Some(gem_talk::Ears::new(w.seed, self.records.runs, gem_talk::Said::read(if self.lab { "" } else { &self.records.said }))), 0);
         (self.world, self.paused, self.owed, self.held, self.over, self.pending) = (Some(w), false, 0., 0., false, Input::default());
-        self.save();
+        if !self.keeps_all() || self.untraced() { return self.save(); }
+        // All of it takes longer to write than a picture may, and this one has the most to do as it is: that is spread over those that
+        // follow. Until then whoever stops comes back to what they went on from, or to the start of a run that has just begun: a line or two.
+        let Some(w) = &self.world else { return };
+        (self.due, self.since, self.below) = (true, 0., !w.is_above());
+        let begun = if w.time == 0. { w.checkpoint_now().to_string() } else { String::new() };
+        if !begun.is_empty() { self.written(begun); }
     }
     /// The room for trying things in. It leaves no trace: no run is counted, and the one that is saved stays saved.
     pub fn lab(&mut self, seed: u32) {

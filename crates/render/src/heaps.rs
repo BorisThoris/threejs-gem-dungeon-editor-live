@@ -67,6 +67,43 @@ fn as_one(all: &[Option<Piece>; (N * N) as usize], x: i32, y: i32, w: i32, h: i3
     Some(one)
 }
 
+/// What lies about one tile, each thing asked once: how high every cell is heaped and how high the ground is under it, for so many
+/// cells round it as have a say in how it looks.
+struct About { from: (i32, i32), cells: [Lies; (ACROSS * ACROSS) as usize], /// The corners between them, and for which ground that was.
+    corners: [(f32, f32); (ACROSS * ACROSS) as usize] }
+#[derive(Clone, Copy)]
+enum Lies { Rock, Nothing, Heap(f32, f32) }
+const ROUND: i32 = 2;
+const ACROSS: i32 = N + 2 * ROUND;
+impl About {
+    fn of(h: &Heaps, f: &Floor, (tx, ty): (i32, i32)) -> About {
+        let from = (tx * N - ROUND, ty * N - ROUND);
+        let rock: [bool; 9] = std::array::from_fn(|i| solid(f, tx + i as i32 % 3 - 1, ty + i as i32 / 3 - 1));
+        let cells = std::array::from_fn(|i| {
+            let (a, b) = (i as i32 % ACROSS, i as i32 / ACROSS);
+            let beside = |c: i32| (c - ROUND).div_euclid(N) + 1;
+            if rock[(beside(b) * 3 + beside(a)) as usize] { return Lies::Rock; }
+            let c = (from.0 + a, from.1 + b);
+            h.at(c).map_or(Lies::Nothing, |h| Lies::Heap(h, ground(f, c)))
+        });
+        About { from, cells, corners: [(f32::NAN, 0.); (ACROSS * ACROSS) as usize] }
+    }
+    fn i(&self, (x, y): (i32, i32)) -> usize { ((y - self.from.1) * ACROSS + x - self.from.0) as usize }
+    fn rock(&self, c: (i32, i32)) -> bool { matches!(self.cells[self.i(c)], Lies::Rock) }
+    /// `Heaps::corner`.
+    fn corner(&mut self, c: (i32, i32), g: f32) -> f32 {
+        let i = self.i(c);
+        if self.corners[i].0 != g { self.corners[i] = (g, middle([(-1, -1), (0, -1), (-1, 0), (0, 0)].map(|d| self.cells[self.i((c.0 + d.0, c.1 + d.1))]), g)); }
+        self.corners[i].1
+    }
+}
+/// The middle of what the cells about a corner are, and the rim where one of them has none.
+fn middle(about: [Lies; 4], g: f32) -> f32 {
+    let (mut sum, mut n) = (0., 0.);
+    for c in about { match c { Lies::Rock => {} Lies::Heap(h, on) if (on - g).abs() < LEDGE => { sum += h; n += 1.; } _ => return RIM } }
+    if n == 0. { RIM } else { sum / n }
+}
+
 impl Heaps {
     /// Whether they are other slabs than before. Only the tiles on which something is different are laid anew.
     pub fn follow(&mut self, f: &Floor, w: Option<&World>, form: Option<&Form>, biomes: &[u8], dt: f32) -> bool {
@@ -84,8 +121,9 @@ impl Heaps {
                 self.lies.resize((self.wide * self.high) as usize, 0.);
                 self.bits.clear();
                 for s in &f.crumbs.lie {
-                    for c in s.cells(f) { self.lies[c.at as usize] = c.deep * HIGH; }
-                    self.bits.extend(s.bits(f));
+                    let (cells, bits) = s.both(f);
+                    for c in cells { self.lies[c.at as usize] = c.deep * HIGH; }
+                    self.bits.extend(bits);
                 }
             }
         }
@@ -127,23 +165,29 @@ impl Heaps {
     /// The pieces of one tile.
     fn lay(&self, f: &Floor, form: Option<&Form>, tile: u32, biome: u8) -> (Vec<Slab>, Tops) {
         let (tx, ty) = (tile as i32 % f.w, tile as i32 / f.w);
+        if (0..N * N).all(|i| self.at((tx * N + i % N, ty * N + i / N)).is_none()) { return (vec![], [None; (N * N) as usize]); }
+        let mut about = About::of(self, f, (tx, ty));
+        // Cells side by side share their corners: how far one is moved at a height is asked once.
+        let mut moved = [(f32::NAN, [0i8; 2]); ((N + 1) * (N + 1)) as usize];
         let mut all: [Option<Piece>; (N * N) as usize] = std::array::from_fn(|i| {
             let (x, y) = (tx * N + i as i32 % N, ty * N + i as i32 / N);
-            self.at((x, y))?;
             let at = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)];
-            let g = ground(f, (x, y));
-            let own = at.map(|c| self.corner(f, c, g));
+            let Lies::Heap(_, g) = about.cells[about.i((x, y))] else { return None };
+            let own = at.map(|c| about.corner(c, g));
             // On a slope each corner has its own ground.
             let foot = |k: usize| { let inside = |c: i32, own: i32| (c as f32 + if c == own { 0.02 } else { -0.02 }) / N as f32; f.bare_at(inside(at[k].0, x), inside(at[k].1, y)) };
             let stands: [f32; 4] = std::array::from_fn(|k| foot(k) + own[k]);
             // It reaches the wall where the wall is at that height.
             let nudge = form.map_or([[0; 2]; 4], |form| std::array::from_fn(|k| {
+                let was = &mut moved[((at[k].1 - ty * N) * (N + 1) + at[k].0 - tx * N) as usize];
+                if was.0 == stands[k] { return was.1; }
                 let (u, v) = ((at[k].0 - tx * N) as f32 / N as f32, (at[k].1 - ty * N) as f32 / N as f32);
                 let o = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| form.offset(tx + a, ty + b, stands[k]));
-                [0, 1].map(|j| between(o.map(|o| o[j] as f32), u, v).round() as i8)
+                *was = (stands[k], [0, 1].map(|j| between(o.map(|o| o[j] as f32), u, v).round() as i8));
+                was.1
             }));
-            let near = |c: (i32, i32), k: usize| if solid(f, c.0.div_euclid(N), c.1.div_euclid(N)) { own[k] } else { self.corner(f, c, g).max(0.) };
-            let falls = |dx: i32, dy: i32| std::array::from_fn(|k| (near((at[k].0 - dx, at[k].1 - dy), k) - near((at[k].0 + dx, at[k].1 + dy), k)) * N as f32 / 2.);
+            let mut near = |c: (i32, i32), k: usize| if about.rock(c) { own[k] } else { about.corner(c, g).max(0.) };
+            let mut falls = |dx: i32, dy: i32| std::array::from_fn(|k| (near((at[k].0 - dx, at[k].1 - dy), k) - near((at[k].0 + dx, at[k].1 + dy), k)) * N as f32 / 2.);
             Some(Piece { own, stands, nudge, falls: [falls(1, 0), falls(0, 1)] })
         });
         let mut laid = vec![];
@@ -188,12 +232,7 @@ impl Heaps {
     fn at(&self, (x, y): (i32, i32)) -> Option<f32> { if x < 0 || y < 0 || x >= self.wide || y >= self.high { return None; } self.cells.get((y * self.wide + x) as usize).copied().filter(|h| *h > 0.) }
     /// The middle of what the cells about it are, and the rim where one of them has none.
     fn corner(&self, f: &Floor, (x, y): (i32, i32), g: f32) -> f32 {
-        let (mut sum, mut n) = (0., 0.);
-        for c in [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)] {
-            if solid(f, c.0.div_euclid(N), c.1.div_euclid(N)) { continue; }
-            match self.at(c) { Some(h) if (ground(f, c) - g).abs() < LEDGE => { sum += h; n += 1.; } _ => return RIM }
-        }
-        if n == 0. { RIM } else { sum / n }
+        middle([(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)].map(|c| if solid(f, c.0.div_euclid(N), c.1.div_euclid(N)) { Lies::Rock } else { self.at(c).map_or(Lies::Nothing, |h| Lies::Heap(h, ground(f, c))) }), g)
     }
     /// How much higher the ground is there for what is heaped on it.
     pub fn over(&self, x: f32, y: f32) -> f32 {

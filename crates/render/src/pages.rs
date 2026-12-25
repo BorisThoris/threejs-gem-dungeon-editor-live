@@ -97,7 +97,8 @@ pub(crate) type Area = (bool, usize);
 pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where the floor of an area lies, and its roof.
     blocks: HashMap<(bool, Area), Block>, tiles: HashMap<Area, Vec<(i32, i32)>>, pub(crate) hangs: Vec<Hangs>,
     /// What each cell is taken by, how many rows are in use, and whether there was no room left for something.
-    taken: Vec<By>, rows: usize, /// How many there may be on this card, or 0 for `MOST`.
+    taken: Vec<By>, /// No row before this one has room for a beam of so many cells: what is taken stays taken.
+    past: Vec<usize>, rows: usize, /// How many there may be on this card, or 0 for `MOST`.
     pub most: usize, full: bool, /// The beams somebody has touched, what one sees of those of each room in a number, and of all of them.
     beams: Vec<gem_core::beams::Beams>, looks: BTreeMap<usize, u32>, was_looks: BTreeMap<usize, u32>, pub(crate) beamed: u32,
     /// Ground that nobody laid, which comes before all else on the page.
@@ -163,7 +164,9 @@ impl Pages {
     }
     /// The first place where so many cells side by side are free and so many rows of them, or none if the page is full.
     fn give(&mut self, w: usize, h: usize, beam: bool) -> Option<usize> {
-        if self.taken.is_empty() { self.taken = vec![By::None; ACROSS * self.most()]; }
+        if self.taken.is_empty() { self.taken = vec![By::None; ACROSS * self.most()]; self.past.clear(); }
+        self.past.resize(ACROSS + 1, 0);
+        let first = if beam && h == 1 { self.past.get(w).copied().unwrap_or(0) } else { 0 };
         // Faces of the land lie below all that was built, and nothing may be laid over them: then all of it is laid anew.
         let most = self.fields.first().map_or(self.most(), |f| (f / N).min(self.most()));
         let is = |x: usize, y: usize| self.taken[y * ACROSS + x];
@@ -172,7 +175,8 @@ impl Pages {
             (y..y + h).all(|b| (x..x + w).all(|a| matches!(is(a, b), By::None | By::Rim)))
                 && (x..=x + w).all(|a| a == ACROSS || y + h == most || is(a, y + h) != By::Beam) && (y..y + h).all(|b| x + w == ACROSS || is(x + w, b) != By::Beam)
         };
-        let Some((x, y)) = (0..(most + 1).saturating_sub(h)).find_map(|y| (0..(ACROSS + 1).saturating_sub(w)).find(|x| fits(*x, y)).map(|x| (x, y))) else { self.full = true; return None };
+        let Some((x, y)) = (first..(most + 1).saturating_sub(h)).find_map(|y| (0..(ACROSS + 1).saturating_sub(w)).find(|x| fits(*x, y)).map(|x| (x, y))) else { self.full = true; return None };
+        if beam && h == 1 { for p in &mut self.past[w..] { *p = (*p).max(y); } }
         for b in y..(y + h + !beam as usize).min(most) { for a in x..(x + w + !beam as usize).min(ACROSS) {
             let t = &mut self.taken[b * ACROSS + a];
             if beam { *t = By::Beam; } else if b < y + h && a < x + w { *t = By::Room; } else if *t == By::None { *t = By::Rim; }
@@ -192,6 +196,7 @@ impl Pages {
         let rows = crate::fields::rows(crate::fields::Fields::takes(f));
         if rows == 0 { self.fields = Default::default(); return; }
         (self.taken, self.rows) = (vec![By::None; ACROSS * self.most()], rows);
+        self.past.clear();
         self.taken[..ACROSS * rows].fill(By::Room);
         let all = (rows * N + SPARE) * WIDE;
         for s in &mut self.sides { s.clear(); s.resize(all, [0; 4]); }
