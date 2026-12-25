@@ -103,7 +103,7 @@ mod tests {
     #[test]
     fn no_stone_flies_off_a_face_of_earth() {
         let mut seen = [0; 2];
-        for seed in 1..20 {
+        for seed in gem_asked::among(1..20) {
             let f = Floor::generate(seed, 2, Default::default());
             let form = Form::of(&f);
             for y in 1..f.h - 1 { for x in 1..f.w - 1 { for (k, s) in SIDES.iter().enumerate() {
@@ -120,7 +120,7 @@ mod tests {
                 }
             } } }
         }
-        assert!(seen[0] > 5, "{seen:?}");
+        if gem_asked::all("how many there are of all the seeds") { assert!(seen[0] > 5, "{seen:?}"); }
     }
     #[test]
     fn it_flies_off_once() {

@@ -84,7 +84,7 @@ fn it_plays_on_the_same() {
     let threads: Vec<_> = (0..4).map(|t| std::thread::spawn(move || {
         let (mut seen, mut taken, mut played) = ([0; 11], 0, 0.);
         let mut run = |w: World, minutes: f32, crown: bool| { let (n, s) = along(w, true, minutes, crown, &mut seen); taken += n; played += s; };
-        for seed in (0..8).filter(|s| s % 4 == t) { run(World::new(seed * 7919 + 5, Delver::ALL[seed as usize % Delver::ALL.len()]), 6., true); }
+        for seed in gem_asked::seeds(8).filter(|s| s % 4 == t) { run(World::new(seed * 7919 + 5, Delver::ALL[seed as usize % Delver::ALL.len()]), 6., true); }
         // Luck brings no Harrier down in every set of runs.
         let mut w = World::new(t + 40, Delver::ALL[2]);
         let id = w.lab_beast(MobKind::Harrier, w.player.x + 1.5, w.player.y);
@@ -109,7 +109,7 @@ fn it_plays_on_the_same() {
     println!("taken up {taken} times, and played on for {:.0} minutes together", played / 60.);
     for (m, n) in MOMENTS.iter().zip(seen) { println!("  {n:>3} times: {m}"); }
     let never: Vec<_> = MOMENTS.iter().zip(seen).filter(|m| m.1 == 0).map(|m| m.0).collect();
-    assert!(never.is_empty(), "never taken up in {never:?}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(never.is_empty(), "never taken up in {never:?}"); }
 }
 
 fn aim(w: &World, x: f32, y: f32, h: f32) -> Aim { let eye = V(w.player.x, w.player.y, EYE_H); Aim { eye, dir: (V(x, y, h) - eye).norm(), spot: (x, y), room: Some((x, y)) } }

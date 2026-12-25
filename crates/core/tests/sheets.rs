@@ -193,7 +193,7 @@ fn a_wick_comes_and_strikes_and_can_be_seen_to() {
 #[test]
 fn wicks_live_where_their_sheet_says_and_the_draft_nowhere() {
     let mut n = 0;
-    for seed in 0..60 { for depth in 1..=3 {
+    for seed in gem_asked::seeds(60) { for depth in 1..=3 {
         let w = World::lab_on(Floor::generate(seed * 7919, depth, Options::default()));
         assert!(w.mobs.iter().all(|m| m.kind != MobKind::Draft));
         for m in w.mobs.iter().filter(|m| m.kind == MobKind::Wick) {
@@ -202,7 +202,7 @@ fn wicks_live_where_their_sheet_says_and_the_draft_nowhere() {
         }
     } }
     println!("{n} wicks on 120 floors that may have them");
-    assert!(n > 10);
+    if gem_asked::all("how many there are of all the seeds") { assert!(n > 10); }
 }
 
 // ------------------------------------------------------------ rooms

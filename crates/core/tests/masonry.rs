@@ -190,6 +190,7 @@ fn it_is_the_same_every_time_and_can_be_written_down() {
 /// What the worst of it costs, against a floor where nothing happens.
 #[test]
 fn what_it_costs() {
+    if !gem_asked::clock() { return; }
     let took = |bombs: usize, walled: bool| {
         let mut w = if walled { World::lab_walls(5, Biome::Stone, 2) } else { let mut w = World::lab(5); w.mobs.clear(); w };
         go(&mut w, &Input::default(), 0.5);

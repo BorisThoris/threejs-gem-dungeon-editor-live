@@ -61,7 +61,7 @@ fn one_thing_changed_changes_what_is_said() {
 #[test]
 fn every_line_fits_and_can_be_recorded() {
     let lists: BTreeMap<&str, HashSet<String>> = Who::ALL.into_iter().map(|w| (w.name(), pieces::pieces(w).into_iter().map(|p| p.text).collect())).collect();
-    for seed in 0..60 { for l in moments(seed, None) {
+    for seed in gem_asked::seeds(60) { for l in moments(seed, None) {
         assert!(l.text.chars().count() <= 60 && !l.text.contains(['{', '}', '#', '|']), "{}", l.text);
         assert!(l.haste < 2. || l.text.chars().count() <= 44, "too long to shout: {}", l.text);
         for p in &l.pieces { assert!(lists[l.who.name()].contains(p), "{p} is on no list"); }
@@ -126,12 +126,12 @@ fn nobody_is_cut_off_after_a_letter() {
     t.cue(0., "quiet");
     t.struck(0.3, t.now.as_ref().unwrap().who);
     assert!(t.now.is_none() && t.done.is_empty());
-    for seed in 0..60 { for l in moments(seed, None).iter().filter(|l| l.cut) { assert!(l.text.chars().count() >= 6, "{}", l.text); } }
+    for seed in gem_asked::seeds(60) { for l in moments(seed, None).iter().filter(|l| l.cut) { assert!(l.text.chars().count() >= 6, "{}", l.text); } }
 }
 
 #[test]
 fn who_has_been_seen_is_not_asked_after() {
-    for seed in 0..40 {
+    for seed in gem_asked::seeds(40) {
         let mut t = two(seed);
         for s in &mut t.folk { s.learns(Fact::YouNoise, Val::Yes, 0., Sense::Ear); }
         t.cue(0.1, "heard");
@@ -144,7 +144,7 @@ fn who_has_been_seen_is_not_asked_after() {
 
 #[test]
 fn nobody_chats_while_the_warden_is_near() {
-    for seed in 0..20 {
+    for seed in gem_asked::seeds(20) {
         let mut t = two(seed);
         for s in &mut t.folk { s.learns(Fact::WardenNear, Val::Yes, 0., Sense::Ear); }
         t.cue(1., "quiet");

@@ -107,7 +107,7 @@ mod tests {
     #[test]
     fn two_of_those_who_are_there_anyway() {
         let (mut had, mut by_the_way) = (0, 0);
-        for seed in 0..30 {
+        for seed in gem_asked::seeds(30) {
             let Some(w) = floor(seed) else { continue };
             had += 1;
             let two: Vec<&Mob> = w.mobs.iter().filter(|m| w.paired(m)).collect();
@@ -118,7 +118,7 @@ mod tests {
             let (x, y) = w.floor.start;
             assert!(two.iter().all(|m| (m.x - x).hypotenuse(m.y - y) > 4.), "seed {seed}: at the very door");
         }
-        assert!(had >= 28 && by_the_way >= 25, "in {had} of 30 runs, by the way in {by_the_way}");
+        if gem_asked::all("how many there are of all the seeds") { assert!(had >= 28 && by_the_way >= 25, "in {had} of 30 runs, by the way in {by_the_way}"); }
     }
 
     #[test]

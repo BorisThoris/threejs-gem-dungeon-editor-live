@@ -177,7 +177,7 @@ fn newcomer(seed: u32, delver: Delver, does: Does, seconds: f32) -> Told {
 /// Whoever stands still on the first floor, knowing nothing, has time to learn: it does not come early, and when it does it is not the end.
 #[test]
 fn the_first_floor_gives_a_newcomer_time() {
-    for seed in (0..24u32).map(|k| if k == 0 { 39818 } else { k * 7919 + 5 }) {
+    for seed in std::iter::once(39818).chain(gem_asked::among(1..24).map(|k| k * 7919 + 5)) {
         let told = newcomer(seed, Delver::ALL[0], Does::Stands, 150.);
         assert!(told.home.is_none_or(|t| t > 90.), "seed {seed}: it is in the start room at {:?}", told.home);
         assert!(told.dead.is_none(), "seed {seed}: over at {:?}, first had at {:?}", told.dead, told.seen);

@@ -64,7 +64,7 @@ fn wasted(w: &mut World) {
 // ---------------------------------------------------------------- the question
 #[test]
 fn a_stair_walled_off_is_not_a_way_on() {
-    for (n, depth) in (0..12).map(|n| (n, n % 3 + 1)) {
+    for (n, depth) in gem_asked::seeds(12).map(|n| (n, n % 3 + 1)) {
         let mut w = on(seed(n), 0, depth);
         w.way_on().unwrap();
         let r = w.floor.exit_room;
@@ -84,7 +84,7 @@ fn what_can_still_be_had_is_counted_and_nothing_else_is() {
     let kinds = [ThingKind::Gem, ThingKind::Vein, ThingKind::Nest, ThingKind::Plinth, ThingKind::Lectern];
     let mut seen = [0; 5];
     let mut vaults = 0;
-    for (n, depth) in (0..24).map(|n| (n, n % 3 + 1)) {
+    for (n, depth) in gem_asked::seeds(24).map(|n| (n, n % 3 + 1)) {
         let full = alone(on(seed(n), 0, depth));
         let mut bare = full.clone();
         spent(&mut bare);
@@ -117,7 +117,7 @@ fn what_can_still_be_had_is_counted_and_nothing_else_is() {
         assert_eq!(w.gems_about(), 1);
         vaults += 1;
     }
-    assert!(seen.iter().all(|n| *n > 0) && vaults > 0, "{seen:?} {vaults}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(seen.iter().all(|n| *n > 0) && vaults > 0, "{seen:?} {vaults}"); }
 }
 
 // ---------------------------------------------------------------- the slate
@@ -217,7 +217,7 @@ fn kneels(w: &World, k: (f32, f32), at: (f32, f32)) -> bool {
 #[test]
 fn a_bomb_in_the_doorway_brings_the_keeper_to_one_knee() {
     let (mut near, mut off) = (0, 0);
-    for n in 0..12 {
+    for n in gem_asked::seeds(12) {
         let w = alone(on(seed(n + 700), 0, FLOORS));
         let f = &w.floor;
         let free = |i: &usize| f.tiles[*i].open() && f.flags[*i] & SOLID == 0;
@@ -231,7 +231,7 @@ fn a_bomb_in_the_doorway_brings_the_keeper_to_one_knee() {
         if let Some((k, b)) = pair(1.5, BOMB_RADIUS - 0.4, true) { near += 1; assert!(kneels(&w, k, b), "{}: the Keeper at {k:?}, the bomb at {b:?}", at(&w)); }
         if let Some((k, b)) = pair(BOMB_RADIUS + 0.4, BOMB_RADIUS + 3., true) { off += 1; assert!(!kneels(&w, k, b), "{}: the Keeper at {k:?}, the bomb out of reach at {b:?}", at(&w)); }
     }
-    assert!(near >= 6 && off >= 6, "{near} and {off} floors with such a doorway");
+    if gem_asked::all("how many there are of all the seeds") { assert!(near >= 6 && off >= 6, "{near} and {off} floors with such a doorway"); }
 }
 #[test]
 fn a_wasted_bomb_is_not_the_end() {
@@ -378,7 +378,7 @@ fn asks(w: &World, after: &str) {
 }
 /// So many floors on four threads.
 fn each(n: u32, f: impl Fn(u32, u32) + Sync) {
-    std::thread::scope(|s| { for t in 0..4 { let f = &f; s.spawn(move || for k in (0..n * FLOORS).filter(|k| k % 4 == t) { f(k / FLOORS, k % FLOORS + 1); }); } });
+    std::thread::scope(|s| { for t in 0..4 { let f = &f; s.spawn(move || for k in gem_asked::seeds(n * FLOORS).skip(t).step_by(4) { f(k / FLOORS, k % FLOORS + 1); }); } });
 }
 
 #[test]
@@ -577,7 +577,7 @@ fn corners_behind_flags() {
 /// never ended: seventeen gems, a bomb, and the bot could not reach that far into its bag.
 #[test]
 fn no_run_that_is_played_is_ever_a_dead_end() {
-    std::thread::scope(|s| { for seed in [141u32, 8, 77, 203] { s.spawn(move || {
+    std::thread::scope(|s| { for seed in [141u32, 8, 77, 203].into_iter().take(if gem_asked::full() { 4 } else { 1 }) { s.spawn(move || {
         let (mut w, mut bot) = (World::new(seed * 7919 + 5, Delver::Robber), Bot::new(true));
         for n in 0..60 * 60 * 8u32 {
             w.step(&bot.play(&w));

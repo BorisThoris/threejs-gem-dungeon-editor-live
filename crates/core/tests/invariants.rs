@@ -4,7 +4,7 @@ use gem_core::tuning::*;
 
 #[test]
 fn every_floor_keeps_its_promises() {
-    for seed in 0..400 { for depth in 1..=FLOORS { Floor::generate(seed * 7919, depth, Options { tally: seed % 3 == 0, hoard: seed % 5 == 0 }).audit().unwrap(); } }
+    for seed in gem_asked::seeds(400) { for depth in 1..=FLOORS { Floor::generate(seed * 7919, depth, Options { tally: seed % 3 == 0, hoard: seed % 5 == 0 }).audit().unwrap(); } }
 }
 
 #[test]
