@@ -5,7 +5,7 @@ use crate::game::Game;
 use gem_core::Phase;
 use gem_ui::{Action, Is};
 
-/// Seconds the end of a run is looked at before the one who leads asks for another.
+/// Seconds the crossroads, or the end of a run, are looked at before the one who leads chooses: out into the light, and another run.
 const LOOKS: f32 = 3.;
 
 pub struct Trial { seed: u32, runs: u32, over: f32, told: u32, /// Milliseconds from one picture to the next, and of work in each, since they are in a dungeon.
@@ -25,12 +25,13 @@ impl Trial {
         };
         self.gaps.push(dt * 1000.);
         self.works.push(work * 1000.);
-        if !matches!(w.phase, Phase::Won | Phase::Lost) { self.over = 0.; return says; }
+        let over = matches!(w.phase, Phase::Won | Phase::Lost);
+        if !over && w.phase != Phase::Crossroads { self.over = 0.; return says; }
         if self.over == 0. { says.push(format!("trial: seed {} {:?} on floor {} after {:.0} s, lives {:?}", w.seed, w.phase, w.depth, w.time, (0..w.seats()).map(|k| w.seat(k).lives).collect::<Vec<_>>())); }
         self.over += dt;
         if leads && self.over > LOOKS {
-            (self.over, self.runs) = (0., self.runs + 1);
-            let a = Action::Start { delver: w.delver, seed: Some(self.seed + self.runs) };
+            self.over = 0.;
+            let a = if over { self.runs += 1; Action::Start { delver: w.delver, seed: Some(self.seed + self.runs) } } else { Action::ClimbOut };
             g.act(a);
         }
         says

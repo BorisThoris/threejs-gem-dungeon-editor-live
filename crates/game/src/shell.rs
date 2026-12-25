@@ -155,7 +155,13 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         self.desk.frame(dt, g);
         #[cfg(not(target_arch = "wasm32"))]
-        { let told = self.desk.frame(dt, g); self.friends.frame(&told, &mut self.desk, g); }
+        {
+            let told = self.desk.frame(dt, g);
+            let n = g.asks.len();
+            self.friends.frame(&told, &mut self.desk, g);
+            // What has been said by now is written down; this is what they have to say.
+            for a in &g.asks[n..] { if let Ask::Print(t) = a { log(t); } }
+        }
         // Nor to a window of the shop's own that comes up over the game.
         if self.desk.covered && !covered && g.world.is_some() && self.auto.is_none() { g.paused = true; self.hands.let_go(); }
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
