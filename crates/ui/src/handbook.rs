@@ -10,6 +10,7 @@ use crate::pages::{Page, Topic};
 use crate::ui::Ui;
 use crate::*;
 use gem_core::codex::Trait;
+use gem_core::gods::God;
 use gem_core::learn::Learnt;
 use gem_core::tries::MOBS;
 use gem_core::wounds::Ail;
@@ -51,15 +52,17 @@ pub fn says(s: Stuff) -> Vec<(Trait, String)> {
     t
 }
 
-/// The three parts of it: stuffs, creatures, and what a blow leaves on whoever takes it.
+/// The parts of it: stuffs, creatures, what a blow leaves on whoever takes it, and those who are a law of the world.
 const TABS: Id = 900;
-const PARTS: [&str; 3] = ["Stuffs", "Creatures", "Wounds"];
+const PARTS: [&str; 4] = ["Stuffs", "Creatures", "Wounds", "Gods"];
+/// The last of them is not there at all until there is something in it: nobody is told that there are any.
+const GODS: usize = 3;
 #[derive(Default)]
-pub struct Codex { part: usize, sel: [usize; 3], /// The page that is up, and for whom and how much knowledge it was written.
-    page: Option<((Topic, [usize; 8]), Page)>, /// Looked at since this began, for where the records are not kept.
+pub struct Codex { part: usize, sel: [usize; 4], /// The page that is up, and for whom and how much knowledge it was written.
+    page: Option<((Topic, [usize; 9]), Page)>, /// Looked at since this began, for where the records are not kept.
     read: Vec<String> }
 fn topics(part: usize) -> Vec<Topic> {
-    match part { 0 => Stuff::ALL.into_iter().filter(|s| gem_core::codex::there(*s)).map(Topic::Stuff).collect(), 1 => MOBS.into_iter().filter(|k| gem_core::codex::has_page(*k)).map(Topic::Beast).collect(), _ => Ail::ALL.map(Topic::Ail).to_vec() }
+    match part { 0 => Stuff::ALL.into_iter().filter(|s| gem_core::codex::there(*s)).map(Topic::Stuff).collect(), 1 => MOBS.into_iter().filter(|k| gem_core::codex::has_page(*k)).map(Topic::Beast).collect(), GODS => God::ALL.iter().map(|g| Topic::God(*g)).collect(), _ => Ail::ALL.map(Topic::Ail).to_vec() }
 }
 /// Those of a part that the player has met.
 fn met(part: usize, known: &Learnt) -> Vec<Topic> { topics(part).into_iter().filter(|t| t.known(known)).collect() }
@@ -82,9 +85,11 @@ impl Ui {
 
         let tabs = room.top(19.);
         room.top(GAP);
-        let third = ((tabs.w - 12.) / 3.).floor();
-        for (i, what) in PARTS.into_iter().enumerate() {
-            let at = r(tabs.x + i as f32 * (third + 6.), tabs.y, third, 18.);
+        let parts = if met(GODS, known).is_empty() { GODS } else { PARTS.len() };
+        if self.codex.part >= parts { self.codex.part = 0; }
+        let each = ((tabs.w - 6. * (parts - 1) as f32) / parts as f32).floor();
+        for (i, what) in PARTS.into_iter().enumerate().take(parts) {
+            let at = r(tabs.x + i as f32 * (each + 6.), tabs.y, each, 18.);
             let hit = self.nav.item(TABS + i as Id, at, None);
             let mine = self.codex.part == i;
             let all = met(i, known);

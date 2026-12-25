@@ -190,7 +190,9 @@ impl World {
     /// How wet with melt the ground, or what lies on it, is there, 0 to 1. What rain has done is `Sky::soaked`.
     pub fn melt_at(&self, x: f32, y: f32) -> f32 { self.snow.at(x, y).wet as f32 / 255. }
     /// Ice under a foot there: it was water, or snow that melted and set.
-    pub fn glazed(&self, x: f32, y: f32) -> bool { let f = self.snow.at(x, y); f.deep > 0 && f.packed as f32 >= GLAZE || self.pools.at(x, y).is_some_and(|p| p.0 == Stuff::Ice) }
+    pub fn glazed(&self, x: f32, y: f32) -> bool { self.glaze_at(x, y) > 0. || self.frozen_over(x, y) || self.pools.at(x, y).is_some_and(|p| p.0 == Stuff::Ice) }
+    /// How near snow there is to being ice all through, 0 to 1: trodden is not, what melted and set is.
+    pub(crate) fn glaze_at(&self, x: f32, y: f32) -> f32 { let f = self.snow.at(x, y); if f.deep == 0 { 0. } else { ((f.packed as f32 - GLAZE) / (255. - GLAZE)).clamp(0., 1.) } }
 
     pub(crate) fn snow_step(&mut self) {
         if !self.sky.on || self.snow.open == 0 { return; }

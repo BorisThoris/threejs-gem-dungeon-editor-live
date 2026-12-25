@@ -138,7 +138,7 @@ impl World {
         if self.gas_dreads(m, x, y) { return true; }
         if self.change_shuns(m, x, y) { return true; }
         let shock = self.shows_ether() && (self.player.x - x).hypotenuse(self.player.y - y) < SHOCK_FEARED;
-        if shock && self.watery(x, y) { return true; }
+        if shock && self.wades(x, y) { return true; }
         if self.poison_at(x, y, false) > crate::tuning::poison::SEEN && m.quick() { return true; }
         let Some((s, deep)) = self.pools.at(x, y) else { return false };
         // What runs in it does it no harm.

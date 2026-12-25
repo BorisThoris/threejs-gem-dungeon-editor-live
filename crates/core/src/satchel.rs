@@ -40,6 +40,15 @@ impl Player {
         self.items = all.into_iter().flatten().collect();
         self.tidy_gaps();
     }
+    /// These in these places and nothing else, where there are so many places.
+    pub(crate) fn carries(&mut self, all: impl Iterator<Item = (usize, Item)>, slots: usize) {
+        let mut all: Vec<(usize, Item)> = all.collect();
+        all.sort_by_key(|a| a.0);
+        self.gaps = (0..32).filter(|p| all.iter().all(|a| a.0 != *p)).fold(0, |g, p| g | 1 << p);
+        self.items = all.into_iter().map(|a| a.1).collect();
+        self.slots = slots;
+        self.tidy_gaps();
+    }
     /// Past the last thing everything is empty anyway.
     pub(crate) fn tidy_gaps(&mut self) { let end = if self.items.is_empty() { 0 } else { self.place(self.items.len() - 1) }; if end < 32 { self.gaps &= (1 << end) - 1; } }
 }

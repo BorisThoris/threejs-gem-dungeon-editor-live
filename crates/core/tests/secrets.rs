@@ -1,6 +1,7 @@
 //! What can be found: that each kind is there over many floors, that every clue is true, that nothing needed is hidden and
 //! nothing can be had twice.
 
+use gem_core::made::Made;
 use gem_core::map::*;
 use gem_core::secrets::{Ore, Tale, What, belongs};
 use gem_core::*;
@@ -119,6 +120,28 @@ fn a_hollow_sounds_hollow_and_opens_and_what_was_in_it_can_be_had() {
         }
     }
     if gem_asked::all("how many there are of all the seeds") { assert!(n > 20); }
+}
+
+/// It was a hole before anybody broke in, so the lab's line does not say afterwards that stones came out of it.
+#[test]
+fn an_open_hollow_comes_back_as_it_was() {
+    let mut n = 0;
+    for s in 0..6 {
+        let at = gem_core::scene::Place::Made(Made::Smithy);
+        let mut w = World::lab_at(s, at);
+        w.mobs.clear();
+        for k in 0..w.secrets.hollows.len() {
+            before(&mut w, k);
+            for _ in 0..14 { if w.secrets.hollows[k].open { break; } hit(&mut w); }
+            n += w.secrets.hollows[k].open as u32;
+        }
+        let v = World::lab_read(&w.lab_text(s, at)).unwrap().0;
+        for (a, b) in w.secrets.hollows.iter().zip(&v.secrets.hollows) {
+            assert_eq!(a.open, b.open);
+            for c in a.cells.iter().chain([&a.seam]) { let i = (c.1 * w.floor.w + c.0) as usize; assert_eq!((w.floor.tiles[i], w.floor.room_at[i], w.floor.ground[i], w.floor.walls.at(c.0, c.1).map(|q| w.floor.walls.bitten(q))), (v.floor.tiles[i], v.floor.room_at[i], v.floor.ground[i], v.floor.walls.at(c.0, c.1).map(|q| v.floor.walls.bitten(q))), "seed {s}, {c:?}"); }
+        }
+    }
+    assert!(n > 3, "{n} opened");
 }
 
 #[test]

@@ -2,6 +2,7 @@
 
 use gem_core::building::SIDES;
 use gem_core::data::Delver;
+use gem_core::made::Made;
 use gem_core::map::*;
 use gem_core::pieces::*;
 use gem_core::scene::Place;
@@ -109,4 +110,33 @@ fn an_opened_joint_is_in_the_save() {
     let v = World::lab_read(&s).unwrap().0;
     let (a, b) = (about(&w.floor, x, y), about(&v.floor, x, y));
     assert_eq!((&a, open(&w.floor, &a)), (&b, open(&v.floor, &b)));
+}
+
+/// A stone round the corner from rock that a hole has bared lies against the stones of that as well. Whoever writes down which joints are
+/// open finds the same ones when it is read.
+#[test]
+fn stones_round_a_corner_know_of_bared_rock() {
+    let (mut cut, mut holes) = (0, 0);
+    for (n, at) in [(5, Place::Made(Made::Smithy)), (8, Place::Made(Made::Oilstore)), (9, Place::Kind(RoomKind::Shrine))] {
+        let mut w = World::lab_at(n, at);
+        let rock = |w: &World, x: i32, y: i32| w.floor.walls.plots[(y * w.floor.w + x) as usize].is == gem_core::bond::Is::Rock;
+        let may: Vec<(i32, i32)> = (0..w.floor.tiles.len() as i32).map(|i| (i % w.floor.w, i / w.floor.w)).filter(|p| w.wall_gives(p.0, p.1) && SIDES.iter().any(|s| rock(&w, p.0 + s.0, p.1 + s.1))).step_by(29).take(8).collect();
+        for (x, y) in may {
+            // All about it is kept before there is a hole, and then what lies against the rock comes loose from it.
+            for b in -2..=2 { for a in -2..=2 { if !rock(&w, x + a, y + b) { w.lab_blocks_out(x + a, y + b, 90., 91.); } } }
+            w.lab_blocks_out(x, y, -1., 9.);
+            go(&mut w, 0.5);
+            if !w.floor.tile(x as f32 + 0.5, y as f32 + 0.5).open() { continue; }
+            holes += 1;
+            let all = about(&w.floor, x, y);
+            for j in all.joints.iter().filter(|j| j.to.is_some_and(|t| all.piece(t).is_some_and(|p| p.edge > 0.))) { cut += (w.joint_opens(j, 0.25) > 0.) as u32; }
+        }
+        let t = w.lab_text(n, at);
+        let u = World::lab_read(&t).unwrap().0.lab_text(n, at);
+        let walls = |t: &str| t.split(' ').filter(|w| ["joint=", "stones=", "open="].iter().any(|k| w.starts_with(k))).map(str::to_string).collect::<Vec<_>>();
+        let (t, u) = (walls(&t), walls(&u));
+        assert!(t == u, "{at:?}: only before {:?}, only after {:?}", t.iter().filter(|a| !u.contains(a)).collect::<Vec<_>>(), u.iter().filter(|a| !t.contains(a)).collect::<Vec<_>>());
+    }
+    println!("{holes} holes, {cut} joints");
+    assert!(holes > 10 && cut > 100, "{holes} holes, {cut} joints");
 }

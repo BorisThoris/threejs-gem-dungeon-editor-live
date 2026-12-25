@@ -1,5 +1,6 @@
 //! A house in the old village that is whoever's goes down. Nobody builds at it by hand and nothing is paid for it: it is a
-//! ruin, and stands up again as more is known of what the world is made of. On its walls stands one thing for each deed. All of it
+//! ruin, and stands up again as more has been seen of what one stuff does to another. What it still wants can be seen in it: a fire basket
+//! without coals, a shelf with nothing on it. On its walls stands one thing for each deed. All of it
 //! follows from the machine's records and is never written down a second time, and none of it does anything below.
 
 use gem_matter::same::Same;
@@ -8,22 +9,30 @@ use crate::data::Deed;
 use crate::land::Spot;
 use crate::map::*;
 use crate::state::*;
-use gem_matter::Figure;
+use gem_matter::{Figure, V};
 
 /// Its walls: x, y, width, depth. And its door, in the south one.
 pub const HOUSE: (i32, i32, i32, i32) = (90, 76, 6, 5);
 pub const DOOR: (i32, i32) = (93, 80);
-/// So many stuffs known, and the walls are up; they are as high as they were; there is a roof on it.
-pub const STANDS: [usize; 3] = [4, 8, 12];
+/// So many meetings of two stuffs seen, and the walls are up; they are as high as they were; there is a roof on it.
+pub const STANDS: [usize; 3] = [3, 9, 16];
+/// How much stands on a whole shelf, half of it on either board, as it is drawn.
+const ON_SHELF: usize = 12;
+/// `n` of a fire basket that nobody has put coals in.
+const EMPTY: i32 = 1;
+pub fn no_coals(t: &Thing) -> bool { t.kind == ThingKind::Brazier && t.n == EMPTY }
 
 /// What there is to show for everything that was ever done.
 #[derive(Clone, PartialEq, Debug, Default)]
-pub struct Shown { pub stuffs: usize, pub deeds: Vec<Deed> }
-crate::pack::pack!(Shown { stuffs, deeds });
+pub struct Shown { /// Rows of `MEETINGS` that somebody has seen come true.
+    pub meetings: usize, pub deeds: Vec<Deed> }
+crate::pack::pack!(Shown { meetings, deeds });
 impl Shown {
-    pub fn of(r: &Records) -> Shown { Shown { stuffs: r.learnt.stuffs.len(), deeds: r.deeds.clone() } }
+    pub fn of(r: &Records) -> Shown { Shown { meetings: r.learnt.met.len(), deeds: r.deeds.clone() } }
+    /// What stands on the shelf: one thing for each meeting seen since there was a wall to put it up on.
+    pub fn on_shelf(&self) -> usize { self.meetings.saturating_sub(STANDS[0]).smaller(ON_SHELF) }
     /// How far the house has come, 0 to 3.
-    pub fn stage(&self) -> usize { STANDS.iter().filter(|n| self.stuffs >= **n).count() }
+    pub fn stage(&self) -> usize { STANDS.iter().filter(|n| self.meetings >= **n).count() }
 }
 /// What stands there for a deed: something a hand could have carried up.
 pub fn keepsake(d: Deed) -> Figure {
@@ -96,18 +105,21 @@ impl Floor {
             if stage > 2 { self.roofed(HOUSE, DOOR); } else {
                 let at = |x: i32, y: i32| (y * crate::land::W + x) as usize;
                 let floor = self.ground[at(DOOR.0, DOOR.1)];
+                // One stretch is whole from the first: the shelf hangs on it.
+                let holds = |x: i32, y: i32| x == x0 && y <= y0 + 2;
                 for y in y0..y0 + h { for x in x0..x0 + w {
                     let side = x == x0 || x == x0 + w - 1 || y == y0 || y == y0 + h - 1;
-                    if side && (x, y) != DOOR { self.wall(x, y, self.ground[at(x, y)].smaller(floor) - 0.25, floor + [0., 1.4, 2.8][stage]); }
+                    if side && (x, y) != DOOR { self.wall(x, y, self.ground[at(x, y)].smaller(floor) - 0.25, floor + if holds(x, y) { 2.8 } else { [0., 1.4, 2.8][stage] }); }
                 } }
             }
             let room = Spot::Village as usize;
-            self.add_thing(ThingKind::Brazier, x0 as f32 + 1.5, y0 as f32 + 3.5, room).on = true;
             if stage > 1 { self.add_thing(ThingKind::Table, x0 as f32 + 4.5, y0 as f32 + 3.5, room); }
         }
-        if stage < 2 { return; }
         let room = Spot::Village as usize;
-        self.add_thing(ThingKind::Shelf, x0 as f32 + 1.02, y0 as f32 + 1.5, room).face = 0.;
+        let t = self.add_thing(ThingKind::Brazier, x0 as f32 + 1.5, y0 as f32 + 3.5, room);
+        (t.on, t.n) = (stage > 0, if stage > 0 { 0 } else { EMPTY });
+        if stage > 0 { self.add_thing(ThingKind::Shelf, x0 as f32 + 1.02, y0 as f32 + 1.5, room).face = 0.; }
+        if stage < 2 { return; }
         self.add_thing(ThingKind::Bed, x0 as f32 + 4.55, y0 as f32 + 2., room).face = std::f32::consts::FRAC_PI_2;
         // Before there is a whole wall to put them up on they are not seen, and no ledge is put up for nothing.
         for (k, d) in Deed::ALL.iter().enumerate().filter(|(_, d)| s.deeds.contains(d)) {
@@ -126,5 +138,41 @@ impl Floor {
     pub fn keepsake_lies(&self, t: &Thing) -> f32 {
         let n = t.n / ABREAST as i32;
         if self.things.iter().any(|l| l.kind == ThingKind::Ledge && l.n == n && !l.gone) { gem_matter::props::LEDGE } else { 0.02 }
+    }
+}
+
+/// Whether it stands in the house.
+fn at_home(t: &Thing) -> bool { let (x0, y0, w, h) = HOUSE; t.x > x0 as f32 && t.x < (x0 + w) as f32 && t.y > y0 as f32 && t.y < (y0 + h) as f32 }
+
+impl World {
+    /// Takes off the shelf what nobody has put there yet.
+    pub(crate) fn house_wants(&mut self) {
+        let there = self.shown.on_shelf();
+        if there >= ON_SHELF { return; }
+        let Some(i) = self.floor.things.iter().position(|t| t.kind == ThingKind::Shelf && at_home(t)) else { return };
+        let mut p = self.unprop(i);
+        let mut parts = vec![];
+        gem_matter::pose(Figure::Shelf, gem_matter::Act::Idle, 0., &mut parts);
+        for (k, s) in gem_matter::plan(Figure::Shelf).slots.iter().enumerate() {
+            let V(_, along, z) = parts[s.part as usize].put(s.at);
+            // The boards and what holds them up stay. The lower one is filled first.
+            let lower = z > 0.918 && z < 1.21;
+            if !lower && z <= 1.438 { continue; }
+            let n = ((along + 0.36) / 0.13).round().clamp(0., 5.) as usize;
+            if (if lower { n } else { n + ON_SHELF / 2 }) >= there { p.body.drop(s, k); }
+        }
+        p.body.rev += 1;
+        self.props.push(p);
+    }
+    /// What the house wants, said of the thing that is empty for the want of it.
+    pub(crate) fn house_says(&self, t: &Thing) -> Option<&'static str> {
+        if self.depth != 0 || !at_home(t) { return None; }
+        match t.kind {
+            ThingKind::Brazier if no_coals(t) => Some("A fire basket, and no coals in it. They come of seeing what one stuff does to another"),
+            ThingKind::Shelf if self.shown.on_shelf() == 0 => Some("An empty shelf. It is for what you see come of two stuffs that meet"),
+            ThingKind::Shelf if self.shown.on_shelf() < ON_SHELF => Some("One of these for each time you saw what two stuffs do to each other. There is room for more"),
+            ThingKind::Shelf if self.shown.stage() < STANDS.len() => Some("The shelf is full. It wants a roof over it, and that is one more such thing away"),
+            _ => None,
+        }
     }
 }

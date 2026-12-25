@@ -22,7 +22,11 @@ pub struct Hands<'a> {
 }
 /// What only the shell can do.
 #[derive(Clone, PartialEq, Debug)]
-pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed), /// Something for whoever is at the keyboard to copy.
+pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed), /// Of the runs of two machines this one's goes on, or the other's.
+    Which { here: bool }, /// The dungeon of the day has been got out of.
+    Score { day: u32, gems: i32, tape: String }, /// Go down into it: only the shell knows what day it is.
+    Today, /// Into the lab with something a stranger made.
+    Visit(usize), /// Something for whoever is at the keyboard to copy.
     Print(String) }
 
 pub struct Game {
@@ -44,8 +48,8 @@ pub struct Game {
     /// Who listens to those who have words, for the player; and how many lines of theirs are in the records.
     pub ears: Option<gem_talk::Ears>, spoken: usize,
     /// Whether runs are put on tape, and the one that is, or was last.
-    taping: bool, tape: Option<Recorder>,
-    /// The step of drawing that was found for this device, and the patience with it.
+    taping: bool, tape: Option<Recorder>, /// The day whose dungeon this is, as long as the run counts.
+    day: Option<u32>, /// The step of drawing that was found for this device, and the patience with it.
     step: Option<(u32, usize, f32)>, /// Whether the run that is saved goes on below ground.
     below: bool,
 }
@@ -73,7 +77,7 @@ impl Game {
         Game {
             world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
-            taping: false, tape: None, ears: None, spoken: 0, step, below,
+            taping: false, tape: None, day: None, ears: None, spoken: 0, step, below,
         }
     }
 
@@ -96,6 +100,24 @@ impl Game {
         self.enter(w);
         self.roll(start);
     }
+    /// The dungeon of the day: the same for everybody, whatever they have found. The first try counts, and only from the one end to the
+    /// other: a run that is left and come back to has no whole tape.
+    pub fn today(&mut self, day: u32) {
+        let first = !self.played(day);
+        let (seed, delver) = crate::daily::of(day);
+        let start = Start::New { seed, delver };
+        self.lab = false;
+        self.records.runs += 1;
+        self.records.counted = 0;
+        self.store.put("records", &self.records.to_text());
+        self.store.put("today", &day.to_string());
+        self.enter(start.world().expect("a run that is begun has nothing to misread"));
+        let was = std::mem::replace(&mut self.taping, true);
+        self.roll(start);
+        self.taping = was;
+        self.day = first.then_some(day);
+    }
+    pub fn played(&self, day: u32) -> bool { self.store.get("today").trim().parse() == Ok(day) }
     /// Puts every run on tape, from the next one that is begun or come back to: a tape has to begin where its run does. Never the
     /// lab, which writes the world in too many ways to follow. Costs nothing when off.
     pub fn record(&mut self, on: bool) { self.taping = on; }
@@ -113,7 +135,7 @@ impl Game {
         // The same floor again is not the one that has been drawn on.
         if let Some(was) = &self.world { w.floor.comes_after(&was.floor); }
         self.tools.rest();
-        self.tape = None;
+        (self.tape, self.day) = (None, None);
         (self.dives, self.taken) = (w.ways.dives, w.stats.taken);
         self.view = View { yaw: w.player.face, pitch: w.save_look() };
         // The lab's talk is nobody's, and is not kept.
@@ -129,6 +151,8 @@ impl Game {
         self.tools.seed = seed;
         self.lab_with(w);
     }
+    /// A lab with something in it that a stranger has made.
+    pub fn visit(&mut self, w: World) { self.lab_with(w); }
     pub(crate) fn lab_with(&mut self, w: World) {
         self.lab = true;
         self.enter(w);
@@ -198,8 +222,13 @@ impl Game {
         // run: until it is there, whoever stops has nothing at all.
         if self.saved.is_empty() || (self.due || ends) && w.checkpoint_now().is_empty() { return self.save(); }
         if let Some(l) = &mut self.writes {
-            if let Some(line) = l.goes_on() { self.writes = None; self.written(line); }
-            return;
+            let t = web_time::Instant::now();
+            for n in 1.. {
+                if let Some(line) = l.goes_on() { self.writes = None; return self.written(line); }
+                // A test has no clock to go by: it does as many in each picture as a slow machine would.
+                let enough = if cfg!(test) { n >= 24 } else { t.elapsed().as_secs_f32() * 1000. >= gem_core::tuning::save::A_PICTURE };
+                if enough { return; }
+            }
         }
         (self.due, self.since, self.below, self.writes) = (false, 0., !w.is_above(), w.save_begins());
     }
@@ -254,7 +283,7 @@ impl Game {
             let (s, c) = view.yaw.sin_cos();
             *p = Input {
                 mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, shove: p.shove | h.shove, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
-                bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, power: p.power | h.power,
+                bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, bag: p.bag | h.bag, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, power: p.power | h.power,
             };
         // What was thrown out of the satchel's window goes all the same, to where the eyes were left.
         } else { *p = if p.toss { Input { slot: p.slot, toss: true, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { Input::default() }; }
@@ -329,12 +358,14 @@ impl Game {
         let ended = !self.lab && matches!(w.phase, Phase::Won | Phase::Lost);
         if ended && !self.over {
             for d in self.records.finish(w) { self.asks.push(Ask::Deed(d)); self.ui.say(&format!("Deed done: {}", d.info().0)); }
+            let out = (w.phase == Phase::Won).then_some(w.player.gems);
+            if gem_ui::SHOP && let (Some(day), Some(gems)) = (self.day, out) && let Some(t) = self.tape().map(|t| t.to_text()) { self.asks.push(Ask::Score { day, gems, tape: t }); }
             self.store.put("records", &self.records.to_text());
         }
         self.over = ended;
     }
 
-    fn act(&mut self, a: Action) {
+    pub fn act(&mut self, a: Action) {
         // What is done from a menu happens between steps, and is as final.
         self.due |= matches!(a, Action::UseItem(_) | Action::Swap(..) | Action::Equip(_) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
         let does = self.tape.as_ref().and_then(|_| between(&a));
@@ -367,6 +398,9 @@ impl Game {
             // The lab leaves no trace, not even of having been told.
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
+            (Action::Today, _) => self.asks.push(Ask::Today),
+            (Action::Visit(n), _) => self.asks.push(Ask::Visit(n)),
+            (Action::Which { here }, _) => self.asks.push(Ask::Which { here }),
             (Action::UseItem(i), Some(w)) => { let e = w.use_item(i); if !e.is_empty() { self.ui.say(&e); } self.events.append(&mut w.events); }
             // From the hand, as from the belt: it goes with the next step.
             (Action::Toss(i), _) => (self.pending.slot, self.pending.toss) = (i as u8 + 1, true),
@@ -382,6 +416,9 @@ impl Game {
         if let (Some(b), Some(r), Some(w)) = (does, &mut self.tape, &self.world) { r.between(b, w); }
     }
 
+    /// Somebody else has written in the store: the run that can be gone on with is the one that lies there now.
+    pub fn read_again(&mut self) { let saved = self.store.get("run"); self.saved = if World::resume(&saved).is_some() { saved } else { String::new() }; }
+    pub fn store(&self) -> &Store { &self.store }
     /// Leaving the program mid-run, or only looking away, keeps the run as it stands. The page may never be heard of again.
     pub fn leave(&mut self) { if !self.keeps_all() || self.due || self.since > 0. || self.writes.is_some() { self.save(); } }
 }
@@ -404,7 +441,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Heat) => Between::Heat,
         // It is one step's intent like any other, and on the tape as that.
         Action::Toss(_) => return None,
-        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) => return None,
+        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) => return None,
     })
 }
 

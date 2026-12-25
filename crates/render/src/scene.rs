@@ -80,11 +80,12 @@ const SHIELDS: u32 = 1 << 27;
 const UNSEEN: u64 = 1 << 40;
 /// And of a floor that burns, by its tile.
 const FLOOR: u64 = 1 << 31;
-/// How wide a tongue is that stands in the middle of a floor that burns, how much there is of one at its very rim, and how many tiles may
-/// have as many grains as they like.
+/// How wide a tongue is that stands in the middle of a floor that burns, how much there is of one at its very rim, and how many tiles
+/// may have as many grains as they like, if they are no further than that.
 const TILE_WIDE: f32 = 0.29;
 const RIM: f32 = 0.18;
-const TILES_FINE: f32 = 5.;
+const TILES_FINE: f32 = 6.;
+const TILE_NEAR: f32 = 3.;
 const LOOSE: u64 = 1 << 41;
 
 /// Light on the hand that holds it, before the lamp's own strength.
@@ -104,6 +105,8 @@ impl Scene {
     fn hang(&mut self, r: Rect, x: f32, y: f32, h: f32, face: f32, l: Look) { self.put(r, [x + face.cos() * 0.015, y + face.sin() * 0.015, h], face, 1., l); }
     /// Lying on the ground, north up.
     fn lay(&mut self, r: Rect, x: f32, y: f32, h: f32, l: Look) { self.put(r, [x, y, h + 0.012], 100., 1., l); }
+    /// The same, but turned another way than those beside it.
+    fn lay_turned(&mut self, r: Rect, x: f32, y: f32, h: f32) { let k = (x as i32 + 2 * y as i32).rem_euclid(4); self.put(r, [x, y, h + 0.012], 100. + k as f32 * std::f32::consts::FRAC_PI_2, 1., PLAINLY); }
     fn shade(&mut self, x: f32, y: f32, h: f32, r: f32, a: f32) { self.marks.push(ground(1, x, y, h + 0.02, r, [r, r, 0., 0.], [0, 0, 0], 0., a)); }
 
     pub fn build(&mut self, s: &Shot, _gpu: &Gpu, atlas: &Atlas, fx: &mut Fx, m: &mut Grains) {
@@ -344,6 +347,8 @@ impl Scene {
         self.keys.resize(f.rooms.len(), 0xcbf2_9ce4_8422_2325);
         let mix = |k: &mut u64, v: u64| *k = (*k ^ v).wrapping_mul(0x100_0000_01b3);
         for t in &f.things { mix(&mut self.keys[t.room], t.gone as u64 | (t.on as u64) << 1 | (t.state.min(3) as u64) << 2 | (t.n as u64 & 255) << 4 | ((veins && t.kind == ThingKind::Vein) as u64) << 12 | (t.id as u64) << 16); }
+        // Parts of machines move a little at a time, and are seen to.
+        for t in f.things.iter().filter(|t| matches!(t.kind, ThingKind::Wallbow | ThingKind::Sinker | ThingKind::Lever | ThingKind::Sluice)) { mix(&mut self.keys[t.room], (t.t.clamp(0., 1.) * 40.) as u64 | (t.v as u64) << 8 | (t.id as u64) << 16); }
         // A leaf's year goes on slowly, and is looked at again now and then.
         if let Some(w) = s.world { for (i, leaf) in w.leaves.all() { if let Some(t) = f.things.get(i) { mix(&mut self.keys[t.room], (leaf * 16.) as u64); } } }
         if let Some(w) = s.world { for p in &w.props { mix(&mut self.keys[f.things[p.thing].room], 91 + p.thing as u64); } }
@@ -441,7 +446,7 @@ impl Scene {
                 Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35,
                 Jar => 0.3, Lodestone => 0.5, Scuttle => 0.45,
                 Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post | Lamppost => 0.3, Lamp => 0.45,
-                Coffer => 0.55, Wonder => 0.7, Oak | Pine | Birch => 0.5, Bush => 0.6, Stump => 0.4, Cabbage | Herbs => 0.24, Sunflower => 0.18, Beans => 0.5, Trellis => 0.3, Well => 0.62, _ => 0.,
+                Coffer => 0.55, Wonder => 0.7, Oak | Pine | Birch => 0.5, Bush => 0.6, Satchel => 0.6, Stump => 0.4, Cabbage | Herbs => 0.24, Sunflower => 0.18, Beans => 0.5, Trellis => 0.3, Well => 0.62, _ => 0.,
             };
             if r > 0. { self.shade(x, y, g, r, 0.55); }
             // Whole ones have no body to ask.
@@ -454,8 +459,10 @@ impl Scene {
                 Stairs => self.hang(atlas.rect(Sprite::Stairs, 0, 0, 0), x, y, g, t.face, PLAINLY),
                 Writing => self.hang(atlas.rect(Sprite::Writing, 0, 0, 0), x, y, g, t.face, PLAINLY),
                 Slab if gem_core::ground::dug(t) => {}
-                Slab if t.state < gem_core::ground::HOLE => self.lay(atlas.rect(Sprite::Flag, (t.state > 0) as usize, 0, 0), x, y, g, PLAINLY),
-                Flag => self.lay(atlas.rect(Sprite::Flag, t.state.min(2) as usize, 0, 0), x, y, g, PLAINLY),
+                // Where the floor was laid stone by stone it is one of those.
+                Slab | Flag if t.state < if t.kind == Slab { gem_core::ground::HOLE } else { 2 } && s.level.pages.at(false, x as i32, y as i32).is_some() => {}
+                Slab if t.state < gem_core::ground::HOLE => self.lay_turned(atlas.rect(Sprite::Flag, (t.state > 0) as usize, 0, 0), x, y, g),
+                Flag => self.lay_turned(atlas.rect(Sprite::Flag, t.state.min(2) as usize, 0, 0), x, y, g),
                 Plate => self.plate(s, t, g, atlas),
                 // They go up into the wall over them, and that hides them.
                 Bars if s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(still(gem_core::cages::made(t), [x, y, g + gem_core::cages::lift(t)], t.face)),
@@ -493,7 +500,7 @@ impl Scene {
                 Drop | Charges if s.world.is_some_and(|w| w.overgrown(x, y)) => {}
                 Keepsake => if let Some(d) = gem_core::Deed::from_index(t.n as usize) { out.put(Pose { size: gem_core::house::SMALL, ..still(gem_core::house::keepsake(d), [x, y, g + f.keepsake_lies(t)], t.face) }); },
                 // It lies as it came to lie. On the move it is one of the lost.
-                Gem | Key | Drop | Charges | Slip => {
+                Gem | Key | Drop | Charges | Slip | Satchel => {
                     let Some((what, at, turn)) = s.world.and_then(|w| w.goods_lie(t.id)) else { continue };
                     self.lies(s, t, what, at, turn, g, far, out);
                 }
@@ -636,15 +643,19 @@ impl Scene {
         }
     }
     /// A floor that burns does so in tongues like anything else, of whatever lies on it: they stand where that is, and are lower and thinner
-    /// towards the edge of it. A great fire has fewer of them to a tile.
+    /// towards the edge of it. What is further off has fewer and larger grains.
     fn floor_fires(&mut self, s: &Shot, out: &mut Grains) {
         let Some(w) = s.world else { return };
         let eye = s.cam.eye;
-        let near = |f: &&gem_core::Fire| (f.x as f32 + 0.5 - eye[0]).hypot(f.y as f32 + 0.5 - eye[1]) < 20.;
-        let fine = (TILES_FINE / w.fires.iter().filter(near).count().max(1) as f32).min(1.);
+        let far = |f: &gem_core::Fire| (f.x as f32 + 0.5 - eye[0]).hypot(f.y as f32 + 0.5 - eye[1]);
+        let near = |f: &&gem_core::Fire| far(f) < 20.;
+        // As many as can be told apart from here, and all of them together no more than there may be.
+        let told = |f: &gem_core::Fire| (TILE_NEAR / far(f).max(0.1)).min(1.);
+        let share = (TILES_FINE / w.fires.iter().filter(near).map(|f| told(f).powi(2)).sum::<f32>().max(0.1)).min(1.);
         const N: i32 = gem_core::tuning::wet::CELLS;
         let k = 1. / N as f32;
         for f in w.fires.iter().filter(near) {
+            let (fine, size) = (told(f).powi(2) * share, told(f).powf(-0.4));
             let (x, y) = (f.x as f32, f.y as f32);
             let lies = |i: i32, j: i32| w.pools.at(x + (i as f32 + 0.5) * k, y + (j as f32 + 0.5) * k).map(|p| p.0).filter(|p| light::flame(*p).is_some());
             let of = (0..N * N).find_map(|c| lies(c % N, c / N));
@@ -663,7 +674,7 @@ impl Scene {
             let at = [x, y, s.level.ground_at(x, y) + 0.03];
             let fuel = burning::Fuel { of: of.unwrap_or(gem_matter::Stuff::Wood), much: f.heat.max(0.05), wide: TILE_WIDE, on: None };
             self.flames.burn(&Source { key, fuel, air: w.air_for(x, y), at, bed: &self.bed, draught: drawn(s, x, y), restless: if s.even { 0. } else { sways(s, x, y) }, fine, row: 0, gives: &self.gives }, s.flames());
-            if s.cam.sees([x, y, at[2] + 0.5], 1.) { self.flames.draw(key, eye, 1., &mut out.live); }
+            if s.cam.sees([x, y, at[2] + 0.5], 1.) { self.flames.draw(key, eye, size, &mut out.live); }
         }
     }
     /// The same for one whose flame is behind glass, or drawn by something else: how bright it is now, and where its middle is.
@@ -914,6 +925,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
         // What was under the slab.
         Flag if t.state == 2 => Pose { at: [at[0], at[1], at[2] - 0.12], ..open(Figure::Spikes, 1.) },
         Dart => open(Figure::DartPlate, (t.state > 0) as u8 as f32), Plate => open(Figure::Plate, t.on as u8 as f32), Chest => open(Figure::Chest, t.on as u8 as f32),
+        Brazier if gem_core::house::no_coals(t) => still(Figure::Basket, at, t.face),
         Brazier => Pose { dead: !t.on, ..still(Figure::Brazier, at, t.face) }, Font => Pose { dead: t.on, ..still(Figure::Font, at, t.face) },
         Torch => still(Figure::Torch, at, t.face),
         Wallbow => {
@@ -922,17 +934,15 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
             for k in 0..t.v { let d = if k == 0 { gem_matter::machines::BOLT_OUT } else { gem_matter::machines::BOLT_OUT - 0.03 }; to.push(still(Figure::DartBolt, [at[0] + o.0 * d, at[1] + o.1 * d, at[2] + gem_matter::machines::BOLT_H + if k == 0 { 0. } else { 0.01 + 0.09 * k as f32 }], t.face)); }
             open(Figure::Wallbow, gem_core::machines::drawn(t))
         }
-        Sinker => open(Figure::Sinker, t.t), Line => still(gem_core::machines::made(t), at, t.face),
-        // Its chain runs in a groove to the bars it lifts.
-        Scale => {
-            for k in 0..(t.t - 0.5).round().max(0.) as i32 { let d = 0.47 + k as f32; to.push(still(Figure::Chain, [at[0] + t.face.cos() * d, at[1] + t.face.sin() * d, at[2]], t.face)); }
-            open(Figure::Pan, t.state.min(3) as f32 / 3.)
-        }
+        Sinker => open(Figure::Sinker, t.t), Lever => open(Figure::Lever, t.t), Line => still(gem_core::machines::made(t), at, t.face),
+        Scale => open(Figure::Pan, t.state.min(3) as f32 / 3.),
+        // They are drawn as they go up. What lifts them stays.
+        Bars => still(Figure::Chain, at, t.face),
         Forge => Pose { dead: !t.on, ..still(Figure::Forge, at, t.face) }, Cauldron => Pose { dead: !t.on, ..open(Figure::Cauldron, !t.on as u8 as f32) },
         Anvil => still(Figure::Anvil, at, askew), Tub => still(gem_core::props::tub(t), at, askew), Cask => still(Figure::Cask, at, t.face), Sac => still(Figure::Sac, at, askew), Sporecap if t.state == 0 => still(Figure::Sporecap, at, askew),
         Jar => still(gem_core::props::jar(t), at, askew), Lodestone => still(Figure::Lodestone, at, askew),
         Ledge => still(Figure::Ledge, at, t.face), Bed => still(Figure::Bed, at, t.face), Scuttle => Pose { dead: t.n == 0, ..still(Figure::Scuttle, at, askew) },
-        Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.on as u8 as f32) },
+        Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.t) },
         Wonder if t.n > 0 => still(gem_core::wonders::part(t), at, t.face),
         Coffer => open(gem_core::hoard::Case::of(t).figure(), t.on as u8 as f32),
         Post => still(Figure::Post, at, askew), Cleat => still(Figure::Cleat, at, t.face), Boards => still(Figure::Boards, at, t.face), Bench => still(Figure::Bench, at, t.face),

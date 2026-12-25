@@ -35,6 +35,14 @@ Working with it:
 
 When fixing a bug, add the smallest check that would have caught it, and prefer an invariant to a picture.
 
+## Consecutive Ether builds
+
+Read [the build rules](docs/BUILDS.md). In the VM use `npm run build:preview -- gem_core` for repeated
+editor checks or `npm run build:package -- gem_core` to compile. Substitute the affected package.
+Use `scripts/ether-build exec cargo` for targeted native commands in place of bare Cargo builds.
+Keep the shared queue, isolated targets and the incremental release profile. Exit 75 means replan.
+Run `npm run build:policy` after changing build tooling. Keep verification manual.
+
 ## Skills
 
 What is done here again and again is written down step by step, with what goes wrong, in `.claude/skills/<name>/SKILL.md`. Claude and
