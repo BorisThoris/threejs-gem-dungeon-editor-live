@@ -45,7 +45,8 @@ fn seam(x: i32, y: i32) -> f32 {
     let (i, j) = (x.div_euclid(FLOE), y.div_euclid(FLOE));
     let (mut near, mut next) = (f32::MAX, f32::MAX);
     for (a, b) in (-1..=1).flat_map(|b| (-1..=1).map(move |a| (i + a, j + b))) {
-        let dice = |n: usize| crate::snow::whim((b * 4096 + a) as usize, n);
+        // Mixed twice, or floes beside each other lie in rows.
+        let dice = |n: u32| { let h = (a as u32).wrapping_mul(0x9e37_79b1) ^ (b as u32).wrapping_mul(0x85eb_ca6b) ^ n.wrapping_mul(0xc2b2_ae35); let h = (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d); let h = (h ^ h >> 13).wrapping_mul(0x297a_2d39); (h >> 8) as f32 / 16777216. };
         let d = ((a as f32 + dice(1)) * FLOE as f32 - x as f32).hypot((b as f32 + dice(2)) * FLOE as f32 - y as f32) / FLOE as f32;
         if d < near { (near, next) = (d, near); } else { next = next.min(d); }
     }

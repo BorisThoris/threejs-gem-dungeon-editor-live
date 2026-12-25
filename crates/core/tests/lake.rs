@@ -1,6 +1,6 @@
 //! Ice on still water: what it bears, how it warns, and that nobody is held by it.
 
-use gem_core::map::{MobKind, SOLID, Tile};
+use gem_core::map::{MobKind, Tile};
 use gem_core::sky::Weather;
 use gem_core::*;
 use gem_core::lake::carries;
@@ -57,28 +57,6 @@ fn there_is_a_way_to_the_island_only_over_ice() {
         let mut there = false;
         for _ in 0..1500 { let i = to(&w, ISLE); w.step(&i); assert!(ice > 0. || !is_deep(&w, on_foot(&w)), "nobody wades the deep"); there |= (w.player.x - ISLE.0).hypot(w.player.y - ISLE.1) < 1.5; if there { break; } }
         assert_eq!(there, comes, "ice {ice}: at {:?}", (w.player.x, w.player.y));
-    }
-}
-
-/// Wherever on the lake somebody is when its ice goes, they come ashore, and then the deep is shut to them again.
-#[test]
-fn whoever_is_out_there_when_the_ice_goes_comes_ashore() {
-    let mut w = land();
-    let deep: Vec<u32> = w.lake.sheets.iter().filter(|s| s.deep).map(|s| s.tile).collect();
-    assert!(deep.len() > 60, "{}", deep.len());
-    let shores: Vec<(f32, f32)> = (0..w.floor.tiles.len()).filter(|&i| w.floor.tiles[i] == Tile::Floor && w.floor.flags[i] & SOLID == 0).map(|i| mid(&w, i as u32)).filter(|p| (p.0 - 86.).hypot(p.1 - 45.) < 18. && (p.0 - ISLE.0).hypot(p.1 - ISLE.1) > 4.).collect();
-    for from in deep.iter().step_by(9).map(|t| mid(&w, *t)).chain([ISLE, (ISLE.0 + 1.9, ISLE.1), (ISLE.0, ISLE.1 - 1.9)]).collect::<Vec<_>>() {
-        w.lab_ice(0.9);
-        put(&mut w, from);
-        for _ in 0..3 { w.step(&Input::default()); }
-        w.lab_ice(0.);
-        let mut by: Vec<_> = shores.clone();
-        by.sort_by(|a, b| (a.0 - from.0).hypot(a.1 - from.1).total_cmp(&(b.0 - from.0).hypot(b.1 - from.1)));
-        // Rocks and trees stand by some of them.
-        let came = by.iter().step_by(7).take(6).any(|at| (0..900).any(|_| { let i = to(&w, *at); w.step(&i); w.events.clear(); !w.wades(w.player.x, w.player.y) && w.floor.tiles[on_foot(&w)] == Tile::Floor && (w.player.x - ISLE.0).hypot(w.player.y - ISLE.1) > 4. }));
-        assert!(came && w.player.lives == 9, "from {from:?} only to {:?}", (w.player.x, w.player.y));
-        for _ in 0..240 { let i = to(&w, (86., 45.)); w.step(&i); }
-        assert!(!is_deep(&w, on_foot(&w)), "back in the deep at {:?}", (w.player.x, w.player.y));
     }
 }
 

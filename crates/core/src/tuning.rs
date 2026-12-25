@@ -3441,7 +3441,7 @@ pub mod lake {
     pub const HEALS: f32 = 60.;
     pub const SPREADS: f32 = 0.6;
     pub const FLOE: i32 = 5;
-    pub const GAPES: f32 = 0.35;
+    pub const GAPES: f32 = 0.2;
     /// How thick, in tiles, it has to be for each tile a blow reaches round it to be no more than a crack.
     pub const STRUCK: f32 = 3.;
     /// Seconds until whoever went in has their feet again.
