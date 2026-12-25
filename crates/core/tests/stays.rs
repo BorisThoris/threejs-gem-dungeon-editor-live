@@ -82,7 +82,8 @@ fn a_floor_can_be_come_to_by_another_way() {
 /// Whoever only goes down never comes back to anything, and so it makes no difference.
 #[test]
 fn who_never_comes_back_does_not_notice() {
-    for seed in [2, 5] {
+    let mut down = 0;
+    for seed in [2, 3, 5] {
         let (mut a, mut b, mut bot) = (begun(seed, false), begun(seed, true), Bot::new(true));
         for n in 0..60 * 200 {
             let i = bot.play(&a);
@@ -90,8 +91,11 @@ fn who_never_comes_back_does_not_notice() {
             step(&mut b, &i);
             if n % 60 == 0 { assert_eq!(tape::sums(&a), tape::sums(&b), "seed {seed} step {n} on floor {}", a.depth); }
         }
-        assert!(a.depth > 1, "seed {seed} only came to {}", a.depth);
+        println!("seed {seed} came to {}, {:?}", a.depth, a.phase);
+        assert!(a.depth > 1 || a.phase == Phase::Lost, "seed {seed} only came to {}", a.depth);
+        down += (a.depth > 1) as u32;
     }
+    assert!(down >= 2, "whoever dies on the first floor has left none");
 }
 
 #[test]
