@@ -1,7 +1,7 @@
 //! What came off the walls lies at their feet, and is real as soon as somebody throws it about.
 
 use gem_core::crumbs::{Crumbs, crumbles};
-use gem_core::map::{Floor, Tile};
+use gem_core::map::{Floor, ThingKind, Tile};
 use gem_core::tuning::drifts::HAND;
 use gem_core::tuning::wet::CELLS;
 use gem_core::*;
@@ -10,7 +10,8 @@ use gem_matter::bank::rests;
 
 /// A floor whose walls are laid, stone by stone: what is off them lies below.
 fn built(seed: u32, depth: u32) -> Floor { let mut f = Floor::generate(seed, depth, Default::default()); f.walls.plots = gem_core::bond::plots(&f); f }
-fn floor(seed: u32) -> World { let mut w = World::lab_on(Floor::generate(seed, 1, Default::default())); w.mobs.clear(); w }
+/// Earth that came through a wall has come to rest on it.
+fn floor(seed: u32) -> World { let mut w = World::lab_on(Floor::generate(seed, 1, Default::default())); w.mobs.clear(); wait(&mut w, 3.); w }
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&Input { aim: Some(0.), ..Default::default() }); w.audit().unwrap(); } }
 /// All there is of it in the cells and in the air, in full cells.
 fn all(w: &World, s: Stuff) -> f32 { w.pools.all_of(s) + w.grains.iter().filter(|g| g.stuff == s && g.worth <= 0.).count() as f32 * tuning::wet::DROP }
@@ -45,12 +46,29 @@ fn it_lies_at_the_foot_of_walls_and_nowhere_it_must_not() {
     println!("{most} tiles at most, {} on a floor; {:.1} cells to a tile; {:?} a floor", tiles / 72, cells as f32 / tiles as f32, took / 72);
 }
 
+/// A chain is laid after all that. What came down on crumbs before made them real, and they must not lie there once more.
+#[test]
+fn nothing_lies_twice_where_a_chain_is_laid() {
+    let mut chains = 0;
+    for seed in 1..25 { for depth in 1..4 {
+        let w = World::lab_on(Floor::generate(seed, depth, Default::default()));
+        chains += w.floor.things.iter().any(|t| t.kind == ThingKind::Line) as u32;
+        for c in w.pools.cells.iter().filter(|c| gem_matter::bank::stands_up(c.stuff)) {
+            let (x, y) = w.pools.spot(c.at);
+            assert!(w.floor.crumbs.on(w.floor.idx(x, y)).is_none(), "seed {seed} depth {depth}: a heap on crumbs at {x} {y}");
+        }
+    } }
+    assert!(chains > 10, "{chains}");
+}
+
 #[test]
 fn it_is_the_same_every_time_and_comes_out_of_a_save_as_it_was() {
     let mut w = floor(7);
     let lies = w.floor.crumbs.lie.clone();
-    // A world of its own: chains are laid in a floor after it is drawn, and nothing lies over those.
-    assert_eq!(lies, Crumbs::of(&floor(7).floor).lie);
+    assert_eq!(lies, floor(7).floor.crumbs.lie);
+    // All that came off the walls, but for where earth fell on it. Chains are laid in a floor after it is drawn, and nothing lies over those.
+    let all = Crumbs::of(&floor(7).floor).lie;
+    assert!(lies.iter().all(|s| all.contains(s)) && lies.len() * 10 > all.len() * 9, "{} of {}", lies.len(), all.len());
     wait(&mut w, 1.);
     assert_eq!(lies, w.floor.crumbs.lie, "nobody has touched it");
     // Some of it is gone, and what is left is what a save has.
@@ -88,19 +106,150 @@ fn a_blast_throws_it_about_and_none_of_it_is_lost() {
 #[test]
 fn whoever_runs_through_it_kicks_it_on_and_whoever_walks_does_not() {
     for run in [false, true] {
-        let mut kicked = 0;
+        let (mut kicked, mut bits) = (0, 0);
         for seed in [2, 5, 7, 12, 23] {
             let mut w = floor(seed);
             let f = &w.floor;
             // Four tiles along a wall to the north, with something lying there.
             let Some(s) = f.crumbs.lie.iter().map(|s| s.tile as usize).find(|i| (0..5).all(|k| f.tiles[i + k] == Tile::Floor && !f.tiles[i + k - f.w as usize].open() && f.crumbs.on(i + k).is_some() && !f.things.iter().any(|t| f.idx(t.x, t.y) == i + k))) else { continue };
             let tiles = f.crumbs.lie.len();
+            let lay: Vec<_> = f.crumbs.lie.iter().flat_map(|s| s.bits(f)).chain(w.grains.iter().copied()).map(|g| (g.x, g.y)).collect();
             let (x, y) = ((s as i32 % f.w) as f32 + 0.5, (s as i32 / f.w) as f32 + 0.36);
             w.lab_stand(x, y);
             for _ in 0..(if run { 60 } else { 100 }) { w.player.lives = 9; w.step(&Input { mx: 1., sprint: run, ..Default::default() }); w.audit().unwrap(); }
             kicked += tiles - w.floor.crumbs.lie.len();
+            bits += w.grains.iter().filter(|g| g.stays() && !lay.contains(&(g.x, g.y))).count();
         }
-        println!("run {run}: {kicked} tiles");
-        assert_eq!(kicked > 0, run);
+        println!("run {run}: {kicked} tiles, {bits} bits lie elsewhere");
+        assert!(kicked > 0 && bits > 0 || !run && kicked == 0 && bits == 0);
     }
+}
+
+/// Everything of a tile that can be seen: its cells, and the bits on it.
+fn shows(w: &World, tile: u32) -> (Vec<(u32, Stuff, u32)>, Vec<(u32, u32, u32, [u8; 3], Stuff)>) {
+    let wide = w.floor.w;
+    let on = |at: u32| (at as i32 / (wide * CELLS) / CELLS * wide + at as i32 % (wide * CELLS) / CELLS) as u32 == tile;
+    let cell = |c: &gem_core::wet::Cell| (c.at, c.stuff, c.deep.to_bits());
+    let bit = |g: &gem_core::ether::Grain| (g.x.to_bits(), g.y.to_bits(), g.h.to_bits(), g.rgb, g.stuff);
+    let (mut cells, mut bits) = match w.floor.crumbs.on(tile as usize) {
+        // With whatever lies there beside it already, such as blood.
+        Some(s) => (s.cells(&w.floor).iter().chain(w.pools.cells.iter().filter(|c| on(c.at))).map(cell).collect::<Vec<_>>(), s.bits(&w.floor).iter().map(bit).collect::<Vec<_>>()),
+        None => (w.pools.cells.iter().filter(|c| on(c.at)).map(cell).collect(), w.grains.iter().filter(|g| w.floor.idx(g.x, g.y) as u32 == tile).map(bit).collect()),
+    };
+    cells.sort_by_key(|c| c.0);
+    bits.sort_by_key(|b| (b.0, b.1));
+    (cells, bits)
+}
+
+#[test]
+fn nothing_about_it_is_different_at_the_moment_it_becomes_real() {
+    let mut of = std::collections::BTreeMap::new();
+    for seed in [2, 5, 7, 12, 23] {
+        let mut w = floor(seed);
+        let tiles: Vec<u32> = w.floor.crumbs.lie.iter().map(|s| s.tile).step_by(29).collect();
+        for &t in &tiles {
+            let was = shows(&w, t);
+            w.lab_crumbs((t as i32 % w.floor.w) as f32 + 0.5, (t as i32 / w.floor.w) as f32 + 0.5);
+            assert!(w.floor.crumbs.on(t as usize).is_none());
+            assert_eq!(was, shows(&w, t), "seed {seed} tile {t}");
+            for b in was.1 { *of.entry(format!("{:?}", b.4)).or_insert(0) += 1; }
+        }
+        w.audit().unwrap();
+        // The bits lie there for good, and nobody is given them for looking at them.
+        let bits = |w: &World| w.grains.iter().filter(|g| g.stays()).count() + w.floor.crumbs.lie.iter().map(|s| s.bits(&w.floor).len()).sum::<usize>();
+        let (had, lay) = (bits(&w), w.floor.crumbs.lie.len());
+        wait(&mut w, 32.);
+        assert_eq!(bits(&w), had, "seed {seed}");
+        // A heap may slide on to the next tile and make that real as well, and it ends there.
+        let more = lay - w.floor.crumbs.lie.len();
+        assert!(more <= tiles.len() / 6, "seed {seed}: {} tiles were touched, and {more} more came of it", tiles.len());
+    }
+    println!("{of:?}");
+    assert!(of.len() > 1, "of what the walls are of: {of:?}");
+}
+
+#[test]
+fn what_comes_to_lie_on_it_makes_one_heap_with_it() {
+    for (stuff, one) in [(Stuff::Gravel, true), (Stuff::Water, false)] {
+        let mut w = floor(7);
+        let s = *w.floor.crumbs.lie.iter().find(|s| s.of == Stuff::Gravel && !s.bits(&w.floor).is_empty()).expect("chips of stone");
+        let (had, bits) = (untouched(&w, s.tile), s.bits(&w.floor).len());
+        let (x, y) = w.pools.spot(s.cells(&w.floor)[0].at);
+        w.lab_strew(stuff, x, y, tuning::wet::DROP);
+        w.step(&Input::default());
+        assert_eq!(w.floor.crumbs.on(s.tile as usize).is_none(), one, "{stuff:?}");
+        if one {
+            let is = w.pools.on(s.tile as i32 % w.floor.w, s.tile as i32 / w.floor.w, |k| k == stuff);
+            assert!((is - had - tuning::wet::DROP).abs() < 0.03, "{had} and a drop is {is}");
+            assert_eq!(shows(&w, s.tile).1.len(), bits, "and the chips are there yet");
+        }
+    }
+}
+
+#[test]
+fn a_creature_kicks_it_on_only_near_the_player() {
+    for near in [true, false] {
+        let mut kicked = 0;
+        for seed in [2, 5, 7, 12, 23] {
+            let mut w = floor(seed);
+            let tiles = w.floor.crumbs.lie.len();
+            let s = w.floor.crumbs.lie.iter().max_by(|a, b| untouched(&w, a.tile).total_cmp(&untouched(&w, b.tile))).unwrap().tile as i32;
+            let (x, y) = ((s % w.floor.w) as f32 + 0.5, (s / w.floor.w) as f32 + 0.5);
+            let far = w.floor.rooms.iter().map(|r| (r.x as f32 + 1.5, r.y as f32 + 1.5)).max_by(|a, b| (a.0 - x).hypot(a.1 - y).total_cmp(&(b.0 - x).hypot(b.1 - y))).unwrap();
+            if !near { w.lab_stand(far.0, far.1); } else { w.lab_stand(x, y); }
+            w.lab_guard(x, y, false);
+            // It is carried over the edge of the tile as fast as one runs.
+            let m = &mut w.mobs[0];
+            (m.x, m.y, m.px, m.py, m.moving) = (x, y, x - 0.1, y, true);
+            (m.x, m.px) = (x.floor() + 0.02, x.floor() - 0.06);
+            w.lab_kicks();
+            kicked += tiles - w.floor.crumbs.lie.len();
+        }
+        println!("near {near}: {kicked} tiles");
+        assert_eq!(kicked > 0, near);
+    }
+}
+
+/// Water that runs along a wall goes in among what lies there: the crumbs are real from then on, wet, and all there; and so is the water.
+#[test]
+fn water_goes_into_it_and_none_of_either_is_lost() {
+    let (mut washed, mut wet) = (0, 0);
+    for seed in [2, 5, 7, 12, 23] {
+        let mut w = floor(seed);
+        for of in [Stuff::Gravel, Stuff::Earth] {
+            let Some(s) = w.floor.crumbs.lie.iter().filter(|s| s.of == of).max_by(|a, b| untouched(&w, a.tile).total_cmp(&untouched(&w, b.tile))).copied() else { continue };
+            let sum = |w: &World| all(w, of) + w.floor.crumbs.lie.iter().filter(|s| s.of == of).map(|s| untouched(w, s.tile)).sum::<f32>();
+            let water = |w: &World| w.pools.cells.iter().map(|c| c.wet + if c.stuff == Stuff::Water { c.deep } else { 0. }).sum::<f32>();
+            let at = s.cells(&w.floor).into_iter().max_by(|a, b| a.deep.total_cmp(&b.deep)).unwrap();
+            let (x, y) = w.pools.spot(at.at);
+            let (had, dry) = (sum(&w), water(&w));
+            w.lab_strew(Stuff::Water, x, y, 1.);
+            w.step(&Input::default());
+            w.audit().unwrap();
+            assert!(w.floor.crumbs.on(s.tile as usize).is_none(), "seed {seed}: {of:?} lies in water as if nothing had touched it");
+            assert!((sum(&w) - had).abs() < 0.1, "seed {seed}: {had} of {of:?} is {}", sum(&w));
+            assert!((water(&w) - dry - 1.).abs() < 0.05, "seed {seed}: of one cell of water {} is there", water(&w) - dry);
+            washed += 1;
+            wet += w.pools.cells.iter().any(|c| c.stuff == of && c.wet > 0.) as u32;
+            wait(&mut w, 4.);
+        }
+    }
+    println!("{washed} washed, {wet} wet after a step");
+    assert!(washed >= 5 && wet == washed);
+}
+
+/// Floors that begin wet do not turn all their crumbs into cells: there are few cells, and each costs a step something.
+#[test]
+fn few_of_them_lie_in_water_as_a_floor_begins() {
+    let (mut lay, mut start, mut later) = (0, 0, 0);
+    for seed in 1..13 { for depth in 1..4 {
+        let mut w = World::lab_on(Floor::generate(seed, depth, Default::default()));
+        let n = gem_core::crumbs::Crumbs::of(&w.floor).lie.len();
+        (lay, start) = (lay + n, start + n.saturating_sub(w.floor.crumbs.lie.len()));
+        w.mobs.clear();
+        wait(&mut w, 6.);
+        later += n.saturating_sub(w.floor.crumbs.lie.len());
+    } }
+    println!("of {lay} tiles {start} are touched as a floor begins, and {later} six seconds on");
+    assert!(later < lay / 8, "{later} of {lay}");
 }

@@ -19,6 +19,12 @@ use std::collections::HashMap;
 #[derive(Clone, Copy)]
 struct Place { foot: f32, top: f32, ground: f32, roof: f32, years: f32, frost: bool, seed: Option<Stuff> }
 
+/// How damp a piece gets that stands so high over ground that is so wet, 0 to 1.
+pub(crate) fn from_ground(much: f32, of: Stuff, high: f32) -> Damp {
+    let r = Stuff::Earth.soaks().rest;
+    Damp { wet: r + (1. - r) * much, ..Damp::rest(Stuff::Earth) }.climbed(Stuff::Earth, of, high)
+}
+
 impl Floor {
     /// What whoever built there laid their stones in. None: nothing, or nobody did.
     pub fn bed_at(&self, i: usize, of: Stuff) -> Option<Stuff> {
@@ -34,6 +40,8 @@ impl Floor {
         let moss = self.near_at(i) == Biome::Moss;
         ((self.nature.at(x as f32 + 0.5, y as f32 + 0.5, Bent::Wet) - DAMP_FROM) / (1. - DAMP_FROM)).max(if moss { MOSS_DAMP } else { 0. })
     }
+    /// What takes root in the joints of a wall there, if it is damp enough.
+    pub(crate) fn greens(&self, i: usize) -> Option<Stuff> { (self.near_at(i) == Biome::Moss).then_some(Stuff::Creeper) }
     fn gets_at(&self, x: i32, y: i32) -> Place {
         let i = (y * self.w + x) as usize;
         let at = |x: i32, y: i32| (x >= 0 && y >= 0 && x < self.w && y < self.h).then(|| (y * self.w + x) as usize);
@@ -42,27 +50,26 @@ impl Floor {
             (foot, top) = (foot.min(self.ground[j]), top.max(self.ceil[j]));
         }
         let (mx, my) = (x as f32 + 0.5, y as f32 + 0.5);
-        let moss = self.near_at(i) == Biome::Moss;
         Place {
             foot, top, ground: self.wet_ground(x, y), roof: roof_damp(self, i), years: YEARS / self.depth.max(1) as f32,
             // Cold comes down the way one came in, and no further.
             frost: self.depth == 1 && (mx - self.start.0).hypot(my - self.start.1) < FROST_REACH,
-            seed: moss.then_some(Stuff::Creeper),
+            seed: self.greens(i),
         }
     }
     /// How damp a stone is where it has been left alone: from the ground up, or from the roof down.
     fn damp_of(&self, at: &Place, p: &Piece) -> Damp {
-        let from = |much: f32| { let r = Stuff::Earth.soaks().rest; Damp { wet: r + (1. - r) * much, ..Damp::rest(Stuff::Earth) } };
         let z = (p.from[2] + p.to[2]) / 2.;
-        let up = from(at.ground).climbed(Stuff::Earth, p.of, z - at.foot);
-        let down = from(at.roof).climbed(Stuff::Earth, p.of, (at.top - z) * RUNS_DOWN);
+        let up = from_ground(at.ground, p.of, z - at.foot);
+        let down = from_ground(at.roof, p.of, (at.top - z) * RUNS_DOWN);
         if up.wet >= down.wet { up } else { down }
     }
     /// What has become of every joint of `s`, in their order, by the time somebody comes. None: it is no joint, but a face, or
     /// goes into rock. Both pieces of one are told the same.
-    pub fn aged(&self, s: &Stands) -> Vec<Option<Joint>> {
+    pub fn aged(&self, s: &Stands) -> Vec<Option<Joint>> { self.aged_in(&mut Yard::new(self), s) }
+    /// The same for whoever has laid out some of its stones already.
+    pub(crate) fn aged_in(&self, yard: &mut Yard, s: &Stands) -> Vec<Option<Joint>> {
         let mut places: HashMap<(i32, i32), Place> = HashMap::new();
-        let mut yard = Yard::new(self);
         let ids: HashMap<_, _> = s.pieces.iter().map(|p| (p.id, p)).collect();
         s.joints.iter().map(|j| {
             let a = **ids.get(&j.of)?;
@@ -72,7 +79,7 @@ impl Floor {
                     let k = axis(j.side as usize);
                     let mut m = [0, 1, 2].map(|i| (j.from[i] + j.upto[i]) / 2.);
                     m[k] += if j.side as usize == UP || (j.side as usize) < UP && SIDES[j.side as usize].0 + SIDES[j.side as usize].1 > 0 { 0.01 } else { -0.01 };
-                    self.piece_at(&mut yard, m, &[])?.0
+                    self.piece_at(yard, m, &[])?.0
                 }
             };
             if a.kind != Kind::Laid || b.kind != Kind::Laid { return None; }
@@ -97,6 +104,7 @@ impl Floor {
                 k.draws(p, q, GREEN_YEAR * years);
             }
             // And what has been done to it since, if anybody has.
+            if j.dead { k.grown = None; }
             if j.kept { k.open = j.open; if let Some(g) = &mut k.grown { g.1 = g.1.min(k.open); } }
             Some(k)
         }).collect()

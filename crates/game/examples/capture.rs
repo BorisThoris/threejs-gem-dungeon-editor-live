@@ -214,7 +214,7 @@ fn talkers(seed: u32) -> World {
 ///     slab [STUFF STUFF STUFF]
 ///     limb Hands|Legs|Skin|Blood STUFF HOW (0 to 1) [HEAT (to 200) [SECONDS BRITTLE]]
 ///     edge Bone|Stone|Gem|Oil|Bile|.. (bound to the blade in hand, or what it is wet with) | store Bone N (to bind) | power Set|Draw|Mend (worked; wait a moment after)
-///     walk X Y S (on foot, that way over the floor, for S seconds) | run X Y S (the same at a run)
+///     walk X Y S (on foot, that way over the floor, for S seconds) | run X Y S (the same at a run) | crumbs X Y (what lies at the foot of the wall there, untouched, is real)
 ///     quality N (0: it chooses for itself; 1 the finest .. 3 the coarsest step)
 ///     sharp N (0: it chooses for itself; 1 every pixel of the picture, 2 half as many each way, 3 a third, 4 as coarse as the art)
 ///     gas Damp X Y MUCH [EACH] (tilefuls let out into the air, so much to a tile)
@@ -281,6 +281,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "shoot" => (secs, input.attack) = (1.3, true),
             "hold" => (held, awake) = (true, w.get(1) == Some(&"awake")),
             "free" => held = false,
+            "crumbs" => world.lab_crumbs(n(1), n(2)),
             "guard" => { world.lab_guard(n(1), n(2), w.get(3) == Some(&"clad")); }
             "beast" => {
                 use gem_core::map::MobKind::*;

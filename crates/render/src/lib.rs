@@ -21,18 +21,19 @@ mod grains;
 mod grass;
 mod flies;
 mod hands;
-mod drifts;
 mod heaps;
 mod lens;
 mod level;
 mod look;
 mod marks;
 mod masonry;
+mod billows;
 mod broke;
 mod clouds;
 pub mod palette;
 mod haze;
 pub mod laid;
+mod pages;
 mod pools;
 mod places;
 mod cast;
@@ -61,6 +62,9 @@ use pools::Pools;
 use quality::{Pace, STEPS, Way};
 use scene::{Scene, Shot};
 use wgpu::*;
+
+/// How many tiles' stones are looked at in one picture, about.
+const PAVES: usize = 64;
 
 /// What a shader is made from: its text as it was built in, but for the viewer (see `fresh`).
 #[cfg(not(feature = "look"))]
@@ -319,7 +323,11 @@ impl Renderer {
         self.level.tall(!self.gpu.low());
         let (new, changed) = self.level.build(floor);
         if changed { self.gpu.send_slabs(&self.level.slabs); }
-        if let Some(slabs) = self.level.loose(world, floor, dt) { self.gpu.send_heaps(&slabs); }
+        // A room or two at a time, those nearest first, so that no picture waits for the stones of a whole floor.
+        let eye = world.map_or([0.; 2], |w| [w.player.x, w.player.y]);
+        self.level.pages.fill(floor, eye, PAVES);
+        self.gpu.send_pages(&mut self.level.pages);
+        if let Some(slabs) = self.level.loose(world, floor, dt) { self.gpu.send_heaps(slabs); }
         if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.under_sky { self.under_sky = floor.is_land(); self.dazzled = (self.under_sky && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.under_sky { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
         let fresh = self.level.update(floor);
         if fresh { self.gpu.send_highs(&self.level.highs); self.grass.ground(); }
@@ -350,7 +358,7 @@ impl Renderer {
         }
         self.cam.calm = settings.calm;
         match (world, &title) {
-            (Some(w), _) => self.cam.follow(w, self.level.drifted(w.player.x, w.player.y), view, alpha, dt, settings.bob),
+            (Some(w), _) => self.cam.follow(w, self.level.drifted(&w.floor, w.player.x, w.player.y), view, alpha, dt, settings.bob),
             (None, Some((f, path))) => self.cam.stroll(f, path, self.time, dt),
             _ => {}
         }
@@ -373,13 +381,14 @@ impl Renderer {
         if let Some(w) = world { self.fx.glints(w, [eye[0], eye[1]], dt); self.fx.breath(w, eye, self.cam.fwd, dt); }
         self.fx.step(dt, floor, time);
         self.streams.frame(&self.gpu, world, &mut self.fx, eye, dt);
-        self.pools.frame(&self.gpu, world, self.lens, dt);
+        self.pools.frame(&self.gpu, floor, world, self.lens, dt);
         if let Some(card) = self.roofs.follow(world, dt) { self.gpu.send_roofs(card); }
         self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
         if let Some(w) = world { pools::wakes(w, &mut self.scene.marks); }
         if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
         self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_over(x, y)));
         self.fx.draw(&mut self.scene.marks, &self.cam);
+        if let Some(w) = world { let s = &mut self.scene; billows::draw(w, &s.glows, &self.cam, alpha, &mut s.marks); }
 
         let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, ui, ui_scale: self.fine().1, fine: self.fine().0, calm: settings.calm, weak: settings.touch_controls, struck: &self.pools.sparks, broke: &self.broke.bits, dt };
         self.ether.frame(&self.gpu, &self.targets, &now, events);
@@ -556,7 +565,7 @@ impl Renderer {
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment { view: &t.depth, depth_ops: Some(Operations { load: LoadOp::Clear(1.), store: StoreOp::Store }), stencil_ops: None }), ..Default::default()
             });
             p.set_bind_group(0, &g.common, &[]);
-            p.set_bind_group(1, &t.to_bloom[0], &[]);
+            p.set_bind_group(1, &g.to_draw, &[]);
             // Bodies first, then pictures: what stands in front of the floor saves shading the floor behind it.
             p.set_pipeline(&g.pipes.grain);
             let live = self.grains.live.len() as u32;
