@@ -2,7 +2,7 @@
 
 use crate::palette::*;
 use crate::sdf::*;
-use crate::{Act, Figure};
+use crate::{Act, Figure, Zone};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// How high the middle of a hook's board is.
@@ -32,7 +32,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
                 for z in [0.30, 1.10] { m.put(PLATE.up(0.5), block(0.385, 0.045, 0.045, 0.01), v(0., 0.01, z)); }
             });
             m.limb(PLATE.up(0.2), v(0., 0.08, 1.42), v(0., 0.25, 1.42), 0.04, 0.035);
-            m.within(v(0., 0.24, 1.42), pitch(open * 4.), |m| {
+            m.on(Zone::Held).within(v(0., 0.24, 1.42), pitch(open * 4.), |m| {
                 m.turn(PLATE.up(1.), Shape::Ring(0.17, 0.028), v(0., 0., 0.), roll(FRAC_PI_2));
                 for a in [0., TAU / 6., TAU / 3.] { m.limb(PLATE.up(0.7), v(a.cos() * 0.17, 0., a.sin() * 0.17), v(-a.cos() * 0.17, 0., -a.sin() * 0.17), 0.02, 0.02); }
             });

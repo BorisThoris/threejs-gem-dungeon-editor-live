@@ -266,7 +266,7 @@ is taken back, and a finer one is tried again ever more seldom. On the RT7 table
 falls towards it, and on the level a pool lies as it was poured. A cell holds two layers: the bank's `Float` and `Foul` rows say what lies
 on what and what spreads through it. Only cells with somewhere to go are awake, at most 320 a turn. `Pools::owed` keeps the books: what is
 there is what came, less what dried, was used, set, turned, sank, was knocked out or found no room. Behind a gate (`store`) there is more
-of a stuff than belongs in a room; opened by hand, blade, blast or fire, it says so and then all of it comes. The wall stays a wall, so a
+of a stuff than belongs in a room; opened by hand, blade, blast or fire, it says so first, and it comes for as long as the gate is up. The wall stays a wall, so a
 gate never opens or shuts a way. Slag and water make clinker, a crust that bears a foot, and across the Crown's channel it is a dam. Loads
 (`support`) rest on one thing or one face of wall: when that is gone, whatever did it, they warn, wait and fall. What had lost its hold
 before anybody came is down already. Rooms nobody has seen are kept: nothing in them runs, dries or is drunk.
@@ -485,6 +485,12 @@ How a floor lies is dealt by the run (`delve/mission/routes.rs`): eight ways, a 
 How much a tile takes from a sound goes by how high its roof is. When a block falls out of the wall over a gap, the gap is higher, and the next sound through it goes by the new height.
 
 **A machine** is parts that each keep one law. A plate goes down under feet or under weight that lies on it. A chain hands on a pull while every link of it is whole. A bow is drawn by a weight that sinks, four times, and then has to be wound; its latch catches when nothing pulls and lets go when something does. It holds four darts, which can be taken out and laid in. So a plate that is held down jams it after one shot, and whoever or whatever pulls sets it off. (`core/src/machines.rs`, `matter/src/machines.rs`, `tuning::machines`)
+
+**A gate's wheel and its lever** (`store.rs`, `machines.rs`). The wheel winds the gate up for as long as somebody stands there, and a catch
+holds it where it was left: a little way up lets out little, and let go it falls shut with the rest still behind it. A lever by a wall of
+the same room does it from a few steps off, by a chain over the floor, for as long as it is down and every link is whole. Cut the chain or
+strike off the arm and the gate falls. Where two chains to one thing meet they become one tile with three arms, so no two lie on one
+another and a cut there stops both. A gate that was broken, blown up or burnt is open for good, as ever.
 
 **Beams bear.** A joist, beam or rib that is burnt, hewn or laden through breaks, and only the slabs it bore come down, after the usual warning. A pick aimed up meets the joist before the slab. (`core/src/beams.rs`)
 

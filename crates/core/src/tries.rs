@@ -40,7 +40,7 @@ pub const fn listed(k: MobKind) -> usize { use MobKind::*; match k { Bonehand =>
     Wick => 30,
 } }
 /// Furniture and traps that stand by themselves. Whatever belongs to a puzzle, a shop or a stair does not.
-pub const THINGS: [(ThingKind, i32); 60] = { use ThingKind::*; [
+pub const THINGS: [(ThingKind, i32); 61] = { use ThingKind::*; [
     (Barrel, 1), (Barrel, 2), (Barrel, 3), (Crate, 0), (Urn, 0), (Table, 0), (Shelf, 0), (Tub, 0), (Cask, 0), (Cauldron, 0), (Sac, 0), (Forge, 0), (Anvil, 0), (Brazier, 0),
     (Torch, 0), (Statue, 0), (Chest, 0), (Font, 0), (Bones, 0), (Rubble, 0), (Web, 0), (Mushroom, 0), (Banner, 0), (Spikes, 0), (Flag, 0), (Snare, 0), (Bomb, 0), (Charges, 6), (Sporecap, 0),
     (Bars, 0), (Bars, 1), (Bars, 2), (Scale, 0), (Dart, 0), (Slab, 0),
@@ -53,6 +53,7 @@ pub const THINGS: [(ThingKind, i32); 60] = { use ThingKind::*; [
     (Scuttle, 1),
     (Cabbage, 0), (Herbs, 0), (Sunflower, 0), (Beans, 0), (Trellis, 0), (Well, 0), (Wicket, 0),
     (Wallbow, 0), (Sinker, 0), (Line, 0),
+    (Lever, 0),
 ] };
 impl Put {
     pub fn name(self) -> String {
@@ -284,6 +285,7 @@ impl World {
                 if kind == ThingKind::Bomb { t.t = BOMB_FUSE; }
                 let id = t.id;
                 if kind == ThingKind::Dart { self.machine_for(id); }
+                if kind == ThingKind::Lever { self.lever_for(id); }
                 self.sim.dirty = true;
                 if holds_roof(kind) { self.building.rests = crate::support::rests(&self.floor); self.building.frames.clear(); }
             }

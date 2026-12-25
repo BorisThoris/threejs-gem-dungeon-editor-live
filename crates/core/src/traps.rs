@@ -23,7 +23,7 @@ pub const DEAD: u8 = 3;
 /// What it is made to. A false flag shows nothing of itself until it has fallen.
 pub fn figure(t: &Thing) -> Option<Figure> { match t.kind { ThingKind::Dart => Some(Figure::DartPlate), ThingKind::Line => Some(crate::machines::made(t)), ThingKind::Flag if t.state < 2 => None, k => is_trap(k).then_some(Figure::Spikes) } }
 /// Whether a blueprint is let into the floor, and so has no feet to lose.
-pub(crate) fn laid(f: Figure) -> bool { matches!(f, Figure::Spikes | Figure::DartPlate | Figure::Line | Figure::LineBend) }
+pub(crate) fn laid(f: Figure) -> bool { matches!(f, Figure::Spikes | Figure::DartPlate | Figure::Line | Figure::LineBend | Figure::LineTee) }
 /// Whether it can still do harm, and is to be walked round.
 pub fn live(t: &Thing) -> bool { is_trap(t.kind) && t.state != DEAD }
 /// Whether there is wire to be had out of it: it is dead or held, and nobody has had it.
@@ -37,7 +37,7 @@ pub(crate) fn stand(t: &Thing, f: Figure, sunk: f32, parts: &mut Vec<Part>) -> f
 /// Whether what is left of it is enough to go off with.
 pub fn works(f: Figure, b: &Body) -> bool {
     if b.skin.is_empty() { return true; }
-    if matches!(f, Figure::Line | Figure::LineBend) { return crate::machines::holds(f, b); }
+    if matches!(f, Figure::Line | Figure::LineBend | Figure::LineTee) { return crate::machines::holds(f, b); }
     let all = b.left as f32 / b.skin.len() as f32;
     if plan(f).slots.iter().any(|s| s.zone == Zone::Held) { b.share(Zone::Held) >= TEETH && all >= FRAME } else { all >= PLATE }
 }
