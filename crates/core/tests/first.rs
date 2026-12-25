@@ -31,6 +31,7 @@ const NAMES: [&str; 6] = ["spills", "burns", "armour", "forge", "edge stuff", "e
 fn what_the_first_rooms_have() {
     let (mut n, mut bare) = ([0; 6], 0);
     let mut rooms = 0;
+    if !gem_asked::all("shares of 200 seeds, and only told") { return; }
     for seed in 0..SEEDS {
         let mut w = World::new(seed, Delver::ALL[0]);
         rooms += w.floor.rooms.iter().filter(|r| r.dist <= FEW).count();
@@ -47,7 +48,8 @@ fn what_the_first_rooms_have() {
 #[test]
 fn a_dead_mans_plates_are_near_the_way_in_and_block_nothing() {
     let mut none = 0;
-    for seed in 0..SEEDS {
+    // Every twentieth is also put on.
+    for (k, seed) in gem_asked::seeds(SEEDS).enumerate() {
         let w = World::new(seed, Delver::ALL[0]);
         w.audit().unwrap_or_else(|e| panic!("seed {seed}: {e}"));
         let suits: Vec<&lost::Lost> = w.lost.iter().filter(|l| l.suit.is_some()).collect();
@@ -61,7 +63,7 @@ fn a_dead_mans_plates_are_near_the_way_in_and_block_nothing() {
         let b = again.lost.iter().find(|l| l.suit.is_some()).unwrap();
         assert_eq!((b.at.0, b.at.1, b.body.worn), (l.at.0, l.at.1, l.body.worn));
         // It can be put on, and stops a blow.
-        if seed % 20 == 0 {
+        if if gem_asked::full() { seed % 20 == 0 } else { k % 5 == 0 } {
             let mut w = w;
             for _ in 0..240 { w.step(&Input::default()); }
             assert_eq!(w.phase, Phase::Play);
@@ -73,21 +75,21 @@ fn a_dead_mans_plates_are_near_the_way_in_and_block_nothing() {
         }
     }
     println!("{none} of {SEEDS} seeds have no armour near the way in");
-    assert!(none * 20 <= SEEDS, "{none}");
+    if gem_asked::all("a share of 200 seeds") { assert!(none * 20 <= SEEDS, "{none}"); }
 }
 /// Further down, and the second time round, it is as it always was.
 #[test]
-fn nothing_is_put_down_further_in() { for seed in 0..20 { assert!(World::lab_on(Floor::generate(seed, 2, Options::default())).lost.iter().all(|l| l.suit.is_none())); } }
+fn nothing_is_put_down_further_in() { for seed in gem_asked::seeds(20) { assert!(World::lab_on(Floor::generate(seed, 2, Options::default())).lost.iter().all(|l| l.suit.is_none())); } }
 
 /// Most rooms with a writing have something to say of themselves, and it stands to reason: the same room says the same thing.
 #[test]
 fn walls_speak_of_their_own_rooms() {
     let (mut own, mut all, mut heard) = (0, 0, std::collections::BTreeMap::new());
-    for seed in 0..60 { for depth in 1..=3 {
+    for seed in gem_asked::seeds(60) { for depth in 1..=3 {
         let w = World::lab_on(Floor::generate(seed, depth, Options::default()));
         for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Writing) {
-            let says = w.scrawl(t.room, t.n.max(0) as usize);
-            assert_eq!(says, w.scrawl(t.room, t.n.max(0) as usize));
+            let says = w.scrawl(t.id);
+            assert_eq!(says, w.scrawl(t.id));
             assert!(says.len() < 170, "{says}");
             all += 1;
             if !data::WRITINGS.contains(&says.as_str()) { own += 1; *heard.entry(says).or_insert(0) += 1; }
@@ -95,5 +97,41 @@ fn walls_speak_of_their_own_rooms() {
     } }
     println!("{own} of {all} writings speak of their room, {} different lines", heard.len());
     for (l, n) in heard.iter().take(12) { println!("{n:>4}  {l}"); }
-    assert!(own * 5 > all && own < all && heard.len() >= 6, "{own} of {all}, {}", heard.len());
+    if gem_asked::all("how many there are of all the seeds") { assert!(own * 5 > all && own < all && heard.len() >= 6, "{own} of {all}, {}", heard.len()); }
+}
+
+/// On every wall there is something new until all of it has been read: the old lines by floor and in their order, and then it begins
+/// again. A wall that has been read stays as it was, and what was read is still known in another dive.
+#[test]
+fn nothing_is_read_twice_before_everything_was_read_once() {
+    use gem_core::home::Home;
+    let mut home = Home::default();
+    let (mut heard, mut old) = (vec![], vec![]);
+    'dives: for seed in 0..400u32 { for depth in 1..=3 {
+        let mut w = World::lab_on(Floor::generate(seed, depth, Options::default()));
+        // Nobody is about who would mind.
+        w.mobs.clear();
+        w.home = Home::from_text(&home.to_text());
+        for i in (0..w.floor.things.len()).filter(|i| w.floor.things[*i].kind == ThingKind::Writing).collect::<Vec<_>>() {
+            let had = w.home.read.lines.count_ones();
+            let says = w.scrawl(i);
+            w.lab_use(i);
+            assert_eq!(w.scrawl(i), says, "the wall has changed its mind");
+            assert!(w.notice.contains(&says));
+            if had == data::WRITINGS.len() as u32 && w.home.read.lines.count_ones() == 1 { break 'dives; }
+            assert!(!heard.contains(&says), "twice, and only {had} of the old ones read: {says}");
+            if let Some(k) = data::WRITINGS.iter().position(|l| *l == says) { old.push((depth, k)); }
+            heard.push(says);
+        }
+        home = w.home.clone();
+    } }
+    assert_eq!(old.len(), data::WRITINGS.len(), "{} read", heard.len());
+    // Each floor in its order, for as long as it has any of its own.
+    for d in 0..3 {
+        let own = |k: usize| data::WRITTEN.iter().rposition(|f| *f <= k) == Some(d);
+        let mine: Vec<usize> = old.iter().filter(|o| o.0 == d as u32 + 1).map(|o| o.1).collect();
+        let first = mine.iter().take_while(|k| own(**k)).count();
+        assert!(mine[..first].windows(2).all(|k| k[0] < k[1]) && first > 2, "floor {}: {mine:?}", d + 1);
+    }
+    println!("{} lines before one came again, {} of them old", heard.len(), old.len());
 }

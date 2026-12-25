@@ -78,7 +78,7 @@ fn the_last_life_is_spared_a_while() {
 #[test]
 fn nobody_is_followed_into_the_shop() {
     let mut met = 0;
-    for seed in 0..12 {
+    for seed in gem_asked::seeds(12) {
         let mut w = World::new(seed * 7919 + 5, Delver::ALL[0]);
         let Some(shop) = w.floor.rooms.iter().find(|r| r.kind == RoomKind::Shop).map(|r| r.id) else { continue };
         let f = &w.floor;
@@ -100,7 +100,7 @@ fn nobody_is_followed_into_the_shop() {
         }
         met += 1;
     }
-    assert!(met >= 6, "only {met} shops looked at");
+    if gem_asked::all("how many there are of all the seeds") { assert!(met >= 6, "only {met} shops looked at"); }
 }
 
 /// Neither when they come up to somebody, nor when somebody walks into them.

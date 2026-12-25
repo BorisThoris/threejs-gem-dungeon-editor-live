@@ -18,9 +18,12 @@ renderer, sound and interface read the `World`; only the simulation writes it.
 
 Working with it:
 
-- `cargo test --workspace --release` runs everything that needs no graphics card. Playthroughs in
-  `crates/core/tests/playthrough.rs` have a bot finish whole runs through the same inputs a person has: if a rule change
-  makes the dungeon impossible, that is where it shows.
+- Read [the testing rules](docs/TESTING.md) before writing a test. Start with `npm run test:changed -- --dry`
+  or a single `npm run test:case -- <target> <case>`. `npm test` asks five named questions. Report held,
+  deferred and filtered cases separately. Only the merge lane runs the group and manual release suites.
+- Use `gem_asked::seeds` for independent laws, `all` for whole populations, `clock` for timings and `map`
+  for bounded workers. Never add an independent worker pool to an integration test. Run `npm run test:policy`
+  after changing the framework. Keep assertions, known regression seeds and release populations intact.
 - To look at a change, never open a window. `cargo run -p gem_dungeon --release --example capture -- shot out.png --seed 7
   --at 20` draws the real game headless; `film` and `bench` are beside it. It refuses to run on a software renderer.
 - `cargo run -p gem_core --release --example trace SEED` prints what happens in a run and the floor it happened on.
@@ -31,6 +34,14 @@ Working with it:
 - Do not commit captures. Bulky output goes to `D:\agent-work\gem-dungeon\`.
 
 When fixing a bug, add the smallest check that would have caught it, and prefer an invariant to a picture.
+
+## Consecutive Ether builds
+
+Read [the build rules](docs/BUILDS.md). In the VM use `npm run build:preview -- gem_core` for repeated
+editor checks or `npm run build:package -- gem_core` to compile. Substitute the affected package.
+Use `scripts/ether-build exec cargo` for targeted native commands in place of bare Cargo builds.
+Keep the shared queue, isolated targets and the incremental release profile. Exit 75 means replan.
+Run `npm run build:policy` after changing build tooling. Keep verification manual.
 
 ## Skills
 

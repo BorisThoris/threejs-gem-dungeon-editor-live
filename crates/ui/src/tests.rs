@@ -213,8 +213,8 @@ fn a_bound_key_trades_places() {
 fn how_fine_the_picture_is_can_be_chosen_with_anything() {
     use stage::*;
     let (atlas, _) = stage::atlas();
-    for (device, row, of) in [Device::Keyboard, Device::Pad, Device::Touch].into_iter().flat_map(|d| [(d, "Picture", (|s| &mut s.quality) as fn(&mut Settings) -> &mut u32), (d, "Sharpness", |s| &mut s.sharp)]) {
-        let last = if row == "Picture" { QUALITY.len() } else { SHARP.len() } as u32 - 1;
+    for (device, row, of) in [Device::Keyboard, Device::Pad, Device::Touch].into_iter().flat_map(|d| [(d, "Picture", (|s| &mut s.quality) as fn(&mut Settings) -> &mut u32), (d, "Sharpness", |s| &mut s.sharp), (d, "Prefer", |s| &mut s.prefer), (d, "Frame rate", |s| &mut s.rate)]) {
+        let last = match row { "Picture" => QUALITY.len(), "Prefer" => PREFER.len(), "Frame rate" => RATE.len(), _ => SHARP.len() } as u32 - 1;
         let mut sc = scene("options");
         let (mut ui, mut out, mut s) = (Ui::new(&atlas), UiFrame::default(), sc.settings.clone());
         // The way to this page is written for keys; for fingers the title stands two and two.
@@ -374,6 +374,7 @@ fn fingers_find_their_buttons_and_only_in_play() {
 }
 #[test]
 fn a_frame_is_cheap() {
+    if !gem_asked::clock() { return; }
     let (atlas, _) = stage::atlas();
     let mut worst: (f32, &str) = (0., "");
     let mut scenes = stage::scenes();
@@ -707,6 +708,73 @@ fn the_table_at_the_anvil_asks_for_what_was_chosen() {
     }
 }
 
+/// Without a board and without strangers the page is as it was, and with both everything on it has room.
+#[test]
+fn who_goes_down_has_room_for_today_and_for_others() {
+    let (atlas, _) = stage::atlas();
+    for (w, h) in [(640., 360.), (640., 400.), (480., 270.)] { for (boards, others) in [(false, false), (true, false), (true, true)] {
+        let mut sc = stage::scenes().into_iter().find(|s| s.name.starts_with("choose")).unwrap();
+        let mut ui = Ui::new(&atlas);
+        ui.boards = boards;
+        if others { ui.guests = vec![Guest { name: "a wick".into(), room: false, taken: Taken::Yes }]; }
+        let mut out = UiFrame::default();
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        ui.log = Log::default();
+        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+        let has = |t: &str| ui.log.lines.iter().any(|l| l.2.contains(t));
+        assert_eq!((has("Today"), has("By others")), (boards, others));
+        let bad = faults(sc.name, w, h, &ui.log, &out);
+        assert!(bad.is_empty(), "{w}x{h}: {bad:?}");
+    } }
+}
+/// Every prompt shows the pad in hand, and never a key: all screens are drawn with each kind of pad and what is written is looked at.
+#[test]
+fn with_a_pad_in_hand_nothing_asks_for_a_key() {
+    let (atlas, _) = stage::atlas();
+    // As the interface comes out on a Deck.
+    let (w, h) = (640., 400.);
+    for kind in PadKind::ALL { for mut sc in stage::scenes() {
+        sc.device = Device::Pad;
+        let mut ui = Ui::new(&atlas);
+        ui.pad = kind;
+        let mut out = UiFrame::default();
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        if sc.name.starts_with("options") || sc.name.starts_with("inspect") || sc.name.starts_with("bench") { continue; } // Where keys are bound, and the tools that only a key opens.
+        ui.log = Log::default();
+        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+        for (_, _, s) in &ui.log.lines { assert!(!s.split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "Esc" | "Enter" | "Tab" | "Space" | "Shift" | "WASD" | "key" | "mouse" | "click")) || s.contains("key") && !s.to_lowercase().contains("press"), "{} on {kind:?}: {s}", sc.name); }
+        let bad = faults(sc.name, w, h, &ui.log, &out);
+        assert!(bad.is_empty(), "{kind:?}: {bad:?}");
+    } }
+}
+#[test]
+fn a_button_is_called_what_is_written_on_it() {
+    use PadButton::*;
+    let row = |k: PadKind| [A, B, X, Y, Lb, Rt].map(|b| k.label(b).unwrap_or("-"));
+    assert_eq!(PadKind::ALL.map(row), [["A", "B", "X", "Y", "LB", "RT"], ["-", "-", "-", "-", "L1", "R2"], ["B", "A", "Y", "X", "L", "ZR"], ["A", "B", "X", "Y", "L1", "R2"]]);
+    assert_eq!([(Some(0x054c), "Wireless Controller"), (Some(0x057e), ""), (Some(0x045e), "Xbox"), (None, "Sony DualSense"), (Some(0x28de), "Steam Deck")].map(|(v, n)| PadKind::of(v, n)), [PadKind::Sony, PadKind::Nintendo, PadKind::Xbox, PadKind::Sony, PadKind::Deck]);
+}
+/// Asked once when the title comes up, and again by whoever would go on; put off, nothing is chosen.
+#[test]
+fn of_two_runs_one_is_picked_or_none() {
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("title");
+    for (w, h) in SIZES { for (press, want) in [(stage::ok(), Some(true)), (stage::right(), Some(false)), (Press { back: true, ..Press::default() }, None)] {
+        let mut ui = Ui::new(&atlas);
+        ui.ask_which(Some([run_line(Some(&World::new(1, Delver::ALL[0]))), run_line(None)]));
+        let mut out = UiFrame::default();
+        let mut s = sc.settings.clone();
+        sc.device = Device::Keyboard;
+        let mut go = |ui: &mut Ui, press: Press| ui.frame(&Ctx { press, ..ctx(&sc, w, h) }, &mut s, &mut out);
+        for _ in 0..3 { go(&mut ui, Press::default()); }
+        let mut acts = go(&mut ui, press);
+        if want == Some(false) { acts = go(&mut ui, stage::ok()); }
+        assert_eq!(acts.iter().find_map(|a| if let Action::Which { here } = a { Some(*here) } else { None }), want);
+        for _ in 0..3 { go(&mut ui, Press::default()); }
+        assert_eq!((ui.top() == crate::ui::Screen::Title, ui.two.is_some()), (true, want.is_none()));
+    } }
+}
+
 /// Over a lit brazier with a bare blade there is more than one thing to do, and the prompt says so before anybody puts the fire
 /// out by mistake. With an edge bound there is only one, and the prompt names it.
 #[test]
@@ -735,4 +803,36 @@ fn the_prompt_says_when_there_is_a_choice() {
             assert!(bad.is_empty(), "{}", bad.join("\n"));
         } }
     }
+}
+
+/// Over an open satchel what Use would do is said low, out of the way of what one chooses between: the thing in one line, and what
+/// is given for it in another.
+#[test]
+fn an_open_satchel_is_not_covered_by_the_prompt() {
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("satchel_use");
+    (sc.paused, sc.script) = (false, vec![]);
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py) = (7.5, 7.5, 7.5, 7.5);
+    (p.items, p.gaps, p.slots) = (vec![Item::Bomb, Item::Snare, Item::Rattle, Item::Bomb, Item::Mapping, Item::Mapping, Item::Mapping, Item::Mapping, Item::Mapping], 0, 16);
+    w.step(&Input { aim: Some(0.), bag: true, ..Default::default() });
+    let k = w.floor.things.iter().find(|t| !t.gone && t.kind == map::ThingKind::Drop && t.n == Item::Mapping as i32).expect("one in it").id;
+    let (_, m, _) = w.goods_lie(k).unwrap();
+    let (dx, dy) = (m.0 - 7.5, m.1 - 7.5);
+    w.step(&Input { aim: Some(dy.atan2(dx)), pitch: ((m.2 - 1.35) / dx.hypot(dy)).atan(), ..Default::default() });
+    let said = w.prompt.clone().expect("something to take");
+    let (first, more) = said.text.split_once('\n').expect("and what for");
+    assert!(first.starts_with("Take the scroll ") && more.starts_with("for the ") && w.satchel_asks(), "{}", said.text);
+    sc.world = Some(w);
+    for (sw, sh) in SIZES { for device in [Device::Keyboard, Device::Pad, Device::Touch] {
+        sc.device = device;
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        ui.frame(&ctx(&sc, sw, sh), &mut sc.settings.clone(), &mut out);
+        let line = |t: &str| ui.log.lines.iter().find(|l| l.2 == t).unwrap_or_else(|| panic!("{sw}x{sh} {device:?}: no line of its own for {t}"));
+        assert!(line(first).0.y > sh * 0.62 && line(more).0.y > line(first).0.y, "{sw}x{sh} {device:?}");
+        let bad = faults("the satchel's prompt", sw, sh, &ui.log, &out);
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    } }
 }

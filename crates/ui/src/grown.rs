@@ -9,7 +9,7 @@ const RESTS: f32 = 90.;
 const NAMES: usize = 3;
 
 #[derive(Default)]
-pub struct Grown { had: Option<[usize; 8]>, on: Vec<Topic>, since: f32, rest: f32 }
+pub struct Grown { had: Option<[usize; 9]>, on: Vec<Topic>, since: f32, rest: f32 }
 impl Grown {
     /// What is new is at the end of each list. Where a thing was found is on its page, but nobody needs telling.
     pub fn watch(&mut self, l: &Learnt, dt: f32) {
@@ -19,7 +19,7 @@ impl Grown {
         let had = self.had.replace(now);
         let Some(had) = had.filter(|h| *h != now && h.iter().zip(&now).all(|(a, b)| a <= b)) else { return };
         let new = l.stuffs[had[0]..].iter().map(|s| Topic::Stuff(*s)).chain(l.did[had[2]..].iter().map(|d| Topic::Stuff(d.0)))
-            .chain(l.beasts[had[4]..].iter().map(|b| Topic::Beast(b.0))).chain(l.lost[had[5]..].iter().map(|b| Topic::Beast(b.0))).chain(l.ate[had[6]..].iter().map(|a| Topic::Beast(a.0)));
+            .chain(l.beasts[had[4]..].iter().map(|b| Topic::Beast(b.0))).chain(l.lost[had[5]..].iter().map(|b| Topic::Beast(b.0))).chain(l.ate[had[6]..].iter().map(|a| Topic::Beast(a.0))).chain(l.gods[had[8]..].iter().map(|g| Topic::God(*g)));
         for t in new {
             if self.on.is_empty() { self.since = 0.; }
             if !self.on.contains(&t) { self.on.push(t); }

@@ -35,8 +35,8 @@ fn frost_makes_ice_of_puddles_and_of_the_shore_and_the_thaw_takes_it_back() {
     run(&mut w, 40.);
     w.sky.fix(Some(Weather { rain: 0., snow: 1., warm: -8., ..RAIN }));
     run(&mut w, 100.);
-    let ice = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Ice).count();
-    let skin = w.pools.cells.iter().filter(|c| { let p = w.pools.spot(c.at); w.floor.tile(p.0, p.1) == gem_core::map::Tile::Water }).count();
+    let ice = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Ice).count() + w.lake.cells(w.floor.w).count();
+    let skin = w.lake.cells(w.floor.w).count();
     assert!(ice(&w) > 200 && skin > 60 && w.sky.lying > 0.9, "{} ice, {skin} of it on the pond, snow {}", ice(&w), w.sky.lying);
     w.sky.fix(Some(FAIR));
     run(&mut w, 240.);
@@ -45,7 +45,7 @@ fn frost_makes_ice_of_puddles_and_of_the_shore_and_the_thaw_takes_it_back() {
 #[test]
 fn fire_goes_with_the_wind() {
     let mut down = 0;
-    for seed in 0..24 {
+    for seed in gem_asked::seeds(24) {
         let mut w = World::lab_glade(seed, Weather { wind: 6., ..FAIR });
         (w.player.x, w.player.y) = (38., 38.);
         for y in 0..5 { for x in 0..5 { w.lab_pour(Stuff::Oil, 18.5 + x as f32, 23.5 + y as f32); } }
@@ -54,7 +54,7 @@ fn fire_goes_with_the_wind() {
         let b = w.sky.blows;
         down += w.fires.iter().map(|f| { let d = (f.x as f32 + 0.5 - 20.5) * b.0 + (f.y as f32 + 0.5 - 25.5) * b.1; if d > 0.4 { 1 } else if d < -0.4 { -1 } else { 0 } }).sum::<i32>();
     }
-    assert!(down > 10, "{down}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(down > 10, "{down}"); }
 }
 #[test]
 fn lightning_runs_through_the_wet_and_spares_whoever_had_no_warning() {
@@ -99,7 +99,7 @@ fn the_same_weather_twice() {
 /// What was hidden and told on the floor before is not looked for in the open.
 #[test]
 fn whoever_comes_up_from_any_floor_leaves_its_secrets_there() {
-    for seed in 0..12 {
+    for seed in gem_asked::seeds(12) {
         // It begins on the first floor, and goes up from there.
         run(&mut World::lab_glade(seed, FAIR), 1.);
     }

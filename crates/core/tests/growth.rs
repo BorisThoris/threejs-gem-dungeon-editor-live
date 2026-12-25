@@ -10,7 +10,7 @@ fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives =
 fn cells(w: &World, s: Stuff) -> usize { w.growth.cells.iter().filter(|c| c.stuff == s).count() }
 fn thick(w: &World) -> f32 { w.growth.cells.iter().map(|c| c.deep).sum() }
 fn saw(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
-fn floors() -> impl Iterator<Item = World> { (0..60u32).flat_map(|s| (1..=3).map(move |d| World::lab_on(Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Options::default())))) }
+fn floors() -> impl Iterator<Item = World> { gem_asked::seeds(60).flat_map(|s| (1..=3).map(move |d| World::lab_on(Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Options::default())))) }
 
 #[test]
 fn it_goes_where_it_is_fed_and_no_further() {
@@ -141,7 +141,8 @@ fn a_floor_begins_with_so_much_and_a_crack_behind_it_can_be_found() {
         }
     }
     println!("{green} floors green, {hidden} cracks hidden and {found} found, {caps} caps");
-    assert!(green > 60 && hidden > 8 && found == hidden && caps > 40);
+    assert_eq!(found, hidden);
+    if gem_asked::all("how many there are of all the seeds") { assert!(green > 60 && hidden > 8 && found == hidden && caps > 40); }
 }
 
 #[test]

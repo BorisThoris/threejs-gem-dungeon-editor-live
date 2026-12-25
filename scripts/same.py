@@ -22,7 +22,9 @@ STABLE = {'sort_unstable_by': 'sort_by', 'sort_unstable_by_key': 'sort_by_key'}
 ALL = {**NAMES, **ALIKE, **STABLE}
 # Nobody has needed these yet. Whoever does writes them in same.rs first and adds a word above.
 MISSING = ['exp2', 'exp_m1', 'ln_1p', 'log', 'log10', 'sinh', 'cosh', 'tanh', 'asinh', 'acosh', 'atanh', 'mul_add', 'gamma', 'ln_gamma']
-CALL = re.compile(r'(?:(?<=\.)|(?<=f32::)|(?<=f64::))(' + '|'.join([*ALL, *MISSING]) + r')\b(?!\s*:)')
+# These ask what time it is, how many cores there are, how wide a number is: nothing a rule may know.
+ASKS = re.compile(r'\b(?:Instant|SystemTime|RandomState|available_parallelism|(?:to|from)_ne_bytes)\b')
+CALL = re.compile(r'(?:(?<=\.)|(?<=f32::)|(?<=f64::)|(?<=f32>::)|(?<=f64>::))(' + '|'.join([*ALL, *MISSING]) + r')\b(?!\s*:)')
 # The tests at the end of a file.
 TESTS = re.compile(r'^#\[cfg\(test\)\]\s*mod \w+ \{\n(?=( +))', re.M)
 # A comment, a string or a character, whichever begins first.
@@ -88,6 +90,7 @@ def changed(text, path):
         if '.then' not in m.group(): lacks.append('select_nth_unstable_by, without a second key for equals')
     # A test may count with one: nothing of it gets into a world.
     if re.search(r'\bHash(?:Map|Set)\b', TESTS.split(code)[0]): lacks.append('HashMap out of a list of names: give it a `use` of its own')
+    for m in ASKS.finditer(TESTS.split(code)[0]): lacks.append(m.group())
     return out, n, lacks
 
 root = pathlib.Path(__file__).resolve().parent.parent

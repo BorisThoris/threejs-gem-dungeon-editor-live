@@ -3,7 +3,7 @@
 
 use crate::dsp::{Pass::*, exp2};
 use crate::patches::Kit;
-use crate::shower::{Shower, S, rain};
+use crate::shower::{Shower, S, breaks, rain};
 use crate::touch::{self, State, Touch, body};
 use crate::voice::{Src::*, T, Tone};
 use gem_matter::breaks::Breaks;
@@ -38,21 +38,21 @@ pub fn lid(k: &mut Kit, t: Touch) {
 
 /// A blow lands on a body: what it is of, or what is worn over it, by what struck it. `force` is its energy, 0 to 1.
 pub fn blow(k: &mut Kit, t: Touch, run: u32) {
-    let (on, by) = (t.on.ring(), t.by.ring());
+    let (on, by) = (touch::as_is(t), t.by.ring());
     let g = (0.3 + 0.7 * t.force) / (1. + 0.12 * run.min(8) as f32).sqrt();
     // The weight behind it.
     k.t(Tone { f: 230. - 70. * t.force, to: 78. - 30. * t.force, slide: 0.03 + 0.03 * t.force, d: 0.08 + 0.18 * t.force, amp: (0.62 - 0.25 * on.hard) * g, loose: 0.05, ..T });
     let soft = 1. - on.hard;
     if soft > 0.7 {
         // What is soft smacks, and is wet if it holds much.
-        k.t(Tone { src: Noise, pass: Some(Low), c: 455. + 715. * by.hard + 2080. * on.hard, cto: 208. + 364. * on.hard, ct: 0.05, a: 0.001, d: 0.05 + 0.09 * soft, amp: g * (0.25 + 0.5 * soft), drive: 0.4, loose: 0.1, ..T });
+        k.t(Tone { src: Noise, pass: Some(Low), c: 320. + 500. * by.hard + 1450. * on.hard, cto: 146. + 255. * on.hard, ct: 0.05, a: 0.001, d: 0.05 + 0.09 * soft, amp: g * (0.35 + 0.65 * soft), drive: 0.4, loose: 0.1, ..T });
         rain(k, Shower { rate: 90., end: 20., secs: 0.08 + 0.1 * t.force, lo: 190., hi: 1100., ring: 0.03, up: 0.5, ..S }, 0.4 * g, 0.012, 0.);
     } else {
         // The crack of what is hard has the colour of its own pitch.
         k.t(Tone { src: Noise, pass: Some(Band), c: on.pitch * 3.2, cto: on.pitch * 1.6, ct: 0.04, q: 1.1, a: 0.0008, d: 0.03 + 0.35 * on.decay.min(0.15), amp: 0.7 * g, drive: 0.3, loose: 0.1, ..T });
         // And it loses a little, by the way it breaks.
         let chips = Shower { lo: on.pitch * 1.8, hi: (on.pitch * 9.).min(9000.), ..S };
-        let (chips, amp) = match t.on.breaks() {
+        let (chips, amp) = match breaks(t) {
             Breaks::Splinters => (Shower { rate: 60., end: 14., secs: 0.16 + 0.2 * t.force, ring: 0.028, ..chips }, 1.),
             Breaks::Blocks => (Shower { rate: 170., end: 30., secs: 0.07 + 0.12 * t.force, ring: 0.01, ratio: 1.47, second: 0.7, ..chips }, 0.9),
             Breaks::Shatters => (Shower { rate: 120., end: 10., secs: 0.12 + 0.25 * t.force, ring: 0.05 + 0.1 * on.decay, ratio: 2.32, ..chips }, 0.6),

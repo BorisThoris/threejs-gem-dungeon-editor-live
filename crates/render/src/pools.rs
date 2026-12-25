@@ -29,10 +29,14 @@ const DEPTHS: f32 = 12.;
 const WET: f32 = 15.;
 /// Seconds between looks at how deep things are, while no cell comes or goes.
 const LOOK: f32 = 0.25;
-/// The same for snow, which is slow and lies everywhere at once.
+/// The same for snow and leaves, which are slow and lie everywhere at once, and how long one look at all of them takes: some rows in
+/// each frame, for there are very many cells.
 const SNOW_LOOK: f32 = 1.;
+const PASS: f32 = 0.25;
 /// How long a charge can be seen running through the wet.
 pub const ARC: f32 = 0.32;
+/// How much of what a pool of ice can be a tile's thickness of it looks like.
+const CLEAR: f32 = 2.;
 /// Light of its own from which a pool lights the room too, 0 to 255.
 const SHINES: u8 = 128;
 
@@ -51,8 +55,9 @@ pub struct Pools {
     card: Vec<[u8; 4]>, now: Vec<[u8; 4]>, wet: Vec<u32>, was: Vec<u32>,
     /// Cells at the foot of walls that stand in wet ground, and what is written of that. Once for a floor.
     feet: Vec<(u32, u8)>,
-    /// Seconds until the snow is looked at again, what it was then, and whether every cell has to be gone through for it.
-    thaw: f32, flakes: u32, snows: bool, /// Whether snow or its melt may be in any cell of the card.
+    /// Seconds until the snow is looked at again, what it was then, and which rows the look that is under way has still to go through.
+    thaw: f32, flakes: u32, rows: std::ops::Range<usize>, /// Whether any lay while it went on.
+    lay: bool, /// Whether snow or its melt may be in any cell of the card.
     pub lies: bool, /// What has to be sent.
     new: Vec<Patch>,
     /// What came off the walls, where nothing else lies, and how wet the feet of walls are; which cells have some, those that have to be looked at again for it, and which tiles it is on.
@@ -76,26 +81,36 @@ impl Pools {
     /// Brings `card` up to the world, and says which parts of it are not what they were.
     fn follow(&mut self, world: Option<&World>, dt: f32) -> Option<&[Patch]> {
         self.new.clear();
-        let (rev, floor) = (world.map_or(0, |w| w.pools.rev.wrapping_add(w.growth.rev)), world.map(|w| w.floor.which()));
+        let (rev, floor) = (world.map_or(0, |w| w.pools.rev.wrapping_add(w.growth.rev).wrapping_add(w.lake.rev)), world.map(|w| w.floor.which()));
         self.wait -= dt;
         let over = !self.struck.is_empty() && self.since > ARC;
         if over { self.struck.clear(); self.sparks.clear(); }
         let same = (rev, floor) == (self.rev, self.floor) && self.gone.is_empty();
         self.thaw -= dt;
         let flakes = world.map_or(0, |w| w.snow.rev.wrapping_add(w.litter.rev));
-        self.snows = floor != self.floor || flakes != self.flakes && self.thaw <= 0.;
-        if self.snows { (self.flakes, self.thaw) = (flakes, SNOW_LOOK); }
+        let (other, high) = (floor != self.floor, high(world));
+        let lies = world.is_some_and(|w| w.snow.lies());
+        if self.rows.is_empty() && flakes != self.flakes && self.thaw <= 0. { (self.flakes, self.thaw, self.rows, self.lay) = (flakes, SNOW_LOOK, 0..high, false); }
+        // Another floor is looked at whole, and at once.
+        if other { (self.flakes, self.thaw, self.rows, self.lay) = (flakes, SNOW_LOOK, 0..0, lies); }
+        self.lay |= lies;
+        let from = self.rows.start;
+        let to = self.rows.end.min(from + (high as f32 * dt / PASS).ceil() as usize);
+        let ends = other || from < to && to == self.rows.end;
         // The card has the last of it a moment longer than the world.
-        self.lies = world.is_some_and(|w| w.snow.lies()) || self.lies && !self.snows;
-        if same && !over && !self.snows && (self.wait > 0. || self.wet.is_empty() && world.is_none_or(|w| w.traces.cells.is_empty())) { return None; }
-        if floor != self.floor {
-            self.base.resize(WIDE * WIDE, [0; 4]);
-            let new = world.map_or(vec![], |w| feet(&w.floor));
-            for (i, _) in std::mem::replace(&mut self.feet, new) { self.base[i as usize][2] = 0; self.gone.push(i); }
-            for (i, k) in &self.feet { let own = &mut self.base[*i as usize][2]; *own = (*own).max(*k); self.gone.push(*i); }
+        self.lies = lies || self.lies && !(ends && !self.lay);
+        self.rows.start = to;
+        if !same || over || self.wait <= 0. && !(self.wet.is_empty() && world.is_none_or(|w| w.traces.cells.is_empty())) {
+            if other {
+                self.base.resize(WIDE * WIDE, [0; 4]);
+                let new = world.map_or(vec![], |w| feet(&w.floor));
+                for (i, _) in std::mem::replace(&mut self.feet, new) { self.base[i as usize][2] = 0; self.gone.push(i); }
+                for (i, k) in &self.feet { let own = &mut self.base[*i as usize][2]; *own = (*own).max(*k); self.gone.push(*i); }
+            }
+            (self.rev, self.floor, self.wait) = (rev, floor, LOOK);
+            self.write(world, other);
         }
-        (self.rev, self.floor, self.wait) = (rev, floor, LOOK);
-        self.write(world);
+        if other { self.rows_look(world, 0..WIDE, WIDE); } else if from < to { self.rows_look(world, from..to, WIDE.min(world.map_or(0, |w| w.snow.w as usize))); }
         (!self.new.is_empty()).then_some(&self.new)
     }
 
@@ -138,7 +153,8 @@ impl Pools {
         self.gone.extend(&self.under);
     }
 
-    fn write(&mut self, world: Option<&World>) {
+    /// Puts down what lies there, but for snow and leaves. `whole`: all of the card is looked at after this.
+    fn write(&mut self, world: Option<&World>, whole: bool) {
         for of in [&mut self.card, &mut self.now, &mut self.base] { of.resize(WIDE * WIDE, [0; 4]); }
         std::mem::swap(&mut self.was, &mut self.wet);
         self.was.append(&mut self.gone);
@@ -170,6 +186,12 @@ impl Pools {
                     if let Some(i) = place(x, y) { let [stuff, deep] = lies(c); self.now[i] = [stuff, deep, self.now[i][2], 0]; self.wet.push(i as u32); }
                 }
             }
+            // The ice of a lake is ice like any other, and what lies on it goes over it.
+            for (at, thick) in w.lake.cells(w.floor.w) {
+                let stands = Stuff::Ice.row().flow.map_or(0.1, |f| f.stands);
+                let c = Cell { at, stuff: Stuff::Ice, deep: stands * (thick * CLEAR).clamp(0.3, 1.), warm: 0., under: None, wet: 0. };
+                if let Some(i) = place(at as i32 % across, at as i32 / across) { let was = self.now[i][2]; self.now[i] = texel(&c); self.now[i][2] = over(was, self.now[i][2]); self.wet.push(i as u32); }
+            }
             for c in &w.pools.cells {
                 let (x, y) = (c.at as i32 % across, c.at as i32 / across);
                 if let Some(i) = place(x, y) { let was = self.now[i][2]; self.now[i] = texel(c); self.now[i][2] = over(was, self.now[i][2]); self.wet.push(i as u32); }
@@ -194,23 +216,25 @@ impl Pools {
             for c in &self.struck { if let Some(i) = place(*c as i32 % across, *c as i32 / across) { self.now[i][2] |= CHARGED; self.wet.push(i as u32); } }
         }
         // Snow and leaves are where nothing else lies: the byte that says how deep is free there. See `on_open`.
-        let (wide, high) = world.map_or((0, 0), |w| ((w.snow.w as usize).min(WIDE), (w.snow.h as usize).min(WIDE)));
-        let open = |x: usize, y: usize| match world { Some(w) if x < wide && y < high => { let c = y * w.snow.w as usize + x; (w.snow.cells.get(c).copied().unwrap_or_default(), w.litter.cells.get(c).copied().unwrap_or_default()) } _ => Default::default() };
-        if !self.snows {
-            let mut patch = None;
-            for i in self.was.iter().chain(&self.wet).map(|i| *i as usize) { let (x, y) = (i % WIDE, i / WIDE); let (f, l) = open(x, y); if looks(&mut self.now[i], &mut self.card[i], self.base[i], f, l) { takes_in(&mut patch, x, y); } }
-            self.new.extend(patch);
-            return;
-        }
+        if whole { return; }
+        let mut patch = None;
+        for i in self.was.iter().chain(&self.wet).map(|i| *i as usize) { let (x, y) = (i % WIDE, i / WIDE); let (f, l) = open(world, x, y); if looks(&mut self.now[i], &mut self.card[i], self.base[i], f, l) { takes_in(&mut patch, x, y); } }
+        self.new.extend(patch);
+    }
+    /// Goes through the first `across` cells of some rows for snow and leaves. Past the ground there is nothing that could change.
+    fn rows_look(&mut self, world: Option<&World>, rows: std::ops::Range<usize>, across: usize) {
+        if self.card.is_empty() { return; }
+        let (wide, high) = (world.map_or(0, |w| (w.snow.w as usize).min(WIDE)), high(world));
         let mut squares = [None; SQUARES * SQUARES];
-        // A row at a time: there are very many cells.
-        for (y, (now, card)) in self.now.chunks_exact_mut(WIDE).zip(self.card.chunks_exact_mut(WIDE)).enumerate() {
+        for y in rows {
+            let row = y * WIDE..y * WIDE + across;
+            let (now, card) = (&mut self.now[row.clone()], &mut self.card[row]);
             let lies = world.filter(|w| y < high && w.snow.cells.len() == w.litter.cells.len() && !w.snow.cells.is_empty()).map_or((&[][..], &[][..]), |w| { let row = y * w.snow.w as usize..y * w.snow.w as usize + wide; (&w.snow.cells[row.clone()], &w.litter.cells[row]) });
             let n = lies.0.len();
             let base = &self.base[y * WIDE..][..WIDE];
             let mut look = |x: usize, now: &mut [u8; 4], card: &mut [u8; 4], f: Flakes, l: Fallen| if looks(now, card, base[x], f, l) { takes_in(&mut squares[y / SQUARE * SQUARES + x / SQUARE], x, y); };
             for (x, ((now, card), (f, l))) in now[..n].iter_mut().zip(&mut card[..n]).zip(lies.0.iter().zip(lies.1)).enumerate() { look(x, now, card, *f, *l); }
-            for (x, (now, card)) in now[n..].iter_mut().zip(&mut card[n..]).enumerate() { let (f, l) = open(n + x, y); look(n + x, now, card, f, l); }
+            for (x, (now, card)) in now[n..].iter_mut().zip(&mut card[n..]).enumerate() { let (f, l) = open(world, n + x, y); look(n + x, now, card, f, l); }
         }
         self.new.extend(squares.into_iter().flatten());
     }
@@ -222,7 +246,7 @@ impl Pools {
         // Not through the ice on it, though.
         let mut runs = vec![None; (wide * high) as usize];
         for c in &w.pools.cells { runs[c.at as usize] = Some(carries(c.stuff) || c.under.is_some_and(|u| carries(u.0))); }
-        let wet = |c: i32| runs[c as usize].unwrap_or_else(|| w.watery((c % wide) as f32 / CELLS as f32 + 0.1, (c / wide) as f32 / CELLS as f32 + 0.1));
+        let wet = |c: i32| runs[c as usize].unwrap_or_else(|| w.wades((c % wide) as f32 / CELLS as f32 + 0.1, (c / wide) as f32 / CELLS as f32 + 0.1));
         let (cx, cy) = ((x * CELLS as f32) as i32, (y * CELLS as f32) as i32);
         let near = (-1..=1).flat_map(|b| (-1..=1).map(move |a| (cx + a, cy + b))).filter(|c| c.0 >= 0 && c.1 >= 0 && c.0 < wide && c.1 < high).map(|c| c.1 * wide + c.0).find(|c| wet(*c));
         let Some(first) = near else { return };
@@ -259,6 +283,14 @@ fn lies(c: &Cell) -> [u8; 2] {
     // How wet it is, if it heaps, is what is missing to the next depth.
     let wet = (gem_core::sands::full(c) * WET).round() as u8;
     [c.stuff as u8 + 1, (((c.deep / stands).max(below) * DEPTHS).ceil().clamp(1., DEPTHS) * 255. / DEPTHS) as u8 - wet]
+}
+/// Rows of the picture that have ground.
+fn high(world: Option<&World>) -> usize { world.map_or(0, |w| (w.snow.h as usize).min(WIDE)) }
+/// What snow and what leaves lie in a cell of the picture.
+fn open(world: Option<&World>, x: usize, y: usize) -> (Flakes, Fallen) {
+    let Some(w) = world.filter(|w| x < w.snow.w as usize && y < w.snow.h as usize) else { return Default::default() };
+    let c = y * w.snow.w as usize + x;
+    (w.snow.cells.get(c).copied().unwrap_or_default(), w.litter.cells.get(c).copied().unwrap_or_default())
 }
 /// What fire, cold and water have left in a cell, as `left` in the shader takes it apart: three bits of char, two of frost and
 /// two of damp. The top bit is `CHARGED`.
@@ -573,6 +605,28 @@ mod tests {
         assert!(p.card.iter().any(|t| t[0] > 0) && p.card.iter().all(|t| t[0] > 0 || t[1] == 0), "the pool, and no leaf yet");
         let new = p.follow(Some(&w), 2.).unwrap();
         assert!(new.len() == 2 && new.iter().all(|n| (n.2 - n.0, n.3 - n.1) == (1, 1)), "{new:?}");
+    }
+
+    /// All the ground is gone through a few rows at a time, and what came down while that went on is there after the next time.
+    #[test]
+    fn snow_reaches_the_card_a_few_rows_a_frame() {
+        let (mut w, mut p) = (World::lab_glade(3, gem_core::sky::Weather { warm: -4., ..Default::default() }), Pools::default());
+        p.follow(Some(&w), 1.);
+        let (high, dt) = (high(Some(&w)), 1. / 144.);
+        w.lab_snow(0., 0.3, 0.3);
+        let (mut frames, mut most, mut lay) = (0, 0, 0);
+        for k in 0..340 {
+            let was = p.rows.clone();
+            // More of it in the middle of the first look.
+            if frames == 20 && lay == 0 { lay = k; w.lab_snow(0., 0.9, 0.9); }
+            p.follow(Some(&w), dt);
+            let n = if p.rows.start >= was.start && was.end > 0 { p.rows.start - was.start } else { p.rows.start };
+            if n > 0 { (frames, most) = (frames + 1, most.max(n)); }
+        }
+        assert!(lay > 0 && frames >= 60 && most <= high / 30, "{frames} frames had a share, at most {most} of {high} rows");
+        let mut new = Pools::default();
+        new.follow(Some(&w), 1.);
+        assert!(p.card == new.card && new.card.iter().any(|t| t[1] > 0));
     }
 
     #[test]

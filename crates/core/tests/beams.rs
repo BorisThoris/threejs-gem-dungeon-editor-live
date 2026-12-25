@@ -6,7 +6,7 @@ use gem_core::paving::{TILE, Way};
 use gem_matter::Stuff;
 
 fn rooms(way: Way) -> Vec<(Floor, Beams)> {
-    (0..60).flat_map(|s| { let f = Floor::generate(s, s % 3 + 1, Options::default()); (0..f.rooms.len()).filter(|r| f.roof_way(*r) == way).map(|r| Beams::of(&f, r)).filter(|b| !b.spars.is_empty()).map(|b| (f.clone(), b)).collect::<Vec<_>>() }).collect()
+    gem_asked::seeds(60).flat_map(|s| { let f = Floor::generate(s, s % 3 + 1, Options::default()); (0..f.rooms.len()).filter(|r| f.roof_way(*r) == way).map(|r| Beams::of(&f, r)).filter(|b| !b.spars.is_empty()).map(|b| (f.clone(), b)).collect::<Vec<_>>() }).collect()
 }
 
 #[test]
@@ -14,7 +14,7 @@ fn a_roof_nobody_touched_stays_up() {
     for way in [Way::Joists, Way::Ribs, Way::Vault] {
         let all = rooms(way);
         println!("{way:?}: {} rooms, {} lengths", all.len(), all.iter().map(|b| b.1.spars.len()).sum::<usize>());
-        assert!(all.len() > 10);
+        if gem_asked::all("how many there are of all the seeds") { assert!(all.len() > 10); }
         for (_, mut b) in all { assert_eq!(b.settles(), Vec::<usize>::new()); }
     }
 }
@@ -48,7 +48,7 @@ fn a_joist_burnt_through_lets_down_its_own_slabs_and_no_others() {
         n += 1;
     } }
     println!("{n} joists");
-    assert!(n > 50);
+    if gem_asked::all("how many there are of all the seeds") { assert!(n > 50); }
 }
 #[test]
 fn without_the_beam_under_them_joists_reach_too_far() {
@@ -60,7 +60,7 @@ fn without_the_beam_under_them_joists_reach_too_far() {
         more += (c.spars.iter().filter(|s| s.gone).count() > 1) as i32;
     } }
     println!("{more} beams took joists along");
-    assert!(more > 3);
+    if gem_asked::all("how many there are of all the seeds") { assert!(more > 3); }
 }
 #[test]
 fn a_rib_without_a_wedge_is_none() {

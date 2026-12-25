@@ -57,6 +57,8 @@ pub const ROWS: &[Row] = &[
     Row { id: "smell", on: "smelt", who: "dead leads", when: "here.smells", say: &["#smell.here.smells#"], asks: "yours", ..ROW },
     Row { id: "smell_yours", on: "yours", who: "literal", when: "here.smells", say: &["Is it yours?"], asks: "nose", ..ROW },
     Row { id: "smell_nose", on: "nose", who: "leads", when: "here.smells", say: &["#nose.here.smells#"], ..ROW },
+    Row { id: "answered", on: "answered", who: "dead frets", say: &["That one came from below.", "That last one wasn't the Warden."], asks: "host", haste: 1.0, ..ROW },
+    Row { id: "host", on: "host", who: "leads", say: &["That's the Host. He's been told.", "The Host. He's particular about numbers."], ..ROW },
     Row { id: "light", on: "saw", who: "dead", when: "you.lamp you.at", say: &["Light.|By the {you.at}.", "There's a lamp.|By the {you.at}.", "It's brought a lamp."], haste: 1.0, ..ROW },
     Row { id: "dark", on: "dark", who: "dead frets", when: "!you.lamp you.at", say: &["It's put its lamp out. Perhaps it left."], asks: "dark", ..ROW },
     Row { id: "dark_look", on: "dark", who: "leads", when: "you.at", say: &["Nobody leaves.|Try behind the {you.at}.", "They always hide.|Try behind the {you.at}."], ..ROW },

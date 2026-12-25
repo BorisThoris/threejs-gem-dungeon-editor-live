@@ -1,0 +1,9 @@
+[package]
+name = "gem_asked"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "How much the tests ask: a few seeds while working, all of them before a release. Nothing of the game is in it."
+
+[lints]
+workspace = true

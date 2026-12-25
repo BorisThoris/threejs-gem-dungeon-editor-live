@@ -12,6 +12,7 @@ pub mod temper;
 pub mod breaks;
 pub mod damp;
 pub mod bars;
+pub mod blocks;
 pub mod beings;
 pub mod deep;
 mod changers;
@@ -60,7 +61,7 @@ pub mod goes;
 pub mod pendulum;
 
 pub use anatomy::{Can, able, anatomy, chills, has, wields};
-pub use anatomy::bulky;
+pub use anatomy::{bulky, gland};
 pub use bank::{Meet, meet};
 pub use space::*;
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -286,6 +287,10 @@ figures! {
     /// Parts of machines: see `machines`.
     Wallbow Sinker Line LineBend
     Lever LineTee
+    /// A brazier that nobody has put coals in.
+    Basket
+    /// Open, with its flap thrown back.
+    Satchel
     /// A length of rope under a roof, one that goes up, and a cleat with none on it.
     Rope RopeUp CleatBare RopeShort
     Chime

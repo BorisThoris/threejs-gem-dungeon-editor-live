@@ -31,7 +31,11 @@ web-time = "1.1"
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 wgpu = { version = "31", default-features = false, features = ["std", "dx12", "vulkan"] }
 pollster = "1.0"
-steamworks = { version = "0.13.1", optional = true }
+steamworks = { version = "0.13.1", optional = true, features = ["raw-bindings"] }
+
+# There is no Vulkan on a Mac.
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["std", "metal"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
@@ -46,6 +50,7 @@ web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlE
 winresource = "0.1"
 
 [dev-dependencies]
+gem_asked = { workspace = true }
 png = { workspace = true }
 
 [lints]

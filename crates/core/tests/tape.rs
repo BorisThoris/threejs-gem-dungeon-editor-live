@@ -97,7 +97,7 @@ fn what_is_done_at_the_coals_plays_back() {
     use gem_core::nav::Field;
     use gem_matter::Stuff;
     let mut done = 0;
-    for seed in 0..40 {
+    for seed in gem_asked::seeds(40) {
         let w = World::new(seed, Delver::ALL[0]);
         // A blunt blade, ether to mend it with, and stone for an edge and more.
         let dull: Vec<&str> = (0..Weapon::ALL.len()).map(|k| if k == w.player.weapon as usize { "0.5" } else { "0" }).collect();
@@ -162,7 +162,7 @@ fn a_run_begun_in_the_yard_plays_back() {
 #[test]
 fn a_run_begun_where_somebody_has_lived_plays_back() {
     use gem_core::{Deed, home::Home, house::Shown};
-    let (home, shown) = (Home::from_text("above1 folk=smith:3:1 last=lost:2:1"), Shown { stuffs: 9, deeds: vec![Deed::Escape] });
+    let (home, shown) = (Home::from_text("above1 folk=smith:3:1 last=lost:2:1"), Shown { meetings: 9, deeds: vec![Deed::Escape] });
     assert!(home != Home::default());
     let start = Start::Above { seed: 7, delver: Delver::ALL[0], open: 7 };
     let mut w = start.world_as(home.clone(), shown.clone()).unwrap();

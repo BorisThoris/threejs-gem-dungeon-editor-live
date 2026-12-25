@@ -38,7 +38,7 @@ pub fn look(n: usize, tint: &[u8]) -> Figure {
 }
 /// What a thing is made to, if it lies about loose for anybody to take.
 pub fn figure(t: &Thing, tint: &[u8]) -> Option<Figure> {
-    Some(match t.kind { ThingKind::Gem => Figure::Gem, ThingKind::Key => Figure::Key, ThingKind::Drop => look(t.n as usize, tint), ThingKind::Charges => Figure::Charges, ThingKind::Slip => Figure::Scroll, _ => return None })
+    Some(match t.kind { ThingKind::Gem => Figure::Gem, ThingKind::Key => Figure::Key, ThingKind::Drop => look(t.n as usize, tint), ThingKind::Charges => Figure::Charges, ThingKind::Slip => Figure::Scroll, ThingKind::Satchel => Figure::Satchel, _ => return None })
 }
 
 /// The side a figure comes to rest on: its middle as it was made, the turn that has that side down, and how high its middle
@@ -107,8 +107,7 @@ pub fn set_on(under: Figure, f: Figure, k: usize, many: usize, face: f32) -> (V,
 }
 /// How much of a push something made to that takes up: 1 for what is light, and less for what is heavy.
 pub(crate) fn heft_of(f: Figure) -> f32 {
-    let w: f32 = plan(f).slots.iter().map(|s| s.stuff.weighs()).sum();
-    (LIGHT / w.larger(1.)).sqrt().clamp(HEFTS.0, HEFTS.1)
+    (LIGHT / crate::shards::whole(f).larger(1.)).sqrt().clamp(HEFTS.0, HEFTS.1)
 }
 
 impl World {
@@ -117,7 +116,8 @@ impl World {
     pub fn goods_lie(&self, i: usize) -> Option<(Figure, V, R)> {
         let t = &self.floor.things[i];
         let f = figure(t, &self.lore.tint).filter(|_| !t.gone && !self.goes(i))?;
-        let (h, turn) = self.lying.iter().find(|l| l.thing == i).map_or_else(|| laid(i, f), |l| (l.h, l.turn));
+        // An open satchel that nobody has set down stands, as every other does.
+        let (h, turn) = self.lying.iter().find(|l| l.thing == i).map_or_else(|| if t.kind == ThingKind::Satchel { (side(f).mid.2, yaw(t.face)) } else { laid(i, f) }, |l| (l.h, l.turn));
         Some((f, V(t.x, t.y, h), turn))
     }
     /// Whether it is on the move.
@@ -150,9 +150,9 @@ impl World {
         self.lying.push(Lies { thing: i, turn, h: h.larger(side(f).h), perched: true });
         self.goods_go(i, v, spin);
     }
-    /// The loose ones that lie still within `r`, and how far off each is.
+    /// The loose ones that lie still within `r`, and how far off each is. An open satchel gives way to nothing: it is flat, soft and full.
     fn goods_near(&self, x: f32, y: f32, r: f32) -> Vec<(usize, f32)> {
-        self.floor.things.iter().filter(|t| !t.gone && (t.x - x).abs() < r && (t.y - y).abs() < r && figure(t, &[]).is_some()).map(|t| (t.id, (t.x - x).hypotenuse(t.y - y))).filter(|(i, d)| *d < r && !self.goes(*i)).collect()
+        self.floor.things.iter().filter(|t| !t.gone && t.kind != ThingKind::Satchel && (t.x - x).abs() < r && (t.y - y).abs() < r && figure(t, &[]).is_some()).map(|t| (t.id, (t.x - x).hypotenuse(t.y - y))).filter(|(i, d)| *d < r && !self.goes(*i)).collect()
     }
     /// So much the less far for what is heavy.
     pub(crate) fn goods_heft(&self, i: usize) -> f32 {
@@ -180,7 +180,8 @@ impl World {
             let off = |i: usize| { let t = &self.floor.things[i]; let (dx, dy) = (t.x - x, t.y - y); (dx * c + dy * s, (dy * c - dx * s).abs()) };
             self.goods_near(x, y, far + STRUCK_WITHIN).into_iter().filter(|(i, _)| { let (along, aside) = off(*i); along > 0. && aside < STRUCK_WITHIN }).max_by(|a, b| a.1.against(&b.1))
         };
-        let Some((i, _)) = hit else { return false };
+        // Nobody means their own satchel.
+        let Some((i, _)) = hit.filter(|h| !self.in_satchel(h.0)) else { return false };
         if !clear(&self.floor, x, y, self.floor.things[i].x, self.floor.things[i].y, false) || !self.goods_knocked(i, face, KNOCKED.0, KNOCKED.1) { return false; }
         self.goods_ring(i, KNOCKED.0);
         true
@@ -194,7 +195,7 @@ impl World {
     fn goods_ring(&mut self, i: usize, speed: f32) {
         let t = &self.floor.things[i];
         let Some(f) = figure(t, &self.lore.tint) else { return };
-        let mass: f32 = plan(f).slots.iter().map(|s| s.stuff.weighs()).sum();
+        let mass = crate::shards::whole(f);
         let of = Body::of(f, true, 0).mostly(f);
         self.events.push(Event { kind: Ev::PieceDown, x: t.x, y: t.y, h: 0.1, n: of as usize as f32 + (speed * 0.1).smaller(0.99), cells: mass as u64, mob: None });
     }
@@ -208,11 +209,11 @@ impl World {
         if !self.goods_go(i, v, spin) { return; }
         if let Some(l) = self.lost.iter_mut().find(|l| l.goods() == Some(i)) { (l.v, l.spin) = (v, spin); }
     }
-    /// A blast at that place throws all that lies within `r` and is not behind something.
-    pub(crate) fn goods_blown(&mut self, x: f32, y: f32, r: f32) {
-        for (i, d) in self.goods_near(x, y, r) {
+    /// A blast throws all that lies where it gets to.
+    pub(crate) fn goods_blown(&mut self, push: &crate::shove::Shove) {
+        for (i, _) in self.goods_near(push.at.0, push.at.1, push.reach()) {
             let (tx, ty) = (self.floor.things[i].x, self.floor.things[i].y);
-            if clear(&self.floor, x, y, tx, ty, false) { self.goods_knocked(i, (ty - y).arctangent2(tx - x), BLOWN.0 * (1. - d / r * 0.7), BLOWN.1 * (1. - d / r * 0.7)); }
+            if let Some(p) = push.on(tx, ty) { let k = 0.3 + 0.7 * p.hard; self.goods_knocked(i, p.way.1.arctangent2(p.way.0), BLOWN.0 * k, BLOWN.1 * k); }
         }
     }
 
@@ -229,11 +230,11 @@ impl World {
             // It has been drawn where it stopped before it is taken for a thing that lies.
             if !gone && !(rests && t > 0.) { k += 1; continue; }
             let f = self.lost.swap_remove(k).figure;
-            if !gone { self.lying.push(Lies { thing: i, turn, h: at.2, perched: at.2 > lowest(f, turn) + GRAIN * 2.5 }); }
+            if !gone { self.lying.push(Lies { thing: i, turn, h: at.2, perched: at.2 > lowest(f, turn) + GRAIN * 2.5 }); self.satchel_catches(i); }
         }
         // Something heavy has come down beside them.
         for (x, y, loud) in std::mem::take(&mut self.sim.jolts) {
-            for (i, d) in self.goods_near(x, y, JOLT_FAR) { let a = { let t = &self.floor.things[i]; (t.y - y).arctangent2(t.x - x) }; let v = loud * JOLTS * (1. - d / JOLT_FAR); if v > JOLT_LEAST { self.goods_knocked(i, a, v * 0.4, v); } }
+            for (i, d) in self.goods_near(x, y, JOLT_FAR) { if self.in_satchel(i) { continue; } let a = { let t = &self.floor.things[i]; (t.y - y).arctangent2(t.x - x) }; let v = loud * JOLTS * (1. - d / JOLT_FAR); if v > JOLT_LEAST { self.goods_knocked(i, a, v * 0.4, v); } }
         }
         // Feet.
         let p = &self.player;
@@ -243,6 +244,8 @@ impl World {
         for (x, y, vx, vy) in feet {
             for (i, _) in self.goods_near(x, y, KICKS_WITHIN) {
                 let t = &self.floor.things[i];
+                // Nobody kicks what stands in a satchel, nor one that is full of things.
+                if self.in_satchel(i) { continue; }
                 if (t.x - x) * vx + (t.y - y) * vy <= 0. { continue; }
                 let v = vx.hypotenuse(vy).smaller(KICKS_MOST) * KICKS;
                 // Not quite the way the foot went, but off the side of it.

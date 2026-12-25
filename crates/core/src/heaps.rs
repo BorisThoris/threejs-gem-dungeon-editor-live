@@ -77,7 +77,7 @@ impl World {
 
     /// How well a foot holds at a point, by what lies there and whether that is wet through.
     pub(crate) fn grips(&self, x: f32, y: f32) -> f32 {
-        let Some((s, _)) = self.pools.at(x, y) else { return 1. };
+        let Some((s, _)) = self.pools.at(x, y) else { return if self.frozen_over(x, y) { grip(Stuff::Ice) } else { 1. - (1. - grip(Stuff::Ice)) * self.glaze_at(x, y) } };
         if grip_wet(s) < grip(s) && self.heap_soaked(self.pools.cell(x, y)) { grip_wet(s) } else { grip(s) }
     }
 

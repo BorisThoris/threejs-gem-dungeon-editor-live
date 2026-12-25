@@ -134,6 +134,8 @@ pub enum ThingKind {
     /// Parts of a machine: see `crate::machines`. A bow in a wall, `v` its darts; the weight that draws it; a tile of chain in the floor.
     Wallbow, Sinker, Line,
     Lever,
+    /// A satchel off its back, open: see `crate::bags`. `n`: how many places its owner has with it on, the belt's among them.
+    Satchel,
     /// A length of the rope a lamp hangs by: see `crate::ropes`.
     Rope,
     /// A small bell on a wall that a chain rings.
@@ -157,6 +159,7 @@ pack_enum!(ThingKind {
     Hook,
     Wallbow, Sinker, Line,
     Lever,
+    Satchel,
     Rope,
     Chime,
     Pendulum,

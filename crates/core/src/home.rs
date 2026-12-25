@@ -44,8 +44,9 @@ crate::pack::pack!(Regard { met, told, dealt, sore });
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Home { /// In the order of `PEOPLE`; written down by their names.
     pub folk: [Regard; PEOPLE.len()], pub last: Option<Last>, /// The oldest first, and no more than there are hooks.
-    pub gone: Vec<Gone> }
-crate::pack::pack!(Home { folk, last, gone });
+    pub gone: Vec<Gone>, /// What of the walls below has been read.
+    pub read: crate::scrawl::Read }
+crate::pack::pack!(Home { folk, last, gone, read });
 
 impl Last {
     /// In words, how far they got.
@@ -66,6 +67,7 @@ impl Home {
         if let Some(l) = self.last { o += &format!(" last={}", l.to_text()); }
         let gone: Vec<String> = self.gone.iter().map(|g| format!("{}:{}", g.end.to_text(), g.by.map_or("-".into(), key))).collect();
         if !gone.is_empty() { o += &format!(" gone={}", gone.join(",")); }
+        if self.read != Default::default() { o += &format!(" read={}", self.read.to_text()); }
         o
     }
     /// Whatever is missing, or makes no sense, is as it was before anybody came.
@@ -82,6 +84,7 @@ impl Home {
                     h.folk[i] = Regard { met: bits & 1 > 0, told: bits & 2 > 0, dealt: bits & 4 > 0, sore: sore.smaller(SORE_MOST as u32) as u8 };
                 },
                 "last" => h.last = Last::from_text(v).or(h.last),
+                "read" => h.read = crate::scrawl::Read::from_text(v),
                 "gone" => {
                     h.gone = v.split(',').filter_map(|g| { let (end, by) = g.rsplit_once(':')?; Some(Gone { end: Last::from_text(end)?, by: Stuff::ALL.iter().copied().find(|s| key(*s) == by) }) }).collect();
                     h.gone.drain(..h.gone.len().saturating_sub(HOOKS));

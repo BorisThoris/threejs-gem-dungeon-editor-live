@@ -223,7 +223,7 @@ fn a_plate_under_a_lamp_lets_it_down_on_whoever_treads_on_it_unless_its_chain_is
 #[test]
 fn on_real_floors_every_lamp_hangs_by_a_whole_rope_under_the_roof() {
     let (mut lamps, mut plates) = (0, 0);
-    for s in 0..40 { for depth in 1..5 {
+    for s in gem_asked::seeds(40) { for depth in 1..5 {
         let mut w = World::new(seed(s), Delver::ALL[0]);
         if depth > 1 { w.lab_goes(depth); }
         let f = &w.floor;
@@ -241,5 +241,5 @@ fn on_real_floors_every_lamp_hangs_by_a_whole_rope_under_the_roof() {
         plates += f.things.iter().filter(|t| t.kind == ThingKind::Dart && !t.gone && w.pull_ends(t.id).is_some_and(|e| f.things[e].kind == ThingKind::Cleat && f.things[f.things[e].n as usize].kind == ThingKind::Lamp)).count();
     } }
     println!("{lamps} lamps on 160 floors, {plates} of them over a plate");
-    assert!(lamps > 40 && plates > 0);
+    if gem_asked::all("how many lamps and plates there are on all the floors") { assert!(lamps > 40 && plates > 0); }
 }

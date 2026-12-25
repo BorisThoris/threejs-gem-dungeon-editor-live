@@ -388,4 +388,32 @@ fn it_is_seen_to_fall() {
         if matches!(w.phase, Phase::Won | Phase::Lost) { break; }
     }
     assert!(w.phase == Phase::Won && w.player.lives > 0 && w.boss.is_none() && down > 90, "{:?} after {down}", w.phase);
+    // And what it stood on is gone by then: one looks down, from the edge, and there is no way to fall.
+    let gone: Vec<(f32, f32)> = w.gap().collect();
+    assert!(gone.len() >= 4 && w.depth == tuning::FLOORS + 1, "{gone:?}");
+    assert!(gone.iter().all(|g| (g.0 - w.player.x).abs().max((g.1 - w.player.y).abs()) > 1.), "{gone:?} under {:?}", (w.player.x, w.player.y));
+}
+
+/// Whoever walks at it all the while it is there, thrown on by a blast or not, is still on that floor when it is over.
+#[test]
+fn nobody_falls_into_the_gap() {
+    for turn in 0..8 {
+        let mut w = World::lab_crown(3 + turn, 0);
+        wait(&mut w, 4., |_| {});
+        let at = (w.boss.as_ref().unwrap().x, w.boss.as_ref().unwrap().y);
+        let a = turn as f32 * std::f32::consts::FRAC_PI_4;
+        stand(&mut w, at.0 + a.cos() * 2.4, at.1 + a.sin() * 2.4);
+        for m in &mut w.mobs { m.hp = 1; }
+        for _ in 0..8 { w.lab_bomb(at.0, at.1); }
+        for n in 0..900 {
+            w.player.lives = 9;
+            let aim = Some((at.1 - w.player.y).atan2(at.0 - w.player.x));
+            w.step(&Input { aim, mx: (at.0 - w.player.x) / 3., my: (at.1 - w.player.y) / 3., ..Default::default() });
+            if n == 500 { w.lab_bomb(w.player.x * 1.4 - at.0 * 0.4, w.player.y * 1.4 - at.1 * 0.4); }
+            assert_eq!(w.depth, tuning::FLOORS + 1);
+            assert!(w.fallen.is_empty());
+            if w.phase == Phase::Won { break; }
+        }
+        assert!(w.phase == Phase::Won && w.gap().count() > 0, "{turn}: {:?}", w.phase);
+    }
 }

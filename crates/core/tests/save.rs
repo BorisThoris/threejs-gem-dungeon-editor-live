@@ -81,10 +81,10 @@ fn along(mut w: World, greedy: bool, minutes: f32, crown: bool, seen: &mut [u32;
 
 #[test]
 fn it_plays_on_the_same() {
-    let threads: Vec<_> = (0..4).map(|t| std::thread::spawn(move || {
+    let results = gem_asked::map(0..4, |t| {
         let (mut seen, mut taken, mut played) = ([0; 11], 0, 0.);
         let mut run = |w: World, minutes: f32, crown: bool| { let (n, s) = along(w, true, minutes, crown, &mut seen); taken += n; played += s; };
-        for seed in (0..8).filter(|s| s % 4 == t) { run(World::new(seed * 7919 + 5, Delver::ALL[seed as usize % Delver::ALL.len()]), 6., true); }
+        for seed in gem_asked::seeds(8).filter(|s| s % 4 == t) { run(World::new(seed * 7919 + 5, Delver::ALL[seed as usize % Delver::ALL.len()]), 6., true); }
         // Luck brings no Harrier down in every set of runs.
         let mut w = World::new(t + 40, Delver::ALL[2]);
         let id = w.lab_beast(MobKind::Harrier, w.player.x + 1.5, w.player.y);
@@ -103,13 +103,13 @@ fn it_plays_on_the_same() {
         again.continue_cycle();
         run(again, 3., false);
         (seen, taken, played)
-    })).collect();
+    });
     let (mut seen, mut taken, mut played) = ([0; 11], 0, 0.);
-    for t in threads { let (s, n, p) = t.join().unwrap(); for k in 0..11 { seen[k] += s[k]; } taken += n; played += p; }
+    for (s, n, p) in results { for k in 0..11 { seen[k] += s[k]; } taken += n; played += p; }
     println!("taken up {taken} times, and played on for {:.0} minutes together", played / 60.);
     for (m, n) in MOMENTS.iter().zip(seen) { println!("  {n:>3} times: {m}"); }
     let never: Vec<_> = MOMENTS.iter().zip(seen).filter(|m| m.1 == 0).map(|m| m.0).collect();
-    assert!(never.is_empty(), "never taken up in {never:?}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(never.is_empty(), "never taken up in {never:?}"); }
 }
 
 fn aim(w: &World, x: f32, y: f32, h: f32) -> Aim { let eye = V(w.player.x, w.player.y, EYE_H); Aim { eye, dir: (V(x, y, h) - eye).norm(), spot: (x, y), room: Some((x, y)) } }
@@ -575,10 +575,10 @@ fn nothing_is_forgotten() {
     let mut w = World::above(7, Delver::ALL[0]);
     (w.home.folk[0], w.home.last) = (home::Regard { met: true, told: true, dealt: true, sore: 2 }, Some(home::Last { fate: home::Fate::Lost, depth: 3, who: Delver::ALL[1] }));
     w.home.gone = vec![home::Gone { end: w.home.last.unwrap(), by: Some(Stuff::Bone) }];
-    w.shown = house::Shown { stuffs: 9, deeds: vec![Deed::ALL[0]] };
+    w.shown = house::Shown { meetings: 9, deeds: vec![Deed::ALL[0]] };
     w.sky.wait_till(12.);
     for _ in 0..200 { w.step(&Input::default()); }
-    on("people above", w, &|w| w.home.folk[0].met && w.shown.stuffs == 9 && w.sky.ahead > 0. && w.mobs.iter().filter(|m| folk::is(m.kind)).count() > 1);
+    on("people above", w, &|w| w.home.folk[0].met && w.shown.meetings == 9 && w.sky.ahead > 0. && w.mobs.iter().filter(|m| folk::is(m.kind)).count() > 1);
     // Bone in blood, which has been answered once and is not said again; a roof that cracked and held.
     let mut w = World::lab(5);
     w.mobs.clear();
@@ -765,6 +765,12 @@ fn nothing_is_forgotten() {
     w.lab_snow(0.3, 0.6, 0.8);
     for _ in 0..4200 { w.step(&Input::default()); }
     on("a thaw", w, &|w| w.snow.all > 0 && w.pools.all_of(Stuff::Water) > 1.);
+    // Ice on the pond, and somebody on it.
+    let mut w = World::lab_glade(3, sky::Weather { hour: 12., warm: -6., ..Default::default() });
+    w.lab_ice(0.6);
+    (w.player.x, w.player.y) = (31.5, 15.5);
+    for k in 0..120 { w.step(&about(k)); }
+    on("ice that cracks", w, &|w| w.lake.sheets.iter().any(|s| s.thick > 0.) && w.lake.sheets.iter().any(|s| s.cracked > 0.));
     let mut w = World::lab_land(7);
     w.lab_year(3.);
     for k in 0..120 { w.step(&about(k)); }
@@ -857,15 +863,15 @@ fn clouds_are_taken_up_as_they_hung() {
 fn what_is_kept_of_the_place_above_goes_before_what_a_save_says() {
     let mut w = World::above(7, Delver::ALL[0]);
     w.home.folk[0].met = true;
-    w.shown.stuffs = 9;
+    w.shown.meetings = 9;
     let text = w.save_exact();
     let own = World::resume(&text).unwrap();
-    assert_eq!((own.home.folk[0].met, own.shown.stuffs), (true, 9), "nobody says otherwise");
+    assert_eq!((own.home.folk[0].met, own.shown.meetings), (true, 9), "nobody says otherwise");
     let mut home = home::Home::default();
     home.folk[1].sore = 2;
     for text in [text.clone(), of_another_build(&text)] {
-        let r = World::resume_as(&text, home.clone(), house::Shown { stuffs: 4, deeds: vec![] }).unwrap();
-        assert_eq!((&r.home, r.shown.stuffs), (&home, 4));
+        let r = World::resume_as(&text, home.clone(), house::Shown { meetings: 4, deeds: vec![] }).unwrap();
+        assert_eq!((&r.home, r.shown.meetings), (&home, 4));
     }
 }
 
@@ -873,9 +879,10 @@ fn what_is_kept_of_the_place_above_goes_before_what_a_save_says() {
 /// yard and a second time round, and every time anything begins that was not going on before.
 #[test]
 fn every_save_on_the_way_can_be_read() {
-    let threads: Vec<_> = (0..4u32).map(|t| std::thread::spawn(move || {
+    let all = gem_asked::all("coverage of every floor over 48 runs");
+    let results = gem_asked::map(0..4, |t| {
         let (mut read, mut floors, mut wrong) = (0, [0; 5], std::collections::BTreeMap::new());
-        for n in (0..48u32).filter(|n| n % 4 == t) {
+        for n in (0..if all { 48u32 } else { 6 }).filter(|n| n % 4 == t) {
             let seed = n.wrapping_mul(0x9e37_79b1) ^ 77;
             let who = Delver::ALL[n as usize % Delver::ALL.len()];
             let mut w = match n % 6 {
@@ -900,12 +907,13 @@ fn every_save_on_the_way_can_be_read() {
             }
         }
         (read, floors, wrong)
-    })).collect();
+    });
     let (mut read, mut floors, mut wrong) = (0, [0; 5], std::collections::BTreeMap::new());
-    for t in threads { let (r, f, no) = t.join().unwrap(); read += r; wrong.extend(no); for d in 0..5 { floors[d] += f[d]; } }
+    for (r, f, no) in results { read += r; wrong.extend(no); for d in 0..5 { floors[d] += f[d]; } }
     println!("{read} saves read back, by floor {floors:?}");
     assert!(wrong.is_empty(), "these are legal, and refused or read otherwise: {wrong:#?}");
-    assert!(floors.iter().all(|f| *f > 20), "{floors:?}");
+    assert!(read > 0);
+    if all { assert!(floors.iter().all(|f| *f > 20), "{floors:?}"); }
 }
 
 fn a_run(seed: u32, seconds: f32) -> World {
@@ -959,7 +967,7 @@ fn a_damaged_save_is_no_save() {
 fn a_forged_save_does_no_harm() {
     // Places that nothing was taken from, or further on than there are any.
     for gaps in [1 << 31, 0b100, u32::MAX] { let mut w = World::new(3, Delver::ALL[0]); (w.player.items, w.player.gaps) = (vec![Item::Bomb], gaps); assert!(World::save_unpack(&w.save_pack()).0.is_none(), "{gaps:b}"); }
-    let threads: Vec<_> = (0..4u32).map(|t| std::thread::spawn(move || {
+    let results = gem_asked::map(0..4, |t| {
         let w = match t { 0 => a_run(5, 60.), 1 => { let mut w = World::lab(7); w.lab_guard(9.5, 5.5, true); for _ in 0..5 { w.step(&Input::default()); } w }, 2 => World::lab_kind(2, RoomKind::Memory), _ => { let mut w = World::new(3, Delver::ALL[1]); w.phase = Phase::Crossroads; w.face_crown(); for n in 0..600 { w.step(&about(n)); } w } };
         let packed = w.save_pack();
         assert!(World::save_unpack(&packed).0.is_some());
@@ -977,8 +985,8 @@ fn a_forged_save_does_no_harm() {
             match World::save_unpack(&b).0 { None => none += 1, Some(mut w) => { taken += 1; for n in 0..90 { w.step(&about(n)); } } }
         }
         (taken, none)
-    })).collect();
-    for t in threads { let (taken, none) = t.join().expect("no lie makes it fall over"); println!("{taken} lies that make a world, {none} that do not"); assert!(none > 100); }
+    });
+    for (taken, none) in results { println!("{taken} lies that make a world, {none} that do not"); assert!(none > 100); }
 }
 
 #[test]
@@ -996,6 +1004,24 @@ fn an_old_save_gives_the_start_of_its_floor() {
     assert_eq!(start.save_differs(&old), None);
     assert!(World::resume(&format!("gem2 {of} {} {} {}", words[2], words[3], words[4])).is_none(), "its sum is wrong");
     assert_eq!(World::lab(3).save_exact(), "", "the lab is not saved");
+}
+
+/// The line says how deep snow lies and nothing of what it lies on: a run that was put away above in winter goes on there, whatever
+/// more a build has come to know of its snow and its ice.
+#[test]
+fn a_run_put_away_in_the_snow_goes_on() {
+    let line = World::above(7, Delver::ALL[0]).checkpoint().to_string();
+    let line = line.split(' ').filter(|p| !p.starts_with("snow=")).map(|p| p.strip_prefix("sky=").map_or(p.to_string(), |s| {
+        let mut n: Vec<String> = s.split(',').map(String::from).collect();
+        // In the middle of winter, wet and with snow on it.
+        (n[1], n[2], n[3]) = (gem_core::season::clock_of(3.).to_string(), "0.4".into(), "0.5".into());
+        format!("sky={}", n.join(","))
+    })).collect::<Vec<_>>().join(" ") + " snow=0.7";
+    let mut w = World::resume(&line).expect("it goes on");
+    assert_eq!((w.depth, w.time), (0, 0.));
+    assert!(w.snow.all > 0 && w.snow.peak >= 0.5, "{} {}", w.snow.all, w.snow.peak);
+    for k in 0..600 { w.step(&about(k)); }
+    w.audit().unwrap();
 }
 
 /// What was used on a floor is gone when it has to be begun again, and what was found there is not got twice.

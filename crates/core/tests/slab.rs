@@ -69,7 +69,7 @@ fn leaving_it_is_allowed_and_asks_nothing() {
 #[test]
 fn one_of_them_answers_what_is_carried_and_the_seed_says_the_rest() {
     let mut kinds = std::collections::HashSet::new();
-    for seed in 0..60 {
+    for seed in gem_asked::seeds(60) {
         let lay = |edge: Stuff| { let mut w = World::lab(seed); w.lab_edge(edge); w.lab_slab(9.5, 6.5, &[]); w.slab.heaps };
         let all = lay(Stuff::Iron);
         assert_eq!(all, lay(Stuff::Iron));
@@ -79,7 +79,7 @@ fn one_of_them_answers_what_is_carried_and_the_seed_says_the_rest() {
         assert!(what.iter().any(|s| meet(*s, Stuff::Iron).is_some()), "{what:?}");
         kinds.extend(what);
     }
-    assert!(kinds.len() >= 6, "{kinds:?}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(kinds.len() >= 6, "{kinds:?}"); }
     // What burns by itself, or melts in a warm hand, is never there, nor what flesh sickens of or uses up.
     assert!([Stuff::Ember, Stuff::Slag, Stuff::Ice, Stuff::Flesh, Stuff::Blood, Stuff::Venom, Stuff::Balm].into_iter().all(|s| lives(s).is_empty()));
     assert_eq!(meet(Stuff::Bile, Stuff::Iron), Some((Meet::Eat, true)));
@@ -173,4 +173,36 @@ fn a_slab_has_its_back_to_the_wall_it_stands_at_however_long_that_is() {
         assert!(!w.floor.tiles[w.floor.idx(x + wall.0, y + wall.1)].open(), "no wall at {wall:?} of {x} {y}");
         assert!(t.face.cos() * wall.0 + t.face.sin() * wall.1 < -0.99, "at {x} {y} it looks along {}", t.face);
     }
+}
+
+/// The floor after a rest has one place that asks for what was taken there, off the way down; and it is the same after loading.
+#[test]
+fn the_floor_after_a_rest_asks_for_what_was_taken() {
+    use gem_core::asks::{Ask, asks_for};
+    use gem_core::cages::stuff;
+    const FLOORS_TRIED: u32 = 20;
+    let below = |seed: u32, took: Option<(Place, Stuff)>| { let mut w = World::new(seed, Delver::ALL[0]); w.lab_asks(2, took); w };
+    let of = |w: &World, k: ThingKind| w.floor.things.iter().filter(|t| t.kind == k && !t.gone).count();
+    let (mut asked, mut not) = (vec![], vec![]);
+    for s in Stuff::ALL { for p in lives(s) {
+        let Some(ask) = asks_for(*p, s) else { not.push((*p, s)); continue };
+        let mut laid = 0;
+        for seed in gem_asked::among(1..FLOORS_TRIED + 1) {
+            let (w, plain) = (below(seed, Some((*p, s))), below(seed, None));
+            let there = match ask {
+                Ask::Weight => of(&w, ThingKind::Scale) == 1,
+                Ask::Bars(b) => w.floor.things.iter().any(|t| t.kind == ThingKind::Bars && stuff(t) == b),
+                Ask::Stillness => of(&w, ThingKind::Drop) == of(&plain, ThingKind::Drop) + 1,
+            };
+            laid += there as u32;
+            let again = World::resume(w.checkpoint()).expect("a floor that has just begun");
+            assert_eq!((again.slab.took, of(&again, ThingKind::Scale), of(&again, ThingKind::Drop)), (Some((*p, s)), of(&w, ThingKind::Scale), of(&w, ThingKind::Drop)));
+            // Everybody can still go down, whoever they are.
+            assert!(w.floor.reachable(false)[w.floor.idx(w.floor.exit.0, w.floor.exit.1)]);
+        }
+        if gem_asked::all("nine floors in ten ask, of twenty for each stuff") { assert!(laid * 10 >= FLOORS_TRIED * 9, "{s:?} in the {}: {laid} of {FLOORS_TRIED} floors ask", p.name()); }
+        asked.push((*p, s, laid));
+    } }
+    println!("asked for: {asked:?}\nnot: {not:?}");
+    assert!(asked.len() > not.len());
 }

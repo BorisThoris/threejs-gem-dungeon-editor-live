@@ -239,6 +239,12 @@ impl Walls {
     }
     /// That tile and those about it, as far as a stone of it reaches, have something to work out again.
     fn stir(&mut self, x: i32, y: i32) { for (a, b) in [(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1), (2, 0), (0, 2), (-2, 0), (0, -2)] { if let Some(n) = self.nth(x + a, y + b) { self.of[n].busy = true; } } }
+    /// Which of them have a block that lies against a tile, or in it. A long one reaches round a corner.
+    fn against(&self, x: i32, y: i32) -> Vec<usize> {
+        let (from, to) = ([x * TILE, y * TILE], [(x + 1) * TILE, (y + 1) * TILE]);
+        let at = |b: &Block| { let (a, z) = (b.from.map(|v| v as i32), b.to.map(|v| v as i32)); (0..2).all(|k| a[k] <= to[k] && z[k] >= from[k]) && (0..2).any(|k| a[k] < to[k] && z[k] > from[k]) };
+        self.of.iter().enumerate().filter(|(_, w)| (w.x - x).abs() < 4 && (w.y - y).abs() < 4 && w.stand().any(|b| at(b.1))).map(|w| w.0).collect()
+    }
     /// Whose and which one a block is that reaches into a tile. None if nobody has touched where it belongs: then it is whole.
     fn whose(&self, b: &Into) -> Option<(usize, usize)> { let n = self.nth(b.x as i32, b.y as i32)?; self.of[n].blocks.binary_search_by_key(&b.key, |b| b.key).ok().map(|k| (n, k)) }
     pub fn stands(&self, b: &Into) -> bool { self.whose(b).is_none_or(|(n, k)| self.of[n].blocks[k].there) }
@@ -469,8 +475,11 @@ impl World {
             // What was joined to rock there is joined to one stone or another of it.
             self.floor.walls.found = false;
             self.floor.walls.laid.clear();
-            for n in SIDES.into_iter().filter_map(|s| self.floor.walls.nth(x + s.0, y + s.1)).collect::<Vec<_>>() {
-                let now = fresh(&self.floor, &mut Yard::new(&self.floor), self.floor.walls.of[n].x, self.floor.walls.of[n].y);
+            for n in self.floor.walls.against(x, y) {
+                let had = std::mem::take(&mut self.floor.walls.laid);
+                let mut yard = Yard::with(&self.floor, had);
+                let now = fresh(&self.floor, &mut yard, self.floor.walls.of[n].x, self.floor.walls.of[n].y);
+                self.floor.walls.laid = yard.laid;
                 for b in self.floor.walls.of[n].blocks.iter_mut().filter(|b| b.there) {
                     let Some(new) = now.block(b.key) else { continue };
                     b.ties = new.ties.iter().map(|t| b.ties.iter().find(|o| (o.side, o.to) == (t.side, t.to)).map_or(*t, |o| Tie { area: t.area, ..*o })).collect();

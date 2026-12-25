@@ -427,6 +427,7 @@ fn a_seed_plays_the_same_whatever_is_known() {
 /// What the looking costs with the lab as full as it goes, with nothing known, which is when there is most to look for.
 #[test]
 fn looking_is_cheap() {
+    if !gem_asked::clock() { return; }
     let mut w = World::lab(5);
     w.lab_load(stress::Load::All);
     w.equip(Weapon::Pistol);
@@ -502,13 +503,13 @@ fn people_are_not_in_the_book() {
 fn the_crown_fills_its_page_like_anybody() {
     let k = MobKind::Crown;
     let mut best = Learnt::default();
-    for seed in 0..12 {
+    for seed in gem_asked::seeds(12) {
         let (mut w, mut bot, mut l) = (World::lab_crown(seed, 0), bot::Bot::new(true), Learnt::default());
         assert!(!l.did(k, Done::Seen));
         while w.phase != Phase::Won && w.phase != Phase::Lost && w.time < 240. { let i = bot.play(&w); w.step(&i); l.watch(&w); w.events.clear(); }
         if w.phase == Phase::Won { best = l; break; }
     }
-    for d in [Done::Seen, Done::Struck, Done::Cut, Done::Killed] { assert!(best.did(k, d), "{d:?}: {:?}", best.beasts); }
+    if gem_asked::all("how many there are of all the seeds") { for d in [Done::Seen, Done::Struck, Done::Cut, Done::Killed] { assert!(best.did(k, d), "{d:?}: {:?}", best.beasts); } }
 }
 
 /// Over the dungeon a place has its own name, and is no room of timber or moss.

@@ -579,10 +579,10 @@ fn nobody_is_kept_in_a_frame_that_stays_up() {
 #[test]
 fn most_spikes_on_a_floor_hang_on_a_weight() {
     let (mut with, mut without) = (0, 0);
-    for seed in 0..60 { for depth in 1..=3 {
+    for seed in gem_asked::seeds(60) { for depth in 1..=3 {
         let w = World::lab_on(Floor::generate(seed * 7919 + 5, depth, Options::default()));
         for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Spikes && !t.gone) { if w.pull_ends(t.id).is_some() { with += 1; } else { assert_eq!(t.n, 0, "seed {seed} depth {depth}"); without += 1; } }
     } }
     println!("{with} on a weight, {without} on a spring");
-    assert!(with > without * 2);
+    if gem_asked::all("two in three of all the spikes on 180 floors") { assert!(with > without * 2); }
 }

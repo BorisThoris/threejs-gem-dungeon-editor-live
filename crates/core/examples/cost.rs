@@ -36,7 +36,7 @@ const OAK: &str = "an oak, cut down";
 
 fn main() {
     println!("{:<34}{:>9}{:>9}{:>9}   grains pools fires bodies", "one step, ms", "median", "99th", "worst");
-    let scenes: [(&str, fn(&mut World)); 30] = [
+    let scenes: [(&str, fn(&mut World)); 32] = [
         ("an empty room", |w| w.mobs.clear()),
         ("eight guards in armour, cut", guards),
         ("eight guards who stand in fire", |w| { guards(w); for m in &mut w.mobs { (m.hp, m.max_hp) = (900, 900); m.set(Mode::Stagger); m.timer = 99.; } for x in 0..15 { for _ in 0..4 { w.lab_pour(Stuff::Oil, 2.5 + x as f32, 7.5); } } w.lab_light(9.5, 7.5); }),
@@ -64,6 +64,8 @@ fn main() {
         ("the land above, in snow", |w| *w = above(Weather { snow: 1., cloud: 1., warm: -6., ..FAIR })),
         ("the land above, snow at rest", |w| { *w = above(Weather { cloud: 0.2, warm: -6., ..FAIR }); w.lab_snow(0., 0.8, 0.8); }),
         ("the land above, a thaw", |w| { *w = above(Weather { cloud: 0.8, warm: 5., ..FAIR }); w.lab_snow(0.6, 0.6, 0.9); }),
+        ("the land above, its lake freezing", |w| *w = above(Weather { cloud: 0.2, warm: -12., ..FAIR })),
+        ("the land above, its lake thawing", |w| { *w = above(Weather { warm: 14., ..FAIR }); w.lab_ice(0.07); }),
         ("the land above, leaves at rest", |w| { *w = above(FAIR); w.lab_year(2.5); }),
         ("the land above, leaves in the wind", |w| { *w = above(Weather { wind: 9., ..FAIR }); w.lab_year(2.4); }),
         ("dry grass on fire in the wind", |w| { *w = World::lab_glade(3, Weather { wind: 6., ..FAIR }); for k in 0..6 { w.lab_light(10.5 + 4. * k as f32, 26.5); } }),
