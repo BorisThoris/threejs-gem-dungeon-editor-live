@@ -1,5 +1,5 @@
 // Grass, blade by blade: twelve corners each, that bend with the wind, with whoever walks through them and under snow. What
-// carries a head (a flower, a reed) is a second instance in the same place, whose first six corners are a square at the tip.
+// carries a head (a flower, a reed) is a second instance in the same place, a strip at the tip, or two across each other.
 struct In {
     @location(0) at: vec4f,   // where it stands; how high it is
     @location(1) look: vec4f, // colour of a head, or how light and how dry a blade is; what sort it is, in 255ths
@@ -16,7 +16,6 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     o.clip = vec4f(0.0, 0.0, 0.0, 1.0);
     let sort = u32(v.look.a * 255.0 + 0.5);
     let head = sort >= 3u && sort < 5u;
-    if (head && i > 5u) { return o; }
     let foot = v.at.xyz;
     let d0 = foot - g.eye.xyz;
     let away = length(d0);
@@ -54,7 +53,10 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     var petal = vec3f(0.0);
     if (head) {
         p = foot + vec3f(lean * high * 0.6, tall);
-        let k = corner(i) - 0.5;
+        // Four petals about a heart are two strips across each other. What a reed carries is one.
+        if (sort == 4u && i > 5u) { return o; }
+        var k = corner(i % 6u) - 0.5;
+        if (sort == 3u) { if (i < 6u) { k.x *= 0.45; } else { k.y *= 0.45; } }
         let open = select(1.0, mix(0.5, 1.0, g.soak.w), sort == 3u);
         // A head is as wide as it says, a quarter of a unit at most; from afar fewer of them stand for all, each a little bigger.
         let s = max(v.how.w * 0.25 / pow(some, 0.3) * open, pixel * 1.05);
@@ -95,10 +97,9 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     // Dark at the foot, in steps.
     let k = floor(clamp(m.up, 0.0, 0.999) * 4.0) / 3.0;
     var c = m.color.rgb * mix(0.38, 1.1, k);
-    // Near by a flower has no corners, a heart, and its own shade below; from afar it is a dot.
+    // Near by a flower has a heart, and its own shade below; from afar it is a dot.
     if (m.petal.z > 2.5) {
         let q = abs(m.petal.xy);
-        if (q.x + q.y > 1.45) { discard; }
         c *= select(1.0, 0.62, m.petal.y > 0.3);
         let pale = min(m.color.r, min(m.color.g, m.color.b)) > 0.3;
         if (m.petal.z > 4.0 && max(q.x, q.y) < 0.34) { c = select(m.color.rgb * 0.16, vec3f(0.78, 0.46, 0.05), pale); }

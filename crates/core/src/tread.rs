@@ -139,6 +139,7 @@ impl World {
         if f.deep > WADED && f.packed < PRESSES as u8 { self.snow_flung(x, y, KICKS.0, KICKS.1, KICKS.2); }
         self.snow.trodden(x, y);
         self.litter_trod(who, x, y, face);
+        self.blades_pressed(x, y);
         if wet { return; }
         let w = self.tread.walker(who);
         let Some((stuff, much)) = w.sole else { return };

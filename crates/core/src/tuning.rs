@@ -2743,6 +2743,9 @@ pub mod green {
     /// How much of a step the highest swallows; what a blade leaves, and how far it mows.
     pub const HUSH: f32 = 0.45;
     pub const STUBBLE: f32 = 0.12;
+    /// How far round its middle a foot presses blades down, and how many that were cut have grown again each time a tile has its turn.
+    pub const FOOT: f32 = 0.17;
+    pub const REGROWN: u32 = 3;
     pub const MOWS: f32 = 2.;
     /// Seconds: the highest and driest grass, and a tree.
     pub const GRASS_BURNS: f32 = 3.2;

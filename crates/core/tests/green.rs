@@ -7,7 +7,7 @@ use gem_core::{World, data::Weapon};
 
 const FAIR: Weather = Weather { hour: 12., cloud: 0.1, rain: 0., snow: 0., mist: 0., wind: 1., warm: 14. };
 fn run(w: &mut World, secs: f32, i: Input) { for _ in 0..(secs * 60.) as u32 { w.step(&i); w.audit().unwrap(); } }
-fn grass(w: &World) -> f32 { w.green.tufts.iter().map(|t| t.high).sum() }
+fn grass(w: &World) -> f32 { (0..w.floor.h).flat_map(|y| (0..w.floor.w).map(move |x| (x, y))).map(|(x, y)| w.tuft(x as f32 + 0.5, y as f32 + 0.5).high).sum() }
 /// A tree with the player two steps south of it, looking at it, and as much open ground behind it as asked: by more rock it would lean on that.
 fn before_a_tree(seed: u32, room: std::ops::Range<i32>) -> (World, usize) {
     let mut w = World::lab_grove(seed, FAIR);
@@ -292,4 +292,33 @@ fn bees_go_where_the_flowers_are() {
     assert!(day > 20 && night == 0);
     for t in &mut w.green.tufts { if t.sort == Sort::Flowers { t.high = 0.; } }
     assert!(all(&w) < day / 2);
+}
+/// A swing takes the blades it reaches and no others, a foot lays down those under it, and all of them stand again some day.
+#[test]
+fn a_blade_is_cut_by_itself() {
+    let mut w = World::lab_glade(3, FAIR);
+    let at = (0..w.green.tufts.len()).filter(|i| w.green.tufts[*i].high > 0.5 && w.green.tufts[*i + 1].high > 0.5 && w.green.tufts[*i - 1].high > 0.5).nth(3).unwrap();
+    let wide = w.floor.w as usize;
+    let (x, y) = ((at % wide) as f32 + 0.5, (at / wide) as f32 + 0.5);
+    (w.player.x, w.player.y) = (x, y);
+    w.step(&Input { attack: true, aim: Some(0.), ..Default::default() });
+    run(&mut w, 1., Input::default());
+    // Of the tile one stands on what is before one is gone, and what is behind one is not.
+    let is = w.touched(at);
+    let all = gem_core::blades::all(&w.green.tufts[at], w.floor.drift((at % wide) as i32, (at / wide) as i32));
+    let (mut before, mut behind) = ((0, 0), (0, 0));
+    for b in (0..64).filter(|b| all >> b & 1 == 1) {
+        let p = gem_core::blades::stands(gem_core::blades::dice((at % wide) as i32, (at / wide) as i32, b));
+        let cut = is.cut >> b & 1;
+        if p.0 > 0.62 && (p.1 - 0.5).abs() < 0.2 { before = (before.0 + cut, before.1 + 1); } else if p.0 < 0.1 { behind = (behind.0 + cut, behind.1 + 1); }
+    }
+    println!("{before:?} before, {behind:?} behind, {} tiles touched", w.green.touched.len());
+    assert!(before.1 > 0 && before.0 == before.1 && behind.1 > 0 && behind.0 == 0);
+    // Whoever walks on leaves a track of blades that lie.
+    run(&mut w, 1., Input { my: 1., ..Default::default() });
+    assert!(w.green.touched.iter().any(|t| t.flat != 0));
+    (w.player.x, w.player.y) = w.floor.start;
+    run(&mut w, 200., Input::default());
+    println!("{} tiles after a while", w.green.touched.len());
+    assert!(w.touched(at).flat == 0 && w.touched(at).cut.count_ones() < is.cut.count_ones());
 }
