@@ -16,6 +16,8 @@ use crate::tuning::tumble::*;
 use gem_matter::bones::{Bone, Frame, angle, between, corners, frame, square, within};
 use gem_matter::{Can, Figure, GRAIN, Part, R, V, plan, v};
 
+/// ZZ temporary
+fn zz(k: usize) -> f32 { static A: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new(); A.get_or_init(|| [("ZZT", TIPS), ("ZZU", UPRIGHT)].iter().map(|(k, d)| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(*d)).collect())[k] }
 /// One bone on its way down: its middle and how it is turned, and how both change.
 #[derive(Clone, Copy, Debug)]
 pub struct Limb { pub at: V, pub turn: R, pub v: V, pub spin: V, /// In grains of stone. Nothing is left of one that weighs nothing.
@@ -425,13 +427,24 @@ impl World {
         let tall = (plan(l.figure).size.1 / A_HEAD).max(1.).sqrt();
         let slows = 1. - ((l.t / tall - TOPPLES) * TIRES * DT).clamp(0., 0.5);
         for q in &mut limp.limbs { (q.v, q.spin) = (q.v * slows, q.spin * slows); }
+        // Nobody dead sits, nor stands on their head: a trunk that is still upright once the rest has come down goes over, the way it leans.
+        let size = plan(l.figure).size;
+        let up = (0..limp.limbs.len()).max_by(|a, b| limp.limbs[*a].mass.total_cmp(&limp.limbs[*b].mass)).map_or(V::default(), |k| limp.limbs[k].turn.go(frame(l.figure).bones[k].up));
+        let sits = size.1 > size.0 && up.2.abs() > zz(1);
+        if sits && (lies || l.t > TOPPLES * tall) {
+            let way = if up.0.hypot(up.1) > 0.02 { v(up.0, up.1, 0.) * up.2.signum() } else { v(1., 0., 0.) }.norm();
+            let about = v(-way.1, way.0, 0.) * (zz(0) * DT);
+            let mid = limp.middle();
+            let foot = V(mid.0, mid.1, self.floor.ground_at(mid.0, mid.1));
+            for q in limp.limbs.iter_mut().filter(|q| q.mass > 0.) { q.v = q.v + about.cross(q.at - foot); q.spin = q.spin + about; }
+        }
         let mid = limp.middle();
         let base = V(0., 0., self.floor.ground_at(mid.0, mid.1));
         for q in &mut limp.limbs { q.at = q.at - base; }
         for q in &mut l.parts { q.at = q.at - base; }
         l.at = mid - base;
         l.v = limp.limbs.iter().fold(V::default(), |a, l| a + l.v * l.mass) * (1. / limp.mass().max(1e-6));
-        l.rests = lies || l.t > GIVES_UP * tall;
+        l.rests = lies && !sits || l.t > GIVES_UP * tall;
         // From now on it says how long it has lain.
         if l.rests { l.t = 0.; }
         // It is heard when the most of it meets the floor.

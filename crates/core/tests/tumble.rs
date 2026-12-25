@@ -246,3 +246,23 @@ fn nobody_who_is_struck_down_goes_up() {
         }
     } } }
 }
+
+/// With head and arms off him a guard in iron is a skirt of plates and two legs, and that would stand by itself.
+#[test]
+fn nothing_left_of_a_guard_stands_up_by_itself() {
+    for clad in [false, true] { for side in [1.2f32, 0.9] { for pitch in [-0.05, -0.1, -0.2, -0.3] {
+        let mut w = alone(MobKind::Bonehand, clad);
+        let (x, y) = (w.mobs[0].x, w.mobs[0].y);
+        for n in 0..500 {
+            if n % 24 == 0 && w.mobs[0].mode != Mode::Dead { w.lab_strikes((x, y + if n % 48 == 0 { -side } else { side }), (x, y), pitch, false); }
+            if body(&w).is_some_and(|l| l.rests) { break; }
+            w.step(&Input::default());
+        }
+        let Some(l) = body(&w) else { continue };
+        let (b, q) = (gem_matter::bones::frame(l.figure), &l.limp.as_ref().unwrap().limbs);
+        let k = (0..q.len()).max_by(|a, b| q[*a].mass.total_cmp(&q[*b].mass)).unwrap();
+        let up = q[k].turn.go(b.bones[k].up).2;
+        println!("clad {clad}, from {side} at {pitch}: {} grains lie, up {up:.2}", l.body.left);
+        assert!(l.rests && up.abs() < 0.65, "clad {clad}, from {side} at {pitch}: what is left of him stands, {up}");
+    } } }
+}
