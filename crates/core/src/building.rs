@@ -201,6 +201,8 @@ impl World {
         use gem_matter::GRAIN;
         let all = (much / GRAIN.powi(3)).round() as u32;
         let Some(into) = crate::crumbs::settles_as(of) else { return 0 };
+        // In a hole that is not through yet there is no floor: it comes out on this side.
+        let at = { let to = self.within(at.0, at.1); (to.0, to.1, at.2) };
         let n = if self.grains.len() < crate::tuning::ether::GRAINS_MAX / 2 { all.min(CHIPS_FLY) } else { 0 };
         self.pour(into, at.0, at.1, (all - n) as f32 * crate::crumbs::BIT);
         // Dice of its own, by when and where: nothing else falls out differently for it, nor after a save.
