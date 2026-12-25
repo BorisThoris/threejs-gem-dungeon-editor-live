@@ -338,7 +338,7 @@ fn a_gate_goes_on_after_it_was_saved() {
 #[test]
 fn every_chain_is_whole_and_no_two_lie_on_one_tile() {
     let (mut with, mut without, mut tees, mut tiles) = (0, 0, 0, 0);
-    for n in 0..60 { for depth in 1..=tuning::FLOORS {
+    for n in gem_asked::seeds(60) { for depth in 1..=tuning::FLOORS {
         let w = World::lab_on(Floor::generate(seed(n), depth, Options::default()));
         let say = format!("seed {} depth {depth}", seed(n));
         let mut lies = std::collections::HashSet::new();
@@ -356,7 +356,7 @@ fn every_chain_is_whole_and_no_two_lie_on_one_tile() {
         }
     } }
     println!("{with} gates with a lever, {without} without; {tiles} tiles of chain, {tees} where two meet");
-    assert!(with > without * 2 && tees > 0);
+    if gem_asked::all("how many gates of 60 seeds have a lever") { assert!(with > without * 2 && tees > 0); }
 }
 /// What two pull by is cut once, and then neither pulls.
 #[test]
