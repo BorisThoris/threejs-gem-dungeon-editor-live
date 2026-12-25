@@ -358,7 +358,10 @@ fn trap(rng: &mut Rng, ask: Ask) -> Option<Grid> {
             let n = span.len() / 3;
             let gap = if low { span.len() - n } else { 0 } + rng.int(0, n as i32 - 1) as usize;
             for (i, &y) in span.iter().enumerate() {
-                if i.abs_diff(gap) <= 1 || rng.chance(GONE) { continue; }
+                // Keep the crossing open for someone walking between doors. Two adjacent darts can fire
+                // on the same foot while it is still recovering from the first wound.
+                if i.abs_diff(gap) <= 1 || (y - g.h / 2).abs() <= 1 || rng.chance(GONE) { continue; }
+                if c == b'd' && g.at(x, y - 1) == c { continue; }
                 g.put(x, y, c);
                 count += 1;
             }
@@ -366,7 +369,14 @@ fn trap(rng: &mut Rng, ask: Ask) -> Option<Grid> {
         }
         x += pitch;
     }
-    if count < 3 { return None; }
+    // In a narrow room the machines fit in the two flanks instead of ranks across it.
+    if count < 3 {
+        let mut flanks: Vec<_> = (2..g.h - 2).flat_map(|y| (2..g.w - 2).map(move |x| (x, y)))
+            .filter(|&(x, y)| (y - g.h / 2).abs() > 1 && (x - g.w / 2).abs() > 1 && g.at(x, y) == b'.').collect();
+        rng.shuffle(&mut flanks);
+        for (x, y) in flanks.into_iter().take(3 - count) { g.put(x, y, b'o'); count += 1; }
+        if count < 3 { return None; }
+    }
     let mut pockets = nooks(&g);
     rng.shuffle(&mut pockets);
     for (i, (x, y)) in pockets.into_iter().take(5).enumerate() {
