@@ -10,7 +10,7 @@ use crate::ether::Mind;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::flow::*;
-use crate::tuning::wet::{CELLS, REACHES};
+use crate::tuning::wet::{CELLS, REACHES, REST};
 use crate::wet::{Cell, Pools, kin};
 use gem_matter::{Meet, Stuff, bank::{carries, rests, rides, runs}, meet};
 use std::collections::VecDeque;
@@ -186,7 +186,7 @@ impl World {
         seen[from as usize] = stamp;
         let (mut left, mut edge, mut been) = (much, vec![(0f32, from)], 1);
         // Nearest first, so it spreads round; walls turn it, doors do not.
-        while left > 1e-5 && been < REACHES {
+        while left > REST && been < REACHES {
             let Some(k) = (0..edge.len()).min_by(|a, b| edge[*a].0.total_cmp(&edge[*b].0)) else { break };
             let (_, at) = edge.swap_remove(k);
             // What heaps comes a full cell deep to each, and slides from there.
@@ -198,7 +198,8 @@ impl World {
             }
         }
         self.pools.run.seen = seen;
-        left.max(0.)
+        // So little is what the sums leave over: all of it has found room.
+        if left > REST { left } else { 0. }
     }
 
     /// As much of `s` as there is room for goes into a cell, on or under what lies there or against it, as the bank says. Says
