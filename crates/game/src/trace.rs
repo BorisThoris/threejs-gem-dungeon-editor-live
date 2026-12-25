@@ -96,7 +96,7 @@ impl Trace {
             part(&gaps, 0.5), part(&gaps, 0.05), part(&gaps, 0.95), 1000. / worst, gaps[gaps.len() - 1]));
         let work = |f: &dyn Fn(&Sample) -> u128| { let v = sorted(rows.iter().map(|s| f(s) as f32 / 1000.)); format!("{:.2} ms, one in a hundred over {:.2}", part(&v, 0.5), part(&v, 0.99)) };
         say(format!("Work for one picture: rules and interface {}; drawing {}{}.", work(&|s| s.game), work(&|s| s.submitted - s.render),
-            if rows.iter().all(|s| s.done.is_some()) { format!("; until the card had finished, from the beginning of the picture, {}", work(&|s| s.done.unwrap_or(0))) } else { String::new() }));
+            if rows.iter().all(|s| s.done.is_some()) { format!("; until the card had finished, from the beginning of the picture, {}", work(&|s| s.done.unwrap_or(0))) } else { " (the wait for the screen is in that)".into() }));
         // How long somebody waits.
         let end = if rows.iter().all(|s| s.done.is_some()) { "the card had finished the picture" } else { "the picture was handed to the card" };
         let turns = sorted(rows.iter().filter_map(|s| Some((ready(s) - s.turn?) as f32 / 1000.)));
