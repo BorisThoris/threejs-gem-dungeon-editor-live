@@ -806,7 +806,8 @@ fn brick_is_gathered_and_serves_where_stone_does() {
         (w.player.craft, w.mobs) = (Default::default(), vec![]);
         w.equip(Weapon::Axe);
         let a = w.player.face;
-        for k in 0..2400 { step(&mut w, Input { attack: k % 60 == 0, aim: Some(a), my: if k % 60 == 30 { -1. } else { 0. }, ..Default::default() }); }
+        // What falls out pushes whoever hews back, past where an axe still reaches the wall: they step up to it again.
+        for k in 0..2400 { let mx = if w.player.x < 5.5 { 1. } else { 0. }; step(&mut w, Input { attack: k % 60 == 0, aim: Some(a), mx, my: if k % 60 == 30 { -1. } else { 0. }, ..Default::default() }); }
         w.audit().unwrap();
         (w.player.craft.store.of(Stuff::Brick), w.player.craft.store.of(Stuff::Stone))
     };
