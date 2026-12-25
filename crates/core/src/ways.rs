@@ -168,8 +168,9 @@ impl World {
     fn carried(&self) -> Player {
         let mut p = World::arriving(self.seed, self.delver, blank(0, 0, 1, 1, vec![])).player;
         let had = &self.player;
-        p.gear.cracked &= had.gear.cracked;
-        p.oil = p.oil.max(had.oil);
+        if self.ways.dives == 0 { p.outfit(had.arms.kit); p.craft.spell = had.craft.spell; p.arms.conserve = had.arms.conserve; p.arms.head = had.arms.head; }
+        if p.arms.kit != 21 { p.gear.cracked &= had.gear.cracked; }
+        if !matches!(p.arms.kit, 26 | 27 | 29) { p.oil = p.oil.max(had.oil); }
         for w in p.weapons.iter().map(|w| *w as usize) {
             let (new, own) = (&mut p.gear.bound.edges[w], had.gear.bound.edges[w]);
             if own.is_some_and(|o| new.is_none_or(|n| o.left >= n.left)) { *new = own; }

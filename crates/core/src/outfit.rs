@@ -1,0 +1,160 @@
+//! The same counter above and below. Once somebody takes an outfit the other offers are gone.
+use super::*;
+use crate::{data::Item, map::ThingKind};
+use crate::ether::Body;
+use crate::powers::Verb;
+pub(super) const HEADS: [&str; 9] = ["Broadhead", "Bodkin", "Blunt", "Water", "Tow", "Rattle", "Line", "Bile", "Balm"];
+const DEVICES: [&str; 8] = ["Door wedge", "Ratchet clamp", "Pocket winch", "Drop weight", "Shutter lamp", "Pouring bladder", "Listening cup", "Folding prop"];
+const KITS: [(&str, Weapon, &str); 11] = [
+    ("Ferryman", Staff, "Draw then Set. 30 ether. Four fewer places."),
+    ("Lamplighter", Bow, "Six shafts, water and a knife. Cracked lamp."),
+    ("Bellbreaker", Greatsword, "Long blade and quilted shoulders. Two fewer places."),
+    ("Seamstress", Knife, "A knife and a bill. One fewer life."),
+    ("Lockwright", Pick, "Pick, clamp, iron and snare. One fewer life."),
+    ("Bearer", Spear, "Shield and plates. Four fewer places."),
+    ("Kiln tender", Staff, "Fork, one coal, 10 ether and Stoke. Less oil."),
+    ("Graftwright", Pick, "Iron for a hand at the forge. Less oil."),
+    ("Quarry hand", Maul, "The maul and four fewer places."),
+    ("Powder clerk", Pistol, "Knife and two charges. Less oil."),
+    ("Turnkey", Bailiff, "Shield, rattle and two charges. One already in."),
+];
+pub(crate) const SUITS: [(&str, Stuff); 5] = [("Quilted jack", Stuff::Cloth), ("Watch coat", Stuff::Iron), ("Reed mantle", Stuff::Leaf), ("Kiln apron", Stuff::Stone), ("Mirror harness", Stuff::Lightstone)];
+impl Player {
+    pub(crate) fn receive_arm(&mut self, w: Weapon) {
+        self.weapons.push(w);
+        let a = &mut self.arms;
+        if w == Bow { a.arrows = a.arrows.saturating_add(ARROWS); }
+        if w == Ram { a.stone = true; }
+        if w == Caster { a.bulbs[0] = a.bulbs[0].saturating_add(1); a.head = 3; }
+    }
+    pub(crate) fn outfit(&mut self, n: u8) {
+        let Some(&(_, w, _)) = KITS.get(n.wrapping_sub(20) as usize) else { return };
+        self.arms.kit = n;
+        self.weapon = w;
+        self.weapons.retain(|v| *v != Pistol);
+        if !self.weapons.contains(&w) { self.weapons.push(w); }
+        match n {
+            20 => { self.craft.start_staff(0); self.craft.spell.first = Verb::Draw; self.craft.spell.then = Some(Verb::Set); self.ether = self.ether.max(30.); }
+            21 => { self.weapons.push(Knife); self.arms.arrows = ARROWS; self.arms.bulbs[0] = 1; self.gear.cracked = true; }
+            22 => { self.slots -= 2; self.suit(1); }
+            23 => self.weapons.push(Bill),
+            24 => {
+                self.craft.store.add(Stuff::Iron, crate::tuning::craft::MEND_TAKES);
+                self.arms.device = 1;
+                if let Some(place) = self.find(Item::Wardstone) { self.take_from(place); }
+                if self.find(Item::Snare).is_none() { self.put_in(Item::Snare); }
+            }
+            27 => self.craft.store.add(Stuff::Iron, crate::tuning::limbs::TAKES),
+            25 => self.suit(2),
+            26 => { self.ether = self.ether.max(crate::tuning::runes::STOKE); self.craft.bring_fork(); self.craft.spell.first = Verb::Stoke; self.craft.spell.then = None; }
+            29 => { self.weapons.push(Knife); self.charges = 2; self.arms.conserve = true; }
+            30 => { self.put_in(Item::Rattle); self.arms.loaded = 1; self.charges = 1; }
+            _ => {}
+        }
+        if matches!(n, 20 | 25 | 28) { self.slots -= 4; }
+        if matches!(n, 23 | 24) { self.max_lives = (self.max_lives - 1).max(1); self.lives = self.lives.min(self.max_lives); }
+        if matches!(n, 25 | 30) { self.gear.shield = Some(Body::of(Figure::Shield, true, 0)); }
+        if matches!(n, 26 | 27 | 29) { self.oil *= 0.5; }
+    }
+    fn suit(&mut self, n: u8) {
+        self.arms.lining = n;
+        self.gear.plates = crate::gear::Gear::from_text(None, Some("Ironhand:4294967295"), None).plates;
+        self.clothe();
+    }
+    pub(crate) fn clothe(&mut self) {
+        let Some(&(_, s)) = SUITS.get(self.arms.lining.wrapping_sub(1) as usize) else { return };
+        if let Some((_, b)) = &mut self.gear.plates {
+            crate::gear::clothe(b, s);
+        }
+    }
+}
+impl World {
+    pub fn outfitter(&self) -> bool {
+        self.depth <= 1 && self.cycle == 0 && self.player.arms.kit == 0 && self.stats.taken == 0 && self.player.weapons == [Sword, Pistol] && self.player.items.len() <= self.player.slots.saturating_sub(4) && self.player.gear.shield.is_none() && self.player.gear.plates.is_none() && (self.player.x - self.floor.start.0).hypot(self.player.y - self.floor.start.1) <= 3.
+    }
+    fn trades_arms(&self) -> bool {
+        self.at_bench().is_some() || self.floor.things.iter().any(|t| !t.gone && t.kind == ThingKind::Shopkeeper && (t.x - self.player.x).hypot(t.y - self.player.y) < crate::tuning::USE_REACH && crate::nav::clear(&self.floor, self.player.x, self.player.y, t.x, t.y, false))
+    }
+    pub fn bench_choices(&self) -> Vec<(u8, &'static str, String, String, bool)> {
+        let (p, a) = (&self.player, &self.player.arms);
+        let mut rows = vec![];
+        let (spell, bite) = (self.spell_line(), self.bite_line());
+        for n in 1..=11 { rows.push((n, if (6..=8).contains(&n) { "Gems" } else { "Runes" }, self.rune_label(n), if (6..=8).contains(&n) { bite.clone() } else { spell.clone() }, n != 7 || self.bite_pending())); }
+        let device = DEVICES[a.device as usize];
+        for (n, name, how) in [
+            (12, format!("Head  {}", HEADS[a.head as usize]), format!("{} shafts. Water {}, bile {}, balm {}.", a.arrows, a.bulbs[0], a.bulbs[1], a.bulbs[2])),
+            (13, if a.conserve { "Keep ether" } else { "Use ether" }.into(), "After the last charge a flintlock or blunderbuss can take 8 ether.".into()),
+            (14, format!("Tool  {device}"), "Choose the next device.".into()),
+            (15, format!("Use {device}"), ["Bar a door with a plank.", "Hold or free the nearest chain.", "Haul loose matter or pull a chain.", "Lay a stone or a found weapon.", "Raise or lower the shutter.", "Aim at a pool to fill. Select a filled head and aim at dry ground to pour.", "Listen to the direction of a sound.", "Steady a failing load with a plank."][a.device as usize].into()),
+            (16, format!("Load Bailiff  {}/2", a.loaded), "One powder. Shove to stop loading.".into()),
+            (17, "Cut shafts".into(), format!("{} wood for three shafts.", SHAFT_COST)),
+            (18, "Recover".into(), "Take up a loose shaft or a stone for the Ram.".into()),
+            (19, "Make a stone".into(), format!("{} stone for one load.", WEIGHT_COST)),
+            (31, "Stand or take a shield".into(), "One plank to stand it in a dart lane. Anyone can take it.".into()),
+        ] { rows.push((n, "Gear", name, how, true)); }
+        if self.outfitter() { for (k, (name, _, desc)) in KITS.iter().enumerate() { rows.push((20 + k as u8, "Outfits", name.to_string(), format!("{desc} Replaces the pistol. Choose once."), true)); } }
+        let shop = self.trades_arms();
+        for &w in Weapon::ALL.iter().filter(|w| **w != Found) {
+            let (own, t) = (p.weapons.contains(&w), w.info());
+            let name = if own { t.name.into() } else { format!("{}  {}g", t.name, t.price) };
+            rows.push((40 + w as u8, "Arms", name, format!("{} {}", t.blurb, if own { "Take in hand." } else { "At a smith or shop." }), own || shop && p.gems >= t.price));
+        }
+        for (k, (name, _)) in SUITS.iter().enumerate() { rows.push((60 + k as u8, "Armour", name.to_string(), "Two gems at the counter. Lay down any plates first.".into(), shop && p.gems >= 2 && p.gear.plates.is_none())); }
+        self.fitting_choices(&mut rows, shop);
+        rows.extend(self.rune_choices());
+        rows
+    }
+    pub fn arms_hint(&self) -> String {
+        let (p, a) = (&self.player, &self.player.arms);
+        if a.wedged { return "Attack lifts. Shove drives.".into(); }
+        if a.counter > self.time { return "Attack to follow through".into(); }
+        match p.weapon {
+            Bailiff => format!("{} / 2   {} powder", a.loaded, p.charges),
+            Surveyor => if self.surveyor_rest() { "Steady on the rest" } else { "Wide shot. Stand by a rest." }.into(),
+            Caster => format!("{}  {} filled", HEADS[a.head as usize], a.bulb().map_or(0, |i| a.bulbs[i])),
+            Bow => format!("{}  {} shafts", HEADS[a.head as usize], a.arrows),
+            Ram => if a.stone { "Stone seated" } else { "Needs a stone" }.into(),
+            Staff => format!("{} ETH  Heavy to jab", p.craft.spell.cost()),
+            Maul => "Heavy to seat the head".into(),
+            Greatsword => "Thrust or heavy cut".into(),
+            _ if p.ether_round() => "Next shot takes 8 ETH".into(),
+            _ => String::new(),
+        }
+    }
+    pub(super) fn work_arms(&mut self, n: u8) {
+        if matches!(self.player.act, Act::Attack | Act::Shove) { return; }
+        match n {
+            31 => self.stand_guard(),
+            65..=71 => self.work_fitting(n, self.trades_arms()),
+            1..=11 | 72..=78 | 80..=95 => self.spell_command(n),
+            12 => { let a = &mut self.player.arms; a.head = (a.head + 1) % HEADS.len() as u8; }
+            13 => self.player.arms.conserve ^= true,
+            14 => { let a = &mut self.player.arms; a.device = (a.device + 1) % DEVICES.len() as u8; }
+            15 => self.device_use(),
+            16 => self.reload_pair(),
+            17 if self.player.arms.arrows <= u8::MAX - 3 && self.stock_used(Stuff::Wood, SHAFT_COST) => self.player.arms.arrows += 3,
+            18 => self.gather_load(),
+            19 if !self.player.arms.stone && self.stock_used(Stuff::Stone, WEIGHT_COST) => self.player.arms.stone = true,
+            20..=30 if self.outfitter() => { self.player.outfit(n); self.furnish_works(); self.write_checkpoint(); self.say(KITS[(n - 20) as usize].0); }
+            40..=57 => {
+                let Some(w) = Weapon::from_index((n - 40) as usize).filter(|w| *w != Found) else { return };
+                if !self.player.weapons.contains(&w) {
+                    if !self.trades_arms() || self.player.gems < w.info().price { return self.say("Take the price to the counter."); }
+                    self.spend(w.info().price);
+                    self.player.receive_arm(w);
+                }
+                self.equip(w);
+            }
+            60..=64 if self.trades_arms() && self.player.gems >= 2 && self.player.gear.plates.is_none() => {
+                self.spend(2);
+                self.player.suit(n - 59);
+            }
+            _ => self.say("There is not enough here for that."),
+        }
+    }
+    pub(crate) fn stock_used(&mut self, s: Stuff, n: u16) -> bool {
+        if !self.player.craft.store.spend(s, n) { return false; }
+        self.sim.owing[s as usize] = self.sim.owing[s as usize].saturating_sub(n as u32);
+        true
+    }
+}

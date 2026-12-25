@@ -1,0 +1,233 @@
+//! A carried load has exactly one owner, through the wind-up, flight, landing and resume.
+use gem_core::*;
+use gem_matter::Figure;
+use Weapon::*;
+const UP: f32 = -std::f32::consts::FRAC_PI_2;
+fn bay(weapon: Weapon) -> World {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py, p.face, p.weapon, p.lamp_up, p.charges) = (9.5, 8.5, 9.5, 8.5, UP, weapon, false, 4);
+    if !p.weapons.contains(&weapon) { p.weapons.push(weapon); }
+    w
+}
+fn tick(w: &mut World, input: Input) {
+    w.events.clear();
+    w.step(&Input { aim: Some(UP), ..input });
+    w.audit().unwrap();
+}
+fn wait(w: &mut World, n: usize) { for _ in 0..n { tick(w, Input::default()); } }
+fn bench(w: &mut World, bench: u8) { tick(w, Input { bench, ..Default::default() }); }
+fn again(w: &World) -> World {
+    let bytes = w.save_pack();
+    let copy = World::save_unpack(&bytes).0.unwrap_or_else(|| panic!("{}", w.save_why_not()));
+    assert_eq!(copy.player.arms, w.player.arms);
+    copy
+}
+#[test]
+fn the_bailiff_pays_when_the_chamber_closes() {
+    let mut w = bay(Bailiff);
+    bench(&mut w, 16);
+    wait(&mut w, 30);
+    assert!(w.player.arms.load > 0.);
+    let mut other = again(&w);
+    tick(&mut other, Input { shove: true, ..Default::default() });
+    wait(&mut other, 80);
+    assert_eq!((other.player.charges, other.player.arms.loaded), (4, 0));
+    wait(&mut w, 45);
+    assert_eq!((w.player.charges, w.player.arms.loaded), (3, 1));
+    bench(&mut w, 16);
+    wait(&mut w, 74);
+    assert_eq!((w.player.charges, w.player.arms.loaded), (2, 2));
+    for _ in 0..90 { tick(&mut w, Input { attack: true, ..Default::default() }); }
+    assert_eq!((w.player.charges, w.player.arms.loaded), (2, 1));
+}
+#[test]
+fn let_down_or_release_one_shaft() {
+    let mut w = bay(Bow);
+    w.player.arms.arrows = 2;
+    for _ in 0..42 { tick(&mut w, Input { attack: true, ..Default::default() }); }
+    assert!(w.player.arms.draw > 0.8);
+    let mut other = again(&w);
+    tick(&mut other, Input { shove: true, ..Default::default() });
+    wait(&mut other, 60);
+    assert_eq!((other.player.arms.arrows, other.shafts().len()), (2, 0));
+    for _ in 0..30 { wait(&mut w, 1); if !w.shafts().is_empty() { break; } }
+    assert_eq!((w.player.arms.arrows, w.shafts().len()), (1, 1));
+    let mut copy = again(&w);
+    for now in [&mut w, &mut copy] {
+        wait(now, 100);
+        assert!(now.shafts().is_empty());
+        assert_eq!(now.lost.iter().filter(|l| l.figure == Figure::Arrow).count(), 1);
+    }
+    assert_eq!(w.save_differs(&copy), None);
+}
+#[test]
+fn a_head_that_took_hold_turns_the_same_piece() {
+    let mut w = bay(Maul);
+    let id = w.lab_piece(Figure::Roundstone, 9.5, 7.1, 0.);
+    for n in 0..120 { tick(&mut w, Input { heavy: n == 0, pitch: -0.75, ..Default::default() }); }
+    assert!(w.player.arms.wedged);
+    assert_eq!(w.player.arms.anchor, id);
+    let mut copy = again(&w);
+    for (now, push) in [(&mut w, true), (&mut copy, false)] {
+        tick(now, Input { attack: !push, shove: push, ..Default::default() });
+        assert!(!now.player.arms.wedged);
+        let l = now.lost.iter().find(|l| l.id == id).unwrap();
+        assert!(if push { l.v.1 < -0.1 } else { l.v.2 > 0.1 }, "{:?}", l.v);
+    }
+}
+#[test]
+fn one_outfit_per_departure() {
+    for kit in 20..=30 {
+        let mut w = World::new(7, Delver::Vagrant);
+        assert!(w.outfitter());
+        bench(&mut w, kit);
+        let mut w = again(&w);
+        assert_eq!(w.player.arms.kit, kit);
+        assert!(w.player.weapons.contains(&w.player.weapon));
+        let before = w.player.weapons.clone();
+        bench(&mut w, 20 + (kit - 19) % 11);
+        assert_eq!(before, w.player.weapons);
+        assert_eq!(w.player.arms.kit, kit);
+    }
+}
+#[test]
+fn a_bad_head_is_refused_before_any_picture_or_menu() {
+    let mut w = bay(Bow);
+    w.player.arms.head = 9;
+    assert!(w.audit().is_err());
+    assert!(World::save_unpack(&w.save_pack()).0.is_none());
+}
+#[test]
+fn the_surveyor_loses_its_rest_with_the_table() {
+    let mut w = bay(Surveyor);
+    let id = w.floor.add_thing(gem_core::map::ThingKind::Table, 10.1, 7.7, 0).id;
+    assert!(w.surveyor_rest());
+    tick(&mut w, Input { attack: true, ..Default::default() });
+    assert!(w.player.arms.steadied);
+    w.floor.things[id].gone = true;
+    wait(&mut w, 1);
+    assert!(!w.player.arms.steadied);
+    wait(&mut w, 55);
+    assert_eq!(w.player.charges, 3);
+}
+#[test]
+fn a_low_roof_checks_the_maul_before_it_can_take_hold() {
+    let mut w = bay(Maul);
+    w.lab_piece(Figure::Roundstone, 9.5, 7.1, 0.);
+    let i = w.floor.idx(w.player.x, w.player.y);
+    w.floor.ceil[i] = 1.9;
+    for n in 0..55 { tick(&mut w, Input { heavy: n == 0, pitch: -0.75, ..Default::default() }); }
+    assert!(w.notice.contains("ceiling"), "{}", w.notice);
+    assert!(!w.player.arms.wedged);
+}
+#[test]
+fn a_gun_never_spends_both_powder_and_ether() {
+    for (powder, keep, after) in [(0, true, (0, 40.)), (0, false, (0, 32.)), (1, false, (0, 40.))] {
+        let mut w = bay(Pistol);
+        (w.player.charges, w.player.ether, w.player.arms.conserve) = (powder, 40., keep);
+        tick(&mut w, Input { attack: true, ..Default::default() });
+        wait(&mut w, 15);
+        assert_eq!((w.player.charges, w.player.ether), after);
+    }
+}
+#[test]
+fn a_floor_remembers_consumed_loads_and_the_one_contract() {
+    let mut w = World::new(91, Delver::Vagrant);
+    bench(&mut w, 21);
+    w.player.arms.arrows -= 1;
+    w.player.arms.bulbs[0] = 0;
+    let copy = World::resume(&w.checkpoint_now()).unwrap();
+    let a = &copy.player.arms;
+    assert_eq!((a.kit, a.arrows, a.bulbs[0], copy.player.weapon), (21, 5, 0, Bow));
+    assert!(!copy.outfitter());
+}
+#[test]
+fn the_high_bits_of_a_tape_are_independent() {
+    for bench in [0, 1, 12, 21, 57, 78, 95, 255] {
+        let i = Input { bench, heavy: true, slot: 16, toss: true, power: true, ..Default::default() };
+        let o = gem_core::tape::Given::from(&i).input();
+        assert_eq!((o.bench, o.heavy, o.slot, o.toss, o.power), (bench, true, 16, true, true));
+    }
+}
+#[test]
+fn stand_a_shield_and_take_back_the_same_one() {
+    let mut w = bay(Spear);
+    w.player.kits = 1;
+    w.lab_shield(None);
+    let n = w.player.gear.shield.as_ref().unwrap().left;
+    bench(&mut w, 31);
+    assert_eq!(w.player.kits, 0);
+    assert!(w.player.gear.shield.is_none());
+    let mut copy = again(&w);
+    wait(&mut copy, 25);
+    assert!(copy.lost.iter().any(|l| l.figure == Figure::Shield && l.at.2 > 0.8 && l.rests));
+    bench(&mut copy, 31);
+    assert_eq!(copy.player.gear.shield.as_ref().unwrap().left, n);
+    assert!(!copy.lost.iter().any(|l| l.figure == Figure::Shield));
+}
+#[test]
+fn the_early_backstep_never_leaves_a_paid_hit() {
+    let mut w = bay(Greatsword);
+    tick(&mut w, Input { heavy: true, ..Default::default() });
+    wait(&mut w, 4);
+    tick(&mut w, Input { shove: true, ..Default::default() });
+    assert!(w.player.ready_at > w.time);
+    for _ in 0..60 {
+        wait(&mut w, 1);
+        assert!(w.events.iter().all(|e| !matches!(e.kind, Ev::Swing | Ev::Shove)));
+    }
+}
+#[test]
+fn a_bulb_is_spent_only_on_the_shot_it_travels_with() {
+    let mut w = bay(Caster);
+    w.player.arms.head = 3;
+    tick(&mut w, Input { attack: true, ..Default::default() });
+    wait(&mut w, 12);
+    assert_eq!((w.player.charges, w.shafts().len()), (4, 0));
+    w.player.arms.bulbs[0] = 1;
+    tick(&mut w, Input { attack: true, ..Default::default() });
+    wait(&mut w, 8);
+    assert_eq!((w.player.charges, w.player.arms.bulbs[0], w.shafts().len()), (3, 0, 1));
+    let mut copy = again(&w);
+    for now in [&mut w, &mut copy] { wait(now, 60); assert!(now.shafts().is_empty()); }
+    assert_eq!(w.save_differs(&copy), None);
+}
+#[test]
+fn the_ram_moves_one_paid_load_out_of_the_hand() {
+    let mut w = bay(Ram);
+    w.player.arms.stone = true;
+    tick(&mut w, Input { attack: true, ..Default::default() });
+    wait(&mut w, 17);
+    assert_eq!((w.player.charges, w.player.arms.stone), (3, false));
+    let stones = w.lost.iter().filter(|l| l.figure == Figure::Roundstone).collect::<Vec<_>>();
+    assert_eq!(stones.len(), 1);
+    assert!(stones[0].v.1 < 0.);
+}
+#[test]
+fn no_melee_follow_through_reaches_a_guard_through_a_crate() {
+    use gem_core::map::ThingKind;
+    let mut w = bay(Greatsword);
+    w.floor.add_thing(ThingKind::Crate, 9.5, 7.5, 0);
+    w.lab_guard(9.5, 6.8, false);
+    let g = w.mobs.last_mut().unwrap();
+    g.set(Mode::Stagger);
+    g.timer = 40.;
+    let hp = g.hp;
+    tick(&mut w, Input { attack: true, ..Default::default() });
+    wait(&mut w, 20);
+    assert_eq!(w.mobs[0].hp, hp);
+    assert!(w.player.ready_at > w.time);
+}
+
+#[test]
+fn the_last_bulb_flies_while_the_next_arrow_is_plain() {
+    let mut w = bay(Bow);
+    w.player.arms.arrows = 2;
+    w.player.arms.bulbs[0] = 1;
+    w.player.arms.head = 3;
+    tick(&mut w, Input { attack: true, ..Default::default() });
+    for _ in 0..30 { wait(&mut w, 1); if !w.shafts().is_empty() { break; } }
+    assert_eq!((w.shafts()[0].head, w.player.arms.head, w.player.arms.bulbs[0]), (3, 0, 0));
+}

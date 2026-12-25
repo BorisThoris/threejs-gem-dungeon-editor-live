@@ -283,8 +283,16 @@ figures! {
     /// Parts of machines: see `machines`.
     Wallbow Sinker Line LineBend
     Roundstone
+    /// The tools in a hand, and the same things by themselves.
+    ArmMaul ArmGreatsword ArmBill ArmKnife ArmPick ArmStaff ArmFlail ArmBow ArmBailiff ArmSurveyor ArmRam ArmCaster
+    WMaul WGreatsword WBill WKnife WStaff WFlail WBow WBailiff WSurveyor WRam WCaster
+    /// From the plain shaft to the one that carries balm, in the order of the quiver.
+    Arrow Bodkin Blunt WaterArrow TowArrow RattleArrow LineArrow BileArrow BalmArrow
+    Clapper IronShoe Shears Rail HollowShoe CrystalSight BellFoot CoalCup RuleBrace EmptyCup
 }
 impl Figure {
+    /// A piece that can be lifted by itself, even when it has lost its head.
+    pub fn is_tool(self) -> bool { use Figure::*; matches!(self, WSword | WSpear | WAxe | WPick | WMaul | WGreatsword | WBill | WKnife | WStaff | WFlail | WBow) }
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
     pub fn look(self, n: usize) -> Figure { Figure::ALL[self as usize + n] }
 }
@@ -308,6 +316,9 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     m.clear(match f {
         Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Louse | Stoat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => R::ID,
         Shield | ArmShield => R::ID,
+        ArmMaul | ArmGreatsword | ArmBill | ArmKnife | ArmPick | ArmStaff | ArmFlail | ArmBow | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster => R::ID,
+        Arrow | Bodkin | Blunt | WaterArrow | TowArrow | RattleArrow | LineArrow | BileArrow | BalmArrow => R::ID,
+        Clapper | IronShoe | Shears | Rail | HollowShoe | CrystalSight | BellFoot | CoalCup | RuleBrace | EmptyCup => R::ID,
         Golem | Clockwork | Slime | Gob => R::ID,
         Smith | Lamplighter | Watcher => R::ID,
         RootGreat | Root | Rootlet | Vine => R::ID,
@@ -348,6 +359,10 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Vagrant | Robber | Ratcatcher | Courier | Pilgrim => delvers::build(m, f, act, t),
         DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
+        ArmMaul | ArmGreatsword | ArmBill | ArmKnife | ArmPick | ArmStaff | ArmFlail | ArmBow | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
+        WMaul | WGreatsword | WBill | WKnife | WStaff | WFlail | WBow | WBailiff | WSurveyor | WRam | WCaster => hands::loose(m, f),
+        Arrow | Bodkin | Blunt | WaterArrow | TowArrow | RattleArrow | LineArrow | BileArrow | BalmArrow => hands::arrow(m, f),
+        Clapper | IronShoe | Shears | Rail | HollowShoe | CrystalSight | BellFoot | CoalCup | RuleBrace | EmptyCup => hands::fitting(m, f, act),
         Shield => shields::build(m, act, t),
         ArmShield => { m.within(hands::place(f), R::ID, |m| hands::shield(m, act, t)); }
         Forge | Anvil | Tub | OilTub | Cask | Cauldron | Sac | Scuttle | Bench => works::build(m, f, act, t),
@@ -459,8 +474,9 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
         (Kneel, Lamplighter | Watcher) => (3., true),
         (Sleep, Mimic) => (5., true),
         (Rise, Mimic) => (0.9, false),
-        (Attack, ArmPistol | ArmBlunderbuss) => (0.35, false),
-        (Open, ArmPistol | ArmBlunderbuss) => (1.2, false),
+        (Attack, ArmPistol | ArmBlunderbuss | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster) => (0.35, false),
+        (Open, ArmPistol | ArmBlunderbuss | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster) => (1.2, false),
+        (Cast, ArmMaul | ArmGreatsword | ArmBill | ArmKnife | ArmPick | ArmStaff | ArmFlail | ArmBow | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster) => (0.75, false),
         (Cast, ArmLantern) => (0.3, false),
         (Cast, ArmShield) => (0.3, false),
         (Attack, _) => (if matches!(f, Bonehand | Ironhand | Husk) { 0.6 } else { 0.5 }, false),
@@ -486,7 +502,7 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
 /// The `t` of Act::Attack at which the blow lands: the pose is snapped to exactly then.
 pub fn strike(f: Figure) -> f32 {
     use Figure::*;
-    match sheet::like(f) { Warden | Crown => 4. / 7., ArmSword | ArmSpear | ArmAxe => 3. / 7., ArmPistol | ArmBlunderbuss => 0., _ => 0.5 }
+    match sheet::like(f) { Warden | Crown => 4. / 7., ArmSword | ArmSpear | ArmAxe | ArmMaul | ArmGreatsword | ArmBill | ArmKnife | ArmPick | ArmStaff | ArmFlail | ArmBow => 3. / 7., ArmPistol | ArmBlunderbuss | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster => 0., _ => 0.5 }
 }
 /// From one set of parts to another: k = 0 is `a`, 1 is `b`.
 pub fn mix(a: &[Part], b: &[Part], k: f32, out: &mut Vec<Part>) {

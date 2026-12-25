@@ -158,6 +158,11 @@ impl World {
         for n in &noises {
             let s = &mut self.sim;
             s.ear.flood(n.x, n.y, &s.deaf, (n.r * keen).ceil() as u16);
+            // The cup remembers the way the sound came round the last corner.
+            if !n.mine && !n.alarm && s.ear.at(self.player.x, self.player.y) as f32 <= n.r
+                && let Some((x, y)) = s.ear.step(self.player.x, self.player.y, false) {
+                self.player.arms.heard = Some((self.time, (y - self.player.y).atan2(x - self.player.x)));
+            }
             for m in mobs.iter_mut().filter(|m| m.mode != Mode::Dead && (!n.alarm || m.kind == MobKind::Warden)) {
                 let d = self.sim.ear.at(m.x, m.y);
                 if d == FAR { continue; }

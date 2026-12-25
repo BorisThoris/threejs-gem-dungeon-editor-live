@@ -22,6 +22,7 @@ pub enum Powder { Sells, /// Nothing on the slate while there is one lying on th
     Lies, /// So many short, and there is more to be had.
     Waits(i32), /// So many go on the slate.
     Trusts(i32) }
+crate::pack::pack_enum!(Powder { Sells, Lies, Waits(n), Trusts(n) });
 
 impl World {
     /// Everywhere feet can go from where the player is, through whatever opens by hand or gives to a blow: doors, planks, ice,
@@ -63,8 +64,10 @@ impl World {
         lie + self.mobs.iter().filter(|m| m.kind == MobKind::Cutpurse && m.flag).count() as i32
     }
 
-    pub fn door_terms(&self) -> Terms {
-        let by = self.toll - self.player.gems;
+    pub fn door_terms(&self) -> Terms { self.door_after(self.player.gems) }
+    /// What the door would ask after a purchase or a gem eaten.
+    pub(crate) fn door_after(&self, gems: i32) -> Terms {
+        let by = self.toll - gems;
         if by <= 0 { return Terms::Pays; }
         let left = self.gems_about();
         if left >= by { Terms::Short { by, left } } else { Terms::Owes(by) }
@@ -73,14 +76,15 @@ impl World {
     pub fn stair_kept(&self) -> bool { self.mobs.iter().any(|m| m.kind == MobKind::Keeper && m.mode != Mode::Kneel) }
 
     /// In the satchel, or lit.
-    fn bomb_held(&self) -> bool { self.player.items.contains(&Item::Bomb) || self.floor.things.iter().any(|t| !t.gone && t.kind == ThingKind::Bomb && t.on) }
+    pub(crate) fn bomb_held(&self) -> bool { self.player.items.contains(&Item::Bomb) || self.floor.things.iter().any(|t| !t.gone && t.kind == ThingKind::Bomb && t.on) }
     fn bomb_lies(&self, reach: &[bool]) -> bool { self.floor.things.iter().any(|t| !t.gone && t.kind == ThingKind::Drop && t.n == Item::Bomb as i32 && self.passage_near(reach, t)) }
     /// The bomb on the counter, while there is one.
     fn bomb_stand(&self) -> Option<usize> { self.floor.things.iter().position(|t| !t.gone && t.kind == ThingKind::Stand && t.goods == Goods::Bomb && !t.on) }
     /// He keeps one back for whoever needs it and has none: at its price, and on the slate if there is no other way.
-    pub fn powder(&self) -> Option<Powder> {
+    pub fn powder(&self) -> Option<Powder> { self.powder_after(self.player.gems) }
+    pub(crate) fn powder_after(&self, gems: i32) -> Option<Powder> {
         if !self.stair_kept() || self.bomb_held() { return None; }
-        let (by, stocked) = (BOMB_PRICE - self.player.gems, self.bomb_stand().is_some());
+        let (by, stocked) = (BOMB_PRICE - gems, self.bomb_stand().is_some());
         // What is on the counter is bought there.
         if by <= 0 { return (!stocked).then_some(Powder::Sells); }
         let reach = self.passage_reach();

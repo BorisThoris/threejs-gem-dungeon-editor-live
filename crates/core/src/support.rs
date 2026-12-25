@@ -133,6 +133,7 @@ impl World {
             _ => return,
         };
         let (warns, say) = match r.load { Load::Roof | Load::Bay(_) => return, Load::Hangs(_) => (DROPS_IN, ""), Load::Boards(_) => (BOARDS_IN, "The boards are going.") };
+        if self.player.arms.braced == Some(self.floor.idx(x, y)) || self.mason_braces(x, y) { return; }
         self.building.falls.push(Fall { thing, x, y, at: self.time + warns, load: r.load, loose: false });
         self.emit(Ev::Creak, x, y, warns);
         self.noise(x, y, crate::tuning::noise::HIT, true);

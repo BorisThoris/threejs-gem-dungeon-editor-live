@@ -3394,3 +3394,6 @@ pub mod machines {
     /// From how far off a dart on the floor is laid in.
     pub const PICKS_UP: f32 = 1.3;
 }
+
+#[path = "rune_costs.rs"] pub mod runes;
+#[path = "arms_costs.rs"] pub mod arms;

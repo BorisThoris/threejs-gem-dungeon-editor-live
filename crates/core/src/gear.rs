@@ -2,7 +2,10 @@
 //! stand between a blow and a heart until they are chipped away; and the lantern is glass. All of it can be put right with
 //! what the dungeon has: coals and a little ether, or the man with the counter.
 
+#[path = "ironwork.rs"] pub(crate) mod ironwork;
+use ironwork::Fitting;
 use crate::data::Weapon;
+use crate::arsenal::outfit::SUITS;
 use crate::ether::{Blow, Body, Grain, Skin};
 use crate::sim::angle_gap;
 use crate::state::*;
@@ -22,6 +25,7 @@ pub struct Gear {
     pub fuel: Stuff,
     /// What has become of each weapon besides its edge: see `snaps`.
     pub blades: [crate::snaps::Blade; Weapon::ALL.len()],
+    pub(crate) fittings: [Fitting; Weapon::ALL.len()],
     /// What is on the left arm, and how far it has been brought up since the lantern went down. See `shields`.
     pub shield: Option<Body>, pub raise: f32,
     /// World time until which both hands are at a gun, loading it.
@@ -35,10 +39,10 @@ pub struct Gear {
     /// How hot the iron of each is, and what the last bath made of it.
     pub irons: crate::temper::Irons,
 }
-crate::pack::pack!(Gear { dull, plates, cracked, drip, fuel, blades, shield, raise, loads_until, bound, blaze, piece, irons });
+crate::pack::pack!(Gear { dull, plates, cracked, drip, fuel, blades, fittings, shield, raise, loads_until, bound, blaze, piece, irons });
 /// As it was made: whole, and with oil in the lantern.
 impl Default for Gear {
-    fn default() -> Gear { Gear { dull: Default::default(), plates: None, cracked: false, drip: 0., fuel: Stuff::Oil, blades: Default::default(), shield: None, raise: 0., loads_until: 0., piece: None, bound: Default::default(), blaze: Default::default(), irons: Default::default() } }
+    fn default() -> Gear { Gear { dull: Default::default(), plates: None, cracked: false, drip: 0., fuel: Stuff::Oil, blades: Default::default(), fittings: Default::default(), shield: None, raise: 0., loads_until: 0., piece: None, bound: Default::default(), blaze: Default::default(), irons: Default::default() } }
 }
 impl Gear {
     /// What a delver comes down with.
@@ -57,10 +61,23 @@ impl Gear {
     /// How far gone an edge is, in steps too small to see: for whoever would rather not draw it again.
     pub fn nicked(&self, w: Weapon) -> u32 { (self.dull[w as usize] * 64.).ceil() as u32 | self.bound.look(w) << 7 | (self.temper(w).word() as u32) << 25 }
     /// How much further the player's steps are heard.
-    pub fn loud(&self) -> f32 { 1. + PLATES_LOUD * self.armour() }
+    pub fn loud(&self) -> f32 { 1. + PLATES_LOUD * self.cover(|s| s.stuff.heft() / Stuff::Iron.heft()) }
+    /// Only the grains still covering the wearer count. Missing plates contribute nothing.
+    fn cover(&self, by: impl Fn(&Skin) -> f32) -> f32 {
+        let Some((f, b)) = &self.plates else { return 0. };
+        b.skin.iter().zip(&plan(*f).slots).filter(|(k, s)| k.held && s.plate()).map(|(k, _)| by(k)).sum::<f32>() / b.plates.max(1) as f32
+    }
+    /// A blow compresses a coat. Cloth also cushions it, even where it bears little weight.
+    fn stops(&self) -> f32 {
+        self.cover(|s| {
+            let pressing = s.stuff.holds(s.heat, s.frail).0 / Stuff::Iron.bears().pressed;
+            pressing.sqrt().sqrt() + 0.25 * gem_matter::bank::soaks(s.stuff)
+        })
+    }
     /// Ether's worth of what is worn, and of what was taken up.
     pub fn worth(&self) -> f32 { self.plates.iter().map(|(_, b)| b).chain(self.piece.iter().map(|p| &p.body)).flat_map(|b| &b.skin).filter(|s| s.held).map(|s| s.worth).sum() }
     pub(crate) fn audit(&self) -> Result<(), String> {
+        if !self.fittings_sane() { return Err("a fitting without a blade to hold it".into()); }
         if let Some(d) = self.dull.iter().find(|d| !(0. ..=1.).contains(*d)) { return Err(format!("an edge {d} gone")); }
         let Some((f, b)) = &self.plates else { return Ok(()) };
         let held = b.skin.iter().zip(&plan(*f).slots).filter(|(s, _)| s.held);
@@ -113,6 +130,50 @@ fn hard(f: Figure) -> f32 { let s = &plan(f).slots; s.iter().filter(|s| turns(s.
 /// Whether a stuff is as hard as what blades are made of.
 pub(crate) fn turns(s: Stuff) -> bool { s.row().edge >= Stuff::Iron.row().edge }
 
+/// A made coat is all one stuff. A suit taken off a creature can have padding and valuable grains.
+fn lining(b: &Body) -> u8 {
+    let mut held = b.skin.iter().filter(|s| s.held);
+    let Some(first) = held.next() else { return 0 };
+    if first.worth != 0. || held.any(|s| s.stuff != first.stuff || s.worth != 0.) { return 0; }
+    SUITS.iter().position(|q| q.1 == first.stuff).map_or(0, |i| i as u8 + 1)
+}
+fn weave(k: &mut Skin, s: Stuff) {
+    let tint = match s { Stuff::Leaf => [107, 136, 65], Stuff::Cloth => [181, 115, 64], _ => s.rgb().unwrap_or(k.rgb) };
+    k.rgb = std::array::from_fn(|i| ((k.rgb[i] as u16 + 3 * tint[i] as u16) / 4) as u8);
+    k.stuff = s;
+    k.glow = s.row().glow;
+}
+/// Only at the counter or on rebuilding a coat from a checkpoint. No ether comes with it.
+pub(crate) fn clothe(b: &mut Body, stuff: Stuff) {
+    for i in 0..b.skin.len() {
+        if !b.skin[i].held { continue; }
+        weave(&mut b.skin[i], stuff);
+        b.skin[i].worth = 0.;
+        b.touch(i);
+    }
+}
+/// What is visible in the gun, even when there is no powder left.
+pub fn chamber(f: Figure, p: &Player) -> u8 {
+    match f {
+        Figure::ArmBailiff => p.arms.loaded,
+        Figure::ArmRam => p.arms.stone as u8,
+        Figure::ArmCaster => p.arms.bulb().map_or(0, |k| k as u8 + 1),
+        _ => 0,
+    }
+}
+/// Brass pins stand proud over charged chambers. The clerk has a glass bulb in its cage.
+pub fn load(b: &mut Body, f: Figure, loaded: u8) {
+    if !matches!(f, Figure::ArmBailiff | Figure::ArmRam | Figure::ArmCaster) { return; }
+    for (i, s) in plan(f).slots.iter().enumerate() {
+        if f == Figure::ArmBailiff {
+            if (loaded as u16..2).contains(&s.part) { b.drop(s, i); }
+        } else if s.part == 0 {
+            if loaded == 0 { b.drop(s, i); }
+            else if f == Figure::ArmCaster { weave(&mut b.skin[i], match loaded { 2 => Stuff::Bile, 3 => Stuff::Balm, _ => Stuff::Water }); }
+        }
+    }
+}
+
 /// What the player's own hands look like: `f` is one of the arms, and holds `w` if it holds a weapon. For whoever draws them;
 /// `rev` as for any body.
 pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
@@ -120,6 +181,9 @@ pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
     let mut b = Body::of(f, true, rev);
     let worn = flakes(p);
     for &i in &worn[(worn.len() as f32 * g.armour()).ceil() as usize..] { b.drop(&p.slots[i], i); }
+    if !worn.is_empty() && let Some((_, coat)) = &g.plates && let Some(&(_, stuff)) = SUITS.get(lining(coat).wrapping_sub(1) as usize) {
+        for &i in &worn { if b.skin[i].held { weave(&mut b.skin[i], stuff); } }
+    }
     // The fist is there for something else.
     if w == Some(Weapon::Found) { for (i, s) in p.slots.iter().enumerate().filter(|(_, s)| s.zone == Zone::Held) { b.drop(s, i); } return b; }
     if let Some(w) = w { shows_use(&mut b, f, w, g); }
@@ -211,13 +275,15 @@ impl World {
     /// What there is to mend, and the ether it takes over lit coals.
     pub fn mending(&self) -> Option<(&'static str, i32)> {
         let g = &self.player.gear;
-        let broken = g.breaks_cost();
-        let edge = g.dull.iter().any(|d| *d >= MENDS_AT) || broken > 0.;
+        let carried = &self.player.weapons;
+        let broken = g.breaks_cost(carried);
+        let dull = carried.iter().map(|w| g.dull[*w as usize]);
+        let edge = dull.clone().any(|d| d >= MENDS_AT) || broken > 0.;
         let what = match (edge, g.cracked) { (true, true) => "your blade and the lantern", (true, false) => "your blade", (false, true) => "the lantern's glass", _ => return None };
-        Some((what, (g.dull.iter().sum::<f32>() * EDGE_ETHER + broken + if g.cracked { GLASS_ETHER } else { 0. }).ceil() as i32))
+        Some((what, (dull.sum::<f32>() * EDGE_ETHER + broken + if g.cracked { GLASS_ETHER } else { 0. }).ceil() as i32))
     }
     /// What the man with the counter asks for it: more if there is a blade to be drawn out again.
-    pub fn mend_price(&self) -> i32 { MEND_PRICE + self.player.gear.blades.iter().any(|b| b.broke != crate::snaps::Broke::No) as i32 }
+    pub fn mend_price(&self) -> i32 { MEND_PRICE + self.player.weapons.iter().any(|w| self.player.gear.blades[*w as usize].broke != crate::snaps::Broke::No) as i32 }
     /// The same, if the purse holds that much.
     pub(crate) fn forge(&self) -> Option<(&'static str, i32)> { self.mending().filter(|m| self.player.ether >= m.1 as f32) }
     /// Over the coals, for so much ether.
@@ -271,13 +337,15 @@ impl World {
     pub(crate) fn offers_suit(&self, l: &crate::lost::Lost) -> Option<&'static str> {
         if l.figure == Figure::Shield { return self.offers_shield(l); }
         if l.suit.is_none() || !l.rests || self.player.gear.armour() > SUIT_FULL { return None; }
-        Some(match &self.player.gear.plates { None => "Put on the dead man's plates", Some(p) if p.0 == l.figure => "Patch your plates with his", _ => "Change your plates for his" })
+        Some(match &self.player.gear.plates { None => "Put on the dead man's plates", Some(p) if p.0 == l.figure && self.player.arms.lining == lining(&l.body) => "Patch your plates with his", _ => "Change your plates for his" })
     }
     pub(crate) fn put_on(&mut self, id: u32) {
         if self.lost.iter().any(|l| l.id == id && l.figure == Figure::Shield) { return self.take_shield(id); }
         if self.lost.iter().any(|l| l.id == id && l.figure == Figure::DartBolt) { return self.take_dart(id); }
         let Some(k) = self.lost.iter().position(|l| l.id == id) else { return };
-        if self.player.gear.plates.as_ref().is_some_and(|p| p.0 != self.lost[k].figure) { self.lay_down(); }
+        let coat = lining(&self.lost[k].body);
+        if self.player.gear.plates.as_ref().is_some_and(|p| p.0 != self.lost[k].figure || self.player.arms.lining != coat) { self.lay_down(); }
+        self.player.arms.lining = coat;
         let mut l = self.lost.swap_remove(k);
         let (p, x, y) = (plan(l.figure), self.player.x, self.player.y);
         let n = l.body.worn;
@@ -298,6 +366,7 @@ impl World {
     /// Out of them again. They lie where they are put.
     pub(crate) fn lay_down(&mut self) {
         let Some((f, b)) = self.player.gear.plates.take() else { return };
+        self.player.arms.lining = 0;
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
         let at = self.within(x + a.cos() * 0.6, y + a.sin() * 0.6);
         self.lay_suit(f, b, at, a + std::f32::consts::PI, 9.);
@@ -309,11 +378,11 @@ impl World {
     /// A blow lands, worth `n` lives. Says how many of them get past the plates.
     pub(crate) fn turned_aside(&mut self, n: i32, fx: f32, fy: f32) -> i32 {
         self.knock_lamp(fx, fy);
-        let share = self.player.gear.armour();
+        let share = self.player.gear.stops();
         let Some((f, mut b)) = self.player.gear.plates.take() else { return n };
         let stops = ((share / BLOW_CHIPS).ceil() as i32).clamp(0, n);
         let p = plan(f);
-        let mut lose = (b.plates as f32 * BLOW_CHIPS * stops as f32) as u32;
+        let mut lose = (b.plated as f32 * BLOW_CHIPS * stops as f32 / share.max(f32::EPSILON)) as u32;
         // A few rivets will not hold it on.
         let all = (b.plated.saturating_sub(lose) as f32) < b.plates as f32 * SUIT_HANGS;
         if all { lose = b.plated; }
@@ -325,7 +394,7 @@ impl World {
             let at = V(x + dx * 0.4 - dy * u * 0.6, y + dy * 0.4 + dx * u * 0.6, 0.55 + 0.6 * k);
             self.spill_grain(&s, at, (dx * 1.4 - dy * u * 4. + w, dy * 1.4 + dx * u * 4. - w, 1. + 2.5 * k), (x, y));
         }
-        let left = if b.worn > 0 { self.player.gear.plates = Some((f, b)); self.player.gear.armour() } else { self.say("The last of the plates comes off you."); 0. };
+        let left = if b.worn > 0 { self.player.gear.plates = Some((f, b)); self.player.gear.armour() } else { self.player.arms.lining = 0; self.say("The last of the plates comes off you."); 0. };
         if stops > 0 { self.sim.rung = 1.; }
         self.events.push(Event { kind: Ev::Plated, x: fx, y: fy, h: 1., n: left, cells: lose as u64, mob: None });
         n - stops
@@ -373,4 +442,70 @@ fn slump(l: &mut crate::lost::Lost) {
     let turn = yaw(l.suit.unwrap_or(0.));
     for q in &mut l.parts { *q = Part { at: turn.go(q.at) + V(l.at.0, l.at.1, 0.), turn: turn.then(q.turn) }; }
     l.rests = l.t >= long;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coats_keep_their_grains_from_the_counter_to_the_floor_and_back() {
+        let mut w = World::lab(5);
+        let mut heard = vec![];
+        let mut stopped = vec![];
+        for (i, &(_, stuff)) in SUITS.iter().enumerate() {
+            w.player.gear = Gear::worn_to(0., true, false);
+            let coat = (i + 1) as u8;
+            w.player.arms.lining = coat;
+            w.player.clothe();
+            let g = &w.player.gear;
+            assert_eq!(g.worth(), 0.);
+            let full = (g.loud(), g.stops());
+            heard.push(full.0);
+            stopped.push(full.1);
+            let sleeve = hand(Figure::ArmShove, None, g, 0);
+            assert!(sleeve.worn > 0);
+            assert!(sleeve.skin.iter().zip(&plan(Figure::ArmShove).slots).all(|(k, s)| !s.worn || !k.held || k.stuff == stuff));
+            w.lay_down();
+            assert_eq!(w.player.arms.lining, 0);
+            let l = w.lost.last().unwrap();
+            assert_eq!(lining(&l.body), coat);
+            w.put_on(l.id);
+            assert_eq!(w.player.arms.lining, coat);
+            assert_eq!((w.player.gear.loud(), w.player.gear.stops()), full);
+            assert_eq!(w.turned_aside(1, w.player.x, w.player.y), 0);
+            assert!(w.player.gear.loud() < full.0 && w.player.gear.stops() < full.1);
+            assert_eq!(w.player.gear.worth(), 0.);
+            w.turned_aside(8, w.player.x, w.player.y);
+            assert_eq!(w.player.arms.lining, 0);
+            assert!(w.player.gear.plates.is_none());
+            w.player.gear.audit().unwrap();
+        }
+        assert!(heard[2] < heard[0] && heard[0] < heard[3] && heard[3] < heard[1]);
+        assert!(stopped[2] < stopped[0] && stopped[0] < stopped[4] && stopped[4] < stopped[3] && stopped[3] < stopped[1]);
+    }
+
+    #[test]
+    fn the_glass_clerk_shows_the_bulb_paid_for() {
+        let f = Figure::ArmCaster;
+        let mut p = Player::default();
+        p.arms.bulbs = [1; 3];
+        for (head, stuff) in [(3, Stuff::Water), (7, Stuff::Bile), (8, Stuff::Balm)] {
+            p.arms.head = head;
+            let mut b = Body::whole(f);
+            load(&mut b, f, chamber(f, &p));
+            assert!(b.skin.iter().any(|k| k.held && k.stuff == stuff));
+        }
+        p.arms.bulbs = [0; 3];
+        let mut b = Body::whole(f);
+        load(&mut b, f, chamber(f, &p));
+        assert!(!b.skin.iter().any(|k| k.held && k.stuff == Stuff::Water));
+    }
+
+    #[test]
+    fn only_a_loaded_chamber_shows_its_pin() {
+        let f = Figure::ArmBailiff;
+        let left = [0, 1, 2].map(|n| { let mut b = Body::whole(f); load(&mut b, f, n); b.left });
+        assert!(left[0] < left[1] && left[1] < left[2], "{left:?}");
+    }
 }

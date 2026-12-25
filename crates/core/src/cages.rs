@@ -157,6 +157,17 @@ impl World {
     pub fn lab_cage(seed: u32, of: Stuff) -> (World, usize, usize) {
         let mut w = World::lab(seed);
         w.mobs.clear();
+        let (bars, pan) = w.lab_alcove(of);
+        (w, bars, pan)
+    }
+    /// Keep the guard and put a real hanging weight over the scale for practice.
+    pub fn lab_counterweight(&mut self) {
+        let (_, i) = self.lab_alcove(Stuff::Iron);
+        let t = &self.floor.things[i];
+        self.hoist(gem_matter::Figure::Roundstone, t.x, t.y);
+    }
+    fn lab_alcove(&mut self, of: Stuff) -> (usize, usize) {
+        let w = self;
         // The room has to have something to be cut into.
         for t in w.floor.things.iter_mut().filter(|t| t.x < 6.) { t.gone = true; }
         for y in 2..12 { for x in 2..6 { let i = (y * w.floor.w + x) as usize; (w.floor.tiles[i], w.floor.room_at[i], w.floor.flags[i]) = (Tile::Wall, -1, SOLID | OPAQUE); } }
@@ -164,7 +175,7 @@ impl World {
         w.cage_build(Place { front: (6, 7), side: 0, pan: (7, 5) }, OF.iter().position(|o| o.0 == of).unwrap_or(0) as i32);
         w.rebuild();
         w.light_up();
-        (w, n + 1, n + 2)
+        (n + 1, n + 2)
     }
 
     // ------------------------------------------------------------ what becomes of them
@@ -282,7 +293,7 @@ impl World {
     pub(crate) fn lying(&self, tx: i32, ty: i32, from: f32, still: bool) -> f32 {
         let on = |x: f32, y: f32| (x.floor() as i32, y.floor() as i32) == (tx, ty);
         let dead = self.mobs.iter().filter(|m| !m.gone && m.mode == Mode::Dead && m.h < 0.3 && on(m.x, m.y)).map(|m| weighs(m.figure(), &m.body));
-        let lost = self.lost.iter().filter(|l| l.rests && on(l.at.0, l.at.1)).map(|l| weighs(l.figure, &l.body));
+        let lost = self.lost.iter().filter(|l| l.rests && !l.shard.as_ref().is_some_and(|s| s.moored > 0 || s.tie.is_some()) && on(l.at.0, l.at.1)).map(|l| weighs(l.figure, &l.body));
         // What is part of the floor or hangs over it does not lie there.
         let things = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && t.kind != ThingKind::Bars && !is_hung(t.kind) && !in_floor(t.kind) && t.kind != ThingKind::Slab && on(t.x, t.y)).map(|(i, t)| match (stance(t), t.kind) {
             (Some((f, _)), _) => self.prop(i).map_or_else(|| whole(f), |q| weighs(f, &q.body)),
@@ -303,7 +314,10 @@ impl World {
         // It does not dither: what lifted them may lose a little before they come down.
         let now = if w >= LIFTS || was == ENOUGH && w >= LIFTS * KEEPS { ENOUGH } else if w < FEELS { 0 } else if w < LIFTS * 0.5 { 1 } else { 2 };
         let bars = self.cage_of(i);
-        if let Some(b) = bars { self.floor.things[b].state = now; }
+        if let Some(b) = bars {
+            let other = self.floor.things.iter().filter(|q| q.kind == ThingKind::Scale && !q.gone && q.id != i && q.n == b as i32).map(|q| q.state).max().unwrap_or(0);
+            self.floor.things[b].state = now.max(other);
+        }
         if now != was {
             self.floor.things[i].state = now;
             self.events.push(Event { kind: Ev::PanMoves, x, y, n: (now > was) as u8 as f32, cells: (w / LIFTS * 100.) as u64, ..Default::default() });

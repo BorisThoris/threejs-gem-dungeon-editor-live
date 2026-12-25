@@ -1,6 +1,9 @@
 //! The rules of Gem Dungeon, with no idea that a screen exists.
 
 pub mod ahead;
+pub mod arsenal;
+mod works;
+pub mod devices;
 pub mod answers;
 pub mod appetite;
 pub mod bench;

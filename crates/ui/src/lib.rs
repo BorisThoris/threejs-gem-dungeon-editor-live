@@ -30,6 +30,7 @@ mod portraits;
 mod power;
 mod reckoning;
 mod satchel;
+mod armory;
 mod sheet;
 mod sights;
 mod strip;
@@ -96,9 +97,9 @@ pub enum Device { #[default] Keyboard, Pad, Touch }
 
 /// Actions that can be bound to a key, in the order the options list them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Bind { Up, Down, Left, Right, Sprint, Use, Attack, Shove, Lamp, Bar, Mark, DropKey, Inventory, Slot1, Slot2, Slot3, Slot4, NextWeapon, Power }
+pub enum Bind { Up, Down, Left, Right, Sprint, Use, Attack, Shove, Lamp, Bar, Mark, DropKey, Inventory, Slot1, Slot2, Slot3, Slot4, NextWeapon, Power, Heavy, Quick }
 impl Bind {
-    pub const ALL: [Bind; 19] = [Bind::Up, Bind::Down, Bind::Left, Bind::Right, Bind::Sprint, Bind::Use, Bind::Attack, Bind::Shove, Bind::Lamp, Bind::Bar, Bind::Mark, Bind::DropKey, Bind::Inventory, Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4, Bind::NextWeapon, Bind::Power];
+    pub const ALL: [Bind; 21] = [Bind::Up, Bind::Down, Bind::Left, Bind::Right, Bind::Sprint, Bind::Use, Bind::Attack, Bind::Shove, Bind::Lamp, Bind::Bar, Bind::Mark, Bind::DropKey, Bind::Inventory, Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4, Bind::NextWeapon, Bind::Power, Bind::Heavy, Bind::Quick];
 }
 
 /// Kept between sessions. The interface edits it in place; the shell saves it when `Ui::frame` says it changed.
@@ -108,7 +109,9 @@ pub struct Settings {
     /// 1 or 2: whole-pixel scales only.
     pub ui_scale: u32, pub fullscreen: bool, pub touch_controls: bool,
     /// One key code per `Bind`, as the shell numbers them.
-    pub keys: [u16; 19],
+    pub keys: [u16; 21],
+    /// A chosen fitting or device. A confirmed gem can only be spent from the satchel.
+    pub quick: u8, pub toggle_heavy: bool, pub assist: bool,
     /// Horizontal field of view at 16:9, in degrees, 70 to 110; how fast the view turns, 0.2 to 3, on mouse, stick and finger alike.
     pub fov: f32, pub sensitivity: f32, pub invert_y: bool, /// The view rocks with each step.
     pub bob: bool,
@@ -125,7 +128,7 @@ pub const QUALITY: [&str; 4] = ["Automatic", "Full", "Lighter", "Coarse"];
 /// How many of the screen's pixels make one of the scene's, each way: left to the renderer, one, two, three, or as many as one of the art takes.
 pub const SHARP: [&str; 5] = ["Automatic", "Native", "Half", "Third", "Retro"];
 impl Default for Settings {
-    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; 19], fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0 } }
+    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; 21], quick: 5, toggle_heavy: false, assist: true, fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0 } }
 }
 
 /// What the shell tells the interface each frame.
@@ -159,6 +162,7 @@ pub enum Action {
     Start { delver: Delver, seed: Option<u32> }, Resume, Pause(bool), Quit, Exit,
     /// At a forge, an anvil or lit coals: one of the things `World::bench` lists.
     Work(gem_core::craft::Work),
+    Bench(u8), Practice,
     UseItem(usize), /// Out of that place of the satchel, to where the player looks.
     Toss(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>),
     /// At the crossroads: face the Crown Warden, or go round again at double the danger. Also offered after winning.

@@ -36,6 +36,7 @@ pub struct Player {
     pub sees: f32,
     /// What is wearing out: edges, plates, the lantern's glass.
     pub gear: crate::gear::Gear,
+    pub arms: crate::arsenal::Arms,
     /// What is the matter with them, besides the hearts that are gone.
     pub wounds: crate::wounds::Wounds,
     /// What they are made of, where it is not flesh.
@@ -56,7 +57,7 @@ pub struct Player {
 }
 pack!(Player {
     x, y, px, py, vx, vy, z, pz, vz, stood, face, moving, sprinting, act, act_t, ready_at, shove_at, weapon, weapons, lives, max_lives, safe_until, gems, keys, kits, charges, ether,
-    blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, craft, wounds, limbs,
+    blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, craft, wounds, limbs, arms,
 });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -459,13 +460,14 @@ pub struct Input {
     pub toss: bool,
     /// Down for as long as the button is: a tap works the power to hand, and holding brings the next.
     pub power: bool,
+    pub heavy: bool, pub bench: u8,
 }
 impl Input {
     /// The same, where a number that is none counts for nothing.
     pub(crate) fn sane(&self) -> Input { let n = |v: f32| if v.is_finite() { v } else { 0. }; Input { mx: n(self.mx), my: n(self.my), pitch: n(self.pitch), aim: self.aim.filter(|a| a.is_finite()), ..*self } }
 }
 impl Default for Input {
-    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, shove: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, power: false } }
+    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, shove: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, power: false, heavy: false, bench: 0 } }
 }
 
 /// Where the player's eyes are pointed. The shell owns it, so looking is as smooth as the screen; the rules only ever hear

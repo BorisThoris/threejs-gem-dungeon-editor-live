@@ -1,0 +1,163 @@
+//! A short grip, a long cut and the return. A rising stone is the very piece the head caught.
+use super::*;
+use crate::{map::{takes_blows, is_alight, ThingKind}, nav, sim::angle_gap};
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Hit { Piece(u32), Prop(usize), Body(u32) }
+
+impl World {
+    /// A purchase does not follow a piece through a door or round a bend.
+    fn purchase(&self, id: u32) -> Option<usize> {
+        let p = &self.player;
+        self.lost.iter().position(|l| l.id == id && l.shard.as_ref().is_some_and(|s| !s.rooted && s.tie.is_none() && s.hinge_free() && s.moored == 0 && s.goods.is_none() &&
+            (l.at.0 - p.x).hypot(l.at.1 - p.y) <= stroke(p.weapon).2 + p.gear.purchase_reach(p.weapon) + s.far() && nav::clear(&self.floor, p.x, p.y, l.at.0, l.at.1, false)))
+    }
+    pub(super) fn turn_piece(&mut self, push: bool) {
+        let id = self.player.arms.anchor;
+        self.player.arms.wedged = false;
+        let Some(k) = self.purchase(id) else { return self.say("The head comes free."); };
+        let (x, y, w) = (self.player.x, self.player.y, self.player.weapon);
+        let lever = self.player.heft(self.delver) * self.player.gear.leverage(w);
+        let l = &mut self.lost[k];
+        let s = l.shard.as_mut().unwrap();
+        let scale = (lever / s.mass.max(1.)).sqrt().min(1.);
+        let a = (l.at.1 - y).atan2(l.at.0 - x);
+        let pull = !push && matches!(w, Bill | Axe | Pick | Flail);
+        let along = if push { SWAT } else if pull { -LIFT } else { NEAR };
+        let rise = if push || pull { BRACE } else { LIFT };
+        let (sn, c) = a.sin_cos();
+        l.v = V(along * c, along * sn, rise) * scale;
+        l.spin = V(-sn, c, 0.) * (if pull { -SWAT } else { SWAT } * scale);
+        l.rests = false; l.t = 0.; s.wakes();
+        self.shard_theirs(k);
+        self.player.ready_at = self.time + LEVER;
+        self.player.shove_at = self.player.shove_at.max(self.player.ready_at);
+        self.emit(Ev::Swing, x, y, w as usize as f32);
+        self.noise(x, y, w.info().noise, true);
+    }
+    fn seat(&mut self, id: u32) -> bool {
+        if self.purchase(id).is_none() { return false; }
+        self.player.arms.wedged = true;
+        self.player.arms.anchor = id;
+        self.say("The head holds. Attack to lever it. Shove to send it on.");
+        true
+    }
+    /// Where the leading face of a blow meets each surface, nearest first. A solid catches the rest of the blow.
+    fn reaches(&self, reach: f32, arc: f32) -> Vec<(f32, Hit, f32)> {
+        let p = &self.player;
+        let mut hits = vec![];
+        let eye = p.z + crate::tuning::EYE_H;
+        let mut test = |x: f32, y: f32, z: f32, r: f32, hit: Hit| {
+            let (dx, dy) = (x - p.x, y - p.y);
+            let d = dx.hypot(dy);
+            let a = dy.atan2(dx);
+            let off = angle_gap(a, p.face);
+            let half = (r / d.max(r)).asin();
+            if off > arc + half { return; }
+            let ray = if off <= arc { a } else { p.face + (a - p.face).sin().signum() * arc };
+            let delta = angle_gap(a, ray);
+            let near = (d * delta.cos() - (r*r - (d*delta.sin()).powi(2)).max(0.).sqrt()).max(0.);
+            let up = eye + self.sim.pitch.tan() * near;
+            if near > reach || (up < z - NEAR || up > z + LOFT) && self.floor.tall { return; }
+            if nav::ray(&self.floor, p.x, p.y, ray, near) + STEP < near { return; }
+            if crate::masonry::stops(&self.floor, p.x, p.y, eye, self.sim.pitch.tan(), ray, near).is_some_and(|b| b.0 + STEP < near) { return; }
+            hits.push((near, hit, ray));
+        };
+        for m in self.mobs.iter().filter(|m| m.fightable()) { test(m.x, m.y, m.z + m.h, m.girth(), Hit::Body(m.id)); }
+        for t in self.floor.things.iter().filter(|t| !t.gone && (takes_blows(t.kind) || is_alight(t) || t.kind == ThingKind::Line && matches!(p.weapon, Bill | Flail | Knife | Spear))) { test(t.x, t.y, self.floor.foot_of(t), WIDE, Hit::Prop(t.id)); }
+        // Sweep the haft as well as the tip. A piece can meet several samples, but can stop this blow only once.
+        if !self.lost.is_empty() {
+            for j in 0..=STEPS {
+                let ray = p.face + (2. * j as f32 / STEPS as f32 - 1.) * arc;
+                if let Some((k, d)) = self.shard_ahead(ray, reach) { hits.push((d, Hit::Piece(self.lost[k].id), ray)); }
+            }
+        }
+        hits.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        hits
+    }
+    pub(crate) fn weapon_stroke(&mut self) {
+        let p = &self.player;
+        let (w, heavy, x, y, face, quick, z) = (p.weapon, p.arms.heavy, p.x, p.y, p.face, p.arms.quick, p.z);
+        let (reach, arc, damage) = if heavy { let (_, _, r, a, d) = stroke(w); (r, a, d) } else { let q = p.holds(); (q.reach, q.arc, q.damage) };
+        let reach = if heavy { reach + p.gear.purchase_reach(w) } else { reach };
+        let (reach, mut left) = self.with_what_is_left(reach, damage + self.cuts());
+        let high = heavy && matches!(w, Maul | Greatsword | Axe | Pick);
+        self.emit(Ev::Swing, x, y, w as usize as f32);
+        self.noise(x, y, w.info().noise, true);
+        if self.shears_line(reach) { return; }
+        if high && self.floor.roof_over(x, y, z) - z < LOFT {
+            self.say("The ceiling catches the rise."); self.noise(x, y, crate::tuning::noise::HIT, true); return;
+        }
+        let point = matches!(w, Knife | Spear | Pick) || w == Sword && heavy || w == Greatsword && (!heavy || quick);
+        self.sim.swing_tilt = if quick { NEAR } else if high { -BRACE } else { -NEAR };
+        self.bare();
+        let blunt = w.info().balls > 0 || matches!(w, Maul | Staff | Flail);
+        let lit = self.blade_sears();
+        let brace = heavy && w == Spear && self.player.vz == 0. && self.player.vx.hypot(self.player.vy) <= STAND && !self.doused_at(x, y);
+        let mut contact = None;
+        let mut catch = false;
+        let old = self.lost.len();
+        let hits = self.reaches(reach, arc.to_radians());
+        let down = self.floor_ahead(reach).map(|(a,b)| (a - x).hypot(b - y));
+        for (d, hit, a) in hits {
+            if down.is_some_and(|f| f + STEP < d) { break; }
+            let at = (x + a.cos() * d, y + a.sin() * d);
+            contact.get_or_insert(at);
+            let close = d < WIDE && matches!(w, Maul | Bill | Spear | Flail);
+            let damage = if close { 1 } else { left };
+            match hit {
+                Hit::Piece(id) => {
+                    if heavy && matches!(w, Maul | Pick | Bill | Axe | Flail) && self.seat(id) { catch = true; break; }
+                    if let Some(k) = self.lost.iter().position(|l| l.id == id) { let cut = self.aimed(a, point); self.shard_cut(k, damage, a, cut); }
+                    break;
+                }
+                Hit::Prop(i) => {
+                    let t = &self.floor.things[i];
+                    let (fire, z) = (is_alight(t), self.floor.foot_of(t));
+                    if t.kind == ThingKind::Line && heavy && matches!(w, Bill | Flail | Spear) { self.tug_chain(i); break; }
+                    if fire && !takes_blows(t.kind) { self.spill(i, a); }
+                    else { let cut = self.aimed_at(a, point, z); self.lets_out(); self.chip(i, damage, a, cut); }
+                    if fire { self.light_blade(0.8); }
+                    if !self.floor.things[i].gone || !matches!(w, Greatsword | Axe) { break; }
+                    left -= CLEAVE_COST;
+                }
+                Hit::Body(id) => {
+                    let mut mobs = std::mem::take(&mut self.mobs);
+                    let Some(m) = mobs.iter_mut().find(|m| m.id == id && m.fightable()) else { self.mobs = mobs; continue };
+                    let guarded = m.guards();
+                    let pull = heavy && matches!(w, Bill | Flail) && !close;
+                    let incoming = ((m.px - m.x) * a.cos() + (m.py - m.y) * a.sin()) / DT;
+                    let receive = brace && !close && incoming >= RECEIVE;
+                    let damage = if receive { damage + (incoming / RECEIVE).min(RECEIVE_MAX) as i32 } else { damage };
+                    let force = if pull { -BRACE } else if receive || blunt && !close { BRACE } else { RECOVER };
+                    if guarded && (pull || w == Maul && !heavy && !close) { self.shield_shoves(m, a); }
+                    let cut = self.aimed_at(if point { face } else { a }, point, m.z);
+                    self.wound(m, damage, a, force, cut);
+                    self.coat_lands(m, lit);
+                    if lit { self.kindle(m, 0.9); }
+                    self.charge_climbs(m); self.codex_struck(m);
+                    if guarded || receive || heavy && matches!(w, Pick | Knife | Staff) { self.player.arms.counter = self.player.ready_at + BUFFER; }
+                    let armour = m.armour();
+                    mobs.append(&mut self.mobs); self.mobs = mobs;
+                    if guarded || armour > 0. || !matches!(w, Greatsword | Axe) || point { break; }
+                    left -= CLEAVE_COST;
+                }
+            }
+            if left <= 0 { break; }
+        }
+        if contact.is_none() {
+            let far = crate::nav::ray(&self.floor, x, y, face, reach);
+            if self.trap_struck(left, reach, arc.to_radians(), point) || self.goods_struck(reach, false) || self.ground_hewn(left, reach) || self.hew(left, reach, point) {
+                let d = down.unwrap_or(far);
+                contact = Some((x + face.cos() * d, y + face.sin() * d));
+            }
+        }
+        self.wear(contact.is_some());
+        if let Some((cx, cy)) = contact {
+            self.noise(cx, cy, crate::tuning::noise::HIT, true);
+            self.fitting_contact(cx, cy, heavy);
+            self.rune_hit(cx, cy);
+            if !catch && high && w != Greatsword && let Some(l) = self.lost.iter().skip(old).filter(|l| l.shard.is_some()).min_by(|a,b| (a.at.0 - cx).hypot(a.at.1 - cy).total_cmp(&(b.at.0 - cx).hypot(b.at.1 - cy))) { self.seat(l.id); }
+        }
+    }
+}

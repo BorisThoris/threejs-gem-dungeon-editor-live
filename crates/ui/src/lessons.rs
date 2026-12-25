@@ -118,7 +118,7 @@ impl Lesson {
             Harrier => "That is the Harrier. When its shadow settles on you, step aside.",
             Crack => "Where there is a draft, a wall is cracked. A bomb opens it.",
             Bomb => "A lit bomb hurts you as well. Get well away, or put a wall between.",
-            Ether => "Powers are paid for in ether, and there is some in every piece of the dead.",
+            Ether => "The dead leave ether. You can also eat a whole gem in Arms and runes. Save enough for the stairs.",
         }.into()
     }
     #[cfg(test)]

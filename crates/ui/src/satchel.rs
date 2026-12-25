@@ -54,10 +54,11 @@ impl Ui {
         pen.line(room.top(14.), Al::Mid, &format!("{}, seed {}", clock(w.stats.seconds), w.seed), DIM, On::Shade);
         room.top(3.);
         for (i, name) in ALL.iter().enumerate() {
+            let name = if i == 5 && self.practice { "Return to run" } else { *name };
             let all = room.pad(14., 0.);
             let w = ((all.w - (cols - 1) as f32 * 8.) / cols as f32).floor();
             if !self.button(pen, i as Id, r(all.x + (i % cols) as f32 * (w + 8.), all.y + (i / cols) as f32 * step, w, step - 3.), name, true) { continue; }
-            match i { 0 => acts.push(Action::Pause(false)), 1 => self.open(Screen::Satchel), 2 => self.open(Screen::Chart), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Options), _ => self.open(Screen::Abandon) }
+            match i { 0 => acts.push(Action::Pause(false)), 1 => self.open(Screen::Satchel), 2 => self.open(Screen::Chart), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Options), _ if self.practice => acts.push(Action::Practice), _ => self.open(Screen::Abandon) }
         }
         self.end_window(pen);
         if self.footer(ctx, pen, "Choose", "Resume") || (ctx.press.pause && self.t > ctx.dt) { self.nav.sounds.push(2); acts.push(Action::Pause(false)); }
@@ -173,12 +174,22 @@ impl Ui {
         let mut arms = arms;
         let mut seen: Option<(&'static str, String, String, Color)> = None;
         let mut shown = None;
-        pen.line(arms.top(12.), Al::Left, "Weapons", GOLD, On::Shade);
-        // Five to a rack at most; past three they stand closer.
+        let row = arms.top(bh + 3.);
+        let label = if w.outfitter() { "Outfits and runes" } else { "Arms and runes" };
+        if self.button(pen, 29, r(row.x, row.y, row.w, bh), label, self.satchel.moving.is_none()) {
+            self.open(Screen::Armory);
+            if w.bite_pending() { self.selected = 7; } else if w.outfitter() { self.selected = 20; }
+            self.nav.focus = self.selected;
+            self.end_window(pen);
+            return;
+        }
+        // The rest are on the full rack with their fittings.
         let rack = if p.weapons.len() > 3 { if ctx.h < 300. { 17. } else { 20. } } else { 24. };
         // For a finger as tall as leaves room for the relics.
         let rack = if ctx.device == Device::Touch { ((arms.h - 87.) / p.weapons.len().clamp(1, 6) as f32).floor().clamp(rack, rack.max(self.thumb(ctx, 0.) + 2.)) } else { rack };
-        for (i, &a) in p.weapons.iter().enumerate().take(6) {
+        let slots = (((arms.h - 87.) / rack).floor() as usize).clamp(1, 6);
+        let from = p.weapons.iter().position(|a| *a == p.weapon).unwrap_or(0).saturating_sub(slots - 1);
+        for (i, &a) in p.weapons.iter().skip(from).take(slots).enumerate() {
             let at = arms.top(rack);
             let at = r(at.x, at.y, at.w, rack - 2.);
             let hit = self.nav.item(ARMS + i as Id, at, None);
@@ -451,7 +462,22 @@ fn stats(w: &World, a: Weapon) -> String {
     let (dull, takes, harm) = (g.dull[a as usize], g.bound.takes(a, k, 1.), k.damage + g.bound.hone(a).map_or(0, |h| h.cuts));
     let pace = match takes { t if t < 0.7 => "quick", t if t < 1. => "steady", _ => "slow" };
     let heard = format!("Heard {:.0} paces away", k.noise);
-    if k.balls > 0 { return format!("Damage {}{}\nCarries {:.0} paces\nTakes powder, or {:.0} ether\nPace {pace}, {:.1}s\n{heard}", k.damage, if k.balls > 1 { format!(", {} balls", k.balls) } else { String::new() }, k.reach, gem_core::tuning::ether::ETHER_SHOT, takes); }
+    if a == Weapon::Bow {
+        return format!("{} shafts\nCarries {:.0} paces\nHold to draw, let go to shoot\nShove to lower\n{heard}", w.player.arms.arrows, k.reach);
+    }
+    if a == Weapon::Staff {
+        return format!("{} ether per spell\nHeavy strikes with the haft\nReach {:.1} paces\nPace {pace}, {takes:.1}s\n{heard}", w.player.craft.spell.cost(), k.reach);
+    }
+    if k.balls > 0 {
+        let fuel = match a {
+            Weapon::Ram => "Powder and a stone".into(),
+            Weapon::Caster => "Powder and a filled bulb".into(),
+            Weapon::Bailiff => format!("{} of 2 chambers loaded", w.player.arms.loaded),
+            Weapon::Pistol | Weapon::Blunderbuss if !w.player.arms.conserve => format!("Takes powder, or {:.0} ether", gem_core::tuning::ether::ETHER_SHOT),
+            _ => "Takes powder".into(),
+        };
+        return format!("Damage {}{}\nCarries {:.0} paces\n{fuel}\nPace {pace}, {takes:.1}s\n{heard}", k.damage, if k.balls > 1 { format!(", {} balls", k.balls) } else { String::new() }, k.reach);
+    }
     let edge = match dull { _ if a == Weapon::Found && g.piece.as_ref().is_some_and(|p| !p.edged()) => "none", d if d <= 0. => "keen", d if d < gem_core::tuning::gear::MENDS_AT => "nicked", d if d < 1. => "going", _ => "blunt" };
     format!("Damage {}, edge {edge}\nReach {:.1} paces\nSweep {:.0} degrees\nPace {pace}, {:.1}s\n{heard}", harm, k.reach, k.arc * 2., takes)
 }

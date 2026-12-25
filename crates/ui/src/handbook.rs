@@ -51,15 +51,15 @@ pub fn says(s: Stuff) -> Vec<(Trait, String)> {
     t
 }
 
-/// The three parts of it: stuffs, creatures, and what a blow leaves on whoever takes it.
+/// Learned patterns have their own pages. A pattern is known all at once.
 const TABS: Id = 900;
-const PARTS: [&str; 3] = ["Stuffs", "Creatures", "Wounds"];
+const PARTS: [&str; 4] = ["Stuffs", "Creatures", "Wounds", "Runes"];
 #[derive(Default)]
-pub struct Codex { part: usize, sel: [usize; 3], /// The page that is up, and for whom and how much knowledge it was written.
+pub struct Codex { part: usize, sel: [usize; 4], /// The page that is up, and for whom and how much knowledge it was written.
     page: Option<((Topic, [usize; 8]), Page)>, /// Looked at since this began, for where the records are not kept.
     read: Vec<String> }
 fn topics(part: usize) -> Vec<Topic> {
-    match part { 0 => Stuff::ALL.into_iter().filter(|s| gem_core::codex::there(*s)).map(Topic::Stuff).collect(), 1 => MOBS.into_iter().filter(|k| gem_core::codex::has_page(*k)).map(Topic::Beast).collect(), _ => Ail::ALL.map(Topic::Ail).to_vec() }
+    match part { 0 => Stuff::ALL.into_iter().filter(|s| gem_core::codex::there(*s)).map(Topic::Stuff).collect(), 1 => MOBS.into_iter().filter(|k| gem_core::codex::has_page(*k)).map(Topic::Beast).collect(), 2 => Ail::ALL.map(Topic::Ail).to_vec(), _ => vec![] }
 }
 /// Those of a part that the player has met.
 fn met(part: usize, known: &Learnt) -> Vec<Topic> { topics(part).into_iter().filter(|t| t.known(known)).collect() }
@@ -82,17 +82,18 @@ impl Ui {
 
         let tabs = room.top(19.);
         room.top(GAP);
-        let third = ((tabs.w - 12.) / 3.).floor();
+        let patterns = ctx.records.patterns();
+        let tw = ((tabs.w - 18.) / 4.).floor();
         for (i, what) in PARTS.into_iter().enumerate() {
-            let at = r(tabs.x + i as f32 * (third + 6.), tabs.y, third, 18.);
+            let at = r(tabs.x + i as f32 * (tw + 6.), tabs.y, tw, 18.);
             let hit = self.nav.item(TABS + i as Id, at, None);
             let mine = self.codex.part == i;
-            let all = met(i, known);
+            let all = if i == 3 { vec![] } else { met(i, known) };
             pen.nine(if mine { Nine::ButtonOn } else { Nine::Button }, at, WHITE);
             if pen.contrast { pen.rect(at.inset(2.), if mine { [70, 46, 0, 255] } else { INK }); }
             if hit.on { self.brackets(pen, at); }
             // Where there is no room for the count there is for the name.
-            let count = format!("{what}, {}", all.len());
+            let count = format!("{what}, {}", if i == 3 { patterns.len() } else { all.len() });
             pen.line(at.pad(8., 5.), Al::Mid, if pen.width(&count) > at.w - 34. { what } else { &count }, if mine { PALE } else { DIM }, On::Shade);
             if all.iter().any(|t| new(&self.codex, *t)) { pen.icon(Icon::Star, at.right() - 16., at.y + 5.); }
             // Keys turn to it by lighting it; a pointer has to press.
@@ -100,6 +101,12 @@ impl Ui {
         }
 
         let part = self.codex.part;
+        if part == 3 {
+            self.patterns(ctx, pen, room, &patterns);
+            self.end_window(pen);
+            if self.footer(ctx, pen, "", "Back") { self.close(); }
+            return;
+        }
         let all = met(part, known);
         if all.is_empty() {
             pen.nine(Nine::Slot, room, WHITE);
@@ -138,6 +145,29 @@ impl Ui {
         self.codex_page(ctx, pen, room.pad(8., 7.), t);
         self.end_window(pen);
         if self.footer(ctx, pen, "", "Back") { self.close(); }
+    }
+
+    fn patterns(&mut self, ctx: &Ctx, pen: &mut Pen, room: R, learned: &[(&str, String)]) {
+        pen.nine(Nine::Slot, room, WHITE);
+        let mut view = room.pad(9., 7.);
+        if learned.is_empty() {
+            pen.para(view, Al::Left, "Named patterns appear here when you cast them. Open Arms and runes in the satchel to choose what happens first and what follows.", DIM, On::Shade);
+            return;
+        }
+        view.w -= 6.;
+        let full = learned.iter().map(|(_, text)| 22. + pen.height(text, view.w)).sum();
+        let mut y = view.y - self.scrolled(ctx, view, full);
+        pen.clip = Some(view.moved(0., pen.dy));
+        for (i, (name, text)) in learned.iter().enumerate() {
+            let h = pen.height(text, view.w);
+            let at = r(view.x, y, view.w, h + 18.);
+            let hit = self.nav.item(i as Id, at, Some(view));
+            pen.line(r(at.x, y, at.w, 12.), Al::Left, name, if hit.on { PALE } else { GOLD }, On::Shade);
+            pen.para(r(at.x, y + 13., at.w, h), Al::Left, text, TEXT, On::Shade);
+            y += 22. + h;
+        }
+        pen.clip = None;
+        self.scrollbar(pen, view, full);
     }
 
     fn codex_page(&mut self, ctx: &Ctx, pen: &mut Pen, mut room: R, t: Topic) {

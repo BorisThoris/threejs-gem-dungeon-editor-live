@@ -1500,6 +1500,7 @@ impl World {
         self.growth.audit()?;
         self.smoke.audit(&self.floor)?;
         self.player.gear.audit()?;
+        if !self.player.arms_sane(self.floor.tiles.len(), self.floor.things.len()) { return Err("The load or a flying shaft is out of bounds.".into()); }
         self.audit_shields()?;
         self.audit_piece()?;
         self.player.wounds.audit()?;

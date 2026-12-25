@@ -8,7 +8,7 @@ use crate::poison::sickens;
 use crate::data::Weapon;
 use crate::ether::{Body, Grain};
 use crate::map::MobKind;
-use crate::powers::Power;
+use crate::powers::{Power, Spell, Working};
 use crate::state::*;
 use crate::tuning::craft::*;
 use crate::tuning::wares::HOOK_GOES;
@@ -122,13 +122,21 @@ pub struct Bench { pub coals: bool, pub jobs: Vec<Job> }
 /// What the player keeps for working matter with, and which power comes to hand.
 #[derive(Clone, Debug, Default)]
 pub struct Craft { pub store: Store, pub power: Power, /// How long the button has been down, and whether that has already done something.
-    pub(crate) held: f32, pub(crate) turned: bool }
-crate::pack::pack!(Craft { store, power, held, turned });
+    pub(crate) held: f32, pub(crate) turned: bool,
+    pub spell: Spell, pub(crate) working: Working }
+crate::pack::pack!(Craft { store, power, held, turned, spell, working });
 impl Craft {
+    pub(crate) fn sane(&self) -> bool {
+        self.spell.check().is_ok() && self.working.sane(self.spell) && self.store.all().all(|(_, n)| n <= STORE_HOLDS)
+    }
     pub(crate) fn brought(k: &crate::data::Kit) -> Craft { let mut c = Craft { power: k.power, ..Default::default() }; for (s, n) in k.store { c.store.add(*s, *n); } c }
-    pub(crate) fn to_text(&self) -> String { format!("store={} power={}", list(self.store.all().map(|(s, n)| format!("{s:?}:{n}"))), self.power as usize) }
+    pub(crate) fn to_text(&self) -> String { format!("store={} power={}{}{}", list(self.store.all().map(|(s, n)| format!("{s:?}:{n}"))), self.power as usize, self.spell.suffix(), self.rig_text()) }
     pub(crate) fn from_text(store: Option<&str>, power: Option<&str>) -> Craft {
-        let mut c = Craft { power: power.and_then(|p| Power::ALL.get(p.parse::<usize>().ok()?).copied()).unwrap_or_default(), ..Default::default() };
+        let power = power.unwrap_or("");
+        let (power, rig) = power.split_once('~').unwrap_or((power, ""));
+        let (power, cut) = power.split_once(':').unwrap_or((power, ""));
+        let mut c = Craft { power: power.parse::<usize>().ok().and_then(|i| Power::ALL.get(i).copied()).unwrap_or_default(), spell: Spell::read(cut).unwrap_or_default(), ..Default::default() };
+        c.rig_from(rig);
         for (s, n) in store.unwrap_or("").split(',').filter_map(|p| p.split_once(':')) { if let (Some(s), Ok(n)) = (named(s), n.parse()) { c.store.add(s, n); } }
         c
     }

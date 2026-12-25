@@ -17,7 +17,7 @@ use crate::*;
 use gem_core::Phase;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Naming, Chart, Abandon, Floor, Cross, End }
+pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Armory, Naming, Chart, Abandon, Floor, Cross, End }
 
 pub struct Ui {
     pub(crate) art: Art, pub(crate) nav: Nav,
@@ -36,6 +36,8 @@ pub struct Ui {
     pub(crate) hud: Hud, pub(crate) matter: Matter, pub(crate) hints: Hints, pub(crate) marks: Marks,
     pub(crate) knowhow: crate::knowhow::Knowhow, pub(crate) codex: crate::handbook::Codex,
     pub(crate) chart: Chart, pub(crate) choose: Choose, pub(crate) satchel: Satchel, pub(crate) touch: Overlay,
+    pub(crate) practice: bool,
+    pub(crate) selected: u32, pub(crate) choices: crate::armory::Choices,
     pub(crate) forge: crate::forge::Forge, pub(crate) power: crate::power::Foresight,
     /// Which binding is waiting for a key; and a line about the last one bound.
     pub(crate) listen: Option<usize>, pub(crate) swapped: String,
@@ -60,13 +62,16 @@ pub struct Ui {
 
 impl Ui {
     /// Copies what it needs from the atlas; the atlas need not outlive this call.
-    pub fn new(atlas: &gem_art::Atlas) -> Ui {
+    pub fn new(atlas: &gem_art::Atlas) -> Ui { Self::from_art(Art::new(atlas)) }
+    /// Practice keeps the same art but none of the run's pending gestures or lessons.
+    pub fn for_practice(&self) -> Ui { Ui { practice: true, finger: self.finger, drawn: self.drawn, ..Self::from_art(self.art.clone()) } }
+    fn from_art(art: Art) -> Ui {
         Ui {
-            art: Art::new(atlas), nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
+            art, practice: false, nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
             hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), marks: Marks::default(),
             knowhow: Default::default(), codex: Default::default(),
             chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(), raised: None,
-            forge: Default::default(), power: Default::default(),
+            selected: 0, choices: Default::default(), forge: Default::default(), power: Default::default(),
             listen: None, swapped: String::new(), kept: String::new(), taken: false, before: Records::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., drawn: (0, 0), #[cfg(test)] log: Default::default(),
         }
     }
@@ -97,6 +102,7 @@ impl Ui {
         self.swapped.clear();
         self.satchel.rest();
         self.forge = Default::default();
+        self.choices = Default::default();
         let first = if self.top() == Screen::Choose { self.choose.who as Id } else { 0 };
         self.nav.enter(first);
     }
@@ -158,6 +164,7 @@ impl Ui {
             Screen::Pause => self.pause(ctx, &mut pen, &mut acts),
             Screen::Abandon => self.abandon(ctx, &mut pen, &mut acts),
             Screen::Satchel => self.satchel(ctx, settings, &mut pen, &mut acts),
+            Screen::Armory => self.armory(ctx, settings, &mut pen, &mut acts),
             Screen::Forge => self.forge(ctx, &mut pen, &mut acts),
             Screen::Naming => self.naming(ctx, &mut pen, &mut acts),
             Screen::Chart => self.chart(ctx, settings, &mut pen, &mut out.map, &mut acts),
@@ -173,7 +180,7 @@ impl Ui {
         out.focus = self.chosen.unwrap_or((ctx.w / 2., ctx.h / 2.));
         out.screen = match self.top() {
             Screen::Title => crate::Screen::Title, Screen::Choose => crate::Screen::Choose, Screen::Deeds | Screen::Handbook => crate::Screen::Deeds, Screen::Records => crate::Screen::Records, Screen::Options => crate::Screen::Options,
-            Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming | Screen::Forge => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon => crate::Screen::Pause,
+            Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming | Screen::Armory | Screen::Forge => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon => crate::Screen::Pause,
             Screen::Floor => crate::Screen::Floor, Screen::Cross => crate::Screen::Crossroads,
             Screen::End => if ctx.world.is_some_and(|w| w.phase == Phase::Won) { crate::Screen::Won } else { crate::Screen::Lost },
         };

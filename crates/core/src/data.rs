@@ -21,7 +21,8 @@ macro_rules! ids {
 // ---------------------------------------------------------------- weapons
 ids!(#[derive(Default)] Weapon { #[default] Sword, Spear, Axe, Pistol, Blunderbuss,
     /// Whatever was taken up off the floor. What it is good for comes out of its grains: see `crate::takes`.
-    Found });
+    Found,
+    Maul, Greatsword, Bill, Knife, Pick, Staff, Flail, Bow, Bailiff, Surveyor, Ram, Caster });
 #[derive(Clone, Copy, Debug)]
 pub struct WeaponInfo { pub name: &'static str, pub damage: i32, pub reach: f32, /// Half-angle in degrees.
     pub arc: f32, pub windup: f32, pub recovery: f32, pub price: i32, pub blurb: &'static str,
@@ -29,16 +30,28 @@ pub struct WeaponInfo { pub name: &'static str, pub damage: i32, pub reach: f32,
     pub balls: u32, /// How far the use of it is heard.
     pub noise: f32 }
 impl Weapon {
-    /// Those somebody made for this: all but what was found.
+    /// The ordinary stock of the old shops, in the order the floors draw it.
     pub const MADE: &'static [Weapon] = &[Weapon::Sword, Weapon::Spear, Weapon::Axe, Weapon::Pistol, Weapon::Blunderbuss];
     pub fn info(self) -> &'static WeaponInfo {
-        const T: [WeaponInfo; 6] = [
+        const T: [WeaponInfo; Weapon::ALL.len()] = [
             WeaponInfo { name: "Iron sword", damage: 2, reach: 1.9, arc: 60., windup: 0.14, recovery: 0.5, price: 3, blurb: "A balanced blade.", balls: 0, noise: 5. },
             WeaponInfo { name: "Watchman's spear", damage: 2, reach: 2.9, arc: 26., windup: 0.2, recovery: 0.62, price: 4, blurb: "Long reach, narrow thrust.", balls: 0, noise: 5. },
             WeaponInfo { name: "Executioner's axe", damage: 4, reach: 1.8, arc: 80., windup: 0.32, recovery: 0.95, price: 5, blurb: "A broad swing, slow to recover.", balls: 0, noise: 6. },
             WeaponInfo { name: "Flintlock", damage: 4, reach: 16., arc: 0.6, windup: 0.05, recovery: 1.1, price: 3, blurb: "One ball, straight. Everything hears it.", balls: 1, noise: 26. },
             WeaponInfo { name: "Blunderbuss", damage: 2, reach: 8., arc: 9., windup: 0.07, recovery: 1.7, price: 5, blurb: "Seven balls and no manners.", balls: 7, noise: 34. },
             WeaponInfo { name: "Something found", damage: 1, reach: 1.3, arc: 60., windup: 0.14, recovery: 0.5, price: 0, blurb: "It lay about.", balls: 0, noise: 5. },
+            WeaponInfo { name: "Quarry maul", damage: 2, reach: 1.55, arc: 48.0, windup: 0.24, recovery: 0.58, price: 4, blurb: "Drive a loose stone up on the return.", balls: 0, noise: 8.0 },
+            WeaponInfo { name: "Greatsword", damage: 2, reach: 1.7, arc: 21.0, windup: 0.2, recovery: 0.55, price: 4, blurb: "Thrust in a doorway. Take a long cut in the open.", balls: 0, noise: 6.0 },
+            WeaponInfo { name: "Hooked bill", damage: 2, reach: 2.4, arc: 32.0, windup: 0.23, recovery: 0.69, price: 3, blurb: "Catch a rim and haul it close.", balls: 0, noise: 5.0 },
+            WeaponInfo { name: "Seam knife", damage: 1, reach: 1.05, arc: 19.0, windup: 0.08, recovery: 0.3, price: 2, blurb: "Slip a point under a loose plate.", balls: 0, noise: 2.0 },
+            WeaponInfo { name: "War pick", damage: 2, reach: 1.55, arc: 28.0, windup: 0.26, recovery: 0.7, price: 3, blurb: "Open a small hole and prise it wider.", balls: 0, noise: 6.0 },
+            WeaponInfo { name: "Ferryman's crook", damage: 1, reach: 2.2, arc: 28.0, windup: 0.2, recovery: 0.48, price: 3, blurb: "Work the fitted runes or turn the haft.", balls: 0, noise: 4.0 },
+            WeaponInfo { name: "Chain flail", damage: 3, reach: 2.1, arc: 61.0, windup: 0.38, recovery: 0.77, price: 4, blurb: "Cast the head over a guard.", balls: 0, noise: 7.0 },
+            WeaponInfo { name: "Short bow", damage: 1, reach: 12.0, arc: 1.0, windup: 0.08, recovery: 0.45, price: 3, blurb: "Draw and loose a shaft. Choose a head first.", balls: 0, noise: 3.0 },
+            WeaponInfo { name: "The Bailiff", damage: 3, reach: 11.0, arc: 1.0, windup: 0.05, recovery: 0.3, price: 4, blurb: "Two chambers. Load each in its turn.", balls: 1, noise: 25.0 },
+            WeaponInfo { name: "The Surveyor", damage: 5, reach: 20.0, arc: 0.25, windup: 0.65, recovery: 1.65, price: 5, blurb: "Set the long gun against a rest.", balls: 1, noise: 32.0 },
+            WeaponInfo { name: "The Ram", damage: 1, reach: 10.0, arc: 2.0, windup: 0.25, recovery: 1.75, price: 4, blurb: "Send a stone rolling along the floor.", balls: 1, noise: 30.0 },
+            WeaponInfo { name: "Glass Clerk", damage: 1, reach: 10.0, arc: 1.0, windup: 0.12, recovery: 1.45, price: 3, blurb: "Break a filled bulb where it strikes.", balls: 1, noise: 21.0 },
         ];
         &T[self as usize]
     }

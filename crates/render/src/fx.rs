@@ -115,8 +115,12 @@ impl Fx {
                 cam.recoil(-0.5 * k); cam.knock -= 0.12 * k;
             }
             Ev::Shoot => {
-                let big = n as usize == Weapon::Blunderbuss as usize;
-                let k = if big { 1.7 } else { 1. };
+                let k = match Weapon::from_index(n as usize) {
+                    Some(Weapon::Blunderbuss | Weapon::Ram) => 1.7,
+                    Some(Weapon::Surveyor) => 1.3,
+                    Some(Weapon::Caster) => 0.7,
+                    _ => 1.,
+                };
                 let (d, base) = (cam.fwd, self.base);
                 let at = |far: f32| -> V3 { std::array::from_fn(|i| cam.eye[i] + d[i] * far + cam.right[i] * 0.14 - cam.up[i] * 0.16) };
                 self.base = 0.;

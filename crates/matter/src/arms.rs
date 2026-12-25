@@ -67,6 +67,12 @@ mod tests {
         assert!(sword.edge > 0.8 && (sword.weight - 1.).abs() < 0.1, "{sword:?}");
         assert!(spear.point > 0.6, "{spear:?}");
         assert!(axe.edge > 0.8 && axe.weight > spear.weight, "{axe:?}");
+        let hammer = of(Figure::ArmMaul, true);
+        let edge = of(Figure::ArmGreatsword, false);
+        let point = of(Figure::ArmGreatsword, true);
+        for f in [Figure::ArmBill, Figure::ArmKnife, Figure::ArmPick, Figure::ArmStaff, Figure::ArmFlail] { of(f, true); }
+        assert!(hammer.blunt > 0.6 && hammer.weight > sword.weight, "{hammer:?}");
+        assert!(edge.edge > 0.7 && point.point > 0.5, "{edge:?} {point:?}");
         // A leg off a table has neither edge nor point.
         let p = plan(Figure::Table);
         let leg = (0..p.parts as u16).filter_map(|k| { let n = p.slots.iter().filter(|s| s.part == k).count(); (60..400).contains(&n).then(|| force(p, |i| (p.slots[i].part == k).then(|| p.slots[i].stuff), false).unwrap()) }).max_by(|a, b| a.blunt.total_cmp(&b.blunt)).unwrap();

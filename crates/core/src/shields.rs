@@ -93,9 +93,9 @@ impl Mob {
 }
 impl Player {
     /// Whether there is nothing in the left hand that keeps a shield down: the lantern, for one.
-    pub fn left_hand_free(&self) -> bool { !self.lamp_up }
+    pub fn left_hand_free(&self) -> bool { !self.lamp_up && self.arms.draw == 0. && !(self.arms.heavy && self.act == crate::state::Act::Attack) }
     /// Whether the shield is in front of them now. The hand that holds it is the lantern's, and whoever strikes is open.
-    pub fn guards(&self) -> bool { self.gear.shield.is_some() && self.gear.raise >= 1. && !matches!(self.act, crate::state::Act::Attack | crate::state::Act::Dead) }
+    pub fn guards(&self) -> bool { self.gear.shield.is_some() && self.gear.raise >= 1. && self.arms.draw == 0. && !matches!(self.act, crate::state::Act::Attack | crate::state::Act::Dead) }
 }
 
 /// A shield's places near the line through `eye` along `dir`, no further along it than `far`: how many there are, and how many
@@ -155,6 +155,8 @@ impl World {
         let ends = met == Some(true);
         if ends { self.say("The shield comes apart on your arm."); } else { self.player.gear.shield = Some(b); }
         if met.is_none() { return false; }
+        if self.player.weapon == crate::Weapon::Greatsword { self.player.gear.crossguard(); }
+        self.player.arms.counter = self.time + crate::tuning::arms::RECOVER;
         // Nothing hits twice in the same moment.
         self.player.safe_until = self.player.safe_until.max(self.time + SPARES);
         true
@@ -203,6 +205,7 @@ impl World {
     }
     /// A shove with one up is a harder one.
     pub(crate) fn shield_shoves(&mut self, m: &mut Mob, angle: f32) {
+        if self.player.weapon == crate::Weapon::Greatsword && self.player.act == crate::state::Act::Shove { self.player.gear.crossguard(); }
         if !self.player.guards() || m.mode == Mode::Dead || m.kind == crate::map::MobKind::Keeper || m.rooted() { return; }
         (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, angle.cos() * SHOVES, angle.sin() * SHOVES, 0.3, &self.sim.walk);
         if m.mode == Mode::Stagger { m.timer += SHOVES_FOR; }
@@ -377,5 +380,35 @@ mod tests {
         };
         assert_eq!(burnt(0.), 0.);
         assert!(burnt(PI) > 0.);
+    }
+}
+
+impl World {
+    /// Set the same shield across a lane on a short timber support. Like any dropped shield, either side can pick it up.
+    pub(crate) fn stand_guard(&mut self) {
+        use crate::tuning::arms::BRACE;
+        let p = &self.player;
+        let (x, y, a) = (p.x, p.y, p.face);
+        if p.gear.shield.is_none() {
+            if let Some((i, d)) = self.shield_near(x, y) && d < crate::tuning::USE_REACH && crate::nav::clear(&self.floor, x, y, self.lost[i].at.0, self.lost[i].at.1, false) {
+                return self.take_shield(self.lost[i].id);
+            }
+            return self.say("No shield within reach.");
+        }
+        if p.kits == 0 { return self.say("A plank will hold it upright."); }
+        if crate::nav::ray(&self.floor, x, y, a, BRACE) < BRACE { return self.say("Leave room to stand the shield."); }
+        let at = V(x + a.cos(), y + a.sin(), crate::tuning::traps::DART_H);
+        let b = p.gear.shield.as_ref().unwrap();
+        let held: Vec<_> = b.skin.iter().enumerate().filter(|(_, s)| s.held).map(|(i, _)| i).collect();
+        let mut parts = vec![];
+        set(at, a, 0., &mut parts);
+        let Some((mut shard, mid)) = crate::shards::Shard::of(F, b, &held, &parts, yaw(a)) else { return self.say("Too little of the shield is left."); };
+        shard.rooted = true;
+        self.player.kits -= 1;
+        let body = self.player.gear.shield.take().unwrap();
+        let id = self.sim.next_id;
+        self.sim.next_id += 1;
+        self.lost.push(crate::lost::Lost { id, figure: F, body, parts, at: mid, v: V::default(), spin: V::default(), rests: true, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(shard)), wear: None });
+        self.noise(at.0, at.1, crate::tuning::noise::HIT, true);
     }
 }

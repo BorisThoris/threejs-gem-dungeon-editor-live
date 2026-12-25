@@ -16,6 +16,11 @@ use crate::tuning::heat::BRITTLE;
 use gem_matter::bank::sears;
 use gem_matter::{Figure, Meet, Stuff, V, Zone, meet, plan};
 
+#[path = "runes.rs"]
+mod runes;
+pub use runes::{Spell, Rune, Verb, Carrier, Facet};
+pub(crate) use runes::Working;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Power { #[default] Set, Draw, Mend }
 crate::pack::pack_all!(Power);
@@ -40,9 +45,9 @@ impl Power {
 struct Spot { x: f32, y: f32, mob: Option<u32> }
 /// Cold that is sent somewhere: how wide it is there, and how far off it still ices a door that is in line.
 #[derive(Clone, Copy, Debug)]
-struct Cold { at: Spot, r: f32, arm: f32 }
+struct Cold { at: Spot, r: f32, arm: f32, local: bool, line: bool }
 impl Cold { /// Of the power.
-    fn set(at: Spot) -> Cold { Cold { at, r: SET_REACH, arm: f32::MAX } } }
+    fn set(at: Spot) -> Cold { Cold { at, r: SET_REACH, arm: f32::MAX, local: false, line: false } } }
 
 /// The stuff most of a thing is made of, of those that are kept.
 pub(crate) fn made_of(f: Figure) -> Option<Stuff> {
@@ -119,19 +124,26 @@ impl World {
 
     // ------------------------------------------------------------ Set
     /// Where cold goes: the places along the way there, and how wide it is at each.
-    fn cold_way(&self, Cold { at, r, .. }: Cold) -> impl Iterator<Item = (f32, f32, f32)> + use<> {
+    fn cold_way(&self, Cold { at, r, local, line, .. }: Cold) -> impl Iterator<Item = (f32, f32, f32)> + use<> {
         let (x, y) = (self.player.x, self.player.y);
-        let far = (at.x - x).hypot(at.y - y);
+        let far = if local { 0. } else { (at.x - x).hypot(at.y - y) };
+        let strip = if line { SET_PATH * (r / SET_REACH) } else { SET_PATH };
         // Along the way there as well: what is frozen can be walked on.
-        (1..=(far / 0.6) as i32).map(move |k| { let u = k as f32 * 0.6 / far; (x + (at.x - x) * u, y + (at.y - y) * u, SET_PATH) }).chain([(at.x, at.y, r)])
+        (1..=(far / 0.6) as i32).map(move |k| { let u = k as f32 * 0.6 / far; (x + (at.x - x) * u, y + (at.y - y) * u, strip) }).chain([(at.x, at.y, r)])
     }
-    fn hot_cells(&self, Cold { at, r, .. }: Cold) -> impl Iterator<Item = (u32, f32)> + '_ { self.pools.cells.iter().filter(|c| sears(c.stuff)).map(|c| (c.at, c.deep)).filter(move |c| { let p = self.pools.spot(c.0); self.about_spot(at, p.0, p.1, r) }) }
-    fn burns_there(&self, Cold { at, r, .. }: Cold, i: usize) -> bool { let f = &self.fires[i]; f.fuel > 0. && self.about_spot(at, f.x as f32 + 0.5, f.y as f32 + 0.5, r + 0.5) }
-    fn ticks_there(&self, Cold { at, r, .. }: Cold, i: usize) -> bool { let t = &self.floor.things[i]; !t.gone && t.kind == ThingKind::Bomb && t.on && self.about_spot(at, t.x, t.y, r) }
-    fn chills_there(&self, Cold { at, r, .. }: Cold, m: &Mob) -> bool { m.fightable() && m.h < 1.6 && parts(m.kind) && self.about_spot(at, m.x, m.y, r) }
+    fn cold_reaches(&self, c: Cold, x: f32, y: f32, extra: f32) -> bool {
+        self.about_spot(c.at, x, y, c.r + extra) || c.line && self.cold_way(c).any(|(a, b, r)| self.about_spot(Spot { x: a, y: b, mob: None }, x, y, r + extra))
+    }
+    fn hot_cells(&self, c: Cold) -> impl Iterator<Item = (u32, f32)> + '_ { self.pools.cells.iter().filter(|c| sears(c.stuff)).map(|c| (c.at, c.deep)).filter(move |k| { let p = self.pools.spot(k.0); self.cold_reaches(c, p.0, p.1, 0.) }) }
+    fn burns_there(&self, c: Cold, i: usize) -> bool { let f = &self.fires[i]; f.fuel > 0. && self.cold_reaches(c, f.x as f32 + 0.5, f.y as f32 + 0.5, 0.5) }
+    fn ticks_there(&self, c: Cold, i: usize) -> bool { let t = &self.floor.things[i]; !t.gone && t.kind == ThingKind::Bomb && t.on && self.cold_reaches(c, t.x, t.y, 0.) }
+    fn chills_there(&self, c: Cold, m: &Mob) -> bool { m.fightable() && m.h < 1.6 && parts(m.kind) && self.cold_reaches(c, m.x, m.y, 0.) }
     /// A shut door ahead with nobody in it. The damp in it holds it to its frame.
     fn door_to_ice(&self, c: Cold) -> Option<usize> {
-        let i = self.door_in_line(|d| d.kind == DoorKind::Door && !d.locked && !d.broken && !d.barred && d.open < 0.5 && (d.center().0 - self.player.x).hypot(d.center().1 - self.player.y) < c.arm).filter(|i| !self.iced(*i))?;
+        let free = |d: &Door| d.kind == DoorKind::Door && !d.locked && !d.broken && !d.barred && d.open < 0.5;
+        let i = if c.local {
+            self.floor.doors.iter().enumerate().find(|(i, d)| free(d) && !self.iced(*i) && self.about_spot(c.at, d.center().0, d.center().1, c.r)).map(|d| d.0)?
+        } else { self.door_in_line(|d| free(d) && (d.center().0 - self.player.x).hypot(d.center().1 - self.player.y) < c.arm).filter(|i| !self.iced(*i))? };
         let (cx, cy) = self.floor.doors[i].center();
         (!self.mobs.iter().any(|m| m.walks() && !m.gone && (m.x - cx).hypot(m.y - cy) < 0.7)).then_some(i)
     }
@@ -142,7 +154,7 @@ impl World {
     /// The same cold out of something else than the power: `secs` of it at once within `r` of a place and on the way there. Says
     /// whether it found anything.
     pub(crate) fn still(&mut self, (x, y): (f32, f32), r: f32, secs: f32, arm: f32) -> bool {
-        let c = Cold { at: Spot { x, y, mob: None }, r, arm };
+        let c = Cold { at: Spot { x, y, mob: None }, r, arm, local: false, line: false };
         let any = self.would_set(c);
         if any { self.set_still(c, secs); }
         any
@@ -250,20 +262,11 @@ impl World {
         // Weapons with nobody's hand on them, wherever along the line they lie. They come end over end.
         for k in 0..self.lost.len() {
             if !self.weapon_comes(at, &self.lost[k]) { continue; }
-            let l = &mut self.lost[k];
-            let (dx, dy) = (px - l.at.0, py - l.at.1);
-            let d = dx.hypot(dy);
-            // Up for so long, and as fast as gets it to the player's feet in that.
-            let secs = 2. * DRAW_LIFTS / 14.;
-            (l.v, l.spin, l.rests, l.t) = (V(dx / d * (d - 0.7) / secs, dy / d * (d - 0.7) / secs, DRAW_LIFTS), V(-dy / d * 9., dx / d * 9., 0.), false, 0.);
+            self.draw_weapon(k);
         }
         for i in 0..self.floor.things.len() { if self.thing_comes(at, i) { self.goods_drawn(i, DRAW_LIFTS); } }
         // What runs is too heavy to lift: it goes along the floor, to where the player looks.
-        if let (runs, true) = self.runs(at) {
-            let mut much: Vec<(Stuff, f32)> = vec![];
-            for (cell, s, deep) in runs { self.pools.lift(cell, deep); match much.iter_mut().find(|m| m.0 == s) { Some(m) => m.1 += deep, None => much.push((s, deep)) } }
-            for (s, n) in much { self.pour(s, at.x, at.y, n); self.events.push(Event { kind: Ev::Pour, x: at.x, y: at.y, h: 0.1, n: s as usize as f32, cells: n as u64, mob: None }); }
-        }
+        if let (runs, true) = self.runs(at) { self.gather_runs(at, runs); }
         self.reel_in((at.x, at.y), DRAW_REACH);
         if let Some(i) = self.hangs() {
             let a = { let t = &self.floor.things[i]; (py - t.y).atan2(px - t.x) };
@@ -276,6 +279,20 @@ impl World {
             mobs.append(&mut self.mobs);
             self.mobs = mobs;
         }
+    }
+    fn draw_weapon(&mut self, k: usize) {
+        let (px, py) = (self.player.x, self.player.y);
+        let l = &mut self.lost[k];
+        let (dx, dy) = (px - l.at.0, py - l.at.1);
+        let d = dx.hypot(dy);
+        // Up for so long, and as fast as gets it to the player's feet in that.
+        let secs = 2. * DRAW_LIFTS / 14.;
+        (l.v, l.spin, l.rests, l.t) = (V(dx / d * (d - 0.7) / secs, dy / d * (d - 0.7) / secs, DRAW_LIFTS), V(-dy / d * 9., dx / d * 9., 0.), false, 0.);
+    }
+    fn gather_runs(&mut self, at: Spot, runs: Vec<(u32, Stuff, f32)>) {
+        let mut much: Vec<(Stuff, f32)> = vec![];
+        for (cell, s, deep) in runs { self.pools.lift(cell, deep); match much.iter_mut().find(|m| m.0 == s) { Some(m) => m.1 += deep, None => much.push((s, deep)) } }
+        for (s, n) in much { self.pour(s, at.x, at.y, n); self.events.push(Event { kind: Ev::Pour, x: at.x, y: at.y, h: 0.1, n: s as usize as f32, cells: n as u64, mob: None }); }
     }
     /// Brittle iron comes off whoever wears it; and whoever is small comes too.
     fn draw_body(&mut self, m: &mut Mob) {
@@ -296,6 +313,7 @@ impl World {
     }
     /// What was called comes, over the floor and round nothing.
     pub(crate) fn powers_step(&mut self) {
+        self.runes_step();
         if !self.sim.iced.is_empty() { let time = self.time; let done: Vec<usize> = self.sim.iced.iter().filter(|d| time >= d.1).map(|d| d.0).collect(); for i in done { self.thaw_door(i); } }
     }
 
@@ -330,12 +348,17 @@ impl World {
         Some((s, n.div_ceil(self.thrift())))
     }
     fn would_mend(&self, at: Spot) -> Result<(), String> {
-        let b = self.broken(at).ok_or(Power::Mend.nothing())?;
+        self.can_mend(self.broken(at).ok_or(Power::Mend.nothing())?)
+    }
+    fn can_mend(&self, b: Broken) -> Result<(), String> {
         if let Broken::Gap(i) = b { self.gap_free(i)?; }
         match self.mend_takes(b) { Some((s, n)) if self.player.craft.store.towards(s, n) < n => Err(format!("That takes a good handful of {}, and you have not enough.", s.row().name)), _ => Ok(()) }
     }
     fn make_whole(&mut self, at: Spot) {
         let Some(b) = self.broken(at) else { return };
+        self.restore_part(b);
+    }
+    fn restore_part(&mut self, b: Broken) {
         if let Some((s, n)) = self.mend_takes(b) {
             let paid = self.player.craft.store.pays(s, n).unwrap_or([(s, 0); 2]);
             // Plates pay for what grows back on them, below.

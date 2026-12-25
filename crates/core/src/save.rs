@@ -42,6 +42,7 @@ impl World {
         o += &self.player.gear.piece_text();
         let _ = write!(o, " {}", self.player.limbs.to_text());
         if self.landing.on { o += " landing=1"; }
+        let _ = write!(o, " arms={}", p.arms.carried());
         self.sim.checkpoint = o;
     }
     /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
@@ -61,6 +62,7 @@ impl World {
         let gone = (0..then.items.len()).filter(|k| held.iter().position(|i| *i == then.items[*k]).map(|h| held.remove(h)).is_none()).map(|k| then.place(k)).filter(|p| *p < 32).fold(0, |g, p| g | 1 << p);
         then.gaps |= gone;
         let _ = write!(o, " left_lives={} left_charges={} left_oil={} left_ether={} left_items={}", p.lives, p.charges, p.oil, p.ether, list(&had, |w| w as usize));
+        let _ = write!(o, " left_arms={} left_blades={} left_gems={} left_coals={}", p.arms.carried(), p.gear.blades_text(), p.gems, p.craft.coals());
         if then.gaps != 0 { let _ = write!(o, " left_gaps={}", then.gaps); }
         for w in [p.gear.to_text(), p.craft.to_text()].iter().flat_map(|t| t.split(' ')).filter(|w| ["dull=", "cracked=", "store="].iter().any(|k| w.starts_with(k))) { let _ = write!(o, " left_{w}"); }
         o
@@ -69,6 +71,8 @@ impl World {
     fn uses_up(p: &mut Player, s: &str) {
         fn least<T: PartialOrd + Default + std::str::FromStr>(s: &str, key: &str, n: &mut T) { if let Some(l) = num::<T>(s, key).filter(|l| *l < *n) { *n = if l < T::default() { T::default() } else { l }; } }
         least(s, "left_lives", &mut p.lives);
+        least(s, "left_gems", &mut p.gems);
+        if let Some(n) = num(s, "left_coals") { p.craft.limit_coals(n); }
         least(s, "left_charges", &mut p.charges);
         least(s, "left_oil", &mut p.oil);
         least(s, "left_ether", &mut p.ether);
@@ -115,6 +119,9 @@ impl World {
         p.limbs = crate::limbs::Limbs::from_text(get(s, "limbs"));
         p.items = ids(s, "items", Item::from_index);
         p.gaps = num(s, "gaps").unwrap_or(0);
+        if let Some(t) = get(s, "arms") { p.arms = crate::arsenal::Arms::read(t)?; p.clothe(); }
+        if let Some(t) = get(s, "left_arms") { p.arms.left(crate::arsenal::Arms::read(t)?); }
+        p.charges = p.charges.min(CHARGES_MAX - p.arms.loaded as i32);
         World::uses_up(p, s);
         if !(1..=p.max_lives).contains(&p.lives) || p.gems < 0 || p.slots > 16 || w.cycle > 9999 || !num::<f32>(s, "seconds")?.is_finite() { return None; }
         p.items.truncate(p.slots);
@@ -124,6 +131,7 @@ impl World {
         p.relics = ids(s, "relics", Relic::from_index);
         p.gear.shield = get(s, "shield").and_then(crate::shields::from_text);
         p.gear.blades_from(get(s, "blades").unwrap_or(""));
+        if let Some(t) = get(s, "left_blades") { p.gear.fittings_left(t); }
         p.weapons_with(get(s, "piece"))?;
         let charge = ids(s, "charge", |n| [Charge::Blessed, Charge::Plain, Charge::Cursed].into_iter().find(|c| *c as usize == n));
         if charge.len() == w.lore.charge.len() { w.lore.charge = charge; }

@@ -3,11 +3,12 @@
 use gem_art::{Atlas, Rect, Sprite, anim};
 use gem_core::{Family, Item, Lore, Relic, Weapon};
 
+#[derive(Clone)]
 pub struct Art {
     /// Facing the viewer, facing away, and lying down, by delver.
     pub front: [[Rect; 4]; 5], pub back: [[Rect; 4]; 5], pub fallen: [Rect; 5],
     pub crown: [Rect; 4], pub torch: [Rect; 6],
-    potion: [Rect; 4], scroll: Rect, devices: [Rect; 3], bomb: Rect, weapon: [Rect; 5], pick: Rect, relic: [Rect; 6],
+    potion: [Rect; 4], scroll: Rect, devices: [Rect; 3], bomb: Rect, weapon: [Rect; Weapon::ALL.len()], pick: Rect, relic: [Rect; 6],
     pub stairs: Rect, pub wall: Rect, pub floor: Rect,
 }
 const DELVERS: [Sprite; 5] = [Sprite::Vagrant, Sprite::Robber, Sprite::Ratcatcher, Sprite::Courier, Sprite::Pilgrim];
@@ -21,7 +22,7 @@ impl Art {
             front: DELVERS.map(|s| run(a, s, "idle", 2)), back: DELVERS.map(|s| run(a, s, "idle", 6)), fallen: DELVERS.map(|s| a.rect(s, anim(s, "dead"), 2, 3)),
             crown: run(a, Sprite::Crown, "idle", 0), torch: run(a, Sprite::Torch, "idle", 0),
             potion: std::array::from_fn(|v| a.rect(Sprite::Potion, v, 0, 0)), scroll: one(Sprite::Scroll), devices: [Sprite::Snare, Sprite::Rattle, Sprite::Ward].map(one), bomb: one(Sprite::Bomb),
-            weapon: [Sprite::WSword, Sprite::WSpear, Sprite::WAxe, Sprite::WPistol, Sprite::WBlunderbuss].map(one), pick: one(Sprite::WPick), relic: [Sprite::RChit, Sprite::RHook, Sprite::RGlove, Sprite::RFlint, Sprite::RCant, Sprite::RCut].map(one),
+            weapon: std::array::from_fn(|i| a.weapon(Weapon::ALL[i].figure())), pick: one(Sprite::WPick), relic: [Sprite::RChit, Sprite::RHook, Sprite::RGlove, Sprite::RFlint, Sprite::RCant, Sprite::RCut].map(one),
             stairs: one(Sprite::Stairs), wall: one(Sprite::WallStone), floor: one(Sprite::FloorStone), 
         }
     }

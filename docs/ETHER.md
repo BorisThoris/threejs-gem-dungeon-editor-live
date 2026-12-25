@@ -91,6 +91,23 @@ whatever is as hard as itself, and bites armour less for it, bone as well as eve
 hearts and are chipped away; fire does not care about them, and everything hears them. The lantern is glass, and leaks oil that
 burns like any other. Coals and a little ether put it right, or a shopkeeper does.
 
+**What a hand can do (`arsenal.rs`, `strokes.rs`).** The hand draws back before it strikes. A shove can check a heavy
+blow early. A low roof checks it later, after the time is spent. The edge meets what is in its sweep in order of distance.
+A guard stops it and a cut through flesh leaves less for the next body. When a head takes hold of a loose piece the hand
+keeps its number. On the next stroke the piece must still be free and in reach. Its weight decides how far it goes.
+
+**What leaves the hand (`shafts.rs`, `ball_line.rs`).** A shaft carries its head, its speed and any stroke paid for when
+it left. It tests the short stretches between where it was and where it goes. The water goes into the spill at the point
+of contact. A whole arrow can be taken up again, the water only by filling another bulb. A chamber holds its powder once
+it closes. Loaded powder counts against what will fit in the bag. The sights and the discharge of a gun ask the same
+question of the wall, the loose pieces and anybody in the way.
+
+**What pays for a spell (`runes.rs`).** The ether that buys back a life also pays for strokes. A whole gem is spent
+only at the end of a bite. The price of both strokes must be in hand before the first can work. The second finds what
+the first left, and a stroke that finds nothing to work on costs nothing on a direct cast. An arrow takes the whole price
+with it even if it misses. A rehearsal works on a copy of the room. The practice yard has its own floor, purse and book
+and leaves all three behind.
+
 **Creatures make do.** What one does next is asked of its body and never of its name. With a weapon and a hand it strikes, with
 an arm it rakes, with neither it rams, and from the ground it leaps, each drawn back for before it comes. What lies about goes
 into the places its own blueprint has: a dead one's sword or a table leg into the hand, iron onto a Husk's back. The bank says

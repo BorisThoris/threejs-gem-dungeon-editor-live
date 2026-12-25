@@ -1,8 +1,10 @@
 //! What every picture in the game is called, how it is laid out, and the baked atlas itself.
 //!
-//! All art is baked by `cargo run -p gem_art --bin bake --release`, from `gem_matter`'s models and the surface painters:
-//! one model gives every frame, its lighting normals and its depth. The game only ever loads the result. Creatures,
+//! The pages are baked by `cargo run -p gem_art --bin bake --release`, from `gem_matter`'s models and the surface painters:
+//! one model gives every frame, its lighting normals and its depth. The satchel takes its tools from living figures. Creatures,
 //! furniture and doors are not pictures any more: the game builds them out of grains.
+
+mod tools;
 
 // ------------------------------------------------------------------ sizes (the bake and the renderer must agree)
 /// Pixels per world unit (one tile), for walls, floors, ceilings and what is laid on them alike.
@@ -80,7 +82,7 @@ pub struct Rect { pub x: u16, pub y: u16, pub w: u16, pub h: u16, pub ax: i16, p
 ///   B = how far that point stands out towards the viewer from the anchor's plane, in units: `128 + round(d * 32)`.
 ///   A = how strongly the pixel gives off its own albedo.
 ///   Sprites only the interface draws, everything before `Flag` and the torch, have nothing on this page.
-pub struct Atlas { pub w: u32, pub h: u32, pub color: Vec<u8>, pub aux: Vec<u8>, frames: Vec<Rect>, first: Vec<u32> }
+pub struct Atlas { pub w: u32, pub h: u32, pub color: Vec<u8>, pub aux: Vec<u8>, frames: Vec<Rect>, first: Vec<u32>, tools: Vec<Rect> }
 
 impl Atlas {
     /// The atlas baked into the binary.
@@ -112,7 +114,9 @@ impl Atlas {
             n += frame_count(s);
         }
         assert_eq!(n as usize, frames.len(), "atlas.bin does not match the sprite table: run the bake");
-        Atlas { w, h, color, aux, frames, first }
+        let mut atlas = Atlas { w, h, color, aux, frames, first, tools: vec![Rect::default(); gem_matter::Figure::ALL.len()] };
+        atlas.stock();
+        atlas
     }
 
     /// Frames are stored sprite by sprite, anim by anim, direction by direction.

@@ -196,7 +196,7 @@ impl World {
         for _ in 0..HOPS {
             match t.kind {
                 ThingKind::Wallbow => return (!t.gone).then_some(t.id),
-                ThingKind::Dart | ThingKind::Line if !t.gone && t.state != DEAD => t = self.pulls(t)?,
+                ThingKind::Dart | ThingKind::Line if !t.gone && t.state != DEAD && self.player.arms.clamp != Some(t.id) => t = self.pulls(t)?,
                 _ => return None,
             }
         }
@@ -318,6 +318,14 @@ impl World {
             _ => None,
         }
     }
+    pub(crate) fn tug_chain(&mut self, i: usize) -> bool {
+        let Some(bow) = self.pull_ends(i) else { return false };
+        if self.floor.things[bow].state != READY { return false; }
+        let (x, y) = (self.floor.things[i].x, self.floor.things[i].y);
+        (self.floor.things[bow].state, self.floor.things[bow].n) = (SLIPS, 0);
+        self.emit(Ev::SpikesArm, x, y, 1.);
+        true
+    }
     pub(crate) fn machine_used(&mut self, i: usize) {
         let t = self.floor.things[i].clone();
         match self.machine_line(&t) {
@@ -336,11 +344,7 @@ impl World {
                 self.emit(Ev::BowDraws, t.x, t.y, 3.);
                 self.noise(t.x, t.y, noise::HIT, true);
             }
-            Some(PULL) => {
-                let Some(bow) = self.pull_ends(i) else { return };
-                (self.floor.things[bow].state, self.floor.things[bow].n) = (SLIPS, 0);
-                self.emit(Ev::SpikesArm, t.x, t.y, 1.);
-            }
+            Some(PULL) => { self.tug_chain(i); }
             _ => {}
         }
     }

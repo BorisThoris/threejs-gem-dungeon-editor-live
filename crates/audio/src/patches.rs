@@ -5,7 +5,7 @@
 use crate::dsp::{Pass::*, exp2, midi};
 use crate::voice::{Body::*, Cloud, Place, Pool, Src::*, T, Tone, rung};
 use crate::touch::{self, Touch};
-use gem_core::Ev;
+use gem_core::{Ev, Weapon};
 use gem_matter::Stuff;
 
 /// How an event behaves in the mix: what it may steal from, how far it carries (the distance at which it halves), and
@@ -199,15 +199,24 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Sings => crate::birds::play(k, m.n),
 
         // --- the player's own hands ---
-        Swing => match m.n as i32 {
-            1 => { k.whoosh(1300., 3600., 0.07, 0.55); k.t(Tone { src: Tri, f: 190., to: 120., d: 0.1, amp: 0.2, ..T }); k.hit(Wood, 520., 0.4, 0.09, 0.12, 0.02); }
-            2 => { k.whoosh(260., 1000., 0.2, 1.0); k.thump(95., 50., 0.25, 0.4); k.hit(Iron, 610., 0.15, 0.5, 0.06, 0.12); }
+        Swing => match Weapon::from_index(m.n as usize) {
+            Some(Weapon::Flail) => { iron_rain(k, 4, 0.045, 0.14, 0.); k.whoosh(210., 1230., 0.25, 0.85); }
+            Some(Weapon::Knife) => { k.whoosh(2400., 5200., 0.055, 0.4); k.hit(Iron, 2850., 0.45, 0.1, 0.04, 0.03); }
+            Some(Weapon::Greatsword) => { k.whoosh(330., 1900., 0.28, 0.95); k.hit(Iron, 1060., 0.42, 0.58, 0.13, 0.15); }
+            Some(Weapon::Staff | Weapon::Bow) => { k.whoosh(560., 1800., 0.14, 0.65); k.hit(Wood, 355., 0.5, 0.11, 0.2, 0.06); }
+            Some(Weapon::Spear | Weapon::Bill) => { k.whoosh(1300., 3600., 0.07, 0.55); k.t(Tone { src: Tri, f: 190., to: 120., d: 0.1, amp: 0.2, ..T }); k.hit(Wood, 520., 0.4, 0.09, 0.12, 0.02); }
+            Some(Weapon::Axe | Weapon::Maul | Weapon::Pick) => { k.whoosh(260., 1000., 0.2, 1.0); k.thump(95., 50., 0.25, 0.4); k.hit(Iron, 610., 0.15, 0.5, 0.06, 0.12); }
             _ => { k.whoosh(800., 2900., 0.1, 0.65); k.hit(Iron, 2350., 0.5, 0.35, 0.07, 0.04); }
         },
         // A gun is four things in a row: the lock, the crack, the weight, and the room answering. The last is the room's
         // own reverberation driven hard, and a dull roar as long as the room rings.
         Shoot => {
-            let big = m.n as i32 == 4;
+            let arm = Weapon::from_index(m.n as usize);
+            let big = matches!(arm, Some(Weapon::Blunderbuss | Weapon::Ram));
+            if arm == Some(Weapon::Ram) { k.thump(72., 31., 0.45, 0.55); }
+            if arm == Some(Weapon::Bailiff) { k.hit(Iron, 1180., 0.7, 0.1, 0.35, 0.14); }
+            if arm == Some(Weapon::Surveyor) { k.hit(Iron, 2070., 0.6, 0.42, 0.16, 0.08); }
+            if arm == Some(Weapon::Caster) { k.hiss(Band, 3900., 940., 0.7, 0.08, 0.33, 0.4); }
             let tail = m.tail.clamp(0.25, 3.5);
             k.hit(Iron, 2600., 0.8, 0.03, 0.25, 0.);
             if big {
@@ -230,11 +239,13 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             if k.roll() < 0.4 { k.t(Tone { src: Fm(1.01, 0.8, 0.4), f: 2700., to: 1200., slide: 0.22, a: 0.01, h: 0.05, d: 0.3, amp: 0.09, at: 0.015, send: 2., loose: 0.15, ..T }); }
         }
         DryFire => { k.hit(Iron, 2100., 0.7, 0.03, 0.4, 0.); k.hit(Iron, 1250., 0.4, 0.05, 0.3, 0.035); k.hit(Wood, 480., 0.3, 0.04, 0.25, 0.035); }
-        Draw => match m.n as i32 {
-            1 => { k.hiss(Band, 700., 1500., 1.2, 0.05, 0.12, 0.35); k.hit(Wood, 410., 0.4, 0.09, 0.35, 0.11); k.hit(Iron, 1900., 0.4, 0.12, 0.07, 0.12); }
-            2 => { k.hiss(Band, 350., 800., 1., 0.07, 0.14, 0.4); k.hit(Wood, 220., 0.4, 0.12, 0.45, 0.14); k.hit(Iron, 700., 0.5, 0.45, 0.12, 0.15); }
-            3 => { k.hiss(Band, 900., 1700., 1., 0.03, 0.07, 0.25); k.hit(Iron, 1700., 0.6, 0.035, 0.35, 0.1); k.hit(Iron, 2300., 0.7, 0.05, 0.4, 0.19); }
-            4 => { k.hit(Wood, 190., 0.4, 0.13, 0.5, 0.05); k.hit(Iron, 980., 0.5, 0.05, 0.4, 0.13); k.hit(Iron, 1350., 0.6, 0.08, 0.45, 0.25); k.thump(120., 70., 0.08, 0.25); }
+        Draw => match Weapon::from_index(m.n as usize) {
+            Some(Weapon::Bow) => { k.creak(185., 430., 1600., 0.16, 0.28, 0.); k.hit(Wood, 440., 0.4, 0.12, 0.2, 0.17); }
+            Some(Weapon::Flail) => iron_rain(k, 5, 0.04, 0.15, 0.),
+            Some(Weapon::Spear | Weapon::Staff | Weapon::Bill) => { k.hiss(Band, 700., 1500., 1.2, 0.05, 0.12, 0.35); k.hit(Wood, 410., 0.4, 0.09, 0.35, 0.11); k.hit(Iron, 1900., 0.4, 0.12, 0.07, 0.12); }
+            Some(Weapon::Axe | Weapon::Maul | Weapon::Pick | Weapon::Greatsword) => { k.hiss(Band, 350., 800., 1., 0.07, 0.14, 0.4); k.hit(Wood, 220., 0.4, 0.12, 0.45, 0.14); k.hit(Iron, 700., 0.5, 0.45, 0.12, 0.15); }
+            Some(Weapon::Pistol | Weapon::Bailiff | Weapon::Caster) => { k.hiss(Band, 900., 1700., 1., 0.03, 0.07, 0.25); k.hit(Iron, 1700., 0.6, 0.035, 0.35, 0.1); k.hit(Iron, 2300., 0.7, 0.05, 0.4, 0.19); }
+            Some(Weapon::Blunderbuss | Weapon::Ram | Weapon::Surveyor) => { k.hit(Wood, 190., 0.4, 0.13, 0.5, 0.05); k.hit(Iron, 980., 0.5, 0.05, 0.4, 0.13); k.hit(Iron, 1350., 0.6, 0.08, 0.45, 0.25); k.thump(120., 70., 0.08, 0.25); }
             _ => { k.t(Tone { src: Noise, pass: Some(High), c: 3200., cto: 7500., ct: 0.12, a: 0.09, d: 0.09, amp: 0.16, ..T }); k.hit(Iron, 2050., 0.8, 0.6, 0.1, 0.09); }
         },
         Charges => {

@@ -207,7 +207,7 @@ fn talkers(seed: u32) -> World {
 /// Does what a line of words says in the lab, and takes pictures of it.
 ///
 ///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | shove | use | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
-///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
+///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|Bow|Staff|.. | heavy S | bench N (one armory action) | counterweight
 ///     shield [guards] (up, in the player's left hand and the lantern down; or in every guard's) | snap (the blade in hand is notched from end to end, and goes at the next knock on iron)
 ///     found WSword FROM TO X Y (a weapon on the floor there, or that much of its length, 0 to 1; `use` takes it up) | lay (what is held, or worn, is laid down)
 ///     wound Bleed|Chill|Burn|Arm|Leg HOW (0 to 1)
@@ -317,7 +317,15 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "wound" => { let a = gem_core::wounds::Ail::ALL.into_iter().find(|a| format!("{a:?}") == w[1]).unwrap_or_else(|| panic!("no wound called {}", w[1])); world.lab_wound(a, n(2)); secs = 0.02; }
             "slab" => { let (x, y) = (world.player.x + world.player.face.cos() * 1.1, world.player.y + world.player.face.sin() * 1.1); let what: Vec<_> = (1..w.len()).map(stuff).collect(); world.lab_slab(x, y, &what); secs = 0.02; }
             "limb" => { let p = gem_core::limbs::Place::ALL.into_iter().find(|p| format!("{p:?}") == w[1]).unwrap_or_else(|| panic!("no place called {}", w[1])); world.lab_limb(p, stuff(2), n(3)); world.lab_limb_is(p, w.get(4).map_or(0., |v| v.parse().expect("how hot")), w.get(5).map_or(0., |v| v.parse().expect("how brittle"))); secs = 0.02; }
-            "wield" => { let a = *gem_core::Weapon::MADE.iter().find(|a| format!("{a:?}") == w[1]).expect("a weapon"); world.equip(a); secs = 0.8; }
+            "wield" => {
+                let a = *gem_core::Weapon::ALL.iter().find(|a| **a != gem_core::Weapon::Found && format!("{a:?}") == w[1]).expect("a weapon");
+                if !world.player.weapons.contains(&a) { world.player.weapons.push(a); }
+                world.equip(a);
+                secs = 0.8;
+            }
+            "heavy" => (secs, input.heavy) = (n(1), true),
+            "bench" => (secs, input.bench) = (gem_core::tuning::DT, w[1].parse().unwrap()),
+            "counterweight" => world.lab_counterweight(),
             // In the player's hand, or `shield guards`: in everybody's.
             "shield" => if w.get(1) == Some(&"guards") { let of: Vec<u32> = world.mobs.iter().map(|m| m.id).collect(); for id in of { world.lab_shield(Some(id)); } } else { world.lab_shield(None) },
             "snap" => world.lab_worn_out(),
@@ -526,7 +534,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 (world.player.x, world.player.y) = (from.0 + (to.0 - from.0) * u, from.1 + (to.1 - from.1) * u);
                 (s.game.view.yaw, s.game.view.pitch) = (view.yaw + turn * u, view.pitch + tilt * u);
             }
-            s.play(1. / 60., Press::default(), { let on = Input { mx: input.mx, my: input.my, ..Input::default() }; std::mem::replace(&mut input, on) });
+            s.play(1. / 60., Press::default(), { let on = Input { mx: input.mx, my: input.my, heavy: input.heavy, ..Input::default() }; std::mem::replace(&mut input, on) });
             if rolling { if let Some(r) = &mut reel { r.take(s); } }
             if lines > 0 && let (Some(w), Some(e)) = (&s.game.world, &s.game.ears) && let Some((l, _)) = e.now(w) && (w.time as f64) > (l.at + l.end) / 2. && l.text != last {
                 println!("{:.1} s, {}: {}", w.time, l.who.name(), l.text);

@@ -385,7 +385,8 @@ impl Ether {
                 let (a, b, v, life, wait) = (self.span(-0.12, 0.12), self.span(-0.12, 0.12), self.ball(0.9), self.span(0.15, 0.4), self.unit() * 0.2);
                 self.throw([x + a, y + b, now.level.ground_at(x, y) + 0.03], [v[0], v[1], v[2].abs() + 0.8], Stuff { rgb: ETHER, glow: 1., size: 2, life, wait }, Throw { fall: 5., drag: 1., floor: 0., wander: 0. });
             } },
-            Ev::Shoot => {
+            // The bulb and the stone are bodies in the world. Only a ball needs a tracer.
+            Ev::Shoot if !matches!(gem_core::Weapon::from_index(e.n as usize), Some(gem_core::Weapon::Caster | gem_core::Weapon::Ram)) => {
                 let mut far = 0.5;
                 if let Some(w) = now.world { while far < 14. && w.floor.tile(cam.eye[0] + cam.fwd[0] * far, cam.eye[1] + cam.fwd[1] * far).open() { far += 0.25; } }
                 self.ball = Ball { at: self.clock, from: ahead(0.8, 0.14, -0.16), way: cam.fwd, far };

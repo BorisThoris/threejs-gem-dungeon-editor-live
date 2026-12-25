@@ -189,18 +189,29 @@ impl Ui {
             pen.icon(crate::forge::sign(k.stuff), well.x + 3., well.y + 3.);
             for i in 0..k.left { let at = r(well.x + 13. + i as f32 * 3., well.y + 4., 1., 5.); pen.rect(at.inset(-1.), INK); pen.rect(at, PALE); }
         }
-        if live || p.weapons.iter().any(|a| a.info().balls > 0) {
+        if p.weapon == Weapon::Bow {
+            pen.line(r(x + 45., y + 6., 53., 11.), Al::Left, &format!("{} shafts", p.arms.arrows), PALE, On::Shade);
+            bar(pen, r(x + 45., y + 17., 50., 4.), p.arms.draw, GOLD);
+        } else if p.weapon == Weapon::Staff {
+            pen.line(r(x + 45., y + 6., 53., 11.), Al::Left, &format!("{} ether", p.craft.spell.cost()), if p.ether >= p.craft.spell.cost() { ETHER } else { RED }, On::Shade);
+        } else if p.weapon == Weapon::Bailiff {
+            for j in 0..2 {
+                pen.icon_tint(Icon::Shot, x + 45. + 10. * j as f32, y + 8., if j < p.arms.loaded { WHITE } else { FAINT });
+            }
+            pen.line(r(x + 66., y + 6., 31., 12.), Al::Left, &format!("+{}", p.charges), DIM, On::Shade);
+            if p.arms.load > 0. { bar(pen, r(x + 45., y + 17., 50., 4.), 1. - p.arms.load / gem_core::tuning::arms::LOAD, GOLD); }
+        } else if live || p.weapons.iter().any(|a| a.info().balls > 0) {
             // Out of powder it fires ether: what is left in the vessel, counted in shots.
-            let ether = p.charges <= 0 && p.ether >= ETHER_SHOT;
+            let ether = p.ether_round();
             let (shots, c) = if ether { ((p.ether / ETHER_SHOT) as i32, ETHER) } else { (p.charges, if p.charges <= 0 { RED } else { PALE }) };
             if ether { pen.icon(Icon::Drop, x + 47., y + 8.); } else { pen.icon(Icon::Shot, x + 46., y + 9.); }
             pen.title(r(x + 57., y + 5., 40., 14.), Al::Left, &shots.to_string(), if live { c } else { DIM });
         }
-        for (i, &a) in p.weapons.iter().take(6).enumerate() {
+        let from = p.weapons.iter().position(|a| *a == p.weapon).unwrap_or(0).saturating_sub(5);
+        for (i, &a) in p.weapons.iter().skip(from).take(6).enumerate() {
             let (ax, ay) = (x + 45. + i as f32 * if p.weapons.len() > 5 { 9. } else { 11. }, y + 22.);
             let held = a == p.weapon;
-            let pick = a == Weapon::Found && p.gear.piece.as_ref().is_some_and(|k| k.digs());
-            pen.icon_tint(if pick { Icon::MiniPick } else { [Icon::MiniSword, Icon::MiniSpear, Icon::MiniAxe, Icon::MiniPistol, Icon::MiniBlunder][p.gear.like(a) as usize] }, ax, ay, if held { WHITE } else { [182, 172, 188, 255] });
+            pen.thumbnail(self.art.held(&p.gear, a), r(ax, ay, 8., 8.), if held { WHITE } else { [182, 172, 188, 255] });
             if held { pen.rect(r(ax, ay + 9., 8., 1.), GOLD); }
         }
 

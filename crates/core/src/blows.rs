@@ -11,8 +11,35 @@ use gem_matter::arms::{Force, force};
 use gem_matter::bank::{brittle, soaks};
 use gem_matter::{Can, Figure, Slot, Stuff, V, Zone, anatomy, plan};
 
-/// The arm that holds a weapon, as it is drawn.
-pub fn arm(w: Weapon) -> Figure { match w { Weapon::Sword => Figure::ArmSword, Weapon::Spear => Figure::ArmSpear, Weapon::Axe => Figure::ArmAxe, Weapon::Pistol => Figure::ArmPistol, Weapon::Blunderbuss => Figure::ArmBlunderbuss, Weapon::Found => Figure::ArmSword } }
+impl Weapon {
+    /// The arm that holds it, and the same tool out of the hand. A found piece comes with its own figure.
+    fn models(self) -> (Figure, Figure) {
+        use Figure::*;
+        match self {
+            Self::Sword => (ArmSword, WSword),
+            Self::Spear => (ArmSpear, WSpear),
+            Self::Axe => (ArmAxe, WAxe),
+            Self::Pistol => (ArmPistol, WPistol),
+            Self::Blunderbuss => (ArmBlunderbuss, WBlunderbuss),
+            Self::Maul => (ArmMaul, WMaul),
+            Self::Greatsword => (ArmGreatsword, WGreatsword),
+            Self::Bill => (ArmBill, WBill),
+            Self::Knife => (ArmKnife, WKnife),
+            Self::Pick => (ArmPick, WPick),
+            Self::Staff => (ArmStaff, WStaff),
+            Self::Flail => (ArmFlail, WFlail),
+            Self::Bow => (ArmBow, WBow),
+            Self::Bailiff => (ArmBailiff, WBailiff),
+            Self::Surveyor => (ArmSurveyor, WSurveyor),
+            Self::Ram => (ArmRam, WRam),
+            Self::Caster => (ArmCaster, WCaster),
+            Self::Found => (ArmSword, WSword),
+        }
+    }
+    pub fn arm(self) -> Figure { self.models().0 }
+    pub fn figure(self) -> Figure { self.models().1 }
+}
+pub fn arm(w: Weapon) -> Figure { w.arm() }
 /// So narrow a blow goes end first, half of it in degrees.
 const THRUST: f32 = 40.;
 
@@ -20,12 +47,13 @@ impl World {
     /// What the weapon in the player's hand does now, worn as it is.
     pub fn wields(&self) -> Force {
         let (w, g) = (self.player.weapon, &self.player.gear);
-        if w.info().balls > 0 { return Force::POINT; }
+        if w.info().balls > 0 { return if self.player.arms.heavy { Force::BLUNT } else { Force::POINT }; }
+        let arc = if self.player.arms.heavy { crate::tuning::arms::stroke(w).3 } else { w.info().arc };
         let p = plan(arm(w));
-        let f = self.player.found().map(|k| k.force()).or_else(|| force(p, |i| (p.slots[i].zone == Zone::Held && g.there(w, i)).then(|| p.slots[i].stuff), w.info().arc < THRUST)).unwrap_or(Force::BLUNT);
+        let f = self.player.found().map(|k| k.force()).or_else(|| force(p, |i| (p.slots[i].zone == Zone::Held && g.there(w, i)).then(|| p.slots[i].stuff), arc < THRUST)).unwrap_or(Force::BLUNT);
         // What is bound over the edge is what lands, and stone is a hammer.
         let hone = g.bound.hone(w);
-        Force { weight: f.weight * self.heft(), ..f.dulled(if hone.is_some_and(|h| h.blunt) { 0. } else { self.bites() }) }
+        Force { weight: f.weight * self.heft() * g.leverage(w), ..f.dulled(if hone.is_some_and(|h| h.blunt) { 0. } else { self.bites() }) }
     }
 }
 impl Mob {

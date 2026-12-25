@@ -1,0 +1,155 @@
+//! What the hands are doing and what they have let fly. A chamber is paid for as it fills.
+use crate::data::Weapon::{self, *};
+use crate::state::*;
+use crate::tuning::{DT, arms::*, ether::ETHER_SHOT};
+use gem_matter::{Figure, Stuff, V};
+#[path = "outfit.rs"] pub(crate) mod outfit;
+#[path = "strokes.rs"] mod strokes;
+#[path = "shafts.rs"] mod shafts;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shaft { pub at: V, pub v: V, pub head: u8, pub(crate) left: f32, pub(crate) damage: i32, pub(crate) rune: Option<crate::powers::Rune> }
+crate::pack::pack!(Shaft { at, v, head, left, damage, rune });
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Arms {
+    pub steadied: bool, pub heavy: bool, pub wedged: bool, pub draw: f32, pub loaded: u8, pub casting: bool,
+    pub kit: u8, pub head: u8, pub arrows: u8, pub stone: bool, pub conserve: bool,
+    pub heard: Option<(f32, f32)>, pub clamp: Option<usize>, pub shutter: bool, pub braced: Option<usize>, pub device: u8, pub bulbs: [u8; 3], pub lining: u8, pub load: f32,
+    pub shot: Vec<Shaft>, pub held: bool, pub pressed: bool, pub queued: bool,
+    pub anchor: u32, pub counter: f32, pub pull: bool, pub primed: bool, pub quick: bool,
+}
+crate::pack::pack!(Arms { steadied, heavy, wedged, draw, loaded, casting, kit, head, arrows, stone, conserve, heard, clamp, shutter, braced, device, bulbs, lining, load, shot, held, pressed, queued, anchor, counter, pull, primed, quick });
+
+impl Player {
+    pub fn swing_times(&self) -> (f32, f32) {
+        let w = self.holds();
+        let (start, end) = if self.arms.heavy { let (a, b, ..) = stroke(self.weapon); (a, b) }
+        else if self.arms.quick { (w.windup * 0.5, w.recovery) }
+        else { (w.windup, w.recovery) };
+        (start, end * self.gear.recovery(self.weapon))
+    }
+    pub fn ether_round(&self) -> bool { matches!(self.weapon, Pistol | Blunderbuss) && self.charges == 0 && !self.arms.conserve && self.ether >= ETHER_SHOT }
+    pub(crate) fn supplied(&self) -> bool {
+        match self.weapon {
+            Bailiff => self.arms.loaded > 0,
+            Ram => self.arms.stone && self.charges > 0,
+            Caster => self.charges > 0 && self.arms.bulb().is_some(),
+            _ => self.charges > 0 || self.ether_round()
+        }
+    }
+}
+impl Arms {
+    pub fn clear_grip(&mut self) {
+        self.steadied = false; self.heavy = false; self.casting = false; self.wedged = false; self.draw = 0.; self.load = 0.; self.queued = false;
+        self.counter = 0.; self.pull = false; self.quick = false; self.primed = false;
+    }
+    pub(crate) fn bulb(&self) -> Option<usize> { let i = match self.head { 3 => 0, 7 => 1, 8 => 2, _ => return None }; (self.bulbs[i] > 0).then_some(i) }
+    pub(crate) fn new_floor(&mut self) { self.clear_grip(); self.shot.clear(); self.heard = None; self.clamp = None; self.braced = None; self.held = false; self.pressed = false; }
+}
+impl World {
+    pub fn surveyor_rest(&self) -> bool {
+        let p = &self.player;
+        if p.weapon != Surveyor || p.moving || p.vx.hypot(p.vy) > STAND { return false; }
+        if !p.lamp_up && p.gear.shield.is_some() && (p.gear.raise >= 1. || p.arms.steadied) { return true; }
+        self.floor.things.iter().any(|t| {
+            use crate::map::ThingKind::*;
+            let (dx, dy) = (t.x - p.x, t.y - p.y);
+            !t.gone && matches!(t.kind, Table | Crate | Anvil | Barrel) && dx.hypot(dy) < BRACE
+                && dx * p.face.cos() + dy * p.face.sin() > 0. && (self.floor.foot_of(t) - p.z).abs() < WIDE
+                && crate::nav::clear(&self.floor, p.x, p.y, t.x, t.y, false)
+        })
+    }
+    pub fn shafts(&self) -> &[Shaft] { &self.player.arms.shot }
+    pub(crate) fn reload_pair(&mut self) {
+        let p = &mut self.player;
+        if p.weapon != Bailiff || p.arms.loaded >= 2 || p.charges < 1 || p.ready_at > self.time || p.arms.load > 0. { return self.say("Take the Bailiff in hand with powder and an empty chamber."); }
+        p.arms.load = LOAD;
+        p.gear.loads_until = self.time + LOAD;
+    }
+    pub(crate) fn hands(&mut self, input: &Input) -> Input {
+        let mut i = *input;
+        self.shafts_step();
+        if self.player.arms.steadied && (self.player.act != Act::Attack || !self.surveyor_rest()) { self.player.arms.steadied = false; }
+        let p = &mut self.player;
+        let (heavy, mut fresh) = (i.heavy && !p.arms.held, i.attack && !p.arms.pressed);
+        (p.arms.held, p.arms.pressed) = (i.heavy, i.attack);
+        if p.act == Act::Hurt || p.act == Act::Dead { p.arms.clear_grip(); return i; }
+        // The hand can come back before the weight has passed the shoulder.
+        if i.shove && p.act == Act::Attack && p.arms.heavy && !self.sim.struck && p.act_t < p.swing_times().0 * BACK_OUT {
+            p.act = Act::Idle; p.arms.clear_grip();
+            p.ready_at = self.time + RECOVER; p.shove_at = p.shove_at.max(p.ready_at);
+            p.gear.loads_until = p.ready_at;
+            i.shove = false; i.attack = false;
+            return i;
+        }
+        if i.bench != 0 {
+            if i.bench == 5 && p.weapon == Staff && p.craft.spell.carrier != crate::powers::Carrier::Impact { fresh = true; }
+            else { self.work_arms(i.bench); }
+        }
+        let p = &mut self.player;
+        if p.arms.load > 0. {
+            if i.shove || i.next || i.prev || fresh && p.arms.loaded > 0 { p.arms.load = 0.; p.gear.loads_until = self.time; }
+            else {
+                p.arms.load = (p.arms.load - DT).max(0.);
+                if p.arms.load == 0. && p.charges > 0 && p.arms.loaded < 2 { p.charges -= 1; p.arms.loaded += 1; let (x, y) = (p.x, p.y); self.emit(Ev::Draw, x, y, Bailiff as usize as f32); }
+                i.attack = false; return i;
+            }
+        }
+        let p = &mut self.player;
+        let ready = !matches!(p.act, Act::Attack | Act::Shove | Act::Hurt) && self.time >= p.ready_at;
+        if p.arms.wedged && (fresh || i.shove) {
+            if ready { self.turn_piece(i.shove); }
+            i.shove = false; i.attack = false; return i;
+        }
+        if p.weapon == Bow {
+            i.attack = false;
+            if i.shove || i.next || i.prev { if p.arms.draw > 0. { i.shove = false; } p.arms.draw = 0.; }
+            else if ready && (input.attack || input.heavy) { p.arms.draw = (p.arms.draw + DT / DRAW).min(1.); p.gear.loads_until = self.time + BUSY; }
+            else if ready && p.arms.draw > 0. { i.attack = true; }
+        } else {
+            if matches!(p.weapon, Bailiff | Ram | Caster | Surveyor | Pistol | Blunderbuss | Staff) { i.attack = fresh; }
+            if !ready && (fresh || heavy) && p.ready_at - self.time <= BUFFER && p.ready_at >= self.time { p.arms.queued = true; p.arms.primed = heavy; }
+            if ready {
+                let hard = heavy || p.arms.queued && p.arms.primed;
+                i.attack |= hard || p.arms.queued;
+                p.arms.queued = false;
+                p.arms.heavy = hard;
+                p.arms.quick = fresh && !matches!(p.weapon, Bailiff | Ram | Caster | Surveyor | Pistol | Blunderbuss | Staff) && !hard && i.attack && p.arms.counter > self.time;
+                if p.arms.quick { p.arms.counter = 0.; }
+                p.arms.casting = p.weapon == Staff && !hard && i.attack;
+                if p.weapon == Staff && self.planted_staff().is_some() && i.attack { i.attack = false; self.say("Take the planted staff up first."); }
+            }
+        }
+        i
+    }
+}
+impl Arms {
+    pub(crate) fn carried(&self) -> String {
+        [self.kit, self.head, self.arrows, self.loaded, self.stone as u8, self.conserve as u8, self.device, self.lining, self.bulbs[0], self.bulbs[1], self.bulbs[2]].map(|n| n.to_string()).join(",")
+    }
+    pub(crate) fn read(s: &str) -> Option<Self> {
+        let v = s.split(',').map(str::parse::<u8>).collect::<Result<Vec<_>, _>>().ok()?;
+        let [kit, head, arrows, loaded, stone, keep, device, lining, water, bile, balm] = v[..] else { return None };
+        if kit != 0 && !(20..=30).contains(&kit) || head >= 9 || loaded > 2 || stone > 1 || keep > 1 || device >= 8 || lining > 5 { return None; }
+        Some(Self { kit, head, arrows, loaded, stone: stone != 0, conserve: keep != 0, device, lining, bulbs: [water, bile, balm], ..Default::default() })
+    }
+    pub(crate) fn left(&mut self, now: Self) {
+        self.arrows = self.arrows.min(now.arrows);
+        self.loaded = self.loaded.min(now.loaded);
+        self.stone &= now.stone;
+        for (a, b) in self.bulbs.iter_mut().zip(now.bulbs) { *a = (*a).min(b); }
+    }
+}
+impl Player {
+    pub(crate) fn arms_sane(&self, tiles: usize, things: usize) -> bool {
+        let a = &self.arms;
+        (a.kit == 0 || (20..=30).contains(&a.kit)) && a.head < 9 && a.device < 8 && a.lining <= 5 && a.loaded <= 2
+            && (0..=crate::tuning::CHARGES_MAX - a.loaded as i32).contains(&self.charges)
+            && (0. ..=1.).contains(&a.draw) && (0. ..=LOAD).contains(&a.load) && a.counter.is_finite()
+            && a.clamp.is_none_or(|i| i < things) && a.braced.is_none_or(|i| i < tiles)
+            && a.heard.is_none_or(|(x, y)| x.is_finite() && y.is_finite())
+            && a.shot.len() <= SHAFTS && a.shot.iter().all(|q| q.head < 9 && (1..=3).contains(&q.damage)
+                && (0. ..=Bow.info().reach.max(Caster.info().reach)).contains(&q.left)
+                && q.at.len().is_finite() && q.v.len() <= SHOT * 2. && q.rune.is_none_or(|r| r.face.is_finite()))
+    }
+}
