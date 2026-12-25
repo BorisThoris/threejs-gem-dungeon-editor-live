@@ -168,7 +168,7 @@ impl Ui {
         let well = r(x, y + 5., 40., 28.);
         pen.nine(Nine::Well, well, WHITE);
         let made = p.loot.get(p.weapon);
-        pen.sprite_in(self.art.held(&p.gear, p.weapon), well.inset(2.), crate::armory::tint(made, if recovering(w, false) > 0. { [150, 140, 150, 255] } else { WHITE }));
+        pen.whole(self.art.held(&p.gear, p.weapon), well.inset(2.), crate::armory::tint(made, if recovering(w, false) > 0. { [150, 140, 150, 255] } else { WHITE }));
         if let Some(m) = made {
             let [rune, green, blue] = m.inlay();
             for i in 0..m.tier() {

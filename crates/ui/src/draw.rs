@@ -104,6 +104,8 @@ impl<'a> Pen<'a> {
         let k = (at.w / w).min(at.h / h);
         self.quad(at.center((w * k).round().max(1.), (h * k).round().max(1.)), [s.x as f32, s.y as f32, w, h], tint, Tex::Atlas);
     }
+    /// All of it in the middle of a box: one to one where there is room, and smaller where there is not.
+    pub fn whole(&mut self, s: Rect, at: R, tint: Color) { if s.w as f32 <= at.w && s.h as f32 <= at.h { self.sprite_mid(s, at, tint) } else { self.thumbnail(s, at, tint) } }
     /// A real sprite, one to one, standing with its anchor at (x, y).
     pub fn sprite(&mut self, s: Rect, x: f32, y: f32, tint: Color) {
         self.quad(r(x - s.ax as f32, y - s.ay as f32, s.w as f32, s.h as f32), [s.x as f32, s.y as f32, s.w as f32, s.h as f32], tint, Tex::Atlas);
@@ -116,15 +118,6 @@ impl<'a> Pen<'a> {
     pub fn sprite_mid(&mut self, s: Rect, at: R, tint: Color) {
         let b = at.center(s.w as f32, s.h as f32);
         self.quad(b, [s.x as f32, s.y as f32, s.w as f32, s.h as f32], tint, Tex::Atlas);
-    }
-    /// The same, but kept inside the box: something too long loses its tail, bottom left, and keeps its head.
-    pub fn sprite_in(&mut self, s: Rect, at: R, tint: Color) {
-        let mut b = at.center(s.w as f32, s.h as f32);
-        if b.w > at.w { b.x = at.right() - b.w; }
-        if b.h > at.h { b.y = at.y; }
-        let was = self.clip.replace(self.clip.map_or(at, |c| c.and(at)));
-        self.quad(b, [s.x as f32, s.y as f32, s.w as f32, s.h as f32], tint, Tex::Atlas);
-        self.clip = was;
     }
     pub fn nine(&mut self, n: Nine, to: R, tint: Color) {
         let (c, k) = self.sheet.nine(n);

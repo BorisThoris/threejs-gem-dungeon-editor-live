@@ -200,7 +200,7 @@ impl Ui {
             pen.nine(Nine::Slot, at, WHITE);
             let made = p.loot.get(a);
             let tint = crate::armory::tint(made, if held { WHITE } else { [170, 162, 174, 255] });
-            pen.sprite_in(self.art.held(&p.gear, a), r(at.x + 2., at.y + 1., 34., at.h - 2.), tint);
+            pen.whole(self.art.held(&p.gear, a), r(at.x + 2., at.y + 1., 34., at.h - 2.), tint);
             if let Some(m) = made {
                 for j in 0..m.tier() { pen.rect(r(at.x + 4. + j as f32 * 5., at.bottom() - 3., 4., 1.), GOLD); }
             }
