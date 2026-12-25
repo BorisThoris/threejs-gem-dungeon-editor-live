@@ -1,5 +1,6 @@
 //! How good a finished floor is, in numbers: used to choose between candidates, and by the tests to hold a line.
 
+use gem_matter::same::Alike;
 use super::dress::{lit, plain};
 use super::mission::distances;
 use crate::map::{Floor, MobKind, Room, RoomKind, SOLID, ThingKind};
@@ -82,7 +83,7 @@ pub fn measure(f: &Floor) -> Metrics {
         for i in step..f.tiles.len() { if f.tiles[i].open() && f.room_at[i] < 0 { run[i] = run[i - step] + 1; } }
         run.into_iter().max().unwrap_or(0)
     };
-    let drag = straight(1).max(straight(w));
+    let drag = straight(1).larger(straight(w));
     let plain_rooms = || f.rooms.iter().filter(|r| matches!(r.kind, RoomKind::Normal | RoomKind::Treasure));
     let orbit = plain_rooms().filter(|r| island(f, r)).count() as f32 / plain_rooms().count().max(1) as f32;
     let walk = f.steps(f.start)[e] as i32;
@@ -130,15 +131,15 @@ pub fn dull(f: &Floor, m: &Metrics) -> bool {
 
 /// Higher is better; a floor that does everything asked of it scores about 22.
 pub fn rate(f: &Floor, m: &Metrics) -> f32 {
-    let near = |v: f32, want: f32, slack: f32| (1. - (v - want).abs() / slack).max(-1.);
+    let near = |v: f32, want: f32, slack: f32| (1. - (v - want).abs() / slack).larger(-1.);
     let d = f.depth.min(3) as usize - 1;
     let eyes = f.spawns.iter().filter(|s| s.kind == MobKind::Sentry).count() as f32;
-    2.5 * (m.loops as f32).min(2. + d as f32) / (2. + d as f32)
+    2.5 * (m.loops as f32).smaller(2. + d as f32) / (2. + d as f32)
         + 1.0 * (m.long - m.short).clamp(-2, 3) as f32
         + 3. * near(m.walk as f32, [75., 100., 130.][d], 60.)
         + 3. * m.sight + 2. * m.looped
         + 2. * near(m.cover, 5.5, 5.) + 3. * near(m.lit, [0.5, 0.4, 0.3][d], 0.25) + 2. * (1. - m.exposed)
         + 1.5 * m.branches as f32 / (f.toll + SPARE_GEMS) as f32
         - 9. * (m.sweep - f.toll + 1).max(0) as f32 - (m.dead_ends - 3).max(0) as f32 - (m.richest - 2).max(0) as f32
-        + 2. * m.orbit - 0.2 * (m.drag - 12).max(0) as f32 + 0.4 * eyes.min(d as f32)
+        + 2. * m.orbit - 0.2 * (m.drag - 12).max(0) as f32 + 0.4 * eyes.smaller(d as f32)
 }

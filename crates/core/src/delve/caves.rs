@@ -4,6 +4,8 @@
 //!
 //! Heights go by sixteenths of a tile, all in whole numbers, so that a seed is the same cavern on every machine.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use super::shapes::Grid;
 use crate::land::Soil;
 use crate::map::*;
@@ -82,38 +84,38 @@ pub fn lie(f: &mut Floor, on: Vec<bool>, r: Option<usize>, bounds: Bounds, salt:
     let down = hall.far(if wet.is_empty() { vec![sink] } else { wet.clone() });
     // Up where there is something worth going up for, if that is not at the door; else as far from it all as one can get.
     let prize = |i: usize| f.things.iter().any(|t| matches!(t.kind, ThingKind::Gem | ThingKind::Chest | ThingKind::Nest) && f.idx(t.x, t.y) == i);
-    let nook = best(&|i| gate[i].min(down[i]).min(9) * 4 + prize(i) as i32 * 9 - rim[i].min(3) * 2);
+    let nook = best(&|i| gate[i].smaller(down[i]).min(9) * 4 + prize(i) as i32 * 9 - rim[i].min(3) * 2);
     let up = hall.far([nook]);
     let reach = 2 + (hall.all.len() as f32).sqrt() as i32 / 4;
 
-    let level = (!wet.is_empty()).then(|| deep.max(-slope * wet.iter().map(|&i| gate[i]).min().unwrap()).min(-slope.min(2)));
+    let level = (!wet.is_empty()).then(|| deep.larger(-slope * wet.iter().map(|&i| gate[i]).min().unwrap()).smaller(-slope.min(2)));
     let mut want = vec![0; n];
     for &i in &hall.all {
         let (x, y) = at(i);
         // Its edge wanders. Over it the ground is nearly flat; from it one goes down as steeply as feet will.
         let shelf = up[i] + lumps(salt ^ 1, x, y, 3, 4) - 2 <= reach;
-        let (low, near) = ((down[i] - 2).max(0), up[i] - reach.min(up[i]));
+        let (low, near) = ((down[i] - 2).max(0), up[i] - reach.smaller(up[i]));
         let fall = deep + (high / 2 - deep) * low / (low + near).max(1);
         let h = if shelf && low > 0 { high - lumps(salt ^ 2, x, y, 4, 3) } else { fall + lumps(salt ^ 3, x, y, 4, 9) - 4 };
         // A bank goes up from its water, and does not lie along it.
         let floor = level.map_or(deep, |l| l + down[i].min(4) * 2);
-        want[i] = if f.tiles[i] == Tile::Water { floor } else { h.max(floor).clamp(-slope * gate[i], high.min(slope * gate[i])) };
-        if down[i] < NEVER && level.is_some() { want[i] = want[i].min(level.unwrap_or(deep) + slope * down[i]); }
+        want[i] = if f.tiles[i] == Tile::Water { floor } else { h.larger(floor).clamp(-slope * gate[i], high.smaller(slope * gate[i])) };
+        if down[i] < NEVER && level.is_some() { want[i] = want[i].smaller(level.unwrap_or(deep) + slope * down[i]); }
     }
     let lie = hall.eased(&want, slope);
     // Easing takes the small things out with the great ones. Trodden by nobody, it is nowhere even: a few sixteenths, everywhere.
     for &i in &hall.all {
         let ((x, y), least) = (at(i), level.map_or(deep, |l| l + 1));
-        if f.tiles[i] != Tile::Water { want[i] = (lie[i].max(least + 4) - lumps(salt ^ 13, x, y, 1, 4)).clamp(-slope * gate[i], slope * gate[i]); }
+        if f.tiles[i] != Tile::Water { want[i] = (lie[i].larger(least + 4) - lumps(salt ^ 13, x, y, 1, 4)).clamp(-slope * gate[i], slope * gate[i]); }
         else { want[i] = lie[i]; }
     }
     let lie = hall.eased(&want, slope);
 
     // The roof goes its own way: low at the walls, high where there is room for it, and hanging in between.
-    let most = match hall.all.len() { 0..=130 => 60, 131..=260 => 74, _ => dome }.min(dome);
+    let most = match hall.all.len() { 0..=130 => 60, 131..=260 => 74, _ => dome }.smaller(dome);
     for &i in &hall.all {
         let (x, y) = at(i);
-        let h = EAVES + rim[i].min(gate[i]) * 9 + lumps(salt ^ 4, x, y, 4, 16) - 8;
+        let h = EAVES + rim[i].smaller(gate[i]) * 9 + lumps(salt ^ 4, x, y, 4, 16) - 8;
         want[i] = if gate[i] == 0 { EAVES } else { h.clamp(EAVES, most) };
     }
     let roof = hall.eased(&want, SAG);
@@ -122,7 +124,7 @@ pub fn lie(f: &mut Floor, on: Vec<bool>, r: Option<usize>, bounds: Bounds, salt:
     for &i in &hall.all {
         f.soil[i] = Soil::Rock;
         f.ground[i] = lie[i] as f32 / FINE as f32;
-        f.ceil[i] = roof[i].max(lie[i] + HEAD) as f32 / FINE as f32;
+        f.ceil[i] = roof[i].larger(lie[i] + HEAD) as f32 / FINE as f32;
     }
 }
 
@@ -213,10 +215,10 @@ impl Floor {
         // A fire at the foot of the shelf's highest place and one in the hollow; whoever comes, comes in where it is level.
         let dry: Vec<usize> = (0..f.tiles.len()).filter(|&i| f.tiles[i] == Tile::Floor).collect();
         let place = |f: &Floor, i: usize| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
-        let by = |f: &Floor, want: f32| *dry.iter().min_by(|a, b| (f.ground[**a] - want).abs().total_cmp(&(f.ground[**b] - want).abs())).unwrap();
+        let by = |f: &Floor, want: f32| *dry.iter().min_by(|a, b| (f.ground[**a] - want).abs().against(&(f.ground[**b] - want).abs())).unwrap();
         let (top, deep) = (place(&f, by(&f, 9.)), place(&f, by(&f, -9.)));
-        let far = |i: usize| { let p = place(&f, i); (p.0 - top.0).hypot(p.1 - top.1).min(1.4 * (p.0 - deep.0).hypot(p.1 - deep.1)) - 20. * f.ground[i].max(0.) };
-        let start = place(&f, *dry.iter().max_by(|a, b| far(**a).total_cmp(&far(**b))).unwrap());
+        let far = |i: usize| { let p = place(&f, i); (p.0 - top.0).hypotenuse(p.1 - top.1).smaller(1.4 * (p.0 - deep.0).hypotenuse(p.1 - deep.1)) - 20. * f.ground[i].larger(0.) };
+        let start = place(&f, *dry.iter().max_by(|a, b| far(**a).against(&far(**b))).unwrap());
         (f.start, f.exit) = (start, start);
         for p in [top, deep] { f.add_thing(ThingKind::Brazier, p.0, p.1, 0).on = true; }
         f
@@ -246,18 +248,18 @@ impl Floor {
         let bridge = w / 2;
         for y in 0..h { for x in 0..w {
             // The rock comes in raggedly from above and below, and closes round either end.
-            let round = { let e = x.min(w - 1 - x); if e < 6 { (6 - e) * (6 - e) / 7 } else { 0 } };
+            let round = { let e = x.smaller(w - 1 - x); if e < 6 { (6 - e) * (6 - e) / 7 } else { 0 } };
             let (over, under) = (round + lumps(salt ^ 7, x, 0, 3, 3), round + lumps(salt ^ 8, x, 0, 3, 3));
             if y < over || y >= h - under { continue; }
             let i = ((y + EDGE) * f.w + x + EDGE) as usize;
             let (a, b) = lips(x);
-            let low = (a..b).contains(&y).then(|| -DEEP.min((x.min(w - 1 - x) - 5).max(0) * CLIMB_OUT));
+            let low = (a..b).contains(&y).then(|| -DEEP.smaller((x.smaller(w - 1 - x) - 5).max(0) * CLIMB_OUT));
             // The stream keeps to one side of the bottom, where it is deepest; the other is a way.
             let wet = low == Some(-DEEP) && y >= b - 2 - (lumps(salt ^ 9, x, 0, 4, 2) > 0) as i32;
             (f.tiles[i], f.room_at[i], f.soil[i]) = (if wet { Tile::Water } else { Tile::Floor }, 0, Soil::Rock);
-            let far = (a - 1 - y).max(y - b).max(0);
-            let bank = (lumps(salt ^ 10, x, y, 4, 8) - 3 + far.min(6)).min(far * 3);
-            f.ground[i] = match low { Some(l) => if wet { l } else { l + lumps(salt ^ 11, x, y, 3, 3) * (l < 0) as i32 }, None => if x.min(w - 1 - x) < 6 { bank.min(2) } else { bank } } as f32 / FINE as f32;
+            let far = (a - 1 - y).larger(y - b).max(0);
+            let bank = (lumps(salt ^ 10, x, y, 4, 8) - 3 + far.min(6)).smaller(far * 3);
+            f.ground[i] = match low { Some(l) => if wet { l } else { l + lumps(salt ^ 11, x, y, 3, 3) * (l < 0) as i32 }, None => if x.smaller(w - 1 - x) < 6 { bank.min(2) } else { bank } } as f32 / FINE as f32;
             f.ceil[i] = 5. + lumps(salt ^ 12, x, y, 5, 14) as f32 / FINE as f32 - far.min(8) as f32 * 0.12;
         } }
         f.wall_up();

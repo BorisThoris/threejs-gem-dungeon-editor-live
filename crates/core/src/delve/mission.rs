@@ -2,6 +2,8 @@
 //! two ways to go from the one to the other (`routes` says how they lie); every further branch is an ear that leaves the graph and comes
 //! back to it. Only a room that asks a price (vault, hoard, arena, secret) may be a dead end.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::map::{Biome, Options, RoomKind};
 use crate::nature::{Ground, biome_wants, blend};
 use crate::place::{House, Site, Wing};
@@ -64,7 +66,7 @@ impl Mission {
             if m.nodes.len() >= size { break; }
             let (a, b) = (rng.int(1, m.nodes.len() as i32 - 1) as usize, rng.int(1, m.nodes.len() as i32 - 1) as usize);
             let (full, beside) = (|i: usize| m.nodes[i].links.len() > 2, m.nodes[a].links.contains(&b));
-            if a == b || a == exit || b == exit || !said.route.close() && (beside || full(a) || full(b)) || m.nodes[a].links.len().max(m.nodes[b].links.len()) > 3 { continue; }
+            if a == b || a == exit || b == exit || !said.route.close() && (beside || full(a) || full(b)) || m.nodes[a].links.len().larger(m.nodes[b].links.len()) > 3 { continue; }
             // Between two rooms that have a door to each other already, one room more would be no way round.
             let k = if beside { 2 } else { rng.int(1, 2) };
             if let Some(path) = m.walk(rng, a, b, k) { m.thread(a, b, &path, Lane::Ear); }
@@ -169,7 +171,7 @@ impl Mission {
         fn give(m: &mut Mission, rng: &mut Rng, kind: RoomKind, score: impl Fn(&Node, bool) -> f32) -> bool {
             let door: Vec<usize> = m.nodes[m.exit].links.clone();
             let best = (0..m.nodes.len()).filter(|&i| m.nodes[i].kind == Normal)
-                .map(|i| (i, score(&m.nodes[i], door.contains(&i)) + rng.unit())).max_by(|a, b| a.1.total_cmp(&b.1));
+                .map(|i| (i, score(&m.nodes[i], door.contains(&i)) + rng.unit())).max_by(|a, b| a.1.against(&b.1));
             match best { Some((i, s)) if s > -5. => { m.nodes[i].kind = kind; true } _ => false }
         }
         // Somewhere to breathe stands beside the stair and on the way round, but on a floor where it is what one comes by.

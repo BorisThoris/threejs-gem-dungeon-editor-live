@@ -1,5 +1,6 @@
 //! What one player did with one run, for whoever wants to know what is used, what kills and what is worth it. It only looks.
 
+use gem_matter::same::Same;
 use super::{Piece, Style};
 use crate::bot::Bot;
 use crate::data::Delver;
@@ -30,7 +31,7 @@ impl Tally {
     fn hears(&mut self, w: &World) {
         for e in &w.events {
             if e.kind == Ev::Hurt {
-                let who = w.mobs.iter().filter(|m| (m.x - e.x).hypot(m.y - e.y) < 0.05).map(|m| if m.kind == crate::map::MobKind::Harrier { format!("Harrier {:?}", m.mode) } else { format!("{:?}", m.kind) }).next();
+                let who = w.mobs.iter().filter(|m| (m.x - e.x).hypotenuse(m.y - e.y) < 0.05).map(|m| if m.kind == crate::map::MobKind::Harrier { format!("Harrier {:?}", m.mode) } else { format!("{:?}", m.kind) }).next();
                 *self.hurts.entry(who.unwrap_or_else(|| "the floor".into())).or_default() += 1;
             }
             if e.kind == Ev::HarrierDive { *self.hurts.entry("dives".into()).or_default() += 1; }

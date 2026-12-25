@@ -6,6 +6,7 @@
 //! missing. Pillars, and how the roof bends over them, are `frame`'s business: slabs that have lost what they lay on are told to it, and go its
 //! way. Nothing is kept until somebody touches one.
 
+use gem_matter::same::Alike;
 use crate::map::{Floor, Tile};
 use crate::paving::{Bed, Cut, TILE};
 use crate::state::World;
@@ -101,9 +102,9 @@ impl Beams {
         let more = if n == 0 { 1. } else { sum / n as f32 };
         let (hot, cold) = (s.of.holds(s.heat, 0), s.of.holds(0, 0));
         // Wedges are only pressed. Whoever takes one away has left nothing of the rib.
-        if s.of != Stuff::Wood { return more * cold.0 / hot.0.max(1e-3) / s.left / MARGIN; }
+        if s.of != Stuff::Wood { return more * cold.0 / hot.0.larger(1e-3) / s.left / MARGIN; }
         let further = self.reach(s, true) as f32 / self.reach(s, false).max(1) as f32;
-        more * further * further / (s.left * s.left) * cold.1 / hot.1.max(1e-3) / MARGIN
+        more * further * further / (s.left * s.left) * cold.1 / hot.1.larger(1e-3) / MARGIN
     }
     /// What is asked too much goes, and then whatever that was too much for. Says which tiles have lost what their slabs lay on, each once.
     pub fn settles(&mut self) -> Vec<usize> { self.settles_under(&|_| 1.) }
@@ -200,7 +201,7 @@ impl World {
                 // A block of a wall is half a tile deep.
                 // It is thinnest where it was first alight.
                 if s.left >= 1. { s.cut = (l + TILE / 2).clamp(s.from, s.to - 1) - s.from; }
-                let left = (s.left - tinder * BURNS * BURNS_EVERY as f32 * DT * 0.5 / deep.max(0.05)).max(0.);
+                let left = (s.left - tinder * BURNS * BURNS_EVERY as f32 * DT * 0.5 / deep.larger(0.05)).larger(0.);
                 (s.burnt, s.left) = (s.burnt + s.left - left, left);
                 eaten = true;
             }

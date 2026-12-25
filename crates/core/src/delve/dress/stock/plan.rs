@@ -1,6 +1,8 @@
 //! A room as its sheet says (`crate::plans`): a place is found for each step in turn. If what follows will not fit, it goes back
 //! a step and tries the next place; if nothing does, the room is left as it was.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use super::*;
 use crate::plans::{Of, Plan, Step, Want};
 
@@ -36,7 +38,7 @@ impl Dresser<'_> {
             }
         }
         let places = self.places(r, wants, &so);
-        for i in 0..places.len().min(if k == 0 { FIRST } else { NEXT }) {
+        for i in 0..places.len().smaller(if k == 0 { FIRST } else { NEXT }) {
             *tries -= 1;
             if *tries < 0 { return None; }
             let done = self.attempt(|s| { let so = s.done(r, step, &places[i..], &so)?; s.onward(r, p, so, tries) });
@@ -80,14 +82,14 @@ impl Dresser<'_> {
     fn places(&mut self, r: usize, wants: &[Want], so: &So) -> Vec<At> {
         let mut all: Vec<(f32, At)> = vec![];
         for at in self.floor(r) { if self.door2(r, at.0, at.1) >= 6 && let Some(s) = self.suits(r, at, wants, so) { all.push((s + self.rng.unit(), at)); } }
-        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        all.sort_by(|a, b| b.0.against(&a.0));
         all.into_iter().map(|a| a.1).collect()
     }
     /// How good a place is, or that it is none.
     fn suits(&self, r: usize, at: At, wants: &[Want], so: &So) -> Option<f32> {
-        let far = |of: &Of| match of { Of::Sleeper => self.abed(r, at.0, at.1), Of::Door => (self.door2(r, at.0, at.1) as f32).sqrt(), Of::Step(k) => so.at[*k].iter().map(|s| apart(s.0, at)).fold(99., f32::min) };
+        let far = |of: &Of| match of { Of::Sleeper => self.abed(r, at.0, at.1), Of::Door => (self.door2(r, at.0, at.1) as f32).sqrt(), Of::Step(k) => so.at[*k].iter().map(|s| apart(s.0, at)).fold(99., Alike::smaller) };
         // Which way a thing looks, and what is one step on from it.
-        let by = |k: &usize, ok: &dyn Fn(At) -> bool| so.at[*k].iter().any(|s| { let (dx, dy) = s.1.map_or((0, 1), |i| { let a = self.p.f.things[i].face; (a.cos().round() as i32, a.sin().round() as i32) }); let (x, y) = (at.0 - s.0.0, at.1 - s.0.1); ok((x * dx + y * dy, x * dy - y * dx)) });
+        let by = |k: &usize, ok: &dyn Fn(At) -> bool| so.at[*k].iter().any(|s| { let (dx, dy) = s.1.map_or((0, 1), |i| { let a = self.p.f.things[i].face; (a.cosine().round() as i32, a.sine().round() as i32) }); let (x, y) = (at.0 - s.0.0, at.1 - s.0.1); ok((x * dx + y * dy, x * dy - y * dx)) });
         let mut score = 0.;
         for w in wants {
             let ok = match w {

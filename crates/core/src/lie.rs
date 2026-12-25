@@ -7,6 +7,7 @@
 //!
 //! Cells are a quarter of a tile each way. Places are counted from the country's corner, east, south and up. Asking changes nothing.
 
+use gem_matter::same::Alike;
 use crate::bond::{Plot, plots};
 use crate::land::{Soil, YARD};
 use crate::layers::{Layers, Lies};
@@ -100,8 +101,8 @@ impl<'a> Whole<'a> {
             if !f.tiles[i].open() { continue; }
             let (a, b) = lie.over(x, y);
             let mut low = top(self.places[0].1, a, b, down);
-            for (l, o) in &self.places[1..] { let q = l.under(a, b); if let Some(i) = at(o, q.0, q.1).filter(|i| o.tiles[*i].open()) { low = low.min(l.nought + down(o.ground[i]) - if o.tiles[i] == Tile::Water { WATER } else { 0 }); } }
-            high = high.min(low - COVER - up(f.ceil[i]));
+            for (l, o) in &self.places[1..] { let q = l.under(a, b); if let Some(i) = at(o, q.0, q.1).filter(|i| o.tiles[*i].open()) { low = low.smaller(l.nought + down(o.ground[i]) - if o.tiles[i] == Tile::Water { WATER } else { 0 }); } }
+            high = high.smaller(low - COVER - up(f.ceil[i]));
         } }
         high
     }

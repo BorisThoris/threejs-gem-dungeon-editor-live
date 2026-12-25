@@ -1,6 +1,7 @@
 //! Up and down, for a floor seen from inside it: low passages opening into tall rooms, pits, pools and platforms.
 //! For the eye only. Doorways are always level with one another; everything between them may step a quarter at a time.
 
+use gem_matter::same::Alike;
 use super::layout::Plot;
 use crate::land::Soil;
 use crate::map::{Biome, DOOR_H, DoorKind, Floor, RoomKind, STEP, Tile, ThingKind};
@@ -65,7 +66,7 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
         let heart = f.things.iter().find(|t| t.room == r && matches!((kind, t.kind), (Shrine, Font) | (Exit, Stairs) | (Shop, Shopkeeper) | (Arena, Plinth) | (Memory | Ledger, Lectern)))
             .map(|t| if t.kind == Stairs { f.exit } else { (t.x, t.y) }).map(|c| (c.0 as i32, c.1 as i32));
         // Rings about whatever the room is for.
-        let ring = |i: usize| heart.map_or(99, |c| (i as i32 % f.w - c.0).abs().max((i as i32 / f.w - c.1).abs()));
+        let ring = |i: usize| heart.map_or(99, |c| (i as i32 % f.w - c.0).abs().larger((i as i32 / f.w - c.1).abs()));
         let lie = if hall { *rng.pick(&[Lie::Well, Lie::Well, Lie::Well, Lie::Mound]) } else { *rng.pick(&[Lie::Level, Lie::Well, Lie::Mound, Lie::Stage, Lie::Stage, Lie::Drop]) };
         let lie = if f.made_of(r).is_some_and(|m| m.sinks()) { Lie::Well } else { lie };
         // One that goes round something is too narrow for a well with a brim that wide, and what is let into it needs one.
@@ -84,7 +85,7 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
                 Shrine | Exit => (4 - ring(i)).clamp(0, 2),
                 Shop | Memory | Ledger => (ring(i) < 2) as i32,
                 // Down into the bowl, and up again to what is in the middle of it.
-                Arena => (-(rim - 1).clamp(0, 3)).max(-ring(i)),
+                Arena => (-(rim - 1).clamp(0, 3)).larger(-ring(i)),
                 Vault | Secret => -(deep - 1).clamp(0, 2),
                 _ => 0,
             };
@@ -95,17 +96,17 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
         let salt = rng.next();
         for &i in &all {
             let (x, y) = (i as i32 % f.w, i as i32 / f.w);
-            let vault = (LOW + (rim[i] - 1) as f32 * 0.5).min(top);
+            let vault = (LOW + (rim[i] - 1) as f32 * 0.5).smaller(top);
             let mut c = match f.built_at(i) {
-                _ if hall || matches!(kind, Shrine | Exit | Arena) => if rim[i] < 3 { LOW } else { vault.max(top - 0.5) },
+                _ if hall || matches!(kind, Shrine | Exit | Arena) => if rim[i] < 3 { LOW } else { vault.larger(top - 0.5) },
                 // Never touched by a mason.
-                Biome::Moss => { let mut h = Rng::new(salt ^ (y / 2 * 512 + x / 2) as u32); vault.min(top) - h.int(0, 2) as f32 * 0.25 }
+                Biome::Moss => { let mut h = Rng::new(salt ^ (y / 2 * 512 + x / 2) as u32); vault.smaller(top) - h.int(0, 2) as f32 * 0.25 }
                 Biome::Timber => if (if lying { x } else { y } + phase) % 4 == 0 { LOW } else { top },
                 _ if flat => top,
                 _ => vault,
             };
-            if deep[i] == 1 { c = c.min(LOW); }
-            f.ceil[i] = c.max(LOW);
+            if deep[i] == 1 { c = c.smaller(LOW); }
+            f.ceil[i] = c.larger(LOW);
         }
     }
 
@@ -147,7 +148,7 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
         }
     }
     for &i in &open { f.ground[i] = q[i] as f32 * STEP; }
-    for &i in &open { f.ceil[i] = if f.door_at[i] >= 0 { if f.doors[f.door_at[i] as usize].kind == DoorKind::Arch { ARCH } else { DOOR_H } } else if f.room_at[i] >= 0 { f.ceil[i].max(f.ground[i] + HEAD) } else { f.ceil[i] + f.ground[i].max(0.) }; }
+    for &i in &open { f.ceil[i] = if f.door_at[i] >= 0 { if f.doors[f.door_at[i] as usize].kind == DoorKind::Arch { ARCH } else { DOOR_H } } else if f.room_at[i] >= 0 { f.ceil[i].larger(f.ground[i] + HEAD) } else { f.ceil[i] + f.ground[i].larger(0.) }; }
     // Where nobody built, the ground lies as it likes, with dice of its own. What has its hollow made to order keeps it.
     for r in 0..f.rooms.len() {
         if f.site(r).shape == Shape::Cave && f.made_of(r).is_some_and(|m| m.hollows()) { continue; }
@@ -170,7 +171,7 @@ pub fn clad(f: &mut Floor) {
         if f.tiles[i] != Tile::Wall { continue; }
         let near = [-1, 0, 1].into_iter().flat_map(|dy: i32| [-1, 0, 1].map(move |dx: i32| (i as i32 % w as i32 + dx, i as i32 / w as i32 + dy)))
             .filter(|&(x, y)| x >= 0 && y >= 0 && x < f.w && y < f.h).map(|(x, y)| y as usize * w + x as usize).filter(|&j| f.tiles[j].open());
-        let (lo, hi) = near.fold((0f32, 0f32), |(lo, hi), j| (lo.min(f.ground[j]), hi.max(f.ceil[j])));
+        let (lo, hi) = near.fold((0f32, 0f32), |(lo, hi), j| (lo.smaller(f.ground[j]), hi.larger(f.ceil[j])));
         (f.ground[i], f.ceil[i]) = (lo, hi);
     }
 }
