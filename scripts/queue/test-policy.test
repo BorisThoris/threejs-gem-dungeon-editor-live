@@ -224,6 +224,14 @@ class Policy(unittest.TestCase):
             finally:
                 child.kill()
 
+    def test_what_is_long_only_with_every_seed(self):
+        (self.root / '.long-old').write_text('save\n')
+        (self.root / 'crates/core/tests/save.rs').touch()
+        args = ['-p', 'gem_core', '--test', 'save']
+        self.assertEqual(self.select(*args).returncode, 3)
+        (self.root / 'crates/asked').mkdir()
+        self.assertEqual(self.select(*args).returncode, 0)
+
 
 if __name__ == '__main__':
     unittest.main()
