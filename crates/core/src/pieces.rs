@@ -299,7 +299,11 @@ impl Floor {
     fn bedded(&self, yard: &mut Yard, paver: &mut Paver, me: &Paved, roof: bool, to: &mut Vec<Joint>) {
         let mut near: Vec<Paved> = vec![];
         for y in (me.from[1] - 1).div_euclid(TILE)..=me.to[1].div_euclid(TILE) { for x in (me.from[0] - 1).div_euclid(TILE)..=me.to[0].div_euclid(TILE) {
-            for o in paver.tile(x, y, roof) { if o.id != me.id && o.level == me.level && !near.iter().any(|n| n.id == o.id) { near.push(o); } }
+            // Beside a step what lies higher or lower is met as well, with its heights counted from here.
+            for o in paver.tile(x, y, roof) { if o.id != me.id && !near.iter().any(|n| n.id == o.id) {
+                let by = ((o.level - me.level) / GRAIN).round() as i32;
+                near.push(Paved { from: [o.from[0], o.from[1], o.from[2] + by], to: [o.to[0], o.to[1], o.to[2] + by], level: me.level, ..o });
+            } }
             // The wall it ends at, stone by stone.
             let level = (me.level / GRAIN).round() as i32;
             for s in yard.reach(x, y) {
