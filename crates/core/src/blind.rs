@@ -3,6 +3,8 @@
 //! one place, and go along the walls, and across from one to another. It is the same for all who have lost what they saw with;
 //! how fast each goes, and how wide it is, is its own.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::nav::{self, FAR, clear};
 use crate::state::*;
 use crate::tuning::DT;
@@ -15,7 +17,7 @@ pub struct Scent { at: (f32, f32), stayed: f32 }
 crate::pack::pack!(Scent { at, stayed });
 impl Scent {
     /// How far off it can be smelt.
-    pub fn reach(&self) -> f32 { (self.stayed * SCENT_GROWS).min(SCENT_FAR) }
+    pub fn reach(&self) -> f32 { (self.stayed * SCENT_GROWS).smaller(SCENT_FAR) }
 }
 
 /// What one that cannot see has in mind.
@@ -45,27 +47,27 @@ impl World {
         let (x, y) = (self.player.x, self.player.y);
         let wet = self.wades(x, y);
         let s = &mut self.sim.scent;
-        if wet || (x - s.at.0).hypot(y - s.at.1) > SCENT_STAYS { *s = Scent { at: (x, y), stayed: 0. }; } else { s.stayed += DT; }
+        if wet || (x - s.at.0).hypotenuse(y - s.at.1) > SCENT_STAYS { *s = Scent { at: (x, y), stayed: 0. }; } else { s.stayed += DT; }
     }
     /// Somebody it can touch, or can smell from here.
     fn finds(&self, m: &mut Mob) -> Option<(f32, f32)> {
         let at = (self.player.x, self.player.y);
-        let d = (at.0 - m.x).hypot(at.1 - m.y);
+        let d = (at.0 - m.x).hypotenuse(at.1 - m.y);
         if d < m.girth() + FEELS_ROUND && clear(&self.floor, m.x, m.y, at.0, at.1, false) { return Some(at); }
         if self.time < m.wits.gropes.sniffs_at { return None; }
         m.wits.gropes.sniffs_at = self.time + SNIFFS;
         // It comes round corners and through doorways, as they would.
         let round = self.sim.to_player.at(m.x, m.y);
-        (round != FAR && (round as f32).max(d) < self.sim.scent.reach()).then_some(at)
+        (round != FAR && (round as f32).larger(d) < self.sim.scent.reach()).then_some(at)
     }
     /// It hears nothing. What it finds it takes as heard. `r`: how wide it is.
     pub(crate) fn searches(&mut self, m: &mut Mob, speed: f32, r: f32) {
-        if !m.wits.gropes.on { m.wits.gropes.on = true; m.timer = m.timer.max(SEARCHES); }
+        if !m.wits.gropes.on { m.wits.gropes.on = true; m.timer = m.timer.larger(SEARCHES); }
         if let Some(at) = self.finds(m) { (m.wits.heard, m.wits.gropes.knew) = (Some(at), None); return; }
         let Some(at) = m.wits.gropes.knew else { return self.along_walls(m, speed, r) };
         // There, or as near as it can come: a blow at that, whoever it may be.
         let wide = r > 0.35;
-        let there = (at.0 - m.x).hypot(at.1 - m.y) < if wide { m.girth() + 0.6 } else { m.reaches(m.best()).near * 0.9 };
+        let there = (at.0 - m.x).hypotenuse(at.1 - m.y) < if wide { m.girth() + 0.6 } else { m.reaches(m.best()).near * 0.9 };
         let goes = !there && if !wide { self.errand(m, at, speed) } else if crate::mobs::open_line(&self.floor, m.feet_at(), at, r, &self.sim.walk) { self.go(m, at, speed, r); true } else { false };
         if !goes { m.wits.gropes.knew = None; if there || wide { m.wits.heard = Some(at); } }
     }
@@ -79,10 +81,10 @@ impl World {
         let mid = |t: (i32, i32)| (t.0 as f32 + 0.5, t.1 as f32 + 0.5);
         if let Some(to) = g.to {
             let c = mid(to);
-            let (was, off) = ((m.x, m.y), (c.0 - m.x).hypot(c.1 - m.y));
+            let (was, off) = ((m.x, m.y), (c.0 - m.x).hypotenuse(c.1 - m.y));
             if off > 0.12 && g.balked < BALKED {
                 self.go(m, c, speed, r);
-                g.balked = if (m.x - was.0).hypot(m.y - was.1) < speed * DT * 0.3 { g.balked + DT } else { 0. };
+                g.balked = if (m.x - was.0).hypotenuse(m.y - was.1) < speed * DT * 0.3 { g.balked + DT } else { 0. };
                 m.wits.gropes = g;
                 return;
             }
@@ -109,7 +111,7 @@ impl World {
             g.way = w;
             if g.walls && g.began.is_none() { g.began = Some((next(w).0, next(w).1, w)); }
             g.to = Some(next(w));
-        } else { m.face += (self.time * 1.7 + m.id as f32).sin() * DT * 1.8; }
+        } else { m.face += (self.time * 1.7 + m.id as f32).sine() * DT * 1.8; }
         m.wits.gropes = g;
     }
 }

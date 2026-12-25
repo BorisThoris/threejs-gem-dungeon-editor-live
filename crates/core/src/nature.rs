@@ -11,6 +11,8 @@
 //! they are built to suit it. `Nature` is the same laid under the floor once the rooms have their places. Both come from the
 //! seed by streams of their own, so nothing here moves any other roll; and it is all + - * / and roots, so it is the same everywhere.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::made::Made;
 use crate::map::{Biome, Floor, MobKind, Room, RoomKind, ThingKind, Tile};
 use crate::place::Blend;
@@ -36,7 +38,7 @@ type At = (f32, f32);
 fn apart(a: At, b: At) -> f32 { let (x, y) = (a.0 - b.0, a.1 - b.1); (x * x + y * y).sqrt() }
 /// A line of points as its stretches: where each begins, how far it goes, and one over the square of its length.
 type Line = Vec<[f32; 5]>;
-fn line(p: &[At]) -> Line { p.windows(2).map(|s| { let (dx, dy) = (s[1].0 - s[0].0, s[1].1 - s[0].1); [s[0].0, s[0].1, dx, dy, 1. / (dx * dx + dy * dy).max(1e-6)] }).collect() }
+fn line(p: &[At]) -> Line { p.windows(2).map(|s| { let (dx, dy) = (s[1].0 - s[0].0, s[1].1 - s[0].1); [s[0].0, s[0].1, dx, dy, 1. / (dx * dx + dy * dy).larger(1e-6)] }).collect() }
 /// How far a point is from a line, and how far down that line the nearest of it is, 0 to 1.
 fn beside(p: At, line: &Line) -> (f32, f32) {
     let mut best = (f32::MAX, 0.);
@@ -59,7 +61,7 @@ impl Ground {
         // In shares of the floor, for they do not all have as many rooms across.
         let any = |r: &mut Rng| (r.between(0.12, 0.88), r.between(0.12, 0.88));
         let furthest = |r: &mut Rng, from: &[At]| {
-            let least = |p: &At| from.iter().map(|q| apart(*p, *q)).fold(9., f32::min);
+            let least = |p: &At| from.iter().map(|q| apart(*p, *q)).fold(9., Alike::smaller);
             (0..5).map(|_| any(r)).fold(None, |b: Option<At>, p| if b.is_some_and(|b| least(&b) >= least(&p)) { b } else { Some(p) }).unwrap()
         };
         let mut all = Rng::named(seed, "nature");
@@ -91,12 +93,12 @@ impl Ground {
     pub fn at(&self, p: At) -> [f32; 4] {
         let (d, down) = beside(p, &self.run);
         // The further it has run the less there is of it.
-        let wet = fades(apart(p, (self.run[0][0], self.run[0][1])), POND[self.nth]).max(fades(d, RUN[self.nth]) * (0.95 - 0.25 * down));
+        let wet = fades(apart(p, (self.run[0][0], self.run[0][1])), POND[self.nth]).larger(fades(d, RUN[self.nth]) * (0.95 - 0.25 * down));
         let hot = fades(apart(p, self.hearth), HEARTH[self.nth]);
         let (wet, hot) = (wet * (1. - SHUTS * hot * hot), hot * (1. - SHUTS * wet * wet));
-        let ore = self.lodes.iter().map(|l| fades(beside(p, l).0, LODE)).fold(0., f32::max);
-        let ether = self.wells.iter().map(|w| fades(apart(p, *w), WELL[self.nth])).fold(0., f32::max);
-        [wet, hot, ore * (1. - SHUTS * wet.max(hot) * wet.max(hot)), ether]
+        let ore = self.lodes.iter().map(|l| fades(beside(p, l).0, LODE)).fold(0., Alike::larger);
+        let ether = self.wells.iter().map(|w| fades(apart(p, *w), WELL[self.nth])).fold(0., Alike::larger);
+        [wet, hot, ore * (1. - SHUTS * wet.larger(hot) * wet.larger(hot)), ether]
     }
     /// The same for a cell of the grid.
     pub fn cell(&self, cx: i32, cy: i32) -> [f32; 4] { self.at((cx as f32 + 0.5, cy as f32 + 0.5)) }
@@ -110,7 +112,7 @@ impl Ground {
             let (mut lo, mut hi) = (of(&rooms[0]), of(&rooms[0]));
             for r in rooms { let v = of(r); if v.0 < lo.0 { lo = v; }
                 if v.0 > hi.0 { hi = v; } }
-            if hi.0 > lo.0 { ((hi.1 - lo.1) / (hi.0 - lo.0) as f32).max(8.) } else { 20. }
+            if hi.0 > lo.0 { ((hi.1 - lo.1) / (hi.0 - lo.0) as f32).larger(8.) } else { 20. }
         };
         let (px, py) = (pitch(&|r| (r.cx, mid(r).0)), pitch(&|r| (r.cy, mid(r).1)));
         let marks: Vec<[f32; 4]> = rooms.iter().map(|r| { let m = mid(r); [m.0, m.1, r.cx as f32 + 0.5 - m.0 / px, r.cy as f32 + 0.5 - m.1 / py] }).collect();
@@ -161,7 +163,7 @@ impl Nature {
     /// Water has got to the heat here, or the heat to the water: steam, and rock that was running a moment ago.
     pub fn steams(&self, x: f32, y: f32) -> bool { let n = self.has(x, y); n[0] > MEETS && n[1] > MEETS }
     /// How far two of them overlap, 0 to 1. What is rare is where that is much.
-    pub fn rare(&self, x: f32, y: f32) -> f32 { let mut n = self.has(x, y); n.sort_by(f32::total_cmp); n[2] }
+    pub fn rare(&self, x: f32, y: f32) -> f32 { let mut n = self.has(x, y); n.sort_by(Same::against); n[2] }
     /// Whichever of some places is best for something that wants this of the ground, or nearly: `by` is what a roll weighs.
     pub fn pick(&self, rng: &mut Rng, places: impl IntoIterator<Item = At>, wants: Wants, by: f32) -> Option<usize> {
         let mut best: Option<(f32, usize)> = None;
@@ -179,7 +181,7 @@ impl Floor {
     /// What a room is more than anything else, if it is much of anything. A room that is not for the map to show says nothing.
     pub fn room_bent(&self, room: usize) -> Option<Bent> {
         if !self.rooms[room].visited && matches!(self.rooms[room].kind, RoomKind::Secret | RoomKind::Vault) { return None; }
-        Bent::ALL.into_iter().map(|b| (self.room_has(room, b), b)).filter(|n| n.0 > MARKED).max_by(|a, b| a.0.total_cmp(&b.0)).map(|n| n.1)
+        Bent::ALL.into_iter().map(|b| (self.room_has(room, b), b)).filter(|n| n.0 > MARKED).max_by(|a, b| a.0.against(&b.0)).map(|n| n.1)
     }
     /// How well a room would do for something, beside the other rooms of the floor.
     pub(crate) fn nature_suits(&self, room: usize, wants: Wants) -> f32 {
@@ -188,7 +190,7 @@ impl Floor {
     }
     /// As many of these rooms as `n`, the wettest.
     pub(crate) fn nature_wettest(&self, mut rooms: Vec<usize>, n: usize) -> Vec<bool> {
-        rooms.sort_by(|a, b| self.room_has(*b, Bent::Wet).total_cmp(&self.room_has(*a, Bent::Wet)));
+        rooms.sort_by(|a, b| self.room_has(*b, Bent::Wet).against(&self.room_has(*a, Bent::Wet)));
         let mut out = vec![false; self.rooms.len()];
         for r in rooms.into_iter().take(n) { out[r] = true; }
         out
@@ -208,7 +210,7 @@ impl Floor {
             let whim = Rng::new(self.seed ^ hash("barrel").wrapping_add(t.id as u32)).unit();
             all.push((weigh(self.nature.has(t.x, t.y), [SEEPS, -SEEPS, 0., 0.]) + whim, t.id));
         }
-        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        all.sort_by(|a, b| b.0.against(&a.0));
         let dry = all.len() - oil;
         for (k, (_, i)) in all.into_iter().enumerate() { self.things[i].n = if k < water { 1 } else if k < dry { 3 } else { 2 }; }
     }
@@ -217,7 +219,7 @@ impl Floor {
         let mut all: Vec<usize> = (0..self.spawns.len()).filter(|i| self.spawns[*i].kind == MobKind::Toad).collect();
         let n = all.iter().filter(|i| { let s = &self.spawns[**i]; (s.x as u32 * 5 + s.y as u32 * 11).wrapping_add(self.seed).is_multiple_of(3) }).count();
         let ether = |i: usize| self.nature.at(self.spawns[i].x, self.spawns[i].y, Bent::Ether);
-        all.sort_by(|a, b| ether(*b).total_cmp(&ether(*a)));
+        all.sort_by(|a, b| ether(*b).against(&ether(*a)));
         all.truncate(n);
         all
     }
@@ -251,7 +253,7 @@ pub fn figure_wants(f: Figure) -> Wants {
 /// Taken together, and the most there is of any of them is 1, so that nobody has more of a say than another.
 fn most(all: Vec<Wants>) -> Wants {
     let sum: Wants = std::array::from_fn(|k| all.iter().map(|w| w[k]).sum());
-    let most = sum.iter().fold(0f32, |a, w| a.max(w.abs()));
+    let most = sum.iter().fold(0f32, |a, w| a.larger(w.abs()));
     if most > 0. { sum.map(|w| w / most) } else { sum }
 }
 /// Of what a room is made that was built like this on such ground: that above all, and as much of the others of its floor as the ground

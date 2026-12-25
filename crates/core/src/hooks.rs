@@ -2,6 +2,7 @@
 //! lamp is not there is still below, and the board of their hook has turned to the stuff that ended them: nobody painted it, and it
 //! does all that such a stuff does. It follows from `Home::gone` and gives nothing away for the next dive but where the last ones ended.
 
+use gem_matter::same::Alike;
 use crate::home::{Fate, Gone};
 use crate::land::Spot;
 use crate::map::*;
@@ -39,7 +40,7 @@ impl World {
                 if p.body.skin[k].stuff != Stuff::Wood { continue; }
                 // Uneven and dull: it soaked into old wood, and nobody has cleaned it since.
                 let up = 0.34 + 0.4 * ((k as u32).wrapping_mul(0x9e37_79b1) >> 24) as f32 / 255.;
-                (p.body.skin[k].stuff, p.body.skin[k].rgb) = (s, rgb.map(|c| (c as f32 * up).min(255.) as u8));
+                (p.body.skin[k].stuff, p.body.skin[k].rgb) = (s, rgb.map(|c| (c as f32 * up).smaller(255.) as u8));
                 if s == Stuff::Ash { p.body.singe(k, 0.7); }
             }
             p.body.rev += 1;

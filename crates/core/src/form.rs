@@ -3,6 +3,7 @@
 //! that place, and whoever draws a face that touches the corner asks here: walls, caves, the raw faces of holes, the
 //! yard. There is one field, so two faces that meet end on one point. **Nothing that decides anything may ask for a `Corner`.**
 
+use gem_matter::same::Alike;
 use crate::land::Soil;
 use crate::map::{DoorKind, Floor, RoomKind, ThingKind, is_hung, holds_roof};
 use crate::place::{Purpose, Shape};
@@ -100,7 +101,7 @@ impl Form {
         let ages: Vec<f32> = (0..f.rooms.len()).map(|r| age(f, r)).collect();
         for r in 0..f.rooms.len() {
             let all: Vec<&Run> = runs.iter().filter(|k| k.room == r as i16).collect();
-            let push = all.iter().map(|k| (depth(k).min(DEEP) * (k.to - k.from).min(LONG)) as f32 / (DEEP * LONG) as f32).fold(0., f32::max);
+            let push = all.iter().map(|k| (depth(k).smaller(DEEP) * (k.to - k.from).smaller(LONG)) as f32 / (DEEP * LONG) as f32).fold(0., Alike::larger);
             form.rooms[r] = if f.site(r).shape == Shape::Cave { Cause::Dug } else if push * ages[r] >= PUSHED && !kept(f, r) { Cause::Earth } else { Cause::True };
         }
 
@@ -164,7 +165,7 @@ impl Form {
     /// Where a point on the face of a wall has gone with the wall. A point that is on no line of the grid stays.
     pub fn moved(&self, [x, y, z]: [f32; 3]) -> [f32; 2] {
         let off = |v: f32| (v - v.round()).abs();
-        if off(x).min(off(y)) > NEAR { return [x, y]; }
+        if off(x).smaller(off(y)) > NEAR { return [x, y]; }
         let (down, along) = if off(x) <= off(y) { (true, y) } else { (false, x) };
         let (line, from, t) = (if down { x } else { y }.round() as i32, along.floor() as i32, along - along.floor());
         let [a, b] = [from, from + 1].map(|s| if down { self.offset(line, s, z) } else { self.offset(s, line, z) });
@@ -200,10 +201,10 @@ impl Form {
             for (a, b) in [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)] {
                 if shut(a, b) { continue; }
                 let i = (b * f.w + a) as usize;
-                low = low.max(f.ground[i]);
-                high = high.min(f.ceil[i]);
+                low = low.larger(f.ground[i]);
+                high = high.smaller(f.ceil[i]);
             }
-            if low > f32::MIN { let low = snap(low); let high = snap(high).max(low + BELLY + 0.5); self.knots[(y * (self.w + 1) + x) as usize] = [low, low + BELLY, high]; }
+            if low > f32::MIN { let low = snap(low); let high = snap(high).larger(low + BELLY + 0.5); self.knots[(y * (self.w + 1) + x) as usize] = [low, low + BELLY, high]; }
         } }
     }
 
@@ -214,7 +215,7 @@ impl Form {
         let far = [(0, 38), (8, 30), (0, 66)].map(|(from, more)| { let k = roll(more as u32 + from as u32 * 64); if rock == 3 { -(8 + 22 * k / 256) } else { from + more * k / 256 + if rock == 1 { 25 } else { 0 } } });
         self.at[i] = Corner { foot: [far[0] as i8; 2], belly: [far[1] as i8; 2], head: [far[2] as i8; 2], why: Cause::Dug };
         let [low, _, high] = self.knots[i];
-        self.knots[i][1] = snap(low + ((high - low) * 0.62).min(0.8 + 0.8 * roll(7) as f32 / 256.));
+        self.knots[i][1] = snap(low + ((high - low) * 0.62).smaller(0.8 + 0.8 * roll(7) as f32 / 256.));
     }
 
     /// Within its bounds, whatever was asked for.
@@ -234,11 +235,11 @@ impl Form {
             if rock == 0 { continue; }
             let (back, out) = match rock { 4 => (0, 0), 1 => (BACK[1], 0), _ => (BACK[0], OUT) };
             let hold = |v: i8, back: i32| if into == 0 { 0 } else { ((v as i32 * into).clamp(-out, back) * into) as i8 };
-            (c.foot[k], c.belly[k], c.head[k]) = (hold(c.foot[k], back.min(LOW)), hold(c.belly[k], back.min(LOW)), hold(c.head[k], back));
+            (c.foot[k], c.belly[k], c.head[k]) = (hold(c.foot[k], back.smaller(LOW)), hold(c.belly[k], back.smaller(LOW)), hold(c.head[k], back));
             // Between the belly and the top it goes back no further than it may where a chest is.
             let (belly, head) = (c.belly[k] as f32 * into as f32, c.head[k] as f32 * into as f32);
             let t = (low + CHEST - mid) / (high - mid);
-            if t >= 1. { c.head[k] = hold(c.head[k], back.min(LOW)); }
+            if t >= 1. { c.head[k] = hold(c.head[k], back.smaller(LOW)); }
             else if t > 0. && belly + (head - belly) * t > LOW as f32 { c.head[k] = ((belly + (LOW as f32 - belly) / t).floor() as i32 * into) as i8; }
         }
         if c.foot == [0; 2] && c.belly == [0; 2] && c.head == [0; 2] { c.why = Cause::True; }
@@ -258,7 +259,7 @@ pub fn torn(f: &Floor) -> Vec<Torn> {
 pub fn age(f: &Floor, r: usize) -> f32 {
     let (wing, wings) = (f.site(r).wing as usize, f.plan.wings.len());
     let late = if wings > 1 { wing as f32 / (wings - 1) as f32 } else { r as f32 / f.rooms.len().max(2) as f32 };
-    1. - YOUNG * late.min(1.)
+    1. - YOUNG * late.smaller(1.)
 }
 
 /// Built by the best there were, and looked after; or not built at all.
@@ -297,7 +298,7 @@ fn runs(f: &Floor, shut: &impl Fn(i32, i32) -> bool) -> Vec<Run> {
 /// either side, and at a turn always towards whichever side there is one tile of, so that a stair of tiles becomes a slant.
 /// Feet go by the tile, so it is never far.
 fn lip(g: [f32; 4], dice: &mut Rng) -> [i8; 2] {
-    let (lo, hi) = g.iter().fold((f32::MAX, f32::MIN), |(a, b), g| (a.min(*g), b.max(*g)));
+    let (lo, hi) = g.iter().fold((f32::MAX, f32::MIN), |(a, b), g| (a.smaller(*g), b.larger(*g)));
     if hi - lo <= LIP { return [0; 2]; }
     let up = g.map(|h| h > (lo + hi) / 2.);
     let n = up.iter().filter(|u| **u).count();

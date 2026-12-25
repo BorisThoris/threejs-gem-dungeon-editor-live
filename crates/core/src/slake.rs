@@ -2,6 +2,8 @@
 //! the warning, then it is as good as open fire to what is beside it and to whoever stands in it, and then it is done and lies
 //! there as something else. Which stuffs do so, with what, and what they leave, is in the bank (`Meet::Slake`).
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::blame::Spark;
 use crate::flow::Why;
 use crate::state::*;
@@ -28,7 +30,7 @@ impl World {
         let (x, y) = self.pools.spot(at);
         if !does(Stuff::Water) { return None; }
         // Whoever comes to it out of the water has it on their feet.
-        let treads = || self.mobs.iter().any(|m| !m.gone && m.h < 0.2 && (m.x - x).hypot(m.y - y) < TREADS && m.body.dampness()[0] > FEET);
+        let treads = || self.mobs.iter().any(|m| !m.gone && m.h < 0.2 && (m.x - x).hypotenuse(m.y - y) < TREADS && m.body.dampness()[0] > FEET);
         (self.rains_on(x, y) > 0.1 || treads()).then_some((Stuff::Water, None))
     }
 
@@ -36,7 +38,7 @@ impl World {
         let c = self.pools.cells[i];
         if !slakes(c.stuff) { return; }
         let Some((by, from)) = self.slaker(c.at, c.stuff) else {
-            self.pools.cells[i].warm += (gem_matter::bank::AIR - c.warm) * (COOLS * secs).min(1.);
+            self.pools.cells[i].warm += (gem_matter::bank::AIR - c.warm) * (COOLS * secs).smaller(1.);
             return;
         };
         let (x, y) = self.pools.spot(c.at);
@@ -52,7 +54,7 @@ impl World {
         if warm < DONE { return; }
         // What wetted it has gone up in steam, as far as there was any to be had.
         if let Some(j) = from.and_then(|n| self.pools.place(n)) && self.pools.cells[j].stuff == by {
-            let (at, much) = (self.pools.cells[j].at, self.pools.cells[j].deep.min(DRINKS * c.deep));
+            let (at, much) = (self.pools.cells[j].at, self.pools.cells[j].deep.smaller(DRINKS * c.deep));
             self.pools.draw(at, false, much);
             self.pools.run.went(by, much, Why::Used);
         }

@@ -1,6 +1,7 @@
 //! In what order the grains of a figure are given up from afar, when there is no need for all of them: however many are drawn,
 //! they lie evenly over all of its surface, so that, drawn wider, they still cover it. Every so-manieth would leave stripes.
 
+use crate::same::Alike;
 use crate::V;
 use crate::slow::breath;
 
@@ -28,7 +29,7 @@ struct Grain { at: V, n: V, of: u16, i: u32 }
 struct Grid { lo: V, cell: f32, size: [usize; 3], from: Vec<u32>, grains: Vec<Grain> }
 impl Grid {
     fn new(all: impl Iterator<Item = Grain> + Clone, cell: f32) -> Grid {
-        let (lo, hi) = all.clone().fold((V(f32::MAX, f32::MAX, f32::MAX), V(f32::MIN, f32::MIN, f32::MIN)), |(a, b), g| { let p = g.at; (V(a.0.min(p.0), a.1.min(p.1), a.2.min(p.2)), V(b.0.max(p.0), b.1.max(p.1), b.2.max(p.2))) });
+        let (lo, hi) = all.clone().fold((V(f32::MAX, f32::MAX, f32::MAX), V(f32::MIN, f32::MIN, f32::MIN)), |(a, b), g| { let p = g.at; (V(a.0.smaller(p.0), a.1.smaller(p.1), a.2.smaller(p.2)), V(b.0.larger(p.0), b.1.larger(p.1), b.2.larger(p.2))) });
         let mut g = Grid { lo, cell, size: [hi.0 - lo.0, hi.1 - lo.1, hi.2 - lo.2].map(|v| (v / cell) as usize + 1), from: vec![], grains: vec![] };
         g.from = vec![0; g.size[0] * g.size[1] * g.size[2] + 1];
         let mut many = 0;
@@ -45,7 +46,7 @@ impl Grid {
     fn take(&self, g: &Grain, far: f32, taken: &mut [bool]) {
         taken[g.i as usize] = true;
         let c = self.cell(g.at);
-        let span = |k: usize| c[k].saturating_sub(1)..(c[k] + 2).min(self.size[k]);
+        let span = |k: usize| c[k].saturating_sub(1)..(c[k] + 2).smaller(self.size[k]);
         for z in span(2) { for y in span(1) {
             let (a, b) = (self.place([span(0).start, y, z]), self.place([span(0).end - 1, y, z]));
             for o in &self.grains[self.from[a] as usize..self.from[b + 1] as usize] {
@@ -85,7 +86,7 @@ pub async fn thin(at: &[V], n: &[V], of: &[Option<u16>], gap: f32) -> Thin {
         let mut had = vec![false; at.len()];
         // Within a step in no order that can be seen, so that any part of it is spread over the whole. `far`: how far apart they are.
         let mut add = |mut new: Vec<u32>, far: f32, order: &mut Vec<u16>| {
-            new.sort_unstable_by_key(|i| i.wrapping_mul(0x9e37_79b1));
+            new.sort_by_key(|i| i.wrapping_mul(0x9e37_79b1));
             for i in new {
                 let p = part(i);
                 if had[i as usize] || size[p] < SMALL && used[p] >= (size[p] as f32 / (far * far)) as usize { continue; }
@@ -117,7 +118,7 @@ pub async fn thin(at: &[V], n: &[V], of: &[Option<u16>], gap: f32) -> Thin {
 pub fn mixed(of: &[Option<u16>]) -> Thin {
     let mut all = all(of);
     let shown = all.few;
-    all.order[..shown].sort_unstable_by_key(|i| (*i as u32).wrapping_mul(0x9e37_79b1));
+    all.order[..shown].sort_by_key(|i| (*i as u32).wrapping_mul(0x9e37_79b1));
     Thin { few: shown / 4, ..all }
 }
 
@@ -131,6 +132,7 @@ pub fn all(of: &[Option<u16>]) -> Thin {
 
 #[cfg(test)]
 mod tests {
+    use crate::same::Same;
     use super::*;
     use crate::{COVER, Figure, Plan, plan};
 
@@ -148,7 +150,7 @@ mod tests {
                 let half = p.grain * COVER * wider * 0.5;
                 for &i in &face {
                     let q = flat(i);
-                    gap = gap.max(kept.iter().map(|k| (k.0 - q.0).hypot(k.1 - q.1)).fold(9., f32::min) / p.grain);
+                    gap = gap.larger(kept.iter().map(|k| (k.0 - q.0).hypotenuse(k.1 - q.1)).fold(9., Alike::smaller) / p.grain);
                     for (x, y) in [(0., 0.), (0.4, 0.1), (-0.1, 0.4), (-0.4, -0.1), (0.1, -0.4)] {
                         let (x, y) = (q.0 + x * p.grain, q.1 + y * p.grain);
                         of += 1;
@@ -172,7 +174,7 @@ mod tests {
             let mut when = vec![0; p.slots.len()];
             for (k, i) in p.thin.order.iter().enumerate() { when[*i as usize] = k; }
             let first = |k: usize| { let when = &when; move |i: usize| when[i] < k };
-            let (far, mid) = (open(p, &first(p.thin.few), WIDER[0]), open(p, &first((n / 2).max(p.thin.few)), WIDER[1]));
+            let (far, mid) = (open(p, &first(p.thin.few), WIDER[0]), open(p, &first((n / 2).larger(p.thin.few)), WIDER[1]));
             let (was, half) = (open(p, &|i| stripes(i) == 0, 2.), open(p, &|i| stripes(i) <= 1, 1.42));
             println!("{f:?}: open {:.3} and {:.3}, were {:.3} and {:.3}; gaps {:.2} and {:.2}, were {:.2} and {:.2}", far.0, mid.0, was.0, half.0, far.1, mid.1, was.1, half.1);
             if !(far.0 < 0.03 && mid.0 < 0.04 && far.1 < 2.3 && mid.1 < 2.3) { open_still.push(f); }
@@ -220,10 +222,10 @@ mod tests {
     #[test]
     #[ignore]
     fn what_the_order_costs() {
-        let time = |at: &[V], n: &[V], of: &[Option<u16>], gap: f32| (0..5).map(|_| { let t = std::time::Instant::now(); std::hint::black_box(crate::slow::now(thin(at, n, of, gap))); t.elapsed().as_secs_f32() * 1000. }).fold(f32::MAX, f32::min);
+        let time = |at: &[V], n: &[V], of: &[Option<u16>], gap: f32| (0..5).map(|_| { let t = std::time::Instant::now(); std::hint::black_box(crate::slow::now(thin(at, n, of, gap))); t.elapsed().as_secs_f32() * 1000. }).fold(f32::MAX, Alike::smaller);
         // A tree trunk of 20,000.
         let (mut at, mut n) = (vec![], vec![]);
-        for z in 0..200 { for a in 0..100 { let t = (a as f32 + 0.5 * (z % 2) as f32) * std::f32::consts::TAU / 100.; n.push(V(t.cos(), t.sin(), 0.)); at.push(V(t.cos() * 100. / std::f32::consts::TAU, t.sin() * 100. / std::f32::consts::TAU, z as f32 * 0.87)); } }
+        for z in 0..200 { for a in 0..100 { let t = (a as f32 + 0.5 * (z % 2) as f32) * std::f32::consts::TAU / 100.; n.push(V(t.cosine(), t.sine(), 0.)); at.push(V(t.cosine() * 100. / std::f32::consts::TAU, t.sine() * 100. / std::f32::consts::TAU, z as f32 * 0.87)); } }
         println!("{} grains: {:.1} ms", at.len(), time(&at, &n, &vec![Some(0); at.len()], 1.));
         // Parts lie apart here as they do not in a figure; it is the number that counts.
         let (mut sum, mut most) = (0., (0., 0, Figure::Crate));

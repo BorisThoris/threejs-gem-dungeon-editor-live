@@ -92,7 +92,8 @@ pub struct Renderer {
     pub held: bool, /// Milliseconds the card took for a picture, where only the shell can ask it.
     pub card: Option<f32>, pace: Pace, /// Seconds the program itself worked on the last frame, where the shell can tell.
     pub work: f32, /// And how long it is since the one before it, uncut; 0 where that is what `frame` is told.
-    pub gap: f32, /// Whether figures or programs are still being made, for which no frame is blamed.
+    pub gap: f32, /// Seconds between two pictures of the screen, and between two at the player's limit; 0 where there is none, or nobody knows.
+    pub screen: f32, pub cap: f32, /// Whether figures or programs are still being made, for which no frame is blamed.
     pub loading: bool, /// Whether the title may keep the page a while: the yard comes next, and nobody touches anything.
     pub idle: bool, /// Whether the title has still to reach the eye. What is made meanwhile keeps the picture back in a browser, so nothing is.
     pub unseen: bool, /// Whether a menu is drawn without the room behind it, which no menu lets through: that takes figures, and a floor.
@@ -161,7 +162,7 @@ impl Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), roofs: Default::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
-            step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
+            step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
         };
         r.offscreen();
         // In a browser what the title does not show is made while it is shown.
@@ -217,6 +218,13 @@ impl Renderer {
         self.offscreen();
         self.measure();
     }
+    /// Whether a picture waits for the screen, and how many may stand in line for it. On a fast screen two: with one the processor and the card
+    /// would have to be done one after the other within a single beat, and two beats there are shorter than one at sixty.
+    pub fn waits(&mut self, screen: bool, line: u32) {
+        let Some((s, c)) = &mut self.surface else { return };
+        let mode = if screen { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
+        if (c.present_mode, c.desired_maximum_frame_latency) != (mode, line) { (c.present_mode, c.desired_maximum_frame_latency) = (mode, line); s.configure(&self.gpu.device, c); }
+    }
     /// The screen is held in the hand, and one pixel of its page is this many of its own; nought when it stands on a desk.
     pub fn hand(&mut self, page: f32) { if self.hand != page { self.hand = page; self.measure(); } }
     fn measure(&mut self) {
@@ -255,7 +263,7 @@ impl Renderer {
     }
 
     /// Goes to the way of drawing the player has chosen, or else to the one the last frames call for. `gap`: seconds since the last of them.
-    fn choose(&mut self, (sharp, quality): (u32, u32), gap: f32) {
+    fn choose(&mut self, (sharp, quality, prefer): (u32, u32, u32), gap: f32) {
         // While one picture turns into another nothing is as usual, and what is being poured must stay the size it is.
         let pouring = self.ether.pouring();
         // GEM_QUALITY=1 and GEM_SHARP=1 and up draw as if the player had chosen it, for pictures and for timing.
@@ -271,6 +279,8 @@ impl Renderer {
             (self.ways, self.made_for) = (ways, now);
         }
         if pouring || self.ways.len() < 2 { self.pace.rest(); }
+        // A screen in the hand may be a fast one, and its card is small: sixty is enough there unless more is asked for.
+        self.pace.aim(if self.held && prefer == 0 { 2 } else { prefer }, self.screen, self.cap);
         self.pace.loading(self.loading);
         if let Some(ms) = self.gpu.clock.as_mut().and_then(|c| c.new.take()).or(self.card.take()) { self.pace.told(ms / 1000.); }
         let at = self.pace.frame(gap, self.work);
@@ -284,7 +294,7 @@ impl Renderer {
     pub fn frame(&mut self, world: Option<&World>, view: View, alpha: f32, dt: f32, events: &[Event], ui: &UiFrame, settings: &Settings) -> Result<(), String> {
         #[cfg(not(target_arch = "wasm32"))]
         let started = std::time::Instant::now();
-        self.choose((settings.sharp, settings.quality), if self.gap > 0. { self.gap } else { dt });
+        self.choose((settings.sharp, settings.quality, settings.prefer), if self.gap > 0. { self.gap } else { dt });
         let dt = dt.clamp(0., 0.1);
         self.time += dt;
         self.ui_scale = settings.ui_scale.max(1);
@@ -532,8 +542,8 @@ impl Renderer {
         self.breath += dt;
         let title = screen == Screen::Title && self.idle;
         if screen != Screen::Floor && !title { return false; }
-        let (high, dug) = (self.level.deep, self.level.has_cave());
-        let these = |k: Late| match f { Some(f) if !title => k.wanted(f.is_land(), high, dug, !f.springs.is_empty()), _ => title && k.on_title() };
+        let (high, dug, ribs) = (self.level.deep, self.level.has_cave(), self.level.has_boxes());
+        let these = |k: Late| match f { Some(f) if !title => k.wanted(f.is_land(), high, dug, !f.springs.is_empty(), ribs), _ => title && k.on_title() };
         let Some(next) = self.gpu.to_make(these) else { return false };
         if !self.ether.pouring() && self.breath > if title { BREATH.1 } else { BREATH.0 } {
             self.gpu.late(next);
@@ -678,7 +688,7 @@ fn spare(world: Option<bool>, yard: bool, lacks: impl Fn(Late) -> bool) -> Optio
     match world {
         Some(shows) => shows.then_some(Spare::Air),
         None if yard && Late::ALL.into_iter().any(|k| k.on_title() && lacks(k)) => None,
-        None => Some(if lacks(Late::Compose) { Spare::One(Late::Compose) } else { Spare::Air }),
+        None => Some([Late::Compose, Late::Box].into_iter().find(|k| lacks(*k)).map_or(Spare::Air, Spare::One)),
     }
 }
 
@@ -781,11 +791,11 @@ mod tests {
     /// What is made late is found by its place at the end of the list.
     #[test]
     fn what_is_made_late_is_last_in_the_list() {
-        assert_eq!(Late::ALL.map(|k| gpu::SHADERS[k.place()].0), ["compose above", "light low", "fx low", "air low", "level", "hand", "level", "stream", "stream", "stream", "compose"]);
-        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-        assert_eq!(Late::ALL.map(|k| k.wanted(true, true, false, false)), [true, false, false, false, true, true, false, false, false, false, false]);
-        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false, false, false, false, false, false]);
-        assert_eq!(Late::ALL.map(Late::low), Late::ALL.map(|k| k.wanted(false, false, false, false) && !matches!(k, Late::Hand | Late::Compose)));
+        assert_eq!(Late::ALL.map(|k| gpu::SHADERS[k.place()].0), ["compose above", "light low", "fx low", "air low", "level", "hand", "level", "stream", "stream", "stream", "compose", "level"]);
+        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        assert_eq!(Late::ALL.map(|k| k.wanted(true, true, false, false, false)), [true, false, false, false, true, true, false, false, false, false, false, false]);
+        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false, false, false, false, false, false, false]);
+        assert_eq!(Late::ALL.map(Late::low), Late::ALL.map(|k| k.wanted(false, false, false, false, false) && !matches!(k, Late::Hand | Late::Compose)));
     }
     /// What the title leaves out is there before a floor needs it, and nobody waits in the yard for what only a floor below shows.
     #[test]
@@ -799,10 +809,22 @@ mod tests {
         assert_eq!((spare(None, true, but(short)), spare(None, true, but(long)), spare(None, true, |_| false)), (None, Some(Spare::One(Late::Compose)), Some(Spare::Air)));
         assert_eq!((spare(Some(false), true, but(&[Late::Hand])), spare(Some(true), true, but(&[Late::Hand]))), (None, Some(Spare::Air)));
         // A floor below comes next, from a run that was kept, `?dungeon` or the lab: all it shows, at once. And the card of a descent waits for it.
-        assert_eq!((spare(None, false, but(&[Late::Hand])), spare(None, false, but(&[Late::Hand, Late::Compose]))), (Some(Spare::One(Late::Compose)), Some(Spare::Air)));
-        assert!(Late::Compose.wanted(false, false, false, false) && !Late::Compose.low() && !Late::Compose.wanted(true, false, false, false));
+        assert_eq!([&[Late::Hand] as &[_], &[Late::Hand, Late::Compose], &[Late::Hand, Late::Compose, Late::Box]].map(|m| spare(None, false, but(m))), [Some(Spare::One(Late::Compose)), Some(Spare::One(Late::Box)), Some(Spare::Air)]);
+        assert!(Late::Compose.wanted(false, false, false, false, false) && !Late::Compose.low() && !Late::Compose.wanted(true, false, false, false, false));
     }
 
+    /// A card in a tablet draws all of what is hidden as soon as the program may leave a pixel out: 44 ms for a room that takes 35.
+    #[test]
+    fn what_draws_walls_and_floors_leaves_no_pixel_out() {
+        let text = include_str!("shaders/level.wgsl");
+        let from = text.find("@fragment fn fs(").unwrap();
+        let own = &text[from..from + text[from..].find("\n}\n").unwrap()];
+        assert!(!own.contains("discard"));
+        // It stands in the entry of the boxes and nowhere else, so nothing that `fs` calls has it either.
+        let from = text.find("@fragment fn fs_box(").unwrap();
+        let boxes = &text[from..from + text[from..].find("\n}\n").unwrap()];
+        assert_eq!((text.matches("discard;").count(), boxes.matches("discard;").count()), (1, 1));
+    }
     /// In the browser on Windows a program takes Direct3D the longer to make the more there is of it written out; how long its text is
     /// says little. Measured on 23 December 2026 on a 9950X3D with WebGL2: under 8 000 no more than 0.4 s, 30 000 about 2.5 s, 48 000 some 4 to 10 s
     /// and 61 000 up to 18 s, and nobody sees a picture before that. Whoever comes over the limit calls what is long from one

@@ -1,6 +1,7 @@
 //! What is in the player's lantern. Whatever runs and burns can be scooped up off the floor into it, and it then burns as that stuff
 //! burns: how far, how long, how dirty and of what colour is in `gem_matter::light`. How much there is of it is `Player::oil`.
 
+use gem_matter::same::Alike;
 use crate::sim::Target;
 use crate::state::*;
 use crate::tuning::gear::OIL_POURS;
@@ -21,7 +22,7 @@ impl World {
     pub(crate) fn lamp_takes(&mut self, s: Stuff, much: f32) {
         let p = &mut self.player;
         if much > p.oil { p.gear.fuel = s; }
-        p.oil = (p.oil + much).min(OIL_MAX);
+        p.oil = (p.oil + much).smaller(OIL_MAX);
     }
 
     /// The tiles an arm reaches from where the player stands, their own first.
@@ -36,7 +37,7 @@ impl World {
         if self.burns(p.x, p.y) { return None; }
         let other = p.oil > 0. && p.gear.fuel != s;
         let room = if other { OIL_MAX } else { OIL_MAX - p.oil };
-        let much = (self.about_feet().map(|(x, y)| self.pools.on(x, y, |o| o == s)).sum::<f32>() / OIL_POURS).min(room);
+        let much = (self.about_feet().map(|(x, y)| self.pools.on(x, y, |o| o == s)).sum::<f32>() / OIL_POURS).smaller(room);
         (much >= WORTH_STOOPING).then_some((s, much, other))
     }
     pub(crate) fn offers_scoop(&self) -> Option<(Target, Prompt)> {
@@ -55,7 +56,7 @@ impl World {
             let (had, was, at) = (std::mem::take(&mut self.player.oil), self.player.gear.fuel, self.close_by());
             self.pour(was, at.0, at.1, had * OIL_POURS);
         }
-        self.lamp_takes(s, much - left.max(0.) / OIL_POURS);
+        self.lamp_takes(s, much - left.larger(0.) / OIL_POURS);
         self.events.push(Event { kind: Ev::Pour, x, y, h: 0.4, n: s as usize as f32, ..Default::default() });
         let w = self.lamp_wick();
         self.say(if w.soots > 0.05 { format!("The lantern is full of {}. It will burn low, and smoke.", s.row().name) } else if s != Stuff::Oil { format!("There is {} in the lantern now. It burns with a colour no lamp should have.", s.row().name) } else { "Lamp oil, off the floor. It burns as well as any.".into() });

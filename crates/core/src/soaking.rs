@@ -2,6 +2,8 @@
 //! stuff that lie together have one `Damp`, and a grain has that of its patch. What a stuff makes of it is in `gem_matter::damp`.
 //! Nothing is kept for a body that nothing has wetted, dried or frozen; and what is as it will stay is not looked at.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::{Body, Grain, whim};
 use crate::map::ThingKind;
 use crate::pack::{In, Out, Pack, Shape};
@@ -69,7 +71,7 @@ impl Body {
     /// How much more of a grain a blow breaks than if nothing had been done to it.
     pub(crate) fn brittle(&self, i: usize) -> f32 { if self.damped() { self.damp(i).brittle(self.skin[i].stuff) } else { 1. } }
     /// The most that is of any of it: no blow gets further than that.
-    pub(crate) fn brittlest(&self) -> f32 { self.damps.of.map_or(1., |p| self.damps.all.iter().zip(&p.stuff).map(|(d, s)| d.brittle(*s)).fold(1., f32::max)) }
+    pub(crate) fn brittlest(&self) -> f32 { self.damps.of.map_or(1., |p| self.damps.all.iter().zip(&p.stuff).map(|(d, s)| d.brittle(*s)).fold(1., Alike::larger)) }
     /// What a grain weighs, where one of stone at rest weighs 1.
     pub fn weighs(&self, i: usize) -> f32 { let s = self.skin[i].stuff; s.weighs() + if self.damped() { self.damp(i).adds(s) } else { 0. } }
     /// How far over rest, dried out and frozen it is on the whole, 0 to 1 each.
@@ -82,6 +84,13 @@ impl Body {
             n += k;
         }
         a.map(|v| v / n)
+    }
+    /// The same of some of its places.
+    pub(crate) fn dampness_of(&self, of: &[usize]) -> [f32; 3] {
+        if !self.damped() { return [0.; 3]; }
+        let mut a = [0.; 3];
+        for i in of { let (d, s) = (self.damp(*i), self.skin[*i].stuff); for (a, v) in a.iter_mut().zip([d.over(s), d.parched(s), d.cold]) { *a += v / of.len() as f32; } }
+        a
     }
     /// It is a piece of that one, and as damp.
     pub(crate) fn stays_damp(&mut self, of: &Body) { if of.damped() && !self.damped() { self.damps = of.damps.clone(); } }
@@ -130,6 +139,10 @@ impl Body {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Deed { Soak(Stuff), Dry, Freeze }
 
+/// How far over rest, dried out and frozen something is, 0 to 1 each, in what an event has left of its number beside a stuff.
+pub(crate) fn damp_word(d: [f32; 3]) -> f32 { d.iter().rev().fold(0., |n, v| n * 8. + (v.clamp(0., 1.) * 7.).round()) / 512. }
+pub fn damp_of(n: f32) -> [f32; 3] { let k = (n.fract() * 512.) as u32; [k & 7, k >> 3 & 7, k >> 6].map(|v| v as f32 / 7.) }
+
 impl World {
     /// Every body that is damp and will not stay so, once in a fifth of a second.
     pub(crate) fn soaking_step(&mut self) {
@@ -142,16 +155,16 @@ impl World {
     }
     /// How far over rest, dried out and frozen what stands here is.
     pub fn dampness_at(&self, x: f32, y: f32) -> [f32; 3] {
-        let near = |a: f32, b: f32| (a - x).hypot(b - y) < 0.6;
+        let near = |a: f32, b: f32| (a - x).hypotenuse(b - y) < 0.6;
         self.props.iter().filter(|q| { let t = &self.floor.things[q.thing]; near(t.x, t.y) }).map(|q| &q.body)
             .chain(self.building.leaves.iter().filter(|l| { let c = self.floor.doors[l.door].center(); near(c.0, c.1) }).map(|l| &l.body))
             .chain(self.mobs.iter().filter(|m| near(m.x, m.y)).map(|m| &m.body))
-            .map(Body::dampness).max_by(|a, b| a.iter().sum::<f32>().total_cmp(&b.iter().sum())).unwrap_or_default()
+            .map(Body::dampness).max_by(|a, b| a.iter().sum::<f32>().against(&b.iter().sum())).unwrap_or_default()
     }
     /// For the lab and for pictures: whatever stands within `r` of a point, as if this had been done to it for a long time. `high`:
     /// only what is lower than that, as if it stood so deep in it. Says how many bodies there were.
     pub fn lab_damp(&mut self, deed: Deed, x: f32, y: f32, r: f32, high: f32) -> usize {
-        let near = |a: f32, b: f32| (a - x).hypot(b - y) < r;
+        let near = |a: f32, b: f32| (a - x).hypotenuse(b - y) < r;
         let (mut n, mut froze) = (0, vec![]);
         let mut on = |b: &mut Body, f: Figure, at: (f32, f32)| {
             n += 1;

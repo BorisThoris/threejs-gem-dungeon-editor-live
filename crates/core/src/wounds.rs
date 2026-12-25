@@ -2,6 +2,8 @@
 //! player goes through `struck` or `ails`, so there is one place that says how much of it bites, and one setting for it: the
 //! dungeon does the same thing to everybody, and only the player's side of it is ever softened.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::map::{Biome, ThingKind};
 use crate::state::*;
 use crate::tuning::wounds::*;
@@ -74,12 +76,12 @@ impl Wounds {
 
     // What comes of it. Every one of these is nothing at all for whoever is whole.
     /// The share of the player's pace that is left.
-    pub fn gait(&self, sprints: bool) -> f32 { (1. - if sprints { LIMP * self.of(Ail::Leg) } else { 0. } - STIFF * self.of(Ail::Chill)).max(WORST_GAIT) }
+    pub fn gait(&self, sprints: bool) -> f32 { (1. - if sprints { LIMP * self.of(Ail::Leg) } else { 0. } - STIFF * self.of(Ail::Chill)).larger(WORST_GAIT) }
     /// How many times as long it is from one blow to the next, and from one shove to the next.
     pub fn slowness(&self) -> f32 { 1. + SHAKEN * self.of(Ail::Arm) + NUMB * self.of(Ail::Chill) }
     pub fn soreness(&self) -> f32 { 1. + SORE * self.of(Ail::Burn) }
     /// How far off its line a shaken arm has the weapon.
-    pub fn waver(&self, time: f32) -> f32 { WAVERS * self.of(Ail::Arm) * (time * 4.3).sin() }
+    pub fn waver(&self, time: f32) -> f32 { WAVERS * self.of(Ail::Arm) * (time * 4.3).sine() }
 
     pub(crate) fn whole(&self) -> bool { self.much.iter().all(|n| *n == 0.) }
     /// All of it that decides anything, for a sum over the run.
@@ -112,7 +114,7 @@ impl World {
         // Said when it begins and each time it is a good deal worse, not all the while something lasts, and not twice for a
         // wound that is a little better and a little worse again.
         let q = quarter(now);
-        if q > w.told[k] { w.told[k] = q; self.wound_said(Ev::Wound, a, now); } else { w.told[k] = w.told[k].min(q + 1); }
+        if q > w.told[k] { w.told[k] = q; self.wound_said(Ev::Wound, a, now); } else { w.told[k] = w.told[k].smaller(q + 1); }
     }
     /// Something is the matter with the player from now on, or more so: `much` is a share of as bad as it gets. This is the way
     /// in for whatever chills or burns; what comes of it is decided here. Whoever does it a little in every step can:
@@ -130,7 +132,7 @@ impl World {
     pub(crate) fn eases(&mut self, a: Ail, much: f32) -> bool {
         let had = self.player.wounds.of(a);
         if had <= 0. { return false; }
-        self.wound_is(a, (had - much).max(0.));
+        self.wound_is(a, (had - much).larger(0.));
         true
     }
     /// How open the player is to what is on a blade, in the water or underfoot, 0 to 1: it gets in where blood gets out.
@@ -149,9 +151,9 @@ impl World {
         let sharp = f.edge + f.point;
         // Iron that stopped the blow stopped what is sharp about it, and not all of the weight.
         let (cuts, jars) = if n > 0 { (sharp * (1. - 0.5 * p.gear.armour()), f.blunt) } else { (0., (f.blunt + sharp * EDGE_JARS) * THROUGH_IRON) };
-        let jars = jars * (f.weight / STUNS).min(1.);
+        let jars = jars * (f.weight / STUNS).smaller(1.);
         self.ails(Ail::Bleed, cuts);
-        if at == gem_matter::Zone::LegL { self.ails(Ail::Leg, (jars + cuts * HAMSTRINGS).min(1.)); } else { self.ails(Ail::Arm, jars * if at == gem_matter::Zone::ArmL { FAR_SIDE } else { 1. }); }
+        if at == gem_matter::Zone::LegL { self.ails(Ail::Leg, (jars + cuts * HAMSTRINGS).smaller(1.)); } else { self.ails(Ail::Arm, jars * if at == gem_matter::Zone::ArmL { FAR_SIDE } else { 1. }); }
     }
 
     /// Every step: what the place does to the player, what the wounds do, and what is left of them.
@@ -181,12 +183,12 @@ impl World {
         }
     }
     fn warm_here(&self) -> bool { self.about(self.player.x, self.player.y) > gem_matter::bank::AIR }
-    fn by_a_fire(&self, r: f32) -> bool { self.fires.iter().any(|f| f.heat > 0.35 && (f.x as f32 + 0.5 - self.player.x).hypot(f.y as f32 + 0.5 - self.player.y) < r) }
+    fn by_a_fire(&self, r: f32) -> bool { self.fires.iter().any(|f| f.heat > 0.35 && (f.x as f32 + 0.5 - self.player.x).hypotenuse(f.y as f32 + 0.5 - self.player.y) < r) }
     fn icy_here(&self) -> bool { self.pools.at(self.player.x, self.player.y).is_some_and(|(s, _)| s.row().warmth.melts.is_some_and(|m| m.0 <= gem_matter::bank::AIR)) }
     /// Ice underfoot, the water of a cistern, and whatever freezes what it goes by. Not beside a fire.
     fn catch_cold(&mut self) {
         let p = &self.player;
-        let near = self.mobs.iter().any(|m| !m.gone && m.mode != Mode::Dead && { let r = chills(crate::ether::figure(m.kind)); r > 0. && (m.x - p.x).hypot(m.y - p.y) < r + COLD_FELT });
+        let near = self.mobs.iter().any(|m| !m.gone && m.mode != Mode::Dead && { let r = chills(crate::ether::figure(m.kind)); r > 0. && (m.x - p.x).hypotenuse(m.y - p.y) < r + COLD_FELT });
         let cistern = || self.wades(p.x, p.y) && self.floor.rooms.get(p.room as usize).is_some_and(|r| r.biome == Biome::Cistern);
         let (rate, most) = if near { COLD_ONES_CHILL } else if self.icy_here() { ICE_CHILLS } else if cistern() { WATER_CHILLS } else { return };
         if self.warm_here() || p.wounds.of(Ail::Chill) >= most * self.bitten() { return; }
@@ -200,7 +202,7 @@ impl World {
         if self.sim.beat.is_multiple_of(DRIP_EVERY) { let s = self.player.limbs.bleeds(); self.pour(s, x, y, DRIP * much); }
         if o.bites != Bites::Full { return; }
         let w = &mut self.player.wounds;
-        w.bled = (w.bled + much * DT).min(BLEEDS_OUT);
+        w.bled = (w.bled + much * DT).smaller(BLEEDS_OUT);
         if w.bled < BLEEDS_OUT || self.player.lives <= 1 { return; }
         self.player.wounds.bled = 0.;
         self.fate_lost(1, "a wound left open", x, y);
@@ -217,10 +219,10 @@ impl World {
         let (p, w) = (&self.player, &self.player.wounds);
         let what = match w.binds()? { Ail::Arm => "arm", Ail::Leg => "leg", _ => "wound" };
         let hung = self.floor.things.iter().filter(|t| !t.gone && (t.kind == ThingKind::Banner || t.kind == ThingKind::Bones && !t.on)).filter_map(|t| {
-            let d = (t.x - p.x).hypot(t.y - p.y);
-            let ahead = d < 0.55 || crate::sim::angle_gap((t.y - p.y).atan2(t.x - p.x), p.face) < 1.1;
+            let d = (t.x - p.x).hypotenuse(t.y - p.y);
+            let ahead = d < 0.55 || crate::sim::angle_gap((t.y - p.y).arctangent2(t.x - p.x), p.face) < 1.1;
             (d < USE_REACH && ahead).then_some((d, t))
-        }).min_by(|a, b| a.0.total_cmp(&b.0));
+        }).min_by(|a, b| a.0.against(&b.0));
         if let Some((_, t)) = hung {
             let from = if t.kind == ThingKind::Banner { "a strip of the banner" } else { "a dead man's rags" };
             return Some((Treatment::Bind(Some(t.id)), Prompt { text: format!("Bind the {what} with {from}"), x: t.x, y: t.y, ok: true }));
@@ -234,7 +236,7 @@ impl World {
     /// Loose cloth at the player's feet, that is not alight.
     fn rags(&self) -> impl Iterator<Item = usize> + '_ {
         let (x, y) = (self.player.x, self.player.y);
-        self.grains.iter().enumerate().filter(move |(_, g)| g.stuff == Stuff::Cloth && matches!(g.mind, crate::ether::Mind::Lie | crate::ether::Mind::Creep) && g.heat <= 0.8 && (g.x - x).hypot(g.y - y) < RAGS_REACH).map(|g| g.0)
+        self.grains.iter().enumerate().filter(move |(_, g)| g.stuff == Stuff::Cloth && matches!(g.mind, crate::ether::Mind::Lie | crate::ether::Mind::Creep) && g.heat <= 0.8 && (g.x - x).hypotenuse(g.y - y) < RAGS_REACH).map(|g| g.0)
     }
     pub(crate) fn treat(&mut self, t: Treatment) {
         match t {

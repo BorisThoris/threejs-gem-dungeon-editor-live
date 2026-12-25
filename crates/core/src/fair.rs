@@ -1,6 +1,8 @@
 //! What anybody may expect of a fight: that a blow from where they do not look is heard coming, that nobody stands in their
 //! face, that who is new to all this is struck by one at a time, and that the man with the counter has his shop to himself.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::map::*;
 use crate::nav;
 use crate::sim::angle_gap;
@@ -47,11 +49,11 @@ impl World {
         // What throws itself at somebody means to arrive.
         if m.mode == Mode::Attack && m.wits.by.reach().dash > 0. { return; }
         let tall = plan(m.figure()).size.1;
-        let want = APART * (tall / EYE_H).min(APART_MOST);
+        let want = APART * (tall / EYE_H).smaller(APART_MOST);
         let (dx, dy) = (m.x - self.player.x, m.y - self.player.y);
-        let d = dx.hypot(dy);
+        let d = dx.hypotenuse(dy);
         if tall < EYE_H * 0.75 || d >= want || d < 1e-4 || self.mob_above(m).abs() > 1. { return; }
-        let step = (want - d) * (GIVES_WAY * DT).min(1.);
+        let step = (want - d) * (GIVES_WAY * DT).smaller(1.);
         let (ux, uy, was) = (dx / d, dy / d, (m.x, m.y));
         self.mob_slides(m, ux * step, uy * step, 0.3, true);
         let left = step - ((m.x - was.0) * ux + (m.y - was.1) * uy);

@@ -2,12 +2,14 @@
 //! cold. A flame and a hot thing have the colour of their warmth, whatever they are made of, but for what salts are in it; what
 //! shines cold has its own. How far light goes is not said here, nor who is seen by it.
 
+use crate::same::Same;
+use crate::same::Alike;
 use crate::{Figure, Stuff, plan};
 use std::sync::OnceLock;
 
 /// A colour in linear light, with its strongest part 1.
 pub type Hue = [f32; 3];
-pub fn hue(rgb: [u8; 3]) -> Hue { let c = rgb.map(|c| (c as f32 / 255.).powf(2.2)); let top = c.iter().fold(1e-6f32, |a, b| a.max(*b)); c.map(|c| c / top) }
+pub fn hue(rgb: [u8; 3]) -> Hue { let c = rgb.map(|c| (c as f32 / 255.).power_of(2.2)); let top = c.iter().fold(1e-6f32, |a, b| a.larger(*b)); c.map(|c| c / top) }
 
 /// The colour of whatever is so many degrees hot: dull red at 760, embers at 900, a camp fire at 1100, a clean lamp at 1400.
 pub fn hot(degrees: f32) -> Hue { let g = ((degrees - 480.) / 1400.).clamp(0., 1.); [1., g, 0.012 + 0.75 * g * g] }
@@ -25,6 +27,14 @@ impl Flame {
     pub fn with(&self, air: f32) -> f32 { self.low + (self.high - self.low) * air.clamp(0., 1.) }
     /// The light of so hot a flame of it, in linear light.
     pub fn rgb(&self, degrees: f32) -> Hue { let h = hot(degrees); std::array::from_fn(|i| h[i] * self.salts[i]) }
+    /// What a flame that breaks out so hot looks like where it is still `k` of the way above `DARK`: thick at the root and pale. What
+    /// is thin has let its blue go first, then its green.
+    pub fn body(&self, start: f32, k: f32) -> Hue {
+        let c = self.rgb(DARK + (start - DARK) * k);
+        [c[0] * (0.34 + 0.75 * k), c[1].power_of(1.95 - 0.8 * k) * (0.1 + 0.95 * k.power_of(1.5)), c[2].power_of(1.9 - 0.9 * k) * 0.75 * k.raised(4)].map(|c| c.clamp(0., 1.))
+    }
+    /// How hot it breaks out: what a flame is said to burn at is the middle of what it goes through.
+    pub fn root(&self, air: f32) -> f32 { DARK + (self.with(air) - DARK) * 1.55 }
 }
 /// None for what never burns.
 pub fn flame(s: Stuff) -> Option<Flame> {
@@ -74,11 +84,11 @@ pub fn shown(f: Figure) -> Hue {
     *ALL[f as usize].get_or_init(|| {
         let mut sum = [0f32; 3];
         for s in plan(f).slots.iter().filter(|s| s.glow > 0) {
-            let k = (s.glow as f32 / 255.).powi(2);
-            let c = if s.stuff == Stuff::Ember { hot(s.stuff.row().warmth.comes) } else { s.rgb.map(|c| (c as f32 / 255.).powf(2.2)) };
+            let k = (s.glow as f32 / 255.).raised(2);
+            let c = if s.stuff == Stuff::Ember { hot(s.stuff.row().warmth.comes) } else { s.rgb.map(|c| (c as f32 / 255.).power_of(2.2)) };
             for i in 0..3 { sum[i] += c[i] * k; }
         }
-        let top = sum.iter().fold(0f32, |a, b| a.max(*b));
+        let top = sum.iter().fold(0f32, |a, b| a.larger(*b));
         if top > 0. { sum.map(|c| c / top) } else { sum }
     })
 }

@@ -6,6 +6,7 @@
 //! it. For all of them: off the way on, never a room that can shut somebody in, no gem that a run needs, no key, nothing that
 //! makes the next run stronger, and not a word that explains the joke.
 
+use gem_matter::same::Alike;
 use crate::map::*;
 use crate::rng::Rng;
 use crate::state::*;
@@ -131,12 +132,12 @@ crate::pack::pack!(Draw { what, deep });
 /// Nothing known: the seed alone says it, as for one that was typed in.
 pub fn draw(seed: u32, known: Option<&Known>, ready: &[Odd]) -> Draw {
     let mut rng = Rng::named(seed, "odd");
-    let chance = (ready.len() as f32 * EACH).min(MOST);
+    let chance = (ready.len() as f32 * EACH).smaller(MOST);
     let many = ready.len() >= MANY;
     let hit = rng.unit() < chance;
     if ready.is_empty() || !hit && !(many && known.is_some_and(|k| k.dry >= DRY)) { return Draw::default(); }
     // Of few places not all of the last ones can be left out, or there would be nothing to draw.
-    let out: &[Odd] = known.map_or(&[], |k| &k.last[..k.last.len().min(ready.len() / 2)]);
+    let out: &[Odd] = known.map_or(&[], |k| &k.last[..k.last.len().smaller(ready.len() / 2)]);
     let weighs = |o: Odd| if out.contains(&o) { 0 } else { o.row().weight * if many && known.is_some_and(|k| !k.met.contains(&o)) { UNMET } else { 1 } };
     let all: u32 = ready.iter().map(|o| weighs(*o)).sum();
     let mut n = rng.int(1, all.max(1) as i32) as u32;
@@ -228,7 +229,7 @@ impl World {
     pub fn odd_rooms(&self, least: i32) -> Vec<usize> {
         let f = &self.floor;
         let whole = f.reachable(false);
-        f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && r.dist > 0 && r.w.min(r.h) >= least && f.made_of(r.id).is_none()).map(|r| r.id).filter(|&r| {
+        f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && r.dist > 0 && r.w.smaller(r.h) >= least && f.made_of(r.id).is_none()).map(|r| r.id).filter(|&r| {
             let ways: Vec<&Door> = f.doors.iter().filter(|d| (d.room == r || d.other == r) && matches!(d.kind, DoorKind::Door | DoorKind::Arch)).collect();
             if ways.len() < 2 && !ways.iter().any(|d| d.kind == DoorKind::Arch) { return false; }
             let own = |i: usize| f.room_at[i] == r as i16;

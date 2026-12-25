@@ -1,6 +1,7 @@
 //! A man's height of slag that has got up: a thin crust, dark, in plates that do not meet, and the light of what runs under it in
 //! all the gaps. All of it is slag, the crust too: what sets and what runs is told by the rules, not by the colour.
 
+use crate::same::Same;
 use crate::foes::still;
 use crate::palette::*;
 use crate::rig::*;
@@ -10,7 +11,7 @@ use std::f32::consts::{PI, TAU};
 
 /// Heavy about the shoulders and hands, where it has run down and gathered.
 const HEAP: Body = Body { size: 1.5, hip: 0.37, torso: 0.36, neck: 0.15, hips: 0.15, shoulders: 0.29, arm: 0.33, stoop: 0.20 };
-const MELT: Mat = mat(FIRE).up(-1.1).glow(0.9).of(Stuff::Slag).pat(|p| ((p.0 * 13. + p.2 * 17.).sin() + (p.1 * 15. - p.2 * 9.).sin()) * 0.6);
+const MELT: Mat = mat(FIRE).up(-1.1).glow(0.9).of(Stuff::Slag).pat(|p| ((p.0 * 13. + p.2 * 17.).sine() + (p.1 * 15. - p.2 * 9.).sine()) * 0.6);
 const WHITE: Mat = mat(FIRE).up(0.6).glow(1.).of(Stuff::Slag);
 /// Black as clinker, and rust where it has only just gone over.
 const CRUST: Mat = mat(DARK_IRON).up(-1.2).of(Stuff::Slag).pat(|p| { let n = hash2((p.0 * 22.).floor() as i32 + 57 * (p.2 * 22.).floor() as i32, (p.1 * 22.).floor() as i32, 23); if n > 0.86 { 0.9 } else if n < 0.2 { -0.7 } else { 0. } });
@@ -26,7 +27,7 @@ fn plates(m: &mut Model, a: V, b: V, ra: f32, rb: f32, n: usize, seed: u32) {
         let round = seed as f32 * 0.9 + k as f32 * 1.1;
         for side in 0..3 {
             let a2 = round + side as f32 * TAU / 3.;
-            let (s, c) = a2.sin_cos();
+            let (s, c) = a2.sine_cosine();
             let mat = if (k + side + seed as usize) % 4 == 0 { SCALE } else { CRUST };
             m.turn(mat, Shape::Rock(v(r * 0.42, r * 0.92, long / n as f32 * 0.52), seed * 7 + (k * 3 + side) as u32), a.lerp(b, u) + way.go(v(c * r * 0.82, s * r * 0.82, 0.)), way.then(yaw(a2)));
         }
@@ -35,7 +36,7 @@ fn plates(m: &mut Model, a: V, b: V, ra: f32, rb: f32, n: usize, seed: u32) {
 
 pub fn build(m: &mut Model, act: Act, t: f32) {
     let both = |x: f32, y: f32, z: f32| [v(x, -y, z), v(x, y, z)];
-    let (s, c) = (t * TAU).sin_cos();
+    let (s, c) = (t * TAU).sine_cosine();
     let up = Pose { hand: [v(0.14, -0.10, -0.50 + 0.012 * s), v(0.18, 0.12, -0.46 - 0.012 * s)], foot: [v(0.04, -0.03, 0.), v(-0.03, 0.03, 0.)], head: (0.10 + 0.03 * s, 0., 0.), ..still(t) };
     let down = Pose { root: v(0.02, 0., -0.26), lean: (0.75, 0.10), head: (0.7, 0.1, 0.2), hand: both(0.30, 0.12, -0.30), foot: [v(0.16, -0.06, 0.), v(-0.14, 0.06, 0.)], ..up };
     let p = match act {
@@ -87,7 +88,7 @@ pub fn build(m: &mut Model, act: Act, t: f32) {
         for y in [-1., 1.] { m.turn(CRUST, Shape::Rock(v(0.14, 0.07, 0.15), 61), v(0., 0.27 * y, -0.12), roll(0.2 * y)); }
     });
     m.limb(MELT, j.hips - v(0., 0., 0.10), j.hips + v(0., 0., 0.02), 0.17, 0.20);
-    for (k, a) in [0.5f32, 1.75, 3.0, 4.25, 5.5].into_iter().enumerate() { m.turn(if k == 1 { SCALE } else { CRUST }, Shape::Rock(v(0.065, 0.125, 0.10), 71 + k as u32), j.hips + v(a.cos() * 0.185, a.sin() * 0.19, 0.02), yaw(a)); }
+    for (k, a) in [0.5f32, 1.75, 3.0, 4.25, 5.5].into_iter().enumerate() { m.turn(if k == 1 { SCALE } else { CRUST }, Shape::Rock(v(0.065, 0.125, 0.10), 71 + k as u32), j.hips + v(a.cosine() * 0.185, a.sine() * 0.19, 0.02), yaw(a)); }
     for (i, y) in [(0, -1.), (1, 1.)] {
         // One shoulder has heaped up higher than the other, and cooled there.
         m.on([Zone::ArmL, Zone::ArmR][i]);
@@ -107,6 +108,8 @@ pub fn build(m: &mut Model, act: Act, t: f32) {
 
 #[cfg(test)]
 mod tests {
+    use crate::same::Same;
+    use crate::same::Alike;
     use crate::*;
 
     /// All of it can set, some of it shines and some does not, and a blow of it can be read.
@@ -118,11 +121,11 @@ mod tests {
         assert!(part(&|s| bank::sears(s.stuff)) == 1.);
         assert!((0.35..0.85).contains(&part(&|s| s.glow == 0)), "a crust with cracks in it");
         assert!((1.4..2.1).contains(&p.size.1));
-        let of = p.slots.iter().filter(|s| s.zone == Zone::ArmR).max_by(|a, b| a.at.len().total_cmp(&b.at.len()).then(b.part.cmp(&a.part))).unwrap();
+        let of = p.slots.iter().filter(|s| s.zone == Zone::ArmR).max_by(|a, b| a.at.len().against(&b.at.len()).then(b.part.cmp(&a.part))).unwrap();
         let mut out = vec![];
         let mut at = |t: f32| { pose(Figure::Cinder, Act::Attack, t, &mut out); out[of.part as usize].put(of.at) };
         // It comes down fast, but it is a swing: a quarter of the time is a quarter of the way.
-        let most = |at: &mut dyn FnMut(f32) -> V, n: usize| (0..n).map(|i| (at((i + 1) as f32 / n as f32) - at(i as f32 / n as f32)).len()).fold(0., f32::max);
+        let most = |at: &mut dyn FnMut(f32) -> V, n: usize| (0..n).map(|i| (at((i + 1) as f32 / n as f32) - at(i as f32 / n as f32)).len()).fold(0., Alike::larger);
         let (long, short) = (most(&mut at, 200), most(&mut at, 800));
         assert!(long < 0.35 && short < long * 0.4, "it jumps: {long} {short}");
     }

@@ -31,6 +31,7 @@ pub mod parcel;
 pub mod props;
 pub mod rig;
 pub mod ring;
+pub mod same;
 pub mod sdf;
 pub mod shields;
 pub mod sheet;
@@ -496,6 +497,8 @@ pub fn mix(a: &[Part], b: &[Part], k: f32, out: &mut Vec<Part>) {
 
 #[cfg(test)]
 mod tests {
+    use crate::same::Same;
+    use crate::same::Alike;
     use super::*;
 
     const ACTS: [Act; 16] = [Act::Idle, Act::Walk, Act::Attack, Act::Stagger, Act::Dead, Act::Sleep, Act::Rise, Act::Carry, Act::Kneel, Act::Cast, Act::Dive, Act::Down, Act::Under, Act::Stir, Act::Fly, Act::Open];
@@ -647,7 +650,7 @@ mod tests {
     #[test]
     fn it_moves_and_does_not_jump() {
         for f in [Figure::Warden, Figure::Bonehand, Figure::Ironhand, Figure::Keeper, Figure::Reaper, Figure::Husk, Figure::Clockwork] {
-            let hand = plan(f).slots.iter().max_by(|a, b| a.at.len().total_cmp(&b.at.len()).then(a.part.cmp(&b.part))).filter(|s| s.zone == Zone::Held).or(plan(f).slots.iter().find(|s| s.zone == Zone::Held)).unwrap();
+            let hand = plan(f).slots.iter().max_by(|a, b| a.at.len().against(&b.at.len()).then(a.part.cmp(&b.part))).filter(|s| s.zone == Zone::Held).or(plan(f).slots.iter().find(|s| s.zone == Zone::Held)).unwrap();
             let mut out = vec![];
             let mut at = |t: f32| { pose(f, Act::Attack, t, &mut out); out[hand.part as usize].put(hand.at) };
             let hit = strike(f);
@@ -678,9 +681,9 @@ mod tests {
         let (mut all, mut time, mut out) = (0, 0., vec![]);
         for &f in Figure::ALL {
             let p = plan(f);
-            let made = (0..5).map(|_| work(|| { std::hint::black_box(slow::now(grain::blueprint(f))); })).fold(f32::MAX, f32::min);
+            let made = (0..5).map(|_| work(|| { std::hint::black_box(slow::now(grain::blueprint(f))); })).fold(f32::MAX, Alike::smaller);
             let act = |i: usize| [Act::Walk, Act::Attack, Act::Idle, Act::Dead][i % 4];
-            let posed = (0..20).map(|_| work(|| for i in 0..50 { pose(f, act(i), i as f32 / 50., &mut out); }) * 20.).fold(f32::MAX, f32::min);
+            let posed = (0..20).map(|_| work(|| for i in 0..50 { pose(f, act(i), i as f32 / 50., &mut out); }) * 20.).fold(f32::MAX, Alike::smaller);
             println!("{:12} {:6} grains {:3} parts {:4.2} x {:4.2} plan {made:6.2} ms pose {posed:5.2} us", format!("{f:?}"), p.slots.len(), p.parts, p.size.0, p.size.1);
             (all, time) = (all + p.slots.len(), time + made);
         }

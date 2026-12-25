@@ -111,7 +111,8 @@ fn a_support_rubbed_out_lets_go_of_what_hung_on_it() {
     for h in [0.4, 0.8, 1.2, 1.6] { let _ = w.lab_do(|w| w.lab_paint(None, 1., false, &aim(w, 9.5, 6.5, h))); }
     assert!(said(&w, "a pillar gives"));
     run(&mut w, 200);
-    assert!(said(&w, "roof"));
+    // And that still stands there among all the stones that came with it.
+    assert!(said(&w, "a pillar gives") && said(&w, "the roof came down"), "{:?}", w.why().unwrap().lines);
 }
 
 #[test]

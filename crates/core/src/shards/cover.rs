@@ -1,6 +1,8 @@
 //! What a piece keeps off whoever is behind it: a ball, a blast, a look. Only the pieces near the line are asked, and only when
 //! somebody shoots, bursts or looks.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::map::Floor;
 use crate::state::World;
 use crate::tuning::{EYE_H, rubble::*};
@@ -12,7 +14,7 @@ impl World {
     /// How far along from `a` to `b`, 0 to 1, the first piece at least so heavy is, and which. Heights are the world's.
     pub(crate) fn piece_between(&self, a: V, b: V, heavy: f32) -> Option<(usize, f32)> {
         let way = b - a;
-        let len2 = way.dot(way).max(1e-6);
+        let len2 = way.dot(way).larger(1e-6);
         self.lost.iter().enumerate().filter_map(|(k, l)| {
             let s = l.shard.as_ref().filter(|s| s.mass >= heavy)?;
             let mid = V(l.at.0, l.at.1, l.at.2 + self.floor.ground_at(l.at.0, l.at.1));
@@ -25,11 +27,11 @@ impl World {
                     let (o, d, lo, hi) = (part(from, i), part(dir, i), part(c.0, i), part(c.1, i));
                     if d.abs() < 1e-6 { if o < lo || o > hi { return None; } continue; }
                     let (p, q) = ((lo - o) / d, (hi - o) / d);
-                    (near, far) = (near.max(p.min(q)), far.min(p.max(q)));
+                    (near, far) = (near.larger(p.smaller(q)), far.smaller(p.larger(q)));
                 }
                 (near < far).then_some(near)
-            }).min_by(f32::total_cmp).map(|d| (k, d))
-        }).min_by(|a, b| a.1.total_cmp(&b.1).then(self.lost[a.0].id.cmp(&self.lost[b.0].id)))
+            }).min_by(Same::against).map(|d| (k, d))
+        }).min_by(|a, b| a.1.against(&b.1).then(self.lost[a.0].id.cmp(&self.lost[b.0].id)))
     }
     /// How much of somebody so tall can be seen from a point past what lies about, 0 to 1: up and down, and across the shoulders.
     pub(crate) fn shows(&self, from: V, x: f32, y: f32, tall: f32, heavy: f32) -> f32 {
@@ -37,7 +39,7 @@ impl World {
         const UP: usize = 5;
         const ACROSS: usize = 3;
         let (dx, dy) = (x - from.0, y - from.1);
-        let d = dx.hypot(dy).max(0.01);
+        let d = dx.hypotenuse(dy).larger(0.01);
         let seen = (0..UP * ACROSS).filter(|k| {
             let side = ((k % ACROSS) as f32 - 1.) * SHOULDER / d;
             self.piece_between(from, Self::over(&self.floor, x - dy * side, y + dx * side, tall * ((k / ACROSS) as f32 + 0.5) / UP as f32), heavy).is_none()
@@ -48,7 +50,7 @@ impl World {
     pub(crate) fn seen_over(&self, eyes: V) -> bool {
         let p = &self.player;
         let k = self.shows(eyes, p.x, p.y, EYE_H + 0.1, 0.);
-        k >= 1. || k > 0. && (eyes.0 - p.x).hypot(eyes.1 - p.y) < SEEN_WHOLE * k
+        k >= 1. || k > 0. && (eyes.0 - p.x).hypotenuse(eyes.1 - p.y) < SEEN_WHOLE * k
     }
     /// Whether what lies about takes a blast for somebody.
     pub fn sheltered(&self, x: f32, y: f32, to: (f32, f32), tall: f32) -> bool { self.shows(Self::over(&self.floor, x, y, 0.3), to.0, to.1, tall, STANDS_BLAST) < SHELTERS }
