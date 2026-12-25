@@ -34,6 +34,7 @@ pub mod palette;
 mod haze;
 pub mod laid;
 mod pages;
+mod joists;
 mod pools;
 mod places;
 mod cast;
@@ -312,6 +313,7 @@ impl Renderer {
             }
             for i in &w.building.fallen { self.level.over[*i] = level::BROKEN; }
         }
+        self.level.pages.beams_are(world.map_or(&[], |w| &w.building.beams));
         self.level.tall(!self.gpu.low());
         let (new, changed) = self.level.build(floor);
         if changed { self.gpu.send_slabs(&self.level.slabs); }

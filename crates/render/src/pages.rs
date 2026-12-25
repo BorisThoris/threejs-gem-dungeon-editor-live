@@ -47,12 +47,16 @@ struct Was { ground: f32, ceil: f32, open: bool, wall: bool, tile: u8 }
 /// Something that hangs under a roof: from where to where on the plan and how deep, in grains.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Hangs { pub from: [i32; 2], pub to: [i32; 2], pub deep: i32, /// Its first cell, if it is of wood: its rows there are one side of it from the top down, what is under it, and the other side. Of stone it is on the roof's page.
-    pub wood: Option<u32>, tree: u32, area: Area }
+    pub wood: Option<u32>, pub tree: u32, pub area: Area, /// Which way it goes: 0 east and west, 1 north and south.
+    pub way: usize, /// Whether one can look at its first end and at its last, and where fire was at it, if any was.
+    pub ends: [bool; 2], pub burnt: Option<Burnt>, /// Hewn there, down to wood that nobody has seen yet.
+    pub fresh: bool }
 impl Hangs {
-    /// Which way it goes: 0 east and west, 1 north and south.
-    pub fn along(&self) -> usize { (self.to[1] - self.from[1] > self.to[0] - self.from[0]) as usize }
-    pub fn broad(&self) -> i32 { (self.to[0] - self.from[0]).min(self.to[1] - self.from[1]) }
+    pub fn broad(&self) -> i32 { self.to[1 - self.way] - self.from[1 - self.way] }
 }
+/// How black it is, 0 to 15, about which grain of the plan, and how far to both sides.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Burnt { pub much: u8, pub about: i32, pub far: i32 }
 
 /// The stones of an area as they lie, with room about them for as much as a grain takes light from; and how many of its rows of tiles are on the page.
 struct Look { roof: bool, area: Area, block: Block, all: Vec<Lies>, high: Vec<f32>, rows: usize }
@@ -60,14 +64,15 @@ const ROUND: usize = 5;
 const NONE: f32 = f32::MIN;
 
 /// A room by its number, or as much of a passage as goes one way, by one of its tiles.
-type Area = (bool, usize);
+pub(crate) type Area = (bool, usize);
 
 #[derive(Default)]
 pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where the floor of an area lies, and its roof.
     blocks: HashMap<(bool, Area), Block>, tiles: HashMap<Area, Vec<(i32, i32)>>, pub(crate) hangs: Vec<Hangs>,
     /// The row of cells in which blocks go now, how far along the next one is, how many rows they take; and all rows in use.
     shelf: (usize, usize, usize), rows: usize, /// Whether only beams go there now, and whether there was no room left for something.
-    thin: bool, full: bool,
+    thin: bool, full: bool, /// The beams somebody has touched, what one sees of those of each room in a number, and of all of them.
+    beams: Vec<gem_core::beams::Beams>, looks: BTreeMap<usize, u32>, was_looks: BTreeMap<usize, u32>, pub(crate) beamed: u32,
     /// Which have still to be looked at.
     todo: Vec<(bool, Area)>, /// And what is being looked at.
     now: Option<Look>, /// Colour; then lean, height and glow. Row after row.
@@ -83,6 +88,16 @@ impl Pages {
     pub fn rows(&self) -> usize { self.rows }
     /// Where the floor of a tile is on the page, or the roof over it. None: nobody laid any there.
     pub(crate) fn at(&self, roof: bool, x: i32, y: i32) -> Option<Cell> { self.of.get(&(roof, x, y)).map(|c| Cell { cell: *c, row: 0, turned: false }) }
+
+    /// The beams of the rooms where they are not as they were built. Before `follow`.
+    pub fn beams_are(&mut self, all: &[gem_core::beams::Beams]) {
+        let looks: BTreeMap<usize, u32> = all.iter().filter(|b| !b.spars.is_empty()).map(|b| (b.room, crate::joists::look(b))).collect();
+        if looks == self.looks { return; }
+        self.beamed = looks.iter().fold(0u32, |a, (r, l)| (a ^ *r as u32).wrapping_mul(0x0100_0193) ^ l);
+        (self.beams, self.looks) = (all.to_vec(), looks);
+    }
+    /// Whether the beams of a room are told one by one.
+    pub fn knows(&self, room: i16) -> bool { usize::try_from(room).is_ok_and(|r| self.looks.contains_key(&r)) }
 
     /// So many cells side by side and so many rows of them, or none if the page is full.
     fn give(&mut self, w: usize, h: usize, thin: bool) -> Option<usize> {
@@ -107,8 +122,10 @@ impl Pages {
     /// Settles where every room and passage lies of which anything is not as it was. `new`: this is another floor.
     pub fn follow(&mut self, f: &Floor, new: bool) {
         let now: Vec<Was> = (0..f.tiles.len()).map(|i| Was { ground: f.ground[i], ceil: f.ceil[i], open: f.tiles[i].open(), wall: f.walls.at(i as i32 % f.w, i as i32 / f.w).is_some(), tile: f.tiles[i] as u8 }).collect();
-        if new || now.len() != self.was.len() { *self = Pages { sides: std::mem::take(&mut self.sides), ..Default::default() }; }
-        if now == self.was || f.is_land() { self.was = now; return; }
+        if new || now.len() != self.was.len() { *self = Pages { sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), beamed: self.beamed, ..Default::default() }; }
+        let other: Vec<Area> = self.looks.iter().map(|(r, l)| (*r, Some(l))).chain(self.was_looks.keys().map(|r| (*r, self.looks.get(r)))).filter(|(r, l)| self.was_looks.get(r) != *l).map(|(r, _)| (false, r)).collect();
+        self.was_looks.clone_from(&self.looks);
+        if now == self.was && other.is_empty() || f.is_land() { self.was = now; return; }
         let id = |t: (i32, i32)| (t.1 * f.w + t.0) as usize;
         let mut areas = areas(f);
         // What is one with something else now is gone.
@@ -124,7 +141,9 @@ impl Pages {
         self.was = now;
         self.of.retain(|k, _| !areas.iter().any(|a| a.1.contains(&(k.1, k.2))));
         for roof in [false, true] { for (a, t) in &areas { self.place(f, roof, *a, t); } }
+        let done: HashSet<Area> = areas.iter().map(|a| a.0).collect();
         for (a, t) in areas { self.held(f, a, &t); self.tiles.insert(a, t); }
+        for a in other.into_iter().filter(|a| !done.contains(a)) { if let Some(t) = self.tiles.get(&a).cloned() { self.held(f, a, &t); } }
         // Much has been laid anew: all of it once more, and close together.
         if self.full && !new { self.follow(f, true); }
     }
@@ -152,26 +171,35 @@ impl Pages {
         // Wedge by wedge, those that go one way on one line are one rib.
         let mut ribs: BTreeMap<(u8, i32, i32, i32), Vec<(i32, i32)>> = BTreeMap::new();
         let mut all: Vec<Hangs> = vec![];
+        let known = (!area.0).then(|| self.beams.iter().find(|b| b.room == area.1 && !b.spars.is_empty())).flatten();
+        if let Some(b) = known { for s in &b.spars { crate::joists::pieces(s, area, |id| 1 + id % TREES, &mut all); } }
         for (x, y) in tiles.iter().filter(|t| self.of.contains_key(&(true, t.0, t.1))) { for b in lay.beds(*x, *y) {
-            if !b.beam || !seen.insert((b.from, b.to)) { continue; }
+            if !b.beam || known.is_some() && b.cut != Cut::Boss || !seen.insert((b.from, b.to)) { continue; }
             match b.cut {
                 Cut::Along(k) if b.of != Stuff::Wood => ribs.entry((k, b.from[1 - k as usize], b.to[1 - k as usize], b.up / 4)).or_default().push((b.from[k as usize], b.to[k as usize])),
-                _ => all.push(Hangs { from: b.from, to: b.to, deep: b.up / 4, wood: None, tree: if b.of == Stuff::Wood { 1 + b.id % TREES } else { 0 }, area }),
+                _ => all.push(Hangs { from: b.from, to: b.to, deep: b.up / 4, wood: None, tree: if b.of == Stuff::Wood { 1 + b.id % TREES } else { 0 }, area, way: (b.to[1] - b.from[1] > b.to[0] - b.from[0]) as usize, ends: [false; 2], burnt: None, fresh: false }),
             }
         } }
         for ((k, a, b, deep), mut runs) in ribs {
             runs.sort_unstable();
             let mut one = runs[0];
-            let mut push = |r: (i32, i32)| { let (mut from, mut to) = ([a; 2], [b; 2]); (from[k as usize], to[k as usize]) = r; all.push(Hangs { from, to, deep, wood: None, tree: 0, area }); };
+            let mut push = |r: (i32, i32)| { let (mut from, mut to) = ([a; 2], [b; 2]); (from[k as usize], to[k as usize]) = r; all.push(Hangs { from, to, deep, wood: None, tree: 0, area, way: k as usize, ends: [false; 2], burnt: None, fresh: false }); };
             // It goes on behind a boss.
             for r in runs.into_iter().skip(1) { if r.0 <= one.1 + TILE { one.1 = one.1.max(r.1); } else { push(std::mem::replace(&mut one, r)); } }
             push(one);
         }
+        // What is on the page already, and is not to be looked at again with the whole roof.
+        let waits = self.todo.contains(&(true, area)) || self.now.as_ref().is_some_and(|l| (l.roof, l.area) == (true, area));
         for mut h in all {
             if h.tree > 0 {
-                h.wood = old.iter().find(|o| (o.from, o.to, o.deep) == (h.from, h.to, h.deep)).and_then(|o| o.wood);
-                if h.wood.is_none() { h.wood = self.give(((h.to[h.along()] - h.from[h.along()]) as usize).div_ceil(N), 1, true).map(|c| c as u32); }
-                if h.wood.is_none() { continue; }
+                let was = old.iter().find(|o| (o.from, o.to, o.deep) == (h.from, h.to, h.deep));
+                h.wood = was.and_then(|o| o.wood);
+                // Out of the same tree as before, however much of it is left.
+                if let Some(o) = old.iter().find(|o| o.tree > 0 && o.way == h.way && (0..2).all(|k| o.from[k] <= h.from[k] && o.to[k] >= h.to[k])) { h.tree = o.tree; }
+                let same = was.is_some_and(|o| (o.ends, o.burnt) == (h.ends, h.burnt));
+                if h.wood.is_none() { h.wood = self.give(((h.to[h.way] - h.from[h.way]) as usize).div_ceil(N), 1, true).map(|c| c as u32); }
+                let Some(first) = h.wood else { continue };
+                if !waits && !same { self.timber(&h, first as usize); }
             }
             self.hangs.push(h);
         }
@@ -241,13 +269,17 @@ impl Pages {
     }
     fn sent(&mut self, p: Part) { self.fresh.push(p); if !self.all.contains(&p) { self.all.push(p); } }
     fn timber(&mut self, b: &Hangs, first: usize) {
-        let (from, long) = (b.from[b.along()], b.to[b.along()] - b.from[b.along()]);
+        let (from, long) = (b.from[b.way], b.to[b.way] - b.from[b.way]);
         let (left, top) = (first % ACROSS * N, first / ACROSS * N);
         for (k, g) in log(b.broad(), b.deep, b.tree - 1).iter().enumerate() {
             // It goes round after so many grains, and lies there from where it does in the world.
             let (v, u) = (k / lay::ROUND as usize, (k as i32 % lay::ROUND - from).rem_euclid(lay::ROUND));
-            for u in (u..long).step_by(lay::ROUND as usize) { self.put((left + u as usize, top + v), g); }
+            for u in (u..long).step_by(lay::ROUND as usize) { self.put((left + u as usize, top + v), &crate::joists::charred(&if b.fresh { crate::joists::hewn(g) } else { *g }, b.burnt, from + u, v as i32)); }
         }
+        // Where it was broken off one looks into it.
+        if b.ends != [false; 2] { for v in 0..b.deep { for u in 0..b.broad().min(long) {
+            self.put((left + u as usize, top + (2 * b.deep + b.broad() + v) as usize), &crate::joists::charred(&crate::joists::heart(u, v, b.tree), b.burnt, b.burnt.map_or(0, |f| f.about), v));
+        } } }
         self.sent(Part { at: (left, top), size: ((long as usize).next_multiple_of(SPARE), N) });
     }
 }
