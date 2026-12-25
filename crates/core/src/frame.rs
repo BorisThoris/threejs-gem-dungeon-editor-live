@@ -405,7 +405,8 @@ impl World {
         if self.floor.deck_over(tile).is_some() { self.deck_breaks(tile); return; }
         for i in 0..self.floor.things.len() { let t = &self.floor.things[i]; if !t.gone && is_breakable(t.kind) && !is_hung(t.kind) && self.floor.idx(t.x, t.y) == tile { self.smash(i); } }
         self.traps_crushed(x, y, BAY_R);
-        self.ground_blown(x, y, BAY_R);
+        let push = self.shove(x, y, BAY_R);
+        self.ground_blown(&push);
         self.rain(x, y, 0.6, self.floor.ground[tile] + 1.5, BAY_CRUMBS);
         if self.floor.tiles[tile] == Tile::Floor && self.floor.flags[tile] & SOLID == 0 && !self.floor.things.iter().any(|t| !t.gone && t.kind != ThingKind::Scale && self.floor.idx(t.x, t.y) == tile) {
             let room = self.floor.room_at[tile].max(0) as usize;

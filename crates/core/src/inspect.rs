@@ -152,7 +152,7 @@ mod tests {
                 assert_eq!(format!("{new:?}"), format!("{old:?}"), "from {eye:?} along {dir:?}");
                 match new.map(|l| l.what) { Some(What::Mob(_)) => hits[0] += 1, Some(What::Prop(_)) => hits[1] += 1, Some(What::Lost(_)) => hits[2] += 1, _ => hits[3] += 1 }
             }
-            if beat == 3 { for m in 0..w.mobs.len() { let (x, y) = (w.mobs[m].x, w.mobs[m].y); w.blast(x, y, 1.6); } }
+            if beat == 3 { for m in 0..w.mobs.len() { let (x, y) = (w.mobs[m].x, w.mobs[m].y); let push = w.shove(x, y, 1.6); w.blast(&push); } }
             for _ in 0..12 { w.player.lives = 9; w.step(&Input::default()); }
         }
         println!("{hits:?} hits on creatures, furniture, pieces and nothing; {} pieces", w.lost.len());

@@ -1371,15 +1371,15 @@ impl World {
         if let Some(t) = s.tie.filter(|_| !holds) { self.unmoored(t.on); }
     }
     /// A blast throws what lies about, and breaks what is near.
-    pub(crate) fn shards_blown(&mut self, x: f32, y: f32, r: f32) {
+    pub(crate) fn shards_blown(&mut self, push: &crate::shove::Shove) {
+        let (x, y) = push.at;
         let mut lost = std::mem::take(&mut self.lost);
         let mut k = 0;
         while k < lost.len() {
-            let (at, far) = (lost[k].at, (lost[k].at.0 - x).hypot(lost[k].at.1 - y));
-            if lost[k].shard.is_none() || far > r || !nav::clear(&self.floor, x, y, at.0, at.1, false) { k += 1; continue; }
-            let d = far.max(0.2);
-            let v = V((at.0 - x) / d, (at.1 - y) / d, 0.8) * (BLOWN * (1. - far / r * 0.7));
-            let near = far < r * 0.6;
+            let at = lost[k].at;
+            let Some(p) = push.on(at.0, at.1).filter(|_| lost[k].shard.is_some()) else { k += 1; continue };
+            let v = V(p.way.0, p.way.1, 0.8) * (BLOWN * (0.3 + 0.7 * p.hard));
+            let near = p.hard > 0.4;
             let l = &mut lost[k];
             if near && l.shard.as_ref().is_some_and(|s| s.worn <= WEARS && !s.keeps()) {
                 let mut l = lost.swap_remove(k);
@@ -1393,7 +1393,7 @@ impl World {
         }
         lost.append(&mut self.lost);
         self.lost = lost;
-        self.goods_blown(x, y, r);
+        self.goods_blown(push);
     }
     /// A shove at what lies in front of the player. Says whether there was anything.
     pub(crate) fn shard_shoved(&mut self, reach: f32) -> bool {
