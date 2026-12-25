@@ -370,7 +370,13 @@ fn every_way_down_finds_its_floor_ready() {
         assert_eq!((other.depth, ahead::fitted()), (d + 1, before + 1), "seed {s}: by {name} nobody uses what was made ready for depth {}", d + 1);
         assert!(one.save_differs(&other).is_none(), "seed {s} depth {} by {name}: {:?}", d + 1, one.save_differs(&other));
         // Where there is a chain in the floor they were laid twice, and the second time nobody asked the walls again.
-        if other.floor.things.iter().any(|t| t.kind == map::ThingKind::Line) { chains += 1; assert_eq!(other.floor.crumbs.lie, crumbs::Crumbs::of(&other.floor).lie, "seed {s} depth {}", d + 1); }
+        // Only what something has fallen on by then is real, a heap of its own, and does not come again.
+        if other.floor.things.iter().any(|t| t.kind == map::ThingKind::Line) {
+            chains += 1;
+            let real: std::collections::HashSet<u32> = other.pools.cells.iter().filter(|c| gem_matter::bank::stands_up(c.stuff)).map(|c| { let (x, y) = other.pools.spot(c.at); other.floor.idx(x, y) as u32 }).collect();
+            let anew: Vec<_> = crumbs::Crumbs::of(&other.floor).lie.into_iter().filter(|c| !real.contains(&c.tile)).collect();
+            assert!(!anew.is_empty() && other.floor.crumbs.lie == anew, "seed {s} depth {}: {} lie, and anew it is {}", d + 1, other.floor.crumbs.lie.len(), anew.len());
+        }
     } } }
     assert!(chains > 0);
 }

@@ -28,6 +28,24 @@ fn it_falls_lies_where_it_stays_and_thaws_in_islands() {
     run(&mut w, 600.);
     assert_eq!((deep(&w), w.sky.lying), (0, 0.));
 }
+/// No rain falls, and there is water in the hollows all the same. It dries when the last snow has gone, and in frost there is none.
+#[test]
+fn what_melts_runs_together_in_the_hollows() {
+    let stands = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == gem_matter::Stuff::Water && { let (x, y) = w.pools.spot(c.at); w.floor.under_sky(x, y) && w.floor.tile(x, y) != gem_core::map::Tile::Water }).count();
+    let mut w = World::lab_glade(3, COLD);
+    (w.player.x, w.player.y) = (4., 40.);
+    w.lab_snow(0., 0.8, 0.8);
+    let before = stands(&w);
+    run(&mut w, 60.);
+    assert_eq!(stands(&w), before, "in frost nothing runs");
+    w.sky.fix(Some(THAW));
+    let (mut most, mut t) = (0, 0.);
+    while w.snow.all > 0 { run(&mut w, 5.); most = most.max(stands(&w)); t += 5.; assert!(t < 900., "it never goes"); }
+    println!("{before} cells of water before, {most} at the most, gone after {t} s");
+    assert!(most > before + 50, "{before} and then {most}");
+    run(&mut w, 300.);
+    assert!(stands(&w) <= before, "{}", stands(&w));
+}
 #[test]
 fn a_fire_in_january_melts_its_ring_and_warm_ground_never_whitens() {
     let mut w = World::lab_glade(3, COLD);
@@ -298,8 +316,38 @@ fn a_deep_winter_brings_a_rotten_shed_down() {
     let mean = |i: usize| (0..16).map(|k| w.snow_at((i as i32 % w.floor.w) as f32 + (k % 4) as f32 / 4. + 0.1, (i as i32 / w.floor.w) as f32 + (k / 4) as f32 / 4. + 0.1)).sum::<f32>() / 16.;
     for i in &w.building.fallen {
         println!("{} of what lay there lies in the hole", mean(*i));
-        assert!(w.sky.over(*i) && w.roof_snow(*i) == 0. && mean(*i) > 0.4);
+        assert!(w.sky.over(*i) && w.roof_snow(*i) == 0. && mean(*i) > 0.05);
     }
+    assert!(on_loose(&w) > 0, "and the rest on the slabs");
+}
+fn on_loose(w: &World) -> u64 { w.snow.loads.iter().map(|l| l.much() as u64).sum() }
+/// In depths of a cell, as what is poured is as much ice as a crumb. What came in before the roof was open lies on under the sky;
+/// only the pond has ice of its own.
+fn in_rooms(w: &World) -> u64 { (w.pools.cells.iter().filter(|c| c.stuff == gem_matter::Stuff::Ice && { let (x, y) = w.pools.spot(c.at); w.floor.tile(x, y) != gem_core::map::Tile::Water }).map(|c| c.deep).sum::<f32>() / gem_core::tuning::wet::DROP * 24.).round() as u64 }
+#[test]
+fn what_lay_on_a_roof_comes_down_on_the_slab_and_goes_with_it() {
+    let (mut w, _) = shed(1.);
+    let s = glade::SHED;
+    let before = w.snow.all + on_roofs(&w);
+    w.lab_rots(s.0, s.1, 0.47);
+    run(&mut w, 25.);
+    assert!(!w.building.fallen.is_empty());
+    let on: Vec<f32> = w.lost.iter().filter(|l| l.rests && l.shard.is_some()).map(|l| w.snow_loose(l.id)).collect();
+    println!("on what is loose: {on:?}");
+    assert!(on.iter().any(|d| *d > 0.2));
+    let after = all(&w) + on_roofs(&w) + on_loose(&w) + in_rooms(&w);
+    println!("{before} before, {after} after: {} on the loose, {} as ice in the room", on_loose(&w), in_rooms(&w));
+    assert!(before.abs_diff(after) < 2, "none is made or lost, but for what comes of adding up fractions");
+    let back = World::save_unpack(&w.save_pack()).0.expect("a save that reads");
+    assert!(back.snow.loads == w.snow.loads && w.save_differs(&back).is_none());
+    // More falls on it, and thaws.
+    let was = on_loose(&w);
+    w.sky.fix(Some(SNOWS));
+    run(&mut w, 40.);
+    assert!(on_loose(&w) > was, "{was} and then {}", on_loose(&w));
+    w.sky.fix(Some(Weather { warm: 25., ..THAW }));
+    run(&mut w, 200.);
+    assert!(w.snow.loads.is_empty(), "{}", on_loose(&w));
 }
 #[test]
 fn off_a_steep_roof_it_goes_at_once_and_all_of_it_is_there() {
