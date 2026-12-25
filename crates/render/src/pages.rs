@@ -107,7 +107,8 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
     todo: Vec<(bool, Area)>, /// Only what is in sight or close by is laid, for somebody walks about. Else all of it is, sooner or later.
     pub walks: bool, /// Which tiles were in sight of where he has been, and in which tile he was last.
     sight: Vec<bool>, stood: Option<(i32, i32)>, /// Whether anything in sight is still to be laid.
-    pub bare: bool, /// And what is being looked at.
+    pub bare: bool, /// How many levels were built, this one among them.
+    pub built: u32, /// And what is being looked at.
     now: Option<Look>, /// Colour; then lean, height and glow. Row after row.
     pub sides: [Vec<[u8; 4]>; 2], /// What the card does not have yet, and all there is.
     pub fresh: Vec<Part>, pub all: Vec<Part> }
@@ -210,7 +211,7 @@ impl Pages {
     pub fn follow(&mut self, f: &Floor, new: bool) {
         let mut now: Vec<Was> = (0..f.tiles.len()).map(|i| Was { ground: f.ground[i], ceil: f.ceil[i], open: f.tiles[i].open(), wall: f.walls.at(i as i32 % f.w, i as i32 / f.w).is_some(), tile: f.tiles[i] as u8, loose: None }).collect();
         for t in &f.things { if let Some(l) = gem_core::ground::loose(t) { now[f.idx(t.x, t.y)].loose = Some(l); } }
-        if new || now.len() != self.was.len() { *self = Pages { sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), beamed: self.beamed, most: self.most, fields: std::mem::take(&mut self.fields), walks: self.walks, ..Default::default() }; self.opens(f); }
+        if new || now.len() != self.was.len() { *self = Pages { sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), beamed: self.beamed, most: self.most, fields: std::mem::take(&mut self.fields), walks: self.walks, built: self.built, ..Default::default() }; self.opens(f); }
         let other: Vec<Area> = self.looks.iter().map(|(r, l)| (*r, Some(l))).chain(self.was_looks.keys().map(|r| (*r, self.looks.get(r)))).filter(|(r, l)| self.was_looks.get(r) != *l).map(|(r, _)| (false, r)).collect();
         self.was_looks.clone_from(&self.looks);
         if now == self.was && other.is_empty() { return; }

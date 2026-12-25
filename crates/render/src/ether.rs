@@ -149,21 +149,50 @@ struct PourData { size: [f32; 4], when: [f32; 4], sink: [f32; 4], much: [f32; 4]
 struct AirData { now: [f32; 4], shot: [f32; 4], way: [f32; 4] }
 
 struct Pour { how: Manner, t: f32, seed: f32, sink: [f32; 4], block: u32, /// Whether what was on the screen has been put by yet.
-    kept: bool, /// For how many seconds more it may wait, where another floor comes into sight, until that has been laid.
-    waits: f32 }
-/// No veil stays down for longer than this, whatever is still missing behind it.
-const PATIENCE: f32 = 2.;
+    kept: bool }
 impl Pour {
-    /// Goes on by so many seconds, and says whether it is not over yet. `bare`: something is missing in the next picture.
-    fn on(&mut self, dt: f32, bare: bool) -> bool {
-        let (long, hid) = (self.how.long(), self.how.hides() * self.how.long());
-        self.t += dt;
-        if self.waits > 0. {
-            if !bare { self.waits = 0.; }
-            else if self.t > hid { self.waits -= self.t - hid; self.t = hid; }
+    fn new(how: Manner, kept: bool) -> Pour { Pour { how, t: 0., seed: 0., sink: [0.; 4], block: 1, kept } }
+    /// Whether anything of the next picture is to be seen.
+    fn shows(&self) -> bool { self.t > self.how.hides() * self.how.long() }
+}
+/// No floor is held back for longer than this, whatever is still missing of it.
+const PATIENCE: f32 = 2.;
+/// What stands between the eye and the next picture. Whichever way a floor gets onto the screen, nothing of it is shown before all of it that
+/// one can look at has been laid: that goes by the level that was built, and never by who asked for it.
+struct Curtain { was: Shown, pour: Option<Pour>, /// For how many seconds more a floor may be held back, and which of the levels built that was last asked of.
+    left: f32, saw: u32 }
+/// The size of the picture: as it was; made of other pixels, so that a pour has lost what it came from; or another one altogether.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Size { Same, Anew, Other }
+impl Curtain {
+    /// A picture further. `built`: how many levels have been, and whether anything in sight is missing in the last of them. Says how it turns
+    /// into the next, if that begins now, and whether a pour does.
+    fn on(&mut self, shown: Shown, (built, bare): (u32, bool), size: Size, calm: bool, dt: f32) -> (Option<Manner>, bool) {
+        if size != Size::Same { self.pour = None; }
+        let how = manner(self.was, shown, calm);
+        let mut begun = false;
+        if let Some(how) = how.filter(|_| size != Size::Other) { (self.pour, begun) = (Some(Pour::new(how, how == Manner::Boot)), true); }
+        if std::mem::replace(&mut self.saw, built) != built || comes(self.was, shown) { self.left = PATIENCE; }
+        self.was = shown;
+        if shown.floor.is_none() || !bare { self.left = 0.; }
+        // The card that names a floor hides it by itself.
+        let held = self.left > 0. && shown.screen != Screen::Floor;
+        if held {
+            // A picture that took long says nothing of how much was laid meanwhile.
+            self.left -= dt.min(0.1);
+            // What is on the screen stays there. Of another size there is nothing but the dark.
+            if self.pour.as_ref().is_none_or(Pour::shows) { (self.pour, begun) = (Some(Pour::new(Manner::Fade, size != Size::Same)), true); }
         }
-        self.t < long
+        if let Some(p) = &mut self.pour {
+            let long = p.how.long();
+            p.t += dt;
+            if held { p.t = p.t.min(p.how.hides() * long); }
+            if p.t >= long { self.pour = None; }
+        }
+        (how, begun)
     }
+    /// Whether nobody sees the dungeon just now.
+    fn hides(&self) -> bool { self.left > 0. || self.was.screen == Screen::Floor }
 }
 /// Whether a floor comes into sight with a picture that nobody saw before.
 fn comes(a: Shown, b: Shown) -> bool { b.floor.is_some() && b.screen != Screen::Floor && (a.floor != b.floor || a.screen == Screen::Floor) }
@@ -177,7 +206,7 @@ pub struct Ether {
     pour_group: BindGroupLayout, pour_data: Buffer, air_data: Buffer, air: BindGroup, vats: Option<Vats>,
     world: Ring, glass: Ring, swarm: Option<Swarm>, /// The swarm, while it is being made.
     growing: Option<swarm::Growing>, prepared: usize, clock: f32, seed: u32, ball: Ball, lamp: f32, parts: Vec<Part>, flung: Vec<Birth>,
-    was: Shown, pour: Option<Pour>,
+    curtain: Curtain,
     /// Stops a pour at this share of its way, for pictures and for timing.
     pub hold: Option<f32>, /// The pour that has just begun, until somebody asks: its kind and its seconds.
     pub begun: Option<(u8, f32)>,
@@ -230,7 +259,7 @@ impl Ether {
             glass_pipe: late("motes in the glass", ("vs", "glass"), true, false),
             air: d.create_bind_group(&BindGroupDescriptor { label: Some("air"), layout: &air_group, entries: &[BindGroupEntry { binding: 0, resource: air_data.as_entire_binding() }] }),
             pour_group, pour_data, air_data, vats: None, world: Ring::new(d, many), glass: Ring::new(d, few), swarm: None, growing: Some(Swarm::grow(gpu, module)), prepared: 0, clock: 0., seed: 0x2545_f491, ball: Ball { at: -9., from: [0.; 3], way: [1., 0., 0.], far: 0. }, lamp: 0., parts: vec![], flung: vec![],
-            was: Shown { screen: Screen::Boot, floor: None }, pour: None, hold: None, begun: None,
+            curtain: Curtain { was: Shown { screen: Screen::Boot, floor: None }, pour: None, left: 0., saw: 0 }, hold: None, begun: None,
         }
     }
 
@@ -436,9 +465,8 @@ impl Ether {
         }
     }
     /// Whether one picture is on its way into another.
-    pub fn pouring(&self) -> bool { self.pour.is_some() }
-    /// Whether nobody sees the dungeon just now, for its floor is behind the card that names it or behind a pour that waits.
-    pub fn hides(&self) -> bool { self.was.screen == Screen::Floor || self.pour.as_ref().is_some_and(|p| p.waits > 0.) }
+    pub fn pouring(&self) -> bool { self.curtain.pour.is_some() }
+    pub fn hides(&self) -> bool { self.curtain.hides() }
 
     // -------------------------------------------------------------- once a frame
     /// Everything that is not drawing. Call after the scene has been put together.
@@ -448,24 +476,16 @@ impl Ether {
         // Long before a clock in 32 bits grows coarse.
         if self.clock > 9000. { self.clock = 0.; self.ball.at = -9.; self.world.clear(); self.glass.clear(); }
         // What was shown cannot be poured into a picture of another size.
-        let other = self.vats.as_ref().is_some_and(|v| v.size != targets.size);
-        if self.vats.as_ref().is_none_or(|v| (v.size, v.div) != (targets.size, targets.div)) {
-            self.vats = Some(self.vats(gpu, targets));
-            // One that still waits goes on out of the dark.
-            self.pour = self.pour.take().filter(|p| p.waits > 0.).map(|p| Pour { how: Manner::Fade, t: 0., kept: true, ..p });
-        }
+        let size = match &self.vats { Some(v) if v.size != targets.size => Size::Other, Some(v) if v.div == targets.div => Size::Same, _ => Size::Anew };
+        if size != Size::Same { self.vats = Some(self.vats(gpu, targets)); }
 
         let shown = Shown { screen: now.ui.screen, floor: now.world.map(|w| (w.seed, w.floor.place)) };
-        if shown.floor != self.was.floor { self.world.clear(); self.glass.clear(); }
-        if let Some(how) = manner(self.was, shown, now.calm) {
-            let waits = if comes(self.was, shown) { PATIENCE } else { 0. };
-            if !other { self.begin(how, targets.size, now, waits); }
-            // There is no picture of this size to come from but the dark.
-            else if waits > 0. { self.begin(Manner::Fade, targets.size, now, waits); if let Some(p) = &mut self.pour { p.kept = true; } }
-            // A fade is heard as what it stands in for.
-            self.begun = Some((manner(self.was, shown, false).unwrap_or(how).kind(), how.long()));
-        }
-        self.was = shown;
+        if shown.floor != self.curtain.was.floor { self.world.clear(); self.glass.clear(); }
+        let was = self.curtain.was;
+        let (how, begun) = self.curtain.on(shown, (now.level.pages.built, now.level.pages.bare), size, now.calm, now.dt);
+        // A fade is heard as what it stands in for.
+        if let Some(how) = how { self.begun = Some((manner(was, shown, false).unwrap_or(how).kind(), how.long())); }
+        if begun { self.begin(targets.size, now); }
         self.advance(gpu, targets.size, now);
 
         if !now.calm { for e in events { self.event(e, now); } }
@@ -481,7 +501,8 @@ impl Ether {
         gpu.queue.write_buffer(&self.air_data, 0, bytemuck::bytes_of(&AirData { now: [self.clock, now.ui_scale, self.lamp, self.clock - self.ball.at], shot: [x, y, z, rim], way: [u, v, t, self.ball.far] }));
     }
 
-    fn begin(&mut self, how: Manner, (w, h): (u32, u32), now: &Now, waits: f32) {
+    fn begin(&mut self, (w, h): (u32, u32), now: &Now) {
+        let Some(how) = self.curtain.pour.as_ref().map(|p| p.how) else { return };
         let (x, y) = (w as f32, h as f32);
         let [focus, lamp] = [now.ui.focus, now.ui.anchors.lamp].map(|p| [p.0 * now.ui_scale, p.1 * now.ui_scale]);
         let lamp = wick(now.flame.unwrap_or((lamp[0], lamp[1])), x, y);
@@ -489,12 +510,13 @@ impl Ether {
         let ([a, b], [c, d]) = match how { Manner::Descend => (lamp, lamp), Manner::Drain => ([x * 0.5, y * 0.58], [x * 0.5, y * 0.58]), Manner::Condense => (focus, focus), _ => ([x * 0.5, y * 0.52], mid) };
         let seed = (self.unit() * 97.).floor();
         // A pixel at a time where that is no trouble, four where it would be.
-        self.pour = Some(Pour { how, t: 0., seed, sink: [a, b, c, d], block: now.fine * if now.weak || w * h > 320_000 * now.fine * now.fine { 2 } else { 1 }, kept: how == Manner::Boot, waits });
+        let block = now.fine * if now.weak || w * h > 320_000 * now.fine * now.fine { 2 } else { 1 };
+        if let Some(p) = &mut self.curtain.pour { (p.seed, p.sink, p.block) = (seed, [a, b, c, d], block); }
     }
     fn advance(&mut self, gpu: &Gpu, (w, h): (u32, u32), now: &Now) {
-        let Some(p) = &mut self.pour else { return };
+        let Some(p) = &mut self.curtain.pour else { return };
         let long = p.how.long();
-        if let Some(u) = self.hold { p.t = u * long; } else if !p.on(now.dt, now.level.pages.bare) { self.pour = None; return; }
+        if let Some(u) = self.hold { p.t = u * long; }
         // The flame swings with the hand that holds it.
         if let (Manner::Descend, Some(f)) = (p.how, now.flame) { let k = 1. - (-now.dt * 12.).exp(); let f = wick(f, w as f32, h as f32); for (at, to) in p.sink.iter_mut().zip([f[0], f[1], f[0], f[1]]) { *at += (to - *at) * k; } }
         let shuffle = match p.how { Manner::Descend | Manner::Drain => 0.05, Manner::Bleed | Manner::Rise => 0.03, _ => 0. };
@@ -524,9 +546,9 @@ impl Ether {
     pub fn keep(&mut self, e: &mut CommandEncoder, gpu: &Gpu, t: &Targets) {
         // The swarm moves on before the scene that shows it.
         if let Some(s) = &mut self.swarm { s.step(e, gpu, t); }
-        if self.pour.as_ref().is_none_or(|p| p.kept) { return; }
+        if self.curtain.pour.as_ref().is_none_or(|p| p.kept) { return; }
         if let Some(v) = &self.vats { self.copy(e, gpu, &t.to_window, &v.old); }
-        if let Some(p) = &mut self.pour { p.kept = true; }
+        if let Some(p) = &mut self.curtain.pour { p.kept = true; }
     }
     /// In the scene, after its effects and under the hands.
     pub fn in_world(&self, p: &mut RenderPass) -> u32 {
@@ -548,7 +570,7 @@ impl Ether {
     }
     /// Between the picture and the window: bends one into the other and leaves the result where the picture was.
     pub fn bend(&self, e: &mut CommandEncoder, gpu: &Gpu, t: &Targets) -> u32 {
-        let (Some(pour), Some(v)) = (&self.pour, &self.vats) else { return 0 };
+        let (Some(pour), Some(v)) = (&self.curtain.pour, &self.vats) else { return 0 };
         {
             let mut p = pass(e, "pour", &v.poured);
             p.set_bind_group(0, &gpu.common, &[]);
@@ -576,44 +598,64 @@ fn pass<'a>(e: &'a mut CommandEncoder, label: &str, view: &TextureView) -> Rende
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Behind the first picture of a floor that lets anything through all is laid that one can look at, however slow the pictures are; and no veil stays down for good.
+    /// Whichever way a floor comes: in the first picture that shows anything of it all is laid that one can look at, however slow the pictures are.
     #[test]
     fn no_floor_is_seen_before_it_is_laid() {
+        use Screen::*;
         use gem_core::map::{Biome, Floor, Options};
+        let (none, one, two) = (None, Some((7, PlaceId(1))), Some((7, PlaceId(2))));
+        // What is on the screen in one picture after the other, the last of them for as long as it takes, and in which the size changes.
+        let ways: [(&str, &[(Screen, Option<(u32, PlaceId)>)], Option<usize>); 13] = [
+            ("begun by hand", &[(Choose, none), (Choose, one), (Play, one)], None), ("gone on with", &[(Title, none), (Title, one), (Play, one)], None),
+            ("gone on with at once", &[(Title, none), (Play, one)], None), ("the page loaded into it", &[(Play, one)], None), ("a card first", &[(Title, none), (Floor, one), (Floor, one), (Play, one)], None),
+            ("a stair", &[(Play, one), (Floor, two), (Floor, two), (Play, two)], None), ("a stair with no card", &[(Play, one), (Play, two)], None),
+            ("the same floor again", &[(Play, one), (Lost, one), (Play, one)], None), ("a party joined from a menu", &[(Pause, one), (Pause, two), (Play, two)], None), ("a menu opened at once", &[(Title, none), (Title, one), (Play, one), (Pause, one)], None),
+            ("another size as it comes", &[(Title, none), (Title, one), (Play, one)], Some(1)), ("another size after it", &[(Title, none), (Title, one), (Play, one)], Some(2)), ("another size while it waits", &[(Title, none), (Title, one), (Play, one)], Some(3)),
+        ];
         let (mut wood, mut stone, mut waited) = (0, 0, 0);
         for (k, (seed, depth)) in [(5, 1), (5, 2), (26, 3), (518, 3), (40, 3), (7, 1), (11, 2), (3, 2), (106, 1), (151, 1)].into_iter().enumerate() {
             let f = Floor::generate(seed, depth, Options::default());
             let r = f.rooms.iter().filter(|r| r.biome == [Biome::Timber, Biome::Stone][k % 2]).chain(&f.rooms).find(|r| f.tiles[f.idx(r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.)].open()).unwrap();
             if r.biome == Biome::Timber { wood += 1; } else if r.biome == Biome::Stone { stone += 1; }
-            let eye = [r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.];
             // From the middle of a room of that sort, and from where a run begins.
-            for (how, eye) in [Manner::Descend, Manner::Drain, Manner::Fade, Manner::Boot].into_iter().flat_map(|h| [(h, eye), (h, [f.start.0, f.start.1])]) {
+            for eye in [[r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.], [f.start.0, f.start.1]] { for (name, way, sized) in ways { for calm in [false, true].into_iter().take(1 + (k == 0) as usize) {
                 let mut pages = crate::pages::Pages::default();
                 (pages.most, pages.walks) = (crate::pages::TALL, true);
-                pages.follow(&f, true);
-                let mut p = Pour { how, t: 0., seed: 0., sink: [0.; 4], block: 1, kept: true, waits: PATIENCE };
+                let mut c = Curtain { was: Shown { screen: Boot, floor: None }, pour: None, left: 0., saw: 0 };
+                // The level is built where its floor first is there, but for one that is begun again.
+                let again = if name == "the same floor again" { 2 } else { way.iter().position(|w| w.1 == way[way.len() - 1].1).unwrap() };
                 let mut n = 0;
-                while p.t <= how.hides() * how.long() {
-                    pages.fill(&f, eye, crate::paves(n > 0 && p.waits > 0., false));
-                    n += 1;
-                    if !p.on(0.1, pages.bare) { break; }
+                for i in 0..100 {
+                    let (screen, floor) = way[i.min(way.len() - 1)];
+                    if i == again { pages.follow(&f, true); pages.built += 1; }
+                    let bare = i >= again && { pages.fill(&f, eye, crate::paves(c.hides(), false)); n += 1; pages.bare };
+                    c.on(Shown { screen, floor }, (pages.built, bare), if sized == Some(i) { Size::Other } else { Size::Same }, calm, 0.4);
+                    if i < again || screen == Floor || c.pour.as_ref().is_some_and(|p| !p.shows()) { continue; }
+                    for y in 0..f.h { for x in 0..f.w { if gem_core::nav::clear(&f, eye[0], eye[1], x as f32 + 0.5, y as f32 + 0.5, false) { for roof in [false, true] { assert!(pages.laid(roof, x, y), "{name}, {seed}/{depth}: {roof} {x} {y} from {eye:?} after {n} pictures"); } } } }
+                    if i >= way.len() { break; }
                 }
                 waited = waited.max(n);
-                for y in 0..f.h { for x in 0..f.w { if gem_core::nav::clear(&f, eye[0], eye[1], x as f32 + 0.5, y as f32 + 0.5, false) { for roof in [false, true] { assert!(pages.laid(roof, x, y), "{how:?} of {seed}/{depth}: {roof} {x} {y} from {eye:?} after {n} pictures"); } } } }
-            }
+            } } }
         }
         println!("{wood} of wood and {stone} of stone, {waited} pictures at the most");
         assert!(wood > 1 && stone > 1);
-        // Whatever never comes is not waited for.
-        for how in [Manner::Descend, Manner::Drain, Manner::Fade, Manner::Boot] {
-            let mut p = Pour { how, t: 0., seed: 0., sink: [0.; 4], block: 1, kept: true, waits: PATIENCE };
-            let n = (0..100).take_while(|_| p.on(0.1, true)).count();
-            assert!(n as f32 * 0.1 >= PATIENCE && n as f32 * 0.1 <= PATIENCE + how.long() + 0.1, "{how:?} {n}");
-        }
-        // A run begun, gone on with and a stair down wait; a menu over a floor does not.
-        let at = |screen, floor: Option<u32>| Shown { screen, floor: floor.map(|p| (7, PlaceId(p as _))) };
-        assert!(comes(at(Screen::Title, None), at(Screen::Play, Some(1))) && comes(at(Screen::Floor, Some(2)), at(Screen::Play, Some(2))) && comes(at(Screen::Boot, None), at(Screen::Play, Some(1))));
-        assert!(!comes(at(Screen::Play, Some(1)), at(Screen::Pause, Some(1))) && !comes(at(Screen::Pause, Some(1)), at(Screen::Play, Some(1))) && !comes(at(Screen::Play, Some(1)), at(Screen::Floor, Some(2))));
+    }
+    /// What never comes is not waited for, whatever way it was to come; and where nothing is missing nothing is held back.
+    #[test]
+    fn no_curtain_stays_down() {
+        use Screen::*;
+        let one = Some((7, PlaceId(1)));
+        for from in [Boot, Title, Choose, Floor, Pause, Lost] { for calm in [false, true] {
+            let mut c = Curtain { was: Shown { screen: from, floor: None }, pour: None, left: 0., saw: 0 };
+            let n = (0..100).take_while(|_| { c.on(Shown { screen: Play, floor: one }, (1, true), Size::Same, calm, 0.1); c.pour.is_some() }).count();
+            assert!(n as f32 * 0.1 >= PATIENCE - 0.1 && n as f32 * 0.1 < PATIENCE + 1.5, "{from:?} {n}");
+            // Whatever is missing later, when somebody has gone on, is no reason to take the picture away from them.
+            c.on(Shown { screen: Play, floor: one }, (1, true), Size::Same, calm, 0.1);
+            assert!(c.pour.is_none() && !c.hides());
+        } }
+        let mut c = Curtain { was: Shown { screen: Play, floor: one }, pour: None, left: 0., saw: 1 };
+        c.on(Shown { screen: Pause, floor: one }, (1, false), Size::Same, false, 0.1);
+        assert!(!c.hides() && c.pour.is_some_and(|p| p.shows()));
     }
     #[test]
     fn every_change_has_its_manner() {

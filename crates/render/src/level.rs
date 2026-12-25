@@ -488,6 +488,7 @@ impl Level {
         self.biomes.extend((0..f.tiles.len()).map(|i| f.built_at(i) as u8));
 
         self.pages.follow(f, new);
+        self.pages.built += new as u32;
         self.slabs.clear();
         self.lids.clear();
         if f.is_land() { self.build_land(f); self.build_rubble_top(f); self.stone_decks(f); self.loosen(f); self.slabs.sort_by_key(Slab::program); return (new, true); }
