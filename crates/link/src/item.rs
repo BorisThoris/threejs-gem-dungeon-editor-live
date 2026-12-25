@@ -31,6 +31,13 @@ impl Held {
         Input { mx: part(self.mx), my: part(self.my), pitch: self.pitch as f32 * (FRAC_PI_2 / 32767.), aim: (self.down & AIMS != 0).then_some(self.aim as f32 * (TAU / 65536.)),
             sprint: d(0), attack: d(1), shove: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), slot: (self.down >> BUTTONS & 255) as u8 }
     }
+    /// The same on a tape; what stands there and cannot be read is nothing.
+    pub fn text(&self) -> String { format!("{:x},{:x},{:x},{:x},{:x}", self.mx as u16, self.my as u16, self.pitch as u16, self.aim, self.down) }
+    pub fn from_text(s: &str) -> Option<Held> {
+        let n: Vec<u32> = s.split(',').map(|v| u32::from_str_radix(v, 16).ok()).collect::<Option<_>>()?;
+        let [mx, my, pitch, aim] = [0, 1, 2, 3].map(|k| n.get(k).and_then(|v| u16::try_from(*v).ok()));
+        Some(Held { mx: mx? as i16, my: my? as i16, pitch: pitch? as i16, aim: aim?, down: *n.get(4)? }).filter(|h| n.len() == 5 && h.real())
+    }
     fn real(&self) -> bool { self.down < AIMS << 1 && (self.down & AIMS != 0 || self.aim == 0) }
 }
 

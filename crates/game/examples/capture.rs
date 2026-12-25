@@ -14,6 +14,7 @@
 //!     capture scenes <folder> --script FILE [--only WORD]     (many scenes on one device, each as if it were alone: `capture/scenes.rs`; `scripts/eyes.mjs` runs it)
 //!     capture names                                           (every creature, stuff and room there is, for scripts)
 //!     capture film  <out.mp4> --tape FILE [--from S] [--seconds S]      (a run that was recorded: see `gem_core::tape`)
+//!     capture film  <out.mp4> --party FILE [--seat N] [--from S] [--seconds S] [--sums FILE]      (a run of several: see `gem_link::world::Again`)
 //!
 //! The bot plays, so a seed and a time always give the same picture.
 
@@ -654,6 +655,7 @@ fn main() {
             println!("{} | {}", s.gfx.info(), w.map_or("title".into(), |w| format!("depth {} room {} {:?} lives {} gems {}", w.depth, w.player.room, w.phase, w.player.lives, w.player.gems)));
         }
         Some("film") if a.has("--tape") => scenes::tape(&mut s, &a),
+        Some("film") if a.has("--party") => scenes::party(&mut s, &a),
         Some("film") => {
             let (from, secs, fps) = (a.num("--from", 0.), a.num("--seconds", 20.), a.num("--fps", 60.));
             for _ in 0..(from * 60.) as u32 { s.frame(1. / 60., Press::default()); }

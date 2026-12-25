@@ -30,7 +30,7 @@ fn main() {
     let mut out = std::fs::File::create(file).unwrap();
     let mut world = None;
     let (mut line, mut s) = if host {
-        world = Some(Together::new(n(2), Delver::ALL[0]));
+        world = Some(Together::taped(n(2), Delver::ALL[0]));
         let mut s = Session::host(me("One", Delver::ALL[0]));
         s.opens = Opens::Always;
         (Udp::at(&at.to_string()).unwrap(), s)
@@ -62,6 +62,8 @@ fn main() {
             let end = Instant::now() + Duration::from_secs(3);
             while Instant::now() < end { s.turn(began.elapsed().as_millis() as u64, &mut line, &mut world, &Input::default()); std::thread::sleep(Duration::from_millis(8)); if let Some(t) = &mut world { for (at, sum) in t.marks.drain(..) { writeln!(out, "{at} {sum:016x}").unwrap(); } } }
             s.leave(&mut line);
+            // Only the host has seen all of it.
+            if let Some(t) = world.as_ref().and_then(|t| t.tape.as_ref()) { std::fs::write(format!("{file}.tape"), t).unwrap(); }
             return;
         }
     }
