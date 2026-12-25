@@ -19,9 +19,11 @@ pub struct Arms {
     pub heard: Option<(f32, f32)>, pub clamp: Option<usize>, pub shutter: bool, pub braced: Option<usize>, pub device: u8, pub bulbs: [u8; 3], pub lining: u8, pub load: f32,
     pub shot: Vec<Shaft>, pub held: bool, pub pressed: bool, pub queued: bool,
     pub beat: u8, pub taps: u8,
+    /// The last blow was stopped by something that is no body: the hand has to come back before another click counts.
+    pub rang: bool,
     pub anchor: u32, pub counter: f32, pub pull: bool, pub primed: bool, pub quick: bool,
 }
-crate::pack::pack!(Arms { steadied, heavy, wedged, draw, loaded, casting, kit, head, arrows, stone, conserve, heard, clamp, shutter, braced, device, bulbs, lining, load, shot, held, pressed, queued, beat, taps, anchor, counter, pull, primed, quick });
+crate::pack::pack!(Arms { steadied, heavy, wedged, draw, loaded, casting, kit, head, arrows, stone, conserve, heard, clamp, shutter, braced, device, bulbs, lining, load, shot, held, pressed, queued, beat, taps, rang, anchor, counter, pull, primed, quick });
 
 impl Player {
     pub fn swing_times(&self) -> (f32, f32) {
@@ -43,10 +45,12 @@ impl Player {
 }
 impl Arms {
     pub fn clear_grip(&mut self) {
-        self.beat = 0; self.taps = 0;
+        self.beat = 0; self.taps = 0; self.rang = false;
         self.steadied = false; self.heavy = false; self.casting = false; self.wedged = false; self.draw = 0.; self.load = 0.; self.queued = false;
         self.counter = 0.; self.pull = false; self.quick = false; self.primed = false;
     }
+    /// A wall gives nothing back to go on from. Without this a chain is a cheaper way through every wall.
+    pub(crate) fn rings(&mut self) { self.rang = true; self.taps = 0; self.queued &= self.primed; }
     pub(crate) fn bulb(&self) -> Option<usize> { let i = match self.head { 3 => 0, 7 => 1, 8 => 2, _ => return None }; (self.bulbs[i] > 0).then_some(i) }
     pub(crate) fn new_floor(&mut self) { self.clear_grip(); self.shot.clear(); self.heard = None; self.clamp = None; self.braced = None; self.held = false; self.pressed = false; }
 }
@@ -116,10 +120,10 @@ impl World {
             let chain = follow(p.weapon, 2).is_some();
             if p.act != Act::Attack && self.time > p.ready_at + LINK { p.arms.beat = 0; p.arms.taps = 0; }
             if i.shove || heavy || i.next || i.prev { p.arms.taps = 0; }
-            let link = chain && matches!(p.arms.beat, 1 | 2) && !i.shove && !heavy && !p.arms.primed;
+            let link = chain && matches!(p.arms.beat, 1 | 2) && !p.arms.rang && !i.shove && !heavy && !p.arms.primed;
             if link && fresh && !ready {
                 p.arms.taps = (p.arms.taps + 1).smaller(3 - p.arms.beat);
-            } else if !ready && (fresh || heavy) && p.ready_at - self.time <= BUFFER && p.ready_at >= self.time { p.arms.queued = true; p.arms.primed = heavy; }
+            } else if !ready && (fresh && !p.arms.rang || heavy) && p.ready_at - self.time <= BUFFER && p.ready_at >= self.time { p.arms.queued = true; p.arms.primed = heavy; }
             if ready {
                 let hard = heavy || p.arms.queued && p.arms.primed;
                 let clicked = fresh || p.arms.queued;
@@ -129,6 +133,7 @@ impl World {
                 p.arms.queued = false;
                 p.arms.heavy = hard;
                 if i.attack {
+                    p.arms.rang = false;
                     p.arms.beat = if next { p.arms.beat + 1 } else if chain && clicked && !hard { 1 } else { 0 };
                     p.arms.taps = if next { (p.arms.taps + fresh as u8).saturating_sub(1).smaller(3 - p.arms.beat) } else { 0 };
                 }

@@ -1,5 +1,5 @@
 //! Attack edges queue a return and a finish. A held button repeats the ordinary blow.
-use gem_core::{World, Input, Act, Mode, Ev, Weapon::{self,*}, make::Make, map::ThingKind};
+use gem_core::{World, Input, Act, Mode, Ev, Weapon::{self,*}, make::Make, map::{ThingKind, Biome}};
 const UP: f32 = -std::f32::consts::FRAC_PI_2;
 fn bay(a: Weapon) -> World {
     let mut w = World::lab(7);
@@ -100,6 +100,28 @@ fn a_solid_stops_only_its_sector() {
     land(&mut w);
     assert_eq!(w.mobs[0].hp,hp);
     assert!(w.mobs[1..].iter().all(|m| m.hp < hp));
+}
+/// Three quick clicks are three blows for a body and one for a wall, which no chain gets through sooner.
+#[test]
+fn a_wall_ends_the_chain() {
+    let blows = |a: Weapon, body: bool| {
+        let mut w = World::lab_walls(5,Biome::Stone,1);
+        w.mobs.clear();
+        w.player.weapon = a;
+        (w.player.x,w.player.y) = (6.3,8.25);
+        if body { guard(&mut w,5.2,8.25); w.mobs[0].hp = 80; w.mobs[0].max_hp = 80; }
+        let aim = Some(if body { std::f32::consts::PI } else { 0. });
+        let mut n = 0;
+        for k in 0..180 {
+            w.events.clear();
+            // A blow wakes who is dazed, and one that strikes back ends a chain too.
+            for m in &mut w.mobs { m.set(Mode::Stagger); m.timer = 40.; }
+            w.step(&Input { aim, attack: k < 6 && k % 2 == 0, ..Default::default() });
+            n += w.events.iter().filter(|e| e.kind == Ev::Swing).count();
+        }
+        n
+    };
+    for a in [Sword,Axe,Greatsword] { assert_eq!((blows(a,true),blows(a,false)),(3,1),"{a:?}"); }
 }
 #[test]
 fn one_inscription_for_the_entire_circle() {

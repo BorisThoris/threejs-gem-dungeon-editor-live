@@ -102,7 +102,7 @@ impl World {
         let blunt = w.info().balls > 0 || matches!(w, Maul | Staff | Flail);
         let lit = self.blade_sears();
         let brace = heavy && w == Spear && self.player.vz == 0. && self.player.vx.hypotenuse(self.player.vy) <= STAND && !self.doused_at(x, y);
-        let mut contact = None;
+        let (mut contact, mut body) = (None, false);
         let mut catch = false;
         let old = self.lost.len();
         let mut hits = self.reaches(reach, arc.to_radians());
@@ -146,6 +146,7 @@ impl World {
                     left -= CLEAVE_COST;
                 }
                 Hit::Body(id) => {
+                    body = true;
                     let mut mobs = std::mem::take(&mut self.mobs);
                     let Some(m) = mobs.iter_mut().find(|m| m.id == id && m.fightable()) else { self.mobs = mobs; continue };
                     let guarded = m.guards();
@@ -186,6 +187,7 @@ impl World {
         self.growth_cut(reach, arc.to_radians());
         self.green_cut(reach, arc.to_radians());
         self.swept(reach, arc.to_radians(), contact.is_some());
+        if contact.is_some() && !body { self.player.arms.rings(); }
         self.wear(contact.is_some());
         if let Some((cx, cy)) = contact {
             self.noise(cx, cy, crate::tuning::noise::HIT, true);

@@ -113,7 +113,7 @@ impl World {
     pub fn arms_hint(&self) -> String {
         let (p, a) = (&self.player, &self.player.arms);
         if a.wedged { return "Attack lifts. Shove drives.".into(); }
-        if a.beat > 0 && self.time <= p.ready_at + LINK {
+        if a.beat > 0 && !a.rang && self.time <= p.ready_at + LINK {
             if let Some((name, ..)) = follow(p.weapon, a.beat + 1) {
                 return if a.taps > 0 { format!("{name} queued") } else { format!("Attack again for {name}") };
             }

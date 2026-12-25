@@ -741,7 +741,7 @@ impl World {
             let p = &mut self.player;
             p.act_t = 0.;
             self.sim.struck = false;
-            if shove { p.arms.beat = 0; p.arms.taps = 0; p.act = Act::Shove; p.shove_at = time + SHOVE_WINDUP + SHOVE_RECOVERY * sore; }
+            if shove { p.arms.beat = 0; p.arms.taps = 0; p.arms.rang = false; p.act = Act::Shove; p.shove_at = time + SHOVE_WINDUP + SHOVE_RECOVERY * sore; }
             else { p.act = Act::Attack; let (a, b) = p.swing_times();
                 p.ready_at = time + if p.arms.heavy || p.arms.quick { a + b * slow } else { p.gear.bound.takes(p.weapon, &p.working_arm(), slow * p.gear.recovery(p.weapon)) }; }
             if !shove { p.gear.loads_until = if p.weapon.info().balls > 0 { p.ready_at } else { 0. }; }
@@ -819,10 +819,10 @@ impl World {
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
         // Furniture breaks, and what is in it falls out. A flame does not stop a blade.
-        let mut stopped = any;
+        let (mut stopped, mut body) = (any, any);
         let digs = if shove { None } else { self.digs_down(reach) };
         for i in 0..self.floor.things.len() {
-            if crate::elder::is_elder(self.floor.things[i].kind) { if !shove && self.elder_struck(i, face, reach.smaller(2.), damage, thrust, lit) { (any, stopped) = (true, true); } continue; }
+            if crate::elder::is_elder(self.floor.things[i].kind) { if !shove && self.elder_struck(i, face, reach.smaller(2.), damage, thrust, lit) { (any, stopped, body) = (true, true, true); } continue; }
             let t = &self.floor.things[i];
             let flame = is_alight(t);
             let (tx, ty, hangs) = (t.x, t.y, !is_breakable(t.kind) && !crate::perches::is_perch(t.kind));
@@ -847,9 +847,10 @@ impl World {
         if !stopped && !shove && self.trap_struck(damage, reach, arc.to_radians(), thrust) { (any, stopped) = (true, true); }
         if !shove && !stopped && self.grown_struck(reach, damage, thrust, lit) { (any, stopped) = (true, true); }
         if !stopped && !shove && self.ground_hewn(damage, reach) { (any, stopped) = (true, true); }
-        if !stopped && hard { any |= self.hew(damage, reach.smaller(WALL_REACH), thrust || fist); }
+        if !stopped && hard && self.hew(damage, reach.smaller(WALL_REACH), thrust || fist) { (any, stopped) = (true, true); }
         if !shove { self.growth_cut(reach, arc.to_radians()); self.green_cut(reach, arc.to_radians()); }
         if any { self.noise(x, y, noise::HIT, true); }
+        if !shove && stopped && !body { self.player.arms.rings(); }
         self.wear(any);
         if shove { self.cold_hand(); }
         if fire && !shove { self.light_blade(0.8); }
