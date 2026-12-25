@@ -1,13 +1,13 @@
 {
   "$schema": "./scripts/project.meta.schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-12-24T23:12:55.343Z",
+  "generatedAt": "2026-12-25T18:20:57.644Z",
   "generatedBy": "scripts/generate-project-meta.mjs",
   "identity": {
     "slug": "threejs-gem-dungeon-editor",
     "repoName": "threejs-gem-dungeon-editor-live",
     "packageName": "threejs-gem-dungeon-editor",
-    "version": "2.1.4",
+    "version": "2.1.6",
     "title": "Gem Dungeon",
     "subtitle": "Three floors down, and every door out has a price",
     "description": "A first-person 2.5D pixel-art gem heist where everything is made of live pixels. Cut a creature and the pixels past your blade let go, pour through the glass into your purse, crawl home, or stand up as something new. Pay the door in gems, and mind the Warden. Written in Rust on wgpu: one codebase for the desktop and for WebAssembly in the browser.",
@@ -38,13 +38,30 @@
     "devPort": 4116,
     "scripts": [
       "build",
+      "build:check",
+      "build:preview",
+      "build:package",
+      "build:stats",
+      "build:policy",
       "start",
       "dev",
       "art",
       "film",
       "film:ether",
       "test",
+      "test:cost",
+      "test:repro",
+      "test:case",
+      "test:changed",
+      "test:red",
+      "test:pixels:simd",
+      "test:pixels",
+      "test:gpu",
+      "test:group",
+      "test:release",
+      "test:policy",
       "check:web",
+      "check:same",
       "check:wgsl",
       "check:webgpu",
       "meta",
@@ -88,7 +105,7 @@
   },
   "media": {
     "source": "repo-local",
-    "directory": "/home/vd/repos/gem-dungeon-pixel/project-media",
+    "directory": "/home/vd/repos/gem-dungeon-wt/next/project-media",
     "primary": "project-media/card.jpg",
     "images": [
       {
@@ -98,7 +115,7 @@
         "bytes": 291413,
         "width": 1600,
         "height": 900,
-        "capturedAt": "2026-12-23T00:09:04.242Z"
+        "capturedAt": "2026-12-23T17:50:50.447Z"
       },
       {
         "profile": "desktop",
@@ -107,7 +124,7 @@
         "bytes": 304143,
         "width": 1440,
         "height": 900,
-        "capturedAt": "2026-12-23T00:09:40.153Z"
+        "capturedAt": "2026-12-23T17:50:50.447Z"
       },
       {
         "profile": "full",
@@ -116,7 +133,7 @@
         "bytes": 301946,
         "width": 1440,
         "height": 900,
-        "capturedAt": "2026-12-23T00:10:47.378Z"
+        "capturedAt": "2026-12-23T17:50:50.447Z"
       },
       {
         "profile": "mobile",
@@ -125,7 +142,7 @@
         "bytes": 101614,
         "width": 430,
         "height": 932,
-        "capturedAt": "2026-12-23T00:10:12.703Z"
+        "capturedAt": "2026-12-23T17:50:50.447Z"
       },
       {
         "profile": "og",
@@ -134,7 +151,7 @@
         "bytes": 224848,
         "width": 1200,
         "height": 630,
-        "capturedAt": "2026-12-23T00:11:23.026Z"
+        "capturedAt": "2026-12-23T17:50:50.451Z"
       }
     ],
     "trailers": [
@@ -177,13 +194,13 @@
     "devDependencyCount": 2
   },
   "metrics": {
-    "sourceFiles": 32,
-    "testFiles": 8,
-    "sourceLines": 5916,
+    "sourceFiles": 40,
+    "testFiles": 13,
+    "sourceLines": 6555,
     "largestDirectories": [
       {
         "directory": "scripts",
-        "files": 31
+        "files": 39
       },
       {
         "directory": ".",
@@ -205,11 +222,11 @@
   },
   "analysisNotes": "A ground-up Rust rewrite as a Doom-style 2.5D pixel FPS: creatures and props posed from code and drawn pixel by pixel on the GPU, screens that pour into one another, generated floors, synthesised sound; native and WebAssembly from one codebase, deployed from main.",
   "git": {
-    "branch": "ether-engine",
-    "head": "7d1c38852",
-    "lastCommitDate": "2026-12-25T01:05:53+02:00",
-    "lastCommitSubject": "Where the scene is as coarse as the art, light at half is looked up as it always was",
-    "commitCount": 2937,
+    "branch": "join/release-2.1.6",
+    "head": "64e3b4a1f",
+    "lastCommitDate": "2026-12-25T20:20:57+02:00",
+    "lastCommitSubject": "Merge what is online as 2.1.5",
+    "commitCount": 3470,
     "remote": "https://github.com/BorisThoris/threejs-gem-dungeon-editor-live.git"
   },
   "readme": {
