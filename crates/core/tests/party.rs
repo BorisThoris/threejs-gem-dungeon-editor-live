@@ -330,15 +330,24 @@ fn a_dart_stops_in_whoever_it_meets_first() {
 
 #[test]
 fn each_flame_tells_of_the_air_about_whoever_carries_it() {
-    let mut w = lab(2);
     let burns = *gem_matter::Stuff::ALL.iter().find(|s| s.row().airs.as_ref().is_some_and(|a| a.fuel > 0.)).unwrap();
-    puts(&mut w, 0, 7.5, 7.5);
-    puts(&mut w, 1, 16.5, 7.5);
-    for k in 0..2 { w.by(k, |w| (w.player.lamp_up, w.player.oil) = (true, 100.)); }
-    w.lab_gas(burns, 9.5, 7.5, 3., 0.4);
-    let mut told = [0f32; 2];
-    for _ in 0..40 { w.step_party(&[REST; 2]); for (k, t) in told.iter_mut().enumerate() { *t = t.max(w.by(k, |w| w.air_tells())); } }
-    assert!(told[0] > 0. && told[1] == 0., "{told:?}");
+    let at = [8.5, 16.5];
+    let set = |n: usize, xs: &[f32]| {
+        let mut w = lab(n);
+        for (k, x) in xs.iter().enumerate() { puts(&mut w, k, *x, 7.5); w.by(k, |w| (w.player.lamp_up, w.player.oil) = (true, 100.)); }
+        w.lab_gas(burns, 9.5, 7.5, 3., 0.4);
+        w
+    };
+    let (mut both, mut alone) = (set(2, &at), at.map(|x| set(1, &[x])));
+    let mut differ = 0;
+    for n in 0..8 {
+        both.step_party(&[REST; 2]);
+        for w in &mut alone { w.step(&REST); }
+        let told = [0, 1].map(|k| both.by(k, |w| w.air_tells()));
+        assert_eq!(told, [0, 1].map(|k: usize| alone[k].air_tells()), "step {n}: as if each stood there alone");
+        differ += (told[0] > told[1]) as u32;
+    }
+    assert!(differ > 0, "the one beside it is told more than the one far off");
 }
 
 /// Whoever comes late, or has gone astray, is handed the party as it stands.

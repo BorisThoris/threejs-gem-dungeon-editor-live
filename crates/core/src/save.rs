@@ -85,7 +85,7 @@ impl World {
 
     /// The run as `save` left it; or, of a `checkpoint`, the same floor from its first step. None when the text is not a save
     /// this version understands.
-    pub fn resume(text: &str) -> Option<World> { World::resume_with(text, None) }
+    pub fn resume(text: &str) -> Option<World> { crate::party::resumes(text, Default::default(), Default::default(), |text, _, _| World::resume_with(text, None)) }
     /// The same, in a place above that has seen something already. That is kept beside the run, and what is kept there is newer.
     pub fn resume_as(text: &str, home: crate::home::Home, shown: crate::house::Shown) -> Option<World> { crate::party::resumes(text, home, shown, World::resume_one) }
     fn resume_one(text: &str, home: crate::home::Home, shown: crate::house::Shown) -> Option<World> { World::resume_with(text, Some((home, shown))) }
