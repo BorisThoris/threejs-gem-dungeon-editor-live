@@ -55,6 +55,8 @@ fn afar(c: &gem_core::afar::Face) -> Slab {
 /// How much of the floor one sees at the edge of a place that has no ground.
 const RIM: f32 = 0.8;
 const FINE: f32 = 256.;
+/// How far one face reaches over another that has no corner where it ends: twice what rounding can take away again.
+const HAIR: f32 = 1. / FINE;
 /// How steep the cones are that hold the land (`cones`).
 const CONE: f32 = 0.5;
 /// Heights that slopes are drawn between lie on 256ths, so that one corner is one point for whoever draws to it.
@@ -188,7 +190,7 @@ pub(crate) fn bent(form: &Form, slabs: &mut Vec<Slab>, (x, y): (i32, i32), k: us
                     slabs.push(Slab { pos: [ends[n].0 as f32, ends[n].1 as f32, lo[n], base], size: [0., hi[n] - lo[n]], meta: [WALL + side, meta[1], 0, if own.raw { RAW } else { 0 }], nudge: [a, back(a), b, back(b)], ends: [turns[n]; 4], ..Default::default() });
                 }
             }
-            if inside { slabs.push(s); } else { nicked(slabs, s, k, ends, nicks, lo, hi, less); }
+            if inside { slabs.push(s); } else { nicked(slabs, s, k, ends, nicks, lo, hi, less, [hi[0] < high[0] || hi[1] < high[1], lo[0] > low[0] || lo[1] > low[1]]); }
         }
         if done {
             // What is gone up to the roof leaves a strip that the roof does not reach.
@@ -285,17 +287,22 @@ fn unfinished(form: &Form, slabs: &mut Vec<Slab>, (x, y): (i32, i32), k: usize, 
     if let Some(t) = under { for n in 0..2 { if ends[n] { shelf(slabs, [t[n].min(n as f32), t[n].max(n as f32)], high, false); } } }
 }
 /// A face as it is, but for what is knocked off the edges at its ends: there it stops short, and a piece no wider than that turns
-/// inwards to where the other face's piece comes to meet it. `lo` and `hi`: from where to where it goes at each end.
-fn nicked(slabs: &mut Vec<Slab>, whole: Slab, k: usize, ends: [(i32, i32); 2], nicks: [Option<Nick>; 2], lo: [f32; 2], hi: [f32; 2], less: [f32; 2]) {
+/// inwards to where the other face's piece comes to meet it. `lo` and `hi`: from where to where it goes at each end. `on`: whether the
+/// wall goes on above it and below it. Where a nick ends there it reaches a hair over the next face, whose edge has no corner where this one stops.
+#[allow(clippy::too_many_arguments)]
+fn nicked(slabs: &mut Vec<Slab>, whole: Slab, k: usize, ends: [(i32, i32); 2], nicks: [Option<Nick>; 2], lo: [f32; 2], hi: [f32; 2], less: [f32; 2], on: [bool; 2]) {
     let along = k % 2;
     // One that only touches the end of a nick with its point is whole.
     let nicks = [0, 1].map(|n| nicks[n].filter(|c| lo[n] >= c.from && hi[n] <= c.to && (hi[n] > lo[n] || lo[n] > c.from && hi[n] < c.to)));
     let [a, b] = [0, 1].map(|n| nicks[n].map_or(less[n], |c| c.wide()));
     let between = |t: f32, v: [f32; 2]| v[0] + (v[1] - v[0]) * t;
     let nudge = |t: f32, top: usize| [0, 1].map(|j| between(t, [whole.nudge[top][j] as f32, whole.nudge[top + 1][j] as f32]).round() as i8);
+    let done = |z: [f32; 2], of: fn(&Nick) -> f32| [0, 1].iter().any(|&n| nicks[n].is_some_and(|c| of(&c) == z[n]));
+    let (over, under) = (on[0] && done(hi, |c| c.to), on[1] && done(lo, |c| c.from));
+    let (head, foot) = (hi.map(|z| if over { z + HAIR } else { z }), lo.map(|z| if under { z - HAIR } else { z }));
     // The part of it from `t[0]` to `t[1]`, as shares of a tile.
     let part = |t: [f32; 2], way: [[i8; 2]; 4]| {
-        let (up, down) = (t.map(|t| between(t, hi)), t.map(|t| between(t, lo)));
+        let (up, down) = (t.map(|t| between(t, head)), t.map(|t| between(t, foot)));
         let (from, to) = (snap(down[0].min(down[1])), snap(up[0].max(up[1])));
         let (u, d) = (lifts(to, [up[0], up[1], 0., 0.]), lifts(from, [down[0], down[1], 0., 0.]));
         // As far from the top and the foot of the wall as before, though it may be less high.
@@ -317,7 +324,8 @@ fn nicked(slabs: &mut Vec<Slab>, whole: Slab, k: usize, ends: [(i32, i32); 2], n
         let (t, at) = if n == 0 { ([0., a], a) } else { ([1. - b, 1.], 1. - b) };
         let ways = [0, 2].map(|top| { let (edge, deep) = (nudge(at, top), bottom(whole.nudge[top + n])); if n == 0 { [deep, edge] } else { [edge, deep] } });
         slabs.push(part(t, [ways[0][0], ways[0][1], ways[1][0], ways[1][1]]));
-        // What closes it above and below: from the edge as it was to where the face stops, and in.
+        // What closes it above and below: from the edge as it was to where the face stops, and in. It stays where it is: from round the
+        // corner it is seen from behind, and there nothing would hide that hair.
         for (top, z, is) in [(2, lo, lo[n] == c.from), (0, hi, hi[n] == c.to)] {
             if !is { continue; }
             let mut stop = nudge(at, top);
@@ -906,6 +914,36 @@ mod tests {
         None
     }
 
+    /// Where the edge of a wall is knocked off its face is cut short, and ends somewhere along the straight edge of the whole face above or below.
+    /// Rounded, it is never quite on it: the smithy had a line of pinholes there. So the shorter one reaches a hair over the other.
+    #[test]
+    fn a_face_that_stops_short_reaches_over_the_edge_of_a_whole_one() {
+        let mut met = 0;
+        for seed in 1..12 {
+            let mut l = Level::default();
+            l.build(&Floor::generate(seed, 2, Default::default()));
+            let walls = |s: &&Slab| (WALL..WATER).contains(&s.meta[0]) && s.meta[3] == 0;
+            // The faces on one side of one tile, one over the other.
+            let mut sides: BTreeMap<(u8, i32, i32), Vec<&Slab>> = BTreeMap::new();
+            for s in l.slabs.iter().filter(walls) { sides.entry((s.meta[0], s.pos[0].floor() as i32, s.pos[1].floor() as i32)).or_default().push(s); }
+            let z = |s: &Slab, c: usize| s.pos[2] + if c < 2 { s.size[1] } else { 0. } + (s.lift[c] >> 1) as f32 / FINE;
+            for all in sides.values() { for short in all.iter().filter(|s| s.size[0] > 0.5 && s.size[0] < 1.) {
+                let from = if (short.meta[0] - WALL) % 2 == 0 { short.pos[1].fract() } else { short.pos[0].fract() };
+                // A course of an unfinished wall runs on under the next tile, in a way of its own.
+                if from + short.size[0] > 1.001 { continue; }
+                // Its foot on their tops, and its top on their feet, at both its ends: how far it reaches over the one it covers best.
+                for (n, top) in [(0, false), (1, false), (0, true), (1, true)] {
+                    // Unless the next is cut just as it is: then they are joined corner to corner.
+                    let (own, other) = if top { (0, 2) } else { (2, 0) };
+                    if all.iter().any(|s| s.pos[..2] == short.pos[..2] && s.size[0] == short.size[0] && [0, 1].iter().all(|k| z(s, other + k) == z(short, own + k))) { continue; }
+                    let line = |s: &Slab, c: usize| z(s, c) + (z(s, c + 1) - z(s, c)) * (from + n as f32 * short.size[0]);
+                    let over = all.iter().filter(|s| in_place(s)).map(|s| if top { z(short, n) - line(s, 2) } else { line(s, 0) - z(short, 2 + n) }).filter(|o| o.abs() < 0.02).fold(-1f32, f32::max);
+                    if over > -1. { met += 1; assert!(over > 0.4 / FINE, "seed {seed}: {:?}, {over}", short.pos); }
+                }
+            } }
+        }
+        assert!(met > 100, "{met}");
+    }
     #[test]
     fn no_light_comes_into_a_cave() {
         for f in (0..60).flat_map(|s| [Floor::cavern(s), Floor::ravine(s).0]) {

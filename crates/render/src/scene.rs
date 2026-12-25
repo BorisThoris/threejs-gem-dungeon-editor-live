@@ -6,6 +6,7 @@ use crate::camera::{Camera, V3, dot};
 use crate::level::Level;
 use crate::pools::Pools;
 use crate::flame::{Flames, Source};
+use crate::glide::{Glide, What, dive};
 use crate::look::burn;
 use gem_core::burning;
 use crate::cast::{Casts, FAR, Near};
@@ -49,9 +50,11 @@ struct Look { rgb: [f32; 3], show: f32, flash: f32, gloss: f32, /// Nothing abov
 const PLAINLY: Look = Look { rgb: [1.; 3], show: 1., flash: 0., gloss: 0., cut: 9., glow: 1. };
 
 /// What the picture is taken of this frame.
-pub struct Shot<'a> { pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
+pub struct Shot<'a> { pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
     pub even: bool, pub still: bool }
-impl Shot<'_> { /// How far flames get in this frame.
+impl Shot<'_> { /// How far up a door is drawn.
+    fn lifts(&self, i: usize) -> f32 { self.glide.at(What::Door, i as u32, self.floor.doors[i].open) }
+    /// How far flames get in this frame.
     fn flames(&self) -> f32 { if self.still { self.dt * 0.25 } else { self.dt } } }
 
 #[derive(Default)]
@@ -187,8 +190,9 @@ impl Scene {
             if m.kind == MobKind::Sentry && far < 26. {
                 let hot = m.mode != Mode::Idle;
                 let (rgb, gain) = if hot { ([255, 74, 34], 0.9) } else { ([255, 190, 84], 0.45) };
-                let mid = [x + m.v.cos() * SENTRY_RANGE * 0.5, y + m.v.sin() * SENTRY_RANGE * 0.5, g + 1.7];
-                if s.cam.sees(mid, SENTRY_RANGE * 0.56) { self.marks.push(mark(3, mid, [SENTRY_RANGE * 0.56; 2], [m.v, SENTRY_HALF, SENTRY_RANGE, 0.], rgb, gain, 1., 0)); }
+                let v = s.glide.at(What::Beam, m.id, m.v);
+                let mid = [x + v.cos() * SENTRY_RANGE * 0.5, y + v.sin() * SENTRY_RANGE * 0.5, g + 1.7];
+                if s.cam.sees(mid, SENTRY_RANGE * 0.56) { self.marks.push(mark(3, mid, [SENTRY_RANGE * 0.56; 2], [v, SENTRY_HALF, SENTRY_RANGE, 0.], rgb, gain, 1., 0)); }
             }
             self.creature(m, x, y, g, s, fx, far, out);
         }
@@ -210,7 +214,7 @@ impl Scene {
             if let (Some(n), Some(_)) = (self.near.seen.last_mut().filter(|n| n.id == id), p.holds) { let (l, k) = (&mut n.is.shine, (p.left / BARREL_HOLDS).min(1.)); l.glow *= k; l.rgb = l.rgb.map(|c| c * k); }
         }
         // A star on its way down, as hot as it will lie there.
-        if let (Some((x, y, h, t)), Some(b)) = (w.star_at(), w.star_body()) {
+        if let (Some((x, y, h, t)), Some(b)) = (s.glide.star(w), w.star_body()) {
             let turn = gem_matter::yaw(t * 9.);
             // No piece has the number 0.
             out.body(LOST, Figure::Fallen, b, s.level.ground_at(x, y), 0., 0., |parts, _| {
@@ -249,7 +253,7 @@ impl Scene {
             let (x, y) = d.center();
             let g = s.level.ground_at(x, y);
             // Up in its slot it is as far out of sight as a whole one.
-            if s.cam.sees([x, y, 1.3], 2.4) { out.body(LEAVES | l.door as u32, figure(&w.floor, d), &l.body, g, 0., 0., |parts, _| { hang(&w.floor, d, parts); }); out.trim(g + gem_core::map::DOOR_H); }
+            if s.cam.sees([x, y, 1.3], 2.4) { out.body(LEAVES | l.door as u32, figure(&w.floor, d), &l.body, g + (s.lifts(l.door) - d.open) * gem_core::tuning::building::DOOR_LIFTS, 0., 0., |parts, _| { hang(&w.floor, d, parts); }); out.trim(g + gem_core::map::DOOR_H); }
         }
         crate::roots::draw(s, w, &self.unseen, out);
         for l in &w.lost {
@@ -287,9 +291,12 @@ impl Scene {
         };
         // Six bats are not one body, and there is nobody in a Reaper's cloak.
         let (close, casts) = (far < FAR && m.kind != Bats, m.kind != Reaper);
-        if !s.cam.sees([x, y, g + m.h + 1.3], 2.6) && far > 3. {
+        // As high as it is drawn. Its body knows only how high it is at the end of the step, so the ground is moved by the rest.
+        let h = s.glide.at(What::Height, m.id, m.h);
+        let at = g + (h - m.h);
+        if !s.cam.sees([x, y, g + h + 1.3], 2.6) && far > 3. {
             // Its shadow and its light can be in the picture when it is not.
-            if close { m.stand(s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, g, casts); }
+            if close { m.stand(s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
             return;
         }
         let dead = m.mode == Mode::Dead;
@@ -302,24 +309,24 @@ impl Scene {
             for k in 0..6 {
                 let c = k as f32 * 1.047 + m.id as f32;
                 let wob = if m.v >= 1. { s.time * (3. + k as f32 * 0.4) } else { 0. };
-                let at = [x + (c * 2.3 + wob).cos() * spread, y + (c * 1.7 + wob * 1.2).sin() * spread * 0.7, g + m.h + (c * 5. + wob).sin() * 0.25];
+                let at = [x + (c * 2.3 + wob).cos() * spread, y + (c * 1.7 + wob * 1.2).sin() * spread * 0.7, g + h + (c * 5. + wob).sin() * 0.25];
                 out.put(Pose { act: a, t: (s.time + k as f32 * 0.13) / span(Figure::Bat, a).0, ..still(Figure::Bat, at, c + wob) });
             }
         } else if m.kind == Sentry {
-            out.put(Pose { glow: if m.mode == Mode::Idle { 0. } else { 0.1 }, ..still(Figure::Sentry, [x, y, g], m.v) });
-            if close { m.stand(s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, g, casts); }
+            out.put(Pose { glow: if m.mode == Mode::Idle { 0. } else { 0.1 }, ..still(Figure::Sentry, [x, y, g], s.glide.at(What::Beam, m.id, m.v)) });
+            if close { m.stand(s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
         } else if m.body.skin.is_empty() || m.body.left > 0 {
             if let Some(w) = s.world { out.wet = if m.body.damped() { 0. } else { w.tread.wet(m.id) }; }
             out.sick = m.body.ill;
-            out.body(m.id, m.figure(), &m.body, g, flash, warn, |parts, spare| { m.stand(s.alpha, parts, spare); if close { self.near.note(m.id, m.figure(), &m.body, parts, g, casts); } }); }
-        if let Some(h) = &m.shield { out.body(SHIELDS | m.id, Figure::Shield, &h.body, g, 0., 0., |parts, spare| m.stand_shield(s.alpha, parts, spare)); }
-        let up = (1. - m.h * 0.2).max(0.3) * if m.body.skin.is_empty() { 1. } else { (m.body.left as f32 / m.body.skin.len() as f32).sqrt() };
+            out.body(m.id, m.figure(), &m.body, at, flash, warn, |parts, spare| { m.stand(s.alpha, parts, spare); if close { self.near.note(m.id, m.figure(), &m.body, parts, at, casts); } }); }
+        if let Some(l) = &m.shield { out.body(SHIELDS | m.id, Figure::Shield, &l.body, at, 0., 0., |parts, spare| m.stand_shield(s.alpha, parts, spare)); }
+        let up = (1. - h * 0.2).max(0.3) * if m.body.skin.is_empty() { 1. } else { (m.body.left as f32 / m.body.skin.len() as f32).sqrt() };
         if up > 0.05 { self.shade(x, y, g, r * up * 1.2, 0.6 * up); }
         if dead { return; }
         if m.kind == Warden { fx.embers(x, y, g + 1.9, 5. * share(m.figure(), &m.body), s.dt); }
-        if let Some(k) = m.molten().filter(|k| *k > 0.1) { fx.embers(x, y, g + m.h + 1.3, 3. * k, s.dt); }
-        if m.kind == Harrier && matches!(m.mode, Mode::Windup | Mode::Attack) {
-            let k = if m.mode == Mode::Windup { (m.t / 1.5).min(1.) } else { 1. };
+        if let Some(k) = m.molten().filter(|k| *k > 0.1) { fx.embers(x, y, g + h + 1.3, 3. * k, s.dt); }
+        if let Some(k) = dive(m) {
+            let k = s.glide.at(What::Dive, m.id, k);
             self.marks.push(ground(9, m.tx, m.ty, g + 0.03, 1.1, [1.1 - 0.5 * k, 0.05, 1., 0.], [255, 80, 50], 1.3, 0.4 + 0.5 * k));
         }
     }
@@ -356,7 +363,7 @@ impl Scene {
             if b.down { self.marks.push(ground(9, x, y, z + 0.03, 0.24, [0.09, 0.13, 1., 0.], [255, 244, 206], 2.6, (0.35 + b.much).min(1.))); }
             self.marks.push(mark(6, [x, y, z + 0.08], [0.45, 0.45], [0.45, 0.45, 0., 0.], [255, 226, 160], 1.8, b.much.min(1.), 0));
         }
-        if let Some((x, y, h, _)) = w.star_at() { self.glow(s, [x, y, h + s.level.ground_at(x, y)], 14., [3., 2.2, 1.4], 0.6); }
+        if let Some((x, y, h, _)) = s.glide.star(w) { self.glow(s, [x, y, h + s.level.ground_at(x, y)], 14., [3., 2.2, 1.4], 0.6); }
         let k = w.player.blade_heat(w.time);
         if k > 0.1 && w.player.blade_lit_until <= w.time { self.on_hands([0.2, 0.7, 0.4], [0.3 * k, 0.08 * k, 0.02 * k]); }
     }
@@ -407,13 +414,14 @@ impl Scene {
             let (x, y) = d.center();
             if (x - ex).hypot(y - ey) > s.cam.reach() { continue; }
             let own = s.world.is_some_and(|w| w.building.leaves.iter().any(|l| l.door == i));
-            let key = 1 | (own as u64) << 5 | (d.broken as u64) << 6 | ((d.open <= 0.) as u64) << 1 | ((d.open >= 1.) as u64) << 2 | (d.barred as u64) << 3 | ((d.grate_until > s.time) as u64) << 4 | (i as u64) << 8;
+            let up = s.lifts(i);
+            let key = 1 | (own as u64) << 5 | (d.broken as u64) << 6 | ((up <= 0.) as u64) << 1 | ((up >= 1.) as u64) << 2 | (d.barred as u64) << 3 | ((d.grate_until > s.time) as u64) << 4 | (i as u64) << 8;
             let (g, face) = (s.level.ground_at(x, y), if d.across { 0. } else { FRAC_PI_2 });
             let at = |k: f32| if d.across { [x + k, y, g] } else { [x, y + k, g] };
             out.room(f.rooms.len() + i, key, unseen[d.room] < 0.6 || unseen[d.other] < 0.6, |to| {
                 to.push(still(Figure::Frame, at(0.5), face));
                 to.push(still(Figure::Frame, at(-0.5), face + PI));
-                if (d.open <= 0. || d.open >= 1.) && !d.broken && !own { to.push(lifted(figure(f, d), at(0.), face, d.open.clamp(0., 1.))); }
+                if (up <= 0. || up >= 1.) && !d.broken && !own { to.push(lifted(figure(f, d), at(0.), face, up.clamp(0., 1.))); }
                 if d.barred { to.push(still(Figure::Bars, at(0.2), face)); }
                 if d.grate_until > s.time { to.push(still(Figure::Grate, at(-0.2), face)); }
             });
@@ -622,7 +630,8 @@ impl Scene {
             if dx.hypot(dy) > s.cam.reach() || dx.hypot(dy) > 3. && !s.cam.sees([x, y, 1.3], 2.4) { continue; }
             let g = s.level.ground_at(x, y);
             if d.kind != DoorKind::Crack {
-                if d.open > 0. && d.open < 1. && s.world.is_none_or(|w| w.building.leaves.iter().all(|l| l.door != i)) { out.put(lifted(figure(f, d), [x, y, g], if d.across { 0. } else { FRAC_PI_2 }, d.open)); }
+                let up = s.lifts(i);
+                if up > 0. && up < 1. && s.world.is_none_or(|w| w.building.leaves.iter().all(|l| l.door != i)) { out.put(lifted(figure(f, d), [x, y, g], if d.across { 0. } else { FRAC_PI_2 }, up)); }
                 continue;
             }
             // The side of the wall the eye is on, and the way that side faces.

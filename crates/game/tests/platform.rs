@@ -62,7 +62,7 @@ fn whoever_was_invited_starts_the_game_with_it() {
 #[test]
 fn only_somebody_playing_reaches_an_account() {
     let real = |s: &str| for_real(&s.split(' ').map(String::from).collect::<Vec<_>>(), false);
-    for no in ["--autoplay 20 --seed 7", "--lab", "--lab-room smithy", "--lab-scene x", "--inspect"] { assert!(!real(no), "{no}"); }
+    for no in ["--autoplay 20 --seed 7", "--lab", "--lab-room smithy", "--lab-scene x", "--inspect", "--measure 30 --trace frames.txt"] { assert!(!real(no), "{no}"); }
     for yes in ["", "+connect_lobby 5", "--join 10.0.0.2:7000", "--yard"] { assert!(real(yes), "{yes}"); }
     assert!(!for_real(&[], true), "a folder of a test's own");
 }

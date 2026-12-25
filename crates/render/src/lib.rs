@@ -17,6 +17,7 @@ mod flame;
 #[cfg(feature = "look")]
 pub mod fresh;
 mod fx;
+mod glide;
 mod gpu;
 mod grains;
 mod grass;
@@ -88,7 +89,8 @@ pub struct Renderer {
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// Milliseconds a picture stood waiting for the window to take it: of the last one, and as it goes along. No work of ours.
     stood: f32, stood_ms: f32, /// What the inspector has bodies and pools coloured by.
-    pub lens: Lens, /// Which of `STEPS` the scene is drawn at, and who chooses while the player does not.
+    pub lens: Lens, /// What the rules move by steps, between two of them.
+    glide: glide::Glide, /// Which of `STEPS` the scene is drawn at, and who chooses while the player does not.
     step: usize, /// Pixels of the window to one of the scene's, all that may be chosen from (`quality::ways`) and what they were made for, and
     /// what was found the last time, until it is known among which it is.
     dot: u32, ways: Vec<Way>, made_for: (u32, u32, u32), kept: Option<(u32, usize, f32)>, /// Whether the screen is one that is held in the hand.
@@ -167,7 +169,7 @@ impl Renderer {
         let mut r = Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), crowns: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), roofs: Default::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., drift: (0., 0.), title: None, on_title: false,
-            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
+            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), glide: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
         };
         r.level.pages.most = if r.gpu.device.limits().max_texture_dimension_2d >= 4096 { pages::TALL } else { pages::MOST };
@@ -382,6 +384,7 @@ impl Renderer {
         self.cam.far = if floor.is_land() { sky::FAR_ABOVE } else { FAR };
         if settings.shake { self.cam.shake(self.fx.trauma * self.fx.trauma, self.time); }
 
+        self.glide.follow(world, alpha);
         let time = world.map_or(self.time, |w| w.time + alpha * gem_core::tuning::DT);
         let eye = self.cam.eye;
         let at = floor.idx(eye[0], eye[1]);
@@ -402,7 +405,7 @@ impl Renderer {
         let mut day = up.unwrap_or_default();
         let omens = world.filter(|_| up.is_some()).map_or([0.; 4], |w| sky::omens(&w.sky));
         day.redden(omens[0]);
-        self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
+        self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
         if let Some(w) = world { pools::wakes(w, &mut self.scene.marks); }
         if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
         self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_over(x, y)));
@@ -467,7 +470,7 @@ impl Renderer {
             under: self.scene.under,
             wind, fall, soak, warmth, gas: [self.haze.others as u8 as f32, (self.pools.lies || fall[3] > 0. || soak[0] > 0.) as u8 as f32, self.targets.sizes.air as f32, (self.step + 1 == STEPS.len()) as u8 as f32],
             clouds: [self.drift.0, self.drift.1, world.map_or(0., |w| w.clouds.shed), self.scale as f32 / self.dot as f32],
-            fair: day.tints, ill: day.tints, omens, falls: world.map_or([[0.; 4]; 8], |w| sky::falls(w, eye, |x, y| self.level.ground_at(x, y))),
+            fair: day.tints, ill: day.tints, omens, falls: world.map_or([[0.; 4]; 8], |w| sky::falls(w, self.glide.star(w), eye, |x, y| self.level.ground_at(x, y))),
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;
@@ -680,6 +683,9 @@ impl Renderer {
 
     /// Stops every pour at this share of its way, for pictures and for timing; None lets them run.
     pub fn hold(&mut self, share: Option<f32>) { self.ether.hold = share; }
+
+    /// Stays until the graphics card has finished all it was given.
+    pub fn card_done(&self) { let _ = self.gpu.device.poll(PollType::wait_indefinitely()); }
 
     /// The last frame as RGBA, when there is no window. Waits for the graphics card.
     pub fn read_pixels(&mut self) -> (u32, u32, Vec<u8>) {

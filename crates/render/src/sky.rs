@@ -25,12 +25,12 @@ fn ramp(a: f32, b: f32, v: f32) -> f32 { let k = ((v - a) / (b - a)).clamp(0., 1
 
 /// The lights that fall, as the shader has them: where from and how bright, where to and how far on. One that comes down is
 /// below 0, and its tail ends where the thing itself is seen from here.
-pub fn falls(w: &gem_core::World, eye: V3, ground: impl Fn(f32, f32) -> f32) -> [[f32; 4]; 8] {
+pub fn falls(w: &gem_core::World, star: Option<(f32, f32, f32, f32)>, eye: V3, ground: impl Fn(f32, f32) -> f32) -> [[f32; 4]; 8] {
     let mut out = [[0.; 4]; 8];
     for (k, l) in w.falling().iter().take(4).enumerate() {
         let (mut to, mut t, mut bright) = (l.to, l.t, l.bright);
         if l.real {
-            let Some((x, y, h, _)) = w.star_at() else { continue };
+            let Some((x, y, h, _)) = star else { continue };
             let d = [x - eye[0], y - eye[1], h + ground(x, y) - eye[2]];
             let far = d[0].hypot(d[1]).hypot(d[2]).max(0.1);
             (to, t, bright) = ((d[0] / far, d[1] / far, d[2] / far), 1., -bright);

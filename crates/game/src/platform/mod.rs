@@ -119,7 +119,7 @@ pub trait Platform {
 /// Whether this is somebody playing. What a bot does, what is tried in the lab and what lies in a folder of a test's own is nobody's
 /// deed, and must not reach an account.
 pub fn for_real(args: &[String], own_folder: bool) -> bool {
-    !own_folder && !args.iter().any(|a| a.strip_prefix("--").is_some_and(|a| a == "autoplay" || a == "inspect" || a.starts_with("lab")))
+    !own_folder && !args.iter().any(|a| a.strip_prefix("--").is_some_and(|a| a == "autoplay" || a == "measure" || a == "inspect" || a.starts_with("lab")))
 }
 /// Starts the shop's program if there is one to start, and this is somebody playing. `asked` are the arguments of this program.
 pub fn start(args: &[String]) -> Box<dyn Platform> {
