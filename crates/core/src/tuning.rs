@@ -3447,9 +3447,6 @@ pub mod tumble {
     pub const TIRES: f32 = 8.;
     /// For whoever is no taller than this, in tiles. It goes up by the root of how much taller somebody is.
     pub const A_HEAD: f32 = 1.65;
-    /// A trunk is upright, on either end, if it points so far up; then it is tipped over, radians a second squared.
-    pub const UPRIGHT: f32 = 0.6;
-    pub const TIPS: f32 = 60.;
     /// How long it lies as it fell before it is grains, in seconds; and how long at the least, before the player's light has it.
     pub const BODY_LIES: f32 = 8.;
     pub const SEEN: f32 = 1.2;
