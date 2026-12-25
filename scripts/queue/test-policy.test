@@ -189,6 +189,7 @@ class Policy(unittest.TestCase):
         how = self.queue()
         run = ['bash', str(self.root / 'heavy'), 'cargo', 'test', '-p', 'gem_core', '--lib']
         how['env'].pop('LANE')
+        self.hold('.small3')
         slow, quick = [{**how, 'env': {**how['env'], 'LANE': lane, **more}} for lane, more in [('long', dict(SLOW='1')), ('short', {})]]
         self.hold('.light1')
         with subprocess.Popen(run, **slow) as child:
@@ -208,6 +209,20 @@ class Policy(unittest.TestCase):
         out = subprocess.run(['bash', str(self.root / 'heavy'), 'cargo', 'test', '-p', 'gem_core', '--lib'], timeout=20, **how)
         self.assertEqual(out.returncode, 124)
         self.assertIn('That is no pass', out.stderr)
+
+    def test_short_tests_borrow_an_empty_building_place(self):
+        how = self.queue()
+        how['env']['LANE'] = 'team'
+        run = ['bash', str(self.root / 'heavy'), 'cargo', 'test', '-p', 'gem_core', '--lib']
+        self.hold('.light1', '.light2')
+        self.assertEqual(subprocess.run(run, timeout=20, **how).returncode, 0)
+        self.hold('.cdoor')
+        with subprocess.Popen(['bash', '-c', 'exec "$@"', '-', *run], **how) as child:
+            try:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    child.wait(timeout=6)
+            finally:
+                child.kill()
 
 
 if __name__ == '__main__':

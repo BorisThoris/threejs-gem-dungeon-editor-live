@@ -71,6 +71,10 @@ hold() { local kind=$1 n=$2 all=$2 k r queued=$SECONDS; shift 2
   if [ "$kind" = light ] && [ -z "$FIRST" ]; then local d=l; [ -n "$SLOW" ] && [ "${LANE:-merge}" != merge ] && d=long n=1; exec 6>"$D/.${d}door"; flock 6; fi
   while :; do
     if roomy && { [ -n "$FIRST" ] || [ "$kind" != slot ] || flock -n "$D/.first" true; }; then
+      # Short tests borrow the third building place while nobody wants to build: the sum of all places stays as it is.
+      if [ "$kind" = light ] && [ "$n" = 2 ] && [ -z "$FIRST" ] && flock -n "$D/.sdoor" true && flock -n "$D/.cdoor" true; then
+        exec 9>"$D/.small3"; if flock -n 9; then exec 6>&-; run_timed "$@"; r=$?; exec 9>&-; return $r; fi
+      fi
       for k in $(seq "$n"); do [ "$kind$k" = slot4 ] && [ -z "$FIRST" ] && [ "$(cut -d. -f1 /proc/loadavg)" -ge 36 ] && continue; exec 9>"$D/.$kind$k"; if flock -n 9; then exec 8>&- 7>&- 6>&-; run_timed "$@"; r=$?; exec 9>&-; return $r; fi; done
     fi; nap
   done; }
