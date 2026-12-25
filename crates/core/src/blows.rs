@@ -2,6 +2,8 @@
 //! meets iron that is worn: an edge pays for every grain of it (`World::carve`), a point looks for the way round it, and weight
 //! goes through it into whatever is underneath. Only a blow that says what it is (`sim.force`) is asked.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::data::Weapon;
 use crate::ether::{Cut, Skin, whim};
 use crate::state::*;
@@ -65,17 +67,17 @@ pub(crate) fn aims(f: Option<Force>, cut: Cut, heart: V, straps: bool, slots: &[
     let reach = SEEKS * f.point;
     let deep = (heart - eye).dot(dir);
     // Straight on, and then round about it, near before far.
-    let ways: [(f32, f32); 17] = std::array::from_fn(|i| if i == 0 { (0., 0.) } else { let (r, a) = (if i < 9 { 0.5 } else { 1. } * reach, i as f32 * std::f32::consts::FRAC_PI_4); (a.cos() * r, a.sin() * r) });
+    let ways: [(f32, f32); 17] = std::array::from_fn(|i| if i == 0 { (0., 0.) } else { let (r, a) = (if i < 9 { 0.5 } else { 1. } * reach, i as f32 * std::f32::consts::FRAC_PI_4); (a.cosine() * r, a.sine() * r) });
     let mut met = [(0u32, 0u32); 17];
     for (i, s) in slots.iter().enumerate().filter(|(i, _)| skin[*i].held) {
         let d = spots[i] - eye;
         let (a, b) = (d.dot(u), d.dot(v));
-        if a.abs().max(b.abs()) > reach + HEAD { continue; }
+        if a.abs().larger(b.abs()) > reach + HEAD { continue; }
         let iron = plate(s, &skin[i]);
         if iron && d.dot(dir) > deep || !iron && (s.worn || matches!(s.zone, Zone::Held | Zone::Loose)) { continue; }
-        for (w, m) in ways.iter().zip(&mut met) { if (a - w.0).powi(2) + (b - w.1).powi(2) < HEAD * HEAD { if iron { m.0 += 1; } else { m.1 += 1; } } }
+        for (w, m) in ways.iter().zip(&mut met) { if (a - w.0).raised(2) + (b - w.1).raised(2) < HEAD * HEAD { if iron { m.0 += 1; } else { m.1 += 1; } } }
     }
-    let best = (0..17).filter(|i| met[*i].1 > 0).min_by_key(|i| (met[*i].0.max(GAP), *i));
+    let best = (0..17).filter(|i| met[*i].1 > 0).min_by_key(|i| (met[*i].0.larger(GAP), *i));
     match best {
         Some(i) if met[i].0 <= GAP => (Cut::Ball { eye: eye + u * ways[i].0 + v * ways[i].1, dir }, Thrust::Gap),
         _ if met[0].0 > 0 && !straps => (cut, Thrust::Square),
@@ -88,9 +90,9 @@ pub(crate) fn shies(t: Thrust, s: &Slot, k: &Skin, off: f32) -> f32 { if t == Th
 /// and a point pays for having missed the gaps. `keen` is in `hard` already. What was quenched goes for the same as ever.
 pub(crate) fn costs(f: Option<Force>, t: Thrust, s: &Slot, k: &Skin, keen: f32, hard: f32, left: f32) -> f32 {
     let Some(f) = f.filter(|_| plate(s, k) && k.frail == 0) else { return hard };
-    let sharp = ((f.edge + f.point) / keen / CUTS_FROM).min(1.);
+    let sharp = ((f.edge + f.point) / keen / CUTS_FROM).smaller(1.);
     let hard = if t == Thrust::Square { hard * (1. + (SQUARE - 1.) * f.point / (f.edge + f.point)) } else { hard };
-    if sharp < 1. { (hard / sharp.max(0.01)).min(left.max(1.)) } else { hard }
+    if sharp < 1. { (hard / sharp.larger(0.01)).smaller(left.larger(1.)) } else { hard }
 }
 /// Iron stopped `share` of it, and the weight of that goes on. What is soft under there takes some up, and what is brittle
 /// breaks: those places go in `broke`, out of `rest`, which the blow has not struck. Says how much arrived, and where.
@@ -99,9 +101,9 @@ pub(crate) fn under(f: Option<Force>, share: f32, (cut, push): (Cut, (f32, f32))
     let Some(f) = f else { return (0., V::default()) };
     // Where it met the iron: the first of it along the way.
     let (eye, line, flat) = match cut { Cut::Ball { eye, dir } => (eye, dir, None), Cut::Blade { eye, normal } => (eye, V(push.0, push.1, 0.), Some(normal)), Cut::None => return (0., V::default()) };
-    let far = |i: usize| { let d = spots[i] - eye; let k = d.dot(line); let off = match flat { Some(n) => d.dot(n).abs(), None => (d.dot(d) - k * k).max(0.).sqrt() }; (off - 0.05).max(0.) * 100. + d.dot(d) };
-    let Some(place) = (0..slots.len()).filter(|i| plate(&slots[*i], &skin[*i])).min_by(|a, b| far(*a).total_cmp(&far(*b))).map(|i| spots[i]) else { return (0., V::default()) };
-    let heft = share * (f.blunt * f.weight.min(HEAVIEST)).min(1.);
+    let far = |i: usize| { let d = spots[i] - eye; let k = d.dot(line); let off = match flat { Some(n) => d.dot(n).abs(), None => (d.dot(d) - k * k).larger(0.).sqrt() }; (off - 0.05).larger(0.) * 100. + d.dot(d) };
+    let Some(place) = (0..slots.len()).filter(|i| plate(&slots[*i], &skin[*i])).min_by(|a, b| far(*a).against(&far(*b))).map(|i| spots[i]) else { return (0., V::default()) };
+    let heft = share * (f.blunt * f.weight.smaller(HEAVIEST)).smaller(1.);
     if heft <= 0. { return (0., place); }
     let mut pads = 0.;
     for r in rest {
@@ -112,7 +114,7 @@ pub(crate) fn under(f: Option<Force>, share: f32, (cut, push): (Cut, (f32, f32))
         if s.worn && d < PADS_ROUND * PADS_ROUND { pads += soaks(k.stuff); }
         if (brittle(k.stuff) && !s.worn || k.frail > 0) && s.zone != Zone::Held { broke.push(i as u32); }
     }
-    let felt = heft * (1. - PAD_TAKES * (pads / PAD_FULL).min(1.));
+    let felt = heft * (1. - PAD_TAKES * (pads / PAD_FULL).smaller(1.));
     // Not the same ones each time, or the second blow would find nothing.
     broke.retain(|i| whim(*i as usize ^ (salt as usize) << 9) < BREAKS * felt);
     (felt, place)
@@ -183,7 +185,7 @@ mod tests {
             let at: Vec<V> = p.slots.iter().map(|s| pose[s.part as usize].put(s.at)).collect();
             let (sum, n) = p.slots.iter().zip(&at).filter(|(s, _)| s.zone == Zone::Heart).fold((V::default(), 0.), |a, (_, v)| (a.0 + *v, a.1 + 1.));
             let chest = sum * (1. / n);
-            if bared { for (i, s) in p.slots.iter().enumerate() { let d = at[i] - chest; if s.worn && d.1 > 0. && d.0.hypot(d.2) < 0.2 { m.body.drop(s, i); } } }
+            if bared { for (i, s) in p.slots.iter().enumerate() { let d = at[i] - chest; if s.worn && d.1 > 0. && d.0.hypotenuse(d.2) < 0.2 { m.body.drop(s, i); } } }
             w.events.clear();
             w.sim.force = Some(Force::POINT);
             w.wound(&mut m, 2, -FRAC_PI_2, 0., Cut::Ball { eye: V(chest.0, chest.1 + 1.2, chest.2), dir: V(0., -1., 0.) });

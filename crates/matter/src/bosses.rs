@@ -1,5 +1,6 @@
 //! Iron and shroud: the Keeper on the stair, the Reaper, the Crown Warden.
 
+use crate::same::Same;
 use crate::foes::{HOT, SHADE, still};
 use crate::palette::*;
 use crate::rig::*;
@@ -45,9 +46,9 @@ pub fn keeper(m: &mut Model, act: Act, t: f32) {
 
 pub fn reaper(m: &mut Model, act: Act, t: f32) {
     let b = Body { size: 1.12, hip: 0.44, torso: 0.40, neck: 0.30, hips: 0.1, shoulders: 0.27, arm: 0.34, stoop: 0.22 };
-    let (bob, c) = (t * TAU).sin_cos();
+    let (bob, c) = (t * TAU).sine_cosine();
     let p = if act == Act::Attack { let mut q = delver(act, t); q.root.2 += 0.10; q } else {
-        Pose { root: v(0., 0., 0.06 + 0.03 * bob), hand: [v(0.24, 0.02, -0.14), v(0.16, 0.16, -0.20)], aim: v(0.12, 0.35, 0.92), edge: v(0.9, -0.3, 0.), sway: (-0.16 + 0.04 * (t * TAU + 1.).cos(), 0.05 * c), ..still(t) }
+        Pose { root: v(0., 0., 0.06 + 0.03 * bob), hand: [v(0.24, 0.02, -0.14), v(0.16, 0.16, -0.20)], aim: v(0.12, 0.35, 0.92), edge: v(0.9, -0.3, 0.), sway: (-0.16 + 0.04 * (t * TAU + 1.).cosine(), 0.05 * c), ..still(t) }
     };
     let j = b.joints(&p);
     let shroud = mt(LINEN, -2.1);
@@ -77,7 +78,7 @@ struct Reign { lean: f32, tilt: f32, turn: f32, arms: [f32; 2], wide: f32, reach
 /// A fire in a cage, plates on straps over the cage, and all of it grown out of a broken pillar. What it wears comes off in
 /// five pieces: each shoulder with the arm that hangs from it, the breast, the back, and the crown.
 pub fn crown(m: &mut Model, act: Act, t: f32) {
-    let s = (t * TAU).sin();
+    let s = (t * TAU).sine();
     let k = sway(t);
     let rest = Reign { lean: 0.03 + 0.03 * s, tilt: 0.02 * s, turn: 0., arms: [0.10 + 0.03 * s; 2], wide: 0., reach: 0., heat: 0.9, fall: 0. };
     // Every blow lands at half: drawn back until then, and spent after.
@@ -97,10 +98,10 @@ pub fn crown(m: &mut Model, act: Act, t: f32) {
     let warm = |up: f32| if lit { mat(FIRE).up(up - (1. - r.heat) * 1.6).glow(r.heat) } else { mt(BLACK, 1.) };
     // The pillar he grew out of: a broken drum, and roots of iron over it.
     m.on(Zone::LegL).put(stone, Shape::Cyl(0.74, 0.16, 0.05), v(0., 0., 0.16)).join(0.06, stone.up(0.3), Shape::Cyl(0.58, 0.30, 0.06), v(0., 0., 0.50));
-    for i in 0..9 { let (q, c) = (i as f32 * 0.698).sin_cos(); m.cut(stone.up(-1.4), Shape::Cyl(0.055, 0.5, 0.), v(c * 0.60, q * 0.60, 0.62)); }
+    for i in 0..9 { let (q, c) = (i as f32 * 0.698).sine_cosine(); m.cut(stone.up(-1.4), Shape::Cyl(0.055, 0.5, 0.), v(c * 0.60, q * 0.60, 0.62)); }
     m.on(Zone::LegR);
     for i in 0..7 {
-        let (q, c) = (i as f32 * 0.9 + 0.3).sin_cos();
+        let (q, c) = (i as f32 * 0.9 + 0.3).sine_cosine();
         let (a, b) = (v(c * 0.74, q * 0.74, 0.42), iron.up(-0.7));
         m.limb(b, v(c * 0.40, q * 0.40, 0.98), a, 0.12, 0.075).join_limb(0.05, b, a, v(c * 1.08, q * 1.08, 0.03), 0.075, 0.03);
     }
@@ -154,7 +155,7 @@ pub fn crown(m: &mut Model, act: Act, t: f32) {
                 for y in [-0.10, 0.10] { m.limb(iron.up(0.1), v(0.27, y, -0.02), v(0.25, y * 1.1, -0.26), 0.05, 0.02); }
                 if r.heat > 0.2 { for y in [-0.10, 0.10] { m.dot(v(0.29, y, 0.03), FWD, HOT, 1.).dot(v(0.29, y * 1.5, 0.04), FWD, 0xffe38a, 1.); } }
                 m.put(BRASS, Shape::Cyl(0.325, 0.065, 0.02), v(0., 0., 0.22)).cut(SHADE, Shape::Cyl(0.27, 0.2, 0.), v(0., 0., 0.30));
-                for k in 0..7 { let (q, c) = (k as f32 * TAU / 7.).sin_cos(); m.limb(BRASS.up(0.2), v(c * 0.30, q * 0.30, 0.25), v(c * 0.38, q * 0.38, if k % 2 == 0 { 0.64 } else { 0.50 }), 0.06, 0.012); }
+                for k in 0..7 { let (q, c) = (k as f32 * TAU / 7.).sine_cosine(); m.limb(BRASS.up(0.2), v(c * 0.30, q * 0.30, 0.25), v(c * 0.38, q * 0.38, if k % 2 == 0 { 0.64 } else { 0.50 }), 0.06, 0.012); }
                 m.dot(v(0.335, 0., 0.22), FWD, 0xe07148, 0.);
             });
         });

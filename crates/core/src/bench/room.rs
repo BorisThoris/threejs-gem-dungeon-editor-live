@@ -1,6 +1,7 @@
 //! A room, furnished line by line, seen as the dungeon would really have it, and kept as a sheet that the game reads. The
 //! sheet's own text is all there is to it: a page adds a line to it, or takes one away.
 
+use gem_matter::same::Alike;
 use super::{Done, Leaf, turn};
 use crate::kept::BIOMES;
 use crate::made::Made;
@@ -76,16 +77,16 @@ impl Leaf for Room {
             0 => v.extend([("what", format!("{:?}", THINGS[self.thing])), ("many", MANY[self.many].into()), place(), near(), ("tiles", FAR[self.far].into())]),
             1 => v.extend([("what", lies()[self.stuff].row().name.into()), ("much", MUCH[self.much].into()), place(), near(), ("tiles", FAR[self.far].into())]),
             2 => v.push(near()),
-            3 => { let n = lines(text).len(); v.push(("line", format!("{} of {n}", self.line.min(n - 1) + 1))); }
+            3 => { let n = lines(text).len(); v.push(("line", format!("{} of {n}", self.line.smaller(n - 1) + 1))); }
             4 => v.extend([("which", ["at home in", "rare"][self.fact].into()), ("is", said(text, ["suits", "rare"][self.fact]).unwrap_or(["nowhere", "0"][self.fact]).into())]),
-            _ => { v.push(("deed", DEEDS[self.deed].into())); if self.deed == 2 { v.push(("this", kept()[self.from.min(kept().len() - 1)].name().into())); } }
+            _ => { v.push(("deed", DEEDS[self.deed].into())); if self.deed == 2 { v.push(("this", kept()[self.from.smaller(kept().len() - 1)].name().into())); } }
         }
         v
     }
     fn text(&self, w: &World) -> Vec<String> {
         if !self.said.is_empty() { return vec![self.said.clone()]; }
         let l = lines(w.plan_text());
-        if self.tab == 3 { return vec![l[self.line.min(l.len() - 1)].1.into()]; }
+        if self.tab == 3 { return vec![l[self.line.smaller(l.len() - 1)].1.into()]; }
         l[l.len().saturating_sub(3)..].iter().map(|l| l.1.to_string()).collect()
     }
     fn does(&self) -> &'static str { match self.tab { 0..=2 => "write it", 3 => "take it out", 4 => "", _ => "do it" } }
@@ -121,12 +122,12 @@ impl Leaf for Room {
         let text = w.plan_text().to_string();
         match self.tab {
             0..=2 => match self.step(&text) { Ok(l) => self.change(w, format!("{}\n{l}\n", text.trim_end())), Err(e) => Done::Say(e.into()) },
-            3 => { let l = lines(&text); let (gone, _) = l[self.line.min(l.len() - 1)]; self.change(w, text.lines().enumerate().filter(|l| l.0 != gone).map(|l| format!("{}\n", l.1)).collect()) }
+            3 => { let l = lines(&text); let (gone, _) = l[self.line.smaller(l.len() - 1)]; self.change(w, text.lines().enumerate().filter(|l| l.0 != gone).map(|l| format!("{}\n", l.1)).collect()) }
             4 => Done::Nothing,
             _ => match DEEDS[self.deed] {
                 "go there" => match w.lab_fits(w.floor.seed) { Ok(()) => Done::Go(Place::Made(Made::Draft)), Err(e) => { self.said = e.clone(); Done::Say(e) } },
                 "undo" => { let Some(t) = self.was.pop() else { return Done::Say("There is nothing to take back".into()) }; self.said.clear(); match w.lab_plan(&t) { Ok(()) => Done::Nothing, Err(e) => Done::Say(e) } }
-                "begin with" => { let m = kept()[self.from.min(kept().len() - 1)]; let t = if m == Made::Draft { plans::DRAFT.into() } else { plans::of(m).expect("it is a sheet").text.clone() }; self.change(w, t) }
+                "begin with" => { let m = kept()[self.from.smaller(kept().len() - 1)]; let t = if m == Made::Draft { plans::DRAFT.into() } else { plans::of(m).expect("it is a sheet").text.clone() }; self.change(w, t) }
                 _ => Done::Write("crates/core/rooms/draft.txt".into(), text),
             },
         }

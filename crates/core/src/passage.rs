@@ -5,6 +5,7 @@
 //! left, both go on the slate (`Player::owed`): the next door asks for it on top of its own, the alarm goes down ahead of
 //! whoever owes, and at the end it comes off the haul. Whoever can still pay is told so, and how much there is left.
 
+use gem_matter::same::Alike;
 use crate::data::Item;
 use crate::map::*;
 use crate::state::*;
@@ -121,7 +122,7 @@ impl World {
     /// The toll, or as much of it as there is.
     pub(crate) fn door_takes(&mut self) {
         let p = &mut self.player;
-        let pays = self.toll.min(p.gems);
+        let pays = self.toll.smaller(p.gems);
         p.gems -= pays;
         p.owed = self.toll - pays;
     }
@@ -131,13 +132,13 @@ impl World {
         let owed = self.player.owed;
         if owed == 0 || self.floor.toll == 0 { return; }
         self.toll += owed;
-        self.alarm = (self.alarm + owed as f32 * OWED_ROUSES).min(crate::tuning::ALARM_MAX);
+        self.alarm = (self.alarm + owed as f32 * OWED_ROUSES).smaller(crate::tuning::ALARM_MAX);
         self.say(format!("What you owe came down ahead of you. The door here asks {} gems.", self.toll));
     }
     /// Out in the light, it is paid.
     pub(crate) fn slate_settles(&mut self) {
         let p = &mut self.player;
-        let pays = p.owed.min(p.gems);
+        let pays = p.owed.smaller(p.gems);
         (p.gems, p.owed) = (p.gems - pays, p.owed - pays);
     }
 
@@ -153,7 +154,7 @@ impl World {
     }
     pub(crate) fn powder_sold(&mut self) {
         if self.satchel_full() { return; }
-        let pays = BOMB_PRICE.min(self.player.gems);
+        let pays = BOMB_PRICE.smaller(self.player.gems);
         let owes = BOMB_PRICE - pays;
         if let Some(i) = self.bomb_stand() { self.floor.things[i].on = true; }
         self.spend(pays);

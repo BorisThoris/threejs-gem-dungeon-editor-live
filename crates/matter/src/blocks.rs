@@ -6,6 +6,7 @@
 //! Whole numbers only, in quarters of a grain, for the rules ask here too and have to hear the same on every machine. What it says of a
 //! grain it says of those inside as well: whoever cuts one finds the same rings and beds go on.
 
+use crate::same::Alike;
 use crate::Stuff;
 
 /// Quarters to a grain, in which all measures are.
@@ -51,10 +52,10 @@ impl Sort {
         let own = hash(at[0], at[1], at[2], seed ^ (self as u32) << 27);
         let (row, die) = (self.row(), |k: i32, n: i32| die(own, k, n));
         // Never as it is written: a little more or a little less.
-        let off = |k: usize| 1 + die(k as i32, if room.is_some() { row.strays[k].min(SNUG) } else { row.strays[k] });
-        let size = [0, 1, 2].map(|k| match room { Some(r) => (r[k] - row.joint - off(k) + 1).max(PART.min(r[k])), None => if die(3 + k as i32, 2) == 0 { row.size[k] + off(k) } else { row.size[k] - off(k) } });
+        let off = |k: usize| 1 + die(k as i32, if room.is_some() { row.strays[k].smaller(SNUG) } else { row.strays[k] });
+        let size = [0, 1, 2].map(|k| match room { Some(r) => (r[k] - row.joint - off(k) + 1).larger(PART.smaller(r[k])), None => if die(3 + k as i32, 2) == 0 { row.size[k] + off(k) } else { row.size[k] - off(k) } });
         // As much off a small one as looks right on it.
-        let most = row.corner.min(size[0].min(size[1]) / 3);
+        let most = row.corner.smaller(size[0].smaller(size[1]) / 3);
         One { sort: self, own, size, lean: [6, 7].map(|k| die(k, 2 * row.leans + 1) - row.leans), corners: [0, 1, 2, 3].map(|c| die(8 + c, most + 1)), edge: die(12, row.edge + 1) }
     }
 }
@@ -72,16 +73,16 @@ impl One {
         let (lo, hi) = match self.sort.row().form {
             Form::Square => {
                 let (l, r, n, s) = (x, w - x, y, d - y);
-                let near = l.min(r).min(n).min(s);
+                let near = l.smaller(r).smaller(n).smaller(s);
                 if near <= 0 { return None; }
                 // A corner goes slanting down, and an edge is a little round.
-                let off = self.corners[(l > r) as usize + 2 * (n > s) as usize] - l.min(r) - n.min(s) + PART;
+                let off = self.corners[(l > r) as usize + 2 * (n > s) as usize] - l.smaller(r) - n.smaller(s) + PART;
                 (0, h + tilt - off.max(0) * 2 - (self.edge - near + 1).max(0))
             }
             Form::Round => {
                 // Not quite a circle: long one way, and which way that is, is its own.
                 let (a, b) = (2 * x - w, 2 * y - d);
-                let (long, half) = (a * a + b * b, w.min(d));
+                let (long, half) = (a * a + b * b, w.smaller(d));
                 let bent = ((self.die(20, 5) - 2) * (a * a - b * b) + (self.die(21, 5) - 2) * 2 * a * b) / long.max(1);
                 let rim = half - bent.abs() - long.isqrt();
                 if rim <= 0 { return None; }
@@ -95,7 +96,7 @@ impl One {
                 let mut up = left.isqrt();
                 for k in 0..FACETS {
                     let (p, q) = (self.die(30 + 3 * k, 257) - 128, self.die(31 + 3 * k, 257) - 128);
-                    up = up.min(200 + self.die(32 + 3 * k, 90) - (p * a + q * b) / 256);
+                    up = up.smaller(200 + self.die(32 + 3 * k, 90) - (p * a + q * b) / 256);
                 }
                 if up <= 0 { return None; }
                 (h / 3 - up * h / 3 / 256, h / 3 + up * (h - h / 3) / 256)
@@ -111,7 +112,7 @@ impl One {
             Stuff::Wood => self.rings(p),
             Stuff::Brick => {
                 // Pale where the fire got at it, dark within, and full of grit.
-                let deep = (0..3).map(|k| (p[k] * PART).min(self.size[k] - p[k] * PART)).min().unwrap_or(0) / PART;
+                let deep = (0..3).map(|k| (p[k] * PART).smaller(self.size[k] - p[k] * PART)).min().unwrap_or(0) / PART;
                 self.die(40, 7) - 3 - deep.min(2) + (die(hash(p[0], p[1], p[2], self.own), 0, 12) == 0) as i32 * -3
             }
             _ => bedded(self.die(41, 4096) + p[2] + ((self.die(42, 9) - 4) * p[0] + (self.die(43, 9) - 4) * p[1]) / 16, BEDS.0, BEDS.1, BEDS.2),

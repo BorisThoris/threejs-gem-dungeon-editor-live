@@ -1,6 +1,7 @@
 //! What a bath makes of hot iron. How fast it took the heat decides, and nothing else: fast, and the iron is hard, bites deeper
 //! and chips; slowly, and it is tough. Whose iron it is, is nobody's business here: a blade's, or an arm's.
 
+use crate::same::Alike;
 use crate::bank::{ALIGHT, meet, quenches};
 use crate::{Meet, Stuff};
 
@@ -19,7 +20,7 @@ pub struct Temper(u8);
 pub fn quenched(of: Stuff, heat: u8, bath: Stuff) -> Option<Temper> {
     let q = quenches(bath);
     if q <= 0. || heat < TAKES_FROM || meet(of, Stuff::Water) != Some((Meet::Temper, true)) { return None; }
-    let k = heat.min(ALIGHT) as f32 / ALIGHT as f32;
+    let k = heat.smaller(ALIGHT) as f32 / ALIGHT as f32;
     Some(Temper((q * (0.7 + 0.3 * k) * 100.).round().clamp(1., 100.) as u8))
 }
 impl Temper {

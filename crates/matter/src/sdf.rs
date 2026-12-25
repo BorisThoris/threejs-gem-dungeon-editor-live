@@ -1,6 +1,8 @@
 //! Signed-distance shapes and the little scene they are assembled in. Every shape put into a `Model` is a part of the
 //! figure (a cloth is several), in the order it was put.
 
+use crate::same::Same;
+use crate::same::Alike;
 use crate::Zone;
 use crate::palette::Mat;
 pub use crate::space::*;
@@ -46,8 +48,8 @@ pub struct Cloth {
 impl Cloth {
     pub const PLAIN: Cloth = Cloth { h: 0.6, top: 0.2, hem: 0.36, flat: 0.85, folds: 7., deep: 0.03, rag: 0., sway: (0., 0.), phase: 0. };
     /// How far out it hangs, `t` of the way down at angle `th`, and how much is torn off its hem there.
-    pub fn reach(&self, t: f32, th: f32) -> f32 { self.top + (self.hem - self.top) * t.powf(0.8) + self.deep * t * (self.folds * th + self.phase).cos() }
-    pub fn tear(&self, th: f32) -> f32 { if self.rag > 0. { self.rag * (0.5 + 0.35 * (th * 5. + 1.).sin() + 0.3 * (th * 11.).sin()) } else { 0. } }
+    pub fn reach(&self, t: f32, th: f32) -> f32 { self.top + (self.hem - self.top) * t.power_of(0.8) + self.deep * t * (self.folds * th + self.phase).cosine() }
+    pub fn tear(&self, th: f32) -> f32 { if self.rag > 0. { self.rag * (0.5 + 0.35 * (th * 5. + 1.).sine() + 0.3 * (th * 11.).sine()) } else { 0. } }
 }
 
 /// Without the care the library's `hypot` takes about enormous numbers, and many times faster.
@@ -55,15 +57,15 @@ fn hyp(a: f32, b: f32) -> f32 { (a * a + b * b).sqrt() }
 impl Shape {
     fn bound(&self) -> f32 {
         match *self {
-            Ball(r) => r.0.max(r.1).max(r.2),
+            Ball(r) => r.0.larger(r.1).larger(r.2),
             Block(h, _) => h.len(),
             Cyl(r, h, _) => hyp(r, h),
-            Cone(a, b, h) => hyp(a.max(b), h),
+            Cone(a, b, h) => hyp(a.larger(b), h),
             Ring(a, b) => a + b,
-            Limb(l, a, b) => l + a.max(b),
-            Cloth(c) => hyp(c.h, (c.hem.max(c.top) + c.deep) * 1.02 + hyp(c.sway.0, c.sway.1)),
-            Crystal(r, a, b, _) => r.max(a).max(b),
-            Rock(r, _) => r.0.max(r.1).max(r.2),
+            Limb(l, a, b) => l + a.larger(b),
+            Cloth(c) => hyp(c.h, (c.hem.larger(c.top) + c.deep) * 1.02 + hyp(c.sway.0, c.sway.1)),
+            Crystal(r, a, b, _) => r.larger(a).larger(b),
+            Rock(r, _) => r.0.larger(r.1).larger(r.2),
         }
     }
     pub fn dist(&self, p: V) -> f32 {
@@ -72,24 +74,24 @@ impl Shape {
                 let a = v(p.0 / r.0, p.1 / r.1, p.2 / r.2);
                 let b = v(a.0 / r.0, a.1 / r.1, a.2 / r.2);
                 let k = a.len();
-                if k < 1e-3 { -r.0.min(r.1).min(r.2) } else { k * (k - 1.) / b.len() }
+                if k < 1e-3 { -r.0.smaller(r.1).smaller(r.2) } else { k * (k - 1.) / b.len() }
             }
             Block(h, r) => {
                 let q = v(p.0.abs() - h.0 + r, p.1.abs() - h.1 + r, p.2.abs() - h.2 + r);
-                v(q.0.max(0.), q.1.max(0.), q.2.max(0.)).len() + q.0.max(q.1).max(q.2).min(0.) - r
+                v(q.0.larger(0.), q.1.larger(0.), q.2.larger(0.)).len() + q.0.larger(q.1).larger(q.2).smaller(0.) - r
             }
             Cyl(r, h, e) => {
                 let (a, b) = (hyp(p.0, p.1) - r + e, p.2.abs() - h + e);
-                hyp(a.max(0.), b.max(0.)) + a.max(b).min(0.) - e
+                hyp(a.larger(0.), b.larger(0.)) + a.larger(b).smaller(0.) - e
             }
             Cone(ra, rb, h) => {
                 let q = (hyp(p.0, p.1), p.2);
                 let (k1, k2) = ((rb, h), (rb - ra, 2. * h));
-                let ca = (q.0 - q.0.min(if q.1 < 0. { ra } else { rb }), q.1.abs() - h);
+                let ca = (q.0 - q.0.smaller(if q.1 < 0. { ra } else { rb }), q.1.abs() - h);
                 let t = (((k1.0 - q.0) * k2.0 + (k1.1 - q.1) * k2.1) / (k2.0 * k2.0 + k2.1 * k2.1)).clamp(0., 1.);
                 let cb = (q.0 - k1.0 + k2.0 * t, q.1 - k1.1 + k2.1 * t);
                 let s = if cb.0 < 0. && ca.1 < 0. { -1. } else { 1. };
-                s * (ca.0 * ca.0 + ca.1 * ca.1).min(cb.0 * cb.0 + cb.1 * cb.1).sqrt()
+                s * (ca.0 * ca.0 + ca.1 * ca.1).smaller(cb.0 * cb.0 + cb.1 * cb.1).sqrt()
             }
             Ring(a, b) => hyp(hyp(p.0, p.1) - a, p.2) - b,
             Limb(l, r1, r2) => {
@@ -103,20 +105,20 @@ impl Shape {
                 let t = (-p.2 / c.h).clamp(0., 1.);
                 let (x, y) = ((p.0 - c.sway.0 * t * t) / c.flat, p.1 - c.sway.1 * t * t);
                 // Well clear of it, the cylinder round it will do, and costs no trigonometry.
-                let clear = hyp(x, y) - c.hem.max(c.top) - c.deep;
+                let clear = hyp(x, y) - c.hem.larger(c.top) - c.deep;
                 if clear > 0.25 { return clear * 0.72; }
-                let th = y.atan2(x);
+                let th = y.arctangent2(x);
                 let r = c.reach(t, th);
                 let tear = c.tear(th);
                 let side = hyp(x, y) - r;
-                let (a, b) = (side + 0.03, (p.2 + 0.03).max(-p.2 - c.h + tear));
-                (hyp(a.max(0.), b.max(0.)) + a.max(b).min(0.) - 0.03) * 0.72
+                let (a, b) = (side + 0.03, (p.2 + 0.03).larger(-p.2 - c.h + tear));
+                (hyp(a.larger(0.), b.larger(0.)) + a.larger(b).smaller(0.) - 0.03) * 0.72
             }
             Crystal(r, up, down, n) => {
                 let seg = std::f32::consts::TAU / n;
-                let th = p.1.atan2(p.0);
+                let th = p.1.arctangent2(p.0);
                 let th = (th / seg - (th / seg).round()) * seg;
-                let x = hyp(p.0, p.1) * th.cos();
+                let x = hyp(p.0, p.1) * th.cosine();
                 let h = if p.2 > 0. { up } else { down };
                 (x * h + p.2.abs() * r - r * h) / hyp(r, h)
             }
@@ -125,10 +127,10 @@ impl Shape {
                 let mut d = q.len() - 1.;
                 for i in 0..9u32 {
                     let (a, z) = (hash(seed * 31 + i * 2) * std::f32::consts::TAU, hash(seed * 31 + i * 2 + 1) * 1.6 - 0.6);
-                    let s = (1. - z * z).max(0.).sqrt();
-                    d = d.max(q.dot(v(a.cos() * s, a.sin() * s, z)) - 0.62 - 0.2 * hash(seed + i));
+                    let s = (1. - z * z).larger(0.).sqrt();
+                    d = d.larger(q.dot(v(a.cosine() * s, a.sine() * s, z)) - 0.62 - 0.2 * hash(seed + i));
                 }
-                d * r.0.min(r.1).min(r.2)
+                d * r.0.smaller(r.1).smaller(r.2)
             }
         }
     }
@@ -207,10 +209,10 @@ impl Model {
     pub fn cut(&mut self, mat: Mat, shape: Shape, p: V) -> &mut Model { self.push(mat, shape, p, R::ID, 0.02, true) }
     pub fn cut_turn(&mut self, mat: Mat, shape: Shape, p: V, r: R) -> &mut Model { self.push(mat, shape, p, r, 0.02, true) }
     /// Score a line of the given radius into the latest part.
-    pub fn cut_line(&mut self, mat: Mat, a: V, b: V, r: f32) -> &mut Model { let d = b - a; self.push(mat, Limb(d.len().max(0.01), r, r), a, aim(d, v(1., 0., 0.)), 0., true) }
+    pub fn cut_line(&mut self, mat: Mat, a: V, b: V, r: f32) -> &mut Model { let d = b - a; self.push(mat, Limb(d.len().larger(0.01), r, r), a, aim(d, v(1., 0., 0.)), 0., true) }
     /// A tapered rod between two points.
-    pub fn limb(&mut self, mat: Mat, a: V, b: V, ra: f32, rb: f32) -> &mut Model { let d = b - a; self.turn(mat, Limb(d.len().max(0.01), ra, rb), a, aim(d, v(1., 0., 0.))) }
-    pub fn join_limb(&mut self, k: f32, mat: Mat, a: V, b: V, ra: f32, rb: f32) -> &mut Model { let d = b - a; self.push(mat, Limb(d.len().max(0.01), ra, rb), a, aim(d, v(1., 0., 0.)), k, false) }
+    pub fn limb(&mut self, mat: Mat, a: V, b: V, ra: f32, rb: f32) -> &mut Model { let d = b - a; self.turn(mat, Limb(d.len().larger(0.01), ra, rb), a, aim(d, v(1., 0., 0.))) }
+    pub fn join_limb(&mut self, k: f32, mat: Mat, a: V, b: V, ra: f32, rb: f32) -> &mut Model { let d = b - a; self.push(mat, Limb(d.len().larger(0.01), ra, rb), a, aim(d, v(1., 0., 0.)), k, false) }
     /// Two bones from `a` to `b` with the joint pushed towards `pole`.
     pub fn bend(&mut self, mat: [Mat; 2], a: V, b: V, bones: (f32, f32), pole: V, r: [f32; 3]) -> V {
         let (j, e) = joint(a, b, bones, pole);
@@ -255,9 +257,9 @@ impl Model {
             let Prim { shape, r, t, zone, .. } = self.prims[i];
             let h = |s: u32| hash(id as u32 * 7 + s);
             let (a, out) = (h(3) * std::f32::consts::TAU, 0.06 + 0.30 * h(40));
-            let up = 0.05 + 0.40 * h(80) * (0.36 - out).max(0.);
-            let flat = R(v(a.sin(), -a.cos(), 0.), v(0., 0., 1.), v(-a.cos(), -a.sin(), 0.));
-            let spot = v((a * 1.7).cos() * out, (a * 1.7).sin() * out * 1.15, 0.);
+            let up = 0.05 + 0.40 * h(80) * (0.36 - out).larger(0.);
+            let flat = R(v(a.sine(), -a.cosine(), 0.), v(0., 0., 1.), v(-a.cosine(), -a.sine(), 0.));
+            let spot = v((a * 1.7).cosine() * out, (a * 1.7).sine() * out * 1.15, 0.);
             // Where it comes to rest: long things lie down, rings and plates lie flat, cloth sinks into a puddle.
             let (q, c) = match (zone, shape) {
                 (Zone::Head, _) => (yaw(0.15).then(roll(0.35)), v(0.12, -0.05, 0.30)),
@@ -287,7 +289,7 @@ impl Model {
             let solid = || self.prims[g.from..to].iter().filter(|p| !p.cut);
             let n = solid().count() as f32;
             g.c = solid().fold(V::default(), |a, p| a + p.t) * (1. / n);
-            g.r = solid().map(|p| (p.t - g.c).len() + p.bound + p.k * 0.3).fold(0., f32::max);
+            g.r = solid().map(|p| (p.t - g.c).len() + p.bound + p.k * 0.3).fold(0., Alike::larger);
         }
     }
     /// Centre and radius of each part.
@@ -305,7 +307,7 @@ impl Model {
         let mut best = (most, 0, 0);
         for &gi in list {
             let g = &self.groups[gi as usize];
-            { let (o, r) = (p - g.c, (g.r + best.0).max(0.)); if o.dot(o) > r * r { continue; } }
+            { let (o, r) = (p - g.c, (g.r + best.0).larger(0.)); if o.dot(o) > r * r { continue; } }
             let (mut d, mut id) = (1e9f32, g.from);
             for (i, q) in self.prims[g.from..g.to].iter().enumerate() {
                 if q.cut {
@@ -314,7 +316,7 @@ impl Model {
                     if e > d { id = g.from + i; }
                     d = -smin(-d, -e, q.k);
                 } else {
-                    { let (o, r) = (p - q.t, (q.bound + q.k + d).max(0.)); if o.dot(o) > r * r { continue; } }
+                    { let (o, r) = (p - q.t, (q.bound + q.k + d).larger(0.)); if o.dot(o) > r * r { continue; } }
                     let e = q.dist(p);
                     if e < d { id = g.from + i; }
                     d = smin(d, e, q.k);
@@ -330,13 +332,13 @@ pub fn joint(a: V, b: V, bones: (f32, f32), pole: V) -> (V, V) {
     let mut d = b - a;
     let reach = bones.0 + bones.1;
     if d.len() > reach * 0.999 { d = d.norm() * reach * 0.999; }
-    let l = d.len().max(0.02);
+    let l = d.len().larger(0.02);
     let x = ((l * l + bones.0 * bones.0 - bones.1 * bones.1) / (2. * l)).clamp(-bones.0, bones.0);
     let side = (pole - d * (pole.dot(d) / (l * l))).norm();
-    (a + d * (x / l) + side * (bones.0 * bones.0 - x * x).max(0.).sqrt(), a + d)
+    (a + d * (x / l) + side * (bones.0 * bones.0 - x * x).larger(0.).sqrt(), a + d)
 }
 fn smin(a: f32, b: f32, k: f32) -> f32 {
-    if k <= 0. { return a.min(b); }
-    let h = (k - (a - b).abs()).max(0.) / k;
-    a.min(b) - h * h * k * 0.25
+    if k <= 0. { return a.smaller(b); }
+    let h = (k - (a - b).abs()).larger(0.) / k;
+    a.smaller(b) - h * h * k * 0.25
 }

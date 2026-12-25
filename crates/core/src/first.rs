@@ -2,6 +2,7 @@
 //! turns up within a few rooms by itself; what does not is put there after the floor is drawn, by a dice of its own, so the
 //! floor is the same floor with it or without. It lies loose: it blocks nothing, locks nothing and need not be taken.
 
+use gem_matter::same::Same;
 use crate::gear::Gear;
 use crate::map::*;
 use crate::nav;
@@ -28,7 +29,7 @@ impl World {
             for y in r.y..r.y + r.h { for x in r.x..r.x + r.w {
                 let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
                 let i = f.idx(cx, cy);
-                let far = |p: (f32, f32)| (p.0 - cx).hypot(p.1 - cy);
+                let far = |p: (f32, f32)| (p.0 - cx).hypotenuse(p.1 - cy);
                 if f.room_at[i] != r.id as i16 || f.tiles[i] != Tile::Floor || walk[i] == u16::MAX || nav::bumps(f, cx, cy, 0.45, &solid) || self.pools.at(cx, cy).is_some() { continue; }
                 // Clear of doors, of whoever sleeps there, and of anything else that wants to be used or is not to be stepped on.
                 if f.doors.iter().any(|d| far(d.center()) < 1.8) || f.things.iter().any(|t| !t.gone && far((t.x, t.y)) < if t.solid { 0.9 } else { 1.6 }) || self.mobs.iter().any(|m| far((m.x, m.y)) < 2.) { continue; }

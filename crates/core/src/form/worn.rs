@@ -1,6 +1,8 @@
 //! What time takes off a wall: edges that stick out are knocked about, a course has shifted, and a piece of the cornice lies
 //! under where it was, unless somebody carried it off. More of it where the place is old. Nothing here is rolled for on the floor itself.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use super::*;
 
 /// One more bend in the way of a corner. `tag` says which bends at the two ends of a face belong together.
@@ -48,17 +50,17 @@ impl Form {
             let i = y * (self.w + 1) + x;
             let round = [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)];
             if fixed[i as usize] || self.at[i as usize].why == Cause::Dug || round.iter().filter(|t| shut(t.0, t.1)).count() != 1 { continue; }
-            let old = round.iter().map(|t| age(t.0, t.1)).fold(0., f32::max);
+            let old = round.iter().map(|t| age(t.0, t.1)).fold(0., Alike::larger);
             if roll(i, 1) >= old * NICKED { continue; }
             let [low, _, high] = self.knots[i as usize];
             let out = [0, 1].map(|k| { let rock = round.map(|t| shut(t.0, t.1) as i32); if k == 0 { rock[1] + rock[3] - rock[0] - rock[2] } else { rock[2] + rock[3] - rock[0] - rock[1] } });
-            let z = low + 0.35 + (high - low - 0.8).max(0.) * roll(i, 2);
+            let z = low + 0.35 + (high - low - 0.8).larger(0.) * roll(i, 2);
             let deep = NICK[0] + (NICK[1] - NICK[0]) * roll(i, 3);
-            let (from, to) = (snap(z - 0.06 - 0.12 * roll(i, 4)), snap((z + 0.08 + 0.2 * roll(i, 5) + 1.4 * roll(i, 8).powi(2)).min(high - 0.1)));
+            let (from, to) = (snap(z - 0.06 - 0.12 * roll(i, 4)), snap((z + 0.08 + 0.2 * roll(i, 5) + 1.4 * roll(i, 8).raised(2)).smaller(high - 0.1)));
             // Nowhere further back than a wall may be there, and that is least below the chest.
             let most = if from < low + CHEST { LOW } else { BACK[1] };
             let gone = [from, z, to].iter().flat_map(|z| { let o = self.offset(x, y, *z); [0, 1].map(|k| o[k] as i32 * out[k]) }).max().unwrap_or(0);
-            let deep = (deep as i32).min(most - gone);
+            let deep = (deep as i32).smaller(most - gone);
             if deep < NICK[0] as i32 / 2 { continue; }
             let cut = |z: f32, tag: u32| Bend { z, off: self.offset(x, y, z), tag };
             let cuts = vec![cut(from, NICKS + i as u32 * 2), cut(to, NICKS + i as u32 * 2 + 1)];
@@ -86,23 +88,23 @@ impl Form {
                 let at = ends.map(|(p, q)| (q * (self.w + 1) + p) as usize);
                 // Whatever hangs there hangs on a whole wall.
                 if at.iter().any(|i| fixed[*i] && !fallen || self.nicks.contains_key(&(*i as i32))) { continue; }
-                let (low, high) = (self.knots[at[0]][0].max(self.knots[at[1]][0]), self.knots[at[0]][2].min(self.knots[at[1]][2]));
+                let (low, high) = (self.knots[at[0]][0].larger(self.knots[at[1]][0]), self.knots[at[0]][2].smaller(self.knots[at[1]][2]));
                 // Where a lower roof begins at one of its ends there is no telling what the cornice would come off.
                 if fallen && !torn && (0..2).any(|n| (f.ceil[i as usize] - self.knots[at[n]][2]).abs() > 0.01) { continue; }
                 let n = roll(i * 4 + k as i32, 7);
                 let (from, to, back) = if let Some(middle) = middle {
                         // Whole courses have come out, and fewer of them at either end.
                         let less = if middle { 0. } else { TORN_LESS };
-                        (low + TORN[0] + less * (0.3 + 0.5 * n), (low + TORN[1] - less * (1.3 - n)).min(high - 0.2 - less * 0.5), TORN_DEEP)
+                        (low + TORN[0] + less * (0.3 + 0.5 * n), (low + TORN[1] - less * (1.3 - n)).smaller(high - 0.2 - less * 0.5), TORN_DEEP)
                     } else if fallen { (high - CORNICE * (1. + roll(length, 7)), high + 9., CORNICE_DEEP) }
-                    else { let z = low + COURSE * (2. + (n * ((high - low) / COURSE - 5.).max(0.)).floor()); (z, z + COURSE, if n < 0.4 { -COURSE_OUT } else { COURSE_IN * (0.5 + 0.5 * n) }) };
+                    else { let z = low + COURSE * (2. + (n * ((high - low) / COURSE - 5.).larger(0.)).floor()); (z, z + COURSE, if n < 0.4 { -COURSE_OUT } else { COURSE_IN * (0.5 + 0.5 * n) }) };
                 // Under a roof that hangs so low nothing came through.
                 if torn && to < from + 0.45 { continue; }
                 // Where a chest is, a hole may be no deeper than the wall may stand back.
                 let mut back = back;
                 if from < low + CHEST {
                     let gone = ends.iter().flat_map(|e| [from, (from + to) / 2., to].map(|z| self.offset(e.0, e.1, z)[k % 2] as i32 * if k < 2 { -1 } else { 1 })).max().unwrap_or(0);
-                    back = back.min((LOW - gone) as f32 / UNIT);
+                    back = back.smaller((LOW - gone) as f32 / UNIT);
                 }
                 if back.abs() < 0.02 { continue; }
                 let down = fallen && !torn;
@@ -112,7 +114,7 @@ impl Form {
                 let cuts: Vec<(usize, Bend)> = [([from(0), from(1)], tag), ([to; 2], tag + 1)].into_iter().filter(|(z, _)| z[0] < high).flat_map(|(z, tag)| [0, 1].map(|n| (at[n], Bend { z: snap(z[n]), off: self.offset(ends[n].0, ends[n].1, snap(z[n])), tag }))).collect();
                 // Two bends at a corner never lie on one another.
                 if cuts.iter().any(|(i, c)| self.knots[*i].iter().copied().chain(self.more.get(&(*i as i32)).into_iter().flatten().filter(|b| b.tag != c.tag).map(|b| b.z)).any(|z| (z - c.z).abs() < 0.02)) { continue; }
-                for (i, c) in cuts { let v = self.more.entry(i as i32).or_default(); if v.iter().any(|b| b.tag == c.tag) { continue; } v.push(c); v.sort_by(|a, b| a.z.total_cmp(&b.z)); }
+                for (i, c) in cuts { let v = self.more.entry(i as i32).or_default(); if v.iter().any(|b| b.tag == c.tag) { continue; } v.push(c); v.sort_by(|a, b| a.z.against(&b.z)); }
                 self.bites.insert(i * 4 + k as i32, Bite { back, tag, torn, middle: middle == Some(true), raw: !torn && fallen });
             }
         } }

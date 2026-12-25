@@ -1,5 +1,6 @@
 //! What there is: weapons, items, relics, delvers, deeds. Tables, not behaviour.
 
+use gem_matter::same::Alike;
 use crate::powers::Power;
 use crate::rng::Rng;
 use crate::state::Lore;
@@ -109,7 +110,7 @@ pub fn lore_for(seed: u32) -> Lore {
 
 /// A quarter of what is down there is a bad idea, and less of it the deeper you are.
 pub fn roll_item(rng: &mut Rng, floor: u32) -> Item {
-    let cruel = rng.unit() < (0.3 - floor as f32 * 0.05).max(0.12);
+    let cruel = rng.unit() < (0.3 - floor as f32 * 0.05).larger(0.12);
     let pool: Vec<Item> = Item::ALL.iter().copied().filter(|i| i.info().cruel == cruel).collect();
     *rng.pick(&pool)
 }
