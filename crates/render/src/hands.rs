@@ -85,6 +85,10 @@ fn middle(f: Figure) -> f32 {
     })
 }
 
+/// How far on its way a blow is that the rules have brought to `t`, so long after their last step: between two steps it goes on, and is drawn
+/// where everybody else is, up to one step behind.
+fn between(t: f32, since: f32) -> f32 { (t + since - DT).clamp(0., t) }
+
 impl Hands {
     pub fn forget(&mut self) { self.held = None; self.since = -99.; self.up = 0.; }
 
@@ -134,7 +138,8 @@ impl Hands {
         self.up = (self.up + if away { -dt / 0.13 } else { dt / 0.26 }).clamp(0., 1.);
         if self.up == 0. && p.act != Act::Dead { self.held = Some(p.weapon); self.since = -99.; }
         let Some(weapon) = self.held else { return };
-        if p.act == Act::Attack && weapon == p.weapon { self.since = time - p.act_t.min(time); }
+        let act_t = between(p.act_t, time - w.time);
+        if p.act == Act::Attack && weapon == p.weapon { self.since = time - act_t.min(time); }
 
         // The hands trail behind the eyes, and roll with the feet. In pixels, then in units at arm's length.
         self.still += dt;
@@ -163,7 +168,7 @@ impl Hands {
                 if shot < 0. { (Do::Idle, 0.) } else if shot < kick { (Do::Attack, shot / kick) } else { (Do::Open, ((shot - kick) / (info.recovery - kick).max(0.1)).min(1.)) }
             } else if t < info.windup { (Do::Attack, t / info.windup * 3. / 7.) } else { (Do::Attack, 3. / 7. + (t - info.windup) / info.recovery * 4. / 7.) };
         let shoving = p.act == Act::Shove;
-        let low = (1. - smooth(self.up)) * 0.45 + if shoving { smooth(p.act_t / SHOVE_WINDUP) * 0.05 } else { 0. };
+        let low = (1. - smooth(self.up)) * 0.45 + if shoving { smooth(act_t / SHOVE_WINDUP) * 0.05 } else { 0. };
         let lit = p.blade_lit_until > time && !gun;
         let shift = V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low - sag);
         let (glow, hot) = (if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_heat(time) });
@@ -195,16 +200,29 @@ impl Hands {
         self.shield += (to - self.shield).clamp(-dt * 5., dt * 5.);
         if p.gear.shield.is_none() { self.shield = 0.; }
         if self.shield > 0. {
-            let (act, u) = if shoving { (Do::Attack, (p.act_t / span(Figure::ArmShield, Do::Attack).0.max(0.1)).min(1.)) } else if self.shield < 1. { (Do::Cast, self.shield) } else { (Do::Idle, 0.) };
+            let (act, u) = if shoving { (Do::Attack, (act_t / span(Figure::ArmShield, Do::Attack).0.max(0.1)).min(1.)) } else if self.shield < 1. { (Do::Cast, self.shield) } else { (Do::Idle, 0.) };
             let shift = V(-0.12 * self.jolt * self.jolt, (-bx * 0.7 + sway.0 * 1.1) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.1 + sink) * k - 0.03 * self.jolt);
             out.held(Figure::ArmShield, self.arm(Figure::ArmShield, None, p, bled), act, u, shift, cam, 0., 0.);
-        } else if shoving { out.held(Figure::ArmShove, self.arm(Figure::ArmShove, None, p, bled), Do::Attack, (p.act_t / span(Figure::ArmShove, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0., 0.); }
+        } else if shoving { out.held(Figure::ArmShove, self.arm(Figure::ArmShove, None, p, bled), Do::Attack, (act_t / span(Figure::ArmShove, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0., 0.); }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// On a screen of 144 a second no picture of a blow is like the one before, and none leaps.
+    #[test]
+    fn a_blow_goes_on_between_two_steps() {
+        let (mut t, mut owed, mut was) = (0f32, 0f32, 0f32);
+        for i in 0..200 {
+            owed += 1. / 144.;
+            while owed >= DT { owed -= DT; t += DT; }
+            let now = between(t, owed);
+            if i > 4 { assert!((now - was - 1. / 144.).abs() < 1e-4, "{was} to {now}"); }
+            was = now;
+        }
+        assert_eq!((between(0.2, DT), between(0., 0.)), (0.2, 0.));
+    }
     /// The card is only sent what is newer than what it has.
     #[test]
     fn an_arm_made_again_is_newer_than_the_one_before() {

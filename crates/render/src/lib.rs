@@ -91,7 +91,8 @@ pub struct Renderer {
     pub held: bool, /// Milliseconds the card took for a picture, where only the shell can ask it.
     pub card: Option<f32>, pace: Pace, /// Seconds the program itself worked on the last frame, where the shell can tell.
     pub work: f32, /// And how long it is since the one before it, uncut; 0 where that is what `frame` is told.
-    pub gap: f32, /// Whether figures or programs are still being made, for which no frame is blamed.
+    pub gap: f32, /// Seconds between two pictures of the screen, and between two at the player's limit; 0 where there is none, or nobody knows.
+    pub screen: f32, pub cap: f32, /// Whether figures or programs are still being made, for which no frame is blamed.
     pub loading: bool, /// Whether the title may keep the page a while: the yard comes next, and nobody touches anything.
     pub idle: bool, /// Whether the title has still to reach the eye. What is made meanwhile keeps the picture back in a browser, so nothing is.
     pub unseen: bool, /// Whether a menu is drawn without the room behind it, which no menu lets through: that takes figures, and a floor.
@@ -160,7 +161,7 @@ impl Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), roofs: Default::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
-            step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
+            step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
         };
         r.offscreen();
         // In a browser what the title does not show is made while it is shown.
@@ -216,6 +217,13 @@ impl Renderer {
         self.offscreen();
         self.measure();
     }
+    /// Whether a picture waits for the screen, and how many may stand in line for it. On a fast screen two: with one the processor and the card
+    /// would have to be done one after the other within a single beat, and two beats there are shorter than one at sixty.
+    pub fn waits(&mut self, screen: bool, line: u32) {
+        let Some((s, c)) = &mut self.surface else { return };
+        let mode = if screen { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
+        if (c.present_mode, c.desired_maximum_frame_latency) != (mode, line) { (c.present_mode, c.desired_maximum_frame_latency) = (mode, line); s.configure(&self.gpu.device, c); }
+    }
     /// The screen is held in the hand, and one pixel of its page is this many of its own; nought when it stands on a desk.
     pub fn hand(&mut self, page: f32) { if self.hand != page { self.hand = page; self.measure(); } }
     fn measure(&mut self) {
@@ -254,7 +262,7 @@ impl Renderer {
     }
 
     /// Goes to the way of drawing the player has chosen, or else to the one the last frames call for. `gap`: seconds since the last of them.
-    fn choose(&mut self, (sharp, quality): (u32, u32), gap: f32) {
+    fn choose(&mut self, (sharp, quality, prefer): (u32, u32, u32), gap: f32) {
         // While one picture turns into another nothing is as usual, and what is being poured must stay the size it is.
         let pouring = self.ether.pouring();
         // GEM_QUALITY=1 and GEM_SHARP=1 and up draw as if the player had chosen it, for pictures and for timing.
@@ -270,6 +278,8 @@ impl Renderer {
             (self.ways, self.made_for) = (ways, now);
         }
         if pouring || self.ways.len() < 2 { self.pace.rest(); }
+        // A screen in the hand may be a fast one, and its card is small: sixty is enough there unless more is asked for.
+        self.pace.aim(if self.held && prefer == 0 { 2 } else { prefer }, self.screen, self.cap);
         self.pace.loading(self.loading);
         if let Some(ms) = self.gpu.clock.as_mut().and_then(|c| c.new.take()).or(self.card.take()) { self.pace.told(ms / 1000.); }
         let at = self.pace.frame(gap, self.work);
@@ -283,7 +293,7 @@ impl Renderer {
     pub fn frame(&mut self, world: Option<&World>, view: View, alpha: f32, dt: f32, events: &[Event], ui: &UiFrame, settings: &Settings) -> Result<(), String> {
         #[cfg(not(target_arch = "wasm32"))]
         let started = std::time::Instant::now();
-        self.choose((settings.sharp, settings.quality), if self.gap > 0. { self.gap } else { dt });
+        self.choose((settings.sharp, settings.quality, settings.prefer), if self.gap > 0. { self.gap } else { dt });
         let dt = dt.clamp(0., 0.1);
         self.time += dt;
         self.ui_scale = settings.ui_scale.max(1);
