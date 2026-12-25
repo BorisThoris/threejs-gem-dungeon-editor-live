@@ -707,6 +707,96 @@ fn the_table_at_the_anvil_asks_for_what_was_chosen() {
     }
 }
 
+/// Without a board and without strangers the page is as it was, and with both everything on it has room.
+#[test]
+fn who_goes_down_has_room_for_today_and_for_others() {
+    let (atlas, _) = stage::atlas();
+    for (w, h) in [(640., 360.), (640., 400.), (480., 270.)] { for (boards, others) in [(false, false), (true, false), (true, true)] {
+        let mut sc = stage::scenes().into_iter().find(|s| s.name.starts_with("choose")).unwrap();
+        let mut ui = Ui::new(&atlas);
+        ui.boards = boards;
+        if others { ui.guests = vec![Guest { name: "a wick".into(), room: false, taken: Taken::Yes }]; }
+        let mut out = UiFrame::default();
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        ui.log = Log::default();
+        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+        let has = |t: &str| ui.log.lines.iter().any(|l| l.2.contains(t));
+        assert_eq!((has("Today"), has("By others")), (boards, others));
+        let bad = faults(sc.name, w, h, &ui.log, &out);
+        assert!(bad.is_empty(), "{w}x{h}: {bad:?}");
+    } }
+}
+#[test]
+fn the_page_for_friends_fits_however_long_their_names_are() {
+    let (atlas, _) = stage::atlas();
+    let mate = |name: &str, is, leads, me| Mate { name: name.into(), is, leads, me, ..Mate::default() };
+    let four = [mate("Ann", Is::Here, false, true), mate("Somebody whose name goes on and on and on", Is::Here, true, false), mate("Cy", Is::Coming, false, false), mate("Di", Is::Away, false, false)];
+    for (w, h) in SIZES { for touch in [false, true] { for many in [0, 1, 4] { for note in ["", "Your game and theirs are not the same version. Bring both up to date."] {
+        let mut sc = stage::scenes().into_iter().find(|s| s.name == "title").unwrap();
+        let mut ui = Ui::new(&atlas);
+        ui.finger = finger(h);
+        let mut out = UiFrame::default();
+        if touch { sc.device = Device::Touch; }
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        ui.friends = Friends { can: true, asks: true, mates: four[..many].to_vec(), note: note.into(), waits: String::new() };
+        // The title with one line more, and then the page.
+        for page in [false, true] {
+            if page { ui.show_friends(); }
+            for _ in 0..40 { ui.log = Log::default(); ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out); }
+            let bad = faults(if page { "friends" } else { "title" }, w, h, &ui.log, &out);
+            assert!(bad.is_empty(), "{many} there, fingers {touch}: {bad:?}");
+            if !page { assert!(ui.log.lines.iter().any(|l| l.2 == "Play with a friend")); }
+        }
+    } } } }
+}
+/// Every prompt shows the pad in hand, and never a key: all screens are drawn with each kind of pad and what is written is looked at.
+#[test]
+fn with_a_pad_in_hand_nothing_asks_for_a_key() {
+    let (atlas, _) = stage::atlas();
+    // As the interface comes out on a Deck.
+    let (w, h) = (640., 400.);
+    for kind in PadKind::ALL { for mut sc in stage::scenes() {
+        sc.device = Device::Pad;
+        let mut ui = Ui::new(&atlas);
+        ui.pad = kind;
+        let mut out = UiFrame::default();
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        if sc.name.starts_with("options") || sc.name.starts_with("inspect") || sc.name.starts_with("bench") { continue; } // Where keys are bound, and the tools that only a key opens.
+        ui.log = Log::default();
+        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+        for (_, _, s) in &ui.log.lines { assert!(!s.split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "Esc" | "Enter" | "Tab" | "Space" | "Shift" | "WASD" | "key" | "mouse" | "click")) || s.contains("key") && !s.to_lowercase().contains("press"), "{} on {kind:?}: {s}", sc.name); }
+        let bad = faults(sc.name, w, h, &ui.log, &out);
+        assert!(bad.is_empty(), "{kind:?}: {bad:?}");
+    } }
+}
+#[test]
+fn a_button_is_called_what_is_written_on_it() {
+    use PadButton::*;
+    let row = |k: PadKind| [A, B, X, Y, Lb, Rt].map(|b| k.label(b).unwrap_or("-"));
+    assert_eq!(PadKind::ALL.map(row), [["A", "B", "X", "Y", "LB", "RT"], ["-", "-", "-", "-", "L1", "R2"], ["B", "A", "Y", "X", "L", "ZR"], ["A", "B", "X", "Y", "L1", "R2"]]);
+    assert_eq!([(Some(0x054c), "Wireless Controller"), (Some(0x057e), ""), (Some(0x045e), "Xbox"), (None, "Sony DualSense"), (Some(0x28de), "Steam Deck")].map(|(v, n)| PadKind::of(v, n)), [PadKind::Sony, PadKind::Nintendo, PadKind::Xbox, PadKind::Sony, PadKind::Deck]);
+}
+/// Asked once when the title comes up, and again by whoever would go on; put off, nothing is chosen.
+#[test]
+fn of_two_runs_one_is_picked_or_none() {
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("title");
+    for (w, h) in SIZES { for (press, want) in [(stage::ok(), Some(true)), (stage::right(), Some(false)), (Press { back: true, ..Press::default() }, None)] {
+        let mut ui = Ui::new(&atlas);
+        ui.ask_which(Some([run_line(Some(&World::new(1, Delver::ALL[0]))), run_line(None)]));
+        let mut out = UiFrame::default();
+        let mut s = sc.settings.clone();
+        sc.device = Device::Keyboard;
+        let mut go = |ui: &mut Ui, press: Press| ui.frame(&Ctx { press, ..ctx(&sc, w, h) }, &mut s, &mut out);
+        for _ in 0..3 { go(&mut ui, Press::default()); }
+        let mut acts = go(&mut ui, press);
+        if want == Some(false) { acts = go(&mut ui, stage::ok()); }
+        assert_eq!(acts.iter().find_map(|a| if let Action::Which { here } = a { Some(*here) } else { None }), want);
+        for _ in 0..3 { go(&mut ui, Press::default()); }
+        assert_eq!((ui.top() == crate::ui::Screen::Title, ui.two.is_some()), (true, want.is_none()));
+    } }
+}
+
 /// Over a lit brazier with a bare blade there is more than one thing to do, and the prompt says so before anybody puts the fire
 /// out by mistake. With an edge bound there is only one, and the prompt names it.
 #[test]

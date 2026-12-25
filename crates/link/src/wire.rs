@@ -18,6 +18,7 @@ const FULL: usize = 20_000;
 
 #[derive(Clone)]
 pub struct Net(Arc<Mutex<All>>);
+impl Default for Net { fn default() -> Net { Net::new(1, Bad::default()) } }
 impl Net {
     pub fn new(seed: u32, bad: Bad) -> Net { Net(Arc::new(Mutex::new(All { now: 0., bad, rng: Rng::named(seed, "wire"), flying: vec![], cut: vec![], sent: vec![] }))) }
     fn all(&self) -> MutexGuard<'_, All> { self.0.lock().unwrap_or_else(|e| e.into_inner()) }

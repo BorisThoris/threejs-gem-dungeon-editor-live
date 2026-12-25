@@ -1,15 +1,15 @@
 "AppBuild"
 {
-	"AppID" "REPLACE_APP_ID"
-	"Desc" "Gem Dungeon demo"
+	"AppID" "5958380"
+	"Desc" "Gem Dungeon"
 	"BuildOutput" "./output/"
 	"ContentRoot" "../release/"
-	"SetLive" "internal"
+	"SetLive" "closedtest"
 
 	"Depots"
 	{
-		"REPLACE_DEPOT_LINUX" "depot_linux.vdf"
-		"REPLACE_DEPOT_WINDOWS" "depot_windows.vdf"
-		"REPLACE_DEPOT_MACOS" "depot_macos.vdf"
+		"5958382" "depot_linux.vdf"
+		"5958381" "depot_windows.vdf"
+		// "REPLACE_DEPOT_MACOS" "depot_macos.vdf"
 	}
 }

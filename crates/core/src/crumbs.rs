@@ -18,6 +18,7 @@ use crate::tuning::wet::{CELLS, DROP};
 use crate::heft::whole;
 use gem_matter::{Figure, Stuff};
 use crate::ether::{Grain, Mind};
+use crate::flow::Why;
 use crate::wet::Cell;
 use gem_matter::bank::{rests, stands_up};
 use gem_matter::{GRAIN, lay};
@@ -215,17 +216,18 @@ impl World {
     }
     /// Something was laid in the floor since, and they lie beside it. What is real by now stays so, and does not come a second time.
     pub(crate) fn crumbs_part(&mut self, off: &mut Off) {
-        let had = std::mem::take(&mut self.floor.crumbs.lie);
+        let real: std::collections::HashSet<u32> = self.pools.cells.iter().filter(|c| stands_up(c.stuff)).map(|c| { let (x, y) = self.pools.spot(c.at); self.floor.idx(x, y) as u32 }).collect();
         let all = slow::now(Crumbs::lay(&self.floor, off));
         self.crumbs_lie(all);
-        self.floor.crumbs.lie.retain(|s| had.binary_search_by_key(&s.tile, |h| h.tile).is_ok());
+        self.floor.crumbs.lie.retain(|s| !real.contains(&s.tile));
     }
-    /// Where something that stands up from the floor has come to lie on crumbs they are touched, and one heap with it. `buried`: so much came down there
+    /// Where something that stands up from the floor has come to lie on crumbs they are touched, and one heap with it. So they are where water
+    /// stands among them, or runs through, and it goes into them. `buried`: so much came down there
     /// that no chip of them is to be seen.
     pub(crate) fn crumbs_covered(&mut self, buried: bool) {
         if self.floor.crumbs.lie.is_empty() || self.floor.crumbs.seen == Some(self.pools.rev) { return; }
         let (across, wide) = (self.floor.w * CELLS, self.floor.w);
-        let mut under: Vec<usize> = self.pools.cells.iter().filter(|c| stands_up(c.stuff)).map(|c| (c.at as i32 / across / CELLS * wide + c.at as i32 % across / CELLS) as usize).filter(|t| self.floor.crumbs.on(*t).is_some()).collect();
+        let mut under: Vec<usize> = self.pools.cells.iter().filter(|c| stands_up(c.stuff) || c.stuff == Stuff::Water && c.deep >= WASHES && self.crumbs_top(c.at) > 0.).map(|c| (c.at as i32 / across / CELLS * wide + c.at as i32 % across / CELLS) as usize).filter(|t| self.floor.crumbs.on(*t).is_some()).collect();
         under.sort_unstable();
         under.dedup();
         // What that adds may lie on the next tile's: the step after this one finds it.
@@ -240,7 +242,17 @@ impl World {
         self.floor.crumbs.rev += 1;
         // Under what has come down on it nobody tells a chip from the rest.
         let bits = if buried { vec![] } else { s.bits(&self.floor) };
-        for c in s.without(&self.floor, &bits) { let (x, y) = self.pools.spot(c.at); self.pour(c.stuff, x, y, c.deep); }
+        let cells = s.without(&self.floor, &bits);
+        // Water that stands there makes way, and then goes in among them.
+        let wet: Vec<(u32, f32)> = cells.iter().filter_map(|c| self.pools.place(c.at).map(|i| self.pools.cells[i])).filter(|c| c.stuff == Stuff::Water).map(|c| (c.at, c.deep)).collect();
+        for (at, much) in &wet { self.pools.draw(*at, false, *much); }
+        for c in cells { let (x, y) = self.pools.spot(c.at); self.pour(c.stuff, x, y, c.deep); }
+        for (at, much) in wet {
+            let (x, y) = self.pools.spot(at);
+            let left = much - self.sand_drinks(at, much);
+            let left = self.flow_lay(Stuff::Water, x, y, left, f32::MAX);
+            self.pools.run.went(Stuff::Water, left, Why::Lost);
+        }
         if !bits.is_empty() { self.heaps_sized(); }
         for g in bits { self.grains.push(g); self.settle(self.grains.len() - 1); }
     }

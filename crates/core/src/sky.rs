@@ -123,6 +123,13 @@ impl Sky {
     }
     /// How warm the ground is from below at a point, 0 to 1, by all the warm places there are.
     pub fn hearth(&self, x: f32, y: f32) -> f32 { self.hearths.iter().map(|h| 1. - over(0.7, 1., (h.0 - x).hypot(h.1 - y) / h.2.max(0.01))).fold(0., f32::max) }
+    /// The next of the hollows to be filled, out of so great a share of them, the lowest.
+    pub(crate) fn hollow(&mut self, share: f32) -> Option<u32> {
+        let n = (self.hollows.len() as f32 * share) as usize;
+        if n == 0 { return None; }
+        self.turn = (self.turn + 1) % n;
+        Some(self.hollows[self.turn])
+    }
     /// Which night it is, from 0. It counts on at noon, so one night has one number.
     pub fn night_no(&self) -> u32 { ((self.clock + self.ahead - secs_to(12.)) / DAY + 1.).max(0.) as u32 }
     /// Which day it is, from 0, counted on at midnight. It goes by the clock and what dives have cost, and both are saved.
@@ -269,14 +276,12 @@ impl World {
     }
     /// The hollows fill, the lowest first, and stay full for as long as the ground is.
     fn rain_stands(&mut self) {
-        let n = (self.sky.hollows.len() as f32 * over(0.08, 1., self.sky.soaked)) as usize;
-        if n == 0 { return; }
+        let share = over(0.08, 1., self.sky.soaked);
         // It runs on from where it fell: when there is enough of it about, what falls goes into the ground.
         if self.pools.cells.len() * 5 > PUDDLES * 4 { return; }
         let stands = Stuff::Water.row().flow.map_or(0.3, |f| f.stands);
         for _ in 0..FILLS {
-            self.sky.turn = (self.sky.turn + 1) % n;
-            let at = self.sky.hollows[self.sky.turn];
+            let Some(at) = self.sky.hollow(share) else { return };
             let (x, y) = self.pools.spot(at);
             match self.pools.at(x, y) {
                 // It has to fall there first, and does not where no cloud is.

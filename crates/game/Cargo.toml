@@ -12,7 +12,7 @@ crate-type = ["rlib", "cdylib"]
 
 [features]
 # Achievements and the overlay. Needs the Steam client running; without it the game plays the same.
-steam = ["dep:steamworks"]
+steam = ["dep:steamworks", "gem_link/steam"]
 # `capture --from`: shaders and pictures from the files of a checkout. Never in what a player gets.
 look = ["gem_render/look"]
 
@@ -28,10 +28,16 @@ gilrs = "0.11.2"
 web-time = "1.1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Playing together is not for the page: nothing of it may get into that build.
+gem_link = { workspace = true }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 wgpu = { version = "31", default-features = false, features = ["std", "dx12", "vulkan"] }
 pollster = "1.0"
-steamworks = { version = "0.13.1", optional = true }
+steamworks = { version = "0.13.1", optional = true, features = ["raw-bindings"] }
+
+# There is no Vulkan on a Mac.
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["std", "metal"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }

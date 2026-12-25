@@ -3,6 +3,7 @@
 use crate::game::{Ask, Game};
 use crate::hands::Hands;
 use crate::keys;
+use crate::platform::{self, Desk};
 use crate::store::Store;
 use gem_audio::Sound;
 use gem_core::bot::Bot;
@@ -12,7 +13,7 @@ use gem_ui::{Device, Ui};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
-use web_time::{Duration, Instant};
+use web_time::{Duration, Instant, SystemTime};
 use winit::application::ApplicationHandler;
 #[cfg(not(target_arch = "wasm32"))]
 use winit::event::{DeviceEvent, DeviceId};
@@ -25,10 +26,12 @@ use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 type Slot = Rc<RefCell<Option<Result<Renderer, String>>>>;
 
 struct App {
-    window: Option<Arc<Window>>, gfx: Slot, game: Game, sound: Sound, hands: Hands, last: Instant, hidden: bool, full: bool, focused: bool, /// The mouse is the player's head: held in the window and out of sight.
+    window: Option<Arc<Window>>, gfx: Slot, game: Game, sound: Sound, hands: Hands, last: Instant, /// The same by the clock on the wall, which goes on while a machine sleeps.
+    wall: SystemTime, hidden: bool, full: bool, focused: bool, /// The mouse is the player's head: held in the window and out of sight.
     grabbed: bool, tried: Option<Instant>, #[cfg(target_arch = "wasm32")] locked: bool, #[cfg(target_arch = "wasm32")] held: bool, #[cfg(target_arch = "wasm32")] clock: Option<crate::card::Clock>,
-    #[cfg(feature = "steam")] steam: Option<crate::steam::Steam>,
-    /// `--autoplay SECONDS`: the bot plays, then the program reports how it ran and closes.
+    desk: Desk, #[cfg(not(target_arch = "wasm32"))] friends: crate::friends::Friends,
+    /// `--autoplay SECONDS`: the bot plays without a sound, then the program reports how it ran and closes. With `--paced` it keeps sixty
+    /// frames a second by its own clock and does not wait for the screen: for measuring where nobody sees the window.
     auto: Option<Auto>,
     /// The pictures, until there is a card to put them on.
     atlas: Option<gem_art::Atlas>, /// Frames that have been shown.
@@ -43,7 +46,7 @@ const STILL: f32 = 0.5;
 /// Seconds from the first picture drawn until it is surely seen. A browser does not say when; on films of a slow tablet it took 1.1 to 1.4.
 #[cfg(target_arch = "wasm32")]
 const SEEN: f32 = 1.3;
-struct Auto { until: f32, ran: f32, frames: u32, worst: f32, busy: f32 }
+struct Auto { paced: bool, until: f32, ran: f32, frames: u32, worst: f32, busy: f32 }
 
 impl App {
     fn frame(&mut self, el: &ActiveEventLoop) {
@@ -51,6 +54,8 @@ impl App {
         let gap = (now - self.last).as_secs_f32();
         let dt = gap.min(0.25);
         self.last = now;
+        let wall = SystemTime::now();
+        let slept = asleep(gap, wall.duration_since(std::mem::replace(&mut self.wall, wall)).map_or(0., |d| d.as_secs_f32()));
         #[cfg(target_arch = "wasm32")]
         help::listened(dt);
         let mut slot = self.gfx.borrow_mut();
@@ -96,6 +101,10 @@ impl App {
         if !self.game.playing() { self.hands.puts_back(); }
         self.game.ui.raised = self.hands.raised();
         let (input, mut press, look) = self.hands.take(dt, &self.game.settings);
+        self.game.ui.pad = if cfg!(target_arch = "wasm32") { Default::default() } else { self.desk.place.pad().unwrap_or(self.hands.pad_kind) };
+        // Whoever wakes the machine up, or has lost their pad, is not ready.
+        // A browser stops a page by itself, and is slow to begin: there it would only be in the way.
+        if (slept || std::mem::take(&mut self.hands.pad_lost)) && cfg!(not(target_arch = "wasm32")) && self.game.world.is_some() && self.auto.is_none() { self.game.paused = true; self.hands.let_go(); }
         press.pointer = self.hands.mouse.map(|m| (m.0 * k.0, m.1 * k.1)).filter(|_| !self.grabbed);
         self.game.frame(dt, &crate::game::Hands { input, look, press, device: self.hands.device, ui, to_ui: &|x, y, h| gfx.to_ui(x, y, h), key_name: &keys::name });
 
@@ -124,15 +133,20 @@ impl App {
             Ask::Sound(n) => self.sound.ui(*n),
             Ask::Settings => {}
             Ask::Print(t) => log(t),
-            #[cfg(feature = "steam")]
-            Ask::Deed(d) => if let Some(s) = &self.steam { s.deed(*d); },
-            #[cfg(not(feature = "steam"))]
-            Ask::Deed(_) => {}
+            // The desk reads the records, where what was done without anybody listening stands as well.
+            Ask::Deed(_) | Ask::Which { .. } | Ask::Score { .. } | Ask::Today | Ask::Visit(_) | Ask::Party(_) => {}
         } }
-        #[cfg(feature = "steam")]
-        if let Some(s) = &self.steam { s.run(); }
+        if let Some(here) = g.asks.iter().find_map(|a| if let Ask::Which { here } = a { Some(*here) } else { None }) { self.desk.which(here, g); }
+        if g.asks.contains(&Ask::Today) { let day = self.desk.today(); g.today(day); }
+        let covered = self.desk.covered;
+        #[cfg(target_arch = "wasm32")]
+        self.desk.frame(dt, g);
+        #[cfg(not(target_arch = "wasm32"))]
+        { let told = self.desk.frame(dt, g); self.friends.frame(&told, &mut self.desk, g); }
+        // Nor to a window of the shop's own that comes up over the game.
+        if self.desk.covered && !covered && g.world.is_some() && self.auto.is_none() { g.paused = true; self.hands.let_go(); }
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
-        self.sound.frame(g.world.as_ref(), g.view, &g.events, g.paused, g.settings.volume, g.settings.music, dt);
+        self.sound.frame(g.world.as_ref(), g.view, &g.events, g.paused, if self.auto.is_some() { 0. } else { g.settings.volume }, g.settings.music, dt);
         gfx.lens = g.lens();
         #[cfg(target_arch = "wasm32")]
         { gfx.idle = self.still > STILL; }
@@ -166,6 +180,7 @@ impl App {
             a.frames += 1;
             if a.ran > 2. { a.worst = a.worst.max(dt); }
             a.busy += now.elapsed().as_secs_f32();
+            if a.paced { if a.frames == 1 { gfx.unwaiting(); } std::thread::sleep(Duration::from_secs_f32(1. / 60.).saturating_sub(now.elapsed())); }
             if a.ran > a.until {
                 log(&format!("autoplay: {} frames in {:.1}s, {:.2} ms of work each, worst gap {:.1} ms | {}", a.frames, a.ran, a.busy * 1000. / a.frames as f32, a.worst * 1000., gfx.info()));
                 if let Some(w) = &g.world { log(&format!("autoplay: seed {} depth {} {:?} gems {} lives {}", w.seed, w.depth, w.phase, w.player.gems, w.player.lives)); }
@@ -217,7 +232,7 @@ impl ApplicationHandler for App {
             #[cfg(not(target_arch = "wasm32"))]
             let (instance, surface) = {
                 let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-                desc.backends = wgpu::Backends::DX12 | wgpu::Backends::VULKAN;
+                desc.backends = wgpu::Backends::DX12 | wgpu::Backends::VULKAN | wgpu::Backends::METAL;
                 let i = wgpu::Instance::new(desc.with_env());
                 let s = i.create_surface(window.clone());
                 (i, s)
@@ -295,7 +310,7 @@ impl ApplicationHandler for App {
 
     /// On the web: the page is going, and nothing more may be said to it.
     fn suspended(&mut self, _: &ActiveEventLoop) { self.game.leave(); }
-    fn exiting(&mut self, _: &ActiveEventLoop) { self.game.leave(); }
+    fn exiting(&mut self, _: &ActiveEventLoop) { self.game.leave(); if !self.game.lab { self.desk.send(&self.game); } }
 }
 impl App { fn hands_alt(&self) -> bool { self.hands.holds(KeyCode::AltLeft) || self.hands.holds(KeyCode::AltRight) } }
 
@@ -309,6 +324,11 @@ fn flag(name: &str) -> Option<String> {
     #[cfg(target_arch = "wasm32")]
     { let q = web_sys::window()?.location().search().ok()?; q.trim_start_matches('?').split('&').find_map(|p| { let (k, v) = p.split_once('=').unwrap_or((p, "")); (k == name).then(|| v.to_string()) }) }
 }
+/// Seconds between two frames that nobody waits through at a machine that is awake.
+const NAP: f32 = 5.;
+/// Whether the machine was asleep between two frames. One clock may have stood still meanwhile, so both are asked.
+fn asleep(clock: f32, wall: f32) -> bool { clock.max(wall) > NAP }
+fn arguments() -> Vec<String> { if cfg!(target_arch = "wasm32") { vec![] } else { std::env::args().skip(1).collect() } }
 fn log(s: &str) {
     #[cfg(target_arch = "wasm32")]
     web_sys::console::log_1(&s.into());
@@ -359,12 +379,18 @@ pub fn run() {
     // A helper of the page's is only asked for figures.
     #[cfg(target_arch = "wasm32")]
     if web_sys::window().is_none() { return; }
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::aside::asked(&arguments()) { return; }
     let el = EventLoop::new().expect("an event loop");
     #[cfg(not(target_arch = "wasm32"))]
     for _ in 0..3 { std::thread::spawn(|| gem_matter::warm(Duration::MAX)); }
     let atlas = gem_art::Atlas::load();
-    let auto = flag("autoplay").map(|s| Auto { until: s.parse().unwrap_or(20.), ran: 0., frames: 0, worst: 0., busy: 0. });
-    let mut game = Game::new(&atlas, if auto.is_some() { Store::Nowhere } else { Store::open() });
+    let auto = flag("autoplay").map(|s| Auto { paced: flag("paced").is_some(), until: s.parse().unwrap_or(20.), ran: 0., frames: 0, worst: 0., busy: 0. });
+    let store = if auto.is_some() { Store::Nowhere } else { Store::open() };
+    let mut desk = Desk::new(platform::start(&arguments()), env!("GEM_VERSION"));
+    desk.begin(&store);
+    let mut game = Game::new(&atlas, store);
+    desk.ask(&mut game);
     // `--lab [seed]`: the room for trying things in, with the inspector open; `--lab-room NAME`: one of the dungeon's own (see `scene::Place::name`); `--lab-scene TEXT`: one that was kept, as it was printed. `--inspect`: the same panel in any run. F1 shuts it and opens it.
     if flag("inspect").is_some() { game.inspect(true); }
     // Runs begin in the yard above. `--dungeon`: on the first floor, as a run that plays by itself does unless `--yard` is asked for.
@@ -388,8 +414,8 @@ pub fn run() {
     let full = false;
     #[allow(unused_mut)]
     let mut app = App {
-        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, #[cfg(target_arch = "wasm32")] held: held(), #[cfg(target_arch = "wasm32")] clock: None, auto, atlas: Some(atlas), shown: 0, #[cfg(target_arch = "wasm32")] still: 0., #[cfg(target_arch = "wasm32")] stood: 0., #[cfg(target_arch = "wasm32")] room: false,
-        #[cfg(feature = "steam")] steam: crate::steam::Steam::start(),
+        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), wall: SystemTime::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, #[cfg(target_arch = "wasm32")] held: held(), #[cfg(target_arch = "wasm32")] clock: None, auto, atlas: Some(atlas), shown: 0, #[cfg(target_arch = "wasm32")] still: 0., #[cfg(target_arch = "wasm32")] stood: 0., #[cfg(target_arch = "wasm32")] room: false,
+        desk, #[cfg(not(target_arch = "wasm32"))] friends: crate::friends::Friends::new(&arguments()),
     };
     #[cfg(target_arch = "wasm32")]
     {
@@ -402,5 +428,13 @@ pub fn run() {
     {
         if app.game.settings.touch_controls { app.hands.device = Device::Touch; }
         if let Err(e) = el.run_app(&mut app) { fail(&e.to_string()); }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_machine_that_slept_is_noticed_by_either_clock() {
+        assert_eq!([(0.016, 0.016), (0.4, 0.4), (0.016, 3600.), (3600., 3600.), (0.016, 0.)].map(|(a, b)| super::asleep(a, b)), [false, false, true, true, false]);
     }
 }

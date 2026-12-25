@@ -14,6 +14,8 @@ pub struct Choose { pub who: usize, pub seed: String, pub pad: bool, looked: boo
 
 const SEED: Id = 20;
 const GO: Id = 21;
+const TODAY: Id = 22;
+const GUESTS: Id = 23;
 /// What the button says once it has been pressed.
 const GOING: &str = "Going down";
 const PAD: Id = 40;
@@ -89,16 +91,21 @@ impl Ui {
         pen.line(sub, if tall { Al::Mid } else { Al::Left }, "Pay what the door asks. Take what you can carry.", DIM, On::World);
         pen.alpha = 1.;
 
-        const ALL: [&str; 7] = ["Continue", "Descend", "Deeds", "Handbook", "Records", "Options", "Quit"];
+        const ALL: [&str; 8] = ["Continue", "Descend", "Deeds", "Handbook", "Records", "Options", "Quit", "Play with a friend"];
+        // It stands under going down alone, where there is a way to friends at all.
+        const ORDER: [usize; 8] = [0, 1, 7, 2, 3, 4, 5, 6];
+        let friends = cfg!(not(target_arch = "wasm32")) && self.friends.can;
+        let rows = ALL.len() - !friends as usize;
         let mut y = (ctx.h * if tall { 0.27 } else { 0.42 }).round();
         // Fingers want taller rows, so lying down they stand two and two.
         let touch = ctx.device == Device::Touch;
         let cols = if touch && !tall { 2 } else { 1 };
-        let step = ((ctx.h - 24. - y) / ALL.len().div_ceil(cols) as f32).min(if touch { self.thumb(ctx, 0.) + 1. } else if tall { 26. } else { 23. }).floor();
+        let step = ((ctx.h - 24. - y) / rows.div_ceil(cols) as f32).min(if touch { self.thumb(ctx, 0.) + 1. } else if tall { 26. } else { 23. }).floor();
         let mut col = 0;
-        for (i, name) in ALL.iter().enumerate() {
+        for i in ORDER {
+            let name = ALL[i];
             let name = if i == 0 && self.taken { "Going on" } else { name };
-            if (i == 0 && !ctx.can_resume) || (i == 6 && !ctx.can_exit) { continue; }
+            if (i == 0 && !ctx.can_resume) || (i == 6 && !ctx.can_exit) || (i == 7 && !friends) { continue; }
             let k = self.come(i);
             let w = pen.measure(true, name);
             let x = if tall { ((ctx.w - w) / 2.).round() } else { left + 4. + col as f32 * 150. };
@@ -125,8 +132,8 @@ impl Ui {
             if col == 0 { y += step; }
             if !self.accept(hit, true) { continue; }
             match i {
-                0 => acts.push(Action::Resume), 1 => self.open(Screen::Choose), 2 => self.open(Screen::Deeds), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Records),
-                5 => self.open(Screen::Options), _ => acts.push(Action::Exit),
+                0 if self.two.is_some() => self.open(Screen::Which), 0 => acts.push(Action::Resume), 1 => self.open(Screen::Choose), 2 => self.open(Screen::Deeds), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Records),
+                5 => self.open(Screen::Options), 7 => { acts.push(Action::Party(crate::Party::Open)); self.open(Screen::Friends); } _ => acts.push(Action::Exit),
             }
         }
         pen.line(r(ctx.w - 128., ctx.h - 13., 120., 9.), Al::Right, ctx.version, FAINT, On::World);
@@ -209,11 +216,14 @@ impl Ui {
         }
         if self.nav.focus < 5 { self.glow_frame(pen, ctx.dt); }
         let label = if self.choose.seed.is_empty() { "Seed: any".to_string() } else { format!("Seed: {}", self.choose.seed) };
-        let (sw, gw) = (124., 110.);
-        let x = (foot.x + (foot.w - sw - gw - 8.) / 2.).round();
+        let (sw, gw, tw) = (124., 110., if self.boards { 60. } else { -8. });
+        let ow = if self.guests.is_empty() { 0. } else { 100. };
+        let x = (foot.x + (foot.w - sw - gw - tw - ow - 16.) / 2.).round();
         if self.button(pen, SEED, r(x, foot.y + 3., sw, bh), &label, true) { self.choose.pad = true; self.nav.enter(PAD); }
         let at = r(x + sw + 8., foot.y + 3., gw, bh);
         if self.taken { self.pressed(pen, at, GOING); } else if self.button(pen, GO, at, "Go down", true) { go = true; }
+        if self.boards && self.button(pen, TODAY, r(x + sw + gw + 16., foot.y + 3., tw, bh), "Today", true) { return self.open(Screen::Today); }
+        if ow > 0. && self.button(pen, GUESTS, r(x + sw + gw + tw + 24., foot.y + 3., ow - 8., bh), "By others", true) { return self.open(Screen::Guests); }
         if go {
             self.nav.sounds.push(1);
             acts.push(Action::Start { delver: Delver::ALL[self.choose.who], seed: self.choose.seed.parse().ok() });

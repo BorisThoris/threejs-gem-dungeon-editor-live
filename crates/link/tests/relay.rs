@@ -103,7 +103,8 @@ fn who_is_not_in_the_lobby_is_neither_heard_nor_called() {
     assert_eq!(shop.borrow().calls.len(), calls, "the word of a packet is not enough to call somebody");
     // And whoever leaves the lobby is not listened to from then on.
     lobby.borrow_mut().retain(|w| *w == HOST);
-    host.line.now(shop.borrow().now);
+    let now = shop.borrow().now;
+    host.line.now(now);
     assert_eq!(host.line.calls(), 0);
 }
 

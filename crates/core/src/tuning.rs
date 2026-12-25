@@ -2769,6 +2769,8 @@ pub mod snow {
     pub const LOOSE: f32 = 0.3;
     /// So steep a roof lets it go, once it is so deep there and dry.
     pub const STEEP: f32 = 0.6;
+    /// What lies loose has another side up when what was up is so little so: the cosine of it.
+    pub const TURNED: f32 = 0.8;
     pub const SLIDES: f32 = 70.;
     /// So many tiles from the eaves at the most.
     pub const REACHES: usize = 8;
@@ -3223,6 +3225,8 @@ pub mod drifts {
     pub const KICK_RUNS: f32 = 2.8;
     pub const KICK_LOW: f32 = 0.3;
     pub const KICK_SEEN: f32 = 12.;
+    /// So deep has water to stand among it, in full cells, to go into it. A drop wets the dust and dries.
+    pub const WASHES: f32 = 0.2;
 }
 
 /// What ails walls and roofs, and what time has taken off them. The bounds are in `form.rs`.
