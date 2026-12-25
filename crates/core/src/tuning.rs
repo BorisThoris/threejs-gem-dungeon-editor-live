@@ -614,6 +614,9 @@ pub mod crown {
     pub const GAP: f32 = 1.8;
     /// No nearer to the player than this.
     pub const GAP_OFF: f32 = 1.3;
+    /// Its middle is at least so far from the player, or there would be no floor left that may go; and how far down it goes: from there on nothing is drawn.
+    pub const GAP_CLEAR: f32 = 2.4;
+    pub const GAP_DEEP: f32 = 16.;
     /// What a bomb and a roof do to it.
     pub const BLASTED: i32 = 6;
     pub const BURIED: i32 = 10;

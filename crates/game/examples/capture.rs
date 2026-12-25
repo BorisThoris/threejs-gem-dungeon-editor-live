@@ -258,7 +258,7 @@ fn talkers(seed: u32) -> World {
 ///     secret SEED hollow|flame|Slip|ice|iron|crystal|gold|Statue|Pillar|Crate|Barrel|Charred|Bled|Disarmed|Eaten|Dug (on a real floor from here on, before the first of those) | odd SEED evening|mousehole|bakery|snore|cupboard|lake|kitchen|supper|queue|brittle|cloud|exchange|tabletop (the same with one of those, finished or not) | stand F S (F forward and S to the right of where one stands)
 ///     writing SEED DEPTH (before the first writing on that floor) | speak STUFF (before the smith, after that ended somebody); `use` for the words
 ///     house N (the place above from here on, and the house there with N stuffs known)
-///     crown SEED (the Crown Chamber from here on) | unhang Heart,ArmL,.. (what the Crown wears over that is shot off)
+///     crown SEED (the Crown Chamber from here on) | last (one more blow is the end of anybody) | unhang Heart,ArmL,.. (what the Crown wears over that is shot off)
 ///     open (the nearest gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     hem SEED DEPTH Moss Bone (on a real floor from here on, before the broadest border of those two that it has)
@@ -267,7 +267,7 @@ fn talkers(seed: u32) -> World {
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
 ///     slow (the clock runs 4 times slower, then 16, then as in life)
 ///     first SEED (the first floor of a first descent, before the plates that lie there)
-///     device Keyboard|Pad|Touch (what the prompts speak of, and what is drawn for fingers) | use | press up|down|left|right|accept|back|bag (in a menu)
+///     device Keyboard|Pad|Touch (what the prompts speak of, and what is drawn for fingers) | use | press up|down|left|right|accept|back|bag|pause (in a menu)
 ///     ground Moss N (from here on in the Nth plain room of that biome, off real floors) | chunk SEED DEPTH ROOM, or X0 Y0 X1 Y1 (that much of a real floor and nothing else; tiles, the last one in) | landing SEED DEPTH (the landing over that floor)
 ///     show Warden|Table|.. (alone in the Assay Room, before you; an underscore is a space) | bank Iron edge 9 (that number of the bank, in this lab only)
 ///     gems N (that many in the purse: a Warden on its rounds knocks once for each, 2.2 s later)
@@ -490,6 +490,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "crown" => { *world = gem_core::World::lab_crown(n(1) as u32, 0); s.game.view.yaw = world.player.face; }
             "unhang" => for z in gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))) { world.lab_unhang(z); },
             "laws" => world.lab_laws(),
+            "last" => for m in &mut world.mobs { m.hp = 1; },
             "glade" | "grove" | "above" => {
                 *world = match w[0] { "glade" => gem_core::World::lab_glade(n(1) as u32, Default::default()), "grove" => gem_core::World::lab_grove(n(1) as u32, Default::default()), _ => gem_core::World::lab_land(n(1) as u32) };
                 s.game.view.yaw = world.player.face;
@@ -523,7 +524,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "lay" => (secs, input.drop_key) = (0.3, true),
             "press" => {
                 let mut p = Press::default();
-                *match w[1] { "up" => &mut p.up, "down" => &mut p.down, "left" => &mut p.left, "right" => &mut p.right, "accept" => &mut p.accept, "back" => &mut p.back, "bag" => &mut p.inventory, o => panic!("no press called {o}") } = true;
+                *match w[1] { "up" => &mut p.up, "down" => &mut p.down, "left" => &mut p.left, "right" => &mut p.right, "accept" => &mut p.accept, "back" => &mut p.back, "bag" => &mut p.inventory, "pause" => &mut p.pause, o => panic!("no press called {o}") } = true;
                 s.play(1. / 60., p, Input::default());
                 secs = 0.3;
             }

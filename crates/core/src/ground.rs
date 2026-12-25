@@ -193,7 +193,8 @@ impl World {
         (t.state, t.t) = (HOLE, 0.);
         let (x, y, patch) = (t.x, t.y, t.n);
         let at = self.floor.idx(x, y);
-        self.floor.sink(at, DEEP);
+        let deep = if self.over_the_gap() { crate::tuning::crown::GAP_DEEP } else { DEEP };
+        self.floor.sink(at, deep);
         self.sim.dirty = true;
         self.emit(Ev::GroundGives, x, y, 0.);
         self.noise(x, y, ROOF_HEARD, true);

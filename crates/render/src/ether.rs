@@ -14,6 +14,7 @@ use gem_core::map::MobKind;
 use gem_core::places::PlaceId;
 use gem_core::{Ev, Event, World};
 use gem_core::props::stance;
+use gem_core::tuning::crown::GAP_DEEP;
 use gem_matter::Stuff as Stuffs;
 use gem_matter::{Act, Part, bank::sears, pose, yaw};
 #[path = "swarm.rs"]
@@ -268,7 +269,7 @@ impl Ether {
         for (x, y) in w.gap().filter(|p| near(p.0, p.1)) {
             for _ in 0..self.due(14., dt) {
                 let (a, b, v, life, pale) = (self.span(-0.5, 0.5), self.span(-0.5, 0.5), self.span(0.7, 1.5), self.span(1.6, 3.2), self.span(130., 215.) as u8);
-                self.throw([x + a, y + b, now.level.ground_at(x, y)], [0., 0., v], Stuff { rgb: [pale; 3], glow: 0.7, size: 3, life, wait: 0. }, Throw { fall: -0.4, drag: 0.6, floor: -9., wander: 0.25 });
+                self.throw([x + a, y + b, now.level.ground_at(x, y) + GAP_DEEP - 1.6], [0., 0., v], Stuff { rgb: [pale; 3], glow: 0.7, size: 3, life, wait: 0. }, Throw { fall: -0.4, drag: 0.6, floor: -9., wander: 0.25 });
             }
         }
         // What stands out of the Crown's open breast.
