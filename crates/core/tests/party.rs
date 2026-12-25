@@ -561,3 +561,20 @@ fn two_who_shove_one_stone_from_both_sides_hold_it_and_from_one_side_send_it_fur
     let (one, both, against) = (goes(&[0.]), goes(&[0., 0.]), goes(&[0., pi]));
     assert!(one > 0.2 && both > one * 1.3 && against.abs() < one * 0.4, "one {one:.2}, both {both:.2}, against each other {against:.2}");
 }
+#[test]
+fn each_picks_a_kit_and_the_works_of_a_floor_are_hung_once() {
+    let mut w = World::party(4, &[Delver::ALL[0], Delver::ALL[1]]);
+    let hung = |w: &World| (w.floor.things.len(), w.lost.len());
+    let kit = |w: &mut World, k: usize, n: u8| {
+        let i = [0, 1].map(|s| Input { bench: if s == k { n } else { 0 }, ..REST });
+        w.step_party(&i);
+        w.audit().unwrap();
+    };
+    kit(&mut w, 0, 21);
+    let once = hung(&w);
+    kit(&mut w, 1, 24);
+    assert_eq!([w.seat(0).arms.kit, w.seat(1).arms.kit], [21, 24], "{:?}", w.notice);
+    assert_eq!(hung(&w), once);
+    // Whoever goes along is seen with what they hold.
+    for k in 0..2 { let p = w.seat(k); assert_eq!(gem_core::seen::blade(p, 0).0, p.weapon.figure()); }
+}

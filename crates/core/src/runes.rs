@@ -434,7 +434,7 @@ impl World {
         if f.fired { return; }
         let r = if self.staff_fit() == 2 { BELL } else { PRESS };
         let near = |x: f32, y: f32| (f.x - x).hypotenuse(f.y - y) < r;
-        let pressed = near(self.player.x, self.player.y) || self.mobs.iter().any(|m| m.walks() && !m.gone && m.h < PRESS && near(m.x, m.y))
+        let pressed = self.anybody(|p| near(p.x, p.y)) || self.mobs.iter().any(|m| m.walks() && !m.gone && m.h < PRESS && near(m.x, m.y))
             || crate::traps::trodden_by(|from| self.lying(f.x as i32, f.y as i32, from, true));
         if !pressed { f.clear = true; self.player.craft.working.foot = Some(f); return; }
         if !f.clear { return; }
@@ -475,7 +475,7 @@ impl World {
             let (cx, cy) = d.center();
             let clear = |x: f32, y: f32| (x - cx).hypotenuse(y - cy) > d.wide as f32 * 0.5 + PATH;
             if d.locked || d.jammed || d.barred { return Err("The door is fastened.".into()); }
-            if !clear(self.player.x, self.player.y) || self.mobs.iter().any(|m| !m.gone && m.walks() && !clear(m.x, m.y)) {
+            if self.anybody(|p| !clear(p.x, p.y)) || self.mobs.iter().any(|m| !m.gone && m.walks() && !clear(m.x, m.y)) {
                 return Err("Somebody is in the doorway.".into());
             }
         }
