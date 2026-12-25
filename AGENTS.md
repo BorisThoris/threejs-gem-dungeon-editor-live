@@ -18,9 +18,12 @@ renderer, sound and interface read the `World`; only the simulation writes it.
 
 Working with it:
 
-- `cargo test --workspace --release` runs everything that needs no graphics card. Playthroughs in
-  `crates/core/tests/playthrough.rs` have a bot finish whole runs through the same inputs a person has: if a rule change
-  makes the dungeon impossible, that is where it shows.
+- Read [the testing rules](docs/TESTING.md) before writing a test. Start with `npm run test:changed -- --dry`
+  or a single `npm run test:case -- <target> <case>`. `npm test` asks five named questions. Report held,
+  deferred and filtered cases separately. Only the merge lane runs the group and manual release suites.
+- Use `gem_asked::seeds` for independent laws, `all` for whole populations, `clock` for timings and `map`
+  for bounded workers. Never add an independent worker pool to an integration test. Run `npm run test:policy`
+  after changing the framework. Keep assertions, known regression seeds and release populations intact.
 - To look at a change, never open a window. `cargo run -p gem_dungeon --release --example capture -- shot out.png --seed 7
   --at 20` draws the real game headless; `film` and `bench` are beside it. It refuses to run on a software renderer.
 - `cargo run -p gem_core --release --example trace SEED` prints what happens in a run and the floor it happened on.

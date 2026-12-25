@@ -1,0 +1,56 @@
+#!/bin/bash
+# Called for each executable by Cargo. The full suite has its own scheduler.
+set -o pipefail
+D=$(dirname "$(readlink -f "$0")"); b=$1; shift
+n=${b##*/}; n=${n%-*}
+case "$b" in */out/*-[0-9a-f]*|*/deps/*-[0-9a-f]*) ;; *) exec "$b" "$@";; esac
+named=; value=
+for a in "$@"; do
+  if [[ $value ]]; then value=; continue; fi
+  case "$a" in --skip|--test-threads|--format|--color) value=1;; -*) ;; *) named=1;; esac
+done
+lists=("$D/.long")
+# What is long only where a test still asks every seed.
+[[ -d ../asked || ! -f "$D/.long-old" ]] || lists+=("$D/.long-old")
+[[ ! -f ../../scripts/test-long.txt ]] || lists+=(../../scripts/test-long.txt)
+if [[ $GEM_FULL != 1 && -z $SLOW$named && $LANE != merge ]] && grep -Fxq "$n" "${lists[@]}"; then
+  echo "HELD, NOT RUN: $n. Name a case or use SLOW=1." >&2
+  exit 0
+fi
+# Several cases each spawn a pool. Keep one such case active at a time.
+# An explicit libtest --test-threads still takes precedence.
+if [[ -f tests/$n.rs ]] && grep -Eq '(thread::(spawn|scope)|gem_asked::map)[[:space:]]*\(' "tests/$n.rs"; then
+  export RUST_TEST_THREADS=1
+fi
+# Avoid staging untracked work or hashing every source per executable.
+# A dirty checkout gets fresh tests. Only share a clean success with
+# the identical binary, tree, options and simulation environment.
+clean_tree() {
+  local state
+  state=$(git --no-optional-locks status --porcelain --untracked-files=normal) &&
+    [[ -z $state ]] && git rev-parse 'HEAD^{tree}'
+}
+key=
+if [[ -z $ETHER_EXACT && $LANE != merge && $GEM_FULL != 1 && ! -v GEM_RENEW ]] && tree=$(clean_tree) && digest=$(sha256sum < "$b"); then
+  key=$({ printf '%s\0' "$tree" "$digest" "$n" "$@"; env -0 | sed -znE '/^(GEM_|RUST_TEST_|BITES=|TELL=|DOES=)/p' | LC_ALL=C sort -z; } | sha256sum | cut -d' ' -f1) || key=
+fi
+if [[ $key && $AGAIN ]]; then rm -f "$D/.tested/$key"; fi
+if [[ $key && -s $D/.tested/$key ]]; then
+  echo "ALREADY PASSED, not run again (AGAIN=1 does): $n"
+  cat "$D/.tested/$key"; exit $?
+fi
+o=$(mktemp) || exit 1
+trap 'rm -f "$o"' EXIT
+s=$SECONDS
+"$b" "$@" 2>&1 | tee "$o"; r=$?
+if [[ $r == 0 && $ETHER_EXACT ]]; then
+  required=$(awk -v t="$n" '$1==t {print $2}' <<<"$ETHER_EXACT")
+  if [[ -z $required ]] || grep -Fq '[asked] not asked:' "$o" || ! grep -Fxq "test $required ... ok" "$o"; then
+    echo "Missing expected pass in $n: $required" >&2; r=1
+  fi
+fi
+printf '%s\t%s\t%s\t%s\t%s\n' "$(date +%d.%H:%M)" "$((SECONDS-s))" "$r" "$n" "$(basename "$(git rev-parse --show-toplevel 2>/dev/null)")" >> "$D/.tested/times.tsv"
+if [[ $r == 0 && $key && $(clean_tree) == "$tree" ]] && ! grep -Fq '[asked] not asked:' "$o" && grep -Eq '^test result: ok\. [1-9][0-9]* passed' "$o"; then
+  grep '^test result:' "$o" > "$D/.tested/$key.$$" && mv "$D/.tested/$key.$$" "$D/.tested/$key"
+fi
+exit "$r"

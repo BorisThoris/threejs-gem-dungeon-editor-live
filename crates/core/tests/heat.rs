@@ -310,7 +310,7 @@ fn a_swing_through_fire_lights_the_blade_and_water_puts_it_out() {
 #[test]
 fn on_floors_as_they_are_dug_some_pools_have_a_cold_light_over_them() {
     let (mut lit, mut toads) = (0, 0);
-    for seed in 0..60 {
+    for seed in gem_asked::seeds(60) {
         let mut w = World::new(seed, Delver::ALL[0]);
         toads += w.mobs.iter().filter(|m| m.kind == map::MobKind::Toad).count();
         let Some(m) = w.mobs.iter().find(|m| m.kind == map::MobKind::Wisp) else { continue };
@@ -321,5 +321,5 @@ fn on_floors_as_they_are_dug_some_pools_have_a_cold_light_over_them() {
         lit += 1;
     }
     println!("{lit} floors of 60 have one, and there are {toads} toads");
-    assert!(lit > 3 && toads > lit);
+    if gem_asked::all("how many there are of all the seeds") { assert!(lit > 3 && toads > lit); }
 }

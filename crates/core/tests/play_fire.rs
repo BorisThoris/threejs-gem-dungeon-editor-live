@@ -113,10 +113,7 @@ fn a_cracked_wall_comes_down() {
 fn a_roof_comes_down_on_whoever_is_led_under_it() {
     // From one place it is luck: a player who only pushed them away had them under one roof in ten.
     let from: Vec<(f32, f32, f32)> = (0..12).flat_map(|x| (0..4).map(move |k| (11.5 + x as f32 * 0.5, 3.5 + k as f32, [10.5, 9.5][x % 2]))).collect();
-    let runs: Vec<Led> = std::thread::scope(|s| {
-        let runs: Vec<_> = from.chunks(from.len().div_ceil(4)).map(|c| s.spawn(move || c.iter().map(|at| leads(*at)).collect::<Vec<_>>())).collect();
-        runs.into_iter().flat_map(|r| r.join().unwrap()).collect()
-    });
+    let runs = gem_asked::map(0..from.len() as u32, |i| leads(from[i as usize]));
     let many = |is: fn(&Led) -> bool| runs.iter().filter(|r| is(r)).count();
     let (falls, hits, soon) = (many(|r| r.fell), many(|r| r.hit), many(|r| r.soon));
     println!("{hits} of {falls}, {soon} too soon");

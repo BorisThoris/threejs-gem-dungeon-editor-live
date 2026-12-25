@@ -36,7 +36,7 @@ fn told(w: &World) -> String {
 
 #[test]
 fn a_floor_is_as_one_left_it() {
-    for seed in 0..12 {
+    for seed in gem_asked::seeds(12) {
         let mut w = begun(seed, true);
         takes(&mut w, 0);
         plays(&mut w, 40.);

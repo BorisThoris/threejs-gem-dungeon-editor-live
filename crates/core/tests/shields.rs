@@ -452,7 +452,7 @@ fn a_save_brings_all_of_it_back() {
 #[test]
 fn a_few_of_those_in_armour_have_one() {
     let (mut guards, mut clad, mut held) = (0, 0, 0);
-    for seed in 0..60 {
+    for seed in gem_asked::seeds(60) {
         let mut w = World::new(seed, Delver::ALL[0]);
         for depth in 1..=tuning::FLOORS {
             if depth > 1 { let text = w.checkpoint().replace(&format!("depth={}", depth - 1), &format!("depth={depth}")); w = World::resume(&text).unwrap(); }
@@ -460,7 +460,7 @@ fn a_few_of_those_in_armour_have_one() {
         }
     }
     println!("{held} shields among {clad} in armour and {guards} guards");
-    assert!(held > 10 && held * 3 < clad, "{held} of {clad}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(held > 10 && held * 3 < clad, "{held} of {clad}"); }
 }
 
 #[test]

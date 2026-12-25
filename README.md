@@ -49,12 +49,15 @@ What there is to know, and the game never says outright:
 
 ```
 cargo run -p gem_dungeon --release                     play it
-cargo test --workspace --release                       rules, floors, layouts, shaders, sound
+npm test                                              five gameplay checks
+npm run test:changed -- --dry                          inspect affected checks before queueing
 cargo run -p gem_art --bin bake --release              bake the art again (assets/)
 cargo run -p gem_dungeon --release --example capture -- shot out.png --seed 7 --at 12
 npm run build                                          the web build, into dist/
 npm start                                              the same, served on http://127.0.0.1:4116
 cargo build -p gem_dungeon --profile ship              the desktop build players get
 ```
+
+[Testing rules](docs/TESTING.md) cover named cases, quick groups and full releases.
 
 `ARCHITECTURE.md` says where things are and why. `steam/README.md` is the way to a Steam release.
