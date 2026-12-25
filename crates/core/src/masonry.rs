@@ -880,10 +880,12 @@ impl World {
                 if !self.floor.tile(mid.0, mid.1).open() || there(self, mid) { return self.rain(was.0, was.1, 0.3, span.0.larger(0.1), 24); }
             }
         }
+        // What was struck out of the wall here lies at its foot already, unless it is of what leaves nothing there.
+        let marked: Vec<_> = self.building.marked.iter().filter(|m| crate::crumbs::settles_as(b.of).is_some() && (m.x as f32 + 0.5 - lay.0).hypotenuse(m.y as f32 + 0.5 - lay.1) < 3.).cloned().collect();
         // On a heap that is high enough already it goes to bits: nobody is to be walled in by what they broke.
         // One with a nick in it is as much in the way as a whole one.
-        let nicked = |l: &crate::lost::Lost| l.shard.as_ref().is_some_and(|s| crate::crumbs::settles_as(s.of).is_some());
-        let lies: f32 = self.lost.iter().filter(|l| l.figure == gem_matter::Figure::Block && (l.at.0 - mid.0).hypotenuse(l.at.1 - mid.1) < HEAP_R).map(|l| l.body.left as f32 * if nicked(l) { NICKED } else { 1. }).sum();
+        let each = if marked.is_empty() { 1. } else { NICKED };
+        let lies: f32 = self.lost.iter().filter(|l| l.figure == gem_matter::Figure::Block && (l.at.0 - mid.0).hypotenuse(l.at.1 - mid.1) < HEAP_R).map(|l| l.body.left as f32 * each).sum();
         if lies + (size[0] * size[1] * size[2]) as f32 > HEAP * WHOLE { return self.rain(mid.0, mid.1, 0.3, span.0.larger(0.1), 24); }
         // The figure is a long stone along y as it is posed. As much of that as this one was large.
         let turn = size[0] > size[1];
@@ -891,9 +893,8 @@ impl World {
         let half = V(wide as f32, long as f32, size[2] as f32) * (GRAIN / 2.);
         let foot = span.0 - self.floor.ground_at(mid.0, mid.1);
         let (r, v) = { let id = self.sim.next_id; let mut d = crate::rng::Rng::named(self.seed ^ id.wrapping_mul(0x9e37_79b1), "stone"); (V(d.between(-0.8, 0.8), d.between(-0.8, 0.8), d.between(-0.5, 0.5)), V(shove.0 * 1.3 + d.between(-0.2, 0.2), shove.1 * 1.3 + d.between(-0.2, 0.2), 0.)) };
-        // What was struck out of it before lies at the foot of the wall already, unless it is of what leaves nothing there.
+        // It falls without what is out of it.
         let whole = |q: V| q.0.abs() <= half.0 && q.1.abs() <= half.1 && q.2 <= half.2 * 2.;
-        let marked: Vec<_> = self.building.marked.iter().filter(|m| crate::crumbs::settles_as(b.of).is_some() && (m.x as f32 + 0.5 - lay.0).hypotenuse(m.y as f32 + 0.5 - lay.1) < 3.).cloned().collect();
         let there = |q: V| { let (a, b) = if turn { (-q.1, q.0) } else { (q.0, q.1) }; !marked.iter().any(|m| m.bitten((lay.0 + a, lay.1 + b, span.0 + q.2))) };
         let fell = self.block_falls(gem_matter::Figure::Block, V(mid.0, mid.1, foot.larger(0.02)), if turn { std::f32::consts::FRAC_PI_2 } else { 0. }, b.of, |q| whole(q) && there(q), v, V(-v.1, v.0, 0.) * 0.8 + r);
         // What was beaten out of it is cracked all through. And what comes after it costs whoever is at it no more than that does.
