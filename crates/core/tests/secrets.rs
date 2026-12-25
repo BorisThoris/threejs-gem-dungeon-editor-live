@@ -341,6 +341,19 @@ fn bile_eats_the_iron_and_leaves_the_gold() {
 }
 
 #[test]
+fn what_burnt_down_long_ago_lies_there_as_it_was_left() {
+    // On the first of them a whole store of crates has burnt, more than there may be pieces.
+    let store = World::new(3668339987, data::Delver::ALL[0]);
+    assert!(store.secrets.scenes.iter().any(|s| s.tale == Tale::Charred), "nothing has burnt there");
+    for mut w in std::iter::once(store).chain(worlds(10)) {
+        let lies = |w: &World| w.lost.iter().filter(|l| l.shard.is_some()).map(|l| (l.id, l.body.left)).collect::<Vec<_>>();
+        let was = lies(&w);
+        w.step(&Input::default());
+        assert_eq!(lies(&w), was, "seed {} depth {}", w.seed, w.depth);
+    }
+}
+
+#[test]
 fn rooms_tell_the_truth_however_late_somebody_comes() {
     let mut seen = [0; 6];
     for mut w in worlds(40) {

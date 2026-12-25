@@ -270,3 +270,34 @@ fn nobody_stands_where_one_lands() {
         assert!(near(true) > FROM_WARDEN - 0.5 && near(false) > FROM_FOES - 0.5, "seed {}: {:.1}, {:.1}", w.seed, near(true), near(false));
     }
 }
+
+/// Nobody is near, so what lies on it lies there until somebody comes. Not everything would.
+#[test]
+fn it_bears_what_was_laid_on_it() {
+    let mut w = thin(1);
+    let at: Vec<(usize, f32, f32)> = slabs(&w);
+    let heavy: Vec<Item> = Item::ALL.iter().copied().filter(|item| {
+        let (i, x, y) = at[0];
+        for t in &mut w.floor.things { if t.kind == ThingKind::Slab { (t.state, t.t) = (0, 0.); } }
+        let room = w.floor.things[i].room as usize;
+        w.floor.add_thing(ThingKind::Drop, x, y, room).n = *item as i32;
+        steps(&mut w, 1.);
+        let goes = w.floor.things[i].t > 0.;
+        w.floor.things.last_mut().unwrap().gone = true;
+        goes
+    }).collect();
+    let mut laid = vec![];
+    for n in 0..EACH * 2 { for depth in 1..FLOORS {
+        let mut w = floor(n * 7919 + 3, depth);
+        let all = slabs(&w);
+        let f = &w.floor;
+        let on: Vec<Item> = f.things.iter().filter(|t| t.kind == ThingKind::Drop && !t.gone && all.iter().any(|s| f.idx(s.1, s.2) == f.idx(t.x, t.y))).map(|t| Item::ALL[t.n as usize]).collect();
+        if on.is_empty() { continue; }
+        w.mobs.clear();
+        steps(&mut w, 1.);
+        for s in &all { assert!(state(&w, s.0) == 0 && w.floor.things[s.0].t == 0., "seed {} floor {depth}: it goes by itself under {on:?}", w.seed); }
+        laid.extend(on);
+    } }
+    println!("too heavy for it: {heavy:?}; laid on it: {laid:?}");
+    assert!(!heavy.is_empty() && laid.len() > 10 && !laid.iter().any(|i| heavy.contains(i)), "{heavy:?} {laid:?}");
+}

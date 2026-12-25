@@ -237,7 +237,13 @@ fn fire_in_its_growth_comes_home_to_it() {
 fn it_mends_out_of_its_growth_and_not_out_of_nothing() {
     let go = |grown: bool| {
         let mut w = with();
-        if !grown { w.mobs.retain(|m| m.kind == MobKind::Briar); for x in 5..14 { for y in 3..11 { for _ in 0..3 { w.lab_pour(Stuff::Bile, x as f32 + 0.5, y as f32 + 0.5); } } } wait(&mut w, 8.); }
+        if !grown {
+            w.mobs.retain(|m| m.kind == MobKind::Briar);
+            // Not with bile: that eats its stem as well, and what comes off that climbs back into an arm.
+            w.growth = World::lab(5).growth;
+            wait(&mut w, 1.);
+            assert_eq!(briar(&w).grown(), 0);
+        }
         for m in &mut w.mobs { m.strip(&[Zone::ArmL, Zone::ArmR]); }
         let (had, was) = (all(&w), briar(&w).grown());
         assert!(briar(&w).disarmed());

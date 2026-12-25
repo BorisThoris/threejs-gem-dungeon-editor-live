@@ -312,6 +312,8 @@ pub mod wet {
     pub const CELLS: i32 = 4;
     pub const POOLS_MAX: usize = 4096;
     pub const REACHES: usize = 420;
+    /// Less than this is no water, it is what the sums leave over.
+    pub const REST: f32 = 1e-5;
     /// What one drop adds to a cell.
     pub const DROP: f32 = 0.10;
     /// Cells' worth of water that puts out a burning tile, and is gone in doing it.
@@ -586,8 +588,9 @@ pub mod made {
     pub const VENOM: f32 = 11.;
     /// And how far from any door whoever lies in it must be, in tiles times tiles.
     pub const VENOM_OFF: i32 = 11;
-    /// Of so many urns one is a jar of balm and three are poison, if they stand this far from a door, in tiles times tiles.
-    pub const JARS_ONE_IN: u32 = 24;
+    /// Of so many urns one is a jar of balm, one of quicksilver and three are poison, if they stand this far from a door, in tiles times
+    /// tiles. With one in 15 there is a jar of poison on every twelfth floor or so.
+    pub const JARS_ONE_IN: u32 = 15;
     pub const JARS_OFF: i32 = 9;
     /// Each patch of it, in cells: over the sleepers, and over the dead.
     pub const CREEPER: f32 = 180.;
@@ -697,6 +700,8 @@ pub mod remains {
     pub const KEEP_WARM: f32 = 0.6;
     /// How high the black ends of what burnt long ago stand at least, and how much higher some do.
     pub const STANDS: (f32, f32) = (0.1, 0.42);
+    /// Of so many pieces at the most; of the rest the fire left nothing but black floor. There is room for what breaks after that.
+    pub const LEAVES: usize = super::shards::MOST * 3 / 4;
 }
 
 /// Warmth as a thing that moves: see `crate::heat`. How each stuff takes it is in `gem_matter::bank`.
@@ -3300,8 +3305,6 @@ pub mod drifts {
     pub const KICK_RUNS: f32 = 2.8;
     pub const KICK_LOW: f32 = 0.3;
     pub const KICK_SEEN: f32 = 12.;
-    /// So deep has water to stand among it, in full cells, to go into it. A drop wets the dust and dries.
-    pub const WASHES: f32 = 0.2;
 }
 
 /// What ails walls and roofs, and what time has taken off them. The bounds are in `form.rs`.

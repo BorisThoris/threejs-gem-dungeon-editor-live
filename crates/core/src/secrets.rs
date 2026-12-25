@@ -239,7 +239,8 @@ fn glims(f: &Floor, weak: &[Weak], hollows: &[Hollow], lodes: &[Thing], busy: &[
     let mut seen = vec![false; f.tiles.len()];
     for (k, r) in way.iter().enumerate() {
         let ends = k == 0 || k + 1 == way.len();
-        if !ends && (dark < GLIMS_APART || busy.contains(r)) { dark += 1; continue; }
+        // The first of them hangs there whatever has happened in the room: the next may be a shop, which has none.
+        if !ends && (dark < GLIMS_APART || busy.contains(r) && !out.is_empty()) { dark += 1; continue; }
         // Near the middle of a wall, where it shows from most of the room.
         let q = &f.rooms[*r];
         let off = |a: &&Face| ((a.front.0 - q.x - q.w / 2).abs().min((a.front.1 - q.y - q.h / 2).abs()), a.wall.0 + a.wall.1 * f.w);

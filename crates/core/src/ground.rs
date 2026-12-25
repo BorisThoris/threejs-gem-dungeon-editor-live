@@ -121,11 +121,13 @@ impl World {
             let w = self.floor.w;
             let mid = |i: usize| ((i as i32 % w) as f32 + 0.5, (i as i32 / w) as f32 + 0.5);
             let room = self.floor.room_at[p[0]] as usize;
-            // On the widest of them lies something, for whoever is quick, or looks for it below.
-            if p.len() == 9 { let (x, y) = mid(p[4]); let item = crate::data::roll_item(&mut rng, self.depth); self.floor.add_thing(ThingKind::Drop, x, y, room).n = item as i32; }
+            // On the widest of them lies something, for whoever is quick, or looks for it below. It is nothing the slab would go under by itself.
+            if p.len() == 9 { let (x, y) = mid(p[4]); let item = (0..TRIES).map(|_| crate::data::roll_item(&mut rng, self.depth)).find(|i| self.lies_on_thin(*i)); if let Some(item) = item { self.floor.add_thing(ThingKind::Drop, x, y, room).n = item as i32; } }
             for i in p { let (x, y) = mid(i); self.floor.add_thing(ThingKind::Slab, x, y, room).n = n as i32; }
         }
     }
+    /// Thin ground carries this for good.
+    fn lies_on_thin(&self, item: crate::data::Item) -> bool { crate::shards::whole(crate::lying::look(item as usize, &self.lore.tint)) < bears(THICK, false) }
 
     // ------------------------------------------------------------ how it goes
     pub(crate) fn ground_step(&mut self) {

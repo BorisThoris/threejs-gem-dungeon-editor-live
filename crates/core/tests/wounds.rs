@@ -314,7 +314,9 @@ fn print(w: &World) -> u64 {
 #[test]
 fn off_is_the_run_without_the_system() {
     let (mut hurt, mut opened) = (0, 0);
-    for seed in [5, 15843] {
+    // From run to run until somebody was hit: which seeds do that changes with every rule, and two are the least.
+    for (n, seed) in [5, 15843].into_iter().chain(1..12).enumerate() {
+        if n >= 2 && hurt > 0 && opened > 0 { break; }
         let start = |b| { let mut w = World::new(seed, Delver::ALL[seed as usize % 4]); w.set_bites(b); (w, Bot::new(seed % 2 == 0)) };
         let ((mut off, mut a), (mut wiped, mut b)) = (start(Bites::Off), start(Bites::Full));
         wiped.lab_closes();
