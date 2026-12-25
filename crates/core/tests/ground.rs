@@ -127,6 +127,31 @@ fn an_open_hole_stops_feet_and_offers_a_way_down() {
     assert_eq!(w.depth, 2);
 }
 
+/// Ground that goes right beside somebody leaves them half over the edge, and they may always step back from it: however far over
+/// it they stand, and with the first small step feet take.
+#[test]
+fn whoever_is_left_on_the_edge_of_a_hole_can_step_back() {
+    let w = thin(1);
+    let (id, x, y) = slabs(&w)[0];
+    let mut asked = 0;
+    for (a, b) in [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)] {
+        // Two tiles of open floor on that side.
+        if (1..3).any(|k| { let i = w.floor.idx(x + a * k as f32, y + b * k as f32); w.floor.flags[i] & SOLID != 0 || w.floor.things.iter().any(|t| !t.gone && w.floor.idx(t.x, t.y) == i) }) { continue; }
+        for over in [0.02, 0.1, 0.2, 0.25, 0.28] {
+            let mut v = w.clone();
+            v.mobs.clear();
+            put(&mut v, x + a * (0.5 + 0.3 - over), y + b * (0.5 + 0.3 - over));
+            v.floor.things[id].state = gem_core::ground::HOLE;
+            v.lab_relaid();
+            for _ in 0..60 { v.step(&Input { mx: a, my: b, ..Default::default() }); }
+            let far = (v.player.x - x) * a + (v.player.y - y) * b;
+            assert!(far > 1.2, "over the edge by {over} to {a},{b}: only {far:.2} from the middle of the hole");
+            asked += 1;
+        }
+    }
+    assert!(asked >= 5, "{asked}");
+}
+
 #[test]
 fn creatures_go_down_with_it_and_are_there_below() {
     let mut w = thin(1);
