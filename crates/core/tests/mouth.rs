@@ -16,7 +16,8 @@ fn give(w: &mut World, s: Stuff, n: usize) {
         w.grains.push(g);
     }
 }
-fn lying(w: &World, s: Stuff) -> usize { w.grains.iter().filter(|g| g.stuff == s && g.worth <= 0.).count() }
+/// What was given and is still there. A chip off a wall that lay about there before is none of it, and nobody could have gathered it.
+fn lying(w: &World, s: Stuff) -> usize { w.grains.iter().filter(|g| g.stuff == s && g.worth == 0.).count() }
 fn one(likes: Likes) -> World { (0..60).map(|s| World::lab_secret(s, "Mouth").0).find(|w| w.secrets.mouth.unwrap().likes == likes).expect("each is somewhere") }
 
 #[test]

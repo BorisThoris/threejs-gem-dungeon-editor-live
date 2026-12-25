@@ -83,7 +83,9 @@ fn the_roof_is_a_map_for_whoever_puts_the_lamp_down() {
     // Something burns in there, and it says so.
     w.player.lamp_up = false;
     let (r, x, y) = (w.floor.rooms[room].clone(), w.player.x, w.player.y);
-    let there = (r.x..r.x + r.w).flat_map(|i| (r.y..r.y + r.h).map(move |j| (i, j))).filter(|c| w.floor.room_of(c.0 as f32 + 0.5, c.1 as f32 + 0.5) == room as i32).max_by(|a, b| { let k = |c: &(i32, i32)| (c.0 as f32 - x).hypot(c.1 as f32 - y); k(a).total_cmp(&k(b)) }).unwrap();
+    // Not beside a door: that would take fire, and it is told first.
+    let doors: Vec<_> = w.floor.doors.iter().flat_map(|d| d.tiles()).collect();
+    let there = (r.x..r.x + r.w).flat_map(|i| (r.y..r.y + r.h).map(move |j| (i, j))).filter(|c| w.floor.room_of(c.0 as f32 + 0.5, c.1 as f32 + 0.5) == room as i32).filter(|c| doors.iter().all(|d| (d.0 - c.0).abs().max((d.1 - c.1).abs()) > 1)).max_by(|a, b| { let k = |c: &(i32, i32)| (c.0 as f32 - x).hypot(c.1 as f32 - y); k(a).total_cmp(&k(b)) }).unwrap();
     w.fires.push(Fire { x: there.0, y: there.1, heat: 1., fuel: 99. });
     go(&mut w, Input::default(), 4.);
     assert!(!w.mapped && w.notice.contains("dark enough"), "{}", w.notice);

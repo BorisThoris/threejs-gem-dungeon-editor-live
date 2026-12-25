@@ -14,6 +14,18 @@ fn gate(w: &World) -> usize { let seen = |t: &Thing| w.floor.rooms[t.room].visit
 fn quiet(what: Made) -> (World, usize) { let mut w = World::lab_room(5, what); w.mobs.clear(); let g = gate(&w); (w, g) }
 /// In front of the wheel, looking at it.
 fn at_wheel(w: &mut World, g: usize) { let t = w.floor.things[g].clone(); let o = t.out(); (w.player.x, w.player.y, w.player.face) = (t.x + o.0 * 0.8, t.y + o.1 * 0.8, (-o.1).atan2(-o.0)); (w.player.px, w.player.py) = (w.player.x, w.player.y); }
+/// So much of a stuff lies on the floor, and so much of that lower than `sill`.
+fn lies(w: &World, s: Stuff, sill: f32) -> (f32, f32) {
+    let (mut all, mut low) = (0., 0.);
+    for c in &w.pools.cells {
+        // Where it met a tub's water there is a crust, and more of it runs under that.
+        let deep = if c.stuff == s { c.deep } else { 0. } + c.under.filter(|u| u.0 == s).map_or(0., |u| u.1);
+        let p = w.pools.spot(c.at);
+        all += deep;
+        if w.floor.ground_at(p.0, p.1) < sill { low += deep; }
+    }
+    (all, low)
+}
 fn balanced(w: &World) { for s in Stuff::ALL { let (is, owed) = (w.pools.all_of(s), w.pools.owed(s)); assert!((is - owed).abs() < 0.05 + owed.abs() * 0.002, "{s:?}: {is} there, {owed} in the books"); } }
 
 #[test]
@@ -26,18 +38,23 @@ fn the_wheel_floods_the_hollow_and_it_drains() {
     w.step(&Input { aim: Some(face), use_: true, ..Default::default() });
     assert!(saw(&w, Ev::Flood) && w.floor.things[g].on);
     let before = w.pools.all_of(Stuff::Water);
+    // The same floor with the gate shut: what lies in other rooms is no part of the flood.
+    let (mut dry, _) = quiet(Made::Sluice);
+    wait(&mut dry, 1.);
     wait(&mut w, 1.);
     assert!(w.pools.all_of(Stuff::Water) <= before + 0.1, "it says so first");
     wait(&mut w, 24.);
-    let room = w.floor.things[g].room as i32;
-    let (mut low, mut all) = (0., 0.);
-    for c in w.pools.cells.iter().filter(|c| c.stuff == Stuff::Water) { let p = w.pools.spot(c.at); all += c.deep; if w.floor.ground_at(p.0, p.1) < -0.2 { low += c.deep; } let _ = room; }
+    wait(&mut dry, 24.);
+    let ((all, low), other) = (lies(&w, Stuff::Water, -0.2), lies(&dry, Stuff::Water, -0.2));
+    let (all, low) = (all - other.0, low - other.1);
     assert!(all > 80. && low > all * 0.4, "{low} of {all} lies low");
     let left = w.stores.iter().find(|s| s.gate == g).unwrap().left;
     assert!(left < 1., "{left} still behind it");
     balanced(&w);
     wait(&mut w, 70.);
-    assert!(w.pools.all_of(Stuff::Water) < all * 0.2, "{} of {all} is left", w.pools.all_of(Stuff::Water));
+    wait(&mut dry, 70.);
+    let left = w.pools.all_of(Stuff::Water) - dry.pools.all_of(Stuff::Water);
+    assert!(left < all * 0.2, "{left} of {all} is left");
     assert_eq!(w.pools.gone(Stuff::Water, Why::Lost), 0.);
     // Once is all there is.
     at_wheel(&mut w, g);
@@ -180,24 +197,20 @@ fn what_is_let_out_finds_the_low_ground() {
             // In a cave the hollow is where the gate is: there it is the level of the doorways that nothing is to come up to.
             let sill = { let o = t.out(); w.floor.ground_at(t.x + o.0 * 0.5, t.y + o.1 * 0.5) }.max(0.);
             let deepest = (0..w.floor.tiles.len()).filter(|&i| w.floor.room_at[i] == t.room as i16 && w.floor.tiles[i] == Tile::Floor).map(|i| w.floor.ground[i]).fold(9., f32::min);
+            // The same floor with the gate shut: what lies in other rooms did not come out of it.
+            let mut shut = w.clone();
             w.lab_open(g);
-            let had = w.pools.all_of(s);
             // Slag is cold soon after.
             wait(&mut w, 10.);
-            let (mut low, mut all) = (0., 0.);
-            for c in &w.pools.cells {
-                // Where it met a tub's water there is a crust, and more of it runs under that.
-                let deep = if c.stuff == s { c.deep } else { 0. } + c.under.filter(|u| u.0 == s).map_or(0., |u| u.1);
-                let p = w.pools.spot(c.at);
-                all += deep;
-                if w.floor.ground_at(p.0, p.1) < sill - 0.01 { low += deep; }
-            }
+            wait(&mut shut, 10.);
+            let ((all, low), other) = (lies(&w, s, sill - 0.01), lies(&shut, s, sill - 0.01));
+            let (all, low) = (all - other.0, low - other.1);
             // What has gone into standing water has gone as low as there is.
-            let sunk = w.pools.gone(s, Why::Sunk);
+            let sunk = w.pools.gone(s, Why::Sunk) - shut.pools.gone(s, Why::Sunk);
             let left = w.stores.iter().find(|s| s.gate == g).unwrap().left;
-            assert!(left < 100. && all + sunk > had + 20., "{left} never came, {all} and {sunk} of it are there, {had} before; seed {n}");
+            assert!(left < 100. && all + sunk > 20., "{left} never came, {all} and {sunk} of it are there; seed {n}");
             // It sets fire to barrels and tubs, and what was in them stops it where they stood.
-            if w.pools.gone(s, Why::Set) > 1. { continue; }
+            if w.pools.gone(s, Why::Set) - shut.pools.gone(s, Why::Set) > 1. { continue; }
             shares.push(((low + sunk) / (all + sunk), all, sill - deepest));
         }
         println!("{what:?} {shares:.2?}");
