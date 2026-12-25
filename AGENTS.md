@@ -9,6 +9,8 @@ renderer, sound and interface read the `World`; only the simulation writes it.
   carry: ask the bank (`matter/src/bank.rs`) and the anatomy, never which kind of thing it is.
 - The rules are deterministic: no clocks, no order of a `HashMap`, no dice but the seeded `Rng`. What is new draws from dice of
   its own, or every floor and run comes out differently.
+- And the same on every machine, or two who play together part. In `matter` and `core`: no `sin`, `atan2`, `hypot` or `powi` of the machine's own, no `max`
+  or `min` of two fractions, no unstable sort where two may be equal, no `HashMap` that somebody goes through. `python3 scripts/same.py` puts what `gem_matter::same` has in their place.
 - A run can always be won: nothing may shut the player in, or take away what a floor needs.
 - Nothing ornamental: a stuff, creature or room is there because it does something. Finish a small thing rather than sketch a large one.
 - Never run `cargo fmt`; the code is set by hand.
