@@ -64,15 +64,15 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 58 | The light of relics, scrolls, draughts, wards and deeds | myth |
 | 59 | Flashes of light by event | flame21 |
 | 60 | Rings on water | water8 |
-| 61 | Rolls and motes in smoke, steam and clean air | nobody yet |
-| 62 | How single grains glance on wet and polished ground | nobody yet |
-| 63 | The edge of a footprint | nobody yet |
-| 64 | Sparks, splashes, chips and the ether on its way to the purse: a swarm only the picture knows; how one picture pours into the next | nobody yet |
+| 61 | Rolls and motes in smoke, steam and clean air | blast21 |
+| 62 | How single grains glance on wet and polished ground | flame21 |
+| 63 | The edge of a footprint | biome6 |
+| 64 | Sparks, splashes, chips and the ether on its way to the purse: a swarm only the picture knows; how one picture pours into the next | flame21, combat |
 | 65 | Things, weapons, relics, the Crown and the delvers in the menus: pictures baked beforehand | zero2 |
 | 66 | The face on the strip: five heads drawn by hand | zero2 |
 | 67 | The wall and the stair behind the title | zero2 |
 | 68 | Frames and boards of the menus, where they show stone, wood or metal | zero2 |
-| 69 | The stones that stick out of a heap | nobody yet |
+| 69 | The stones that stick out of a heap | soil18 |
 
 ## Pictures
 
@@ -170,7 +170,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | fx.wgsl gap | 1 | 0 |
 | fx.wgsl fs | 14 | 52, 57, 61 |
 | grain.wgsl square | 4 | 20 |
-| grain.wgsl vs | 2 | 0 |
+| grain.wgsl vs | 3 | 0 |
 | grain.wgsl vs_body | 17 | 20, 26, 49, 52 |
 | grass.wgsl vs | 3 | 24 |
 | land.wgsl earth | 18 | 4 |
@@ -185,6 +185,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | level.wgsl waves | 8 | 18 |
 | level.wgsl foam | 2 | 18 |
 | level.wgsl fs | 32 | 1, 3, 13, 14, 18, 23 |
+| level.wgsl fs_box | 1 | 1, 3 |
 | level.wgsl covered | 11 | 25 |
 | level.wgsl grown | 9 | 25 |
 | level.wgsl broken | 7 | 14, 15 |
@@ -217,8 +218,8 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | weather.wgsl lies | 8 | 26 |
 | broke.rs | 1 | 0 |
 | camera.rs | 9 | 0 |
-| ether.rs | 47 | 64 |
-| flame.rs | 3 | 20 |
+| ether.rs | 52 | 64 |
+| flame.rs | 2 | 20 |
 | flies.rs | 9 | 45 |
 | flung.rs | 1 | 64 |
 | fx.rs | 26 | 61, 64 |
@@ -226,10 +227,10 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | fx/open.rs | 11 | 45 |
 | grains.rs | 2 | 0 |
 | grass.rs | 8 | 24 |
-| hands.rs | 8 | 0 |
+| hands.rs | 10 | 0 |
 | heaps.rs | 3 | 69 |
 | joists.rs | 7 | 39 |
-| level.rs | 16 | 13, 38, 39 |
+| level.rs | 17 | 13, 38, 39 |
 | lib.rs | 19 | 0 |
 | pages.rs | 1 | 0 |
 | pools.rs | 2 | 42 |
