@@ -687,7 +687,7 @@ impl World {
         let done = self.cleave(m, damage as f32 / had as f32 * CUT_SHARE, damage, cut, throw, m.kind == MobKind::Cutpurse || frozen);
         if dealt && crate::folk::is(m.kind) { self.folk_minds(m); }
         // A body with next to nothing left is not one.
-        if done || !m.stands_up() { self.why_ends(m, done); self.die(m); return self.sends(m, angle, push, cut); }
+        if done || !m.stands_up() { self.why_ends(m, done); self.die(m); return self.fells(m, angle, push, cut); }
         if self.being_splits(m, damage, &cut, throw) { return m.steps_back(angle, push); }
         match m.kind {
             MobKind::Warden => {

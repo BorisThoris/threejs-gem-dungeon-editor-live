@@ -395,7 +395,7 @@ impl World {
         true
     }
     /// Whoever this blow has just ended goes the way of it. `push` as in `wound`.
-    pub(crate) fn sends(&mut self, m: &Mob, angle: f32, push: f32, cut: crate::ether::Cut) {
+    pub(crate) fn fells(&mut self, m: &Mob, angle: f32, push: f32, cut: crate::ether::Cut) {
         let Some(l) = self.lost.iter_mut().rev().find(|l| l.owner == m.id && l.t == 0.) else { return };
         let Some(limp) = &mut l.limp else { return };
         let light = (A_MAN / m.heft().max(limp.mass()).max(1.)).clamp(0.25, 1.6);
