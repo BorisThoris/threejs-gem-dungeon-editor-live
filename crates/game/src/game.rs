@@ -871,13 +871,37 @@ mod tests {
             let open = || Game { exact: true, ..Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), most)) };
             let mut g = open();
             g.start(Delver::ALL[0], Some(7));
-            assert!(g.no_room);
+            // Whether there is room for all of it is known when all of it is written, some pictures later. The start is there, or nothing is.
+            assert_eq!(all.borrow()["run"] == g.world.as_ref().unwrap().checkpoint_now(), line);
             play(&mut g, 60);
+            assert!(g.no_room);
             let kept = open().store.get("run");
             assert_eq!(kept, if line { g.world.as_ref().unwrap().checkpoint_now() } else { String::new() });
             let mut o = open();
             o.act(Action::Resume);
             assert_eq!(o.world.map(|w| w.time), line.then_some(0.));
+        }
+    }
+
+    /// The picture a run begins in writes a line or two and no more; but from that picture on there is a run to come back to, and it is this one.
+    #[test]
+    fn a_run_is_kept_from_the_picture_it_begins_in() {
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let open = || Game { exact: true, ..Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), usize::MAX)) };
+        for seed in [7, 8] {
+            let mut g = open();
+            g.start(Delver::ALL[0], Some(seed));
+            assert_eq!(all.borrow()["run"], g.world.as_ref().unwrap().checkpoint_now());
+            let mut o = open();
+            o.act(Action::Resume);
+            assert_eq!(o.world.map(|w| (w.seed, w.time)), Some((seed, 0.)));
+            play(&mut g, 60);
+            assert!(all.borrow()["run"].starts_with("gem2 "), "and soon all of it");
+            // Whoever comes back to it loses nothing while it is written anew.
+            let whole = all.borrow()["run"].clone();
+            let mut o = open();
+            o.act(Action::Resume);
+            assert_eq!(all.borrow()["run"], whole);
         }
     }
 
