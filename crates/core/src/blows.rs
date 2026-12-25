@@ -198,6 +198,7 @@ mod tests {
     /// Fire under the iron. Which grain catches is luck, so there are a dozen of him.
     #[test]
     fn what_is_under_his_plates_burns() {
+        if !gem_asked::all("sums over 12 fights") { return; }
         let p = plan(Figure::Ironhand);
         let of = |padded: bool| (0..12).map(|seed| {
             let mut w = World::lab(seed);

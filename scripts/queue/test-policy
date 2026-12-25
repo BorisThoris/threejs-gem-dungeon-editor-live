@@ -1,0 +1,82 @@
+# A planned job may wait through a merge. Refuse to test a different HEAD.
+current_revision() {
+  [[ -z $ETHER_REVISION ]] && return 0
+  if [[ $(git rev-parse --verify HEAD) != "$ETHER_REVISION" ]]; then
+    echo "heavy: checkout moved since selection. Replan on the new revision." >&2
+    return 75
+  fi
+}
+
+# Sourced by heavy before warming a checkout or waiting for build slots.
+# Only rewrite unambiguous single-package selections. Let Cargo diagnose
+# unfamiliar syntax, and the runner handle holds in broad selections.
+prepare_tests() {
+  local package= targets=0 kept=0 x i
+  local -a pick=() lists=("$D/.long")
+  [[ -d crates/asked || ! -f "$D/.long-old" ]] || lists+=("$D/.long-old")
+  [[ ! -f scripts/test-long.txt ]] || lists+=(scripts/test-long.txt)
+  while (( $# )); do
+    x=$1; shift
+    case "$x" in
+      -p|--package) [[ $# -gt 0 && -z $package ]] || return 0
+        package=$1; pick+=("$x" "$1"); shift;;
+      --test) [[ $# -gt 0 && $1 =~ ^[[:alnum:]_]+$ ]] || return 0
+        ((targets+=1))
+        if grep -Fxq "$1" "${lists[@]}" && [[ -f crates/core/tests/$1.rs ]]; then
+          held+=("$1")
+        else pick+=("$x" "$1"); ((kept+=1)); fi
+        shift;;
+      --lib) pick+=("$x"); ((kept+=1));;
+      --release|-r|--locked|--offline|--no-fail-fast|-q|--quiet) pick+=("$x");;
+      --)
+        pick+=(--)
+        for i in "$@"; do
+          case "$i" in --nocapture|--no-capture|--show-output|--quiet|--test-threads=[0-9]*) pick+=("$i");; *) return 0;; esac
+        done
+        break;;
+      *) return 0;;
+    esac
+  done
+  [[ $package == gem_core && $targets -gt 0 && ${#held[@]} -gt 0 ]] || return 0
+  printf 'HELD, NOT BUILT OR RUN: %s (name a case or use SLOW=1)\n' "${held[@]}" >&2
+  (( kept )) || exit 3
+  selected=(cargo test "${pick[@]}")
+}
+
+# The suite runs binaries directly. Take this lock before holding any
+# build slot. Cargo workspace runs must also include every long target.
+if [[ $GEM_FULL == 1 ]]; then export SLOW=1 AGAIN=1; fi
+case "${1##*/} ${2-}" in
+  "node scripts/suite.mjs"|"node ./scripts/suite.mjs")
+    if [[ ${3-} != --bots ]]; then
+      [[ $LANE == merge ]] || exit 65
+      exec 4>"$D/.suite-lock" && flock 4 || exit 1
+      export SLOW=1 AGAIN=1
+    fi;;
+  "cargo test"|"cargo t")
+    [[ $2 != t ]] || set -- cargo test "${@:3}"
+    cargo_args=" $* "
+    cargo_args=${cargo_args%% -- *}" "
+    case "$cargo_args" in
+      *" --workspace "*|*" --all "*) whole=1;;
+      *" -p"*|*" --package"*|*" --manifest-path"*|*" --test "*|*" --test="*|*" --help "*|*" -h "*) whole=;;
+      *) whole=1;;
+    esac
+    if [[ $whole ]]; then
+        [[ $LANE == merge ]] || { echo 'heavy: select a package and target. The join runs the workspace.' >&2; exit 65; }
+        exec 4>"$D/.suite-lock" && flock 4 || exit 1
+        export SLOW=1 AGAIN=1
+    fi
+    if [[ -z $SLOW && $LANE != merge ]]; then
+      # A package filter alone still compiles every integration binary in core.
+      if [[ $cargo_args == *" gem_core "* || $cargo_args == *" --package=gem_core "* || $cargo_args == *" -pgem_core "* ]]; then
+        case "$cargo_args" in
+          *" --lib "*|*" --test "*|*" --test="*|*" --bin "*|*" --doc "*|*" --no-run "*) ;;
+          *) echo 'heavy: select --lib or --test NAME for gem_core. SLOW=1 explicitly requests every target.' >&2; exit 65;;
+        esac
+      fi
+      selected=("$@"); held=()
+      prepare_tests "${@:3}"
+      set -- "${selected[@]}"
+    fi;;
+esac

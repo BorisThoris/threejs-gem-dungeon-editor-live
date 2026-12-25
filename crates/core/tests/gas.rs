@@ -303,7 +303,7 @@ fn it_throws_and_burns_who_stands_in_it_and_is_learnt_by_seeing_it() {
 /// Whatever takes fire may go. What a floor cannot be finished without may not.
 #[test]
 fn it_never_takes_what_a_floor_needs() {
-    for seed in 0..12 {
+    for seed in gem_asked::seeds(12) {
         let mut w = World::lab_on(Floor::generate(seed * 91 + 4, 2, Options::default()));
         w.mobs.clear();
         w.player.safe_until = f32::MAX;

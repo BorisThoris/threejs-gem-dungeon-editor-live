@@ -1,0 +1,107 @@
+#!/bin/bash
+# Shared admission for Ether worktrees. See docs/TESTING.md for test levels.
+# Small builds use three places, standalone test runs two, full suites one.
+D=$(dirname "$(readlink -f "$0")")
+if [[ ! -d "$D/.tested" || ! -f "$D/.long" ]]; then
+  echo 'Install the shared queue first. See docs/TESTING.md.' >&2
+  exit 65
+fi
+# What the other teams said since this one last looked (CHANNEL.md).
+if [ -x "$D/say" ] && [ -n "$LANE" ] && [ "$LANE" != merge ]; then echo "--- channel" >&2; timeout 5 "$D/say" new "$LANE" >&2; echo "---" >&2; fi
+case " $* " in *" cargo test "*" --example "*) echo "heavy: cargo test does not renew an example. Run the tests, then: cargo build --release -p gem_dungeon --example <name>" >&2; exit 64;; esac
+# The whole suite runs once for all, in the join. A team that wants its bots compared asks for `scripts/suite.mjs --bots`.
+if [ "$LANE" != merge ]; then case " $* " in *"scripts/suite.mjs --bots"*) ;; *"scripts/suite.mjs "*|*" cargo test "*" --workspace "*|*" cargo test --workspace "*)
+  echo "heavy: teams run no whole suite, the join does it once for all (docs/TESTING.md). Name your crates and tests: cargo test -p gem_core --test NAME --test NAME" >&2; exit 65;; esac; fi
+[ "$1" = gpuq ] && exec "$@"
+source "$D/test-policy" || exit $?
+# A script holds no slot while it runs: each `cargo` in it queues for itself. One that finds cargo by a path of its own keeps a slot, as before.
+if [ "$1" = bash ] || [ "$1" = sh ]; then
+  own=; for a in "${@:2}"; do [[ "$a" = -*l* && "$a" != --* ]] && own=1; { printf '%s\n' "$a"; [ -f "$a" ] && cat "$a"; } | grep -qE '\.cargo/bin|toolchains/|rust-?up' && own=1; done
+  [ -z "$own" ] && { PATH="$D/.queued:$PATH" exec "$@"; }
+fi
+# Everything is built the one way, --release, so that nobody keeps a second set of everything. Whoever needs the slow kind says GEM_DEBUG=1.
+if [ "$1" = cargo ] && [ -z "$GEM_DEBUG" ]; then case "$2" in check|c|clippy|build|b|test|t|run|r)
+  case " ${*} " in *" --release "*|*" -r "*|*" --profile"*|*wasm32*) ;; *) set -- cargo "$2" --release "${@:3}";; esac
+  # Warming and cleanup belong to the host. A fresh queue needs neither.
+  T=$(git rev-parse --show-toplevel 2>/dev/null)
+  if [[ -n "$T" && ! -d "$T/target" ]] && command -v agent-wt >/dev/null; then
+    agent-wt warm "$T" >&2 || true
+  fi;; esac; fi
+if [[ -x "$D/sweep" ]] && [ -z "$(find "$D/.swept" -mmin -120 2>/dev/null)" ]; then
+  touch "$D/.swept"
+  nohup setsid "$D/sweep" >"$D/.swept.log" 2>&1 </dev/null &
+fi
+small() { local a=" $* "; a=${a%% -- *}\ ; [ "$1" = cargo ] || return 1
+  case "$2" in check|c|clippy) return 0;; build|b|test|t|run|r) ;; *) return 1;; esac
+  [[ "$a" == *" --workspace "* || "$a" == *" --all "* || "$a" == *wasm32* || "$a" == *"--profile"* ]] && return 1
+  [ "$(grep -oE -- ' (-p|--package)[ =]' <<<"$a" | wc -l)" -le 2 ]; }
+# Drive W: of Windows is full, and the disk of this machine is a file on it: over about 770 GB used it must grow, fails, and all stops (24 December, 00:21).
+disk() { [ ! -e "$D/.stop" ] && [ "$(df --output=used -BG / | tail -1 | tr -dc 0-9)" -lt 750 ]; }
+roomy() { disk && [ "$(cut -d. -f1 /proc/loadavg)" -lt "$(cat "$D/.cap" 2>/dev/null || echo 24)" ] && [ "$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo)" -ge 3 ]; }
+nap() { sleep "0.$((RANDOM % 9 + 1))"; }
+# One row per phase, without command arguments or paths from the command.
+run_timed() {
+  current_revision || return $?
+  local began=$SECONDS code
+  timeout -k 10 "${LIMIT:-1800}" "$@"; code=$?
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "${LANE:-local}" "$kind" "$((began-queued))" "$((SECONDS-began))" "$code" >> "$D/.tested/queue.tsv"
+  if [[ $code == 124 ]]; then echo "heavy: stopped after ${LIMIT:-1800} s" >&2; fi
+  return "$code"
+}
+# hold <kind> <how many> <command...>
+hold() { local kind=$1 n=$2 all=$2 k r queued=$SECONDS; shift 2
+  if [ "$kind" = small ]; then
+    if [ -n "$FIRST" ]; then exec 7>"$D/.sfirst"; flock 7; else local d=s; case "$2" in check|c) d=c;; esac; exec 8>"$D/.${d}queue${LANE:+-$LANE}"; flock 8; exec 6>"$D/.${d}door"; flock 6; fi
+    while :; do
+      if { [ -n "$FIRST" ] || flock -n "$D/.sfirst" true; } && disk && [ "$(cut -d. -f1 /proc/loadavg)" -lt "$(cat "$D/.cap" 2>/dev/null || echo 24)" ] && [ "$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo)" -ge 5 ]; then
+        # What is built must run some time: while a test at its door has a place to go to and only waits for quiet, one place for
+        # building stays empty. With both test places taken that helped nobody: the third stood empty 98 % of the time (25 December).
+        n=$all; [ -z "$FIRST" ] && ! flock -n "$D/.ldoor" true && { flock -n "$D/.light1" true || flock -n "$D/.light2" true; } && n=2
+        for k in $(seq "$n"); do exec 9>"$D/.small$k"; if flock -n 9; then exec 8>&-
+          # The next one looks at the load 3 s from now. Only the door is held for that, the job itself begins at once.
+          sleep 3 4>&- 5>&- 9>&- </dev/null >/dev/null 2>&1 & exec 7>&- 6>&-; run_timed "$@"; r=$?; exec 9>&-; return $r; fi; done
+      fi; nap
+    done
+  fi
+  if [ "$kind" = slot ]; then
+    if [ -n "$FIRST" ]; then exec 7>"$D/.first"; flock 7; else exec 8>"$D/.queue${LANE:+-$LANE}"; flock 8; exec 6>"$D/.door"; flock 6; fi
+  fi
+  # One stands at the door and looks for a place, the rest sleep: eighty who all looked twice a second were a load of their own (24 December, 01:36).
+  # Long tests (SLOW=1) have a door of their own and only the first of the two places: one of nine minutes kept fourteen waiting (25 December).
+  if [ "$kind" = light ] && [ -z "$FIRST" ]; then local d=l; [ -n "$SLOW" ] && [ "${LANE:-merge}" != merge ] && d=long n=1; exec 6>"$D/.${d}door"; flock 6; fi
+  while :; do
+    if roomy && { [ -n "$FIRST" ] || [ "$kind" != slot ] || flock -n "$D/.first" true; }; then
+      # Short tests borrow the third building place while nobody wants to build: the sum of all places stays as it is.
+      if [ "$kind" = light ] && [ "$n" = 2 ] && [ -z "$FIRST" ] && flock -n "$D/.sdoor" true && flock -n "$D/.cdoor" true; then
+        exec 9>"$D/.small3"; if flock -n 9; then exec 6>&-; run_timed "$@"; r=$?; exec 9>&-; return $r; fi
+      fi
+      for k in $(seq "$n"); do [ "$kind$k" = slot4 ] && [ -z "$FIRST" ] && [ "$(cut -d. -f1 /proc/loadavg)" -ge 36 ] && continue; exec 9>"$D/.$kind$k"; if flock -n 9; then exec 8>&- 7>&- 6>&-; run_timed "$@"; r=$?; exec 9>&-; return $r; fi; done
+    fi; nap
+  done; }
+# One job for each team, waiting or running, since 25 December, 17:30 (the owner: uncongest it). Checks are free, and so is the join.
+if [ -z "$FIRST" ] && [ "${LANE:-merge}" != merge ]; then case "$2" in check|c|clippy) ;; *)
+  exec 5>"$D/.one-$LANE"; flock -n 5 || { echo "heavy: $LANE has a job here already, and each team has one at a time (docs/TESTING.md). Not started. Put into one what belongs together, or end the other if this one matters more." >&2; exit 75; };; esac; fi
+# Two since 24 December, 14:00: the owner's rule for every session is two heavy jobs at once, and four filled the machine.
+kind=slot; places=2; jobs=8
+if small "$@"; then
+  kind=small; places=3; jobs=4; fi
+# The long tests are held and what passed is not run twice: see `run-test` (25 December).
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$D/run-test"
+# Respect a lower allowance requested by the caller.
+if [[ $CARGO_BUILD_JOBS =~ ^[1-9][0-9]?$ ]] && (( CARGO_BUILD_JOBS < jobs )); then jobs=$CARGO_BUILD_JOBS; fi
+export CARGO_BUILD_JOBS=$jobs; [ $kind = slot ] && export RUST_TEST_THREADS=${RUST_TEST_THREADS:-6}
+if [ "$1" = cargo ]; then a=(); skip=; own=
+  for x in "$@"; do if [ -n "$own" ]; then a+=("$x"); elif [ -n "$skip" ]; then skip=; elif [ "$x" = -- ]; then own=1; a+=("$x"); elif [ "$x" = -j ] || [ "$x" = --jobs ]; then skip=1; elif [[ "$x" =~ ^(-j|--jobs=)[0-9]+$ ]]; then :; else a+=("$x"); fi; done; set -- "${a[@]}"
+fi
+if [ "$1" = cargo ] && [[ "$2" = test || "$2" = run ]] && [[ " $* " != *" --workspace "* ]]; then
+  built=("$@"); for i in "${!built[@]}"; do if [ "${built[$i]}" = -- ]; then built=("${built[@]:0:$i}"); break; fi; done
+  if [[ $2 == test && " $* " == *" --no-run "* ]]; then hold "$kind" "$places" "$@"; exit $?; fi
+  if [ "$2" = test ]; then built+=(--no-run); else built[1]=build; fi
+  hold $kind $places "${built[@]}" || exit $?
+  # A team's tests have five minutes, as docs/TESTING.md says of a handoff. What takes longer says SLOW=1 and names its cases.
+  [ -z "$SLOW" ] && [ "${LANE:-merge}" != merge ] && LIMIT=${LIMIT:-300}
+  RUST_TEST_THREADS=${RUST_TEST_THREADS:-2} hold light 2 "$@"; r=$?
+  [ $r = 124 ] && echo 'heavy: the tests ran out of time. That is no pass. Name fewer cases, or SLOW=1 for the long line.' >&2
+  exit $r
+fi
+hold $kind $places "$@"

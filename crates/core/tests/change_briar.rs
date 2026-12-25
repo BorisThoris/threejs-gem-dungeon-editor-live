@@ -357,7 +357,7 @@ fn it_never_leaves_its_foot() {
 #[test]
 fn it_never_bars_the_way() {
     let mut n = 0;
-    for seed in 0..300u32 { for depth in 1..=3 {
+    for seed in gem_asked::seeds(300) { for depth in 1..=3 {
         let mut w = World::lab_on(Floor::generate(seed * 7919, depth, Options::default()));
         // They share the floors with many others: where the dice brought none, one is put down by the same rule.
         if !w.mobs.iter().any(|m| m.kind == MobKind::Briar) && !w.lab_settles(MobKind::Briar) { continue; }
@@ -389,7 +389,7 @@ fn it_never_bars_the_way() {
         assert!(outs.iter().all(|i| seen[*i]), "seed {seed}, floor {depth}: it stands in the way");
     } }
     println!("{n} of them on 900 floors");
-    assert!(n > 20, "{n}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(n > 20, "{n}"); }
 }
 
 #[test]

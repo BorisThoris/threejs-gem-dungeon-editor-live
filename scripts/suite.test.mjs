@@ -1,7 +1,7 @@
 // node --test scripts/suite.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { baseline, counted, programs, runAll } from './suite.mjs';
+import { baseline, CLOCK, counted, level, notAsked, programs, runAll, spent } from './suite.mjs';
 
 const fine = (n) => `running ${n} tests\ntest result: ok. ${n} passed; 0 failed; 1 ignored; 0 measured; 0 filtered out\n`;
 
@@ -33,4 +33,16 @@ test('a baseline is only written of the commit the bots played', () => {
   assert.equal(baseline(kept, kept.commit, false).name, 'base-aaaaaaaa-playthrough.txt');
   assert.match(baseline(kept, kept.commit, false).text, /^# .*a{40}.*\nescaped 42/);
   for (const w of [why(null), why(kept, 'b'.repeat(40)), why(kept, kept.commit, true), why({ ...kept, changed: true }), why({ ...kept, ok: false }), why({ ...kept, said: 'ok' })]) assert.ok(w);
+});
+
+test('what is not asked is known by name, also when it is said in the middle of other words', () => {
+  const said = `running 3 tests\n[asked] not asked: tests::shares: a share of 400 seeds (GEM_FULL=1 asks it)\ntest a ... ok\n[asked] not asked: cost: ${CLOCK} (GEM_FULL=1 asks it)\n${fine(3)}`;
+  assert.deepEqual(notAsked(said), { 'tests::shares': 'a share of 400 seeds', cost: CLOCK });
+  assert.deepEqual(notAsked(fine(3)), {});
+  assert.deepEqual([level(false), level(true)], [{ GEM_FULL: '0', GEM_CLOCK: '0' }, { GEM_FULL: '1', GEM_CLOCK: '0' }]);
+});
+
+test('seconds of the processor are read from the right places', () => {
+  const stat = '42 (a (b) c) S 1 2 3 4 5 6 7 8 9 10 150 50 1000 200 20 0 4 0 99';
+  assert.deepEqual([spent(stat), spent(stat, true), spent(null)], [2, 12, null]);
 });

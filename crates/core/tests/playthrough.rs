@@ -34,24 +34,13 @@ fn check(w: &World) {
 
 #[test]
 fn the_dungeon_can_be_finished() {
+    if !gem_asked::all("escape rates over all 60 runs") { return; }
     let runs = 60;
-    // Whoever is free takes the next one: the runs are of very different lengths. No more threads than the tests were given.
-    let given = std::env::var("RUST_TEST_THREADS").ok().and_then(|n| n.parse().ok()).unwrap_or(12);
-    let next = std::sync::atomic::AtomicU32::new(0);
-    let mut why: Vec<(u32, bool, bool, String)> = std::thread::scope(|s| {
-        let threads: Vec<_> = (0..std::thread::available_parallelism().map_or(4, |n| n.get()).min(given)).map(|_| s.spawn(|| {
-            let mut why = vec![];
-            loop {
-                let seed = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                if seed >= runs { return why; }
-                let d = Delver::ALL[seed as usize % Delver::ALL.len()];
-                let w = run(seed * 7919 + 5, d, seed % 2 == 0, 25., false);
-                why.push((seed, w.phase == Phase::Won, w.depth > 1 || w.phase == Phase::Won, format!("{seed:>3} {:<11} {:?} depth {} gems {}/{} lives {} heat {:.1} {:.0}s kills {} rooms {} {}", d.info().name, w.phase, w.depth, w.player.gems, w.toll, w.player.lives, w.heat, w.stats.seconds, w.stats.kills, w.stats.rooms, w.ended_by)));
-            }
-        })).collect();
-        threads.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    let why = gem_asked::map(0..runs, |seed| {
+        let d = Delver::ALL[seed as usize % Delver::ALL.len()];
+        let w = run(seed * 7919 + 5, d, seed % 2 == 0, 25., false);
+        (seed, w.phase == Phase::Won, w.depth > 1 || w.phase == Phase::Won, format!("{seed:>3} {:<11} {:?} depth {} gems {}/{} lives {} heat {:.1} {:.0}s kills {} rooms {} {}", d.info().name, w.phase, w.depth, w.player.gems, w.toll, w.player.lives, w.heat, w.stats.seconds, w.stats.kills, w.stats.rooms, w.ended_by))
     });
-    why.sort();
     for w in &why { println!("{}", w.3); }
     let (out, crossed) = (why.iter().filter(|w| w.1).count() as u32, why.iter().filter(|w| w.2).count() as u32);
     println!("escaped {out}/{runs}, past the first floor {crossed}/{runs}");
@@ -82,7 +71,7 @@ fn a_checkpoint_brings_back_the_same_floor() {
 #[test]
 fn the_crown_can_be_taken() {
     let mut won = 0;
-    for seed in 0..12 {
+    for seed in gem_asked::seeds(12) {
         let mut w = World::new(seed, Delver::ALL[0]);
         w.phase = Phase::Crossroads;
         w.player.weapon = Weapon::Axe;
@@ -94,7 +83,7 @@ fn the_crown_can_be_taken() {
         assert!(w.phase != Phase::Play, "the duel must end");
         won += (w.phase == Phase::Won) as u32;
     }
-    assert!(won >= 4, "the bot beat the Crown Warden {won} times in 12");
+    if gem_asked::all("how many there are of all the seeds") { assert!(won >= 4, "the bot beat the Crown Warden {won} times in 12"); }
 }
 
 #[test]
