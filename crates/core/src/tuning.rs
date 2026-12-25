@@ -2104,6 +2104,8 @@ pub mod masonry {
     /// So much of a wall, in blocks of half a tile each way, lies so near together; any more there goes to bits.
     pub const HEAP: f32 = 2.;
     pub const HEAP_R: f32 = 0.8;
+    /// So much more one counts for there than is left of it, if blows took their bite of it before it fell: three in a hundred is the most they take.
+    pub const NICKED: f32 = 1.03;
     /// Pieces that come out in one step.
     pub const OUTS: usize = 3;
     /// How high somebody is who has to get through, and between which heights over the ground a hole is one to look through.
