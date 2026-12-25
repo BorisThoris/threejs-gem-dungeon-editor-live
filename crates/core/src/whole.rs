@@ -167,7 +167,7 @@ impl World {
         yes(f.decks.iter().all(|d| (d.tile as usize) < n && d.raft as usize <= f.rafts.len()) && [0, n].contains(&f.deck_at.len()) && f.deck_at.iter().all(|d| *d as usize <= f.decks.len()) && (f.decks.is_empty() || f.deck_at.len() == n))?;
         yes(self.stars.sane(on) && f.heaps.sane(n) && f.crumbs.sane(n) && self.gathered.sane(on))?;
         yes(self.flies.sane(on) && f.walls.sane(w, h) && self.haven.leak.is_none_or(|l| on(l.0, l.1)))?;
-        yes(self.snow.sane(w * CELLS, h * CELLS, things) && self.litter.sane(w * CELLS, h * CELLS) && self.leaves.sane(things) && self.slab.thing.is_none_or(|t| t < things) && (-1..rooms as i32).contains(&self.haven.room) && p.gear.irons.sane(things))?;
+        yes(self.snow.sane(w * CELLS, h * CELLS, things) && self.lake.sane((w * h) as usize) && self.litter.sane(w * CELLS, h * CELLS) && self.leaves.sane(things) && self.slab.thing.is_none_or(|t| t < things) && (-1..rooms as i32).contains(&self.haven.room) && p.gear.irons.sane(things))?;
         yes({ let l = &self.landing; !l.on || l.room < rooms && l.above < f.doors.len() && l.below < f.doors.len() && l.sane(on) })?;
         yes([p.owed, p.gems, p.keys, p.kits, self.toll, self.stats.taken, self.stats.spent].iter().all(|n| n.abs() < 1_000_000))?;
         let items = crate::data::Item::ALL.len();
@@ -225,7 +225,7 @@ impl World {
         self.floor.place = crate::places::PlaceId::of(self.depth, self.cycle);
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
-        crate::past::takes_over(self, [0; 13]);
+        crate::past::takes_over(self, [0; 14]);
         self.smoke.lie_again(self.floor.tiles.len(), self.floor.w as usize)?;
         self.stars.again();
         let (f, s) = (&self.floor, &mut self.sim);

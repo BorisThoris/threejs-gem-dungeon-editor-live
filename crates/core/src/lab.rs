@@ -275,7 +275,7 @@ impl World {
     /// From here on this is the lab, wherever it is: with the laws that are only tried there.
     pub fn lab_laws(&mut self) { self.sim.lab = true; }
     /// The land as one finds it who comes up now.
-    pub fn lab_land_again(&mut self) { self.sky_lay(); self.stars_lay(); }
+    pub fn lab_land_again(&mut self) { self.sky_lay(); self.lake_lay(); self.stars_lay(); }
     /// A star comes down there, under whatever sky there is.
     pub fn lab_star(&mut self, x: f32, y: f32) { self.star_comes(x, y); }
     /// What a whole figure weighs, in grains of stone.

@@ -187,7 +187,7 @@ impl World {
             codex: Default::default(),
             hems: Default::default(),
             streams: Default::default(),
-            slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), haven: Default::default(), landing: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), stars: Default::default(), gathered: Default::default(), snow: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), flies: Default::default(), sim: Hidden::default(),
+            slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), haven: Default::default(), landing: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), stars: Default::default(), gathered: Default::default(), snow: Default::default(), lake: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), flies: Default::default(), sim: Hidden::default(),
             clouds: Default::default(),
             asleep: Default::default(),
         };
@@ -459,6 +459,7 @@ impl World {
             if d.barred || d.grate_until > self.time { s.walk[i] = true; }
         } }
         crate::ground::holes(f, &mut s.walk, &mut s.thru);
+        self.lake.ways(&mut s.walk, &mut s.thru);
         for (i, _) in &s.iced { for (x, y) in f.doors[*i].tiles() { s.walk[(y * f.w + x) as usize] = true; } }
         s.shun.copy_from_slice(&s.walk);
         for room in s.wards.iter().map(|w| w.0).chain(self.haven.holds.then_some(self.haven.room as usize)) { for i in 0..n { if f.room_at[i] == room as i16 { s.shun[i] = true; } } }
@@ -553,6 +554,7 @@ impl World {
         let (time, band) = (self.time, self.band());
         let held = self.root_drags(self.player.x, self.player.y);
         let holds = self.grips(self.player.x, self.player.y);
+        let wet = self.wades(self.player.x, self.player.y);
         let p = &mut self.player;
         (p.px, p.py) = (p.x, p.y);
         p.act_t += DT;
@@ -561,7 +563,6 @@ impl World {
         let busy = matches!(p.act, Act::Attack | Act::Shove);
         p.moving = len > 0.1;
         p.sprinting = p.moving && input.sprint && !busy;
-        let wet = (self.floor.tile(p.x, p.y) == Tile::Water || self.streams.deep(&self.floor, p.x, p.y) > 0.) && self.pools.at(p.x, p.y).is_none();
         let mired = time < p.mire_until;
         let mut speed = if p.sprinting { DASH } else { WALK };
         if time < p.swift_until { speed *= SWIFT; }

@@ -109,6 +109,7 @@ impl World {
             // Hard enough to stand on is ground of its own.
             Some((s, _)) if s.row().warmth.melts.is_some() || stands_up(s) => Ground { stuff: s, hollow: self.watery(x, y), ..dry },
             Some((s, deep)) if deep > 0.03 => Ground { wet: Some(s), ..dry },
+            _ if self.frozen_over(x, y) => Ground { stuff: Stuff::Ice, hollow: true, ..dry },
             _ if self.watery(x, y) => Ground { wet: Some(Stuff::Water), ..dry },
             // What grows thick is what the foot comes down on.
             _ if self.overgrown(x, y) => Ground { stuff: self.growth.at(x, y).map_or(stuff, |g| g.0), hollow: false, ..dry },

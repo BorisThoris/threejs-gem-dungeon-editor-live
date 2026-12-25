@@ -33,6 +33,8 @@ const LOOK: f32 = 0.25;
 const SNOW_LOOK: f32 = 1.;
 /// How long a charge can be seen running through the wet.
 pub const ARC: f32 = 0.32;
+/// How much of what a pool of ice can be a tile's thickness of it looks like.
+const CLEAR: f32 = 2.;
 /// Light of its own from which a pool lights the room too, 0 to 255.
 const SHINES: u8 = 128;
 
@@ -76,7 +78,7 @@ impl Pools {
     /// Brings `card` up to the world, and says which parts of it are not what they were.
     fn follow(&mut self, world: Option<&World>, dt: f32) -> Option<&[Patch]> {
         self.new.clear();
-        let (rev, floor) = (world.map_or(0, |w| w.pools.rev.wrapping_add(w.growth.rev)), world.map(|w| w.floor.which()));
+        let (rev, floor) = (world.map_or(0, |w| w.pools.rev.wrapping_add(w.growth.rev).wrapping_add(w.lake.rev)), world.map(|w| w.floor.which()));
         self.wait -= dt;
         let over = !self.struck.is_empty() && self.since > ARC;
         if over { self.struck.clear(); self.sparks.clear(); }
@@ -169,6 +171,12 @@ impl Pools {
                     if !solid(&w.floor, x.div_euclid(CELLS), y.div_euclid(CELLS)) { continue; }
                     if let Some(i) = place(x, y) { let [stuff, deep] = lies(c); self.now[i] = [stuff, deep, self.now[i][2], 0]; self.wet.push(i as u32); }
                 }
+            }
+            // The ice of a lake is ice like any other, and what lies on it goes over it.
+            for (at, thick) in w.lake.cells(w.floor.w) {
+                let stands = Stuff::Ice.row().flow.map_or(0.1, |f| f.stands);
+                let c = Cell { at, stuff: Stuff::Ice, deep: stands * (thick * CLEAR).clamp(0.3, 1.), warm: 0., under: None, wet: 0. };
+                if let Some(i) = place(at as i32 % across, at as i32 / across) { let was = self.now[i][2]; self.now[i] = texel(&c); self.now[i][2] = over(was, self.now[i][2]); self.wet.push(i as u32); }
             }
             for c in &w.pools.cells {
                 let (x, y) = (c.at as i32 % across, c.at as i32 / across);

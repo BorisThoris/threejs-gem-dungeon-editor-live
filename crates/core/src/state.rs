@@ -216,6 +216,8 @@ pub struct World {
     pub sky: crate::sky::Sky,
     /// What of it lies on the ground.
     pub snow: crate::snow::Snow,
+    /// The ice on the water up there.
+    pub lake: crate::lake::Lake,
     /// How the leaves are on what is rooted here.
     pub leaves: crate::season::Leaves, /// And how those lie that they have let go.
     pub litter: crate::litter::Litter,
@@ -248,7 +250,7 @@ pub struct World {
 // What happened is told once, and whoever was to hear it has.
 pack!(World {
     seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pair, pools, lost, lying, stores, met, codex, home, shown,
-    growth, hems, secrets, tread, traces, smoke, ways, fallen, roots, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, leaves, litter, haven, landing, slab, flies, streams,
+    growth, hems, secrets, tread, traces, smoke, ways, fallen, roots, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, lake, leaves, litter, haven, landing, slab, flies, streams,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
 } on floor { building, props } anew { events: vec![], asleep: Default::default() });
 
