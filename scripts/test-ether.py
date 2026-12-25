@@ -172,6 +172,7 @@ def main():
         files = changes(args.base)
         framework = {'scripts/test-ether.py', 'scripts/test-ether.test.py', 'scripts/test-budget.mjs',
                      'scripts/test-budget.test.mjs', 'scripts/test-long.txt', 'scripts/suite.mjs', 'scripts/suite.test.mjs'}
+        framework.update(f for f in files if f.startswith('scripts/queue/'))
         if framework.intersection(files):
             jobs.append((['npm', 'run', 'test:policy'], {}))
             files = [f for f in files if f not in framework]

@@ -57,3 +57,25 @@ The example uses placeholder game functions. See `crates/core/tests/yard.rs` for
 - Test programs have a three-minute quick timeout and a thirty-minute full timeout. Inspect the failed program before rerunning. The manual workflow stays dispatch-only. Do not launch another whole suite in a second checkout.
 - Review the suite's slowest programs and the quick and full timing files separately. Only full runs update the bot baseline. In the shared queue, .tested/queue.tsv records epoch, team, phase, seconds waiting, seconds running and exit status. Report revision, dirty state, exact command, failures, passes, reused results, deferred and unrun work.
 - Keep gameplay, save and tape checks on the real Rust simulation. Use gpuq for GPU work, verify the NVIDIA RTX 3090 before capture and abort on software rendering. Keep rendering and browser tests out of the default loop. Consider compute shaders for batches already resident on the GPU only after end-to-end measurement and exact comparison against a CPU reference.
+
+## Installing a shared Linux queue
+
+The owner's VM already has a queue. Leave it running. The files in scripts/queue are the source for a new Linux host with Bash, GNU coreutils, flock and Git. All worktrees must use the same directory. From the repository root, initialize an **empty** location once.
+
+```bash
+(
+  set -e
+  q="$HOME/repos/gem-dungeon-wt"
+  mkdir -p "$HOME/repos"
+  mkdir "$q"
+  mkdir "$q/.tested" "$q/.queued"
+  install -m 755 scripts/queue/{heavy,run-test} "$q/"
+  install -m 644 scripts/queue/test-policy "$q/"
+  install -m 755 scripts/queue/cargo "$q/.queued/cargo"
+  install -m 755 scripts/test-ether.py "$q/test-ether"
+  install -m 644 scripts/test-long.txt "$q/.long"
+  echo 24 > "$q/.cap"
+)
+```
+
+Run `npm run test:policy` from the repository. Set LANE to a stable team name. Use the npm commands above or prefix Cargo with `~/repos/gem-dungeon-wt/heavy`. The queue also reads the checkout's test-long.txt. Its fallback list protects older branches. The host can supply optional say, sweep and agent-wt tools. Queue state, locks and logs stay outside Git. Adjust .cap and the disk check in heavy for a different machine. The defaults assume the owner's 32 threads, 24 GiB VM and a disk usage ceiling of 750 GiB. Keep updates coordinated with other worktrees and never replace a live lock directory.

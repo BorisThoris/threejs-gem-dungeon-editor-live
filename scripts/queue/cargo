@@ -1,0 +1,4 @@
+#!/bin/bash
+# In a script that was started through `heavy`: every compile stands in the queue for itself.
+D=$(dirname "$(dirname "$(readlink -f "$0")")"); PATH=${PATH//"$D/.queued:"/}
+case "$1" in build|b|test|t|check|c|clippy|run|r|bench|rustc) exec "$D/heavy" cargo "$@";; *) exec cargo "$@";; esac
