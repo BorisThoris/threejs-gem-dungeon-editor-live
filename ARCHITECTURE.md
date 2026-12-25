@@ -60,6 +60,11 @@ scaled up whole. Grains are camera-facing squares from one instance buffer, snap
 **Pours** move every pixel of one finished picture into the next with a motion that is a formula of time, so nothing is
 simulated or read back; `Settings::calm` replaces them with short fades.
 
+**No `discard` where blocks cover blocks.** A tablet's card seems to skip what is hidden only where no program may throw a pixel
+away. On the RT7 one `discard` cost walls and floors 4 ms of 45 in the yard, and the waterfall 8 of 51 close by. Give a torn edge by
+corners: whole blocks, together as large as the torn ones, cost next to nothing. What cannot do without, like ribs and bosses, gets a
+program of its own.
+
 Software rendering is refused in every tool that measures or captures.
 
 ## Where to change things
