@@ -87,7 +87,7 @@ pub mod party {
   { file: 'sim.rs', fn: 'things', from: 'if plate != self.sim.plate_under', head: 'let plate = w.plate_here(plate);' },
   { file: 'sim.rs', fn: 'steps', find: 'self.things();', put: '$&\n        self.sits_back();' },
   { file: 'sim.rs', fn: 'memory', find: 'let room = self.player.room;', put: 'let room = self.memory.as_ref().map(|m| m.room).filter(|r| self.anybody(|p| p.room == *r)).unwrap_or(self.player.room);' },
-  { file: 'sim.rs', fn: 'boom', from: 'if hits(self, self.player.x, self.player.y)' },
+  { file: 'sim.rs', fn: 'explosion', find: 'if hits(self, self.player.x, self.player.y) {', put: 'self.each(|w| { if hits(w, w.player.x, w.player.y) {' },
   { file: 'sim.rs', fn: 'arena', from: 'let (dx, dy) = (self.player.x - a.x', to: 'if hit {', head: 'let Some(a) = w.arena.clone().filter(|a| w.arms_reach(a.room)) else { return };' },
   { file: 'sim.rs', fn: 'far_room', find: '        let (px, py) = (self.player.x, self.player.y);\n', put: '' },
   { file: 'sim.rs', fn: 'far_room', find: '(((r.x + r.w / 2) as f32 - px).abs() + ((r.y + r.h / 2) as f32 - py).abs()) as i32', put: 'self.party_far((r.x + r.w / 2) as f32, (r.y + r.h / 2) as f32) as i32' },
@@ -145,11 +145,11 @@ pub mod party {
 
   // Purses and grains.
   { file: 'ether.rs', fn: 'mend', find: 'self.player.lives += 1;', put: '$&\n            self.party_rises();' },
-  { file: 'ether.rs', fn: 'reel_in', find: '(whim(k) < 0.5) as u32', put: '$& | self.party.hosts()' },
+  { file: 'ether.rs', fn: 'reel_in', find: 'g.sets_out(k);', put: '$&\n            g.host |= self.party.hosts();' },
   // The one loop over every grain: built twice, so that for one player it is the loop it was.
   { file: 'ether.rs', front: 'minds', as: 'minds_of', text: ['    fn minds(&mut self) { if self.party.alone() { self.minds_of::<false>() } else { self.minds_of::<true>() } }'],
     head: ['fn minds(&mut self) {', 'fn minds_of<const PARTY: bool>(&mut self) {'] },
-  { file: 'ether.rs', fn: 'minds_of', find: '(whim(k) < 0.5) as u32', put: '$& | self.party.hosts()' },
+  { file: 'ether.rs', fn: 'minds_of', find: 'g.sets_out(k);', put: '$&\n                g.host |= self.party.hosts();' },
   { file: 'ether.rs', fn: 'minds_of', find: 'if g.host == 1 {', put: 'if g.host & 1 == 1 {' },
   { file: 'ether.rs', fn: 'minds_of', find: 'let mut pieces = std::mem::take(&mut self.sim.pieces);', put: 'self.party_counts();\n        let eyes = self.party_eyes();\n        $&' },
   { file: 'ether.rs', fn: 'minds_of', find: 'let (dx, dy) = (g.x - px, g.y - py);', put: 'let (px, py, look, beam) = if PARTY { self.party_eye(&eyes, &g, (px, py, look, beam)) } else { (px, py, look, beam) };\n            $&' },

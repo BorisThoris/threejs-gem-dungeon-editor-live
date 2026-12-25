@@ -1490,11 +1490,15 @@ impl World {
         if !self.player.weapons.contains(&w) { return "You do not have that.".into(); }
         if self.player.weapon == w { return String::new(); }
         if matches!(self.player.act, Act::Attack | Act::Shove) && !self.sim.struck { return "Finish the blow first.".into(); }
+        self.draws(w);
+        String::new()
+    }
+    /// It is in hand now, blow or no blow: what was there may have been laid down or broken in the middle of one.
+    pub(crate) fn draws(&mut self, w: Weapon) {
         self.player.arms.clear_grip();
         self.player.weapon = w;
         self.player.ready_at = self.player.ready_at.larger(self.time + arms::RECOVER);
         self.emit(Ev::Draw, self.player.x, self.player.y, self.player.gear.like(w) as usize as f32);
-        String::new()
     }
     /// Name three unknown kinds at once. All right and they are known; any wrong and none settle, and you are not told which.
     pub fn guess(&mut self, names: &[(Item, Item)]) -> String {

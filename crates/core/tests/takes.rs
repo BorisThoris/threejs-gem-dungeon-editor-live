@@ -121,6 +121,18 @@ fn it_is_taken_up_and_laid_down_as_the_same_body() {
 
 /// Mostly cloth, it is no weapon, and does not stand before one that is.
 #[test]
+fn laid_down_in_the_middle_of_a_blow_it_is_out_of_the_hand() {
+    for after in [0, 1, 4] {
+        let mut w = with(Figure::WSpear, (0., 1.));
+        w.player.ready_at = 0.;
+        step(&mut w, Input { attack: true, drop_key: after == 0, ..Default::default() });
+        for n in 1..=after { step(&mut w, Input { drop_key: n == after, ..Default::default() }); }
+        assert!(w.player.weapon == Weapon::Sword && w.player.gear.piece.is_none(), "after {after}: {:?}", w.player.weapon);
+        wait(&mut w, 1.);
+    }
+}
+
+#[test]
 fn a_rag_does_not_hide_the_weapon_behind_it() {
     let mut w = before(Figure::WAxe, WHOLE);
     w.lab_found(Figure::Husk, (0., 0.42), 9.5, 6.8);

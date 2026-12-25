@@ -271,7 +271,7 @@ impl World {
         if self.player.weapon != Weapon::Found { self.sim.had = self.player.weapon; }
         self.player.gear.piece = Some(piece);
         self.player.weapons.push(Weapon::Found);
-        self.equip(Weapon::Found);
+        self.draws(Weapon::Found);
         self.events.push(Event { kind: Ev::Rearm, x, y, h: 1., n: 1., cells: n as u64, mob: None });
         self.noise(x, y, crate::tuning::noise::HIT, true);
     }
@@ -283,7 +283,7 @@ impl World {
         if self.player.weapon == Weapon::Found {
             self.player.blade_lit_until = self.player.blade_lit_until.smaller(self.time);
             let to = Some(self.sim.had).filter(|w| w.info().balls == 0 && self.player.weapons.contains(w)).or_else(|| self.player.weapons.iter().rev().copied().find(|w| w.info().balls == 0)).or(self.player.weapons.first().copied()).unwrap_or_default();
-            self.equip(to);
+            self.draws(to);
         }
         Some((piece, wear))
     }
