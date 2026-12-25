@@ -76,7 +76,7 @@ fn main() {
     // The game does this behind its title.
     while !gem_matter::warm(std::time::Duration::MAX) {}
     let rooms = gem_core::made::Made::ALL.map(|m| (m.name(), (|_| {}) as fn(&mut World), Some(m)));
-    let only: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with("--")).collect();
+    let only: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with("--") && a.parse::<usize>().is_err()).collect();
     let mut over = vec![];
     for (name, set, made) in scenes.into_iter().map(|(n, s)| (n, s, None)).chain(rooms) {
         if !only.is_empty() && !only.iter().any(|o| name.contains(o.as_str())) { continue; }
