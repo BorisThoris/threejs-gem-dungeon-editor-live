@@ -120,6 +120,7 @@ fn a_roof_comes_down_on_whoever_is_led_under_it() {
     let many = |is: fn(&Led) -> bool| runs.iter().filter(|r| is(r)).count();
     let (falls, hits, soon) = (many(|r| r.fell), many(|r| r.hit), many(|r| r.soon));
     println!("{hits} of {falls}, {soon} too soon");
+    for r in runs.iter().filter(|r| !r.fell) { println!("it stands: {}", r.how); }
     assert!(falls >= 36, "it stands: {falls} of {} came down", from.len());
     assert!(hits * 4 >= falls, "on nobody: {hits} of {falls}");
     // Now and then it is cut too deep, and goes by itself.
@@ -127,7 +128,7 @@ fn a_roof_comes_down_on_whoever_is_led_under_it() {
 }
 /// Whether the roof came down, on them, and before anybody was near the pillar.
 #[derive(Default)]
-struct Led { fell: bool, hit: bool, soon: bool }
+struct Led { fell: bool, hit: bool, soon: bool, how: String }
 /// The guard sleeps at the first two, the player begins at the height of the third.
 fn leads((gx, gy, y): (f32, f32, f32)) -> Led {
     let mut w = bare();
@@ -147,6 +148,8 @@ fn leads((gx, gy, y): (f32, f32, f32)) -> Led {
     }
     assert!(w.stats.lives_lost <= 1 && w.ended_by.is_empty(), "{gx},{gy}: {} {}", w.stats.lives_lost, w.ended_by);
     if let Some(k) = all.iter().position(|e| e.kind == Ev::RoofFall) { led.fell = true; led.hit = all[k..].iter().any(|e| e.kind == Ev::Hit && e.n >= 6.); }
+    let times = |k: Ev| all.iter().filter(|e| e.kind == k).count();
+    led.how = format!("from {gx},{gy}: {} kicks, {} blows, {} wounds; {:?}", times(Ev::Kick), times(Ev::Swing), times(Ev::Hurt), w.mobs.first().map(|m| (m.x, m.y, m.mode, m.hp)));
     led
 }
 

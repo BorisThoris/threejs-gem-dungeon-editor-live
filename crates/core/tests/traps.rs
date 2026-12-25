@@ -410,9 +410,12 @@ fn a_dart_through_a_fire_carries_it() {
 #[test]
 fn a_guard_pushed_onto_spikes_is_bitten() {
     let (mut w, _) = room(ThingKind::Spikes);
-    put(&mut w, 6.9, AT.1);
     w.player.face = 0.;
     let g = guard(&mut w, 8., AT.1);
+    // As far before them as a kick sends them.
+    let x = AT.0 - w.kick_sends(w.mobs.last().unwrap());
+    { let m = w.mobs.last_mut().unwrap(); (m.x, m.px) = (x, x); }
+    put(&mut w, x - 1.1, AT.1);
     { let m = w.mobs.last_mut().unwrap(); m.set(Mode::Stagger); m.timer = 0.3; }
     step(&mut w, &Input { aim: Some(0.), kick: true, ..Default::default() });
     for _ in 0..60 { step(&mut w, &Input { aim: Some(0.), ..Default::default() }); }

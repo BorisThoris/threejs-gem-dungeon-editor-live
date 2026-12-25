@@ -465,6 +465,19 @@ mod tests {
         assert_eq!(h.waiting(), []);
     }
 
+    /// How to kick stood over the whole of a fight in which they had just been kicked.
+    #[test]
+    fn a_kick_is_not_explained_to_whoever_has_done_it() {
+        let (mut w, known, mut h) = (lab(), Learnt::default(), Hints::default());
+        let l = Lesson::Press(Bind::Kick);
+        h.raise(l);
+        assert_eq!(h.say(&w, &known, 0, true, 1. / 60.).1.as_deref(), Some("press_kick"));
+        for i in 0..60 { w.step(&Input { kick: i == 0, ..Default::default() }); h.events(&w, &w.events); w.events.clear(); h.say(&w, &known, 0, true, 1. / 60.); }
+        assert!(!h.say(&w, &known, 0, true, 1. / 60.).0.is_some_and(|s| s.0 == l.line()), "it is still up");
+        h.raise(l);
+        assert_eq!(h.waiting(), [], "once");
+    }
+
     /// A stranger was told of pieces of the dead before there were any: something had been hurt far off.
     #[test]
     fn what_falls_apart_far_off_is_not_spoken_of() {

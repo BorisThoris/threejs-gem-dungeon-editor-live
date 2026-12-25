@@ -38,8 +38,8 @@ fn shows(f: gem_matter::Figure, b: &crate::ether::Body) -> u64 {
     for s in p.slots.iter().step_by(7).filter(|s| s.stuff == of && !s.core) { n += 1; for (a, c) in all.iter_mut().zip(s.rgb) { *a += c as u64; } }
     all.iter().fold(0, |a, c| a << 8 | c / n.max(1))
 }
-/// How much of a push it takes up standing, tiles a second: by how broad its feet are set against how high its middle is. A boulder
-/// of a thing hardly shifts, and what stands on two thin legs goes.
+/// How much of a push it takes up standing, tiles a second: as much as lifts its middle over the edge of its own feet. A boulder of a
+/// thing hardly shifts, what stands on two thin legs goes, and what is next to no height is over at once.
 fn braced(f: gem_matter::Figure) -> f32 {
     use gem_matter::{Act, Figure, GRAIN};
     static ALL: [std::sync::OnceLock<f32>; Figure::ALL.len()] = [const { std::sync::OnceLock::new() }; Figure::ALL.len()];
@@ -51,7 +51,9 @@ fn braced(f: gem_matter::Figure) -> f32 {
         let mid = at.iter().map(|q| q.2 - low).sum::<f32>() / at.len().max(1) as f32;
         let foot = |of: fn(&V) -> f32| { let r = at.iter().filter(|q| q.2 < low + GRAIN * 3.).map(of); r.clone().fold(f32::MIN, f32::max) - r.fold(f32::MAX, f32::min) };
         // Across and along: a push comes from anywhere.
-        if at.is_empty() { 0. } else { HOLDS_OUT * (foot(|q| q.0) + foot(|q| q.1)) * 0.25 / mid.max(0.1) }
+        if at.is_empty() { return 0.; }
+        let out = (foot(|q| q.0) + foot(|q| q.1)) * 0.25;
+        HOLDS_OUT * (2. * crate::shards::G * (mid.hypot(out) - mid)).sqrt()
     })
 }
 
@@ -226,7 +228,8 @@ impl World {
             if i == j || !o.fightable() || o.h > 0.6 || (o.z - z).abs() > 1. || d > MEETS + o.girth() - 0.35 || d < 1e-4 { continue; }
             let closing = ((v.0 - o.flung.0) * dx + (v.1 - o.flung.1) * dy) / d;
             if closing < STOPS { continue; }
-            let (its, own) = self.shared(closing, mine, o);
+            // Nobody has set their feet against that.
+            let (its, own) = shares(closing, mine, unmoved(o));
             let a = dy.atan2(dx);
             self.sends_off(&mut mobs[j], 0, a, its, Cut::None);
             self.stopped_by(&mut mobs[j], a + std::f32::consts::PI, its);

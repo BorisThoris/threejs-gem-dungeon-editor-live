@@ -54,9 +54,9 @@ pub mod kick {
     pub const HIGHEST: f32 = 1.3;
     /// How much of what it sends somebody with bends them where it landed.
     pub const BENDS: f32 = 0.35;
-    /// And what whoever is kicked takes up standing, if their feet were as far out as their middle is high; and how little hold
-    /// there is on one leg.
-    pub const HOLDS_OUT: f32 = 10.;
+    /// And how many times what turns them over whoever is kicked takes up, who leans into it; and how little hold there is on
+    /// one leg.
+    pub const HOLDS_OUT: f32 = 2.;
     pub const ON_ONE_LEG: f32 = 0.35;
     /// Nearer than this a wall is kicked, and kicks back.
     pub const AT_A_WALL: f32 = 0.9;

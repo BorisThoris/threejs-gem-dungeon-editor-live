@@ -137,10 +137,10 @@ impl Fx {
                 cam.recoil(1.3);
                 self.shake(0.3);
                 let [_, r, g, b] = (e.cells as u32).to_be_bytes();
-                let chip = Stuff { rgb: [r, g, b], glow: false, gain: 1., size: 1., life: 0.7, fall: 9., drag: 0.6 };
+                let chip = Stuff { rgb: [r, g, b], glow: false, gain: 1.2, size: 1.7, life: 0.8, fall: 8., drag: 0.6 };
                 let a = cam.fwd[1].atan2(cam.fwd[0]);
-                self.spray(chip, 34, x, y, e.h, a + PI, 1.5, 2.2, 1.8);
-                for _ in 0..5 { self.puff(x, y, e.h, 0.10, 0.5, 0.5, 0.35, [r, g, b], 0.25); }
+                self.spray(chip, 60, x, y, e.h, a + PI, 1.7, 2.6, 2.);
+                for _ in 0..9 { self.puff(x, y, e.h, 0.13, 0.7, 0.6, 0.6, [r / 4 * 3, g / 4 * 3, b / 4 * 3], 0.25); }
             }
             Ev::Kick => cam.recoil(0.4),
             Ev::Hit | Ev::BarHit => { self.shake(0.22); cam.recoil(0.35); }

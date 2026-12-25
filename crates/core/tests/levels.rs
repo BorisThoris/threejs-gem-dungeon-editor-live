@@ -123,7 +123,7 @@ fn creatures_come_round_by_the_stairs_and_are_kicked_off() {
     let id = w.lab_guard(x, y, false);
     let mut low = false;
     w.step(&Input { aim: Some(FRAC_PI_2), kick: true, ..Default::default() });
-    for _ in 0..110 { w.step(&Input { aim: Some(FRAC_PI_2), ..Default::default() }); let m = w.mobs.iter().find(|m| m.id == id).unwrap(); low |= m.z == 0. && m.mode == Mode::Stagger; }
+    for _ in 0..110 { w.step(&Input { aim: Some(FRAC_PI_2), ..Default::default() }); let m = w.mobs.iter().find(|m| m.id == id).unwrap(); low |= m.z <= 0. && m.vz == 0. && m.mode == Mode::Stagger; }
     assert!(low, "kicked off: {:?}", w.mobs.iter().map(|m| (m.x, m.y, m.z, m.h, m.vz, m.mode, m.hp)).collect::<Vec<_>>());
 }
 
