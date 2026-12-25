@@ -79,6 +79,7 @@ pub mod paving;
 pub mod past;
 pub mod play;
 pub mod place;
+mod plates;
 pub mod places;
 pub mod stays;
 pub mod props;
