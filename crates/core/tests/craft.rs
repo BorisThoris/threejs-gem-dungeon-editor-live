@@ -645,14 +645,14 @@ fn draw_calls_in_what_lies_about_and_mend_rights_what_you_carry() {
 }
 
 // ---------------------------------------------------------------- foreseen
-/// Everything a power may touch, as far as anybody outside can see it.
+/// Everything a power may touch, as far as anybody outside can see it: rime on somebody too, and how long they still reel.
 fn state(w: &World) -> String {
-    let bodies = |b: &ether::Body| (b.left, b.worn, b.hot, b.skin.iter().map(|s| s.frail as u32).sum::<u32>());
+    let bodies = |b: &ether::Body| (b.rev, b.left, b.worn, b.hot, b.skin.iter().map(|s| s.frail as u32).sum::<u32>());
     format!("{:?}", (
         w.growth.cells.iter().map(|c| (c.at, c.deep)).collect::<Vec<_>>(),
         (w.pools.rev, w.building.rev, w.grains.iter().filter(|g| g.mind == ether::Mind::Reel).count()),
         w.fires.iter().map(|f| f.fuel).collect::<Vec<_>>(), w.floor.things.iter().map(|t| (t.on, t.gone)).collect::<Vec<_>>(), w.floor.doors.iter().map(|d| (d.broken, d.open > 0.)).collect::<Vec<_>>(),
-        w.lost.iter().map(|l| (l.at.0, l.v.0, l.v.2)).collect::<Vec<_>>(), w.mobs.iter().map(|m| (m.x, m.y, m.hp, m.mode as u8, bodies(&m.body))).collect::<Vec<_>>(), w.props.iter().map(|p| bodies(&p.body)).collect::<Vec<_>>(),
+        w.lost.iter().map(|l| (l.at.0, l.v.0, l.v.2)).collect::<Vec<_>>(), w.mobs.iter().map(|m| (m.x, m.y, m.hp, m.mode as u8, m.timer, bodies(&m.body))).collect::<Vec<_>>(), w.props.iter().map(|p| bodies(&p.body)).collect::<Vec<_>>(),
         (0..w.floor.doors.len()).map(|i| w.iced(i)).collect::<Vec<_>>(), w.player.gear.cracked, w.player.gear.dull, w.player.gear.plates.as_ref().map(|p| p.1.worn),
     ))
 }
@@ -806,7 +806,8 @@ fn brick_is_gathered_and_serves_where_stone_does() {
         (w.player.craft, w.mobs) = (Default::default(), vec![]);
         w.equip(Weapon::Axe);
         let a = w.player.face;
-        for k in 0..2400 { step(&mut w, Input { attack: k % 60 == 0, aim: Some(a), my: if k % 60 == 30 { -1. } else { 0. }, ..Default::default() }); }
+        // What falls out pushes whoever hews back, past where an axe still reaches the wall: they step up to it again.
+        for k in 0..2400 { let mx = if w.player.x < 5.5 { 1. } else { 0. }; step(&mut w, Input { attack: k % 60 == 0, aim: Some(a), mx, my: if k % 60 == 30 { -1. } else { 0. }, ..Default::default() }); }
         w.audit().unwrap();
         (w.player.craft.store.of(Stuff::Brick), w.player.craft.store.of(Stuff::Stone))
     };

@@ -233,8 +233,12 @@ fn what_came_down_before_a_scene_was_kept_does_not_come_down_again() {
     let has = |w: &World, k: ThingKind| w.floor.things.iter().any(|t| t.kind == k);
     let (seed, mut w) = (1..40).map(|s| (s, World::lab_at(s, normal))).find(|(_, w)| has(w, ThingKind::Boards) && has(w, ThingKind::Post) && has(w, ThingKind::Cleat)).expect("a floor with one of each");
     for t in &mut w.floor.things { if matches!(t.kind, ThingKind::Boards | ThingKind::Post | ThingKind::Cleat) { t.gone = true; } }
-    wait(&mut w, 6.);
+    // Beside a pillar that still stands one slab goes after the other: so long as one is on its way it is not over.
+    for _ in 0..20 { wait(&mut w, 1.); if saw(&w, Ev::RoofFall) && w.building.falls.is_empty() { break; } }
     assert!(saw(&w, Ev::RoofFall) && w.building.falls.is_empty(), "it all came down once");
+    let down = w.floor.opened.len();
+    wait(&mut w, 6.);
+    assert!(w.building.falls.is_empty() && w.floor.opened.len() == down, "and that was all of it");
     let text = w.lab_text(seed, normal);
     let (mut v, ..) = World::lab_read(&text).unwrap();
     let ground = |w: &World| w.floor.things.iter().filter(|t| t.kind == ThingKind::Boards).map(|t| w.floor.ground[w.floor.idx(t.x, t.y)]).collect::<Vec<_>>();
