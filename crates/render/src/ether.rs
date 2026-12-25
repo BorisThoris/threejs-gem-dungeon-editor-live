@@ -14,6 +14,7 @@ use gem_core::map::MobKind;
 use gem_core::places::PlaceId;
 use gem_core::{Ev, Event, World};
 use gem_core::props::stance;
+use gem_core::tuning::crown::GAP_DEEP;
 use gem_matter::Stuff as Stuffs;
 use gem_matter::{Act, Part, bank::sears, pose, yaw};
 #[path = "swarm.rs"]
@@ -259,10 +260,16 @@ impl Ether {
         for f in w.fires.iter().filter(|f| near(f.x as f32 + 0.5, f.y as f32 + 0.5)) {
             let (x, y) = (f.x as f32 + 0.5, f.y as f32 + 0.5);
             let g = now.level.ground_at(x, y);
-            let n = self.due(f.heat * 90., dt);
-            self.spray(n, [x, y, g + 0.02], 0.4, 0.3, 0.3, Kind::Flame, &FIRE, 1., (1.4, 2.6));
+            // What burns there has the body of a flame: see `Scene::floor_fires`. These are only what flies from it.
             let n = self.due(f.heat * 5., dt);
             if !now.calm { self.spray(n, [x, y, g + 0.3], 0.3, 1.2, 2.4, Kind::Spark, &FIRE, 1., (2.8, 4.6)); }
+        }
+        // What comes up out of the gap is nothing yet, and so of no colour.
+        for (x, y) in w.gap().filter(|p| near(p.0, p.1)) {
+            for _ in 0..self.due(14., dt) {
+                let (a, b, v, life, pale) = (self.span(-0.5, 0.5), self.span(-0.5, 0.5), self.span(0.7, 1.5), self.span(1.6, 3.2), self.span(130., 215.) as u8);
+                self.throw([x + a, y + b, now.level.ground_at(x, y) + GAP_DEEP - 1.6], [0., 0., v], Stuff { rgb: [pale; 3], glow: 0.7, size: 3, life, wait: 0. }, Throw { fall: -0.4, drag: 0.6, floor: -9., wander: 0.25 });
+            }
         }
         // What stands out of the Crown's open breast.
         if let Some(a) = w.arena.as_ref().filter(|a| w.boss.is_some() && w.time >= a.from) {

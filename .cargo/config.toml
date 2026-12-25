@@ -1,0 +1,4 @@
+# The shared Ether queue sets CARGO_BUILD_JOBS for admitted jobs.
+# Keep standalone builds small too.
+[build]
+jobs = 4

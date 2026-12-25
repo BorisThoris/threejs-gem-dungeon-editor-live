@@ -132,19 +132,20 @@ impl World {
         for k in 0..2 { let (a, b) = (face + (dice(self.sim.beat, c as u32, k) - 0.5) * 1.6, dice(self.sim.beat, c as u32, k + 5)); self.free(Grain::dust(x, y, 0.08, (a.cosine() * (0.6 + b), a.sine() * (0.6 + b), 1.2 + b), Stuff::Leaf, HUES[f.hue as usize])); }
     }
     /// Something tears at the ground round a point: what lies there flies, as much as can.
-    pub(crate) fn litter_flung(&mut self, x: f32, y: f32, r: f32, speed: f32) {
+    pub(crate) fn litter_flung(&mut self, push: &crate::shove::Shove, speed: f32) {
+        let ((x, y), r) = (push.at, push.reach());
         if self.litter.all == 0 { return; }
         let n = (r * CELLS as f32).ceil() as i32;
         let mut left = FLUNG;
         for j in -n..=n { for i in -n..=n {
             let (cx, cy) = (x + i as f32 / CELLS as f32, y + j as f32 / CELLS as f32);
-            let far = (cx - x).hypotenuse(cy - y);
-            let Some(c) = self.litter.cell(cx, cy).filter(|_| far <= r) else { continue };
+            let Some(c) = self.litter.cell(cx, cy) else { continue };
             let f = self.litter.cells[c];
-            if (f.deep as u32) < CLUMP || left == 0 || !crate::nav::clear(&self.floor, x, y, cx, cy, false) { continue; }
+            if (f.deep as u32) < CLUMP || left == 0 { continue; }
+            let Some(p) = push.on(cx, cy) else { continue };
             left -= 1;
             self.litter.set(c, Fallen { deep: f.deep - CLUMP as u8, ..f });
-            let (a, v) = ((cy - y).arctangent2(cx - x), speed * (0.4 + 0.6 * dice(self.sim.beat, c as u32, 9)));
+            let (a, v) = (p.way.1.arctangent2(p.way.0), speed * (0.4 + 0.6 * dice(self.sim.beat, c as u32, 9)));
             self.free(Grain::dust(cx, cy, 0.1, (a.cosine() * v * 0.6, a.sine() * v * 0.6, v), Stuff::Leaf, HUES[f.hue as usize]));
         } }
     }

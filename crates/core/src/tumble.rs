@@ -319,7 +319,7 @@ impl World {
             let light = (A_MAN / m.heft().larger(1.)).clamp(0.4, 1.6);
             let gives = light.smaller(1.);
             let falls = push * light / m.can(Can::Walk).larger(0.3) > CATCHES;
-            let (at, way) = self.goes_in(&cut, limp.middle(), angle);
+            let (at, way) = self.pushed_from(&cut, limp.middle(), angle);
             limp.struck(at, way * (limp.mass() * KNOCKS * gives));
             let slack = if shoved { gives } else { gives * BITES };
             (limp.firm, limp.holds) = if falls { (0., 0.) } else { (1. - slack, 1. - slack * KNEES) };
@@ -403,7 +403,7 @@ impl World {
     /// Whoever this blow has just ended goes the way of it. `push` as in `wound`.
     pub(crate) fn fells(&mut self, m: &Mob, angle: f32, push: f32, cut: crate::ether::Cut) {
         let Some(k) = self.lost.iter().rposition(|l| l.owner == m.id && l.t == 0. && l.limp.is_some()) else { return };
-        let (at, way) = self.goes_in(&cut, self.lost[k].limp.as_ref().map_or(V::default(), |l| l.middle()), angle);
+        let (at, way) = self.pushed_from(&cut, self.lost[k].limp.as_ref().map_or(V::default(), |l| l.middle()), angle);
         let Some(limp) = &mut self.lost[k].limp else { return };
         let light = (A_MAN / m.heft().larger(limp.mass()).larger(1.)).clamp(0.25, 1.6);
         limp.tips = (angle.cosine(), angle.sine());
@@ -412,7 +412,7 @@ impl World {
         for q in &mut limp.limbs { q.v = q.v + V(angle.cosine(), angle.sine(), 0.) * (LEANS * q.at.2.larger(0.)); q.spin = q.spin + V(-angle.sine(), angle.cosine(), 0.) * LEANS; }
     }
     /// Where a blow pushes, and which way: where the edge met it, if it did, and along with that.
-    fn goes_in(&self, cut: &crate::ether::Cut, middle: V, angle: f32) -> (V, V) {
+    fn pushed_from(&self, cut: &crate::ether::Cut, middle: V, angle: f32) -> (V, V) {
         let way = V(angle.cosine(), angle.sine(), 0.);
         match &self.sim.touch { Some(t) => (t.at, (way * (1. - crate::tuning::contact::ASIDE) + V(t.way.0, t.way.1, t.way.2.smaller(0.)) * crate::tuning::contact::ASIDE).norm()), None => (cut.nears(middle, CHEST), way) }
     }

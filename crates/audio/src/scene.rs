@@ -5,6 +5,7 @@
 #[path = "around.rs"]
 pub mod around;
 use crate::answers;
+use crate::asked::Asked;
 use crate::taps::{TAPS, Tap};
 use crate::outside::Outside;
 use crate::held::{HUMS, Hum, Level, OFF};
@@ -53,8 +54,8 @@ pub struct Ears { /// How sound gets to them, from every place on the floor.
     /// Frames until the loose grains are gone through again, and the tiles round the player they are sorted into.
     sift: u32, tiles: Vec<Heap>, corner: (i32, i32), fallen: Heap, /// Where most of the creeping ones are, and where the falling ones have just come to rest.
     swarms: [Heap; 3], rain: Heap, /// What the place answers, and which faces of it first.
-    around: Room, faces: [answers::Echo; TAPS], /// What each room answers by itself, how much of the floor could not be seen through then, and seconds until it is asked again.
-    says: Vec<Room>, shut: usize, asks: f32, /// Wind, leaves and crickets, where there is a sky.
+    around: Room, air: around::Air, faces: [answers::Echo; TAPS], /// What each room answers by itself.
+    asked: Asked, /// Wind, leaves and crickets, where there is a sky.
     outside: Outside }
 
 /// Some grains in one place: how many, the middle of them, and the share that the lantern holds still.
@@ -72,8 +73,6 @@ const WIDE: i32 = 23;
 
 /// How high a thing has to be for a yard's wall not to stand between, in tiles.
 const OVER: f32 = 2.4;
-/// Seconds between two times that every room is asked what it answers, if nothing has opened or shut.
-const ASKS: f32 = 3.;
 /// How many tiles down a passage another room still answers.
 const ANSWERS: u16 = 44;
 
@@ -106,7 +105,7 @@ impl Ears {
         self.stale -= dt;
         let key = (f.which(), f.w);
         if self.stale > 0. && key == self.floor { return; }
-        if key != self.floor { self.seem.clear(); self.walk = Field::new(f); self.floor = key; self.asks = 0.; }
+        if key != self.floor { self.seem.clear(); self.walk = Field::new(f); self.floor = key; }
         self.stale = 0.1;
         // What would get from here to there gets from there to here: one noise at the ears answers for all others.
         // With as many specks as a near one has: it is asked ten times a second, and by things close by. What is the same is kept.
@@ -120,11 +119,8 @@ impl Ears {
         self.deaf.clear();
         self.deaf.extend(f.flags.iter().map(|g| g & OPAQUE != 0));
         self.walk.flood(x, y, &self.deaf, ANSWERS);
-        // It goes over the whole floor: when a door moves or a wall falls, and now and then for what has been carried about.
-        let shut = self.deaf.iter().filter(|d| **d).count();
-        self.asks -= 0.1;
-        if self.asks <= 0. || shut != self.shut { (self.asks, self.shut, self.says) = (ASKS, shut, answers::rooms(f).iter().map(answers::tuned).collect()); }
-        self.around = around::around(f, &self.walk, usize::try_from(f.room_of(x, y)).ok(), &self.says);
+        self.asked.look(f, &self.deaf);
+        self.around = around::around(&mut self.air, f, &self.walk, usize::try_from(f.room_of(x, y)).ok(), self.asked.says());
         self.faces = answers::faces(f, x, y);
     }
 
@@ -299,7 +295,7 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
         match t.kind {
             ThingKind::Cauldron if t.on => { let l = ears.level(f, t.x, t.y, 2.8, 0.34, 0.); put(Hum::Water, Level { cut: l.cut.min(520.), ..l }); put(Hum::Fire, ears.level(f, t.x, t.y, 2., 0.3, 0.)); }
             ThingKind::Sac => { let l = ears.level(f, t.x, t.y, 2.4, 0.26, 0.); put(Hum::Water, Level { cut: l.cut.min(900.), ..l }); }
-            ThingKind::Sluice if w.stores.iter().any(|s| s.gate == t.id && s.left > 0. && s.from.is_some_and(|at| w.time >= at)) => put(Hum::Water, ears.level(f, t.x, t.y, 5., 0.7, 0.)),
+            ThingKind::Sluice if t.t > 0. && w.stores.iter().any(|s| s.gate == t.id && s.left > 0. && s.from.is_some_and(|at| w.time >= at)) => put(Hum::Water, ears.level(f, t.x, t.y, 5., 0.7, 0.)),
             ThingKind::Forge if t.on => put(Hum::Blaze, ears.level(f, t.x, t.y, 3., 0.3, 0.)),
             _ => {}
         }

@@ -127,21 +127,29 @@ fn what_is_in_them_is_gone_from_the_floor() {
 // ------------------------------------------------------------ and on
 #[test]
 fn it_goes_from_a_wound_to_the_floor_and_into_the_next() {
-    let mut w = lab();
-    let id = beast(&mut w, MobKind::Harrier, 9.5, 6.5);
-    w.lab_ill(1.);
-    w.mobs[0].strip(&[gem_matter::Zone::ArmL]);
-    w.mobs[0].body.leak = 150.;
-    let mut on = 0f32;
-    for _ in 0..12 { keep(&mut w, id, (9.5, 6.5), 0.25); on = on.max(deep(&w, Stuff::Venom)); }
-    assert!(on > 0.3, "{on} on the floor");
-    assert!(mob(&w, id).body.ill < 1. - 3. * tuning::poison::WEARS - 0.3, "bleeding cleans: {}", mob(&w, id).body.ill);
-    w.mobs.retain(|m| m.id != id);
-    let c = w.pools.cells.iter().filter(|c| c.stuff == Stuff::Venom).max_by(|a, b| a.deep.total_cmp(&b.deep)).unwrap().at;
-    let at = w.pools.spot(c);
-    let rat = beast(&mut w, MobKind::Rat, at.0, at.1);
-    keep(&mut w, rat, at, 1.);
-    assert!(mob(&w, rat).body.ill > 0.);
+    // Ten times as much bile comes after it, and now and then that covers all of it: in 2 of 40 labs, and then nobody gets any.
+    let mut next = vec![];
+    for seed in 1..=8 {
+        let mut w = World::lab(seed);
+        w.mobs.clear();
+        (w.player.x, w.player.y, w.player.safe_until) = (3.5, 10.5, 0.);
+        let id = beast(&mut w, MobKind::Harrier, 9.5, 6.5);
+        w.lab_ill(1.);
+        w.mobs[0].strip(&[gem_matter::Zone::ArmL]);
+        w.mobs[0].body.leak = 150.;
+        let mut on = 0f32;
+        for _ in 0..12 { keep(&mut w, id, (9.5, 6.5), 0.25); on = on.max(deep(&w, Stuff::Venom)); }
+        assert!(on > 0.3, "{seed}: {on} on the floor");
+        assert!(mob(&w, id).body.ill < 1. - 3. * tuning::poison::WEARS - 0.3, "{seed}: bleeding cleans: {}", mob(&w, id).body.ill);
+        w.mobs.retain(|m| m.id != id);
+        let Some(c) = w.pools.cells.iter().filter(|c| c.stuff == Stuff::Venom).max_by(|a, b| a.deep.total_cmp(&b.deep)) else { next.push(0.); continue };
+        let at = w.pools.spot(c.at);
+        let rat = beast(&mut w, MobKind::Rat, at.0, at.1);
+        keep(&mut w, rat, at, 1.);
+        next.push(mob(&w, rat).body.ill);
+    }
+    println!("{next:?}");
+    assert!(next.iter().filter(|n| **n > 0.).count() >= 6, "{next:?}");
 }
 
 #[test]

@@ -127,11 +127,43 @@ fn face(b: &[f32]) -> Vec<f32> {
     let mid = out.iter().sum::<f32>() / out.len() as f32;
     out.iter().map(|x| x - mid).collect()
 }
+/// How far apart two sounds are, in decibels over all pitches.
+fn between(a: &[f32], b: &[f32]) -> f32 { a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum::<f32>() / a.len() as f32 }
+#[test]
+fn what_is_frozen_goes_like_glass_whatever_it_was() {
+    // Struck, and coming apart; against ice, and against what it is when it is warm.
+    for ev in [Ev::Hit, Ev::ComesApart] {
+        let of = |on, state| face(&play(ev, Touch { on, by: Stuff::Iron, state, size: 0.5, force: 0.7, ..Touch::default() }, 0.6));
+        let ice = of(Stuff::Ice, State::Whole);
+        for on in [Stuff::Wood, Stuff::Flesh] {
+            let (warm, frozen) = (of(on, State::Whole), of(on, State::Frozen));
+            assert!(between(&frozen, &ice) < between(&warm, &ice) * 0.8, "{ev:?} {on:?}: {} against {}", between(&frozen, &ice), between(&warm, &ice));
+        }
+    }
+}
+#[test]
+fn a_blow_and_a_break_tell_of_the_frost_in_it() {
+    use gem_core::soaking::Deed;
+    let said = |deed: Option<Deed>| {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        w.step(&Input::default());
+        (w.player.x, w.player.y) = (5.5, 7.5);
+        w.lab_beast(MobKind::Slime, 7., 6.);
+        w.lab_rest(ThingKind::Statue, 8.5, 7.5);
+        w.lab_bomb(7.5, 7.5);
+        if let Some(d) = deed { assert!(w.lab_damp(d, 7., 6., 1., 9.) > 0 && w.lab_damp(d, 8.5, 7.5, 0.5, 9.) > 0); }
+        let blow = told(&w, Event { kind: Ev::Hit, x: 7., y: 6., cells: Met { on: Stuff::Flesh, by: Stuff::Iron, force: 0.5 }.pack(), ..Default::default() }).state;
+        let broke = (0..900).find_map(|_| { w.events.clear(); w.player.lives = 9; w.step(&Input::default()); w.events.iter().find(|e| e.kind == Ev::ComesApart && e.n as usize == Stuff::Stone as usize).copied() }).expect("the statue breaks");
+        (blow, told(&w, broke).state)
+    };
+    assert_eq!((said(None), said(Some(Deed::Freeze))), ((State::Whole, State::Whole), (State::Frozen, State::Frozen)));
+}
 #[test]
 fn no_two_stuffs_sound_alike_under_a_sword() {
     let all = [Stuff::Flesh, Stuff::Bone, Stuff::Wood, Stuff::Stone, Stuff::Iron, Stuff::Ice].map(|on| (on, face(&play(Ev::Hit, Touch { on, by: Stuff::Iron, size: 0.4, force: 0.6, ..Touch::default() }, 0.4))));
     for (i, a) in all.iter().enumerate() { for b in &all[..i] {
-        let apart = a.1.iter().zip(&b.1).map(|(x, y)| (x - y).abs()).sum::<f32>() / a.1.len() as f32;
+        let apart = between(&a.1, &b.1);
         println!("{:?} and {:?}: {apart:.1} dB", a.0, b.0);
         assert!(apart > APART, "{:?} and {:?}: {apart:.1} dB", a.0, b.0);
     } }

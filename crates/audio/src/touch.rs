@@ -7,6 +7,7 @@ use crate::patches::Kit;
 use crate::shower::{S, Shower, rain};
 use crate::voice::{Body, Src::*, T, Tone};
 use gem_core::{Ev, Event, World, groan};
+use gem_matter::breaks::Breaks;
 use gem_matter::{Figure, Stuff, plan, ring::{Ring, Timbre}};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -53,12 +54,13 @@ pub fn size(units: f32) -> f32 { ((units.max(0.05) / 0.9).log2() * 0.22 + 0.5).c
 /// How heavily somebody that tall treads.
 fn weight(tall: f32) -> f32 { ((tall / 1.7).log2() * 0.9 + 0.45).clamp(0., 1.) }
 
+/// What the ear makes of how far over rest, dried out and frozen something is. None: it is as it always was.
+fn damp([wet, dry, cold]: [f32; 3]) -> Option<State> { if cold > 0.4 { Some(State::Frozen) } else if wet > 0.35 { Some(State::Soaked) } else if dry > 0.4 { Some(State::Parched) } else { None } }
 /// What an event says of what touched what, for those that go by this rule: the number `play` is given.
 pub fn heard(w: &World, e: &Event) -> Option<f32> {
     let here = || { let g = w.underfoot(e.x, e.y); Touch { on: g.wet.unwrap_or(g.stuff), state: if g.cracked { State::Cracked } else if g.hollow { State::Hollow } else { State::Whole }, ..Touch::default() } };
     let thing = |f: Figure, force: f32| {
-        let [wet, dry, cold] = w.dampness_at(e.x, e.y);
-        let state = if cold > 0.4 { State::Frozen } else if wet > 0.35 { State::Soaked } else if dry > 0.4 { State::Parched } else if w.worn_at(e.x, e.y) > 0.45 { State::Cracked } else if groan::hollow(f) { State::Hollow } else { State::Whole };
+        let state = if let Some(s) = damp(w.dampness_at(e.x, e.y)) { s } else if w.worn_at(e.x, e.y) > 0.45 { State::Cracked } else if groan::hollow(f) { State::Hollow } else { State::Whole };
         // What stands there may have become something else.
         let on = w.floor.things.iter().filter(|t| (t.x - e.x).hypot(t.y - e.y) < 0.7).find_map(|t| w.props.iter().find(|p| p.thing == t.id)).map_or_else(|| groan::mostly(f), |p| p.body.mostly(f));
         Touch { on, by: Stuff::Iron, state, size: size(plan(f).size.1), force, mail: 0. }
@@ -82,13 +84,15 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
             let worn = w.mobs.iter().any(|m| Some(m.kind) == e.mob && !m.body.skin.is_empty() && (m.body.left as f32) < 0.6 * m.body.skin.len() as f32);
             Touch { on: Stuff::Iron, by: Stuff::Iron, state: if worn { State::Cracked } else { State::Hollow }, size: 0.75, force: if (e.n as u32).is_multiple_of(5) { 1. } else { 0.7 }, mail: 0. }
         }
+        // Something heavier than the Warden, against the rock and from under it.
+        Ev::Answers => Touch { on: Stuff::Stone, by: Stuff::Iron, state: State::Hollow, size: 1., force: 1., mail: 0. },
         // A piece of something, on whatever lies there.
         Ev::PieceDown => {
             let at = here();
             Touch { on: *Stuff::ALL.get(e.n as usize)?, by: at.on, state: if at.state == State::Hollow { State::Hollow } else { State::Whole }, size: crate::heap::weighs(e.cells as f32), force: e.n.fract() * 1.2, mail: 0. }
         }
         // How much of it goes, goes by how big it was.
-        Ev::ComesApart => { let size = crate::heap::weighs(e.cells as f32); Touch { on: *Stuff::ALL.get(e.n as usize)?, by: here().on, size, force: 0.35 + 0.65 * size, ..Touch::default() } }
+        Ev::ComesApart => { let size = crate::heap::weighs(e.cells as f32); Touch { on: *Stuff::ALL.get(e.n as usize)?, by: here().on, size, force: 0.35 + 0.65 * size, state: damp(gem_core::soaking::damp_of(e.n)).unwrap_or(State::Whole), ..Touch::default() } }
         Ev::GroundGives => Touch { on: gem_core::tread::laid(w.floor.built_at(w.floor.idx(e.x, e.y))).0, state: State::Hollow, size: 0.9, force: 1., ..Touch::default() },
         // How big it is, it says by what it weighs or by how high it is.
         Ev::Groan => Touch { on: *Stuff::ALL.get(e.n as usize)?, by: Stuff::Stone, size: if e.cells > 0 { crate::heap::weighs(e.cells as f32) } else { size(e.h) }, force: e.n.fract(), ..Touch::default() },
@@ -114,7 +118,7 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
             let mass = plan(f).slots.iter().map(|s| s.stuff.weighs()).sum::<f32>() * d.tiles().count() as f32;
             Touch { on: groan::mostly(f), by: w.floor.faced(i), size: crate::heap::weighs(mass), force: 0.5, ..Touch::default() }
         }
-        Ev::Hit => { let m = gem_core::blow::Met::of(e.cells)?; Touch { on: m.on, by: m.by, size: 0.4, force: m.force, ..Touch::default() } }
+        Ev::Hit => { let m = gem_core::blow::Met::of(e.cells)?; Touch { on: m.on, by: m.by, size: 0.4, force: m.force, state: damp(w.dampness_at(e.x, e.y)).unwrap_or(State::Whole), ..Touch::default() } }
         Ev::Chest => { let f = w.floor.things.iter().filter(|t| (t.x - e.x).hypot(t.y - e.y) < 0.1).find_map(gem_core::props::stance).map_or(Figure::Chest, |s| s.0); Touch { by: Stuff::Iron, ..thing(f, 0.5) } }
         // Something let go of has landed.
         Ev::Clang if e.h < 0.1 && e.cells == 0 && e.mob.is_none() => {
@@ -146,6 +150,18 @@ fn bend(r: Ring, with: Ring, state: State, size: f32) -> (f32, f32) {
         State::Soaked => (f * 0.8, d * 0.3), State::Parched => (f * 1.16, d * 0.75), State::Frozen => (f * 1.35, d * 1.5) }
 }
 
+/// The ring of what is struck or broken as it is now, by what it has drunk. Water in it dulls it. Frozen, what would give or splinter
+/// has ice all through it, and that is what is heard: three parts of its pitch are the ice's.
+pub(crate) fn as_is(t: Touch) -> Ring {
+    let r = t.on.ring();
+    let drinks = matches!(t.on.breaks(), Breaks::Splinters | Breaks::Gives);
+    match t.state {
+        State::Frozen if drinks => { let ice = Stuff::Ice.ring(); Ring { timbre: ice.timbre, pitch: ice.pitch * (r.pitch / ice.pitch).powf(0.25), decay: ice.decay, grit: r.grit.max(ice.grit), hard: r.hard.max(ice.hard), ..r } }
+        State::Soaked => Ring { pitch: r.pitch * 0.8, decay: r.decay * 0.4, grit: r.grit * 0.2, hard: r.hard * 0.8, ..r },
+        State::Parched => Ring { pitch: r.pitch * 1.16, grit: (r.grit * 2.).max(0.4), ..r },
+        _ => r,
+    }
+}
 /// One knock, `g` loud, `at` seconds from now.
 pub fn strike(k: &mut Kit, t: Touch, g: f32, at: f32) {
     let (on, by) = (t.on.ring(), t.by.ring());

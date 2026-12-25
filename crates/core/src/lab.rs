@@ -151,6 +151,8 @@ impl World {
     pub fn lab_made_of(&mut self, i: usize, s: gem_matter::Stuff) { let mut p = self.unprop(i); for k in &mut p.body.skin { k.stuff = s; } self.props.push(p); }
     /// What holds up a roof is cut through at the foot.
     pub fn lab_give(&mut self, i: usize) { self.undermined(i, None); self.give_way(i); }
+    /// What Use does to a thing, from wherever one is.
+    pub fn lab_use(&mut self, i: usize) { self.use_target(crate::sim::Target::Thing(i)); }
     pub fn lab_break(&mut self, i: usize) { self.smash(i); }
     /// The roof over the room there has rotted: it bears that share of what it was built to.
     pub fn lab_rots(&mut self, x: f32, y: f32, share: f32) {
@@ -277,7 +279,7 @@ impl World {
     /// From here on this is the lab, wherever it is: with the laws that are only tried there.
     pub fn lab_laws(&mut self) { self.sim.lab = true; }
     /// The land as one finds it who comes up now.
-    pub fn lab_land_again(&mut self) { self.sky_lay(); self.stars_lay(); }
+    pub fn lab_land_again(&mut self) { self.sky_lay(); self.lake_lay(); self.stars_lay(); }
     /// A star comes down there, under whatever sky there is.
     pub fn lab_star(&mut self, x: f32, y: f32) { self.star_comes(x, y); }
     /// What a whole figure weighs, in grains of stone.

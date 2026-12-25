@@ -29,7 +29,8 @@ pub enum Cut { Flat, Along(u8), Boss }
 
 /// How a flag has fared: a thin one cracks where feet go, or where it is long, and what is soft too crumbles and is swept away.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Still { Whole, Cracked, Gone }
+pub enum Still { Whole, Cracked, Gone, /// It is held by nothing: it lies in a wide black gap, a tile by itself, sags, is darker than any that lies on something, and is cracked across. Then it is in pieces.
+    Loose, Broken }
 
 /// One stone or beam: from where to where on the plan, in grains of the floor. `up` is how far its face is over the level of the place,
 /// less than nothing being sunk; for what is overhead, how far it hangs under the roof.
@@ -68,7 +69,8 @@ fn in_the_way(k: ThingKind) -> bool {
 pub struct Lay<'a> { f: &'a Floor, room: Option<usize>, turned: bool, salt: u32, roof: bool, way: Way, /// The ways from each doorway to every other, from corner to corner, in grains of the floor, for that is where feet go.
     ways: std::cell::OnceCell<Vec<Vec<[i32; 2]>>>, /// Where beams go from what holds the roof, by the middle of their tiles.
     posts: Vec<[i32; 2]>, /// What `level` said of each tile of the floor, for it is asked over and over: 0 not yet, 1 none, and else 2 with the level over it.
-    known: Vec<std::cell::Cell<i64>> }
+    known: Vec<std::cell::Cell<i64>>, /// The tiles whose stone is held by nothing, and whether it is cracked.
+    loose: std::cell::OnceCell<Vec<(usize, bool)>> }
 
 impl<'a> Lay<'a> {
     fn of(f: &'a Floor, x: i32, y: i32, roof: bool) -> Option<Lay<'a>> {
@@ -78,12 +80,12 @@ impl<'a> Lay<'a> {
             // Nobody's room: a passage, and its rows go along it.
             if f.near_at(i) != Biome::Stone { return None; }
             let fine = f.depth >= DEEP;
-            let lay = Lay { f, room: None, turned: f.goes_down(x, y)?, salt: f.seed ^ f.depth << 24 ^ 0xffff00 ^ roof as u32, roof, way: if fine { Way::Ribs } else { Way::Joists }, ways: Default::default(), posts: vec![], known: vec![Default::default(); f.tiles.len()] };
+            let lay = Lay { f, room: None, turned: f.goes_down(x, y)?, salt: f.seed ^ f.depth << 24 ^ 0xffff00 ^ roof as u32, roof, way: if fine { Way::Ribs } else { Way::Joists }, ways: Default::default(), loose: Default::default(), posts: vec![], known: vec![Default::default(); f.tiles.len()] };
             return lay.level(lay.turn([x, y])).is_some().then_some(lay);
         };
         let m = f.rooms.get(room)?;
         if m.biome != Biome::Stone || f.site(room).shape == Shape::Cave { return None; }
-        let mut lay = Lay { f, room: Some(room), turned: m.h > m.w, salt: f.seed ^ f.depth << 24 ^ (room as u32) << 8 ^ roof as u32, roof, way: Way::Joists, ways: Default::default(), posts: vec![], known: vec![Default::default(); f.tiles.len()] };
+        let mut lay = Lay { f, room: Some(room), turned: m.h > m.w, salt: f.seed ^ f.depth << 24 ^ (room as u32) << 8 ^ roof as u32, roof, way: Way::Joists, ways: Default::default(), loose: Default::default(), posts: vec![], known: vec![Default::default(); f.tiles.len()] };
         if roof {
             lay.way = f.roof_way(room);
             // The same that `frame` counts, gone or not: a beam stays when its pillar is cut.
@@ -127,9 +129,15 @@ impl<'a> Lay<'a> {
         if !f.tiles[i].open() || f.soil.get(i).is_some_and(|s| *s != crate::land::Soil::Built) || f.walls.at(x, y).is_some() { return None; }
         if self.room.is_none() && f.near_at(i) != Biome::Stone { return None; }
         if self.roof { return Some((f.ceil[i] * 96.).round() as i32); }
-        (f.tiles[i] == Tile::Floor).then(|| (f.ground[i] * 96.).round() as i32 * 256 + f.steps_in(i).map_or(0, |s| s.byte() as i32))
+        // One that is held by nothing goes into no other's row, nor two of them into one.
+        let apart = if self.loose(i).is_some() { (1 + ((x + y) & 1)) << 28 } else { 0 };
+        (f.tiles[i] == Tile::Floor).then(|| (f.ground[i] * 96.).round() as i32 * 256 + f.steps_in(i).map_or(0, |s| s.byte() as i32) + apart)
     }
 
+    fn loose(&self, i: usize) -> Option<bool> {
+        let all = self.loose.get_or_init(|| self.f.things.iter().filter_map(|t| crate::ground::loose(t).map(|c| (self.f.idx(t.x, t.y), c))).collect());
+        all.iter().find(|l| l.0 == i).map(|l| l.1)
+    }
     /// Where a row begins, how broad it is, and how many there are in its two tiles.
     fn row(&self, lift: i32, i: i32) -> (i32, i32, i32) {
         let all = ROWS[within(hash(lift, 0, 0, self.salt ^ 0x51), ROWS.len() as i32) as usize];
@@ -239,6 +247,10 @@ impl<'a> Lay<'a> {
     fn floor(&self, t: [i32; 2]) -> Vec<Bed> {
         let at = self.turn(t);
         if let Some(s) = self.f.steps_in((at[1] * self.f.w + at[0]) as usize) { return self.steps(t, s); }
+        if let Some(cracked) = self.loose((at[1] * self.f.w + at[0]) as usize) {
+            let own = self.bed((t.map(|k| k * TILE), t.map(|k| (k + 1) * TILE)), |whim| (Self::lies(whim).min(0) - HANGS).larger(-LOW + DROPS), THICK.0, Stuff::Stone, Cut::Flat);
+            return vec![Bed { still: if cracked { Still::Broken } else { Still::Loose }, ..own }];
+        }
         let lift = t[1].div_euclid(2);
         let mut all = vec![];
         for i in 0..self.row(lift, 0).2 {
@@ -442,7 +454,11 @@ fn seen(b: &Bed, u: i32, v: i32) -> Grain {
     // What has come up into the gap is the ground it lay on.
     let earth = |high: i32| Grain { high: high as i8, tone: (within(hash(u / 2, v / 2, 0, 98), 3) + within(hash(u, v, 0, 98), 3) - DAMP) as i8, of: Some((b.id, Stuff::Earth)) };
     if b.still == Still::Gone { return earth(EARTH.0 + within(hash(u / 3, v / 3, 0, 99), 3)); }
-    if edge < 0 || corner < 0 { return GAP; }
+    let held = !matches!(b.still, Still::Loose | Still::Broken);
+    // Under one that is held by nothing there is only the dark, and one sees into it all round and through the crack.
+    let gap = if held { GAP } else { Grain { tone: -DARK as i8, ..GAP } };
+    if edge.smaller(corner) < if held { 0 } else { APART } { return gap; }
+    let Some(broke) = (if held { Some(0) } else { broken(b, u, v) }) else { return gap };
     // It broke across its shorter side, near the middle, for there it is weakest; and one half has sunk.
     let (along, across, long) = if wide > deep { (l, n, wide) } else { (n, l, deep) };
     let from = if b.still == Still::Cracked { along - long / 2 - (die(12, 9) - 4) * (across - wide.smaller(deep) / 2) / 12 - within(hash(b.id as i32, across / 3, 0, 94), 3) } else { i32::MAX };
@@ -459,7 +475,26 @@ fn seen(b: &Bed, u: i32, v: i32) -> Grain {
     let stroke = row.rem_euclid(STROKES) == 0 && within(hash(b.id as i32, row.div_euclid(STROKES), (on + die(11, 64)) / STROKE, 96), 100) >= LIFTED;
     let dressed = stroke && b.worn == 0 && edge > 0;
     let pit = tone < 0 && within(hash(u / 2, v / 2, 0, 97), 100) < -tone * PITS;
-    Grain { high: (b.up + tilt - round - sunk - dressed as i32 - pit as i32).clamp(-LOW, HIGH) as i8, tone: (tone + b.worn * RUBBED - (b.worn == 0) as i32) as i8, of }
+    Grain { high: (b.up + tilt - round - sunk - broke - dressed as i32 - pit as i32).clamp(-LOW, HIGH) as i8, tone: if held { tone + b.worn * RUBBED - (b.worn == 0) as i32 } else { tone.min(0) - SEEPS } as i8, of }
+}
+
+/// Cracks run from a place near its middle out to its edges, crooked: all of them once it is in pieces, and before that one right across.
+/// How far the piece has sunk that a grain is in; None in a crack.
+fn broken(b: &Bed, u: i32, v: i32) -> Option<i32> {
+    let die = |k: i32, n: i32| within(hash(b.id as i32, k, 0, 91), n);
+    let long = [0, 1].map(|k| b.to[k] - b.from[k]);
+    let mid = [0, 1].map(|k| b.from[k] + long[k] / 2 + die(k as i32, long[k] / 3 + 1) - long[k] / 6);
+    let stray = |on: i32, k: i32| within(hash(b.id as i32, on.div_euclid(3), k, 92), 3) - 1;
+    let p = [u + stray(v, 0), v + stray(u, 1)];
+    // One to each side, and which of them began.
+    let ends = [0, 1, 2, 3].map(|s: usize| { let (k, mut e) = (s % 2, [0; 2]); (e[k], e[1 - k]) = (if s < 2 { b.from[k] } else { b.to[k] }, b.from[1 - k] + long[1 - k] / 6 + die(4 + s as i32, long[1 - k] * 2 / 3)); e });
+    let first = die(8, 4) as usize;
+    if b.still == Still::Loose { return [first, (first + 2) % 4].iter().all(|s| off(mid, ends[*s], p[0], p[1]) >= CRACK).then_some(0); }
+    // Not every one of them has four.
+    let there = |s: &usize| *s != (first + 1) % 4 || die(9, 2) == 0;
+    if (0..4).filter(there).any(|s| off(mid, ends[s], p[0], p[1]) < CRACK) { return None; }
+    let side = (0..4).filter(there).fold(0, |all, s| all << 1 | ((ends[s][0] - mid[0]) * (v - mid[1]) > (ends[s][1] - mid[1]) * (u - mid[0])) as i32);
+    Some(within(hash(b.id as i32, side, 0, 90), DROPS + 1))
 }
 
 impl Floor {

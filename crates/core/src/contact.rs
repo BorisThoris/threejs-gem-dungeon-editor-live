@@ -76,7 +76,7 @@ impl World {
         Eye { at: V(self.player.x, self.player.y, EYE_H - 0.1 + if self.floor.tall { self.player.z - ground } else { 0. }), ahead: V(c * flat, s * flat, up), right: V(-s, c, 0.), up: V(-c * up, -s * up, flat) }
     }
     /// Which places of it are to be met, in the world, and whether that is one of its limbs.
-    fn stands_there(&mut self, m: &Mob, to: &mut Vec<(V, bool)>) {
+    fn bones_of(&mut self, m: &Mob, to: &mut Vec<(V, bool)>) {
         let f = m.figure();
         m.stand(1., &mut self.sim.pose, &mut self.sim.spare);
         let p = plan(f);
@@ -86,7 +86,7 @@ impl World {
     /// How far the arm goes out of its way for `m`: not at all if one looks at some of it already.
     pub(crate) fn leans_to(&mut self, m: &Mob) -> (f32, f32) {
         let mut spots = std::mem::take(&mut self.sim.spots);
-        self.stands_there(m, &mut spots);
+        self.bones_of(m, &mut spots);
         let e = self.eye_on(m.z, (0., 0.));
         let far = (m.x - e.at.0).hypotenuse(m.y - e.at.1).larger(0.3);
         let (low, high) = spots.iter().fold((f32::MAX, f32::MIN), |a, (v, _)| (a.0.smaller(v.2), a.1.larger(v.2)));
@@ -108,7 +108,7 @@ impl World {
     pub(crate) fn touches(&mut self, m: &Mob, reach: f32, lean: (f32, f32), (from, to): (f32, f32)) -> Option<Touch> {
         let line = path(self.sweeps()?);
         let mut spots = std::mem::take(&mut self.sim.spots);
-        self.stands_there(m, &mut spots);
+        self.bones_of(m, &mut spots);
         let e = self.eye_on(m.z, lean);
         let k = |u: f32| ((u - FROM) / (TO - FROM) * STEPS as f32).clamp(0., STEPS as f32);
         let (a, b) = (k(from).floor() as usize, k(to).ceil() as usize);

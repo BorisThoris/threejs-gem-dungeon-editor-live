@@ -161,6 +161,7 @@ pub const THINGS: &[(ThingKind, Look)] = { use ThingKind::*; &[
     (Ore, big("xx.....|xx..xx.|....xx.|.xx....|.xx..xx|.....xx|.......", GOLD[4])),
     (Glim, big("...+...|..+x+..|.+xxx+.|+xxxxx+|.+xxx+.|..+x+..|...+...", BLUE[5])),
     (Slip, big(".xxxxx.|.xooox.|.xxxxx.|.xooox.|.xxxxx.|.xooxx.|.xxxxx.", LINEN[5])),
+    (Satchel, big("..xxx..|.x...x.|xxxxxxx|xooooox|xooooox|xxxxxxx|.......", LEATHER[4])),
     (Sluice, big("xxxxxxx|x..x..x|xxxxxxx|x..x..x|xxxxxxx|.+.+.+.|+.+.+.+", BLUE[4])),
     (Post, small(".xxxxx.|...x...|...x...|...x...|...x...|...x...|..xxx..", WOOD[5])),
     (Lamp, big("...x...|...x...|..xxx..|.x+++x.|.x+++x.|..xxx..|.......", FIRE[4])),
@@ -197,6 +198,7 @@ pub const THINGS: &[(ThingKind, Look)] = { use ThingKind::*; &[
     (Wallbow, big("...x...|..xxx..|.x.x.x.|x..x..x|xxxxxxx|...x...|...x...", RED[4])),
     (Sinker, small("...x...|...x...|...x...|..xxx..|..xxx..|..xxx..|.......", IRON[4])),
     (Line, small(".......|.......|.......|x.x.x.x|.......|.......|.......", IRON[4])),
+    (Lever, small(".....xx|....xx.|...x...|...x...|..x....|.xxxxx.|.xxxxx.", RED[4])),
 ] };
 const fn mob(k: MobKind, l: char, c: u32) -> (MobKind, Look) { (k, Look { letter: Some(l), ..big(ROUND_ART, c) }) }
 /// Every kind of creature, each with a letter of its own.

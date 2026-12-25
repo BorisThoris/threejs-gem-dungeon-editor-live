@@ -162,7 +162,7 @@ fn a_run_begun_in_the_yard_plays_back() {
 #[test]
 fn a_run_begun_where_somebody_has_lived_plays_back() {
     use gem_core::{Deed, home::Home, house::Shown};
-    let (home, shown) = (Home::from_text("above1 folk=smith:3:1 last=lost:2:1"), Shown { stuffs: 9, deeds: vec![Deed::Escape] });
+    let (home, shown) = (Home::from_text("above1 folk=smith:3:1 last=lost:2:1"), Shown { meetings: 9, deeds: vec![Deed::Escape] });
     assert!(home != Home::default());
     let start = Start::Above { seed: 7, delver: Delver::ALL[0], open: 7 };
     let mut w = start.world_as(home.clone(), shown.clone()).unwrap();

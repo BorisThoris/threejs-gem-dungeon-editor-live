@@ -1,6 +1,6 @@
 "DepotBuild"
 {
-	"DepotID" "REPLACE_DEPOT_LINUX"
+	"DepotID" "5958382"
 	"ContentRoot" "../release/linux/"
 	"FileMapping"
 	{
