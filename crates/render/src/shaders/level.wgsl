@@ -17,9 +17,7 @@ struct Mid {
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 
 @vertex fn vs(@builtin(vertex_index) i: u32, v: In) -> Mid {
-    // Both halves go along the line between them the same way. Hard by the eye they are cut off, and where one was cut from this end and the other
-    // from that the two cuts were not quite the same place: light came through.
-    let c = corner(select(i, i - 3u, i > 3u));
+    let c = corner(i);
     var at = v.pos.xyz;
     let e = g.eye.xyz - at;
     // Seen from behind: nothing to draw.
