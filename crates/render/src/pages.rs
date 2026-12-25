@@ -106,7 +106,8 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
     /// Which have still to be looked at.
     todo: Vec<(bool, Area)>, /// Only what is in sight or close by is laid, for somebody walks about. Else all of it is, sooner or later.
     pub walks: bool, /// Which tiles were in sight of where he has been, and in which tile he was last.
-    sight: Vec<bool>, stood: Option<(i32, i32)>, /// And what is being looked at.
+    sight: Vec<bool>, stood: Option<(i32, i32)>, /// Whether anything in sight is still to be laid.
+    pub bare: bool, /// And what is being looked at.
     now: Option<Look>, /// Colour; then lean, height and glow. Row after row.
     pub sides: [Vec<[u8; 4]>; 2], /// What the card does not have yet, and all there is.
     pub fresh: Vec<Part>, pub all: Vec<Part> }
@@ -144,6 +145,9 @@ impl Pages {
     /// Where the floor of a tile is on the page, or the roof over it. None: nobody laid any there.
     pub(crate) fn at(&self, roof: bool, x: i32, y: i32) -> Option<Cell> { self.of.get(&(roof, x, y)).map(|c| Cell { cell: *c, row: 0, turned: false }) }
 
+    /// Whether what lies there is on the page by now, if anything does.
+    #[cfg(test)]
+    pub(crate) fn laid(&self, roof: bool, x: i32, y: i32) -> bool { self.at(roof, x, y).is_none_or(|c| { let c = c.cell as usize; self.sides[0][c / ACROSS * N * WIDE + c % ACROSS * N][3] == 255 }) }
     /// The beams of the rooms where they are not as they were built. Before `follow`.
     pub fn beams_are(&mut self, all: &[gem_core::beams::Beams]) {
         let looks: BTreeMap<usize, u32> = all.iter().filter(|b| !b.spars.is_empty()).map(|b| (b.room, crate::joists::look(b))).collect();
@@ -328,7 +332,9 @@ impl Pages {
             let (roof, area) = self.todo.swap_remove(k);
             self.now = self.look(f, roof, area, eye[1]);
         }
-        self.todo.is_empty() && self.now.is_none() && self.fields.done()
+        let done = self.todo.is_empty() && self.now.is_none() && self.fields.done();
+        self.bare = if walks { self.todo.iter().map(|t| t.1).chain(self.now.as_ref().map(|l| l.area)).any(|a| seen.contains(&a)) } else { !done };
+        done
     }
     /// Notes which tiles one looks at from here and from a step to every side, as if every door stood open: so a room is there before its door is.
     fn looks_about(&mut self, f: &Floor, eye: [f32; 2]) {
@@ -606,12 +612,11 @@ mod tests {
         let mut p = Pages { most: TALL, walks: true, ..Default::default() };
         p.follow(&f, true);
         let all = p.todo.len();
-        let laid = |p: &Pages, roof: bool, x: i32, y: i32| p.at(roof, x, y).is_none_or(|c| { let c = c.cell as usize; p.sides[0][c / ACROSS * N * WIDE + c % ACROSS * N][3] == 255 });
         for r in &f.rooms {
             let eye = [r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.];
             if !f.tiles[f.idx(eye[0], eye[1])].open() { continue; }
             for _ in 0..1000 { p.fill(&f, eye, 64); }
-            for y in 0..f.h { for x in 0..f.w { if gem_core::nav::clear(&f, eye[0], eye[1], x as f32 + 0.5, y as f32 + 0.5, false) { assert!(laid(&p, false, x, y) && laid(&p, true, x, y), "{x} {y} from {eye:?}"); } } }
+            for y in 0..f.h { for x in 0..f.w { if gem_core::nav::clear(&f, eye[0], eye[1], x as f32 + 0.5, y as f32 + 0.5, false) { assert!(p.laid(false, x, y) && p.laid(true, x, y), "{x} {y} from {eye:?}"); } } }
             if r.id == 0 { assert!(p.todo.len() * 2 > all, "{} of {all} wait", p.todo.len()); }
         }
     }

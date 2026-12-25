@@ -71,6 +71,8 @@ use wgpu::*;
 
 /// How many tiles' stones are coloured in one picture, about.
 const PAVES: usize = 64;
+/// The same for one picture. Where nobody sees what is laid it may take its time, for then it is the sooner over.
+fn paves(hidden: bool, title: bool) -> usize { if hidden || title { PAVES * pages::FAR } else { PAVES } }
 
 /// What a shader is made from: its text as it was built in, but for the viewer (see `fresh`).
 #[cfg(not(feature = "look"))]
@@ -343,7 +345,7 @@ impl Renderer {
         let eye = world.map_or([0.; 2], |w| [w.player.x, w.player.y]);
         self.level.pages.fields.grows(world.map_or(&[], |w| &w.green.tufts), world.map_or(0, |w| w.green.rev), dt);
         self.level.pages.walks = world.is_some();
-        self.level.pages.fill(floor, eye, if world.is_none() { PAVES * pages::FAR } else { PAVES });
+        self.level.pages.fill(floor, eye, paves(self.ether.hides(), world.is_none()));
         self.gpu.send_pages(&mut self.level.pages);
         if let Some(slabs) = self.level.loose(world, floor, dt) { self.gpu.send_heaps(slabs); }
         if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.under_sky { self.under_sky = floor.is_land(); self.dazzled = (self.under_sky && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.under_sky { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }

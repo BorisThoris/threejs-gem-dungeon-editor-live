@@ -37,6 +37,8 @@ pub enum Manner { Fade, Condense, Sag, Unsag, Descend, Drain, Bleed, Rise, Boot 
 impl Manner {
     /// Seconds. The short ones answer a button and must be over before the eye has finished moving.
     fn long(self) -> f32 { match self { Manner::Fade => 0.25, Manner::Condense | Manner::Unsag => 0.17, Manner::Sag => 0.18, Manner::Descend => 1.15, Manner::Drain => 0.95, Manner::Bleed | Manner::Rise | Manner::Boot => 1.2 } }
+    /// Up to which share of its way nothing is to be seen of the next picture.
+    fn hides(self) -> f32 { match self { Manner::Descend | Manner::Drain => 0.45, Manner::Boot => 0.36, _ => 0. } }
     fn full(self) -> bool { self as u8 >= Manner::Descend as u8 }
     /// What it is to the ear, as `Renderer::pour` numbers them.
     fn kind(self) -> u8 { match self { Manner::Boot => 0, Manner::Condense | Manner::Fade => 1, Manner::Descend => 2, Manner::Drain => 3, Manner::Sag | Manner::Unsag => 4, Manner::Bleed => 5, Manner::Rise => 6 } }
@@ -147,7 +149,24 @@ struct PourData { size: [f32; 4], when: [f32; 4], sink: [f32; 4], much: [f32; 4]
 struct AirData { now: [f32; 4], shot: [f32; 4], way: [f32; 4] }
 
 struct Pour { how: Manner, t: f32, seed: f32, sink: [f32; 4], block: u32, /// Whether what was on the screen has been put by yet.
-    kept: bool }
+    kept: bool, /// For how many seconds more it may wait, where another floor comes into sight, until that has been laid.
+    waits: f32 }
+/// No veil stays down for longer than this, whatever is still missing behind it.
+const PATIENCE: f32 = 2.;
+impl Pour {
+    /// Goes on by so many seconds, and says whether it is not over yet. `bare`: something is missing in the next picture.
+    fn on(&mut self, dt: f32, bare: bool) -> bool {
+        let (long, hid) = (self.how.long(), self.how.hides() * self.how.long());
+        self.t += dt;
+        if self.waits > 0. {
+            if !bare { self.waits = 0.; }
+            else if self.t > hid { self.waits -= self.t - hid; self.t = hid; }
+        }
+        self.t < long
+    }
+}
+/// Whether a floor comes into sight with a picture that nobody saw before.
+fn comes(a: Shown, b: Shown) -> bool { b.floor.is_some() && b.screen != Screen::Floor && (a.floor != b.floor || a.screen == Screen::Floor) }
 /// The picture before, and the one being poured.
 struct Vats { size: (u32, u32), div: (u32, u32), old: TextureView, poured: TextureView, mixing: BindGroup, back: BindGroup }
 /// The last ball fired: when, from where, which way, how far.
@@ -418,6 +437,8 @@ impl Ether {
     }
     /// Whether one picture is on its way into another.
     pub fn pouring(&self) -> bool { self.pour.is_some() }
+    /// Whether nobody sees the dungeon just now, for its floor is behind the card that names it or behind a pour that waits.
+    pub fn hides(&self) -> bool { self.was.screen == Screen::Floor || self.pour.as_ref().is_some_and(|p| p.waits > 0.) }
 
     // -------------------------------------------------------------- once a frame
     /// Everything that is not drawing. Call after the scene has been put together.
@@ -428,12 +449,19 @@ impl Ether {
         if self.clock > 9000. { self.clock = 0.; self.ball.at = -9.; self.world.clear(); self.glass.clear(); }
         // What was shown cannot be poured into a picture of another size.
         let other = self.vats.as_ref().is_some_and(|v| v.size != targets.size);
-        if self.vats.as_ref().is_none_or(|v| (v.size, v.div) != (targets.size, targets.div)) { self.vats = Some(self.vats(gpu, targets)); self.pour = None; }
+        if self.vats.as_ref().is_none_or(|v| (v.size, v.div) != (targets.size, targets.div)) {
+            self.vats = Some(self.vats(gpu, targets));
+            // One that still waits goes on out of the dark.
+            self.pour = self.pour.take().filter(|p| p.waits > 0.).map(|p| Pour { how: Manner::Fade, t: 0., kept: true, ..p });
+        }
 
         let shown = Shown { screen: now.ui.screen, floor: now.world.map(|w| (w.seed, w.floor.place)) };
         if shown.floor != self.was.floor { self.world.clear(); self.glass.clear(); }
         if let Some(how) = manner(self.was, shown, now.calm) {
-            if !other { self.begin(how, targets.size, now); }
+            let waits = if comes(self.was, shown) { PATIENCE } else { 0. };
+            if !other { self.begin(how, targets.size, now, waits); }
+            // There is no picture of this size to come from but the dark.
+            else if waits > 0. { self.begin(Manner::Fade, targets.size, now, waits); if let Some(p) = &mut self.pour { p.kept = true; } }
             // A fade is heard as what it stands in for.
             self.begun = Some((manner(self.was, shown, false).unwrap_or(how).kind(), how.long()));
         }
@@ -453,7 +481,7 @@ impl Ether {
         gpu.queue.write_buffer(&self.air_data, 0, bytemuck::bytes_of(&AirData { now: [self.clock, now.ui_scale, self.lamp, self.clock - self.ball.at], shot: [x, y, z, rim], way: [u, v, t, self.ball.far] }));
     }
 
-    fn begin(&mut self, how: Manner, (w, h): (u32, u32), now: &Now) {
+    fn begin(&mut self, how: Manner, (w, h): (u32, u32), now: &Now, waits: f32) {
         let (x, y) = (w as f32, h as f32);
         let [focus, lamp] = [now.ui.focus, now.ui.anchors.lamp].map(|p| [p.0 * now.ui_scale, p.1 * now.ui_scale]);
         let lamp = wick(now.flame.unwrap_or((lamp[0], lamp[1])), x, y);
@@ -461,13 +489,12 @@ impl Ether {
         let ([a, b], [c, d]) = match how { Manner::Descend => (lamp, lamp), Manner::Drain => ([x * 0.5, y * 0.58], [x * 0.5, y * 0.58]), Manner::Condense => (focus, focus), _ => ([x * 0.5, y * 0.52], mid) };
         let seed = (self.unit() * 97.).floor();
         // A pixel at a time where that is no trouble, four where it would be.
-        self.pour = Some(Pour { how, t: 0., seed, sink: [a, b, c, d], block: now.fine * if now.weak || w * h > 320_000 * now.fine * now.fine { 2 } else { 1 }, kept: how == Manner::Boot });
+        self.pour = Some(Pour { how, t: 0., seed, sink: [a, b, c, d], block: now.fine * if now.weak || w * h > 320_000 * now.fine * now.fine { 2 } else { 1 }, kept: how == Manner::Boot, waits });
     }
     fn advance(&mut self, gpu: &Gpu, (w, h): (u32, u32), now: &Now) {
         let Some(p) = &mut self.pour else { return };
         let long = p.how.long();
-        p.t = self.hold.map_or(p.t + now.dt, |u| u * long);
-        if p.t >= long && self.hold.is_none() { self.pour = None; return; }
+        if let Some(u) = self.hold { p.t = u * long; } else if !p.on(now.dt, now.level.pages.bare) { self.pour = None; return; }
         // The flame swings with the hand that holds it.
         if let (Manner::Descend, Some(f)) = (p.how, now.flame) { let k = 1. - (-now.dt * 12.).exp(); let f = wick(f, w as f32, h as f32); for (at, to) in p.sink.iter_mut().zip([f[0], f[1], f[0], f[1]]) { *at += (to - *at) * k; } }
         let shuffle = match p.how { Manner::Descend | Manner::Drain => 0.05, Manner::Bleed | Manner::Rise => 0.03, _ => 0. };
@@ -549,6 +576,45 @@ fn pass<'a>(e: &'a mut CommandEncoder, label: &str, view: &TextureView) -> Rende
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Behind the first picture of a floor that lets anything through all is laid that one can look at, however slow the pictures are; and no veil stays down for good.
+    #[test]
+    fn no_floor_is_seen_before_it_is_laid() {
+        use gem_core::map::{Biome, Floor, Options};
+        let (mut wood, mut stone, mut waited) = (0, 0, 0);
+        for (k, (seed, depth)) in [(5, 1), (5, 2), (26, 3), (518, 3), (40, 3), (7, 1), (11, 2), (3, 2), (106, 1), (151, 1)].into_iter().enumerate() {
+            let f = Floor::generate(seed, depth, Options::default());
+            let r = f.rooms.iter().filter(|r| r.biome == [Biome::Timber, Biome::Stone][k % 2]).chain(&f.rooms).find(|r| f.tiles[f.idx(r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.)].open()).unwrap();
+            if r.biome == Biome::Timber { wood += 1; } else if r.biome == Biome::Stone { stone += 1; }
+            let eye = [r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.];
+            // From the middle of a room of that sort, and from where a run begins.
+            for (how, eye) in [Manner::Descend, Manner::Drain, Manner::Fade, Manner::Boot].into_iter().flat_map(|h| [(h, eye), (h, [f.start.0, f.start.1])]) {
+                let mut pages = crate::pages::Pages::default();
+                (pages.most, pages.walks) = (crate::pages::TALL, true);
+                pages.follow(&f, true);
+                let mut p = Pour { how, t: 0., seed: 0., sink: [0.; 4], block: 1, kept: true, waits: PATIENCE };
+                let mut n = 0;
+                while p.t <= how.hides() * how.long() {
+                    pages.fill(&f, eye, crate::paves(n > 0 && p.waits > 0., false));
+                    n += 1;
+                    if !p.on(0.1, pages.bare) { break; }
+                }
+                waited = waited.max(n);
+                for y in 0..f.h { for x in 0..f.w { if gem_core::nav::clear(&f, eye[0], eye[1], x as f32 + 0.5, y as f32 + 0.5, false) { for roof in [false, true] { assert!(pages.laid(roof, x, y), "{how:?} of {seed}/{depth}: {roof} {x} {y} from {eye:?} after {n} pictures"); } } } }
+            }
+        }
+        println!("{wood} of wood and {stone} of stone, {waited} pictures at the most");
+        assert!(wood > 1 && stone > 1);
+        // Whatever never comes is not waited for.
+        for how in [Manner::Descend, Manner::Drain, Manner::Fade, Manner::Boot] {
+            let mut p = Pour { how, t: 0., seed: 0., sink: [0.; 4], block: 1, kept: true, waits: PATIENCE };
+            let n = (0..100).take_while(|_| p.on(0.1, true)).count();
+            assert!(n as f32 * 0.1 >= PATIENCE && n as f32 * 0.1 <= PATIENCE + how.long() + 0.1, "{how:?} {n}");
+        }
+        // A run begun, gone on with and a stair down wait; a menu over a floor does not.
+        let at = |screen, floor: Option<u32>| Shown { screen, floor: floor.map(|p| (7, PlaceId(p as _))) };
+        assert!(comes(at(Screen::Title, None), at(Screen::Play, Some(1))) && comes(at(Screen::Floor, Some(2)), at(Screen::Play, Some(2))) && comes(at(Screen::Boot, None), at(Screen::Play, Some(1))));
+        assert!(!comes(at(Screen::Play, Some(1)), at(Screen::Pause, Some(1))) && !comes(at(Screen::Pause, Some(1)), at(Screen::Play, Some(1))) && !comes(at(Screen::Play, Some(1)), at(Screen::Floor, Some(2))));
+    }
     #[test]
     fn every_change_has_its_manner() {
         use Screen::*;
