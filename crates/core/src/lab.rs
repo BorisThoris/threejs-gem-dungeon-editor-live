@@ -207,6 +207,8 @@ impl World {
         let l = { let t = self.floor.add_thing(ThingKind::Lamp, at.0, at.1, 0); (t.on, t.t) = (true, roof); t.id };
         let c = { let t = self.floor.add_thing(ThingKind::Cleat, wall.0, wall.1, 0); t.n = l as i32; t.id };
         self.building.rests = crate::support::rests(&self.floor);
+        self.ropes_lay();
+        self.sim.dirty = true;
         (l, c)
     }
     /// It is gone, whatever did it.

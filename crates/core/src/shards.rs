@@ -524,6 +524,9 @@ impl World {
     /// Whether it is still what it was: any of its far end is joined to what it stands on or hangs by, and so can carry
     /// something, or keep it in. `sim.pose` has it as it stands.
     pub(crate) fn stands_up(&self, f: Figure, b: &Body) -> bool {
+        // A rope holds from end to end or not at all.
+        if crate::ropes::is_rope(f) { return crate::ropes::whole(f, b); }
+        if f == Figure::Cleat && !crate::ropes::whole(f, b) { return false; }
         // Bars are held at both ends: they are in the way for as long as anything reaches from the sill to the lintel.
         let both = crate::cages::hangs(f);
         let p = plan(f);

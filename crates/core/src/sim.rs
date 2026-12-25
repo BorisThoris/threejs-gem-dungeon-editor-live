@@ -302,6 +302,7 @@ impl World {
         self.flow_stills();
         self.ground_lay();
         self.cages_lay();
+        self.ropes_lay();
         self.machines_lay(off);
         self.warden_gone_gives();
         if depth > FLOORS {
@@ -791,6 +792,8 @@ impl World {
         if !stopped && !shove && self.trap_struck(damage, reach, arc.to_radians(), thrust) { (any, stopped) = (true, true); }
         // What grows over a wall is met before the wall is.
         if !shove && !stopped { if let Some((i, k, _)) = self.root_ahead(face, reach.min(crate::tuning::building::WALL_REACH), crate::tuning::roots::NEAR) { let cut = self.aimed(face, thrust); self.root_struck(i, k, damage, face, cut, lit); (any, stopped) = (true, true); } }
+        // And a rope over everybody's head, by whoever looks up at it.
+        if !shove && !stopped && hard && let Some((i, _)) = self.rope_ahead(face, reach, crate::tuning::ropes::BLADE) { let cut = self.aimed(face, thrust); self.chip(i, damage, face, cut); (any, stopped) = (true, true); }
         if !stopped && !shove && self.ground_hewn(damage, reach) { (any, stopped) = (true, true); }
         if !stopped && hard { any |= self.hew(damage, reach.min(WALL_REACH), thrust || fist); }
         if !shove { self.growth_cut(reach, arc.to_radians()); self.green_cut(reach, arc.to_radians()); }
@@ -855,6 +858,7 @@ impl World {
             let shard = self.shard_ahead(a, far);
             if let Some((k, d)) = shard { let h = (EYE_H - 0.1 + self.sim.pitch.tan() * d).clamp(0.05, 2.5); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.shard_cut(k, w.damage, a, cut); continue; }
             if mob.is_none() && thing.is_none() && let Some((i, k, d)) = self.root_ahead(a, far + 0.15, 0.04) { let h = (EYE_H - 0.1 + self.sim.pitch.tan() * d).clamp(0.05, 2.9); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.root_struck(i, k, w.damage, a, cut, false); continue; }
+            if mob.is_none() && thing.is_none() && let Some((i, _)) = self.rope_ahead(a, far / self.sim.pitch.cos(), crate::tuning::ropes::BALL) { let cut = self.aimed(a, true); self.chip(i, w.damage, a, cut); continue; }
             if mob.is_none() && thing.is_none() { self.trap_shot(w.damage, a, w.reach); self.ground_hewn(w.damage, w.reach); }
             if mob.is_none() && thing.is_none() { if let Some((fx, fy)) = self.floor_ahead(w.reach) { self.shatter(fx, fy, crate::tuning::heat::BALL_CRACKS); self.goods_shot(fx, fy, a); } }
             if ether && mob.is_some_and(|i| self.prism_drinks(&mobs[i])) { continue; }
@@ -1101,7 +1105,7 @@ impl World {
             Coffer => return self.coffer_line(t),
             Nest => if t.n > 0 { (format!("Take back {} stolen gem{}", t.n, if t.n > 1 { "s" } else { "" }), true) } else { return None },
             Rattle => ("Pick up the loose iron".into(), !full),
-            Wallbow | Sinker | Line | Lever | Spikes => (self.machine_line(t)?.into(), true),
+            Wallbow | Sinker | Line | Lever | Spikes | Cleat => (self.machine_line(t)?.into(), true),
             Dart if crate::traps::spare(t) => ("Take the wire out of it".into(), !full),
             Stairs if self.depth == 0 => ("Go down".into(), true),
             Stairs if t.n >= crate::ways::UP => ("Go up".into(), true),
@@ -1240,7 +1244,7 @@ impl World {
             Brazier | Forge | Cauldron if is_hearth(&t) && !is_kept_fire(&t) && !(t.kind == Forge && self.offers_edge(false).is_some()) => { self.floor.things[i].state = TENDED; self.emit(Ev::LampUp, x, y, 1.); }
             Font | Forge if self.hearth_lit(i) => {}
             Forge | Anvil => self.bind_edge(),
-            Wallbow | Sinker | Line | Lever | Spikes => self.machine_used(i),
+            Wallbow | Sinker | Line | Lever | Spikes | Cleat => self.machine_used(i),
             Dart => if self.unwire(i) { self.give(Item::Snare); self.say("The wire that drew it, and the spring. It will make a snare."); }
             Brazier => {
                 let lit = !t.on;
@@ -1559,6 +1563,7 @@ impl World {
                 Spikes | Flag | Dart | Line => self.trap_step(i),
                 Wallbow => self.bow_step(i),
                 Lever => self.lever_step(i),
+                Cleat => self.cleat_step(i),
                 Sluice => self.gate_step(i),
                 Bomb if t.on => {
                     let t = &mut self.floor.things[i];
@@ -1665,6 +1670,7 @@ impl World {
         self.shards_blown(x, y, BOMB_RADIUS);
         self.root_blown(x, y, BOMB_RADIUS);
         self.ground_blown(x, y, BOMB_RADIUS);
+        self.ropes_blown(x, y, BOMB_RADIUS);
         self.frame_shaken(x, y, frame::BLAST_FAR, frame::BLAST_SHAKES);
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];

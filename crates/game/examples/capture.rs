@@ -257,7 +257,7 @@ fn talkers(seed: u32) -> World {
 ///     secret SEED hollow|flame|Slip|ice|iron|crystal|gold|Statue|Pillar|Crate|Barrel|Charred|Bled|Disarmed|Eaten|Dug (on a real floor from here on, before the first of those) | odd SEED evening|mousehole|bakery|snore|cupboard|lake|kitchen|supper|queue|brittle|cloud|exchange|tabletop (the same with one of those, finished or not) | stand F S (F forward and S to the right of where one stands)
 ///     house N (the place above from here on, and the house there with N stuffs known)
 ///     crown SEED (the Crown Chamber from here on) | unhang Heart,ArmL,.. (what the Crown wears over that is shot off)
-///     open (the nearest gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y
+///     open (the nearest gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y | plate X Y (with a bow, or a lamp over it)
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     hem SEED DEPTH Moss Bone (on a real floor from here on, before the broadest border of those two that it has)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Load|Off | shot NAME
@@ -391,6 +391,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "lamp" if w.len() > 2 => { world.lab_lamp((n(1), n(2)), (n(3), n(4))); }
             "post" => { world.lab_rest(gem_core::map::ThingKind::Post, n(1), n(2)); }
             "boards" => { world.lab_rest(gem_core::map::ThingKind::Boards, n(1), n(2)); }
+            "plate" => { let i = world.floor.add_thing(gem_core::map::ThingKind::Dart, n(1), n(2), 0).id; assert!(world.machine_for(i), "no wall for that"); }
             "door" => { let b = [gem_core::map::Biome::Timber, gem_core::map::Biome::Stone, gem_core::map::Biome::Moss, gem_core::map::Biome::Cistern, gem_core::map::Biome::Ember, gem_core::map::Biome::Bone]; *world = gem_core::World::lab_door(n(1) as u32, *b.iter().find(|b| format!("{b:?}") == w[2]).expect("a biome")); s.game.view.yaw = world.player.face; }
             // An old hand, who has found out all there is.
             "learnt" => s.game.records.learnt = gem_core::learn::Learnt::everything(),

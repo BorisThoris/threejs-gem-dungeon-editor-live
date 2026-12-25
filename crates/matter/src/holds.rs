@@ -56,7 +56,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
                 m.put(BRASS, Shape::Cone(0.045, 0.075, 0.045), v(x, y, 0.05));
                 m.put(if m.lit { mat(FIRE).glow(1.) } else { mt(BLACK, 1.4) }, Shape::Rock(v(0.038, 0.038, 0.06), i as u32), v(x, y, 0.13));
             }
-            m.limb(mt(BONE, -1.3), v(0., 0., 0.50), v(0., 0., 1.60), 0.026, 0.026);
+            m.limb(mt(LINEN, -1.2), v(0., 0., 0.50), v(0., 0., 1.60), 0.026, 0.026);
         }
         // An oak post with an arm and a brace, and a lantern on a hook: iron at the corners, a hat on it, and glass between.
         Lamppost => {
@@ -77,13 +77,17 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             if f == HookLamp { crate::rig::lantern(m, v(0., 0.16, HOOK + 0.08), (0., 0.)); }
         }
         // Two horns of oak on an iron plate, the rope wound on them in a figure of eight and gone up the wall.
-        Cleat => {
-            let rope = |up: f32| mt(BONE, -1.1 + up);
+        Cleat | CleatBare => {
+            let rope = |up: f32| mt(LINEN, -1.1 + up);
             m.put(PLATE, block(0.10, 0.025, 0.20, 0.01), v(0., 0.02, 1.15)).put(mt(WOOD, 0.4), block(0.05, 0.06, 0.05, 0.01), v(0., 0.08, 1.15)).limb(mt(WOOD, 0.4), v(-0.05, 0.13, 0.95), v(0.05, 0.13, 1.35), 0.035, 0.035);
+            if f == CleatBare { return; }
             for i in 0..4 { let z = 1.03 + 0.08 * i as f32; m.limb(rope(0.3 * (i % 2) as f32), v(-0.11, 0.14, z - 0.04), v(0.11, 0.14, z + 0.04), 0.028, 0.028); }
             m.turn(rope(0.1), Shape::Ring(0.12, 0.028), v(0., 0.12, 0.86), roll(FRAC_PI_2));
             m.limb(rope(0.2), v(0.06, 0.12, 1.20), v(0.02, 0.05, 2.95), 0.024, 0.024);
         }
+        // Laid in three strands, that show as a slant along it.
+        Rope | RopeShort => { let half = if f == Rope { 0.5 } else { 0.24 }; m.limb(mt(LINEN, -0.9).pat(|p| if (p.1 * 9. + p.0 * 14.).fract().abs() < 0.4 { -0.8 } else { 0.2 }), v(0., -half, 0.), v(0., half, 0.), 0.026, 0.026); }
+        RopeUp => { m.limb(mt(LINEN, -0.9).pat(|p| if (p.2 * 9. + p.0 * 14.).fract().abs() < 0.4 { -0.8 } else { 0.2 }), v(0., 0., -0.5), v(0., 0., 0.5), 0.026, 0.026); }
         // Dressed below, as whoever stood under it knew it, and rough where nobody ever saw it.
         Slab => {
             let stone = mt(STONE, -0.2);

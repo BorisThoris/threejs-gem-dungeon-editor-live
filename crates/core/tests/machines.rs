@@ -209,18 +209,20 @@ fn two_plates_in_one_row_let_the_same_bow_go() {
 }
 /// Most plates on real floors get their bow. What cannot have one is not there.
 #[test]
-fn every_plate_on_a_floor_has_a_bow() {
-    let (mut with, mut without) = (0, 0);
+fn every_plate_on_a_floor_has_a_bow_or_a_lamp_over_it() {
+    let (mut with, mut without, mut lamps) = (0, 0, 0);
     for seed in 0..40 { for depth in 1..=3 {
         let w = World::lab_on(Floor::generate(seed * 7919 + 5, depth, Options::default()));
         for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Dart) {
             if t.gone { without += 1; continue; }
-            with += 1;
-            assert!(pulls_a_bow(&w, t.id), "seed {seed} depth {depth}");
+            match w.pull_ends(t.id).map(|e| w.floor.things[e].kind) {
+                Some(ThingKind::Cleat) => lamps += 1,
+                _ => { with += 1; assert!(pulls_a_bow(&w, t.id), "seed {seed} depth {depth}"); }
+            }
         }
     } }
-    println!("{with} with a bow, {without} without");
-    assert!(with > without * 2, "{with} and {without}");
+    println!("{with} with a bow, {lamps} under a lamp, {without} without");
+    assert!(with > without * 2 && lamps > 0, "{with}, {lamps} and {without}");
 }
 /// What a dart, a sword, a guard's pouch and a stone weigh beside what sets a plate off.
 #[test]

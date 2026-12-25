@@ -39,6 +39,7 @@ const WIND: &str = "Wind the weight up";
 const PULL: &str = "Pull the chain";
 const HAUL: &str = "Haul on the chain";
 const SHOVES: &str = "Shove the spikes down";
+const LETS_GO: &str = "Let the rope go";
 const DOWN: &str = "Pull the lever";
 const UP: &str = "Push the lever back";
 
@@ -111,12 +112,14 @@ impl World {
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             let was = (t.x, t.y);
-            if t.kind != ThingKind::Dart || t.gone || self.machine_for(i) { continue; }
+            if t.kind != ThingKind::Dart || t.gone || t.n > 1 { continue; }
+            if self.machine_for(i) { continue; }
             self.floor.things[i].gone = true;
-            let Some(to) = self.plate_moves(was) else { continue };
+            let Some(to) = self.plate_moves(was).or_else(|| self.lamp_near(was)) else { continue };
+            let room = self.floor.room_of(to.0, to.1).max(0) as usize;
             let t = &mut self.floor.things[i];
-            (t.x, t.y, t.gone) = (to.0, to.1, false);
-            self.machine_for(i);
+            (t.x, t.y, t.room) = (to.0, to.1, room);
+            self.floor.things[i].gone = !self.machine_for(i);
         }
         self.frames_lay();
         self.levers_lay();
@@ -137,10 +140,31 @@ impl World {
                 && !self.mobs.iter().any(|m| (m.x - p.0).hypot(m.y - p.1) < 0.8) && self.bow_stands(p.0, p.1).is_some()
         })
     }
+    /// The place under the nearest lamp on the floor, which a plate that no wall can shoot at goes to instead. There is bare floor all round it.
+    fn lamp_near(&self, (x, y): (f32, f32)) -> Option<(f32, f32)> {
+        let f = &self.floor;
+        let under = |p: &(f32, f32)| f.things.iter().any(|t| !t.gone && t.kind == ThingKind::Dart && (t.x, t.y) == *p);
+        f.things.iter().filter(|t| t.kind == ThingKind::Cleat).filter_map(|t| Some(&f.things[self.lamp_of(t.id)?])).map(|l| (l.x, l.y)).filter(|p| !under(p) && {
+            (p.0 - f.start.0).hypot(p.1 - f.start.1) > FROM_START && !self.mobs.iter().any(|m| (m.x - p.0).hypot(m.y - p.1) < 0.8)
+                && (-1..=1).all(|b| (-1..=1).all(|a| {
+                    let i = f.idx(p.0 + a as f32, p.1 + b as f32);
+                    f.tiles[i] == Tile::Floor && f.flags[i] & (SOLID | OPAQUE) == 0 && f.door_at[i] < 0 && !f.things.iter().any(|t| !t.gone && !is_hung(t.kind) && !matches!(t.kind, ThingKind::Lamp | ThingKind::Rope) && f.idx(t.x, t.y) == i)
+                }))
+        }).min_by(|a, b| (a.0 - x).hypot(a.1 - y).total_cmp(&(b.0 - x).hypot(b.1 - y)))
+    }
+    /// Chains a plate to the cleat of the lamp that hangs over it, if one does.
+    fn plate_under(&mut self, plate: usize) -> bool {
+        let (x, y) = { let t = &self.floor.things[plate]; (t.x, t.y) };
+        let over = |t: &Thing| self.lamp_of(t.id).is_some_and(|l| { let l = &self.floor.things[l]; (l.x - x).abs() < 0.5 && (l.y - y).abs() < 0.5 });
+        let Some(cleat) = self.floor.things.iter().find(|t| t.kind == ThingKind::Cleat && over(t)).map(|t| t.id) else { return false };
+        self.chain_to(plate, cleat)
+    }
     /// Builds the machine a plate is part of, in the wall at one end of its row, or joins it to the one that hangs there. Says whether there
     /// is a wall for it.
     pub fn machine_for(&mut self, plate: usize) -> bool {
         let (x, y, room) = { let t = &self.floor.things[plate]; (t.x, t.y, t.room) };
+        // One that lies under a lamp lets that down on whoever treads on it.
+        if self.plate_under(plate) { return true; }
         let Some(Stand { side, end, bow, chain }) = self.bow_stands(x, y) else { return false };
         let (o, face) = (SIDES[side], side as f32 * FRAC_PI_2);
         let (ox, oy) = (o.0 as f32, o.1 as f32);
@@ -348,7 +372,7 @@ impl World {
         let mut t = self.floor.things.get(i)?;
         for _ in 0..HOPS {
             match t.kind {
-                ThingKind::Wallbow | ThingKind::Sluice | ThingKind::Bars | ThingKind::Sinker => return (!t.gone).then_some(t.id),
+                ThingKind::Wallbow | ThingKind::Sluice | ThingKind::Bars | ThingKind::Sinker | ThingKind::Cleat => return (!t.gone).then_some(t.id),
                 // A pan has another count of what it is.
                 ThingKind::Scale if !t.gone => t = self.pulls(t)?,
                 ThingKind::Dart | ThingKind::Line | ThingKind::Lever | ThingKind::Spikes if !t.gone && t.state != DEAD => t = self.pulls(t)?,
@@ -382,6 +406,9 @@ impl World {
         if !me { self.sim.sprung.push(i); }
         self.emit(Ev::SpikesArm, x, y, 1.);
     }
+
+    /// The rope of a lamp goes when a plate pulls at its cleat.
+    pub(crate) fn cleat_step(&mut self, i: usize) { if !self.floor.things[i].on && self.latch_pulled(i).is_some() { self.rope_goes(i); } }
 
     // ------------------------------------------------------------ the bow
     fn sinker_of(&self, bow: usize) -> Option<usize> { self.floor.things.get(bow + 1).filter(|t| t.kind == ThingKind::Sinker && t.n == bow as i32 + 2 && !t.gone).map(|t| t.id) }
@@ -457,12 +484,13 @@ impl World {
             ThingKind::Wallbow if t.v < QUIVER && self.dart_at_hand(t).is_some_and(|d| d.is_none() || t.v == 0) => Some(LAY_IN),
             ThingKind::Wallbow if t.v > 0 => Some(TAKE_OUT),
             ThingKind::Sinker if t.t > 0. => Some(WIND),
+            ThingKind::Cleat if self.lamp_of(t.id).is_some() => Some(LETS_GO),
             ThingKind::Lever if self.has_arm(t.id) => Some(if t.state == 1 { UP } else { DOWN }),
             ThingKind::Spikes if t.n > 0 && t.state == 2 && !self.treads(t) => Some(SHOVES),
             // Somebody walks along it all the time: it is told of to who looks at it.
             ThingKind::Line if self.floor_ahead(crate::tuning::USE_REACH).is_some_and(|(x, y)| (x - t.x).abs() < 0.5 && (y - t.y).abs() < 0.3) => {
                 let end = &self.floor.things[self.pull_ends(t.id)?];
-                match end.kind { ThingKind::Bars => (end.v != crate::cages::HAULED && end.t < 1.).then_some(HAUL), ThingKind::Wallbow => (end.state == READY).then_some(PULL), _ => None }
+                match end.kind { ThingKind::Bars => (end.v != crate::cages::HAULED && end.t < 1.).then_some(HAUL), ThingKind::Wallbow => (end.state == READY).then_some(PULL), ThingKind::Cleat => self.lamp_of(end.id).map(|_| PULL), _ => None }
             }
             _ => None,
         }
@@ -484,6 +512,7 @@ impl World {
                 self.emit(Ev::BowDraws, t.x, t.y, 3.);
                 self.noise(t.x, t.y, noise::HIT, true);
             }
+            Some(LETS_GO) => self.rope_goes(i),
             Some(DOWN | UP) => {
                 self.floor.things[i].state = 1 - t.state.min(1);
                 self.emit(Ev::BowDraws, t.x, t.y, 4.);
@@ -497,6 +526,7 @@ impl World {
             }
             Some(PULL) => {
                 let Some(bow) = self.pull_ends(i) else { return };
+                if self.floor.things[bow].kind == ThingKind::Cleat { return self.rope_goes(bow); }
                 (self.floor.things[bow].state, self.floor.things[bow].n) = (SLIPS, 0);
                 self.emit(Ev::SpikesArm, t.x, t.y, 1.);
             }

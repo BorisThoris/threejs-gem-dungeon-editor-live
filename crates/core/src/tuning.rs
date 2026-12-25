@@ -3432,6 +3432,19 @@ pub mod routes {
     pub const TENORS: [[f32; 4]; 5] = [[3., -5., -2., -9.], [-3., 3., -2., -9.], [-3., -5., 3., -9.], [-3., -5., -2., 5.], [0., -2., 0., -9.]];
 }
 /// Parts of machines: see `crate::machines`.
+pub mod ropes {
+    /// How far under the roof a rope runs, and out from the wall where it comes down.
+    pub const UNDER_ROOF: f32 = 0.10;
+    pub const OUT: f32 = 0.05;
+    /// Half of the short length before the wall.
+    pub const SHORT: f32 = 0.24;
+    /// How far up the wall the rope on a cleat goes by itself, and from where on there is nothing else beside it.
+    pub const CLEAT_TOP: f32 = 2.95;
+    pub const OVER_CLEAT: f32 = 1.45;
+    /// How near a line of sight has to come to one: a blade is long, and a ball is not.
+    pub const BLADE: f32 = 0.35;
+    pub const BALL: f32 = 0.09;
+}
 pub mod machines {
     /// How often it is looked at what lies on a plate, in beats, and how long one takes to come up again.
     pub const LOOKS: u32 = 8;

@@ -157,3 +157,87 @@ fn fire_goes_from_room_to_room_and_says_so() {
     }
     assert!(told && through);
 }
+
+fn ropes(w: &World) -> Vec<usize> { w.floor.things.iter().filter(|t| t.kind == ThingKind::Rope && !t.gone).map(|t| t.id).collect() }
+
+#[test]
+fn a_rope_goes_all_the_way_from_the_lamp_to_its_cleat_and_a_cut_anywhere_brings_it_down() {
+    let n = { let mut w = bare(); w.lab_lamp((9.5, 7.5), (9.5, 2.02)); ropes(&w).len() };
+    assert!(n >= 5, "{n} lengths for five tiles");
+    for k in 0..n {
+        let mut w = bare();
+        let (lamp, cleat) = w.lab_lamp((9.5, 7.5), (9.5, 2.02));
+        let all = ropes(&w);
+        w.lab_break(all[k]);
+        wait(&mut w, 2.);
+        assert!(w.floor.things[lamp].gone, "cut at the {k}th length");
+        assert!(ropes(&w).is_empty() && !w.floor.things[cleat].gone && w.floor.things[cleat].on, "and no rope is left in the air, nor on the cleat");
+    }
+}
+
+#[test]
+fn whoever_looks_up_at_a_rope_can_cut_it_and_nobody_else_touches_it() {
+    for up in [true, false] {
+        let mut w = bare();
+        let (lamp, _) = w.lab_lamp((9.5, 7.5), (9.5, 2.02));
+        (w.player.x, w.player.y) = (9.5, 5.4);
+        for k in 0..400 { w.player.lives = 9; w.step(&Input { aim: Some(-std::f32::consts::FRAC_PI_2), pitch: if up { 1.2 } else { 0. }, attack: k % 40 == 0, ..Default::default() }); }
+        assert_eq!(w.floor.things[lamp].gone, up, "looking {}", if up { "up" } else { "ahead" });
+    }
+}
+
+#[test]
+fn a_hand_lets_the_rope_go_and_the_cleat_is_bare_from_then_on() {
+    let mut w = bare();
+    let (lamp, cleat) = w.lab_lamp((9.5, 7.5), (9.5, 2.02));
+    (w.player.x, w.player.y) = (9.5, 2.8);
+    let north = |use_| Input { aim: Some(-std::f32::consts::FRAC_PI_2), use_, ..Default::default() };
+    for _ in 0..5 { w.step(&north(false)); }
+    assert_eq!(w.prompt.as_ref().map(|p| p.text.to_string()).as_deref(), Some("Let the rope go"));
+    w.step(&north(true));
+    assert!(w.floor.things[cleat].on && !w.floor.things[lamp].gone, "it says so first");
+    for _ in 0..90 { w.step(&north(false)); }
+    assert!(w.floor.things[lamp].gone && !w.floor.things[cleat].gone);
+    assert!(w.prompt.as_ref().is_none_or(|p| p.text != "Let the rope go"), "there is none to let go");
+}
+
+#[test]
+fn a_plate_under_a_lamp_lets_it_down_on_whoever_treads_on_it_unless_its_chain_is_cut() {
+    for cut in [false, true] {
+        let mut w = bare();
+        let (lamp, cleat) = w.lab_lamp((9.5, 7.5), (9.5, 2.02));
+        let plate = w.floor.add_thing(ThingKind::Dart, 9.5, 7.5, 0).id;
+        assert!(w.machine_for(plate) && w.pull_ends(plate) == Some(cleat), "it is chained to what holds the lamp, and not to a bow");
+        assert!(!w.floor.things.iter().any(|t| t.kind == ThingKind::Wallbow));
+        if cut { let l = w.floor.things.iter().position(|t| t.kind == ThingKind::Line).unwrap(); w.floor.things[l].state = 3; }
+        wait(&mut w, 1.);
+        assert!(!w.floor.things[lamp].gone, "nobody is on it");
+        let id = w.lab_guard(9.5, 7.5, false);
+        let hp = w.mobs[0].hp;
+        for _ in 0..120 { keep(&mut w); wait(&mut w, 1. / 60.); }
+        assert_eq!(w.floor.things[lamp].gone, !cut);
+        if !cut { assert!(w.mobs.iter().find(|m| m.id == id).is_none_or(|m| m.hp < hp || m.mode == Mode::Dead)); }
+    }
+}
+
+#[test]
+fn on_real_floors_every_lamp_hangs_by_a_whole_rope_under_the_roof() {
+    let (mut lamps, mut plates) = (0, 0);
+    for s in 0..40 { for depth in 1..5 {
+        let mut w = World::new(seed(s), Delver::ALL[0]);
+        if depth > 1 { w.lab_goes(depth); }
+        let f = &w.floor;
+        for c in f.things.iter().filter(|t| t.kind == ThingKind::Cleat && !t.gone && !f.things[t.n as usize].gone) {
+            let l = &f.things[c.n as usize];
+            let along: Vec<&Thing> = f.things.iter().filter(|t| t.kind == ThingKind::Rope && t.n == l.id as i32 && t.v != 1).collect();
+            let far = (l.x - c.x).hypot(l.y - c.y);
+            assert!(!along.is_empty() && (along.len() as f32) + 0.1 >= far && along.iter().all(|r| f.tile(r.x, r.y).open()), "seed {s} depth {depth}: {} lengths for {far}", along.len());
+            for r in along { assert!(r.t + f.ground_at(r.x, r.y) < f.ceil_at(r.x, r.y).max(c.t + f.ground_at(c.x, c.y) + 3.), "seed {s} depth {depth}"); }
+            for t in f.things.iter().filter(|t| t.kind == ThingKind::Rope && t.n == l.id as i32) { assert!(w.building.rests.iter().any(|r| r.load == Load::Hangs(l.id) && r.on == On::Thing(t.id)), "seed {s} depth {depth}: nothing rests on it"); }
+            lamps += 1;
+        }
+        plates += f.things.iter().filter(|t| t.kind == ThingKind::Dart && !t.gone && w.pull_ends(t.id).is_some_and(|e| f.things[e].kind == ThingKind::Cleat)).count();
+    } }
+    println!("{lamps} lamps on 160 floors, {plates} of them over a plate");
+    assert!(lamps > 40 && plates > 0);
+}

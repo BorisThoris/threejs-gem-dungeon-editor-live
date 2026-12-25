@@ -88,6 +88,7 @@ pub mod damp;
 pub mod loads;
 pub mod roofs;
 pub mod roots;
+pub mod ropes;
 pub mod salvage;
 mod scrawl;
 pub mod satchel;

@@ -501,6 +501,10 @@ it and is wound up by hand. A frame that is up stays up, and does nothing more t
 down. Cut its chain, or let the weight run out, and it is something to walk over. Where no wall can bear a weight there is a spring under
 the frame, as there is under one that is set down by itself.
 
+**A lamp hangs by a rope** (`ropes.rs`) that goes from its hook along under the roof to a wall and down to a cleat, tile by tile, and is
+drawn where it is. Whoever looks up can cut it wherever he stands, fire and a blast part it, and a hand lets it go at the cleat: down comes
+the lamp on whatever is under it. A plate under a lamp is chained to that cleat, and does the same for whoever treads on it.
+
 **Beams bear.** A joist, beam or rib that is burnt, hewn or laden through breaks, and only the slabs it bore come down, after the usual warning. A pick aimed up meets the joist before the slab. (`core/src/beams.rs`)
 
 **Floors and roofs are laid, not painted.** In rooms and passages of stone every flag, slab, rib, joist and boss is a stone or a beam of its own (`core/paving.rs`, `beams.rs`): its size, how deep it was sunk, how much of it

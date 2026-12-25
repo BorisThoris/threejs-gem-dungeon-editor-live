@@ -34,8 +34,8 @@ pub fn stuff(t: &Thing) -> Stuff { OF[t.n.rem_euclid(3) as usize].0 }
 pub fn made(t: &Thing) -> Figure { OF[t.n.rem_euclid(3) as usize].1 }
 /// They stand in slots in the wall and do not come down when their feet are gone.
 pub fn hangs(f: Figure) -> bool { OF.iter().any(|o| o.1 == f) }
-/// How far off the ground a thing is held: only bars are.
-pub fn lift(t: &Thing) -> f32 { if t.kind == ThingKind::Bars { t.t * HIGH } else { 0. } }
+/// How far off the ground a thing is held: only bars and ropes are.
+pub fn lift(t: &Thing) -> f32 { match t.kind { ThingKind::Bars => t.t * HIGH, ThingKind::Rope => t.t, _ => 0. } }
 /// Whether fire takes to a thing. Of most it is enough to know what they are.
 pub fn burns(t: &Thing) -> bool { flammable(t.kind) || t.kind == ThingKind::Bars && stuff(t).row().tinder > 0. }
 /// Where a point is from bars: how far out in front of them, and how far to the side.
