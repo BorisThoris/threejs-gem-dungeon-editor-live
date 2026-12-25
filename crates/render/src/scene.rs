@@ -574,8 +574,8 @@ impl Scene {
             Puzzle::None => return,
         };
         self.lay(atlas.rect(Sprite::Glyph, a, 0, 0), t.x, t.y, g + if t.on { 0. } else { 0.05 }, Look { glow, ..PLAINLY });
-        // The ether in it lights the room like a small lamp.
-        if lit { self.glow(s, [t.x, t.y, g + RUNE_UP], RUNE_FAR, gem_matter::light::hue(gem_core::flakes::colour(gem_matter::Stuff::Ether)).map(|c| c * RUNE), 0.1); }
+        // The ether in it lights the room like a small lamp, in the colour of a glim's.
+        if lit { self.glow(s, [t.x, t.y, g + RUNE_UP], RUNE_FAR, light::shown(Figure::Glim).map(|c| c * RUNE), 0.1); }
     }
 
     /// Doors on their way up or down, and cracked walls. A door that rests stands with its room.

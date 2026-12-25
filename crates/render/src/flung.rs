@@ -116,7 +116,7 @@ mod tests {
         assert!(far > r && bright[0] > c[0] && c[0] > c[1] && c[1] > c[2], "{c:?} {bright:?}");
         assert!(of(Stuff::Ash, 24, How::Glowing).unwrap().0 > r * 1.5, "a shot lights more than a knock on iron");
         let ether = of(Stuff::Ether, 24, How::Glowing).unwrap().1;
-        assert!(ether[2] > ether[0], "a shot out of the purse is not of fire: {ether:?}");
+        assert!(ether[2] / ether[0] > c[2] / c[0] * 2., "a shot out of the purse is not of fire: {ether:?}");
     }
     /// Back towards whoever struck, not into the wall.
     #[test]
