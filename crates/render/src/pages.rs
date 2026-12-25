@@ -391,8 +391,8 @@ mod tests {
     /// The page has room for every floor, and no picture waits long for a room.
     #[test]
     fn every_floor_has_room_on_the_page() {
-        let (mut most, mut low) = (0, 0);
-        for (seed, depth) in [(518, 3), (26, 3), (7, 1), (11, 2), (40, 3), (3, 2)].into_iter().chain((0..60).map(|k| (100 + k, k % 3 + 1))) {
+        let (mut most, mut low, mut of) = (0, 0, 0);
+        for (seed, depth) in [(518, 3), (26, 3), (7, 1), (11, 2), (40, 3), (3, 2)].into_iter().chain(gem_asked::seeds(60).map(|k| (100 + k, k % 3 + 1))) {
             let f = Floor::generate(seed, depth, Options::default());
             let mut p = Pages { most: TALL, ..Default::default() };
             let from = std::time::Instant::now();
@@ -402,8 +402,8 @@ mod tests {
             loop { let from = std::time::Instant::now(); let done = p.fill(&f, [f.w as f32 / 2., f.h as f32 / 2.], 64); n += 1; longest = from.elapsed().as_secs_f32().max(longest); if done { break; } }
             println!("floor {depth} of {seed}: {} rows, {} things hang, {:.1} ms to settle, {n} pictures, the longest {:.1} ms", p.rows(), p.hangs.len(), laid.as_secs_f32() * 1000., longest * 1000.);
             assert!(!p.full);
-            (most, low) = (most.max(p.rows()), low + (p.rows() <= MOST) as i32);
+            (most, low, of) = (most.max(p.rows()), low + (p.rows() <= MOST) as i32, of + 1);
         }
-        println!("{most} of {TALL} rows at the most, and {low} of 66 floors fit on {MOST}");
+        println!("{most} of {TALL} rows at the most, and {low} of {of} floors fit on {MOST}");
     }
 }
