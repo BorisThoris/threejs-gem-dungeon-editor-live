@@ -67,7 +67,8 @@ fn manner(a: Shown, b: Shown, calm: bool) -> Option<Manner> {
 pub struct Now<'a> {
     pub world: Option<&'a World>, pub cam: &'a Camera, pub level: &'a Level, /// The lantern's flame, in picture pixels.
     pub flame: Option<(f32, f32)>, pub ui: &'a UiFrame, /// Picture pixels to an interface pixel.
-    pub ui_scale: f32, pub calm: bool, /// A machine that would rather move blocks of four.
+    pub ui_scale: f32, /// Pixels of the picture to one of the game's.
+    pub fine: u32, pub calm: bool, /// A machine that would rather move blocks of four.
     pub weak: bool, /// Where a charge is running through the wet.
     pub struck: &'a [(f32, f32)], /// What came out of the walls just now.
     pub broke: &'a [crate::broke::Bit], pub dt: f32,
@@ -416,12 +417,14 @@ impl Ether {
         self.fly(now.broke);
         // Long before a clock in 32 bits grows coarse.
         if self.clock > 9000. { self.clock = 0.; self.ball.at = -9.; self.world.clear(); self.glass.clear(); }
+        // What was shown cannot be poured into a picture of another size.
+        let other = self.vats.as_ref().is_some_and(|v| v.size != targets.size);
         if self.vats.as_ref().is_none_or(|v| (v.size, v.div) != (targets.size, targets.div)) { self.vats = Some(self.vats(gpu, targets)); self.pour = None; }
 
         let shown = Shown { screen: now.ui.screen, floor: now.world.map(|w| (w.seed, w.floor.place)) };
         if shown.floor != self.was.floor { self.world.clear(); self.glass.clear(); }
         if let Some(how) = manner(self.was, shown, now.calm) {
-            self.begin(how, targets.size, now);
+            if !other { self.begin(how, targets.size, now); }
             // A fade is heard as what it stands in for.
             self.begun = Some((manner(self.was, shown, false).unwrap_or(how).kind(), how.long()));
         }
@@ -449,7 +452,7 @@ impl Ether {
         let ([a, b], [c, d]) = match how { Manner::Descend => (lamp, lamp), Manner::Drain => ([x * 0.5, y * 0.58], [x * 0.5, y * 0.58]), Manner::Condense => (focus, focus), _ => ([x * 0.5, y * 0.52], mid) };
         let seed = (self.unit() * 97.).floor();
         // A pixel at a time where that is no trouble, four where it would be.
-        self.pour = Some(Pour { how, t: 0., seed, sink: [a, b, c, d], block: if now.weak || w * h > 320_000 { 2 } else { 1 }, kept: how == Manner::Boot });
+        self.pour = Some(Pour { how, t: 0., seed, sink: [a, b, c, d], block: now.fine * if now.weak || w * h > 320_000 * now.fine * now.fine { 2 } else { 1 }, kept: how == Manner::Boot });
     }
     fn advance(&mut self, gpu: &Gpu, (w, h): (u32, u32), now: &Now) {
         let Some(p) = &mut self.pour else { return };
@@ -459,7 +462,7 @@ impl Ether {
         // The flame swings with the hand that holds it.
         if let (Manner::Descend, Some(f)) = (p.how, now.flame) { let k = 1. - (-now.dt * 12.).exp(); let f = wick(f, w as f32, h as f32); for (at, to) in p.sink.iter_mut().zip([f[0], f[1], f[0], f[1]]) { *at += (to - *at) * k; } }
         let shuffle = match p.how { Manner::Descend | Manner::Drain => 0.05, Manner::Bleed | Manner::Rise => 0.03, _ => 0. };
-        let data = PourData { size: [w as f32, h as f32, p.block as f32, w.div_ceil(p.block) as f32], when: [p.t.min(long), long, p.how as u8 as f32, p.seed], sink: p.sink, much: [p.how.full() as u8 as f32, shuffle, 0., 0.] };
+        let data = PourData { size: [w as f32, h as f32, p.block as f32, w.div_ceil(p.block) as f32], when: [p.t.min(long), long, p.how as u8 as f32, p.seed], sink: p.sink, much: [p.how.full() as u8 as f32, shuffle, now.fine as f32, 0.] };
         gpu.queue.write_buffer(&self.pour_data, 0, bytemuck::bytes_of(&data));
     }
 

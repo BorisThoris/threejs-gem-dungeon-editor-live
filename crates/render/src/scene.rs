@@ -121,6 +121,7 @@ impl Scene {
             self.prints(s, w);
             m.free(&w.grains, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
         }
+        m.free(&s.level.heaps.bits, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
         self.furniture(s, atlas, m);
         self.standing(s, m);
         self.doors(s, atlas, m);
@@ -140,7 +141,7 @@ impl Scene {
             // Hidden entirely while it is waiting somewhere else.
             if m.gone || m.mode == Mode::Away && matches!(m.kind, MobKind::Harrier | MobKind::Cutpurse) { continue; }
             let (x, y) = (m.px + (m.x - m.px) * s.alpha, m.py + (m.y - m.py) * s.alpha);
-            let g = if w.floor.tall { m.pz + (m.z - m.pz) * s.alpha + s.level.drifted(x, y) } else { s.level.ground_at(x, y) };
+            let g = if w.floor.tall { m.pz + (m.z - m.pz) * s.alpha + s.level.drifted(&w.floor, x, y) } else { s.level.ground_at(x, y) };
             let far = (x - s.cam.eye[0]).hypot(y - s.cam.eye[1]);
             if m.kind == MobKind::Sentry && far < 26. {
                 let hot = m.mode != Mode::Idle;
@@ -218,7 +219,7 @@ impl Scene {
             w.lost_parts(l, s.alpha, &mut self.parts);
             // A sword in the air throws a shadow and one that lies does not; a pillar throws one either way. `cast` goes by how high it stands.
             if close { self.near.note(id, l.figure, &l.body, &self.parts, g, true); }
-            if seen { out.body(id, l.figure, &l.body, g, 0., 0., |parts, _| parts.clone_from(&self.parts)); if gem_matter::tree::is(l.figure) { out.leafs(w.leaf_by(l.figure, l.at.0, l.at.1)); } }
+            if seen { out.body(id, l.figure, &l.body, g, 0., 0., |parts, _| parts.clone_from(&self.parts)); out.bears(w.snow_loose(l.id)); if gem_matter::tree::is(l.figure) { out.leafs(w.leaf_by(l.figure, l.at.0, l.at.1)); } }
             if l.goods().is_some() { self.glints(s, l.figure, l.at, l.shard.as_ref().map_or(gem_matter::R::ID, |q| q.turn), g); }
         }
     }
