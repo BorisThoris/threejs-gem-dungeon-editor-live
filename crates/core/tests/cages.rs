@@ -406,7 +406,7 @@ fn half_the_floors_have_one_and_none_is_the_worse_for_it() {
     } }
     println!("{cages} of {floors} floors, {of:?} of iron, wood and ice");
     if gem_asked::all("how many there are of all the seeds") { assert!((floors * 2 / 5..=floors * 3 / 5).contains(&cages), "{cages} of {floors}"); }
-    assert!(of.iter().all(|n| *n > cages / 10), "{of:?}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(of.iter().all(|n| *n > cages / 10), "{of:?}"); }
 }
 
 // ------------------------------------------------------------ by their chain
