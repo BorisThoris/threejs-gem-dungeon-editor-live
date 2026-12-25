@@ -41,6 +41,25 @@ fn a_blow_goes_in_where_it_is_aimed() {
     let (high, low) = (height(0.), height(-0.55));
     assert!(high > low + 0.3, "{high} and {low}");
 }
+/// The edge as it is drawn when it sticks lies over the wound, and not beside it.
+#[test]
+fn the_edge_is_where_the_wound_is() {
+    for clad in [false, true] { for (far, pitch) in [(1., -0.12), (1.3, -0.15), (1.3, -0.5)] {
+        let mut w = before(far, 0., guard(clad));
+        strikes(&mut w, pitch, |w| w.events.iter().any(|e| e.kind == Ev::Hit));
+        let (p, info) = (&w.player, w.player.holds());
+        let u = if p.act_t < info.windup { p.act_t / info.windup * 3. / 7. } else { 3. / 7. + (p.act_t - info.windup) / info.recovery * 4. / 7. };
+        let (at, turn) = gem_matter::hands::grip(gem_matter::Figure::ArmSword, gem_matter::Act::Attack, u);
+        let on = |v: V| (v.1 / v.0 * tuning::contact::SEEN, v.2 / v.0 * tuning::contact::SEEN);
+        let edge: Vec<(f32, f32)> = (2..=9).map(|k| on(at + turn.go(V(0., 0., k as f32 * 0.1)))).collect();
+        let ((s, c), (up, flat)) = ((p.face + p.swing.lean.0).sin_cos(), (pitch + p.swing.lean.1).sin_cos());
+        let eye = V(p.x, p.y, tuning::EYE_H - 0.1);
+        let seen = |v: V| { let d = v - eye; let x = d.dot(V(c * flat, s * flat, up)); (d.dot(V(-s, c, 0.)) / x, d.dot(V(-c * up, -s * up, flat)) / x) };
+        let near = gone(&w.mobs[0]).iter().map(|v| { let q = seen(*v); edge.iter().map(|e| (e.0 - q.0).hypot(e.1 - q.1)).fold(f32::MAX, f32::min) }).fold(f32::MAX, f32::min);
+        println!("clad {clad}, {far} off at {pitch}: {near:.3} from the edge, at {u:.3}");
+        assert!(near < 0.08, "clad {clad}, {far} off at {pitch}: the nearest place that went is {near} from the edge");
+    } }
+}
 #[test]
 fn whoever_is_struck_stops_with_the_blade_and_nothing_else_does() {
     let mut w = before(1.3, 0., guard(false));

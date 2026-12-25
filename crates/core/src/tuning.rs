@@ -3517,10 +3517,13 @@ pub mod layers {
 pub mod contact {
     /// Moments the swing is looked at in, and how much of a weapon's length its end is.
     pub const STEPS: usize = 24; pub const END: f32 = 0.16;
+    /// How much larger than it is made an arm is seen, at 90 degrees across: `Fit` in the renderer. The rules ask no window, or two players would
+    /// not have the same blow.
+    pub const SEEN: f32 = 1.34375;
     /// Where the blade begins over the hand; how far off the hand is, and how much further than its length a blow reaches because the arm goes along.
     pub const GUARD: f32 = 0.16; pub const ARM: f32 = 0.4; pub const GIVES: f32 = 0.35;
-    /// How deep what is met first is, and how much a blow goes ahead for each tile across.
-    pub const SKIN: f32 = 0.06; pub const INTO: f32 = 0.55;
+    /// How much a blow goes ahead for each tile across.
+    pub const INTO: f32 = 0.55;
     /// How soon a gash runs out along the way of the blade, into the body, and to its sides, each for itself.
     pub const LONG: f32 = 0.35; pub const DEEP: f32 = 2.6; pub const THIN: f32 = 3.;
     /// How much of what a blow takes off by its harm goes out of a gash.
@@ -3529,7 +3532,7 @@ pub mod contact {
     pub const BOUNCES: f32 = 0.35;
     /// How far under where one looks the blade goes through; how much of whoever is struck is too low, and too high, to be aimed at; how wide they
     /// are; and how far up or down an arm goes out of its way, in radians.
-    pub const UNDER: f32 = 0.12; pub const SHINS: f32 = 0.3; pub const CROWN: f32 = 0.14; pub const WIDE: f32 = 0.16; pub const LEANS: f32 = 1.1;
+    pub const UNDER: f32 = 0.16; pub const SHINS: f32 = 0.3; pub const CROWN: f32 = 0.14; pub const WIDE: f32 = 0.16; pub const LEANS: f32 = 1.1;
     /// Where else a hand tries if there is nothing left of somebody where it aims, so far up, in radians.
     pub const ASTRAY: [f32; 5] = [0., -0.18, 0.14, -0.36, 0.28];
     /// For how long a blow sticks in what it met, the lightest and the hardest, in seconds.

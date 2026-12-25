@@ -49,7 +49,7 @@ fn path(f: Figure) -> &'static [Line; STEPS + 1] {
         let end = end.0 * (1. / Alike::larger(end.1, 1.));
         std::array::from_fn(|k| {
             let (at, turn) = gem_matter::hands::grip(f, Act::Attack, FROM + (TO - FROM) * k as f32 / STEPS as f32);
-            let on = |v: V| (v.1 / v.0.larger(0.1), v.2 / v.0.larger(0.1));
+            let on = |v: V| (v.1 / v.0.larger(0.1) * SEEN, v.2 / v.0.larger(0.1) * SEEN);
             Line { hand: on(at + turn.go(V(0., 0., GUARD))), tip: on(at + turn.go(end)) }
         })
     })
@@ -117,24 +117,26 @@ impl World {
         // An arm in its way does not take a blow that is meant for the rest: it goes through that as well.
         let met = [false, true].into_iter().find_map(|limbs| (a..b).find_map(|k| {
             let (l, n) = (&line[k], &line[k + 1]);
-            let (mut sum, mut many, mut first) = (V::default(), 0., f32::MAX);
+            let mut first: Option<(V, f32)> = None;
             for (v, _) in spots.iter().filter(|v| v.1 == limbs) {
                 let Some((p, d)) = seen(v) else { continue };
                 if off(l, p) * off(n, p) > 0. { continue; }
                 let on = along(n, p);
                 if !(0. ..=1.).contains(&on) || d > long(on) { continue; }
-                // Of what it goes over in that moment, the nearest is met.
-                if d < first - SKIN { (sum, many, first) = (*v, 1., d); } else if d < first + SKIN { (sum, many, first) = (sum + *v, many + 1., first.smaller(d)); }
+                // Of what it goes over in that moment, the nearest is met: one place, for between a helmet and a shoulder there is only the throat.
+                if first.is_none_or(|f| d < f.1) { first = Some((*v, d)); }
             }
-            if many == 0. { return None; }
-            let at = sum * (1. / many);
+            let at = first?.0;
             let on = along(n, seen(&at)?.0).clamp(0., 1.);
+            // When it is over that place, and not the middle of that moment: it is at its fastest there.
+            let (was, is) = (off(l, seen(&at)?.0), off(n, seen(&at)?.0));
+            let part = if was * is < 0. { was / (was - is) } else { 1. };
             let place = |l: &Line| (l.hand.0 + (l.tip.0 - l.hand.0) * on, l.hand.1 + (l.tip.1 - l.hand.1) * on);
             let (p, q) = (place(l), place(n));
             let way = e.right * (q.0 - p.0) + e.up * (q.1 - p.1);
             // It goes into it as well as across: the arm is thrown forward.
             let way = (way * (1. / way.len().larger(1e-4)) + e.ahead * INTO).norm();
-            Some(Touch { at, way, far: long(1.), stopped: 0., when: FROM + (TO - FROM) * (k as f32 + 0.5) / STEPS as f32 })
+            Some(Touch { at, way, far: long(1.), stopped: 0., when: FROM + (TO - FROM) * (k as f32 + part) / STEPS as f32 })
         }));
         self.sim.spots = spots;
         met
