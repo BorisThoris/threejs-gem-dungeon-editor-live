@@ -5,7 +5,7 @@
 //!
 //! Where everything lies is settled at once (`follow`), and what is there a room at a time, the nearest first (`fill`).
 
-use gem_core::map::Floor;
+use gem_core::map::{Biome, Floor};
 use gem_core::paving::{Cut, Grain, TILE};
 use gem_core::tuning::paving::JOINT;
 use gem_matter::{GRAIN, Stuff};
@@ -79,9 +79,9 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
     pub sides: [Vec<[u8; 4]>; 2], /// What the card does not have yet, and all there is.
     pub fresh: Vec<Part>, pub all: Vec<Part> }
 
-fn of(g: &Grain) -> Lies {
+fn of(g: &Grain, roof: bool) -> Lies {
     let high = g.high as f32 / 4.;
-    match g.of { Some((_, s)) => Lies { of: match s { Stuff::Wood => Of::Oak, Stuff::Earth => Of::Earth, _ => Of::Stone }, high, tone: g.tone as f32 / 4. }, None => Lies { of: Of::Mortar, high, tone: -0.6 } }
+    match g.of { Some((_, s)) => Lies { of: match s { Stuff::Wood if roof => Of::Oak, Stuff::Wood => Of::Wood, Stuff::Iron => Of::Iron, Stuff::Earth => Of::Earth, _ => Of::Stone }, high, tone: g.tone as f32 / 4. }, None => Lies { of: Of::Mortar, high, tone: -0.6 } }
 }
 
 impl Pages {
@@ -230,13 +230,13 @@ impl Pages {
         let (w, h) = (block.size.0 * N, block.size.1 * N);
         let wide = w + 2 * ROUND;
         // Where nobody laid any it is as deep as a joint, for the smaller copies take in what is beside them.
-        let none = of(&Grain { high: -JOINT as i8, tone: 0, of: None });
+        let none = of(&Grain { high: -JOINT as i8, tone: 0, of: None }, roof);
         let (mut all, mut high) = (vec![none; w * h], vec![NONE; wide * (h + 2 * ROUND)]);
         for (x, y) in tiles {
             let (a, b) = (x - block.from.0, y - block.from.1);
             if a < 0 || b < 0 || a as usize >= block.size.0 || b as usize >= block.size.1 { continue; }
             for (k, g) in lay.seen(*x, *y).iter().enumerate() {
-                let (u, v, g) = (a as usize * N + k % N, b as usize * N + k / N, of(g));
+                let (u, v, g) = (a as usize * N + k % N, b as usize * N + k / N, of(g, roof));
                 all[v * w + u] = g;
                 high[(v + ROUND) * wide + u + ROUND] = g.high;
             }
@@ -286,7 +286,7 @@ impl Pages {
 /// Every room, and every piece of passage whose tiles lie side by side and go one way; the tiles of each row by row.
 fn areas(f: &Floor) -> Vec<(Area, Vec<(i32, i32)>)> {
     let mut rooms: BTreeMap<Area, Vec<(i32, i32)>> = BTreeMap::new();
-    let way: Vec<Option<bool>> = (0..f.tiles.len()).map(|i| f.goes_down(i as i32 % f.w, i as i32 / f.w)).collect();
+    let way: Vec<Option<(bool, Biome)>> = (0..f.tiles.len()).map(|i| f.passage(i as i32 % f.w, i as i32 / f.w)).collect();
     let mut had = vec![false; f.tiles.len()];
     for i in 0..f.tiles.len() {
         let t = (i as i32 % f.w, i as i32 / f.w);

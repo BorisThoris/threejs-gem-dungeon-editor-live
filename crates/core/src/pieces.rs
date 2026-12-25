@@ -10,6 +10,7 @@ use crate::bond::{self, Is, Meet, Stone, TILE, Yard, by_tile, dice, stands_out, 
 use crate::map::{Floor, is_hung};
 use crate::paving::{Cut, Lay, Still};
 use crate::tuning::bond::{WAYS, Way};
+use crate::tuning::paving::BOARD;
 use gem_matter::{GRAIN, Stuff};
 
 pub use crate::bond::axis as along;
@@ -120,7 +121,8 @@ impl<'a> Paver<'a> {
         // Where a flag has crumbled there is only the ground.
         beds.into_iter().filter(|b| b.still != Still::Gone).map(|b| {
             // What bears hangs under the slabs, and they lie on it.
-            let (lo, hi) = if !roof || b.cut != Cut::Flat { (-b.thick, 0) } else { (0, b.thick) };
+            // Boards lie on their bearers.
+            let (lo, hi) = if !roof && b.beam { (-BOARD - b.thick, -BOARD) } else if !roof || b.cut != Cut::Flat { (-b.thick, 0) } else { (0, b.thick) };
             Paved { from: [b.from[0], b.from[1], lo], to: [b.to[0], b.to[1], hi], level, up: if b.cut == Cut::Flat { b.up } else { 0 }, of: b.of, id: Id((b.id as u64) << 24 | (if roof { OVER } else { FLAG } as u64) << 20) }
         }).collect()
     }

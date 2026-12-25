@@ -2,6 +2,7 @@
 use gem_core::map::*;
 use gem_core::paving::*;
 use gem_core::tuning::paving::*;
+use gem_matter::Stuff;
 use std::collections::BTreeMap;
 
 /// Every tile that was laid, on some floors, with what lies there.
@@ -50,7 +51,7 @@ fn whichever_tile_is_asked_a_stone_is_the_same() {
 #[test]
 fn flags_are_of_unlike_sizes_and_none_is_a_sliver() {
     let (mut sizes, mut n, mut across) = (BTreeMap::new(), 0, 0);
-    each(false, |f, x, y, all| for b in all {
+    each(false, |f, x, y, all| for b in all.into_iter().filter(|b| !b.beam) {
         // Each once, by the tile it begins in.
         if (b.from[0].div_euclid(TILE), b.from[1].div_euclid(TILE)) != (x, y) { continue; }
         let (w, h) = (b.to[0] - b.from[0], b.to[1] - b.from[1]);
@@ -84,6 +85,7 @@ fn a_floor_is_worn_where_ways_lead_and_never_by_much() {
 fn thin_flags_crack_and_a_few_are_gone() {
     let (mut n, mut cracked, mut gone) = (0, 0, 0);
     each(false, |_, x, y, all| for b in all {
+        if b.of == Stuff::Wood { continue; }
         if (b.from[0].div_euclid(TILE), b.from[1].div_euclid(TILE)) != (x, y) { continue; }
         n += 1;
         match b.still { Still::Whole => {} Still::Cracked => cracked += 1, Still::Gone => gone += 1 }
@@ -216,4 +218,30 @@ fn every_step_of_a_flight_is_a_few_long_stones() {
         }
         assert!((n as usize * 2..=n as usize * 4).contains(&stones.len()), "{up} {n}: {}", stones.len());
     } }
+}
+/// What a carpenter does: every board ends on a bearer or at a wall, none beside the end of another, and is nailed there.
+#[test]
+fn boards_end_on_bearers_and_never_side_by_side() {
+    let (mut boards, mut beside, mut nails, mut still) = (0, 0, 0, [0; 3]);
+    each(false, |f, x, y, all| {
+        let own: Vec<&Bed> = all.iter().filter(|b| b.of == Stuff::Wood && !b.beam).collect();
+        if own.is_empty() || f.steps_in((y * f.w + x) as usize).is_some() { return; }
+        for b in &own {
+            let (k, i) = (b.along as usize, 1 - b.along as usize);
+            assert!(b.from[k] % TILE == 0 && b.to[k] % TILE == 0, "{b:?}");
+            if [b.from[0].div_euclid(TILE), b.from[1].div_euclid(TILE)] != [x, y] { continue; }
+            boards += 1;
+            still[b.still as usize] += 1;
+            // Where two end together a wall or a step is there, and a bearer does not go on.
+            for o in own.iter().filter(|o| o.from[i] == b.to[i] && o.from[k] == b.from[k]) {
+                let mut t = [x, y];
+                t[k] -= 1;
+                beside += (f.flags(t[0], t[1]).iter().any(|c| c.of == Stuff::Wood && !c.beam && c.to[k] == b.from[k] && c.from[i] < o.to[i] && c.to[i] > b.from[i]) && all.iter().any(|c| c.beam && c.from[k] < b.from[k])) as i32;
+            }
+        }
+        nails += f.flags_seen(x, y).iter().filter(|g| g.of.is_some_and(|o| o.1 == Stuff::Iron)).count();
+    });
+    println!("{boards} boards, {nails} nails to be seen, {beside} end side by side; whole, split and trodden through: {still:?}");
+    assert!(boards > 3000 && nails > boards * 3 && beside == 0);
+    assert!(still[1] * 100 / boards < 20 && still[1] > 0 && still[2] > 0 && still[2] * 100 / boards < 3);
 }

@@ -99,6 +99,9 @@ impl Page {
 /// Whether a way of building is shown as it is laid here, or its face is still a picture. One by one they come over, when they are as handsome.
 pub fn laid(look: usize) -> bool { look == 1 }
 
+/// The same of what is underfoot and overhead, wherever that is not told of piece by piece: on a deck, or on what is left of a wall.
+pub fn laid_flat(look: usize) -> bool { look <= 1 }
+
 /// The wall of a look, so far in. The first who asks has it made.
 pub fn page(look: usize, deep: Deep) -> &'static Page { leaf(Side::Wall, look, deep) }
 /// The same of any side.

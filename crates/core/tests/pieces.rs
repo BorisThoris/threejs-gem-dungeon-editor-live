@@ -242,3 +242,25 @@ fn floors_and_roofs_are_pieces_too() {
     println!("{flags} flags and {over} pieces overhead, {joints} joints, in {tiles} tiles; {:.0} microseconds a tile", took * 1e6 / tiles as f64);
     assert!(flags > 100 && over > 100);
 }
+/// One brick is on the shelf, and a wall is of as many as it has beds: each is of its own measures, none has exactly those, and none comes out of its bed or
+/// leaves a wider joint than whoever laid the wall allows.
+#[test]
+fn every_brick_of_a_wall_is_one_of_its_own() {
+    use gem_core::tuning::bond::{BACK, WAYS};
+    use gem_matter::blocks::{PART, Sort};
+    let w = World::lab_walls(5, Biome::Cistern, 2);
+    let all = w.floor.stands_in([0., 0., -1.], [w.floor.w as f32, w.floor.h as f32, 6.], false);
+    let part = |v: f32| (v / gem_matter::GRAIN * PART as f32).round() as i32;
+    let (mut seen, mut n) = (std::collections::HashSet::new(), 0);
+    for p in all.pieces.iter().filter(|p| p.kind == Kind::Laid && p.of == gem_matter::Stuff::Brick) {
+        let bed = [0, 1, 2].map(|k| part(p.to[k] - p.from[k]));
+        let one = Sort::Brick.one(w.floor.seed, p.from.map(part), Some(bed));
+        for k in 0..3 { let less = bed[k] - one.size[k]; assert!(less >= 1 && less <= WAYS[3].joint * PART + BACK, "{one:?} in {bed:?}"); }
+        assert!(one.size != Sort::Brick.row().size);
+        assert!(one.lean.iter().all(|l| l.abs() <= WAYS[3].out[0].1 * PART) && one.corners.iter().all(|c| *c < bed[0].min(bed[1]) / 2));
+        n += 1;
+        seen.insert(one.own);
+    }
+    println!("{n} bricks");
+    assert!(n > 500 && seen.len() == n, "{} of {n}", seen.len());
+}
