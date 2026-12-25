@@ -327,7 +327,7 @@ impl World {
         let mut room = 2;
         for mut f in std::mem::take(&mut self.building.falls) {
             if !f.loose && self.mason_braces(f.x, f.y) { self.building.falls.push(f); continue; }
-            if !f.loose && self.player.arms.braced == Some(self.floor.idx(f.x, f.y)) {
+            if !f.loose && self.propped(f.x, f.y) {
                 if let Load::Bay(tile) = f.load { self.bay_holds(&f, tile); }
                 continue;
             }

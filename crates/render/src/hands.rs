@@ -141,9 +141,10 @@ fn between(t: f32, since: f32) -> f32 { (t + since - DT).clamp(0., t) }
 
 /// Changes with every place on it that takes fire or has burnt bare, and leaves the lowest eight bits to others.
 fn alight(g: &Gear, w: Weapon) -> u32 { if g.blaze.on == w { (g.blaze.bare(w) as u32) << 8 | (g.blaze.lit as u32) << 20 } else { 0 } }
-pub(crate) fn staff_head(w: &World) -> Option<Figure> {
-    let cup = if w.staff_coals() > 0 { Figure::CoalCup } else { Figure::EmptyCup };
-    [Figure::HollowShoe, Figure::CrystalSight, Figure::BellFoot, cup, Figure::RuleBrace].get(w.staff_fit() as usize).copied()
+pub(crate) fn staff_head(p: &gem_core::Player) -> Option<Figure> {
+    let (head, coals) = p.staff_head();
+    let cup = if coals > 0 { Figure::CoalCup } else { Figure::EmptyCup };
+    [Figure::HollowShoe, Figure::CrystalSight, Figure::BellFoot, cup, Figure::RuleBrace].get(head as usize).copied()
 }
 
 /// The same grains on the string and in flight.
@@ -290,7 +291,7 @@ impl Hands {
         self.blaze.begin();
         if p.gear.blaze.lit != 0 && !gun && !planted && !stowed && weapon == p.weapon { self.burns(f, p, cam, out, dt); }
 
-        let fitting = if weapon == Weapon::Staff { staff_head(w).map(|head| (head, false)) } else { p.gear.attachment(weapon) };
+        let fitting = if weapon == Weapon::Staff { staff_head(&w.player).map(|head| (head, false)) } else { p.gear.attachment(weapon) };
         if !planted && let Some((head, open)) = fitting {
             let (at, turn) = gem_matter::hands::grip(f, act, u);
             let mut parts = std::mem::take(&mut out.spare[0]);

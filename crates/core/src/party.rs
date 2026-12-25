@@ -419,6 +419,8 @@ impl World {
         if self.party.alone() { return true; }
         self.sit(k);
         self.party.turn = !self.lies_down();
+        // What has left their hand flies on.
+        if self.lies_down() { self.shafts_step(); }
         if self.lies_down() && !self.party.gone { self.lies_there(i); }
         !self.lies_down()
     }

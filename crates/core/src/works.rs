@@ -24,7 +24,7 @@ pub(crate) fn rings(body: &crate::ether::Body) -> bool {
 impl World {
     /// At the start of a contract or on opening a new floor, before any of the fittings can have been taken.
     pub(crate) fn furnish_works(&mut self) {
-        if self.player.arms.kit == 0 || !(1..=crate::tuning::FLOORS).contains(&self.depth) { return; }
+        if !self.anybody(|p| p.arms.kit != 0) || !(1..=crate::tuning::FLOORS).contains(&self.depth) { return; }
         let stations: Vec<_> = self.floor.things.iter().filter(|t| !t.gone && matches!(t.kind, Scale | Forge | Lamp | Sluice))
             .map(|t| (t.kind, t.room, t.x, t.y, t.n)).collect();
         let mut choir = false;
@@ -89,7 +89,7 @@ impl World {
         self.suspend(f, x, y);
     }
     pub(crate) fn works_line(&self, r: usize) -> Option<&'static str> {
-        if self.player.arms.kit == 0 { return None; }
+        if !self.anybody(|p| p.arms.kit != 0) { return None; }
         let here = |f| self.lost.iter().any(|l| l.figure == f && self.floor.room_of(l.at.0, l.at.1) == r as i32);
         if here(Figure::Bell) { return Some("The Crooked Choir. One chain holds the bell. The other rope leads to the lamp."); }
         if self.floor.things.iter().filter(|t| t.room == r && t.kind == Scale).count() >= 3 { return Some("The Counting House. Three pans, one lock. Which load will lift the bars?"); }

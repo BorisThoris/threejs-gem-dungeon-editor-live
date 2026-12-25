@@ -392,7 +392,7 @@ impl World {
                 ThingKind::Wallbow | ThingKind::Sluice | ThingKind::Bars | ThingKind::Sinker | ThingKind::Cleat | ThingKind::Chime | ThingKind::Pipe => return (!t.gone).then_some(t.id),
                 // A pan has another count of what it is.
                 ThingKind::Scale if !t.gone => t = self.pulls(t)?,
-                ThingKind::Dart | ThingKind::Line | ThingKind::Lever | ThingKind::Spikes | ThingKind::Snare if !t.gone && t.state != DEAD && self.player.arms.clamp != Some(t.id) => t = self.pulls(t)?,
+                ThingKind::Dart | ThingKind::Line | ThingKind::Lever | ThingKind::Spikes | ThingKind::Snare if !t.gone && t.state != DEAD && !self.anybody(|p| p.arms.clamp == Some(t.id)) => t = self.pulls(t)?,
                 _ => return None,
             }
         }

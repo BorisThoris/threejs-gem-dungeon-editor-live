@@ -209,7 +209,7 @@ impl World {
     /// The same for somebody who has left where they were already, `from` how deep. Where they have been before is as they left it.
     pub(crate) fn arrives(&mut self, from: u32, depth: u32) {
         self.depth = depth;
-        self.player.arms.new_floor();
+        self.each(|w| w.player.arms.new_floor());
         if self.ways.stays && let Some(l) = self.wakes(crate::places::PlaceId::of(depth, self.cycle)) { return self.comes_back(l, from); }
         let mut known = None;
         let floor = if depth == 0 { Floor::land(crate::land::LAND) } else if depth > FLOORS { Floor::crown_chamber(self.seed) } else {
@@ -527,9 +527,9 @@ impl World {
             self.look_below();
             self.fate_acts(true);
             self.sim.pitch = input.pitch.clamp(-1.3, 1.3);
-        self.sim.pitch += self.player.wounds.waver(self.time);
-        let hands = self.hands(input);
-        self.actions(&hands);
+            self.sim.pitch += self.player.wounds.waver(self.time);
+            let hands = self.hands(input);
+            self.actions(&hands);
             self.why_mark("you");
             self.power_button(input.power);
             self.fate_acts(false);

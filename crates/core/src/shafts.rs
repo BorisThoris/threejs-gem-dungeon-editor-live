@@ -43,7 +43,7 @@ impl World {
         self.noise(x, y, w.info().noise * stats.noise, true);
         if gun { self.player.kick(crate::tuning::loot::KICK); self.gas_muzzle(); }
     }
-    pub(super) fn shafts_step(&mut self) {
+    pub(crate) fn shafts_step(&mut self) {
         if self.player.arms.shot.is_empty() { return; }
         let mut all = std::mem::take(&mut self.player.arms.shot);
         all.retain_mut(|q| self.shaft_step(q));

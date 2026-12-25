@@ -42,20 +42,28 @@ impl Craft {
         }
     }
 }
+fn coals_of(p: &Player) -> u8 { if fits(p) == 3 { p.craft.coals() } else { 0 } }
+impl Player {
+    /// Which head is on their staff, and how many coals lie in it.
+    pub fn staff_head(&self) -> (u8, u8) { (fits(self), coals_of(self)) }
+}
+fn fits(p: &Player) -> u8 {
+    let k = Weapon::Staff as usize;
+    if p.gear.blades[k].broke != crate::snaps::Broke::No || p.gear.dull[k] >= WORN { BARE } else { p.craft.working.rig.head }
+}
 impl World {
     /// A broken or worn-out staff no longer holds the head in place. The smith can set it right.
-    pub fn staff_fit(&self) -> u8 {
-        let g = &self.player.gear;
-        let k = Weapon::Staff as usize;
-        if g.blades[k].broke != crate::snaps::Broke::No || g.dull[k] >= WORN { BARE } else { self.player.craft.working.rig.head }
-    }
+    pub fn staff_fit(&self) -> u8 { fits(&self.player) }
+    /// Whose staff it is is nothing to the roof.
     pub(crate) fn mason_braces(&self, x: f32, y: f32) -> bool {
-        self.staff_fit() == 4 && self.planted_staff().is_some_and(|(a, b, _)| (a - x).hypotenuse(b - y) < BRACE && clear(&self.floor, a, b, x, y, false))
+        self.anybody(|p| fits(p) == 4 && self.planted_by(p).is_some_and(|(a, b, _)| (a - x).hypotenuse(b - y) < BRACE && clear(&self.floor, a, b, x, y, false)))
     }
+    /// Somebody has a prop under that tile.
+    pub(crate) fn propped(&self, x: f32, y: f32) -> bool { let at = Some(self.floor.idx(x, y)); self.anybody(|p| p.arms.braced == at) }
     pub(super) fn staff_draws(&self) -> f32 {
         if self.staff_fit() == 0 && (self.player.weapon == Weapon::Staff || self.planted_staff().is_some()) { CROOK } else { 1. }
     }
-    pub fn staff_coals(&self) -> u8 { if self.staff_fit() == 3 { self.player.craft.coals() } else { 0 } }
+    pub fn staff_coals(&self) -> u8 { coals_of(&self.player) }
     pub(super) fn carried_coals(&self) -> u8 {
         if self.staff_fit() == 3 && self.player.weapon == Weapon::Staff && self.planted_staff().is_none() { self.player.craft.working.rig.coals } else { 0 }
     }

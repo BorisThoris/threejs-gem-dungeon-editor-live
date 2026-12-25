@@ -412,8 +412,9 @@ impl World {
         if let Err(why) = self.strokes(s, at.x, at.y, self.player.face, false) { self.say(why); return false; }
         true
     }
-    pub fn planted_staff(&self) -> Option<(f32, f32, f32)> {
-        let f = self.player.craft.working.foot?;
+    pub fn planted_staff(&self) -> Option<(f32, f32, f32)> { self.planted_by(&self.player) }
+    pub fn planted_by(&self, p: &Player) -> Option<(f32, f32, f32)> {
+        let f = p.craft.working.foot?;
         (self.depth == f.depth && f.x >= 0. && f.y >= 0. && f.x < self.floor.w as f32 && f.y < self.floor.h as f32 && f.face.is_finite()).then_some((f.x, f.y, f.face))
     }
     fn lift_foot(&mut self) {

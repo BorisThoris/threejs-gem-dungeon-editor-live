@@ -11,6 +11,9 @@ impl Game {
             self.asks.push(Ask::Settings);
             return;
         }
+        // The others would go on without them.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.party.is_some() { return; }
         let Some(run) = self.world.as_ref().filter(|w| !self.lab && w.phase == Phase::Play && w.outfitter()) else { return };
         let mut w = World::lab(run.seed);
         w.lab_counterweight();

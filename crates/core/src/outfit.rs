@@ -149,7 +149,7 @@ impl World {
             17 if self.player.arms.arrows <= u8::MAX - 3 && self.stock_used(Stuff::Wood, SHAFT_COST) => self.player.arms.arrows += 3,
             18 => self.gather_load(),
             19 if !self.player.arms.stone && self.stock_used(Stuff::Stone, WEIGHT_COST) => self.player.arms.stone = true,
-            20..=30 if self.outfitter() => { self.player.outfit(n); self.kit_make(); self.furnish_works(); self.write_checkpoint(); self.say(KITS[(n - 20) as usize].0); }
+            20..=30 if self.outfitter() => { let first = !self.anybody(|p| p.arms.kit != 0); self.player.outfit(n); self.kit_make(); if first { self.furnish_works(); } self.write_checkpoint(); self.say(KITS[(n - 20) as usize].0); }
             40..=57 => {
                 let Some(w) = Weapon::from_index((n - 40) as usize).filter(|w| *w != Found) else { return };
                 if !self.player.weapons.contains(&w) {

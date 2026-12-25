@@ -134,24 +134,26 @@ impl Scene {
             // The player throws a shadow like anybody else, just not from the lamp in their own hand.
             let g = s.level.ground_at(s.cam.eye[0], s.cam.eye[1]);
             (self.movers[0], self.under[0]) = ([s.cam.eye[0], s.cam.eye[1], 0.25, g + 1.6], [g - 1., 1., 0., 0.]);
-            if let Some((x, y, face)) = w.planted_staff() {
-                let ground = s.level.ground_at(x, y);
-                m.put(still(Figure::WStaff, [x, y, ground], face + FRAC_PI_2));
-                if let Some(head) = crate::hands::staff_head(w) { m.put(still(head, [x, y, ground + gem_matter::hands::STAFF_GRIP], face + FRAC_PI_2)); }
-            }
-            for a in w.shafts() {
-                let turn = gem_matter::aim(a.v, V(0., 0., 1.));
-                let tail = a.at + a.v * ((s.alpha - 1.) * DT) - turn.2 * gem_matter::hands::SHAFT;
-                let f = Figure::Arrow.look(a.head.min(8) as usize);
-                m.body(0, f, &Body::default(), 0., 0., 0., |parts, _| crate::hands::shaft(f, tail, turn, parts));
-                if f == Figure::LineArrow {
-                    let hand = |i: usize| s.cam.eye[i] + s.cam.fwd[i] * 0.55 + s.cam.right[i] * 0.17 - s.cam.up[i] * 0.19;
-                    let from = V(hand(0), hand(1), hand(2));
-                    let n = ((tail - from).len() / 0.025).ceil().clamp(1., 640.) as usize;
-                    for k in 0..n {
-                        let t = k as f32 / n as f32;
-                        let at = from.lerp(tail, t) - V(0., 0., 0.56 * t * (1. - t));
-                        m.live.push(crate::grains::dot(at, 0.027, 0, [188, 157, 110], 0, V(0., 0., 1.), 0, 0));
+            for (k, p) in w.everybody() {
+                if let Some((x, y, face)) = w.planted_by(p) {
+                    let ground = s.level.ground_at(x, y);
+                    m.put(still(Figure::WStaff, [x, y, ground], face + FRAC_PI_2));
+                    if let Some(head) = crate::hands::staff_head(p) { m.put(still(head, [x, y, ground + gem_matter::hands::STAFF_GRIP], face + FRAC_PI_2)); }
+                }
+                for a in &p.arms.shot {
+                    let turn = gem_matter::aim(a.v, V(0., 0., 1.));
+                    let tail = a.at + a.v * ((s.alpha - 1.) * DT) - turn.2 * gem_matter::hands::SHAFT;
+                    let f = Figure::Arrow.look(a.head.min(8) as usize);
+                    m.body(0, f, &Body::default(), 0., 0., 0., |parts, _| crate::hands::shaft(f, tail, turn, parts));
+                    if f == Figure::LineArrow && k == w.seated() {
+                        let hand = |i: usize| s.cam.eye[i] + s.cam.fwd[i] * 0.55 + s.cam.right[i] * 0.17 - s.cam.up[i] * 0.19;
+                        let from = V(hand(0), hand(1), hand(2));
+                        let n = ((tail - from).len() / 0.025).ceil().clamp(1., 640.) as usize;
+                        for i in 0..n {
+                            let t = i as f32 / n as f32;
+                            let at = from.lerp(tail, t) - V(0., 0., 0.56 * t * (1. - t));
+                            m.live.push(crate::grains::dot(at, 0.027, 0, [188, 157, 110], 0, V(0., 0., 1.), 0, 0));
+                        }
                     }
                 }
             }

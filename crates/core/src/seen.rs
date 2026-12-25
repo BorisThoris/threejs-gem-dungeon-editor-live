@@ -14,7 +14,7 @@ use gem_matter::{Figure, R, Stuff, V, Zone, plan};
 
 pub fn figure(d: Delver) -> Figure { Figure::Vagrant.look(d as usize) }
 /// The weapon that would lie on the floor if it were dropped is the one in the hand.
-pub fn weapon(w: Weapon) -> Figure { Figure::WSword.look(w as usize) }
+pub fn weapon(w: Weapon) -> Figure { w.figure() }
 /// Whether there is a flame in their lantern.
 pub fn alight(p: &Player) -> bool { p.lamp_up && p.oil > 0. }
 
@@ -69,14 +69,14 @@ pub fn does(p: &Player, since: f32) -> (Does, f32) {
         Act::Hurt => return (Does::Hurt, (p.act_t / 0.28).smaller(1.)),
         _ => {}
     }
-    let i = p.gear.info(p.weapon);
-    if since >= i.windup + i.recovery { return (Does::Nothing, 0.); }
+    let (i, (windup, recovery)) = (p.gear.info(p.weapon), p.swing_times());
+    if since >= windup + recovery { return (Does::Nothing, 0.); }
     if i.balls > 0 {
-        let shot = since - i.windup;
-        return if shot < 0. { (Does::Shoot, 0.) } else if shot < KICKS { (Does::Shoot, shot / KICKS) } else { (Does::Load, (shot - KICKS) / (i.recovery - KICKS)) };
+        let shot = since - windup;
+        return if shot < 0. { (Does::Shoot, 0.) } else if shot < KICKS { (Does::Shoot, shot / KICKS) } else { (Does::Load, (shot - KICKS) / (recovery - KICKS).larger(crate::tuning::DT)) };
     }
-    let how = match p.gear.like(p.weapon) { Weapon::Spear => Does::Thrust, Weapon::Axe => Does::Chop, _ => Does::Slash };
-    (how, if since < i.windup { since / i.windup * 0.5 } else { 0.5 + (since - i.windup) / i.recovery * 0.5 })
+    let how = match p.gear.like(p.weapon) { Weapon::Spear | Weapon::Bill | Weapon::Knife => Does::Thrust, Weapon::Axe | Weapon::Maul | Weapon::Pick | Weapon::Flail => Does::Chop, _ => Does::Slash };
+    (how, if since < windup { since / windup * 0.5 } else { 0.5 + (since - windup) / recovery * 0.5 })
 }
 
 /// Whether what happens to somebody else is heard by whoever goes along. What only their own hands, head and purse tell them is not.
